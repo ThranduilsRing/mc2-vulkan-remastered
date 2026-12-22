@@ -686,3 +686,37 @@ def test_release_sky_rule_keeps_cooked_tiers_and_drops_masters():
     assert not any(pa.is_release_excluded_sky(rel) for rel in keep)
     assert all(pa.is_release_excluded_sky(rel) for rel in drop)
     assert not pa.is_release_excluded_sky('data/tgl/128/a.tga')
+
+
+def _loose_install(tmp_path, bad_checksum=False):
+    import apply_pack as ap
+    src, install = tmp_path / 'packs', tmp_path / 'install'
+    (src / 'paks').mkdir(parents=True); install.mkdir()
+    (src / 'paks/loose.mc2pak').write_bytes(b'new pack')
+    (install / 'data').mkdir()
+    (install / 'data/a.tga').write_bytes(b'loose')
+    digest = '0' * 64 if bad_checksum else ap.sha256(src / 'paks/loose.mc2pak')
+    (src / 'pack-manifest.json').write_text(json.dumps(dict(
+        remove={'data/a.tga': ap.sha256(install / 'data/a.tga')},
+        units={'paks/loose.mc2pak': dict(bytes=8, sha256=digest)})))
+    return ap, src, install
+
+
+def test_apply_keeps_loose_files_when_the_guard_refuses(tmp_path, monkeypatch):
+    ap, src, install = _loose_install(tmp_path)
+    import pak_pin
+    def refuse(what, target=''):
+        raise pak_pin.PakRewriteRefused('[PAK_PIN] REFUSED')
+    monkeypatch.setattr(pak_pin, 'guard_write', refuse)
+    assert ap.main([str(install), str(src)]) == 1
+    assert (install / 'data/a.tga').read_bytes() == b'loose'
+    assert not (install / 'paks').exists()
+
+
+def test_apply_keeps_loose_files_when_a_pack_fails_its_checksum(tmp_path, monkeypatch):
+    ap, src, install = _loose_install(tmp_path, bad_checksum=True)
+    import pak_pin
+    monkeypatch.setattr(pak_pin, 'guard_write', lambda what, target='': None)
+    assert ap.main([str(install), str(src)]) == 1
+    assert (install / 'data/a.tga').read_bytes() == b'loose'
+    assert not (install / 'paks/loose.mc2pak').exists()

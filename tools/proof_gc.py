@@ -39,13 +39,17 @@ def _norm(rel: str) -> str:
     return rel.replace("\\", "/").strip("/").rstrip(".:*").lower()
 
 
-def cited_paths(ops_dir: str | os.PathLike = OPS_DIR) -> set[str]:
-    """Proof paths (relative to the proofs root, lowercased) cited by owner-facing artifacts."""
+def cited_paths(ops_dir: str | os.PathLike = OPS_DIR, unreadable: list | None = None) -> set[str]:
+    """Proof paths (relative to the proofs root, lowercased) cited by owner-facing artifacts.
+    A missing ledger or a citation file that cannot be read is appended to `unreadable`: the citations are then incomplete."""
     ops = Path(ops_dir)
+    unreadable = [] if unreadable is None else unreadable
     files: list[Path] = []
     for name in ("owner-directives.md",):
         if (ops / name).is_file():
             files.append(ops / name)
+        else:
+            unreadable.append(ops / name)
     files += [p for p in ops.glob("STATUS*.md")]
     files += [p for p in ops.glob("*ook*ecision*")]
     plans = ops / "plans"
@@ -56,6 +60,7 @@ def cited_paths(ops_dir: str | os.PathLike = OPS_DIR) -> set[str]:
         try:
             text = f.read_text(encoding="utf-8", errors="replace")
         except OSError:
+            unreadable.append(f)
             continue
         for m in CITE_RE.finditer(text):
             rel = _norm(m.group(1))
@@ -105,8 +110,11 @@ def sweep(root=PROOFS_ROOT, ops_dir=OPS_DIR, days: float = 7, apply: bool = Fals
     """Returns {'part': bytes, 'raw': bytes, 'kept_cited': n units, 'kept_marker': n, 'kept_young': n, 'files': n, 'deleted': [paths]}."""
     now = time.time() if now is None else now
     root = Path(root)
-    cites = cited_paths(ops_dir)
-    res = {"part": 0, "raw": 0, "part_files": 0, "raw_files": 0, "kept_cited": 0, "kept_marker": 0, "kept_young": 0,
+    unreadable: list = []
+    cites = cited_paths(ops_dir, unreadable)
+    blocked = bool(unreadable) and apply
+    apply = apply and not blocked  # incomplete citations: the dry run goes on, nothing is deleted
+    res = {"blocked": [str(p) for p in unreadable], "part": 0, "raw": 0, "part_files": 0, "raw_files": 0, "kept_cited": 0, "kept_marker": 0, "kept_young": 0,
            "units": 0, "deleted": [], "errors": 0, "kept_cited_gb": 0.0}
     cutoff = now - days * 86400
 
@@ -228,7 +236,11 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     apply = a.apply and not a.dry_run
     res = sweep(a.root, a.ops, a.days, apply)
-    print(format_report(res, apply))
+    print(format_report(res, apply and not res["blocked"]))
+    if res["blocked"]:
+        print(f"proof_gc {'BLOCKED: nothing deleted' if apply else 'NOTE: --apply would stop'}; cannot read {', '.join(res['blocked'])}")
+        if apply:
+            return 2
     if apply and a.symbols:
         print(symbol_maintenance())
     return 0

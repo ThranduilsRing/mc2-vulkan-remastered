@@ -310,7 +310,41 @@ def build_package(assets: list[ir.Asset], out, *, mod_id, name=None, description
     if out.exists():
         if not overwrite:
             raise FileExistsError(f"refusing to overwrite package {out}")
-        safe_rmtree.safe_rmtree(out, accept=("mod.json", "content/report.json"))
+        safe_rmtree.check(out, accept=("mod.json", "content/report.json"))
+    # Cook and check beside the target; the old package stays until the new one is whole.
+    stage = out.parent / f".{out.name}.new"
+    if stage.exists():
+        shutil.rmtree(stage)
+    try:
+        _build_into(assets, stage, mod_id=mod_id, name=name, description=description, compress=compress,
+                    max_triangles=max_triangles, aliases=aliases)
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    _swap_dir(stage, out)
+    return out
+
+
+def _swap_dir(new: Path, out: Path):
+    """Replace `out` with the finished `new`: old -> .bak, new -> out, delete .bak. A failed rename puts the old one back."""
+    bak = out.parent / f".{out.name}.bak"
+    if bak.exists():
+        shutil.rmtree(bak)
+    had_old = out.exists()
+    if had_old:
+        out.rename(bak)
+    try:
+        new.rename(out)
+    except BaseException:
+        if had_old:
+            bak.rename(out)
+        shutil.rmtree(new, ignore_errors=True)
+        raise
+    if had_old:
+        shutil.rmtree(bak, ignore_errors=True)
+
+
+def _build_into(assets, out, *, mod_id, name, description, compress, max_triangles, aliases):
     report = {"version": PACKAGE_VERSION, "cooker": COOKER_VERSION, "contract": texcook.CONTRACT_VERSION, "mod": mod_id}
     records = [cook_asset(a, out, compress=compress, max_triangles=max_triangles, report=report) for a in assets]
     records = [r for r in records if r is not None]
@@ -330,7 +364,6 @@ def build_package(assets: list[ir.Asset], out, *, mod_id, name=None, description
     _write(out / "content" / "report.json", (json.dumps(report, indent=2, default=str) + "\n").encode("utf-8"))
     if problems:
         raise ValueError("package check failed: " + "; ".join(problems))
-    return out
 
 
 def check_package(out) -> list[str]:
