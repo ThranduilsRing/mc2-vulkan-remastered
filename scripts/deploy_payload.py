@@ -53,6 +53,7 @@ import json
 import os
 import ntpath
 from pathlib import Path
+import random
 import re
 import shutil
 import stat
@@ -64,6 +65,7 @@ import time
 import threading
 import zipfile
 import contextlib
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import console_child  # noqa: E402  (stdio-inheriting children keep their output; scripts/console_child.py)
 import proc  # noqa: E402
@@ -236,7 +238,10 @@ def deploy_inputs(src_root):
     for directory in ("mclib", "GameOS"):
         names.update(p.relative_to(src_root).as_posix()
                      for p in (Path(src_root) / directory).rglob("*") if p.suffix in (".h", ".hpp"))
-    return {name: sha256_file(Path(src_root) / name) for name in sorted(names)} | {
+    names = sorted(names)
+    with ThreadPoolExecutor(max_workers=8) as pool:   # about 10,000 small files, mostly waiting for the disk
+        digests = list(pool.map(lambda name: sha256_file(Path(src_root) / name), names))
+    return dict(zip(names, digests)) | {
         "environment": [os.environ.get(k, "") for k in ("MC2_KIT_STORE", "MC2_REF_ROOT")]}
 
 
@@ -285,8 +290,9 @@ def reusable_payload(src_root, target, inputs):
         return False, "missing or invalid reuse/manifest evidence"
 
 
-def record_deploy_inputs(target, inputs, hashes, items):
-    """Publish reuse evidence only after the full deploy and all cooks succeed."""
+def record_deploy_inputs(target, inputs, hashes, items, source_digest=None):
+    """Publish reuse evidence only after the full deploy and all cooks succeed. `source_digest(path)` -> sha256 of a source that has no manifest
+    row (the pak holds it); without it that source is read."""
     from kit_payload import contained_path
     inventory = {rel: row[0] for rel, row in hashes.items()}
     for name in ("industrial-cook.json", "vehicle-cook.json", "trees-cook.json"):
@@ -304,7 +310,7 @@ def record_deploy_inputs(target, inputs, hashes, items):
     for src, rel, kind in items:
         if kind not in ("exe", "pdb", "shader", "dll"):
             s = Path(src).stat()
-            digest = hashes[rel][0] if rel in hashes else sha256_file(src)
+            digest = hashes[rel][0] if rel in hashes else (source_digest or sha256_file)(src)
             sources[str(src)] = [[s.st_size, s.st_mtime_ns, s.st_ctime_ns], digest]
     value = dict(inputs=inputs, manifest=sha256_file(Path(target) / MANIFEST_NAME),
                  outputs=outputs, hashes=inventory, sources=sources)
@@ -1821,6 +1827,27 @@ def sha256_file(path):
     return h.hexdigest()
 
 
+@contextmanager
+def installed_digest(target, every_byte=False):
+    """digest(path) -> sha256 out of the install's hash receipts (.deploy-receipts.json). A receipt answers only while the file's full stamp (size,
+    mtime, birth time, inode, NTFS ChangeTime) is the one taken with its hash; any write, swap or rename moves the ChangeTime, whatever the
+    writer does to the mtime, and the file is read again. New hashes are saved. every_byte: no receipt is believed."""
+    from kit_payload import HashReceipts
+    receipts = HashReceipts(Path(target) / ".deploy-receipts.json")
+    known = dict(receipts.rows)
+
+    def digest(path):
+        try:
+            return receipts.digest(path, force=every_byte, hasher=sha256_file)
+        except ValueError:   # other installs link and unlink this file all the time: the stamp never settled, so the bytes are read and not recorded
+            return sha256_file(path)
+    try:
+        yield digest
+    finally:
+        if receipts.rows != known:
+            receipts.save()
+
+
 def read_manifest(target_dir):
     """relpath -> (sha256, bytes, mtime_ns) from the target's CSV, or {}.
 
@@ -2547,14 +2574,18 @@ ENGINE_NORMAL_COOK = Path(__file__).resolve().parents[1] / "tools" / "mc2texcook
 ENGINE_NORMAL_COOK_VERSION = "3"
 
 
+def engine_normals_current(target_dir):
+    try:
+        with open(os.path.join(target_dir, "data", "textures", "engine_normals.cookver"), encoding="utf-8") as f:
+            return f.read().strip() == ENGINE_NORMAL_COOK_VERSION
+    except OSError:
+        return False
+
+
 def ensure_engine_normal_cooks(target_dir, cooker=subprocess.run):
     tex = os.path.join(target_dir, "data", "textures")
     stamp = os.path.join(tex, "engine_normals.cookver")
-    try:
-        with open(stamp, encoding="utf-8") as f:
-            current = f.read().strip() == ENGINE_NORMAL_COOK_VERSION
-    except OSError:
-        current = False
+    current = engine_normals_current(target_dir)
     def layer_stale(i):
         tga, ktx = os.path.join(tex, f"mat{i}_normal.tga"), os.path.join(tex, f"mat{i}_normal.ktx2")
         if current and not os.path.isfile(tga):
@@ -2600,13 +2631,15 @@ GOLDEN_MATERIAL_ROOT = Path(os.environ.get("MC2_GOLDEN_MATERIAL_ROOT") or "A:/Ga
 MATERIAL_MANIFEST = Path(__file__).with_name("terrain_materials.json")
 
 
-def ensure_terrain_materials(target_dir):
+def ensure_terrain_materials(target_dir, packed=None):
     """Verify required modern normals and displacement maps; read golden assets without modifying them.
 
     Replace destination entries atomically so shared data hardlinks stay intact.
     Correct files are never rewritten. Refuse unavailable or changed golden bytes.
+    `packed` (pak_pin.superseded): a material whose exact golden bytes the installed pak holds is not written loose, to be removed again.
     """
     hashes = {}
+    in_pak = 0
     try:
         manifest = json.loads(MATERIAL_MANIFEST.read_text(encoding="utf-8"))
         expected_paths = ({f"data/textures/mat{i}_normal.tga" for i in range(9)} |
@@ -2622,6 +2655,9 @@ def ensure_terrain_materials(target_dir):
                 content = src.read_bytes()
                 if hashlib.sha1(content).hexdigest() != expected:
                     raise ValueError(f"golden terrain material hash mismatch: {src}")
+                if packed and not os.path.lexists(dst) and packed.get(rel) == hashlib.sha256(content).hexdigest():
+                    in_pak += 1
+                    continue
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 temporary = None
                 try:
@@ -2642,7 +2678,7 @@ def ensure_terrain_materials(target_dir):
             # Stamped like every other row (None when the file changed while it was read), so the next prelaunch trusts it.
             stable = (before.st_mtime_ns, before.st_size) == (after.st_mtime_ns, after.st_size)
             hashes[rel] = (hashlib.sha256(content).hexdigest(), len(content), None, after.st_mtime_ns if stable else None)
-        log("terrain materials verified: 14/14")
+        log(f"terrain materials verified: {len(hashes) + in_pak}/14" + (f" ({in_pak} in the installed pak)" if in_pak else ""))
     except (OSError, ValueError, TypeError) as exc:
         fail(f"required terrain materials unavailable: {exc}")
     return hashes
@@ -2650,8 +2686,11 @@ def ensure_terrain_materials(target_dir):
 
 def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
            full_verify=False, code_only=False, verified=None, deploying_target="game",
-           verify_normals=True):
+           verify_normals=True, packed=None):
     """Copy + verify the payload.
+
+    `packed` (pak_pin.superseded): loose files that the installed pinned pak holds byte for byte. Such a file is not copied when the install has
+    no loose one: the pak step would delete it again. A changed source, or any loose file already there, takes the normal way.
 
     Hash receipts retain source and destination metadata plus the hash verified
     at write time. Metadata drift rehashes bytes, including same-size corruption.
@@ -2662,7 +2701,9 @@ def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
     # Retention must reach retire_unowned(), before it can delete static files.
     # Shader inventories still belong entirely to the current build.
     src_hashes = carry_rows({rel: row for rel, row in (cache or {}).items()
-                  if not rel.startswith(("shaders/", "shaders_vk/"))}, target_dir) if code_only else ensure_terrain_materials(target_dir)
+                  if not rel.startswith(("shaders/", "shaders_vk/"))}, target_dir) if code_only else ensure_terrain_materials(
+                      target_dir, **({"packed": packed} if packed and engine_normals_current(target_dir) else {}))   # a new cook version needs loose TGAs
+    in_pak = 0
     if not code_only:
         ensure_engine_normal_cooks(target_dir)
     elif verify_normals:
@@ -2722,6 +2763,9 @@ def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
                                  variant='lf' if normalize else '')
         if expected is not None and s_hash != expected:
             fail(f"intentional asset source differs from declaration: {rel}")
+        if packed and packed.get(rel.replace(os.sep, "/")) == s_hash and not os.path.lexists(dst):
+            in_pak += 1
+            continue
         if (not full_verify or kind == "intentional") and os.path.isfile(dst):
             d_hash, d_size, d_stamp = hash_with_stamp(
                 dst, lambda path: receipts.digest(path, force=full_verify or kind == "exe", hasher=sha256_file))
@@ -2781,6 +2825,8 @@ def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
     if skipped:
         log(f"skipped {skipped} unchanged file(s) "
             f"(verified hash receipts match; --full-verify to re-copy)")
+    if in_pak:
+        log(f"left {in_pak} file(s) to the installed pak, which holds the same bytes")
 
     if shader_mismatches:
         fail("post-copy diff MISMATCH (stale files in target):\n  "
@@ -3606,9 +3652,17 @@ def require_pak_ok(target):
         raise ValueError(f"{target}: pak deploy status is not OK ({status[:200]}); the published install would read FSTs")
 
 
-def verify_published_identity(target, source_root, head, require_pak=False):
+#: verify_published_identity(digest=...) reads this many random files whole, whatever their receipts say (each at most IDENTITY_SAMPLE_MAX bytes)
+IDENTITY_SAMPLE = 64
+IDENTITY_SAMPLE_MAX = 4 << 20
+
+
+def verify_published_identity(target, source_root, head, require_pak=False, digest=None):
     """Hash the published exe/shaders against the clean HEAD build, not its own CSV. require_pak (the v0.4 publish): also
-    refuse a FALLBACK/SKIP/missing .pak_deploy_status."""
+    refuse a FALLBACK/SKIP/missing .pak_deploy_status.
+
+    `digest(path)` (installed_digest) may answer for the other manifest rows from the hash the deploy took, as long as the file's full stamp is
+    unchanged. The exe and the shaders are always read on both sides, and so is a random sample of the other rows. Without `digest` every row is read."""
     from exe_fingerprint import extract, sha_agrees, build_current
     target, source_root = Path(target), Path(source_root)
     if require_pak:
@@ -3632,13 +3686,25 @@ def verify_published_identity(target, source_root, head, require_pak=False):
                 or sha256_file(str(src)) != row.get('sha256') or sha256_file(str(dst)) != row.get('sha256')):
             raise ValueError(f'{dst}: published bytes/manifest != HEAD build')
     # Every other manifest row (DLLs, data/, 3rdparty) is byte-checked on the deployed file too: the deploy's fast path and the
-    # seed/reuse paths trust size+mtime, so a swapped DLL or data file was invisible here (meta-0220 P1#5). ~15 s for 5.6 GB warm.
-    for rel, row in rows.items():
-        if rel in expected:
-            continue
+    # seed/reuse paths trust size+mtime, so a swapped DLL or data file was invisible here (meta-0220 P1#5). ~15 s for 5.6 GB warm, 105 to 341 s
+    # in the merge windows of 12-22: there the receipts of the deploy that ended a second before answer, by full stamp and not by size+mtime.
+    others = [rel for rel in rows if rel not in expected]
+    small = [rel for rel in others if int(rows[rel].get('bytes') or -1) <= IDENTITY_SAMPLE_MAX]
+    sample = set(random.SystemRandom().sample(small, min(IDENTITY_SAMPLE, len(small)))) if digest else set()
+
+    def intact(rel):
         dst = target / rel
-        if not dst.is_file() or int(row.get('bytes', -1)) != dst.stat().st_size or sha256_file(str(dst)) != row.get('sha256'):
-            raise ValueError(f'{dst}: published bytes != manifest row')
+        if not dst.is_file() or int(rows[rel].get('bytes', -1)) != dst.stat().st_size:
+            return False
+        if digest and digest(str(dst)) != rows[rel].get('sha256'):
+            return False
+        return (bool(digest) and rel not in sample) or sha256_file(str(dst)) == rows[rel].get('sha256')
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for rel, ok in zip(others, pool.map(intact, others)):
+            if not ok:
+                pool.shutdown(wait=False, cancel_futures=True)
+                raise ValueError(f'{target / rel}: published bytes != manifest row')
     deployed_shaders = {p.relative_to(target).as_posix() for p in (target / 'shaders').rglob('*') if p.is_file()}
     if deployed_shaders != {rel for rel in expected if rel.startswith('shaders/')}:
         raise ValueError(f'{target}: published shader inventory != HEAD build')
@@ -3805,8 +3871,8 @@ def intentional_payload(src_root, target, store, dry_run=False):
     """Resolve all declarations before copying; never trust a blob's filename."""
     from kit_payload import HashReceipts, contained_path
     receipts = HashReceipts(Path(target) / ".deploy-receipts.json")
-    def digest(path):
-        return receipts.digest(path, force=dry_run, hasher=sha256_file)
+    def digest(path):   # a dry run too: a receipt answers only while the file's full stamp is the one taken with its hash
+        return receipts.digest(path, hasher=sha256_file)
     items, errors = [], []
     missing = mismatched = 0
     for rel, expected in declared_assets(src_root).items():
@@ -5316,10 +5382,17 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     preserve = list(args.preserve)
     if getattr(args, "skip_kit", False):
         preserve.extend(rel for rel in previous if rel.startswith("mods/"))
+    pinned = bool(pak_pin.pins()) and not pak_pin.owner_token()
+    prune = not args.no_pack and exe_name.lower() != EDITOR_EXE
+    every_byte = v04 or args.full_verify   # the owner's install and an explicit full check read the paks again
     with deploy_phase("payload hash copy and verification", 600):
+        packed = {}
+        if pinned and prune and not reuse and not every_byte:
+            with installed_digest(target) as digest:
+                packed = pak_pin.superseded(target, digest)
         hashes = deploy(items, target, args.allow_stale_pdb, preserve=preserve,
                         cache=cache, full_verify=args.full_verify, code_only=reuse, verified=verified,
-                        deploying_target="editor" if exe_name.casefold() == "mission editor.exe" else "game")
+                        deploying_target="editor" if exe_name.casefold() == "mission editor.exe" else "game", packed=packed)
     if getattr(args, "skip_kit", False):
         hashes = carry_rows({rel: row for rel, row in previous.items() if rel.startswith("mods/")}, target) | hashes
     # ASSET-PARITY-1 (owner 2026-11-11): a lane install must carry v0.4's data/, assets/ and *.fst. Sync what
@@ -5328,9 +5401,10 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     import asset_parity
     # The manifest written below and captures use the same exact, hash-verified payload inventory.
     # Code-only deploy() retains the prior manifest's data rows in hashes.
-    drift = asset_parity.enforce(target, sync_missing=not args.no_asset_sync, jobs=asset_parity.jobs(),
-                                 payload={rel: row[0] for rel, row in hashes.items()},
-                                 declared=asset_parity.intentional_changes(source_head, Path(src_root)))
+    with deploy_phase("asset parity", 1800):
+        drift = asset_parity.enforce(target, sync_missing=not args.no_asset_sync, jobs=asset_parity.jobs(),
+                                     payload={rel: row[0] for rel, row in hashes.items()},
+                                     declared=asset_parity.intentional_changes(source_head, Path(src_root)))
     if drift is None:
         log(f"{asset_parity.PREFIX} SKIPPED ref={asset_parity.default_ref().as_posix()} (exempt target or no reference on this host)")
     elif drift.ok:
@@ -5383,14 +5457,12 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
             log(f"MC2X campaign credit: {mod_id}")
     hashes = {rel: row for rel, row in hashes.items() if not asset_parity.is_deploy_artifact(rel)}
     restamp_rewritten(target, hashes)  # kit cook, asset sync, tree cook and DLL fixes ran after the hashes were taken
-    pinned = bool(pak_pin.pins()) and not pak_pin.owner_token()
     if reuse:
         require_pak_ok(target)  # the reuse receipt already checked the pack's recorded stamp and sampled bytes
     elif pinned:
         # Owner 12-17 12:08: "never rewrite the game asset pak. it is correct." No repack, no pak copy over an installed pak.
-        with deploy_phase("pinned paks", 1800):
-            pin_status = pak_pin.apply(target, hashes, sha256_file, hash_with_stamp, log,
-                                       prune=not args.no_pack and exe_name.lower() != EDITOR_EXE)
+        with deploy_phase("pinned paks", 1800), installed_digest(target, every_byte) as digest:
+            pin_status = pak_pin.apply(target, hashes, sha256_file, hash_with_stamp, log, prune=prune, digest=digest)
         log(f"[PAK_PIN] {pin_status}")
         write_pak_status(target, pin_status if pin_status.startswith("OK") else "FALLBACK " + pin_status)
         if pin_status.startswith("FAIL"):
@@ -5412,15 +5484,17 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     gone = remove_stale_leftovers(target, keep=hashes)
     if gone:
         log(f"removed {len(gone)} stale leftover(s): {', '.join(gone)}")
-    write_manifest(target, hashes, src_commit)
-    if reuse:
-        # Preserve the verified external source inventory across code-only deploys.
-        record_deploy_inputs(target, inputs, hashes, [])
-        value = json.loads((Path(target) / REUSE_NAME).read_text())
-        value["sources"] = old_reuse["sources"]
-        (Path(target) / REUSE_NAME).write_text(json.dumps(value, sort_keys=True), encoding="utf-8")
-    elif inputs is not None:
-        record_deploy_inputs(target, inputs, hashes, items)
+    with deploy_phase("manifest and reuse evidence", 1800):
+        write_manifest(target, hashes, src_commit)
+        if reuse:
+            # Preserve the verified external source inventory across code-only deploys.
+            record_deploy_inputs(target, inputs, hashes, [])
+            value = json.loads((Path(target) / REUSE_NAME).read_text())
+            value["sources"] = old_reuse["sources"]
+            (Path(target) / REUSE_NAME).write_text(json.dumps(value, sort_keys=True), encoding="utf-8")
+        elif inputs is not None:
+            with installed_digest(target, args.full_verify) as digest:   # deploy() has just hashed every source
+                record_deploy_inputs(target, inputs, hashes, items, digest)
     log("deploy COMPLETE â€” payload verified, manifest written")
 
     # Post-deploy hygiene scan (Truth-First arc P1 #5/#7): the payload manifest

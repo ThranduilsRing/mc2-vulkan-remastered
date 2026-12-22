@@ -284,10 +284,12 @@ def payload_key(root, head, exe=None):
 
 
 def install_current(install, root, head):
-    """True when the install's deployed payload already equals the HEAD build (so a deploy would change nothing)."""
+    """True when the install's deployed payload already equals the HEAD build (so a deploy would change nothing). The deploy that wrote the
+    install left the hash and the full stamp of every file it wrote or kept: a file whose stamp is unchanged is not read a second time."""
     try:
-        from deploy_payload import verify_published_identity
-        verify_published_identity(Path(install), root, head)
+        from deploy_payload import installed_digest, verify_published_identity
+        with installed_digest(install) as digest:
+            verify_published_identity(Path(install), root, head, digest=digest)
         return True
     except Exception:  # any doubt is a miss
         return False

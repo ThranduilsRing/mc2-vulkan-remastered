@@ -106,9 +106,30 @@ def store_path(pin: dict, rel: str, store: Path) -> Path:
     return store / f"{pin['sha256']}-{Path(rel).name}"
 
 
-def apply(target, hashes: dict, sha256_file, hash_with_stamp, log=print, prune: bool = True) -> str:
+def superseded(target, digest) -> dict:
+    """{rel: sha256 packed} of the loose files that apply() would remove again: the install holds every pinned pak on its pin, and the pack
+    manifest beside them describes exactly those paks. {} on any doubt, so the deploy copies the loose files as before (merge windows copied
+    about 2,250 files and deleted 2,461 on every deploy, 12-22). `digest(path)` -> sha256."""
+    target = Path(target)
+    try:
+        got = {rel: digest(target / rel) for rel in pins()["files"]}
+        if any(got[rel] not in accepted(pin) for rel, pin in pins()["files"].items()):
+            return {}
+        manifest = json.loads((target / "paks/pack-manifest.json").read_text(encoding="utf-8"))
+        units, remove = manifest["units"], manifest["remove"]
+        if not units or any((got[rel] if rel in got else digest(target / rel)) != unit["sha256"] for rel, unit in units.items()):
+            return {}
+        return dict(remove)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, PakRewriteRefused):
+        return {}
+
+
+def apply(target, hashes: dict, sha256_file, hash_with_stamp, log=print, prune: bool = True, digest=None) -> str:
     """The deploy's pak step while paks are pinned. Fills `hashes` for every pinned file present. Returns a status line:
-    'OK pinned ...', or 'FAIL ...' when a pinned pak is missing from both the install and the store."""
+    'OK pinned ...', or 'FAIL ...' when a pinned pak is missing from both the install and the store.
+    `digest(path)` may answer from a hash receipt whose full file stamp still matches (6.9 GB of paks that no deploy writes); without it every
+    installed file is read. A copy from the store is always read back."""
+    installed_sha = digest or sha256_file
     p = pins()
     target, store = Path(target), Path(p["store"])
     kept, installed, differs = [], [], []
@@ -126,10 +147,10 @@ def apply(target, hashes: dict, sha256_file, hash_with_stamp, log=print, prune: 
                 return f"FAIL copy of the pinned {rel} from the store does not match its pin"
             os.replace(tmp, dst)
             installed.append(rel)
-        digest, size, stamp = hash_with_stamp(dst, sha256_file)
-        hashes[rel] = (digest, size, None, stamp)
-        if digest not in accepted(pin):
-            differs.append(f"{rel} sha256 {digest[:12]} is none of its pins {sorted(d[:12] for d in accepted(pin))}")
+        found, size, stamp = hash_with_stamp(dst, installed_sha)
+        hashes[rel] = (found, size, None, stamp)
+        if found not in accepted(pin):
+            differs.append(f"{rel} sha256 {found[:12]} is none of its pins {sorted(d[:12] for d in accepted(pin))}")
         elif rel not in installed:
             kept.append(rel)
     if differs:
@@ -152,7 +173,7 @@ def apply(target, hashes: dict, sha256_file, hash_with_stamp, log=print, prune: 
         else:
             for rel, unit in units.items():
                 f = target / rel
-                got = hashes[rel][0] if rel in hashes else (sha256_file(f) if f.is_file() else None)
+                got = hashes[rel][0] if rel in hashes else (installed_sha(f) if f.is_file() else None)
                 if not isinstance(unit, dict) or got != unit.get("sha256"):
                     skipped = f"installed {rel} is not the pak pack-manifest.json describes"
                     break
@@ -164,7 +185,7 @@ def apply(target, hashes: dict, sha256_file, hash_with_stamp, log=print, prune: 
         if not f.is_file():
             hashes.pop(rel, None)
             continue
-        if sha256_file(f) == packed:
+        if installed_sha(f) == packed:
             f.unlink()
             hashes.pop(rel, None)
             removed += 1

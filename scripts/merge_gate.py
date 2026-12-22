@@ -793,9 +793,11 @@ class GateState:
         self.lock.close()
 
     def write(self):
+        from kit_payload import replace_retry
         pending = self.path.with_suffix(".tmp")
         pending.write_text(json.dumps(self.data, indent=2) + "\n", encoding="utf-8")
-        pending.replace(self.path)
+        if not replace_retry(pending, self.path):   # a gate that reads this journal (adopt_beside) holds it open for a moment
+            pending.replace(self.path)
 
     def exe_sha(self):
         if not self.exe.is_file():
@@ -992,6 +994,60 @@ class GateState:
                 artefact_dir=artefact, scheduler_wait_seconds=scheduler_wait,
                 signature=signature, evidence=evidence)
             self.write()
+
+
+#: The merge runs the contracts and the harness build in a partial gate beside the stack's build (--beside-build), the full gate after the build. Both
+#: used one journal, so the full gate had to wait for the partial one to end: 365 and 465 s with the card idle in the windows 052731 and 025823 of
+#: 12-22. The partial gate now keeps a journal of its own; the full gate starts at once and takes the two rows when they are there (--await-beside).
+BESIDE_JOURNAL = "gate-state-beside.json"
+BESIDE_STAGES = ("contracts", "harnesses")
+BESIDE = None   # beside_process() of the partial gate, in a full gate that was told to take its rows
+
+
+class EndedGate:
+    @staticmethod
+    def is_running():
+        return False
+
+
+def beside_process(pid):
+    """The process of the partial gate. A pid that is gone, or belongs to another program by now, is a gate that has ended: its journal still counts."""
+    import psutil
+    try:
+        process = psutil.Process(pid)
+        return process if "--beside-build" in process.cmdline() else EndedGate
+    except (psutil.Error, OSError, ValueError):
+        return EndedGate
+
+
+def adopt_beside(state, name, beside, poll_s=1.0, say_s=60.0):
+    """Wait until the gate beside the build has passed stage `name` or has ended, and take its row into this journal. The row is only offered:
+    GateState.reusable() judges it like any row of this journal (head, status, command, environment, inputs). Without one the stage runs here."""
+    path = state.path.with_name(BESIDE_JOURNAL)
+    started = said = time.monotonic()
+    seen = None
+    while True:
+        alive = beside.is_running()   # asked before the journal is read: its last write must not fall in between
+        try:
+            mark = path.stat().st_mtime_ns
+            if mark != seen:
+                row = json.loads(path.read_text(encoding="utf-8")).get("stages", {}).get(name) or {}
+                seen = mark
+                if row.get("head") == state.head and stage_passed(row.get("status", "")):
+                    with state.mutex:
+                        state.data["stages"][name] = row
+                        state.write()
+                    print(f"[merge_gate] {name}: passed in the gate beside the build, waited {time.monotonic() - started:.0f}s for it", flush=True)
+                    return True
+        except (OSError, ValueError):
+            pass   # not there yet, or being replaced
+        if not alive or STOP_REQUESTED.is_set():
+            print(f"[merge_gate] {name}: no passed row from the gate beside the build ({'it has ended' if not alive else 'gate interrupted'})", flush=True)
+            return False
+        if time.monotonic() - said >= say_s:   # a silent row is ended as hung
+            said = time.monotonic()
+            print(f"[merge_gate] {name}: still running in the gate beside the build, waited {said - started:.0f}s", flush=True)
+        time.sleep(poll_s)
 
 
 def should_auto_resume(previous, head, args):
@@ -2585,6 +2641,8 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
                 ROW_RESULTS[name] = dict(status=status, seconds=0.0)
                 failed = True
                 continue
+        if not dry_run and ACTIVE_STATE and BESIDE is not None and name in BESIDE_STAGES and not overrides.get("MC2_GATE_SKIP_REASON"):
+            adopt_beside(ACTIVE_STATE, name, BESIDE)
         if not dry_run and ACTIVE_STATE and ACTIVE_STATE.reusable(name, command, overrides):
             status = "REUSED: gate-state HEAD/exe/signature match"
             if name == 'mods':
@@ -2895,6 +2953,9 @@ def build_parser():
     ap.add_argument("--log", type=Path, help="gate log path (default: timestamped merge-gate proof directory)")
     ap.add_argument("--proofs-dir", type=Path, help="exact proof directory for this invocation")
     ap.add_argument("--isolated-verdict", action="store_true", help="write the verdict only into the proof dir; leave build64-ninja/gate-verdict.json and last-green-gate.json (the stage window's) untouched (nightly_gate)")
+    beside = ap.add_mutually_exclusive_group()
+    beside.add_argument("--beside-build", action="store_true", help=f"merge_run's partial gate beside the build (--stages {','.join(BESIDE_STAGES)}): keep its own journal, so the full gate need not wait for it")
+    beside.add_argument("--await-beside", type=int, metavar="PID", help="the full gate of the same tree: take the rows of the --beside-build gate with this pid when they have passed; a row it does not pass runs here")
     ap.add_argument("--before-dir", type=Path, help="reuse a previous capture-before directory")
     ap.add_argument("--expect-pre-exe-sha", help="required executable SHA256 for --before-dir evidence")
     try:
@@ -3003,7 +3064,11 @@ def main(argv=None):
     if args.preflight:
         return preflight(git('rev-parse', 'HEAD'), args.install or Path(EROOT + '/mc2-installs/_lean-seed'),
                          args.window, plan(args.j))
-    state_path = ROOT / "build64-ninja/gate-state.json"
+    global BESIDE
+    if args.beside_build and not set(",".join(args.stages or ["all"]).split(",")) <= set(BESIDE_STAGES):
+        ap.error(f"--beside-build needs --stages out of {','.join(BESIDE_STAGES)}: a gate beside the build must not run a game")
+    BESIDE = beside_process(args.await_beside) if args.await_beside is not None else None
+    state_path = ROOT / "build64-ninja" / (BESIDE_JOURNAL if args.beside_build else "gate-state.json")
     resumed_proof = None
     if state_path.exists():
         previous = json.loads(state_path.read_text(encoding="utf-8"))
