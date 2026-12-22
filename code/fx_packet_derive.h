@@ -69,14 +69,31 @@ struct SalvoMember {
     uint32_t shooter = 0;
     uint32_t watchId = 0;
     int packetRockets = 1;   // the launcher's rack size, carried by every packet; the sibling bolts ARE the rockets, so it is not a multiplier
+    uint32_t salvoId = 0;
+    int salvoPlace = 0;
+    int salvoSize = 0;
 };
-struct SalvoSlot { int count = 1; int firstRocket = 0; };
+struct SalvoSlot { int count = 1; int firstRocket = 0; int chunk = 0; };   // chunk: which pattern of maxRockets a rack over that size continues in
+// A stamped bolt's rocket: its own place in the rack. A rack over maxRockets continues in further patterns (chunk 1, 2, ...: a different
+// seed, the place's remainder as the rocket), so no two bolts of one rack draw the same rocket.
+inline SalvoSlot stampedRocket(int place, int size, int maxRockets) {
+    const int chunk = place / maxRockets;
+    return {std::min(size - chunk * maxRockets, maxRockets), place % maxRockets, chunk};
+}
+// Whether member `self` of a list of `n` is the first of its stamped salvo (the one bolt that builds the salvo's rockets). idOf(i) is the stamp, 0 = no stamp or not a missile.
+template<class IdOf> inline bool stampedLeader(size_t n, size_t self, IdOf idOf) {
+    const uint32_t id = idOf(self);
+    if (!id || self >= n) return false;
+    for (size_t i = 0; i < self; ++i) if (idOf(i) == id) return false;
+    return true;
+}
 // Each simulation bolt is one rocket. Rocket count of the salvo `self` belongs to and the index of its first rocket (bolts ripple in watch id order).
 inline SalvoSlot salvoSlot(const SalvoMember& self, const SalvoMember* all, size_t n, int maxRockets) {
+    if (self.salvoId) return stampedRocket(self.salvoPlace, self.salvoSize, maxRockets);
     int siblings = 0, before = 0;
     for (size_t i = 0; i < n; ++i) {
         const SalvoMember& other = all[i];
-        if (other.kind != self.kind || other.aim != self.aim || other.shooter != self.shooter) continue;
+        if (other.salvoId || other.kind != self.kind || other.aim != self.aim || other.shooter != self.shooter) continue;
         ++siblings;
         if (other.watchId < self.watchId) ++before;
     }

@@ -419,7 +419,7 @@ void shutdownEffects() {
 namespace {
 // The FxPacket WeaponBolt::extractFxPacket would record for this shot at `time`, with the geometry WeaponBolt::update writes (weaponbolt_update.cpp):
 // a beam's edges straddle its axis by the bulge width; a projectile is a head, a bulge and a tail along its flight.
-void recordBolt(mc2::render_view::RenderList& list, const Shot& s, size_t index, float time, const ShotFx* fx) {
+void recordBolt(mc2::render_view::RenderList& list, const Shot& s, size_t index, int place, float time, const ShotFx* fx) {
     namespace rv = mc2::render_view;
     const float phase = shotAge(s, time);
     const float hitAt = hitSeconds(s);
@@ -489,6 +489,11 @@ void recordBolt(mc2::render_view::RenderList& list, const Shot& s, size_t index,
             packet.missileLanded = std::max(phase - hitAt, 0.0f);
         }
     }
+    if (packet.has(rv::MissileModels)) {   // the stamp WeaponBolt::splitSalvo writes: one salvo per authored line, the copy's place in it
+        packet.salvoId = 1u + static_cast<uint32_t>(s.lineIndex);
+        packet.salvoSize = s.missileCount;
+        packet.salvoPlace = place;
+    }
     list.fx.push_back(packet);
 }
 }  // namespace
@@ -517,7 +522,10 @@ void drawFrame(const std::vector<Shot>& shots, float time, const EffectView* vie
     for (size_t i = 0; i < shots.size(); ++i) {
         const Shot& s = shots[i];
         const ShotFx* fx = effects && i < g_shotFx.size() ? &g_shotFx[i] : nullptr;
-        if (isBolt(s)) recordBolt(list, s, i, time, fx);
+        if (!isBolt(s)) continue;
+        int place = 0;
+        while (place < int(i) && isBolt(shots[i - place - 1]) && shots[i - place - 1].lineIndex == s.lineIndex) ++place;
+        recordBolt(list, s, i, place, time, fx);
     }
     if (effects)
         for (size_t i = 0; i < shots.size() && i < g_shotFx.size(); ++i) {

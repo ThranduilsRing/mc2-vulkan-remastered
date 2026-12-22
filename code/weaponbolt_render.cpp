@@ -8,6 +8,7 @@
 #include "Gates/gate.h"
 #include "../RenderCore/axis_convert.h"
 #include "cmponent.h"
+#include "component_rules.h"
 #include "../GameOS/gameos/beam_lights.h"
 #include "../GameOS/gameos/beam_vfx.h"
 #include "../GameOS/gameos/ppc_arcs.h"
@@ -74,6 +75,7 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 	view.kind = mc2::render_view::FxPacket::Kind::Bolt;
 	view.position = position;
 	view.watchId = getWatchID(false);
+	view.salvoId = salvoId; view.salvoPlace = salvoPlace; view.salvoSize = salvoSize;
 	view.shooterWatchId = static_cast<uint32_t>(ownerWID);
 	const auto* type = static_cast<WeaponBoltTypePtr>(getObjectType());
 	gosFX::Effect* const fx[5] = {gosEffect.get(), muzzleEffect.get(), hitEffect.get(), missEffect.get(), waterMissEffect.get()};
@@ -251,8 +253,39 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				namespace mm = mc2::missile_model;
 				const mm::Loaded& model = loaded->get();
 				modelsDrawn = true;
+				// Every bolt of one salvo (same rack, hard point and aim point) would draw the same rockets: only the first of them in
+				// list order draws, so nothing is emitted or overdrawn twice; drawingBolts shares the puff budget between the salvos.
+				int drawingBolts = 0;
+				bool mine = false;
+				const auto sameSalvo = [&](const mc2::render_view::FxPacket& a, const mc2::render_view::FxPacket& b) {
+					if (a.salvoId || b.salvoId) return a.salvoId && a.salvoId == b.salvoId &&
+                            b.kind == mc2::render_view::FxPacket::Kind::Bolt && b.has(mc2::render_view::MissileModels);
+					return !b.salvoId && b.kind == mc2::render_view::FxPacket::Kind::Bolt && b.has(mc2::render_view::MissileModels) &&
+					       b.missileKind == a.missileKind && b.missileCount == a.missileCount && b.shooterWatchId == a.shooterWatchId && b.position == a.position && b.aux[2] == a.aux[2];
+				};
+				bool leader = true;
+                if (view.salvoId) {
+                    leader = mc2::fx_packet::stampedLeader(list.fx.size(), static_cast<size_t>(&view - list.fx.data()), [&](size_t i) {
+                        const auto& p = list.fx[i];
+                        return p.kind == mc2::render_view::FxPacket::Kind::Bolt && p.has(mc2::render_view::MissileModels) ? p.salvoId : 0u;
+                    });
+                } else for (const auto& prior : list.fx) {
+                    if (&prior == &view) break;
+                    if (sameSalvo(view, prior)) { leader = false; break; }
+                }
+                for (size_t i = 0; leader && i < list.fx.size(); ++i)
+				{
+					const auto& a = list.fx[i];
+					if (a.kind != mc2::render_view::FxPacket::Kind::Bolt || !a.has(mc2::render_view::MissileModels)) continue;
+					bool first = true;
+					for (size_t k = 0; k < i && first; ++k) first = !sameSalvo(a, list.fx[k]);
+					if (!first) continue;
+					++drawingBolts;
+					mine = mine || (&a == &view);
+				}
+				if (mine) {
 				mm::SalvoInput in;
-				in.seed = view.watchId; in.launch = view.missileLaunch; in.aim = view.aux[2]; in.target = view.aux[1]; in.current = laserPosition;
+				in.seed = view.salvoId ? view.salvoId : view.watchId; in.launch = view.missileLaunch; in.aim = view.aux[2]; in.target = view.aux[1]; in.current = laserPosition;
 					const auto& opts = mc2::options::current();
 					const mm::TrailLook& look = mm::trailLook(opts.missileTrail);
 					const mm::FlightStyle flightStyle = mm::flightFor(view.missileKind, opts.missileArc);
@@ -262,16 +295,39 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				// One salvo is several bolts fired together: they ripple as one, in watch id order.
 				// Each simulation bolt of the rack is one rocket; sibling bolts are the same launcher's, aimed at the same point.
 				std::vector<mc2::fx_packet::SalvoMember> members;
-				for (const auto& other : list.fx)
+				if (!view.salvoId) for (const auto& other : list.fx)
 					if (other.kind == mc2::render_view::FxPacket::Kind::Bolt && other.has(mc2::render_view::MissileModels))
-						members.push_back({other.missileKind, other.aux[2], other.shooterWatchId, other.watchId, other.missileCount});
-				const mc2::fx_packet::SalvoMember self{view.missileKind, view.aux[2], view.shooterWatchId, view.watchId, view.missileCount};
+						members.push_back({other.missileKind, other.aux[2], other.shooterWatchId, other.watchId, other.missileCount, other.salvoId, other.salvoPlace, other.salvoSize});
+				const mc2::fx_packet::SalvoMember self{view.missileKind, view.aux[2], view.shooterWatchId, view.watchId, view.missileCount, view.salvoId, view.salvoPlace, view.salvoSize};
 				const auto slot = mc2::fx_packet::salvoSlot(self, members.data(), members.size(), mm::kMaxRockets);
 				in.count = slot.count;
 				in.firstRocket = slot.firstRocket;
 				in.flight = view.missileFlight;
-				mm::Rocket rockets[mm::kMaxRockets];
-				const int n = mm::salvoRockets(in, rockets, mm::kMaxRockets);
+				constexpr int kDrawRockets = mc2::components::kMaxRack;   // a stamped rack may exceed one pattern's 24: its extra bolts draw one rocket each
+				mm::Rocket rockets[kDrawRockets];
+				mm::SalvoInput rocketInputs[kDrawRockets];
+                float rocketLanded[kDrawRockets]{};
+                int n = 0;
+                if (view.salvoId) {
+                    for (const auto& other : list.fx) {
+                        if (!sameSalvo(view, other) || n == kDrawRockets) continue;
+                        auto input = in;
+                        input.launch = other.missileLaunch;
+                        input.aim = other.aux[2]; input.target = other.aux[1];
+                        input.current = other.aux[0];
+                        input.flight = other.missileFlight;
+                        const auto rocket = mc2::fx_packet::stampedRocket(other.salvoPlace, other.salvoSize, mm::kMaxRockets);
+                        input.count = rocket.count; input.firstRocket = rocket.firstRocket; input.seed += static_cast<uint32_t>(rocket.chunk);
+                        input.apex = std::clamp(flightStyle.apexFrac * glm::length(input.aim - input.launch), flightStyle.apexMin, flightStyle.apexMax);
+                        if (mm::salvoRockets(input, rockets + n, 1)) {
+                            rocketInputs[n] = input;
+                            rocketLanded[n++] = other.missileLanded;
+                        }
+                    }
+                } else {
+                    n = mm::salvoRockets(in, rockets, mm::kMaxRockets);
+                    for (int r = 0; r < n; ++r) { rocketInputs[r] = in; rocketLanded[r] = view.missileLanded; }
+                }
 				glm::vec3 cam;
 				renderToMc2(cam, eye->getCameraOrigin());
 				const glm::vec3 sun = eye->sunDirection();
@@ -311,24 +367,6 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				};
 
 
-				// Every bolt of one salvo (same rack, hard point and aim point) would draw the same rockets: only the first of them in
-				// list order draws, so nothing is emitted or overdrawn twice; drawingBolts shares the puff budget between the salvos.
-				int drawingBolts = 0;
-				bool mine = false;
-				const auto sameSalvo = [&](const mc2::render_view::FxPacket& a, const mc2::render_view::FxPacket& b) {
-					return b.kind == mc2::render_view::FxPacket::Kind::Bolt && b.has(mc2::render_view::MissileModels) &&
-					       b.missileKind == a.missileKind && b.missileCount == a.missileCount && b.shooterWatchId == a.shooterWatchId && b.position == a.position && b.aux[2] == a.aux[2];
-				};
-				for (size_t i = 0; i < list.fx.size(); ++i)
-				{
-					const auto& a = list.fx[i];
-					if (a.kind != mc2::render_view::FxPacket::Kind::Bolt || !a.has(mc2::render_view::MissileModels)) continue;
-					bool first = true;
-					for (size_t k = 0; k < i && first; ++k) first = !sameSalvo(a, list.fx[k]);
-					if (!first) continue;
-					++drawingBolts;
-					mine = mine || (&a == &view);
-				}
 				// Seconds since the salvo hit: its trail keeps fading while the bolt lives on.
 				const float landed = view.missileLanded;
 				const float d = model.mesh.diameter, len = model.mesh.length;
@@ -343,7 +381,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				if (mine)
 				{
 					static const bool gpuPreview = mc2::gate::get<"MC2_MISSILE_SALVO_GPU">();
-					if (gpuPreview) {
+					if (gpuPreview && !view.salvoId) {
 						const mm::gpu::SalvoGpuStyle gpuStyle{
 							d, trailD, style.smokeSeconds * kSmokeLifeScale * look.smokeScale, look.growth,
 							landed, static_cast<uint32_t>(perRocket), 0, 0};
@@ -354,9 +392,9 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					//    the scene light, shadows and fog). Opaque with depth write; back faces and sub-pixel bodies are skipped.
 					const float half = len * 0.5f;
 					std::optional<mc2_hitch2::Scope> zPart; zPart.emplace("fx.salvo.body");
-					if (!landed)
 						for (int r = 0; r < n && room(model.mesh.tris.size()); ++r)
 						{
+							if (rocketLanded[r]) continue;
 							const glm::vec3 f = rockets[r].dir;
 							if (glm::length(pixelOf(rockets[r].pos + f * half) - pixelOf(rockets[r].pos - f * half)) < 3.0f)
 								continue;
@@ -435,9 +473,9 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						}
 					};
 					const glm::vec3 hot(2.4f, 2.2f, 1.9f), orange(1.6f, 0.55f, 0.09f);
-					if (!landed)
 						for (int r = 0; r < n && room(2 * (1 + 4 * kSeg) + 30); ++r)
 						{
+							if (rocketLanded[r]) continue;
 							const glm::vec3 tail = rockets[r].pos - rockets[r].dir * (len * 0.5f);
 							const float flicker = (0.85f + 0.3f * mm::hash01(in.seed * 977u + rockets[r].index * 3u));
 							streak(tail, rockets[r].dir, 2.4f * len, 0.5f * d, orange * flicker, 1.6f);
@@ -450,7 +488,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 							if (a < 0.09f)
 							{
 								const float f = 1.0f - a / 0.09f;
-								const glm::vec3 mouth = mm::rocketAt(in, rockets[r].index, 0.0f) + rockets[r].dir * (1.5f * d);
+								const glm::vec3 mouth = mm::rocketAt(rocketInputs[r], rockets[r].index, 0.0f) + rockets[r].dir * (1.5f * d);
 								glowDisc(mouth, d * (1.3f + 1.6f * a / 0.09f), d * (2.6f + 3.2f * a / 0.09f), hot * f, orange * f);
 							}
 						}
@@ -464,14 +502,14 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					constexpr float kAcross[5] = {-1.0f, -0.5f, 0.0f, 0.5f, 1.0f};
 					constexpr float kEdge[5] = {0.0f, 0.6f, 1.0f, 0.6f, 0.0f};
 					unsigned short ribbonPrev[5] = {};
-					if (!landed)
 						for (int r = 0; r < n && room(5 * (kC + 1)); ++r)
 							for (int k = 0; k <= kC; ++k)
 							{
+								if (rocketLanded[r]) break;
 								const float t = static_cast<float>(k) / kC;
 								const float q = rockets[r].launched - (0.06f * t) / std::max(rockets[r].flight, 0.1f);
 								if (q < 0.0f) break;
-								const glm::vec3 pt = mm::rocketAt(in, rockets[r].index, q);
+								const glm::vec3 pt = mm::rocketAt(rocketInputs[r], rockets[r].index, q);
 								glm::vec3 side = glm::cross(rockets[r].dir, cam - pt);
 								if (glm::length(side) < 1e-4f) break;
 								side = glm::normalize(side) * (d * (0.45f - 0.15f * t));
@@ -554,12 +592,12 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					mm::Puff puffs[3 + mm::kMaxPuffs];
 					for (int r = 0; r < n; ++r)
 					{
-						const int m = landed ? 0 : mm::muzzlePuffs(in, rockets[r], rockets[r].age, trailD, puffs, 3);
-						const float age = rockets[r].age + landed;
+						const int m = rocketLanded[r] ? 0 : mm::muzzlePuffs(rocketInputs[r], rockets[r], rockets[r].age, trailD, puffs, 3);
+						const float age = rockets[r].age + rocketLanded[r];
 						const float smoke = style.smokeSeconds * kSmokeLifeScale * look.smokeScale;
-						int t = mm::trailPuffs(in, rockets[r], age, trailD, 1, nullptr, mm::kMaxPuffs, smoke, look.growth);
+						int t = mm::trailPuffs(rocketInputs[r], rockets[r], age, trailD, 1, nullptr, mm::kMaxPuffs, smoke, look.growth);
 						const int stride = std::max((t + perRocket - 1) / perRocket, 1);   // over budget: every stride-th puff, that much wider
-						t = mm::trailPuffs(in, rockets[r], age, trailD, stride, puffs + m, mm::kMaxPuffs, smoke, look.growth);
+						t = mm::trailPuffs(rocketInputs[r], rockets[r], age, trailD, stride, puffs + m, mm::kMaxPuffs, smoke, look.growth);
 						const float widen = 1.0f + 0.5f * static_cast<float>(stride - 1);
 						for (int k = m + t - 1; k >= m; --k) puffDisc(puffs[k], widen);   // oldest first
 						for (int k = 0; k < m; ++k) puffDisc(puffs[k], 1.0f);
@@ -568,6 +606,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					submit(0 | 2048);   // 2048: smoke puffs (the shader erodes their edge up close)
 
 				}
+                } // elected salvo drawer
 			}
 		}
 
