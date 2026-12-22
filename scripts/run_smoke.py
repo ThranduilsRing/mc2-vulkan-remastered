@@ -44,6 +44,8 @@ _SMOKE_PASSTHROUGH = _smoke_passthrough_names()
 from scripts import proc
 from scripts.smoke_lib import baselines, manifest, nofocus, render_options_pin, render_resolution, report
 from scripts.smoke_lib import exe_guard as _exe_guard
+from scripts.smoke_lib import install_seal as _install_seal
+from scripts.smoke_lib import launch_queue as _launch_queue
 from scripts.smoke_lib import pak_gate as _pak_gate
 from scripts.smoke_lib.gates import Verdict as _Verdict
 from scripts.smoke_lib.logparse import LogSummary as _LogSummary
@@ -760,6 +762,285 @@ def _late_run_failures(*, veg_active: bool, veg_failures, order_active: bool, or
     return out
 
 
+def _report_asset_parity(args) -> None:
+    # ASSET-PARITY-1: log the install's data/assets/*.fst parity with v0.4 so a capture or smoke run names its
+    # asset state. deploy_payload syncs it; a drift here is reported, never hidden (run_smoke does not refuse).
+    try:
+        import asset_parity as _asset_parity
+        _drift = _asset_parity.capture_drift(Path(args.exe).resolve().parent)
+        if _drift is None:
+            print(f"{_asset_parity.PREFIX} SKIPPED exe={args.exe} (exempt install or no v0.4 reference on this host)",
+                  file=sys.stderr, flush=True)
+        else:
+            print(_asset_parity.verdict_line(_drift, _asset_parity.default_ref()), file=sys.stderr, flush=True)
+            for _ln in ([] if _drift.ok else _asset_parity.detail_lines(
+                    _drift, Path(args.exe).resolve().parent, _asset_parity.default_ref())):
+                print(_ln, file=sys.stderr, flush=True)
+    except Exception as _ap_exc:  # advisory here: deploy and the capture tools are the enforcers
+        print(f"[ASSET_PARITY] SKIPPED ({_ap_exc})", file=sys.stderr, flush=True)
+
+
+# ----- Deploy-coherence verify (preflight) ---------------------------
+# The target dir run_smoke would launch from = parent of --exe. We call
+# deploy_payload.py --verify-only against THAT dir, reusing its sha256
+# reconciliation (no hashing reimplemented here). This block runs BEFORE
+# the concurrency lock / mission setup, so --verify-only takes no lock,
+# launches nothing, and writes nothing into the smoke artifact tree.
+def _run_verify(args, strict: bool) -> int:
+    verify_target = str(Path(args.exe).resolve().parent)
+    cmd = [sys.executable, str(ROOT / "scripts" / "deploy_payload.py"),
+           verify_target, "--verify-only"]
+    if strict:
+        cmd.append("--strict")
+    print(f"[runner] [VERIFY] reconciling deploy target {verify_target} "
+          f"(strict={str(strict).lower()})", file=sys.stderr)
+    try:
+        _v = subprocess.run(cmd, capture_output=True, text=True, timeout=300, **nofocus.hidden_kwargs())
+    except Exception as _ve:
+        print(f"[runner] [VERIFY] check error: {_ve}", file=sys.stderr)
+        return 2
+    for _line in ((_v.stdout or "") + (_v.stderr or "")).splitlines():
+        if _line.strip():
+            print(f"[runner] [VERIFY] {_line}", file=sys.stderr)
+    # deploy_payload.py exit codes: 0 = clean OR advisory-clean (no
+    # manifest / drift-without-strict); nonzero = hard mismatch under
+    # --strict or bad config (we surface as 1).
+    return 0 if _v.returncode == 0 else 1
+
+
+def _check_install(args) -> None:
+    """The checks of the install itself; an install that may not be tested ends the run (SystemExit)."""
+    if args.verify_preflight:
+        # Strict gate: verify must pass, else abort BEFORE any lock/mission.
+        # On pass, fall through to the byte-identical normal smoke path.
+        rc = _run_verify(args, strict=True)
+        if rc != 0:
+            print("[runner] [VERIFY] --verify-preflight gate FAILED; not "
+                  "launching smoke.", file=sys.stderr)
+            sys.exit(1)
+        print("[runner] [VERIFY] --verify-preflight gate PASSED; proceeding "
+              "to normal smoke.", file=sys.stderr)
+
+    # DEPLOY-LANE-GUARD-1: opt-in pre-smoke lane guard (--guard). Default OFF ->
+    # this whole block is skipped and behavior is byte-identical to before. When
+    # on, it shells scripts/check-deploy-target.py; advisory unless --guard-fatal.
+    if args.guard:
+        try:
+            _gsha = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+                                   capture_output=True, text=True, timeout=10)
+            _gexp = _gsha.stdout.strip() if _gsha.returncode == 0 else None
+            _gbr = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "rev-parse",
+                                   "--abbrev-ref", "HEAD"],
+                                  capture_output=True, text=True, timeout=10)
+            _gbranch = _gbr.stdout.strip() if _gbr.returncode == 0 else None
+            _gcmd = [sys.executable,
+                     str(ROOT / "scripts" / "check-deploy-target.py"),
+                     str(Path(args.exe).resolve().parent),
+                     "--exe-name", Path(args.exe).name]
+            if _gexp:
+                _gcmd += ["--expected-sha", _gexp]
+            if _gbranch:
+                _gcmd += ["--branch", _gbranch]
+            _g = subprocess.run(_gcmd, capture_output=True, text=True, timeout=60, **nofocus.hidden_kwargs())
+            for _line in ((_g.stdout or "") + (_g.stderr or "")).splitlines():
+                if _line.strip():
+                    print(f"[runner] {_line}", file=sys.stderr)
+            if _g.returncode != 0:
+                if args.guard_fatal:
+                    print("[runner] [DEPLOY_GUARD] HARD FAIL (--guard-fatal): "
+                          f"guard exit {_g.returncode}; not launching smoke.",
+                          file=sys.stderr)
+                    sys.exit(2)
+                print("[runner] [DEPLOY_GUARD] ADVISORY: non-OK verdict "
+                      f"(exit {_g.returncode}); continuing (no --guard-fatal).",
+                      file=sys.stderr)
+        except SystemExit:
+            raise
+        except Exception as _ge:
+            print(f"[runner] [DEPLOY_GUARD] check skipped: {_ge}", file=sys.stderr)
+
+    # SMOKE-LATENCY-WINS-1 win #4: amortize the coherence + BOM preflights.
+    # Both re-hash/re-read the full deploy manifest / shader tree every
+    # invocation even though neither can change between two back-to-back
+    # `run_smoke` calls unless the deploy dir or worktree HEAD actually
+    # changed. Cache their (stdout, stderr, returncode) keyed on a cheap
+    # fingerprint (HEAD sha + manifest mtime/size + shader dir count/max-mtime;
+    # see scripts/smoke_lib/preflight_cache.py). A hit replays the prior
+    # output verbatim and skips both subprocesses; a miss (or
+    # --skip-preflight-cache) re-runs them and refreshes the cache. Purely an
+    # advisory-tier latency win -- BOM-check's hard sys.exit(2) on FAIL still
+    # fires identically whether the result came from cache or a fresh run.
+    from scripts.smoke_lib import preflight_cache as _pfcache
+    _pfcache_path = Path(args.exe).resolve().parent / ".preflight_cache.json"
+    _pfcache_fp = None
+    _pfcache_hit = None
+    if not args.skip_preflight_cache:
+        try:
+            _pfcache_fp = _pfcache.compute_fingerprint(
+                Path(args.exe).resolve().parent, ROOT)
+            _pfcache_hit = _pfcache.check_cache_hit(_pfcache_path, _pfcache_fp)
+        except Exception as _pce:
+            print(f"[runner] [PREFLIGHT-CACHE] lookup skipped: {_pce}",
+                  file=sys.stderr)
+
+    if _pfcache_hit is not None:
+        print("[runner] [PREFLIGHT-CACHE] HIT -- deploy manifest + shader tree "
+              "+ HEAD unchanged since last cached run; replaying coherence/BOM "
+              "results (pass --skip-preflight-cache to force a fresh check).",
+              file=sys.stderr)
+        _coh_out = _pfcache_hit.get("coherence", {})
+        for _line in (_coh_out.get("text") or "").splitlines():
+            if _line.strip():
+                print(f"[runner] {_line}", file=sys.stderr)
+        _bom_out = _pfcache_hit.get("bom", {})
+        for _line in (_bom_out.get("text") or "").splitlines():
+            if _line.strip():
+                print(f"[runner] [BOM-CHECK] {_line}", file=sys.stderr)
+        if _bom_out.get("returncode", 0) != 0:
+            print("[runner] [BOM-CHECK] FATAL (cached): BOM detected in shader "
+                  "source(s). Run `py -3 scripts/check_shader_bom.py --fix` "
+                  "to strip.", file=sys.stderr)
+            sys.exit(2)
+    else:
+        # Deploy-coherence advisory (scripts/check-deploy-coherence.py): detects
+        # a stale deployed exe (fix built but never copied to the run dir).
+        # STRICTLY advisory: never changes verdict, exit code, or gate behavior.
+        _coh_text = ""
+        try:
+            _coh = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "check-deploy-coherence.py"),
+                 str(Path(args.exe).resolve().parent), "--worktree", str(ROOT)],
+                capture_output=True, text=True, timeout=30,
+                **nofocus.hidden_kwargs())
+            _coh_text = (_coh.stdout or "") + (_coh.stderr or "")
+            for _line in _coh_text.splitlines():
+                if _line.strip():
+                    print(f"[runner] {_line}", file=sys.stderr)
+        except Exception as _e:
+            print(f"[runner] [DEPLOY_COHERENCE] check skipped: {_e}", file=sys.stderr)
+
+        # Shader BOM preflight: UTF-8 BOM in any shader = silent compile death
+        # (driver reports "unexpected token '€'" with no file name). Hard-fail
+        # so a BOM-infected deploy never silently passes the smoke gate.
+        _bom_text = ""
+        _bom_rc = 0
+        try:
+            _bom = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "check_shader_bom.py")],
+                capture_output=True, text=True, timeout=15,
+                **nofocus.hidden_kwargs())
+            _bom_text = (_bom.stdout or "") + (_bom.stderr or "")
+            _bom_rc = _bom.returncode
+            for _line in _bom_text.splitlines():
+                if _line.strip():
+                    print(f"[runner] [BOM-CHECK] {_line}", file=sys.stderr)
+            if _bom_rc != 0:
+                print("[runner] [BOM-CHECK] FATAL: BOM detected in shader source(s). "
+                      "Run `py -3 scripts/check_shader_bom.py --fix` to strip.",
+                      file=sys.stderr)
+                sys.exit(2)
+        except Exception as _e:
+            print(f"[runner] [BOM-CHECK] check skipped: {_e}", file=sys.stderr)
+        finally:
+            # Cache even a BOM-FAIL result: a real BOM defect stays cached as a
+            # fail until the shader tree's fingerprint changes (e.g. --fix
+            # strips it, which changes shaders_fingerprint), so a cache HIT can
+            # never mask a genuine, still-present BOM defect.
+            if _pfcache_fp is not None:
+                try:
+                    _pfcache.save_cache(_pfcache_path, _pfcache_fp, {
+                        "coherence": {"text": _coh_text},
+                        "bom": {"text": _bom_text, "returncode": _bom_rc},
+                    })
+                except Exception as _pse:
+                    print(f"[runner] [PREFLIGHT-CACHE] save skipped: {_pse}",
+                          file=sys.stderr)
+
+    # HARD STOP on an incoherent install (exe sha != shaders/data sha). The advisory above warned and carried on; a stale-shader
+    # install then produced a day of bad measurements and a crash. Runs outside the preflight cache so a hit cannot hide it.
+    # MC2_ALLOW_INCOHERENT_DEPLOY=1 overrides (logged); see scripts/deploy_coherence_gate.py.
+    if args.exe and Path(args.exe).stem != "mc2_toy_scene":
+        from scripts import deploy_coherence_gate as _dcg
+        _dcg.enforce(Path(args.exe).resolve().parent, "run_smoke", Path(args.exe).name)
+
+
+def _check_staleness(args) -> None:
+    # SMOKE-FINGERPRINT-FULL-COVERAGE-1: the exe fingerprint only covers the exe
+    # sha; a STALE shader or PDB in the deploy target (NaN frame -> fake green)
+    # is invisible unless --verify-preflight is passed. Surface deployed-tree
+    # drift (stale/missing shaders/PDB/exe vs .deployed_manifest.csv) on EVERY
+    # run. Advisory by default (other sessions legitimately smoke partial trees);
+    # MC2_SMOKE_REQUIRE_FRESH=1 gates it to a hard pre-mission abort. Reuses
+    # deploy_payload.staleness_report (single-source sha256 — no reimplemented
+    # hashing). It trusts a row's recorded dest_mtime_ns stamp (size + mtime_ns the
+    # file had when the deploy hashed it) and sha256-hashes only rows whose stamp is
+    # absent or changed; merge_gate and --verify-only hash every file.
+    #
+    # SMOKE-LATENCY-WINS-1 win #4 scope note: this check is deliberately NOT
+    # cached by preflight_cache (unlike coherence/BOM above): it is an in-process
+    # call with a live hard-fail path (MC2_SMOKE_REQUIRE_FRESH=1 -> sys.exit(7)),
+    # and the stamp comparison is its own cache, so it stays cheap and re-evaluates
+    # the install as it is on disk right now.
+    _fresh_require = os.environ.get("MC2_SMOKE_REQUIRE_FRESH") == "1"
+    try:
+        from scripts import deploy_payload as _dp
+        _stale = _dp.staleness_report(str(Path(args.exe).resolve().parent))
+    except Exception as _exc:  # noqa: BLE001
+        _stale = None
+        print(f"[DEPLOY_STALENESS] check skipped: {_exc}", file=sys.stderr)
+    if _stale is not None:
+        if not _stale["has_manifest"]:
+            print("[DEPLOY_STALENESS] ADVISORY: no .deployed_manifest.csv — "
+                  "cannot verify shader/PDB freshness", file=sys.stderr)
+        elif not _stale["version_ok"]:
+            print("[DEPLOY_STALENESS] ADVISORY: unrecognized manifest version",
+                  file=sys.stderr)
+        elif _stale["stale"] or _stale["missing"]:
+            print(f"[DEPLOY_STALENESS] {'FAIL' if _fresh_require else 'WARNING'}: "
+                  f"{len(_stale['stale'])} stale, {len(_stale['missing'])} missing "
+                  f"vs manifest (src_commit={_stale['src_commit']})", file=sys.stderr)
+            for r in (_stale["stale"] + _stale["missing"])[:20]:
+                tag = "STALE" if r in _stale["stale"] else "MISSING"
+                print(f"[DEPLOY_STALENESS]   {tag}: {r}", file=sys.stderr)
+            if _fresh_require:
+                print("[runner] MC2_SMOKE_REQUIRE_FRESH=1: deployed tree drifted "
+                      "from manifest — aborting before missions", file=sys.stderr)
+                sys.exit(7)
+        else:
+            print(f"[DEPLOY_STALENESS] OK: {_stale['ok']} files match manifest "
+                  f"(src_commit={_stale['src_commit']})", file=sys.stderr)
+
+
+RC_REFUSED = 9   # stopped before joining the line by a full disk (an install check keeps its own exit code)
+RC_VOID = 8   # the install changed during the run: no verdict, run it again (0 and 1 are the verdicts)
+
+
+def _check_before_queue(args, deploy_lease) -> dict | None:
+    """Check the install before joining the line, with no lock and no card held -> the stamp the checks hold for.
+
+    None = the checks prove nothing and run again under the card, as they did before the launch queue: a deploy was running, or a check refused an
+    install that another process holds or changed meanwhile. A refusal of an install nobody touched ends the run here (SystemExit)."""
+    install, exe_name = Path(args.exe).resolve().parent, Path(args.exe).name
+    before = _install_seal.take(install, exe_name)
+    if before is None or before["marker"] is not None:
+        print("[launch-queue] a deploy is running or the install cannot be read; it is checked under the card", file=sys.stderr, flush=True)
+        return None
+    busy = deploy_lease is not None and deploy_lease.held_by_other(str(install))
+    try:
+        _report_asset_parity(args)
+        _check_install(args)
+        if not (args.menu_canary or args.play_campaign or args.menu_shot or args.via_menu):
+            _check_staleness(args)
+    except SystemExit as exc:
+        if (busy or (deploy_lease is not None and deploy_lease.held_by_other(str(install)))
+                or not _install_seal.same(before, _install_seal.take(install, exe_name))):
+            print("[launch-queue] another process holds or changed the install during that check; it is checked again under the card", file=sys.stderr, flush=True)
+            return None
+        print(f"[launch-queue] REFUSED before joining the line (exit {exc.code}): the lines above name the reason and the fix", file=sys.stderr, flush=True)
+        raise
+    return before
+
+
 def main():
     from smoke_lib import keep_awake as _keep_awake
     _keep_awake.keep_display_on()   # no screensaver/display sleep may arm during the run (it stalls every present)
@@ -1090,6 +1371,7 @@ def main():
     # Runs BEFORE any lease is taken, so a refused exe never holds a folder, and its first
     # line names the exe and the commit compiled into it. --verify-only launches nothing
     # and may inspect any install.
+    _exe_verdict = None
     if not args.verify_only:
         _pre_exe = args.exe
         if _pre_exe is None and _lease_available:
@@ -1136,23 +1418,54 @@ def main():
                       file=sys.stderr)
                 sys.exit(2)
 
+    # CHECK FIRST, THEN TAKE THE CARD (launch queue slice 2, 12-21: the checks held the card for 16-24 s per run). The word `checks` in
+    # A:/Games/mc2-ops/LAUNCH-QUEUE-OFF, or an empty file, restores the old order.
+    _queue_on = not (args.verify_only or args.resolve_only) and _launch_queue.part_on("checks")
+    _launch = None        # the history row of the card this run asks for or holds; a --headless run asks for none
+    _launch_results = []  # (history row, mission result), closed with the run's verdict
+
+    def _new_launch():
+        return _launch_queue.Launch(
+            tool="run_smoke", lane=ROOT.name, install=str(Path(args.exe).resolve().parent).replace("\\", "/") if args.exe else None,
+            sha=(_fp_reference or {}).get("sha"), exe_sha=getattr(_exe_verdict, "src_commit", None), log=str(ARTIFACT_ROOT))
+
+    if _queue_on:
+        if args.deploy and _lease_available and not args.no_lease:
+            args.exe = str((Path(dict(_deploy_lease.DEPLOY_FOLDERS)[args.deploy]) / "mc2.exe").resolve())
+        if not args.headless:
+            _launch = _new_launch()
+        _no_space = _install_seal.disk_refusal([Path(args.exe).resolve().parent] * bool(args.exe) + [ARTIFACT_ROOT])
+        if _no_space:
+            print(f"[runner] ERROR: REFUSED: {_no_space}; free space there and start again", file=sys.stderr)
+            if _launch:
+                _launch.end("REFUSED", _no_space)
+            sys.exit(RC_REFUSED)
+    _checked = None       # the stamp of the install the checks passed on; None = they still have to run, under the card
+    if _queue_on and args.exe and not args.headless and Path(args.exe).is_file():
+        try:
+            _checked = _check_before_queue(args, _deploy_lease if _lease_available else None)
+        except SystemExit as _refused:
+            _launch.end("REFUSED", f"an install check ended the run (exit {_refused.code})")
+            raise
+        if _checked is not None:
+            _launch.note(checked=time.time(), seal=_install_seal.seal_id(_checked))
+
     # Host slots precede install leases so queued runs do not reserve an install.
     _host_wait: dict = {"lease_wait_s": 0.0, "host_load": None}
-    # --headless never opens a window or a GPU device, so it needs no host game slot (the install lease below still serialises one install).
-    if not (args.verify_only or args.resolve_only or args.headless):
-        from scripts.smoke_lib import host_lease as _host_lease
+
+    def _take_card(label: str, kill_orphans: bool = False) -> None:
+        """Hold the host game lease, or end the run with the wait on record."""
         _t_lease = time.monotonic()
-        if args.override_gate_quiet:
-            os.environ[_host_lease.QUIET_OVERRIDE_ENV] = "1"
         try:
-            _host_lease.acquire(f"run_smoke {args.deploy or args.exe or 'auto'}", wait=not args.no_wait, timeout_s=args.wait_timeout,
-                                kill_orphans=args.kill_existing,
+            _host_lease.acquire(label, wait=not args.no_wait, timeout_s=args.wait_timeout, kill_orphans=kill_orphans,
                                 exclusive=True if args.show_window or args.tier == "resolution" else None)
         except _host_lease.HostLeaseBusy as _busy:
             _waited = time.monotonic() - _t_lease
             print(f"[runner] ERROR: {_busy}", file=sys.stderr)
             print(_smoke_stall.line(",".join(args.mission or []) or "-", "lease_wait", _waited,
                                     _smoke_stall.lease_holders()), file=sys.stderr)
+            if _launch:
+                _launch.end("ENV:wait-limit", str(_busy))
             if os.environ.get("MC2_SMOKE_ARTIFACT_ROOT"):
                 # No run folder or report.json exists yet. A parent that set the artifact root (the merge gate) still has to
                 # see this wait, or it books a 20-minute lease timeout as stage time (merge_gate.child_lease_reports).
@@ -1164,7 +1477,21 @@ def main():
                 except OSError as _exc:
                     print(f"[runner] WARNING: lease wait not recorded: {_exc}", file=sys.stderr)
             sys.exit(getattr(_busy, "rc", 4))
-        _host_wait["lease_wait_s"] = round(time.monotonic() - _t_lease, 1)
+        _host_wait["lease_wait_s"] = round(_host_wait["lease_wait_s"] + time.monotonic() - _t_lease, 1)
+        if _launch:
+            _launch.note(granted=time.time())
+
+    def _free_card() -> None:
+        _host_lease.release()
+        if _launch and not _launch.row["batch"]:   # inside a batch the card stays with the batch's holder
+            _launch.note(released=time.time())
+
+    # --headless never opens a window or a GPU device, so it needs no host game slot (the install lease below still serialises one install).
+    if not (args.verify_only or args.resolve_only or args.headless):
+        from scripts.smoke_lib import host_lease as _host_lease
+        if args.override_gate_quiet:
+            os.environ[_host_lease.QUIET_OVERRIDE_ENV] = "1"
+        _take_card(f"run_smoke {args.deploy or args.exe or 'auto'}", kill_orphans=args.kill_existing)
         if _host_lease.redirected():
             _host_wait["host_load"] = {"checked": False, "note": "private host lease (test): the real host is not sampled"}
         elif os.environ.get("MC2_HOST_LEASE_EXCLUSIVE") == "1" or args.show_window or args.tier == "resolution":
@@ -1232,13 +1559,19 @@ def main():
         except (_deploy_lease.LeaseError,
                 _deploy_lease.NoFolderAvailable) as _lex:
             print(f"[runner] {_lex}", file=sys.stderr)
+            if _launch:
+                _launch.end("ENV:wait-limit", str(_lex))
             sys.exit(6)
 
-        # Register a release on normal exit (try/finally below also covers
-        # exceptions; atexit covers os._exit / signal kills)
+        # The one release at the end of the run (normal exit and exceptions). It runs after the lane lock's own handler (last registered, first
+        # run): the next run of this install may already hold the card, so it must not find the folder free and the lane lock still there.
         import atexit as _atexit
-        _atexit.register(lambda: _deploy_lease.release_lease(_lease_folder)
-                         if _lease_folder else None)
+
+        def _release_folder() -> None:
+            if _lease_folder is not None:
+                _deploy_lease.release_lease(_lease_folder)
+                _deploy_lease._log(f"[LEASE] released {_deploy_lease._short_name(_lease_folder)}")
+        _atexit.register(_release_folder)
 
     # Defensive: args.exe must be set by here (lease auto-acquire or explicit
     # --exe/--deploy). If somehow still None, fail loudly rather than silently
@@ -1248,56 +1581,27 @@ def main():
               "This is a bug — pass --exe explicitly to work around.", file=sys.stderr)
         sys.exit(6)
 
-    # ASSET-PARITY-1: log the install's data/assets/*.fst parity with v0.4 so a capture or smoke run names its
-    # asset state. deploy_payload syncs it; a drift here is reported, never hidden (run_smoke does not refuse).
-    try:
-        import asset_parity as _asset_parity
-        _drift = _asset_parity.capture_drift(Path(args.exe).resolve().parent)
-        if _drift is None:
-            print(f"{_asset_parity.PREFIX} SKIPPED exe={args.exe} (exempt install or no v0.4 reference on this host)",
-                  file=sys.stderr, flush=True)
-        else:
-            print(_asset_parity.verdict_line(_drift, _asset_parity.default_ref()), file=sys.stderr, flush=True)
-            for _ln in ([] if _drift.ok else _asset_parity.detail_lines(
-                    _drift, Path(args.exe).resolve().parent, _asset_parity.default_ref())):
-                print(_ln, file=sys.stderr, flush=True)
-    except Exception as _ap_exc:  # advisory here: deploy and the capture tools are the enforcers
-        print(f"[ASSET_PARITY] SKIPPED ({_ap_exc})", file=sys.stderr, flush=True)
+    # The second stamp, under the card and the folder lock: an install that changed since its check is checked again. It also catches the
+    # deploy-in-progress marker, which is part of the stamp. _seal is what the whole run is measured against (VOID below).
+    _seal = _install_seal.take(Path(args.exe).resolve().parent, Path(args.exe).name) if _queue_on else None
+    if _checked is not None and not _install_seal.same(_checked, _seal):
+        print(f"[launch-queue] the install changed while this run waited ({_install_seal.describe(_install_seal.changes(_checked, _seal))}); "
+              f"checking it again under the card", file=sys.stderr, flush=True)
+        _checked = None
+    elif _checked is not None:
+        print("[launch-queue] the install is the one that was checked; starting", file=sys.stderr, flush=True)
+    if _queue_on and _seal is None:
+        print("[launch-queue] WARN: the install could not be stamped; a change during this run will not be noticed", file=sys.stderr, flush=True)
+    if _checked is None:
+        _report_asset_parity(args)
 
     if args.resolve_only:
         sys.exit(0)
 
-    # ----- Deploy-coherence verify (preflight) ---------------------------
-    # The target dir run_smoke would launch from = parent of --exe. We call
-    # deploy_payload.py --verify-only against THAT dir, reusing its sha256
-    # reconciliation (no hashing reimplemented here). This block runs BEFORE
-    # the concurrency lock / mission setup, so --verify-only takes no lock,
-    # launches nothing, and writes nothing into the smoke artifact tree.
-    def _run_verify(strict: bool) -> int:
-        verify_target = str(Path(args.exe).resolve().parent)
-        cmd = [sys.executable, str(ROOT / "scripts" / "deploy_payload.py"),
-               verify_target, "--verify-only"]
-        if strict:
-            cmd.append("--strict")
-        print(f"[runner] [VERIFY] reconciling deploy target {verify_target} "
-              f"(strict={str(strict).lower()})", file=sys.stderr)
-        try:
-            _v = subprocess.run(cmd, capture_output=True, text=True, timeout=300, **nofocus.hidden_kwargs())
-        except Exception as _ve:
-            print(f"[runner] [VERIFY] check error: {_ve}", file=sys.stderr)
-            return 2
-        for _line in ((_v.stdout or "") + (_v.stderr or "")).splitlines():
-            if _line.strip():
-                print(f"[runner] [VERIFY] {_line}", file=sys.stderr)
-        # deploy_payload.py exit codes: 0 = clean OR advisory-clean (no
-        # manifest / drift-without-strict); nonzero = hard mismatch under
-        # --strict or bad config (we surface as 1).
-        return 0 if _v.returncode == 0 else 1
-
     if args.verify_only:
         if args.verify_preflight:
             ap.error("--verify-only and --verify-preflight are mutually exclusive")
-        rc = _run_verify(args.strict)
+        rc = _run_verify(args, args.strict)
         if rc == 0:
             print("[runner] [VERIFY] preflight OK (advisory clean or match)"
                   if not args.strict else "[runner] [VERIFY] preflight OK (strict)",
@@ -1307,158 +1611,15 @@ def main():
                   "(--strict)", file=sys.stderr)
         sys.exit(rc)
 
-    if args.verify_preflight:
-        # Strict gate: verify must pass, else abort BEFORE any lock/mission.
-        # On pass, fall through to the byte-identical normal smoke path.
-        rc = _run_verify(strict=True)
-        if rc != 0:
-            print("[runner] [VERIFY] --verify-preflight gate FAILED; not "
-                  "launching smoke.", file=sys.stderr)
-            sys.exit(1)
-        print("[runner] [VERIFY] --verify-preflight gate PASSED; proceeding "
-              "to normal smoke.", file=sys.stderr)
-
-    # DEPLOY-LANE-GUARD-1: opt-in pre-smoke lane guard (--guard). Default OFF ->
-    # this whole block is skipped and behavior is byte-identical to before. When
-    # on, it shells scripts/check-deploy-target.py; advisory unless --guard-fatal.
-    if args.guard:
+    if _checked is None:
         try:
-            _gsha = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
-                                   capture_output=True, text=True, timeout=10)
-            _gexp = _gsha.stdout.strip() if _gsha.returncode == 0 else None
-            _gbr = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "rev-parse",
-                                   "--abbrev-ref", "HEAD"],
-                                  capture_output=True, text=True, timeout=10)
-            _gbranch = _gbr.stdout.strip() if _gbr.returncode == 0 else None
-            _gcmd = [sys.executable,
-                     str(ROOT / "scripts" / "check-deploy-target.py"),
-                     str(Path(args.exe).resolve().parent),
-                     "--exe-name", Path(args.exe).name]
-            if _gexp:
-                _gcmd += ["--expected-sha", _gexp]
-            if _gbranch:
-                _gcmd += ["--branch", _gbranch]
-            _g = subprocess.run(_gcmd, capture_output=True, text=True, timeout=60, **nofocus.hidden_kwargs())
-            for _line in ((_g.stdout or "") + (_g.stderr or "")).splitlines():
-                if _line.strip():
-                    print(f"[runner] {_line}", file=sys.stderr)
-            if _g.returncode != 0:
-                if args.guard_fatal:
-                    print("[runner] [DEPLOY_GUARD] HARD FAIL (--guard-fatal): "
-                          f"guard exit {_g.returncode}; not launching smoke.",
-                          file=sys.stderr)
-                    sys.exit(2)
-                print("[runner] [DEPLOY_GUARD] ADVISORY: non-OK verdict "
-                      f"(exit {_g.returncode}); continuing (no --guard-fatal).",
-                      file=sys.stderr)
-        except SystemExit:
+            _check_install(args)
+        except SystemExit as _refused:
+            if _launch:
+                _launch.end("REFUSED", f"an install check under the card ended the run (exit {_refused.code})")
             raise
-        except Exception as _ge:
-            print(f"[runner] [DEPLOY_GUARD] check skipped: {_ge}", file=sys.stderr)
-
-    # SMOKE-LATENCY-WINS-1 win #4: amortize the coherence + BOM preflights.
-    # Both re-hash/re-read the full deploy manifest / shader tree every
-    # invocation even though neither can change between two back-to-back
-    # `run_smoke` calls unless the deploy dir or worktree HEAD actually
-    # changed. Cache their (stdout, stderr, returncode) keyed on a cheap
-    # fingerprint (HEAD sha + manifest mtime/size + shader dir count/max-mtime;
-    # see scripts/smoke_lib/preflight_cache.py). A hit replays the prior
-    # output verbatim and skips both subprocesses; a miss (or
-    # --skip-preflight-cache) re-runs them and refreshes the cache. Purely an
-    # advisory-tier latency win -- BOM-check's hard sys.exit(2) on FAIL still
-    # fires identically whether the result came from cache or a fresh run.
-    from scripts.smoke_lib import preflight_cache as _pfcache
-    _pfcache_path = Path(args.exe).resolve().parent / ".preflight_cache.json"
-    _pfcache_fp = None
-    _pfcache_hit = None
-    if not args.skip_preflight_cache:
-        try:
-            _pfcache_fp = _pfcache.compute_fingerprint(
-                Path(args.exe).resolve().parent, ROOT)
-            _pfcache_hit = _pfcache.check_cache_hit(_pfcache_path, _pfcache_fp)
-        except Exception as _pce:
-            print(f"[runner] [PREFLIGHT-CACHE] lookup skipped: {_pce}",
-                  file=sys.stderr)
-
-    if _pfcache_hit is not None:
-        print("[runner] [PREFLIGHT-CACHE] HIT -- deploy manifest + shader tree "
-              "+ HEAD unchanged since last cached run; replaying coherence/BOM "
-              "results (pass --skip-preflight-cache to force a fresh check).",
-              file=sys.stderr)
-        _coh_out = _pfcache_hit.get("coherence", {})
-        for _line in (_coh_out.get("text") or "").splitlines():
-            if _line.strip():
-                print(f"[runner] {_line}", file=sys.stderr)
-        _bom_out = _pfcache_hit.get("bom", {})
-        for _line in (_bom_out.get("text") or "").splitlines():
-            if _line.strip():
-                print(f"[runner] [BOM-CHECK] {_line}", file=sys.stderr)
-        if _bom_out.get("returncode", 0) != 0:
-            print("[runner] [BOM-CHECK] FATAL (cached): BOM detected in shader "
-                  "source(s). Run `py -3 scripts/check_shader_bom.py --fix` "
-                  "to strip.", file=sys.stderr)
-            sys.exit(2)
-    else:
-        # Deploy-coherence advisory (scripts/check-deploy-coherence.py): detects
-        # a stale deployed exe (fix built but never copied to the run dir).
-        # STRICTLY advisory: never changes verdict, exit code, or gate behavior.
-        _coh_text = ""
-        try:
-            _coh = subprocess.run(
-                [sys.executable, str(ROOT / "scripts" / "check-deploy-coherence.py"),
-                 str(Path(args.exe).resolve().parent), "--worktree", str(ROOT)],
-                capture_output=True, text=True, timeout=30,
-                **nofocus.hidden_kwargs())
-            _coh_text = (_coh.stdout or "") + (_coh.stderr or "")
-            for _line in _coh_text.splitlines():
-                if _line.strip():
-                    print(f"[runner] {_line}", file=sys.stderr)
-        except Exception as _e:
-            print(f"[runner] [DEPLOY_COHERENCE] check skipped: {_e}", file=sys.stderr)
-
-        # Shader BOM preflight: UTF-8 BOM in any shader = silent compile death
-        # (driver reports "unexpected token '€'" with no file name). Hard-fail
-        # so a BOM-infected deploy never silently passes the smoke gate.
-        _bom_text = ""
-        _bom_rc = 0
-        try:
-            _bom = subprocess.run(
-                [sys.executable, str(ROOT / "scripts" / "check_shader_bom.py")],
-                capture_output=True, text=True, timeout=15,
-                **nofocus.hidden_kwargs())
-            _bom_text = (_bom.stdout or "") + (_bom.stderr or "")
-            _bom_rc = _bom.returncode
-            for _line in _bom_text.splitlines():
-                if _line.strip():
-                    print(f"[runner] [BOM-CHECK] {_line}", file=sys.stderr)
-            if _bom_rc != 0:
-                print("[runner] [BOM-CHECK] FATAL: BOM detected in shader source(s). "
-                      "Run `py -3 scripts/check_shader_bom.py --fix` to strip.",
-                      file=sys.stderr)
-                sys.exit(2)
-        except Exception as _e:
-            print(f"[runner] [BOM-CHECK] check skipped: {_e}", file=sys.stderr)
-        finally:
-            # Cache even a BOM-FAIL result: a real BOM defect stays cached as a
-            # fail until the shader tree's fingerprint changes (e.g. --fix
-            # strips it, which changes shaders_fingerprint), so a cache HIT can
-            # never mask a genuine, still-present BOM defect.
-            if _pfcache_fp is not None:
-                try:
-                    _pfcache.save_cache(_pfcache_path, _pfcache_fp, {
-                        "coherence": {"text": _coh_text},
-                        "bom": {"text": _bom_text, "returncode": _bom_rc},
-                    })
-                except Exception as _pse:
-                    print(f"[runner] [PREFLIGHT-CACHE] save skipped: {_pse}",
-                          file=sys.stderr)
-
-    # HARD STOP on an incoherent install (exe sha != shaders/data sha). The advisory above warned and carried on; a stale-shader
-    # install then produced a day of bad measurements and a crash. Runs outside the preflight cache so a hit cannot hide it.
-    # MC2_ALLOW_INCOHERENT_DEPLOY=1 overrides (logged); see scripts/deploy_coherence_gate.py.
-    if args.exe and Path(args.exe).stem != "mc2_toy_scene":
-        from scripts import deploy_coherence_gate as _dcg
-        _dcg.enforce(Path(args.exe).resolve().parent, "run_smoke", Path(args.exe).name)
+        if _launch:
+            _launch.note(checked=time.time(), seal=_install_seal.seal_id(_seal))
 
     # Concurrency lock: prevent two smoke runners from stepping on each other.
     # A second invocation with --kill-existing would taskkill the first run's
@@ -1548,20 +1709,27 @@ def main():
         if _why:
             print(f"[runner] ERROR: {_why}", file=sys.stderr)
             sys.exit(5)
+
+    def _leave(rc: int) -> None:
+        """End a run that has no mission loop."""
+        if _launch:
+            _launch.end("FAIL" if rc else "PASS", f"exit {rc}" if rc else "")
+        sys.exit(rc)
+
     if args.menu_canary:
         if args.tier or args.mission:
             ap.error("--menu-canary cannot be combined with --tier/--mission")
         timestamp = dt.datetime.now().strftime("%Y-%m-%dT%H-%M-%S-%f") + f"-{os.getpid()}"
         artifact_dir = ARTIFACT_ROOT / timestamp
         artifact_dir.mkdir(parents=True, exist_ok=True)
-        sys.exit(_run_menu_canary(Path(args.exe), Path(args.menu_script),
-                                  artifact_dir, args.keep_logs, args.menu_settle))
+        _leave(_run_menu_canary(Path(args.exe), Path(args.menu_script),
+                                artifact_dir, args.keep_logs, args.menu_settle))
 
     if args.play_campaign:
         if not args.exe:
             ap.error("--play-campaign requires --exe")
         from sweep_campaign import play_campaign
-        sys.exit(play_campaign(Path(args.exe), args.play_campaign, ARTIFACT_ROOT))
+        _leave(play_campaign(Path(args.exe), args.play_campaign, ARTIFACT_ROOT))
 
     cold_result = None
     if args.cold_cache:
@@ -1578,7 +1746,7 @@ def main():
         (artifact_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
         print(f"[menu-shot] {summary['result'].upper()} {summary['reason']} {summary['width']}x{summary['height']} "
               f"shots={len(summary['shots'])} wall_s={summary['wall_s']} mod={summary['active_mod'] or '-'} artifacts={artifact_dir}", flush=True)
-        sys.exit(0 if summary["result"] == "pass" else 1)
+        _leave(0 if summary["result"] == "pass" else 1)
     if args.via_menu:
         if args.tier or args.mission or args.lite or args.menu_canary or args.with_menu_canary:
             ap.error("--via-menu runs the stock campaign front end once; it cannot be combined with --tier/--mission/--lite/--menu-canary")
@@ -1603,7 +1771,7 @@ def main():
         print(f"[via-menu] {summary['result'].upper()} {summary['reason']} time_to_menu_s={summary['time_to_menu_s']} "
               f"time_to_campaign_start_s={summary['time_to_campaign_start_s']} mission_load_ms={summary['mission_load_ms']} first60 avg_ms={_f.get('avg')} p99_ms={_f.get('p99')} max_ms={_f.get('max')} "
               f"cold={'yes' if cold_result and cold_result['ok'] else 'no'} artifacts={artifact_dir}", flush=True)
-        sys.exit(0 if summary["result"] == "pass" else 1)
+        _leave(0 if summary["result"] == "pass" else 1)
     entries = manifest.parse_manifest(MANIFEST_PATH)
     if args.mission:
         selected, unknown = select_missions(entries, args.mission)
@@ -1703,50 +1871,8 @@ def main():
     else:
         _fp_reference_text = "worktree HEAD (fingerprint module unavailable)"
 
-    # SMOKE-FINGERPRINT-FULL-COVERAGE-1: the exe fingerprint only covers the exe
-    # sha; a STALE shader or PDB in the deploy target (NaN frame -> fake green)
-    # is invisible unless --verify-preflight is passed. Surface deployed-tree
-    # drift (stale/missing shaders/PDB/exe vs .deployed_manifest.csv) on EVERY
-    # run. Advisory by default (other sessions legitimately smoke partial trees);
-    # MC2_SMOKE_REQUIRE_FRESH=1 gates it to a hard pre-mission abort. Reuses
-    # deploy_payload.staleness_report (single-source sha256 — no reimplemented
-    # hashing). It trusts a row's recorded dest_mtime_ns stamp (size + mtime_ns the
-    # file had when the deploy hashed it) and sha256-hashes only rows whose stamp is
-    # absent or changed; merge_gate and --verify-only hash every file.
-    #
-    # SMOKE-LATENCY-WINS-1 win #4 scope note: this check is deliberately NOT
-    # cached by preflight_cache (unlike coherence/BOM above): it is an in-process
-    # call with a live hard-fail path (MC2_SMOKE_REQUIRE_FRESH=1 -> sys.exit(7)),
-    # and the stamp comparison is its own cache, so it stays cheap and re-evaluates
-    # the install as it is on disk right now.
-    _fresh_require = os.environ.get("MC2_SMOKE_REQUIRE_FRESH") == "1"
-    try:
-        from scripts import deploy_payload as _dp
-        _stale = _dp.staleness_report(str(Path(args.exe).resolve().parent))
-    except Exception as _exc:  # noqa: BLE001
-        _stale = None
-        print(f"[DEPLOY_STALENESS] check skipped: {_exc}", file=sys.stderr)
-    if _stale is not None:
-        if not _stale["has_manifest"]:
-            print("[DEPLOY_STALENESS] ADVISORY: no .deployed_manifest.csv — "
-                  "cannot verify shader/PDB freshness", file=sys.stderr)
-        elif not _stale["version_ok"]:
-            print("[DEPLOY_STALENESS] ADVISORY: unrecognized manifest version",
-                  file=sys.stderr)
-        elif _stale["stale"] or _stale["missing"]:
-            print(f"[DEPLOY_STALENESS] {'FAIL' if _fresh_require else 'WARNING'}: "
-                  f"{len(_stale['stale'])} stale, {len(_stale['missing'])} missing "
-                  f"vs manifest (src_commit={_stale['src_commit']})", file=sys.stderr)
-            for r in (_stale["stale"] + _stale["missing"])[:20]:
-                tag = "STALE" if r in _stale["stale"] else "MISSING"
-                print(f"[DEPLOY_STALENESS]   {tag}: {r}", file=sys.stderr)
-            if _fresh_require:
-                print("[runner] MC2_SMOKE_REQUIRE_FRESH=1: deployed tree drifted "
-                      "from manifest — aborting before missions", file=sys.stderr)
-                sys.exit(7)
-        else:
-            print(f"[DEPLOY_STALENESS] OK: {_stale['ok']} files match manifest "
-                  f"(src_commit={_stale['src_commit']})", file=sys.stderr)
+    if _checked is None:
+        _check_staleness(args)
 
     # VEG-SMOKE-FLOOR-1: only active when MC2_VEGETATION_CARDS=1.
     _veg_floor_active = os.environ.get("MC2_VEGETATION_CARDS") == "1"
@@ -1779,6 +1905,15 @@ def main():
     )
 
     _cold_grace = cold_cache_extra_grace(args.exe)
+    _void = ""            # why this run has no verdict: the install changed under it
+
+    def _changed_since_start() -> str:
+        """'' while the install is the one this run started on, else what differs. Taken under the folder lock."""
+        if _seal is None:
+            return ""
+        _now = _install_seal.take(Path(args.exe).resolve().parent, Path(args.exe).name)
+        return "" if _install_seal.same(_seal, _now) else _install_seal.describe(_install_seal.changes(_seal, _now))
+
     for mission_index, e in enumerate(selected):
         if mission_index and not args.headless:
             # Yield to queued lanes between missions; preserve host-before-folder lock order.
@@ -1786,13 +1921,27 @@ def main():
                 _deploy_lease.release_lease(_lease_folder)
                 _lease_folder = None
             _host_lease.release()
-            _host_lease.acquire(f"run_smoke {args.exe} {e.stem}", wait=not args.no_wait,
-                                timeout_s=args.wait_timeout,
-                                exclusive=True if args.show_window or args.tier == "resolution" else None)
+            if _launch:
+                _launch = _new_launch()
+                _launch.note(seal=_install_seal.seal_id(_seal))   # no check of its own: the stamp below says whether the first one still holds
+            _take_card(f"run_smoke {args.exe} {e.stem}")
             if _lease_available and not args.no_lease:
-                _lease_folder = _deploy_lease.auto_acquire(
-                    explicit_folder=args.exe, deploy_name=None,   # the exe, not its folder: auto_acquire takes the parent itself
-                    intended_test=_intended_test, wait_s=_lease_wait_s)
+                try:
+                    _lease_folder = _deploy_lease.auto_acquire(
+                        explicit_folder=args.exe, deploy_name=None,   # the exe, not its folder: auto_acquire takes the parent itself
+                        intended_test=_intended_test, wait_s=_lease_wait_s)
+                except _deploy_lease.LeaseError as _lex:
+                    print(f"[runner] {_lex}", file=sys.stderr)
+                    if _launch:
+                        _launch.end("ENV:wait-limit", str(_lex))
+                    sys.exit(6)
+            _changed = _changed_since_start()
+            if _changed:   # the lock was free between the missions: this mission would test another install than the ones before it
+                _free_card()
+                _void = f"the install changed before {e.stem} ({_changed})"
+                if _launch:
+                    _launch.end("VOID", _void)
+                break
         # Lease heartbeat: refresh last_used timestamp at the start of each mission
         # so a multi-mission run does not go stale mid-run.
         if _lease_folder is not None and _lease_available:
@@ -2005,6 +2154,16 @@ def main():
             # Normal harness launches cannot inherit a dev socket selector.
             cfg.env_extra.update(MC2_BRIDGE="0", MC2_BRIDGE_PORT="0", MC2_BRIDGE_SESSION="")
             result = run_one(cfg)
+        # The game is gone, so the card goes to the next in line; only the report is left. --capture-bookmark starts a second game below.
+        _holders = _smoke_stall.lease_holders() if _smoke_stall.is_stall(result.summary, result.killed_by_timeout) else ""
+        if _launch:
+            _launch.note(game_start=result.spawned_at, game_exit=result.exited_at, log=str(artifact_dir))
+            _launch_results.append((_launch, result))
+        if _queue_on and not (args.headless or args.capture_bookmark):
+            _free_card()
+        _changed = _changed_since_start()
+        if _changed:
+            _void = f"the install changed while {e.stem} ran ({_changed})"
         if args.require_gate:
             # Verify this child's own dump before the next mission overwrites it.
             _rg_failures.extend(f"{e.stem}: {_f}" for _f in _require_gate_failures(
@@ -2095,7 +2254,7 @@ def main():
         for _pw in result.verdict.warnings:
             print(f"[runner] [PERF_COUNTER_WARN] {label}: {_pw}", file=sys.stderr)
         if not result.verdict.passed and _smoke_stall.is_stall(result.summary, result.killed_by_timeout):
-            print(_smoke_stall.line(label, _smoke_stall.last_stage(result.summary), result.walltime_s, _smoke_stall.lease_holders()),
+            print(_smoke_stall.line(label, _smoke_stall.last_stage(result.summary), result.walltime_s, _holders),
                   file=sys.stderr)
         rows.append(report.Row(stem=label, verdict=result.verdict,
                                summary=result.summary, destroys_delta=delta or 0,
@@ -2198,6 +2357,9 @@ def main():
             print(f"[runner] --fail-fast: stopping at {e.stem}", file=sys.stderr)
             break
 
+        if _void:
+            break
+
         # 2s grace for PDB lock release before next spawn.
         if e is not selected[-1]:
             import time as _t; _t.sleep(2)
@@ -2215,6 +2377,8 @@ def main():
             f"DEPLOY_FINGERPRINT: the smoked exe failed verification against "
             f"{_fp_reference_text}. The mission results do not verify that reference.")
 
+    if _void:
+        _run_failures.append(f"VOID: {_void}. This is no verdict: run it again.")
     if _resolution_failures:
         _run_failures.append("RESOLUTION: " + "; ".join(_resolution_failures))
     if _gpu_failures:
@@ -2361,10 +2525,11 @@ def main():
     # up front. Always present (empty dict = shipped default configuration).
     if isinstance(_report_json, dict):
         _report_json["env_manifest"] = dict(_env_manifest)
+        _report_json["outcome"] = "VOID" if _void else _report_json["overall_result"]
     (artifact_dir / "report.json").write_text(
         json.dumps(_report_json, indent=2), encoding="utf-8")
 
-    if args.baseline_update:
+    if args.baseline_update and not _void:
         baselines.save(BASELINE_PATH, baseline_data)
 
     sys.stdout.buffer.write(md.encode("utf-8"))
@@ -2429,19 +2594,12 @@ def main():
             source="smoke",
         )
 
-    # Release the deploy-folder lease (success OR failure path).
-    # The atexit handler registered above is the backstop for os._exit / signals;
-    # this explicit release fires first on normal exits and any exception that
-    # propagates out of main().
-    if _lease_folder is not None and _lease_available:
-        try:
-            _deploy_lease.release_lease(_lease_folder)
-            _deploy_lease._log(f"[LEASE] released {_deploy_lease._short_name(_lease_folder)}")
-            _lease_folder = None  # prevent double-release by atexit
-        except Exception as _rel_exc:
-            print(f"[runner] [LEASE] release failed (non-fatal): {_rel_exc}",
-                  file=sys.stderr)
-
+    for _row, _result in _launch_results:
+        _row.end("VOID" if _void else "PASS" if _result.verdict.passed and not _run_failures else "FAIL",
+                 _void or ",".join(_result.verdict.buckets) or "; ".join(_run_failures))
+    if _void:
+        print(f"[runner] VOID: {_void}; this run has no verdict, run it again", file=sys.stderr, flush=True)
+        sys.exit(RC_VOID)
     sys.exit(0 if passed else 1)
 
 

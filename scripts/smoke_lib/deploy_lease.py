@@ -328,24 +328,45 @@ def acquire_lease_waiting(folder: str, intended_test: Optional[str], wait_s: flo
     _acquire_waiting(folder, intended_test, f"deploy folder {_short_name(folder)}", wait_s)
 
 
+def _ours(entry) -> bool:
+    """True when THIS process wrote the lease entry (a reused pid does not count)."""
+    return (isinstance(entry, dict) and entry.get("pid") == os.getpid() and entry.get("hostname") == socket.gethostname()
+            and not _pid_reused(entry))
+
+
+def _not_ours(folder: str, entry: dict, what: str) -> None:
+    _log(f"[LEASE] {_short_name(folder)} belongs to pid {entry.get('pid')} on {entry.get('hostname')}, not to this process: not {what}")
+
+
 def release_lease(folder: str) -> None:
-    """Release the lease for `folder`.  No-op if not held."""
+    """Release the lease for `folder` if this process holds it. Another process's lease stays: until 12-21 any run could drop it, and the
+    install under a running test was free to be redeployed. A dead run's lease goes with clear_dead_leases() or the next acquire."""
     key = _folder_key(folder)
     with _registry_lock():
         reg = _read_registry()
-        if key in reg:
+        if _ours(reg.get(key)):
             del reg[key]
             _write_registry(reg)
+        elif reg.get(key):
+            _not_ours(folder, reg[key], "released")
 
 
 def touch_lease(folder: str) -> None:
-    """Refresh the last_used_utc timestamp for an active lease (heartbeat)."""
+    """Refresh the last_used_utc timestamp of this process's own lease (heartbeat)."""
     key = _folder_key(folder)
     with _registry_lock():
         reg = _read_registry()
-        if key in reg:
+        if _ours(reg.get(key)):
             reg[key]["last_used_utc"] = _now_utc()
             _write_registry(reg)
+        elif reg.get(key):
+            _not_ours(folder, reg[key], "refreshed")
+
+
+def held_by_other(folder: str) -> bool:
+    """True while a live process other than this one holds the lease (no lock: the registry is replaced atomically)."""
+    entry = _read_registry().get(_folder_key(folder))
+    return isinstance(entry, dict) and not _ours(entry) and not _is_stale(entry)
 
 
 class LeaseDeadlock(LeaseError):

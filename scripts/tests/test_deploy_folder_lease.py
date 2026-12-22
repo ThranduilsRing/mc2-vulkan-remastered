@@ -1,13 +1,17 @@
 """deploy_payload holds the smoke folder lease while it writes into an install, and waits for a live holder instead of overwriting the install."""
+import importlib
 import json
 import os
+import subprocess
 import sys
 import time
 
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-from scripts import deploy_payload  # noqa: E402
+from scripts import console_child, deploy_payload  # noqa: E402
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 
 # deploy_payload loads the lease module by whichever import path works for it; the test must redirect THAT module object, never the shared registry.
 deploy_lease = deploy_payload._deploy_lease_module()
@@ -68,7 +72,7 @@ def test_the_deploy_waits_for_the_holder_and_then_goes_ahead(registry, tmp_path,
     install = tmp_path / "install"
     install.mkdir()
     _foreign_lease(install)
-    bounded_wait = sys.modules[deploy_lease.__name__.rsplit('.', 1)[0] + '.bounded_wait']
+    bounded_wait = importlib.import_module(deploy_lease.__name__.rsplit('.', 1)[0] + '.bounded_wait')   # alone in its worker nothing loaded it yet
     real_wait = bounded_wait.wait_until
     ticks = []
 
@@ -89,3 +93,53 @@ def test_a_dead_owner_on_this_host_is_taken_over_at_once(registry, tmp_path, mon
     _foreign_lease(install)
     monkeypatch.setattr(deploy_lease, "_pid_alive", lambda pid: False)   # the owner (this test process) is "dead"
     assert deploy_payload.take_folder_lease(str(install), 0)
+
+
+_OTHER = r'''
+import sys
+from scripts.smoke_lib import deploy_lease
+folder, what = sys.argv[1:3]
+if what == "hold":
+    deploy_lease.acquire_lease(folder, "missions:mc2_01")
+    print("held", flush=True)
+    sys.stdin.readline()                 # the test ends this process by closing the pipe
+else:
+    getattr(deploy_lease, what)(folder)
+'''
+
+
+def _other(registry, folder, what):
+    env = dict(os.environ, MC2_DEPLOY_LEASE_PATH=str(registry))
+    return subprocess.Popen([sys.executable, "-c", _OTHER, str(folder), what], cwd=ROOT, env=env,
+                            **console_child.child_kwargs(redirected=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))
+
+
+@pytest.mark.parametrize("what", ["release_lease", "touch_lease"])
+def test_another_process_cannot_release_or_refresh_the_lock(registry, tmp_path, what):
+    """Until 12-21 any run could drop another run's folder lock: the install under a running game was then free to be redeployed."""
+    install = tmp_path / "install"
+    install.mkdir()
+    deploy_lease.acquire_lease(str(install), "missions:mc2_01")
+    before = registry.read_text(encoding="utf-8")
+    said = _other(registry, install, what).communicate(timeout=60)[0]
+    assert registry.read_text(encoding="utf-8") == before and f"belongs to pid {os.getpid()}" in said
+    deploy_lease.release_lease(str(install))
+    assert json.loads(registry.read_text(encoding="utf-8")) == {}
+
+
+def test_the_lock_of_a_killed_run_is_no_longer_held(registry, tmp_path):
+    install = tmp_path / "install"
+    install.mkdir()
+    child = _other(registry, install, "hold")
+    try:
+        assert child.stdout.readline().strip() == "held"
+        assert deploy_lease.held_by_other(str(install))
+        deploy_lease.release_lease(str(install))                    # not ours: it stays
+        assert deploy_lease.held_by_other(str(install))
+    finally:
+        child.kill()
+        child.communicate(timeout=30)
+    assert not deploy_lease.held_by_other(str(install))
+    deploy_lease.acquire_lease(str(install), "the next run")        # at once, no wait for the age limit
+    assert not deploy_lease.held_by_other(str(install))
+    deploy_lease.release_lease(str(install))
