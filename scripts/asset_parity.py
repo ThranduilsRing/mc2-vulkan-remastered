@@ -139,14 +139,40 @@ def manifest_assets(install: Path | str) -> tuple[dict[str, str], str | None]:
 
 def packed_superseded(install: Path | str) -> set[str]:
     """Loose files a packed install holds inside its packs (paks/pack-manifest.json 'remove'; sha256-checked before removal)."""
+    return set(_pack_removed(install))
+
+
+def packed_digests(install: Path | str) -> dict[str, str]:
+    """{rel: sha256 packed} for packed_superseded(); {} for a manifest that lists names only."""
+    removed = _pack_removed(install)
+    return removed if isinstance(removed, dict) else {}
+
+
+def _pack_removed(install: Path | str):
     path = Path(install) / "paks" / "pack-manifest.json"
-    return set(json.loads(path.read_text(encoding="utf-8")).get("remove", {})) if path.is_file() else set()
+    return json.loads(path.read_text(encoding="utf-8")).get("remove", {}) if path.is_file() else {}
+
+
+def known_digest(install: Path | str):
+    """digest(path) for the files of one install. The last deploy hashed every file it wrote or kept and recorded the hash with the file's full
+    stamp (size, mtime, birth time, inode, NTFS ChangeTime). While that stamp is unchanged nothing has written to the file, so the recorded hash
+    stands; any other file is read. Read only: nothing is recorded here."""
+    from kit_payload import HashReceipts
+    receipts = HashReceipts(Path(install) / ".deploy-receipts.json")
+
+    def digest(path: Path) -> str:
+        try:
+            return receipts.digest(path)
+        except ValueError:   # another install links this file again and again: its stamp never settled
+            return _sha(path)
+    return digest
 
 
 def owned_paths(install: Path | str, payload: dict[str, str] | None = None,
                 declared: dict[str, str] | None = None) -> set[str]:
     """Only exact manifest/declaration bytes are owned, in deploy and capture alike."""
     install = Path(install)
+    digest = known_digest(install)
     if payload is None:
         payload, commit = manifest_assets(install)
         declared = intentional_changes(commit) if declared is None else declared
@@ -154,7 +180,7 @@ def owned_paths(install: Path | str, payload: dict[str, str] | None = None,
     expected.update(declared or {})
     packed = packed_superseded(install)
     bad = [f"{rel} ({_why(install / rel, sha)})" for rel, sha in (declared or {}).items()
-           if rel not in packed and (not (install / rel).is_file() or _sha(install / rel) != sha)]
+           if rel not in packed and (not (install / rel).is_file() or digest(install / rel) != sha)]
     if bad:
         raise ValueError(_bad_message("INTENTIONAL ASSET hash mismatch", bad))
     if declared:
@@ -171,7 +197,7 @@ def owned_paths(install: Path | str, payload: dict[str, str] | None = None,
         if rel in packed:
             owned.add(low)
             continue
-        if not path.is_file() or _sha(path) != sha:
+        if not path.is_file() or digest(path) != sha:
             bad.append(f"{rel} ({_why(path, sha)})")
             continue
         owned.add(low)
@@ -542,9 +568,12 @@ def enforce(install: Path | str, ref: Path | str | None = None, sync_missing: bo
         if declared is None:
             _, commit = manifest_assets(install)
             declared = intentional_changes(commit)
+        digest, packed = known_digest(install), packed_digests(install)
         for rel, expected in (declared or {}).items():
             dst = Path(install) / rel
-            if not dst.is_file() or _sha(dst) != expected:
+            if packed.get(rel) == expected and not os.path.lexists(dst):
+                continue   # the installed pak holds exactly these bytes; a loose copy would only be removed again
+            if not dst.is_file() or digest(dst) != expected:
                 source = ref / rel
                 if not source.is_file() or _sha(source) != expected:
                     raise ValueError(f"INTENTIONAL ASSET reference hash mismatch: {rel}")
