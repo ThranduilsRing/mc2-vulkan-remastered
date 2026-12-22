@@ -139,7 +139,10 @@ def part_mesh(shape, level, skin):
         base += len(v)
     if not vs:
         return None
-    return np.concatenate(vs), np.concatenate(ns), np.concatenate(ts), np.concatenate(fs)
+    v, n, t, f = (np.concatenate(x) for x in (vs, ns, ts, fs))
+    if len(v) > 65535 or not all(np.isfinite(x).all() for x in (v, n, t)):
+        raise MechError("part has too many vertices or a number that is not finite")
+    return v, n, t, f
 
 
 def read_parts(vbd, mech):
