@@ -1385,7 +1385,7 @@ set_source_files_properties(test_campaign_supply_seam.cpp PROPERTIES INCLUDE_DIR
 target_sources(mc2_tests PRIVATE test_campaign_supply_seam.cpp)
 # Foot infantry in an old save: kept in the file, never listed, piloted or deployed (verbatim slices; test_foot_infantry_seam.cpp).
 mc2_height_slice(foot_hidden code/logisticsdata_inventory.cpp
-    "bool LogisticsData::footHidden( const LogisticsVariant* pVar )" "\nint LogisticsData::getPurchasableMechs(")
+    "bool LogisticsData::footHidden( const LogisticsVariant* pVar ) const" "\nint LogisticsData::getPurchasableMechs(")
 mc2_height_slice(foot_inventory_view code/logisticsdata_inventory.cpp "\tsnapshot.reserve( inventory.size() );" "\treturn snapshot;")
 mc2_height_slice(foot_load_mech code/logisticsdata_save.cpp "\t\tinventory.push_back( std::move(mech) );" "\t\tif ( pilotKey )")
 mc2_height_slice(foot_load_report code/logisticsdata_save.cpp

@@ -45,8 +45,8 @@ struct LogisticsData {
     using MechList = std::vector<LogisticsMech*>;
     std::vector<std::unique_ptr<LogisticsMech>> inventory;
     LogisticsPilot pilot;
-    bool campaignSells(const LogisticsVariant* pVar) { return pVar->sold; }
-    bool footHidden(const LogisticsVariant* pVar);
+    bool campaignSells(const LogisticsVariant* pVar) const { return pVar->sold; }
+    bool footHidden(const LogisticsVariant* pVar) const;
     MechList getInventory() {
         MechList snapshot;
 #include "foot_inventory_view.inc"

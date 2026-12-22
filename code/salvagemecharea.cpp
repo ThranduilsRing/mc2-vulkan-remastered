@@ -551,8 +551,9 @@ SalvageListItem::SalvageListItem( Mover* pMech, bool isMechUnit )
 	addChild( pText );
 
 	// add tonnage
-	long tonnage = isMechUnit ? static_cast<BattleMech*>(pMech)->tonnage : static_cast<long>(pVariant->getMaxWeight());
-	mc2::fmt::to_buf( text, "{:d}", mc2::fmt::as_i32(tonnage) );
+	// Whole tons, rounded as the panel rounds them (tonsText).
+	const float tonnage = isMechUnit ? static_cast<float>( static_cast<BattleMech*>(pMech)->tonnage ) : pVariant->getMaxWeight();
+	mc2::fmt::to_buf( text, "{}", mc2::rules::tonsText( tonnage ) );
 	pText = new aText(  );
 	*pText = *weightText;
 	pText->setText( text );

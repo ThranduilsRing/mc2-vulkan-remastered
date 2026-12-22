@@ -65,11 +65,11 @@ int LogisticsData::vehiclesInInventory() const
 {
 	int n = 0;
 	for ( const auto& mech : inventory )
-		if ( mech->getVariant() && mech->getVariant()->getChassis()->isVehicle() ) ++n;
+		if ( mech->getVariant() && mech->getVariant()->getChassis()->isVehicle() && !footHidden( mech->getVariant() ) ) ++n;   // hidden foot infantry is not counted
 	return n;
 }
 
-bool LogisticsData::campaignSells( const LogisticsVariant* pVar )
+bool LogisticsData::campaignSells( const LogisticsVariant* pVar ) const
 {
 	if ( !pVar || !missionInfo )
 		return false;
@@ -102,7 +102,7 @@ bool LogisticsData::campaignSells( const LogisticsVariant* pVar )
 	return campaignSoldStems.contains( mc2::str::ascii_lower( std::filesystem::path( pVar->getFileName() ).stem().string() ) );
 }
 
-bool LogisticsData::footHidden( const LogisticsVariant* pVar )
+bool LogisticsData::footHidden( const LogisticsVariant* pVar ) const
 {
 	return pVar && mc2::rules::footHidden( pVar->getChassis()->isFoot(), pVar->getChassis()->isFoot() && campaignSells( pVar ) );
 }
