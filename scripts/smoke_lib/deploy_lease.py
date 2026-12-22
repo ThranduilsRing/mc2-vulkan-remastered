@@ -153,6 +153,8 @@ def _pid_reused(entry: dict) -> bool:
         started = child_registry.process_create_time(int(entry.get("pid") or 0))
     except (TypeError, ValueError, ImportError):
         return False
+    if started and entry.get("created"):
+        return started != entry["created"]       # certain, also when the PC's clock was set back since (a living owner then looked like a reused pid)
     acquired = _parse_utc(entry.get("acquired_utc", ""))
     if not started or acquired is None:
         return False
@@ -280,10 +282,12 @@ def _git_info() -> dict:
 
 
 def _owner_record(folder: str, now: str, intended_test: Optional[str]) -> dict:
+    from . import child_registry
     gi = _git_info()
     return {
         "folder": str(Path(folder).resolve()).replace("\\", "/"),
         "pid": os.getpid(),
+        "created": child_registry.process_create_time(os.getpid()),
         "hostname": socket.gethostname(),
         "worktree": _worktree_root(),
         "branch": gi.get("branch"),

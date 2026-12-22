@@ -952,6 +952,10 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
                             rc = run_cmd(c, ctx, log, s.timeout)
                             if rc:
                                 break
+                        lost = host_lease.lost_lease()
+                        if lost:                 # it ran beside whoever has the card now: no pass, no receipt
+                            log.write(f"[runner] VOID: {s.row} lost the host game lease ({lost}); no verdict, run it again\n".encode())
+                            rc = host_lease.VOID_RC
             else:
                 for c in s.cmds:
                     rc = run_cmd(c, ctx, log, s.timeout)

@@ -90,7 +90,10 @@ def record(row: dict) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.exists() and path.stat().st_size >= HISTORY_MAX:
-            os.replace(path, path.with_name(f"launch-history-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"))
+            try:                          # a name of its own, and rename() instead of replace(): two runs that do this at once overwrite nothing
+                os.rename(path, path.with_name(f"launch-history-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{time.monotonic_ns()}.jsonl"))
+            except OSError:
+                pass                      # the other run was faster, or somebody reads the file: the row goes where the name points now
         with path.open("ab") as f:        # one write in append mode: the rows of two runs never mix
             f.write((json.dumps({k: row.get(k) for k in FIELDS}, default=str) + "\n").encode("utf-8"))
     except OSError as exc:

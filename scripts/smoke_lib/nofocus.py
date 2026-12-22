@@ -64,6 +64,10 @@ Enforced by `scripts/check-background-launch.py` (wired into check-contracts).
 from __future__ import annotations
 
 from . import host_os
+try:
+    from . import host_lease  # noqa: F401  first, so its exit check (a game that lost the card is no pass) runs after every exit handler of the tool
+except ImportError:           # the release importer ships this file without it
+    pass
 
 import atexit
 import os

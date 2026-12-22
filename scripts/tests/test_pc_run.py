@@ -386,6 +386,22 @@ def _reuse_repo(tmp_path, monkeypatch):
     return repo, calls
 
 
+def test_a_toy_that_lost_the_card_is_no_pass_and_leaves_no_receipt(tmp_path, monkeypatch, capsys):
+    repo, calls = _reuse_repo(tmp_path, monkeypatch)
+    lost = ["pid 4 (tier1) took it"]
+    monkeypatch.setattr(pc_run, "ensure_built", lambda *a, **k: 0)
+    monkeypatch.setattr(pc_run.OwnerGameWait, "clear", lambda self, row: "")
+    monkeypatch.setattr(pc_run.host_lease, "acquire", lambda *a, **k: None)
+    monkeypatch.setattr(pc_run.host_lease, "release", lambda: None)
+    monkeypatch.setattr(pc_run.host_lease, "lost_lease", lambda: lost[0])
+    assert pc_run.run_rows(["toy:day"], repo, install=tmp_path / "installs" / "x") != 0
+    assert "row=toy:day rc=8" in capsys.readouterr().out
+    log, = (tmp_path / "proofs").rglob("toy*.log")
+    assert "[runner] VOID: toy:day lost the host game lease (pid 4 (tier1) took it)" in log.read_text(encoding="utf-8")
+    lost[0], n = "", len(calls)
+    assert pc_run.run_rows(["toy:day"], repo, install=tmp_path / "installs" / "x") == 0 and len(calls) > n      # it ran again: no receipt was kept
+
+
 def test_same_tree_reuses_pass_rows_and_reruns_only_the_failed_row(tmp_path, monkeypatch, capsys):
     repo, calls = _reuse_repo(tmp_path, monkeypatch)
     rows = ["sh:echo ok", "sh:exit 1"]

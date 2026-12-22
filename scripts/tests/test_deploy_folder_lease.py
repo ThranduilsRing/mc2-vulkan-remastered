@@ -174,7 +174,23 @@ def test_the_lock_of_a_living_owner_never_expires_by_age(registry, tmp_path):
     deploy_lease.release_lease(str(install))
 
 
-@pytest.mark.parametrize("change", [{"acquired_utc": "old"}, {"hostname": "another-pc"}, {"pid": "damaged"}, {"acquired_utc": "damaged"}])
+@pytest.mark.skipif(sys.platform != "win32", reason="the owner's start time is only read on Windows")
+def test_a_clock_that_was_set_back_takes_no_lock_from_a_living_owner(registry, tmp_path):
+    """The owner then seems to have started after it took the lock, which read as a pid that another program uses again."""
+    install = tmp_path / "install"
+    install.mkdir()
+    child = _other(registry, install, "hold")
+    try:
+        assert child.stdout.readline().strip() == "held"
+        _two_hours_old(registry, acquired_utc="old")
+        assert deploy_lease.held_by_other(str(install))
+    finally:
+        child.kill()
+        child.communicate(timeout=30)
+
+
+@pytest.mark.parametrize("change", [{"acquired_utc": "old", "created": 12345}, {"acquired_utc": "old", "created": None},   # None: an older checkout's entry
+                                    {"hostname": "another-pc"}, {"pid": "damaged"}, {"acquired_utc": "damaged"}])
 def test_an_old_lock_whose_owner_is_not_known_to_live_expires_as_before(registry, tmp_path, change):
     """A pid that a later process uses again, another PC, a damaged entry: no lock may stay for ever."""
     install = tmp_path / "install"

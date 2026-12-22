@@ -7,7 +7,8 @@ with the stall; a wall-clock quit fails with video_floor_missing.
 The runner only writes the game log at the end of a run, so the trigger is a live signal, not the log.
 
 usage: py -3 tools/smoke/stall_inject.py --exe EXE [-n 3] [--tag old|new] [--stall 11] [--delay 1.0]
-Results append to tests/smoke/artifacts/stall_<tag>.txt (one line per run); exit 1 if any run was never stalled.
+Results append to tests/smoke/artifacts/stall_<tag>.txt (one line per run); exit 1 if any run was never stalled, 8 if run_smoke says that a run
+has no verdict (VOID: the graphics card or the install was taken from it).
 """
 import argparse
 import ctypes
@@ -53,6 +54,14 @@ def _suspend(pid, seconds):
     nt.NtResumeProcess(ctypes.c_void_p(h))
 
 
+RC_VOID = 8     # run_smoke's exit code for "no verdict"
+
+
+def result(rc, out):
+    """Only the missing video floor fails this proof; any other run_smoke red keeps its rc in the line."""
+    return "VOID" if rc == RC_VOID else "FAIL_video_floor_missing" if "video_floor_missing" in out else "PASS"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--exe", required=True)
@@ -68,7 +77,7 @@ def main():
     env = dict(os.environ, MC2_SMOKE_REQUIRE_FINGERPRINT="0", MC2_DEBUG_STATE_DUMP="1")
     install = os.path.dirname(exe)
     outf = os.path.join(ROOT, "tests", "smoke", "artifacts", "stall_" + a.tag + ".txt")
-    all_stalled = True
+    all_stalled, void = True, False
     for i in range(1, a.n + 1):
         p = subprocess.Popen([sys.executable, "scripts/run_smoke.py", "--mission", a.mission, "--keep-logs", "--exe", exe],
                              cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -94,14 +103,15 @@ def main():
         m = re.search(r"artifacts: (.*)", out)
         d = m.group(1).strip() if m else ""
         log = open(os.path.join(d, a.mission + ".log"), errors="ignore").read() if d else ""
-        res = "FAIL_video_floor_missing" if "video_floor_missing" in out else "PASS"
+        res = result(p.returncode, out)
+        void = void or res == "VOID"
         all_stalled = all_stalled and stalled
         line = ("%s run=%d %s play_requested=%d sim_extend=%d stalled=%s rc=%s dir=%s\n"
                 % (a.tag, i, res, log.count("event=play_requested"), log.count("sim_extend"), stalled, p.returncode, d))
         with open(outf, "a") as f:
             f.write(line)
         print(line, end="", flush=True)
-    return 0 if all_stalled else 1
+    return RC_VOID if void else 0 if all_stalled else 1
 
 
 if __name__ == "__main__":

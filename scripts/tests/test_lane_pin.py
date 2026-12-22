@@ -1,4 +1,5 @@
 """Lane build affinity and who gets which priority class (fake processes, plus a few real short-lived children of the test itself)."""
+import json
 import os
 import subprocess
 import sys
@@ -39,8 +40,9 @@ def P(pid, ppid, name, cmd="", cwd="", aff=range(16), prio=0x20):
 
 
 @pytest.fixture(autouse=True)
-def on(monkeypatch):
+def on(monkeypatch, tmp_path):
     monkeypatch.setattr(lp, "enabled", lambda: True)
+    monkeypatch.setenv("MC2_OPS_DIR", str(tmp_path / "ops"))      # no merge window runs, whatever the PC does
     monkeypatch.setitem(sys.modules, "psutil", type(sys)("psutil"))
     sys.modules["psutil"].BELOW_NORMAL_PRIORITY_CLASS = 0x4000
 
@@ -190,7 +192,39 @@ def test_a_build_started_by_a_check_of_main_starts_below_normal(monkeypatch, abo
     monkeypatch.setattr(lp.console_child, "set_own_class", lambda c: True)
     monkeypatch.setattr(lp.console_child, "holds_priority", lambda pid: False)
     assert lp.set_class() == cls
-    assert (os.environ["MC2_MERGE_PRIORITY"] == "1") is (cls == BELOW)
+    assert (os.environ["MC2_MERGE_PRIORITY"] == lp.CHECK) is (cls == BELOW)
+
+
+def lease(tmp_path, window, *, pid=None, start=None):
+    from smoke_lib import child_registry
+    path = tmp_path / "ops" / "state" / "merge.lease"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"window": window, "pid": pid or os.getpid(), "pid_start": start or child_registry.process_create_time(os.getpid())}), encoding="utf-8")
+
+
+@pytest.mark.parametrize("window,beside", [("merge-1222-050239", True), ("tooling-push", False)])
+def test_a_check_of_main_beside_a_merge_window_is_idle_work(tmp_path, monkeypatch, window, beside):
+    """No merge waits for such a check any more (orch dbdaa34), and one that already ran when the window started took CPU from the window's build."""
+    pool = "A:\\mc2-tmp\\wt-pool-11"
+    procs = [P(800, 1, "pythonw.exe", MAIN_CHECK, "A:\\Games\\mc2-maintools", prio=BELOW),
+             P(801, 800, "pythonw.exe", "pythonw tools/box_run.py --gpu auto -- build unit smoke-lite", pool, prio=BELOW),
+             P(802, 801, "ninja.exe", "ninja -j6 mc2", pool, prio=BELOW)]
+    for q in procs[1:]:       # they were started before the window, with the marker of a check
+        q.handle.environ = lambda: {"MC2_MERGE_PRIORITY": lp.CHECK}
+    lease(tmp_path, window)
+    assert wanted(procs) == ({800: IDLE, 801: IDLE, 802: IDLE} if beside else {})
+    assert lp.main_check(MAIN_CHECK) is not beside
+    assert lp.main_check("python tools/main_red_alarm.py push --tooling-only") is True      # a push to main is still waited for
+    assert lp.for_merge({"MC2_MERGE_PRIORITY": lp.CHECK}, []) is not beside
+    assert lp.for_merge({"MC2_BOX_MERGE": "1"}, []) is True
+
+
+@pytest.mark.parametrize("change", [{"start": 12345}, {"pid": 2 ** 30}, {"window": ""}])
+def test_a_lease_that_a_dead_window_left_makes_no_check_idle(tmp_path, change):
+    lease(tmp_path, **{"window": "merge-1222-050239", **change})
+    assert not lp.window_live()
+    (tmp_path / "ops" / "state" / "merge.lease").write_text("[half", encoding="utf-8")
+    assert not lp.window_live()
 
 
 def test_a_program_whose_dead_parents_pid_we_reuse_is_not_ours():
