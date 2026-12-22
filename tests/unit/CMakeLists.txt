@@ -1020,6 +1020,10 @@ mc2_height_slice(imported_matrix mclib/assimp_importer.cpp "inline aiMatrix4x4 r
 mc2_height_slice(imported_los code/mover_combat.cpp "    float height = 15.0f;" "long Mover::clearWeaponFireChunks")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/imported_node.inc" CONTENT "${imported_matrix}${imported_node}")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/imported_los.inc" CONTENT "glm::vec3 Mover::getLOSPosition() {\n${imported_los}")
+# 242: the real setWatchID / assignAllWatchIDs bodies, compiled against a stand-in manager (test_objmgr_contract_harness.cpp).
+mc2_height_slice(objmgr_watch_assign code/objmgr.cpp "void GameObjectManager::setWatchID (GameObjectPtr obj) {" "void GameObjectManager::freeMover")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objmgr_watch_assign.inc" CONTENT "${objmgr_watch_assign}")
+set_property(SOURCE test_objmgr_contract_harness.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(imported_sample mclib/assimp_importer.cpp "bool sampleActorClip(" "// Build the GPU per-bone MODEL delta")
 mc2_height_slice(imported_duration mclib/assimp_importer.cpp "std::optional<float> clipDurationSec(" "// 1C/P9: per-frame clip choice")
 mc2_height_slice(imported_ground mclib/assimp_importer.cpp "void groundActorPose(" "// FOOT-GROUNDING-1 (draw side): extra lift for a fallen clip.")

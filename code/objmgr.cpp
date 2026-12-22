@@ -515,7 +515,8 @@ long GameObjectManager::assignAllWatchIDs (bool assign) {
 
 	long unnumbered = 0;
 	auto give = [&](GameObjectPtr obj) {
-		if (!obj || obj->watchID != 0) return;
+		// Trees are never a target nor a pick (objmgr_pick.cpp), so no click or shot asks for their number: they keep their slot free.
+		if (!obj || obj->watchID != 0 || obj->getObjectClass() == TREE) return;
 		if (assign) setWatchID(obj);
 		else ++unnumbered;
 	};
