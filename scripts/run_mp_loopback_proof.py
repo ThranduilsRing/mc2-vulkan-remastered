@@ -538,8 +538,15 @@ def main() -> int:
     directions = ["client", "host"] if args.kill_peer == "both" else [args.kill_peer]
     if args.compare_only:
         try:
-            runs = [dict(result="PASS", **compare_traces(args.out / "session/host", args.out / "session/client",
-                         args.ticks, args.force_desync, args.combat, 12 if args.wall_clock else 2, roster=args.roster))]
+            peers = (args.out / "session/host", args.out / "session/client")
+            compared = args.ticks
+            if args.wall_clock:
+                # As run_pair: a normal-clock pair runs for --duration seconds, so both traces pass --ticks; compare the common steps.
+                compared = min(len(read_trace(peer / "session.trace")[0]) for peer in peers)
+                if not args.combat and compared < args.ticks:
+                    raise ValueError("wall-clock run did not reach the required tick count")
+            runs = [dict(result="PASS", **compare_traces(*peers, compared, args.force_desync, args.combat,
+                                                         12 if args.wall_clock else 2, roster=args.roster))]
         except (ValueError, OSError) as error:
             runs = [dict(result="FAIL", error=str(error))]
     elif args.role != "both":

@@ -72,3 +72,20 @@ def test_a_single_role_still_refuses_pair_faults(tmp_path):
     with pytest.raises(SystemExit):
         lp.arguments(["--install", str(tmp_path), "--out", str(tmp_path / "o"), "--role", "join", "--loss", "5",
                       "--endpoint", "192.168.68.81:23460"])
+
+
+def _traces(out, host_steps, client_steps):
+    for side, steps in (("host", host_steps), ("client", client_steps)):
+        peer = out / "session" / side
+        peer.mkdir(parents=True)
+        rows = ["C 1 move 1 2"] + [f"H {n} a b c d {n:x}" for n in range(1, steps + 1)]
+        (peer / "session.trace").write_text("\n".join(rows + (["STOP MP peer disconnected"] if side == "client" else [])) + "\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("clock, steps, want", [(["--wall-clock"], (939, 940), 0), ([], (939, 940), 1), (["--wall-clock"], (899, 940), 1)])
+def test_compare_only_at_the_normal_clock_takes_the_common_steps(tmp_path, monkeypatch, clock, steps, want):
+    """12-22 normal-clock two-machine run: both peers ran past --ticks (9239/9240) and compare-only called it incomplete."""
+    _traces(tmp_path, *steps)
+    monkeypatch.setattr(sys, "argv", ["run_mp_loopback_proof.py", "--install", str(tmp_path), "--out", str(tmp_path),
+                                      "--compare-only", "--ticks", "900", *clock])
+    assert lp.main() == want
