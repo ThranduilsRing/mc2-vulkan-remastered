@@ -1300,7 +1300,37 @@ def ensure_held(label: str, log: Callable[[str], None] = _log_default) -> None:
         if waiting and not _folders_held_here():   # LOCK ORDER: a folder-lease holder never re-queues for a slot; the gate's hog break covers it
             log(f"[host-lease] {label}: yielding the lease to the waiting merge gate ({waiting.get('label')} pid {waiting.get('pid')}); queueing again")
             release()
+    held = holds()
     acquire(label, log=log)
+    if held or not holds():   # a grant made just now scanned the host; a lease taken earlier, or a batch parent's, did not look again
+        _wait_owner_game(label, log)
+
+
+def owner_engines() -> List[Tuple[int, str]]:
+    """The engines acquire() waits for: running on the host, not a lane's image, not --headless, not launched under a live lease."""
+    holders = [r for _, r in _records() if _holder_alive(r)]
+    return [(pid, img) for pid, img in foreign_engines() if not _managed_engine(pid, holders)]
+
+
+def _wait_owner_game(label: str, log: Callable[[str], None] = _log_default) -> None:
+    """GUARD owner-game-at-launch 12-21: acquire() scans for the owner's game when it GRANTS the slot, but the engine starts later (run_smoke
+    checks assets and the deploy for 20-60 s in between; a batch member never scans at all), so a game the owner started meanwhile shared the
+    GPU with a gate row. Every engine launch looks again and waits, holding the slot (nobody else may launch either) with a heartbeat; when the
+    bound runs out it raises HostLeaseBusy and nothing is launched. The text is an environment red for merge_gate and merge_run."""
+    if disabled():
+        return
+    timeout_s = float(os.environ.get(TIMEOUT_ENV) or DEFAULT_TIMEOUT_S)
+    seen, beat = [""], [time.monotonic()]
+
+    def busy() -> str:
+        engines = owner_engines()
+        seen[0] = "a game this process did not start is running: " + ", ".join(f"{img} pid {pid}" for pid, img in engines) if engines else ""
+        if engines and time.monotonic() - beat[0] >= HEARTBEAT_INTERVAL_S:
+            beat[0] = time.monotonic()
+            heartbeat()
+        return seen[0]
+    if not bounded_wait.wait_until(busy, "host game lease", timeout_s, poll_s=POLL_S, report_s=REPORT_EVERY_S, log=log):
+        raise HostLeaseBusy(f"gave up after {timeout_s:.0f} s: host game lease: {seen[0]}; {label} not launched")
 
 
 def heartbeat(clock: Callable[[], float] = time.time) -> int:

@@ -10,8 +10,8 @@ run_visual_capture, sim_determinism, ...); this module is the table that maps `r
 
 Rules it enforces (lane-rules 6 and the owner's GPU discipline):
   * Game rows run on the PC's ONE GPU, the RX 7900 XTX (12-16: the RTX 2070 is gone; MC2_VK_DEVICE=AMD, run_smoke --gpu xtx), background
-    and off-screen through the harness. `whose_mc2.py` is run before the first game row: an owner game (rc 3) ends every game row as
-    LOCK_TIMEOUT (the owner's card is never shared).
+    and off-screen through the harness. Before EVERY game row the owner's game is looked for (`whose_mc2.py` rc 3, or the host lease's own
+    scan): the row waits for it to end, --lock-wait seconds at most for the whole run, then ends as LOCK_TIMEOUT (the owner's card is never shared).
   * ONE game at a time on the XTX across every lane, through the ONE host lease (scripts/smoke_lib/host_lease.py, the XTX's slot): the
     harnesses (run_smoke, run_visual_capture, capture.py) take it themselves; the toy-scene exe is launched here, so pc_run takes the same
     slot around it. A wait over --lock-wait seconds (default 600 = the 10 minute lane rule) ends the row as LOCK_TIMEOUT 76.
@@ -61,7 +61,7 @@ import row_watchdog  # noqa: E402  (a silent, idle row dies as HANG; owner 12-17
 import seed_restamp  # noqa: E402
 import deploy_coherence_gate  # noqa: E402
 import pc_profile  # noqa: E402
-from smoke_lib import host_lease  # noqa: E402
+from smoke_lib import bounded_wait, host_lease  # noqa: E402
 from smoke_lib.paths import SCRATCH_ROOT  # noqa: E402
 
 OPS = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok PC-only runner; MC2_OPS_DIR overrides
@@ -663,6 +663,9 @@ def lane_gpu_slot(label: str, wait_s: int):
             os.environ["MC2_VK_DEVICE"] = old
 
 
+_WHOSE_LAST = [None]
+
+
 def whose_mc2() -> int:
     """whose_mc2.py exit code (0 free, 3 owner game, 4 lane game; -1 when the script is missing); printed."""
     p = OPS / "whose_mc2.py"
@@ -671,8 +674,42 @@ def whose_mc2() -> int:
         return -1
     r = console_child.run_console(subprocess.run, [PY, str(p)], capture_output=True, text=True)
     tail = (r.stdout or "").strip().splitlines()[-1:] or [""]
-    print(f"[pc_run] whose_mc2 rc={r.returncode} {tail[0][:160]} ({'owner game running: game rows end LOCK_TIMEOUT (one GPU, the owner\'s)' if r.returncode == 3 else 'no owner game'})", flush=True)
+    if r.returncode == _WHOSE_LAST[0]:   # polled while a row waits: one line per change, not one per look
+        return r.returncode
+    _WHOSE_LAST[0] = r.returncode
+    print(f"[pc_run] whose_mc2 rc={r.returncode} {tail[0][:160]} ({'owner game running: game rows wait for it (one GPU, the owner\'s)' if r.returncode == 3 else 'no owner game'})", flush=True)
     return r.returncode
+
+
+OWNER_POLL_S = 10.0
+
+
+def owner_game_reason() -> str:
+    """'' when no owner game runs, else what was seen: whose_mc2 (rc 3) or the scan every game launch waits on (host_lease.owner_engines).
+    Either one blocks, so pc_run is never looser than the gate beside it."""
+    if whose_mc2() == 3:
+        return "owner game running (whose_mc2 rc 3)"
+    engines = host_lease.owner_engines()
+    return "owner game running: " + ", ".join(f"{img} pid {pid}" for pid, img in engines) if engines else ""
+
+
+class OwnerGameWait:
+    """One wait budget per run for the owner's game: merge-1220-150808 and -202332 probed once, refused the save row at once and shrank a green
+    stack, while the gate beside them waited 442 s for the same game and passed. A spent budget leaves one look per later row."""
+
+    def __init__(self, budget_s: float):
+        self.budget_s, self.left = budget_s, float(budget_s)
+
+    def clear(self, row: str) -> str:
+        """'' when the row may launch, else why it may not (after the wait)."""
+        seen, t0 = [""], time.monotonic()
+
+        def ready() -> str:
+            seen[0] = owner_game_reason()
+            return seen[0]
+        ok = bounded_wait.wait_until(ready, "host game lease", self.left, poll_s=OWNER_POLL_S, log=lambda m: print(m, flush=True))
+        self.left = max(0.0, self.left - (time.monotonic() - t0))
+        return "" if ok else f"gave up after {self.budget_s:.0f} s: host game lease: {seen[0]}; {row} not run"
 
 
 def bootstrap_cmds(install: Path, seed: Path = None) -> tuple:
@@ -868,12 +905,11 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             (out / "rows.tsv").write_text(f"build\t{rc}\n")
             return rc
     find_reuse([s for s in steps if id(s) not in reused])   # the build may have produced the exe a receipt was keyed on
-    announced = owner_game = False
+    owner_wait = OwnerGameWait(lock_wait)
     done = {}
     saved = []
 
     def run_step(s) -> None:
-        nonlocal announced, owner_game
         t1 = time.monotonic()
         rc = 0
         if id(s) in reused:
@@ -892,11 +928,10 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             except SystemExit as e:
                 done[id(s)] = int(e.code or 2)
                 return
-        if s.kind == "game" and not announced:
-            owner_game = whose_mc2() == 3
-            announced = True
-        if s.kind == "game" and owner_game:
-            (out / f"{s.name}.log").write_text("[pc_run] owner game on the only GPU (whose_mc2 rc 3): row not run\n", encoding="utf-8")
+        blocked = owner_wait.clear(s.row) if s.kind == "game" else ""
+        if blocked:
+            (out / f"{s.name}.log").write_text(f"[pc_run] {blocked}\n", encoding="utf-8")
+            print(f"[pc_run] row={s.row} rc={RC_LOCK_TIMEOUT} {blocked}", flush=True)
             done[id(s)] = RC_LOCK_TIMEOUT
             return
         logpath = out / f"{s.name}.log"

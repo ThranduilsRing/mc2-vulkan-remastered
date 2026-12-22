@@ -348,8 +348,11 @@ def test_times_out_with_a_countdown_line(lease):
 def test_reentry_does_not_see_its_own_games_as_foreign(lease, monkeypatch):
     host_lease.acquire("t", scan=lambda: [], log=lambda m: None)
     monkeypatch.setattr(host_lease, "foreign_engines", lambda: [(1, "mc2.exe")])
-    host_lease.ensure_held("again")        # must return without scanning or waiting
-    assert host_lease.holds()
+    # Every launch looks for the owner's game (GUARD owner-game-at-launch 12-21); a game this lease launched is not one, so nothing waits.
+    monkeypatch.setattr(host_lease, "_managed_engine", lambda pid, holders: pid == 1 and any(h["pid"] == os.getpid() for h in holders))
+    lines = []
+    host_lease.ensure_held("again", log=lines.append)
+    assert host_lease.holds() and not lines
 
 
 # ------------------------------------------------------------- the 2026-10-12 regression: test switches never switch the lease off
