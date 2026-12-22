@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 from pathlib import Path
 
 import pytest
@@ -17,14 +18,18 @@ import pytest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
 import merge_gate  # noqa: E402
+import pc_run  # noqa: E402
 import row_watchdog  # noqa: E402
 from scripts import console_child  # noqa: E402
 from scripts.smoke_lib import bounded_wait, host_lease  # noqa: E402
 
+pytestmark = pytest.mark.timeout(900)   # the tests with real processes: seconds on a quiet PC, and a bound on a hang only
+
 GATE_ROW = ("import os, sys, time; sys.path.insert(0, r'%s'); from scripts.smoke_lib import host_lease as h\n"
-            "h.acquire('merge row', timeout_s=40, log=lambda m: None)\n"
-            "open(sys.argv[1], 'w').write('held'); time.sleep(float(os.environ.get('HOLD_S', '1.5'))); h.release(); open(sys.argv[1], 'w').write('done')\n") % ROOT
+            "h.acquire('merge row', timeout_s=300, log=lambda m: None)\n"
+            "open(sys.argv[1], 'w').write('held'); time.sleep(float(os.environ.get('HOLD_S', '1.5'))); open(sys.argv[1], 'w').write('done'); h.release()\n") % ROOT
 
 
 @pytest.fixture()
@@ -46,11 +51,7 @@ def _merge_row(tmp_path, held_first=False, **env):
     e = {k: v for k, v in os.environ.items() if k != host_lease.BATCH_ENV}
     p = subprocess.Popen([sys.executable, "-c", GATE_ROW, str(out)], env=dict(e, **env), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          **console_child.child_kwargs(redirected=True))
-    end = time.monotonic() + 30
-    ready = out.exists if held_first else lambda: host_lease.waiting_ticket(p.pid)
-    while time.monotonic() < end and not ready():
-        time.sleep(0.05)
-    assert ready()
+    _until(out.exists if held_first else lambda: host_lease.waiting_ticket(p.pid), "the merge row never got to the lease")
     return p, out
 
 
@@ -65,7 +66,7 @@ def lane():
 
 
 def _batch(monkeypatch, owner, tag="orig-gl-play"):
-    host_lease.hold(tag, 300, timeout_s=60, owner_pid=owner)
+    host_lease.hold(tag, 900, timeout_s=300, owner_pid=owner)
     monkeypatch.setenv(host_lease.BATCH_ENV, tag)
     return next(r for _, r in host_lease._records() if r)
 
@@ -118,29 +119,82 @@ def _ticket(tmp_path, *pids):
     (tmp_path / "lease.queue.json").write_text(json.dumps({"tickets": [{"pid": p} for p in pids]}), encoding="utf-8")
 
 
-def _spawn(tmp_path, code):
-    log = (tmp_path / "row.log").open("wb")
-    return log, subprocess.Popen([sys.executable, "-u", "-c", code], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                 **console_child.child_kwargs(redirected=True))
+class _Killed(BaseException):
+    pass
 
 
-class LookClock:
-    """The watchdog's seconds in these tests: one per look, and only while `counts(pid)`. A busy PC needs 5 s to start a Python or to let one end,
-    and with real seconds that alone broke a limit of 5 s (E:/mc2-live/proofs/load-tests-1222/stress1.txt)."""
+class FakeRow:
+    """A merge row without a process and without real seconds: what the watchdog decides must not depend on how fast this PC is (tooling push of
+    5464d6ff76, 12-22 07:51: a wait of 5 real seconds ended just before the look at the silence limit = HANG). `body(row)` runs in step with watch():
+    row.sleep(s) gives the turn back, and the watchdog's proc.wait(t) moves the one clock that both read. The row has this process's pid, so what a bounded wait
+    leaves behind (its marker, a ticket) is read as the row's own. It uses no CPU. A real row, really killed: test_row_watchdog.py."""
 
-    def __init__(self, monkeypatch, counts):
-        self.now, self.counts = 0.0, counts
-        monkeypatch.setattr(row_watchdog, "Silence", functools.partial(row_watchdog.Silence, clock=lambda: self.now))
+    def __init__(self, tmp_path, monkeypatch, body):
+        self.pid, self.now, self.wake, self.rc, self.killed, self.error = os.getpid(), 0.0, 0.0, None, False, None
+        self.log, self.turn, self.back = (tmp_path / "row.log").open("wb"), threading.Semaphore(0), threading.Semaphore(0)
+        monkeypatch.setattr(row_watchdog, "HANG_LOG", tmp_path / "gate-hang.jsonl")
+        monkeypatch.setattr(row_watchdog, "Silence", functools.partial(SILENCE, clock=self.clock, sample=lambda pid: (frozenset({pid}), 0.0)))
+        monkeypatch.setattr(row_watchdog, "_tree", lambda pid: [types.SimpleNamespace(pid=pid)])
+        monkeypatch.setattr(row_watchdog, "WAIT_MARK_STALE_S", float("inf"))
+        monkeypatch.setattr(row_watchdog, "kill_tree", self._kill)
+        monkeypatch.setattr(row_watchdog, "hang_report", lambda *a: "HANG")
+        threading.Thread(target=self._run, args=(body,), daemon=True).start()
 
-    def row(self, limit, stages=None):
-        return row_watchdog.RowClock(limit, stages, clock=lambda: self.now, waiting=self.look)
+    def clock(self):
+        return self.now
 
-    def look(self, pid):
-        self.now += bool(self.counts(pid))
-        return row_watchdog.lease_waiting(pid)
+    def say(self, line):
+        self.log.write(line.encode() + b"\n")
+        self.log.flush()
+
+    def sleep(self, s):
+        self.wake = self.now + s
+        self.back.release()
+        self.turn.acquire()
+        if self.killed:
+            raise _Killed
+
+    def wait(self, timeout=None):
+        end = self.now + (timeout or 0)
+        while self.rc is None and (self.killed or self.wake <= end):
+            self.now = max(self.now, min(self.wake, end))
+            self.turn.release()
+            self.back.acquire()
+        if self.error:
+            raise self.error
+        if self.rc is None:
+            self.now = end
+            raise subprocess.TimeoutExpired("row", timeout)
+        return self.rc
+
+    def watch(self, limit, silent, stages=None):
+        """-> what the watchdog says of the row, looking once a (fake) second."""
+        self.row_clock = row_watchdog.RowClock(limit, stages, clock=self.clock)
+        try:
+            return row_watchdog.watch(self, self.log, "row", timeout=limit, limit=silent, poll_s=1, clock=self.row_clock)
+        finally:
+            self.log.close()
+
+    def _run(self, body):
+        self.turn.acquire()
+        try:
+            rc = body(self) or 0
+        except _Killed:
+            rc = 1
+        except BaseException as ex:  # noqa: BLE001 - raised again in the test's own thread
+            self.error, rc = ex, 1
+        self.rc = rc
+        self.back.release()
+
+    def _kill(self, pid):
+        assert pid == self.pid
+        self.killed = True
 
 
-def _until(ready, what, limit_s=150):
+SILENCE = row_watchdog.Silence
+
+
+def _until(ready, what, limit_s=300):
     end = time.monotonic() + limit_s
     while not ready():
         assert time.monotonic() < end, what
@@ -148,56 +202,51 @@ def _until(ready, what, limit_s=150):
 
 
 def test_time_queued_for_the_lease_counts_against_neither_limit(tmp_path, monkeypatch):
-    """The row sleeps 5 s against a 2 s row limit and a 1 s silence limit. Queued for the lease it lives; the same row not queued dies."""
+    """The row is silent for 20 s against a row limit of 5 and a silence limit of 4. Queued for the lease it lives; the same row not queued dies."""
     monkeypatch.setenv("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json"))
-    monkeypatch.setattr(row_watchdog, "HANG_LOG", tmp_path / "gate-hang.jsonl")
-    log, p = _spawn(tmp_path, "import time; time.sleep(5)")
-    _ticket(tmp_path, p.pid)
-    assert row_watchdog.watch(p, log, "saveload:mc2_10", timeout=2, limit=1, poll_s=0.2) == (0, "ok")
-    log.close()
-    log, p = _spawn(tmp_path, "import time; time.sleep(60)")
-    _ticket(tmp_path, os.getpid())   # somebody else waits, not this row
-    assert row_watchdog.watch(p, log, "saveload:mc2_10", timeout=2, limit=0, poll_s=0.2) == (124, "timeout")
-    log.close()
+    for ticket, limit, silent, want, at in ((os.getpid(), 5, 4, (0, "ok"), 20), (1, 5, 0, (124, "timeout"), 5), (1, 300, 4, (125, "hang"), 4)):
+        _ticket(tmp_path, ticket)   # pid 1: somebody else waits, not this row
+        row = FakeRow(tmp_path, monkeypatch, lambda row: row.sleep(20))
+        assert (row.watch(limit, silent), row.now) == (want, at)
 
 
-WAITS = {   # every bounded wait a merge row can meet; each is blocked while the `plays` file is there, or gives up after WAIT_S
-    "launch": "h.acquire('row', log=lambda m: None); h.owner_engines = lambda: [(1, 'mc2.exe')] if busy() else []; held()\n"
-              "try: h.ensure_held('row', log=lambda m: None); why = ''\n"
-              "except h.HostLeaseBusy as e: why = str(e)\n",
-    "pc_run": "import pc_run; pc_run.OWNER_POLL_S = 1; pc_run.owner_game_reason = lambda: 'owner game running' if busy() else ''; held()\n"
-              "why = pc_run.OwnerGameWait(WAIT_S).clear('saveload')\n",
-    "folder": "from scripts.smoke_lib import bounded_wait; held()\n"
-              "why = '' if bounded_wait.wait_until(lambda: 'leased' if busy() else '', 'deploy folder', WAIT_S) else 'gave up'\n"}
+def _launch(wait_s):
+    try:
+        host_lease.ensure_held("row", log=lambda m: None)
+    except host_lease.HostLeaseBusy as ex:
+        return str(ex)
+
+
+WAITS = {   # every bounded wait a merge row can meet -> why the row may not go on, or nothing
+    "launch": _launch,
+    "pc_run": lambda wait_s: pc_run.OwnerGameWait(wait_s).clear("saveload"),
+    "folder": lambda wait_s: None if bounded_wait.wait_until(lambda: "leased" if host_lease.owner_engines() else "", "folder", wait_s) else "gave up"}
 
 
 @pytest.mark.parametrize("ends, want", [(True, 0), (False, 4)])
 @pytest.mark.parametrize("where", WAITS)
-def test_a_row_that_waits_for_somebody_else_is_not_killed_by_its_limit(tmp_path, monkeypatch, where, ends, want):
-    """The owner starts a game while a row is under way, or another run has the row's folder: the wait outlasts the row's limit of 5 looks and its
+def test_a_row_that_waits_for_somebody_else_is_not_killed_by_its_limit(lease, monkeypatch, where, ends, want):
+    """The owner starts a game while a row is under way, or another run has the row's folder: the wait outlasts the row's limit of 5 s and its
     silence limit of 4. The row goes on afterwards, or refuses as an environment red; a kill in between would have read as the tip's timeout."""
-    wait_s, plays = (300 if ends else 5), tmp_path / "plays"
-    plays.write_text("x")
-    for k, v in (("MC2_HOST_GAME_SLOTS", "1"), ("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json")), (host_lease.TIMEOUT_ENV, str(wait_s))):
-        monkeypatch.setenv(k, v)
-    monkeypatch.delenv(host_lease.BATCH_ENV, raising=False)
-    monkeypatch.setattr(row_watchdog, "HANG_LOG", tmp_path / "gate-hang.jsonl")
-    log, p = _spawn(tmp_path, f"import os, sys, time; sys.path[:0] = [r'{ROOT}', r'{ROOT}/tools']; from scripts.smoke_lib import host_lease as h\n"
-                    f"WAIT_S = {wait_s}; busy = lambda: os.path.exists(r'{plays}')\n"
-                    "def held(): print('held', flush=True)\n"
-                    f"{WAITS[where]}print(why or 'launched'); sys.exit(4 if why else 0)\n")
-    _until(lambda: row_watchdog.lease_waiting(p.pid), "the row never said that it waits")   # the interpreter's own start is not under test
+    wait_s = 900 if ends else 60
+    monkeypatch.setenv(host_lease.TIMEOUT_ENV, str(wait_s))
+    host_lease.acquire("row", scan=lambda: [], log=lambda m: None)
 
-    def waits(pid):
-        if ends and clock.now >= 8:
-            plays.unlink(missing_ok=True)
-        return row_watchdog.lease_waiting(pid)
-    clock = LookClock(monkeypatch, waits)
-    assert row_watchdog.watch(p, log, "smoke-lite", timeout=5, limit=4, poll_s=0.2, clock=clock.row(5)) == (want, "ok")
-    assert clock.now > 5 or not ends
-    log.close()
-    text = open(log.name, encoding="utf-8", errors="replace").read()
-    assert ("gave up" if want else "launched") in text and not list(tmp_path.glob("lease.row-wait-*"))
+    def body(row):
+        def plays():
+            return [(4321, "mc2.exe")] if row.now < 40 or not ends else []
+        monkeypatch.setattr(host_lease, "owner_engines", plays)
+        monkeypatch.setattr(pc_run, "owner_game_reason", lambda: "owner game running" if plays() else "")
+        for wait in {id(m): m for m in (bounded_wait, host_lease.bounded_wait, pc_run.bounded_wait)}.values():
+            monkeypatch.setattr(wait, "time", types.SimpleNamespace(time=time.time, sleep=row.sleep, monotonic=row.clock))
+        why = WAITS[where](wait_s)
+        row.say(why or "launched")
+        row.sleep(3)   # its own work, inside both limits: they start only now
+        return 4 if why else 0
+    row = FakeRow(lease, monkeypatch, body)
+    assert row.watch(5, 4) == (want, "ok") and row.now >= (40 if ends else 60)
+    text = (lease / "row.log").read_text(encoding="utf-8")
+    assert ("gave up" if want else "launched") in text and not list(lease.glob("lease.row-wait-*"))
     assert want == 0 or where == "folder" or merge_gate.infra_status(want, text).startswith("INFRA (4):")
 
 
@@ -217,38 +266,41 @@ def test_a_wait_marker_left_by_a_kill_stops_no_clock_and_is_removed(tmp_path, mo
 def test_a_row_queued_for_build_tokens_is_not_hung_but_keeps_its_own_limit(tmp_path, monkeypatch):
     monkeypatch.setenv("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json"))
     monkeypatch.setenv("MC2_BUILD_TOKEN_DIR", str(tmp_path))
-    monkeypatch.setattr(row_watchdog, "HANG_LOG", tmp_path / "gate-hang.jsonl")
     ticket = tmp_path / "ticket-00000000000000000001.lock"
-    for state, timeout, row_s, want in (("waiter", 300, 5, (0, "ok")), ("holder", 300, 300, (125, "hang")), ("waiter", 2, 300, (124, "timeout"))):
-        log, p = _spawn(tmp_path, f"import time; time.sleep({row_s})")   # a row that must be stopped sleeps far longer than any late look
-        ticket.write_bytes(b"\0" + json.dumps({"pid": p.pid, "state": state}).encode())
-        assert row_watchdog.watch(p, log, "contracts", timeout=timeout, limit=1, poll_s=0.2) == want
-        log.close()
+    for state, limit, want, at in (("waiter", 300, (0, "ok"), 20), ("holder", 300, (125, "hang"), 4), ("waiter", 10, (124, "timeout"), 10)):
+        ticket.write_bytes(b"\0" + json.dumps({"pid": os.getpid(), "state": state}).encode())
+        row = FakeRow(tmp_path, monkeypatch, lambda row: row.sleep(20))
+        assert (row.watch(limit, 4), row.now) == (want, at)
+
+
+def test_a_row_whose_long_silent_wait_has_just_ended_is_not_hung():
+    """Asked for its turn only at the limit, a row that waited 19 s of a limit of 10 was killed one second after its wait."""
+    now, waits = [0.0], [True]
+    silence = row_watchdog.Silence(1, limit=10, clock=lambda: now[0], sample=lambda pid: (frozenset({1}), 0.0), waiting=lambda pid: waits[0])
+    for now[0] in range(1, 20):
+        assert silence.poll() is None
+    waits[0] = False
+    for now[0] in range(20, 25):
+        assert silence.poll() is None
+    for now[0] in range(25, 40):   # and a row that then stays silent still dies
+        if silence.poll():
+            break
+    assert now[0] <= 30
 
 
 def test_a_stage_with_its_own_limit_starts_its_own_clock(tmp_path, monkeypatch):
     monkeypatch.setenv("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json"))
-    code = ("import os, time\n"
-            "def part(name):\n"
-            "    while not os.path.exists(name): time.sleep(0.05)\n"
-            f"print('[merge_gate] contracts'); part(r'{tmp_path / 'one'}'); print('[merge_gate] harnesses'); part(r'{tmp_path / 'two'}')\n")
-    log, p = _spawn(tmp_path, code)
 
-    def works(pid):   # 3 looks of contracts, then 3 of harnesses; a part that was let go takes no time, however slow the PC is
-        part, until = (tmp_path / "two", 6) if row.stage == "harnesses" else (tmp_path / "one", 3)
-        if looks.now >= until:
-            part.touch()
-        return looks.now < until
-    looks = LookClock(monkeypatch, works)
-    row = looks.row(5, {"harnesses": 30})     # 6 s of work: over the row's 5 s, but each part is inside its own limit
-    assert row_watchdog.watch(p, log, "contracts", timeout=5, limit=0, poll_s=0.2, clock=row) == (0, "ok") and row.stage == "harnesses"
-    assert looks.now == 6
-    log.close()
-    log, p = _spawn(tmp_path, "import time; print('[merge_gate] contracts'); time.sleep(300)")
-    clock = row_watchdog.RowClock(2, {"harnesses": 30})     # the first part keeps the row's own limit: a slow contracts run still dies at its cap
-    assert row_watchdog.watch(p, log, "contracts", timeout=2, limit=0, poll_s=0.2, clock=clock) == (124, "timeout")
-    assert (clock.stage, str(clock)) == ("", "2s")
-    log.close()
+    def gate(contracts, row):
+        row.say("[merge_gate] contracts")
+        row.sleep(contracts)
+        row.say("[merge_gate] harnesses")
+        row.sleep(20)
+    row = FakeRow(tmp_path, monkeypatch, functools.partial(gate, 4))     # 24 s of work: over the row's 5 s, but each part is inside its own limit
+    assert (row.watch(5, 0, {"harnesses": 30}), row.now, row.row_clock.stage) == ((0, "ok"), 24, "harnesses")
+    row = FakeRow(tmp_path, monkeypatch, functools.partial(gate, 300))   # the first part keeps the row's own limit: a slow contracts run still dies
+    assert (row.watch(5, 0, {"harnesses": 30}), row.now) == ((124, "timeout"), 5)
+    assert (row.row_clock.stage, str(row.row_clock)) == ("", "5s")
 
 
 def test_the_lease_pause_has_a_backstop():
@@ -287,7 +339,7 @@ def _is_environment_red(exc):
 
 def test_a_lane_that_never_gets_the_lease_back_reads_as_an_environment_red(lease, lane, monkeypatch):
     _batch(monkeypatch, lane)
-    row, _ = _merge_row(lease, MC2_IN_GATE="1", HOLD_S="30")
+    row, _ = _merge_row(lease, MC2_IN_GATE="1", HOLD_S="900")   # until it is killed below
     monkeypatch.setattr(host_lease, "YIELD_WAIT_S", 2)
     try:
         with pytest.raises(host_lease.HostLeaseBusy) as busy:
@@ -324,16 +376,16 @@ def test_a_batch_waits_as_long_as_its_caller_asked(lease, monkeypatch):
     """The holder child gave up after its own default (600 s) while merge rows may hold the lease for 1200 s."""
     row, out = _merge_row(lease, held_first=True, MC2_IN_GATE="1", HOLD_S="6")
     monkeypatch.setenv(host_lease.TIMEOUT_ENV, "2")
-    host_lease.hold("orig-gl-play", 60, timeout_s=40)
+    host_lease.hold("orig-gl-play", 900, timeout_s=300)
     assert out.read_text() == "done" and row.wait(timeout=100) == 0
 
 
 CAPTURE_STAGE = ("import sys; sys.path.insert(0, r'%s'); from scripts.smoke_lib import host_lease as h\n"
-                 "h.acquire('tier1', timeout_s=40, log=lambda m: print(m, flush=True))\n"
+                 "h.acquire('tier1', timeout_s=300, log=lambda m: print(m, flush=True))\n"
                  "with h.gate_capture_lease('head', 'merge-x'): h.release(); print('QUIET', flush=True); sys.stdin.read()\n") % ROOT
 
 
-@pytest.mark.parametrize("wait_s", [60, 2])
+@pytest.mark.parametrize("wait_s", [300, 2])
 def test_a_batch_that_made_room_for_a_capture_stage_waits_for_its_end(lease, lane, monkeypatch, wait_s):
     """The stage's quiet marker refuses every lane launch at once; the lane that just gave its batch up must get it back, not die of that (tip review
     of db351df5). The stage frees the slot while its marker stands, and the marker stands before the lane's new holder starts: the worst case."""
