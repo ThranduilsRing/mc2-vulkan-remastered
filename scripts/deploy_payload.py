@@ -4248,7 +4248,8 @@ def viewer_payload(build_dir, build64_root, head, root=None, require_clean=True)
             crt = name.startswith(("msvcp140", "vcruntime140", "concrt140"))
             if name.startswith(("api-ms-", "ext-ms-")) or (os.path.isfile(system) and not crt):
                 continue
-            search = (directory, build_dir, os.path.dirname(system)) if crt else (directory, build_dir)
+            # The game's copy first: both programs share one folder, and a second, different SDL3.dll as "sdl3.dll" overwrote the verified one.
+            search = (build_dir, directory, os.path.dirname(system)) if crt else (build_dir, directory)
             src = next((os.path.join(d, name) for d in search
                         if os.path.isfile(os.path.join(d, name))), None)
             if not src:
