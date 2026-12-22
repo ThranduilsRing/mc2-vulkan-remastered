@@ -36,9 +36,10 @@ def with_settings(text: str, difficulty: int, ammo: bool) -> str:
     return re.sub(r"(?im)^(b\s+UnlimitedAmmo\s*=\s*).*$", lambda m: f"{m.group(1)}{'TRUE' if ammo else 'FALSE'}", text)
 
 
-def run_cell(name: str, install: Path, out: Path, ticks: int, port: int, timeout: int) -> dict:
+def run_cell(name: str, install: Path, out: Path, ticks: int, port: int, timeout: int, template: Path | None = None) -> dict:
     values = CELLS[name]
-    originals = {install / "options.cfg": sha(install / "options.cfg")}
+    template = template or install / "options.cfg"   # a fresh install has none: it is written at first start
+    originals = {install / "options.cfg": sha(install / "options.cfg")} if (install / "options.cfg").exists() else {}
     written: dict[str, Path] = {}
     real_fixture, real_start = base.fixture_orders, base.peer_start
 
@@ -52,7 +53,7 @@ def run_cell(name: str, install: Path, out: Path, ticks: int, port: int, timeout
         cfg = Path(directory) / "options.cfg"
         difficulty, ammo = values[slot]
         if difficulty is not None:
-            cfg.write_text(with_settings((install / "options.cfg").read_text(encoding="utf-8"), difficulty, ammo),
+            cfg.write_text(with_settings(template.read_text(encoding="utf-8"), difficulty, ammo),
                            encoding="utf-8")
             written[str(slot)] = cfg
             originals[cfg] = sha(cfg)
@@ -88,6 +89,7 @@ def main() -> int:
     ap.add_argument("--install", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--cell", choices=sorted(CELLS), action="append", help="default: every cell")
+    ap.add_argument("--options-template", type=Path, help="options.cfg to copy the two settings into (default: the install's)")
     ap.add_argument("--ticks", type=int, default=9000)
     ap.add_argument("--port", type=int, default=23660)
     ap.add_argument("--timeout", type=int, default=1200)
@@ -96,7 +98,7 @@ def main() -> int:
     runs = {}
     for index, name in enumerate(args.cell or sorted(CELLS)):
         try:
-            runs[name] = run_cell(name, args.install, args.out, args.ticks, args.port + 10 * index, args.timeout)
+            runs[name] = run_cell(name, args.install, args.out, args.ticks, args.port + 10 * index, args.timeout, args.options_template)
         except (ValueError, OSError) as error:
             runs[name] = {"result": "FAIL", "error": str(error)}
     result = {"result": "PASS" if all(r["result"] == "PASS" for r in runs.values()) else "FAIL", "runs": runs}
