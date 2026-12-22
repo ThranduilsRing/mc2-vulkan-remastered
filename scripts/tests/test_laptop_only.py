@@ -128,15 +128,16 @@ def test_validation_regex_ignores_the_canary():
 
 def test_port_stage_files_and_extract(tmp_path):
     import tarfile
-    src, dst = tmp_path / "src", tmp_path / "dst"
-    src.mkdir(); dst.mkdir()
-    (src / "warriors").mkdir()
+    root, dst = tmp_path / "src", tmp_path / "dst"
+    src = root / "data" / "missions"
+    dst.mkdir()
+    (src / "warriors").mkdir(parents=True)
     (src / "warriors" / "mc1_attackbrain.abl").write_bytes(b"b")
     for n in ("mc1_0101.fit", "mc1_0101.pak", "mc1_0101.abl", "mc1_0102.fit", "mc1_1_1act.abi", "mc2_01.fit"):
         (src / n).write_bytes(b"x" + n.encode())
     stems, names = laptop_gate.port_stage_files(src, ["mc1_0101"])
     assert stems == ["mc1_0101"]
-    assert names == ["mc1_0101.abl", "mc1_0101.fit", "mc1_0101.pak", "mc1_1_1act.abi", "warriors/mc1_attackbrain.abl"]
+    assert names == ["data/missions/" + n for n in ("mc1_0101.abl", "mc1_0101.fit", "mc1_0101.pak", "mc1_1_1act.abi", "warriors/mc1_attackbrain.abl")]
     assert laptop_gate.port_stage_files(src, ["all"])[0] == ["mc1_0101", "mc1_0102"]
     try:
         laptop_gate.port_stage_files(src, ["mc1_9999"])
@@ -146,9 +147,11 @@ def test_port_stage_files_and_extract(tmp_path):
     tar = tmp_path / "s.tar"
     with tarfile.open(tar, "w") as t:
         for n in names:
-            t.add(src / n, arcname=n)
-        t.add(src / "mc2_01.fit", arcname="sub/../evil.fit")
-    (dst / "mc1_0101.fit").write_bytes(b"old")
+            t.add(root / n, arcname=n)
+        t.add(src / "mc2_01.fit", arcname="data/missions/../evil.fit")
+    out = dst / "data" / "missions"
+    out.mkdir(parents=True)
+    (out / "mc1_0101.fit").write_bytes(b"old")
     assert laptop_gate.port_stage_extract(tar, dst) == 5
-    assert (dst / "warriors" / "mc1_attackbrain.abl").is_file()
-    assert (dst / "mc1_0101.fit").read_bytes() == b"xmc1_0101.fit" and not (dst / "evil.fit").exists()
+    assert (out / "warriors" / "mc1_attackbrain.abl").is_file()
+    assert (out / "mc1_0101.fit").read_bytes() == b"xmc1_0101.fit" and not (dst / "data" / "evil.fit").exists()

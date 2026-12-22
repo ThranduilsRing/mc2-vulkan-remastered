@@ -409,33 +409,63 @@ def png_nonblank(path, min_std=2.0):
     return (sd >= min_std), f"stddev {sd:.1f} (min {min_std})"
 
 
+PORT_STAGE_DIRS = ("data/missions", "data/missions/warriors", "data/campaign", "data/objects", "data/textures",
+                   "data/tgl", "data/tgl/128", "data/tgl/512")   # the only folders a port stage may write (never an .fst or a pak under paks/)
+PORT_POOL_FILES = "data/objects/mc1_pool_files.json"   # written by tools/mc1_convert/install_pool.py
+
+
+def port_stage_ok(name):
+    """True when an install-relative name may be staged: a file directly in one of PORT_STAGE_DIRS, no dot/drive/backslash parts, no .fst."""
+    parts = name.split("/")
+    return ("/".join(parts[:-1]) in PORT_STAGE_DIRS and not name.lower().endswith(".fst")
+            and not any(not x or x.startswith(".") or "\\" in x or ":" in x for x in parts))
+
+
 def port_stage_files(src, specs):
-    """Names under src to stage for the converted MC1 missions: every <stem>.* file plus the shared mc1_*.abi scripts and warriors/mc1_* brains.
-    specs: stems and/or 'all' (every mc1_* stem that has a .fit). A stem with no .fit raises SystemExit."""
+    """Install-relative names to stage for the converted MC1 missions (src = <port root>/data/missions): every <stem>.* file, the shared
+    mc1*_*.abi scripts and warriors/mc1*_* brains (mc1_ base, mc1dm_ Desperate Measures), data/textures/<stem>.*, data/campaign/mc1*_*.fit
+    and the stand-in units install_pool listed in PORT_POOL_FILES: each deploy puts the stock object2.pak back, without those units.
+    specs: stems and/or 'all' (every mc1*_* stem that has a .fit). A stem with no .fit raises SystemExit."""
     src = Path(src)
-    have = {p.stem for p in src.glob("mc1_*.fit")} if src.is_dir() else set()
+    root = src.parent.parent
+    have = {p.stem for p in src.glob("mc1*_*.fit")} if src.is_dir() else set()
     if "all" in specs and not have:   # 'all' must never certify zero missions (only the stock control would run)
         sys.exit(f"port-smoke: --missions all found no converted mc1_*.fit in {src}")
     stems = sorted(have) if "all" in specs else list(dict.fromkeys(specs))
     for st in stems:
         if st not in have:
             sys.exit(f"port-smoke: no converted mission {st}.fit in {src}")
-    names = {p.name for p in src.glob("mc1_*.abi")} | {"warriors/" + p.name for p in (src / "warriors").glob("mc1_*")}
+    files = [*src.glob("mc1*_*.abi"), *(src / "warriors").glob("mc1*_*"), *(root / "data/campaign").glob("mc1*_*.fit")]
     for st in stems:
-        names |= {p.name for p in src.glob(st + ".*")}
+        files += [*src.glob(st + ".*"), *(root / "data/textures").glob(st + ".*")]
+    names = {p.relative_to(root).as_posix() for p in files if p.is_file()}
+    pool = root / PORT_POOL_FILES
+    if pool.is_file():
+        names |= {rel for rel in [PORT_POOL_FILES, *json.loads(pool.read_text(encoding="utf-8"))["files"]] if port_stage_ok(rel) and (root / rel).is_file()}
     return stems, sorted(names)
 
 
+def port_engine_verdict(play_text):
+    """The engine's own last [MISSION_VERDICT v1] line from the mission log a play_mission run names ("log: <path>"), else "no verdict".
+    play_mission rewrites the verdict of a run with a content warning to ERROR, which hid whether the mission was won."""
+    tag = "[MISSION_VERDICT v1]"
+    for log in reversed([ln[5:].strip() for ln in play_text.splitlines() if ln.startswith("log: ")]):
+        lines = Path(log).read_text(errors="replace").splitlines() if Path(log).is_file() else []
+        hit = next((ln[ln.index(tag):] for ln in reversed(lines) if tag in ln), None)
+        if hit:
+            return hit
+    return "no verdict"
+
+
 def port_stage_extract(tar_path, dest):
-    """Extract the staged mission tar into dest (flat names or warriors/<name> only); returns the file count. Replaces, never rewrites in place."""
+    """Extract the staged tar (install-relative names, PORT_STAGE_DIRS only) into the install dest; returns the file count. Replaces, never rewrites in place."""
     n = 0
     with tarfile.open(tar_path) as t:
         for m in t.getmembers():
-            parts = m.name.split("/")
-            if not m.isfile() or len(parts) > 2 or (len(parts) == 2 and parts[0] != "warriors") or any(x.startswith(".") or "\\" in x or ":" in x for x in parts):
+            if not m.isfile() or not port_stage_ok(m.name):
                 continue
             target = Path(dest, m.name)
-            target.parent.mkdir(exist_ok=True)
+            target.parent.mkdir(parents=True, exist_ok=True)
             target.unlink(missing_ok=True)
             with t.extractfile(m) as f, open(target, "wb") as o:
                 shutil.copyfileobj(f, o)
@@ -519,10 +549,10 @@ def _r_port_smoke(window, tokens):
         return finish()
     if "--staged" in tokens:
         try:
-            n = port_stage_extract(PORT_STAGE_TAR, PORT_INSTALL + "/data/missions")
+            n = port_stage_extract(PORT_STAGE_TAR, PORT_INSTALL)
         except (OSError, tarfile.TarError) as ex:
             n, why = 0, ex
-        if not row("stage", n > 0, f"{n} files into {PORT_INSTALL}/data/missions" if n else why):
+        if not row("stage", n > 0, f"{n} files into {PORT_INSTALL}/data" if n else why):
             return finish()
     # 4. missions (stock control first, then any converted one): mission ready, clean exit; the harness fails the row on validation errors
     for stem in [PORT_CONTROL, *missions]:
@@ -536,6 +566,8 @@ def _r_port_smoke(window, tokens):
     # by the headless player brain (tools/play_mission.py); the row carries the engine's [MISSION_VERDICT v1] line
     if "--play" in tokens:
         minutes = tokens[tokens.index("--play") + 1]
+        # A headless play never confirms the validation layer, and play_mission then turns every verdict into ERROR; the smoke rows keep it on.
+        pe = {k: v for k, v in e.items() if k != "MC2_VULKAN_VALIDATION"}
         for stem in missions:
             plog = out / f"play-{stem}.log"
             cmd = [sys.executable, "tools/play_mission.py", "--mission", stem, "--install", PORT_INSTALL, "--minutes", minutes,
@@ -544,11 +576,10 @@ def _r_port_smoke(window, tokens):
             if "--drive" in tokens and drv.is_file():   # the converter's per-objective route (tools/mc1_convert/drive.py): the lance walks to what the script names
                 route = json.loads(drv.read_text()).get(stem, {}).get("route")
                 cmd += ["--goto", route] if route else []
-            rc, secs = run(cmd, plog, env=e)
-            text = plog.read_text(errors="replace") if plog.is_file() else ""
-            verdict = next((ln[ln.index("[MISSION_VERDICT v1]"):] for ln in reversed(text.splitlines()) if "[MISSION_VERDICT v1]" in ln), "no verdict")
+            rc, secs = run(cmd, plog, env=pe)
+            verdict = port_engine_verdict(plog.read_text(errors="replace") if plog.is_file() else "")
             sm.setdefault("play", {})[stem] = verdict
-            row(f"play:{stem}", "verdict=" in verdict and "verdict=ERROR" not in verdict, f"rc={rc} {secs}s {verdict}")
+            row(f"play:{stem}", "verdict=" in verdict, f"{'driven' if '--goto' in cmd else 'undriven'} rc={rc} {secs}s {verdict}")
     row("validation", not bad, "clean" if not bad else "validation text in " + ", ".join(sorted(set(bad))[:5]))
     # 5. fresh nonblank gameplay screenshot from the stock control view
     shots = out / "shots"
@@ -1652,7 +1683,7 @@ def port_smoke_main(a):
     branch = a.branch
     head = console_child.run_console(subprocess.check_output, ["git", "rev-parse", branch], text=True).strip()
     w = "port-" + head[:8]
-    specs = [x for x in a.missions.split(",") if x] + [m for m in a.mission if m.startswith("mc1_")]
+    specs = [x for x in a.missions.split(",") if x] + [m for m in a.mission if m.startswith(("mc1_", "mc1dm_"))]
     if specs:
         port_stage_files(a.missions_src, specs)   # a missing source or an empty 'all' fails here, before the laptop is touched
     ok, detail = laptop_probe(tries=3)
@@ -1677,7 +1708,7 @@ def port_smoke_main(a):
             lst = PC_TMP / "port-missions.lst"
             try:
                 lst.write_text("\n".join(names) + "\n", encoding="utf-8", newline="\n")
-                if console_child.run_console(subprocess.run, ["tar", "-cf", str(local), "-C", str(a.missions_src), "-T", str(lst)]).returncode:
+                if console_child.run_console(subprocess.run, ["tar", "-cf", str(local), "-C", str(Path(a.missions_src).parent.parent), "-T", str(lst)]).returncode:
                     sys.exit("port-smoke: mission tar failed")
                 scp(local, f"{HOST}:{PORT_STAGE_TAR}")
             finally:
