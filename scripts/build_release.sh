@@ -308,8 +308,11 @@ echo "[gamedata] staging"
 mkdir -p "$STAGE/gamedata"
 cp -r "$DEPLOY/data" "$STAGE/gamedata/"
 # MC2_RELEASE_TREE_PACK=<cooked tree pack dir> (e.g. E:/mc2-live/release-inputs/tree-maker-2/pack-v2) ships the Remastered Trees under
-# data/tree_maker (an incremental cut stages it in the lane step above). Unset = the release carries no pack.
-if [ -n "${MC2_RELEASE_TREE_PACK:-}" ] && [ -z "$PRIOR_ZIPS" ]; then
+# data/tree_maker; none explicitly omits the pack.
+: "${MC2_RELEASE_TREE_PACK:?set MC2_RELEASE_TREE_PACK to a directory or none}"
+if [ "$MC2_RELEASE_TREE_PACK" = "none" ]; then
+    rm -rf "$STAGE/gamedata/data/tree_maker"
+elif [ -z "$PRIOR_ZIPS" ]; then
     py -3.14 "$REPO/scripts/release_incremental.py" tree-pack --pack "$MC2_RELEASE_TREE_PACK" --dest "$STAGE/gamedata"
 fi
 # Owner 12-05: no high-poly tree models and no vegetation population in the release. Every model_overrides tree dir
@@ -414,6 +417,8 @@ fi
 if [ -z "$PRIOR_ZIPS" ]; then
     py -3 -c "import sys, os, pathlib; sys.path.insert(0, sys.argv[1]); import release_packer as p; p.stage_ui_remaster_sets(pathlib.Path(sys.argv[2]))" "$REPO/scripts" "$STAGE"
 fi
+
+py -3 -c "import sys, pathlib; sys.path.insert(0, sys.argv[1]); import release_incremental as i; i.stage_baked_detail(pathlib.Path(sys.argv[2]))" "$REPO/scripts" "$STAGE"
 
 # ---------- engine (packed into mc2-base-ptN.zip) ----------
 # mc2.exe + shaders/ + runtime DLLs at the install root + assets/ (font data)
@@ -642,7 +647,7 @@ ls -lh "$OUTDIR"/*.zip
 
 echo
 echo "RELEASE GATE (do NOT publish until this passes):"
-echo "  py -3 scripts/test_release_zip_install.py --zip-dir \"$OUTDIR\""
+echo "  py -3 scripts/test_release_zip_install.py --engine-build \"$REPO/build64-ninja\" --zip-dir \"$OUTDIR\""
 echo "  -> installs the zips ONLY (no dev deploy) into a temp tree, verifies,"
 echo "     runs lite and menu smokes, writes release_install_{manifest.csv,report.json}."
 echo "  Archive release_install_report.json (verdict must be PASS) WITH the zips."

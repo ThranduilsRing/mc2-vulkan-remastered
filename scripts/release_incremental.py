@@ -156,6 +156,9 @@ def cmd_tree_pack(args) -> int:
 
 
 def cmd_lane(args) -> int:
+    tree_pack = getattr(args, "tree_pack", None) or os.environ.get("MC2_RELEASE_TREE_PACK")
+    if not tree_pack:
+        raise SystemExit("MC2_RELEASE_TREE_PACK must name a pack directory or none")
     zips = sorted(args.prior.glob("*.zip"))
     if not zips:
         raise SystemExit(f"[incremental] no zips in {args.prior}")
@@ -172,21 +175,24 @@ def cmd_lane(args) -> int:
             n = extract(archive, args.lane, skip)
         print(f"[incremental] {archive.name}: {n} files", flush=True)
     unpack_update_overlay(args.lane)
-    # This build's engine over the previous one. Only these three are build output; the DLLs, configs, editor and assets
-    # carry over unchanged from the previous release.
-    for name in ("mc2.exe", "crashpad_handler.exe"):
+    # Replace release binaries and factory configuration with current inputs.
+    for name in ("mc2.exe", "crashpad_handler.exe", "mc2res_64.dll", "Mission Editor.exe"):
+        if not (args.engine / name).is_file():
+            raise SystemExit(f"[incremental] missing build file: {name}")
         shutil.copyfile(args.engine / name, args.lane / name)
+    shutil.copyfile(REPO / "res/system.cfg", args.lane / "system.cfg")
     shaders = args.lane / "shaders"
     shutil.rmtree(shaders, ignore_errors=True)
     shutil.copytree(args.engine / "shaders", shaders)
-    if (args.engine / "Mission Editor.exe").is_file():
-        shutil.copyfile(args.engine / "Mission Editor.exe", args.lane / "Mission Editor.exe")
+    for name in ("shore_foam.rgba", "PROVENANCE"):
+        shutil.copyfile(REPO / "shaders" / name, shaders / name)
     # Every repo data file changed since the previous release commit goes over the previous zips' copy (a changed file left out
     # would silently ship stale); a file deleted since then is removed from the lane.
     changed, deleted = repo_data_changes(REPO, args.prior_commit)
     overlay_repo_data(args.lane, REPO, changed, deleted)
-    if getattr(args, "tree_pack", None):
-        stage_tree_pack(args.lane, args.tree_pack)
+    shutil.rmtree(args.lane / "data/tree_maker", ignore_errors=True)
+    if str(tree_pack) != "none":
+        stage_tree_pack(args.lane, Path(tree_pack))
     models = args.lane / "data/model_overrides"
     models.mkdir(parents=True, exist_ok=True)
     print(f"[incremental] lane {args.lane} campaigns {args.camp}")
@@ -227,6 +233,25 @@ def stage_late_data(stage: Path, late_dir: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
         print(f"[incremental] late data staged and verified: {rel}", flush=True)
+
+
+def baked_pins() -> dict[str, str]:
+    pin = REPO / "tools/mc2texcook/baked_detail_set.sha256"
+    return {"data/terrain_layers/baked/" + name.lstrip("*"): digest
+            for digest, name in (line.split() for line in pin.read_text().splitlines() if line.strip())}
+
+
+def stage_baked_detail(stage: Path) -> None:
+    value = os.environ.get("MC2_BAKED_DETAIL_SRC")
+    if not value:
+        raise SystemExit("MC2_BAKED_DETAIL_SRC must name the pinned baked detail directory")
+    for rel, expected in baked_pins().items():
+        source = Path(value) / Path(rel).name
+        if not source.is_file() or sha256(source) != expected:
+            raise SystemExit(f"MC2_BAKED_DETAIL_SRC missing or wrong: {source}")
+        target = stage / "gamedata" / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
 
 
 def repair_campaigns(camp: Path, stage: Path, omni: Path | None) -> dict[str, dict]:

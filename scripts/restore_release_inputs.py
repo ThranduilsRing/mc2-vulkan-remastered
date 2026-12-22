@@ -213,7 +213,8 @@ def write_sky_manifest(out: Path, log) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--zips", type=Path, required=True, help="dir holding the vulkan-0.1.4 parts and SHA256SUMS.txt")
+    ap.add_argument("--loose-pak", type=Path, help="restore only the pinned baked detail set from this loose.mc2pak")
+    ap.add_argument("--zips", type=Path, help="dir holding the vulkan-0.1.4 parts and SHA256SUMS.txt")
     ap.add_argument("--out", type=Path, default=OUT)
     ap.add_argument("--download", action="store_true", help="gh release download the missing parts first (read-only)")
     ap.add_argument("--log", type=Path)
@@ -225,6 +226,20 @@ def main(argv=None) -> int:
         lines.append(text)
 
     try:
+        if args.loose_pak:
+            import release_incremental as inc
+            with zipfile.ZipFile(args.loose_pak) as archive:
+                class BakedPayload:
+                    def read(self, name):
+                        try:
+                            return archive.read(name)
+                        except KeyError:
+                            return None
+                rows = [(rel, Path(rel).name, digest, True) for rel, digest in inc.baked_pins().items()]
+                missing, _ = restore(BakedPayload(), args.out, rows, log)
+                return 1 if missing else 0
+        if args.zips is None:
+            ap.error("--zips or --loose-pak is required")
         if args.download:
             download(args.zips)
         problems = verify_zips(args.zips)

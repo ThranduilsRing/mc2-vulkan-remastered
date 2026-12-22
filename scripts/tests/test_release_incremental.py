@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import sys
 import zipfile
+
+import pytest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,6 +26,8 @@ def test_lane_keeps_previous_content_swaps_the_build_and_drops_trees_and_generat
     prior.mkdir()
     (engine / "shaders/vulkan").mkdir(parents=True)
     (engine / "mc2.exe").write_bytes(b"new")
+    (engine / "mc2res_64.dll").write_bytes(b"new")
+    (engine / "Mission Editor.exe").write_bytes(b"new")
     (engine / "crashpad_handler.exe").write_bytes(b"new-crash")
     (engine / "shaders/vulkan/a.spv").write_bytes(b"new-spv")
     make_zip(prior / "mc2-base-pt1.zip", {
@@ -31,7 +35,7 @@ def test_lane_keeps_previous_content_swaps_the_build_and_drops_trees_and_generat
         "data/model_overrides/models.json": b"{}", "data/model_overrides/tree/tree.glb": b"glb",
         "INSTALL.txt": b"old guide", "paks/loose.mc2pak": b"old pak", "paks/sound.mc2pak": b"sound"})
     make_zip(prior / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}", "mods/.release-campaigns.json": b"{}"})
-    inc.cmd_lane(type("A", (), {"prior": prior, "engine": engine, "lane": tmp_path / "lane", "camp": tmp_path / "camp", "prior_commit": "HEAD"}))
+    inc.cmd_lane(type("A", (), {"prior": prior, "engine": engine, "lane": tmp_path / "lane", "camp": tmp_path / "camp", "prior_commit": "HEAD", "tree_pack": Path("none")}))
     lane = tmp_path / "lane"
     assert (lane / "mc2.exe").read_bytes() == b"new"
     assert (lane / "crashpad_handler.exe").read_bytes() == b"new-crash"
@@ -59,7 +63,7 @@ def test_the_update_overlay_pak_is_unpacked_into_the_lane_so_the_cut_ships_its_c
     prior, engine = tmp_path / "prior", tmp_path / "engine"
     prior.mkdir()
     (engine / "shaders/vulkan").mkdir(parents=True)
-    for name in ("mc2.exe", "crashpad_handler.exe", "shaders/vulkan/a.spv"):
+    for name in ("mc2.exe", "crashpad_handler.exe", "mc2res_64.dll", "Mission Editor.exe", "shaders/vulkan/a.spv"):
         (engine / name).write_bytes(b"new")
     make_zip(prior / "mc2-base-pt1.zip", {"data/missions/mc2_01.fit": b"fit", "data/hdr/sky_8k.ktx2": b"loose sky"})
     pak = make_pak({"data/art/mcl_menu_backdrop_d.ktx2": b"backdrop", "data/missile_models/lrm.ase": b"ase",
@@ -67,12 +71,11 @@ def test_the_update_overlay_pak_is_unpacked_into_the_lane_so_the_cut_ships_its_c
                    "data/tree_maker/tm_b_1_l0_2.ktx2\tdata/tree_maker/tm_a_1_l0_2.ktx2\textras\n")
     make_zip(prior / "mc2-update-0.1.4.zip", {"paks/extras.mc2pak": pak, "data/tree_maker/manifest.json": b"{}"})
     make_zip(prior / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}"})
-    inc.cmd_lane(type("A", (), {"prior": prior, "engine": engine, "lane": tmp_path / "lane", "camp": tmp_path / "camp", "prior_commit": "HEAD"}))
+    inc.cmd_lane(type("A", (), {"prior": prior, "engine": engine, "lane": tmp_path / "lane", "camp": tmp_path / "camp", "prior_commit": "HEAD", "tree_pack": Path("none")}))
     lane = tmp_path / "lane"
     assert (lane / "data/art/mcl_menu_backdrop_d.ktx2").read_bytes() == b"backdrop"
     assert (lane / "data/missile_models/lrm.ase").read_bytes() == b"ase"
-    assert (lane / "data/tree_maker/tm_b_1_l0_2.ktx2").read_bytes() == b"tex"      # an alias is a file of its own
-    assert (lane / "data/tree_maker/manifest.json").read_bytes() == b"{}"
+    assert not (lane / "data/tree_maker").exists()
     assert (lane / "data/hdr/sky_8k.ktx2").read_bytes() == b"loose sky"            # loose wins over the pak, as at runtime
     assert not (lane / "paks/extras.mc2pak").exists() and not (lane / "mc2pak.json").exists()
 
@@ -345,3 +348,51 @@ def test_the_oracle_expects_the_stock_campaign_to_start_with_stock_ai():
     assert release.stock_brain_problem("[MENU_READY v1]\n" + stock) is None
     assert "Stock AI" in release.stock_brain_problem("[MENU_READY v1]\n" + magic)
     assert release.stock_brain_problem("") is not None
+
+
+@pytest.mark.parametrize("payload", ["mc2res_64.dll", "system.cfg", "shaders/shore_foam.rgba", "shaders/PROVENANCE"])
+def test_release_cut_current_payload(tmp_path, monkeypatch, payload):
+    from types import SimpleNamespace
+    prior, engine = tmp_path / "prior", tmp_path / "engine"
+    prior.mkdir()
+    (engine / "shaders").mkdir(parents=True)
+    for name in ("mc2.exe", "crashpad_handler.exe", "mc2res_64.dll", "Mission Editor.exe"):
+        (engine / name).write_bytes(b"current")
+    make_zip(prior / "base.zip", {"mc2res_64.dll": b"old", "system.cfg": b"old"})
+    monkeypatch.setattr(inc, "repo_data_changes", lambda *a: ([], []))
+    args = SimpleNamespace(prior=prior, engine=engine, lane=tmp_path / "lane", camp=tmp_path / "camp", prior_commit="HEAD", tree_pack=Path("none"))
+    monkeypatch.setattr(inc, "stage_tree_pack", lambda *a: None)
+    inc.cmd_lane(args)
+    expected = b"current" if payload == "mc2res_64.dll" else (ROOT / ("res/system.cfg" if payload == "system.cfg" else payload)).read_bytes()
+    assert (args.lane / payload).read_bytes() == expected
+    assert (args.lane / "mc2res_64.dll").read_bytes() == b"current"
+    assert (args.lane / "system.cfg").read_bytes() == (ROOT / "res/system.cfg").read_bytes()
+    for name in ("shore_foam.rgba", "PROVENANCE"):
+        assert (args.lane / "shaders" / name).read_bytes() == (ROOT / "shaders" / name).read_bytes()
+
+
+def test_cut_requires_baked_staging():
+    script = (ROOT / "scripts/build_release.sh").read_text()
+    assert "stage_baked_detail" in script
+
+
+def test_baked_detail_missing_wrong_and_accepted(tmp_path, monkeypatch):
+    monkeypatch.setenv("MC2_BAKED_DETAIL_SRC", str(tmp_path / "input"))
+    monkeypatch.setattr(inc, "baked_pins", lambda: {"data/terrain_layers/baked/dirt_D.ktx2": hashlib_sha(b"accepted")})
+    source = tmp_path / "input/dirt_D.ktx2"
+    source.parent.mkdir()
+    for data in (None, b"wrong"):
+        if data is not None:
+            source.write_bytes(data)
+        with pytest.raises(SystemExit, match="dirt_D.ktx2"):
+            inc.stage_baked_detail(tmp_path / "stage")
+    source.write_bytes(b"accepted")
+    inc.stage_baked_detail(tmp_path / "stage")
+    assert (tmp_path / "stage/gamedata/data/terrain_layers/baked/dirt_D.ktx2").read_bytes() == b"accepted"
+
+
+def test_tree_pack_must_be_explicit(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.delenv("MC2_RELEASE_TREE_PACK", raising=False)
+    with pytest.raises(SystemExit, match="MC2_RELEASE_TREE_PACK"):
+        inc.cmd_lane(SimpleNamespace(prior=tmp_path))
