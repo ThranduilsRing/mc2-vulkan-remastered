@@ -40,8 +40,9 @@ bool Lockstep::requestSkip() {
 }
 bool Lockstep::skipAgreed() const {
     if (!executing_) return false;
-    const auto frame = frames_.find(completed_ + 1);
-    return frame != frames_.end() && (frame->second.skip[0] || frame->second.skip[1]);
+    if (!frames_.contains(completed_ + 1)) return false;
+    const auto& frame = frames_.at(completed_ + 1);
+    return frame.skip[0] || frame.skip[1];
 }
 void Lockstep::sendFrame(sim::Tick tick, std::vector<sim::OrderEnvelope> orders, bool skip) {
     save::Archive a;

@@ -1,6 +1,7 @@
 // ABL native bindings: movie mode, camera get/set pairs, GUI/logistics callouts and help/target/shelter requests.
 // Declared in ablmc2_internal.h; registered, in order, by initABL in ablmc2.cpp.
 #include "ablmc2_internal.h"
+#include "net/runtime.h"
 #include "abl_script_events.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "score_sort.h"
@@ -235,6 +236,12 @@ void execFadeToColor (void)
 	
 	if (eye)
 		eyeDefer([=] { if (eye) eye->fadeToColor(fadeColor,fadeTime); });
+}
+
+void applyAgreedMovieSkip (void)
+{
+	if (mc2::net::movieSkipAgreed() && eye)
+		eye->forceMovieToEnd();
 }
 
 void execForceMovieEnd (void)
