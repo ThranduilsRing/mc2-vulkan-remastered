@@ -16,7 +16,9 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import asset_parity  # noqa: E402
 import deploy_payload as dp  # noqa: E402
 import pak_pin  # noqa: E402
+import console_child  # noqa: E402
 import seed_parity as sp  # noqa: E402
+from smoke_lib import lane_pin  # noqa: E402
 
 PAYLOAD = {"mc2.exe": b"game", "shaders/vulkan/a.spv": b"shader", "SDL3.dll": b"library", "paks/loose.mc2pak": b"seven gigabytes"}
 PARITY = {"data/textures/1.txm": b"transition", "data/tgl/_aoktxtmp/ao.ktx2": b"stock ao", "system.cfg": b"options"}
@@ -268,3 +270,54 @@ def test_an_interrupted_or_full_publish_reads_everything(publish):
 def test_every_phase_names_what_it_read(publish, capsys):
     publish()
     assert " GB read" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("env, argv, low", [({}, ["deploy_payload.py"], True), ({"MC2_BOX_MERGE": "1"}, ["deploy_payload.py"], False),
+                                            ({"MC2_IN_GATE": "1"}, ["deploy_payload.py"], False), ({"MC2_MERGE_PRIORITY": "1"}, ["deploy_payload.py"], False),
+                                            ({}, ["merge_run.py"], False)])
+def test_only_a_lanes_deploy_gives_way_on_the_disk(monkeypatch, env, argv, low):
+    monkeypatch.setattr(sys, "argv", argv)
+    seen = []
+    assert lane_pin.lowest_disk(env, seen.append) is low and seen == ([0] if low else [])
+
+
+def test_the_deploy_into_v04_keeps_its_disk_priority(tmp_path, monkeypatch):
+    asked = []
+    monkeypatch.setattr(lane_pin, "lowest_disk", lambda: asked.append(1))
+    monkeypatch.setattr(dp, "verify_only", lambda *a: 0)
+    for v04 in (True, False):
+        monkeypatch.setattr(dp, "is_v04_game_publish", lambda *a: v04)
+        monkeypatch.setattr(sys, "argv", ["deploy_payload.py", str(tmp_path), "--verify-only"])
+        with pytest.raises(SystemExit):
+            dp.main()
+        assert asked == ([] if v04 else [1])
+
+
+@nt_only
+def test_a_lock_that_merges_want_lifts_the_disk_priority(monkeypatch):
+    disk = [console_child.DISK_VERY_LOW]
+    monkeypatch.setattr(console_child, "own_disk", lambda: disk[-1])
+    monkeypatch.setattr(console_child, "set_own_disk", disk.append)
+    with console_child.hold_priority():
+        with console_child.hold_priority():
+            assert disk[-1] == console_child.DISK_NORMAL
+    assert disk == [0, 2, 0]
+    disk[:] = [console_child.DISK_NORMAL]
+    with console_child.hold_priority():
+        pass
+    assert disk == [2]
+
+
+def test_a_declared_asset_that_the_pak_step_retired_ends_no_deploy(tmp_path):
+    """862-mc1-r11 (ba01bc89): the first deploy after a pak change wrote everything and then died. The declared asset's source was the install's own loose
+    file, and the pak step had just removed it."""
+    target = tree(tmp_path / "install", {"mc2.exe": b"game"})
+    source = tree(tmp_path / "src", {"data/a.tga": b"asset"}) / "data/a.tga"
+    dp.write_manifest(target, {}, "head")
+    gone = target / "data/tgl/128/a_cp_broadleaf-maple_0.tga"
+    dp.record_deploy_inputs(target, {}, {}, [(str(source), "data/a.tga", "data"), (gone, "data/tgl/128/a_cp_broadleaf-maple_0.tga", "intentional")])
+    assert list(json.loads((target / dp.REUSE_NAME).read_text())["sources"]) == [str(source)]
+    with pytest.raises(FileNotFoundError):      # any other source that is gone is still an error
+        dp.record_deploy_inputs(target, {}, {}, [(tmp_path / "src/data/b.tga", "data/b.tga", "data")])
+    with pytest.raises(FileNotFoundError):      # and so is a file that the manifest names
+        dp.record_deploy_inputs(target, {}, {"data/b.tga": ("0" * 64, 1)}, [(target / "data/b.tga", "data/b.tga", "intentional")])

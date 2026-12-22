@@ -449,20 +449,10 @@ def seed_plan(src, guard, seed, use_cache=True):
     return result
 
 
-def lowest_disk_priority() -> None:
-    """Everything else on the drive goes first. Only the disk: the CPU priority stays."""
-    try:
-        import psutil  # noqa: PLC0415
-        psutil.Process().ionice(psutil.IOPRIO_VERYLOW)
-    except Exception as e:  # noqa: BLE001 -- a host without it runs at normal priority
-        out(f"disk priority unchanged ({e})")
-
-
 def copy_seed(src: Path, dst: Path) -> int:
     """A second lean seed on another drive (12-22: D:/mc2-seed/_lean-seed): one private copy of every file a lane install takes from `src`, plus the rest
     of its parity snapshot. Each file is hashed while it is read, compared with the manifest or the snapshot, and read back once. The manifest comes
     last, so a half-made seed is never used (smoke_lib.paths.seed_complete); a second run goes on where the first one stopped."""
-    lowest_disk_priority()
     guard, seed = _load_guard(), verified_seed(src, use_cache=True)
     snapshot = seed_parity.read_snapshot(src)
     if snapshot is None:
@@ -955,6 +945,8 @@ def main(argv=None) -> int:
     ap.add_argument("--selftest", action="store_true",
                     help="prove the tool works; temp dirs only")
     args = ap.parse_args(argv)
+    from smoke_lib import lane_pin
+    lane_pin.lowest_disk()
 
     if args.selftest:
         return selftest()
