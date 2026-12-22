@@ -14,6 +14,12 @@ HOW IT WORKS
   A module that spawned a process we cannot model (git, sh, cmake, python -I/-E/-S, custom env) can read anything, so
   it is keyed on the whole tree instead (contracts_cache identity of "."), exactly like the old row-level key.
 
+THE STORE
+  One file per result, named by its full input key: <store>/<module>/<key>.json, the KEEP_RESULTS last used of each module.
+  Worktrees at different commits therefore keep their results side by side. (Until 12-22 the store was one file with one
+  result per module: at 12:41 the runs of other trees had replaced 155 of main's 547.) A module that does not fully pass
+  deletes only the results that its own inputs would hit.
+
 NEVER CACHED: a failing / erroring / skipped / xfailed module, a module whose record is missing (worker died).
 OFF SWITCH: --no-cache on the runner, or CONTRACTS_NO_CACHE=1.
 
@@ -23,6 +29,7 @@ python and git versions are keyed); an opaque child process is covered only by t
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -43,8 +50,8 @@ AUDIT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_audit
 MODULE_CACHE_VERSION = 3  # Audit lookup-specific directory inputs for pytest and imports.
 # Repo-relative directories the tests use as scratch output (git-ignored): not inputs.
 OUTPUT_DIRS = ("scratch", "run")
-# A run saves its finished modules at most this often (plus once at the end): a killed run loses at most this much.
-SAVE_EVERY_S = 30.0
+KEEP_RESULTS = 8     # per module: main, the merge window and the six lanes of the PC
+KEY_FIELDS = ("label", "meta", "cmd", "reads", "dirs", "dir_views", "extras")   # everything a hit compares
 # What a C++ compiler child can read in the repo: the source trees (same set as @CPP in contracts-cache-inputs.txt).
 CXX_SCOPE = ("code", "mclib", "gui", "editor", "GameAdapters", "GameOS", "Viewer", "EditorBridge", "RenderCore",
              "RenderWorld", "Visibility", "MeshRenderer", "MaterialSystem", "DebugRenderer", "RenderDeviceGL",
@@ -92,46 +99,117 @@ def _cache_file(root: str, tier: str) -> str:
     return os.path.normpath(p if os.path.isabs(p) else os.path.join(root, p))
 
 
+def store_dir(root: str, tier: str) -> str:
+    return os.path.splitext(_cache_file(root, tier))[0] + ".d"
+
+
+def _module_dir(store: str, label: str) -> str:
+    return os.path.join(store, re.sub(r"[^\w.-]", "_", label))
+
+
+def _files(folder: str) -> list[str]:
+    """The result files of one module, last used first."""
+    try:
+        with os.scandir(folder) as found:
+            return [e.path for e in sorted((e for e in found if e.name.endswith(".json")), key=lambda e: e.stat().st_mtime_ns, reverse=True)]
+    except OSError:
+        return []
+
+
+def read_results(folder: str):
+    """(path, result) of one module folder, last used first. A result that another run deletes meanwhile is skipped."""
+    for path in _files(folder):
+        try:
+            with open(path, encoding="utf-8") as f:
+                result = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(result, dict):
+            yield path, result
+
+
+def _mark_used(path: str):
+    now = time.time_ns()
+    os.utime(path, ns=(now, now))
+
+
+def write_result(store: str, label: str, result: dict):
+    result = {"label": label, **result}
+    key = hashlib.sha1(json.dumps({k: result.get(k) for k in KEY_FIELDS}, sort_keys=True).encode()).hexdigest()
+    folder = _module_dir(store, label)
+    path = os.path.join(folder, key + ".json")
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        os.makedirs(folder, exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(result, f, separators=(",", ":"))
+        _mark_used(tmp)
+        os.replace(tmp, path)
+    except OSError as e:     # the module runs again next time
+        print(f"[test-cache] {label}: result not stored: {e}")
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+    for old in _files(folder)[KEEP_RESULTS:]:
+        with contextlib.suppress(OSError):
+            os.unlink(old)
+
+
+def newest_runs(root: str, tier: str) -> dict[str, dict]:
+    """{module: its last used result}, for the run times."""
+    try:
+        with os.scandir(store_dir(root, tier)) as found:
+            folders = [e.path for e in found if e.is_dir()]
+    except OSError:
+        return {}
+    newest = (next(read_results(folder), ("", {}))[1] for folder in folders)
+    return {r["label"]: r for r in newest if "label" in r}
+
+
 class ModuleTestCache:
     def __init__(self, root: str, tier: str, enabled: bool = True):
         self.root = root
         self.tier = tier
         self.enabled = enabled and os.environ.get("CONTRACTS_NO_CACHE", "0") != "1"
-        self.path = _cache_file(root, tier) if self.enabled else ""
-        self.data: dict = {}
+        self.store = store_dir(root, tier) if self.enabled else ""
         if self.enabled:
-            try:
-                with open(self.path, encoding="utf-8") as f:
-                    self.data = json.load(f)
-            except (OSError, ValueError):
-                self.data = {}
-        self.entries: dict = self.data.setdefault("modules", {})
-        self.memo: dict = self.data.setdefault("memo", {})      # rel -> [size, mtime_ns, sha1]
+            self._import_single_file()
         self._extras = None
         self.miss: dict[str, str] = {}
         self.meta = f"{MODULE_CACHE_VERSION}|{cc.versions()}"
         self.stats = {"hit": 0, "ran": 0, "uncacheable": 0}
-        self._lock = threading.Lock()       # run_all finishes modules on pool threads; save() may run on any of them
-        self._touched: set[str] = set()     # labels this run stored or dropped: the only ones save() writes over the file
-        self._saved_at = time.monotonic()
+
+    def _import_single_file(self):
+        """Once: take over the results of the old one-file store, which checkouts from before 12-22 still write."""
+        done = os.path.join(self.store, "single-file-imported")
+        if os.path.exists(done):
+            return
+        try:
+            with open(_cache_file(self.root, self.tier), encoding="utf-8") as f:
+                old = json.load(f)["modules"]
+        except FileNotFoundError:
+            old = {}
+        except (OSError, ValueError, KeyError, TypeError):
+            return
+        for label, result in old.items():
+            write_result(self.store, label, result)
+        with contextlib.suppress(OSError):
+            os.makedirs(self.store, exist_ok=True)
+            open(done, "w", encoding="utf-8").close()
+
+    def results(self, label: str):
+        return ((p, r) for p, r in read_results(_module_dir(self.store, label)) if r.get("label") == label)
 
     # -- identities now ------------------------------------------------------------------------------------------
     def file_ident(self, rel: str) -> str:
         full = os.path.join(self.root, rel)
-        try:
-            st = os.stat(full)
-        except OSError:
-            return "ABSENT"
         if not os.path.isfile(full):
             return "ABSENT"
         # Windows may publish identical last-write times for consecutive same-size
         # writes (including restoring a file). Metadata alone is not an identity.
         try:
-            sha = _sha_file(full)
+            return _sha_file(full)
         except OSError:
             return "UNREADABLE"
-        self.memo[rel] = [st.st_size, st.st_mtime_ns, sha]
-        return sha
 
     def dir_ident(self, rel: str) -> str:
         return listing_ident(os.path.join(self.root, rel))
@@ -239,28 +317,44 @@ class ModuleTestCache:
         return True
 
     def _lookup(self, label: str, cmd: str) -> str:
-        """"" for a HIT, else the reason for the miss (reported with --report)."""
+        """"" for a HIT, else the reason why the last used result does not fit (reported with --report)."""
         if not self.enabled:
             return "cache off"
-        e = self.entries.get(label)
-        if not e:
-            return "no entry"
+        why, seen = [], {}
+        for path, result in self.results(label):
+            miss = self._differs(result, cmd, seen)
+            if not miss:
+                if why:
+                    with contextlib.suppress(OSError):     # only the order of use
+                        _mark_used(path)
+                return ""
+            why.append(miss)
+        return why[0] if why else "no entry"
+
+    def _differs(self, e: dict, cmd: str, seen: dict) -> str:
+        """"" when stored result `e` was made from the inputs of now, else the first difference. `seen` holds the inputs already
+        looked at, (kind, path[, view]) -> identity: the results of one module name mostly the same files."""
+        def now(key, identity):
+            if key not in seen:
+                seen[key] = identity()
+            return seen[key]
+
         if e.get("meta") != self.meta or e.get("cmd") != cmd:
             return "tool versions / command changed"
         for rel, ident in e["reads"].items():
-            if self.file_ident(rel) != ident:
+            if now(("file", rel), lambda: self.file_ident(rel)) != ident:
                 return "file changed: " + rel
         for rel, ident in e["dirs"].items():
-            if self.dir_ident(rel) != ident:
+            if now(("dir", rel), lambda: self.dir_ident(rel)) != ident:
                 return "directory listing changed: " + rel
         for rel, views in e.get("dir_views", {}).items():
             directory = os.path.join(self.root, rel)
-            try:
-                names = {os.path.normcase(n) for n in os.listdir(directory)}
-            except OSError:
-                return "directory inputs unavailable: " + rel
             for view, ident in views.items():
-                if listing_ident(directory, view, names=names) != ident:
+                try:
+                    names = now(("names", rel), lambda: {os.path.normcase(n) for n in os.listdir(directory)})
+                except OSError:
+                    return "directory inputs unavailable: " + rel
+                if now(("view", rel, view), lambda: listing_ident(directory, view, names=names)) != ident:
                     return f"directory inputs changed: {rel} ({view})"
         ex = e.get("extras") or {}
         if ex:
@@ -287,7 +381,8 @@ class ModuleTestCache:
         return env, out
 
     def finish(self, label: str, cmd: str, out: str, full_pass: bool, secs: float, tree_at_start: str | None):
-        """Merge the child records; store when the module fully passed. Always removes `out`."""
+        """Merge the child records; store when the module fully passed, else delete the stored results of the same inputs.
+        Always removes `out`."""
         try:
             recs = []
             for n in os.listdir(out):
@@ -316,6 +411,14 @@ class ModuleTestCache:
             globs += r.get("globs", [])
         reads = {k: v for k, v in reads.items() if not noise(k)}
         dirs = {k: v for k, v in dirs.items() if not noise(k)}
+        if self.enabled and not full_pass:
+            # "Same inputs" as this run saw them; what it did not get to is looked at now.
+            seen = {("file", rel): v[0] for rel, v in reads.items()} | {("dir", rel): v for rel, v in dirs.items()}
+            seen |= {("view", rel, view): v for rel, views in dir_views.items() for view, v in views.items()}
+            for path, result in self.results(label):
+                if not self._differs(result, cmd, seen):
+                    with contextlib.suppress(FileNotFoundError):     # any other failure ends the run: the result would be served as green
+                        os.unlink(path)
         if not recs:
             self.stats["uncacheable"] += 1
             return {"opaque": ["no audit record"], "secs": secs}
@@ -354,53 +457,9 @@ class ModuleTestCache:
                         except OSError:
                             ex["tree"] = now["tree"]
                 entry["extras"] = ex
-            with self._lock:
-                self.entries[label] = entry
-                self._touched.add(label)
-        else:
-            with self._lock:
-                self.entries.pop(label, None)
-                self._touched.add(label)
+            write_result(self.store, label, entry)
         self.stats["ran"] += 1
         return info
-
-    def save(self):
-        """Write this run's results into the shared file. The file is re-read and only the modules this run stored or
-        dropped (plus its file memo) are laid over it, so a save part-way through a run, or another run saving the same
-        tier meanwhile, loses nothing."""
-        if not self.enabled:
-            return
-        with self._lock:
-            entries, memo, touched = self.entries.copy(), self.memo.copy(), set(self._touched)
-            try:
-                with open(self.path, encoding="utf-8") as f:
-                    disk = json.load(f)
-            except (OSError, ValueError):
-                disk = {}
-            if not isinstance(disk, dict) or not isinstance(disk.get("modules", {}), dict) or not isinstance(disk.get("memo", {}), dict):
-                disk = {}
-            mods = disk.setdefault("modules", {})
-            for label in touched:
-                if label in entries:
-                    mods[label] = entries[label]
-                else:
-                    mods.pop(label, None)
-            disk.setdefault("memo", {}).update(memo)
-            try:
-                tmp = self.path + f".{os.getpid()}.tmp"
-                with open(tmp, "w", encoding="utf-8") as f:
-                    json.dump(disk, f, separators=(",", ":"))
-                os.replace(tmp, self.path)
-            except OSError:
-                pass
-            self._saved_at = time.monotonic()
-
-    def save_progress(self):
-        """Save at most every SAVE_EVERY_S while modules finish: a run killed part-way (merge_run's contracts cap kills the
-        process tree; merge-1217-124429 lost 20 min of module passes because only the end of run_all saved) keeps every
-        module that passed up to its last save."""
-        if self.enabled and time.monotonic() - self._saved_at >= SAVE_EVERY_S:
-            self.save()
 
 
 def full_pass(rc: int, tail: str) -> bool:
@@ -420,5 +479,4 @@ def run_with_cache(cache: ModuleTestCache, label: str, cmd: str, run):
     t0 = time.time()
     rc, tail, result = run(env)
     info = cache.finish(label, cmd, out, full_pass(rc, tail), time.time() - t0, tree)
-    cache.save_progress()
     return result, False, info
