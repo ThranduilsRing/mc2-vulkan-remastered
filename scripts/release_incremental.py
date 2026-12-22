@@ -8,9 +8,9 @@ release already carries is imported, cooked or re-encoded again; build_release.s
         the "release lane" the cut packages: the previous base content with this build's mc2.exe, crashpad_handler.exe,
         mc2res_64.dll and shaders, the repo's res/system.cfg and loose shaders/ files laid over it, plus the previous campaigns
         unpacked into --camp. --tree-pack DIR|none (else MC2_RELEASE_TREE_PACK); neither stops the cut
-  release_incremental.py require-baked [--stage DIR]
+  release_incremental.py require-baked [--stage DIR | --data-parent DIR]
         checks MC2_BAKED_DETAIL_SRC against tools/mc2texcook/baked_detail_set.sha256 (any missing or wrong file stops) and,
-        with --stage, copies the set to <stage>/gamedata/data/terrain_layers/baked
+        with --stage (--data-parent) copies the set to <stage>/gamedata (<dir>)/data/terrain_layers/baked
   release_incremental.py content --lane DIR --camp DIR --paks DIR --stage DIR --out DIR [--omni DIR]
         puts the recooked paks into the stage, repairs the campaign content warnings in --camp and packs the campaign parts
 
@@ -261,9 +261,10 @@ def baked_pins() -> dict[str, str]:
     return pins
 
 
-def stage_baked_detail(stage: Path | None) -> None:
+def stage_baked_detail(stage: Path | None, data_parent: Path | None = None) -> None:
     """The ten baked ground files are not in git; without them the engine logs "baked ground detail: off (old taps)".
-    Every file of MC2_BAKED_DETAIL_SRC is checked against its pin before any is copied; stage=None only checks (the precheck)."""
+    Every file of MC2_BAKED_DETAIL_SRC is checked against its pin before any is copied into <data_parent> (default <stage>/gamedata);
+    neither given only checks (the precheck)."""
     value = os.environ.get("MC2_BAKED_DETAIL_SRC")
     if not value:
         raise SystemExit("[incremental] MC2_BAKED_DETAIL_SRC must name the pinned baked detail directory "
@@ -273,14 +274,16 @@ def stage_baked_detail(stage: Path | None) -> None:
     bad = [str(source) for rel, source in sources.items() if not source.is_file() or sha256(source) != pins[rel]]
     if bad:
         raise SystemExit("[incremental] MC2_BAKED_DETAIL_SRC missing or wrong: " + ", ".join(bad))
-    if stage is None:
+    if data_parent is None and stage is not None:
+        data_parent = stage / "gamedata"
+    if data_parent is None:
         print(f"[incremental] baked detail set verified: {len(pins)} files in {value}", flush=True)
         return
     for rel, source in sources.items():
-        target = stage / "gamedata" / rel
+        target = data_parent / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
-    print(f"[incremental] baked detail staged and verified: {len(pins)} files", flush=True)
+    print(f"[incremental] baked detail staged and verified: {len(pins)} files under {data_parent}", flush=True)
 
 
 def repair_campaigns(camp: Path, stage: Path, omni: Path | None) -> dict[str, dict]:
@@ -438,13 +441,15 @@ def main(argv=None) -> int:
     omni = sub.add_parser("require-omni")
     omni.add_argument("--omni", type=Path)
     baked = sub.add_parser("require-baked")
-    baked.add_argument("--stage", type=Path, help="also copy the verified set to <stage>/gamedata/data/terrain_layers/baked")
+    where = baked.add_mutually_exclusive_group()
+    where.add_argument("--stage", type=Path, help="also copy the verified set to <stage>/gamedata/data/terrain_layers/baked")
+    where.add_argument("--data-parent", type=Path, help="also copy the verified set to <dir>/data/terrain_layers/baked (the release lane)")
     check = sub.add_parser("check")
     check.add_argument("--out", type=Path, required=True)
     check.add_argument("--expect-stable-sums", type=Path)
     args = parser.parse_args(argv)
     if args.cmd == "require-baked":
-        stage_baked_detail(args.stage)
+        stage_baked_detail(args.stage, args.data_parent)
         return 0
     if args.cmd == "require-omni":
         require_omni(args.omni)
