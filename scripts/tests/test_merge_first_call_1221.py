@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -283,3 +284,42 @@ def test_a_batch_waits_as_long_as_its_caller_asked(lease, monkeypatch):
     monkeypatch.setenv(host_lease.TIMEOUT_ENV, "2")
     host_lease.hold("orig-gl-play", 60, timeout_s=40)
     assert out.read_text() == "done" and row.wait(timeout=20) == 0
+
+
+CAPTURE_STAGE = ("import sys; sys.path.insert(0, r'%s'); from scripts.smoke_lib import host_lease as h\n"
+                 "h.acquire('tier1', timeout_s=40, log=lambda m: print(m, flush=True))\n"
+                 "with h.gate_capture_lease('head', 'merge-x'): h.release(); print('QUIET', flush=True); sys.stdin.read()\n") % ROOT
+
+
+@pytest.mark.parametrize("wait_s", [60, 2])
+def test_a_batch_that_made_room_for_a_capture_stage_waits_for_its_end(lease, lane, monkeypatch, wait_s):
+    """The stage's quiet marker refuses every lane launch at once; the lane that just gave its batch up must get it back, not die of that (tip review
+    of db351df5). The stage frees the slot while its marker stands, and the marker stands before the lane's new holder starts: the worst case."""
+    before = _batch(monkeypatch, lane)
+    env = {k: v for k, v in os.environ.items() if k != host_lease.BATCH_ENV}
+    stage = subprocess.Popen([sys.executable, "-c", CAPTURE_STAGE], env=dict(env, MC2_IN_GATE="1"), text=True, stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **console_child.child_kwargs(redirected=True))
+    release, end = host_lease.release_batch, threading.Timer(4, stage.stdin.close)
+
+    def released(tag):
+        done = release(tag)
+        assert any("QUIET" in ln for ln in iter(stage.stdout.readline, ""))
+        end.start()
+        return done
+    try:
+        assert any("host game lease" in ln for ln in iter(stage.stdout.readline, ""))   # queued behind the lane's batch
+        with monkeypatch.context() as m:
+            m.setattr(host_lease, "release_batch", released)
+            m.setattr(host_lease, "YIELD_WAIT_S", wait_s)
+            if wait_s > 4:
+                host_lease.ensure_held("nofocus run", log=lambda m: None)
+                now = host_lease._records()[0][1]
+                assert now["batch"] == "orig-gl-play" and now["pid"] != before["pid"] and not host_lease.gate_window_blocks()
+            else:
+                with pytest.raises(host_lease.HostLeaseBusy) as busy:
+                    host_lease.ensure_held("nofocus run", log=lambda m: None)
+                assert _is_environment_red(busy.value)
+    finally:
+        end.cancel()
+        stage.stdin.close()
+        stage.wait(timeout=20)
