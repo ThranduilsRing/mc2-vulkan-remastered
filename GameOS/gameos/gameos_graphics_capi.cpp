@@ -464,7 +464,7 @@ void __stdcall gos_SetScreenMode( DWORD Width, DWORD Height, DWORD bitDepth/*=16
     // its current (boot/options.cfg) size — phys 0,0 = keep — while the game's
     // logical canvas goes to 800x600. Unclamped (editor) resizes for real.
     const mc2::present::ScreenModePlan plan = mc2::present::planScreenMode(g_hudResClampEnabled, g_optionsResolutionApply, Width, Height, 800, 600);
-    g_gos_renderer->setScreenMode(plan.logicalW, plan.logicalH, bitDepth, GotoFullScreen, AntiAlias, plan.physW, plan.physH);
+    g_gos_renderer->setScreenMode(plan.logicalW, plan.logicalH, bitDepth, GotoFullScreen, AntiAlias, plan.physW, plan.physH, plan.fullscreenMode);
 }
 
 // PERF-09 s4: apply a resolution picked in the options screen. The logical canvas is clamped as usual;

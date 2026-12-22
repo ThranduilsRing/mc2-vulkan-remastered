@@ -175,7 +175,7 @@ void set_verbose(bool is_verbose);
 RenderWindowHandle  create_window           (const char* pwinname, int width, int height, bool windowed_hint);
 // A player boot creates its window hidden; the first presented image calls this to map it (no-op for every other launch).
 void                show_window             (RenderWindowHandle rw_handle);
-bool                resize_window           (RenderWindowHandle rw_handle, int width, int height);
+bool                resize_window           (RenderWindowHandle rw_handle, int width, int height, bool fullscreenMode = false);
 void                get_window_size         (RenderWindowHandle rw_handle, int* width, int* height);
 // may be different than window size (e.g. when switching to fullscreen)
 void                get_drawable_size       (RenderWindowHandle rw_handle, int* width, int* height);

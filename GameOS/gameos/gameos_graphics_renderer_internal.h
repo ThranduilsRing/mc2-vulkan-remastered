@@ -121,7 +121,7 @@ class gosRenderer {
         void setRenderState(gos_RenderState RenderState, int Value) { renderStates_[RenderState] = Value; }
         int getRenderState(gos_RenderState RenderState) const { return renderStates_[RenderState]; }
         void setScreenMode(DWORD width, DWORD height, DWORD bit_depth, bool GotoFullScreen, bool anti_alias,
-                           DWORD physWidth = 0, DWORD physHeight = 0) {
+                           DWORD physWidth = 0, DWORD physHeight = 0, bool physFullscreenMode = false) {
             // WINDOWED-8006-1 (issue #49): under the HUD-RES clamp the LOGICAL
             // canvas is 800x600 but the PHYSICAL window must not shrink to it,
             // which trapped windowed mode at an 800x600 window. physWidth==0 =
@@ -129,6 +129,7 @@ class gosRenderer {
             // nonzero = explicit physical resize.
             reqPhysWidth = physWidth;
             reqPhysHeight = physHeight;
+            reqPhysFullscreenMode = physFullscreenMode;
             reqGotoFullscreen = GotoFullScreen;
             reqAntiAlias = anti_alias;
             reqBitDepth = bit_depth;
@@ -432,6 +433,7 @@ class gosRenderer {
         DWORD reqHeight = 0;
         DWORD reqPhysWidth = 0;   // WINDOWED-8006-1: physical window size (logical may be clamped)
         DWORD reqPhysHeight = 0;
+        bool reqPhysFullscreenMode = false;   // PERF-09: the physical size may change a fullscreen window's display mode (options apply)
         DWORD reqBitDepth = 0;
         DWORD reqAntiAlias = 0;
         bool reqGotoFullscreen = false;
