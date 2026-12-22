@@ -410,7 +410,7 @@ def png_nonblank(path, min_std=2.0):
 
 
 PORT_STAGE_DIRS = ("data/missions", "data/missions/warriors", "data/campaign", "data/objects", "data/textures",
-                   "data/tgl", "data/tgl/128", "data/tgl/512")   # the only folders a port stage may write (never an .fst or a pak under paks/)
+                   "data/tgl", "data/tgl/128", "data/tgl/512", "saved_bookmarks")   # the only folders a port stage may write (never an .fst or a pak under paks/)
 PORT_POOL_FILES = "data/objects/mc1_pool_files.json"   # written by tools/mc1_convert/install_pool.py
 
 
@@ -425,6 +425,7 @@ def port_stage_files(src, specs):
     """Install-relative names to stage for the converted MC1 missions (src = <port root>/data/missions): every <stem>.* file, the shared
     mc1*_*.abi scripts and warriors/mc1*_* brains (mc1_ base, mc1dm_ Desperate Measures), data/textures/<stem>.*, data/campaign/mc1*_*.fit
     and the stand-in units install_pool listed in PORT_POOL_FILES: each deploy puts the stock object2.pak back, without those units.
+    saved_bookmarks/<stem>_*.json beside data/ are extra views to photograph (port_views).
     specs: stems and/or 'all' (every mc1*_* stem that has a .fit). A stem with no .fit raises SystemExit."""
     src = Path(src)
     root = src.parent.parent
@@ -437,12 +438,19 @@ def port_stage_files(src, specs):
             sys.exit(f"port-smoke: no converted mission {st}.fit in {src}")
     files = [*src.glob("mc1*_*.abi"), *(src / "warriors").glob("mc1*_*"), *(root / "data/campaign").glob("mc1*_*.fit")]
     for st in stems:
-        files += [*src.glob(st + ".*"), *(root / "data/textures").glob(st + ".*")]
+        files += [*src.glob(st + ".*"), *(root / "data/textures").glob(st + ".*"), *(root / "saved_bookmarks").glob(st + "_*.json")]
     names = {p.relative_to(root).as_posix() for p in files if p.is_file()}
     pool = root / PORT_POOL_FILES
     if pool.is_file():
         names |= {rel for rel in [PORT_POOL_FILES, *json.loads(pool.read_text(encoding="utf-8"))["files"]] if port_stage_ok(rel) and (root / rel).is_file()}
     return stems, sorted(names)
+
+
+def port_views(tar_path, missions):
+    """Bookmark stems the staged tar brought for these missions (saved_bookmarks/<mission>_<view>.json); a stem ending in _hud keeps the HUD."""
+    with tarfile.open(tar_path) as t:
+        names = [m.name for m in t.getmembers() if m.isfile() and port_stage_ok(m.name)]
+    return sorted(Path(n).stem for n in names if n.startswith("saved_bookmarks/") and any(Path(n).stem.startswith(s + "_") for s in missions))
 
 
 def port_engine_verdict(play_text):
@@ -588,6 +596,12 @@ def _r_port_smoke(window, tokens):
     pngs = sorted(shots.rglob("*.png"), key=lambda f: f.stat().st_mtime) if shots.is_dir() else []
     ok, why = png_nonblank(pngs[-1]) if pngs else (False, "no png")
     row("screenshot", rc == 0 and ok, f"capture rc={rc}; {why}")
+    for view in port_views(PORT_STAGE_TAR, missions) if "--staged" in tokens else []:   # views of the converted missions
+        vdir = out / "views" / view
+        rc, _ = run([sys.executable, "tools/visual_verify/capture.py", "--install", PORT_INSTALL, "--bookmarks", view, "--out", str(vdir),
+                     "--allow-asset-drift"] + ([] if view.endswith("_hud") else ["--clean"]), blog, env=e)
+        got = [png_nonblank(f)[0] for f in vdir.rglob("*.png")] if vdir.is_dir() else []
+        row(f"view:{view}", rc == 0 and bool(got) and all(got), f"capture rc={rc}; {len(got)} pictures, {sum(got)} not blank")
     # 6. clean shutdown: nothing of ours left running
     left = subprocess.run(["tasklist", "/FI", "IMAGENAME eq mc2.exe", "/FO", "CSV", "/NH"], capture_output=True, text=True,
                           **console_child.child_kwargs(redirected=True)).stdout
