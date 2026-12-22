@@ -62,6 +62,7 @@ Objective.cpp			: Implementation of the Objective component.
 #include "save_archive.h"
 #include "timing.h"
 #include "net/runtime.h"
+#include "../mclib/script_music.h"
 #include "sim_speed.h"   // ACCESS-05: objectivePauseRequest (a write-only latch the interface reads)
 #include "../GameOS/gameos/diagnostic_trace.h"
 
@@ -1180,6 +1181,7 @@ bool CPlayBIK::Read( FitIniFile* missionFile )
 
 int CPlayBIK::Execute()
 {
+	if (mc2::net::active()) matchScriptVoice.playFilm(m_pathname.c_str(), scenarioTime);
 	ControlGui::instance->playMovie( m_pathname.c_str() );
 	return true;
 }
@@ -1195,6 +1197,7 @@ bool CPlayWAV::Read( FitIniFile* missionFile )
 
 int CPlayWAV::Execute()
 {
+	if (mc2::net::active()) matchScriptVoice.queueWave(m_pathname.c_str(), scenarioTime);
 	soundSystem->playDigitalStream(m_pathname.c_str());
 	return true;
 }

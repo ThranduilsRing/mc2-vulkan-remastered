@@ -1,4 +1,6 @@
 #include "math/sim_math.h"
+#include "net/runtime.h"
+#include "../mclib/script_music.h"
 // ABL native bindings: text messages, teleport, roster/pilot operations, campaign globals, strike toggles, radius counts, omni stubs, trigger areas and off-map queries.
 // Declared in ablmc2_internal.h; registered, in order, by initABL in ablmc2.cpp.
 #include "mc2_czstring.h"
@@ -85,7 +87,12 @@ void execSetMissionTune (void) {
 	//		Returns: nothing
 
 	long tuneId = ABLi_popInteger();
-	if (soundSystem)
+	if (mc2::net::active())
+	{
+		requestMatchScriptMusic(tuneId, scenarioTime);
+		if (soundSystem) soundSystem->playDigitalMusic(tuneId);
+	}
+	else if (soundSystem)
 		soundSystem->playABLDigitalMusic(tuneId);
 }
 
@@ -1016,6 +1023,7 @@ void execPlayWave (void) {
 	char* fileName = ABLi_popCharPtr();
 	long type = ABLi_popInteger();
 
+	if (mc2::net::active()) matchScriptVoice.playWave(fileName, scenarioTime);
 	soundSystem->playSupportSample(-1, fileName);
 
 	ABLi_pushInteger(0);

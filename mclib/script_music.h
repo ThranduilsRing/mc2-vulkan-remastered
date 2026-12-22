@@ -5,15 +5,18 @@
 // wall-clock state. Every stock mission script branches on getCurrentMusicId == -1 and then draws from the simulation
 // RNG (`if (random(100) < 1) playDigitalMusic(...)`), so a tune that ended at a different wall moment in two runs of the
 // same mission forked the simulation (mc2_16). Rule: the builtin
-// reports what the SCRIPT asked for, and end-of-track is the scenario clock plus the track length read from the file.
+// reports what the SCRIPT asked for. Solo uses the local file length; matches use the compiled stock lengths below.
 // Pure (no GameOS, no device): the doctest in tests/unit/test_script_music.cpp pins the semantics.
 #pragma once
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
+#include <iterator>
 #include <span>
 #include <optional>
+#include <string_view>
 
 struct WaveSampleView
 {
@@ -134,4 +137,147 @@ inline double wavDurationSeconds(std::span<const unsigned char> bytes)
 		at += 8 + std::size_t{length} + (length & 1u);	// RIFF chunks are word aligned
 	}
 	return 0.0;
+}
+
+struct ScriptTuneLength
+{
+	double seconds;
+	bool loops;
+	bool none;
+};
+
+struct ScriptVoiceLength
+{
+	std::string_view name;
+	double voiceSeconds;
+	double filmSeconds; // Silent films still occupy the film player.
+};
+
+#include "script_sound_lengths.inc"
+
+static_assert(std::size(stockScriptTunes) == 34);
+
+inline void requestScriptTune(ScriptMusic& music, long id, double now, ScriptTuneLength tune)
+{
+	// Like playABLDigitalMusic, negative ids and NONE requests leave the current tune alone.
+	if (id >= 0 && !tune.none)
+		music.request(id, now, tune.seconds, tune.loops);
+}
+
+// Independent of the sound system, including when no audio device exists.
+inline ScriptMusic matchScriptMusic;
+inline void requestMatchScriptMusic(long id, double now)
+{
+	if (id < 0)
+		return;
+	const ScriptTuneLength tune = static_cast<std::size_t>(id) < std::size(stockScriptTunes)
+		? stockScriptTunes[id] : ScriptTuneLength{180.0, false, false};
+	requestScriptTune(matchScriptMusic, id, now, tune);
+}
+
+// ASCII folding is intentional: asset names must not depend on the PC's locale.
+inline bool scriptSoundNameEquals(std::string_view path, std::string_view name)
+{
+	const auto slash = path.find_last_of("/\\");
+	if (slash != std::string_view::npos)
+		path.remove_prefix(slash + 1);
+	const auto dot = path.find_last_of('.');
+	if (dot != std::string_view::npos)
+		path = path.substr(0, dot);
+	if (path.size() != name.size())
+		return false;
+	for (std::size_t i = 0; i < path.size(); ++i)
+	{
+		const char c = path[i];
+		if ((c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c) != name[i])
+			return false;
+	}
+	return true;
+}
+
+inline ScriptVoiceLength scriptVoiceLength(const char* path, bool film)
+{
+	const std::string_view name = path ? path : "";
+	const auto lengths = film ? std::span<const ScriptVoiceLength>(stockScriptFilms)
+		: std::span<const ScriptVoiceLength>(stockScriptWaves);
+	for (const auto& length : lengths)
+		if (scriptSoundNameEquals(name, length.name))
+			return length;
+	return { {}, 10.0, film ? 10.0 : 0.0 };
+}
+
+// Simulation-owned voice state. No update from the audio/render thread: advancing
+// lazily at script/objective calls gives the same deadlines regardless of polling.
+// Radio, Betty and support-device activity remain presentation-only in a match.
+// Admission here affects only the script's answer; callers retain local playback's
+// existing device rules independently of whether this clock accepts a request.
+class ScriptVoice
+{
+	double waveEndsAt = 0.0;
+	double filmVoiceEndsAt = 0.0;
+	double filmEndsAt = 0.0;
+	std::deque<double> pendingWaves;
+
+	void advance(double now)
+	{
+		while (!pendingWaves.empty())
+		{
+			const double startsAt = std::max(waveEndsAt, filmVoiceEndsAt);
+			if (startsAt > now)
+				break;
+			waveEndsAt = startsAt + pendingWaves.front();
+			pendingWaves.pop_front();
+		}
+	}
+
+public:
+	bool isPlaying(double now)
+	{
+		advance(now);
+		return now < waveEndsAt || now < filmVoiceEndsAt;
+	}
+
+	bool playWave(const char* name, double now)
+	{
+		if (isPlaying(now))
+			return false; // ABL playWave drops a request while a voice runs.
+		waveEndsAt = now + scriptVoiceLength(name, false).voiceSeconds;
+		return true;
+	}
+
+	void queueWave(const char* name, double now)
+	{
+		advance(now);
+		// A newly queued request cannot start before its objective executed.
+		waveEndsAt = std::max(waveEndsAt, now);
+		pendingWaves.push_back(scriptVoiceLength(name, false).voiceSeconds);
+		advance(now);
+	}
+
+	bool playFilm(const char* name, double now)
+	{
+		advance(now);
+		if (now < filmEndsAt)
+			return false; // Even a silent film holds the single film player.
+		const auto length = scriptVoiceLength(name, true);
+		filmEndsAt = now + length.filmSeconds;
+		filmVoiceEndsAt = now + length.voiceSeconds;
+		return true;
+	}
+
+	void stop()
+	{
+		waveEndsAt = filmVoiceEndsAt = 0.0;
+		pendingWaves.clear();
+		// stopVoiceOver ends speech, not the picture occupying the film player.
+	}
+
+	void reset() { *this = ScriptVoice{}; }
+};
+
+inline ScriptVoice matchScriptVoice;
+inline void resetMatchScriptSounds()
+{
+	matchScriptMusic = {};
+	matchScriptVoice.reset();
 }

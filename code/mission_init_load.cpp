@@ -1,4 +1,6 @@
 #include "veg_dumps.h"
+#include "net/runtime.h"
+#include "../mclib/script_music.h"
 #include "brain_execution_policy.h"
 #include "brain_tactic_select.h"
 #include "../GameOS/gameos/gos_render.h"
@@ -908,6 +910,7 @@ void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 
 	LastTimeGetTime = 0xffffffff;
 	scenarioTime = 0.0;
+	if (mc2::net::active()) resetMatchScriptSounds();
 	MissionStartTime = 0;
 	runningTime = 0.0;
 	actualTime = 0.0;

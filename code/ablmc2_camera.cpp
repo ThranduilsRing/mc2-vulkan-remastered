@@ -2,6 +2,7 @@
 // Declared in ablmc2_internal.h; registered, in order, by initABL in ablmc2.cpp.
 #include "ablmc2_internal.h"
 #include "net/runtime.h"
+#include "../mclib/script_music.h"
 #include "abl_script_events.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "score_sort.h"
@@ -743,7 +744,10 @@ void execIsPlayingVoiceOver(void)
 	//Takes NOTHING
 	// Returns a bool,  true if voiceover channel is active, false if not.
 
-	ABLi_pushBoolean(soundSystem->isPlayingVoiceOver());
+	if (mc2::net::active())
+		ABLi_pushBoolean(matchScriptVoice.isPlaying(scenarioTime));
+	else
+		ABLi_pushBoolean(soundSystem->isPlayingVoiceOver());
 }
 
 void execStopVoiceOver(void)
@@ -751,6 +755,7 @@ void execStopVoiceOver(void)
 	//Takes NOTHING
 	// Returns a NOTHING
 
+	if (mc2::net::active()) matchScriptVoice.stop();
 	soundSystem->stopSupportSample();
 }
 

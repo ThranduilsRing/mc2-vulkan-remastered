@@ -5,7 +5,10 @@
 
 #include <cstring>
 #include <algorithm>
+#include <fstream>
+#include <sstream>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace {
@@ -174,3 +177,266 @@ TEST_CASE("WaveSamples: reject hostile chunk sizes and missing format")
 	CHECK(view->samples.data() == bytes.data() + 20);
 	CHECK(view->format.data() == bytes.data() + 32);
 }
+
+namespace {
+
+std::string scriptSoundSource(const char* relative)
+{
+	std::ifstream in(std::string(MC2_REPO_ROOT) + "/" + relative, std::ios::binary);
+	REQUIRE_MESSAGE(in.good(), "cannot read " << relative);
+	std::ostringstream text;
+	text << in.rdbuf();
+	return text.str();
+}
+
+std::string scriptSoundBody(const char* relative, const char* signature)
+{
+	const auto text = scriptSoundSource(relative);
+	const auto begin = text.find(signature);
+	REQUIRE_MESSAGE(begin != std::string::npos, signature);
+	const auto end = text.find("\n}", begin);
+	REQUIRE(end != std::string::npos);
+	return text.substr(begin, end - begin);
+}
+
+void checkScriptSoundBeforeDevice(const char* file, const char* signature,
+	const char* clockCall, const char* deviceCall)
+{
+	const auto body = scriptSoundBody(file, signature);
+	const auto clock = body.find(clockCall);
+	const auto device = body.find(deviceCall);
+	REQUIRE_MESSAGE(clock != std::string::npos, signature << " must update the script clock inside the step");
+	REQUIRE(device != std::string::npos);
+	CHECK(body.find("mc2::net::active()") < clock);
+	CHECK(clock < device);
+}
+
+} // namespace
+
+// These source contracts compile on origin/main as well: copying this test alone
+// to base fails assertions about the real callers, rather than a missing new API.
+// They also catch deletion of a reset/start/stop call that pure clock tests cannot.
+TEST_CASE("Match sound wiring: music requests and queries bypass local audio state")
+{
+	checkScriptSoundBeforeDevice("code/ablmc2_objects.cpp", "void execPlayDigitalMusic",
+		"requestMatchScriptMusic(soundNum, scenarioTime)", "soundSystem->playDigitalMusic(soundNum)");
+	checkScriptSoundBeforeDevice("code/ablmc2_roster.cpp", "void execSetMissionTune",
+		"requestMatchScriptMusic(tuneId, scenarioTime)", "soundSystem->playDigitalMusic(tuneId)");
+	const auto query = scriptSoundBody("code/ablmc2_objects.cpp", "void execGetCurrentMusicId");
+	CHECK(query.find("mc2::net::active() ? matchScriptMusic.currentId(scenarioTime) : soundSystem->getCurrentMusicId()") != std::string::npos);
+	CHECK(query.find("[LOADMUSIC]") != std::string::npos);
+	const auto stop = scriptSoundBody("code/ablmc2_objects.cpp", "void execStopMusic");
+	CHECK(stop.find("if (mc2::net::active()) matchScriptMusic.stop();") != std::string::npos);
+}
+
+TEST_CASE("Match sound wiring: every voice producer starts its clock before deferred playback")
+{
+	checkScriptSoundBeforeDevice("code/ablmc2_roster.cpp", "void execPlayWave",
+		"matchScriptVoice.playWave(fileName, scenarioTime)", "soundSystem->playSupportSample");
+	checkScriptSoundBeforeDevice("code/ablmc2_objects.cpp", "void execPlayVideo",
+		"matchScriptVoice.playFilm(fileName, scenarioTime)", "mission->missionInterface->playMovie");
+	checkScriptSoundBeforeDevice("code/objective.cpp", "int CPlayBIK::Execute",
+		"matchScriptVoice.playFilm(m_pathname.c_str(), scenarioTime)", "ControlGui::instance->playMovie");
+	checkScriptSoundBeforeDevice("code/objective.cpp", "int CPlayWAV::Execute",
+		"matchScriptVoice.queueWave(m_pathname.c_str(), scenarioTime)", "soundSystem->playDigitalStream");
+}
+
+TEST_CASE("Match sound wiring: voice query and stop use the script clock only in a match")
+{
+	const auto query = scriptSoundBody("code/ablmc2_camera.cpp", "void execIsPlayingVoiceOver");
+	const auto clock = query.find("ABLi_pushBoolean(matchScriptVoice.isPlaying(scenarioTime))");
+	REQUIRE(clock != std::string::npos);
+	CHECK(query.find("if (mc2::net::active())") < clock);
+	CHECK(clock < query.find("else"));
+	CHECK(query.find("else") < query.find("ABLi_pushBoolean(soundSystem->isPlayingVoiceOver())"));
+	checkScriptSoundBeforeDevice("code/ablmc2_camera.cpp", "void execStopVoiceOver",
+		"matchScriptVoice.stop()", "soundSystem->stopSupportSample");
+}
+
+TEST_CASE("Match sound wiring: mission load resets both clocks with the scenario clock")
+{
+	const auto source = scriptSoundSource("code/mission_init_load.cpp");
+	const auto timeReset = source.find("scenarioTime = 0.0;");
+	const auto reset = source.find("if (mc2::net::active()) resetMatchScriptSounds();", timeReset);
+	REQUIRE(timeReset != std::string::npos);
+	REQUIRE(reset != std::string::npos);
+	CHECK(reset < source.find("actualTime = 0.0;", timeReset));
+}
+
+// The behavioral tests use the added pure API. The base-compatible RED contracts
+// above remain enabled when running this test file against origin/main.
+#if __has_include("mclib/script_sound_lengths.inc")
+
+TEST_CASE("Match music: stock loops and literal lengths, unknown duration and negative ids")
+{
+	resetMatchScriptSounds();
+	CHECK(std::size(stockScriptTunes) == 34);
+	CHECK(stockScriptTunes[18].seconds == doctest::Approx(2957312.0 / 44359.0));
+	requestMatchScriptMusic(18, 0.0);
+	CHECK(matchScriptMusic.currentId(100000.0) == 18);
+	requestMatchScriptMusic(-1, 5.0);
+	CHECK(matchScriptMusic.currentId(100000.0) == 18);
+	requestMatchScriptMusic(999, 10.0);
+	CHECK(matchScriptMusic.currentId(189.999) == 999);
+	CHECK(matchScriptMusic.currentId(190.0) == -1);
+	requestMatchScriptMusic(0, 20.0);
+	CHECK(matchScriptMusic.currentId(20.0 + 1421312.0 / 44359.0 - 0.001) == 0);
+	CHECK(matchScriptMusic.currentId(20.0 + 1421312.0 / 44359.0) == -1);
+	matchScriptMusic.stop();
+	CHECK(matchScriptMusic.currentId(20.0) == -1);
+}
+
+TEST_CASE("Match music: shipped table has no NONE; a NONE request preserves the current tune")
+{
+	for (const auto tune : stockScriptTunes)
+		CHECK_FALSE(tune.none);
+	ScriptMusic music;
+	music.request(18, 0.0, 1.0, true);
+	requestScriptTune(music, 7, 4.0, {0.0, false, true});
+	CHECK(music.currentId(1000.0) == 18);
+}
+
+TEST_CASE("Match voice: stock films and waves use separate tables and normalized names")
+{
+	CHECK(std::size(stockScriptWaves) == 424);
+	CHECK(std::size(stockScriptFilms) == 215);
+	CHECK(scriptVoiceLength("V1A.bik", true).voiceSeconds == doctest::Approx(318.0 / 15.0));
+	CHECK(scriptVoiceLength("data/movies/V1C.BIK", true).voiceSeconds == doctest::Approx(220.0 / 15.0));
+	CHECK(scriptVoiceLength("BUBBA1", true).voiceSeconds == 0.0);
+	CHECK(scriptVoiceLength("BUBBA1", true).filmSeconds == 4.0);
+	CHECK(scriptVoiceLength("data\\sound\\mc2_01.WAV", false).voiceSeconds == doctest::Approx(151390.0 / 44100.0));
+	CHECK(scriptVoiceLength("tut_1cii", false).voiceSeconds == doctest::Approx(503280.0 / 44100.0));
+	CHECK(scriptVoiceLength("V1A.wav", false).voiceSeconds == doctest::Approx(236544.0 / 11155.0));
+	CHECK(scriptVoiceLength("MOD\\unknown.WAV", false).voiceSeconds == 10.0);
+	CHECK(scriptVoiceLength("unknown.bik", true).voiceSeconds == 10.0);
+	CHECK(scriptVoiceLength("unknown.bik", true).filmSeconds == 10.0);
+}
+
+TEST_CASE("Match voice: playWave drops during a wave or audible film without extending either")
+{
+	ScriptVoice voice;
+	CHECK_FALSE(voice.isPlaying(0.0));
+	CHECK(voice.playWave("unknown", 5.0));
+	CHECK_FALSE(voice.playWave("tut_1cii", 6.0));
+	CHECK(voice.isPlaying(14.999));
+	CHECK_FALSE(voice.isPlaying(15.0));
+	CHECK(voice.playFilm("V1A", 20.0));
+	CHECK_FALSE(voice.playWave("unknown", 40.0));
+	CHECK(voice.isPlaying(41.199));
+	CHECK_FALSE(voice.isPlaying(41.2));
+}
+
+TEST_CASE("Match voice: a film drops only while another film occupies the player")
+{
+	ScriptVoice voice;
+	CHECK(voice.playFilm("BUBBA1", 0.0));
+	CHECK_FALSE(voice.isPlaying(0.0));
+	CHECK_FALSE(voice.playFilm("V1A", 3.999));
+	CHECK_FALSE(voice.isPlaying(3.999));
+	CHECK(voice.playFilm("V1C", 4.0));
+	CHECK_FALSE(voice.playFilm("V1A", 5.0));
+	CHECK(voice.isPlaying(4.0 + 220.0 / 15.0 - 0.001));
+	CHECK_FALSE(voice.isPlaying(4.0 + 220.0 / 15.0));
+	CHECK(voice.playWave("unknown", 30.0));
+	CHECK(voice.playFilm("V1A", 31.0)); // A WAV does not occupy the film player.
+	CHECK(voice.isPlaying(52.199));
+	CHECK_FALSE(voice.isPlaying(52.2));
+}
+
+TEST_CASE("Match voice: silent films permit waves but still block films")
+{
+	ScriptVoice voice;
+	CHECK(voice.playFilm("BUBBA1", 10.0));
+	CHECK(voice.playWave("unknown", 11.0));
+	CHECK_FALSE(voice.playFilm("V1A", 12.0));
+	CHECK(voice.isPlaying(20.999));
+	CHECK_FALSE(voice.isPlaying(21.0));
+	voice.reset();
+	CHECK(voice.playFilm("BUBBA1", 10.0));
+	voice.queueWave("mc2_01", 10.0);
+	CHECK_FALSE(voice.isPlaying(10.0 + 151390.0 / 44100.0));
+}
+
+TEST_CASE("Match voice: PlayWAV waits FIFO behind voices, independently of polling frequency")
+{
+	ScriptVoice sparse;
+	CHECK(sparse.playFilm("V1A", 0.0));
+	sparse.queueWave("unknown", 1.0);
+	sparse.queueWave("mc2_01", 2.0);
+	ScriptVoice frequent = sparse;
+	const double end = 21.2 + 10.0 + 151390.0 / 44100.0;
+	for (double now = 3.0; now < end; now += 0.25)
+		CHECK(frequent.isPlaying(now));
+	CHECK(sparse.isPlaying(end - 0.001));
+	CHECK_FALSE(sparse.isPlaying(end));
+	CHECK_FALSE(frequent.isPlaying(end));
+	// A request after a long idle period starts now, not at the previous end.
+	sparse.queueWave("unknown", 100.0);
+	CHECK(sparse.isPlaying(109.999));
+	CHECK_FALSE(sparse.isPlaying(110.0));
+}
+
+TEST_CASE("Match voice: a new film delays queued WAVs but does not interrupt an active WAV")
+{
+	ScriptVoice voice;
+	CHECK(voice.playWave("unknown", 0.0));
+	voice.queueWave("unknown", 1.0);
+	voice.queueWave("mc2_01", 2.0);
+	CHECK(voice.playFilm("V1A", 3.0));
+	const double end = 3.0 + 21.2 + 10.0 + 151390.0 / 44100.0;
+	CHECK(voice.isPlaying(end - 0.001));
+	CHECK_FALSE(voice.isPlaying(end));
+	voice.reset();
+	CHECK(voice.playWave("unknown", 0.0));
+	CHECK(voice.playFilm("BUBBA1", 1.0));
+	CHECK(voice.isPlaying(9.999));
+	CHECK_FALSE(voice.isPlaying(10.0));
+}
+
+TEST_CASE("Match voice: queued WAV order survives a film starting between queued requests")
+{
+	ScriptVoice voice;
+	CHECK(voice.playFilm("V1A", 0.0));
+	voice.queueWave("mc2_01", 1.0); // short WAV starts at 21.2
+	voice.queueWave("unknown", 2.0); // long WAV must remain queued
+	CHECK(voice.playFilm("V1A", 23.0));
+	// FIFO ends at 54.2. Reversing the WAVs would end at about 47.63.
+	CHECK(voice.isPlaying(54.199));
+	CHECK_FALSE(voice.isPlaying(54.2));
+}
+
+TEST_CASE("Match voice: stopVoiceOver clears current and queued speech but retains film occupancy")
+{
+	ScriptVoice voice;
+	CHECK(voice.playWave("unknown", 0.0));
+	CHECK(voice.playFilm("V1A", 1.0));
+	voice.queueWave("unknown", 2.0);
+	voice.queueWave("unknown", 3.0);
+	voice.stop();
+	CHECK_FALSE(voice.isPlaying(4.0));
+	CHECK_FALSE(voice.playFilm("V1C", 4.0));
+	CHECK_FALSE(voice.isPlaying(30.0));
+	CHECK(voice.playFilm("V1C", 30.0));
+	voice.stop();
+	CHECK(voice.playWave("unknown", 31.0));
+	CHECK_FALSE(voice.isPlaying(41.0));
+}
+
+TEST_CASE("Match sound: mission reset clears music, voice, pending WAVs and silent film occupancy")
+{
+	resetMatchScriptSounds();
+	requestMatchScriptMusic(18, 0.0);
+	CHECK(matchScriptVoice.playWave("unknown", 0.0));
+	CHECK(matchScriptVoice.playFilm("V1A", 1.0));
+	matchScriptVoice.queueWave("unknown", 2.0);
+	resetMatchScriptSounds();
+	CHECK(matchScriptMusic.currentId(0.0) == -1);
+	CHECK_FALSE(matchScriptVoice.isPlaying(0.0));
+	CHECK_FALSE(matchScriptVoice.isPlaying(100.0));
+	CHECK(matchScriptVoice.playFilm("BUBBA1", 100.0));
+	resetMatchScriptSounds();
+	CHECK(matchScriptVoice.playFilm("V1C", 0.0));
+	resetMatchScriptSounds();
+}
+
+#endif
