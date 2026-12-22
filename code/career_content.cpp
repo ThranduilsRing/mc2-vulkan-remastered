@@ -81,15 +81,16 @@ bool factsStale(const std::vector<MissionFacts>& cachedFacts) {
 }
 }
 
-std::expected<Ground, std::string> mountedGround(Order order) {
+std::expected<Ground, std::string> mountedGround(Order order, std::string_view chosen) {
     const std::string active = PlayerFrontEnd::activeModId();
-    std::vector<std::string> campaigns;
+    std::vector<ModCampaign> campaigns;
     if (order != Order::allMaps && !active.empty())
         for (const auto& entry : mc2::vfs::enumerate("data/campaign/", ".fit"))
-            if (entry.provider == mc2::vfs::Provider::Mod && entry.mountName == active) campaigns.push_back(campaignStem(entry.key));
-    // A mod's tutorial beside its campaign is not a second campaign to choose from.
-    if (campaigns.size() > 1) std::erase(campaigns, "tutorial");
-    return groundFor(order, active, campaigns);
+            if (entry.provider == mc2::vfs::Provider::Mod && entry.mountName == active) {
+                const std::string campaign = campaignStem(entry.key);
+                campaigns.push_back({campaign, campaignMissionOrder(campaign).size()});
+            }
+    return groundFor(order, active, campaigns, chosen);
 }
 
 std::vector<Qualified> qualifyMounted(const Ground& ground) {

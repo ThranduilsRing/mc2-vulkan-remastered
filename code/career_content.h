@@ -24,6 +24,7 @@ struct Ground {
 // removed later. Its first slot holds the contract's map (LogisticsMissionInfo::setContractMission).
 inline constexpr std::string_view homeCampaign = "mc2career";
 inline constexpr std::string_view stockCampaign = "campaign";
+inline constexpr std::string_view tutorialCampaign = "tutorial";
 // The edition the first careers played: the Omnitech "Carver V - Marik Intervention" (CarverVRedux.2) campaign, imported as this mod
 // (docs/modding/campaign-import-status.md). Nothing asks for it any more; the ids name old saves and the test fixtures.
 inline constexpr std::string_view carverMod = "carver-v-marik-intervention-4d783818";
@@ -50,15 +51,25 @@ inline std::string campaignStem(std::string_view path) {
     std::transform(stem.begin(), stem.end(), stem.begin(), [](unsigned char c) { return static_cast<char>(c >= 'A' && c <= 'Z' ? c + 32 : c); });
     return stem;
 }
-// The ground a NEW company of this order stands on. `activeMod` = the mounted campaign mod, `modCampaigns` = the campaign FITs it brings.
+// One campaign FIT of the mounted mod and how many missions it lists (0 = it cannot be read).
+struct ModCampaign { std::string campaign; std::size_t missions = 0; };
+// The ground a NEW company of this order stands on. `activeMod` = the mounted campaign mod, `modCampaigns` = the campaign FITs it brings,
+// `chosen` = the campaign the player started or loaded on these layers ("" = none). Many mods bring several (a test campaign beside the real one):
+// the chosen one is played, else the one with the most missions; a tutorial only when there is nothing else.
 // RANDOM is no choice for a new company of a build with ALL MAPS: it stays on the mounted campaign like CAMPAIGN does.
-inline std::expected<Ground, std::string> groundFor(Order order, std::string_view activeMod, std::span<const std::string> modCampaigns) {
+inline std::expected<Ground, std::string> groundFor(Order order, std::string_view activeMod, std::span<const ModCampaign> modCampaigns,
+                                                    std::string_view chosen = {}) {
     if (order == Order::allMaps) return Ground{{}, std::string(homeCampaign)};
     if (activeMod.empty()) return Ground{{}, std::string(stockCampaign)};
-    if (modCampaigns.empty()) return std::unexpected("the mounted mod " + std::string(activeMod) + " has no campaign; use ALL MAPS");
-    if (modCampaigns.size() > 1)
-        return std::unexpected("the mounted mod " + std::string(activeMod) + " has " + std::to_string(modCampaigns.size()) + " campaigns; use ALL MAPS");
-    return Ground{std::string(activeMod), modCampaigns.front()};
+    const auto rank = [&](const ModCampaign& c) -> std::size_t {
+        if (c.missions == 0 || c.campaign == tutorialCampaign) return c.missions ? 1 : 0;
+        return c.campaign == chosen ? static_cast<std::size_t>(-1) : c.missions + 1;
+    };
+    const ModCampaign* best = nullptr;
+    for (const auto& c : modCampaigns)
+        if (rank(c) > (best ? rank(*best) : 0)) best = &c;   // equal sizes: the first by name
+    if (!best) return std::unexpected("the mounted mod " + std::string(activeMod) + " has no campaign that can be read");
+    return Ground{std::string(activeMod), best->campaign};
 }
 
 // 64-bit FNV-1a: stable across builds and platforms (std::hash is not), so a fingerprint written by one exe compares in another.
@@ -128,7 +139,7 @@ inline std::vector<MissionSource> approvedSources(std::span<const Qualified> ver
 struct CampaignMission { std::string mission; bool authoredUnits = false; };   // authoredUnits: PlayLogistics = FALSE
 std::vector<CampaignMission> campaignMissionOrder(std::string_view campaign);  // [GroupN MissionM] in group order
 MissionFacts missionFacts(std::string_view mission);                        // digests + owners through the mounted VFS layers
-std::expected<Ground, std::string> mountedGround(Order order);              // groundFor() with what is mounted now
+std::expected<Ground, std::string> mountedGround(Order order, std::string_view chosen = {});   // groundFor() with what is mounted now
 std::vector<Qualified> qualifyMounted(const Ground& ground);                // the ground's campaign as mounted now; logs [CAREER v1] event=qualify
 Qualified qualifyMountedMission(const Ground& ground, std::string_view mission);   // one mission, fresh (launch compares against this)
 }

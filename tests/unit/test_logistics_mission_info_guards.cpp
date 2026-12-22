@@ -125,5 +125,126 @@ TEST_CASE("solo mission loads the player's lance: logistics is played, not quick
     std::remove(path.c_str());
 }
 
+// Item 1060: the career's home campaign (the shipped data/campaign/mc2career.fit): its first slot takes one map after the other.
+namespace {
+struct HomeCampaign {
+    std::string oldMissionPath = missionPath;
+    LogisticsMissionInfo info;
+    HomeCampaign() {
+        missionPath[0] = 0;
+        std::ifstream in(std::string(MC2_REPO_ROOT) + "/data/campaign/mc2career.fit", std::ios::binary);
+        REQUIRE(in.good());
+        std::ofstream("mc2career.fit", std::ios::binary) << in.rdbuf();
+        for (const char* map : {"e3demo", "tut_01", "hc_a", "hc_b", "mc2_08"})
+            writeFit(map, "[MissionSettings]\r\nst MissionName = \"map\"\r\nst Blurb2 = \"go\"\r\nl ResourcePoints = 1200\r\n"
+                          "l AdditionalCBills = 350000\r\nf DropWeightLimit = 180\r\nl Pad = 0\r\nFITend\r\n");
+        writeFit("PurBonus08", "[Bonus]\r\nl Count = 0\r\nFITend\r\n");
+        FitIniFile file;
+        REQUIRE(file.open("mc2career.fit") == NO_ERR);
+        REQUIRE(info.init(file).has_value());
+        file.close();
+    }
+    ~HomeCampaign() {
+        std::snprintf(missionPath, 80, "%s", oldMissionPath.c_str());
+        for (const char* f : {"mc2career.fit", "e3demo.fit", "tut_01.fit", "hc_a.fit", "hc_b.fit", "mc2_08.fit", "PurBonus08.fit", "hc_save.fit"}) std::remove(f);
+    }
+    void buyDropWeight() {
+        info.decrementCBills(5000);
+        info.addDropWeightPurchase(5000);
+        REQUIRE(info.getDropWeightPurchases() == 1);
+    }
+    void save(const char* title, const char* map) {
+        FitIniFile out;
+        REQUIRE(out.create("hc_save.fit") == NO_ERR);
+        out.writeBlock("General");
+        info.save(out, mc2::career::SaveLabel{title, map});
+        out.close();
+    }
+    static void load(LogisticsMissionInfo& into, const mc2::career::HomeSlot& slot) {
+        FitIniFile in;
+        REQUIRE(in.open("hc_save.fit") == NO_ERR);
+        REQUIRE(into.load(in, slot).has_value());
+        in.close();
+    }
+};
+}
+
+TEST_CASE("career home campaign: a contract replaces the first slot; the money and the campaign itself stay") {
+    HomeCampaign home;
+    auto& info = home.info;
+    CHECK(info.isHomeCampaign());
+    CHECK_FALSE(info.isSingleMission());                     // a solo mission has no saves
+    CHECK(info.getCBills() == 80000);
+    CHECK_FALSE(info.setContractMission("hc_gone").has_value());
+    CHECK(info.contractIs("e3demo"));                        // a refusal changes nothing
+    REQUIRE(info.setContractMission("hc_a").has_value());
+    CHECK(info.contractIs("HC_A"));
+    CHECK(info.getCurrentMission() == "hc_a");
+    CHECK(info.getCurrentDropWeight() == 180);
+    CHECK(info.getCBills() == 80000);                        // the map's own 350,000 is not paid: the contract pays
+    CHECK(info.getCurrentPurchaseFile() == "purchase.fit");
+    CHECK_FALSE(info.skipLogistics());
+    CHECK(info.getCurrentMissionId() == -1);                 // no place in the stock campaign, so no campaign ribbon
+
+    info.setMissionComplete();                               // a win: the campaign is not over and pays nothing
+    CHECK_FALSE(info.campaignOver());
+    CHECK(info.getLastMission() == "hc_a");
+    CHECK(info.getCBills() == 80000);
+    CHECK_FALSE(info.isMissionOpen("hc_a"));
+    REQUIRE(info.setContractMission("hc_b").has_value());
+    CHECK(info.isMissionOpen("hc_b"));
+    REQUIRE(info.setContractMission("hc_a").has_value());    // a won map can come back
+    CHECK(info.isMissionOpen("hc_a"));
+}
+
+TEST_CASE("career home campaign: bought drop weight is given back when the contract is left and gone when it is lost") {
+    HomeCampaign home;
+    auto& info = home.info;
+    REQUIRE(info.setContractMission("hc_a").has_value());
+    home.buyDropWeight();
+    REQUIRE(info.setContractMission("hc_b").has_value());
+    CHECK(info.getCBills() == 80000);
+    home.buyDropWeight();
+    info.clearDropWeight();                                  // lost: the weight was used
+    REQUIRE(info.setContractMission("hc_a").has_value());
+    CHECK(info.getCBills() == 75000);
+}
+
+TEST_CASE("career home campaign: a load puts the contract's map back with its bought drop weight; a map that is gone still loads") {
+    HomeCampaign home;
+    REQUIRE(home.info.setContractMission("hc_a").has_value());
+    home.buyDropWeight();
+    home.save("A map", "hc_a");
+    LogisticsMissionInfo again;
+    HomeCampaign::load(again, {"hc_a", false});
+    CHECK(again.isHomeCampaign());
+    CHECK(again.contractIs("hc_a"));
+    CHECK(again.getCurrentMission() == "hc_a");
+    CHECK(again.getDropWeightPurchases() == 1);
+    CHECK(again.getCBills() == 75000);
+
+    std::remove("hc_a.fit");
+    LogisticsMissionInfo gone;
+    HomeCampaign::load(gone, {"hc_a", false});
+    CHECK(gone.isHomeCampaign());
+    CHECK_FALSE(gone.contractIs("hc_a"));
+    CHECK(gone.getCBills() == 80000);                        // its bought weight is refunded
+}
+
+TEST_CASE("career home campaign: a contract picked after a win loads open and without its bonus purchase file") {
+    HomeCampaign home;
+    REQUIRE(home.info.setContractMission("hc_a").has_value());
+    home.info.setMissionComplete();
+    home.save("Eight", "mc2_08");                            // PICK saves; the slot still holds the won map until LAUNCH, so slot 0 is listed as completed
+    LogisticsMissionInfo picked;
+    HomeCampaign::load(picked, {"mc2_08", false});
+    CHECK(picked.isMissionOpen("mc2_08"));
+    CHECK(picked.additionalPurchaseFiles.empty());
+    LogisticsMissionInfo won;
+    HomeCampaign::load(won, {"mc2_08", true});               // the same file, with that map really won
+    CHECK_FALSE(won.isMissionOpen("mc2_08"));
+    CHECK(won.additionalPurchaseFiles.size() == 1);
+}
+
 // Game global the campaign class reads (defined in the game executable, not in the unit support set).
 char missionName[1024] = {};

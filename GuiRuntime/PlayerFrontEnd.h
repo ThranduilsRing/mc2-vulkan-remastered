@@ -98,6 +98,9 @@ ModLayers rulesLayers(const mc2::rules::GameRules& rules, const ModLayers& from)
 // The layers a Solo Missions pack plays under: the pack over the session's mods plus the compat base the pack asks for (baseFor), as a
 // campaign pick gets; a stock row (empty pack) or the session's own mod plays on the session's layers.
 ModLayers soloLayers(std::string_view pack, const ModLayers& session);
+// The layers a career company of the campaign order starts on: the mounted ones when the player started or loaded a campaign on them in this
+// session, else the session's own (a Solo Missions pack mounted since the start does not stay).
+inline ModLayers careerStart(bool campaignChosen, const ModLayers& mounted, const ModLayers& session) { return campaignChosen ? mounted : session; }
 inline ModLayers rulesStart(bool crossModKey, const ModLayers& mounted, const ModLayers& session) { return crossModKey ? mounted : session; }
 // A cross-mod campaign pick is only STAGED while its Game Rules dialog is open: nothing is mounted and no roster is rebuilt until ACCEPT.
 // cancel() discards it; commit(switchFn) mounts the staged layers (no Rules dialog) and says whether anything was staged.

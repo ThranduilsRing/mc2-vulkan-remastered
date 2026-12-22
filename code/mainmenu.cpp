@@ -214,15 +214,19 @@ std::string takeStoppedMatchText() {
     std::fflush(stderr);
     return mc2::net::stopSentence(stop.notice);
 }
-// The layers a new company starts on. ALL MAPS belongs to no mod, so no campaign mod stays mounted; a campaign company plays the session's own
-// campaign (a Solo Missions pack mounted since the start does not stay). Both with the add-ons of the rules. "" = mounted, else why not.
-std::string mountCareerLayers(mc2::career::Order order, const mc2::rules::GameRules& rules, Mechlopedia*& mechlopedia) {
-    PlayerFrontEnd::ModLayers layers = PlayerFrontEnd::sessionLayers();
+// Starts a company on the layers its order needs, with the add-ons of the rules. ALL MAPS belongs to no mod, so no campaign mod stays mounted.
+// The other orders play the campaign the player started or loaded in this session; without one, the session's own campaign (a Solo Missions pack
+// mounted since the start does not stay). The window and the boot hook both start here. "" = started, else why not.
+std::string startCareerCompany(const std::string& company, mc2::career::Order order, const mc2::rules::GameRules& rules, Mechlopedia*& mechlopedia) {
+    auto& data = *LogisticsData::instance;
+    const std::string chosen = data.chosenCampaign();   // before the switch, which forgets it
+    PlayerFrontEnd::ModLayers layers = PlayerFrontEnd::careerStart(!chosen.empty(), {PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps()},
+                                                                   PlayerFrontEnd::sessionLayers());
     std::string fit;
     if (order == mc2::career::Order::allMaps && !PlayerFrontEnd::campaignLayers(PlayerFrontEnd::kStockNoModKey, layers, fit))
         return "the base game cannot be mounted without the campaign mod";
     switchModLayers(PlayerFrontEnd::rulesLayers(rules, layers), mechlopedia);
-    return {};
+    return data.startCareer(company, rules, order, chosen);
 }
 // How MissionBegin is entered for the running campaign's current mission: the career's home campaign has no mission to select, its contract opens
 // the briefing.
@@ -853,10 +857,7 @@ void MainMenu::update()
         CareerDialog::instance()->update();
         if (std::exchange(CareerDialog::instance()->startRequested, false) && LogisticsData::instance)
         {
-            const auto order = mc2::career::previewOrder();
-            std::string why = mountCareerLayers(order, prefs.gameRules, mechlopedia);
-            if (why.empty()) why = LogisticsData::instance->startCareer(std::string(mc2::career::newCompany), prefs.gameRules, order);
-            mc2::career::previewStarted(why);
+            mc2::career::previewStarted(startCareerCompany(std::string(mc2::career::newCompany), mc2::career::previewOrder(), prefs.gameRules, mechlopedia));
             CareerDialog::instance()->refresh();
         }
         if (CareerDialog::instance()->isDone())
@@ -997,11 +998,10 @@ void MainMenu::update()
 			{
 				s_bootCareerFired = true;
 				// MC2_BOOT_CAREER_ORDER=random (GAMEPLAY-18.12): the company takes random contracts of the campaign. =allmaps: maps of the base
-				// game, on the layers the career window mounts for them. Anything else: the campaign in its own order.
+				// game. Anything else: the campaign in its own order. The layers are mounted as the career window does.
 				const std::string named = mc2::gate::str<"MC2_BOOT_CAREER_ORDER">();
 				const auto order = named == "random" ? mc2::career::Order::random : named == "allmaps" ? mc2::career::Order::allMaps : mc2::career::Order::campaign;
-				if ( order == mc2::career::Order::allMaps ) why = mountCareerLayers( order, prefs.gameRules, mechlopedia );
-				if ( why.empty() ) why = data.startCareer( bootCareer, prefs.gameRules, order );
+				why = startCareerCompany( bootCareer, order, prefs.gameRules, mechlopedia );
 			}
 			else if ( why = data.settleCareer(); why.empty() && ++s_bootCareerSettled >= 2 )
 			{

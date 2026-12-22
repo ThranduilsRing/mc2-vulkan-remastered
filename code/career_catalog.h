@@ -62,6 +62,7 @@ inline MapFacts mapFacts(std::string_view text) {
 }
 // Why a map is not offered, "" = it is. Only a main objective with a condition ends a solo mission with a win (code/mission_update.cpp).
 inline std::string mapRefusal(std::string_view mission, const MapFacts& f, bool hasPak) {
+    if (mission.find('.') != std::string_view::npos) return "editor copy";   // <stem>.playtest-orig.fit (editor/EditorPlaytest.cpp)
     if (std::find(trainingMaps.begin(), trainingMaps.end(), mission) != trainingMaps.end()) return "training";
     if (mission == testMap) return "test map";
     if (!f.settings) return "no mission settings";

@@ -359,7 +359,7 @@ void LogisticsMissionInfo::readMissionInfo( FitIniFile& file, LogisticsMissionIn
 		pInfo->enableArtilleryPiece = 0;
 }
 
-std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const std::string& contractMission )
+std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc2::career::HomeSlot& home )
 {
 	finishedAtLoad = false;	// a save that names no campaign must not inherit the last load's mark
 	// read the campaign file name
@@ -398,8 +398,8 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const st
 	currentMission = 0;
 
 	// Before the ledger below: bought drop weight is kept only when its mission is the current one, and refunded otherwise.
-	if ( !contractMission.empty() && !setContractMission( contractMission ) )
-		MC2_LOG(Io, Warn, "[CAREER v1] event=contract_map_missing mission={}: the company loads without it", contractMission);
+	if ( !home.mission.empty() && !setContractMission( home.mission ) )
+		MC2_LOG(Io, Warn, "[CAREER v1] event=contract_map_missing mission={}: the company loads without it", home.mission);
 
 	// reset rp
 	file.readIdLong( "CBills", CBills );
@@ -461,6 +461,8 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const st
 		}
 		if ( pInfo->completed )
 			continue;	// listed twice: one completion
+		if ( cnt == 0 && isHomeCampaign() && !home.won )
+			continue;	// the slot was won with another map than the contract's
 
 		pInfo->completed = 1;
 		numberCompleted ++;
