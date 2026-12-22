@@ -140,6 +140,7 @@ class Laptop:
         return self.farm.remote(self.args, script).strip()
 
     def cli(self, *argv, timeout=None) -> subprocess.CompletedProcess:
+        # background-launch: allow tools/farm/host.py (ssh/scp to the laptop farm); never the game
         return subprocess.run([sys.executable, str(FARM), "--host", self.args.host, *map(str, argv)], text=True,
                               capture_output=True, timeout=timeout, **console_child.child_kwargs(redirected=True))
 
@@ -229,6 +230,7 @@ def one_run(args, laptop: Laptop, delta: Path, job_file: Path, run: int, run_dir
     facts["firewall"], facts["network"] = firewall_state(laptop)
     if facts["firewall"] == "absent" or "Public" not in facts["network"]:
         return "preflight, host, firewall rule absent or laptop network not Public", facts
+    # background-launch: allow the ops whose_mc2.py check; never the game
     whose = subprocess.run([sys.executable, str(WHOSE_MC2)], text=True, capture_output=True, **console_child.child_kwargs(redirected=True))
     if whose.returncode == 3:
         return "preflight, client, owner game running on this PC (whose_mc2 exit 3)", facts
@@ -243,6 +245,7 @@ def one_run(args, laptop: Laptop, delta: Path, job_file: Path, run: int, run_dir
     if state == "LISTENING":
         facts.update(laptop_facts(laptop, job_id))
         log = (run_dir / "pc-launcher.log").open("w", encoding="utf-8")
+        # background-launch: allow run_mp_loopback_proof.py is the harness; it launches the game headless through nofocus.spawn
         proc = subprocess.Popen([sys.executable, str(SCRIPTS / "run_mp_loopback_proof.py"), "--install", str(args.install), "--role", "join",
                                  "--endpoint", args.endpoint, "--ticks", str(args.ticks), "--timeout", str(args.timeout),
                                  "--out", str(run_dir / "pc")] + (["--wall-clock"] if args.wall_clock else []),
@@ -285,6 +288,7 @@ def one_run(args, laptop: Laptop, delta: Path, job_file: Path, run: int, run_dir
         failure = first_failure(run_dir / "session" / "host", run_dir / "session" / "client", args.ticks,
                                 {"host": facts["rc_host"], "client": facts["rc_client"]})
     if (run_dir / "session" / "host").exists() and (run_dir / "session" / "client").exists():
+        # background-launch: allow run_mp_loopback_proof.py --compare-only reads traces; it launches nothing
         compared = subprocess.run([sys.executable, str(SCRIPTS / "run_mp_loopback_proof.py"), "--install", str(args.install), "--compare-only",
                                    "--ticks", str(args.ticks), "--out", str(run_dir)] + (["--wall-clock"] if args.wall_clock else []),
                                   text=True, capture_output=True, **console_child.child_kwargs(redirected=True))
