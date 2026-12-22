@@ -146,3 +146,44 @@ def test_guard_tu_reverts_a_tidy_edit_of_a_clean_tu(tmp_path, monkeypatch):
     (tmp_path / "b.cpp").write_bytes(b"clean\n")
     rth.guard_tu("b.cpp", b"clean\n", 1)
     assert (tmp_path / "b.cpp").read_bytes() == b"clean\n"
+
+
+def test_a_rejected_dirty_named_header_keeps_its_uncommitted_edit(tmp_path, monkeypatch):
+    import types
+    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
+    monkeypatch.setattr(rts, "ROOT", str(tmp_path))
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "a.h").write_bytes(b"committed\n")
+    _git(tmp_path, "add", "a.h")
+    _git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
+    (tmp_path / "a.h").write_bytes(b"user wip\n")
+    mt = 1_700_000_000_000_000_000
+    os.utime(tmp_path / "a.h", ns=(mt, mt))
+
+    class _Rejecting:
+        def __init__(self, *a, **k):
+            pass
+
+        def baseline(self):
+            return 0
+
+        def solve(self):
+            return [], [("a.h", "object differs")]
+
+    def fake_rewrite(_cmd):
+        def hook(_argv):
+            (tmp_path / "a.h").write_bytes(b"tidy edit\n")
+        return hook
+
+    monkeypatch.setattr(rth, "includer_map", lambda tree: {"a.h": {"o1"}})
+    monkeypatch.setattr(rth, "target_to_source", lambda tree: {})
+    monkeypatch.setattr(rth, "Proof", _Rejecting)
+    monkeypatch.setattr(rts, "dirty_files", lambda: {"a.h"})
+    monkeypatch.setattr(rts, "clang_tidy_exe", lambda: "clang-tidy")
+    monkeypatch.setattr(rts, "rewrite_hook", fake_rewrite)
+    args = types.SimpleNamespace(tree="build", headers=["a.h"], done=None, dry_run=False, lane_excluded_note=None,
+                                 rewrite="hook", build_jobs=1)
+    rc, _ = rth.run_batch(args)
+    assert rc == 1
+    assert (tmp_path / "a.h").read_bytes() == b"user wip\n"
+    assert os.stat(tmp_path / "a.h").st_mtime_ns == mt
