@@ -186,3 +186,32 @@ def test_real_tree_cpp_diff_selects_the_res_aspect_selftest_through_its_declarat
     undeclared = {label: specs for label, specs in decls.items() if label != "source_contracts"}
     assert module not in rtt.select_tests(mods, diff, index, undeclared)[0]
     assert module in rst.select_modules(mods, rst.load_ownership(), active_owners=set())     # and the scoped row runs what is selected
+
+
+def test_real_tree_new_gameos_file_selects_the_glm_convention_test():
+    """bb0d6a7aae (12-20) added GameOS/gameos/cockpit_glb.cpp and left test_check_glm_convention red on main for 36 h: the checker walks the
+    source tree, which the import index cannot see, and its only owner row (glm_convention) is run_nightly, which nothing runs."""
+    import contracts_cache as cc
+    import run_scripts_tests as rst
+    diff = ["GameOS/gameos/cockpit_glb.cpp", "GameOS/gameos/cockpit_glb.h", "tests/unit/test_cockpit_glb.cpp"]
+    module = "scripts/tests/test_check_glm_convention.py"
+    mods, index, decls = rst.discover(), rtt.DepIndex(rtt.ROOT), cc.load_decls(rtt.ROOT)
+    assert module in rtt.select_tests(mods, diff, index, decls)[0]
+    assert module in rtt.select_tests(mods, ["tools/toy_scene/main.cpp"], index, decls)[0]
+    undeclared = {label: specs for label, specs in decls.items() if label != "check_glm_convention"}
+    assert module not in rtt.select_tests(mods, diff, index, undeclared)[0]
+    assert module in rst.select_modules(mods, rst.load_ownership(), active_owners=set())
+
+
+def test_the_full_board_runs_modules_owned_only_by_nightly_rows(monkeypatch, capsys):
+    """The nightly gate is retired: a module whose only owners are run_nightly rows ran nowhere, and the full board still said "all green"."""
+    import run_scripts_tests as rst
+    rows, owners = rst.board_window_rows(), {e["module"]: e["owners"] for e in rst.load_ownership()["tests"]}
+    monkeypatch.setattr(rst.rtt, "isolate_test_env", lambda: None)
+    monkeypatch.delenv("MC2_GATE_BASE", raising=False)
+    monkeypatch.setattr(sys, "argv", ["run_scripts_tests.py", "--list"])
+    assert rst.main() == 0
+    listed = set(capsys.readouterr().out.split())
+    assert "scripts/tests/test_check_glm_convention.py" in listed
+    unrun = [m for m in rst.discover() if m not in listed and not rows & set(owners.get(m, []))]
+    assert unrun == []

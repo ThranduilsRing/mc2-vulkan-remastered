@@ -106,9 +106,9 @@ game_platform_includes: code mclib gui GuiRuntime GameOS/include
 # GUARD gate-gap 12-21: 841dd92045 changed present_surface_policy.h, the merge gate ran 5 of 483 modules and main went red on
 # test_res_aspect_selftest. These modules scan game source (recorded reads, scripts/module_test_cache.py) that the import index cannot see.
 # Each takes about 5 s or less (source_contracts 14 s). A run_nightly row ignores this table: name a test module or a run_check row.
-# 21 more small modules read source unseen; they do not fit the < 80 module budget in test_contracts_cache (1122m), and
-# test_check_glm_convention is red on main (GameOS/gameos/cockpit_glb.cpp:143-147).
+# 21 more small modules read source unseen; they do not fit the < 80 module budget in test_contracts_cache (1122m).
 source_contracts: @ALLSRC Platform
+check_glm_convention: code mclib GameOS RenderCore RenderWorld GameAdapters EditorBridge editor glob:tools/**.cpp glob:tools/**.h glob:tools/**.hpp glob:tools/**.inl glob:tools/**.cc
 engine_context_single_wait: code mclib GameOS RenderCore Platform
 vfx_scene_alpha_unread: GameOS RenderCore shaders/vulkan
 pipeline_site_census: GameOS/gameos
