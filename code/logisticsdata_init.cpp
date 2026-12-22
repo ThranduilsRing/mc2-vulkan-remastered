@@ -12,6 +12,7 @@
 #include "content_error.h"
 #include "logistics_csv.h"
 #include "purchase_catalog.h"
+#include "economy_rules.h"
 #include "game_rules.h"
 #include "campaign_mods.h"
 #include "vfs.h"
@@ -682,6 +683,22 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 	// Serial merge in original buildings.csv order.
 	for (auto& job : mechJobs) {
 		if (job.chassis && !(job.compat && job.chassis->isVehicle())) {
+			// Foot infantry: a light vehicle needs its object fit's marks (a package's chassisdef, else the pak packet or loose fit).
+			{
+				FitIniFile marks;
+				bool open = false;
+				if (job.chassis->isVehicle() && job.chassis->getMaxWeight() <= 5.f) {
+					const auto* package = job.chassis->getPackage();
+					if (package && !package->fitPath.empty())
+						open = NO_ERR == marks.open(package->fitPath.c_str());
+					else if (job.fitID >= 0 && job.fitID < pakFile.getNumPackets() && NO_ERR == pakFile.seekPacket(job.fitID))
+						open = pakFile.getPacketSize() && NO_ERR == marks.open(&pakFile, pakFile.getPacketSize());
+					else
+						open = openLooseChassisFit(marks, std::filesystem::path(job.path).stem().string());
+				}
+				job.chassis->setFoot(open ? LogisticsChassis::readFoot(marks, job.chassis->getMaxWeight(), job.chassis->isVehicle())
+					: mc2::rules::footInfantry(job.chassis->getMaxWeight(), job.chassis->isVehicle(), true, true));
+			}
 			// One object fit per chassis, opened on the first unarmed variant and shared by the rest.
 			FitIniFile fit;
 			bool tried = false, opened = false;

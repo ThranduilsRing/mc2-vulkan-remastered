@@ -563,6 +563,8 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	restoreReport.inventoryEntries = inventoryCount;
 	restoreReport.loaded = static_cast<long>( std::ssize( inventory ) );
 	MC2_LOG(Core, Info, "logistics: save inventory restored entries={} loaded={}", inventoryCount, restoreReport.loaded);
+	if ( const auto hidden = std::ranges::count_if( inventory, [this]( const auto& mech ) { return footHidden( mech->getVariant() ); } ) )
+		MC2_LOG(Core, Info, "logistics: {} foot infantry kept in the save, not shown or deployable", hidden);
 	if ( mc2::inventory_restore::needsNotice( restoreReport ) )
 	{
 		loadNotice = mc2::inventory_restore::noticeText( restoreReport );
@@ -876,6 +878,9 @@ std::expected<void, long> LogisticsData::loadMech( FitIniFile& file, int& count 
 		const std::optional<std::string> pilotKey = objective_text::readPlain( file, "Pilot" );
 		inventory.push_back( std::move(mech) );
 
+		// Foot infantry the campaign does not sell stays in the save but takes no pilot, slot or drop weight.
+		if ( footHidden( pMech->getVariant() ) )
+			return {};
 		if ( pilotKey )
 		{
 			if (isVehicleUnit(pMech))
@@ -959,8 +964,7 @@ void	LogisticsData::setMissionCompleted( )
 		if (missionInfo->campaignOver()) { observation->Finish(); }
 	}
 	missionInfo->weaponSupply.bought.clear(); // a completed mission replenishes the purchase allowance
-	// Salvaged vehicles go to the vehicle bay inventory when PurchaseVehicles is on, else to the vehicle stockpile.
-	// Recovery requires an explicit tick in updateSalvage; settlement never selects wrecks.
+	// Salvage settles on the salvage screen: a ticked row only (SalvageMechScreen::updateSalvage); settlement stocks no wreck.
 	// Recover surviving pilots and their vehicles for the next mission.
 	Team* pTeam = Team::home;
 

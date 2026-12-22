@@ -162,9 +162,28 @@ inline bool sameSource(int a, int b) { return modOwned(a) ? a == b : !modOwned(b
 // drop-in sheet. A mod that brings its own chassis CSV has no cell in another source's sheet.
 inline bool sheetServes(int sheetRank, int dataRank) { return !modOwned(dataRank) || sameSource(sheetRank, dataRank); }
 
+// The vehicle HUD strip as a unit's icon sheet: a vehicle's IconIndex counts its cells, the cells the salvage row and the force
+// group draw (MechIcon hudSheet(true)). 0 is a cell (a tank).
+inline constexpr std::string_view kVehicleStrip = "hud:vehicle";
+// The registry key of the cell a unit names in its own sheet at this draw size; empty when it names no sheet.
+inline std::string unitCellKey(std::string_view iconSheet, long index, int drawableWidth, int screenWidth) {
+    if (iconSheet.empty() || index < 0) return {};
+    return legacyKey(iconSheet == kVehicleStrip ? std::string(hudIconSource(drawableWidth, screenWidth, true).sheet) : std::string(iconSheet), index);
+}
+inline bool isVehicleStrip(std::string sheet) {
+    sheet = canonical(std::move(sheet));
+    for (int width : {640, 800, 1024})
+        if (sheet == canonical(hudIconSource(width, width, true).sheet)) return true;
+    return false;
+}
+// A named HUD picture serves a vehicle only when a mod owns it: the install's own vehicle pictures (bulldog, rommel, schrek, ...) are
+// helicopters cut from the mech sheet and sit in the never rewritten loose pak.
+inline bool namedHudServesVehicle(bool vehicle, int rank) { return !vehicle || modOwned(rank); }
+
 // What the resolver knows about the unit it finds art for: the chassis CSV path (its stem is the first
 // own-art name) and the name the author wrote in that file (the second; MCO ships "mechicons/Storm crow.tga").
-struct Subject { std::string file; std::string name; float tons = 0; bool vehicle = false; };
+// sheet: the sheet the index counts cells of (kVehicleStrip, a sheet path), empty for the template's sheet.
+struct Subject { std::string file; std::string name; float tons = 0; bool vehicle = false; std::string sheet = {}; bool foot = false; };
 
 // One chassis' art question, with everything apply() knows about where its files come from.
 struct Query {

@@ -145,7 +145,8 @@ void LogisticsMechIcon::setMech( LogisticsMech* pNewMech )
 	{
         fullColorArt = unit_icons::apply(icon, s_pTemplateIcon->icon, pMech->getIconIndex(),
                                    { pMech->getFileName(), pMech->getVariant()->getChassis()->getAuthoredName(),
-                                     pMech->getVariant()->getMaxWeight(), pMech->getVariant()->getChassis()->isVehicle() });
+                                     pMech->getVariant()->getMaxWeight(), pMech->getVariant()->getChassis()->isVehicle(),
+                                     pMech->getVariant()->getChassis()->getIconSheet(), pMech->getVariant()->getChassis()->isFoot() });
 
 		chassisName.setText( pMech->getChassisDisplayName().c_str() );
 

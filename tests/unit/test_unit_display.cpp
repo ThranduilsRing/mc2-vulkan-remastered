@@ -439,3 +439,47 @@ TEST_CASE("unit display: spaced splits a run-in capital suffix only") {
     CHECK(spaced("MarauderIIC") == "Marauder IIC");
     CHECK(spaced("ERPPC") == "ERPPC");
 }
+
+TEST_CASE("unit icons: storage, purchase and deployment take a vehicle's own cell, the cell its salvage row draws") {
+    using namespace unit_icons;
+    // Stock vehicle IconIndex values (mc2srcdata objects/*.fit; no key: 0, a cell). Foot infantry is cell 24.
+    struct Vehicle { const char* stem; long index; };
+    constexpr Vehicle stock[] = {
+        {"aerospotter", 5}, {"alacorn", 0}, {"ambulance", 5}, {"apc1", 1}, {"armoredcar", 2}, {"artillerypiece", 6},
+        {"cargotruck", 5}, {"centipede", 3}, {"drillson", 4}, {"dunebuggy", 5}, {"forklift", 5}, {"fueltruck", 5},
+        {"harasser", 7}, {"heavyapc", 5}, {"hellcat2", 0}, {"hetzer", 11}, {"hunter", 12}, {"jeep", 5},
+        {"lrmcarrier", 14}, {"minelayer", 15}, {"mobilehq", 2}, {"mog1", 5}, {"motorcycle", 5}, {"ordnancetruck", 5},
+        {"partisan", 17}, {"repairtruck", 19}, {"scout", 20}, {"shilone", 0}, {"swarmlrmc", 14}, {"tankk", 5},
+        {"truck", 5}, {"vedette", 23}};
+    constexpr long kInfantryCell = 24;
+    for (int width : {640, 800, 1024}) {
+        // The salvage row (VehicleIcon) blits legacyKey(hudSheet(true), IconIndex); hudSheet is hudIconSource(..., true).sheet.
+        const std::string salvageSheet = hudIconSource(width, width, true).sheet;
+        CHECK(isVehicleStrip(salvageSheet));
+        CHECK_FALSE(isVehicleStrip(hudIconSource(width, width, false).sheet));
+        for (const auto& v : stock) {
+            CAPTURE(v.stem);
+            CAPTURE(width);
+            const std::string storage = unitCellKey(kVehicleStrip, v.index, width, width);
+            CHECK(storage == legacyKey(salvageSheet, v.index));
+            CHECK(storage != legacyKey(salvageSheet, kInfantryCell));
+            CHECK(storage != legacyKey(hudIconSource(width, width, false).sheet, v.index));   // never the mech sheet's cell
+        }
+    }
+    // Cell 0 is a real cell (Storm, Monsoon, Shilone); a negative index or no sheet names none.
+    CHECK_FALSE(unitCellKey(kVehicleStrip, 0, 1024, 1024).empty());
+    CHECK(unitCellKey(kVehicleStrip, -1, 1024, 1024).empty());
+    CHECK(unitCellKey("", 14, 1024, 1024).empty());
+    // A [Vehicles] number counts cells of the sheet it names.
+    CHECK(unitCellKey("data/art/mc2x_mechicons.tga", 27, 1024, 1024) == legacyKey("data/art/mc2x_mechicons.tga", 27));
+}
+
+TEST_CASE("unit icons: a vehicle skips a named HUD picture no mod owns (the install's bulldog is a helicopter)") {
+    using namespace unit_icons;
+    CHECK_FALSE(namedHudServesVehicle(true, kBaseRank));       // loose pak (the install's own)
+    CHECK_FALSE(namedHudServesVehicle(true, 999999));          // kit
+    CHECK_FALSE(namedHudServesVehicle(true, 1000000));         // stock
+    CHECK(namedHudServesVehicle(true, 0));                     // the active mod's own picture
+    CHECK(namedHudServesVehicle(true, 3));                     // a dependency's
+    CHECK(namedHudServesVehicle(false, kBaseRank));            // mechs keep the install's named art
+}

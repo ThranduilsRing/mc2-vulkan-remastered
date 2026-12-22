@@ -70,16 +70,8 @@ void MissionResults::begin()
 		char path[256];
 		FitIniFile file;
 
-		// One decision for the screen and the pilot-review sequencing: the campaign flag, or any eligible wrecked enemy vehicle.
-		long eligibleVehicles = 0;
-		for ( int i = 0; i < ObjectManager->numVehicles; i++ )
-		{
-			GroundVehicle* pVehicle = ObjectManager->getVehicle( i );
-			if ( mc2::rules::salvageVehicleEligible( mc2::mods::selected( LogisticsData::instance->rules().mods, "@salvage-all" ), mc2::mods::selected( LogisticsData::instance->rules().mods, "@salvage-vehicles" ),
-					pVehicle->isEnemy( Team::home ), pVehicle->getMoveType() == MOVETYPE_AIR, pVehicle->isDisabled(), pVehicle->isDestroyed() ) )
-				++eligibleVehicles;
-		}
-		const bool salvageScreen = mc2::rules::showSalvageScreen( !LogisticsData::instance->skipSalvageScreen(), eligibleVehicles );
+		// One decision for the screen and the pilot-review sequencing: the campaign flag, or a vehicle row the screen would list.
+		const bool salvageScreen = mc2::rules::showSalvageScreen( !LogisticsData::instance->skipSalvageScreen(), SalvageMechScreen::vehicleRowCount() );
 
 		if ( salvageScreen )
 		{

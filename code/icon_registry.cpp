@@ -361,7 +361,13 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
     const char* name = mc2::textures::name(source.getTextureHandle());
     const std::string sheet = canonical(name ? name : "missing");
     init(sheet, static_cast<int>(source.width()), static_cast<int>(source.height()));
-    if (subject.vehicle && index <= 0) index = -1;   // no vehicle cell: the vehicle silhouette below, never sheet cell 0 (a mech)
+    // A vehicle's own cell (IconIndex in the vehicle strip, a [Vehicles] number in mc2x_mechicons): the cell its salvage row draws.
+    const std::string ownCell = subject.vehicle ? unitCellKey(subject.sheet, index, Environment.drawableWidth, Environment.screenWidth) : std::string{};
+    if (subject.vehicle && subject.sheet.empty() && index <= 0) index = -1;   // no vehicle cell: the silhouette below, never mech sheet cell 0
+    const auto vehicleArt = [&](const std::string& key) {
+        const auto found = namedPriority.find(canonical(key));
+        return namedHudServesVehicle(subject.vehicle, found == namedPriority.end() ? kBaseRank : found->second);
+    };
     Query query;
     query.stem = canonical(std::filesystem::path(subject.file).stem().string());
     query.name = canonical(subject.name);
@@ -374,14 +380,18 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
         return std::format("hud/{}/front/{}", std::filesystem::path(hud.sheet).stem().string(), stem);
     };
     query.hud = {"hud/front/" + query.stem, tiered(query.stem, false), tiered(query.stem, true)};
+    std::erase_if(query.hud, [&](const std::string& key) { return !vehicleArt(key); });
     auto pick = registry.select(namedPriority, query);
+    // The template's sheet numbers mechs: a vehicle takes its own cell unless a mod brings art of its own.
+    if (const Icon* own = ownCell.empty() ? nullptr : registry.find(ownCell); own && !pick.hud && !pick.named)
+        pick = {own, own, false, false};
     const Icon* icon = pick.icon;
     // A chassis is one chassis whichever source owns its CSV: an MCO Atlas uses stock's Atlas art, an MCO Crab the bt2018 Crab.
     // Match by chassis name across sources, never by VFS rank, before any generic fallback.
     const auto byChassis = [&](std::string_view base) -> const Icon* {
         const std::string chassis(base);
         for (const auto& key : {"hud/front/" + chassis, tiered(base, false), tiered(base, true), tiered("bt2018_" + chassis, false), tiered("bt2018_" + chassis, true)})
-            if (const Icon* found = registry.find(key)) return found;
+            if (const Icon* found = vehicleArt(key) ? registry.find(key) : nullptr) return found;
         return nullptr;
     };
     if (!icon) {
@@ -405,13 +415,19 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
             mc2::fmt::print_err("[ICON_REGISTRY] no art for chassis {} index={} (class fallback)\n", query.stem, index);
         // No source has art for this chassis: a stock silhouette of its class (copter, tank or weight class), never the
         // missing-texture checkerboard and never a mech standing in for a vehicle.
+        // A ground vehicle: vehicle strip cell 0 (a tank); foot infantry: the MC2X soldier cell. The install's named "bulldog" and
+        // "infantry" pictures are helicopters.
         std::string cls = "bushwacker";
-        if (subject.vehicle)
-            cls = query.name.find("copter") != std::string::npos || query.name.find("vtol") != std::string::npos ? "mediumcopter"
-                : query.name.find("trooper") != std::string::npos || query.name.find("armor") != std::string::npos || query.name.find("elemental") != std::string::npos ? "infantry" : "bulldog";
+        const bool copter = query.name.find("copter") != std::string::npos || query.name.find("vtol") != std::string::npos;
+        if (subject.vehicle && copter)
+            cls = "mediumcopter";
+        else if (subject.vehicle)
+            cls.clear();
         else
             cls = subject.tons < 40 ? "jenner" : subject.tons < 60 ? "bushwacker" : subject.tons < 80 ? "catapult" : "atlas";
-        const Icon* generic = registry.find("hud/front/" + cls);
+        const Icon* generic = !cls.empty() ? registry.find("hud/front/" + cls)
+            : subject.foot && registry.find(legacyKey("data/art/mc2x_mechicons.tga", 28)) ? registry.find(legacyKey("data/art/mc2x_mechicons.tga", 28))
+            : registry.find(unitCellKey(kVehicleStrip, 0, Environment.drawableWidth, Environment.screenWidth));
         if (generic) { icon = generic; pick.hud = generic; }
         else icon = registry.find("missing");
     }
@@ -458,8 +474,10 @@ void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, 
     const std::string side = back ? "back" : "front";
     const std::string single = std::format("hud/{}/{}", side, stem);
     const std::string tiered = std::format("hud/{}/{}/{}", canonical(std::filesystem::path(sheet).stem().string()), side, stem);
-    const auto rankOf = [](std::string k) {
-        return namedPriority.contains(k) && registry.find(k) ? namedPriority.at(k) : 1000001;
+    // A vehicle draws its strip cell unless a mod owns a named picture for it (namedHudServesVehicle).
+    const bool vehicle = isVehicleStrip(sheet);
+    const auto rankOf = [vehicle](std::string k) {
+        return namedPriority.contains(k) && registry.find(k) && namedHudServesVehicle(vehicle, namedPriority.at(k)) ? namedPriority.at(k) : 1000001;
     };
     // Authored art for exactly this draw size (hud/<side>/<stem>@WxH) beats resampling the single source.
     const std::string exact = hudSizedKey(side, stem, width, height);

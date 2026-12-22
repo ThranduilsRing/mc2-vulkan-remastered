@@ -144,6 +144,26 @@ int __cdecl sortMechs( const void* pW1, const void* pW2 )
 
 }
 
+LogisticsVariant* SalvageMechScreen::vehicleRowVariant( GroundVehicle* pVehicle )
+{
+	if ( !pVehicle )
+		return nullptr;
+	const auto& mods = LogisticsData::instance->rules().mods;
+	const bool eligible = mc2::rules::salvageVehicleEligible( mc2::mods::selected( mods, "@salvage-all" ), mc2::mods::selected( mods, "@salvage-vehicles" ),
+		pVehicle->isEnemy( Team::home ), pVehicle->getMoveType() == MOVETYPE_AIR, pVehicle->isDisabled(), pVehicle->isDestroyed() );
+	LogisticsVariant* pVariant = eligible ? LogisticsData::instance->vehicleVariantByFitID( pVehicle->getTypeHandle() ) : nullptr;
+	return mc2::rules::salvageVehicleRow( eligible, pVariant != nullptr, LogisticsData::instance->footHidden( pVariant ) ) ? pVariant : nullptr;
+}
+
+long SalvageMechScreen::vehicleRowCount()
+{
+	long rows = 0;
+	for ( int i = 0; i < ObjectManager->numVehicles; i++ )
+		if ( vehicleRowVariant( ObjectManager->getVehicle( i ) ) )
+			++rows;
+	return rows;
+}
+
 void SalvageMechScreen::init(FitIniFile* file)
 {
 	LogisticsScreen::init( *file, "SalvageAreaStatic", "SalvageAreaText", "SalvageAreaRect",
@@ -167,7 +187,12 @@ void SalvageMechScreen::init(FitIniFile* file)
 	salvageListBox.init( left, top, right - left, bottom - top );
 
 	// Vehicle stockpile line under the list: salvaged vehicles and infantry are kept here, not in the mech bay.
-	if ( const auto& stock = LogisticsData::instance->vehicleStockpile(); stock.total() > 0 )
+	// Hidden foot infantry stays in the saved stockpile but is left out of the line.
+	mc2::rules::VehicleStockpile stock;
+	for ( const auto& [name, n] : LogisticsData::instance->vehicleStockpile().held )
+		if ( !LogisticsData::instance->footHidden( LogisticsData::instance->getVariant( name.c_str() ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr) ) )
+			stock.add( name, n );
+	if ( stock.total() > 0 )
 	{
 		std::string line = "VEHICLE STOCKPILE: " + std::to_string( stock.total() );
 		int shown = 0;
@@ -188,42 +213,56 @@ void SalvageMechScreen::init(FitIniFile* file)
 	for (int i = 0; i < ObjectManager->numMechs; i++ )
 	{
 		BattleMech* pMech = ObjectManager->getMech( i );
-		if (pMech->moveLevel != 2 && mc2wreck::salvageable(pMech->isDisabled(), pMech->isDestroyed(), pMech->causeOfDeath, cheatSalvageAll()))
+		// A foot unit on a mech chassis (MC2X/MCO elementals) is no salvage row either.
+		if (pMech->moveLevel != 2 && mc2wreck::salvageable(pMech->isDisabled(), pMech->isDestroyed(), pMech->causeOfDeath, cheatSalvageAll())
+			&& !LogisticsData::instance->footHidden( LogisticsData::instance->getVariant( pMech->variantName ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr) ))
 			pSortedMechs[count++] = pMech;
 	}
 
 	qsort( pSortedMechs, count, sizeof ( BattleMech* ), sortMechs );
+	int mechsNoRoom = 0;	// wrecks past the 128-row list: not offered, logged below
 
 	for (int i = 0; i < count; i++ )
 	{
 		BattleMech* pMech = pSortedMechs[i];
 		if (pMech->moveLevel != 2 && mc2wreck::salvageable(pMech->isDisabled(), pMech->isDestroyed(), pMech->causeOfDeath, cheatSalvageAll())) // don't put copters in the list
 		{
+			if ( !mc2::rules::salvageRowHasRoom( salvageListBox.GetItemCount(), MAX_LIST_ITEMS ) )
+			{
+				++mechsNoRoom;
+				continue;
+			}
 			SalvageListItem* pItem = new SalvageListItem( pMech, true );
-			salvageListBox.AddItem( pItem );
+			if ( !mc2::rules::salvageRowInserted( salvageListBox.AddItem( pItem ) ) )
+			{
+				delete pItem;
+				++mechsNoRoom;
+				continue;
+			}
 			pItem->setParent( this );
 		}
 
 	}
 
 
-	// Wrecked enemy vehicles: listed when SALVAGE EVERYTHING > VEHICLES is on. Each row must be selected before recovery.
-	int vehiclesEligible = 0, vehiclesListed = 0;
+	// Wrecked enemy vehicles: listed when SALVAGE EVERYTHING > VEHICLES is on. Each row must be ticked (and paid) before recovery.
+	int vehiclesEligible = 0, vehiclesListed = 0, vehiclesNoRoom = 0;
 	for ( int i = 0; i < ObjectManager->numVehicles; i++ )
 	{
 		GroundVehicle* pVehicle = ObjectManager->getVehicle( i );
-		if ( !mc2::rules::salvageVehicleEligible( mc2::mods::selected( LogisticsData::instance->rules().mods, "@salvage-all" ), mc2::mods::selected( LogisticsData::instance->rules().mods, "@salvage-vehicles" ),
-				pVehicle->isEnemy( Team::home ), pVehicle->getMoveType() == MOVETYPE_AIR, pVehicle->isDisabled(), pVehicle->isDestroyed() ) )
+		if ( !vehicleRowVariant( pVehicle ) )
 			continue;
 		++vehiclesEligible;
-		if ( !LogisticsData::instance->vehicleVariantByFitID( pVehicle->getTypeHandle() ) )
-			continue;
 		if ( !mc2::rules::salvageRowHasRoom( salvageListBox.GetItemCount(), MAX_LIST_ITEMS ) )
-			continue;	// list full: never build a row (each owns a force-group icon slot) that cannot join the list
+		{
+			++vehiclesNoRoom;	// list full: never build a row (each owns a force-group icon slot) that cannot join the list
+			continue;
+		}
 		SalvageListItem* pItem = new SalvageListItem( pVehicle, false );
 		if ( !mc2::rules::salvageRowInserted( salvageListBox.AddItem( pItem ) ) )
 		{
 			delete pItem;	// list full (128 rows): the row never joined the list, so free it and do not count it
+			++vehiclesNoRoom;
 			continue;
 		}
 		pItem->setParent( this );
@@ -231,7 +270,7 @@ void SalvageMechScreen::init(FitIniFile* file)
 		if ( vehiclesListed <= 3 )
 			mc2::fmt::print_out( "[SALVAGE_SCREEN] vehicle row {:d} variant={} icon={:d}\n", mc2::fmt::as_i32( vehiclesListed ), mc2::fmt::safe( pItem->getMech() ? pItem->getMech()->getName().c_str() : "(null)" ), mc2::fmt::as_i32( pItem->isVehicle() ? 1 : 0 ) );
 	}
-	mc2::fmt::print_out( "[SALVAGE_SCREEN] vehicles total={:d} eligible={:d} listed={:d} mods={} prefsMods={} purchaseVehicles={:d} iconSlots={:d}\n", mc2::fmt::as_i32( ObjectManager->numVehicles ), mc2::fmt::as_i32( vehiclesEligible ), mc2::fmt::as_i32( vehiclesListed ), mc2::fmt::safe( LogisticsData::instance->rules().mods.c_str() ), mc2::fmt::safe( prefs.gameRules.mods.c_str() ), mc2::fmt::as_i32( LogisticsData::instance->rules().purchaseVehicles ? 1 : 0 ), mc2::fmt::as_i32( ForceGroupIcon::slotsInUse() ) );
+	mc2::fmt::print_out( "[SALVAGE_SCREEN] vehicles total={:d} eligible={:d} listed={:d} noRoom={:d} mechsNoRoom={:d} mods={} prefsMods={} purchaseVehicles={:d} iconSlots={:d}\n", mc2::fmt::as_i32( ObjectManager->numVehicles ), mc2::fmt::as_i32( vehiclesEligible ), mc2::fmt::as_i32( vehiclesListed ), mc2::fmt::as_i32( vehiclesNoRoom ), mc2::fmt::as_i32( mechsNoRoom ), mc2::fmt::safe( LogisticsData::instance->rules().mods.c_str() ), mc2::fmt::safe( prefs.gameRules.mods.c_str() ), mc2::fmt::as_i32( LogisticsData::instance->rules().purchaseVehicles ? 1 : 0 ), mc2::fmt::as_i32( ForceGroupIcon::slotsInUse() ) );
 
 	selMechArea.init( file );
 	salvageListBox.SelectItem( 0 );
@@ -372,14 +411,14 @@ void SalvageMechScreen::updateSalvage()
 	for ( int i = 0; i < salvageListBox.GetItemCount(); i++ )
 	{
 		SalvageListItem* item = static_cast<SalvageListItem*>(salvageListBox.GetItem( i ));
-		if ( !item || !item->isChecked() ) continue;
-		// Only explicitly selected rows are received.
-        if ( !item->getMech() ) continue;
-        if ( item->isVehicle() && !LogisticsData::instance->rules().purchaseVehicles ) {
-            LogisticsData::instance->stockVehicle( item->getMech() );
-            continue;
-        }
-		LogisticsData::instance->addMechToInventory( item->getMech(), static_cast<LogisticsPilot*>(nullptr), 0 );
+		if ( !item || !item->getMech() ) continue;
+		// Only a ticked row is received, once; settlement stocks nothing (logisticsdata_save.cpp setMissionCompleted).
+		switch ( mc2::rules::salvageRowReceipt( item->isChecked(), item->isVehicle(), LogisticsData::instance->rules().purchaseVehicles ) )
+		{
+			case mc2::rules::SalvageReceipt::Stockpile: LogisticsData::instance->stockVehicle( item->getMech() ); break;
+			case mc2::rules::SalvageReceipt::Inventory: LogisticsData::instance->addMechToInventory( item->getMech(), static_cast<LogisticsPilot*>(nullptr), 0 ); break;
+			case mc2::rules::SalvageReceipt::None: break;
+		}
 	}
 	mc2::fmt::print_out( "[SALVAGE_SCREEN] done vehicleInventory={:d} stockpile={:d}\n", mc2::fmt::as_i32( LogisticsData::instance->vehiclesInInventory() ), mc2::fmt::as_i32( LogisticsData::instance->vehicleStockpile().total() ) );
 }
@@ -484,8 +523,9 @@ SalvageListItem::SalvageListItem( Mover* pMech, bool isMechUnit )
 	if ( !pVariant )
 		return;
 
-	costToSalvage = mc2::rules::salvagePriceFactor( mc2::rules::current().salvage ) * static_cast<float>(pVariant->getCost());
-	if ( isVehicleUnit && !LogisticsData::instance->rules().purchaseVehicles ) costToSalvage = 0;
+	// The shown price is the charged price (whole C-Bills); a vehicle bound for the stockpile costs nothing.
+	costToSalvage = static_cast<float>( mc2::rules::salvageRowPrice( isVehicleUnit, LogisticsData::instance->rules().purchaseVehicles,
+		static_cast<long>( mc2::rules::salvagePriceFactor( mc2::rules::current().salvage ) * static_cast<float>(pVariant->getCost()) ) ) );
 
 
 	// add the chassis
@@ -674,7 +714,7 @@ int SalvageListItem::handleMessage( unsigned long message, unsigned long who )
 	{
 		if ( who == CHECK_BUTTON )
 		{
-			const long delta = cheatInfiniteMoney() ? 0 : mc2::rules::salvageRowBalanceDelta( isVehicleUnit, checkButton->isPressed(), static_cast<long>(costToSalvage) );
+			const long delta = mc2::rules::salvageRowBalanceDelta( cheatInfiniteMoney(), checkButton->isPressed(), static_cast<long>(costToSalvage) );
 			if ( delta < 0 )
 				LogisticsData::instance->decrementCBills( -delta );
 			else if ( delta > 0 )
@@ -760,7 +800,7 @@ void SalvageMechArea::setMech( LogisticsVariant* pMech, long red, long green, lo
 
 		textObjects[NAME_TEXTID].setText( pMech->getName() );
 		char text[256];
-		mc2::fmt::to_buf( text, "{:.0f}", pMech->getMaxWeight() );
+		mc2::fmt::to_buf( text, "{}", mc2::rules::tonsText( pMech->getMaxWeight() ) );
 		textObjects[WEIGHT_TEXTID].setText( text );
 		mc2::fmt::to_buf( text, "{:d}", mc2::fmt::as_i32(pMech->getArmor()) );
 		textObjects[ARMOR_TEXTID].setText( text );

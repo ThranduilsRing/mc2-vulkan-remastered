@@ -70,6 +70,10 @@ public:
 	virtual int			handleMessage( unsigned long, unsigned long );
 
 	void updateSalvage(); // put into inventory
+	// One answer for the rows and the count that opens the screen (MissionResults): the variant of an eligible wreck that is not
+	// hidden foot infantry, else null.
+	static LogisticsVariant* vehicleRowVariant( class GroundVehicle* pVehicle );
+	static long vehicleRowCount();
 	void scrollListToEnd() { if ( salvageListBox.GetItemCount() > 0 ) salvageListBox.setScrollPos( static_cast<int>( salvageListBox.GetItemCount() * ( salvageListBox.GetItem( 0 )->height() + 5.f ) - salvageListBox.height() ) ); }	// RESULTS-CAPTURE-1 only: shows the rows below the fold
 
 	bool				bDone;
@@ -128,7 +132,7 @@ private:
 	int					salvageAmount;
 	float				costToSalvage;
 	ForceGroupIcon*		icon;
-	bool				isVehicleUnit = false;	// salvage-only: never enters the mech bay
+	bool				isVehicleUnit = false;	// ticked: received into the deployable inventory or the stockpile, never the mech bay as a mech
 	LogisticsVariant*	pVariant;
 	aAnimButton*		checkButton;
 

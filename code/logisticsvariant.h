@@ -72,6 +72,13 @@ public:
 	// mission-only objTypeManager that loadObjectType derefs (which is null at the
 	// logistics/pilot-ready screen).
 	bool			isVehicle() const { return bIsVehicle; }
+	// Foot infantry (mc2::rules::footInfantry): set for every chassis from its tons and object data when the catalog loads.
+	bool			isFoot() const { return bFoot; }
+	void			setFoot( bool foot ) { bFoot = foot; }
+	// footInfantry from an object fit's General block (IsSensorContact, PathLocks); a mech chassis needs only its tons.
+	static bool		readFoot( FitIniFile& file, float tons, bool vehicle );
+	// The sheet iconPictureIndex counts cells of (unit_icons::kVehicleStrip or a sheet path); empty: the template's own sheet.
+	const std::string&	getIconSheet() const { return iconSheet; }
 	// BT2018-FIRST-CLASS P7: the package chassis record (regions, mounts, mass budget) when this
 	// chassis comes from a package; nullptr for every stock chassis.
 	const mc2pkg::PackageChassis* getPackage() const;
@@ -97,6 +104,7 @@ protected:
 	float				scale;
 
 	long				iconPictureIndex;
+	std::string			iconSheet;
 	long				ID;
 	std::string			fileName;
 	std::string			authoredName;	// the MechName cell, or free text in the buildings.csv NameID cell
@@ -114,6 +122,7 @@ protected:
 	bool canHaveJumpJets;
 	bool canHaveExtendedSensor;
 	bool bIsVehicle;   // VEHICLE-AUTO-PILOT-1: set true by LogisticsVehicle::init
+	bool bFoot = false;
 
 	long				encyclopediaID;
 	long				helpID;
