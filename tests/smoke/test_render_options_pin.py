@@ -32,7 +32,7 @@ def test_table_has_the_engines_options_with_their_defaults():
     assert t["SkyWeather"].default is False   # owner 12-11: sky + weather ships OFF
     assert t["BrightDaySky"].default is False   # owner 12-20: ships OFF until the look is accepted
     assert t["DaylightBoost"].default is False   # owner 12-20: ships OFF until the look is accepted
-    assert t["ColourGrade"].default == 0 and (t["ColourGrade"].lo, t["ColourGrade"].hi) == (0, 3)   # owner 12-21: ships 0 until the owner picks
+    assert t["ColourGrade"].default == 1 and (t["ColourGrade"].lo, t["ColourGrade"].hi) == (0, 3)   # owner 12-22 "Yeah 1 is fine": Painted ships
     assert t["WasdLayout"].default is True
     assert t["MissileTrail"].default == 2 and t["MissileArc"].default == 1   # the owner-accepted salvo look ships as the default
     assert t["TerrainLadder"].default == 63 and (t["TerrainLadder"].lo, t["TerrainLadder"].hi) == (0, 63)

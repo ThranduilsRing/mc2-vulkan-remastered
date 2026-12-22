@@ -130,6 +130,7 @@ inline constexpr Row kRows[] = {
     {Section::Filtering, "Texture LOD bias", "Below 0 picks sharper texture levels (may shimmer); above 0 softer. 0 is the default.", Ctl::Slider, "TexMipBias", nullptr, nullptr, &RenderOptions::texMipBias, nullptr, 0, 0, {}, -1.f, 1.f},
     {Section::Shading, "Prop specular AA", "Smooths sparkle in prop highlights on bevels and thin edges.", Ctl::Check, "PropSpecularAA", &RenderOptions::propSpecularAA},
     {Section::Shading, "Tone mapping", "How bright highlights roll off. Off keeps the original look.", Ctl::Choice, "TonemapMode", nullptr, &RenderOptions::tonemapMode, nullptr, nullptr, 0, 4, {"Off", "AgX", "Hable", "Reinhard"}},
+    {Section::Shading, "Day colours", "Ground and sky colours on daytime missions. Painted ground is closest to the original game; Original tint is the earlier remaster look. Night missions are unchanged. Applies from the next mission.", Ctl::Choice, "ColourGrade", nullptr, &RenderOptions::colourGrade, nullptr, nullptr, 0, 4, {"Original tint", "Painted ground", "Warm afternoon", "Fully painted"}},
     // ACCESSIBILITY page: one block; each accessibility item appends its rows here (VISUAL column, then AUDIO AND CONTROLS column).
     {Section::AccessVisual, "Reduce flashes", "Dims explosion light and the bright flashes of explosions, weapon fire and impacts to about a third, for players sensitive to flashing light. The effects still show. This game has no camera shake. Applies at once.", Ctl::Check, "ReduceFlashes", &RenderOptions::reduceFlashes},
     {Section::AccessVisual, "High-contrast cursor", "Draws a white and black outline around the mouse pointer so it stands out on bright and dark ground. Applies at once.", Ctl::Check, "CursorOutline", &RenderOptions::cursorOutline},
@@ -271,7 +272,7 @@ inline constexpr Applies rowApplies(const Row& row) {
     const std::string_view k = row.key;
     if (k == "ShadowQuality") return Applies::Restart;   // (the Video card and Monitor pickers are drawn by the screen and tag themselves Restart)
     if (k == "TextureQuality" || k == "UpdatedTrees" || k == "CameraView") return Applies::NextMission;
-    if (k == "ScrollSpeedMult" || k == "ZoomSpeedMult" || k == "RotateSpeedMult" || k == "Grass" || k == "MaxZoomOut") return Applies::NextMission;
+    if (k == "ScrollSpeedMult" || k == "ZoomSpeedMult" || k == "RotateSpeedMult" || k == "Grass" || k == "MaxZoomOut" || k == "ColourGrade") return Applies::NextMission;
     if (row.tb) return Applies::Accept;
     return Applies::Now;
 }
