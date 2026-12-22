@@ -28,6 +28,7 @@
 #include "present_thread_wait.h"
 #include "engine_present_vk.h"
 #include "present_thread.h"
+#include <string_view>
 #include "gos_crashbundle.h"
 #include "hung_watch.h"
 #include <string>
@@ -70,7 +71,7 @@ static SDL_Window* sdl_of(RenderWindowHandle handle)
 }
 
 // Logs the current SDL error under a caller label; returns false so a failing path can return it directly.
-static bool report_sdl_failure(const char* label)
+static bool report_sdl_failure(std::string_view label)
 {
     MC2_LOG(Render, Error, "{}: {}", label, mc2::fmt::safe(SDL_GetError()));
     return false;
