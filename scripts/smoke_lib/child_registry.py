@@ -25,9 +25,9 @@ from pathlib import Path
 from typing import Callable, List, Optional
 
 try:
-    from .host_os import pid_alive, process_create_time, engine_processes, image_path, _norm
+    from .host_os import pid_alive, process_create_time, engine_processes, image_path, end_process, _norm
 except ImportError:
-    from host_os import pid_alive, process_create_time, engine_processes, image_path, _norm
+    from host_os import pid_alive, process_create_time, engine_processes, image_path, end_process, _norm
 
 def default_registry_dir(root: Path, platform: str = sys.platform) -> Path:
     """Dev checkouts (a .git at the root) keep the machine-wide registry so cross-worktree orphan reaping works;
@@ -67,8 +67,9 @@ def record(pid: int, exe, role: str = "engine", runner_pid: Optional[int] = None
         return
     try:
         REGISTRY_DIR.mkdir(parents=True, exist_ok=True)
+        runner = int(runner_pid if runner_pid is not None else os.getpid())
         rec = {"pid": int(pid), "exe": _norm(Path(str(exe)).resolve()), "role": role,
-               "runner_pid": int(runner_pid if runner_pid is not None else os.getpid()),
+               "runner_pid": runner, "runner_created": process_create_time(runner),
                "create_time": process_create_time(int(pid)), "recorded": time.time(), "lease_holder": lease_holder}
         _record_path(pid).write_text(json.dumps(rec), encoding="utf-8")
     except Exception:
@@ -89,6 +90,17 @@ def forget(pid: int) -> None:
         pass
 
 
+def runner_gone(rec: dict, *, alive: Callable[[int], bool] = pid_alive, created: Callable[[int], Optional[int]] = process_create_time) -> bool:
+    """True only when it is certain that the process which started the game has ended. A pid that lives counts as the runner unless both start times
+    are known and differ (a record from before 12-22 has none)."""
+    pid = int(rec.get("runner_pid", 0))
+    if not alive(pid):
+        return True
+    then = rec.get("runner_created")
+    now = created(pid) if then is not None else None
+    return now is not None and now != then
+
+
 def may_kill(pid: int, *, alive: Callable[[int], bool] = pid_alive,
              created: Callable[[int], Optional[int]] = process_create_time,
              image: Callable[[int], Optional[str]] = image_path,
@@ -97,9 +109,11 @@ def may_kill(pid: int, *, alive: Callable[[int], bool] = pid_alive,
     rec = rec if rec is not None else read_record(pid)
     if rec is None:
         return False, "not started by a harness run (no record)"
+    if rec.get("role") == "user":
+        return False, "started for a person at this PC"
     if not alive(pid):
         return False, "already gone"
-    if alive(int(rec.get("runner_pid", 0))):
+    if not runner_gone(rec, alive=alive, created=created):
         return False, f"its runner (pid {rec.get('runner_pid')}) is still running"
     want_ct = rec.get("create_time")
     if want_ct is None or created(pid) != want_ct:
@@ -111,9 +125,17 @@ def may_kill(pid: int, *, alive: Callable[[int], bool] = pid_alive,
 
 def kill_if_orphan(pid: int, **kw) -> "tuple[bool, str]":
     """Terminate `pid` only when may_kill() allows it. Returns (killed, reason)."""
+    if "pytest" in sys.modules and REGISTRY_DIR == _DEFAULT_DIR:
+        return False, "a test ends no game of the real registry"
     ok, why = may_kill(pid, **kw)
     if not ok:
         return False, why
+    if sys.platform == "win32":      # through one handle: between a check and a kill by number, the number can pass to somebody else's game
+        rec = kw.get("rec") or read_record(pid) or {}
+        if not end_process(pid, rec.get("create_time"), rec.get("exe")):
+            return False, "it ended by itself, or Windows refused"
+        forget(pid)
+        return True, why
     try:
         from .. import proc
     except ImportError:

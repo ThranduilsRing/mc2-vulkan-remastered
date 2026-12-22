@@ -123,6 +123,7 @@ def test_merge_gate_local_rows_pin_the_gate_gpu():
 @pytest.mark.parametrize("image", [None, "mc2.exe", "Mission Editor.exe"])
 def test_owner_game_reserves_only_display_slot(detected_pair, monkeypatch, image):
     monkeypatch.setattr(host_lease, "_refresh_game_affinity", lambda: None)
+    monkeypatch.setattr(host_lease, "_host_engines", lambda: [])            # never look at the games that run on this PC now
     monkeypatch.setattr(host_lease.child_registry, "kill_if_orphan", lambda *a: pytest.fail("touched owner"))
     try:
         host_lease.acquire("lane", wait=False, scan=lambda: [(4242, image)] if image else [], kill_orphans=True)

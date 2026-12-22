@@ -96,7 +96,8 @@ def test_engine_launch_stays_below_normal_priority(monkeypatch, engine, priority
     monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: calls.append(k) or proc)
     flags = subprocess.CREATE_NO_WINDOW | priority
     assert nofocus.spawn(["mc2.exe" if engine else "helper.exe"], creationflags=flags) is proc
-    assert calls[0]["creationflags"] == (subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS if engine else flags)
+    suspended = 0x4   # until it is tied to this process (host_os.end_with_this_process)
+    assert calls[0]["creationflags"] == (subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS | suspended if engine else flags)
     assert (proc in calls) == engine
 
 
@@ -255,10 +256,11 @@ def test_a_live_holder_with_no_engine_for_too_long_is_reclaimed(lease):
     _foreign_holder(lease, os.getppid())
     with pytest.raises(host_lease.HostLeaseBusy):                       # first sighting only stamps
         host_lease.acquire("t", wait=False, scan=lambda: [], log=lambda m: None)
-    side = lease.with_suffix(".idle.json")
-    marks = host_lease._read(side)
-    assert len(marks) == 1                                              # first sighting only stamps the idle start
-    host_lease._write_record(side, {k: time.time() - host_lease.IDLE_RECLAIM_S - 60 for k in marks})
+    for name, now in ((".idle.json", time.time()), (".idle-boot.json", host_lease._boot())):     # the first is what older checkouts read
+        side = lease.with_suffix(name)
+        marks = host_lease._read(side)
+        assert len(marks) == 1 and abs(now - next(iter(marks.values()))) < 60      # first sighting only stamps the idle start
+        host_lease._write_record(side, {k: now - host_lease.IDLE_RECLAIM_S - 60 for k in marks})
     logs = []
     host_lease.acquire("t", wait=False, scan=lambda: [], log=logs.append)
     assert host_lease._read(lease)["pid"] == os.getpid()
@@ -275,7 +277,7 @@ def test_a_merge_holder_has_a_longer_but_bounded_idle_allowance(lease):
         host_lease.acquire("t", wait=False, scan=lambda: [], log=logs.append)
     assert json.loads(lease.read_text())["label"] == "merge-gate-123"
     assert not any("reclaimed" in m for m in logs)
-    host_lease._write_record(side, {f"{os.getppid()}:None": time.time() - host_lease.MERGE_IDLE_TTL_S - 1})
+    host_lease._write_record(lease.with_suffix(".idle-boot.json"), {f"{os.getppid()}:None": host_lease._boot() - host_lease.MERGE_IDLE_TTL_S - 1})
     host_lease.acquire("t", wait=False, scan=lambda: [], log=logs.append)
     assert host_lease._read(lease)["pid"] == os.getpid()
     assert any("reclaimed idle holder merge-gate-123" in m for m in logs)

@@ -120,6 +120,79 @@ def process_create_time(pid: int) -> Optional[int]:
         k32.CloseHandle(h)
 
 
+def boot_clock() -> float:
+    """Seconds this PC has run since it started: the same number in every process, moved neither by a change of the wall clock nor by sleep. Not
+    time.monotonic(): its origin depends on the Python version (3.13 changed it), and two lanes need not run the same one."""
+    if sys.platform == "win32":
+        ticks = ctypes.c_ulonglong()                       # 100 ns
+        _kernel32().QueryUnbiasedInterruptTime(ctypes.byref(ticks))
+        return ticks.value / 1e7
+    return time.clock_gettime(time.CLOCK_MONOTONIC)
+
+
+# ---------------------------------------------------------------- a game ends with its runner
+# WHY: Windows does not end a child with its parent. A runner that was killed left its game playing on the graphics card, and the next run started
+# beside it (launch queue slice 4, 12-22). A job object with KILL_ON_JOB_CLOSE ends what is in it when its last handle goes, and the kernel closes
+# the handles of a process however that process ends. Only a game this process has just created is put in: no other process can end up there.
+CREATE_SUSPENDED = 0x00000004
+_KILL_ON_JOB_CLOSE = 0x00002000
+_JOB_EXTENDED_LIMITS = 9
+_game_job = None          # this process's job; the handle is not inheritable, so no child keeps it open
+
+
+def _make_game_job() -> int:
+    """A job whose members end when this process ends. Raises OSError."""
+    from ctypes import wintypes
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_longlong), ("PerJobUserTimeLimit", ctypes.c_longlong), ("LimitFlags", wintypes.DWORD),
+                    ("MinimumWorkingSetSize", ctypes.c_size_t), ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD), ("SchedulingClass", wintypes.DWORD)]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [("Basic", Basic), ("IoInfo", ctypes.c_ulonglong * 6), ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+    k32 = _kernel32()
+    k32.CreateJobObjectW.argtypes, k32.CreateJobObjectW.restype = [ctypes.c_void_p, wintypes.LPCWSTR], wintypes.HANDLE
+    k32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    job = k32.CreateJobObjectW(None, None)
+    if not job:
+        raise ctypes.WinError(_last_error())
+    limits = Extended()
+    limits.Basic.LimitFlags = _KILL_ON_JOB_CLOSE
+    if not k32.SetInformationJobObject(job, _JOB_EXTENDED_LIMITS, ctypes.byref(limits), ctypes.sizeof(limits)):
+        error = ctypes.WinError(_last_error())
+        k32.CloseHandle(wintypes.HANDLE(job))
+        raise error
+    return job
+
+
+def end_with_this_process(proc: "subprocess.Popen") -> str:
+    """Tie a child this process has just created (CREATE_SUSPENDED: it has not run yet) to the life of this process, then let it run. -> '' or why it
+    is not tied: it runs all the same, and the queue counts it as using the card after its runner's death (host_lease._in_the_way). A job inside the
+    lane's own job is allowed since Windows 8. A child that cannot be started is ended and raises."""
+    global _game_job
+    from ctypes import wintypes
+    k32, why = _kernel32(), ""
+    try:
+        try:
+            _game_job = _game_job or _make_game_job()
+            k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+            if not k32.AssignProcessToJobObject(_game_job, int(proc._handle)):
+                raise ctypes.WinError(_last_error())
+        except OSError as exc:
+            why = str(exc)
+        resume = ctypes.WinDLL("ntdll").NtResumeProcess      # subprocess closes the thread handle ResumeThread would need
+        resume.argtypes, resume.restype = [wintypes.HANDLE], ctypes.c_long
+        status = resume(int(proc._handle))
+        if status < 0:
+            raise OSError(f"the game (pid {proc.pid}) could not be started: NtResumeProcess {status & 0xFFFFFFFF:#x}")
+    except BaseException:
+        proc.kill()
+        raise
+    return why
+
+
 class _PROCESSENTRY32W:
     """Built lazily: ctypes structures are only needed on Windows."""
     _cls = None
@@ -223,6 +296,31 @@ def image_path(pid: int) -> Optional[str]:
         return _norm(buf.value)
     finally:
         k32.CloseHandle(h)
+
+
+def end_process(pid: int, created: Optional[int], image: Optional[str]) -> bool:
+    """End the process `pid` (Windows) when it is still the one that started at `created` from `image`. One handle for the look and the kill: the
+    number cannot pass to another process in between. False: it is another one, it is gone, or Windows refused. Does not wait for its end."""
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)      # an instance of its own: the types below are not for the other callers
+    k32.OpenProcess.argtypes, k32.OpenProcess.restype = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], wintypes.HANDLE
+    k32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    k32.TerminateProcess.argtypes, k32.CloseHandle.argtypes = [wintypes.HANDLE, wintypes.UINT], [wintypes.HANDLE]
+    if not created or not image or pid <= 0:
+        return False
+    handle = k32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION | 0x0001, False, int(pid))      # PROCESS_TERMINATE
+    if not handle:
+        return False
+    try:
+        times = [wintypes.FILETIME() for _ in range(4)]
+        name, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        if not k32.GetProcessTimes(handle, *map(ctypes.byref, times)) or not k32.QueryFullProcessImageNameW(handle, 0, name, ctypes.byref(size)):
+            return False
+        same = (times[0].dwHighDateTime << 32 | times[0].dwLowDateTime) == created and _norm(name.value) == image
+        return bool(same and k32.TerminateProcess(handle, 1))
+    finally:
+        k32.CloseHandle(handle)
 
 
 def _norm(p: str) -> str:

@@ -127,7 +127,7 @@ def launch():
     # unless MC2_HARNESS_ALLOW_FOREGROUND=1, which is the correct outcome:
     # driving the game by synthetic input IS a user-present activity.
     proc = nofocus.spawn([GAME_EXE], cwd=GAME_DIR, creationflags=0x00000008,
-                         offscreen=False)
+                         offscreen=False, ends_with_runner=False)   # this command exits at once; `kill` ends the game
     with open(PID_FILE, "w", encoding="ascii") as fh:
         fh.write(str(proc.pid))
     print("launched")

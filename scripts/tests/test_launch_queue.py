@@ -388,7 +388,7 @@ def gate_takes_it(root=ROOT, **env):
 
 
 def _held_for(lease, seconds):
-    host_lease._write_record(lease, dict(host_lease._read(lease), since=time.time() - seconds))
+    host_lease._write_record(lease, dict(host_lease._read(lease), since=time.time() - seconds, since_boot=host_lease._boot() - seconds))
 
 
 def test_a_tool_whose_card_the_merge_took_is_told_so_and_leaves_the_gates_lease_alone(lease, capsys):
@@ -412,7 +412,7 @@ def test_a_merges_own_row_is_never_broken_as_a_lane(lease, monkeypatch):
     """12-21 23:51: the gate broke the lease of its window's save row (run_smoke merge-standing, cwd mc2-slot02) after 180 s."""
     monkeypatch.setenv("MC2_BOX_MERGE", "1")
     assert _granted()
-    rec = dict(host_lease._read(lease), since=time.time() - 400)
+    rec = dict(host_lease._read(lease), since=time.time() - 400, since_boot=host_lease._boot() - 400)
     assert not host_lease._hog(rec, time.time()) and host_lease._hog(dict(rec, merge=False), time.time())
 
 
@@ -717,9 +717,9 @@ def test_no_tool_ends_as_a_pass_when_the_card_was_taken_from_its_game(lease, tak
 
 def test_a_tool_that_lost_the_card_after_its_game_had_ended_keeps_its_verdict():
     """It still holds the card while it compares pictures, and the merge takes it then: its game played alone."""
-    now = time.time()
-    held, note = {"launched": now - 100}, {"at": now, "why": "x", "game": False}
-    assert not host_lease._beside(held, note)
+    now = host_lease._boot()
+    held, note = {"launched": now - 100}, {**host_lease._stamp("at"), "why": "x", "game": False}
+    assert not host_lease._beside(held, note) and not host_lease._beside(held, {k: note[k] for k in ("at", "game")})     # the note of an older checkout
     assert host_lease._beside(held, dict(note, game=True)) and host_lease._beside(held, dict(note, game=None))
     assert host_lease._beside(held, None)                               # an older checkout leaves no word
     assert host_lease._beside({"launched": now - 1}, note)              # the game was just being started
