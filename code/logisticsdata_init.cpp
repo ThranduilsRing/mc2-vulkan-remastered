@@ -683,11 +683,12 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 	// Serial merge in original buildings.csv order.
 	for (auto& job : mechJobs) {
 		if (job.chassis && !(job.compat && job.chassis->isVehicle())) {
-			// Foot infantry: a light vehicle needs its object fit's marks (a package's chassisdef, else the pak packet or loose fit).
+			// A vehicle's object fit (a package's chassisdef, else the pak packet or loose fit) holds its foot marks and the
+			// IconIndex its in-mission picture uses: storage, purchase and deployment draw that same strip cell.
 			{
 				FitIniFile marks;
 				bool open = false;
-				if (job.chassis->isVehicle() && job.chassis->getMaxWeight() <= 5.f) {
+				if (job.chassis->isVehicle()) {
 					const auto* package = job.chassis->getPackage();
 					if (package && !package->fitPath.empty())
 						open = NO_ERR == marks.open(package->fitPath.c_str());
@@ -698,6 +699,8 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 				}
 				job.chassis->setFoot(open ? LogisticsChassis::readFoot(marks, job.chassis->getMaxWeight(), job.chassis->isVehicle())
 					: mc2::rules::footInfantry(job.chassis->getMaxWeight(), job.chassis->isVehicle(), true, true));
+				if (open)
+					job.chassis->readVehicleCell(marks);
 			}
 			// One object fit per chassis, opened on the first unarmed variant and shared by the rest.
 			FitIniFile fit;

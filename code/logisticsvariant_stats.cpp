@@ -741,6 +741,15 @@ bool LogisticsChassis::readFoot( FitIniFile& file, float tons, bool vehicle )
 	return mc2::rules::footInfantry( tons, vehicle, sensorContact, pathLocks );
 }
 
+void LogisticsChassis::readVehicleCell( FitIniFile& file )
+{
+	long index = 0;
+	if ( file.seekBlock( "General" ) != NO_ERR || file.readIdLong( "IconIndex", index ) != NO_ERR )
+		index = 0;	// GroundVehicle::init's default
+	iconPictureIndex = index;
+	iconSheet = std::string( unit_icons::kVehicleStrip );
+}
+
 void LogisticsVehicle::init( FitIniFile& file )
 {
 	bIsVehicle = true;   // VEHICLE-AUTO-PILOT-1: this chassis is a vehicle/support unit

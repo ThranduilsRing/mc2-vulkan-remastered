@@ -1383,6 +1383,19 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/weapon_supply.inc" CONTENT "${
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/vehicle_salvage.inc" CONTENT "${vehicle_salvage}")
 set_source_files_properties(test_campaign_supply_seam.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 target_sources(mc2_tests PRIVATE test_campaign_supply_seam.cpp)
+# Foot infantry in an old save: kept in the file, never listed, piloted or deployed (verbatim slices; test_foot_infantry_seam.cpp).
+mc2_height_slice(foot_hidden code/logisticsdata_inventory.cpp
+    "bool LogisticsData::footHidden( const LogisticsVariant* pVar )" "\nint LogisticsData::getPurchasableMechs(")
+mc2_height_slice(foot_inventory_view code/logisticsdata_inventory.cpp "\tsnapshot.reserve( inventory.size() );" "\treturn snapshot;")
+mc2_height_slice(foot_load_mech code/logisticsdata_save.cpp "\t\tinventory.push_back( std::move(mech) );" "\t\tif ( pilotKey )")
+mc2_height_slice(foot_load_report code/logisticsdata_save.cpp
+    "\tif ( const auto hidden = std::ranges::count_if( inventory" "\tif ( mc2::inventory_restore::needsNotice( restoreReport ) )")
+mc2_height_slice(foot_save_inventory code/logisticsdata_save.cpp "\tint mechCount = 0;" "\n\tif ( file.writeFailed() ) return BAD_WRITE_ERR;   // a refused")
+foreach(slice foot_hidden foot_inventory_view foot_load_mech foot_load_report foot_save_inventory)
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${slice}.inc" CONTENT "${${slice}}")
+endforeach()
+set_source_files_properties(test_foot_infantry_seam.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+target_sources(mc2_tests PRIVATE test_foot_infantry_seam.cpp)
 
 # Refused campaign loads: compile the actual load/preflight/save decisions against
 # a catalog and campaign double. Keep the harness usable with origin/main sources

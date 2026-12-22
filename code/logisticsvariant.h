@@ -77,6 +77,8 @@ public:
 	void			setFoot( bool foot ) { bFoot = foot; }
 	// footInfantry from an object fit's General block (IsSensorContact, PathLocks); a mech chassis needs only its tons.
 	static bool		readFoot( FitIniFile& file, float tons, bool vehicle );
+	// A vehicle's picture is the mover's: its object fit's General IconIndex, a cell of the vehicle HUD strip (VehicleIcon::init).
+	void			readVehicleCell( FitIniFile& file );
 	// The sheet iconPictureIndex counts cells of (unit_icons::kVehicleStrip or a sheet path); empty: the template's own sheet.
 	const std::string&	getIconSheet() const { return iconSheet; }
 	// BT2018-FIRST-CLASS P7: the package chassis record (regions, mounts, mass budget) when this
