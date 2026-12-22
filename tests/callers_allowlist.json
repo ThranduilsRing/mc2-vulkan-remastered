@@ -454,5 +454,6 @@
   "tools/menu_planet/build_loop.py": "Operator-run provenance of the menu planet loop (usage in its header); no repo caller by design.",
   "tools/menu_planet/cook_loop.py": "Operator-run provenance of the menu planet loop (usage in its header); no repo caller by design.",
   "tools/menu_planet/cook_tail.py": "Operator-run provenance of the menu planet loop (usage in its header); no repo caller by design.",
-  "tools/menu_planet/sheet.py": "Operator-run provenance of the menu planet loop (usage in its header); no repo caller by design."
+  "tools/menu_planet/sheet.py": "Operator-run provenance of the menu planet loop (usage in its header); no repo caller by design.",
+  "tools/mw4_convert/__main__.py": "Operator-run MW4 converter CLI (py -3 -m tools.mw4_convert info|heights|survey <install>); invoked as a module, not a script path. NOT FOR MAIN lane claude/mw4-port."
 }
