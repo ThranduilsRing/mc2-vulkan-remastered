@@ -564,3 +564,65 @@ std::size_t mc2::platform::CacheWarmFile::read(std::span<char> buffer)
     DWORD bytes = 0;
     return ReadFile(handle_, buffer.data(), static_cast<DWORD>(buffer.size()), &bytes, nullptr) ? bytes : 0;
 }
+
+namespace {
+std::wstring FinalPath(HANDLE handle)
+{
+    std::wstring path(512, L'\0');
+    DWORD size = GetFinalPathNameByHandleW(handle, path.data(), static_cast<DWORD>(path.size()), FILE_NAME_NORMALIZED);
+    if (size >= path.size()) {
+        path.resize(size);
+        size = GetFinalPathNameByHandleW(handle, path.data(), static_cast<DWORD>(path.size()), FILE_NAME_NORMALIZED);
+    }
+    path.resize(size < path.size() ? size : 0);
+    return path;
+}
+}
+
+bool mc2::platform::ContainedLogFile::open(const std::filesystem::path& directory, std::string_view name, void (*betweenOpens)())
+{
+    close();
+    // No FILE_SHARE_DELETE, and a data access so the share mode counts: while this handle is open nobody can rename or remove
+    // the folder (or a folder above it).
+    const HANDLE folder = CreateFileW(directory.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (folder == INVALID_HANDLE_VALUE)
+        return false;
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (GetFileInformationByHandle(folder, &info) && (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+        !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        const std::wstring folderPath = FinalPath(folder);
+        const std::wstring leaf = std::filesystem::path(name).wstring();
+        if (betweenOpens) betweenOpens();
+        const HANDLE file = CreateFileW((directory / leaf).c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (file != INVALID_HANDLE_VALUE) {
+            const std::wstring filePath = FinalPath(file);
+            const bool plain = GetFileInformationByHandle(file, &info) &&
+                !(info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) && info.nNumberOfLinks == 1;
+            const bool inside = !folderPath.empty() && filePath.size() == folderPath.size() + 1 + leaf.size() &&
+                filePath.compare(0, folderPath.size(), folderPath) == 0 && filePath[folderPath.size()] == L'\\' &&
+                _wcsicmp(filePath.c_str() + folderPath.size() + 1, leaf.c_str()) == 0;
+            FILE_END_OF_FILE_INFO empty{};
+            if (plain && inside && SetFileInformationByHandle(file, FileEndOfFileInfo, &empty, sizeof(empty)))
+                handle_ = file;
+            else
+                CloseHandle(file);
+        }
+    }
+    CloseHandle(folder);
+    return isOpen();
+}
+
+void mc2::platform::ContainedLogFile::write(std::string_view text)
+{
+    DWORD written = 0;
+    if (handle_ && !WriteFile(handle_, text.data(), static_cast<DWORD>(text.size()), &written, nullptr))
+        close();
+}
+
+void mc2::platform::ContainedLogFile::close()
+{
+    if (handle_) CloseHandle(handle_);
+    handle_ = nullptr;
+}

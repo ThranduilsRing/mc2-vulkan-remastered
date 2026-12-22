@@ -70,4 +70,25 @@ std::string ReadReplaceableFile(const std::filesystem::path& path);
 bool ReplaceNativeFile(const std::filesystem::path& source, const std::filesystem::path& destination);
 bool ReplaceConfigFile(const std::string& source, const std::string& destination);
 const char* WriteStagedFile(const std::filesystem::path& path, std::span<const unsigned char> bytes);
+
+// A log file directory/name that nothing outside directory can be reached through. Nothing is removed or emptied by name: the
+// folder is opened without following a link or junction and held, the file in it without following a link and without
+// truncating, and only a plain file with one link that is inside the held folder is kept and emptied through its handle.
+// A folder swapped between the two opens can at most leave a new empty file; it never reaches the bytes of one that exists.
+// betweenOpens (a test seam) runs after the folder is opened and before the file is.
+class ContainedLogFile {
+public:
+    ContainedLogFile() = default;
+    ~ContainedLogFile() { close(); }
+    ContainedLogFile(const ContainedLogFile&) = delete;
+    ContainedLogFile& operator=(const ContainedLogFile&) = delete;
+    bool open(const std::filesystem::path& directory, std::string_view name, void (*betweenOpens)() = nullptr);
+    bool isOpen() const { return handle_ != nullptr || fd_ >= 0; }
+    // A failed write closes the file: the rest of the log is dropped.
+    void write(std::string_view text);
+    void close();
+private:
+    void* handle_ = nullptr;
+    int fd_ = -1;
+};
 }

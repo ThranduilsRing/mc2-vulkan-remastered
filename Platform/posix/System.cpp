@@ -437,3 +437,40 @@ mc2::platform::CacheWarmFile::CacheWarmFile(const char*) {}
 mc2::platform::CacheWarmFile::~CacheWarmFile() = default;
 std::uint64_t mc2::platform::CacheWarmFile::size() const { return 0; }
 std::size_t mc2::platform::CacheWarmFile::read(std::span<char>) { return 0; }
+
+bool mc2::platform::ContainedLogFile::open(const std::filesystem::path& directory, std::string_view name, void (*betweenOpens)())
+{
+    close();
+    const int folder = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (folder < 0)
+        return false;
+    if (betweenOpens) betweenOpens();
+    // Relative to the held folder, never following a link, never truncating on open. O_NONBLOCK, O_NOCTTY: a FIFO or device in
+    // the name must not hang the open or become a terminal; fstat refuses it.
+    const std::string leaf(name);
+    const int file = ::openat(folder, leaf.c_str(), O_WRONLY | O_CREAT | O_NOFOLLOW | O_NOCTTY | O_CLOEXEC | O_NONBLOCK, 0644);
+    ::close(folder);
+    struct stat info {};
+    if (file >= 0 && ::fstat(file, &info) == 0 && S_ISREG(info.st_mode) && info.st_nlink == 1 && ::ftruncate(file, 0) == 0)
+        fd_ = file;
+    else if (file >= 0)
+        ::close(file);
+    return isOpen();
+}
+
+void mc2::platform::ContainedLogFile::write(std::string_view text)
+{
+    while (fd_ >= 0 && !text.empty()) {
+        const ssize_t written = ::write(fd_, text.data(), text.size());
+        if (written <= 0)
+            close();
+        else
+            text.remove_prefix(static_cast<std::size_t>(written));
+    }
+}
+
+void mc2::platform::ContainedLogFile::close()
+{
+    if (fd_ >= 0) ::close(fd_);
+    fd_ = -1;
+}
