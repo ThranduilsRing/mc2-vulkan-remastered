@@ -16,7 +16,8 @@ Never wrap a whole battery, a build or an analysis in a batch; each launcher tak
 MC2_HOST_CORES_PER_SLOT selects physical cores per slot (default 2).
 Slot count has ONE source for every worktree: 3 while the owner cores 0-1 waiver file (WAIVER_PATH, holds an expiry epoch)
 is live, otherwise 2. MC2_HOST_GAME_SLOTS is honoured only under a private test/farm lease file. Cores 0..1 stay reserved.
-Queue order: merge-gate stages (MC2_IN_GATE=1) and exclusive holds go ahead of pass/fail runs; FIFO within a class.
+Queue order: merge-gate stages (MC2_IN_GATE=1), merge_run's own rows (MC2_BOX_MERGE=1) and exclusive holds go ahead of pass/fail runs; FIFO
+within a class. A lane that holds the lease, plain or batch, gives it to a waiting merge row between two of its runs (ensure_held).
 While a full gate runs (gate window marker, see open_gate_window) pass/fail runs also wait out the gaps between its stages.
 MC2_HOST_LEASE_EXCLUSIVE=1 reserves every slot. Batch hold/release keeps a reservation
 across a serial chain. Dead holders and tickets recover automatically. Private paths
@@ -1129,14 +1130,15 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
     last_report = -REPORT_EVERY_S
     # Merge-gate stages and exclusive holds queue ahead of pass/fail runs; an exclusive at the head admits nobody behind it.
     # A gate row outranks an exclusive lane lease (12-20: merge-1220-035455 waited behind a perf baseline and was killed as a HANG).
-    priority = 0 if os.environ.get("MC2_IN_GATE") == "1" else 0.5 if exclusive else 1
+    # A merge row outside the gate (GUARD batch-yield 12-21) comes next: ahead of every lane, but like a lane it waits out the gate's own window.
+    priority = 0 if _in_gate() else 0.25 if _merge_row() else 0.5 if exclusive else 1
     res_pid = (timing_reservation() or {}).get("pid")
     if res_pid and (res_pid == os.getpid() or res_pid in _ancestor_pids()):
         priority = -1          # the timing run that posted the reservation (or its batch holder / launcher child) goes first;
         #                        12-17: the gate's batch holder child queued at 0 behind a lane ticket that waited on that reservation
     res_logged = False
     ticket = {"pid": os.getpid(), "created": child_registry.process_create_time(os.getpid()), "exclusive": exclusive,
-              "priority": priority, "label": label, "argv": sys.argv[:3], "cwd": os.getcwd(), "gate": _in_gate()}
+              "priority": priority, "label": label, "argv": sys.argv[:3], "cwd": os.getcwd(), "gate": _merge_row()}
     granted = False
     try:
         while True:
@@ -1188,7 +1190,7 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
                 legacy = any("slot" not in rec for _, rec in live) or (lease_path().exists() and _read(lease_path()) is None)
                 reservation = reserved_by_other()
                 unleased = unleased_lane_engines([r for _, r in live]) if exclusive and queue[0] == ticket and not live and not reservation else []
-                eligible = queue[0] == ticket and not reservation and not unleased and not (foreign and (not pc_adapter or exclusive)) and not legacy and not (priority == 1 and gate_window_blocks()) and (not live if exclusive else
+                eligible = queue[0] == ticket and not reservation and not unleased and not (foreign and (not pc_adapter or exclusive)) and not legacy and not (priority in (0.25, 1) and gate_window_blocks()) and (not live if exclusive else
                             bool(free) and not any(r.get("exclusive") for _, r in live))
                 if eligible:
                     allocated = []
@@ -1285,6 +1287,32 @@ def _in_gate() -> bool:
     return os.environ.get("MC2_IN_GATE") == "1"
 
 
+def _merge_row() -> bool:
+    """A merge_gate stage, or a row merge_run starts beside the gate (its save row; MC2_BOX_MERGE=1 in every row child). Until 12-21 only the
+    first counted as a waiting gate, so no lane ever yielded to the save row."""
+    return _in_gate() or os.environ.get("MC2_BOX_MERGE") == "1"
+
+
+def _yield_batch(label: str, log: Callable[[str], None] = _log_default) -> None:
+    """GUARD batch-yield 12-21 (owner's order: the merge has first call on the game lease): a lane's batch hands the lease to a waiting merge row
+    between two of its runs, then queues for the same batch again; the wait does not use up the batch's time. A run is never interrupted: with
+    another engine of the batch still running, the batch yields at a later launch. A pending timing reservation keeps its batch (the gate waits
+    for that by design), and so does a process holding a deploy folder (LOCK ORDER)."""
+    rec = next((r for _, r in _records() if _batch_member(r) and _holder_alive(r)), None)
+    waiting = gate_waiting() if rec else None
+    if not waiting or timing_reservation() or _folders_held_here():
+        return
+    engines = engine_inventory()
+    if ENUM_FAILED in engines or any(_managed_engine(pid, [rec]) for pid, _ in engines):
+        return
+    tag, left = rec["batch"], float(rec.get("expires") or 0) - time.time()
+    log(f"[host-lease] {label}: batch {tag} yields the lease to the waiting merge row ({waiting.get('label')} pid {waiting.get('pid')}); queueing again")
+    release_batch(tag)
+    if left >= 1:   # else the batch was over anyway: this launch queues for itself
+        hold(tag, ttl_s=left, timeout_s=MERGE_BATCH_MAX_S + DEFAULT_TIMEOUT_S, exclusive=bool(rec.get("exclusive")),
+             owner_pid=int(rec.get("owner_pid") or 0), log=log)
+
+
 def gate_waiting() -> Optional[dict]:
     """A live merge-gate ticket queued for a slot (GUARD lease-hog), else None."""
     path = lease_path().with_suffix(".queue.json")
@@ -1294,12 +1322,14 @@ def gate_waiting() -> Optional[dict]:
 
 def ensure_held(label: str, log: Callable[[str], None] = _log_default) -> None:
     """Hold the lease before an engine launch (re-entrant). A lane that already holds a plain lease while a merge gate waits gives it back
-    first and queues again (GUARD lease-hog: merges have priority; the run it just finished was its current capture)."""
-    if not _in_gate() and any(r and r.get("pid") == os.getpid() and not r.get("batch") and not r.get("exclusive") for _, r in _records()):
+    first and queues again (GUARD lease-hog: merges have priority; the run it just finished was its current capture); so does a batch member."""
+    if not _merge_row() and any(r and r.get("pid") == os.getpid() and not r.get("batch") and not r.get("exclusive") for _, r in _records()):
         waiting = gate_waiting()
         if waiting and not _folders_held_here():   # LOCK ORDER: a folder-lease holder never re-queues for a slot; the gate's hog break covers it
             log(f"[host-lease] {label}: yielding the lease to the waiting merge gate ({waiting.get('label')} pid {waiting.get('pid')}); queueing again")
             release()
+    elif not _merge_row():
+        _yield_batch(label, log)
     held = holds()
     acquire(label, log=log)
     if held or not holds():   # a grant made just now scanned the host; a lease taken earlier, or a batch parent's, did not look again
