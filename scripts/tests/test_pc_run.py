@@ -663,7 +663,7 @@ def test_prep_valsum_fails_when_a_capture_exits_nonzero(tmp_path, monkeypatch):
     assert pc_run.prep_valsum(c, Log(), 60) == 0
 
 
-# ---- a lane's checks side by side (12-22)
+# ---- a lane's checks side by side, and its games as one group (12-22)
 
 def test_a_lanes_unit_row_runs_beside_its_contracts_row(tmp_path, monkeypatch):
     """12-22 10:32: lint 21, contracts 27, unit 20 min one after the other, 12 of unit's 20 in the line for compile places."""
@@ -681,3 +681,134 @@ def test_a_lanes_unit_row_runs_beside_its_contracts_row(tmp_path, monkeypatch):
     assert pc_run.run_rows(["lint", "contracts", "unit"], repo) == 0
     rows, = (tmp_path / "proofs").rglob("rows.tsv")
     assert rows.read_text() == "lint\t0\ncontracts\t0\nunit\t0\n"          # the rows keep their order in the hand-in
+
+
+@pytest.fixture
+def games(tmp_path, monkeypatch):
+    """run_rows() with a card that only writes down what happens to it: events = hold / release / check / <harness>[@tag]."""
+    import types
+    repo, _ = _reuse_repo(tmp_path, monkeypatch)
+    for k in ("MC2_IN_GATE", "MC2_BOX_MERGE"):
+        monkeypatch.delenv(k, raising=False)
+    g = types.SimpleNamespace(events=[], held=None, age=0.0, owner=[], check_rc=0, busy=False, options="a", enforced=0,
+                              run=lambda *rows, **kw: pc_run.run_rows(list(rows), repo, install=tmp_path / "installs" / "x", **kw))
+
+    def hold(tag, **kw):
+        if g.busy:
+            raise pc_run.host_lease.HostLeaseBusy("held by pid 7")
+        g.events.append("hold")
+        g.held = tag
+
+    def release(tag):
+        g.events.append("release")
+        g.held = None
+
+    def fake(spec, ctx, log, timeout):
+        if "--check-only" in spec["argv"]:
+            g.events.append("check")
+            return g.check_rc
+        env = spec.get("env") or {}
+        assert env.get(pc_run.host_lease.BATCH_ENV) == g.held              # a game knows the hold it runs under, and no other
+        g.events.append(Path(spec["argv"][1]).stem + ("@card" if g.held else ""))
+        return 0
+
+    def enforce(*a):
+        g.enforced += 1
+    monkeypatch.setattr(pc_run, "run_cmd", fake)
+    monkeypatch.setattr(pc_run, "ensure_built", lambda *a, **k: 0)
+    monkeypatch.setattr(pc_run, "owner_game_reason", lambda: g.owner.pop(0) if g.owner else "")
+    monkeypatch.setattr(pc_run, "OWNER_POLL_S", 0.01)
+    monkeypatch.setattr(pc_run.deploy_coherence_gate, "enforce", enforce)
+    monkeypatch.setattr(pc_run.host_lease, "hold", hold)
+    monkeypatch.setattr(pc_run.host_lease, "release_batch", release)
+    monkeypatch.setattr(pc_run.host_lease, "_records", lambda: [("p", {"batch": g.held, "since": __import__("time").time() - g.age})] if g.held else [])
+    monkeypatch.setattr(pc_run.install_seal, "take", lambda *a: {"marker": None, "hashes": {"options.cfg": g.options}, "files": {}})
+    return g
+
+
+def test_games_that_follow_each_other_ask_for_the_card_once_and_after_the_install_checks(games):
+    assert games.run("smoke-lite", "screen:main_menu", "mission-load:mc2_01", "determinism:mc2_10") == 0
+    assert games.events == ["check", "hold", "run_smoke@card", "screen_shot@card", "run_smoke@card", "release", "sim_determinism"]
+    assert games.enforced == 1                                              # the same install is not read again while the card stands still
+
+
+def test_one_game_alone_and_a_merges_games_take_no_group(games, monkeypatch):
+    assert games.run("smoke-lite", "determinism:mc2_10") == 0
+    assert games.events == ["run_smoke", "sim_determinism"]
+    games.events.clear()
+    monkeypatch.setenv("MC2_BOX_MERGE", "1")
+    assert games.run("smoke-lite", "screen:main_menu", fresh=True) == 0
+    assert games.events == ["run_smoke", "screen_shot"]
+
+
+def test_a_group_goes_back_into_the_line_after_two_minutes(games):
+    games.age = pc_run.GROUP_START_S + 1
+    assert games.run("smoke-lite", "screen:a", "screen:b") == 0
+    assert games.events == ["check", "hold", "run_smoke@card", "release", "check", "hold", "screen_shot@card", "release", "screen_shot"]
+
+
+def test_the_owners_game_gets_the_card_at_once(games):
+    games.owner = ["", "owner game running", ""]
+    assert games.run("smoke-lite", "screen:a", "screen:b") == 0
+    assert games.events[:4] == ["check", "hold", "run_smoke@card", "release"] and games.events.count("hold") == 2 and games.held is None
+
+
+def test_a_hold_that_ended_by_itself_is_asked_for_again(games, monkeypatch):
+    real = pc_run.run_cmd
+
+    def loses_it(spec, *a):
+        rc = real(spec, *a)
+        if spec["argv"][-1] != "--check-only" and len(games.events) == 3:
+            games.held = None                                               # idle limit, or killed
+        return rc
+    monkeypatch.setattr(pc_run, "run_cmd", loses_it)
+    assert games.run("smoke-lite", "screen:a", "screen:b") == 0
+    assert games.events == ["check", "hold", "run_smoke@card", "check", "hold", "screen_shot@card", "screen_shot@card", "release"]
+
+
+def test_a_refused_install_never_gets_the_card_and_each_row_says_so_itself(games):
+    games.check_rc = 2
+    assert games.run("smoke-lite", "screen:a") == 0
+    assert games.events == ["check", "run_smoke", "screen_shot"]
+
+
+def test_a_card_that_was_not_to_be_had_is_a_lock_timeout_and_no_game_runs(games):
+    games.busy = True
+    assert games.run("smoke-lite", "screen:a", lock_wait=1) == pc_run.RC_LOCK_TIMEOUT
+    assert "run_smoke" not in games.events                                  # the last row asks for itself, as a single game does
+
+
+def test_a_list_that_must_fail_is_refused_before_the_build(games, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(pc_run, "ensure_built", lambda *a, **k: pytest.fail("built"))
+    mark = tmp_path / "mark.json"
+    mark.write_text("{}")
+    assert games.run("smoke-lite", "nonsense", "capture:mc2_01:gone", f"capture:mc2_01:{mark}:MC2_NO_SUCH_SETTING=0") == pc_run.RC_UNSUPPORTED
+    out = capsys.readouterr().out
+    assert "row nonsense" in out and "no bookmark file" in out and "gone.json" in out and "reads the setting MC2_NO_SUCH_SETTING" in out
+    assert games.events == []
+
+
+def test_a_green_game_is_reused_only_on_the_same_install_and_a_timing_never(games, capsys):
+    rows = ("smoke-lite", "perf:battle-day+off:MC2_X=0")
+    assert games.run(*rows) == 0 and games.run(*rows) == 0
+    assert games.events == ["run_smoke", "profile_4k", "profile_4k"]
+    assert "row=smoke-lite reused PASS receipt" in capsys.readouterr().out
+    games.options = "b"                                                     # same commit, same exe, other settings
+    assert games.run("smoke-lite") == 0 and games.events[-1] == "run_smoke"
+    argv = pc_run.plan(rows[1], pc_run.Ctx(Path("r"), Path("i"), Path("o"), 4)).cmds[0]["argv"]
+    assert argv[argv.index("--scenes") + 1] == "battle-day" and argv[argv.index("--arm") + 1] == "off:MC2_X=0"
+
+
+def test_a_job_runs_the_same_rows_detached_and_prints_the_verdict(tmp_path, monkeypatch, capsys):
+    import detached_job
+    log = tmp_path / "j.log"
+    log.write_text("[pc_run] repo=old\n[pc_run] verdict=FAIL rows=9\n[pc_run] repo=r sha=1\nnoise\n[pc_run] row=unit rc=0 secs=9\n[pc_run] verdict=PASS rows=1\n")
+    seen, running = [], []
+    monkeypatch.setattr(detached_job, "status", lambda name: running[0] if running else None)
+    monkeypatch.setattr(detached_job, "run", lambda cmd, name=None: seen.append((cmd, name)) or (0, 9, {"log": str(log)}))
+    assert pc_run.main(["--job", "s05-games", "--fresh", "--", "unit"]) == 0
+    assert seen[0][1] == "s05-games" and seen[0][0][2:] == ["--fresh", "--", "unit"]
+    out = capsys.readouterr().out
+    assert "verdict=PASS" in out and "row=unit rc=0" in out and "verdict=FAIL" not in out and "noise" not in out
+    running.append({"state": "running", "cmd": ["py", "pc_run.py", "--", "lint"]})   # the name is taken by other rows: their result is not ours
+    assert pc_run.main(["--job", "s05-games", "--", "unit"]) == 2 and len(seen) == 1

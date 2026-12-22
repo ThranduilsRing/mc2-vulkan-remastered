@@ -38,6 +38,8 @@ def lease(tmp_path, monkeypatch):
     monkeypatch.setenv("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json"))
     monkeypatch.delenv(host_lease.BATCH_ENV, raising=False)
     monkeypatch.setattr(host_lease, "_registered", False)
+    monkeypatch.setenv("MC2_HOST_LEASE_FOLLOW_S", "0")   # else the holders ask the live PC, and every lane batch here waits 100 s while a real merge runs
+    monkeypatch.setattr(host_lease, "FOLLOW_S", 0.0)
     yield tmp_path
     for _, rec in host_lease._records():
         if rec and rec.get("batch"):

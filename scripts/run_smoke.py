@@ -1016,6 +1016,17 @@ RC_VOID = 8   # the install changed during the run, or the card was taken from i
 FOLDER_GRACE_S = 10.0   # a run that has the card waits this long for its install folder (the run before it writes its report), then gives the card back
 
 
+def _check_key(args, stamp) -> str | None:
+    """None = this check is not shared with other runs. HEAD and the switches the checks read are part of the key."""
+    if not os.environ.get(_install_seal.CHECKED_ENV):
+        return None
+    head = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True)
+    menus = bool(args.menu_canary or args.play_campaign or args.menu_shot or args.via_menu)
+    return None if head.returncode else _install_seal.check_key(
+        stamp, str(Path(args.exe).resolve()), head.stdout.strip(), args.verify_preflight, args.strict, args.guard, args.guard_fatal,
+        args.skip_preflight_cache, menus, os.environ.get("MC2_SMOKE_REQUIRE_FRESH"), os.environ.get("MC2_ALLOW_INCOHERENT_DEPLOY"))
+
+
 def _check_before_queue(args, deploy_lease) -> dict | None:
     """Check the install before joining the line, with no lock and no card held -> the stamp the checks hold for.
 
@@ -1030,6 +1041,12 @@ def _check_before_queue(args, deploy_lease) -> dict | None:
     if before is None or before["marker"] is not None:
         print("[launch-queue] a deploy is running or the install cannot be read; it is checked under the card", file=sys.stderr, flush=True)
         return None
+    key = _check_key(args, before)
+    first = _install_seal.recall_check(key)
+    if first:
+        print(f"[launch-queue] the install passed these checks at {first['at']} (pid {first['pid']}, stamp {_install_seal.seal_id(before)}) and has not "
+              "changed; not checked twice", file=sys.stderr, flush=True)
+        return before
     busy = deploy_lease is not None and deploy_lease.held_by_other(str(install))
     try:
         _report_asset_parity(args)
@@ -1043,6 +1060,8 @@ def _check_before_queue(args, deploy_lease) -> dict | None:
             return None
         print(f"[launch-queue] REFUSED before joining the line (exit {exc.code}): the lines above name the reason and the fix", file=sys.stderr, flush=True)
         raise
+    if key and _install_seal.same(before, _install_seal.take(install, exe_name)):
+        _install_seal.remember_check(key)
     return before
 
 
@@ -1213,6 +1232,8 @@ def main():
                          "debug_state/latest_render_state.json; exits non-zero if "
                          "counter is 0). Repeatable. Known gates: "
                          "MC2_FRAMEGRAPH_DRYRUN.")
+    ap.add_argument("--check-only", action="store_true",
+                    help="run the install checks of --exe and exit: 0 passed, else the run would be refused or checked under the card. No card, no game")
     ap.add_argument("--skip-preflight-cache", action="store_true",
                     help="SMOKE-LATENCY-WINS-1: skip the preflight result "
                          "cache and always re-run the coherence/BOM checks "
@@ -1434,6 +1455,8 @@ def main():
             tool="run_smoke", lane=ROOT.name, install=str(Path(args.exe).resolve().parent).replace("\\", "/") if args.exe else None,
             sha=(_fp_reference or {}).get("sha"), exe_sha=getattr(_exe_verdict, "src_commit", None), log=str(ARTIFACT_ROOT))
 
+    if args.check_only:   # pc_run asks before it takes the card for a list of games
+        sys.exit(0 if _check_before_queue(args, _deploy_lease if _lease_available else None) is not None else 1)
     if _queue_on:
         if args.deploy and _lease_available and not args.no_lease:
             args.exe = str((Path(dict(_deploy_lease.DEPLOY_FOLDERS)[args.deploy]) / "mc2.exe").resolve())

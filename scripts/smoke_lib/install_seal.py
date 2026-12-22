@@ -151,6 +151,33 @@ def seal_id(seal: Optional[dict]) -> Optional[str]:
     return hashlib.sha256(json.dumps(seal, sort_keys=True).encode("utf-8")).hexdigest()[:16] if seal else None
 
 
+# One check for a list of runs (tools/pc_run.py, 12-22): the checks take 23 s at the median and 71 s at the 90th percentile per run [launch-history], and
+# in a list of games on one install every run repeated them.
+CHECKED_ENV = "MC2_CHECKED_INSTALL"   # a file the list's owner names; the first run whose checks pass writes there what they hold for
+
+
+def check_key(seal: dict, *others) -> str:
+    """Name of everything a verdict of the install checks depends on: the stamp and what the caller adds (HEAD, switches)."""
+    return hashlib.sha256(json.dumps([seal, *others], sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def recall_check(key: Optional[str]) -> Optional[dict]:
+    """The earlier passed check with the same key, or None."""
+    try:
+        first = json.loads(Path(os.environ[CHECKED_ENV]).read_text(encoding="utf-8"))
+        return first if key and first["key"] == key else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def remember_check(key: Optional[str]) -> None:
+    if key and os.environ.get(CHECKED_ENV):
+        try:
+            Path(os.environ[CHECKED_ENV]).write_text(json.dumps({"key": key, "pid": os.getpid(), "at": time.strftime("%H:%M:%S")}), encoding="utf-8")
+        except OSError:   # the next run checks for itself
+            pass
+
+
 def disk_refusal(folders: Iterable, floor: int = DISK_FLOOR, usage=shutil.disk_usage) -> str:
     """'' or why no run may start: a drive a run writes to is nearly full. An unreadable drive passes (the run itself then says what is wrong).
     The words "not enough space on the disk" are what merge_gate.INFRA_RE reads as the environment's fault, never a branch's."""
