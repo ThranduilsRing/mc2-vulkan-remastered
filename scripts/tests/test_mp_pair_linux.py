@@ -17,6 +17,15 @@ import run_mp_pair_linux as pair
 
 POPEN_CLASS = subprocess.Popen
 
+
+@pytest.fixture(autouse=True)
+def synthetic_stock_manifest(request, monkeypatch):
+    """The synthetic .fit counts as the stock file of every mission, except in tests marked real_manifest."""
+    if request.node.get_closest_marker("real_manifest") is None:
+        import hashlib
+        monkeypatch.setattr(pair, "stock_fit_md5", lambda mission: hashlib.md5(SYNTH_FIT.replace("\n", os.linesep).encode("utf-8")).hexdigest())
+
+
 def options(tmp_path, **changes):
     # Reserve an OS-selected adjacent pair while checking both endpoints. Never
     # borrow the fixed game relay ports, including during concurrent pytest runs.
@@ -958,54 +967,75 @@ def test_roster_follows_part_number_order_not_mate_order():
     assert "0 0 move 50.000 60.000" in host and "0 1 move 1040.000 1040.000" in client
 
 
-def refused_fit(mutate):
-    """SYNTH_FIT with Part2 made a player part (Team 0, Commander 0, in the group) and then changed by mutate."""
-    fit = SYNTH_FIT.replace("[Part2]\nul ObjectNumber = 45\nl Exists = 1\nc TeamID = 1\nc CommanderID = 1",
-                            "[Part2]\nul ObjectNumber = 45\nl Exists = 1\nc TeamID = 0\nc CommanderID = 0")
-    return mutate(fit.replace("Mates = 1,0,0", "Mates = 1,2,0"))
+def altered(fit):
+    """SYNTH_FIT with Part2 made a player part (Team 0, Commander 0, in the group)."""
+    fit = fit.replace("[Part2]\nul ObjectNumber = 45\nl Exists = 1\nc TeamID = 1\nc CommanderID = 1",
+                      "[Part2]\nul ObjectNumber = 45\nl Exists = 1\nc TeamID = 0\nc CommanderID = 0")
+    return fit.replace("Mates = 1,0,0", "Mates = 1,2,0")
 
 
-def exists_zero(fit):
-    return fit.replace("[Part2]\nul ObjectNumber = 45\nl Exists = 1", "[Part2]\nul ObjectNumber = 45\nl Exists = 0")
-
-
-@pytest.mark.parametrize("mutate,reason", [
-    (lambda f: f.replace("[Part2]\nul ObjectNumber = 45", '[Part2]\nst ObjectProfile = "customv"\nul ObjectNumber = 328'),
-     "ObjectNumber 328 (profile 'customv')"),
-    (exists_zero, "Exists = 0"),
-    (lambda f: f.replace("[Part2]\nul ObjectNumber = 45\nl Exists = 1\nc TeamID = 0\nc CommanderID = 0",
-                         "[Part2]\nul ObjectNumber = 45\nl Exists = 1\nc TeamID = 0\nc CommanderID = 2"), "CommanderID = 2"),
-    (lambda f: f.replace("Mates = 1,2,0", "Mates = 1,0,0"), "in no Commander0Group"),
-], ids=["vehicle-number", "exists-0", "commander-id", "no-group"])
-def test_roster_refuses_what_it_cannot_prove(mutate, reason):
-    with pytest.raises(pair.RosterNotProvable, match="mc2_77: part 2: .*" + re.escape(reason)):
-        pair.mission_roster(pair.mission_model(refused_fit(mutate)), "mc2_77")
-
-
-def test_single_mission_run_with_unprovable_roster_exits_2_before_any_game(tmp_path, monkeypatch, capsys):
-    fit = tmp_path / "m.fit"
-    fit.write_text(refused_fit(exists_zero), encoding="utf-8")
-    monkeypatch.setattr(pair, "run_pair", lambda args: pytest.fail("a game was started"))
-    assert pair.main(["--install", ".", "--out", str(tmp_path / "o"), "--mission", "mc2_05", "--mission-fit", str(fit)]) == 2
-    assert "RosterNotProvable: mc2_05: part 2: Exists = 0" in capsys.readouterr().err
-
-
-def test_sweep_writes_unprovable_mission_as_not_run_with_reason(tmp_path, monkeypatch):
-    fit = tmp_path / "m.fit"
-    fit.write_text(refused_fit(exists_zero), encoding="utf-8")
-    monkeypatch.setattr(pair, "run_pair", lambda args: pytest.fail("a game was started"))
-    rows = pair.run_sweep(options(tmp_path, sweep=True, sweep_seconds=180, mission_fit=fit))
-    assert {r["result"] for r in rows} == {"NOT RUN"} and "RosterNotProvable: mc2_01: part 2: Exists = 0" in rows[0]["first_error"]
-
-
-@pytest.mark.skipif(_STOCK is None, reason="verified stock mission tree absent")
-def test_all_24_stock_missions_have_a_provable_roster():
+def stock_tree_or_skip():
     stock = stock_missions.stock_missions_dir_or_none([f"mc2_{n:02d}" for n in range(1, 25)])
     if stock is None:
         pytest.skip("verified stock mission tree absent")
+    return stock
+
+
+def test_one_changed_byte_is_refused_in_a_single_run_before_any_game(tmp_path, monkeypatch, capsys):
+    fit = tmp_path / "m.fit"
+    fit.write_text(SYNTH_FIT.replace("PositionX = 10.0", "PositionX = 11.0"), encoding="utf-8")
+    monkeypatch.setattr(pair, "run_pair", lambda args: pytest.fail("a game was started"))
+    assert pair.main(["--install", ".", "--out", str(tmp_path / "o"), "--mission", "mc2_05", "--mission-fit", str(fit)]) == 2
+    assert "RosterNotProvable: mc2_05: not the stock mission file" in capsys.readouterr().err
+
+
+def test_one_changed_byte_is_a_not_run_row_in_a_sweep(tmp_path, monkeypatch):
+    fit = tmp_path / "m.fit"
+    fit.write_text(SYNTH_FIT + " ", encoding="utf-8")
+    monkeypatch.setattr(pair, "run_pair", lambda args: pytest.fail("a game was started"))
+    rows = pair.run_sweep(options(tmp_path, sweep=True, sweep_seconds=180, mission_fit=fit))
+    assert {r["result"] for r in rows} == {"NOT RUN"} and "RosterNotProvable: mc2_01: not the stock mission file" in rows[0]["first_error"]
+
+
+def test_alternate_part_example_is_refused_by_the_fingerprint(tmp_path, monkeypatch):
+    fit = tmp_path / "m.fit"
+    fit.write_text(altered(SYNTH_FIT).replace("[Part2]\n", "[Part2]\nl NumAlternatives = 1\n", 1), encoding="utf-8")
+    monkeypatch.setattr(pair, "run_pair", lambda args: pytest.fail("a game was started"))
+    assert pair.main(["--install", ".", "--out", str(tmp_path / "o"), "--mission", "mc2_05", "--mission-fit", str(fit)]) == 2
+
+
+@pytest.mark.real_manifest
+def test_install_with_an_altered_loose_fit_is_refused_although_the_stock_tree_is_fine(tmp_path):
+    stock = stock_tree_or_skip()
+    (tmp_path / "data" / "missions").mkdir(parents=True)
+    (tmp_path / "data" / "missions" / "mc2_01.fit").write_bytes((stock / "mc2_01.fit").read_bytes() + b"\n")
+    with pytest.raises(pair.RosterNotProvable, match="not the stock mission file"):
+        pair.mission_fit_text("mc2_01", stock / "mc2_01.fit", tmp_path, stock_only=True)
+    with pytest.raises(pair.RosterNotProvable):
+        pair.peer_orders(options(tmp_path, mission="mc2_01", mission_fit=stock / "mc2_01.fit"), 0)
+
+
+@pytest.mark.real_manifest
+def test_all_24_stock_missions_are_accepted(tmp_path):
+    stock = stock_tree_or_skip()
     for n in range(1, 25):
         name = f"mc2_{n:02d}"
-        assert pair.mission_roster(pair.mission_model((stock / f"{name}.fit").read_text(encoding="utf-8", errors="replace")), name)
+        text = pair.mission_fit_text(name, stock / f"{name}.fit", tmp_path, stock_only=True)
+        assert pair.mission_roster(pair.mission_model(text))
+        assert pair.unit_split(name, stock / f"{name}.fit", tmp_path)
+
+
+@pytest.mark.parametrize("argv,refused", [(["--lobby", "--mission", "mc2_02"], True), (["--lobby", "--sweep"], True),
+                                          (["--lobby", "--mission", "mc2_01"], False), (["--lobby"], False)])
+def test_lobby_only_with_mc2_01(tmp_path, monkeypatch, argv, refused):
+    monkeypatch.setattr(pair, "run_pair", lambda args: dict(result="PASS"))
+    monkeypatch.setattr(pair, "peer_orders", lambda args, slot: "")
+    call = lambda: pair.main(["--install", str(tmp_path), "--out", str(tmp_path / "o"), "--render", "both", *argv])
+    if refused:
+        with pytest.raises(SystemExit, match="--lobby always starts mc2_01"):
+            call()
+    else:
+        assert call() == 0
 
 
 def test_game_error_is_the_first_stop_line_and_shows_in_the_table(tmp_path):
