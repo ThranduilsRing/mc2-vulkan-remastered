@@ -371,6 +371,52 @@ TEST_CASE("WaterRocks/a piece inside a larger one of the same prop is dropped, o
     CHECK(c[0].radius == 20); CHECK(c[1].radius == 20); CHECK(c[2].x == 40);
 }
 
+TEST_CASE("WaterRocks/the next map's geometry at the same address and size is measured again") {
+    using namespace mc2::waterrocks;
+    struct Packet { uint32_t firstIndex, indexCount, baseVertex; };
+    // Two maps in ONE block: map 1 has the type's box in vertices 0..23, map 2 the same number of bytes with the type in vertices 24..47.
+    std::vector<std::array<float, 3>> v1, v2, other;
+    std::vector<uint32_t> i1, i2, skip;
+    addBox(v1, i1, 0, 0, 5, -5, 5); addBox(v1, i1, 0, 0, 5, -5, 5);
+    addBox(other, skip, 0, 0, 5, -5, 5);
+    addBox(v2, i2, 0, 0, 5, -5, 5); addBox(v2, i2, 40, 0, 9, -7, 7);
+    std::vector<std::array<float, 3>> block = v1;
+    const void* const address = block.data();
+    const PropMesh mesh{std::as_bytes(std::span(block)), sizeof(block[0]), i1};   // i1 and i2 hold the same indices
+    REQUIRE(i1 == i2);
+    const std::vector<Packet> map1 = {{0, 36, 0}}, map2 = {{36, 36, 0}};
+    const auto place = [](const std::array<float, 3>& p) { return p; };
+    std::vector<uint32_t> slot, triangles;
+    std::vector<std::array<float, 3>> positions;
+
+    TypeBoxes boxes;
+    CHECK(boxes.begin(1, 1));
+    CHECK_FALSE(boxes.begin(1, 1));   // the same geometry: nothing to measure again
+    const TypeBox first = boxes.of(mesh, std::span<const Packet>(map1), 0);
+    CHECK(first.lastVertex == 23); CHECK(first.hi[2] == 5);
+    CHECK(gatherType(mesh, std::span<const Packet>(map1), first, place, slot, positions, triangles));
+    CHECK(positions.size() == 24); CHECK(triangles.size() == 36);
+
+    std::ranges::copy(v2, block.begin());
+    REQUIRE(block.data() == address); REQUIRE(mesh.vertexCount() == 48);
+    // The old box does not fit the new geometry: nothing is gathered and no slot outside its range is touched.
+    CHECK_FALSE(gatherType(mesh, std::span<const Packet>(map2), first, place, slot, positions, triangles));
+    CHECK(slot.size() == 24); CHECK(positions.empty()); CHECK(triangles.empty());
+
+    CHECK(boxes.begin(2, 1));   // another number, so it is measured again
+    const TypeBox second = boxes.of(mesh, std::span<const Packet>(map2), 0);
+    CHECK(second.firstVertex == 24); CHECK(second.lastVertex == 47); CHECK(second.hi[2] == 7);
+    REQUIRE(gatherType(mesh, std::span<const Packet>(map2), second, place, slot, positions, triangles));
+    std::vector<Circle> out;
+    waterlineCircles(positions, triangles, 0.0f, out);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].x == doctest::Approx(40).epsilon(0.001));
+    // A type whose indices leave the block has no box.
+    const std::vector<Packet> broken = {{0, 36, 40}};
+    CHECK_FALSE(measureType(mesh, std::span<const Packet>(broken)).valid);
+    CHECK_FALSE(gatherType(mesh, std::span<const Packet>(broken), measureType(mesh, std::span<const Packet>(broken)), place, slot, positions, triangles));
+}
+
 TEST_CASE("WaterRocks/movers keep their slots and no rocks leaves the frame untouched") {
     Buffer b;
     for (uintptr_t i = 1; i <= 100; ++i) b.submit(i, 1, static_cast<float>(i), 10, 20, true, true, false);

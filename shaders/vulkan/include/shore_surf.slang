@@ -61,6 +61,47 @@ float ssBreak(float2 wp, float n, float h, float d, float strength) {
     return b * lerp(0.18, 1.0, gap) * strength;
 }
 
+// Wave n ends at u = 1 where wave n + 1 begins at u = 0, so every value below must be the same on both sides: what the next wave brings is
+// there before its crest passes, and what is left of an old wave is gone by then. tests/unit/test_shore_surf.cpp compiles this file and checks it.
+float ssNext(float u) { return smoothstep(0.93, 1.0, u); }     // 0..1 over the last half second: the next wave takes over
+float ssFirst(float u) { return smoothstep(0.0, 0.04, u); }    // 0..1 over the first quarter second: the new wave stands
+
+struct SurfCrest {
+    float cover;    // foam cover, still to be cut by a foam pattern
+    float fresh;    // the bright part of it, just made
+    float slope;    // surface slope toward the shore
+};
+// before, now, next: strengths (ssBreak) of the waves n - 1, n and n + 1 here; next counts only shortly before its crest (u > 0.8).
+// front: length of the crest's front edge in wave periods.
+SurfCrest ssCrest(float before, float now, float next, float u, float front) {
+    SurfCrest c;
+    float rise = smoothstep(0.0, front, u), old = 1.0 - smoothstep(0.8, 1.0, u);
+    c.fresh = now * exp(-6.0 * u) * rise * old;
+    c.cover = max(c.fresh, max(0.88 * now * exp(-1.25 * u) * rise, 0.88 * before * exp(-1.25 * (1.0 + u)) * old));
+    // The bore itself: a steep face ahead of the crest, a long back behind it.
+    float face = smoothstep(0.86, 0.985, u) * (1.0 - smoothstep(0.985, 1.0, u));
+    c.slope = 0.05 * now * exp(-5.0 * u) * ssFirst(u) * (1.0 - smoothstep(0.6, 0.8, u)) - 0.22 * max(now, next) * face;
+    return c;
+}
+
+// Foam cover of a rock standing in the water. delta: from its centre. The swell heaps up on the side it comes from, white water rings the
+// stone and a thin tail of lace drifts off its lee.
+float ssRock(float2 wp, float2 delta, float radius, float seed, SurfWave w, float footprint) {
+    float dist = max(length(delta), 0.01), off = dist - radius, next = ssNext(w.u);
+    float windward = 0.5 - 0.5 * dot(delta / dist, w.dir);
+    float size = saturate(radius / 9.0);
+    float torn = gs_noise2(wp / 5.3 + seed + w.n * 3.7);
+    if (next > 0.0) torn = lerp(torn, gs_noise2(wp / 5.3 + seed + (w.n + 1.0) * 3.7), next);
+    float rag = 0.55 + 0.9 * torn;
+    float hit = exp(-4.5 * w.u) * lerp(0.511109, 1.0, ssFirst(w.u)) + 0.5 * next;   // 0.511109 = its value at u = 1
+    float width = (1.2 + size * (2.2 + 6.5 * hit * windward)) * rag + footprint;
+    float ring = 1.0 - smoothstep(0.35 * width, 1.5 * width, max(off, 0.0));
+    float side = dot(delta, float2(-w.dir.y, w.dir.x)), along = dot(delta, w.dir);
+    float lane = 0.75 * radius + 0.12 * max(along, 0.0) + 2.0 * (gs_noise2(wp / 11.0 + 3.0) - 0.5);
+    float tail = smoothstep(0.0, radius, along) * (1.0 - smoothstep(0.55 * lane, 1.1 * lane, abs(side))) * exp(-max(off, 0.0) / (1.2 * radius + 4.0));
+    return max(ring * (0.16 + 0.45 * hit * windward), 0.16 * tail * (0.6 + 0.4 * lerp(exp(-2.0 * w.u), 1.0, next)));
+}
+
 // ---- beach ----
 float ssRunTop(float2 shoreP, float n, float strength) {   // highest point of wave n on the sand (wu above still water)
     return SS_RUNUP_WU * (0.22 + 0.95 * gs_noise2(shoreP / 105.0 + n * float2(3.71, 11.3))) * ssSetHeight(n) * strength;
@@ -89,14 +130,15 @@ SurfSand ssSand(float2 shoreP, SurfWave w, float z, float jitter, float soft) {
     float patchy = lerp(0.12, 1.0, smoothstep(0.30, 0.62, gs_noise2(shoreP / 41.0 + w.n * float2(13.1, 5.7))));   // no even line along the coast
     s.edge = lip * lerp(0.25, 1.0, up) * smoothstep(0.1, 0.5, front) * strength * patchy;
     float behind = max(front - zj, 0.0);   // froth gathers at the front of the sheet; the water behind it is clear with a few threads
-    s.lace = s.film * exp(-1.6 * w.u) * (0.55 * exp(-3.2 * behind) + 0.12) * strength;
+    s.lace = s.film * exp(-1.6 * w.u) * lerp(0.201897, 1.0, ssFirst(w.u)) * (0.55 * exp(-3.2 * behind) + 0.12) * strength;   // 0.201897 = exp(-1.6)
     // Wet up to the highest point of this wave so far, drying over the next two.
     float peak = w.u < 0.26 ? front : top0;
     const float k = 0.75;   // wide edges: the marks of the older waves melt into one soft wet slope, no lines along the shore
     float w0 = 1.0 - smoothstep(peak - 0.05, peak + k, zj);
-    float w1 = (1.0 - smoothstep(top1 - 0.05, top1 + k, zj)) * (1.0 - 0.42 * w.u);
+    float w1 = (1.0 - smoothstep(top1 - 0.05, top1 + k + 0.2 * ssNext(w.u), zj)) * (1.0 - 0.42 * w.u);
     float w2 = (1.0 - smoothstep(top2 - 0.05, top2 + k + 0.2, zj)) * (0.58 - 0.30 * w.u);
     float damp = 0.28 * (1.0 - smoothstep(0.55 * SS_RUNUP_WU, 1.25 * SS_RUNUP_WU, zj));
+    w2 = lerp(w2, min(w2, damp), smoothstep(0.8, 1.0, w.u));   // the oldest mark has melted into the damp sand when the next wave comes
     s.wet = max(max(w0, w1), max(w2, damp));
     return s;
 }

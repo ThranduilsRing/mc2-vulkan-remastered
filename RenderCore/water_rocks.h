@@ -6,7 +6,10 @@
 #include <array>
 #include <cmath>
 #include <compare>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <limits>
 #include <numeric>
 #include <span>
 #include <vector>
@@ -105,4 +108,94 @@ inline void dropContained(std::vector<Circle>& circles, size_t first) {
     }
     circles.resize(kept);
 }
+
+// ---- the prop meshes the circles are cut from ----
+// The mission's shared vertex and index block. A packet names its triangles by firstIndex, indexCount and baseVertex.
+struct PropMesh {
+    std::span<const std::byte> vertices;   // position (three floats) at offset 0 of every vertex
+    size_t stride = 0;
+    std::span<const uint32_t> indices;
+
+    size_t vertexCount() const { return stride < 3 * sizeof(float) ? 0 : vertices.size() / stride; }
+    std::array<float, 3> position(size_t v) const {
+        std::array<float, 3> p{};
+        std::memcpy(p.data(), vertices.data() + v * stride, sizeof(p));
+        return p;
+    }
+    template <class Packet> std::span<const uint32_t> of(const Packet& packet) const {
+        if (static_cast<uint64_t>(packet.firstIndex) + packet.indexCount > indices.size()) return {};
+        return indices.subspan(packet.firstIndex, packet.indexCount);
+    }
+};
+
+// One prop type's local box and the vertex range it uses.
+struct TypeBox { std::array<float, 3> lo{}, hi{}; uint32_t firstVertex = 0, lastVertex = 0; bool known = false, valid = false; };
+
+template <class Packet> TypeBox measureType(const PropMesh& mesh, std::span<const Packet> packets) {
+    TypeBox box;
+    box.known = true;
+    box.lo.fill(std::numeric_limits<float>::max()); box.hi.fill(-std::numeric_limits<float>::max());
+    box.firstVertex = std::numeric_limits<uint32_t>::max();
+    const size_t count = mesh.vertexCount();
+    for (const Packet& packet : packets) {
+        for (const uint32_t index : mesh.of(packet)) {
+            const uint64_t v = static_cast<uint64_t>(packet.baseVertex) + index;
+            if (v >= count) { box.valid = false; return box; }
+            const auto p = mesh.position(static_cast<size_t>(v));
+            for (size_t a = 0; a < 3; ++a) { box.lo[a] = std::min(box.lo[a], p[a]); box.hi[a] = std::max(box.hi[a], p[a]); }
+            box.firstVertex = std::min(box.firstVertex, static_cast<uint32_t>(v));
+            box.lastVertex = std::max(box.lastVertex, static_cast<uint32_t>(v));
+            box.valid = true;
+        }
+    }
+    return box;
+}
+
+// The type's vertices, each once and moved by toWorld, and its triangles. False, with nothing gathered, when a vertex lies outside the
+// box's range: then the box was measured on other geometry.
+template <class Packet, class ToWorld>
+bool gatherType(const PropMesh& mesh, std::span<const Packet> packets, const TypeBox& box, const ToWorld& toWorld, std::vector<uint32_t>& slot,
+                std::vector<std::array<float, 3>>& positions, std::vector<uint32_t>& triangles) {
+    constexpr uint32_t kUnset = std::numeric_limits<uint32_t>::max();
+    positions.clear(); triangles.clear();
+    if (!box.valid || box.lastVertex < box.firstVertex || box.lastVertex >= mesh.vertexCount()) return false;
+    slot.assign(static_cast<size_t>(box.lastVertex - box.firstVertex) + 1, kUnset);
+    for (const Packet& packet : packets) {
+        for (const uint32_t index : mesh.of(packet)) {
+            const uint64_t v = static_cast<uint64_t>(packet.baseVertex) + index;
+            if (v < box.firstVertex || v > box.lastVertex) { positions.clear(); triangles.clear(); return false; }
+            uint32_t& at = slot[static_cast<size_t>(v - box.firstVertex)];
+            if (at == kUnset) {
+                at = static_cast<uint32_t>(positions.size());
+                positions.push_back(toWorld(mesh.position(static_cast<size_t>(v))));
+            }
+            triangles.push_back(at);
+        }
+    }
+    return true;
+}
+
+// The boxes of one finalized geometry. Geometry is told apart by its number, never by its address or size: the next map's block can get
+// the freed one's address and be just as large.
+class TypeBoxes {
+    std::vector<TypeBox> boxes_;
+    uint64_t generation_ = 0;   // 0 = none yet
+
+public:
+    // True when this is other geometry than last time; then every box is measured again.
+    bool begin(uint64_t generation, size_t typeCount) {
+        const bool changed = generation != generation_;
+        if (changed) boxes_.clear();
+        generation_ = generation;
+        boxes_.resize(typeCount);
+        return changed;
+    }
+    void clear() { boxes_.clear(); generation_ = 0; }
+    size_t size() const { return boxes_.size(); }
+    template <class Packet> const TypeBox& of(const PropMesh& mesh, std::span<const Packet> packets, size_t type) {
+        TypeBox& box = boxes_[type];
+        if (!box.known) box = measureType(mesh, packets);
+        return box;
+    }
+};
 } // namespace mc2::waterrocks

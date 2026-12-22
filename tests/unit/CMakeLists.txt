@@ -83,6 +83,7 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/code/net/runtime.cpp
     test_fog_policy.cpp
     test_water_reactive.cpp
+    test_shore_surf.cpp  # compiles shaders/vulkan/include/shore_surf.slang: no envelope jumps where one wave ends and the next begins
     test_fx_native.cpp
     test_window_mode.cpp
     ${MC2_WORKTREE_ROOT}/mclib/fx/fx_render.cpp
