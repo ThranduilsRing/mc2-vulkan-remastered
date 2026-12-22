@@ -333,13 +333,13 @@ def test_an_older_extras_pak_that_would_stay_mounted_with_dropped_files_is_refus
 def test_a_file_an_older_update_left_on_disk_and_this_release_dropped_fails_verify(cut, tmp_path):
     old_zip = tmp_path / "mc2-update-0.1.4.zip"
     mod = "mods/magic-ballistic-weapons/data/objects/effects.csv"
-    make_zip(old_zip, {"data/missions/only14.fit": b"o", "tools/only14.txt": b"o", mod: b"o",
+    make_zip(old_zip, {"data/missions/only14.fit": b"o", "tools/only14.txt": b"o", mod: b"o", "modkit/gone.py": b"o",
                        "shaders/vulkan/gone.spv": b"g2"})   # gone.spv: a base file 0.1.4 changed, dropped from this release
     cut.installed_update, cut.no_installed_update = [old_zip], False
     assert ru.build(cut) == 1
     prior, current = ru.index_prior(cut.prior), ru.index_current(cut.current)
     problems = ru.verify_update(prior, current, cut.out / "mc2-update-0.1.3.zip", {}, [old_zip])
-    for name in ("data/missions/only14.fit", "tools/only14.txt", mod, "shaders/vulkan/gone.spv"):
+    for name in ("data/missions/only14.fit", "tools/only14.txt", mod, "shaders/vulkan/gone.spv", "modkit/gone.py"):
         assert any(name in p and "left by that update" in p for p in problems), name
     # the base's own copy of a dropped file stays on every base install alike: listed, never a verify failure
     assert not any(p.startswith("base:") and "gone.spv" in p for p in problems)
