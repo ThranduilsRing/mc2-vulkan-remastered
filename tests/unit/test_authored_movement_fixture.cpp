@@ -1679,3 +1679,55 @@ TEST_CASE("State972/gate consumes the previous collision winner before clearing 
     CHECK(gate.closestObject == nullptr);
     world.objects->objTypeManager = nullptr;
 }
+
+namespace {
+// The load path: a fresh manager (Mission::load), then the TRIG payload the save wrote.
+void reloadTriggerAreas(MovementWorld& world, const mc2::save::Bytes& bytes) {
+    world.triggers = std::make_unique<TriggerAreaManager>();
+    Mover::triggerAreaMgr = world.triggers.get();
+    REQUIRE(world.triggers->restoreSection(bytes, TriggerAreaManager::kSectionVersion));
+}
+}  // namespace
+
+TEST_CASE("TriggerAreaSave/areas a script added answer for a real mech after a load") {
+    const auto previous = bindings();
+    {
+        MovementWorld world;
+        world.provisionPaths();
+        auto& saved = *world.triggers;
+        const long team0 = saved.add(84, 100, 96, 110, std::to_underlying(TRIGGER_AREA_TEAM), 0);
+        const long anyMover = saved.add(84, 100, 96, 110, std::to_underlying(TRIGGER_AREA_MOVER), 0);
+        const long watch1 = saved.add(84, 100, 96, 110, std::to_underlying(TRIGGER_AREA_MOVER), 1);
+        const long commander7 = saved.add(84, 100, 96, 110, std::to_underlying(TRIGGER_AREA_COMMANDER), 7);
+        const long team1 = saved.add(84, 100, 96, 110, std::to_underlying(TRIGGER_AREA_TEAM), 1);
+        REQUIRE(team1 == 5);
+        reloadTriggerAreas(world, saved.saveSection());
+        auto& loaded = *Mover::triggerAreaMgr;
+        for (long area : {team0, anyMover, watch1, commander7, team1}) CHECK_FALSE(loaded.isHit(area));
+        auto inside = world.point(105);
+        world.mech->setPosition(inside);
+        CHECK(loaded.isHit(team0));
+        CHECK(loaded.isHit(anyMover));
+        CHECK(loaded.isHit(watch1));
+        CHECK(loaded.isHit(commander7));
+        CHECK_FALSE(loaded.isHit(team1));
+    }
+    CHECK(bindings() == previous);
+}
+
+TEST_CASE("TriggerAreaSave/a hit latched before the save answers after a load without a move") {
+    const auto previous = bindings();
+    {
+        MovementWorld world;
+        world.provisionPaths();
+        const long area = world.triggers->add(84, 100, 96, 110, std::to_underlying(TRIGGER_AREA_TEAM), 0);
+        auto inside = world.point(105);
+        world.mech->setPosition(inside);
+        auto outside = world.point(40);
+        world.mech->setPosition(outside);
+        REQUIRE(world.triggers->isHit(area));
+        reloadTriggerAreas(world, world.triggers->saveSection());
+        CHECK(Mover::triggerAreaMgr->isHit(area));
+    }
+    CHECK(bindings() == previous);
+}

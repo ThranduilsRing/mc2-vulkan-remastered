@@ -12,6 +12,8 @@
 #include"mover.h"
 #endif
 
+#include "../GameOS/gameos/utils/mc2log.h"
+
 //***************************************************************************
 
 
@@ -32,6 +34,7 @@ void TriggerAreaManager::setHit (MoverPtr mover) {
 	for (long i = 0; i < MAX_TRIGGER_AREAS; i++) {
 		if (triggerAreas[i].type == static_cast<char>(std::to_underlying(TRIGGER_AREA_NONE)))
 			continue;
+		const bool wasHit = triggerAreas[i].hit;
 		if (mover->cellPositionRow >= triggerAreas[i].dim[0])
 			if (mover->cellPositionRow < triggerAreas[i].dim[2])
 				if (mover->cellPositionCol >= triggerAreas[i].dim[1])
@@ -61,6 +64,9 @@ void TriggerAreaManager::setHit (MoverPtr mover) {
 									triggerAreas[i].hit = true;
 								break;
 						}
+		if (!wasHit && triggerAreas[i].hit)
+			MC2_LOG(Sim, Info, "trigger area {} hit: type {} param {} by watch {} at cell {},{}", i, static_cast<int>(triggerAreas[i].type),
+				triggerAreas[i].param, mover->getWatchID(), mover->cellPositionRow, mover->cellPositionCol);
 	}
 #else
 	long areaHandle = map[mover->cellPositionRow / 3][mover->cellPositionCol / 3];
