@@ -213,3 +213,10 @@ def test_a_laptop_key_held_in_a_pak_stops_the_job_instead_of_claiming_a_removal(
                                              ("no interface owns the endpoint address", False), ("", False)])
 def test_only_the_endpoint_interface_profile_counts(network, public):
     assert tm.network_is_public(network) is public
+
+
+def test_the_laptop_hash_code_runs_on_its_own(tmp_path, capsys):
+    """12-22 16:54: the snippet sent to the laptop held sim_set but not pak_parts, and the remote Python failed."""
+    install_with(tmp_path, {"data/tgl/a.ini": b"disk"}, {"data/tgl/b.glb": b"model"})
+    exec(compile(tm.sim_set_code(str(tmp_path)), "remote", "exec"), {"__name__": "remote"})
+    assert json.loads(capsys.readouterr().out.splitlines()[-1]) == tm.sim_set(tmp_path)
