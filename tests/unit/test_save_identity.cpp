@@ -22,6 +22,12 @@ TEST_CASE("quickload identity: a save from another mission or mod is refused bef
         "st ActiveMod = \"mod\"\nst ModDeps = \"base,extra\"\n", "MOD", "BASE,EXTRA"));
     // an older save without the keys, or an unreadable packet, is not refused on identity alone.
     CHECK(savedIdentityMatches("", "mc2_10", "", "somemod", "-"));
+    // Two companies, or a company and a normal campaign, on the same map: neither loads the other's quick save.
+    const std::string career = std::string(kCampaign) + "st CareerFile = \"Career_A\"\n";
+    CHECK(savedIdentityMatches(kMissionA, "data\\missions\\mc2_01", career, "-", "-", "Career_A"));
+    CHECK_FALSE(savedIdentityMatches(kMissionA, "data\\missions\\mc2_01", career, "-", "-", "Career_B"));
+    CHECK_FALSE(savedIdentityMatches(kMissionA, "data\\missions\\mc2_01", career, "-", "-"));
+    CHECK_FALSE(savedIdentityMatches(kMissionA, "data\\missions\\mc2_01", kCampaign, "-", "-", "Career_A"));
 }
 
 TEST_CASE("quickload identity: pack-mounted stock campaign round-trips effective dependencies") {

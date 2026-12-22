@@ -238,12 +238,7 @@ const mc2::rules::GameRules rules;
 bool g_lastSaveOk = true;
 void windowSave(LogisticsData& data, const std::string& refusal) { if (refusal.empty()) g_lastSaveOk = data.autosaveCareerHub(); }
 std::string hubSavePath(LogisticsData& data) {
-    char name[256];
-    cLoadString(IDS_AUTOSAVE_NAME, name, 255);
-    char fullName[256];
-    const std::string last = cr::hubSaveStem(data.getLastMission(), data.getCurrentMission(), data.career.company);
-    std::snprintf(fullName, sizeof fullName, name, last.c_str());
-    return fullName;
+    return data.career.saveName;
 }
 std::string startCompany(LogisticsData& data, cr::Order order, const char* name = "Scenario Company") {
     auto why = data.startCareer(name, rules, order); windowSave(data, why); return why;
@@ -386,7 +381,7 @@ TEST_CASE("S06 random order: a contract naming the opening mission is refused at
     SCENARIO_WORLD();
     REQUIRE(startCompany(data, cr::Order::random).empty());
     cr::Contract forged = firstOffer(data);
-    forged.source = cr::qualifyMountedMission(std::string(cr::openingMission)).source;
+    forged.source = cr::qualifyMountedMission(data.careerGround(), cr::openingMission).source;
     forged.id = data.career.nextId;
     CHECK_FALSE(acceptContract(data, forged).empty());
     CHECK(data.career.phase == cr::Phase::board);
@@ -675,6 +670,13 @@ TEST_CASE("S23 a career at debrief is settled with the preview preference off: o
 namespace {
 // What CareerDialog::refresh() computes.
 struct Window { std::string primary, cancel, order; };
+// START as the main menu answers it: the window asks, the menu starts the company on what is mounted (the layer switch is the menu's own).
+std::string pressStart(LogisticsData& data) {
+    REQUIRE(cr::previewPrimary() == cr::Action::start);
+    const std::string why = data.startCareer(std::string(cr::newCompany), rules, cr::previewOrder());
+    cr::previewStarted(why);
+    return why;
+}
 Window refreshWindow() {
     cr::previewEnter();
     Window w;
@@ -700,22 +702,21 @@ TEST_CASE("S24 dialog: a random company with no deployable mech but available pi
     CHECK_FALSE(data.careerOffers().empty());
 }
 
-TEST_CASE("S25 dialog: the settings selector starts a random company, and a campaign one by default") {
+TEST_CASE("S25 dialog: the settings selector starts a campaign company or an ALL MAPS one, which never runs under a campaign mod") {
     SCENARIO_WORLD();
     cr::previewOrder() = cr::Order::campaign;
     REQUIRE(data.career.phase == cr::Phase::inactive);
     CHECK(refreshWindow().order == "ORDER: CAMPAIGN");
-    CHECK(cr::previewPrimary(rules) == cr::Action::none);
-    CHECK(data.career.order == cr::Order::campaign);
+    CHECK(pressStart(data).empty());
+    CHECK(data.career.order == cr::Order::campaign);   // the player-facing action carried the selection
+    cr::previewOrderPress();
+    CHECK(cr::previewOrder() == cr::Order::campaign);  // a press with a company changes no order
     REQUIRE(data.startNewCampaign(std::string(cr::carverCampaign).c_str()));
     cr::previewOrderPress();
-    CHECK(refreshWindow().order == "ORDER: RANDOM");
-    CHECK(cr::previewPrimary(rules) == cr::Action::none);
-    CHECK(data.career.phase == cr::Phase::board);
-    CHECK(data.career.order == cr::Order::random);   // the player-facing action carried the selection
-    CHECK(refreshWindow().order.empty());            // no selector once a company exists
-    cr::previewOrderPress();
-    CHECK(cr::previewOrder() == cr::Order::random);  // a press with a company changes nothing
+    CHECK(refreshWindow().order == "ORDER: ALL MAPS");
+    CHECK_FALSE(pressStart(data).empty());             // this world has the Carver V mod mounted: only the menu can take it down
+    CHECK(data.career.phase == cr::Phase::inactive);
+    CHECK_FALSE(cr::previewNotice().empty());
     cr::previewOrder() = cr::Order::campaign;
 }
 
@@ -727,7 +728,7 @@ TEST_CASE("S26 dialog: a frozen contract whose launch is refused is dropped by C
     CHECK(refreshWindow().cancel == "CANCEL");
     // the frozen contract names the opening mission, which a random company never launches: LAUNCH is refused for good
     data.career.contract->source.mission = std::string(cr::openingMission);
-    CHECK(cr::previewPrimary(rules) == cr::Action::none);
+    CHECK(cr::previewPrimary() == cr::Action::none);
     CHECK(data.career.phase == cr::Phase::ready);
     CHECK_FALSE(cr::previewNotice().empty());
     cr::previewCancelPress();

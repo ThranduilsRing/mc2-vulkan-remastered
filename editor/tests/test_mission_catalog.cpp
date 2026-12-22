@@ -75,6 +75,7 @@ TEST_CASE("missions/the catalogue finds missions and campaigns by content and gr
     install.files["data/campaign/tutorial.fit"] = campaignFit("Tutorial", {"tut_01"});
     install.packedKeys.insert("data/campaign/tutorial.fit");
     install.files["data/campaign/stock_campaign.fit"] = campaignFit("alias", {"mc2_01"});          // the vfs alias is skipped
+    install.files["data/campaign/mc2career.fit"] = campaignFit("Career", {"mc2_01"});              // so is the career's home campaign
     install.files["data/campaign/notes.fit"] = "FITini\n[Campaign]\nst CampaignName = \"No GroupCount\"\n";
     install.looseKeys.insert("data/missions/mc2_02.fit");                                            // an edited copy of a packed mission
 
