@@ -48,6 +48,7 @@ include_directories(${CMAKE_CURRENT_BINARY_DIR}/generated)
 
 set_source_files_properties(${MC2_WORKTREE_ROOT}/RenderCore/KtxBasis.cpp PROPERTIES COMPILE_DEFINITIONS NDEBUG)  # vendored basisu asserts do not compile under clang
 add_executable(mc2_tests
+    test_explosion_pieces.cpp
     test_san_fault.cpp
     test_toy_scene.cpp
     test_terrain_deform_stamp.cpp   # MODDING-11.3: impact-crater stamp for the visual height bake
