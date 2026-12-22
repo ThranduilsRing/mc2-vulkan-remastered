@@ -287,7 +287,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
     float3 materialAlbedo = float3(0);
     float3 poolLight = float3(0);
     bool haveAlbedo = false;
-    float3 glassTexel = float3(-1.0);   // the raw albedo sample, before any override or tint (WINDOWS-1221 glass key)
+    float glassAlpha = 1.0;   // the raw albedo sample's alpha: the bake codes filled glass as 255 - 5 * fraction (WINDOWS-1221)
     float materialAO = 1.0;
     float3 outputNormalStuff = vNormalStuff;
     // VK-GBUFFER1-CENSUS-1: which GBuffer1 shadow CLASS this fragment belongs to.
@@ -314,7 +314,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         float2 gxOn = uvGradX, gyOn = uvGradY;
         if (vTree.y > 0.5) propIsoGrad(gxOn, gyOn, tsOn);
         float4 texc = uAlbedoOn[NonUniformResourceIndex(bucketOn)].SampleGrad(float3(uvSampledOn, float(propBucketLayer(vLayerOn))), gxOn, gyOn);
-        glassTexel = texc.rgb;
+        glassAlpha = texc.a;
         // kOpaqueOnly: an opaque packet of an alpha-mixed type (a trunk): same sample, light floor and class, no cut.
         // An opaque packet routed to the alpha core list for ordering (after an alpha-tested one) samples uncut too.
         if (kOpaqueOnly == 0 && uPacket.packetAlphaTest != 0) cover = propCoverage(texc.a, lodOn);   // PROP-COVERAGE-1 (replaces the Bayer screen-door dither)
@@ -339,7 +339,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         float4 texOff = vLayer >= 0 ? uAlbedo[NonUniformResourceIndex(bucketOff)].SampleGrad(float3(frac(vUv) * vUvScale, float(propBucketLayer(vLayer))),
                                                gxOff, gyOff) : float4(1.0);
         float3 albedo = texOff.rgb;
-        glassTexel = texOff.rgb;
+        glassAlpha = texOff.a;
         float3 objectAlbedo;
         if (propAlbedoOverride(uPacket.materialId, objectAlbedo)) albedo = objectAlbedo;
         albedo = dvAlbedo(propTeamTint(uPacket.materialId, albedo, vTeam));
@@ -391,12 +391,11 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
             rgb = propAddWindowEmission(rgb, propDecodeColor(materialAlbedo) * uEnv.nightState.z);
     }
     // WINDOWS-1221: the original draws a lit-window core untextured in its window colour and shows it through the wall's window holes.
-    // BUILDING-GLASS-1 fills those holes with dark glass (kGlassFillRgb), so at night the glass of a building with a lit core takes
+    // BUILDING-GLASS-1 fills those holes with dark glass (alpha-coded, vegetation_cutout.h glassWeight), so at night the glass of a building with a lit core takes
     // the core's light, and the core itself drops the dark glass texture. By day neither branch runs (vCoreGlow is zero, nightFactor 0).
     if (any(vCoreGlow > 0.0)) {
-        const float3 kLitCoreGlass = float3(8.0, 9.0, 11.0) / 255.0;   // vegetation_cutout.h kGlassFillRgb
-        const float3 d = abs(glassTexel - kLitCoreGlass);
-        rgb = lerp(rgb, max(rgb, vCoreGlow), saturate(1.0 - max(d.r, max(d.g, d.b)) * (255.0 / 4.0)));
+        const float glassWeight = glassAlpha > 0.9 ? saturate((1.0 - glassAlpha) * (255.0 / 5.0)) : 0.0;
+        rgb = lerp(rgb, max(rgb, vCoreGlow), glassWeight);
     }
     if ((vMaterialFlags & 3u) == 2u && (uEnv.nightState.x != 0.0 || uEnv.nightState.y > 1e-4)) rgb = vArgb;
     // Self-lit card: the albedo itself is the light (marker set by the vertex shader), whatever the material pass did.

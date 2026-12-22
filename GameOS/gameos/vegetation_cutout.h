@@ -305,9 +305,8 @@ inline bool isWindowSlotTexture(std::string_view path) {
 // edge (a pane inside solid mass), is roughly rectangular and not tiny is glass: opaque near-black. Holes that touch
 // the silhouette (notches, antenna gaps) and lattice-sized or ragged ones (chain-link diamonds) stay cut.
 // contentW/H: the image's own extent in the top-left of a larger array layer. Returns the texels filled.
-// The glass colour is also the key color_prop_tier1.frag lights at night behind a lit-window core (kLitCoreGlass there).
 inline constexpr uint8_t kGlassFillRgb[3] = {8, 9, 11};
-// glassMask (width*height, optional): 255 for every texel this call filled, the explicit glass mask enforceGlassKey follows.
+// glassMask (width*height, optional): 255 for every texel this call filled, the explicit glass mask encodeGlassAlpha follows.
 inline size_t fillEnclosedGlassHoles(std::span<uint8_t> rgba, uint32_t width, uint32_t height, uint32_t contentW, uint32_t contentH, bool windowSlots = false, uint8_t* glassMask = nullptr) {
     contentW = std::min(contentW ? contentW : width, width);
     contentH = std::min(contentH ? contentH : height, height);
@@ -390,20 +389,23 @@ inline size_t fillEnclosedGlassHoles(std::span<uint8_t> rgba, uint32_t width, ui
         }
     return filled;
 }
-// WINDOWS-1221: the night shader lights a texel whose RGB is within 3 levels of kGlassFillRgb on every channel (kLitCoreGlass).
-// Authored dark art can sit in that band (a roof texel of (10,11,11)), so the key must mean glass only: at every mip level a texel
-// whose mask is 128 or more becomes exactly the key, and any other texel inside the band moves out of it (blue 4 levels away).
-inline bool isInGlassKeyBand(const uint8_t* t) {
-    for (int c = 0; c < 3; ++c)
-        if (std::abs(static_cast<int>(t[c]) - static_cast<int>(kGlassFillRgb[c])) > 3) return false;
-    return true;
+// WINDOWS-1221: the night shader lights glass behind a lit-window core by the texel's ALPHA, not its colour: authored dark art
+// (a roof texel of (10,11,11)) shares the glass colour but never the alpha. Glass alpha is 255 - kGlassAlphaSteps * glassFraction
+// (250 is full glass, 255 none), so bilinear/trilinear filtering returns the filtered glass fraction. Cooked BC7 art is opaque
+// (alpha 255) and reads as no glass. 250 still clears every coverage cut (at most 0.9).
+inline constexpr int kGlassAlphaSteps = 5;
+// The weight color_prop_tier1.frag.slang gives a texel of alpha a (0..1): kept identical to its glassWeight().
+inline float glassWeight(float alpha) {
+    return alpha > 0.9f ? std::clamp((1.0f - alpha) * (255.0f / kGlassAlphaSteps), 0.0f, 1.0f) : 0.0f;
 }
-inline void enforceGlassKey(std::span<uint8_t> rgba, std::span<const uint8_t> mask) {
+// mask: 0..255 glass fraction per texel of this level (the box-filtered fill mask). Writes the alpha code; leaves RGB alone.
+inline void encodeGlassAlpha(std::span<uint8_t> rgba, std::span<const uint8_t> mask) {
     const size_t texels = rgba.size() / 4;
     for (size_t i = 0; i < texels; ++i) {
         uint8_t* t = &rgba[i * 4];
-        if (i < mask.size() && mask[i] >= 128) { t[0] = kGlassFillRgb[0]; t[1] = kGlassFillRgb[1]; t[2] = kGlassFillRgb[2]; }
-        else if (isInGlassKeyBand(t)) t[2] = t[2] <= kGlassFillRgb[2] ? static_cast<uint8_t>(kGlassFillRgb[2] - 4) : static_cast<uint8_t>(kGlassFillRgb[2] + 4);
+        const int steps = i < mask.size() ? (mask[i] * kGlassAlphaSteps + 127) / 255 : 0;
+        if (steps > 0 && t[3] >= 230) t[3] = static_cast<uint8_t>(255 - steps);
+        else if (t[3] >= 255 - kGlassAlphaSteps && t[3] < 255) t[3] = 255;   // a stale code from the previous level's average
     }
 }
 } // namespace mc2::vegetation
