@@ -318,6 +318,8 @@ def record_deploy_inputs(target, inputs, hashes, items, source_digest=None):
     sources = {}
     for src, rel, kind in items:
         if kind not in ("exe", "pdb", "shader", "dll"):
+            if rel not in hashes and not Path(src).exists() and os.path.normcase(os.path.abspath(src)) == os.path.normcase(os.path.abspath(Path(target) / rel)):
+                continue   # a declared asset whose source was the install's own loose file, which the pak step has just retired: the pak pin holds it
             s = Path(src).stat()
             digest = hashes[rel][0] if rel in hashes else (source_digest or sha256_file)(src)
             sources[str(src)] = [[s.st_size, s.st_mtime_ns, s.st_ctime_ns], digest]
@@ -4160,6 +4162,9 @@ def main():
             f"exe {preset['exe_name']}, build {preset['build_subdir']}")
 
     target = os.path.abspath(target_dir)
+    if not is_v04_game_publish(target, exe_name):
+        from smoke_lib import lane_pin
+        lane_pin.lowest_disk()
     if args.verify_only:
         sys.exit(verify_only(target, args.strict))
 

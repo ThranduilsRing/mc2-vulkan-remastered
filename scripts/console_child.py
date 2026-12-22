@@ -263,6 +263,23 @@ def set_own_class(cls: int) -> bool:
         return False
 
 
+DISK_VERY_LOW, DISK_NORMAL = 0, 2   # psutil.IOPRIO_VERYLOW, IOPRIO_NORMAL
+
+
+def own_disk() -> int:
+    """This process's disk priority; DISK_NORMAL when it cannot be read."""
+    try:
+        import psutil
+        return int(psutil.Process().ionice())
+    except Exception:  # noqa: BLE001 a priority query never fails the caller
+        return DISK_NORMAL
+
+
+def set_own_disk(value: int) -> None:
+    import psutil
+    psutil.Process().ionice(value)
+
+
 def child_class() -> int:
     """IDLE for the children of an idle process, else BELOW_NORMAL."""
     return IDLE_CLASS if own_class() == IDLE_CLASS else BELOW_CLASS
@@ -287,6 +304,9 @@ def take_hold() -> None:
         try:
             _HOLD["mutex"] = _k32().CreateMutexW(None, False, _hold_name(os.getpid()))   # before the raise: the sweep looks again after it lowers
             _HOLD["raised"] = own_class() == IDLE_CLASS and set_own_class(BELOW_CLASS)
+            if own_disk() == DISK_VERY_LOW:   # a lane's deploy (lane_pin.lowest_disk): the same for the disk
+                set_own_disk(DISK_NORMAL)
+                _HOLD["disk"] = True
         except Exception:  # noqa: BLE001 a failed raise never fails a lock
             pass
 
@@ -300,6 +320,9 @@ def drop_hold() -> None:
             return
         if _HOLD["raised"]:
             set_own_class(IDLE_CLASS)
+        if _HOLD.pop("disk", False):
+            with contextlib.suppress(Exception):
+                set_own_disk(DISK_VERY_LOW)
         if _HOLD["mutex"]:
             with contextlib.suppress(Exception):
                 _k32().CloseHandle(_HOLD["mutex"])

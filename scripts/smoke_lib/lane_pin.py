@@ -131,6 +131,21 @@ def set_class() -> int:
     return want
 
 
+def lowest_disk(env=None, set_it=None) -> bool:
+    """A lane's deploy or install gives way on the disk to everything else (DRIVE-A 12-22: one lane install read 10 to 21 GB beside a merge's games).
+    Only the disk priority; the children inherit it. Never in a merge window, its gate or its publish. A lock that merges want lifts it
+    (console_child.take_hold). -> set."""
+    env = os.environ if env is None else env
+    if for_merge(env) or env.get("MC2_IN_GATE") == "1" or (set_it is None and os.environ.get("PYTEST_CURRENT_TEST")):
+        return False
+    try:
+        (set_it or console_child.set_own_disk)(console_child.DISK_VERY_LOW)
+        return True
+    except Exception as e:  # noqa: BLE001 a priority never fails a deploy
+        print(f"[lane_pin] disk priority unchanged ({e})", file=sys.stderr)
+        return False
+
+
 def pin_self(*hints: str) -> int:
     """The class above + compile affinity for THIS process when it runs in a lane tree (cwd, argv[0] or a hint path). Returns the mask applied, 0 if
     none. Never raises: a pin failure must never fail a build."""
