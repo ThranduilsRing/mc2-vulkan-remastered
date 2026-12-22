@@ -848,17 +848,19 @@ void main([[vk::location(0)]] float3 worldPos,
             surfG.wet *= bare; surfG.gloss *= bare; surfG.film *= bare; surfG.foam *= bare;
             // Wet sand is darker and a little warmer, never blue: water between the grains sends less light back out.
             baseColor *= lerp(float3(1.0), float3(0.56, 0.53, 0.49), surfG.wet);
+            // The bed seen through moving water is soft: its fine relief goes with the first metre.
+            N = normalize(lerp(N, macroN, 0.75 * bare * smoothstep(0.0, 5.0, uT.shorelineWaterElev - v_worldPos.z)));
         }
         lit = shadeGround(baseColor, N, normalLight, shadow, pureConcrete, v_worldPos, macroN, resolveLampNormal, lampLod);
         if (surfG.gloss + surfG.foam > 0.002) {
             float light = clamp(dot(lit, float3(0.299, 0.587, 0.114)) / max(dot(baseColor, float3(0.299, 0.587, 0.114)), 0.04), 0.0, 2.5);
             float3 eyeW = normalize(mc2ToRender(uT.cameraPosMC2.xyz) - v_worldPos), sunW = normalize(uEnv.sunDirLive.xyz);
-            float3 wetN = normalize(lerp(N, macroN, 0.75));
+            float3 wetN = normalize(lerp(N, macroN, 0.45));
             float fr = 0.03 + 0.55 * pow(1.0 - saturate(dot(eyeW, wetN)), 4.0);
-            float spec = pow(saturate(dot(wetN, normalize(eyeW + sunW))), 90.0) * shadow;
+            float spec = pow(saturate(dot(wetN, normalize(eyeW + sunW))), 220.0) * shadow;
             lit = lerp(lit, float3(0.60, 0.64, 0.66) * light, fr * surfG.gloss);   // the sky in the wet film
-            lit += float3(0.55, 0.52, 0.46) * (spec * surfG.gloss * light);
-            lit = lerp(lit, lit * float3(0.88, 0.97, 0.96) + float3(0.012, 0.030, 0.030) * light, surfG.film);
+            lit += float3(0.17, 0.16, 0.14) * (spec * surfG.gloss * light);
+            lit = lerp(lit, lit * float3(0.82, 0.95, 0.94) + float3(0.004, 0.016, 0.016) * light, surfG.film);
             lit = lerp(lit, float3(0.84, 0.87, 0.84) * light, 0.88 * surfG.foam * (1.0 - 0.65 * clamp((1.0 - uEnv.sceneLight.x) * 2.5, 0.0, 1.0)));
         }
         lit = max(lit + cdSpec * shadow, float3(0.0));

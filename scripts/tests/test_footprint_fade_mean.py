@@ -28,6 +28,10 @@ ALLOW = {
     "reef": "shore coverage antialiasing",
     "w": "water slope detail, mean-zero",
     "r": "water wave slope resolution, mean-zero",
+    "ring": "shore variety 5: foam ring around a rock, its edge widened by the pixel (coverage antialiasing)",
+    "tail": "shore variety 5: lee foam of a rock, coverage",
+    "rise": "shore variety 5: front edge of a breaking crest, widened by the pixel (coverage antialiasing)",
+    "rockRipple": "shore variety 5: ripple slopes around a rock, mean-zero",
 }
 
 
