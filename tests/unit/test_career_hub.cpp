@@ -70,11 +70,11 @@ TEST_CASE("Career hub (astra r3 HIGH): a loaded career between missions returns 
     for (const char* phase : {"Phase::board", "Phase::ready", "Phase::debrief", "Phase::settled"}) CHECK(reach.find(phase) != std::string::npos);
     CHECK(reach.find("Phase::deployed") == std::string::npos);                 // a deployed contract keeps the stock RESTART
     const std::string menu = readSource("/code/mainmenu.cpp");
-    const auto load = menu.find("else if ( mc2::career::loadReachesHub() )");
+    const auto load = menu.find("else if ( mc2::career::loadReachesHub() && openCareerHub() )");
     REQUIRE(load != std::string::npos);
     const std::string hubBranch = menu.substr(load, menu.find("status = RESTART;", load) - load);
     CHECK(hubBranch.find("setDrawBackground( true );") != std::string::npos);   // the career window draws only on the background menu
-    CHECK(menu.substr(load, 80).find("&& openCareerHub()") != std::string::npos);   // the dialog is built and opened before the window counts as open
+    CHECK(menu.substr(load, 80).find("&& openCareerHub()") != std::string::npos);   // the dialog is built and opened before the window counts as open (pinned by the find above too)
     const auto boot = menu.find("boot-load-save: loaded {}");
     REQUIRE(boot != std::string::npos);
     CHECK(menu.find("mc2::career::loadReachesHub()", boot) - boot < 200);        // the boot-load hook routes the same way
