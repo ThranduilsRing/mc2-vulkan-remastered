@@ -158,13 +158,15 @@ def moverowner(index, count):
 def mission_roster(model):
     """The co-op roster as Mission::start builds it: the movers of Team 0 commander 0, in ObjectManager mover order.
 
-    Mission::initSpawnActors creates movers by ascending part number, so the roster is ordered by part number, not by the
-    Commander0Group mate lists (a group may list its mates in any order). Only parts some commander-0 group lists are movers.
+    GameObjectManager::buildMoverLists (code/objmgr_misc.cpp:22-42) lists all mechs, then all vehicles, each in part order
+    (Mission::initSpawnActors creates them by ascending part number), so the roster sorts by (is vehicle, part number), not by
+    the Commander0Group mate lists. A part is a vehicle when its ObjectProfile is a "pv" profile (every stock vehicle; the
+    chassis .fit ObjectTypeNum agrees wherever the stock tree has one). Only parts some commander-0 group lists are movers.
     Returns [(x, y)]; owners follow moverowner(index, len). The engine logs no roster, so the authored part list is the only
     source of unit identity before a run."""
     movers = {m for (commander, _), mates in model["mates"].items() if commander == 0 for m in mates
               if m in model["parts"] and model["parts"][m]["team"] == 0}
-    return [(model["parts"][m]["x"], model["parts"][m]["y"]) for m in sorted(movers)]
+    return [(model["parts"][m]["x"], model["parts"][m]["y"]) for m in sorted(movers, key=lambda m: (model["parts"][m]["vehicle"], m))]
 
 
 def mission_fixture_orders(slot, ticks, roster, step=300):
@@ -220,7 +222,8 @@ def mission_model(fit_text):
     for name, body in sec.items():
         if name.startswith("Part") and name[4:].isdigit() and "PositionX" in body:
             parts[int(name[4:])] = dict(team=int(body.get("TeamID", "0")), commander=int(body.get("CommanderID", "0")),
-                                        x=float(body["PositionX"]), y=float(body["PositionY"]))
+                                        x=float(body["PositionX"]), y=float(body["PositionY"]),
+                                        vehicle=body.get("ObjectProfile", "").strip('"').lower().startswith("pv"))
     mates = {}
     for name, body in sec.items():
         if name.startswith("Commander") and "Group:" in name and "Mates" in body:
@@ -617,6 +620,16 @@ def mission_identity_errors(peers, mission):
     return errors
 
 
+def game_error(peers):
+    """The game's own message: the first STOP line of a peer's trace or logs, as "<peer>: <line>" (None when it stopped silently)."""
+    for peer in peers:
+        for name in ("session.trace", "stdout.log", "launcher.log"):
+            line = next((l.strip() for l in text(peer / name).splitlines() if l.lstrip().startswith("STOP ")), None)
+            if line:
+                return f"{peer.name}: {line}"
+    return None
+
+
 def evaluate_run(args, peers, codes, ticks, receipt):
     events, cleanup, exits = (receipt[key] for key in ("events", "cleanup_kill", "exit_wall_seconds"))
     killed = next((0 if e["peer"] == "host" else 1 for e in events
@@ -668,7 +681,8 @@ def evaluate_run(args, peers, codes, ticks, receipt):
             errors.append("fault shutdown was not independent within 20 seconds")
     if args.loss and not receipt["faults"]["dropped"]:
         errors.append("loss injection did not drop a datagram")
-    result.update(result="FAIL" if errors else "PASS", first_failing_line=errors[0] if errors else None)
+    result.update(result="FAIL" if errors else "PASS", first_failing_line=errors[0] if errors else None,
+                  game_error=game_error(peers))
     return result
 
 
@@ -709,7 +723,8 @@ def sweep_row(mission, args, result=None, units=None, reason=None, seconds=0.0):
         return dict(row, result="NOT RUN", steps_equal=None, first_diff=None, exit_codes=None, first_error=reason)
     diff = None if result["first_divergent_tick"] is None else f"{result['first_divergent_tick']} {result['first_divergent_field']}"
     return dict(row, result=result["result"], steps_equal=result["equal_ticks"], steps_reached=result["ticks_reached"],
-                first_diff=diff, exit_codes=result["peer_exit_codes"], first_error=result["first_failing_line"],
+                first_diff=diff, exit_codes=result["peer_exit_codes"], game_error=result.get("game_error"),
+                first_error=result["first_failing_line"],
                 classification=result.get("classification"))
 
 
@@ -718,7 +733,7 @@ def sweep_table(rows):
              "|---|---|---|---|---|---|---|---|"]
     for r in rows:
         units = "-" if r["units"] is None else f"{r['units'][0]}/{r['units'][1]}"
-        error = (r["first_error"] or "").replace("|", "/").replace("\n", " ")[:160]
+        error = "; ".join(v for v in (r.get("game_error"), r["first_error"]) if v).replace("|", "/").replace("\n", " ")[:160]
         lines.append(f"| {r['mission']} | {r['result']} | {units} | {r['steps_equal']} | {r['first_diff'] or '-'} | "
                      f"{r['exit_codes']} | {error} | {r['seconds']} |")
     return "\n".join(lines) + "\n"

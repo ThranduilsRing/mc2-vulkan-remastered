@@ -948,3 +948,28 @@ def test_roster_follows_part_number_order_not_mate_order():
     host = pair.mission_fixture_orders(0, 700, roster)
     client = pair.mission_fixture_orders(1, 700, roster)
     assert "0 0 move 50.000 60.000" in host and "0 1 move 1040.000 1040.000" in client
+
+
+def test_roster_lists_mechs_before_vehicles_like_the_engine():
+    fit = SYNTH_FIT.replace("[Part2]\n" "c TeamID = 1\n" "c CommanderID = 1", "[Part2]\n" "c TeamID = 0\n" "c CommanderID = 0")
+    fit = fit.replace("Mates = 1,0,0", "Mates = 1,2,0")
+    # Part1 (0,0) is a vehicle, Part2 (1000,1000) a mech: the engine's mover 0 is the mech (objmgr_misc.cpp buildMoverLists)
+    fit = fit.replace("f PositionX = 10.0\n" "f PositionY = 20.0", 'f PositionX = 0.0\nf PositionY = 0.0\nst ObjectProfile = "pv20500"')
+    fit = fit.replace("f PositionX = 100.0\n" "f PositionY = 200.0", 'f PositionX = 1000.0\nf PositionY = 1000.0\nst ObjectProfile = "PM207300"')
+    roster = pair.mission_roster(pair.mission_model(fit))
+    assert roster == [(1000.0, 1000.0), (0.0, 0.0)]
+    assert "0 0 move 1040.000 1040.000" in pair.mission_fixture_orders(0, 700, roster)
+
+
+def test_game_error_is_the_first_stop_line_and_shows_in_the_table(tmp_path):
+    peers = [tmp_path / "host", tmp_path / "client"]
+    for peer in peers:
+        peer.mkdir()
+    (peers[0] / "session.trace").write_text("TICK 1\n", encoding="utf-8")
+    (peers[1] / "session.trace").write_text("TICK 1\nSTOP MP peer disconnected\n", encoding="utf-8")
+    assert pair.game_error(peers) == "client: STOP MP peer disconnected"
+    assert pair.game_error(peers[:1]) is None
+    result = dict(result="FAIL", equal_ticks=1800, ticks_reached=[1800, 1800], first_divergent_tick=None, first_divergent_field=None,
+                  peer_exit_codes=[0, 3], first_failing_line="peer exit codes [0, 3]", game_error="client: STOP MP peer disconnected")
+    table = pair.sweep_table([pair.sweep_row("mc2_03", None, result, (2, 2))])
+    assert "client: STOP MP peer disconnected; peer exit codes [0, 3]" in table
