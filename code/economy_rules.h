@@ -39,6 +39,11 @@ inline bool migrateVehicleToStockpile(bool stockpileBlockPresent, bool vehicleUn
 inline bool salvageVehicleEligible(bool all, bool vehicles, bool enemy, bool air, bool disabled, bool destroyed) {
     return all && vehicles && enemy && !air && (disabled || destroyed);
 }
+// The salvage screen opens when the campaign mission asks for it (PlaySalvage) or when at least one eligible enemy vehicle was wrecked,
+// so vehicles settlement stocks are never silent. One answer, computed once, gates both the screen and the pilot-review sequencing.
+inline bool showSalvageScreen(bool playSalvage, long eligibleVehicles) {
+    return playSalvage || eligibleVehicles > 0;
+}
 
 // Salvage screen rows. A vehicle row is info-only (settlement already stocked it), so a click on it never moves C-Bills; a mech row
 // debits its price when ticked on and refunds it when ticked off. Returns the balance change.

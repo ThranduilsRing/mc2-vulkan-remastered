@@ -91,6 +91,13 @@ TEST_CASE("economy rules: vehicle salvage requires both toggles enemy ground and
     CHECK_FALSE(salvageVehicleEligible(true, true, true, false, false, false));
 }
 
+TEST_CASE("economy rules: the salvage screen opens when the campaign says so or an eligible vehicle was wrecked") {
+    CHECK(showSalvageScreen(true, 0));
+    CHECK(showSalvageScreen(true, 5));
+    CHECK(showSalvageScreen(false, 23));
+    CHECK_FALSE(showSalvageScreen(false, 0));
+}
+
 TEST_CASE("economy rules: a pre-stockpile save moves its inventory vehicles to the stockpile, once") {
     CHECK(migrateVehicleToStockpile(false, true, false, false));
     CHECK_FALSE(migrateVehicleToStockpile(true, true, false, false));    // the save already has the stockpile block

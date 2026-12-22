@@ -14,6 +14,10 @@ MissionResults.cpp			: Implementation of the MissionResults component.
 #include"mechicon.h"
 #include"logisticsdata.h"
 #include"salvagemecharea.h"
+#include"gvehicl.h"
+#include"economy_rules.h"
+#include"../mclib/campaign_mod_catalogue.h"
+#include"team.h"
 #include"pilotreviewarea.h"
 #include"screen_settle_capture.h"
 #include"gamesound.h"
@@ -66,7 +70,18 @@ void MissionResults::begin()
 		char path[256];
 		FitIniFile file;
 
-		if ( !LogisticsData::instance->skipSalvageScreen() )
+		// One decision for the screen and the pilot-review sequencing: the campaign flag, or any eligible wrecked enemy vehicle.
+		long eligibleVehicles = 0;
+		for ( int i = 0; i < ObjectManager->numVehicles; i++ )
+		{
+			GroundVehicle* pVehicle = ObjectManager->getVehicle( i );
+			if ( mc2::rules::salvageVehicleEligible( mc2::mods::selected( LogisticsData::instance->rules().mods, "@salvage-all" ), mc2::mods::selected( LogisticsData::instance->rules().mods, "@salvage-vehicles" ),
+					pVehicle->isEnemy( Team::home ), pVehicle->getMoveType() == MOVETYPE_AIR, pVehicle->isDisabled(), pVehicle->isDestroyed() ) )
+				++eligibleVehicles;
+		}
+		const bool salvageScreen = mc2::rules::showSalvageScreen( !LogisticsData::instance->skipSalvageScreen(), eligibleVehicles );
+
+		if ( salvageScreen )
 		{
 			pSalvageScreen = std::make_unique<SalvageMechScreen>();
 			strcpy( path, artPath );
@@ -104,7 +119,7 @@ void MissionResults::begin()
 			}
 			pPilotScreen->init( &file );
 			bDone = 0;
-			if ( !LogisticsData::instance->skipSalvageScreen() )
+			if ( salvageScreen )
 				bPilotStarted = 0;
 			else
 				bPilotStarted = 1;
