@@ -134,13 +134,21 @@ class Proof:
         return 0
 
     def apply(self, subset) -> None:
-        """Make the tree hold the edited text for `subset` and the original text for every other proposed header."""
+        """Make the tree hold the edited text for `subset` and the original text for every other proposed header.
+        A header that holds neither was edited by somebody during the run: it is left as it is, the others are set, and the run stops."""
+        foreign = []
         for h in self.headers:
             want = self.edited[h] if h in subset else self.orig[h]
-            if self.on_disk[h] != want:
+            now = read_bytes(h)
+            if now not in (self.edited[h], self.orig[h]):
+                foreign.append(h)
+                continue
+            if now != want:
                 with open(os.path.join(ROOT, h), "wb") as fh:
                     fh.write(want)
-                self.on_disk[h] = want
+            self.on_disk[h] = want
+        if foreign:
+            raise SystemExit("run_tidy_headers: edited by somebody during the run, left as it is: " + " ".join(foreign))
 
     def bad_objects(self) -> set:
         """Build every object that includes a proposed header; -> those that fail to compile or differ from the baseline."""
@@ -252,8 +260,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def guard_tu(tu, before, mtime_ns):
-    """Never keep a clang-tidy edit to a driver TU: put back the bytes it had BEFORE the run (never `git checkout`, which
-    would also throw away the user's uncommitted edits to a TU that was already dirty)."""
+    """Never keep a clang-tidy edit to a driver TU (or an unproven one to a header): put back the bytes it had BEFORE the run
+    (never `git checkout`, which would also throw away the user's uncommitted edits to a file that was already dirty)."""
     if read_bytes(tu) != before:
         path = os.path.join(ROOT, tu)
         with open(path, "wb") as fh:
@@ -261,12 +269,28 @@ def guard_tu(tu, before, mtime_ns):
         os.utime(path, ns=(mtime_ns, mtime_ns))
 
 
-def put_back(rel, data, mtime_ns):
-    """Write a header's pre-run bytes and mtime back."""
-    path = os.path.join(ROOT, rel)
-    with open(path, "wb") as fh:
-        fh.write(data)
-    os.utime(path, ns=(mtime_ns, mtime_ns))
+def propose(h, before, args, exe, includers, t2s) -> bytes:
+    """Run the rewrite on one header in place. -> its new bytes (`before` when nothing changes); the caller puts `before` back."""
+    if args.rewrite:
+        rts.rewrite_hook(args.rewrite)(["rewrite", h])
+        return read_bytes(h)
+    checks = checks_for(before.decode("utf-8", errors="replace"))
+    tus = sorted({(os.path.getsize(os.path.join(ROOT, t2s[o])), t2s[o]) for o in includers.get(h, ()) if o in t2s
+                  and not rts.is_excluded(t2s[o]) and t2s[o].lower().endswith((".cpp", ".cc", ".cxx"))})
+    # clang-tidy applies no fix-its from a TU it cannot parse (MSVC-only constructs), so try the including TUs smallest first until
+    # one rewrites the header (or none of six does).
+    for _sz, tu in tus[:6]:
+        cmd = rts.tidy_command(exe, args.tree, tu, checks=checks, fix=True)
+        cmd.insert(-1, "--line-filter=" + line_filter([h]))
+        cmd = [c for c in cmd if not c.startswith("--header-filter")] + ["--header-filter=.*"]
+        tu_before, tu_mtime = read_bytes(tu), os.stat(os.path.join(ROOT, tu)).st_mtime_ns
+        try:
+            subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
+        finally:
+            guard_tu(tu, tu_before, tu_mtime)
+        if read_bytes(h) != before:
+            break
+    return read_bytes(h)
 
 
 def run_batch(args):
@@ -317,39 +341,12 @@ def run_batch(args):
     mtimes = {h: os.stat(os.path.join(ROOT, h)).st_mtime_ns for h in headers}
     edited = {}
     for h in headers:
-        # clang-tidy applies no fix-its from a TU it cannot parse (MSVC-only constructs), so try the including TUs smallest first until
-        # one rewrites the header (or none does).
-        if args.rewrite:
-            rts.rewrite_hook(args.rewrite)(["rewrite", h])
-            if read_bytes(h) != orig[h]:
-                edited[h] = read_bytes(h)
-                with open(os.path.join(ROOT, h), "wb") as fh:
-                    fh.write(orig[h])
-                os.utime(os.path.join(ROOT, h), ns=(mtimes[h], mtimes[h]))
-            continue
-        checks = checks_for(orig[h].decode("utf-8", errors="replace"))
-        tus = sorted((os.path.getsize(os.path.join(ROOT, t2s[o])), t2s[o]) for o in includers.get(h, ()) if o in t2s
-                     and not rts.is_excluded(t2s[o]) and t2s[o].lower().endswith((".cpp", ".cc", ".cxx")))
-        seen = set()
-        for _sz, tu in tus:
-            if tu in seen:
-                continue
-            seen.add(tu)
-            if len(seen) > 6:
-                break
-            cmd = rts.tidy_command(exe, args.tree, tu, checks=checks, fix=True)
-            cmd.insert(-1, "--line-filter=" + line_filter([h]))
-            cmd = [c for c in cmd if not c.startswith("--header-filter")] + ["--header-filter=.*"]
-            tu_before, tu_mtime = read_bytes(tu), os.stat(os.path.join(ROOT, tu)).st_mtime_ns
-            subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
-            guard_tu(tu, tu_before, tu_mtime)
-            if read_bytes(h) != orig[h]:
-                edited[h] = read_bytes(h)
-                break
-        if h in edited:
-            with open(os.path.join(ROOT, h), "wb") as fh:
-                fh.write(orig[h])
-            os.utime(os.path.join(ROOT, h), ns=(mtimes[h], mtimes[h]))
+        try:
+            text = propose(h, orig[h], args, exe, includers, t2s)
+        finally:                     # also when the run is stopped here: the only copy of an uncommitted edit is orig[h]
+            guard_tu(h, orig[h], mtimes[h])
+        if text != orig[h]:
+            edited[h] = text
     for h in sorted(edited):
         print(f"EDIT  {h}  ({len(includers[h])} objects)")
     if not edited:
@@ -360,14 +357,22 @@ def run_batch(args):
     if proof.baseline():
         print("run_tidy_headers: the base build of the proof set failed; refusing to edit", file=sys.stderr)
         return 2, False
-    kept, rejected = proof.solve()
+    try:
+        kept, rejected = proof.solve()
+    except BaseException:            # Ctrl+C in a build of minutes: no unproven edit stays, and the new file times make ninja rebuild
+        proof.apply(set())
+        raise
     for h, why in rejected:
-        put_back(h, orig[h], mtimes[h])        # the bytes read before the run, never `git checkout` (it drops uncommitted edits)
+        # solve() has put the bytes from before the run back (never `git checkout`: it drops uncommitted edits) and built them.
+        if read_bytes(h) == orig[h]:
+            os.utime(os.path.join(ROOT, h), ns=(mtimes[h], mtimes[h]))
         print(f"REVERT {h}  {why}")
     print(f"run_tidy_headers: {len(kept)} header(s) proven identical over {len({o for h in kept for o in includers[h]})} "
           f"object(s), {len(rejected)} reverted")
     if kept:
         print("kept (commit by pathspec): " + " ".join(kept))
+    if dirty & set(kept):
+        print("these also hold edits that were uncommitted before the run: " + " ".join(sorted(dirty & set(kept))))
     return (1 if rejected else 0), False
 
 
