@@ -1,6 +1,7 @@
 """Player deployment at the MC1 drop zone with the override lance (queue lane 162)."""
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,6 +38,15 @@ class DeployTest(unittest.TestCase):
         self.assertEqual(got, [(-1900, 1410, 45), (-1971, 1481, 45), (-1971, 1339, 45)])
         self.assertEqual((m.parts[0].x, m.parts[0].y), (-3450.0, 2900.0))   # enemies untouched
         self.assertEqual(deploy.start_position(m), (-1900.0, 1410.0))
+
+    def test_inactive_player_parts_keep_their_own_position(self):
+        m = mission()
+        parts = [replace(p, active=0) if p.index == 19 else p for p in m.parts]
+        got = deploy.deploy_player(replace(m, parts=parts))
+        by = {p.index: (p.x, p.y) for p in got.parts}
+        self.assertEqual(by[19], (-3450.0, 2900.0))   # Active=0: the unit to find or escort stays put
+        self.assertEqual(by[18], (-1900, 1410))
+        self.assertEqual(by[20], (-1971, 1481))      # the next slot is not wasted on the inactive part
 
     def test_override_lance_replaces_player_pilots_in_slot_order(self):
         m = deploy.deploy_player(mission(), LANCE)
