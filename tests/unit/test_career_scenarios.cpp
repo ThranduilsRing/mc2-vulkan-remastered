@@ -795,3 +795,21 @@ TEST_CASE("S32 campaign order: a save past the opening whose won list is empty (
     REQUIRE_FALSE(cr::rosterDeployable(data.careerRoster()));
     checkNextContractLaunches(data);
 }
+
+TEST_CASE("S33 campaign order: a company whose won list is empty finishes the campaign in-session: no offer, no PICK, the board is still drawn") {
+    SCENARIO_WORLD();
+    winOpening(data);
+    data.career.completed.clear();   // an older save: the won list never named the opening
+    for (int guard = 0; guard < 400 && !data.campaignOver(); ++guard) {   // win every remaining mission, no reload (the stage runs past the last group)
+        const char* names[64];
+        long count = 64;
+        REQUIRE(data.getAvailableMissions(names, count) == 0);
+        REQUIRE(count > 0);
+        REQUIRE(data.setCurrentMission(names[0]).has_value());
+        H::completeMission(data);
+    }
+    REQUIRE(data.campaignOver());
+    H::emptyInventory();
+    CHECK(data.careerOffers().empty());
+    CHECK(std::string(refreshWindow().primary).empty());
+}
