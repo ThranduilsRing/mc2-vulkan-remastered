@@ -307,7 +307,7 @@ TEST_CASE("legacy io/POSIX names expand to the runtime's underscore names")
     CHECK(std::string(MC2_EXPANDED_TEXT(unlink)) == "_unlink");
     CHECK(std::string(MC2_EXPANDED_TEXT(random)) == "rand");
     CHECK(std::string(MC2_EXPANDED_TEXT(srandom)) == "srand");
-    CHECK(std::string(MC2_EXPANDED_TEXT(mc2_stat)) == "_stat");
+    CHECK(std::string(MC2_EXPANDED_TEXT(mc2_stat)) == MC2_EXPANDED_TEXT(_stat));   // the runtime maps _stat on
     CHECK(std::string(MC2_EXPANDED_TEXT(ssize_t)) == "intptr_t");
     // read/write/close stay unmapped (see LegacyIo.hpp)
     CHECK(std::string(MC2_EXPANDED_TEXT(read)) == "read");
