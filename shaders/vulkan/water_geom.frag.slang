@@ -971,7 +971,7 @@ void main([[vk::location(0)]] float4 Color,
     }
     // The atoll sea: where this pixel lies (lagoon, reef, open sea) and the swell that passes it.
     const bool atoll = wv == 5 && F.hazeHorizon.w > 0.0 && hasVisual && shorelineLook == 1;
-    AtollPlace place; place.lagoon = 0.0; place.reef = 0.0; place.open = 0.0;
+    AtollPlace place; place.lagoon = 0.0; place.reef = 0.0; place.apron = 0.0; place.surf = 0.0; place.open = 0.0;
     AtollSwell swell; swell.slope = float2(0.0); swell.crest = 0.0; swell.since = 1e3; swell.power = 0.0; swell.n = 0.0;
     if (atoll) { float4 field = waterAtollField(WorldPos.xy); place = atPlace(WorldPos.xy, field.xyz, field.w); }
     // glsl-studies 12 swell. The river-flow term is gone (owner 12-18: MC2 has no flow data, it drew zig-zag line fields in channels).
@@ -1016,7 +1016,7 @@ void main([[vk::location(0)]] float4 Color,
         if (atoll) {
             // The swell breaks on the reef and on the shelf edge of an open coast.
             float shelf = smoothstep(5.0, 12.0, shoreDepth) * (1.0 - smoothstep(22.0, 40.0, shoreDepth)) * smoothstep(0.25, 0.6, place.open);
-            float2 reefFoam = atBreak(WorldPos.xy, swell, max(place.reef, 0.8 * shelf));
+            float2 reefFoam = atBreak(WorldPos.xy, time, swell, max(place.surf, 0.8 * shelf) * smoothstep(0.05, 0.4, place.open));
             cover = max(cover * lerp(1.0, 0.55, place.lagoon), reefFoam.x); surfFresh = max(surfFresh * lerp(1.0, 0.55, place.lagoon), reefFoam.y);
         }
         float4 rocks = waterRocks(WorldPos.xy, footprint, toShore, realCoast, time);
@@ -1080,11 +1080,14 @@ void main([[vk::location(0)]] float4 Color,
             // The lagoon floor (made up, include/water_atoll.slang) is seen where the map's own bed lies deeper; the ripples bend the view of it.
             float path = 1.0 + 1.0 / max(vdir.z, 0.25);
             float4 bed = atFloor(atRefract(WorldPos.xy, vdir, waveSlope, footprint), place, footprint);
-            bedCover = max(place.lagoon, 0.9 * place.reef) * smoothstep(0.35 * bed.w, 1.15 * bed.w, cd);
+            // An open coast keeps a narrow pale shelf of the same sand; its edge is uneven because the noise of the floor shifts it.
+            float shelf = 1.0 - smoothstep(16.0, 46.0, cd * lerp(0.75, 1.35, gs_noise2(WorldPos.xy / 240.0 + 6.0)));
+            bed.w = lerp(110.0, bed.w, max(place.lagoon, shelf));       // up the outer slope the sea turns from deep blue to turquoise by its depth
+            bedCover = smoothstep(1.5, 9.0, cd) * smoothstep(0.0, 0.25, max(place.lagoon, 0.8 * shelf));
             float ad = lerp(cd, min(cd, bed.w), bedCover);
             waterCol = lerp(AT_SHELF, AT_DEEP, smoothstep(6.0, 85.0, ad)) * (1.0 - exp(-AT_K * ad * path));
             waterCol += bed.rgb * exp(-AT_K * ad * path) * bedCover;
-            waterCol += float3(0.012, 0.085, 0.080) * swell.crest;   // light through the thin top of a wave
+            waterCol += float3(0.006, 0.040, 0.040) * swell.crest;   // light through the thin top of a wave
             waterCol *= 1.0 - 0.4 * coastNight;
         }
     } else
@@ -1140,7 +1143,9 @@ void main([[vk::location(0)]] float4 Color,
     if (wv == 5) {   // the ripples show as small soft light and dark flanks, no crest lines
         float2 skySide = normalize(uEnv.sunDirLive.xy + float2(1e-4, 0.0));
         col *= 1.0 + clamp(-2.6 * dot(waveSlope - swell.slope, skySide), -0.22, 0.22);
-        if (atoll) col *= 1.0 + clamp(-2.2 * dot(swell.slope, skySide), -0.38, 0.38);   // a swell shows as one broad light and one broad dark flank
+        // A swell shows as one broad light and one broad dark flank: the side toward the sun is lighter, the side toward the eye lets one look down
+        // into the dark sea, the side away from it mirrors the bright sky low over the horizon.
+        if (atoll) col *= 1.0 + clamp(dot(swell.slope, 3.4 * normalize(vdir.xy + float2(1e-4, 0.0)) - 2.0 * skySide), -0.42, 0.6);
     }
     //PORT-END:waterBaseColor
     // A shallow wash rolls toward the coast and recedes in the SAME water draw.
