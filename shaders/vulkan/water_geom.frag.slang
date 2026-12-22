@@ -1036,7 +1036,7 @@ void main([[vk::location(0)]] float4 Color,
     // column scatters back, jade over the shelf turning navy offshore (owner refs E:/mc2-ref/refs/water).
     if (shorelineLook == 1 && wv == 5) {
         float cd = waterColourDepth(WorldPos.xy, tintThick);
-waterCol = lerp(kSeaShelf, kSeaDeep, smoothstep(2.0, 45.0, cd))   // depth only darkens it, smoothly
+        waterCol = lerp(kSeaShelf, kSeaDeep, smoothstep(2.0, 45.0, cd))   // depth only darkens it, smoothly
                  * (1.0 - exp(-kClearWaterK * cd * (1.0 + 1.0 / max(vdir.z, 0.25))))
                  * (1.0 - 0.4 * coastNight);
     } else
