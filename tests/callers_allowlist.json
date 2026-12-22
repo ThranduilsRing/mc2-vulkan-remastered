@@ -19,6 +19,7 @@
   "tools/assets/bcenc/build.sh": "Operator-run Linux build of the pinned bcenc encoder; named in bc_cook.py's missing-encoder error and the pytest skip reason, no repo caller by design.",
   "scripts/ci_linux.sh": "Manual local Linux build/test ratchet, invoked with bash as documented in docs/linux-build.md; no hosted runner is registered.",
   "scripts/box_install_variant.sh": "Box proof rows for the data-path seam, run as 'gpu:bash scripts/box_install_variant.sh recase|recase-full|mods' or 'sh:... empty' through tools/box_run.py row text.",
+  "scripts/link_launcher.py": "Prefix of the link and archive steps of mc2, mclib and gameos: cmake/Mc2LinkPriority.cmake sets it as RULE_LAUNCH_LINK, a target property the caller inventory does not parse.",
   "scripts/run-mc2-linux.sh": "Installed as the user-facing run-mc2 launcher by the LinuxBeta CMake install component.",
   "tools/record_pipeline_seed.py": "Release-cut step: plays the staged build through run_smoke.py to record its pipeline recipe manifest; build_release.sh runs it by $REPO path (a shell caller the inventory does not see).",
   "tools/make_pipeline_seed.py": "Release-cut step: copies a recorded run's pipeline recipe manifest into <install>/shaders/vulkan/pipeline_recipes.seed; operator-run when staging a release, no repo caller by design (scripts/build_release.sh is not edited).",
