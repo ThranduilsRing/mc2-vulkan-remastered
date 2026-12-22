@@ -47,7 +47,8 @@ def _age(path, hours):
 def test_prune_test_scratch_removes_only_old_listed_names(tmp_path):
     old = ["tmpzwhbfh0w", "mc2-environment-vfs-1234", "asset-parity-14228-14", "mc2-precheck-receipts-test-99", "simdet_ab12",
            "mc2-build-tokens-test-7", "contracts-fail-x", "mc2_regguard_q"]
-    keep = ["wt-pool-01", "slot01", "merge-1217-002757", "161-tools", "jobs", "pytest-of-Joe"]
+    keep = ["wt-pool-01", "slot01", "merge-1217-002757", "161-tools", "jobs", "pytest-of-Joe",
+            "wt-pool-11", "orch-prio", "orch-draft", "gpl-finish", "dispatch", "tree-key-1222"]   # 12-22: in use on A: after it became an old root
     for n in old + keep + ["tmpfresh01"]:
         (tmp_path / n).mkdir()
         (tmp_path / n / "f.txt").write_text("x")

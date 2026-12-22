@@ -6,6 +6,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from smoke_lib import drive_guard as g  # noqa: E402
+from smoke_lib.paths import SCRATCH_ROOT  # noqa: E402
 
 TB = 2**40
 
@@ -18,7 +19,7 @@ def probes(drive_type=3, total=1 * TB, media="SSD", marker=True):
 def test_g_unmounted_refused_with_new_homes():
     with pytest.raises(g.DriveRefused) as ex:
         g.check("G:/mc2-tmp/dispatch", g.FAST, **probes(drive_type=1))
-    assert "not mounted" in str(ex.value) and "A:/mc2-tmp" in str(ex.value) and "E:/mc2-live" in str(ex.value)
+    assert "not mounted" in str(ex.value) and SCRATCH_ROOT in str(ex.value) and "E:/mc2-live" in str(ex.value)
     assert isinstance(ex.value, OSError)   # dispatch's launch-failed path catches OSError
 
 

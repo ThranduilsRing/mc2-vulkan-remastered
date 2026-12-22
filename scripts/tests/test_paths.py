@@ -1,9 +1,10 @@
 """scripts/paths.py: the project roots come from the environment, with today's PC values as the defaults."""
+import os
 from pathlib import Path
 
 import paths
 
-TODAY = {"TMP": ("MC2_TMP", "A:/mc2-tmp"), "PROOFS": ("MC2_PROOFS", "E:/mc2-live/proofs"),
+TODAY = {"TMP": ("MC2_TMP", os.environ.get("MC2_SCRATCH_ROOT") or "D:/mc2-tmp"), "PROOFS": ("MC2_PROOFS", "E:/mc2-live/proofs"),
          "ARCHIVE": ("MC2_ARCHIVE", "E:/mc2-archive-2026-10"), "INSTALLS": ("MC2_INSTALLS", "D:/mc2-installs"),
          "OWNER_INSTALL": ("MC2_OWNER_INSTALL", "A:/Games/mc2-opengl/mc2-win64-v0.4")}
 

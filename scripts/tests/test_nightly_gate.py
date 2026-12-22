@@ -221,7 +221,8 @@ def test_promote_nightly_fail_closed(tmp_path):
 
 
 def test_nightly_child_uses_g_tmp_and_0430():
-    assert nightly_gate.TMP_DIR == "A:/mc2-tmp"
+    from smoke_lib.paths import SCRATCH_ROOT
+    assert nightly_gate.TMP_DIR == SCRATCH_ROOT
     xml = open(os.path.join(ROOT, "scripts", "nightly_gate.task.xml"), encoding="utf-8").read()
     assert "T04:30:00" in xml
 

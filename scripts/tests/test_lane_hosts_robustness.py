@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -52,6 +53,7 @@ def pool(tmp_path, monkeypatch):
     monkeypatch.setattr(lane_slot.slot_lock, "MERGE_SLOTS", ())   # these fixture slots are lane slots (merge-slot designation: test_hard_guards_1217)
     monkeypatch.setattr(lane_slot, "known_slots", lambda: slots)
     monkeypatch.setattr(lane_slot, "STRAY_DIR", str(tmp_path / "stray"))
+    monkeypatch.setattr(lane_slot.shutil, "disk_usage", lambda p: SimpleNamespace(free=100 * 2**30))   # never the live drive
     monkeypatch.setattr(lane_slot, "strip_stale_excludes", lambda: None)
     monkeypatch.setattr(lane_slot, "slot_install", lambda p: str(tmp_path / "inst"))
     import scratch_reap
@@ -172,6 +174,38 @@ def test_claim_creates_detached_at_integration_and_is_idempotent_per_name(pool, 
     assert b == wt[1]
     with pytest.raises(SystemExit, match="all 2 pool roots are busy"):
         make_wt.claim("lane-c")
+
+
+def test_a_new_claim_needs_room_on_the_scratch_drive_but_a_lane_keeps_its_root(pool, wt, monkeypatch):
+    a = make_wt.claim("lane-a")
+    monkeypatch.setattr(lane_slot.shutil, "disk_usage", lambda p: SimpleNamespace(free=25 * 2**30))
+    assert make_wt.claim("lane-a") == a
+    with pytest.raises(SystemExit, match=lane_slot.DISK_FLOOR_PREFIX):   # the text on which dispatch waits instead of refusing
+        make_wt.claim("lane-b")
+    assert not Path(wt[1]).exists()
+
+
+def test_a_branch_from_before_the_pool_gets_a_root_in_which_it_can_build(pool, monkeypatch, capsys):
+    """12-22: a laptop lane's old branch in a new root ended in "[sccache] REFUSED": the branch's own configure_ninja.py does not know that root."""
+    new = [str(pool.tmp / "new" / f"wt-pool-{n}").replace("\\", "/") for n in (21, 22)]
+    old = [str(pool.tmp / "old" / f"wt-pool-{n}").replace("\\", "/") for n in ("11", "12", "01", "02")]
+    monkeypatch.setattr(make_wt, "POOL", new)
+    monkeypatch.setattr(make_wt, "OLD_POOL", old)
+    monkeypatch.setattr(make_wt.configure_ninja, "WT_POOL_FIRST", 21, raising=False)
+    for branch, line in (("claude/before", "WT_POOL_DIR = 1"), ("claude/today", "WT_POOL_FIRST = 21   # comment")):
+        _git(pool.root, "switch", "-qc", branch, "integ")
+        Path(pool.root, "scripts").mkdir(exist_ok=True)
+        Path(pool.root, "scripts", "configure_ninja.py").write_text(f"import os\n{line}\n")
+        _git(pool.root, "add", "scripts/configure_ninja.py")
+        _git(pool.root, "commit", "-qm", branch)
+    _git(pool.root, "switch", "-q", "--detach", "integ")
+    assert make_wt.claim("lane-today", "claude/today") == new[0]
+    assert make_wt.claim("lane-before", "claude/before") == old[0]      # made again when retire-old removed it
+    assert make_wt.claim("study-before", base="claude/before") == old[1]
+    assert make_wt.claim("lane-before", "claude/before") == old[0]      # its own root again
+    assert "WARNING" not in capsys.readouterr().err
+    assert make_wt.claim("third-before", base="claude/before") == new[1]   # never 01/02, of a numbering this branch may not know either
+    assert "refuses a build there" in capsys.readouterr().err
 
 
 def test_release_frees_the_root_and_keeps_the_tree_for_the_next_claim(pool, wt):

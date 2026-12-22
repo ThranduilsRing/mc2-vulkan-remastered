@@ -66,10 +66,12 @@ from smoke_lib.paths import INSTALL_ROOT, OLD_SCRATCH_ROOTS, SCRATCH_ROOT  # noq
 
 WT_POOL_COUNT = 8                   # tools/make_wt.py pool of cache-covered scratch worktrees (12-19: 4 -> 8, finished lanes held all 4)
 WT_POOL_DIR = SCRATCH_ROOT
-# 12-21: the pool moved with the scratch root and is numbered 11..18, so a bare number still names one tree. The old 01..08 are never handed
-# out again; each stays known (status, release, its own lane's re-entry, cache cover) until it is released.
-WT_POOL_ROOTS = [f"{WT_POOL_DIR}/wt-pool-{n:02d}" for n in range(11, 11 + WT_POOL_COUNT)]
-WT_POOL_OLD_ROOTS = [f"{OLD_SCRATCH_ROOTS[0]}/wt-pool-{n:02d}" for n in range(1, WT_POOL_COUNT + 1)]
+WT_POOL_FIRST = 21                  # make_wt looks for this line in a branch: without it the branch refuses builds in these roots
+# The pool moves with the scratch root and gets new numbers each time (12-22: 21..28), so a bare number names one tree. The old ones, 11..18 of
+# 12-21 and 01..08 before that, are no longer handed out (11..18 only to a branch from before 21..28, see make_wt.py); each stays known (status,
+# release, its own lane's re-entry, cache cover) until `make_wt.py retire-old` removes it.
+WT_POOL_ROOTS = [f"{WT_POOL_DIR}/wt-pool-{n:02d}" for n in range(WT_POOL_FIRST, WT_POOL_FIRST + WT_POOL_COUNT)]
+WT_POOL_OLD_ROOTS = [f"{old}/wt-pool-{n:02d}" for old, first in zip(OLD_SCRATCH_ROOTS, (11, 1)) for n in range(first, first + WT_POOL_COUNT)]
 
 SCCACHE_FIXED_ROOTS = (["A:/Games/mc2-main", "A:/Games/mc2-nightly", "A:/Games/mc2-maintools"] + [f"A:/Games/mc2-slot{n:02d}" for n in range(1, SLOT_COUNT + 1)]  # drive-path: ok fixed PC cache identities
                        + [(INSTALL_ROOT + '/_precheck/tree')] + WT_POOL_ROOTS + WT_POOL_OLD_ROOTS)
@@ -306,7 +308,7 @@ def main():
                     help="opt out of the default: build through sccache (shared C:/mc2-build-cache, 25 GB cap, daily C: write budget: scripts/cache_budget.py), /Zi -> /Z7, PCH off")
     ap.add_argument("--cache-pch", action="store_true", help="keep the precompiled header on (the cached tree defaults to PCH off)")
     ap.add_argument("--restart-cache-server", action="store_true",
-                    help="orchestrator, idle host only: restart the sccache server so it covers every fixed root (slots, wt-pool-11..18)")
+                    help="orchestrator, idle host only: restart the sccache server so it covers every fixed root (slots, the worktree pool)")
     ap.add_argument("--force", action="store_true", help="with --restart-cache-server: restart even while ninja/cl/link run")
     a = ap.parse_args()
     if a.restart_cache_server:

@@ -246,6 +246,14 @@ def test_toolchain_problems_names_each_missing_tool_and_skips_sccache_when_the_c
     assert laptop_gate.gate_env()["MC2_HOST_INFRA_OK"] == "1"   # the laptop (only) reports tool/data-less rows INFRA instead of red
 
 
+def test_scratch_on_the_laptop_is_never_the_pcs_drive():
+    """Its D: is a card reader: the deploy of port-smoke makes its scratch folder before the first write to the install (12-22)."""
+    env = {k: v for k, v in laptop_gate.gate_env().items() if k != "MC2_LANE_SCRATCH"}
+    code = f"import sys; sys.path.insert(0, 'scripts'); import deploy_payload as d; print(d.pack_scratch_root({laptop_gate.PORT_INSTALL!r}).as_posix())"
+    r = laptop_gate.console_child.run_console(laptop_gate.subprocess.run, [sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True)
+    assert r.stdout.strip() == env["MC2_SCRATCH_ROOT"] and env["MC2_SCRATCH_ROOT"][:3] == "A:/", r.stderr
+
+
 def test_published_problems_fails_a_stale_or_unrelated_before_install():
     history = {("2d042f852b04", "claude/stage-g125"), ("c0eba1a0ac1c", "claude/stage-g125")}
     anc = lambda a, b: (a, b) in history  # noqa: E731

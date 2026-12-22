@@ -1,6 +1,7 @@
 """tools/new_drive_paths.py: a diff may not add a hardcoded A:/ E:/ G:/ path to scripts/ or tools/ Python code (the laptop gate has no E:)."""
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -54,7 +55,7 @@ def test_pc_write_roots():
     assert paths.INSTALL_ROOT == "D:/mc2-installs"
     assert paths.PROOF_ROOT == "E:/mc2-live/proofs"
     assert paths.CRASH_ROOT == "E:/mc2-live/crashes"
-    assert paths.SCRATCH_ROOT == "A:/mc2-tmp"   # 12-21: a folder Windows Defender excludes by its real path
+    assert paths.SCRATCH_ROOT == (os.environ.get("MC2_SCRATCH_ROOT") or "D:/mc2-tmp")   # the laptop gate sets it; 12-22 (owner "Just move the folders"): A: was busy with every slot, build and game
 
 
 def test_a_new_hand_written_scratch_path_is_refused_whatever_marks_it(tmp_path, monkeypatch):
@@ -122,6 +123,27 @@ def test_scratch_root_has_its_own_override_and_readers_find_the_old_root(tmp_pat
     (new / "dispatch" / "a.log").write_text("relaunched")
     os.utime(old / "dispatch" / "a.log", (1, 1))
     assert p.find_scratch("dispatch/a.log") == f"{new.as_posix()}/dispatch/a.log"
+
+
+def test_a_lane_on_the_root_before_and_a_new_one_find_each_other(tmp_path, monkeypatch):
+    """12-22, A: -> D:. paths.py itself with its two folders below tmp_path: as a new lane reads it, and as one that still has its scratch on A:."""
+    a, d = tmp_path / "a", tmp_path / "d"
+    src = Path(ROOT, "scripts", "smoke_lib", "paths.py").read_text(encoding="utf-8")
+    src = re.sub("([AD]):/mc2-tmp", lambda m: {"A": a, "D": d}[m[1]].as_posix(), src)   # one pass: tmp_path itself is below a scratch root
+    new, before = {"__name__": "new"}, {"__name__": "before"}
+    monkeypatch.delenv("MC2_SCRATCH_ROOT", raising=False)
+    exec(compile(src, "paths.py", "exec"), new)
+    monkeypatch.setenv("MC2_SCRATCH_ROOT", str(a))
+    exec(compile(src, "paths.py", "exec"), before)
+    for root in (a, d):
+        (root / "dispatch").mkdir(parents=True)
+    assert new["scratch_roots"]() == (d.as_posix(), a.as_posix()) and before["scratch_roots"]() == (a.as_posix(), d.as_posix())
+    (a / "dispatch" / "x.log").write_text("running")
+    assert new["find_scratch"]("dispatch/x.log") == before["find_scratch"]("dispatch/x.log") == f"{a.as_posix()}/dispatch/x.log"
+    (d / "dispatch" / "x.log").write_text("launched again")
+    os.utime(a / "dispatch" / "x.log", (1, 1))
+    assert new["find_scratch"]("dispatch/x.log") == before["find_scratch"]("dispatch/x.log") == f"{d.as_posix()}/dispatch/x.log"
+    assert new["onscreen_lock"]() == before["onscreen_lock"]() == f"{d.as_posix()}/onscreen.lock"   # the file the bases of 12-16 to 12-22 lock
 
 
 def test_lane_temp_goes_to_the_scratch_root(tmp_path, monkeypatch):
