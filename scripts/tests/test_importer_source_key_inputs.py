@@ -1,8 +1,10 @@
 """importer_source_key must change when the importer's vendored headers (3rdparty/include, tracy), the cmake modules it includes or a setting it
-reads change, and must not change with a setting it does not read."""
+reads change, and must not change with a setting it does not read or a file that cmake generates in a build tree."""
+import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -115,3 +117,63 @@ def test_the_option_lines_are_recognised_in_the_real_header():
     assert "option remasteredBuildings" in read and "option baseQuality" in read and "option cursorSize" not in read
     assert "cursorSize" not in read[kit.OPTIONS_HEADER]
     assert "MC2_ACTIVE_MOD" in read and "MC2_WATER_SHORE_MODE" not in read
+
+
+REVISION = "build-cc-tgdump/out/3rdparty/assimp/include/assimp/revision.h"
+BUILT_FROM = ["mclib/tgl.h", "3rdparty/zlib/zlib.h", "Platform/win32/System.cpp", "Platform/System/CMakeLists.txt"]
+NINJA = {
+    "deps": ("main.cpp.obj: #deps 4, deps mtime 1 (VALID)\n    ../mclib/tgl.h\n    ../3rdparty/zlib/zlib.h\n    C:/SDK/windows.h\n"
+             "    out/3rdparty/assimp/include/assimp/revision.h\n    ../build-cc-tests/out/3rdparty/zlib/zconf.h\n"),
+    "inputs": ('main.cpp.obj\nCMakeCache.txt\n{root}/tools/tg_import_dump/main.cpp\n{root}/Platform/win32/System.cpp\n'
+               '"{root}/Platform/System/CMakeLists.txt"\n'),
+}
+
+
+@pytest.fixture
+def built(repo, monkeypatch):
+    """The repo with a built importer tree. The fake ninja lists what the real one does (12-22): generated headers of both build trees too."""
+    import configure_ninja as cn
+    for rel in (*BUILT_FROM, REVISION, "build-cc-tests/out/3rdparty/zlib/zconf.h", "build-cc-tgdump/.ninja_deps"):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(f"// {rel}\n")
+    answers = {k: (0, v) for k, v in NINJA.items()}
+    real = subprocess.run
+
+    def run(command, **kwargs):
+        if command[0] != cn.NINJA:
+            return real(command, **kwargs)
+        rc, out = answers[command[4]]
+        return SimpleNamespace(returncode=rc, stdout=out.replace("{root}", Path(command[2]).parent.as_posix()), stderr="ninja: error")
+    monkeypatch.setattr(subprocess, "run", run)
+    return SimpleNamespace(root=repo, answers=answers, key=lambda root=repo: kit.importer_source_key(root, root / "build-cc-tgdump"))
+
+
+def test_two_trees_that_differ_only_in_generated_headers_and_line_ends_share_one_key(built, tmp_path_factory):
+    other = tmp_path_factory.mktemp("other") / "wt"
+    shutil.copytree(built.root, other)
+    (other / REVISION).write_text('#define GitBranch "claude/another-lane"\n')
+    shutil.rmtree(other / "build-cc-tests")      # a tree without the test build
+    for rel, end in (("mclib/tgl.h", b"\r\n"), ("Platform/win32/System.cpp", b"\n")):
+        (other / rel).write_bytes((other / rel).read_bytes().replace(b"\r\n", b"\n").replace(b"\n", end))
+    assert built.key(other) == built.key()
+
+
+@pytest.mark.parametrize("rel", ["tools/tg_import_dump/main.cpp", *BUILT_FROM])
+def test_a_changed_importer_input_changes_the_key(built, rel):
+    before = built.key()
+    (built.root / rel).write_text("// changed\n")
+    assert built.key() != before
+
+
+@pytest.mark.parametrize("lose", [
+    lambda b: (b.root / "mclib/tgl.h").unlink(),
+    lambda b: (b.root / "tools/tg_import_dump/CMakeLists.txt").unlink(),
+    lambda b: b.answers.update(deps=(0, "")),
+    lambda b: b.answers.update(inputs=(1, NINJA["inputs"])),
+    lambda b: (_git(b.root, "rm", "-rq", "--cached", "3rdparty/assimp"), _git(b.root, "commit", "-qm", "gone")),
+], ids=["header", "cmake", "no deps log", "ninja fails", "vendored tree id"])
+def test_a_missing_key_input_is_an_error_not_a_key(built, lose):
+    built.key()
+    lose(built)
+    with pytest.raises(ValueError, match="importer source key"):
+        built.key()

@@ -537,12 +537,38 @@ def _settings_read(root, names):
     return read
 
 
+def _importer_inputs(root, tree):
+    """Repo files the importer in `tree` is built from, as ninja knows them: each header a compiler opened, each source, each build script.
+
+    Files below build*/ stay out. CMake writes them from inputs listed here, and assimp's revision.h holds the commit and branch of its
+    worktree: it gave every worktree a key of its own (12-22: 25 full tree cooks in 50 deploys). Without a list there is no key: ValueError."""
+    import configure_ninja as cn
+    names = set()
+    for query in (["deps"], ["inputs", "tg_import_dump.exe", "build.ninja"]):
+        r = subprocess.run([cn.NINJA, "-C", str(tree), "-t", *query], capture_output=True, text=True, timeout=120,
+                           **console_child.child_kwargs(redirected=True))
+        found = set()
+        for line in set(r.stdout.splitlines()):
+            if query == ["deps"] and not line.startswith("    "):
+                continue
+            try:
+                rel = (Path(tree) / line.strip().strip('"')).resolve().relative_to(root)  # ninja's paths are relative to its dir
+            except (ValueError, OSError):
+                continue   # the compiler, the Windows SDK, SDL
+            if rel.parts and not rel.parts[0].startswith("build"):
+                found.add(rel.as_posix())
+        if r.returncode or not found:
+            raise ValueError(f"importer source key: ninja -t {query[0]} lists no inputs for {tree} (exit {r.returncode}): {r.stderr.strip()[-300:]}")
+        names |= found
+    return names
+
+
 def importer_source_key(src_root, tree=None):
-    """Digest of what the importer is built from (sources + real include closure), not of its exe.
+    """Digest of what the importer is built from (sources, headers, build scripts), not of its exe.
 
     The exe differs per worktree (embedded paths, PDB stamps), which made every lane miss the shared cook.
-    The include closure comes from `ninja -t deps` in the importer tree; without it, fall back to every
-    mclib/GameOS header (broad but safe)."""
+    `tree` is the importer's built ninja tree, which knows the inputs; without one every mclib/GameOS header counts.
+    An input that cannot be read raises ValueError: a key without it would serve recipes of another importer."""
     root = Path(src_root).resolve()
     names = {"tools/tg_import_dump/CMakeLists.txt"}
     names.update(p.relative_to(root).as_posix() for p in (root / "cmake").glob("*.cmake"))  # modules the importer includes
@@ -552,45 +578,30 @@ def importer_source_key(src_root, tree=None):
     if cmake.is_file():
         names.update(p for p in re.findall(r"\$\{MC2_ROOT\}/([\w./-]+)", cmake.read_text())
                      if Path(p).suffix in (".cpp", ".h", ".c", ".hpp"))
-    closure = "broad"
-    try:
-        import configure_ninja as cn
-        if tree is None or not (Path(tree) / ".ninja_deps").is_file():
-            raise OSError("no ninja deps log")
-        out = subprocess.run([cn.NINJA, "-C", str(tree), "-t", "deps"], capture_output=True, text=True,
-                             timeout=120, **console_child.child_kwargs(redirected=True)).stdout
-        found = 0
-        for line in out.splitlines():
-            if not line.startswith("    "):
-                continue
-            try:
-                rel = (Path(tree) / line.strip()).resolve().relative_to(root)  # deps paths are relative to the ninja dir
-            except (ValueError, OSError):
-                continue
-            if rel.parts and rel.parts[0] != "3rdparty" and (root / rel).is_file():
-                names.add(rel.as_posix())
-                found += 1
-        if found:
-            closure = "ninja-deps"
-    except (OSError, ValueError, subprocess.SubprocessError, ImportError):
-        pass
-    if closure == "broad":
+    if tree is not None:
+        names |= _importer_inputs(root, tree)
+    else:
         for d in ("mclib", "GameOS"):
             names.update(p.relative_to(root).as_posix() for p in (root / d).rglob("*") if p.suffix in (".h", ".hpp"))
+    missing = sorted(n for n in names if not (root / n).is_file())
+    if missing:
+        raise ValueError(f"importer source key: {len(missing)} input(s) of the importer are missing in {root}: {', '.join(missing[:5])}")
     h = hashlib.sha256()
-    settings = _settings_read(root, names)
+    settings = _settings_read(root, {n for n in names if not n.startswith("3rdparty/")})
     for n in sorted(names):
-        f = root / n
-        if f.is_file() and n != OPTIONS_HEADER and not GATE_LISTS.match(n):
-            h.update(n.encode() + b"\0" + bytes.fromhex(sha(f)))
+        if n != OPTIONS_HEADER and not GATE_LISTS.match(n):
+            text = (root / n).read_bytes().replace(b"\r\n", b"\n")   # a lane's tool may leave CRLF in a file git holds with LF (12-22: 2 of 14 trees)
+            h.update(n.encode() + b"\0" + hashlib.sha256(text).digest())
     for name, text in sorted(settings.items()):
         h.update(f"{name}\0{text}\0".encode())
-    # Vendored trees the ninja deps closure skips (it drops everything under 3rdparty/): their git tree ids join the key.
-    for vendored in ("assimp", "include", "tracy"):
-        third = console_child.run_console(subprocess.run, ["git", "-C", str(root), "rev-parse", f"HEAD:3rdparty/{vendored}"], capture_output=True,
-                               text=True).stdout.strip()
-        h.update(f"{vendored}:".encode() + third.encode())
-    print(f"[deploy_payload] importer source key ({closure}, {len(names)} files, {len(settings)} settings)")
+    # Vendored trees join whole, by git tree id: without a ninja tree nothing else names their files.
+    vendored = ["assimp", "include", "tracy"]
+    third = console_child.run_console(subprocess.run, ["git", "-C", str(root), "rev-parse", *(f"HEAD:3rdparty/{v}" for v in vendored)],
+                                      capture_output=True, text=True)
+    if third.returncode or len(third.stdout.split()) != len(vendored):
+        raise ValueError(f"importer source key: git has no tree id for 3rdparty {vendored} in {root}: {third.stderr.strip()[-300:]}")
+    h.update(third.stdout.encode())
+    print(f"[deploy_payload] importer source key ({'broad' if tree is None else 'ninja'}, {len(names)} files, {len(settings)} settings)")
     return h.hexdigest()
 
 
