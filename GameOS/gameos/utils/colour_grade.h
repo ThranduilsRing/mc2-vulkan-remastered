@@ -1,12 +1,15 @@
 #pragma once
 // GameOS/gameos/utils/colour_grade.h
 // COLOUR GRADE (owner 12-21 "our color grading is off"): the ColourGrade option 0-3 as PURE MATH plus the mission-load latch.
-// (value, day weight) -> the settings the terrain tint, the day sky and the composite consume. Value 0 or weight 0 returns the EXACT
-// neutral, so night and the default stay pixel-identical. Day weight = lighting.daylightLevel.
+// (value, day weight, night sky) -> the settings the terrain tint, the day sky and the composite consume. Value 0 or weight 0 returns the
+// EXACT neutral, so night missions and value 0 stay pixel-identical to the ungraded build. Ships 1 (owner 12-22).
 //
-// Lifecycle: Terrain::init calls reset() at every mission load; the first publishFrameLightState after it calls capture() with the
-// option and that mission's daylight level. Until then, and after a reset, every consumer reads neutral. One latch feeds terrain, sky,
-// composite and the water reflection key, so a moving daylight value never chases the terrain bake.
+// Lifecycle: Terrain::init calls reset() at every mission load (fresh start and quickload); the first publishFrameLightState after it calls
+// capture() with the option, the mission's day weight and whether its sky is a night sky. Until then, and after a reset, every consumer reads
+// neutral. One latch feeds terrain, sky, composite and the water reflection key, so a moving daylight value never chases the terrain bake.
+#include "terrain_daylight.h"
+#include "../../../mclib/mission_light_profile.h"
+
 namespace colour_grade {
 
 struct Settings {
@@ -29,13 +32,15 @@ constexpr Settings kPreset[4] = {
 constexpr float lerp(float a, float b, float t) { return a + (b - a) * t; }
 }
 
-constexpr Settings settings(int value, float dayWeight) {
+// nightSky: the mission draws a night HDRI under a day sun (mc2_13: pitch 37, sky 5 night_moon). Its sky keeps the linear encode;
+// the ground tint and the composite still follow the sun.
+constexpr Settings settings(int value, float dayWeight, bool nightSky = false) {
     if (value <= 0 || value > 3 || !(dayWeight > 0.0f)) return kNeutral;
     const float w = dayWeight > 1.0f ? 1.0f : dayWeight;
     const Settings& p = detail::kPreset[value];
     Settings s = kNeutral;
     s.tintScale = detail::lerp(1.0f, p.tintScale, w);
-    s.skyEncode = detail::lerp(0.0f, p.skyEncode, w);
+    s.skyEncode = nightSky ? 0.0f : detail::lerp(0.0f, p.skyEncode, w);
     for (int i = 0; i < 3; ++i) {
         s.gain[i] = detail::lerp(1.0f, p.gain[i], w);
         s.shadows[i] = detail::lerp(1.0f, p.shadows[i], w);
@@ -44,17 +49,28 @@ constexpr Settings settings(int value, float dayWeight) {
     return s;
 }
 
+// The day weight of a mission from its AUTHORED sun only: the daylight level with the runtime night factor the sun alone would give.
+// The live factor is not used: rain raises it while it falls (code/weather.cpp), so a latch taken in rain would grade a day mission as
+// dusk, and a quickload in dry weather would grade the same mission differently. Equal to lighting.daylightLevel when it is dry.
+inline float missionDayWeight(float authoredPitchDeg) {
+    return terrain_daylight::level(authoredPitchDeg, false, mc2_mission_light::nightFromSun(authoredPitchDeg));
+}
+
 struct Latch {
     Settings s = kNeutral;
     bool pending = true;
 };
 inline Latch& latch() { static Latch l; return l; }
 inline void reset() { latch() = Latch{}; }
-inline void capture(int value, float dayWeight) {
+// Mission end: neutral, and no capture until the next Terrain::init re-arms the latch (the menus draw through the same composite).
+inline void endMission() { latch() = Latch{kNeutral, false}; }
+// True when this call latched (the first after a reset), so the caller logs once per mission load.
+inline bool capture(int value, float dayWeight, bool nightSky = false) {
     Latch& l = latch();
-    if (!l.pending) return;
-    l.s = settings(value, dayWeight);
+    if (!l.pending) return false;
+    l.s = settings(value, dayWeight, nightSky);
     l.pending = false;
+    return true;
 }
 inline const Settings& latched() { return latch().s; }
 // The terrain tint scale in effect: a mission biome owns its own tints and is exempt.

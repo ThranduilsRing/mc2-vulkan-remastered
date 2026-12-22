@@ -1135,7 +1135,7 @@ def arm_environ(name, arm_env):
                 os.environ[k] = v
 
 
-def preflight(plan, sha):
+def preflight(plan, sha, vary=()):
     """Check every distinct executable before spending even the first capture."""
     if sha is not None and not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("--sha requires a full 40-digit hexadecimal commit")
@@ -1154,7 +1154,7 @@ def preflight(plan, sha):
         if label and label not in options:
             options[label] = render_options_pin.record(exe.parent, env)
     if options:
-        render_options_pin.require_same(*options.values())
+        render_options_pin.require_same(*options.values(), vary=vary)
         roots = {exe.parent for exe in identities}
         if len(roots) > 1:
             assets = (rbb.content_identity(root) for root in roots)
@@ -1216,7 +1216,7 @@ def run(args):
                     raise RuntimeError(f"arm {label}: no exe (give --exe or {label}:exe=PATH)")
                 plan.append((name, out / name / f"pair{k}" / label, arm_exe.resolve(), spec[label][1], label))
     try:
-        identities = preflight(plan, args.sha)
+        identities = preflight(plan, args.sha, getattr(args, "vary", None) or ())
     except (ValueError, render_options_pin.OptionsMismatch) as exc:
         print(f"[profile-4k] NOT RUN: preflight: {exc}", flush=True)
         return 1
@@ -1308,6 +1308,8 @@ def main():
         s.add_argument("--arm", action="append", metavar="LABEL:K=V[,K=V][,exe=PATH]",
                        help="PERF-41: twice (A then B) for paired A/B runs interleaved AB/BA in one quiet window; arm env overrides one game gate set")
         s.add_argument("--pairs", type=int, default=3, help="number of A/B pairs per scene with --arm (>= 3)")
+        s.add_argument("--vary", type=lambda t: [k.strip() for k in t.split(",") if k.strip()], default=[], metavar="Key[,Key]",
+                       help="render options the two --arm runs may differ in on purpose (e.g. ColourGrade); any other difference is still refused")
     args = p.parse_args()
     return run(args) if args.cmd == "run" else analyze(args)
 

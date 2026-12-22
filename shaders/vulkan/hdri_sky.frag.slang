@@ -4,12 +4,12 @@
 // sun-sync yaw about +Y -> Y-up equirect lookup. uvDebug / frameFix 1,2 are
 // debug-only GL paths and are not ported.
 // Slang port of hdri_sky.frag -- interface preserved exactly (set 0 binding 0
-// sampler2D, location 0 in/out, 116-byte push constant) -- see SLANG-CONVERT
+// sampler2D, location 0 in/out, 120-byte push constant) -- see SLANG-CONVERT
 // batch 03.
 
 [[vk::binding(0, 0)]] Sampler2D<float4> u_hdri;
 
-// 116 bytes (<= 128 guaranteed push-constant budget). LOCKSTEP with
+// 120 bytes (<= 128 guaranteed push-constant budget). LOCKSTEP with
 // vulkan_sky_island.cpp SkyPC.
 struct SkyPC
 {

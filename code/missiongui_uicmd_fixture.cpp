@@ -442,6 +442,19 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
         }
         return true;
     }
+    if (c.line.starts_with("colour_grade ")) {   // the Day colours choice the Options window saves (no file write); it latches at the next mission load
+        int value = -1;
+        if (sscanf(c.line.c_str() + 13, "%d", &value) == 1 && value >= 0 && value <= 3) {
+            prefs.render.colourGrade = value;   // the load screen runs applyPrefs again: the prefs copy keeps the choice there
+            auto options = mc2::options::current();
+            options.colourGrade = value;
+            mc2::options::publish(options);
+            c.result = "ok"; c.note = "colour grade published; applies at the next mission load";
+        } else {
+            c.result = "blocked"; c.note = "colour_grade <0..3>";
+        }
+        return true;
+    }
     if (c.line == "water_profile" || c.line.starts_with("water_debug ")) {
         extern void gos_SetWaterFsDebugMode(int);
         extern void gos_RequestWaterProfile(bool);

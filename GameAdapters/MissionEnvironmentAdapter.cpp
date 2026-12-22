@@ -7,7 +7,13 @@
 #include "mc2_diag_verbose.h"
 #include "../GameOS/gameos/mission_environment_gpu.h"
 #include "../GameOS/gameos/utils/colour_grade.h"
+#include "../GameOS/gameos/diagnostic_trace.h"
 #include "../Gates/render_options.h"
+#include "../RenderCore/IblHdriRegistry.h"
+#include "mc2fmt.h"
+#include <string_view>
+
+extern bool g_terrainBiomeActive;   // mclib/terrain_init.cpp
 
 // GameOS terrain/prop light setters without a public header (gameos_graphics_tparams.cpp, gos_static_prop_batcher_shadow.cpp).
 void gos_SetNightState(bool isNight, float nightFactor);
@@ -104,7 +110,18 @@ void publishFrameLightState(Camera& cam) {
     gos_SetTerrainMissionFlatLight(resolved.flatLight[0], resolved.flatLight[1], resolved.flatLight[2]);
     gos_SetNightState(resolved.night, resolved.nightFactor);
     gos_SetTerrainDaylightLevel(resolved.daylightLevel);
-    colour_grade::capture(mc2::options::current().colourGrade, resolved.daylightLevel);   // first publish after Terrain::init; later calls are no-ops
+    {   // first publish after Terrain::init latches the grade; later calls are no-ops
+        const auto& ro = mc2::options::current();
+        const char* skySet = RenderCore::lookupHdriForSkyNumber(resolved.skyNumber, ro.brightDaySky).name;
+        const bool nightSky = std::string_view(skySet).starts_with("night");
+        const float weight = colour_grade::missionDayWeight(resolved.authoredPitch);
+        if (colour_grade::capture(ro.colourGrade, weight, nightSky) && mc2_diag::tagRequested("COLOUR_GRADE")) {
+            const auto& s = colour_grade::latched();
+            mc2::fmt::print_err("[COLOUR_GRADE] value={} weight={:.3f} pitch={:.1f} sky={} night_sky={} biome={} tint={:.3f} encode={:.3f} gain={:.3f},{:.3f},{:.3f}\n",
+                ro.colourGrade, weight, resolved.authoredPitch, skySet, nightSky ? 1 : 0, g_terrainBiomeActive ? 1 : 0,
+                colour_grade::effectiveTintScale(g_terrainBiomeActive), s.skyEncode, s.gain[0], s.gain[1], s.gain[2]);
+        }
+    }
     int S[3], A[3], F; float D[3];
     cam.getPropLightContract(S, A, F, D);
     float Sf[3], Af[3];

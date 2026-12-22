@@ -11,3 +11,4 @@ void gos_SetTerrainCameraPos(float, float, float) {}
 void gos_SetTerrainMissionFlatLight(float, float, float) {}
 RenderCore::LegacyMissionLighting Camera::missionLightingInputs() { return {}; }
 void Camera::getPropLightContract(int[3], int[3], int&, float[3]) {}
+bool g_terrainBiomeActive = false;   // mclib/terrain_init.cpp (the ColourGrade log line reads it)
