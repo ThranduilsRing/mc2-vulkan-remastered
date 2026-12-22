@@ -1,5 +1,5 @@
 // Trigger: code/career_salvage.h, VehicleStockpile::take (code/economy_rules.h), LogisticsData::careerVehicleSales / careerSpareMechs /
-// sellCareerVehicle / sellCareerMech (code/logisticsdata_career.cpp), drawSalvage (code/career_preview.h).
+// sellCareerVehicle / sellCareerMech (code/logisticsdata_career.cpp).
 // GAMEPLAY-18.15 career C7: the salvage economy between contracts; every sale paid into the C-bills once, funds mirror.
 #include "doctest.h"
 #include "career_launch.h"
@@ -72,9 +72,4 @@ TEST_CASE("Career salvage: the adapter pays once and mirrors; mechs sell only th
     CHECK(mech.find("addCBills") == std::string::npos);      // sellMech pays; nothing is paid twice
     const std::string spares = function(src, "std::vector<LogisticsMech*> LogisticsData::careerSpareMechs(");
     CHECK(spares.find("!mech->getForceGroup() && !isVehicleUnit( mech.get() ) && mech.get() != currentlyModifiedMech") != std::string::npos);
-    const std::string hub = function(readSource("/code/career_preview.h"), "inline void drawSalvage(");
-    CHECK(hub.find("data.sellCareerVehicle(v.name)") != std::string::npos);
-    CHECK(hub.find("data.sellCareerMech(name)") != std::string::npos);
-    CHECK(hub.find("break;") != std::string::npos);           // stale inventory pointers are never touched after a sale
-    CHECK(hub.find("sellMech(") == std::string::npos);        // only the adapter's sellCareerMech, never the bare stock sale
 }

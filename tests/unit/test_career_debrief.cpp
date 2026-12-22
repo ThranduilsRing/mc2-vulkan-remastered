@@ -98,8 +98,14 @@ TEST_CASE("Career debrief: with CareerPreview off and no boot hook, no contract 
     const auto gate = logistics.find("static bool careerSettleReachable()");
     REQUIRE(gate != std::string::npos);
     const auto body = logistics.substr(gate, logistics.find('}', gate) - gate);
-    CHECK(body.find("runtimePreferences().careerPreview") != std::string::npos);   // the career window is shown
-    CHECK(body.find("BOOT_CAREER\">") != std::string::npos);                        // or the boot-career test hook settles
+    CHECK(body.find("mc2::career::settleReachable()") != std::string::npos);        // the hub's predicate, not a second copy
+    const std::string hub = readSource("/code/career_preview.h");
+    const auto pred = hub.find("inline bool settleReachable()");
+    REQUIRE(pred != std::string::npos);
+    const auto predBody = hub.substr(pred, hub.find('
+', pred) - pred);
+    CHECK(predBody.find("previewEnabled()") != std::string::npos);                  // the career window is shown, or a career is active
+    CHECK(predBody.find("BOOT_CAREER\">") != std::string::npos);                    // or the boot-career test hook settles
     CHECK(logistics.find("if ( !MPlayer && careerSettleReachable() )") != std::string::npos);
     CHECK(logistics.find("Phase::debrief && careerSettleReachable() )") != std::string::npos);
     CHECK(logistics.find("careerDebrief( scenarioResult == mis_PLAYER_WIN_BIG )") != std::string::npos);
@@ -115,7 +121,7 @@ TEST_CASE("Career debrief: loading a save taken at debrief stays on the menu so 
     REQUIRE(at != std::string::npos);
     const auto body = menu.substr(at, 900);
     CHECK(body.find("Phase::debrief") != std::string::npos);
-    CHECK(body.find("previewEnabled()") != std::string::npos);
+    CHECK(body.find("settleReachable()") != std::string::npos);
     CHECK(body.find("setDrawBackground( true )") != std::string::npos);
     CHECK(body.find("status = RESTART") != std::string::npos);   // every other load still restarts into logistics
 }
