@@ -2,6 +2,7 @@
 #include "gos_render.h"
 #include "gos_display_pick.h"
 #include "window_mode.h"
+#include "present_surface_policy.h"
 #include "loading_pump_meter.h"
 #include "load_scope.h"
 #include "load_status.h"
@@ -634,15 +635,46 @@ RenderWindow* create_window(const char* title, int width, int height, bool windo
     return created;
 }
 
-bool resize_window(RenderWindowHandle handle, int width, int height)
+// PERF-09: a fullscreen window changes its display mode for an options apply (fullscreenMode); the drawable then follows and the
+// present path rebuilds the swapchain through decideResize. A logical/video canvas change never resizes the fullscreen surface.
+static void apply_fullscreen_display_mode(SDL_Window* win, mc2::present::PhysResizeAction action, const SDL_DisplayMode& mode, int width, int height)
+{
+    const bool ok = action == mc2::present::PhysResizeAction::DesktopMode ? SDL_SetWindowFullscreenMode(win, nullptr)
+                                                                          : SDL_SetWindowFullscreenMode(win, &mode);
+    if (ok) SDL_SyncWindow(win);
+    int pw = 0, ph = 0;
+    SDL_GetWindowSizeInPixels(win, &pw, &ph);
+    if (!mc2_diag::tagRequested("FULLSCREEN_MODE")) return;   // MC2_DIAG_TAGS=FULLSCREEN_MODE; PRESENT_GEN logs the rebuilt extent either way
+    MC2_LOG(Render, Info, "[FULLSCREEN_MODE v1] request={}x{} mode={} applied={} drawable={}x{}{}", width, height,
+        action == mc2::present::PhysResizeAction::DesktopMode ? "desktop" : "display", ok ? 1 : 0, pw, ph,
+        ok ? std::string() : std::string(" error=") + mc2::fmt::safe(SDL_GetError()));
+}
+
+bool resize_window(RenderWindowHandle handle, int width, int height, bool fullscreenMode)
 {
     SDL_Window* const win = sdl_of(handle);
 
-    // A logical/video canvas change must not resize the desktop fullscreen surface.
     const bool fullscreen = (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN) != 0;
-    if (!fullscreen) {
+    uint32_t desktopW = 0, desktopH = 0;
+    SDL_DisplayMode mode{};
+    bool offered = false;
+    if (fullscreen && fullscreenMode) {
+        const SDL_DisplayID display = SDL_GetDisplayForWindow(win);
+        if (const SDL_DisplayMode* desk = SDL_GetDesktopDisplayMode(display)) {
+            desktopW = static_cast<uint32_t>(desk->w);
+            desktopH = static_cast<uint32_t>(desk->h);
+        }
+        offered = SDL_GetClosestFullscreenDisplayMode(display, width, height, 0.0f, false, &mode) && mode.w == width && mode.h == height;
+    }
+    const mc2::present::PhysResizeAction action = mc2::present::planPhysicalResize(fullscreen, fullscreenMode,
+        static_cast<uint32_t>(width), static_cast<uint32_t>(height), desktopW, desktopH, offered);
+    if (action == mc2::present::PhysResizeAction::SetWindowSize) {
         mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::Size);
         SDL_SetWindowSize(win, width, height);
+    } else if (action != mc2::present::PhysResizeAction::Keep) {
+        apply_fullscreen_display_mode(win, action, mode, width, height);
+    } else if (fullscreenMode && mc2_diag::tagRequested("FULLSCREEN_MODE")) {
+        MC2_LOG(Render, Info, "[FULLSCREEN_MODE v1] request={}x{} kept: the display does not offer it", width, height);
     }
     handle->canvasW = width;
     handle->canvasH = height;

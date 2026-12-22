@@ -36,6 +36,17 @@ TEST_CASE("clamp policy split: options apply resizes the physical window, boot/l
 	CHECK(opt.logicalW == 800); CHECK(opt.logicalH == 600); CHECK(opt.physW == 2560); CHECK(opt.physH == 1440);
 	const ScreenModePlan editor = planScreenMode(false, false, 1280, 720, 800, 600);
 	CHECK(editor.logicalW == 1280); CHECK(editor.physW == 1280); CHECK(editor.physH == 720);
+	CHECK(opt.fullscreenMode); CHECK_FALSE(boot.fullscreenMode); CHECK_FALSE(editor.fullscreenMode);
+}
+
+TEST_CASE("fullscreen branch: an options apply changes the display mode live, other callers keep the desktop")
+{
+	CHECK(planPhysicalResize(false, true, 2560, 1440, 3840, 2160, true) == PhysResizeAction::SetWindowSize);
+	CHECK(planPhysicalResize(false, false, 1280, 720, 3840, 2160, false) == PhysResizeAction::SetWindowSize);
+	CHECK(planPhysicalResize(true, true, 2560, 1440, 3840, 2160, true) == PhysResizeAction::DisplayMode);
+	CHECK(planPhysicalResize(true, true, 3840, 2160, 3840, 2160, true) == PhysResizeAction::DesktopMode);   // back to borderless desktop
+	CHECK(planPhysicalResize(true, true, 1234, 567, 3840, 2160, false) == PhysResizeAction::Keep);         // the display does not offer it
+	CHECK(planPhysicalResize(true, false, 2560, 1440, 3840, 2160, true) == PhysResizeAction::Keep);        // editor canvas: never a mode switch
 }
 
 TEST_CASE("a failed resize hold does not survive a later successful resize (A fails, B applies, A requested again)")

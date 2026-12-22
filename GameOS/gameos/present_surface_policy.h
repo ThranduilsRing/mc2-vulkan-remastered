@@ -45,12 +45,26 @@ constexpr bool swapchainRebuildNeedsPresentStack(bool hdr, bool sharedFormatDiff
 
 // HUD-RES-CLAMP split: the clamp always pins the LOGICAL canvas to the tuned base; whether it also pins the PHYSICAL window/swapchain depends on who asked.
 // A boot/legacy mode request keeps the physical size (phys 0,0 = keep); an options apply (or an unclamped editor) resizes it through decideResize.
-struct ScreenModePlan { uint32_t logicalW, logicalH, physW, physH; };
+// fullscreenMode: only an options apply may change a fullscreen window's display mode (an editor canvas change keeps the desktop).
+struct ScreenModePlan { uint32_t logicalW, logicalH, physW, physH; bool fullscreenMode; };
 
 constexpr ScreenModePlan planScreenMode(bool clampEnabled, bool fromOptionsApply, uint32_t reqW, uint32_t reqH, uint32_t baseW, uint32_t baseH) {
-    if (!clampEnabled) return {reqW, reqH, reqW, reqH};
-    if (fromOptionsApply) return {baseW, baseH, reqW, reqH};
-    return {baseW, baseH, 0, 0};
+    if (!clampEnabled) return {reqW, reqH, reqW, reqH, fromOptionsApply};
+    if (fromOptionsApply) return {baseW, baseH, reqW, reqH, true};
+    return {baseW, baseH, 0, 0, false};
+}
+
+// PERF-09 fullscreen branch: a windowed window takes the size; a fullscreen one changes its display mode only for an options apply
+// (the desktop size returns to borderless desktop, any other size the display offers goes exclusive). The new drawable then rebuilds the
+// swapchain through decideResize, as a windowed resize does.
+enum class PhysResizeAction { SetWindowSize, DesktopMode, DisplayMode, Keep };
+
+constexpr PhysResizeAction planPhysicalResize(bool fullscreen, bool fullscreenMode, uint32_t reqW, uint32_t reqH, uint32_t desktopW,
+                                              uint32_t desktopH, bool displayOffersReq) {
+    if (!fullscreen) return PhysResizeAction::SetWindowSize;
+    if (!fullscreenMode) return PhysResizeAction::Keep;
+    if (reqW == desktopW && reqH == desktopH) return PhysResizeAction::DesktopMode;
+    return displayOffersReq ? PhysResizeAction::DisplayMode : PhysResizeAction::Keep;
 }
 
 } // namespace mc2::present

@@ -253,7 +253,7 @@ void gosRenderer::handleEvents()
         if (reqPhysWidth > 0 && reqPhysHeight > 0)
         {
             ZoneScopedN("gosRenderer::handleEvents resizeWindow");
-            windowOk = graphics::resize_window(win_h_, static_cast<int>(reqPhysWidth), static_cast<int>(reqPhysHeight));
+            windowOk = graphics::resize_window(win_h_, static_cast<int>(reqPhysWidth), static_cast<int>(reqPhysHeight), reqPhysFullscreenMode);
         }
         {
         if(windowOk)
