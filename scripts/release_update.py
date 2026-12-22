@@ -8,13 +8,18 @@ published (players who have them keep them; new players download them from that 
   mc2-update-<version>.zip   extracted over a previous-release install: the new exes, the files the engine reads only from loose
                              paths, paks/extras.mc2pak with the new data the engine reads through the VFS, the player guides
 
-  release_update.py build --prior DIR --current DIR --engine DIR --out DIR --version X.Y.Z [--repo DIR]
-        --prior    the published previous release's zips (base + campaigns)
+  release_update.py build --prior DIR [--installed-update ZIP]... --current DIR --engine DIR --out DIR --version X.Y.Z
+                          --base-version TEXT --base-url URL [--repo DIR]
+        --prior    the published base and campaign zips (mc2-base-pt*.zip, mc2-campaigns-pt*.zip; any other zip is refused)
+        --installed-update  an older update zip players may have extracted over that base (once per update); a file ships when it
+                   differs from the base alone or from the base plus any of these
+        --base-version, --base-url  how the guides name the base zips' version, and the release page that hosts them
         --current  a full cut of this release (build_release.sh output; its base zips supply every new or changed data file)
         --engine   the release build's install: mc2.exe, crashpad_handler.exe and "Mission Editor.exe" are taken from here
                    (they must carry one clean build fingerprint); its shaders/ must equal the cut's
-  release_update.py verify --prior DIR --current DIR --update ZIP [--repo DIR]
-        previous release + update == the full cut, member by member (CRC and size), except the files that are regenerated
+  release_update.py verify --prior DIR [--installed-update ZIP]... --current DIR --update ZIP [--repo DIR]
+        base + update, and base + each installed update + update, == the full cut, member by member (CRC and size), except the
+        files that are regenerated
 
 Which loader reads a file decides where it goes (mclib/vfs_index.cpp mounts paks/extras.mc2pak, then paks/loose.mc2pak, in the loose
 rung; a loose file on disk still wins over both):
@@ -84,8 +89,15 @@ def index_zips(directory: Path, pattern: str) -> dict[str, Member]:
 def index_prior(directory: Path) -> dict[str, Member]:
     for path in sorted(directory.glob("*.zip")):
         if not PREVIOUS_NAME.fullmatch(path.name):
-            raise SystemExit(f"[update] unexpected prior zip: {path.name}; use --installed-update for updates")
+            raise SystemExit(f"[update] FAIL: {path.name} in --prior is not a base or campaign zip; move an older update out of "
+                             "that folder and name it with --installed-update")
     return index_zips(directory, "*.zip")
+
+
+def warn_without_updates(updates) -> None:
+    if not updates:
+        print("[update] WARNING: no --installed-update given: a file an older update changed and this release changes back is "
+              "left out, and players of that update keep its copy", file=sys.stderr)
 
 
 def installed_states(prior, updates):
@@ -236,23 +248,35 @@ def plan_update(prior: dict[str, Member], current: dict[str, Member], head: dict
     packed: dict[str, Path | bytes] = {}
     changed_paks = []
     states = installed_states(prior, installed_updates)
-    for key, member in sorted(current.items()):
-        if key in NOTICES or regenerated(member.name) or member.name in head or junk(member.name):
-            continue
-        if all(key in state and (state[key].size, state[key].crc) == (member.size, member.crc) for state in states):
-            continue
+
+    def place(member: Member) -> None:
+        key = member.name.casefold()
         if key.startswith("paks/"):
             changed_paks.append(member.name)   # a changed pak cannot ride in an extras overlay: refuse, do not guess
         elif all(key not in state or state[key].archive is None for state in states) and packable(member.name):
             packed[member.name] = (member.archive, member.name)
         else:
             loose[member.name] = (member.archive, member.name)
+
+    for key, member in sorted(current.items()):
+        if key in NOTICES or regenerated(member.name) or member.name in head or junk(member.name):
+            continue
+        if all(key in state and (state[key].size, state[key].crc) == (member.size, member.crc) for state in states):
+            continue
+        place(member)
+    # The asset guard checks a tree maker set against its own manifest, so part of the set never ships alone: all or nothing.
+    tree = release_asset_guard.TREE_MAKER_PREFIX
+    if any(name.casefold().startswith(tree) for name in (*loose, *packed)):
+        for key, member in sorted(current.items()):
+            if key.startswith(tree) and member.name not in loose and member.name not in packed:
+                place(member)
     for name, data in sorted(head.items()):
         if any(name.casefold() not in state or (state[name.casefold()].size, state[name.casefold()].crc) != (len(data), zlib.crc32(data)) for state in states):
             loose[name] = data
     for name in ENGINE_FILES:
         loose[name] = engine / name
-    removed = sorted(m.name for k, m in prior.items() if k not in current and not regenerated(m.name))
+    removed = sorted({m.name for state in states for k, m in state.items()
+                      if k not in current and m.archive is not None and k != EXTRAS_PAK and not regenerated(m.name)})
     return Plan(loose, packed, removed, changed_paks)
 
 
@@ -318,6 +342,7 @@ def pack_extras(packed: dict[str, object], scratch: Path) -> Path | None:
 
 
 def build(args) -> int:
+    warn_without_updates(args.installed_update)
     prior = index_prior(args.prior)
     current = index_current(args.current)
     if not current:
@@ -355,7 +380,12 @@ def build(args) -> int:
             size = now
         else:
             raise SystemExit("[update] FAIL: the guides did not settle on the zip size")
-        findings = release_asset_guard.scan(scratch / zip_name)
+        # The guard copies each pak it reads to a temporary file: keep that copy beside the zip, off the system drive.
+        saved, tempfile.tempdir = tempfile.tempdir, str(scratch)
+        try:
+            findings = release_asset_guard.scan(scratch / zip_name)
+        finally:
+            tempfile.tempdir = saved
         if findings:
             raise SystemExit("[update] FAIL: asset guard: " + "; ".join(findings))
         args.out.mkdir(parents=True, exist_ok=True)
@@ -434,6 +464,7 @@ def verify_update(prior: dict[str, Member], current: dict[str, Member], update: 
 
 
 def cmd_verify(args) -> int:
+    warn_without_updates(args.installed_update)
     prior = index_prior(args.prior)
     current = index_current(args.current)
     problems = verify_update(prior, current, args.update, head_files(args.repo), args.installed_update)

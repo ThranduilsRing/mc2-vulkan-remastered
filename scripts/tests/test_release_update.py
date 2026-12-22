@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import sys
 import zipfile
+import zlib
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -31,8 +32,7 @@ def cut(tmp_path, monkeypatch):
     old = {"mc2.exe": b"old", "shaders/vulkan/a.spv": b"a1", "shaders/vulkan/gone.spv": b"g", "data/art/stock.tga": b"t",
            "data/art/changed.tga": b"c1", "paks/loose.mc2pak": b"pak", "license.txt": b"L", "INSTALL.txt": b"old guide"}
     new = {"mc2.exe": b"new", "shaders/vulkan/a.spv": b"a2", "data/art/stock.tga": b"t", "data/art/changed.tga": b"c2",
-           "data/art/menu.ktx2": b"K" * 2000, "data/art/CREDITS-menu.txt": b"credit", "data/tree_maker/models.json": b"{}",
-           "data/tree_maker/oak.glb": b"G" * 500, "data/missile_models/m.ase": b"mesh", "paks/loose.mc2pak": b"pak",
+           "data/art/menu.ktx2": b"K" * 2000, "data/art/CREDITS-menu.txt": b"credit", "data/missile_models/m.ase": b"mesh", "paks/loose.mc2pak": b"pak",
            "license.txt": b"L", "INSTALL.txt": b"full cut guide", "tools/old_tool.py": b"x",
            "tools/mech_import/.gitignore": b"*.pyc"}
     make_zip(prior / "mc2-base-pt1.zip", old | {"tools/old_tool.py": b"x"})
@@ -45,10 +45,10 @@ def cut(tmp_path, monkeypatch):
     head = {"modkit/START-HERE.txt": b"start", "modkit/tools/kit.py": b"kit", "CREDITS.txt": b"credits"}
     monkeypatch.setattr(ru, "head_files", lambda repo: head)
     monkeypatch.setattr(ru, "check_engine", lambda engine: "a" * 40)
-    monkeypatch.setattr(ru.release_asset_guard, "scan", lambda path: [])
     out = tmp_path / "out"
     args = SimpleNamespace(prior=prior, current=current, engine=engine, out=out, version="0.1.3", repo=ROOT, scratch=tmp_path,
-                           installed_update=[], base_version="0.1.4", base_url="https://example.invalid/releases/vulkan-0.1.2")
+                           installed_update=[], base_version="0.1.4", base_url="https://example.invalid/releases/vulkan-0.1.4",
+                           new_files=new)
     return args
 
 
@@ -61,15 +61,14 @@ def test_update_carries_the_new_exes_loose_files_and_one_extras_pak(cut):
     assert ru.build(cut) == 0
     update = cut.out / "mc2-update-0.1.3.zip"
     loose = names(update)
-    assert {"mc2.exe", "crashpad_handler.exe", "Mission Editor.exe", "shaders/vulkan/a.spv", "data/tree_maker/models.json",
-            "data/art/changed.tga", "data/art/CREDITS-menu.txt", "modkit/START-HERE.txt", "modkit/tools/kit.py", "CREDITS.txt",
+    assert {"mc2.exe", "crashpad_handler.exe", "Mission Editor.exe", "shaders/vulkan/a.spv", "data/art/changed.tga", "data/art/CREDITS-menu.txt", "modkit/START-HERE.txt", "modkit/tools/kit.py", "CREDITS.txt",
             "INSTALL.txt", "RELEASE_README.md", ru.EXTRAS_PAK} <= loose
     # unchanged files and the previous release's pak stay out; new data the VFS reads is in the pak, not loose
-    assert not loose & {"data/art/stock.tga", "paks/loose.mc2pak", "data/art/menu.ktx2", "data/tree_maker/oak.glb", "data/missile_models/m.ase"}
+    assert not loose & {"data/art/stock.tga", "paks/loose.mc2pak", "data/art/menu.ktx2", "data/missile_models/m.ase"}
     with zipfile.ZipFile(update) as package:
         pak = zipfile.ZipFile(io.BytesIO(package.read(ru.EXTRAS_PAK)))
-        assert {"data/art/menu.ktx2", "data/tree_maker/oak.glb", "data/missile_models/m.ase"} <= set(pak.namelist())
-        assert "data/tree_maker/models.json" not in pak.namelist() and "data/art/changed.tga" not in pak.namelist()
+        assert {"data/art/menu.ktx2", "data/missile_models/m.ase"} <= set(pak.namelist())
+        assert "data/art/changed.tga" not in pak.namelist()
         assert package.read("mc2.exe") == b"exe mc2.exe"
     assert (cut.out / "SHA256SUMS.txt").read_text().count("mc2-update-0.1.3.zip") == 1
 
@@ -78,7 +77,7 @@ def test_a_changed_data_file_stays_loose_so_it_beats_the_older_loose_copy(cut):
     ru.build(cut)
     assert "data/art/changed.tga" in names(cut.out / "mc2-update-0.1.3.zip")
     assert ru.plan_update(ru.index_zips(cut.prior, "*.zip"), ru.index_zips(cut.current, "*.zip"), {}, cut.engine).packed.keys() \
-        == {"data/art/menu.ktx2", "data/tree_maker/oak.glb", "data/missile_models/m.ase"}
+        == {"data/art/menu.ktx2", "data/missile_models/m.ase"}
 
 
 def test_git_metadata_in_the_cut_never_reaches_the_update(cut):
@@ -123,11 +122,12 @@ def test_shader_files_that_differ_from_the_engine_build_are_refused(cut):
 
 
 def test_guides_explain_both_install_paths_and_leave_no_template_tokens():
-    guides = ru.render_guides(ROOT, "0.1.3", "mc2-update-0.1.3.zip", 123_400_000, "https://example.invalid/vulkan-0.1.2", "0.1.4")
+    guides = ru.render_guides(ROOT, "0.1.3", "mc2-update-0.1.3.zip", 123_400_000, "https://example.invalid/vulkan-0.1.4", "0.1.2, 0.1.3 or 0.1.4")
     assert set(guides) == {"INSTALL.txt", "RELEASE_README.md"}
     for name, data in guides.items():
         text = data.decode("utf-8")
-        assert "mc2-update-0.1.3.zip" in text and "123.4 MB" in text and "https://example.invalid/vulkan-0.1.2" in text, name
+        assert "mc2-update-0.1.3.zip" in text and "123.4 MB" in text and "https://example.invalid/vulkan-0.1.4" in text, name
+        assert "the 0.1.2, 0.1.3 or 0.1.4 game" in " ".join(text.split()), name
         assert "mc2-base-pt1.zip" in text and "@" not in text.replace("@Methuselas", ""), name
         assert "Download all" not in text, name
     assert guides["INSTALL.txt"].decode("ascii")
@@ -199,3 +199,74 @@ def test_verify_respects_existing_loose_file(cut):
     prior[name] = ru.Member(name, 3, 0, cut.prior / "mc2-base-pt1.zip")
     problems = ru.verify_update(prior, ru.index_current(cut.current), update, ru.head_files(ROOT))
     assert any(name in problem for problem in problems)
+
+
+def test_a_tree_maker_set_ships_whole_so_the_guard_can_check_it_against_its_manifest(cut):
+    tree = {"data/tree_maker/manifest.json": b"m", "data/tree_maker/models.json": b"{}", "data/tree_maker/oak.glb": b"G"}
+    make_zip(cut.prior / "mc2-base-pt1.zip", tree)
+    make_zip(cut.current / "mc2-base-pt1.zip", tree | {"data/tree_maker/models.json": b"[]"})
+    plan = ru.plan_update(ru.index_prior(cut.prior), ru.index_current(cut.current), {}, cut.engine)
+    assert set(plan.loose) >= set(tree) and not plan.packed   # loose: the base holds every one of them loose
+    make_zip(cut.current / "mc2-base-pt1.zip", tree)
+    plan = ru.plan_update(ru.index_prior(cut.prior), ru.index_current(cut.current), {}, cut.engine)
+    assert not any(n.startswith("data/tree_maker/") for n in plan.loose)
+    plan = ru.plan_update({}, {k: ru.Member(k, len(v), zlib.crc32(v), cut.prior) for k, v in tree.items()}, {}, cut.engine)
+    assert set(plan.packed) == {"data/tree_maker/oak.glb"}
+    assert {"data/tree_maker/models.json", "data/tree_maker/manifest.json"} <= set(plan.loose)
+
+
+def test_update_over_an_older_update_with_its_own_extras_pak(cut, tmp_path):
+    """The real shape of mc2-update-0.1.4.zip: built by this tool, with paks/extras.mc2pak. One new zip serves both installs."""
+    new = cut.new_files
+    make_zip(cut.prior / "mc2-base-pt1.zip",
+             {k: v for k, v in new.items() if k not in ("data/art/menu.ktx2", "data/missile_models/m.ase")} | {"data/art/back.tga": b"a"})
+    cut14 = tmp_path / "cut14"
+    cut14.mkdir()
+    make_zip(cut14 / "mc2-base-pt1.zip", new | {"data/art/back.tga": b"b", "tools/only14.txt": b"o", "data/art/keep14.ktx2": b"k" * 300,
+                                             "data/art/chg14.ktx2": b"x" * 300})
+    make_zip(cut14 / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}"})
+    old = SimpleNamespace(**{**vars(cut), "current": cut14, "out": tmp_path / "out14", "version": "0.1.4", "installed_update": []})
+    assert ru.build(old) == 0
+    old_zip = old.out / "mc2-update-0.1.4.zip"
+    with zipfile.ZipFile(old_zip) as package:
+        assert "data/art/back.tga" in package.namelist()
+        assert {"data/art/keep14.ktx2", "data/art/chg14.ktx2"} <= set(zipfile.ZipFile(io.BytesIO(package.read(ru.EXTRAS_PAK))).namelist())
+    # the new cut: back.tga changed back to the base copy, keep14 unchanged since 0.1.4, chg14 changed again
+    make_zip(cut.current / "mc2-base-pt1.zip", new | {"data/art/back.tga": b"a", "data/art/keep14.ktx2": b"k" * 300, "data/art/chg14.ktx2": b"y" * 300})
+    prior, current, head = ru.index_prior(cut.prior), ru.index_current(cut.current), ru.head_files(ROOT)
+    assert ru.build(cut) == 0   # without --installed-update back.tga is left out; only the second way of verify sees it
+    update = cut.out / "mc2-update-0.1.3.zip"
+    assert ru.verify_update(prior, current, update, head) == []
+    assert any("data/art/back.tga" in p for p in ru.verify_update(prior, current, update, head, [old_zip]))
+    cut.installed_update = [old_zip]
+    assert ru.build(cut) == 0
+    with zipfile.ZipFile(update) as package:
+        assert package.read("data/art/back.tga") == b"a"
+        pak = zipfile.ZipFile(io.BytesIO(package.read(ru.EXTRAS_PAK)))
+        assert {"data/art/keep14.ktx2", "data/art/chg14.ktx2", "data/art/menu.ktx2"} <= set(pak.namelist())   # replaces the old extras
+        assert pak.read("data/art/chg14.ktx2") == b"y" * 300
+    assert ru.verify_update(prior, current, update, head, [old_zip]) == []
+    assert "tools/only14.txt" in ru.plan_update(prior, current, {}, cut.engine, [old_zip]).removed
+    assert ru.release_asset_guard.scan(update) == []
+
+
+def test_base_version_and_base_url_have_no_default(cut, monkeypatch):
+    for missing in ("--base-version", "--base-url"):
+        argv = ["release_update.py", "build", "--prior", str(cut.prior), "--current", str(cut.current), "--engine", str(cut.engine),
+                "--out", str(cut.out), "--version", "0.1.5", "--base-version", "0.1.4", "--base-url", "https://example.invalid/x"]
+        i = argv.index(missing)
+        del argv[i:i + 2]
+        monkeypatch.setattr(sys, "argv", argv)
+        with pytest.raises(SystemExit) as exc:
+            ru.main()
+        assert exc.value.code == 2
+
+
+def test_the_finished_zip_passes_the_real_asset_guard_and_its_guides_name_the_base(cut):
+    assert ru.build(cut) == 0
+    update = cut.out / "mc2-update-0.1.3.zip"
+    assert ru.release_asset_guard.scan(update) == []
+    with zipfile.ZipFile(update) as package:
+        for guide in ru.GUIDES:
+            text = " ".join(package.read(guide).decode("utf-8").split())
+            assert "https://example.invalid/releases/vulkan-0.1.4" in text and "0.1.4 game" in text and "0.1.2" not in text, guide
