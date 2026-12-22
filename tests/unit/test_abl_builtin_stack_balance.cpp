@@ -398,7 +398,7 @@ TEST_CASE("ABL script logs: a linked leaf (a junction on Windows, a file symlink
 	std::filesystem::create_directories(directory.root / "script-logs");
 #ifdef PLATFORM_WINDOWS
 	// A file symlink needs a privilege on Windows, so the leaf here is a junction (refused as a directory); a followed file link
-	// would still fail the final-path check, which the dir-swap case and the mutation proof cover.
+	// would still fail the final-path check, which the retargeted-parent case covers.
 	const Sentinel leafTarget(directory.root / "outside/leaf.sav/inside.sav");
 	linkFolder(leafTarget.file.parent_path(), directory.root / "script-logs/leaf.sav");
 #else
@@ -444,6 +444,36 @@ TEST_CASE("ABL script logs: script-logs swapped for a link between the folder an
 		REQUIRE_FALSE(ec);
 		linkFolder(target->file.parent_path(), logs->root / "script-logs");
 #endif
+	};
+	openWriteClose("campaign.sav");
+	ABLi_scriptLogBetweenOpens = nullptr;
+	CHECK(swaps == 1);
+	CHECK(outside.text() == "keep");
+	CHECK(LogDirectory::files(outside.file.parent_path()) == std::vector<std::string>{"campaign.sav"});
+}
+
+TEST_CASE("ABL script logs: a linked user folder retargeted between the folder and the file open never reaches the file behind it")
+{
+	LogDirectory directory;
+	Fixture fixture;
+	static const LogDirectory* logs = nullptr;
+	static int swaps = 0;
+	// The user folder is a link (a junction on Windows) to first/; between the opens it is pointed at second/, whose
+	// script-logs/campaign.sav must keep its bytes. Windows lets the link go (the held handle is on first/script-logs) and the
+	// final-path check refuses the file; elsewhere openat stays in the held folder.
+	std::filesystem::create_directories(directory.root / "first/script-logs");
+	const Sentinel outside(directory.root / "second/script-logs/campaign.sav");
+	linkFolder(directory.root / "first", directory.root / "user");
+	const auto user = (directory.root / "user").u8string();
+	mc2::gate::ScopedOverride<"MC2_USER_DIR"> overrideDir{reinterpret_cast<const char*>(user.c_str())};
+	logs = &directory;
+	swaps = 0;
+	ABLi_scriptLogBetweenOpens = [] {
+		++swaps;
+		std::error_code ec;
+		std::filesystem::remove(logs->root / "user", ec);
+		REQUIRE_FALSE(ec);
+		linkFolder(logs->root / "second", logs->root / "user");
 	};
 	openWriteClose("campaign.sav");
 	ABLi_scriptLogBetweenOpens = nullptr;
