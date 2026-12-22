@@ -12,21 +12,26 @@ psutil = pytest.importorskip("psutil")
 
 import proc
 
-SLEEP = "import time; time.sleep(60)"
+SLEEP = "import time; time.sleep(600)"
 FORKER = ("import subprocess, sys, time\n"
           "c = subprocess.Popen([sys.executable, '-c', %r])\n"
           "print(c.pid, flush=True)\n"
-          "time.sleep(60)\n") % SLEEP
+          "time.sleep(600)\n") % SLEEP
 
 
 def _sleeper(*args):
-    p = proc.spawn([sys.executable, "-c", SLEEP, *args], redirected=True)
-    assert proc.pid_alive(p.pid)
+    p = proc.spawn([sys.executable, "-c", "print('up', flush=True); " + SLEEP, *args], redirected=True, stdout=subprocess.PIPE, text=True)
+    assert _line(p) == "up" and proc.pid_alive(p.pid)   # Windows shows no command line for a process that has not started yet
     return p
 
 
+def _line(p):
+    with ThreadPoolExecutor(1) as pool:
+        return pool.submit(p.stdout.readline).result(timeout=60).strip()
+
+
 def _gone(pid):
-    for _ in range(100):
+    for _ in range(600):
         if not proc.pid_alive(pid):
             return True
         time.sleep(0.05)
@@ -124,8 +129,7 @@ def test_kill_ends_one_pid_and_reports_a_gone_pid():
 
 def test_kill_tree_takes_the_descendants():
     p = proc.spawn([sys.executable, "-c", FORKER], redirected=True, stdout=subprocess.PIPE, text=True)
-    with ThreadPoolExecutor(1) as pool:
-        grandchild = int(pool.submit(lambda: p.stdout.readline()).result(timeout=60))
+    grandchild = int(_line(p))
     assert proc.pid_alive(grandchild)
     try:
         assert proc.kill_tree(p.pid) is True

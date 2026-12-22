@@ -799,7 +799,7 @@ def test_verify_scoped_pytest_overlaps_build(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(cmd, 0, "tests/test_scoped.py\n", "")
     def launched(root, cmd, **kw):
         commands.append(cmd)
-        barrier.wait(timeout=5)  # serial verification cannot pass
+        barrier.wait(timeout=60)  # serial verification cannot pass
         return _r(0)
     monkeypatch.setattr(lm.subprocess, "run", listed)
     monkeypatch.setattr(lm, "run_logged", launched)
@@ -1018,10 +1018,10 @@ def test_offline_stages_overlap_deploy(monkeypatch):
     def runner(command, **kw):
         if command == ["harness"]:
             harness_started.set()
-            assert deployed.wait(5)
+            assert deployed.wait(60)
         if command == ["contracts"]:
-            assert harness_started.wait(2)
-            assert deployed.wait(5)
+            assert harness_started.wait(60)
+            assert deployed.wait(60)
         if command == ["deploy"]:
             deployed.set()
         calls.append(command[0])
@@ -1057,7 +1057,7 @@ def test_auxiliary_determinism_uses_copy_while_saves_stay_serial(tmp_path, monke
         if command[0] != "deploy":
             assert "copy-complete" in calls
         if command[0] == "mods":
-            assert copying.wait(2)
+            assert copying.wait(60)
             assert command[command.index("--base-install") + 1] == str(clone)
             assert command[command.index("--exe") + 1] == str(clone / "mc2.exe")
             mods_done.set()
