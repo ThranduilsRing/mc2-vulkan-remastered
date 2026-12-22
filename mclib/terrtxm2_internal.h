@@ -1,3 +1,5 @@
+#include "vfs.h"
+#include "platform_windows.h"
 #include "Platform/NativeFile.hpp"
 // Shared surface of the terrtxm2.cpp translation units (terrtxm2.cpp, terrtxm2_{bake,load}.cpp).
 //
@@ -72,6 +74,20 @@ inline std::vector<unsigned char> tryLoadBurninJpg(mc2::czstring texturePath, mc
 	mc2::fmt::to_buf(jName, "{}.burnin", mc2::fmt::safe(fileName));
 	FullPathFileName burnInJpg;
 	burnInJpg.init(texturePath, jName, ".jpg");
+
+	// Resolve through the same ladder as open, including the host's match cache.
+	const auto probe = mc2::vfs::openRead(burnInJpg, nullptr, true);
+	if (probe.fd != -1) mc2::platform::CloseLooseFile(probe.fd);
+	if (probe.layer == "pak" && std::string_view(probe.pakMember).ends_with(".jpg.ktx2"))
+	{
+		FullPathFileName lossless;
+		lossless.init(texturePath, jName, ".tga");
+		if (fileExists(lossless))
+		{
+			mc2::fmt::print_out("[BURNIN_JPG] name={} packed PNG; prefer lossless TGA\n", mc2::fmt::safe(fileName));
+			return {};
+		}
+	}
 
 	// Use File::open so the VFS (mod > loose > FST, mclib/vfs.cpp) is consulted — std::fopen bypasses it.
 	File jpgFile;
