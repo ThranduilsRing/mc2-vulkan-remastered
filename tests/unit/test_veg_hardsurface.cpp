@@ -573,9 +573,10 @@ TEST_CASE("building glass: the glass hiding a lit-window core is the key the pro
     CHECK(pane[3] == 255);
 
     // Body leaves of a building with a lit core carry the bit; the core (a window leaf) and buildings without a core do not.
-    CHECK(mc2::prop_lit_core::leafFlag(true, false) == mc2::prop_lit_core::kInstanceFlag);
-    CHECK(mc2::prop_lit_core::leafFlag(true, true) == 0u);
-    CHECK(mc2::prop_lit_core::leafFlag(false, false) == 0u);
+    CHECK(mc2::prop_lit_core::leafFlag(true, false, false) == mc2::prop_lit_core::kInstanceFlag);
+    CHECK(mc2::prop_lit_core::leafFlag(true, true, false) == 0u);
+    CHECK(mc2::prop_lit_core::leafFlag(false, false, false) == 0u);
+    CHECK(mc2::prop_lit_core::leafFlag(true, false, true) == 0u);   // an alpha-test leaf's bit 8 is the forest shadow bake
     CHECK(mc2::prop_lit_core::kInstanceFlag == (1u << 8));
 
     // The shader keys the night glow on the same glass colour and the same instance bit, and the core drops its texture at night.
