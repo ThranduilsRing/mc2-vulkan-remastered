@@ -35,7 +35,7 @@ the operands somewhere else entirely, or code/mechcmd2.cpp changes the printf,
 these tests still pass while real binaries stop parsing. The guards for that are
 the format-literal pin (BANNER_FMT) and check-delivery.py's refusal to grade an
 install with no readable fingerprint -- both of which fail loudly, not silently.
-It also does not exercise cmake/GenerateBuildFingerprint.cmake at all.
+It also does not exercise cmake/gen_build_fingerprint.py at all.
 
 Pure in-memory byte scans. No build, no git, no launch: milliseconds.
 

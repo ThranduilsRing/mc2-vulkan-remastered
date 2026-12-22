@@ -37,7 +37,7 @@ _DBG_PREFIX = ".debug"
 #: MSVC's incremental-link checksum section: a hash of the TU's source text/debug view, not of the code. It changes when only
 #: tokens such as NULL -> nullptr change while every code, data and relocation section stays identical.
 _NONCODE_SECTIONS = (".debug", ".chks")
-#: The build fingerprint literal (cmake/GenerateBuildFingerprint.cmake) carries the dirty flag and the build time, so any TU that embeds it
+#: The build fingerprint literal (cmake/gen_build_fingerprint.py) carries the dirty flag and the build time, so any TU that embeds it
 #: differs between a clean and a dirty tree although no code changed. Its payload is masked (same length) before .rdata is hashed.
 _FP_LITERAL = re.compile(rb"MC2FP1\|[ -~]{1,600}?\|FP1END")
 _FP_FIXED = len(b"MC2FP1||FP1END")

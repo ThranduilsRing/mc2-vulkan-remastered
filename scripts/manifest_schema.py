@@ -107,7 +107,7 @@ SOURCE_DIRTY_NOTE = (
 )
 BINARY_PROVENANCE_NOTE = (
     "Read out of the binary's own compiled-in build fingerprint (.rdata string "
-    "literals stamped by cmake/GenerateBuildFingerprint.cmake). This is the "
+    "literals stamped by cmake/gen_build_fingerprint.py). This is the "
     "only commit in this manifest that describes the code that ran."
 )
 
@@ -177,7 +177,7 @@ def git_block(repo_root: str | os.PathLike | None) -> dict[str, Any]:
     commit = _git(repo_root, "rev-parse", "HEAD")
     # Use `--porcelain -uno` (untracked-files=no) so `dirty` means TRACKED
     # modifications only -- identical to the engine build stamp
-    # (cmake/GenerateBuildFingerprint.cmake:37 `git status --porcelain -uno`).
+    # (cmake/gen_build_fingerprint.py `git status --porcelain -uno`).
     # Plain `--porcelain` counts the worktree's untracked scratch (.claude/, run/,
     # test artifacts) as dirty, so the manifest would report dirty:true for the SAME
     # commit the engine build stamp reports dirty:false -- a fingerprint

@@ -21,7 +21,7 @@ the binary.
 
 WHAT THE TRUTH IS
 -----------------
-cmake/GenerateBuildFingerprint.cmake stamps generated/build_fingerprint.h at
+cmake/gen_build_fingerprint.py stamps generated/build_fingerprint.h at
 build time for deploy tooling. generated/build_fingerprint.cpp compiles the identity
 values and startup banner into the binary (cmake/build_fingerprint.cpp.in):
 
@@ -81,7 +81,7 @@ POSITIVE_CONTROL = b"[BUILD_FINGERPRINT v1]"
 # Negative control: cannot occur in a real binary.
 NEGATIVE_CONTROL = b"MC2_FINGERPRINT_NEEDLE_THAT_CANNOT_EXIST_41b7de92"
 
-# The self-describing record (cmake/GenerateBuildFingerprint.cmake -> MC2_BUILD_FP_LITERAL, printed by
+# The self-describing record (cmake/gen_build_fingerprint.py -> MC2_BUILD_FP_LITERAL, printed by
 # gos_crashbundle.cpp so the linker keeps it): MC2FP1|sha|dirty|branch|iso-timestamp|srcdir|FP1END. It is found by
 # its markers anywhere in the image, so no neighbouring string-pool literal can break the read.
 FP_LITERAL_RE = re.compile(rb"MC2FP1\|([\x20-\x7e]{1,600}?)\|FP1END")

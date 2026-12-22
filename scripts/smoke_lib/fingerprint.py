@@ -2,7 +2,7 @@
 """Deploy-fingerprint parsing/compare for run_smoke.
 
 The exe prints (code/mechcmd2.cpp InitializeGameEngine, build-time stamped by
-cmake/GenerateBuildFingerprint.cmake):
+cmake/gen_build_fingerprint.py):
 
   [BUILD_FINGERPRINT v1] sha=<12-hex> dirty=<0|1> branch=<name> built=<iso> src=<worktree>
 
@@ -62,7 +62,7 @@ def parse_fingerprint(log_text: str) -> Optional[dict]:
 
 
 # Paths whose change alters the built exe: one shared list read by this module
-# and by cmake/GenerateBuildFingerprint.cmake. Directory entries end with "/".
+# and by cmake/gen_build_fingerprint.py. Directory entries end with "/".
 BUILD_INPUTS_FILE = Path(__file__).resolve().parents[1] / "build_inputs.txt"
 
 
