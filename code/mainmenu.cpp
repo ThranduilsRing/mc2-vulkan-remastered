@@ -214,6 +214,21 @@ std::string takeStoppedMatchText() {
     std::fflush(stderr);
     return mc2::net::stopSentence(stop.notice);
 }
+// The layers a new company starts on. ALL MAPS belongs to no mod, so no campaign mod stays mounted; a campaign company plays the session's own
+// campaign (a Solo Missions pack mounted since the start does not stay). Both with the add-ons of the rules. "" = mounted, else why not.
+std::string mountCareerLayers(mc2::career::Order order, const mc2::rules::GameRules& rules, Mechlopedia*& mechlopedia) {
+    PlayerFrontEnd::ModLayers layers = PlayerFrontEnd::sessionLayers();
+    std::string fit;
+    if (order == mc2::career::Order::allMaps && !PlayerFrontEnd::campaignLayers(PlayerFrontEnd::kStockNoModKey, layers, fit))
+        return "the base game cannot be mounted without the campaign mod";
+    switchModLayers(PlayerFrontEnd::rulesLayers(rules, layers), mechlopedia);
+    return {};
+}
+// How MissionBegin is entered for the running campaign's current mission: the career's home campaign has no mission to select, its contract opens
+// the briefing.
+long missionEntryStatus() {
+    return LogisticsData::instance && LogisticsData::instance->isHomeCampaign() ? LogisticsScreen::SKIPONENEXT : LogisticsScreen::RESTART;
+}
 void drawCoopLobby() {
     if (!ImGui::GetCurrentContext()) return;
     const auto* viewport = ImGui::GetMainViewport();
@@ -836,9 +851,17 @@ void MainMenu::update()
     if (mc2::career::previewOpen && CareerDialog::instance())
     {
         CareerDialog::instance()->update();
+        if (std::exchange(CareerDialog::instance()->startRequested, false) && LogisticsData::instance)
+        {
+            const auto order = mc2::career::previewOrder();
+            std::string why = mountCareerLayers(order, prefs.gameRules, mechlopedia);
+            if (why.empty()) why = LogisticsData::instance->startCareer(std::string(mc2::career::newCompany), prefs.gameRules, order);
+            mc2::career::previewStarted(why);
+            CareerDialog::instance()->refresh();
+        }
         if (CareerDialog::instance()->isDone())
         {
-            if (CareerDialog::instance()->launchRequested) status = RESTART;   // GAMEPLAY-18.7: MissionBegin takes the career contract's mission
+            if (CareerDialog::instance()->launchRequested) status = missionEntryStatus();   // GAMEPLAY-18.7: MissionBegin takes the career contract's mission
             CareerDialog::instance()->launchRequested = false;
             mc2::career::closePreview();
         }
@@ -881,7 +904,7 @@ void MainMenu::update()
 		if ( loaded )
 		{
 			LogisticsData::instance->noteRulesSwitch();
-			status = RESTART;
+			status = missionEntryStatus();
 		}
 		else
 			showCampaignRefusal( bHostLeftDlg, "The rules could not be switched for this campaign; reload your last save." );
@@ -914,7 +937,7 @@ void MainMenu::update()
 					setDrawBackground( true );   // a career between missions returns to the hub window (see loadReachesHub)
 				}
 				else
-					status = RESTART;
+					status = missionEntryStatus();
 			}
 			else
 				mc2::fmt::print_err( "boot-load-save: FAILED to load {}\n", name );
@@ -954,8 +977,8 @@ void MainMenu::update()
 			return;
 		}
 	}
-	// MC2_BOOT_CAREER=<company name> (GAMEPLAY-18.5 test hook): one-shot, with the Carver V campaign mod mounted. Starts a career company
-	// (LogisticsData::startCareer), freezes the first offered contract and launches it the way the career window does, then RESTART
+	// MC2_BOOT_CAREER=<company name> (GAMEPLAY-18.5 test hook): one-shot. Starts a career company on what is mounted, with or without a mod
+	// (LogisticsData::startCareer), freezes the first offered contract and launches it the way the career window does, then
 	// enters MissionBegin for that mission. Proof runs pair it with MC2_SOAK_AUTOWIN; a refusal is printed and the menu stays.
 	// GAMEPLAY-18.6: when the contract's mission returns here at debrief, the hook settles it and launches the next offer; after the
 	// second contract settles it prints "boot-career: done" (and a soak run ends), so one run proves two contracts in a row.
@@ -973,9 +996,12 @@ void MainMenu::update()
 			if ( !s_bootCareerFired )
 			{
 				s_bootCareerFired = true;
-				// MC2_BOOT_CAREER_ORDER=random (GAMEPLAY-18.12): the company takes random contracts from the catalog instead.
-				const bool random = mc2::gate::str<"MC2_BOOT_CAREER_ORDER">() == "random";
-				why = data.startCareer( bootCareer, prefs.gameRules, random ? mc2::career::Order::random : mc2::career::Order::campaign );
+				// MC2_BOOT_CAREER_ORDER=random (GAMEPLAY-18.12): the company takes random contracts of the campaign. =allmaps: maps of the base
+				// game, on the layers the career window mounts for them. Anything else: the campaign in its own order.
+				const std::string named = mc2::gate::str<"MC2_BOOT_CAREER_ORDER">();
+				const auto order = named == "random" ? mc2::career::Order::random : named == "allmaps" ? mc2::career::Order::allMaps : mc2::career::Order::campaign;
+				if ( order == mc2::career::Order::allMaps ) why = mountCareerLayers( order, prefs.gameRules, mechlopedia );
+				if ( why.empty() ) why = data.startCareer( bootCareer, prefs.gameRules, order );
 			}
 			else if ( why = data.settleCareer(); why.empty() && ++s_bootCareerSettled >= 2 )
 			{
@@ -998,7 +1024,7 @@ void MainMenu::update()
 				return;
 			}
 			mc2::fmt::print_err( "boot-career: launched {}\n", data.career.contract->source.mission );
-			status = RESTART;
+			status = missionEntryStatus();
 			return;
 		}
 	}
@@ -1321,7 +1347,7 @@ void MainMenu::update()
 						beginAnim.begin();
 					}
 					else
-						status = RESTART;
+						status = missionEntryStatus();
 				}
 
 			}

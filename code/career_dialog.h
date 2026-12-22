@@ -12,7 +12,9 @@ public:
 	// False when the defs UI is off or the page is missing (the entry button then stays hidden).
 	static bool init();
 	void begin();
-	bool launchRequested = false;   // LAUNCH succeeded: the main menu RESTARTs into MissionBegin (the contract's mission is the campaign's current one)
+	bool launchRequested = false;   // LAUNCH succeeded: the main menu enters MissionBegin (the contract's mission is the campaign's current one)
+	bool startRequested = false;    // START: the main menu mounts the layers of the new company, starts it and refreshes this window
+	void refresh();
 	virtual void update();
 	virtual void render();
 	virtual int handleMessage( unsigned long, unsigned long );
@@ -29,7 +31,6 @@ private:
 	LogisticsScreen menuBackground;
 	CareerDialog( const CareerDialog& ) = delete;
 	CareerDialog& operator=( const CareerDialog& ) = delete;
-	void refresh();
 	static std::unique_ptr<CareerDialog> s_instance;
 };
 
