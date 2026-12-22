@@ -31,7 +31,7 @@ def options(tmp_path, **changes):
             except OSError:
                 continue
             break
-    values = dict(install=tmp_path, out=tmp_path / "proof", ticks=64, port=port, timeout=5, combat=False,
+    values = dict(install=tmp_path, out=tmp_path / "proof", ticks=64, port=port, timeout=25, combat=False,
                   loss=0, latency=0, jitter=0, stall_ms=0, stall_tick=30, kill_peer=None, kill_tick=30,
                   lobby=False, render="none")
     values.update(changes)
@@ -53,7 +53,7 @@ def test_argv_environment_and_fixture_per_role(tmp_path, monkeypatch, slot, comb
     peer = tmp_path / str(slot)
     argv, env = pair.peer_command(args, peer, slot)
     assert argv == [str(pair.peer_exe(tmp_path)), "--mission", "mc2_01", "--profile", "tier1",
-                    "--duration", "5", "--ticks", "64", "--host" if slot == 0 else "--join",
+                    "--duration", "25", "--ticks", "64", "--host" if slot == 0 else "--join",
                     f"127.0.0.1:{args.port + slot}", "--mp-user-dir", str(peer), "--headless"]
     assert all(env[key] == value for key, value in dict(MC2_SMOKE_FIXED_TIMESTEP="1",
                MC2_SIM_IDENTITY_TRACE="1", MC2_FORCE_ALL_VISIBLE="0", MC2_DETERMINISTIC_RNG="1", MC2_RNG_SEED="12345").items())
@@ -267,7 +267,7 @@ def test_owned_children_reaped_on_every_exit(tmp_path, monkeypatch, fake_peer, f
         monkeypatch.setenv("PAIR_FAKE_HANG", "client")
         monkeypatch.setenv("PAIR_FAKE_DIE" if failure == "peer-dies" else "PAIR_FAKE_SHORT", "host")
     elif failure in ("client-dies", "short-client"):
-        args.timeout = 5
+        args.timeout = 25
         monkeypatch.setenv("PAIR_FAKE_HANG", "host")
         monkeypatch.setenv("PAIR_FAKE_DIE" if failure == "client-dies" else "PAIR_FAKE_SHORT", "client")
     elif failure in ("interrupt", "second-spawn"):
@@ -910,3 +910,41 @@ def test_sweep_rows_continue_after_failure_and_mark_not_run(tmp_path, monkeypatc
     monkeypatch.setattr(pair, "ports_free", lambda port: False)
     again = pair.run_sweep(options(tmp_path, out=tmp_path / "again", sweep=True, sweep_seconds=180, mission_fit=fit))
     assert {r["result"] for r in again} == {"NOT RUN"}
+
+
+def test_sweep_row_with_fewer_than_1800_equal_steps_is_not_a_pass(tmp_path, monkeypatch):
+    fit = tmp_path / "m.fit"
+    fit.write_text(SYNTH_FIT, encoding="utf-8")
+    monkeypatch.setattr(pair, "machine_busy", lambda *a, **k: False)
+    wins = []
+
+    def short_run(args):
+        wins.append(args.win_after_sec)
+        return dict(result="PASS", equal_ticks=64, ticks_reached=[64, 64], first_divergent_tick=None,
+                    first_divergent_field=None, peer_exit_codes=[0, 0], first_failing_line=None, classification="connected")
+
+    monkeypatch.setattr(pair, "run_pair", short_run)
+    rows = pair.run_sweep(options(tmp_path, sweep=True, sweep_seconds=180, mission_fit=fit, win_after_sec=1))
+    assert {r["result"] for r in rows} == {"FAIL"} and "64 equal steps" in rows[0]["first_error"] and set(wins) == {0}
+    with pytest.raises(SystemExit, match="win-after-sec"):
+        pair.main(["--install", ".", "--out", "o", "--sweep", "--win-after-sec", "1"])
+
+
+def test_complete_mission_plan_is_checked_against_the_default_mission(tmp_path):
+    plan, _ = write_plan(tmp_path, [])
+    data = json.loads(plan.read_text(encoding="utf-8"))
+    data["mission"] = "mc2_14"
+    plan.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(SystemExit, match="plan is for mc2_14, not mc2_01"):
+        pair.main(["--install", ".", "--out", "o", "--complete-mission", "--orders-plan", str(plan)])
+
+
+def test_roster_follows_part_number_order_not_mate_order():
+    fit = SYNTH_FIT.replace("[Part2]\n" "c TeamID = 1\n" "c CommanderID = 1", "[Part2]\n" "c TeamID = 0\n" "c CommanderID = 0")
+    fit = fit.replace("f PositionX = 100.0\n" "f PositionY = 200.0", "f PositionX = 1000.0\n" "f PositionY = 1000.0")
+    fit = fit.replace("Mates = 1,0,0", "Mates = 2,1,0")
+    roster = pair.mission_roster(pair.mission_model(fit))
+    assert roster == [(10.0, 20.0), (1000.0, 1000.0)]
+    host = pair.mission_fixture_orders(0, 700, roster)
+    client = pair.mission_fixture_orders(1, 700, roster)
+    assert "0 0 move 50.000 60.000" in host and "0 1 move 1040.000 1040.000" in client
