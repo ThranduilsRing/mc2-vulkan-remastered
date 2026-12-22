@@ -489,6 +489,7 @@ struct Bolt : WeaponBolt {
     ObjectTypePtr getObjectType() override { return type; }
     void textureHandles(DWORD mc, DWORD gos) { mcTextureHandle = mc; gosTextureHandle = gos; }
     DWORD textureHandle() const { return mcTextureHandle; }
+    WeaponShotInfo& savedShot() { return weaponShot; }
     void splashShot() { weaponShot.init(0, -1, 10, 0, 0); }
     void aimAt(GameObjectWatchID wid, bool impacted) { targetWID = wid; hitTarget = impacted; setExists(true); }
 };
@@ -864,4 +865,138 @@ TEST_CASE("campaign save validation rejects unsupported versions before loading 
     CHECK(data.getResourcePoints() == 123);
     save.close();
     std::filesystem::remove(path);
+}
+
+#include "gate.h"
+#include "turret.h"
+#include "game_rules.h"
+#include "Gates/preferences_legacy.h"
+#include <stdexcept>
+#include <tuple>
+#include <algorithm>
+extern long globalPlayerWeapons[4];
+extern long globalEnemyWeapons[4];
+
+TEST_CASE("CombatRetirementProduction/exact shot CopyTo and Load preserve five fields") {
+    World world;
+    struct Restore {
+        Commander* home = Commander::home;
+        long difficulty = GameDifficulty;
+        std::array<long, 4> player, enemy;
+        mc2::rules::GameRules rules = mc2::rules::current();
+        bool published = mc2::rules::g_published;
+        Restore() {
+            std::copy_n(globalPlayerWeapons, 4, player.begin());
+            std::copy_n(globalEnemyWeapons, 4, enemy.begin());
+        }
+        ~Restore() {
+            Commander::home = home; GameDifficulty = difficulty;
+            std::copy(player.begin(), player.end(), globalPlayerWeapons);
+            std::copy(enemy.begin(), enemy.end(), globalEnemyWeapons);
+            mc2::rules::g_current = rules; mc2::rules::g_published = published;
+        }
+    } restore;
+    Commander home; home.id = 0; Commander::home = &home;
+    const long player[] = {125,100,75,50}, enemy[] = {50,100,125,150};
+    std::copy_n(player, 4, globalPlayerWeapons); std::copy_n(enemy, 4, globalEnemyWeapons);
+    struct Attacker : GameObject {
+        long commander = 0;
+        long getCommanderId() override { return commander; }
+    } attacker;
+    attacker.objectClass = BATTLEMECH; attacker.watchID = 1;
+    world.objects->entries[1] = &attacker;
+    WeaponBoltType type;
+    Bolt bolt(type);
+    auto equal = [](const WeaponShotInfo& a, const WeaponShotInfo& b) {
+        CHECK(a.attackerWID == b.attackerWID); CHECK(a.masterId == b.masterId);
+        CHECK(std::bit_cast<uint32_t>(a.damage) == std::bit_cast<uint32_t>(b.damage));
+        CHECK(a.hitLocation == b.hitLocation);
+        CHECK(std::bit_cast<uint32_t>(a.entryAngle) == std::bit_cast<uint32_t>(b.entryAngle));
+    };
+    for (int scenario = 0; scenario < 4; ++scenario) {
+        GameDifficulty = scenario < 2 ? 2 : 1;
+        attacker.commander = scenario == 0 ? 1 : 0;
+        mc2::rules::GameRules rules{}; rules.damageScale = scenario == 3 ? 150 : 100;
+        mc2::rules::publish(rules);
+        WeaponShotInfo expected{1, -1, scenario == 2 ? 0.6f : 10.0f, 3, 22.5f};
+        // Seed raw fields, without the assignment operator under test.
+        std::memcpy(&bolt.savedShot(), &expected, sizeof(expected));
+        WeaponBoltData saved{}; bolt.CopyTo(&saved);
+        equal(saved.weaponShot, expected);
+        std::memcpy(&saved.weaponShot, &expected, sizeof(expected));
+        bolt.Load(&saved); equal(bolt.savedShot(), expected);
+        WeaponBoltData again{}; bolt.CopyTo(&again);
+        equal(again.weaponShot, expected);
+        CHECK(std::memcmp(&saved, &again, sizeof(saved)) == 0);
+    }
+    mc2::rules::publish(mc2::rules::GameRules{}); GameDifficulty = 2;
+    for (long commander : {0L, 1L}) {
+        attacker.commander = commander;
+        WeaponShotInfo launched{}, assigned{};
+        launched.init(1, -1, 10, 0, 0); assigned = launched;
+        CHECK(assigned.damage == (commander == 0 ? 5.5f : 15.5f));
+    }
+}
+
+namespace {
+template<class Base> struct BlastTarget : Base {
+    ObjectType* type = nullptr;
+    unsigned hits = 0;
+    float damage = 0;
+    ObjectTypePtr getObjectType() override { return type; }
+    long handleWeaponHit(WeaponShotInfoPtr shot, bool = false) override {
+        if (++hits > 30000) throw std::runtime_error("explosion piece limit exceeded");
+        damage += shot->damage; return NO_ERR;
+    }
+};
+}
+TEST_CASE("CombatRetirementProduction/blast loops bound chunks including restored values and use gate extent") {
+    World world;
+    world.objects->objTypeManager = world.ownedTypes = new ObjectTypeManager;
+    auto& types = *world.ownedTypes;
+    types.numObjectTypes = 2;
+    types.table = static_cast<ObjectTypePtr*>(std::calloc(2, sizeof(ObjectTypePtr)));
+    GateType gateType; gateType.littleExtent = 35; gateType.explDmg = 0;
+    gateType.basePixelOffsetX = gateType.basePixelOffsetY = 0;
+    TurretType turretType; turretType.littleExtent = 35;
+    types.table[1] = &gateType;
+    BlastTarget<GameObject> mech;
+    BlastTarget<Gate> gate;
+    BlastTarget<Turret> turret;
+    mech.objectClass = BATTLEMECH;
+    gate.objectClass = GATE; gate.typeHandle = 1; gate.type = &gateType;
+    turret.objectClass = TURRET; turret.type = &turretType;
+    ExplosionType type;
+    struct Blast : Carnage {
+        ExplosionType* type;
+        ObjectTypePtr getObjectType() override { return type; }
+    } blast;
+    blast.type = &type; blast.effectId = 0; blast.init(CARNAGE_EXPLOSION);
+    blast.objectClass = EXPLOSION; blast.setPosition(glm::vec3(0), false);
+    blast.setExtentRadius(30);
+    const float inf = std::numeric_limits<float>::infinity();
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    auto exercise = [&](auto& target) {
+        target.setPosition(glm::vec3(0), false);
+        for (auto [damage, chunk, expected] : std::initializer_list<std::tuple<float,float,unsigned>>{
+                {10,0,2}, {10,-1,2}, {10,nan,2}, {10,inf,2}, {10,1e-7f,2},
+                {250,0.0001f,50}, {2e8f,5,30000}, {1e9f,5,30000}, {inf,5,0},
+                {20,10,2}, {3,0.1f,31}}) {
+            CAPTURE(damage, chunk, target.objectClass);
+            blast.setExplDmg(damage); blast.info.explosion.chunkSize = chunk;
+            target.hits = 0; target.damage = 0;
+            CHECK_NOTHROW(type.handleCollision(&blast, &target));
+            CHECK(target.hits == expected);
+        }
+        blast.setExplDmg(10); blast.info.explosion.chunkSize = 0;
+        CarnageData saved{}; blast.CopyTo(&saved); blast.Load(&saved);
+        target.hits = 0;
+        CHECK_NOTHROW(type.handleCollision(&blast, &target)); CHECK(target.hits == 2);
+    };
+    exercise(mech); exercise(gate); exercise(turret);
+    blast.setExplDmg(10); blast.info.explosion.chunkSize = 5;
+    gate.setPosition(glm::vec3(50,0,0), false); gate.hits = 0;
+    type.handleCollision(&blast, &gate); CHECK(gate.hits == 2);
+    gate.setPosition(glm::vec3(70,0,0), false); gate.hits = 0;
+    type.handleCollision(&blast, &gate); CHECK(gate.hits == 0);
 }
