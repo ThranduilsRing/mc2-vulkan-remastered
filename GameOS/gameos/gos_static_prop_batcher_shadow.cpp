@@ -40,6 +40,7 @@ void GpuStaticPropBatcher::setDebugAddrMode(int mode) { debugAddrMode_ = mode; }
 // can copy them ONCE per map into VK-owned buffers (STEP 0 feed decision, fallback
 // (B): VK owns a copy). Read-only; buffers persist until onMapUnload() clears the
 // staging vectors. Returns false if geometry is not yet finalized.
+#include "vulkan_color_prop_island.h"   // mc2_static_prop_geometry_generation
 #include "vulkan_shadow_island_live.h"
 extern "C" int mc2_shadow_island_get_geometry_feed(Mc2ShadowGeomFeed* out) {
     if (!out) return 0;
@@ -47,29 +48,25 @@ extern "C" int mc2_shadow_island_get_geometry_feed(Mc2ShadowGeomFeed* out) {
     if (s_sharedVboBytes == 0 || s_sharedIboBytes == 0 || s_packets.empty()) return 0;
 
     // Per-packet ranges (subset of GpuStaticPropPacket) + per-type packet spans.
-    // Rebuilt when the packet/type count changes (finalize is once per map).
+    // Rebuilt for every finalized geometry (once per map), told apart by its number: the next map can have as many packets and types.
     static std::vector<Mc2ShadowPacket> s_feedPackets;
     static std::vector<uint32_t>        s_feedTypeFirstPacket;
     static std::vector<uint32_t>        s_feedTypePacketCount;
-    static size_t s_feedPacketGen = SIZE_MAX;
-    static size_t s_feedTypeGen   = SIZE_MAX;
-    if (s_feedPacketGen != s_packets.size()) {
+    static uint64_t s_feedGeneration = 0;   // 0 = none yet
+    if (const uint64_t generation = mc2_static_prop_geometry_generation(); s_feedGeneration != generation) {
         s_feedPackets.resize(s_packets.size());
         for (size_t i = 0; i < s_packets.size(); ++i) {
             s_feedPackets[i].firstIndex = s_packets[i].firstIndex;
             s_feedPackets[i].indexCount = s_packets[i].indexCount;
             s_feedPackets[i].baseVertex = static_cast<uint32_t>(s_packets[i].baseVertex);
         }
-        s_feedPacketGen = s_packets.size();
-    }
-    if (s_feedTypeGen != s_types.size()) {
         s_feedTypeFirstPacket.resize(s_types.size());
         s_feedTypePacketCount.resize(s_types.size());
         for (size_t t = 0; t < s_types.size(); ++t) {
             s_feedTypeFirstPacket[t] = s_types[t].firstPacket;
             s_feedTypePacketCount[t] = s_types[t].packetCount;
         }
-        s_feedTypeGen = s_types.size();
+        s_feedGeneration = generation;
     }
 
     out->vboBytes        = s_sharedVboBytes;

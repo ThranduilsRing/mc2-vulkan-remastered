@@ -93,6 +93,27 @@ inline void waterlineCircles(std::span<const std::array<float, 3>> positions, st
     }
 }
 
+// A foundation reaches below the water level under dry ground too: only a piece on wet ground stands in water. Many maps have their water just
+// under flat, dry ground, with thousands of such pieces: without ground under water on the tile or next to it there is no water here.
+// height: side * side terrain heights, 128 wu apart, row 0 in the north.
+inline bool groundIsWet(std::span<const float> height, int mapSide, float halfMap, const Circle& c, float water) {
+    if (mapSide < 2) return true;
+    const size_t side = static_cast<size_t>(mapSide);
+    if (height.size() < side * side) return true;
+    const float last = static_cast<float>(side - 1) - 0.001f;
+    const float gx = std::clamp((c.x + halfMap) / 128.0f, 0.0f, last), gy = std::clamp((halfMap - c.y) / 128.0f, 0.0f, last);
+    const size_t x = static_cast<size_t>(gx), y = static_cast<size_t>(gy);
+    const float fx = gx - static_cast<float>(x), fy = gy - static_cast<float>(y);
+    const auto h = [&](size_t col, size_t row) { return height[row * side + col]; };
+    const float top = h(x, y) + (h(x + 1, y) - h(x, y)) * fx;
+    const float bottom = h(x, y + 1) + (h(x + 1, y + 1) - h(x, y + 1)) * fx;
+    if (!(top + (bottom - top) * fy < water + 2.0f)) return false;
+    for (size_t row = y > 0 ? y - 1 : 0; row <= std::min(y + 2, side - 1); ++row)
+        for (size_t col = x > 0 ? x - 1 : 0; col <= std::min(x + 2, side - 1); ++col)
+            if (h(col, row) < water) return true;
+    return false;
+}
+
 // Drops every circle from `first` on whose centre lies inside a larger one of the same prop: inner faces and bolted-on parts are not rocks.
 inline void dropContained(std::vector<Circle>& circles, size_t first) {
     if (first >= circles.size()) return;

@@ -385,8 +385,9 @@ struct WaterReactive {
     ReactiveStamp stamps[128];
     uint counts[1024];
     uint indices[32768];   // 1024 tiles x kPerTile (RenderCore/water_reactive.h)
-    ReactiveRock rocks[64];
-    uint2 rockMasks[1024]; // bit k: rocks[k] reaches into this tile
+    ReactiveRock rocks[1024];
+    uint rockRanges[1024]; // the rocks that reach into this tile: first entry in rockIndices | their number << 16
+    uint rockIndices[9216];
 };
 readonly [[vk::binding(13, 0)]] GLSLShaderStorageBuffer<WaterReactive> reactiveBuffer;
 
@@ -412,11 +413,9 @@ float4 waterRocks(float2 worldXY, float footprint, float2 toShore, float coast, 
     int2 cell = int2(floor(worldXY / 256.0));
     uint tile = (uint(cell.y) & 31u) * 32u + (uint(cell.x) & 31u);
     float4 result = float4(0.0);
-    uint2 left = reactiveBuffer.rockMasks[tile];
-    while ((left.x | left.y) != 0u) {
-        uint k = left.x != 0u ? uint(firstbitlow(left.x)) : 32u + uint(firstbitlow(left.y));
-        if (left.x != 0u) left.x &= left.x - 1u; else left.y &= left.y - 1u;
-        ReactiveRock s = reactiveBuffer.rocks[k];
+    uint range = reactiveBuffer.rockRanges[tile], first = range & 0xffffu;
+    for (uint i = 0u; i < range >> 16u; ++i) {
+        ReactiveRock s = reactiveBuffer.rocks[reactiveBuffer.rockIndices[first + i]];
         float2 delta = worldXY - s.circle.xy;
         float radius = s.circle.z, keep = s.circle.w, dist = max(length(delta), 0.01), off = dist - radius;
         if (off > ssRockReach(radius)) continue;
