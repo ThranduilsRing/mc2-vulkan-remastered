@@ -297,3 +297,10 @@ def test_mp_wall_clock_uses_normal_time_and_bounds_the_cell(tmp_path, monkeypatc
     for bad in (["--ticks", "64"], ["--loss", "2"], ["--force-desync", "600"]):
         with pytest.raises(SystemExit):
             proof.arguments(base + bad)
+
+
+def test_settings_skip_proof_rewrites_only_the_two_option_lines():
+    import run_mp_settings_skip_proof as proof
+    text = "l Difficulty = 1\n" "b UnlimitedAmmo = TRUE\n" "b Shadows = TRUE\n"
+    assert proof.with_settings(text, 2, False) == "l Difficulty = 2\n" "b UnlimitedAmmo = FALSE\n" "b Shadows = TRUE\n"
+    assert proof.CELLS["settings"][0] != proof.CELLS["settings"][1]
