@@ -527,8 +527,14 @@ void execGetAlarmTriggers (void) {
 
 	const auto output = ABLi_popIntBuf();
 	int triggers[MAX_ALARM_TRIGGERS] = {};
-	const long count = CurWarrior && CurAlarm >= 0 && CurAlarm < NUM_PILOT_ALARMS
-	    ? CurWarrior->getEventHistory(CurAlarm, triggers) : 0;
+	// The brain update may already have cleared the history, so the no-path alarm is read from the pending triggers.
+	long count = 0;
+	if (CurWarrior && CurAlarm >= 0 && CurAlarm < NUM_PILOT_ALARMS) {
+		if (CurAlarm == PILOT_ALARM_NO_MOVEPATH)
+			count = CurWarrior->getAlarmTriggers(CurAlarm, triggers);
+		else
+			count = CurWarrior->getEventHistory(CurAlarm, triggers);
+	}
 	ABLi_pushInteger(abl::copyIntArray(output, {triggers, static_cast<size_t>(count)}, "getalarmtriggers_truncated"));
 }
 

@@ -876,6 +876,8 @@ struct Actor : Mover {
 };
 struct Pilot : MechWarrior {
     bool received() const { return newTacOrderReceived[ORDERSTATE_GENERAL]; }
+    float tacOrder_general_x() const { return tacOrder[ORDERSTATE_GENERAL].moveParams.wayPath.points[0]; }
+    void clearNewGeneralFlag() { newTacOrderReceived[ORDERSTATE_GENERAL] = false; }
 };
 struct RouteMech : BattleMech {
     void attach(MechWarrior& warrior) { pilot = &warrior; watchID = 1; setExists(true); }
@@ -1459,6 +1461,114 @@ TEST_CASE("AuthoredOrderProduction/parsed patrol and traverse reach real general
             }
         }
     }
+}
+
+namespace {
+// Three pooled vehicle slots, to drive the manager's lookups without a mission.
+struct SlotVehicle : GroundVehicle {
+    void slot(long id, bool exists) { partId = id; setExists(exists); }
+};
+struct SlotRoster {
+    struct Manager : GameObjectManager {
+        SlotVehicle cars[3];
+        GroundVehiclePtr carList[3];
+        GameObjectPtr slots[4]{};
+        Manager() {
+            numMechs = 0; maxMechs = 0; numVehicles = 3; maxVehicles = 3;
+            numElementals = 0; numTerrainObjects = 0; numBuildings = 0; numTurrets = 0; numWeapons = 0;
+            numCarnage = 0; numLights = 0; numArtillery = 0; numGates = 0;
+            collisionSystem = nullptr; moverLineOfSightTable = nullptr;
+            vehicles = carList;
+            objList = slots;
+            for (int i = 0; i < 3; ++i) { carList[i] = &cars[i]; slots[i + 1] = &cars[i]; }
+        }
+        // The stack objects are not the manager's to free.
+        ~Manager() { numVehicles = 0; maxVehicles = 0; vehicles = nullptr; objList = nullptr; }
+    } manager;
+    GameObjectManager* previous = ObjectManager;
+    SlotRoster() { ObjectManager = &manager; }
+    ~SlotRoster() { ObjectManager = previous; }
+};
+}
+
+TEST_CASE("MC1Engine/objectCreate resolves a waiting unit; ordinary lookups still skip it") {
+    SeamWorldResources resources;
+    SlotRoster roster;
+    auto& m = roster.manager;
+    const long waiting = MIN_MOVER_PART_ID + 5;
+    m.cars[0].slot(waiting, false);
+    m.cars[1].slot(MIN_MOVER_PART_ID + 6, true);
+    CHECK(m.findWaitingByPartId(waiting) == &m.cars[0]);
+    CHECK(m.findWaitingByPartId(MIN_MOVER_PART_ID + 6) == &m.cars[1]);
+    CHECK(m.findWaitingByPartId(MIN_MOVER_PART_ID + 99) == nullptr);
+    CHECK(m.findWaitingByPartId(0) == nullptr);
+    CHECK(m.findByPartId(waiting) == nullptr);
+    CHECK(m.findByPartId(MIN_MOVER_PART_ID + 6) == &m.cars[1]);
+}
+
+TEST_CASE("MC1Engine/an escaping crew never takes a mission part's slot") {
+    SeamWorldResources resources;
+    SlotRoster roster;
+    auto& m = roster.manager;
+    m.cars[0].slot(MIN_MOVER_PART_ID + 5, false);   // wave unit the mission has not created yet
+    m.cars[1].slot(MIN_REINFORCEMENT_PART_ID + 1, false);   // spent reinforcement slot
+    m.cars[2].slot(0, false);                       // never used
+    CHECK(m.getOpenVehicle() == &m.cars[1]);
+    m.cars[1].slot(MIN_REINFORCEMENT_PART_ID + 1, true);
+    CHECK(m.getOpenVehicle() == &m.cars[2]);
+    m.cars[2].slot(0, true);
+    CHECK(m.getOpenVehicle() == nullptr);           // only the waiting mission unit is left: no crew
+    CHECK(m.cars[0].getPartId() == MIN_MOVER_PART_ID + 5);
+}
+
+TEST_CASE("MC1Engine/a fresh script move becomes the main goal before the planner runs") {
+    SeamWorldResources resources;
+    Pilot pilot;
+    auto moveTo = [](float x, bool sub) {
+        TacticalOrder order;
+        order.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_MOVETO_POINT, false);
+        order.moveParams.wayPath.points[0] = x;
+        order.moveParams.wayPath.points[1] = 20.0f;
+        order.moveParams.wayPath.points[2] = 0.0f;
+        order.subOrder = sub;
+        return order;
+    };
+    glm::vec3 wp0(10.0f, 20.0f, 0.0f);
+    GameObjectPtr obj = nullptr;
+    glm::vec3 where(0.0f);
+    float radius = 0.0f;
+    auto mainGoalX = [&] { pilot.getMainGoal(obj, where, radius); return where.x; };
+
+    pilot.setMainGoal(GOAL_ACTION_MOVE, nullptr, &wp0, -1.0);
+    pilot.setGeneralTacOrder(moveTo(300.0f, false));
+    REQUIRE(pilot.received());
+    pilot.adoptScriptOrderAsMainGoal();
+    CHECK(mainGoalX() == 300.0f);
+    CHECK(pilot.getMainGoal(obj, where, radius) == GOAL_ACTION_MOVE);
+    CHECK(pilot.tacOrder_general_x() == 300.0f);
+
+    // A suborder is not the script's goal.
+    pilot.setGeneralTacOrder(moveTo(400.0f, true));
+    pilot.adoptScriptOrderAsMainGoal();
+    CHECK(mainGoalX() == 300.0f);
+
+    // An order the planner already consumed (flag cleared) does not overwrite a later goal.
+    pilot.setGeneralTacOrder(moveTo(500.0f, false));
+    pilot.clearNewGeneralFlag();
+    pilot.adoptScriptOrderAsMainGoal();
+    CHECK(mainGoalX() == 300.0f);
+}
+
+TEST_CASE("MC1Engine/a pending no-path trigger survives the history being cleared") {
+    SeamWorldResources resources;
+    Pilot pilot;
+    REQUIRE(pilot.triggerAlarm(PILOT_ALARM_NO_MOVEPATH, 3) == NO_ERR);
+    int32_t pending[MAX_ALARM_TRIGGERS] = {};
+    int history[MAX_ALARM_TRIGGERS] = {};
+    pilot.clearAlarmsHistory();
+    CHECK(pilot.getEventHistory(PILOT_ALARM_NO_MOVEPATH, history) == 0);
+    REQUIRE(pilot.getAlarmTriggers(PILOT_ALARM_NO_MOVEPATH, pending) == 1);
+    CHECK(pending[0] == 3);
 }
 
 TEST_CASE("StringOwnership/copies detach and outlive their source") {
