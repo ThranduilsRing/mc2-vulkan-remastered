@@ -4,8 +4,10 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <span>
 #include <string>
 #include <vector>
+#include <span>
 #include "objmgr_watch_policy.h"
 
 #include <cstdint>
@@ -125,6 +127,28 @@ TEST_CASE("objmgr_contract_harness/load_restore_never_derefs_oob") {
 TEST_CASE("objmgr_contract_harness/demo_intentional_fail" * doctest::should_fail()) {
     CHECK((wp::isValidWatchSaveIndex((int32_t)(MAXOBJ + 1), MAXOBJ) == true));
     return;
+}
+
+TEST_CASE("objmgr_contract_harness/mouse_between_does_not_change_numbers_after_assign_all") {
+    // Two PCs with the same objects: units (first 3) were numbered at loading, buildings and turrets (last 5) were not.
+    auto fresh = [] { std::vector<unsigned long> o(8, 0); o[0] = 1; o[1] = 2; o[2] = 3; return o; };
+    auto c = fresh(), d = fresh();
+    unsigned long nextC = 4, nextD = 4;
+    const long freeC = wp::assignInOrder(c, nextC, 40);
+    const long freeD = wp::assignInOrder(d, nextD, 40);
+    // The mouse of PC d asks for object 6 (one-element view = what getWatchID does): it already has its number.
+    wp::assignInOrder(std::span(&d[6], 1), nextD, 40);
+    CHECK((c == d));
+    CHECK((nextC == nextD));
+    CHECK((freeC == freeD));
+    CHECK((freeC == 41 - 9));
+    // Old order of events (mouse first, the rest later): the numbers differ between the two PCs.
+    auto e = fresh(), f = fresh();
+    unsigned long nextE = 4, nextF = 4;
+    wp::assignInOrder(std::span(&e[7], 1), nextE, 40);
+    wp::assignInOrder(e, nextE, 40);
+    wp::assignInOrder(f, nextF, 40);
+    CHECK((e != f));
 }
 
 }

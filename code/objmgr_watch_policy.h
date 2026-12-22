@@ -68,6 +68,18 @@ inline bool isValidWatchSaveIndex(int32_t saveIdx, long maxObjects)
     return (saveIdx >= 0) && (static_cast<long>(saveIdx) <= maxObjects);
 }
 
+// Network match: give every object still at 0 the next free number, in the order given. setWatchID applies the same rule one object at a
+// time (canAssignWatchId, then nextWatchID++); this is the whole-list form assignAllWatchIDs runs at the end of loading. Returns the ids
+// still free (indices up to maxObjects).
+template <class Range>
+inline long assignInOrder(Range& ids, unsigned long& nextWatchID, long maxObjects)
+{
+    for (auto& id : ids)
+        if (id == 0 && canAssignWatchId(nextWatchID, maxObjects))
+            id = nextWatchID++;
+    return maxObjects + 1 - static_cast<long>(nextWatchID);
+}
+
 } // namespace mc2watch
 
 #endif // OBJMGR_WATCH_POLICY_H

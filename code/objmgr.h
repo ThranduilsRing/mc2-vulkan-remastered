@@ -638,6 +638,9 @@ class GameObjectManager {
 		ArtilleryPtr createArtillery (long artilleryType, glm::vec3& position);
 
 		void setWatchID (GameObjectPtr obj);
+		// Network match: give every existing object its watch ID at the end of loading, in array order (buildings, turrets, gates,
+		// terrain objects), so no later pointing of the mouse can hand out a new number on one PC only. -> IDs still free afterwards.
+		long assignAllWatchIDs (bool assign = true);	// assign = false: only count what would stay free
 
 		void CopyTo (ObjectManagerData *data);
 		void CopyFrom (ObjectManagerData *data);

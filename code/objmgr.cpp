@@ -511,6 +511,23 @@ void GameObjectManager::setWatchID (GameObjectPtr obj) {
 
 //---------------------------------------------------------------------------
 
+long GameObjectManager::assignAllWatchIDs (bool assign) {
+
+	long unnumbered = 0;
+	auto give = [&](GameObjectPtr obj) {
+		if (!obj || obj->watchID != 0) return;
+		if (assign) setWatchID(obj);
+		else ++unnumbered;
+	};
+	for (long i = 0; i < numBuildings; i++) give(buildings[i]);
+	for (long i = 0; i < numTurrets; i++) give(turrets[i]);
+	for (long i = 0; i < numGates; i++) give(gates[i]);
+	for (long i = 0; i < numTerrainObjects; i++) give(terrainObjects[i]);
+	return getMaxObjects() + 1 - static_cast<long>(nextWatchID) - unnumbered;
+}
+
+//---------------------------------------------------------------------------
+
 void GameObjectManager::freeMover (MoverPtr mover) {
 
 	bool foundIt = modifyMoverLists(mover, MOVERLIST_DELETE);
