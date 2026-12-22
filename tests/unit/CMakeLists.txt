@@ -215,6 +215,7 @@ add_executable(mc2_tests
     test_prop_tier_slots.cpp  # persistent-tier slots equal the per-feed unordered_map: flattened bytes, runs, generation, lifecycle
     test_prop_lod_retype.cpp  # far/shadow retype and lod_skips_late: single find() equals contains()+at()
     test_prop_lod_evaluation.cpp
+    test_tree_far_level.cpp  # a remastered tree never draws the bare two-card X
     test_searchlight_aim.cpp
     test_cone_beam_links.cpp
     test_beam_lights.cpp
@@ -1089,6 +1090,10 @@ mc2_height_slice(prop_lod_retype GameOS/gameos/gos_static_prop_batcher_shadow.cp
     "void mc2_static_prop_retype_far_tier(" "bool mc2_static_prop_has_gpu_tree_lods")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/prop_lod_retype.inc" CONTENT "${prop_lod_retype}")
 set_source_files_properties(test_prop_lod_retype.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+mc2_height_slice(tree_register_shapes mclib/bdactor_type.cpp
+    "void TreeAppearanceType::registerRenderShapes()" "void TreeAppearanceType::destroy (void)")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/tree_register_shapes.inc" CONTENT "${tree_register_shapes}")
+set_source_files_properties(test_tree_far_level.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(carbon_leg_armor code/mech.cpp "\t\tcurLeg =" "\n\t\tarmorEffect = armorHead")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/carbon_leg_armor.inc" CONTENT "${carbon_leg_armor}")
 mc2_height_slice(carbon_difficulty code/mover_attack.cpp "\tif (!MPlayer && (getCommanderId()" "\n\tfloat distanceToTarget")

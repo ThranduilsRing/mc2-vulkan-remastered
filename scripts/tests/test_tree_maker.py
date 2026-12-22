@@ -27,10 +27,10 @@ def test_stock_mapping_preserves_tree_families():
         ({"jungle_shrub"}, "junglebush1 junglebush2"),
         ({"broadleaf", "willow"},
          "birch1 birch2 birch3 birch1dead birch2dead birch3dead birchclump1 birchclump1dead "
-         "oak1 oak2 oak3 oak1dead oak2dead oak3dead oakclump maple maple2 maple3 maple1dead "
+         "oak1 oak2 oak3 oak1dead oak2dead oak3dead oakclump maple maple1 maple2 maple3 maple1dead "
          "maple2dead maple3dead jungletree1 jungletree2 tc1_1 tc1_2 tc1_3 tc1_4 tc2_1 tc2_2 "
          "deadwillowtree deadwillowtree2 willowdead1 willowdead2 willowdead3 "
-         "willowgrassytree willowtree willowtree2 willowtree3"),
+         "willowgrassytree willowtree willowtree2 willowtree3 willow1 willow2 willow3"),
         ({""}, "cattails cattails2 dummytree volcanocrater"),
     ]
     assert set(mapping) == {name for _, names in families for name in names.split()}
