@@ -223,7 +223,7 @@ def test_update_over_an_older_update_with_its_own_extras_pak(cut, tmp_path, caps
              {k: v for k, v in new.items() if k not in ("data/art/menu.ktx2", "data/missile_models/m.ase")} | {"data/art/back.tga": b"a"})
     cut14 = tmp_path / "cut14"
     cut14.mkdir()
-    make_zip(cut14 / "mc2-base-pt1.zip", new | {"data/art/back.tga": b"b", "tools/only14.txt": b"o", "data/art/keep14.ktx2": b"k" * 300,
+    make_zip(cut14 / "mc2-base-pt1.zip", new | {"data/art/back.tga": b"b", "data/art/keep14.ktx2": b"k" * 300,
                                              "data/art/chg14.ktx2": b"x" * 300})
     make_zip(cut14 / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}"})
     old = SimpleNamespace(**{**vars(cut), "current": cut14, "out": tmp_path / "out14", "version": "0.1.4", "installed_update": []})
@@ -249,7 +249,6 @@ def test_update_over_an_older_update_with_its_own_extras_pak(cut, tmp_path, caps
         assert {"data/art/keep14.ktx2", "data/art/chg14.ktx2", "data/art/menu.ktx2"} <= set(pak.namelist())   # replaces the old extras
         assert pak.read("data/art/chg14.ktx2") == b"y" * 300
     assert ru.verify_update(prior, current, update, head, [old_zip]) == []
-    assert "tools/only14.txt" in ru.plan_update(prior, current, {}, cut.engine, [old_zip]).removed
     assert ru.release_asset_guard.scan(update) == []
 
 
@@ -331,14 +330,20 @@ def test_an_older_extras_pak_that_would_stay_mounted_with_dropped_files_is_refus
     assert any("data/art/only14.ktx2" in p for p in problems)
 
 
-def test_a_data_file_an_older_update_left_on_disk_and_this_release_dropped_fails_verify(cut, tmp_path):
+def test_a_file_an_older_update_left_on_disk_and_this_release_dropped_fails_verify(cut, tmp_path):
     old_zip = tmp_path / "mc2-update-0.1.4.zip"
-    make_zip(old_zip, {"data/missions/only14.fit": b"o", "tools/only14.txt": b"o"})
+    mod = "mods/magic-ballistic-weapons/data/objects/effects.csv"
+    make_zip(old_zip, {"data/missions/only14.fit": b"o", "tools/only14.txt": b"o", mod: b"o",
+                       "shaders/vulkan/gone.spv": b"g2"})   # gone.spv: a base file 0.1.4 changed, dropped from this release
     cut.installed_update, cut.no_installed_update = [old_zip], False
     assert ru.build(cut) == 1
-    problems = ru.verify_update(ru.index_prior(cut.prior), ru.index_current(cut.current), cut.out / "mc2-update-0.1.3.zip", {},
-                                [old_zip])
-    assert any("data/missions/only14.fit" in p for p in problems) and not any("tools/only14.txt" in p for p in problems)
+    prior, current = ru.index_prior(cut.prior), ru.index_current(cut.current)
+    problems = ru.verify_update(prior, current, cut.out / "mc2-update-0.1.3.zip", {}, [old_zip])
+    for name in ("data/missions/only14.fit", "tools/only14.txt", mod, "shaders/vulkan/gone.spv"):
+        assert any(name in p and "left by that update" in p for p in problems), name
+    # the base's own copy of a dropped file stays on every base install alike: listed, never a verify failure
+    assert not any(p.startswith("base:") and "gone.spv" in p for p in problems)
+    assert {"shaders/vulkan/gone.spv", "tools/only14.txt", mod} <= set(ru.plan_update(prior, current, {}, cut.engine, [old_zip]).removed)
 
 
 def test_another_update_in_out_is_refused_and_kept(cut):
