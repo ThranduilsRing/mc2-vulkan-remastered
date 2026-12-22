@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pytest  # noqa: E402
 import run_smoke  # noqa: E402
 
 SOURCE = Path(run_smoke.__file__).read_text(encoding="utf-8")
@@ -79,3 +80,58 @@ def test_require_gate_accepts_only_a_fresh_dump_with_a_counter(tmp_path):
     assert any("session_id" in f for f in run_smoke._require_gate_failures(gate, tmp_path, 100.0))
     _dump(tmp_path, 5, 150.0)
     assert run_smoke._require_gate_failures(gate, tmp_path, 100.0) == []
+
+
+def _two_mission_run(tmp_path, monkeypatch, on_launch):
+    """run_smoke.main() for two missions with a fake game; every lease is real but private. -> the SystemExit code."""
+    import asset_parity
+    from scripts.smoke_lib import deploy_lease, host_lease, preflight_cache
+    from scripts.smoke_lib.gates import Verdict
+    from scripts.smoke_lib.logparse import LogSummary
+    from scripts.smoke_lib.runner import RunResult
+    install = tmp_path / "seed" / "install"
+    install.mkdir(parents=True)
+    exe = install / "mc2.exe"
+    exe.write_bytes(b"stub")
+    monkeypatch.setenv("MC2_HOST_LEASE_PATH", str(tmp_path / "card.json"))
+    monkeypatch.setenv("MC2_QUIET_LEASE_PATH", str(tmp_path / "quiet.json"))
+    monkeypatch.setenv("MC2_SMOKE_REQUIRE_FINGERPRINT", "0")
+    monkeypatch.setattr(deploy_lease, "LEASE_REGISTRY_PATH", tmp_path / "folders.json")
+    monkeypatch.setattr(run_smoke, "ARTIFACT_ROOT", tmp_path / "artifacts")
+    monkeypatch.setattr(run_smoke, "_cockpit", None)
+    monkeypatch.setattr(run_smoke, "_enum_mc2_processes", lambda: [])
+    monkeypatch.setattr(run_smoke._exe_guard, "check_exe", lambda *a, **k: type("Ok", (), {"ok": True, "banner": lambda self: "stub exe"})())
+    monkeypatch.setattr(asset_parity, "capture_drift", lambda install: None)
+    monkeypatch.setattr(preflight_cache, "check_cache_hit", lambda *a: {})      # the two advisory scripts did run before
+    monkeypatch.setattr(run_smoke, "gpu_routing_failure", lambda *a: None)
+
+    def fake_game(cfg):
+        on_launch(cfg, install)
+        return RunResult(summary=LogSummary(), verdict=Verdict(passed=True), stdout_text="", exit_code=0, walltime_s=0.0)
+    monkeypatch.setattr(run_smoke, "run_one", fake_game)
+    monkeypatch.setattr(sys, "argv", ["run_smoke", "--exe", str(exe), "--mission", "mc2_01", "--mission", "mc2_10", "--duration", "1"])
+    try:
+        with pytest.raises(SystemExit) as ended:
+            run_smoke.main()
+        return ended.value.code
+    finally:
+        host_lease.release()
+
+
+def test_every_mission_runs_with_its_own_install_locked(tmp_path, monkeypatch):
+    """12-21: mission 2 and later locked the PARENT of the install (A:/mc2-seed) and left the install open to a redeploy (merge-1221-042754)."""
+    from scripts.smoke_lib import deploy_lease
+    locked = []
+    _two_mission_run(tmp_path, monkeypatch, lambda cfg, install: locked.append((cfg.stem, deploy_lease.held_by_pid(run_smoke.os.getpid()))))
+    install = str((tmp_path / "seed" / "install").resolve()).replace("\\", "/")
+    assert locked == [("mc2_01", [install]), ("mc2_10", [install])]
+    assert deploy_lease._read_registry() == {}                                  # and nothing stays locked
+
+
+def test_auto_acquire_refuses_a_folder_instead_of_locking_its_parent(tmp_path, monkeypatch):
+    from scripts.smoke_lib import deploy_lease
+    monkeypatch.setattr(deploy_lease, "LEASE_REGISTRY_PATH", tmp_path / "folders.json")
+    (tmp_path / "seed" / "install").mkdir(parents=True)
+    with pytest.raises(deploy_lease.LeaseError, match="needs the exe path"):
+        deploy_lease.auto_acquire(explicit_folder=str(tmp_path / "seed" / "install"))
+    assert deploy_lease._read_registry() == {}
