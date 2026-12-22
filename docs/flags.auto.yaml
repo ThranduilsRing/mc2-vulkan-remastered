@@ -3545,7 +3545,7 @@ flags:
     verified: true
   - name: MC2_WATER_SHORE_VARIETY
     kind: Int
-    default: 1
+    default: 5
     rule: Prefix
     owner: gameos
     doc: "WATER-SHORE-VARIETY look pick: 0 = A, 1 = B (run-up), 2 = C (cheaper), 3 = swell surf, 4 = 3 with a faster swell, 5 = shore redo (sand too)."
