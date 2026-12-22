@@ -3,31 +3,24 @@
 // line of a -list file (each line is a search pattern). Loading a mesh makes the
 // engine write the binary .tgl/.agl output below -dst-path.
 
-#include "platform_windows.h"
 #include "gameos.hpp"
-#include "../3rdparty/ARM/Microsoft.Xna.Arm.h"
 #include "mclib.h"
 #include "common.hpp"
 
-#include <cassert>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
 
-using namespace Microsoft::Xna::Arm;
-
 static const char versionStamp[] = "00.05.10.2712";
 
 // Host-side globals the linked engine objects expect to find.
-extern bool silentMode;
 bool hasGuardBand{};
 Camera* eye = NULL;
 float MaxMinUV = 8.0f;
 static LPCTSTR lpszAppName{"MechCmdr2"};
 bool useLOSAngle{};
-IProviderEngine* armProvider = NULL;
 HWND appWnd = NULL;
 FloatHelpPtr globalFloatHelp{};
 unsigned long currentFloatHelp{};
@@ -112,30 +105,23 @@ std::string gesturePath(const char* stem, long gesture) {
     return inputPath(stem, MechAnimationNames[gesture]) + ".ase";
 }
 
-// Loads one mesh, registering it on the asset as `relation` (with an LOD
-// property when lodTag is given). The caller owns the result.
-TG_TypeMultiShape* loadShape(IProviderAssetPtr& asset, const char* what, const char* relation,
-                             const std::string& path, const char* lodTag) {
+// Loads one mesh; `what` names it on the console. The caller owns the result.
+TG_TypeMultiShape* loadShape(const char* what, const std::string& path) {
     TG_TypeMultiShape* shape = new TG_TypeMultiShape;
     gosASSERT(shape != NULL);
     printf("Processing %s %s\n", what, path.c_str());
-    IProviderRelationshipPtr rel = asset->AddRelationship(relation, path.c_str());
-    if (lodTag)
-        rel->AddProperty("LOD", lodTag);
-    shape->LoadTGMultiShapeFromASE(path.c_str(), true, armProvider);
+    shape->LoadTGMultiShapeFromASE(path.c_str(), true);
     return shape;
 }
 
 // For meshes that exist only to be converted and then dropped.
-void convertShapeOnly(IProviderAssetPtr& asset, const char* what, const char* relation,
-                      const std::string& path) {
-    delete loadShape(asset, what, relation, path, nullptr);
+void convertShapeOnly(const char* what, const std::string& path) {
+    delete loadShape(what, path);
 }
 
-void convertAnimation(IProviderAssetPtr& asset, const char* path, TG_TypeMultiShape* target) {
+void convertAnimation(const char* path, TG_TypeMultiShape* target) {
     auto anim = std::make_unique<TG_AnimateShape>();
     printf("Processing Animation %s\n", path);
-    asset->AddRelationship("Animation", path);
     anim->LoadTGMultiShapeAnimationFromASE(path, target, true);
 }
 
@@ -147,30 +133,27 @@ long convertIni(const WIN32_FIND_DATA& entry) {
     long rc = ini.open(iniPath);
     if (rc != NO_ERR)
         return rc;
-    IProviderAssetPtr asset = armProvider->OpenAsset(iniPath, AssetType_Physical, ProviderType_Primary);
-    asset->AddProperty("Type", "Object Definition");
-    asset->AddProperty("Version", "1.0");
     TG_TypeMultiShape* shape = nullptr;
     if (ini.seekBlock("TGLData") == NO_ERR) {
         char name[kPathBuf] = {};
         rc = ini.readIdString("FileName", name, kPathBuf - 1);
         if (rc != NO_ERR) {
             // LOD form: FileName0, FileName1, ... The final name read is also
-            // the main shape. The LOD tag stays "00" whatever the index is.
+            // the main shape.
             char key[kPathBuf];
             for (long lod = 0;; ++lod) {
                 std::snprintf(key, sizeof(key), "FileName%ld", lod);
                 if (ini.readIdString(key, name, kPathBuf - 1) != NO_ERR)
                     break;
                 delete shape;
-                shape = loadShape(asset, "Main Shape", "LOD Shape", inputPath(name, ".ase"), "00");
+                shape = loadShape("Main Shape", inputPath(name, ".ase"));
             }
         }
         delete shape;
-        shape = loadShape(asset, "Main Shape", "Main Shape", inputPath(name, ".ase"), nullptr);
+        shape = loadShape("Main Shape", inputPath(name, ".ase"));
         // The shadow is a separate object so animations never see it.
         if (ini.readIdString("ShadowName", name, kPathBuf - 1) == NO_ERR)
-            convertShapeOnly(asset, "Shadow Shape", "Shadow Shape", inputPath(name, ".ase"));
+            convertShapeOnly("Shadow Shape", inputPath(name, ".ase"));
         // Animation:0, Animation:1, ... blocks name the animations explicitly.
         long blocks = 0;
         for (;; ++blocks) {
@@ -182,7 +165,7 @@ long convertIni(const WIN32_FIND_DATA& entry) {
             if (ini.readIdString("AnimationName", animName, kPathBuf - 1) == NO_ERR) {
                 FullPathFileName animPath;
                 animPath.init(prefixPath, animName, ".ase");
-                convertAnimation(asset, animPath, shape);
+                convertAnimation(animPath, shape);
             }
         }
         // A Gestures0 block without explicit animations marks a mech: its
@@ -191,26 +174,24 @@ long convertIni(const WIN32_FIND_DATA& entry) {
             char stem[MAX_PATH];
             _splitpath(entry.cFileName, NULL, NULL, stem, NULL);
             for (long g = 0; g < MaxGestures; ++g)
-                convertAnimation(asset, gesturePath(stem, g).c_str(), shape);
+                convertAnimation(gesturePath(stem, g).c_str(), shape);
             for (long g = MaxGestures; g < MaxGestures + 2; ++g) {
                 delete shape;
                 shape = nullptr;
-                convertShapeOnly(asset, "Animation", "Destroyed Shape", gesturePath(stem, g));
+                convertShapeOnly("Animation", gesturePath(stem, g));
             }
         }
         if (ini.seekBlock("TGLDamage") == NO_ERR) {
             char damage[kPathBuf];
             if (ini.readIdString("FileName", damage, kPathBuf - 1) == NO_ERR) {
                 delete shape;
-                shape = loadShape(asset, "Damage Shape", "Damage Shape", inputPath(damage, ".ase"), nullptr);
+                shape = loadShape("Damage Shape", inputPath(damage, ".ase"));
             }
             if (ini.readIdString("ShadowName", damage, kPathBuf - 1) == NO_ERR)
-                convertShapeOnly(asset, "Damage Shadow Shape", "Damage Shadow Shape",
-                                 inputPath(damage, ".ase"));
+                convertShapeOnly("Damage Shadow Shape", inputPath(damage, ".ase"));
         }
     }
     delete shape;
-    asset->Close();
     return NO_ERR;
 }
 
@@ -263,8 +244,6 @@ int main(int argc, char** argv) {
     // Engine loaders build their output names from tglPath.
     std::strcpy(tglPath, dstPath);
     create_path(dstPath);
-    armProvider = CreateProviderEngine("AseConv", versionStamp);
-    assert(armProvider);
     if (listName[0] == '\0') {
         convertMatching(fileName);
         return 0;

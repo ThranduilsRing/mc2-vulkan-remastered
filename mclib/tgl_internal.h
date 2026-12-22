@@ -84,7 +84,6 @@ extern DWORD BaseVertexColor;
 extern bool drawOldWay;
 extern int g_mechPreviewRenderDepth;
 extern bool renderTGLShapes;
-extern bool silentMode;
 
 
 // Free functions defined in the split pieces.

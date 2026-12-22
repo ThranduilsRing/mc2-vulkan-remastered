@@ -761,6 +761,7 @@ target_sources(mc2_tests PRIVATE
     test_mech_texname_harness.cpp
     test_icon_atlas_harness.cpp
     test_timing_math_harness.cpp
+    ${MC2_WORKTREE_ROOT}/GameOS/gameos/utils/timing.cpp  # the engine clock over the platform counter
     test_job_system_harness.cpp
     test_los_kernel.cpp
     test_terrain_daylight_harness.cpp

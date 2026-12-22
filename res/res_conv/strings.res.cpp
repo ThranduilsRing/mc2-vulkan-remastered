@@ -1,7 +1,9 @@
-#include "strings.res.h"
+#include "../strings.res.h"
 // Resource IDs and stock text from the Microsoft MechCommander 2 Shared Source release.
-StringResRecord StringRecords[] = {
-    { IDS_undefined_string_sebi, "undefined_string_sebi" },
+// Included by res/libmain.cpp, which sorts the rows by id. An id without a row has no stock text.
+struct StringResRecord { unsigned int id_; const char* str_; };
+
+constexpr StringResRecord StringRecords[] = {
     { IDS_GRASS1, "Grasslands Accent 2 (Forest Floor)" },
     { IDS_GRASS2, "Grasslands Accent 1 (Forest Floor)" },
     { IDS_GRASS3, "Grasslands 1" },

@@ -67,15 +67,6 @@ void __stdcall gos_Free(void* ptr) { std::free(ptr); }
 //     ASE / animation paths the spike never exercises. CRT-back them anyway
 //     so the link is clean and they'd work if called.
 // ===========================================================================
-DWORD __stdcall gos_FileSize(const char* fn)
-{
-    FILE* f = std::fopen(fn, "rb");
-    if (!f) return 0;
-    std::fseek(f, 0, SEEK_END);
-    long sz = std::ftell(f);
-    std::fclose(f);
-    return (DWORD)(sz < 0 ? 0 : sz);
-}
 bool  __stdcall gos_DoesFileExist(const char* fn)
 {
     FILE* f = std::fopen(fn, "rb");

@@ -102,7 +102,6 @@ void __stdcall gos_CloseResourceDLL(HSTRRES handle)
 
 const char* __stdcall gos_GetResourceString(HSTRRES handle, DWORD id)
 {
-    gosASSERT(handle);
     if (const auto text = lookupResourceString(handle, id))
         return text->data();
     if (handle)

@@ -154,7 +154,7 @@ static mc2::focus::RegainMeter s_focusMeter;   // [FOCUS v1]: alt-tab back -> fi
 // the symbol. Toggled at runtime via RAlt+0 (see handle_key_down).
 
 // RAlt+<key> developer toggles. Each reports its new state on the diagnostic stream.
-static void handle_key_down( SDL_KeyboardEvent* keysym ) {
+static void handle_key_down( const SDL_KeyboardEvent* keysym ) {
     const bool altHeld = (keysym->mod & SDL_KMOD_ALT) != 0;
     const SDL_Keycode key = SDL_GetKeyFromScancode(keysym->scancode, SDL_KMOD_NONE, false);
 
@@ -167,6 +167,11 @@ static void handle_key_down( SDL_KeyboardEvent* keysym ) {
     if (!altHeld)
         return;
 
+    if (key == SDLK_D) {
+        gos_RenderEnableDebugDrawCalls();   // draw-call stepping; Escape inside that mode ends it
+        return;
+    }
+
     gosPostProcess* const post = getGosPostProcess();
     auto flip = [](bool& flag, const char* name, const char* on, const char* off) {
         flag = !flag;
@@ -174,9 +179,6 @@ static void handle_key_down( SDL_KeyboardEvent* keysym ) {
     };
 
     switch (key) {
-        case 'd':
-            gos_RenderEnableDebugDrawCalls();   // turns on per-draw debug markers
-            break;
         case SDLK_F2:
             if (post) flip(post->showShadowDebug_, "Shadow Debug", "CSM view", "OFF");
             break;
@@ -242,6 +244,87 @@ static void handle_key_down( SDL_KeyboardEvent* keysym ) {
     }
 }
 
+// Hands one event to the only consumer its type has; every route ends in a return and unknown types are ignored.
+// process_events has already served the display watch and ImGui, and dropped input that came while the window was unfocused.
+static void route_event(const SDL_Event& event)
+{
+    switch (const Uint32 kind = event.type) {
+        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP:
+            if (kind == SDL_EVENT_KEY_DOWN)
+                handle_key_down(&event.key);   // developer keys come first; the game reads the key as well
+            return input::handleKeyEvent(&event);
+        case SDL_EVENT_MOUSE_MOTION:
+            return input::handleMouseMotion(&event);
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            return input::handleMouseButton(&event);
+        case SDL_EVENT_MOUSE_WHEEL:
+            return input::handleMouseWheel(&event);
+        case SDL_EVENT_GAMEPAD_ADDED:
+        case SDL_EVENT_GAMEPAD_REMOVED:
+            return gos::gamepad::handleEvent(event);
+        case SDL_EVENT_QUIT:   // WM_CLOSE / Alt+F4; the editor may refuse, so the event loop goes on
+            return request_window_close("sdl_quit");
+        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: {
+            float w = static_cast<float>(event.window.data1);
+            float h = static_cast<float>(event.window.data2);
+
+            // FREE-RESIZE-1: refresh the physical drawable size — every
+            // per-frame consumer (postprocess FBO resize in draw_screen,
+            // UI canvas box, mouse normalize, camera aspect) keys off
+            // Environment.drawableWidth/Height, so updating them + the
+            // ImGui display size is the whole live-resize story. The
+            // logical 800x600 canvas (Environment.screenWidth) stays
+            // untouched by design.
+            {
+                extern SDL_Window* g_sdl_window;
+                if (g_sdl_window) {
+                    SDL_GetWindowSizeInPixels(g_sdl_window,
+                        &Environment.drawableWidth, &Environment.drawableHeight);
+#ifdef MC2_IMGUI
+                    GuiRuntime::NotifyResize(
+                        Environment.drawableWidth, Environment.drawableHeight,
+                        Environment.screenWidth, Environment.screenHeight);
+#endif
+                }
+            }
+            graphics::refresh_mouse_grab();
+            graphics::apply_os_cursor_policy("resize", !g_focus_lost);
+            MC2_LOG(Core, Debug, "resize event: w: {:f} h:{:f}", w, h);
+            return;
+        }
+        case SDL_EVENT_WINDOW_MOVED:
+            graphics::refresh_mouse_grab();
+            return;
+        case SDL_EVENT_WINDOW_FOCUS_GAINED:
+            graphics::main_phase("focus_gained");
+            s_focusMeter.gained(SDL_GetTicks());
+            mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::FocusGained);
+            graphics::window_checkpoint("focus_gained_before");
+            graphics::window_checkpoint("focus_gained_after", true);
+            graphics::apply_pending_fullscreen(graphics::getSDLWindow());
+            graphics::set_mouse_grab(true);
+            graphics::apply_os_cursor_policy("focus_gained", true);
+            g_focus_lost = false;
+            input::setInputFocus(true);
+            return;
+        case SDL_EVENT_WINDOW_MOUSE_ENTER:
+            graphics::apply_os_cursor_policy("enter", !g_focus_lost);
+            return;
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+            graphics::main_phase("focus_lost");
+            s_focusMeter.lost(SDL_GetTicks());
+            mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::FocusLost);
+            graphics::window_checkpoint("focus_lost");
+            // Release grab so Alt-Tab and other windows behave cleanly.
+            graphics::set_mouse_grab(false);
+            graphics::apply_os_cursor_policy("focus_lost", false);
+            g_focus_lost = true;
+            input::setInputFocus(false);
+            return;
+    }
+}
 
 void process_events( void ) {
 
@@ -250,8 +333,7 @@ void process_events( void ) {
 #if defined(MC2_VULKAN)
     mc2::platform::WatchDisplayChanges(mc2vk::notifyDisplayChanged);
 #endif
-    SDL_Event event;
-    while (SDL_PollEvent(&event)) {
+    for (SDL_Event event; SDL_PollEvent(&event);) {
 #ifdef MC2_VULKAN
         // Observe display notifications before the unfocused-input filter.
         const bool displayChange = (event.type >= SDL_EVENT_DISPLAY_FIRST && event.type <= SDL_EVENT_DISPLAY_LAST) ||
@@ -266,8 +348,8 @@ void process_events( void ) {
         }
 #endif
         // While unfocused, drop input events but let window events through
-        // so FOCUS_GAINED can propagate to the switch below and clear the
-        // flag. The prior form compared event.type against a subevent value
+        // so FOCUS_GAINED can reach route_event and clear the flag.
+        // The prior form compared event.type against a subevent value
         // (SDL_EVENT_WINDOW_FOCUS_GAINED, always .window.event never .type),
         // which could never match and would have jammed this loop if the
         // FOCUS_LOST handler had ever actually fired.
@@ -276,88 +358,7 @@ void process_events( void ) {
             continue;
         }
 
-        switch( event.type ) {
-        case SDL_EVENT_KEY_DOWN:
-            handle_key_down( &event.key );
-            // fallthrough
-        case SDL_EVENT_KEY_UP:
-            input::handleKeyEvent(&event);
-            break;
-        case SDL_EVENT_QUIT:
-            request_window_close("sdl_quit");   // WM_CLOSE / Alt+F4
-            break;
-            case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: {
-                float w = static_cast<float>(event.window.data1);
-                float h = static_cast<float>(event.window.data2);
-
-                // FREE-RESIZE-1: refresh the physical drawable size — every
-                // per-frame consumer (postprocess FBO resize in draw_screen,
-                // UI canvas box, mouse normalize, camera aspect) keys off
-                // Environment.drawableWidth/Height, so updating them + the
-                // ImGui display size is the whole live-resize story. The
-                // logical 800x600 canvas (Environment.screenWidth) stays
-                // untouched by design.
-                {
-                    extern SDL_Window* g_sdl_window;
-                    if (g_sdl_window) {
-                        SDL_GetWindowSizeInPixels(g_sdl_window,
-                            &Environment.drawableWidth, &Environment.drawableHeight);
-#ifdef MC2_IMGUI
-                        GuiRuntime::NotifyResize(
-                            Environment.drawableWidth, Environment.drawableHeight,
-                            Environment.screenWidth, Environment.screenHeight);
-#endif
-                    }
-                }
-                graphics::refresh_mouse_grab();
-                graphics::apply_os_cursor_policy("resize", !g_focus_lost);
-                MC2_LOG(Core, Debug, "resize event: w: {:f} h:{:f}", w, h);
-                break;
-            }
-            case SDL_EVENT_WINDOW_MOVED:
-                graphics::refresh_mouse_grab();
-                break;
-            case SDL_EVENT_WINDOW_FOCUS_GAINED:
-                graphics::main_phase("focus_gained");
-                s_focusMeter.gained(SDL_GetTicks());
-                mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::FocusGained);
-                graphics::window_checkpoint("focus_gained_before");
-                graphics::window_checkpoint("focus_gained_after", true);
-                graphics::apply_pending_fullscreen(graphics::getSDLWindow());
-                graphics::set_mouse_grab(true);
-                graphics::apply_os_cursor_policy("focus_gained", true);
-                g_focus_lost = false;
-                input::setInputFocus(true);
-                break;
-            case SDL_EVENT_WINDOW_MOUSE_ENTER:
-                graphics::apply_os_cursor_policy("enter", !g_focus_lost);
-                break;
-            case SDL_EVENT_WINDOW_FOCUS_LOST:
-                graphics::main_phase("focus_lost");
-                s_focusMeter.lost(SDL_GetTicks());
-                mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::FocusLost);
-                graphics::window_checkpoint("focus_lost");
-                // Release grab so Alt-Tab and other windows behave cleanly.
-                graphics::set_mouse_grab(false);
-                graphics::apply_os_cursor_policy("focus_lost", false);
-                g_focus_lost = true;
-                input::setInputFocus(false);
-                break;
-        case SDL_EVENT_MOUSE_MOTION:
-            input::handleMouseMotion(&event); 
-            break;
-        case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        case SDL_EVENT_MOUSE_BUTTON_UP:
-            input::handleMouseButton(&event);
-            break;
-        case SDL_EVENT_MOUSE_WHEEL:
-            input::handleMouseWheel(&event);
-            break;
-        case SDL_EVENT_GAMEPAD_ADDED:
-        case SDL_EVENT_GAMEPAD_REMOVED:
-            gos::gamepad::handleEvent(event);
-            break;
-        }
+        route_event(event);
     }
 
     if (const auto reason = game_editor::takeConfirmedWindowClose(); !reason.empty())
@@ -460,7 +461,8 @@ static void mc2resFrameAudit(int viewport_w, int viewport_h)
     }
 }
 
-static void draw_screen( void )
+// Draws one complete frame, up to but not including the present. Never runs with --headless.
+static void draw_screen()
 {
     g_disable_quads = false;   // quads are drawn again each frame
 
@@ -1019,8 +1021,8 @@ int gameos_main(int argc, char** argv)
     graphics::RenderWindowHandle win = headless ? graphics::RenderWindowHandle{} : graphics::create_window(kReleaseName, w, h,
         Environment.fullScreen == 0);
     g_loadingWindow = win;
-    if(!win && !headless)
-        return 1;
+    if (!headless && !win)
+        return 1;   // create_window has already written the reason, and nothing exists yet that needs undoing
 
     // [HUD-RES-CLAMP v1] (IN-MISSION-DETACH-1 restore): the WINDOW above is
     // created at the real options.cfg resolution (crisp ImGui/defs UI wants a
@@ -1116,7 +1118,7 @@ int gameos_main(int argc, char** argv)
 #endif
     bool presentJoinPending = false;
     crashbundle_session_open();   // closed below with EXIT_REASON; left open, the next launch records an unclean exit
-    while( !g_exit ) {
+    while (!g_exit) {   // tested between frames only: a frame that asks for the exit is still drawn and presented
         ZoneScopedN("Frame");
         mc2::battlebench::beginFrame();
         const auto benchFrameStart = mc2::battlebench::output ? mc2::battlebench::Clock::now() : mc2::battlebench::Clock::time_point{};

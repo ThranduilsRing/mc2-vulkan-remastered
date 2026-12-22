@@ -57,6 +57,8 @@ def test_outputs_have_the_documented_layout(exe, font, tmp_path):
         if valid:
             assert u == (n % 32) * advance and v == (n // 32) * skip
             assert adv <= advance
+        else:
+            assert (minx, maxx, miny, maxy, adv, u, v) == (0,) * 7
     text = result.stdout.decode(errors="replace").replace("\r\n", "\n")
     assert text.startswith("The font max height is: ")
     assert "size:16\n" in text
@@ -67,12 +69,31 @@ def test_argument_errors(exe, tmp_path):
     usage = run(exe, [], tmp_path)
     assert usage.returncode == 1 and b"<font_name.ttf> <size> <out_font_name>" in usage.stdout
     assert run(exe, ["a.ttf", "8"], tmp_path).returncode == 1
-    for bad in ("0", "-3", "100", "abc"):
+    for bad, number in (("0", 0), ("-3", -3), ("100", 100), ("abc", 0)):
         r = run(exe, [str(FONTS / "DroidSans.ttf"), bad, "f"], tmp_path)
-        assert r.returncode == 1 and b"Invalid font size" in r.stdout
+        assert r.returncode == 1 and r.stdout.strip() == b"Invalid font size: %d" % number
         assert not (tmp_path / "f.glyph").exists()
     missing = run(exe, [str(tmp_path / "nope.ttf"), "12", "f"], tmp_path)
     assert missing.returncode == 1 and b"TTF_OpenFont:" in missing.stdout
+
+
+@pytest.mark.parametrize("exe", exes(), ids=lambda p: p.parent.name)
+def test_text_after_the_size_and_extra_arguments_are_ignored(exe, tmp_path):
+    font = str(FONTS / "DroidSans.ttf")
+    for args in ([font, "16", "plain"], [font, "16abc", "suffix"], [font, "16", "extra", "more"]):
+        assert run(exe, args, tmp_path).returncode == 0
+    for ext in (".glyph", ".bmp"):
+        plain = (tmp_path / ("plain" + ext)).read_bytes()
+        assert (tmp_path / ("suffix" + ext)).read_bytes() == plain
+        assert (tmp_path / ("extra" + ext)).read_bytes() == plain
+    assert not (tmp_path / "more.glyph").exists()
+
+
+@pytest.mark.parametrize("exe", exes(), ids=lambda p: p.parent.name)
+def test_unwritable_output_is_reported_but_is_no_failure(exe, tmp_path):
+    r = run(exe, [str(FONTS / "DroidSans.ttf"), "16", "nodir/f"], tmp_path)
+    assert r.returncode == 0 and b"fopen: " in r.stdout
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_outputs_match_baseline(tmp_path):

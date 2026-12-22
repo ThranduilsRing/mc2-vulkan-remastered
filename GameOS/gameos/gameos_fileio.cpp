@@ -4,7 +4,6 @@
 #include "fileio.hpp"
 #include "Platform/DataPath.hpp"
 #include "mc2_czstring.h"
-#include "platform_io.h"
 #include "mc2fmt.h"
 
 #include <cerrno>
@@ -40,7 +39,7 @@ FILE* asStdio(void* handle) {
 
 // Entry points the port never implemented all fail the same way.
 void notImplemented() {
-    STOP(("gos function not implemented"));
+    STOP(("This GameOS file function is not supported"));
 }
 
 } // namespace
@@ -105,16 +104,6 @@ DWORD __stdcall gos_ReadFile(HGOSFILE h, void* dest, DWORD count) {
 
 DWORD __stdcall gos_WriteFile(HGOSFILE h, const void* src, DWORD count) {
     return h->Write(src, count);
-}
-
-DWORD __stdcall gos_FileSize(mc2::czstring name) {
-    std::error_code failure;
-    const std::uintmax_t length = std::filesystem::file_size(name, failure);
-    if (failure) {
-        STOP(("gos_FileSize failed"));
-        return 0;
-    }
-    return static_cast<DWORD>(length);
 }
 
 bool __stdcall gos_FileExists(mc2::czstring name) {

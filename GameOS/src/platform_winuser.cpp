@@ -1,11 +1,6 @@
 #if !defined(PLATFORM_WINDOWS)
 #include "platform_windows.h"
-
-#include "mc2fmt.h"
-
 #include <cctype>
-#include <cstdio>
-#include <cwchar>
 #include <cwctype>
 
 int GetSystemMetrics(int)
@@ -15,18 +10,6 @@ int GetSystemMetrics(int)
 
 SHORT GetAsyncKeyState(int)
 {
-    return 0;
-}
-
-int MessageBoxA(HWND, LPCSTR title, LPCSTR message, UINT)
-{
-    mc2::fmt::print_out("MSGBOX: {} : {}\n", mc2::fmt::safe(title), mc2::fmt::safe(message));
-    return 0;
-}
-
-int MessageBoxW(HWND, LPCWSTR title, LPCWSTR message, UINT)
-{
-    std::wprintf(L"MSGBOX: %ls : %ls\n", title ? title : L"", message ? message : L"");
     return 0;
 }
 

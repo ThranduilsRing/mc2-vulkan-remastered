@@ -1,5 +1,4 @@
-#ifndef PLATFORM_WINDOWS
-
+#if !defined(PLATFORM_WINDOWS)  // before the includes: Windows has no <unistd.h>
 #include "platform_io.h"
 #include "Platform/DataPath.hpp"
 

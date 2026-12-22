@@ -48,7 +48,6 @@ static __inline__ unsigned long long rdtsc(void)
 #else  // PLATFORM_WINDOWS
 #include <memory.h>  // memcmp
 #include "../../Platform/win32/NativeSdk.hpp"
-
 #if defined(_WIN64)
 static inline unsigned long long rdtsc(void) { return __rdtsc(); }
 #else  // !_WIN64
@@ -125,13 +124,6 @@ static inline unsigned long long rdtsc()
 #else
 #define SPEW(x)		((void)0)
 #endif
-
-
-// Element count of a true array; passing a pointer fails to compile.
-template <typename T, size_t N>
-char (&COUNTOF_REQUIRES_ARRAY_ARGUMENT(T (&)[N]))[N];
-#define COUNTOF(x) sizeof(COUNTOF_REQUIRES_ARRAY_ARGUMENT(x))
-
 
 void* operator new(size_t size);
 #if defined(PLATFORM_WINDOWS)
@@ -2602,7 +2594,7 @@ struct gosVERTEX_FORMAT_RECORD
     int offset;                  // byte offset inside a vertex
     gosVERTEX_ATTRIB_TYPE type;  // component type
 };  // gosVERTEX_FORMAT_RECORD
-
+// Buffers, and the vertex declarations that describe their layout.
 HGOSBUFFER __stdcall gos_CreateBuffer(gosBUFFER_TYPE type, gosBUFFER_USAGE usage, int elementSize, uint32_t count, void* initialData);
 void __stdcall gos_DestroyBuffer(HGOSBUFFER handle);
 HGOSVERTEXDECLARATION __stdcall gos_CreateVertexDeclaration(std::span<gosVERTEX_FORMAT_RECORD> records);

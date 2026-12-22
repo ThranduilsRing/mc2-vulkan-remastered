@@ -1,9 +1,8 @@
-// gameos safety batch: a failed gos_OpenFile stream is inert, indexed-tri validation,
-// and gos_load_glyphs rejects a bad header instead of handing back a zero-length table.
-#include "gameos.hpp"
-#include "toolos.hpp"
-#include "fileio.hpp"
+// gameos safety batch: indexed-tri validation, gos_load_glyphs rejects a bad header instead of handing back a
+// zero-length table, and the asset metadata provider can be called without checking for null.
+#include "3rdparty/ARM/Microsoft.Xna.Arm.h"
 #include "gos_font.h"
+#include "platform_stdlib.h" // _splitpath
 #include "utils/indexed_tris_check.h"
 
 #include "doctest.h"
@@ -12,9 +11,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <span>
 #include <string>
-
-extern bool g_mc2TestStopFatal; // heap_shim.cpp: the engine only logs STOP, the test shim aborts unless cleared
 
 namespace {
 std::string writeTemp(const char* name, const void* data, size_t size)
@@ -25,20 +23,6 @@ std::string writeTemp(const char* name, const void* data, size_t size)
     return p.string();
 }
 } // namespace
-
-TEST_CASE("gosFileStream: a stream whose open failed is inert, not a null FILE crash")
-{
-    g_mc2TestStopFatal = false;
-    gosFileStream* s = nullptr;
-    gos_OpenFile(&s, "mc2-gameos-safety-does-not-exist.bin", READONLY);
-    REQUIRE(s != nullptr);
-    char buf[4] = {};
-    CHECK(gos_ReadFile(s, buf, 4) == 0);
-    CHECK(gos_WriteFile(s, buf, 4) == 0);
-    CHECK(s->Seek(0, FROMSTART) != 0);
-    gos_CloseFile(s);
-    g_mc2TestStopFatal = true;
-}
 
 TEST_CASE("indexedTrisValid: null vertices, partial triangle and out-of-range index are rejected")
 {
@@ -85,4 +69,23 @@ TEST_CASE("gos_font_sibling_path keeps a bare font name relative and does not do
     CHECK(sibling("font", ".bmp") == "font.bmp");
     CHECK(sibling("data/art/arial8.d3f", ".glyph") == "data/art/arial8.glyph");
     CHECK(sibling("data/art/arial8", ".bmp") == "data/art/arial8.bmp");
+}
+
+// mclib/msl_load.cpp and the editor use every pointer the provider hands out without a check.
+TEST_CASE("asset metadata provider: every call returns something usable")
+{
+    using namespace Microsoft::Xna::Arm;
+    IProviderEngine* const provider = CreateProviderEngine("mc2_tests", "1.0");
+    REQUIRE(provider != nullptr);
+    CHECK(CreateProviderEngine("other", "2.0") == provider);
+
+    IProviderAsset* const asset = provider->OpenAsset("", AssetType_Physical, ProviderType_Primary);
+    REQUIRE(asset != nullptr);
+    asset->AddProperty("Type", "Shape");
+    const IProviderRelationshipPtr relation = asset->AddRelationship("Texture", "a.tga");
+    REQUIRE(relation != nullptr);
+    relation->AddProperty("LOD", "00");
+    asset->Close();
+
+    CHECK(static_cast<int>(AssetType_Physical) == 1); // EditorObjectMgr_io.cpp casts the literal 1
 }

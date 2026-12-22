@@ -49,7 +49,6 @@ Objective.cpp			: Implementation of the Objective component.
 
 #include "../res/resource.h"
 
-#include "platform_tchar.h"
 #include<assert.h>
 #include "mc2fmt.h"
 #include "objective_text.h"

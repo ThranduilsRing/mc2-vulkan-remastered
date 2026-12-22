@@ -34,6 +34,9 @@
 #include "msl_node_walk.h"  // the keyed hierarchy evaluation state each record carries
 #include "../RenderCore/gpu_abi/GpuObjectLights.h"  // single-source per-object light record
 
+// Set by unattended tools: Debug builds then skip the PAUSE dialogs about bad mesh data. Defined in tgl.cpp.
+extern bool silentMode;
+
 //-------------------------------------------------------------------------------
 // Structs used by layer.
 //

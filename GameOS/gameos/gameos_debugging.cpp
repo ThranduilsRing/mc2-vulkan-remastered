@@ -9,12 +9,13 @@
 
 namespace {
 
-// Whether STOP / PAUSE / ErrorHandler ask the caller to break into the debugger.
-#ifdef _DEBUG
-constexpr int kBreakIntoDebugger = 1;
+// Whether STOP / PAUSE / ErrorHandler ask the caller to break into the debugger: yes in a Debug build, never elsewhere.
+constexpr int kBreakIntoDebugger =
+#if defined(_DEBUG)
+    1;
 #else
-constexpr int kBreakIntoDebugger = 0;
-#endif
+    0;
+#endif  // _DEBUG
 
 constexpr size_t kLineCapacity = 1024;
 
