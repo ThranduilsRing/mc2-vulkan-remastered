@@ -709,6 +709,8 @@ TEST_CASE("S28 a running company's header shows its saved order, after a save an
     REQUIRE(data.startNewCampaign(std::string(cr::carverCampaign).c_str()));
     REQUIRE(startCompany(data, cr::Order::random, "Order Company").empty());
     CHECK(cr::previewLines()[1] == cr::previewDescription(cr::Order::random));
+    if (const char* keep = std::getenv("MC2_CAREER_COPY_SAVE"))   // proof hook: the between-missions save the real-start proof (MC2_BOOT_LOAD_SAVE) loads
+        std::filesystem::copy_file(saveFile(data), keep, std::filesystem::copy_options::overwrite_existing);
     quitAndLoad(data);
     REQUIRE(data.career.order == cr::Order::random);
     CHECK(cr::previewLines()[1] == cr::previewDescription(cr::Order::random));
