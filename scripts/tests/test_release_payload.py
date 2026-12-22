@@ -136,9 +136,11 @@ def test_base_only_cli_uses_release_sums_and_skips_campaigns(tmp_path, monkeypat
     (tmp_path / "SHA256SUMS.txt").write_text(
         f"{release.sha256_file(base)} *{base.name}\n{'0' * 64} *mc2-campaigns-pt2.zip\n"
     )
-    monkeypatch.setattr(release, "verify_tree", lambda root, engine_build=None: [])
+    builds = []
+    monkeypatch.setattr(release, "verify_tree", lambda root, engine_build=None: builds.append(engine_build) or [])
     monkeypatch.setattr(sys, "argv", ["verifier", "--base-only", "--no-smoke", "--zip-dir", str(tmp_path)])
     release.main()
+    assert builds == [None]   # no build tree is assumed: the farm's release-proof copy has none
     assert (tmp_path / release.MANIFEST_NAME).is_file()
     with base.open("ab") as stream:
         stream.write(b"tampered")

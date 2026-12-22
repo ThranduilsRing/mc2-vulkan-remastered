@@ -18,7 +18,7 @@ Usage:
   py -3 scripts/test_release_zip_install.py --no-smoke          # tree verify only
   py -3 scripts/test_release_zip_install.py --keep-install      # don't delete temp dir
   py -3 scripts/test_release_zip_install.py --duration 30
-  py -3 scripts/test_release_zip_install.py --engine-build DIR  # the build whose mc2res_64.dll must ship (default build64-ninja)
+  py -3 scripts/test_release_zip_install.py --engine-build DIR  # also: the shipped mc2res_64.dll must equal this build's (the cut prints it)
 
 Exit codes:
   0  all checks pass (smoke pass or --no-smoke)
@@ -926,8 +926,9 @@ def main() -> None:
         default=None,
         help="Directory to write release_install_manifest.csv (default: --zip-dir)",
     )
-    ap.add_argument("--engine-build", type=Path, default=REPO_ROOT / "build64-ninja",
-                    help="this build's directory: the shipped mc2res_64.dll must equal its copy (default: build64-ninja; none skips the compare)")
+    # Opt-in: a gate run from a copy without a build tree (the farm's release-proof harness) has no build DLL to compare with.
+    ap.add_argument("--engine-build", type=Path, default=None,
+                    help="the build the zips were cut from: the shipped mc2res_64.dll must equal its copy (build_release.sh prints this)")
     args = ap.parse_args()
     if not 0 <= args.duration <= 30:
         ap.error("--duration must be between 0 and 30 for lite smoke")
