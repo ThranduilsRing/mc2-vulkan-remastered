@@ -241,7 +241,8 @@ void execObjectCreate (void) {
 	
 	long result = 0;
 
-	GameObjectPtr object = getObject(objectId);
+	// getObject skips units that do not exist yet; objectCreate is the one caller that wants exactly those.
+	GameObjectPtr object = ObjectManager->findWaitingByPartId(objectId);
 	if (object && !object->getExists()) {
 		object->setExists(true);
 		for (long i = 0; i < Team::numTeams; i++)
