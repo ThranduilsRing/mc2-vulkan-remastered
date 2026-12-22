@@ -233,6 +233,105 @@ def test_a_linked_folder_below_plans_stops_the_deletes(tmp_path, monkeypatch, ca
     assert_blocked(monkeypatch, capsys, root, ops, str(link))
 
 
+@pytest.fixture
+def unclassifiable(monkeypatch):
+    """unclassifiable(path): the type of that entry cannot be read, as for a directory link into a folder that may not be opened. Its name is
+    still listed. DirEntry.is_dir then raises, and os.walk files the entry under the files and never calls its onerror."""
+    denied = set()
+    real_scandir = os.scandir
+
+    class Entry:
+        def __init__(self, entry):
+            self.name, self.path, self._entry = entry.name, entry.path, entry
+
+        def __getattr__(self, attribute):   # is_dir, is_file, stat, ...
+            if self.path in denied:
+                def deny(*a, **k):
+                    raise PermissionError(13, "denied", self.path)
+                return deny
+            return getattr(self._entry, attribute)
+
+    @contextmanager
+    def scandir(path="."):
+        with real_scandir(path) as listing:
+            yield (Entry(e) for e in list(listing))
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    for name in ("stat", "lstat"):
+        def look(path, *a, _real=getattr(os, name), **k):
+            if str(path) in denied:
+                raise PermissionError(13, "denied", str(path))
+            return _real(path, *a, **k)
+        monkeypatch.setattr(os, name, look)
+    return lambda path: denied.add(str(path))
+
+
+@pytest.mark.parametrize("where", ["plans/private", "plans/a/b/private", "Look-decisions/private", "Look-decisions", "STATUS-x.md"])
+def test_a_citation_entry_whose_type_cannot_be_read_stops_the_deletes(tmp_path, monkeypatch, capsys, unclassifiable, where):
+    root, ops = world(tmp_path)
+    entry = ops / where
+    mk(entry / "p.md", 10)
+    unclassifiable(entry)
+    assert_blocked(monkeypatch, capsys, root, ops, str(entry))
+
+
+@pytest.mark.parametrize("where", ["plans/linked", "plans/a/linked", "Look-decisions/linked", "Look-decisions"])
+def test_a_link_that_leads_nowhere_stops_the_deletes(tmp_path, monkeypatch, capsys, where):
+    root, ops = world(tmp_path)
+    link = ops / where
+    link.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        link.symlink_to(tmp_path / "gone", target_is_directory=True)
+    except OSError:
+        pytest.skip("this account may not make symlinks")
+    assert_blocked(monkeypatch, capsys, root, ops, str(link))
+
+
+def test_a_link_to_a_citation_file_is_read(tmp_path):
+    root, ops = world(tmp_path)
+    (tmp_path / "elsewhere.md").write_text("E:/mc2-live/proofs/old-lane/a.png")
+    try:
+        (ops / "plans/p.md").symlink_to(tmp_path / "elsewhere.md")
+    except OSError:
+        pytest.skip("this account may not make symlinks")
+    unreadable = []
+    assert "old-lane/a.png" in proof_gc.cited_paths(ops, unreadable) and unreadable == []
+
+
+@pytest.mark.parametrize("where", ["old-lane", "box/job1", "box"])
+def test_a_proof_unit_whose_type_cannot_be_read_stops_the_deletes(tmp_path, monkeypatch, capsys, unclassifiable, where):
+    root, ops = world(tmp_path)
+    unclassifiable(root / where)
+    assert_blocked(monkeypatch, capsys, root, ops, where.split("/")[-1])
+
+
+def test_an_entry_in_a_unit_whose_type_cannot_be_read_keeps_the_whole_unit(tmp_path, monkeypatch, capsys, unclassifiable):
+    root, ops = world(tmp_path)
+    mk(root / "old-lane/.final.part", 5000, 10)
+    mk(root / "old-lane/private/KEEP", 1, 10)
+    unclassifiable(root / "old-lane/private")
+    assert run_main(monkeypatch, root, ops, "--apply") == 0
+    assert "unreadable=1" in capsys.readouterr().out
+    assert all((root / "old-lane" / n).exists() for n in ("a.png", "b.tga", ".final.part"))
+    assert not (root / "box/job1/.final.part").exists()                                # the other units are swept
+
+
+def test_a_linked_proof_unit_is_never_followed(tmp_path):
+    """A link leads out of the proofs root, where nothing may be deleted."""
+    root, ops = world(tmp_path)
+    mk(tmp_path / "elsewhere/a.png", 100, 20)
+    links = [root / "linked-lane", root / "box/linked-job", root / "old-lane/linked"]
+    for link in links:
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(str(tmp_path / "elsewhere"), str(link))
+        else:
+            link.symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    proof_gc.sweep(root, ops, days=-1e9, apply=True, now=NOW)     # every file counts as old, also the new links
+    assert (tmp_path / "elsewhere/a.png").exists() and all(os.path.lexists(link) for link in links)
+    assert not (root / "old-lane/a.png").exists()
+
+
 def test_citations_in_a_look_decision_folder_and_in_nested_plans_count(tmp_path):
     root, ops = world(tmp_path)
     mk(root / "nested-lane/a.png", 10, 20)

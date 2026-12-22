@@ -11,7 +11,8 @@ Kept, always: logs, md/tsv/json/txt/csv, ack files, sheet/contact/montage images
 and any unit cited by an owner-facing artifact (owner-directives.md, plans/**, STATUS*.md, Look-decision notes under the ops dir).
 A "unit" is a top-level dir of the proofs root; the containers box/ and pc-run/ are walked one level down.
 Never touched: A:/mc2-cook-cache, installs, anything outside the proofs root.
-When a citation file or folder cannot be read (or the ledger is missing or empty), --apply deletes nothing, names it and exits 2.
+When a citation file, a folder or the type of an entry cannot be read (or the ledger is missing or empty), --apply deletes nothing, names it
+and exits 2.
 
 proof_gc_launch(state_dir) is the claudewatch hook: at most once per 24 h (lease file proof-gc.until, written first) it starts a detached
 `proof_gc.py --log <state>/proof-gc.log --apply --symbols` (sweep, then `symstore prune --days 7` and pack); the ~20 min scan never runs
@@ -21,6 +22,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import stat
 import sys
 import time
 from fnmatch import fnmatch
@@ -43,32 +45,70 @@ def _norm(rel: str) -> str:
     return rel.replace("\\", "/").strip("/").rstrip(".:*").lower()
 
 
-def _is_link(path: str) -> bool:
-    return os.path.islink(path) or os.path.isjunction(path)
+def _is_link(st: os.stat_result) -> bool:
+    """A symlink, or a Windows junction (any reparse point whose tag says that it stands for another path)."""
+    return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_reparse_tag", 0) & 0x20000000)
+
+
+def entries(folder, unreadable: list, wanted=lambda name: True):
+    """Yield (path, name, lstat, kind) for each entry of `folder` whose name is `wanted`; kind is "dir", "file" or "link".
+    The ONE place that lists and classifies. os.walk, Path.glob, DirEntry.is_dir and os.path.isdir call an entry that they may not look at
+    a file or absent, without a word; here a folder that cannot be listed and an entry that is none of the three go to `unreadable`."""
+    try:
+        with os.scandir(folder) as listing:
+            names = sorted(e.name for e in listing if wanted(e.name))
+    except OSError:
+        unreadable.append(str(folder))
+        return
+    for name in names:
+        path = os.path.join(folder, name)
+        try:
+            st = os.lstat(path)
+        except OSError:
+            unreadable.append(path)
+            continue
+        if _is_link(st):
+            yield path, name, st, "link"
+        elif stat.S_ISDIR(st.st_mode):
+            yield path, name, st, "dir"
+        elif stat.S_ISREG(st.st_mode):
+            yield path, name, st, "file"
+        else:
+            unreadable.append(path)
 
 
 def cited_paths(ops_dir: str | os.PathLike = OPS_DIR, unreadable: list | None = None) -> set[str]:
     """Proof paths (relative to the proofs root, lowercased) cited by owner-facing artifacts.
-    A ledger that is missing or empty, a missing plans/, and every citation file or folder that cannot be read go to `unreadable`:
-    the citations are then incomplete. (Path.glob and rglob hide a folder they cannot list, so the folders are listed here.)"""
+    A ledger that is missing or empty, a missing plans/, every citation file or folder that cannot be read, every entry below the citation
+    folders that cannot be classified (whatever its name) and every link that does not lead to a file go to `unreadable`: the citations
+    are then incomplete."""
     ops = Path(ops_dir)
     unreadable = [] if unreadable is None else unreadable
-    ledger = ops / "owner-directives.md"
-    files, folders = [ledger], [ops / "plans"]
-    try:
-        for entry in sorted(os.scandir(ops), key=lambda e: e.name):
-            if fnmatch(entry.name, "STATUS*.md") or fnmatch(entry.name, "*ook*ecision*"):
-                (folders if entry.is_dir() else files).append(Path(entry.path))
-    except OSError:
-        unreadable.append(ops)
-    for folder in folders:
-        for p, dirs, names in os.walk(folder, onerror=lambda e, folder=folder: unreadable.append(Path(e.filename or folder))):
-            files += [Path(p, n) for n in names if os.path.splitext(n)[1].lower() in CITE_EXT]
-            unreadable += [Path(p, d) for d in dirs if _is_link(os.path.join(p, d))]   # os.walk does not enter a linked folder
+    ledger = str(ops / "owner-directives.md")
+    files, folders = [ledger], [str(ops / "plans")]
+
+    def take(path, kind, citations):
+        if kind == "link":
+            try:
+                kind = "file" if stat.S_ISREG(os.stat(path).st_mode) else kind
+            except OSError:
+                pass
+        if kind == "dir":
+            folders.append(path)
+        elif kind == "link":
+            unreadable.append(path)   # a linked folder is not entered (it may lead anywhere, or round in a circle)
+        elif citations:
+            files.append(path)
+
+    for path, _name, _st, kind in entries(ops, unreadable, lambda name: fnmatch(name, "STATUS*.md") or fnmatch(name, "*ook*ecision*")):
+        take(path, kind, True)
+    for folder in folders:   # the list grows while it is read
+        for path, name, _st, kind in entries(folder, unreadable):
+            take(path, kind, os.path.splitext(name)[1].lower() in CITE_EXT)
     out: set[str] = set()
     for f in files:
         try:
-            text = f.read_text(encoding="utf-8", errors="replace")
+            text = Path(f).read_text(encoding="utf-8", errors="replace")
         except OSError:
             unreadable.append(f)
             continue
@@ -87,45 +127,37 @@ def _is_cited(unit_rel: str, cites: set[str]) -> bool:
 
 
 def units(root: Path, unreadable: list):
-    """Yield (relative path, absolute dir) for every proof unit; a root or container that cannot be listed is appended to `unreadable`."""
-    try:
-        entries = sorted(os.scandir(root), key=lambda e: e.name)
-    except OSError:
-        unreadable.append(root)
-        return
-    for e in entries:
-        if not e.is_dir(follow_symlinks=False):
+    """Yield (relative path, absolute dir) for every proof unit; what cannot be listed or classified is appended to `unreadable`.
+    A link is no unit: it leads out of the proofs root, where nothing may be deleted."""
+    for path, name, _st, kind in entries(root, unreadable):
+        if kind != "dir":
             continue
-        if e.name in CONTAINERS:
-            try:
-                for c in sorted(os.scandir(e.path), key=lambda x: x.name):
-                    if c.is_dir(follow_symlinks=False):
-                        yield f"{e.name}/{c.name}", Path(c.path)
-            except OSError:
-                unreadable.append(e.path)
+        if name in CONTAINERS:
+            for sub, sub_name, _sub_st, sub_kind in entries(path, unreadable):
+                if sub_kind == "dir":
+                    yield f"{name}/{sub_name}", Path(sub)
         else:
-            yield e.name, Path(e.path)
+            yield name, Path(path)
 
 
 def walk_files(d: Path, unreadable: list | None = None):
-    """Yield (path, name, lstat) below `d`; folders and files that cannot be read are appended to `unreadable`."""
+    """Yield (path, name, lstat) of the files and links below `d` (links are not entered); what cannot be listed or classified is appended
+    to `unreadable`."""
     unreadable = [] if unreadable is None else unreadable
-    for p, dirs, fs in os.walk(d, followlinks=False, onerror=lambda e: unreadable.append(e.filename)):
-        dirs[:] = [x for x in dirs if not _is_link(os.path.join(p, x))]
-        for n in fs:
-            fp = os.path.join(p, n)
-            try:
-                st = os.lstat(fp)
-            except OSError:
-                unreadable.append(fp)
-                continue
-            yield fp, n, st
+    folders = [str(d)]
+    for folder in folders:   # the list grows while it is read
+        for path, name, st, kind in entries(folder, unreadable):
+            if kind == "dir":
+                folders.append(path)
+            else:
+                yield path, name, st
 
 
 def sweep(root=PROOFS_ROOT, ops_dir=OPS_DIR, days: float = 7, apply: bool = False, now: float | None = None) -> dict:
     """Returns {'part': bytes, 'raw': bytes, 'kept_cited': n units, 'kept_marker': n, 'kept_young': n, 'files': n, 'deleted': [paths]}.
-    'unread' lists the citation files and folders that could not be read: with any, `apply` deletes nothing and the sweep only counts.
-    A unit with a folder or file that cannot be read keeps its raw files ('kept_unreadable'): it may hold a KEEP marker or a young file."""
+    'unread' lists the citation sources and the entries of the proofs root that could not be read or classified: with any, `apply` deletes
+    nothing and the sweep only counts. Nothing is deleted in a unit that holds such an entry ('kept_unreadable'): it may be a KEEP marker or
+    a young file. A link is never deleted and never followed."""
     now = time.time() if now is None else now
     root = Path(root)
     unread: list = []
@@ -148,19 +180,24 @@ def sweep(root=PROOFS_ROOT, ops_dir=OPS_DIR, days: float = 7, apply: bool = Fals
             return False
 
     unlisted: list = []
-    for rel, d in units(root, unlisted):
+    found = list(units(root, unlisted))   # the whole list before the first delete: an entry of the root that cannot be read stops them all
+    if unlisted:
+        apply = False
+        res["unread"] += [str(p) for p in unlisted]
+        res["errors"] += len(unlisted)
+    for rel, d in found:
         res["units"] += 1
         hidden: list = []
         files = list(walk_files(d, hidden))
-        # dead partial downloads (whether or not the unit is cited: a .part is never a proof)
-        for fp, n, st in files:
-            if n.startswith(".") and n.endswith(".part") and now - st.st_mtime > PART_MIN_AGE_S:
-                if remove(fp):
-                    res["part"] += st.st_size
-                    res["part_files"] += 1
         if hidden:
             res["kept_unreadable"] += 1
             continue
+        # dead partial downloads (whether or not the unit is cited: a .part is never a proof)
+        for fp, n, st in files:
+            if n.startswith(".") and n.endswith(".part") and now - st.st_mtime > PART_MIN_AGE_S and not _is_link(st):
+                if remove(fp):
+                    res["part"] += st.st_size
+                    res["part_files"] += 1
         if not files:
             continue
         newest = max(st.st_mtime for _, _, st in files)
@@ -177,11 +214,10 @@ def sweep(root=PROOFS_ROOT, ops_dir=OPS_DIR, days: float = 7, apply: bool = Fals
         for fp, n, st in files:
             if n.endswith(".part") and n.startswith("."):
                 continue  # counted above
-            if os.path.splitext(n)[1].lower() in RAW_EXT and not KEEP_NAME.search(n) and st.st_size > 0:
+            if os.path.splitext(n)[1].lower() in RAW_EXT and not KEEP_NAME.search(n) and st.st_size > 0 and not _is_link(st):
                 if remove(fp):
                     res["raw"] += st.st_size
                     res["raw_files"] += 1
-    res["errors"] += len(unlisted)
     return res
 
 

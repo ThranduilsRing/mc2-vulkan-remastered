@@ -8,7 +8,7 @@ sha256-checked against the manifest (a file that changed since the pack was buil
 sha256-verified after the copy. --dry-run lists every add and remove and changes nothing. --clone-from first makes <install> a
 hardlink clone of SRC (same drive; no extra space), so the source install stays untouched.
 """
-import argparse, hashlib, json, os, shutil, sys, tempfile
+import argparse, hashlib, json, os, shutil, stat, sys, tempfile
 from pathlib import Path
 
 def sha256(p):
@@ -42,19 +42,31 @@ def atomic_copy(src, dst, digest=None):
         pending.unlink(missing_ok=True)
 
 def clone(src, dst, superseded=None):
-    """Copy (or hardlink, same drive) src to dst, leaving out every file the packs supersede whose sha256 still matches the manifest."""
+    """Copy (or hardlink, same drive) src to dst, leaving out every file the packs supersede whose sha256 still matches the manifest.
+    A folder that cannot be listed, an entry that cannot be looked at and a linked folder raise: os.walk leaves them out without a word,
+    and the clone would then lack files."""
     superseded = superseded or {}
-    for dp, dn, fn in os.walk(src):
-        rel = Path(dp).relative_to(src)
+    folders = [Path()]
+    for rel in folders:   # the list grows while it is read
         (dst / rel).mkdir(parents=True, exist_ok=True)
-        for n in fn:
+        with os.scandir(src / rel) as listing:
+            names = sorted(e.name for e in listing)
+        for n in names:
+            f = src / rel / n
+            st = os.lstat(f)
+            linked = stat.S_ISLNK(st.st_mode) or getattr(st, 'st_reparse_tag', 0) & 0x20000000   # a symlink or a junction
+            if stat.S_ISDIR(st.st_mode) and not linked:
+                folders.append(rel / n)
+                continue
+            if not stat.S_ISREG(os.stat(f).st_mode if linked else st.st_mode):
+                raise ValueError(f'{f} is no file and no folder of its own (a linked folder?); it cannot be cloned')
             key = (rel / n).as_posix()
-            if key in superseded and sha256(Path(dp) / n) == superseded[key]:
+            if key in superseded and sha256(f) == superseded[key]:
                 continue
             try:
-                os.link(Path(dp) / n, dst / rel / n)
+                os.link(f, dst / rel / n)
             except OSError:
-                shutil.copy2(Path(dp) / n, dst / rel / n)
+                shutil.copy2(f, dst / rel / n)
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -104,22 +116,30 @@ def main(argv=None):
         for path in pending.values():
             path.unlink(missing_ok=True)
     added = {Path(rel) for rel, _ in adds}
-    removed = kept = missing = 0
+    removed = kept = missing = stuck = 0
     for rel, digest in man['remove'].items():
         if Path(rel) in added:
             continue   # an earlier pack at the place of a new one: replaced above, not to be removed
         f = install / rel
-        if not f.is_file():
-            missing += 1; continue
-        if sha256(f) != digest:
-            print(f'KEEP   {rel}  (changed since the pack was built)'); kept += 1; continue
-        f.unlink(); removed += 1
+        try:
+            if not stat.S_ISREG(os.stat(f).st_mode):
+                missing += 1; continue
+            if sha256(f) != digest:
+                print(f'KEEP   {rel}  (changed since the pack was built)'); kept += 1; continue
+            f.unlink(); removed += 1
+        except (FileNotFoundError, NotADirectoryError):
+            missing += 1
+        except OSError as exc:   # Path.is_file says False here too: the file would count as absent while it still overrides its pack
+            print(f'KEEP   {rel}  ({exc})'); stuck += 1
     # prune directories the removals emptied
     for dp, dn, fn in os.walk(install, topdown=False):
         if not dn and not fn and Path(dp) != install:
             try: os.rmdir(dp)
             except OSError: pass
     print(f'applied: {len(adds)} packs added, {removed} removed, {kept} kept (modified), {missing} already absent')
+    if stuck:
+        print(f'FAIL   {stuck} superseded files could not be read or removed; they still override the packs')
+        return 1
     return 0
 
 if __name__ == '__main__':
