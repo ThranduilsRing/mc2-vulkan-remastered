@@ -25,7 +25,7 @@ identifies the exact source commit. Do not infer a version from an old install.
 
 | Place | What it carries | Bump action |
 |---|---|---|
-| `cmake/GenerateBuildFingerprint.cmake` → `build64/generated/build_fingerprint.h` | git SHA + dirty flag, embedded in the exe and printed as the `[BUILD_FINGERPRINT v1]` startup banner | automatic — but **commit before building**; a `-dirty` fingerprint is unattributable and `scripts/deploy_payload.py` warns on it |
+| `cmake/gen_build_fingerprint.py` → `build64/generated/build_fingerprint.h` | git SHA + dirty flag, embedded in the exe and printed as the `[BUILD_FINGERPRINT v1]` startup banner | automatic — but **commit before building**; a `-dirty` fingerprint is unattributable and `scripts/deploy_payload.py` warns on it |
 | Release lane / deploy folder name (e.g. `<releases-dir>/mc2-win64-v0.1.1`) and the `DEPLOY` env consumed by `scripts/build_release.sh` | the human-facing version string | create a new lane per release; point `DEPLOY` at it |
 | `CMakeLists.txt` project VERSION + GitHub Release tag/name | what users see | bump the project VERSION; tag `v<version>` |
 

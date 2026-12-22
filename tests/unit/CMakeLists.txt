@@ -40,8 +40,8 @@ get_filename_component(MC2_WORKTREE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABS
 string(SHA256 MC2_UNIT_SOURCE_ID "${MC2_WORKTREE_ROOT}")
 add_compile_definitions(MC2_UNIT_SOURCE_ID="${MC2_UNIT_SOURCE_ID}")
 add_custom_target(mc2_unit_sim_identity
-    COMMAND ${CMAKE_COMMAND} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/generated/build_fingerprint.h
-        -DSRC_DIR=${MC2_WORKTREE_ROOT} -P ${MC2_WORKTREE_ROOT}/cmake/GenerateBuildFingerprint.cmake
+    COMMAND "${Python3_EXECUTABLE}" "${MC2_WORKTREE_ROOT}/cmake/gen_build_fingerprint.py"
+        --out "${CMAKE_CURRENT_BINARY_DIR}/generated/build_fingerprint.h" --src "${MC2_WORKTREE_ROOT}"
     BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/generated/sim_code_identity.h)
 include_directories(${CMAKE_CURRENT_BINARY_DIR}/generated)
 

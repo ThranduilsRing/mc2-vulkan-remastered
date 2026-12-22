@@ -192,7 +192,7 @@ def ninja_objects_targets(tree: str, targets, jobs: int):
     for i in range(0, len(targets), 25):
         inner = subprocess.list2cmdline([cn.NINJA, "-C", tree, f"-j{jobs}", "-k", "0"] + targets[i:i + 25])
         # Freeze the build-fingerprint header: the edit makes the tree dirty, which would otherwise change the dirty flag compiled
-        # into every TU that embeds it (see cmake/GenerateBuildFingerprint.cmake).
+        # into every TU that embeds it (see cmake/gen_build_fingerprint.py).
         r = subprocess.run(f'call "{cn.VCVARS}" >nul && {inner}', shell=True, capture_output=True, text=True, errors="replace",
                            env={**os.environ, "MC2_FINGERPRINT_FREEZE": "1"},
                            **console_child.child_kwargs(redirected=True))

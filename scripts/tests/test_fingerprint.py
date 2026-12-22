@@ -12,7 +12,6 @@ from __future__ import annotations
 import sys
 import hashlib
 import re
-import shutil
 import subprocess
 from io import BytesIO
 from pathlib import Path
@@ -27,7 +26,6 @@ from scripts import console_child
 from scripts.smoke_lib.fingerprint import (parse_fingerprint, check_fingerprint,
                                           resolve_reference, describe_reference)
 
-CMAKE = shutil.which("cmake") or "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"
 
 BANNER = ("[BUILD_FINGERPRINT v1] sha=0123456789ab dirty=0 "
           "branch=claude/sp-deploy-fingerprint-1 built=2026-06-11T12:00:00 "
@@ -343,8 +341,8 @@ def test_generated_identity_commit_dirty_and_noop(tmp_path):
     cpp = tmp_path / "build_fingerprint.cpp"
 
     def generate():
-        _identity_run(CMAKE, f"-DOUT={out.as_posix()}", f"-DCPP_OUT={cpp.as_posix()}",
-            f"-DSRC_DIR={src.as_posix()}", "-P", str(ROOT / "cmake/GenerateBuildFingerprint.cmake"))
+        _identity_run(sys.executable, str(ROOT / "cmake/gen_build_fingerprint.py"), "--out", out.as_posix(), "--cpp-out", cpp.as_posix(),
+                      "--src", src.as_posix())
         return cpp.read_text()
 
     clean = generate()

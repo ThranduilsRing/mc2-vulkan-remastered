@@ -76,10 +76,8 @@ def test_repo_pins_cover_the_shipped_sidecars():
 
 
 def test_sim_code_identity_ignores_renderer_but_tracks_gate_axis_and_assimp(tmp_path):
-    import shutil
     import subprocess
 
-    cmake = shutil.which("cmake") or str(Path("C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"))
     root = tmp_path / "src"
     inputs = {
         # sim_render.cpp sits inside the legacy simulation segment and terrain_render.cpp matches the mclib allowlist
@@ -108,9 +106,8 @@ def test_sim_code_identity_ignores_renderer_but_tracks_gate_axis_and_assimp(tmp_
 
     def identity():
         from scripts import console_child
-        # background-launch: allow CMake script-only fingerprint fixture; no game or console window.
-        subprocess.run([cmake, f"-DOUT={out}", f"-DSRC_DIR={root}", "-P",
-                        str(ROOT / "cmake/GenerateBuildFingerprint.cmake")], check=True, capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
+        subprocess.run([sys.executable, str(ROOT / "cmake/gen_build_fingerprint.py"), "--out", str(out), "--src", str(root)], check=True,
+                       capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
         return (out.parent / "sim_code_identity.h").read_text()
 
     first = identity()
@@ -128,21 +125,17 @@ def test_sim_code_identity_ignores_renderer_but_tracks_gate_axis_and_assimp(tmp_
 
 
 def test_sim_code_identity_fails_when_the_simulation_range_markers_are_gone(tmp_path):
-    import shutil
     import subprocess
     from scripts import console_child
 
-    cmake = shutil.which("cmake") or str(Path("C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"))
     root = tmp_path / "src"
     (root / "scripts").mkdir(parents=True)
     (root / "mclib").mkdir()
     (root / "CMakeLists.txt").write_text('"code/artlry.cpp"\n')  # weather.cpp renamed away
     (root / "mclib/CMakeLists.txt").write_text("")
     (root / "scripts/sim_include_scope.json").write_text('{"translation_units": []}')
-    # background-launch: allow CMake script-only fingerprint fixture; no game or console window.
-    result = subprocess.run([cmake, f"-DOUT={tmp_path / 'out' / 'fingerprint.h'}", f"-DSRC_DIR={root}", "-P",
-                             str(ROOT / "cmake/GenerateBuildFingerprint.cmake")], capture_output=True, text=True,
-                            **console_child.child_kwargs(redirected=True))
+    result = subprocess.run([sys.executable, str(ROOT / "cmake/gen_build_fingerprint.py"), "--out", str(tmp_path / "out/fingerprint.h"),
+                             "--src", str(root)], capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
     assert result.returncode != 0
     assert "range markers" in result.stderr
     assert not (tmp_path / "out" / "sim_code_identity.h").exists()

@@ -1,6 +1,6 @@
 # Paths whose content determines the built exe, one git pathspec per line.
 # A trailing slash means a directory. Single source of truth for:
-#   - cmake/GenerateBuildFingerprint.cmake (dirty flag = changes under these paths)
+#   - cmake/gen_build_fingerprint.py (dirty flag = changes under these paths)
 #   - scripts/smoke_lib/fingerprint.py (an exe from an ancestor of HEAD is current
 #     when no commit since touched one of these paths)
 code/

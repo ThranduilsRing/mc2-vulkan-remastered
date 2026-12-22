@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_ledger  # noqa: E402
 import console_child  # noqa: E402
 import deps_guard  # noqa: E402
+import ninja_deps_log  # noqa: E402,F401  (gives deps_guard its fast scan)
 from configure_ninja import (DEFAULT_TARGETS, DEFAULT_TREE, NINJA, compile_cache_env, configure, ensure_cache_server, tree_cache_current,
                              tree_uses_cache, under_vcvars)  # noqa: E402
 

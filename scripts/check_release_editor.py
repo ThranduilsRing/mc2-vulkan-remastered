@@ -3,7 +3,7 @@
 
 WHY: build_release.sh used to carry whatever "Mission Editor.exe" sat in $DEPLOY: a stale 2026-12-01 copy of the legacy standalone editor.
 The supported editor is now the one inside mc2.exe (`mc2.exe --editor`); the shipped "Mission Editor.exe" is a small launcher for it,
-built every cut. It embeds the game's MC2FP1 build fingerprint (cmake/GenerateBuildFingerprint.cmake) plus the marker MC2EDITORLAUNCHER1,
+built every cut. It embeds the game's MC2FP1 build fingerprint (cmake/gen_build_fingerprint.py) plus the marker MC2EDITORLAUNCHER1,
 so "the launcher, built from the same commit" is a byte-level read, no launch needed.
 
   check_release_editor.py <deploy dir>            exit 0 when the editor is present, clean and at mc2.exe's commit

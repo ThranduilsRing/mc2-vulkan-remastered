@@ -724,13 +724,11 @@ endif ()
 # stable declarations; deploy tooling still reads the metadata header.
 set(MC2_BUILD_FINGERPRINT_H "${CMAKE_BINARY_DIR}/generated/build_fingerprint.h")
 set(MC2_BUILD_FINGERPRINT_CPP "${CMAKE_BINARY_DIR}/generated/build_fingerprint.cpp")
-execute_process(COMMAND ${CMAKE_COMMAND}
-        -DOUT=${MC2_BUILD_FINGERPRINT_H} -DCPP_OUT=${MC2_BUILD_FINGERPRINT_CPP} -DSRC_DIR=${CMAKE_SOURCE_DIR}
-        -P "${CMAKE_SOURCE_DIR}/cmake/GenerateBuildFingerprint.cmake")
+set(_fingerprint "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/cmake/gen_build_fingerprint.py"
+    --out "${MC2_BUILD_FINGERPRINT_H}" --cpp-out "${MC2_BUILD_FINGERPRINT_CPP}" --src "${CMAKE_SOURCE_DIR}")
+execute_process(COMMAND ${_fingerprint} COMMAND_ERROR_IS_FATAL ANY)
 add_custom_target(build_fingerprint
-    COMMAND ${CMAKE_COMMAND}
-        -DOUT=${MC2_BUILD_FINGERPRINT_H} -DCPP_OUT=${MC2_BUILD_FINGERPRINT_CPP} -DSRC_DIR=${CMAKE_SOURCE_DIR}
-        -P "${CMAKE_SOURCE_DIR}/cmake/GenerateBuildFingerprint.cmake"
+    COMMAND ${_fingerprint}
     BYPRODUCTS "${MC2_BUILD_FINGERPRINT_H}" "${MC2_BUILD_FINGERPRINT_CPP}" "${CMAKE_BINARY_DIR}/generated/sim_code_identity.h"
     COMMENT "Refreshing build fingerprint (one translation unit)"
     VERBATIM)

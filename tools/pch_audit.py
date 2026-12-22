@@ -37,7 +37,7 @@ CODE_SECTIONS = (".text", ".rdata", ".data", ".CRT", ".tls", ".rtc")
 _NORM = re.compile(r"A0x[0-9a-f]{8}|^\$LN[0-9]+$")
 
 
-#: the build time that cmake/GenerateBuildFingerprint.cmake stamps into string literals, as bytes in .rdata and as part of a literal's
+#: the build time that cmake/gen_build_fingerprint.py stamps into string literals, as bytes in .rdata and as part of a literal's
 #: mangled symbol name ("?3" is ':')
 _STAMP_BYTES = re.compile(rb"20[0-9][0-9]-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9]")
 _STAMP_NAME = re.compile(r"20[0-9][0-9](?:-|\?9)[01][0-9](?:-|\?9)[0-3][0-9]T[0-2][0-9]\?3[0-5][0-9]\?3[0-5][0-9]")

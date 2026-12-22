@@ -130,7 +130,7 @@ WHAT IS DELIBERATELY *NOT* ACCEPTED
     `identity.git.commit`, `source_worktree_head_*` -- none of them describe the
     binary. A multi-lane worktree setup makes them routinely a DIFFERENT commit
     from the one compiled in.
-  * the generated header. cmake/GenerateBuildFingerprint.cmake stamps
+  * the generated header. cmake/gen_build_fingerprint.py stamps
     generated/build_fingerprint.h; a failed or skipped compile leaves the header
     fresh and the exe stale (c5d934d5). Truth is read out of the binary's bytes.
 

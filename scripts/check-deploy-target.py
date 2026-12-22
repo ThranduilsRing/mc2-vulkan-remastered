@@ -13,7 +13,7 @@ Ends the recurring deploy-dir pain seen across concurrent build lanes:
                     branch/sha = the dir is contended -> warn + suggest a free dir.
   3. FINGERPRINT-MISMATCH — after a deploy, the on-disk exe must actually carry
                     the expected sha/branch. We grep the exe (like agents do): the
-                    cmake fingerprint header (GenerateBuildFingerprint.cmake) bakes
+                    fingerprint header (cmake/gen_build_fingerprint.py) bakes
                     MC2_BUILD_GIT_SHA "<12hex>" and MC2_BUILD_GIT_BRANCH "<branch>"
                     into rodata as bounded C strings -> visible with a raw byte scan.
   4. STALE        — the deploy manifest's src_commit != expected HEAD (a fix built
