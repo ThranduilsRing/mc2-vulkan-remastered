@@ -868,6 +868,21 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     int32_t vkGridDim    = feed.lightGridDim;
     mc2vk::FrameAlloc lpSpans[3];
     if (!uboSpan || !stage_light_pool(s, feed, vkPoolLights, vkGridDim, lpSpans)) { setFallback("frame_ring_alloc_failed"); return 0; }
+    if (!target && mc2::battlebench::output && vkGridDim == mc2vk::LightLists::kDim) {
+        static float lastCell = 0.0f;
+        const float cell = 1.0f / s->lightLists.minInv[2];
+        if (lastCell == 0.0f || cell > lastCell * 1.5f || lastCell > cell * 1.5f) {
+            char line[160];
+            const int len = std::snprintf(line, sizeof line,
+                "{\"type\":\"light_grid\",\"frame\":%llu,\"cell\":%.9g,\"lights\":%d}\n",
+                static_cast<unsigned long long>(mc2::battlebench::frame), cell, vkPoolLights);
+            if (len > 0 && len < static_cast<int>(sizeof line)) {
+                std::fputs(line, mc2::battlebench::output);
+                lastCell = cell;
+            }
+        }
+    }
+
 
     // VK-TERRAIN-FENCE-DEFER-1 (water-pilot template): begin the shared-slot frame
     // BEFORE the per-frame UBO staging. The slot-fence wait inside beginFrame IS the
