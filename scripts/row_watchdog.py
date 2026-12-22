@@ -37,6 +37,7 @@ HEARTBEAT_RE = re.compile(r"^\s*(lane_merge: pid=\d+ running secs=|\[row_watchdo
 LEASE_PAUSE_MAX_S = 30 * 60.0   # backstop: each lease wait already gives up after its own bound (600 s) and fails naming the holder
 STAGE_LINE = re.compile(r"^\[merge_gate\] ([\w.-]+)$")   # merge_gate prints it when a stage starts running (a reused stage prints more)
 _LEASE_FILE = "A:/Games/mc2-opengl/.host_game_lease.json"   # drive-path: ok smoke_lib/host_lease.py LEASE_PATH (the orch copy of this file has no smoke_lib/host_lease)
+_TOKEN_DIR = "A:/Games/mc2-ops/build_tokens"   # drive-path: ok build_tokens.token_dir()
 
 
 def silent_limit(override: float | None = None) -> float:
@@ -81,6 +82,27 @@ def lease_waiting(pid: int) -> bool:
     return bool(queued) and any(p.pid in queued for p in _tree(pid))
 
 
+def token_waiting(pid: int) -> bool:
+    """A process of `pid`'s tree is queued for host build tokens. build_tokens prints that every 30 s, but check-contracts keeps each row's output to
+    itself: a contracts run whose last row was queued died as a HANG (pc_run of e8e38b3f, 12-21 23:45). build_tokens ends the wait after 20 min."""
+    queued = set()
+    for path in Path(os.environ.get("MC2_BUILD_TOKEN_DIR") or _TOKEN_DIR).glob("ticket-*.lock"):
+        try:
+            with path.open("rb") as f:
+                f.seek(1)   # byte 0 is the owner's lock
+                rec = json.load(f)
+            if rec.get("state") == "waiter":
+                queued.add(rec.get("pid"))
+        except (OSError, ValueError, AttributeError):   # granted or released in this moment
+            continue
+    return bool(queued) and any(p.pid in queued for p in _tree(pid))
+
+
+def queued(pid: int) -> bool:
+    """Waiting its turn for something this PC has only so much of: not hung. Only the game lease also stops the row's own limit (RowClock)."""
+    return lease_waiting(pid) or token_waiting(pid)
+
+
 class RowClock:
     """A row's limit. Time queued for the host game lease does not count. `stages` {merge_gate stage: seconds}: that stage's start line starts a
     clock of its own, so a stage never runs on what the one before it left over (the contracts cap stays the contracts' own)."""
@@ -110,9 +132,9 @@ class RowClock:
 
 class Silence:
     """output() on every line the row prints; poll() -> seconds silent once over the limit (no output, no CPU, no process churn), else None.
-    A row queued for the game lease is waiting its turn, not hung: its silence starts over."""
+    A row queued for the game lease or for build tokens is waiting its turn, not hung: its silence starts over."""
 
-    def __init__(self, pid: int, limit: float | None = None, clock=time.monotonic, sample=tree_sample, waiting=lease_waiting):
+    def __init__(self, pid: int, limit: float | None = None, clock=time.monotonic, sample=tree_sample, waiting=queued):
         self.pid, self.limit, self.clock, self.sample, self.waiting = pid, silent_limit(limit), clock, sample, waiting
         self.mark = clock()
         self.snap = sample(pid)
