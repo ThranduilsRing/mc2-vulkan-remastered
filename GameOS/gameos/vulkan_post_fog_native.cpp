@@ -192,21 +192,33 @@ inline uint32_t shaftTileCount(int w, int h) { return shaftTilesX(w) * static_ca
 // rect test passes lies in a tile whose bit is set (the shader keeps that test; the mask only skips lamps it would reject).
 void buildShaftTileMasks(std::span<const ShaftCone> cones, int w, int h, std::span<uint32_t> out) {
     const uint32_t tx = shaftTilesX(w), ty = static_cast<uint32_t>((h + kShaftTilePx - 1) / kShaftTilePx);
+    // Stack cache covers widths through 65536 pixels without allocating per frame.
+    // Larger widths remain valid: their uncached columns are evaluated per row.
+    uint32_t columns[4096];
+    const uint32_t cached = std::min(tx, static_cast<uint32_t>(std::size(columns)));
+    const auto columnMask = [&](uint32_t x) {
+        const float x0 = (static_cast<float>(x * kShaftTilePx) - 2.0f) / static_cast<float>(w) * 2.0f - 1.0f;
+        const float x1 = (static_cast<float>((x + 1) * kShaftTilePx) + 2.0f) / static_cast<float>(w) * 2.0f - 1.0f;
+        uint32_t bits = 0;
+        for (size_t k = 0; k < cones.size(); ++k) {
+            const float* r = cones[k].rect;
+            if (!(r[2] < x0 || r[0] > x1)) bits |= 1u << k;
+        }
+        return bits;
+    };
+    for (uint32_t x = 0; x < cached; ++x) columns[x] = columnMask(x);
     size_t word = 0;
     for (uint32_t y = 0; y < ty; ++y) {
         const float y0 = (static_cast<float>(y * kShaftTilePx) - 2.0f) / static_cast<float>(h) * 2.0f - 1.0f;
         const float y1 = (static_cast<float>((y + 1) * kShaftTilePx) + 2.0f) / static_cast<float>(h) * 2.0f - 1.0f;
-        for (uint32_t x = 0; x < tx; ++x) {
-            const float x0 = (static_cast<float>(x * kShaftTilePx) - 2.0f) / static_cast<float>(w) * 2.0f - 1.0f;
-            const float x1 = (static_cast<float>((x + 1) * kShaftTilePx) + 2.0f) / static_cast<float>(w) * 2.0f - 1.0f;
-            uint32_t bits = 0;
-            for (size_t k = 0; k < cones.size(); ++k) {
-                const float* r = cones[k].rect;
-                const bool outside = r[2] < x0 || r[0] > x1 || r[3] < y0 || r[1] > y1;
-                if (!outside) bits |= 1u << k;
-            }
-            out[word++] = bits;
+        uint32_t row = 0;
+        for (size_t k = 0; k < cones.size(); ++k) {
+            const float* r = cones[k].rect;
+            if (!(r[3] < y0 || r[1] > y1)) row |= 1u << k;
         }
+        uint32_t x = 0;
+        for (; x < cached; ++x) out[word++] = columns[x] & row;
+        for (; x < tx; ++x) out[word++] = columnMask(x) & row;
     }
 }
 
