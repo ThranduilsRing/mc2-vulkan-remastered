@@ -127,6 +127,17 @@ def test_never_touch_prefix_and_file():
     assert pf.never_touched("code/net/a.cpp", rules) and pf.never_touched("code/x.cpp", rules) and not pf.never_touched("code/netx.cpp", rules)
 
 
+def test_a_never_touch_list_that_is_missing_or_unreadable_stops_the_worklist(tmp_path, monkeypatch):
+    """os.path.exists says False for a file it may not look at: the list was then empty and every protected file was offered."""
+    assert pf.load_never_touch()                                    # the tracked list
+    with pytest.raises(FileNotFoundError):
+        pf.load_never_touch(str(tmp_path / "absent.txt"))
+    listed = tmp_path / "list.txt"
+    listed.write_text("code/x.cpp\n")
+    monkeypatch.setattr(os.path, "exists", lambda path: False)      # what it returns when the stat is denied
+    assert pf.load_never_touch(str(listed)) == ["code/x.cpp"]
+
+
 CASTS = SRC.replace("    return a;\n", "    return (int)a;\n")    # one LG08 site (line 4) and one LG09 site (line 8)
 CAST_FIX = """```diff
 --- a/%s

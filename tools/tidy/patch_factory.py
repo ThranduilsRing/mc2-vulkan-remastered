@@ -59,10 +59,11 @@ def head_blob(path, wt=ROOT):
 
 # ---------------------------------------------------------------- worklist
 def load_never_touch(path=NEVER_TOUCH):
-    """Lines are files or `dir/` prefixes; `#` starts a comment."""
+    """Lines are files or `dir/` prefixes; `#` starts a comment. A list that is missing or cannot be read raises: os.path.exists says False for
+    both, and without the list every protected file would be offered for a rewrite."""
     out = []
-    if os.path.exists(path):
-        for ln in open(path, encoding="utf-8"):
+    with open(path, encoding="utf-8") as fh:
+        for ln in fh:
             ln = ln.split("#", 1)[0].strip()
             if ln:
                 out.append(ln)
