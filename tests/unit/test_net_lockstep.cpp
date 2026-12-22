@@ -248,3 +248,79 @@ TEST_CASE("net soak3 recorded stream isolates live Permission and rejection pres
         save::Archive snapshot; queue.serialize(snapshot); CHECK(snapshot.good());
     }
 }
+
+namespace {
+// Raw input frame: kind 1, tick, no orders, then the skip word (the wire layout of Lockstep::sendFrame).
+save::Bytes rawFrame(sim::Tick tick, std::uint32_t skip) {
+    save::Archive a;
+    std::uint32_t kind = 1;
+    std::vector<sim::OrderEnvelope> none;
+    a(kind, tick); a.sequence(none, 128); a(skip);
+    return a.bytes();
+}
+}
+TEST_CASE("net lockstep skip: either peer may ask, both see it on the same agreed step, once") {
+    for (std::uint32_t asker : {0u, 1u}) {
+        net::Lockstep host(0), client(1);
+        deliver(host, client); deliver(client, host);
+        auto& from = asker ? client : host;
+        CHECK(from.requestSkip());
+        CHECK_FALSE(from.requestSkip()); // a second press is the same request
+        sim::Tick agreedAt = 0;
+        for (sim::Tick tick = 1; tick <= 12; ++tick) {
+            host.seal(); client.seal(); deliver(host, client); deliver(client, host);
+            REQUIRE(host.ready()); REQUIRE(client.ready());
+            host.beginTick(); client.beginTick();
+            CHECK(host.skipAgreed() == client.skipAgreed());
+            if (host.skipAgreed()) { CHECK(agreedAt == 0); agreedAt = tick; }
+            host.finishTick({tick, 2, 3, 4, 5}); client.finishTick({tick, 2, 3, 4, 5});
+            CHECK_FALSE(host.skipAgreed()); // only between beginTick and finishTick
+            deliver(host, client); deliver(client, host);
+        }
+        CHECK(agreedAt == 4); // sealed with the first batch after the bootstrap markers: delay + 1
+        CHECK(host.error().empty()); CHECK(client.error().empty());
+    }
+}
+TEST_CASE("net lockstep skip: both asking is one agreed step; forged or repeated skip words stop the match") {
+    net::Lockstep host(0), client(1);
+    deliver(host, client); deliver(client, host);
+    CHECK(host.requestSkip()); CHECK(client.requestSkip());
+    for (sim::Tick tick = 1; tick <= 4; ++tick) {
+        host.seal(); client.seal(); deliver(host, client); deliver(client, host);
+        host.beginTick(); client.beginTick();
+        CHECK(host.skipAgreed() == (tick == 4)); CHECK(client.skipAgreed() == (tick == 4));
+        host.finishTick({tick, 2, 3, 4, 5}); client.finishTick({tick, 2, 3, 4, 5});
+        deliver(host, client); deliver(client, host);
+    }
+    net::Lockstep forged(1);
+    forged.receive(rawFrame(1, 2));
+    CHECK(forged.error() == "MP forged skip flag");
+    net::Lockstep repeated(1);
+    repeated.receive(rawFrame(1, 1)); CHECK(repeated.error().empty());
+    repeated.receive(rawFrame(2, 1)); CHECK(repeated.error() == "MP duplicate skip");
+    net::Lockstep plain(1);
+    plain.receive(rawFrame(1, 0)); plain.receive(rawFrame(2, 1)); plain.receive(rawFrame(3, 0));
+    CHECK(plain.error().empty());
+    net::Lockstep stopped(0);
+    stopped.stop("test");
+    CHECK_FALSE(stopped.requestSkip());
+}
+TEST_CASE("net hello: the host's difficulty and ammo travel; other values join, a malformed value is refused") {
+    net::Identity host, client;
+    host.mission = client.mission = "mc2_01";
+    host.difficulty = 2; host.unlimitedAmmo = 0;
+    client.difficulty = 0; client.unlimitedAmmo = 1;
+    net::Identity seen;
+    CHECK(net::checkHello(net::hello(host), client, &seen).empty()); // the client adopts what the host sent
+    CHECK(seen.difficulty == 2); CHECK(seen.unlimitedAmmo == 0);
+    CHECK(net::checkHello(net::hello(client), host, &seen).empty());
+    CHECK(seen.difficulty == 0); CHECK(seen.unlimitedAmmo == 1);
+    for (const auto [difficulty, ammo] : {std::pair{4u, 1u}, std::pair{1u, 2u}, std::pair{0xffffffffu, 0u}}) {
+        auto bad = host;
+        bad.difficulty = difficulty; bad.unlimitedAmmo = ammo;
+        seen = {};
+        CHECK(net::checkHello(net::hello(bad), client, &seen) == "malformed handshake (match settings)");
+        CHECK(seen.mission.empty());
+    }
+    CHECK(net::validMatchSettings(3, 1)); CHECK_FALSE(net::validMatchSettings(4, 0));
+}

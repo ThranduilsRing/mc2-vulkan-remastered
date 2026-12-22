@@ -17,6 +17,11 @@ public:
     explicit Lockstep(std::uint32_t slot, sim::Tick delay = inputDelay);
     bool queue(sim::OrderEnvelope envelope);
     void stop(std::string_view reason) { if (error_.empty()) error_ = reason; }
+    // The local player asks to skip the running intro movie. Travels in the next sealed batch and takes effect on both
+    // peers at the same agreed step (skipAgreed()); false when this peer already asked or the session is stopped.
+    bool requestSkip();
+    // True while an agreed step (between beginTick and finishTick) carries a skip from either peer.
+    bool skipAgreed() const;
     void seal();
     void receive(std::span<const std::uint8_t> packet);
     std::vector<save::Bytes> takeOutgoing();
@@ -27,20 +32,21 @@ public:
     const std::string& error() const { return error_; }
     const std::optional<Divergence>& divergence() const { return divergence_; }
 private:
-    struct Frame { std::array<std::optional<std::vector<sim::OrderEnvelope>>, 2> orders; };
+    struct Frame { std::array<std::optional<std::vector<sim::OrderEnvelope>>, 2> orders; std::array<bool, 2> skip{}; };
     std::uint32_t slot_;
     sim::Tick delay_;
     sim::Tick completed_ = 0;
     std::uint64_t sequence_ = 0, remoteSequence_ = 0;
     sim::Tick nextRemoteTick_ = 1;
     bool executing_ = false;
+    bool skipPending_ = false, skipRequested_ = false, remoteSkipSeen_ = false;
     std::map<sim::Tick, Frame> frames_;
     std::map<sim::Tick, std::array<std::optional<StateHash>, 2>> hashes_;
     std::vector<sim::OrderEnvelope> pending_;
     std::vector<save::Bytes> outgoing_;
     std::string error_;
     std::optional<Divergence> divergence_;
-    void sendFrame(sim::Tick tick, std::vector<sim::OrderEnvelope> orders);
+    void sendFrame(sim::Tick tick, std::vector<sim::OrderEnvelope> orders, bool skip = false);
     void compare(sim::Tick tick);
 };
 // Initial Team 0 roster (GAMEPLAY-05.3 co-op): the host (slot 0) commands the first half, the client (slot 1) the second

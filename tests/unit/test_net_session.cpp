@@ -237,11 +237,11 @@ TEST_CASE("net session handshake accepts only identical protocol/executable/cont
     auto wrong = packet; wrong[4] = net::protocolVersion + 1;
     CHECK(net::checkHello(wrong, id) == "protocol version mismatch");
     CHECK(packet[0] == 'M'); CHECK(packet[1] == '2');
-    CHECK(packet[packet.size() - 9] == 0x39); // seed precedes sync capability and component count
+    CHECK(packet[packet.size() - 17] == 0x39); // seed precedes sync capability, difficulty, ammo and component count
 }
 
 TEST_CASE("net session rejects changed heat profile content without data sync") {
-    CHECK(net::protocolVersion == 11);
+    CHECK(net::protocolVersion == 12);
     net::Identity local, remote;
     local.mission = "mc2_01";
     const save::Bytes heatFit{1, 20, 60, 0};

@@ -1550,6 +1550,7 @@ long Mission::update (void)
 					break;
 				}
 				if (mc2::net::active()) g_mc2FrameCounter.store(static_cast<std::uint32_t>(mc2::net::nextTick()), std::memory_order_relaxed);
+				if (mc2::net::movieSkipAgreed() && eye) eye->forceMovieToEnd();   // the one step both peers agreed on (net/lockstep.h)
 				// One logic pass per frame-counter value: per-frame-keyed sim paths (animation advance, the brain tick
 				// accumulator, light-row stamps) see each tick as its own frame.
 				s_extraTickInFrame = tick > 0;

@@ -5,8 +5,8 @@ namespace mc2::net {
 namespace {
 constexpr std::uint32_t inputMessage = 1, hashMessage = 2, maxOrders = 128;
 void encodeFrame(save::Archive& a, std::uint32_t& kind, sim::Tick& tick,
-    std::vector<sim::OrderEnvelope>& orders) {
-    a(kind, tick); a.sequence(orders, maxOrders);
+    std::vector<sim::OrderEnvelope>& orders, std::uint32_t& skip) {
+    a(kind, tick); a.sequence(orders, maxOrders); a(skip);
 }
 }
 Lockstep::Lockstep(std::uint32_t slot, sim::Tick delay) : slot_(slot), delay_(delay) {
@@ -33,20 +33,33 @@ bool Lockstep::queue(sim::OrderEnvelope envelope) {
     ++sequence_;
     return true;
 }
-void Lockstep::sendFrame(sim::Tick tick, std::vector<sim::OrderEnvelope> orders) {
+bool Lockstep::requestSkip() {
+    if (!error_.empty() || skipRequested_) return false;
+    skipRequested_ = skipPending_ = true;
+    return true;
+}
+bool Lockstep::skipAgreed() const {
+    if (!executing_) return false;
+    const auto frame = frames_.find(completed_ + 1);
+    return frame != frames_.end() && (frame->second.skip[0] || frame->second.skip[1]);
+}
+void Lockstep::sendFrame(sim::Tick tick, std::vector<sim::OrderEnvelope> orders, bool skip) {
     save::Archive a;
     auto kind = inputMessage;
-    encodeFrame(a, kind, tick, orders);
+    std::uint32_t skipWire = skip ? 1 : 0;
+    encodeFrame(a, kind, tick, orders, skipWire);
     if (!a.good() || a.bytes().size() > maxPacketBytes) { error_ = "MP input batch exceeds limit"; return; }
     frames_[tick].orders[slot_] = std::move(orders);
+    frames_[tick].skip[slot_] = skip;
     outgoing_.push_back(a.bytes());
 }
 void Lockstep::seal() {
     if (!error_.empty() || executing_) return;
     const auto tick = completed_ + delay_ + 1;
     if (frames_[tick].orders[slot_]) return;
-    sendFrame(tick, std::move(pending_));
+    sendFrame(tick, std::move(pending_), skipPending_);
     pending_.clear();
+    skipPending_ = false;
 }
 void Lockstep::receive(std::span<const std::uint8_t> packet) {
     if (!error_.empty()) return;
@@ -61,6 +74,9 @@ void Lockstep::receive(std::span<const std::uint8_t> packet) {
     if (kind == inputMessage) {
         std::vector<sim::OrderEnvelope> orders;
         a.sequence(orders, maxOrders);
+        std::uint32_t skip = 0;
+        a(skip);
+        if (a.good() && skip > 1) { error_ = "MP forged skip flag"; return; }
         if (!a.finish() || tick != nextRemoteTick_ || tick <= completed_ || frames_[tick].orders[remote]) {
             error_ = "MP invalid or duplicate input batch"; return;
         }
@@ -72,9 +88,12 @@ void Lockstep::receive(std::span<const std::uint8_t> packet) {
                 error_ = "MP forged order source, tick or sequence"; return;
             }
         }
+        if (skip && remoteSkipSeen_) { error_ = "MP duplicate skip"; return; } // a peer asks once (requestSkip)
+        remoteSkipSeen_ |= skip != 0;
         remoteSequence_ = sequence;
         ++nextRemoteTick_;
         frames_[tick].orders[remote] = std::move(orders);
+        frames_[tick].skip[remote] = skip != 0;
     } else if (kind == hashMessage) {
         StateHash hash{};
         a(hash);

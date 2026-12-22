@@ -42,6 +42,10 @@ bool submitScriptOrder(sim::OrderEnvelope envelope, const PlayerSubmit& submit);
 void bindQueue(sim::TacticalOrderQueue& queue, std::unique_ptr<sim::OrderAdmissionValidator> validator, PlayerSubmit submit, TargetLookup target);
 bool prepareTick(bool due = true);
 bool waitingForPeer();
+// An MP match never reads the local ESC key: the request travels with the next sealed batch and both peers see the same
+// agreed step (movieSkipAgreed, polled between prepareTick and the sim step). Solo play keeps its own path.
+bool requestMovieSkip();
+bool movieSkipAgreed();
 std::uint64_t nextTick();
 void stateHashes(std::uint64_t tick, const StateHash& values);
 void missionEnded(bool won); // One `T <last H tick> Won|Lost` trace row per mission, after the final H row.

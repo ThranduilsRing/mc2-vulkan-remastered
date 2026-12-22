@@ -7,7 +7,7 @@
 #include <deque>
 
 namespace mc2::net {
-inline constexpr std::uint32_t protocolVersion = 11;
+inline constexpr std::uint32_t protocolVersion = 12;
 inline constexpr std::size_t maxPacketBytes = 256 * 1024;
 using SimFiles = std::map<std::string, save::Bytes>;
 bool simDataPath(std::string_view path);
@@ -76,12 +76,18 @@ struct Identity {
     };
     std::vector<Component> components;
     std::uint32_t roster = 0; // --mp-roster N: the co-op roster top-up changes the initial mover population
+    // The host's difficulty (0..3) and unlimited-ammo (0/1) values: the joining peer adopts them for this match only,
+    // so a differing value is not a handshake mismatch (checkHello refuses only an out-of-range one).
+    std::uint32_t difficulty = 1, unlimitedAmmo = 1;
     bool operator==(const Identity&) const = default;
 };
 save::Bytes hello(const Identity& identity);
 std::string digestText(const save::Digest& digest);
 // Returns the specific incompatible field, or empty on an exact match.
-std::string checkHello(std::span<const std::uint8_t> packet, const Identity& local);
+// On success *accepted (when given) receives the peer's parsed identity.
+std::string checkHello(std::span<const std::uint8_t> packet, const Identity& local, Identity* accepted = nullptr);
+inline constexpr std::uint32_t maxDifficulty = 3;
+bool validMatchSettings(std::uint32_t difficulty, std::uint32_t unlimitedAmmo);
 
 struct LobbyState {
     static bool isPacket(std::span<const std::uint8_t> packet);
@@ -133,6 +139,8 @@ public:
     // "ip:port" this host listens on; empty for a joining session or before open().
     std::string localEndpoint() const;
     bool dataReady() const;
+    // The peer's identity once its hello was accepted (the host's difficulty and ammo values are read from it).
+    std::optional<Identity> peerIdentity() const;
     // Both gate on the published dataReady(); mounting is idempotent and matchFiles() is unavailable once mounted.
     SimFiles matchFiles() const;
     save::Digest mountMatchData();
