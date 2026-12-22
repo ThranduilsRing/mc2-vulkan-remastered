@@ -296,6 +296,140 @@ def render_review(data: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Buildings (queue 237): MC1 object types sorted by what they are, then matched to the nearest MC2 type that ships
+# art. Purpose first, size second (DmgLevel tier where a kind spans sizes). One MC1 type is one row, so the same
+# type always becomes the same MC2 type. Trees, rocks and loose props (MC1 classes 0 and 11) keep their old rows.
+# Only plain MC2 types are used: no control building (GATE_CONTROL, TURRET_CONTROL, SENSOR_CONTROL), so no link
+# is created or broken (the converter writes no parent link).
+# ---------------------------------------------------------------------------------------------------------------
+
+BUILDING_CLASSES = frozenset({1, 18, 21, 22})
+
+# MC2 type id -> name, for the review table
+MC2_NAMES = {
+    173: "MediumAutoCannonTurret", 175: "srmturret", 171: "PulseLaserTurret", 349: "AutoCannonPopup",
+    351: "SRMPopup", 350: "LRMPopup", 68: "Spotlight", 153: "L_LightGate", 155: "L_MediumGate", 159: "L_HeavyGate",
+    439: "L_HQ", 595: "s_gov1", 407: "MeetHall", 33: "RepairBay", 111: "VehicleHangar", 30: "Barracks",
+    540: "s_barracks", 544: "GenericMilitary", 324: "FactoryLg", 325: "FactoryMd", 326: "FactorySm",
+    244: "HeavyIndustrial", 323: "ProcessingPlant", 32: "PowerGenerator", 28: "LookoutTower", 432: "RelayStation",
+    31: "PerimeterAlarm", 436: "HPGStation", 545: "OrbitalTurret", 546: "Portable", 186: "SmallFuelTank",
+    185: "LargeFuelTank", 334: "PipeTank", 333: "LiquidStorage", 428: "GrainStorage", 400: "WaterTower",
+    404: "CivStorageA", 405: "CivStorageB", 406: "CivStorageC", 262: "MunitionsCrates",
+    300: "TinShack", 523: "Shack", 410: "DummyBuilding",
+    154: "L_MediumWall", 342: "StraightPipe1", 329: "CornerPipe", 331: "EndPipe", 332: "FourWayPipe",
+    345: "ThreeWayPipe", 338: "SingleCivLivingA", 339: "SingleCivLivingB", 340: "SingleCivLivingC",
+    341: "SingleCivLivingD", 403: "2StoryCivLiving", 614: "City2StoryB", 619: "City6StoryA", 563: "Terminal1",
+    260: "GeodesicDome", 429: "GreenHouse", 434: "ValveStation", 537: "S_admin_core", 558: "Gantry",
+    559: "Hangar", 565: "Trafcon", 335: "Quonset",
+}
+
+# (kind, regex fullmatch on the lowercased base name, ((min DmgLevel, MC2 type id), ...) highest tier first).
+# First match wins. The base name drops a trailing _a<n>.
+BUILDING_RULES: tuple[tuple[str, str, tuple[tuple[int, int], ...]], ...] = (
+    ("turret_cannon", r"canturt", ((0, 173),)),
+    ("turret_missile", r"mslturt", ((0, 175),)),
+    ("turret_laser", r"lasturt", ((0, 171),)),
+    ("turret_popup_cannon", r"pop1[gd]", ((0, 349),)),
+    ("turret_popup_srm", r"pop2[gd]", ((0, 351),)),
+    ("turret_popup_lrm", r"pop3[gd]", ((0, 350),)),
+    ("turret_spotlight", r"xturret_sl", ((0, 68),)),
+    ("gate_heavy", r"[nsew]hgate|xgate_hvy_(ew|ns)", ((0, 159),)),
+    ("gate_medium", r"xgate_(ew|ns)", ((0, 155),)),
+    ("gate_light", r"[nsew]gate", ((0, 153),)),
+    ("wall", r"blastdef", ((0, 154),)),
+    ("hq", r"xheadquarters_\d|maincntrl|miscontrol", ((0, 439),)),
+    ("government", r"govbldg", ((0, 595),)),
+    ("town_hall", r"village hall|toadhall", ((0, 407),)),
+    ("mech_bay", r"ismechbay|xmech_bay_\d|mechbarn", ((0, 33),)),
+    ("hangar", r"hangar|xhanger_\d", ((0, 111),)),
+    ("barracks_mech", r"xbarracks_(mech|toad)_\d", ((0, 540),)),
+    ("barracks", r"barracks|isbarracks|hbbarrack|xbarracks_\d|xbarracks_crew_\d", ((0, 30),)),
+    ("bunker", r"pillbox|hbtrkbunker", ((0, 544),)),
+    ("control", r"gatecon|gateconsm|xgate_ctrl_\w+|xturret_ctrl_hvy_\d|xsupport_building_\d", ((0, 544),)),
+    ("administration", r"xadmin_building_\d", ((0, 537),)),
+    ("factory", r"hvindy[a-d]|indyplant|clanhvyindy|xindustrial_\d", ((78, 324), (55, 325), (0, 326))),
+    ("factory_light", r"ltindysimple|indyhouse", ((0, 326),)),
+    ("heavy_industry", r"xfurnace_\d", ((0, 244),)),
+    ("processing", r"xengine_drill_\d|derrick", ((0, 323),)),
+    ("power", r"pwrplt|auxplant|mainplant|xgenerator_\w+", ((0, 32),)),
+    ("tower", r"gtower|istower\d|obstower|xwatch_tower_\d|xobservation_twr_\d|xsensor_ctrl_twr_\d", ((0, 28),)),
+    ("perimeter_alarm", r"xperimeter_alarm_\d", ((0, 31),)),
+    ("comm", r"comm|comm2|radiotwr|xcomm_tower_\d|xsensor_array_\d|xsensor_control_\d|xseismic_sensor_\d|"
+             r"xdata_center_\d", ((0, 432),)),
+    ("hpg", r"xhpg_\d|hpg", ((0, 436),)),
+    ("orbital", r"as_gun|xmobile_orbital_\d", ((0, 545),)),
+    ("mog", r"mog", ((0, 546),)),
+    ("fuel_small", r"hbfueltank|xfuel_tank_\d", ((0, 186),)),
+    ("fuel_large", r"boomtank|natgas", ((0, 185),)),
+    ("pressure_tank", r"xpressure_tank_\d", ((0, 334),)),
+    ("liquid_storage", r"xliquid_storage_\d", ((0, 333),)),
+    ("silo", r"grnstr|silob|tomsilo|trnldsilos|ugstr", ((0, 428),)),
+    ("water_tower", r"wtrtwr|wtrcans", ((0, 400),)),
+    ("pump", r"hydropmps[ab]|hpmpb", ((0, 434),)),
+    ("pipe_straight", r"xpipe_straight_\d", ((0, 342),)),
+    ("pipe_elbow", r"xpipe_elbow_\d", ((0, 329),)),
+    ("pipe_end", r"xpipe_end_\d", ((0, 331),)),
+    ("pipe_fourway", r"xpipe_fourway_\d", ((0, 332),)),
+    ("pipe_threeway", r"xpipe_threeway_\d", ((0, 345),)),
+    ("storage", r"stgbox|stra|cargo[12]", ((0, 404),)),
+    ("warehouse", r"warehouse|xwarehouse_\w+|xstorage_\d|hbwarehsea", ((0, 405),)),
+    ("dock", r"dockside|dockfac|ldockno", ((0, 406),)),
+    ("crates", r"cargostack[12]|xcontainer_stack_\d", ((0, 262),)),
+    ("barn", r"barn[abc]", ((0, 405),)),
+    ("barn_grain", r"barnd", ((0, 428),)),
+    ("dome", r"hbgeodesic|xhabitat_dome_\d", ((0, 260),)),
+    ("greenhouse", r"xgreenhouse_\d", ((0, 429),)),
+    ("house_a", r"frmhsa|larryhouse|urbnhm|fastfood", ((0, 338),)),
+    ("house_b", r"frmhsb", ((0, 339),)),
+    ("house_c", r"japhouse", ((0, 340),)),
+    ("house_d", r"frmhsd", ((0, 341),)),
+    ("house_two_storey", r"urbana|urbanb|urbane|stripmall", ((0, 403),)),
+    ("office_small", r"ofc[123]|ofc[12]b|office_a", ((0, 614),)),
+    ("apartment", r"apartmenta", ((0, 619),)),
+    ("terminal", r"trainstres|trainsturb", ((0, 563),)),
+    ("starport_tower", r"xstarport_tower_\d", ((0, 565),)),
+    ("starport_gantry", r"xstarport_gantry_\d|xskeletal_(small|large)_\d", ((0, 558),)),
+    ("starport_depot", r"xstarport_depot_\d", ((0, 559),)),
+    ("ruin", r"xruin_(small|medium|large)_\d", ((0, 523),)),
+    ("barrels", r"kegs|xkeg", ((0, 262),)),
+    ("hazmat", r"hazmat", ((0, 262),)),
+    ("billboard", r"billboard", ((0, 300),)),
+    ("junk", r"carheap", ((0, 300),)),
+    ("wreck", r"deadturret", ((0, 300),)),
+    ("marker", r"marker|dyegren", ((0, 410),)),
+    ("runway_light", r"runlight", ((0, 410),)),
+    ("windmill", r"wmill", ((0, 400),)),
+    ("fountain", r"fountain", ((0, 339),)),
+)
+_COMPILED = tuple((k, re.compile(r), t) for k, r, t in BUILDING_RULES)
+_BASE = re.compile(r"_?a\d$")
+# kinds with no close MC2 building: the row exists but the look is a stand-in by size or by a loose prop
+NO_CLOSE = {
+    "ruin": "MC2 ruin buildings ship no art; shack", "starport_gantry": "no frame structure; gantry",
+    "windmill": "no windmill; water tower", "fountain": "no fountain; small house", "billboard": "no billboard; tin shack",
+    "wreck": "no wrecked turret; tin shack", "junk": "no scrap heap; tin shack", "marker": "script marker; MC2 dummy building", "runway_light": "no light object; MC2 dummy building", "orbital": "no anti-ship gun; orbital turret",
+    "mog": "purpose not in the data; portable", "unsorted": "name not recognised; sized by DmgLevel",
+    "wall": "MC1 has no wall objects; blast deflector piece as a wall piece",
+}
+
+
+def building_base(name: str) -> str:
+    return _BASE.sub("", name.strip().lower())
+
+
+def classify_building(name: str, cls: int, dmg: int | None = None) -> tuple[str, int] | None:
+    """(kind, MC2 type id) for an MC1 object type, or None when the class keeps its old row (trees, rocks, props)."""
+    if cls not in BUILDING_CLASSES:
+        return None
+    base = building_base(name)
+    for kind, rx, tiers in _COMPILED:
+        if rx.fullmatch(base):
+            return kind, next(t for lo, t in tiers if (dmg or 0) >= lo)
+    d = dmg or 0
+    return "unsorted", 326 if d >= 61 else 335 if d >= 22 else 338
+
+
 def write_stand_ins(data: dict, path: Path = STAND_INS_PATH) -> None:
     doc = json.loads(path.read_text(encoding="utf-8"))
     overrides = doc.setdefault("profile_overrides", {})

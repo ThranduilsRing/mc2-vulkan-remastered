@@ -23,16 +23,16 @@ class _Pkt:
 
 class TestExtend(unittest.TestCase):
     def _table(self) -> dict:
-        return {"objects": {"1": 10, "2": 11}, "object_names": {"1": ["barn_a1", 1], "2": ["hut", 1]}}
+        return {"objects": {"1": 10, "2": 11}, "object_names": {"1": ["tree_a1", 0], "2": ["hut", 0]}}
 
     def test_same_base_name_reuses_type(self) -> None:
-        packets = [_Pkt(b""), _Pkt(b""), _Pkt(b""), _Pkt(b'Name = "barn_a1_2"\r\nObjectTypeNum = 1')]
+        packets = [_Pkt(b""), _Pkt(b""), _Pkt(b""), _Pkt(b'Name = "tree_a1_2"\r\nObjectTypeNum = 0')]
         table = self._table()
         self.assertEqual(extend(table, packets, {1, 3}), [3])
         self.assertEqual(table["objects"]["3"], 10)
 
     def test_same_class_pool_and_skips_mines(self) -> None:
-        zzz = _Pkt(b'Name = "zzz"\r\nObjectTypeNum = 1')
+        zzz = _Pkt(b'Name = "zzz"\r\nObjectTypeNum = 0')
         mine = _Pkt(b'Name = "mine"\r\nObjectTypeNum = 13')
         packets = [_Pkt(b"")] * 4 + [zzz, mine]
         table = self._table()
