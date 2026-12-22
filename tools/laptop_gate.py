@@ -540,6 +540,10 @@ def _r_port_smoke(window, tokens):
             plog = out / f"play-{stem}.log"
             cmd = [sys.executable, "tools/play_mission.py", "--mission", stem, "--install", PORT_INSTALL, "--minutes", minutes,
                    "--allow-any-mission"] + (["--invulnerable"] if "--play-invulnerable" in tokens else [])
+            drv = Path(PORT_INSTALL, "data", "missions", stem + ".drive.json")
+            if "--drive" in tokens and drv.is_file():   # the converter's per-objective route (tools/mc1_convert/drive.py): the lance walks to what the script names
+                route = json.loads(drv.read_text()).get(stem, {}).get("route")
+                cmd += ["--goto", route] if route else []
             rc, secs = run(cmd, plog, env=e)
             text = plog.read_text(errors="replace") if plog.is_file() else ""
             verdict = next((ln[ln.index("[MISSION_VERDICT v1]"):] for ln in reversed(text.splitlines()) if "[MISSION_VERDICT v1]" in ln), "no verdict")
@@ -1684,7 +1688,7 @@ def port_smoke_main(a):
             a.mission = list(dict.fromkeys([*a.mission, *stems]))
     toks = [branch, head] + stage + [x for m in a.mission for x in ("--mission", m)] + (["--clean-build"] if a.clean_build else [])
     if a.play:
-        toks += ["--play", str(a.play)] + (["--play-invulnerable"] if a.play_invulnerable else [])
+        toks += ["--play", str(a.play)] + (["--play-invulnerable"] if a.play_invulnerable else []) + (["--drive"] if a.drive else [])
     rc, _ = ssh(remote_py("port-smoke", w, *toks), check=False, stream=True)
     dest = PROOFS.parent / "port-smoke" / head[:8]
     shutil.rmtree(dest, ignore_errors=True)
@@ -1748,6 +1752,7 @@ def main():
     ap.add_argument("--mission", action="append", default=[], help="port-smoke: converted mission stem (repeatable)")
     ap.add_argument("--play", type=float, metavar="MINUTES", help="port-smoke: also play each converted mission to a result (headless player brain, MISSION_VERDICT row)")
     ap.add_argument("--play-invulnerable", action="store_true", help="port-smoke --play: keep the player lance alive (objective completion, not brain skill)")
+    ap.add_argument("--drive", action="store_true", help="port-smoke --play: walk the lance along each mission's mc1_<stem>.drive.json route (--goto)")
     ap.add_argument("--no-sim", action="store_true", help="gate only: skip diff-triggered sim rows after a PASS")
     ap.add_argument("--attached", action="store_true", help=argparse.SUPPRESS)   # set on the detached child: run in this process
     ap.add_argument("--base", help="merge_gate --base ref (declared here so its value keeps its place: as an unknown option it went to "
@@ -1770,7 +1775,7 @@ def main():
                 "mods-tree": lambda: r_tree((a.gate_args + rest)[0], MODS_DST, "mods.tree.txt"),
                 "mods-apply": lambda: r_apply((a.gate_args + rest)[0], MODS_DST),
                 "port-smoke": lambda: r_port_smoke(a.window, [x for x in a.gate_args + rest if x != "--"] + [x for m in a.mission for x in ("--mission", m)] + (["--clean-build"] if a.clean_build else [])
-                                                 + (["--play", str(a.play)] if a.play else []) + (["--play-invulnerable"] if a.play_invulnerable else [])),
+                                                 + (["--play", str(a.play)] if a.play else []) + (["--play-invulnerable"] if a.play_invulnerable else []) + (["--drive"] if a.drive else [])),
                 "sim": lambda: r_sim(a.window, [x for x in a.gate_args + rest if x != "--"]),"preflight": lambda: r_preflight(a.window, *(a.gate_args + rest)[:1])}[step]() or 0
     if a.reseed and (a.preflight or a.sim or not a.window or a.window == "nightly" or scheduled(a.window)
                      or any(x in a.gate_args + rest for x in ("--nightly", "--weekly"))):
