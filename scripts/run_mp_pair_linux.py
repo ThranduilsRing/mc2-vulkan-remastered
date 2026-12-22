@@ -131,7 +131,7 @@ def peer_orders(args, slot):
         return Path(path).read_text(encoding="utf-8")
     if getattr(args, "mission", None):
         fit = mission_fit_text(args.mission, getattr(args, "mission_fit", None) or args.install)
-        return "".join(line + "\n" for line in mission_fixture_orders(slot, args.ticks, mission_roster(mission_model(fit))))
+        return "".join(line + "\n" for line in mission_fixture_orders(slot, args.ticks, mission_roster(mission_model(fit), args.mission)))
     return "\n".join(fixture_orders(slot, args.ticks, 0, args.combat)) + "\n"
 
 
@@ -155,18 +155,40 @@ def moverowner(index, count):
     return 1 if count > 1 and index >= count // 2 else 0
 
 
-def mission_roster(model):
-    """The co-op roster as Mission::start builds it: the movers of Team 0 commander 0, in ObjectManager mover order.
+class RosterNotProvable(ValueError):
+    """The authored part list does not prove the engine's unit order for this mission (so no fixture orders are generated)."""
 
-    GameObjectManager::buildMoverLists (code/objmgr_misc.cpp:22-42) lists all mechs, then all vehicles, each in part order
-    (Mission::initSpawnActors creates them by ascending part number), so the roster sorts by (is vehicle, part number), not by
-    the Commander0Group mate lists. A part is a vehicle when its ObjectProfile is a "pv" profile (every stock vehicle; the
-    chassis .fit ObjectTypeNum agrees wherever the stock tree has one). Only parts some commander-0 group lists are movers.
-    Returns [(x, y)]; owners follow moverowner(index, len). The engine logs no roster, so the authored part list is the only
-    source of unit identity before a run."""
-    movers = {m for (commander, _), mates in model["mates"].items() if commander == 0 for m in mates
-              if m in model["parts"] and model["parts"][m]["team"] == 0}
-    return [(model["parts"][m]["x"], model["parts"][m]["y"]) for m in sorted(movers, key=lambda m: (model["parts"][m]["vehicle"], m))]
+
+# ObjectNumbers of every stock player mech (24 stock .fit files, measured 12-22): no vehicle is among them, so part order is the
+# engine's mover order (buildMoverLists lists mechs before vehicles, code/objmgr_misc.cpp:14-40).
+STOCK_PLAYER_MECH_NUMBERS = frozenset({1, 2, 3, 15, 16, 18, 45, 47, 48, 49, 50, 51, 52, 53, 54, 58, 631, 874, 875, 876, 878})
+
+
+def mission_roster(model, mission="this mission"):
+    """The co-op roster: the movers of Team 0 commander 0 in part order [(x, y)]; owners follow moverowner(index, len).
+
+    Part order is the engine's order only while every player part is an existing mech of commander 0 that a commander-0 group
+    lists. The runner does not copy how the engine orders or filters other units: any player part outside that is refused with
+    RosterNotProvable (mission, part, reason). The engine logs no roster, so the authored part list is the only source."""
+    listed = {m for (commander, _), mates in model["mates"].items() if commander == 0 for m in mates if m in model["parts"]}
+    movers = []
+    for number in sorted(model["parts"]):
+        part = model["parts"][number]
+        if not ((part["team"] == 0 and part["commander"] == 0) or (number in listed and part["team"] == 0)):
+            continue
+        reason = None
+        if part["exists"] != 1:
+            reason = f"Exists = {part['exists']}, not 1"
+        elif part["commander"] != 0:
+            reason = f"CommanderID = {part['commander']}, not 0"
+        elif part["object_number"] not in STOCK_PLAYER_MECH_NUMBERS:
+            reason = f"ObjectNumber {part['object_number']} (profile {part['profile']!r}) is not a known stock player mech"
+        elif number not in listed:
+            reason = "in no Commander0Group"
+        if reason:
+            raise RosterNotProvable(f"{mission}: part {number}: {reason}; the engine's unit order is not provable")
+        movers.append((part["x"], part["y"]))
+    return movers
 
 
 def mission_fixture_orders(slot, ticks, roster, step=300):
@@ -223,7 +245,8 @@ def mission_model(fit_text):
         if name.startswith("Part") and name[4:].isdigit() and "PositionX" in body:
             parts[int(name[4:])] = dict(team=int(body.get("TeamID", "0")), commander=int(body.get("CommanderID", "0")),
                                         x=float(body["PositionX"]), y=float(body["PositionY"]),
-                                        vehicle=body.get("ObjectProfile", "").strip('"').lower().startswith("pv"))
+                                        exists=int(body.get("Exists", "-1")), profile=body.get("ObjectProfile", "").strip('"'),
+                                        object_number=int(body.get("ObjectNumber", "-1")))
     mates = {}
     for name, body in sec.items():
         if name.startswith("Commander") and "Group:" in name and "Mates" in body:
@@ -688,7 +711,7 @@ def evaluate_run(args, peers, codes, ticks, receipt):
 
 def unit_split(mission, fit_source):
     """(host, second player) mover counts for a mission as moverowner splits the Team 0 commander 0 roster."""
-    count = len(mission_roster(mission_model(mission_fit_text(mission, fit_source))))
+    count = len(mission_roster(mission_model(mission_fit_text(mission, fit_source)), mission))
     second = sum(moverowner(i, count) for i in range(count))
     return count - second, second
 
@@ -750,6 +773,9 @@ def run_sweep(args):
         started = time.monotonic()
         try:
             units = unit_split(mission, getattr(args, "mission_fit", None) or args.install)
+        except RosterNotProvable as exc:
+            rows.append(sweep_row(mission, args, reason=f"RosterNotProvable: {exc}"))
+            continue
         except (OSError, ValueError, KeyError, ImportError) as exc:
             rows.append(sweep_row(mission, args, reason=f"no usable mission data: {type(exc).__name__}: {exc}"))
             continue
@@ -807,6 +833,12 @@ def main(argv=None):
     args.mission, args.sweep, args.sweep_seconds = own.mission, own.sweep, own.sweep_seconds
     if args.complete_mission and plan_mission(args) != (args.mission or "mc2_01"):
         raise SystemExit(f"--complete-mission order plan is for {plan_mission(args)}, not {args.mission or 'mc2_01'}")
+    if args.mission and not args.complete_mission and not args.sweep:
+        try:   # refuse before any game starts
+            peer_orders(args, 0)
+        except RosterNotProvable as exc:
+            print(f"RosterNotProvable: {exc}", file=sys.stderr)
+            return 2
     if args.sweep and args.win_after_sec:
         raise SystemExit("--sweep needs 1800 real steps per mission; do not combine with --win-after-sec")
     if args.sweep and (args.complete_mission or args.lobby or args.kill_peer or args.stall_ms or args.combat or args.compare_only):
