@@ -17,8 +17,8 @@ struct GpuResidencyPolicy {
 };
 constexpr GpuResidencyPolicy gpuResidencyPolicy(int quality) {
     // The frame ring needs 96 MiB including flight copies. Its upload admission must
-    // fit that allocation while all resources still share the 512 MiB low ceiling.
-    if (quality == 0) return {512 * gpuMiB, 128 * gpuMiB, 0, 2048, 2048};
+    // fit that allocation; shadow quality must not cap the whole scene at 512 MiB.
+    if (quality == 0) return {8192 * gpuMiB, 128 * gpuMiB, 0, 2048, 2048};
     // Medium's static-prop upload overlaps its staging copy and the resident scene.
     // Use the physical budget, as High does; a fixed 1 GiB cap makes that upload retry every frame.
     if (quality == 1) return {8192 * gpuMiB, 128 * gpuMiB, 32 * gpuMiB, 4096, 4096};
