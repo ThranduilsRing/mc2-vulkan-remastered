@@ -372,11 +372,11 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
                 for fh in held:
                     fh.close()
                 held = []
-            if timeout_s is not None and clock() - start >= timeout_s:
-                return Tokens([], clock() - start, total)
-            if not announced and on_wait:
+            if not announced and on_wait:   # before the deadline check: on a busy PC a short timeout_s can be over at the first look
                 on_wait(total)
                 announced = True
+            if timeout_s is not None and clock() - start >= timeout_s:
+                return Tokens([], clock() - start, total)
             if on_still_waiting and clock() - last_beat >= heartbeat_s:
                 last_beat = clock()
                 on_still_waiting(total, busy, last_beat - start)
