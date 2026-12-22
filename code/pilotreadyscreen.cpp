@@ -22,9 +22,18 @@ PilotReadyScreen.cpp			: Implementation of the PilotReadyScreen component.
 #include"../GuiRuntime/GuiRuntime.h"
 #include "mc2fmt.h"
 #include "../GameOS/gameos/input_capture_policy.h"
+#include "pilot_drag_rule.h"
 
 PilotReadyScreen* PilotReadyScreen::s_instance = nullptr;
 
+namespace {
+void clearRosterPilot(LogisticsMechIcon& icon) {
+	const bool vehicle = icon.getMech() && LogisticsData::instance->isVehicleUnit(icon.getMech());
+	auto* automatic = vehicle ? LogisticsData::instance->getVehiclePilot() : nullptr;
+	icon.setPilot(mc2::pilotAfterRemoval(vehicle, automatic));
+	icon.dimPilot(false);
+}
+}
 
 constexpr int PR_MSG_ADD = 62;
 constexpr int PR_MSG_REMOVE = 63;
@@ -581,9 +590,13 @@ void PilotReadyScreen::update()
 				pIcons[i].pointInside(userInput->getMouseDragX(), userInput->getMouseDragY()))
 				&& pIcons[i].getMech() )
 			{
-				beginDrag( pIcons[i].getMech()->getPilot() );
-				pIcons[i].dimPilot( true );
-				pIcons[i].setPilot( nullptr );
+				auto* pilot = pIcons[i].getMech()->getPilot();
+				if ( mc2::pilotMayLeaveMech( pilot ) )
+				{
+					beginDrag( pilot );
+					pIcons[i].dimPilot( true );
+					clearRosterPilot( pIcons[i] );
+				}
 			}
 
 			// VEHICLE-AUTO-PILOT-1: vehicles/support units (incl. copters) do not consume a
@@ -836,13 +849,13 @@ void PilotReadyScreen::removeSelectedPilot()
 		if ( pIcons[i].isSelected() )
 		{
 			// An auto-assigned vehicle pilot is hidden from the roster (isAvailable() false): it is never listed or removed.
-			if ( pIcons[i].getPilot() && pIcons[i].getPilot()->get().isAvailable() )
+			if ( pIcons[i].getPilot() && mc2::pilotMayLeaveMech( &pIcons[i].getPilot()->get() ) )
 			{
 				// add the pilot back into the list
 				int oldSel = pilotListBox.GetSelectedItem();
 				auto pNewItem = std::make_unique<LogisticsPilotListBoxItem>( pIcons[i].getPilot().transform([](auto ref) { return &ref.get(); }).value_or(nullptr) );
 				int newIndex = pilotListBox.AddItem( pNewItem.release() );
-				pIcons[i].setPilot( nullptr );
+				clearRosterPilot( pIcons[i] );
 				pIcons[i].select( 0 );
 				i++;
 				if ( i >= ICON_COUNT || !pIcons[i].getMech() )
@@ -903,7 +916,7 @@ void PilotReadyScreen::endDrag( LogisticsMechIcon* pIcon  )
 	if ( pIcon )
 	{
 		LogisticsPilot* pOldPilot = pIcon->getPilot().transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
-		if ( pOldPilot )
+		if ( pOldPilot && mc2::pilotMayLeaveMech( pOldPilot ) )
 			putBackPilot( pOldPilot );
 		pIcon->setPilot( pDragPilot );
 
@@ -922,11 +935,12 @@ void PilotReadyScreen::endDrag( LogisticsMechIcon* pIcon  )
 
 void PilotReadyScreen::putBackPilot( LogisticsPilot* pPilot )
 {
+	if ( !pPilot || !mc2::pilotMayLeaveMech( pPilot ) ) return;
 	for ( int i = 0; i < ICON_COUNT; i++ )
 	{
 		if ( pIcons[i].getPilot().transform([](auto ref) { return &ref.get(); }).value_or(nullptr) == pPilot )
 		{
-			pIcons[i].setPilot( nullptr );
+			clearRosterPilot( pIcons[i] );
 			pIcons[i].dimPilot( false );
 		}
 	}

@@ -74,14 +74,7 @@ std::string valueText( const mc2::rules::GameRules& g, const mc2::rules::Rule& r
 	return v == mc2::rules::getLong( mc2::rules::GameRules{}, r ) ? "MC2 Default (" + text + ")" : text;
 }
 
-// Rules no sim/economy code reads yet (the drop-limit and combat lanes consume them later): not shown at all (owner 12-18); a rule
-// reappears, and the rows below make room, as soon as its key leaves this list.
-bool ruleActive( std::string_view key )
-{
-	for ( std::string_view k : { "DropLimitMode", "DropWeightPurchase", "DropWeightStep", "Heat", "AmmoExplosions" } )
-		if ( k == key ) return false;
-	return true;
-}
+using mc2::rules::ruleActive;
 constexpr long kMountX = 169, kMountY = 200, kModsX = 640;   // the mods column sits kModsX right of the rules column
 constexpr std::size_t kModRows = GameRulesDialog::kPageRows;   // as many mod rows as the rules column shows (owner 12-05: a 10-row cap scrolled needlessly)
 const auto& addons() { static const auto value = mc2::mods::catalogue("mods"); return value; }
@@ -179,6 +172,8 @@ bool GameRulesDialog::init()
 	if (!d->modsPanel.tryInitDefsOnly("mcl_gamerules.fit")) return false;
 	if (!d->useSoloMissionFrame(kMountX, kMountY, false) || !d->modsPanel.useSoloMissionFrame(kMountX + kModsX, kMountY, true)) return false;
 	d->modsPanel.owner = d.get();
+	for ( const char* key : { "accept", "back", "preset" } )
+		d->modsPanel.setDefsElementDisabled( std::string("game.mcl_gamerules.button.") + key, true );
 	d->modsPanel.setDefsElementVisible("game.mcl_gamerules.button.accept", false);
 	d->modsPanel.setDefsElementVisible("game.mcl_gamerules.button.back", false);
 	// A hidden button still hit-tests: the mods column's copy of ADVANCED is hidden AND disabled, so it can never open the panel from there.
@@ -235,8 +230,12 @@ void GameRulesDialog::refreshRows()
 	for ( std::size_t i = 0; i < kPageRows; ++i )
 	{
 		const std::size_t ri = ruleOfSlot( i );
-		const bool hidden = ri < mc2::rules::kRuleCount && !ruleActive( mc2::rules::kRules[ri].key );
-		const int shift = -kRowStride * hiddenAbove;
+		const auto state = ri < mc2::rules::kRuleCount ? mc2::rules::ruleRowState( mc2::rules::kRules[ri], hiddenAbove )
+			: mc2::rules::RuleRowState{false, false, -kRowStride * hiddenAbove};
+		const bool hidden = state.hidden;
+		for ( const char* kind : { "button", "slider" } )
+			setDefsElementDisabled( rowKey( kind, i ), state.disabled );
+		const int shift = state.shift;
 		if ( i == aiSlot() ) aiShift = shift;
 		for ( const char* kind : { "text", "button", "slider" } )
 			setDefsElementShiftY( rowKey( kind, i ), shift );
@@ -349,6 +348,7 @@ void GameRulesDialog::refreshAi()
 	const Area list{x, y, w, h};
 	for ( std::size_t s = 0; s < kPageRows; ++s )
 	{
+		if ( ruleOfSlot( s ) < mc2::rules::kRuleCount && !ruleActive( mc2::rules::kRules[ruleOfSlot( s )].key ) ) continue;
 		if ( ( ruleOfSlot( s ) >= mc2::rules::kRuleCount && s != kAmmoSlot ) || s == ai || !getDefsElementScreenRect( rowKey( "button", s ), x, y, w, h ) ) continue;
 		if ( !mc2::dropdown::covers( true, list, Area{x, y, w, h} ) ) continue;
 		setDefsElementVisible( rowKey( "button", s ), !covered );
@@ -546,12 +546,13 @@ void GameRulesDialog::pollSliders()
 	for ( std::size_t i = 0; i < mc2::rules::kRuleCount; ++i )
 	{
 		const mc2::rules::Rule& r = mc2::rules::kRules[i];
-		if ( !mc2::rules::isSlider( r ) ) continue;
+		if ( !ruleActive( r.key ) || !mc2::rules::isSlider( r ) ) continue;
 		const long pos = getDefsSliderValue( sliderKey( i ) );
-		if ( pos == lastSlider[i] ) continue;
+		const auto value = mc2::rules::activeSliderValue( r, pos, lastSlider[i] );
+		if ( !value ) continue;
 		focusRow = static_cast<int>( i );
 		showFocus = false;	// pointer use: no outline
-		const long v = mc2::rules::valueFromSlider( r, pos );
+		const long v = *value;
 		if ( v != mc2::rules::getLong( working, r ) )
 		{
 			mc2::rules::setLong( working, r, v );
