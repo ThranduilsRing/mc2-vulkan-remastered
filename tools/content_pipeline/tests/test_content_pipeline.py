@@ -765,16 +765,131 @@ def test_orm_neutral_fill_ao_mr_cases(tmp_path):
     assert m.orm.sha256 == gltf_io.sha256_bytes((tmp_path / "m.png").read_bytes())
 
 
-def test_failed_cook_with_overwrite_leaves_the_old_package_unchanged(tmp_path, monkeypatch):
+def _files(folder):
+    return {f.relative_to(folder).as_posix(): f.read_bytes() for f in Path(folder).rglob("*") if f.is_file()}
+
+
+@pytest.fixture
+def mods(tmp_path):
+    """A folder that holds nothing but the package (and what a test puts beside it)."""
+    (tmp_path / "mods").mkdir()
+    return tmp_path / "mods"
+
+
+def _build(out, name="first", overwrite=False):
+    """The smallest real package (no assets): mod.json, models.json and content/report.json."""
+    return package.build_package([], out, mod_id="keep", name=name, overwrite=overwrite)
+
+
+def _mod_name(folder):
+    return json.loads((folder / "mod.json").read_text())["name"]
+
+
+def test_failed_cook_with_overwrite_leaves_the_old_package_unchanged(tmp_path, mods, monkeypatch):
     src, *_ = make_gltf(tmp_path)
     def asset():
         return gltf_file.to_ir("panel", "staticProp:panel", src, meta={"frame": "gltf"}, work_dir=tmp_path / "w")
-    out = package.build_package([asset()], tmp_path / "pkg", mod_id="keep", compress=False)
-    before = {f.relative_to(out): f.read_bytes() for f in out.rglob("*") if f.is_file()}
+    out = package.build_package([asset()], mods / "pkg", mod_id="keep", compress=False)
+    before = _files(mods)
+    assert "pkg/data/model_overrides/panel/pristine_intact_lod0.glb" in before
+    real = package.cook_asset
     def boom(*a, **k):
+        real(*a, **k)   # half a package is already written
         raise RuntimeError("cook failed")
     monkeypatch.setattr(package, "cook_asset", boom)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match="cook failed"):
         package.build_package([asset()], out, mod_id="keep", compress=False, overwrite=True)
-    assert {f.relative_to(out): f.read_bytes() for f in out.rglob("*") if f.is_file()} == before
-    assert not (tmp_path / ".pkg.new").exists()
+    assert _files(mods) == before
+    assert [p.name for p in mods.iterdir()] == ["pkg"]
+
+
+def test_a_package_that_fails_its_check_does_not_replace_the_old_one(mods, monkeypatch):
+    out = _build(mods / "pkg")
+    before = _files(mods)
+    monkeypatch.setattr(package, "check_package", lambda out: ["bad"])
+    with pytest.raises(ValueError, match="package check failed: bad"):
+        _build(out, "second", overwrite=True)
+    assert _files(mods) == before
+    assert [p.name for p in mods.iterdir()] == ["pkg"]
+
+
+@pytest.mark.parametrize("overwrite", [False, True])
+def test_folders_of_the_modder_beside_the_package_survive(mods, overwrite):
+    """`.pkg.new` and `.pkg.bak` are not ours: a source folder, or the only copy after a build that was killed in the middle of its swap."""
+    if overwrite:
+        _build(mods / "pkg")
+    for name in (".pkg.new", ".pkg.bak"):
+        (mods / name).mkdir()
+        (mods / name / "source.blend").write_bytes(name.encode())
+    _build(mods / "pkg", "second", overwrite=overwrite)
+    assert _mod_name(mods / "pkg") == "second"
+    for name in (".pkg.new", ".pkg.bak"):
+        assert (mods / name / "source.blend").read_bytes() == name.encode()
+    assert sorted(p.name for p in mods.iterdir()) == [".pkg.bak", ".pkg.new", "pkg"]
+
+
+def _rename_that_fails(monkeypatch, *failing):
+    """Path.rename refuses the calls whose number (from 1) is in `failing`."""
+    real, calls = Path.rename, []
+    def rename(self, target):
+        calls.append((self, Path(target)))
+        if len(calls) in failing:
+            raise PermissionError("in use")
+        return real(self, target)
+    monkeypatch.setattr(Path, "rename", rename)
+    return calls
+
+
+@pytest.mark.parametrize("failing", [1, 2])
+def test_failed_swap_puts_the_old_package_back(mods, monkeypatch, failing):
+    out = _build(mods / "pkg")
+    before = _files(mods)
+    _rename_that_fails(monkeypatch, failing)
+    with pytest.raises(PermissionError):
+        _build(out, "second", overwrite=True)
+    assert _files(mods) == before
+    assert [p.name for p in mods.iterdir()] == ["pkg"]
+
+
+def test_when_the_old_package_cannot_be_put_back_the_error_names_where_it_is(mods, monkeypatch):
+    out = _build(mods / "pkg")
+    before = _files(out)
+    _rename_that_fails(monkeypatch, 2, 3)
+    with pytest.raises(RuntimeError) as failed:
+        _build(out, "second", overwrite=True)
+    left = [p for p in mods.iterdir()]
+    assert len(left) == 1 and str(left[0]) in str(failed.value) and _files(left[0]) == before
+
+
+def test_a_package_that_appears_during_the_cook_is_not_replaced(mods, monkeypatch):
+    real = package._build_into
+    def slow(assets, stage, **k):
+        real(assets, stage, **k)
+        (mods / "pkg").mkdir()
+        (mods / "pkg/mod.json").write_text("another build")
+    monkeypatch.setattr(package, "_build_into", slow)
+    with pytest.raises(FileExistsError):
+        _build(mods / "pkg")
+    assert _files(mods) == {"pkg/mod.json": b"another build"}
+
+
+def test_a_file_at_the_target_is_refused_and_kept(mods):
+    (mods / "pkg").write_bytes(b"notes")
+    with pytest.raises(FileExistsError):
+        _build(mods / "pkg", overwrite=True)
+    assert _files(mods) == {"pkg": b"notes"}
+
+
+def test_overwrite_through_a_linked_folder_keeps_the_link(tmp_path, mods):
+    work = tmp_path / "work"
+    _build(work / "pkg")
+    link = mods / "pkg"
+    if sys.platform == "win32":
+        import _winapi
+        _winapi.CreateJunction(str(work / "pkg"), str(link))
+    else:
+        link.symlink_to(work / "pkg", target_is_directory=True)
+    assert _build(link, "second", overwrite=True) == link
+    assert link.resolve() == (work / "pkg").resolve()
+    assert _mod_name(link) == _mod_name(work / "pkg") == "second"
+    assert [p.name for p in mods.iterdir()] == [p.name for p in work.iterdir()] == ["pkg"]

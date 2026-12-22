@@ -11,9 +11,11 @@ Kept, always: logs, md/tsv/json/txt/csv, ack files, sheet/contact/montage images
 and any unit cited by an owner-facing artifact (owner-directives.md, plans/**, STATUS*.md, Look-decision notes under the ops dir).
 A "unit" is a top-level dir of the proofs root; the containers box/ and pc-run/ are walked one level down.
 Never touched: A:/mc2-cook-cache, installs, anything outside the proofs root.
+When a citation file or folder cannot be read (or the ledger is missing or empty), --apply deletes nothing, names it and exits 2.
 
 proof_gc_launch(state_dir) is the claudewatch hook: at most once per 24 h (lease file proof-gc.until, written first) it starts a detached
-`proof_gc.py --apply --symbols` (sweep, then `symstore prune --days 7` and pack); the ~20 min scan never runs inside the tick. It never raises."""
+`proof_gc.py --log <state>/proof-gc.log --apply --symbols` (sweep, then `symstore prune --days 7` and pack); the ~20 min scan never runs
+inside the tick. A BLOCKED line of the last run is repeated in the next day's report. It never raises."""
 from __future__ import annotations
 
 import argparse
@@ -21,6 +23,7 @@ import os
 import re
 import sys
 import time
+from fnmatch import fnmatch
 from pathlib import Path
 
 PROOFS_ROOT = os.environ.get("MC2_PROOFS_ROOT", "E:/mc2-live/proofs")  # drive-path: ok
@@ -31,6 +34,7 @@ KEEP_NAME = re.compile(r"(sheet|contact|montage|summary|grid|compare|ack)", re.I
 PART_MIN_AGE_S = 3600
 SYMBOL_PRUNE_DAYS = 7
 DAILY_GAP_S = 24 * 3600
+CITE_EXT = (".md", ".txt", ".tsv", ".json")
 CITE_RE = re.compile(r"(?:mc2-proofs|mc2-live[/\\]proofs)[/\\]([^\s`\"'|)<>,;\]\[]+)")
 GB = 2 ** 30
 
@@ -39,22 +43,28 @@ def _norm(rel: str) -> str:
     return rel.replace("\\", "/").strip("/").rstrip(".:*").lower()
 
 
+def _is_link(path: str) -> bool:
+    return os.path.islink(path) or os.path.isjunction(path)
+
+
 def cited_paths(ops_dir: str | os.PathLike = OPS_DIR, unreadable: list | None = None) -> set[str]:
     """Proof paths (relative to the proofs root, lowercased) cited by owner-facing artifacts.
-    A missing ledger or a citation file that cannot be read is appended to `unreadable`: the citations are then incomplete."""
+    A ledger that is missing or empty, a missing plans/, and every citation file or folder that cannot be read go to `unreadable`:
+    the citations are then incomplete. (Path.glob and rglob hide a folder they cannot list, so the folders are listed here.)"""
     ops = Path(ops_dir)
     unreadable = [] if unreadable is None else unreadable
-    files: list[Path] = []
-    for name in ("owner-directives.md",):
-        if (ops / name).is_file():
-            files.append(ops / name)
-        else:
-            unreadable.append(ops / name)
-    files += [p for p in ops.glob("STATUS*.md")]
-    files += [p for p in ops.glob("*ook*ecision*")]
-    plans = ops / "plans"
-    if plans.is_dir():
-        files += [p for p in plans.rglob("*") if p.is_file() and p.suffix.lower() in (".md", ".txt", ".tsv", ".json")]
+    ledger = ops / "owner-directives.md"
+    files, folders = [ledger], [ops / "plans"]
+    try:
+        for entry in sorted(os.scandir(ops), key=lambda e: e.name):
+            if fnmatch(entry.name, "STATUS*.md") or fnmatch(entry.name, "*ook*ecision*"):
+                (folders if entry.is_dir() else files).append(Path(entry.path))
+    except OSError:
+        unreadable.append(ops)
+    for folder in folders:
+        for p, dirs, names in os.walk(folder, onerror=lambda e, folder=folder: unreadable.append(Path(e.filename or folder))):
+            files += [Path(p, n) for n in names if os.path.splitext(n)[1].lower() in CITE_EXT]
+            unreadable += [Path(p, d) for d in dirs if _is_link(os.path.join(p, d))]   # os.walk does not enter a linked folder
     out: set[str] = set()
     for f in files:
         try:
@@ -62,6 +72,8 @@ def cited_paths(ops_dir: str | os.PathLike = OPS_DIR, unreadable: list | None = 
         except OSError:
             unreadable.append(f)
             continue
+        if f == ledger and not text.strip():
+            unreadable.append(f)
         for m in CITE_RE.finditer(text):
             rel = _norm(m.group(1))
             if rel:
@@ -74,11 +86,12 @@ def _is_cited(unit_rel: str, cites: set[str]) -> bool:
     return any(c == u or c.startswith(u + "/") or u.startswith(c + "/") for c in cites)
 
 
-def units(root: Path):
-    """Yield (relative path, absolute dir) for every proof unit."""
+def units(root: Path, unreadable: list):
+    """Yield (relative path, absolute dir) for every proof unit; a root or container that cannot be listed is appended to `unreadable`."""
     try:
         entries = sorted(os.scandir(root), key=lambda e: e.name)
     except OSError:
+        unreadable.append(root)
         return
     for e in entries:
         if not e.is_dir(follow_symlinks=False):
@@ -89,33 +102,37 @@ def units(root: Path):
                     if c.is_dir(follow_symlinks=False):
                         yield f"{e.name}/{c.name}", Path(c.path)
             except OSError:
-                pass
+                unreadable.append(e.path)
         else:
             yield e.name, Path(e.path)
 
 
-def walk_files(d: Path):
-    for p, dirs, fs in os.walk(d, followlinks=False):
-        dirs[:] = [x for x in dirs if not os.path.islink(os.path.join(p, x))]
+def walk_files(d: Path, unreadable: list | None = None):
+    """Yield (path, name, lstat) below `d`; folders and files that cannot be read are appended to `unreadable`."""
+    unreadable = [] if unreadable is None else unreadable
+    for p, dirs, fs in os.walk(d, followlinks=False, onerror=lambda e: unreadable.append(e.filename)):
+        dirs[:] = [x for x in dirs if not _is_link(os.path.join(p, x))]
         for n in fs:
             fp = os.path.join(p, n)
             try:
                 st = os.lstat(fp)
             except OSError:
+                unreadable.append(fp)
                 continue
             yield fp, n, st
 
 
 def sweep(root=PROOFS_ROOT, ops_dir=OPS_DIR, days: float = 7, apply: bool = False, now: float | None = None) -> dict:
-    """Returns {'part': bytes, 'raw': bytes, 'kept_cited': n units, 'kept_marker': n, 'kept_young': n, 'files': n, 'deleted': [paths]}."""
+    """Returns {'part': bytes, 'raw': bytes, 'kept_cited': n units, 'kept_marker': n, 'kept_young': n, 'files': n, 'deleted': [paths]}.
+    'unread' lists the citation files and folders that could not be read: with any, `apply` deletes nothing and the sweep only counts.
+    A unit with a folder or file that cannot be read keeps its raw files ('kept_unreadable'): it may hold a KEEP marker or a young file."""
     now = time.time() if now is None else now
     root = Path(root)
-    unreadable: list = []
-    cites = cited_paths(ops_dir, unreadable)
-    blocked = bool(unreadable) and apply
-    apply = apply and not blocked  # incomplete citations: the dry run goes on, nothing is deleted
-    res = {"blocked": [str(p) for p in unreadable], "part": 0, "raw": 0, "part_files": 0, "raw_files": 0, "kept_cited": 0, "kept_marker": 0, "kept_young": 0,
-           "units": 0, "deleted": [], "errors": 0, "kept_cited_gb": 0.0}
+    unread: list = []
+    cites = cited_paths(ops_dir, unread)
+    apply = apply and not unread
+    res = {"unread": [str(p) for p in unread], "part": 0, "raw": 0, "part_files": 0, "raw_files": 0, "kept_cited": 0, "kept_marker": 0,
+           "kept_young": 0, "kept_unreadable": 0, "units": 0, "deleted": [], "errors": 0, "kept_cited_gb": 0.0}
     cutoff = now - days * 86400
 
     def remove(fp: str) -> bool:
@@ -130,15 +147,20 @@ def sweep(root=PROOFS_ROOT, ops_dir=OPS_DIR, days: float = 7, apply: bool = Fals
             res["errors"] += 1
             return False
 
-    for rel, d in units(root):
+    unlisted: list = []
+    for rel, d in units(root, unlisted):
         res["units"] += 1
-        files = list(walk_files(d))
+        hidden: list = []
+        files = list(walk_files(d, hidden))
         # dead partial downloads (whether or not the unit is cited: a .part is never a proof)
         for fp, n, st in files:
             if n.startswith(".") and n.endswith(".part") and now - st.st_mtime > PART_MIN_AGE_S:
                 if remove(fp):
                     res["part"] += st.st_size
                     res["part_files"] += 1
+        if hidden:
+            res["kept_unreadable"] += 1
+            continue
         if not files:
             continue
         newest = max(st.st_mtime for _, _, st in files)
@@ -159,6 +181,7 @@ def sweep(root=PROOFS_ROOT, ops_dir=OPS_DIR, days: float = 7, apply: bool = Fals
                 if remove(fp):
                     res["raw"] += st.st_size
                     res["raw_files"] += 1
+    res["errors"] += len(unlisted)
     return res
 
 
@@ -167,7 +190,7 @@ def format_report(res: dict, apply: bool) -> str:
     return (f"proof_gc {'APPLY' if apply else 'DRY-RUN'}: {res['units']} units; "
             f"{verb} part={res['part'] / GB:.2f} GB ({res['part_files']} files), raw={res['raw'] / GB:.2f} GB ({res['raw_files']} files), "
             f"total={(res['part'] + res['raw']) / GB:.2f} GB; kept: young={res['kept_young']} units, KEEP-marker={res['kept_marker']}, "
-            f"cited={res['kept_cited']} (raw {res['kept_cited_gb']:.2f} GB protected); errors={res['errors']}")
+            f"cited={res['kept_cited']} (raw {res['kept_cited_gb']:.2f} GB protected), unreadable={res['kept_unreadable']}; errors={res['errors']}")
 
 
 def _lease_held(lease: Path, now: float) -> bool:
@@ -218,11 +241,17 @@ def proof_gc_launch(state_dir, now: float | None = None, spawn=None) -> str | No
         lease.write_text(str(int(now + DAILY_GAP_S)), encoding="utf-8")
     except OSError:
         return None
+    log = lease.with_name("proof-gc.log")
     try:
-        proc = (spawn or _spawn_detached)([sys.executable, str(Path(__file__).resolve()), "--apply", "--symbols"])
+        blocked = [ln for ln in log.read_text(encoding="utf-8", errors="replace").splitlines() if "BLOCKED" in ln]
+    except OSError:
+        blocked = []
+    last = f"; last run: {blocked[-1][:300]}" if blocked else ""
+    try:
+        proc = (spawn or _spawn_detached)([sys.executable, str(Path(__file__).resolve()), "--log", str(log), "--apply", "--symbols"])
     except Exception as ex:  # noqa: BLE001
-        return f"proof_gc could not start: {ex}"
-    return f"proof_gc started detached (pid {getattr(proc, 'pid', '?')}, apply + symbols)"
+        return f"proof_gc could not start: {ex}{last}"
+    return f"proof_gc started detached (pid {getattr(proc, 'pid', '?')}, apply + symbols){last}"
 
 
 def main(argv=None) -> int:
@@ -233,14 +262,19 @@ def main(argv=None) -> int:
     ap.add_argument("--ops", default=OPS_DIR)
     ap.add_argument("--days", type=float, default=7)
     ap.add_argument("--symbols", action="store_true", help="also run symstore prune + pack (with --apply only)")
+    ap.add_argument("--log", help="also write the report here (the daily run has no other output)")
     a = ap.parse_args(argv)
     apply = a.apply and not a.dry_run
     res = sweep(a.root, a.ops, a.days, apply)
-    print(format_report(res, apply and not res["blocked"]))
-    if res["blocked"]:
-        print(f"proof_gc {'BLOCKED: nothing deleted' if apply else 'NOTE: --apply would stop'}; cannot read {', '.join(res['blocked'])}")
-        if apply:
-            return 2
+    unread = res["unread"]
+    lines = [format_report(res, apply and not unread)]
+    if unread:
+        lines.append(f"proof_gc {'BLOCKED: nothing deleted' if apply else 'NOTE: --apply would stop'}; cannot read {', '.join(unread)}")
+    print("\n".join(lines))
+    if a.log:
+        Path(a.log).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if unread and apply:
+        return 2
     if apply and a.symbols:
         print(symbol_maintenance())
     return 0

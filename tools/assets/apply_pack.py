@@ -19,8 +19,8 @@ def sha256(p):
     return h.hexdigest()
 
 
-def atomic_copy(src, dst, digest=None):
-    """Publish a private inode; an install may share the old inode with its seed."""
+def stage_copy(src, dst, digest=None):
+    """Copy src to a private file beside dst, check it and return its path; dst is not touched. A failed copy leaves nothing behind."""
     dst = Path(dst)
     with tempfile.NamedTemporaryFile(dir=dst.parent, delete=False) as stream:
         pending = Path(stream.name)
@@ -28,6 +28,15 @@ def atomic_copy(src, dst, digest=None):
         shutil.copyfile(src, pending)
         if digest is not None and sha256(pending) != digest:
             raise ValueError(f'{dst}: sha256 mismatch before replacement')
+    except BaseException:
+        pending.unlink(missing_ok=True)
+        raise
+    return pending
+
+def atomic_copy(src, dst, digest=None):
+    """Publish a private inode; an install may share the old inode with its seed."""
+    pending = stage_copy(src, dst, digest)
+    try:
         os.replace(pending, dst)
     finally:
         pending.unlink(missing_ok=True)
@@ -54,36 +63,51 @@ def main(argv=None):
     a = ap.parse_args(argv)
     install, packs = Path(a.install), Path(a.packs)
     man = json.loads((packs / 'pack-manifest.json').read_text())
-    if not a.dry_run:
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-        import pak_pin  # noqa: PLC0415  (owner 12-17: pinned game paks are never rewritten)
-        try:
-            pak_pin.guard_write(f"apply_pack into {install}", install)
-        except pak_pin.PakRewriteRefused as exc:
-            print(exc)
-            return 1
-        if a.clone_from:
-            clone(Path(a.clone_from), install, man['remove'])
     adds = [(rel, u) for rel, u in sorted(man['units'].items())]
-    for rel, u in adds:
-        print(f"ADD    {rel}  {u['bytes']} bytes  sha256={u['sha256'][:16]}")
     if a.dry_run:
+        for rel, u in adds:
+            print(f"ADD    {rel}  {u['bytes']} bytes  sha256={u['sha256'][:16]}")
         for rel in man['remove']:
             print(f'REMOVE {rel}')
         print(f"dry run: {len(adds)} adds, {len(man['remove'])} removes")
         return 0
-    # every pack is copied and checked before the first loose file goes
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+    import pak_pin  # noqa: PLC0415  (owner 12-17: pinned game paks are never rewritten)
+    try:
+        pak_pin.guard_write(f"apply_pack into {install}", install)
+    except pak_pin.PakRewriteRefused as exc:
+        print(exc)
+        return 1
+    if man['remove'] and not adds:
+        print(f"FAIL   the manifest removes {len(man['remove'])} files and adds no pack that holds them"); return 1
     for rel, u in adds:
-        dst = install / rel
-        try:
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            atomic_copy(packs / rel, dst, u['sha256'])
-            if sha256(dst) != u['sha256']:
-                print(f'FAIL   {rel}: sha256 mismatch after copy'); return 1
-        except (OSError, ValueError) as exc:
-            print(f'FAIL   {rel}: {exc}'); return 1
+        print(f"ADD    {rel}  {u['bytes']} bytes  sha256={u['sha256'][:16]}")
+    # Every pack is copied beside its place and checked before the install changes at all; then all packs go in, and only when each one
+    # reads back right the first loose file goes. A failure on the way leaves every loose file (loose files override the packs).
+    pending = {}
+    rel = None
+    try:
+        for rel, u in adds:
+            (install / rel).parent.mkdir(parents=True, exist_ok=True)
+            pending[rel] = stage_copy(packs / rel, install / rel, u['sha256'])
+        rel = None
+        if a.clone_from:
+            clone(Path(a.clone_from), install, man['remove'])
+        for rel in pending:
+            os.replace(pending[rel], install / rel)
+        for rel, u in adds:
+            if sha256(install / rel) != u['sha256']:
+                raise ValueError('sha256 mismatch after copy')
+    except (OSError, ValueError) as exc:
+        print(f"FAIL   {rel or f'clone of {a.clone_from}'}: {exc}"); return 1
+    finally:
+        for path in pending.values():
+            path.unlink(missing_ok=True)
+    added = {Path(rel) for rel, _ in adds}
     removed = kept = missing = 0
     for rel, digest in man['remove'].items():
+        if Path(rel) in added:
+            continue   # an earlier pack at the place of a new one: replaced above, not to be removed
         f = install / rel
         if not f.is_file():
             missing += 1; continue

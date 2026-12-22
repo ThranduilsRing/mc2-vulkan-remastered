@@ -713,10 +713,76 @@ def test_apply_keeps_loose_files_when_the_guard_refuses(tmp_path, monkeypatch):
     assert not (install / 'paks').exists()
 
 
-def test_apply_keeps_loose_files_when_a_pack_fails_its_checksum(tmp_path, monkeypatch):
+def test_apply_keeps_loose_files_when_a_pack_fails_its_checksum(tmp_path):
     ap, src, install = _loose_install(tmp_path, bad_checksum=True)
-    import pak_pin
-    monkeypatch.setattr(pak_pin, 'guard_write', lambda what, target='': None)
     assert ap.main([str(install), str(src)]) == 1
-    assert (install / 'data/a.tga').read_bytes() == b'loose'
-    assert not (install / 'paks/loose.mc2pak').exists()
+    assert _install_files(install) == {'data/a.tga': b'loose'}
+
+
+def test_apply_removes_the_loose_files_after_good_packs(tmp_path):
+    """The control of the tests around it: the same install does lose its superseded file when nothing is wrong."""
+    ap, src, install = _loose_install(tmp_path)
+    assert ap.main([str(install), str(src)]) == 0
+    assert _install_files(install) == {'paks/loose.mc2pak': b'new pack'}
+
+
+def _install_files(install):
+    return {p.relative_to(install).as_posix(): p.read_bytes() for p in install.rglob('*') if p.is_file()}
+
+
+@pytest.mark.parametrize('fault', ['checksum', 'missing'])
+def test_apply_changes_no_pack_when_a_later_one_is_bad(tmp_path, fault):
+    ap, src, install = _loose_install(tmp_path)
+    (install / 'paks').mkdir()
+    (install / 'paks/loose.mc2pak').write_bytes(b'old pack')
+    man = json.loads((src / 'pack-manifest.json').read_text())
+    (src / 'paks/zz.mc2pak').write_bytes(b'second')
+    man['units']['paks/zz.mc2pak'] = dict(bytes=6, sha256='0' * 64 if fault == 'checksum' else ap.sha256(src / 'paks/zz.mc2pak'))
+    if fault == 'missing':
+        (src / 'paks/zz.mc2pak').unlink()
+    (src / 'pack-manifest.json').write_text(json.dumps(man))
+    assert ap.main([str(install), str(src)]) == 1
+    assert _install_files(install) == {'data/a.tga': b'loose', 'paks/loose.mc2pak': b'old pack'}
+
+
+def test_apply_never_removes_a_pack_it_just_added(tmp_path):
+    ap, src, install = _loose_install(tmp_path)
+    (install / 'paks').mkdir()
+    (install / 'paks/loose.mc2pak').write_bytes(b'new pack')   # an earlier pack with the same bytes, listed as superseded
+    man = json.loads((src / 'pack-manifest.json').read_text())
+    man['remove']['paks/loose.mc2pak'] = ap.sha256(install / 'paks/loose.mc2pak')
+    (src / 'pack-manifest.json').write_text(json.dumps(man))
+    assert ap.main([str(install), str(src)]) == 0
+    assert _install_files(install) == {'paks/loose.mc2pak': b'new pack'}
+
+
+def test_apply_refuses_a_manifest_that_removes_files_and_adds_no_pack(tmp_path, capsys):
+    ap, src, install = _loose_install(tmp_path)
+    man = json.loads((src / 'pack-manifest.json').read_text())
+    (src / 'pack-manifest.json').write_text(json.dumps(dict(man, units={})))
+    assert ap.main([str(install), str(src)]) == 1
+    assert _install_files(install) == {'data/a.tga': b'loose'}
+    assert 'FAIL' in capsys.readouterr().out
+
+
+def test_apply_clone_with_a_bad_pack_leaves_no_partial_clone(tmp_path):
+    ap, src, seed = _loose_install(tmp_path, bad_checksum=True)
+    (seed / 'data/b.ini').write_bytes(b'b')
+    clone = tmp_path / 'clone'
+    assert ap.main([str(clone), str(src), '--clone-from', str(seed)]) == 1
+    assert _install_files(clone) == {}
+    assert _install_files(seed) == {'data/a.tga': b'loose', 'data/b.ini': b'b'}
+
+
+def test_apply_dry_run_and_clone_print_what_they_did(tmp_path, capsys):
+    ap, src, seed = _loose_install(tmp_path)
+    (seed / 'data/b.ini').write_bytes(b'b')
+    clone = tmp_path / 'clone'
+    add = f"ADD    paks/loose.mc2pak  8 bytes  sha256={ap.sha256(src / 'paks/loose.mc2pak')[:16]}\n"
+    assert ap.main([str(clone), str(src), '--clone-from', str(seed), '--dry-run']) == 0
+    assert capsys.readouterr().out == add + 'REMOVE data/a.tga\ndry run: 1 adds, 1 removes\n'
+    assert not clone.exists()
+    assert ap.main([str(clone), str(src), '--clone-from', str(seed)]) == 0
+    assert capsys.readouterr().out == add + 'applied: 1 packs added, 0 removed, 0 kept (modified), 1 already absent\n'
+    assert _install_files(clone) == {'data/b.ini': b'b', 'paks/loose.mc2pak': b'new pack'}
+    assert _install_files(seed) == {'data/a.tga': b'loose', 'data/b.ini': b'b'}
