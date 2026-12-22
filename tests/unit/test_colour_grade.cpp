@@ -16,19 +16,57 @@ TEST_CASE("colour grade/weight 0 is exactly neutral for every value") {
     CHECK(sameBits(cg::settings(9, 1.0f), cg::kNeutral));
 }
 
-TEST_CASE("colour grade/presets at full day weight") {
-    const auto p1 = cg::settings(1, 1.0f);
-    CHECK(p1.tintScale == doctest::Approx(0.25f));
-    CHECK(p1.skyEncode == 1.0f);
-    CHECK(p1.gain[0] == 1.0f);
-    const auto p2 = cg::settings(2, 1.0f);
-    CHECK(p2.tintScale == doctest::Approx(0.25f));
-    CHECK(p2.gain[0] == doctest::Approx(1.02f)); CHECK(p2.gain[1] == doctest::Approx(1.00f)); CHECK(p2.gain[2] == doctest::Approx(0.98f));
-    CHECK(p2.highlights[0] == doctest::Approx(1.02f)); CHECK(p2.highlights[2] == doctest::Approx(0.97f));
-    CHECK(p2.shadows[0] == 1.0f);
-    const auto p3 = cg::settings(3, 1.0f);
-    CHECK(p3.tintScale == 0.0f);
-    CHECK(p3.skyEncode == 1.0f);
+TEST_CASE("colour grade/presets at full day weight: every field against the brief's table (RULING 12-21 item 4)") {
+    // tint, sky encode, gain, shadows, highlights. Weight 1 gives the preset exactly (a + (b - a) * 1 is exact for these values).
+    const cg::Settings expected[4] = {
+        {1.00f, 0.0f, {1.00f, 1.00f, 1.00f}, {1, 1, 1}, {1.00f, 1.00f, 1.00f}},   // 0 Original tint
+        {0.25f, 1.0f, {1.00f, 1.00f, 1.00f}, {1, 1, 1}, {1.00f, 1.00f, 1.00f}},   // 1 Painted ground (ships, owner 12-22)
+        {0.25f, 1.0f, {1.02f, 1.00f, 0.98f}, {1, 1, 1}, {1.02f, 1.00f, 0.97f}},   // 2 Warm afternoon
+        {0.00f, 1.0f, {1.00f, 1.00f, 1.00f}, {1, 1, 1}, {1.00f, 1.00f, 1.00f}},   // 3 Fully painted
+    };
+    for (int v = 0; v <= 3; ++v) {
+        CAPTURE(v);
+        CHECK(sameBits(cg::settings(v, 1.0f), expected[v]));
+    }
+}
+
+TEST_CASE("colour grade/a night sky under a day sun keeps the linear sky; ground and composite still follow the sun") {
+    // mc2_13: pitch 37 (weight 1), sky 5 = night_moon.
+    for (int v = 1; v <= 3; ++v) {
+        CAPTURE(v);
+        const auto night = cg::settings(v, 1.0f, true), day = cg::settings(v, 1.0f, false);
+        CHECK(night.skyEncode == 0.0f);
+        CHECK(day.skyEncode == 1.0f);
+        CHECK(night.tintScale == day.tintScale);
+        CHECK(std::memcmp(night.gain, day.gain, sizeof day.gain) == 0);
+        CHECK(std::memcmp(night.highlights, day.highlights, sizeof day.highlights) == 0);
+    }
+}
+
+TEST_CASE("colour grade/the mission day weight comes from the authored sun, not from rain at load") {
+    // A day mission loaded while it rains: the live night factor is raised (weather.cpp) and the daylight level drops to .25.
+    CHECK(terrain_daylight::level(50.0f, false, 0.75f) == doctest::Approx(0.25f));
+    CHECK(cg::missionDayWeight(50.0f) == 1.0f);
+    // Dry, it equals the published daylight level: full day, the mc2_09 dusk sun (pitch 22.5) and the mc2_10 horizon night.
+    for (float pitch : {50.0f, 37.0f, 22.5f, 180.0f}) {
+        CAPTURE(pitch);
+        CHECK(cg::missionDayWeight(pitch) == terrain_daylight::level(pitch, false, mc2_mission_light::nightFromSun(pitch)));
+    }
+    CHECK(cg::missionDayWeight(22.5f) == doctest::Approx(0.8333f).epsilon(0.001));
+    CHECK(cg::missionDayWeight(180.0f) == 0.0f);
+}
+
+TEST_CASE("colour grade/mission end is neutral and stays closed until the next load re-arms it") {
+    cg::reset(); cg::capture(2, 1.0f);
+    CHECK(cg::latched().gain[0] == 1.02f);
+    cg::endMission();
+    CHECK(sameBits(cg::latched(), cg::kNeutral));
+    CHECK_FALSE(cg::capture(2, 1.0f));   // a menu camera publish latches nothing
+    CHECK(sameBits(cg::latched(), cg::kNeutral));
+    cg::reset();
+    CHECK(cg::capture(2, 1.0f));
+    CHECK(cg::latched().gain[0] == 1.02f);
+    cg::reset();
 }
 
 TEST_CASE("colour grade/dusk weight lerps from neutral") {

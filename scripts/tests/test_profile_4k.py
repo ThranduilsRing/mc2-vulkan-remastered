@@ -346,3 +346,20 @@ def test_a_mission_without_a_camera_set_is_seen_from_the_players_start(tmp_path,
     assert profile_4k.camera_poses("mc2_01", tmp_path)[0]["pos"] == [2496, -1941, 0]   # its own set, as before
     with pytest.raises(ValueError, match="no player unit for mc2_19"):
         profile_4k.camera_poses("mc2_19", tmp_path)
+
+
+# 910 review 12-22 #7: a ColourGrade 0/1 A/B is refused unless --vary names it, and --vary admits only the keys it names.
+@pytest.mark.parametrize("b_spec,vary,ok", [
+    ("ColourGrade=1", (), False),
+    ("ColourGrade=1", ("ColourGrade",), True),
+    ("ColourGrade=1,DaylightBoost=1", ("ColourGrade",), False)])
+def test_preflight_vary_admits_only_the_named_options(tmp_path, monkeypatch, b_spec, vary, ok):
+    monkeypatch.setattr(profile_4k.rbb.ms, "exe_block", lambda exe: {"sha256": "0" * 64})
+    exe = tmp_path / "mc2.exe"
+    plan = [("mc2_01@p12", tmp_path / "a", exe, {"MC2_OPTIONS_OVERRIDE": "ColourGrade=0"}, "A"),
+            ("mc2_01@p12", tmp_path / "b", exe, {"MC2_OPTIONS_OVERRIDE": b_spec}, "B")]
+    if ok:
+        assert profile_4k.preflight(plan, None, vary) == {exe: "0" * 64}
+    else:
+        with pytest.raises(profile_4k.render_options_pin.OptionsMismatch):
+            profile_4k.preflight(plan, None, vary)

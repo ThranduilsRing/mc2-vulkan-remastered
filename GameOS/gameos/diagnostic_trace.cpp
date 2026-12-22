@@ -45,6 +45,7 @@ const std::unordered_set<std::string>& knownTags() {
         "FPLOD", // [FPLOD v1] LOD swaps near the eye per pilot perf window (code/pilot_drive.cpp, mclib/lod_pop_census.h). Opt-in.
         "LIGHTBAKE_PROOF",
         "WATER_BAKE", // Reflection bake cost and invalidation reason. Opt-in.
+        "COLOUR_GRADE", // [COLOUR_GRADE] one line per mission load: the latched ColourGrade value, day weight, sky, biome, tint and encode (MissionEnvironmentAdapter.cpp). Opt-in.
         "ANIM_GATE",
         "TerrainLOD_prod",
         "TERRAIN_ACTIVE_AB",

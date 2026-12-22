@@ -9,6 +9,7 @@ sunDlg.cpp			: Implementation of the sunDlg component. dialog for sun settings
 #include "sunDlg.h"
 #include "resource.h"
 #include "camera.h"
+#include "../GameOS/gameos/utils/colour_grade.h"
 #include "utilities.h"
 #include "EditorInterface.h"
 
@@ -111,6 +112,7 @@ void SunDlg::applyChanges()
 		eye->lightPitch = eye->dayLightPitch = m_InitialSunPitch;
 		eye->rotateLightUp(0.0);
 		eye->rotateLightDown(0.0);
+		colour_grade::reset();   // the Day colours weight follows the new sun at the next lighting publish
 	}
 
 	eye->update();

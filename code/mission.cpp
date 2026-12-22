@@ -36,6 +36,7 @@
 #include <limits>
 #include <imgui.h>
 #include "../GameOS/gameos/hitch_stats.h"
+#include "../GameOS/gameos/utils/colour_grade.h"
 
 namespace {
 struct MissionOrderAccess {
@@ -1214,6 +1215,7 @@ void Mission::destroy (bool initLogistics)
     mc2::render_view::resetClock();
     mission_phase_mark("mission_destroy");   // the warm-up state and the spare host-memory reservation end with the mission
     mc2::net::endMission();
+    colour_grade::endMission();   // a Warm afternoon gain does not stay on the menus
     extern void gosRendererReleaseHudTextures(uint32_t);
     gosRendererReleaseHudTextures(0);
     orderRecipients.clear();
