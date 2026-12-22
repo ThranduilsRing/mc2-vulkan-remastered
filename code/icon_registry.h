@@ -304,10 +304,10 @@ public:
     // storage, purchase and deployment (apply) for a vehicle with a cell of its own (ownSheet, the strip or a mod sheet), in the salvage
     // row and force group's (blit) order: select()'s mod-owned HUD art, else sheetCellPick (its own cell before a mod's mech/<stem>
     // picture, which serves only past the sheet); never the template's mech cell. Empty: no art (the caller's fallbacks).
-    Pick vehiclePick(const std::map<std::string, int>& priority, const Query& q, const std::string& ownSheet, bool stockServes, bool bayServes) const {
+    Pick vehiclePick(const std::map<std::string, int>& priority, const Query& q, std::string_view ownSheet, bool stockServes, bool bayServes) const {
         Pick pick = select(priority, q);
         if (ownSheet.empty() || pick.hud) return pick;
-        const std::string key = sheetCellPick(ownSheet, q.index, q.stem, stockServes, bayServes, [&](const std::string& k) { return find(k) != nullptr; });
+        const std::string key = sheetCellPick(ownSheet, q.index, q.stem, stockServes, bayServes, [&](std::string_view k) { return find(std::string(k)) != nullptr; });
         const Icon* own = key.empty() ? nullptr : find(key);
         return own ? Pick{own, own, false, false} : Pick{};
     }
