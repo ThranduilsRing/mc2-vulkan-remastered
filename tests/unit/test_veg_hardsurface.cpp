@@ -594,7 +594,7 @@ TEST_CASE("building glass: the glass hiding a lit-window core is the key the pro
     CHECK(frag.find("rgb = lerp(rgb, max(rgb, vCoreGlow)") != std::string::npos);
     CHECK(frag.find("if ((vMaterialFlags & 3u) == 2u && (uEnv.nightState.x != 0.0 || uEnv.nightState.y > 1e-4)) rgb = vArgb;") != std::string::npos);
     CHECK(vert.find("const uint kFlagLitCore = 1u << 8;") != std::string::npos);
-    CHECK(vert.find("output.vCoreGlow = (inst.flags & (kFlagLitCore | kFlagIsLightsOut)) == kFlagLitCore") != std::string::npos);
+    CHECK(vert.find("output.vCoreGlow = !tree && (inst.flags & (kFlagLitCore | kFlagIsLightsOut)) == kFlagLitCore") != std::string::npos);
 }
 
 TEST_CASE("toneFoliageRgb darkens and desaturates RGB, leaves alpha, tone 0 is identity") {
