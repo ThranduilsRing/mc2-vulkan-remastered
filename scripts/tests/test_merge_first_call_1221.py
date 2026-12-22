@@ -132,6 +132,18 @@ def test_time_queued_for_the_lease_counts_against_neither_limit(tmp_path, monkey
     log.close()
 
 
+def test_a_row_queued_for_build_tokens_is_not_hung_but_keeps_its_own_limit(tmp_path, monkeypatch):
+    monkeypatch.setenv("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json"))
+    monkeypatch.setenv("MC2_BUILD_TOKEN_DIR", str(tmp_path))
+    monkeypatch.setattr(row_watchdog, "HANG_LOG", tmp_path / "gate-hang.jsonl")
+    ticket = tmp_path / "ticket-00000000000000000001.lock"
+    for state, timeout, want in (("waiter", 60, (0, "ok")), ("holder", 60, (125, "hang")), ("waiter", 2, (124, "timeout"))):
+        log, p = _spawn(tmp_path, "import time; time.sleep(5)")
+        ticket.write_bytes(b"\0" + json.dumps({"pid": p.pid, "state": state}).encode())
+        assert row_watchdog.watch(p, log, "contracts", timeout=timeout, limit=1, poll_s=0.2) == want
+        log.close()
+
+
 def test_a_stage_with_its_own_limit_starts_its_own_clock(tmp_path, monkeypatch):
     monkeypatch.setenv("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json"))
     code = "import time; print('[merge_gate] contracts'); time.sleep(3); print('[merge_gate] harnesses'); time.sleep(3)"
