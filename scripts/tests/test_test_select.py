@@ -215,3 +215,81 @@ def test_the_full_board_runs_modules_owned_only_by_nightly_rows(monkeypatch, cap
     assert "scripts/tests/test_check_glm_convention.py" in listed
     unrun = [m for m in rst.discover() if m not in listed and not rows & set(owners.get(m, []))]
     assert unrun == []
+
+
+# ---------------------------------------------------------- only the tests that can find the fault (owner 12-21 22:41, machine package 1)
+def test_a_file_no_python_test_reads_does_not_force_every_test(capsys):
+    """tools/mod_load.cpp alone forced four full boards on 12-21 (4,366 s of tests where 69-127 s were mapped). The build, the unit tests and the game
+    rows check such a file, and the hourly full board on main runs every test. A python, json or unknown file still forces the full set."""
+    import run_scripts_tests as rst
+    source = "tools/mod_load" + ".cpp"      # a whole path here would make this module the test that names it
+    index = rtt.DepIndex(rtt.ROOT)
+    assert source in index.files
+    for mods in (rtt.discover("tools"), rst.discover()):
+        assert len(rtt.scoped_modules(mods, [source], index)) < len(mods) // 10
+        assert "UNMAPPED -> FULL" not in capsys.readouterr().out
+        for p in ("nowhere/a.cpp", "nowhere/a.h", "nowhere/a.cs", "nowhere/a.pilot", "nowhere/a.pp"):
+            assert rtt.scoped_modules(mods, [p], index) == [], p
+            out = capsys.readouterr().out
+            assert "NO PYTHON TEST" in out and p in out and "UNMAPPED -> FULL" not in out
+        for p in ("nowhere/new_tool.py", "nowhere/new.json", "nowhere/new.txt", "nowhere/noextension"):
+            assert rtt.scoped_modules(mods, [source, p], index) == mods, p
+            assert f"UNMAPPED -> FULL (no nightly; these files forced every module): {p}" in capsys.readouterr().out
+
+
+def test_orchestration_tests_run_for_python_and_declared_inputs_not_for_named_data(tmp_path):
+    index, own = _index(tmp_path), ["scripts/tests/test_runs_script.py", "tools/tests/test_campaign_globe.py"]
+
+    def sel(paths, decls=None):
+        return rtt.select_tests(MODS, paths, index, decls or {}, orchestration=own)[0]
+    assert sel(["data/art/gui/b.tga"]) == ["scripts/tests/test_uses_helper.py"]                     # the other reader of that folder is not listed
+    assert sel(["tools/campaign_globe.py"]) == ["tools/tests/test_campaign_globe.py"]               # python it imports
+    assert sel(["scripts/check-foo.py"]) == ["scripts/tests/test_runs_script.py"]                   # python it runs by path
+    assert sel(["tools/tests/test_campaign_globe.py"]) == ["tools/tests/test_campaign_globe.py"]    # the test itself
+    assert "tools/tests/test_campaign_globe.py" in sel(["data/art/gui/b.tga"], {"campaign_globe": ["data/art"]})
+
+
+def test_real_tree_orchestration_tests_follow_their_tool_not_the_gate_table():
+    import run_scripts_tests as rst
+    mods, index = rtt.discover("tools") + rst.discover(), rtt.DepIndex(rtt.ROOT)
+    owned = set(rtt.orchestration_tests())
+    assert "tools/ops/test_merge_run.py" in owned
+
+    def sel(path):
+        return set(rtt.select_tests(mods, [path], index)[0])
+    assert not sel("Gates/gate_table.json") & owned and len(sel("Gates/gate_table.json")) > 20      # the game's own readers still run
+    assert not sel("docs/flags.auto.yaml") & owned
+    assert "tools/ops/test_merge_run.py" in sel("tools/ops/merge_run.py")
+    assert {"tools/test_lane_merge.py", "tools/test_lane_merge_sim.py", "scripts/tests/test_lint.py"} <= sel("tools/lane_merge.py")
+
+
+def test_a_file_only_orchestration_tests_name_is_mapped(capsys):
+    """Read as UNMAPPED, a data file only those tests name would force every test: more than before."""
+    import run_scripts_tests as rst
+    mods, index = rst.discover(), rtt.DepIndex(rtt.ROOT)
+    path, reader = "tools/nowhere/only_orch.json", "tools/test_mkmerge.py"
+    assert reader in rtt.orchestration_tests()
+    files, dirs = index.closure(reader)
+    index._closure[reader] = (files | {path}, dirs)
+    assert rtt.scoped_modules(mods, [path], index) != mods
+    out = capsys.readouterr().out
+    assert "ORCHESTRATION TESTS ONLY" in out and path in out and "UNMAPPED -> FULL" not in out
+
+
+def test_a_stale_orchestration_line_is_refused(monkeypatch, capsys):
+    """A line that outlives its test would keep a new test of that name out of the gate."""
+    import run_scripts_tests as rst
+    listed = rtt.orchestration_tests()
+    assert len(listed) > 50 and rtt.orchestration_problems(listed) == []
+    gone = "scripts/tests/test_no_such_orchestration_test.py"
+    assert rtt.orchestration_problems([listed[0], gone, listed[0], "tools/lane_merge.py"]) == [
+        f"stale orchestration_tests line: {gone} (no such test; delete the line)",
+        "stale orchestration_tests line: tools/lane_merge.py (no such test; delete the line)",
+        f"duplicate orchestration_tests line: {listed[0]}"]
+    monkeypatch.setattr(rtt, "isolate_test_env", lambda: None)
+    ownership = dict(rst.load_ownership(), orchestration_tests=[gone])
+    monkeypatch.setattr(rst, "load_ownership", lambda: ownership)
+    monkeypatch.setattr(rtt, "orchestration_tests", lambda: [gone])
+    for runner in (rst, rtt):
+        monkeypatch.setattr(sys, "argv", ["runner", "--list"])
+        assert runner.main() == 1 and gone in capsys.readouterr().out

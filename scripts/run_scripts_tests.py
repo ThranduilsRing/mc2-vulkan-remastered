@@ -107,13 +107,13 @@ def main() -> int:
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--no-cache", action="store_true")
     ap.add_argument("--report", action="store_true")
-    ap.add_argument("--base", default=os.environ.get("MC2_GATE_BASE"), help="run only modules mapped to the committed diff; full suite nightly")
+    ap.add_argument("--base", default=os.environ.get("MC2_GATE_BASE"), help="run only modules mapped to the committed diff; the full suite runs hourly on main")
     ap.add_argument("modules", nargs="*", help="run these modules directly, regardless of aggregate ownership")
     args = ap.parse_args()
     mods = discover()
     try:
         ownership = load_ownership()
-        issues = ownership_problems(mods, ownership)
+        issues = ownership_problems(mods, ownership) + rtt.orchestration_problems(ownership.get("orchestration_tests", []))
         window_rows = board_window_rows()
         # A module whose only owners are run_nightly rows runs here: the nightly gate is retired, so no row would (test_check_glm_convention
         # was red on main for 36 h while this board reported every module green).
@@ -122,7 +122,7 @@ def main() -> int:
             paths = console_child.run_console(subprocess.check_output, ["git", "diff", "--name-only", "-z", args.base, "HEAD"], cwd=rtt.ROOT, text=True).split("\0")
             import contracts_cache as cc
             scoped = rtt.scoped_modules(mods, paths)
-            if set(scoped) < set(mods):   # an UNMAPPED changed file returns every module: keep the full selection (no nightly, 12-17 21:03)
+            if set(scoped) < set(mods):   # an UNMAPPED changed file returns every module: keep the full selection (rtt.scoped_modules)
                 selection = select_modules(mods, ownership, active_owners=cc.affected_rows(rtt.ROOT, paths) & window_rows)
                 selection = [module for module in selection if module in scoped]
     except (OSError, ValueError) as error:
@@ -136,7 +136,7 @@ def main() -> int:
         print("\n".join(selection))
         return 0
     if not selection:
-        print("scripts_tests: no modules mapped to the diff; full suite nightly")
+        print("scripts_tests: no modules mapped to the diff; the full suite runs hourly on main")
         return 0 if args.base else 1
     bad = 0
     passed = 0
