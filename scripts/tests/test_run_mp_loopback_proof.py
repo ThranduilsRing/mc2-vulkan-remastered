@@ -60,6 +60,24 @@ def test_a_rendered_role_takes_the_card_before_its_folder(tmp_path, monkeypatch,
     assert lp.run_role(args, tmp_path / "out")["result"] == "PASS" and did == want
 
 
+@pytest.mark.parametrize("wall_clock, want", [(True, "PASS"), (False, "FAIL")])
+def test_a_normal_clock_role_passes_on_the_peer_leaving_after_its_steps(tmp_path, monkeypatch, wall_clock, want):
+    """12-22 two machines: the host ends second with rc 3 (peer disconnected); only the normal clock accepts that."""
+    seen = {}
+
+    def peer_start(install, directory, *a, **k):
+        seen["wall_clock"] = a[8]
+        rows = [f"H {n} a b c d {n:x}" for n in range(1, 901)] + ["STOP MP peer disconnected"]
+        (Path(directory) / "session.trace").write_text("\n".join(rows) + "\n", encoding="utf-8")
+        (Path(directory) / "stderr.log").write_text("[SHUTDOWN] audio end")
+        return SimpleNamespace(wait=lambda timeout=None: 3, poll=lambda: 3, returncode=3, pid=1)
+    monkeypatch.setattr(lp, "peer_start", peer_start)
+    monkeypatch.setattr(lp.deploy_lease, "acquire_lease", lambda *a, **k: None)
+    monkeypatch.setattr(lp.deploy_lease, "release_lease", lambda *a: None)
+    args = SimpleNamespace(role="host", render="none", install=tmp_path, ticks=900, force_desync=0, combat=False, wall_clock=wall_clock, roster=0, port=23460, timeout=5, address="127.0.0.1")
+    assert lp.run_role(args, tmp_path / "out")["result"] == want and seen["wall_clock"] is wall_clock
+
+
 @pytest.mark.parametrize("role", ["host", "join"])
 def test_a_single_role_may_run_at_the_normal_clock(tmp_path, role):
     """The two-machine proof's second run: each machine runs one role at the normal clock."""
