@@ -36,8 +36,9 @@ LAPTOP_PYTHON = "C:/Users/Kaitlyn/AppData/Local/Python/bin/python.exe"  # the fa
 FIREWALL_RULE = "mc2-mp-test-1222"
 WHOSE_MC2 = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops") / "whose_mc2.py"  # drive-path: ok the ops checkout
 OPTIONS = ("Difficulty", "UnlimitedAmmo")
-# The proof driver and what it imports; the laptop's own harness copy is older than this branch.
-DELTA_FILES = ("run_mp_loopback_proof.py", "console_child.py", "proc.py")
+# The proof driver and everything it may import (smoke_lib imports top-level helpers lazily, e.g. build_tokens);
+# the laptop's own harness copy is older than this branch.
+DELTA_GLOB = "*.py"
 
 
 def read_hashes(path: Path) -> dict[int, tuple[str, ...]]:
@@ -156,8 +157,8 @@ def build_delta(scratch: Path) -> Path:
     delta = scratch / "delta"
     target = delta / "mp-proof" / "scripts"
     target.mkdir(parents=True)
-    for name in DELTA_FILES:
-        shutil.copy2(SCRIPTS / name, target / name)
+    for source in SCRIPTS.glob(DELTA_GLOB):
+        shutil.copy2(source, target / source.name)
     shutil.copytree(SCRIPTS / "smoke_lib", target / "smoke_lib", ignore=shutil.ignore_patterns("__pycache__", "tests"))
     model = delta / "mp-proof" / "tools" / "repo_intel"
     model.mkdir(parents=True)
@@ -275,6 +276,8 @@ def one_run(args, laptop: Laptop, delta: Path, job_file: Path, run: int, run_dir
             shutil.copytree(source, run_dir / "session" / side, dirs_exist_ok=True)
     facts.update(rc_host=exit_rc(host), rc_client=exit_rc(client), steps_host=len(read_hashes(host / "session.trace")),
                  steps_client=len(read_hashes(client / "session.trace")))
+    if state != "LISTENING":
+        failure += "; laptop job.log: " + last_line(run_dir / "laptop" / job_id / "job.log")
     if failure is None:
         failure = first_failure(run_dir / "session" / "host", run_dir / "session" / "client", args.ticks,
                                 {"host": facts["rc_host"], "client": facts["rc_client"]})
