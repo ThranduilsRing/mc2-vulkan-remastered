@@ -184,7 +184,7 @@ def test_readonly_hardlink_replacement_preserves_source(tmp_path, monkeypatch, r
         elif route == "seed":
             # Keep receipt writes private; this checks link isolation, not the host cook cache.
             monkeypatch.setenv("MC2_COOK_CACHE", str(tmp_path / "cook-cache"))
-            monkeypatch.setattr(deploy_payload, "seed_receipt_rows", lambda: {})
+            monkeypatch.setattr(deploy_payload, "seed_receipt_rows", lambda target: {})
             deploy_payload.prepare_seed_delta([(str(source), rel, "support")], target, full_verify=True, allow_legacy=True)
         else:
             monkeypatch.setattr(deploy_payload, "verify_engine_normals_present", lambda *a: None)

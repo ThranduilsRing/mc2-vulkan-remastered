@@ -62,16 +62,27 @@ import seed_restamp  # noqa: E402
 import deploy_coherence_gate  # noqa: E402
 import pc_profile  # noqa: E402
 from smoke_lib import bounded_wait, host_lease  # noqa: E402
-from smoke_lib.paths import SCRATCH_ROOT  # noqa: E402
+from smoke_lib.paths import LANE_INSTALL_ROOT, LANE_INSTALL_ROOTS, SCRATCH_ROOT  # noqa: E402
 
 OPS = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok PC-only runner; MC2_OPS_DIR overrides
 INSTALL_ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "D:/mc2-installs")  # drive-path: ok PC-only runner; MC2_INSTALL_ROOT overrides
-SEED = INSTALL_ROOT / "_lean-seed"
+DEFAULT_INSTALL_ROOT = INSTALL_ROOT
+SEED = INSTALL_ROOT / "_lean-seed"   # for an install on another drive make-isolated-deploy takes the seed that is there
+
+
+def lane_install(leaf: str) -> Path:
+    """The install of a lane: where a branch's install already stands (a lane keeps its own when the root moves), else under lane_install_root()."""
+    new = lane_install_root() / leaf
+    old = [] if leaf.startswith("wt-pool-") or new.exists() else [Path(r) / leaf for r in LANE_INSTALL_ROOTS]
+    return next((p for p in old if (p / ".deployed_manifest.csv").is_file()), new)
 
 
 def lane_install_root(root: Path = None, real_seed: Path = None) -> Path:
     """Where new per-root installs go: next to the lean seed's REAL location. make-isolated-deploy hardlinks from the seed and refuses a
-    cross-volume projection, so a seed moved to another volume behind a link (12-17: A:/mc2-seed, F: under its floor) takes the installs with it."""
+    cross-volume projection, so a seed moved to another volume behind a link (12-17: A:/mc2-seed, F: under its floor) takes the installs with it.
+    12-22: with no argument it is smoke_lib.paths LANE_INSTALL_ROOT (D:/mc2-seed while its own seed is complete)."""
+    if root is None and real_seed is None and INSTALL_ROOT == DEFAULT_INSTALL_ROOT and not os.environ.get("MC2_INSTALL_ROOT"):
+        return Path(LANE_INSTALL_ROOT)
     root = INSTALL_ROOT if root is None else root
     if real_seed is None:
         try:
@@ -821,7 +832,7 @@ def prep_ab(step: Step, ctx: Ctx, log, wait_s: int, dry: bool) -> int:
 
 def _ab_cleanup(ctx: Ctx, log, wt: Path, ainst: Path, made_wt: bool) -> None:
     """DISK-G-RCA-1211: the before install (~8-12 GB) and the pc-ab worktree (a scratch tree we made) are deleted when the row ends."""
-    if ainst.name.endswith("-abbefore") and ainst.parent in (INSTALL_ROOT, lane_install_root()) and ainst.is_dir():
+    if ainst.name.endswith("-abbefore") and ainst.parent in (INSTALL_ROOT, lane_install_root(), *map(Path, LANE_INSTALL_ROOTS)) and ainst.is_dir():
         shutil.rmtree(ainst, ignore_errors=True)
         log.write(f"[pc_run] ab cleanup: removed {ainst}\n".encode())
     if made_wt and (wt / ".git").exists():
@@ -867,7 +878,7 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
     leaf = branch.split("/")[-1] if branch not in ("", "HEAD") else (re.sub(r"[^A-Za-z0-9._-]", "_", repo.name).strip("._") or f"detached-{sha[:8]}")
     nonce = uuid.uuid4().hex
     out = PROOFS / re.sub(r"[^A-Za-z0-9._-]", "_", repo.name) / sha[:8] / nonce
-    ctx = Ctx(repo, Path(install) if install else lane_install_root() / leaf, out, jobs or int(os.environ.get("MC2_BUILD_JOBS") or merge_jobs() or pc_profile.jobs()), sha, nonce)
+    ctx = Ctx(repo, Path(install) if install else lane_install(leaf), out, jobs or int(os.environ.get("MC2_BUILD_JOBS") or merge_jobs() or pc_profile.jobs()), sha, nonce)
     steps = [plan(r, ctx) for r in rows]
     print(f"[pc_run] repo={repo.name} branch={branch} sha={sha[:12]} install={ctx.install} jobs={ctx.jobs} reports={out}", flush=True)
     if dry_run:
@@ -1041,7 +1052,7 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             if d.name == ctx.install.name + "-sim" and d != ctx.install:
                 release_sim_clone(d)
         if clones:
-            seed_restamp.restamp(log=lambda m: print(m, flush=True))  # clone deletes bumped the seed's ChangeTime
+            seed_restamp.restamp(log=lambda m: print(m, flush=True), gone=ctx.install)  # clone deletes bumped the seed's ChangeTime
     results = [(s.row, done[id(s)]) for s in steps]
     (out / "rows.tsv").write_text("".join(f"{r}\t{c}\n" for r, c in results))
     bad = [c for _, c in results if c]

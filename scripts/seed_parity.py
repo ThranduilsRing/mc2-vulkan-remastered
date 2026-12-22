@@ -43,10 +43,15 @@ DEFAULT_REF = default_ref()
 SNAPSHOT_NAME = ".parity-snapshot.json"
 
 
-from smoke_lib.paths import LEAN_SEED_ROOT
+from smoke_lib.paths import LANE_SEED_ROOT, LEAN_SEED_ROOT, seed_complete
 
 def default_seed() -> Path:
     return Path(os.environ.get("MC2_LEAN_SEED", LEAN_SEED_ROOT))
+
+
+def lane_seeds() -> list[Path]:
+    """The lanes' own seed on the other drive, once it is there (smoke_lib/paths.py)."""
+    return [Path(LANE_SEED_ROOT)] if not os.environ.get("MC2_LEAN_SEED") and seed_complete(LANE_SEED_ROOT) else []
 
 
 # DRIVE-A 12-22: after every merge the refresh read v0.4 and the seed whole (the 7.1 GB of paks on both sides, the declared assets three times): 142 s
@@ -334,18 +339,21 @@ def require_seed(seed: Path) -> None:
 
 
 def after_v04_deploy(target, seed: Path | None = None, ref: Path | None = None) -> bool:
-    """After a merge-gate deploy into v0.4: refresh the seed (and its snapshot) from it, or print the exact command. True when refreshed."""
-    ref, seed = Path(ref) if ref else default_ref(), Path(seed) if seed else default_seed()
+    """After a deploy into v0.4: refresh the seed and the lanes' own seed (and their snapshots) from it, or print the exact command. True when all are."""
+    ref = Path(ref) if ref else default_ref()
+    seeds = [Path(seed)] if seed else [default_seed(), *lane_seeds()]
     if os.path.normcase(os.path.abspath(target)) != os.path.normcase(os.path.abspath(ref)):
         return False
-    try:
-        if not seed.is_dir():
-            raise OSError(f"seed {seed} not found")
-        refresh_seed(seed, ref, every_byte=False)
-        return True
-    except (OSError, ValueError, SystemExit) as exc:
-        print(f"{PREFIX} seed NOT refreshed after the v0.4 deploy ({exc}); run: {refresh_command(seed)}")
-        return False
+    good = True
+    for one in seeds:
+        try:
+            if not one.is_dir():
+                raise OSError(f"seed {one} not found")
+            refresh_seed(one, ref, every_byte=False)
+        except (OSError, ValueError, SystemExit) as exc:
+            print(f"{PREFIX} seed NOT refreshed after the v0.4 deploy ({exc}); run: {refresh_command(one)}")
+            good = False
+    return good
 
 
 def require_parity(install: Path, ref: Path | None = None) -> None:

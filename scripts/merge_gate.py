@@ -35,7 +35,7 @@ import seed_restamp
 
 ROOT = Path(__file__).resolve().parents[1]
 #: Drive holding installs and proofs. The laptop gate overrides this with a local folder.
-from smoke_lib.paths import ASSET_STORE_ROOT, PROOF_ROOT, WRITE_DRIVE
+from smoke_lib.paths import ASSET_STORE_ROOT, LANE_INSTALL_ROOTS, PROOF_ROOT, WRITE_DRIVE
 from smoke_lib import crash_delta
 from smoke_lib import timed_row
 EROOT = os.environ.get("MC2_GATE_EROOT", WRITE_DRIVE).rstrip("/\\")
@@ -48,6 +48,8 @@ def install_parents(eroot: str | None = None) -> set:
     out = {base.resolve()}
     try:
         out.add((base / "_lean-seed").resolve().parent)
+        if eroot is None:
+            out.update(Path(r).resolve() for r in LANE_INSTALL_ROOTS)
     except OSError:
         pass
     return out
@@ -1466,7 +1468,7 @@ def stock_copy(install, parent=None, keep=False):
                 _rmtree_retry(mod_stage)
             _rmtree_retry(target)
             print(f"[merge_gate] removed {target}", flush=True)
-            seed_restamp.restamp()  # our install delete bumped the seed's ChangeTime: re-stamp so the next deploy does not re-hash 18 GB
+            seed_restamp.restamp(gone=target)  # our install delete bumped the seed's ChangeTime: re-stamp so the next deploy does not re-hash 18 GB
 
 
 def _rmtree_retry(path: Path, attempts: int = 20) -> None:
@@ -3167,7 +3169,7 @@ def main(argv=None):
     if args.install:
         install = args.install.resolve()
         if install.parent not in install_parents() or install.name.lower() in ("v0.4", "mc2-win64-v0.4", "lane2", "lane3"):
-            ap.error("--install must be a dedicated lane directory directly under D:/mc2-installs or the lean seed's root (A:/mc2-seed)")  # drive-path: ok PC path in user-facing help
+            ap.error("--install must be a dedicated lane directory directly under D:/mc2-installs or beside a lean seed (D:/mc2-seed, A:/mc2-seed)")  # drive-path: ok PC path in user-facing help
         steps = install_plan(steps, install)
     for name, command, env in steps:
         # Rows with no output folder of their own write smoke artefacts here, so --resume has evidence to hash.

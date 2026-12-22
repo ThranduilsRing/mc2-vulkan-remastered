@@ -49,15 +49,17 @@ SLOT_PATHS = [f"A:/Games/mc2-slot{n:02d}" for n in range(1, MAX_SLOTS + 1)]
 RETIRING_SLOTS = [f"A:/Games/mc2-slot{n:02d}" for n in configure_ninja.RETIRING_SLOT_NUMBERS]
 assert not set(SLOT_PATHS) & set(RETIRING_SLOTS), "a slot cannot be both pooled and retiring"
 MAIN_ROOT = "A:/Games/mc2-main"
-from smoke_lib.paths import CRASH_ROOT, INSTALL_ROOT, LANE_INSTALL_ROOT, PROTECTED_PREFIXES, SCRATCH_ROOT, STRAY_ROOT, is_protected_install, scratch_roots
+from smoke_lib.paths import (CRASH_ROOT, INSTALL_ROOT, LANE_INSTALL_ROOT, LANE_INSTALL_ROOTS, PROTECTED_PREFIXES, SCRATCH_ROOT, STRAY_ROOT,  # noqa: E402
+                             is_protected_install, scratch_roots)
 
 INSTALLS = INSTALL_ROOT
-LANE_INSTALLS = LANE_INSTALL_ROOT   # 12-17: new lane installs live next to the lean seed (A:); INSTALLS (F:) keeps merge + legacy installs
+LANE_INSTALLS = LANE_INSTALL_ROOT   # new lane installs live next to a lean seed (D:/mc2-seed since 12-22); INSTALLS keeps merge + legacy installs
 
 
 def install_roots():
-    """Every install root gc and ownership scan: the F: merge/legacy root and the A: lane root (one entry when they are the same)."""
-    return tuple(dict.fromkeys((INSTALLS, LANE_INSTALLS)))
+    """Every install root gc and ownership scan: D:/mc2-installs, the root of new lane installs and, unless a caller (a test) points LANE_INSTALLS
+    elsewhere, the other roots that hold some."""
+    return tuple(dict.fromkeys((INSTALLS, LANE_INSTALLS, *(LANE_INSTALL_ROOTS if LANE_INSTALLS == LANE_INSTALL_ROOT else ()))))
 
 
 SCRATCH_FLOOR_GB = 10   # F: scratch/merge installs: a lane or merge slot writes no new install there, so only a hard floor
@@ -890,6 +892,8 @@ def reap_branch_installs(branch, inventory=None):
             continue
         deleted.append(d)
         print(f"[lane_slot] lane-end install deleted {d}")
+    if deleted:
+        seed_restamp.restamp()   # as in gc: without it the next lane read the whole seed again (its files lost a link, so their ChangeTime moved)
     return deleted
 
 
@@ -1070,7 +1074,7 @@ def _protection(entries):
         if os.path.isdir(p):
             names.add(git(p, "symbolic-ref", "--short", "-q", "HEAD")[1])
     protected_paths = {norm(d) for name in names for d in install_dirs(name)}
-    protected_paths.update(norm(slot_install(p)) for p in SLOT_PATHS if norm(p) in held)
+    protected_paths.update(norm(f"{root}/{os.path.basename(slot_install(p))}") for p in SLOT_PATHS if norm(p) in held for root in install_roots())
     # A registered absolute deploy path (possibly nested, e.g. <installs>/cx/live) is protected as written; gc_target_unsafe then keeps its parents.
     protected_paths.update(norm(e["deploy_lane"]) for e in entries if os.path.isabs(e.get("deploy_lane") or ""))
     return held, names, protected_paths
@@ -1166,7 +1170,7 @@ def _gc(entries, hours, dry_run=False, inventory=None, reserve=None):
         low_disk = free_gb < gc_floor(root)   # brief 190: A: at its 40 GiB acquire floor is low-disk too (was a flat 30 everywhere)
         ttl = install_gc.ttl_hours(path.name, hours) if root in install_roots() else hours
         aged = time.time() - newest >= ttl * 3600
-        if re.fullmatch(r"pc-lane-\d{2}", path.name):
+        if re.fullmatch(r"pc-lane-\d{2}", path.name) and norm(root) == norm(LANE_INSTALLS):   # on an old root nobody reuses it: it ages out like any other
             # retained slot installs: under hard pressure (<30 GB) as before; also when G: < 80 GB and idle for the lane TTL
             if not (low_disk or (free_gb < install_gc.PRESSURE_FREE_GB and aged)):
                 continue
