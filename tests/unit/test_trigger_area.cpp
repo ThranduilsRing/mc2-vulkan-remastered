@@ -223,3 +223,21 @@ TEST_CASE("trigger area: the mission save writes TRIG and the load reads it besi
 	CHECK(loadTrig > loadStance);
 	CHECK(load.find("triggerAreaMgr->restoreSection(", loadTrig) != std::string::npos);
 }
+
+TEST_CASE("trigger area: the script's yes is logged once per hit, again after a reset or a load") {
+	auto m = std::make_unique<TriggerAreaManager>();
+	const long area = m->add(30, 30, 60, 60, kTeam, 0);
+	CHECK_FALSE(m->firstHitAnswer(area));   // not hit: no yes to log
+	m->triggerAreas[area].hit = true;
+	CHECK(m->firstHitAnswer(area));
+	CHECK_FALSE(m->firstHitAnswer(area));   // the script asks every pass
+	CHECK(m->isHit(area));
+	m->reset(area);
+	m->triggerAreas[area].hit = true;
+	CHECK(m->firstHitAnswer(area));
+	auto loaded = std::make_unique<TriggerAreaManager>();
+	REQUIRE(loaded->restoreSection(m->saveSection(), 1));
+	CHECK(loaded->firstHitAnswer(area));
+	CHECK_FALSE(loaded->firstHitAnswer(0));
+	CHECK_FALSE(loaded->firstHitAnswer(MAX_TRIGGER_AREAS));
+}

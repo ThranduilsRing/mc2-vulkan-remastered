@@ -39,12 +39,15 @@ class TriggerAreaManager {
 
 		TriggerArea				triggerAreas[MAX_TRIGGER_AREAS];
 		unsigned char			map[kTriggerMapTiles][kTriggerMapTiles];
+		// Log only: the script was told "hit" since the area was set, reset or loaded. Not saved; no sim reads it.
+		bool					answerLogged[MAX_TRIGGER_AREAS];
 
 	public:
 
 		void init (void) {
 			for (auto & triggerArea : triggerAreas)
 				triggerArea.type = static_cast<char>(std::to_underlying(TRIGGER_AREA_NONE));
+			std::fill(std::begin(answerLogged), std::end(answerLogged), false);
 			for (auto & mapElem : map)
 				for (long c = 0; c < kTriggerMapTiles; c++)
 					mapElem[c] = 0;
@@ -74,6 +77,7 @@ class TriggerAreaManager {
 				triggerAreas[i].type = static_cast<char>(type);
 				triggerAreas[i].param = param;
 				triggerAreas[i].hit = false;
+				answerLogged[i] = false;
 
 				fillMap(triggerAreas[i].dim, static_cast<unsigned char>(i));
 				return(i);
@@ -94,12 +98,14 @@ class TriggerAreaManager {
 						map[r][c] = 0;
 			triggerAreas[areaHandle].type = static_cast<char>(std::to_underlying(TRIGGER_AREA_NONE));
 			triggerAreas[areaHandle].hit = false;
+			answerLogged[areaHandle] = false;
 		}
 
 		void reset (long areaHandle) {
 			if (areaHandle < 1 || areaHandle >= MAX_TRIGGER_AREAS)
 				return;
 			triggerAreas[areaHandle].hit = false;
+			answerLogged[areaHandle] = false;
 		}
 
 		bool isHit (long areaHandle) {
@@ -108,6 +114,14 @@ class TriggerAreaManager {
 			if (triggerAreas[areaHandle].type == static_cast<char>(std::to_underlying(TRIGGER_AREA_NONE)))
 				return(false);
 			return(triggerAreas[areaHandle].hit);
+		}
+
+		// True once per hit for isTriggerAreaHit's log line: the first time the script is told "hit".
+		bool firstHitAnswer (long areaHandle) {
+			if (!isHit(areaHandle) || answerLogged[areaHandle])
+				return(false);
+			answerLogged[areaHandle] = true;
+			return(true);
 		}
 
 		void setHit (Mover* mover);

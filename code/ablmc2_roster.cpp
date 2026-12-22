@@ -12,6 +12,7 @@
 
 
 #include "mc2fmt.h"
+#include "../GameOS/gameos/utils/mc2log.h"
 
 
 // --- Omnitech ABL extensions ---
@@ -926,7 +927,10 @@ void execAddTriggerArea (void) {
 void execIsTriggerAreaHit (void) {
 
 	long handle = ABLi_popInteger();
-	ABLi_pushBoolean(Mover::triggerAreaMgr->isHit(handle));
+	const bool hit = Mover::triggerAreaMgr->isHit(handle);
+	if (Mover::triggerAreaMgr->firstHitAnswer(handle))
+		MC2_LOG(Sim, Info, "trigger area {}: the script asks isTriggerAreaHit and is told yes", handle);
+	ABLi_pushBoolean(hit);
 }
 
 void execResetTriggerArea (void) {

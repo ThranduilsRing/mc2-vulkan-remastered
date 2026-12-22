@@ -349,9 +349,13 @@ struct FlatMesh : MapData {
 struct Watches : GameObjectManager {
     GameObject* entries[2]{};
     Watches() { watchList = entries; nextWatchID = 2; collisionSystem = nullptr; moverLineOfSightTable = nullptr; }
+    // Room for watch IDs to be handed out; give it back before the list goes away.
+    void widen(GameObject** list, long mechs) { watchList = list; maxMechs = mechs; }
+    void narrow() { watchList = entries; maxMechs = 0; nextWatchID = 2; }
 };
 struct MovingMech : BattleMech {
     void detachPilot() { pilot = nullptr; }
+    void dropWatchID() { watchID = 0; }
     void attach(MechWarrior& warrior) {
         pilot = &warrior;
         watchID = 1;
@@ -1728,6 +1732,27 @@ TEST_CASE("TriggerAreaSave/a hit latched before the save answers after a load wi
         REQUIRE(world.triggers->isHit(area));
         reloadTriggerAreas(world, world.triggers->saveSection());
         CHECK(Mover::triggerAreaMgr->isHit(area));
+    }
+    CHECK(bindings() == previous);
+}
+
+TEST_CASE("TriggerAreaSave/the hit log line hands out no watch ID") {
+    const auto previous = bindings();
+    {
+        std::array<GameObject*, 8> list{};
+        MovementWorld world;
+        world.provisionPaths();
+        REQUIRE(world.objects->getMaxObjects() == 0);
+        list[1] = world.mech.get();
+        world.objects->widen(list.data(), 4);
+        world.mech->dropWatchID();   // a mover that never reached addToRoster
+        const long area = world.triggers->add(84, 100, 96, 110, std::to_underlying(TRIGGER_AREA_TEAM), 0);
+        auto inside = world.point(105);
+        world.mech->setPosition(inside);
+        CHECK(world.triggers->isHit(area));
+        CHECK(world.mech->getWatchID(false) == 0);
+        CHECK(list[2] == nullptr);
+        world.objects->narrow();
     }
     CHECK(bindings() == previous);
 }
