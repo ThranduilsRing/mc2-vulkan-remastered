@@ -489,7 +489,20 @@ void recordBolt(mc2::render_view::RenderList& list, const Shot& s, size_t index,
             packet.missileLanded = std::max(phase - hitAt, 0.0f);
         }
     }
-    list.fx.push_back(packet);
+    if (packet.has(rv::MissileModels)) {
+        packet.salvoId = 1u + static_cast<uint32_t>(index);
+        packet.salvoSize = s.missileCount;
+        for (int place = 0; place < packet.salvoSize; ++place) {
+            packet.salvoPlace = place;
+            if (place > 0) {
+                for (int k = 0; k < 5; ++k) {
+                    packet.effects[k] = {};
+                    packet.flags &= ~(rv::EffectLive0 << k);
+                }
+            }
+            list.fx.push_back(packet);
+        }
+    } else list.fx.push_back(packet);
 }
 }  // namespace
 
