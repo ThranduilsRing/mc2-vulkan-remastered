@@ -1320,8 +1320,9 @@ def compat_core_items(out, target):
     return items
 
 
-def refresh_mc2x_compat(src_root, target, source=None, importer=None):
+def refresh_mc2x_compat(src_root, target, source=None, importer=None, first_write=lambda: None):
     """Rebuild a target's generated mods/mc2x-compat when its marker recipe_rev is older than tools/mc2x_import/mc2x_recipe.json.
+    The import runs in the deploy's scratch; `first_write()` is called when it is done, right before the target is touched.
     Bytes come from the configured MC2X install (MC2_MC2X_SOURCE, else <owner mods root>/../MC2X-testFolder), read-only. A target without
     a generated compat, or a missing source, is left alone with one [DEPLOY] line; this never fails the deploy. Only mods/mc2x-compat is swapped."""
     mod = Path(target) / "mods" / "mc2x-compat"
@@ -1339,14 +1340,17 @@ def refresh_mc2x_compat(src_root, target, source=None, importer=None):
             log(f"[DEPLOY] mc2x-compat recipe rev {have} < {want} but MC2X source {src} is absent: left as is")
             return False
         tool = Path(importer or Path(src_root) / "tools/mc2x_import/mc2x_import.py")
-        scratch = Path(tempfile.mkdtemp(prefix=".mc2x-compat-", dir=target))
+        scratch = deploy_scratch(target, "mc2x")
+        swap = Path(target) / f".mc2x-compat-{os.getpid()}"
         try:
             subprocess.run([sys.executable, str(tool), "--source", str(src), "--deploy", str(scratch)], check=True,
                            capture_output=True, **console_child.child_kwargs(redirected=True))
             new = scratch / "mods" / "mc2x-compat"
             if not (new / "data/objects/object2.pak").is_file():
                 raise RuntimeError("importer produced no mc2x-compat")
-            old = scratch / "old"
+            first_write()
+            swap.mkdir()
+            new, old = Path(shutil.move(new, swap / "new")), swap / "old"   # the scratch may be on another drive
             os.rename(mod, old)
             try:
                 os.rename(new, mod)
@@ -1354,7 +1358,8 @@ def refresh_mc2x_compat(src_root, target, source=None, importer=None):
                 os.rename(old, mod)
                 raise
         finally:
-            shutil.rmtree(scratch, ignore_errors=True)
+            shutil.rmtree(swap, ignore_errors=True)
+            cleanup_deploy_packs(scratch)
         log(f"[DEPLOY] mc2x-compat rebuilt: recipe rev {have} -> {want} from {src}")
         return True
     except Exception as exc:
@@ -4695,6 +4700,13 @@ def pack_scratch_root(target):
     return Path(os.environ.get('MC2_LANE_SCRATCH') or SCRATCH_ROOT)
 
 
+def deploy_scratch(target, what):
+    """A new scratch folder of this deploy, outside the target; sweep_deploy_packs() removes it when this process died."""
+    root = pack_scratch_root(target)
+    root.mkdir(parents=True, exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix=f"deploy-packs-{os.getpid()}-{what}-", dir=root))
+
+
 def sweep_deploy_packs():
     from proc import pid_alive
     from smoke_lib.paths import SCRATCH_ROOT
@@ -5123,6 +5135,55 @@ def record_unverified_publish(target, src_root):
         log(f"WARNING: could not update {path}: {e}")
 
 
+@contextmanager
+def merge_place(granted):
+    """The build line (build_tokens.py) treats what runs in here as the merge it belongs to: the publish of merge-1222-052731 waited 11 min behind
+    two lane builds while the merge's reserve was free."""
+    before = os.environ.get("MC2_BOX_MERGE")
+    if granted:
+        os.environ["MC2_BOX_MERGE"] = "1"
+    try:
+        yield
+    finally:
+        if granted:
+            os.environ.pop("MC2_BOX_MERGE")
+            if before is not None:
+                os.environ["MC2_BOX_MERGE"] = before
+
+
+def planned_overrides(items, target):
+    """{rel: file} of data/model_overrides as this deploy leaves it: the install's files, over them what asset parity takes from v0.4, over them
+    the payload."""
+    import asset_parity
+    roots = [Path(target)] + ([] if asset_parity.is_exempt(target) else [asset_parity.default_ref()])
+    files = {p.relative_to(root).as_posix(): p for root in roots for p in (root / "data/model_overrides").rglob("*") if p.is_file()}
+    return files | {rel: Path(src) for src, rel, _ in items if rel.startswith("data/model_overrides/")}
+
+
+def prepare_trees(src_root, target, items, merge):
+    """Build the model importer and cook the missing tree recipes into the shared cache; -> (importer, its key), or None when the install has no
+    tree models. This waits in the build line and for other deploys' cooks, so it comes before the first write into the target."""
+    import build_ledger
+    import kit_payload
+    files = planned_overrides(items, target)
+    if "data/model_overrides/models.json" not in files:
+        return None
+    # Resumable: models publish to the per-model shared cache, so a rerun after a timeout continues. Under heavy
+    # box/XTX load 900 s can be too short; MC2_TREE_COOK_TIMEOUT_S raises it for that deploy.
+    with build_ledger.step("tree-cook", src_root, target), deploy_phase("tree cook", float(os.environ.get("MC2_TREE_COOK_TIMEOUT_S") or 900)):
+        with phase_paused(), merge_place(merge):   # queueing in the build line is not work, so the phase clocks are paused for it
+            tool = kit_payload.build_importer(src_root)
+        key = kit_payload.importer_source_key(src_root, Path(tool).parent)
+        receipts = kit_payload.HashReceipts(Path(target) / ".deploy-receipts.json")
+        scratch = deploy_scratch(target, "trees")
+        try:
+            cooked = kit_payload.precook_trees(files, tool, scratch, receipts.digest, importer_key=key)
+        finally:
+            cleanup_deploy_packs(scratch)
+        log(f"tree models: importer ready, {cooked} recipe(s) cooked; {target} is not touched yet")
+    return tool, key
+
+
 def run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     with deploy_phase("deploy", 1800):
         return _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name)
@@ -5222,13 +5283,27 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     no_pdb = [src for src, _rel, kind in items if kind == "pdb" and not os.path.isfile(src)]
     if no_pdb and not args.allow_stale_pdb:   # deploy() says the same, but after it has copied everything else
         fail(f"source PDB missing: {no_pdb[0]}\n  Stale PDB = wrong Tracy symbols (Mistake D). Use --allow-stale-pdb to override.", 5)
-    begin_install_writes()
-    # A failed copy/cook must not leave valid-looking evidence for a retry.
-    while_held(lambda: (Path(target) / REUSE_NAME).unlink(missing_ok=True))
-    if v04:
-        record_unverified_publish(target, src_root if unverified else None)
+    # What waits for others or takes minutes comes before the first write: a deploy that waits there leaves the install whole (12-22: v0.4 stood
+    # half updated for 11 min while the importer build queued).
+    trees = None
+    if not reuse:
+        try:
+            trees = prepare_trees(src_root, target, items, merge=v04 and not unverified)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+            if args.target == "game":  # v0.4 must ship precooked trees; lane installs keep the soft warning
+                fail(f"tree model precook failed: {exc}")
+            log(f"WARN: tree model precook failed: {exc}; runtime will cook missing models")
+            inputs = None  # a retry must not reuse a deploy whose cook did not finish
+
+    def first_write():
+        begin_install_writes()
+        # A failed copy/cook must not leave valid-looking evidence for a retry.
+        while_held(lambda: (Path(target) / REUSE_NAME).unlink(missing_ok=True))
+        if v04:
+            record_unverified_publish(target, src_root if unverified else None)
     if not getattr(args, "no_example_mods", False):
-        refresh_mc2x_compat(src_root, target)
+        refresh_mc2x_compat(src_root, target, first_write=first_write)
+    first_write()
     verified = {}
     if detaches:
         with deploy_phase("hardlink isolation", 300):
@@ -5268,18 +5343,10 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     with deploy_phase("mod visual height cook", 900):
         cook_mod_visual_heights(src_root, target)
     backfill_pilot_portraits(src_root, target)
-    if not reuse and (Path(target) / "data/model_overrides/models.json").is_file():
+    if trees:
         try:
-            # Resumable: models publish to the per-model shared cache, so a rerun after a timeout continues. Under heavy
-            # box/XTX load 900 s can be too short; MC2_TREE_COOK_TIMEOUT_S raises it for that deploy.
-            import build_ledger
-            with build_ledger.step("tree-cook", src_root, target), deploy_phase("tree cook", float(os.environ.get("MC2_TREE_COOK_TIMEOUT_S") or 900)):
-                # The importer build is a ninja_build child that queues behind the XTX quiet lease (minutes to hours while
-                # perf lanes renew it); queueing is not work, so the phase clocks are paused for it.
-                with phase_paused():
-                    kit_tool = kit_payload.build_importer(src_root)
-                kit_payload.finish_trees(target, kit_tool,
-                    importer_key=kit_payload.importer_source_key(src_root, Path(kit_tool).parent))
+            with deploy_phase("tree recipes", float(os.environ.get("MC2_TREE_COOK_TIMEOUT_S") or 900)):
+                kit_payload.finish_trees(target, trees[0], importer_key=trees[1])
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
             if args.target == "game":  # v0.4 must ship precooked trees; lane installs keep the soft warning
                 fail(f"tree model precook failed: {exc}")
