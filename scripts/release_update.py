@@ -127,8 +127,12 @@ def overlay(prior, update):
 
 def index_current(directory: Path) -> dict[str, Member]:
     """The full cut, member by member. Every zip carries the licence notices, and the campaign zips are the previous release's bytes
-    (the update ships no campaign content), so their copies of the notices are the old ones: the base zips decide."""
-    return {**index_zips(directory, "mc2-campaigns-pt*.zip"), **index_zips(directory, "mc2-base-pt*.zip")}
+    (the update ships no campaign content), so their copies of the notices are the old ones: the base zips decide. A folder without base
+    zips is no cut: build and verify would compare next to nothing."""
+    base = index_zips(directory, "mc2-base-pt*.zip")
+    if not base:
+        raise SystemExit(f"[update] no mc2-base-pt*.zip in {directory}")
+    return {**index_zips(directory, "mc2-campaigns-pt*.zip"), **base}
 
 
 def file_member(name: str, path: Path) -> Member:
@@ -326,8 +330,11 @@ def check_engine(engine: Path) -> str:
 def check_shaders(engine: Path, current: dict[str, Member]) -> list[str]:
     """Shader files the engine build has that the cut's copy lacks or holds with other bytes (the cut must carry this build's shaders)."""
     root = engine / "shaders"
+    files = sorted(p for p in root.rglob("*") if p.is_file())
+    if not files:
+        raise SystemExit(f"[update] FAIL: {root} holds no shader file")
     problems = []
-    for path in sorted(p for p in root.rglob("*") if p.is_file()) if root.is_dir() else []:
+    for path in files:
         name = path.relative_to(engine).as_posix()
         member = current.get(name.casefold())
         data = path.read_bytes()
@@ -372,8 +379,6 @@ def build(args) -> int:
         raise SystemExit(f"[update] FAIL: --out {args.out} holds another update {others}; nothing is deleted, use an empty folder")
     prior = index_prior(args.prior)
     current = index_current(args.current)
-    if not current:
-        raise SystemExit(f"[update] no zips in {args.current}")
     camp_prior = {k: (m.size, m.crc) for k, m in index_zips(args.prior, "mc2-campaigns-pt*.zip").items()}
     camp_now = {k: (m.size, m.crc) for k, m in index_zips(args.current, "mc2-campaigns-pt*.zip").items()}
     if camp_now and camp_now != camp_prior:
@@ -465,6 +470,12 @@ def pak_members(blob: bytes) -> dict[str, Member]:
     return out
 
 
+def data_files(current: dict[str, Member], head: dict[str, bytes]) -> dict[str, Member]:
+    """The members of the cut that verify compares: not the notices, the files rendered or taken from the repository, or git metadata."""
+    return {key: member for key, member in sorted(current.items())
+            if not (key in NOTICES or regenerated(member.name) or member.name in head or junk(member.name))}
+
+
 def leftover_allowed(key: str, member: Member, prior: dict[str, Member], head: dict[str, bytes]) -> bool:
     """A file of the install that the full cut lacks: fine if it is the base's own copy, a notice, or rewritten by every update."""
     base = prior.get(key)
@@ -490,9 +501,7 @@ def verify_update(prior: dict[str, Member], current: dict[str, Member], update: 
         return problems
     after = overlay(prior, update)
     problems = []
-    for key, member in sorted(current.items()):
-        if key in NOTICES or regenerated(member.name) or member.name in head or junk(member.name):
-            continue
+    for key, member in data_files(current, head).items():
         have = after.get(key)
         if have is None or (have.size, have.crc) != (member.size, member.crc):
             problems.append(f"{member.name}: neither unchanged from the previous release nor in the update")
@@ -511,10 +520,15 @@ def cmd_verify(args) -> int:
     check_updates(args)
     prior = index_prior(args.prior)
     current = index_current(args.current)
-    problems = verify_update(prior, current, args.update, head_files(args.repo), args.installed_update)
+    head = head_files(args.repo)
+    compared = len(data_files(current, head))
+    if not compared:
+        raise SystemExit(f"[update] FAIL: the cut in {args.current} holds no file to compare")
+    problems = verify_update(prior, current, args.update, head, args.installed_update)
     for problem in problems:
         print(f"[update] FAIL: {problem}", file=sys.stderr)
-    print(f"[update] verify ({ways(args.installed_update)}): {'FAIL ' + str(len(problems)) if problems else 'PASS'}")
+    print(f"[update] verify ({ways(args.installed_update)}): {'FAIL ' + str(len(problems)) if problems else 'PASS'} "
+          f"({compared} files of the cut compared)")
     return 1 if problems else 0
 
 

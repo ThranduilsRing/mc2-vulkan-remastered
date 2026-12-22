@@ -168,3 +168,77 @@ def test_build_deploy_targets_selected_install(monkeypatch):
     monkeypatch.setattr(sd.subprocess, "run", lambda cmd, **kwargs: commands.append(cmd) or SimpleNamespace(returncode=0, stdout=""))
     sd.build_and_deploy("lane3")
     assert commands[1][2] == sd.resolve_install("lane3")
+
+
+def _detail_log(path, movers, frames=(1, 2, 3), tail=""):
+    """A DETAIL log: per frame the [SIMID v1] line, then one line per mover of `movers` = {id: anim} (or a callable frame -> that dict)."""
+    lines = []
+    for frame in frames:
+        rows = movers(frame) if callable(movers) else movers
+        lines.append(f"[SIMID v1] simframe={frame} t={frame / 30:.3f} n={len(rows)} graded=0 visual=0 strict=0\n")
+        lines += [f"[SIMID v1 mover] simframe={frame} id={i} vd=0 pos={i}.0000,2.0000,3.0000 rot=0.5000 hp=1.00000 gesture=1 anim={anim} "
+                  "status=0 target=0 brain=0 mstate=0 pstep=0/3\n" for i, anim in rows.items()]
+    path.write_text("".join(lines) + tail, encoding="utf-8")
+    return str(path)
+
+
+def _detail_diff(capsys, a, b):
+    return sd.main(["detail-diff", a, b]), capsys.readouterr().out
+
+
+def test_detail_diff_says_what_it_compared(tmp_path, capsys):
+    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1})
+    rc, out = _detail_diff(capsys, a, _detail_log(tmp_path / "b.log", {7: 1, 8: 2}))
+    assert rc == 0 and "6 mover lines, 2 movers, simframe 1-3" in out and "'count': 3" in out      # animation only
+    moved = _detail_log(tmp_path / "c.log", {7: 1, 8: 1})
+    text = Path(moved).read_text(encoding="utf-8")
+    Path(moved).write_text(text.replace("simframe=2 id=8 vd=0 pos=8.0000", "simframe=2 id=8 vd=0 pos=9.0000"), encoding="utf-8")
+    rc, out = _detail_diff(capsys, a, moved)
+    assert rc == 1 and "'first': (2, 8)" in out
+
+
+@pytest.mark.parametrize("other, words", [
+    ({}, "no mover lines"), ({17: 1, 18: 1}, "no mover in common"), ({7: 1, 9: 1}, "2 mover(s) in one log only")])
+def test_detail_diff_fails_when_it_compared_nothing_or_not_all(tmp_path, capsys, other, words):
+    """954: two logs without a mover in common returned 0, which reads "only the animation changed"."""
+    a, b = _detail_log(tmp_path / "a.log", {7: 1, 8: 1}), _detail_log(tmp_path / "b.log", other)
+    for pair in ((a, b), (b, a)):
+        rc, out = _detail_diff(capsys, *pair)
+        assert rc == 2 and words in out and len(out.splitlines()) == 1
+
+
+def test_detail_diff_fails_when_a_mover_leaves_one_log_early(tmp_path, capsys):
+    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1}, range(1, 11))
+    b = _detail_log(tmp_path / "b.log", lambda frame: {7: 1, 8: 1} if frame < 5 else {7: 1}, range(1, 11))
+    rc, out = _detail_diff(capsys, a, b)
+    assert rc == 2 and "1 mover(s) in one log only" in out and "simframe 5" in out
+    c = _detail_log(tmp_path / "c.log", lambda frame: {7: 1, 8: 1} if frame < 5 else {}, range(1, 11))     # every mover gone, the run goes on
+    assert _detail_diff(capsys, a, c)[0] == 2
+
+
+def test_detail_diff_allows_a_run_that_ended_earlier_and_says_so(tmp_path, capsys):
+    """A run ends on wall-clock time, in the middle of a frame or of a line: the frames that both logs hold in full are compared."""
+    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1}, range(1, 11))
+    cut = "[SIMID v1] simframe=5 t=0.167 n=2 graded=0 visual=0 strict=0\n[SIMID v1 mover] simframe=5 id=7 vd=0 pos=7.0"
+    b = _detail_log(tmp_path / "b.log", {7: 1, 8: 1}, range(1, 5), tail=cut)
+    rc, out = _detail_diff(capsys, a, b)
+    assert rc == 0 and "8 mover lines, 2 movers, simframe 1-4" in out and "end at 10 and 4" in out
+    only_a_part = _detail_log(tmp_path / "c.log", {}, (), tail=cut.replace("pos=7.0", "pos=7.0,2.0,3.0 rot=0.5 hp=1.0 gesture=1 anim=1 s=0 pstep=0/3\n"))
+    assert _detail_diff(capsys, a, only_a_part) == (2, f"sim_determinism: detail-diff FAIL: {only_a_part} holds no whole frame\n")
+
+
+def test_detail_diff_compares_both_missions_of_a_log_that_starts_its_frames_again(tmp_path, capsys):
+    first, second = _detail_log(tmp_path / "1.log", {7: 1, 8: 1}), _detail_log(tmp_path / "2.log", {7: 5, 8: 5})
+    a, b = tmp_path / "a.log", tmp_path / "b.log"
+    a.write_text(Path(first).read_text(encoding="utf-8") + Path(second).read_text(encoding="utf-8"), encoding="utf-8")
+    b.write_text(a.read_text(encoding="utf-8").replace("pos=8.0000", "pos=9.0000", 1), encoding="utf-8")   # differs in the first mission only
+    rc, out = _detail_diff(capsys, str(a), str(b))
+    assert rc == 1 and "12 mover lines" in out
+
+
+def test_detail_diff_fails_on_a_mover_line_it_cannot_read(tmp_path, capsys):
+    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1})
+    b = _detail_log(tmp_path / "b.log", {7: 1, 8: 1})
+    Path(b).write_text(Path(b).read_text(encoding="utf-8").replace("gesture=", "gest="), encoding="utf-8")
+    rc, out = _detail_diff(capsys, a, b)
+    assert rc == 2 and "6 mover line(s)" in out and "b.log" in out
