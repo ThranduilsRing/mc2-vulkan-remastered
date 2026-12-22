@@ -47,6 +47,7 @@ public:
     bool hubSaveFailed = false;   // the last hub transaction stands in memory but its autosave did not write
     std::optional<std::size_t> starterFailedSig; // roster facts of the last starter grant that found nothing to seat (never saved)
     std::string careerRaw;     // A [Career] block this build could not read, kept verbatim so the next save does not destroy it.
+    bool campaignChosen = false; // chosenCampaign()
     bool careerRawLost = false; // The loaded save had one too large to keep: saves are refused rather than drop it (career_archive.h).
 
 	struct Building;
@@ -278,14 +279,18 @@ public:
 
 	// false (and a logged error) when the campaign file is missing or unusable; missing file: no state change
 	bool				startNewCampaign( mc2::czstring fileName = "campaign");
+	// The campaign the player started or loaded on the mounted layers, as its file's stem; "" = none: a layer switch, a solo mission and
+	// multiplayer drop it, and the career's own campaign is no choice.
+	std::string			chosenCampaign() const;
 
 	// Career (GAMEPLAY-18.5, B2; code/logisticsdata_career.cpp). The company plays a campaign: the mounted one in its own order, or the
 	// career's own home campaign, whose slot takes one map after the other (item 1060). startCareer starts it the stock way, then every
 	// contract launch picks a mission of that campaign, never the solo reset path, so pilots, mechs and C-bills
 	// carry over between missions. Empty string = done; otherwise the reason it was refused (nothing changed). The rules are the
 	// player's Game Rules, applied as the New Campaign menu path does (startNewCampaign, then setRules).
+	// chosen: the campaign a CAMPAIGN company plays when the mounted mod brings several (mc2::career::groundFor).
 	std::string			startCareer( std::string company, const mc2::rules::GameRules& rules,
-							 mc2::career::Order order = mc2::career::Order::campaign );   // random: GAMEPLAY-18.12
+							 mc2::career::Order order = mc2::career::Order::campaign, std::string_view chosen = {} );   // random: GAMEPLAY-18.12
 	std::vector<mc2::career::Contract> careerOffers();          // the contracts the company can pick now, best first
 	bool				isHomeCampaign() const;                     // the running campaign is the career's own (data/campaign/mc2career.fit)
 	std::expected<void, long> setContractMission( const std::string& missionName );   // home campaign only: this map becomes the current mission

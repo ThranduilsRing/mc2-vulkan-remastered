@@ -77,7 +77,7 @@ inline std::vector<std::string> previewLines() {
         if (data.careerRaw.empty()) {
             out.push_back("No company yet.");
             out.push_back(previewOrder() == Order::allMaps ? "Order: all maps. No mod is needed; the company starts with four mechs of its own."
-                                                           : "Order: campaign. The mounted campaign, or the base game's, in its own sequence.");
+                                                           : "Order: campaign. The campaign you started or loaded last, else the mounted mod's or the base game's.");
         }
         else {
             out.push_back("This save holds career data this build cannot read;");
@@ -159,7 +159,8 @@ inline Action previewPrimary() {
 }
 // The menu's answer to Action::start: why the company was not started, "" = it was.
 inline void previewStarted(const std::string& refusal) {
-    previewNotice() = refusal.empty() ? std::string("Company started.") : refusal;
+    const bool named = refusal.empty() && LogisticsData::instance && LogisticsData::instance->career.order != Order::allMaps;
+    previewNotice() = !refusal.empty() ? refusal : named ? "Company started on the campaign " + LogisticsData::instance->careerGround().campaign + "." : "Company started.";
     if (refusal.empty() && LogisticsData::instance && LogisticsData::instance->hubSaveFailed) previewNotice() += " The autosave failed: this change is not saved yet.";
 }
 // ORDER: flips the order a new company will start with; OTHER OFFER: the next one of the board. Nothing else changes.

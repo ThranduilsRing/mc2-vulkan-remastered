@@ -58,14 +58,24 @@ TEST_CASE("Career home: the Carver V fingerprint stays what older saves hold") {
 }
 
 TEST_CASE("Career home: the ground of a new company") {
-    const std::vector<std::string> none, one{"main"}, two{"a", "b"};
-    CHECK(groundFor(Order::allMaps, "some-mod", two).value() == Ground{"", "mc2career"});
+    using List = std::vector<ModCampaign>;
+    const List none, one{{"main", 3}}, driftwood{{"campaign", 1}, {"main_campaign", 11}, {"tutorial", 5}};   // a test campaign beside the real one
+    const Ground real{"some-mod", "main_campaign"};
+    CHECK(groundFor(Order::allMaps, "some-mod", driftwood).value() == Ground{"", "mc2career"});
     CHECK(groundFor(Order::campaign, "", none).value() == Ground{"", "campaign"});
+    CHECK(groundFor(Order::campaign, "", none, "tutorial").value() == Ground{"", "campaign"});   // Training Sims are no career
     CHECK(groundFor(Order::campaign, "some-mod", one).value() == Ground{"some-mod", "main"});
-    const auto many = groundFor(Order::campaign, "some-mod", two);
-    REQUIRE_FALSE(many);
-    CHECK(many.error().find("2 campaigns") != std::string::npos);
-    CHECK_FALSE(groundFor(Order::campaign, "some-mod", none));
+    CHECK(groundFor(Order::campaign, "some-mod", driftwood).value() == real);
+    CHECK(groundFor(Order::random, "some-mod", driftwood).value() == real);
+    CHECK(groundFor(Order::campaign, "some-mod", driftwood, "campaign").value() == Ground{"some-mod", "campaign"});   // the one the player started
+    CHECK(groundFor(Order::campaign, "some-mod", driftwood, "tutorial").value() == real);
+    CHECK(groundFor(Order::campaign, "some-mod", driftwood, "of_another_mod").value() == real);
+    CHECK(groundFor(Order::campaign, "some-mod", List{{"b", 4}, {"c", 4}}).value().campaign == "b");   // equal sizes: the first by name
+    CHECK(groundFor(Order::campaign, "some-mod", List{{"broken", 0}, {"tutorial", 5}}).value().campaign == "tutorial");
+    CHECK_FALSE(groundFor(Order::campaign, "some-mod", List{{"broken", 0}}));
+    const auto nothing = groundFor(Order::campaign, "some-mod", none);
+    REQUIRE_FALSE(nothing);
+    CHECK(nothing.error().find("some-mod") != std::string::npos);
     CHECK(campaignStem("data\\campaign\\Carver5Redux.fit") == "carver5redux");
     CHECK(campaignStem("mc2career") == "mc2career");
 }
@@ -73,9 +83,12 @@ TEST_CASE("Career home: the ground of a new company") {
 TEST_CASE("Career home: every company gets a save name of its own, or none") {
     std::set<std::string> used;
     const auto taken = [&](const std::string& name) { return used.contains(name); };
-    CHECK(freeSaveName("Ember Quay Company", taken) == "Career_Ember_Quay_Company");
-    used.insert("Career_Ember_Quay_Company");
-    CHECK(freeSaveName("Ember Quay Company", taken) == "Career_Ember_Quay_Company_2");
+    // No capitals: the save is written through a path helper that lower-cases, so a case-sensitive disk would never find another name taken.
+    CHECK(freeSaveName("Ember Quay Company", taken) == "career_ember_quay_company");
+    CHECK_FALSE(saveNameOk("career_Ember"));
+    CHECK_FALSE(saveNameOk("Career_ember"));
+    used.insert("career_ember_quay_company");
+    CHECK(freeSaveName("Ember Quay Company", taken) == "career_ember_quay_company_2");
     CHECK(freeSaveName("..\\..\\evil", taken).find_first_of("./\\") == std::string::npos);
     CHECK(saveNameOk(freeSaveName(std::string(400, 'x'), taken)));
     CHECK(saveNameOk(freeSaveName("", taken)));
@@ -83,8 +96,8 @@ TEST_CASE("Career home: every company gets a save name of its own, or none") {
     State s = company();
     CHECK(quickSaveName(State{}) == "testgame");
     CHECK(quickSaveName(s) == "testgame");
-    s.saveName = "Career_Home_Company";
-    CHECK(quickSaveName(s) == "Career_Home_Company");
+    s.saveName = "career_home_company";
+    CHECK(quickSaveName(s) == "career_home_company");
 }
 
 TEST_CASE("Career home: a map is listed by what is in its file") {
@@ -96,6 +109,7 @@ TEST_CASE("Career home: a map is listed by what is in its file") {
     CHECK(verdict(map, false) == "no pak file");
     CHECK(verdict(map, true, "tut_03") == "training");
     CHECK(verdict(map, true, "gaea_peaks_01") == "test map");
+    CHECK(verdict(map, true, "mc2_m09.playtest-orig") == "editor copy");             // the editor's safety copy of a map is no second map
     CHECK(verdict("[Terrain]\nl X = 1\n") == "no mission settings");
     CHECK(verdict(replaced(map, "st Blurb2 = \"Go.\"\n", "")) == "no name or no briefing");
     CHECK(verdict(replaced(map, "st MissionName", "st OtherName")) == "no name or no briefing");
@@ -144,7 +158,16 @@ TEST_CASE("Career home: a contract left before its end is ready again, and repai
     REQUIRE(s.recall());
     CHECK(s.phase == Phase::ready);
     REQUIRE(s.launch(source));
+    CHECK_FALSE(homeSlot(s).won);
+    State winner = s;
+    REQUIRE(winner.finish(winner.contract->id, {true, 0}));
+    CHECK(homeSlot(winner).won);                                   // the slot is completed only while the win of THIS map waits to be settled
+    REQUIRE(winner.settle(winner.contract->id, 100));
+    REQUIRE(winner.accept({winner.nextId, MissionSource{"", "mc2_08", "cv1-2", "e", "o", 0, true, "Eight", "mc2career"}, 1}));
+    CHECK(homeSlot(winner).mission == "mc2_08");
+    CHECK_FALSE(homeSlot(winner).won);
     REQUIRE(s.finish(s.contract->id, {false, 130000}));
+    CHECK_FALSE(homeSlot(s).won);
     CHECK(s.settlementDelta(100) == -100);
     CHECK(s.settlementDelta(-50) == 0);
     REQUIRE(s.settle(s.contract->id, 0));
@@ -162,7 +185,7 @@ TEST_CASE("Career home: the engine side, by source") {
     const std::string info = readSource("/code/logisticsmissioninfo.cpp");
     const auto load = info.find("LogisticsMissionInfo::load( FitIniFile& file");
     REQUIRE(load != std::string::npos);
-    CHECK(info.find("setContractMission( contractMission )", load) < info.find("file.readIdLong( \"CBills\", CBills );", load));
+    CHECK(info.find("setContractMission( home.mission )", load) < info.find("file.readIdLong( \"CBills\", CBills );", load));
     // The home campaign ships, and names two missions that open; the second one is hidden, so the campaign is neither solo nor ever over.
     const std::string home = readSource("/data/campaign/mc2career.fit");
     CHECK(home.find("l MissionCount = 2") != std::string::npos);

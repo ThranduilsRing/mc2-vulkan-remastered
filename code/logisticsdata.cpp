@@ -158,6 +158,7 @@ bool				LogisticsData::startNewCampaign( mc2::czstring fileName )
 #endif
 
 	resetCampaignRoster();
+	campaignChosen = false;
 	career = {};   // a new campaign is a new save: no company or kept career block carries over
 	careerRaw.clear();
 	careerRawLost = false;
@@ -181,6 +182,7 @@ bool				LogisticsData::startNewCampaign( mc2::czstring fileName )
 	}
 
 	setCurrentMission( missionNames[0] );
+	campaignChosen = true;
 	MC2_LOG(Core, Info, "[LOGISTICS_START v1] campaign={} mission={} cbills={} owned={} logistics={}", fileName, missionNames[0],
 		getCBills(), inventory.size(), skipLogistics() ? 0 : 1);
 
@@ -191,6 +193,7 @@ bool				LogisticsData::startNewCampaign( mc2::czstring fileName )
 
 void LogisticsData::startMultiPlayer()
 {
+	campaignChosen = false;
 	resetCampaignRoster();
 	resourcePoints = 0;
 
@@ -563,6 +566,7 @@ bool				LogisticsData::showChooseMission()
 
 void	LogisticsData::setSingleMission( mc2::czstring pName )
 {
+	campaignChosen = false;
 	missionInfo->setSingleMission( pName );
 	missionInfo->setRules( prefs.gameRules );	// after clear(): solo remembers the last-used rules (options.cfg)
 	resetCampaignRoster();

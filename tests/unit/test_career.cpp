@@ -130,7 +130,7 @@ TEST_CASE("Career v2: a v1 block (career B saves) still reads, as campaign order
 
 TEST_CASE("Career v3: the save name, the pack key, ALL MAPS and the contract's title survive a real FIT round trip") {
     State company; REQUIRE(company.start("Round Trip", 5000, Order::allMaps));
-    company.saveName = "Career_Round_Trip";
+    company.saveName = "career_round_trip";
     company.completed = {"mc2_05", "some-pack/mc2_05"};                       // the same map name in the base game and in a pack are two wins
     MissionSource source{"", "mc2_07", "cv1-0123456789abcdef", "Marsh Weather Service", "Complete the main objectives", 25000, true, "Seven", "mc2career"};
     REQUIRE(company.accept({company.nextId, source, 2}));
@@ -147,7 +147,7 @@ TEST_CASE("Career v3: the save name, the pack key, ALL MAPS and the contract's t
     CHECK(again == bytes);
     // A name that is no plain file name, and ALL MAPS in a version 2 block, are refused as damage: the block is kept raw.
     State state;
-    withFile("v3_path", replaceOnce(bytes, "\"Career_Round_Trip\"", "\"..\\\\After_Mission\""), [&](FitIniFile& f) { CHECK(read(f, state) == Read::bad); });
+    withFile("v3_path", replaceOnce(bytes, "\"career_round_trip\"", "\"..\\\\After_Mission\""), [&](FitIniFile& f) { CHECK(read(f, state) == Read::bad); });
     withFile("v3_as2", replaceOnce(bytes, "l Version = 3", "l Version = 2"), [&](FitIniFile& f) { CHECK(read(f, state) == Read::bad); });
 }
 

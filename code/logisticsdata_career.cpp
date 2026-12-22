@@ -25,14 +25,22 @@
 #include <limits>
 
 namespace {
+// The company's save and its quick save, as they are written. The check for a free name asks for these very paths.
+std::string companySavePath( const std::string& name )
+{
+	FullPathFileName path;
+	path.init( savePath, name.c_str(), ".fit" );
+	return std::string( path );
+}
+std::string companyQuickPath( const std::string& name ) { return std::string( savePath ) + PATH_SEPARATOR + name + ".ims"; }
 // The name of a company's save files. Taken = a save or a quick save of that name exists, or the folder cannot be asked.
 std::string newSaveName( std::string_view company )
 {
 	return mc2::career::freeSaveName( company, []( const std::string& name ) {
-		for ( const char* ext : { ".fit", ".ims" } )
+		for ( const auto& path : { companySavePath( name ), companyQuickPath( name ) } )
 		{
 			std::error_code ec;
-			if ( std::filesystem::exists( std::string( savePath ) + PATH_SEPARATOR + name + ext, ec ) || ec ) return true;   // path-audit: loose-only; the player's save folder
+			if ( std::filesystem::exists( path, ec ) || ec ) return true;   // path-audit: loose-only; the player's save folder
 		}
 		return false;
 	} );
@@ -45,7 +53,7 @@ const char* orderName( mc2::career::Order order )
 
 std::string LogisticsData::quickSavePath()
 {
-	return std::string( savePath ) + PATH_SEPARATOR + ( instance ? mc2::career::quickSaveName( instance->career ) : std::string( mc2::career::stockQuickSave ) ) + ".ims";
+	return companyQuickPath( instance ? mc2::career::quickSaveName( instance->career ) : std::string( mc2::career::stockQuickSave ) );
 }
 
 // What the running company's contracts are qualified against: its campaign, and the mod mounted with it (none for the home campaign).
@@ -72,13 +80,13 @@ mc2::career::RosterFacts LogisticsData::careerRoster()
 	return r;
 }
 
-std::string LogisticsData::startCareer( std::string company, const mc2::rules::GameRules& rules, mc2::career::Order order )
+std::string LogisticsData::startCareer( std::string company, const mc2::rules::GameRules& rules, mc2::career::Order order, std::string_view chosen )
 {
 	namespace cr = mc2::career;
 	if ( career.active() ) return "a career is already running in this save";
 	if ( !careerRaw.empty() || careerRawLost ) return "this save holds career data this build cannot read; it is kept unchanged";
 	if ( company.empty() || !cr::textOk( company ) ) return "the company name cannot be saved";
-	const auto ground = cr::mountedGround( order );
+	const auto ground = cr::mountedGround( order, chosen );
 	if ( !ground ) return ground.error();
 	if ( order == cr::Order::allMaps )
 	{
@@ -475,17 +483,16 @@ bool LogisticsData::autosaveCareerHub()
 		MC2_LOG(Core, Error, "[CAREER v1] event=hub_autosave_failed reason=\"no free save name\"");
 		return false;
 	}
-	FullPathFileName path;
-	path.init( savePath, saveName.c_str(), ".fit" );
+	const std::string path = companySavePath( saveName );
 	mc2::platform::CreateSaveDirectory( savePath );
 	FitIniFile file;
-	const bool saved = mc2::saveStaged( std::string( path ),
+	const bool saved = mc2::saveStaged( path,
 		[&]( const auto& scratch ) { return NO_ERR == file.createWithCase( scratch.c_str() ); },
 		[&]() { return save( file ); },
 		[&]() { file.close(); return !file.writeFailed(); },
 		[]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
 		[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); } );
-	if ( saved ) MC2_LOG(Core, Info, "[CAREER v1] event=hub_autosave file={}", std::string( path ));
-	else MC2_LOG(Core, Warn, "[CAREER v1] event=hub_autosave_failed file={}", std::string( path ));
+	if ( saved ) MC2_LOG(Core, Info, "[CAREER v1] event=hub_autosave file={}", path);
+	else MC2_LOG(Core, Warn, "[CAREER v1] event=hub_autosave_failed file={}", path);
 	return saved;
 }

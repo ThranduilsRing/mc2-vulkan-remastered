@@ -41,9 +41,10 @@ class LogisticsMissionInfo
 		std::expected<void, long> init( FitIniFile& file ); // init campaign
 		// homeLabel: what the Load list shows for a save on the career's home campaign; nullopt = the current mission (every other save).
 		void save( FitIniFile& file, const std::optional<mc2::career::SaveLabel>& homeLabel = std::nullopt );
-		// init previously saved stuff. contractMission: the base-game map of the save's career contract ("" = none). It goes into the home
-		// campaign's slot before the current mission and its bought drop weight are worked out; a map that is gone leaves the placeholder.
-		std::expected<void, long> load( FitIniFile& file, const std::string& contractMission = {} );
+		// init previously saved stuff. home: the base-game map of the save's career contract ("" = none) and whether it is won. The map goes into
+		// the home campaign's slot before the current mission and its bought drop weight are worked out; a map that is gone leaves the
+		// placeholder. The slot is completed only when the company has won THIS map, whatever the save's list says of the map before it.
+		std::expected<void, long> load( FitIniFile& file, const mc2::career::HomeSlot& home = {} );
 
 
 		long getAvailableMissions( const char** missions, int& numberOfEm );

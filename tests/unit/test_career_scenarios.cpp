@@ -3,7 +3,7 @@
 // and purchase data, read-only from a lane install (CAREER_SCENARIO_INSTALL = a directory with system.cfg, the .fst files, data/ and
 // mods/carver-v-marik-intervention-4d783818; tools/career_scenario_install.py builds one from junctions; data/savegame is written).
 // The state machine and the scenario table are E:/mc2-live/proofs/327-gameplay-18-3-career-order-toggle-r6-1220/state-machine.md; each
-// TEST_CASE below is one row of that table (S01..S21). A save is written by the adapter's own hub autosave and read back with
+// TEST_CASE below is one row of that table (S01..S21); S37.. are item 1060, most of them with no mod mounted. A save is written by the adapter's own hub autosave and read back with
 // LogisticsData::load after a full wipe (startNewCampaign), the way quit -> load goes.
 #include "doctest.h"
 
@@ -18,6 +18,7 @@
 #include "vfs.h"
 #include "prefs.h"
 #include "Gates/gate_name.h"
+#include "Gates/gate_cold.h"
 #include "career_content.h"
 #include "career_roster.h"
 #include "mc2str.h"
@@ -25,6 +26,7 @@
 #include "career_preview.h"
 #include "../../res/resource.h"
 #include "../../GameOS/gameos/utils/mc2log.h"
+#include "../../GuiRuntime/PlayerFrontEnd.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -70,6 +72,14 @@ struct CareerScenarioHarness {
     }
     static std::vector<std::string> lastGroupMissions() { return data().missionInfo->lastGroupMissionNames(); }
     static void completeMission(LogisticsData& d) { d.missionInfo->setMissionComplete(); }
+    static bool missionOpen(LogisticsData& d, const std::string& mission) { return d.missionInfo->isMissionOpen(mission.c_str()); }
+    static bool holdsPurchaseFile(LogisticsData& d, std::string_view stem) {
+        const char* names[512];
+        long count = 512;
+        const long held = d.missionInfo->getAdditionalPurachaseFiles(names, count);
+        REQUIRE(held <= 512);   // more than fit: the list is left unfilled
+        return std::any_of(names, names + held, [&](const char* name) { return cr::campaignStem(name) == stem; });
+    }
     static void addSparePilotMech() {   // a spare mech nobody flies, for the sale scenarios
         for (auto& v : data().variants)
             if (v->isAvailable() && v->getChassis() && !v->getChassis()->isVehicle()) { data().addMechToInventory(v.get(), nullptr, 0); return; }
@@ -193,15 +203,25 @@ World& world() {
 // Relative to the install (the cwd of a row). The install is shared by every run; the save folder is not.
 std::string saveDir() { return "data/savegame-run" + std::to_string(_getpid()) + "/"; }
 
+// The campaign mod a row plays under ("" = none). world() mounted Carver V; the file index is rebuilt only when a row wants another one.
+void mountMod(const std::string& mod) {
+    static std::string mounted(cr::carverMod);
+    _putenv_s(activeModKey(), mod.c_str());
+    if (mounted == mod) return;
+    mc2::gate::invalidateAll();
+    InitModSearchPaths("./mods/");
+    mounted = mod;
+}
+
 // One row = one LogisticsData in the install, then everything the row changed in the process is put back (the cwd, the mod, the sound
 // system, the singleton), so the seam's other cases still find their relative fixtures and may construct their own LogisticsData.
 struct ScenarioScope {
     std::filesystem::path previous = std::filesystem::current_path();
     std::string savedPath = savePath;
     std::unique_ptr<LogisticsData> owned;
-    explicit ScenarioScope(const std::string& root) {
+    explicit ScenarioScope(const std::string& root, const std::string& mod = std::string(cr::carverMod)) {
         std::filesystem::current_path(root);
-        _putenv_s(activeModKey(), std::string(cr::carverMod).c_str());
+        mountMod(mod);
         std::strcpy(savePath, saveDir().c_str());   // this process's own folder: concurrent runs never overwrite each other's saves
         static GameSoundSystem* const sound = new GameSoundSystem;   // never init()ed, never destroyed: the front end only needs a non-null system
         soundSystem = sound;
@@ -229,6 +249,14 @@ struct ScenarioScope {
     ScenarioScope scope(w.root); \
     LogisticsData& data = H::data(); \
     REQUIRE(data.startNewCampaign(std::string(cr::carverCampaign).c_str()))   /* every row starts from the wiped campaign */
+// Item 1060: the same with no campaign mod mounted.
+#define SCENARIO_WORLD_NO_MOD() \
+    auto& w = world(); \
+    if (!w.ready) { FAIL(w.why); } \
+    ScenarioScope scope(w.root, ""); \
+    LogisticsData& data = H::data(); \
+    REQUIRE(PlayerFrontEnd::activeModId().empty()); \
+    REQUIRE(data.startNewCampaign(std::string(cr::stockCampaign).c_str()))
 
 const mc2::rules::GameRules rules;
 
@@ -289,7 +317,7 @@ cr::Contract firstOffer(LogisticsData& data) {
 void quitAndLoad(LogisticsData& data) {
     const std::string file = saveFile(data);
     REQUIRE(std::filesystem::exists(file));
-    REQUIRE(data.startNewCampaign(std::string(cr::carverCampaign).c_str()));   // the wipe a fresh process has
+    REQUIRE(data.startNewCampaign(std::string(PlayerFrontEnd::activeModId().empty() ? cr::stockCampaign : cr::carverCampaign).c_str()));   // the wipe a fresh process has
     REQUIRE(data.career.phase == cr::Phase::inactive);
     FitIniFile in;
     REQUIRE(in.open(file.c_str(), READ, 50, true) == NO_ERR);
@@ -999,4 +1027,121 @@ TEST_CASE("S36 random order: the starter lance never grants an available variant
     REQUIRE(boardEntry(data));
     CHECK(H::hiddenInInventory() == 0);   // the lance holds no hidden unit
     CHECK(cr::rosterDeployable(data.careerRoster()));
+}
+
+// Item 1060. S37..S40 play with no campaign mod mounted; S41 is what START reads before it switches layers.
+namespace {
+// Save, quit, load: the phase, the money, the contract and the roster are what they were.
+void reloadSame(LogisticsData& data, cr::Phase phase) {
+    CAPTURE(static_cast<long>(phase));
+    REQUIRE(data.career.phase == phase);
+    REQUIRE(data.autosaveCareerHub());
+    const long cbills = data.getCBills();
+    const auto roster = data.careerRoster();
+    const auto contract = data.career.contract;
+    quitAndLoad(data);
+    CHECK(data.career.phase == phase);
+    CHECK(data.getCBills() == cbills);
+    CHECK(data.careerRoster().mechs == roster.mechs);
+    CHECK(data.careerRoster().pilots == roster.pilots);
+    REQUIRE(data.career.contract.has_value() == contract.has_value());
+    if (contract) CHECK(data.career.contract->source.mission == contract->source.mission);
+}
+}
+
+TEST_CASE("S37 no mod, ALL MAPS: a company starts, wins a map, loses a map and keeps roster and money through a save and load in every phase") {
+    SCENARIO_WORLD_NO_MOD();
+    REQUIRE(startCompany(data, cr::Order::allMaps, "Stock Company").empty());
+    CHECK(data.isHomeCampaign());
+    CHECK(cr::rosterDeployable(data.careerRoster()));
+    CHECK(cr::baseMaps().listed.size() >= 24);
+    CHECK(data.careerOffers().size() == static_cast<std::size_t>(cr::offersPerBoard));
+    reloadSame(data, cr::Phase::board);
+    CHECK(data.isHomeCampaign());
+    const auto offer = firstOffer(data);
+    REQUIRE(acceptContract(data, offer).empty());
+    reloadSame(data, cr::Phase::ready);
+    const auto roster = data.careerRoster();
+    const long before = data.getCBills();
+    REQUIRE(data.launchCareerContract().empty());
+    CHECK(data.getCurrentMission() == offer.source.mission);
+    CHECK(data.careerRoster().mechs == roster.mechs);
+    CHECK(data.getCBills() == before);                 // the map's own stipend is not paid at launch
+    reloadSame(data, cr::Phase::deployed);
+    CHECK(data.getCurrentMission() == offer.source.mission);
+    missionEnd(data, true);
+    reloadSame(data, cr::Phase::debrief);
+    REQUIRE(settleContract(data).empty());
+    CHECK(data.getCBills() == before + offer.source.payout);
+    CHECK(data.career.completed == std::vector<std::string>{offer.source.mission});
+    reloadSame(data, cr::Phase::settled);
+    for (const auto& next : data.careerOffers()) CHECK(next.source.mission != offer.source.mission);
+    deployFirstOffer(data);
+    const long unpaid = data.getCBills();
+    missionEnd(data, false);
+    reloadSame(data, cr::Phase::debrief);
+    REQUIRE(settleContract(data).empty());
+    CHECK(data.getCBills() == unpaid);
+    CHECK(data.career.completed.size() == 1);
+    CHECK(cr::rosterDeployable(data.careerRoster()));
+}
+
+TEST_CASE("S38 no mod, CAMPAIGN: the company plays the stock campaign from its first mission") {
+    SCENARIO_WORLD_NO_MOD();
+    REQUIRE(startCompany(data, cr::Order::campaign, "Stock Campaign").empty());
+    CHECK_FALSE(data.isHomeCampaign());
+    CHECK(data.careerGround() == cr::Ground{"", std::string(cr::stockCampaign)});
+    const auto offer = firstOffer(data);
+    CHECK(offer.source.mission == cr::campaignMissionOrder(cr::stockCampaign).front().mission);
+    REQUIRE(acceptContract(data, offer).empty());
+    reloadSame(data, cr::Phase::ready);
+    REQUIRE(data.launchCareerContract().empty());
+    CHECK(data.getCurrentMission() == offer.source.mission);
+    missionEnd(data, true);
+    REQUIRE(settleContract(data).empty());
+    reloadSame(data, cr::Phase::settled);
+    CHECK(data.career.completed == std::vector<std::string>{offer.source.mission});
+    CHECK_FALSE(H::missionOpen(data, offer.source.mission));   // the campaign moved on (the harness recovers no units, so the board itself stays empty)
+}
+
+TEST_CASE("S39 no mod: two companies of one name have two save files, and the first one still loads") {
+    SCENARIO_WORLD_NO_MOD();
+    REQUIRE(startCompany(data, cr::Order::allMaps, "Same Name").empty());
+    const std::string first = saveFile(data);
+    CHECK(data.career.saveName == "career_same_name");
+    REQUIRE(data.startNewCampaign(std::string(cr::stockCampaign).c_str()));
+    REQUIRE(startCompany(data, cr::Order::campaign, "Same Name").empty());
+    CHECK(data.career.saveName == "career_same_name_2");
+    CHECK(saveFile(data) != first);
+    REQUIRE(std::filesystem::exists(first));
+    FitIniFile in;
+    REQUIRE(in.open(first.c_str(), READ, 50, true) == NO_ERR);
+    REQUIRE(data.load(in).has_value());
+    in.close();
+    CHECK(data.career.order == cr::Order::allMaps);
+}
+
+TEST_CASE("S40 no mod: a contract picked after a win is saved and loads without its bonus purchase file") {
+    SCENARIO_WORLD_NO_MOD();
+    REQUIRE(startCompany(data, cr::Order::allMaps, "Bonus Company").empty());
+    deployFirstOffer(data);
+    missionEnd(data, true);
+    REQUIRE(settleContract(data).empty());
+    cr::Contract eight = firstOffer(data);             // the board's own offer, for a map that has a bonus file (PurBonus08.fit)
+    eight.source = cr::qualifyMountedMission(data.careerGround(), "mc2_08").source;
+    REQUIRE(eight.source.approved);
+    REQUIRE(acceptContract(data, eight).empty());
+    quitAndLoad(data);
+    CHECK(H::missionOpen(data, "mc2_08"));
+    CHECK_FALSE(H::holdsPurchaseFile(data, "purbonus08"));
+}
+
+TEST_CASE("S41 the chosen campaign: the one the player started or loaded, until a solo mission takes its place") {
+    SCENARIO_WORLD();
+    CHECK(data.chosenCampaign() == cr::carverCampaign);
+    REQUIRE(startCompany(data, cr::Order::campaign, "Chosen Company").empty());
+    quitAndLoad(data);
+    CHECK(data.chosenCampaign() == cr::carverCampaign);
+    data.setSingleMission("acb_carver_02");
+    CHECK(data.chosenCampaign().empty());
 }

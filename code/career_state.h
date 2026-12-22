@@ -54,8 +54,7 @@ struct Contract { long id = 0; MissionSource source; long days = 1; long level =
 struct Result { bool won = false; long fees = 0; };
 // GAMEPLAY-18.9 (career C, [Career] v2): how contracts are offered. campaign = the mounted campaign in its own order (career B);
 // random = any qualified Carver V mission the company has not won yet (GAMEPLAY-18.12; only companies that already have it);
-// allMaps (v3, the default of a new company) = every map that can be won alone: the base game's with the own company, a pack's with
-// the employer's lance.
+// allMaps (v3, the default of a new company) = every map of the base game that can be won alone, with the own company.
 enum class Order : long { campaign, random, allMaps };
 // Carver V's opening mission has PlayLogistics = FALSE: it quickstarts its authored units instead of the owned force group, so a random
 // board never offers it, a random contract naming it is never accepted, and a restored one never launches (launchRefusal).
@@ -68,12 +67,11 @@ inline std::string completedKey(Order order, std::string_view mod, std::string_v
     return order == Order::allMaps && !mod.empty() ? std::string(mod) + "/" + std::string(mission) : std::string(mission);
 }
 // The company's own save-file name (v3), without folder and extension: a fixed start, then plain characters only, so a damaged or edited
-// save can never name a path. career_home.h makes one.
-inline constexpr std::string_view saveNamePrefix = "Career_";
+// save can never name a path. No capitals: the save is written through FullPathFileName, which lower-cases, so on a case-sensitive disk
+// any other name would never be found again and the next company would overwrite the file. career_home.h makes one.
+inline constexpr std::string_view saveNamePrefix = "career_";
 inline constexpr std::size_t maxSaveName = 64;
-inline bool saveNameChar(unsigned char c) {
-    return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c == '-';
-}
+inline bool saveNameChar(unsigned char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c == '_' || c == '-'; }
 inline bool saveNameOk(std::string_view s) {
     return s.size() > saveNamePrefix.size() && s.size() <= maxSaveName && s.starts_with(saveNamePrefix) && std::all_of(s.begin(), s.end(), saveNameChar);
 }

@@ -880,6 +880,11 @@ bool LogisticsData::isHomeCampaign() const
 	return missionInfo && missionInfo->isHomeCampaign();
 }
 
+std::string LogisticsData::chosenCampaign() const
+{
+	return campaignChosen && missionInfo && !missionInfo->isHomeCampaign() ? mc2::career::campaignStem( missionInfo->getCampaignName() ) : std::string();
+}
+
 std::expected<void, long> LogisticsData::setContractMission( const std::string& missionName )
 {
 	auto result = missionInfo->setContractMission( missionName );

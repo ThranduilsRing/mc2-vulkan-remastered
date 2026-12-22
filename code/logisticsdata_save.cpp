@@ -369,6 +369,7 @@ void LogisticsData::reloadForModLayers()
 	vehiclePilotTried = false;
 	missionInfo.reset();
 	campaignSoldKey.clear(); campaignSoldStems.clear();	// the new layers sell what their own purchase files say
+	campaignChosen = false;   // initFast below loads campaign.fit: nobody picked that
 	m_phaseAComplete = m_phaseBComplete = false;
 	initFast();
 	MC2_LOG(Io, Info, "logistics: catalog reloaded for the mounted mod layers");
@@ -482,14 +483,15 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	if (!missionInfo)
 		missionInfo = std::make_unique_for_overwrite<LogisticsMissionInfo>();
 	campaignSoldKey.clear(); campaignSoldStems.clear();   // the campaign the file names sells its own chassis
-	const std::string contractMap = mc2::career::homeContractMap(restoredCareer);
-	if (const auto restored = missionInfo->load(file, contractMap); !restored)
+	const auto homeSlot = mc2::career::homeSlot(restoredCareer);
+	if (const auto restored = missionInfo->load(file, homeSlot); !restored)
 	{
 		savedChassisWanted = std::move(previousWanted);
 		return std::unexpected(restored.error());
 	}
+	campaignChosen = true;
 	// The contract's map is gone: the company loads all the same, and a contract that was about to be played waits at the hub, where LAUNCH says why.
-	if (!contractMap.empty() && !missionInfo->contractIs(contractMap))
+	if (!homeSlot.mission.empty() && !missionInfo->contractIs(homeSlot.mission))
 		restoredCareer.recall();
 
 	mc2::rules::publish(mc2::rules::readFit(file, mc2::rules::legacyCampaignMods));

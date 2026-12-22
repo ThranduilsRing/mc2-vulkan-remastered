@@ -33,7 +33,10 @@ TEST_CASE("Career hub: every action goes through the adapter, never the solo res
     const std::string hub = body(readSource("/code/career_preview.h"), "inline Action previewPrimary(");
     CHECK(hub.find("return Action::start;") != std::string::npos);   // the menu mounts the company's layers, then starts it through the adapter
     const std::string menu = readSource("/code/mainmenu.cpp");
-    CHECK(menu.find("LogisticsData::instance->startCareer(std::string(mc2::career::newCompany), prefs.gameRules, order)") != std::string::npos);
+    CHECK(menu.find("startCareerCompany(std::string(mc2::career::newCompany), mc2::career::previewOrder(), prefs.gameRules, mechlopedia)") != std::string::npos);
+    CHECK(menu.find("startCareerCompany( bootCareer, order, prefs.gameRules, mechlopedia )") != std::string::npos);   // the boot hook proves the same start
+    const std::string start = body(menu, "std::string startCareerCompany(");
+    CHECK(start.find("data.chosenCampaign()") < start.find("switchModLayers("));   // the switch forgets which campaign the player chose
     CHECK(hub.find("data.careerOffers()") != std::string::npos);
     CHECK(hub.find("data.acceptCareerContract(shownOffer(offers))") != std::string::npos);
     CHECK(hub.find("data.launchCareerContract()") != std::string::npos);
