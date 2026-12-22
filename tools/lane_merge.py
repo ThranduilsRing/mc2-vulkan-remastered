@@ -1091,7 +1091,8 @@ PYTHON_SUITES = [
 
 def lint_rows(py: list[str], base_ref: str, ref: str) -> list[tuple[str, list[str], str]]:
     """The seconds-cheap checks a precheck would fail on: (label, command, fix hint). Same tables as precheck."""
-    rows = [(label, py + [os.path.join("tools", script), *[a for a in args if a != "--tighten"]],
+    # cxx17 names the lines added since --base: in lint's clone `origin/main` is this repo's local main, weeks old.
+    rows = [(label, py + [os.path.join("tools", script), *[a for a in args if a != "--tighten"], *(["--base", base_ref] if label == "cxx17" else [])],
              "fix the code, or lower the baseline via the ratchet's own --tighten (never raise it)") for label, script, args in RATCHETS]
     rows += [("callers", py + ["tools/callers.py", "--check"], "wire the script into a caller or add it to tests/callers_allowlist.json with a reason")]
     rows += [(label, py + [script, *args], "see the row's own output") for label, script, args in EARLY_ROWS]
