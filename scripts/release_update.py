@@ -286,6 +286,11 @@ def plan_update(prior: dict[str, Member], current: dict[str, Member], head: dict
         loose[name] = engine / name
     removed = sorted({m.name for state in states for k, m in state.items()
                       if k not in current and m.archive is not None and k != EXTRAS_PAK and not regenerated(m.name)})
+    # Only a new extras pak replaces an older update's: without one, members this release dropped stay mounted over the stock paks.
+    stale = sorted({m.name for state in states for k, m in state.items() if m.archive is None and k not in current})
+    if stale and not packed:
+        raise SystemExit(f"[update] FAIL: an older update's {EXTRAS_PAK} stays mounted (this update ships none) and still holds "
+                         f"{len(stale)} file(s) this release dropped: {stale[:5]}")
     return Plan(loose, packed, removed, changed_paks)
 
 
@@ -475,8 +480,9 @@ def verify_update(prior: dict[str, Member], current: dict[str, Member], update: 
         have = after.get(name.casefold())
         if have is None or (have.size, have.crc) != (len(data), zlib.crc32(data)):
             problems.append(f"{name}: neither the update nor the previous release carries the repository's copy")
+    shipped = update_members(update)
     for name in (*ENGINE_FILES, *GUIDES):
-        if name.casefold() not in update_members(update):
+        if name.casefold() not in shipped:
             problems.append(f"{name}: missing from the update")
     return problems
 

@@ -311,6 +311,20 @@ def test_pak_aliases_match_whatever_their_case():
     assert members["data/art/copy.ktx2"].crc == members["data/art/menu.ktx2"].crc
 
 
+def test_an_older_extras_pak_that_would_stay_mounted_with_dropped_files_is_refused(cut, tmp_path):
+    new = cut.new_files
+    make_zip(cut.prior / "mc2-base-pt1.zip", new)
+    cut14 = tmp_path / "cut14"
+    cut14.mkdir()
+    make_zip(cut14 / "mc2-base-pt1.zip", new | {"data/art/only14.ktx2": b"o" * 300})
+    make_zip(cut14 / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}"})
+    old = SimpleNamespace(**{**vars(cut), "current": cut14, "out": tmp_path / "out14", "version": "0.1.4"})
+    assert ru.build(old) == 0
+    cut.installed_update, cut.no_installed_update = [old.out / "mc2-update-0.1.4.zip"], False
+    with pytest.raises(SystemExit, match="only14.ktx2"):   # the new cut has no new packed data: the old pak is not replaced
+        ru.build(cut)
+
+
 def test_another_update_in_out_is_refused_and_kept(cut):
     cut.out.mkdir()
     other = cut.out / "mc2-update-0.1.2.zip"
