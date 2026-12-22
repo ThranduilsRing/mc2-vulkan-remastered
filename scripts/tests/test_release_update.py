@@ -324,6 +324,11 @@ def test_an_older_extras_pak_that_would_stay_mounted_with_dropped_files_is_refus
     cut.installed_update, cut.no_installed_update = [old.out / "mc2-update-0.1.4.zip"], False
     with pytest.raises(SystemExit, match="only14.ktx2"):   # the new cut has no new packed data: the old pak is not replaced
         ru.build(cut)
+    cut.installed_update, cut.no_installed_update = [], True   # built without naming 0.1.4: verify alone must still see it
+    assert ru.build(cut) == 0
+    problems = ru.verify_update(ru.index_prior(cut.prior), ru.index_current(cut.current), cut.out / "mc2-update-0.1.3.zip", {},
+                                [old.out / "mc2-update-0.1.4.zip"])
+    assert any("data/art/only14.ktx2" in p for p in problems)
 
 
 def test_a_data_file_an_older_update_left_on_disk_and_this_release_dropped_fails_verify(cut, tmp_path):
