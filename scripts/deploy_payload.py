@@ -206,6 +206,7 @@ def deploy_phase(name, timeout=600):
                 os._exit(8)
 
     log(f"phase {name}: start (stops after {timeout}s without progress)")
+    read_before = _bytes_read()
     worker = threading.Thread(target=watch, daemon=True)
     worker.start()
     try:
@@ -213,7 +214,15 @@ def deploy_phase(name, timeout=600):
     finally:
         done.set()
         worker.join()
-        log(f"phase {name}: finished {time.monotonic() - started:.3f}s")
+        log(f"phase {name}: finished {time.monotonic() - started:.3f}s, {(_bytes_read() - read_before) / 1e9:.2f} GB read")
+
+
+def _bytes_read():
+    """What this process has asked its files for so far (Windows' cache may have answered part of it; children are not in it)."""
+    try:
+        return psutil.Process().io_counters().read_bytes
+    except (psutil.Error, AttributeError, OSError):
+        return 0
 
 
 def deploy_inputs(src_root):
@@ -2686,8 +2695,10 @@ def ensure_terrain_materials(target_dir, packed=None):
 
 def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
            full_verify=False, code_only=False, verified=None, deploying_target="game",
-           verify_normals=True, packed=None):
+           verify_normals=True, packed=None, reread=frozenset()):
     """Copy + verify the payload.
+
+    `reread`: payload files that are read on both sides whatever their receipts say (publish_rereads for v0.4).
 
     `packed` (pak_pin.superseded): loose files that the installed pinned pak holds byte for byte. Such a file is not copied when the install has
     no loose one: the pak step would delete it again. A changed source, or any loose file already there, takes the normal way.
@@ -2759,8 +2770,8 @@ def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
                 return hashlib.sha256(Path(path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
             return sha256_file(path)
 
-        s_hash = receipts.digest(src, force=full_verify or kind == "exe", hasher=source_hash,
-                                 variant='lf' if normalize else '')
+        whole = full_verify or kind == "exe" or rel in reread
+        s_hash = receipts.digest(src, force=whole, hasher=source_hash, variant='lf' if normalize else '')
         if expected is not None and s_hash != expected:
             fail(f"intentional asset source differs from declaration: {rel}")
         if packed and packed.get(rel.replace(os.sep, "/")) == s_hash and not os.path.lexists(dst):
@@ -2768,7 +2779,7 @@ def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
             continue
         if (not full_verify or kind == "intentional") and os.path.isfile(dst):
             d_hash, d_size, d_stamp = hash_with_stamp(
-                dst, lambda path: receipts.digest(path, force=full_verify or kind == "exe", hasher=sha256_file))
+                dst, lambda path: receipts.digest(path, force=whole, hasher=sha256_file))
             if s_hash == d_hash:
                 stamp = source_stamp(src)
                 src_hashes[rel] = (d_hash, d_size, stamp[1], d_stamp)
@@ -4239,7 +4250,8 @@ def main():
         else:
             run_deploy(args, src_root, build_dir, target, exe_name, pdb_name)
         import seed_parity  # a v0.4 publish moves the parity reference: refresh the lane seed and its snapshot, or print the command
-        seed_parity.after_v04_deploy(target)
+        with deploy_phase("lane seed refresh", 900) if is_v04_game_publish(target, exe_name) else contextlib.nullcontext():
+            seed_parity.after_v04_deploy(target)
         # Complete and verified: only a deploy that reached here may lift the marker, and it does so while it still holds the folder. A run that
         # gets the folder first would stamp the install with the marker and see it go (a false VOID).
         while_held(lambda: deploy_coherence_gate.clear_marker(target))
@@ -5251,6 +5263,13 @@ def prepare_trees(src_root, target, items, merge):
     return tool, key
 
 
+def publish_rereads(items):
+    """The payload files a publish into v0.4 reads on both sides whatever their receipts say: all code, and a random sample of the other files."""
+    small = [rel for src, rel, kind in items if kind not in ("exe", "shader", "dll", "pdb") and (source_stamp(src) or (1 << 40,))[0] <= IDENTITY_SAMPLE_MAX]
+    return ({rel for _src, rel, kind in items if kind in ("exe", "shader", "dll")}
+            | set(random.SystemRandom().sample(small, min(IDENTITY_SAMPLE, len(small)))))
+
+
 def run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     with deploy_phase("deploy", 1800):
         return _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name)
@@ -5384,7 +5403,11 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
         preserve.extend(rel for rel in previous if rel.startswith("mods/"))
     pinned = bool(pak_pin.pins()) and not pak_pin.owner_token()
     prune = not args.no_pack and exe_name.lower() != EDITOR_EXE
-    every_byte = v04 or args.full_verify   # the owner's install and an explicit full check read the paks again
+    # DRIVE-A 12-22: every publish into v0.4 read its 7.1 GB of paks, which no deploy writes. A receipt with the full stamp answers for them as in
+    # every other install; the exe, the shaders, the DLLs and a random sample of the rest are read. An interrupted deploy (marker) or --full-verify
+    # still reads everything, and tools/ops/post_push.py reads v0.4 whole once a day at the lowest disk priority: a stamp cannot see a disk that rots.
+    every_byte = args.full_verify
+    reread = publish_rereads(items) if v04 else frozenset()
     with deploy_phase("payload hash copy and verification", 600):
         packed = {}
         if pinned and prune and not reuse and not every_byte:
@@ -5392,7 +5415,7 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
                 packed = pak_pin.superseded(target, digest)
         hashes = deploy(items, target, args.allow_stale_pdb, preserve=preserve,
                         cache=cache, full_verify=args.full_verify, code_only=reuse, verified=verified,
-                        deploying_target="editor" if exe_name.casefold() == "mission editor.exe" else "game", packed=packed)
+                        deploying_target="editor" if exe_name.casefold() == "mission editor.exe" else "game", packed=packed, reread=reread)
     if getattr(args, "skip_kit", False):
         hashes = carry_rows({rel: row for rel, row in previous.items() if rel.startswith("mods/")}, target) | hashes
     # ASSET-PARITY-1 (owner 2026-11-11): a lane install must carry v0.4's data/, assets/ and *.fst. Sync what
