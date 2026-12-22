@@ -133,8 +133,9 @@ inline void propLodApplyTriangleBudget(std::span<float> dist, std::span<const ui
 // are at least this many pixels each on screen, so those two levels are left for a camera right at the tree. One rule for every override tree,
 // computed from triangle count and silhouette size. Stock and tree-maker chains (pxPerTri from the gate, 1 by default) keep their thresholds.
 inline constexpr float kOverrideTreeMinPxPerTri = 4.0f;
-inline float propLodTreePxPerTri(bool overrideTree, float gatePxPerTri) {
-    return overrideTree ? (std::max)(gatePxPerTri, kOverrideTreeMinPxPerTri) : gatePxPerTri;
+// An explicitly set MC2_TREE_LOD_PX_PER_TRI wins everywhere (it is the kill-switch back to the old thresholds: 1).
+inline float propLodTreePxPerTri(bool overrideTree, float gatePxPerTri, bool gateSet = false) {
+    return overrideTree && !gateSet ? (std::max)(gatePxPerTri, kOverrideTreeMinPxPerTri) : gatePxPerTri;
 }
 
 // Tunable: cap the LOD0 -> LOD1 switch at `cap` (projected 2160p-reference distance; 0 or less = unchanged). Farther levels are touched only when the cap
