@@ -1102,6 +1102,14 @@ void Mission::init (mc2::czstring missionName, MissionLoadType loadType, long dr
 	{ ZoneScopedN("init.initWeatherCamera"); MC2_LOAD_SCOPE("init.initWeatherCamera"); initWeatherCamera(f); }
 	{ ZoneScopedN("init.initInterface"); MC2_LOAD_SCOPE("init.initInterface"); initInterface(f); }
 	{ ZoneScopedN("init.topUpCoopRoster"); MC2_LOAD_SCOPE("init.topUpCoopRoster"); topUpCoopRoster(); }
+	// Network match: every object gets its watch ID now, in manager order, so the interface (mouse pick, click) never assigns one on one PC only.
+	// Solo play assigns nothing; the tag only reports how many numbers would stay free.
+	if (mc2::net::active() || mc2_diag::tagRequested("WATCHID_FREE")) {
+		ZoneScopedN("init.assignAllWatchIDs");
+		const bool net = mc2::net::active();
+		const long freeIds = ObjectManager->assignAllWatchIDs(net);
+		mc2::fmt::print_err("[WATCHID_FREE v1] mission={} net={} free={} cap={}\n", mc2::fmt::safe(missionName), net ? 1 : 0, freeIds, ObjectManager->getMaxObjects());
+	}
 	{ ZoneScopedN("init.initLabTimingAndClose"); MC2_LOAD_SCOPE("init.initLabTimingAndClose"); initLabTimingAndClose(); }
 	// Support craft use the native prop renderer too: register their geometry
 	// before the immutable buffers close, while still behind the loading screen.

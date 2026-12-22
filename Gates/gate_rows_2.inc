@@ -63,6 +63,7 @@ G("MC2_PERF_TREE_TLAS", Bool, false, "vk", "", "PERF-52 structural control: buil
 G("MC2_PERF_WAVES_OFFSHORE_LOD", Bool, false, "vk", "", "PERF-849: Real-waves shoreline: offshore water quads draw 6 vertices instead of 384 (same pixels). Default OFF.", passthrough | verified),
 G("MC2_PILOT_MODE", Bool, false, "code", "", "MECH-PILOT-1 dev toggle: ON enables the MW-style pilot mode hotkeys (possess a lance mech, chase/cockpit view); OFF is byte-identical to stock.", passthrough | verified),
 G("MC2_PIPELINE_CACHE_DISCARD", Bool, false, "gameos", "", "Recovery: ignore the on-disk Vulkan pipeline cache at startup and rebuild it. Set if draws go missing after a driver or shader change.", passthrough | verified),
+G("MC2_MP_WATCH_HOOK", String, "", "code", "", "Test only (network match): <slot>:point|attack[:<tick>] asks for, or attacks, an unnumbered building in that one game.", passthrough | verified),
 G("MC2_PLAYTEST_EXE", String, "", "editor", "", "", verified),
 G("MC2_PLAY_MISSION", Bool, false, "code", "", "Dev-only scripted mission commander and objective verdict reporting.", passthrough | verified),
 G("MC2_PLAY_MISSION_GOTO", String, "", "code", "", "Dev-only: order the home lance to world position x,y during a mission test.", passthrough | verified),

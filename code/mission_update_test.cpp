@@ -8,6 +8,8 @@
 #include "jump_target.h"
 #include "net/runtime.h"
 #include <map>
+#include "turret.h"
+#include "Gates/own/MC2_MP_WATCH_HOOK.h"
 
 extern float worldUnitsPerMeter;
 namespace {
@@ -116,7 +118,57 @@ bool CObjective::CompleteForMissionTest() {
 }
 #endif
 
+namespace {
+// MC2_MP_WATCH_HOOK="<slot>:point|attack[:<tick>]": test only, acts in the one game whose net slot matches. point = ask for the watch
+// number of a building or turret that has none (what the mouse does); attack = order an attack on it with the click's own calls.
+void mpWatchHook() {
+    const std::string spec = mc2::gate::str<"MC2_MP_WATCH_HOOK">();
+    static bool done = false;
+    if (done || spec.empty() || !mc2::net::active() || !Team::home || !ObjectManager) return;
+    char mode[16] = {};
+    unsigned slot = 0, tick = 300;
+    if (std::sscanf(spec.c_str(), "%u:%15[a-z]:%u", &slot, mode, &tick) < 2) { done = true; return; }
+    if (static_cast<std::uint64_t>(tick) > mc2::net::nextTick()) return;
+    done = true;
+    long unnumbered = 0;
+    GameObjectPtr pick = nullptr;
+    auto scan = [&](GameObjectPtr o) {
+        if (!o || !o->getExists() || o->isDestroyed() || o->getWatchID(false)) return;
+        ++unnumbered;
+        if (!pick && o->getTeamId() != Team::home->getId() && !Team::home->isFriendly(o->getTeam())) pick = o;
+    };
+    for (long i = 0; i < ObjectManager->numTurrets; ++i) scan(static_cast<GameObjectPtr>(ObjectManager->turrets[i]));
+    for (long i = 0; i < ObjectManager->numBuildings; ++i) scan(static_cast<GameObjectPtr>(ObjectManager->buildings[i]));
+    mc2::fmt::print_err("[MP_WATCH_HOOK v1] slot={} local={} mode={} tick={} unnumbered={} pick={}\n", slot, mc2::net::localSlot(), mode,
+        static_cast<unsigned long long>(mc2::net::nextTick()), unnumbered, pick ? static_cast<long>(pick->getPartId()) : -1L);
+    if (slot != mc2::net::localSlot() || !pick) return;
+    if (std::string_view(mode) == "point") {
+        mc2::fmt::print_err("[MP_WATCH_HOOK v1] point part={} wid={}\n", static_cast<long>(pick->getPartId()), static_cast<long>(pick->getWatchID()));
+        return;
+    }
+    TacticalOrder order;
+    order.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_ATTACK_OBJECT);
+    order.targetWID = pick->getWatchID();
+    order.attackParams.type = ATTACK_TO_DESTROY;
+    order.attackParams.method = ATTACKMETHOD_RANGED;
+    order.attackParams.range = FIRERANGE_OPTIMAL;
+    order.attackParams.pursue = true;
+    order.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
+    for (long i = 0; i < ObjectManager->numMechs; ++i) {
+        BattleMech* m = ObjectManager->getMech(i);
+        if (!m || m->getTeamId() != Team::home->getId() || m->getCommanderId() != 0 || m->isDestroyed() ||
+            !mc2::net::selectable(m->getWatchID(false))) continue;
+        order.attackParams.range = static_cast<FireRangeType>(m->attackRange);
+        order.pack(nullptr, nullptr);
+        m->handleTacticalOrder(order);
+        mc2::fmt::print_err("[MP_WATCH_HOOK v1] attack part={} target_part={} twid={}\n", static_cast<long>(m->getPartId()),
+            static_cast<long>(pick->getPartId()), static_cast<long>(order.targetWID));
+    }
+}
+}
+
 void Mission::updateMissionTest(bool report) {
+    mpWatchHook();
     if (!mc2::gate::get<"MC2_PLAY_MISSION">() || MPlayer || mc2::net::active() || !Team::home || !Commander::home) return;
     auto& test = missionTest;
     if (test.finished) return;
