@@ -1707,14 +1707,16 @@ void ABLi_saveEnvironment (ABLFile* ablFile, bool values) {
 		writeAblRecord(ablFile, std::move(record), mc2::save::tagAblEnvironment);
 	}
 	else {
-		ablFile->writeInt(numLibrariesLoaded);
-		ablFile->writeInt(NumModulesRegistered);
-		ablFile->writeInt(NumModules);
-		for (long i = 0; i < NumModulesRegistered; i++) {
-			ablFile->writeString(ModuleRegistry[i].fileName);
+		const int32_t header[] = {numLibrariesLoaded, NumModulesRegistered, NumModules};
+		for (int32_t field : header)
+			ablFile->writeInt(field);
+		for (long slot = 0; slot < NumModulesRegistered; ++slot) {
+			const ModuleEntry& entry = ModuleRegistry[slot];
+			ablFile->writeString(entry.fileName);
 			ablFile->writeByte('\0');
 		}
-		ablFile->writeInt(ABL_ENV_MARK);
+		const int32_t trailer = ABL_ENV_MARK;
+		ablFile->writeInt(trailer);
 	}
 	for (int i = 0; i < eternalOffset; i++) {
 		StackItemPtr dataPtr = reinterpret_cast<StackItemPtr>(stack) + i;
@@ -1815,11 +1817,12 @@ void ABLi_loadEnvironment (ABLFile* ablFile, bool malloc, bool values) {
 		failAblValueRead("ABL: eternal count differs from compiled declarations");
 		return;
 	}
-	int mark = values ? ABL_ENV_MARK : ablFile->readInt();
-	if (mark != ABL_ENV_MARK) {
-		char err[255];
-		mc2::fmt::to_buf(err, "ABLi_loadEnvironment: mark vlue is not as expected ({:d}), actual: {:d}\n", mc2::fmt::as_i32(ABL_ENV_MARK), mc2::fmt::as_i32(mark));
-		ABL_Fatal(0, err);
+	const int32_t foundMark = values ? static_cast<int32_t>(ABL_ENV_MARK) : ablFile->readInt();
+	if (foundMark != static_cast<int32_t>(ABL_ENV_MARK)) {
+		char msg[255];
+		mc2::fmt::to_buf(msg, "ABLi_loadEnvironment: environment marker mismatch, wanted {:d} but read {:d}\n",
+			mc2::fmt::as_i32(ABL_ENV_MARK), mc2::fmt::as_i32(foundMark));
+		ABL_Fatal(0, msg);
 	}
 
 	for (int i = 0; i < eternalOffset; i++) {
