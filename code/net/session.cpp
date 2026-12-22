@@ -55,10 +55,10 @@ std::string digestText(const save::Digest& digest) {
     for (const auto byte : digest) { result += hex[byte >> 4]; result += hex[byte & 15]; }
     return result;
 }
-save::Bytes hello(const Identity& identity) {
+save::Bytes hello(const Identity& identity, std::uint32_t version) {
     save::Archive a;
     auto id = identity;
-    auto tag = magic, version = protocolVersion;
+    auto tag = magic;
     fields(a, tag, version, id);
     if (!a.good() || id.mission.empty()) throw std::runtime_error("invalid MP identity");
     return a.bytes();
@@ -66,16 +66,42 @@ save::Bytes hello(const Identity& identity) {
 bool validMatchSettings(std::uint32_t difficulty, std::uint32_t unlimitedAmmo) {
     return difficulty <= maxDifficulty && unlimitedAmmo <= 1;
 }
-std::string checkHello(std::span<const std::uint8_t> packet, const Identity& local, Identity* accepted) {
+void setCpuPhongRetire(Identity& identity, bool value) {
+    std::erase_if(identity.components, [](const auto& item) { return item.name == "CpuPhongRetire"; });
+    save::Digest encoded{};
+    encoded[0] = value ? 1 : 0;
+    identity.components.push_back({"CpuPhongRetire", encoded});
+}
+std::string cpuPhongRetireMismatch(const Identity& local, const Identity& remote) {
+    const auto value = [](const Identity& identity) -> std::string_view {
+        const Identity::Component* found = nullptr;
+        for (const auto& item : identity.components) {
+            if (item.name != "CpuPhongRetire") continue;
+            if (found) return "invalid";
+            found = &item;
+        }
+        if (!found) return "missing";
+        save::Digest encoded{};
+        encoded[0] = found->digest[0];
+        if (encoded != found->digest || encoded[0] > 1) return "invalid";
+        return encoded[0] ? "TRUE" : "FALSE";
+    };
+    const auto ours = value(local), theirs = value(remote);
+    if (ours == theirs && ours != "invalid") return {};
+    return "CpuPhongRetire differs: this PC " + std::string(ours) + ", other PC " + std::string(theirs) +
+        ". Set the same option on both PCs, then restart the game.";
+}
+std::string checkHello(std::span<const std::uint8_t> packet, const Identity& local, Identity* accepted, std::uint32_t ownVersion) {
     if (packet.size() > 48 * 1024) return "handshake size";
     save::Archive a(packet);
     Identity remote;
     std::uint32_t tag = 0, version = 0;
     fields(a, tag, version, remote);
     if (!a.finish() || tag != magic || remote.mission.empty()) return "malformed handshake";
-    if (version == protocolVersion && !validMatchSettings(remote.difficulty, remote.unlimitedAmmo)) return "malformed handshake (match settings)";
-    if (version != protocolVersion) return "protocol version mismatch";
-    if (remote.executable != local.executable) return "simulation code version mismatch; install a compatible simulation build";
+    if (version == ownVersion && !validMatchSettings(remote.difficulty, remote.unlimitedAmmo)) return "malformed handshake (match settings)";
+    if (version != ownVersion) return "protocol version mismatch";
+    if (remote.executable != local.executable) return "The game versions differ (simulation code version mismatch). Install the same game version on both PCs.";
+    if (const auto mismatch = cpuPhongRetireMismatch(local, remote); !mismatch.empty()) return mismatch;
     if (remote.syncData != local.syncData) return "simulation data sync capability mismatch";
     if (!local.syncData && remote.content != local.content) {
         std::string reason = "content SHA-256 mismatch";
@@ -605,6 +631,8 @@ struct Session::Impl {
     std::optional<Identity> peerIdentity;
     std::unique_ptr<SimTransfer> transfer;
     bool transferStarted = false, transferReady = false, matchMounted = false, closing = false;
+    Session::Refusal refusal;
+    std::uint32_t version = protocolVersion;
     std::string error;
     bool initialized = false;
     LinkSetup setup;
@@ -631,12 +659,18 @@ struct Session::Impl {
         if (host) enet_host_destroy(host);
         if (initialized) enet_deinitialize();
     }
-    void fail(std::string message) {
+    void fail(std::string message, bool deliverHello = false) {
         if (!error.empty()) return;
         error = std::move(message);
         setup.stop(error);
         teardownDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeouts.teardown);
-        if (peer) { enet_peer_disconnect(peer, 1); enet_host_flush(host); }
+        if (peer) {
+            // A refused guest must finish its hello so the listener can name the same mismatch.
+            // The existing teardown deadline still bounds an unresponsive peer.
+            if (deliverHello) enet_peer_disconnect_later(peer, failureDisconnectCode);
+            else enet_peer_disconnect(peer, failureDisconnectCode);
+            enet_host_flush(host);
+        }
     }
     void transmit(std::span<const std::uint8_t> bytes, Wire type = Wire::Application) {
         save::Bytes framed{static_cast<std::uint8_t>(type)};
@@ -657,7 +691,10 @@ struct Session::Impl {
     }
 };
 Session::Session() : Session(Timeouts{}) {}
-Session::Session(Timeouts timeouts) : impl_(std::make_unique<Impl>()) {
+Session::Session(Timeouts timeouts) : Session(timeouts, protocolVersion) {}
+Session::Session(Timeouts timeouts, std::uint32_t testVersion) : impl_(std::make_unique<Impl>()) {
+    if (testVersion < 8) throw std::invalid_argument("MP test protocol must be at least 8");
+    impl_->version = testVersion;
     if (!timeouts.minimum || timeouts.minimum > timeouts.maximum || timeouts.maximum > 30000 ||
         !timeouts.teardown || timeouts.teardown > 3000) throw std::invalid_argument("invalid MP transport timeouts");
     impl_->timeouts = timeouts;
@@ -665,7 +702,7 @@ Session::Session(Timeouts timeouts) : impl_(std::make_unique<Impl>()) {
 Session::~Session() = default;
 void Session::open(bool hosting, std::string_view endpoint, Identity identity, SimFiles files, std::string cacheBase) {
     if (impl_->host) throw std::runtime_error("MP session already open");
-    (void)hello(identity); // Reject invalid local identities inside the startup error boundary.
+    (void)hello(identity, impl_->version); // Reject invalid local identities inside the startup error boundary.
     if (enet_initialize() != 0) throw std::runtime_error("ENet initialization failed");
     impl_->initialized = true;
     impl_->identity = std::move(identity);
@@ -689,7 +726,7 @@ void Session::open(bool hosting, std::string_view endpoint, Identity identity, S
     impl_->host->maximumPacketSize = maxPacketBytes + 1;
     impl_->host->maximumWaitingData = 8 * 1024 * 1024;
     if (!hosting) {
-        impl_->peer = enet_host_connect(impl_->host, &address, 2, protocolVersion);
+        impl_->peer = enet_host_connect(impl_->host, &address, 2, impl_->version);
         if (!impl_->peer) throw std::runtime_error("ENet connect failed");
         enet_peer_timeout(impl_->peer, 8, impl_->timeouts.minimum, impl_->timeouts.maximum);
         enet_peer_ping_interval(impl_->peer, (std::max)(1u, (std::min)(250u, impl_->timeouts.minimum / 2)));
@@ -722,14 +759,17 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
         if (result < 0) { s.fail("ENet service failed"); break; }
         if (!result) break;
         if (event.type == ENET_EVENT_TYPE_CONNECT) {
-            if (s.setup.hosting && event.data != protocolVersion) {
-                enet_peer_disconnect_now(event.peer, protocolVersion);
+            if (s.setup.hosting && event.data != s.version) {
+                s.refusal = {event.data, "A player with another game version tried to join. The game versions differ: this PC " +
+                    std::to_string(s.version) + ", other PC " + std::to_string(event.data) + "."};
+                enet_peer_timeout(event.peer, 8, 1000, 2000);
+                enet_peer_disconnect(event.peer, s.version);
                 continue;
             }
             s.peer = event.peer;
             enet_peer_timeout(s.peer, 8, s.timeouts.minimum, s.timeouts.maximum);
             enet_peer_ping_interval(s.peer, (std::max)(1u, (std::min)(250u, s.timeouts.minimum / 2)));
-            const auto packet = hello(s.identity);
+            const auto packet = hello(s.identity, s.version);
             s.transmit(packet, Wire::Hello);
         } else if (event.type == ENET_EVENT_TYPE_RECEIVE) {
             if (event.peer != s.peer) { enet_packet_destroy(event.packet); continue; }
@@ -751,12 +791,21 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
                     }
             } else if (type == Wire::Hello && s.setup.phase == LinkSetup::Phase::Identity && !s.transferStarted) {
                     Identity accepted;
-                    auto mismatch = checkHello(packet, s.identity, &accepted);
-                    if (mismatch.empty()) s.peerIdentity = std::move(accepted);
+                    auto mismatch = checkHello(packet, s.identity, &accepted, s.version);
+                    if (mismatch.empty()) { s.peerIdentity = std::move(accepted); s.refusal = {}; }
                     if (!mismatch.empty() && s.setup.hosting) {
-                        enet_peer_disconnect_later(s.peer, protocolVersion);
+                        // Component names are supplied by the visitor. Never put those names into the UI or logs.
+                        std::string reason = "The multiplayer settings differ.";
+                        if (mismatch.starts_with("The game versions differ")) reason = mismatch;
+                        else if (mismatch.starts_with("CpuPhongRetire differs:")) reason = mismatch;
+                        else if (mismatch.starts_with("content SHA-256 mismatch")) reason = "The game content differs.";
+                        else if (mismatch == "mission mismatch") reason = "The selected missions differ.";
+                        s.refusal = {s.version, (mismatch.starts_with("The game versions differ") ?
+                            "A player with another game version tried to join. " : "A player tried to join. ") + reason};
+                        enet_peer_timeout(s.peer, 8, 1000, 2000);
+                        enet_peer_disconnect_later(s.peer, s.version);
                         s.peer = nullptr; // An incompatible visitor must not consume the host lobby.
-                    } else if (!mismatch.empty()) s.fail(std::move(mismatch));
+                    } else if (!mismatch.empty()) s.fail(std::move(mismatch), true);
                     else if (s.transfer) {
                         s.transferStarted = true;
                         const auto first = s.transfer->begin();
@@ -786,9 +835,15 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
         } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
             if (event.peer != s.peer) continue;
             if (s.setup.hosting && s.setup.phase == LinkSetup::Phase::Identity && !s.transferStarted) {
+                s.refusal = {0, "A player disconnected before joining."};
                 s.peer = nullptr; continue;
             }
-            s.fail("MP peer disconnected"); break;
+            if (!s.setup.hosting && s.setup.phase == LinkSetup::Phase::Identity &&
+                !s.transferStarted && !s.peerIdentity && event.data >= 8 && event.data != s.version)
+                s.fail("The game versions differ: this PC " + std::to_string(s.version) +
+                    ", other PC " + std::to_string(event.data) + ". Install the same game version on both PCs.");
+            else s.fail("MP peer disconnected");
+            break;
         }
     }
     if (s.error.empty() && s.peer && s.transferStarted && !s.transferReady) {
@@ -907,6 +962,7 @@ std::uint32_t Session::rtt() const { std::lock_guard lock(impl_->mutex); return 
 std::uint32_t Session::jitter() const { std::lock_guard lock(impl_->mutex); return impl_->peer ? impl_->peer->roundTripTimeVariance : 0; }
 std::uint32_t Session::measuredRtt() const { std::lock_guard lock(impl_->mutex); return impl_->setup.rtt; }
 std::uint32_t Session::measuredJitter() const { std::lock_guard lock(impl_->mutex); return impl_->setup.jitter; }
+Session::Refusal Session::lastRefusal() const { std::lock_guard lock(impl_->mutex); return impl_->refusal; }
 std::string Session::error() const { std::lock_guard lock(impl_->mutex); return impl_->error; }
 bool Session::transportClosed() const {
     std::lock_guard lock(impl_->mutex);

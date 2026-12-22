@@ -35,6 +35,7 @@ P("MC2_MOVER_CONTACT_SHADOW", Float, 0.0, "terrain", "", "", passthrough | range
 P("MC2_MOVER_FIXTURE", Int, 0, "sim", "", "M6 dev selector: =N tops the mission up to N movers on two teams with move/attack orders (code/mover_budget_fixture.h, tools/mover_budget.py). 0 = off.", passthrough | range(0, 1000) | verified),
 // history: docs/gate-history.md#MC2_MOVE_RECON
 // history: docs/gate-history.md#MC2_NIGHT_AMBIENT_FLOOR
+G("MC2_MP_TEST_PROTOCOL", String, "", "code", "", "Test-only MP protocol override (integer >=8); empty uses protocolVersion. Read on the main thread at configure, fixed per Session.", passthrough | verified),
 P("MC2_NIGHT_AMBIENT_FLOOR", Int, 0, "code", "", "NIGHT-LIGHT-POOLS-1 knob: minimum per-channel output (0..64, clamped) of Camera::getLightRed/Green/Blue -- the family feeding the colormap night burn-in...", clampRange(0, 64) | registry(Trace, "MC2_TUNE_NIGHT_AMBIENT_FLOOR", -1, false) | verified),
 // history: docs/gate-history.md#MC2_NO_ACTIVATE
 L(Lead0, "MC2_NO_ACTIVATE", Bool, false, "editor", "", "Mission Editor (editor/EditorMFC.cpp, MainFrm.cpp): come up minimized and non-activating, never taking the foreground or keyboard focus.", registry(Trace, "MC2_TRACE_NO_ACTIVATE", -1, false) | verified),

@@ -1,18 +1,21 @@
 #include "runtime.h"
 #include "../../mclib/content_error.h"
 #include "user_paths.h"
+#include "Gates/render_options.h"
+#include "Gates/gate_cold.h"
+#include "Gates/own/MC2_MP_TEST_PROTOCOL.h"
 #ifndef MC2_NET_RUNTIME_TESTS
 #include "../../mclib/file.h"
 #include "../../mclib/inifile.h"
 #include "../../GameOS/gameos/gos_render.h"
 #include "Gates/gate.h"
-#include "Gates/gate_cold.h"
 #endif
 #include "../../mclib/vfs.h"
 #include <thread>
 #include <set>
 #include <algorithm>
 #include <chrono>
+#include <charconv>
 #include <tuple>
 #include <deque>
 #include <cstdio>
@@ -27,11 +30,28 @@
 #ifdef MC2_NET_RUNTIME_TESTS
 #include "doctest.h"
 #include "Platform/Process.hpp"
+#include <enet/enet.h>
 #endif
 
 namespace mc2::net {
 namespace {
 bool enabled = false, hosting = false;
+// Like the height and LOS readers, this survives every mission and lobby in this process.
+std::optional<bool> missionCpuPhongRetire;
+#ifdef MC2_NET_RUNTIME_TESTS
+// Test isolation only: other runtime tests may already have begun a solo mission in this process.
+std::optional<bool> testSwapCpuPhongRetire(Identity, std::optional<bool> value) {
+    return std::exchange(missionCpuPhongRetire, value);
+}
+#endif
+std::uint32_t sessionProtocol = protocolVersion;
+bool lobbyConnectionLogged = false;
+bool effectiveCpuPhongRetire() {
+    return missionCpuPhongRetire ? *missionCpuPhongRetire : mc2::options::current().cpuPhongRetire;
+}
+void publishJoinOptions(Identity& identity) {
+    setCpuPhongRetire(identity, effectiveCpuPhongRetire());
+}
 std::uint32_t rosterTargetCount = 0;
 // The player's own difficulty and ammo values while the match runs on the host's (restored by endMission).
 struct SavedSettings { long difficulty; bool unlimitedAmmo; };
@@ -103,6 +123,26 @@ std::unique_ptr<Lockstep> gate;
 std::vector<sim::ObjectRef> roster;
 std::vector<std::uint32_t> rosterWatchIds;
 std::ofstream trace;
+void connectionLog(std::string_view event, std::string_view reason = {},
+    std::chrono::system_clock::time_point when = std::chrono::system_clock::now()) {
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        when.time_since_epoch()).count();
+    std::ostringstream line;
+    line << "[COOP_UI] " << event << " ms=" << ms;
+    if (!reason.empty()) line << ' ' << reason;
+    line << '\n';
+    const auto text = line.str();
+    std::fwrite(text.data(), 1, text.size(), stderr);
+    std::fflush(stderr);
+    if (trace) { trace << text << std::flush; }
+}
+void reportRefusal(const Session& transport, std::string& previous) {
+    const auto refusal = transport.lastRefusal();
+    if (!refusal.reason.empty() && refusal.reason != previous)
+        connectionLog("host notice", "handshake refused: " + refusal.reason);
+    previous = refusal.reason;
+}
+
 sim::TacticalOrderQueue* orderQueue = nullptr;
 std::unique_ptr<sim::OrderAdmissionValidator> admission;
 PlayerSubmit playerSubmit;
@@ -246,12 +286,14 @@ void useMatchData(Session& transport, Identity& identity) {
 #ifndef MC2_NET_RUNTIME_TESTS
     // The host content hash was authenticated by the transfer's final manifest.
     identity.content = transport.mountMatchData();
-    identity.components = {{"simulation-data", identity.content}};
     matchDataMounted = true;
 #else
     (void)transport; (void)identity;
     if (testMountThrows) throw std::runtime_error(testHookText);
 #endif
+    // Keep the exact advertised option across the second hello; do not re-read live preferences here.
+    std::erase_if(identity.components, [](const auto& item) { return item.name != "CpuPhongRetire"; });
+    identity.components.push_back({"simulation-data", identity.content});
 }
 void flushOutgoing() {
     const auto now = std::chrono::steady_clock::now();
@@ -343,6 +385,13 @@ std::string endpointArgument(bool host, std::optional<std::string_view> followin
     return allInterfacesEndpoint({});
 }
 void configure(int argc, char** argv) {
+    sessionProtocol = protocolVersion;
+    const auto testProtocol = gate::str<"MC2_MP_TEST_PROTOCOL">();
+    if (!testProtocol.empty()) {
+        const auto parsed = std::from_chars(testProtocol.data(), testProtocol.data() + testProtocol.size(), sessionProtocol);
+        if (parsed.ec != std::errc{} || parsed.ptr != testProtocol.data() + testProtocol.size() || sessionProtocol < 8)
+            throw std::runtime_error("MC2_MP_TEST_PROTOCOL must be an integer of at least 8");
+    }
     executable = std::filesystem::absolute(argv[0]);
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
@@ -436,6 +485,7 @@ void endMission() {
     origin = MissionOrigin::None;
 }
 void closeLobby() {
+    lobbyConnectionLogged = false;
     lobbyReading = false;
     lobbyEntries.clear(); lobbyFiles.clear();
     lobbyReadIndex = lobbyReadBytes = 0;
@@ -470,6 +520,7 @@ void openLobby(bool host, std::string_view address, std::string_view mission) {
         prepareLobbyDirectory();
         lobbyIdentity = Identity{executableHash(), {}, "lobby", 0};
         lobbyIdentity.syncData = true;
+        publishJoinOptions(lobbyIdentity);
         lobbyIdentity.roster = rosterTargetCount;
         lobbyIdentity.difficulty = static_cast<std::uint32_t>(std::clamp<long>(mc2::options::runtimePreferences().GameDifficulty, 0, maxDifficulty));
         lobbyIdentity.unlimitedAmmo = mc2::options::runtimePreferences().useUnlimitedAmmo ? 1u : 0u;
@@ -508,8 +559,10 @@ void pumpLobby() {
             readLobbyBatch(std::chrono::milliseconds(6));
             if (lobbyReadIndex == lobbyEntries.size()) {
                 lobbyIdentity.content = simDataHash(lobbyFiles);
-                lobbyTransport = std::make_unique<Session>();
+                lobbyTransport = std::make_unique<Session>(Session::Timeouts{}, sessionProtocol);
+                const auto openedAt = std::chrono::system_clock::now();
                 lobbyTransport->open(lobby.hosting, endpoint, lobbyIdentity, std::move(lobbyFiles), matchCacheBase());
+                connectionLog("connection opened", lobby.hosting ? "role=host" : "role=guest", openedAt);
                 lobbyReading = false;
                 lobbyEntries.clear();
             }
@@ -526,6 +579,8 @@ void pumpLobby() {
         try { useMatchData(*lobbyTransport, lobbyIdentity); }
         catch (const std::exception& error) {
             lobby.error = error.what();
+            lobby.notice.clear();
+            connectionLog("guest reason", lobby.error);
             lobbyTransport.reset(); restoreUserDirectory();
             return;
         }
@@ -534,11 +589,19 @@ void pumpLobby() {
         if (lobby.started) lobbyPending.push_back(packet);
         else lobby.receive(packet);
     }
+    reportRefusal(*lobbyTransport, lobby.notice);
     if (!lobbyTransport->error().empty()) lobby.error = lobbyTransport->error();
     if (lobbyConnected() && lobby.hosting && !lobby.offered) lobbyTransport->send(lobby.offer());
+    if (lobbyConnected() && !lobbyConnectionLogged) {
+        connectionLog("player accepted");
+        lobbyConnectionLogged = true;
+    }
     if (lobby.error.empty() && !lobbyConnected() && std::chrono::steady_clock::now() - lobbyBegan >= std::chrono::seconds(600))
         lobby.error = "MP loading timeout (600 seconds)";
     if (!lobby.error.empty()) {
+        connectionLog("guest reason", lobby.error.starts_with("The game versions differ") ||
+            lobby.error.starts_with("CpuPhongRetire differs:") ? "handshake refused: " + lobby.error : lobby.error);
+        lobby.notice.clear();
         lobby.offered = lobby.localReady = lobby.peerReady = lobby.started = false;
         lobbyTransport.reset();
         lobbyPending.clear();
@@ -580,6 +643,13 @@ std::expected<sim::OrderReceipt, sim::OrderError> admitAgreedOrder(sim::Tactical
 }
 std::uint32_t localSlot() { return hosting ? 0u : 1u; }
 void beginMission(std::string_view mission, std::uint32_t seed) {
+    if (!missionCpuPhongRetire) missionCpuPhongRetire = mc2::options::current().cpuPhongRetire;
+    if (fromLobby) {
+        auto effective = lobbyIdentity;
+        publishJoinOptions(effective);
+        if (const auto mismatch = cpuPhongRetireMismatch(effective, lobbyIdentity); !mismatch.empty())
+            fail("CpuPhongRetire changed since joining. Set the same option on both PCs, then restart the game.");
+    }
     if (!enabled) { origin = MissionOrigin::SinglePlayer; missionRunning = true; return; }
     if (missionRunning) fail("MP mission already active");
     missionRunning = true;
@@ -595,6 +665,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     identity.seed = seed;
     identity.roster = rosterTargetCount; // both peers must top up the same roster (checkHello refuses a mismatch)
     if (!fromLobby) {   // the lobby identity already carries the values this peer had when it opened
+        publishJoinOptions(identity);
         identity.difficulty = static_cast<std::uint32_t>(std::clamp<long>(mc2::options::runtimePreferences().GameDifficulty, 0, maxDifficulty));
         identity.unlimitedAmmo = mc2::options::runtimePreferences().useUnlimitedAmmo ? 1u : 0u;
     }
@@ -617,22 +688,30 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
         trace << "SETTINGS difficulty=" << matchDifficulty << " unlimited_ammo=" << matchUnlimitedAmmo << '\n' << std::flush;
         missionIdentity = identity;
         missionHandshakePending = true;
-        session->send(hello(identity));
+        session->send(hello(identity, sessionProtocol));
         fromLobby = false;
     } else {
-        session = std::make_unique<Session>();
+        session = std::make_unique<Session>(Session::Timeouts{}, sessionProtocol);
+        const auto openedAt = std::chrono::system_clock::now();
         try { session->open(hosting, endpoint, identity, std::move(files), matchCacheBase()); }
         catch (const std::exception& error) { fail(error.what()); }
+        connectionLog("connection opened", hosting ? "role=host" : "role=guest", openedAt);
         session->missionLoading(true);
         trace << "LISTENING\n" << std::flush;
 #ifndef MC2_NET_RUNTIME_TESTS
+        std::string lastNotice;
         while (!session->dataReady()) {
             graphics::pump_loading_events();
-            if (!session->error().empty()) fail(session->error());
+            reportRefusal(*session, lastNotice);
+            if (!session->error().empty()) {
+                connectionLog("guest reason", "handshake refused: " + session->error());
+                fail(session->error());
+            }
             if (std::chrono::steady_clock::now() - began >= std::chrono::seconds(600))
                 fail("simulation data sync timeout (600 seconds)");
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
+        connectionLog("player accepted");
         try { useMatchData(*session, identity); }
         catch (const std::exception& error) { fail(error.what()); }   // a changed match cache stops the match like open() above
         trace << "SIM_DATA verified=" << digestText(identity.content) << '\n' << std::flush;
@@ -701,7 +780,7 @@ bool prepareTick(bool due) {
     for (const auto& packet : packets) {
         if (LobbyState::isPacket(packet)) continue; // A Ready update can cross the host's committed Start.
         if (missionHandshakePending) {
-            const auto error = checkHello(packet, missionIdentity);
+            const auto error = checkHello(packet, missionIdentity, nullptr, sessionProtocol);
             if (!error.empty()) fail(error);
             missionHandshakePending = false;
         } else {
@@ -815,10 +894,32 @@ void missionEnded(bool won) {
 }
 #ifdef MC2_NET_RUNTIME_TESTS
 namespace {
+struct TestRefusal { std::uint32_t version = 0; std::string reason; };
+template<class T> auto testRefusalType(const T& session) -> decltype(session.lastRefusal());
+TestRefusal testRefusalType(...);
+// The regression fixture also compiles on origin/main, whose Session has no refusal accessor.
+using RecordedRefusal = decltype(testRefusalType(std::declval<Session>()));
+template<class T> std::string testNotice(const T& state) {
+    if constexpr (requires { state.notice; }) return state.notice;
+    else return {};
+}
+template<class T = Identity> std::optional<bool> swapTestLatch(std::optional<bool> value, T tag = {}) {
+    if constexpr (requires { testSwapCpuPhongRetire(tag, value); }) return testSwapCpuPhongRetire(tag, value);
+    else return {};
+}
+struct TestLatchScope {
+    std::optional<bool> previous = swapTestLatch(std::nullopt);
+    ~TestLatchScope() { swapTestLatch(previous); }
+};
+void testJoinOptions(Identity& identity) {
+    save::Digest value{}; value[0] = mc2::options::current().cpuPhongRetire ? 1 : 0;
+    identity.components = {{"CpuPhongRetire", value}};
+}
 struct RecordedSession final : Session {
     std::vector<save::Bytes>& sent;
     std::vector<save::Bytes> incoming;
     std::string fault;
+    RecordedRefusal refusal;
     explicit RecordedSession(std::vector<save::Bytes>& output) : sent(output) {}
     void send(std::span<const std::uint8_t> bytes) override { sent.emplace_back(bytes.begin(), bytes.end()); }
     std::vector<save::Bytes> pump() override { return std::exchange(incoming, {}); }
@@ -826,6 +927,7 @@ struct RecordedSession final : Session {
     bool connected() const override { return ready && fault.empty(); }
     void missionLoading(bool) override {}
     std::string error() const override { return fault; }
+    RecordedRefusal lastRefusal() const { return refusal; }
 };
 struct RuntimeAdmission final : sim::OrderAdmissionValidator {
     bool permitted(const sim::OrderSource&, const sim::OrderEnvelope&) const override { return true; }
@@ -940,6 +1042,7 @@ static std::string testScratch(std::string_view name) {
     return std::string(name) + "-" + std::to_string(mc2::platform::ProcessId());
 }
 void testUserDirectoryLifecycle() {
+    TestLatchScope latch;
     const auto previous = userDirectory;
     const auto previousExe = executable;
     const auto previousExplicit = explicitUserDirectory;
@@ -1034,7 +1137,7 @@ void testUserDirectoryLifecycle() {
         redirect(); const auto isolated = userDirectory;
         std::vector<save::Bytes> sent;
         lobbyTransport = std::make_unique<RecordedSession>(sent);
-        lobby.started = true; lobby.mission = "mc2_01";
+        lobby.started = true; lobby.mission = "mc2_01"; testJoinOptions(lobbyIdentity);
         REQUIRE(takeLobbyStart() == "mc2_01");
         CHECK(userDirectory == isolated);
         endMission(); CHECK(userDirectory == isolated);
@@ -1046,7 +1149,7 @@ void testUserDirectoryLifecycle() {
         redirect();
         std::vector<save::Bytes> sent;
         lobbyTransport = std::make_unique<RecordedSession>(sent);
-        lobby.started = true; lobby.mission = "mc2_01";
+        lobby.started = true; lobby.mission = "mc2_01"; testJoinOptions(lobbyIdentity);
         REQUIRE(takeLobbyStart() == "mc2_01");
         std::filesystem::create_directory(userDirectory / "session.trace");
         CHECK_THROWS_AS(beginMission("mc2_01", 12345), SessionStopped);
@@ -1105,6 +1208,7 @@ void testTerminalRow() {
     CHECK_FALSE(trace.is_open());
 }
 void testMissionLifecycle() {
+    TestLatchScope latch;
     const auto previousDirectory = userDirectory;
     userDirectory = std::filesystem::current_path() / testScratch("net-runtime-test");
     std::filesystem::create_directories(userDirectory);
@@ -1122,6 +1226,7 @@ void testMissionLifecycle() {
     auto launch = [&](std::vector<save::Bytes>& sent) {
         lobbyTransport = std::make_unique<RecordedSession>(sent);
         lobby.hosting = lobby.offered = lobby.localReady = lobby.peerReady = lobby.started = true;
+        testJoinOptions(lobbyIdentity);
         lobby.mission = "mc2_01";
         coopOpen = true;
         REQUIRE(takeLobbyStart() == "mc2_01");
@@ -1201,5 +1306,204 @@ TEST_CASE("NetRuntime/an MP match never reads the key; solo keeps its path") {
     CHECK_FALSE(movieSkipAgreed());
     enabled = false;
 }
+TEST_CASE("NetLobby/refusal is a notice until accept close or a later fault") {
+    closeLobby();
+    const auto logPath = std::filesystem::temp_directory_path() / testScratch("net-refusal.trace");
+    trace.open(logPath, std::ios::trunc);
+    struct LogCleanup {
+        std::filesystem::path path;
+        ~LogCleanup() { closeLobby(); trace.close(); trace.clear(); std::filesystem::remove(path); }
+    } logCleanup{logPath};
+    std::vector<save::Bytes> sent;
+    auto transport = std::make_unique<RecordedSession>(sent);
+    auto* recorded = transport.get();
+    recorded->ready = false;
+    recorded->refusal = {11, "A player with another game version tried to join."};
+    lobbyTransport = std::move(transport);
+    lobby.hosting = true;
+    lobbyBegan = std::chrono::steady_clock::now();
+    pumpLobby();
+    CHECK(lobby.error.empty()); CHECK(lobbyTransport.get() == recorded);
+    CHECK(testNotice(lobby) == recorded->refusal.reason);
+    pumpLobby(); CHECK(testNotice(lobby) == recorded->refusal.reason);
+    trace.flush();
+    std::ifstream log(logPath);
+    const std::string text((std::istreambuf_iterator<char>(log)), {});
+    const auto marker = text.find("[COOP_UI] host notice ms=");
+    CHECK(marker != std::string::npos);
+    if (marker != std::string::npos) CHECK(text.find("[COOP_UI] host notice ms=", marker + 1) == std::string::npos);
+    CHECK(text.find("handshake refused: " + recorded->refusal.reason) != std::string::npos);
+    log.close();
+    SUBCASE("accepted hello clears the transport record") {
+        recorded->refusal = {}; recorded->ready = true;
+        pumpLobby(); CHECK(testNotice(lobby).empty()); CHECK(lobbyConnected());
+        pumpLobby(); CHECK(testNotice(lobby).empty());
+    }
+    SUBCASE("later fault clears the stale notice") {
+        recorded->fault = "MP peer disconnected";
+        pumpLobby(); CHECK(testNotice(lobby).empty());
+        CHECK(lobby.error == "MP peer disconnected"); CHECK_FALSE(lobbyTransport);
+    }
+    closeLobby(); CHECK(testNotice(lobby).empty()); CHECK_FALSE(lobbyTransport);
+}
+
+TEST_CASE("NetRuntime/configured protocol reaches the lobby and ignores later environment edits") {
+    closeLobby();
+    const auto root = std::filesystem::temp_directory_path() / testScratch("net-protocol-configure");
+    std::filesystem::create_directories(root);
+    struct Cleanup {
+        std::filesystem::path directory = userDirectory, exe = executable, root;
+        bool explicitDirectory = explicitUserDirectory;
+        ~Cleanup() {
+            closeLobby(); userDirectory.clear();
+            auto path = (root / "fixture.exe").string(); char* args[] = {path.data()};
+            configure(1, args); // Re-read the restored environment, with no user-directory IO.
+            userDirectory = directory; executable = exe; explicitUserDirectory = explicitDirectory;
+            std::filesystem::remove_all(root);
+        }
+    } cleanup;
+    cleanup.root = root;
+    auto exe = (root / "fixture.exe").string(), directory = root.string();
+    std::ofstream(exe) << "fixture";
+    std::string userDirArg = "--mp-user-dir";
+    char* args[] = {exe.data(), userDirArg.data(), directory.data()};
+    // Runtime lookup keeps this regression compilable on base, where the gate does not exist.
+    const std::string gateName = "MC2_MP_TEST_PROTOCOL";
+    for (const auto* value : {"7", "11x", "4294967296"}) {
+        gate::ScopedEnv override(gateName, value);
+        CHECK_THROWS_AS(configure(3, args), std::runtime_error);
+    }
+    REQUIRE(enet_initialize() == 0);
+    struct Deinitialize { ~Deinitialize() { enet_deinitialize(); } } deinitialize;
+    for (const auto* value : {"11", ""}) {
+        gate::ScopedEnv override(gateName, value);
+        configure(3, args);
+        // A change after configure must not change the version used to open the lobby.
+        gate::ScopedEnv later(gateName, "99");
+        ENetAddress address{};
+        REQUIRE(enet_address_set_host_ip(&address, "127.0.0.1") == 0);
+        std::unique_ptr<ENetHost, decltype(&enet_host_destroy)> raw(
+            enet_host_create(&address, 1, 2, 0, 0), &enet_host_destroy);
+        REQUIRE(raw);
+        openLobby(false, "127.0.0.1:" + std::to_string(raw->address.port), "mc2_01");
+        REQUIRE(lobby.error.empty());
+        std::optional<std::uint32_t> observed;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (lobby.error.empty() && std::chrono::steady_clock::now() < deadline) {
+            pumpLobby();
+            ENetEvent event{};
+            while (enet_host_service(raw.get(), &event, 0) > 0) {
+                if (event.type == ENET_EVENT_TYPE_CONNECT) {
+                    observed = event.data;
+                    enet_peer_disconnect_now(event.peer, 0);
+                }
+                if (event.type == ENET_EVENT_TYPE_RECEIVE) enet_packet_destroy(event.packet);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        REQUIRE(observed.has_value());
+        CHECK(*observed == (*value ? 11u : protocolVersion));
+        CHECK(lobby.error == "MP peer disconnected");
+        closeLobby();
+    }
+}
+
+TEST_CASE("NetRuntime/real CpuPhongRetire publication in both join paths and process latch") {
+    const auto root = std::filesystem::temp_directory_path() / testScratch("net-option-identity");
+    std::filesystem::create_directories(root);
+    struct Cleanup {
+        std::filesystem::path directory = userDirectory, exe = executable, root;
+        bool explicitDirectory = explicitUserDirectory;
+        std::optional<bool> latch = swapTestLatch(std::nullopt);
+        mc2::options::RenderOptions options = mc2::options::current();
+        ~Cleanup() {
+            fromLobby = false; endMission(); closeLobby();
+            userDirectory = directory; executable = exe; explicitUserDirectory = explicitDirectory;
+            swapTestLatch(latch); mc2::options::publish(options); status = 0;
+            std::filesystem::remove_all(root);
+        }
+    } cleanup;
+    cleanup.root = root;
+    swapTestLatch(std::nullopt);
+    userDirectory = root; explicitUserDirectory = true;
+    executable = root / "fixture.exe"; std::ofstream(executable) << "fixture";
+    const auto publish = [](bool value) {
+        auto options = mc2::options::current(); options.cpuPhongRetire = value; mc2::options::publish(options);
+    };
+    const auto check = [](const Identity& id, bool value) {
+        const auto item = std::ranges::find(id.components, "CpuPhongRetire", &Identity::Component::name);
+        REQUIRE(item != id.components.end());
+        save::Digest expected{}; expected[0] = value ? 1 : 0;
+        CHECK(item->digest == expected);
+        CHECK(id.syncData);
+    };
+    SUBCASE("lobby and command line publish both values") {
+        for (bool value : {false, true}) {
+            swapTestLatch(std::nullopt); publish(value);
+            openLobby(true, "127.0.0.1:1", "mc2_01");
+            REQUIRE(lobby.error.empty()); check(lobbyIdentity, value);
+            // The mounted identity retains the option even after the live preference changes.
+            publish(!value);
+            std::vector<save::Bytes> sent; RecordedSession stub(sent);
+            useMatchData(stub, lobbyIdentity); check(lobbyIdentity, value);
+            closeLobby(); publish(value);
+            enabled = true; hosting = true; endpoint = "127.0.0.1:0";
+            // Invalid endpoint stops immediately, after the actual command-line identity is published to CONTENT rows.
+            CHECK_THROWS_AS(beginMission("mc2_01", 7), SessionStopped);
+            std::ifstream file(root / "session.trace");
+            std::string text((std::istreambuf_iterator<char>(file)), {});
+            save::Digest expected{}; expected[0] = value ? 1 : 0;
+            CHECK(text.find("CONTENT CpuPhongRetire " + digestText(expected)) != std::string::npos);
+            status = 0;
+        }
+    }
+    SUBCASE("solo first pins the simulation value for later lobbies") {
+        publish(false); beginMission("mc2_01", 7); endMission(); publish(true);
+        openLobby(true, "127.0.0.1:1", "mc2_01");
+        REQUIRE(lobby.error.empty()); check(lobbyIdentity, false);
+    }
+    SUBCASE("editing the option after the lobby hello refuses mission start") {
+        publish(false); openLobby(true, "127.0.0.1:1", "mc2_01");
+        REQUIRE(lobby.error.empty()); lobbyReading = false;
+        std::vector<save::Bytes> sent;
+        lobbyTransport = std::make_unique<RecordedSession>(sent);
+        lobby.started = true;
+        REQUIRE(takeLobbyStart() == "mc2_01");
+        publish(true);
+        CHECK_THROWS_AS(beginMission("mc2_01", 7), SessionStopped);
+        CHECK(sent.empty()); CHECK_FALSE(session); CHECK_FALSE(active());
+        CHECK(status == 3);
+    }
+    SUBCASE("real published identities refuse in syncData sessions") {
+        publish(false); openLobby(true, "127.0.0.1:1", "mc2_01");
+        const auto own = lobbyIdentity; closeLobby();
+        publish(true); openLobby(false, "127.0.0.1:1", "mc2_01");
+        const auto other = lobbyIdentity; closeLobby();
+        CHECK(checkHello(hello(other), own) ==
+            "CpuPhongRetire differs: this PC FALSE, other PC TRUE. Set the same option on both PCs, then restart the game.");
+        CHECK(checkHello(hello(own), other) ==
+            "CpuPhongRetire differs: this PC TRUE, other PC FALSE. Set the same option on both PCs, then restart the game.");
+        REQUIRE(enet_initialize() == 0);
+        struct Deinitialize { ~Deinitialize() { enet_deinitialize(); } } deinitialize;
+        ENetAddress address{};
+        REQUIRE(enet_address_set_host_ip(&address, "127.0.0.1") == 0);
+        auto* probe = enet_host_create(&address, 1, 2, 0, 0);
+        REQUIRE(probe);
+        const auto endpoint = "127.0.0.1:" + std::to_string(probe->address.port);
+        enet_host_destroy(probe);
+        Session host, guest;
+        const SimFiles files{{"data/missions/gamesys.fit", {1, 2, 3}}};
+        host.open(true, endpoint, own, files);
+        guest.open(false, endpoint, other, files);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (guest.error().empty() && std::chrono::steady_clock::now() < deadline) {
+            host.pump(); guest.pump();
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        CHECK(guest.error() == "CpuPhongRetire differs: this PC TRUE, other PC FALSE. Set the same option on both PCs, then restart the game.");
+        CHECK(host.error().empty()); CHECK_FALSE(host.connected()); CHECK_FALSE(guest.dataReady());
+    }
+}
+
 #endif
 }

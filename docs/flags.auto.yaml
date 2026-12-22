@@ -1700,6 +1700,14 @@ flags:
     range: {lo: 0, hi: 1000, style: reject}
     smoke_passthrough: true
     verified: true
+  - name: MC2_MP_TEST_PROTOCOL
+    kind: String
+    default: ""
+    rule: Std
+    owner: code
+    doc: "Test-only MP protocol override (integer >=8); empty uses protocolVersion. Read on the main thread at configure, fixed per Session."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_NIGHT_AMBIENT_FLOOR
     kind: Int
     default: 0

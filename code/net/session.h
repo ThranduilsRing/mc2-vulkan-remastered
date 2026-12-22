@@ -8,6 +8,7 @@
 
 namespace mc2::net {
 inline constexpr std::uint32_t protocolVersion = 12;
+inline constexpr std::uint32_t failureDisconnectCode = 1; // Codes below 8 are not protocol versions.
 inline constexpr std::size_t maxPacketBytes = 256 * 1024;
 using SimFiles = std::map<std::string, save::Bytes>;
 bool simDataPath(std::string_view path);
@@ -81,18 +82,22 @@ struct Identity {
     std::uint32_t difficulty = 1, unlimitedAmmo = 1;
     bool operator==(const Identity&) const = default;
 };
-save::Bytes hello(const Identity& identity);
+save::Bytes hello(const Identity& identity, std::uint32_t version = protocolVersion);
 std::string digestText(const save::Digest& digest);
 // Returns the specific incompatible field, or empty on an exact match.
 // On success *accepted (when given) receives the peer's parsed identity.
-std::string checkHello(std::span<const std::uint8_t> packet, const Identity& local, Identity* accepted = nullptr);
+std::string checkHello(std::span<const std::uint8_t> packet, const Identity& local, Identity* accepted = nullptr,
+    std::uint32_t ownVersion = protocolVersion);
+// Encoded in the existing component list; no new wire fields or protocol revision.
+void setCpuPhongRetire(Identity& identity, bool value);
+std::string cpuPhongRetireMismatch(const Identity& local, const Identity& remote);
 inline constexpr std::uint32_t maxDifficulty = 3;
 bool validMatchSettings(std::uint32_t difficulty, std::uint32_t unlimitedAmmo);
 
 struct LobbyState {
     static bool isPacket(std::span<const std::uint8_t> packet);
     bool hosting = false, offered = false, localReady = false, peerReady = false, started = false;
-    std::string mission = "mc2_01", error;
+    std::string mission = "mc2_01", error, notice;
     bool canStart() const { return offered && localReady && peerReady && !started && error.empty(); }
     save::Bytes offer();
     save::Bytes ready(bool value);
@@ -130,6 +135,7 @@ public:
     };
     Session();
     explicit Session(Timeouts timeouts);
+    Session(Timeouts timeouts, std::uint32_t testVersion);
     virtual ~Session();
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
@@ -159,6 +165,8 @@ public:
     std::uint32_t jitter() const;
     std::uint32_t measuredRtt() const;
     std::uint32_t measuredJitter() const;
+    struct Refusal { std::uint32_t version = 0; std::string reason; };
+    virtual Refusal lastRefusal() const;
     virtual std::string error() const;
     bool transportClosed() const;
 private:

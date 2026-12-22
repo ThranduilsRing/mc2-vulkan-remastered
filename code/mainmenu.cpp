@@ -233,6 +233,7 @@ void drawCoopLobby() {
         } else ImGui::TextUnformatted("The host starts when both players are ready.");
     }
     ImGui::PushTextWrapPos();
+    if (!state.notice.empty()) ImGui::TextUnformatted(state.notice.c_str());
     if (!state.error.empty()) ImGui::TextUnformatted(state.error.c_str());
     ImGui::PopTextWrapPos();
     if (ImGui::Button("Back (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape) || userInput->getKeyDown(KEY_ESCAPE)) coopOpen = false;
