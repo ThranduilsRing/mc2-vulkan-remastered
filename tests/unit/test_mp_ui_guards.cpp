@@ -131,3 +131,14 @@ TEST_CASE("mp ui #125 stats screen never casts the insignia flag to a pointer")
 	const auto cpp = source("code/mpstats.cpp");
 	CHECK_MESSAGE(!has(cpp, "reinterpret_cast<TGAFileHeader*>(MPlayer->insigniaList"), "bool flag used as a pointer");
 }
+
+TEST_CASE("mp start #228 a network game loads the smoke mission it was asked for")
+{
+	const auto cpp = source("code/mechcmd2_cmdline.cpp");
+	const auto net = cpp.find("mc2::net::active() && !SmokeMode::state().mission.empty()");
+	REQUIRE_MESSAGE(net != std::string::npos, "network game must take the SmokeMode mission");
+	CHECK(cpp.find("SmokeMode::state().mission.c_str()", net) < net + 600);
+	CHECK(has(cpp, "strcpy(missionName, \"mc2_01\")")); // no smoke mission: still mc2_01
+	const auto session = source("code/net/session.cpp");
+	CHECK(has(session, "remote.mission != local.mission) return \"mission mismatch\"")); // different missions are refused
+}
