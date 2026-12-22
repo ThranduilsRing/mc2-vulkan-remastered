@@ -119,6 +119,11 @@ def fixture_orders(slot: int, ticks: int, forced: int, combat: bool = False, ros
     return script
 
 
+# At the normal clock --duration counts from mission_ready, so the wait for the peer comes out of it (12-22: a laptop host
+# took 23.5 s to rendezvous and the PC client stopped at step 8995 of 9000). Headroom for that wait:
+RENDEZVOUS_HEADROOM_S = 60
+
+
 def peer_start(install: str, directory: str, slot: int, port: int, ticks: int,
                timeout: int, rendered: bool, logs: ExitStack, address: str = "127.0.0.1", combat: bool = False,
                wall_clock: bool = False, lobby: bool = False, roster: int = 0):
@@ -146,7 +151,7 @@ def peer_start(install: str, directory: str, slot: int, port: int, ticks: int,
     if rendered:
         env.update(MC2_VISUAL_CAPTURE_FRAME=str(min(2400, ticks // 4)), MC2_VISUAL_CAPTURE_DIR=str(root))
     argv = [str(Path(install) / "mc2.exe"), "--mission", "mc2_01", "--profile", "tier1",
-            "--duration", str(ticks // 30 + 10 if wall_clock else timeout), "--ticks", str(ticks),
+            "--duration", str(ticks // 30 + 10 + RENDEZVOUS_HEADROOM_S if wall_clock else timeout), "--ticks", str(ticks),
             "--host" if slot == 0 else "--join", f"{address}:{port}",
             "--mp-user-dir", str(root)]
     if roster:
