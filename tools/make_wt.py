@@ -28,6 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
 sys.path.insert(0, os.path.join(HERE, "repo_intel"))
 import configure_ninja  # noqa: E402
+import install_gc  # noqa: E402
 import lane_slot  # noqa: E402
 
 POOL = configure_ninja.WT_POOL_ROOTS
@@ -189,7 +190,8 @@ def status():
 
 def retire_old(apply=False):
     """Remove pool trees left in the old scratch root once nobody needs them: unclaimed, clean (untracked files count), HEAD held by a ref (a
-    branch or origin/main keeps every commit) and no live process in them. Anything else is printed and kept. -> removed roots."""
+    branch or origin/main keeps every commit), no live process in them, and no junction or symlink anywhere (`git worktree remove --force`
+    follows a junction and empties the folder it points to; proven 12-22). Anything else is printed and kept. -> removed roots."""
     gone = []
     for p in OLD_POOL:
         if not os.path.isdir(p):
@@ -198,7 +200,8 @@ def retire_old(apply=False):
             info = lane_slot.slot_info(p, set(lane_slot.claims()))
             rc, dirty, _ = lane_slot.git(p, "status", "--porcelain", "--untracked-files=all")
             why = ("claimed" if info["claimed"] else "not a worktree" if not info["exists"] else "uncommitted or untracked files" if rc or dirty else
-                   "commits no ref holds" if _unreferenced_head(p) else "a process uses it" if _in_use(p) else "")
+                   "commits no ref holds" if _unreferenced_head(p) else "a process uses it" if _in_use(p) else
+                   "holds a junction or symlink" if install_gc.tree_stats(p)[2] else "")
             if why:
                 print(f"[make_wt] keep {p}: {why}")
                 continue
