@@ -210,7 +210,7 @@ def test_release_symbols_match_the_staged_build_and_stay_beside_the_zips(tmp_pat
     build, engine, out, crashes = [tmp_path / name for name in ("build", "engine", "zip-set", "crashes")]
     engine.mkdir()
     out.mkdir()
-    binaries = ("mc2.exe", "out/editor/Mission Editor.exe", "out/tools/editor_launcher/Mission Editor Launcher.exe")
+    binaries = ("mc2.exe", "out/tools/editor_launcher/Mission Editor Launcher.exe")
     expected = {"mc2.exe": b"game"}
     for name in binaries:
         exe = build / name
@@ -370,3 +370,18 @@ def test_a_failed_guide_copy_keeps_the_original_part(tmp_path, monkeypatch):
         packer.append_guides(out)
     assert parts[-1].read_bytes() == original
     assert not list(out.glob("*.base"))
+
+
+def test_symbols_without_retired_editor(tmp_path, monkeypatch):
+    import types
+    monkeypatch.setitem(sys.modules, "symstore", types.SimpleNamespace(archive=lambda *a, **k: None))
+    build, engine = tmp_path / "build", tmp_path / "engine"
+    engine.mkdir()
+    for rel, staged in (("mc2.exe", "mc2.exe"), ("out/tools/editor_launcher/Mission Editor Launcher.exe", "Mission Editor.exe")):
+        exe = build / rel
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        exe.write_bytes(b"exe")
+        exe.with_suffix(".pdb").write_bytes(b"symbols")
+        (engine / staged).write_bytes(b"exe")
+    packer.archive_symbols(engine, build, tmp_path / "out", tmp_path / "crashes", "abcdef12")
+    assert (tmp_path / "out-symbols/mc2.pdb").is_file()
