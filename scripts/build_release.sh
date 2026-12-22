@@ -84,7 +84,8 @@ OUTDIR="${OUTDIR:-$REPO/release_assets}"
 RELEASE_PAKS="${RELEASE_PAKS:-A:/Games/mc2-opengl/mc2-win64-v0.4/paks}"
 SEVENZIP="${SEVENZIP:-/c/Program Files/7-Zip/7z.exe}"
 # MC2_RELEASE_PRIOR_ZIPS=<dir of the previous release's zips> cuts INCREMENTALLY (owner 12-05: no re-encode, no full rebuild):
-# $DEPLOY then only supplies this build's mc2.exe, crashpad_handler.exe and shaders/; the previous release's data, art, movies,
+# $DEPLOY then only supplies this build's mc2.exe, crashpad_handler.exe, mc2res_64.dll and shaders/ (system.cfg and the loose shaders/
+# files come from the repo); the previous release's data, art, movies,
 # engine files and campaigns are reused, RELEASE_PAKS supplies the recooked loose/stock paks plus pack-manifest.json, and the
 # only campaign change is scripts/release_incremental.py's content-warning repair. MC2_OMNI_OBJECTS = the Omnitech data/objects
 # dir (optional; a campaign that needs a chassis table the stock base lacks takes it from there).
