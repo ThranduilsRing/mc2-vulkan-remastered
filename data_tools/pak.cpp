@@ -1,8 +1,10 @@
 // pak: pack a response-file list of files into a packet file, or unpack a
 // packet file into packet_<n> files. Written from the command-line contract.
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -78,6 +80,19 @@ Item itemFromListLine(std::string_view text, const std::string& listDir) {
     return item;
 }
 
+// The rsp format is read in records of at most 1023 bytes: a longer line goes on as
+// further records, each its own packet slot. A record keeps its '\n' when it reached
+// one, and its text stops at the first NUL byte.
+constexpr size_t kListRecordMax = 1023;
+
+std::string_view takeListRecord(std::string_view& rest) {
+    const size_t lineEnd = rest.find('\n');
+    const size_t used = std::min(lineEnd == std::string_view::npos ? rest.size() : lineEnd + 1, kListRecordMax);
+    std::string_view record = rest.substr(0, used);
+    rest.remove_prefix(used);
+    return record.substr(0, record.find('\0'));
+}
+
 // Directory part of the list path, with '.' standing in when it has none.
 std::string directoryOf(const char* listPath) {
     std::string path = listPath;
@@ -147,12 +162,17 @@ int buildFromList(const Settings& settings, bool deflate) {
     }
 
     const std::string listDir = directoryOf(settings.listPath);
+    const std::string listText{std::istreambuf_iterator<char>(list), std::istreambuf_iterator<char>()};
     std::vector<Item> items;
-    for (std::string text; std::getline(list, text);) {
-        if (!text.empty() && text.back() == '\r')
-            text.pop_back();
-        if (!text.empty())
-            items.push_back(itemFromListLine(text, listDir));
+    for (std::string_view rest = listText; !rest.empty();) {
+        std::string_view record = takeListRecord(rest);
+        if (record.ends_with('\n')) {
+            record.remove_suffix(1);
+            if (record.ends_with('\r'))
+                record.remove_suffix(1);
+        }
+        if (!record.empty())
+            items.push_back(itemFromListLine(record, listDir));
     }
 
     packFile.reserve(static_cast<unsigned int>(items.size()));
