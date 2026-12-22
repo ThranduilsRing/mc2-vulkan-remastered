@@ -524,8 +524,9 @@ SalvageListItem::SalvageListItem( Mover* pMech, bool isMechUnit )
 		return;
 
 	// The shown price is the charged price (whole C-Bills); a vehicle bound for the stockpile costs nothing.
+	costToSalvage = mc2::rules::salvagePriceFactor( mc2::rules::current().salvage ) * static_cast<float>(pVariant->getCost());
 	costToSalvage = static_cast<float>( mc2::rules::salvageRowPrice( isVehicleUnit, LogisticsData::instance->rules().purchaseVehicles,
-		static_cast<long>( mc2::rules::salvagePriceFactor( mc2::rules::current().salvage ) * static_cast<float>(pVariant->getCost()) ) ) );
+		static_cast<long>( costToSalvage ) ) );
 
 
 	// add the chassis

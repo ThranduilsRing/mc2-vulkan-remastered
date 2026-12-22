@@ -356,12 +356,14 @@ std::string dataKey(std::string_view path) {
 
 // sheetCellPick's two source checks: an install chassis under a pack's replacement of the stock sheet, and an MC2X bay picture
 // ranked at or above the sheet.
-bool cellStockServes(const std::string& stem, const std::string& sheet) {
-    return !modOwned(LookupModPriority(("data/objects/" + stem + ".csv").c_str())) && modOwned(LookupModPriority(canonical(sheet).c_str()));
+bool cellStockServes(std::string_view stem, std::string_view sheet) {
+    return !modOwned(LookupModPriority(std::format("data/objects/{}.csv", stem).c_str())) && modOwned(LookupModPriority(canonical(std::string(sheet)).c_str()));
 }
-bool cellBayServes(const std::string& stem, const std::string& sheet, bool vehicle) {
-    const auto found = namedPriority.find("mech/" + stem);
-    return found != namedPriority.end() && bayPictureServes(vehicle, found->second, LookupModPriority(sheet.c_str()));
+bool cellBayServes(std::string_view stem, std::string_view sheet, bool vehicle) {
+    const auto found = namedPriority.find(std::format("mech/{}", stem));
+    if (found == namedPriority.end()) return false;
+    const auto& [key, rank] = *found;
+    return bayPictureServes(vehicle, rank, LookupModPriority(std::string(sheet).c_str()));
 }
 }
 
@@ -374,9 +376,11 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
     // A vehicle's own cell (IconIndex in the vehicle strip, a [Vehicles] number in mc2x_mechicons): the cell its salvage row draws.
     const std::string ownSheet = subject.vehicle && index >= 0 ? unitSheet(subject.sheet, Environment.drawableWidth, Environment.screenWidth) : std::string{};
     if (subject.vehicle && subject.sheet.empty() && index <= 0) index = -1;   // no vehicle cell: the silhouette below, never mech sheet cell 0
-    const auto vehicleArt = [&](const std::string& key) {
-        const auto found = namedPriority.find(canonical(key));
-        return namedHudServesVehicle(subject.vehicle, found == namedPriority.end() ? kBaseRank : found->second);
+    const auto vehicleArt = [&](std::string_view key) {
+        const auto found = namedPriority.find(canonical(std::string(key)));
+        if (found == namedPriority.end()) return namedHudServesVehicle(subject.vehicle, kBaseRank);
+        const auto& [file, rank] = *found;
+        return namedHudServesVehicle(subject.vehicle, rank);
     };
     Query query;
     query.stem = canonical(std::filesystem::path(subject.file).stem().string());
@@ -390,7 +394,7 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
         return std::format("hud/{}/front/{}", std::filesystem::path(hud.sheet).stem().string(), stem);
     };
     query.hud = {"hud/front/" + query.stem, tiered(query.stem, false), tiered(query.stem, true)};
-    std::erase_if(query.hud, [&](const std::string& key) { return !vehicleArt(key); });
+    std::erase_if(query.hud, [&](std::string_view key) { return !vehicleArt(key); });
     query.vehicle = subject.vehicle;
     // The template's sheet numbers mechs: a vehicle takes its own cell unless a mod brings art of its own, by the salvage row's lookup.
     auto pick = ownSheet.empty() ? registry.select(namedPriority, query)
@@ -501,7 +505,7 @@ void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, 
     // The sheet's cell, a stock cell under a pack's sheet, an MC2X bay picture, the mc2x_mechicons cell (sheetCellPick, as storage draws).
     if (!found && !back) {
         const std::string pickKey = sheetCellPick(canonical(sheet), index, stem, cellStockServes(stem, sheet), cellBayServes(stem, sheet, vehicle),
-            [](const std::string& k) { return registry.find(k) != nullptr; });
+            [](std::string_view k) { return registry.find(std::string(k)) != nullptr; });
         found = pickKey.empty() ? nullptr : registry.find(pickKey);
     }
     // No art for this chassis on this side: a class silhouette (as the front lookup does), never the missing-texture checkerboard.
