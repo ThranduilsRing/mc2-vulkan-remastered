@@ -24,9 +24,20 @@ def mission_limit(mission) -> float | None:
     return float(t) if t and t > 0 else None
 
 
+def countdown(mission) -> float | None:
+    """The [MissionSettings] TimeLimit: the mission limit, else the longest objective limit."""
+    t = mission_limit(mission)
+    if t is not None:
+        return t
+    # no [Objectives] TimeLeft: the longest objective limit is the countdown the player sees (mis0304: 900 s)
+    # and the scripts' time-up branch (gettimeleft == 0.0) must run when it ends
+    limits = [float(o.time_left) for o in getattr(mission, "objectives", ()) if o.time_left and o.time_left > 0]
+    return max(limits) if limits else None
+
+
 def settings_fields(mission) -> list[tuple[str, object]]:
     """(key, value) pairs for set_field on the template's [MissionSettings] block."""
-    t = mission_limit(mission)
+    t = countdown(mission)
     return [("TimeLimit", f"{t:.6f}")] if t is not None else []
 
 

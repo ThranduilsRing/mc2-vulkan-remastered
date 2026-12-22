@@ -29,6 +29,11 @@ def test_mission_limit_field():
     assert timers.settings_fields(M(-1.0, [])) == []
 
 
+def test_objective_only_limit_becomes_the_mission_countdown():
+    assert timers.settings_fields(M(-1.0, [900.0, -1.0, -1.0])) == [("TimeLimit", "900.000000")]
+    assert timers.settings_fields(M(-1.0, [360.0, 900.0])) == [("TimeLimit", "900.000000")]
+
+
 def test_objective_limit_becomes_failure_condition():
     doc = parse_fit(write_fit(_blocks(M(-1.0, [360.0, -1.0]))))
     assert doc.get("Team0Objective0", "NumFailureConditions") == 1
