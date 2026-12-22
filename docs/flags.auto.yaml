@@ -1705,7 +1705,7 @@ flags:
     default: ""
     rule: Std
     owner: code
-    doc: "Test only (network match): <slot>:point|attack[:<tick>] asks for, or attacks, an unnumbered building in that one game."
+    doc: "Test only (network match): <slot>:point|attack[:<tick>[:<part>]] asks for, or attacks, an unnumbered building (or part) in that one game."
     smoke_passthrough: true
     verified: true
   - name: MC2_NIGHT_AMBIENT_FLOOR
