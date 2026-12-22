@@ -414,11 +414,11 @@ float4 waterRocks(float2 worldXY, float footprint, float2 toShore, float coast, 
         if (s.positionRadiusAge.w > 0.25 || s.velocityType.z < 2.5 || s.velocityType.z > 3.5) continue;
         float2 delta = worldXY - s.positionRadiusAge.xy;
         float radius = s.positionRadiusAge.z, dist = max(length(delta), 0.01), off = dist - radius;
-        if (off > min(3.0 * radius + 12.0, 90.0)) continue;
+        if (off > ssRockReach(radius)) continue;
         SurfWave w = ssWave(s.positionRadiusAge.xy, toShore, coast, time);
         result.z = max(result.z, ssRock(worldXY, delta, radius, s.velocityType.w * 31.0, w, footprint));
         result.w = max(result.w, 1.0 - smoothstep(0.0, 0.35 * radius + 3.0, off));
-        float rockRipple = exp(-max(off, 0.0) / (0.8 * radius + 5.0)) * (1.0 - smoothstep(1.0, 4.0, footprint));
+        float rockRipple = exp(-max(off, 0.0) / (0.8 * radius + 5.0)) * (1.0 - smoothstep(1.0, 4.0, footprint)) * ssRockFade(off, radius);
         result.xy += delta / dist * (0.10 * saturate(radius / 9.0) * rockRipple * cos(0.62 * off - 5.2 * time));
     }
     return result;
@@ -962,7 +962,7 @@ void main([[vk::location(0)]] float4 Color,
     if (wv == 5 && kLowWater == 0 && shorelineLook == 1 && debugMode != 3) {
         float cover = 0.0;
         if (inSurf) {
-            float strength = 0.75 * realCoast * sandy * sw.expo * (1.0 - smoothstep(11.0, 16.0, shoreDepth)) * (1.0 - smoothstep(0.7 * SS_REACH_WU, SS_REACH_WU, shoreDistance));
+            float strength = 0.75 * realCoast * sandy * sw.expo * ssSurfZone(shoreDepth, shoreDistance);
             float uPx = footprint * SS_K0 / SS_TWO_PI;   // wave periods one pixel spans
             SurfCrest crest = ssCrest(ssBreak(WorldPos.xy, sw.n - 1.0, shoreDepth, shoreDistance, strength), ssBreak(WorldPos.xy, sw.n, shoreDepth, shoreDistance, strength),
                                       ssBreak(WorldPos.xy, sw.n + 1.0, shoreDepth, shoreDistance, strength), sw.u, max(0.025, 1.5 * uPx));
@@ -976,6 +976,7 @@ void main([[vk::location(0)]] float4 Color,
         cover = max(cover, rocks.z);
         rockVeil = rocks.w;
         if (cover > 0.01) {
+            if (!inSurf) sw = ssWave(WorldPos.xy, toShore, realCoast, time);   // the foam of a rock past the surf rocks to the same waves
             float2 fp = (WorldPos.xy - toShore * (5.0 * sin(SS_TWO_PI * sw.u))) / 118.0;
             float2 fr = float2(0.83 * fp.x - 0.56 * fp.y, 0.56 * fp.x + 0.83 * fp.y) * 2.37 + 0.31;
             float lace = 0.62 * u_shoreFoam.SampleGrad(frac(fp), lacePx, lacePy).r

@@ -50,6 +50,9 @@ SurfWave ssWave(float2 wp, float2 toShore, float coast, float time) {
 }
 float ssSetHeight(float n) { return 0.62 + 0.76 * gs_hash(float2(n, 5.0)); }   // sets: some waves are bigger than others
 
+// 0..1: how much of the surf there can be at depth h (wu), d wu from the shore. 0 from 16 wu depth and from SS_REACH_WU on, where the caller stops.
+float ssSurfZone(float h, float d) { return (1.0 - smoothstep(11.0, 16.0, h)) * (1.0 - smoothstep(0.7 * SS_REACH_WU, SS_REACH_WU, d)); }
+
 // Strength 0..1 of wave n breaking here. h: water depth (wu); d as above (a steep shore breaks on its face, not far offshore).
 float ssBreak(float2 wp, float n, float h, float d, float strength) {
     if (strength <= 0.0) return 0.0;
@@ -72,10 +75,11 @@ struct SurfCrest {
     float slope;    // surface slope toward the shore
 };
 // before, now, next: strengths (ssBreak) of the waves n - 1, n and n + 1 here; next counts only shortly before its crest (u > 0.8).
-// front: length of the crest's front edge in wave periods.
+// front: length of the crest's front edge in wave periods; a pixel wider than a wave (76 wu and more) counts as one wave, so that the crest
+// stands in full when the next one takes over.
 SurfCrest ssCrest(float before, float now, float next, float u, float front) {
     SurfCrest c;
-    float rise = smoothstep(0.0, front, u), old = 1.0 - smoothstep(0.8, 1.0, u);
+    float rise = smoothstep(0.0, min(front, 1.0), u), old = 1.0 - smoothstep(0.8, 1.0, u);
     c.fresh = now * exp(-6.0 * u) * rise * old;
     c.cover = max(c.fresh, max(0.88 * now * exp(-1.25 * u) * rise, 0.88 * before * exp(-1.25 * (1.0 + u)) * old));
     // The bore itself: a steep face ahead of the crest, a long back behind it.
@@ -85,7 +89,9 @@ SurfCrest ssCrest(float before, float now, float next, float u, float front) {
 }
 
 // Foam cover of a rock standing in the water. delta: from its centre. The swell heaps up on the side it comes from, white water rings the
-// stone and a thin tail of lace drifts off its lee.
+// stone and a thin tail of lace drifts off its lee. Nothing of it is left at ssRockReach from the stone, however wide the pixel.
+float ssRockReach(float radius) { return min(3.0 * radius + 12.0, 90.0); }
+float ssRockFade(float off, float radius) { return 1.0 - smoothstep(0.75, 1.0, off / ssRockReach(radius)); }
 float ssRock(float2 wp, float2 delta, float radius, float seed, SurfWave w, float footprint) {
     float dist = max(length(delta), 0.01), off = dist - radius, next = ssNext(w.u);
     float windward = 0.5 - 0.5 * dot(delta / dist, w.dir);
@@ -97,9 +103,9 @@ float ssRock(float2 wp, float2 delta, float radius, float seed, SurfWave w, floa
     float width = (1.2 + size * (2.2 + 6.5 * hit * windward)) * rag + footprint;
     float ring = 1.0 - smoothstep(0.35 * width, 1.5 * width, max(off, 0.0));
     float side = dot(delta, float2(-w.dir.y, w.dir.x)), along = dot(delta, w.dir);
-    float lane = 0.75 * radius + 0.12 * max(along, 0.0) + 2.0 * (gs_noise2(wp / 11.0 + 3.0) - 0.5);
+    float lane = max(0.75 * radius + 0.12 * max(along, 0.0) + 2.0 * (gs_noise2(wp / 11.0 + 3.0) - 0.5), 0.1);   // a lane of width 0 turned the whole lee white
     float tail = smoothstep(0.0, radius, along) * (1.0 - smoothstep(0.55 * lane, 1.1 * lane, abs(side))) * exp(-max(off, 0.0) / (1.2 * radius + 4.0));
-    return max(ring * (0.16 + 0.45 * hit * windward), 0.16 * tail * (0.6 + 0.4 * lerp(exp(-2.0 * w.u), 1.0, next)));
+    return max(ring * (0.16 + 0.45 * hit * windward), 0.16 * tail * (0.6 + 0.4 * lerp(exp(-2.0 * w.u), 1.0, next))) * ssRockFade(off, radius);
 }
 
 // ---- beach ----
@@ -146,11 +152,18 @@ SurfSand ssSand(float2 shoreP, SurfWave w, float z, float jitter, float soft) {
 struct SurfGround { float wet, gloss, film, foam, pale; };
 // z: ground height above still water; downhill: unit vector to the water; tanS: tangent of the wide slope; px: world width of a pixel.
 // Rock gets no run-up: a thin dark wet line at the water and above it a band the sea has washed pale.
-SurfGround ssGround(float2 wp, float z, float2 downhill, float tanS, float px, float time) {
+// No value may end at a height: an edge there is a contour line along the shore (owner 12-22: never again). So the two ranges below reach past
+// everything the sea can do, and what a wide pixel spreads higher than that fades out first.
+static const float SS_SAND_TOP = 8.75;     // highest wet mark: 7.11 (run-up) + 0.95 (its soft edge) + 0.68 (jitter)
+static const float SS_ROCK_TOP = 13.75;    // highest pale rock: 11 + 4 * 0.68
+static const float SS_SEAM     = 0.5;      // depth (wu) over which the sheet of water on the sand passes into the sea
+SurfGround ssGround(float2 wp, float height, float2 downhill, float tanS, float px, float time) {
     SurfGround g; g.wet = 0.0; g.gloss = 0.0; g.film = 0.0; g.foam = 0.0; g.pale = 0.0;
-    float steep = smoothstep(0.30, 0.60, tanS);
-    if (z >= lerp(7.0, 15.0, steep)) return g;
-    if (z <= 0.0) { g.wet = lerp(1.0, 0.35, smoothstep(0.0, 9.0, -z)); return g; }   // the bed under clear water keeps more of the sand's light
+    float steep = smoothstep(0.30, 0.60, tanS), z = max(height, 0.0);
+    if (z >= (steep > 0.0 ? SS_ROCK_TOP : SS_SAND_TOP)) return g;
+    // The bed under clear water keeps more of the sand's light; the caller stops at 40 wu.
+    float bed = lerp(1.0, 0.35, smoothstep(0.0, 9.0, -height)) * (1.0 - smoothstep(25.0, 40.0, -height));
+    if (height <= -SS_SEAM) { g.wet = bed; return g; }
     float ragged = (gs_noise2(wp / 23.0) - 0.5) * 0.9 + (gs_noise2(wp / 7.7 + 4.0) - 0.5) * 0.45;
     if (steep > 0.0) {
         float zr = z + 4.0 * ragged * smoothstep(0.0, 2.0, z);
@@ -164,12 +177,16 @@ SurfGround ssGround(float2 wp, float z, float2 downhill, float tanS, float px, f
         // Froth threads: ridges of two noises, their mean where a pixel is wider than a thread.
         float r1 = abs(gs_noise2(wp / 6.1 + 9.0) - 0.5), r2 = abs(gs_noise2(float2(0.8 * wp.x + 0.6 * wp.y, 0.8 * wp.y - 0.6 * wp.x) / 12.3) - 0.5);
         float threads = lerp(1.0 - smoothstep(0.02, 0.15, min(r1, r2)), 0.40, smoothstep(1.5, 5.0, px));
-        float sand = 1.0 - steep;
-        g.film = s.film * sand;
+        float sand = 1.0 - steep, low = 1.0 - smoothstep(7.0, SS_SAND_TOP, z);
+        g.film = s.film * low * sand;
         g.wet = max(g.wet, s.wet * sand);
-        g.gloss = max(g.gloss, saturate(max(s.film, (s.wet - 0.55) * 2.2)) * sand);
-        g.foam = saturate(s.edge * lerp(0.45, 1.0, threads) + s.lace * lerp(threads, 1.0, 0.25 * s.lace)) * 0.8 * sand;
+        g.gloss = max(g.gloss, saturate(max(s.film * low, (s.wet - 0.55) * 2.2)) * sand);
+        g.foam = saturate(s.edge * lerp(0.45, 1.0, threads) + s.lace * lerp(threads, 1.0, 0.25 * s.lace)) * 0.8 * low * sand;
     }
+    // At the still waterline both sides agree: everything there is wet, and the sheet of water goes on a little way under the sea.
+    g.wet = height > 0.0 ? max(g.wet, 1.0 - smoothstep(0.0, SS_SEAM, height)) : bed;
+    float under = 1.0 - smoothstep(0.0, SS_SEAM, -height);
+    g.film *= under; g.gloss *= under; g.foam *= under;
     return g;
 }
 #endif
