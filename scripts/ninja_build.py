@@ -200,6 +200,25 @@ def normalize_jobs(argv):
     return out
 
 
+def default_jobs(owner=False, warm=False):
+    """The -j of a build that names none: MC2_BUILD_JOBS; an owner build OWNER_TOKENS; a pre-warm 2 (it must not hold a lane's tokens); a lane
+    build A:/Games/mc2-ops/JOBS, the per-lane width pc_profile.py --apply writes together with BUILD_POOL and CPU_SPLIT. No readable JOBS file
+    (laptop, Mac, box): 2. Until 12-21 a lane build was always -j2, the 10-15 rule for the 8-core PC. The token pool still caps all lane builds
+    together (BUILD_POOL minus the merge reserve)."""
+    from build_tokens import OWNER_TOKENS
+    if os.environ.get("MC2_BUILD_JOBS"):
+        return os.environ["MC2_BUILD_JOBS"]
+    if owner:
+        return str(OWNER_TOKENS)
+    if warm:
+        return "2"
+    try:
+        n = int(Path(os.environ.get("MC2_JOBS_FILE") or "A:/Games/mc2-ops/JOBS").read_text(encoding="utf-8").split()[0])   # drive-path: ok PC-only ops file; absent = 2
+    except (OSError, ValueError, IndexError):
+        return "2"
+    return str(n) if 1 <= n <= 16 else "2"
+
+
 def job_width(argv):
     """(index, requested width) of the -jN argument; a bare -j means the default 2."""
     idx = next(i for i, a in enumerate(argv) if a.startswith("-j"))
@@ -366,7 +385,7 @@ def ledger_end(root, tree, ledger, rc, argv, tokens, lock_wait, env, note=""):
 
 
 def main():
-    from build_tokens import OWNER_TOKENS, OWNER_WORKTREE
+    from build_tokens import OWNER_WORKTREE
     t_main = time.time()   # build-ledger wall clock: includes the tree-lock and token waits
     os.environ.update(console_child.scratch_env())   # every child (ninja, cl, link, the sccache server, the warm re-launch) inherits TEMP/TMP off C: (a stripped parent env falls back to C:\WINDOWS\TEMP)
 
@@ -398,9 +417,8 @@ def main():
     argv = normalize_jobs(argv)
     if not any(not a.startswith("-") for a in argv):
         argv += DEFAULT_TARGETS
-    # MC2_BUILD_JOBS overrides the default width when the caller omits -j.
     if not any(a.startswith("-j") for a in argv):
-        argv.insert(0, "-j" + os.environ.get("MC2_BUILD_JOBS", str(OWNER_TOKENS) if owner else "2"))
+        argv.insert(0, "-j" + default_jobs(owner, warm=started is not None))
     # MC2_NINJA_TREE names another tree under the repo root (merge verification deliberately uses build64-ninja/ so deploy reuses the verified
     # build); it is configured on first use.
     dry_run = "-n" in argv
