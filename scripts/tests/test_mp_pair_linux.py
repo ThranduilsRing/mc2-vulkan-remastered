@@ -909,12 +909,12 @@ def test_first_failure_names_the_cause(tmp_path, case, host, client, stdout, run
 
 
 @pytest.mark.parametrize("runner,diff,stop,last_wall,expected", [
-    (pair.RUNNER_LIMIT, None, None, [779.9, 779.9], "NOT RUN"),
-    (pair.RUNNER_LIMIT, None, None, [None, None], "NOT RUN"),
+    ("TimeoutError: pair exceeded proof timeout", None, None, [779.9, 779.9], "NOT RUN"),
+    ("TimeoutError: pair exceeded proof timeout", None, None, [None, None], "NOT RUN"),
     ("TimeoutError: transport shutdown exceeded 20 seconds", None, None, [779.9, 779.9], "FAIL"),
-    (pair.RUNNER_LIMIT, 400, None, [779.9, 779.9], "FAIL"),
-    (pair.RUNNER_LIMIT, None, "STOP MP content load errors", [779.9, 779.9], "FAIL"),
-    (pair.RUNNER_LIMIT, None, None, [500.0, 500.0], "FAIL"),
+    ("TimeoutError: pair exceeded proof timeout", 400, None, [779.9, 779.9], "FAIL"),
+    ("TimeoutError: pair exceeded proof timeout", None, "STOP MP content load errors", [779.9, 779.9], "FAIL"),
+    ("TimeoutError: pair exceeded proof timeout", None, None, [500.0, 500.0], "FAIL"),
 ])
 def test_runner_cutoff_is_not_run_only_while_the_pair_progressed(tmp_path, runner, diff, stop, last_wall, expected):
     peers = peer_dirs(tmp_path, "", "", stop or "")
