@@ -497,7 +497,7 @@ def verify_tree(install: Path, engine_build: Path | None = None) -> list[str]:
     for dll in install.glob("*.dll"):
         if dll.name.lower() not in allowed:
             failures.append(f"unreviewed DLL: {dll.name}")
-    if engine_build is not None:
+    if engine_build is not None and str(engine_build) != "none":
         built, shipped = engine_build / "mc2res_64.dll", install / "mc2res_64.dll"
         if not built.is_file() or not shipped.is_file() or sha256_file(built) != sha256_file(shipped):
             failures.append("mc2res_64.dll missing or differs from the build")
@@ -927,7 +927,7 @@ def main() -> None:
         help="Directory to write release_install_manifest.csv (default: --zip-dir)",
     )
     ap.add_argument("--engine-build", type=Path, default=REPO_ROOT / "build64-ninja",
-                    help="this build's directory: the shipped mc2res_64.dll must equal its copy (default: build64-ninja)")
+                    help="this build's directory: the shipped mc2res_64.dll must equal its copy (default: build64-ninja; none skips the compare)")
     args = ap.parse_args()
     if not 0 <= args.duration <= 30:
         ap.error("--duration must be between 0 and 30 for lite smoke")

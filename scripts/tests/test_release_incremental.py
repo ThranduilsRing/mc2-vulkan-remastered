@@ -422,6 +422,8 @@ def test_baked_detail_missing_wrong_and_accepted(tmp_path, monkeypatch):
     assert not stage.exists()                                  # the precheck only reads
     assert inc.main(["require-baked", "--stage", str(stage)]) == 0
     assert (stage / "gamedata/data/terrain_layers/baked/dirt_D.ktx2").read_bytes() == b"dirt_D.ktx2"
+    assert inc.main(["require-baked", "--data-parent", str(tmp_path / "lane")]) == 0
+    assert (tmp_path / "lane/data/terrain_layers/baked/rock_L.ktx2").read_bytes() == b"rock_L.ktx2"
     monkeypatch.delenv("MC2_BAKED_DETAIL_SRC")
     with pytest.raises(SystemExit, match="MC2_BAKED_DETAIL_SRC"):
         inc.main(["require-baked"])
@@ -441,6 +443,8 @@ def test_the_cut_checks_the_tree_choice_and_the_baked_set_before_any_work(tmp_pa
     assert script.index("release_incremental.py\" require-baked") > start and precheck.count("\n") < 6
     assert script.index(precheck) < script.index('release_incremental.py" lane') < script.index('cp -r "$DEPLOY/data"')
     assert 'release_incremental.py" require-baked --stage "$STAGE"' in script
+    lane_call = script.index('release_incremental.py" require-baked --data-parent "$DEPLOY"')   # the seed plays the lane
+    assert script.index('DEPLOY="$LANE_DIR/lane"') < lane_call < script.index("tools/record_pipeline_seed.py\" --install")
     program = "set -euo pipefail\n" + precheck.replace("py -3 ", '"$PY" ') + "\necho PASSED\n"
     run = lambda **env: subprocess.run([git_bash(), "-c", program], capture_output=True, text=True,
                                        env={**__import__("os").environ, "DEPLOY": str(tmp_path), "REPO": ROOT.as_posix(),

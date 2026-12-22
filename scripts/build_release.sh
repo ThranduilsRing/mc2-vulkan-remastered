@@ -134,6 +134,8 @@ if [ -n "$PRIOR_ZIPS" ]; then
     py -3.14 "$REPO/scripts/release_incremental.py" lane --prior "$PRIOR_ZIPS" --engine "$DEPLOY" \
         --lane "$LANE_DIR/lane" --camp "$CAMP_DIR" --prior-commit "${MC2_RELEASE_PRIOR_COMMIT:?set MC2_RELEASE_PRIOR_COMMIT to the commit the previous release was cut from}"         --tree-pack "$MC2_RELEASE_TREE_PACK"
     DEPLOY="$LANE_DIR/lane"
+    # The lane plays for the pipeline seed below: it must hold the baked ground the release ships (a key of the terrain pipelines).
+    py -3 "$REPO/scripts/release_incremental.py" require-baked --data-parent "$DEPLOY"
 fi
 if [ -f "$DEPLOY/paks/loose.mc2pak" ]; then
     # A deployed install carries the pinned 6.5 GB paks/loose.mc2pak (scripts/pak-pin.json). A full cut would have to re-split it into

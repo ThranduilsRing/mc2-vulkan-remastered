@@ -425,3 +425,4 @@ def test_release_tree_requires_the_build_resource_dll(tmp_path):
     assert message not in release.verify_tree(install, build)
     (install / "mc2res_64.dll").unlink()
     assert message in release.verify_tree(install, build)
+    assert message not in release.verify_tree(install, Path("none"))
