@@ -40,6 +40,18 @@ enum class Action { none, launch };   // launch: the contract's mission is the c
 // Carver V campaign in order and keeps its roster and C-bills. A refusal is shown as the reason the adapter gave; nothing changes on a refusal.
 // Never calls setSingleMission (the solo reset path).
 inline std::string& previewNotice() { static std::string notice; return notice; }   // last refusal or confirmation, until the next click
+// The contract order a new company starts with: the START screen's selector (code/career_dialog.cpp, button ORDER). Campaign is the default.
+inline Order& previewOrder() { static Order order = Order::campaign; return order; }
+inline bool previewOrderSelectable() { return LogisticsData::instance && LogisticsData::instance->career.phase == Phase::inactive && LogisticsData::instance->careerRaw.empty(); }
+// Board entry (the starter lance for a depleted random roster) runs BEFORE the offers and the buttons are worked out: PICK is hidden while
+// nothing is offered, so recovery behind PICK could never run. Latched in the adapter (cheap when nothing changed); the dialog calls it on
+// every refresh (opening, after each click), never per frame.
+inline void previewEnter() {
+    if (!LogisticsData::instance) return;
+    auto& data = *LogisticsData::instance;
+    if (data.career.phase != Phase::board && data.career.phase != Phase::settled) return;
+    if (!data.careerBoardEntry() && previewNotice().empty()) previewNotice() = "No contract can be offered: the company has no pilot who can take a mech.";
+}
 inline std::vector<std::string> previewLines() {
     std::vector<std::string> out{"START COMPANY > PICK CONTRACT > LAUNCH > DEBRIEF > SETTLE",
         "Preview: the company plays the Carver V campaign in order; pilots, mechs and C-bills carry over."};
@@ -47,7 +59,11 @@ inline std::vector<std::string> previewLines() {
     auto& data = *LogisticsData::instance;
     auto& state = data.career;
     if (state.phase == Phase::inactive) {
-        if (data.careerRaw.empty()) out.push_back("No company yet.");
+        if (data.careerRaw.empty()) {
+            out.push_back("No company yet.");
+            out.push_back(previewOrder() == Order::random ? "Order: random. Any mission you have not won can be offered, in any stage."
+                                                          : "Order: campaign. The missions are offered in the campaign's own sequence.");
+        }
         else {
             out.push_back("This save holds career data this build cannot read;");
             out.push_back("it is kept unchanged and no new company can start over it.");
@@ -71,6 +87,9 @@ inline std::vector<std::string> previewLines() {
     if (!previewNotice().empty()) out.push_back(previewNotice());
     return out;
 }
+// The second and third buttons: "" = hidden. ORDER picks the contract order before the company starts; CANCEL drops a frozen contract.
+inline const char* previewOrderLabel() { return !previewOrderSelectable() ? "" : previewOrder() == Order::random ? "ORDER: RANDOM" : "ORDER: CAMPAIGN"; }
+inline const char* previewCancelLabel() { return LogisticsData::instance && LogisticsData::instance->career.phase == Phase::ready ? "CANCEL" : ""; }
 // The one action button: "" = hidden. previewPrimary() performs it and says whether the mission should launch.
 inline const char* previewPrimaryLabel() {
     if (!LogisticsData::instance) return "";
@@ -92,8 +111,8 @@ inline Action previewPrimary(const mc2::rules::GameRules& rules) {
     switch (state.phase) {
     case Phase::inactive:
         if (!data.careerRaw.empty()) break;
-        notice = data.startCareer("Ember Quay Company", rules);
-        if (notice.empty()) notice = "Company started on the Carver V campaign.";
+        notice = data.startCareer("Ember Quay Company", rules, previewOrder());
+        if (notice.empty()) notice = previewOrder() == Order::random ? "Company started: random contracts." : "Company started on the Carver V campaign.";
         break;
     case Phase::board: case Phase::settled: {
         if (!data.careerBoardEntry()) { notice = "No contract can be offered: the company has no pilot who can take a mech."; break; }
@@ -116,5 +135,20 @@ inline Action previewPrimary(const mc2::rules::GameRules& rules) {
     }
     if (data.hubSaveFailed) notice += " The autosave failed: this change is not saved yet.";
     return Action::none;
+}
+// ORDER: flips the order a new company will start with (nothing else changes).
+inline void previewOrderPress() {
+    previewNotice().clear();
+    if (previewOrderSelectable()) previewOrder() = previewOrder() == Order::random ? Order::campaign : Order::random;
+}
+// CANCEL: a frozen contract that cannot be launched (a refusal at LAUNCH) goes back to the board through the adapter, which saves it.
+inline void previewCancelPress() {
+    auto& notice = previewNotice();
+    notice.clear();
+    if (!LogisticsData::instance) return;
+    auto& data = *LogisticsData::instance;
+    notice = data.cancelCareerContract();
+    if (notice.empty()) notice = "Contract dropped.";
+    if (data.hubSaveFailed) notice += " The autosave failed: this change is not saved yet.";
 }
 }

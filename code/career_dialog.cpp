@@ -18,7 +18,7 @@ std::unique_ptr<CareerDialog> CareerDialog::s_instance = nullptr;
 
 namespace {
 constexpr long kMountX = 169, kMountY = 200;   // as the Game Rules dialog's rules column
-constexpr unsigned long kPrimary = 90, kBack = 93;
+constexpr unsigned long kPrimary = 90, kCancel = 91, kOrder = 92, kBack = 93;
 constexpr int kLines = 8;
 std::string lineKey( int i ) { return "game.mcl_career.text.line" + std::to_string( i ); }
 }  // namespace
@@ -58,12 +58,20 @@ void CareerDialog::begin()
 
 void CareerDialog::refresh()
 {
+	mc2::career::previewEnter();   // the depleted-roster recovery runs before the offers decide whether PICK is shown
 	const auto lines = mc2::career::previewLines();
 	for ( int i = 0; i < kLines; ++i ) setDefsElementText( lineKey( i ), i < static_cast<int>( lines.size() ) ? lines[i].c_str() : "" );
 	const std::string primary = mc2::career::previewPrimaryLabel();
 	setDefsElementVisible( "game.mcl_career.button.accept", !primary.empty() );
 	setDefsElementDisabled( "game.mcl_career.button.accept", primary.empty() );
 	if ( !primary.empty() ) setDefsElementText( "game.mcl_career.button.accept", primary.c_str() );
+	const std::string cancel = mc2::career::previewCancelLabel();
+	setDefsElementVisible( "game.mcl_career.button.cancel", !cancel.empty() );
+	setDefsElementDisabled( "game.mcl_career.button.cancel", cancel.empty() );
+	const std::string order = mc2::career::previewOrderLabel();
+	setDefsElementVisible( "game.mcl_career.button.order", !order.empty() );
+	setDefsElementDisabled( "game.mcl_career.button.order", order.empty() );
+	if ( !order.empty() ) setDefsElementText( "game.mcl_career.button.order", order.c_str() );
 }
 
 int CareerDialog::handleMessage( unsigned long, unsigned long who )
@@ -73,6 +81,8 @@ int CareerDialog::handleMessage( unsigned long, unsigned long who )
 		if ( mc2::career::previewPrimary( prefs.gameRules ) == mc2::career::Action::launch ) { launchRequested = true; status = YES; bDone = true; }
 		refresh();
 	}
+	else if ( who == kCancel ) { mc2::career::previewCancelPress(); refresh(); }
+	else if ( who == kOrder ) { mc2::career::previewOrderPress(); refresh(); }
 	else if ( who == kBack || who == NO ) { status = NO; bDone = true; }
 	return 0;
 }

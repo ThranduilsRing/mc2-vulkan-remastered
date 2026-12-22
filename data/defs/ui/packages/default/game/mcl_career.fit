@@ -215,6 +215,60 @@ GuiButton {
 }
 
 GuiButton {
+    key = "game.mcl_career.button.cancel"
+    pageKey = "game.mcl_career"
+    role = "button"
+    layer = "control"
+    rect = "280,524,145,40"
+    controlRect = "280,524,145,40"
+    hitRect = "280,524,145,40"
+    textRect = "280,524,145,40"
+    visibleText = "CANCEL"
+    legacyId = 91
+    font = "Agency Regular"
+    fontSize = 16
+    textAlign = "center"
+    textAnchor = "center"
+    wrapText = false
+    normalTextColorArgb = "0xffc66600"
+    colorArgb = "0xffc66600"
+    pressedTextColorArgb = "0xffffffff"
+    highlightTextColorArgb = "0xffffffff"
+    disabledTextColorArgb = "0xff373737"
+    fillColorArgb = "0xff101c28"
+    borderColorArgb = "0xff005392"
+    legacyAnimateBmp = false
+    legacyAnimateText = false
+}
+
+GuiButton {
+    key = "game.mcl_career.button.order"
+    pageKey = "game.mcl_career"
+    role = "button"
+    layer = "control"
+    rect = "116,574,200,40"
+    controlRect = "116,574,200,40"
+    hitRect = "116,574,200,40"
+    textRect = "116,574,200,40"
+    visibleText = "ORDER: CAMPAIGN"
+    legacyId = 92
+    font = "Agency Regular"
+    fontSize = 16
+    textAlign = "center"
+    textAnchor = "center"
+    wrapText = false
+    normalTextColorArgb = "0xffc66600"
+    colorArgb = "0xffc66600"
+    pressedTextColorArgb = "0xffffffff"
+    highlightTextColorArgb = "0xffffffff"
+    disabledTextColorArgb = "0xff373737"
+    fillColorArgb = "0xff101c28"
+    borderColorArgb = "0xff005392"
+    legacyAnimateBmp = false
+    legacyAnimateText = false
+}
+
+GuiButton {
     key = "game.mcl_career.button.back"
     pageKey = "game.mcl_career"
     role = "button"

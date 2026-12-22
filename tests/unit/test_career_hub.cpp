@@ -74,7 +74,7 @@ TEST_CASE("Career hub (astra r3 HIGH): a loaded career between missions returns 
     REQUIRE(load != std::string::npos);
     const std::string hubBranch = menu.substr(load, menu.find("status = RESTART;", load) - load);
     CHECK(hubBranch.find("setDrawBackground( true );") != std::string::npos);   // the career window draws only on the background menu
-    CHECK(hubBranch.find("mc2::career::previewOpen = true;") != std::string::npos);
+    CHECK(menu.substr(load, 80).find("&& openCareerHub()") != std::string::npos);   // the dialog is built and opened before the window counts as open
     const auto boot = menu.find("boot-load-save: loaded {}");
     REQUIRE(boot != std::string::npos);
     CHECK(menu.find("mc2::career::loadReachesHub()", boot) - boot < 200);        // the boot-load hook routes the same way
@@ -148,4 +148,35 @@ TEST_CASE("Career r6: every adapter hub transaction saves itself; the window onl
     const std::string hub = body(readSource("/code/career_preview.h"), "inline Action previewPrimary(");
     CHECK(hub.find("data.hubSaveFailed") != std::string::npos);
     CHECK(hub.find("autosaveCareerHub") == std::string::npos);                  // the window never saves on its own: the real flows are the scenario rows
+}
+
+TEST_CASE("Career hub (astra r8 HIGH): both load paths build and open the dialog; the window is never open without an instance") {
+    const std::string menu = readSource("/code/mainmenu.cpp");
+    const auto fn = menu.find("static bool openCareerHub()");
+    REQUIRE(fn != std::string::npos);
+    const std::string open = menu.substr(fn, menu.find("// New Campaign", fn) - fn);
+    CHECK(open.find("CareerDialog::init()") != std::string::npos);
+    CHECK(open.find("CareerDialog::instance()->begin()") != std::string::npos);
+    CHECK(open.find("previewOpen") == std::string::npos);   // only begin() opens it, after init succeeded
+    std::size_t at = 0, sites = 0;
+    while ((at = menu.find("mc2::career::loadReachesHub() && openCareerHub()", at)) != std::string::npos) { ++sites; ++at; }
+    CHECK(sites == 2);                                       // the boot-load hook and the load dialog
+    CHECK(menu.find("mc2::career::previewOpen = true;") == std::string::npos);   // no other way to open it without the dialog
+}
+
+TEST_CASE("Career hub (astra r8 HIGH): the dialog runs board entry before the offers, and wires CANCEL and ORDER to the adapter") {
+    const std::string dialog = readSource("/code/career_dialog.cpp");
+    const auto refresh = dialog.find("void CareerDialog::refresh()");
+    REQUIRE(refresh != std::string::npos);
+    const auto enter = dialog.find("previewEnter()", refresh);
+    const auto lines = dialog.find("previewLines()", refresh);
+    REQUIRE(enter != std::string::npos);
+    CHECK(enter < lines);
+    CHECK(dialog.find("previewCancelPress()") != std::string::npos);
+    CHECK(dialog.find("previewOrderPress()") != std::string::npos);
+    const std::string page = readSource("/data/defs/ui/packages/default/game/mcl_career.fit");
+    CHECK(page.find("game.mcl_career.button.cancel") != std::string::npos);
+    CHECK(page.find("legacyId = 91") != std::string::npos);
+    CHECK(page.find("game.mcl_career.button.order") != std::string::npos);
+    CHECK(page.find("legacyId = 92") != std::string::npos);
 }
