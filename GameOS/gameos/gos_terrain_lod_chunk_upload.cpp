@@ -5,6 +5,7 @@
 #include "mc2fmt.h"
 #include "Gates/render_options.h"
 #include "terrain_field_store.h"
+#include "Gates/own/MC2_WATER_SHORE_MODE.h"
 
 // ---------------------------------------------------------------------------
 // Full heightfield upload — called once at map load.

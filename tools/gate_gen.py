@@ -6,15 +6,19 @@ parser: tools/gate_dump compiles the rows and prints them as Gates/gate_table.js
 that JSON this tool derives, and checks:
 
   Gates/gate_index.gen.h                  sorted {name, kind, rule, tokens}: what gate::get<"MC2_X">() resolves at
-                                          compile time (a row missing from it fails the normal build)
+                                          compile time
+  Gates/own/<NAME>.h                      the same line for one newer gate, included by its readers, so adding a gate does
+                                          not recompile every file that reads some gate
   RenderCore/RendererFeatureRegistry.h    the kFeatureTable / kAuxEnvVars rows (the RendererFeature enum stays
                                           hand-ordered)
   docs/flags.auto.yaml                    one entry per gate (v3)
 
 MODES
 -----
-  --sync-verified   after a migration: mark each row `verified` iff a gate::get<> reader exists, rebuild
-                    tools/gate_dump, rewrite Gates/gate_table.json, then everything --write derives
+  --sync-verified   after adding or changing a row: mark each row `verified` iff a gate::get<> reader exists, rebuild
+                    tools/gate_dump, rewrite Gates/gate_table.json, write a new gate's own header and include it in
+                    its readers, then everything --write derives. --new-in-index lists new gates in the shared index
+                    instead (for a merge)
   --write           regenerate the derived files from Gates/gate_table.json (after editing a row: run
                     --sync-verified, which also refreshes the JSON from the compiler)
   --check           hermetic checks: JSON sorted/unique, derived files current, every seed gate still a row,
@@ -46,6 +50,7 @@ def main(argv=None):
     ap.add_argument("--sync-verified", action="store_true",
                     help="mark rows verified iff a gate::get<> reader exists, rebuild gate_dump, rewrite the JSON "
                          "and the derived files")
+    ap.add_argument("--new-in-index", action="store_true", help="with --sync-verified: no own header for new rows")
     ap.add_argument("--rebuild", action="store_true", help="with --check: rebuild tools/gate_dump and diff its JSON")
     args = ap.parse_args(argv)
     if not (args.write or args.check or args.sync_verified):
@@ -53,7 +58,7 @@ def main(argv=None):
         return 2
     import gate_table_gen as tg  # noqa: E402
     if args.sync_verified:
-        return tg.sync_verified(args.root)
+        return tg.sync_verified(args.root, args.new_in_index)
     if args.write:
         return tg.write_index(args.root)
     fails = tg.check(args.root, args.rebuild)

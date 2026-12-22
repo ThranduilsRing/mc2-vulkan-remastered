@@ -35,6 +35,7 @@
 
 // Verbatim production blocks; template instances isolate their first-use static caches.
 #include "../../code/called_shot_floor.h"
+#include "Gates/own/MC2_WATER_SHORE_MODE.h"
 enum MechBodyLocationType : int { MECH_BODY_LOCATION_ANY = -1, MECH_BODY_LOCATION_HEAD, MECH_BODY_LOCATION_CTORSO, MECH_BODY_LOCATION_LTORSO,
     MECH_BODY_LOCATION_RTORSO, MECH_BODY_LOCATION_LARM, MECH_BODY_LOCATION_RARM, MECH_BODY_LOCATION_LLEG, MECH_BODY_LOCATION_RLEG };
 // The slice runs from the modifier floor block through the aimed-chance floor block (up to the Sharpshooter bonus): modifiers and final chance.
@@ -455,7 +456,6 @@ TEST_CASE("Retired gates cannot be re-enabled") {
 TEST_CASE("table is sorted, unique and every name round-trips through lookupName") {
     const gate::Row* rows = gate::tableData();
     const std::size_t n = gate::tableSize();
-    REQUIRE(n == gate::detail::kGateCount);
     REQUIRE(n > 0);
     for (std::size_t i = 0; i < n; ++i) {
         if (i > 0) CHECK((rows[i - 1].name < rows[i].name));
@@ -463,12 +463,44 @@ TEST_CASE("table is sorted, unique and every name round-trips through lookupName
         REQUIRE(info.has_value());
         CHECK(info->index == i);
         CHECK(info->kind == rows[i].kind);
-        CHECK(info->kind == gate::detail::kIndex[i].kind);
-        CHECK(info->rule == gate::detail::kIndex[i].rule);
+        CHECK(info->rule == rows[i].rule);
+        CHECK(gate::detail::slotData()[i]->row == &rows[i]);
+    }
+    for (const gate::IndexEntry& e : gate::detail::kIndex) {
+        const auto info = gate::lookupName(e.name);
+        REQUIRE(info.has_value());
+        CHECK(info->kind == e.kind);
+        CHECK(info->rule == e.rule);
     }
     CHECK_FALSE(gate::lookupName("MC2_NOT_A_GATE").has_value());
     CHECK_FALSE(gate::lookupName("").has_value());
     CHECK_FALSE(gate::lookupName("mc2_boot_info").has_value());
+}
+
+// Trigger paths: Gates/own/*.h, Gates/gate.h kOwn/SlotOf.
+TEST_CASE("a gate with its own header is not in the shared index and reads its table row") {
+    static_assert(gate::detail::indexOf("MC2_WATER_SHORE_MODE") == gate::detail::kNpos);
+    static_assert(gate::detail::kEntry<"MC2_WATER_SHORE_MODE">.kind == Kind::Enum);
+    CHECK(gate::detail::slotOf<"MC2_WATER_SHORE_MODE">().row == &gate::tableData()[gate::lookupName("MC2_WATER_SHORE_MODE")->index]);
+    EnvVar env("MC2_WATER_SHORE_MODE");
+    env.set("2");
+    gate::invalidate("MC2_WATER_SHORE_MODE");
+    CHECK(gate::is<"MC2_WATER_SHORE_MODE", "2">());
+    env.set(nullptr);
+    gate::invalidate("MC2_WATER_SHORE_MODE");
+}
+
+// Trigger paths: Gates/gate_table_dsl.h sortedByName, .gitattributes merge=union.
+TEST_CASE("rows written out of order are sorted, and a name written twice is still refused") {
+    using namespace gate::rows;
+    constexpr gate::Row rows[] = {G("MC2_C", Bool, true, "t", "", "c"), G("MC2_A", Int, 7, "t", "", "a"), G("MC2_B", Bool, true, "t", "", "b")};
+    constexpr auto sorted = sortedByName<3>(rows);
+    static_assert(nameIsSortedUnique(sorted.data(), 3));
+    CHECK(sorted[0].name == "MC2_A");
+    CHECK(sorted[0].defInt == 7);
+    CHECK(sorted[2].name == "MC2_C");
+    constexpr gate::Row twice[] = {rows[0], rows[1], rows[0]};
+    static_assert(!nameIsSortedUnique(sortedByName<3>(twice).data(), 3));
 }
 
 TEST_CASE("the gate module's own rows exist") {
@@ -648,8 +680,8 @@ TEST_CASE("dumpConfig warns about an unregistered MC2_ variable and a bad value"
 }
 
 TEST_CASE("a bad value on a verified row counts toward strict, with no verified=0 marker") {
-    constexpr std::size_t idx = gate::detail::indexOf("MC2_LIGHT_GRID_DIM");
-    REQUIRE(gate::tableData()[idx].verified);
+    gate::detail::Slot& slot = gate::detail::slotOf<"MC2_LIGHT_GRID_DIM">();
+    REQUIRE(slot.row->verified);
     EnvVar env("MC2_LIGHT_GRID_DIM");
     env.set("abc");
     gate::DumpSummary sum;
@@ -671,19 +703,19 @@ TEST_CASE("an Enum row's default must be one of its tokens") {
 }
 
 TEST_CASE("a reread row is parsed on every read, never cached") {
-    constexpr std::size_t idx = gate::detail::indexOf("MC2_GLTF_AXIS");
-    REQUIRE(gate::tableData()[idx].reread);
+    gate::detail::Slot& slot = gate::detail::slotOf<"MC2_GLTF_AXIS">();
+    REQUIRE(slot.row->reread);
     EnvVar env("MC2_GLTF_AXIS");
     env.set("3");
     CHECK(gate::get<"MC2_GLTF_AXIS">() == 3);
     env.set("5");   // no invalidate
     CHECK(gate::get<"MC2_GLTF_AXIS">() == 5);
-    CHECK((gate::detail::g_slot[idx].load() & gate::detail::kResolvedBit) == 0);
+    CHECK((slot.value.load() & gate::detail::kResolvedBit) == 0);
 }
 
 TEST_CASE("a cached row keeps its value until invalidate") {
-    constexpr std::size_t idx = gate::detail::indexOf("MC2_LIGHT_GRID_DIM");
-    REQUIRE_FALSE(gate::tableData()[idx].reread);
+    gate::detail::Slot& slot = gate::detail::slotOf<"MC2_LIGHT_GRID_DIM">();
+    REQUIRE_FALSE(slot.row->reread);
     EnvVar env("MC2_LIGHT_GRID_DIM");
     gate::invalidate("MC2_LIGHT_GRID_DIM");
     env.set("32");
@@ -697,13 +729,13 @@ TEST_CASE("a cached row keeps its value until invalidate") {
 }
 
 TEST_CASE("invalidateAll keeps pre-main values and the dump flags the ones that went stale") {
-    constexpr std::size_t idx = gate::detail::indexOf("MC2_BOOT_INFO");
+    gate::detail::Slot& slot = gate::detail::slotOf<"MC2_BOOT_INFO">();
     EnvVar env("MC2_BOOT_INFO");
     env.set("7");
     // A slot resolved before main() carries the pre-main bit.
-    gate::detail::g_slot[idx].store(gate::detail::kResolvedBit | gate::detail::kPreMainBit | 7u);
+    slot.value.store(gate::detail::kResolvedBit | gate::detail::kPreMainBit | 7u);
     gate::invalidateAll();
-    CHECK_FALSE((gate::detail::g_slot[idx].load() & gate::detail::kResolvedBit) != 0);
+    CHECK_FALSE((slot.value.load() & gate::detail::kResolvedBit) != 0);
     env.set("9");  // the launcher applied a different value after static init
     gate::DumpSummary sum;
     const std::string out = capture({}, &sum);
@@ -714,14 +746,14 @@ TEST_CASE("invalidateAll keeps pre-main values and the dump flags the ones that 
 }
 
 TEST_CASE("a VK gate read before main is reported even when its value did not change") {
-    constexpr std::size_t vk = gate::detail::indexOf("MC2_VK_FORCE_FAIL");
-    constexpr std::size_t other = gate::detail::indexOf("MC2_BOOT_INFO");
+    gate::detail::Slot& vk = gate::detail::slotOf<"MC2_VK_FORCE_FAIL">();
+    gate::detail::Slot& other = gate::detail::slotOf<"MC2_BOOT_INFO">();
     EnvVar vkEnv("MC2_VK_FORCE_FAIL");
     EnvVar otherEnv("MC2_BOOT_INFO");
     vkEnv.set(nullptr);
     otherEnv.set("5");
-    gate::detail::g_slot[vk].store(gate::detail::kResolvedBit | gate::detail::kPreMainBit);  // Bool off, unset env
-    gate::detail::g_slot[other].store(gate::detail::kResolvedBit | gate::detail::kPreMainBit | 5u);
+    vk.value.store(gate::detail::kResolvedBit | gate::detail::kPreMainBit);  // Bool off, unset env
+    other.value.store(gate::detail::kResolvedBit | gate::detail::kPreMainBit | 5u);
     gate::invalidateAll();
     const std::string out = capture({});
     CHECK(hasLine(out, "[CONFIG v1] warn=premain_read name=MC2_VK_FORCE_FAIL premain_value=0"));

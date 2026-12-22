@@ -62,9 +62,14 @@ struct Row {
 
 inline constexpr std::size_t kMaxDocLen = 160;
 
-// The compiled table, defined in gate_table.cpp (sorted by name, the same order as the
-// generated index).
+// The compiled table, defined in gate_table.cpp (sorted by name).
 const Row* tableData() noexcept;
 std::size_t tableSize() noexcept;
+
+namespace detail {
+struct Slot;  // gate.h
+// The slot of each table row, in table order. gate_table.cpp.
+Slot* const* slotData() noexcept;
+}  // namespace detail
 
 }  // namespace mc2::gate

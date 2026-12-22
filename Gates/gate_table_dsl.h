@@ -10,6 +10,7 @@
 // the default token of an Enum). A Tri row passes `false` and means "unset".
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <string_view>
 
@@ -134,6 +135,18 @@ constexpr bool ruleImpliesUnsetOn(Rule r) {
     return r == Rule::Lead0Kill || r == Rule::DefOnLead0 || r == Rule::DefOnAtoiNZ;
 }
 constexpr bool ruleTakesDefault(Rule r) { return r == Rule::Std || r == Rule::Lead0Def; }
+
+// Insertion sort: the rows are written in name order but for a few, so this is close to one pass.
+template <std::size_t n>
+constexpr std::array<Row, n> sortedByName(const Row (&rows)[n]) {
+    std::array<Row, n> t{};
+    for (std::size_t i = 0; i < n; ++i) {
+        std::size_t at = i;
+        for (; at > 0 && rows[i].name < t[at - 1].name; --at) t[at] = t[at - 1];
+        t[at] = rows[i];
+    }
+    return t;
+}
 
 constexpr bool nameIsSortedUnique(const Row* t, std::size_t n) {
     for (std::size_t i = 1; i < n; ++i)

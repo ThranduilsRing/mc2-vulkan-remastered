@@ -1,6 +1,7 @@
 #include "session.h"
 #include "sim_code_identity.h"
 #include "Gates/gate_cold.h"
+#include "Gates/gate_row.h"
 #include "../../mclib/vfs.h"
 #include "Platform/Network.hpp"
 #include "Platform/Process.hpp"
@@ -172,9 +173,10 @@ save::Digest simCodeHash() {
         save::Bytes key(name.begin(), name.end()); identity(key);
         // Omit cache bookkeeping; retain the resolved value and classifications
         // used by presence/state/rule-override readers of the same gate.
-        auto value = gate::detail::load(info->index) & ((1ull << 50) - 1); identity(value);
+        gate::detail::Slot& slot = *gate::detail::slotData()[info->index];
+        auto value = gate::detail::load(slot) & ((1ull << 50) - 1); identity(value);
         if (info->kind == gate::Kind::String) {
-            const auto text = gate::detail::strRead(info->index);
+            const auto text = gate::detail::strRead(slot);
             save::Bytes bytes(text.begin(), text.end()); identity(bytes);
         }
     }

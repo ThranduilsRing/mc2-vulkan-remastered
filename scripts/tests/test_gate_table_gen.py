@@ -63,6 +63,81 @@ def test_check_flags_a_stale_index(tmp_path):
     assert any("gate_index.gen.h is stale" in f for f in tg.check(_tree(tmp_path, stale_index=True)))
 
 
+def _own_tree(tmp_path, *new):
+    """A tree whose shared index lists MC2_A and MC2_B and whose table also has the `new` gates."""
+    root = _tree(tmp_path)
+    doc = doc_of(gate("MC2_A"), gate("MC2_B"), *new)
+    (tmp_path / "Gates" / "gate_table.json").write_text(json.dumps(doc), encoding="utf-8")
+    (tmp_path / "code").mkdir()
+    return root
+
+
+def test_a_new_gate_gets_its_own_header_and_leaves_the_shared_index_alone(tmp_path, monkeypatch):
+    monkeypatch.setattr(grg, "write_all", lambda root, doc: [])
+    monkeypatch.setattr(grg, "check_all", lambda root, doc: [])
+    root = _own_tree(tmp_path, gate("MC2_AB", kind="Enum", tokens="x|y", default="x", verified=True))
+    index = tmp_path / "Gates" / "gate_index.gen.h"
+    before, stamp = index.read_bytes(), index.stat().st_mtime_ns
+    reader = tmp_path / "code" / "r.h"
+    reader.write_bytes(b'#ifndef R_H\r\n#define R_H\r\n#include "x.h"\r\n#if W\r\n#include "w.h"\r\n#endif\r\n'
+                       b'int f() { return gate::is<"MC2_AB", "y">(); }\r\n#endif\r\n')
+    tg.give_new_rows_own_headers(root)
+    assert tg.write_index(root) == 0
+    assert (index.read_bytes(), index.stat().st_mtime_ns) == (before, stamp)
+    own = (tmp_path / "Gates" / "own" / "MC2_AB.h").read_text(encoding="utf-8")
+    assert 'kOwn<"MC2_AB"> = {"MC2_AB", Kind::Enum, Rule::Std, "x|y"};' in own
+    assert b'#include "x.h"\r\n#include "Gates/own/MC2_AB.h"\r\n#if W' in reader.read_bytes()
+    assert tg.check(root) == []
+    text = reader.read_bytes()
+    tg.give_new_rows_own_headers(root)   # a second run changes nothing
+    assert reader.read_bytes() == text
+
+
+def test_write_puts_a_gate_without_a_header_in_the_shared_index(tmp_path, monkeypatch):
+    """The merge runs --write: a branch from before Gates/own/ lands with its gate in the index."""
+    monkeypatch.setattr(grg, "write_all", lambda root, doc: [])
+    root = _own_tree(tmp_path, gate("MC2_OLD"), gate("MC2_OWN"))
+    tg._write(root, tg.own_rel("MC2_OWN"), "stale")
+    assert tg.write_index(root) == 0
+    index = (tmp_path / "Gates" / "gate_index.gen.h").read_text(encoding="utf-8")
+    assert '"MC2_OLD"' in index and '"MC2_OWN"' not in index and "kGateCount = 3;" in index
+    assert tg.own_names(root) == {"MC2_OWN"}
+
+
+def test_the_header_of_a_removed_gate_is_flagged_then_deleted(tmp_path, monkeypatch):
+    monkeypatch.setattr(grg, "write_all", lambda root, doc: [])
+    monkeypatch.setattr(grg, "check_all", lambda root, doc: [])
+    root = _own_tree(tmp_path)
+    tg._write(root, tg.own_rel("MC2_GONE"), "x")
+    assert any("MC2_GONE.h: the table has no such gate" in f for f in tg.check(root))
+    tg.write_index(root)
+    assert tg.own_names(root) == set() and tg.check(root) == []
+
+
+def test_two_branches_adding_a_row_at_one_spot_keep_both(tmp_path):
+    """The committed .gitattributes merges the authored row files by keeping both sides' lines."""
+    import subprocess
+    import console_child
+
+    def git(*a):
+        return console_child.run_console(subprocess.run, ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                         check=True, capture_output=True, text=True).stdout
+
+    git("init", "-q", "-b", "main")
+    (tmp_path / ".gitattributes").write_bytes(Path(REPO, ".gitattributes").read_bytes())
+    rows = tmp_path / "Gates" / "gate_rows_0.inc"
+    rows.parent.mkdir()
+    rows.write_text("A\nD\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    for branch, row in (("one", "C\n"), ("two", "B\n")):
+        git("switch", "-qc", branch, "main")
+        rows.write_text("A\n" + row + "D\n", encoding="utf-8")
+        git("commit", "-qam", branch)
+    git("cherry-pick", "one")
+    assert sorted(rows.read_text(encoding="utf-8").split()) == ["A", "B", "C", "D"]
+
+
 def test_check_flags_an_unsorted_table(tmp_path):
     root = _tree(tmp_path)
     p = tmp_path / "Gates" / "gate_table.json"
@@ -279,6 +354,7 @@ def test_sync_verified_updates_fragments_without_changing_wrapper(tmp_path, monk
     monkeypatch.setattr(tg.subprocess, "run", lambda *a, **kw: type("Result", (), {
         "returncode": 0, "stdout": "{}\n"})())
     monkeypatch.setattr(tg, "write_index", lambda root: 0)
+    monkeypatch.setattr(tg, "give_new_rows_own_headers", lambda root: None)
     assert tg.sync_verified(str(tmp_path)) == 0
     assert table.read_bytes() == wrapper
     assert first.read_bytes() == b'G("MC2_A", Bool, false, "code", "", "doc", verified),\r\n'

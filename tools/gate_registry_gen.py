@@ -200,11 +200,13 @@ def generate(root, doc):
 
 
 def write_all(root, doc):
+    """Write the derived files that changed (an unchanged header keeps its mtime, so nothing recompiles). Returns them."""
     header, yaml = generate(root, doc)
-    for rel, text in ((HEADER_REL, header), (YAML_REL, yaml)):
+    changed = [(rel, text) for rel, text in ((HEADER_REL, header), (YAML_REL, yaml)) if not os.path.isfile(os.path.join(root, rel)) or _read(root, rel) != text]
+    for rel, text in changed:
         with open(os.path.join(root, rel.replace("/", os.sep)), "w", encoding="utf-8", newline="") as fh:
             fh.write(text)
-    return [HEADER_REL, YAML_REL]
+    return [rel for rel, _ in changed]
 
 
 def check_all(root, doc):
