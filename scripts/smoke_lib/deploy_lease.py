@@ -363,10 +363,19 @@ def touch_lease(folder: str) -> None:
             _not_ours(folder, reg[key], "refreshed")
 
 
+DEPLOY_LABEL = "deploy_payload"   # what scripts/deploy_payload.py take_folder_lease says it is
+
+
 def held_by_other(folder: str) -> bool:
     """True while a live process other than this one holds the lease (no lock: the registry is replaced atomically)."""
     entry = _read_registry().get(_folder_key(folder))
     return isinstance(entry, dict) and not _ours(entry) and not _is_stale(entry)
+
+
+def held_by_deploy(folder: str) -> bool:
+    """True while a live deploy_payload of another process holds the lease: it replaces files, every other holder plays from them."""
+    entry = _read_registry().get(_folder_key(folder))
+    return held_by_other(folder) and isinstance(entry, dict) and entry.get("intended_test") == DEPLOY_LABEL
 
 
 class LeaseDeadlock(LeaseError):

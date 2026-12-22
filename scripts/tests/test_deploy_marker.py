@@ -35,9 +35,13 @@ def test_unmarked_install_without_a_manifest_is_still_unknowable_not_refused(tmp
 def test_deploy_payload_writes_the_marker_before_any_mutation_and_clears_it_only_after_the_manifest():
     src = (ROOT / "scripts" / "deploy_payload.py").read_text(encoding="utf-8", errors="replace")
     body = src[src.index("\ndef main():"):src.index("\ndef rebuild_command")]
-    w = body.index("write_marker(target")
+    w = body.index("_MARKER_DUE[0] = (target")                       # begin_install_writes() writes it, right before the first write
     assert w < body.index("run_deploy(args") and w < body.index("deploy_shaders_only(") and w < body.index("deploy_from_payload(")
     assert body.index("full_verify = True") < w                     # a marked install is re-verified in full before the new marker replaces the old
+    for part, first_write in (("\ndef _run_deploy", "REUSE_NAME).unlink"), ("\ndef deploy_from_payload", "mkdir("), ("\ndef deploy_shaders_only", "NamedTemporaryFile(")):
+        text = src[src.index(part):]
+        assert text.index("begin_install_writes()") < text.index(first_write), part
+    assert body.index("clear_marker(target)") < body.index("release_folder_lease(target)")   # the next holder of the folder never sees it go
     rd = src[src.index("\ndef run_deploy"):src.index("\ndef fail_status") if "\ndef fail_status" in src else len(src)]
     assert "clear_marker" not in rd                                  # run_deploy (manifest written inside) never clears it itself
     assert body.index("clear_marker(target)") > body.index("run_deploy(args")

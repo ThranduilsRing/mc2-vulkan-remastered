@@ -92,6 +92,7 @@ class _Smoke:
         self.install = tmp_path / "seed" / "install"
         (self.install / "mods" / "m").mkdir(parents=True)
         (self.install / "mc2.exe").write_bytes(b"stub")
+        (self.install / "options.cfg").write_text("ResolutionX = 854", encoding="utf-8")   # a missing one is written by the game itself
         self.ops = tmp_path / "ops"
         self.ops.mkdir()
         monkeypatch.setenv("MC2_OPS_DIR", str(self.ops))
@@ -142,14 +143,14 @@ class _Smoke:
     def folders(self):
         return self.leases.held_by_pid(run_smoke.os.getpid())
 
-    def run(self, *missions, off=None):
+    def run(self, *missions, off=None, instead=None):
         import atexit
         if off is not None:
             (self.ops / "LAUNCH-QUEUE-OFF").write_text(off, encoding="utf-8")
         handlers = []
         self.patch.setattr(atexit, "register", lambda f, *a, **k: handlers.append((f, a, k)))
         self.patch.setattr(sys, "argv", ["run_smoke", "--exe", str(self.install / "mc2.exe"), "--duration", "1",
-                                         *(x for m in missions or ("mc2_01",) for x in ("--mission", m))])
+                                         *(instead or (x for m in missions or ("mc2_01",) for x in ("--mission", m)))])
         try:
             with pytest.raises(SystemExit) as ended:
                 run_smoke.main()
@@ -302,6 +303,36 @@ def test_a_later_mission_that_gets_no_card_ends_as_a_wait_not_as_a_traceback(smo
     smoke.on_queue = busy
     assert smoke.run("mc2_01", "mc2_10") == 4
     assert "last_stage=lease_wait" in capsys.readouterr().err and smoke.nothing_left()
+
+
+def test_an_install_that_a_deploy_holds_is_not_read_before_the_queue(smoke, monkeypatch):
+    """Windows lets nobody replace a file that is being read: the check of a waiting run ended the deploy with its marker left behind."""
+    import types
+    monkeypatch.setattr(run_smoke._install_seal, "take", lambda *a: pytest.fail("read while the deploy writes"))
+    held = types.SimpleNamespace(held_by_deploy=lambda folder: True, held_by_other=lambda folder: True)
+    args = types.SimpleNamespace(exe=str(smoke.install / "mc2.exe"), menu_canary=False, play_campaign=None, menu_shot=False, via_menu=False)
+    assert run_smoke._check_before_queue(args, held) is None
+
+
+def test_no_game_starts_on_an_install_that_cannot_be_stamped(smoke, capsys):
+    smoke.on_queue = lambda: smoke.patch.setattr(run_smoke._install_seal, "take", lambda *a: None)
+    assert smoke.run() == run_smoke.RC_VOID
+    assert not any(line.startswith("game") for line in smoke.log) and smoke.nothing_left()
+    assert "[runner] VOID: the install could not be read" in capsys.readouterr().err and smoke.history()[-1]["outcome"] == "VOID"
+
+
+@pytest.mark.parametrize("written, code", [("mc2.exe", 8), ("data/loose.fit", 8), ("options.cfg", 0), ("prefs.cfg", 0), ("cache/x", 0)])
+def test_a_campaign_run_has_no_verdict_when_the_install_changed(smoke, monkeypatch, written, code):
+    import sweep_campaign
+
+    def play(exe, *rest):
+        (smoke.install / written).parent.mkdir(parents=True, exist_ok=True)
+        (smoke.install / written).write_text("swapped", encoding="utf-8")
+        return 0
+    monkeypatch.setattr(sweep_campaign, "play_campaign", play)
+    (smoke.install / "prefs.cfg").write_text("old", encoding="utf-8")
+    assert smoke.run(instead=["--play-campaign", "x"]) == code
+    assert smoke.nothing_left() and smoke.history()[-1]["outcome"] == ("VOID" if code else "PASS")
 
 
 def test_a_full_disk_is_refused_before_the_line_and_blames_no_branch(smoke, capsys):

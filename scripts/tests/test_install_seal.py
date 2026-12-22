@@ -29,7 +29,8 @@ def test_the_same_install_has_the_same_stamp(install):
 
 
 @pytest.mark.parametrize("rel", ["mc2.exe", ".deployed_manifest.csv", ".deploy-inputs.json", "options.cfg", "data/missions/a.fit", "shaders_vk/b.spv",
-                                 "mods/m/mod.json", "mods/m/data/extra.fit", "mods/m/data/new.fit", "mods/other/new.fit"])
+                                 "mods/m/mod.json", "mods/m/data/extra.fit", "mods/m/data/new.fit", "mods/other/new.fit", "prefs.cfg", "system.cfg", "art.fst",
+                                 "data/loose.fit", "data/art/new.tga", "data/textures/new.tga"])
 def test_a_changed_or_new_file_is_noticed_and_named(install, rel):
     before = install_seal.take(install)
     (install / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -54,7 +55,8 @@ def test_a_rewritten_file_of_the_same_size_is_noticed_by_its_time(install):
 
 
 @pytest.mark.parametrize("rel", ["cache/x", "debug_state/x", "crashes/x", "savegame/x", "logs/x", "mods/.modindex-cache", "mods/m/.modindex-cache",
-                                 "mods/.campaign-auto.json", "mods/m/savegame/x", "mods/m/cache/x", "ring_trace.log", ".preflight_cache.json"])
+                                 "mods/.campaign-auto.json", "mods/m/savegame/x", "mods/m/cache/x", "ring_trace.log", ".preflight_cache.json",
+                                 "data/textures/a.txm", "data/textures/a.lst", "data/tgl/a/b.cookstamp", "imgui.ini", "launcher_env.json"])
 def test_what_a_run_writes_is_left_out(install, rel):
     before = install_seal.take(install)
     (install / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -67,6 +69,25 @@ def test_a_mod_folder_named_cache_deeper_down_still_counts(install):
     (install / "mods/m/data/cache").mkdir()
     (install / "mods/m/data/cache/x.fit").write_text("x", encoding="utf-8")
     assert not install_seal.same(before, install_seal.take(install))
+
+
+def test_a_cooked_file_that_the_deploy_listed_still_counts(install):
+    with open(install / ".deployed_manifest.csv", "a", encoding="utf-8") as f:
+        f.write("data/textures/a.txm,x,00,abcdef0\n")
+    before = install_seal.take(install)
+    (install / "data/textures").mkdir()
+    (install / "data/textures/a.txm").write_text("x", encoding="utf-8")
+    assert install_seal.changes(before, install_seal.take(install)) == ["data/textures/a.txm"]
+
+
+def test_the_settings_a_run_writes_itself_are_not_a_foreign_change(install):
+    before = install_seal.take(install)
+    (install / "prefs.cfg").write_text("the game writes a missing one", encoding="utf-8")
+    assert install_seal.foreign_changes(before, install_seal.take(install)) == []
+    (install / "options.cfg").write_text("saved on the options page", encoding="utf-8")
+    after = install_seal.take(install)
+    assert install_seal.foreign_changes(before, after) == ["options.cfg"] and install_seal.foreign_changes(before, after, menus=True) == []
+    assert install_seal.foreign_changes(before, None, menus=True) == ["the stamp could not be taken"]
 
 
 def test_a_deploy_in_progress_changes_the_stamp(install):

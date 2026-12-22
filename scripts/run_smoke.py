@@ -1019,8 +1019,12 @@ def _check_before_queue(args, deploy_lease) -> dict | None:
     """Check the install before joining the line, with no lock and no card held -> the stamp the checks hold for.
 
     None = the checks prove nothing and run again under the card, as they did before the launch queue: a deploy was running, or a check refused an
-    install that another process holds or changed meanwhile. A refusal of an install nobody touched ends the run here (SystemExit)."""
+    install that another process holds or changed meanwhile. A refusal of an install nobody touched ends the run here (SystemExit).
+    A folder that a deploy holds is not read at all: Windows lets nobody replace a file that is being read. (Another run holding it only reads it.)"""
     install, exe_name = Path(args.exe).resolve().parent, Path(args.exe).name
+    if deploy_lease is not None and deploy_lease.held_by_deploy(str(install)):
+        print("[launch-queue] a deploy holds the install; it is checked under the card", file=sys.stderr, flush=True)
+        return None
     before = _install_seal.take(install, exe_name)
     if before is None or before["marker"] is not None:
         print("[launch-queue] a deploy is running or the install cannot be read; it is checked under the card", file=sys.stderr, flush=True)
@@ -1590,8 +1594,25 @@ def main():
         _checked = None
     elif _checked is not None:
         print("[launch-queue] the install is the one that was checked; starting", file=sys.stderr, flush=True)
+
+    def _end_void(why: str) -> None:
+        """End a run that has no mission loop, or no game yet, without a verdict."""
+        if _launch:
+            _launch.end("VOID", why)
+        print(f"[runner] VOID: {why}; this run has no verdict, run it again", file=sys.stderr, flush=True)
+        sys.exit(RC_VOID)
+
+    _menus = bool(args.menu_canary or args.with_menu_canary or args.play_campaign or args.menu_shot or args.via_menu)
+
+    def _changed_since_start() -> str:
+        """'' while the install is the one this run started on, else what differs. Taken under the folder lock."""
+        if _seal is None:      # the queue is off
+            return ""
+        _now = _install_seal.take(Path(args.exe).resolve().parent, Path(args.exe).name)
+        return _install_seal.describe(_install_seal.foreign_changes(_seal, _now, menus=_menus))
+
     if _queue_on and _seal is None:
-        print("[launch-queue] WARN: the install could not be stamped; a change during this run will not be noticed", file=sys.stderr, flush=True)
+        _end_void(f"the install could not be read in {_install_seal.TRIES} tries, so a change during the run would go unseen")
     if _checked is None:
         _report_asset_parity(args)
 
@@ -1712,6 +1733,9 @@ def main():
 
     def _leave(rc: int) -> None:
         """End a run that has no mission loop."""
+        _changed = _changed_since_start()
+        if _changed:
+            _end_void(f"the install changed during the run ({_changed})")
         if _launch:
             _launch.end("FAIL" if rc else "PASS", f"exit {rc}" if rc else "")
         sys.exit(rc)
@@ -1906,13 +1930,6 @@ def main():
 
     _cold_grace = cold_cache_extra_grace(args.exe)
     _void = ""            # why this run has no verdict: the install changed under it
-
-    def _changed_since_start() -> str:
-        """'' while the install is the one this run started on, else what differs. Taken under the folder lock."""
-        if _seal is None:
-            return ""
-        _now = _install_seal.take(Path(args.exe).resolve().parent, Path(args.exe).name)
-        return "" if _install_seal.same(_seal, _now) else _install_seal.describe(_install_seal.changes(_seal, _now))
 
     for mission_index, e in enumerate(selected):
         if mission_index and not args.headless:

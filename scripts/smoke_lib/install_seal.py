@@ -6,8 +6,9 @@ lease. run_smoke now stamps the install, checks it, waits for the card, and stam
 checks still hold, a different one means they run again under the card, as before. A third stamp after the game shows a change DURING the run
 (outcome VOID: the verdict belongs to no install).
 
-THE STAMP: sha256 of the exe, the deploy manifest, the deploy inputs and options.cfg; size and mtime of every manifest file and of every other
-file under mods/; and the text of the deploy-in-progress marker. It leaves out what a run itself writes (RUN_DIRS, RUN_FILES).
+THE STAMP: sha256 of the exe, the deploy manifest, the deploy inputs and options.cfg; size and mtime of every manifest file, of every other file
+under data/ and mods/, and of prefs.cfg, system.cfg and the *.fst archives; and the text of the deploy-in-progress marker. It leaves out what a
+run itself writes (RUN_DIRS, RUN_FILES, COOKED).
 It never says "same" by accident: a missing file is recorded as missing, and take() returns None when the stamp itself failed, which equals
 nothing (see same()).
 Sizes and times come from the directory listings (0.1-0.3 s; one os.stat per file takes 2-6 s on a full PC). A listing does not show a write
@@ -29,6 +30,8 @@ MARKER = ".deploy_in_progress"            # scripts/deploy_coherence_gate.py MAR
 HASHED = (MANIFEST, ".deploy-inputs.json", "options.cfg")
 RUN_DIRS = frozenset({"cache", "debug_state", "crashes", "savegame", "logs"})
 RUN_FILES = frozenset({".modindex-cache", ".campaign-auto.json"})   # the game rebuilds the first, the front end writes the second
+COOKED = (("data/textures/", (".txm", ".lst")), ("data/tgl/", (".cookstamp",)))   # the game cooks these; one the deploy listed still counts
+SETTINGS = ("options.cfg", "prefs.cfg")   # the game writes a missing one at its start, and its options page saves both
 TRIES = 3                                 # a virus scanner or an indexer can hold a file for a moment
 DISK_FLOOR = 2 * 2**30                   # the floor deploy_payload uses; a run writes logs, a save and at worst a crash dump
 
@@ -48,6 +51,13 @@ def _written_by_a_run(rel: str) -> bool:
     """`rel` is lower case. The run folders count at the top of the install and at the top of one mod."""
     parts = rel.split("/")
     return parts[-1] in RUN_FILES or parts[0] in RUN_DIRS or (parts[0] == "mods" and len(parts) > 3 and parts[2] in RUN_DIRS)
+
+
+def _is_content(rel: str) -> bool:
+    """A file the game reads although the deploy manifest does not list it. `rel` is lower case."""
+    if "/" not in rel:
+        return rel in ("prefs.cfg", "system.cfg") or rel.endswith(".fst")
+    return rel.startswith(("data/", "mods/")) and not any(rel.startswith(top) and rel.endswith(kinds) for top, kinds in COOKED)
 
 
 def _manifest_files(root: str) -> List[str]:
@@ -91,8 +101,8 @@ def _take(root: str, exe_name: str) -> dict:
         marker = None
     hashes = {name: _sha256(os.path.join(root, name)) for name in (exe_name, *HASHED)}
     wanted = _manifest_files(root)
-    found = _listing(root, {rel.split("/", 1)[0] for rel in wanted if "/" in rel} | {"mods"})
-    rels = {rel for rel in (*wanted, *(r for r in found if r.startswith("mods/"))) if not _written_by_a_run(rel)}
+    found = _listing(root, {rel.split("/", 1)[0] for rel in wanted if "/" in rel} | {"data", "mods"})
+    rels = {rel for rel in (*wanted, *(r for r in found if _is_content(r))) if not _written_by_a_run(rel)}
     return {"marker": marker, "hashes": hashes, "files": {rel: found.get(rel, "missing") for rel in rels - {n.lower() for n in hashes}}}
 
 
@@ -121,6 +131,15 @@ def changes(before: Optional[dict], after: Optional[dict]) -> List[str]:
         a, b = before[part], after[part]
         out += sorted(rel for rel in a.keys() | b.keys() if a.get(rel) != b.get(rel))
     return out
+
+
+def foreign_changes(before: Optional[dict], after: Optional[dict], menus: bool = False) -> List[str]:
+    """changes() without what the run did to the SETTINGS itself: the game writes a missing one, and a run through the menus may save them."""
+    out = changes(before, after)
+    if before is None or after is None:
+        return out
+    had = {**before["files"], **before["hashes"]}
+    return [rel for rel in out if rel not in SETTINGS or not (menus or had.get(rel) in (None, "missing"))]
 
 
 def describe(changed: List[str], limit: int = 6) -> str:
