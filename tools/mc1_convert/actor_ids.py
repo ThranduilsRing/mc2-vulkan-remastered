@@ -287,6 +287,7 @@ function mc1InHotSpot(integer Unit, real X, real Y, real Radius) : boolean;
 endfunction;
 
 """
+    out += _CAPTURE_HELPERS
     if with_area:
         out += """\
 function mc1IsWithinArea(integer Unit, position Point, real Radius) : boolean;
@@ -319,6 +320,139 @@ endfunction;
         out += _IS_DEAD.format(first=MIN_MOVER_PART_ID - 1, checks=NL.join(checks))
     return out
 
+
+# Capture counters and the stock VehicleID, over mc1UnitRange. Constants: movers are ids 512..1087, clan 704..895, allied 896+.
+_CAPTURE_HELPERS = """\
+function mc1CapturedOne(integer Id) : boolean;
+
+	code
+
+		// objectSide is 500 + team. MC2 folds the allied team into the player's and a player or allied mover starts on
+		// side 500, so only a clan mover or a non-mover object (building) on side 500 is a capture. A script's
+		// setCaptured flag counts for any unit.
+		if (isCaptured(Id) > 0) then
+			return(TRUE);
+		endif;
+		if (objectSide(Id) == PLAYER_FORCE) then
+			if ((Id < 512) OR (Id > 1087)) then
+				return(TRUE);
+			endif;
+			if ((Id > 703) AND (Id < 896)) then
+				return(TRUE);
+			endif;
+		endif;
+		return(FALSE);
+
+endfunction;
+
+function mc1GoneOne(integer Id) : boolean;
+
+	var
+
+		integer NAlive;
+		integer[9] tallyList;
+
+	code
+
+		// Dead or fled, for a unit that exists: a mover placed with Exists = 0 is not gone before its objectCreate.
+		// Player and allied movers are never capture targets (stock counts only wasEverCapturable units).
+		if (objectExists(Id) == 0) then
+			return(FALSE);
+		endif;
+		if ((Id > 511) AND (Id < 704)) then
+			return(FALSE);
+		endif;
+		if ((Id > 895) AND (Id < 1088)) then
+			return(FALSE);
+		endif;
+		tallyList[OBJECT_STATUS_NORMAL] = 0;
+		tallyList[OBJECT_STATUS_STARTING_UP] = 0;
+		tallyList[OBJECT_STATUS_SHUTTING_DOWN] = 0;
+		tallyList[OBJECT_STATUS_SHUTDOWN] = 0;
+		tallyList[OBJECT_STATUS_NONEXIST] = 0;
+		tallyList[OBJECT_STATUS_INACTIVE] = 0;
+		objectStatusCount(Id, tallyList);
+		NAlive = tallyList[OBJECT_STATUS_NORMAL] + tallyList[OBJECT_STATUS_STARTING_UP] + tallyList[OBJECT_STATUS_SHUTTING_DOWN] + tallyList[OBJECT_STATUS_SHUTDOWN];
+		NAlive = NAlive + tallyList[OBJECT_STATUS_NONEXIST] + tallyList[OBJECT_STATUS_INACTIVE];
+		if (NAlive > 0) then
+			return(FALSE);
+		endif;
+		return(TRUE);
+
+endfunction;
+
+function mc1IsCaptured(integer Unit) : integer;
+
+	var
+
+		integer i;
+		integer N;
+		integer First;
+		integer Size;
+
+	code
+
+		// A captured vehicle leaves its old team's roster, so walk the original member ids, not the force query.
+		mc1UnitRange(Unit, First, Size);
+		N = 0;
+		for i = 0 to (Size - 1) do
+			if (mc1CapturedOne(First + i)) then
+				N = N + 1;
+			endif;
+		endfor;
+		return(N);
+
+endfunction;
+
+function mc1NumCapturedDeadOrFled(integer Unit) : integer;
+
+	var
+
+		integer i;
+		integer N;
+		integer First;
+		integer Size;
+
+	code
+
+		mc1UnitRange(Unit, First, Size);
+		N = 0;
+		for i = 0 to (Size - 1) do
+			if (mc1CapturedOne(First + i)) then
+				N = N + 1;
+			else
+				if (mc1GoneOne(First + i)) then
+					N = N + 1;
+				endif;
+			endif;
+		endfor;
+		return(N);
+
+endfunction;
+
+function mc1UnitVehicleID(integer Unit, integer Member, integer StartAt) : integer;
+
+	var
+
+		integer First;
+		integer Size;
+
+	code
+
+		// Stock VehicleID (miscfunc.abx): Unit is a group id (PLAYER_LANCE0, CLAN_STAR0, ALLIED_LANCE0 + n), else 0.
+		if ((Unit < 1) OR (Unit > 492)) then
+			return(0);
+		endif;
+		mc1UnitRange(Unit, First, Size);
+		First = First + Member;
+		if (StartAt <> 0) then
+			First = First - 1;
+		endif;
+		return(First);
+
+endfunction;
+
+"""
 
 NL = chr(10)
 TAB = chr(9)
