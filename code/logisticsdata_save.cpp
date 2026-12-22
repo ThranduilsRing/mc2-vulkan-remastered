@@ -906,21 +906,7 @@ void	LogisticsData::setMissionCompleted( )
 	}
 	missionInfo->weaponSupply.bought.clear(); // a completed mission replenishes the purchase allowance
 	// Salvaged vehicles go to the vehicle bay inventory when PurchaseVehicles is on, else to the vehicle stockpile.
-	for (int i = 0; i < ObjectManager->numVehicles; ++i) {
-		auto* vehicle = ObjectManager->getVehicle(i);
-		if (!mc2::rules::salvageVehicleEligible(
-			mc2::mods::selected(rules().mods, "@salvage-all"), mc2::mods::selected(rules().mods, "@salvage-vehicles"),
-			vehicle->isEnemy(Team::home), vehicle->getMoveType() == MOVETYPE_AIR, vehicle->isDisabled(), vehicle->isDestroyed())) continue;
-		for (auto& variant : variants) {
-			if (variant->getChassis()->isVehicle() && variant->getChassis()->fitID == vehicle->getTypeHandle()) {
-				if (mc2::rules::salvagedVehicleDeployable(rules().purchaseVehicles))
-					addMechToInventory(variant.get(), static_cast<LogisticsPilot*>(nullptr), 0);
-				else
-					stockVehicle(variant.get());
-				break;
-			}
-		}
-	}
+	// Recovery requires an explicit tick in updateSalvage; settlement never selects wrecks.
 	// Recover surviving pilots and their vehicles for the next mission.
 	Team* pTeam = Team::home;
 

@@ -157,7 +157,7 @@ TEST_CASE("campaign supply: stripping a salvaged mech returns its weapons to the
     LogisticsData::instance = nullptr;
 }
 
-TEST_CASE("vehicle salvage: a completed mission hands enemy wrecks to the bay only under both toggles") {
+TEST_CASE("vehicle salvage: a completed mission never receives unticked wrecks") {
     LogisticsData data; LogisticsData::instance = &data;
     MissionInfo mission; data.missionInfo = &mission;
     ObjectManagerType manager; ObjectManager = &manager;
@@ -182,13 +182,13 @@ TEST_CASE("vehicle salvage: a completed mission hands enemy wrecks to the bay on
     data.campaignRules.mods = "@salvage-all,@salvage-vehicles";
     mission.weaponSupply.bought = {{11, 2}};
     data.completeMission();
-    // Each enemy wreck or capture once; own, flying, intact and chassis-less (a mech shares handle 99) vehicles are left.
-    CHECK(data.salvaged == std::vector<long>({21, 22, 21}));
+    // Both toggles expose choices; settlement receives no unticked wrecks.
+    CHECK(data.salvaged.empty());
     data.salvaged.clear();
     data.campaignRules.purchaseVehicles = true;   // vehicle bay live: salvaged vehicles are deployable, not stockpile-only
     data.completeMission();
     CHECK(data.salvaged.empty());
-    CHECK(data.deployable == std::vector<long>({21, 22, 21}));
+    CHECK(data.deployable.empty());
     CHECK(mission.weaponSupply.bought.empty());   // a completed mission replenishes the purchase allowance
     LogisticsData::instance = nullptr;
     ObjectManager = nullptr;
