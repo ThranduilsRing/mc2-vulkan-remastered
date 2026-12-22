@@ -417,6 +417,48 @@ def wait_free(folder: str, wait_s: float) -> None:
         raise FolderBusy(last[0])
 
 
+READER_WAIT_S = float(os.environ.get("MC2_DISK_READER_WAIT_S") or 300)
+
+
+def _merge_game(drive: str) -> str:
+    """'' or who: a merge's game holds the card and its install is on `drive` (the merge's installs stand beside paths.LEAN_SEED_ROOT)."""
+    from . import host_lease, paths
+    if os.path.splitdrive(paths.LEAN_SEED_ROOT)[0].casefold() != drive.casefold():
+        return ""
+    rec = next((r for _, r in host_lease._records() if r and r.get("merge") and host_lease._holder_alive(r)), None)
+    return f"a merge's game has the card ({rec.get('label')}, pid {rec.get('pid')})" if rec else ""
+
+
+@contextlib.contextmanager
+def one_reader(target: str, what: str, wait_s: Optional[float] = None, log=None, sleep=None, clock=None):
+    """Lanes read or copy whole installs from a drive one at a time, and none starts while a merge's game loads from it (12-22: 10 to 21 GB per fresh
+    lane install, three at once beside a merge). An ordinary folder lease of a name that no install has. It refuses nobody: after `wait_s` seconds
+    the caller goes on beside the others. Yields True while it has the drive to itself."""
+    from . import bounded_wait
+    drive = os.path.splitdrive(os.path.abspath(target))[0]
+    folder = f"{drive}/mc2-seed/_one-reader"
+    wait_s = READER_WAIT_S if wait_s is None else wait_s
+    log = log or (lambda msg: print(msg, file=_sys.stderr, flush=True))
+    last = [""]
+
+    def ready() -> str:
+        last[0] = _merge_game(drive)
+        if not last[0]:
+            try:
+                acquire_lease(folder, f"{what} {target}")
+            except (LeaseError, TimeoutError) as exc:
+                last[0] = str(exc)
+        return last[0]
+    alone = bounded_wait.wait_until(ready, f"whole-install read on {drive}", wait_s, log=log, sleep=sleep, clock=clock)
+    if not alone:
+        log(f"[one-reader] {what}: waited {wait_s:.0f} s, reads beside the others now ({last[0]})")
+    try:
+        yield alone
+    finally:
+        if alone:
+            release_lease(folder)
+
+
 class LeaseDeadlock(LeaseError):
     """Inside the gate: the folder's holder is itself queued for a host slot (lock-order inversion, see host_lease LOCK ORDER)."""
 
