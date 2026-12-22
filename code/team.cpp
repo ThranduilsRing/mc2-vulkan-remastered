@@ -281,27 +281,31 @@ void Team::destroyTargets (void) {
 
 bool Team::isTargeting (GameObjectWatchID targetWID, GameObjectWatchID exceptWID) {
 
+	if (!targetWID)
+		return(false);
 	if (exceptWID)
 		for (long i = 0; i < rosterSize; i++) {
 			if (roster[i] == exceptWID)
 				continue;
 			MoverPtr mover = dynamic_cast<MoverPtr>(ObjectManager->getByWatchID(roster[i]));
-			Assert(mover != nullptr, roster[i], " Team.isTargeting: NULL mover ");
+			if (!mover)
+				continue; // A roster entry can outlive its object during removal.
 			MechWarriorPtr pilot = mover->getPilot();
 			if (pilot) {
 				GameObjectPtr target = pilot->getCurrentTarget();
-				if (target && (target->getWatchID() == targetWID))
+				if (target && (target->getWatchID(false) == targetWID))
 					return(true);
 			}
 		}
 	else
 		for (long i = 0; i < rosterSize; i++) {
 			MoverPtr mover = dynamic_cast<MoverPtr>(ObjectManager->getByWatchID(roster[i]));
-			Assert(mover != nullptr, roster[i], " Team.isTargeting: NULL mover ");
+			if (!mover)
+				continue;
 			MechWarriorPtr pilot = mover->getPilot();
 			if (pilot) {
 				GameObjectPtr target = pilot->getCurrentTarget();
-				if (target && (target->getWatchID() == targetWID))
+				if (target && (target->getWatchID(false) == targetWID))
 					return(true);
 			}
 		}

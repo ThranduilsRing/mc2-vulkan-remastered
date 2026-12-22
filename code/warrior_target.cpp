@@ -7,6 +7,7 @@
 #include "sim_trace.h"
 #include "mc2fmt.h"
 #include "Gates/gate.h"
+#include "target_priority_rules.h"
 
 
 
@@ -88,99 +89,49 @@ int32_t TargetPriorityList::calcTarget (MechWarriorPtr pilot, glm::vec3 location
 			case TARGET_PRIORITY_NONE:
 				return(TARGET_PRIORITY_NONE);
 				break;
-			case TARGET_PRIORITY_GAMEOBJECT: {
-				// param 0 = object WID
-				// param 1 = engage radius
-				// param 2 = contact criteria
-				GameObjectPtr obj = nullptr;
-				if (list[i].params[0])
-					obj = ObjectManager->findByPartId(list[i].params[0]);
-				//HACK! For now, we will not target unarmed movers...
-				list[i].params[2] += CONTACT_CRITERIA_ARMED;
-				/*
-				if (!obj) {
-					// select best gameobject that fits params
-					if (list[i].params[2]) {
-						// for now, just returns the closest contact...
-						long contactList[MAX_MOVERS];
-						long numContacts = CurObject->getContacts(contactList, list[i].params[2], CONTACT_SORT_DISTANCE);
-						float smallestDistance = 999999.0;
-						for (long i = 0; i < numContacts; i++) {
-							GameObjectPtr contact = ObjectManager->get(contactList[i]);
-							float dist = pilot->getVehicle()->distanceFrom(contact->getPosition());
-							if (dist < smallestDistance) {
-								obj = contact;
-								smallestDistance = dist;
-							}
-						}
-						}
-					else {
-						Fatal(0, " TargetPriorityList.calcTarget: bad criteria for mover target ");
-					}
-				}
-				*/
-				if (obj) 
-				{
-					if (pilot->getVehicle()->distanceFrom(obj->getPosition()) < list[i].params[1]) 
-					{
-						if (list[i].params[2] && obj->isMover() && (!obj->isMarine() || (obj->getTeam() != Team::home)))
-						{
-							if (pilot->getTeam()->isContact(pilot->getVehicle(), static_cast<MoverPtr>(obj), list[i].params[2]))
-							{
-								action = calcAction(pilot, obj);
-								return(obj->getWatchID());
-							}
-						}
-						else
-							return(obj->getWatchID());
-					}
-				}
-				}
-				break;
+			case TARGET_PRIORITY_GAMEOBJECT:
 			case TARGET_PRIORITY_MOVER: {
-				// param 0 = object WID
-				// param 1 = engage radius
-				// param 2 = contact criteria
-				GameObjectPtr obj = nullptr;
-				if (list[i].params[0])
-					obj = ObjectManager->findByPartId(list[i].params[0]);
-				//HACK! For now, we will not target unarmed movers...
-				list[i].params[2] += CONTACT_CRITERIA_ARMED;
-				if (!obj) {
-					if (list[i].params[2]) {
-						int contactList[MAX_MOVERS];
-						long numContacts = CurObject->getContacts(contactList, list[i].params[2], CONTACT_SORT_DISTANCE);
-						float smallestDistance = 999999.0;
-						for (long i = 0; i < numContacts; i++) {
-							GameObjectPtr contact = ObjectManager->get(contactList[i]);
-							if (!contact->isMarine() || (contact->getTeam() != Team::home))
-							{
-								float dist = pilot->getVehicle()->distanceFrom(contact->getPosition());
-								if (dist < smallestDistance) {
-									obj = contact;
-									smallestDistance = dist;
-								}
+				// Old saves accumulated ARMED on each scan. Clean only contact
+				// criteria on use; BUILDING -1 must survive unchanged.
+				// Explicit ARMED in mod scripts now means prefer armed.
+				static_assert(CONTACT_CRITERIA_ARMED == mc2::target_priority::armedBit);
+				const int criteria = mc2::target_priority::baseCriteria(list[i].params[2]);
+				GameObjectPtr obj = list[i].params[0]
+					? ObjectManager->findByPartId(list[i].params[0]) : nullptr;
+				if (!obj && criteria && list[i].type == TARGET_PRIORITY_MOVER) {
+					for (int pass = 0; pass < 2 && !obj; ++pass) {
+						int contacts[MAX_MOVERS];
+						const int scanCriteria = pass == 0 ? mc2::target_priority::armedCriteria(criteria) : criteria;
+						const long count = CurObject->getContacts(contacts, scanCriteria, CONTACT_SORT_DISTANCE);
+						float nearest = list[i].params[1];
+						for (long c = 0; c < count; ++c) {
+							GameObjectPtr contact = ObjectManager->get(contacts[c]);
+							if (!contact ||
+								(contact->isMarine() && contact->getTeam() == Team::home))
+								continue;
+							const float distance = pilot->getVehicle()->distanceFrom(contact->getPosition());
+							if (distance < nearest) {
+								nearest = distance;
+								obj = contact;
 							}
 						}
-						}
-					else {
-						Fatal(0, " TargetPriorityList.calcTarget: bad criteria for mover target ");
 					}
 				}
-				if (obj && obj->isMover()) {
-					if (pilot->getVehicle()->distanceFrom(obj->getPosition()) < list[i].params[1]) {
-						if (list[i].params[2]) {
-							if (pilot->getTeam()->isContact(pilot->getVehicle(), static_cast<MoverPtr>(obj), list[i].params[2])) {
-								action = calcAction(pilot, obj);
-								return(obj->getWatchID());
-							}
-							}
-						else
-							return(obj->getWatchID());
+				if (obj &&
+					(list[i].type != TARGET_PRIORITY_MOVER || obj->isMover()) &&
+					pilot->getVehicle()->distanceFrom(obj->getPosition()) < list[i].params[1]) {
+					// Preserve GAMEOBJECT's direct return for non-movers and home marines.
+					if (list[i].type == TARGET_PRIORITY_GAMEOBJECT &&
+						(!obj->isMover() || (obj->isMarine() && obj->getTeam() == Team::home)))
+						return obj->getWatchID();
+					if (!criteria || !obj->isMover() ||
+						pilot->getTeam()->isContact(pilot->getVehicle(), static_cast<MoverPtr>(obj), criteria)) {
+						action = calcAction(pilot, obj);
+						return obj->getWatchID();
 					}
-				}
 				}
 				break;
+			}
 			case TARGET_PRIORITY_BUILDING: {
 				// param 0 = object WID
 				// param 1 = engage radius
@@ -225,8 +176,8 @@ int32_t TargetPriorityList::calcTarget (MechWarriorPtr pilot, glm::vec3 location
 				// For now, the current order's target is considered the "current target",
 				// even if the mover is moving while shooting. This can be changed easily,
 				// if we want it to act differently...
-				if (pilot->getCurTacOrder()->code != TACTICAL_ORDER_NONE) {
-					target = ObjectManager->get(pilot->getCurTacOrder()->targetWID);
+				if (pilot->getCurTacOrder()->isCombatOrder()) {
+					target = ObjectManager->getByWatchID(pilot->getCurTacOrder()->targetWID);
 					if (target && target->isDisabled())
 						if (!pilot->getCurTacOrder()->attackParams.obliterate)
 							target = nullptr;
@@ -267,7 +218,7 @@ int32_t TargetPriorityList::calcTarget (MechWarriorPtr pilot, glm::vec3 location
 				GameObjectPtr closestTurret = nullptr;
 				for (int turretIndex = 0; turretIndex < ObjectManager->getNumTurrets(); turretIndex++) {
 					GameObjectPtr turret = static_cast<GameObjectPtr>(ObjectManager->getTurret(turretIndex));
-					if (turret->getTeam() && !turret->getTeam()->isFriendly(pilot->getTeam())/* && turret->isCaptureable(pilot->getTeam()->getId())*/) {
+					if (!turret->isDisabled() && turret->getTeam() && !turret->getTeam()->isFriendly(pilot->getTeam())/* && turret->isCaptureable(pilot->getTeam()->getId())*/) {
 						float distance = pilot->getVehicle()->distanceFrom(turret->getPosition());
 						if (distance < shortestDistance) {
 							shortestDistance = distance;
@@ -281,7 +232,7 @@ int32_t TargetPriorityList::calcTarget (MechWarriorPtr pilot, glm::vec3 location
 						return(closestTurret->getWatchID());
 					}
 				}
-				return(0);
+
 				}
 				break;
 			case TARGET_PRIORITY_TURRET_CONTROL: {
@@ -291,7 +242,7 @@ int32_t TargetPriorityList::calcTarget (MechWarriorPtr pilot, glm::vec3 location
 				GameObjectPtr closestControl = nullptr;
 				for (long i = 0; i < ObjectManager->getNumTurretControls(); i++) {
 					GameObjectPtr turretControl = static_cast<GameObjectPtr>(ObjectManager->getTurretControl(i));
-					if (!turretControl->getTeam()->isFriendly(pilot->getTeam()) && turretControl->isCaptureable(pilot->getTeam()->getId())) {
+					if (turretControl->getTeam() && !turretControl->getTeam()->isFriendly(pilot->getTeam()) && turretControl->isCaptureable(pilot->getTeam()->getId())) {
 						float distance = pilot->getVehicle()->distanceFrom(turretControl->getPosition());
 						if (distance < shortestDistance) {
 							shortestDistance = distance;
@@ -314,7 +265,7 @@ int32_t TargetPriorityList::calcTarget (MechWarriorPtr pilot, glm::vec3 location
 				GameObjectPtr closestControl = nullptr;
 				for (long i = 0; i < ObjectManager->getNumGateControls(); i++) {
 					GameObjectPtr gateControl = static_cast<GameObjectPtr>(ObjectManager->getGateControl(i));
-					if (!gateControl->getTeam()->isFriendly(pilot->getTeam()) && gateControl->isCaptureable(pilot->getTeam()->getId())) {
+					if (gateControl->getTeam() && !gateControl->getTeam()->isFriendly(pilot->getTeam()) && gateControl->isCaptureable(pilot->getTeam()->getId())) {
 						float distance = pilot->getVehicle()->distanceFrom(gateControl->getPosition());
 						if (distance < shortestDistance) {
 							shortestDistance = distance;
