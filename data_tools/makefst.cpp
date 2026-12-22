@@ -25,8 +25,7 @@ namespace {
 
 constexpr auto kIntMax = static_cast<std::uintmax_t>(std::numeric_limits<int>::max());
 
-struct Command
-{
+struct Command {
     fs::path archivePath;
     fs::path sourceDir = ".";
     fs::path listFile;
@@ -35,29 +34,25 @@ struct Command
 };
 
 // One archive member: where it lives under the source directory, and the spelling stored in the archive.
-struct Member
-{
+struct Member {
     fs::path relative;
     std::string label;
 };
 
-fs::path cleanRelative(std::string text)
-{
+fs::path cleanRelative(std::string text) {
     std::ranges::replace(text, '\\', '/');
     return fs::path(text).lexically_normal();
 }
 
 // A member may not be empty, rooted, or climb out of its base directory.
-bool staysInside(const fs::path& candidate)
-{
+bool staysInside(const fs::path& candidate) {
     if (candidate.empty() || candidate.has_root_path())
         return false;
     return *candidate.begin() != "..";
 }
 
 // Response lines keep their own separators as the label: the archive stores and hashes that spelling.
-std::optional<std::vector<Member>> membersFromList(const fs::path& listFile)
-{
+std::optional<std::vector<Member>> membersFromList(const fs::path& listFile) {
     std::ifstream list(listFile);
     std::vector<Member> found;
     std::string text;
@@ -76,8 +71,7 @@ std::optional<std::vector<Member>> membersFromList(const fs::path& listFile)
     return found;
 }
 
-std::optional<std::vector<Member>> membersFromTree(const fs::path& root, const fs::path& archivePath)
-{
+std::optional<std::vector<Member>> membersFromTree(const fs::path& root, const fs::path& archivePath) {
     std::error_code ec;
     const fs::path self = fs::absolute(archivePath, ec).lexically_normal();
     if (ec)
@@ -104,8 +98,7 @@ std::optional<std::vector<Member>> membersFromTree(const fs::path& root, const f
     return found;
 }
 
-std::string lowered(std::string text)
-{
+std::string lowered(std::string text) {
     for (char& ch : text) {
         if (ch >= 'A' && ch <= 'Z')
             ch = static_cast<char>(ch - 'A' + 'a');
@@ -113,8 +106,7 @@ std::string lowered(std::string text)
     return text;
 }
 
-bool buildArchive(const Command& cmd)
-{
+bool buildArchive(const Command& cmd) {
     auto members = cmd.listFile.empty() ? membersFromTree(cmd.sourceDir, cmd.archivePath)
                                         : membersFromList(cmd.listFile);
     if (!members || members->size() > kIntMax)
@@ -152,8 +144,7 @@ bool buildArchive(const Command& cmd)
     return true;
 }
 
-bool writeOut(const fs::path& where, const std::vector<char>& bytes)
-{
+bool writeOut(const fs::path& where, const std::vector<char>& bytes) {
     if (create_path(where.parent_path()) != 0)
         return false;
     std::ofstream sink(where, std::ios::binary);
@@ -165,8 +156,7 @@ bool writeOut(const fs::path& where, const std::vector<char>& bytes)
     return static_cast<bool>(sink);
 }
 
-bool unpackArchive(const Command& cmd)
-{
+bool unpackArchive(const Command& cmd) {
     FastFile in;
     const std::string source = cmd.archivePath.string();
     if (in.open(source.c_str()) != NO_ERR)
@@ -200,8 +190,7 @@ bool unpackArchive(const Command& cmd)
 }
 
 // Returns false when the command line is malformed.
-bool parseCommand(int argc, char** argv, Command& cmd)
-{
+bool parseCommand(int argc, char** argv, Command& cmd) {
     int i = 1;
     while (i < argc) {
         const std::string_view flag = argv[i++];
@@ -230,8 +219,7 @@ bool parseCommand(int argc, char** argv, Command& cmd)
 
 } // namespace
 
-int main(int argc, char** argv)
-{
+int main(int argc, char** argv) {
     Command cmd;
     if (!parseCommand(argc, argv, cmd))
         return -1;
