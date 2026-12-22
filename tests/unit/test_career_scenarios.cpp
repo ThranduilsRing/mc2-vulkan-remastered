@@ -259,6 +259,7 @@ void quitAndLoad(LogisticsData& data) {
 void missionEnd(LogisticsData& data, bool won) {
     data.careerDebrief(won);
     if (won) H::completeMission(data);
+    data.careerDebriefSave();   // logistics.cpp saves after the completion step, the pay and the recovered survivors
 }
 
 // Pick the first offer, freeze it, launch it: phase deployed.
@@ -587,4 +588,34 @@ TEST_CASE("S21 campaign order: a completed career never reoffers the mission it 
     quitAndLoad(data);
     CHECK_FALSE(data.career.completed.empty());
     CHECK_FALSE(has(cr::openingMission.data()));
+}
+
+TEST_CASE("S22 the won debrief is saved after the mission end's pay: quit -> load keeps the objective pay and the completion") {
+    SCENARIO_WORLD();
+    REQUIRE(startCompany(data, cr::Order::random).empty());
+    deployFirstOffer(data);
+    data.careerDebrief(true);
+    H::completeMission(data);
+    data.addCBills(7000);   // the objectives' pay setMissionCompleted adds after the debrief
+    data.careerDebriefSave();
+    REQUIRE(data.career.phase == cr::Phase::debrief);
+    const int cbills = data.getCBills();
+    quitAndLoad(data);
+    CHECK(data.career.phase == cr::Phase::debrief);
+    CHECK(data.getCBills() == cbills);   // the save is the settled mission end, not the instant of the debrief
+    REQUIRE(settleContract(data).empty());
+    CHECK(data.getCBills() >= cbills);
+}
+
+TEST_CASE("S23 a career at debrief is settled with the preview preference off: one predicate for the hub and the mission end") {
+    SCENARIO_WORLD();
+    mc2::options::runtimePreferences().careerPreview = false;
+    data.startNewCampaign(std::string(cr::carverCampaign).c_str());
+    CHECK_FALSE(cr::settleReachable());   // no company: stock campaign flow
+    REQUIRE(startCompany(data, cr::Order::random).empty());
+    deployFirstOffer(data);
+    CHECK(cr::previewEnabled());
+    CHECK(cr::settleReachable());         // logistics.cpp debriefs on this predicate
+    missionEnd(data, false);
+    CHECK(data.career.phase == cr::Phase::debrief);
 }

@@ -290,6 +290,7 @@ public:
 	// GAMEPLAY-18.6 (B3). careerDebrief: Logistics::start(log_RESULTS) calls it for every single-player mission end; a deployed contract
 	// goes to debrief (won only on its own mission). settleCareer pays the contract's own delta into the C-bills once and mirrors them.
 	void				careerDebrief( bool won );
+	void				careerDebriefSave();                        // after the mission end's pay and recovery: saves a career at debrief
 	std::vector<mc2::career::MechDamage> careerMechDamage();          // GAMEPLAY-18.14: player BattleMech damage at mission end
 	std::string			settleCareer();
 	bool				autosaveCareerHub();                      // saves the career after a successful hub transaction (the hub menu cannot Save)

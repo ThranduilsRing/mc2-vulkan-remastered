@@ -235,6 +235,8 @@ void LogisticsData::careerDebrief( bool won )
 	saveHubTransaction();
 }
 
+void LogisticsData::careerDebriefSave() {}
+
 std::string LogisticsData::settleCareer()
 {
 	namespace cr = mc2::career;
