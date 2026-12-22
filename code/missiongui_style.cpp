@@ -1411,6 +1411,13 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 		for (long i = 0; i < pTeam->getRosterSize(); i++)
 		{
 			Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
+			if (mc2::net::active() && pMover->isSelected() && commanderIsHome(pMover->getCommander())) {
+				// Submit after the clicks, even when their queue changes have not arrived yet.
+				TacticalOrder tacOrder;
+				tacOrder.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_WAYPOINTS_DONE);
+				pMover->handleTacticalOrder(tacOrder);
+				continue;
+			}
 			if ( pMover->isSelected() && !pMover->getPilot()->getExecutingTacOrderQueue() && commanderIsHome(pMover->getCommander()) )
 			{
 				if (MPlayer && !MPlayer->isServer()) {
