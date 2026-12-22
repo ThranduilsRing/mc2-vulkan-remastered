@@ -1,7 +1,12 @@
 """run_mp_two_machines.py: the one-page log names the first failure (step, side, exact line) or the equal steps."""
 from __future__ import annotations
 
+import hashlib
+import json
+import os
+import shutil
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -88,13 +93,74 @@ def test_the_log_carries_the_machine_facts_and_one_verdict(failure, last):
 
 def test_the_job_runs_the_lane_driver_as_host_with_the_private_lease_env():
     job = tm.job_spec("192.168.68.81:23460", 9000, 2400, True)
-    assert job["argv"][1:6] == ["{ROOT}/mp-proof/scripts/run_mp_loopback_proof.py", "--install", "{ROOT}", "--role", "host"]
+    assert job["argv"][1:4] == ["{ROOT}/mp-proof/scripts/run_mp_two_machines.py", "--laptop-host", "{ROOT}"]
+    assert job["argv"][4:8] == ["--", "--install", "{ROOT}", "--role"] and job["argv"][8] == "host"
     assert "--wall-clock" in job["argv"] and job["env"]["MC2_HOST_LEASE_PATH"].startswith("C:/mc2farm")
 
 
 def test_the_delta_carries_the_gate_table_and_lazy_imports(tmp_path):
     """Without Gates/gate_table.json the env scrub kept the farm's MC2_* names and the strict engine exited 78 (12-22)."""
-    delta = tm.build_delta(tmp_path)
+    delta = tm.build_delta(tmp_path, tmp_path, dict(replace=[], remove=[]))
     for rel in ("mp-proof/Gates/gate_table.json", "mp-proof/scripts/build_tokens.py", "mp-proof/scripts/smoke_lib/runner.py",
                 "mp-proof/tools/repo_intel/lane_model.py"):
         assert (delta / rel).is_file(), rel
+
+
+def install_with(root, loose: dict, pak: dict):
+    for key, data in loose.items():
+        (root / key).parent.mkdir(parents=True, exist_ok=True)
+        (root / key).write_bytes(data)
+    (root / "paks").mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(root / "paks" / "loose.mc2pak", "w") as archive:
+        for key, data in pak.items():
+            archive.writestr(key, data)
+    return root
+
+
+def test_the_join_checked_set_takes_loose_over_pak_and_only_synced_rows(tmp_path):
+    root = install_with(tmp_path, {"data/tgl/a.ini": b"disk", "data/tgl/x.tga": b"cosmetic", "data/anim_overrides/c.json": b"c"},
+                        {"data/tgl/a.ini": b"pak", "data/tgl/b.glb": b"model", "data/missions/m.fit": b"sent by the host"})
+    found = tm.sim_set(root)
+    assert sorted(found) == ["data/anim_overrides/c.json", "data/tgl/a.ini", "data/tgl/b.glb"]
+    assert found["data/tgl/a.ini"] == hashlib.sha256(b"disk").hexdigest()
+    assert tm.read_member(root, "data/tgl/b.glb") == b"model" and tm.read_member(root, "data/tgl/a.ini") == b"disk"
+
+
+def test_the_plan_sends_differing_and_missing_files_and_removes_laptop_only_ones():
+    """12-22: the laptop's 12-02 data had data/tgl/1024/cook.json (and 9 more) that this PC lacks; the join refused."""
+    pc = {"data/tgl/a.ini": "1", "data/tgl/b.glb": "2", "data/tgl/new.json": "3"}
+    laptop = {"data/tgl/a.ini": "1", "data/tgl/b.glb": "old", "data/tgl/1024/cook.json": "4"}
+    assert tm.sync_plan(pc, laptop) == dict(replace=["data/tgl/b.glb", "data/tgl/new.json"], remove=["data/tgl/1024/cook.json"])
+    assert tm.sync_plan(pc, dict(pc)) == dict(replace=[], remove=[])
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the farm job tree junctions data/ on Windows")
+def test_the_laptop_copy_is_rebuilt_from_hardlinks_and_the_seed_is_untouched(tmp_path):
+    import _winapi
+    seed = install_with(tmp_path / "install", {"data/tgl/a.ini": b"same", "data/tgl/b.glb": b"old", "data/tgl/1024/cook.json": b"stale",
+                                               "data/missions/m.fit": b"mission"}, {})
+    job = tmp_path / "work" / "0123"
+    (job / "mp-proof" / "sim-files" / "data" / "tgl").mkdir(parents=True)
+    _winapi.CreateJunction(str(seed / "data"), str(job / "data"))
+    (job / tm.SYNC_FILE).write_text(json.dumps(dict(replace=["data/tgl/b.glb", "data/tgl/new.json"], remove=["data/tgl/1024/cook.json"])), encoding="utf-8")
+    (job / tm.SYNC_FILES / "data/tgl/b.glb").write_bytes(b"new")
+    (job / tm.SYNC_FILES / "data/tgl/new.json").write_bytes(b"added")
+    lines = tm.apply_sim_sync(job, tmp_path / "work")
+    assert lines == ["sim sync: removed data/tgl/1024/cook.json", "sim sync: replaced data/tgl/b.glb", "sim sync: replaced data/tgl/new.json"]
+    assert not (job / "data").is_junction() and not (job / "data/tgl/1024/cook.json").exists()
+    assert (job / "data/tgl/b.glb").read_bytes() == b"new" and (job / "data/tgl/new.json").read_bytes() == b"added"
+    assert (job / "data/missions/m.fit").read_bytes() == b"mission" and os.stat(job / "data/tgl/a.ini").st_nlink == 2
+    assert (seed / "data/tgl/1024/cook.json").read_bytes() == b"stale" and (seed / "data/tgl/b.glb").read_bytes() == b"old"
+    shutil.rmtree(job)  # what the farm cleanup does: the seed keeps every file
+    assert (seed / "data/tgl/a.ini").read_bytes() == b"same" and (seed / "data/tgl/1024/cook.json").exists()
+
+
+def test_the_sync_refuses_a_tree_outside_the_farm_work_dir_and_unsafe_keys(tmp_path):
+    job = tmp_path / "elsewhere"
+    (job / "mp-proof").mkdir(parents=True)
+    (job / tm.SYNC_FILE).write_text(json.dumps(dict(replace=[], remove=["data/tgl/a.ini"])), encoding="utf-8")
+    with pytest.raises(SystemExit, match="not a farm job tree"):
+        tm.apply_sim_sync(job, tmp_path / "work")
+    for key in ("data/tgl/../../options.cfg", "data/missions/m.fit", "data/tgl//a.ini", "data/tgl/c:x"):
+        assert not tm.safe_sync_key(key), key
+    assert tm.safe_sync_key("data/tgl/1024/cook.json")
