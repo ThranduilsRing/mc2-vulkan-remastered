@@ -86,7 +86,7 @@ def _scratch_paths():
 def scratch_env(env=None) -> dict:
     """Child env whose TEMP/TMP/TMPDIR never point at C: (owner rule: nothing of ours on C:).
 
-    WHY: a lane/dispatch/service parent often carries %TEMP% = C:\\Users\\Joe\\AppData\\Local\\Temp; every cl/link/pytest/codex/node child then
+    WHY: a lane/dispatch/service parent often carries %TEMP% under the user profile; every cl/link/pytest/codex/node child then
     writes its scratch there (C: swung 39 -> 28 GB in 30 min, 2026-12-16). Redirect any C:-rooted (or unset) value to MC2_TMP (default
     smoke_lib/paths.py SCRATCH_ROOT); so does a value that IS an old scratch root (a long-lived parent started before the move). Other values
     off C: are kept. MC2_KEEP_TEMP=1 opts out; an unmakeable scratch dir leaves the env untouched.
@@ -508,3 +508,23 @@ def child_kwargs(*, redirected: bool = False, **extra) -> dict:
     for name, fd in (("stdin", 0), ("stdout", 1), ("stderr", 2)):
         kw.setdefault(name, _std_arg(fd))
     return kw
+
+
+def test_release_text_contracts():
+    """Release templates remain usable and do not advertise the retired launcher."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    assert "mc2-launcher.exe" not in readme
+    install = (root / "release/INSTALL.txt").read_text(encoding="ascii")
+    assert "both campaign zips or none" in install
+    assert "copy your own campaigns from the old mods folder" in install
+    import release_update
+    assert len(release_update.INSTALL_SPAN.findall(install)) == 1
+    release = (root / "release/RELEASE_README.md").read_text(encoding="utf-8")
+    assert len(release_update.README_SPAN.findall(release)) == 1
+    for name in ("tools/farm/mac_perf.py", "tools/ops/farm_feeder.py"):
+        source = (root / name).read_text(encoding="utf-8")
+        assert not re.search(r"(?:192\.168|100\.\d+\.\d+\.\d+)", source)
+        assert "Set MC2_FARM_MAC" in source

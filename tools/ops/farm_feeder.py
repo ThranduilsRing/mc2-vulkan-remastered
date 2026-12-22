@@ -111,7 +111,10 @@ def hhmm(t=None):
 def host_addr(name):
     if name != "mac":
         raise FarmRefused(f"farm host {name!r} has no address: the Mac is the only farm host")
-    return os.environ.get("MC2_FARM_MAC") or "josephmathews@100.76.30.29"
+    address = os.environ.get("MC2_FARM_MAC")
+    if not address:
+        raise FarmRefused("Set MC2_FARM_MAC to the SSH user@host for the Mac")
+    return address
 
 
 def key_path():

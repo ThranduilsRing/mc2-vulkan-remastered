@@ -4,7 +4,7 @@ MechCommander 2 - Remastered (Vulkan)
 QUICK START
 -----------
 
-1) Download all @BASE_COUNT@ base zips (required), any campaign zips you want (optional) and
+1) Download all @BASE_COUNT@ base zips (required), both campaign zips or none (optional) and
    SHA256SUMS.txt into one folder, and check them.
    Disk space: with every zip, allow about @FREE_GB@ GB free while unpacking
    (@DOWNLOAD_GB@ GB of zips plus @INSTALLED_GB@ GB extracted). The base game alone
@@ -121,6 +121,9 @@ Game Rules screen, or set MC2_ACTIVE_MOD=<mod folder> before starting mc2.exe
 
 IMPORTING YOUR OWN CAMPAIGNS
 ----------------------------
+
+For a new install folder, copy your own campaigns from the old mods folder
+into the new mods folder. Keep the old install until you have checked them.
 
 Playing needs no Python. Importing MC2X or MCO campaigns needs Python 3.14 or
 newer and Pillow (py -3 -m pip install Pillow), then, from the game folder:
