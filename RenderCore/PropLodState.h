@@ -140,6 +140,15 @@ inline void propLodCapFirstSwitch(std::span<float> dist, float cap) {
         if (dist[k] > 0.0f) dist[k] = (std::max)(dist[k], dist[k - 1] * 1.01f);
 }
 
+// Levels of a tree chain to draw. A last level of four triangles or fewer is two crossed upright cards and nothing else: from any low camera, and in
+// the water mirror (which draws every tree at the last level), it reads as a flat X. The chain ends before it and the level above stays to the horizon.
+// The count is read from the mesh, so a pack whose far level has more cards (tilted or top cards) is drawn as authored.
+inline size_t propLodCountWithoutBareCross(std::span<const uint64_t> tris) {
+    size_t count = tris.size();
+    while (count > 1 && tris[count - 1] <= 4) --count;
+    return count;
+}
+
 // One hysteresis step: advance `lod` for camera distance d with a +-band so an instance never flickers at a boundary.
 inline void propLodAdvance(uint8_t& lod, float d, std::span<const float> dist, float band) {
     const int count = static_cast<int>(dist.size());

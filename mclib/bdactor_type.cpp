@@ -16,6 +16,7 @@
 #include <unordered_map>
 #include "gos_profiler.h"
 #include "Gates/render_options.h"
+#include "../RenderCore/PropLodState.h"
 
 extern char missionName[];
 
@@ -1009,11 +1010,17 @@ void TreeAppearanceType::registerRenderShapes()
     if (!treeMakerChains.empty()) {
         for (const auto& chain : treeMakerChains) {
             std::array<TG_TypeMultiShape*, 4> shapes{};
+            std::array<uint64_t, 4> tris{};
             for (size_t lod = 0; lod < shapes.size(); ++lod) {
                 shapes[lod] = chain.shapes[lod].get();
-                GpuStaticPropBatcher::instance().registerMultiShape(shapes[lod], true, chain.materials[lod], true);
+                for (long i = 0; i < shapes[lod]->GetNumShapes(); ++i)
+                    if (auto* node = shapes[lod]->GetTypeNode(i); node && node->GetNodeType() == SHAPE_NODE)
+                        tris[lod] += static_cast<TG_TypeShape*>(node)->GetNumTypeTriangles();
             }
-            GpuStaticPropBatcher::instance().registerLodGroup(shapes, renderLodDistance, true, lodModelName(chain.materials[0]));
+            const size_t levels = propLodCountWithoutBareCross(tris);
+            for (size_t lod = 0; lod < levels; ++lod)
+                GpuStaticPropBatcher::instance().registerMultiShape(shapes[lod], true, chain.materials[lod], true);
+            GpuStaticPropBatcher::instance().registerLodGroup(std::span(shapes).first(levels), renderLodDistance, true, lodModelName(chain.materials[0]));
         }
         GpuStaticPropBatcher::instance().registerMultiShape(treeDmgShape.get(), false, nullptr, true);
         return;
