@@ -574,11 +574,11 @@ static bool savedCampaignLoads(PacketFile& loadFile, int packet, long& savedAi) 
 // The ABL packet follows the mission .fti, the combat clock and the move maps (MOVE_saveData, read back by MOVE_readData): the
 // mission map's 4 packets, three global maps and two special-area packets. A global map is 10 count packets, the area map, the
 // areas, one door-info packet per area with doors (counted by size up to numDoorInfos), the doors and two link packets per door.
-// -1 when the layout does not add up; loadMissionScript checks the index it reaches against this one.
-static long savedScriptPacket(PacketFile& file) {
+// nullopt when the layout does not add up; loadMissionScript checks the index it reaches against this one.
+static std::optional<long> savedScriptPacket(PacketFile& file) {
 	long p = 4;
 	if (file.seekPacket(p) != NO_ERR || file.getPacketSize() <= 0)
-		return -1;
+		return std::nullopt;
 	p += 4;
 	auto readCount = [&](long packet, int32_t& value) {
 		return file.seekPacket(packet) == NO_ERR && file.getPacketSize() == static_cast<int>(sizeof(value)) &&
@@ -588,19 +588,19 @@ static long savedScriptPacket(PacketFile& file) {
 		int32_t numDoors = 0;
 		int32_t numDoorInfos = 0;
 		if (!readCount(p + 7, numDoors) || !readCount(p + 8, numDoorInfos) || numDoors < 0 || numDoorInfos < 0)
-			return -1;
+			return std::nullopt;
 		p += 12;
 		for (long infos = 0; infos < numDoorInfos; ++p) {
 			if (p >= file.getNumPackets() || file.seekPacket(p) != NO_ERR)
-				return -1;
+				return std::nullopt;
 			const long size = file.getPacketSize();
 			if (size <= 0 || size % static_cast<long>(sizeof(DoorInfo)) != 0)
-				return -1;
+				return std::nullopt;
 			infos += size / static_cast<long>(sizeof(DoorInfo));
 		}
 		p += 1 + (static_cast<long>(numDoors) + NUM_DOOR_OFFSETS) * 2;
 		if (p >= file.getNumPackets())
-			return -1;
+			return std::nullopt;
 	}
 	return p + 2;
 }
@@ -609,14 +609,16 @@ static long savedScriptPacket(PacketFile& file) {
 // FIT (parsed in memory later) and the ABL environment (its reader takes a file name, so its scratch file is written and read back).
 static bool stageLoadPackets(MissionLoadFrame& f, const mc2::IntermediateHooks& hooks = {}) {
 	f.scriptPacket = savedScriptPacket(f.loadFile);
-	f.logisticsPacket = f.saveV2 ? static_cast<long>(f.sectionsPacket) - 3 : mc2::savedLogisticsPacket(f.loadFile);
+	f.logisticsPacket = f.saveV2 ? std::optional<long>(static_cast<long>(f.sectionsPacket) - 3) : mc2::savedLogisticsPacket(f.loadFile);
 	(*std::format_to_n(f.tmpString, sizeof(f.tmpString) - 1, "load{:d}", mc2::fmt::as_i32(mc2::time::ticks32())).out = '\0');
 	f.scriptScratch.init(savePath, f.tmpString, ".abl");
-	auto staged = mc2::stageLoadPackets(f.loadFile, {2, f.scriptPacket, f.logisticsPacket}, static_cast<const char*>(f.scriptScratch),
-		mc2::save::maxFileBytes, hooks);
+	auto staged = f.scriptPacket && f.logisticsPacket
+		? mc2::stageLoadPackets(f.loadFile, {2, *f.scriptPacket, *f.logisticsPacket}, static_cast<const char*>(f.scriptScratch),
+			mc2::save::maxFileBytes, hooks)
+		: std::nullopt;
 	if (!staged) {
-		mc2::fmt::print_err("[SAVE v1] event=reject reason=stage_packets script={} logistics={} file={}\n", f.scriptPacket, f.logisticsPacket,
-			mc2::fmt::safe(f.loadFileName));
+		MC2_LOG(Io, Warn, "save: a packet the load needs (mission, script {} or campaign {}) is missing, short or could not be staged; the load is refused",
+			f.scriptPacket.value_or(-1), f.logisticsPacket.value_or(-1));
 		return false;
 	}
 	f.missionText = std::move(staged->mission);

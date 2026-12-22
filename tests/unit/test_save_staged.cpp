@@ -279,7 +279,7 @@ FakeSave savedGame(bool v2) {
     return save;
 }
 
-long logisticsOf(FakeSave& save, bool v2) { return v2 ? save.getNumPackets() - 1 - 3 : mc2::savedLogisticsPacket(save); }
+long logisticsOf(FakeSave& save, bool v2) { return v2 ? save.getNumPackets() - 1 - 3 : mc2::savedLogisticsPacket(save).value_or(-1); }
 
 struct LoadRun { bool running = true; bool refused = false; };
 
@@ -325,7 +325,7 @@ TEST_CASE("mission load staged/the logistics packet: v1 two before END past a le
     CHECK(logisticsOf(v2, true) == 6);
     FakeSave none;
     none.packets = {bytesOf("v1"), bytesOf("campaign"), bytesOf("mission")};
-    CHECK(mc2::savedLogisticsPacket(none) == -1);
+    CHECK_FALSE(mc2::savedLogisticsPacket(none).has_value());
 }
 
 TEST_CASE("mission load staged/a good save stages every packet before teardown and writes the script whole") {

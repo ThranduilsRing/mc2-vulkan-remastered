@@ -72,8 +72,9 @@ std::optional<std::vector<std::uint8_t>> readWholePacket(Packets& file, long pac
 
 // A load scratch file for a reader that takes a file name (ABL): written whole, closed, and read back the same. Any short or
 // failed step removes the file and returns false, so the caller refuses the load before the running mission is torn down.
-inline bool writeLoadScratch(const std::string& path, std::span<const std::uint8_t> bytes, const IntermediateHooks& hooks = {})
+inline bool writeLoadScratch(std::string_view pathView, std::span<const std::uint8_t> bytes, const IntermediateHooks& hooks = {})
 {
+    const std::string path(pathView);
     auto removeScratch = [&] { std::error_code ec; std::filesystem::remove(path, ec); };
     if (bytes.empty()) return false;
     const long size = static_cast<long>(bytes.size());
@@ -103,16 +104,16 @@ inline bool writeLoadScratch(const std::string& path, std::span<const std::uint8
 }
 
 // The logistics (campaign) packet of a v1 save: two before the last END packet (a v1 file may carry a legacy R2 packet after END).
-// A v2 save has it three before its section container. -1 when there is no END packet.
+// A v2 save has it three before its section container. nullopt when there is no END packet.
 template <class Packets>
-long savedLogisticsPacket(Packets& file)
+std::optional<long> savedLogisticsPacket(Packets& file)
 {
     for (long p = static_cast<long>(file.getNumPackets()) - 1; p >= 2; --p) {
         if (file.seekPacket(static_cast<int>(p)) != NO_ERR || file.getPacketSize() != 4) continue;
         unsigned char end[4]{};
         if (file.readPacket(static_cast<int>(p), end) == 4 && std::memcmp(end, "END", 4) == 0) return p - 2;
     }
-    return -1;
+    return std::nullopt;
 }
 
 struct LoadPackets { long mission; long script; long logistics; };
@@ -126,7 +127,7 @@ struct StagedLoad {
 // Read the mission, script and logistics packets whole and write the script to scriptScratch (its reader takes a file name).
 // nullopt, with no scratch file left, when any packet is missing, empty or short, or the scratch is not written and read back whole.
 template <class Packets>
-std::optional<StagedLoad> stageLoadPackets(Packets& file, LoadPackets packets, const std::string& scriptScratch, std::size_t maxBytes,
+std::optional<StagedLoad> stageLoadPackets(Packets& file, LoadPackets packets, std::string_view scriptScratch, std::size_t maxBytes,
     const IntermediateHooks& hooks = {})
 {
     auto mission = readWholePacket(file, packets.mission, maxBytes);
