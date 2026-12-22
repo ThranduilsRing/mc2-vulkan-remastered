@@ -331,11 +331,16 @@ def build(arm, parts, skin_tga, stock, name, display):
                 report["foot_slide_" + clip] = dict(zip(
                     ("body_mps", "mw4_mps", "mw4_planted", "mw4_span_wu", "stock_mps", "stock_planted", "stock_span_wu"),
                     (round(x, 2) for x in (speed, *a, *b))))
-    ton = re.search(rb"MechName,[^\r\n]*?Tonnage,(\d+)", stock["csv"])
-    tonnage = float(ton[1]) if ton else 50.0  # the host's: its loadout and heat table come along
+    # the host's tonnage and payload: its loadouts come along and must fit
+    found = [re.search(key + rb",(\d+)", stock["csv"]) for key in (rb"Tonnage", rb"Load Index")]
+    if not all(found):
+        raise MechError("host table lacks Tonnage or Load Index")
+    tonnage, payload = (float(m[1]) for m in found)
     ini = recipe.make_ini(stock["ini"].decode("latin-1"), HOST).replace(recipe.MESH, stem)
     fit_text = (recipe.CHASSISDEF.replace("howto:boxwalker", "mw4:" + name).replace(recipe.STEM, stem)
-                .replace("(docs/howto/add-a-mech.md)", "").replace("f Tonnage = 30.0", "f Tonnage = %.1f" % tonnage)
+                .replace(" (docs/howto/add-a-mech.md)", "").replace("f Tonnage = 30.0", "f Tonnage = %.1f" % tonnage)
+                .replace("f EmptyMass = 12.0", "f EmptyMass = %.1f" % (tonnage - payload))
+                .replace("f Payload = 18.0", "f Payload = %.1f" % payload)
                 .replace("the add-a-mech example chassis", "converted from the player's own files"))
     tga = _tga(im.convert("RGBA"))
     files.update({"data/tgl/%s.ini" % stem: ini.encode("latin-1"), "data/tgl/%s.tga" % stem: tga,

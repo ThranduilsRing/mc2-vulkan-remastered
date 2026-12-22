@@ -72,7 +72,7 @@ def cmd_heights(a):
 
 def _sha256(out):
     return {p.relative_to(out).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in sorted(out.rglob("*")) if p.is_file()}
+            for p in sorted(out.rglob("*")) if p.is_file() and not p.name.startswith(".")}  # the game's index cache
 
 
 def cmd_mech(a):
