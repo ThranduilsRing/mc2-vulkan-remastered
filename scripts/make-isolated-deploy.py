@@ -588,7 +588,46 @@ def check_space(need_bytes: int, target: Path) -> None:
 # Build
 # ---------------------------------------------------------------------------
 
-def build(src: Path, dst: Path, to_link, to_copy, expected=None) -> tuple[int, int]:
+class KeptPaks:
+    """GUARD sim-clone-paks 12-22: every merge window copied the 6.9 GB of paks into its fresh sim clone (110 s of reading and writing on the drive that
+    every game, build and hash uses; one load beside it stood still for 82 s). The paks stay private copies (private_copy_rel), but the last clone's are
+    kept in `folder`, and one is moved in instead of copied while neither it nor the source has been written, swapped or renamed since it was copied
+    (content_stamp of both, NTFS ChangeTime included). Anything else is copied as before."""
+
+    def __init__(self, folder, src: Path):
+        self.folder, self.src, self.rows, self.taken = Path(folder) if folder else None, str(src).casefold(), {}, 0
+        if self.folder:
+            try:
+                state = json.loads((self.folder / 'kept.json').read_text(encoding='utf-8'))
+                self.rows = state['paks'] if state['from'] == self.src else {}
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+
+    def copy(self, source: Path, target: Path, rel: str) -> None:
+        """Bring `rel` in: moved from the kept folder, or copied. Records it for the next clone."""
+        if self.folder is None or not rel.casefold().startswith('paks/'):
+            shutil.copy2(source, target)
+            return
+        before, kept = list(content_stamp(source)), self.folder / rel
+        row = self.rows.pop(rel, None)
+        if row and kept.is_file() and row['src'] == before and row['dst'] == list(content_stamp(kept)):
+            os.replace(kept, target)
+            self.taken += 1
+        else:
+            shutil.copy2(source, target)
+        if list(content_stamp(source)) == before:
+            self.rows[rel] = {'src': before, 'dst': list(content_stamp(target))}
+
+    def save(self) -> None:
+        if self.folder:
+            shutil.rmtree(self.folder / 'paks', ignore_errors=True)   # what was not moved in is out of date
+            self.folder.mkdir(parents=True, exist_ok=True)
+            (self.folder / 'kept.json').write_text(json.dumps({'from': self.src, 'paks': self.rows}), encoding='utf-8')
+            out(f'kept paks: {self.taken} moved in, not copied')
+
+
+def build(src: Path, dst: Path, to_link, to_copy, expected=None, kept=None) -> tuple[int, int]:
+    kept = kept or KeptPaks(None, src)
     made_dirs: set = set()
     for rel, _ in to_link + to_copy:
         d = (dst / rel).parent
@@ -622,7 +661,7 @@ def build(src: Path, dst: Path, to_link, to_copy, expected=None) -> tuple[int, i
         rel, _ = member
         target = dst / rel
         try:
-            shutil.copy2(src / rel, target)
+            kept.copy(src / rel, target, rel)
             row = (expected or {}).get(rel.casefold())
             if row is not None and file_sha(target) != row['sha256']:
                 fail(f'copied manifest hash mismatch: {rel}', 4)
@@ -837,6 +876,8 @@ def main(argv=None) -> int:
                     help="report the plan and cost; write nothing")
     ap.add_argument('--snapshot', action='store_true',
                     help='merge-gate snapshot: retain warm caches and the complete source tree')
+    ap.add_argument('--kept-paks', metavar='DIR',
+                    help='with --snapshot: the folder that keeps the private paks of the last clone of --from; an unchanged one is moved in, not copied')
     ap.add_argument("--refresh-receipts", action="store_true",
                     help="re-stamp the --from seed's verification receipts after an install delete")
     ap.add_argument("--selftest", action="store_true",
@@ -948,7 +989,9 @@ def main(argv=None) -> int:
     dst.mkdir(parents=True, exist_ok=True)
     out(f'timing planning + disk guard: {time.perf_counter() - started:.3f}s')
     copying = time.perf_counter()
-    linked, copied = build(src, dst, to_link, to_copy, seed)
+    kept = KeptPaks(args.kept_paks if args.snapshot else None, src)
+    linked, copied = build(src, dst, to_link, to_copy, seed, kept)
+    kept.save()
     out(f'timing links + private copies + changed-file hashes: {time.perf_counter() - copying:.3f}s')
     # The seed is a projection, so retain only the manifest rows it contains.
     # This makes the resulting tree a verified source for the next lane, too.

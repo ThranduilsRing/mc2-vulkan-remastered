@@ -528,7 +528,8 @@ def clone_install_for(steps, ctx: Ctx, log) -> Path | None:
     """Snapshot ctx.install beside it as <install>-sim (make-isolated-deploy hardlinks the read-only data) and point every step at it.
     None (steps stay on the shared install, serialised by the smoke lock) when the clone fails.
     SSD-WEAR-1215: ONE clone for all sim rows. Each clone is a real copy of ~8.8 GB (paks/ are never hardlinked: a mapped pak blocks
-    deletes), and one clone per row wrote 532 GB on 12-15 (59 clones); the rows run serially on the shared clone instead."""
+    deletes), and one clone per row wrote 532 GB on 12-15 (59 clones); the rows run serially on the shared clone instead. A merge keeps the
+    6.9 GB of paks from one window's clone to the next (delete_sim_clone)."""
     steps = [steps] if isinstance(steps, Step) else list(steps)
     dest = ctx.install.with_name(f"{ctx.install.name}-sim")
     owner = _SIM_OWNERS.get(str(dest)) or sim_clone_owner(dest)
@@ -537,8 +538,9 @@ def clone_install_for(steps, ctx: Ctx, log) -> Path | None:
             log.write(f"[pc_run] {dest} is owned by another live run; sim rows stay on the shared install\n".encode())
         return None
     _SIM_OWNERS[str(dest)] = owner
-    shutil.rmtree(dest, ignore_errors=True)
-    if run_cmd([PY, "scripts/make-isolated-deploy.py", "--from", str(ctx.install), "--to", str(dest), "--snapshot"], ctx, log, 1800):
+    delete_sim_clone(dest)
+    keep = ["--kept-paks", str(kept_paks(dest))] if merge_jobs() else []
+    if run_cmd([PY, "scripts/make-isolated-deploy.py", "--from", str(ctx.install), "--to", str(dest), "--snapshot", *keep], ctx, log, 1800):
         release_sim_clone(dest)
         return None
     old, new = str(ctx.install), str(dest)
@@ -575,13 +577,31 @@ def sim_clone_owner(dest: Path):
     return fh
 
 
+def kept_paks(dest: Path) -> Path:
+    return dest.with_name(dest.name + ".kept")
+
+
+def delete_sim_clone(dest: Path) -> None:
+    """Delete the clone. In a merge its private paks go to <clone>.kept first: the next window's clone moves the unchanged ones back in instead of
+    copying 6.9 GB (make-isolated-deploy.KeptPaks judges them). A lane's clone goes whole: its next one may never come, and the paks fill the drive."""
+    kept = kept_paks(dest) / "paks"
+    if merge_jobs() and (dest / "paks").is_dir():
+        shutil.rmtree(kept, ignore_errors=True)
+        try:
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            (dest / "paks").rename(kept)
+        except OSError:   # still mapped by a dying game: they go with the clone
+            pass
+    shutil.rmtree(dest, ignore_errors=True)
+
+
 def release_sim_clone(dest: Path) -> None:
     """Delete our own clone (only while we still hold its owner lock), then drop the lock."""
     fh = _SIM_OWNERS.pop(str(dest), None)
     if fh is None:
         return
     try:
-        shutil.rmtree(dest, ignore_errors=True)
+        delete_sim_clone(dest)
     finally:
         try:
             if os.name == "nt":
