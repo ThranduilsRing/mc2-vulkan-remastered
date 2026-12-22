@@ -19,7 +19,7 @@ from scripts.smoke_lib import host_lease  # noqa: E402
 
 GATE_ROW = ("import os, sys, time; sys.path.insert(0, r'%s'); from scripts.smoke_lib import host_lease as h\n"
             "h.acquire('merge row', timeout_s=40, log=lambda m: None)\n"
-            "open(sys.argv[1], 'w').write('held'); time.sleep(1.5); h.release(); open(sys.argv[1], 'w').write('done')\n") % ROOT
+            "open(sys.argv[1], 'w').write('held'); time.sleep(float(os.environ.get('HOLD_S', '1.5'))); h.release(); open(sys.argv[1], 'w').write('done')\n") % ROOT
 
 
 @pytest.fixture()
@@ -35,16 +35,17 @@ def lease(tmp_path, monkeypatch):
     host_lease.release()
 
 
-def _merge_row(tmp_path, **env):
-    """A merge row's process, returned once it is queued behind whoever holds the lease now."""
+def _merge_row(tmp_path, held_first=False, **env):
+    """A merge row's process, returned once it is queued behind whoever holds the lease now (or, `held_first`, once it holds the free lease)."""
     out = tmp_path / "row.txt"
     e = {k: v for k, v in os.environ.items() if k != host_lease.BATCH_ENV}
     p = subprocess.Popen([sys.executable, "-c", GATE_ROW, str(out)], env=dict(e, **env), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          **console_child.child_kwargs(redirected=True))
     end = time.monotonic() + 30
-    while time.monotonic() < end and not host_lease.waiting_ticket(p.pid):
+    ready = out.exists if held_first else lambda: host_lease.waiting_ticket(p.pid)
+    while time.monotonic() < end and not ready():
         time.sleep(0.05)
-    assert host_lease.waiting_ticket(p.pid)
+    assert ready()
     return p, out
 
 
@@ -165,3 +166,52 @@ def test_the_lease_pause_has_a_backstop():
         now[0] += 60
         clock.tick(1)
     assert clock.paused == row_watchdog.LEASE_PAUSE_MAX_S and clock.left() < 0
+
+
+def test_a_smoke_batch_yields_before_each_missions_folder_lease_never_under_it(lease, lane, monkeypatch):
+    """run_smoke's real order, per mission: host slot, deploy folder, launch. A yield at the launch alone would never happen (tip review of 77c407b8)."""
+    from scripts.smoke_lib import deploy_lease
+    monkeypatch.setattr(deploy_lease, "LEASE_REGISTRY_PATH", lease / "folders.json")
+    folder = lease / "install"
+    folder.mkdir()
+    (folder / "mc2.exe").write_bytes(b"x")
+    before = _batch(monkeypatch, lane)
+    host_lease.acquire("run_smoke m1", log=lambda m: None)
+    deploy_lease.acquire_lease(str(folder))
+    row, out = _merge_row(lease, MC2_BOX_MERGE="1")
+    host_lease.ensure_held("nofocus run_smoke.py", log=lambda m: None)
+    assert host_lease._records()[0][1]["pid"] == before["pid"] and not out.exists()   # LOCK ORDER: no re-queue under the folder
+    deploy_lease.release_lease(str(folder))
+    host_lease.release()
+    host_lease.acquire("run_smoke m2", log=lambda m: None)                            # the next mission
+    assert out.read_text() == "done" and host_lease._records()[0][1]["batch"] == "orig-gl-play" and row.wait(timeout=20) == 0
+
+
+@pytest.mark.parametrize("folder", [False, True])
+def test_a_lease_that_ends_while_the_owner_plays_never_lets_the_run_start_without_one(lease, lane, monkeypatch, folder):
+    _batch(monkeypatch, lane)
+    seen = []
+
+    def owner_plays():   # the batch is reclaimed (idle, or its TTL) while the launch waits for the owner's game to end
+        seen.append(1)
+        if len(seen) == 1:
+            host_lease.release_batch("orig-gl-play")
+            return [(4321, "mc2.exe")]
+        return []
+    monkeypatch.setattr(host_lease, "owner_engines", owner_plays)
+    monkeypatch.setattr(host_lease, "_folders_held_here", lambda: ["A:/x"] if folder else [])
+    if folder:
+        with pytest.raises(host_lease.HostLeaseBusy, match="gave up.*host game lease"):   # an environment red for merge_gate and merge_run
+            host_lease.ensure_held("nofocus run", log=lambda m: None)
+        assert not host_lease.holds()
+    else:
+        host_lease.ensure_held("nofocus run", log=lambda m: None)
+        assert host_lease.holds() and host_lease._records()[0][1]["pid"] == os.getpid()
+
+
+def test_a_batch_waits_as_long_as_its_caller_asked(lease, monkeypatch):
+    """The holder child gave up after its own default (600 s) while merge rows may hold the lease for 1200 s."""
+    row, out = _merge_row(lease, held_first=True, MC2_IN_GATE="1", HOLD_S="6")
+    monkeypatch.setenv(host_lease.TIMEOUT_ENV, "2")
+    host_lease.hold("orig-gl-play", 60, timeout_s=40)
+    assert out.read_text() == "done" and row.wait(timeout=20) == 0

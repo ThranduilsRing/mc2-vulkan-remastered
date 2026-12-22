@@ -1103,7 +1103,10 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
         log(f"[host-lease] OFF ({OFF_ENV}=off, owner): {label} launches without the host lease")
         return
     if any(_batch_member(rec) and _holder_alive(rec) for _, rec in _records()):
-        return
+        if wait and not _merge_row():
+            _yield_batch(label, log)      # here, not only at the launch: run_smoke comes here before it takes its deploy folder, once per mission
+        if any(_batch_member(rec) and _holder_alive(rec) for _, rec in _records()):
+            return
     deadline = clock() + timeout_s if timeout_s is not None else None
     if not holds():
         _wait_quiet_lease(label, timeout_s, log)
@@ -1328,12 +1331,19 @@ def ensure_held(label: str, log: Callable[[str], None] = _log_default) -> None:
         if waiting and not _folders_held_here():   # LOCK ORDER: a folder-lease holder never re-queues for a slot; the gate's hog break covers it
             log(f"[host-lease] {label}: yielding the lease to the waiting merge gate ({waiting.get('label')} pid {waiting.get('pid')}); queueing again")
             release()
-    elif not _merge_row():
-        _yield_batch(label, log)
-    held = holds()
-    acquire(label, log=log)
-    if held or not holds():   # a grant made just now scanned the host; a lease taken earlier, or a batch parent's, did not look again
+    for _ in range(3):
+        held = holds()
+        acquire(label, log=log)   # a batch member yields in here
+        if not held and holds():
+            return   # a grant made just now scanned the host; a lease taken earlier, or a batch's, did not look again
         _wait_owner_game(label, log)
+        if holds() or disabled(lambda m: None):
+            return
+        # The lease went while the owner played (a batch ends at its TTL, and after BATCH_IDLE_S with no engine of its own): never launch without it.
+        if _folders_held_here():   # LOCK ORDER: no new slot under a deploy folder
+            break
+        log(f"[host-lease] {label}: the lease ended during the wait for the owner's game; queueing again")
+    raise HostLeaseBusy(f"gave up: host game lease: it ended while {label} waited for a game this process did not start; not launched")
 
 
 def owner_engines() -> List[Tuple[int, str]]:
@@ -1454,7 +1464,7 @@ def _write_record(path: Path, rec: dict) -> None:
 
 def holder_loop(tag: str, ttl_s: float, *, exclusive: Optional[bool] = None, owner_pid: Optional[int] = None,
                 owner_created: Optional[str] = None, log: Callable[[str], None] = _log_default,
-                sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.time) -> int:
+                sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.time, timeout_s: Optional[float] = None) -> int:
     """Body of the holder process: take the lease (waiting as usual), mark it as batch `tag`, keep it until it is released, taken
     away, its owner process dies, or the TTL passes. -> 0 on a normal end, 4 when the lease could not be taken.
     `owner_pid` 0 means unowned (the CLI `hold`, whose caller exits on purpose): then only the TTL and idle reclaim bound it."""
@@ -1464,7 +1474,7 @@ def holder_loop(tag: str, ttl_s: float, *, exclusive: Optional[bool] = None, own
     created = owner_created if owner_created not in (None, "", "None") else (
         child_registry.process_create_time(owner) if owner else None)
     try:
-        acquire(f"batch {tag}", log=log, exclusive=exclusive)
+        acquire(f"batch {tag}", log=log, exclusive=exclusive, timeout_s=timeout_s)
     except HostLeaseBusy as exc:
         log(f"[host-lease] batch {tag}: {exc}")
         return 4
@@ -1520,7 +1530,8 @@ def hold(tag: str, ttl_s: float = DEFAULT_BATCH_TTL_S, *, timeout_s: Optional[fl
     timeout_s = timeout_s if timeout_s is not None else float(os.environ.get(TIMEOUT_ENV) or DEFAULT_TIMEOUT_S)
     flags = 0x00000200 | 0x01000000 if sys.platform == "win32" else 0     # new process group, break away from the caller's job
     argv = [sys.executable, str(Path(__file__).resolve()), "_holder", "--tag", tag, "--ttl", str(ttl_s),
-            "--owner-pid", str(owner), "--owner-created", str(child_registry.process_create_time(owner) if owner else None)]
+            "--owner-pid", str(owner), "--owner-created", str(child_registry.process_create_time(owner) if owner else None),
+            "--wait-timeout", str(timeout_s + 5)]   # until 12-21 the holder gave up after its own 600 s, whatever the caller asked; +5: the caller ends it
     if _exclusive(exclusive):
         argv.append("--exclusive")
     quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
@@ -1623,6 +1634,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     hl.add_argument("--ttl", type=float, required=True)
     hl.add_argument("--owner-pid", type=int, default=None)      # the process that started the batch (hold passes its own)
     hl.add_argument("--owner-created", default=None)
+    hl.add_argument("--wait-timeout", type=float, default=None)
     argv = ["clear-dead" if a == "--clear-dead" else a for a in (sys.argv[1:] if argv is None else argv)]   # deploy_lease spelling
     args = ap.parse_args(argv)
     if args.cmd == "status":
@@ -1631,7 +1643,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0 if slots_free() else 1
     if args.cmd == "_holder":
         return holder_loop(args.tag, args.ttl, exclusive=args.exclusive, owner_pid=args.owner_pid,
-                           owner_created=args.owner_created)
+                           owner_created=args.owner_created, timeout_s=args.wait_timeout)
     if args.cmd == "hold":
         try:
             pid = hold(args.tag, args.ttl, timeout_s=args.wait_timeout, exclusive=args.exclusive, owner_pid=0)

@@ -75,10 +75,15 @@ def test_a_holding_lane_yields_at_its_next_launch_while_a_gate_waits(lease, monk
     queue = lease.with_suffix(".queue.json")
     queue.write_text(json.dumps({"tickets": [{"pid": os.getppid(), "created": None, "gate": True, "priority": 0,
                                               "label": "tier1"}]}), encoding="utf-8")
-    logs, held_at_requeue = [], []
-    monkeypatch.setattr(host_lease, "acquire", lambda label, log=None: held_at_requeue.append(host_lease.holds()))
+    logs, held_at_requeue, real = [], [], host_lease.acquire
+
+    def requeue(label, log=None):
+        held_at_requeue.append(host_lease.holds())
+        queue.unlink()                                     # the gate had its run; then the lane is granted again
+        real(label, scan=lambda: [], log=lambda m: None)
+    monkeypatch.setattr(host_lease, "acquire", requeue)
     host_lease.ensure_held("nofocus run_visual_capture.py", log=logs.append)
-    assert held_at_requeue == [False]                      # gave the slot back before queueing again (behind the gate)
+    assert held_at_requeue == [False] and host_lease.holds()   # gave the slot back before queueing again (behind the gate)
     assert any("yielding the lease to the waiting merge gate" in m for m in logs)
 
 
