@@ -188,29 +188,19 @@ void Mission::loadMovement(MissionLoadFrame& f) {
 
 // Restore the mission ABL environment and find the mission brain.
 void Mission::loadMissionScript(MissionLoadFrame& f) {
-	auto& loadFile = f.loadFile; auto& result = f.result; auto& currentPacket = f.currentPacket;
-	auto& tmpString = f.tmpString;
+	auto& currentPacket = f.currentPacket;
 	visualTuning_applyProfile(missionScriptName);
 	terrainMaterials_apply(missionScriptName);
-	FullPathFileName dmpName;
-	dmpName.init(savePath,tmpString,".abl");
-
-	if (loadFile.seekPacket(currentPacket) != NO_ERR)
-		STOP(("ABL SaveData missing from IN-Mission Save"));
-
-	{
-		File dmyFile;
-		result = dmyFile.create(dmpName);
-		DWORD fileSz = loadFile.getPacketSize();
-		MemoryPtr tmpRAM = static_cast<MemoryPtr>(malloc(fileSz));
-		loadFile.readPacket(currentPacket,tmpRAM);
-		dmyFile.write(tmpRAM,fileSz);
-	
-		currentPacket++;
-	
-		dmyFile.close();
-		free(tmpRAM);
+	const FullPathFileName& dmpName = f.scriptScratch;
+	if (static_cast<long>(currentPacket) != f.scriptPacket) {
+		// The move maps ended elsewhere than the staged layout walk said: the staged ABL is not this packet.
+		mc2::fmt::print_err("[SAVE v2] event=abl_packet_mismatch staged={} reached={} file={}\n", f.scriptPacket, currentPacket,
+			mc2::fmt::safe(f.loadFileName));
+		removeSaveScratchFile(dmpName);
+		f.incompatibleSave = true;
+		return;
 	}
+	currentPacket++;
 
 	ABLFile ablFile;
 	ablFile.open(dmpName);
@@ -637,34 +627,21 @@ void Mission::loadInterface(MissionLoadFrame& f) {
 
 // Close the mission file and restore the logistics data and the current mission number.
 void Mission::loadLogistics(MissionLoadFrame& f) {
-	auto& loadFile = f.loadFile; auto& result = f.result; auto& currentPacket = f.currentPacket;
-	auto& tmpName = f.tmpName; auto& missionFile = f.missionFile; auto& rps = f.rps;
+	auto& loadFile = f.loadFile; auto& currentPacket = f.currentPacket;
+	auto& missionFile = f.missionFile; auto& rps = f.rps;
 	missionFile.close();
-	removeSaveScratchFile(tmpName);
-
-	if (loadFile.seekPacket(currentPacket) != NO_ERR)
-		STOP(("Logistics Data missing from IN-Mission Save"));
-
-	{
-		//Create a dummy file to read the packet into.
-		File dmyFile;
-		result = dmyFile.create(tmpName);
-		DWORD fileSz = loadFile.getPacketSize();
-		MemoryPtr tmpRAM = static_cast<MemoryPtr>(malloc(fileSz));
-		loadFile.readPacket(currentPacket,tmpRAM);
-		dmyFile.write(tmpRAM,fileSz);
-	
-		currentPacket++;
-	
-		dmyFile.close();
-		free(tmpRAM);
-		//---------------------------
-	}
 
 	FitIniFile logisticsFile;
-	result = logisticsFile.open(tmpName);
-	if (result != NO_ERR)
-		STOP(("Logistics Data missing from IN-Mission Save 2"));
+	// The campaign FIT was read and checked before teardown; a save whose packets ended elsewhere is refused like a broken one.
+	const bool staged = static_cast<long>(currentPacket) == f.logisticsPacket;
+	currentPacket++;
+	if (!staged || logisticsFile.open(reinterpret_cast<const char*>(f.logisticsText.data()), static_cast<int>(f.logisticsText.size())) != NO_ERR) {
+		MC2_LOG(Io, Error, "in-mission save: the logistics packet {} is not the staged {}, the load is abandoned", currentPacket - 1, f.logisticsPacket);
+		f.incompatibleSave = true;
+		f.campaignRefused = true;
+		loadFile.close();
+		return;
+	}
 
 	// A v2 save's campaign is probed in openSaveFile before teardown; this is a v1 save or a post-probe failure. Any failed restore
 	// (campaign, version, a variant whose chassis pack is absent) fails the load: Mission::load tears the half-built mission down and
@@ -674,7 +651,6 @@ void Mission::loadLogistics(MissionLoadFrame& f) {
 		f.incompatibleSave = true;
 		f.campaignRefused = true;
 		logisticsFile.close();
-		removeSaveScratchFile(tmpName);
 		loadFile.close();
 		return;
 	}
@@ -685,8 +661,6 @@ void Mission::loadLogistics(MissionLoadFrame& f) {
 	mc2::brainpolicy::decide(static_cast<const char*>(savedMissionFit), missionPath, missionFileName);
 
 	logisticsFile.close();
-
-	removeSaveScratchFile(tmpName);
 
 	// Legacy mech records were restored before the saved variants existed; re-derive their heat capacity now.
 	for (auto* mech : std::span(ObjectManager->mechs, ObjectManager->maxMechs))

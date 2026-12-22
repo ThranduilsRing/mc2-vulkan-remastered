@@ -552,45 +552,76 @@ void Mission::loadPrologue(MissionLoadFrame& f) {
 	AsynFunc = ProgressTimer;
 }
 
-// The campaign a save names must still load: probe the logistics packet before the running mission is torn down.
+// The campaign a save names must still load: probe the logistics packet, parsed in memory, before the running mission is torn down.
 static bool savedCampaignLoads(PacketFile& loadFile, int packet, long& savedAi) {
 	savedAi = mc2::rules::current().ai;   // a save that never recorded the AI mode keeps the running one
-	if (loadFile.seekPacket(packet) != NO_ERR || loadFile.getPacketSize() <= 0)
+	const auto bytes = mc2::readWholePacket(loadFile, packet, mc2::save::maxFileBytes);
+	if (!bytes)
 		return false;
-	const auto size = loadFile.getPacketSize();
-	std::vector<unsigned char> bytes(static_cast<size_t>(size));
-	if (loadFile.readPacket(packet, bytes.data()) != size)
+	FitIniFile logisticsFile;
+	if (logisticsFile.open(reinterpret_cast<const char*>(bytes->data()), static_cast<int>(bytes->size())) != NO_ERR)
 		return false;
-	FullPathFileName probeName;
-	probeName.init(savePath, "campaignprobe", ".fti");
-	{
-		File scratch;
-		if (scratch.create(probeName) != NO_ERR)
-			return false;
-		const bool wrote = scratch.write(bytes.data(), static_cast<size_t>(size)) == size;
-		scratch.close();
-		if (!wrote) {
-			// Fail open: a scratch that cannot be written is not a reason to refuse a valid save.
-			MC2_LOG(Io, Warn, "save: the campaign probe scratch could not be written, the probe is skipped");
-			removeSaveScratchFile(probeName);
-			return true;
-		}
-	}
-	bool ok = false;
-	{
-		FitIniFile logisticsFile;
-		if (logisticsFile.open(probeName) == NO_ERR) {
-			// An oversized roster count refuses the load before the running mission is torn down (LogisticsData::validateCampaignSave rule).
-			logisticsFile.seekBlock("General");
-			const bool countsOk = mc2::logistics_save::savedCountsValid(logisticsFile);
-			LogisticsMissionInfo probe;
-			ok = countsOk && probe.load(logisticsFile).has_value();
-			if (ok && probe.rulesHadAi()) savedAi = probe.getRules().ai;
-			logisticsFile.close();
-		}
-	}
-	removeSaveScratchFile(probeName);
+	// An oversized roster count refuses the load before the running mission is torn down (LogisticsData::validateCampaignSave rule).
+	logisticsFile.seekBlock("General");
+	const bool countsOk = mc2::logistics_save::savedCountsValid(logisticsFile);
+	LogisticsMissionInfo probe;
+	const bool ok = countsOk && probe.load(logisticsFile).has_value();
+	if (ok && probe.rulesHadAi()) savedAi = probe.getRules().ai;
+	logisticsFile.close();
 	return ok;
+}
+
+// The ABL packet follows the mission .fti, the combat clock and the move maps (MOVE_saveData, read back by MOVE_readData): the
+// mission map's 4 packets, three global maps and two special-area packets. A global map is 10 count packets, the area map, the
+// areas, one door-info packet per area with doors (counted by size up to numDoorInfos), the doors and two link packets per door.
+// -1 when the layout does not add up; loadMissionScript checks the index it reaches against this one.
+static long savedScriptPacket(PacketFile& file) {
+	long p = 4;
+	if (file.seekPacket(p) != NO_ERR || file.getPacketSize() <= 0)
+		return -1;
+	p += 4;
+	auto readCount = [&](long packet, int32_t& value) {
+		return file.seekPacket(packet) == NO_ERR && file.getPacketSize() == static_cast<int>(sizeof(value)) &&
+			file.readPacket(packet, reinterpret_cast<MemoryPtr>(&value)) == static_cast<int>(sizeof(value));
+	};
+	for (int map = 0; map < 3; ++map) {
+		int32_t numDoors = 0;
+		int32_t numDoorInfos = 0;
+		if (!readCount(p + 7, numDoors) || !readCount(p + 8, numDoorInfos) || numDoors < 0 || numDoorInfos < 0)
+			return -1;
+		p += 12;
+		for (long infos = 0; infos < numDoorInfos; ++p) {
+			if (p >= file.getNumPackets() || file.seekPacket(p) != NO_ERR)
+				return -1;
+			const long size = file.getPacketSize();
+			if (size <= 0 || size % static_cast<long>(sizeof(DoorInfo)) != 0)
+				return -1;
+			infos += size / static_cast<long>(sizeof(DoorInfo));
+		}
+		p += 1 + (static_cast<long>(numDoors) + NUM_DOOR_OFFSETS) * 2;
+		if (p >= file.getNumPackets())
+			return -1;
+	}
+	return p + 2;
+}
+
+// Read and check every packet the load needs as text before the running mission is torn down: the mission .fti and the campaign
+// FIT (parsed in memory later) and the ABL environment (its reader takes a file name, so its scratch file is written and read back).
+static bool stageLoadPackets(MissionLoadFrame& f, const mc2::IntermediateHooks& hooks = {}) {
+	f.scriptPacket = savedScriptPacket(f.loadFile);
+	f.logisticsPacket = f.saveV2 ? static_cast<long>(f.sectionsPacket) - 3 : mc2::savedLogisticsPacket(f.loadFile);
+	(*std::format_to_n(f.tmpString, sizeof(f.tmpString) - 1, "load{:d}", mc2::fmt::as_i32(mc2::time::ticks32())).out = '\0');
+	f.scriptScratch.init(savePath, f.tmpString, ".abl");
+	auto staged = mc2::stageLoadPackets(f.loadFile, {2, f.scriptPacket, f.logisticsPacket}, static_cast<const char*>(f.scriptScratch),
+		mc2::save::maxFileBytes, hooks);
+	if (!staged) {
+		mc2::fmt::print_err("[SAVE v1] event=reject reason=stage_packets script={} logistics={} file={}\n", f.scriptPacket, f.logisticsPacket,
+			mc2::fmt::safe(f.loadFileName));
+		return false;
+	}
+	f.missionText = std::move(staged->mission);
+	f.logisticsText = std::move(staged->logistics);
+	return true;
 }
 
 // A packet's text, empty when it cannot be read.
@@ -964,33 +995,15 @@ void Mission::loadGameSystemHazards(MissionLoadFrame& f) {
 	gosASSERT(result == NO_ERR);
 }
 
-// Unpack the saved mission .fti and read the mission settings, the sky and the script name.
+// Read the mission settings, the sky and the script name from the mission .fti staged before teardown.
 void Mission::loadMissionSettings(MissionLoadFrame& f) {
-	auto& loadFileName = f.loadFileName; auto& loadFile = f.loadFile; auto& result = f.result;
-	auto& currentPacket = f.currentPacket; auto& tmpString = f.tmpString; auto& tmpName = f.tmpName;
-	auto& missionFile = f.missionFile; auto& rps = f.rps;
-	if (loadFile.seekPacket(currentPacket) != NO_ERR)
-		STOP(("Mission Data missing from IN-Mission Save"));
-
+	auto& loadFileName = f.loadFileName; auto& result = f.result;
+	auto& currentPacket = f.currentPacket; auto& missionFile = f.missionFile; auto& rps = f.rps;
 	duration = 60;
-	
-	tmpName.init(savePath,tmpString,".fti");
-	{
-		File dmyFile;
-		result = dmyFile.create(tmpName);
-		DWORD fileSz = loadFile.getPacketSize();
-		MemoryPtr tmpRAM = static_cast<MemoryPtr>(malloc(fileSz));
-		loadFile.readPacket(currentPacket,tmpRAM);
-		dmyFile.write(tmpRAM,fileSz);
-	
-		currentPacket++;
-	
-		dmyFile.close();
-		free(tmpRAM);
-	}
 
+	++currentPacket;   // the mission .fti (packet 2) was read and checked before teardown
 	++currentPacket; // The combat clock was validated before teardown and restored before object loading.
-	result = missionFile.open(tmpName);
+	result = missionFile.open(reinterpret_cast<const char*>(f.missionText.data()), static_cast<int>(f.missionText.size()));
 	if (result != NO_ERR)
 		STOP(("Mission Data missing from IN-Mission Save 2"));
 
@@ -1125,10 +1138,30 @@ void Mission::load (mc2::czstring loadFileName)
 
 	// The environment recompiles its saved source names before loadLogistics publishes all rules.
 	// Select the saved library now, after validation, while the simulation is stopped.
-	auto savedRules = mc2::rules::current();
-	savedRules.ai = f.savedAi;
-	mc2::rules::publish(savedRules);
-	loadDestroyAndRestore();
+	// Every packet read after teardown is staged first: a short read or a scratch write on a full disk refuses the load and the
+	// running mission stays.
+	const bool tornDown = mc2::stageBeforeTeardown(
+		[&] { return stageLoadPackets(f); },
+		[&] {
+			auto savedRules = mc2::rules::current();
+			savedRules.ai = f.savedAi;
+			mc2::rules::publish(savedRules);
+			loadDestroyAndRestore();
+		},
+		[&] {
+			removeSaveScratchFile(f.scriptScratch);
+			f.incompatibleSave = true;
+			extern bool g_resaveAfterQuickload;
+			g_resaveAfterQuickload = false;
+			loadRestoreInput(f);
+			showIncompatibleSave();
+		});
+	if (!tornDown)
+		return;
+	struct ScriptScratch {
+		const FullPathFileName& name;
+		~ScriptScratch() { removeSaveScratchFile(name); }   // whichever way the load ends
+	} scriptScratch{f.scriptScratch};
 	loadResetSimState(f);
 	loadGameSystemRanges(f);
 	loadGameSystemGeneral(f);

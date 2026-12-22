@@ -4,6 +4,8 @@
 
 #include "saveload_internal.h"
 #include "save_sections.h"
+#include <cstdint>
+#include <vector>
 
 // The save-file handle, the unpacked mission file and the counters the Mission::load phases share.
 struct MissionLoadFrame {
@@ -20,8 +22,12 @@ struct MissionLoadFrame {
 	char tmpString[2048];
 	FitIniFile gameSystemFile;   // gamesys.fit, open from loadGameSystemRanges until loadObjectivesCommanders closes it
 	long forestMoveCost;
-	FullPathFileName tmpName;
-	FitIniFile missionFile;
+	FitIniFile missionFile;   // parses missionText in place
+	std::vector<std::uint8_t> missionText;     // packet 2, the mission .fti: staged before teardown
+	std::vector<std::uint8_t> logisticsText;   // the campaign FIT at logisticsPacket: staged before teardown
+	long logisticsPacket = -1;
+	long scriptPacket = -1;                    // the ABL environment packet, written to scriptScratch before teardown
+	FullPathFileName scriptScratch;
 	long rps;
 	PacketFile pakFile;
 	bool saveV2 = false;                       // packet 0 carries mc2::save::saveStampV2
