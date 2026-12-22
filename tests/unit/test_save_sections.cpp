@@ -3,7 +3,10 @@
 #include "combat_clock_archive.h"
 #include "save_field_probe.h"
 #include "unit_anim_state.h"
+#include "trigger_area.h"
 
+#include <algorithm>
+#include <memory>
 #include <string>
 
 TEST_CASE("save sections: animation legacy integers use the Windows wire width") {
@@ -413,4 +416,26 @@ TEST_CASE("save sections: FIX1 is an optional known section a container carries"
     const auto out = decodeFixSection(back.find(tagFix)->payload);
     REQUIRE(out.has_value());
     CHECK(*out == FixSection{});
+}
+
+TEST_CASE("save sections: TRIG is an optional known section a container carries") {
+    using namespace mc2::save;
+    REQUIRE(std::any_of(knownSections.begin(), knownSections.end(), [](const KnownSection& k) {
+        return k.tag == tagTriggerAreas && k.maxVersion == TriggerAreaManager::kSectionVersion;
+    }));
+    auto saved = std::make_unique<TriggerAreaManager>();
+    const long area = saved->add(30, 30, 60, 60, std::to_underlying(TRIGGER_AREA_TEAM), 0);
+    saved->triggerAreas[area].hit = true;
+    SectionContainer c;
+    c.add(tagTriggerAreas, TriggerAreaManager::kSectionVersion, false, saved->saveSection());
+    Bytes wire;
+    REQUIRE(encodeSections(c, wire));
+    SectionContainer back;
+    REQUIRE(decodeSections(wire, back));
+    const auto* section = back.find(tagTriggerAreas);
+    REQUIRE(section != nullptr);
+    CHECK(section->flags == 0);
+    auto loaded = std::make_unique<TriggerAreaManager>();
+    REQUIRE(loaded->restoreSection(section->payload, section->version));
+    CHECK(loaded->isHit(area));
 }

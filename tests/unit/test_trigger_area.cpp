@@ -3,7 +3,11 @@
 #include "trigger_area.h"
 
 #include <algorithm>
+#include <cstring>
+#include <fstream>
 #include <memory>
+#include <sstream>
+#include <string>
 
 namespace {
 
@@ -27,6 +31,26 @@ bool guardsIntact(const GuardedManager& g) {
 }
 
 constexpr long kTeam = std::to_underlying(TRIGGER_AREA_TEAM);
+
+// A TRIG v1 payload written field by field, for entries saveSection never writes.
+struct RawEntry { std::uint8_t handle; std::int8_t type; std::int32_t param; std::array<std::int32_t, 4> dim; bool hit; };
+mc2::save::Bytes rawSection(std::initializer_list<RawEntry> entries) {
+	mc2::save::Archive a;
+	auto count = static_cast<std::uint32_t>(entries.size());
+	a(count);
+	for (RawEntry e : entries)
+		a(e.handle, e.type, e.param, e.dim, e.hit);
+	REQUIRE(a.good());
+	return a.bytes();
+}
+
+std::string readRepoFile(const char* relPath) {
+	std::ifstream in(std::string(MC2_REPO_ROOT) + "/" + relPath, std::ios::binary);
+	REQUIRE_MESSAGE(in.good(), "cannot open " << relPath);
+	std::ostringstream text;
+	text << in.rdbuf();
+	return text.str();
+}
 
 }  // namespace
 
@@ -99,4 +123,103 @@ TEST_CASE("trigger area: no areas saves nothing; a bad payload leaves the manage
 	CHECK_FALSE(target->restoreSection(badHandle, 1));
 	CHECK(target->triggerAreas[kept].param == 4);
 	CHECK(target->map[1][2] == kept);
+}
+
+TEST_CASE("trigger area: 15 areas of every type, overlap, a hit and a removal come back the same (#160)") {
+	auto saved = std::make_unique<TriggerAreaManager>();
+	for (long i = 1; i < MAX_TRIGGER_AREAS; i++) {
+		const long type = i == 15 ? 7 : 1 + (i - 1) % 4;   // 7: a mod type the game ignores is kept, not refused
+		const long row = 30 * i;
+		REQUIRE(saved->add(row, 30, row + 30, 60 + 3 * i, type, i * 11) == i);
+	}
+	REQUIRE(saved->add(0, 0, 3, 3, kTeam, 0) == 0);   // full
+	saved->remove(9);
+	REQUIRE(saved->add(150, 45, 180, 90, kTeam, 3) == 9);   // overlaps area 5, added last so its tiles win
+	saved->triggerAreas[12].hit = true;
+	saved->remove(4);
+	const auto bytes = saved->saveSection();
+	REQUIRE_FALSE(bytes.empty());
+
+	auto loaded = std::make_unique<TriggerAreaManager>();
+	REQUIRE(loaded->restoreSection(bytes, TriggerAreaManager::kSectionVersion));
+	for (long h = 1; h < MAX_TRIGGER_AREAS; h++) {
+		INFO("area " << h);
+		CHECK(loaded->triggerAreas[h].type == saved->triggerAreas[h].type);
+		if (saved->triggerAreas[h].type == std::to_underlying(TRIGGER_AREA_NONE))
+			continue;
+		CHECK(loaded->triggerAreas[h].param == saved->triggerAreas[h].param);
+		for (int d = 0; d < 4; ++d) CHECK(loaded->triggerAreas[h].dim[d] == saved->triggerAreas[h].dim[d]);
+		CHECK(loaded->isHit(h) == saved->isHit(h));
+	}
+	CHECK(loaded->isHit(12));
+	CHECK_FALSE(loaded->isHit(4));
+	CHECK(std::memcmp(loaded->map, saved->map, sizeof(saved->map)) == 0);
+	CHECK(loaded->add(0, 0, 3, 3, kTeam, 0) == 4);   // the removed place is the first free one again
+}
+
+TEST_CASE("trigger area: the removed place stays free, a later hit stays latched, the payload is small") {
+	auto saved = std::make_unique<TriggerAreaManager>();
+	REQUIRE(saved->add(30, 30, 60, 60, kTeam, 0) == 1);
+	REQUIRE(saved->add(90, 90, 120, 120, kTeam, 0) == 2);
+	REQUIRE(saved->add(150, 150, 180, 180, kTeam, 0) == 3);
+	saved->triggerAreas[3].hit = true;
+	saved->remove(1);
+	const auto bytes = saved->saveSection();
+	CHECK(bytes.size() < 1024);
+
+	auto loaded = std::make_unique<TriggerAreaManager>();
+	REQUIRE(loaded->restoreSection(bytes, 1));
+	CHECK(loaded->isHit(3));
+	CHECK_FALSE(loaded->isHit(1));
+	CHECK_FALSE(loaded->isHit(2));
+	CHECK(loaded->triggerAreas[2].type == kTeam);
+	CHECK(loaded->add(0, 0, 3, 3, kTeam, 0) == 1);
+}
+
+TEST_CASE("trigger area: an area over the map edge is kept with the others") {
+	auto saved = std::make_unique<TriggerAreaManager>();
+	const long edge = saved->add(30, -10, 60, 20, kTeam, 0);   // a mod script reaching over the west edge
+	const long normal = saved->add(90, 90, 120, 120, kTeam, 0);
+	saved->triggerAreas[edge].hit = true;
+	saved->triggerAreas[normal].hit = true;
+	auto loaded = std::make_unique<TriggerAreaManager>();
+	REQUIRE(loaded->restoreSection(saved->saveSection(), 1));
+	CHECK(loaded->isHit(edge));
+	CHECK(loaded->isHit(normal));
+	CHECK(loaded->triggerAreas[edge].dim[1] == -10);
+}
+
+TEST_CASE("trigger area: a place outside 1..15, a place used twice or type 0 refuses the section") {
+	const std::array<std::int32_t, 4> dim{30, 30, 60, 60};
+	auto check = [](const mc2::save::Bytes& bytes) {
+		auto target = std::make_unique<TriggerAreaManager>();
+		const long kept = target->add(3, 3, 9, 9, kTeam, 4);
+		CHECK_FALSE(target->restoreSection(bytes, 1));
+		CHECK(target->triggerAreas[kept].param == 4);
+		CHECK(target->triggerAreas[2].type == std::to_underlying(TRIGGER_AREA_NONE));
+	};
+	check(rawSection({{0, 2, 0, dim, false}}));
+	check(rawSection({{16, 2, 0, dim, false}}));
+	check(rawSection({{2, 2, 0, dim, false}, {2, 2, 0, dim, false}}));
+	check(rawSection({{2, 0, 0, dim, false}}));
+	auto target = std::make_unique<TriggerAreaManager>();
+	CHECK(target->restoreSection(rawSection({{2, 2, 0, dim, true}, {5, 9, 0, dim, false}}), 1));
+	CHECK(target->isHit(2));
+	CHECK(target->add(0, 0, 3, 3, kTeam, 0) == 1);
+}
+
+TEST_CASE("trigger area: the mission save writes TRIG and the load reads it beside the stances") {
+	const std::string save = readRepoFile("code/saveload.cpp");
+	const std::string load = readRepoFile("code/saveload_load.cpp");
+	const auto saveStance = save.find("tagStance, mc2::stance::kSectionVersion");
+	const auto saveTrig = save.find("sections.add(mc2::save::tagTriggerAreas");
+	REQUIRE(saveStance != std::string::npos);
+	REQUIRE(saveTrig != std::string::npos);
+	CHECK(save.find("triggerAreaMgr->saveSection()") != std::string::npos);
+	const auto loadStance = load.find("sections.find(mc2::save::tagStance)");
+	const auto loadTrig = load.find("sections.find(mc2::save::tagTriggerAreas)");
+	REQUIRE(loadStance != std::string::npos);
+	REQUIRE(loadTrig != std::string::npos);
+	CHECK(loadTrig > loadStance);
+	CHECK(load.find("triggerAreaMgr->restoreSection(", loadTrig) != std::string::npos);
 }
