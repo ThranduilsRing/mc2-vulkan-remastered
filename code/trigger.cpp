@@ -66,7 +66,7 @@ void TriggerAreaManager::setHit (MoverPtr mover) {
 						}
 		if (!wasHit && triggerAreas[i].hit)
 			MC2_LOG(Sim, Info, "trigger area {} hit: type {} param {} by watch {} at cell {},{}", i, static_cast<int>(triggerAreas[i].type),
-				triggerAreas[i].param, mover->getWatchID(), mover->cellPositionRow, mover->cellPositionCol);
+				triggerAreas[i].param, mover->getWatchID(false), mover->cellPositionRow, mover->cellPositionCol);
 	}
 #else
 	long areaHandle = map[mover->cellPositionRow / 3][mover->cellPositionCol / 3];
