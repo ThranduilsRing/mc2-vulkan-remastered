@@ -549,9 +549,15 @@ def run_pair(args):
                 if injection and elapsed - injection["wall"] > 20 and (args.kill_peer or any(p.returncode == 3 for p in processes)):
                     raise TimeoutError("fault shutdown exceeded 20 seconds")
                 for packet, destination in shim.ready(now):
-                    relay.sendto(packet, destination)
+                    try:
+                        relay.sendto(packet, destination)
+                    except ConnectionResetError:
+                        pass   # Windows reports an ICMP port-unreachable from a peer that is not listening yet as a socket error
                 if select.select([relay], [], [], 0.005)[0]:
-                    packet, source = relay.recvfrom(65535)
+                    try:
+                        packet, source = relay.recvfrom(65535)
+                    except ConnectionResetError:
+                        continue
                     if source == upstream:
                         if client is not None:
                             shim.enqueue(packet, client, time.monotonic())
