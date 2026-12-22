@@ -63,6 +63,7 @@ import tempfile
 import time
 import threading
 import zipfile
+import contextlib
 from contextlib import contextmanager
 import console_child  # noqa: E402  (stdio-inheriting children keep their output; scripts/console_child.py)
 import proc  # noqa: E402
@@ -111,21 +112,87 @@ def _paused_seconds():
         return _PAUSE["total"] + (time.monotonic() - _PAUSE["since"] if _PAUSE["depth"] else 0.0)
 
 
+PHASE_POLL_S = 15
+_STEP = {"what": "", "count": 0}
+_WATCH_LOCK = threading.Lock()
+_WATCH_IO = {"other": 0}   # I/O calls made by the watchers' own log lines
+
+
+def phase_step(what):
+    """Name the file or command the deploy works on now. Each call is progress for the phase watcher, and the last one says where a phase stopped."""
+    _STEP["what"] = str(what)
+    _STEP["count"] += 1
+
+
+def _phase_activity():
+    """A value that changes while this deploy or a child of it works: the step count, this process's reads and directory calls, and the CPU
+    and I/O of every child. This process's writes are left out: the watcher's own log lines are writes."""
+    me = psutil.Process()
+    with _WATCH_LOCK:
+        io = me.io_counters() if os.name == "nt" else None   # elsewhere psutil itself reads /proc, so only the steps and the children count
+        work = [_STEP["count"], (io.read_count, io.other_count - _WATCH_IO["other"]) if io else None]
+    try:
+        children = me.children(recursive=True)
+    except psutil.Error:
+        children = []
+    for child in children:
+        try:
+            cpu = child.cpu_times()
+            work.append((child.pid, cpu.user, cpu.system, tuple(child.io_counters()) if hasattr(child, "io_counters") else None))
+        except psutil.Error:
+            pass
+    return work
+
+
+def _watch_log(msg):
+    """log() for a watcher: a closed stdout must not end the watch, and a line written to a console must not count as the deploy's progress."""
+    calls = (lambda: psutil.Process().io_counters().other_count) if os.name == "nt" else (lambda: 0)
+    with _WATCH_LOCK:
+        before = calls()
+        with contextlib.suppress(OSError, ValueError):
+            log(msg)
+        _WATCH_IO["other"] += calls() - before
+
+
+def _stack_of(thread_id):
+    """The innermost frames of a thread as "function:line", without reading source files (their disk may be the one that hangs)."""
+    frame, names = sys._current_frames().get(thread_id), []
+    while frame is not None and len(names) < 5:
+        names.append(f"{frame.f_code.co_name}:{frame.f_lineno}")
+        frame = frame.f_back
+    return " < ".join(names)
+
+
 @contextmanager
 def deploy_phase(name, timeout=600):
-    """Report progress and terminate this deploy's children if a phase stalls."""
+    """Report progress and end this deploy (exit 8) when the phase makes no progress for `timeout` seconds.
+
+    The limit is on lack of progress, never on total time: a busy disk or CPU slows a phase down but does not fail it (merge-1221-220854
+    lost its window to a 300 s total limit while the listing was still reading files)."""
     if not _PSUTIL_OK:
         fail("bounded deploy phases require psutil (child cleanup on timeout)")
     started = time.monotonic()
-    paused_at_start = _paused_seconds()
     done = threading.Event()
+    owner = threading.get_ident()
+    _STEP["what"] = ""
 
     def watch():
-        while not done.wait(min(15, timeout)):
-            elapsed = time.monotonic() - started - (_paused_seconds() - paused_at_start)
-            log(f"phase {name}: running {elapsed:.1f}s / {timeout}s")
-            if elapsed >= timeout:
-                log(f"ERROR: phase {name} timed out after {elapsed:.1f}s")
+        active = lambda: time.monotonic() - _paused_seconds()   # the clock stops inside phase_paused()
+        seen, moved = _phase_activity(), active()
+        while not done.wait(min(PHASE_POLL_S, timeout / 2)):
+            now = active()
+            try:
+                activity = _phase_activity()
+            except (psutil.Error, OSError):
+                activity = seen   # an unreadable counter is not progress; the watch goes on
+            if activity != seen:
+                seen, moved = activity, now
+            step = _STEP["what"] or "none named"
+            quiet = now - moved
+            _watch_log(f"phase {name}: running {time.monotonic() - started:.1f}s, no progress for {quiet:.1f}s / {timeout}s, step: {step}")
+            if quiet >= timeout:
+                _watch_log(f"ERROR: phase {name} timed out: no progress for {quiet:.1f}s (limit {timeout}s, {time.monotonic() - started:.1f}s in total). "
+                           f"Stopped at step: {step}; code: {_stack_of(owner)}")
                 # Only descendants of this deploy, never another lane's processes.
                 children = psutil.Process().children(recursive=True)
                 for child in reversed(children):
@@ -136,7 +203,7 @@ def deploy_phase(name, timeout=600):
                 psutil.wait_procs(children, timeout=5)
                 os._exit(8)
 
-    log(f"phase {name}: start (timeout {timeout}s)")
+    log(f"phase {name}: start (stops after {timeout}s without progress)")
     worker = threading.Thread(target=watch, daemon=True)
     worker.start()
     try:
@@ -301,6 +368,40 @@ def tree_maker_pack_dir(src_root):
     if (Path(DEFAULT_TREE_MAKER_PACK) / "manifest.json").is_file() and (Path(src_root) / "data/tree_maker/mapping.json").is_file():
         return DEFAULT_TREE_MAKER_PACK
     return ""
+
+
+def tree_pack_file(pack, name, digest):
+    """The verified file to ship for one tree pack entry, or None when its name or bytes are wrong.
+
+    The default pack is 434 small files on E:, a hard disk that searches of the proof folders can keep busy: one deploy hashed them for over
+    300 s on 12-21 (2 s normally). The first deploy copies each file into the asset store (build SSD, named by its hash); later ones read that."""
+    if Path(name).name != name:
+        return None
+    store = Path(os.environ.get("MC2_ASSET_STORE") or ASSET_STORE_ROOT)
+    blob = store / digest
+    with contextlib.suppress(OSError):   # a parallel deploy may be replacing the blob: read the pack then
+        if blob.is_file() and sha256_file(blob) == digest:
+            return blob
+    source = Path(pack) / name
+    if sha256_file(source) != digest:
+        return None
+    if Path(pack) != Path(DEFAULT_TREE_MAKER_PACK) or not store.is_dir():
+        return source   # an override pack or a host without the store ships straight from the pack
+    pending = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=store, delete=False) as out:
+            pending = Path(out.name)
+            out.write(source.read_bytes())
+        if sha256_file(pending) != digest:
+            return source
+        os.replace(pending, blob)
+        return blob
+    except OSError as exc:   # the store is only a faster copy: a full disk or a parallel deploy holding the blob must not fail this one
+        log(f"tree pack: {name} not stored ({exc}); shipping it from {pack}")
+        return source
+    finally:
+        if pending is not None:
+            pending.unlink(missing_ok=True)
 
 
 IMPORTED_STRUCTURE_PAYLOAD = [
@@ -670,11 +771,7 @@ def baked_detail_pins(src_root):
 
 
 def _file_sha256(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    return sha256_file(path)
 
 
 def ensure_baked_detail(src_root, set_src=BAKED_DETAIL_SRC):
@@ -787,7 +884,7 @@ def ensure_tree_upscale(src_root, cooker=subprocess.run):
     if current():
         return
     # Lane worktrees can reuse published bytes only when they match the checked-in pins.
-    # This avoids a redundant multi-minute cook inside the 300 s enumeration phase.
+    # This avoids a redundant multi-minute cook inside the enumeration phase.
     import asset_parity
     references = (Path(os.environ.get('MC2_LEAN_SEED', LEAN_SEED_ROOT)),
                   asset_parity.default_ref())
@@ -1056,6 +1153,7 @@ def generate_defs_payload(src_root, build64_root):
         out_dir = os.path.join(gen_root, sub)
         cmd = [sys.executable, os.path.join(src_root, script),
                "--srcdata", srcdata, "--out", out_dir] + extra
+        phase_step(f"run {script}")
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=600, **console_child.child_kwargs(redirected=True))
         if r.returncode != 0:
             log(f"generated defs SKIPPED: {script} failed rc={r.returncode}\n"
@@ -1668,10 +1766,12 @@ def unlink_for_replace(path):
 
 
 def sha256_file(path):
+    phase_step(f"hash {path}")
     h = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             h.update(chunk)
+            _STEP["count"] += 1   # one large file on a slow disk is progress too
     return h.hexdigest()
 
 
@@ -2168,6 +2268,7 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
             # user's viewing lane. Cheap scan; text shader sources only.
             if fn.lower().endswith((".frag", ".vert", ".comp", ".glsl", ".hglsl",
                                     ".tesc", ".tese", ".geom")):
+                phase_step(f"scan {p}")
                 try:
                     with open(p, "rb") as fh:
                         blob = fh.read()
@@ -2232,9 +2333,10 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
         assets = {name: row["sha256"] for v in manifest["variants"].values() for name, row in v["files"].items()}
         assets["models.json"] = manifest["models_sha256"]
         for name, digest in sorted(assets.items()):
-            if Path(name).name != name or sha256_file(pack / name) != digest:
+            source = tree_pack_file(pack, name, digest)
+            if source is None:
                 fail(f"tree maker payload hash or path mismatch: {name}")
-            items.append((str(pack / name), f"data/tree_maker/{name}", "support"))
+            items.append((str(source), f"data/tree_maker/{name}", "support"))
         items.append((str(pack / "manifest.json"), "data/tree_maker/manifest.json", "support"))
         items.append((os.path.join(src_root, "data/tree_maker/mapping.json"), "data/tree_maker/mapping.json", "support"))
 
