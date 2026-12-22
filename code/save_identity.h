@@ -40,10 +40,13 @@ inline bool sameIdentity(std::string_view a, std::string_view b) {
     return true;
 }
 
-// True when the save can resume in place. A save that records no mission or no mod is an older file: allowed.
+// True when the save can resume in place. A save that records no mission or no mod is an older file: allowed. The career's file name is
+// compared the other way: a save without one belongs to no career, and only a game without one may load it (a company's quick save would
+// otherwise replace another company, or a normal campaign, on the same map).
 inline bool savedIdentityMatches(std::string_view missionFitText, std::string_view runningMission,
                                  std::string_view campaignFitText, std::string_view runningMod,
-                                 std::string_view runningDeps) {
+                                 std::string_view runningDeps, std::string_view runningCareerFile = {}) {
+    if (!sameIdentity(fitStringValue(campaignFitText, "CareerFile").value_or(std::string()), runningCareerFile)) return false;
     if (const auto saved = fitStringValue(missionFitText, "MissionName"); saved && !sameIdentity(*saved, runningMission)) return false;
     if (const auto saved = fitStringValue(campaignFitText, "ActiveMod"); saved && !sameIdentity(*saved, runningMod)) return false;
     if (const auto saved = fitStringValue(campaignFitText, "ModDeps"); saved && !sameIdentity(*saved, runningDeps)) return false;

@@ -261,7 +261,7 @@ long	LogisticsData::save( FitIniFile& file )
 	file.writeIdString( "ModDeps", PlayerFrontEnd::saveModField( mc2::mods::dependencies(PlayerFrontEnd::activeModDeps(), rules().mods, mc2::mods::catalogue("mods")) ).c_str() );
 
 	// save the campaign info
-	missionInfo->save( file );
+	missionInfo->save( file, mc2::career::homeSaveLabel( career ) );
 
 	int pilotCount = 0;
 	// save the pilots
@@ -482,11 +482,15 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	if (!missionInfo)
 		missionInfo = std::make_unique_for_overwrite<LogisticsMissionInfo>();
 	campaignSoldKey.clear(); campaignSoldStems.clear();   // the campaign the file names sells its own chassis
-	if (const auto restored = missionInfo->load(file); !restored)
+	const std::string contractMap = mc2::career::homeContractMap(restoredCareer);
+	if (const auto restored = missionInfo->load(file, contractMap); !restored)
 	{
 		savedChassisWanted = std::move(previousWanted);
 		return std::unexpected(restored.error());
 	}
+	// The contract's map is gone: the company loads all the same, and a contract that was about to be played waits at the hub, where LAUNCH says why.
+	if (!contractMap.empty() && !missionInfo->contractIs(contractMap))
+		restoredCareer.recall();
 
 	mc2::rules::publish(mc2::rules::readFit(file, mc2::rules::legacyCampaignMods));
 	resetCampaignRoster();

@@ -1,5 +1,5 @@
 #pragma once
-// GAMEPLAY-18.3 r4: a random-order company always has a deployable roster, and a hub transaction always has a save file to go to. Pure rules;
+// GAMEPLAY-18.3 r4: a company that flies its own mechs always has a deployable roster. Pure rules;
 // the LogisticsData career adapter (code/logisticsdata_career.cpp) gathers the facts and applies the result.
 #include "career_launch.h"
 #include <algorithm>
@@ -11,8 +11,8 @@
 #include <vector>
 
 namespace mc2::career {
-// The campaign's opening mission quickstarts its authored units (PlayLogistics = FALSE), which a random company skips; the company starts
-// with this many stock mechs instead.
+// A campaign's opening mission may quickstart its authored units (PlayLogistics = FALSE). A random or ALL MAPS company does not play that
+// mission so; it starts with this many stock mechs instead.
 inline constexpr std::size_t starterLanceSize = 4;
 struct VariantFact { long cost = 0; bool vehicle = false; bool available = true; };
 // Indices of the starter lance: the cheapest available BattleMech variants, ties in catalog order. Empty when the catalog has none.
@@ -30,20 +30,13 @@ inline bool rosterDeployable(const RosterFacts& roster) {
     const bool seated = std::any_of(roster.mechs.begin(), roster.mechs.end(), [](std::string_view m) { return !m.ends_with("/-"); });
     return seated || !roster.pilots.empty();
 }
-// A random company with nothing to deploy gets the starter lance (at its start, and again if sales or losses ever emptied the roster).
-inline bool needsStarterLance(Order order, const RosterFacts& roster) { return order == Order::random && !rosterDeployable(roster); }
+// A random or ALL MAPS company with nothing to deploy gets the starter lance (at its start, and again if sales or losses ever emptied the roster).
+inline bool needsStarterLance(Order order, const RosterFacts& roster) { return order != Order::campaign && !rosterDeployable(roster); }
 // The starter grant, decided before anything is touched: the lance, cut to the pilots that can actually be seated (alive, available, not
 // already in a mech). Empty when nothing is needed or the grant could not make the roster deployable: then the caller changes nothing, so
 // repeated calls can never grow the inventory.
 inline std::vector<std::size_t> planStarterGrant(Order order, const RosterFacts& roster, std::span<const VariantFact> variants, std::size_t seatablePilots) {
     if (!needsStarterLance(order, roster) || seatablePilots == 0) return {};
     return pickStarterLance(variants, std::min(starterLanceSize, seatablePilots));
-}
-// The staged file a hub transaction is saved to: the last finished mission's autosave name when there is one, else the mission the campaign
-// is on (a loaded career has no last mission: loading clears it), else the company name. Never empty, so a save always has a destination.
-inline std::string hubSaveStem(std::string_view lastMission, std::string_view currentMission, std::string_view company) {
-    if (!lastMission.empty()) return std::string(lastMission);
-    if (!currentMission.empty()) return std::string(currentMission);
-    return company.empty() ? std::string("career") : std::string(company);
 }
 }

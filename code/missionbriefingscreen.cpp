@@ -268,7 +268,8 @@ void MissionBriefingScreen::update()
 {
 	const bool tourRunning = !bClicked; // any click below halts the tour: this is its state before this frame's click
 
-	if ( MPlayer || LogisticsData::instance->isSingleMission() )
+	// The career's home campaign has no mission selection to go back to: its one mission is the contract.
+	if ( MPlayer || LogisticsData::instance->isSingleMission() || LogisticsData::instance->isHomeCampaign() )
 	{
 		getButton( MB_MSG_PREV )->disable( true );
 

@@ -162,6 +162,7 @@ MUTATED_ROOTS = (
     "data/defs", "data/texture_pins", "data/model_overrides",
     "data/vegetation", "data/terrain_layers", "data/textures",
     "data/biomes",    # TERRAIN-BIOME sets (desert, moon) GAME_DATA_PAYLOAD rewrites on every deploy
+    "data/campaign",  # mc2career.fit, the career's home campaign, GAME_DATA_PAYLOAD rewrites on every deploy
     "data/art/mechicons", "data/art/missionmaps", "data/art/ui", "data/art/pilots",
     "data/art/gui",   # campaign-globe (W147): the campaign chrome sheets (mcl_cm_*, mcl_mn_4) GAME_DATA_PAYLOAD rewrites on every deploy
     "data/fonts",     # game-rules-ui-2: the UI TTFs (data/fonts/ui) GAME_DATA_PAYLOAD rewrites on every deploy

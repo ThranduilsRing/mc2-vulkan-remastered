@@ -635,6 +635,7 @@ GAME_DATA_PAYLOAD = [
     "data/art/gui/mcl_mn_4.png",
     "data/art/gui/mcl_mn_4.tga",
     "data/terrain_materials.json",
+    "data/campaign/mc2career.fit",                  # the career's home campaign: without it no ALL MAPS company starts or loads
     "data/missions/mc2_13.biome.fit",
     "data/biomes/desert.fit",
     "data/biomes/desert_notalus.fit",               # named by mc2_24.biome.fit; the other desert_* cliff options are owner-pick and do not ship

@@ -325,8 +325,9 @@ bool campaignLayers(std::string_view key, ModLayers& layers, std::string& fit) {
     std::string mod;
     campaignRefusalText.clear();
     if (!splitCampaignKey(key, mod, fit)) return false;
-    // A partial install lists the campaign as unavailable; picking it must not start it with content missing.
-    for (const auto& installed : scanModCampaigns("mods", false, mod)) {
+    // A partial install lists the campaign as unavailable; picking it must not start it with content missing. The stock campaign needs no
+    // pack (an empty pack name scans them all): one incomplete pack must not refuse it.
+    if (!mod.empty()) for (const auto& installed : scanModCampaigns("mods", false, mod)) {
         if (installed.unavailable.empty()) continue;
         campaignRefusalText = "This campaign is unavailable: " + installed.unavailable + ".";
         return false;
