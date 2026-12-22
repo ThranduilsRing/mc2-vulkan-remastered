@@ -274,6 +274,7 @@ def test_run_deploy_logs_copy_phases(tmp_path, monkeypatch, capsys, kit_enabled,
     monkeypatch.setattr(dp, "ensure_terrain_materials", lambda *a: {})
     monkeypatch.setattr(dp, "enumerate_payload", lambda *a, **kw: [(str(build / "mc2"), "mc2", "exe")])
     monkeypatch.setattr(kit_payload, "build_importer", lambda *a: "importer")
+    monkeypatch.setattr(kit_payload, "importer_source_key", lambda *a: "key")   # this source tree is empty: a real key refuses it
     registry = target / "data/model_overrides/models.json"
     registry.parent.mkdir(parents=True)
     registry.write_text("{}")
