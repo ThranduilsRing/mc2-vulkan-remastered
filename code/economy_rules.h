@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -19,10 +20,26 @@
 namespace mc2::rules {
 
 inline long weaponSupplyCap(long mode) { return mode == 1 ? 2 : mode == 2 ? 1 : mode == 3 ? 3 : 0; }
-// Post-mission salvage list: a ticked row enters the mech bay only when it is a mech; vehicles and infantry are salvage-only.
-inline bool salvageEntersMechBay(bool vehicleUnit, bool ticked) { return ticked && !vehicleUnit; }
 // With PurchaseVehicles ON the vehicle bay is live, so a salvaged vehicle joins the deployable inventory; with it OFF it goes to the stockpile.
 inline bool salvagedVehicleDeployable(bool purchaseVehicles) { return purchaseVehicles; }
+// Post-mission salvage list: only a ticked row is received. A mech joins the mech bay; a vehicle the deployable inventory or the stockpile.
+enum class SalvageReceipt { None, Inventory, Stockpile };
+inline SalvageReceipt salvageRowReceipt(bool ticked, bool vehicleUnit, bool purchaseVehicles) {
+    if (!ticked) return SalvageReceipt::None;
+    return !vehicleUnit || salvagedVehicleDeployable(purchaseVehicles) ? SalvageReceipt::Inventory : SalvageReceipt::Stockpile;
+}
+// The shown and charged salvage price. A vehicle the player cannot deploy (PurchaseVehicles off: it goes to the stockpile) costs nothing.
+inline long salvageRowPrice(bool vehicleUnit, bool purchaseVehicles, long price) {
+    return vehicleUnit && !salvagedVehicleDeployable(purchaseVehicles) ? 0 : price;
+}
+// Foot infantry (infantry, powered armor, elementals), read from the unit's own data, never from a name list: at most 5 t, and a mech
+// chassis (MC2X/MCO elementals), a vehicle off the sensor list (IsSensorContact=FALSE) or a vehicle without a crew (PathLocks=FALSE) of
+// at most 2 t. Neither mark alone: the 70 t IceRunner has no sensor contact, the stock Jeep, ArmoredCar and Forklift no path locks.
+inline bool footInfantry(float tons, bool vehicle, bool sensorContact, bool pathLocks) {
+    return tons <= 5.f && (!vehicle || !sensorContact || (!pathLocks && tons <= 2.f));
+}
+// A campaign whose own purchase files sell a foot unit keeps it everywhere; elsewhere foot infantry is never listed, stocked or deployed.
+inline bool footHidden(bool foot, bool campaignSells) { return foot && !campaignSells; }
 // The vehicle stockpile: salvaged ground vehicles and infantry held by variant name. It is not the mech bay (no pilots, no loadout, never
 // deployed as a mech); it persists in the campaign save and is shown on the salvage screen.
 struct VehicleStockpile {
@@ -48,16 +65,22 @@ inline bool migrateVehicleToStockpile(bool stockpileBlockPresent, bool vehicleUn
 inline bool salvageVehicleEligible(bool all, bool vehicles, bool enemy, bool air, bool disabled, bool destroyed) {
     return all && vehicles && enemy && !air && (disabled || destroyed);
 }
-// The salvage screen opens when the campaign mission asks for it (PlaySalvage) or when at least one eligible enemy vehicle was wrecked,
-// so vehicles settlement stocks are never silent. One answer, computed once, gates both the screen and the pilot-review sequencing.
-inline bool showSalvageScreen(bool playSalvage, long eligibleVehicles) {
-    return playSalvage || eligibleVehicles > 0;
+// One answer for the count that opens the salvage screen and for its vehicle rows: an eligible wreck with a catalog variant that is
+// not hidden foot infantry.
+inline bool salvageVehicleRow(bool eligible, bool hasVariant, bool hiddenFoot) { return eligible && hasVariant && !hiddenFoot; }
+// The salvage screen opens when the campaign mission asks for it (PlaySalvage) or when it has at least one vehicle row to offer.
+// One answer, computed once, gates both the screen and the pilot-review sequencing.
+inline bool showSalvageScreen(bool playSalvage, long vehicleRows) {
+    return playSalvage || vehicleRows > 0;
 }
 
-// Ticking either kind of row debits its displayed price; unticking refunds it.
-inline long salvageRowBalanceDelta(bool /*vehicleUnit*/, bool pressedNow, long cost) {
+// Ticking either kind of row debits its shown price; unticking refunds it. Under infinite money no row moves C-Bills.
+inline long salvageRowBalanceDelta(bool infiniteMoney, bool pressedNow, long cost) {
+    if (infiniteMoney) return 0;
     return pressedNow ? -cost : cost;
 }
+// The weight on the salvage panel: whole tons ("15"), never "15.000000".
+inline std::string tonsText(float tons) { return std::to_string(std::lround(tons)); }
 // aListBox::AddItem returns the new index, or the negative TOO_MANY_ITEMS code when the 128-row list is full.
 // Checked BEFORE a row is built: each row owns a slot of the fixed 240-slot force-group icon pool.
 inline bool salvageRowHasRoom(long itemCount, long maxItems) { return itemCount < maxItems; }

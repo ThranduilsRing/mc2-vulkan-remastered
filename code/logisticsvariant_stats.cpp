@@ -13,6 +13,8 @@
 #include "utils/mc2log.h"
 #include "logistics_save_version.h"
 #include "purchase_catalog.h"
+#include "economy_rules.h"
+#include "icon_registry.h"
 
 
 int LogisticsVariant::getCost( ) const 
@@ -727,6 +729,18 @@ LogisticsVariant::LogisticsVariant(const LogisticsVehicle& vehicle, int chassisI
 	for (long i = 0; i < componentCount; ++i) components[i].location = CHEST;
 }
 
+bool LogisticsChassis::readFoot( FitIniFile& file, float tons, bool vehicle )
+{
+	// The marks GroundVehicle reads from the object's General block, with its defaults (both TRUE when absent).
+	bool sensorContact = true, pathLocks = true;
+	if ( vehicle && tons <= 5.f && file.seekBlock( "General" ) == NO_ERR )
+	{
+		if ( file.readIdBoolean( "IsSensorContact", sensorContact ) != NO_ERR ) sensorContact = true;
+		if ( file.readIdBoolean( "PathLocks", pathLocks ) != NO_ERR ) pathLocks = true;
+	}
+	return mc2::rules::footInfantry( tons, vehicle, sensorContact, pathLocks );
+}
+
 void LogisticsVehicle::init( FitIniFile& file )
 {
 	bIsVehicle = true;   // VEHICLE-AUTO-PILOT-1: this chassis is a vehicle/support unit
@@ -757,7 +771,11 @@ void LogisticsVehicle::init( FitIniFile& file )
 	helpID = encyclopediaID = IDS_VEHICLE_DESCRIPTION_0;
 	componentAreaWidth = 6;
 	componentAreaHeight = 9;
+	// IconIndex counts cells of the vehicle HUD strip, the sheet the salvage row and the force group draw from; 0 is a cell (a tank).
 	iconPictureIndex = 0;
+	file.readIdLong( "IconIndex", iconPictureIndex );
+	iconSheet = std::string( unit_icons::kVehicleStrip );
+	bFoot = readFoot( file, maxWeight, true );
 	iconFileNames[0] = "MCL_GN_MECHICONRAVEN";
 	iconFileNames[1] = iconFileNames[2] = "MCL_MC_MECHPAYLOADRAVEN";
 

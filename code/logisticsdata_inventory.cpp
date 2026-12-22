@@ -3,6 +3,9 @@
 // Declared in the class headers; shared names in logisticsdata_internal.h.
 #include "logisticsdata_internal.h"
 #include "purchase_catalog.h"
+#include "inifile.h"
+#include <algorithm>
+#include <format>
 
 
 // Interactive cheat gates -- read once at startup, default OFF (unset = nullptr = false)
@@ -66,6 +69,44 @@ int LogisticsData::vehiclesInInventory() const
 	return n;
 }
 
+bool LogisticsData::campaignSells( const LogisticsVariant* pVar )
+{
+	if ( !pVar || !missionInfo )
+		return false;
+	const char* files[1024];
+	long fileCount = 1024;
+	missionInfo->getAllPurchaseFiles( files, fileCount );
+	fileCount = std::min( fileCount, 1024L );
+	std::string key;
+	for ( long i = 0; i < fileCount; ++i )
+		key += std::string( files[i] ) + ";";
+	if ( key != campaignSoldKey )
+	{
+		// Read once per campaign: every chassis its purchase files sell ([Mechs] MechN = chassis file stem).
+		campaignSoldKey = key;
+		campaignSoldStems.clear();
+		for ( long i = 0; i < fileCount; ++i )
+		{
+			FitIniFile file;
+			if ( NO_ERR != file.open( files[i] ) || NO_ERR != file.seekBlock( "Mechs" ) )
+				continue;
+			for ( int m = 0; m < 255; ++m )
+			{
+				char name[255];
+				if ( NO_ERR != file.readIdString( std::format( "Mech{}", m ).c_str(), name, 254 ) )
+					break;
+				campaignSoldStems.insert( mc2::str::ascii_lower( std::string( name ) ) );
+			}
+		}
+	}
+	return campaignSoldStems.contains( mc2::str::ascii_lower( std::filesystem::path( pVar->getFileName() ).stem().string() ) );
+}
+
+bool LogisticsData::footHidden( const LogisticsVariant* pVar )
+{
+	return pVar && mc2::rules::footHidden( pVar->getChassis()->isFoot(), pVar->getChassis()->isFoot() && campaignSells( pVar ) );
+}
+
 int LogisticsData::getPurchasableMechs( LogisticsVariant** array, int& count )
 {
 	ensureMechBayDataLoaded("getPurchasableMechs");
@@ -77,7 +118,7 @@ int LogisticsData::getPurchasableMechs( LogisticsVariant** array, int& count )
 	for (auto & variant : instance->variants)
 	{
 		if ( mc2purchase::listed( variant->isAvailable(), mc2purchase::neverSold( mc2purchase::unitTable(), std::filesystem::path(variant->getFileName()).stem().string() ),
-				variant->getChassis()->isVehicle(), rules().purchaseVehicles, variant->authored ) )
+				variant->getChassis()->isVehicle(), rules().purchaseVehicles, variant->authored ) && !footHidden( variant.get() ) )
 		{
 			if ( count >= arraySize )
 			{
@@ -110,7 +151,7 @@ std::expected<void, int> LogisticsData::purchaseMech( LogisticsVariant* pVariant
 {
 	if ( !pVariant )
 		return std::unexpected(-1);
-	if ( !mc2purchase::purchasable(pVariant->getChassis()->isVehicle(), rules().purchaseVehicles, pVariant->authored) )
+	if ( !mc2purchase::purchasable(pVariant->getChassis()->isVehicle(), rules().purchaseVehicles, pVariant->authored) || footHidden( pVariant ) )
 		return std::unexpected(INVALID_ID);
 
 	int RP = pVariant->getCost();
@@ -131,7 +172,7 @@ std::expected<void, int> LogisticsData::canPurchaseMech( LogisticsVariant* pVar 
 {
 	if ( !pVar )
 		return std::unexpected(INVALID_ID);
-	if ( !mc2purchase::purchasable(pVar->getChassis()->isVehicle(), rules().purchaseVehicles, pVar->authored) )
+	if ( !mc2purchase::purchasable(pVar->getChassis()->isVehicle(), rules().purchaseVehicles, pVar->authored) || footHidden( pVar ) )
 		return std::unexpected(INVALID_ID);
 
 	if ( cheatInfiniteMoney() )
@@ -445,8 +486,10 @@ LogisticsData::MechList	LogisticsData::getInventory()
 	ensureMechBayDataLoaded("getInventory");
 	MechList snapshot;
 	snapshot.reserve( inventory.size() );
+	// Hidden foot infantry from an old save stays in the raw inventory (and the save) but is never shown, sold or deployed.
 	for ( const auto& mech : inventory )
-		snapshot.push_back( mech.get() );
+		if ( !footHidden( mech->getVariant() ) )
+			snapshot.push_back( mech.get() );
 	return snapshot;
 }
 

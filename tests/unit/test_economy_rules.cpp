@@ -64,13 +64,79 @@ TEST_CASE("economy rules: limited supply consumes purchases and retains stripped
     CHECK(supply.allows(2, {{7, 2}}));
 }
 
-TEST_CASE("economy rules: ticked vehicle or infantry salvage never enters the mech bay") {
-    CHECK(salvageEntersMechBay(false, true));
-    CHECK_FALSE(salvageEntersMechBay(false, false));
-    CHECK_FALSE(salvageEntersMechBay(true, true));
-    CHECK_FALSE(salvageEntersMechBay(true, false));
-    CHECK(salvagedVehicleDeployable(true));   // PurchaseVehicles ON: salvaged vehicles are deployable, not stockpile-only
+TEST_CASE("economy rules: only a ticked salvage row is received; a vehicle never enters the mech bay as a mech") {
+    CHECK(salvageRowReceipt(true, false, false) == SalvageReceipt::Inventory);    // a ticked mech joins the mech bay
+    CHECK(salvageRowReceipt(true, true, true) == SalvageReceipt::Inventory);      // PurchaseVehicles ON: a deployable vehicle
+    CHECK(salvageRowReceipt(true, true, false) == SalvageReceipt::Stockpile);     // PurchaseVehicles OFF: the stockpile
+    CHECK(salvageRowReceipt(false, false, true) == SalvageReceipt::None);         // not ticked: not kept, under any rule
+    CHECK(salvageRowReceipt(false, true, true) == SalvageReceipt::None);
+    CHECK(salvageRowReceipt(false, true, false) == SalvageReceipt::None);
+    CHECK(salvagedVehicleDeployable(true));
     CHECK_FALSE(salvagedVehicleDeployable(false));
+}
+
+TEST_CASE("economy rules: a vehicle bound for the stockpile costs nothing; a deployable one costs its shown price") {
+    CHECK(salvageRowPrice(true, true, 2816) == 2816);
+    CHECK(salvageRowPrice(true, false, 2816) == 0);
+    CHECK(salvageRowPrice(false, false, 2816) == 2816);   // a mech row always costs its price
+}
+
+TEST_CASE("economy rules: foot infantry by its data, never by name") {
+    struct Unit { const char* name; float tons; bool vehicle, sensorContact, pathLocks, foot; };
+    // Values read from the unit data (E:/mc2-live/proofs/957-salvage-rows/unit_table.txt; MC2X and compat-core from their object2.pak).
+    constexpr Unit units[] = {
+        {"stock Infantry", 1, true, false, false, true},
+        {"stock PoweredArmor", 5, true, false, false, true},
+        {"MC2X Infantry", 1, true, true, false, true},
+        {"MC2X PoweredArmor", 2, true, true, false, true},
+        {"MC2X Elemental (mech chassis)", 5, false, true, true, true},
+        {"Carver Gnome", 5, true, false, false, true},
+        {"mw5_infantry_gunner", 1, true, false, false, true},
+        {"mw5_clan_elemental", 5, true, false, false, true},
+        {"stock Jeep", 5, true, true, false, false},
+        {"stock ArmoredCar", 5, true, true, false, false},
+        {"stock Forklift", 5, true, true, false, false},
+        {"stock Motorcycle", 1, true, true, true, false},
+        {"compat-core IceRunner", 70, true, false, true, false},
+        {"stock LRM Carrier", 50, true, true, true, false},
+        {"stock Centipede", 15, true, true, true, false},
+        {"scoutcopter", 5, true, true, true, false},
+        {"mw5 igor_lifter", 5, true, true, true, false},
+        {"a 20 t mech", 20, false, true, true, false},
+    };
+    for (const auto& u : units) {
+        CAPTURE(u.name);
+        CHECK(footInfantry(u.tons, u.vehicle, u.sensorContact, u.pathLocks) == u.foot);
+    }
+}
+
+TEST_CASE("economy rules: foot infantry stays where the campaign sells it, and is hidden elsewhere") {
+    CHECK(footHidden(true, false));
+    CHECK_FALSE(footHidden(true, true));
+    CHECK_FALSE(footHidden(false, false));
+}
+
+TEST_CASE("economy rules: one answer for the salvage count and its vehicle rows") {
+    CHECK(salvageVehicleRow(true, true, false));          // LRM Carrier, Centipede
+    CHECK_FALSE(salvageVehicleRow(true, true, true));     // infantry
+    CHECK_FALSE(salvageVehicleRow(true, false, false));   // a wreck with no catalog variant
+    CHECK_FALSE(salvageVehicleRow(false, true, false));
+    // 8 infantry and a variant-less wreck open no screen; one LRM Carrier more opens it.
+    long rows = 0;
+    for (int i = 0; i < 8; ++i) rows += salvageVehicleRow(true, true, true);
+    rows += salvageVehicleRow(true, false, false);
+    CHECK(rows == 0);
+    CHECK_FALSE(showSalvageScreen(false, rows));
+    rows += salvageVehicleRow(true, true, false);
+    CHECK(rows == 1);
+    CHECK(showSalvageScreen(false, rows));
+}
+
+TEST_CASE("economy rules: the salvage panel prints whole tons") {
+    CHECK(tonsText(15.f) == "15");
+    CHECK(tonsText(1.f) == "1");
+    CHECK(tonsText(32.5f) == "33");
+    CHECK(tonsText(0.f) == "0");
 }
 
 TEST_CASE("economy rules: the vehicle stockpile counts by name and ignores empty or non-positive adds") {
@@ -106,11 +172,12 @@ TEST_CASE("economy rules: a pre-stockpile save moves its inventory vehicles to t
     CHECK_FALSE(migrateVehicleToStockpile(false, true, false, true));    // bought vehicles are legitimate inventory
 }
 
-TEST_CASE("economy rules: ticking a vehicle salvage row debits and refunds its price") {
-    CHECK(salvageRowBalanceDelta(true, true, 500) == -500);
-    CHECK(salvageRowBalanceDelta(true, false, 500) == 500);
-    CHECK(salvageRowBalanceDelta(false, true, 500) == -500);   // a mech row debits when ticked on
-    CHECK(salvageRowBalanceDelta(false, false, 500) == 500);   // and refunds when ticked off
+TEST_CASE("economy rules: ticking a salvage row debits its price and unticking refunds it, except under infinite money") {
+    CHECK(salvageRowBalanceDelta(false, true, 500) == -500);   // ticked on: debit
+    CHECK(salvageRowBalanceDelta(false, false, 500) == 500);   // ticked off: refund
+    CHECK(salvageRowBalanceDelta(false, true, 500) + salvageRowBalanceDelta(false, false, 500) == 0);   // tick and untick: same balance
+    CHECK(salvageRowBalanceDelta(true, true, 500) == 0);       // infinite money: no row moves C-Bills
+    CHECK(salvageRowBalanceDelta(true, false, 500) == 0);
 }
 
 TEST_CASE("economy rules: a salvage row counts only when the list accepted it") {
