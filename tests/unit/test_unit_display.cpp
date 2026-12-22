@@ -507,7 +507,7 @@ TEST_CASE("unit icons: a stock vehicle with an install mech/<stem> picture draws
         const auto has = [&](const std::string& key) { return art.registry.find(key) != nullptr; };
         Query query{stem, stem, mechSheet, 3, 1000000, 1000000, {}};
         query.vehicle = true;
-        const bool bayServes = bayPictureServes(art.priority.at(bay), 1000000);
+        const bool bayServes = bayPictureServes(true, art.priority.at(bay), 1000000);
         CHECK_FALSE(bayServes);
         // Storage, purchase and deployment (apply -> vehiclePick) and the salvage row (blit -> sheetCellPick): the same strip cell.
         const Pick storage = art.registry.vehiclePick(art.priority, query, strip, false, bayServes);
@@ -529,10 +529,16 @@ TEST_CASE("unit icons: a stock vehicle with an install mech/<stem> picture draws
     const Icon* bay = mod.icon("mech/igor_lifter", 0);
     Query query{"igor_lifter", "igor_lifter", strip, 30, 0, 1000000, {}};
     query.vehicle = true;
-    CHECK(bayPictureServes(0, 1000000));
+    CHECK(bayPictureServes(true, 0, 1000000));
+    CHECK(bayPictureServes(false, kBaseRank, 1000000));   // a mech keeps the install's loose picture past its sheet
     CHECK(mod.registry.vehiclePick(mod.priority, query, strip, false, true).icon == bay);
     CHECK(mod.registry.find(sheetCellPick(strip, 30, "igor_lifter", false, true, [&](const std::string& k) { return mod.registry.find(k) != nullptr; })) == bay);
-    CHECK_FALSE(bayPictureServes(3, 1));   // a dependency's picture under the active mod's sheet
+    // Inside the strip its own cell comes first in both, as the salvage row orders them: storage never shows the picture instead.
+    query.index = 0;
+    const Icon* own = mod.registry.find(legacyKey(strip, 0));
+    CHECK(mod.registry.vehiclePick(mod.priority, query, strip, false, true).icon == own);
+    CHECK(mod.registry.find(sheetCellPick(strip, 0, "igor_lifter", false, true, [&](const std::string& k) { return mod.registry.find(k) != nullptr; })) == own);
+    CHECK_FALSE(bayPictureServes(true, 3, 1));   // a dependency's picture under the active mod's sheet
 }
 
 TEST_CASE("unit icons: a vehicle skips a named HUD picture no mod owns (the install's bulldog is a helicopter)") {

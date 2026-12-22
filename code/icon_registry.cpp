@@ -359,9 +359,9 @@ std::string dataKey(std::string_view path) {
 bool cellStockServes(const std::string& stem, const std::string& sheet) {
     return !modOwned(LookupModPriority(("data/objects/" + stem + ".csv").c_str())) && modOwned(LookupModPriority(canonical(sheet).c_str()));
 }
-bool cellBayServes(const std::string& stem, const std::string& sheet) {
+bool cellBayServes(const std::string& stem, const std::string& sheet, bool vehicle) {
     const auto found = namedPriority.find("mech/" + stem);
-    return found != namedPriority.end() && bayPictureServes(found->second, LookupModPriority(sheet.c_str()));
+    return found != namedPriority.end() && bayPictureServes(vehicle, found->second, LookupModPriority(sheet.c_str()));
 }
 }
 
@@ -394,7 +394,7 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
     query.vehicle = subject.vehicle;
     // The template's sheet numbers mechs: a vehicle takes its own cell unless a mod brings art of its own, by the salvage row's lookup.
     auto pick = ownSheet.empty() ? registry.select(namedPriority, query)
-        : registry.vehiclePick(namedPriority, query, ownSheet, cellStockServes(query.stem, ownSheet), cellBayServes(query.stem, ownSheet));
+        : registry.vehiclePick(namedPriority, query, ownSheet, cellStockServes(query.stem, ownSheet), cellBayServes(query.stem, ownSheet, true));
     const Icon* icon = pick.icon;
     // A chassis is one chassis whichever source owns its CSV: an MCO Atlas uses stock's Atlas art, an MCO Crab the bt2018 Crab.
     // Match by chassis name across sources, never by VFS rank, before any generic fallback.
@@ -500,7 +500,7 @@ void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, 
     const Icon* found = registry.lookupHud(pick.key, tiered, singleRank, tieredRank, key, LookupModPriority(sheet.c_str()));
     // The sheet's cell, a stock cell under a pack's sheet, an MC2X bay picture, the mc2x_mechicons cell (sheetCellPick, as storage draws).
     if (!found && !back) {
-        const std::string pickKey = sheetCellPick(canonical(sheet), index, stem, cellStockServes(stem, sheet), cellBayServes(stem, sheet),
+        const std::string pickKey = sheetCellPick(canonical(sheet), index, stem, cellStockServes(stem, sheet), cellBayServes(stem, sheet, vehicle),
             [](const std::string& k) { return registry.find(k) != nullptr; });
         found = pickKey.empty() ? nullptr : registry.find(pickKey);
     }

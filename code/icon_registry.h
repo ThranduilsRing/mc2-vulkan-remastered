@@ -196,9 +196,9 @@ std::string sheetCellPick(std::string_view sheet, long index, std::string_view s
 // A named HUD picture serves a vehicle only when a mod owns it: the install's own vehicle pictures (bulldog, rommel, schrek, ...) are
 // helicopters cut from the mech sheet and sit in the never rewritten loose pak.
 inline bool namedHudServesVehicle(bool vehicle, int rank) { return !vehicle || modOwned(rank); }
-// sheetCellPick's bay picture past the vehicle strip: an MC2X transport's own picture, ranked at or above the sheet. The install's
-// loose mech/<stem> pictures (bulldog, rommel, schrek, condor, pegasus) are helicopters, never a vehicle's cell.
-inline bool bayPictureServes(int bayRank, int sheetRank) { return modOwned(bayRank) && bayRank <= sheetRank; }
+// sheetCellPick's bay picture past the sheet: one ranked at or above the sheet, for a vehicle only a mod's own (an MC2X transport). The
+// install's loose mech/<stem> pictures for vehicles (bulldog, rommel, schrek, condor, pegasus) are helicopters, never a vehicle's cell.
+inline bool bayPictureServes(bool vehicle, int bayRank, int sheetRank) { return namedHudServesVehicle(vehicle, bayRank) && bayRank <= sheetRank; }
 
 // What the resolver knows about the unit it finds art for: the chassis CSV path (its stem is the first
 // own-art name) and the name the author wrote in that file (the second; MCO ships "mechicons/Storm crow.tga").
@@ -301,12 +301,12 @@ public:
         return pick;
     }
 
-    // storage, purchase and deployment (apply) for a vehicle with a cell of its own (ownSheet, the strip or a mod sheet): select()'s
-    // HUD art or mod-owned picture, else the cell the salvage row and force group (blit) draw, by the same sheetCellPick; never the
-    // template's mech cell. Empty: no art (the caller's fallbacks).
+    // storage, purchase and deployment (apply) for a vehicle with a cell of its own (ownSheet, the strip or a mod sheet), in the salvage
+    // row and force group's (blit) order: select()'s mod-owned HUD art, else sheetCellPick (its own cell before a mod's mech/<stem>
+    // picture, which serves only past the sheet); never the template's mech cell. Empty: no art (the caller's fallbacks).
     Pick vehiclePick(const std::map<std::string, int>& priority, const Query& q, const std::string& ownSheet, bool stockServes, bool bayServes) const {
         Pick pick = select(priority, q);
-        if (ownSheet.empty() || pick.hud || pick.named) return pick;
+        if (ownSheet.empty() || pick.hud) return pick;
         const std::string key = sheetCellPick(ownSheet, q.index, q.stem, stockServes, bayServes, [&](const std::string& k) { return find(k) != nullptr; });
         const Icon* own = key.empty() ? nullptr : find(key);
         return own ? Pick{own, own, false, false} : Pick{};

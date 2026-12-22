@@ -1396,6 +1396,11 @@ foreach(slice foot_hidden foot_inventory_view foot_load_mech foot_load_report fo
 endforeach()
 set_source_files_properties(test_foot_infantry_seam.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 target_sources(mc2_tests PRIVATE test_foot_infantry_seam.cpp)
+# A vehicle chassis' foot marks and strip cell read from its object fit (verbatim slice; test_vehicle_marks_seam.cpp).
+mc2_height_slice(vehicle_marks code/logisticsvariant_stats.cpp "bool LogisticsChassis::readFoot(" "void LogisticsVehicle::init(")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/vehicle_marks.inc" CONTENT "${vehicle_marks}")
+set_source_files_properties(test_vehicle_marks_seam.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+target_sources(mc2_tests PRIVATE test_vehicle_marks_seam.cpp)
 
 # Refused campaign loads: compile the actual load/preflight/save decisions against
 # a catalog and campaign double. Keep the harness usable with origin/main sources
