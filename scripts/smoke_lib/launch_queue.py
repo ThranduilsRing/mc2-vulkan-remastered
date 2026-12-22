@@ -40,8 +40,9 @@ def ops_dir() -> Path:
 
 
 def _private() -> bool:
-    """A test (private lease file) that names no MC2_OPS_DIR: the live ops folder is not its business."""
-    return host_lease.redirected() and not os.environ.get("MC2_OPS_DIR")
+    """A test (private lease file) that names no MC2_OPS_DIR: the live ops folder is not its business. Asks the variable, not redirected(): tests of the
+    real host's rules replace that function, and four of them wrote rows into the live history on 12-22."""
+    return bool(os.environ.get(host_lease.PATH_ENV) or "pytest" in sys.modules) and not os.environ.get("MC2_OPS_DIR")
 
 
 def part_on(part: str) -> bool:
@@ -56,6 +57,12 @@ def part_on(part: str) -> bool:
         return False
     off = PARTS & set(re.findall(r"[a-z]+", text.lower()))
     return bool(off) and part not in off
+
+
+def _no_history() -> bool:
+    """No rows and no view: a test without its own ops folder, the off word, or a PC that has no ops folder (every launcher writes rows since slice 1;
+    on Linux "A:/Games/mc2-ops" is a relative path and would be created inside the checkout)."""
+    return _private() or not ops_dir().is_dir() or not part_on("history")
 
 
 def tool_name(argv0: str) -> str:
@@ -77,7 +84,7 @@ def _warn(exc: OSError) -> None:
 
 def record(row: dict) -> None:
     """Append one row. A test (private lease file) writes only when it names its own MC2_OPS_DIR: the live history is never touched."""
-    if _private() or not part_on("history"):
+    if _no_history():
         return
     path = ops_dir() / "state" / "launch-history.jsonl"
     try:
@@ -108,7 +115,7 @@ def _machine_started() -> float:
 
 def close_dead() -> None:
     """Write the rows of runs whose process is gone. Never raises."""
-    if _private() or not part_on("history"):
+    if _no_history():
         return
     try:
         files = list(_open_dir().glob("*.json"))
@@ -142,7 +149,7 @@ class Launch:
     def __init__(self, at_exit: bool = True, **known):
         tool = known.get("tool") or tool_name(sys.argv[0])
         self.row = {"class": game_class(tool), "host": socket.gethostname(), "batch": os.environ.get(host_lease.BATCH_ENV) or None,
-                    "queued": round(time.time(), 1), "wait_s": 0.0, "waited_behind": {}, **known, "tool": tool}
+                    "queued": round(time.time(), 1), **known, "tool": tool}   # wait_s and waited_behind: null until a wait was measured
         self.row.setdefault("id", f"{self.row['queued']:.0f}-{os.getpid()}")
         self.open = True
         self._since = None                # this run itself holds the card since then
@@ -156,7 +163,7 @@ class Launch:
 
     def note(self, **more) -> None:
         self.row.update({k: round(v, 1) if isinstance(v, float) else v for k, v in more.items()})
-        if not self.open or _private() or not part_on("history"):
+        if not self.open or _no_history():
             return
         try:
             _open_dir().mkdir(parents=True, exist_ok=True)
@@ -200,7 +207,7 @@ class Launch:
 
 def publish(text: str) -> None:
     """LAUNCH-QUEUE.txt. Never raises and never waits: a view that is one change behind harms nobody."""
-    if _private() or not part_on("history"):
+    if _no_history():
         return
     path = ops_dir() / "state" / "LAUNCH-QUEUE.txt"
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
@@ -226,7 +233,7 @@ def summary(hours: float = 24.0) -> str:
                     continue
             except (ValueError, TypeError, AttributeError):
                 continue
-            s = by.setdefault(str(r.get("class")), {"waits": [], "card": 0.0, "bad": {}, "behind": {}})
+            s = by.setdefault(str(r.get("class")), {"waits": [], "card": 0.0, "load": 0.0, "bad": {}, "behind": {}})
             wait, card = r.get("wait_s"), r.get("card_s")
             if wait is None and r.get("granted"):
                 wait = max(0.0, r["granted"] - max(r.get("checked") or 0, r["queued"]))
@@ -235,6 +242,8 @@ def summary(hours: float = 24.0) -> str:
             if card is None and r.get("granted") and r.get("released"):
                 card = r["released"] - r["granted"]
             s["card"] += card or 0
+            if r.get("ready") and r.get("game_start"):
+                s["load"] += r["ready"] - r["game_start"]
             if r.get("outcome") not in ("PASS", None):
                 s["bad"][r["outcome"]] = s["bad"].get(r["outcome"], 0) + 1
             for who, sec in (r.get("waited_behind") or {}).items():
@@ -244,7 +253,7 @@ def summary(hours: float = 24.0) -> str:
         w = sorted(s["waits"])
         top = ", ".join(f"{who} {sec:.0f} s" for who, sec in sorted(s["behind"].items(), key=lambda kv: -kv[1])[:3])
         out.append(f"{cls}: {len(w)} waits, median {w[len(w) // 2] if w else 0:.0f} s, longest {w[-1] if w else 0:.0f} s, total {sum(w) / 60:.1f} min; "
-                   f"card {s['card'] / 60:.1f} min; not PASS: {s['bad'] or 'none'}; waited for: {top or '-'}")
+                   f"card {s['card'] / 60:.1f} min, {s['load'] / 60:.1f} of it seen loading; not PASS: {s['bad'] or 'none'}; waited for: {top or '-'}")
     return "\n".join(out)
 
 

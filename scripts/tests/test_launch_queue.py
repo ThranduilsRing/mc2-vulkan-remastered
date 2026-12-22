@@ -136,6 +136,13 @@ def test_a_batch_of_the_merge_gate_is_a_merge_without_any_variable(lease, other)
     assert host_lease._read(lease)["merge"] is True
 
 
+def test_a_gate_started_by_hand_never_waits_for_its_own_capture_window(lease):
+    """Its batch holder is a child of the process that wrote the marker, and has no variable that says merge."""
+    gate = {"pid": os.getppid(), "created": host_lease.child_registry.process_create_time(os.getppid())}
+    host_lease._write_record(host_lease.gate_window_path(), {**gate, "started": time.time()})
+    assert host_lease.gate_window_blocks() and _granted(label="batch merge-gate-77", exclusive=True)
+
+
 @pytest.mark.parametrize("text", ["order", ""])
 def test_the_off_switch_restores_the_old_order(lease, other, monkeypatch, text):
     (lease.parent / "ops" / "LAUNCH-QUEUE-OFF").write_text(text, encoding="utf-8")
@@ -331,6 +338,23 @@ def test_a_history_that_cannot_be_written_stops_no_run(lease, capsys):
     assert "was not written" in capsys.readouterr().err and not host_lease.holds()
 
 
+def test_a_test_that_plays_the_real_host_never_writes_into_the_live_ops_folder(lease, monkeypatch):
+    monkeypatch.delenv("MC2_OPS_DIR")
+    monkeypatch.setattr(host_lease, "redirected", lambda: False)
+    monkeypatch.setattr(launch_queue, "ops_dir", lambda: lease.parent / "ops")      # stands for the live one
+    monkeypatch.setattr(host_lease, "_host_engines", lambda: [])                    # and never look at the real one
+    assert _granted()
+    host_lease.release()
+    assert list((lease.parent / "ops").iterdir()) == []
+
+
+def test_a_pc_without_the_ops_folder_gets_none_and_no_warning(lease, monkeypatch, capsys):
+    monkeypatch.setenv("MC2_OPS_DIR", str(lease.parent / "not here"))
+    assert _granted()
+    host_lease.release()
+    assert not (lease.parent / "not here").exists() and "launch-queue" not in capsys.readouterr().err
+
+
 def test_a_batch_has_one_row_for_its_holder_and_its_runs_have_no_card_time(lease, monkeypatch):
     host_lease.hold("orig-gl-play", 60, timeout_s=30, log=lambda m: None)
     monkeypatch.setenv(host_lease.BATCH_ENV, "orig-gl-play")
@@ -421,8 +445,8 @@ def test_a_release_through_another_import_of_the_module_is_no_loss(lease, capsys
 def old_root(tmp_path_factory):
     root = tmp_path_factory.mktemp("old")
     tar = root / "old.tar"
-    got = subprocess.run(["git", "-C", ROOT, "archive", "-o", str(tar), OLD, "scripts/smoke_lib", "scripts/console_child.py", "scripts/build_tokens.py"],
-                         **console_child.child_kwargs(redirected=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+    got = console_child.run_console(subprocess.run, ["git", "-C", ROOT, "archive", "-o", str(tar), OLD, "scripts/smoke_lib", "scripts/console_child.py",
+                                                     "scripts/build_tokens.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if got.returncode:
         pytest.skip(f"{OLD[:10]} is not in this clone")
     import tarfile

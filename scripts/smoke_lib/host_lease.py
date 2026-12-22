@@ -1432,7 +1432,8 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
                 ticket["polled"] = now
                 if not any(t is ticket for t in queue):
                     _join(queue, ticket, now) if order else queue.append(ticket)
-                window = (not _in_gate() and not reserved_here if order else priority in (0.25, 1)) and gate_window_blocks()
+                # merge without _merge_row(): the batch of a gate that merge_run did not start. It never waited out a window, which is its own gate's.
+                window = (not _in_gate() and not reserved_here and merge == _merge_row() if order else priority in (0.25, 1)) and gate_window_blocks()
                 turn = order and not window and _has_turn(ticket, queue, now)
                 if turn and exclusive and (unleased_lane_engines([r for _, r in _records() if _holder_alive(r)]) or scan()):
                     turn = False                                 # it could not start: then its turn would only stop the merge

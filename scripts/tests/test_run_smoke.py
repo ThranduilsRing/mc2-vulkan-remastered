@@ -362,6 +362,20 @@ def test_the_history_row_has_the_times_that_were_seen(smoke):
     assert row["outcome"] == "PASS" and row["tool"] == "run_smoke" and row["class"] == "check" and row["seal"] and row["ready"] is None
 
 
+def test_the_history_row_tells_loading_from_playing(smoke):
+    """`ready` was null in every row until 12-22: the moment the mission could be played, from the game's own [TIMING v1] event=mission_ready."""
+    game = smoke._game
+
+    def loads_47_s(cfg):
+        result = game(cfg)
+        result.summary.mission_ready_ms = 47422.2
+        return result
+    smoke.patch.setattr(run_smoke, "run_one", loads_47_s)
+    assert smoke.run() == 0
+    row, = smoke.history()
+    assert row["ready"] - row["game_start"] == pytest.approx(47.4, abs=0.11)
+
+
 def test_auto_acquire_refuses_a_folder_instead_of_locking_its_parent(tmp_path, monkeypatch):
     from scripts.smoke_lib import deploy_lease
     monkeypatch.setattr(deploy_lease, "LEASE_REGISTRY_PATH", tmp_path / "folders.json")
