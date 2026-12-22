@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -17,7 +18,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import merge_gate  # noqa: E402
 import row_watchdog  # noqa: E402
 from scripts import console_child  # noqa: E402
-from scripts.smoke_lib import host_lease  # noqa: E402
+from scripts.smoke_lib import bounded_wait, host_lease  # noqa: E402
 
 GATE_ROW = ("import os, sys, time; sys.path.insert(0, r'%s'); from scripts.smoke_lib import host_lease as h\n"
             "h.acquire('merge row', timeout_s=40, log=lambda m: None)\n"
@@ -135,27 +136,50 @@ def test_time_queued_for_the_lease_counts_against_neither_limit(tmp_path, monkey
     log.close()
 
 
-@pytest.mark.parametrize("plays_s, want, said", [(5, 0, "launched"), (99, 4, "gave up")])
-def test_a_row_that_waits_for_the_owners_game_is_not_killed_by_its_limit(tmp_path, monkeypatch, plays_s, want, said):
-    """The owner starts a game after the row got the lease (between two missions): the wait outlasts the row's 2 s limit and 1 s silence limit. The
-    row launches afterwards, or refuses as an environment red; a kill in between would have read as the tip's timeout."""
+WAITS = {   # every bounded wait a merge row can meet; each is blocked until `end`, or gives up after 6 s
+    "launch": "h.acquire('row', log=lambda m: None); h.owner_engines = lambda: [(1, 'mc2.exe')] if busy() else []; held()\n"
+              "try: h.ensure_held('row', log=lambda m: None); why = ''\n"
+              "except h.HostLeaseBusy as e: why = str(e)\n",
+    "pc_run": "import pc_run; pc_run.OWNER_POLL_S = 1; pc_run.owner_game_reason = lambda: 'owner game running' if busy() else ''; held()\n"
+              "why = pc_run.OwnerGameWait(6).clear('saveload')\n",
+    "folder": "from scripts.smoke_lib import bounded_wait; held()\n"
+              "why = '' if bounded_wait.wait_until(lambda: 'leased' if busy() else '', 'deploy folder', 6) else 'gave up'\n"}
+
+
+@pytest.mark.parametrize("plays_s, want", [(5, 0), (99, 4)])
+@pytest.mark.parametrize("where", WAITS)
+def test_a_row_that_waits_for_somebody_else_is_not_killed_by_its_limit(tmp_path, monkeypatch, where, plays_s, want):
+    """The owner starts a game while a row is under way, or another run has the row's folder: the wait outlasts the row's 2 s limit and 1 s silence
+    limit. The row goes on afterwards, or refuses as an environment red; a kill in between would have read as the tip's timeout."""
     for k, v in (("MC2_HOST_GAME_SLOTS", "1"), ("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json")), (host_lease.TIMEOUT_ENV, "6")):
         monkeypatch.setenv(k, v)
     monkeypatch.delenv(host_lease.BATCH_ENV, raising=False)
     monkeypatch.setattr(row_watchdog, "HANG_LOG", tmp_path / "gate-hang.jsonl")
-    log, p = _spawn(tmp_path, f"import sys, time; sys.path.insert(0, r'{ROOT}'); from scripts.smoke_lib import host_lease as h\n"
-                    f"h.acquire('row', log=lambda m: None); end = time.time() + {plays_s}; print('held', flush=True)\n"
-                    "h.owner_engines = lambda: [(1, 'mc2.exe')] if time.time() < end else []\n"
-                    "try: h.ensure_held('row', log=lambda m: None); print('launched')\n"
-                    "except h.HostLeaseBusy as e: print(e); sys.exit(4)\n")
+    log, p = _spawn(tmp_path, f"import sys, time; sys.path[:0] = [r'{ROOT}', r'{ROOT}/tools']; from scripts.smoke_lib import host_lease as h\n"
+                    "end = [0]; busy = lambda: time.time() < end[0]\n"
+                    f"def held(): end[0] = time.time() + {plays_s}; print('held', flush=True)\n"
+                    f"{WAITS[where]}print(why or 'launched'); sys.exit(4 if why else 0)\n")
     end = time.monotonic() + 30
     while time.monotonic() < end and b"held" not in open(log.name, "rb").read():   # the interpreter's own start is not under test
         time.sleep(0.05)
     assert row_watchdog.watch(p, log, "smoke-lite", timeout=2, limit=1, poll_s=0.2) == (want, "ok")
     log.close()
     text = open(log.name, encoding="utf-8", errors="replace").read()
-    assert said in text and not list(tmp_path.glob("lease.owner-wait-*"))
-    assert want == 0 or merge_gate.infra_status(want, text).startswith("INFRA (4):")
+    assert ("gave up" if want else "launched") in text and not list(tmp_path.glob("lease.row-wait-*"))
+    assert want == 0 or where == "folder" or merge_gate.infra_status(want, text).startswith("INFRA (4):")
+
+
+def test_a_wait_marker_left_by_a_kill_stops_no_clock_and_is_removed(tmp_path, monkeypatch):
+    monkeypatch.setenv("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json"))
+    left = tmp_path / f"lease.row-wait-{os.getpid()}-1"   # the worst case: this row's process has the dead one's pid
+    left.write_text("x")
+    assert row_watchdog.lease_waiting(os.getpid())
+    os.utime(left, (time.time() - 200,) * 2)
+    assert not row_watchdog.lease_waiting(os.getpid()) and bounded_wait.MARK_STALE_S == row_watchdog.WAIT_MARK_STALE_S
+    assert bounded_wait.LEASE_FILE == host_lease.LEASE_PATH and (os.name != "nt" or host_lease.LEASE_PATH == Path(row_watchdog._LEASE_FILE))
+    seen, looks = [], iter(["busy", ""])
+    assert bounded_wait.wait_until(lambda: next(looks), "x", 60, sleep=lambda s: seen.append(row_watchdog.lease_waiting(os.getpid())), log=str)
+    assert seen == [True] and not list(tmp_path.glob("lease.row-wait-*"))
 
 
 def test_a_row_queued_for_build_tokens_is_not_hung_but_keeps_its_own_limit(tmp_path, monkeypatch):
