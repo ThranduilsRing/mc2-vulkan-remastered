@@ -136,7 +136,7 @@ def test_base_only_cli_uses_release_sums_and_skips_campaigns(tmp_path, monkeypat
     (tmp_path / "SHA256SUMS.txt").write_text(
         f"{release.sha256_file(base)} *{base.name}\n{'0' * 64} *mc2-campaigns-pt2.zip\n"
     )
-    monkeypatch.setattr(release, "verify_tree", lambda root: [])
+    monkeypatch.setattr(release, "verify_tree", lambda root, engine_build=None: [])
     monkeypatch.setattr(sys, "argv", ["verifier", "--base-only", "--no-smoke", "--zip-dir", str(tmp_path)])
     release.main()
     assert (tmp_path / release.MANIFEST_NAME).is_file()
@@ -385,9 +385,9 @@ def _base_only_world(tmp_path, monkeypatch, tree_failures=()):
     """Two zip names, extraction recorded, smokes recorded."""
     calls = {"extract": [], "smoke": []}
     monkeypatch.setattr(release, "extract_zip", lambda zip_path, dest, label: calls["extract"].append((zip_path.name, dest)) or [])
-    monkeypatch.setattr(release, "verify_tree", lambda root: list(tree_failures))
+    monkeypatch.setattr(release, "verify_tree", lambda root, engine_build=None: list(tree_failures))
     monkeypatch.setattr(release, "run_smoke", lambda exe, out, mode, dur, **kw: calls["smoke"].append((mode, kw)) or 0)
-    args = type("Args", (), dict(first_run=False, no_smoke=False, duration=1, keep_install=False))()
+    args = type("Args", (), dict(first_run=False, no_smoke=False, duration=1, keep_install=False, engine_build=None))()
     return calls, args
 
 

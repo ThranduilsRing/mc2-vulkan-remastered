@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import sys
 import zipfile
+
+import pytest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,6 +26,8 @@ def test_lane_keeps_previous_content_swaps_the_build_and_drops_trees_and_generat
     prior.mkdir()
     (engine / "shaders/vulkan").mkdir(parents=True)
     (engine / "mc2.exe").write_bytes(b"new")
+    (engine / "mc2res_64.dll").write_bytes(b"new")
+    (engine / "Mission Editor.exe").write_bytes(b"new")
     (engine / "crashpad_handler.exe").write_bytes(b"new-crash")
     (engine / "shaders/vulkan/a.spv").write_bytes(b"new-spv")
     make_zip(prior / "mc2-base-pt1.zip", {
@@ -31,7 +35,7 @@ def test_lane_keeps_previous_content_swaps_the_build_and_drops_trees_and_generat
         "data/model_overrides/models.json": b"{}", "data/model_overrides/tree/tree.glb": b"glb",
         "INSTALL.txt": b"old guide", "paks/loose.mc2pak": b"old pak", "paks/sound.mc2pak": b"sound"})
     make_zip(prior / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}", "mods/.release-campaigns.json": b"{}"})
-    inc.cmd_lane(type("A", (), {"prior": prior, "engine": engine, "lane": tmp_path / "lane", "camp": tmp_path / "camp", "prior_commit": "HEAD"}))
+    inc.cmd_lane(type("A", (), {"prior": prior, "engine": engine, "lane": tmp_path / "lane", "camp": tmp_path / "camp", "prior_commit": "HEAD", "tree_pack": Path("none")}))
     lane = tmp_path / "lane"
     assert (lane / "mc2.exe").read_bytes() == b"new"
     assert (lane / "crashpad_handler.exe").read_bytes() == b"new-crash"
@@ -59,7 +63,7 @@ def test_the_update_overlay_pak_is_unpacked_into_the_lane_so_the_cut_ships_its_c
     prior, engine = tmp_path / "prior", tmp_path / "engine"
     prior.mkdir()
     (engine / "shaders/vulkan").mkdir(parents=True)
-    for name in ("mc2.exe", "crashpad_handler.exe", "shaders/vulkan/a.spv"):
+    for name in ("mc2.exe", "crashpad_handler.exe", "mc2res_64.dll", "Mission Editor.exe", "shaders/vulkan/a.spv"):
         (engine / name).write_bytes(b"new")
     make_zip(prior / "mc2-base-pt1.zip", {"data/missions/mc2_01.fit": b"fit", "data/hdr/sky_8k.ktx2": b"loose sky"})
     pak = make_pak({"data/art/mcl_menu_backdrop_d.ktx2": b"backdrop", "data/missile_models/lrm.ase": b"ase",
@@ -67,12 +71,11 @@ def test_the_update_overlay_pak_is_unpacked_into_the_lane_so_the_cut_ships_its_c
                    "data/tree_maker/tm_b_1_l0_2.ktx2\tdata/tree_maker/tm_a_1_l0_2.ktx2\textras\n")
     make_zip(prior / "mc2-update-0.1.4.zip", {"paks/extras.mc2pak": pak, "data/tree_maker/manifest.json": b"{}"})
     make_zip(prior / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}"})
-    inc.cmd_lane(type("A", (), {"prior": prior, "engine": engine, "lane": tmp_path / "lane", "camp": tmp_path / "camp", "prior_commit": "HEAD"}))
+    inc.cmd_lane(type("A", (), {"prior": prior, "engine": engine, "lane": tmp_path / "lane", "camp": tmp_path / "camp", "prior_commit": "HEAD", "tree_pack": Path("none")}))
     lane = tmp_path / "lane"
     assert (lane / "data/art/mcl_menu_backdrop_d.ktx2").read_bytes() == b"backdrop"
     assert (lane / "data/missile_models/lrm.ase").read_bytes() == b"ase"
-    assert (lane / "data/tree_maker/tm_b_1_l0_2.ktx2").read_bytes() == b"tex"      # an alias is a file of its own
-    assert (lane / "data/tree_maker/manifest.json").read_bytes() == b"{}"
+    assert not (lane / "data/tree_maker").exists()
     assert (lane / "data/hdr/sky_8k.ktx2").read_bytes() == b"loose sky"            # loose wins over the pak, as at runtime
     assert not (lane / "paks/extras.mc2pak").exists() and not (lane / "mc2pak.json").exists()
 
@@ -345,3 +348,104 @@ def test_the_oracle_expects_the_stock_campaign_to_start_with_stock_ai():
     assert release.stock_brain_problem("[MENU_READY v1]\n" + stock) is None
     assert "Stock AI" in release.stock_brain_problem("[MENU_READY v1]\n" + magic)
     assert release.stock_brain_problem("") is not None
+
+
+def _lane_world(tmp_path, missing=()):
+    prior, engine = tmp_path / "prior", tmp_path / "engine"
+    prior.mkdir()
+    (engine / "shaders/vulkan").mkdir(parents=True)
+    for name in ("mc2.exe", "crashpad_handler.exe", "mc2res_64.dll", "shaders/vulkan/a.spv"):
+        if name not in missing:
+            (engine / name).write_bytes(b"current")
+    make_zip(prior / "mc2-base-pt1.zip", {"mc2res_64.dll": b"old", "system.cfg": b"old", "shaders/shore_foam.rgba": b"old",
+                                          "data/tree_maker/manifest.json": b"old trees"})
+    from types import SimpleNamespace
+    return SimpleNamespace(prior=prior, engine=engine, lane=tmp_path / "lane", camp=tmp_path / "camp", prior_commit="HEAD",
+                           tree_pack=Path("none"))
+
+
+def test_the_lane_takes_the_resource_dll_system_cfg_and_loose_shader_files_from_this_build(tmp_path, monkeypatch):
+    monkeypatch.setattr(inc, "repo_data_changes", lambda *a: ([], []))
+    args = _lane_world(tmp_path)
+    inc.cmd_lane(args)
+    assert (args.lane / "mc2res_64.dll").read_bytes() == b"current"
+    assert (args.lane / "system.cfg").read_bytes() == (ROOT / "res/system.cfg").read_bytes()
+    for name in ("shore_foam.rgba", "PROVENANCE"):
+        assert (args.lane / "shaders" / name).read_bytes() == (ROOT / "shaders" / name).read_bytes()
+    assert (args.lane / "shaders/vulkan/a.spv").read_bytes() == b"current"
+    assert not any(path.suffix in (".slang", ".frag", ".vert", ".comp", ".glsl") for path in (args.lane / "shaders").rglob("*"))
+    assert not (args.lane / "data/tree_maker").exists()       # none: the previous release's trees do not ship either
+
+
+@pytest.mark.parametrize("name", ["mc2res_64.dll", "crashpad_handler.exe"])
+def test_a_missing_build_file_stops_the_lane_with_its_name_before_any_work(tmp_path, name):
+    args = _lane_world(tmp_path, missing=(name,))
+    with pytest.raises(SystemExit, match=name):
+        inc.cmd_lane(args)
+    assert not args.lane.exists()
+
+
+def test_no_tree_pack_choice_stops_the_lane_and_names_the_variable(tmp_path, monkeypatch):
+    monkeypatch.delenv("MC2_RELEASE_TREE_PACK", raising=False)
+    args = _lane_world(tmp_path)
+    args.tree_pack = None
+    with pytest.raises(SystemExit, match="MC2_RELEASE_TREE_PACK"):
+        inc.cmd_lane(args)
+    assert not args.lane.exists()
+    monkeypatch.setattr(inc, "repo_data_changes", lambda *a: ([], []))
+    monkeypatch.setenv("MC2_RELEASE_TREE_PACK", "none")
+    inc.cmd_lane(args)
+    assert not (args.lane / "data/tree_maker").exists()
+
+
+def _baked_world(tmp_path, monkeypatch):
+    names = ("dirt_D.ktx2", "rock_L.ktx2")
+    monkeypatch.setenv("MC2_BAKED_DETAIL_SRC", str(tmp_path / "input"))
+    monkeypatch.setattr(inc, "baked_pins", lambda: {f"data/terrain_layers/baked/{n}": hashlib_sha(n.encode()) for n in names})
+    (tmp_path / "input").mkdir()
+    for name in names:
+        (tmp_path / "input" / name).write_bytes(name.encode())
+    return tmp_path / "input", tmp_path / "stage"
+
+
+def test_baked_detail_missing_wrong_and_accepted(tmp_path, monkeypatch):
+    source, stage = _baked_world(tmp_path, monkeypatch)
+    (source / "rock_L.ktx2").unlink()
+    with pytest.raises(SystemExit, match="rock_L.ktx2"):
+        inc.stage_baked_detail(stage)
+    (source / "rock_L.ktx2").write_bytes(b"wrong")
+    with pytest.raises(SystemExit, match="rock_L.ktx2"):
+        inc.stage_baked_detail(stage)
+    assert not stage.exists()                                  # nothing staged while one file is bad
+    (source / "rock_L.ktx2").write_bytes(b"rock_L.ktx2")
+    inc.stage_baked_detail(None)
+    assert not stage.exists()                                  # the precheck only reads
+    assert inc.main(["require-baked", "--stage", str(stage)]) == 0
+    assert (stage / "gamedata/data/terrain_layers/baked/dirt_D.ktx2").read_bytes() == b"dirt_D.ktx2"
+    monkeypatch.delenv("MC2_BAKED_DETAIL_SRC")
+    with pytest.raises(SystemExit, match="MC2_BAKED_DETAIL_SRC"):
+        inc.main(["require-baked"])
+
+
+def test_the_baked_pins_are_the_ten_files_of_the_pin_file():
+    pins = inc.baked_pins()
+    assert len(pins) == 10 and all(rel.startswith("data/terrain_layers/baked/") and len(d) == 64 for rel, d in pins.items())
+
+
+def test_the_cut_checks_the_tree_choice_and_the_baked_set_before_any_work(tmp_path):
+    import subprocess
+    from tools.lane_merge import git_bash   # a bare "bash" from a Python child is the WSL launcher, not Git Bash
+    script = (ROOT / "scripts/build_release.sh").read_text(encoding="utf-8")
+    start = script.index('[ -d "$DEPLOY" ]')
+    precheck = script[start:script.index('if [ -n "$PRIOR_ZIPS" ]; then', start)]
+    assert script.index("release_incremental.py\" require-baked") > start and precheck.count("\n") < 6
+    assert script.index(precheck) < script.index('release_incremental.py" lane') < script.index('cp -r "$DEPLOY/data"')
+    assert 'release_incremental.py" require-baked --stage "$STAGE"' in script
+    program = "set -euo pipefail\n" + precheck.replace("py -3 ", '"$PY" ') + "\necho PASSED\n"
+    run = lambda **env: subprocess.run([git_bash(), "-c", program], capture_output=True, text=True,
+                                       env={**__import__("os").environ, "DEPLOY": str(tmp_path), "REPO": ROOT.as_posix(),
+                                            "PY": sys.executable, **env}, **console_child.child_kwargs(redirected=True))
+    result = run(MC2_RELEASE_TREE_PACK="", MC2_BAKED_DETAIL_SRC=str(tmp_path))
+    assert result.returncode != 0 and "MC2_RELEASE_TREE_PACK" in result.stderr and "PASSED" not in result.stdout
+    result = run(MC2_RELEASE_TREE_PACK="none", MC2_BAKED_DETAIL_SRC=str(tmp_path))
+    assert result.returncode != 0 and "dirt_D.ktx2" in result.stderr + result.stdout and "PASSED" not in result.stdout

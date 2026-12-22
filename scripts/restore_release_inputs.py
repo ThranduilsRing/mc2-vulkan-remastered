@@ -11,11 +11,13 @@ a zip container read here, never rewritten). This tool takes them back out, read
   shoreline-sand/beach_sand_normal.ktx2                                   release_packer.LATE_DATA_DIR (sha pin SAND_SHA256)
   ui-remaster-4x/<set>/<file>                                             release_packer.UI_REMASTER_ROOT (pins release-ui-remaster-<set>.sha256)
   tree-maker-2/pack-v2/{manifest,models}.json + GLB/KTX2                  MC2_RELEASE_TREE_PACK (sha per file in manifest.json)
+  terrain-detail-bake-r3/baked/<name>.ktx2 (--loose-pak only)            MC2_BAKED_DETAIL_SRC (pins tools/mc2texcook/baked_detail_set.sha256)
 
 Every file is checked against its repo pin (or the tree manifest) before it is written; a file whose bytes are not in the payload, or
 whose bytes differ from the pin, is reported MISSING and never substituted. The sky manifest is written from the shipped tier bytes.
 
   py -3.14 scripts/restore_release_inputs.py --zips DIR [--download] [--out E:/mc2-live/release-inputs] [--log FILE]
+  py -3.14 scripts/restore_release_inputs.py --loose-pak <v0.4 paks/loose.mc2pak> [--out ...] [--log FILE]   (the baked set only)
 
 --download fetches the assets with `gh release download` (read-only; never posts or edits a release) when a zip is absent.
 Exit 0 = every required input restored; 1 = something required is MISSING (listed); 2 = the zips do not match SHA256SUMS.txt.
@@ -47,6 +49,7 @@ SUMS = "SHA256SUMS.txt"
 ZIPS = ("mc2-base-pt2.zip", "mc2-update-0.1.4.zip")   # the only parts holding these inputs
 PAKS = ("paks/extras.mc2pak",)                         # zip containers inside those parts that hold the sky tiers and the tree pack
 SKY_TIERS = (8, 4)
+BAKED_DIR = "terrain-detail-bake-r3/baked"            # deploy_payload.BAKED_DETAIL_SRC default, read by the cut as MC2_BAKED_DETAIL_SRC
 REQUIRED_SKY_TIER = 8                                  # build_release.sh default MC2_RELEASE_SKY_TIER
 TREE_DIR = "tree-maker-2/pack-v2"
 
@@ -213,7 +216,9 @@ def write_sky_manifest(out: Path, log) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--zips", type=Path, required=True, help="dir holding the vulkan-0.1.4 parts and SHA256SUMS.txt")
+    source = ap.add_mutually_exclusive_group(required=True)
+    source.add_argument("--zips", type=Path, help="dir holding the vulkan-0.1.4 parts and SHA256SUMS.txt")
+    source.add_argument("--loose-pak", type=Path, help="restore only the pinned baked ground detail set from this loose.mc2pak (read only)")
     ap.add_argument("--out", type=Path, default=OUT)
     ap.add_argument("--download", action="store_true", help="gh release download the missing parts first (read-only)")
     ap.add_argument("--log", type=Path)
@@ -225,6 +230,20 @@ def main(argv=None) -> int:
         lines.append(text)
 
     try:
+        if args.loose_pak:
+            # The ten baked ground files (not in git) shipped inside v0.4's loose.mc2pak, a zip container opened read-only.
+            import release_incremental as inc
+            with zipfile.ZipFile(args.loose_pak) as archive:
+                class BakedPayload:
+                    def read(self, name):
+                        try:
+                            return archive.read(name)
+                        except KeyError:
+                            return None
+                rows = [(rel, f"{BAKED_DIR}/{Path(rel).name}", digest, True) for rel, digest in inc.baked_pins().items()]
+                missing, _ = restore(BakedPayload(), args.out, rows, log)
+                log(f"{len(missing)} required MISSING" if missing else f"baked set restored: {args.out / BAKED_DIR} (MC2_BAKED_DETAIL_SRC)")
+                return 1 if missing else 0
         if args.download:
             download(args.zips)
         problems = verify_zips(args.zips)

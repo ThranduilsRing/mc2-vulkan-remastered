@@ -5,8 +5,12 @@ Owner 12-05: "just pull the recooked textures in. why are we rebuilding the whol
 release already carries is imported, cooked or re-encoded again; build_release.sh (MC2_RELEASE_PRIOR_ZIPS) calls
 
   release_incremental.py lane    --prior DIR --engine DIR --lane DIR --camp DIR
-        the "release lane" the cut packages: the previous base content with this build's mc2.exe, crashpad_handler.exe and
-        shaders laid over it, plus the previous campaigns unpacked into --camp
+        the "release lane" the cut packages: the previous base content with this build's mc2.exe, crashpad_handler.exe,
+        mc2res_64.dll and shaders, the repo's res/system.cfg and loose shaders/ files laid over it, plus the previous campaigns
+        unpacked into --camp. --tree-pack DIR|none (else MC2_RELEASE_TREE_PACK); neither stops the cut
+  release_incremental.py require-baked [--stage DIR]
+        checks MC2_BAKED_DETAIL_SRC against tools/mc2texcook/baked_detail_set.sha256 (any missing or wrong file stops) and,
+        with --stage, copies the set to <stage>/gamedata/data/terrain_layers/baked
   release_incremental.py content --lane DIR --camp DIR --paks DIR --stage DIR --out DIR [--omni DIR]
         puts the recooked paks into the stage, repairs the campaign content warnings in --camp and packs the campaign parts
 
@@ -155,7 +159,18 @@ def cmd_tree_pack(args) -> int:
     return 0
 
 
+BUILD_FILES = ("mc2.exe", "crashpad_handler.exe", "mc2res_64.dll")
+SHADER_LOOSE_FILES = ("shore_foam.rgba", "PROVENANCE")   # read by vulkan_water_island_images.cpp; PROVENANCE names its author
+
+
 def cmd_lane(args) -> int:
+    # No pack given would ship the 0.1.4 update's old trees without a word; "none" cuts without a pack on purpose.
+    tree_pack = getattr(args, "tree_pack", None) or os.environ.get("MC2_RELEASE_TREE_PACK")
+    if not tree_pack:
+        raise SystemExit("[incremental] MC2_RELEASE_TREE_PACK must name the cooked tree pack directory, or none to cut without one")
+    for name in BUILD_FILES:
+        if not (args.engine / name).is_file():
+            raise SystemExit(f"[incremental] missing build file: {args.engine / name}")
     zips = sorted(args.prior.glob("*.zip"))
     if not zips:
         raise SystemExit(f"[incremental] no zips in {args.prior}")
@@ -172,21 +187,26 @@ def cmd_lane(args) -> int:
             n = extract(archive, args.lane, skip)
         print(f"[incremental] {archive.name}: {n} files", flush=True)
     unpack_update_overlay(args.lane)
-    # This build's engine over the previous one. Only these three are build output; the DLLs, configs, editor and assets
-    # carry over unchanged from the previous release.
-    for name in ("mc2.exe", "crashpad_handler.exe"):
+    # This build's binaries and the repo's factory system.cfg over the previous release's; the other DLLs, configs and assets
+    # carry over unchanged.
+    for name in BUILD_FILES:
         shutil.copyfile(args.engine / name, args.lane / name)
+    shutil.copyfile(REPO / "res/system.cfg", args.lane / "system.cfg")
     shaders = args.lane / "shaders"
     shutil.rmtree(shaders, ignore_errors=True)
     shutil.copytree(args.engine / "shaders", shaders)
+    # The build's shaders/ holds only vulkan/; the loose files the game reads from shaders/ are tracked in the repo.
+    for name in SHADER_LOOSE_FILES:
+        shutil.copyfile(REPO / "shaders" / name, shaders / name)
     if (args.engine / "Mission Editor.exe").is_file():
         shutil.copyfile(args.engine / "Mission Editor.exe", args.lane / "Mission Editor.exe")
     # Every repo data file changed since the previous release commit goes over the previous zips' copy (a changed file left out
     # would silently ship stale); a file deleted since then is removed from the lane.
     changed, deleted = repo_data_changes(REPO, args.prior_commit)
     overlay_repo_data(args.lane, REPO, changed, deleted)
-    if getattr(args, "tree_pack", None):
-        stage_tree_pack(args.lane, args.tree_pack)
+    shutil.rmtree(args.lane / "data/tree_maker", ignore_errors=True)
+    if str(tree_pack) != "none":
+        stage_tree_pack(args.lane, Path(tree_pack))
     models = args.lane / "data/model_overrides"
     models.mkdir(parents=True, exist_ok=True)
     print(f"[incremental] lane {args.lane} campaigns {args.camp}")
@@ -227,6 +247,40 @@ def stage_late_data(stage: Path, late_dir: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
         print(f"[incremental] late data staged and verified: {rel}", flush=True)
+
+
+def baked_pins() -> dict[str, str]:
+    """data/terrain_layers/baked/<name> -> sha256, read the way deploy_payload.baked_detail_pins reads the pin file."""
+    pins = {}
+    for line in (REPO / "tools/mc2texcook/baked_detail_set.sha256").read_text(encoding="utf-8").splitlines():
+        parts = line.split()
+        if len(parts) == 2:
+            pins["data/terrain_layers/baked/" + parts[1].lstrip("*")] = parts[0].lower()
+    if not pins:
+        raise SystemExit("[incremental] tools/mc2texcook/baked_detail_set.sha256 lists no baked file")
+    return pins
+
+
+def stage_baked_detail(stage: Path | None) -> None:
+    """The ten baked ground files are not in git; without them the engine logs "baked ground detail: off (old taps)".
+    Every file of MC2_BAKED_DETAIL_SRC is checked against its pin before any is copied; stage=None only checks (the precheck)."""
+    value = os.environ.get("MC2_BAKED_DETAIL_SRC")
+    if not value:
+        raise SystemExit("[incremental] MC2_BAKED_DETAIL_SRC must name the pinned baked detail directory "
+                         "(scripts/restore_release_inputs.py --loose-pak <v0.4 paks/loose.mc2pak> restores it)")
+    pins = baked_pins()
+    sources = {rel: Path(value) / Path(rel).name for rel in pins}
+    bad = [str(source) for rel, source in sources.items() if not source.is_file() or sha256(source) != pins[rel]]
+    if bad:
+        raise SystemExit("[incremental] MC2_BAKED_DETAIL_SRC missing or wrong: " + ", ".join(bad))
+    if stage is None:
+        print(f"[incremental] baked detail set verified: {len(pins)} files in {value}", flush=True)
+        return
+    for rel, source in sources.items():
+        target = stage / "gamedata" / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+    print(f"[incremental] baked detail staged and verified: {len(pins)} files", flush=True)
 
 
 def repair_campaigns(camp: Path, stage: Path, omni: Path | None) -> dict[str, dict]:
@@ -360,7 +414,7 @@ def cmd_content(args) -> int:
     return 0
 
 
-def main() -> int:
+def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
     lane = sub.add_parser("lane")
@@ -383,10 +437,15 @@ def main() -> int:
     content.add_argument("--prior", type=Path, help="the previous release's zips: unrepaired campaigns are reused from here byte for byte")
     omni = sub.add_parser("require-omni")
     omni.add_argument("--omni", type=Path)
+    baked = sub.add_parser("require-baked")
+    baked.add_argument("--stage", type=Path, help="also copy the verified set to <stage>/gamedata/data/terrain_layers/baked")
     check = sub.add_parser("check")
     check.add_argument("--out", type=Path, required=True)
     check.add_argument("--expect-stable-sums", type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.cmd == "require-baked":
+        stage_baked_detail(args.stage)
+        return 0
     if args.cmd == "require-omni":
         require_omni(args.omni)
         return 0

@@ -18,6 +18,7 @@ Usage:
   py -3 scripts/test_release_zip_install.py --no-smoke          # tree verify only
   py -3 scripts/test_release_zip_install.py --keep-install      # don't delete temp dir
   py -3 scripts/test_release_zip_install.py --duration 30
+  py -3 scripts/test_release_zip_install.py --engine-build DIR  # the build whose mc2res_64.dll must ship (default build64-ninja)
 
 Exit codes:
   0  all checks pass (smoke pass or --no-smoke)
@@ -472,7 +473,7 @@ def sha256_file(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def verify_tree(install: Path) -> list[str]:
+def verify_tree(install: Path, engine_build: Path | None = None) -> list[str]:
     """Return list of failure strings (empty = pass)."""
     failures: list[str] = release_asset_guard.scan(install)
 
@@ -496,6 +497,10 @@ def verify_tree(install: Path) -> list[str]:
     for dll in install.glob("*.dll"):
         if dll.name.lower() not in allowed:
             failures.append(f"unreviewed DLL: {dll.name}")
+    if engine_build is not None:
+        built, shipped = engine_build / "mc2res_64.dll", install / "mc2res_64.dll"
+        if not built.is_file() or not shipped.is_file() or sha256_file(built) != sha256_file(shipped):
+            failures.append("mc2res_64.dll missing or differs from the build")
     failures.extend(verify_exe_imports(install))
     failures.extend(verify_exe_icons(install))
 
@@ -814,7 +819,7 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
         if trace.name == "via_menu.log":
             menu_trace = content
         if (re.search(r"\[SPLATTING\] FAILED|\[TEXMGR_MISSING\]|\[CONTENT\] kind=|"
-                      r"CONCRETE-DETAIL:.*(?:missing|unusable)|missing/partial import\) -- rendering nothing", content)
+                      r"baked ground detail: off|shore foam missing|CONCRETE-DETAIL:.*(?:missing|unusable)|missing/partial import\) -- rendering nothing", content)
                 or parse_log(content).content_errors):
             log(f"FAIL: asset or content error in {trace}")
             return 1
@@ -861,7 +866,7 @@ def check_base_only(zip_dir: Path, base_zips: list[tuple[str, bool, str]], out_d
         for fname, _required, label in base_zips:
             log(f"extracting {fname} (base only) ...")
             extract_zip(zip_dir / fname, root, label)
-        failures = verify_tree(root)
+        failures = verify_tree(root, args.engine_build)
         if args.first_run and (root / "mc2.exe").is_file():
             if problem := verify_binary_head(root / "mc2.exe"):
                 failures.append(problem)
@@ -921,6 +926,8 @@ def main() -> None:
         default=None,
         help="Directory to write release_install_manifest.csv (default: --zip-dir)",
     )
+    ap.add_argument("--engine-build", type=Path, default=REPO_ROOT / "build64-ninja",
+                    help="this build's directory: the shipped mc2res_64.dll must equal its copy (default: build64-ninja)")
     args = ap.parse_args()
     if not 0 <= args.duration <= 30:
         ap.error("--duration must be between 0 and 30 for lite smoke")
@@ -998,7 +1005,7 @@ def main() -> None:
         zip_labels = [label for _f, _r, label in present_zips]
 
         log("verifying assembled tree ...")
-        failures = verify_tree(tmp_root)
+        failures = verify_tree(tmp_root, args.engine_build)
         if args.first_run and (tmp_root / "mc2.exe").is_file():
             if problem := verify_binary_head(tmp_root / "mc2.exe"):
                 failures.append(problem)

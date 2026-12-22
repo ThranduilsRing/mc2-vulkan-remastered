@@ -377,9 +377,8 @@ def archive_symbols(engine: Path, build: Path, out: Path, crashes: Path, sha: st
     out = out.resolve()
     game = build / "mc2.exe"
     launcher = build / "out/tools/editor_launcher/Mission Editor Launcher.exe"
-    editor = build / "out/editor/Mission Editor.exe"
     files = [engine / "mc2.exe"]
-    for exe, staged in ((game, files[0]), (launcher, engine / "Mission Editor.exe"), (editor, None)):
+    for exe, staged in ((game, files[0]), (launcher, engine / "Mission Editor.exe")):
         pdb = exe.with_suffix(".pdb")
         if not pdb.is_file() or not pdb.stat().st_size:
             raise ValueError(f"missing or empty PDB: {pdb}")
@@ -410,7 +409,7 @@ def archive_symbols(engine: Path, build: Path, out: Path, crashes: Path, sha: st
     sys.path.insert(0, str(store))
     try:
         import symstore
-        for exe in (game, editor):
+        for exe in (game,):
             symstore.archive(str(exe), str(exe.with_suffix(".pdb")), sha=sha, pin=True)
     except (SystemExit, Exception) as exc:  # the crash folder above already holds the full pdbs
         print(f"[symbols] WARNING: symbol store archive failed: {exc}", flush=True)
