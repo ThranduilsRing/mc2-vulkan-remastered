@@ -368,7 +368,7 @@ struct ScriptSink {
 };
 ScriptSink scriptSinks[MAX_USER_FILES];
 unsigned scriptBytes[MAX_USER_FILES];
-std::vector<std::string> scriptLogNames;  // distinct names (lower case) that got a sink since setup
+std::vector<std::string> scriptLogNames;  // distinct names (lower case) that were tried for a sink since setup
 unsigned scriptRejectsLogged = 0;
 
 // The name folded to lower case: the key of the file limit and the name on disk, so spellings that differ only in case are one
@@ -380,11 +380,14 @@ std::string scriptLogKey(std::string_view name) {
 	return key;
 }
 
-// Letters, digits, '_', '-', '.'; 1 to 64 of them, not only dots, and no DOS device name as the part before the first dot.
+// Letters, digits, '_', '-', '.'; 1 to 64 of them, not only dots, no dot at the end (Windows drops it and opens another name),
+// and no DOS device name as the part before the first dot.
 bool scriptLogName(mc2::czstring name) {
 	if (!name) return false;
 	const std::string_view text(name, strnlen(name, 65));
-	if (text.empty() || text.size() > 64 || text.find_first_not_of('.') == std::string_view::npos) return false;
+	if (text.empty() || text.size() > 64 || text.find_first_not_of('.') == std::string_view::npos ||
+		text.back() == '.')
+		return false;
 	for (const char c : text)
 		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'))
 			return false;
@@ -461,6 +464,8 @@ void openScriptSink(long handle, mc2::czstring fileName) {
 	const std::string key = scriptLogKey(fileName);
 	const bool known = std::find(scriptLogNames.begin(), scriptLogNames.end(), key) != scriptLogNames.end();
 	if (!known && scriptLogNames.size() >= scriptFileLimit) return;
+	// Counted before the open: an open that is refused after it may have made an empty file still uses up a file.
+	if (!known) scriptLogNames.push_back(key);
 	auto& sink = scriptSinks[handle];
 	sink.close();  // never left open by close(); a second open must not keep writing the old file
 	try {
@@ -471,7 +476,6 @@ void openScriptSink(long handle, mc2::czstring fileName) {
 		std::filesystem::create_directories(directory, ec);
 		if (ec) return;
 		sink.file = openScriptLog(directory, key);
-		if (sink.isOpen() && !known) scriptLogNames.push_back(key);
 	} catch (const std::exception&) {
 		// A log sink is optional; the handle is already decided.
 	}

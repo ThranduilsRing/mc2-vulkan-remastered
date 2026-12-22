@@ -239,6 +239,28 @@ TEST_CASE("ABL script log name check: dots, devices, length")
 	CHECK(UserFile::getNewFile()->open(tooLong.c_str()) == -1);
 }
 
+TEST_CASE("ABL script log names ending in a dot are refused: Windows would make another file under the name and escape the limit")
+{
+	LogDirectory directory;
+	Fixture fixture;
+	for (unsigned i = 0; i < 20; ++i) {
+		const std::string name = "f" + std::to_string(i) + (i % 2 ? ".." : ".");
+		CAPTURE(name);
+		auto* file = UserFile::getNewFile();
+		REQUIRE(file != nullptr);
+		CHECK(file->open(name.c_str()) == -1);
+		file->close();
+	}
+	for (const char* name : {"x.", ".hidden.", "a.b."}) {
+		CAPTURE(name);
+		auto* file = UserFile::getNewFile();
+		REQUIRE(file != nullptr);
+		CHECK(file->open(name) == -1);
+		file->close();
+	}
+	CHECK(LogDirectory::files(directory.root / "script-logs").empty());
+}
+
 TEST_CASE("ABL script logs: 8 MB a file, 16 files, and the handle never depends on either")
 {
 	LogDirectory directory;
@@ -339,6 +361,23 @@ TEST_CASE("ABL script logs: an old log is emptied and rewritten through its own 
 	CHECK(std::string(std::istreambuf_iterator<char>(in), {}) == "x\n");
 }
 
+TEST_CASE("ABL script logs: an open that may have made a file counts toward the 16-file limit even when it is refused")
+{
+	LogDirectory directory;
+	Fixture fixture;
+	const Sentinel outside(directory.root / "outside/save.sav");
+	std::filesystem::create_directories(directory.root / "script-logs");
+	for (unsigned i = 0; i < 16; ++i) {
+		std::error_code ec;
+		std::filesystem::create_hard_link(outside.file, directory.root / ("script-logs/h" + std::to_string(i) + ".sav"), ec);
+		REQUIRE_FALSE(ec);
+		openWriteClose(("h" + std::to_string(i) + ".sav").c_str());
+	}
+	openWriteClose("plain.txt");
+	CHECK_FALSE(std::filesystem::exists(directory.root / "script-logs/plain.txt"));
+	CHECK(outside.text() == "keep");
+}
+
 TEST_CASE("ABL script logs: a hard link in script-logs is never written through or emptied")
 {
 	LogDirectory directory;
@@ -352,13 +391,14 @@ TEST_CASE("ABL script logs: a hard link in script-logs is never written through 
 	CHECK(outside.text() == "keep");
 }
 
-TEST_CASE("ABL script logs: a linked leaf or a linked script-logs folder never reaches what is behind it")
+TEST_CASE("ABL script logs: a linked leaf (a junction on Windows, a file symlink elsewhere) or a linked script-logs folder never reaches what is behind it")
 {
 	LogDirectory directory;
 	Fixture fixture;
 	std::filesystem::create_directories(directory.root / "script-logs");
 #ifdef PLATFORM_WINDOWS
-	// A file symlink needs a privilege on Windows; a junction in the leaf's place is the same reparse point and needs none.
+	// A file symlink needs a privilege on Windows, so the leaf here is a junction (refused as a directory); a followed file link
+	// would still fail the final-path check, which the dir-swap case and the mutation proof cover.
 	const Sentinel leafTarget(directory.root / "outside/leaf.sav/inside.sav");
 	linkFolder(leafTarget.file.parent_path(), directory.root / "script-logs/leaf.sav");
 #else
