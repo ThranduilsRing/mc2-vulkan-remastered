@@ -91,6 +91,13 @@ def test_only_faces_with_the_skin_are_taken():
     assert mech.skin_of({"a": shape("@Skin"), "b": shape("@skin")}) == "@skin"
 
 
+def test_part_with_a_number_that_is_not_finite_refused():
+    s = shape()
+    s.levels[0][2][0].verts = (float("nan"),) + tuple(s.levels[0][2][0].verts[1:])
+    with pytest.raises(mech.MechError, match="not finite"):
+        mech.part_mesh(s, 0, "@skin")
+
+
 def test_encrypted_and_missing_parts_refused():
     name = "mechs" + BS + "m" + BS + "m3_hip.erf"
     with pytest.raises(mech.MechError, match="encrypted"):

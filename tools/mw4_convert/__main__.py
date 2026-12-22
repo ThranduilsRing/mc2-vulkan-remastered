@@ -79,17 +79,18 @@ def cmd_mech(a):
     if _inside(a.mods, a.install):
         raise SystemExit("refused: --mods is inside the MW4 install")
     name = a.mech.lower()
-    if not name.isidentifier():
-        raise SystemExit("unusable mech name")
+    mod_name = mission.stem_of(name).removeprefix("mw4_")
     res = Path(a.install) / "RESOURCE"
     textures = open_vbd(res / "textures.mw4")
     arm = read_armature(open_vbd(res / "core.mw4"), name)
+    if mission.chirality(arm) != 1:
+        raise SystemExit("refused: the mech's left side is not at +X")
     parts = mech.read_parts(textures, name)
     skin = textures.read("textures" + chr(92) + mech.skin_of(parts) + ".tga")
     if isinstance(skin, Encrypted):
         raise SystemExit("the skin is encrypted: skipped")
     with zipfile.ZipFile(Path(a.mc2) / "paks" / "stock.mc2pak") as z:
-        files, report = mech.build(arm, parts, skin, mech.host_files(z), name, name.capitalize() + " (MW4)")
+        files, report = mech.build(arm, parts, skin, mech.host_files(z), mod_name, name.capitalize() + " (MW4)")
     out = Path(a.mods) / report["stem"]
     mission.write_files(out, files)
     report["sha256"] = _sha256(out)
@@ -102,6 +103,11 @@ def cmd_mission(a):
         raise SystemExit("refused: --mods is inside the MW4 install")
     name = a.map.lower()
     stem = mission.stem_of(name)
+    chassis = None
+    if a.mech:
+        chassis = (mission.stem_of(a.mech.lower()), a.mech_object)
+        if not (Path(a.mods) / chassis[0] / "mod.json").is_file():
+            raise SystemExit("refused: run the mech command for %s first" % a.mech)
     core = open_vbd(Path(a.install) / "RESOURCE" / "core.mw4")
     if mission.chirality(read_armature(core, "argus")) != 1:
         raise SystemExit("refused: the skeleton does not show a right-handed MW4 world")
@@ -112,7 +118,7 @@ def cmd_mission(a):
     files, pak, report = mission.build(
         raster, mission.ground_image(v, name, side), mission.material_grid(v, name, side), stem, "MW4 " + name,
         stock.read("data/missions/mc2_01.pak")[0], stock.read("data/missions/mc2_01.fit")[0],
-        ("mw4_" + a.mech.lower(), a.mech_object) if a.mech else None)
+        chassis)
     out = Path(a.mods) / stem
     mission.write(out, stem, files, pak)
     report["sha256"] = _sha256(out)
