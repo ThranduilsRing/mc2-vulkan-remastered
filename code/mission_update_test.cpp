@@ -318,7 +318,7 @@ void Mission::updateMissionTest(bool report) {
                 legArrived = -1.0f;
             }
             for (auto order = legBuildingOrder(route[routeIndex]); routeIndex < last && order.done; order = legBuildingOrder(route[routeIndex])) {
-                mc2::fmt::print_err("[MISSION_ROUTE v1] time={:.2f} leg={}/{} objective={} building={} event={}\n", scenarioTime, routeIndex + 1,
+                if (mc2_diag::tagRequested("MISSION_ROUTE")) mc2::fmt::print_err("[MISSION_ROUTE v1] time={:.2f} leg={}/{} objective={} building={} event={}\n", scenarioTime, routeIndex + 1,
                     route.size(), route[routeIndex].objective, order.target, order.capture ? "captured_or_destroyed" : "destroyed");
                 ++routeIndex;
                 legArrived = -1.0f;
