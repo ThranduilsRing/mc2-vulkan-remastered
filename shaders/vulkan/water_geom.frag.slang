@@ -697,8 +697,8 @@ float waterColourDepth(float2 wp, float depth) {
     if (depth <= 3.0 || depth >= 70.0) return depth;   // past 70 wu nothing of the bed is left
     return lerp(depth, max(waterSoftDepth(wp), 3.0), smoothstep(3.0, 26.0, depth) * (1.0 - smoothstep(48.0, 70.0, depth)));
 }
-static const float3 kClearWaterK = float3(0.105, 0.052, 0.050);   // value 5: the bed is gone within a few metres; one dark, greyed teal past it
-static const float3 kSeaDeep = float3(0.023, 0.090, 0.098), kSeaShelf = float3(0.040, 0.150, 0.138);
+static const float3 kClearWaterK = float3(0.082, 0.052, 0.051);   // value 5: the bed is gone within a few metres; one dark, greyed teal past it
+static const float3 kSeaDeep = float3(0.040, 0.112, 0.122), kSeaShelf = float3(0.078, 0.150, 0.144);
 // Value 5: small wind ripples only, even over the whole sea. Two drifting layers of one tiling slope map; what a pixel cannot resolve goes to
 // the roughness. World position and time only.
 float2 waterRippleSlope(float2 wp, float time, float2 dx, float2 dy) {
@@ -706,7 +706,7 @@ float2 waterRippleSlope(float2 wp, float time, float2 dx, float2 dy) {
     float2 b = float2(0.8 * wp.x + 0.6 * wp.y, 0.8 * wp.y - 0.6 * wp.x) / 71.0 + float2(-0.047, 0.052) * time;
     float2 bx = float2(0.8 * dx.x + 0.6 * dx.y, 0.8 * dx.y - 0.6 * dx.x) / 71.0, by = float2(0.8 * dy.x + 0.6 * dy.y, 0.8 * dy.y - 0.6 * dy.x) / 71.0;
     float2 sa = u_shoreFoam.SampleGrad(frac(a), dx / 173.0, dy / 173.0).gb - 0.5, sb = u_shoreFoam.SampleGrad(frac(b), bx, by).gb - 0.5;
-    return 1.5 * sa + 1.5 * float2(0.8 * sb.x - 0.6 * sb.y, 0.6 * sb.x + 0.8 * sb.y);
+    return 1.5 * sa + 1.15 * float2(0.8 * sb.x - 0.6 * sb.y, 0.6 * sb.x + 0.8 * sb.y);
 }
 
 // 1 when dry land lies within the shelf reach of p. The offshore breaker line belongs to a coast; the same depth contour round an
@@ -1237,12 +1237,14 @@ waterCol = lerp(kSeaShelf, kSeaDeep, smoothstep(2.0, 45.0, cd))   // depth only 
                 }
                 reflectionUV = clamp(reflectionUV, halfTexel, 1.0 - halfTexel);
                 if (wv == 5) {
-                    // A rippled sea smears a hill's image down the screen and breaks its edge: four taps along that smear, shifted by the ripples.
-                    float2 rip = float2(waveSlope.x, abs(waveSlope.x) + abs(waveSlope.y)) * 0.10;
+                    // A rippled sea smears a hill's image down the screen and breaks its edge up: eight taps along the smear (a bell weight, so no
+                    // stacked copies of the edge), all moved by the ripple under this pixel.
+                    static const float kBell[4] = { 0.17, 0.15, 0.11, 0.07 };
+                    float2 rip = float2(waveSlope.x, 2.2 * waveSlope.y) * 0.16;
                     geometry = float4(0.0);
-                    [unroll] for (int tap = 0; tap < 4; ++tap) {
-                        float sTap = (float(tap) - 1.5) / 1.5;
-                        geometry += 0.25 * u_waterReflection.SampleLevel(clamp(reflectionUV + float2(0.35 * rip.x * sTap + rip.x, 0.045 * sTap + rip.y * sTap), halfTexel, 1.0 - halfTexel), 0.0);
+                    [unroll] for (int tap = 0; tap < 8; ++tap) {
+                        float at = float(tap) - 3.5, w = kBell[int(abs(at))];
+                        geometry += w * u_waterReflection.SampleLevel(clamp(reflectionUV + rip + float2(0.0, 0.0125 * at), halfTexel, 1.0 - halfTexel), 0.0);
                     }
                 } else
                 geometry=u_waterReflection.Sample(reflectionUV);
