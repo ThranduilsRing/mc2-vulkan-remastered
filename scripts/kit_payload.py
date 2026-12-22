@@ -500,6 +500,43 @@ def cook_cache_root():
     return Path(eroot + "/mc2-cook-cache") if eroot else Path(COOK_CACHE_DEFAULT)
 
 
+GATE_LISTS = re.compile(r"Gates/(?:gate_rows_\d+\.inc|gate_index\.gen\.h)$")   # one line per setting of the whole engine
+OPTIONS_HEADER = "Gates/render_options.h"
+
+
+def _settings_read(root, names):
+    """{setting: its source line} for the settings the files `names` mention; every other setting cannot reach the importer.
+
+    The files above list every setting, so hashing them whole made each new setting recook every tree."""
+    root = Path(root)
+    texts = {n: (root / n).read_text(encoding="utf-8", errors="replace") for n in names
+             if n != OPTIONS_HEADER and not GATE_LISTS.match(n) and (root / n).is_file()}
+    rows = {}
+    for f in sorted((root / "Gates").glob("gate_rows_*.inc")):
+        rows.update((m[1], m[0]) for m in re.finditer(r'^[GLP]\((?:\w+, )?"(MC2_\w+)"[^\n]*', f.read_text(encoding="utf-8"), re.MULTILINE))
+    read, pending = {}, {g for text in texts.values() for g in re.findall(r'"(MC2_\w+)"', text)}
+    while pending:   # a row may name another: inherits("MC2_PARENT")
+        gate = pending.pop()
+        if gate in rows and gate not in read:
+            read[gate] = rows[gate]
+            pending.update(re.findall(r'"(MC2_\w+)"', rows[gate]))
+    if OPTIONS_HEADER in names and (root / OPTIONS_HEADER).is_file():
+        # An option is a member `int name = 2;` plus a table row `...&RenderOptions::name...`; all other code of the header counts.
+        option = re.compile(r"^ +(?:(?:bool|int|float|long) +(\w+) *=[^;(]*;|detail::\w+Opt *\([^\n]*&RenderOptions::(\w+))")
+        lines, code = {}, []
+        for line in (root / OPTIONS_HEADER).read_text(encoding="utf-8").splitlines():
+            line = line.split("//", 1)[0].rstrip()
+            m = option.match(line)
+            if m:
+                lines.setdefault(m[1] or m[2], []).append(line)
+            elif line:
+                code.append(line)
+        words = set(re.findall(r"\w+", "\n".join(code + list(texts.values()))))
+        read[OPTIONS_HEADER] = "\n".join(code)
+        read.update((f"option {name}", "\n".join(ls)) for name, ls in lines.items() if name in words)
+    return read
+
+
 def importer_source_key(src_root, tree=None):
     """Digest of what the importer is built from (sources + real include closure), not of its exe.
 
@@ -541,16 +578,19 @@ def importer_source_key(src_root, tree=None):
         for d in ("mclib", "GameOS"):
             names.update(p.relative_to(root).as_posix() for p in (root / d).rglob("*") if p.suffix in (".h", ".hpp"))
     h = hashlib.sha256()
+    settings = _settings_read(root, names)
     for n in sorted(names):
         f = root / n
-        if f.is_file():
+        if f.is_file() and n != OPTIONS_HEADER and not GATE_LISTS.match(n):
             h.update(n.encode() + b"\0" + bytes.fromhex(sha(f)))
+    for name, text in sorted(settings.items()):
+        h.update(f"{name}\0{text}\0".encode())
     # Vendored trees the ninja deps closure skips (it drops everything under 3rdparty/): their git tree ids join the key.
     for vendored in ("assimp", "include", "tracy"):
         third = console_child.run_console(subprocess.run, ["git", "-C", str(root), "rev-parse", f"HEAD:3rdparty/{vendored}"], capture_output=True,
                                text=True).stdout.strip()
         h.update(f"{vendored}:".encode() + third.encode())
-    print(f"[deploy_payload] importer source key ({closure}, {len(names)} files)")
+    print(f"[deploy_payload] importer source key ({closure}, {len(names)} files, {len(settings)} settings)")
     return h.hexdigest()
 
 
