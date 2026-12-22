@@ -9514,7 +9514,21 @@
     "vehicle",
     "tons"
    ],
-   "count": 2
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "event",
+    "mech",
+    "tons",
+    "vehicle",
+    "tons",
+    "destroyed"
+   ],
+   "count": 1
   },
   {
    "tag": "PILOT",
