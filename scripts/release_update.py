@@ -470,8 +470,9 @@ def leftover_allowed(key: str, member: Member, prior: dict[str, Member], head: d
     base = prior.get(key)
     if base is not None and (base.size, base.crc) == (member.size, member.crc):
         return True
-    return key in NOTICES or key.startswith("licenses/") or key == EXTRAS_PAK or regenerated(member.name) \
-        or key in {name.casefold() for name in head}
+    # modkit/ is not exempt as a whole: the update ships only the modkit files still at HEAD (the head clause).
+    return key in NOTICES or key.startswith("licenses/") or key == EXTRAS_PAK \
+        or key in {name.casefold() for name in (*GUIDES, *ENGINE_FILES, "CREDITS.txt", *head)}
 
 
 def verify_update(prior: dict[str, Member], current: dict[str, Member], update: Path, head: dict[str, bytes], installed_updates=()) -> list[str]:
