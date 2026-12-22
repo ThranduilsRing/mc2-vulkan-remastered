@@ -325,7 +325,7 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
     so an idle host is not left at -j4 of 12 while one cold build runs; any later arrival still finds at least half the pool free.
     Merge reserve (BUILD_POOL's third number, merge_reserve()): lane, owner and warm builds together never hold more than total - reserve,
     and an elastic burst is half of that lane share; a merge build (MC2_BOX_MERGE=1) starts at once with what is free (at least the floor,
-    and lanes can never take the reserve), instead of waiting full_wait_s for the whole pool (12-17 bench: a merge waited 60 s for -j28).
+    or the reserve where that is smaller: lanes can never take it), instead of waiting full_wait_s for the whole pool (12-17 bench: a merge waited 60 s for -j28).
     on_still_waiting(total, busy, waited_s) is called every heartbeat_s while queued (busy = tokens held by admitted builds).
     """
     total = total or pool_size()
@@ -343,6 +343,8 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
     if edges == 0:   # LOWER BOUND only: ninja -n misses edges dirtied after restat/generator steps (2 reported with 100+ dirty, W135 13:36 -j2); never cap width by it
         want = 1
     floor = min(want, build_floor() if minimum is None else minimum)
+    if is_merge and reserve:
+        floor = min(floor, reserve)   # 12-22 `24 8 6`: lanes may hold all but the reserve, so a floor above it (8 > 6) left a merge with nothing at all
     warm = os.environ.get('_MC2_WARM_BUILD') == '1'
     start, announced, head_since = clock(), False, None
     last_beat, busy = start, 0

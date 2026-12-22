@@ -553,6 +553,21 @@ def test_merge_reserve_caps_lane_builds_and_a_merge_starts_at_once(tmp_path, mon
         assert len(wide_lane) == 6                                # a lane's -j is clamped to the lane share
 
 
+def test_a_merge_starts_at_once_also_when_its_places_are_fewer_than_the_floor_of_a_build(tmp_path, monkeypatch):
+    """BUILD_POOL `24 8 6` (live since 12-22 11:44): with three lane builds of 6 at work a merge build got 0 places in 16 s."""
+    pool = tmp_path / "BUILD_POOL"
+    pool.write_text("24 8 6\n")
+    monkeypatch.setenv("MC2_BUILD_POOL_FILE", str(pool))
+    for k in ("MC2_BOX_MERGE", "MC2_MERGE_PRIORITY", "_MC2_WARM_BUILD"):
+        monkeypatch.delenv(k, raising=False)
+    d = str(tmp_path / "tok")
+    with build_tokens.acquire(18, total=24, directory=d, timeout_s=0, full_wait_s=0) as lanes:
+        assert len(lanes) == 18
+        monkeypatch.setenv("MC2_BOX_MERGE", "1")
+        with build_tokens.acquire(24, total=24, directory=d, timeout_s=0.05, poll_s=0.01) as merge:
+            assert len(merge) == 6
+
+
 def test_the_check_of_main_builds_in_the_merges_places_while_no_window_runs(tmp_path, monkeypatch):
     """12-22 600861339: the check's unit tests stood 1202 s behind lanes that held their whole share; the merge's 12 places were free all the time."""
     from smoke_lib import lane_pin
@@ -587,7 +602,7 @@ def test_merge_reserve_absent_keeps_the_old_pool(tmp_path, monkeypatch):
 
 def test_live_core_budget_files_agree(monkeypatch):
     """The PC's CPU_SPLIT and BUILD_POOL: the pool equals the compile mask's CPUs, no compile CPU is a game core, cores 2-3 (CPUs 4-7) stay
-    off the compile mask for a third game and the harness, and the merge reserve is half the pool."""
+    off the compile mask for a third game and the harness, and a merge has places of its own: at least a lane build's width, at most half the pool."""
     split, pool = "A:/Games/mc2-ops/CPU_SPLIT", "A:/Games/mc2-ops/BUILD_POOL"
     if not (os.path.isfile(split) and os.path.isfile(pool)):
         pytest.skip("not the PC")
@@ -598,7 +613,7 @@ def test_live_core_budget_files_agree(monkeypatch):
         pytest.skip("live CPU_SPLIT predates the 12-17 core budget")
     total, floor, reserve = (int(x) for x in open(pool, encoding="utf-8").read().split()[:3])
     assert masks["compile"] & (masks["game0"] | masks["game1"]) == 0
-    assert total == bin(masks["compile"]).count("1") and reserve == total // 2 and floor <= reserve
+    assert total == bin(masks["compile"]).count("1") and total // 4 <= reserve <= total // 2 and floor <= total // 2
 
 
 def test_a_merge_boards_role_env_does_not_reach_the_tests():
