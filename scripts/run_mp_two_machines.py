@@ -4,6 +4,11 @@
   py -3 scripts/run_mp_two_machines.py --install <PC lane install> --exe build64-ninja/mc2.exe --out <proofs>/two-pc
       [--ticks 9000] [--wall-clock] [--runs 2] [--remove-firewall-rule]
 
+Before the first run the join-checked model and clip set (code/net/session.cpp localSimAsset: data/tgl and
+data/anim_overrides, the simDataRow extensions) is hashed on both machines; every file that differs or that only one
+side has goes into the one data delta (mp-proof/sim-sync.json + sim-files/), and the laptop job applies it to a
+hardlinked copy of its data/ tree (no extra disk) before the host starts.
+
 The laptop hosts because a host needs an inbound firewall rule and this PC gets none. The rule on the laptop
 (FIREWALL_RULE, UDP to the port from this PC only) is checked, never added here; --remove-firewall-rule deletes it
 after the last run and the log shows that it is gone. Both games are headless and below normal priority.
@@ -12,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import inspect
 import json
 import os
 from pathlib import Path
@@ -39,6 +45,108 @@ OPTIONS = ("Difficulty", "UnlimitedAmmo")
 # The proof driver and everything it may import (smoke_lib imports top-level helpers lazily, e.g. build_tokens);
 # the laptop's own harness copy is older than this branch.
 DELTA_GLOB = "*.py"
+SYNC_FILE = "mp-proof/sim-sync.json"
+SYNC_FILES = "mp-proof/sim-files"
+
+
+def sim_set(root):
+    """{key: sha256} of the effective join-checked model/clip set of an install: loose disk files win over
+    paks/extras*.mc2pak, which win over paks/loose*.mc2pak (mclib/vfs_index.cpp). Stdlib only: it also runs on the laptop."""
+    import hashlib
+    import os
+    import zipfile
+    from pathlib import Path
+    rows = {"data/tgl/": {"ini", "tgl", "agl", "ase", "glb", "fbx", "bin", "json"}, "data/anim_overrides/": {"json", "ase", "agl"}}
+
+    def wanted(key):
+        return "." in key and any(key.startswith(d) and key.rsplit(".", 1)[1] in e for d, e in rows.items())
+    root, found = Path(root), {}
+    for stem in ("loose", "extras"):
+        pak, part = root / "paks" / f"{stem}.mc2pak", 2
+        while pak.is_file():
+            with zipfile.ZipFile(pak) as archive:
+                for info in archive.infolist():
+                    if wanted(info.filename.lower()):
+                        found[info.filename.lower()] = hashlib.sha256(archive.read(info)).hexdigest()
+            pak, part = root / "paks" / f"{stem}-{part}.mc2pak", part + 1
+    for directory in rows:
+        for folder, _, names in os.walk(root / directory):
+            for name in names:
+                path = Path(folder) / name
+                key = path.relative_to(root).as_posix().lower()
+                if wanted(key):
+                    found[key] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return found
+
+
+def sync_plan(pc: dict, laptop: dict) -> dict:
+    """What the laptop's copy needs to equal this PC's set: PC bytes for every differing or missing key, removal of the rest."""
+    return dict(replace=sorted(key for key, digest in pc.items() if laptop.get(key) != digest),
+                remove=sorted(set(laptop) - set(pc)))
+
+
+def read_member(install: Path, key: str) -> bytes:
+    """The effective bytes of `key` (same precedence as sim_set)."""
+    if (install / key).is_file():
+        return (install / key).read_bytes()
+    import zipfile
+    for stem in ("extras", "loose"):
+        for pak in sorted(install.glob(f"paks/{stem}*.mc2pak"), reverse=True):
+            with zipfile.ZipFile(pak) as archive:
+                for info in archive.infolist():
+                    if info.filename.lower() == key:
+                        return archive.read(info)
+    raise FileNotFoundError(key)
+
+
+def safe_sync_key(key: str) -> bool:
+    parts = key.split("/")
+    return (key.startswith(("data/tgl/", "data/anim_overrides/")) and "" not in parts and not {".", ".."} & set(parts)
+            and ":" not in key and "\\" not in key)
+
+
+def apply_sim_sync(root: Path, farm_work: Path = Path(FARM_ROOT) / "work") -> list[str]:
+    """Laptop job side: rebuild {root}/data as hardlinks of the seeded tree minus the planned keys, then add the sent files.
+    Hardlinks cost no disk (a copy of data/ is 10.8 GB) and the farm's cleanup deletes them without touching the seed."""
+    plan_path = root / SYNC_FILE
+    if not plan_path.is_file():
+        return ["sim sync: no plan"]
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    remove, replace = set(plan["remove"]), set(plan["replace"])
+    if not remove and not replace:
+        return ["sim sync: both sets equal, nothing to change"]
+    if root.resolve().parent != farm_work.resolve():
+        raise SystemExit(f"sim sync: refusing to edit {root}: not a farm job tree")
+    bad = sorted(key for key in remove | replace if not safe_sync_key(key))
+    if bad:
+        raise SystemExit(f"sim sync: unsafe key {bad[0]}")
+    data = root / "data"
+    if data.is_junction():
+        source = Path(os.readlink(data))
+        os.rmdir(data)  # removes the junction only
+        for folder, _, names in os.walk(source):
+            target = data / Path(folder).relative_to(source)
+            target.mkdir(parents=True, exist_ok=True)
+            for name in names:
+                if (target / name).relative_to(root).as_posix().lower() not in remove | replace:
+                    os.link(Path(folder) / name, target / name)
+    else:
+        for key in remove | replace:
+            (root / key).unlink(missing_ok=True)  # unlinking a hardlink never changes the seeded copy
+    for key in sorted(replace):
+        (root / key).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(root / SYNC_FILES / key, root / key)
+    return [f"sim sync: removed {key}" for key in sorted(remove)] + [f"sim sync: replaced {key}" for key in sorted(replace)]
+
+
+def laptop_host(argv: list[str]) -> int:
+    """Farm job entry: --laptop-host ROOT -- <run_mp_loopback_proof.py arguments>."""
+    root, rest = Path(argv[0]), argv[argv.index("--") + 1:]
+    for line in apply_sim_sync(root):
+        print(line, flush=True)
+    # background-launch: allow run_mp_loopback_proof.py is the harness; it launches the game headless through nofocus.spawn
+    return subprocess.run([sys.executable, str(SCRIPTS / "run_mp_loopback_proof.py"), *rest],
+                          **console_child.child_kwargs()).returncode
 
 
 def read_hashes(path: Path) -> dict[int, tuple[str, ...]]:
@@ -154,7 +262,7 @@ def firewall_state(laptop: Laptop) -> tuple[str, str]:
     return " ".join(f"{key}={value}" for key, value in fields.items()), network
 
 
-def build_delta(scratch: Path) -> Path:
+def build_delta(scratch: Path, install: Path, plan: dict) -> Path:
     delta = scratch / "delta"
     target = delta / "mp-proof" / "scripts"
     target.mkdir(parents=True)
@@ -167,12 +275,18 @@ def build_delta(scratch: Path) -> Path:
     # Without the gate table the env scrub keeps the farm's own MC2_* names and the strict engine exits 78.
     (delta / "mp-proof" / "Gates").mkdir()
     shutil.copy2(REPO / "Gates" / "gate_table.json", delta / "mp-proof" / "Gates" / "gate_table.json")
+    # Never a top-level data/ in the delta: the farm would then copy the laptop's whole data tree per job.
+    (delta / SYNC_FILE).write_text(json.dumps(plan, indent=1), encoding="utf-8")
+    for key in plan["replace"]:
+        (delta / SYNC_FILES / key).parent.mkdir(parents=True, exist_ok=True)
+        (delta / SYNC_FILES / key).write_bytes(read_member(install, key))
     return delta
 
 
 def job_spec(endpoint: str, ticks: int, timeout: int, wall_clock: bool) -> dict:
     env = json.loads((REPO / "tools" / "farm" / "mod-smoke.json").read_text(encoding="utf-8"))["env"]  # private lease paths
-    argv = [LAPTOP_PYTHON, "{ROOT}/mp-proof/scripts/run_mp_loopback_proof.py", "--install", "{ROOT}", "--role", "host",
+    argv = [LAPTOP_PYTHON, "{ROOT}/mp-proof/scripts/run_mp_two_machines.py", "--laptop-host", "{ROOT}", "--",
+            "--install", "{ROOT}", "--role", "host",
             "--endpoint", endpoint, "--ticks", str(ticks), "--timeout", str(timeout), "--out", "{RESULT}/mp"]
     return dict(argv=argv + (["--wall-clock"] if wall_clock else []), cwd="{ROOT}", timeout=min(7200, timeout + 600), env=env)
 
@@ -199,6 +313,23 @@ def wait_listening(laptop: Laptop, job_id: str, queue_s: float, listen_s: float)
         if claimed is not None and now - claimed > listen_s:
             return "LISTEN_TIMEOUT"
         time.sleep(3)
+
+
+def wait_done(laptop: Laptop, job_id: str, seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    while True:
+        if laptop.ps(f"Test-Path {FARM_ROOT}/results/{job_id}/result.json").endswith("True"):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(5)
+
+
+def stop_job_game(laptop: Laptop, job_id: str) -> str:
+    """Stops only the mc2.exe that runs from this job's own work tree on the laptop."""
+    return laptop.ps(f"$exe = [IO.Path]::GetFullPath('{FARM_ROOT}/work/{job_id}/mc2.exe'); "
+                     "$p = @(Get-Process mc2 -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }); "
+                     "$p | Stop-Process -Force; 'pids=' + (($p | ForEach-Object Id) -join ',')")
 
 
 def laptop_facts(laptop: Laptop, job_id: str) -> dict:
@@ -257,6 +388,11 @@ def one_run(args, laptop: Laptop, delta: Path, job_file: Path, run: int, run_dir
                 progress.append((max(steps), time.monotonic()))
             time.sleep(1)
         log.close()
+        # The host has stayed up after its peer left (STOP MP peer disconnected, 12-22): after a grace period stop the
+        # one mc2.exe this job started, so the farm turn ends instead of running out its timeout.
+        if not wait_done(laptop, job_id, args.host_grace):
+            stopped = stop_job_game(laptop, job_id)
+            facts["notes"].append(f"host still running {args.host_grace:.0f} s after the client ended; stopped the job's mc2.exe ({stopped})")
         if len(progress) > 1 and progress[-1][1] > progress[0][1]:
             (s0, t0), (s1, t1) = progress[0], progress[-1]
             facts.update(rate=round((s1 - s0) / (t1 - t0), 2), trace_seconds=round(t1 - t0, 1))
@@ -317,11 +453,15 @@ def parser():
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--queue-wait", type=float, default=1200, help="seconds to wait for a farm turn")
     ap.add_argument("--listen-wait", type=float, default=600, help="seconds from the job start to LISTENING")
+    ap.add_argument("--host-grace", type=float, default=180, help="seconds the host may run on after the client ended")
     ap.add_argument("--remove-firewall-rule", action="store_true", help=f"delete {FIREWALL_RULE} on the laptop after the last run")
     return ap
 
 
 def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["--laptop-host"]:
+        return laptop_host(argv[1:])
     args = parser().parse_args(argv)
     args.install, args.out, args.exe = args.install.resolve(), args.out.resolve(), args.exe.resolve()
     if sha256(args.exe) != sha256(args.install / "mc2.exe"):
@@ -332,7 +472,14 @@ def main(argv=None) -> int:
     scratch = Path(tempfile.mkdtemp(prefix="mp-two-machines-", dir=SCRATCH_ROOT))
     report, failures = [], []
     try:
-        delta = build_delta(scratch)
+        pc_set = sim_set(args.install)
+        laptop_set = json.loads(laptop.farm.remote_python(laptop.args, "import json\n" + inspect.getsource(sim_set) +
+                                                          f"\nprint(json.dumps(sim_set({FARM_ROOT + '/install'!r})))").splitlines()[-1])
+        plan = sync_plan(pc_set, laptop_set)
+        report.append(f"join-checked set: PC {len(pc_set)} files, laptop {len(laptop_set)}; sent {len(plan['replace'])} "
+                      f"({', '.join(plan['replace']) or 'none'}); removed on the laptop copy {len(plan['remove'])} "
+                      f"({', '.join(plan['remove']) or 'none'})\n")
+        delta = build_delta(scratch, args.install, plan)
         job_file = scratch / "job.json"
         job_file.write_text(json.dumps(job_spec(args.endpoint, args.ticks, args.timeout, args.wall_clock), indent=2), encoding="utf-8")
         for run in range(1, args.runs + 1):
