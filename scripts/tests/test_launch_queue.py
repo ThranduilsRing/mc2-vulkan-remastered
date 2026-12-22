@@ -1,0 +1,507 @@
+"""Launch queue slice 1 (A:/Games/mc2-ops/plans/launch-queue-1221/SPEC.md): who goes first, no lane starves, the history and the view, a hold that was
+taken away, and checkouts from before 12-22 on the same lease files. Private lease files, no engine."""
+import json
+import os
+import random
+import subprocess
+import sys
+import time
+
+import pytest
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+sys.path.insert(0, ROOT)
+from scripts import console_child  # noqa: E402
+from scripts.smoke_lib import host_lease, launch_queue  # noqa: E402
+
+OLD = "80647e502c8e0a5551b049403a8add330c1c3281"     # origin/main before this slice
+QUIET = {"scan": lambda: [], "log": lambda m: None}
+
+
+@pytest.fixture()
+def lease(tmp_path, monkeypatch):
+    for k, v in (("MC2_HOST_GAME_SLOTS", "1"), ("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json")), ("MC2_OPS_DIR", str(tmp_path / "ops")),
+                 ("MC2_LEASE_HOG_OPS", str(tmp_path / "ops"))):
+        monkeypatch.setenv(k, v)
+    for k in ("MC2_IN_GATE", "MC2_BOX_MERGE", "MC2_GAME_CLASS", host_lease.BATCH_ENV):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(host_lease, "_registered", False)
+    monkeypatch.setattr(launch_queue, "_warned", False)
+    (tmp_path / "ops").mkdir()
+    yield tmp_path / "lease.json"
+    host_lease.release()
+    host_lease.release_timing_reservation()
+
+
+@pytest.fixture()
+def other():
+    """The pid and start time of another live process: the owner of the tickets and records these tests write."""
+    p = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE, **console_child.child_kwargs(redirected=True))
+    yield {"pid": p.pid, "created": host_lease.child_registry.process_create_time(p.pid)}
+    p.stdin.close()
+    p.wait(timeout=20)
+
+
+def _line(lease, *tickets):
+    host_lease._write_record(lease.with_suffix(".queue.json"), {"tickets": list(tickets)})
+
+
+def _ticket(other, age=60.0, **more):
+    now = time.time()
+    return {**other, "id": f"t{age}", "priority": 1, "gate": False, "queued": now - age, "polled": now, "limit_s": 600, "label": "run_smoke x",
+            "argv": ["scripts/run_smoke.py"], "cwd": "A:/x/slot04", **more}
+
+
+def _granted(**kw):
+    try:
+        host_lease.acquire(kw.pop("label", "run_smoke mine"), wait=False, **QUIET, **kw)
+    except host_lease.HostLeaseBusy:
+        return False
+    return host_lease.holds()
+
+
+def _rows(lease):
+    path = lease.parent / "ops" / "state" / "launch-history.jsonl"
+    return [json.loads(ln) for ln in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+
+MERGE = [{"MC2_IN_GATE": "1"}, {"MC2_BOX_MERGE": "1"}]
+
+
+# ---------------------------------------------------------------- order
+
+@pytest.mark.parametrize("env", MERGE)
+@pytest.mark.parametrize("old", [{"priority": 0.5, "exclusive": True}, {"priority": 0, "exclusive": True}, {"priority": -1, "exclusive": True}, {"priority": 1}])
+def test_a_merge_passes_every_older_lane_ticket_also_those_of_old_checkouts(lease, other, monkeypatch, env, old):
+    """An old checkout's lane asks for 0.5 with "perf" in its path, and for -1 with a timing reservation."""
+    ticket = _ticket(other, **old, label="run_smoke A:/mc2-seed/perf-x/mc2.exe")
+    for k in ("id", "queued", "polled", "limit_s"):
+        ticket.pop(k)
+    _line(lease, ticket)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    assert _granted()
+
+
+@pytest.mark.parametrize("env", MERGE)
+def test_a_lanes_timing_reservation_holds_up_lanes_but_no_merge(lease, other, monkeypatch, env):
+    host_lease._write_record(host_lease.reserve_path(), {**other, "label": "profile-4k", "expires": time.time() + 300})
+    assert not _granted()
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    assert _granted()
+
+
+def test_the_gates_own_reservation_still_holds_up_the_row_beside_it(lease, other, monkeypatch):
+    host_lease._write_record(host_lease.reserve_path(), {**other, "label": "merge-gate timed row", "merge": True, "expires": time.time() + 300})
+    monkeypatch.setenv("MC2_BOX_MERGE", "1")
+    assert not _granted()
+    host_lease.reserve_path().unlink()
+    assert host_lease.reserve_timing("mine") and host_lease.timing_reservation()["merge"] is True
+
+
+@pytest.mark.parametrize("mine", ["run_smoke A:/mc2-seed/perf-lane/mc2.exe", "tracy capture"])
+def test_a_measuring_word_in_the_label_protects_the_run_but_passes_nobody(lease, other, mine):
+    _line(lease, _ticket(other))
+    assert not _granted(label=mine)
+    _line(lease)
+    assert _granted(label=mine) and host_lease._read(lease)["exclusive"]
+
+
+def test_the_reserving_lane_goes_before_other_lanes_and_behind_a_merge(lease, other):
+    assert host_lease.reserve_timing("profile-4k")
+    _line(lease, _ticket(other))
+    assert _granted(label="profile-4k", exclusive=True)
+    host_lease.release()
+    _line(lease, _ticket(other, gate=True, priority=0.25))
+    assert not _granted(label="profile-4k", exclusive=True)
+
+
+def test_runs_of_one_rank_keep_the_order_in_which_they_first_asked(lease, other):
+    _line(lease, _ticket(other, age=30))
+    assert not _granted()                                               # it asked before me
+    _line(lease, _ticket(other, age=30))
+    assert _granted(queued=time.time() - 45)                            # my first request is older: the place is kept
+    host_lease.release()
+    now = time.time()
+    queue = [_ticket(other, age=30, gate=True, priority=0.25), _ticket(other, age=90)]
+    mine = _ticket(other, age=60, gate=True, priority=0.25)
+    host_lease._join(queue, mine, now)
+    assert queue[0] is mine                                             # two merges, by arrival
+
+
+def test_a_batch_of_the_merge_gate_is_a_merge_without_any_variable(lease, other):
+    _line(lease, _ticket(other))
+    assert _granted(label="batch merge-gate-77", exclusive=True)
+    assert host_lease._read(lease)["merge"] is True
+
+
+@pytest.mark.parametrize("text", ["order", ""])
+def test_the_off_switch_restores_the_old_order(lease, other, monkeypatch, text):
+    (lease.parent / "ops" / "LAUNCH-QUEUE-OFF").write_text(text, encoding="utf-8")
+    _line(lease, _ticket(other))
+    assert _granted(label="run_smoke perf")                             # as before: ahead of a plain lane
+    host_lease.release()
+    host_lease._write_record(host_lease.reserve_path(), {**other, "label": "profile-4k", "expires": time.time() + 300})
+    monkeypatch.setenv("MC2_IN_GATE", "1")
+    assert not _granted()                                               # as before: a lane's reservation stops the gate
+    host_lease.reserve_path().unlink()
+    monkeypatch.delenv("MC2_IN_GATE")
+    _line(lease, _ticket(other, gate=True, priority=0))
+    assert not _granted(queued=time.time() - 9999)                      # no turn by age
+
+
+def test_another_word_in_the_off_file_leaves_the_order_on(lease, other):
+    (lease.parent / "ops" / "LAUNCH-QUEUE-OFF").write_text("history", encoding="utf-8")
+    _line(lease, _ticket(other))
+    assert not _granted(label="run_smoke perf")
+    _line(lease)
+    assert _granted() and not (lease.parent / "ops" / "state").exists()   # and no row, no view
+
+
+# ---------------------------------------------------------------- no lane starves
+
+@pytest.mark.parametrize("waited, limit, want", [(200, 600, False), (470, 600, False), (490, 600, True), (250, 200, False), (1700, 3600, False), (1810, 3600, True)])
+def test_a_lane_gets_its_turn_at_30_minutes_or_shortly_before_it_would_give_up(other, waited, limit, want):
+    assert host_lease._aged(_ticket(other, age=waited, limit_s=limit), time.time()) is want
+
+
+def test_each_merge_row_lets_one_waiting_lane_pass_and_no_second_one(lease, other):
+    _line(lease, _ticket(other, age=100, gate=True, priority=0))
+    assert not _granted(queued=time.time() - 100)
+    assert _granted(queued=time.time() - 1900)
+    host_lease.release()
+    assert not _granted(queued=time.time() - 1900)                      # this merge row has let one pass
+    _line(lease, _ticket(other, age=-1, gate=True, priority=0))         # the next merge row
+    assert _granted(queued=time.time() - 1900)
+
+
+def test_the_longest_waiting_lane_takes_the_turn_and_a_frozen_one_holds_nobody_up(lease, other):
+    now = time.time()
+    merge, older = _ticket(other, gate=True, priority=0), _ticket(other, age=2500)
+    mine = _ticket(other, age=1900)
+    assert host_lease._has_turn(mine, [merge, mine], now) and not host_lease._has_turn(mine, [merge, older, mine], now)
+    frozen = _ticket(other, age=2500, priority=host_lease.TURN, polled=now - 60)
+    assert host_lease._rank(frozen, now) == 1.0 and host_lease._rank(dict(frozen, polled=now), now) == host_lease.TURN
+
+
+def test_the_turn_never_breaks_into_the_gates_capture_stage(lease, other):
+    _line(lease, _ticket(other, gate=True, priority=0))
+    host_lease._write_record(host_lease.gate_window_path(), {**other, "started": time.time()})
+    ticket_priority = []
+    real = host_lease._write_record
+    try:
+        host_lease._write_record = lambda p, r: (ticket_priority.extend(t["priority"] for t in r.get("tickets", []) if t["pid"] == os.getpid()), real(p, r))
+        host_lease.QUIET_OVERRIDE_ENV, keep = "MC2_TEST_UNSET", host_lease.QUIET_OVERRIDE_ENV
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(host_lease, "check_gate_quiet", lambda log: None)   # it asked just before the stage began
+            assert not _granted(queued=time.time() - 1900)
+    finally:
+        host_lease._write_record, host_lease.QUIET_OVERRIDE_ENV = real, keep
+    assert set(ticket_priority) == {1}                                  # it never stood before the gate's next row, which would block both
+
+
+MERGES = ("import os, sys, time; sys.path.insert(0, sys.argv[1]); from scripts.smoke_lib import host_lease as h\n"
+          "h.POLL_S = 0.05\n"
+          "while not os.path.exists(sys.argv[2]):\n"
+          "    h.acquire('merge row', timeout_s=60, log=lambda m: None); time.sleep(0.2); h.release()\n")
+
+
+def test_a_lane_gets_the_card_while_merges_never_stop_coming(lease, monkeypatch):
+    """Three merge rows take turns, so one of them always waits. On the old code the lane waits until they stop."""
+    stop = lease.parent / "stop"
+    env = dict(os.environ, MC2_IN_GATE="1", MC2_HOST_LEASE_AGE_S="3", MC2_HOST_LEASE_AGE_MIN_S="1")
+    rows = [subprocess.Popen([sys.executable, "-c", MERGES, ROOT, str(stop)], env=env, **console_child.child_kwargs(redirected=True)) for _ in range(3)]
+    try:
+        end = time.monotonic() + 30
+        while len((host_lease._read(lease.with_suffix(".queue.json")) or {}).get("tickets", [])) < 2 and time.monotonic() < end:
+            time.sleep(0.05)
+        monkeypatch.setattr(host_lease, "POLL_S", 0.05)
+        if hasattr(host_lease, "AGE_LIMIT_S"):
+            monkeypatch.setattr(host_lease, "AGE_LIMIT_S", 3.0)
+            monkeypatch.setattr(host_lease, "AGE_MIN_S", 1.0)
+        for _ in range(2):                                              # and again: it is not a one-time favour
+            host_lease.acquire("run_smoke lane", timeout_s=40, **QUIET)
+            assert all(p.poll() is None for p in rows)
+            host_lease.release()
+    finally:
+        stop.write_text("")
+        for p in rows:
+            p.wait(timeout=60)
+
+
+# ---------------------------------------------------------------- a damaged file
+
+@pytest.mark.parametrize("text", ["", "{", "[]", '{"tickets": 5}', '{"tickets": [1, null, "x", {"pid": "y"}, {"priority": "z"}]}'])
+def test_a_damaged_ticket_file_stops_nobody(lease, text):
+    lease.with_suffix(".queue.json").write_text(text, encoding="utf-8")
+    assert _granted()
+
+
+def test_a_waiter_whose_ticket_was_lost_writes_itself_back_at_its_old_place(lease, other):
+    host_lease._write_record(lease, {**other, "label": "run_smoke y", "since": time.time(), "slot": 0})
+    seen = []
+
+    def damage(_):
+        path = lease.with_suffix(".queue.json")
+        if not seen:
+            path.write_text("damaged", encoding="utf-8")
+            _line(lease, _ticket(other, age=10))                        # a later run has written itself back first
+        seen.append([t["pid"] for t in host_lease._tickets()])
+        if len(seen) == 3:
+            lease.unlink()
+            _line(lease)
+    host_lease.acquire("run_smoke mine", queued=time.time() - 50, timeout_s=60, sleep=damage, **QUIET)
+    assert seen[1] == [os.getpid(), other["pid"]]
+
+
+# ---------------------------------------------------------------- history and view
+
+def test_every_hold_has_one_row_with_waiting_time_card_time_and_whom_it_waited_for(lease, other, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["tools/visual_verify/capture.py", "--install", "x"])
+    host_lease._write_record(lease, {**other, "label": "nofocus soak.py", "argv": ["scripts/soak.py"], "class": "check", "id": "a", "since": time.time(), "slot": 0})
+    looks = []
+
+    def sleep(_):
+        looks.append(host_lease.line_text())
+        time.sleep(0.6)
+        if len(looks) == 2:
+            lease.unlink()
+    host_lease.acquire("nofocus capture.py", sleep=sleep, timeout_s=60, **QUIET)
+    time.sleep(0.3)
+    host_lease.release()
+    row, = _rows(lease)
+    assert row["class"] == "look" and row["tool"] == "capture" and row["outcome"] is None and row["reason"]
+    assert 1.1 <= row["wait_s"] < 20 and list(row["waited_behind"]) == ["check soak"] and 0.2 <= row["card_s"] < 20
+    assert row["queued"] <= row["granted"] <= row["released"]
+    assert "has the card: check soak" in looks[0] and "1. look capture" in looks[1] and "check soak" in looks[1].splitlines()[-1]
+    assert not list((lease.parent / "ops/state/launch-open").iterdir())
+    view = (lease.parent / "ops/state/LAUNCH-QUEUE.txt").read_text(encoding="utf-8")
+    assert "has the card: nobody" in view and "nobody waits" in view
+
+
+def test_a_wait_that_was_given_up_has_a_row_too_and_a_mere_look_has_none(lease, other):
+    host_lease._write_record(lease, {**other, "label": "run_smoke y", "since": time.time(), "slot": 0})
+    assert not _granted() and _rows(lease) == []
+    with pytest.raises(host_lease.HostLeaseBusy):
+        host_lease.acquire("run_smoke mine", timeout_s=1.2, **QUIET)
+    row, = _rows(lease)
+    assert row["outcome"] == "ENV:wait-limit" and row["granted"] is None and row["card_s"] is None and row["wait_s"] >= 1
+
+
+def test_the_view_marks_old_checkouts_and_says_what_each_one_waits_for(lease, other):
+    old = {**other, "label": "run_smoke A:/x/mc2.exe", "argv": ["scripts/run_smoke.py"], "cwd": "A:\\Games\\mc2-slot03", "priority": 1}
+    host_lease._write_record(lease, {**old, "since": time.time() - 40, "slot": 0})
+    _line(lease, old, _ticket(other, gate=True, priority=0, why="lane run_smoke", **{"class": "merge"}))
+    text = host_lease.line_text().splitlines()
+    assert "lane run_smoke, mc2-slot03 [old checkout], for 40 s" in text[1]
+    assert text[2].startswith("1. merge run_smoke, slot04, waits 60 s") and text[2].endswith(": lane run_smoke")
+    assert text[3].startswith("2. lane run_smoke, mc2-slot03 [old checkout], waits ?")
+
+
+DIES = ("import sys, time; sys.path.insert(0, sys.argv[1]); from scripts.smoke_lib import host_lease as h, launch_queue as q\n"
+        "row = q.Launch(tool='run_smoke', lane='slot08'); h.acquire('run_smoke x', own_row=True, log=lambda m: None); row.granted()\n"
+        "print('held', flush=True); time.sleep(60)\n")
+
+
+def _killed(lease):
+    p = subprocess.Popen([sys.executable, "-c", DIES, ROOT], **console_child.child_kwargs(redirected=True, stdout=subprocess.PIPE, text=True))
+    assert p.stdout.readline().strip() == "held"
+    p.kill()
+    p.communicate(timeout=20)
+    return p.pid
+
+
+@pytest.mark.parametrize("started, outcome", [(0.0, "ENV:runner-died"), (float("inf"), "ENV:machine-restart")])
+def test_the_next_launch_writes_the_row_of_a_killed_run_once_and_gets_the_card(lease, monkeypatch, started, outcome):
+    pid = _killed(lease)
+    monkeypatch.setattr(launch_queue, "_machine_started", lambda: started)
+    assert _granted()                                                   # at once: a dead holder holds nothing
+    host_lease.release()
+    launch_queue.close_dead()
+    dead, mine = _rows(lease)
+    assert dead["outcome"] == outcome and str(pid) in dead["reason"] and dead["lane"] == "slot08" and dead["granted"] and dead["released"] is None
+    assert mine["outcome"] is None and not list((lease.parent / "ops/state/launch-open").iterdir())
+
+
+def test_a_history_that_cannot_be_written_stops_no_run(lease, capsys):
+    (lease.parent / "ops" / "state").write_text("a file where the folder should be", encoding="utf-8")
+    assert _granted()
+    host_lease.release()
+    assert "was not written" in capsys.readouterr().err and not host_lease.holds()
+
+
+def test_a_batch_has_one_row_for_its_holder_and_its_runs_have_no_card_time(lease, monkeypatch):
+    host_lease.hold("orig-gl-play", 60, timeout_s=30, log=lambda m: None)
+    monkeypatch.setenv(host_lease.BATCH_ENV, "orig-gl-play")
+    member = launch_queue.Launch(tool="run_smoke", at_exit=False)
+    host_lease.acquire("run_smoke", own_row=True, **QUIET)
+    member.granted()
+    host_lease.release()
+    member.end("PASS")
+    host_lease.release_batch("orig-gl-play")
+    end = time.monotonic() + 30
+    while len(_rows(lease)) < 2 and time.monotonic() < end:
+        time.sleep(0.05)
+    run, batch = _rows(lease)
+    assert run["batch"] == batch["batch"] == "orig-gl-play" and run["card_s"] is None and batch["tool"] == "batch" and batch["card_s"] >= 0
+    assert batch["outcome"] is None                                     # released, not taken away
+    text = launch_queue.summary(1)
+    assert "check: 1 waits" in text
+
+
+# ---------------------------------------------------------------- a hold that was taken away (12-22 03:55)
+
+GATE = ("import sys, time; sys.path.insert(0, sys.argv[1]); from scripts.smoke_lib import host_lease as h\n"
+        "h.acquire('tier1', timeout_s=30, log=lambda m: None); print('held', flush=True); sys.stdin.read(); h.release()\n")
+
+
+def gate_takes_it(root=ROOT, **env):
+    p = subprocess.Popen([sys.executable, "-c", GATE, root], env=dict(os.environ, MC2_IN_GATE="1", **env),
+                         **console_child.child_kwargs(redirected=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True))
+    assert p.stdout.readline().strip() == "held"
+    return p
+
+
+def _held_for(lease, seconds):
+    host_lease._write_record(lease, dict(host_lease._read(lease), since=time.time() - seconds))
+
+
+def test_a_tool_whose_card_the_merge_took_is_told_so_and_leaves_the_gates_lease_alone(lease, capsys):
+    host_lease.acquire("nofocus soak.py", **QUIET)
+    assert host_lease.lost_lease() == ""
+    _held_for(lease, 193)
+    gate = gate_takes_it()
+    try:
+        assert "the merge took it" in host_lease.lost_lease() and str(gate.pid) in host_lease.lost_lease()
+        host_lease.release()
+        assert host_lease._read(lease)["pid"] == gate.pid
+    finally:
+        gate.communicate(timeout=20)
+    assert "VOID: nofocus soak.py lost the host game lease (the merge took it" in capsys.readouterr().err
+    assert [r["outcome"] for r in _rows(lease)][-1] == "ENV:lease-lost" or [r["outcome"] for r in _rows(lease)][0] == "ENV:lease-lost"
+    host_lease.acquire("nofocus soak.py", **QUIET)                      # its next run starts clean
+    assert host_lease.lost_lease() == ""
+
+
+def test_a_merges_own_row_is_never_broken_as_a_lane(lease, monkeypatch):
+    """12-21 23:51: the gate broke the lease of its window's save row (run_smoke merge-standing, cwd mc2-slot02) after 180 s."""
+    monkeypatch.setenv("MC2_BOX_MERGE", "1")
+    assert _granted()
+    rec = dict(host_lease._read(lease), since=time.time() - 400)
+    assert not host_lease._hog(rec, time.time()) and host_lease._hog(dict(rec, merge=False), time.time())
+
+
+def test_a_launch_that_lost_its_card_under_the_folder_lock_is_an_environment_red(lease, monkeypatch):
+    """It was a LockOrderError: a crash of the runner, which reads as the tip's fault."""
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import merge_gate
+    host_lease.acquire("run_smoke x", **QUIET)
+    lease.unlink()                                                      # an older checkout broke it: no note
+    monkeypatch.setattr(host_lease, "_folders_held_here", lambda: ["A:/x"])
+    with pytest.raises(host_lease.HostLeaseBusy) as busy:
+        host_lease.ensure_held("nofocus run_smoke.py", log=lambda m: None)
+    assert "an older checkout" in str(busy.value) and merge_gate.infra_status(4, f"[runner] ERROR: {busy.value}").startswith("INFRA (4):")
+
+
+def test_a_release_through_another_import_of_the_module_is_no_loss(lease, capsys):
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    from smoke_lib import host_lease as second
+    assert second is not host_lease
+    assert _granted()
+    second.release()
+    assert host_lease.lost_lease() == ""
+    host_lease.release()
+    assert "VOID" not in capsys.readouterr().err and [r["outcome"] for r in _rows(lease)] == [None]
+
+
+# ---------------------------------------------------------------- old checkouts on the same files
+
+@pytest.fixture(scope="module")
+def old_root(tmp_path_factory):
+    root = tmp_path_factory.mktemp("old")
+    tar = root / "old.tar"
+    got = subprocess.run(["git", "-C", ROOT, "archive", "-o", str(tar), OLD, "scripts/smoke_lib", "scripts/console_child.py", "scripts/build_tokens.py"],
+                         **console_child.child_kwargs(redirected=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+    if got.returncode:
+        pytest.skip(f"{OLD[:10]} is not in this clone")
+    import tarfile
+    with tarfile.open(tar) as t:
+        t.extractall(root, filter="data")
+    return str(root)
+
+
+def test_an_old_checkout_waits_for_a_new_holder_and_the_other_way_round(lease, old_root):
+    script = GATE.replace("timeout_s=30", "timeout_s=60")
+    host_lease.acquire("run_smoke new", **QUIET)
+    p = subprocess.Popen([sys.executable, "-c", script, old_root], **console_child.child_kwargs(redirected=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True))
+    try:
+        end = time.monotonic() + 30
+        while not host_lease.waiting_ticket(p.pid) and time.monotonic() < end:
+            time.sleep(0.05)
+        assert "[old checkout]" in host_lease.line_text() and host_lease.holds()
+        assert "id" not in host_lease.waiting_ticket(p.pid)
+        host_lease.release()
+        assert p.stdout.readline().strip() == "held"
+        assert host_lease._read(lease)["pid"] == p.pid and not _granted()   # now the new code waits
+        assert host_lease.lost_lease() == ""
+    finally:
+        p.communicate(timeout=30)
+    assert _granted()
+
+
+def test_a_new_run_learns_that_an_old_gate_took_its_card(lease, old_root):
+    host_lease.acquire("nofocus soak.py", **QUIET)
+    _held_for(lease, 193)
+    gate = gate_takes_it(old_root)
+    try:
+        assert "an older checkout" in host_lease.lost_lease()
+    finally:
+        gate.communicate(timeout=20)
+
+
+WORKER = ("import os, random, sys, time; sys.path.insert(0, sys.argv[1]); from scripts.smoke_lib import host_lease as h\n"
+          "h.POLL_S = 0.05; rng = random.Random(int(sys.argv[3])); inside = os.path.join(sys.argv[2], 'inside')\n"
+          "for n in range(4):\n"
+          "    h.acquire('run_smoke ' + rng.choice(['a', 'perf']), timeout_s=150, log=lambda m: None)\n"
+          "    mark = inside + str(os.getpid())\n"
+          "    open(mark, 'x').close(); others = [f for f in os.listdir(sys.argv[2]) if f.startswith('inside')]\n"
+          "    time.sleep(rng.random() * 0.1); others += [f for f in os.listdir(sys.argv[2]) if f.startswith('inside')]\n"
+          "    print(' '.join(sorted(set(others))), flush=True); os.unlink(mark); h.release()\n"
+          "print('end', flush=True)\n")
+
+
+def test_old_and_new_runs_never_hold_the_card_together_and_kills_leave_nothing_behind(lease, old_root):
+    """Ten processes, half of them old code, a third merges; three are killed at a random moment. The others all finish."""
+    rng, area = random.Random(1222), lease.parent / "area"
+    area.mkdir()
+    procs = []
+    for n in range(10):
+        env = dict(os.environ, **([{"MC2_IN_GATE": "1"}, {"MC2_BOX_MERGE": "1"}, {}][n] if n < 2 else {}))
+        procs.append(subprocess.Popen([sys.executable, "-c", WORKER, [ROOT, old_root][n % 2], str(area), str(n)], env=env,
+                                      **console_child.child_kwargs(redirected=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)))
+    killed = {}
+    time.sleep(2)
+    for n in (4, 5, 8):
+        time.sleep(rng.random())
+        procs[n].kill()
+        killed[f"inside{procs[n].pid}"] = n
+    try:
+        for n, p in enumerate(procs):
+            out, err = p.communicate(timeout=180)
+            for ln in out.splitlines():
+                assert ln == "end" or [f for f in ln.split() if f not in killed] in ([f"inside{p.pid}"], []), (n, ln)
+            assert n in killed.values() or out.splitlines()[-1] == "end", (n, err[-2000:])
+    finally:
+        for p in procs:
+            if p.poll() is None:
+                p.kill()
+    assert _granted()
+    host_lease.release()
+    assert host_lease._tickets() == [] and not lease.exists()
+
+
+def test_the_command_that_shows_the_line(lease):
+    out = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "smoke_lib", "host_lease.py"), "line"], text=True, stdout=subprocess.PIPE,
+                         **{k: v for k, v in console_child.child_kwargs(redirected=True).items() if k != "stdout"})
+    assert out.returncode == 0 and "has the card: nobody" in out.stdout and "nobody waits" in out.stdout

@@ -1,10 +1,13 @@
 # scripts/smoke_lib/launch_queue.py
-"""The launch queue's off switch and its history (A:/Games/mc2-ops/plans/launch-queue-1221/SPEC.md, sections 3 and 6).
+"""The launch queue's off switch, its history and its view (A:/Games/mc2-ops/plans/launch-queue-1221/SPEC.md, sections 3 and 6).
 
 OFF SWITCH: the file <ops>/LAUNCH-QUEUE-OFF, read at every launch. A word of PARTS in it turns off that part; a file without one (an empty
-file) turns everything off. Off means the behaviour before the launch queue.
-HISTORY: <ops>/state/launch-history.jsonl, one JSON row per hold of the card (and per run refused before it joined the line). A time nobody
-observed is null, never a guess. Writing it never stops a run.
+file) turns everything off. Off means the behaviour before the launch queue. `order`: who goes first, and a run that waits for its install
+folder without the card. `history`: rows and view. `checks`: slice 2, and VOID for a run whose card was taken away.
+HISTORY: <ops>/state/launch-history.jsonl, one JSON row per hold of the card (and per run that never got it). A time nobody observed is null,
+never a guess. While a run is open its row stands in <ops>/state/launch-open/; the next launch closes the rows of runs that were killed
+(ENV:runner-died, ENV:machine-restart). Writing it never stops a run. `launch_queue.py [hours]` sums it up.
+VIEW: <ops>/state/LAUNCH-QUEUE.txt, rewritten when the line changes; `host_lease.py line` prints it live.
 """
 from __future__ import annotations
 
@@ -18,14 +21,17 @@ import time
 from pathlib import Path
 
 try:
-    from . import host_lease
-except ImportError:                       # imported as a top-level module from scripts/
+    from . import child_registry, host_lease
+except ImportError:                       # imported as a top-level module from scripts/, or by host_lease.py running as a script
+    import child_registry                 # type: ignore
     import host_lease                     # type: ignore
 
 PARTS = frozenset({"order", "history", "checks", "guard", "headless", "refuse", "wait"})
 HISTORY_MAX = 5 * 2**20
 FIELDS = ("id", "class", "lane", "sha", "exe_sha", "install", "seal", "tool", "host", "batch", "queued", "checked", "granted", "game_start",
-          "ready", "game_exit", "released", "waited_behind", "outcome", "reason", "log", "rerun_of", "contended")
+          "ready", "game_exit", "released", "wait_s", "card_s", "waited_behind", "outcome", "reason", "log", "rerun_of", "contended")
+CLASSES = {"run_visual_capture": "look", "capture": "look", "run_frame_sequence": "look", "capture_vfx_oracle": "look", "run_tool_capture": "look",
+           "profile_4k": "timing", "measure": "timing", "tracy_capture_compare": "timing", "run_battle_bench": "timing"}
 _warned = False
 
 
@@ -33,8 +39,15 @@ def ops_dir() -> Path:
     return Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok the ops folder, as in host_lease.lease_hog_alarm
 
 
+def _private() -> bool:
+    """A test (private lease file) that names no MC2_OPS_DIR: the live ops folder is not its business."""
+    return host_lease.redirected() and not os.environ.get("MC2_OPS_DIR")
+
+
 def part_on(part: str) -> bool:
     """False when LAUNCH-QUEUE-OFF turns `part` off. A file that is there but cannot be read turns everything off: the old behaviour is the safe one."""
+    if _private():
+        return True
     try:
         text = (ops_dir() / "LAUNCH-QUEUE-OFF").read_text(encoding="utf-8", errors="replace")
     except FileNotFoundError:
@@ -45,10 +58,26 @@ def part_on(part: str) -> bool:
     return bool(off) and part not in off
 
 
+def tool_name(argv0: str) -> str:
+    return re.split(r"[\\/]", argv0 or "?")[-1].removesuffix(".py")
+
+
+def game_class(tool: str) -> str:
+    """merge, or what the tool measures; MC2_GAME_CLASS overrides. Never guessed from an install path; an unknown tool is a check."""
+    merge = os.environ.get("MC2_IN_GATE") == "1" or os.environ.get("MC2_BOX_MERGE") == "1"
+    return os.environ.get("MC2_GAME_CLASS") or ("merge" if merge else CLASSES.get(tool, "check"))
+
+
+def _warn(exc: OSError) -> None:
+    global _warned
+    if not _warned:
+        _warned = True
+        print(f"[launch-queue] WARN: the launch history was not written ({exc}); the run goes on", file=sys.stderr, flush=True)
+
+
 def record(row: dict) -> None:
     """Append one row. A test (private lease file) writes only when it names its own MC2_OPS_DIR: the live history is never touched."""
-    global _warned
-    if not part_on("history") or (host_lease.redirected() and not os.environ.get("MC2_OPS_DIR")):
+    if _private() or not part_on("history"):
         return
     path = ops_dir() / "state" / "launch-history.jsonl"
     try:
@@ -58,26 +87,166 @@ def record(row: dict) -> None:
         with path.open("ab") as f:        # one write in append mode: the rows of two runs never mix
             f.write((json.dumps({k: row.get(k) for k in FIELDS}, default=str) + "\n").encode("utf-8"))
     except OSError as exc:
-        if not _warned:
-            _warned = True
-            print(f"[launch-queue] WARN: the launch history was not written ({exc}); the run goes on", file=sys.stderr, flush=True)
+        _warn(exc)
+
+
+# ---------------------------------------------------------------- open rows
+# WHY: a row is written when its run ends, so a killed run left none (slice 2). An open row is a file of its own and needs no lock: only its run
+# writes it, and of the launchers that find its run dead, the one whose rename works closes it.
+
+def _open_dir() -> Path:
+    return ops_dir() / "state" / "launch-open"
+
+
+def _machine_started() -> float:
+    try:
+        import psutil
+        return psutil.boot_time()
+    except Exception:  # noqa: BLE001 unknown: then the runner simply died
+        return 0.0
+
+
+def close_dead() -> None:
+    """Write the rows of runs whose process is gone. Never raises."""
+    if _private() or not part_on("history"):
+        return
+    try:
+        files = list(_open_dir().glob("*.json"))
+    except OSError:
+        return
+    for path in files:
+        held = host_lease._read(path)
+        if not held or host_lease._holder_alive(held):
+            continue
+        mine = path.with_suffix(f".closing-{os.getpid()}")
+        try:
+            os.replace(path, mine)
+        except OSError:
+            continue                      # another launcher was faster
+        row = held.get("row") if isinstance(held.get("row"), dict) else {}
+        try:
+            restart = _machine_started() > float(row.get("queued") or 0) > 0
+        except (TypeError, ValueError):
+            restart = False
+        record({**row, "outcome": "ENV:machine-restart" if restart else "ENV:runner-died",
+                "reason": f"the runner (pid {held.get('pid')}) ended without closing its row"})
+        try:
+            mine.unlink()
+        except OSError:
+            pass
 
 
 class Launch:
     """One hold of the card: its history row, written once by end(). A run that ends without saying how is UNCLEAR, never a pass."""
 
-    def __init__(self, **known):
-        now = round(time.time(), 1)
-        merge = os.environ.get("MC2_IN_GATE") == "1" or os.environ.get("MC2_BOX_MERGE") == "1"
-        self.row = {"id": f"{now:.0f}-{os.getpid()}", "class": os.environ.get("MC2_GAME_CLASS") or ("merge" if merge else "check"),
-                    "host": socket.gethostname(), "batch": os.environ.get(host_lease.BATCH_ENV) or None, "queued": now, **known}
+    def __init__(self, at_exit: bool = True, **known):
+        tool = known.get("tool") or tool_name(sys.argv[0])
+        self.row = {"class": game_class(tool), "host": socket.gethostname(), "batch": os.environ.get(host_lease.BATCH_ENV) or None,
+                    "queued": round(time.time(), 1), "wait_s": 0.0, "waited_behind": {}, **known, "tool": tool}
+        self.row.setdefault("id", f"{self.row['queued']:.0f}-{os.getpid()}")
         self.open = True
-        atexit.register(self.end, "UNCLEAR", "the run ended without a verdict")
+        self._since = None                # this run itself holds the card since then
+        close_dead()
+        self.note()
+        if at_exit:
+            atexit.register(self.end, "UNCLEAR", "the run ended without a verdict")
+
+    def _file(self) -> Path:
+        return _open_dir() / f"{self.row['id']}-{id(self):x}.json"
 
     def note(self, **more) -> None:
         self.row.update({k: round(v, 1) if isinstance(v, float) else v for k, v in more.items()})
+        if not self.open or _private() or not part_on("history"):
+            return
+        try:
+            _open_dir().mkdir(parents=True, exist_ok=True)
+            path = self._file()
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"pid": os.getpid(), "created": child_registry.process_create_time(os.getpid()), "row": self.row}, default=str),
+                           encoding="utf-8")
+            host_lease._retry_file_change(os.replace, tmp, path)
+        except OSError as exc:
+            _warn(exc)
 
-    def end(self, outcome: str, reason: str = "") -> None:
+    def waited(self, seconds: float, behind: dict) -> None:
+        """Add a wait: how long, and {whom or what it waited for: seconds}."""
+        total = dict(self.row.get("waited_behind") or {})
+        for who, s in behind.items():
+            total[who] = round(total.get(who, 0) + s, 1)
+        self.note(wait_s=float(self.row.get("wait_s") or 0) + seconds, waited_behind=total)
+
+    def granted(self) -> None:
+        now = time.time()
+        member = self.row["batch"] and self.row["tool"] != "batch"      # its card belongs to the batch's holder, which has a row of its own
+        self._since = None if member else now
+        self.note(granted=now)
+
+    def released(self) -> None:
+        """The card is given back. A run that had it twice (a busy install folder) counts both times."""
+        if self._since is not None:
+            now, since, self._since = time.time(), self._since, None
+            self.note(released=now, card_s=float(self.row.get("card_s") or 0) + now - since)
+
+    def end(self, outcome, reason: str = "") -> None:
         if self.open:
+            self.released()
             self.open = False
             record({**self.row, "outcome": outcome, "reason": reason[:300]})
+            try:
+                self._file().unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def publish(text: str) -> None:
+    """LAUNCH-QUEUE.txt. Never raises and never waits: a view that is one change behind harms nobody."""
+    if _private() or not part_on("history"):
+        return
+    path = ops_dir() / "state" / "LAUNCH-QUEUE.txt"
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(text + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def summary(hours: float = 24.0) -> str:
+    """Waiting and card time per class from the history. Rows of slice 2 have no wait_s: theirs is granted minus checked (or queued)."""
+    since, by = time.time() - hours * 3600, {}
+    for path in sorted((ops_dir() / "state").glob("launch-history*.jsonl")):
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                r = json.loads(line)
+                if float(r.get("queued") or 0) < since:
+                    continue
+            except (ValueError, TypeError, AttributeError):
+                continue
+            s = by.setdefault(str(r.get("class")), {"waits": [], "card": 0.0, "bad": {}, "behind": {}})
+            wait, card = r.get("wait_s"), r.get("card_s")
+            if wait is None and r.get("granted"):
+                wait = max(0.0, r["granted"] - max(r.get("checked") or 0, r["queued"]))
+            if wait is not None and (r.get("tool") == "batch" or not r.get("batch")):
+                s["waits"].append(wait)
+            if card is None and r.get("granted") and r.get("released"):
+                card = r["released"] - r["granted"]
+            s["card"] += card or 0
+            if r.get("outcome") not in ("PASS", None):
+                s["bad"][r["outcome"]] = s["bad"].get(r["outcome"], 0) + 1
+            for who, sec in (r.get("waited_behind") or {}).items():
+                s["behind"][who] = s["behind"].get(who, 0) + sec
+    out = [f"game launches of the last {hours:g} h (runs inside a batch wait with the batch)"]
+    for cls, s in sorted(by.items()):
+        w = sorted(s["waits"])
+        top = ", ".join(f"{who} {sec:.0f} s" for who, sec in sorted(s["behind"].items(), key=lambda kv: -kv[1])[:3])
+        out.append(f"{cls}: {len(w)} waits, median {w[len(w) // 2] if w else 0:.0f} s, longest {w[-1] if w else 0:.0f} s, total {sum(w) / 60:.1f} min; "
+                   f"card {s['card'] / 60:.1f} min; not PASS: {s['bad'] or 'none'}; waited for: {top or '-'}")
+    return "\n".join(out)
+
+
+if __name__ == "__main__":
+    print(summary(float(sys.argv[1]) if len(sys.argv) > 1 else 24.0))
