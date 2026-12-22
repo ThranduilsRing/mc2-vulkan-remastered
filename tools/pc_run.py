@@ -677,6 +677,24 @@ def child_env(extra: dict | None, ctx: Ctx) -> dict:
     return env
 
 
+@contextlib.contextmanager
+def own_temp(s: Step, ctx: Ctx):
+    """A TEMP of its own for a unit row, gone afterwards; -> the row's commands. 12-22: ~50 unit tests use fixed names in TEMP (mc2-prop-burst,
+    mc2_mods_model_fixture), all lanes and the check of main have one TEMP, and main went red twice within the hour because one run deleted another run's files."""
+    if not (s.row == "unit" or s.row.startswith("unit:")):
+        yield s.cmds
+        return
+    env = console_child.scratch_env()
+    d = Path(env.get("TEMP") or SCRATCH_ROOT) / f"unit-{ctx.repo.name}-{os.getpid()}-{s.name}"[:80]
+    shutil.rmtree(d, ignore_errors=True)   # of a killed run whose pid came again
+    d.mkdir(parents=True, exist_ok=True)
+    try:
+        yield [{**(c if isinstance(c, dict) else {"argv": c}), "env": {**((c.get("env") if isinstance(c, dict) else None) or {}), **dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(d))}}
+               for c in s.cmds]   # not part of the receipt key: that was made from s.cmds
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def run_cmd(cmd, ctx: Ctx, log, timeout: int, row: str = "") -> int:
     spec = cmd if isinstance(cmd, dict) else {"argv": cmd}
     argv = spec.get("argv")
@@ -1163,6 +1181,12 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
                         if lost:                 # it ran beside whoever has the card now: no pass, no receipt
                             log.write(f"[runner] VOID: {s.row} lost the host game lease ({lost}); no verdict, run it again\n".encode())
                             rc = host_lease.VOID_RC
+            elif s.kind == "cpu":
+                with own_temp(s, ctx) as own:
+                    for c in own:
+                        rc = run_cmd(c, ctx, log, s.timeout)
+                        if rc:
+                            break
             else:
                 for c in cmds:
                     rc = run_cmd(c, ctx, log, s.timeout)
