@@ -442,6 +442,13 @@ void GVAppearance::setGesture (unsigned long gestureId)
 
 glm::vec3 GVAppearance::getHitNode (void)
 {
+	if (!simPresentationPass)
+	{
+		// The sim reads the near model's hit point (what the shot checksum sees), never the drawn LOD's node number.
+		if (!simPose->ready) updateSimPose();
+		return simPose->hitLeft;
+	}
+
 	if (hitNodeId == -1)
 		hitNodeId = gvShape->GetNodeNameId("hitnode");
 
@@ -795,6 +802,7 @@ bool GVAppearance::recalcBounds (void)
 						if (selectLOD != currentLOD)
 						{
 							currentLOD = selectLOD;
+							hitNodeId = -1;
 
 							BYTE alphaValue = gvShape->GetAlphaValue();
 							gvShape->ClearAnimation();
