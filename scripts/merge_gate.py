@@ -902,6 +902,8 @@ class GateState:
         offline = name in OFFLINE_STAGES
         same_runtime = bool(self.runtime_tree and row.get('runtime_tree') == self.runtime_tree)
         exe_ok = sha is not None and row.get('exe_sha') == sha
+        if not offline and row and not row.get('exe_sha'):   # it ended while the exe was missing or being linked: today's fingerprint says nothing about it
+            return refuse('no recorded executable hash')
         if not offline and not exe_ok and same_runtime and sha is not None and name != 'deploy':
             from exe_fingerprint import extract
             try:
