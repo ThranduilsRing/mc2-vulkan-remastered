@@ -1,13 +1,18 @@
 """py -3 -m tools.mw4_convert info <install> | heights <install> <map> --out <npz> | survey <install>
+   | mission <install> <map> --mc2 <MC2 install> --mods <mods folder>
 
-Read-only on the install. Prints counts only; no game names or bytes are written anywhere.
+Read-only on the MW4 install. info, heights and survey print counts only. mission writes the
+converted map as the mod folder <mods>/mw4_<map>: the player's own data, for this PC only.
 """
 import argparse
 import collections
+import hashlib
+import json
 import sys
 from pathlib import Path
 
 from . import heights as hts
+from . import mission
 from .armature import read_armature
 from .erf import parse_mech_part
 from .vbd import ENCRYPTED_MARKERS, Encrypted, Vbd, VbdError, open_vbd
@@ -63,6 +68,29 @@ def cmd_heights(a):
         a.map, r.n, r.side_m, r.holes, r.area_ratio, r.err_median_m, r.err_p95_m, r.err_max_m, int(r.inside.sum())))
 
 
+def cmd_mission(a):
+    from tools.mission_codec import Install
+    if _inside(a.mods, a.install):
+        raise SystemExit("refused: --mods is inside the MW4 install")
+    name = a.map.lower()
+    stem = mission.stem_of(name)
+    core = open_vbd(Path(a.install) / "RESOURCE" / "core.mw4")
+    if mission.chirality(read_armature(core, "argus")) != 1:
+        raise SystemExit("refused: the skeleton does not show a right-handed MW4 world")
+    v = open_vbd(Path(a.install) / "RESOURCE" / "MAPS" / (name + ".mw4"))
+    side = mission.tile_grid(v, name)
+    raster = hts.rasterise(hts.collect_triangles(hts.read_map_tiles(v, name)))
+    stock = Install(a.mc2)
+    files, pak, report = mission.build(
+        raster, mission.ground_image(v, name, side), mission.material_grid(v, name, side), stem, "MW4 " + name,
+        stock.read("data/missions/mc2_01.pak")[0], stock.read("data/missions/mc2_01.fit")[0])
+    out = Path(a.mods) / stem
+    mission.write(out, stem, files, pak)
+    report["sha256"] = {p.relative_to(out).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                        for p in sorted(out.rglob("*")) if p.is_file()}
+    print(json.dumps(report, indent=1))
+
+
 def cmd_survey(a):
     ok = 0
     reasons = collections.Counter()
@@ -110,6 +138,12 @@ def main(argv=None):
     p.add_argument("map")
     p.add_argument("--out", required=True)
     p.set_defaults(fn=cmd_heights)
+    p = sub.add_parser("mission")
+    p.add_argument("install")
+    p.add_argument("map")
+    p.add_argument("--mc2", required=True, help="the player's MC2 install (stock mission mc2_01 is the template)")
+    p.add_argument("--mods", required=True, help="folder that receives mw4_<map>")
+    p.set_defaults(fn=cmd_mission)
     p = sub.add_parser("survey")
     p.add_argument("install")
     p.set_defaults(fn=cmd_survey)
