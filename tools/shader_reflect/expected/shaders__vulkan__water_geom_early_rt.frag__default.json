@@ -194,7 +194,7 @@
   "ssbos": [
     {
       "binding": 13,
-      "block_size": 139264,
+      "block_size": 149504,
       "members": [
         {
           "array": [],
@@ -203,7 +203,7 @@
           "name": "stamps",
           "offset": 0,
           "row_major": false,
-          "type": "_4408"
+          "type": "_4413"
         },
         {
           "array": [],
@@ -212,7 +212,7 @@
           "name": "counts",
           "offset": 4096,
           "row_major": false,
-          "type": "_4412"
+          "type": "_4417"
         },
         {
           "array": [],
@@ -221,7 +221,25 @@
           "name": "indices",
           "offset": 8192,
           "row_major": false,
-          "type": "_4415"
+          "type": "_4420"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "rocks",
+          "offset": 139264,
+          "row_major": false,
+          "type": "_4423"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "rockMasks",
+          "offset": 141312,
+          "row_major": false,
+          "type": "_4426"
         }
       ],
       "name": "reactiveBuffer",
@@ -335,7 +353,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_10546"
+          "type": "_10677"
         }
       ],
       "name": "poolLights",
@@ -392,7 +410,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_8416"
+          "type": "_8539"
         }
       ],
       "name": "sunRows",
@@ -810,7 +828,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_7221"
+          "type": "_7344"
         }
       ],
       "name": "MoverShadowFrame_std140",
@@ -1843,7 +1861,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_6083"
+          "type": "_6206"
         },
         {
           "array": [],
@@ -1879,7 +1897,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_6086"
+          "type": "_6209"
         },
         {
           "array": [],

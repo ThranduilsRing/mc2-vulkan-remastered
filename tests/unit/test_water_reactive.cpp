@@ -417,37 +417,125 @@ TEST_CASE("WaterRocks/the next map's geometry at the same address and size is me
     CHECK_FALSE(gatherType(mesh, std::span<const Packet>(broken), measureType(mesh, std::span<const Packet>(broken)), place, slot, positions, triangles));
 }
 
-TEST_CASE("WaterRocks/movers keep their slots and no rocks leaves the frame untouched") {
-    Buffer b;
-    for (uintptr_t i = 1; i <= 100; ++i) b.submit(i, 1, static_cast<float>(i), 10, 20, true, true, false);
-    auto plain = std::make_unique<GpuFrame>();
-    auto same = std::make_unique<GpuFrame>();
-    auto mixed = std::make_unique<GpuFrame>();
-    b.snapshot(1.25f, *plain);
-    b.snapshot(1.25f, *same, {}, 5000, 5000);
-    CHECK(std::memcmp(plain.get(), same.get(), sizeof(GpuFrame)) == 0);
-
-    std::vector<Stamp> rocks;
-    for (int i = 0; i < 60; ++i) rocks.push_back(rockStamp(1200.0f + static_cast<float>(i) * 10.0f, 10, 8));   // away from the movers
-    rocks.push_back(rockStamp(50, 10, 8));                       // in the movers' full tile
-    rocks.push_back(rockStamp(50 + 32 * 256.0f, 1500, 8));       // far: would wrap into a near tile
-    b.snapshot(1.25f, *mixed, rocks, 0, 0);
-    CHECK(std::memcmp(plain->stamps.data(), mixed->stamps.data(), b.size() * sizeof(Stamp)) == 0);
-    for (uint32_t t = 0; t < kTiles; ++t) {
-        REQUIRE(mixed->counts[t] >= plain->counts[t]);
-        REQUIRE(mixed->counts[t] <= kPerTile);
-        for (uint32_t i = 0; i < plain->counts[t]; ++i) CHECK(mixed->indices[t * kPerTile + i] == plain->indices[t * kPerTile + i]);
-        for (uint32_t i = plain->counts[t]; i < mixed->counts[t]; ++i) {
-            const uint32_t s = mixed->indices[t * kPerTile + i];
-            REQUIRE(s >= b.size()); REQUIRE(s < kCapacity);
-            CHECK(mixed->stamps[s].velocityType[2] == kRockType);
-            CHECK(mixed->stamps[s].positionRadiusAge[3] == 0);   // what tells a rock from a mover's head stamp
+namespace {
+// What the shader has of every rock at that rock's own place and all over its reach: its `keep` there, 0 when its tile does not name it.
+// Also checks that every tile in the rock's reach names it, so that no part of its foam ends at a tile's edge.
+std::vector<float> rocksSeen(const GpuFrame& frame, const std::vector<Rock>& rocks) {
+    std::vector<float> seen(rocks.size(), 0.0f);
+    const auto at = [&frame](float x, float y, uint32_t k) {
+        return (frame.rockMasks[tile(static_cast<int>(std::floor(x / kTileWidth)), static_cast<int>(std::floor(y / kTileWidth)))] >> k & 1u) != 0; };
+    for (size_t r = 0; r < rocks.size(); ++r) {
+        for (uint32_t k = 0; k < kRockCapacity; ++k) {
+            const Rock& g = frame.rocks[k];
+            if (g.x != rocks[r].x || g.y != rocks[r].y || !at(g.x, g.y, k)) continue;
+            seen[r] = g.keep;
+            for (int step = 0; step < 16; ++step) {
+                const float a = static_cast<float>(step) * 0.3926991f, reach = g.radius + kRockReach - 0.01f;
+                if (!at(g.x + reach * std::cos(a), g.y + reach * std::sin(a), k)) seen[r] = -1.0f;   // cut at a tile's edge
+            }
         }
     }
+    return seen;
+}
+// Moves the view from (x, 0) in steps of `step` wu and returns the largest change of any rock from one step to the next.
+float largestChange(Buffer& b, const std::vector<Rock>& rocks, float x, float y, float dx, float dy, int steps) {
+    auto frame = std::make_unique<GpuFrame>();
+    std::vector<float> before;
+    float worst = 0;
+    for (int i = 0; i <= steps; ++i) {
+        *frame = {};
+        b.snapshot(1.25f, *frame, rocks, x + dx * static_cast<float>(i), y + dy * static_cast<float>(i));
+        auto now = rocksSeen(*frame, rocks);
+        for (size_t r = 0; r < now.size(); ++r) {
+            REQUIRE(now[r] >= 0.0f);
+            if (i > 0) worst = std::max(worst, std::abs(now[r] - before[r]));
+        }
+        before = std::move(now);
+    }
+    return worst;
+}
+void fillWithMovers(Buffer& b, float x, float y) {   // all 128 places, all in one tile
+    for (uintptr_t i = 1; i <= kCapacity; ++i) b.submit(i, 1, x + static_cast<float>(i) * 0.1f, y, 20, true, true, false);
+    REQUIRE(b.size() == kCapacity);
+}
+}
+
+TEST_CASE("WaterRocks/view: no rock's foam jumps when the view crosses the distance limit") {
+    Buffer b;
+    const std::vector<Rock> rocks = {rockAt(0, 0, 8), rockAt(130, -250, 60)};
+    auto frame = std::make_unique<GpuFrame>();
+    b.snapshot(1.25f, *frame, rocks, 2899, 0);
+    CHECK(rocksSeen(*frame, rocks)[0] == 1.0f);        // the near picture is the plain one, to the bit
+    b.snapshot(1.25f, *frame, rocks, 3499.9f, 0);
+    CHECK(rocksSeen(*frame, rocks)[0] < 1.0e-5f);
+    b.snapshot(1.25f, *frame, rocks, 3584.1f, 0);
+    CHECK(rocksSeen(*frame, rocks)[0] == 0.0f);
+    // A fade over 600 wu: 1.5 / 600 for each wu at its steepest.
+    CHECK(largestChange(b, rocks, 2800, 0, 0.5f, 0, 1700) < 0.0013f);
+    CHECK(largestChange(b, rocks, 2800, -2800, 0.4f, -0.5f, 1700) < 0.0013f);
+}
+
+TEST_CASE("WaterRocks/full: movers that use every place and fill a tile change no rock, and rocks change no mover") {
+    Buffer movers, none;
+    fillWithMovers(movers, 100, 10);
+    std::vector<Rock> rocks;
+    for (int i = 0; i < 40; ++i) rocks.push_back(rockAt(60.0f + static_cast<float>(i % 8) * 20.0f, 10.0f + static_cast<float>(i / 8) * 20.0f, 6));   // 40 in the movers' tile
+    rocks.push_back(rockAt(60 + 32 * 256.0f, 1500, 8));       // far: would wrap into a near tile
+    auto alone = std::make_unique<GpuFrame>();
+    auto mixed = std::make_unique<GpuFrame>();
+    auto plain = std::make_unique<GpuFrame>();
+    none.snapshot(1.25f, *alone, rocks, 0, 0);
+    movers.snapshot(1.25f, *mixed, rocks, 0, 0);
+    movers.snapshot(1.25f, *plain, {}, 5000, 5000);
     CHECK(mixed->counts[tile(0, 0)] == kPerTile);
-    CHECK(mixed->counts[tile(0, 5)] == 0);
-    CHECK(mixed->counts[tile(4, 0)] > 0);
-    // 28 free slots go to the nearest rocks.
-    CHECK(mixed->stamps[b.size()].positionRadiusAge[0] == 50);
-    CHECK(mixed->stamps[kCapacity - 1].positionRadiusAge[0] == 1200.0f + 26 * 10.0f);
+    CHECK(std::memcmp(mixed.get(), plain.get(), offsetof(GpuFrame, rocks)) == 0);
+    CHECK(std::memcmp(mixed->rocks.data(), alone->rocks.data(), sizeof(GpuFrame) - offsetof(GpuFrame, rocks)) == 0);
+    CHECK(std::ranges::all_of(plain->rockMasks, [](uint64_t m) { return m == 0; }));
+    const auto seen = rocksSeen(*mixed, rocks);
+    for (int i = 0; i < 40; ++i) CHECK(seen[static_cast<size_t>(i)] == 1.0f);
+    CHECK(seen[40] == 0.0f);
+}
+
+TEST_CASE("WaterRocks/crowd: more rocks than places, two of them change places where neither can be seen") {
+    Buffer b;
+    fillWithMovers(b, 100, 10);
+    std::vector<Rock> rocks;
+    uint32_t h = 7;
+    const auto next = [&h] { h = h * 1664525u + 1013904223u; return static_cast<float>(h >> 16) / 65536.0f; };
+    for (int i = 0; i < 300; ++i) { const float x = 6000.0f * next() - 3000.0f, y = 6000.0f * next() - 3000.0f; rocks.push_back(rockAt(x, y, 2.0f + 58.0f * next())); }
+    for (int i = 0; i < 90; ++i) rocks.push_back(rockAt(1500.0f + 9.0f * static_cast<float>(i % 10), 9.0f * static_cast<float>(i / 10), 5));   // more than 64 in one tile
+    auto frame = std::make_unique<GpuFrame>();
+    b.snapshot(1.25f, *frame, rocks, 0, 0);
+    const auto seen = rocksSeen(*frame, rocks);
+    CHECK(std::ranges::count_if(seen, [](float s) { return s > 0.0f; }) >= static_cast<std::ptrdiff_t>(kRockCapacity) - 1);
+    // The limit is 700 wu and more here and moves at most as fast as the view: 2 * 1.5 / (0.17 * 700) for each wu.
+    CHECK(largestChange(b, rocks, -1200, -300, 0.25f, 0.05f, 4000) < 0.01f);
+    CHECK(largestChange(b, rocks, 200, -900, 0.02f, 0.25f, 4000) < 0.01f);
+}
+
+TEST_CASE("WaterRocks/change: the foam of a prop that falls goes in small steps, a new one's comes so, a mission's first list stands at once") {
+    using mc2::waterrocks::Circle; using mc2::waterrocks::Shown;
+    const std::vector<Circle> first = {{0, 0, 5}, {40, 0, 7}, {40, 0, 7}}, fallen = {{0, 0, 5}, {40, 0, 7}, {41, 2, 3}};
+    Shown shown;
+    shown.set(first, true); shown.advance(100.0f);
+    REQUIRE(shown.items().size() == 3);
+    for (const auto& i : shown.items()) CHECK(i.keep == 1.0f);
+    shown.set(fallen, false);
+    REQUIRE(shown.items().size() == 4);
+    float old = 1, fresh = 0;
+    for (int frame = 1; frame <= 60 * 2; ++frame) {
+        if (frame == 40) shown.set(fallen, false);   // read again while it fades
+        shown.advance(100.0f + static_cast<float>(frame) / 60.0f);
+        CHECK(shown.items()[0].keep == 1.0f); CHECK(shown.items()[1].keep == 1.0f);
+        float o = 0, f = 0;
+        for (const auto& i : shown.items()) { if (!i.stays) o = i.keep; if (i.circle.radius == 3) f = i.keep; }
+        CHECK(old - o >= 0.0f); CHECK(old - o < 0.0112f); CHECK(f - fresh >= 0.0f); CHECK(f - fresh < 0.0112f);   // 1 / (60 * 1.5) a frame
+        old = o; fresh = f;
+    }
+    CHECK(shown.items().size() == 3); CHECK(fresh == 1.0f); CHECK(old == 0.0f);
+    shown.advance(50.0f);                            // the clock of a loaded game may go back
+    shown.advance(std::numeric_limits<float>::quiet_NaN());
+    CHECK(shown.items().size() == 3); CHECK(shown.items()[2].keep == 1.0f);
+    shown.set(std::span<const Circle>(fallen).first(2), false); shown.advance(50.75f);
+    CHECK(shown.items()[2].keep == 0.5f);
 }

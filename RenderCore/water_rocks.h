@@ -109,6 +109,39 @@ inline void dropContained(std::vector<Circle>& circles, size_t first) {
     circles.resize(kept);
 }
 
+// The circles on show and how much of each there is (0..1). The foam of a prop that falls or is cleared away goes over kFadeSeconds, a new one's
+// comes as slowly. A circle stays only when nothing of it moved, so a changed prop fades from its old outline to its new one.
+class Shown {
+public:
+    static constexpr float kFadeSeconds = 1.5f;
+    struct Item { Circle circle; float keep = 0; bool stays = false; };
+
+    // atOnce: the first list of a mission, there from the start.
+    void set(std::span<const Circle> circles, bool atOnce) {
+        if (atOnce) items_.clear();
+        for (Item& item : items_) item.stays = false;
+        for (const Circle& c : circles) {
+            const auto same = std::ranges::find_if(items_, [&c](const Item& i) {
+                return !i.stays && i.circle.x == c.x && i.circle.y == c.y && i.circle.radius == c.radius; });
+            if (same != items_.end()) same->stays = true;
+            else items_.push_back({c, atOnce ? 1.0f : 0.0f, true});
+        }
+    }
+    void advance(float now) {
+        if (!std::isfinite(now)) return;
+        const float step = now > time_ ? std::min((now - time_) / kFadeSeconds, 1.0f) : 0.0f;   // the clock of a loaded game may go back
+        time_ = now;
+        for (Item& item : items_) item.keep = std::clamp(item.keep + (item.stays ? step : -step), 0.0f, 1.0f);
+        std::erase_if(items_, [](const Item& i) { return !i.stays && i.keep <= 0.0f; });
+    }
+    void clear() { items_.clear(); }
+    std::span<const Item> items() const { return items_; }
+
+private:
+    std::vector<Item> items_;
+    float time_ = 0;
+};
+
 // ---- the prop meshes the circles are cut from ----
 // The mission's shared vertex and index block. A packet names its triangles by firstIndex, indexCount and baseVertex.
 struct PropMesh {
