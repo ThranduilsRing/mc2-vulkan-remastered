@@ -98,6 +98,7 @@ TEST_CASE("economy rules: foot infantry by its data, never by name") {
         {"stock ArmoredCar", 5, true, true, false, false},
         {"stock Forklift", 5, true, true, false, false},
         {"stock Motorcycle", 1, true, true, true, false},
+        {"MC2X forklift (#243: its \"//b PathLocks = FALSE\" is a comment FitIniFile never reads)", 2, true, true, true, false},
         {"compat-core IceRunner", 70, true, false, true, false},
         {"stock LRM Carrier", 50, true, true, true, false},
         {"stock Centipede", 15, true, true, true, false},

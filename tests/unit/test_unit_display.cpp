@@ -492,6 +492,49 @@ TEST_CASE("unit icons: storage, purchase and deployment take a vehicle's own cel
     CHECK(sheetCellPick(unitSheet(kVehicleStrip, 1024, 1024), -1, "lrmcarrier", true, true, [](const std::string&) { return true; }).empty());
 }
 
+TEST_CASE("unit icons: a stock vehicle with an install mech/<stem> picture draws its strip cell in storage, as its salvage row does") {
+    using namespace unit_icons;
+    // unlocks.fit [Vehicles] stems the install ships a loose data/art/mechicons/<stem>.png for: helicopters cut from the mech sheet.
+    for (const char* stem : {"bulldog", "rommel", "schrek", "condor", "pegasus", "call4strike"}) {
+        CAPTURE(stem);
+        Art art;
+        const std::string strip = unitSheet(kVehicleStrip, 1024, 1024);
+        const std::string mechSheet = canonical(hudIconSource(1024, 1024, false).sheet);
+        const Icon* own = art.cell(strip, 3);
+        art.cell(mechSheet, 3);
+        const std::string bay = "mech/" + std::string(stem);
+        art.icon(bay, kBaseRank);   // loose in the install
+        const auto has = [&](const std::string& key) { return art.registry.find(key) != nullptr; };
+        Query query{stem, stem, mechSheet, 3, 1000000, 1000000, {}};
+        query.vehicle = true;
+        const bool bayServes = bayPictureServes(art.priority.at(bay), 1000000);
+        CHECK_FALSE(bayServes);
+        // Storage, purchase and deployment (apply -> vehiclePick) and the salvage row (blit -> sheetCellPick): the same strip cell.
+        const Pick storage = art.registry.vehiclePick(art.priority, query, strip, false, bayServes);
+        CHECK(storage.icon == own);
+        CHECK_FALSE(storage.named);
+        CHECK(art.registry.find(sheetCellPick(strip, 3, stem, false, bayServes, has)) == storage.icon);
+        // Past the strip: neither draws the install picture; both fall to the silhouette.
+        query.index = 30;
+        CHECK(art.registry.vehiclePick(art.priority, query, strip, false, bayServes).icon == nullptr);
+        CHECK(sheetCellPick(strip, 30, stem, false, bayServes, has).empty());
+        // A mech of that stem keeps the install picture.
+        query.vehicle = false;
+        CHECK(art.registry.select(art.priority, query).named);
+    }
+    // An MC2X transport's own bay picture (the active mod's, at or above the strip) still serves both.
+    Art mod;
+    const std::string strip = unitSheet(kVehicleStrip, 1024, 1024);
+    mod.cell(strip, 0);
+    const Icon* bay = mod.icon("mech/igor_lifter", 0);
+    Query query{"igor_lifter", "igor_lifter", strip, 30, 0, 1000000, {}};
+    query.vehicle = true;
+    CHECK(bayPictureServes(0, 1000000));
+    CHECK(mod.registry.vehiclePick(mod.priority, query, strip, false, true).icon == bay);
+    CHECK(mod.registry.find(sheetCellPick(strip, 30, "igor_lifter", false, true, [&](const std::string& k) { return mod.registry.find(k) != nullptr; })) == bay);
+    CHECK_FALSE(bayPictureServes(3, 1));   // a dependency's picture under the active mod's sheet
+}
+
 TEST_CASE("unit icons: a vehicle skips a named HUD picture no mod owns (the install's bulldog is a helicopter)") {
     using namespace unit_icons;
     CHECK_FALSE(namedHudServesVehicle(true, kBaseRank));       // loose pak (the install's own)

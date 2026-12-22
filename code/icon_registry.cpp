@@ -361,7 +361,7 @@ bool cellStockServes(const std::string& stem, const std::string& sheet) {
 }
 bool cellBayServes(const std::string& stem, const std::string& sheet) {
     const auto found = namedPriority.find("mech/" + stem);
-    return found != namedPriority.end() && found->second <= LookupModPriority(sheet.c_str());
+    return found != namedPriority.end() && bayPictureServes(found->second, LookupModPriority(sheet.c_str()));
 }
 }
 
@@ -391,14 +391,10 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
     };
     query.hud = {"hud/front/" + query.stem, tiered(query.stem, false), tiered(query.stem, true)};
     std::erase_if(query.hud, [&](const std::string& key) { return !vehicleArt(key); });
-    auto pick = registry.select(namedPriority, query);
+    query.vehicle = subject.vehicle;
     // The template's sheet numbers mechs: a vehicle takes its own cell unless a mod brings art of its own, by the salvage row's lookup.
-    if (!ownSheet.empty() && !pick.hud && !pick.named) {
-        const std::string pickKey = sheetCellPick(ownSheet, index, query.stem, cellStockServes(query.stem, ownSheet), cellBayServes(query.stem, ownSheet),
-            [](const std::string& k) { return registry.find(k) != nullptr; });
-        const Icon* own = pickKey.empty() ? nullptr : registry.find(pickKey);
-        pick = own ? Pick{own, own, false, false} : Pick{};   // no cell of its own: never the template's mech cell, the fallbacks below
-    }
+    auto pick = ownSheet.empty() ? registry.select(namedPriority, query)
+        : registry.vehiclePick(namedPriority, query, ownSheet, cellStockServes(query.stem, ownSheet), cellBayServes(query.stem, ownSheet));
     const Icon* icon = pick.icon;
     // A chassis is one chassis whichever source owns its CSV: an MCO Atlas uses stock's Atlas art, an MCO Crab the bt2018 Crab.
     // Match by chassis name across sources, never by VFS rank, before any generic fallback.
