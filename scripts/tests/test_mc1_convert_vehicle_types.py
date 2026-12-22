@@ -54,6 +54,26 @@ def test_unresolved_type_emits_every_type():
     assert "VehicleType == 403" in body and "VehicleType == 46" in body
 
 
+def test_object_type_query_answers_with_the_mc1_number():
+    """MIS0401 looks for unit type 53 and MIS0103 for RAVEN_TYPE; a stand-in answers with its MC2 number."""
+    src = "code\n if (objecttypeID(teamlist[curobj]) == 53) then\n  atlas = 1;\n endif;\n"
+    body = vt.type_body(_mission(), [src])
+    assert "if (Obj == 512) then\n\t\t\treturn(46);" in body and "if (Obj == 704) then\n\t\t\treturn(402);" in body
+    out, _ = abl_rewrite.rewrite_mission(src, {}, {}, type_body=body)
+    assert "mc1ObjectTypeID(teamlist[curobj]) == 53" in out and "return(46);" in out and "MC1_TYPE_TABLE" not in out
+    assert out.count("return(objectTypeID(Obj));") == 1        # any other object still asks the engine
+    assert vt.type_body(_mission(), ["x = NumVehicleType(APC_TYPE,PLAYER_FORCE,y);"]) == ""
+
+
+@needs_mc1
+@pytest.mark.parametrize("script, unit, typ", [("mis0103", 524, 48), ("mis0401", 524, 53), ("mis0401", 525, 402)])
+def test_link_up_unit_is_found_by_type(script, unit, typ):
+    fst = Mc1Fst.open(MC1 / "MISSION.FST")
+    m = read_mission(parse_fit(fst.read(f"data/missions/{script}.fit").decode("latin-1")))
+    body = vt.type_body(m, [fst.read(f"data/missions/{script}.abl").decode("latin-1")])
+    assert f"if (Obj == {unit}) then\n\t\t\treturn({typ});" in body
+
+
 @needs_mc1
 def test_mis0102_real_table():
     fst = Mc1Fst.open(MC1 / "MISSION.FST")

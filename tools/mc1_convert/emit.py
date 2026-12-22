@@ -172,7 +172,8 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     report_abl = {"mission": None, "includes": {}, "brains": {}}
     id_plan = actor_ids.build_plan(mission, loose=actor_ids.names_loose_movers(mission_src, *inc.values()))
     new_mission, rep = abl_rewrite.rewrite_mission(mission_src, anchors, {}, allied=any(p.commander_id == 2 for p in mission.parts), plan=id_plan,
-                                                   vehicle_body=vehicle_types.helper_body(mission, [mission_src, *inc.values()], mfst))
+                                                   vehicle_body=vehicle_types.helper_body(mission, [mission_src, *inc.values()], mfst),
+                                                   type_body=vehicle_types.type_body(mission, [mission_src, *inc.values()]))
     report_abl["mission"] = rep
     (out_missions / f"{stem}.abl").write_text(new_mission, encoding="latin-1", newline="\n")
     for low, src in inc.items():
