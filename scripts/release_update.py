@@ -465,6 +465,15 @@ def pak_members(blob: bytes) -> dict[str, Member]:
     return out
 
 
+def leftover_allowed(key: str, member: Member, prior: dict[str, Member], head: dict[str, bytes]) -> bool:
+    """A file of the install that the full cut lacks: fine if it is the base's own copy, a notice, or rewritten by every update."""
+    base = prior.get(key)
+    if base is not None and (base.size, base.crc) == (member.size, member.crc):
+        return True
+    return key in NOTICES or key.startswith("licenses/") or key == EXTRAS_PAK or regenerated(member.name) \
+        or key in {name.casefold() for name in head}
+
+
 def verify_update(prior: dict[str, Member], current: dict[str, Member], update: Path, head: dict[str, bytes], installed_updates=()) -> list[str]:
     """previous release + update == this release: every member of the cut is unchanged from the previous release or supplied by the update."""
     if installed_updates:
@@ -472,10 +481,11 @@ def verify_update(prior: dict[str, Member], current: dict[str, Member], update: 
         for label, state in zip(["base", *map(str, installed_updates)], installed_states(prior, installed_updates)):
             problems += [f"{label}: {problem}" for problem in verify_update(state, current, update, head)]
             # A zip cannot delete: a file an older update put on disk (or in an extras pak this update does not replace) and this
-            # release dropped stays, and the engine reads it.
-            problems += [f"{label}: {m.name}: left by that update, dropped from this release, still read by the game"
-                         for k, m in sorted(overlay(state, update).items()) if k not in current and k not in prior
-                         and (m.archive is None or k.startswith(("data/", "shaders/")))]
+            # release dropped stays there, and the game or a mod reads it. Only the base's own copy of a dropped file is allowed to
+            # stay (every base install keeps it the same way), and the files the update rewrites or the repository supplies.
+            problems += [f"{label}: {m.name}: left by that update, dropped from this release, still on disk"
+                         for k, m in sorted(overlay(state, update).items())
+                         if k not in current and not leftover_allowed(k, m, prior, head)]
         return problems
     after = overlay(prior, update)
     problems = []
