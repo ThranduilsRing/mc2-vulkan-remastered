@@ -47,29 +47,23 @@ extern "C" int mc2_shadow_island_get_geometry_feed(Mc2ShadowGeomFeed* out) {
     if (s_sharedVboBytes == 0 || s_sharedIboBytes == 0 || s_packets.empty()) return 0;
 
     // Per-packet ranges (subset of GpuStaticPropPacket) + per-type packet spans.
-    // Rebuilt when the packet/type count changes (finalize is once per map).
+    // Counts are not map identities: refresh every request.
+    // resize preserves borrowed pointers at unchanged sizes within a map.
     static std::vector<Mc2ShadowPacket> s_feedPackets;
     static std::vector<uint32_t>        s_feedTypeFirstPacket;
     static std::vector<uint32_t>        s_feedTypePacketCount;
-    static size_t s_feedPacketGen = SIZE_MAX;
-    static size_t s_feedTypeGen   = SIZE_MAX;
-    if (s_feedPacketGen != s_packets.size()) {
-        s_feedPackets.resize(s_packets.size());
-        for (size_t i = 0; i < s_packets.size(); ++i) {
-            s_feedPackets[i].firstIndex = s_packets[i].firstIndex;
-            s_feedPackets[i].indexCount = s_packets[i].indexCount;
-            s_feedPackets[i].baseVertex = static_cast<uint32_t>(s_packets[i].baseVertex);
-        }
-        s_feedPacketGen = s_packets.size();
+    s_feedPackets.resize(s_packets.size());
+    for (size_t i = 0; i < s_packets.size(); ++i) {
+        s_feedPackets[i].firstIndex = s_packets[i].firstIndex;
+        s_feedPackets[i].indexCount = s_packets[i].indexCount;
+        s_feedPackets[i].baseVertex = static_cast<uint32_t>(s_packets[i].baseVertex);
     }
-    if (s_feedTypeGen != s_types.size()) {
-        s_feedTypeFirstPacket.resize(s_types.size());
-        s_feedTypePacketCount.resize(s_types.size());
-        for (size_t t = 0; t < s_types.size(); ++t) {
-            s_feedTypeFirstPacket[t] = s_types[t].firstPacket;
-            s_feedTypePacketCount[t] = s_types[t].packetCount;
-        }
-        s_feedTypeGen = s_types.size();
+
+    s_feedTypeFirstPacket.resize(s_types.size());
+    s_feedTypePacketCount.resize(s_types.size());
+    for (size_t t = 0; t < s_types.size(); ++t) {
+        s_feedTypeFirstPacket[t] = s_types[t].firstPacket;
+        s_feedTypePacketCount[t] = s_types[t].packetCount;
     }
 
     out->vboBytes        = s_sharedVboBytes;

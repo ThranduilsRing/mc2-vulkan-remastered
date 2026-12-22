@@ -1371,6 +1371,12 @@ endforeach()
 target_sources(mc2_tests PRIVATE test_review_rules.cpp)
 set_source_files_properties(test_review_rules.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 
+mc2_height_slice(prop_geometry_feed GameOS/gameos/gos_static_prop_batcher_shadow.cpp
+    "extern \"C\" int mc2_shadow_island_get_geometry_feed(" "// VK-P11 STATIC-PROP COLOR")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/prop_geometry_feed.inc" CONTENT "${prop_geometry_feed}")
+target_sources(mc2_tests PRIVATE test_prop_geometry_feed.cpp)
+set_source_files_properties(test_prop_geometry_feed.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+
 # Keep all production objects in the full tier; scoped links extract only needed
 # objects from the same archive. Stubs (including allocation overrides) are
 # object-linked so the CRT cannot silently replace the allocation probe.
