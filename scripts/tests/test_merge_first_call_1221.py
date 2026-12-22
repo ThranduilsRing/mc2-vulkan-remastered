@@ -267,7 +267,7 @@ def test_a_row_queued_for_build_tokens_is_not_hung_but_keeps_its_own_limit(tmp_p
     monkeypatch.setenv("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json"))
     monkeypatch.setenv("MC2_BUILD_TOKEN_DIR", str(tmp_path))
     ticket = tmp_path / "ticket-00000000000000000001.lock"
-    for state, limit, want, at in (("waiter", 300, (0, "ok"), 20), ("holder", 300, (125, "hang"), 4), ("waiter", 10, (124, "timeout"), 10)):
+    for state, limit, want, at in (("waiter", 300, (0, "ok"), 20), ("demand", 300, (0, "ok"), 20), ("holder", 300, (125, "hang"), 4), ("waiter", 10, (124, "timeout"), 10)):
         ticket.write_bytes(b"\0" + json.dumps({"pid": os.getpid(), "state": state}).encode())
         row = FakeRow(tmp_path, monkeypatch, lambda row: row.sleep(20))
         assert (row.watch(limit, 4), row.now) == (want, at)

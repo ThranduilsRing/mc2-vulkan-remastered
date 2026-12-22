@@ -472,12 +472,17 @@ def test_contracts_row_carries_the_scoped_base_and_the_full_board_has_no_base(mo
     monkeypatch.setattr(pc_run, "contracts_scope", lambda repo: ("b" * 40, "scoped"))
     monkeypatch.delenv("MC2_CONTRACTS_FULL", raising=False)
     step = pc_run.plan("contracts", ctx)
-    assert step.cmds[0]["env"] == {"MC2_GATE_BASE": "b" * 40} and "scoped" in step.note
+    assert step.cmds[0]["env"]["MC2_GATE_BASE"] == "b" * 40 and "scoped" in step.note
     monkeypatch.setenv("MC2_CONTRACTS_FULL", "1")
-    assert "env" not in pc_run.plan("contracts", ctx).cmds[0]
+    assert "MC2_GATE_BASE" not in pc_run.plan("contracts", ctx).cmds[0]["env"]
     monkeypatch.delenv("MC2_CONTRACTS_FULL")
     monkeypatch.setattr(pc_run, "contracts_scope", lambda repo: (None, "full"))
-    assert "env" not in pc_run.plan("contracts", ctx).cmds[0]
+    assert "MC2_GATE_BASE" not in pc_run.plan("contracts", ctx).cmds[0]["env"]
+
+
+def test_the_contracts_row_of_a_lane_behind_main_does_not_fail_on_the_retired_box(tmp_path):
+    """994699e3 (12-22 11:20): test_box_queue red in slot04 because the checkout was 26 commits behind main."""
+    assert pc_run.plan("contracts", ctx(tmp_path)).cmds[0]["env"]["MC2_BOX_ALLOW_STALE"] == "1"
 
 
 def test_main_run_proof_accepts_only_a_clean_detached_run_of_that_sha(tmp_path):
@@ -656,3 +661,23 @@ def test_prep_valsum_fails_when_a_capture_exits_nonzero(tmp_path, monkeypatch):
     assert pc_run.prep_valsum(c, Log(), 60) == 1
     rc["v"] = 0
     assert pc_run.prep_valsum(c, Log(), 60) == 0
+
+
+# ---- a lane's checks side by side (12-22)
+
+def test_a_lanes_unit_row_runs_beside_its_contracts_row(tmp_path, monkeypatch):
+    """12-22 10:32: lint 21, contracts 27, unit 20 min one after the other, 12 of unit's 20 in the line for compile places."""
+    import threading
+    repo, _ = _reuse_repo(tmp_path, monkeypatch)
+    monkeypatch.setattr(pc_run, "contracts_scope", lambda repo: (None, "full"))
+    unit_runs = threading.Event()
+
+    def fake(spec, ctx, log, timeout):
+        text = str(spec)
+        if "build_contract_harnesses" in text:
+            unit_runs.set()
+        return 0 if "check-contracts" not in text or unit_runs.wait(20) else 1   # contracts ends green only while unit is under way
+    monkeypatch.setattr(pc_run, "run_cmd", fake)
+    assert pc_run.run_rows(["lint", "contracts", "unit"], repo) == 0
+    rows, = (tmp_path / "proofs").rglob("rows.tsv")
+    assert rows.read_text() == "lint\t0\ncontracts\t0\nunit\t0\n"          # the rows keep their order in the hand-in
