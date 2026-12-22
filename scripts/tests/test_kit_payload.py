@@ -115,6 +115,35 @@ def test_existing_importer_still_runs_ninja_dependency_check(tmp_path, monkeypat
         kit.build_importer(tmp_path)
 
 
+@pytest.mark.parametrize("stale", [(".ninja_deps",), (".ninja_deps", "CMakeCache.txt")])
+def test_importer_tree_drops_dead_drive_state_before_ninja(tmp_path, monkeypatch, stale):
+    """12-21: build-cc-tgdump still named F:/mc2-deps after F: became D:; ninja died 'device is not ready' and lane installs got no tree cook."""
+    import bootstrap_worktree_build as bootstrap
+    import configure_ninja as cn
+    import provision_deps
+    dead = next(c for c in "QXYZWVUTSR" if not Path(c + ":/").exists())
+    tree = tmp_path / "build-cc-tgdump"
+    tree.mkdir()
+    for name in ("build.ninja", "CMakeCache.txt", "tg_import_dump.exe"):
+        (tree / name).write_text("live")
+    for name in stale:
+        (tree / name).write_bytes(b"\x01\x00" + f"{dead}:/mc2-deps/ba33/installed/x64-windows/include/SDL3/SDL.h".encode() + b"\x00")
+    monkeypatch.setattr(provision_deps, "provision", lambda: None)
+    monkeypatch.setattr(bootstrap, "find_cmake", lambda: "cmake")
+    monkeypatch.setattr(cn, "cache_cmake_args", lambda *a: ([], None))
+    commands = []
+
+    def run(command, env):
+        assert not any((tree / name).exists() for name in stale)   # gone before cmake or ninja starts
+        commands.append(command)
+        return 0
+
+    monkeypatch.setattr(cn, "under_vcvars", run)
+    assert kit.build_importer(tmp_path).is_file()
+    assert "--build" in commands[-1]
+    assert len(commands) == len(stale)   # a dropped CMakeCache.txt also reconfigures
+
+
 @pytest.fixture
 def cook_install(tmp_path, monkeypatch):
     import shutil

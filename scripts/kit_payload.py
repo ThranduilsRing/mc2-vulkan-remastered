@@ -454,6 +454,8 @@ def build_importer(src_root, jobs=None):
     from bootstrap_worktree_build import find_cmake
     root = Path(src_root).resolve()
     tree = root / "build-cc-tgdump"
+    import deps_guard
+    deps_guard.drop_dead_drive_state(tree)   # 12-21: F: became D:; cached F:/mc2-deps paths failed every lane's tree cook
     cmake = find_cmake()
     jobs = str(jobs_limit() if jobs is None else jobs)
     commands = []
