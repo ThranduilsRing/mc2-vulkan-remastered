@@ -399,6 +399,7 @@ add_executable(mc2_tests
     test_paths_mod.cpp      # MINIMAL-VIABLE-HARNESS-2: paths.cpp globals + mod-index (mc2::vfs::openRead) resolution
     test_mod_regressions.cpp # quick synthetic regressions; no installed mods or game required
     ${MC2_WORKTREE_ROOT}/mclib/model_override_registry.cpp
+    test_tree_override_precedence.cpp  # a model override (Poly Haven pack or mod) outranks tree maker for a stock tree
     test_vfs_content_digest.cpp  # container plan M1: SourceRecord authority rank + content digest (same-size edit, mod order, FST registration order)
     test_vfs_shared_pack.cpp  # deploy content sharing: .release-shared units mount per mod beside mod.mc2pak
     test_pak_default.cpp    # pak-default carry: digest memo, missing FST absent, LookupArchivePath/ReadArchiveBytes pak probes

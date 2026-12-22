@@ -864,7 +864,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 			mc2::fmt::print_err("[MODOVERRIDE_TRACE] tree '{}'\n", mc2::fmt::safe(treeBaseName));
 		const ModelOverrideRecord* ov =
 			ModelOverrideRegistry::instance().resolve("tree", treeBaseName);
-		const auto variants = (!ov || ov->manifestDir == "data/model_overrides")
+		const auto variants = ModelOverrideRegistry::treeMakerFillsIn(ov)
 			? ModelOverrideRegistry::resolveTreeMaker(fileName, treeBaseName, missionName)
 			: std::vector<ModelOverrideRegistry::TreeMakerVariant>{};
         for (const auto& variant : variants) {
