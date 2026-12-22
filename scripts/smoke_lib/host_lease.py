@@ -770,6 +770,30 @@ def check_gate_quiet(log: Callable[[str], None] = _log_default) -> None:
                     f"window {rec.get('window') or '?'}); retry after the gate or pass the explicit override flag")
 
 
+_made_room_until = 0.0   # this launch gave its lease to a waiting merge row: until then the marker makes it wait, not fail
+
+
+def _made_room(wait_s: Optional[float] = None) -> None:
+    global _made_room_until
+    _made_room_until = time.monotonic() + (YIELD_WAIT_S if wait_s is None else wait_s)
+
+
+def _pass_gate_quiet(log: Callable[[str], None] = _log_default) -> None:
+    """check_gate_quiet; but a launch that made room for the merge (GUARD batch-yield) waits the capture stage out it made room for. It holds no
+    ticket meanwhile, so the gate's stages keep first call."""
+    global _made_room_until
+    while True:
+        try:
+            check_gate_quiet(log)
+            _made_room_until = 0.0
+            return
+        except GateQuiet:
+            left = _made_room_until - time.monotonic()
+            if left <= 0 or not bounded_wait.wait_until(lambda: "the merge gate's capture stage runs" if gate_window_blocks() else "",
+                                                        "host game lease", left, log=log):
+                raise
+
+
 def gate_window_blocks(now: Optional[float] = None) -> bool:
     """True while a live gate (not this process) holds the window and the marker is inside its TTL."""
     rec = _read(gate_window_path())
@@ -1110,7 +1134,7 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
     deadline = clock() + timeout_s if timeout_s is not None else None
     if not holds():
         _wait_quiet_lease(label, timeout_s, log)
-    check_gate_quiet(log)
+    _pass_gate_quiet(log)
     exclusive = _exclusive(exclusive) or any(word in (label + " " + sys.argv[0]).lower()
                                             for word in ("perf", "fps", "frame-time", "frametime", "tracy"))
     if holds():
@@ -1315,21 +1339,14 @@ def _yield_batch(label: str, log: Callable[[str], None] = _log_default) -> None:
     log(f"[host-lease] {label}: batch {tag} yields the lease to the waiting merge row ({waiting.get('label')} pid {waiting.get('pid')}); queueing again")
     release_batch(tag)
     if left >= 1:   # else the batch was over anyway: this launch queues for itself
-        t0, why = time.monotonic(), ""
-        while True:   # a capture stage of the gate refuses every lane at once (GATE QUIET), also the one that made room for it: that one waits it out
-            wait_s = t0 + YIELD_WAIT_S - time.monotonic()
-            if not bounded_wait.wait_until(lambda: "the merge gate's capture stage runs" if gate_window_blocks() else "", "host game lease", wait_s, log=log):
-                break
-            try:
-                hold(tag, ttl_s=left, timeout_s=max(1.0, t0 + YIELD_WAIT_S - time.monotonic()), exclusive=bool(rec.get("exclusive")),
-                     owner_pid=int(rec.get("owner_pid") or 0), log=log)
-                return
-            except HostLeaseBusy as exc:
-                why = f": {exc}"
-                if not gate_window_blocks():
-                    break
-        # Nothing ran: an environment red (see ensure_held), not a failure of the lane's run.
-        raise HostLeaseBusy(f"gave up after {time.monotonic() - t0:.0f} s: host game lease: {label} did not get it back from the merge{why}")
+        t0 = time.monotonic()
+        try:
+            hold(tag, ttl_s=left, timeout_s=YIELD_WAIT_S, exclusive=bool(rec.get("exclusive")), owner_pid=int(rec.get("owner_pid") or 0), log=log,
+                 made_room=True)
+        except HostLeaseBusy as exc:   # nothing ran: an environment red (see ensure_held), not a failure of the lane's run
+            raise HostLeaseBusy(f"gave up after {time.monotonic() - t0:.0f} s: host game lease: {label} did not get it back from the merge: {exc}") from None
+    else:
+        _made_room()
 
 
 def gate_waiting() -> Optional[dict]:
@@ -1347,6 +1364,7 @@ def ensure_held(label: str, log: Callable[[str], None] = _log_default) -> None:
         if waiting and not _folders_held_here():   # LOCK ORDER: a folder-lease holder never re-queues for a slot; the gate's hog break covers it
             log(f"[host-lease] {label}: yielding the lease to the waiting merge gate ({waiting.get('label')} pid {waiting.get('pid')}); queueing again")
             release()
+            _made_room()
     t0 = time.monotonic()
     for _ in range(3):
         held = holds()
@@ -1527,8 +1545,9 @@ def holder_loop(tag: str, ttl_s: float, *, exclusive: Optional[bool] = None, own
 
 
 def hold(tag: str, ttl_s: float = DEFAULT_BATCH_TTL_S, *, timeout_s: Optional[float] = None, exclusive: Optional[bool] = None,
-         owner_pid: Optional[int] = None, log: Callable[[str], None] = _log_default) -> int:
+         owner_pid: Optional[int] = None, log: Callable[[str], None] = _log_default, made_room: bool = False) -> int:
     """Start the holder process and wait until it holds the lease. -> its pid. Raises HostLeaseBusy when it cannot.
+    `made_room`: the batch gave its lease to a merge row, so a capture stage's quiet marker makes the holder wait instead of end.
     The holder is reclaimed as soon as `owner_pid` (default: this process) dies, so a killed batch cannot wedge the host;
     pass 0 for a hold whose caller is meant to exit (the `hold` CLI)."""
     import subprocess
@@ -1551,6 +1570,8 @@ def hold(tag: str, ttl_s: float = DEFAULT_BATCH_TTL_S, *, timeout_s: Optional[fl
     argv = [sys.executable, str(Path(__file__).resolve()), "_holder", "--tag", tag, "--ttl", str(ttl_s),
             "--owner-pid", str(owner), "--owner-created", str(child_registry.process_create_time(owner) if owner else None),
             "--wait-timeout", str(timeout_s + 5)]   # until 12-21 the holder gave up after its own 600 s, whatever the caller asked; +5: the caller ends it
+    if made_room:
+        argv.append("--made-room")
     if _exclusive(exclusive):
         argv.append("--exclusive")
     quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
@@ -1654,6 +1675,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     hl.add_argument("--owner-pid", type=int, default=None)      # the process that started the batch (hold passes its own)
     hl.add_argument("--owner-created", default=None)
     hl.add_argument("--wait-timeout", type=float, default=None)
+    hl.add_argument("--made-room", action="store_true")
     argv = ["clear-dead" if a == "--clear-dead" else a for a in (sys.argv[1:] if argv is None else argv)]   # deploy_lease spelling
     args = ap.parse_args(argv)
     if args.cmd == "status":
@@ -1661,6 +1683,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.cmd == "free":
         return 0 if slots_free() else 1
     if args.cmd == "_holder":
+        if args.made_room:
+            _made_room(args.wait_timeout)
         return holder_loop(args.tag, args.ttl, exclusive=args.exclusive, owner_pid=args.owner_pid,
                            owner_created=args.owner_created, timeout_s=args.wait_timeout)
     if args.cmd == "hold":
