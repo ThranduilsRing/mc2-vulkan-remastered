@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -306,6 +307,16 @@ def test_a_lock_that_merges_want_lifts_the_disk_priority(monkeypatch):
     with console_child.hold_priority():
         pass
     assert disk == [2]
+
+
+@nt_only
+def test_the_disk_priority_is_really_set_and_children_inherit_it():
+    code = ("import subprocess, sys, psutil; sys.path.insert(0, 'scripts'); import console_child as c; c.set_own_disk(c.DISK_VERY_LOW); "
+            "print(c.own_disk(), int(psutil.Process().ionice()), flush=True); "
+            "subprocess.run([sys.executable, '-c', 'import psutil; print(int(psutil.Process().ionice()))'], **c.child_kwargs(redirected=True)); "
+            "c.set_own_disk(c.DISK_NORMAL); print(c.own_disk())")
+    r = console_child.run_console(subprocess.run, [sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=120)
+    assert r.stdout.split() == ["0", "0", "0", "2"], r.stdout + r.stderr
 
 
 def test_a_declared_asset_that_the_pak_step_retired_ends_no_deploy(tmp_path):

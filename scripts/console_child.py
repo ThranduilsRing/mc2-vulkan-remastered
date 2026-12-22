@@ -263,21 +263,29 @@ def set_own_class(cls: int) -> bool:
         return False
 
 
-DISK_VERY_LOW, DISK_NORMAL = 0, 2   # psutil.IOPRIO_VERYLOW, IOPRIO_NORMAL
+DISK_VERY_LOW, DISK_NORMAL = 0, 2   # psutil.IOPRIO_VERYLOW, IOPRIO_NORMAL; read and set as psutil does it: this file ships with the mod kit, psutil does not
+_IO_PRIORITY = 33                   # PROCESSINFOCLASS ProcessIoPriority
 
 
 def own_disk() -> int:
     """This process's disk priority; DISK_NORMAL when it cannot be read."""
-    try:
-        import psutil
-        return int(psutil.Process().ionice())
-    except Exception:  # noqa: BLE001 a priority query never fails the caller
+    if sys.platform != "win32":
         return DISK_NORMAL
+    import ctypes
+    value = ctypes.c_ulong(DISK_NORMAL)
+    me = ctypes.c_void_p(-1)        # the pseudo handle of this process
+    ok = ctypes.WinDLL("ntdll").NtQueryInformationProcess(me, _IO_PRIORITY, ctypes.byref(value), ctypes.c_ulong(4), None) == 0
+    return int(value.value) if ok else DISK_NORMAL
 
 
 def set_own_disk(value: int) -> None:
-    import psutil
-    psutil.Process().ionice(value)
+    if sys.platform != "win32":
+        return
+    import ctypes
+    wanted = ctypes.c_ulong(value)
+    status = ctypes.WinDLL("ntdll").NtSetInformationProcess(ctypes.c_void_p(-1), _IO_PRIORITY, ctypes.byref(wanted), ctypes.c_ulong(4))
+    if status:
+        raise OSError(f"NtSetInformationProcess(ProcessIoPriority): {status & 0xFFFFFFFF:#x}")
 
 
 def child_class() -> int:
