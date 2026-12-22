@@ -754,6 +754,8 @@ TEST_CASE("S29 campaign order: a company that won the opening and lost every mec
     REQUIRE_FALSE(cr::rosterDeployable(data.careerRoster()));
     CHECK(boardEntry(data));   // campaign order grants nothing and does not block
     checkNextContractLaunches(data);
+    CHECK(data.getCurrentMission() == std::string("acb_carver_02"));
+    CHECK(data.skipPurchasing());   // stock parity: BUY is off for 02-04 (PlayPurchasing = FALSE), the stock campaign is no better off
 }
 
 TEST_CASE("S30 campaign order: a company that won the opening with mechs but no pilot who can fly is still offered its next contract") {
