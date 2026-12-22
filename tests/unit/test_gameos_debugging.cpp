@@ -46,6 +46,11 @@ int main()
     DBG_CHECK(contains(g_captured, "STOP"));
     DBG_CHECK(contains(g_captured, "value 42 and text"));
 
+    // STOP with two plain strings writes to stderr instead: nothing reaches the debugger.
+    g_captured.clear();
+    DBG_CHECK(InternalFunctionStop("text %s\n", "x") == kDebuggerRequest);
+    DBG_CHECK(g_captured.empty());
+
     // PAUSE: same shape, its own tag.
     g_captured.clear();
     DBG_CHECK(InternalFunctionPause("paused %d", 7) == kDebuggerRequest);
@@ -67,6 +72,10 @@ int main()
     // An empty format produces no output at all.
     g_captured.clear();
     InternalFunctionPause("");
+    DBG_CHECK(g_captured.empty());
+
+    // Neither does a null format, and the answer stays the same.
+    DBG_CHECK(InternalFunctionPause(nullptr) == kDebuggerRequest);
     DBG_CHECK(g_captured.empty());
 
     // An over-long message is cut below the 1024-byte line limit, never overrun.

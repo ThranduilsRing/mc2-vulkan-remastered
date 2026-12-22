@@ -177,12 +177,8 @@ constexpr auto VK_OEM_CLEAR = 0xFE;
 int GetSystemMetrics(int);
 SHORT GetAsyncKeyState(int);
 
-#define MessageBox MessageBoxA //__AW(MessageBox)
 #define CharLower CharLowerA 
 #define CharUpper CharUpperA 
-
-int MessageBoxA(HWND,LPCSTR,LPCSTR,UINT);
-int MessageBoxW(HWND,LPCWSTR,LPCWSTR,UINT);
 
 LPSTR CharLowerA(LPSTR);
 LPSTR CharUpperA(LPSTR);

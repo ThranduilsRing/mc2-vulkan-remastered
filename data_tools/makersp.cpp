@@ -6,8 +6,7 @@
 #include <string_view>
 #include <vector>
 
-int main(int argc, char** argv)
-{
+int main(int argc, char* argv[]) {
     std::filesystem::path base;
     std::filesystem::path response;
     std::vector<std::string_view> patterns;

@@ -222,10 +222,8 @@ mc2-opengl-src/                  # repo root
 
 - **Purpose:** Implementations of Win32 APIs for cross-platform builds.
   Built as the `windows` static library.
-- **Files:** `platform_eh.cpp`, `platform_io.cpp`, `platform_mbstring.cpp`,
-  `platform_mmsystem.cpp`, `platform_stdlib.cpp`, `platform_str.cpp`,
-  `platform_tchar.cpp`, `platform_winbase.cpp`, `platform_winnls.cpp`,
-  `platform_winuser.cpp`.
+- **Files:** `platform_io.cpp`, `platform_mmsystem.cpp`, `platform_stdlib.cpp`,
+  `platform_str.cpp`, `platform_winbase.cpp`, `platform_winuser.cpp`.
 
 ### `gui/` — widget library
 

@@ -11,7 +11,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -30,6 +32,18 @@ namespace {
 // Stuff B3c: Effect derives from RegisteredClass, not Stuff::Node/Plug (-8, Plug's socket-link head).
 // Render separation: the draw-clone flag and the live-effect table index (+24 with padding).
 constexpr size_t EFFECT_SIZE = 232;
+
+// Stuff must install its own terminate handler. The runner's handler is put back afterwards.
+void initializeStuff()
+{
+    const std::terminate_handler placeholder = [] { std::abort(); };
+    const std::terminate_handler runner = std::set_terminate(placeholder);
+    Stuff::InitializeClasses();
+    const bool replaced = std::get_terminate() != placeholder;
+    std::set_terminate(runner);
+    CHECK(replaced);
+}
+
 struct Platform {
     ContractEnvironment deterministic{mc2::gate::name<"MC2_DETERMINISTIC_RNG">(), "1"};
     ContractEnvironment fixedStep{mc2::gate::name<"MC2_SMOKE_FIXED_TIMESTEP">(), "1"};
@@ -39,7 +53,7 @@ struct Platform {
     {
         mc2::gate::markMainEntered();
         vfx_test_bind_rng(&seed);
-        Stuff::InitializeClasses();
+        initializeStuff();
         MidLevelRenderer::InitializeClasses(64 * 1024, 16 * 1024, 1024, 4096, true);
         gosFX::InitializeClasses();
     }

@@ -250,18 +250,16 @@ TEST_CASE("platform/ListDirectory matches GlobLooseFiles plus QueryPath per entr
     CHECK(mc2::platform::ListDirectory((base + "missing/").c_str()).empty());
 }
 
-TEST_CASE("platform/S_strcmp and S_strncmp order both ways (vehicle-chassis false positive)")
+TEST_CASE("platform/S_strncmp orders both ways (vehicle-chassis false positive)")
 {
     CHECK(S_strncmp("Fusion Engine", "vehicle", 7) != 0);   // 'F' < 'v' used to compare equal
     CHECK(S_strncmp("1", "vehicle", 7) < 0);
     CHECK(S_strncmp("zeta", "vehicle", 7) > 0);
     CHECK(S_strncmp("vehicle sensors", "vehicle", 7) == 0);
-    CHECK(S_strcmp("abc", "abd") < 0);
-    CHECK(S_strcmp("abd", "abc") > 0);
-    CHECK(S_strcmp("abc", "abc") == 0);
-    CHECK(S_strcmp("abc", "abcd") < 0);                      // strict prefix
-    CHECK(S_strcmp("abcd", "abc") > 0);
-    CHECK(S_strcmp("", "a") < 0);
+    CHECK(S_strncmp("abd", "abc", 100) > 0);
+    CHECK(S_strncmp("abc", "abcd", 100) < 0);                // strict prefix
+    CHECK(S_strncmp("abcd", "abc", 100) > 0);
+    CHECK(S_strncmp("", "a", 100) < 0);
     CHECK(S_strncmp("veh", "vehicle", 7) < 0);               // prefix shorter than n
     CHECK(S_strncmp("", "vehicle", 7) < 0);
     CHECK(S_strncmp("vehicle", "veh", 7) > 0);
@@ -270,7 +268,144 @@ TEST_CASE("platform/S_strcmp and S_strncmp order both ways (vehicle-chassis fals
     CHECK(S_strncmp("abc", "abd", 100) < 0);
     CHECK(S_strncmp("Vehicle", "vehicle", 7) < 0);           // case sensitive ('V' < 'v')
     CHECK(S_strncmp("vehicle", "Vehicle", 7) > 0);
-    CHECK(S_strcmp("\xe9", "a") > 0);                        // unsigned char ordering
+    CHECK(S_strncmp("\xe9", "a", 100) > 0);                  // unsigned char ordering
+}
+
+// The rest of the shim headers. <cstring> is for _strdup on Windows.
+#include <cstring>
+#include "platform_mbstring.h"
+#if !defined(NOMINMAX) || defined(min) || defined(max)
+#error "platform_windows.h must keep min and max free for std::min and std::max"
+#endif
+
+TEST_CASE("platform/S_stricmp and S_strnicmp ignore case and fold to lower case")
+{
+    CHECK(S_stricmp("ABC", "abc") == 0);
+    CHECK(S_stricmp("abc", "abd") < 0);
+    CHECK(S_stricmp("a", "") > 0);
+    CHECK(S_stricmp("_", "A") < 0);                          // '_' lies between the upper and the lower case letters
+    CHECK(S_strnicmp("VehicleX", "vehicleY", 7) == 0);
+    CHECK(S_strnicmp("zzz", "aaa", 0) == 0);
+    CHECK(S_strnicmp("ab", "ABC", 3) < 0);
+}
+
+TEST_CASE("platform/S_strlwr and S_strupr change the case in place")
+{
+    char name[] = "MiXeD_42.FIT";
+    CHECK((S_strlwr(name) == name));
+    CHECK(std::string(name) == "mixed_42.fit");
+    CHECK((S_strupr(name) == name));
+    CHECK(std::string(name) == "MIXED_42.FIT");
+    char empty[] = "";
+    CHECK(std::string(S_strlwr(empty)).empty());
+    char highByte[] = "\xc9";                                // not a letter in the C locale
+    CHECK(std::string(S_strlwr(highByte)) == "\xc9");
+}
+
+TEST_CASE("platform/S_snprintf truncates, terminates and returns the full length")
+{
+    char text[16];
+    CHECK(S_snprintf(text, sizeof(text), "%s-%d", "abcd", 12) == 7);
+    CHECK(std::string(text) == "abcd-12");
+    CHECK(S_snprintf(text, 6, "%s-%d", "abcd", 12) == 7);
+    CHECK(std::string(text) == "abcd-");
+    CHECK(S_snprintf(text, 1, "%s-%d", "abcd", 12) == 7);
+    CHECK(std::string(text).empty());
+    CHECK(S_snprintf(nullptr, 0, "%s-%d", "abcd", 12) == 7);
+}
+
+TEST_CASE("platform/_strdup gives an independent copy that free releases")
+{
+    char source[] = "effects.fx";
+    char* copy = _strdup(source);
+    REQUIRE(copy != nullptr);
+    CHECK((copy != source));
+    source[0] = 'X';
+    CHECK(std::string(copy) == "effects.fx");
+    std::free(copy);
+}
+
+TEST_CASE("platform/byte stepping moves by one character and points into the caller's text")
+{
+    unsigned char text[] = "abc";
+    unsigned char* const start = text;
+    CHECK((_mbsinc(start) == start + 1));
+    CHECK((_mbsinc(start + 2) == start + 3));
+    CHECK((_mbsdec(start, start) == nullptr));
+    CHECK((_mbsdec(start + 1, start) == nullptr));
+    CHECK((_mbsdec(start, start + 1) == start));
+    CHECK((_mbsdec(start, start + 3) == start + 2));
+    *_mbsinc(start) = 'X';
+    CHECK(text[1] == 'X');
+    for (const int single : {0, int{'A'}, 0x7F})
+        CHECK(isleadbyte(single) == 0);
+#ifndef _WIN32
+    // Windows follows the code page here; everywhere else a byte is always a whole character.
+    for (const int high : {0x81, 0xE0, 0xFF, -1})
+        CHECK(isleadbyte(high) == 0);
+    const unsigned char kanji[] = {0xE9, 0x81, 0x78, 0};
+    CHECK((_mbsinc(kanji) == kanji + 1));
+#endif
+}
+
+TEST_CASE("platform/directory and search failures report the Win32 error codes")
+{
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / ("mc2-errorcodes-" + std::to_string(GetCurrentProcessId()));
+    fs::create_directories(dir);
+    struct Cleanup { fs::path dir; ~Cleanup() { std::error_code ec; fs::remove_all(dir, ec); } } cleanup{dir};
+    { std::ofstream out(dir / "only.bin"); out << "x"; }
+
+    const auto existing = dir.string();
+    const bool createdAgain = CreateDirectory(existing.c_str(), nullptr);
+    const auto existingError = GetLastError();
+    CHECK_FALSE(createdAgain);
+    CHECK(existingError == 183);
+
+    const auto orphan = (dir / "missing" / "child").string();
+    const bool createdOrphan = CreateDirectory(orphan.c_str(), nullptr);
+    const auto orphanError = GetLastError();
+    CHECK_FALSE(createdOrphan);
+    CHECK(orphanError == 3);
+
+    WIN32_FIND_DATAA found{};
+    const auto search = FindFirstFileA((dir / "*.bin").string().c_str(), &found);
+    REQUIRE(search != INVALID_HANDLE_VALUE);
+    CHECK(std::string(found.cFileName) == "only.bin");
+    const bool foundMore = FindNextFileA(search, &found);
+    const auto searchError = GetLastError();
+    FindClose(search);
+    CHECK_FALSE(foundMore);
+    CHECK(searchError == 18);
+}
+
+TEST_CASE("platform/_splitpath divides a path into drive, directory, name and extension")
+{
+    struct Parts { std::string drive, dir, name, ext; };
+    const auto split = [](const char* path) {
+        char drive[16], dir[64], name[64], ext[64];
+        _splitpath(path, drive, dir, name, ext);
+        return Parts{drive, dir, name, ext};
+    };
+    const Parts full = split("C:/a/b.c.txt");
+    CHECK(full.drive == "C:");
+    CHECK(full.dir == "/a/");
+    CHECK(full.name == "b.c");
+    CHECK(full.ext == ".txt");
+    const Parts dottedDir = split("a.b/c");
+    CHECK(dottedDir.drive.empty());
+    CHECK(dottedDir.dir == "a.b/");
+    CHECK(dottedDir.name == "c");
+    CHECK(dottedDir.ext.empty());
+    const Parts dirOnly = split("dir/");
+    CHECK(dirOnly.dir == "dir/");
+    CHECK(dirOnly.name.empty());
+    const Parts dotFile = split(".hidden");
+    CHECK(dotFile.name.empty());
+    CHECK(dotFile.ext == ".hidden");
+    char name[64];
+    _splitpath("dir/file.fit", nullptr, nullptr, name, nullptr);   // unwanted parts are skipped
+    CHECK(std::string(name) == "file");
 }
 
 #include "../../Platform/Clock.hpp"
