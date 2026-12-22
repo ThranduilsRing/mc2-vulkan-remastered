@@ -239,7 +239,7 @@ def rule_c(ctx: Ctx) -> list[str]:
             policy_ok = (
                 re.search(r"if\s*\(\s*!\s*clampEnabled\s*\)\s*return\s*\{\s*reqW\s*,\s*reqH\s*,", pn)
                 and re.search(r"fromOptionsApply\s*\)\s*return\s*\{\s*baseW\s*,\s*baseH\s*,", pn)
-                and re.search(r"return\s*\{\s*baseW\s*,\s*baseH\s*,\s*0\s*,\s*0\s*\}", pn))
+                and re.search(r"return\s*\{\s*baseW\s*,\s*baseH\s*,\s*0\s*,\s*0\s*,\s*false\s*\}", pn))
             if not policy_ok:
                 problems.append("RULE C(ii): %s planScreenMode no longer pins "
                                 "the clamped logical canvas to baseW/baseH"
@@ -378,7 +378,7 @@ def self_test() -> int:
                   " plan.logicalH) shape rejected)", file=sys.stderr)
             return EXIT_VIOLATION
         p = checklib.read_text(PRESENT_POLICY).replace(
-            "return {baseW, baseH, 0, 0};", "return {reqW, reqH, 0, 0};", 1)
+            "return {baseW, baseH, 0, 0, false};", "return {reqW, reqH, 0, 0, false};", 1)
         failures.append(("RULE C(ii) policy unpin", run_all(Ctx({PRESENT_POLICY: p}), True)))
 
     # RULE C(iii): keep-window guard removed.
