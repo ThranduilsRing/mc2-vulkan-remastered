@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SWEEP-RUNNER-1: resolver-driven cheat-mode campaign sweep with structured emit.
 
-Usage: py -3 scripts/sweep_campaign.py <campaign_folder|stock> [secs=300] <deploy_dir> [--shots] [--salvage] [--liveness] [--out DIR]
+Usage: py -3 scripts/sweep_campaign.py <campaign_folder|stock> [secs=300] <deploy_dir> [--shots] [--salvage] [--liveness] [--out DIR] [--options-cfg FILE]
   stock    = the stock campaign (fit "campaign", no mod); the resolver is skipped.
   deploy_dir is REQUIRED; the owner v0.4 / owner-test installs are refused unless --allow-owner-install.
   --shots  = MC2_SHOT_RESULTS + MC2_DEV_SHELL: mission-start, salvage and pilot-promotion screenshots per mission, copied to --out.
@@ -214,6 +214,11 @@ def main():
         i = args.index("--out")
         out_dir = args[i + 1]
         del args[i:i + 2]
+    options_cfg = None
+    if "--options-cfg" in args:   # seed the private save dir's options.cfg (the engine reads it there), e.g. the owner's MODS selection
+        i = args.index("--options-cfg")
+        options_cfg = args[i + 1]
+        del args[i:i + 2]
     args = [a for a in args if a not in flags]
     name = args[0]
     secs = int(args[1]) if len(args) > 1 else 300
@@ -263,6 +268,8 @@ def main():
     save_dir = os.path.join(deploy, f"sweep_{tag}_savegame")
     shutil.rmtree(save_dir, ignore_errors=True)
     os.makedirs(save_dir, exist_ok=True)
+    if options_cfg:
+        shutil.copyfile(options_cfg, os.path.join(save_dir, "options.cfg"))
     env["MC2_SAVE_DIR"] = save_dir
     crash_before = newest_crash(deploy)
     shot_dir = os.path.join(deploy, "dev_shell_out")
