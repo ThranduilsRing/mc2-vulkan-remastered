@@ -192,10 +192,10 @@ void Mission::loadMissionScript(MissionLoadFrame& f) {
 	visualTuning_applyProfile(missionScriptName);
 	terrainMaterials_apply(missionScriptName);
 	const FullPathFileName& dmpName = f.scriptScratch;
-	if (static_cast<long>(currentPacket) != f.scriptPacket) {
+	if (f.scriptPacket != static_cast<long>(currentPacket)) {
 		// The move maps ended elsewhere than the staged layout walk said: the staged ABL is not this packet.
-		mc2::fmt::print_err("[SAVE v2] event=abl_packet_mismatch staged={} reached={} file={}\n", f.scriptPacket, currentPacket,
-			mc2::fmt::safe(f.loadFileName));
+		MC2_LOG(Io, Error, "save: the move maps ended at packet {}, not at the staged script packet {}; the load is abandoned", currentPacket,
+			f.scriptPacket.value_or(-1));
 		removeSaveScratchFile(dmpName);
 		f.incompatibleSave = true;
 		return;
@@ -633,10 +633,11 @@ void Mission::loadLogistics(MissionLoadFrame& f) {
 
 	FitIniFile logisticsFile;
 	// The campaign FIT was read and checked before teardown; a save whose packets ended elsewhere is refused like a broken one.
-	const bool staged = static_cast<long>(currentPacket) == f.logisticsPacket;
+	const bool staged = f.logisticsPacket == static_cast<long>(currentPacket);
 	currentPacket++;
 	if (!staged || logisticsFile.open(reinterpret_cast<const char*>(f.logisticsText.data()), static_cast<int>(f.logisticsText.size())) != NO_ERR) {
-		MC2_LOG(Io, Error, "in-mission save: the logistics packet {} is not the staged {}, the load is abandoned", currentPacket - 1, f.logisticsPacket);
+		MC2_LOG(Io, Error, "in-mission save: the logistics packet {} is not the staged {}, the load is abandoned", currentPacket - 1,
+			f.logisticsPacket.value_or(-1));
 		f.incompatibleSave = true;
 		f.campaignRefused = true;
 		loadFile.close();
