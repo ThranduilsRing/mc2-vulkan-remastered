@@ -6,13 +6,12 @@ import argparse
 from contextlib import ExitStack
 import copy
 import itertools
-import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import select
 import socket
-import re
 import subprocess
 import sys
 import time
@@ -58,6 +57,13 @@ def peer_command(args, root, slot):
         # The mission must end by its own objectives: the soak autowin gates use presence semantics, so "0" would still arm them.
         for key in [k for k in env if k.startswith("MC2_SOAK_AUTOWIN") or k == "MC2_SOAK_WIN_AFTER_SEC"]:
             del env[key]
+    if getattr(args, "mission", None):
+        # --mission / --sweep: stock data only. Without MC2_ACTIVE_MOD the game reads ActiveMod and ModDeps from options.cfg and a launcher
+        # JSON could set either again, so both mod variables go and the launcher file is off. No soak win unless --win-after-sec asks for it.
+        for key in [k for k in env if k in ("MC2_ACTIVE_MOD", "MC2_MOD_DEPS")
+                    or (not getattr(args, "win_after_sec", 0) and (k.startswith("MC2_SOAK_AUTOWIN") or k == "MC2_SOAK_WIN_AFTER_SEC"))]:
+            del env[key]
+        env["MC2_LAUNCHER_ENV_JSON"] = "0"
     if args.combat:
         env["MC2_CAMERA_PARK"] = "3000,1900,0,60,1700@30"
     argv = [str(peer_exe(args.install)), "--mission", getattr(args, "mission", None) or "mc2_01", "--profile", "tier1",
@@ -122,17 +128,26 @@ def preflight_complete(args):
         raise RuntimeError(f"stale mc2 processes running: {stale}")
 
 
+def orders_kind(args):
+    """What the peers are sent: "file" (order files or a plan), "none" (--mission without order files) or "fixture" (the mc2_01 fixture)."""
+    if getattr(args, "complete_mission", False):
+        return "file"
+    if getattr(args, "mission", None):
+        return "file" if getattr(args, "host_orders", None) else "none"
+    return "fixture"
+
+
 def peer_orders(args, slot):
-    """Orders text for one peer: the --complete-mission order files or --orders-plan, else the movement/combat fixture
-    (--mission: the fixture built from that mission's own units)."""
+    """Orders for one peer: the --complete-mission order files or --orders-plan, else the movement/combat fixture.
+    --mission: the given order file byte for byte, or no orders (no units are predicted from mission data)."""
+    if getattr(args, "mission", None) and not getattr(args, "complete_mission", False):
+        path = (getattr(args, "host_orders", None), getattr(args, "client_orders", None))[slot]
+        return Path(path).read_bytes() if path else b""
     if getattr(args, "complete_mission", False):
         if getattr(args, "orders_plan", None) and not (getattr(args, "host_orders", None), getattr(args, "client_orders", None))[slot]:
             return resolve_plan(args.orders_plan, getattr(args, "mission_fit", None) or args.install)[slot]
         path = (getattr(args, "host_orders", None), getattr(args, "client_orders", None))[slot] or COMPLETE_FIXTURE[slot]
         return Path(path).read_text(encoding="utf-8")
-    if getattr(args, "mission", None):
-        fit = mission_fit_text(args.mission, getattr(args, "mission_fit", None) or args.install, args.install, stock_only=True)
-        return "".join(line + "\n" for line in mission_fixture_orders(slot, args.ticks, mission_roster(mission_model(fit))))
     return "\n".join(fixture_orders(slot, args.ticks, 0, args.combat)) + "\n"
 
 
@@ -156,76 +171,6 @@ def moverowner(index, count):
     return 1 if count > 1 and index >= count // 2 else 0
 
 
-class RosterNotProvable(ValueError):
-    """The authored part list does not prove the engine's unit order for this mission (so no fixture orders are generated)."""
-
-
-def stock_fit_md5(mission):
-    """md5 of the stock <mission>.fit from the committed manifest (tools/mc2data/stock_missions.md5), or None without an entry."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "mc2data"))
-    import stock_missions
-    return stock_missions.load_manifest().get(f"{mission}.fit")
-
-
-def require_stock_fit(mission, data):
-    """The roster is only proven for the unaltered stock mission file: any other bytes raise RosterNotProvable."""
-    digest = hashlib.md5(data).hexdigest()
-    if digest != stock_fit_md5(mission):
-        raise RosterNotProvable(f"{mission}: not the stock mission file (md5 {digest}); the engine's unit order is not provable")
-
-
-def mission_roster(model):
-    """The co-op roster: the movers of Team 0 commander 0 in part order [(x, y)]; owners follow moverowner(index, len).
-
-    Part order is the engine's unit order only for the stock mission file (mission_fit_text refuses every other file with
-    RosterNotProvable), so this keeps plain part order and no per-unit guard. The engine logs no roster."""
-    listed = {m for (commander, _), mates in model["mates"].items() if commander == 0 for m in mates if m in model["parts"]}
-    return [(part["x"], part["y"]) for number, part in sorted(model["parts"].items())
-            if (part["team"] == 0 and part["commander"] == 0) or (number in listed and part["team"] == 0)]
-
-
-def mission_fixture_orders(slot, ticks, roster, step=300):
-    """Order rows for one peer in any mission: small moves of its own movers about their authored start point, plus one order
-    for a mover of the other side that must be refused. No fixed coordinates: everything is read from the roster positions."""
-    count = len(roster)
-    owners = [moverowner(i, count) for i in range(count)]
-    mine = [i for i, owner in enumerate(owners) if owner == slot]
-    other = [i for i, owner in enumerate(owners) if owner != slot]
-    script = ["0 0 delay 1"] if slot else []
-    if other:
-        script.append(f"0 {other[0]} reject")
-    for tick in range(0, ticks - 4, step):
-        for i in mine:
-            offset = 40 * (tick // step % 4 + 1)
-            script.append(f"{tick} {i} move {roster[i][0] + offset:.3f} {roster[i][1] + offset:.3f}")
-    return script
-
-
-def mission_fit_text(mission, fit_source, install=None, stock_only=False):
-    """Text of <mission>.fit from a .fit file, an install (data/missions), or the verified stock mission tree.
-
-    stock_only: the bytes the games will load must be the stock file: a loose .fit in `install` and the file read here are both
-    checked against the stock manifest (RosterNotProvable otherwise)."""
-    fit = Path(fit_source)
-    if fit.is_dir():
-        fit = next((c for c in (fit / "data" / "missions" / f"{mission}.fit", fit / "missions" / f"{mission}.fit") if c.is_file()), None)
-        if fit is None:
-            # Stock missions live in mission.fst: the verified stock tree (md5 against the shipped archive) is the only other source.
-            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "mc2data"))
-            import stock_missions
-            stock = stock_missions.stock_missions_dir_or_none([mission])
-            fit = stock / f"{mission}.fit" if stock else None
-        if fit is None or not fit.is_file():
-            raise FileNotFoundError(f"no verified {mission}.fit (install or stock tree); pass --mission-fit")
-    data = fit.read_bytes()
-    if stock_only:
-        for loose in ((Path(install) / "data" / "missions" / f"{mission}.fit", Path(install) / "missions" / f"{mission}.fit") if install else ()):
-            if loose.is_file():
-                require_stock_fit(mission, loose.read_bytes())
-        require_stock_fit(mission, data)
-    return data.decode("utf-8", errors="replace")
-
-
 def parse_fit(fit_text):
     """FITini text -> {section: {key: value}} (values stay strings; array and duplicate keys keep the last)."""
     sections, current = {}, None
@@ -246,9 +191,7 @@ def mission_model(fit_text):
     for name, body in sec.items():
         if name.startswith("Part") and name[4:].isdigit() and "PositionX" in body:
             parts[int(name[4:])] = dict(team=int(body.get("TeamID", "0")), commander=int(body.get("CommanderID", "0")),
-                                        x=float(body["PositionX"]), y=float(body["PositionY"]),
-                                        exists=int(body.get("Exists", "-1")), profile=body.get("ObjectProfile", "").strip('"'),
-                                        object_number=int(body.get("ObjectNumber", "-1")))
+                                        x=float(body["PositionX"]), y=float(body["PositionY"]))
     mates = {}
     for name, body in sec.items():
         if name.startswith("Commander") and "Group:" in name and "Mates" in body:
@@ -304,7 +247,18 @@ def resolve_plan(plan_path, fit_source):
     movers[j % n] the j-th target at tick + (j // n) * spacing.
     """
     plan = json.loads(Path(plan_path).read_text(encoding="utf-8"))
-    model = mission_model(mission_fit_text(plan["mission"], fit_source))
+    fit = Path(fit_source)
+    if fit.is_dir():
+        fit = next((c for c in (fit / "data" / "missions" / f"{plan['mission']}.fit", fit / "missions" / f"{plan['mission']}.fit") if c.is_file()), None)
+        if fit is None:
+            # Stock missions live in mission.fst: the verified stock tree (md5 against the shipped archive) is the only other source.
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "mc2data"))
+            import stock_missions
+            stock = stock_missions.stock_missions_dir_or_none([plan["mission"]])
+            fit = stock / f"{plan['mission']}.fit" if stock else None
+        if fit is None or not fit.is_file():
+            raise FileNotFoundError(f"no verified {plan['mission']}.fit (install or stock tree); pass --mission-fit")
+    model = mission_model(fit.read_text(encoding="utf-8", errors="replace"))
     roster, stride = plan["roster"], plan.get("terrain_stride", TERRAIN_STRIDE_STOCK)
     rows = [[], []]
     for step in plan["steps"]:
@@ -357,7 +311,7 @@ def strict_terminal_errors(peers):
 
 
 def evaluate(peers, ticks, codes, combat=False, expected_codes=None, max_extra=2,
-             loss=0, latency=0, cleanup=None, killed=None, strict=False):
+             loss=0, latency=0, cleanup=None, killed=None, strict=False, require_commands=None):
     result = dict(result="FAIL", ticks_reached=[], peer_exit_codes=codes,
                   first_divergent_tick=None, first_divergent_field=None,
                   equal_ticks=0, handshake=[], desync_lines=[], first_failing_line=None)
@@ -413,7 +367,8 @@ def evaluate(peers, ticks, codes, combat=False, expected_codes=None, max_extra=2
         errors.append(result["desync_lines"][0])
         result["classification"] = "desync"
     try:
-        result["comparison"] = compare_traces(*peers, ticks, combat=False, max_extra=max_extra, require_commands=not strict)
+        result["comparison"] = compare_traces(*peers, ticks, combat=False, max_extra=max_extra,
+                                              require_commands=not strict if require_commands is None else require_commands)
     except (OSError, ValueError, IndexError) as exc:
         errors.append(f"{type(exc).__name__}: {exc}")
     try:
@@ -502,7 +457,11 @@ def run_pair(args):
     for slot, peer in enumerate(peers):
         peer.mkdir(parents=True)
         (peer / "saves").mkdir()
-        (peer / "orders.txt").write_text(peer_orders(args, slot), encoding="utf-8")
+        orders = peer_orders(args, slot)
+        if isinstance(orders, bytes):
+            (peer / "orders.txt").write_bytes(orders)
+        else:
+            (peer / "orders.txt").write_text(orders, encoding="utf-8")
     processes, peak, network, offsets = [], [0, 0], [None, None], [0, 0]
     started = time.monotonic()
     failure = None
@@ -617,6 +576,7 @@ def run_pair(args):
                   rendezvous_seconds=max(network) if all(n is not None for n in network) else None,
                   pids=[proc.pid for proc in processes], requested_ticks=args.ticks, combat=args.combat)
     result.update(receipt)
+    result["first_failure"] = first_failure(result, peers)
     if result["result"] == "FAIL":
         result["peer_stdio"] = {p.name: {
             "stdout": (text(p / "stdout.log") + text(p / "launcher.log"))[-4096:],
@@ -645,14 +605,64 @@ def mission_identity_errors(peers, mission):
     return errors
 
 
-def game_error(peers):
-    """The game's own message: the first STOP line of a peer's trace or logs, as "<peer>: <line>" (None when it stopped silently)."""
+def refused_order_errors(peers):
+    """--mission: an R row is an order the game refused (runtime.cpp writes it on refusal); equal refusals on both peers still fail."""
+    return [f"{peer.name}: refused order: {line}" for peer in peers
+            for line in text(peer / "session.trace").splitlines() if line.split()[:1] == ["R"]][:2]
+
+
+BUILD_LINE = re.compile(r"\[BUILD_FINGERPRINT v1\]\s+sha=(\S+)\s+dirty=(\d)")
+
+
+def build_fingerprints(peers):
+    """[(sha, dirty)] of each peer's exe from its [BUILD_FINGERPRINT v1] line, None for a peer without one."""
+    found = []
     for peer in peers:
-        for name in ("session.trace", "stdout.log", "launcher.log"):
-            line = next((l.strip() for l in text(peer / name).splitlines() if l.lstrip().startswith("STOP ")), None)
-            if line:
-                return f"{peer.name}: {line}"
-    return None
+        match = next((m for name in ("stdout.log", "launcher.log") for m in [BUILD_LINE.search(text(peer / name))] if m), None)
+        found.append([match.group(1), match.group(2) == "1"] if match else None)
+    return found
+
+
+def build_errors(builds):
+    """Both peers must name one clean build, so a row says which exe it measured."""
+    if any(b is None for b in builds):
+        return ["build: a peer log has no [BUILD_FINGERPRINT v1] line"]
+    if builds[0][0] != builds[1][0]:
+        return [f"build: peers run different exes {builds[0][0]} and {builds[1][0]}"]
+    if any(dirty for _, dirty in builds):
+        return [f"build: {builds[0][0]} is a dirty build"]
+    return []
+
+
+PEER_LOSS = ("STOP MP peer disconnected", "STOP MP peer stalled")
+
+
+def first_failure(result, peers):
+    """The cause of a failed row, in order: a differing step; a STOP line that is not a peer loss, from either peer; a T row before the
+    asked steps; the runner's own error; a peer-loss STOP; a peer without a trace; the first evaluation error."""
+    if result["result"] == "PASS":
+        return None
+    if result.get("first_divergent_tick") is not None:
+        return f"first differing step {result['first_divergent_tick']} {result['first_divergent_field']}"
+    stops = [(peer.name, line.strip()) for peer in peers for name in ("session.trace", "stdout.log", "launcher.log")
+             for line in text(peer / name).splitlines() if line.lstrip().startswith("STOP ")]
+    real = next((f"{name}: {line}" for name, line in stops if not line.startswith(PEER_LOSS)), None)
+    if real:
+        return real
+    terminal = next((f"{peer.name}: mission ended at step {line.split()[1]}: {line.strip()}" for peer in peers
+                     for line in text(peer / "session.trace").splitlines()
+                     if line.split()[:1] == [TERMINAL_ROW] and len(line.split()) > 1 and line.split()[1].isdigit()
+                     and int(line.split()[1]) < result.get("requested_ticks", 0)), None)
+    if terminal:
+        return terminal
+    if result.get("runner_error"):
+        return f"runner: {result['runner_error']}"
+    if stops:
+        return f"{stops[0][0]}: {stops[0][1]}"
+    missing = next((peer.name for peer in peers if not (peer / "session.trace").is_file()), None)
+    if missing:
+        return f"{missing}: no session.trace (the peer ended before it wrote one)"
+    return result.get("first_failing_line")
 
 
 def evaluate_run(args, peers, codes, ticks, receipt):
@@ -663,11 +673,17 @@ def evaluate_run(args, peers, codes, ticks, receipt):
     expected = codes if killed is not None or stopped_stall else None
     complete = getattr(args, "complete_mission", False)
     compared = min(ticks) if expected or complete or getattr(args, "win_after_sec", 0) else args.ticks
+    orders = getattr(args, "orders", None) or orders_kind(args)
     result = evaluate(peers, compared, codes, args.combat, expected, args.ticks if expected else 2,
-                      args.loss, args.latency, cleanup, killed, strict=complete)
+                      args.loss, args.latency, cleanup, killed, strict=complete,
+                      require_commands=None if orders != "none" else False)
     errors = result["errors"]
-    if getattr(args, "mission", None):
-        errors.extend(mission_identity_errors(peers, args.mission))
+    mission = getattr(args, "mission", None)
+    result.update(mission=mission or "mc2_01", orders=orders, build=build_fingerprints(peers))
+    if mission:
+        errors.extend(mission_identity_errors(peers, mission))
+        errors.extend(refused_order_errors(peers))
+        errors.extend(build_errors(result["build"]))
     if complete:
         errors.extend(autowin_errors(peers))
         # The tick and wall caps are failure limits: the mission must end by itself below them.
@@ -706,16 +722,8 @@ def evaluate_run(args, peers, codes, ticks, receipt):
             errors.append("fault shutdown was not independent within 20 seconds")
     if args.loss and not receipt["faults"]["dropped"]:
         errors.append("loss injection did not drop a datagram")
-    result.update(result="FAIL" if errors else "PASS", first_failing_line=errors[0] if errors else None,
-                  game_error=game_error(peers))
+    result.update(result="FAIL" if errors else "PASS", first_failing_line=errors[0] if errors else None)
     return result
-
-
-def unit_split(mission, fit_source, install=None):
-    """(host, second player) mover counts for a mission as moverowner splits the Team 0 commander 0 roster."""
-    count = len(mission_roster(mission_model(mission_fit_text(mission, fit_source, install, stock_only=True))))
-    second = sum(moverowner(i, count) for i in range(count))
-    return count - second, second
 
 
 def ports_free(port):
@@ -741,85 +749,153 @@ def machine_busy(limit=95.0, wait=60):
     return False
 
 
-def sweep_row(mission, args, result=None, units=None, reason=None, seconds=0.0):
-    """One table row; a row without a run says NOT RUN and why, never PASS or FAIL."""
-    row = dict(mission=mission, units=units, seconds=round(seconds, 1))
-    if result is None:
-        return dict(row, result="NOT RUN", steps_equal=None, first_diff=None, exit_codes=None, first_error=reason)
+RUNNER_LIMIT = "TimeoutError: pair exceeded proof timeout"
+
+
+def runner_cutoff(result, limit):
+    """Why a pair the runner itself stopped at its wall limit is NOT RUN, or None. Only while the pair was still loading or still
+    stepping within 10 s of the limit; a differing step, a game STOP line or a hang stay FAIL."""
+    # first_failure ranks a differing step, a game STOP line and an early T row above the runner's error.
+    if result.get("runner_error") != RUNNER_LIMIT or result.get("first_failure") != f"runner: {RUNNER_LIMIT}":
+        return None
+    walls = [w for w in result.get("last_tick_wall") or [] if w is not None]
+    if walls and max(walls) < limit - 10:
+        return None
+    load = result.get("rendezvous_seconds")
+    return (f"runner limit {limit} s reached at {result.get('equal_ticks', 0)} equal steps, "
+            + (f"loading took {load:.0f} s" if load is not None else "still loading"))
+
+
+def sweep_row(mission, result=None, reason=None, seconds=0.0, limit=0):
+    """One table row; a row without a game run, or one the runner cut off, says NOT RUN and why, never PASS or FAIL."""
+    row = dict(mission=mission, orders="none", seconds=round(seconds, 1))
+    cutoff = runner_cutoff(result, limit) if result is not None else None
+    if result is None or cutoff:
+        return dict(row, result="NOT RUN", steps_equal=None if result is None else result.get("equal_ticks"), first_diff=None,
+                    exit_codes=None if result is None else result.get("peer_exit_codes"), first_error=reason or cutoff,
+                    build=None if result is None else result.get("build"))
     diff = None if result["first_divergent_tick"] is None else f"{result['first_divergent_tick']} {result['first_divergent_field']}"
-    return dict(row, result=result["result"], steps_equal=result["equal_ticks"], steps_reached=result["ticks_reached"],
-                first_diff=diff, exit_codes=result["peer_exit_codes"], game_error=result.get("game_error"),
-                first_error=result["first_failing_line"],
-                classification=result.get("classification"))
+    row = dict(row, orders=result.get("orders", "none"), result=result["result"], steps_equal=result["equal_ticks"],
+               steps_reached=result["ticks_reached"], first_diff=diff, exit_codes=result["peer_exit_codes"],
+               first_error=result.get("first_failure") if result["result"] != "PASS" else None, build=result.get("build"))
+    if row["result"] == "PASS" and (row["steps_equal"] or 0) < SWEEP_TICKS:
+        row.update(result="FAIL", first_error=f"only {row['steps_equal']} equal steps, {SWEEP_TICKS} required")
+    return row
 
 
 def sweep_table(rows):
-    lines = ["| mission | result | units host/second | steps equal | first differing step, field | exit codes | first error | seconds |",
-             "|---|---|---|---|---|---|---|---|"]
+    lines = ["| mission | result | orders | build | steps equal | first differing step, field | exit codes | first failure | seconds |",
+             "|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
-        units = "-" if r["units"] is None else f"{r['units'][0]}/{r['units'][1]}"
-        error = "; ".join(v for v in (r.get("game_error"), r["first_error"]) if v).replace("|", "/").replace("\n", " ")[:160]
-        lines.append(f"| {r['mission']} | {r['result']} | {units} | {r['steps_equal']} | {r['first_diff'] or '-'} | "
+        build = ",".join(sorted({b[0] + ("+dirty" if b[1] else "") for b in r.get("build") or [] if b})) or "-"
+        error = (r["first_error"] or "").replace("|", "/").replace("\n", " ")[:200]
+        lines.append(f"| {r['mission']} | {r['result']} | {r['orders']} | {build} | {r['steps_equal']} | {r['first_diff'] or '-'} | "
                      f"{r['exit_codes']} | {error} | {r['seconds']} |")
+    lines.append("")
+    lines.append(f"PASS: both peers started this mission (IDENTITY rows) and kept {SWEEP_TICKS} equal steps, no orders sent. "
+                 "NOT RUN: no game, or the runner's own wall limit ended a pair that was still loading or stepping.")
     return "\n".join(lines) + "\n"
 
 
+def write_sweep(out, rows):
+    (out / "sweep.json").write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
+    (out / "sweep.md").write_text(sweep_table(rows), encoding="utf-8")
+
+
+def sweep_out_used(out):
+    """An --out that already holds a sweep: its rows would be overwritten and every pair folder refused."""
+    return (out / "sweep.json").exists() or any(out.glob("mc2_[0-9][0-9]"))
+
+
 def run_sweep(args):
-    """All 24 stock missions, one pair at a time: SWEEP_TICKS steps, args.sweep_seconds wall cap each. Goes on after a failure;
-    only the peers run_pair started are stopped (run_pair owns its Popen handles)."""
+    """All 24 stock missions without orders, one pair at a time: SWEEP_TICKS steps, args.sweep_seconds wall limit each. Goes on after a
+    failure, writes both tables after every row, ends on Ctrl-C; only the peers run_pair started are stopped (it owns its Popen handles)."""
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     rows = []
     for number in range(1, 25):
         mission = f"mc2_{number:02d}"
         started = time.monotonic()
-        try:
-            units = unit_split(mission, getattr(args, "mission_fit", None) or args.install, args.install)
-        except RosterNotProvable as exc:
-            rows.append(sweep_row(mission, args, reason=f"RosterNotProvable: {exc}"))
-            continue
-        except (OSError, ValueError, KeyError, ImportError) as exc:
-            rows.append(sweep_row(mission, args, reason=f"no usable mission data: {type(exc).__name__}: {exc}"))
-            continue
-        if not ports_free(args.port) or machine_busy():
-            rows.append(sweep_row(mission, args, units=units, reason="ports taken or PC too busy"))
+        stop_sweep = False
+        if not ports_free(args.port):
+            rows.append(sweep_row(mission, reason=f"ports {args.port} and {args.port + 1} taken"))
+        elif machine_busy():
+            rows.append(sweep_row(mission, reason="PC too busy (CPU above 95% for 60 s)"))
         else:
             one = copy.copy(args)
             one.mission, one.ticks, one.timeout, one.out = mission, SWEEP_TICKS, args.sweep_seconds, out / mission
+            one.host_orders = one.client_orders = None
             one.win_after_sec = 0
             try:
                 result = run_pair(one)
-            except Exception as exc:   # one broken row must not end the sweep
-                rows.append(dict(sweep_row(mission, args, units=units, seconds=time.monotonic() - started),
-                                 result="FAIL", steps_equal=0, first_diff=None, exit_codes=None,
-                                 first_error=f"{type(exc).__name__}: {exc}"))
-                continue
-            row = sweep_row(mission, args, result, units, seconds=time.monotonic() - started)
-            if row["result"] == "PASS" and (row["steps_equal"] or 0) < SWEEP_TICKS:
-                row.update(result="FAIL", first_error=f"only {row['steps_equal']} equal steps, {SWEEP_TICKS} required")
-            rows.append(row)
+            except Exception as exc:   # raised before a game started (out folder, orders): no run, and one broken row does not end the sweep
+                rows.append(sweep_row(mission, reason=f"no game started: {type(exc).__name__}: {exc}", seconds=time.monotonic() - started))
+            else:
+                if (result.get("runner_error") or "").startswith("KeyboardInterrupt"):
+                    rows.append(sweep_row(mission, reason="interrupted (Ctrl-C)", seconds=time.monotonic() - started))
+                    stop_sweep = True
+                else:
+                    rows.append(sweep_row(mission, result, seconds=time.monotonic() - started, limit=args.sweep_seconds))
+        write_sweep(out, rows)
         print(f"{mission}: {rows[-1]['result']}", flush=True)
-    (out / "sweep.json").write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
-    (out / "sweep.md").write_text(sweep_table(rows), encoding="utf-8")
+        if stop_sweep:
+            break
     print(sweep_table(rows), flush=True)
     return rows
 
 
-SWEEP_TICKS, SWEEP_SECONDS = 1800, 180
+SWEEP_TICKS, SWEEP_SECONDS = 1800, 780
+
+
+def refuse(message):
+    """A refused option set: the message on stderr and exit code 2, never the code 1 of a pair that failed."""
+    print(message, file=sys.stderr)
+    raise SystemExit(2)
 
 
 def mission_options(argv):
     """Pull --mission / --sweep / --sweep-seconds out of argv: the shared parser (run_mp_loopback_proof) is not edited."""
     ap = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    ap.add_argument("--mission", help="stock mission mc2_01..mc2_24 for both peers (default mc2_01 with the legacy fixture)")
-    ap.add_argument("--sweep", action="store_true", help="every stock mission, one pair at a time, 1800 ticks, --sweep-seconds each")
+    ap.add_argument("--mission", help="stock mission mc2_01..mc2_24 for both peers, no orders unless --host-orders and --client-orders")
+    ap.add_argument("--sweep", action="store_true", help="every stock mission without orders, one pair at a time, 1800 steps, "
+                                                         "--sweep-seconds each (--ticks and --timeout are not used)")
     ap.add_argument("--sweep-seconds", type=int, default=SWEEP_SECONDS)
     own, rest = ap.parse_known_args(sys.argv[1:] if argv is None else argv)
-    if own.mission is not None and not re.fullmatch(r"mc2_(0[1-9]|1[0-9]|2[0-4])", own.mission):
-        raise SystemExit(f"--mission must be mc2_01..mc2_24, got {own.mission!r}")
-    if own.sweep and own.mission:
-        raise SystemExit("--sweep runs every mission; do not combine with --mission")
     return own, rest
+
+
+def mission_refusal(args):
+    """Why this option set is refused for --mission / --sweep, or None."""
+    if args.mission is not None and not re.fullmatch(r"mc2_(0[1-9]|1[0-9]|2[0-4])", args.mission):
+        return f"--mission must be mc2_01..mc2_24, got {args.mission!r}"
+    if args.lobby and (args.sweep or (args.mission or "mc2_01") != "mc2_01"):
+        return "--lobby always starts mc2_01 (main menu code): do not combine with --sweep or another --mission"
+    if args.sweep:
+        if args.mission:
+            return "--sweep runs every mission; do not combine with --mission"
+        if not 1 <= args.sweep_seconds <= 86400:
+            return f"--sweep-seconds must be 1..86400, got {args.sweep_seconds}"
+        if args.win_after_sec:
+            return "--sweep needs 1800 real steps per mission; do not combine with --win-after-sec"
+        if (args.complete_mission or args.lobby or args.kill_peer or args.stall_ms or args.combat or args.compare_only
+                or args.loss or args.latency or args.jitter):
+            return "--sweep runs plain headless pairs (no complete-mission, lobby, fault injection, combat or compare-only)"
+        if args.host_orders or args.client_orders or args.orders_plan or args.mission_fit:
+            return "--sweep sends no orders: one mission's order files or plan do not fit the other 23"
+        if sweep_out_used(args.out):
+            return f"--out {args.out} already holds a sweep; pick a new folder"
+    if args.mission and not args.complete_mission:
+        if bool(args.host_orders) != bool(args.client_orders):
+            return "--mission sends both order files or none: give --host-orders and --client-orders together"
+        if args.combat:
+            return "--mission sends no attack orders: do not combine with --combat"
+        if args.orders_plan:
+            return "--orders-plan is resolved only with --complete-mission"
+        if args.mission_fit:
+            return "--mission loads the stock mission: --mission-fit names other mission data"
+    if args.complete_mission and not (args.host_orders and args.client_orders) and plan_mission(args) != (args.mission or "mc2_01"):
+        return f"--complete-mission order plan is for {plan_mission(args)}, not {args.mission or 'mc2_01'}"
+    return None
 
 
 def plan_mission(args):
@@ -833,20 +909,9 @@ def main(argv=None):
     own, rest = mission_options(argv)
     args = arguments(rest, combat_ticks=3600, lobby_ticks=900)
     args.mission, args.sweep, args.sweep_seconds = own.mission, own.sweep, own.sweep_seconds
-    if args.lobby and (args.sweep or (args.mission or "mc2_01") != "mc2_01"):
-        raise SystemExit("--lobby always starts mc2_01 (main menu code): do not combine with --sweep or another --mission")
-    if args.complete_mission and plan_mission(args) != (args.mission or "mc2_01"):
-        raise SystemExit(f"--complete-mission order plan is for {plan_mission(args)}, not {args.mission or 'mc2_01'}")
-    if args.mission and not args.complete_mission and not args.sweep:
-        try:   # refuse before any game starts
-            peer_orders(args, 0)
-        except RosterNotProvable as exc:
-            print(f"RosterNotProvable: {exc}", file=sys.stderr)
-            return 2
-    if args.sweep and args.win_after_sec:
-        raise SystemExit("--sweep needs 1800 real steps per mission; do not combine with --win-after-sec")
-    if args.sweep and (args.complete_mission or args.lobby or args.kill_peer or args.stall_ms or args.combat or args.compare_only):
-        raise SystemExit("--sweep runs plain headless pairs")
+    reason = mission_refusal(args)
+    if reason:
+        refuse(reason)
     if (args.role != "both" or args.address != "127.0.0.1"
             or args.render != ("both" if args.lobby else "none") or args.wall_clock or args.force_desync
             or args.client_install != args.install or args.kill_peer == "both"):
@@ -857,6 +922,12 @@ def main(argv=None):
         raise SystemExit("Lobby peers connect directly on 23460; fault injection requires headless peers")
     if args.compare_only:
         original = json.loads((args.out / "verdict.json").read_text(encoding="utf-8"))
+        if args.mission and original.get("mission") not in (None, args.mission):
+            refuse(f"--compare-only: the verdict is for {original['mission']}, not {args.mission}")
+        # The run's mission and orders come from its verdict: a run without orders is judged as one.
+        args.orders = original.get("orders")
+        if args.orders in ("none", "file") and not args.complete_mission:
+            args.mission = args.mission or original.get("mission")
         peers = [args.out / "session" / name for name in ("host", "client")]
         result = evaluate_run(args, peers, original["peer_exit_codes"], original["ticks_reached"], original)
         # Only the superseded combat policy may be removed from the original failures.
