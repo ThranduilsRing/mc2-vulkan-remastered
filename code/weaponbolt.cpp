@@ -672,7 +672,7 @@ void WeaponBolt::CopyTo (WeaponBoltData *data)
 	data->distanceToTarget = distanceToTarget;
 	data->halfDistanceToTarget = halfDistanceToTarget;
 
-	data->weaponShot = weaponShot;
+	data->weaponShot.copyExact(weaponShot);
 
 	data->laserPosition = laserPosition;
 	memcpy(data->laserVertices,laserVertices,sizeof(glm::vec3) * 4);
@@ -726,7 +726,7 @@ void WeaponBolt::Load (WeaponBoltData *data, GameObjectWatchID savedAimedTarget)
 	distanceToTarget = data->distanceToTarget;
 	halfDistanceToTarget = data->halfDistanceToTarget;
 
-	weaponShot = data->weaponShot;
+	weaponShot.copyExact(data->weaponShot);
 
 	laserPosition = data->laserPosition;
 	memcpy(laserVertices,data->laserVertices,sizeof(glm::vec3) * 4);
