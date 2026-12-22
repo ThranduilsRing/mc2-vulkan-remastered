@@ -207,7 +207,7 @@ void SalvageMechScreen::init(FitIniFile* file)
 	}
 
 
-	// Wrecked enemy vehicles: listed when SALVAGE EVERYTHING > VEHICLES is on. Settlement already moved them into the bay or stockpile.
+	// Wrecked enemy vehicles: listed when SALVAGE EVERYTHING > VEHICLES is on. Each row must be selected before recovery.
 	int vehiclesEligible = 0, vehiclesListed = 0;
 	for ( int i = 0; i < ObjectManager->numVehicles; i++ )
 	{
@@ -373,8 +373,12 @@ void SalvageMechScreen::updateSalvage()
 	{
 		SalvageListItem* item = static_cast<SalvageListItem*>(salvageListBox.GetItem( i ));
 		if ( !item || !item->isChecked() ) continue;
-		// Vehicle rows are informational: mission settlement already stocked them (bay or stockpile), so a tick must not add a second copy.
-		if ( item->isVehicle() ) continue;
+		// Only explicitly selected rows are received.
+        if ( !item->getMech() ) continue;
+        if ( item->isVehicle() && !LogisticsData::instance->rules().purchaseVehicles ) {
+            LogisticsData::instance->stockVehicle( item->getMech() );
+            continue;
+        }
 		LogisticsData::instance->addMechToInventory( item->getMech(), static_cast<LogisticsPilot*>(nullptr), 0 );
 	}
 	mc2::fmt::print_out( "[SALVAGE_SCREEN] done vehicleInventory={:d} stockpile={:d}\n", mc2::fmt::as_i32( LogisticsData::instance->vehiclesInInventory() ), mc2::fmt::as_i32( LogisticsData::instance->vehicleStockpile().total() ) );
@@ -481,6 +485,7 @@ SalvageListItem::SalvageListItem( Mover* pMech, bool isMechUnit )
 		return;
 
 	costToSalvage = mc2::rules::salvagePriceFactor( mc2::rules::current().salvage ) * static_cast<float>(pVariant->getCost());
+	if ( isVehicleUnit && !LogisticsData::instance->rules().purchaseVehicles ) costToSalvage = 0;
 
 
 	// add the chassis
@@ -519,8 +524,7 @@ SalvageListItem::SalvageListItem( Mover* pMech, bool isMechUnit )
 	pButton->setID( CHECK_BUTTON );
 	addChild( pButton );
 	checkButton = pButton;
-	if ( isVehicleUnit )
-		pButton->disable( 1 );	// info-only row: a tick would only move C-Bills
+	pButton->press( false );
 
 	// add the icons
 	aObject* pObject = new aObject;
@@ -546,7 +550,7 @@ void SalvageListItem::update()
 	long mouseX = userInput->getMouseX();
 	long mouseY = userInput->getMouseY();
 
-	if ( !isVehicleUnit && !cheatInfiniteMoney() && costToSalvage > LogisticsData::instance->getCBills()
+	if ( !cheatInfiniteMoney() && costToSalvage > LogisticsData::instance->getCBills()
 		&& !isChecked() )
 	{
 		disable( );
@@ -563,7 +567,7 @@ void SalvageListItem::update()
 	else if ( !isChecked() && getState() == DISABLED )
 	{
 		setState( ENABLED );
-		checkButton->disable( isVehicleUnit ? 1 : 0 );	// vehicles are listed, not purchasable
+		checkButton->disable( 0 );
 		if ( pointInside( mouseX, mouseY ) && showWindow == true )
 		{
 			if ( userInput->isLeftClick() )
@@ -670,7 +674,7 @@ int SalvageListItem::handleMessage( unsigned long message, unsigned long who )
 	{
 		if ( who == CHECK_BUTTON )
 		{
-			const long delta = mc2::rules::salvageRowBalanceDelta( isVehicleUnit, checkButton->isPressed(), static_cast<long>(costToSalvage) );
+			const long delta = cheatInfiniteMoney() ? 0 : mc2::rules::salvageRowBalanceDelta( isVehicleUnit, checkButton->isPressed(), static_cast<long>(costToSalvage) );
 			if ( delta < 0 )
 				LogisticsData::instance->decrementCBills( -delta );
 			else if ( delta > 0 )
@@ -756,7 +760,7 @@ void SalvageMechArea::setMech( LogisticsVariant* pMech, long red, long green, lo
 
 		textObjects[NAME_TEXTID].setText( pMech->getName() );
 		char text[256];
-		mc2::fmt::to_buf( text, "{:f}", pMech->getMaxWeight() );
+		mc2::fmt::to_buf( text, "{:.0f}", pMech->getMaxWeight() );
 		textObjects[WEIGHT_TEXTID].setText( text );
 		mc2::fmt::to_buf( text, "{:d}", mc2::fmt::as_i32(pMech->getArmor()) );
 		textObjects[ARMOR_TEXTID].setText( text );
