@@ -1044,7 +1044,7 @@ long Mech3DAppearance::remapLostArmWeaponNode (long node, long weaponType)
 	for (long i = 0; i < count; i++)
 	{
 		const auto& nd = mechType->nodeData[numSmokeNodes + i];
-		nodes[i] = { nd.weaponType, nd.isRArmNode, nd.isLArmNode, unitAnim().nodeUsed[i] };
+		nodes[i] = { nd.weaponType, nd.isRArmNode, nd.isLArmNode, unitAnim().nodeUsed[i], unitAnim().nodeRecycle[i] };
 	}
 	return mc2_arm_remap::remapLostArmNode(nodes, own, weaponType, unitAnim().rightArmOff, unitAnim().leftArmOff) + numSmokeNodes;
 }

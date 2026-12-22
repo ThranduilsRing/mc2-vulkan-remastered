@@ -400,8 +400,8 @@ long BattleMech::calcLegStatus (void)
 					pilot->radioMessage(RADIO_CRIPPLED);
 					sentCrippledMsg = true;
 				}
-				legStatus = LEG_STATUS_IMPAIRED_RIGHT;
 			}
+			legStatus = LEG_STATUS_IMPAIRED_RIGHT;
 		}
 	}
 	else if (body[MECH_BODY_LOCATION_LLEG].damageState == IS_DAMAGE_DESTROYED)
@@ -413,8 +413,8 @@ long BattleMech::calcLegStatus (void)
 				pilot->radioMessage(RADIO_CRIPPLED);
 				sentCrippledMsg = true;
 			}
-			legStatus = LEG_STATUS_IMPAIRED_LEFT;
 		}
+		legStatus = LEG_STATUS_IMPAIRED_LEFT;
 	}
 	else
 	{

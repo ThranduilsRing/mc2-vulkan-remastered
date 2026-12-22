@@ -170,7 +170,6 @@ bool mc2WorldMarkerAppearance(std::string_view name)
 
 void BldgAppearance::setWeaponNodeUsed (long weaponNode)
 {
-	weaponNode -= appearType->numWeaponNodes;
    	if ((weaponNode >= 0) && (weaponNode < appearType->numWeaponNodes))
 	{
 		unitAnim().nodeUsed[weaponNode]++;
@@ -245,6 +244,19 @@ long BldgAppearance::getWeaponNode (long weaponType)
 	long bestNode = -1;
 	for (long i=0;i<appearType->numWeaponNodes;i++)
 	{
+		const char* name = appearType->nodeData[i].nodeId;
+		// Use the immutable gameplay shape: render LOD/damage swaps must not
+		// change the saved muzzle sequence (or multiplayer simulation).
+		bool exists = false;
+		auto* base = appearType->bldgShape[0].get();
+		if (name && S_stricmp(name, "NONE") != 0 && base)
+			for (long node = 0; node < base->GetNumShapes(); ++node)
+				if (S_stricmp(base->GetNodeId(node), name) == 0) {
+					exists = true;
+					break;
+				}
+		if (!exists)
+			continue;
 		if (unitAnim().nodeUsed[i] < leastUsed)
 		{
 			leastUsed = unitAnim().nodeUsed[i];
@@ -253,7 +265,7 @@ long BldgAppearance::getWeaponNode (long weaponType)
 	}
 		
    	if ((bestNode < 0) || (bestNode >= appearType->numWeaponNodes))
-   		return -1;
+		return appearType->numWeaponNodes > 0 ? 0 : -1;
 
  	return bestNode;
 }

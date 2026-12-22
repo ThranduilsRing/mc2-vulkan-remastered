@@ -66,6 +66,15 @@ def test_sim_path_classification():
     assert lm.SIM_ROWS == ("saveload-mc2_01", "saveload-mc2_10", "determinism-mc2_10")
 
 
+@pytest.mark.parametrize("path", ["code/mech.cpp", "code/gate.cpp", "mclib/arm_node_remap.h"])
+@pytest.mark.parametrize("separator", ["/", "\\"])
+def test_state972_sim_paths_are_sensitive_in_isolation(path, separator):
+    # Each fix must trigger save/sim proof by itself, without a turret or mech3d
+    # change in the same commit masking a missing classification pattern.
+    changed = path.replace("/", separator)
+    assert lm.sim_sensitive_paths([changed]) == [changed]
+
+
 def sim_tip(repo, tmp_path, monkeypatch, rel="mclib/mech3d.cpp"):
     """A tip touching `rel`, a fake install deployed from it, receipts in tmp."""
     from tools import lane_merge as lm

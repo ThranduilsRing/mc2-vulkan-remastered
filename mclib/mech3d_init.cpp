@@ -362,12 +362,12 @@ void Mech3DAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 		
 		for (int i=0;i<mechType->numWeaponNodes;i++)
 		{
-			if (mechShape->isChildOf(mechType->nodeData->nodeId,"joint_ruarm"))
+			if (mechShape->isChildOf(mechType->nodeData[i + mechType->numSmokeNodes].nodeId,"joint_ruarm"))
 				mechType->nodeData[i+mechType->numSmokeNodes].isRArmNode = true;
 			else
 				mechType->nodeData[i+mechType->numSmokeNodes].isRArmNode = false;
 			
-			if (mechShape->isChildOf(mechType->nodeData->nodeId,"joint_luarm"))
+			if (mechShape->isChildOf(mechType->nodeData[i + mechType->numSmokeNodes].nodeId,"joint_luarm"))
 				mechType->nodeData[i+mechType->numSmokeNodes].isLArmNode = true;
 			else
 				mechType->nodeData[i+mechType->numSmokeNodes].isLArmNode = false;

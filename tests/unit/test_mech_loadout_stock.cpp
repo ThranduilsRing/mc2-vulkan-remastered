@@ -3,6 +3,16 @@
 // location. Trigger: code/mech_loadout.cpp, code/mech_damage.cpp, code/mech_location_table.h, code/mech_weapons.cpp.
 #include "doctest.h"
 #include "mech.h"
+#include "bdactor.h"
+#include "mech3d.h"
+#include "gvactor.h"
+#include "msl.h"
+#include "turret.h"
+#include "objmgr.h"
+#include "multplyr.h"
+#include "save_sections.h"
+#include "unit_anim_state.h"
+#include <array>
 #include "contact.h"
 #include "warrior.h"
 #include "mech_value_codec.h"
@@ -18,9 +28,13 @@ template <class Tag, auto Member> struct Peek { friend constexpr decltype(Member
 struct TagForm { friend constexpr ComponentFormType MasterComponent::* peek(TagForm); };
 struct TagHealth { friend constexpr char MasterComponent::* peek(TagHealth); };
 struct TagDisable { friend constexpr char MasterComponent::* peek(TagDisable); };
+struct TagMechType { friend constexpr Mech3DAppearanceTypePtr Mech3DAppearance::* peek(TagMechType); };
+struct TagStats { friend constexpr ComponentStats MasterComponent::* peek(TagStats); };
 template struct Peek<TagForm, &MasterComponent::form>;
 template struct Peek<TagHealth, &MasterComponent::health>;
 template struct Peek<TagDisable, &MasterComponent::disableLevel>;
+template struct Peek<TagMechType, &Mech3DAppearance::mechType>;
+template struct Peek<TagStats, &MasterComponent::stats>;
 
 enum : long { ENGINE = 1, LASER = 2, AC = 3, AC_AMMO = 4, SRM = 5, SRM_AMMO = 6, kMasters = 7 };
 
@@ -36,6 +50,7 @@ struct Fixture {
         SensorManager = std::make_unique<SensorSystemManager>();
         SensorManager->init(false);
         auto set = [&](long id, ComponentFormType form) {
+            masters[id].*peek(TagStats{}) = {};
             masters[id].*peek(TagForm{}) = form;
             masters[id].*peek(TagHealth{}) = 5;
             masters[id].*peek(TagDisable{}) = 3; // two hits do not disable; the third does (health stays above 0)
@@ -225,4 +240,369 @@ TEST_CASE("mech loadout/a hit table row that totals under 100 yields no hit loca
     const long hit = mech.calcHitLocation(nullptr, -1, ATTACKSOURCE_WEAPONFIRE, 0);
     std::memcpy(MechHitLocationTable, saved, sizeof(saved));
     CHECK(hit == -1);
+}
+
+TEST_CASE("State972/legs follow damage after the crippled message and during recovery") {
+    using namespace loadout_stock_test;
+    Fixture fixture;
+    Mech mech;
+    mech.start();
+    mech.pilot = nullptr;
+    mech.sentCrippledMsg = true;
+    const bool previousRecovery = mech.inRecoverUpdate;
+    for (bool recovering : {false, true}) {
+        mech.inRecoverUpdate = recovering;
+        for (int leg : {MECH_BODY_LOCATION_RLEG, MECH_BODY_LOCATION_LLEG}) {
+            mech.body[leg].damageState = IS_DAMAGE_DESTROYED;
+            const auto impaired = leg == MECH_BODY_LOCATION_RLEG ? LEG_STATUS_IMPAIRED_RIGHT : LEG_STATUS_IMPAIRED_LEFT;
+            CHECK(mech.calcLegStatus() == impaired);
+            mech.body[leg].damageState = IS_DAMAGE_NONE;
+            CHECK(mech.calcLegStatus() == LEG_STATUS_NORMAL);
+            mech.body[leg].damageState = IS_DAMAGE_DESTROYED;
+            CHECK(mech.calcLegStatus() == impaired);
+            mech.body[leg].damageState = IS_DAMAGE_NONE;
+        }
+    }
+    mech.inRecoverUpdate = previousRecovery;
+}
+
+
+TEST_CASE("State972/legs preserve the once-only message across repair and a second loss") {
+    using namespace loadout_stock_test;
+    struct RecoveryRestore {
+        bool previous = Mover::inRecoverUpdate;
+        ~RecoveryRestore() { Mover::inRecoverUpdate = previous; }
+    } recoveryRestore;
+    Fixture fixture;
+    Mech mech;
+    mech.start();
+    mech.pilot = &fixture.pilot;
+    mech.sentCrippledMsg = false;
+    mech.inRecoverUpdate = true;
+    mech.body[MECH_BODY_LOCATION_RLEG].damageState = IS_DAMAGE_DESTROYED;
+    CHECK(mech.calcLegStatus() == LEG_STATUS_IMPAIRED_RIGHT);
+    CHECK_FALSE(mech.sentCrippledMsg); // recovery does not consume the message
+    mech.inRecoverUpdate = false;
+    CHECK(mech.calcLegStatus() == LEG_STATUS_IMPAIRED_RIGHT);
+    CHECK(mech.sentCrippledMsg);
+    mech.body[MECH_BODY_LOCATION_RLEG].damageState = IS_DAMAGE_NONE;
+    CHECK(mech.calcLegStatus() == LEG_STATUS_NORMAL);
+    CHECK(mech.sentCrippledMsg);
+    mech.body[MECH_BODY_LOCATION_LLEG].damageState = IS_DAMAGE_DESTROYED;
+    CHECK(mech.calcLegStatus() == LEG_STATUS_IMPAIRED_LEFT);
+    CHECK(mech.sentCrippledMsg);
+    mech.pilot = nullptr;
+    mech.sentCrippledMsg = false;
+    CHECK(mech.calcLegStatus() == LEG_STATUS_IMPAIRED_LEFT);
+    CHECK_FALSE(mech.sentCrippledMsg); // pilotless damage cannot consume it either
+}
+
+
+namespace state972 {
+// CPU-only authored helper hierarchy. All selection, parenting, poses and firing
+// below run production functions, with no textures, renderer or asset files.
+struct NamedNode { const char* name; const char* parent; glm::vec3 center{0}; };
+struct Shape : TG_TypeMultiShape {
+    Shape(std::initializer_list<NamedNode> nodes) {
+        numTG_TypeShapes = static_cast<int>(nodes.size());
+        bindTypeNodes(numTG_TypeShapes);
+        long i = 0;
+        for (const auto& n : nodes) {
+            auto node = std::make_unique<TG_TypeNode>();
+            node->InitContentNode(n.name, n.parent, n.center, n.center);
+            adoptTypeNode(i++, std::move(node));
+        }
+        minBox = glm::vec3(-1); maxBox = glm::vec3(1); extentRadius = 2;
+    }
+};
+template<class T> struct Restore {
+    T& slot; T value;
+    explicit Restore(T& slot) : slot(slot), value(slot) {}
+    ~Restore() { slot = value; }
+};
+struct Muzzles {
+    BldgAppearanceType type;
+    std::unique_ptr<BldgAppearance> owner = std::make_unique<BldgAppearance>();
+    BldgAppearance& appearance = *owner;
+    explicit Muzzles(const std::array<const char*, 4>& names) {
+        type.bldgShape[0] = std::make_unique<Shape>(std::initializer_list<NamedNode>{
+            {"body", "None"}, {"Weapon1", "body", {1, 5, 1}},
+            {"Weapon2", "body", {2, 5, 1}}, {"Weapon3", "body", {3, 5, 1}},
+            {"Weapon4", "body", {4, 5, 1}}});
+        std::strcpy(type.rotationalNodeId, "NONE");
+        type.numWeaponNodes = 4; // legacy animation save width, including absent nodes
+        type.nodeDataStore = std::make_unique<NodeData[]>(4);
+        type.nodeData = type.nodeDataStore.get();
+        for (int i = 0; i != 4; ++i) type.nodeData[i].setNodeId(names[i]);
+        appearance.init(&type, nullptr);
+        appearance.registryGeneration = 0; // fixture type is not registry-owned
+    }
+};
+struct FiringTurret : Turret {
+    TurretType type;
+    bool visible = true;
+    FiringTurret(std::unique_ptr<Appearance> a) {
+        adoptAppearance(std::move(a));
+        watchID = 1;
+        position = glm::vec3(0);
+        type.weaponMasterId[0] = loadout_stock_test::LASER;
+        type.pilotSkill = 1000; // every admitted shot hits, independent of RNG start
+    }
+    ObjectTypePtr getObjectType() override { return &type; }
+    float getAppearRadius() override { return 0.0f; }
+    bool lineOfSight(GameObjectPtr, float = 0.0f) override { return visible; }
+};
+struct Target : GameObject {
+    FiringTurret& shooter;
+    std::vector<glm::vec3> starts;
+    explicit Target(FiringTurret& shooter) : shooter(shooter) {
+        position = glm::vec3(100, 0, 0);
+    }
+    glm::vec3 getVelocity() override { return glm::vec3(0); }
+    float relFacingTo(glm::vec3, long = -1) override { return 0.0f; }
+    long handleWeaponHit(WeaponShotInfoPtr, bool = false) override {
+        // Empty FX pool uses the real damage fallback. Ask the exact hotspot
+        // interface WeaponBolt uses, including Turret's production implementation.
+        starts.push_back(shooter.getPositionFromHS(shooter.currentWeaponNode));
+        return NO_ERR;
+    }
+};
+}
+
+TEST_CASE("State972/arm flags come from each weapon node including nested joints") {
+    using namespace state972;
+    Shape sensors({{"sensor", "None"}});
+    Restore triangle(GVAppearanceType::SensorTriangleShape);
+    Restore circle(GVAppearanceType::SensorCircleShape);
+    GVAppearanceType::SensorTriangleShape = GVAppearanceType::SensorCircleShape = &sensors;
+    Mech3DAppearanceType type;
+    type.mechShape[0] = std::make_unique<Shape>(std::initializer_list<NamedNode>{
+        {"smoke", "None"}, {"joint_ruarm", "smoke"}, {"right_elbow", "joint_ruarm"},
+        {"right_gun", "right_elbow"}, {"joint_luarm", "smoke"},
+        {"left_gun", "joint_luarm"}, {"body_gun", "smoke"}});
+    type.numSmokeNodes = 1;
+    type.numWeaponNodes = 3;
+    type.nodeDataStore = std::make_unique<NodeData[]>(4);
+    type.nodeData = type.nodeDataStore.get();
+    const char* names[] = {"smoke", "right_gun", "left_gun", "body_gun"};
+    for (int i = 0; i != 4; ++i) {
+        type.nodeData[i].setNodeId(names[i]);
+        type.nodeData[i].weaponType = MECH3D_WEAPONTYPE_ANY;
+    }
+    Mech3DAppearance appearance;
+    appearance.init(&type, nullptr);
+    appearance.registryGeneration = 0;
+    CHECK(type.nodeData[1].isRArmNode);
+    CHECK_FALSE(type.nodeData[1].isLArmNode);
+    CHECK(type.nodeData[2].isLArmNode);
+    CHECK_FALSE(type.nodeData[2].isRArmNode);
+    CHECK_FALSE(type.nodeData[3].isRArmNode);
+    CHECK_FALSE(type.nodeData[3].isLArmNode);
+    appearance.unitAnim().rightArmOff = true;
+    CHECK(appearance.remapLostArmWeaponNode(1, MECH3D_WEAPONTYPE_ENERGY) == 2);
+    appearance.unitAnim().leftArmOff = true;
+    CHECK(appearance.remapLostArmWeaponNode(1, MECH3D_WEAPONTYPE_ENERGY) == 3);
+}
+
+TEST_CASE("State972/lost arm remap prefers ready then earliest recycle then least used") {
+    Mech3DAppearanceType type;
+    type.numSmokeNodes = 1;
+    type.numWeaponNodes = 4;
+    type.nodeDataStore = std::make_unique<NodeData[]>(5);
+    type.nodeData = type.nodeDataStore.get();
+    for (int i = 0; i != 5; ++i) {
+        type.nodeData[i].setNodeId("body");
+        type.nodeData[i].weaponType = MECH3D_WEAPONTYPE_ENERGY;
+        type.nodeData[i].isRArmNode = type.nodeData[i].isLArmNode = false;
+    }
+    type.nodeData[1].isRArmNode = true;
+    type.nodeData[4].isLArmNode = true;
+    Mech3DAppearance appearance;
+    appearance.*peek(loadout_stock_test::TagMechType{}) = &type;
+    auto& anim = appearance.unitAnim();
+    anim.rightArmOff = anim.leftArmOff = true;
+    anim.nodeUsed = {0, 0, 5, 0};
+    anim.nodeRecycle = {0, 1, 0, 0};
+    CHECK(appearance.remapLostArmWeaponNode(1, MECH3D_WEAPONTYPE_ENERGY) == 3);
+    anim.nodeRecycle[2] = 0.25f;
+    CHECK(appearance.remapLostArmWeaponNode(1, MECH3D_WEAPONTYPE_ENERGY) == 3);
+    anim.nodeRecycle[1] = 0.25f;
+    CHECK(appearance.remapLostArmWeaponNode(1, MECH3D_WEAPONTYPE_ENERGY) == 2);
+    anim.nodeUsed[1] = 5;
+    CHECK(appearance.remapLostArmWeaponNode(1, MECH3D_WEAPONTYPE_ENERGY) == 2);
+    // No fitting type: fall back to a body node, never the other missing arm.
+    type.nodeData[2].weaponType = type.nodeData[3].weaponType = MECH3D_WEAPONTYPE_MISSILE;
+    anim.nodeRecycle[2] = 0;
+    CHECK(appearance.remapLostArmWeaponNode(1, MECH3D_WEAPONTYPE_ENERGY) == 3);
+    // No body nodes either: retain the legacy node, with no invalid index.
+    type.nodeData[2].isLArmNode = type.nodeData[3].isRArmNode = true;
+    CHECK(appearance.remapLostArmWeaponNode(1, MECH3D_WEAPONTYPE_ENERGY) == 1);
+    anim.rightArmOff = false;
+    CHECK(appearance.remapLostArmWeaponNode(1, MECH3D_WEAPONTYPE_ENERGY) == 1);
+    CHECK(appearance.remapLostArmWeaponNode(-1, MECH3D_WEAPONTYPE_ENERGY) == -1);
+    // Imported models without a node table cannot classify an arm. Preserve
+    // their existing index rather than inventing a hardpoint or indexing null.
+    type.numSmokeNodes = type.numWeaponNodes = 0;
+    CHECK(appearance.remapLostArmWeaponNode(0, MECH3D_WEAPONTYPE_ENERGY) == 0);
+}
+
+// A mech that lost its right arm, fired for 30 s through the production node rules (remapLostArmWeaponNode, getWeaponNodeRecycle,
+// setWeaponNodeUsed, the per-step recycle decay of Mech3DAppearance::update). "Old" is the node table the old init built (no arm flags
+// ever set for stock mechs), "new" the one this change builds. The weapon cooldown stands in for the component timer.
+TEST_CASE("State972/one lost arm does not cut the shots in 30 s") {
+    auto shots = [](bool armFlags, const std::vector<float>& cooldown) {
+        Mech3DAppearanceType type;
+        type.numSmokeNodes = 1;
+        type.numWeaponNodes = 5;
+        type.nodeDataStore = std::make_unique<NodeData[]>(6);
+        type.nodeData = type.nodeDataStore.get();
+        for (int i = 0; i != 6; ++i) {
+            type.nodeData[i].setNodeId("body");
+            type.nodeData[i].weaponType = MECH3D_WEAPONTYPE_ENERGY;
+            type.nodeData[i].isRArmNode = type.nodeData[i].isLArmNode = false;
+        }
+        if (armFlags)
+            type.nodeData[1].isRArmNode = type.nodeData[2].isRArmNode = true;
+        Mech3DAppearance appearance;
+        appearance.*peek(loadout_stock_test::TagMechType{}) = &type;
+        auto& anim = appearance.unitAnim();
+        anim.rightArmOff = true;
+        anim.nodeUsed.assign(5, 0);
+        anim.nodeRecycle.assign(5, 0.0f);
+        std::vector<float> timer(cooldown.size(), 0.0f);
+        long fired = 0;
+        for (int step = 0; step != 30 * 30; ++step) {
+            for (size_t w = 0; w != cooldown.size(); ++w) {
+                if (timer[w] > 0.0f)
+                    continue;
+                const long node = appearance.remapLostArmWeaponNode(static_cast<long>(w) + 1, MECH3D_WEAPONTYPE_ENERGY);
+                if (appearance.getWeaponNodeRecycle(node) > 0.0f)
+                    continue;
+                appearance.setWeaponNodeUsed(node);
+                timer[w] = cooldown[w];
+                ++fired;
+            }
+            for (auto& t : timer) t = std::max(t - 1.0f / 30.0f, 0.0f);
+            for (auto& r : anim.nodeRecycle) r = std::max(r - 1.0f / 30.0f, 0.0f);
+        }
+        return fired;
+    };
+    // Two weapons on the lost arm (nodes 1, 2), two on the body (3, 4); node 5 is free.
+    for (const auto& cooldown : {std::vector<float>{3.0f, 3.0f, 2.0f, 2.0f}, std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
+                                 std::vector<float>{5.0f, 4.0f, 3.0f, 2.0f}}) {
+        const long before = shots(false, cooldown), after = shots(true, cooldown);
+        MESSAGE("shots in 30 s, one arm lost, cooldowns ", cooldown[0], "/", cooldown[1], "/", cooldown[2], "/", cooldown[3],
+                " s: old ", before, " new ", after);
+        CHECK(after >= before);
+    }
+}
+
+TEST_CASE("State972/muzzles count valid indices and preserve the four-slot save") {
+    using namespace state972;
+    Muzzles fixture({"Weapon1", "Weapon2", "Weapon3", "Weapon4"});
+    auto& appearance = fixture.appearance;
+    for (long node = 0; node != 4; ++node) {
+        CHECK(appearance.getWeaponNode(0) == node);
+        appearance.setWeaponNodeUsed(node);
+        CHECK(appearance.unitAnim().nodeUsed[node] == 1);
+        CHECK(appearance.getWeaponNodeRecycle(node) > 0);
+    }
+    auto state = appearance.unitAnim();
+    appearance.setWeaponNodeUsed(-1);
+    appearance.setWeaponNodeUsed(4);
+    CHECK(appearance.unitAnim().nodeUsed == state.nodeUsed);
+    CHECK(appearance.unitAnim().nodeRecycle == state.nodeRecycle);
+    REQUIRE(state.nodeUsed.size() == 4);
+    REQUIRE(state.nodeRecycle.size() == 4);
+    mc2::save::Archive output;
+    output(state);
+    REQUIRE(output.good());
+    mc2::sim::UnitAnimState restored;
+    mc2::save::Archive input(output.bytes());
+    input(restored);
+    REQUIRE(input.finish());
+    CHECK(restored.nodeUsed == state.nodeUsed);
+    CHECK(restored.nodeRecycle == state.nodeRecycle);
+    appearance.unitAnim() = restored;
+    CHECK(appearance.getWeaponNode(0) == 0);
+}
+
+TEST_CASE("State972/turret admitted shots use authored muzzles and rejected tries consume none") {
+    using namespace state972;
+    using namespace loadout_stock_test;
+    extern float WeaponRanges[NUM_WEAPON_RANGE_TYPES][2];
+    extern float metersPerWorldUnit;
+    Restore oldManager(ObjectManager);
+    Restore oldMultiplayer(MPlayer);
+    Restore oldPresentation(simPresentationPass);
+    MPlayer = nullptr;
+    simPresentationPass = false;
+    Restore oldScale(metersPerWorldUnit);
+    const std::array<float, 2> oldRange{WeaponRanges[0][0], WeaponRanges[0][1]};
+    struct RangeRestore {
+        std::array<float, 2> range;
+        ~RangeRestore() { WeaponRanges[0][0] = range[0]; WeaponRanges[0][1] = range[1]; }
+    } rangeRestore{oldRange};
+    Fixture components;
+    GameObjectManager manager;
+    manager.collisionSystem = nullptr;
+    manager.moverLineOfSightTable = nullptr;
+    manager.weapons = nullptr; // production no-FX damage path
+    ObjectManager = &manager;
+    metersPerWorldUnit = 1;
+    WeaponRanges[0][0] = 0; WeaponRanges[0][1] = 1000;
+    struct Case { std::array<const char*, 4> names; std::array<long, 4> expected; };
+    const Case cases[] = {
+        {{{"Weapon1", "Weapon2", "Weapon3", "Weapon4"}}, {{0, 1, 2, 3}}},
+        {{{"Weapon1", "NONE", "NONE", "NONE"}}, {{0, 0, 0, 0}}},
+        {{{"Weapon1", "NONE", "Weapon3", "missing"}}, {{0, 2, 0, 2}}},
+        {{{"NONE", "NONE", "Weapon3", "NONE"}}, {{2, 2, 2, 2}}},
+        {{{"NONE", "missing", "NONE", "NONE"}}, {{0, 0, 0, 0}}},
+    };
+    for (const auto& test : cases) {
+        Muzzles fixture(test.names);
+        auto& appearance = fixture.appearance;
+        FiringTurret turret(std::move(fixture.owner));
+        Target target(turret);
+        turret.fireWeapon(nullptr, 0);
+        CHECK(appearance.unitAnim().nodeUsed == std::vector<int32_t>(4, 0));
+        // Both refusal paths must leave slot zero unconsumed.
+        turret.visible = false;
+        turret.fireWeapon(&target, 0);
+        CHECK(appearance.unitAnim().nodeUsed == std::vector<int32_t>(4, 0));
+        turret.visible = true;
+        WeaponRanges[0][1] = 1;
+        turret.fireWeapon(&target, 0);
+        CHECK(appearance.unitAnim().nodeUsed == std::vector<int32_t>(4, 0));
+        WeaponRanges[0][1] = 1000;
+        CHECK(target.starts.empty());
+        std::array<glm::vec3, 4> positions;
+        for (int i = 0; i != 4; ++i) positions[i] = appearance.getWeaponNodePosition(i);
+        for (size_t shot = 0; shot != 4; ++shot) {
+            turret.fireWeapon(&target, 0);
+            REQUIRE(target.starts.size() == shot + 1);
+            CHECK(turret.currentWeaponNode == test.expected[shot]);
+            CHECK(target.starts.back() == positions[test.expected[shot]]);
+        }
+        if (test.expected[3] == 3)
+            for (int i = 0; i != 4; ++i)
+                for (int j = i + 1; j != 4; ++j) CHECK(target.starts[i] != target.starts[j]);
+        CHECK(appearance.unitAnim().nodeUsed.size() == 4);
+        CHECK(appearance.unitAnim().nodeRecycle.size() == 4);
+        // The target-side hit hotspot remains distinct from the shooter's muzzle.
+        appearance.simPose->hitLeft = glm::vec3(9, 8, 7);
+        CHECK(turret.getPositionFromHS(-1) == glm::vec3(9, 8, 7));
+    }
+}
+
+TEST_CASE("State972/muzzle rotation ignores render LOD and damage shape changes") {
+    using namespace state972;
+    Muzzles fixture({"Weapon1", "Weapon2", "Weapon3", "Weapon4"});
+    Shape farShape({{"body", "None"}});
+    fixture.appearance.bldgShapeOwner_.reset(farShape.CreateFrom());
+    fixture.appearance.bldgShape = fixture.appearance.bldgShapeOwner_.get();
+    for (long node = 0; node != 4; ++node) {
+        CHECK(fixture.appearance.getWeaponNode(0) == node);
+        fixture.appearance.setWeaponNodeUsed(node);
+    }
 }
