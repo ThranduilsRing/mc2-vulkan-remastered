@@ -5,7 +5,7 @@
 // Ops requirements:
 //   bool desktopSize(unsigned* w, unsigned* h)          the display's desktop mode
 //   bool exactMode(unsigned w, unsigned h)              the display lists exactly w x h
-//   bool getMode(Mode* out)                             the explicit fullscreen mode in effect (false: desktop mode)
+//   std::optional<FsMode> getMode()                     the explicit fullscreen mode in effect (nullopt: desktop mode)
 //   bool setMode(const Mode* m)                         nullptr = desktop mode; the return value is what SDL reports
 //   bool setFullscreen(bool on)
 //   bool isFullscreen()
@@ -14,6 +14,7 @@
 #pragma once
 #include "present_surface_policy.h"
 #include <cstdint>
+#include <optional>
 
 namespace mc2::present {
 
@@ -33,11 +34,10 @@ FsApply applySavedFullscreenMode(Ops& ops, unsigned savedW, unsigned savedH) {
 	const bool offered = savedW && savedH && ops.exactMode(savedW, savedH);
 	FsApply r;
 	r.plan = planFullscreenEntry(savedW, savedH, deskW, deskH, offered);
-	FsMode prev;
-	const bool hadPrev = ops.getMode(&prev);
+	const std::optional<FsMode> prev = ops.getMode();
 	FsMode want{savedW, savedH};
 	r.setReturned = ops.setMode(r.plan == FullscreenEntry::Exclusive ? &want : nullptr);
-	if (!r.setReturned) ops.setMode(hadPrev ? &prev : nullptr);
+	if (!r.setReturned) ops.setMode(prev ? &*prev : nullptr);
 	r.ok = r.setReturned && r.plan != FullscreenEntry::Unsupported;
 	return r;
 }
@@ -60,8 +60,7 @@ template <class Ops>
 FsResult changeFullscreenMode(Ops& ops, const FsMode* target) {
 	unsigned deskW = 0, deskH = 0;
 	ops.desktopSize(&deskW, &deskH);
-	FsMode prev;
-	const bool hadPrev = ops.getMode(&prev);
+	const std::optional<FsMode> prev = ops.getMode();
 	FsResult r;
 	const bool reported = ops.setMode(target);
 	ops.sync();
@@ -69,7 +68,7 @@ FsResult changeFullscreenMode(Ops& ops, const FsMode* target) {
 	r.fullscreen = ops.isFullscreen();
 	r.ok = reported && r.fullscreen && drawableMatches(target, deskW, deskH, r.drawW, r.drawH);
 	if (!r.ok) {
-		ops.setMode(hadPrev ? &prev : nullptr);
+		ops.setMode(prev ? &*prev : nullptr);
 		ops.sync();
 		ops.drawable(&r.drawW, &r.drawH);
 		r.fullscreen = ops.isFullscreen();

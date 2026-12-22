@@ -672,11 +672,11 @@ struct SdlFsOps {
         return SDL_GetClosestFullscreenDisplayMode(display(), static_cast<int>(w), static_cast<int>(h), 0.0f, false, &m)
                && m.w == static_cast<int>(w) && m.h == static_cast<int>(h);
     }
-    bool getMode(mc2::present::FsMode* out) {
+    std::optional<mc2::present::FsMode> getMode() {
         const SDL_DisplayMode* m = SDL_GetWindowFullscreenMode(win);
-        if (!m) return false;
-        prev_ = *m; out->w = static_cast<unsigned>(m->w); out->h = static_cast<unsigned>(m->h);
-        return true;
+        if (!m) return std::nullopt;
+        prev_ = *m;
+        return mc2::present::FsMode{static_cast<unsigned>(m->w), static_cast<unsigned>(m->h)};
     }
     bool setMode(const mc2::present::FsMode* m) {
         if (!m) return SDL_SetWindowFullscreenMode(win, nullptr);
@@ -711,7 +711,7 @@ static void complete_fullscreen_request(bool wantFullscreen, const mc2::present:
     if (c.report) report_mode_failure(g_savedFsW, g_savedFsH, c.drawW, c.drawH);
 }
 
-static void log_fullscreen_entry(const char* what, const mc2::present::FsResult& r, unsigned savedW, unsigned savedH)
+static void log_fullscreen_entry(std::string_view what, const mc2::present::FsResult& r, unsigned savedW, unsigned savedH)
 {
     if (mc2_diag::tagRequested("FULLSCREEN_MODE"))
         MC2_LOG(Render, Info, "[FULLSCREEN_MODE v1] {} saved={}x{} ok={} fullscreen={} drawable={}x{}{}", what, savedW, savedH,
