@@ -597,6 +597,39 @@ TEST_CASE("building glass: the glass hiding a lit-window core is the key the pro
     CHECK(vert.find("output.vCoreGlow = !tree && (inst.flags & (kFlagLitCore | kFlagIsLightsOut)) == kFlagLitCore") != std::string::npos);
 }
 
+TEST_CASE("building glass: only filled glass carries the night key, authored near-key art does not (WINDOWS-1221)") {
+    using namespace mc2::vegetation;
+    const uint32_t N = 128;
+    std::vector<uint8_t> wall(N * N * 4, 255);
+    for (uint32_t y = 60; y < 71; ++y)
+        for (uint32_t x = 49; x < 63; ++x) wall[(y * N + x) * 4 + 3] = 0;
+    // Stock art: BTurretControl.tga (19,8) = (10,11,11,255) and the chemical plant (5,12) = (10,10,10,255), both opaque, both in the key band.
+    const uint8_t art[2][4] = {{10, 11, 11, 255}, {10, 10, 10, 255}};
+    std::memcpy(&wall[(8 * N + 19) * 4], art[0], 4);
+    std::memcpy(&wall[(12 * N + 5) * 4], art[1], 4);
+    std::vector<uint8_t> mask(N * N, 0);
+    REQUIRE(fillEnclosedGlassHoles(wall, N, N, N, N, true, mask.data()) == 14u * 11u);
+    CHECK(mask[65 * N + 55] == 255);
+    CHECK(mask[8 * N + 19] == 0);
+    enforceGlassKey(wall, mask);
+    CHECK(isInGlassKeyBand(&wall[(65 * N + 55) * 4]));
+    CHECK_FALSE(isInGlassKeyBand(&wall[(8 * N + 19) * 4]));
+    CHECK_FALSE(isInGlassKeyBand(&wall[(12 * N + 5) * 4]));
+    CHECK(wall[(8 * N + 19) * 4 + 3] == 255);
+    CHECK(std::abs(int(wall[(8 * N + 19) * 4 + 2]) - 11) == 4);   // a 4-level move on near-black art, not a look change
+
+    // Filtered glass: a mip texel half covered by glass keeps the key; one with a quarter does not, and neither does its art mix.
+    std::vector<uint8_t> level(4 * 4, 0), mip;
+    const uint8_t m[4] = {255, 255, 0, 0};
+    std::vector<uint8_t> px(4 * 4, 0);
+    for (int i = 0; i < 4; ++i) { px[i * 4] = 9; px[i * 4 + 1] = 10; px[i * 4 + 2] = 12; px[i * 4 + 3] = 255; }
+    enforceGlassKey(px, std::span<const uint8_t>(m, 4));
+    CHECK(isInGlassKeyBand(&px[0]));
+    CHECK(isInGlassKeyBand(&px[4]));
+    CHECK_FALSE(isInGlassKeyBand(&px[8]));
+    CHECK_FALSE(isInGlassKeyBand(&px[12]));
+}
+
 TEST_CASE("toneFoliageRgb darkens and desaturates RGB, leaves alpha, tone 0 is identity") {
     std::vector<uint8_t> px{120, 200, 40, 255}, same = px;
     mc2::vegetation::toneFoliageRgb(same, 0.0f);
