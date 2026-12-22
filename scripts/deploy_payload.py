@@ -885,7 +885,8 @@ def tree_upscale_payload(src_root):
     return {f"data/tgl/128/{stem}.ktx2": row["ktx2_sha256"] for stem, row in sorted(pins.items())}
 
 
-from smoke_lib.paths import ASSET_STORE_ROOT, INSTALL_ROOT, LANE_INSTALL_ROOT, LEAN_SEED_ROOT, install_budget_refusal, is_protected_install
+from smoke_lib.paths import (ASSET_STORE_ROOT, INSTALL_ROOT, LANE_INSTALL_ROOT, LANE_INSTALL_ROOTS, LANE_SEED_ROOT, LEAN_SEED_ROOT, install_budget_refusal,
+                             is_protected_install, seed_near)
 
 def ensure_tree_upscale(src_root, cooker=subprocess.run):
     """Generate the upscaled tree sidecars when absent or not the pinned bytes (soft: stock trees render without them)."""
@@ -3447,18 +3448,28 @@ def refuse_golden_target(target):
 
 
 def under_install_roots(target):
-    """True when `target` (resolved) is under the F: install root or the A: lane install root."""
+    """True when `target` (resolved) is under D:/mc2-installs or a folder of lane installs."""
     t = Path(target).resolve()
-    return any(t.is_relative_to(Path(r).resolve()) for r in dict.fromkeys((INSTALL_ROOT, LANE_INSTALL_ROOT)))
+    return any(t.is_relative_to(Path(r).resolve()) for r in install_roots())
+
+
+def install_roots():
+    return tuple(dict.fromkeys((INSTALL_ROOT, LANE_INSTALL_ROOT, *LANE_INSTALL_ROOTS)))
+
+
+def lean_seed_for(target):
+    """The seed that an install at `target` links from: the one on its drive."""
+    near = seed_near(target)
+    return near if near == LANE_SEED_ROOT else LEAN_SEED_ROOT
 
 
 def misplaced_new_install(target, install_root=INSTALL_ROOT, lane_root=LANE_INSTALL_ROOT):
-    """12-17: a NEW lane install belongs on the lane root next to the seed (A:), not on D:/mc2-installs (merge-standing, merge-gate* and
-    legacy installs only; F: is mostly the owner's data). -> refusal text naming the right path, or None (protected merge/gate names pass)."""
+    """12-17: a NEW lane install belongs on the lane root next to a seed (D:/mc2-seed since 12-22, or A:/mc2-seed), not on D:/mc2-installs (merge-gate*
+    and legacy installs only). -> refusal text naming the right path, or None (protected merge/gate names pass, and so does a host with one folder)."""
     t, iroot, lroot = (Path(x).resolve() for x in (target, install_root, lane_root))
-    if not t.is_relative_to(iroot) or iroot.drive.upper() == lroot.drive.upper() or is_protected_install(t.name):
+    if not t.is_relative_to(iroot) or lroot.is_relative_to(iroot) or is_protected_install(t.name):
         return None
-    return (f"SKIP: new lane installs live under {lane_root} (next to the lean seed; F: is full of the owner's data): "
+    return (f"SKIP: new lane installs live under {lane_root} (next to their lean seed): "
             f"deploy to {lane_root}/{t.name} instead of {target}")
 
 
@@ -4211,7 +4222,7 @@ def main():
             if why:
                 fail(why, 3)
         if fresh:
-            bootstrap = bootstrap or LEAN_SEED_ROOT
+            bootstrap = bootstrap or lean_seed_for(target)
         require_lane_base(bootstrap if fresh else target)
     if bootstrap:
         with deploy_phase("bootstrap seed", 600):
@@ -4431,9 +4442,9 @@ def verdict_exe_refusal(src_root, exe_src, head, verdict_path=None):
     return None
 
 
-def seed_receipt_rows():
-    """The seed's own verification rows ({casefolded rel: {stamp, sha256}}); {} when the seed is absent."""
-    seed = Path(os.environ.get('MC2_LEAN_SEED', LEAN_SEED_ROOT))
+def seed_receipt_rows(target):
+    """The verification rows ({casefolded rel: {stamp, sha256}}) of the seed that `target` links from; {} when the seed is absent."""
+    seed = Path(os.environ.get('MC2_LEAN_SEED') or lean_seed_for(target))
     rows = {}
     for name in ('.lane-seed-verification.json', '.lane-kit-verification.json'):
         try:
@@ -4462,7 +4473,7 @@ def prepare_seed_delta(items, target, full_verify=False, allow_legacy=False):
     from concurrent.futures import ThreadPoolExecutor
     source_rx = kit_payload.HashReceipts(kit_payload.cook_cache_root() / 'source-receipts.json')
     counts = {'hashed': 0, 'privatized': 0, 'seed_confirmed': 0}
-    seed_rows = seed_receipt_rows()
+    seed_rows = seed_receipt_rows(target)
     restamped = {}
 
     def settle(item):
@@ -4773,7 +4784,7 @@ def pack_scratch_root(target):
     an A: install); anything else (the owner's v0.4 install) keeps the lane scratch root, so nothing is written into the owner's folders."""
     from smoke_lib.paths import SCRATCH_ROOT
     t = Path(target).resolve()
-    for r in dict.fromkeys((INSTALL_ROOT, LANE_INSTALL_ROOT)):
+    for r in install_roots():
         if t.is_relative_to(Path(r).resolve()) and t != Path(r).resolve():
             return Path(r) / "_deploy-packs"
     return Path(os.environ.get('MC2_LANE_SCRATCH') or SCRATCH_ROOT)
@@ -4790,7 +4801,7 @@ def sweep_deploy_packs():
     from proc import pid_alive
     from smoke_lib.paths import SCRATCH_ROOT
     roots = {Path(SCRATCH_ROOT), Path(os.environ.get('MC2_LANE_SCRATCH') or SCRATCH_ROOT),
-             Path(INSTALL_ROOT) / "_deploy-packs", Path(LANE_INSTALL_ROOT) / "_deploy-packs"}
+             *(Path(r) / "_deploy-packs" for r in install_roots())}
     for root in roots:
         for scratch in root.glob('deploy-packs-*'):
             match = re.fullmatch(r'deploy-packs-(\d+)(?:-[\w-]+)?', scratch.name)

@@ -17,13 +17,19 @@ from pathlib import Path
 _TOOL = Path(__file__).with_name('make-isolated-deploy.py')
 
 
-def restamp(seed=None, log=print) -> int:
-    """Returns the number of receipt rows re-stamped, or -1 when skipped/failed."""
+def restamp(seed=None, log=print, gone=None) -> int:
+    """Returns the number of receipt rows re-stamped, or -1 when skipped/failed. `gone`: the one install that was deleted, so only the seed it linked
+    from. With neither: the merge's seed and the lanes' (smoke_lib/paths.py)."""
+    if seed is None and os.environ.get('PYTEST_CURRENT_TEST'):
+        return -1   # a unit test never writes into the live seeds
+    if seed is None and not os.environ.get('MC2_LEAN_SEED'):
+        from smoke_lib.paths import LANE_SEED_ROOT, LEAN_SEED_ROOT, seed_near
+        if gone is not None:
+            return restamp(seed_near(gone), log)
+        done = [restamp(s, log) for s in (LEAN_SEED_ROOT, LANE_SEED_ROOT)]
+        return sum(n for n in done if n > 0) if max(done) >= 0 else -1
     try:
-        if seed is None:
-            from smoke_lib.paths import LEAN_SEED_ROOT
-            seed = os.environ.get('MC2_LEAN_SEED', LEAN_SEED_ROOT)
-        seed = Path(seed)
+        seed = Path(seed or os.environ['MC2_LEAN_SEED'])
         if not (seed / '.deployed_manifest.csv').is_file():
             return -1
         spec = importlib.util.spec_from_file_location('make_isolated_deploy_restamp', _TOOL)

@@ -777,14 +777,60 @@ def _model_row(path):
     return dict(path=path.name, bytes=path.stat().st_size, sha256=sha(path))
 
 
-def _link_or_copy(src, dst):
-    """Install a verified cache file under a private directory entry (never write through a shared inode)."""
+NEAR_BLOBS = "_cook-blobs"
+NEAR_BLOB_KEEP_S = 24 * 3600
+
+
+def near_blobs(install):
+    """The recipe store of the lane installs on another drive than the shared cache (12-22: D:/mc2-seed), or None for any other install. Links do not
+    cross drives, so without it each lane install there held its own 1.9 GB of recipes."""
+    from smoke_lib.paths import LANE_INSTALL_ROOTS
+    place = Path(install).resolve()
+    return next((Path(r) / NEAR_BLOBS for r in LANE_INSTALL_ROOTS if place.is_relative_to(Path(r).resolve())), None)
+
+
+def _near_copy(src, sha256, store, sums):
+    """`src`'s verified copy in `store`, made on first use."""
+    blob = store / f"{sha256}.mci"
+    if not (blob.is_file() and (sums.known(blob, sha256) or sha(blob) == sha256)):
+        store.mkdir(parents=True, exist_ok=True)
+        pending = store / f"{sha256}.{os.getpid()}.{threading.get_ident()}.tmp"
+        try:
+            shutil.copyfile(src, pending)
+            if sha(pending) != sha256:
+                raise OSError(f"copy of {src} does not match its hash")
+            os.replace(pending, blob)
+        finally:
+            pending.unlink(missing_ok=True)
+    return blob
+
+
+def prune_near_blobs(store, now=None):
+    """Drop recipes that no install links any more, a day after they were copied."""
+    for blob in Path(store).glob("*.mci") if store else ():
+        try:
+            st = blob.stat()
+            if st.st_nlink <= 1 and (now or time.time()) - st.st_mtime > NEAR_BLOB_KEEP_S:
+                blob.unlink()   # a deploy that wanted it a moment ago copies it again
+        except OSError:
+            pass
+
+
+def _link_or_copy(src, dst, near=None):
+    """Install a verified cache file under a private directory entry (never write through a shared inode). `near` -> a file with the same bytes on the
+    drive of `dst`, asked only when `src` cannot be linked."""
     pending = dst.with_name(dst.name + f'.{os.getpid()}.tmp')
     try:
         try:
             os.link(src, pending)
-        except OSError:  # cross-volume or no hardlinks: private copy
-            shutil.copyfile(src, pending)
+        except OSError:  # cross-volume or no hardlinks
+            try:
+                if near is None:
+                    raise
+                os.link(near(), pending)
+            except OSError:   # private copy
+                pending.unlink(missing_ok=True)
+                shutil.copyfile(src, pending)
         os.replace(pending, dst)
     finally:
         pending.unlink(missing_ok=True)
@@ -896,6 +942,7 @@ def finish(target_dir, manifest, tool, cooker=subprocess.run, *, kit_rel=KIT_REL
     finally:
         inuse.unlink(missing_ok=True)
     try:
+        prune_near_blobs(near_blobs(target))
         prune_cook_cache(cache_root / "models", version[:16])
     except OSError:
         pass
@@ -912,6 +959,7 @@ def _finish_keyed(manifest, tool, cooker, kit, kit_rel, hashes, models, model_sh
         by_glb = {}
 
     sums = InodeSums(cache_root / "inode-sums.json")
+    near = near_blobs(target)
 
     def verify_recipe(root, row):
         """Raise unless root/row is the pinned recipe. A hardlinked file whose inode, size and mtime match the table
@@ -942,7 +990,7 @@ def _finish_keyed(manifest, tool, cooker, kit, kit_rel, hashes, models, model_sh
             if not re.fullmatch(r'model-[0-9a-f]{16}\.mci', row['path']):
                 return None
             verify_recipe(entry, row)
-            _link_or_copy(entry / row['path'], cache / row['path'])
+            _link_or_copy(entry / row['path'], cache / row['path'], near and (lambda: _near_copy(entry / row['path'], row['sha256'], near, sums)))
             sums.record(entry / row['path'], row['sha256'])  # now linked: the inode is verified for every install
             os.utime(entry)
             return row

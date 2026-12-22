@@ -39,7 +39,7 @@ def test_seed_delta_preserves_own_pid_temp(tmp_path, monkeypatch):
     probe = target / f"asset.bin.private-{os.getpid()}"
     probe.write_bytes(b"owner bytes")
     monkeypatch.setattr(kit_payload, "cook_cache_root", lambda: tmp_path / "cache")
-    monkeypatch.setattr(dp, "seed_receipt_rows", lambda: {})
+    monkeypatch.setattr(dp, "seed_receipt_rows", lambda target: {})
     dp.prepare_seed_delta([(str(source), dst.name, "support")], target, full_verify=True, allow_legacy=True)
     assert probe.read_bytes() == b"owner bytes"
     assert dst.read_bytes() == source.read_bytes() == b"shared" and not os.path.samefile(source, dst)

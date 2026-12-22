@@ -84,6 +84,7 @@ import threading
 import json
 from pathlib import Path
 import seed_parity  # noqa: E402  (scripts/seed_parity.py: the data a lane install shares with v0.4)
+from smoke_lib.paths import LANE_SEED_ROOT, LEAN_SEED_ROOT, install_budget_refusal, seed_near  # noqa: E402
 import console_child  # noqa: E402  (stdio-inheriting children keep their output; scripts/console_child.py)
 
 PREFIX = "[ISO_DEPLOY]"
@@ -354,12 +355,14 @@ def restamp_seed(src):
             rels.update(json.loads((src / name).read_text(encoding='utf-8')))
         except (OSError, ValueError):
             pass
-    shared = {}
-    for rel in rels:
+    def look(rel):
         try:
-            shared[rel] = {'stamp': content_stamp(src / rel)}
+            return rel, {'stamp': seed_parity._stamp(src / rel)}   # content_stamp's form, a third faster; 39,000 files since 12-22 and merges wait for it
         except OSError:
-            pass
+            return rel, None
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        shared = {rel: row for rel, row in pool.map(look, rels) if row}
     refresh_link_receipts(src, shared)
     return len(shared)
 
@@ -444,6 +447,67 @@ def seed_plan(src, guard, seed, use_cache=True):
         finally:
             pending.unlink(missing_ok=True)
     return result
+
+
+def lowest_disk_priority() -> None:
+    """Everything else on the drive goes first. Only the disk: the CPU priority stays."""
+    try:
+        import psutil  # noqa: PLC0415
+        psutil.Process().ionice(psutil.IOPRIO_VERYLOW)
+    except Exception as e:  # noqa: BLE001 -- a host without it runs at normal priority
+        out(f"disk priority unchanged ({e})")
+
+
+def copy_seed(src: Path, dst: Path) -> int:
+    """A second lean seed on another drive (12-22: D:/mc2-seed/_lean-seed): one private copy of every file a lane install takes from `src`, plus the rest
+    of its parity snapshot. Each file is hashed while it is read, compared with the manifest or the snapshot, and read back once. The manifest comes
+    last, so a half-made seed is never used (smoke_lib.paths.seed_complete); a second run goes on where the first one stopped."""
+    lowest_disk_priority()
+    guard, seed = _load_guard(), verified_seed(src, use_cache=True)
+    snapshot = seed_parity.read_snapshot(src)
+    if snapshot is None:
+        fail(f"{src} has no parity snapshot: {seed_parity.refresh_command(src)}", 2)
+    links, copies, _, _ = seed_plan(src, guard, seed, use_cache=False)
+    last = ('.deployed_manifest.csv', seed_parity.SNAPSHOT_NAME)
+    sizes = {r: n for r, n in links + copies if seed_member(r, guard, seed) and r not in last}
+    known = {r.casefold() for r in sizes}
+    sizes.update({r: (src / r).stat().st_size for r in snapshot if r.casefold() not in known})
+    want = {r.casefold(): sha for r, sha in snapshot.items()} | {r: row['sha256'] for r, row in seed.items()}
+    have = seed_parity.seed_digests(dst)
+    todo = [r for r, n in sorted(sizes.items())
+            if not ((dst / r).is_file() and (dst / r).stat().st_size == n and r.casefold() in want and have(r) == want[r.casefold()])]
+    out(f"seed copy: {len(todo)} of {len(sizes)} files, {gb(sum(sizes[r] for r in todo))} {src} -> {dst}")
+    check_space(int(sum(sizes[r] for r in todo) * 1.02), dst)
+    for name in last:
+        (dst / name).unlink(missing_ok=True)
+
+    def one(rel):
+        pending = dst / (rel + '.seed-copy')
+        pending.parent.mkdir(parents=True, exist_ok=True)
+        digest = hashlib.sha256()
+        with (src / rel).open('rb') as reading, pending.open('wb') as writing:
+            while block := reading.read(4 << 20):
+                digest.update(block)
+                writing.write(block)
+        sha = digest.hexdigest()
+        if sha != want.get(rel.casefold(), sha) or file_sha(pending) != sha:
+            fail(f'seed copy hash mismatch: {rel}', 4)
+        shutil.copystat(src / rel, pending)
+        os.replace(pending, dst / rel)
+        have.used[rel.casefold()] = {'stamp': content_stamp(dst / rel), 'sha256': sha}
+
+    with ThreadPoolExecutor(max_workers=io_workers()) as pool:
+        list(pool.map(one, todo))
+    have.save()
+    write_receipt(dst / SEED_RECEIPTS[0], {r: have.used[r] for r in seed if r in have.used})   # what the first install's manifest check looks up
+    for name in reversed(last):
+        seed_parity._atomic_copy(src / name, dst / name)
+    out(f"SEED READY: {dst}")
+    return 0
+
+
+def lean_seeds():
+    return {Path(s).resolve() for s in (LEAN_SEED_ROOT, LANE_SEED_ROOT) if Path(s).is_dir()}
 
 
 def same_volume(a: Path, b: Path) -> bool:
@@ -563,6 +627,9 @@ def check_not_system_drive(dst: Path, src: Path) -> None:
 def check_space(need_bytes: int, target: Path) -> None:
     """DISK-GUARD-3 convention (c5d934d5): LOW warns, everything else that is
     not OK -- including a guard that will not run -- is fatal."""
+    why = install_budget_refusal(target, need_bytes)   # every drive keeps 30 GB free (owner); 12-22: D: holds the lane installs beside the owner's data
+    if why:
+        fail(why, 3)
     guard = SCRIPTS / "check-disk-space.py"
     if not guard.is_file():
         fail(f"disk guard not found at {guard} -- refusing to write "
@@ -883,6 +950,8 @@ def main(argv=None) -> int:
                     help='with --snapshot: the folder that keeps the private paks of the last clone of --from; an unchanged one is moved in, not copied')
     ap.add_argument("--refresh-receipts", action="store_true",
                     help="re-stamp the --from seed's verification receipts after an install delete")
+    ap.add_argument('--copy-seed', action='store_true',
+                    help='make --to a second lean seed: private, verified copies of what a lane install takes from --from (for installs on that drive)')
     ap.add_argument("--selftest", action="store_true",
                     help="prove the tool works; temp dirs only")
     args = ap.parse_args(argv)
@@ -894,6 +963,14 @@ def main(argv=None) -> int:
             fail("--refresh-receipts needs --from <seed>", 2)
         print(f'[ISO_DEPLOY] re-stamped {restamp_seed(Path(args.src))} seed receipts')
         return 0
+    if args.copy_seed:
+        if not (args.src and args.dst):
+            fail("--copy-seed needs --from <seed> and --to <dir>", 2)
+        source, target = Path(args.src).resolve(), Path(args.dst).absolute()
+        check_not_system_drive(target, source)
+        if target.name != '_lean-seed' or target.resolve() == source:
+            fail(f"--copy-seed writes only a second folder named _lean-seed, not {target}", 2)
+        return copy_seed(source, target)
     if args.lane and args.dst:
         fail("--lane and --to are two ways to say the same thing; pass one.\n"
              f"  --lane {args.lane}  would mean  --to {resolve_lane(args.lane)}",
@@ -915,6 +992,11 @@ def main(argv=None) -> int:
     dst = (resolve_lane(args.lane) if args.lane
            else Path(args.dst).expanduser().absolute())
 
+    if not args.snapshot and src in lean_seeds():   # either name of the lean seed means the one that can be linked into --to
+        near = Path(seed_near(dst)).resolve()
+        if near != src:
+            out(f"--from {src} is a lean seed on another drive than --to: using {near}")
+            src = near
     if not src.is_dir():
         fail(f"--from is not a directory: {src}", 2)
     if (src / ".deploy_in_progress").exists():   # an interrupted deploy left a mix of two builds: never clone it (scripts/deploy_coherence_gate.py)

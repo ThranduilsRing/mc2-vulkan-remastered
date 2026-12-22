@@ -27,9 +27,46 @@ COOK_CACHE_ROOT = BUILD_DRIVE + "/mc2-cook-cache"
 # 12-17: the 26 GB read-only seed lives on A: (F: is mostly the owner's data and ran under its 30 GB floor). D:/mc2-installs/_lean-seed is a
 # junction to it so tools that still spell the old path (merge_gate CANDIDATE_SEED) keep working. MC2_LEAN_SEED overrides.
 LEAN_SEED_ROOT = (os.environ.get("MC2_LEAN_SEED") or BUILD_DRIVE + "/mc2-seed/_lean-seed").replace("\\", "/").rstrip("/")
-# 12-17: NEW lane installs live next to the seed (make-isolated-deploy hardlinks from it and refuses a cross-volume projection; tools/pc_run.py
-# lane_install_root()). D:/mc2-installs keeps only the merge installs (merge-standing, merge-gate*) and legacy lane installs. MC2_LANE_INSTALL_ROOT overrides.
-LANE_INSTALL_ROOT = (os.environ.get("MC2_LANE_INSTALL_ROOT") or os.path.dirname(LEAN_SEED_ROOT)).replace("\\", "/").rstrip("/")
+# 12-22 (owner 09:21 "you can split across A D and even E (slow HDD)"): NEW lane installs live on D:, which stood idle while every game, build and hash
+# used A:. An install is mostly hardlinks to a seed on its own drive, so D: has a second seed; each deploy into v0.4 refreshes both (seed_parity.py). The
+# merge's installs, LEAN_SEED_ROOT, v0.4 and the slots stay on A:. No game runs from E:.
+LANE_SEED_ROOT = (os.environ.get("MC2_LANE_SEED") or WRITE_DRIVE + "/mc2-seed/_lean-seed").replace("\\", "/").rstrip("/")
+LANE_HOME_FREE_GB = 45   # room for a few new installs (up to 4 GB of private files each) above the 30 GB floor
+
+
+def seed_complete(seed) -> bool:
+    return os.path.isfile(f"{seed}/.deployed_manifest.csv") and os.path.isfile(f"{seed}/.parity-snapshot.json")
+
+
+def lane_home(free_bytes=None) -> str:
+    """The root of new lane installs: beside the lane seed while that seed is complete and its drive has room, else beside the merge's seed (as
+    before 12-22). To send every new install back to A:, rename the lane seed."""
+    if os.environ.get("MC2_LEAN_SEED") or not seed_complete(LANE_SEED_ROOT):
+        return os.path.dirname(LEAN_SEED_ROOT)
+    if free_bytes is None:
+        import shutil  # noqa: PLC0415
+        try:
+            free_bytes = shutil.disk_usage(LANE_SEED_ROOT).free
+        except OSError:
+            return os.path.dirname(LEAN_SEED_ROOT)
+    return os.path.dirname(LANE_SEED_ROOT if free_bytes >= LANE_HOME_FREE_GB * 2**30 else LEAN_SEED_ROOT)
+
+
+def seed_near(install) -> str:
+    """The lean seed that an install at `install` links from: the lanes' for exactly the folder it lies in (D:/mc2-seed), the merge's for every other
+    place. Links do not cross drives, so make-isolated-deploy goes on refusing any other folder on D:."""
+    home, place = (os.path.normcase(os.path.realpath(p)) + os.sep for p in (os.path.dirname(LANE_SEED_ROOT), str(install)))
+    if not os.environ.get("MC2_LEAN_SEED") and place.startswith(home) and place != home and seed_complete(LANE_SEED_ROOT):
+        return LANE_SEED_ROOT
+    return LEAN_SEED_ROOT
+
+
+# 12-17: NEW lane installs live next to a seed (make-isolated-deploy hardlinks from it and refuses a cross-volume projection; tools/pc_run.py
+# lane_install_root()). D:/mc2-installs keeps only the merge installs (merge-gate*) and legacy lane installs. MC2_LANE_INSTALL_ROOT overrides.
+LANE_INSTALL_ROOT = (os.environ.get("MC2_LANE_INSTALL_ROOT") or lane_home()).replace("\\", "/").rstrip("/")
+# Every folder that holds lane installs, old ones too: clean-up, ownership and the deploy's checks look at all of them.
+LANE_INSTALL_ROOTS = ((LANE_INSTALL_ROOT,) if os.environ.get("MC2_LANE_INSTALL_ROOT") or os.environ.get("MC2_LEAN_SEED") else
+                      tuple(dict.fromkeys((LANE_INSTALL_ROOT, os.path.dirname(LANE_SEED_ROOT), os.path.dirname(LEAN_SEED_ROOT)))))
 # The openRouterFree runner (mc2-ops/openrouterfree_runner.py, its own default) owns this folder: queue, done, daily stop. It moves only together with
 # that service, never with SCRATCH_ROOT, or queued jobs would land where nobody reads.
 EMBER_ROOT = (os.environ.get("MC2_EMBER_ROOT") or "D:/mc2-tmp/ember").replace("\\", "/").rstrip("/")  # drive-path: ok that service's folder

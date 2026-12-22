@@ -56,7 +56,8 @@ os.environ["MC2_BOX_PROOFS"] = os.path.join(tempfile.gettempdir(), f"mc2-box-pro
 # Precheck receipts go to a private dir in tests, never to the real A:/Games/mc2-ops/precheck (a mocked git_out once left a forged abc.json there).
 # 12-17: lane installs root (smoke_lib.paths LANE_INSTALL_ROOT, A:) -> a private temp dir: gc/ownership tests never see real installs.
 os.environ["MC2_LANE_INSTALL_ROOT"] = os.path.join(tempfile.gettempdir(), f"mc2-lane-installs-test-{os.getpid()}")
-os.environ["MC2_LANE_END_REAP"] = "0"   # lane_slot/make_wt release never reap real lane installs from a test
+os.environ["MC2_LANE_SEED"] = os.path.join(tempfile.gettempdir(), f"mc2-lane-seed-test-{os.getpid()}", "_lean-seed")   # absent: the lanes' real seed is never seen
+os.environ["MC2_LANE_END_REAP"] = "0"  # lane_slot/make_wt release never reap real lane installs from a test
 os.environ["MC2_PRECHECK_RECEIPTS"] = os.path.join(tempfile.gettempdir(), f"mc2-precheck-receipts-test-{os.getpid()}")
 # A private host lease file per test process: tests that spawn a fake engine contend with each other, never with the lanes
 # (scripts/smoke_lib/host_lease.py raises when a test reaches the real lease without this).

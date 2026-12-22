@@ -45,7 +45,7 @@ def test_refused_hardlink_is_renamed_aside_and_pool_untouched(linked, monkeypatc
 def test_seed_privatization_renames_a_locked_dll_aside(linked, monkeypatch, tmp_path):
     pool, dst, src = linked
     monkeypatch.setenv("MC2_COOK_CACHE", str(tmp_path / "cook-cache"))
-    monkeypatch.setattr(dp, "seed_receipt_rows", dict)
+    monkeypatch.setattr(dp, "seed_receipt_rows", lambda target: {})
     original = os.replace
 
     def replace(a, b):
