@@ -1,5 +1,6 @@
 #include "doctest.h"
 #include "../../code/tick_commit.h"
+#include "../../code/net/runtime.h"
 #include "../../mclib/sim_overlap.h"
 #include <vector>
 
@@ -160,4 +161,26 @@ TEST_CASE("packet retirement retains a light until its world removal and free") 
     REQUIRE(light != nullptr);
     mc2::tick::releaseLight(light, static_cast<WorldLights*>(nullptr), 9);
     CHECK(light == nullptr);
+}
+
+TEST_CASE("MP stop commits interrupted tick before destroying mission and opening menu") {
+    using namespace mc2::tick;
+    bool dead = false, quickStart = true;
+    auto object = std::make_unique<Object>(dead);
+    std::vector<int> order;
+    try {
+        Scope scope;
+        setCollecting(true);
+        REQUIRE(defer(Queue::MoverUi, [&] { CHECK_FALSE(dead); order.push_back(1); }));
+        REQUIRE(defer(Queue::Sound, [&] { CHECK_FALSE(dead); order.push_back(2); }));
+        throw mc2::net::SessionStopped{};
+    } catch (const mc2::net::SessionStopped&) {
+        mc2::net::returnMatchToMenu(quickStart,
+            [&] { CHECK(order == std::vector<int>{1, 2}); object.reset(); order.push_back(3); },
+            [&] { CHECK(dead); CHECK_FALSE(quickStart); order.push_back(4); },
+            [&] { CHECK(dead); order.push_back(5); });
+    }
+    CHECK_FALSE(collecting());
+    commitTickQueues(); // No callback may survive into a new mission or menu.
+    CHECK(order == std::vector<int>{1, 2, 3, 4, 5});
 }

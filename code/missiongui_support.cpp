@@ -704,7 +704,16 @@ int MissionInterfaceManager::showObjectives(bool on)
 
 int MissionInterfaceManager::togglePause()
 {
-	if (mc2::net::active()) return 0;
+    if (mc2::net::active()) {
+        if (mc2::net::missionOrigin() == mc2::net::MissionOrigin::Lobby && !mc2::net::missionOver()) {
+            const auto action = mc2::net::leaveInput().update(userInput->getKeyDown(KEY_ESCAPE),
+                eye && eye->inMovieMode, orderMenu.isOpen());
+            if (action == mc2::net::EscapeAction::SkipMovie) mc2::net::requestMovieSkip();
+            if (action != mc2::net::EscapeAction::None)
+                std::fprintf(stderr, "[MP_LEAVE v1] action=%d\n", static_cast<int>(action));
+        }
+        return 0;
+    }
 	if ( !bPausedWithoutMenu )
 	{
 		bPaused ^= 1;

@@ -605,6 +605,7 @@ struct Session::Impl {
     std::optional<Identity> peerIdentity;
     std::unique_ptr<SimTransfer> transfer;
     bool transferStarted = false, transferReady = false, matchMounted = false, closing = false;
+    CloseReason reason = CloseReason::Lost;
     std::string error;
     bool initialized = false;
     LinkSetup setup;
@@ -620,9 +621,12 @@ struct Session::Impl {
         wake.notify_one();
         if (worker.joinable()) worker.join();
         std::unique_lock lock(mutex);
-        closing = true;
-        teardownDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeouts.teardown);
-        if (peer && peer->state != ENET_PEER_STATE_DISCONNECTED) enet_peer_disconnect_later(peer, 0);
+        if (!closing && error.empty()) {
+            closing = true;
+            teardownDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeouts.teardown);
+            if (peer && peer->state != ENET_PEER_STATE_DISCONNECTED)
+                enet_peer_disconnect_later(peer, static_cast<enet_uint32>(CloseReason::Lost));
+        }
         while (peer && peer->state != ENET_PEER_STATE_DISCONNECTED) {
             service(lock);
             if (peer->state != ENET_PEER_STATE_DISCONNECTED)
@@ -636,7 +640,7 @@ struct Session::Impl {
         error = std::move(message);
         setup.stop(error);
         teardownDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeouts.teardown);
-        if (peer) { enet_peer_disconnect(peer, 1); enet_host_flush(host); }
+        if (peer) { enet_peer_disconnect(peer, static_cast<enet_uint32>(CloseReason::Fault)); enet_host_flush(host); }
     }
     void transmit(std::span<const std::uint8_t> bytes, Wire type = Wire::Application) {
         save::Bytes framed{static_cast<std::uint8_t>(type)};
@@ -788,6 +792,8 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
             if (s.setup.hosting && s.setup.phase == LinkSetup::Phase::Identity && !s.transferStarted) {
                 s.peer = nullptr; continue;
             }
+            s.reason = event.data == static_cast<enet_uint32>(CloseReason::Left) ? CloseReason::Left
+                : event.data == static_cast<enet_uint32>(CloseReason::Fault) ? CloseReason::Fault : CloseReason::Lost;
             s.fail("MP peer disconnected"); break;
         }
     }
@@ -907,6 +913,22 @@ std::uint32_t Session::rtt() const { std::lock_guard lock(impl_->mutex); return 
 std::uint32_t Session::jitter() const { std::lock_guard lock(impl_->mutex); return impl_->peer ? impl_->peer->roundTripTimeVariance : 0; }
 std::uint32_t Session::measuredRtt() const { std::lock_guard lock(impl_->mutex); return impl_->setup.rtt; }
 std::uint32_t Session::measuredJitter() const { std::lock_guard lock(impl_->mutex); return impl_->setup.jitter; }
+void Session::close(CloseReason reason) {
+    std::lock_guard lock(impl_->mutex);
+    if (impl_->closing || !impl_->error.empty()) return;
+    impl_->closing = true;
+    impl_->teardownDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(impl_->timeouts.teardown);
+    if (impl_->peer && impl_->peer->state != ENET_PEER_STATE_DISCONNECTED) {
+        // Preserve queued application data (in particular the last divergent hash).
+        enet_peer_disconnect_later(impl_->peer, static_cast<enet_uint32>(reason));
+        enet_host_flush(impl_->host);
+    }
+    impl_->wake.notify_one();
+}
+CloseReason Session::closeReason() const {
+    std::lock_guard lock(impl_->mutex);
+    return impl_->reason;
+}
 std::string Session::error() const { std::lock_guard lock(impl_->mutex); return impl_->error; }
 bool Session::transportClosed() const {
     std::lock_guard lock(impl_->mutex);

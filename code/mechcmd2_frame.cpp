@@ -31,6 +31,23 @@
 #endif
 
 
+namespace {
+void returnLobbyMatchToMenu() {
+    mc2::net::returnMatchToMenu(justStartMission,
+        [] { mission->destroy(); },
+        [] {
+            for (long i = 0; i < 3; ++i) {
+                DebugGameObject[i] = nullptr;
+                if (DebugWindow[i + 1]) DebugWindow[i + 1]->clear();
+            }
+        },
+        [] {
+            logistics->start(log_SPLASH);
+            logistics->getMissionBegin()->beginSplash();
+        });
+}
+}
+
 void __stdcall UpdateRenderers()
 {
 	ZoneScopedN("UpdateRenderers");
@@ -403,6 +420,8 @@ void __stdcall DoGameLogic()
 			
 			// timerManager->update() moved into Mission's sim ticks: ABL timers are sim time.
 	
+			try {
+            mc2::net::pollClosingSessions();
 			if (logistics)
 			{
 				long result = logistics->update();
@@ -412,7 +431,12 @@ void __stdcall DoGameLogic()
 					|| (GuiRuntime::IsEditorMode() && !mission->isActive())
 #endif
 					) {
-					if (!coopMission.empty()) logistics->getMissionBegin()->end();
+					if (!coopMission.empty()) {
+                        mc2::net::menuStopNotice().reset();
+                        bInvokeOptionsScreenFlag = false;
+                        if (optionsScreenWrapper) optionsScreenWrapper->end();
+                        logistics->getMissionBegin()->end();
+                    }
 					logistics->stop();
 					if (!coopMission.empty()) std::snprintf(missionName, sizeof(missionName), "%s", coopMission.c_str());
 					justStartMission = true;
@@ -482,8 +506,47 @@ void __stdcall DoGameLogic()
 				}
 			}
 
-			if ((true == bInvokeOptionsScreenFlag)
-				|| (userInput->getKeyDown(KEY_O) && userInput->ctrl() && !userInput->alt() && !userInput->shift()))
+            // Poll before MissionInterfaceManager's film/tutorial early returns. The
+            // shared pause entry handles only an Escape edge, never P/Pause/HUD clicks.
+            if (mc2::net::missionOrigin() == mc2::net::MissionOrigin::Lobby && mission->missionInterface) {
+                mission->missionInterface->togglePause();
+#ifdef MC2_IMGUI
+                auto& leave = mc2::net::leaveInput();
+                if (leave.question && GuiRuntime::FrameActive()) {
+                    userInput->dropPointerEvents();
+                    ImGui::SetNextWindowSize(ImVec2(360, 0), ImGuiCond_Always);
+                    ImGui::Begin("Leave match?", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize);
+                    ImGui::TextWrapped("Leave this match? The match keeps running while you decide.");
+                    const bool leaving = ImGui::Button("Leave");
+                    ImGui::SameLine();
+                    if (ImGui::Button("Stay")) leave.question = false;
+                    ImGui::End();
+                    if (leaving) mc2::net::leaveMatch();
+                }
+#endif
+            }
+            const bool optionsKey = userInput->getKeyDown(KEY_O) && userInput->ctrl()
+                && !userInput->alt() && !userInput->shift();
+            const auto options = mc2::net::optionsAction(bInvokeOptionsScreenFlag || optionsKey,
+                optionsScreenWrapper && !optionsScreenWrapper->isDone(), mc2::net::active(), mc2::net::lobbyVisible());
+            const bool blocked = mc2::net::active() || mc2::net::lobbyVisible();
+            if (blocked) {
+                bInvokeOptionsScreenFlag = false;
+                if (optionsScreenWrapper && !optionsScreenWrapper->isDone()) optionsScreenWrapper->end();
+            }
+#ifdef MC2_IMGUI
+            static mc2::net::OptionsNotice optionsNotice;
+            if (optionsKey && !optionsNotice.wasDown && blocked)
+                std::fprintf(stderr, "[MP_OPTIONS v1] refused\n");
+            const auto seconds = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            if (optionsNotice.update(optionsKey, blocked, seconds) && GuiRuntime::FrameActive()) {
+                ImGui::SetNextWindowSize(ImVec2(360, 0), ImGuiCond_Always);
+                ImGui::Begin("Multiplayer options", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+                ImGui::TextWrapped("Options are unavailable during multiplayer.");
+                ImGui::End();
+            }
+#endif
+            if (options.open)
 			{
 				bInvokeOptionsScreenFlag = false;
 				if ((!optionsScreenWrapper) || (optionsScreenWrapper->isDone()))
@@ -499,7 +562,7 @@ void __stdcall DoGameLogic()
 				}
 			}
 			else
-			if (mission && (!optionsScreenWrapper || optionsScreenWrapper->isDone() ) )
+			if (mission && options.runMission)
 			{
 				game_editor::tick();
 				long result = mission->update();
@@ -558,6 +621,14 @@ void __stdcall DoGameLogic()
 	
 				}
 			}
+            } catch (const mc2::net::SessionStopped&) {
+                auto notice = mc2::net::takeStopNotice();
+                if (!notice) throw;
+                notice->unitsBefore = LogisticsData::instance->getInventory().size();
+                returnLobbyMatchToMenu();
+                notice->unitsAfter = LogisticsData::instance->getInventory().size();
+                mc2::net::menuStopNotice() = std::move(notice);
+            }
 			if (optionsScreenWrapper && !optionsScreenWrapper->isDone())
 			{
 				OptionsScreenWrapper::status_type result = optionsScreenWrapper->update();

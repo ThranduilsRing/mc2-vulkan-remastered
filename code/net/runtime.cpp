@@ -31,7 +31,7 @@
 
 namespace mc2::net {
 namespace {
-bool enabled = false, hosting = false;
+bool enabled = false, hosting = false, headless = false;
 std::uint32_t rosterTargetCount = 0;
 // The player's own difficulty and ammo values while the match runs on the host's (restored by endMission).
 struct SavedSettings { long difficulty; bool unlimitedAmmo; };
@@ -83,9 +83,19 @@ void restoreUserDirectory() {
     ownsUserDirectory = false;
 }
 int status = 0;
+std::optional<StopNotice> stopNotice, displayedStopNotice;
+LeaveInput matchLeaveInput;
+std::filesystem::path activeTracePath;
+std::vector<std::unique_ptr<Session>> closingSessions;
+
 std::string endpoint;
 std::filesystem::path executable;
 std::unique_ptr<Session> session;
+void retireSession(CloseReason reason) {
+    if (!session) return;
+    session->close(reason);
+    closingSessions.push_back(std::move(session));
+}
 std::unique_ptr<Session> lobbyTransport;
 LobbyState lobby;
 Identity missionIdentity, lobbyIdentity;
@@ -123,13 +133,22 @@ struct DelayedPacket { std::chrono::steady_clock::time_point due; save::Bytes by
 std::deque<DelayedPacket> delayed;
 void clearMatchData();
 [[noreturn]] void fail(std::string_view reason) {
+    const bool lobbyStop = origin == MissionOrigin::Lobby && !headless;
+    if (lobbyStop) {
+        std::error_code error;
+        const auto path = activeTracePath.empty() ? std::filesystem::path(userFile("session.trace")) : activeTracePath;
+        const auto absolute = std::filesystem::absolute(path, error);
+        stopNotice = StopNotice{std::string(reason), (error ? path : absolute).string(),
+            stopReason(reason, session ? session->closeReason() : CloseReason::Lost)};
+    } else stopNotice.reset();
     std::fprintf(stderr, "Multiplayer stopped: %.*s\n", static_cast<int>(reason.size()), reason.data());
     if (trace) { trace << "STOP " << reason << '\n' << std::flush; }
     std::fflush(nullptr);
     fromLobby = false;
+    retireSession(CloseReason::Fault);
     endMission();
     restoreUserDirectory();
-    status = 3;
+    status = lobbyStop ? 0 : 3;
     throw SessionStopped{};
 }
 save::Digest executableHash() {
@@ -273,7 +292,7 @@ void checkError() {
             for (const auto h : d->remote) trace << std::hex << h << ' ';
             trace << std::dec << '\n' << std::flush;
             std::fprintf(stderr, "Multiplayer desync: tick=%llu trace=%s\n",
-                static_cast<unsigned long long>(d->tick), userFile("session.trace").c_str());
+                static_cast<unsigned long long>(d->tick), activeTracePath.string().c_str());
         }
         fail(gate->error());
     }
@@ -342,32 +361,8 @@ std::string endpointArgument(bool host, std::optional<std::string_view> followin
     if (!host) throw std::runtime_error("--join requires IP:port");
     return allInterfacesEndpoint({});
 }
-void configure(int argc, char** argv) {
-    executable = std::filesystem::absolute(argv[0]);
-    for (int i = 1; i < argc; ++i) {
-        const std::string_view arg = argv[i];
-        if (arg == "--host" || arg == "--join") {
-            if (enabled) throw std::runtime_error("choose --host or --join");
-            enabled = true; hosting = arg == "--host";
-            const bool given = i + 1 < argc && argv[i + 1][0] != '-';
-            endpoint = endpointArgument(hosting, given ? std::optional<std::string_view>(argv[i + 1]) : std::nullopt);
-            if (given) ++i;
-        } else if (arg == "--mp-roster") {
-            if (i + 1 == argc) throw std::runtime_error("missing MP argument value");
-            rosterTargetCount = static_cast<std::uint32_t>(std::clamp(std::atoi(argv[++i]), 0, 16));
-        } else if (arg == "--mp-user-dir") {
-            if (i + 1 == argc) throw std::runtime_error("missing MP argument value");
-            if (!ownsUserDirectory) explicitUserDirectory = true;
-            userDirectory = std::filesystem::absolute(argv[++i]);
-        }
-    }
-    if (!enabled && userDirectory.empty()) return;
-    if (userDirectory.empty()) throw std::runtime_error("MP requires a unique --mp-user-dir");
-    std::filesystem::create_directories(userDirectory);
-    // Immutable startup settings are copied once; all subsequent preference writes are private.
-    for (const auto* name : {"prefs.cfg", "options.cfg", "orgprefs.cfg"})
-        if (std::filesystem::exists(name) && !std::filesystem::exists(userFile(name)))
-            std::filesystem::copy_file(name, userFile(name));
+void readScriptOrders() {
+    scripted.clear(); nextScript = forcedDesyncTick = delayMs = 0;
     if (std::filesystem::exists(userFile("orders.txt"))) {
         std::ifstream file(userFile("orders.txt"));  // path-audit: loose-only (MP proof user dir)
         if (!file) throw std::runtime_error("cannot open MP orders fixture");
@@ -390,6 +385,35 @@ void configure(int argc, char** argv) {
         }
     }
 }
+void configure(int argc, char** argv) {
+    executable = std::filesystem::absolute(argv[0]);
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        if (arg == "--headless") headless = true;
+        if (arg == "--host" || arg == "--join") {
+            if (enabled) throw std::runtime_error("choose --host or --join");
+            enabled = true; hosting = arg == "--host";
+            const bool given = i + 1 < argc && argv[i + 1][0] != '-';
+            endpoint = endpointArgument(hosting, given ? std::optional<std::string_view>(argv[i + 1]) : std::nullopt);
+            if (given) ++i;
+        } else if (arg == "--mp-roster") {
+            if (i + 1 == argc) throw std::runtime_error("missing MP argument value");
+            rosterTargetCount = static_cast<std::uint32_t>(std::clamp(std::atoi(argv[++i]), 0, 16));
+        } else if (arg == "--mp-user-dir") {
+            if (i + 1 == argc) throw std::runtime_error("missing MP argument value");
+            if (!ownsUserDirectory) explicitUserDirectory = true;
+            userDirectory = std::filesystem::absolute(argv[++i]);
+        }
+    }
+    if (!enabled && userDirectory.empty()) return;
+    if (userDirectory.empty()) throw std::runtime_error("MP requires a unique --mp-user-dir");
+    std::filesystem::create_directories(userDirectory);
+    // Immutable startup settings are copied once; all subsequent preference writes are private.
+    for (const auto* name : {"prefs.cfg", "options.cfg", "orgprefs.cfg"})
+        if (std::filesystem::exists(name) && !std::filesystem::exists(userFile(name)))
+            std::filesystem::copy_file(name, userFile(name));
+    readScriptOrders();
+}
 void redirectLogs() {
     if (userDirectory.empty()) return;
     if (!std::freopen(userFile("stdout.log").c_str(), "w", stdout) ||
@@ -401,6 +425,7 @@ MissionOrigin missionOrigin() { return origin; }
 bool& lobbyVisible() { return coopOpen; }
 void endMission() {
     restoreSettings();
+    matchLeaveInput = {};
     // takeLobbyStart precedes destruction of the empty front-end Mission object.
     switch (missionOrigin()) {
     case MissionOrigin::None: return;
@@ -462,6 +487,8 @@ void prepareLobbyDirectory() {
 }
 }
 void openLobby(bool host, std::string_view address, std::string_view mission) {
+    displayedStopNotice.reset();
+    pollClosingSessions();
     closeLobby();
     lobby.hosting = host;
     lobby.mission = mission;
@@ -568,6 +595,50 @@ std::string takeLobbyStart() {
     lobby = {};
     return mission;
 }
+StopReason stopReason(std::string_view reason, CloseReason peer) {
+    if (reason.starts_with("MP_DESYNC")) return StopReason::Desync;
+    if (reason == "MP peer disconnected")
+        return peer == CloseReason::Left ? StopReason::Left
+            : peer == CloseReason::Fault ? StopReason::Fault : StopReason::Lost;
+    if (reason == "MP local leave") return StopReason::Left;
+    if (reason == "protocol version mismatch" || reason.starts_with("simulation code version mismatch")) return StopReason::Versions;
+    return StopReason::Fault;
+}
+const char* stopReasonId(StopReason reason) {
+    switch (reason) {
+    case StopReason::Lost: return "lost";
+    case StopReason::Left: return "left";
+    case StopReason::Desync: return "desync";
+    case StopReason::Versions: return "versions";
+    default: return "fault";
+    }
+}
+std::string stopSentence(const StopNotice& notice) {
+    switch (notice.kind) {
+    case StopReason::Lost: return "The connection was lost.";
+    case StopReason::Left: return notice.reason == "MP local leave" ? "You left the match." : "The other player left.";
+    case StopReason::Desync: return "The two games no longer matched. Details: " + notice.log;
+    case StopReason::Versions: return "The game versions differ.";
+    default: return "The match was stopped by a problem. Details: " + notice.log;
+    }
+}
+std::optional<StopNotice>& menuStopNotice() { return displayedStopNotice; }
+LeaveInput& leaveInput() { return matchLeaveInput; }
+void pollClosingSessions() {
+    std::erase_if(closingSessions, [](const auto& closing) { return closing->transportClosed(); });
+}
+void leaveMatch() {
+    if (origin != MissionOrigin::Lobby || missionOver()) return;
+    stopNotice = StopNotice{"MP local leave", activeTracePath.string(), StopReason::Left};
+    if (trace) trace << "STOP MP local leave\n" << std::flush;
+    std::fprintf(stderr, "Multiplayer stopped: MP local leave\n");
+    retireSession(CloseReason::Left);
+    fromLobby = false;
+    endMission();
+    status = 0;
+    throw SessionStopped{};
+}
+std::optional<StopNotice> takeStopNotice() { return std::exchange(stopNotice, std::nullopt); }
 int exitStatus() { return status; }
 [[noreturn]] void stop(std::string_view reason) { fail(reason); }
 std::expected<sim::OrderReceipt, sim::OrderError> admitAgreedOrder(sim::TacticalOrderQueue& queue,
@@ -580,6 +651,9 @@ std::expected<sim::OrderReceipt, sim::OrderError> admitAgreedOrder(sim::Tactical
 }
 std::uint32_t localSlot() { return hosting ? 0u : 1u; }
 void beginMission(std::string_view mission, std::uint32_t seed) {
+    displayedStopNotice.reset();
+    stopNotice.reset();
+    matchLeaveInput = {};
     if (!enabled) { origin = MissionOrigin::SinglePlayer; missionRunning = true; return; }
     if (missionRunning) fail("MP mission already active");
     missionRunning = true;
@@ -588,8 +662,16 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     // One overall rendezvous cap, including local cold loading and identity work.
     began = lastProgress = std::chrono::steady_clock::now();
     if (session && !fromLobby) fail("MP mission replacement is not supported");
-    trace.open(userFile("session.trace"), std::ios::trunc);
+    // Never overwrite a prior match's evidence or the path in its stop notice.
+    activeTracePath = userFile("session.trace");
+    std::error_code traceError;
+    for (unsigned round = 2; std::filesystem::is_regular_file(activeTracePath, traceError); ++round)
+        activeTracePath = userFile("session." + std::to_string(round) + ".trace");
+    trace.open(activeTracePath, std::ios::trunc);
     if (!trace) fail("cannot open MP trace");
+    std::fprintf(stderr, "[MP_TRACE v1] log=%s\n", activeTracePath.string().c_str());
+    try { readScriptOrders(); }
+    catch (const std::exception& error) { fail(error.what()); }
     Identity identity = fromLobby ? lobbyIdentity : Identity{executableHash(), {}, {}, 0};
     identity.mission = mission;
     identity.seed = seed;
@@ -679,6 +761,8 @@ void bindQueue(sim::TacticalOrderQueue& queue, std::unique_ptr<sim::OrderAdmissi
 }
 std::uint64_t nextTick() { return gate ? gate->completed() + 1 : 1; }
 bool prepareTick(bool due) {
+    // A terminal result is durable; late transport loss cannot replace it.
+    if (terminalWritten) return false;
     if (!session) fail("MP mission session was not initialized");
     for (auto kind : {content::Kind::Texture, content::Kind::Shape, content::Kind::ObjectType,
             content::Kind::WeaponAmmo, content::Kind::MoveType, content::Kind::Sound, content::Kind::MissionData})
@@ -707,6 +791,7 @@ bool prepareTick(bool due) {
         } else {
             if (!gate) {
                 if (!session->connected()) {
+                    if (!session->error().empty()) fail(session->error());
                     const auto snapshot = session->loadSnapshot();
                     trace << "LOADED failure-time snapshot phase-ready=" << snapshot.phaseReady
                         << " localLoaded=" << snapshot.localLoaded << " loadedSent=" << snapshot.loadedSent
@@ -820,6 +905,8 @@ struct RecordedSession final : Session {
     std::vector<save::Bytes> incoming;
     std::string fault;
     explicit RecordedSession(std::vector<save::Bytes>& output) : sent(output) {}
+    CloseReason sentClose = CloseReason::Lost;
+    void close(CloseReason reason) override { sentClose = reason; }
     void send(std::span<const std::uint8_t> bytes) override { sent.emplace_back(bytes.begin(), bytes.end()); }
     std::vector<save::Bytes> pump() override { return std::exchange(incoming, {}); }
     bool ready = true;
@@ -982,7 +1069,9 @@ void testUserDirectoryLifecycle() {
     SUBCASE("lobby file IO is deferred and pending loads cancel or fail cleanly") {
         executable = root / "fixture.exe";
         std::ofstream(executable) << "fixture";
+        displayedStopNotice = StopNotice{"MP peer disconnected", "previous/session.trace", StopReason::Lost};
         openLobby(true, "invalid", "mc2_01");
+        CHECK_FALSE(menuStopNotice());
         CHECK(lobby.error.empty());
         CHECK(lobbyReading);
         CHECK(lobbyReadIndex == 0);
@@ -1051,7 +1140,34 @@ void testUserDirectoryLifecycle() {
         std::filesystem::create_directory(userDirectory / "session.trace");
         CHECK_THROWS_AS(beginMission("mc2_01", 12345), SessionStopped);
         CHECK(missionOrigin() == MissionOrigin::None);
+        auto notice = takeStopNotice();
+        REQUIRE(notice);
+        CHECK(notice->reason == "cannot open MP trace");
+        CHECK(std::filesystem::path(notice->log).parent_path() != original);
+        CHECK(exitStatus() == 0);
         restored();
+    }
+    SUBCASE("stopped trace remains in redirected folder after restoration") {
+        redirect();
+        const auto isolated = userDirectory;
+        std::vector<save::Bytes> sent;
+        lobbyTransport = std::make_unique<RecordedSession>(sent);
+        lobby.started = true; lobby.mission = "mc2_01";
+        REQUIRE(takeLobbyStart() == "mc2_01");
+        beginMission("mc2_01", 12345);
+        sim::TacticalOrderQueue queue;
+        bindQueue(queue, std::make_unique<RuntimeAdmission>(), {}, {});
+        static_cast<RecordedSession*>(session.get())->fault = "MP peer disconnected";
+        CHECK_THROWS_AS(prepareTick(true), SessionStopped);
+        restored();
+        auto notice = takeStopNotice();
+        REQUIRE(notice);
+        CHECK(std::filesystem::path(notice->log).parent_path() == isolated);
+        std::ifstream input(notice->log);
+        std::string row, last;
+        while (std::getline(input, row)) last = row;
+        CHECK(last == "STOP MP peer disconnected");
+        CHECK_FALSE(takeStopNotice());
     }
     SUBCASE("ordinary single player and explicit override") {
         beginMission("mc2_01", 12345); endMission(); restored();
@@ -1120,6 +1236,7 @@ void testMissionLifecycle() {
     unsigned callbacks = 0;
     std::vector<save::Bytes> firstSent, secondSent;
     auto launch = [&](std::vector<save::Bytes>& sent) {
+        displayedStopNotice = StopNotice{"MP peer disconnected", "previous/session.trace", StopReason::Lost};
         lobbyTransport = std::make_unique<RecordedSession>(sent);
         lobby.hosting = lobby.offered = lobby.localReady = lobby.peerReady = lobby.started = true;
         lobby.mission = "mc2_01";
@@ -1129,6 +1246,8 @@ void testMissionLifecycle() {
         endMission(); // Destruction of the empty menu Mission must preserve the pending launch.
         REQUIRE(active());
         REQUIRE_NOTHROW(beginMission("mc2_01", 12345));
+        CHECK_FALSE(menuStopNotice());
+        bindQueue(queue, std::make_unique<RuntimeAdmission>(), {}, {});
         CHECK(trace.is_open()); CHECK(trace.good());
         CHECK(missionOrigin() == MissionOrigin::Lobby);
         CHECK_FALSE(fromLobby);
@@ -1141,7 +1260,10 @@ void testMissionLifecycle() {
         CHECK_FALSE(trace.is_open()); CHECK(missionOrigin() == MissionOrigin::None);
         CHECK(scripted.empty()); CHECK(nextScript == 0); CHECK(delayMs == 0); CHECK(forcedDesyncTick == 0);
     };
+    std::ofstream(userFile("orders.txt")) << "5 0 move 2400 -2000\n";
     launch(firstSent);
+    REQUIRE(scripted.size() == 1);
+    const auto firstTrace = activeTracePath;
     bindQueue(queue, std::make_unique<RuntimeAdmission>(), [&](sim::OrderEnvelope) { ++callbacks; return true; },
         [&](std::uint32_t) -> std::optional<sim::ObjectRef> { ++callbacks; return {}; });
     roster = {{1, 1}}; rosterWatchIds = {77};
@@ -1154,10 +1276,15 @@ void testMissionLifecycle() {
     REQUIRE(missionHandshakePending); REQUIRE(admission); REQUIRE(playerSubmit); REQUIRE(targetLookup);
     REQUIRE_FALSE(delayed.empty()); REQUIRE_FALSE(lobbyPending.empty());
     endMission(); clean();
+    displayedStopNotice = StopNotice{"MP peer disconnected", "previous/session.trace", StopReason::Lost};
     beginMission("mc2_01", 12345);
+    CHECK_FALSE(menuStopNotice());
     CHECK(missionOrigin() == MissionOrigin::SinglePlayer); CHECK_FALSE(active());
     endMission(); clean();
     launch(secondSent);
+    CHECK(scripted.size() == 1); // reread the fixture after endMission cleared it
+    CHECK(activeTracePath != firstTrace);
+    CHECK(std::filesystem::exists(firstTrace));
     auto* recording = static_cast<RecordedSession*>(session.get());
     recording->incoming.push_back(hello(missionIdentity));
     bindQueue(queue, std::make_unique<RuntimeAdmission>(), {}, {});
@@ -1166,14 +1293,58 @@ void testMissionLifecycle() {
     for (const auto& packet : secondSent) CHECK(packet != stale);
     CHECK(callbacks == 0);
     CHECK_FALSE(missionHandshakePending);
+    recording->fault = "MP peer disconnected";
+    CHECK_THROWS_AS(prepareTick(true), SessionStopped);
+    CHECK(exitStatus() == 0); // Base keeps fatal status 3 for a lobby stop.
+    CHECK(recording->sentClose == CloseReason::Fault);
+    auto notice = takeStopNotice();
+    REQUIRE(notice);
+    CHECK(notice->reason == "MP peer disconnected");
+    CHECK(notice->kind == StopReason::Lost);
+    CHECK(std::filesystem::path(notice->log) == activeTracePath);
+    CHECK_FALSE(takeStopNotice());
+    clean();
+    // A fault and hello/input in one pump must retain the real fault, not LOADED-barrier noise.
+    launch(secondSent);
+    recording = static_cast<RecordedSession*>(session.get());
+    recording->fault = "MP peer disconnected";
+    recording->incoming = {hello(missionIdentity), save::Bytes{1, 0, 0, 0}};
+    CHECK_THROWS_AS(prepareTick(true), SessionStopped);
+    notice = takeStopNotice(); REQUIRE(notice);
+    CHECK(notice->reason == "MP peer disconnected");
+    clean();
+    launch(secondSent);
+    recording = static_cast<RecordedSession*>(session.get());
+    lastHashTick = 2; missionEnded(true);
+    recording->fault = "MP peer disconnected";
+    CHECK_NOTHROW(prepareTick(true));
+    CHECK(missionOver()); CHECK_FALSE(takeStopNotice());
     endMission(); clean();
+    launch(secondSent);
+    auto* leaving = static_cast<RecordedSession*>(session.get());
+    CHECK_THROWS_AS(leaveMatch(), SessionStopped);
+    CHECK(leaving->sentClose == CloseReason::Left);
+    notice = takeStopNotice(); REQUIRE(notice);
+    CHECK(notice->kind == StopReason::Left); CHECK(exitStatus() == 0);
+    clean();
     // Command-line missions use the same complete cleanup without a lobby launch.
     origin = MissionOrigin::CommandLine;
     enabled = true;
     session = std::make_unique<RecordedSession>(secondSent);
     CHECK(missionOrigin() == MissionOrigin::CommandLine);
     CHECK_FALSE(missionRunning); // The durable origin, not this flag, selects teardown.
-    endMission(); clean();
+    CHECK_THROWS_AS(stop("command-line fault"), SessionStopped);
+    CHECK(exitStatus() == 3); CHECK_FALSE(takeStopNotice());
+    clean();
+    CHECK_THROWS_AS(stop("pre-beginMission fault"), SessionStopped);
+    CHECK(exitStatus() == 3); CHECK_FALSE(takeStopNotice());
+    launch(secondSent);
+    headless = true;
+    CHECK_THROWS_AS(stop("headless fault"), SessionStopped);
+    CHECK(exitStatus() == 3); CHECK_FALSE(takeStopNotice());
+    headless = false;
+    status = 0;
+    pollClosingSessions();
 }
 TEST_CASE("NetRuntime/match settings: the host's values run the match, the player's own come back, an options write cannot change them") {
     auto& prefs = mc2::options::runtimePreferences();

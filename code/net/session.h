@@ -121,6 +121,8 @@ constexpr const char* progressTimeout(bool connected, std::uint64_t ageMs) {
         ? (connected ? "MP peer stalled (120 seconds without an agreed tick)" : "MP loading timeout (600 seconds)") : nullptr;
 }
 
+// ENet disconnect data; 8 and above are reserved for version negotiation.
+enum class CloseReason : std::uint32_t { Lost = 0, Fault = 1, Left = 2 };
 // Separate from the retail MultiPlayer object: no client/server sim forks.
 class Session {
 public:
@@ -161,6 +163,9 @@ public:
     std::uint32_t measuredJitter() const;
     virtual std::string error() const;
     bool transportClosed() const;
+    // Starts reliable teardown on the existing worker; never waits on the main thread.
+    virtual void close(CloseReason reason);
+    virtual CloseReason closeReason() const;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

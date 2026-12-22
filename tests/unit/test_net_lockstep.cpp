@@ -324,3 +324,21 @@ TEST_CASE("net hello: the host's difficulty and ammo travel; other values join, 
     }
     CHECK(net::validMatchSettings(3, 1)); CHECK_FALSE(net::validMatchSettings(4, 0));
 }
+
+TEST_CASE("net desync never releases another agreed tick after the stopped step") {
+    net::Lockstep host(0), client(1);
+    deliver(host, client); deliver(client, host);
+    host.seal(); client.seal(); deliver(host, client); deliver(client, host);
+    REQUIRE(host.ready()); REQUIRE(client.ready());
+    host.beginTick(); client.beginTick();
+    host.finishTick({1, 2, 3, 4, 5}); client.finishTick({9, 2, 3, 4, 5});
+    deliver(host, client); deliver(client, host);
+    CHECK(host.error().starts_with("MP_DESYNC"));
+    CHECK(client.error().starts_with("MP_DESYNC"));
+    host.stop("MP peer disconnected"); client.stop("MP peer disconnected");
+    host.seal(); client.seal(); deliver(host, client); deliver(client, host);
+    CHECK_FALSE(host.ready()); CHECK_FALSE(client.ready());
+    CHECK(host.error().starts_with("MP_DESYNC"));
+    CHECK(client.error().starts_with("MP_DESYNC"));
+    CHECK(host.completed() == 1); CHECK(client.completed() == 1);
+}

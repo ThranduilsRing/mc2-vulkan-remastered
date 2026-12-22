@@ -191,6 +191,31 @@ TEST_CASE("net transport silence expires independently of live slow mission prog
         REQUIRE(until([&] { return !host.transportClosed(); }, [] {}));
         REQUIRE(until([&] { return host.transportClosed(); }, [] {}, 1000));
         CHECK(host.error().empty()); // An unfinished join leaves the listener available.
+        CHECK(host.closeReason() == net::CloseReason::Lost);
+    }
+    SUBCASE("silent peer after accepted identity") {
+        net::Session host({50, 200, 80});
+        const net::Identity identity{{}, {}, "mc2_01", 7};
+        host.open(true, loopbackEndpoint(23511), identity);
+        RawPeer remote(testPort(23511));
+        REQUIRE(remote.peer);
+        REQUIRE(until([&] { return host.peerIdentity().has_value(); }, [&] {
+            ENetEvent event{};
+            while (enet_host_service(remote.host, &event, 0) > 0) {
+                if (event.type == ENET_EVENT_TYPE_CONNECT) {
+                    auto packet = net::hello(identity);
+                    packet.insert(packet.begin(), 1); // Wire::Hello on the existing transport.
+                    remote.send(packet);
+                }
+                if (event.type == ENET_EVENT_TYPE_RECEIVE) enet_packet_destroy(event.packet);
+            }
+        }));
+        // Stop pumping without sending a disconnect: exercise the timeout event,
+        // not a clean destructor or an unfinished join's listener reset.
+        REQUIRE(until([&] { return !host.error().empty(); }, [] {}, 1000));
+        CHECK(host.error() == "MP peer disconnected");
+        CHECK(host.closeReason() == net::CloseReason::Lost);
+        CHECK(net::stopReason(host.error(), host.closeReason()) == net::StopReason::Lost);
     }
     SUBCASE("live workers with stalled mission threads") {
         net::Session host({50, 200, 80}), client({50, 200, 80});
@@ -1185,4 +1210,123 @@ TEST_CASE("net cached simulation files are re-verified when they are read back")
         out.seekp(100); out.put(static_cast<char>(8));   // same size, one byte changed after verification
     }
     CHECK_THROWS(client.readFiles());
+}
+
+TEST_CASE("net Leave fault and transport loss have distinct reasons with compatible error text") {
+    for (const auto reason : {net::CloseReason::Left, net::CloseReason::Fault, net::CloseReason::Lost}) {
+        net::Session host({50, 200, 80});
+        auto client = std::make_unique<net::Session>(net::Session::Timeouts{50, 200, 80});
+        const auto endpoint = loopbackEndpoint(23501 + static_cast<unsigned>(reason));
+        const net::Identity identity{{}, {}, "mc2_01", 7};
+        host.open(true, endpoint, identity);
+        client->open(false, endpoint, identity);
+        REQUIRE(until([&] { return host.connected() && client->connected(); }, [&] { host.pump(); client->pump(); }));
+        const auto began = std::chrono::steady_clock::now();
+        if (reason == net::CloseReason::Fault) client->send({}); // own protocol fault sends 1
+        else if (reason == net::CloseReason::Left) client->close(reason);
+        else client.reset(); // default/timeout code 0
+        REQUIRE(until([&] { return !host.error().empty(); }, [] {}, 1500));
+        CHECK(host.error() == "MP peer disconnected");
+        CHECK(host.closeReason() == reason);
+        CHECK(net::stopReason(host.error(), host.closeReason()) ==
+            (reason == net::CloseReason::Left ? net::StopReason::Left :
+             reason == net::CloseReason::Fault ? net::StopReason::Fault : net::StopReason::Lost));
+        CHECK(std::chrono::steady_clock::now() - began < std::chrono::seconds(2));
+    }
+}
+TEST_CASE("net reason sentences cover transport desync versions and all other faults") {
+    struct Row { const char* text; net::StopReason kind; };
+    for (const auto& row : {
+            Row{"MP_DESYNC tick=600", net::StopReason::Desync},
+            Row{"MP peer disconnected", net::StopReason::Lost},
+            Row{"MP local leave", net::StopReason::Left},
+            Row{"protocol version mismatch", net::StopReason::Versions},
+            Row{"simulation code version mismatch; install a compatible simulation build", net::StopReason::Versions},
+            Row{"MP content load errors; see [CONTENT] filenames in the log", net::StopReason::Fault},
+            Row{"MP peer stalled (120 seconds without an agreed tick)", net::StopReason::Fault},
+            Row{"MP loading timeout (600 seconds)", net::StopReason::Fault},
+            Row{"MP input before LOADED barrier", net::StopReason::Fault},
+            Row{"MP invalid message type for session phase", net::StopReason::Fault},
+            Row{"cannot open MP trace", net::StopReason::Fault},
+            Row{"unrecognized future error", net::StopReason::Fault}}) {
+        const auto kind = net::stopReason(row.text);
+        CHECK(kind == row.kind);
+        const auto sentence = net::stopSentence({row.text, "C:/long path/session.trace", kind});
+        CHECK_FALSE(sentence.empty());
+        if (kind == net::StopReason::Fault || kind == net::StopReason::Desync)
+            CHECK(sentence.ends_with("Details: C:/long path/session.trace"));
+        if (kind == net::StopReason::Desync) CHECK(sentence.starts_with("The two games no longer matched."));
+    }
+    // Remaining literal runtime stop sites, plus dynamic read/protocol errors,
+    // deliberately share the general sentence rather than claiming peer loss.
+    for (const auto* fault : {"MP host settings were not received", "MP match settings out of range",
+            "cannot hash MP executable", "cannot read appearance definition: data/tgl/test.ini",
+            "cannot open simulation data: data/missions/test.fit", "cannot read simulation data: test",
+            "simulation data exceeds transfer limit", "simulation manifest is empty",
+            "script group lookup unavailable", "script group is empty",
+            "script group order could not enter mission order path", "script mover index out of range",
+            "ownership rejection fixture failed", "script commands an unowned mover",
+            "script target lookup unavailable", "script attack target unavailable",
+            "script order could not enter mission order path", "MP mission already active",
+            "MP mission replacement is not supported", "simulation data sync timeout (600 seconds)",
+            "MP roster identity mismatch", "MP mission session was not initialized",
+            "MP order queue was not bound", "MP order queue tick mismatch",
+            "cannot register MP order source", "MP state hash tick mismatch"}) {
+        CHECK(net::stopReason(fault) == net::StopReason::Fault);
+        CHECK(net::stopSentence({fault, "trace", net::stopReason(fault)}) ==
+            "The match was stopped by a problem. Details: trace");
+    }
+    CHECK(net::stopSentence({"MP peer disconnected", "", net::StopReason::Left}) == "The other player left.");
+    CHECK(net::stopSentence({"", "", net::StopReason::Lost}) == "The connection was lost.");
+    CHECK(net::stopSentence({"", "", net::StopReason::Versions}) == "The game versions differ.");
+}
+TEST_CASE("MP options input never withholds a tick in a match or lobby") {
+    for (bool requested : {false, true}) for (bool open : {false, true})
+        for (bool match : {false, true}) for (bool lobby : {false, true}) {
+            const auto action = net::optionsAction(requested, open, match, lobby);
+            CHECK(action.open == (requested && !match && !lobby));
+            CHECK(action.runMission == ((match || lobby) || (!requested && !open)));
+        }
+    net::OptionsNotice notice;
+    CHECK(notice.update(true, true, 10));
+    CHECK(notice.update(false, true, 11)); // a tap remains readable
+    CHECK_FALSE(notice.update(false, true, 14));
+    CHECK(notice.update(true, true, 15));
+    CHECK_FALSE(notice.update(true, true, 19)); // held key does not renew it
+    CHECK_FALSE(notice.update(false, false, 19));
+}
+TEST_CASE("MP Escape edge preserves film skip order menu and Stay without pausing") {
+    for (bool movie : {false, true}) for (bool asked : {false, true})
+        for (bool menu : {false, true}) for (bool question : {false, true}) {
+            net::LeaveInput input;
+            input.skipAsked = asked; input.question = question;
+            const auto expected = menu ? net::EscapeAction::None : question ? net::EscapeAction::Stay
+                : movie && !asked ? net::EscapeAction::SkipMovie : net::EscapeAction::AskLeave;
+            CHECK(input.update(true, movie, menu) == expected);
+            CHECK(input.update(true, movie, menu) == net::EscapeAction::None);
+        }
+    net::LeaveInput input;
+    CHECK(input.update(true, true, false) == net::EscapeAction::SkipMovie);
+    input.update(false, true, false);
+    CHECK(input.update(true, true, false) == net::EscapeAction::AskLeave);
+    input.question = false; // Stay button; held Escape must not open it again
+    CHECK(input.update(true, true, false) == net::EscapeAction::None);
+    CHECK(input.update(false, false, false) == net::EscapeAction::None); // P, Pause and HUD: no Esc edge
+}
+
+TEST_CASE("net Leave never waits for a suspended peer on the caller thread") {
+    net::Session host({50, 200, 80});
+    host.open(true, loopbackEndpoint(23510), {{}, {}, "mc2_01", 7});
+    RawPeer remote(testPort(23510));
+    bool hello = false;
+    REQUIRE(until([&] { return hello; }, [&] {
+        ENetEvent event{};
+        while (enet_host_service(remote.host, &event, 0) > 0) {
+            if (event.type == ENET_EVENT_TYPE_RECEIVE) { hello = true; enet_packet_destroy(event.packet); }
+        }
+    }));
+    const auto began = std::chrono::steady_clock::now();
+    host.close(net::CloseReason::Left); // remote no longer pumps: worker owns the deadline
+    CHECK(std::chrono::steady_clock::now() - began < std::chrono::milliseconds(50));
+    CHECK(until([&] { return host.transportClosed(); }, [] {}, 500));
 }
