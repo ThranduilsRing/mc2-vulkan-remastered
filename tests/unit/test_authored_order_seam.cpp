@@ -1515,3 +1515,69 @@ TEST_CASE("ABLGuard/stock fatals return and profile warriors retry before quaran
     CHECK(module.getStaticInteger(calls) == 5); // Three repeated profile errors, then disabled.
     ABLi_noteProfileSource("retry.abl", false);
 }
+
+TEST_CASE("CommandReplay/waypoints done starts the applied player queue") {
+    SeamWorldResources resources;
+    RouteActors actors;
+    auto& pilot = actors.pilot;
+    auto& actor = actors.mech;
+    auto* previousMission = mission;
+    mission = nullptr; // Exercise the applied handler, without submitting another intent.
+    struct RestoreMission {
+        Mission* previous;
+        ~RestoreMission() { mission = previous; }
+    } restore{previousMission};
+    ::TacticalOrder current;
+    current.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_MOVETO_POINT);
+    current.moveParams.wayPath.numPoints = 1;
+    current.setWayPoint(0, glm::vec3(10, 20, 0));
+    pilot.setPlayerTacOrder(current);
+    pilot.setExecutingQueue(false);
+    bool empty = false;
+    bool running = false;
+    SUBCASE("two moves interrupt the current leg") {}
+    SUBCASE("already running leaves both queued moves alone") { running = true; }
+    SUBCASE("empty queue preserves current order and stopped flag") { empty = true; }
+    if (!empty) {
+        for (int i = 0; i < 2; ++i) {
+            ::TacticalOrder move;
+            move.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_MOVETO_POINT);
+            move.moveParams.wayPath.numPoints = 1;
+            move.moveParams.wayPath.mode[0] = 3; // No appearance resources in the seam.
+            move.setWayPoint(0, glm::vec3(100 * (i + 1), 200, 123));
+            move.pack(nullptr, nullptr);
+            REQUIRE(pilot.addQueuedTacOrder(move) == 0);
+        }
+    }
+    pilot.setExecutingQueue(running);
+    ::TacticalOrder done;
+    done.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_WAYPOINTS_DONE);
+    REQUIRE(actor.handleTacticalOrder(done) == NO_ERR);
+    CHECK(pilot.getTacOrder(ORDERSTATE_PLAYER)->code == TACTICAL_ORDER_MOVETO_POINT);
+    CHECK(pilot.getTacOrder(ORDERSTATE_PLAYER)->getWayPoint(0).x == (empty || running ? 10 : 100));
+    CHECK(pilot.getNumTacOrdersQueued() == (empty ? 0 : running ? 2 : 1));
+    CHECK(pilot.getExecutingTacOrderQueue() == !empty);
+    if (!empty) {
+        ::TacticalOrder next;
+        REQUIRE(pilot.peekQueuedTacOrder(0, &next) == 0);
+        CHECK(next.getWayPoint(0).x == (running ? 100 : 200));
+    }
+}
+
+TEST_CASE("CommandReplay/queued height is fixed before drawing") {
+    SeamWorldResources resources;
+    RouteActors actors;
+    actors.pilot.setExecutingQueue(false);
+    ::TacticalOrder move;
+    move.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_JUMPTO_POINT);
+    move.moveParams.wayPath.numPoints = 1;
+    move.moveParams.wayPath.mode[0] = 3;
+    move.setWayPoint(0, glm::vec3(100, 200, 123));
+    move.pack(nullptr, nullptr);
+    REQUIRE(actors.pilot.addQueuedTacOrder(move) == 0);
+    ::TacticalOrder before, after;
+    REQUIRE(actors.pilot.peekQueuedTacOrder(0, &before) == 0);
+    actors.pilot.updateDrawWaypointPath();
+    REQUIRE(actors.pilot.peekQueuedTacOrder(0, &after) == 0);
+    CHECK(before.getWayPoint(0).z == after.getWayPoint(0).z);
+}
