@@ -42,7 +42,10 @@ def convert(mc1_text: str, template_text: str, mc1_profile: str) -> str:
         if s.startswith("[") and s.endswith("]"):
             block = s[1:-1]
         m = _LINE.match(line)
-        if m and (block, m.group(2)) in src:
+        if m and block == "General" and m.group(2) == "DescIndex":
+            # the template's string id 42032 is "REGULAR" and wins over the Name (warrior.cpp reads it first)
+            line = f"{m.group(1)}{m.group(2)}{m.group(3)}-1"
+        elif m and (block, m.group(2)) in src:
             line = f"{m.group(1)}{m.group(2)}{m.group(3)}{src[(block, m.group(2))]}"
         lines.append(line)
     head = f"// converted from MC1 data/missions/warriors/{mc1_profile.lower()}.fit (tools/mc1_convert/pilots.py)"
