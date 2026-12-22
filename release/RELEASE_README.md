@@ -34,6 +34,9 @@ Verify every download against `SHA256SUMS.txt` (`Get-FileHash .\mc2-*.zip -Algor
 PowerShell). Extract all of them, base game first, into one NEW, EMPTY folder; merge folders and allow
 replacement when prompted. Never extract over an older install (0.1, a test build or a mod folder).
 
+Install both campaign archives or neither; the second archive alone can list
+campaigns whose required content is absent.
+
 The game-data parts contain stock assets under the accompanying Microsoft
 license terms (see EULA.txt), including non-commercial restrictions.
 
@@ -92,36 +95,34 @@ open any campaign mission. Treat as preview: save support and asset-import polis
 - **Some static props pop in and out** — edge-case in the GPU visibility cull
   for small props near tile boundaries.
 - **Widescreen**: the 3D scene renders at the window's native aspect ratio
-  (set `MC2_CAMERA_ASPECT_NATIVE=0` for the old stretched 4:3 look). Remaining
-  widescreen reports are tracked in issue #45.
+  (set `MC2_CAMERA_ASPECT_NATIVE=0` for the old stretched 4:3 look).
 - Imported-campaign cosmetic edge cases (deploy-screen skill/rank icon
   scale on some campaigns, `<missing-string>` labels on a few MC2X
   campaigns).
 
 ### Tracked GitHub issues
 
-Status of long-running issues (rows fixed during the v0.4→v0.5 cycle have
-been dropped; see the release notes of each release for the fixed list):
+Reports open on GitHub on 2026-12-22; the [issue list](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues) has the current state.
 
 | # | Title | Status |
 |---|-------|--------|
-| [#8](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/8) | `data/missions/PurBonus*` files appear to be missing | Open |
-| [#9](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/9) | Called shot seems to not work | Open |
-| [#10](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/10) | Enemies missing scripted moves | Open — brain-stall diagnostics added (`MC2_BRAIN_FREEZE_TRACE`) |
-| [#17](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/17) | Mechs sometimes seem reluctant to fire weapons | Open — fire-decision diagnostics added (`MC2_FIRE_DECISION_TRACE`) |
-| [#24](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/24) | Paint scheme picker has red and blue channels swapped, and lacks 3D preview | Open |
-| [#34](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/34) | Near clipping plane | Open |
-| [#35](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/35) | Edge of the map transparency | Open |
-| [#37](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/37) | Expanded terrain | Open (feature request) |
-| [#42](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/42) | Salvaged mechs don't recover after mission | Open |
-| [#43](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/43) | Blocky graphic artifacts on AAR screen | Open |
-| [#45](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/45) | Distorted rendering on widescreen/ultrawide monitors | Open |
-| [#49](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/49) | Windowed mode trapped in 800x600 | Open |
+| [#60](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/60) | Mad Cats and Vulture mechs are not taken into missions | Open |
+| [#59](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/59) | Missing mech preview on team weight limit selection screen | Open |
+| [#58](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/58) | Removing and re-adding Jump Jets causes an instant crash | Open |
+| [#57](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/57) | Attempting to equip ECM Suite or Clan Sensors instantly crashes MC2 | Open |
+| [#56](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/56) | Autocannons appear to have wrong grid size | Open |
+| [#55](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/55) | Title: Recurring MechLab access violation when modifying BattleMechs – build dc3f1f195278 | Open |
 | [#53](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/53) | Missing graphical elements | Open |
+| [#51](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/51) | I'm making a MacOS Port from your baseline! | Open |
+| [#37](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/37) | Expanded Terrain | Open |
+| [#32](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/32) | Data Files: Patches Applied? | Open |
+| [#17](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/17) | 'Mechs sometimes seem reluctant to fire weapons | Open |
+| [#10](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/10) | Enemies missing scripted moves | Open |
 
 ## Troubleshooting
 
-**Black screen / immediate crash:** update your graphics driver and inspect
+**Black screen / immediate crash:** update your graphics driver. To create a log, open Command Prompt
+in the game folder, run `set MC2_LOG=1`, then `mc2.exe >stderr.log 2>&1`. Inspect
 `stderr.log` for `[VK_PROFILE]` and `[RENDER_BACKEND] FATAL`. All required Vulkan
 features must be available; there is no OpenGL fallback. Check that the required
 base-game zips and `shaders/vulkan/*.spv` were extracted into the install folder.

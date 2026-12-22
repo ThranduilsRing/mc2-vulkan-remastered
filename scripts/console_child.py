@@ -86,7 +86,7 @@ def _scratch_paths():
 def scratch_env(env=None) -> dict:
     """Child env whose TEMP/TMP/TMPDIR never point at C: (owner rule: nothing of ours on C:).
 
-    WHY: a lane/dispatch/service parent often carries %TEMP% = C:\\Users\\Joe\\AppData\\Local\\Temp; every cl/link/pytest/codex/node child then
+    WHY: a lane/dispatch/service parent often carries %TEMP% under the user profile; every cl/link/pytest/codex/node child then
     writes its scratch there (C: swung 39 -> 28 GB in 30 min, 2026-12-16). Redirect any C:-rooted (or unset) value to MC2_TMP (default
     smoke_lib/paths.py SCRATCH_ROOT); so does a value that IS an old scratch root (a long-lived parent started before the move). Other values
     off C: are kept. MC2_KEEP_TEMP=1 opts out; an unmakeable scratch dir leaves the env untouched.

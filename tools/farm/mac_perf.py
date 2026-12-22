@@ -36,7 +36,7 @@ OPS = Path(os.environ.get("MC2_OPS", "A:/Games/mc2-ops"))
 CSV = OPS / "state" / "mac-perf.csv"
 NOISE = OPS / "state" / "mac-perf-noise.json"
 W135 = OPS / "W135-queue.txt"
-HOST = "josephmathews@100.76.30.29"
+HOST = os.environ.get("MC2_FARM_MAC", "")
 def _key():
     cands = [os.environ.get("MC2_FARM_KEY"), *(str(Path(h) / ".ssh" / "mc2farm_ed25519") for h in (os.environ.get("HOME"), str(Path.home())) if h)]
     return next((c for c in cands if c and Path(c).is_file()), cands[1] if len(cands) > 1 else "mc2farm_ed25519")
@@ -435,6 +435,8 @@ def main(argv=None):
         if name == "main":
             p.add_argument("--force", action="store_true")
     a = ap.parse_args(argv)
+    if not HOST:
+        ap.error("Set MC2_FARM_MAC to the SSH user@host for the Mac")
     return a.fn(a)
 
 
