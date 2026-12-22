@@ -13,8 +13,8 @@
 
 static const float  AT_GAP    = 760.0;    // mean distance between two swells (wu); the crests sit unevenly in it
 static const float  AT_SPEED  = 62.0;     // wu/s: a deep-water wave of that length
-static const float  AT_FRONT  = 58.0, AT_BACK = 165.0;    // half widths (wu): steep face ahead of the crest, long back behind it
-static const float  AT_HEIGHT = 15.0;     // crest height (wu) at strength 1
+static const float  AT_FRONT  = 74.0, AT_BACK = 170.0;    // widths (wu): steep face ahead of the crest, long back behind it
+static const float  AT_HEIGHT = 30.0;    // crest height (wu) at strength 1
 static const float  AT_REEF   = 0.57;     // enclosure at the reef line
 
 // Noise on axes turned by 37 degrees: hides the square cells of gs_noise2 when two octaves are summed.
@@ -33,10 +33,11 @@ AtollPlace atPlace(float2 wp, float3 enclosed, float open) {
     float e = enclosed.z + 0.055 * (gs_noise2(wp / 900.0 + 2.7) - 0.5) - AT_REEF;
     float inner = smoothstep(0.03, 0.13, e);              // well inside the ring: no reef, no pass, and the gradient there means nothing
     float off = e / max(lerp(length(enclosed.xy), 1.0e-4, inner), 1.0e-4);     // wu from the reef line, + inside
-    off += 130.0 * (atNoise(wp / 210.0 + 11.3) - 0.5) + 50.0 * (gs_noise2(wp / 67.0 + 4.1) - 0.5);
-    float pass = max(smoothstep(0.30, 0.42, gs_noise2(wp / 700.0 + 31.0)), inner);
+    off += 170.0 * (atNoise(wp / 260.0 + 11.3) - 0.5) + 60.0 * (gs_noise2(wp / 73.0 + 4.1) - 0.5);
+    // Passes are channels that run with the swell, so they open to the sea and never close into a round hole.
+    float pass = max(smoothstep(0.22, 0.38, gs_noise2(float2(dot(wp, float2(-AT_DIR.y, AT_DIR.x)) / 420.0 + 31.0, dot(wp, AT_DIR) / 2600.0 + 7.0))), inner);
     float in_ = off - 430.0 * (1.0 - pass);
-    a.lagoon = smoothstep(-190.0, 110.0, in_);
+    a.lagoon = smoothstep(-lerp(110.0, 380.0, gs_noise2(wp / 520.0 + 19.0)), 110.0, in_);   // a steep wall here, a long slope there
     a.reef = smoothstep(-70.0, 30.0, in_) * (1.0 - smoothstep(90.0, 230.0, in_)) * pass;
     a.surf = smoothstep(-110.0, -20.0, in_) * (1.0 - smoothstep(30.0, 170.0, in_)) * pass;
     a.apron = smoothstep(90.0, 230.0, in_) * (1.0 - smoothstep(380.0, 1150.0, in_));
@@ -64,12 +65,13 @@ AtollSwell atSwell(float2 wp, float time, float strength, float rise, float foot
     for (int i = 0; i < 2; ++i) {                          // the crest of this gap, and the one ahead whose back reaches in here
         float n = cell + float(i);
         float at = n + 0.5 + 0.56 * (gs_hash(float2(n, 11.0)) - 0.5);
-        float d = (x - at) * AT_GAP;                       // > 0: the crest has still to come
+        float d = (x - at) * AT_GAP + 120.0 * (gs_noise2(float2(across / 700.0 + 3.1 * n, 1.7 * n)) - 0.5);   // > 0: the crest has still to come; each one is bent its own way
         float size = lerp(0.16, 1.0, smoothstep(0.62 - 0.32 * strength, 0.95 - 0.32 * strength, gs_hash(float2(n, 23.0))));
-        size *= smoothstep(0.22, 0.62, gs_noise2(float2(across / 1500.0 + 7.3 * n, 3.7 * n)));
-        float w = (d > 0.0 ? AT_FRONT : AT_BACK) * shoal;
-        float h = size * exp(-(d * d) / (w * w));
-        r.slope += AT_DIR * (-2.0 * d / (w * w) * h);
+        size *= smoothstep(0.26, 0.60, gs_noise2(float2(across / 980.0 + 7.3 * n, 3.7 * n)));
+        // A sharp crest with a dark face ahead and a lighter back, flat in between, as steep swell has.
+        float w = (d > 0.0 ? AT_FRONT : AT_BACK) * shoal, q = sqrt(d * d / (w * w) + 0.05);
+        float h = size * exp(-1.5 * q) * (1.0 - smoothstep(60.0, 105.0, d));
+        r.slope += AT_DIR * (-1.5 * d / (w * w * q) * h);
         r.crest += h;
         if (d <= 0.0 && -d / AT_SPEED < r.since) { r.since = -d / AT_SPEED; r.power = size; r.n = n; }
     }
@@ -82,15 +84,18 @@ AtollSwell atSwell(float2 wp, float time, float strength, float rise, float foot
 // Foam cover (0..1) of a swell that breaks on the reef: short pieces of the crest line, moving with it, gone a few seconds later.
 float2 atBreak(float2 wp, float time, AtollSwell s, float weight) {
     if (weight <= 0.02) return float2(0.0);
-    // Between two swells small waves keep the reef edge awake: a few thin moving patches.
-    float2 q = wp / 95.0 - AT_DIR * (0.16 * time);
-    float small = 0.55 * weight * smoothstep(0.60, 0.82, 0.6 * gs_noise2(q) + 0.4 * gs_noise2(wp / 260.0 + float2(0.05, -0.04) * time + 3.7));
-    float piece = smoothstep(0.36, 0.58, gs_noise2(wp / 150.0 + s.n * float2(5.3, 23.7)));
-    float ragged = 0.55 * gs_noise2(wp / 31.0 + s.n * 3.1);
-    float t = max(s.since - ragged, 0.0) + (s.since < ragged ? 0.9 * (ragged - s.since) : 0.0);
-    float b = weight * piece * saturate(1.6 * s.power);
-    float fresh = b * exp(-1.3 * t);
-    return float2(max(small, max(fresh, 0.8 * b * exp(-0.20 * t))), fresh);
+    float across = dot(wp, float2(-AT_DIR.y, AT_DIR.x)), along = dot(wp, AT_DIR);
+    float ragged = 0.42 * gs_noise2(wp / 34.0 + s.n * 3.1) + 0.16 * gs_noise2(wp / 11.0);     // seconds the crest runs late here
+    // Between two swells small waves keep the reef edge awake: short thin lines, each with its own place along the reef.
+    float u = along / 105.0 + 0.35 * gs_noise2(wp / 160.0 + 5.5) - 0.33 * time - 0.3 * ragged, k = floor(u), f = u - k;
+    float here = smoothstep(0.62, 0.78, gs_noise2(float2(across / 145.0 + 7.1 * k, 3.3 * k)));
+    float small = 0.75 * weight * here * smoothstep(0.55, 0.90, f) * (1.0 - smoothstep(0.93, 1.0, f));
+    // The swell itself: a white line along the crest, broken into pieces, and the lace it leaves behind.
+    float piece = smoothstep(0.30, 0.50, gs_noise2(float2(across / 230.0 + 5.3 * s.n, along / 900.0 + 23.7 * s.n)));
+    float t = s.since - ragged;
+    float b = weight * piece * saturate(1.8 * s.power) * smoothstep(0.0, 0.10, t);
+    float fresh = b * exp(-1.6 * max(t - 0.25, 0.0));
+    return float2(max(small, max(fresh, 0.55 * b * exp(-0.22 * max(t, 0.0)))), max(fresh, 0.8 * small));
 }
 
 // Where the view ray meets the shallow floor: a small shift away from the camera, bent by the ripples where a pixel can still show them.
@@ -104,8 +109,8 @@ float4 atFloor(float2 wp, AtollPlace a, float footprint) {
     float mid = gs_noise2(wp / 175.0 + 17.0);
     float fine = lerp(atNoise(wp / 58.0 + 3.0), 0.5, smoothstep(14.0, 44.0, footprint));
     float grain = lerp(gs_noise2(wp / 19.0 + 9.0), 0.5, smoothstep(4.0, 14.0, footprint));
-    float depth = lerp(5.0, 40.0, smoothstep(0.22, 0.74, big)) + 6.0 * (mid - 0.5);
-    depth = lerp(depth, 5.5 + 5.0 * (fine - 0.5), 0.85 * a.apron);
+    float depth = lerp(9.0, 42.0, smoothstep(0.22, 0.74, big)) + 6.0 * (mid - 0.5);
+    depth = lerp(depth, 8.0 + 5.0 * (fine - 0.5), 0.85 * a.apron);
     float heads = 0.44 * mid + 0.33 * fine + 0.23 * grain;
     float cut = lerp(0.70, 0.53, smoothstep(0.30, 0.62, big)) + 0.06 * a.apron;   // patches gather in the deeper parts, the banks are bare sand
     float coral = smoothstep(cut, cut + 0.16, heads);
@@ -115,7 +120,7 @@ float4 atFloor(float2 wp, AtollPlace a, float footprint) {
     float3 rock = lerp(float3(0.085, 0.090, 0.060), float3(0.27, 0.21, 0.13), grain);
     return float4(lerp(sand, rock, 0.80 * coral), max(depth, 2.0));
 }
-static const float3 AT_K     = float3(0.072, 0.0170, 0.0120);   // absorption of clear tropical water per wu: red goes first, blue last
-static const float3 AT_DEEP  = float3(0.008, 0.052, 0.112);     // light scattered back by the open sea
+static const float3 AT_K     = float3(0.058, 0.0170, 0.0130);   // absorption of clear tropical water per wu: red goes first, blue last
+static const float3 AT_DEEP  = float3(0.010, 0.070, 0.142);    // light scattered back by the open sea
 static const float3 AT_SHELF = float3(0.030, 0.180, 0.205);     // and over the shelf and the lagoon
 #endif
