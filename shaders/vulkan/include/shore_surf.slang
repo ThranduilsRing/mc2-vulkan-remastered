@@ -91,7 +91,8 @@ SurfSand ssSand(float2 shoreP, SurfWave w, float z, float jitter, float soft) {
     s.film = 1.0 - smoothstep(front - e, front + e, zj);
     float up = 1.0 - smoothstep(0.24, 0.50, w.u);
     float lip = saturate(1.0 - abs(zj - front + 0.5 * e) / (0.22 + 1.5 * soft)) * smoothstep(0.02, 0.10, w.u);
-    s.edge = lip * lerp(0.25, 1.0, up) * smoothstep(0.1, 0.5, front) * strength;
+    float patchy = lerp(0.12, 1.0, smoothstep(0.30, 0.62, gs_noise2(shoreP / 41.0 + w.n * float2(13.1, 5.7))));   // no even line along the coast
+    s.edge = lip * lerp(0.25, 1.0, up) * smoothstep(0.1, 0.5, front) * strength * patchy;
     // The line of froth the wave drops where it turns, and the lace that rides back with the sheet.
     float drop = saturate(1.0 - abs(zj - top0 * 0.97) / (0.20 + 1.5 * soft)) * smoothstep(0.24, 0.32, w.u) * exp(-2.6 * max(w.u - 0.28, 0.0));
     float drop1 = saturate(1.0 - abs(zj - top1 * 0.97) / (0.20 + 1.5 * soft)) * exp(-2.6 * (w.u + 0.72)) * (1.0 - s.film);

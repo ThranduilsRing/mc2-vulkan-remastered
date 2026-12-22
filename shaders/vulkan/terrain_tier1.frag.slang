@@ -848,8 +848,11 @@ void main([[vk::location(0)]] float3 worldPos,
             surfG.wet *= bare; surfG.gloss *= bare; surfG.film *= bare; surfG.foam *= bare;
             // Wet sand is darker and a little warmer, never blue: water between the grains sends less light back out.
             baseColor *= lerp(float3(1.0), float3(0.56, 0.53, 0.49), surfG.wet);
-            // The bed seen through moving water is soft: its fine relief goes with the first metre.
-            N = normalize(lerp(N, macroN, 0.75 * bare * smoothstep(0.0, 5.0, uT.shorelineWaterElev - v_worldPos.z)));
+            // The bed seen through moving water is soft: its fine relief goes with the first metre. A film of water smooths the sand too.
+            float under = bare * smoothstep(0.0, 5.0, uT.shorelineWaterElev - v_worldPos.z);
+            N = normalize(lerp(N, macroN, max(0.88 * under, 0.6 * surfG.film)));
+            normalLight = lerp(normalLight, 1.0, max(0.85 * under, 0.55 * surfG.film));   // the relief light was taken from N above
+            g_groundAoMul = lerp(g_groundAoMul, 1.0, 0.85 * under);
         }
         lit = shadeGround(baseColor, N, normalLight, shadow, pureConcrete, v_worldPos, macroN, resolveLampNormal, lampLod);
         if (surfG.gloss + surfG.foam > 0.002) {
@@ -860,7 +863,7 @@ void main([[vk::location(0)]] float3 worldPos,
             float spec = pow(saturate(dot(wetN, normalize(eyeW + sunW))), 220.0) * shadow;
             lit = lerp(lit, float3(0.60, 0.64, 0.66) * light, fr * surfG.gloss);   // the sky in the wet film
             lit += float3(0.17, 0.16, 0.14) * (spec * surfG.gloss * light);
-            lit = lerp(lit, lit * float3(0.82, 0.95, 0.94) + float3(0.004, 0.016, 0.016) * light, surfG.film);
+            lit = lerp(lit, lit * float3(0.86, 0.93, 0.92) + float3(0.004, 0.010, 0.011) * light, surfG.film);
             lit = lerp(lit, float3(0.84, 0.87, 0.84) * light, 0.88 * surfG.foam * (1.0 - 0.65 * clamp((1.0 - uEnv.sceneLight.x) * 2.5, 0.0, 1.0)));
         }
         lit = max(lit + cdSpec * shadow, float3(0.0));
