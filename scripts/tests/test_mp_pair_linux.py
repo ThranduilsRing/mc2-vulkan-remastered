@@ -834,3 +834,79 @@ def test_autowin_telemetry_fails_complete_mission(tmp_path):
         peers.append(d)
     errors = pair.autowin_errors(peers)
     assert len(errors) == 1 and errors[0].startswith("host:")
+
+
+def test_mission_flag_reaches_both_peers_and_defaults_to_mc2_01(tmp_path):
+    own, rest = pair.mission_options(["--install", ".", "--out", "o", "--mission", "mc2_14"])
+    assert own.mission == "mc2_14" and rest == ["--install", ".", "--out", "o"]
+    for slot in (0, 1):
+        argv, _ = pair.peer_command(options(tmp_path, mission="mc2_14"), tmp_path / str(slot), slot)
+        assert argv[1:3] == ["--mission", "mc2_14"]
+        argv, _ = pair.peer_command(options(tmp_path), tmp_path / str(slot), slot)
+        assert argv[1:3] == ["--mission", "mc2_01"]
+    assert pair.mission_options(["--install", "."])[0].mission is None
+    for bad in ("mc2_25", "mc2_00", "mis0101", "../mc2_01"):
+        with pytest.raises(SystemExit):
+            pair.mission_options(["--mission", bad])
+
+
+def test_mission_row_counts_only_when_both_traces_name_it(tmp_path):
+    peers = [tmp_path / "host", tmp_path / "client"]
+    for peer, mission in zip(peers, ("mc2_14", "mc2_01")):
+        trace(peer)
+        path = peer / "session.trace"
+        path.write_text(path.read_text().replace("IDENTITY executable=abc", f"IDENTITY executable=abc mission={mission} seed=1"))
+    assert pair.mission_identity_errors(peers, "mc2_14") == ["client: trace names mission ['mc2_01'], asked mc2_14"]
+    assert pair.mission_identity_errors(peers[:1], "mc2_14") == []
+
+
+def test_mission_fixture_orders_come_from_roster_and_refuse_other_side(tmp_path):
+    roster = [(100.0, 200.0), (110.0, 210.0), (120.0, 220.0), (130.0, 230.0)]
+    host = pair.mission_fixture_orders(0, 700, roster)
+    client = pair.mission_fixture_orders(1, 700, roster)
+    assert host[0] == "0 2 reject" and client[:2] == ["0 0 delay 1", "0 0 reject"]
+    moved = lambda rows: sorted({int(r.split()[1]) for r in rows if " move " in r})
+    assert moved(host) == [0, 1] and moved(client) == [2, 3]
+    assert "300 0 move 180.000 280.000" in host
+    # a one-unit mission: the second player owns nothing, the host has nobody to refuse
+    solo = pair.mission_fixture_orders(1, 700, [(1.0, 2.0)])
+    assert solo == ["0 0 delay 1", "0 0 reject"] and pair.mission_fixture_orders(0, 700, [(1.0, 2.0)])[0] != "0 0 reject"
+
+
+def test_peer_orders_for_a_mission_reads_that_missions_units(tmp_path):
+    fit = tmp_path / "m.fit"
+    fit.write_text(SYNTH_FIT, encoding="utf-8")
+    text_ = pair.peer_orders(options(tmp_path, mission="mc2_14", mission_fit=fit), 1)
+    assert text_ == "0 0 delay 1\n0 0 reject\n"
+    assert pair.unit_split("mc2_14", fit) == (1, 0)
+
+
+def test_complete_mission_refuses_a_plan_for_another_mission(tmp_path):
+    plan, _ = write_plan(tmp_path, [])
+    with pytest.raises(SystemExit, match="plan is for mc2_01, not mc2_14"):
+        pair.main(["--install", ".", "--out", "o", "--complete-mission", "--orders-plan", str(plan), "--mission", "mc2_14"])
+    with pytest.raises(SystemExit, match="not mc2_14"):
+        pair.main(["--install", ".", "--out", "o", "--complete-mission", "--mission", "mc2_14"])
+
+
+def test_sweep_rows_continue_after_failure_and_mark_not_run(tmp_path, monkeypatch):
+    fit = tmp_path / "m.fit"
+    fit.write_text(SYNTH_FIT, encoding="utf-8")
+    monkeypatch.setattr(pair, "machine_busy", lambda *a, **k: False)
+    seen = []
+
+    def fake_run(args):
+        seen.append((args.mission, args.ticks, args.timeout))
+        if args.mission == "mc2_02":
+            raise RuntimeError("boom")
+        return dict(result="PASS", equal_ticks=1800, ticks_reached=[1800, 1800], first_divergent_tick=None,
+                    first_divergent_field=None, peer_exit_codes=[0, 0], first_failing_line=None, classification="connected")
+
+    monkeypatch.setattr(pair, "run_pair", fake_run)
+    rows = pair.run_sweep(options(tmp_path, mission=None, sweep=True, sweep_seconds=180, mission_fit=fit))
+    assert [r["mission"] for r in rows] == [f"mc2_{n:02d}" for n in range(1, 25)]
+    assert seen[0] == ("mc2_01", 1800, 180) and len(seen) == 24
+    assert rows[1]["result"] == "FAIL" and "boom" in rows[1]["first_error"] and rows[2]["result"] == "PASS"
+    monkeypatch.setattr(pair, "ports_free", lambda port: False)
+    again = pair.run_sweep(options(tmp_path, out=tmp_path / "again", sweep=True, sweep_seconds=180, mission_fit=fit))
+    assert {r["result"] for r in again} == {"NOT RUN"}
