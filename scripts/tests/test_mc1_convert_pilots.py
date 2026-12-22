@@ -20,6 +20,7 @@ TEMPLATE = """FITini
 [General]
 st Name =       "REGULAR"
 l Rank =        1
+l DescIndex =   42032
 st Callsign =   "REGULAR"
 ul ID =         51
 l PictureIndex = 26
@@ -31,6 +32,11 @@ FITend"""
 
 
 class PilotsTest(unittest.TestCase):
+    def test_template_desc_index_does_not_override_the_pilot_name(self):
+        out = pilots.convert(MC1, TEMPLATE, "PMW00051")
+        self.assertNotIn("42032", out)
+        self.assertIn("DescIndex =   -1", out)
+
     def test_mc1_values_replace_template_values(self):
         out = pilots.convert(MC1, TEMPLATE, "PMW00051")
         self.assertIn('st Name =       "Beast"', out)
