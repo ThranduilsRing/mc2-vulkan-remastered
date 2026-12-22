@@ -1008,6 +1008,81 @@ function(mc2_height_slice output source begin end)
     set(${output} "${body}" PARENT_SCOPE)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MC2_WORKTREE_ROOT}/${source}")
 endfunction()
+# Faulty-mod guards: extract the production decisions, including the list call sites.
+# Keep these slices/tests when reverting production files for the lane's RED run.
+mc2_height_slice(broken_mod_camera code/gamecam.cpp
+    "inline GameObjectPtr getCamObject " "\nlong cameraLineChanged")
+mc2_height_slice(broken_mod_draw GameOS/gameos/gameos_graphics_hud.cpp
+    "void __stdcall gos_TextDraw(" "void gos_TextDrawSingleLine(")
+mc2_height_slice(broken_mod_length GameOS/gameos/gameos_graphics_hud.cpp
+    "void __stdcall gos_TextStringLength(" "    const gosFont* font = g_gos_renderer->getTextAttributes().FontHandle;")
+mc2_height_slice(broken_mod_bounds GameOS/gameos/gameos_graphics_hud.cpp
+    "void __stdcall gos_TextVisualBounds(" "    const gosTextAttribs& ta = g_gos_renderer->getTextAttributes();\n    const gosFont* font = ta.FontHandle;\n    if(!font) { *Width = 0; *Top = 0; *Bottom = 0; return; }")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/broken_mod_text.inc"
+    CONTENT "${broken_mod_draw}\n${broken_mod_length}measured = text; }\n${broken_mod_bounds}bounded = text; }\n")
+mc2_height_slice(broken_mod_icon code/logisticsmechicon.cpp
+    "void LogisticsMechIcon::assignAnimation(" "void LogisticsMechIcon::setMech(")
+mc2_height_slice(broken_mod_pilot code/logisticspilotlistbox.cpp
+    "void LogisticsPilotListBoxItem::setAnimation(" "void LogisticsPilotListBoxItem::render()")
+mc2_height_slice(broken_mod_mech code/mechlistbox.cpp
+    "void MechListBoxItem::assignAnimation(" "MechListBoxItem& MechListBoxItem::operator=(")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/broken_mod_list_assign.inc"
+    CONTENT "${broken_mod_icon}\n${broken_mod_pilot}\n${broken_mod_mech}")
+mc2_height_slice(broken_mod_outline code/logisticsmechicon.cpp
+    "\tlong color =" "\toutline.setColor( color );")
+mc2_height_slice(broken_mod_selection code/missionselectionscreen.cpp
+    "int MissionSelectionScreen::handleMessage(" "void MissionSelectionScreen::setMission(")
+mc2_height_slice(broken_mod_selection_init code/missionselectionscreen.cpp
+    "\t// getButton() returns nullptr when a mod layout lacks the id." "void MissionSelectionScreen::render(")
+mc2_height_slice(broken_mod_caption code/missionselectionscreen.cpp
+    "\t// Use >= 0 (not != -1):" "\tif ( LogisticsData::instance->skipLogistics() )")
+mc2_height_slice(broken_mod_briefing_init code/missionbriefingscreen.cpp
+    "\tmissionListBox.setDisabledFX( -1 );" "\tcamera.init( statics[VIDEO_SCREEN]")
+mc2_height_slice(broken_mod_briefing_update code/missionbriefingscreen.cpp
+    "\tconst bool tourRunning = !bClicked;" "\tint oldSel = missionListBox.GetSelectedItem();")
+mc2_height_slice(broken_mod_pause_click code/pausewindow.cpp
+    "void PauseWindow::handleClick(" "bool PauseWindow::inRect(")
+mc2_height_slice(broken_mod_pause_end code/pausewindow.cpp
+    "void PauseWindow::end()" "//*************************************************************************************************\n// end of file")
+# The lookup is new; it is unused and need not exist in the pre-fix RED slice.
+file(READ "${MC2_WORKTREE_ROOT}/code/pausewindow.cpp" broken_mod_pause_source)
+string(FIND "${broken_mod_pause_source}" "ControlButton* PauseWindow::buttonById(" broken_mod_lookup_pos)
+set(broken_mod_pause_lookup "")
+if(NOT broken_mod_lookup_pos LESS 0)
+    mc2_height_slice(broken_mod_pause_lookup code/pausewindow.cpp
+        "ControlButton* PauseWindow::buttonById(" "void PauseWindow::handleClick(")
+endif()
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/broken_mod_pause_methods.inc"
+    CONTENT "${broken_mod_pause_lookup}\n${broken_mod_pause_click}\n${broken_mod_pause_end}")
+mc2_height_slice(broken_mod_pause_restrictions code/pausewindow.cpp
+    "\tconst std::string& campaignName =" "// PAUSE-IMGUI-SLICE-1: gate")
+mc2_height_slice(broken_mod_pause_counts code/pausewindow.cpp
+    "void PauseWindow::init( FitIniFile& file )" "\n\tif ( buttons )\n\t\tbuttons.reset();\n\n\tif ( buttonData )")
+string(REPLACE "void PauseWindow::init( FitIniFile& file )\n{" "" broken_mod_pause_counts "${broken_mod_pause_counts}")
+mc2_height_slice(broken_mod_control_init code/controlgui_init.cpp
+    "void ControlButton::initButtons(" "\t\t{\n\t\t\tZoneScopedN(\"ControlButton::initButtons metadata\");")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/broken_mod_control_init.inc"
+    CONTENT "${broken_mod_control_init}\n} }\n")
+foreach(slice camera outline selection selection_init caption briefing_init briefing_update pause_restrictions pause_counts)
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/broken_mod_${slice}.inc" CONTENT "${broken_mod_${slice}}")
+endforeach()
+target_sources(mc2_tests PRIVATE test_layout_index.cpp test_broken_mod_files.cpp)
+set_source_files_properties(test_layout_index.cpp test_broken_mod_files.cpp PROPERTIES
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+mc2_height_slice(broken_mod_validate_scene mclib/assimp_importer.cpp
+    "bool ValidateScene(" "std::optional<const aiNode*> FindNodeForMesh(")
+mc2_height_slice(broken_mod_shared_layout gui/logisticsscreen.cpp
+    "void LogisticsScreen::init( FitIniFile& file," "bool LogisticsScreen::tryInitDefsOnly(")
+# Only redirect the diagnostic sink; all loading/allocation decisions remain verbatim.
+string(REPLACE "std::fprintf" "recordLayoutDiagnostic" broken_mod_shared_layout "${broken_mod_shared_layout}")
+mc2_height_slice(broken_mod_shared_button gui/logisticsscreen.cpp
+    "aButton* LogisticsScreen::getButton(" "aButton* LogisticsScreen::getButtonByIndex(")
+foreach(slice validate_scene shared_layout shared_button)
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/broken_mod_${slice}.inc" CONTENT "${broken_mod_${slice}}")
+endforeach()
+target_sources(mc2_tests PRIVATE test_broken_mod_shared.cpp)
+set_source_files_properties(test_broken_mod_shared.cpp PROPERTIES
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 file(READ "${MC2_WORKTREE_ROOT}/mclib/camera.h" camera_source)
 string(REPLACE ";" "@SC@" camera_source "${camera_source}")
 string(REGEX MATCHALL "float vmx = viewMulX[^@]*@SC@[ \t\r\n]*if \\(vmx == 0.0f[^@]*@SC@" camera_viewports "${camera_source}")

@@ -83,6 +83,7 @@ class PauseWindow
 		};
 
 	private:
+		ControlButton* buttonById(int id);
 
 		std::unique_ptr<ControlButton[]> buttons;
 		std::unique_ptr<ButtonData[]> buttonData;

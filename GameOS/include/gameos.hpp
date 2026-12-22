@@ -906,8 +906,9 @@ void __stdcall gos_TextDrawBackground( int Left, int Top, int Right, int Bottom,
 //
 // Returns pixel height and width of string (Height=Height of charcters * number of /n found)
 //  Make sure you have setup the Text attributes before calling this.
+//  Text APIs take literal text, including percent signs; format values before calling.
 //
-void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, mc2::czstring Message, ... );
+void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, mc2::czstring Message );
 
 //
 // Returns max line width and visual ink bounds (Top/Bottom relative to
@@ -922,7 +923,7 @@ void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, mc2::czstring 
 // Falls back to line-skip-based geometry for legacy .glyph fonts that
 // lack per-glyph ink data; centering then matches gos_TextStringLength.
 //
-void __stdcall gos_TextVisualBounds( DWORD* Width, int* Top, int* Bottom, mc2::czstring Message, ... );
+void __stdcall gos_TextVisualBounds( DWORD* Width, int* Top, int* Bottom, mc2::czstring Message );
 
 //
 // FONT-IMGUI-SLICE-1: read-only bitmap-font atlas/glyph queries so the ImGui
@@ -970,7 +971,7 @@ bool __stdcall gos_FontGetGlyphDesc( HGOSFONT3D FontHandle, int Char, gos_FontGl
 //		/italic=?			? is 1 or 1
 //		//					/ character (/ not followed by a special code will be displayed as - // is only required to display strings like "//color"
 //
-void __stdcall gos_TextDraw( mc2::czstring Message, ... );
+void __stdcall gos_TextDraw( mc2::czstring Message );
 void gos_TextDrawSingleLine(mc2::czstring text);
 
 

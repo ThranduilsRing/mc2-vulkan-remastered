@@ -7,6 +7,8 @@
 #include <array>
 #include <cctype>
 #include <cstring>
+#include <limits>
+#include <stdexcept>
 #include <ranges>
 #include <set>
 #include <span>
@@ -25,61 +27,100 @@ std::optional<std::reference_wrapper<const Sheet>> Manifest::find(std::string_vi
 }
 
 bool parseManifest(std::string_view json, Manifest& out, std::string* err) {
+    std::string context = "version";
     auto fail = [&](std::string_view why) {
-        if (err) *err = std::string(why);
+        if (err) *err = "data/art/ui/manifest.json: " + context + ": " + std::string(why);
         out.sheets.clear();
         return false;
     };
-    nlohmann::json j = nlohmann::json::parse(json.begin(), json.end(), nullptr, false);
-    if (j.is_discarded() || !j.is_object()) return fail("not a JSON object");
-    if (j.value("version", 0) != 1) return fail("unsupported manifest version");
-    const auto sheetsIt = j.find("sheets");
-    if (sheetsIt == j.end() || !sheetsIt->is_object()) return fail("no sheets object");
-    out.sheets.clear();
-    for (auto it = sheetsIt->begin(); it != sheetsIt->end(); ++it) {
-        const auto& js = it.value();
-        if (!js.is_object() || !js.contains("size") || !js["size"].is_array() || js["size"].size() != 2)
-            return fail("sheet " + it.key() + ": bad size");
-        Sheet s;
-        s.key = it.key();
-        s.w = js["size"][0].get<int>();
-        s.h = js["size"][1].get<int>();
-        s.rgba = js.value("mode", std::string("RGB")) == "RGBA";
-        s.pad = js.value("pad", 0);
-        if (s.pad < 0 || s.pad > 16) return fail("sheet " + it.key() + ": bad pad");
-        s.scale = js.value("scale", 1);
-        if (s.scale < 1 || s.scale > 8) return fail("sheet " + it.key() + ": bad scale");
-        s.hires = js.value("hires", 1);
-        if (s.hires < 1 || s.hires > 8) return fail("sheet " + it.key() + ": bad hires");
-        if (s.w <= 0 || s.h <= 0 || s.w > 8192 || s.h > 8192) return fail("sheet " + it.key() + ": bad dimensions");
-        std::set<std::string> names;
-        if (js.contains("widgets") && js["widgets"].is_object()) {
-            for (auto wi = js["widgets"].begin(); wi != js["widgets"].end(); ++wi) {
-                const auto& jw = wi.value();
-                if (!jw.is_object() || !jw.contains("rect") || !jw["rect"].is_array() || jw["rect"].size() != 4)
-                    return fail("widget " + wi.key() + ": bad rect");
-                Widget w;
-                w.name = wi.key();
-                w.x = jw["rect"][0].get<int>();
-                w.y = jw["rect"][1].get<int>();
-                w.w = jw["rect"][2].get<int>();
-                w.h = jw["rect"][3].get<int>();
-                if (w.x < 0 || w.y < 0 || w.w <= 0 || w.h <= 0 || w.x + w.w > s.w || w.y + w.h > s.h)
-                    return fail("widget " + w.name + ": rect outside sheet " + s.key);
-                const auto [namePos, fresh] = names.insert(w.name);
-                if (std::ranges::any_of(w.name, [](char c) { return c == kSlash || c == kBackslash; }) || !fresh)
-                    return fail("widget " + w.name + ": bad or duplicate name");
-                if (jw.contains("nine") && jw["nine"].is_array() && jw["nine"].size() == 4) {
-                    for (size_t i = 0; i < 4; ++i) w.nine[i] = jw["nine"][i].get<int>();
-                    w.hasNine = w.nine[0] >= 0 && w.nine[1] >= 0 && w.nine[2] >= 0 && w.nine[3] >= 0 &&
-                                w.nine[0] + w.nine[2] < w.w && w.nine[1] + w.nine[3] < w.h;
-                }
-                s.widgets.push_back(std::move(w));
-            }
+    // JSON's get<int>() also accepts floats and narrows large integers. Neither is a layout dimension.
+    auto integer = [](const nlohmann::json& value) {
+        if (!value.is_number_integer()) throw std::runtime_error("expected integer");
+        if (value.is_number_unsigned()) {
+            if (value.get<uint64_t>() > static_cast<uint64_t>(std::numeric_limits<int>::max()))
+                throw std::runtime_error("integer out of range");
+        } else {
+            const auto n = value.get<int64_t>();
+            if (n < std::numeric_limits<int>::min() || n > std::numeric_limits<int>::max())
+                throw std::runtime_error("integer out of range");
         }
-        out.sheets.emplace(s.key, std::move(s));
+        return value.get<int>();
+    };
+    try {
+        nlohmann::json j = nlohmann::json::parse(json.begin(), json.end(), nullptr, false);
+        if (j.is_discarded() || !j.is_object()) return fail("not a JSON object");
+        if (!j.contains("version") || integer(j["version"]) != 1) return fail("unsupported manifest version");
+        context = "sheets";
+        const auto sheetsIt = j.find("sheets");
+        if (sheetsIt == j.end() || !sheetsIt->is_object()) return fail("expected object");
+        out.sheets.clear();
+        for (auto it = sheetsIt->begin(); it != sheetsIt->end(); ++it) {
+            const auto& js = it.value();
+            const std::string sheetContext = "sheet " + it.key();
+            context = sheetContext + " size";
+            if (!js.is_object() || !js.contains("size") || !js["size"].is_array() || js["size"].size() != 2)
+                return fail("expected pair");
+            Sheet s;
+            s.key = it.key();
+            s.w = integer(js["size"][0]);
+            s.h = integer(js["size"][1]);
+            if (s.w <= 0 || s.h <= 0 || s.w > 8192 || s.h > 8192) return fail("bad dimensions");
+            context = sheetContext + " mode";
+            const auto mode = js.value("mode", std::string("RGB"));
+            if (mode != "RGB" && mode != "RGBA") return fail("expected RGB or RGBA");
+            s.rgba = mode == "RGBA";
+            context = sheetContext + " pad";
+            s.pad = js.contains("pad") ? integer(js["pad"]) : 0;
+            if (s.pad < 0 || s.pad > 16) return fail("bad pad");
+            context = sheetContext + " scale";
+            s.scale = js.contains("scale") ? integer(js["scale"]) : 1;
+            if (s.scale < 1 || s.scale > 8) return fail("bad scale");
+            context = sheetContext + " hires";
+            s.hires = js.contains("hires") ? integer(js["hires"]) : 1;
+            if (s.hires < 1 || s.hires > 8) return fail("bad hires");
+            context = sheetContext + " scaled size";
+            const int largestScale = std::max(s.scale, s.hires);
+            if (s.w > 16384 / largestScale || s.h > 16384 / largestScale)
+                return fail("exceeds 16384 pixels per side");
+            std::set<std::string> names;
+            context = sheetContext + " widgets";
+            if (js.contains("widgets")) {
+                if (!js["widgets"].is_object()) return fail("expected object");
+                for (auto wi = js["widgets"].begin(); wi != js["widgets"].end(); ++wi) {
+                    const auto& jw = wi.value();
+                    context = sheetContext + " widget " + wi.key() + " rect";
+                    if (!jw.is_object() || !jw.contains("rect") || !jw["rect"].is_array() || jw["rect"].size() != 4)
+                        return fail("expected four integers");
+                    Widget w;
+                    w.name = wi.key();
+                    w.x = integer(jw["rect"][0]);
+                    w.y = integer(jw["rect"][1]);
+                    w.w = integer(jw["rect"][2]);
+                    w.h = integer(jw["rect"][3]);
+                    if (w.x < 0 || w.y < 0 || w.w <= 0 || w.h <= 0 || w.x > s.w || w.y > s.h || w.w > s.w - w.x || w.h > s.h - w.y)
+                        return fail("rect outside sheet");
+                    const auto [namePos, fresh] = names.insert(w.name);
+                    if (std::ranges::any_of(w.name, [](char c) { return c == kSlash || c == kBackslash; }) || !fresh)
+                        return fail("bad or duplicate name");
+                    if (jw.contains("nine")) {
+                        context = sheetContext + " widget " + wi.key() + " nine";
+                        if (!jw["nine"].is_array() || jw["nine"].size() != 4) return fail("expected four integers");
+                        for (size_t i = 0; i < 4; ++i) w.nine[i] = integer(jw["nine"][i]);
+                        w.hasNine = w.nine[0] >= 0 && w.nine[1] >= 0 && w.nine[2] >= 0 && w.nine[3] >= 0 &&
+                                    w.nine[0] < w.w && w.nine[2] < w.w - w.nine[0] &&
+                                    w.nine[1] < w.h && w.nine[3] < w.h - w.nine[1];
+                        if (!w.hasNine) return fail("borders outside rect");
+                    }
+                    s.widgets.push_back(std::move(w));
+                }
+            }
+            out.sheets.emplace(s.key, std::move(s));
+        }
+        if (err) err->clear();
+        return true;
+    } catch (const std::exception& e) {
+        return fail(e.what());
     }
-    return true;
 }
 
 std::string manifestToJson(const Manifest& m) {

@@ -206,8 +206,8 @@ void PauseWindow::update()
 			for ( int i = 0; i < buttonCount; i++ )
 				if ( buttons[i].location[0].x <= mouseX && mouseX <= buttons[i].location[2].x && mouseY >= buttons[i].location[0].y && mouseY <= buttons[i].location[1].y )
 					hit = i;
-			const int ex = EXIT;
-			mc2::pilot::noteMenuPointer( "menu", mouseX, mouseY, hit, buttons[ex].location[0].x, buttons[ex].location[0].y, buttons[ex].location[2].x, buttons[ex].location[1].y );
+			const ControlButton* ex = buttonById(EXIT);
+			mc2::pilot::noteMenuPointer( "menu", mouseX, mouseY, hit, ex ? ex->location[0].x : 0.f, ex ? ex->location[0].y : 0.f, ex ? ex->location[2].x : 0.f, ex ? ex->location[1].y : 0.f );
 		}
 	}
 
@@ -220,7 +220,7 @@ void PauseWindow::update()
 	if ( gos_GetKeyStatus( key ) != KEY_HELD 
 		&& gos_GetKeyStatus( key ) == KEY_PRESSED )
 	{
-		buttons[OBJECTIVES].toggle(); // big big hack.
+		if (auto* b = buttonById(OBJECTIVES)) b->toggle(); // big big hack.
 	}
 
 
@@ -356,12 +356,12 @@ void PauseWindow::update()
 		LogisticsData::instance->isSingleMission() ||
 		(S_stricmp("tutorial",campName) == 0))
 	{
-		buttons[ SAVE ].disable( true );
-		buttons[ LOAD ].disable( true );
+		if (auto* b = buttonById(SAVE)) b->disable( true );
+		if (auto* b = buttonById(LOAD)) b->disable( true );
 	}
 	if ( MPlayer )
 	{
-		buttons[OPTIONS].disable( true );
+		if (auto* b = buttonById(OPTIONS)) b->disable( true );
 	}
 	
 }
@@ -547,7 +547,7 @@ bool PauseWindow::renderImGui()
 		{
 			DWORD visW; int visTop, visBot;
 			gos_TextSetAttributes( bf, 0, 1.0f, true, true, false, false, 2 );
-			gos_TextVisualBounds( &visW, &visTop, &visBot, "%s", label );
+			gos_TextVisualBounds( &visW, &visTop, &visBot, label );
 			lyA = slotYA + 11.0f - static_cast<float>(( ( visTop + visBot + 1 ) / 2 ));
 		}
 		HudFont::Draw( dl, bf,
@@ -774,7 +774,7 @@ void PauseWindow::renderImGuiConfirm()
 		{
 			DWORD visW; int visTop, visBot;
 			gos_TextSetAttributes( bf, 0, 1.0f, true, true, false, false, 2 );
-			gos_TextVisualBounds( &visW, &visTop, &visBot, "%s", label );
+			gos_TextVisualBounds( &visW, &visTop, &visBot, label );
 			lyA = ( trT + trB ) * 0.5f - static_cast<float>(( ( visTop + visBot + 1 ) / 2 ));
 		}
 		const ImVec2 tsA = HudFont::Measure( bf, label, 1.0f, 1.0f );
@@ -855,9 +855,19 @@ void PauseWindow::render()
 
 void PauseWindow::init( FitIniFile& file )
 {
-	file.seekBlock( "PauseWindow" );
-	file.readIdLong( "ButtonCount", buttonCount );
-	file.readIdLong( "staticCount", staticCount );
+	buttonCount = staticCount = 0;
+	backgrounds[0] = backgrounds[1] = {};
+	if (NO_ERR == file.seekBlock( "PauseWindow" ))
+	{
+		file.readIdLong( "ButtonCount", buttonCount );
+		file.readIdLong( "staticCount", staticCount );
+	}
+	else
+		mc2::fmt::print_err("[PAUSE_LAYOUT] file={} missing PauseWindow\n", mc2::fmt::safe(file.getFilename()));
+	if (buttonCount < 0 || staticCount < 0)
+		mc2::fmt::print_err("[PAUSE_LAYOUT] file={} negative count\n", mc2::fmt::safe(file.getFilename()));
+	if (buttonCount < 0) buttonCount = 0;
+	if (staticCount < 0) staticCount = 0;
 
 	if ( buttons )
 		buttons.reset();
@@ -887,6 +897,10 @@ void PauseWindow::init( FitIniFile& file )
 			buttons[i].move( 0, -ControlGui::hiResOffsetY );
 		}
 	}
+
+	for (int id = OBJECTIVES; id <= RETURN; ++id)
+		if (!buttonById(id))
+			mc2::fmt::print_err("[PAUSE_LAYOUT] file={} missing button ID={}\n", mc2::fmt::safe(file.getFilename()), id);
 
 	if ( staticCount )
 	{
@@ -928,22 +942,33 @@ void PauseWindow::init( FitIniFile& file )
 
 }
 
+ControlButton* PauseWindow::buttonById(int id)
+{
+	for (int i = 0; i < buttonCount; ++i)
+		if (buttons[i].ID == id)
+			return &buttons[i];
+	return nullptr;
+}
+
 void PauseWindow::handleClick( int id )
 {
+	ControlButton* clicked = buttonById(id);
+	if (!clicked) return;
+	ControlButton* objectives = buttonById(OBJECTIVES);
 	int sound = LOG_SELECT;
 	switch ( id )
 	{
 	case OBJECTIVES:
-		if ( buttons[OBJECTIVES].state == ControlButton::PRESSED )
+		if ( clicked->state == ControlButton::PRESSED )
 		{
 			ControlGui::instance->startObjectives( 0 );		
-			buttons[OBJECTIVES].press( 0 );
+			objectives->press( 0 );
 			objectivesAlreadyOn = 0;
 		}
 		else
 		{
 			ControlGui::instance->startObjectives( 1 );		
-			buttons[OBJECTIVES].press( 1 );
+			objectives->press( 1 );
 		}
 		break;
 	case SAVE:
@@ -987,10 +1012,10 @@ void PauseWindow::handleClick( int id )
 		//fallthrough
 	case RETURN:
 		MissionInterfaceManager::instance()->togglePause();
-		if ( buttons[OBJECTIVES].state & ControlButton::PRESSED && !objectivesAlreadyOn )
+		if ( objectives && (objectives->state & ControlButton::PRESSED) && !objectivesAlreadyOn )
 		{
 			ControlGui::instance->startObjectives( 0 );		
-			buttons[OBJECTIVES].press( 0 );
+			objectives->press( 0 );
 		}
 	
 		break;
@@ -1008,12 +1033,13 @@ bool PauseWindow::inRect( int mouseX, int mouseY )
 }
 
 void PauseWindow::end()
-{ 
+{
+	ControlButton* objectives = buttonById(OBJECTIVES);
 	currentTime = 5.f;
-	if ( buttons[OBJECTIVES].state & ControlButton::PRESSED && !objectivesAlreadyOn )
+	if ( objectives && (objectives->state & ControlButton::PRESSED) && !objectivesAlreadyOn )
 	{
 		ControlGui::instance->startObjectives( 0 );		
-		buttons[OBJECTIVES].press( 0 );
+		objectives->press( 0 );
 	}
 }
 
@@ -1021,10 +1047,8 @@ void PauseWindow::begin(bool objectivesOn)
 {
 	currentTime = 0.f;
 	objectivesAlreadyOn = objectivesOn;
-	if ( !objectivesAlreadyOn )
-		buttons[OBJECTIVES].press( 0 );
-	else
-		buttons[OBJECTIVES].press( 1 );
+	if (auto* objectives = buttonById(OBJECTIVES))
+		objectives->press(objectivesOn);
 }
 //*************************************************************************************************
 // end of file ( PauseWindow.cpp )
