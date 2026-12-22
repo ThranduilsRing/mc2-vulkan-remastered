@@ -54,37 +54,42 @@ def main(argv=None):
     a = ap.parse_args(argv)
     install, packs = Path(a.install), Path(a.packs)
     man = json.loads((packs / 'pack-manifest.json').read_text())
-    if a.clone_from and not a.dry_run:
-        clone(Path(a.clone_from), install, man['remove'])
+    if not a.dry_run:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+        import pak_pin  # noqa: PLC0415  (owner 12-17: pinned game paks are never rewritten)
+        try:
+            pak_pin.guard_write(f"apply_pack into {install}", install)
+        except pak_pin.PakRewriteRefused as exc:
+            print(exc)
+            return 1
+        if a.clone_from:
+            clone(Path(a.clone_from), install, man['remove'])
     adds = [(rel, u) for rel, u in sorted(man['units'].items())]
     for rel, u in adds:
         print(f"ADD    {rel}  {u['bytes']} bytes  sha256={u['sha256'][:16]}")
+    if a.dry_run:
+        for rel in man['remove']:
+            print(f'REMOVE {rel}')
+        print(f"dry run: {len(adds)} adds, {len(man['remove'])} removes")
+        return 0
+    # every pack is copied and checked before the first loose file goes
+    for rel, u in adds:
+        dst = install / rel
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            atomic_copy(packs / rel, dst, u['sha256'])
+            if sha256(dst) != u['sha256']:
+                print(f'FAIL   {rel}: sha256 mismatch after copy'); return 1
+        except (OSError, ValueError) as exc:
+            print(f'FAIL   {rel}: {exc}'); return 1
     removed = kept = missing = 0
     for rel, digest in man['remove'].items():
         f = install / rel
-        if a.dry_run:
-            print(f'REMOVE {rel}'); removed += 1; continue
         if not f.is_file():
             missing += 1; continue
         if sha256(f) != digest:
             print(f'KEEP   {rel}  (changed since the pack was built)'); kept += 1; continue
         f.unlink(); removed += 1
-    if a.dry_run:
-        print(f'dry run: {len(adds)} adds, {removed} removes')
-        return 0
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-    import pak_pin  # noqa: PLC0415  (owner 12-17: pinned game paks are never rewritten)
-    try:
-        pak_pin.guard_write(f"apply_pack into {install}", install)
-    except pak_pin.PakRewriteRefused as exc:
-        print(exc)
-        return 1
-    for rel, u in adds:
-        dst = install / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        atomic_copy(packs / rel, dst, u['sha256'])
-        if sha256(dst) != u['sha256']:
-            print(f'FAIL   {rel}: sha256 mismatch after copy'); return 1
     # prune directories the removals emptied
     for dp, dn, fn in os.walk(install, topdown=False):
         if not dn and not fn and Path(dp) != install:

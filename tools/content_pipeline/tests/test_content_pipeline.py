@@ -763,3 +763,18 @@ def test_orm_neutral_fill_ao_mr_cases(tmp_path):
     assert (np.array(Image.open(m.orm.path)) == (255, 77, 77, 99)).all()
     m = _orm_mats(tmp_path, mr=(40, 150, 60, 99))                       # _arm-style MR unchanged
     assert m.orm.sha256 == gltf_io.sha256_bytes((tmp_path / "m.png").read_bytes())
+
+
+def test_failed_cook_with_overwrite_leaves_the_old_package_unchanged(tmp_path, monkeypatch):
+    src, *_ = make_gltf(tmp_path)
+    def asset():
+        return gltf_file.to_ir("panel", "staticProp:panel", src, meta={"frame": "gltf"}, work_dir=tmp_path / "w")
+    out = package.build_package([asset()], tmp_path / "pkg", mod_id="keep", compress=False)
+    before = {f.relative_to(out): f.read_bytes() for f in out.rglob("*") if f.is_file()}
+    def boom(*a, **k):
+        raise RuntimeError("cook failed")
+    monkeypatch.setattr(package, "cook_asset", boom)
+    with pytest.raises(RuntimeError):
+        package.build_package([asset()], out, mod_id="keep", compress=False, overwrite=True)
+    assert {f.relative_to(out): f.read_bytes() for f in out.rglob("*") if f.is_file()} == before
+    assert not (tmp_path / ".pkg.new").exists()

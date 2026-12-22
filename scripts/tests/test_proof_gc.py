@@ -124,3 +124,29 @@ def test_copy_part_unlinks_part_on_final_failure(tmp_path, monkeypatch):
     else:
         raise AssertionError("expected OSError")
     assert not (tmp_path / ".final.part").exists()
+
+
+def test_missing_ledger_stops_the_deletes_and_names_the_file(tmp_path, capsys):
+    root, ops = world(tmp_path)
+    (ops / "owner-directives.md").unlink()
+    before = sorted(str(p) for p in root.rglob("*"))
+    code = proof_gc.main(["--apply", "--root", str(root), "--ops", str(ops), "--days", "7"])
+    assert code != 0
+    assert sorted(str(p) for p in root.rglob("*")) == before
+    assert "owner-directives.md" in capsys.readouterr().out
+    assert proof_gc.main(["--root", str(root), "--ops", str(ops)]) == 0  # the dry run goes on
+
+
+def test_unreadable_plan_stops_the_deletes(tmp_path, monkeypatch, capsys):
+    root, ops = world(tmp_path)
+    (ops / "plans/p.md").write_text("plan")
+    real = Path.read_text
+    def read_text(self, *a, **k):
+        if self.name == "p.md":
+            raise PermissionError("locked")
+        return real(self, *a, **k)
+    monkeypatch.setattr(Path, "read_text", read_text)
+    before = sorted(str(p) for p in root.rglob("*"))
+    assert proof_gc.main(["--apply", "--root", str(root), "--ops", str(ops)]) != 0
+    assert sorted(str(p) for p in root.rglob("*")) == before
+    assert "p.md" in capsys.readouterr().out
