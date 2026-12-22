@@ -71,9 +71,9 @@ AtollSwell atSwell(float2 wp, float time, float strength, float rise, float foot
 float atBreaks(float2 wp, float across, float along, AtollCrest c, float weight, float sea) {   // how strongly crest c breaks here
     if (c.power <= 0.0 || c.since <= 0.0 || c.since >= AT_FOAM + 0.6) return 0.0;
     float spill = min(sea, 1.0) * smoothstep(0.32, 0.72, c.power), whole = 0.2 * max(sea - 0.75, 0.0);   // whole: a rough sea breaks in longer pieces
-    if (spill > weight) spill *= smoothstep(0.32 - whole, 0.50 - whole, gs_noise2(wp / 520.0 + 9.0 * c.n));
+    if (spill > weight) spill *= smoothstep(0.32 - whole, 0.50 - whole, atSoft(wp / 520.0 + 9.0 * c.n));
     float b = max(weight, spill);
-    if (b > 0.0) b *= smoothstep(0.22 - whole, 0.42 - whole, gs_noise2(float2(across / 310.0 + 5.3 * c.n, along / 900.0 + 23.7 * c.n))) * saturate(2.2 * c.power);
+    if (b > 0.0) b *= smoothstep(0.22 - whole, 0.42 - whole, atSoft(float2(across / 310.0 + 5.3 * c.n, along / 900.0 + 23.7 * c.n))) * saturate(2.2 * c.power);
     return b;
 }
 float2 atFoam(float b, float t) {   // b: strength, t: seconds since the foam reached this place
@@ -87,7 +87,7 @@ float2 atBreak(float2 wp, float time, AtollSwell s, float weight, float sea) {
     float ba = atBreaks(wp, across, along, s.a, weight, sea), bb = atBreaks(wp, across, along, s.b, weight, sea);
     bool edge = weight > 0.80;
     if (max(ba, bb) <= 0.0 && !edge) return float2(0.0, 0.0);
-    float ragged = 0.42 * gs_noise2(wp / 34.0) + 0.16 * gs_noise2(wp / 11.0);     // seconds the crest runs late here
+    float ragged = 0.58 * gs_noise2(wp / 27.0);     // seconds the crest runs late here; the lace pattern tears the edge finer
     float2 a = atFoam(ba, s.a.since - ragged), b = atFoam(bb, s.b.since - ragged);
     // Between two swells small waves keep the reef edge awake: short thin lines, each with its own place along the reef.
     float small = 0.0;
