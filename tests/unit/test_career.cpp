@@ -79,7 +79,7 @@ State rosterCompany() {
 std::string asV1(const std::string& v2) {
     const auto at = v2.find("l Order = "); REQUIRE(at != std::string::npos);
     const auto end = v2.find("FITend", at);
-    return replaceOnce(v2.substr(0, at) + (end == std::string::npos ? std::string{} : v2.substr(end)), "l Version = 2", "l Version = 1");
+    return replaceOnce(v2.substr(0, at) + (end == std::string::npos ? std::string{} : v2.substr(end)), "l Version = 3", "l Version = 1");
 }
 }
 
@@ -87,7 +87,7 @@ TEST_CASE("Career v2: order and the won-mission list survive a real FIT round tr
     State company = rosterCompany();
     company.order = Order::random;
     const auto bytes = build("v2_rt", [&](FitIniFile& f) { REQUIRE(save(f, company, "") == Save::wrote); });
-    CHECK(bytes.find("l Version = 2") != std::string::npos);
+    CHECK(bytes.find("l Version = 3") != std::string::npos);
     State back;
     withFile("v2_rtr", bytes, [&](FitIniFile& f) { REQUIRE(read(f, back) == Read::ok); });
     CHECK(back.order == Order::random);
@@ -123,9 +123,48 @@ TEST_CASE("Career v2: a v1 block (career B saves) still reads, as campaign order
     CHECK(back.completed.empty());
     CHECK(back.company == "Test Company");
     CHECK(back.pilots.size() == 2);
-    // The next save upgrades it to v2.
+    // The next save upgrades it to v3.
     const auto upgraded = build("v1_up", [&](FitIniFile& f) { REQUIRE(save(f, back, "") == Save::wrote); });
-    CHECK(upgraded.find("l Version = 2") != std::string::npos);
+    CHECK(upgraded.find("l Version = 3") != std::string::npos);
+}
+
+TEST_CASE("Career v3: the save name, the pack key, ALL MAPS and the contract's title survive a real FIT round trip") {
+    State company; REQUIRE(company.start("Round Trip", 5000, Order::allMaps));
+    company.saveName = "Career_Round_Trip";
+    company.completed = {"mc2_05", "some-pack/mc2_05"};                       // the same map name in the base game and in a pack are two wins
+    MissionSource source{"", "mc2_07", "cv1-0123456789abcdef", "Marsh Weather Service", "Complete the main objectives", 25000, true, "Seven", "mc2career"};
+    REQUIRE(company.accept({company.nextId, source, 2}));
+    const auto bytes = build("v3_rt", [&](FitIniFile& f) { REQUIRE(save(f, company, "") == Save::wrote); });
+    State back;
+    withFile("v3_rtr", bytes, [&](FitIniFile& f) { REQUIRE(read(f, back) == Read::ok); });
+    CHECK(back.order == Order::allMaps);
+    CHECK(back.saveName == company.saveName);
+    CHECK(back.completed == company.completed);
+    REQUIRE(back.contract);
+    CHECK(back.contract->source.title == "Seven");
+    CHECK(back.contract->source.campaign == "mc2career");
+    const auto again = build("v3_rt2", [&](FitIniFile& f) { REQUIRE(save(f, back, "") == Save::wrote); });
+    CHECK(again == bytes);
+    // A name that is no plain file name, and ALL MAPS in a version 2 block, are refused as damage: the block is kept raw.
+    State state;
+    withFile("v3_path", replaceOnce(bytes, "\"Career_Round_Trip\"", "\"..\\\\After_Mission\""), [&](FitIniFile& f) { CHECK(read(f, state) == Read::bad); });
+    withFile("v3_as2", replaceOnce(bytes, "l Version = 3", "l Version = 2"), [&](FitIniFile& f) { CHECK(read(f, state) == Read::bad); });
+}
+
+TEST_CASE("Career v3: win 257 settles and drops the oldest win") {
+    State s; REQUIRE(s.start("Long Company", 0, Order::allMaps));
+    MissionSource source{"", "m", "cv1-1", "e", "o", 0, true};
+    for (long i = 0; i <= maxCompleted; ++i) {
+        source.mission = "map" + std::to_string(i);
+        REQUIRE(s.accept({s.nextId, source, 1}));
+        REQUIRE(s.launch(source));
+        REQUIRE(s.finish(s.contract->id, {true, 0}));
+        REQUIRE(s.settle(s.contract->id, 0));
+    }
+    CHECK(std::ssize(s.completed) == maxCompleted);
+    CHECK(s.completed.front() == "map1");
+    CHECK(s.completed.back() == "map256");
+    CHECK(valid(s));
 }
 
 TEST_CASE("Career v2: settle records a won mission once; a loss records nothing") {
@@ -221,8 +260,8 @@ TEST_CASE("Career: an unreadable block never fails the load, is kept raw, and is
     const State company = rosterCompany();
     const auto good = build("bad_good", [&](FitIniFile& f) { REQUIRE(save(f, company, "") == Save::wrote); });
     const std::vector<std::pair<const char*, std::string>> damaged{
-        {"future version", replaceOnce(good, "l Version = 2", "l Version = 3")},
-        {"old version", replaceOnce(good, "l Version = 2", "l Version = 0")},
+        {"future version", replaceOnce(good, "l Version = 3", "l Version = 4")},
+        {"old version", replaceOnce(good, "l Version = 3", "l Version = 0")},
         {"bad order", replaceOnce(good, "l Order = 0", "l Order = 7")},
         {"duplicate win", replaceOnce(good, "st Completed1 = \"acb_carver_02\"", "st Completed1 = \"acb_carver_01\"")},
         {"negative count", replaceOnce(good, "l PilotCount = 2", "l PilotCount = -1")},
@@ -261,7 +300,7 @@ TEST_CASE("Career: a small unreadable block survives a large block after it") {
         REQUIRE(f.writeBlock("Padding") == 13);
         const auto pad = padLines(3u << 20);
         REQUIRE(f.write(reinterpret_cast<unsigned char*>(const_cast<char*>(pad.data())), pad.size()) == static_cast<long>(pad.size()));
-    }), "l Version = 2", "l Version = 3");
+    }), "l Version = 3", "l Version = 4");
     const std::string original = careerBody(bytes, "[Padding]");
     Kept kept;
     withFile("big_after_r", bytes, [&](FitIniFile& f) {
@@ -282,7 +321,7 @@ TEST_CASE("Career: an unreadable block too large to keep is never silently dropp
         REQUIRE(save(f, company, "") == Save::wrote);
         const auto pad = padLines(maxRawBytes + 1);
         REQUIRE(f.write(reinterpret_cast<unsigned char*>(const_cast<char*>(pad.data())), pad.size()) == static_cast<long>(pad.size()));
-    }), "l Version = 2", "l Version = 3");
+    }), "l Version = 3", "l Version = 4");
     Kept kept;
     withFile("big_body_r", bytes, [&](FitIniFile& f) {
         State state;

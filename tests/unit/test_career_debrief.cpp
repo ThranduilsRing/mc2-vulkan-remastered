@@ -122,5 +122,5 @@ TEST_CASE("Career debrief: loading a save taken at debrief stays on the menu so 
     CHECK(body.find("Phase::debrief") != std::string::npos);
     CHECK(body.find("settleReachable()") != std::string::npos);
     CHECK(body.find("setDrawBackground( true )") != std::string::npos);
-    CHECK(body.find("status = RESTART") != std::string::npos);   // every other load still restarts into logistics
+    CHECK(body.find("status = missionEntryStatus();") != std::string::npos);   // every other load goes on into the mission: logistics, or the briefing at home
 }

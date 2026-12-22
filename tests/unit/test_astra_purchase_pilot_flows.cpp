@@ -71,7 +71,7 @@ TEST_CASE("astra #144: a click on the frame the list box opens a promotion is no
 }
 
 TEST_CASE("astra #14: the career qualification cache is revalidated against the mission file digests") {
-    const std::string body = slice(readSource("code/career_content.cpp"), "std::vector<Qualified> qualifyMounted()", "Qualified qualifyMountedMission");
+    const std::string body = slice(readSource("code/career_content.cpp"), "std::vector<Qualified> qualifyMounted(const Ground& ground)", "Qualified qualifyMountedMission");
     REQUIRE(!body.empty());
     CHECK(has(body, "factsStale("));
 }

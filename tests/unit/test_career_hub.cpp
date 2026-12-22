@@ -2,6 +2,7 @@
 // are live behind CareerPreview and go through the LogisticsData career adapter only. The dialog needs the engine and the engine, so these
 // pins read the source; the adapter's rules are tested in test_career_launch.cpp / test_career_debrief.cpp.
 #include "doctest.h"
+#include "career_home.h"
 #include "career_roster.h"
 #include <fstream>
 #include <iterator>
@@ -30,9 +31,11 @@ TEST_CASE("Career hub: the dialog and its entry stay behind CareerPreview") {
 
 TEST_CASE("Career hub: every action goes through the adapter, never the solo reset path or a bare state change") {
     const std::string hub = body(readSource("/code/career_preview.h"), "inline Action previewPrimary(");
-    CHECK(hub.find("data.startCareer(") != std::string::npos);
+    CHECK(hub.find("return Action::start;") != std::string::npos);   // the menu mounts the company's layers, then starts it through the adapter
+    const std::string menu = readSource("/code/mainmenu.cpp");
+    CHECK(menu.find("LogisticsData::instance->startCareer(std::string(mc2::career::newCompany), prefs.gameRules, order)") != std::string::npos);
     CHECK(hub.find("data.careerOffers()") != std::string::npos);
-    CHECK(hub.find("data.acceptCareerContract(offers.front())") != std::string::npos);
+    CHECK(hub.find("data.acceptCareerContract(shownOffer(offers))") != std::string::npos);
     CHECK(hub.find("data.launchCareerContract()") != std::string::npos);
     CHECK(hub.find("data.settleCareer()") != std::string::npos);
     CHECK(hub.find("setSingleMission(") == std::string::npos);
@@ -42,14 +45,14 @@ TEST_CASE("Career hub: every action goes through the adapter, never the solo res
     CHECK(readSource("/code/career_preview.h").find("reduxPreview") == std::string::npos);   // the unapproved placeholder source is gone
 }
 
-TEST_CASE("Career hub: a launch hands the mission to the main menu's RESTART") {
+TEST_CASE("Career hub: a launch hands the mission to the main menu, which enters the briefing on the home campaign and RESTARTs otherwise") {
     const std::string hub = body(readSource("/code/career_preview.h"), "inline Action previewPrimary(");
     CHECK(hub.find("if (notice.empty()) return Action::launch;") != std::string::npos);
     const std::string dialog = readSource("/code/career_dialog.cpp");
-    CHECK(dialog.find("previewPrimary( prefs.gameRules ) == mc2::career::Action::launch") != std::string::npos);
+    CHECK(dialog.find("if ( action == mc2::career::Action::launch ) { launchRequested = true;") != std::string::npos);
     const std::string menu = readSource("/code/mainmenu.cpp");
-    const auto call = menu.find("CareerDialog::instance()->launchRequested) status = RESTART");
-    CHECK(call != std::string::npos);
+    CHECK(menu.find("CareerDialog::instance()->launchRequested) status = missionEntryStatus();") != std::string::npos);
+    CHECK(menu.find("isHomeCampaign() ? LogisticsScreen::SKIPONENEXT : LogisticsScreen::RESTART") != std::string::npos);
 }
 
 TEST_CASE("Career hub (astra r3 HIGH): the opening mission is excluded at generation, acceptance and launch, not only at draw time") {
@@ -72,7 +75,7 @@ TEST_CASE("Career hub (astra r3 HIGH): a loaded career between missions returns 
     const std::string menu = readSource("/code/mainmenu.cpp");
     const auto load = menu.find("else if ( mc2::career::loadReachesHub() && openCareerHub() )");
     REQUIRE(load != std::string::npos);
-    const std::string hubBranch = menu.substr(load, menu.find("status = RESTART;", load) - load);
+    const std::string hubBranch = menu.substr(load, menu.find("status = missionEntryStatus();", load) - load);
     CHECK(hubBranch.find("setDrawBackground( true );") != std::string::npos);   // the career window draws only on the background menu
     CHECK(menu.substr(load, 80).find("&& openCareerHub()") != std::string::npos);   // the dialog is built and opened before the window counts as open (pinned by the find above too)
     const auto boot = menu.find("boot-load-save: loaded {}");
@@ -110,14 +113,13 @@ TEST_CASE("Career r4 (astra HIGH): a random company always has a starter lance; 
 }
 
 TEST_CASE("Career r4 (astra MED): the hub save has a destination after a load, and a failed save is told to the player") {
-    using namespace mc2::career;
-    CHECK(hubSaveStem("acb_carver_03", "acb_carver_04", "Co") == "acb_carver_03");   // a played session keeps the mission-end autosave name
-    CHECK(hubSaveStem("", "acb_carver_04", "Co") == "acb_carver_04");                // a loaded career: loading cleared the last mission
-    CHECK(hubSaveStem("", "", "Ember Quay Company") == "Ember Quay Company");
-    CHECK(hubSaveStem("", "", "") == "career");
     const std::string adapter = readSource("/code/logisticsdata_career.cpp");
-    CHECK(adapter.find("hubSaveStem( getLastMission(), getCurrentMission(), career.company )") != std::string::npos);
-    CHECK(adapter.find("if ( last.empty() ) return false;") == std::string::npos);   // no silent do-nothing
+    CHECK(adapter.find("if ( career.active() && career.saveName.empty() ) career.saveName = newSaveName( career.company );") != std::string::npos);   // an older save
+    CHECK(adapter.find("IDS_AUTOSAVE_NAME") == std::string::npos);                   // never the name of a normal campaign's autosave
+    const std::string results = readSource("/code/missionresults.cpp");
+    const auto writer = results.find("void MissionResults::end()");
+    REQUIRE(writer != std::string::npos);
+    CHECK(results.find("career.active()", writer) < results.find("IDS_AUTOSAVE_NAME", writer));
     const std::string hub = readSource("/code/career_preview.h");
     CHECK(hub.find("The autosave failed") != std::string::npos);
 }
