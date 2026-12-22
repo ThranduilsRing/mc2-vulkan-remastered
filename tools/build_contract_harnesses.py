@@ -273,7 +273,9 @@ def build_and_run_unit_tests(config, run, asan=False, only=None, preset=None,
     # One configure+build per tree: merge_gate overlaps the contracts board (audio_music_stream builds mc2_tests with --only)
     # with the harnesses step, and two MSBuilds in one tree fail on the shared PDB (C1041, W138 laptop gate).
     lock = TreeLock(str(bdir.parent), bdir.name)
-    if not lock.acquire(TREE_LOCK_WAIT_S):
+    with build_tokens.register_demand(tree=str(bdir)):   # "waits its turn" for row_watchdog: contracts' audio row waits here while unit builds
+        locked = lock.acquire(TREE_LOCK_WAIT_S)
+    if not locked:
         return False, f"build failed:\nanother build held {bdir.name} for {TREE_LOCK_WAIT_S}s ({lock.holder()})"
     try:
         configured, receipt, signature = prepare_unit_tree(bdir, commands[0])

@@ -92,15 +92,16 @@ def lease_waiting(pid: int) -> bool:
 
 
 def token_waiting(pid: int) -> bool:
-    """A process of `pid`'s tree is queued for host build tokens. build_tokens prints that every 30 s, but check-contracts keeps each row's output to
-    itself: a contracts run whose last row was queued died as a HANG (pc_run of e8e38b3f, 12-21 23:45). build_tokens ends the wait after 20 min."""
+    """A process of `pid`'s tree is queued for host build tokens, or ("demand") for a build tree another build holds. build_tokens prints that every
+    30 s, but check-contracts keeps each row's output to itself: a contracts run whose last row was queued died as a HANG (pc_run of e8e38b3f, 12-21
+    23:45). build_tokens ends the wait after 20 min, the tree lock after 30."""
     queued = set()
     for path in Path(os.environ.get("MC2_BUILD_TOKEN_DIR") or _TOKEN_DIR).glob("ticket-*.lock"):
         try:
             with path.open("rb") as f:
                 f.seek(1)   # byte 0 is the owner's lock
                 rec = json.load(f)
-            if rec.get("state") == "waiter":
+            if rec.get("state") in ("waiter", "demand"):
                 queued.add(rec.get("pid"))
         except (OSError, ValueError, AttributeError):   # granted or released in this moment
             continue
