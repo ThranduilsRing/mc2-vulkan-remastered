@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cmath>
 #include "gos_static_prop_batcher_internal.h"
+#include "prop_lit_core.h"
 #include "mc2fmt.h"
 #include "../../mclib/battle_bench_sink.h"
 #include "diagnostic_trace.h"
@@ -205,12 +206,14 @@ bool GpuStaticPropBatcher::submitMultiShape(TG_MultiShape* multi,
     // Section 9 Item 5 confirmed all leaves of a multishape see identical
     // lightData_, so any non-null SHAPE_NODE works as the gather receiver.
     TG_Shape* firstShapeNodeLeaf = nullptr;
+    bool hasLitCore = false;   // WINDOWS-1221: a lit-window core behind the glass of this multishape
     for (int i = 0; i < n; ++i) {
         const TG_ShapeRec& rec = multi->listOfShapes[i];
         if (!rec.processMe || !rec.node) continue;
         const TG_Shape* child = rec.node.get();
         if (!child->myType) continue;
         if (child->myType->GetNodeType() != SHAPE_NODE) continue;  // skip helpers
+        hasLitCore = hasLitCore || (child->isWindow && !child->lightsOut);
         const TG_TypeShape* ts = static_cast<const TG_TypeShape*>(child->myType);
         if (firstShapeNodeLeaf == nullptr) firstShapeNodeLeaf = rec.node.get();
         if (s_typeIndex.find(ts->stableId()) == s_typeIndex.end()) {
@@ -532,6 +535,7 @@ bool GpuStaticPropBatcher::submitMultiShape(TG_MultiShape* multi,
         uint32_t flags = 0;
         if (child->lightsOut)   flags |= (1u << 0);
         if (child->isWindow)    flags |= (1u << 1);
+        flags |= mc2::prop_lit_core::leafFlag(hasLitCore, child->isWindow);
         // Bit-2: foliage/alpha-test. Enables abs(NdotL) two-sided lighting in
         // static_prop.vert so cross-quad tree faces light consistently from
         // all camera angles (face normals rotate with view → dark face shadow

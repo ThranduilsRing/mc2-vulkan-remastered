@@ -6,6 +6,7 @@ extern uint32_t mc2LightSlotBakedHighWater();
 #include "bdactor_internal.h"
 #include "sim_overlap.h"
 #include "gos_static_prop_registry.h"
+#include "prop_lit_core.h"
 #include "../RenderCore/axis_convert.h"
 #include "mc2fmt.h"
 #include "../code/render_view.h"
@@ -241,6 +242,11 @@ void BldgAppearance::registerStatic() {
 	// 2026-05-10 diag: count outcomes for buildings to see why so few reach count>1.
 	int diag_total = 0, diag_skip_processMe = 0, diag_skip_helper = 0,
 	    diag_skip_unreg = 0, diag_added = 0;
+	bool hasLitCore = false;   // WINDOWS-1221: a lit-window core behind the glass of this building
+	for (int i = 0; i < numShapes && !hasLitCore; ++i) {
+		const TG_ShapeRec* rec = bldgShape->GetShapeRec(i);
+		hasLitCore = rec && rec->processMe && rec->node && rec->node->IsShapeNode() && rec->node->GetIsWindow() && !rec->node->GetLightsOut();
+	}
 	for (int i = 0; i < numShapes; ++i) {
 		++diag_total;
 		const TG_ShapeRec* rec = bldgShape->GetShapeRec(i);
@@ -300,6 +306,7 @@ void BldgAppearance::registerStatic() {
 		if (child->GetLightsOut())   flags |= (1u << 0);
 		if (child->GetIsWindow())    flags |= (1u << 1);
 		if (child->GetIsAlphaTest())   flags |= (1u << 2);   // FOLIAGE-ALPHAFLAG-1: kFlagIsAlphaTest, as submitMultiShape sets it
+		flags |= mc2::prop_lit_core::leafFlag(hasLitCore, child->GetIsWindow());
 		// rec->shapeToWorld is LinearMatrix4D; convert to Matrix4D for buildRecipeFromShape().
 		glm::mat4 xform = glm::mat4(rec->shapeToWorld);
 		// TERRAIN-DECAL-SLICE-0A: replace the yaw-only leaf transform with the
