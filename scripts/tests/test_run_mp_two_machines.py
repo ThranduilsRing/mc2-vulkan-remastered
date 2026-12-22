@@ -130,8 +130,8 @@ def test_the_plan_sends_differing_and_missing_files_and_removes_laptop_only_ones
     """12-22: the laptop's 12-02 data had data/tgl/1024/cook.json (and 9 more) that this PC lacks; the join refused."""
     pc = {"data/tgl/a.ini": "1", "data/tgl/b.glb": "2", "data/tgl/new.json": "3"}
     laptop = {"data/tgl/a.ini": "1", "data/tgl/b.glb": "old", "data/tgl/1024/cook.json": "4"}
-    assert tm.sync_plan(pc, laptop) == dict(replace=["data/tgl/b.glb", "data/tgl/new.json"], remove=["data/tgl/1024/cook.json"])
-    assert tm.sync_plan(pc, dict(pc)) == dict(replace=[], remove=[])
+    assert tm.sync_plan(pc, laptop) == dict(replace=["data/tgl/b.glb", "data/tgl/new.json"], remove=["data/tgl/1024/cook.json"], expected=pc)
+    assert tm.sync_plan(pc, dict(pc)) == dict(replace=[], remove=[], expected=pc)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the farm job tree junctions data/ on Windows")
@@ -177,3 +177,39 @@ def test_the_normal_clock_end_is_no_failure_but_an_early_disconnect_is(tmp_path)
     early = tmp_path / "early"
     early.mkdir()
     assert tm.first_failure(*peers(early, host, client), 9000, rcs, wall_clock=True) == "step 5, client, STOP MP peer disconnected"
+
+
+def test_the_first_mounted_pack_part_wins_as_in_the_engine(tmp_path):
+    """mclib/vfs_index.cpp mountParts: extras, extras-2, ..., loose, loose-2, ...; an earlier part wins within the loose rung."""
+    (tmp_path / "paks").mkdir()
+    for name, data in (("loose.mc2pak", b"loose"), ("loose-2.mc2pak", b"loose-2"), ("extras.mc2pak", b"extras"), ("extras-2.mc2pak", b"extras-2")):
+        with zipfile.ZipFile(tmp_path / "paks" / name, "w") as archive:
+            archive.writestr("data/tgl/a.ini", data)
+            archive.writestr(f"data/tgl/{name}.ini", data)
+    found = tm.sim_set(tmp_path)
+    assert found["data/tgl/a.ini"] == hashlib.sha256(b"extras").hexdigest()
+    assert tm.read_member(tmp_path, "data/tgl/a.ini") == b"extras"
+    assert [p.name for p in tm.pak_parts(tmp_path)] == ["extras.mc2pak", "extras-2.mc2pak", "loose.mc2pak", "loose-2.mc2pak"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the farm job tree junctions data/ on Windows")
+def test_a_laptop_key_held_in_a_pak_stops_the_job_instead_of_claiming_a_removal(tmp_path):
+    import _winapi
+    seed = install_with(tmp_path / "install", {"data/tgl/a.ini": b"same"}, {"data/tgl/gone.glb": b"deleted on main"})
+    job = tmp_path / "work" / "0123"
+    (job / "mp-proof").mkdir(parents=True)
+    _winapi.CreateJunction(str(seed / "data"), str(job / "data"))
+    (job / "paks").mkdir()
+    os.link(seed / "paks" / "loose.mc2pak", job / "paks" / "loose.mc2pak")
+    pc = {"data/tgl/a.ini": hashlib.sha256(b"same").hexdigest()}
+    plan = tm.sync_plan(pc, tm.sim_set(seed))
+    assert plan["remove"] == ["data/tgl/gone.glb"]
+    (job / tm.SYNC_FILE).write_text(json.dumps(plan), encoding="utf-8")
+    with pytest.raises(SystemExit, match="still differ .*needs host.py reseed.*data/tgl/gone.glb"):
+        tm.apply_sim_sync(job, tmp_path / "work")
+
+
+@pytest.mark.parametrize("network, public", [("Wi-Fi=Public", True), ("Wi-Fi=Private", False), ("Wi-Fi=Private,vEthernet (WSL)=Public", False),
+                                             ("no interface owns the endpoint address", False), ("", False)])
+def test_only_the_endpoint_interface_profile_counts(network, public):
+    assert tm.network_is_public(network) is public

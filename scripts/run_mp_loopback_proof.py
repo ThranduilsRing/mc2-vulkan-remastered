@@ -313,6 +313,17 @@ def arguments(argv=None, *, combat_ticks=18000, lobby_ticks=18000):
     return args
 
 
+def normal_clock_end(trace: Path, ticks: int) -> bool:
+    """A normal-clock peer that ends second stops with peer disconnected/stalled (rc 3) after its --ticks steps (as run_pair accepts)."""
+    try:
+        hashes, _ = read_trace(trace)
+        lines = [line.strip() for line in trace.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
+    except (OSError, ValueError):
+        return False
+    stops = [line for line in lines if line.startswith(("STOP ", "[MP_DESYNC]"))]
+    return len(hashes) >= ticks and len(stops) == 1 and stops[0] in ("STOP MP peer disconnected", "STOP MP peer stalled")
+
+
 def run_role(args, out):
     slot = 0 if args.role == "host" else 1
     peer = out / ("host" if slot == 0 else "client")
@@ -329,7 +340,7 @@ def run_role(args, out):
             proc = peer_start(str(args.install), str(peer), slot, args.port, args.ticks,
                               args.timeout, args.render != "none", logs, args.address, args.combat, args.wall_clock, roster=args.roster)
             rc = proc.wait(timeout=args.timeout)
-            if rc != (3 if args.force_desync else 0):
+            if rc != (3 if args.force_desync else 0) and not (args.wall_clock and rc == 3 and normal_clock_end(peer / "session.trace", args.ticks)):
                 raise ValueError(f"role exited {rc}; see peer logs")
             if "[SHUTDOWN] audio end" not in (peer / "stderr.log").read_text(errors="replace"):
                 raise ValueError("engine shutdown incomplete")
