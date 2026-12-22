@@ -61,6 +61,7 @@ float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod);
 #include "terrain/world_patch_noise.slang"   // GROUND-MOTTLE-REF3: shared world patch field (vegetation colours from it too)
 #include "terrain/axis.slang"   // mc2ToRender: the POM view vector is built in the MC2 world frame
 #include "terrain/water_reactive.slang"   // gs_terrain / gs_bubbleWalls (glsl-studies 08 stranded froth)
+#include "include/shore_surf.slang"   // WATER-SHORE-REDO: the water's own waves wet this ground (shore variety 5)
 #include "terrain/edge_haze.slang"   // edgeHazeAmount + EDGE_HAZE_SKY, shared with GL
 
 [[vk::constant_id(0)]] const int kCsmDebugMode = 0;   // vk-present-instance 8: spec constant from MC2_SHADOW_DEBUG_MODE; mode 0 compiles the debug chain out
@@ -599,6 +600,8 @@ void main([[vk::location(0)]] float3 worldPos,
             sandWet = sandW * (1.0 - smoothstep(runUp * 0.5, runUp + 0.8, aboveS + nFine * 0.6));
         }
     }
+    const bool surfGround = uT.shoreSwashRunAmp < 0.0;   // WATER-SHORE-REDO (shore variety 5): ssGround below replaces this wet band
+    if (surfGround) sandWet = 0.0;
     if (texSize3D(u_matNormalArray).z > MAT_LAYER_SAND) mv_sandW = sandW;
 
     if (uT.groundMottleOn != 0) {
@@ -837,7 +840,27 @@ void main([[vk::location(0)]] float3 worldPos,
             g_groundAoMul = lerp(1.0, aoAll, 1.0 - cliffSun * shadow);
         }
         baseColor *= 1.0 + mv_sandGrain * SAND_GRAIN * mv_sandW;   // SHORELINE-SAND-1: the sand layer's own grain
+        SurfGround surfG; surfG.wet = 0.0; surfG.gloss = 0.0; surfG.film = 0.0; surfG.foam = 0.0;
+        if (surfGround && TS_shorelineOn > 1 && kPlanarReflection == 0 && v_worldPos.z < uT.shorelineWaterElev + 17.0 && v_worldPos.z > uT.shorelineWaterElev - 40.0) {
+            float2 down = baseNormal.xy / max(length(baseNormal.xy), 1e-4);
+            surfG = ssGround(v_worldPos.xy, v_worldPos.z - uT.shorelineWaterElev, down, max(length(mv_coarseGradient), 0.03), gmFootprint, uT.shorelineTime);
+            float bare = cementHit ? 0.0 : (1.0 - F3pc) * (1.0 - materialSnow);
+            surfG.wet *= bare; surfG.gloss *= bare; surfG.film *= bare; surfG.foam *= bare;
+            // Wet sand is darker and a little warmer, never blue: water between the grains sends less light back out.
+            baseColor *= lerp(float3(1.0), float3(0.56, 0.53, 0.49), surfG.wet);
+        }
         lit = shadeGround(baseColor, N, normalLight, shadow, pureConcrete, v_worldPos, macroN, resolveLampNormal, lampLod);
+        if (surfG.gloss + surfG.foam > 0.002) {
+            float light = clamp(dot(lit, float3(0.299, 0.587, 0.114)) / max(dot(baseColor, float3(0.299, 0.587, 0.114)), 0.04), 0.0, 2.5);
+            float3 eyeW = normalize(mc2ToRender(uT.cameraPosMC2.xyz) - v_worldPos), sunW = normalize(uEnv.sunDirLive.xyz);
+            float3 wetN = normalize(lerp(N, macroN, 0.75));
+            float fr = 0.03 + 0.55 * pow(1.0 - saturate(dot(eyeW, wetN)), 4.0);
+            float spec = pow(saturate(dot(wetN, normalize(eyeW + sunW))), 90.0) * shadow;
+            lit = lerp(lit, float3(0.60, 0.64, 0.66) * light, fr * surfG.gloss);   // the sky in the wet film
+            lit += float3(0.55, 0.52, 0.46) * (spec * surfG.gloss * light);
+            lit = lerp(lit, lit * float3(0.88, 0.97, 0.96) + float3(0.012, 0.030, 0.030) * light, surfG.film);
+            lit = lerp(lit, float3(0.84, 0.87, 0.84) * light, 0.88 * surfG.foam * (1.0 - 0.65 * clamp((1.0 - uEnv.sceneLight.x) * 2.5, 0.0, 1.0)));
+        }
         lit = max(lit + cdSpec * shadow, float3(0.0));
 
         // Map-edge and range fog belong to the opaque fog pass.
