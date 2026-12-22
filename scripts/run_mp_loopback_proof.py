@@ -94,12 +94,21 @@ HOOK_GATE = "MC2_MP_WATCH_HOOK"
 HOOK_ECHO_TICKS = 60  # code/mp_watch_hook.h kEchoTicks
 
 
-def hook_tags(env: dict) -> None:
-    """242: a run with the test-only watch hook turns on its print tag, so the receipt below can be read."""
+def hook_tags(env: dict, root: Path) -> None:
+    """242: a run with the test-only watch hook turns on its print tag, so the receipt below can be read, and records the spec in the
+    peer folder (watch_hook.spec), so a later --compare-only judges the receipt whatever its own environment holds."""
     if env.get(HOOK_GATE):
         tags = env.get("MC2_DIAG_TAGS") or QUIET_TAG_DEFAULTS
         if "MP_WATCH_HOOK" not in tags.split(","):
             env["MC2_DIAG_TAGS"] = tags + ",MP_WATCH_HOOK"
+        root.mkdir(parents=True, exist_ok=True)
+        (root / "watch_hook.spec").write_text(env[HOOK_GATE], encoding="utf-8")
+
+
+def hook_spec(peers) -> str | None:
+    """The hook spec a run was made with: the one a peer folder recorded, else the current environment's."""
+    recorded = [(peer / "watch_hook.spec").read_text(encoding="utf-8").strip() for peer in peers if (peer / "watch_hook.spec").exists()]
+    return next(iter(recorded), None) or os.environ.get(HOOK_GATE) or None
 
 
 def _peer_logs(peer: Path) -> str:
@@ -110,7 +119,8 @@ def _peer_logs(peer: Path) -> str:
 def hook_receipt_errors(peers, spec: str) -> tuple[list[str], dict]:
     """242: a run with MC2_MP_WATCH_HOOK passes only if the hook acted. The acting game printed its receipt (attack: at least one
     admitted order), both games printed the echo at least 60 steps after the hook step with the same next free watch number (the run
-    did not end first: wall clock, --win-after-sec, a stop), and no order from the hook step on was refused in either game."""
+    did not end first: wall clock, --win-after-sec, a stop), no agreed order from the hook step on was refused in either game, and no
+    player order was refused at the queue (those lines carry no step; in a headless pair only the hook gives player orders)."""
     fields = spec.split(":")
     try:
         slot, mode, tick = int(fields[0]), fields[1], int(fields[2]) if len(fields) > 2 else 300
@@ -223,7 +233,7 @@ def peer_start(install: str, directory: str, slot: int, port: int, ticks: int,
         # run_pair appends clicks at the real controls' reported hit regions.
         script = ["wait 180"]
         (root / "lobby.script").write_text("\n".join(script) + "\n", encoding="utf-8")
-    hook_tags(env)
+    hook_tags(env, root)
     log = logs.enter_context((root / "launcher.log").open("w", encoding="utf-8"))
     return nofocus.spawn(argv, env=env, cwd=install, stdout=log, stderr=subprocess.STDOUT)
 
@@ -504,7 +514,8 @@ def run_role(args, out):
                 raise ValueError(f"role exited {rc}; see peer logs")
             if "[SHUTDOWN] audio end" not in (peer / "stderr.log").read_text(errors="replace"):
                 raise ValueError("engine shutdown incomplete")
-            result = dict(result="PASS", role=args.role, comparison="PENDING --compare-only")
+            # 242: a hook run has no verdict here; --compare-only judges the hook receipt of both folders.
+            result = dict(result="PENDING" if hook_spec([peer]) else "PASS", role=args.role, comparison="PENDING --compare-only")
     except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired) as error:
         result = dict(result="FAIL", error=str(error))
     finally:
@@ -662,8 +673,8 @@ def run_pair(args, out, kill_peer=None):
                         raise ValueError("unexpected stop during wall-clock proof")
             if args.loss and shim.dropped == 0:
                 raise ValueError("loss injection did not drop a datagram")
-            if os.environ.get(HOOK_GATE):
-                hook_errors, result["watch_hook"] = hook_receipt_errors(peers, os.environ[HOOK_GATE])
+            if spec := hook_spec(peers):
+                hook_errors, result["watch_hook"] = hook_receipt_errors(peers, spec)
                 if hook_errors:
                     raise ValueError(hook_errors[0])
             missing = missing_captures(args.render, peers, killed)
@@ -732,7 +743,12 @@ def main() -> int:
     directions = ["client", "host"] if args.kill_peer == "both" else [args.kill_peer]
     if args.compare_only:
         try:
-            peers = (args.out / "session/host", args.out / "session/client")
+            peers = [args.out / "session/host", args.out / "session/client"]
+            watch_hook = None
+            if spec := hook_spec(peers):
+                hook_errors, watch_hook = hook_receipt_errors(peers, spec)
+                if hook_errors:
+                    raise ValueError(hook_errors[0])
             compared = args.ticks
             if args.wall_clock:
                 # As run_pair: a normal-clock pair runs for --duration seconds, so both traces pass --ticks; compare the common steps.
@@ -742,13 +758,16 @@ def main() -> int:
                     raise ValueError("wall-clock run did not reach the required tick count")
             runs = [dict(result="PASS", **compare_traces(*peers, compared, args.force_desync, args.combat,
                                                          12 if args.wall_clock else 2, roster=args.roster))]
+            if watch_hook is not None:
+                runs[0]["watch_hook"] = watch_hook
         except (ValueError, OSError) as error:
             runs = [dict(result="FAIL", error=str(error))]
     elif args.role != "both":
         runs = [run_role(args, args.out / "session")]
     else:
         runs = [run_pair(args, args.out / (direction or "session"), direction) for direction in directions]
-    result = dict(result="PASS" if all(run["result"] == "PASS" for run in runs) else "FAIL", runs=runs)
+    verdicts = {run["result"] for run in runs}
+    result = dict(result="FAIL" if verdicts - {"PASS", "PENDING"} else "PENDING" if "PENDING" in verdicts else "PASS", runs=runs)
     (args.out / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     images = []
     for png in args.out.rglob("*.png"):
@@ -758,7 +777,7 @@ def main() -> int:
         + '<pre>' + html.escape(json.dumps(result, indent=2)) + '</pre>' + ''.join(images)
         + ("<p>Off-screen screenshots NOT RUN (headless protocol/combat proof).</p>" if not images else ""), encoding="utf-8")
     print(json.dumps(result))
-    return 0 if result["result"] == "PASS" else 1
+    return 0 if result["result"] in ("PASS", "PENDING") else 1   # PENDING: a role ran; its verdict is the later --compare-only
 
 
 if __name__ == "__main__":

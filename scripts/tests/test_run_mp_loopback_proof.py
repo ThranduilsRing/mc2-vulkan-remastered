@@ -338,7 +338,7 @@ def _hook_peers(tmp_path, case, mode="attack"):
         trace = "".join(f"H {t} a b c d e\n" for t in range(1, end + 1))
         if case == "refused":
             trace += "R 2403 101 2 Permission(2)\n"
-        (peer / "session.trace").write_text("R 4 100 0 Permission(2)\n" + trace)
+        (peer / "session.trace").write_text("C 1 00\nR 4 100 0 Permission(2)\n" + trace)
     return peers
 
 
@@ -363,14 +363,42 @@ def test_watch_hook_spec_that_cannot_act_fails(tmp_path, spec):
 
 def test_watch_hook_turns_on_its_print_tag(tmp_path, monkeypatch):
     env = {}
-    lp.hook_tags(env)
-    assert "MC2_DIAG_TAGS" not in env
+    lp.hook_tags(env, tmp_path / "off")
+    assert "MC2_DIAG_TAGS" not in env and not (tmp_path / "off").exists()
     env = {lp.HOOK_GATE: "1:point", "MC2_DIAG_TAGS": "COOP_UI"}
-    lp.hook_tags(env)
-    assert env["MC2_DIAG_TAGS"] == "COOP_UI,MP_WATCH_HOOK"
+    lp.hook_tags(env, tmp_path / "on")
+    assert env["MC2_DIAG_TAGS"] == "COOP_UI,MP_WATCH_HOOK" and (tmp_path / "on" / "watch_hook.spec").read_text() == "1:point"
     spawned = {}
     monkeypatch.setenv(lp.HOOK_GATE, "1:point")
     monkeypatch.setattr(lp.nofocus, "spawn", lambda argv, env, **k: spawned.update(env))
     with lp.ExitStack() as logs:
         lp.peer_start(str(tmp_path), str(tmp_path), 0, 23460, 3600, 5, False, logs, lobby=True)
     assert spawned["MC2_DIAG_TAGS"] == "COOP_UI,MP_WATCH_HOOK"
+
+
+@pytest.mark.parametrize("case", ["green", "all-refused"])
+def test_compare_only_judges_the_recorded_hook_receipt(tmp_path, monkeypatch, case):
+    """242: --compare-only over a hook run reads the spec the peers recorded, even with no hook in its own environment."""
+    monkeypatch.delenv(lp.HOOK_GATE, raising=False)
+    out = tmp_path / "proof"
+    (out / "session").mkdir(parents=True)
+    for peer in _hook_peers(out / "session", case):
+        (peer / "watch_hook.spec").write_text("1:attack:2400:131747")
+    monkeypatch.setattr(sys, "argv", ["run_mp_loopback_proof.py", "--install", str(tmp_path), "--out", str(out), "--compare-only", "--ticks", "3600"])
+    assert lp.main() == (0 if case == "green" else 1)
+    assert case == "green" or "never acted" in (out / "result.json").read_text()
+
+
+def test_a_hook_role_run_is_pending(tmp_path, monkeypatch):
+    """242: one role of a two-PC hook run cannot read the other game's receipt: it reports PENDING, never PASS."""
+    monkeypatch.setenv(lp.HOOK_GATE, "1:attack:2400")
+
+    def peer_start(install, directory, *a, **k):
+        (Path(directory) / "stderr.log").write_text("[SHUTDOWN] audio end")
+        return SimpleNamespace(wait=lambda timeout=None: 0, poll=lambda: 0, returncode=0, pid=1)
+    monkeypatch.setattr(lp, "peer_start", peer_start)
+    monkeypatch.setattr(lp.deploy_lease, "acquire_lease", lambda *a, **k: None)
+    monkeypatch.setattr(lp.deploy_lease, "release_lease", lambda *a: None)
+    args = SimpleNamespace(role="join", render="none", install=tmp_path, ticks=3600, force_desync=0, combat=True, roster=0, port=23460,
+                           timeout=5, address="127.0.0.1")
+    assert lp.run_role(args, tmp_path / "out")["result"] == "PENDING"
