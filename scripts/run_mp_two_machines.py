@@ -49,9 +49,22 @@ SYNC_FILE = "mp-proof/sim-sync.json"
 SYNC_FILES = "mp-proof/sim-files"
 
 
+def pak_parts(root):
+    """The loose-rung packs in engine mount order (mclib/vfs_index.cpp mountParts): earlier parts win."""
+    from pathlib import Path
+    parts = []
+    for stem in ("extras", "loose"):
+        pak, part = Path(root) / "paks" / f"{stem}.mc2pak", 2
+        while pak.is_file():
+            parts.append(pak)
+            pak, part = Path(root) / "paks" / f"{stem}-{part}.mc2pak", part + 1
+    return parts
+
+
 def sim_set(root):
     """{key: sha256} of the effective join-checked model/clip set of an install: loose disk files win over
-    paks/extras*.mc2pak, which win over paks/loose*.mc2pak (mclib/vfs_index.cpp). Stdlib only: it also runs on the laptop."""
+    paks/extras*.mc2pak, which win over paks/loose*.mc2pak; within a stem the first-mounted part wins (mclib/vfs_index.cpp).
+    Mods are not modelled: the MP proof mounts none (run_mp_loopback_proof.py peer_start). Stdlib only: it also runs on the laptop."""
     import hashlib
     import os
     import zipfile
@@ -61,14 +74,11 @@ def sim_set(root):
     def wanted(key):
         return "." in key and any(key.startswith(d) and key.rsplit(".", 1)[1] in e for d, e in rows.items())
     root, found = Path(root), {}
-    for stem in ("loose", "extras"):
-        pak, part = root / "paks" / f"{stem}.mc2pak", 2
-        while pak.is_file():
-            with zipfile.ZipFile(pak) as archive:
-                for info in archive.infolist():
-                    if wanted(info.filename.lower()):
-                        found[info.filename.lower()] = hashlib.sha256(archive.read(info)).hexdigest()
-            pak, part = root / "paks" / f"{stem}-{part}.mc2pak", part + 1
+    for pak in pak_parts(root):
+        with zipfile.ZipFile(pak) as archive:
+            for info in archive.infolist():
+                if wanted(info.filename.lower()) and info.filename.lower() not in found:
+                    found[info.filename.lower()] = hashlib.sha256(archive.read(info)).hexdigest()
     for directory in rows:
         for folder, _, names in os.walk(root / directory):
             for name in names:
@@ -80,9 +90,10 @@ def sim_set(root):
 
 
 def sync_plan(pc: dict, laptop: dict) -> dict:
-    """What the laptop's copy needs to equal this PC's set: PC bytes for every differing or missing key, removal of the rest."""
+    """What the laptop's copy needs to equal this PC's set: PC bytes for every differing or missing key, removal of the rest.
+    `expected` is the PC set: the job checks its copy against it before the host starts."""
     return dict(replace=sorted(key for key, digest in pc.items() if laptop.get(key) != digest),
-                remove=sorted(set(laptop) - set(pc)))
+                remove=sorted(set(laptop) - set(pc)), expected=dict(sorted(pc.items())))
 
 
 def read_member(install: Path, key: str) -> bytes:
@@ -90,12 +101,11 @@ def read_member(install: Path, key: str) -> bytes:
     if (install / key).is_file():
         return (install / key).read_bytes()
     import zipfile
-    for stem in ("extras", "loose"):
-        for pak in sorted(install.glob(f"paks/{stem}*.mc2pak"), reverse=True):
-            with zipfile.ZipFile(pak) as archive:
-                for info in archive.infolist():
-                    if info.filename.lower() == key:
-                        return archive.read(info)
+    for pak in pak_parts(install):
+        with zipfile.ZipFile(pak) as archive:
+            for info in archive.infolist():
+                if info.filename.lower() == key:
+                    return archive.read(info)
     raise FileNotFoundError(key)
 
 
@@ -136,6 +146,13 @@ def apply_sim_sync(root: Path, farm_work: Path = Path(FARM_ROOT) / "work") -> li
     for key in sorted(replace):
         (root / key).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / SYNC_FILES / key, root / key)
+    # A key held in a pak cannot be removed or shadowed from data/ (the pak is the seed's): check what the engine will see.
+    if "expected" in plan:
+        now = sim_set(root)
+        wrong = sorted(key for key in set(now) | set(plan["expected"]) if now.get(key) != plan["expected"].get(key))
+        if wrong:
+            raise SystemExit(f"sim sync: {len(wrong)} join-checked files still differ from the joining PC (held in a pak; "
+                             f"needs host.py reseed): {', '.join(wrong[:10])}")
     return [f"sim sync: removed {key}" for key in sorted(remove)] + [f"sim sync: replaced {key}" for key in sorted(replace)]
 
 
@@ -261,14 +278,23 @@ class Laptop:
                               capture_output=True, timeout=timeout, **console_child.child_kwargs(redirected=True))
 
 
-def firewall_state(laptop: Laptop) -> tuple[str, str]:
+def firewall_state(laptop: Laptop, address: str) -> tuple[str, str]:
     # netsh exits 1 when no rule matches; that is the answer "absent", not a remote failure.
     rule = laptop.ps(f"netsh advfirewall firewall show rule name={FIREWALL_RULE} verbose | Out-String; exit 0")
-    network = laptop.ps("(Get-NetConnectionProfile | ForEach-Object { \"$($_.InterfaceAlias)=$($_.NetworkCategory)\" }) -join ','")
+    # Only the interface that owns the endpoint address counts: another adapter being Public says nothing about the Wi-Fi.
+    network = laptop.ps(f"$i = (Get-NetIPAddress -IPAddress {address} -ErrorAction SilentlyContinue).InterfaceIndex; "
+                        "if ($i) { (Get-NetConnectionProfile -InterfaceIndex $i | ForEach-Object { \"$($_.InterfaceAlias)=$($_.NetworkCategory)\" }) -join ',' } "
+                        "else { 'no interface owns the endpoint address' }")
     if "No rules match" in rule or FIREWALL_RULE not in rule:
         return "absent", network
     fields = dict(re.findall(r"^(Enabled|Direction|Profiles|RemoteIP|Protocol|LocalPort|Action):\s*(\S+)", rule, re.M))
     return " ".join(f"{key}={value}" for key, value in fields.items()), network
+
+
+def network_is_public(network: str) -> bool:
+    """`network` is "<alias>=<category>" of the endpoint's interface; the approved rule covers the Public profile only."""
+    items = network.split(",") if "=" in network else []
+    return bool(items) and all(item.rsplit("=", 1)[-1] == "Public" for item in items)
 
 
 def build_delta(scratch: Path, install: Path, plan: dict) -> Path:
@@ -367,8 +393,8 @@ def one_run(args, laptop: Laptop, delta: Path, job_file: Path, run: int, run_dir
     facts = dict(run=run, clock="normal clock" if args.wall_clock else "fixed step", endpoint=args.endpoint,
                  started=time.strftime("%Y-%m-%d %H:%M:%S"), exe_pc=sha256(args.install / "mc2.exe"), cpu_pc=pc_cpu(),
                  options_pc=options_values((args.install / "options.cfg").read_text(encoding="utf-8", errors="replace")), notes=[])
-    facts["firewall"], facts["network"] = firewall_state(laptop)
-    if facts["firewall"] == "absent" or "Public" not in facts["network"]:
+    facts["firewall"], facts["network"] = firewall_state(laptop, args.endpoint.rsplit(":", 1)[0])
+    if facts["firewall"] == "absent" or not network_is_public(facts["network"]):
         return "preflight, host, firewall rule absent or laptop network not Public", facts
     # background-launch: allow the ops whose_mc2.py check; never the game
     whose = subprocess.run([sys.executable, str(WHOSE_MC2)], text=True, capture_output=True, **console_child.child_kwargs(redirected=True))
@@ -487,9 +513,9 @@ def main(argv=None) -> int:
         laptop_set = json.loads(laptop.farm.remote_python(laptop.args, "import json\n" + inspect.getsource(sim_set) +
                                                           f"\nprint(json.dumps(sim_set({FARM_ROOT + '/install'!r})))").splitlines()[-1])
         plan = sync_plan(pc_set, laptop_set)
-        report.append(f"join-checked set: PC {len(pc_set)} files, laptop {len(laptop_set)}; sent {len(plan['replace'])} "
-                      f"({', '.join(plan['replace']) or 'none'}); removed on the laptop copy {len(plan['remove'])} "
-                      f"({', '.join(plan['remove']) or 'none'})\n")
+        report.append(f"join-checked set: PC {len(pc_set)} files, laptop {len(laptop_set)}; plan: send {len(plan['replace'])} "
+                      f"({', '.join(plan['replace']) or 'none'}), remove from the laptop job copy {len(plan['remove'])} "
+                      f"({', '.join(plan['remove']) or 'none'}); the job checks its copy equals the PC set before the host starts\n")
         delta = build_delta(scratch, args.install, plan)
         job_file = scratch / "job.json"
         job_file.write_text(json.dumps(job_spec(args.endpoint, args.ticks, args.timeout, args.wall_clock), indent=2), encoding="utf-8")
@@ -506,7 +532,7 @@ def main(argv=None) -> int:
     finally:
         if args.remove_firewall_rule:
             deleted = laptop.ps(f"netsh advfirewall firewall delete rule name={FIREWALL_RULE} | Out-String; exit 0")
-            state, _ = firewall_state(laptop)
+            state, _ = firewall_state(laptop, args.endpoint.rsplit(":", 1)[0])
             report.append(f"firewall rule {FIREWALL_RULE} delete: {' '.join(deleted.split())}; now: {state}\n")
             (args.out / "LOG.txt").write_text("\n".join(report), encoding="utf-8")
         shutil.rmtree(scratch, ignore_errors=True)

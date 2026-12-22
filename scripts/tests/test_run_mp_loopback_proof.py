@@ -89,3 +89,14 @@ def test_compare_only_at_the_normal_clock_takes_the_common_steps(tmp_path, monke
     monkeypatch.setattr(sys, "argv", ["run_mp_loopback_proof.py", "--install", str(tmp_path), "--out", str(tmp_path),
                                       "--compare-only", "--ticks", "900", *clock])
     assert lp.main() == want
+
+
+
+@pytest.mark.parametrize("tail, steps, want", [(["STOP MP peer disconnected"], 940, True), (["STOP MP peer stalled"], 900, True),
+                                               (["STOP MP peer disconnected"], 899, False), (["STOP MP handshake timeout"], 940, False),
+                                               ([], 940, False)])
+def test_a_normal_clock_role_may_end_on_its_peer_leaving_after_the_ticks(tmp_path, tail, steps, want):
+    """12-22: the client that ended second at the normal clock (H 9240, STOP MP peer disconnected, rc 3) was reported FAIL."""
+    trace = tmp_path / "session.trace"
+    trace.write_text("\n".join([f"H {n} a b c d {n:x}" for n in range(1, steps + 1)] + tail) + "\n", encoding="utf-8")
+    assert lp.normal_clock_end(trace, 900) is want
