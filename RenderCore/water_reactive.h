@@ -29,10 +29,19 @@ struct alignas(16) Stamp {
 };
 // WATER-SHORE-REDO: a rock or wreck standing in the water (water_rocks.h finds them). Rocks have places of their own, so no wake, step or impact
 // can push one out, and a tile's list is as long as it needs to be, so a tile is never full.
-constexpr uint32_t kRockCapacity = 1024;     // rocks in reach of the view; 942 installed maps have 865 at most (cratejob), the stock ones 141 (mc2_08)
-constexpr uint32_t kRockTiles = 9;           // tiles that one rock reaches into at most
-constexpr float kRockReach = 96.0f;          // a rock's tiles reach this far past its waterline: its effect must fade out inside that
+constexpr uint32_t kRockCapacity = 1024;     // rocks in reach of the view; 942 installed maps have 865 at most (cratejob, counted offline), stock mc2_08 has 68
+// 1082: the rocks have a finer grid than the stamps. Every pixel walks its tile's whole list, and that walk, not the foam, was the cost of a
+// rock: with tiles of 256 wu and 96 wu around every rock 20 of them cost 0.5 ms in a close view.
+constexpr uint32_t kRockTileSide = 64;
+constexpr uint32_t kRockGrid = kRockTileSide * kRockTileSide;
+constexpr float kRockTileWidth = 128.0f;
+constexpr uint32_t kRockTiles = 16;          // tiles that one rock reaches into at most
 constexpr float kRockLargest = 60.0f;        // wu, its largest radius (water_rocks.h kMaxRadius)
+namespace shader {
+constexpr float min(float a, float b) { return b < a ? b : a; }
+#include "../shaders/include/water_rock_reach.hglsl"
+}
+using shader::ssRockReach;                   // how far past its waterline the shader still draws something of a rock
 constexpr float kRockFar = 3500.0f;          // from the view: past it a rock has no effect,
 constexpr float kRockFadeFrom = 2900.0f / kRockFar;   // and from this share of the limit on it fades
 struct alignas(16) Rock {
@@ -46,18 +55,18 @@ struct alignas(16) GpuFrame {
     std::array<uint32_t, kTiles> counts{};
     std::array<uint32_t, kTiles * kPerTile> indices{};
     std::array<Rock, kRockCapacity> rocks{};
-    std::array<uint32_t, kTiles> rockRanges{};  // the rocks that reach into this tile: first entry in rockIndices | their number << 16
+    std::array<uint32_t, kRockGrid> rockRanges{};  // the rocks that reach into this tile: first entry in rockIndices | their number << 16
     std::array<uint32_t, kRockCapacity * kRockTiles> rockIndices{};
 };
 static_assert(sizeof(Stamp) == 32 && offsetof(Stamp, velocityType) == 16);
 static_assert(sizeof(Rock) == 32 && offsetof(Rock, keep) == 12 && offsetof(Rock, seed) == 16);
 static_assert(offsetof(GpuFrame, counts) == 4096 && offsetof(GpuFrame, indices) == 8192);
 static_assert(offsetof(GpuFrame, rocks) == 8192 + kTiles * kPerTile * 4 && offsetof(GpuFrame, rockRanges) == offsetof(GpuFrame, rocks) + kRockCapacity * 32);
-static_assert(offsetof(GpuFrame, rockIndices) == offsetof(GpuFrame, rockRanges) + kTiles * 4);
+static_assert(offsetof(GpuFrame, rockIndices) == offsetof(GpuFrame, rockRanges) + kRockGrid * 4);
 static_assert(kRockCapacity * kRockTiles < 0x10000);   // a range keeps its first entry in 16 bits
-static_assert(2.0f * (kRockLargest + kRockReach) <= 2.0f * kTileWidth && kRockTiles == 3 * 3);   // so a rock reaches into three tiles each way at most
+static_assert(2.0f * (kRockLargest + ssRockReach(kRockLargest)) + 1.0f <= 3.0f * kRockTileWidth && kRockTiles == 4 * 4);   // so a rock reaches into four tiles each way at most
 // The tile grid wraps: every tile of every rock in reach must fit into it once.
-static_assert(2.0f * (kRockFar + kRockLargest + kRockReach) / kTileWidth + 2.0f <= static_cast<float>(kTileSide));
+static_assert(2.0f * (kRockFar + kRockLargest + ssRockReach(kRockLargest)) / kRockTileWidth + 2.0f <= static_cast<float>(kRockTileSide));
 
 inline Rock rockAt(float x, float y, float radius, float keep = 1.0f) {
     const uint32_t h = (static_cast<uint32_t>(std::lround(x)) * 73856093u) ^ (static_cast<uint32_t>(std::lround(y)) * 19349663u);
@@ -67,6 +76,10 @@ inline Rock rockAt(float x, float y, float radius, float keep = 1.0f) {
 inline uint32_t tile(int x, int y) {
     return (static_cast<uint32_t>(y) & (kTileSide - 1)) * kTileSide
          + (static_cast<uint32_t>(x) & (kTileSide - 1));
+}
+inline uint32_t rockTile(int x, int y) {
+    return (static_cast<uint32_t>(y) & (kRockTileSide - 1)) * kRockTileSide
+         + (static_cast<uint32_t>(x) & (kRockTileSide - 1));
 }
 
 // Main presentation thread only. Clock/mission resets discard cosmetic history.
@@ -106,22 +119,24 @@ class Buffer {
         }
         std::ranges::sort(near_);
         const float limit = near_.size() > kRockCapacity ? near_[kRockCapacity].distance : kRockFar;
-        std::array<uint32_t, kTiles> counts{}, ranges{};   // local: the frame's memory is write-combined
+        std::array<uint32_t, kRockGrid> counts{}, ranges{};   // local: the frame's memory is write-combined
         for (uint32_t k = 0; k < std::min(near_.size(), size_t{kRockCapacity}); ++k) {
             Rock rock = rocks[near_[k].rock];
             const float f = std::clamp((limit - near_[k].distance) / std::max(limit * (1.0f - kRockFadeFrom), 1.0e-3f), 0.0f, 1.0f);
             rock.keep *= f * f * (3.0f - 2.0f * f);
             out.rocks[k] = rock;
             if (!(rock.keep > 0.0f)) continue;
-            const float reach = std::min(rock.radius, kRockLargest) + kRockReach;
-            const auto cell = [](float v) { return static_cast<int>(std::floor(v / kTileWidth)); };
+            const float radius = std::min(rock.radius, kRockLargest), reach = radius + ssRockReach(radius) + 0.01f;   // 0.01: rounding far from the origin
+            const auto cell = [](float v) { return static_cast<int>(std::floor(v / kRockTileWidth)); };
+            const auto gap = [](float v, int c) { const float low = static_cast<float>(c) * kRockTileWidth; return std::max({low - v, v - low - kRockTileWidth, 0.0f}); };
             for (int y = cell(rock.y - reach); y <= cell(rock.y + reach); ++y)
                 for (int x = cell(rock.x - reach); x <= cell(rock.x + reach); ++x) {
-                    nearTiles_.push_back(tile(x, y)); nearRocks_.push_back(k);
-                    ++counts[tile(x, y)];
+                    if (std::hypot(gap(rock.x, x), gap(rock.y, y)) > reach) continue;   // only a corner of the square around the rock
+                    nearTiles_.push_back(rockTile(x, y)); nearRocks_.push_back(k);
+                    ++counts[rockTile(x, y)];
                 }
         }
-        for (uint32_t t = 0, first = 0; t < kTiles; first += counts[t++]) ranges[t] = first | counts[t] << 16;
+        for (uint32_t t = 0, first = 0; t < kRockGrid; first += counts[t++]) ranges[t] = first | counts[t] << 16;
         out.rockRanges = ranges;
         for (uint32_t& r : ranges) r &= 0xffffu;   // from here on: the next free entry of the tile's list
         for (size_t i = 0; i < nearTiles_.size(); ++i) out.rockIndices[ranges[nearTiles_[i]]++] = nearRocks_[i];

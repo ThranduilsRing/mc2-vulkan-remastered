@@ -2,9 +2,15 @@
 // begins at u = 0; an envelope that differs there jumps on screen every 7.3 s. This compiles the shader's own code, not a copy of it.
 #include "doctest.h"
 #include "../../shaders/include/water_reactive.hglsl"   // gs_noise2, gs_hash
+#include "../../RenderCore/water_reactive.h"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
+#include <cstring>
+#include <memory>
+#include <numeric>
+#include <vector>
 
 namespace shoresurf {
 // As much of Slang as shore_surf.slang uses. Plain float overloads: the shader mixes float variables with untyped literals.
@@ -20,6 +26,8 @@ inline float2 operator*(float2 a, float b) { return {a.x * b, a.y * b}; }
 inline float2 operator*(float a, float2 b) { return b * a; }
 inline float2 operator/(float2 a, float b) { return {a.x / b, a.y / b}; }
 inline float2 operator-(float2 a) { return {-a.x, -a.y}; }
+inline float2 operator-(float2 a, float2 b) { return {a.x - b.x, a.y - b.y}; }
+inline float2& operator+=(float2& a, float2 b) { return a = a + b; }
 inline float dot(float2 a, float2 b) { return a.x * b.x + a.y * b.y; }
 inline float length(float2 a) { return std::sqrt(dot(a, a)); }
 inline float2 normalize(float2 a) { return a / length(a); }
@@ -28,8 +36,9 @@ inline float sin(float x) { return std::sin(x); }
 inline float cos(float x) { return std::cos(x); }
 inline float abs(float x) { return std::fabs(x); }
 inline float floor(float x) { return std::floor(x); }
+inline float2 floor(float2 a) { return {std::floor(a.x), std::floor(a.y)}; }
 inline float max(float a, float b) { return std::fmax(a, b); }
-inline float min(float a, float b) { return std::fmin(a, b); }
+constexpr float min(float a, float b) { return b < a ? b : a; }
 inline float saturate(float x) { return min(max(x, 0.0f), 1.0f); }
 inline float lerp(float a, float b, float t) { return a + (b - a) * t; }
 inline float smoothstep(float a, float b, float x) { const float t = saturate((x - a) / (b - a)); return t * t * (3.0f - 2.0f * t); }
@@ -278,4 +287,103 @@ TEST_CASE("ShoreSurf/sweep: the foam of a rock has no jump in time or away from 
     CAPTURE(time.jump); CAPTURE(time.at); CAPTURE(away.jump); CAPTURE(away.at); CAPTURE(round.jump); CAPTURE(round.at);
     CHECK(time.jump < kSweep); CHECK(away.jump < kSweep); CHECK(round.jump < kSweep);
     CHECK(time.high > 0.4f);
+}
+
+// 1082: waterRocks() of water_geom.frag.slang itself, on the lists that placeRocks() makes, against waterRocksAll(): the same code without its
+// distance test, looking at every rock. Equal means that nothing of a rock is drawn past ssRockReach and that no tile leaves a rock out.
+namespace shoresurf {
+using uint = uint32_t;
+struct int2 {
+    int x, y;
+    explicit int2(float2 a) : x(static_cast<int>(a.x)), y(static_cast<int>(a.y)) {}
+};
+struct float4 {
+    float2 xy;
+    float z = 0, w = 0;
+    float4() = default;
+    explicit float4(float s) : xy(s), z(s), w(s) {}
+};
+struct RockSeed { float x = 0; std::array<float, 3> unused{}; };
+struct ReactiveRock { float4 circle; RockSeed seed; };
+struct RockLists {
+    std::array<ReactiveRock, mc2::waterreactive::kRockCapacity> rocks;
+    std::array<uint, mc2::waterreactive::kRockGrid> rockRanges;
+    std::array<uint, mc2::waterreactive::kRockCapacity * mc2::waterreactive::kRockTiles> rockIndices;
+};
+static_assert(sizeof(RockLists) == sizeof(mc2::waterreactive::GpuFrame) - offsetof(mc2::waterreactive::GpuFrame, rocks));
+RockLists reactiveBuffer;
+inline uint min(uint a, uint b) { return b < a ? b : a; }
+inline uint firstbitlow(uint v) { return static_cast<uint>(std::countr_zero(v)); }
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4244 4305 4505 4456)
+#endif
+#include "water_rocks.inc"
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+} // namespace shoresurf
+
+TEST_CASE("WaterRocks/tiles: with the tile lists the shader draws every rock as it does when each pixel looks at all of them") {
+    using namespace shoresurf;
+    namespace wr = mc2::waterreactive;
+    struct Place { float2 at; float footprint, coast, time; };
+    auto frame = std::make_unique<wr::GpuFrame>();
+    uint32_t h = 11;
+    const auto next = [&h] { h = h * 1664525u + 1013904223u; return static_cast<float>(h >> 16) / 65536.0f; };
+    int drawn = 0, nearTheEnd = 0;
+    uint32_t longest = 0;
+    float worst = 0;
+    for (const float2 centre : {float2(0, 0), float2(-2816, 40), float2(9000, -7000), float2(-6300, 11900)}) {
+        std::vector<wr::Rock> rocks;
+        for (int i = 0; i < 90; ++i)   // every radius from the smallest rock to the largest, every strength, some of them in heaps
+            rocks.push_back(wr::rockAt(centre.x + (i % 2 ? 700.0f : 90.0f) * (next() - 0.5f), centre.y + (i % 2 ? 700.0f : 90.0f) * (next() - 0.5f),
+                                       1.5f + 58.5f * static_cast<float>(i) / 89.0f, i % 4 < 2 ? 1.0f : next()));
+        std::vector<Place> places;
+        for (const wr::Rock& r : rocks)
+            for (int k = 0; k < 8; ++k)
+                for (const float share : {-0.1f, 0.05f, 0.3f, 0.6f, 0.76f, 0.85f, 0.93f, 0.98f, 1.0f, 1.02f, 1.3f}) {
+                    const float a = 0.785398f * static_cast<float>(k) + next(), d = r.radius + share * wr::ssRockReach(r.radius);
+                    places.push_back({float2(r.x + d * std::cos(a), r.y + d * std::sin(a)), k % 2 ? 0.2f : 60.0f * next(), next(), 400.0f * next()});
+                }
+        const auto draw = [&places](auto&& rocksAt) {
+            std::vector<std::array<float, 4>> out;
+            for (const Place& p : places) {
+                const float4 v = rocksAt(p.at, p.footprint, float2(0.6f, 0.8f), p.coast, p.time);
+                out.push_back({v.xy.x, v.xy.y, v.z, v.w});
+            }
+            return out;
+        };
+        *frame = {};
+        wr::Buffer b;
+        b.snapshot(1.25f, *frame, rocks, centre.x + 100.0f, centre.y);
+        std::memcpy(&reactiveBuffer, frame->rocks.data(), sizeof(reactiveBuffer));
+        for (const uint range : reactiveBuffer.rockRanges) longest = std::max(longest, range >> 16);
+        const auto tiles = draw(waterRocks);
+        reactiveBuffer.rockRanges.fill(static_cast<uint>(rocks.size()) << 16);
+        std::iota(reactiveBuffer.rockIndices.begin(), reactiveBuffer.rockIndices.end(), 0u);
+        const auto all = draw(waterRocksAll);
+        for (size_t i = 0; i < all.size(); ++i) {
+            for (size_t c = 0; c < 4; ++c) worst = std::max(worst, std::fabs(tiles[i][c] - all[i][c]));
+            drawn += all[i][2] > 0.01f || all[i][3] > 0.01f;
+        }
+        // A rock alone still shows something close to its end, so the end is where the shader's is, not somewhere in empty water.
+        reactiveBuffer.rockRanges.fill(1u << 16);
+        for (const float share : {0.85f, 0.93f, 0.98f}) {
+            const float4 circle = reactiveBuffer.rocks[0].circle;
+            const float4 v = waterRocks(circle.xy + float2(circle.z + share * ssRockReach(circle.z), 0), 60.0f, float2(0.6f, 0.8f), 1.0f, 3.0f);
+            nearTheEnd += v.z > 0.0f;
+        }
+    }
+    CAPTURE(worst); CAPTURE(drawn); CAPTURE(nearTheEnd); CAPTURE(longest);
+    CHECK(worst <= 1.0e-6f);
+    CHECK(drawn > 5000); CHECK(nearTheEnd == 12);
+    CHECK(longest > 32);   // the shader takes a list in blocks of 32
+    // The point of the short lists: a small rock is in the tiles it touches, four at most.
+    *frame = {};
+    wr::Buffer b;
+    b.snapshot(1.25f, *frame, std::vector<wr::Rock>{wr::rockAt(127, 129, 5)}, 0, 0);
+    uint32_t entries = 0;
+    for (const uint32_t range : frame->rockRanges) entries += range >> 16;
+    CHECK(entries == 4);
 }

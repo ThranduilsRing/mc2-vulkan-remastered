@@ -90,7 +90,7 @@ SurfCrest ssCrest(float before, float now, float next, float u, float front) {
 
 // Foam cover of a rock standing in the water. delta: from its centre. The swell heaps up on the side it comes from, white water rings the
 // stone and a thin tail of lace drifts off its lee. Nothing of it is left at ssRockReach from the stone, however wide the pixel.
-float ssRockReach(float radius) { return min(3.0 * radius + 12.0, 90.0); }
+#include "../../include/water_rock_reach.hglsl"
 float ssRockFade(float off, float radius) { return 1.0 - smoothstep(0.75, 1.0, off / ssRockReach(radius)); }
 float ssRock(float2 wp, float2 delta, float radius, float seed, SurfWave w, float footprint) {
     float dist = max(length(delta), 0.01), off = dist - radius, next = ssNext(w.u);

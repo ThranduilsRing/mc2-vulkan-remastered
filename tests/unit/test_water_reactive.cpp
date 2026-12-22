@@ -506,7 +506,7 @@ namespace {
 std::vector<float> rocksSeen(const GpuFrame& frame, const std::vector<Rock>& rocks) {
     std::vector<float> seen(rocks.size(), 0.0f);
     const auto named = [&frame](float x, float y) {   // the places the tile at (x, y) names
-        const uint32_t range = frame.rockRanges[tile(static_cast<int>(std::floor(x / kTileWidth)), static_cast<int>(std::floor(y / kTileWidth)))];
+        const uint32_t range = frame.rockRanges[rockTile(static_cast<int>(std::floor(x / kRockTileWidth)), static_cast<int>(std::floor(y / kRockTileWidth)))];
         return std::span(frame.rockIndices).subspan(range & 0xffffu, range >> 16);
     };
     const auto at = [&named](float x, float y, uint32_t k) { return std::ranges::count(named(x, y), k) == 1; };
@@ -516,7 +516,7 @@ std::vector<float> rocksSeen(const GpuFrame& frame, const std::vector<Rock>& roc
             if (g.x != rocks[r].x || g.y != rocks[r].y) continue;
             seen[r] = g.keep;
             for (int step = 0; step < 16; ++step) {
-                const float a = static_cast<float>(step) * 0.3926991f, reach = g.radius + kRockReach - 0.01f;
+                const float a = static_cast<float>(step) * 0.3926991f, reach = g.radius + ssRockReach(g.radius) - 0.01f;
                 if (!at(g.x + reach * std::cos(a), g.y + reach * std::sin(a), k)) seen[r] = -1.0f;   // cut at a tile's edge
             }
         }
