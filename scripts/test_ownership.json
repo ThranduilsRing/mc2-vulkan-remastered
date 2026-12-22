@@ -168,6 +168,7 @@
     {"module": "scripts/tests/test_buffer_lifetime_ownership.py", "owners": ["scripts_tests"]},
     {"module": "scripts/tests/test_build_compiler_presets.py", "owners": ["scripts_tests"]},
     {"module": "scripts/tests/test_cc_launcher_negative_control.py", "owners": ["scripts_tests"]},
+    {"module": "scripts/tests/test_object_sources.py", "owners": ["scripts_tests"]},
     {"module": "scripts/tests/test_stage_root.py", "owners": ["mod_smoke"]},
     {"module": "scripts/tests/test_check_ab_kit.py", "owners": ["scripts_tests"]},
     {"module": "scripts/tests/test_check_background_launch.py", "owners": ["scripts_tests"]},

@@ -38,6 +38,7 @@ import build_tokens  # noqa: E402
 import configure_ninja as cn  # noqa: E402
 import console_child  # noqa: E402
 import deps_guard  # noqa: E402
+import object_sources  # noqa: E402
 from bootstrap_worktree_build import cache_args, find_cmake  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "cmake"))
 import build_driver as bd  # noqa: E402
@@ -105,6 +106,8 @@ def build_root(args) -> int:
     except RuntimeError as exc:
         print(f"[build_all_targets] FAIL: {exc}", file=sys.stderr)
         return 1
+    if cache:
+        object_sources.guard_before(tree_path, ROOT)
     if args.preset == "clang-cl-nmake":
         cmd = bd.build_args(find_cmake(), tree_path, "RelWithDebInfo", args.targets or ROOT_TARGETS,
                             preset=args.preset, keep_going=args.keep_going)
@@ -132,6 +135,7 @@ def build_standalone(src: str, tree: str, target: str, jobs: str, preset=None, k
     env = None
     if cache:
         deps_guard.drop_dead_drive_state(tree_abs)
+        object_sources.guard_before(tree_abs, ROOT)
         cache_flags, env = cn.cache_cmake_args(ROOT)
         cfg = [cmake, "-S", src_abs.replace("\\", "/"), "-B", tree_abs.replace("\\", "/"), "-G", "Ninja",
                f"-DCMAKE_MAKE_PROGRAM={cn.NINJA}", "-DCMAKE_BUILD_TYPE=RelWithDebInfo"] + cache_flags
