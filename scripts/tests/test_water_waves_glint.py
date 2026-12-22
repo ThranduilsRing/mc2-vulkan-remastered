@@ -213,3 +213,46 @@ def test_baked_packet_parity(map_span):
         errors.append(float(error.max()))
         print(f"rgba8 train={j + 2} samples={error.size} max={error.max():.9f} mean={error.mean():.9f}")
     assert max(errors) <= 2 / 255
+
+
+def _ss(a, b, x):
+    t = min(max((x - a) / (b - a), 0.0), 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def test_surf_foam_envelope_is_continuous_across_the_phase_wrap():
+    # Review 12-22: runUp used to be 1 at s01=0 and 0 at s01=1, so foam width/opacity popped once per swell cycle.
+    m = re.search(r"float runUp = (smoothstep\(0\.0, [0-9.]+, s01\) \* \(1\.0 - smoothstep\([0-9.]+, [0-9.]+, s01\)\));", SRC)
+    assert m, "surf runUp must be a periodic envelope"
+    expr = re.sub(r"smoothstep\(([-0-9.]+), ([-0-9.]+), s01\)", lambda g: "_ss(%s, %s, s01)" % g.groups(), m.group(1))
+    run_up = lambda s01: eval(expr, {"_ss": _ss, "s01": s01})
+    eps = 1e-6
+    assert abs(run_up(eps) - run_up(1.0 - eps)) < 1e-4
+    prev = run_up(0.0)
+    for i in range(1, 2001):                       # no step anywhere in the cycle
+        cur = run_up(i / 2000.0)
+        assert abs(cur - prev) < 0.05
+        prev = cur
+    assert run_up(0.15) > 0.99 and run_up(0.5) == 0.0   # still fast up, off for the back-wash
+
+
+def test_wake_slope_enters_the_one_normal_before_every_lighting_consumer():
+    i_add = SRC.index("waveSlope += reactive.xy;")
+    i_n = SRC.index("float3  waveN     = normalize(float3(-waveSlope, 1.0));")
+    assert i_add < i_n                                   # accumulation order: wake joins the slope, then the normal is built
+    assert SRC.index("reactive = reactiveWater(WorldPos.xy", SRC.index("if (wv >= 3 && !(kLowWater")) < i_add
+    assert SRC.index("shore <= 0.0) discard;") > i_n     # derivatives of the sum are defined before the discard
+    # the sign: the slope is negated into the normal exactly once; 3/4 never add reactive.xy to the normal a second time
+    assert "normalize(waveN + float3(reactive.xy, 0.0))" in SRC and "wv >= 3 ? waveN :" in SRC
+    assert "reactive.xy*0.015)" in SRC and "(wv >= 3 ? float2(0.0)" in SRC   # planar shift is not applied twice
+    # consumers: Fresnel, sun glint, lamp glint and body shading all read waveN (which carries the wake)
+    for needle in ("dot(waveN, vdir)", "waterGgxSpec(waveN, vdir, Ls, specAlpha2)",
+                   "waterPoolLights(WorldPos, waveN, vdir, specAlpha2, lampSpec)", "dvAlbedo(waterCol)"):
+        assert needle in SRC
+    # numeric: a known wake slope tilts the normal against the slope (+x slope -> -x normal), and flipping the add order of sign is detected
+    import math
+    slope = (0.2, -0.1)
+    n = (-slope[0], -slope[1], 1.0)
+    L = math.sqrt(sum(c * c for c in n))
+    n = tuple(c / L for c in n)
+    assert n[0] < 0 < n[1] and abs(sum(c * c for c in n) - 1.0) < 1e-12

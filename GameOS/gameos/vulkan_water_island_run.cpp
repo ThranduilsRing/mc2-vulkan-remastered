@@ -619,6 +619,11 @@ static int run_water(
         const int shoreVariety = (std::clamp)(mc2::gate::get<"MC2_WATER_SHORE_VARIETY">(), 0, 4);
         fsLocal.f9[3] = (::g_waterWaveBreakup == 0.0f && shoreVariety != 0) ? 0.4f : ::g_waterWaveBreakup;   // F.f9.w: waterWaveBreakup key (projAspect slot, unread by water_geom.frag)
         fsLocal.foam[3] = static_cast<float>(shoreVariety);   // F.foam.w: the look pick (slot unused elsewhere)
+        if (mc2_diag::tagRequested("WATER_SHORE_VARIETY")) {   // proof: the value as staged for the shader, logged once per change
+            static float s_loggedFoamW = -1.0f;
+            if (s_loggedFoamW != fsLocal.foam[3]) { s_loggedFoamW = fsLocal.foam[3]; mc2::fmt::print_err("[WATER_SHORE_VARIETY] uploaded F.foam.w={}
+", fsLocal.foam[3]); }
+        }
         fsLocal.debug[3] = ::g_waterGlintWarm;  // F.debug.w: waterGlintWarm key (slot unused elsewhere)
         {   // LOOK-FOG-REFL-1: the post pass's haze inputs, so the reflected leg (water->hit) hazes by the same curve and colour.
             EdgeFogParams hz{};
