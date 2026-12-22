@@ -41,7 +41,7 @@ struct WaterFsParams {
     // LOOK-FOG-REFL-1: the post pass's haze inputs (gosPostProcess::fillWorldFogParams), for the reflected leg. LOCKSTEP with water_geom.frag.
     float hazeColor[4];      // off 272 fog colour rgb, fogMax
     float hazeRange[4];      // off 288 hazeStart, hazeFull (source wu), fog profile (4 = Off), horizon clamp on
-    float hazeHorizon[4];    // off 304 horizonFadeStartSin, horizonFadeEndSin, reflection haze on (0/1), unused
+    float hazeHorizon[4];    // off 304 horizonFadeStartSin, horizonFadeEndSin, reflection haze on (0/1), atoll sea (waterAtoll key: 0 = off, else the swell strength)
     float hazeAtmoParams[4]; // off 320 u_atmoParams
     float hazeAtmoSun[4];    // off 336 u_atmoSun
     float hazeAtmoColor[4];  // off 352 u_atmoColor

@@ -31,7 +31,8 @@
   "missions": {
     "mc2_01": {
       "shadowSoftness": 1.1,
-      "staticPropIblStrength": 0.6
+      "staticPropIblStrength": 0.6,
+      "waterAtoll": 1.0
     },
     "mc2_03": {
       "shadowSoftness": 1.0,

@@ -22,6 +22,7 @@ extern "C" void gos_SetFogOfWarStrength(float strength);   // vulkan_post_screen
 #include "mc2fmt.h"
 
 float g_waterWaveBreakup = 0.0f;  // waterWaveBreakup key: 0 = legacy uniform wave field (read by vulkan_water_island_run.cpp)
+float g_waterAtoll = 0.0f;  // waterAtoll key: 0 = the normal sea; > 0 = lagoon, reef and a few long swells of this strength (read by vulkan_water_island_run.cpp)
 float g_waterGlintWarm = 0.0f;  // waterGlintWarm key: 0 = legacy additive sun glint (read by vulkan_water_island_run.cpp)
 // shore* keys: the terrain shoreline wet/foam band knobs (read by gos_TerrainShorelineKnobs), defaults = the former constants.
 float g_shoreStrength = 1.0f, g_shoreWetRun = 16.0f, g_shoreFoamRun = 5.0f, g_shoreEdgeJitter = 4.0f;
@@ -92,7 +93,7 @@ std::map<std::string, float> engineDefaults() {
         {"unitAmbientScale",1.2f}, {"buildingSpillIntensityScale",1.0f},
         {"mechNightLightIntensityScale",2.4f}, {"beamNightLightScale",4.0f},
         {"exposure",1}, {"shadowSoftness",2.5f}, {"staticPropIblStrength",0.5f}, {"moverShadowSharpness",3.0f},
-        {"waterSkyTintStrength",0}, {"waterGlintWarm",0}, {"waterWaveBreakup",0}, {"waterReflections",static_cast<float>(mc2::options::current().waterReflections)},
+        {"waterSkyTintStrength",0}, {"waterGlintWarm",0}, {"waterWaveBreakup",0}, {"waterAtoll",0}, {"waterReflections",static_cast<float>(mc2::options::current().waterReflections)},
         {"vfxBrightness",1}, {"vfxAdditiveBrightness",1}, {"fogOfWarStrength",0.15f},
         {"vfxLitStrength",0.7f}, {"mechSpecularStrength",0.05f},
         {"cloudStrength",0.30f}, {"cloudCoverage",0.20f}, {"cloudSoftness",0.12f}, {"cloudWaterScale",0.5f},
@@ -132,6 +133,7 @@ bool validValue(std::string_view key, double value) {
     else if (key.starts_with("sunColor")) hi = 255;
     else if (key == "sunAmbientScale") hi = 2;
     else if (key == "waterWaveBreakup") hi = 1;
+    else if (key == "waterAtoll") hi = 2;
     else if (key == "vignette" || key == "topWarmthStrength") hi = 1;
     else if (key.starts_with("grade") || key.starts_with("topWarmth")) hi = 2;
     else if (key == "unitAmbientScale" || key == "buildingSpillIntensityScale") hi = 2;
@@ -385,6 +387,9 @@ static void applyKey(mc2::czstring key, float val, int& count) {
     } else if (strcmp(key, "waterWaveBreakup") == 0) {
         // B1 default (owner 11-21): 0.2 wherever the afternoon sun (sunPitch key) applies and the key is unset (0); no sun key = legacy 0.
         g_waterWaveBreakup = (val == 0.0f && visualTuning_sunValue("sunPitch")) ? 0.2f : val;
+        count++;
+    } else if (strcmp(key, "waterAtoll") == 0) {
+        g_waterAtoll = val;
         count++;
     } else if (strcmp(key, "waterSkyTintStrength") == 0) {
         {
