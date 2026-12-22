@@ -267,7 +267,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         uint64_t arrayKey;
         { ZoneScopedN("props.textureArrayKey");
           std::vector<uint8_t> fields;
-          for (uint32_t v : {nativeBlocks ? 2u : 5u, uint32_t{group}, cpuArray.width, cpuArray.height, cpuArray.layers, std::bit_cast<uint32_t>(kTreeFoliageTone)})
+          for (uint32_t v : {nativeBlocks ? 2u : 6u, uint32_t{group}, cpuArray.width, cpuArray.height, cpuArray.layers, std::bit_cast<uint32_t>(kTreeFoliageTone)})
               mc2cache::putLE(fields, v, 4);
           arrayKey = mc2::content::fastHash(fields);
           for (size_t k : members) {
@@ -315,10 +315,13 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         // (far trees read see-through). Thin lattice (isSolidCutout false) keeps the plain box mips so fences stay see-through.
         // BUILDING-GLASS-1: enclosed rectangular windows of a solid cutout wall become opaque dark glass (both groups: a stock
         // texture whose alpha flag is set late sits in the alpha-OFF array yet is still cut per packet).
+        // WINDOWS-1221: the explicit glass mask of each keyed layer (empty: a tree or rotor layer, never keyed), carried through every mip.
+        std::vector<std::vector<uint8_t>> glassMask(layerTexels.size());
         for (size_t k = 0; k < layerTexels.size(); ++k) {
             if (mc2::load::checkpoint) mc2::load::checkpoint();   // per-layer CPU passes: the load progress keeps pumping
             const auto& u = uniques[members[k]];
             if (u.tree || rotorWindowTextures.count(u.sourceHandle)) continue;
+            glassMask[k].assign(static_cast<size_t>(cpuArray.width) * cpuArray.height, 0);
             bool anyClear = false;
             for (size_t i = 3; i < layerTexels[k].size() && !anyClear; i += 4) anyClear = layerTexels[k][i] < 128;
             if (!anyClear || !mc2::vegetation::isSolidCutout(layerTexels[k], cpuArray.width, cpuArray.height,
@@ -326,7 +329,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
             const char* texName = u.nodeIdx != 0xFFFFFFFFu && mc2::textures::ready() ? mc2::textures::name(u.nodeIdx) : nullptr;
             const size_t n = mc2::vegetation::fillEnclosedGlassHoles(layerTexels[k], cpuArray.width, cpuArray.height,
                                                                      static_cast<uint32_t>(u.w), static_cast<uint32_t>(u.h),
-                                                                     texName && mc2::vegetation::isWindowSlotTexture(texName));
+                                                                     texName && mc2::vegetation::isWindowSlotTexture(texName), glassMask[k].data());
             if (n && mc2_diag::tagRequested("PROP_GLASS")) mc2::fmt::print_err("[PROP_GLASS v1] group={} layer={:d} texels={:d}\n", group == 0u ? "off" : "on", mc2::fmt::as_i32(plan.layer[members[k]]), mc2::fmt::as_u64(n));
         }
         std::vector<float> keepCoverage(members.size(), -1.0f);
@@ -359,10 +362,14 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
             const size_t layerBytes = static_cast<size_t>(lw) * lh * 4u;
             std::vector<uint8_t>& level = cpuArray.levels[lvl];
             level.resize(layerBytes * layerTexels.size());
-            for (size_t k = 0; k < layerTexels.size(); ++k) std::memcpy(level.data() + k * layerBytes, layerTexels[k].data(), layerBytes);
+            for (size_t k = 0; k < layerTexels.size(); ++k) {
+                if (!glassMask[k].empty()) mc2::vegetation::enforceGlassKey(layerTexels[k], glassMask[k]);
+                std::memcpy(level.data() + k * layerBytes, layerTexels[k].data(), layerBytes);
+            }
             if (lvl + 1u < levelCount)
                 for (size_t k = 0; k < layerTexels.size(); ++k) {
                     if (mc2::load::checkpoint) mc2::load::checkpoint();
+                    if (!glassMask[k].empty()) glassMask[k] = mc2tex::boxDownsampleR8(glassMask[k], lw, lh);
                     if (keepCoverage[k] < 0.0f) { layerTexels[k] = mc2tex::boxDownsampleRgba8(layerTexels[k], lw, lh); continue; }
                     layerTexels[k] = mc2::vegetation::downsampleCutoutRgba8(layerTexels[k], lw, lh);
                     // A tree layer is cut at a fixed 0.5 in the colour, depth and shadow passes (color_prop_tier1.frag propCoverage), so its
