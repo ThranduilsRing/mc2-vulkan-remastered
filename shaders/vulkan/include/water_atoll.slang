@@ -40,7 +40,7 @@ AtollPlace atPlace(float2 wp, float3 enclosed, float open) {
     float in_ = off - 430.0 * (1.0 - pass);
     a.lagoon = smoothstep(-lerp(110.0, 380.0, atSoft(wp / 520.0 + 19.0)), 110.0, in_);   // a steep wall here, a long slope there
     a.reef = smoothstep(-70.0, 30.0, in_) * (1.0 - smoothstep(90.0, 230.0, in_)) * pass;
-    a.surf = smoothstep(-110.0, -20.0, in_) * (1.0 - smoothstep(30.0, 170.0, in_)) * pass;
+    a.surf = smoothstep(-110.0, -20.0, in_) * (1.0 - smoothstep(80.0, 420.0, in_)) * pass;     // the white water runs on over the flat behind the edge
     a.apron = smoothstep(90.0, 230.0, in_) * (1.0 - smoothstep(380.0, 1150.0, in_));
     return a;
 }
@@ -55,7 +55,7 @@ float4 atFloor(float2 wp, AtollPlace a, float footprint) {
     // Two layers on turned axes, the small one pushed about by the large one: banks and basins without a grid.
     float wide = atSoft(float2(0.42 * wp.x + 0.907 * wp.y, 0.42 * wp.y - 0.907 * wp.x) / 1150.0 + 5.1), push = 1.1 * (wide - 0.5);
     float big = 0.52 * wide + 0.48 * atSoft(float2(0.80 * wp.x - 0.60 * wp.y, 0.60 * wp.x + 0.80 * wp.y) / 390.0 + float2(1.7 + push, 1.7 - push));
-    float mid = gs_noise2(wp / 175.0 + 17.0);
+    float mid = atSoft(float2(0.31 * wp.x + 0.95 * wp.y, 0.31 * wp.y - 0.95 * wp.x) / 165.0 + float2(17.0 - push, 17.0 + push));
     float fine = lerp(atNoise(wp / 58.0 + 3.0), 0.5, smoothstep(14.0, 44.0, footprint));
     float grain = lerp(gs_noise2(wp / 19.0 + 9.0), 0.5, smoothstep(4.0, 14.0, footprint));
     float depth = lerp(9.0, 42.0, smoothstep(0.14, 0.84, big)) + 6.0 * (mid - 0.5);
