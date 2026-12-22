@@ -70,3 +70,14 @@ def helper_body(mission, sources: list[str], fst=None) -> str:
                       f"\t\t\t\tif (isdead({i})) then", "\t\t\t\t\tDead = Dead + 1;", "\t\t\t\tendif;", "\t\t\tendif;"]
         lines.append("\t\tendif;")
     return "\n".join(lines) + "\n\n"
+
+
+def type_body(mission, sources: list[str]) -> str:
+    """ABL statements for mc1ObjectTypeID: runtime mover id -> MC1 type number. Empty when no source asks for one.
+    Without it MIS0103 and MIS0401 never find the unit to link up with, and the engine's distance to unit 0 is -1,
+    which their "closer than 30 m" test takes for a link-up."""
+    if not any(True for s in sources for _ in abl_text.find_calls(s, "objecttypeid")):
+        return ""
+    table = type_table(mission, actor_ids.names_loose_movers(*sources))
+    return "".join(f"\t\tif (Obj == {i}) then\n\t\t\treturn({typ});\n\t\tendif;\n"
+                   for i, typ in sorted((i, typ) for (typ, _), ids in table.items() for i in ids))

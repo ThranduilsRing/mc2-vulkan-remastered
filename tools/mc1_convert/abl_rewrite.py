@@ -115,6 +115,16 @@ function mc1NumVehicleType(integer VehicleType, integer Force, @integer Dead) : 
 
 endfunction;
 
+function mc1ObjectTypeID(integer Obj) : integer;
+
+	code
+
+		// A stand-in reports its MC2 type number; the scripts compare with the MC1 one.
+		MC1_TYPE_TABLE
+		return(objectTypeID(Obj));
+
+endfunction;
+
 function mc1SetPotentialContact(integer Obj, integer Value);
 
 	var
@@ -334,10 +344,10 @@ _NO_ALLIES = "\t\t\treturn(0);\n"
 _RENAMES = {"patrol": "mc1Patrol", "setcaptureable": "setCapturable", "isdeadorfled": "mc1IsDeadOrFled",
             "setpotentialcontact": "mc1SetPotentialContact", "setsalvage": "mc1SetSalvage",
             "settrainspeed": "mc1SetTrainSpeed", "numvehicletype": "mc1NumVehicleType",
-            "numalive": "mc1NumAlive", "numdead": "mc1NumDead",
+            "objecttypeid": "mc1ObjectTypeID", "numalive": "mc1NumAlive", "numdead": "mc1NumDead",
             "isdead": "mc1IsDead", "getvehicleid": "mc1VehicleID", "inhotspot": "mc1InHotSpot", "iswithinarea": "mc1IsWithinArea",
             "iscaptured": "mc1IsCaptured", "numcapturedeadorfled": "mc1NumCapturedDeadOrFled", "vehicleid": "mc1UnitVehicleID"}
-_MISSION_ONLY = frozenset({"isdead", "numalive", "numdead", "numvehicletype", "iswithinarea"})
+_MISSION_ONLY = frozenset({"isdead", "numalive", "numdead", "numvehicletype", "objecttypeid", "iswithinarea"})
 _ID_CALLS = frozenset({"getvehicleid", "inhotspot", "iscaptured", "numcapturedeadorfled", "vehicleid"})
 _PLAN_CALLS = frozenset({"iscaptured", "numcapturedeadorfled", "vehicleid"})   # their helpers come from the plan: no plan, no rename
 _INT = re.compile(r"^\s*(\d+)\s*$")
@@ -416,8 +426,9 @@ def _apply(src: str, edits: list[tuple[int, int, str]]) -> str:
 
 
 def _inject_helpers(src: str, helpers: str = MC1_HELPERS, allied: bool = False, vehicle_body: str | None = None,
-                    extra: str = "") -> str:
+                    extra: str = "", type_body: str = "") -> str:
     helpers = helpers.replace("\t\t\tMC1_ALLIED_RANGE\n", _ALLIED_RANGE if allied else _NO_ALLIES)
+    helpers = helpers.replace("\t\tMC1_TYPE_TABLE\n", type_body)
     helpers = helpers.replace("\t\tMC1_VEHICLE_TABLE\n", vehicle_body or _ALL_VEHICLES) + extra
     toks = [t for t in abl_text.tokenize(src) if t.kind == "ident"]
     for want in ("function", "code"):
@@ -429,11 +440,11 @@ def _inject_helpers(src: str, helpers: str = MC1_HELPERS, allied: bool = False, 
 
 
 def _rewrite(src: str, anchors: dict, inject: bool, skip: frozenset = frozenset(), allied: bool = False,
-             vehicle_body: str | None = None, plan: actor_ids.IdPlan | None = None) -> tuple[str, RewriteReport]:
+             vehicle_body: str | None = None, plan: actor_ids.IdPlan | None = None, type_body: str = "") -> tuple[str, RewriteReport]:
     report = RewriteReport()
     out = _apply(src, _edits(src, anchors, report, skip, plan))
     if inject:
-        out = _inject_helpers(out, allied=allied, vehicle_body=vehicle_body,
+        out = _inject_helpers(out, allied=allied, vehicle_body=vehicle_body, type_body=type_body,
                               extra=actor_ids.helpers(plan, True) if plan is not None else "")
     return out, report
 
@@ -443,10 +454,10 @@ _TRUNC_RANDOM = re.compile(r"\btrunc\s*\(\s*(random\s*\([^()]*\))\s*\)", re.I)
 
 
 def rewrite_mission(src: str, anchors: dict, includes: dict[str, str], allied: bool = False,
-                    vehicle_body: str | None = None, plan: actor_ids.IdPlan | None = None) -> tuple[str, RewriteReport]:
+                    vehicle_body: str | None = None, plan: actor_ids.IdPlan | None = None, type_body: str = "") -> tuple[str, RewriteReport]:
     """The mission module always gets the helpers: its includes call them."""
     src = _mis0101_extras(src)
-    out, report = _rewrite(src, anchors, True, allied=allied, vehicle_body=vehicle_body, plan=plan)
+    out, report = _rewrite(src, anchors, True, allied=allied, vehicle_body=vehicle_body, plan=plan, type_body=type_body)
     return _TRUNC_RANDOM.sub(r"\1", out), report
 
 
