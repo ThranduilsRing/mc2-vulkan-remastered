@@ -151,6 +151,32 @@ std::vector<uint32_t> sunCasterOccupancy(std::span<const SunCasterBox> casters, 
     return out;
 }
 
+SunCellRange sunInvalidCellRange(std::span<const uint32_t> occ, float halfMap, uint32_t side, uint32_t chunk) {
+    if (occ.empty()) return {0, 0, 1024, 1024};
+    if (!occ[7] || !occ[8]) return {};
+    // Occupancy already includes the soft cone and receiver offset. Grow by two
+    // cache cells plus the sub-texel probes; do this before clipping at borders.
+    constexpr float pad = 7.5f, cell = 2.5f;
+    const float step = 1.0f / std::bit_cast<float>(occ[6]);
+    const float ox = std::bit_cast<float>(occ[4]), oy = std::bit_cast<float>(occ[5]);
+    float loX = INFINITY, loY = INFINITY, hiX = -INFINITY, hiY = -INFINITY;
+    for (uint32_t y = 0; y < occ[8]; ++y)
+        for (uint32_t x = 0; x < occ[7]; ++x) {
+            const size_t bit = size_t(y) * occ[7] + x;
+            if (!(occ[10 + bit / 32] & (1u << (bit % 32)))) continue;
+            loX = std::min(loX, ox + x * step - pad);
+            loY = std::min(loY, oy + y * step - pad);
+            hiX = std::max(hiX, ox + (x + 1) * step + pad);
+            hiY = std::max(hiY, oy + (y + 1) * step + pad);
+        }
+    if (loX > hiX) return {};
+    const float left = (chunk % side) * 2560.0f - halfMap;
+    const float top = halfMap - (chunk / side) * 2560.0f;
+    auto low = [](float v) { return uint32_t(std::clamp(std::floor(v / cell), 0.0f, 1024.0f)); };
+    auto high = [](float v) { return uint32_t(std::clamp(std::ceil(v / cell), 0.0f, 1024.0f)); };
+    return {low(loX - left), low(top - hiY), high(hiX - left), high(top - loY)};
+}
+
 std::vector<Record> buildRecords(std::span<const PropPlacement> props, uint32_t terrainChunks, uint32_t* dropped) {
     std::vector<Record> out;
     out.reserve(terrainChunks + props.size());

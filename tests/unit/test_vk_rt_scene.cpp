@@ -764,3 +764,21 @@ TEST_CASE("rt scene: mover pose id follows the actor's bone palette and the run,
     CHECK_FALSE(moverPoseUnchanged(true, true, 0, 0));       // never built / unknown pose
     CHECK_FALSE(moverPoseUnchanged(true, true, r, r + 1));
 }
+
+TEST_CASE("986 sun invalidation preserves cells outside a changed caster sweep") {
+    const float sun[4]{1, 0, 1, 0.02f};
+    const SunCasterBox box{{0, 0, 0}, {10, 10, 100}};
+    const auto occ = sunCasterOccupancy(std::span(&box, 1), sun, -1000000.0f);
+    const auto r = sunInvalidCellRange(occ, 1280, 1, 0);
+    CHECK(r.x0 < 512);
+    CHECK(r.x1 < 600); // towards the sun remains valid in the same ready chunk
+    CHECK(r.y0 > 0);
+    CHECK(r.y1 < 1024);
+    const auto all = sunInvalidCellRange({}, 1280, 1, 0);
+    CHECK(all.x0 == 0);
+    CHECK(all.x1 == 1024);
+    CHECK(all.y1 == 1024);
+    const auto border = sunInvalidCellRange(occ, 0, 2, 0);
+    CHECK(border.x0 == 0);
+    CHECK(border.x1 > 0);
+}
