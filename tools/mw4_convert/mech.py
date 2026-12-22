@@ -244,7 +244,10 @@ def glb(nodes, pivots, meshes, image_name, png):
             g["extras"] = {"mc2_helper": True}
         doc["nodes"].append(g)
     doc["images"][0]["bufferView"] = view(png)
-    doc["scenes"] = [{"nodes": [index[n["id"]] for n in nodes if n["parent"] not in index]}]
+    # The game never imports the scene's top node (CollectRigNodes): without this plain group it would drop
+    # joint_root, and with it the hip height and the clips' body motion.
+    doc["nodes"].append({"name": "scene_top", "children": [index[n["id"]] for n in nodes if n["parent"] not in index]})
+    doc["scenes"] = [{"nodes": [len(nodes)]}]
     doc["buffers"] = [{"byteLength": len(blob)}]
     return doc, bytes(blob)
 

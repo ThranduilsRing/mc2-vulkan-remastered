@@ -72,7 +72,7 @@ def test_asymmetric_part_lands_in_place_with_its_rest_rotation_baked():
             np.frombuffer(blob, dtype, ac["count"] * width, doc["bufferViews"][ac["bufferView"]]["byteOffset"]).reshape(-1, width)
     pos = read(prim["attributes"]["POSITION"], "<f4", 3).astype(float)
     while i is not None:
-        pos = pos + doc["nodes"][i]["translation"]
+        pos = pos + doc["nodes"][i].get("translation", (0, 0, 0))
         i = parent.get(i)
     # by hand: rest rotation maps (x, y, z) to (z, y, -x), then the joint sits at (0.5, 5, -1) metres
     want = [mech.turn((z + 0.5, y + 5, -x - 1)) for x, y, z in V]
@@ -84,6 +84,10 @@ def test_asymmetric_part_lands_in_place_with_its_rest_rotation_baked():
     assert face @ nrm[0] > 0
     helpers = {n["name"] for n in doc["nodes"] if n.get("extras", {}).get("mc2_helper")}
     assert helpers == {n for n, _, _ in HOST} - {"ca_luleg"}
+    # the game drops the scene's top node, so it must be a plain group above joint_root
+    (top,), = [s["nodes"] for s in doc["scenes"]]
+    assert "extras" not in doc["nodes"][top] and "mesh" not in doc["nodes"][top] and "translation" not in doc["nodes"][top]
+    assert [doc["nodes"][c]["name"] for c in doc["nodes"][top]["children"]] == ["joint_root"]
 
 
 def test_only_faces_with_the_skin_are_taken():
