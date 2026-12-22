@@ -60,7 +60,7 @@ TEST_CASE("GPU residency: physical headroom, preset ceiling and overlap admissio
     CHECK(gpuHeapAvailable(4096*gpuMiB, 1024*gpuMiB, 2048*gpuMiB, true, false)==0);   // over-committed
     CHECK(gpuBudget(gpuHeapAvailable(4096*gpuMiB, 0, 0, false, false), 8192*gpuMiB) + 0 >= 1536*gpuMiB); // 4 GiB card still gets >=1.5 GiB
     CHECK(gpuBudget(24*1024*gpuMiB,512*gpuMiB)==512*gpuMiB);
-    CHECK(gpuResidencyPolicy(0).total==512*gpuMiB);
+    CHECK(gpuResidencyPolicy(0).total==8192*gpuMiB);
     CHECK(gpuResidencyPolicy(0).textureUpload >= 96*gpuMiB); // HD 630 frame ring, including flight copies
     CHECK(gpuResidencyPolicy(0).vegetation==0);
     // GTX 1050 Ti mc2_01: the old 1 GiB cap refused the prop VBO while its staging copy was live.
@@ -498,4 +498,16 @@ TEST_CASE("shadow bake: the edit tracker is exact only when every patch was clai
     CHECK((t.x0 == 2 && t.y0 == 5 && t.x1 == 6 && t.y1 == 12));
     t.reset(12);
     CHECK((t.exactFor(12) && !t.any));
+}
+
+TEST_CASE("GPU residency: every shadow quality admits the stock mission working set") {
+    using namespace RenderCore;
+    // load_end live_bytes on the 7900 XTX (lane 1000, E:/mc2-live/proofs/1000-low-shadow-memory/green): Low 1044 MiB (mc2_01) and
+    // 1172 MiB (mc2_24) with the terrain cache, 530 MiB without it; Medium 1517 / 1684 MiB. The release check saw ~2.1 GB in a normal
+    // mission. 2304 MiB is above all of them. A policy floor, not a guarantee on devices with less physical memory.
+    constexpr uint64_t stockMissionBytes = 2304 * gpuMiB;
+    for (int quality = 0; quality != 3; ++quality) {
+        CHECK(gpuResidencyPolicy(quality).total >= stockMissionBytes);
+        CHECK(gpuBudget(24 * 1024 * gpuMiB, gpuResidencyPolicy(quality).total) >= stockMissionBytes);
+    }
 }
