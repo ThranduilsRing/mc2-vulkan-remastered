@@ -847,6 +847,7 @@ target_sources(mc2_tests PRIVATE
     test_warrior_archive.cpp
     test_object_value_codec.cpp
     ${MC2_WORKTREE_ROOT}/code/save_sections.cpp
+    ${MC2_WORKTREE_ROOT}/code/mover_dynamics_init.cpp
     test_abl_outarrays.cpp
     test_abl_bounds.cpp  # ABL capacity checks: array counts, local sum, eternal/library tables, restore quarantine, STOP formats
 )

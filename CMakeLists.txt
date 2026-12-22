@@ -507,6 +507,7 @@ set(SOURCES
     code/mover.cpp
     "code/mover_attack.cpp"
     "code/mover_chunks.cpp"
+    "code/mover_dynamics_init.cpp"
     "code/mover_combat.cpp"
     "code/mover_diag.cpp"
     "code/mover_init.cpp"
