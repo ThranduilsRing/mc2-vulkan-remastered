@@ -21,7 +21,42 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 # MC2_SMOKE_MODE + MC2_NO_CURSOR_GRAB (set below) stop the game grabbing the pointer; nofocus.spawn refuses an exe too old to honour them.
-from smoke_lib import nofocus  # noqa: E402
+from smoke_lib import host_lease, nofocus  # noqa: E402
+
+
+class LeaseBeat:
+    """GUARD lease-hog-heartbeat 12-21 (18:46: this sweep's one long engine run held the host game lease 182 s with heartbeat_age=unknown
+    and the merge gate broke it as a hung hog): refresh our own lease record's heartbeat every HEARTBEAT_INTERVAL_S while the engine
+    runs, the way a batch holder does, so a live sweep reads as alive. Never fatal: a failed beat only means the hog rule may apply."""
+
+    def __init__(self, beat=None, clock=time.monotonic, interval=None):
+        self.beat, self.clock = beat or host_lease.heartbeat, clock
+        self.interval = host_lease.HEARTBEAT_INTERVAL_S if interval is None else interval
+        self.last = None
+
+    def __call__(self):
+        now = self.clock()
+        if self.last is None or now - self.last >= self.interval:
+            self.last = now
+            try:
+                self.beat()
+            except Exception as exc:   # noqa: BLE001 - never fail the sweep on the lease file
+                print(f"[sweep] lease heartbeat failed: {exc}", file=sys.stderr)
+
+
+def wait_beating(proc, secs, beat=None, clock=time.monotonic, poll=2.0):
+    """proc.wait(timeout=secs), heartbeating the host lease meanwhile; raises subprocess.TimeoutExpired like proc.wait."""
+    beat = beat or LeaseBeat(clock=clock)
+    deadline = clock() + secs
+    while True:
+        beat()
+        left = deadline - clock()
+        if left <= 0:
+            raise subprocess.TimeoutExpired(getattr(proc, "args", "mc2"), secs)
+        try:
+            return proc.wait(timeout=min(poll, left))
+        except subprocess.TimeoutExpired:
+            continue
 
 def resolve(deploy, name):
     if name == "stock":
@@ -133,7 +168,9 @@ def play_campaign(exe, campaign, out_root):
             with log.open(encoding="utf-8", errors="replace") as reader:
                 deadline = time.monotonic() + 7000
                 capture_stages = {}
+                beat = LeaseBeat()
                 while proc.poll() is None and time.monotonic() < deadline:
+                    beat()
                     line = reader.readline()
                     if not line:
                         time.sleep(0.2)
@@ -233,7 +270,7 @@ def main():
     with open(outp, "w") as fo, open(errp, "w") as fe:
         p = nofocus.spawn([exe], cwd=deploy, stdout=fo, stderr=fe, env=env)
         try:
-            p.wait(timeout=secs)
+            wait_beating(p, secs)
             exited = True
         except subprocess.TimeoutExpired:
             p.kill(); exited = False

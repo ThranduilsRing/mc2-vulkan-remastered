@@ -1285,6 +1285,20 @@ def ensure_held(label: str, log: Callable[[str], None] = _log_default) -> None:
     acquire(label, log=log)
 
 
+def heartbeat(clock: Callable[[], float] = time.time) -> int:
+    """Refresh `heartbeat` on this process's own plain lease records -> how many were refreshed (0 = holds none; never takes a lease).
+    GUARD lease-hog-heartbeat 12-21 (18:46: a lane's nofocus sweep_campaign.py ran one long engine and was broken as a hog at 182 s with
+    heartbeat_age=unknown): a run that legitimately holds the lease past HOG_S calls this while its engine is alive (sweep_campaign polls
+    every HEARTBEAT_INTERVAL_S), so it reads as alive, not hung. Batch holders keep their own heartbeat (holder_loop)."""
+    n = 0
+    with _queue_lock():
+        for path, rec in _records():
+            if rec and rec.get("pid") == os.getpid() and not rec.get("batch"):
+                _write_record(path, dict(rec, heartbeat=clock()))
+                n += 1
+    return n
+
+
 def _hog(rec: Optional[dict], now: float) -> bool:
     """A plain lane lease held past HOG_S with no heartbeat in that time (GUARD lease-hog). Batches, exclusive (timing) holds, merge/gate
     holders and the legacy guard are never hogs here: they have their own bounds."""
