@@ -1,0 +1,400 @@
+"""One MW4 mech as an MC2 chassis mod on a borrowed stock skeleton (S2).
+
+Reads the player's own MW4 install (mesh parts, joint tree, skin) and the player's own MC2
+install (host skeleton, clips' timing, chassis table). The output is for that player's PC only.
+
+How it fits together:
+- MC2 clips turn joints and place only the root, and a clip rotation replaces the rest rotation.
+  So every MW4 rest rotation is baked into the vertices and only pivots go into the node tree.
+- MW4 is X left, Y up, Z forward for a mech; a stock MC2 shape is X right, Y up, Z back. That is
+  a half turn about Y (`turn`), no mirroring, so triangle winding is unchanged.
+- One uniform scale puts the MW4 hip joints on the height of the host's. The leg joints keep the
+  MW4 mech's own proportions; `foot_slide` measures what that costs.
+"""
+import io
+import json
+import re
+import struct
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from .erf import parse_mech_part
+from .vbd import Encrypted
+
+BS = chr(92)
+ROOT = Path(__file__).resolve().parents[2]
+REPLACED = ("joint_luleg", "joint_ruleg")
+# MW4 mesh part (after the detail prefix) -> (MW4 joint, host shape node), {s} = side
+PARTS = {"hip": ("joint_hip", "ca_hip"), "torso": ("joint_torso", "ca_torso")}
+for _s in "lr":
+    PARTS.update({
+        _s + "uarm": ("joint_%suarm" % _s, "ca_%sarm" % _s), _s + "uleg": ("joint_%suleg" % _s, "ca_%suleg" % _s),
+        _s + "mleg": ("joint_%smleg" % _s, "ca_%slleg" % _s), _s + "dleg": ("joint_%sdleg" % _s, "ca_%sankle" % _s),
+        _s + "foot": ("joint_%sbelowankle" % _s, "ca_%sfoot" % _s)})
+    PARTS.update({_s + t: ("joint_%s%s" % (_s, t), "joint_%s%s" % (_s, t)) for t in ("btoe", "itoe", "otoe")})
+HOST = "catapult"
+# host node -> MW4 joint whose pivot it takes; a host node that is not listed keeps its offset to its parent
+PIVOTS = {"joint_torso": "joint_torso", "ca_torso": "joint_torso", "ca_hip": "joint_hip"}
+for _s in "lr":
+    PIVOTS.update({"joint_%suarm" % _s: "joint_%suarm" % _s, "ca_%sarm" % _s: "joint_%suarm" % _s,
+                   "joint_%sgun" % _s: "joint_%sgun" % _s, "joint_%suleg" % _s: "joint_%suleg" % _s,
+                   "ca_%suleg" % _s: "joint_%suleg" % _s, "joint_%smleg" % _s: "joint_%smleg" % _s,
+                   "ca_%slleg" % _s: "joint_%smleg" % _s, "joint_%slleg" % _s: "joint_%sdleg" % _s,
+                   "ca_%sankle" % _s: "joint_%sdleg" % _s, "joint_%sankle" % _s: "joint_%sankle" % _s,
+                   "ca_%sfoot" % _s: "joint_%sankle" % _s})
+    PIVOTS.update({"joint_%s%s" % (_s, t): "joint_%s%s" % (_s, t) for t in ("btoe", "itoe", "otoe")})
+# host node -> MW4 sites, first one present wins
+SITES = {"weapon_rightarm": ("site_rugunport", "site_rdgunport", "site_rgunport", "site_rmissileport"),
+         "weapon_leftarm": ("site_lmissileport", "site_lgunport", "site_ldgunport"),
+         "weapon_righttorso": ("site_rtorsoport",), "weapon_lefttorso": ("site_ltorsoport", "site_lutorsoport"),
+         "weapon_centertorso": ("site_ltorsoport", "site_rtorsoport"), "cockpit": ("site_eject",),
+         "smoke_lshoulder": ("site_lexhaust",), "dust_lfoot": ("site_lfoot",), "dust_rfoot": ("site_rfoot",)}
+
+
+class MechError(ValueError):
+    pass
+
+
+def turn(p):
+    return np.asarray(p, float) * (-1.0, 1.0, -1.0)
+
+
+def joint_world(arm):
+    """{joint: 4x4 rest matrix in the mech's own frame, metres}."""
+    out = {}
+
+    def get(name):
+        if name not in out:
+            j = arm.joints[name]
+            m = np.eye(4)
+            m[:3] = np.array(j.matrix, float).reshape(3, 4)
+            out[name] = (get(j.parent) @ m) if j.parent else m
+        return out[name]
+    for n in arm.joints:
+        get(n)
+    return out
+
+
+def site_world(arm, world):
+    return {s.name: (world[j] @ np.r_[s.position, 1.0])[:3] for j, sites in arm.sites.items() for s in sites}
+
+
+class Fit:
+    """Rest-pose map from the MW4 frame (metres) to the host shape's frame (world units)."""
+
+    def __init__(self, world, host):
+        self.a = np.mean([world[j][:3, 3] for j in REPLACED], axis=0)
+        self.b = np.mean([host[j] for j in REPLACED], axis=0)
+        if self.a[1] <= 0.1 or self.b[1] <= 0.1:
+            raise MechError("hip joints are not above the ground")
+        self.k = float(self.b[1] / self.a[1])
+
+    def __call__(self, p):
+        return self.b + self.k * turn(np.asarray(p, float) - self.a)
+
+
+def new_pivots(nodes, arm):
+    """({host node: absolute pivot}, Fit). `nodes` come from tgl_nodes.parse_tgl, parents in any order."""
+    world, by_id = joint_world(arm), {n["id"]: n for n in nodes}
+    fit = Fit(world, {n["id"]: np.array(n["pivot"], float) for n in nodes})
+    sites = site_world(arm, world)
+    out = {}
+
+    def get(name, depth=0):
+        if depth > 64:
+            raise MechError("host skeleton loops")
+        if name in out:
+            return out[name]
+        n = by_id[name]
+        site = next((s for s in SITES.get(name, ()) if s in sites), None)
+        if name in PIVOTS and PIVOTS[name] in world:
+            out[name] = fit(world[PIVOTS[name]][:3, 3])
+        elif site:
+            out[name] = fit(sites[site])
+        elif n["parent"] in by_id:
+            out[name] = get(n["parent"], depth + 1) + np.array(n["relative_pivot"], float)
+        else:
+            out[name] = np.array(n["pivot"], float)
+        return out[name]
+    for n in nodes:
+        get(n["id"])
+    return out, fit
+
+
+def part_mesh(shape, level, skin):
+    """(verts, normals, uvs, tris) of one part at a detail level; only faces with the mech skin."""
+    prims = shape.levels[min(level, len(shape.levels) - 1)][2]
+    vs, ns, ts, fs, base = [], [], [], [], 0
+    for p in prims:
+        if p.texture.lower() != skin or not p.indices or not p.uvs:
+            continue
+        v = np.array(p.verts, float).reshape(-1, 3)
+        vs.append(v)
+        ns.append(np.array(p.normals, float).reshape(-1, 3))
+        ts.append(np.array(p.uvs, float).reshape(-1, 2))
+        fs.append(np.frombuffer(p.indices, np.uint8).reshape(-1, 3).astype(int) + base)
+        base += len(v)
+    if not vs:
+        return None
+    return np.concatenate(vs), np.concatenate(ns), np.concatenate(ts), np.concatenate(fs)
+
+
+def read_parts(vbd, mech):
+    """{part name after its detail prefix: Shape}; damaged parts are left out. Encrypted parts refuse the mech."""
+    prefix = "mechs" + BS + mech + BS
+    out = {}
+    for e in vbd.entries:
+        low = e.name.lower()
+        if not (low.startswith(prefix) and low.endswith(".erf")) or low.endswith("_dam.erf"):
+            continue
+        name = low[len(prefix):-4].split("_", 1)[-1]
+        if name not in PARTS:
+            continue
+        d = vbd.read(e)
+        if isinstance(d, Encrypted):
+            raise MechError("mech part is encrypted: skipped")
+        out[name] = parse_mech_part(d)
+    missing = sorted(set(PARTS) - set(out))
+    if missing:
+        raise MechError("mech lacks parts for this skeleton: %s" % ", ".join(missing))
+    return out
+
+
+def skin_of(parts):
+    """The texture that covers most triangles."""
+    n = {}
+    for s in parts.values():
+        for p in s.levels[0][2]:
+            n[p.texture.lower()] = n.get(p.texture.lower(), 0) + len(p.indices) // 3
+    return max(n, key=n.get)
+
+
+def _gltf(p):
+    """MC2 shape frame -> glTF, the importer's default axis map: (-x, -y, z)."""
+    return np.asarray(p, float) * (-1.0, -1.0, 1.0)
+
+
+def place(parts, arm, fit, pivots, level, skin):
+    """{host shape node: (verts relative to its pivot, normals, uvs, tris)} in the MC2 shape frame."""
+    world = joint_world(arm)
+    out = {}
+    for name, shape in parts.items():
+        joint, node = PARTS[name]
+        mesh = part_mesh(shape, level, skin)
+        if mesh is None:
+            continue
+        v, n, uv, f = mesh
+        rot = world[joint][:3, :3]
+        nn = turn(n @ rot.T)
+        nn /= np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-9)
+        p = fit(v @ rot.T + world[joint][:3, 3])
+        # glTF wants counter-clockwise faces seen from the normal's side
+        c = np.cross(p[f[:, 1]] - p[f[:, 0]], p[f[:, 2]] - p[f[:, 0]])
+        if (np.einsum("ij,ij->i", c, nn[f].sum(1)) < 0).mean() > 0.5:
+            f = f[:, ::-1]
+        out[node] = (p - pivots[node], nn, uv, f)
+    return out
+
+
+def glb(nodes, pivots, meshes, image_name, png):
+    """(glTF document, binary block) with the host's node names and parents."""
+    index = {n["id"]: i for i, n in enumerate(nodes)}
+    doc = {"asset": {"version": "2.0", "generator": "mw4_convert"}, "scene": 0, "nodes": [], "meshes": [],
+           "accessors": [], "bufferViews": [], "images": [{"name": image_name, "mimeType": "image/png"}],
+           "textures": [{"source": 0}], "materials": [{"name": image_name, "pbrMetallicRoughness": {
+               "baseColorTexture": {"index": 0}, "metallicFactor": 0.0, "roughnessFactor": 1.0}}]}
+    blob = bytearray()
+
+    def view(data, target=None):
+        blob.extend(b"\0" * (-len(blob) % 4))
+        doc["bufferViews"].append({"buffer": 0, "byteOffset": len(blob), "byteLength": len(data)})
+        if target:
+            doc["bufferViews"][-1]["target"] = target
+        blob.extend(data)
+        return len(doc["bufferViews"]) - 1
+
+    def accessor(a, kind, ctype, target, **kw):
+        doc["accessors"].append({"bufferView": view(a.tobytes(), target), "componentType": ctype,
+                                 "count": len(a), "type": kind, **kw})
+        return len(doc["accessors"]) - 1
+    for n in nodes:
+        rel = pivots[n["id"]] - (pivots[n["parent"]] if n["parent"] in index else 0)
+        g = {"name": n["id"], "translation": [float(x) for x in _gltf(rel)]}
+        kids = [index[m["id"]] for m in nodes if m["parent"] == n["id"]]
+        if kids:
+            g["children"] = kids
+        if n["id"] in meshes:
+            v, nn, uv, f = meshes[n["id"]]
+            pos = _gltf(v).astype("<f4")
+            at = {"POSITION": accessor(pos, "VEC3", 5126, 34962, min=[float(x) for x in pos.min(0)],
+                                       max=[float(x) for x in pos.max(0)]),
+                  "NORMAL": accessor(_gltf(nn).astype("<f4"), "VEC3", 5126, 34962),
+                  "TEXCOORD_0": accessor(uv.astype("<f4"), "VEC2", 5126, 34962)}
+            doc["meshes"].append({"name": n["id"], "primitives": [{
+                "attributes": at, "indices": accessor(f.astype("<u2").ravel(), "SCALAR", 5123, 34963), "material": 0}]})
+            g["mesh"] = len(doc["meshes"]) - 1
+        else:
+            g["extras"] = {"mc2_helper": True}
+        doc["nodes"].append(g)
+    doc["images"][0]["bufferView"] = view(png)
+    doc["scenes"] = [{"nodes": [index[n["id"]] for n in nodes if n["parent"] not in index]}]
+    doc["buffers"] = [{"byteLength": len(blob)}]
+    return doc, bytes(blob)
+
+
+def _turn_by(q, v):
+    u, w = np.asarray(q[:3], float), q[3]
+    return v + 2 * np.cross(u, np.cross(u, v) + w * v)
+
+
+def posed(clip, nodes, pivots, verts, frame):
+    """World rows of `verts` ({node: [n, 3] relative to its pivot}) for one clip frame."""
+    by_id = {n["id"]: n for n in nodes}
+    out = []
+    for node, v in verts.items():
+        chain, cur = [], node
+        while cur in by_id:
+            chain.append(cur)
+            cur = by_id[cur]["parent"]
+        p = np.asarray(v, float)
+        for name in chain:
+            t = clip.get(name)
+            if t and t["quats"]:
+                p = np.array([_turn_by(t["quats"][frame], x) for x in p])
+            parent = by_id[name]["parent"]
+            p = p + (np.array(t["pos"][frame]) if t and t["pos"] else
+                     pivots[name] - (pivots[parent] if parent in by_id else 0))
+        out.append(p)
+    return np.concatenate(out)
+
+
+def foot_slide(clip, nodes, pivots, feet, speed_mps, units_per_m=5.01):
+    """(rms slide in m/s, planted share of the frames, mean foot height span in world units).
+    A foot is planted while its mean height is within 0.2 m of its lowest; its slide is its mean backward
+    speed minus the body speed. `feet` is {"l": {node: verts}, "r": {...}}."""
+    frames = next(iter(clip.values()))["frames"]
+    if frames < 3 or any(not v for v in feet.values()):
+        raise MechError("empty foot audit")
+    err, planted, spans = [], np.zeros(frames - 1, bool), []
+    for v in feet.values():
+        p = np.array([posed(clip, nodes, pivots, v, f).mean(0) for f in range(frames)])
+        down = p[:-1, 1] <= p[:, 1].min() + 0.2 * units_per_m
+        planted |= down
+        spans.append(float(np.ptp(p[:-1, 1][down])))
+        err += list((np.diff(p[:, 2]) * 30.0 / units_per_m - speed_mps)[down])
+    return float(np.sqrt(np.mean(np.square(err)))), float(planted.mean()), max(spans)
+
+
+def _tga(im):
+    s = io.BytesIO()
+    im.save(s, format="TGA")
+    return s.getvalue()
+
+
+def build(arm, parts, skin_tga, stock, name, display):
+    """({relative path: bytes}, report). `stock`: bytes of the host's .tgl, .ini, .csv and clips by extension."""
+    for p in ("tools/mech_import", "docs/howto/examples/add-a-mech/chassis"):
+        sys.path.insert(0, str(ROOT / p))
+    import gltf_to_agl
+    import make_chassis_mod as recipe
+    import tgl_nodes
+    nodes = tgl_nodes.parse_tgl(stock["tgl"])["nodes"]
+    pivots, fit = new_pivots(nodes, arm)
+    skin = skin_of(parts)
+    stem = "mw4_" + name
+    im = Image.open(io.BytesIO(skin_tga), formats=["TGA"]).convert("RGB")
+    if max(im.size) > 2048:
+        raise MechError("skin too large")
+    s = io.BytesIO()
+    im.save(s, format="PNG")
+    files, report = {}, {"stem": stem, "host": HOST, "units_per_m": round(fit.k, 4)}
+    for lod, level in ((0, 0), (1, 2)):
+        meshes = place(parts, arm, fit, pivots, level, skin)
+        doc, blob = glb(nodes, pivots, meshes, stem, s.getvalue())
+        out = io.BytesIO()
+        _write_glb(out, doc, blob)
+        files["data/tgl/%s%s.glb" % (stem, "_lod1" if lod else "")] = out.getvalue()
+        report["triangles_lod%d" % lod] = int(sum(len(m[3]) for m in meshes.values()))
+        if not lod:
+            ys = np.concatenate([m[0][:, 1] + pivots[k][1] for k, m in meshes.items()])
+            report["height_wu"], report["sole_wu"] = round(float(ys.max()), 2), round(float(ys.min()), 2)
+            feet = {q: {k: m[0] for k, m in meshes.items() if k == "ca_%sfoot" % q or
+                        (k.startswith("joint_" + q) and k.endswith("toe"))} for q in "lr"}
+            stock_pivots = {n["id"]: np.array(n["pivot"], float) for n in nodes}
+            for clip, speed in (("walk", stock["walk_mps"]), ("run", stock["run_mps"])):
+                c = gltf_to_agl.read_agl(stock[clip])
+                a = foot_slide(c, nodes, pivots, feet, speed)
+                b = foot_slide(c, nodes, stock_pivots, stock["feet"], speed)
+                report["foot_slide_" + clip] = dict(zip(
+                    ("body_mps", "mw4_mps", "mw4_planted", "mw4_span_wu", "stock_mps", "stock_planted", "stock_span_wu"),
+                    (round(x, 2) for x in (speed, *a, *b))))
+    ton = re.search(rb"MechName,[^\r\n]*?Tonnage,(\d+)", stock["csv"])
+    tonnage = float(ton[1]) if ton else 50.0  # the host's: its loadout and heat table come along
+    ini = recipe.make_ini(stock["ini"].decode("latin-1"), HOST).replace(recipe.MESH, stem)
+    fit_text = (recipe.CHASSISDEF.replace("howto:boxwalker", "mw4:" + name).replace(recipe.STEM, stem)
+                .replace("(docs/howto/add-a-mech.md)", "").replace("f Tonnage = 30.0", "f Tonnage = %.1f" % tonnage)
+                .replace("the add-a-mech example chassis", "converted from the player's own files"))
+    tga = _tga(im.convert("RGBA"))
+    files.update({"data/tgl/%s.ini" % stem: ini.encode("latin-1"), "data/tgl/%s.tga" % stem: tga,
+                  "data/tgl/128/%s.tga" % stem: tga,
+                  "data/objects/%s.csv" % stem: recipe.make_csv(stock["csv"], display),
+                  "data/defs/chassis/mw4/%s/chassisdef.fit" % name: fit_text.replace("\n", "\r\n").encode("ascii"),
+                  "mod.json": (json.dumps({
+                      "schema": "mc2-mod/1", "id": stem, "name": display, "version": "1.0.0", "type": "assets",
+                      "dependencies": [], "capabilities": ["imported_mechs", "package_chassis"],
+                      "description": "Converted on this PC from the player's own files. Do not share."},
+                      indent=2) + "\n").encode("ascii")})
+    return files, report
+
+
+def _write_glb(out, doc, blob):
+    js = json.dumps(doc, separators=(",", ":")).encode()
+    js += b" " * (-len(js) % 4)
+    blob += b"\0" * (-len(blob) % 4)
+    out.write(struct.pack("<4sII", b"glTF", 2, 28 + len(js) + len(blob)))
+    out.write(struct.pack("<I4s", len(js), b"JSON") + js + struct.pack("<I4s", len(blob), b"BIN\0") + blob)
+
+
+def shape_vertices(tgl):
+    """{shape node: [n, 3] vertices relative to its pivot} of a stock binary shape (layout: tgl_nodes.py)."""
+    sys.path.insert(0, str(ROOT / "tools/mech_import"))
+    import tgl_nodes as t
+    _, count, textures = struct.unpack_from("<iii", tgl, 0)
+    o, out = 12 + textures * t.TG_TEXTURE, {}
+    for _ in range(count):
+        (kind,), o = struct.unpack_from("<i", tgl, o), o + 4
+        v = None
+        if kind == t.SHAPE_NODE:
+            (nv,) = struct.unpack_from("<i", tgl, o)
+            v = np.frombuffer(tgl, "<f4", nv * 7, o + 4).reshape(nv, 7)[:, :3].astype(float)
+            o += 4 + nv * t.VERTEX
+            o += 4 + struct.unpack_from("<i", tgl, o)[0] * t.TRIANGLE
+            o += 4 + struct.unpack_from("<i", tgl, o)[0] * t.TINY_TEXTURE
+        name = tgl[o + 24:o + 24 + t.TG_NODE_ID].split(b"\0")[0].decode("ascii", "replace")
+        o += 24 + 2 * t.TG_NODE_ID
+        if v is not None:
+            out[name] = v
+    return out
+
+
+def host_files(pak):
+    """The host's stock files from an opened stock pack (zipfile)."""
+    get = pak.read
+    tgl = get("data/tgl/%s.tgl" % HOST)
+    ini = get("data/tgl/%s.ini" % HOST)
+    v = shape_vertices(tgl)
+    feet = {s: {k: m for k, m in v.items() if k == "ca_%sfoot" % s or (k.startswith("joint_" + s) and k.endswith("toe"))}
+            for s in "lr"}
+    return {"tgl": tgl, "ini": ini, "csv": get("data/objects/%s.csv" % HOST), "feet": feet,
+            "walk": get("data/tgl/%swalk.agl" % HOST), "run": get("data/tgl/%srun.agl" % HOST),
+            "walk_mps": _gesture_speed(ini, 4), "run_mps": _gesture_speed(ini, 7)}
+
+
+def _gesture_speed(ini, n):
+    m =re.search(r"(?is)\[Gestures%d\].*?StartVel\s*=\s*([-\d.]+)" % n, ini.decode("latin-1"))
+    if not m:
+        raise MechError("host has no gesture %d" % n)
+    return float(m[1])

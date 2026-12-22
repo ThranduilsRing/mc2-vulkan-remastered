@@ -244,7 +244,7 @@ def _vertex_sample(pak):
     return good[0]
 
 
-def mission_fit(template, stem, title, n, players, foes):
+def mission_fit(template, stem, title, n, players, foes, chassis=None):
     from tools.mapgen.mission_writer import blocks, set_field
     t = blocks(template)
     missing = [k for k in (*KEEP, "part2", "part6", "team0objective1") if k not in t]
@@ -276,7 +276,10 @@ def mission_fit(template, stem, title, n, players, foes):
         out.append('[Warrior%d]\nst Profile = "%s"\nst Brain = "%s"\nl NumCells = 0\nl NumStaticVars = 0\n' % (
             i, profile, brain))
         part = re.sub(r"^\[Part\d+\]", "[Part%d]" % i, t["part2" if mine else "part6"])
-        out.append(edit(part, {"Pilot": i, "PositionX": px, "PositionY": py, "SquadNum": i, "AlternativeStartIndex": 0}))
+        values = {"Pilot": i, "PositionX": px, "PositionY": py, "SquadNum": i, "AlternativeStartIndex": 0}
+        if chassis and i == 1:
+            values.update(ObjectNumber=chassis[1], CSVFile='"%s"' % chassis[0], VariantNumber=0)
+        out.append(edit(part, values))
     fx, fy = cell_world(*foes[0], n)
     goal = edit(t["team0objective1"], {
         "Title": '"Destroy all enemies"', "Description": '"Destroy all enemies"', "TitleUseResourceString": "FALSE",
@@ -303,8 +306,9 @@ def _tga(rgb):
     return s.getvalue()
 
 
-def build(raster, ground, materials, stem, title, template_pak, template_fit):
-    """({relative path: bytes}, report) of the whole mod; no file is written."""
+def build(raster, ground, materials, stem, title, template_pak, template_fit, chassis=None):
+    """({relative path: bytes}, pak, report) of the whole mod; no file is written.
+    `chassis`: (converted mech mod, object number) for the first player unit."""
     from tools.mapgen.move_writer import build_move, validate_move
     from tools.mission_codec import PASSABLE, encode_objects, packet
     from tools.pak_append import PacketRecord, make_zlib_payload
@@ -323,7 +327,7 @@ def build(raster, ground, materials, stem, title, template_pak, template_fit):
     tac = np.asarray(Image.fromarray(colour).resize((128, 128), Image.Resampling.BOX))
     packets = [terrain_packet(raster.heights, types, _vertex_sample(template_pak)), encode_objects([]),
                struct.pack("<i", 0), _tga(tac), *movement]
-    files = {"data/missions/%s.fit" % stem: mission_fit(template_fit, stem, title, n, players, foes),
+    files = {"data/missions/%s.fit" % stem: mission_fit(template_fit, stem, title, n, players, foes, chassis),
              "data/missions/%s.abl" % stem:
                  ("module %s : integer;\ncode\n    return(0);\nendmodule.\n" % stem).encode("ascii"),
              "data/textures/%s.tga" % stem: _tga(colour),
@@ -331,7 +335,8 @@ def build(raster, ground, materials, stem, title, template_pak, template_fit):
              "data/campaign/%s.fit" % stem: campaign_fit(stem).encode("ascii"),
              "mod.json": (json.dumps({
                  "schema": "mc2-mod/1", "id": stem, "name": title, "version": "1.0.0", "type": "campaign",
-                 "dependencies": [], "description": "Converted on this PC from the player's own files. Do not share."},
+                 "dependencies": [chassis[0]] if chassis else [],
+                 "description": "Converted on this PC from the player's own files. Do not share."},
                  indent=2) + "\n").encode("ascii")}
     inner = int(np.kron(raster.inside, np.ones((CELLS, CELLS), bool)).sum())
     report = {"stem": stem, "n": n, "side_m": raster.side_m, "holes": raster.holes,
@@ -358,6 +363,10 @@ def write(out, stem, files, pak):
         if packet(raw, i) != p:
             raise MissionError("pak round trip failed at packet %d" % i)
     tmp.replace(target)
+    write_files(out, files)
+
+
+def write_files(out, files):
     for name, data in files.items():
         p = out / name
         p.parent.mkdir(parents=True, exist_ok=True)

@@ -1,18 +1,20 @@
 """py -3 -m tools.mw4_convert info <install> | heights <install> <map> --out <npz> | survey <install>
-   | mission <install> <map> --mc2 <MC2 install> --mods <mods folder>
+   | mission <install> <map> --mc2 <MC2 install> --mods <mods folder> [--mech <mech>]
+   | mech <install> <mech> --mc2 <MC2 install> --mods <mods folder>
 
-Read-only on the MW4 install. info, heights and survey print counts only. mission writes the
-converted map as the mod folder <mods>/mw4_<map>: the player's own data, for this PC only.
+Read-only on the MW4 install. info, heights and survey print counts only. mission and mech write
+a mod folder <mods>/mw4_<name>: the player's own data, for this PC only.
 """
 import argparse
 import collections
 import hashlib
 import json
 import sys
+import zipfile
 from pathlib import Path
 
 from . import heights as hts
-from . import mission
+from . import mech, mission
 from .armature import read_armature
 from .erf import parse_mech_part
 from .vbd import ENCRYPTED_MARKERS, Encrypted, Vbd, VbdError, open_vbd
@@ -68,6 +70,32 @@ def cmd_heights(a):
         a.map, r.n, r.side_m, r.holes, r.area_ratio, r.err_median_m, r.err_p95_m, r.err_max_m, int(r.inside.sum())))
 
 
+def _sha256(out):
+    return {p.relative_to(out).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(out.rglob("*")) if p.is_file()}
+
+
+def cmd_mech(a):
+    if _inside(a.mods, a.install):
+        raise SystemExit("refused: --mods is inside the MW4 install")
+    name = a.mech.lower()
+    if not name.isidentifier():
+        raise SystemExit("unusable mech name")
+    res = Path(a.install) / "RESOURCE"
+    textures = open_vbd(res / "textures.mw4")
+    arm = read_armature(open_vbd(res / "core.mw4"), name)
+    parts = mech.read_parts(textures, name)
+    skin = textures.read("textures" + chr(92) + mech.skin_of(parts) + ".tga")
+    if isinstance(skin, Encrypted):
+        raise SystemExit("the skin is encrypted: skipped")
+    with zipfile.ZipFile(Path(a.mc2) / "paks" / "stock.mc2pak") as z:
+        files, report = mech.build(arm, parts, skin, mech.host_files(z), name, name.capitalize() + " (MW4)")
+    out = Path(a.mods) / report["stem"]
+    mission.write_files(out, files)
+    report["sha256"] = _sha256(out)
+    print(json.dumps(report, indent=1))
+
+
 def cmd_mission(a):
     from tools.mission_codec import Install
     if _inside(a.mods, a.install):
@@ -83,11 +111,11 @@ def cmd_mission(a):
     stock = Install(a.mc2)
     files, pak, report = mission.build(
         raster, mission.ground_image(v, name, side), mission.material_grid(v, name, side), stem, "MW4 " + name,
-        stock.read("data/missions/mc2_01.pak")[0], stock.read("data/missions/mc2_01.fit")[0])
+        stock.read("data/missions/mc2_01.pak")[0], stock.read("data/missions/mc2_01.fit")[0],
+        ("mw4_" + a.mech.lower(), a.mech_object) if a.mech else None)
     out = Path(a.mods) / stem
     mission.write(out, stem, files, pak)
-    report["sha256"] = {p.relative_to(out).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-                        for p in sorted(out.rglob("*")) if p.is_file()}
+    report["sha256"] = _sha256(out)
     print(json.dumps(report, indent=1))
 
 
@@ -143,7 +171,16 @@ def main(argv=None):
     p.add_argument("map")
     p.add_argument("--mc2", required=True, help="the player's MC2 install (stock mission mc2_01 is the template)")
     p.add_argument("--mods", required=True, help="folder that receives mw4_<map>")
+    p.add_argument("--mech", help="converted mech (from the mech command) for the first player unit")
+    p.add_argument("--mech-object", type=int, default=1188,
+                   help="its object number: objType in the game log's [PACKAGE_CHASSIS] line")
     p.set_defaults(fn=cmd_mission)
+    p = sub.add_parser("mech")
+    p.add_argument("install")
+    p.add_argument("mech")
+    p.add_argument("--mc2", required=True, help="the player's MC2 install (host skeleton, clips and chassis table)")
+    p.add_argument("--mods", required=True, help="folder that receives mw4_<mech>")
+    p.set_defaults(fn=cmd_mech)
     p = sub.add_parser("survey")
     p.add_argument("install")
     p.set_defaults(fn=cmd_survey)
