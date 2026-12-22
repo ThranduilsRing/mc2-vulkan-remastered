@@ -903,8 +903,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 					shape.extentRadius *= scale;
 					renderLodDistance[lod] = 400.0f * static_cast<float>(lod);
 				}
-				if (mc2_diag::tagRequested("TREE_MAKER"))
-					mc2::fmt::print_err("[TREE_MAKER] {} -> {} stock_height={} remastered_height={} remastered_base={}\n",
+				mc2::fmt::print_err("[TREE_MAKER] {} -> {} stock_height={} remastered_height={} remastered_base={}\n",
 						treeBaseName, maker[0]->appearanceName, stockHeight,
 						shapes[0]->maxBox.y - shapes[0]->minBox.y, shapes[0]->minBox.y);
                 treeMakerChains.push_back({std::move(shapes), maker, variant.weight});
@@ -943,8 +942,8 @@ void TreeAppearanceType::init (mc2::czstring fileName)
                     }
                 }
                 if (damage.present()) treeDmgRenderShape = import(damage.sourceRelPath, "destroyed");
-                mc2::fmt::print_err("[MODOVERRIDE] tree '{}': render override applied (condition={} destroyed={})\n",
-                    treeBaseName, conditionName.empty() ? "pristine" : conditionName.c_str(), treeDmgRenderShape ? "override" : "stock");
+                mc2::fmt::print_err("[MODOVERRIDE] tree '{}': render override applied (model={} lods={} condition={} destroyed={})\n",
+                    treeBaseName, source.c_str(), mc2::fmt::as_i32(treeRenderShapeLodCount), conditionName.empty() ? "pristine" : conditionName.c_str(), treeDmgRenderShape ? "override" : "stock");
             }
 
 		}
