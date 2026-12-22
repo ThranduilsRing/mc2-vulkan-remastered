@@ -1339,3 +1339,197 @@ TEST_CASE("game rules: New Campaign opens vanilla for the stock campaign and on 
     chosen.ai = 0;
     CHECK(newCampaignStart(chosen, false).ai == 1);
 }
+
+// The screen objects require a window. Pin the actual input guards, as in
+// test_astra_purchase_pilot_flows.cpp, so these assertions also run on base.
+namespace {
+std::string rules974Source(const char* path) {
+    std::ifstream in(std::string(MC2_REPO_ROOT) + "/" + path);
+    REQUIRE(in.good());
+    std::ostringstream out;
+    out << in.rdbuf();
+    return out.str();
+}
+}
+TEST_CASE("974 hidden rows and mods controls reject input") {
+    const auto source = rules974Source("code/gamerulesdialog.cpp");
+    CHECK(source.find("setDefsElementDisabled( rowKey( kind, i ), state.disabled )") != std::string::npos);
+    CHECK(source.find("{ \"accept\", \"back\", \"preset\" }") != std::string::npos);
+    CHECK(source.find("modsPanel.setDefsElementDisabled( std::string(\"game.mcl_gamerules.button.\") + key, true )") != std::string::npos);
+    const auto poll = source.find("void GameRulesDialog::pollSliders()");
+    REQUIRE(poll != std::string::npos);
+    const auto read = source.find("getDefsSliderValue", poll);
+    REQUIRE(read != std::string::npos);
+    CHECK(source.substr(poll, read - poll).find("!ruleActive( r.key )") != std::string::npos);
+}
+TEST_CASE("974 unavailable pilots cannot be dragged or returned to the roster") {
+    const auto source = rules974Source("code/pilotreadyscreen.cpp");
+    const auto begin = source.find("auto* pilot = pIcons[i].getMech()->getPilot();");
+    REQUIRE(begin != std::string::npos);
+    const auto end = source.find("clearRosterPilot( pIcons[i] );", begin);
+    REQUIRE(end != std::string::npos);
+    const auto drag = source.substr(begin, end - begin);
+    CHECK(drag.find("if ( mc2::pilotMayLeaveMech( pilot ) )") != std::string::npos);
+    CHECK(drag.find("beginDrag( pilot );") != std::string::npos);
+    CHECK(drag.find("dimPilot( true );") != std::string::npos);
+    CHECK(source.find("if ( pOldPilot && mc2::pilotMayLeaveMech( pOldPilot ) )") != std::string::npos);
+}
+
+#if __has_include("pilot_drag_rule.h")
+#include "pilot_drag_rule.h"
+#endif
+#include <array>
+#include <regex>
+
+namespace {
+// Dependent lookup lets the tests compile against main's Rule too. The fallback
+// is main's actual row behavior: compact and hide, but leave hit testing enabled.
+// The call-site checks above prevent a detached policy from satisfying the test.
+template<class R> std::array<int, 3> row974(const R& r, int hiddenAbove) {
+    if constexpr (requires { ruleRowState(r, hiddenAbove); }) {
+        const auto state = ruleRowState(r, hiddenAbove);
+        return {state.hidden, state.disabled, state.shift};
+    } else {
+        const bool hidden = r.key == "DropLimitMode" || r.key == "DropWeightPurchase" ||
+            r.key == "DropWeightStep" || r.key == "Heat" || r.key == "AmmoExplosions";
+        return {hidden, false, -36 * hiddenAbove};
+    }
+}
+template<class R> std::optional<long> slider974(const R& r, long position, long previous) {
+    if constexpr (requires { activeSliderValue(r, position, previous); })
+        return activeSliderValue(r, position, previous);
+    else {
+        if (!isSlider(r) || position == previous) return std::nullopt;
+        return valueFromSlider(r, position);
+    }
+}
+struct Hit974 { int x, y, w, h; bool enabled = true; int rule = -1; };
+Hit974 rect974(const std::string& fit, const std::string& key) {
+    const auto at = fit.find("key = \"game.mcl_gamerules." + key + "\"");
+    REQUIRE(at != std::string::npos);
+    const auto end = fit.find('}', at);
+    const auto block = fit.substr(at, end - at);
+    const std::regex rect(R"rect(hitRect = "(-?\d+),(-?\d+),(\d+),(\d+)")rect");
+    std::smatch m; REQUIRE(std::regex_search(block, m, rect));
+    return {std::stoi(m[1]), std::stoi(m[2]), std::stoi(m[3]), std::stoi(m[4])};
+}
+bool contains974(const Hit974& r, int x, int y) { return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
+bool overlaps974(const Hit974& a, const Hit974& b) {
+    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+struct Pilot974 { bool available; bool isAvailable() const { return available; } };
+bool mayLeave974(Pilot974* pilot) {
+#if __has_include("pilot_drag_rule.h")
+    return mc2::pilotMayLeaveMech(pilot);
+#else
+    return true; // main starts a drag from any icon, including the vehicle pilot
+#endif
+}
+}
+TEST_CASE("974 FIT hit boxes: hidden rules cannot overlap active input in either column") {
+    const auto fit = rules974Source("data/defs/ui/packages/default/game/mcl_gamerules.fit");
+    const auto source = rules974Source("code/gamerulesdialog.cpp");
+    std::vector<Hit974> buttons;
+    int hiddenAbove = 0;
+    for (size_t row = 0; row < kRowCount; ++row) {
+        const auto ri = ruleOfRow(row);
+        auto button = rect974(fit, "button.row" + std::to_string(row));
+        if (ri < kRuleCount) {
+            const auto state = row974(kRules[ri], hiddenAbove);
+            button.y += state[2]; button.enabled = !state[1]; button.rule = static_cast<int>(ri);
+            hiddenAbove += state[0];
+            if (kRules[ri].key == "AI") button.enabled = false; // boxes replace the AI row button
+        } else { button.y -= 36 * hiddenAbove; if (row == kDifficultySlot) button.enabled = false; }
+        buttons.push_back(button);
+    }
+    CHECK(hiddenAbove == 5);
+    // The right column reuses the same FIT, without the left column's compaction.
+    // All rows enabled is the worst case; dependencies may disable some at runtime.
+    for (size_t row = 0; row < kRowCount; ++row) {
+        auto b = rect974(fit, "button.row" + std::to_string(row)); b.x += 640; buttons.push_back(b);
+    }
+    const bool modsChromeDisabled = source.find("modsPanel.setDefsElementDisabled( std::string(\"game.mcl_gamerules.button.\") + key, true )") != std::string::npos;
+    for (const char* key : {"accept", "back", "preset"}) {
+        auto b = rect974(fit, std::string("button.") + key); b.x += 640;
+        b.enabled = !modsChromeDisabled; buttons.push_back(b);
+    }
+    for (size_t a = 0; a < buttons.size(); ++a)
+        for (size_t b = a + 1; b < buttons.size(); ++b)
+            if (buttons[a].enabled && buttons[b].enabled) CHECK_FALSE(overlaps974(buttons[a], buttons[b]));
+    GameRules rules; const auto before = rules;
+    int hits = 0;
+    for (const auto& b : buttons) if (b.enabled && contains974(b, 555, 16) && b.rule >= 0) {
+        ++hits; const auto& rule = kRules[b.rule];
+        setLong(rules, rule, (getLong(rules, rule) + 1 > rule.hi) ? rule.lo : getLong(rules, rule) + 1);
+    }
+    CHECK(hits == 1);
+    CHECK(rules.calledShots != before.calledShots);
+    rules.calledShots = before.calledShots;
+    CHECK(rules == before);
+    // The invisible footer buttons must not react to a click on the help text.
+    for (const auto& b : buttons) if (b.enabled) {
+        CHECK_FALSE(contains974(b, 640 + 130, 535));
+        CHECK_FALSE(contains974(b, 640 + 430, 535));
+    }
+    REQUIRE(source.find("mc2::rules::ruleRowState(") != std::string::npos);
+    CHECK_FALSE(row974(kRules[5], 0)[1]); // active controls are re-enabled on refresh
+    auto reactivated = kRules[0]; reactivated.key = "CalledShots";
+    CHECK_FALSE(row974(reactivated, 0)[0]); CHECK_FALSE(row974(reactivated, 0)[1]);
+    CHECK(source.find("!ruleActive( mc2::rules::kRules[ruleOfSlot( s )].key ) ) continue;") != std::string::npos);
+}
+TEST_CASE("974 hidden slider ignores a click and its stale position on the second begin") {
+    GameRules working;
+    for (int begin = 0; begin < 2; ++begin) {
+        working = GameRules{}; // begin/defaults resets values but the widget position survives
+        if (const auto value = slider974(kRules[2], 788, 0)) setLong(working, kRules[2], *value);
+        CHECK(working.dropWeightStep == 5);
+    }
+    const auto active = slider974(kRules[6], 750, 0);
+    REQUIRE(active); CHECK(*active == 150);
+    const auto source = rules974Source("code/gamerulesdialog.cpp");
+    CHECK(source.find("mc2::rules::activeSliderValue( r, pos, lastSlider[i] )") != std::string::npos);
+}
+TEST_CASE("974 pilot guard leaves both shared vehicle pilots assigned and out of the roster") {
+    Pilot974 automatic{false}, normal{true};
+    Pilot974* vehicleA = &automatic; Pilot974* vehicleB = &automatic; Pilot974* mech = nullptr;
+    std::vector<Pilot974*> roster;
+    auto putBack = [&](Pilot974* p) {
+        if (vehicleA == p) vehicleA = nullptr;
+        if (vehicleB == p) vehicleB = nullptr;
+        roster.push_back(p);
+    };
+    // The drag guard encloses beginDrag, dimPilot and clearing the icon.
+    Pilot974* dragged = nullptr;
+    if (mayLeave974(vehicleA)) { dragged = vehicleA; vehicleA = nullptr; }
+    CHECK(dragged == nullptr); CHECK(vehicleA == &automatic);
+    CHECK(mayLeave974(static_cast<Pilot974*>(nullptr))); CHECK(mayLeave974(&normal));
+    // Dropping a roster pilot on A must not put the shared vehicle pilot back.
+    vehicleA = &automatic;
+    if (vehicleA && mayLeave974(vehicleA)) putBack(vehicleA);
+    vehicleA = &normal;
+    if (!roster.empty()) mech = roster.front(); // subsequent ADD PILOT
+    CHECK(vehicleA == &normal); CHECK(vehicleB == &automatic); CHECK(mech == nullptr); CHECK(roster.empty());
+    const auto source = rules974Source("code/pilotreadyscreen.cpp");
+    CHECK(source.find("pIcons[i].getPilot() && mc2::pilotMayLeaveMech( &pIcons[i].getPilot()->get() )") != std::string::npos);
+    CHECK(source.find("if ( !pPilot || !mc2::pilotMayLeaveMech( pPilot ) ) return;") != std::string::npos);
+}
+
+TEST_CASE("974 removing a roster pilot restores the automatic vehicle pilot immediately") {
+    Pilot974 automatic{false}, normal{true};
+    for (bool vehicle : {false, true}) {
+        Pilot974* assigned = &normal;
+        if (mayLeave974(assigned)) {
+#if __has_include("pilot_drag_rule.h")
+            assigned = mc2::pilotAfterRemoval(vehicle, &automatic);
+#else
+            assigned = nullptr; // main only restores automatic pilots in begin()
+#endif
+        }
+        CHECK(assigned == (vehicle ? &automatic : nullptr));
+    }
+    const auto source = rules974Source("code/pilotreadyscreen.cpp");
+    CHECK(source.find("icon.setPilot(mc2::pilotAfterRemoval(vehicle, automatic))") != std::string::npos);
+    size_t count = 0, at = 0;
+    while ((at = source.find("clearRosterPilot( pIcons[i] );", at)) != std::string::npos) { ++count; ++at; }
+    CHECK(count == 3); // drag, REMOVE and returning a displaced roster pilot
+}

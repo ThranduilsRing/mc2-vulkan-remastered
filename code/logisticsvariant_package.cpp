@@ -4,6 +4,8 @@
 #include "logisticsvariant_internal.h"
 #include "package_chassis.h"
 #include "mechlab_loc_layout.h"
+#include "classic_grid.h"
+#include <tuple>
 
 namespace {
 
@@ -136,41 +138,79 @@ void LogisticsVariant::setLoadout( const std::vector<SavedComponent>& items, Loa
 {
     componentCount = 0;
     const mc2pkg::PackageChassis* pc = chassis->getPackage();
+    std::vector<int> movedWeapons;
+    auto restorePlace = [&](const SavedComponent& saved, bool kept) {
+        auto& added = components[componentCount - 1];
+        if (kept) {
+            added.bodyLocation = saved.location;
+            added.bodySlot = saved.slot;
+            added.layoutHardpoint = saved.hardpoint;
+        } else if (saved.location >= 0 && added.component->isWeapon()) {
+            movedWeapons.push_back(static_cast<int>(componentCount - 1));
+        }
+    };
     if ( !pc )
     {
-        for ( const SavedComponent& it : items )
-        {
-            long x = it.x;
-            long y = it.y;
-            if ( !report )
-            {
-                addComponent( it.id, x, y );
-                continue;
-            }
-            // A rules switch repacks a stock grid: a part whose cells are free keeps them, one that grew onto another or off the grid
-            // takes the first free cells, and one with no room left is removed (the caller refunds it and tells the player).
-            LogisticsComponent* pComp = LogisticsData::instance->getComponent( it.id ).transform( []( auto ref ) { return &ref.get(); } ).value_or( nullptr );
-            if ( !pComp )
-                continue;
-            const bool grid = pComp->getType() != COMPONENT_FORM_JUMPJET && !pComp->isElectronics();
-            const bool inside = x >= 0 && y >= 0 && x + pComp->getComponentWidth() <= chassis->componentAreaWidth &&
-                y + pComp->getComponentHeight() <= chassis->componentAreaHeight;
-            if ( !grid || ( inside && addComponent( it.id, x, y ) ) )
-            {
-                if ( !grid )
-                    addComponent( it.id, x, y );
-                ++report->kept;
-                continue;
-            }
-            x = y = -1;
-            if ( addComponent( it.id, x, y ) )
-                ++report->moved;
-            else
-                report->dropped.push_back( { pComp->getName(), pComp->getID(), pComp->getCost(), "no-free-cells" } );
+        struct Pending {
+            const SavedComponent* saved;
+            LogisticsComponent* component;
+            long x, y;
+            bool grid, kept = false, accepted = false;
+        };
+        std::vector<Pending> pending;
+        bool hadOffGrid = false;
+        for (const auto& it : items) {
+            auto component = LogisticsData::instance->getComponent(it.id);
+            if (!component) continue;
+            auto* c = &component->get();
+            const bool grid = c->getType() != COMPONENT_FORM_JUMPJET && !c->isElectronics();
+            pending.push_back({&it, c, it.x, it.y, grid});
+            hadOffGrid |= grid && it.x >= 0 && it.y >= chassis->componentAreaHeight;
         }
+        std::vector<mc2::classic_grid::Rect> reserved;
+        // Reserve survivors first. A growing footprint cannot take another saved item's
+        // anchor cell, even when the growing item precedes that item in the saved list.
+        for (auto& p : pending) {
+            const mc2::classic_grid::Rect rect{p.x, p.y, p.component->getComponentWidth(), p.component->getComponentHeight()};
+            const bool inside = !mc2::classic_grid::outside(chassis->componentAreaWidth, chassis->componentAreaHeight, rect);
+            const bool below = p.x >= 0 && p.y >= chassis->componentAreaHeight && p.x + rect.w <= chassis->componentAreaWidth;
+            const bool coversAnchor = std::any_of(pending.begin(), pending.end(), [&](const auto& other) {
+                return &other != &p && other.grid && other.x >= 0 && other.y >= 0 &&
+                    (other.x != p.x || other.y != p.y) &&
+                    mc2::classic_grid::overlaps(rect, {other.x, other.y, 1, 1});
+            });
+            p.kept = !report || !p.grid || ((inside || below) && !coversAnchor && mc2::classic_grid::free(reserved, rect));
+            p.accepted = p.kept;
+            if (p.kept && p.grid) reserved.push_back(rect);
+        }
+        for (auto& p : pending) {
+            if (p.kept) continue;
+            const long w = p.component->getComponentWidth(), h = p.component->getComponentHeight();
+            auto cell = mc2::classic_grid::firstGridCell(chassis->componentAreaWidth, chassis->componentAreaHeight, w, h, reserved);
+            if (!cell && hadOffGrid)
+                cell = mc2::classic_grid::firstOffGridCell(chassis->componentAreaWidth, chassis->componentAreaHeight, w, h, reserved);
+            if (!cell) continue;
+            std::tie(p.x, p.y) = *cell;
+            p.accepted = true;
+            reserved.push_back({p.x, p.y, w, h});
+        }
+        // Re-add in saved order: unedited stock designs deploy in list order.
+        for (auto& p : pending) {
+            if (p.accepted && addComponent(p.saved->id, p.x, p.y)) {
+                restorePlace(*p.saved, p.kept);
+                if (report) {
+                    if (p.kept) ++report->kept;
+                    else ++report->moved;
+                }
+            } else if (report) {
+                report->dropped.push_back({p.component->getName(), p.saved->id, p.component->getCost(), "no-free-cells"});
+            }
+        }
+        assignMovedWeaponPlaces(movedWeapons, report);
         return;
     }
     std::vector<LogisticsComponent*> comps;
+    std::vector<const SavedComponent*> sources;
     std::vector<mc2::mechlab_loc::LoadoutItem> in;
     for ( const SavedComponent& it : items )
     {
@@ -183,6 +223,7 @@ void LogisticsVariant::setLoadout( const std::vector<SavedComponent>& items, Loa
         if ( li.slot )
             li.p.category = mc2pkg::Mount::None;
         comps.push_back( pComp );
+        sources.push_back( &it );
         in.push_back( li );
     }
     const mc2::mechlab_loc::LoadoutResult r = mc2::mechlab_loc::migrateLoadout( *pc, in );
@@ -197,10 +238,13 @@ void LogisticsVariant::setLoadout( const std::vector<SavedComponent>& items, Loa
         placed.push_back( p );
         long x = r.cells[i].x;
         long y = r.cells[i].y;
-        addComponent( comps[i]->getID(), x, y );
+        if (addComponent(comps[i]->getID(), x, y))
+            restorePlace(*sources[i], in[i].slot || (x == sources[i]->x && y == sources[i]->y));
     }
-    if ( !report )
+    if ( !report ) {
+        assignMovedWeaponPlaces(movedWeapons, nullptr);
         return;
+    }
     report->moved = r.moved;
     report->kept = static_cast<int>( placed.size() );
     for ( size_t i = 0; i < in.size(); ++i )
@@ -213,4 +257,5 @@ void LogisticsVariant::setLoadout( const std::vector<SavedComponent>& items, Loa
         report->dropped.push_back( { comps[i]->getName(), comps[i]->getID(), comps[i]->getCost(),
                                      v == mc2pkg::Verdict::Legal ? "no-free-cells" : mc2pkg::verdictName( v ) } );
     }
+    assignMovedWeaponPlaces(movedWeapons, report);
 }

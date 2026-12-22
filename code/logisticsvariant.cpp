@@ -658,9 +658,76 @@ mc2pkg::LocationVariant LogisticsVariant::locationRecord() const {
 		}
 	}
 	layout.maxHeat = chassis->maxHeat;
-	if (record.version < 2) mc2pkg::mapLegacyLocations(layout, record, specs, package);
+	if (record.version < 2) {
+		mc2pkg::mapLegacyLocations(layout, record, specs, package);
+		// addComponent resets the version during repair, even for items whose saved
+		// places were restored. A zero hardpoint is an intentional unpinned mount;
+		// legacy mapping must not turn it into a new pin on a surviving item.
+		for (int i = 0; i < componentCount; ++i)
+			if (components[i].bodyLocation >= 0 && components[i].bodySlot >= 0)
+				record.items[i].hardpoint = components[i].layoutHardpoint;
+	}
 	else mc2pkg::validateLocations(layout, record, specs);
 	return record;
+}
+
+void LogisticsVariant::assignMovedWeaponPlaces(const std::vector<int>& moved, LoadoutReport* report) {
+	if (moved.empty()) return;
+	// Map non-weapons before reserving slots, but never use the legacy round-robin
+	// assignment for a moved weapon beside pinned saved weapons.
+	const auto record = locationRecord(); // also loads the chassis layout cache
+	const auto* package = chassis->getPackage();
+	auto layout = mc2pkg::stockWeaponLayout(chassis->stockWeaponSlots, chassis->omniMech, chassis->stockMountsKnown);
+	if (package) {
+		if (chassis->layoutCache) layout = *chassis->layoutCache;
+		else {
+			for (auto& loc : layout.locations) loc.hardpoints.clear();
+			layout.payload = package->payload;
+			for (const auto& hp : package->hardpoints)
+				if (auto loc = mc2pkg::locationIndex(hp.location); loc && hp.mount != mc2pkg::Mount::None)
+					layout.locations[*loc].hardpoints.push_back({1u << static_cast<int>(hp.mount), hp.key, hp.socket});
+		}
+	}
+	layout.maxHeat = chassis->maxHeat;
+	auto spec = [&](int i) {
+		auto c = layoutComponent(*components[i].component);
+		if (package && c.mountMask && package->apCapable(c.id)) c.mountMask |= mc2pkg::AntiPersonnel;
+		return c;
+	};
+	std::vector<mc2pkg::LocationItem> placed;
+	for (int i = 0; i < componentCount; ++i) {
+		if (std::find(moved.begin(), moved.end(), i) != moved.end()) continue;
+		const auto& item = record.items[i];
+		placed.push_back({spec(i), item.location, item.slot, item.hardpoint});
+	}
+	std::vector<int> dropped;
+	for (int i : moved) {
+		auto& item = components[i];
+		const auto c = spec(i);
+		bool found = false;
+		for (int loc = 0; loc < 8 && !found; ++loc) {
+			const auto result = mc2pkg::checkPlace(layout, placed, {c, loc, -1, 0}, loc);
+			if (result.verdict != mc2pkg::PlaceVerdict::Legal) continue;
+			item.bodyLocation = loc;
+			item.bodySlot = result.slot;
+			item.layoutHardpoint = 0; // normal matching assigns the mount, no stale saved pin
+			placed.push_back({c, loc, result.slot, 0});
+			found = true;
+		}
+		if (!found) {
+			dropped.push_back(i);
+			if (report) {
+				--report->moved;
+				if (package) --report->kept; // package reports count all survivors, including moved items
+				report->dropped.push_back({item.component->getName(), item.component->getID(), item.component->getCost(), "no-legal-location"});
+			}
+		}
+	}
+	for (auto it = dropped.rbegin(); it != dropped.rend(); ++it) {
+		for (int i = *it; i + 1 < componentCount; ++i) components[i] = components[i + 1];
+		--componentCount;
+	}
+	// Keep version 1: legacy mapping still supplies places for heat sinks and armor.
 }
 
 std::optional<int> LogisticsVariant::stockWeaponLocation(LogisticsComponent* component, int location) const {
