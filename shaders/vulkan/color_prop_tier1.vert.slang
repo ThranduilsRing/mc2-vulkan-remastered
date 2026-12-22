@@ -271,9 +271,9 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
                                   hotOk ? uTypeHot[hotBase + 2u].rgb : float3(0.0));
     // A body leaf of a building with a lit-window core (instance bit 8, prop_lit_core.h kInstanceFlag): the core's hot-pink light as hotColorBaseLight
     // resolves it at night, zero by day and with the lights out. Every leaf of a building carries the building's window colour.
-    const uint kFlagLitCore = 1u << 8;
+    const uint kFlagLitCore = 1u << 8;   // bit 8 is the forest bake for a tree leaf: the glow is gated on !tree
     const float3 corePink = hotOk ? uTypeHot[hotBase + 0u].rgb : float3(0.0);
-    output.vCoreGlow = (inst.flags & (kFlagLitCore | kFlagIsLightsOut)) == kFlagLitCore
+    output.vCoreGlow = !tree && (inst.flags & (kFlagLitCore | kFlagIsLightsOut)) == kFlagLitCore
         ? clamp(uEnv.nightState.x != 0.0 ? corePink : corePink * uEnv.nightState.y, float3(0.0), float3(1.0)) : float3(0.0);
     // A window node carries only its hot-colour light: no ambient, sun or IBL (they would wash out the night glow and the by-day grey).
     output.vHighlight = inst.aRGBHighlight;
