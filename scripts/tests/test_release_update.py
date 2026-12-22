@@ -326,6 +326,16 @@ def test_an_older_extras_pak_that_would_stay_mounted_with_dropped_files_is_refus
         ru.build(cut)
 
 
+def test_a_data_file_an_older_update_left_on_disk_and_this_release_dropped_fails_verify(cut, tmp_path):
+    old_zip = tmp_path / "mc2-update-0.1.4.zip"
+    make_zip(old_zip, {"data/missions/only14.fit": b"o", "tools/only14.txt": b"o"})
+    cut.installed_update, cut.no_installed_update = [old_zip], False
+    assert ru.build(cut) == 1
+    problems = ru.verify_update(ru.index_prior(cut.prior), ru.index_current(cut.current), cut.out / "mc2-update-0.1.3.zip", {},
+                                [old_zip])
+    assert any("data/missions/only14.fit" in p for p in problems) and not any("tools/only14.txt" in p for p in problems)
+
+
 def test_another_update_in_out_is_refused_and_kept(cut):
     cut.out.mkdir()
     other = cut.out / "mc2-update-0.1.2.zip"
