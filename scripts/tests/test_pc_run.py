@@ -782,20 +782,22 @@ def test_a_list_that_must_fail_is_refused_before_the_build(games, tmp_path, monk
     monkeypatch.setattr(pc_run, "ensure_built", lambda *a, **k: pytest.fail("built"))
     mark = tmp_path / "mark.json"
     mark.write_text("{}")
-    assert games.run("smoke-lite", "nonsense", "capture:mc2_01:gone", f"capture:mc2_01:{mark}:MC2_NO_SUCH_SETTING=0") == pc_run.RC_UNSUPPORTED
+    assert games.run("smoke-lite", "nonsense", "capture:mc2_01:gone", f"capture:mc2_01:{mark}:MC2_NO_SUCH_SETTING=0",
+                     "perf:battle-day+one:MC2_X=0", "perf:battle-day+a:MC2_X=0+b:MC2_NO_SUCH_ARM=1") == pc_run.RC_UNSUPPORTED
     out = capsys.readouterr().out
     assert "row nonsense" in out and "no bookmark file" in out and "gone.json" in out and "reads the setting MC2_NO_SUCH_SETTING" in out
+    assert "exactly two arms" in out and "reads the setting MC2_NO_SUCH_ARM" in out
     assert games.events == []
 
 
 def test_a_green_game_is_reused_only_on_the_same_install_and_a_timing_never(games, capsys):
-    rows = ("smoke-lite", "perf:battle-day+off:MC2_X=0")
+    rows = ("smoke-lite", "perf:battle-day")
     assert games.run(*rows) == 0 and games.run(*rows) == 0
     assert games.events == ["run_smoke", "profile_4k", "profile_4k"]
     assert "row=smoke-lite reused PASS receipt" in capsys.readouterr().out
     games.options = "b"                                                     # same commit, same exe, other settings
     assert games.run("smoke-lite") == 0 and games.events[-1] == "run_smoke"
-    argv = pc_run.plan(rows[1], pc_run.Ctx(Path("r"), Path("i"), Path("o"), 4)).cmds[0]["argv"]
+    argv = pc_run.plan("perf:battle-day+off:MC2_X=0+on:MC2_X=1", pc_run.Ctx(Path("r"), Path("i"), Path("o"), 4)).cmds[0]["argv"]
     assert argv[argv.index("--scenes") + 1] == "battle-day" and argv[argv.index("--arm") + 1] == "off:MC2_X=0"
 
 
