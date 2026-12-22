@@ -180,8 +180,18 @@ def cell_world(r, c, n):
     return (c + 0.5 - n * CELLS / 2) * CELL_WU, (n * CELLS / 2 - r - 0.5) * CELL_WU
 
 
-def pick_spots(open_cells, enemies=3, near_wu=1500.0, far_wu=3000.0):
-    """Player cells near the map centre and enemy cells 300 to 600 m away, all in the largest region."""
+def level_cells(heights, rise=8.0):
+    """bool [3n, 3n]: cells whose quad and all quads around it stay within `rise` world units."""
+    n = heights.shape[0]
+    ok = np.zeros((n, n), bool)
+    w = np.lib.stride_tricks.sliding_window_view(heights, (4, 4))
+    ok[1:n - 2, 1:n - 2] = np.ptp(w, axis=(2, 3)) <= rise
+    return np.kron(ok, np.ones((CELLS, CELLS), bool))
+
+
+def pick_spots(open_cells, enemies=3, near_wu=1500.0, far_wu=3000.0, level=None):
+    """Player cells near the map centre and enemy cells 300 to 600 m away, all in the largest region
+    and, where the map has room for it, on `level` ground."""
     lab, sizes = regions(open_cells)
     if len(sizes) < 2:
         raise MissionError("no passable cell")
@@ -190,6 +200,8 @@ def pick_spots(open_cells, enemies=3, near_wu=1500.0, far_wu=3000.0):
     for dr in range(-2, 3):
         for dc in range(-2, 3):
             room &= np.roll(np.roll(main, dr, 0), dc, 1)
+    if level is not None and (room & level).sum() >= 500:
+        room &= level
     cells = np.argwhere(room)
     if not len(cells):
         raise MissionError("no open spot for a unit")
@@ -320,7 +332,7 @@ def build(raster, ground, materials, stem, title, template_pak, template_fit, ch
     types, table = terrain_types(materials, ground, n, raster.side_m)
     flags = cell_flags(raster.heights, raster.inside)
     open_cells = (flags & PASSABLE) != 0
-    players, foes, sizes = pick_spots(open_cells)
+    players, foes, sizes = pick_spots(open_cells, level=level_cells(raster.heights))
     colour = colour_map(ground, n, raster.side_m)
     movement = build_move(flags)
     move = validate_move(movement, n * CELLS)
