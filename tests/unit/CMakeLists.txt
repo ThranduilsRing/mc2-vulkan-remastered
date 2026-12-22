@@ -1356,6 +1356,37 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/vehicle_salvage.inc" CONTENT "
 set_source_files_properties(test_campaign_supply_seam.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 target_sources(mc2_tests PRIVATE test_campaign_supply_seam.cpp)
 
+# Refused campaign loads: compile the actual load/preflight/save decisions against
+# a catalog and campaign double. Keep the harness usable with origin/main sources
+# too: the new name/snapshot helpers are absent there, so their slices are empty.
+mc2_height_slice(refused_load code/logisticsdata_save.cpp
+    "\t// A save keeps the chassis it owns (a compat-kit mech" "\n\tmc2::rules::publish(mc2::rules::readFit(file,")
+mc2_height_slice(refused_preflight code/logisticsdata_save.cpp
+    "std::expected<void, long> LogisticsData::preflightModCampaignSave(" "std::expected<void, long> LogisticsData::readSavedVariant(\n")
+mc2_height_slice(refused_reader code/logisticsdata_save.cpp
+    "static bool variantCountInRange(" "std::expected<void, long> LogisticsData::preflightModCampaignSave(")
+mc2_height_slice(refused_save code/logisticsdata_save.cpp
+    "\t// A roster the loader refuses (a count past the cap)" "\tfile.writeBlock( \"Version\" );")
+mc2_height_slice(refused_rules code/mechbayscreen_update.cpp
+    "\t\t\t\t\tbool written =" "\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\treturn;")
+file(READ "${MC2_WORKTREE_ROOT}/code/logisticsdata_save.cpp" refused_source)
+set(refused_names "")
+if(refused_source MATCHES "static std::expected<std::vector<std::string>, long> savedChassisNames")
+    mc2_height_slice(refused_names code/logisticsdata_save.cpp
+        "static std::expected<std::vector<std::string>, long> savedChassisNames(" "long\tLogisticsData::save(")
+endif()
+file(READ "${MC2_WORKTREE_ROOT}/code/package_chassis_registry.cpp" refused_registry_source)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MC2_WORKTREE_ROOT}/code/package_chassis_registry.cpp")
+set(refused_registry "")
+if(refused_registry_source MATCHES "PackageChassisRegistrySnapshot packageChassisSnapshotRegistry")
+    mc2_height_slice(refused_registry code/package_chassis_registry.cpp
+        "PackageChassisRegistrySnapshot packageChassisSnapshotRegistry()" "const std::vector<mc2pkg::PackageChassis>& packageChassisAll()")
+endif()
+foreach(part load preflight reader save rules names registry)
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/refused_${part}.inc" CONTENT "${refused_${part}}")
+endforeach()
+set_source_files_properties(test_inventory_restore.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+
 # Campaign guards: LogisticsMissionInfo init rejection and null-groups accessors (the class TUs, game-free).
 target_sources(mc2_tests PRIVATE
     test_dropweight_save.cpp

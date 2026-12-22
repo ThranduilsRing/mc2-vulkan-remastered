@@ -168,6 +168,7 @@ void MechBayScreen::update()
 					}
 					if ( written )
 					{
+						LogisticsData::instance->setRules( before );
 						mc2::rules_switch::state().pendingSave = static_cast<const char*>( path );
 						status = MAINMENU;
 					}
