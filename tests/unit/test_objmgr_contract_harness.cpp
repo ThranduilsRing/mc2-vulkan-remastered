@@ -9,6 +9,7 @@
 #include "objmgr_watch_policy.h"
 #include "mc2format.h"
 #include "dobjclass.h"
+#include "mp_watch_hook.h"
 
 #include <cstdint>
 #include <vector>
@@ -193,6 +194,33 @@ TEST_CASE("objmgr_contract_harness/mouse_between_does_not_change_numbers_after_a
     e.assignAllWatchIDs();
     f.assignAllWatchIDs();
     CHECK((e.ids() != f.ids()));
+}
+
+// 242: every MC2_MP_WATCH_HOOK spec that could never act is refused (the hook then stops the match), so a proof cannot pass quietly.
+TEST_CASE("objmgr_contract_harness/mp_watch_hook_refuses_a_spec_that_cannot_act") {
+    namespace h = mc2::mp_watch_hook;
+    h::Spec s;
+    CHECK((h::parse("1:attack:2400:131747", 3600, s).empty()));
+    CHECK((s.slot == 1 && s.attack && s.tick == 2400 && s.part == 131747));
+    CHECK((h::parse("0:point", 0, s).empty()));
+    CHECK((s.slot == 0 && !s.attack && s.tick == 300 && s.part == 0));
+    CHECK((h::parse("2:attack:2400:131747", 3600, s) == "slot is not in the match"));   // neither game is slot 2
+    CHECK((h::parse("1:attack:3600", 3600, s) == "tick past the end of the run"));      // the run ends first
+    CHECK((h::parse("1:point:3541", 3600, s) == "tick past the end of the run"));       // the act fits, its echo does not
+    CHECK((h::parse("1:point:3539", 3600, s).empty()));
+    CHECK((h::parse("1:point:99999", 0, s).empty()));                                     // no --ticks: no cap to check against
+    CHECK((h::parse("1:shoot", 0, s) == "unknown mode"));
+    CHECK((h::parse("x", 0, s) == "bad spec"));
+    CHECK((h::parse("1:point:300:-5", 0, s) == "bad part id"));
+}
+
+TEST_CASE("objmgr_contract_harness/mp_watch_hook_acts_again_in_the_next_match") {
+    mc2::mp_watch_hook::State st;
+    st.observe(300); st.done = true; st.echoTick = 360;
+    st.observe(3600);
+    CHECK((st.done));            // same match: acted once
+    st.observe(0);               // a new match starts its steps from 0
+    CHECK((!st.done && st.echoTick == 0));
 }
 
 }

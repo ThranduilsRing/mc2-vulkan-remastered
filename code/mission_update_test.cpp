@@ -10,6 +10,8 @@
 #include <map>
 #include "turret.h"
 #include "Gates/own/MC2_MP_WATCH_HOOK.h"
+#include "mp_watch_hook.h"
+#include "../GameOS/gameos/gos_smoke.h"
 
 extern float worldUnitsPerMeter;
 namespace {
@@ -122,29 +124,30 @@ namespace {
 // MC2_MP_WATCH_HOOK="<slot>:point|attack[:<tick>[:<part>]]": test only, acts in the one game whose net slot matches. point = ask for the
 // watch number of a building or turret (what the mouse does); attack = order an attack on it with the click's own calls. Both games print
 // the next free watch number at the hook step and 60 steps later (they must match; prints need MC2_DIAG_TAGS=MP_WATCH_HOOK, the acts do
-// not). A hook that cannot act stops the match: never a quiet pass.
+// not). A hook that cannot act stops the match: never a quiet pass (spec and per-match state: mp_watch_hook.h).
 void mpWatchHook() {
-    const std::string spec = mc2::gate::str<"MC2_MP_WATCH_HOOK">();
-    static bool done = false;
-    static std::uint64_t echoTick = 0;
-    if (spec.empty() || !mc2::net::active() || !Team::home || !ObjectManager) return;
-    if (done) {
-        if (echoTick && mc2::net::nextTick() >= echoTick) {
+    const std::string text = mc2::gate::str<"MC2_MP_WATCH_HOOK">();
+    static mc2::mp_watch_hook::State state;
+    if (text.empty() || !mc2::net::active() || !Team::home || !ObjectManager) return;
+    state.observe(mc2::net::nextTick());
+    if (state.done) {
+        if (state.echoTick && mc2::net::nextTick() >= state.echoTick) {
             if (mc2_diag::tagRequested("MP_WATCH_HOOK")) mc2::fmt::print_err("[MP_WATCH_HOOK v1] local={} tick={} next_wid={}\n", mc2::net::localSlot(), static_cast<unsigned long long>(mc2::net::nextTick()),
                 static_cast<unsigned long>(ObjectManager->nextWatchID));
-            echoTick = 0;
+            state.echoTick = 0;
         }
         return;
     }
-    char mode[16] = {};
-    unsigned slot = 0, tick = 300;
-    long wantPart = 0;   // optional 4th field: take this part even when it already has a number (the fixed run repeats the red pick)
-    if (std::sscanf(spec.c_str(), "%u:%15[a-z]:%u:%ld", &slot, mode, &tick, &wantPart) < 2) mc2::net::stop("MC2_MP_WATCH_HOOK: bad spec");
-    const std::string_view m(mode);
-    if (m != "point" && m != "attack") mc2::net::stop("MC2_MP_WATCH_HOOK: unknown mode");
-    if (static_cast<std::uint64_t>(tick) > mc2::net::nextTick()) return;
-    done = true;
-    echoTick = mc2::net::nextTick() + 60;
+    // A spec that could never act (bad text, a slot not in the match, a step past --ticks) stops the match in both games.
+    const std::uint64_t tickBudget = SmokeMode::fixedTimestepEnabled() ? static_cast<std::uint64_t>(std::max(SmokeMode::state().tickBudget, 0)) : 0;
+    mc2::mp_watch_hook::Spec spec;
+    if (const std::string_view why = mc2::mp_watch_hook::parse(text, tickBudget, spec); !why.empty()) mc2::net::stop("MC2_MP_WATCH_HOOK: " + std::string(why));
+    const unsigned slot = spec.slot;
+    const long wantPart = spec.part;   // take this part even when it already has a number (the fixed run repeats the red pick)
+    const std::string_view mode = spec.attack ? "attack" : "point";
+    if (spec.tick > mc2::net::nextTick()) return;
+    state.done = true;
+    state.echoTick = mc2::net::nextTick() + mc2::mp_watch_hook::kEchoTicks;
     long unnumbered = 0;
     GameObjectPtr pick = nullptr;
     auto scan = [&](GameObjectPtr o) {
@@ -162,7 +165,7 @@ void mpWatchHook() {
     if (!acts) return;
     if (!pick) mc2::net::stop("MC2_MP_WATCH_HOOK: no target");
     const long wid = static_cast<long>(pick->getWatchID());   // the mouse's own call: assigns a number when the object has none
-    if (m == "point") {
+    if (!spec.attack) {
         if (mc2_diag::tagRequested("MP_WATCH_HOOK")) mc2::fmt::print_err("[MP_WATCH_HOOK v1] point part={} wid={} next_wid={}\n", static_cast<long>(pick->getPartId()), wid,
             static_cast<unsigned long>(ObjectManager->nextWatchID));
         return;
