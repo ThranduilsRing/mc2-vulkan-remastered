@@ -101,7 +101,7 @@ struct FakeSdl {
 	void refresh() { shownW = hasMode && !lastRejected ? mode.w : dW; shownH = hasMode && !lastRejected ? mode.h : dH; }
 	bool desktopSize(unsigned* w, unsigned* h) { *w = dW; *h = dH; return true; }
 	bool exactMode(unsigned w, unsigned h) { return offers(w, h); }
-	bool getMode(FsMode* o) { if (!hasMode) return false; *o = mode; return true; }
+	std::optional<FsMode> getMode() { if (!hasMode) return std::nullopt; return mode; }
 	bool setMode(const FsMode* m) {
 		if (refuseSet) return false;
 		hasMode = m != nullptr; if (m) mode = *m;
