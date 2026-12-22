@@ -39,19 +39,6 @@ class Feed {
         const Point world = renderToMc2(stuff);
         return {world.x, world.y, world.z};
     }
-    // A building's foundation reaches below the water level under dry ground too: only a piece on wet ground stands in water.
-    static bool groundIsWet(const mc2terrain::TerrainFieldStore& fields, float halfMap, const Circle& c, float water) {
-        const int side = fields.mapSide();
-        const auto& h = fields.height();
-        if (side < 2 || h.size() < static_cast<size_t>(side) * static_cast<size_t>(side)) return true;
-        const float gx = std::clamp((c.x + halfMap) / 128.0f, 0.0f, static_cast<float>(side - 1) - 0.001f);
-        const float gy = std::clamp((halfMap - c.y) / 128.0f, 0.0f, static_cast<float>(side - 1) - 0.001f);
-        const size_t x = static_cast<size_t>(gx), y = static_cast<size_t>(gy), w = static_cast<size_t>(side);
-        const float fx = gx - static_cast<float>(x), fy = gy - static_cast<float>(y);
-        const float top = h[y * w + x] + (h[y * w + x + 1] - h[y * w + x]) * fx;
-        const float bottom = h[(y + 1) * w + x] + (h[(y + 1) * w + x + 1] - h[(y + 1) * w + x]) * fx;
-        return top + (bottom - top) * fy < water + 2.0f;
-    }
     // Elevation is the middle row of the Stuff-space matrix.
     static bool crosses(const TypeBox& box, const float* m, float water) {
         float low = m[7], high = m[7];
@@ -88,7 +75,7 @@ class Feed {
             begin = end;
         }
         if (const auto* const fields = gos_TerrainFieldStore())
-            std::erase_if(circles, [&](const Circle& c) { return !groundIsWet(*fields, halfMap, c, water); });
+            std::erase_if(circles, [&](const Circle& c) { return !groundIsWet(fields->height(), fields->mapSide(), halfMap, c, water); });
         shown_.set(circles, newMission);
         if (mc2_diag::tagRequested("WATER_REACTIVE")) {
             mc2::fmt::print_err("[WATER_REACTIVE v1] rocks={:d} leaves={:d} waterZ={:.2f}\n", mc2::fmt::as_u32(static_cast<uint32_t>(circles.size())),

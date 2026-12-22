@@ -1087,6 +1087,10 @@ foreach(part range register invalidate store forget unload publish)
 endforeach()
 set_source_files_properties(test_prop_lod_evaluation.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 set_source_files_properties(test_prop_lod_state.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+mc2_height_slice(prop_geometry_feed GameOS/gameos/gos_static_prop_batcher_shadow.cpp
+    "extern \"C\" int mc2_shadow_island_get_geometry_feed(" "// VK-P11 STATIC-PROP COLOR")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/prop_geometry_feed.inc" CONTENT "${prop_geometry_feed}")
+set_source_files_properties(test_water_reactive.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(prop_lod_retype GameOS/gameos/gos_static_prop_batcher_shadow.cpp
     "void mc2_static_prop_retype_far_tier(" "bool mc2_static_prop_has_gpu_tree_lods")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/prop_lod_retype.inc" CONTENT "${prop_lod_retype}")

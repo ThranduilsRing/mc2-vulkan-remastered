@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "../../RenderCore/water_reactive.h"
 #include "../../RenderCore/water_rocks.h"
+#include "../../GameOS/gameos/vulkan_shadow_island_live.h"   // Mc2ShadowGeomFeed
 #include "../../mclib/water_wake.h"
 #include "../../shaders/include/water_reactive.hglsl"
 #include <cstring>
@@ -371,6 +372,20 @@ TEST_CASE("WaterRocks/a piece inside a larger one of the same prop is dropped, o
     CHECK(c[0].radius == 20); CHECK(c[1].radius == 20); CHECK(c[2].x == 40);
 }
 
+TEST_CASE("WaterRocks/dry: a foundation under flat dry ground is no rock, a piece on the beach and one in the sea are") {
+    using mc2::waterrocks::Circle; using mc2::waterrocks::groundIsWet;
+    // 9 x 9 heights 128 wu apart, x and y from -512 to 512: dry ground at 0, water at -1, the two eastern columns of the sea bed at -40.
+    std::vector<float> h(81, 0.0f);
+    for (size_t row = 0; row < 9; ++row) h[row * 9 + 7] = h[row * 9 + 8] = -40.0f;
+    const auto wet = [&h](float x, float y) { return groundIsWet(h, 9, 512, Circle{x, y, 5}, -1.0f); };
+    CHECK_FALSE(wet(-300, 0)); CHECK_FALSE(wet(100, 200));   // the +2 for the edge of a beach would take all of these
+    CHECK(wet(200, 0));                                       // dry tile next to the water: the edge of the beach
+    CHECK(wet(300, -200)); CHECK(wet(450, 500)); CHECK(wet(5000, 5000));
+    h[7] = h[8] = 90.0f; h[9 + 7] = h[9 + 8] = 90.0f;         // a hill in the north east
+    CHECK_FALSE(wet(450, 500)); CHECK(wet(450, -500));
+    CHECK(groundIsWet(std::span<const float>(h).first(80), 9, 512, Circle{-300, 0, 5}, -1.0f));   // no terrain to ask: keep it
+}
+
 TEST_CASE("WaterRocks/the next map's geometry at the same address and size is measured again") {
     using namespace mc2::waterrocks;
     struct Packet { uint32_t firstIndex, indexCount, baseVertex; };
@@ -417,17 +432,88 @@ TEST_CASE("WaterRocks/the next map's geometry at the same address and size is me
     CHECK_FALSE(gatherType(mesh, std::span<const Packet>(broken), measureType(mesh, std::span<const Packet>(broken)), place, slot, positions, triangles));
 }
 
+// The game's own accessor of the finalized prop geometry, compiled verbatim from gos_static_prop_batcher_shadow.cpp (see CMakeLists).
+namespace geometryfeed {
+struct GpuStaticPropPacket { uint32_t firstIndex, indexCount; int32_t baseVertex; };
+struct GpuStaticPropType { uint32_t firstPacket, packetCount; };
+constexpr size_t kVertexStride = sizeof(std::array<float, 3>);
+bool s_geometryFinalized = false, s_fatalRegistrationFailure = false;
+uint64_t s_sharedVboBytes = 0, s_sharedIboBytes = 0, s_generation = 0;
+std::vector<GpuStaticPropPacket> s_packets;
+std::vector<GpuStaticPropType> s_types;
+uint64_t mc2_static_prop_geometry_generation() { return s_generation; }
+#include "prop_geometry_feed.inc"
+}
+
+TEST_CASE("WaterRocks/the next map's packets are read again when it has as many packets and types") {
+    using namespace mc2::waterrocks;
+    using namespace geometryfeed;
+    // Both maps: two types, two packets, 72 vertices, 108 indices. Map 1's first type is one dry box and its second two, map 2's first type is
+    // a dry box and one standing in the water at x = 40, its second one dry box.
+    struct Map { std::vector<std::array<float, 3>> vertices; std::vector<uint32_t> indices; };
+    Map map1, map2;
+    const auto type = [](Map& m, auto... boxes) {
+        std::vector<std::array<float, 3>> v;
+        std::vector<uint32_t> t;
+        (addBox(v, t, boxes[0], 0, 5, boxes[1], boxes[2]), ...);
+        const GpuStaticPropPacket packet{static_cast<uint32_t>(m.indices.size()), static_cast<uint32_t>(t.size()), static_cast<int32_t>(m.vertices.size())};
+        m.vertices.insert(m.vertices.end(), v.begin(), v.end());
+        m.indices.insert(m.indices.end(), t.begin(), t.end());
+        return packet;
+    };
+    using Box = std::array<float, 3>;   // x, bottom, top
+    const Box dry{0, 2, 7}, wet{40, -7, 7};
+    const std::vector<GpuStaticPropPacket> packets1 = {type(map1, dry), type(map1, dry, dry)}, packets2 = {type(map2, dry, wet), type(map2, dry)};
+    REQUIRE(map1.vertices.size() == map2.vertices.size()); REQUIRE(map1.indices.size() == map2.indices.size());
+
+    TypeBoxes boxes;
+    const auto rocksOf = [&boxes](const Map& m, uint32_t t) {
+        std::vector<Circle> out;
+        Mc2ShadowGeomFeed feed{};
+        REQUIRE(::mc2_shadow_island_get_geometry_feed(&feed) == 1);
+        REQUIRE(feed.typeCount == 2); REQUIRE(feed.packetCount == 2);
+        boxes.begin(s_generation, feed.typeCount);
+        const PropMesh mesh{std::as_bytes(std::span(m.vertices)), feed.vertexStride, m.indices};
+        const std::span<const Mc2ShadowPacket> packets{feed.packets + feed.typeFirstPacket[t], feed.typePacketCount[t]};
+        std::vector<uint32_t> slot, triangles;
+        std::vector<std::array<float, 3>> positions;
+        if (gatherType(mesh, packets, boxes.of(mesh, packets, t), [](const std::array<float, 3>& p) { return p; }, slot, positions, triangles))
+            waterlineCircles(positions, triangles, 0.0f, out);
+        return out;
+    };
+    const auto load = [](const Map& m, const std::vector<GpuStaticPropPacket>& packets) {
+        s_packets = packets; s_types = {{0, 1}, {1, 1}};
+        s_sharedVboBytes = m.vertices.size() * kVertexStride; s_sharedIboBytes = m.indices.size() * sizeof(uint32_t);
+        ++s_generation; s_geometryFinalized = true;
+    };
+    Mc2ShadowGeomFeed none{};
+    CHECK(::mc2_shadow_island_get_geometry_feed(&none) == 0);   // nothing loaded yet
+    load(map1, packets1);
+    CHECK(rocksOf(map1, 0).empty()); CHECK(rocksOf(map1, 1).empty());
+    load(map2, packets2);
+    const std::vector<Circle> rocks = rocksOf(map2, 0);
+    REQUIRE(rocks.size() == 1);
+    CHECK(rocks[0].x == doctest::Approx(40).epsilon(0.001));
+    CHECK(rocksOf(map2, 1).empty());
+    // The spans of the types alone can change too.
+    s_types = {{1, 1}, {0, 1}}; ++s_generation;
+    CHECK(rocksOf(map2, 0).empty()); CHECK(rocksOf(map2, 1).size() == 1);
+}
+
 namespace {
 // What the shader has of every rock at that rock's own place and all over its reach: its `keep` there, 0 when its tile does not name it.
 // Also checks that every tile in the rock's reach names it, so that no part of its foam ends at a tile's edge.
 std::vector<float> rocksSeen(const GpuFrame& frame, const std::vector<Rock>& rocks) {
     std::vector<float> seen(rocks.size(), 0.0f);
-    const auto at = [&frame](float x, float y, uint32_t k) {
-        return (frame.rockMasks[tile(static_cast<int>(std::floor(x / kTileWidth)), static_cast<int>(std::floor(y / kTileWidth)))] >> k & 1u) != 0; };
+    const auto named = [&frame](float x, float y) {   // the places the tile at (x, y) names
+        const uint32_t range = frame.rockRanges[tile(static_cast<int>(std::floor(x / kTileWidth)), static_cast<int>(std::floor(y / kTileWidth)))];
+        return std::span(frame.rockIndices).subspan(range & 0xffffu, range >> 16);
+    };
+    const auto at = [&named](float x, float y, uint32_t k) { return std::ranges::count(named(x, y), k) == 1; };
     for (size_t r = 0; r < rocks.size(); ++r) {
-        for (uint32_t k = 0; k < kRockCapacity; ++k) {
+        for (const uint32_t k : named(rocks[r].x, rocks[r].y)) {
             const Rock& g = frame.rocks[k];
-            if (g.x != rocks[r].x || g.y != rocks[r].y || !at(g.x, g.y, k)) continue;
+            if (g.x != rocks[r].x || g.y != rocks[r].y) continue;
             seen[r] = g.keep;
             for (int step = 0; step < 16; ++step) {
                 const float a = static_cast<float>(step) * 0.3926991f, reach = g.radius + kRockReach - 0.01f;
@@ -490,7 +576,7 @@ TEST_CASE("WaterRocks/full: movers that use every place and fill a tile change n
     CHECK(mixed->counts[tile(0, 0)] == kPerTile);
     CHECK(std::memcmp(mixed.get(), plain.get(), offsetof(GpuFrame, rocks)) == 0);
     CHECK(std::memcmp(mixed->rocks.data(), alone->rocks.data(), sizeof(GpuFrame) - offsetof(GpuFrame, rocks)) == 0);
-    CHECK(std::ranges::all_of(plain->rockMasks, [](uint64_t m) { return m == 0; }));
+    CHECK(std::ranges::all_of(plain->rockRanges, [](uint32_t range) { return range >> 16 == 0; }));
     const auto seen = rocksSeen(*mixed, rocks);
     for (int i = 0; i < 40; ++i) CHECK(seen[static_cast<size_t>(i)] == 1.0f);
     CHECK(seen[40] == 0.0f);
@@ -502,15 +588,15 @@ TEST_CASE("WaterRocks/crowd: more rocks than places, two of them change places w
     std::vector<Rock> rocks;
     uint32_t h = 7;
     const auto next = [&h] { h = h * 1664525u + 1013904223u; return static_cast<float>(h >> 16) / 65536.0f; };
-    for (int i = 0; i < 300; ++i) { const float x = 6000.0f * next() - 3000.0f, y = 6000.0f * next() - 3000.0f; rocks.push_back(rockAt(x, y, 2.0f + 58.0f * next())); }
-    for (int i = 0; i < 90; ++i) rocks.push_back(rockAt(1500.0f + 9.0f * static_cast<float>(i % 10), 9.0f * static_cast<float>(i / 10), 5));   // more than 64 in one tile
+    for (uint32_t i = 0; i < 5 * kRockCapacity; ++i) { const float x = 6000.0f * next() - 3000.0f, y = 6000.0f * next() - 3000.0f; rocks.push_back(rockAt(x, y, 2.0f + 58.0f * next())); }
+    for (int i = 0; i < 90; ++i) rocks.push_back(rockAt(700.0f + 9.0f * static_cast<float>(i % 10), 9.0f * static_cast<float>(i / 10), 5));   // a heap in one tile
     auto frame = std::make_unique<GpuFrame>();
     b.snapshot(1.25f, *frame, rocks, 0, 0);
     const auto seen = rocksSeen(*frame, rocks);
     CHECK(std::ranges::count_if(seen, [](float s) { return s > 0.0f; }) >= static_cast<std::ptrdiff_t>(kRockCapacity) - 1);
-    // The limit is 700 wu and more here and moves at most as fast as the view: 2 * 1.5 / (0.17 * 700) for each wu.
-    CHECK(largestChange(b, rocks, -1200, -300, 0.25f, 0.05f, 4000) < 0.01f);
-    CHECK(largestChange(b, rocks, 200, -900, 0.02f, 0.25f, 4000) < 0.01f);
+    // The limit is 1200 wu and more here and moves at most as fast as the view: 2 * 1.5 / (0.17 * 1200) for each wu, 0.25 wu a step.
+    CHECK(largestChange(b, rocks, -300, -300, 0.25f, 0.05f, 400) < 0.005f);
+    CHECK(largestChange(b, rocks, 200, -400, 0.02f, 0.25f, 400) < 0.005f);
 }
 
 TEST_CASE("WaterRocks/change: the foam of a prop that falls goes in small steps, a new one's comes so, a mission's first list stands at once") {
