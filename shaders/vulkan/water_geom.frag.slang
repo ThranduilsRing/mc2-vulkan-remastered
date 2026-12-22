@@ -404,11 +404,11 @@ float3 reactiveWater(float2 worldXY, float pixelWidth, float2 flowDir, float riv
     return wr_combine(result);
 }
 // WATER-SHORE-REDO value 5: rocks and wrecks standing in the water (stamp type 3, age 0; RenderCore/water_reactive.h rockStamp). The swell
-// heaps up on the side it comes from, white water rings the stone and a thin tail of lace drifts off its lee. xy = slope, z = foam cover.
-float3 waterRocks(float2 worldXY, float footprint, float2 toShore, float shoreDist, float coast, float time) {
+// heaps up on the side it comes from, white water rings the stone and a thin tail of lace drifts off its lee. xy = slope, z = foam cover, w = veil over the drowned part of the stone.
+float4 waterRocks(float2 worldXY, float footprint, float2 toShore, float shoreDist, float coast, float time) {
     int2 cell = int2(floor(worldXY / 256.0));
     uint tile = (uint(cell.y) & 31u) * 32u + (uint(cell.x) & 31u);
-    float3 result = float3(0.0);
+    float4 result = float4(0.0);
     for (uint i = 0u; i < min(reactiveBuffer.counts[tile], 32u); ++i) {
         ReactiveStamp s = reactiveBuffer.stamps[reactiveBuffer.indices[tile * 32u + i]];
         if (s.positionRadiusAge.w > 0.25 || s.velocityType.z < 2.5 || s.velocityType.z > 3.5) continue;
@@ -427,6 +427,7 @@ float3 waterRocks(float2 worldXY, float footprint, float2 toShore, float shoreDi
         float lane = 0.75 * radius + 0.12 * max(along, 0.0) + 2.0 * (gs_noise2(worldXY / 11.0 + 3.0) - 0.5);
         float tail = smoothstep(0.0, radius, along) * (1.0 - smoothstep(0.55 * lane, 1.1 * lane, abs(side))) * exp(-max(off, 0.0) / (1.2 * radius + 4.0));
         result.z = max(result.z, max(ring * (0.42 + 0.55 * hit * (0.35 + 0.65 * windward)), 0.40 * tail * (0.6 + 0.4 * exp(-2.0 * w.u))));
+        result.w = max(result.w, 1.0 - smoothstep(0.0, 0.35 * radius + 3.0, off));
         float rockRipple = exp(-max(off, 0.0) / (0.8 * radius + 5.0)) * (1.0 - smoothstep(1.0, 4.0, footprint));
         result.xy += n * (0.10 * size * rockRipple * cos(0.62 * off - 5.2 * time));
     }
@@ -969,7 +970,7 @@ void main([[vk::location(0)]] float4 Color,
         waveSlope += reactive.xy;
     }
     // Value 5: the breaking wave. Foam is made at the crest, stays where it was made (it only rocks with the water) and thins to lace behind it.
-    float surfFoam = 0.0, surfFresh = 0.0;
+    float surfFoam = 0.0, surfFresh = 0.0, rockVeil = 0.0;
     const float2 lacePx = shoreDx / 118.0, lacePy = shoreDy / 118.0;
     if (wv == 5 && kLowWater == 0 && shorelineLook == 1 && debugMode != 3) {
         float cover = 0.0;
@@ -986,10 +987,11 @@ void main([[vk::location(0)]] float4 Color,
             float bLift = max(b0, ssBreak(WorldPos.xy, sw.n + 1.0, shoreDepth, shoreDistance, strength) * step(0.8, sw.u));
             waveSlope += toShore * (bLift * (1.0 - smoothstep(0.05, 0.25, uPx)) * (0.09 * exp(-5.0 * sw.u) - 0.34 * face));
         }
-        float3 rocks = waterRocks(WorldPos.xy, footprint, toShore, shoreDistance, realCoast, time);
+        float4 rocks = waterRocks(WorldPos.xy, footprint, toShore, shoreDistance, realCoast, time);
         waveSlope += rocks.xy;
         surfFresh = max(surfFresh, 0.6 * rocks.z);
         cover = max(cover, rocks.z);
+        rockVeil = rocks.w;
         if (cover > 0.01) {
             float2 fp = (WorldPos.xy - toShore * (5.0 * sin(SS_TWO_PI * sw.u))) / 118.0;
             float2 fr = float2(0.83 * fp.x - 0.56 * fp.y, 0.56 * fp.x + 0.83 * fp.y) * 2.37 + 0.31;
@@ -1283,14 +1285,14 @@ void main([[vk::location(0)]] float4 Color,
         } else if (wv == 5) {
             // The glitter is many small facets: fine wrinkles tilt the normal inside the soft lobe, so the sun breaks into small moving glints.
             // The wrinkles average out with distance (mips) and leave the soft lobe.
-            float softMean = waterGgxSpec(waveN, vdir, Ls, specAlpha2 + 0.05);
+            float softMean = waterGgxSpec(waveN, vdir, Ls, specAlpha2 + 0.03);
             if (softMean * sunVis > 0.004) {
                 float2 g1 = WorldPos.xy / 290.0 + float2(0.011, 0.017) * time, g2 = float2(0.8 * WorldPos.x + 0.6 * WorldPos.y, 0.8 * WorldPos.y - 0.6 * WorldPos.x) / 123.0 - float2(0.031, 0.012) * time;
                 float2 m = u_shoreFoam.SampleGrad(frac(g1), shoreDx / 290.0, shoreDy / 290.0).gb + u_shoreFoam.SampleGrad(frac(g2), shoreDx / 123.0, shoreDy / 123.0).gb - 1.0;
-                float3 nG = normalize(waveN + float3(m * (4.5 + 3.2 * min(footprint, 4.0)), 0.0));   // the mips flatten the wrinkles: keep their slope
+                float3 nG = normalize(waveN + float3(m * (4.5 + 0.8 * min(footprint, 4.0)), 0.0));
                 float fine = 1.0 - smoothstep(1.2, 6.0, footprint);
                 float spark = waterGgxSpec(nG, vdir, Ls, max(specAlpha2 - 0.016, 0.004)) * smoothstep(0.02, 0.35, softMean);
-                col += min(sunRad * (SUN_SPEC_GAIN * glintScale * sunVis * lerp(softMean, 0.40 * softMean + 1.6 * spark, fine)), float3(lerp(1.1, 0.4, coastNight)));
+                col += min(sunRad * (SUN_SPEC_GAIN * glintScale * sunVis * lerp(softMean, 0.45 * softMean + 1.9 * spark, fine)), float3(lerp(1.1, 0.4, coastNight)));
             }
         } else
         col += min(sunRad * (SUN_SPEC_GAIN * glintScale * sunVis * waterGgxSpec(waveN, vdir, Ls, specAlpha2)), float3(shorelineLook == 1 ? lerp(1.6, 0.4, coastNight) : 4.0));
@@ -1323,6 +1325,7 @@ void main([[vk::location(0)]] float4 Color,
         float foamA = clamp(foamMix, 0.0, 1.0) * shore * (1.0 - 0.65 * coastNight);
         if (wv == 5) shore *= smoothstep(0.0, 1.6, tintThick);   // the thin edge has no skin of its own: it ends in the wet sand
         float wa = shore * reflAmount * (1.0 - foamA) + foamA;
+        if (wv == 5) wa = max(wa, 0.55 * rockVeil * shore);   // a drowned stone is dark, not a glowing copy of the dry one
         // Foam covers the prelit seabed: match its mission lighting at night.
         // Leave the daytime arithmetic unchanged.
         if (coastNight > 0.0) foamLight *= uEnv.sceneLight.x * uEnv.sceneLight.yzw;
