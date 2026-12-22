@@ -134,8 +134,6 @@ if [ -n "$PRIOR_ZIPS" ]; then
     py -3.14 "$REPO/scripts/release_incremental.py" lane --prior "$PRIOR_ZIPS" --engine "$DEPLOY" \
         --lane "$LANE_DIR/lane" --camp "$CAMP_DIR" --prior-commit "${MC2_RELEASE_PRIOR_COMMIT:?set MC2_RELEASE_PRIOR_COMMIT to the commit the previous release was cut from}"         --tree-pack "$MC2_RELEASE_TREE_PACK"
     DEPLOY="$LANE_DIR/lane"
-    # The lane plays for the pipeline seed below: it must hold the baked ground the release ships (a key of the terrain pipelines).
-    py -3 "$REPO/scripts/release_incremental.py" require-baked --data-parent "$DEPLOY"
 fi
 if [ -f "$DEPLOY/paks/loose.mc2pak" ]; then
     # A deployed install carries the pinned 6.5 GB paks/loose.mc2pak (scripts/pak-pin.json). A full cut would have to re-split it into
@@ -167,6 +165,9 @@ echo "[editor] building the editor launcher at $(git -C "$REPO" rev-parse --shor
 [ ! -e "$DEPLOY/.deployed_manifest.csv" ] || { echo "[editor] FAIL: DEPLOY is a deployed dev install ($DEPLOY has .deployed_manifest.csv); stage a release lane and point DEPLOY at it"; exit 1; }
 cp "$REPO/build64-ninja/out/tools/editor_launcher/Mission Editor Launcher.exe" "$DEPLOY/Mission Editor.exe"
 py -3 "$REPO/scripts/check_release_editor.py" "$DEPLOY"
+# $DEPLOY (never a dev install, checked above) plays for the pipeline seed below: it must hold the baked ground the release
+# ships, a key of the terrain pipelines.
+py -3 "$REPO/scripts/release_incremental.py" require-baked --data-parent "$DEPLOY"
 
 # ---------------------------------------------------------------------------
 # BEAUTY-SIDECAR-INSTALL-GATE-1 (2026-07-30 uninstalled-cook audit)

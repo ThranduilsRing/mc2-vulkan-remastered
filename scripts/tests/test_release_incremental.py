@@ -444,7 +444,8 @@ def test_the_cut_checks_the_tree_choice_and_the_baked_set_before_any_work(tmp_pa
     assert script.index(precheck) < script.index('release_incremental.py" lane') < script.index('cp -r "$DEPLOY/data"')
     assert 'release_incremental.py" require-baked --stage "$STAGE"' in script
     lane_call = script.index('release_incremental.py" require-baked --data-parent "$DEPLOY"')   # the seed plays the lane
-    assert script.index('DEPLOY="$LANE_DIR/lane"') < lane_call < script.index("tools/record_pipeline_seed.py\" --install")
+    assert script.index('DEPLOY="$LANE_DIR/lane"') < script.index('[ ! -e "$DEPLOY/.deployed_manifest.csv" ]') < lane_call
+    assert lane_call < script.index('cp -r "$DEPLOY/data"') < script.index("tools/record_pipeline_seed.py\" --install")
     program = "set -euo pipefail\n" + precheck.replace("py -3 ", '"$PY" ') + "\necho PASSED\n"
     run = lambda **env: subprocess.run([git_bash(), "-c", program], capture_output=True, text=True,
                                        env={**__import__("os").environ, "DEPLOY": str(tmp_path), "REPO": ROOT.as_posix(),
