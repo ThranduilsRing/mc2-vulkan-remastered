@@ -7,7 +7,7 @@
 #include "../../Platform/LegacyIo.hpp"
 #include <algorithm>
 #include <atomic>
-#include <chrono>
+#include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -47,6 +47,17 @@ std::string get(const fs::path& where)
 
 } // namespace
 
+// Binary layout and constant values every Win32 caller relies on.
+static_assert(sizeof(LARGE_INTEGER) == 8 && sizeof(ULARGE_INTEGER) == 8);
+static_assert(sizeof(FILETIME) == 8 && sizeof(SYSTEMTIME) == 16);
+static_assert(sizeof(WIN32_FILE_ATTRIBUTE_DATA) == 36);
+static_assert(sizeof(WIN32_FIND_DATAA) == 320);
+static_assert(offsetof(WIN32_FIND_DATAA, cFileName) == 44 && offsetof(WIN32_FIND_DATAA, cAlternateFileName) == 304);
+static_assert(GENERIC_READ == 0x80000000u && GENERIC_WRITE == 0x40000000u);
+static_assert(CREATE_NEW == 1 && CREATE_ALWAYS == 2 && OPEN_EXISTING == 3 && OPEN_ALWAYS == 4 && TRUNCATE_EXISTING == 5);
+static_assert(MOVEFILE_REPLACE_EXISTING == 1 && MOVEFILE_WRITE_THROUGH == 8);
+static_assert(INVALID_FILE_ATTRIBUTES == 0xffffffffu);
+
 TEST_CASE("winbase/interlocked calls return the documented value")
 {
     volatile LONG cell = 5;
@@ -62,6 +73,7 @@ TEST_CASE("winbase/interlocked calls return the documented value")
 
 TEST_CASE("winbase/ids, counter units and sleep")
 {
+    CHECK(reinterpret_cast<intptr_t>(INVALID_HANDLE_VALUE) == -1);
     CHECK(GetCurrentProcessId() != 0);
     CHECK(GetCurrentThreadId() != 0);
     DWORD other = 0;
