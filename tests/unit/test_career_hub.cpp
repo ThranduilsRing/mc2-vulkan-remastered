@@ -152,12 +152,14 @@ TEST_CASE("Career r6: every adapter hub transaction saves itself; the window onl
 
 TEST_CASE("Career hub (astra r8 HIGH): both load paths build and open the dialog; the window is never open without an instance") {
     const std::string menu = readSource("/code/mainmenu.cpp");
-    const auto fn = menu.find("static bool openCareerHub()");
+    const auto fn = menu.find("bool MainMenu::openCareerHub()");
     REQUIRE(fn != std::string::npos);
     const std::string open = menu.substr(fn, menu.find("// New Campaign", fn) - fn);
     CHECK(open.find("CareerDialog::init()") != std::string::npos);
     CHECK(open.find("CareerDialog::instance()->begin()") != std::string::npos);
     CHECK(open.find("previewOpen") == std::string::npos);   // only begin() opens it, after init succeeded
+    CHECK(open.find("introOver = true;") != std::string::npos);   // the splash ends first: update() returns early and render() skips the dialog while it runs
+    CHECK(open.find("introOver = true;") < open.find("CareerDialog::instance()->begin()"));
     std::size_t at = 0, sites = 0;
     while ((at = menu.find("mc2::career::loadReachesHub() && openCareerHub()", at)) != std::string::npos) { ++sites; ++at; }
     CHECK(sites == 2);                                       // the boot-load hook and the load dialog
