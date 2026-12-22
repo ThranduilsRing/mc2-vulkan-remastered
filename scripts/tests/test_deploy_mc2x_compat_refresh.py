@@ -48,6 +48,19 @@ def test_stale_compat_is_rebuilt(tmp_path):
     assert not [p for p in t.iterdir() if p.name.startswith(".mc2x-compat-")]
 
 
+def test_the_import_ends_before_the_first_write(tmp_path, monkeypatch):
+    """The import takes minutes: a deploy that is stopped in it must leave the install whole."""
+    monkeypatch.setenv("MC2_LANE_SCRATCH", str(tmp_path / "scratch"))
+    t, looks = _target(tmp_path, 1), []
+
+    def first_write():
+        imported = list((tmp_path / "scratch").glob("*/mods/mc2x-compat/data/objects/object2.pak"))
+        looks.append((len(imported), sorted(p.relative_to(t).as_posix() for p in t.rglob("*") if p.is_file())))
+    assert dp.refresh_mc2x_compat(_root(tmp_path), t, _source(tmp_path), _fake_importer(tmp_path), first_write=first_write)
+    assert looks == [(1, ["mods/mc2x-compat/mc2x_import_report.json", "mods/mc2x-compat/old.txt"])]
+    assert (t / "mods/mc2x-compat/data/objects/object2.pak").is_file() and not list((tmp_path / "scratch").iterdir())
+
+
 def test_missing_source_is_skipped(tmp_path):
     t = _target(tmp_path, 1)
     assert not dp.refresh_mc2x_compat(_root(tmp_path), t, tmp_path / "nope", _fake_importer(tmp_path))

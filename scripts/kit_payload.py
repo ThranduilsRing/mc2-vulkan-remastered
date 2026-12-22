@@ -790,14 +790,11 @@ def _link_or_copy(src, dst):
         pending.unlink(missing_ok=True)
 
 
-def finish_trees(target_dir, tool, cooker=subprocess.run, *, importer_key=None):
-    """Prewarm the native recipes for loose tree overrides after asset synchronization."""
-    target = Path(target_dir)
-    root = target / "data/model_overrides"
-    registry = root / "models.json"
-    if not registry.is_file():
-        return
+TREES = "data/model_overrides"
 
+
+def _tree_sources(registry):
+    """The models of the tree overrides in models.json."""
     def sources(value):
         if isinstance(value, dict):
             for key, child in value.items():
@@ -810,15 +807,56 @@ def finish_trees(target_dir, tool, cooker=subprocess.run, *, importer_key=None):
                 yield from sources(child)
 
     paths = set()
-    for record in json.loads(registry.read_text())["overrides"]:
+    for record in json.loads(Path(registry).read_text()).get("overrides", ()):
         if record.get("replaces", "").startswith("tree:") and record.get("materials"):
             paths.update(sources(record))
+    return paths
+
+
+def _recipe_version(importer):
+    return hashlib.sha256((importer + json.dumps(IMPORT_ARGS)).encode()).hexdigest()
+
+
+def precook_trees(files, tool, scratch, digest, cooker=subprocess.run, *, importer_key):
+    """Cook the tree recipes that an install will need and the shared cache lacks, before that install is written. -> how many were cooked.
+
+    `files`: {path below the install: file} of data/model_overrides as the install will have it; `digest(file)` -> its sha256. The models are
+    copied into `scratch` (the importer finds them by their path below the install); finish_trees() then finds every recipe in the cache."""
+    registry = files.get(f"{TREES}/models.json")
+    if registry is None:
+        return 0
+    shared = cook_cache_root() / "models" / _recipe_version(importer_key)[:16]
+    todo = {}
+    for rel in sorted(_tree_sources(registry)):
+        model = files.get(f"{TREES}/{rel}")   # a missing or unsafe one is finish_trees()'s to refuse
+        if model is not None and not (shared / (key := digest(model)) / "row.json").is_file():
+            todo.setdefault(key, (rel, model))
+    if not todo:
+        return 0
+    stage = Path(scratch) / TREES
+    for rel, model in todo.values():
+        (stage / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(model, stage / rel)
+    (stage / "models.json").write_text(json.dumps({"overrides": [{"replaces": "tree:precook", "materials": {"version": 2}, "source": rel}
+                                                                 for rel, _ in todo.values()]}))
+    finish_trees(scratch, tool, cooker, importer_key=importer_key)
+    return len(todo)
+
+
+def finish_trees(target_dir, tool, cooker=subprocess.run, *, importer_key=None):
+    """Prewarm the native recipes for loose tree overrides after asset synchronization."""
+    target = Path(target_dir)
+    root = target / TREES
+    registry = root / "models.json"
+    if not registry.is_file():
+        return
+    paths = _tree_sources(registry)
     if paths:
         rows = []
         for rel in sorted(paths):
             path = contained_path(root.resolve(), rel)
             rows.append(dict(path=rel, bytes=path.stat().st_size, sha256=sha(path)))
-        finish(target, dict(files=rows), tool, cooker, kit_rel=Path("data/model_overrides"),
+        finish(target, dict(files=rows), tool, cooker, kit_rel=Path(TREES),
                importer_key=importer_key, receipt_name="trees-cook.json", exact_files=False)
 
 
@@ -842,7 +880,7 @@ def finish(target_dir, manifest, tool, cooker=subprocess.run, *, kit_rel=KIT_REL
                          "safe to delete if not in the kit manifest")
     models = sorted(p for p in paths if p.endswith(".glb"))
     model_shas = {r["path"]: r["sha256"] for r in manifest["files"] if r["path"].endswith(".glb")}
-    version = hashlib.sha256(((importer_key or hashes.digest(tool)) + json.dumps(IMPORT_ARGS)).encode()).hexdigest()
+    version = _recipe_version(importer_key or hashes.digest(tool))
     cache = target / "cache/content-model"
     cache.mkdir(parents=True, exist_ok=True)
     receipt = cache / (receipt_name or ("industrial-cook.json" if kit_rel == KIT_REL else "vehicle-cook.json"))

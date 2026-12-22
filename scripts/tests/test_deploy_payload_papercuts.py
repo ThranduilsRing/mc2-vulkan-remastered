@@ -281,6 +281,7 @@ def test_run_deploy_logs_copy_phases(tmp_path, monkeypatch, capsys, kit_enabled,
                         (_ for _ in ()).throw(ValueError("bad tree")) if kit_enabled or target_name == "game" else None)
     # This synthetic deploy tests phase logging, independently of the host's stock assets.
     monkeypatch.setattr(asset_parity, "enforce", lambda *a, **kw: None)
+    monkeypatch.setenv("MC2_ASSET_PARITY_REF", str(tmp_path / "no-reference"))
     monkeypatch.setattr(dp.subprocess, "run", lambda *a, **kw: SimpleNamespace(stdout=b"" if "ls-files" in a[0] else ""))
     args = SimpleNamespace(target=target_name, allow_new_target=True, allow_stale_exe=False, build64_root=None, classic_assets=False, skip_kit=False,
                            require_clean=False, full_verify=False, allow_stale_pdb=False, preserve=[], no_asset_sync=False, no_pack=True)
