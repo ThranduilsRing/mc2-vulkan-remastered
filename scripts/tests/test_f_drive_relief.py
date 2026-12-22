@@ -9,6 +9,9 @@ for _p in (ROOT / "tools", ROOT / "tools" / "ops", ROOT / "scripts"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
+# watchdog puts MC2_WD_MAIN/tools first on sys.path; its default is the shared tools checkout, so a branch behind main then imported main's lane_slot
+# with its own older smoke_lib (12-22: ImportError LANE_INSTALL_ROOTS on every branch older than 3569200e6c). This test means its own tree.
+os.environ["MC2_WD_MAIN"] = str(ROOT)
 import console_child  # noqa: E402
 import scratch_reap  # noqa: E402
 import watchdog as wd  # noqa: E402
