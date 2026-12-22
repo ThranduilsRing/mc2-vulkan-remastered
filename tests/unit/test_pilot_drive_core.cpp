@@ -569,6 +569,13 @@ TEST_CASE("vehicle contact: at most half the mech's tonnage is crushed, heavier 
 	CHECK(vehicleContact(35.0f, 17.5f) == VehicleContact::Crush);
 }
 
+TEST_CASE("vehicle contact: an airborne vehicle (other movement level) never blocks a mech") {
+	using mc2::collision::vehicleBlocksMech;
+	CHECK(vehicleBlocksMech(35.0f, 60.0f, 0, 0));          // heavy tank on the ground blocks
+	CHECK_FALSE(vehicleBlocksMech(35.0f, 60.0f, 0, 2));    // same tank airborne: passes over
+	CHECK_FALSE(vehicleBlocksMech(80.0f, 20.0f, 0, 0));    // light one is crushed, not a block
+}
+
 TEST_CASE("vehicle contact: ground circles overlap only when closer than the radii sum") {
 	using mc2::collision::circlesOverlap;
 	CHECK(circlesOverlap(0, 0, 3, 5, 0, 3));

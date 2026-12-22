@@ -11,6 +11,9 @@
 #include "combat_sim_hash.h"
 #include "world/actor_pool.h"
 #include <cctype>
+#include <cstring>
+#include <new>
+#include <vector>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -855,12 +858,21 @@ TEST_CASE("save fields: GroundVehicleData inherited census and legacy values") {
         "int32_tlowestWeaponNodeID;DWORDpsRed;DWORDpsBlue;DWORDpsGreen;};") != std::string::npos);
 }
 
-// Standalone codec tests do not link mover_chunks.cpp's engine/file readers.
+// Standalone codec tests do not link mover_chunks.cpp's engine/file readers (the real MoverDynamics::init() comes from mover_dynamics_init.cpp).
 // None of these file-loading entry points participates in value serialization.
-void MoverDynamics::init() { type = DYNAMICS_BASE; }
 void MoverDynamics::init(CSVFilePtr) { FAIL("unexpected dynamics CSV load"); }
 void MoverDynamics::init(FitIniFilePtr) { FAIL("unexpected dynamics FIT load"); }
 long MoverControl::init(FitIniFilePtr) { FAIL("unexpected control FIT load"); return 0; }
+
+TEST_CASE("MoverDynamics::init() zeroes the limits it never reads (Turkina torso garbage)") {
+    alignas(MoverDynamics) unsigned char raw[sizeof(MoverDynamics)];
+    std::memset(raw, 0xCD, sizeof(raw));   // heap garbage
+    auto* d = new (raw) MoverDynamics;   // constructs the vptr only; the members keep the garbage
+    d->init();
+    CHECK(d->type == DYNAMICS_BASE);
+    for (unsigned char b : std::vector<unsigned char>(reinterpret_cast<unsigned char*>(&d->max), reinterpret_cast<unsigned char*>(&d->max) + sizeof(d->max)))
+        CHECK(b == 0);
+}
 
 TEST_CASE("save fields: GroundVehicleData control and dynamics union census") {
     MoverControl control;

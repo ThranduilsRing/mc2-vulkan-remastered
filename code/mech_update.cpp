@@ -286,7 +286,7 @@ long BattleMech::update (void)
 					MoverPtr other = ObjectManager->getMover(mi);
 					if (!other || other == this || other->getObjectClass() != GROUNDVEHICLE || other->isDestroyed() || !other->getExists())
 						continue;
-					if (mc2::collision::vehicleContact(getTonnage(), other->getTonnage()) != mc2::collision::VehicleContact::Block)
+					if (!mc2::collision::vehicleBlocksMech(getTonnage(), other->getTonnage(), getMoveLevel(), other->getMoveLevel()))   // airborne never blocks
 						continue;
 					const glm::vec3 op = other->getPosition();
 					const float r = other->getExtentRadius() + getExtentRadius();

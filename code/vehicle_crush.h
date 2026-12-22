@@ -12,6 +12,11 @@ inline VehicleContact vehicleContact(float mechTons, float vehicleTons) {
 	return vehicleTons * 2.0f <= mechTons ? VehicleContact::Crush : VehicleContact::Block;
 }
 
+// Does a vehicle stop the mech walking into it? Only a heavier vehicle on the mech's own movement level (an airborne one passes over, as collsn.cpp).
+inline bool vehicleBlocksMech(float mechTons, float vehicleTons, long mechLevel, long vehicleLevel) {
+	return mechLevel == vehicleLevel && vehicleContact(mechTons, vehicleTons) == VehicleContact::Block;
+}
+
 // Do two ground circles (centres and extent radii in one unit) overlap?
 inline bool circlesOverlap(float ax, float ay, float ar, float bx, float by, float br) {
 	const float dx = ax - bx, dy = ay - by, r = ar + br;
