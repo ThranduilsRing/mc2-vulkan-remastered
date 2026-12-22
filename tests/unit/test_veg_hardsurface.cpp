@@ -589,46 +589,49 @@ TEST_CASE("building glass: the glass hiding a lit-window core is the key the pro
     const std::string vert = read("shaders/vulkan/color_prop_tier1.vert.slang");
     REQUIRE_FALSE(frag.empty());
     REQUIRE_FALSE(vert.empty());
-    const std::string key = "float3(" + std::to_string(kGlassFillRgb[0]) + ".0, " + std::to_string(kGlassFillRgb[1]) + ".0, " +
-                            std::to_string(kGlassFillRgb[2]) + ".0) / 255.0";
-    CHECK(frag.find("const float3 kLitCoreGlass = " + key) != std::string::npos);
+        CHECK(frag.find("const float glassWeight = glassAlpha > 0.9 ? saturate((1.0 - glassAlpha) * (255.0 / 5.0)) : 0.0;") != std::string::npos);
     CHECK(frag.find("rgb = lerp(rgb, max(rgb, vCoreGlow)") != std::string::npos);
     CHECK(frag.find("if ((vMaterialFlags & 3u) == 2u && (uEnv.nightState.x != 0.0 || uEnv.nightState.y > 1e-4)) rgb = vArgb;") != std::string::npos);
     CHECK(vert.find("const uint kFlagLitCore = 1u << 8;") != std::string::npos);
     CHECK(vert.find("output.vCoreGlow = !tree && (inst.flags & (kFlagLitCore | kFlagIsLightsOut)) == kFlagLitCore") != std::string::npos);
 }
 
-TEST_CASE("building glass: only filled glass carries the night key, authored near-key art does not (WINDOWS-1221)") {
+TEST_CASE("building glass: only filled glass carries the night glass code, authored near-key art does not (WINDOWS-1221)") {
     using namespace mc2::vegetation;
     const uint32_t N = 128;
     std::vector<uint8_t> wall(N * N * 4, 255);
     for (uint32_t y = 60; y < 71; ++y)
         for (uint32_t x = 49; x < 63; ++x) wall[(y * N + x) * 4 + 3] = 0;
-    // Stock art: BTurretControl.tga (19,8) = (10,11,11,255) and the chemical plant (5,12) = (10,10,10,255), both opaque, both in the key band.
+    // Stock art: BTurretControl.tga (19,8) = (10,11,11,255) and the chemical plant (5,12) = (10,10,10,255): opaque, glass-coloured.
     const uint8_t art[2][4] = {{10, 11, 11, 255}, {10, 10, 10, 255}};
     std::memcpy(&wall[(8 * N + 19) * 4], art[0], 4);
     std::memcpy(&wall[(12 * N + 5) * 4], art[1], 4);
     std::vector<uint8_t> mask(N * N, 0);
     REQUIRE(fillEnclosedGlassHoles(wall, N, N, N, N, true, mask.data()) == 14u * 11u);
-    CHECK(mask[65 * N + 55] == 255);
-    CHECK(mask[8 * N + 19] == 0);
-    enforceGlassKey(wall, mask);
-    CHECK(isInGlassKeyBand(&wall[(65 * N + 55) * 4]));
-    CHECK_FALSE(isInGlassKeyBand(&wall[(8 * N + 19) * 4]));
-    CHECK_FALSE(isInGlassKeyBand(&wall[(12 * N + 5) * 4]));
-    CHECK(wall[(8 * N + 19) * 4 + 3] == 255);
-    CHECK(std::abs(int(wall[(8 * N + 19) * 4 + 2]) - 11) == 4);   // a 4-level move on near-black art, not a look change
+    encodeGlassAlpha(wall, mask);
+    CHECK(glassWeight(wall[(65 * N + 55) * 4 + 3] / 255.0f) == doctest::Approx(1.0f));
+    CHECK(wall[(65 * N + 55) * 4 + 3] >= 128);   // still clears every coverage cut
+    CHECK(wall[(65 * N + 55) * 4 + 0] == kGlassFillRgb[0]);   // the look: the same dark glass colour
+    CHECK(glassWeight(wall[(8 * N + 19) * 4 + 3] / 255.0f) == 0.0f);
+    CHECK(glassWeight(wall[(12 * N + 5) * 4 + 3] / 255.0f) == 0.0f);
+    CHECK(wall[(8 * N + 19) * 4 + 2] == 11);   // art colour untouched
+    CHECK(glassWeight(1.0f) == 0.0f);          // a cooked opaque BC7 texel
+    CHECK(glassWeight(0.7f) == 0.0f);          // a cutout edge
 
-    // Filtered glass: a mip texel half covered by glass keeps the key; one with a quarter does not, and neither does its art mix.
-    std::vector<uint8_t> level(4 * 4, 0), mip;
-    const uint8_t m[4] = {255, 255, 0, 0};
+    // Filtered glass: the hardware average of a glass texel and an art texel is half glass; between two art texels it stays zero.
+    const float glassA = wall[(65 * N + 55) * 4 + 3] / 255.0f;
+    CHECK(glassWeight(0.5f * (glassA + 1.0f)) == doctest::Approx(0.5f).epsilon(0.05));
+    CHECK(glassWeight(0.5f * (1.0f + 1.0f)) == 0.0f);
+
+    // Mips: a quarter-covered texel codes a quarter of the glass, and a stale average over no glass returns to opaque.
     std::vector<uint8_t> px(4 * 4, 0);
-    for (int i = 0; i < 4; ++i) { px[i * 4] = 9; px[i * 4 + 1] = 10; px[i * 4 + 2] = 12; px[i * 4 + 3] = 255; }
-    enforceGlassKey(px, std::span<const uint8_t>(m, 4));
-    CHECK(isInGlassKeyBand(&px[0]));
-    CHECK(isInGlassKeyBand(&px[4]));
-    CHECK_FALSE(isInGlassKeyBand(&px[8]));
-    CHECK_FALSE(isInGlassKeyBand(&px[12]));
+    for (int i = 0; i < 4; ++i) { px[i * 4 + 3] = 255; }
+    px[3] = 252;   // stale
+    const uint8_t m[4] = {0, 64, 255, 0};
+    encodeGlassAlpha(px, std::span<const uint8_t>(m, 4));
+    CHECK(px[3] == 255);
+    CHECK(px[7] == 254);
+    CHECK(px[11] == 250);
 }
 
 TEST_CASE("toneFoliageRgb darkens and desaturates RGB, leaves alpha, tone 0 is identity") {

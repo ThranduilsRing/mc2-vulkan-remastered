@@ -267,7 +267,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         uint64_t arrayKey;
         { ZoneScopedN("props.textureArrayKey");
           std::vector<uint8_t> fields;
-          for (uint32_t v : {nativeBlocks ? 2u : 6u, uint32_t{group}, cpuArray.width, cpuArray.height, cpuArray.layers, std::bit_cast<uint32_t>(kTreeFoliageTone)})
+          for (uint32_t v : {nativeBlocks ? 2u : 7u, uint32_t{group}, cpuArray.width, cpuArray.height, cpuArray.layers, std::bit_cast<uint32_t>(kTreeFoliageTone)})
               mc2cache::putLE(fields, v, 4);
           arrayKey = mc2::content::fastHash(fields);
           for (size_t k : members) {
@@ -363,7 +363,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
             std::vector<uint8_t>& level = cpuArray.levels[lvl];
             level.resize(layerBytes * layerTexels.size());
             for (size_t k = 0; k < layerTexels.size(); ++k) {
-                if (!glassMask[k].empty()) mc2::vegetation::enforceGlassKey(layerTexels[k], glassMask[k]);
+                if (!glassMask[k].empty()) mc2::vegetation::encodeGlassAlpha(layerTexels[k], glassMask[k]);
                 std::memcpy(level.data() + k * layerBytes, layerTexels[k].data(), layerBytes);
             }
             if (lvl + 1u < levelCount)
