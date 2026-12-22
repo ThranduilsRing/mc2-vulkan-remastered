@@ -1,5 +1,5 @@
 // Pure weapon-node remap for a mech whose arm has been shot off (no engine dependencies, unit-testable).
-// A weapon assigned to a node that sits on a lost arm fires from another weapon node of a compatible type on the remaining body.
+// A lost-arm weapon prefers a compatible surviving node, then any body node.
 #pragma once
 
 #include <span>
@@ -14,6 +14,7 @@ struct Node {
 	bool onRightArm;
 	bool onLeftArm;
 	long used;         // how many weapons are assigned to it (stagger)
+	float recycle = 0.0f; // seconds until this node can fire
 };
 
 inline bool nodeAccepts(long nodeType, long weaponType) {
@@ -25,18 +26,17 @@ inline bool nodeAccepts(long nodeType, long weaponType) {
 	}
 }
 
-// own = weapon-node index (0..count-1) the weapon was assigned to. Returns the weapon-node index to fire from; own when
-// the node is still usable or no replacement exists. Least-used node wins, ties go to the lowest index.
-// Pure mirror of Mech3DAppearance::getWeaponNode's load-time pick: the least-used node that accepts weaponType and is not on a
-// lost arm (ties go to the lowest index). Returns the weapon-node index or -1 when no node can mount the weapon. The caller
-// bumps nodes[i].used to emulate setWeaponNodeUsed.
+// Prefer a ready node, then the shortest remaining recycle, then least used and
+// lowest index. With zero recycle values this is the load-time least-used pick.
 inline long roundRobinWeaponNode(std::span<const Node> nodes, long weaponType, bool rightArmOff, bool leftArmOff) {
-	long best = -1, least = 999999999;
+	long best = -1;
 	for (long i = 0; static_cast<size_t>(i) < nodes.size(); ++i) {
 		if ((rightArmOff && nodes[i].onRightArm) || (leftArmOff && nodes[i].onLeftArm) || !nodeAccepts(nodes[i].weaponType, weaponType))
 			continue;
-		if (nodes[i].used < least) {
-			least = nodes[i].used;
+		const float recycle = nodes[i].recycle > 0.0f ? nodes[i].recycle : 0.0f;
+		const float bestRecycle = best >= 0 && nodes[best].recycle > 0.0f ? nodes[best].recycle : 0.0f;
+		if (best < 0 || recycle < bestRecycle ||
+			(recycle == bestRecycle && nodes[i].used < nodes[best].used)) {
 			best = i;
 		}
 	}
@@ -48,7 +48,11 @@ inline long remapLostArmNode(std::span<const Node> nodes, long own, long weaponT
 		return own;
 	if (!((rightArmOff && nodes[own].onRightArm) || (leftArmOff && nodes[own].onLeftArm)))
 		return own;
-	const long best = roundRobinWeaponNode(nodes, weaponType, rightArmOff, leftArmOff);   // same least-used pick, one loop
+	long best = roundRobinWeaponNode(nodes, weaponType, rightArmOff, leftArmOff);
+	// A mod can have no compatible surviving hardpoint. Prefer any body node
+	// over firing from a missing arm; exclude both arms in this fallback.
+	if (best < 0)
+		best = roundRobinWeaponNode(nodes, kAny, true, true);
 	return best >= 0 ? best : own;
 }
 
