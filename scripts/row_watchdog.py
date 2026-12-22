@@ -141,7 +141,8 @@ class RowClock:
 
 class Silence:
     """output() on every line the row prints; poll() -> seconds silent once over the limit (no output, no CPU, no process churn), else None.
-    A row queued for the game lease or for build tokens is waiting its turn, not hung: its silence starts over."""
+    A row queued for the game lease or for build tokens is waiting its turn, not hung: its silence starts over. That is asked from half the limit on:
+    asked at the limit only, a row whose wait ended just before the look was killed for a silence that was the wait (12-22)."""
 
     def __init__(self, pid: int, limit: float | None = None, clock=time.monotonic, sample=tree_sample, waiting=queued):
         self.pid, self.limit, self.clock, self.sample, self.waiting = pid, silent_limit(limit), clock, sample, waiting
@@ -164,12 +165,12 @@ class Silence:
             self.fresh, self.snap = False, snap
             return None
         silent = self.clock() - self.mark
-        if self.limit <= 0 or silent < self.limit:
+        if self.limit <= 0 or silent < self.limit / 2:
             return None
         if self.waiting(self.pid):
             self.mark = self.clock()
             return None
-        return silent
+        return silent if silent >= self.limit else None
 
 
 def tail_lines(path, n: int = TAIL_LINES) -> list[str]:
