@@ -181,6 +181,7 @@ HARNESS_ONLY_NAMES = frozenset({
     "MC2_HOST_INFRA_OK",
     "MC2_HOST_LEASE",
     "MC2_HOST_LEASE_BATCH",
+    "MC2_CHECKED_INSTALL",   # smoke_lib/install_seal.py: a file of pc_run's
     "MC2_HOST_LEASE_EXCLUSIVE",
     "MC2_HOST_LEASE_IDLE_S",
     "MC2_HOST_LEASE_PATH",

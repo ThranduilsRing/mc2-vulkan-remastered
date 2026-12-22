@@ -70,6 +70,21 @@ def test_only_a_gate_breaks_only_an_old_plain_lane_lease(lease, tmp_path, monkey
     assert not (tmp_path / "ops" / "state" / "guard-alarms" / "lease_hog.json").exists()
 
 
+def test_a_lanes_group_of_games_gives_way_like_a_single_game(lease, tmp_path, monkeypatch):
+    """12-22: a group holds the card as a batch, and no batch was ever broken: a merge waited behind one hung game until the batch's own 900 s."""
+    group = {"label": "batch lane-mc2-slot05-7", "batch": "lane-mc2-slot05-7", "heartbeat": time.time()}   # its holder process heartbeats all the time
+    monkeypatch.setenv("MC2_IN_GATE", "1")
+    monkeypatch.setattr(host_lease, "_holder_alive", lambda r: bool(r))
+    limit = host_lease.GROUP_START_S + host_lease.HOG_S
+    _lane_holder(lease, limit - 20, **group)                                   # its last game may still have its 180 s
+    with pytest.raises(host_lease.HostLeaseBusy):
+        host_lease.acquire("row", wait=False, scan=_engine_running(monkeypatch), log=lambda m: None)
+    _lane_holder(lease, limit + 20, **group)
+    host_lease.acquire("gate row", wait=False, scan=_engine_running(monkeypatch), log=lambda m: None)
+    assert host_lease._read(lease)["pid"] == os.getpid()
+    assert "lane-mc2-slot05-7" in (tmp_path / "ops" / "state" / "guard-alarms" / "lease_hog.json").read_text(encoding="utf-8")
+
+
 def test_a_holding_lane_yields_at_its_next_launch_while_a_gate_waits(lease, monkeypatch):
     host_lease.acquire("nofocus run_visual_capture.py", scan=lambda: [], log=lambda m: None)
     queue = lease.with_suffix(".queue.json")

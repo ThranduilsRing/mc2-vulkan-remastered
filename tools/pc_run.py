@@ -230,7 +230,10 @@ def receipt_path(ctx: Ctx, key: str) -> Path:
 
 
 def row_name(row: str) -> str:
-    return re.sub(r"[^A-Za-z0-9._-]", "_", row)[:80]
+    """The row's log and folder. A long one ends with a hash of the whole row: until 12-22 it was cut at 80 characters, and four captures of one A/B
+    (mc2-slot04 a97bcfa4, a bookmark file by its full path) wrote one folder and one log, each over the last, all four with rc 0."""
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", row)
+    return name if len(name) <= 80 else f"{name[:71]}-{hashlib.sha256(row.encode('utf-8')).hexdigest()[:8]}"
 
 
 def bookmark_path(repo: Path, tok: str) -> str:
@@ -748,7 +751,7 @@ def owner_game_reason() -> str:
 
 GROUP_ROWS = ("smoke-lite", "capture:", "seq:", "screen:", "mission-load:", "saveload")   # short games on the lane install, each through a harness
 CHECKING_ROWS = ("smoke-lite", "mission-load:", "saveload")   # those that go through run_smoke and its install checks
-GROUP_START_S = 120.0   # no further game starts under a hold this old: with a median game of 51 s [launch-history 12-22] the card goes back in about 3 min
+GROUP_START_S = host_lease.GROUP_START_S   # no further game starts under a hold this old: with a median game of 51 s [launch-history 12-22] the card goes back in about 3 min
 TIMING_ROWS = ("perf:", "gpu-passes")   # a measurement is never reused: it says how fast the PC was then
 
 
@@ -797,7 +800,7 @@ class CardGroup:
             self.give_back("other lanes get their turn")
         if self.tag or not more or not self.ready():
             return ""
-        tag = f"lane-{re.sub(r'[^A-Za-z0-9_.-]', '-', self.ctx.repo.name)}-{os.getpid()}"
+        tag = f"{host_lease.LANE_GROUP}{re.sub(r'[^A-Za-z0-9_.-]', '-', self.ctx.repo.name)}-{os.getpid()}"
         try:
             host_lease.hold(tag, timeout_s=self.lock_wait, log=lambda m: print(m, flush=True))
         except host_lease.HostLeaseBusy as exc:
@@ -814,11 +817,38 @@ class CardGroup:
             self.tag = ""
 
 
+def unknown_name(row: str, ctx: Ctx) -> str:
+    """'' or the mission, screen or timing scene of `row` that does not exist. A mission counts when the smoke list or a file of the install (or its mods) has it."""
+    kind, _, rest = row.partition(":")
+    if kind == "screen":
+        import screen_shot   # scripts/
+        try:
+            screen_shot.parse_screen(rest)
+        except ValueError as exc:
+            return str(exc)
+        return ""
+    if kind == "perf":
+        import profile_4k   # scripts/
+        gone = [n for n in profile_4k.scene_names(rest.split("+")[0]) if "@" not in n and n not in profile_4k.ALL_SCENES]   # <mission>@<pose> has its own rules
+        return f"no timing scene {', '.join(gone)}; known: {', '.join(profile_4k.ALL_SCENES)}" if gone else ""
+    if kind not in ("capture", "seq", "determinism", "saveload", "mission-load") or not rest:
+        return ""
+    from smoke_lib import manifest
+    known = {e.stem for e in manifest.parse_manifest(ctx.repo / "tests" / "smoke" / "smoke_missions.txt")}
+    dirs = [ctx.install / "data" / "missions", ctx.repo / "data" / "missions", *ctx.install.glob("mods/*/data/missions")]
+    gone = [m for m in rest.partition(":")[0].split(",") if m not in known and not any((d / f"{m}{x}").is_file() for d in dirs for x in (".fit", ".pak"))]
+    return f"no mission {', '.join(gone)} in tests/smoke/smoke_missions.txt or in the install" if gone else ""
+
+
 def preflight(steps: list, ctx: Ctx) -> list:
-    """What would fail later for sure, found before the build and the card: rows nobody can run, bookmark files that are not there, settings no code reads."""
+    """What would fail later for sure, found before the build and the card: rows nobody can run, missions, screens, scenes and bookmark files that are not
+    there, settings no code reads, two rows that would write one folder."""
     bad = [f"row {s.row}: {s.note}" for s in steps if s.kind == "unsupported"]
-    names = {}
+    bad += [f"row {s.row}: {why}" for s in steps if s.kind != "unsupported" and (why := unknown_name(s.row, ctx))]
+    names, folders = {}, {}
     for s in steps:
+        if folders.setdefault(s.name, s.row) != s.row:
+            bad.append(f"row {s.row}: same log and folder ({s.name}) as row {folders[s.name]}")
         for c in s.cmds:
             argv = [str(a) for a in c.get("argv", [])] if isinstance(c, dict) else []
             for flag, value in zip(argv, argv[1:]):
@@ -1239,17 +1269,19 @@ def check_merge_binding(raw_args, repo, expect_head, merge: bool) -> str | None:
     return None
 
 
-def run_as_job(name: str, args: list) -> int:
+def run_as_job(name: str, args: list, head: str = "") -> int:
     """The same command as a detached job, waited for here. Meant for a Bash call with run_in_background: the lane ends its turn or goes on, and this
-    process wakes it with the result. Stopped at the Bash limit, it leaves the job running."""
+    process wakes it with the result. Stopped at the Bash limit, it leaves the job running. `head`: the commit the rows are for, part of the command: the
+    same rows after a new commit are another job, not the one that still tests the old commit."""
     import detached_job   # tools/
-    cmd = [PY, str(Path(__file__).resolve()), *args]
-    cur = detached_job.status(name)
-    if cur and cur["state"] in ("starting", "running") and cur["cmd"] != cmd:
-        print(f"[pc_run] REFUSED: job {name} is still running other rows ({' '.join(map(str, cur['cmd'][2:]))}); wait for it or take another name", flush=True)
-        return 2
+    cmd = [PY, str(Path(__file__).resolve()), *(["--expect-head", head] if head else []), *args]
     print(f"[pc_run] job {name} runs on its own; if this command is stopped first: py -3 tools/detached_job.py wait {name}", flush=True)
-    rc, secs, st = detached_job.run(cmd, name=name)
+    st = detached_job.start(cmd, name=name)   # starts it, or finds the one that runs under this name; under one lock, so two callers cannot both start
+    if st["cmd"] != cmd:
+        print(f"[pc_run] REFUSED: job {name} is still running other rows or another commit ({' '.join(map(str, st['cmd'][2:]))}); wait for it or take another name", flush=True)
+        return 2
+    began, st = st["started"], detached_job.wait(name) or st
+    rc, secs = st["rc"] if st["state"] == "done" else 125, int((st.get("ended") or time.time()) - began)   # 125: lost, as detached_job.run says it
     try:
         lines = Path(st["log"]).read_text(encoding="utf-8", errors="replace").splitlines()
     except (OSError, TypeError, KeyError):
@@ -1290,7 +1322,7 @@ def main(argv=None) -> int:
         args = list(argv if argv is not None else sys.argv[1:])
         at = next(i for i, x in enumerate(args) if x == "--job" or x.startswith("--job="))
         del args[at:at + (1 if "=" in args[at] else 2)]
-        return run_as_job(a.job, args)
+        return run_as_job(a.job, args, "" if a.expect_head else git(Path(a.repo), "rev-parse", "HEAD"))
     if not a.dry_run:   # owner 12-16: the G: scratch SSD died; refuse before building rather than write onto whatever drive holds the letter
         from smoke_lib import drive_guard
         try:

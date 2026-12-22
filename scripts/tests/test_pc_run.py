@@ -688,6 +688,7 @@ def games(tmp_path, monkeypatch):
     """run_rows() with a card that only writes down what happens to it: events = hold / release / check / <harness>[@tag]."""
     import types
     repo, _ = _reuse_repo(tmp_path, monkeypatch)
+    monkeypatch.setattr(pc_run, "unknown_name", lambda row, ctx, real=pc_run.unknown_name: real(row, pc_run.Ctx(pc_run.ROOT, ctx.install, ctx.out, 4)))   # the real lists
     for k in ("MC2_IN_GATE", "MC2_BOX_MERGE"):
         monkeypatch.delenv(k, raising=False)
     g = types.SimpleNamespace(events=[], held=None, age=0.0, owner=[], check_rc=0, busy=False, options="a", enforced=0,
@@ -727,7 +728,7 @@ def games(tmp_path, monkeypatch):
 
 
 def test_games_that_follow_each_other_ask_for_the_card_once_and_after_the_install_checks(games):
-    assert games.run("smoke-lite", "screen:main_menu", "mission-load:mc2_01", "determinism:mc2_10") == 0
+    assert games.run("smoke-lite", "screen:mainmenu", "mission-load:mc2_01", "determinism:mc2_10") == 0
     assert games.events == ["check", "hold", "run_smoke@card", "screen_shot@card", "run_smoke@card", "release", "sim_determinism"]
     assert games.enforced == 1                                              # the same install is not read again while the card stands still
 
@@ -737,19 +738,19 @@ def test_one_game_alone_and_a_merges_games_take_no_group(games, monkeypatch):
     assert games.events == ["run_smoke", "sim_determinism"]
     games.events.clear()
     monkeypatch.setenv("MC2_BOX_MERGE", "1")
-    assert games.run("smoke-lite", "screen:main_menu", fresh=True) == 0
+    assert games.run("smoke-lite", "screen:mainmenu", fresh=True) == 0
     assert games.events == ["run_smoke", "screen_shot"]
 
 
 def test_a_group_goes_back_into_the_line_after_two_minutes(games):
     games.age = pc_run.GROUP_START_S + 1
-    assert games.run("smoke-lite", "screen:a", "screen:b") == 0
+    assert games.run("smoke-lite", "screen:options", "screen:load") == 0
     assert games.events == ["check", "hold", "run_smoke@card", "release", "check", "hold", "screen_shot@card", "release", "screen_shot"]
 
 
 def test_the_owners_game_gets_the_card_at_once(games):
     games.owner = ["", "owner game running", ""]
-    assert games.run("smoke-lite", "screen:a", "screen:b") == 0
+    assert games.run("smoke-lite", "screen:options", "screen:load") == 0
     assert games.events[:4] == ["check", "hold", "run_smoke@card", "release"] and games.events.count("hold") == 2 and games.held is None
 
 
@@ -762,19 +763,19 @@ def test_a_hold_that_ended_by_itself_is_asked_for_again(games, monkeypatch):
             games.held = None                                               # idle limit, or killed
         return rc
     monkeypatch.setattr(pc_run, "run_cmd", loses_it)
-    assert games.run("smoke-lite", "screen:a", "screen:b") == 0
+    assert games.run("smoke-lite", "screen:options", "screen:load") == 0
     assert games.events == ["check", "hold", "run_smoke@card", "check", "hold", "screen_shot@card", "screen_shot@card", "release"]
 
 
 def test_a_refused_install_never_gets_the_card_and_each_row_says_so_itself(games):
     games.check_rc = 2
-    assert games.run("smoke-lite", "screen:a") == 0
+    assert games.run("smoke-lite", "screen:options") == 0
     assert games.events == ["check", "run_smoke", "screen_shot"]
 
 
 def test_a_card_that_was_not_to_be_had_is_a_lock_timeout_and_no_game_runs(games):
     games.busy = True
-    assert games.run("smoke-lite", "screen:a", lock_wait=1) == pc_run.RC_LOCK_TIMEOUT
+    assert games.run("smoke-lite", "screen:options", lock_wait=1) == pc_run.RC_LOCK_TIMEOUT
     assert "run_smoke" not in games.events                                  # the last row asks for itself, as a single game does
 
 
@@ -805,12 +806,66 @@ def test_a_job_runs_the_same_rows_detached_and_prints_the_verdict(tmp_path, monk
     import detached_job
     log = tmp_path / "j.log"
     log.write_text("[pc_run] repo=old\n[pc_run] verdict=FAIL rows=9\n[pc_run] repo=r sha=1\nnoise\n[pc_run] row=unit rc=0 secs=9\n[pc_run] verdict=PASS rows=1\n")
-    seen, running = [], []
-    monkeypatch.setattr(detached_job, "status", lambda name: running[0] if running else None)
-    monkeypatch.setattr(detached_job, "run", lambda cmd, name=None: seen.append((cmd, name)) or (0, 9, {"log": str(log)}))
+    seen, jobs, head = [], {}, ["a" * 40]
+
+    def start(cmd, name=None):   # as detached_job.start: the job that runs under the name, else a new one
+        if name not in jobs:
+            seen.append((cmd, name))
+            jobs[name] = {"cmd": list(cmd), "state": "running", "started": 1.0, "log": str(log)}
+        return jobs[name]
+
+    def wait(name):
+        return dict(jobs[name], state="done", rc=0, ended=10.0)
+    monkeypatch.setattr(detached_job, "start", start)
+    monkeypatch.setattr(detached_job, "wait", wait)
+    monkeypatch.setattr(pc_run, "git", lambda *a: head[0])
     assert pc_run.main(["--job", "s05-games", "--fresh", "--", "unit"]) == 0
-    assert seen[0][1] == "s05-games" and seen[0][0][2:] == ["--fresh", "--", "unit"]
+    assert seen[0][1] == "s05-games" and seen[0][0][2:] == ["--expect-head", head[0], "--fresh", "--", "unit"]
     out = capsys.readouterr().out
     assert "verdict=PASS" in out and "row=unit rc=0" in out and "verdict=FAIL" not in out and "noise" not in out
-    running.append({"state": "running", "cmd": ["py", "pc_run.py", "--", "lint"]})   # the name is taken by other rows: their result is not ours
-    assert pc_run.main(["--job", "s05-games", "--", "unit"]) == 2 and len(seen) == 1
+    assert pc_run.main(["--job", "s05-games", "--fresh", "--", "unit"]) == 0 and len(seen) == 1   # asked again: the same job
+    assert pc_run.main(["--job", "s05-games", "--", "lint"]) == 2                                 # the name is taken by other rows: their result is not ours
+    head[0] = "b" * 40
+    assert pc_run.main(["--job", "s05-games", "--fresh", "--", "unit"]) == 2 and len(seen) == 1   # nor is the result of the commit before
+    assert "another commit" in capsys.readouterr().out
+
+
+def test_two_arms_of_one_comparison_never_share_a_folder(tmp_path):
+    """mc2-slot04 a97bcfa4, 12-22: four captures with a bookmark file by its full path ended in one folder and one log, all rc 0."""
+    ctx = pc_run.Ctx(tmp_path, tmp_path / "i", tmp_path / "o", 4)
+    mark = "E:/mc2-live/proofs/909-terrain-cliff-displacement/bookmarks/cliff_wall_day_close.json"
+    names = [pc_run.plan(f"capture:mc2_10:{mark}:MC2_TERRAIN_CLIFF_DISPLACE_AMP={n}", ctx).name for n in (12, 30, 60, 120)]
+    assert len(set(names)) == 4 and max(map(len, names)) == 80
+    assert pc_run.row_name("capture:mc2_01:x:MC2_X=0") == "capture_mc2_01_x_MC2_X_0"      # a short name stays as it was
+
+
+def test_a_list_with_two_rows_for_one_folder_is_refused(games, capsys):
+    assert games.run("screen:load@1", "screen:load_1") == pc_run.RC_UNSUPPORTED             # `@` and `_` become the same name
+    assert "same log and folder (screen_load_1)" in capsys.readouterr().out and games.events == []
+
+
+def test_names_that_do_not_exist_are_refused_before_the_build(games, monkeypatch, capsys):
+    monkeypatch.setattr(pc_run, "ensure_built", lambda *a, **k: pytest.fail("built"))
+    rows = ("perf:no-such-scene", "screen:no_such_screen", "mission-load:mc2_01,no_such_a", "determinism:no_such_b:audit", "saveload:no_such_c", "capture:no_such_d:x")
+    assert games.run(*rows, "perf:battle-day,mc2_01@p12", "mission-load:mc2_03", "saveload", "screen:mainmenu@60") == pc_run.RC_UNSUPPORTED
+    out = capsys.readouterr().out
+    assert "no timing scene no-such-scene" in out and "unknown screen id 'no_such_screen'" in out
+    assert all(f"no mission no_such_{x} in" in out for x in "abcd")
+    assert "row perf:battle-day" not in out and "row mission-load:mc2_03" not in out and "row saveload:" not in out.replace("row saveload:no_such_c", "") \
+        and "row screen:mainmenu" not in out
+
+
+def test_a_mission_of_the_install_or_of_a_mod_is_known(tmp_path):
+    ctx = pc_run.Ctx(pc_run.ROOT, tmp_path, tmp_path / "o", 4)
+    assert "no mission my_map" in pc_run.unknown_name("capture:my_map:x", ctx)
+    (tmp_path / "mods" / "m" / "data" / "missions").mkdir(parents=True)
+    (tmp_path / "mods" / "m" / "data" / "missions" / "my_map.fit").write_text("")
+    assert pc_run.unknown_name("capture:my_map:x", ctx) == ""
+
+
+def test_what_a_group_hands_to_its_games_is_the_harnesses_own(tmp_path):
+    """A name that mc2_env_pin does not know is called an ignored test setting in every run of a group, and --strict-env refuses the run."""
+    import mc2_env_pin
+    group = pc_run.CardGroup(pc_run.Ctx(tmp_path, tmp_path, tmp_path, 4), 1, True)
+    group.tag = "lane-x-1"
+    assert [k for k in group.env() if k not in mc2_env_pin.HARNESS_ONLY_NAMES] == []

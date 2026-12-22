@@ -150,7 +150,7 @@ def cached_configure(src, bdir, extra=()):
 
 
 UNIT_RUN_TIMEOUT_S = 900  # a hung doctest exit once held the MSVC pdb for 80 min
-TREE_LOCK_WAIT_S = 1800   # a cold mc2_tests build in the other holder (harnesses step) finishes well inside this
+TREE_LOCK_WAIT_S = 3000   # the other holder may be a lane's unit row beside its contracts row: 4 of 423 took over 1800 s, longest 2820 (12-20..22)
 
 
 _TOOLCHAIN_KEYS = re.compile(r"^(?:CMAKE_TOOLCHAIN_FILE|Z_VCPKG_ROOT_DIR|_VCPKG_INSTALLED_DIR):[A-Z]+=(.+)$", re.M)
