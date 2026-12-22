@@ -72,13 +72,15 @@ def tree_sample(pid: int) -> tuple[frozenset, float]:
 
 
 def lease_waiting(pid: int) -> bool:
-    """A process of `pid`'s tree has a ticket in the host game lease queue (host_lease.acquire drops it the moment the lease is granted)."""
+    """A process of `pid`'s tree has a ticket in the host game lease queue (host_lease.acquire drops it the moment the lease is granted), or holds the
+    lease and waits for the owner's game to end before it launches (host_lease._wait_owner_game: a .owner-wait-<pid> file beside the lease)."""
     base = Path(os.environ.get("MC2_HOST_LEASE_PATH") or (_LEASE_FILE if os.name == "nt" else Path.home() / ".cache/mc2/host_game_lease.json"))
+    queued = {int(p.suffix.rpartition("-")[2]) for p in base.parent.glob(base.stem + ".owner-wait-*") if p.suffix.rpartition("-")[2].isdigit()}
     try:
         tickets = json.loads(base.with_suffix(".queue.json").read_text(encoding="utf-8")).get("tickets") or []
-        queued = {t.get("pid") for t in tickets}
+        queued |= {t.get("pid") for t in tickets}
     except (OSError, ValueError, AttributeError, TypeError):   # no queue, or caught in the middle of its replace: this poll counts as working time
-        return False
+        pass
     return bool(queued) and any(p.pid in queued for p in _tree(pid))
 
 
