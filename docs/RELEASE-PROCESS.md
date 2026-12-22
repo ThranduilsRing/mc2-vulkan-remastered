@@ -64,7 +64,9 @@ release" — never listed as shipped until re-verified against the merged tree.
 0. Land the merge wave. Re-verify every release-note bullet against the
    actual merged tree (a drafted bullet is a claim, not evidence).
 1. Bump the CMake project VERSION before the cut. Commit everything, THEN build (RelWithDebInfo) — commit-first keeps
-   build_fingerprint.h attributable. Deploy to the release lane with
+   build_fingerprint.h attributable. Build without the shared compile cache, in a tree of its own:
+   `MC2_COMPILE_CACHE=0 MC2_NINJA_TREE=build64-release py -3 scripts/ninja_build.py mc2 mc2_asset_viewer mc2_mod_load`, and deploy
+   from it (`--build-dir build64-release`); the cut refuses any other mc2.exe. Deploy to the release lane with
    scripts/deploy_payload.py (it verifies exe+shaders lockstep and refuses
    dirty fingerprints under --require-clean).
 2. Smoke the deployed lane: py -3 scripts/run_smoke.py --tier tier1
