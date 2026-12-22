@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures as cf
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -118,9 +119,17 @@ def is_art_test(path):
 #   * a file under the test's own tool directory changed (tools/<x>/ for tests/<x>/; never the shared test directories);
 #   * the explicit row table (scripts/contracts-cache-inputs.txt) maps the module's stem to the changed path.
 # Shared fixtures and the runner itself select every test: a changed conftest.py selects every test below its directory and
-# RUNNER_PATHS (pytest config, these runners, the result cache) select all. The full suites still run nightly (--nightly).
+# RUNNER_PATHS (pytest config, these runners, the result cache) select all. Both full suites run on main every hour
+# (orchestration repo, tools/main_red_alarm.py full-board): that run covers what the two rules below leave out (owner 12-21 22:41).
+#   * ORCHESTRATION TESTS (scripts/test_ownership.json "orchestration_tests"): the live copy of the tool is in the orchestration repo, which runs
+#     these tests on its own board. Here they run for changed python (or a declared input), not for a data file they only name
+#     (Gates/gate_table.json alone selected 19 of them).
+#   * NOT_PYTHON_INPUTS: a changed file of these types that no test names does not force every test. The build, the unit tests and the game rows
+#     check it; 18 merge boards on 12-19..12-21 ran in full for such a file and none found a fault in it.
 RUNNER_PATHS = ("pytest.ini", "pyproject.toml", "setup.cfg", "scripts/run_tools_tests.py", "scripts/run_scripts_tests.py",
                 "scripts/module_test_cache.py")
+NOT_PYTHON_INPUTS = (".cpp", ".h", ".cs", ".pilot", ".pp")
+OWNERSHIP_REL = "scripts/test_ownership.json"
 _GENERIC_DIRS = {"", "tools", "tests", "scripts", "scripts/tests", "tools/tests", "tools/ops", "tests/unit"}
 # Literals naming a native row's inputs are not test dependencies: the unit / saveload / determinism rows own those files and
 # python tests name them as fixture strings (tests/unit/CMakeLists.txt in test_lane_merge ran 3 x 70 s modules for any doctest
@@ -281,8 +290,21 @@ def _tool_dirs(mod: str) -> list[str]:
     return [d for d in dirs if d not in _GENERIC_DIRS]
 
 
-def select_tests(mods, paths, index: "DepIndex | None" = None, declarations=None):
-    """-> (the modules of `mods` the diff reaches, in input order; {changed path: a module that covers it})."""
+def orchestration_tests() -> list[str]:
+    with open(os.path.join(ROOT, OWNERSHIP_REL), encoding="utf-8") as f:
+        return json.load(f).get("orchestration_tests", [])
+
+
+def orchestration_problems(listed) -> list[str]:
+    """Why this list of orchestration tests must be refused: a line for a test that is gone (deleted, renamed) or listed twice."""
+    return [f"stale orchestration_tests line: {m} (no such test; delete the line)" for m in listed
+            if not (re.search(r"(^|/)(test_[^/]*|[^/]*_test)\.py$", m) and os.path.isfile(os.path.join(ROOT, m)))] \
+        + [f"duplicate orchestration_tests line: {m}" for m in sorted({m for m in listed if listed.count(m) > 1})]
+
+
+def select_tests(mods, paths, index: "DepIndex | None" = None, declarations=None, orchestration=None):
+    """-> (the modules of `mods` the diff reaches, in input order; {changed path: a module that covers it}).
+    `orchestration` = the tests that python changes and declared inputs select, data files do not (default: the repo's list)."""
     import contracts_cache as cc
     paths = [p.replace("\\", "/") for p in paths if p]
     if not paths or not mods:
@@ -291,6 +313,7 @@ def select_tests(mods, paths, index: "DepIndex | None" = None, declarations=None
         return list(mods), {p: "runner" for p in paths}
     index = index or DepIndex(ROOT)
     declarations = cc.load_decls(ROOT) if declarations is None else declarations
+    orchestration = frozenset(orchestration_tests() if orchestration is None else orchestration)
     conftest_dirs = [p.rsplit("/", 1)[0] if "/" in p else "" for p in paths if p.rsplit("/", 1)[-1] == "conftest.py"]
     changed = set(paths)
     selected, covered = [], {}
@@ -301,6 +324,8 @@ def select_tests(mods, paths, index: "DepIndex | None" = None, declarations=None
             hits = [p for p in paths if p.rsplit("/", 1)[-1] == "conftest.py"]
         else:
             files, dirs = index.closure(mod)
+            if mod in orchestration:
+                files, dirs = {f for f in files if f.endswith(".py")}, ()
             hits = [p for p in paths if p in files or any(p.startswith(d + "/") for d in dirs)]
             hits += [p for p in paths if p.startswith(tuple(d + "/" for d in _tool_dirs(mod)))]
             stem = mod.rsplit("/", 1)[-1].removeprefix("test_").removesuffix("_test.py").removesuffix(".py")
@@ -314,8 +339,8 @@ def select_tests(mods, paths, index: "DepIndex | None" = None, declarations=None
 
 
 def scoped_modules(mods, paths, index: "DepIndex | None" = None):
-    """The modules of `mods` the diff `paths` reaches (select_tests). An unmapped changed path returns every module (no nightly); a path
-    mapped to the other aggregate's tests is still mapped."""
+    """The modules of `mods` the diff `paths` reaches (select_tests). An unmapped changed path returns every module, unless its type is in
+    NOT_PYTHON_INPUTS; a path mapped to the other aggregate's tests, or named only by orchestration tests, is still mapped."""
     paths = [p.replace("\\", "/") for p in paths if p]
     row_inputs = ("tests/unit/", "tests/saveload/baselines/", "tests/smoke/sim_determinism/")
     selected, _ = select_tests(mods, paths, index)
@@ -328,10 +353,19 @@ def scoped_modules(mods, paths, index: "DepIndex | None" = None):
     if rest:
         everyone = sorted(set(discover("all")) | {"scripts/tests/" + n for n in os.listdir(os.path.join(ROOT, "scripts/tests"))
                                                   if n.startswith("test_") and n.endswith(".py")})
-        _, covered = select_tests(everyone, rest, index)
+        index = index or DepIndex(ROOT)
+        run_here = select_tests(everyone, rest, index)[1]
+        covered = select_tests(everyone, rest, index, orchestration=())[1]
+        named_there = [p for p in rest if p in covered and p not in run_here]
+        if named_there:
+            print("ORCHESTRATION TESTS ONLY (no other test names these; the hourly full board on main runs those tests): " + ", ".join(named_there))
         unmapped = [p for p in rest if p not in covered]
+        left = [p for p in unmapped if p.lower().endswith(NOT_PYTHON_INPUTS)]
+        if left:
+            print("NO PYTHON TEST (left to the build, the unit tests, the game rows and the hourly full board on main): " + ", ".join(left))
+        unmapped = [p for p in unmapped if p not in left]
         if unmapped:
-            # The nightly gate is retired (owner 12-17 21:03): nothing else would ever check an unmapped file, so it forces the full set.
+            # The nightly gate is retired (owner 12-17 21:03) and an hour is long for a tooling fault: such a file forces the full set.
             print("UNMAPPED -> FULL (no nightly; these files forced every module): " + ", ".join(unmapped))
             return list(mods)
     return selected
@@ -586,6 +620,10 @@ def main() -> int:
         global TIMEOUT_S
         TIMEOUT_S = args.timeout_s
 
+    stale = orchestration_problems(orchestration_tests())
+    if stale:
+        print("\n".join(f"FAIL: ownership: {OWNERSHIP_REL}: {x}" for x in stale))
+        return 1
     mods = discover(args.suite)
     if args.base:
         paths = console_child.run_console(subprocess.check_output, ["git", "diff", "--name-only", "-z", args.base, "HEAD"], cwd=ROOT, text=True).split("\0")
@@ -594,7 +632,7 @@ def main() -> int:
         print("\n".join(mods))
         return 0
     if not mods:
-        print("tools_tests: no modules mapped to the diff; full suite nightly")
+        print("tools_tests: no modules mapped to the diff; the full suite runs hourly on main")
         return 0 if args.base else 1
 
     led_fail = {node: reason for node, reason in load_ledger().items()

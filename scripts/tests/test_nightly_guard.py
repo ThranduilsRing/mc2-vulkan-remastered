@@ -92,8 +92,9 @@ def test_scripts_runner_keeps_the_full_selection_on_unmapped(monkeypatch, capsys
     monkeypatch.setattr(rst, "discover", lambda: mods)
     monkeypatch.setattr(rst, "load_ownership", lambda: {})
     monkeypatch.setattr(rst, "ownership_problems", lambda m, o: [])
-    # full selection = every module; the diff-scoped owner selection would be empty
-    monkeypatch.setattr(rst, "select_modules", lambda m, o, requested=None, active_owners=None: list(m) if active_owners is None else [])
+    # full selection = every module (active owners = the board's own rows); the diff-scoped owner selection would be empty
+    monkeypatch.setattr(rst, "board_window_rows", lambda: {"window_row"})
+    monkeypatch.setattr(rst, "select_modules", lambda m, o, requested=None, active_owners=None: list(m) if active_owners == {"window_row"} else [])
     monkeypatch.setattr(rst.console_child, "run_console", lambda *a, **k: "new_subsystem/input.xyz\0")
     monkeypatch.setattr(rtt, "scoped_modules", lambda m, p, index=None: list(m))   # what an unmapped file returns
     monkeypatch.setattr(sys, "argv", ["run_scripts_tests.py", "--base", "base", "--list"])
