@@ -106,9 +106,9 @@ TEST_CASE("economy rules: a pre-stockpile save moves its inventory vehicles to t
     CHECK_FALSE(migrateVehicleToStockpile(false, true, false, true));    // bought vehicles are legitimate inventory
 }
 
-TEST_CASE("economy rules: ticking a vehicle salvage row never changes the balance") {
-    CHECK(salvageRowBalanceDelta(true, true, 500) == 0);
-    CHECK(salvageRowBalanceDelta(true, false, 500) == 0);
+TEST_CASE("economy rules: ticking a vehicle salvage row debits and refunds its price") {
+    CHECK(salvageRowBalanceDelta(true, true, 500) == -500);
+    CHECK(salvageRowBalanceDelta(true, false, 500) == 500);
     CHECK(salvageRowBalanceDelta(false, true, 500) == -500);   // a mech row debits when ticked on
     CHECK(salvageRowBalanceDelta(false, false, 500) == 500);   // and refunds when ticked off
 }
