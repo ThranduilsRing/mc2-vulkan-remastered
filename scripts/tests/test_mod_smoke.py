@@ -166,6 +166,7 @@ def test_asset_load_raw_ordinal_zero_byte_skip(tmp_path):
     pak.write_bytes(struct.pack('<6I', 0xFEEDFACE, start, nul | start, start, start, start + len(good)) + good + good)
     report = ms.asset_precheck(exe, tmp_path)
     assert not report['failures'], report
+    assert report['loaded'] == 2, report  # packets 2 and 3; without the skip the 0-byte packet 1 loads a third time
 
 
 def test_warning_budget_baselines_and_growth():
