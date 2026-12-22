@@ -1378,20 +1378,8 @@ def _wait_owner_game(label: str, log: Callable[[str], None] = _log_default) -> N
             beat[0] = time.monotonic()
             heartbeat()
         return seen[0]
-    if not busy():
-        return
-    # Beside the lease, for row_watchdog.lease_waiting: this wait stops the row's clock as the queue does, or the row's limit kills it here as a
-    # TIMEOUT of the tip before the environment red below is said (tip review of 9a855ad7). A file left by a kill names a dead pid: never a row's.
-    mark = lease_path().with_suffix(f".owner-wait-{os.getpid()}")
-    try:
-        mark.write_text(label, encoding="utf-8")
-        if not bounded_wait.wait_until(busy, "host game lease", timeout_s, poll_s=POLL_S, report_s=REPORT_EVERY_S, log=log):
-            raise HostLeaseBusy(f"gave up after {timeout_s:.0f} s: host game lease: {seen[0]}; {label} not launched")
-    finally:
-        mark.unlink(missing_ok=True)
-        for old in mark.parent.glob(mark.stem + ".owner-wait-*"):
-            if old.suffix.rpartition("-")[2].isdigit() and not child_registry.pid_alive(int(old.suffix.rpartition("-")[2])):
-                old.unlink(missing_ok=True)
+    if not bounded_wait.wait_until(busy, "host game lease", timeout_s, poll_s=POLL_S, report_s=REPORT_EVERY_S, log=log):
+        raise HostLeaseBusy(f"gave up after {timeout_s:.0f} s: host game lease: {seen[0]}; {label} not launched")
 
 
 def heartbeat(clock: Callable[[], float] = time.time) -> int:

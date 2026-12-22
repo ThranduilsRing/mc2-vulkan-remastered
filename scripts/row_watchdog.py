@@ -37,7 +37,8 @@ HEARTBEAT_RE = re.compile(r"^\s*(lane_merge: pid=\d+ running secs=|\[row_watchdo
 LEASE_PAUSE_MAX_S = 30 * 60.0   # backstop: each lease wait already gives up after its own bound (600 s) and fails naming the holder
 STAGE_LINE = re.compile(r"^\[merge_gate\] ([\w.-]+)$")   # merge_gate prints it when a stage starts running (a reused stage prints more)
 _LEASE_FILE = "A:/Games/mc2-opengl/.host_game_lease.json"   # drive-path: ok smoke_lib/host_lease.py LEASE_PATH (the orch copy of this file has no smoke_lib/host_lease)
-_TOKEN_DIR = "A:/Games/mc2-ops/build_tokens"   # drive-path: ok build_tokens.token_dir()
+WAIT_MARK_STALE_S = 120.0   # = smoke_lib/bounded_wait.MARK_STALE_S: a waiting process rewrites its file every few seconds
+_TOKEN_DIR = "A:/Games/mc2-ops/build_tokens"  # drive-path: ok build_tokens.token_dir()
 
 
 def silent_limit(override: float | None = None) -> float:
@@ -72,10 +73,16 @@ def tree_sample(pid: int) -> tuple[frozenset, float]:
 
 
 def lease_waiting(pid: int) -> bool:
-    """A process of `pid`'s tree has a ticket in the host game lease queue (host_lease.acquire drops it the moment the lease is granted), or holds the
-    lease and waits for the owner's game to end before it launches (host_lease._wait_owner_game: a .owner-wait-<pid> file beside the lease)."""
+    """A process of `pid`'s tree has a ticket in the host game lease queue (host_lease.acquire drops it the moment the lease is granted), or is in a
+    bounded wait for the owner's game, a lease or a busy folder (smoke_lib/bounded_wait: a .row-wait-<pid>-<thread> file beside the lease)."""
     base = Path(os.environ.get("MC2_HOST_LEASE_PATH") or (_LEASE_FILE if os.name == "nt" else Path.home() / ".cache/mc2/host_game_lease.json"))
-    queued = {int(p.suffix.rpartition("-")[2]) for p in base.parent.glob(base.stem + ".owner-wait-*") if p.suffix.rpartition("-")[2].isdigit()}
+    queued = set()
+    for mark in base.parent.glob(base.stem + ".row-wait-*-*"):
+        try:
+            if time.time() - mark.stat().st_mtime <= WAIT_MARK_STALE_S:
+                queued.add(int(mark.suffix.split("-")[2]))
+        except (OSError, ValueError):   # the wait ended in this moment
+            continue
     try:
         tickets = json.loads(base.with_suffix(".queue.json").read_text(encoding="utf-8")).get("tickets") or []
         queued |= {t.get("pid") for t in tickets}
