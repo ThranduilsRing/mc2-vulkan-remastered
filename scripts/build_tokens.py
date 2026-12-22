@@ -212,9 +212,23 @@ def _new_ticket(directory, record):
     return path, ticket
 
 
+def is_merge_build() -> bool:
+    """A build of a merge window, or of the check of main while no window runs: merges wait for that check (12-22: its tests stood 1202 s in the line
+    behind lanes with the merge's 12 places free, and main stayed without a verdict)."""
+    if os.environ.get("MC2_BOX_MERGE") == "1":
+        return True
+    if not os.environ.get("MC2_MERGE_PRIORITY"):
+        return False
+    try:
+        from smoke_lib import lane_pin
+    except ImportError:
+        from scripts.smoke_lib import lane_pin
+    return lane_pin.for_merge()
+
+
 def _base_record(**extra):
     rec = {"pid": os.getpid(), "worktree": str(Path(__file__).resolve().parent.parent), "created": time.time(),
-           "warm": os.environ.get('_MC2_WARM_BUILD') == '1', "merge": os.environ.get("MC2_BOX_MERGE") == "1"}
+           "warm": os.environ.get('_MC2_WARM_BUILD') == '1', "merge": is_merge_build()}
     rec.update(extra)
     return rec
 
@@ -320,7 +334,7 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
     backfill_age_s = BACKFILL_AGE_S if backfill_age_s is None else backfill_age_s
     os.makedirs(directory, exist_ok=True)
     reserve = merge_reserve(total)
-    is_merge = os.environ.get("MC2_BOX_MERGE") == "1"
+    is_merge = is_merge_build()
     lane_cap = total if is_merge else total - reserve
     ceiling = min(lane_cap, OWNER_TOKENS) if owner else lane_cap
     want = max(1, min(want, ceiling))

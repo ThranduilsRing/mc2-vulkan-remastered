@@ -501,6 +501,11 @@ def _records():
 def _remove_records(records):
     """Keep a legacy-visible owner until the last slot releases."""
     removed = {p for p, r in records if _read(p) == r}
+    if any(r.get("merge") for p, r in records if r and p in removed):
+        try:
+            _write_record(follow_path(), _stamp("at"))   # the merge's next game is near: see FOLLOW_S
+        except OSError:
+            pass                                         # a full disk must not keep the card
     survivors = [(p, r) for p, r in _records() if p not in removed and _holder_alive(r)]
     global_path = lease_path()
     global_rec = _read(global_path)
@@ -1389,6 +1394,9 @@ AGE_MIN_S = float(os.environ.get("MC2_HOST_LEASE_AGE_MIN_S") or 300)      # ... 
 TURN_STALE_S = 15.0      # a turn whose owner has not looked for this long (a frozen process) holds nobody up
 WAITER_STALE_S = 60.0    # neither does any other ticket after this long; its owner writes itself back at its old place when it looks again
 KEEP_PLACE_S = 60.0      # a launch that gave up and asks again within this time keeps the time of its first request
+# While a merge window lives, the card stays free for its next game this long after its last one. 12-22 (launch-history.jsonl, one night): merge games
+# waited 770 s for lane games, 442 s of them for games that had started 0 to 99 s after the merge's last game and a second before its next.
+FOLLOW_S = float(os.environ.get("MC2_HOST_LEASE_FOLLOW_S") or 100)
 DAMAGED_S = 60.0         # a card record nobody can parse is a leftover of a crash of the PC once it is this old (every writer replaces the whole file)
 
 
@@ -1407,6 +1415,22 @@ def queue_path() -> Path:
 
 def turn_path() -> Path:
     return lease_path().with_suffix(".turn.json")
+
+
+def follow_path() -> Path:
+    return lease_path().with_suffix(".follow.json")
+
+
+def _kept_for_merge(ticket: dict, now: float) -> bool:
+    """The next game of a live merge window is near, and this lane can still wait: past AGE_SHARE of its own limit it goes on, so that no lane fails by it."""
+    waited = _age(ticket, "queued", 0.0, now)
+    if waited >= min(AGE_LIMIT_S, AGE_SHARE * _number(ticket.get("limit_s"), 0.0)) or _age(_read(follow_path()) or {}, "at", now=now) >= FOLLOW_S:
+        return False
+    try:
+        from . import lane_pin
+    except ImportError:
+        import lane_pin                    # type: ignore
+    return lane_pin.window_live()
 
 
 def _tickets() -> List[dict]:
@@ -1651,6 +1675,7 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
                 turn = order and not window and _has_turn(ticket, queue, now)
                 if turn and exclusive and (unleased_lane_engines([r for _, r in _records() if _holder_alive(r)]) or scan()):
                     turn = False                                 # it could not start: then its turn would only stop the merge
+                kept = order and not merge and not turn and _kept_for_merge(ticket, now)
                 ticket["priority"] = TURN if turn else priority
                 queue.sort(key=(lambda t: _rank(t, now)) if order else (lambda t: _number(t.get("priority"), 1.0)))   # stable: FIFO within a class
                 head = queue[0] is ticket
@@ -1707,7 +1732,7 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
                 unleased = unleased_lane_engines([r for _, r in live]) if (exclusive or guard) and head and not live and not reservation else []
                 if guard and head and not live and not reservation:
                     unleased = _in_the_way(unleased, merge, exclusive, later)
-                eligible = head and not reservation and not unleased and not (foreign and (not pc_adapter or exclusive)) and not legacy and not window and (not live if exclusive else
+                eligible = head and not reservation and not unleased and not (foreign and (not pc_adapter or exclusive)) and not legacy and not window and not kept and (not live if exclusive else
                             bool(free) and not any(r.get("exclusive") for _, r in live))
                 if eligible:
                     allocated = []
@@ -1738,7 +1763,7 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
                     ticket["why"] = blocker = ("timing reservation of " + str(reservation.get("label")) if reservation else
                                                "a lane game without a lease" if unleased else
                                                "a game nobody here started (the owner's)" if foreign else
-                                               _who(live[0][1]) if live else "the gate's capture stage" if window else
+                                               _who(live[0][1]) if live else "the gate's capture stage" if window else "the merge's next game" if kept else
                                                "in line: " + _who(queue[0]) if not head else "the lease files of an older checkout" if legacy else "no free card")
                 _write_record(path, {"tickets": queue})
                 if eligible:
@@ -1758,7 +1783,7 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
                 why = (f"an XTX timing reservation is pending ({reservation.get('label')} pid {reservation.get('pid')}); new leases wait" if reservation
                        else "a lane engine runs with no lease record: " + ", ".join(f"{img} pid {pid}" for pid, img in unleased) if unleased
                        else "a game this process did not start is running: " + ", ".join(f"{img} pid {pid}" for pid, img in foreign)
-                       if foreign else "the host game lease is held by " + _describe(holder))
+                       if foreign else "a merge window runs and its next game is near" if kept and not live else "the host game lease is held by " + _describe(holder))
             if not joined:
                 joined = True
                 _publish()

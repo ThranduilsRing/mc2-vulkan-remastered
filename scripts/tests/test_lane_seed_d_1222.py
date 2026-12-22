@@ -21,8 +21,9 @@ import pc_run  # noqa: E402
 import seed_parity as sp  # noqa: E402
 import seed_restamp  # noqa: E402
 from smoke_lib import host_os, paths  # noqa: E402
-from test_drive_a_1222 import PARITY, PAYLOAD, hidden_change, sha, tree  # noqa: E402
+from test_drive_a_1222 import PARITY, PAYLOAD as V04_PAYLOAD, hidden_change, sha, tree  # noqa: E402
 
+PAYLOAD = {**V04_PAYLOAD, "mods/core_unlocks/mod.json": b"mod"}     # the real manifest names 993 files under mods/
 nt_only = pytest.mark.skipif(os.name != "nt", reason="hardlinks and ChangeTime as on the lanes' drives")
 GB = 2**30
 

@@ -553,6 +553,29 @@ def test_merge_reserve_caps_lane_builds_and_a_merge_starts_at_once(tmp_path, mon
         assert len(wide_lane) == 6                                # a lane's -j is clamped to the lane share
 
 
+def test_the_check_of_main_builds_in_the_merges_places_while_no_window_runs(tmp_path, monkeypatch):
+    """12-22 600861339: the check's unit tests stood 1202 s behind lanes that held their whole share; the merge's 12 places were free all the time."""
+    from smoke_lib import lane_pin
+    pool = tmp_path / "BUILD_POOL"
+    pool.write_text("12 2 6\n")
+    monkeypatch.setenv("MC2_BUILD_POOL_FILE", str(pool))
+    for k in ("MC2_BOX_MERGE", "MC2_MERGE_PRIORITY", "_MC2_WARM_BUILD"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(lane_pin, "window_live", lambda: window[0])
+    window, d = [False], str(tmp_path / "tok")
+    with build_tokens.acquire(6, total=12, directory=d, timeout_s=0, full_wait_s=0) as lanes:
+        assert len(lanes) == 6
+        monkeypatch.setenv("MC2_MERGE_PRIORITY", lane_pin.CHECK)
+        with build_tokens.acquire(6, total=12, directory=d, timeout_s=0.05, poll_s=0.01) as check:
+            assert len(check) == 6 and build_tokens.status(d, total=12)["holders"][-1]["merge"]
+        window[0] = True                                          # beside a window the check is a lane again: the places are the window's
+        with build_tokens.acquire(6, total=12, directory=d, timeout_s=0.05, poll_s=0.01) as check:
+            assert len(check) == 0
+        monkeypatch.setenv("MC2_MERGE_PRIORITY", "1")              # what a push to main and the deploy after a merge carry
+        with build_tokens.acquire(6, total=12, directory=d, timeout_s=0.05, poll_s=0.01) as push:
+            assert len(push) == 6
+
+
 def test_merge_reserve_absent_keeps_the_old_pool(tmp_path, monkeypatch):
     pool = tmp_path / "BUILD_POOL"
     pool.write_text("28 8\n")

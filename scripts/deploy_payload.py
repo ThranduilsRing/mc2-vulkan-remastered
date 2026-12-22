@@ -4162,9 +4162,11 @@ def main():
             f"exe {preset['exe_name']}, build {preset['build_subdir']}")
 
     target = os.path.abspath(target_dir)
+    lane = False
     if not is_v04_game_publish(target, exe_name):
         from smoke_lib import lane_pin
-        lane_pin.lowest_disk()
+        lane = lane_pin.lowest_disk()
+    whole = args.full_verify or not (Path(target) / REUSE_NAME).is_file()   # this deploy reads the whole install: lanes do that one at a time
     if args.verify_only:
         sys.exit(verify_only(target, args.strict))
 
@@ -4264,7 +4266,8 @@ def main():
         elif args.shaders_only:
             deploy_shaders_only(src_root, build_dir, target, exe_name)
         else:
-            run_deploy(args, src_root, build_dir, target, exe_name, pdb_name)
+            with _deploy_lease_module().one_reader(target, "deploy_payload", log=log) if lane and whole else contextlib.nullcontext():
+                run_deploy(args, src_root, build_dir, target, exe_name, pdb_name)
         import seed_parity  # a v0.4 publish moves the parity reference: refresh the lane seed and its snapshot, or print the command
         with deploy_phase("lane seed refresh", 900) if is_v04_game_publish(target, exe_name) else contextlib.nullcontext():
             seed_parity.after_v04_deploy(target)

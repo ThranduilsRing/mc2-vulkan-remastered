@@ -69,6 +69,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import contextlib
 import csv
 import hashlib
 import importlib.util
@@ -460,6 +461,9 @@ def copy_seed(src: Path, dst: Path) -> int:
     links, copies, _, _ = seed_plan(src, guard, seed, use_cache=False)
     last = ('.deployed_manifest.csv', seed_parity.SNAPSHOT_NAME)
     sizes = {r: n for r, n in links + copies if seed_member(r, guard, seed) and r not in last}
+    known = {r.casefold() for r in sizes}
+    # The plan leaves mods/ out. The manifest names 993 files there, and every install that is made from the seed checks them.
+    sizes.update({row['relpath']: (src / row['relpath']).stat().st_size for key, row in seed.items() if key not in known and not key.endswith('.pdb')})
     known = {r.casefold() for r in sizes}
     sizes.update({r: (src / r).stat().st_size for r in snapshot if r.casefold() not in known})
     want = {r.casefold(): sha for r, sha in snapshot.items()} | {r: row['sha256'] for r, row in seed.items()}
@@ -946,7 +950,7 @@ def main(argv=None) -> int:
                     help="prove the tool works; temp dirs only")
     args = ap.parse_args(argv)
     from smoke_lib import lane_pin
-    lane_pin.lowest_disk()
+    lane = lane_pin.lowest_disk()
 
     if args.selftest:
         return selftest()
@@ -962,7 +966,9 @@ def main(argv=None) -> int:
         check_not_system_drive(target, source)
         if target.name != '_lean-seed' or target.resolve() == source:
             fail(f"--copy-seed writes only a second folder named _lean-seed, not {target}", 2)
-        return copy_seed(source, target)
+        from smoke_lib import deploy_lease
+        with deploy_lease.one_reader(str(target), "make-isolated-deploy --copy-seed") if lane else contextlib.nullcontext():
+            return copy_seed(source, target)
     if args.lane and args.dst:
         fail("--lane and --to are two ways to say the same thing; pass one.\n"
              f"  --lane {args.lane}  would mean  --to {resolve_lane(args.lane)}",
