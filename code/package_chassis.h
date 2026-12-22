@@ -223,6 +223,14 @@ inline float massUsed(const std::vector<Placed>& items) {
 // Builds the registry once per process from the mounted mods; firstFreeTypeNum is the
 // Object2.pak packet count. Safe to call repeatedly (first call wins).
 void packageChassisEnsureRegistry(long firstFreeTypeNum, long limitExclusive);
+// A speculative save catalog may replace the registry. Restore both the entries and
+// their generation on refusal, so the next mounted generation still rebuilds it.
+struct PackageChassisRegistrySnapshot {
+    std::vector<mc2pkg::PackageChassis> chassis;
+    uint64_t generation;
+};
+PackageChassisRegistrySnapshot packageChassisSnapshotRegistry();
+void packageChassisRestoreRegistry(PackageChassisRegistrySnapshot snapshot);
 const std::vector<mc2pkg::PackageChassis>& packageChassisAll();
 const mc2pkg::PackageChassis* packageChassisByTypeNum(long objTypeNum);
 const mc2pkg::PackageChassis* packageChassisByStem(std::string_view stem);

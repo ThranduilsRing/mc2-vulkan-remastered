@@ -5,6 +5,15 @@
 #include "test_repo_root.h"
 #include <fstream>
 #include <sstream>
+#include "logistics_save_version.h"
+#include "package_chassis.h"
+#include <expected>
+#include <filesystem>
+#include <format>
+#include <map>
+#include <memory>
+#include <ranges>
+#include <utility>
 
 namespace ir = mc2::inventory_restore;
 
@@ -158,3 +167,398 @@ TEST_CASE("inventory_restore/a save asks the catalog for each chassis it names o
     CHECK(stems[0] == "madcatmkiii");
     CHECK(stems[1] == "atlas");
 }
+
+// Only engine services are doubled here. The generated includes are verbatim
+// production code, including the VariantCount reader and every refusal branch.
+// To run RED, retain this test and CMakeLists and restore the production files
+// from origin/main; the optional new helper slices are empty on that revision.
+namespace refused_campaign {
+constexpr long NO_ERR = 0, INVALID_FILE_NAME = -1, BAD_WRITE_ERR = -2;
+std::vector<std::string> messages;
+template<class... Args>
+void log(std::format_string<Args...> fmt, Args&&... args) {
+    messages.push_back(std::format(fmt, std::forward<Args>(args)...));
+}
+#define MC2_LOG(domain, level, ...) log(__VA_ARGS__)
+
+struct FitIniFile {
+    std::map<std::string, std::map<std::string, std::string>> blocks;
+    std::string current;
+    int writes = 0;
+    bool closeFailed = false, missionFails = false;
+    long seekBlock(const char* name) {
+        current = name;
+        return blocks.contains(current) ? NO_ERR : INVALID_FILE_NAME;
+    }
+    long readIdLong(const char* key, long& out) {
+        const auto block = blocks.find(current);
+        if (block == blocks.end()) return INVALID_FILE_NAME;
+        const auto value = block->second.find(key);
+        if (value == block->second.end()) return INVALID_FILE_NAME;
+        out = std::stol(value->second);
+        return NO_ERR;
+    }
+    long create(const char*) { return NO_ERR; }
+    void writeBlock(const char*) { ++writes; }
+    void close() {}
+    bool writeFailed() const { return closeFailed; }
+};
+namespace objective_text {
+std::optional<std::string> readPlain(FitIniFile& file, const char* key) {
+    const auto block = file.blocks.find(file.current);
+    if (block == file.blocks.end()) return std::nullopt;
+    const auto value = block->second.find(key);
+    return value == block->second.end() ? std::nullopt : std::optional(value->second);
+}
+}
+namespace mc2purchase {
+bool sameStem(std::string_view a, std::string_view b) { return ir::sameChassis(a, b); }
+}
+namespace mc2 {
+namespace logistics_save = ::mc2::logistics_save;
+namespace inventory_restore = ::mc2::inventory_restore;
+namespace rules_switch {
+struct State { std::string pendingSave; };
+State& state() { static State value; return value; }
+}
+namespace fmt { const char* safe(const char* text) { return text; } }
+}
+
+// The real registry snapshot/restore bodies run against these registry globals.
+// This local API shape also lets the harness compile against pre-fix headers.
+struct PackageChassisRegistrySnapshot {
+    std::vector<mc2pkg::PackageChassis> chassis;
+    uint64_t generation;
+};
+std::vector<mc2pkg::PackageChassis> g_chassis;
+uint64_t g_generation = 0;
+#include "refused_registry.inc"
+
+struct MasterComponent {
+    static inline int* masterList = nullptr;
+    static inline int freed = 0, saveWeapons = 99;
+    static void freeMasterList() { masterList = nullptr; ++freed; }
+};
+struct Chassis {
+    const mc2pkg::PackageChassis* getPackage() const { return nullptr; }
+};
+struct Variant {
+    std::string fileName;
+    bool designer = true;
+    Chassis chassis;
+    const char* getFileName() const { return fileName.c_str(); }
+    bool isDesignerMech() const { return designer; }
+    const Chassis* getChassis() const { return &chassis; }
+    long save(FitIniFile& file, int) { file.writeBlock("Variant"); return NO_ERR; }
+};
+using VARIANT_LIST = std::vector<std::unique_ptr<Variant>>;
+struct LayoutNote {};
+struct Campaign {
+    std::vector<int> roster{1, 2, 3}, inventory{11, 12, 13}, pilots{21, 22};
+    long cbills = 12345;
+    std::string mission = "mc2_07";
+    bool operator==(const Campaign&) const = default;
+};
+struct LogisticsMissionInfo {
+    std::expected<void, long> load(FitIniFile& file) {
+        if (file.missionFails) return std::unexpected(INVALID_FILE_NAME);
+        return {};
+    }
+};
+
+struct LogisticsData {
+    static inline LogisticsData* instance = nullptr;
+    static inline int probes = 0;
+    Campaign campaign;
+    std::vector<int> pilots{21, 22}, inventory{11, 12, 13}, hiredPilots;
+    VARIANT_LIST variants;
+    std::vector<std::string> savedChassisWanted{"oldchassis"};
+    std::unique_ptr<LogisticsMissionInfo> missionInfo = std::make_unique<LogisticsMissionInfo>();
+    bool m_phaseBComplete = true, pendingCatalog = false;
+    int rebuilds = 0, commits = 0, currentRules = 1, writtenRules = 0;
+    LogisticsData() { instance = this; addVariant("stock"); }
+    // As in production, destruction does not assign instance. RestoreInstance
+    // must restore the live object explicitly before the probe is destroyed.
+    void addVariant(std::string stem, bool designer = true) {
+        variants.push_back(std::make_unique<Variant>(Variant{std::move(stem), designer, {}}));
+    }
+    void initComponents() {
+        ++probes;
+        if (!MasterComponent::masterList) MasterComponent::masterList = &MasterComponent::saveWeapons;
+    }
+    void initVariants() {
+        variants.clear();
+        addVariant("stock");
+        // Stock campaign, Purchase All off, MC2_ACTIVE_MOD empty: only saved
+        // names admit compat-kit chassis. No pack supplies nosuchmech.
+        if (std::ranges::find(savedChassisWanted, "kitmech") != savedChassisWanted.end())
+            addVariant("kitmech");
+        g_chassis.clear();
+        mc2pkg::PackageChassis package;
+        package.chassisId = "save:kitmech";
+        package.layoutRev = 9;
+        g_chassis.push_back(package);
+        g_generation = 20;
+    }
+    void ensureMechBayDataLoaded(const char*) {
+        if (pendingCatalog) { initVariants(); pendingCatalog = false; m_phaseBComplete = true; }
+    }
+    void reloadForModLayers() {
+        ++rebuilds;
+        campaign.roster.clear(); campaign.inventory.clear(); campaign.pilots.clear();
+        campaign.cbills = 0; campaign.mission = "mc2_01";
+        inventory.clear(); pilots.clear();
+        initVariants();
+    }
+    std::expected<void, long> validateCampaignSave(FitIniFile&) { return {}; }
+    std::expected<void, long> readSavedVariant(FitIniFile& file, VARIANT_LIST& out, std::vector<LayoutNote>&) {
+        CHECK(instance == this);
+        auto chassis = objective_text::readPlain(file, "Chassis");
+        if (!chassis) chassis = objective_text::readPlain(file, "LayoutChassis");
+        if (!chassis || !objective_text::readPlain(file, "VariantName")) return std::unexpected(INVALID_FILE_NAME);
+        if (std::ranges::none_of(variants, [&](const auto& v) { return ir::sameChassis(v->fileName, *chassis); }))
+            return std::unexpected(INVALID_FILE_NAME);
+        long part = 0, cell = 0;
+        file.readIdLong("Component", part);
+        file.readIdLong("Cell", cell);
+        if (part == 9999 || cell < 0) return std::unexpected(INVALID_FILE_NAME);
+        out.push_back(std::make_unique<Variant>(Variant{*chassis, false, {}}));
+        return {};
+    }
+    std::expected<void, long> readSavedVariants(FitIniFile&, VARIANT_LIST&, std::vector<LayoutNote>&);
+    std::expected<void, long> preflightModCampaignSave(FitIniFile&);
+    std::expected<void, long> load(FitIniFile&);
+    void setRules(int value) { currentRules = value; }
+    long save(FitIniFile& file) {
+#include "refused_save.inc"
+        writtenRules = currentRules;
+        file.writeBlock("Version");
+        return NO_ERR;
+    }
+};
+#include "refused_names.inc"
+#include "refused_reader.inc"
+#include "refused_preflight.inc"
+std::expected<void, long> LogisticsData::load(FitIniFile& file) {
+#include "refused_load.inc"
+    ++commits;
+    return {};
+}
+
+struct Fixture {
+    LogisticsData live;
+    Fixture() {
+        LogisticsData::probes = 0;
+        MasterComponent::masterList = nullptr;
+        MasterComponent::freed = 0;
+        messages.clear();
+        mc2::rules_switch::state() = {};
+        mc2pkg::PackageChassis package;
+        package.chassisId = "running:mech";
+        package.layoutRev = 7;
+        g_chassis = {package};
+        g_generation = 10;
+    }
+    ~Fixture() { LogisticsData::instance = nullptr; MasterComponent::masterList = nullptr; }
+};
+FitIniFile saved(std::string chassis, bool custom = true) {
+    FitIniFile file;
+    file.blocks["General"] = {{"InventoryCount", "1"}, {"VariantCount", custom ? "1" : "0"}};
+    file.blocks["Inventory0"] = {{"Chassis", chassis}};
+    if (custom) file.blocks["Variant0"] = {{"Chassis", chassis}, {"VariantName", "Custom"}};
+    return file;
+}
+
+TEST_CASE("refused campaign: missing chassis variant preserves every campaign field") {
+    Fixture f;
+    auto file = saved("nosuchmech");
+    const auto before = f.live.campaign;
+    CHECK_FALSE(f.live.load(file).has_value());
+    CHECK(f.live.rebuilds == 0);
+    CHECK(f.live.commits == 0);
+    CHECK(f.live.campaign == before);
+    CHECK(f.live.inventory == before.inventory);
+    CHECK(f.live.pilots == before.pilots);
+    CHECK(f.live.savedChassisWanted == std::vector<std::string>{"oldchassis"});
+    CHECK(LogisticsData::instance == &f.live);
+}
+
+TEST_CASE("refused campaign: invalid variants are refused before any rebuild") {
+    Fixture f;
+    auto file = saved("kitmech");
+    SUBCASE("kit chassis with unknown part") { file.blocks["Variant0"]["Component"] = "9999"; }
+    SUBCASE("inventory missing and stock variant with unknown part") {
+        file.blocks["Inventory0"]["Chassis"] = "nosuchmech";
+        file.blocks["Variant0"]["Chassis"] = "stock";
+        file.blocks["Variant0"]["Component"] = "9999";
+    }
+    SUBCASE("variant name missing") { file.blocks["Variant0"].erase("VariantName"); }
+    SUBCASE("bad component cell") { file.blocks["Variant0"]["Cell"] = "-1"; }
+    SUBCASE("later variant is corrupt") {
+        file.blocks["General"]["VariantCount"] = "2";
+        file.blocks["Variant1"] = {{"Chassis", "stock"}, {"VariantName", "Broken"}, {"Component", "9999"}};
+    }
+    SUBCASE("missing variant block") { file.blocks.erase("Variant0"); }
+    SUBCASE("count past cap") { file.blocks["General"]["VariantCount"] = "4097"; }
+    const auto before = f.live.campaign;
+    CHECK_FALSE(f.live.load(file).has_value());
+    CHECK(f.live.rebuilds == 0);
+    CHECK(f.live.campaign == before);
+    CHECK(f.live.savedChassisWanted == std::vector<std::string>{"oldchassis"});
+}
+
+TEST_CASE("refused campaign: inventory-only missing mech remains a dropped-mech load") {
+    Fixture f;
+    auto file = saved("nosuchmech", false);
+    REQUIRE(f.live.load(file).has_value());
+    CHECK(f.live.rebuilds == 1);
+    CHECK(f.live.commits == 1);
+    CHECK(LogisticsData::probes == 0);
+    // The production inventory decision still reports the missing mech.
+    const auto decision = ir::decide({"nosuchmech", std::string(""), "Ghost", true}, catalog());
+    CHECK(decision.kind == ir::Match::Dropped);
+}
+
+TEST_CASE("refused campaign: existing and pending catalogs need no probe") {
+    Fixture f;
+    auto file = saved("stock");
+    SUBCASE("complete catalog") {}
+    SUBCASE("pending catalog sees saved compat names before construction") {
+        file = saved("kitmech");
+        f.live.pendingCatalog = true;
+        f.live.m_phaseBComplete = false;
+    }
+    REQUIRE(f.live.load(file).has_value());
+    CHECK(f.live.rebuilds == 0);
+    CHECK(LogisticsData::probes == 0);
+}
+
+TEST_CASE("refused campaign: eager catalog also rebuilds for a valid compat save") {
+    Fixture f;
+    f.live.m_phaseBComplete = false; // MC2_SMART_LOAD=0
+    auto file = saved("kitmech");
+    REQUIRE(f.live.load(file).has_value());
+    CHECK(f.live.rebuilds == 1);
+    CHECK(LogisticsData::probes == 1);
+}
+
+TEST_CASE("refused campaign: unchanged catalog and mission refusals restore saved names") {
+    Fixture f;
+    auto file = saved("stock");
+    SUBCASE("variant refusal") { file.blocks["Variant0"]["Component"] = "9999"; }
+    SUBCASE("mission refusal") { file.missionFails = true; }
+    const auto before = f.live.campaign;
+    CHECK_FALSE(f.live.load(file).has_value());
+    CHECK(f.live.savedChassisWanted == std::vector<std::string>{"oldchassis"});
+    CHECK(f.live.campaign == before);
+    CHECK(f.live.rebuilds == 0);
+    CHECK(LogisticsData::probes == 0);
+}
+
+TEST_CASE("refused campaign: pending catalog refusal restores saved names without rebuilding") {
+    Fixture f;
+    f.live.pendingCatalog = true;
+    f.live.m_phaseBComplete = false;
+    auto file = saved("kitmech");
+    file.blocks["Variant0"]["Component"] = "9999";
+    const auto before = f.live.campaign;
+    CHECK_FALSE(f.live.load(file).has_value());
+    CHECK_FALSE(f.live.pendingCatalog);
+    CHECK(f.live.savedChassisWanted == std::vector<std::string>{"oldchassis"});
+    CHECK(f.live.campaign == before);
+    CHECK(f.live.inventory == before.inventory);
+    CHECK(f.live.pilots == before.pilots);
+    CHECK(f.live.rebuilds == 0);
+    CHECK(f.live.commits == 0);
+    CHECK(LogisticsData::probes == 0);
+    CHECK(LogisticsData::instance == &f.live);
+}
+
+TEST_CASE("refused campaign: preflight admits compat names and restores singleton") {
+    Fixture f;
+    auto file = saved("kitmech");
+    SUBCASE("ordinary chassis key") {}
+    SUBCASE("custom variant owns compat chassis without an inventory mech") {
+        file.blocks["General"]["InventoryCount"] = "0";
+        file.blocks.erase("Inventory0");
+    }
+    SUBCASE("layout-revised chassis key") {
+        file.blocks["Variant0"].erase("Chassis");
+        file.blocks["Variant0"]["LayoutChassis"] = "kitmech";
+        file.blocks["General"]["InventoryCount"] = "0";
+    }
+    const auto before = f.live.campaign;
+    REQUIRE(f.live.preflightModCampaignSave(file).has_value());
+    CHECK(LogisticsData::instance == &f.live);
+    CHECK(f.live.campaign == before);
+    CHECK(MasterComponent::masterList == &MasterComponent::saveWeapons);
+    CHECK(MasterComponent::freed == 0);
+    REQUIRE(g_chassis.size() == 1);
+    CHECK(g_chassis.front().chassisId == "save:kitmech");
+    CHECK(g_generation == 20);
+}
+
+TEST_CASE("refused campaign: refused preflight restores weapons and package layout registry") {
+    Fixture f;
+    int runningWeapons = 42;
+    SUBCASE("weapon table was empty after a mission") {}
+    SUBCASE("existing weapon table must not be freed") { MasterComponent::masterList = &runningWeapons; }
+    auto* beforeWeapons = MasterComponent::masterList;
+    auto file = saved("nosuchmech");
+    CHECK_FALSE(f.live.preflightModCampaignSave(file).has_value());
+    CHECK(LogisticsData::instance == &f.live);
+    CHECK(MasterComponent::masterList == beforeWeapons);
+    CHECK(MasterComponent::freed == (beforeWeapons ? 0 : 1));
+    REQUIRE(g_chassis.size() == 1);
+    CHECK(g_chassis.front().chassisId == "running:mech");
+    CHECK(g_chassis.front().layoutRev == 7);
+    CHECK(g_generation == 10);
+}
+
+TEST_CASE("refused campaign: save counts only custom variants before writing blocks") {
+    Fixture f;
+    long custom = mc2::logistics_save::kMaxSavedVariants;
+    SUBCASE("cap accepted") {}
+    SUBCASE("cap plus one refused") { ++custom; }
+    SUBCASE("factory variants are not counted") {
+        for (int i = 0; i < 5000; ++i) f.live.addVariant("stock");
+        custom = 1;
+    }
+    for (long i = 0; i < custom; ++i) f.live.addVariant("stock", false);
+    FitIniFile file;
+    const auto rc = f.live.save(file);
+    if (custom > mc2::logistics_save::kMaxSavedVariants) {
+        CHECK(rc == BAD_WRITE_ERR);
+        CHECK(file.writes == 0);
+        REQUIRE_FALSE(messages.empty());
+        CHECK(messages.back().find("4097 custom variants") != std::string::npos);
+    } else {
+        CHECK(rc == NO_ERR);
+        CHECK(file.writes == custom + 1);
+    }
+}
+
+TEST_CASE("refused campaign: MODS scratch save keeps new rules but live campaign keeps old rules") {
+    Fixture f;
+    const int before = 1, MAINMENU = 2;
+    int status = 0;
+    const char* path = "rules-switch-test.fit";
+    bool freeName = true;
+    FitIniFile file;
+    f.live.setRules(9);
+    SUBCASE("successful scratch save awaiting load or refusal") {}
+    SUBCASE("footer write refused") { file.closeFailed = true; }
+    SUBCASE("no free scratch name") { freeName = false; }
+#include "refused_rules.inc"
+    CHECK(f.live.currentRules == before);
+    if (freeName) CHECK(f.live.writtenRules == 9);
+    if (freeName && !file.closeFailed) {
+        CHECK(status == MAINMENU);
+        CHECK(mc2::rules_switch::state().pendingSave == path);
+    } else {
+        CHECK(status == 0);
+        CHECK(mc2::rules_switch::state().pendingSave.empty());
+    }
+}
+#undef MC2_LOG
+} // namespace refused_campaign

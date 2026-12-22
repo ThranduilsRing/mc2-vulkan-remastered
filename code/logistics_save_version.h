@@ -85,8 +85,8 @@ bool savedCountsValid(Reader& file, const char** offender = nullptr) {
 }
 
 // The writer's side: a roster the loader would refuse is not written (the previous save stays).
-inline bool savedCountsWritable(long pilots, long inventory, long hiredPilots) {
-    return !clampSavedCount(pilots).outOfRange && !clampSavedCount(inventory).outOfRange && !clampSavedCount(hiredPilots).outOfRange;
+inline bool savedCountsWritable(long pilots, long inventory, long hiredPilots, long customVariants) {
+    return variantCountValid(customVariants) && !clampSavedCount(pilots).outOfRange && !clampSavedCount(inventory).outOfRange && !clampSavedCount(hiredPilots).outOfRange;
 }
 
 } // namespace mc2::logistics_save

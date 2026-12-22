@@ -171,13 +171,49 @@ int LogisticsData::comparePilots( LogisticsPilot* p1, LogisticsPilot* p2, long w
 
 }
 
+static std::expected<std::vector<std::string>, long> savedChassisNames(FitIniFile& file)
+{
+	std::vector<std::string> named;
+	long count = 0;
+	file.seekBlock("General");
+	file.readIdLong("InventoryCount", count);
+	count = mc2::logistics_save::clampSavedCount(count).value;   // same bound as the inventory load below (logged there)
+	for (long i = 0; i < count; ++i)
+		if (file.seekBlock(std::format("Inventory{}", i).c_str()) == NO_ERR)
+			if (const auto chassis = objective_text::readPlain(file, "Chassis"))
+				named.push_back(*chassis);
+	count = 0;
+	file.seekBlock("General");
+	file.readIdLong("VariantCount", count);
+	if (!mc2::logistics_save::variantCountValid(count))
+	{
+		MC2_LOG(Io, Error, "logistics: save VariantCount = {} is outside 0..{}; refusing the file", count, mc2::logistics_save::kMaxSavedVariants);
+		return std::unexpected(INVALID_FILE_NAME);
+	}
+	for (long i = 0; i < count; ++i)
+	{
+		if (file.seekBlock(std::format("Variant{}", i).c_str()) != NO_ERR)
+		{
+			MC2_LOG(Io, Error, "logistics: save names {} variants but [Variant{}] is missing; refusing the file", count, i);
+			return std::unexpected(INVALID_FILE_NAME);
+		}
+		auto chassis = objective_text::readPlain(file, "Chassis");
+		if (!chassis) chassis = objective_text::readPlain(file, "LayoutChassis");
+		if (chassis) named.push_back(*chassis);
+	}
+	return mc2::inventory_restore::savedChassisStems(named);
+}
+
 long	LogisticsData::save( FitIniFile& file )
 {
 	// A roster the loader refuses (a count past the cap) is never written: the staged writer keeps the previous save.
-	if ( !mc2::logistics_save::savedCountsWritable( static_cast<long>(std::ssize(pilots)), static_cast<long>(std::ssize(inventory)), static_cast<long>(hiredPilots.size()) ) )
+	long customVariants = 0;
+	for (const auto& variant : variants)
+		if (!variant->isDesignerMech()) ++customVariants;
+	if ( !mc2::logistics_save::savedCountsWritable( static_cast<long>(std::ssize(pilots)), static_cast<long>(std::ssize(inventory)), static_cast<long>(hiredPilots.size()), customVariants ) )
 	{
-		MC2_LOG(Io, Error, "logistics: roster of {} pilots, {} inventory entries, {} hired pilots exceeds the save cap {}; save refused, the previous save is kept",
-			std::ssize(pilots), std::ssize(inventory), hiredPilots.size(), mc2::logistics_save::kMaxSavedCount);
+		MC2_LOG(Io, Error, "logistics: {} pilots, {} inventory entries, {} hired pilots (cap {}), {} custom variants (cap {}); save refused, the previous save is kept",
+			std::ssize(pilots), std::ssize(inventory), hiredPilots.size(), mc2::logistics_save::kMaxSavedCount, customVariants, mc2::logistics_save::kMaxSavedVariants);
 		return BAD_WRITE_ERR;
 	}
 	int variantCount = 0;
@@ -407,34 +443,12 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 
 	// A save keeps the chassis it owns (a compat-kit mech bought under Purchase All) whatever the rules say now: the catalog must offer every
 	// chassis the file names, so one the catalog lacks makes it rebuild with those stems added (loadVariants).
+	auto wanted = savedChassisNames(file);
+	if (!wanted)
+		return std::unexpected(wanted.error());
+	auto previousWanted = std::exchange(savedChassisWanted, std::move(*wanted));
 	{
-		std::vector<std::string> named;
-		long count = 0;
-		file.seekBlock("General");
-		file.readIdLong("InventoryCount", count);
-		count = mc2::logistics_save::clampSavedCount(count).value;   // same bound as the inventory load below (logged there)
-		for (long i = 0; i < count; ++i)
-			if (file.seekBlock(std::format("Inventory{}", i).c_str()) == NO_ERR)
-				if (const auto chassis = objective_text::readPlain(file, "Chassis"))
-					named.push_back(*chassis);
-		count = 0;
-		file.seekBlock("General");
-		file.readIdLong("VariantCount", count);
-		if (!mc2::logistics_save::variantCountValid(count))
-		{
-			MC2_LOG(Io, Error, "logistics: save VariantCount = {} is outside 0..{}; refusing the file", count, mc2::logistics_save::kMaxSavedVariants);
-			return std::unexpected(INVALID_FILE_NAME);   // refused before the catalog rebuild resets the running campaign
-		}
-		for (long i = 0; i < count; ++i)
-			if (file.seekBlock(std::format("Variant{}", i).c_str()) == NO_ERR)
-			{
-				auto chassis = objective_text::readPlain(file, "Chassis");
-				if (!chassis) chassis = objective_text::readPlain(file, "LayoutChassis");
-				if (chassis) named.push_back(*chassis);
-			}
-		savedChassisWanted = mc2::inventory_restore::savedChassisStems(named);
 		ensureMechBayDataLoaded("save-load");   // finishes a catalog build already under way, so the check below sees the whole catalog
-		if (m_phaseBComplete)
 		{
 			const bool missing = std::ranges::any_of(savedChassisWanted, [&](std::string_view stem) {
 				return std::ranges::none_of(variants, [&](const auto& v) { return mc2purchase::sameStem(std::filesystem::path(v->getFileName()).stem().string(), stem); });
@@ -442,6 +456,10 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 			if (missing)
 			{
 				MC2_LOG(Core, Info, "logistics: the save names a chassis the catalog lacks; rebuilding the catalog with the saved chassis");
+				if (auto checked = preflightModCampaignSave(file); !checked) {
+					savedChassisWanted = std::move(previousWanted);
+					return checked;
+				}
 				reloadForModLayers();
 			}
 		}
@@ -450,12 +468,18 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	VARIANT_LIST savedVariants;
 	std::vector<LayoutNote> savedNotes;
 	if (auto staged = readSavedVariants(file, savedVariants, savedNotes); !staged)
+	{
+		savedChassisWanted = std::move(previousWanted);
 		return staged;
+	}
 
 	if (!missionInfo)
 		missionInfo = std::make_unique_for_overwrite<LogisticsMissionInfo>();
 	if (const auto restored = missionInfo->load(file); !restored)
+	{
+		savedChassisWanted = std::move(previousWanted);
 		return std::unexpected(restored.error());
+	}
 
 	mc2::rules::publish(mc2::rules::readFit(file, mc2::rules::legacyCampaignMods));
 	resetCampaignRoster();
@@ -646,14 +670,28 @@ std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& fi
 {
 	if (auto validated = validateCampaignSave(file); !validated)
 		return validated;
+	auto wanted = savedChassisNames(file);
+	if (!wanted)
+		return std::unexpected(wanted.error());
 	long count = 0;
 	file.seekBlock("General");
 	file.readIdLong("VariantCount", count);
-	if (!variantCountInRange(count))
-		return std::unexpected(INVALID_FILE_NAME);
 	if (count == 0)
 		return {};
 
+	// Catalog construction can publish these globals under the save's mounted layers.
+	// A refused probe must leave the running campaign's lookup tables intact.
+	struct RestoreProbeGlobals {
+		bool masterWasEmpty;
+		PackageChassisRegistrySnapshot packages;
+		bool accepted = false;
+		~RestoreProbeGlobals() {
+			if (!accepted) {
+				if (masterWasEmpty) MasterComponent::freeMasterList();
+				packageChassisRestoreRegistry(std::move(packages));
+			}
+		}
+	} globals{!MasterComponent::masterList, packageChassisSnapshotRegistry()};
 	auto* previous = std::exchange(instance, nullptr);
 	struct RestoreInstance {
 		LogisticsData* previous;
@@ -662,10 +700,13 @@ std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& fi
 	LogisticsData probe;
 	RestoreInstance restore{previous};
 	probe.initComponents();
+	probe.savedChassisWanted = std::move(*wanted);
 	probe.initVariants();
 	VARIANT_LIST savedVariants;
 	std::vector<LayoutNote> savedNotes;
-	return probe.readSavedVariants(file, savedVariants, savedNotes);
+	auto result = probe.readSavedVariants(file, savedVariants, savedNotes);
+	globals.accepted = result.has_value();
+	return result;
 }
 
 std::expected<void, long> LogisticsData::readSavedVariant(
