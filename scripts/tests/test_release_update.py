@@ -45,9 +45,10 @@ def cut(tmp_path, monkeypatch):
     head = {"modkit/START-HERE.txt": b"start", "modkit/tools/kit.py": b"kit", "CREDITS.txt": b"credits"}
     monkeypatch.setattr(ru, "head_files", lambda repo: head)
     monkeypatch.setattr(ru, "check_engine", lambda engine: "a" * 40)
+    monkeypatch.setattr(ru.release_asset_guard, "scan", lambda path: [])
     out = tmp_path / "out"
     args = SimpleNamespace(prior=prior, current=current, engine=engine, out=out, version="0.1.3", repo=ROOT, scratch=tmp_path,
-                           base_url="https://example.invalid/releases/vulkan-0.1.2")
+                           installed_update=[], base_version="0.1.4", base_url="https://example.invalid/releases/vulkan-0.1.2")
     return args
 
 
@@ -122,7 +123,7 @@ def test_shader_files_that_differ_from_the_engine_build_are_refused(cut):
 
 
 def test_guides_explain_both_install_paths_and_leave_no_template_tokens():
-    guides = ru.render_guides(ROOT, "0.1.3", "mc2-update-0.1.3.zip", 123_400_000, "https://example.invalid/vulkan-0.1.2")
+    guides = ru.render_guides(ROOT, "0.1.3", "mc2-update-0.1.3.zip", 123_400_000, "https://example.invalid/vulkan-0.1.2", "0.1.4")
     assert set(guides) == {"INSTALL.txt", "RELEASE_README.md"}
     for name, data in guides.items():
         text = data.decode("utf-8")
@@ -154,3 +155,47 @@ def test_a_licence_notice_changed_in_the_base_zips_ships_although_the_old_campai
     assert ru.build(cut) == 0
     with zipfile.ZipFile(cut.out / "mc2-update-0.1.3.zip") as package:
         assert package.read("licenses/x.txt") == b"new terms"
+
+
+@pytest.mark.parametrize("base,old,new", [(b"a", b"b", b"b"), (b"a", b"b", b"c"), (b"a", b"b", b"a"), (None, b"b", b"b"), (None, b"b", b"c")])
+def test_supported_installs(cut, base, old, new):
+    name = "data/art/regression.tga"
+    make_zip(cut.prior / "mc2-base-pt1.zip", {name: base} if base else {})
+    make_zip(cut.current / "mc2-base-pt1.zip", {name: new})
+    old_zip = cut.prior.parent / "mc2-update-0.1.4.zip"
+    make_zip(old_zip, {name: old})
+    # Exercise the public build path so the base fails on missing content, not a new API.
+    cut.installed_update = [old_zip]
+    cut.engine.joinpath("shaders/vulkan/a.spv").unlink()
+    assert ru.build(cut) == 0
+    with zipfile.ZipFile(cut.out / "mc2-update-0.1.3.zip") as package:
+        assert name in package.namelist(), "supported install requires a loose replacement"
+        assert package.read(name) == new
+    make_zip(cut.prior / old_zip.name, {name: old})
+    with pytest.raises(SystemExit, match=old_zip.name):
+        ru.build(cut)
+
+
+def test_prior_rejects_update_zip(cut):
+    make_zip(cut.prior / "mc2-update-0.1.4.zip", {})
+    with pytest.raises(SystemExit, match="mc2-update-0.1.4.zip"):
+        ru.build(cut)
+
+
+def test_finished_zip_guard_failure(cut, monkeypatch):
+    def scan(path):
+        assert zipfile.is_zipfile(path)
+        return ["forbidden payload"]
+    monkeypatch.setattr(ru.release_asset_guard, "scan", scan)
+    with pytest.raises(SystemExit, match="forbidden payload"):
+        ru.build(cut)
+
+
+def test_verify_respects_existing_loose_file(cut):
+    ru.build(cut)
+    update = cut.out / "mc2-update-0.1.3.zip"
+    prior = ru.index_zips(cut.prior, "*.zip")
+    name = "data/art/menu.ktx2"
+    prior[name] = ru.Member(name, 3, 0, cut.prior / "mc2-base-pt1.zip")
+    problems = ru.verify_update(prior, ru.index_current(cut.current), update, ru.head_files(ROOT))
+    assert any(name in problem for problem in problems)
