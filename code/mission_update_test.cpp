@@ -124,7 +124,9 @@ namespace {
 // MC2_MP_WATCH_HOOK="<slot>:point|attack[:<tick>[:<part>]]": test only, acts in the one game whose net slot matches. point = ask for the
 // watch number of a building or turret (what the mouse does); attack = order an attack on it with the click's own calls. Both games print
 // the next free watch number at the hook step and 60 steps later (they must match; prints need MC2_DIAG_TAGS=MP_WATCH_HOOK, the acts do
-// not). A hook that cannot act stops the match: never a quiet pass (spec and per-match state: mp_watch_hook.h).
+// not). A hook that cannot act stops the match: never a quiet pass (spec and per-match state: mp_watch_hook.h). The acting game prints an
+// "acted" receipt (admitted orders only); the pair runners fail a run without it, without the echo in both games, or with a refused order
+// after the hook step (run_mp_loopback_proof.hook_receipt_errors).
 void mpWatchHook() {
     const std::string text = mc2::gate::str<"MC2_MP_WATCH_HOOK">();
     static mc2::mp_watch_hook::State state;
@@ -168,6 +170,7 @@ void mpWatchHook() {
     if (!spec.attack) {
         if (mc2_diag::tagRequested("MP_WATCH_HOOK")) mc2::fmt::print_err("[MP_WATCH_HOOK v1] point part={} wid={} next_wid={}\n", static_cast<long>(pick->getPartId()), wid,
             static_cast<unsigned long>(ObjectManager->nextWatchID));
+        if (mc2_diag::tagRequested("MP_WATCH_HOOK")) mc2::fmt::print_err("[MP_WATCH_HOOK v1] acted slot={} mode=point orders=0\n", slot);
         return;
     }
     TacticalOrder order;
@@ -185,12 +188,13 @@ void mpWatchHook() {
             !mc2::net::selectable(mech->getWatchID(false))) continue;
         order.attackParams.range = static_cast<FireRangeType>(mech->attackRange);
         order.pack(nullptr, nullptr);
-        mech->handleTacticalOrder(order);
+        if (mech->handleTacticalOrder(order)) continue;   // refused at the order queue: not an order the hook gave
         ++ordered;
         if (mc2_diag::tagRequested("MP_WATCH_HOOK")) mc2::fmt::print_err("[MP_WATCH_HOOK v1] attack part={} target_part={} twid={}\n", static_cast<long>(mech->getPartId()),
             static_cast<long>(pick->getPartId()), static_cast<long>(order.targetWID));
     }
     if (!ordered) mc2::net::stop("MC2_MP_WATCH_HOOK: no unit to order");
+    if (mc2_diag::tagRequested("MP_WATCH_HOOK")) mc2::fmt::print_err("[MP_WATCH_HOOK v1] acted slot={} mode=attack orders={}\n", slot, ordered);
 }
 }
 

@@ -317,3 +317,60 @@ def test_two_different_programs_never_reach_the_card(tmp_path, monkeypatch, extr
     assert result["result"] == "FAIL" and did == want and ("different programs" in result["error"]) is (not want)
     (client / "mc2.exe").write_bytes(b"new")
     assert lp.other_program([host, client]) == ""
+
+
+def _hook_peers(tmp_path, case, mode="attack"):
+    """Two peer folders as a 1:<mode>:2400 hook run leaves them; case breaks one part of the receipt."""
+    peers = [tmp_path / "host", tmp_path / "client"]
+    end = {"wall-clock": 2410, "win-after-sec": 1800}.get(case, 3600)
+    for slot, peer in enumerate(peers):
+        peer.mkdir()
+        lines = []
+        if end >= 2400:
+            lines.append(f"[MP_WATCH_HOOK v1] slot=1 local={slot} mode={mode} tick=2400 unnumbered=0 pick=131747 next_wid=298")
+            if slot == 1 and case != "all-refused":
+                lines.append(f"[MP_WATCH_HOOK v1] acted slot=1 mode={mode} orders={0 if mode == 'point' else 2}")
+            if slot == 1 and case in ("all-refused", "queue-refused"):
+                lines.append("[ORDER_INGRESS v1] player_rejected part=513 reason=2")
+        if end >= 2460:
+            lines.append(f"[MP_WATCH_HOOK v1] local={slot} tick=2460 next_wid={299 if case == 'wid-differs' and slot else 298}")
+        (peer / "stderr.log").write_text("\n".join(lines) + "\n")
+        trace = "".join(f"H {t} a b c d e\n" for t in range(1, end + 1))
+        if case == "refused":
+            trace += "R 2403 101 2 Permission(2)\n"
+        (peer / "session.trace").write_text("R 4 100 0 Permission(2)\n" + trace)
+    return peers
+
+
+@pytest.mark.parametrize("case", ["green", "green-point", "wall-clock", "win-after-sec", "refused", "queue-refused", "all-refused", "wid-differs"])
+def test_watch_hook_needs_its_receipt(tmp_path, case):
+    """242: a hook run passes only when the hook acted, both games reached its echo with one number, and no order was refused.
+    The fixture's own tick-4 reject (before the hook step) does not count."""
+    mode = "point" if case == "green-point" else "attack"
+    errors, receipt = lp.hook_receipt_errors(_hook_peers(tmp_path, case, mode), f"1:{mode}:2400:131747")
+    assert bool(errors) == (case not in ("green", "green-point")), errors
+    want = {"wall-clock": "ended before the watch hook echo", "win-after-sec": "never acted", "refused": "was refused",
+            "queue-refused": "was refused", "all-refused": "never acted", "wid-differs": "differs"}
+    assert case not in want or want[case] in " ".join(errors)
+    if not errors:
+        assert receipt["echo"] == [298, 298] and receipt["acted"]
+
+
+@pytest.mark.parametrize("spec", ["2:attack:2400", "1:fly:2400", "x"])
+def test_watch_hook_spec_that_cannot_act_fails(tmp_path, spec):
+    assert lp.hook_receipt_errors(_hook_peers(tmp_path, "green"), spec)[0]
+
+
+def test_watch_hook_turns_on_its_print_tag(tmp_path, monkeypatch):
+    env = {}
+    lp.hook_tags(env)
+    assert "MC2_DIAG_TAGS" not in env
+    env = {lp.HOOK_GATE: "1:point", "MC2_DIAG_TAGS": "COOP_UI"}
+    lp.hook_tags(env)
+    assert env["MC2_DIAG_TAGS"] == "COOP_UI,MP_WATCH_HOOK"
+    spawned = {}
+    monkeypatch.setenv(lp.HOOK_GATE, "1:point")
+    monkeypatch.setattr(lp.nofocus, "spawn", lambda argv, env, **k: spawned.update(env))
+    with lp.ExitStack() as logs:
+        lp.peer_start(str(tmp_path), str(tmp_path), 0, 23460, 3600, 5, False, logs, lobby=True)
+    assert spawned["MC2_DIAG_TAGS"] == "COOP_UI,MP_WATCH_HOOK"

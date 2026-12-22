@@ -1079,3 +1079,25 @@ def test_compare_only_reads_mission_and_orders_from_the_verdict(tmp_path, monkey
     with pytest.raises(SystemExit) as exc:
         pair.main(argv)
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("case", ["green", "not-acted", "win-after-sec"])
+def test_watch_hook_run_needs_the_receipt(tmp_path, monkeypatch, case):
+    """242: with MC2_MP_WATCH_HOOK set the Linux verdict demands the hook's receipt (run_mp_loopback_proof.hook_receipt_errors):
+    a hook that never acted, or a --win-after-sec mission that ends before the hook's echo step, fails."""
+    monkeypatch.setenv(pair.HOOK_GATE, "1:attack:2")
+    args = options(tmp_path, ticks=100, win_after_sec=2)
+    peers = [tmp_path / "host", tmp_path / "client"]
+    for slot, peer in enumerate(peers):
+        trace(peer)
+        (peer / "stdout.log").write_text("[SOAK] autowin: objectives forced\n")
+        lines = [] if case == "win-after-sec" else [f"[MP_WATCH_HOOK v1] local={slot} tick=62 next_wid=298"]
+        if slot and case != "not-acted":
+            lines.append("[MP_WATCH_HOOK v1] acted slot=1 mode=attack orders=2")
+        (peer / "stderr.log").write_text("\n".join(lines) + "\n")
+    assert "MP_WATCH_HOOK" in pair.peer_command(args, peers[0], 0)[1]["MC2_DIAG_TAGS"]
+    receipt = dict(events=[], cleanup_kill=[False, False], exit_wall_seconds=[1, 1], faults=dict(dropped=0))
+    verdict = pair.evaluate_run(args, peers, [0, 0], [64, 64], receipt)
+    assert verdict["result"] == ("PASS" if case == "green" else "FAIL"), verdict["errors"]
+    want = {"not-acted": "never acted", "win-after-sec": "ended before the watch hook echo"}
+    assert case not in want or want[case] in verdict["first_failing_line"]

@@ -23,7 +23,7 @@ import sys
 import time
 
 from smoke_lib import host_lease, nofocus, deploy_lease
-from smoke_lib.runner import FORCED_ENV, SOFT_ENV, POPPED_ENV, unregistered_ambient
+from smoke_lib.runner import FORCED_ENV, SOFT_ENV, POPPED_ENV, QUIET_TAG_DEFAULTS, unregistered_ambient
 
 
 COMPLETE_TICK_CAP = 108000  # 1 h at 30 Hz: a failure limit for --complete-mission, never a target
@@ -88,6 +88,61 @@ def compare_traces(host: Path, client: Path, ticks: int, forced: int = 0, combat
     return {"ticks": expected, "equal_ticks": common - bool(forced), "rng_states": rng_states,
             "combat": evidence, "uncompared_tail_ticks": [len(a) - common, len(b) - common],
             "commands": len(commands_a), "roster": roster, "first_divergent_tick": forced or None}
+
+
+HOOK_GATE = "MC2_MP_WATCH_HOOK"
+HOOK_ECHO_TICKS = 60  # code/mp_watch_hook.h kEchoTicks
+
+
+def hook_tags(env: dict) -> None:
+    """242: a run with the test-only watch hook turns on its print tag, so the receipt below can be read."""
+    if env.get(HOOK_GATE):
+        tags = env.get("MC2_DIAG_TAGS") or QUIET_TAG_DEFAULTS
+        if "MP_WATCH_HOOK" not in tags.split(","):
+            env["MC2_DIAG_TAGS"] = tags + ",MP_WATCH_HOOK"
+
+
+def _peer_logs(peer: Path) -> str:
+    return "\n".join((peer / name).read_text(encoding="utf-8", errors="replace") for name in
+                     ("stderr.log", "launcher.log", "launcher.err.log", "stdout.log") if (peer / name).exists())
+
+
+def hook_receipt_errors(peers, spec: str) -> tuple[list[str], dict]:
+    """242: a run with MC2_MP_WATCH_HOOK passes only if the hook acted. The acting game printed its receipt (attack: at least one
+    admitted order), both games printed the echo at least 60 steps after the hook step with the same next free watch number (the run
+    did not end first: wall clock, --win-after-sec, a stop), and no order from the hook step on was refused in either game."""
+    fields = spec.split(":")
+    try:
+        slot, mode, tick = int(fields[0]), fields[1], int(fields[2]) if len(fields) > 2 else 300
+    except (ValueError, IndexError):
+        return [f"{HOOK_GATE}={spec!r}: cannot read the spec"], {}
+    if slot not in (0, 1) or mode not in ("point", "attack"):
+        return [f"{HOOK_GATE}={spec!r}: slot or mode the hook can never act on"], {}
+    errors, receipt = [], dict(spec=spec, acted=None, echo=[], refused=[])
+    logs = [_peer_logs(peer) for peer in peers]
+    acted = [line for line in logs[slot].splitlines() if f"[MP_WATCH_HOOK v1] acted slot={slot} mode={mode} " in line]
+    orders = int(acted[0].rsplit("orders=", 1)[1].split()[0]) if acted else 0
+    receipt["acted"] = acted[0] if acted else None
+    if not acted or (mode == "attack" and orders < 1):
+        errors.append(f"{peers[slot].name}: the watch hook never acted (no '[MP_WATCH_HOOK v1] acted' receipt with an admitted order)")
+    for peer, log in zip(peers, logs):
+        echo = next((line for line in log.splitlines() if "[MP_WATCH_HOOK v1] local=" in line), None)
+        echo_tick = int(echo.split("tick=", 1)[1].split()[0]) if echo else -1
+        receipt["echo"].append(int(echo.split("next_wid=", 1)[1].split()[0]) if echo else None)
+        if echo_tick < tick + HOOK_ECHO_TICKS:
+            errors.append(f"{peer.name}: the run ended before the watch hook echo (step {tick + HOOK_ECHO_TICKS})")
+        rejected = [line for line in log.splitlines() if "[ORDER_INGRESS v1] player_rejected" in line]
+        trace = peer / "session.trace"
+        for line in trace.read_text(encoding="utf-8", errors="replace").splitlines() if trace.exists() else ():
+            row = line.split()
+            if len(row) > 1 and row[0] == "R" and row[1].isdigit() and int(row[1]) >= tick:
+                rejected.append(line)
+        receipt["refused"] += [f"{peer.name}: {line}" for line in rejected]
+    if None not in receipt["echo"] and len(set(receipt["echo"])) > 1:
+        errors.append(f"next free watch number differs after the hook: {receipt['echo']}")
+    if receipt["refused"]:
+        errors.append(f"an order from the watch hook step on was refused: {receipt['refused'][0]}")
+    return errors, receipt
 
 
 def fixture_orders(slot: int, ticks: int, forced: int, combat: bool = False, roster: int = 0) -> list[str]:
@@ -168,6 +223,7 @@ def peer_start(install: str, directory: str, slot: int, port: int, ticks: int,
         # run_pair appends clicks at the real controls' reported hit regions.
         script = ["wait 180"]
         (root / "lobby.script").write_text("\n".join(script) + "\n", encoding="utf-8")
+    hook_tags(env)
     log = logs.enter_context((root / "launcher.log").open("w", encoding="utf-8"))
     return nofocus.spawn(argv, env=env, cwd=install, stdout=log, stderr=subprocess.STDOUT)
 
@@ -606,6 +662,10 @@ def run_pair(args, out, kill_peer=None):
                         raise ValueError("unexpected stop during wall-clock proof")
             if args.loss and shim.dropped == 0:
                 raise ValueError("loss injection did not drop a datagram")
+            if os.environ.get(HOOK_GATE):
+                hook_errors, result["watch_hook"] = hook_receipt_errors(peers, os.environ[HOOK_GATE])
+                if hook_errors:
+                    raise ValueError(hook_errors[0])
             missing = missing_captures(args.render, peers, killed)
             if missing:
                 raise ValueError("requested off-screen capture is missing: " + ", ".join(missing))
