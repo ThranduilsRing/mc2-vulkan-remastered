@@ -4,6 +4,7 @@ have a limit of its own (merge-1221-223438: 17 of 17 contracts passed, then the 
 Private lease file, no engine."""
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -13,6 +14,7 @@ import pytest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import merge_gate  # noqa: E402
 import row_watchdog  # noqa: E402
 from scripts import console_child  # noqa: E402
 from scripts.smoke_lib import host_lease  # noqa: E402
@@ -187,6 +189,25 @@ def test_a_smoke_batch_yields_before_each_missions_folder_lease_never_under_it(l
     assert out.read_text() == "done" and host_lease._records()[0][1]["batch"] == "orig-gl-play" and row.wait(timeout=20) == 0
 
 
+def _is_environment_red(exc):
+    """As the gate reads it, and as merge_run does (orch tools/ops/merge_run.py INFRA signs): never a red of the tips under test."""
+    text = f"[runner] ERROR: {exc}"
+    return (merge_gate.infra_status(4, text) or "").startswith("INFRA (4):") and bool(re.search(r"gave up after \d+ s:[^\n]*host game lease", text))
+
+
+def test_a_lane_that_never_gets_the_lease_back_reads_as_an_environment_red(lease, lane, monkeypatch):
+    _batch(monkeypatch, lane)
+    row, _ = _merge_row(lease, MC2_IN_GATE="1", HOLD_S="30")
+    monkeypatch.setattr(host_lease, "YIELD_WAIT_S", 2)
+    try:
+        with pytest.raises(host_lease.HostLeaseBusy) as busy:
+            host_lease.ensure_held("nofocus run", log=lambda m: None)
+        assert _is_environment_red(busy.value) and "did not get it back" in str(busy.value)
+    finally:
+        row.kill()
+        row.wait(timeout=20)
+
+
 @pytest.mark.parametrize("folder", [False, True])
 def test_a_lease_that_ends_while_the_owner_plays_never_lets_the_run_start_without_one(lease, lane, monkeypatch, folder):
     _batch(monkeypatch, lane)
@@ -201,9 +222,9 @@ def test_a_lease_that_ends_while_the_owner_plays_never_lets_the_run_start_withou
     monkeypatch.setattr(host_lease, "owner_engines", owner_plays)
     monkeypatch.setattr(host_lease, "_folders_held_here", lambda: ["A:/x"] if folder else [])
     if folder:
-        with pytest.raises(host_lease.HostLeaseBusy, match="gave up.*host game lease"):   # an environment red for merge_gate and merge_run
+        with pytest.raises(host_lease.HostLeaseBusy) as busy:
             host_lease.ensure_held("nofocus run", log=lambda m: None)
-        assert not host_lease.holds()
+        assert not host_lease.holds() and _is_environment_red(busy.value)
     else:
         host_lease.ensure_held("nofocus run", log=lambda m: None)
         assert host_lease.holds() and host_lease._records()[0][1]["pid"] == os.getpid()
