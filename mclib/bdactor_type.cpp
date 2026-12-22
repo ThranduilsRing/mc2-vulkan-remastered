@@ -688,7 +688,7 @@ void BldgAppearanceType::registerRenderShapes (void)
 		if (propMaterialSource)
 			for (const auto& lod : propMaterialSource->lods)
 				if (lod.lod > 0 && lod.lod < lodSlots && lod.distance > 0.0f) lodDists[lod.lod] = lod.distance;
-		GpuStaticPropBatcher::instance().registerLodGroup(std::span<TG_TypeMultiShape* const>(lodShapes, lodSlots), std::span<const float>(lodDists, lodSlots), treeRecord, treeRecord ? lodModelName(propMaterialSource) : std::string{});
+		GpuStaticPropBatcher::instance().registerLodGroup(std::span<TG_TypeMultiShape* const>(lodShapes, lodSlots), std::span<const float>(lodDists, lodSlots), treeRecord, treeRecord ? lodModelName(propMaterialSource) : std::string{}, treeRecord);
 	}
 	GpuStaticPropBatcher::instance().registerMultiShape(getBldgDmgRenderShape(), bldgDmgRenderShape != nullptr,
 		bldgDmgRenderShape ? propMaterialSource : nullptr);
@@ -1038,7 +1038,7 @@ void TreeAppearanceType::registerRenderShapes()
             dists[lod] = renderLodDistance[lod];
         }
         GpuStaticPropBatcher::instance().registerLodGroup(std::span<TG_TypeMultiShape* const>(shapes, MAX_TREE_RENDER_LODS),
-            std::span<const float>(dists, MAX_TREE_RENDER_LODS), true, lodModelName(propMaterialSource));
+            std::span<const float>(dists, MAX_TREE_RENDER_LODS), true, lodModelName(propMaterialSource), true);
     }
     GpuStaticPropBatcher::instance().registerMultiShape(getTreeDamageRenderShape(), treeDmgRenderShape != nullptr,
         treeDmgRenderShape ? propMaterialSource : nullptr, true);

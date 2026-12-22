@@ -514,7 +514,7 @@ static void publishLodGroup(uint32_t base, const PropLodGroup& g, bool tree) {
 }
 // Publish end.
 
-void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> shapes, std::span<const float> distances, bool tree, std::string_view modelName) {
+void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> shapes, std::span<const float> distances, bool tree, std::string_view modelName, bool overrideTree) {
     const int count = static_cast<int>(std::min(shapes.size(), distances.size()));
     if (shapes.empty() || !shapes[0] || count < 2) return;
     struct Lap {
@@ -589,7 +589,7 @@ void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> 
         const auto& lo = shapes[0]->minBox; const auto& hi = shapes[0]->maxBox;
         const float side = (std::max)(hi.x - lo.x, hi.z - lo.z), area = side * (hi.y - lo.y);
         propLodApplyTriangleBudget(std::span<float>(budgeted.data(), count), std::span<const uint64_t>(tris.data(), count), area,
-            mc2::gate::get<"MC2_TREE_LOD_PX_PER_TRI">());
+            propLodTreePxPerTri(overrideTree, mc2::gate::get<"MC2_TREE_LOD_PX_PER_TRI">()));
         // Only an explicit MC2_TREE_LOD0_DIST caps; unset keeps every chain's authored thresholds (mod trees may author a first switch above 400).
         propLodCapFirstSwitch(std::span<float>(budgeted.data(), count), mc2::gate::isSet<"MC2_TREE_LOD0_DIST">() ? mc2::gate::get<"MC2_TREE_LOD0_DIST">() : 0.0f);
         mc2::fmt::print_err("[TREE_LOD] budget area={} tris={} {} {} {} {} dist={} {} {} {}\n", area, mc2::fmt::as_u64(tris[0]), mc2::fmt::as_u64(tris[1]),
