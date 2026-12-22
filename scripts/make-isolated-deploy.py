@@ -318,6 +318,9 @@ def verified_seed(src, use_cache=False):
     return manifest
 
 
+SEED_RECEIPTS = ('.lane-seed-verification.json', '.lane-kit-verification.json', seed_parity.SEED_TABLE)
+
+
 def refresh_link_receipts(src, shared):
     """Re-stamp seed receipts after our own hard links bumped NTFS ChangeTime.
 
@@ -327,7 +330,7 @@ def refresh_link_receipts(src, shared):
     keeps the old stamp and forces a re-hash.
     """
     wanted = {r.casefold(): v['stamp'] for r, v in shared.items()}
-    for name in ('.lane-seed-verification.json', '.lane-kit-verification.json'):
+    for name in SEED_RECEIPTS:
         path = src / name
         try:
             cached = json.loads(path.read_text(encoding='utf-8'))
@@ -346,7 +349,7 @@ def refresh_link_receipts(src, shared):
 def restamp_seed(src):
     """After an install delete (link count down, ChangeTime up) re-stamp the seed."""
     rels = set()
-    for name in ('.lane-seed-verification.json', '.lane-kit-verification.json'):
+    for name in SEED_RECEIPTS:
         try:
             rels.update(json.loads((src / name).read_text(encoding='utf-8')))
         except (OSError, ValueError):
@@ -1001,7 +1004,8 @@ def main(argv=None) -> int:
         shared = {r: {'stamp': content_stamp(dst / r), 'sha256': seed[r.casefold()]['sha256']}
                   for r, _ in to_link if r.casefold() in seed}
         (dst / '.lane-seed.json').write_text(json.dumps({'shared': shared}), encoding='utf-8')
-        refresh_link_receipts(src, shared)
+        others = {r: {'stamp': content_stamp(dst / r)} for r, _ in to_link if r not in shared}   # stock data has no manifest row, but the seed check has its hash
+        refresh_link_receipts(src, shared | others)
     out(f'timing manifest + lane receipt write: {time.perf_counter() - writing:.3f}s')
     checking = time.perf_counter()
     out(f"built: {linked} linked, {copied} copied")

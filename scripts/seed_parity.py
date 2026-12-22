@@ -23,6 +23,7 @@ import csv
 import hashlib
 import json
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -46,6 +47,85 @@ from smoke_lib.paths import LEAN_SEED_ROOT
 
 def default_seed() -> Path:
     return Path(os.environ.get("MC2_LEAN_SEED", LEAN_SEED_ROOT))
+
+
+# DRIVE-A 12-22: after every merge the refresh read v0.4 and the seed whole (the 7.1 GB of paks on both sides, the declared assets three times): 142 s
+# at 125 to 178 MB/s on the drive every game and build uses; each lane install read the seed's 5.4 GB of parity data again. A hash is now believed
+# while the file's full stamp is the one taken with it. Both tables lie in the seed; make-isolated-deploy re-stamps SEED_TABLE after its own links.
+SEED_TABLE = ".seed-parity-verification.json"      # {relpath: {"stamp", "sha256"}} of the seed's files, the form of .lane-seed-verification.json
+REF_TABLE = ".seed-reference-verification.json"    # the same for v0.4's files; v0.4 itself is only read
+SAMPLE = 64                # so many random files are read whole whatever their receipts say: bytes that rot on the disk move no stamp
+SAMPLE_MAX = 4 << 20
+
+
+def _stamp(path) -> list:
+    """[volume, inode, size, mtime, NTFS ChangeTime], as make-isolated-deploy.content_stamp writes it."""
+    from kit_payload import HashReceipts
+    size, mtime, birth, inode, *change = HashReceipts.stamp(path)
+    return [os.stat(path).st_dev, inode, size, mtime, change[0] if change else birth]
+
+
+def _table(path: Path) -> dict:
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        return rows if isinstance(rows, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _deploy_rows(install: Path) -> dict:
+    """The hashes the deploy into `install` has just taken (.deploy-receipts.json), in this module's form."""
+    root, out = ":" + os.path.abspath(install) + os.sep, {}
+    for key, row in _table(install / ".deploy-receipts.json").items():
+        if key.startswith(root) and isinstance(row, list) and len(row) == 6:
+            size, mtime, _birth, inode, change, sha = row
+            out[key[len(root):].replace(os.sep, "/").casefold()] = {"stamp": [None, inode, size, mtime, change], "sha256": sha}
+    return out
+
+
+class Digests:
+    """sha256 of the files of one install. A row of `table` (own) or of `more` (other tools' rows) answers while the file's full stamp is unchanged; the
+    exe, the shaders, a random sample and every file without a current row are read. `every_byte`: all are read."""
+
+    def __init__(self, root: Path, table: Path, *more: dict, every_byte: bool = False):
+        self.root, self.table, self.every_byte = root, table, every_byte
+        self.own, self.more, self.used, self.read_bytes = _table(table), more, {}, 0
+
+    def sample(self, rels) -> None:
+        small = [rel for rel in rels if (self.root / rel).is_file() and (self.root / rel).stat().st_size <= SAMPLE_MAX]
+        self.always = set(random.SystemRandom().sample(small, min(SAMPLE, len(small))))
+
+    always: set = frozenset()
+
+    def __call__(self, rel: str) -> str:
+        path, key = self.root / rel, rel.casefold()
+        if key in self.used:   # hashed or matched in this run
+            return self.used[key]["sha256"]
+        before = _stamp(path)
+        if not (self.every_byte or rel in self.always or key.endswith(".exe") or key.startswith(("shaders/", "shaders_vk/"))):
+            for rows in (self.own, *self.more):
+                row = rows.get(key)
+                if isinstance(row, dict) and row.get("stamp") in (before, [None, *before[1:]]):
+                    self.used[key] = {"stamp": before, "sha256": row["sha256"]}
+                    return row["sha256"]
+        sha = _sha(path)
+        self.read_bytes += before[2]
+        if _stamp(path) == before:   # a lane linked or unlinked it meanwhile: the hash is good, but it gets no row
+            self.used[key] = {"stamp": before, "sha256": sha}
+        return sha
+
+    def forget(self, rel: str) -> None:
+        for rows in (self.used, self.own, *self.more):
+            rows.pop(rel.casefold(), None)
+
+    def save(self) -> None:
+        from kit_payload import write_table
+        if self.used and {**self.own, **self.used} != self.own:
+            write_table(self.table, {**self.own, **self.used})
+
+
+def seed_digests(seed: Path, every_byte: bool = False) -> Digests:
+    return Digests(seed, seed / SEED_TABLE, _table(seed / ".lane-seed-verification.json"), every_byte=every_byte)
 
 # options.cfg and launcher_env.json are per-install player state: a deploy never carries them from another install
 # (install-equivalence), so a fresh install starts from the shipped defaults.
@@ -83,8 +163,8 @@ def declared_assets() -> dict[str, str]:
     return asset_parity.intentional_changes(tip, root)
 
 
-def reference_files(ref: Path) -> dict[str, int]:
-    """{relpath: size} of every parity file in the reference install."""
+def reference_files(ref: Path, digest=None) -> dict[str, int]:
+    """{relpath: size} of every parity file in the reference install. `digest` (a Digests of `ref`) may know a declared asset's hash."""
     out: dict[str, int] = {}
     for name in ROOT_FILES:
         p = ref / name
@@ -105,7 +185,7 @@ def reference_files(ref: Path) -> dict[str, int]:
             continue
         if not path.is_file():
             raise SystemExit(f"{PREFIX} FAIL: missing declared asset {ref / rel}")
-        if _sha(path) != expected:
+        if (digest(rel) if digest else _sha(path)) != expected:
             raise SystemExit(f"{PREFIX} FAIL: declared asset hash mismatch {ref / rel}")
         out[rel] = path.stat().st_size
     return out
@@ -116,11 +196,13 @@ def _sha(path: Path) -> str:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def differing(install: Path, ref: Path, workers: int = 6) -> list[tuple[str, str]]:
-    """(kind, relpath) of parity files missing from `install` or different from the reference (size, then sha256)."""
+def differing(install: Path, ref: Path, workers: int = 6, known=None) -> list[tuple[str, str]]:
+    """(kind, relpath) of parity files missing from `install` or different from the reference (size, then sha256).
+    `known`: (Digests of install, Digests of ref); without it every byte is read."""
     problems: list[tuple[str, str]] = []
     need_hash = []
-    for rel, size in reference_files(ref).items():
+    have, want = known or (lambda rel: _sha(install / rel), lambda rel: _sha(ref / rel))
+    for rel, size in reference_files(ref, want if known else None).items():
         try:
             got = (install / rel).stat().st_size
         except OSError:
@@ -132,7 +214,7 @@ def differing(install: Path, ref: Path, workers: int = 6) -> list[tuple[str, str
             need_hash.append(rel)
 
     def same(rel: str) -> bool:
-        return _sha(install / rel) == _sha(ref / rel)
+        return have(rel) == want(rel)
 
     with ThreadPoolExecutor(workers) as pool:
         problems += [("content", rel) for rel, ok in zip(need_hash, pool.map(same, need_hash)) if not ok]
@@ -150,14 +232,19 @@ def _atomic_copy(src: Path, dst: Path) -> None:
         tmp.unlink(missing_ok=True)
 
 
-def refresh_seed(seed: Path, ref: Path, dry_run: bool = False) -> int:
-    """Refresh parity data and manifested payload; replace inodes, publishing the manifest last."""
+def refresh_seed(seed: Path, ref: Path, dry_run: bool = False, every_byte: bool = True) -> int:
+    """Refresh parity data and manifested payload; replace inodes, publishing the manifest last. every_byte=False (the refresh after a deploy into
+    v0.4): files whose stamp is unchanged since their last hash are not read again (Digests)."""
     from kit_payload import contained_path
 
     seed, ref = seed.resolve(), ref.resolve()
     if seed == ref or seed in ref.parents or ref in seed.parents:
         raise SystemExit(f"{PREFIX} FAIL: seed and reference must be different trees ({seed} / {ref})")
-    todo = {rel for _kind, rel in differing(seed, ref)}
+    have = seed_digests(seed, every_byte)
+    want = Digests(ref, seed / REF_TABLE, _deploy_rows(ref), every_byte=every_byte)
+    for known in (have, want):
+        known.sample(read_snapshot(seed) or {})
+    todo = {rel for _kind, rel in differing(seed, ref, known=(have, want))}
     manifest = ref / ".deployed_manifest.csv"
     if manifest.is_file():
         with manifest.open(encoding="utf-8-sig", newline="") as stream:
@@ -169,9 +256,9 @@ def refresh_seed(seed: Path, ref: Path, dry_run: bool = False) -> int:
         for row in rows:
             rel = row["relpath"]
             src, dst = contained_path(ref, rel), contained_path(seed, rel)
-            if src.stat().st_size != int(row["bytes"]) or _sha(src) != row["sha256"]:
+            if src.stat().st_size != int(row["bytes"]) or want(rel) != row["sha256"]:
                 raise SystemExit(f"{PREFIX} FAIL: payload manifest mismatch {src}")
-            if not dst.is_file() or dst.stat().st_size != src.stat().st_size or _sha(dst) != row["sha256"]:
+            if not dst.is_file() or dst.stat().st_size != src.stat().st_size or have(rel) != row["sha256"]:
                 todo.add(rel)
     if ((ref / '.pack-inputs.json').is_file() and
             (not (seed / '.pack-inputs.json').is_file() or _sha(ref / '.pack-inputs.json') != _sha(seed / '.pack-inputs.json'))):
@@ -179,19 +266,26 @@ def refresh_seed(seed: Path, ref: Path, dry_run: bool = False) -> int:
     for rel in sorted(todo):
         if not dry_run:
             _atomic_copy(contained_path(ref, rel), contained_path(seed, rel))
+            have.forget(rel)
+            if have(rel) != want(rel):   # new bytes are read back once, here
+                raise SystemExit(f"{PREFIX} FAIL: the copy of {rel} in the seed is not v0.4's file")
     print(f"{PREFIX} {'would copy' if dry_run else 'copied'} {len(todo)} parity/payload file(s) {ref} -> {seed}")
     if not dry_run:
-        print(f"{PREFIX} snapshot: {write_snapshot(seed)} parity file hash(es) recorded in {seed / SNAPSHOT_NAME}")
+        print(f"{PREFIX} snapshot: {write_snapshot(seed, digest=have)} parity file hash(es) recorded in {seed / SNAPSHOT_NAME}")
         if manifest.is_file():
             _atomic_copy(manifest, seed / manifest.name)
+        have.save()
+        want.save()
+    print(f"{PREFIX} read {want.read_bytes / 1e9:.2f} GB of {ref} and {have.read_bytes / 1e9:.2f} GB of {seed}; the other files have the stamp of their last hash")
     return len(todo)
 
 
-def write_snapshot(seed: Path, workers: int = 6) -> int:
+def write_snapshot(seed: Path, workers: int = 6, digest=None) -> int:
     """Record {relpath: sha256} of the seed's parity files (what a lane install must carry), atomically."""
-    files = sorted(reference_files(seed))
+    digest = digest or seed_digests(seed, every_byte=True)
+    files = sorted(reference_files(seed, digest))
     with ThreadPoolExecutor(workers) as pool:
-        hashes = dict(zip(files, pool.map(lambda rel: _sha(seed / rel), files)))
+        hashes = dict(zip(files, pool.map(digest, files)))
     tmp = seed / (SNAPSHOT_NAME + ".tmp")
     tmp.write_text(json.dumps({"files": hashes}, sort_keys=True), encoding="utf-8")
     os.replace(tmp, seed / SNAPSHOT_NAME)
@@ -205,13 +299,13 @@ def read_snapshot(seed: Path) -> dict[str, str] | None:
         return None
 
 
-def snapshot_differing(install: Path, snapshot: dict[str, str], workers: int = 6) -> list[tuple[str, str]]:
-    """(kind, relpath) of snapshot files missing from `install` or with another sha256."""
+def snapshot_differing(install: Path, snapshot: dict[str, str], workers: int = 6, digest=None) -> list[tuple[str, str]]:
+    """(kind, relpath) of snapshot files missing from `install` or with another sha256. `digest` (a Digests of `install`) may know the hash."""
     present = [rel for rel in snapshot if (install / rel).is_file()]
     have = set(present)
     problems = [("missing", rel) for rel in snapshot if rel not in have]
     with ThreadPoolExecutor(workers) as pool:
-        problems += [("content", rel) for rel, got in zip(present, pool.map(lambda r: _sha(install / r), present)) if got != snapshot[rel]]
+        problems += [("content", rel) for rel, got in zip(present, pool.map(digest or (lambda r: _sha(install / r)), present)) if got != snapshot[rel]]
     return sorted(problems, key=lambda kr: kr[1])
 
 
@@ -228,12 +322,15 @@ def require_seed(seed: Path) -> None:
         print(f"{PREFIX} NOTE: {seed} has no {SNAPSHOT_NAME}; checking against live {default_ref()} (record one with: {refresh_command(seed)})")
         require_parity(seed, None)
         return
-    problems = [f"{kind} {rel}" for kind, rel in snapshot_differing(seed, snapshot)]
+    digest = seed_digests(seed)
+    digest.sample(snapshot)
+    problems = [f"{kind} {rel}" for kind, rel in snapshot_differing(seed, snapshot, digest=digest)]
+    digest.save()
     if problems:
         shown = "\n  ".join(problems[:20])
         raise SystemExit(f"{PREFIX} FAIL: {len(problems)} parity file(s) of seed {seed} differ from its own snapshot:\n  {shown}"
                          + ("\n  ..." if len(problems) > 20 else "") + f"\n  fix: {refresh_command(seed)}")
-    print(f"{PREFIX} OK: seed {seed} matches its parity snapshot ({len(snapshot)} files)")
+    print(f"{PREFIX} OK: seed {seed} matches its parity snapshot ({len(snapshot)} files, {digest.read_bytes / 1e9:.2f} GB read)")
 
 
 def after_v04_deploy(target, seed: Path | None = None, ref: Path | None = None) -> bool:
@@ -244,7 +341,7 @@ def after_v04_deploy(target, seed: Path | None = None, ref: Path | None = None) 
     try:
         if not seed.is_dir():
             raise OSError(f"seed {seed} not found")
-        refresh_seed(seed, ref)
+        refresh_seed(seed, ref, every_byte=False)
         return True
     except (OSError, ValueError, SystemExit) as exc:
         print(f"{PREFIX} seed NOT refreshed after the v0.4 deploy ({exc}); run: {refresh_command(seed)}")
