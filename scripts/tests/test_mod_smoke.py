@@ -143,6 +143,31 @@ def test_asset_load_real_packet_fixture(tmp_path):
     assert ms.asset_precheck(exe, tmp_path)['failures']
 
 
+def test_asset_load_raw_ordinal_zero_byte_skip(tmp_path):
+    """A RAW entry sharing its start with a null successor is nonempty; one sharing it with a RAW successor is stock padding."""
+    import struct
+    import pytest
+    exe = ROOT / 'build64-ninja/mc2_mod_load.exe'
+    if not exe.exists():
+        pytest.skip('build mc2_mod_load to exercise the C++ packet fixture')
+    _w(tmp_path / 'system.cfg', 'FITini' + chr(10) + '[FastFiles]' + chr(10) + 'l NumFastFiles = 0' + chr(10) + 'FITend' + chr(10))
+    pak = tmp_path / 'data/objects/object2.pak'
+    pak.parent.mkdir(parents=True)
+    good = bytes([10]).join([b'FITini', b'[ObjectClass]', b'l ObjectTypeNum = 1', b'[BuildingData]', b'ul DmgLevel = 100',
+                             b'[ObjectType]', b'l ExplosionObject = -1', b'l DestroyedObject = -1', b'FITend', b''])
+    bad = good.replace(b'[BuildingData]', b'[MissingData]')
+    nul = 7 << 29
+    start = 8 + 4 * 4
+    # [NUL, RAW, NUL, RAW@B]: packet 1 is the broken payload [start, B) and must not be skipped.
+    pak.write_bytes(struct.pack('<6I', 0xFEEDFACE, start, nul | start, start, nul | start, start + len(bad)) + bad + good)
+    report = ms.asset_precheck(exe, tmp_path)
+    assert report['failures'], report
+    # [NUL, RAW, RAW, RAW@B]: packets 1 and 2 share a start; packet 1 is the 0-byte stock entry and is skipped.
+    pak.write_bytes(struct.pack('<6I', 0xFEEDFACE, start, nul | start, start, start, start + len(good)) + good + good)
+    report = ms.asset_precheck(exe, tmp_path)
+    assert not report['failures'], report
+
+
 def test_warning_budget_baselines_and_growth():
     import json
     budgets = json.loads(ms.WARNING_BUDGET.read_text())
