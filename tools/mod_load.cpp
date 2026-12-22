@@ -65,9 +65,12 @@ int main(int argc, char** argv)
                 continue;
             }
             if (table->getPacketSize() == 0) continue; // unused ordinal
-            // Also unused: a RAW entry that starts where the next one starts holds 0 bytes, but seekPacket bounds it by the next greater
+            // Also unused: a RAW entry that starts where the next non-null one starts holds 0 bytes, but seekPacket bounds it by the next greater
             // start and so hands back the next packet's bytes (87 such ordinals in the stock object2.pak).
-            if (table->getStorageType() == STORAGE_TYPE_RAW && table->readPacketOffset(id) == table->readPacketOffset(id + 1)) continue;
+            // A null successor does not count: packet.cpp skips null entries when it bounds a payload, so that RAW entry is nonempty.
+            int nextType = STORAGE_TYPE_NUL;
+            if (table->getStorageType() == STORAGE_TYPE_RAW && table->readPacketOffset(id) == table->readPacketOffset(id + 1, &nextType) &&
+                nextType != STORAGE_TYPE_NUL) continue;
             FitIniFile definition;
             long kind = -1;
             const bool valid = definition.open(table, table->getPacketSize()) == NO_ERR &&
