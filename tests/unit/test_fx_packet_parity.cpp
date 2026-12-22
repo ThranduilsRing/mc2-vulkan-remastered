@@ -4,6 +4,8 @@
 #include "../../code/fx_packet_derive.h"
 #include <cmath>
 #include <cstring>
+#include <set>
+#include <utility>
 #include <vector>
 
 namespace fp = mc2::fx_packet;
@@ -126,4 +128,69 @@ TEST_CASE("fx packet parity: a hit missile bolt keeps drawing its fading trail")
     CHECK(fp::drawsSalvoModels(true, false, 0.0f));
     CHECK(fp::drawsSalvoModels(true, true, 0.4f));
     CHECK_FALSE(fp::drawsSalvoModels(false, true, 0.4f));
+}
+
+namespace {
+// Also compiles against the base header: absence of the stamp exercises the old grouping.
+template<class T> void stampRack(T& bolt, uint32_t id, int place, int size) {
+    if constexpr (requires { bolt.salvoId; bolt.salvoPlace; bolt.salvoSize; }) {
+        bolt.salvoId = id; bolt.salvoPlace = place; bolt.salvoSize = size;
+    }
+}
+}
+TEST_CASE("fx packet parity: partial LRM20 with zero watch ids stays one rack") {
+    auto bolts = rack(7, 0, 20, {1, 2, 3});
+    for (int i = 0; i < 20; ++i) {
+        bolts[i].watchId = 0;
+        if (i >= 12) bolts[i].aim.x += float(i);
+        stampRack(bolts[i], 42, i, 20);
+    }
+    for (int i = 0; i < 20; ++i) {
+        const auto slot = fp::salvoSlot(bolts[i], bolts.data(), bolts.size(), 24);
+        CHECK(slot.count == 20);
+        CHECK(slot.firstRocket == i);
+    }
+    // Retiring the head must not renumber survivors or change the pattern size.
+    bolts.erase(bolts.begin());
+    CHECK(fp::salvoSlot(bolts[0], bolts.data(), bolts.size(), 24).firstRocket == 1);
+    CHECK(fp::salvoSlot(bolts[0], bolts.data(), bolts.size(), 24).count == 20);
+}
+TEST_CASE("fx packet parity: exhausted pool stamps only the thirteen launched rockets") {
+    auto bolts = rack(7, 0, 13, {1, 2, 3});
+    for (int i = 0; i < 13; ++i) {
+        bolts[i].watchId = 0;
+        stampRack(bolts[i], 43, i, 13);
+        const auto slot = fp::salvoSlot(bolts[i], bolts.data(), bolts.size(), 24);
+        CHECK(slot.count == 13);
+        CHECK(slot.firstRocket == i);
+    }
+}
+
+TEST_CASE("fx packet parity: a stamped rack over the pattern size gives every bolt its own rocket") {
+    // 40 bolts: no two share (chunk, rocket), and each chunk's pattern is as large as its rockets need.
+    std::set<std::pair<int, int>> seen;
+    for (int place = 0; place < 40; ++place) {
+        const auto slot = fp::stampedRocket(place, 40, 24);
+        CHECK(slot.firstRocket < slot.count);
+        CHECK(slot.count == (place < 24 ? 24 : 16));
+        seen.insert({slot.chunk, slot.firstRocket});
+    }
+    CHECK(seen.size() == 40);
+    CHECK(fp::stampedRocket(7, 20, 24).chunk == 0);   // a rack that fits is unchanged
+    CHECK(fp::stampedRocket(7, 20, 24).count == 20);
+}
+TEST_CASE("fx packet parity: one bolt builds each stamped salvo, also after the head retires") {
+    // two racks interleaved (ids 42 and 43), one unstamped bolt (0) between them
+    std::vector<uint32_t> ids = {42, 43, 0, 42, 43, 42};
+    const auto idOf = [&](size_t i) { return ids[i]; };
+    int leaders42 = 0, leaders43 = 0;
+    for (size_t i = 0; i < ids.size(); ++i)
+        if (fp::stampedLeader(ids.size(), i, idOf)) (ids[i] == 42 ? leaders42 : leaders43)++;
+    CHECK(leaders42 == 1); CHECK(leaders43 == 1);
+    CHECK_FALSE(fp::stampedLeader(ids.size(), 2, idOf));   // no stamp: never a stamped leader
+    ids.erase(ids.begin());   // the head of rack 42 hits first: the next bolt of 42 takes over, rack 43 is unchanged
+    int again42 = 0;
+    for (size_t i = 0; i < ids.size(); ++i) if (ids[i] == 42 && fp::stampedLeader(ids.size(), i, idOf)) ++again42;
+    CHECK(again42 == 1);
+    CHECK(fp::stampedLeader(ids.size(), 2, idOf));
 }

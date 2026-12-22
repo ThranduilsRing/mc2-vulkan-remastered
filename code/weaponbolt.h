@@ -354,6 +354,7 @@ class WeaponBolt : public GameObject
 
 		void connect (GameObjectPtr source, GameObjectPtr dest, WeaponShotInfo* shotInfo = nullptr, long sourceHS = 0, long targetHS = 0, bool expandSalvo = true)
 		{
+			salvoId = 0; salvoPlace = salvoSize = 0;
 			ownerWID = source->getWatchID();
 			targetWID = dest->getWatchID();
 			aimedTargetWID = 0;		// Pool reuse must not retain an aimed target.
@@ -399,6 +400,7 @@ class WeaponBolt : public GameObject
 		
 		void connect (GameObjectPtr source, glm::vec3 targetLoc, WeaponShotInfo* shotInfo = nullptr, long sourceHS = 0, bool expandSalvo = true)
 		{
+			salvoId = 0; salvoPlace = salvoSize = 0;
 			ownerWID = source->getWatchID();
 			targetWID = 0;
 			aimedTargetWID = 0;		// Pool reuse must not retain an aimed target.
@@ -456,6 +458,10 @@ class WeaponBolt : public GameObject
         // Slot generations distinguish pool reuse without changing combat or save records.
         mc2::CombatTrace combatTrace;
         mc2::combat::RetireDeadline retireDeadline;
+        // Transient presentation stamp; excluded from WeaponBoltData and simulationHash.
+        uint32_t salvoId = 0;
+        int salvoPlace = 0;
+        int salvoSize = 0;
 		bool presentationStarted = false;
 		bool presentationImpactStarted = false;
 		glm::vec3 visualPosition = glm::vec3(0.0f);
