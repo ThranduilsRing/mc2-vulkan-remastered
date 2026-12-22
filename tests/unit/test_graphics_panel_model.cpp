@@ -61,7 +61,7 @@ TEST_CASE("graphics panel/no player option without a row") {
         "WaterReflections", "ShorelineLegacySuppress", "CpuPhongRetire", "StaticPropAmbient",
         "StaticPropIblSh", "StaticPropIblSunRotate", "StaticPropIblSunRotateFloor", "StaticPropPbr", "SunAxisFix", "SunElevationFix",
         "MechLabLocations", "MechBayExperimental", "LastGameSpeed", "TerrainLadder", "TerrainLowKeep", "GroundRockLook",
-        "BrightDaySky", "DaylightBoost", "ColourGrade"};   // look candidates awaiting the owner OK; they get a row when accepted
+        "BrightDaySky", "DaylightBoost"};   // look candidates awaiting the owner OK; they get a row when accepted
     std::set<std::string> rowKeys;
     for (const auto& row : gp::kRows) rowKeys.insert(row.key);
     for (const auto& o : mo::kOptions) CHECK((rowKeys.count(o.key) == 1 || notPlayerFacing.count(o.key) == 1));
@@ -198,6 +198,24 @@ TEST_CASE("graphics panel/Pilot camera row: Pilot section, three views, default 
     CHECK(loaded.pilotCamera == 2);  // a saved Cockpit choice comes back
     CHECK(mo::cfg::loadFromText(loaded, "[MechCommander2]\nl PilotCamera = 0\n") == 1);
     CHECK(loaded.pilotCamera == 0);
+}
+
+TEST_CASE("graphics panel/Day colours row: four grades, ships Painted ground, a saved choice is kept, next mission") {
+    const gp::Row* found = nullptr;
+    for (const auto& row : gp::kRows) if (std::strcmp(row.key, "ColourGrade") == 0) found = &row;
+    REQUIRE(found != nullptr);
+    CHECK(std::string_view(found->label) == "Day colours");
+    CHECK(found->ri == &mo::RenderOptions::colourGrade);
+    CHECK(found->count == 4);
+    CHECK(std::string_view(found->choices[0]) == "Original tint");
+    CHECK(std::string_view(found->choices[1]) == "Painted ground");
+    CHECK(std::string_view(found->choices[2]) == "Warm afternoon");
+    CHECK(std::string_view(found->choices[3]) == "Fully painted");
+    CHECK(gp::rowApplies(*found) == gp::Applies::NextMission);   // latched at mission load
+    CHECK(mo::RenderOptions{}.colourGrade == 1);   // owner 12-22 "Yeah 1 is fine"
+    mo::RenderOptions loaded{};
+    CHECK(mo::cfg::loadFromText(loaded, "[MechCommander2]\nl ColourGrade = 0\n") == 1);
+    CHECK(loaded.colourGrade == 0);   // a player who saved Original tint keeps it
 }
 
 TEST_CASE("graphics panel/every row says when it applies; only Shadow quality needs a restart") {

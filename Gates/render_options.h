@@ -130,8 +130,8 @@ struct RenderOptions {
     bool brightDaySky = false;
     // Daylight boost (owner 12-20, "2 PM on an island, it should be pretty bright"): daylight missions get a shadow-weighted gain in the final composite (dark canopies and shaded ground rise most; sky, sand highlights and paint barely move); scaled by the mission daylight level, so night and dusk missions are unchanged. Ships OFF until the owner accepts the look.
     bool daylightBoost = false;
-    // Colour grade (owner 12-21, "our color grading is off"): 0 Current, 1 Painted (ground tint x0.25 + day sky sRGB encoded), 2 Warm afternoon, 3 Fully painted (no ground tint). Read once at mission load; scaled by the mission daylight level so night is unchanged. Ships 0 until the owner picks.
-    int colourGrade = 0;
+    // Colour grade (owner 12-21, "our color grading is off"): 0 Current, 1 Painted (ground tint x0.25 + day sky sRGB encoded), 2 Warm afternoon, 3 Fully painted (no ground tint). Read once at mission load; scaled by the mission daylight level so night is unchanged. Ships 1 (owner 12-22 "Yeah 1 is fine"); an options.cfg value is kept.
+    int colourGrade = 1;
     // Fog-of-war darkening (LIGHTING-08): terrain outside the visual range of your units is mildly darkened (the tuned strength, 15%). Render only; ships OFF (owner 12-11).
     bool fogOfWarDarkening = false;
     // Advanced texture filtering, per texture class: anisotropy level 0 trilinear, 1..4 = 2x/4x/8x/16x (clamped to the device). Ships at 16x.
