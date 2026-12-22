@@ -87,6 +87,26 @@ ALLOWLIST = {
 # not police (deploy-tree paths and external tool paths) plus one archived
 # example script.
 PATH_EXEMPTIONS: dict[str, list[tuple[str, str]]] = {
+    "tools/mc1_convert/__main__.py": [
+        ("A:/Games/mc2-srcdata",  # drive-path: ok PC-only MC1 converter exemption
+         "PC-only MC1 converter template default (CLI default); --template / MC2_TEMPLATE override it and nothing shipped depends on it"),
+    ],
+    "tools/mc1_convert/standin_pick.py": [
+        ("A:/Games/mc2-srcdata",  # drive-path: ok PC-only MC1 converter exemption
+         "PC-only MC1 stand-in picker reads the owner stock trees read-only to match object names; no shipped output depends on the path"),
+    ],
+    "scripts/tests/test_mc1_convert_emit.py": [
+        ("A:/Games/mc2-srcdata",  # drive-path: ok PC-only MC1 converter exemption
+         "PC-only MC1 converter test template default; MC2_TEMPLATE overrides it"),
+    ],
+    "scripts/tests/test_mc1_convert_terrain_look.py": [
+        ("A:/Games/mc2-srcdata",  # drive-path: ok PC-only MC1 converter exemption
+         "PC-only MC1 converter test template default; MC2_TEMPLATE overrides it"),
+    ],
+    "scripts/tests/test_mc1_convert_standin_pick.py": [
+        ("A:/Games/mc2-srcdata/objects",  # drive-path: ok PC-only MC1 converter exemption
+         "PC-only MC1 converter test, skipif-guarded when the install is absent"),
+    ],
     "tools/examples/_prior_tree_export_impostor.py": [
         (r"A:\Games\mc2-opengl\mc2-win64-v0.3\data\tgl\128",
          "archived one-shot Blender example; a WRITE destination in a v0.3 "

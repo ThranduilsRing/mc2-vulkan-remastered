@@ -23,7 +23,7 @@ __all__ = ["SETS_JSON", "DEFAULT_CACHE", "SET_PICKS", "FAMILY_ALIAS", "file_sha2
            "load_sets", "verify_cached", "fetch_all"]
 
 SETS_JSON = Path(__file__).with_name("polyhaven_sets.json")
-DEFAULT_CACHE = Path("D:/mc2-assets/polyhaven")
+DEFAULT_CACHE = Path("D:/mc2-assets/polyhaven")  # drive-path: ok PC-only texture cache, --cache overrides
 API = "https://api.polyhaven.com"
 USER_AGENT = "Mozilla/5.0 (compatible; texture-fetch)"
 LICENCE = "CC0-1.0"
