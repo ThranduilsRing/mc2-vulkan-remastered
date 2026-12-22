@@ -868,6 +868,27 @@ class QuietLost(RuntimeError):
     """Admission failed before the game started."""
 
 
+def await_install(install, wait_s):
+    """Wait until nobody else has the install folder, with nothing in hand. Until 12-22 this wait (120 s) ran with the graphics card, the timing
+    reservation and the build freeze held, so the whole PC stood still for it."""
+    try:
+        rbb.deploy_lease.wait_free(str(install), wait_s)
+    except rbb.deploy_lease.FolderBusy as exc:
+        raise QuietLost(f"the install stayed busy: {exc}") from exc
+
+
+@contextlib.contextmanager
+def locked_install(install, lease):
+    """The install folder for one game run, taken after the card (host_lease LOCK ORDER). await_install found it free; when somebody took it in between,
+    the card goes back after FOLDER_GRACE_S (QuietLost: run_one starts over). A batch's card is not ours to give back, so there it waits longer."""
+    with contextlib.ExitStack() as held:
+        try:
+            held.enter_context(rbb.hold_install(install, wait_s=rbb.FOLDER_GRACE_S if lease.holds_alone() else rbb.INSTALL_WAIT_S))
+        except rbb.deploy_lease.FolderBusy as exc:
+            raise QuietLost(f"the install was taken while this run waited for the card: {exc}") from exc
+        yield
+
+
 def run_one(args, name, d, exe, arm_env, label, *, exe_hash, out, scenario, size, cores, quiet_pct, timing, stable_clocks, lease, gate):
     """One game run of one scene (and arm): quiet gate, exclusive XTX window, machine-load receipt.
     Owner rule 12-11: the quiet lease covers this one run only and is never held while waiting on the quiet gate."""
@@ -901,6 +922,8 @@ def run_one(args, name, d, exe, arm_env, label, *, exe_hash, out, scenario, size
             gate["runs"] += 1
             raise QuietLost(f"{tag}: CPUs {cores} still busy (need <{quiet_pct}%)")
         try:
+            if not lease.holds():
+                await_install(exe.parent, remaining())
             with (capture_lease(f"profile-4k {out.name} {tag}", args.drain_wait_s, remaining=remaining) if timing else contextlib.nullcontext()):
                 capture_one(args, name, d, exe, arm_env, label, exe_hash=exe_hash, remaining=remaining, gate=gate, quiet=quiet, scenario=scenario, size=size, cores=cores,
                             quiet_pct=quiet_pct, timing=timing, stable_clocks=stable_clocks, lease=lease)
@@ -986,7 +1009,7 @@ def capture_one(args, name, d, exe, arm_env, label, *, exe_hash, remaining, gate
                 lease.acquire("profile-4k", timeout_s=remaining())
             gate["remaining"] = remaining()  # charge admission only, never the capture itself
             d.mkdir(parents=True, exist_ok=True)
-            with gpu_contention.Watch() as contention, timing_clocks(stable_clocks, d), rbb.hold_install(exe.parent), \
+            with locked_install(exe.parent, lease), gpu_contention.Watch() as contention, timing_clocks(stable_clocks, d), \
                     arm_environ(name, arm_env), raise_contended(contention):
                 load_before = rbb.machine_load()
                 if rbb.ms.exe_block(exe)["sha256"] != exe_hash:

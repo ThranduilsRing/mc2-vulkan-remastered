@@ -240,8 +240,8 @@ def replay_environment(reference):
 def launch_window(exe, recheck, *, headless=False):
     # Headless run_mission's smoke child acquires its own install lease and
     # rechecks the explicit ref_commit there; it must never inherit our folder hold.
-    with host_lease.exclusive_window("tag replay", timeout_s=1200):
-        deploy_lease.acquire_lease_waiting(str(exe.parent), "tag replay", 120)
+    with contextlib.ExitStack() as window:
+        card_and_folder(window, str(exe.parent))
         held = True
         try:
             recheck()
@@ -250,12 +250,31 @@ def launch_window(exe, recheck, *, headless=False):
                 held = False
             yield
             if headless:
+                host_lease.release()     # nothing plays any more: the card does not wait for the folder
                 deploy_lease.acquire_lease_waiting(str(exe.parent), "tag replay post-child", 120)
                 held = True
             recheck()
         finally:
             if held:
                 deploy_lease.release_lease(str(exe.parent))
+
+
+def card_and_folder(window, folder, limit_s=1200):
+    """Enter the exclusive card on `window` and lock the folder. The folder is waited for with empty hands: until 12-22 the card stood still for up to
+    120 s meanwhile. When somebody takes the folder in between, the card goes back after 10 s and the wait starts over, at the old place in the line."""
+    asked, end = time.time(), time.monotonic() + limit_s
+    while True:
+        deploy_lease.wait_free(folder, max(0.0, end - time.monotonic()))
+        with contextlib.ExitStack() as card:
+            card.enter_context(host_lease.exclusive_window("tag replay", timeout_s=max(1.0, end - time.monotonic()), queued=asked))
+            try:
+                deploy_lease.acquire_lease_waiting(folder, "tag replay", 10)
+            except deploy_lease.FolderBusy:
+                if time.monotonic() >= end:
+                    raise
+                continue
+            window.push(card.pop_all())
+            return
 
 
 def capture_stage(stage, exe, sha, directory, doc):

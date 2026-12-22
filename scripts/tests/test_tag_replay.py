@@ -188,7 +188,7 @@ def test_host_before_install_and_recheck_after_wait(monkeypatch, tmp_path):
     events = []
     @contextlib.contextmanager
     def host(*a, **kw):
-        assert kw["timeout_s"] == 1200
+        assert 1190 < kw["timeout_s"] <= 1200
         events.append("host")
         yield
         events.append("host-release")
@@ -198,6 +198,33 @@ def test_host_before_install_and_recheck_after_wait(monkeypatch, tmp_path):
     with replay.launch_window(tmp_path / "mc2.exe", lambda: events.append("identity")):
         events.append("child")
     assert events == ["host", "install", "identity", "child", "identity", "install-release", "host-release"]
+
+
+def test_the_card_never_stands_still_for_the_folder(monkeypatch, tmp_path):
+    """Until 12-22 the exclusive card was held through both 120 s waits for the folder."""
+    events, busy = [], [replay.deploy_lease.FolderBusy("somebody else took it")]
+
+    @contextlib.contextmanager
+    def host(label, timeout_s, queued):
+        events.append("host")
+        try:
+            yield
+        finally:
+            events.append("host-release")
+
+    def install(folder, label, wait_s):
+        events.append(f"install {wait_s}")
+        if busy:
+            raise busy.pop()
+    monkeypatch.setattr(replay.host_lease, "exclusive_window", host)
+    monkeypatch.setattr(replay.host_lease, "release", lambda: events.append("card back"))
+    monkeypatch.setattr(replay.deploy_lease, "wait_free", lambda folder, wait_s: events.append("look"))
+    monkeypatch.setattr(replay.deploy_lease, "acquire_lease_waiting", install)
+    monkeypatch.setattr(replay.deploy_lease, "release_lease", lambda *a: events.append("install-release"))
+    with replay.launch_window(tmp_path / "mc2.exe", lambda: None, headless=True):
+        events.append("child")
+    assert events == ["look", "host", "install 10", "host-release", "look", "host", "install 10", "install-release", "child",
+                      "card back", "install 120", "install-release", "host-release"]
 
 
 def test_waited_identity_change_releases_install(monkeypatch, tmp_path):
