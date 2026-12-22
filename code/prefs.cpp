@@ -29,8 +29,21 @@ namespace mc2vk { void setFsrBelowNative(bool on); }   // GameOS/gameos/vk_upsca
 #include "Gates/preferences_legacy.h"
 extern long GameVisibleVertices;
 
+namespace {
+// FULLSCREEN-RES: the display refused a resolution (or the fullscreen entry): forget the unapplied size and keep the one really in effect.
+void onModeFailure(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH) {
+	if (drawW == 0 || drawH == 0) return;
+	if (static_cast<unsigned>(prefs.resolutionX) != refusedW || static_cast<unsigned>(prefs.resolutionY) != refusedH) return;
+	prefs.resolutionX = static_cast<long>(drawW);
+	prefs.resolutionY = static_cast<long>(drawH);
+	prefs.save();
+	gos_SetSavedResolution(drawW, drawH);
+}
+}
+
 int CPrefs::applyPrefs(bool applyRes) {
 	ZoneScopedN("CPrefs::applyPrefs");
+	gos_SetModeFailureHook(onModeFailure);
 	if (soundSystem) {
 		ZoneScopedN("CPrefs::applyPrefs soundSystem");
 
@@ -126,6 +139,7 @@ int CPrefs::applyPrefs(bool applyRes) {
 		if ((renderer != 0) && (renderer != 3))
 			localRenderer = 0;
 
+		gos_SetSavedResolution(this->resolutionX, this->resolutionY);   // the size every fullscreen entry applies, boot included
 		bool localFullScreen = fullScreen;
 		bool localWindow = !fullScreen;
 		if (Environment.fullScreen && fullScreen)

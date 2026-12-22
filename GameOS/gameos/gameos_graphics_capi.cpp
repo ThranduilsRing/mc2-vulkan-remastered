@@ -475,7 +475,18 @@ void __stdcall gos_ApplyOptionsResolution( DWORD Width, DWORD Height )
         FlagScope() { g_optionsResolutionApply = true; }
         ~FlagScope() { g_optionsResolutionApply = false; }
     } scope;
+    gos_SetSavedResolution(Width, Height);
     gos_SetScreenMode(Width, Height, 32, 0, false, false, false, false, 0, false, false, 0);
+}
+
+void __stdcall gos_SetSavedResolution( DWORD Width, DWORD Height )
+{
+    graphics::set_saved_fullscreen_size(Width, Height);
+}
+
+void __stdcall gos_SetModeFailureHook( void (*hook)(unsigned, unsigned, unsigned, unsigned) )
+{
+    graphics::set_mode_failure_hook(hook);
 }
 
 // [FORCE-43 v1] The centred 4:3 pillarbox rectangle. The scene composite, the mouse remap

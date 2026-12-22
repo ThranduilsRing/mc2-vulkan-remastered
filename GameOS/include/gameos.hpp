@@ -2650,6 +2650,11 @@ void __stdcall gos_SetScreenMode( DWORD Width, DWORD Height, DWORD bitDepth=16, 
 void __stdcall gos_SetHudResClampEnabled( bool enabled );
 // PERF-09 s4: options-screen resolution apply; resizes the physical window/swapchain live (the clamp still pins the logical HUD canvas).
 void __stdcall gos_ApplyOptionsResolution( DWORD Width, DWORD Height );
+// FULLSCREEN-RES: the saved resolution; every fullscreen entry (boot, toggle, deferred) applies it as the exclusive display mode.
+void __stdcall gos_SetSavedResolution( DWORD Width, DWORD Height );
+// A refused mode change reports (refused w, refused h, drawable w, drawable h actually in effect) on the window thread so the caller can
+// restore its saved setting.
+void __stdcall gos_SetModeFailureHook( void (*hook)(unsigned, unsigned, unsigned, unsigned) );
 
 
 
