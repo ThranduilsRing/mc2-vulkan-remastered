@@ -59,6 +59,8 @@ def test_fresh_install_covers_deploy_payload(tmp_path, monkeypatch):
     assert rels
     assert not [rel for rel in rels if guard.classify(rel) != "mutated"]
     assert guard.classify("DATA\\TGL\\128\\A.TGA.COOKSTAMP") == "mutated"
+    # Every destination is judged above; on the drive goes one file per folder and kind (12-23: all 6,000, twice, were a tenth of our file-table writes).
+    rels = set({(os.path.dirname(rel), Path(rel).suffix.casefold()): rel for rel in sorted(rels)}.values())
     src, dst = tmp_path / "source", tmp_path / "install"
     for rel in rels | {recipe, "data/terrain/stock.pak", "textures.fst", "data/tgl/128/stock.tga",
                        "mods/custom/data/model.glb"}:
