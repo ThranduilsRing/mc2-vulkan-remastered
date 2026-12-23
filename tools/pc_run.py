@@ -70,7 +70,7 @@ import seed_restamp  # noqa: E402
 import deploy_coherence_gate  # noqa: E402
 import pc_profile  # noqa: E402
 from smoke_lib import bounded_wait, host_lease, install_seal  # noqa: E402
-from smoke_lib.paths import LANE_INSTALL_ROOT, LANE_INSTALL_ROOTS, SCRATCH_ROOT, is_place_install, place_of_tree  # noqa: E402
+from smoke_lib.paths import LANE_INSTALL_ROOT, LANE_INSTALL_ROOTS, SCRATCH_ROOT, is_place_install, is_protected_install, place_of_tree  # noqa: E402
 
 OPS = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok PC-only runner; MC2_OPS_DIR overrides
 INSTALL_ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "D:/mc2-installs")  # drive-path: ok PC-only runner; MC2_INSTALL_ROOT overrides
@@ -999,6 +999,7 @@ def name_stray_stock(repo: Path, install: Path, say, seed: Path | None = None) -
             f"branch changes that data and its baselines. Files unlike {seed}: {', '.join(odd[:20]) + more or 'none by size'}. If they are no work of this branch, "
             + (f"put the install back to the seed: py -3 scripts/make-isolated-deploy.py --from {seed} --to {install} --for {branch_name(repo) or 'detached'}, then the same rows"
                if is_place_install(install.name) else f"use the standing install of this place: the same rows with --install {lane_install_root() / place_of_tree(repo)}" if place_of_tree(repo) else
+               f"{install} is no lane's: nothing there is yours to delete; run the rows in a lane install" if is_protected_install(install.name) else
                f"delete {install} and run the same rows again: they make it new"))
     except (OSError, ValueError, KeyError, StopIteration) as ex:
         say(f"[pc_run] install data not checked: {ex}")

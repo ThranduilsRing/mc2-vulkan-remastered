@@ -161,7 +161,7 @@ def test_an_install_in_use_is_not_refreshed(place, monkeypatch):
 @nt_only
 def test_the_shared_mod_packs_stay_only_as_their_store_lists_them(place):
     install, store = place.path, place.seed.parent / "_compat-core/k1"
-    tree(store, {"compat-core/data/tgl/a.tgl": b"model", "mc2x-compat/mod.json": b"{}", "mc2x-compat/a.csv": b"1"})
+    tree(store, {"compat-core/data/tgl/a.tgl": b"model", "compat-core/data/tgl/a.ini": b"scale", "mc2x-compat/mod.json": b"{}", "mc2x-compat/a.csv": b"1"})
     listing = {p.relative_to(store).as_posix(): [p.stat().st_size, p.stat().st_mtime_ns] for p in store.rglob("*") if p.is_file()}
     (store / ".files.json").write_text(json.dumps(listing))
     (install / si.COMPAT_KEY).write_text("k1")
@@ -172,9 +172,11 @@ def test_the_shared_mod_packs_stay_only_as_their_store_lists_them(place):
     assert (install / "mods/compat-core/data/tgl/a.tgl").exists() and clean(place)
     dp.replace_file(tree(install, {"mods/n.tmp": b"{ credit }"}) / "mods/n.tmp", install / "mods/mc2x-compat/mod.json")
     tree(install, {"mods/compat-core/data/tgl/b.tgl": b"added by the lane"})
+    dp.replace_file(tree(install, {"mods/n.tmp": b"tuned"}) / "mods/n.tmp", install / "mods/compat-core/data/tgl/a.ini")
     place("lane-3")
     held = {p.relative_to(install / "mods").as_posix(): p.read_bytes() for p in (install / "mods").rglob("*") if p.is_file() and "core_unlocks" not in p.parts}
-    assert held == {"compat-core/data/tgl/a.tgl": b"model", "mc2x-compat/mod.json": b"{}", "mc2x-compat/a.csv": b"1"} and clean(place)
+    assert held == {"compat-core/data/tgl/a.tgl": b"model", "compat-core/data/tgl/a.ini": b"scale", "mc2x-compat/mod.json": b"{}", "mc2x-compat/a.csv": b"1"} and clean(place)
+    assert put_aside(place) == {"mods/compat-core/data/tgl/a.ini": b"tuned"}
     assert (store / "mc2x-compat/mod.json").read_bytes() == b"{}"
     (install / "mods/compat-core/data/tgl/a.tgl").write_bytes(b"written through the link")     # the store's file too: neither is the build's any more
     place("lane-4")
@@ -333,6 +335,7 @@ def test_a_lane_that_outlives_its_claim_keeps_its_install(tmp_path, registry, al
 def test_a_dead_claim_of_the_same_tree_does_not_hide_the_next_lane(tmp_path, registry):
     install, asked = tree(tmp_path / "wt-pool-22", {".deployed_manifest.csv": b"m"}), []
     run = lambda argv, **_: asked.append(1) or subprocess.CompletedProcess(argv, 0)  # noqa: E731
+    registry((POOL, "dead", 100))
     si.claim(install, "")
     used(install, 90)
     registry((POOL, "dead", 100), (POOL, "alive", 2))                                          # stale since long when the tree was handed out again
@@ -361,6 +364,33 @@ def test_a_name_that_gets_another_tree_has_it_since_then(registry, tmp_path):
     assert since() == first
     lane_registry.register_lane(ROOT, "study", worktree=POOL)
     assert since() > first
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_a_registry_that_was_out_of_reach_once_does_not_make_the_lane_another(registry, tmp_path, missing):
+    """Review of 50e9c9dc: git did not answer in time, the state said "detached", and the lane's renewed claim then looked like somebody else's."""
+    install, asked = tree(tmp_path / "wt-pool-22", {".deployed_manifest.csv": b"m"}), []
+    if not missing:
+        (tmp_path / "registry.json").write_text("{", encoding="utf-8")
+    si.finish(install, "", {"system.cfg": [1]})
+    used(install, 14)
+    registry((POOL, "study", 1))
+    assert not si.hand_over(install, "", run=None)
+    state = si.read_state(install)
+    assert (state["for"], state["copies"]) == ("study", {"system.cfg": [1]}) and state["since"]
+    used(install, 1)
+    registry((POOL, "next", 0))
+    assert si.hand_over(install, "", run=lambda argv, **_: asked.append(1) or subprocess.CompletedProcess(argv, 0)) and asked == [1]
+
+
+def test_a_session_that_registers_late_with_an_install_is_no_hand_out(registry, tmp_path):
+    install = tree(tmp_path / "wt-pool-22", {".deployed_manifest.csv": b"m"})
+    registry((POOL, "study", 20), (POOL, "session", 1))
+    store = tmp_path / "registry.json"
+    lanes = json.loads(store.read_text())
+    lanes["lanes"]["session"]["deploy_lane"] = "D:/mc2-seed/wt-pool-22"
+    store.write_text(json.dumps(lanes))
+    assert si.holder(install)[0] == "study"
 
 
 def test_a_dead_lanes_name_that_comes_back_to_its_old_tree_is_another_user(registry, tmp_path):

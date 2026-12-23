@@ -261,6 +261,8 @@ def refresh(src, dst, to_link, to_copy, stamp, sha, lane='', left_root=None, cra
         touched.update(r for r in pool.map(link, to_link) if r)
         rows = list(pool.map(copy, to_copy))
     for rel, source in repair.items():
+        if rel in files and of_the_lane(rel, files[rel]):
+            put_aside(rel)
         _swap_in(lambda pending, source=source: shutil.copy2(source, pending), dst / rel)
     done['linked'] = len(touched)
     done['copied'] = sum(1 for r in rows if r[2])
@@ -344,7 +346,7 @@ SEED_TRIES = 6
 
 def claims_of(install) -> tuple:
     """-> ([(registered, last touch, name, handed out)] of every claim on the tree of this install, oldest first, stale or not; how long a claim lives).
-    RuntimeError when the lane registry cannot be read."""
+    RuntimeError when the lane registry cannot be read, or is not there: lane_registry looks in the tree itself when git does not answer in time."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/repo_intel'))
     import lane_registry  # noqa: PLC0415
     tree = lane_registry._norm(tree_of_place(install)).rstrip('/')
@@ -355,14 +357,17 @@ def claims_of(install) -> tuple:
         except ValueError:
             return 0
     listed = lane_registry.list_lanes(Path(__file__).resolve().parents[1])
-    return sorted((at(e, 'registered_utc'), at(e, 'last_touch_utc'), e.get('name') or '?', bool(e.get('deploy_lane')) or str(e.get('note')).startswith('make_wt'))
+    if not Path(listed['store']).is_file():
+        raise RuntimeError(f"no lane registry at {listed['store']}")
+    slot = tree.rsplit('/', 1)[-1].startswith('mc2-slot')   # lane_slot claims with the install, make_wt with its note; whatever else a session registers is no hand-out
+    return sorted((at(e, 'registered_utc'), at(e, 'last_touch_utc'), e.get('name') or '?', bool(e.get('deploy_lane')) if slot else str(e.get('note')).startswith('make_wt'))
                   for e in listed['lanes'] if tree and lane_registry._norm(e.get('worktree') or '').rstrip('/') == tree), listed['ttl_secs']
 
 
 def holder(install) -> tuple:
     """-> (name, since) of the lane that has the tree of this install, or ('', 0).
     A tree is handed out again only after its claim was released or got stale. So a claim that was added while an earlier one was fresh is the same lane's
-    (repo.register_lane at a session start), and one that make_wt or lane_slot (note, deploy_lane) added later than that is the next lane's. Whether a
+    (repo.register_lane at a session start), and one that make_wt or lane_slot added later than that is the next lane's. Whether a
     claim is stale NOW says nothing: a lane may work for longer than a claim lives."""
     claims, lives = claims_of(install)
     name, since, fresh_until = '', 0, None
@@ -388,14 +393,14 @@ def claim(install, branch: str) -> None:
 
 
 def another_lane_had_it(install, state: dict, branch: str) -> bool:
-    """Only when it is certain: the install was made ready, and the tree was handed out to somebody after that. No state (an install from before 12-23),
-    no claim, the same name, the same branch or a registry that cannot be read: no."""
+    """Only when it is certain: the install was made ready for a claim (`since`), and the tree was handed out to somebody else after that. No state (an install
+    from before 12-23), a state from when no claim was known, no claim now, the same name, the same branch or a registry that cannot be read: no."""
     try:
         name, since = holder(install)
     except RuntimeError as ex:
         print(f'standing install {install}: {ex}; kept as it is', file=sys.stderr)
         return False
-    if not name or not state.get('at') or since <= state['at'] or name == state.get('for'):   # the same name again: its claim ran out and it renewed it
+    if not name or not state.get('since') or not state.get('at') or since <= state['at'] or name == state.get('for'):   # the same name again: its claim ran out and it renewed it
         return False
     return not branch or branch != state.get('branch')
 
@@ -408,7 +413,7 @@ def hand_over(install, lane: str, say=print, run=subprocess.run, pause=lambda s:
         return False
     state = read_state(install)
     if not force and not (install / MARKER).exists() and not another_lane_had_it(install, state, lane):
-        if not state:
+        if not state.get('since'):   # whose it is was not known: now it is, if anybody has a claim
             claim(install, lane)
         return False
     say(f'standing install {install}: last used by {state.get("for") or "an unknown lane"}; back to the seed for {lane or "a detached tree"}')
