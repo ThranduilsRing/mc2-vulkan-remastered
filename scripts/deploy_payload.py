@@ -5395,9 +5395,10 @@ def planned_overrides(items, target):
     return files | {rel: Path(src) for src, rel, _ in items if rel.startswith("data/model_overrides/")}
 
 
-def prepare_trees(src_root, target, items, merge):
+def prepare_trees(src_root, target, items, merge, own_importer=False):
     """Build the model importer and cook the missing tree recipes into the shared cache; -> (importer, its key), or None when the install has no
-    tree models. This waits in the build line and for other deploys' cooks, so it comes before the first write into the target."""
+    tree models. This waits in the build line and for other deploys' cooks, so it comes before the first write into the target.
+    A lane takes the importer another tree built from the same inputs; own_importer (v0.4) always builds."""
     import build_ledger
     import kit_payload
     files = planned_overrides(items, target)
@@ -5406,9 +5407,18 @@ def prepare_trees(src_root, target, items, merge):
     # Resumable: models publish to the per-model shared cache, so a rerun after a timeout continues. Under heavy
     # box/XTX load 900 s can be too short; MC2_TREE_COOK_TIMEOUT_S raises it for that deploy.
     with build_ledger.step("tree-cook", src_root, target), deploy_phase("tree cook", float(os.environ.get("MC2_TREE_COOK_TIMEOUT_S") or 900)):
-        with phase_paused(), merge_place(merge):   # queueing in the build line is not work, so the phase clocks are paused for it
-            tool = kit_payload.build_importer(src_root)
-        key = kit_payload.importer_source_key(src_root, Path(tool).parent)
+        ready = None if own_importer else kit_payload.ready_importer(src_root)
+        if ready:
+            tool, key = ready
+        else:
+            with phase_paused(), merge_place(merge):   # queueing in the build line is not work, so the phase clocks are paused for it
+                tool = kit_payload.build_importer(src_root)
+            key = kit_payload.importer_source_key(src_root, Path(tool).parent)
+            if not own_importer:
+                try:
+                    kit_payload.share_importer(src_root, tool, key)
+                except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                    log(f"WARN: this importer is not kept for other trees: {exc}")
         receipts = kit_payload.HashReceipts(Path(target) / ".deploy-receipts.json")
         scratch = deploy_scratch(target, "trees")
         try:
@@ -5530,7 +5540,7 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     trees = None
     if not reuse:
         try:
-            trees = prepare_trees(src_root, target, items, merge=v04 and not unverified)
+            trees = prepare_trees(src_root, target, items, merge=v04 and not unverified, own_importer=v04)
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
             if args.target == "game":  # v0.4 must ship precooked trees; lane installs keep the soft warning
                 fail(f"tree model precook failed: {exc}")

@@ -242,3 +242,31 @@ def test_only_store_files_are_linked(tmp_path):
     held.write_text("x")
     dst.write_text("the install's own")
     assert not dp.link_from_store(str(held), str(dst)) and dst.read_text() == "the install's own"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the full stamp with ChangeTime is NTFS's")
+def test_a_link_to_the_seed_is_not_read_again_and_any_change_is(tmp_path):
+    """12-23: the first deploy into a new lane install read 14 GB that the seed's check had just read."""
+    import importlib.util
+    import kit_payload
+    spec = importlib.util.spec_from_file_location("iso_receipts", Path(dp.__file__).with_name("make-isolated-deploy.py"))
+    iso = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(iso)
+    seed, lane = tmp_path / "_lean-seed", tmp_path / "lane"
+    seed.mkdir()
+    lane.mkdir()
+    for name in ("Big.pak", "edited.pak", "own.pak"):
+        (seed / name).write_bytes(b"seed")
+        os.link(seed / name, lane / name)
+    rows = {n.casefold(): {"stamp": iso.content_stamp(seed / n), "sha256": "of-the-seed"} for n in ("Big.pak", "edited.pak", "own.pak")}
+    (seed / ".seed-parity-verification.json").write_text(json.dumps(rows))
+    st = (lane / "edited.pak").stat()
+    (lane / "edited.pak").write_bytes(b"SEED")                       # same size, and the old mtime put back
+    os.utime(lane / "edited.pak", ns=(st.st_atime_ns, st.st_mtime_ns))
+    (lane / "own.pak").unlink()
+    (lane / "own.pak").write_bytes(b"seed")
+    receipts = kit_payload.HashReceipts(lane / ".deploy-receipts.json")
+    assert receipts.digest(lane / "Big.pak") == "of-the-seed"
+    assert receipts.digest(lane / "Big.pak", force=True) == sha(b"seed")
+    assert receipts.digest(lane / "edited.pak") == sha(b"SEED") and receipts.digest(lane / "own.pak") == sha(b"seed")
+    assert kit_payload.HashReceipts(lane / "source-receipts.json").digest(lane / "own.pak") == sha(b"seed")
