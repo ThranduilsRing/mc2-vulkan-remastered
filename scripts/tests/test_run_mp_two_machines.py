@@ -220,3 +220,34 @@ def test_the_laptop_hash_code_runs_on_its_own(tmp_path, capsys):
     install_with(tmp_path, {"data/tgl/a.ini": b"disk"}, {"data/tgl/b.glb": b"model"})
     exec(compile(tm.sim_set_code(str(tmp_path)), "remote", "exec"), {"__name__": "remote"})
     assert json.loads(capsys.readouterr().out.splitlines()[-1]) == tm.sim_set(tmp_path)
+
+
+@pytest.mark.parametrize("rcs, results, want", [
+    ((0, 0), ("PASS", "PASS"), None),
+    ((1, 0), ("FAIL", "PASS"), "role, client, PC launcher rc=1"),
+    ((0, 1), ("PASS", "FAIL"), "role, host, farm job rc=1"),
+    ((0, None), ("PASS", "PASS"), "role, host, farm job rc=None"),
+    ((0, 0), ("PASS", "FAIL"), "role, host, engine shutdown incomplete"),
+    ((0, 0), ("PASS", None), "role, host, no role verdict")])
+def test_equal_traces_need_both_role_verdicts_too(tmp_path, rcs, results, want):
+    """12-22 tip review: a role that failed its own checks ('engine shutdown incomplete', exit 1) still read PASS."""
+    paths = [tmp_path / side / "result.json" for side in ("pc", "laptop")]
+    for path, result in zip(paths, results):
+        if result:
+            path.parent.mkdir(parents=True)
+            run = dict(result=result, **({} if result == "PASS" else {"error": "engine shutdown incomplete"}))
+            path.write_text(json.dumps(dict(result=result, runs=[run])), encoding="utf-8")
+    failure = tm.role_failure(*rcs, *paths)
+    assert failure is None if want is None else failure.startswith(want)
+
+
+def test_the_pace_ignores_the_teardown_after_the_last_step():
+    """12-22 tip review: 30 Hz for 300 s then 21 s of shutdown read 28.03 steps/s and FAIL."""
+    progress = []
+    for second in range(1, 301):
+        tm.note_progress(progress, second * 30, float(second))
+    for second in range(301, 322):
+        tm.note_progress(progress, 9000, float(second))
+    tm.note_progress(progress, 0, 400.0)
+    assert tm.pace(progress) == dict(rate=30.0, trace_seconds=299.0)
+    assert tm.pace([(30, 1.0)]) == {}

@@ -1,6 +1,7 @@
 """run_mp_loopback_proof.py: Linux-only options are refused, and --render needs a capture per selected peer."""
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -107,6 +108,14 @@ def test_compare_only_at_the_normal_clock_takes_the_common_steps(tmp_path, monke
     monkeypatch.setattr(sys, "argv", ["run_mp_loopback_proof.py", "--install", str(tmp_path), "--out", str(tmp_path),
                                       "--compare-only", "--ticks", "900", *clock])
     assert lp.main() == want
+
+
+def test_compare_only_at_the_normal_clock_needs_the_ticks_for_combat_too(tmp_path, monkeypatch):
+    """12-22 tip review: --combat dropped the step minimum, and 64 equal steps passed for a 9000-step request."""
+    _traces(tmp_path, 64, 64)
+    monkeypatch.setattr(sys, "argv", ["run_mp_loopback_proof.py", "--install", str(tmp_path), "--out", str(tmp_path),
+                                      "--compare-only", "--ticks", "9000", "--wall-clock", "--combat"])
+    assert lp.main() == 1 and "required tick count" in json.loads((tmp_path / "result.json").read_text())["runs"][0]["error"]
 
 
 

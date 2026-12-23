@@ -236,6 +236,35 @@ def first_failure(host: Path, client: Path, ticks: int, rcs: dict, wall_clock: b
     return None
 
 
+def role_failure(rc_launcher, rc_job, pc_result: Path, laptop_result: Path) -> str | None:
+    """Matching traces are not enough: each machine's role harness must also say PASS (12-22 tip review: a role that
+    failed its own checks, e.g. 'engine shutdown incomplete', exited 1 and the run still read PASS)."""
+    for side, rc, what in (("client", rc_launcher, "PC launcher"), ("host", rc_job, "farm job")):
+        if rc != 0:
+            return f"role, {side}, {what} rc={rc}"
+    for side, path in (("client", pc_result), ("host", laptop_result)):
+        try:
+            verdict = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return f"role, {side}, no role verdict ({path} missing or unreadable)"
+        if verdict.get("result") != "PASS":
+            return f"role, {side}, {'; '.join(run.get('error', '?') for run in verdict.get('runs', [])) or verdict.get('result')}"
+    return None
+
+
+def note_progress(progress: list, step: int, now: float) -> None:
+    """Sample the client's pace only when its step advances: the teardown after the last step is not simulation time."""
+    if step and (not progress or step > progress[-1][0]):
+        progress.append((step, now))
+
+
+def pace(progress: list) -> dict:
+    if len(progress) > 1 and progress[-1][1] > progress[0][1]:
+        (s0, t0), (s1, t1) = progress[0], progress[-1]
+        return dict(rate=round((s1 - s0) / (t1 - t0), 2), trace_seconds=round(t1 - t0, 1))
+    return {}
+
+
 def options_values(text: str) -> dict:
     found = dict.fromkeys(OPTIONS, "missing")
     for line in text.splitlines():
@@ -424,9 +453,7 @@ def one_run(args, laptop: Laptop, delta: Path, job_file: Path, run: int, run_dir
                                 stdout=log, stderr=subprocess.STDOUT, **console_child.child_kwargs(redirected=True))
         progress = []
         while proc.poll() is None:
-            steps = read_hashes(client / "session.trace")
-            if steps:
-                progress.append((max(steps), time.monotonic()))
+            note_progress(progress, max(read_hashes(client / "session.trace"), default=0), time.monotonic())
             time.sleep(1)
         log.close()
         # The host has stayed up after its peer left (STOP MP peer disconnected, 12-22): after a grace period stop the
@@ -434,9 +461,7 @@ def one_run(args, laptop: Laptop, delta: Path, job_file: Path, run: int, run_dir
         if not wait_done(laptop, job_id, args.host_grace):
             stopped = stop_job_game(laptop, job_id)
             facts["notes"].append(f"host still running {args.host_grace:.0f} s after the client ended; stopped the job's mc2.exe ({stopped})")
-        if len(progress) > 1 and progress[-1][1] > progress[0][1]:
-            (s0, t0), (s1, t1) = progress[0], progress[-1]
-            facts.update(rate=round((s1 - s0) / (t1 - t0), 2), trace_seconds=round(t1 - t0, 1))
+        facts.update(pace(progress), rc_launcher=proc.returncode)
     else:
         failure = {"DONE": "listen, host, the farm job ended before LISTENING",
                    "QUEUE_TIMEOUT": f"queue, host, no farm turn within {args.queue_wait:.0f} s (job cancelled)",
@@ -478,6 +503,9 @@ def one_run(args, laptop: Laptop, delta: Path, job_file: Path, run: int, run_dir
             facts["compare"] = f"rc={compared.returncode} {compared.stderr.strip()[-300:]}"
         if failure is None and not facts["compare"].startswith("PASS"):
             failure = f"compare, both, {facts['compare']}"
+    if failure is None:
+        failure = role_failure(facts.get("rc_launcher"), facts.get("rc_job"), run_dir / "pc" / "result.json",
+                               run_dir / "laptop" / job_id / "mp" / "result.json")
     if failure is None and facts["exe_pc"] != facts.get("exe_laptop"):
         failure = "preflight, both, the exe SHA differs between the machines"
     return failure, facts
