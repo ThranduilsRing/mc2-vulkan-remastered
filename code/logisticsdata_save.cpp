@@ -1176,10 +1176,10 @@ std::optional<std::reference_wrapper<LogisticsVariant>> LogisticsData::getVarian
 	return std::nullopt;
 }
 
-LogisticsVariant* LogisticsData::vehicleVariantByFitID( long fitID )
+LogisticsVariant* LogisticsData::variantByFitID( long fitID, bool vehicle )
 {
 	for (auto& variant : variants)
-		if (variant->getChassis()->isVehicle() && variant->getChassis()->fitID == fitID)
+		if (variant->getChassis()->isVehicle() == vehicle && variant->getChassis()->fitID == fitID)
 			return variant.get();
 	return nullptr;
 }

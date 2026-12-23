@@ -1264,7 +1264,8 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 			if (objType)	//We have an object type to copy from!!
 			{
 
-				obj->init(true, objType);
+				if (objType->getAppearanceTypeName()) obj->init(true, objType);
+				else obj->initWithAppearance(true, objType, BattleMech::savedChassisStem(data));   // an imported chassis: the type has no body of its own
 				obj->setExists(true);
 				record.load(*obj);
 			}
