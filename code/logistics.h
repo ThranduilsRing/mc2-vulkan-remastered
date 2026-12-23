@@ -70,6 +70,9 @@ class Logistics
 		void start (long logState);		//Actually Starts execution of logistics in state Specified
 		bool initObjectiveFixture(mc2::czstring missionName);
 		void stop (void);				//Guess what this does!
+		// The front end after a two-player match. Not start(log_SPLASH): that runs initializeLogData(), which takes the force group
+		// out of the loaded campaign and would add the match's mechs to it.
+		void returnToMenuFromMatch (void);
 				
 		long update (void);
 		

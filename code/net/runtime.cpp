@@ -122,14 +122,26 @@ std::uint32_t delayMs = 0;
 struct DelayedPacket { std::chrono::steady_clock::time_point due; save::Bytes bytes; };
 std::deque<DelayedPacket> delayed;
 void clearMatchData();
+std::optional<StopNotice> stopNotice;   // outside LobbyState: endMission() clears that
+// Origin, close code and trace path have to be read before endMission() clears them.
+void recordStop(StopReason reason) {
+    std::error_code ec;
+    auto log = std::filesystem::absolute(userFile("session.trace"), ec);
+    const auto text = log.make_preferred().u8string();
+    stopNotice = StopNotice{reason, std::string(text.begin(), text.end()), std::chrono::steady_clock::now()};
+}
 [[noreturn]] void fail(std::string_view reason) {
     std::fprintf(stderr, "Multiplayer stopped: %.*s\n", static_cast<int>(reason.size()), reason.data());
     if (trace) { trace << "STOP " << reason << '\n' << std::flush; }
     std::fflush(nullptr);
+    const bool lobbyMatch = origin == MissionOrigin::Lobby;
+    const auto why = stopReason(reason, session ? session->peerCloseCode() : Session::closeLost);
+    if (session) session->closeWith(why == StopReason::Desync ? Session::closeDesync : Session::closeFault);
+    if (lobbyMatch) recordStop(why);
     fromLobby = false;
     endMission();
     restoreUserDirectory();
-    status = 3;
+    if (!lobbyMatch) status = 3;   // None included: a --host/--join run can stop before beginMission names the origin
     throw SessionStopped{};
 }
 save::Digest executableHash() {
@@ -342,6 +354,30 @@ std::string endpointArgument(bool host, std::optional<std::string_view> followin
     if (!host) throw std::runtime_error("--join requires IP:port");
     return allInterfacesEndpoint({});
 }
+namespace {
+void readOrdersFile() {
+    if (!std::filesystem::exists(userFile("orders.txt"))) return;
+    std::ifstream file(userFile("orders.txt"));  // path-audit: loose-only (MP proof user dir)
+    if (!file) throw std::runtime_error("cannot open MP orders fixture");
+    std::string line;
+    while (std::getline(file, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream input(line);
+        ScriptOrder row{};
+        if (!(input >> row.tick >> row.mover >> row.verb)) throw std::runtime_error("invalid MP script row");
+        if (row.verb == "desync") { forcedDesyncTick = row.tick; continue; }
+        if (row.verb == "delay") {
+            if (!(input >> delayMs) || delayMs > 250) throw std::runtime_error("MP shim delay must be 0..250 ms");
+            continue;
+        }
+        if ((row.verb != "move" && row.verb != "skip" && row.verb != "stop" && row.verb != "reject" && row.verb != "attack" && row.verb != "hunt" && row.verb != "gmove") ||
+            ((row.verb == "move" || row.verb == "gmove") && !(input >> row.x >> row.y)) ||
+            ((row.verb == "attack" || row.verb == "hunt") && !(input >> row.target)) || (!scripted.empty() && row.tick < scripted.back().tick))
+            throw std::runtime_error("invalid MP script (tick mover move x y | skip | stop | attack target-part | hunt target-part)");
+        scripted.push_back(row);
+    }
+}
+}
 void configure(int argc, char** argv) {
     executable = std::filesystem::absolute(argv[0]);
     for (int i = 1; i < argc; ++i) {
@@ -368,27 +404,7 @@ void configure(int argc, char** argv) {
     for (const auto* name : {"prefs.cfg", "options.cfg", "orgprefs.cfg"})
         if (std::filesystem::exists(name) && !std::filesystem::exists(userFile(name)))
             std::filesystem::copy_file(name, userFile(name));
-    if (std::filesystem::exists(userFile("orders.txt"))) {
-        std::ifstream file(userFile("orders.txt"));  // path-audit: loose-only (MP proof user dir)
-        if (!file) throw std::runtime_error("cannot open MP orders fixture");
-        std::string line;
-        while (std::getline(file, line)) {
-            if (line.empty() || line[0] == '#') continue;
-            std::istringstream input(line);
-            ScriptOrder row{};
-            if (!(input >> row.tick >> row.mover >> row.verb)) throw std::runtime_error("invalid MP script row");
-            if (row.verb == "desync") { forcedDesyncTick = row.tick; continue; }
-            if (row.verb == "delay") {
-                if (!(input >> delayMs) || delayMs > 250) throw std::runtime_error("MP shim delay must be 0..250 ms");
-                continue;
-            }
-            if ((row.verb != "move" && row.verb != "skip" && row.verb != "stop" && row.verb != "reject" && row.verb != "attack" && row.verb != "hunt" && row.verb != "gmove") ||
-                ((row.verb == "move" || row.verb == "gmove") && !(input >> row.x >> row.y)) ||
-                ((row.verb == "attack" || row.verb == "hunt") && !(input >> row.target)) || (!scripted.empty() && row.tick < scripted.back().tick))
-                throw std::runtime_error("invalid MP script (tick mover move x y | skip | stop | attack target-part | hunt target-part)");
-            scripted.push_back(row);
-        }
-    }
+    readOrdersFile();
 }
 void redirectLogs() {
     if (userDirectory.empty()) return;
@@ -458,7 +474,20 @@ void prepareLobbyDirectory() {
         std::string option = "--mp-user-dir";
         char* args[] = {exe.data(), option.data(), directory.data()};
         configure(3, args);
+    } else {
+        // --mp-user-dir keeps one folder for the whole process, and endMission() dropped the last match's rows: read them again.
+        scripted.clear();
+        nextScript = forcedDesyncTick = delayMs = 0;
+        readOrdersFile();
     }
+}
+// A second lobby match in the same --mp-user-dir must not overwrite the trace the player was just pointed at.
+unsigned lobbyMatchesInFolder = 0;
+void keepEarlierTrace() {
+    if (!explicitUserDirectory || !lobbyMatchesInFolder++) return;
+    std::error_code ec;
+    std::filesystem::rename(userFile("session.trace"), userFile("session." + std::to_string(lobbyMatchesInFolder - 1) + ".trace"), ec);
+    if (ec) std::fprintf(stderr, "Multiplayer: the earlier trace could not be kept: %s\n", ec.message().c_str());
 }
 }
 void openLobby(bool host, std::string_view address, std::string_view mission) {
@@ -569,6 +598,48 @@ std::string takeLobbyStart() {
     return mission;
 }
 int exitStatus() { return status; }
+StopReason stopReason(std::string_view error, std::uint32_t peerCloseCode) {
+    if (error.starts_with("MP_DESYNC")) return StopReason::Desync;
+    if (error.starts_with("protocol version mismatch") || error.starts_with("simulation code version mismatch")) return StopReason::Version;
+    if (error != "MP peer disconnected") return StopReason::Fault;
+    switch (peerCloseCode) {
+    case Session::closeLost: return StopReason::Lost;
+    case Session::closeLeft: return StopReason::Left;
+    case Session::closeDesync: return StopReason::Desync;   // the other side saw the difference first; its last hash may still be unread here
+    default: return StopReason::Fault;
+    }
+}
+const char* stopReasonId(StopReason reason) {
+    switch (reason) {
+    case StopReason::Lost: return "lost";
+    case StopReason::Left: return "left";
+    case StopReason::Desync: return "desync";
+    case StopReason::Version: return "version";
+    case StopReason::Self: return "self";
+    case StopReason::Fault: break;
+    }
+    return "fault";
+}
+std::string stopSentence(const StopNotice& notice) {
+    switch (notice.reason) {
+    case StopReason::Lost: return "The connection to the other player was lost.";
+    case StopReason::Left: return "The other player left the match.";
+    case StopReason::Desync: return "The two games no longer matched, so the match was stopped. Details: " + notice.log;
+    case StopReason::Version: return "The two players have different versions of the game.";
+    case StopReason::Self: return {};
+    case StopReason::Fault: break;
+    }
+    return "The match was stopped by a problem. Details: " + notice.log;
+}
+std::optional<StopNotice> takeStopNotice() { return std::exchange(stopNotice, std::nullopt); }
+[[noreturn]] void leaveMatch() {
+    if (trace) trace << "LEAVE slot=" << localSlot() << '\n' << std::flush;
+    if (session) session->closeWith(Session::closeLeft);
+    if (origin == MissionOrigin::Lobby) recordStop(StopReason::Self);
+    fromLobby = false;
+    endMission();
+    throw SessionStopped{};
+}
 [[noreturn]] void stop(std::string_view reason) { fail(reason); }
 std::expected<sim::OrderReceipt, sim::OrderError> admitAgreedOrder(sim::TacticalOrderQueue& queue,
     sim::OrderEnvelope order, const sim::OrderAdmissionValidator& validator) {
@@ -588,6 +659,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     // One overall rendezvous cap, including local cold loading and identity work.
     began = lastProgress = std::chrono::steady_clock::now();
     if (session && !fromLobby) fail("MP mission replacement is not supported");
+    if (fromLobby) keepEarlierTrace();
     trace.open(userFile("session.trace"), std::ios::trunc);
     if (!trace) fail("cannot open MP trace");
     Identity identity = fromLobby ? lobbyIdentity : Identity{executableHash(), {}, {}, 0};
@@ -707,6 +779,8 @@ bool prepareTick(bool due) {
         } else {
             if (!gate) {
                 if (!session->connected()) {
+                    // connected() is also false once the session failed: then its own reason counts, not the barrier.
+                    if (!session->error().empty()) fail(session->error());
                     const auto snapshot = session->loadSnapshot();
                     trace << "LOADED failure-time snapshot phase-ready=" << snapshot.phaseReady
                         << " localLoaded=" << snapshot.localLoaded << " loadedSent=" << snapshot.loadedSent
@@ -826,6 +900,10 @@ struct RecordedSession final : Session {
     bool connected() const override { return ready && fault.empty(); }
     void missionLoading(bool) override {}
     std::string error() const override { return fault; }
+    std::uint32_t remoteCode = Session::closeLost;
+    static inline std::uint32_t closedWith = Session::closeLost;   // outlives the session, which the stop destroys
+    void closeWith(std::uint32_t code) override { closedWith = code; }
+    std::uint32_t peerCloseCode() const override { return remoteCode; }
 };
 struct RuntimeAdmission final : sim::OrderAdmissionValidator {
     bool permitted(const sim::OrderSource&, const sim::OrderEnvelope&) const override { return true; }
@@ -1049,8 +1127,16 @@ void testUserDirectoryLifecycle() {
         lobby.started = true; lobby.mission = "mc2_01";
         REQUIRE(takeLobbyStart() == "mc2_01");
         std::filesystem::create_directory(userDirectory / "session.trace");
+        const auto inMatch = std::filesystem::absolute(userDirectory / "session.trace");
+        status = 0;
         CHECK_THROWS_AS(beginMission("mc2_01", 12345), SessionStopped);
         CHECK(missionOrigin() == MissionOrigin::None);
+        // The notice names the match's private folder, although the player's own folder is back by now.
+        const auto notice = takeStopNotice();
+        REQUIRE(notice);
+        CHECK(notice->reason == StopReason::Fault);
+        CHECK(std::filesystem::path(std::u8string(notice->log.begin(), notice->log.end())) == inMatch);
+        CHECK(exitStatus() == 0);
         restored();
     }
     SUBCASE("ordinary single player and explicit override") {
@@ -1065,6 +1151,21 @@ void testUserDirectoryLifecycle() {
         beginMission("mc2_01", 12345); endMission(); CHECK(userDirectory == explicitDir);
         CHECK_THROWS_AS(stop("explicit directory failure"), SessionStopped);
         CHECK(userDirectory == explicitDir);
+        // Two lobby matches in this one folder: the second reads its orders again and keeps the first one's trace.
+        struct Counter { unsigned before = std::exchange(lobbyMatchesInFolder, 0); ~Counter() { lobbyMatchesInFolder = before; } } counter;
+        std::vector<save::Bytes> sent;
+        for (int match = 1; match != 3; ++match) {
+            std::ofstream(explicitDir / "orders.txt") << (match == 1 ? "10 0 stop\n" : "20 0 stop\n30 0 desync\n");
+            prepareLobbyDirectory();
+            REQUIRE(scripted.size() == 1); CHECK(scripted[0].tick == static_cast<sim::Tick>(match * 10));
+            CHECK(forcedDesyncTick == (match == 1 ? 0u : 30u));
+            lobbyTransport = std::make_unique<RecordedSession>(sent);
+            lobby.started = true; lobby.mission = "mc2_01";
+            REQUIRE(takeLobbyStart() == "mc2_01");
+            beginMission("mc2_01", 12345); endMission();
+            CHECK(std::filesystem::exists(explicitDir / "session.trace"));
+            CHECK(std::filesystem::exists(explicitDir / "session.1.trace") == (match == 2));
+        }
     }
 }
 void testTerminalRow() {
@@ -1167,6 +1268,43 @@ void testMissionLifecycle() {
     CHECK(callbacks == 0);
     CHECK_FALSE(missionHandshakePending);
     endMission(); clean();
+    // A stopped lobby match: exit code stays 0, and one notice names the reason and the trace (227).
+    status = 0;
+    struct Case { const char* error; std::uint32_t remote; StopReason want; std::uint32_t told; };
+    for (const auto& c : {Case{"MP peer disconnected", Session::closeLost, StopReason::Lost, Session::closeFault},
+                          Case{"MP peer disconnected", Session::closeLeft, StopReason::Left, Session::closeFault},
+                          Case{"MP peer disconnected", Session::closeFault, StopReason::Fault, Session::closeFault},
+                          Case{"MP peer disconnected", Session::closeDesync, StopReason::Desync, Session::closeDesync}}) {
+        launch(firstSent);
+        auto* stopped = static_cast<RecordedSession*>(session.get());
+        stopped->fault = c.error; stopped->remoteCode = c.remote;
+        // The peer left right behind its first packets: the reason is the lost peer, not "MP input before LOADED barrier".
+        stopped->incoming.push_back(hello(missionIdentity)); stopped->incoming.push_back(save::Bytes(8, 1));
+        bindQueue(queue, std::make_unique<RuntimeAdmission>(), {}, {});
+        CHECK_THROWS_AS(prepareTick(true), SessionStopped);
+        CHECK(exitStatus() == 0);
+        const auto notice = takeStopNotice();
+        REQUIRE(notice);
+        CHECK(notice->reason == c.want);
+        CHECK(RecordedSession::closedWith == c.told);
+        const auto log = std::filesystem::path(std::u8string(notice->log.begin(), notice->log.end()));
+        CHECK(log.is_absolute()); CHECK(std::filesystem::exists(log));
+        CHECK_FALSE(takeStopNotice());   // handed out once
+        clean();
+    }
+    launch(firstSent);
+    CHECK_THROWS_AS(leaveMatch(), SessionStopped);
+    CHECK(RecordedSession::closedWith == Session::closeLeft);
+    CHECK(exitStatus() == 0);
+    REQUIRE(stopNotice); CHECK(takeStopNotice()->reason == StopReason::Self);
+    clean();
+    // Every other origin, None included (a stop before beginMission), ends the program with 3 and leaves no notice.
+    for (const auto from : {MissionOrigin::CommandLine, MissionOrigin::None}) {
+        origin = from; status = 0;
+        CHECK_THROWS_AS(stop("MP peer disconnected"), SessionStopped);
+        CHECK(exitStatus() == 3); CHECK_FALSE(takeStopNotice());
+    }
+    status = 0;
     // Command-line missions use the same complete cleanup without a lobby launch.
     origin = MissionOrigin::CommandLine;
     enabled = true;

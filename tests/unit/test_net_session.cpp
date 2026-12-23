@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "net/session.h"
 #include "net/runtime.h"
+#include "net/match_ui.h"
 #include "../../mclib/vfs.h"
 #include <enet/enet.h>
 #include "../../mclib/file.h"
@@ -32,6 +33,86 @@ void testUserDirectoryLifecycle();
 TEST_CASE("NetLobby/front-end eligibility rejects campaign logistics") {
     CHECK(net::lobbyFrontEndEligible(true));
     CHECK_FALSE(net::lobbyFrontEndEligible(false));
+}
+TEST_CASE("NetStop/every stop has one id and one plain sentence, an unknown one the general sentence") {
+    using net::Session; using net::StopReason;
+    struct Row { const char* error; std::uint32_t code; StopReason reason; const char *id, *begins; bool log; };
+    constexpr Row rows[] = {
+        {"MP peer disconnected", Session::closeLost, StopReason::Lost, "lost", "The connection to the other player was lost.", false},
+        {"MP peer disconnected", Session::closeLeft, StopReason::Left, "left", "The other player left the match.", false},
+        {"MP peer disconnected", Session::closeFault, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
+        {"MP peer disconnected", 7, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
+        {"MP peer disconnected", Session::closeDesync, StopReason::Desync, "desync", "The two games no longer matched", true},
+        {"MP_DESYNC tick=600", Session::closeLost, StopReason::Desync, "desync", "The two games no longer matched", true},
+        {"protocol version mismatch", 0, StopReason::Version, "version", "The two players have different versions", false},
+        {"simulation code version mismatch; install a compatible simulation build", 0, StopReason::Version, "version", "The two players have different versions", false},
+        {"MP content load errors; see [CONTENT] filenames in the log", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
+        {"MP peer stalled (120 seconds without an agreed tick)", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
+        {"MP loading timeout (600 seconds)", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
+        {"something new", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
+    };
+    for (const auto& row : rows) {
+        CAPTURE(row.error);
+        CAPTURE(row.code);
+        const auto reason = net::stopReason(row.error, row.code);
+        CHECK(reason == row.reason);
+        CHECK(std::string(net::stopReasonId(reason)) == row.id);
+        const auto text = net::stopSentence({reason, "C:/games/mp-sessions/1/session.trace", {}});
+        CHECK(text.starts_with(row.begins));
+        CHECK((text.find("session.trace") != text.npos) == row.log);
+    }
+    CHECK(net::stopSentence({StopReason::Self, "x", {}}).empty());   // the player who left needs no explanation
+}
+TEST_CASE("NetStop/the options key never holds a match up") {
+    // {asked, asked before, page open, match, lobby} -> {open, run the mission, notice}
+    struct Row { net::OptionsRequest in; bool open, run, notice; };
+    constexpr Row rows[] = {
+        {{false, false, false, false, false}, false, true, false},
+        {{true, false, false, false, false}, true, false, false},    // solo: as before, the opening frame runs no mission
+        {{true, true, true, false, false}, true, false, false},
+        {{false, true, true, false, false}, false, false, false},    // solo: an open page holds the mission
+        {{true, false, false, true, false}, false, true, true},      // a match: refused, one notice, the step still runs
+        {{true, true, false, true, false}, false, true, false},      // held: no second notice, the step still runs
+        {{true, false, false, false, true}, false, true, false},     // the lobby: the host may start at any moment
+    };
+    for (const auto& row : rows) {
+        const auto got = net::optionsDecision(row.in);
+        CHECK(got.open == row.open); CHECK(got.runMission == row.run); CHECK(got.notice == row.notice);
+    }
+}
+TEST_CASE("NetStop/the Leave question: one press of Esc does one thing in every state") {
+    net::LeaveQuestion q;
+    const auto tap = [&](bool film, bool held) { q.frame(true, film, held, true, false); q.frame(true, film, held, true, false); q.frame(true, film, held, false, false); };
+    SUBCASE("normal play: the mission's key table opens it, the same key closes it") {
+        tap(false, false); CHECK_FALSE(q.open());                  // nobody but the key table acts here (the order menu may have claimed Esc)
+        q.frame(true, false, false, true, false); q.escape(); CHECK(q.open());
+        q.escape(); CHECK(q.open());                               // still the same press
+        q.frame(true, false, false, false, false);
+        q.frame(true, false, false, true, false); q.escape(); CHECK_FALSE(q.open());
+        CHECK_FALSE(q.takeLeave());
+    }
+    SUBCASE("a film: the first press skips, the second asks") {
+        tap(true, false); CHECK_FALSE(q.open());
+        tap(true, false); CHECK(q.open());
+        tap(true, false); CHECK_FALSE(q.open());
+    }
+    SUBCASE("a press that skipped the film does not also ask when the film ends under it") {
+        q.frame(true, true, false, true, false);
+        q.frame(true, false, false, true, false); q.escape(); CHECK_FALSE(q.open());
+    }
+    SUBCASE("a tutorial that holds the UI") { tap(false, true); CHECK(q.open()); }
+    SUBCASE("Leave by button and by Enter, once") {
+        tap(false, true); q.choose(true); CHECK_FALSE(q.open()); CHECK(q.takeLeave()); CHECK_FALSE(q.takeLeave());
+        q.frame(true, false, true, false, true); CHECK_FALSE(q.takeLeave());   // Enter without the question is the chat key
+        tap(false, true); q.frame(true, false, true, false, true); CHECK(q.takeLeave());
+    }
+    SUBCASE("Stay") { tap(false, true); q.choose(false); CHECK_FALSE(q.open()); CHECK_FALSE(q.takeLeave()); }
+    SUBCASE("no lobby match: nothing opens, and an open question goes with its match") {
+        tap(false, true); CHECK(q.open());
+        q.frame(false, false, true, true, false); CHECK_FALSE(q.open());
+        q.frame(false, false, true, true, true); CHECK_FALSE(q.takeLeave());
+        q.escape(); CHECK_FALSE(q.open());                         // a --host/--join match: the key table still calls
+    }
 }
 TEST_CASE("NetRuntime/automatic user directory lifecycle") { net::testUserDirectoryLifecycle(); }
 TEST_CASE("NetLobby/budgeted lobby read batching hashes identically to the fixed 8-file loop") { net::testLobbyReadBatching(); }
@@ -92,6 +173,26 @@ template<class Predicate, class Step> bool until(Predicate done, Step step, unsi
     }
     return done();
 }
+}
+
+TEST_CASE("net a peer that leaves, one that failed and one that went silent are three different ends") {
+    using net::Session;
+    const net::Identity identity{{}, {}, "mc2_01", 7};
+    const auto end = [&](unsigned slot, auto close) {
+        Session host({50, 200, 80});
+        host.open(true, loopbackEndpoint(slot), identity);
+        auto client = std::make_unique<Session>(Session::Timeouts{50, 200, 80});
+        client->open(false, loopbackEndpoint(slot), identity);
+        REQUIRE(until([&] { return host.connected() && client->connected(); }, [&] { host.pump(); client->pump(); }));
+        close(client);
+        REQUIRE(until([&] { return !host.error().empty(); }, [] {}));
+        CHECK(host.error() == "MP peer disconnected");   // the proof tools match this text
+        return net::stopReason(host.error(), host.peerCloseCode());
+    };
+    CHECK(end(23491, [](auto& client) { client->closeWith(Session::closeLeft); client.reset(); }) == net::StopReason::Left);
+    CHECK(end(23492, [](auto& client) { client->send({}); }) == net::StopReason::Fault);
+    CHECK(end(23493, [](auto& client) { client->closeWith(Session::closeDesync); client.reset(); }) == net::StopReason::Desync);
+    CHECK(end(23494, [](auto& client) { client.reset(); }) == net::StopReason::Lost);
 }
 
 TEST_CASE("net unilateral protocol failure disconnects with reliable traffic outstanding") {

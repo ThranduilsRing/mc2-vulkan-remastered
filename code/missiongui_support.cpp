@@ -1,5 +1,6 @@
 #include "vtol_simulation.h"
 #include "net/runtime.h"
+#include "net/match_ui.h"
 // MissionInterfaceManager: air strikes, reinforcements, VTOL calls, salvage, repair, pause API, nav markers and sensor strikes.
 // Declared in the class headers; shared names in missiongui_shared_internal.h.
 #include "missiongui_shared_internal.h"
@@ -704,7 +705,12 @@ int MissionInterfaceManager::showObjectives(bool on)
 
 int MissionInterfaceManager::togglePause()
 {
-	if (mc2::net::active()) return 0;
+	if (mc2::net::active())
+	{
+		// No pause in a match. P, the Pause key and the command bar button come here too; only Esc asks to leave.
+		if (userInput->getKeyDown(KEY_ESCAPE)) mc2::net::leaveQuestion.escape();
+		return 0;
+	}
 	if ( !bPausedWithoutMenu )
 	{
 		bPaused ^= 1;

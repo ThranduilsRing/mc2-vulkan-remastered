@@ -15,6 +15,10 @@
 #include "screen_settle_capture.h"
 #include "startup_preload.h"
 #include "net/runtime.h"
+#include "net/match_ui.h"
+#include "match_stop.h"
+#include "tick_commit.h"
+#include <chrono>
 #include "missionbegin.h"
 #ifdef MC2_IMGUI
 #include "imgui.h"
@@ -30,6 +34,50 @@
 #include "startup_preload.h"
 #endif
 
+static std::chrono::steady_clock::time_point s_optionsRefusedAt{};	// the last refused Ctrl+O of a match
+
+#ifdef MC2_IMGUI
+// The Leave question and the options refusal. Plain ImGui windows over the running match: clicks on them do not reach the mission.
+static void drawMatchWindows()
+{
+	if (!mc2::net::active() || !GuiRuntime::FrameActive())
+		return;
+	const auto* viewport = ImGui::GetMainViewport();
+	const float scale = viewport->WorkSize.y / 1080.0f;
+	const ImVec2 centre(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + viewport->WorkSize.y * 0.5f);
+	constexpr auto flags = ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize |
+		ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoFocusOnAppearing;
+	auto& question = mc2::net::leaveQuestion;
+	if (question.open())
+	{
+		userInput->mouseOn();	// an intro film hides the cursor
+		ImGui::SetNextWindowPos(centre, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+		if (ImGui::Begin("Leave the match?", nullptr, flags))
+		{
+			ImGui::SetWindowFontScale(scale);
+			ImGui::TextUnformatted("The match goes on while you decide. If you leave, it ends for both players.");
+			const ImVec2 size(220 * scale, 0);
+			if (ImGui::Button("Leave (Enter)", size)) question.choose(true);
+			coopProofItem("Leave");
+			ImGui::SameLine();
+			if (ImGui::Button("Stay (Esc)", size)) question.choose(false);
+			coopProofItem("Stay");
+		}
+		ImGui::End();
+	}
+	if (s_optionsRefusedAt != std::chrono::steady_clock::time_point{} && std::chrono::steady_clock::now() - s_optionsRefusedAt < std::chrono::seconds(4))
+	{
+		ImGui::SetNextWindowPos(ImVec2(centre.x, viewport->WorkPos.y + 80 * scale), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+		if (ImGui::Begin("##options-in-match", nullptr, flags | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoTitleBar))
+		{
+			ImGui::SetWindowFontScale(scale);
+			ImGui::TextUnformatted("The options are closed during a two-player match.");
+			coopProofItem("OptionsRefused");
+		}
+		ImGui::End();
+	}
+}
+#endif
 
 void __stdcall UpdateRenderers()
 {
@@ -77,6 +125,9 @@ void __stdcall UpdateRenderers()
 			mc2_hitch2::Scope hitchMission("draw.missionRender");
 			mission->render();
 			game_editor::draw();
+#ifdef MC2_IMGUI
+			drawMatchWindows();
+#endif
 		}
 
 		if (logistics)
@@ -337,6 +388,22 @@ float frameNum = 0.0f;
 bool enoughTime = true;
 long enoughCount = 0;
 
+// A lobby match stopped (or this player left it): back to the main menu, where the reason is shown and a new match can start.
+// All of it in the frame that caught the stop: net::active() is false already, so a later frame would run solo ticks or an autosave
+// of the dead match.
+static void returnToMenuAfterStop(mc2::net::StopNotice notice)
+{
+	const CampaignUnits before = campaignUnits();
+	mc2::tick::commitThenDestroy([] { mission->destroy(); });
+	for (long i = 0; i < 3; i++)
+	{
+		DebugGameObject[i] = nullptr;
+		DebugWindow[i + 1]->clear();
+	}
+	logistics->returnToMenuFromMatch();
+	showMatchStopped(std::move(notice), before);
+}
+
 //
 //
 void __stdcall DoGameLogic()
@@ -395,7 +462,8 @@ void __stdcall DoGameLogic()
 			terrainLineChanged = turn;
 		}
 	
-		if (doTransformMath)
+		// One handler for every place a match can stop: the lobby start (Mission::init) and any tick of Mission::update.
+		if (doTransformMath) try
 		{
 			userInput->update();
 	
@@ -413,6 +481,8 @@ void __stdcall DoGameLogic()
 #endif
 					) {
 					if (!coopMission.empty()) logistics->getMissionBegin()->end();
+					// A page left open from the lobby would keep this side from ever reporting LOADED.
+					if (!coopMission.empty() && optionsScreenWrapper && !optionsScreenWrapper->isDone()) optionsScreenWrapper->end();
 					logistics->stop();
 					if (!coopMission.empty()) std::snprintf(missionName, sizeof(missionName), "%s", coopMission.c_str());
 					justStartMission = true;
@@ -482,10 +552,23 @@ void __stdcall DoGameLogic()
 				}
 			}
 
-			if ((true == bInvokeOptionsScreenFlag)
-				|| (userInput->getKeyDown(KEY_O) && userInput->ctrl() && !userInput->alt() && !userInput->shift()))
+			mc2::net::leaveQuestion.frame(mc2::net::missionOrigin() == mc2::net::MissionOrigin::Lobby, eye && eye->inMovieMode,
+				mission && mission->missionInterface && mission->missionInterface->isHeldByTutorial(),
+				userInput->getKeyDown(KEY_ESCAPE), userInput->getKeyDown(KEY_RETURN));
+			if (mc2::net::leaveQuestion.takeLeave())
+				mc2::net::leaveMatch();	// into the handler below, outside any tick
+
+			static bool s_optionsAsked = false;
+			const bool optionsAsked = bInvokeOptionsScreenFlag
+				|| (userInput->getKeyDown(KEY_O) && userInput->ctrl() && !userInput->alt() && !userInput->shift());
+			const auto options = mc2::net::optionsDecision({optionsAsked, s_optionsAsked,
+				optionsScreenWrapper && !optionsScreenWrapper->isDone(), mc2::net::active(), mc2::net::lobbyVisible()});
+			s_optionsAsked = optionsAsked;
+			bInvokeOptionsScreenFlag = false;
+			if (options.notice)
+				s_optionsRefusedAt = std::chrono::steady_clock::now();
+			if (options.open)
 			{
-				bInvokeOptionsScreenFlag = false;
 				if ((!optionsScreenWrapper) || (optionsScreenWrapper->isDone()))
 				{
 					if (!optionsScreenWrapper)
@@ -499,7 +582,7 @@ void __stdcall DoGameLogic()
 				}
 			}
 			else
-			if (mission && (!optionsScreenWrapper || optionsScreenWrapper->isDone() ) )
+			if (mission && options.runMission)
 			{
 				game_editor::tick();
 				long result = mission->update();
@@ -568,8 +651,15 @@ void __stdcall DoGameLogic()
 						mission->missionInterface->togglePauseWithoutMenu();
 				}
 			}
-	
 
+
+		}
+		catch (const mc2::net::SessionStopped&)
+		{
+			auto notice = mc2::net::takeStopNotice();
+			if (!notice)
+				throw;	// --host/--join and headless: the main loop ends the program with exit code 3
+			returnToMenuAfterStop(std::move(*notice));
 		}
 		extern void mc2AbortReloadFixtureUpdate();
 		mc2AbortReloadFixtureUpdate();

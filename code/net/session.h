@@ -160,6 +160,12 @@ public:
     std::uint32_t measuredRtt() const;
     std::uint32_t measuredJitter() const;
     virtual std::string error() const;
+    // Close codes: the number the ENet disconnect carries to the other side. They stay below 8; larger numbers are protocol versions.
+    static constexpr std::uint32_t closeLost = 0, closeFault = 1, closeLeft = 2, closeDesync = 3;
+    // What the other side is told when this session is destroyed (closeLost unless set). A session that already failed told it closeFault.
+    virtual void closeWith(std::uint32_t code);
+    // The code the other side closed with; closeLost also stands for a silent peer and for "still connected".
+    virtual std::uint32_t peerCloseCode() const;
     bool transportClosed() const;
 private:
     struct Impl;

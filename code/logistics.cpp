@@ -310,7 +310,17 @@ void Logistics::stop (void)
 	}
 		
 	active = FALSE;
-}	
+}
+
+//----------------------------------------------------------------------------------
+void Logistics::returnToMenuFromMatch (void)
+{
+	active = true;
+	missionBegin->beginSplash();	// exists: a lobby match starts from this front end only
+	setLogisticsState( log_SPLASH );
+	userInput->mouseOn();
+	justStartMission = false;	// set by the lobby start; left on, the next lost solo mission would close the game
+}
 
 //----------------------------------------------------------------------------------
 long Logistics::update (void)
