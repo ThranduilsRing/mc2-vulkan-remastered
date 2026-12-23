@@ -46,6 +46,8 @@ def deploy(request, tmp_path, monkeypatch):
     monkeypatch.delenv("MC2_BOX_MERGE", raising=False)
     monkeypatch.setattr(dp.subprocess, "run", lambda *a, **kw: SimpleNamespace(stdout=b"" if "ls-files" in a[0] else "", returncode=0))
     monkeypatch.setattr(kit, "importer_source_key", lambda *a: "key")
+    monkeypatch.setattr(kit, "ready_importer", lambda *a: None)
+    monkeypatch.setattr(kit, "share_importer", lambda *a: None)
     args = SimpleNamespace(target="game" if v04 else None, allow_new_target=True, allow_stale_exe=False, build64_root=None, classic_assets=False,
                            skip_kit=False, require_clean=False, full_verify=False, allow_stale_pdb=False, preserve=[], no_asset_sync=False,
                            no_pack=True, verdict=None)

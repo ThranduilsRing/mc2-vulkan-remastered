@@ -177,3 +177,50 @@ def test_a_missing_key_input_is_an_error_not_a_key(built, lose):
     lose(built)
     with pytest.raises(ValueError, match="importer source key"):
         built.key()
+
+
+@pytest.fixture
+def shared(built, tmp_path, monkeypatch):
+    """The importer of `built` in the shared cache; -> (its key, a second tree with the same sources and nothing built)."""
+    monkeypatch.setenv("MC2_COOK_CACHE", str(tmp_path / "cook"))
+    tree = built.root / "build-cc-tgdump"
+    (tree / "tg_import_dump.exe").write_bytes(b"importer")
+    (tree / "SDL3.dll").write_bytes(b"dll")
+    kit.share_importer(built.root, tree / "tg_import_dump.exe", built.key())
+    other = tmp_path / "other"
+    shutil.copytree(built.root, other, ignore=shutil.ignore_patterns("build-cc-*"))
+    return built.key(), other
+
+
+def test_a_second_tree_with_the_same_sources_builds_no_importer(shared):
+    """12-23: a lane's deploy waited 490 s in the build line for an importer that then cooked nothing."""
+    key, other = shared
+    tool, got = kit.ready_importer(other)
+    assert got == key and tool.read_bytes() == b"importer" and (tool.parent / "SDL3.dll").read_bytes() == b"dll"
+
+
+@pytest.mark.parametrize("change", ["tools/tg_import_dump/main.cpp", "tools/tg_import_dump/new.cpp", *BUILT_FROM])
+def test_a_tree_with_another_source_builds_its_own_importer(shared, change):
+    _, other = shared
+    (other / change).write_text("// changed\n")
+    assert kit.ready_importer(other) is None
+
+
+@pytest.mark.parametrize("harm", ["exe", "missing input", "list"])
+def test_a_damaged_or_unfit_stored_importer_is_not_used(shared, harm):
+    key, other = shared
+    store = kit.cook_cache_root() / "importers" / key
+    if harm == "exe":
+        (store / "tg_import_dump.exe").write_bytes(b"half")
+    elif harm == "list":
+        (store / "inputs.json").write_text("{")
+    else:
+        (other / "mclib/tgl.h").unlink()
+    assert kit.ready_importer(other) is None
+
+
+def test_only_the_newest_importers_are_kept(shared, built):
+    store = kit.cook_cache_root() / "importers"
+    for i in range(kit.IMPORTER_KEEP + 2):
+        kit.share_importer(built.root, built.root / "build-cc-tgdump/tg_import_dump.exe", f"k{i}")
+    assert len(list(store.iterdir())) == kit.IMPORTER_KEEP

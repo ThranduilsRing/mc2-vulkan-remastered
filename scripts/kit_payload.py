@@ -10,6 +10,7 @@ from pathlib import Path, PureWindowsPath
 import subprocess
 import sys
 import shutil
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -286,6 +287,7 @@ class HashReceipts:
         on a miss; a row is adopted only when its full stamp (size, mtime, ctime, inode, NTFS ChangeTime) matches."""
         self.path = Path(path)
         self.shared = shared
+        self.seed_rows = None if self.path.name == ".deploy-receipts.json" else {}
         try:
             self.rows = json.loads(self.path.read_text())
             if not isinstance(self.rows, dict):
@@ -310,12 +312,33 @@ class HashReceipts:
             stamp.append(basic[3])
         return stamp
 
+    def _seed_digest(self, path, stamp):
+        """The sha256 the lean seed beside this install recorded for the very file (same inode, size, mtime and ChangeTime), or None.
+
+        12-23: a new lane install is links to that seed, and its first deploy read 14 GB of them again. v0.4 has no seed beside it."""
+        if self.seed_rows is None:
+            try:
+                self.seed_rows = json.loads((self.path.parent.parent / "_lean-seed/.seed-parity-verification.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                self.seed_rows = {}
+        if not self.seed_rows or len(stamp) != 5:
+            return None
+        try:
+            row = self.seed_rows.get(Path(path).absolute().relative_to(self.path.parent.absolute()).as_posix().casefold())
+            size, mtime, _birth, inode, change = stamp
+            return row["sha256"] if row["stamp"] == [os.stat(path).st_dev, inode, size, mtime, change] else None
+        except (ValueError, KeyError, TypeError):
+            return None
+
     def digest(self, path, *, force=False, hasher=None, variant=''):
         stamp = self.stamp(path)
         key = variant + ':' + os.path.abspath(path)
         old = self.rows.get(key)
         if not force and isinstance(old, list) and old[:-1] == stamp:
             return old[-1]
+        if not force and not variant and (known := self._seed_digest(path, stamp)):
+            self.rows[key] = [*stamp, known]
+            return known
         if self.shared is not None and not force and hasher is None and not variant:
             other = self.shared.rows.get(key)
             if isinstance(other, list) and other[:-1] == stamp:
@@ -563,11 +586,59 @@ def _importer_inputs(root, tree):
     return names
 
 
-def importer_source_key(src_root, tree=None):
+IMPORTER_KEEP = 8
+
+
+def ready_importer(src_root):
+    """(importer, its key) that another tree built from the very inputs `src_root` has, or None.
+
+    Each new lane compiled the same importer, mostly to find that no recipe is missing (12-23: 571 s of a deploy, 490 of them in the build line).
+    A stored importer names every file it was built from; when those files here give its key, its build here would be the same."""
+    rows = []
+    for f in (cook_cache_root() / "importers").glob("*/inputs.json"):
+        with contextlib.suppress(OSError):
+            rows.append((f.stat().st_mtime, f))
+    for _, f in sorted(rows, reverse=True)[:IMPORTER_KEEP]:
+        try:
+            row = json.loads(f.read_text(encoding="utf-8"))
+            if (importer_source_key(src_root, None, row["inputs"]) != f.parent.name
+                    or any(sha(f.parent / name) != digest for name, digest in row["files"].items())):
+                continue
+            os.utime(f)   # the newest are kept
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        return f.parent / "tg_import_dump.exe", f.parent.name
+    return None
+
+
+def share_importer(src_root, tool, key):
+    """Keep a built importer for ready_importer()."""
+    store, tool = cook_cache_root() / "importers", Path(tool)
+    if (store / key).is_dir():
+        return
+    row = dict(inputs=sorted(_importer_inputs(Path(src_root).resolve(), tool.parent)), files={})
+    store.mkdir(parents=True, exist_ok=True)
+    pending = Path(tempfile.mkdtemp(prefix=".new-", dir=store))
+    try:
+        for f in (tool, *tool.parent.glob("*.dll")):
+            shutil.copyfile(f, pending / f.name)
+            row["files"][f.name] = sha(pending / f.name)
+        (pending / "inputs.json").write_text(json.dumps(row), encoding="utf-8")
+        with contextlib.suppress(OSError):   # another deploy kept the same one first
+            os.rename(pending, store / key)
+    finally:
+        shutil.rmtree(pending, ignore_errors=True)
+    old = sorted(store.glob("*/inputs.json"), key=lambda f: f.stat().st_mtime, reverse=True)[IMPORTER_KEEP:]
+    for f in old:
+        shutil.rmtree(f.parent, ignore_errors=True)   # one that runs stays on Windows and goes the next time
+
+
+def importer_source_key(src_root, tree=None, inputs=None):
     """Digest of what the importer is built from (sources, headers, build scripts), not of its exe.
 
     The exe differs per worktree (embedded paths, PDB stamps), which made every lane miss the shared cook.
-    `tree` is the importer's built ninja tree, which knows the inputs; without one every mclib/GameOS header counts.
+    `tree` is the importer's built ninja tree, which knows the inputs (`inputs`: that list, from another tree); without one every mclib/GameOS
+    header counts.
     An input that cannot be read raises ValueError: a key without it would serve recipes of another importer."""
     root = Path(src_root).resolve()
     names = {"tools/tg_import_dump/CMakeLists.txt"}
@@ -578,7 +649,9 @@ def importer_source_key(src_root, tree=None):
     if cmake.is_file():
         names.update(p for p in re.findall(r"\$\{MC2_ROOT\}/([\w./-]+)", cmake.read_text())
                      if Path(p).suffix in (".cpp", ".h", ".c", ".hpp"))
-    if tree is not None:
+    if inputs is not None:
+        names.update(inputs)
+    elif tree is not None:
         names |= _importer_inputs(root, tree)
     else:
         for d in ("mclib", "GameOS"):
@@ -601,7 +674,7 @@ def importer_source_key(src_root, tree=None):
     if third.returncode or len(third.stdout.split()) != len(vendored):
         raise ValueError(f"importer source key: git has no tree id for 3rdparty {vendored} in {root}: {third.stderr.strip()[-300:]}")
     h.update(third.stdout.encode())
-    print(f"[deploy_payload] importer source key ({'broad' if tree is None else 'ninja'}, {len(names)} files, {len(settings)} settings)")
+    print(f"[deploy_payload] importer source key ({'stored' if inputs is not None else 'broad' if tree is None else 'ninja'}, {len(names)} files, {len(settings)} settings)")
     return h.hexdigest()
 
 
