@@ -100,6 +100,7 @@ private:
 	std::string modelCredit_;
 	std::string missingModel_;	// name of the mech whose model could not be loaded: the panel says so instead of staying empty
 	void releaseObject();
+	void reportMissingModel();	// one log line naming the mech and its file; the panel shows the name
 	Camera*				oldCam;
 	float				rotation;
 	float				rotationIncrement;
