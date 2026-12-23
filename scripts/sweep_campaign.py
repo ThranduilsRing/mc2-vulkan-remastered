@@ -301,6 +301,9 @@ def main():
     complete = "campaign-complete" in out
     # A lost graphics device prints no FAST-EXIT line: ask the detector that every harness shares.
     log_crash = crash_delta.log_crash(err + "\n" + out)
+    bundle = newest_crash(deploy)   # a game stopped inside its crash handler leaves a real bundle but no crash text in its log
+    if not log_crash and bundle and bundle != crash_before and crash_delta.real(Path(bundle)):
+        log_crash = (crash_delta.real(Path(bundle)), bundle)
     status = "crash" if log_crash else "campaign_complete" if complete else "timeout" if stopped else "exit"
     crash_site = None
     if log_crash:

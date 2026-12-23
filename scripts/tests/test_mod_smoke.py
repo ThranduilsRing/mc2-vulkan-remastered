@@ -869,13 +869,16 @@ def walk(tmp_path, monkeypatch, capsys):
 
         terminate = kill
 
-    def run_walk(out, err="", code=None, secs=0, race=False):
+    def run_walk(out, err="", code=None, secs=0, race=False, bundle=None):
         games, row = [], {}
 
         def spawn(argv, stdout, stderr, **kw):
             stdout.write(out)
             stderr.write(err)
             games.append(Game(code, race))
+            for name, text in (bundle or {}).items():   # a crash bundle the game writes while it runs
+                (tmp_path / "crashes" / "crash_9").mkdir(parents=True, exist_ok=True)
+                (tmp_path / "crashes" / "crash_9" / name).write_text(text, encoding="utf-8")
             sweep.nofocus._mark_harness_stops(games[0], argv[0])   # as nofocus.spawn does for an engine child
             return games[0]
 
@@ -933,6 +936,16 @@ def test_a_walk_whose_game_crashed_just_before_the_stop_fails(walk, tmp_path):
     assert row["exit"] == 1 and "exit code 3221225477" in row["note"]
     assert not game.killed and result["harness_stopped"] is False and result["status"] == "exit"
     assert not list(tmp_path.rglob("*.stopped"))
+
+
+@pytest.mark.parametrize("bundle, passes", [({"crash.txt": "Reason: EXCEPTION_ACCESS_VIOLATION\n", "minidump.dmp": ""}, False),
+                                            ({"crash.txt": OLD_RECORD.split("] ", 1)[1].split(" bundle=")[0] + "\n"}, True)])
+def test_a_walk_stopped_inside_its_crash_handler_fails(walk, bundle, passes):
+    """954 r4: a game stopped at the time limit while its crash handler ran had flushed no crash text; the walk passed. The harness-kill
+    record of an earlier run is no crash."""
+    row, result, game = walk(WON, bundle=bundle)
+    assert game.killed and result["harness_stopped"] is True
+    assert (row["exit"] == 0) is passes and (passes or "crash: EXCEPTION_ACCESS_VIOLATION" in row["note"])
 
 
 def test_a_walk_whose_sweep_failed_after_its_summary_fails(walk, tmp_path):
