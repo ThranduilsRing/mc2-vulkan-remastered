@@ -37,6 +37,20 @@ def acquire_label(args) -> str:
     return f"mechbay_preview_harness {args.screen} capture"
 
 
+CHASSIS_NO_MATCH = "MECH_PREVIEW_CHASSIS: no match"
+
+
+def chassis_mismatch(*logs: Path) -> bool:
+    """True when the game logged that MECH_PREVIEW_CHASSIS matched no mech and fell back to another one."""
+    for log in logs:
+        try:
+            if CHASSIS_NO_MATCH in Path(log).read_text(errors="replace"):
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def main():
     os.environ.update(MC2_HOST_GAME_SLOTS="2", MC2_HOST_CORES_PER_SLOT="2")
     ap = argparse.ArgumentParser()
@@ -213,6 +227,10 @@ def main():
                 except subprocess.TimeoutExpired:
                     recorder.kill()
                     recorder.wait()
+
+    if args.chassis and chassis_mismatch(out_stdout, out_stderr):
+        print(f"[harness] FAILED: --chassis '{args.chassis}' matched no mech; the game fell back to another one (see {out_stderr})")
+        sys.exit(1)
 
     if (out_tga.exists() or (args.tracy and args.tracy.is_file()) or
             (args.frame == -5 and all(Path(str(out_tga) + f".screen{s}.frame{f}.tga").is_file()

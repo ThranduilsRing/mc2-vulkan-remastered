@@ -67,6 +67,24 @@ TEST_CASE("LogisticsUI/enc choice releases failures and preserves precedence") {
         CHECK(releases == (scenario == 4 ? 2 : scenario == 1 ? 1 : 0));
     }
 }
+TEST_CASE("LogisticsUI/a fit that draws nothing ends; a drawing fit is left alone") {
+    int idle = 0, iters = 40;
+    for (int frame = 1; frame < kFitIdleFrames; ++frame) {
+        iters = fitItersAfterIdle(iters, false, idle);
+        CHECK(iters == 40);
+    }
+    CHECK(fitItersAfterIdle(iters, false, idle) == 0);
+    idle = 5;
+    CHECK(fitItersAfterIdle(40, true, idle) == 40);
+    CHECK(idle == 0);
+    CHECK(fitItersAfterIdle(0, false, idle) == 0);
+}
+TEST_CASE("LogisticsUI/missing model message names the mech and the file") {
+    const std::string none = missingModelMessage("bloodasp2", "data/tgl/bloodasp2.ini", false);
+    CHECK(none.find("bloodasp2") != std::string::npos);
+    CHECK(none.find("missing data/tgl/bloodasp2.ini") != std::string::npos);
+    CHECK(missingModelMessage("bloodasp2", "data/tgl/bloodasp2.ini", true).find("base shape of") != std::string::npos);
+}
 TEST_CASE("LogisticsUI/read-only label starts left; editable cursor still scrolls") {
     aEdit edit;
     edit.flushCursorRight(); CHECK(edit.nLeftOffset == 24);
