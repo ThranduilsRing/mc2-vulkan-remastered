@@ -66,6 +66,17 @@ inline std::vector<std::string> savedChassisStems(const std::vector<std::string>
     return out;
 }
 
+// What a mech catalog was built with. Under Purchase All a compat kit's mechs join it; without, only those a save owns.
+struct CatalogBuild {
+    bool purchaseAll = false;
+    bool addedByPurchaseAll = false;   // a kit mech is in it that no save asked for
+    bool leftOut = false;              // a kit mech was left out because Purchase All is off
+};
+// Another Purchase All needs another catalog, but only when a kit is there to add to it or take from it: a stock load builds nothing twice.
+inline bool catalogNeedsRebuild(const CatalogBuild& built, bool purchaseAll) {
+    return purchaseAll != built.purchaseAll && (purchaseAll ? built.leftOut : built.addedByPurchaseAll);
+}
+
 inline bool packAgrees(const Candidate& c, const Saved& s) { return !s.pack || s.pack->empty() || samePack(c.pack, *s.pack); }
 
 // 1. the saved variant of the saved chassis (pack and designer flag preferred, neither required);

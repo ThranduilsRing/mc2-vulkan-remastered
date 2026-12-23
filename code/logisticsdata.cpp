@@ -149,6 +149,14 @@ bool				LogisticsData::startNewCampaign( mc2::czstring fileName )
 
 	mc2::rules::publish( prefs.gameRules );
 	ensureMechBayDataLoaded("campaign-start");
+	// A catalog of an earlier campaign of this session was built with that campaign's Purchase All.
+	if ( mc2::inventory_restore::catalogNeedsRebuild( catalogBuild, purchaseAllNow() ) )
+	{
+		MC2_LOG(Core, Info, "logistics: the new campaign has another Purchase All than the catalog; rebuilding the catalog");
+		savedChassisWanted.clear();   // no save is behind this campaign
+		reloadForModLayers();
+		ensureMechBayDataLoaded("campaign-start");
+	}
 #ifndef VIEWER
 	if ( MPlayer )
 	{
