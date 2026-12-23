@@ -149,7 +149,11 @@ def write_whole(full: str, data: bytes, expect: bytes) -> None:
         os.unlink(bak)
     except BaseException:
         if not os.path.exists(full) and os.path.exists(bak):
-            os.replace(bak, full)                           # ReplaceFileW failed between its two moves
+            try:                                            # ReplaceFileW failed between its two moves; a link never replaces a new save
+                os.link(bak, full)
+                os.unlink(bak)
+            except OSError:
+                pass                                        # a save made the file meanwhile: the old one stays in bak
         if os.path.exists(tmp):
             os.unlink(tmp)
         raise

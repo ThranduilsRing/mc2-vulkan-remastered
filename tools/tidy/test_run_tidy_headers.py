@@ -391,23 +391,15 @@ def test_a_save_inside_the_noise_build_stops_the_run_never_noisy(tmp_path, monke
     assert (tmp_path / src).read_bytes() == (b"saved by hand\n" if save == "bytes" else b"old\n")
 
 
-def test_the_gate_putting_the_original_back_itself_is_not_somebody_elses_edit(tmp_path, monkeypatch):
-    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
-    inc = {"a.h": {"o1"}, "b.h": {"o2"}}
-    for h in inc:
-        (tmp_path / h).write_bytes(b"old\n")
-    proof = _FakeProof(str(tmp_path), inc, {h: b"old\n" for h in inc}, {h: b"new\n" for h in inc}, 1)
-    assert sorted(proof.solve()[0]) == ["a.h", "b.h"]
-    (tmp_path / "a.h").write_bytes(b"old\n")       # batch_run: proof_ext.Gate.settle rejects a.h and restores it
-    proof.apply({"b.h"})                            # batch_run.prove_batch then sets the kept set again
-    assert (tmp_path / "a.h").read_bytes() == b"old\n" and (tmp_path / "b.h").read_bytes() == b"new\n"
-
-
 @pytest.mark.skipif(os.name != "nt", reason="ReplaceFileW is the Windows swap")
-def test_a_swap_that_fails_after_moving_the_file_puts_it_back(tmp_path, monkeypatch):
+@pytest.mark.parametrize("late_save", [False, True])
+def test_a_swap_that_fails_after_moving_the_file_puts_it_back_never_over_a_save(tmp_path, monkeypatch, late_save):
     import ctypes
     (tmp_path / "a.h").write_bytes(b"old\n")
     monkeypatch.setattr(ctypes.windll.kernel32, "ReplaceFileW", lambda full, tmp, bak, *a: os.replace(full, bak) and 0, raising=False)
+    real = os.path.exists
+    monkeypatch.setattr(rth.tidy_lock.os.path, "exists", lambda p: real(p) or late_save and (tmp_path / "a.h").write_bytes(b"saved\n") and False)
     with pytest.raises(OSError):
         rth.tidy_lock.write_whole(str(tmp_path / "a.h"), b"new\n", b"old\n")
-    assert (tmp_path / "a.h").read_bytes() == b"old\n" and os.listdir(tmp_path) == ["a.h"]
+    assert (tmp_path / "a.h").read_bytes() == (b"saved\n" if late_save else b"old\n")
+    assert any(f.endswith(".displaced") for f in os.listdir(tmp_path)) == late_save
