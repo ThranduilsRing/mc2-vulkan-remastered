@@ -7,6 +7,7 @@ from contextlib import ExitStack
 import copy
 import itertools
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -131,20 +132,35 @@ def preflight_complete(args):
 
 
 def orders_kind(args):
-    """What the peers are sent: "file" (order files or a plan), "none" (--mission without order files) or "fixture" (the mc2_01 fixture)."""
+    """What the peers are sent: "file" (order files or a plan), "own" (--mission: each side moves its own units) or "fixture" (the mc2_01
+    fixture). A verdict from before 240 may also say "none": a --mission run without orders."""
     if getattr(args, "complete_mission", False):
         return "file"
     if getattr(args, "mission", None):
-        return "file" if getattr(args, "host_orders", None) else "none"
+        return "file" if getattr(args, "host_orders", None) else "own"
     return "fixture"
+
+
+OWN_ORDER_STEP, OWN_MOVE, OWN_MOVED = 300, 120, 100  # units stop up to about 14 short of a target 170 away (12-22 moved.txt)
+OWN_MOVE_TICKS = 600  # below this the second player's units have no unit row after their first order
+
+
+def own_orders(slot, ticks):
+    """Orders that name no unit: the game knows which units this side owns and where they are. Out and back, so nobody walks into the enemy.
+    The second player starts at step 300: the unit row of that step still shows its units where they began."""
+    script = ["30 0 rejectother"]
+    for n, tick in enumerate(range(300 if slot else 30, ticks - 4, OWN_ORDER_STEP)):
+        step = -OWN_MOVE if n % 2 else OWN_MOVE
+        script.append(f"{tick} 0 ownmove {step} {step}")
+    return "\n".join(script) + "\n"
 
 
 def peer_orders(args, slot):
     """Orders for one peer: the --complete-mission order files or --orders-plan, else the movement/combat fixture.
-    --mission: the given order file byte for byte, or no orders (no units are predicted from mission data)."""
+    --mission: the given order file byte for byte, or own_orders (no units are predicted from mission data)."""
     if getattr(args, "mission", None) and not getattr(args, "complete_mission", False):
         path = (getattr(args, "host_orders", None), getattr(args, "client_orders", None))[slot]
-        return Path(path).read_bytes() if path else b""
+        return Path(path).read_bytes() if path else own_orders(slot, args.ticks).encode()
     if getattr(args, "complete_mission", False):
         if getattr(args, "orders_plan", None) and not (getattr(args, "host_orders", None), getattr(args, "client_orders", None))[slot]:
             return resolve_plan(args.orders_plan, getattr(args, "mission_fit", None) or args.install)[slot]
@@ -613,6 +629,61 @@ def refused_order_errors(peers):
             for line in text(peer / "session.trace").splitlines() if line.split()[:1] == ["R"]][:2]
 
 
+def unit_rows(peer, last):
+    """{step: {number: fields}} from the U rows of one trace, up to step last. fields is None for a unit that is gone."""
+    rows = {}
+    for line in text(peer / "session.trace").splitlines():
+        words = line.split()
+        if words[:1] != ["U"] or int(words[1]) > last:
+            continue
+        fields = None
+        if words[3] != "gone":
+            fields = dict(word.split("=", 1) for word in words[3:])
+            fields["pos"] = tuple(float(v) for v in fields["pos"].split(","))
+        rows.setdefault(int(words[1]), {})[int(words[2])] = fields
+    return rows
+
+
+def own_order_evidence(peers, ticks):
+    """240: (errors, facts) of a run with own orders. Equal steps alone also pass when one player has no unit, sent no order or never moved,
+    so each side has to show: a usable unit, only own units selected, a refused order for the other's unit, and from OWN_MOVE_TICKS steps up
+    an own order in the agreed stream and a unit that walked."""
+    errors, rows = [], [unit_rows(peer, ticks) for peer in peers]
+    if rows[0] != rows[1]:
+        step = next(s for s in sorted({*rows[0], *rows[1]}) if rows[0].get(s) != rows[1].get(s))
+        errors.append(f"units: the two traces differ at step {step}")
+    start = rows[0].get(1, {})
+    facts = dict(units=[0, 0], usable=[0, 0], moved="not checked" if ticks < OWN_MOVE_TICKS else [{}, {}])
+    if not start:
+        return [*errors, "units: no unit rows (U) in the host trace"], facts
+    for slot, peer in enumerate(peers):
+        lines = text(peer / "session.trace").splitlines()
+        owned = {n: unit for n, unit in start.items() if unit and unit["owner"] == str(slot)}
+        usable = {n: unit for n, unit in owned.items() if unit["usable"] == "1"}
+        facts["units"][slot], facts["usable"][slot] = len(owned), len(usable)
+        if not usable:
+            errors.append(f"{peer.name}: this player has no usable unit ({len(owned)} owned)")
+        selected = next((line.split("movers=", 1)[1] for line in lines if line.startswith(f"SELECTED slot={slot} ")), None)
+        if selected != ",".join(str(n) for n, _ in sorted(usable.items())):
+            errors.append(f"{peer.name}: selected at the start {selected!r}, own usable units {sorted(usable)}")
+        refusals = [line for line in lines if line.startswith(f"OWNERSHIP slot={slot} ")]
+        if not any(line.endswith(" rejected") for line in refusals):
+            errors.append(f"{peer.name}: no refused order for the other player's unit ({refusals[0] if refusals else 'no OWNERSHIP row'})")
+        if ticks < OWN_MOVE_TICKS:
+            continue
+        source = (100 + slot).to_bytes(4, "little").hex()  # code/net/lockstep.h peerSourceBase; bytes 8..11 of an order
+        orders = [line.split() for line in lines if line.startswith("C ") and line.split()[2][16:24] == source]
+        refused = {(words[1]) for words in map(str.split, lines) if words[:1] == ["R"] and words[2] == str(100 + slot)}
+        if not any(words[1] not in refused for words in orders):
+            errors.append(f"{peer.name}: no accepted order of this player in the agreed steps")
+        for n, unit in usable.items():
+            later = [row[n]["pos"] for step, row in rows[0].items() if step > 1 and row.get(n)]
+            facts["moved"][slot][str(n)] = (round(max(math.dist(unit["pos"], pos) for pos in later), 1) if later else "unknown")
+        if usable and not any(isinstance(d, float) and d >= OWN_MOVED for d in facts["moved"][slot].values()):
+            errors.append(f"{peer.name}: no unit moved {OWN_MOVED} units on its own order: {facts['moved'][slot]}")
+    return errors, facts
+
+
 BUILD_LINE = re.compile(r"\[BUILD_FINGERPRINT v1\]\s+sha=(\S+)\s+dirty=(\d)")
 
 
@@ -687,6 +758,9 @@ def evaluate_run(args, peers, codes, ticks, receipt):
         result["run_errors"] = (mission_identity_errors(peers, mission) + refused_order_errors(peers)
                                 + build_errors(result["build"]))
         errors.extend(result["run_errors"])
+    if orders == "own":
+        own_errors, result["own_orders"] = own_order_evidence(peers, min(compared, *ticks))
+        errors.extend(own_errors)
     if complete:
         errors.extend(autowin_errors(peers))
         # The tick and wall caps are failure limits: the mission must end by itself below them.
@@ -777,14 +851,15 @@ def runner_cutoff(result, limit):
 
 def sweep_row(mission, result=None, reason=None, seconds=0.0, limit=0):
     """One table row; a row without a game run, or one the runner cut off, says NOT RUN and why, never PASS or FAIL."""
-    row = dict(mission=mission, orders="none", seconds=round(seconds, 1))
+    row = dict(mission=mission, orders="own", units=None, seconds=round(seconds, 1))
     cutoff = runner_cutoff(result, limit) if result is not None else None
     if result is None or cutoff:
         return dict(row, result="NOT RUN", steps_equal=None if result is None else result.get("equal_ticks"), first_diff=None,
                     exit_codes=None if result is None else result.get("peer_exit_codes"), first_error=reason or cutoff,
                     build=None if result is None else result.get("build"))
     diff = None if result["first_divergent_tick"] is None else f"{result['first_divergent_tick']} {result['first_divergent_field']}"
-    row = dict(row, orders=result.get("orders", "none"), result=result["result"], steps_equal=result["equal_ticks"],
+    row = dict(row, orders=result.get("orders", "none"), units=(result.get("own_orders") or {}).get("units"),
+               result=result["result"], steps_equal=result["equal_ticks"],
                steps_reached=result["ticks_reached"], first_diff=diff, exit_codes=result["peer_exit_codes"],
                first_error=result.get("first_failure") if result["result"] != "PASS" else None, build=result.get("build"))
     if row["result"] == "PASS" and (row["steps_equal"] or 0) < SWEEP_TICKS:
@@ -793,15 +868,17 @@ def sweep_row(mission, result=None, reason=None, seconds=0.0, limit=0):
 
 
 def sweep_table(rows):
-    lines = ["| mission | result | orders | build | steps equal | first differing step, field | exit codes | first failure | seconds |",
-             "|---|---|---|---|---|---|---|---|---|"]
+    lines = ["| mission | result | orders | units host/second | build | steps equal | first differing step, field | exit codes | first failure "
+             "| seconds |", "|---|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
         build = ",".join(sorted({b[0] + ("+dirty" if b[1] else "") for b in r.get("build") or [] if b})) or "-"
         error = (r["first_error"] or "").replace("|", "/").replace("\n", " ")[:200]
-        lines.append(f"| {r['mission']} | {r['result']} | {r['orders']} | {build} | {r['steps_equal']} | {r['first_diff'] or '-'} | "
+        units = "/".join(map(str, r["units"])) if r.get("units") else "unknown"
+        lines.append(f"| {r['mission']} | {r['result']} | {r['orders']} | {units} | {build} | {r['steps_equal']} | {r['first_diff'] or '-'} | "
                      f"{r['exit_codes']} | {error} | {r['seconds']} |")
     lines.append("")
-    lines.append(f"PASS: both peers started this mission (IDENTITY rows) and kept {SWEEP_TICKS} equal steps, no orders sent. "
+    lines.append(f"PASS: both peers started this mission (IDENTITY rows) and kept {SWEEP_TICKS} equal steps, and each player "
+                 f"had a usable unit that walked {OWN_MOVED} units on that player's order. "
                  "NOT RUN: no game, or the runner's own wall limit ended a pair that was still stepping.")
     return "\n".join(lines) + "\n"
 
@@ -817,7 +894,7 @@ def sweep_out_used(out):
 
 
 def run_sweep(args):
-    """All 24 stock missions without orders, one pair at a time: SWEEP_TICKS steps, args.sweep_seconds wall limit each. Goes on after a
+    """All 24 stock missions, each side moving its own units, one pair at a time: SWEEP_TICKS steps, args.sweep_seconds wall limit each. Goes on after a
     failure, writes both tables after every row, ends on Ctrl-C; only the peers run_pair started are stopped (it owns its Popen handles)."""
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -866,8 +943,9 @@ def refuse(message):
 def mission_options(argv):
     """Pull --mission / --sweep / --sweep-seconds out of argv: the shared parser (run_mp_loopback_proof) is not edited."""
     ap = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    ap.add_argument("--mission", help="stock mission mc2_01..mc2_24 for both peers, no orders unless --host-orders and --client-orders")
-    ap.add_argument("--sweep", action="store_true", help="every stock mission without orders, one pair at a time, 1800 steps, "
+    ap.add_argument("--mission", help="stock mission mc2_01..mc2_24 for both peers; each side moves its own units unless "
+                                      "--host-orders and --client-orders are given")
+    ap.add_argument("--sweep", action="store_true", help="every stock mission with own orders, one pair at a time, 1800 steps, "
                                                          "--sweep-seconds each (--ticks and --timeout are not used)")
     ap.add_argument("--sweep-seconds", type=int, default=SWEEP_SECONDS)
     own, rest = ap.parse_known_args(sys.argv[1:] if argv is None else argv)
@@ -891,7 +969,7 @@ def mission_refusal(args):
                 or args.loss or args.latency or args.jitter):
             return "--sweep runs plain headless pairs (no complete-mission, lobby, fault injection, combat or compare-only)"
         if args.host_orders or args.client_orders or args.orders_plan or args.mission_fit:
-            return "--sweep sends no orders: one mission's order files or plan do not fit the other 23"
+            return "--sweep sends its own orders: one mission's order files or plan do not fit the other 23"
         if sweep_out_used(args.out):
             return f"--out {args.out} already holds a sweep; pick a new folder"
     if args.mission and not args.complete_mission:
@@ -938,7 +1016,7 @@ def main(argv=None):
             refuse("--compare-only: a --mission verdict without an orders field predates r7; run the pair again")
         # The run's mission and orders come from its verdict: a run without orders is judged as one.
         args.orders = original.get("orders")
-        if args.orders in ("none", "file") and not args.complete_mission:
+        if args.orders in ("none", "own", "file") and not args.complete_mission:
             args.mission = args.mission or original.get("mission")
         peers = [args.out / "session" / name for name in ("host", "client")]
         result = evaluate_run(args, peers, original["peer_exit_codes"], original["ticks_reached"], original)

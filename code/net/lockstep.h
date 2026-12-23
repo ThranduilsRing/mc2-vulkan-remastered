@@ -56,4 +56,10 @@ private:
 constexpr std::uint32_t moverOwner(std::uint32_t index, std::uint32_t count, bool initial = true) {
     return initial && count > 1 && index >= count / 2 ? 1u : 0u;
 }
+// How many copies of a mission unit a match adds, so that moverOwner gives each player at least one (mc2_14 has a single unit).
+// --mp-roster N (0 = not given) asks for more, never for less than two. Not in rosterTarget(): that number also splits groups and unit bars.
+constexpr std::uint32_t unitsToAdd(bool match, std::uint32_t rosterOption, std::uint32_t units, bool hasUnitToCopy) {
+    const std::uint32_t target = rosterOption > 2 ? rosterOption : 2u;
+    return match && hasUnitToCopy && units < target ? target - units : 0u;
+}
 }

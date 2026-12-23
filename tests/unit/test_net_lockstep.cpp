@@ -97,6 +97,21 @@ TEST_CASE("net lockstep partitions stock and larger rosters, additions stay with
     CHECK(net::moverOwner(0, 3) == 0); CHECK(net::moverOwner(1, 3) == 1); CHECK(net::moverOwner(2, 3) == 1);
     CHECK(net::moverOwner(9, 3, false) == 0);
 }
+TEST_CASE("net match adds copies until both players have a unit (240)") {
+    CHECK(net::unitsToAdd(true, 0, 0, false) == 0);   // nothing to copy
+    CHECK(net::unitsToAdd(true, 0, 1, true) == 1);    // mc2_14
+    CHECK(net::unitsToAdd(true, 0, 1, false) == 0);   // a lone vehicle: only mechs are copied
+    CHECK(net::unitsToAdd(true, 0, 2, true) == 0);
+    CHECK(net::unitsToAdd(true, 0, 8, true) == 0);
+    CHECK(net::unitsToAdd(true, 1, 1, true) == 1);    // --mp-roster 1 does not leave a player without a unit
+    CHECK(net::unitsToAdd(true, 8, 0, false) == 0);
+    CHECK(net::unitsToAdd(true, 8, 1, true) == 7);
+    CHECK(net::unitsToAdd(true, 8, 2, true) == 6);
+    CHECK(net::unitsToAdd(true, 8, 8, true) == 0);
+    for (const std::uint32_t option : {0u, 8u}) CHECK(net::unitsToAdd(false, option, 1, true) == 0);   // solo
+    CHECK(net::moverOwner(0, 1 + net::unitsToAdd(true, 0, 1, true)) == 0);
+    CHECK(net::moverOwner(1, 1 + net::unitsToAdd(true, 0, 1, true)) == 1);
+}
 TEST_CASE("net lockstep co-op gives each player a lance: first half host, second half client (GAMEPLAY-05.3)") {
     const auto owned = [](std::uint32_t count, std::uint32_t slot) {
         std::uint32_t n = 0;

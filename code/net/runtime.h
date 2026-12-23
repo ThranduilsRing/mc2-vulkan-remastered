@@ -32,6 +32,11 @@ std::uint32_t rosterTarget(); // --mp-roster N: co-op proof tops the Team 0 rost
 using GroupLookup = std::function<std::vector<sim::ObjectRef>(std::uint32_t group)>; // commander group -> its movers' order recipients
 void setGroupLookup(GroupLookup lookup);
 void setRoster(std::vector<sim::ObjectRef> roster, std::vector<std::uint32_t> watchIds);
+// What the trace and the test orders know of a roster unit. usable = the player can order it and it can walk there.
+struct UnitState { long part = 0; bool mech = false, usable = false; float x = 0, y = 0; };
+using UnitLookup = std::function<std::optional<UnitState>(sim::ObjectRef)>;
+void setUnitLookup(UnitLookup lookup);
+void selectedAtStart(const std::vector<std::uint32_t>& units); // Trace-only `SELECTED slot=N movers=a,b` row: the roster numbers selected on this PC.
 void combatEvent(std::string_view event, std::uint32_t attacker, std::uint32_t target, float damage);
 bool owns(sim::ObjectRef ref, std::uint32_t slot);
 bool selectable(std::uint32_t watchId); // false only for a co-op roster mover the local slot does not own (selection UI)
