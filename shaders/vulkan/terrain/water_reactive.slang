@@ -72,20 +72,25 @@ float gs_bubbleWalls(float2 p) {
 }
 #endif
 
-// glsl-studies liquids/lib/02 expanding capillary wave packet (impacts, landings, standing mechs): each Fourier
-// component travels with its gravity-capillary frequency, so the group disperses into a finite packet. Study units are
-// scaled by S world units; the packet time runs 0.17 + 2.3 age. Returns the radial slope (the study's wave.y).
-WR_INLINE float wr_capillary(float r, float time, float pixelStudy) {
-    float sum = 0.0f;
-    for (int i = 0; i < 15; i++) {
-        float k = 31.0f + 2.7f * float(i);
-        float omega = sqrt(1.8f * k + 0.0014f * k * k * k);
-        float g = (k - 50.0f) / 13.4f;
-        // A component narrower than a few pixels would alias: fade it instead.
-        float keep = smoothstep(2.0f, 6.0f, 6.2831853f / (k * max(pixelStudy, 1e-4f)));
-        sum += exp(-g * g) * keep * (-k * sin(k * r - omega * time));
-    }
-    return sum * (0.0027f / sqrt(max(r, 0.12f))) * smoothstep(0.015f, 0.14f, r);
+// 1087: the rings of one step, of a landing and of a mech standing in the water. The packet of 15 equal waves before
+// (glsl-studies 02) was steeper than the slope limit for 1.5 s: 6 or 7 hard rings of one length out to 80 wu. Now two or
+// three low rings run out from the foot, grow longer and flatter, and are gone after about a second; the water's noise
+// breaks them into arcs. strength (0..1) follows how hard the foot came down, seed tells one step's breaks from the next.
+// Returns the radial slope; one ring stays below 0.15, so rings that cross add up without reaching kSlopeMax.
+WR_INLINE float wr_stepRing(float2 d, float dist, float age, float radius, float strength, float seed, float pixelWidth) {
+    if (age >= 1.25f) return 0.0f;
+    float spread = sqrt(radius / 20.0f);
+    float lambda = 0.32f * radius * (1.0f + 1.3f * age);   // wave length (wu)
+    float x = (dist - 0.6f * radius - 42.0f * spread * age) / (0.75f * lambda);
+    if (abs(x) > 3.0f) return 0.0f;
+    float amp = 0.14f * strength * exp(-2.0f * age) * (1.0f - smoothstep(0.75f, 1.2f, age))
+              * smoothstep(0.2f * radius, 0.6f * radius, dist);
+    // The crests run through the packet faster than the packet itself, as on water.
+    float phase = 6.2831853f * (dist - 0.6f * radius - 67.0f * spread * age) / lambda;
+    float broken = smoothstep(0.25f, 0.75f, gs_noise2(d * (0.55f / lambda) + float2(37.0f * seed, 11.0f * seed)));
+    // A ring narrower than a few pixels would alias: fade it instead.
+    float keep = smoothstep(2.0f, 5.0f, lambda / max(pixelWidth, 1e-3f));
+    return amp * exp(-x * x) * sin(phase) * broken * keep;
 }
 
 // glsl-studies liquids/lib/01 impact splash crown. The crown rises above the surface, so the water material takes its
@@ -144,8 +149,8 @@ WR_INLINE float3 wr_crown(float2 d, float radius, float age, float pixelWidth) {
 }
 
 // Compact support also bounds the CPU tile footprint (224 world units).
-// XY = normal slope, Z = foam weight; no displacement or history image. `vehicle` is the stamp type: 0 impact,
-// landing or standing mech (capillary packet), 1 moving mover (Kelvin wake), 2 weapon hit on water (splash crown).
+// XY = normal slope, Z = foam weight; no displacement or history image. `vehicle` is the stamp type: 0 step or landing
+// (rings), 1 moving mover (Kelvin wake; standing still: rings), 2 weapon hit on water (splash crown).
 WR_INLINE float3 wr_profile(float2 d, float2 velocity, float radius, float age,
                           float vehicle, float pixelWidth, float seed) {
     float dist = length(d);
@@ -157,7 +162,7 @@ WR_INLINE float3 wr_profile(float2 d, float2 velocity, float radius, float age,
     float speed = length(velocity);
     // Stamp type: 0 ring, 1 legacy full wake (look A/C), 2 crown, 3 head (steady V in the mover frame), 4 trail (churn and
     // foam only). Types 3 and 4 carry the smoothed turn rate (+ = left) as the offset of vehicle from its integer, and the
-    // per-mover seed in `seed`.
+    // per-mover seed in `seed`. Type 0 carries its own seed (0..1) as 0.4 * seed in that offset and its strength in `seed`.
     float ty = floor(vehicle + 0.5f);
     float turn = clamp(vehicle - ty, -0.4f, 0.4f) * 2.5f;
     bool isHead = ty > 2.5f && ty < 3.5f, isTrail = ty > 3.5f;
@@ -213,13 +218,10 @@ WR_INLINE float3 wr_profile(float2 d, float2 velocity, float radius, float age,
         if (isTrail) { foam = stirred * smoothstep(0.25f, 0.66f, turbulent); slope = float2(0.0f); }
         return float3(slope * fade, clamp(1.30f * foam, 0.0f, 0.97f) * fade);
     }
-    // Capillary packet: the study's pool at the stamp, sized by the mover radius (13 -> the study's own 33.8 units/unit).
-    float S = 2.6f * radius;
-    float time = 0.17f + 2.3f * age;
-    float R = dist / S;
-    float envelope = exp(-((R - 0.36f * time) / (0.18f + 0.09f * time)) * ((R - 0.36f * time) / (0.18f + 0.09f * time)));
-    float2 slope = d / max(dist, 0.001f) * (wr_capillary(R, time, pixelWidth / S) * envelope);
-    return float3(slope * fade, 0.0f);
+    // Rings: a step (type 0) or a mover standing in the water, which puts a weak ring down every quarter second.
+    bool isStep = ty < 0.5f;
+    float ring = wr_stepRing(d, dist, age, radius, isStep ? seed : 0.3f, isStep ? turn : seed, pixelWidth);
+    return float3(d / max(dist, 0.001f) * (ring * fade), 0.0f);
 }
 
 // Smooth saturation (slope 1 at 0, asymptote m): overlapping responses add and then roll off. A hard clamp made flat

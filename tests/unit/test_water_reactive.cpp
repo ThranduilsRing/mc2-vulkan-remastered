@@ -5,6 +5,9 @@
 #include "../../mclib/water_wake.h"
 #include "../../shaders/include/water_reactive.hglsl"
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <vector>
@@ -116,23 +119,36 @@ TEST_CASE("WaterReactive/cadence velocity reset invalid input and stationary rin
     for (const auto n : gpu.counts) CHECK(n == 0);
 }
 
-TEST_CASE("WaterReactive/shared shader capillary packet support symmetry age and pixel fade") {
+namespace {
+// The strongest slope of one ring stamp (type 0 + 0.4 seed, strength in w) over a fan of directions and radii.
+float ringPeak(float radius, float age, float strength, float seed, float pixel = 1.0f, float from = 0.0f, float to = 224.0f) {
+    float best = 0.0f;
+    for (int a = 0; a < 48; ++a)
+        for (float r = from; r < to; r += 0.5f) {
+            const glm::vec2 d = r * glm::vec2(std::cos(a * 0.1309f), std::sin(a * 0.1309f));
+            best = std::max(best, glm::length(wr_profile(d, glm::vec2(0), radius, age, 0.4f * seed, pixel, strength)));
+        }
+    return best;
+}
+}
+
+TEST_CASE("WaterReactive/shared shader step ring support radial age and pixel fade") {
     const auto sample = [](glm::vec2 p, float age, float pixel = 1.0f) {
-        return wr_profile(p, glm::vec2(0), 20, age, 0, pixel);
+        return wr_profile(p, glm::vec2(0), 20, age, 0.2f, pixel, 1.0f);
     };
-    CHECK(glm::length(sample({500, 0}, 1)) == 0);
-    CHECK(glm::length(sample({50, 0}, 3)) == 0);
-    CHECK(glm::length(sample({50, 0}, 0)) == 0);
-    CHECK(glm::length(sample({50, 0}, 1, 20)) == 0);
-    auto p = sample({53, 0}, 1), n = sample({-53, 0}, 1), y = sample({0, 53}, 1);
-    CHECK(std::abs(p.x) > 0.001f);
-    CHECK(p.x == doctest::Approx(-n.x));
-    CHECK(p.x == doctest::Approx(y.y));
-    CHECK(p.y == 0);
-    CHECK(p.z == 0.0f);
-    // Attenuation is age, independent of radius.
-    CHECK(glm::length(sample({20 + 2.8f * 28 + 5, 0}, 2.8f)) < glm::length(p) * 0.05f);
-    CHECK(std::isfinite(sample({0, 0}, 1).x));
+    CHECK(glm::length(sample({500, 0}, 0.4f)) == 0);
+    CHECK(glm::length(sample({30, 0}, 3)) == 0);
+    CHECK(glm::length(sample({30, 0}, 0)) == 0);
+    CHECK(ringPeak(20, 0.4f, 1.0f, 0.5f, 20.0f) == 0);
+    CHECK(ringPeak(20, 0.4f, 1.0f, 0.5f) > 0.02f);
+    for (float r = 1.0f; r < 80.0f; r += 0.5f)
+        for (const glm::vec2 dir : {glm::vec2(1, 0), glm::vec2(0.6f, -0.8f)}) {
+            const auto v = sample(r * dir, 0.4f);
+            CHECK(std::abs(v.x * dir.y - v.y * dir.x) < 1e-5f);   // radial
+            CHECK(v.z == 0.0f);                                    // no foam
+        }
+    CHECK(std::isfinite(sample({0, 0}, 0.4f).x));
+    CHECK(ringPeak(20, 0.4f, 0.0f, 0.5f) == 0);                   // no strength, no ring
 }
 
 TEST_CASE("WaterReactive/shared shader vehicle wake trails velocity and mirrors") {
@@ -160,9 +176,10 @@ TEST_CASE("WaterReactive/frozen clock keeps stamps at age zero where the profile
     buffer.snapshot(10.0f, frozen);
     CHECK(buffer.size() == 1);
     CHECK(frozen.stamps[0].positionRadiusAge[3] == 0);
-    CHECK(glm::length(wr_profile({20, 0}, {0, 0}, 13, 0, 0, 1)) == 0);
+    const auto& w = frozen.stamps[0].velocityType;
+    CHECK(glm::length(wr_profile({20, 0}, {0, 0}, 13, 0, w[2], 1, w[3])) == 0);
     buffer.snapshot(10.4f, frozen);
-    CHECK(glm::length(wr_profile({13 + 0.4f * 28, 0}, {0, 0}, 13, 0.4f, 0, 1)) > 0.001f);
+    CHECK(ringPeak(13, 0.4f, w[3], w[2] / 0.4f) > 0.001f);
     const auto st = buffer.takeStats();
     CHECK(st.submits == 120);
     CHECK(st.wet == 120);
@@ -172,23 +189,147 @@ TEST_CASE("WaterReactive/frozen clock keeps stamps at age zero where the profile
     CHECK(buffer.takeStats().submits == 0);
 }
 
-TEST_CASE("WaterReactive/capillary packet reads at the play camera, bounded, fades out, carries no ring or foam") {
-    // glsl-studies 02: the packet replaces the old ring. Scan a radial cut through a standing mech's stamp.
-    const auto peak = [](float age, float pixel) {
-        glm::vec2 best(0.0f);
-        for (float r = 0.0f; r < 223.0f; r += 0.25f) {
-            const auto v = wr_profile({r, 0}, {0, 0}, 13, age, 0, pixel);
-            best = glm::max(best, glm::vec2(std::abs(v.x), v.z));
+TEST_CASE("WaterReactive/1087 one step over its life: low, two or three rings, gone by 70 wu and 1.3 s") {
+    // Owner 12-22 "these rings looks bad": the packet before was squeezed flat at the slope limit for 1.5 s, 25 to 30 degrees steep,
+    // 7 rings of one length out to about 80 wu (E:/mc2-live/proofs/1087-step-rings/ring.py). A run's step at the stamp radius of 20 wu.
+    float steepest = 0.0f, far = 0.0f, late = 0.0f;
+    int rings = 0;
+    for (float age = 0.0f; age < 3.0f; age += 0.02f)
+        for (int a = 0; a < 16; ++a) {
+            const glm::vec2 dir(std::cos(a * 0.3927f), std::sin(a * 0.3927f));
+            float prev2 = 0.0f, prev = 0.0f;
+            int crests = 0;
+            for (float r = 0.0f; r < 224.0f; r += 0.25f) {
+                const auto v = wr_profile(r * dir, glm::vec2(0), 20, age, 0.4f * 0.37f, 1.0f, 1.0f);
+                const float s = glm::dot(glm::vec2(v), dir);
+                steepest = std::max(steepest, std::abs(s));
+                if (r > 70.0f) far = std::max(far, std::abs(s));
+                if (age > 1.3f) late = std::max(late, std::abs(s));
+                if (prev > prev2 && prev >= s && prev > 0.03f) ++crests;   // a ring steeper than 0.03
+                prev2 = prev; prev = s;
+            }
+            rings = std::max(rings, crests);
         }
-        return best;
+    CHECK(steepest <= 0.15f);
+    CHECK(steepest >= 0.06f);   // still there
+    CHECK(rings >= 1);
+    CHECK(rings <= 3);
+    CHECK(far < 0.02f);
+    CHECK(late < 0.02f);
+    // A walk is weaker than a run; the rings grow flatter as they run out.
+    CHECK(ringPeak(20, 0.2f, Buffer::stepStrength(20.0f), 0.37f) < 0.7f * ringPeak(20, 0.2f, Buffer::stepStrength(70.0f), 0.37f));
+    CHECK(ringPeak(20, 0.7f, 1.0f, 0.37f) < 0.5f * ringPeak(20, 0.15f, 1.0f, 0.37f));
+    // Every stamp radius stays as low, and nothing of it reaches the end of the tile footprint.
+    for (const float radius : {8.0f, 40.0f}) {
+        CHECK(ringPeak(radius, 0.15f, 1.0f, 0.37f) <= 0.15f);
+        CHECK(ringPeak(radius, 0.5f, 1.0f, 0.37f, 1.0f, 150.0f) == 0);
+    }
+}
+
+TEST_CASE("WaterReactive/1087 a step's rings are broken arcs, not a full circle") {
+    // At the radius where the ring is steepest, a good share of the directions shows almost nothing of it.
+    for (const float seed : {0.1f, 0.37f, 0.8f}) {
+        const float age = 0.3f;
+        const auto at = [&](float r, int a) {
+            return glm::length(wr_profile(r * glm::vec2(std::cos(a * 0.0982f), std::sin(a * 0.0982f)), glm::vec2(0), 20, age, 0.4f * seed, 1, 1));
+        };
+        float bestR = 0.0f, best = 0.0f;
+        for (float r = 0.0f; r < 80.0f; r += 0.25f)
+            for (int a = 0; a < 64; ++a)
+                if (at(r, a) > best) { best = at(r, a); bestR = r; }
+        int faint = 0;
+        for (int a = 0; a < 64; ++a) {
+            float here = 0.0f;
+            for (float r = bestR - 4.0f; r <= bestR + 4.0f; r += 0.25f) here = std::max(here, at(r, a));
+            faint += here < 0.25f * best;
+        }
+        CHECK(faint >= 6);
+    }
+}
+
+TEST_CASE("WaterReactive/1087 two mechs running side by side: their rings add up below 0.3") {
+    // Two mechs 40 wu apart run east at 70 wu/s, a foot down every 0.3 s for each, the feet 8 wu either side of the mech.
+    Buffer b;
+    b.setMode(1);
+    const int keyA = 1, keyB = 2;
+    const auto kA = reinterpret_cast<uintptr_t>(&keyA), kB = reinterpret_cast<uintptr_t>(&keyB);
+    float worst = 0.0f;
+    int foot = 0;
+    for (int frame = 0; frame <= 150; ++frame) {
+        const float now = 1.0f + frame / 30.0f, x = 70.0f * (now - 1.0f);
+        b.submit(kA, now, x, 0.0f, 20, true, true, true);
+        b.submit(kB, now, x - 6.0f, 40.0f, 20, true, true, true);
+        if (frame % 9 == 0) {
+            const float side = (foot++ % 2) ? 8.0f : -8.0f;
+            b.submitFootPlant(now, x + 10.0f, side, 20);
+            b.submitFootPlant(now, x + 4.0f, 40.0f - side, 20);
+        }
+        if (frame < 60 || frame % 10) continue;
+        GpuFrame gpu;
+        b.snapshot(now, gpu);
+        for (float py = -60.0f; py <= 100.0f; py += 1.5f)
+            for (float px = x - 150.0f; px <= x + 60.0f; px += 1.5f) {
+                glm::vec3 sum(0.0f);
+                for (uint32_t i = 0; i < b.size(); ++i) {
+                    const auto& st = gpu.stamps[i];
+                    if (std::floor(st.velocityType[2] + 0.5f) != 0.0f) continue;   // the rings only: the V and the trail stay as they are
+                    sum += wr_profile(glm::vec2(px, py) - glm::vec2(st.positionRadiusAge[0], st.positionRadiusAge[1]),
+                                      glm::vec2(st.velocityType[0], st.velocityType[1]), st.positionRadiusAge[2], st.positionRadiusAge[3],
+                                      st.velocityType[2], 1.0f, st.velocityType[3]);
+                }
+                worst = std::max(worst, glm::length(glm::vec2(sum)));
+            }
+    }
+    CHECK(worst > 0.05f);
+    CHECK(worst <= 0.3f);
+}
+
+TEST_CASE("WaterReactive/1087 a mech standing in the water rings weaker than a walking step") {
+    Buffer b;
+    b.setMode(1);
+    const int key = 1;
+    float worst = 0.0f;
+    for (int frame = 0; frame <= 120; ++frame) {
+        const float now = 1.0f + frame / 30.0f;
+        b.submit(reinterpret_cast<uintptr_t>(&key), now, 0.0f, 0.0f, 20, true, true, true);
+        if (frame < 45 || frame % 5) continue;
+        GpuFrame gpu;
+        b.snapshot(now, gpu);
+        for (float py = 0.0f; py <= 60.0f; py += 0.5f) {
+            glm::vec3 sum(0.0f);
+            for (uint32_t i = 0; i < b.size(); ++i) {
+                const auto& st = gpu.stamps[i];
+                sum += wr_profile(glm::vec2(0.0f, py) - glm::vec2(st.positionRadiusAge[0], st.positionRadiusAge[1]),
+                                  glm::vec2(st.velocityType[0], st.velocityType[1]), st.positionRadiusAge[2], st.positionRadiusAge[3],
+                                  st.velocityType[2], 1.0f, st.velocityType[3]);
+            }
+            worst = std::max(worst, glm::length(glm::vec2(sum)));
+        }
+    }
+    CHECK(worst > 0.003f);
+    CHECK(worst < ringPeak(20, 0.15f, Buffer::stepStrength(20.0f), 0.37f));
+}
+
+TEST_CASE("WaterReactive/1087 the C++ copy of the ring and profile is the shader's text") {
+    // The tests above compile shaders/include/water_reactive.hglsl; the game draws shaders/vulkan/terrain/water_reactive.slang.
+    const auto root = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path();
+    const auto read = [](const std::filesystem::path& p) {
+        std::ifstream in(p, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     };
-    const auto fresh = peak(0.6f, 1.0f);
-    CHECK(fresh.x >= 0.10f);
-    CHECK(fresh.x <= kSlopeMax * 4.0f);   // wr_combine caps the sum; one packet stays finite and moderate
-    CHECK(fresh.y == 0.0f);               // no foam from the packet (the study has none)
-    CHECK(peak(2.99f, 1.0f).x < fresh.x * 0.02f);
-    CHECK(peak(0.6f, 18.0f).x == 0);      // sub-pixel structure fades rather than aliases
-    CHECK(glm::length(wr_profile({224.5f, 0}, {0, 0}, 40, 0.6f, 0, 1)) == 0);
+    const auto region = [](const std::string& s) {
+        const auto a = s.find("WR_INLINE float wr_stepRing");
+        const auto b = a == std::string::npos ? a : s.find("\n#ifdef __cplusplus\n", a);
+        return b == std::string::npos ? std::string() : s.substr(a, b - a);
+    };
+    std::string shader = region(read(root / "shaders/vulkan/terrain/water_reactive.slang"));
+    const std::string copy = region(read(root / "shaders/include/water_reactive.hglsl"));
+    REQUIRE(!shader.empty());
+    REQUIRE(!copy.empty());
+    for (const auto& [from, to] : {std::pair<std::string, std::string>{"float2x2", "mat2"}, {"float2", "vec2"}, {"float3", "vec3"}, {"atan2(", "atan("}})
+        for (auto at = shader.find(from); at != std::string::npos; at = shader.find(from, at + to.size()))
+            shader.replace(at, from.size(), to);
+    CHECK(shader == copy);
 }
 
 TEST_CASE("WaterReactive/splash crown (stamp type 2) puts foam on its rim and fingers, fades, stays bounded") {
@@ -321,7 +462,27 @@ TEST_CASE("WaterReactive/foot plants add a ring only in look B") {
     CHECK(b.size() == 1);
     GpuFrame gpu;
     b.snapshot(1.0f, gpu);
-    CHECK(gpu.stamps[0].velocityType[2] == 0.0f);          // a capillary ring
+    CHECK(std::floor(gpu.stamps[0].velocityType[2] + 0.5f) == 0.0f);   // a ring (type 0, its seed in the fraction)
+    CHECK(gpu.stamps[0].velocityType[3] == 1.0f);                      // no mover wading near it: a landing, full strength
+    b.advance(1.0f + kStepLifetime);
+    CHECK(b.size() == 0);                                              // its rings are gone: it leaves the tiles
+}
+
+TEST_CASE("WaterReactive/1087 a step is as strong as the mover's pace") {
+    for (const auto& [speed, strength] : {std::pair{15.0f, 0.55f}, {70.0f, 1.0f}}) {
+        Buffer b;
+        b.setMode(1);
+        const int key = 1;
+        for (int frame = 0; frame <= 60; ++frame)
+            b.submit(reinterpret_cast<uintptr_t>(&key), 1.0f + frame / 30.0f, speed * frame / 30.0f, 0.0f, 20, true, true, true);
+        const uint32_t before = b.size();
+        b.submitFootPlant(3.0f, speed * 2.0f + 10.0f, 8.0f, 20);
+        GpuFrame gpu;
+        b.snapshot(3.0f, gpu);
+        CHECK(gpu.stamps[before].velocityType[3] == doctest::Approx(strength).epsilon(0.02));
+    }
+    CHECK(Buffer::stepStrength(20.0f) < Buffer::stepStrength(40.0f));
+    CHECK(Buffer::stepStrength(40.0f) < Buffer::stepStrength(60.0f));
 }
 
 namespace {

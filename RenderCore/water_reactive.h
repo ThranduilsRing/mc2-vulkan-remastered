@@ -21,6 +21,7 @@ constexpr uint32_t kPerTile = 32;
 constexpr float kTileWidth = 256.0f;
 constexpr float kReach = 224.0f;
 constexpr float kLifetime = 3.0f;
+constexpr float kStepLifetime = 1.25f;   // 1087: a step's rings are gone then (wr_stepRing), so a foot plant leaves the tiles
 
 // std430, binding 13 of the water material. XY is MC2 east/north (Z up).
 struct alignas(16) Stamp {
@@ -156,8 +157,10 @@ public:
         time_ = now;
         uint32_t live = 0;
         for (uint32_t i = 0; i < count_; ++i) {
-            events_[i].stamp.positionRadiusAge[3] += dt;
-            if (events_[i].stamp.positionRadiusAge[3] < kLifetime)
+            auto& stamp = events_[i].stamp;
+            stamp.positionRadiusAge[3] += dt;
+            const bool step = events_[i].owner == 0 && std::floor(stamp.velocityType[2] + 0.5f) == 0.0f;   // a foot plant
+            if (stamp.positionRadiusAge[3] < (step ? kStepLifetime : kLifetime))
                 events_[live++] = events_[i];
         }
         count_ = live;
@@ -233,21 +236,34 @@ public:
             for (uint32_t i = 1; i < count_; ++i) events_[i - 1] = events_[i];
             --count_;
         }
-        // Type 1 = legacy full wake; B emits a trail stamp (type 4 + 0.4 turn: churn and foam only, no V).
-        const float type = !vehicle ? 0.0f : mode_ == 1 ? 4.0f + 0.4f * turn : 1.0f;
+        // Type 1 = legacy full wake; B emits a trail stamp (type 4 + 0.4 turn: churn and foam only, no V). Type 0 = weak rings.
+        const float type = !vehicle ? 0.4f * seedOf(key) : mode_ == 1 ? 4.0f + 0.4f * turn : 1.0f;
         events_[count_++] = {Stamp{{x, y, std::clamp(radius, 8.0f, 40.0f), 0},
-                                  {vx, vy, type, mode_ == 1 ? seedOf(key) : 0.0f}}, key};
+                                  {vx, vy, type, !vehicle ? 0.3f : mode_ == 1 ? seedOf(key) : 0.0f}}, key};
     }
 
-    // Look B: a foot-down while wading puts one capillary ring at the foot (the walking rhythm).
+    // Look B: a foot-down while wading puts rings at the foot (the walking rhythm). How hard the foot comes down follows the speed
+    // of the mover it belongs to: a walk is weak, a run strong, and a foot with no mover wading near it (a landing) is strong too.
+    static float stepStrength(float speed) {
+        const float t = std::clamp((speed - 25.0f) / 35.0f, 0.0f, 1.0f);
+        return 0.55f + 0.45f * t * t * (3.0f - 2.0f * t);
+    }
     void submitFootPlant(float now, float x, float y, float radius) {
         if (mode_ != 1 || !std::isfinite(now) || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(radius)) return;
         advance(now);
+        float nearest = 96.0f * 96.0f, strength = 1.0f;
+        for (const auto& s : sources_) {
+            const float d2 = (s.x - x) * (s.x - x) + (s.y - y) * (s.y - y);
+            if (s.key && s.vehicle && now - s.seen < 0.3f && d2 < nearest) { nearest = d2; strength = stepStrength(std::hypot(s.vx, s.vy)); }
+        }
         if (count_ == kCapacity) {
             for (uint32_t i = 1; i < count_; ++i) events_[i - 1] = events_[i];
             --count_;
         }
-        events_[count_++] = {Stamp{{x, y, std::clamp(radius, 8.0f, 40.0f), 0}, {0, 0, 0.0f, 0}}, 0};
+        // Type 0 + 0.4 * seed: the step's own seed breaks its rings apart from the next step's (wr_profile); w = strength.
+        const uint32_t h = (static_cast<uint32_t>(std::lround(x)) * 73856093u) ^ (static_cast<uint32_t>(std::lround(y)) * 19349663u);
+        const float seed = static_cast<float>(((h * 2654435761u) >> 16) & 0xffffu) * (1.0f / 65536.0f);
+        events_[count_++] = {Stamp{{x, y, std::clamp(radius, 8.0f, 40.0f), 0}, {0, 0, 0.4f * seed, strength}}, 0};
     }
 
     // A weapon hit on water (stamp type 2: the splash crown). One-shot, not tied to a mover.
