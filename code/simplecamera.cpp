@@ -979,8 +979,9 @@ void SimpleCamera::setVehicle(mc2::czstring fileName,long base, long highlight, 
 		MC2_LOG(Assets, Warn, "Preview enc model failed: {}; trying plain INI", NoPathFileName);
 
 	fitChassis_ = NoPathFileName;
-	if (previewModelMissing(appearanceType, appearanceType))
+	if (!appearanceType || appearanceType->baseShapeLoadFailed)
 	{
+		if (appearanceType) appearanceTypeList->removeAppearance(appearanceType);
 		reportMissingModel();
 		this->popContext();
 		return;

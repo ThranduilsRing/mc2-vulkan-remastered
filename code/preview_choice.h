@@ -31,7 +31,7 @@ auto choosePreviewType(bool encExists, bool& selectedEnc, Load load, Release rel
 // One log line for a mech that cannot be shown: the mech and the file that is missing.
 inline std::string missingModelMessage(std::string_view mech, std::string_view iniPath, bool iniExists)
 {
-    std::string text = "mech '";
+    std::string text = "preview of '";
     text += mech;
     text += iniExists ? "' has no model: base shape of " : "' has no model: missing ";
     text += iniPath;

@@ -207,6 +207,23 @@ TEST_CASE("WorldLightTags/a mech or vehicle that cannot be shown is reported and
         CHECK(camera.pops == 1);
         CHECK(camera.missingModel_ == "bloodasp2");
     }
+    {   // setVehicle: a type whose base shape failed is released and reported
+        SimpleCamera camera; fresh(camera); bool passed = false;
+        GVAppearanceType type; type.baseShapeLoadFailed = true;
+        const int removedBefore = appearanceTypeList.removed;
+        camera.probeVehicleType(&type, passed);
+        CHECK_FALSE(passed);
+        CHECK(camera.reports == 1);
+        CHECK(appearanceTypeList.removed == removedBefore + 1);
+        CHECK(camera.missingModel_ == "bloodasp2");
+    }
+    {   // setVehicle: a usable type goes on without a report
+        SimpleCamera camera; fresh(camera); bool passed = false;
+        GVAppearanceType type;
+        camera.probeVehicleType(&type, passed);
+        CHECK(passed);
+        CHECK(camera.reports == 0);
+    }
     {   // setVehicle: an object with no shape is released and reported
         SimpleCamera camera; fresh(camera); bool passed = false;
         GVAppearanceType type;

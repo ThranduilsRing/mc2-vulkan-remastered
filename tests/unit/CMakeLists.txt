@@ -1212,7 +1212,7 @@ mc2_height_slice(missing_mech_shape code/simplecamera.cpp
     "auto* shape = static_cast<Mech3DAppearance*>(pObject.get())->previewShape();" "\t{\n\t\tconst auto lo")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/missing_mech_shape.inc" CONTENT "${missing_mech_shape}")
 mc2_height_slice(missing_vehicle_type code/simplecamera.cpp
-    "if (previewModelMissing(appearanceType, appearanceType))" "pObject = std::make_unique<GVAppearance>();")
+    "if (!appearanceType || appearanceType->baseShapeLoadFailed)" "pObject = std::make_unique<GVAppearance>();")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/missing_vehicle_type.inc" CONTENT "${missing_vehicle_type}")
 mc2_height_slice(missing_vehicle_shape code/simplecamera.cpp
     "if (previewModelMissing(appearanceType, static_cast<GVAppearance*>(pObject.get())->previewShape()))" "\tsetPosition(position);\n\tZoomTight();")
