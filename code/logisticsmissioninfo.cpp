@@ -341,6 +341,7 @@ void LogisticsMissionInfo::readMissionInfo( FitIniFile& file, LogisticsMissionIn
 
 std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file )
 {
+	finishedAtLoad = false;	// a save that names no campaign must not inherit the last load's mark
 	// read the campaign file name
 	long result = file.seekBlock( "General" );
 	if ( result != NO_ERR )
