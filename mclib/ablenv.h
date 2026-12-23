@@ -112,6 +112,8 @@ class UserFile {
 // Test seam: called after script-logs is opened and before the log file in it is (a folder swapped there must not reach outside).
 // Null in the game.
 extern void (*ABLi_scriptLogBetweenOpens)();
+// Test seam: called right after the log file is opened (another link of a file there removed now must not let it be emptied).
+extern void (*ABLi_scriptLogAfterFileOpen)();
 
 //---------------------------------------------------------------------------
 

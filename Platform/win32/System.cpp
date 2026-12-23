@@ -579,7 +579,8 @@ std::wstring FinalPath(HANDLE handle)
 }
 }
 
-bool mc2::platform::ContainedLogFile::open(const std::filesystem::path& directory, std::string_view name, void (*betweenOpens)())
+bool mc2::platform::ContainedLogFile::open(const std::filesystem::path& directory, std::string_view name, void (*betweenOpens)(),
+    void (*afterFileOpen)())
 {
     close();
     // No FILE_SHARE_DELETE, and a data access so the share mode counts: while this handle is open nobody can rename or remove
@@ -597,6 +598,8 @@ bool mc2::platform::ContainedLogFile::open(const std::filesystem::path& director
         const HANDLE file = CreateFileW((directory / leaf).c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
             FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
         if (file != INVALID_HANDLE_VALUE) {
+            // Shared for reading only: no link of the file can be removed or renamed until the handle is closed.
+            if (afterFileOpen) afterFileOpen();
             const std::wstring filePath = FinalPath(file);
             const bool plain = GetFileInformationByHandle(file, &info) &&
                 !(info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) && info.nNumberOfLinks == 1;

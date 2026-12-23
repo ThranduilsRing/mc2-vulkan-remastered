@@ -347,7 +347,7 @@ void linkFolder(const std::filesystem::path& target, const std::filesystem::path
 }
 }
 
-TEST_CASE("ABL script logs: an old log is emptied and rewritten through its own handle")
+TEST_CASE("ABL script logs: an old log is replaced by the new text")
 {
 	LogDirectory directory;
 	Fixture fixture;
@@ -480,4 +480,40 @@ TEST_CASE("ABL script logs: a linked user folder retargeted between the folder a
 	CHECK(swaps == 1);
 	CHECK(outside.text() == "keep");
 	CHECK(LogDirectory::files(outside.file.parent_path()) == std::vector<std::string>{"campaign.sav"});
+}
+
+TEST_CASE("ABL script logs: the script-logs link of a save removed right after the file open never lets the save be emptied")
+{
+	LogDirectory directory;
+	Fixture fixture;
+	static const LogDirectory* logs = nullptr;
+	static int removals = 0;
+	const Sentinel outside(directory.root / "outside/campaign.sav");
+	std::filesystem::create_directories(directory.root / "script-logs");
+	std::error_code ec;
+	std::filesystem::create_hard_link(outside.file, directory.root / "script-logs/campaign.sav", ec);
+	REQUIRE_FALSE(ec);
+	logs = &directory;
+	removals = 0;
+	// Removing the inside link leaves the save with one link, so a link count checked after the open would pass it.
+	ABLi_scriptLogAfterFileOpen = [] {
+		++removals;
+		std::error_code removed;
+		std::filesystem::remove(logs->root / "script-logs/campaign.sav", removed);
+#ifdef PLATFORM_WINDOWS
+		CHECK(removed);  // the open handle shares no delete
+#else
+		CHECK_FALSE(removed);
+#endif
+	};
+	openWriteClose("campaign.sav");
+	ABLi_scriptLogAfterFileOpen = nullptr;
+	CHECK(removals == 1);
+	CHECK(outside.text() == "keep");
+	// Nothing is left under another name (POSIX: the new file was renamed onto the name).
+	CHECK(LogDirectory::files(directory.root / "script-logs") == std::vector<std::string>{"campaign.sav"});
+#ifndef PLATFORM_WINDOWS
+	std::ifstream in(directory.root / "script-logs/campaign.sav", std::ios::binary);
+	CHECK(std::string(std::istreambuf_iterator<char>(in), {}) == "overwritten\n");
+#endif
 }
