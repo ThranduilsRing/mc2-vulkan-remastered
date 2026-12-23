@@ -1311,6 +1311,7 @@ void main([[vk::location(0)]] float4 Color,
         } else if (F.DEEP_COLOR.w > 0.5) {
             float2 reflectionUV=fragCoord.xy/u_waterScreenSize;
             float2 lookupShift = wv >= 3 ? float2(0.0) : reactive.xy*0.015;
+            bool clamped = false;
             if (all(reflectionUV > float2(0)) && all(reflectionUV < float2(1))) {
                 float2 imageSize = float2(texSize2D(u_waterReflection));
                 // Low water's tap spacing stays in screen texels, whatever the rim.
@@ -1333,13 +1334,27 @@ void main([[vk::location(0)]] float4 Color,
                     float2 rip = float2(waveSlope.x, 2.2 * waveSlope.y) * (atoll ? 0.08 : 0.16);
                     // Low water has no ripples that hide the taps: there they lie two texels apart, so they blend instead of showing as stacked copies.
                     float smear = kLowWater != 0 ? min(0.0125, 4.0 * halfTexel.y) : 0.0125;
+                    // Hit shift plus ripple stay inside the reach less the outer tap, so the smear keeps its shape at any wave.
+                    float2 shiftReach = float2(WP_REACH_X, WP_REACH_Y - 3.5 * 0.0125);
+                    float2 shift = clamp(lookupShift + rip, -shiftReach, shiftReach);
+                    clamped = any(shift != lookupShift + rip);
                     geometry = float4(0.0);
                     [unroll] for (int tap = 0; tap < 8; ++tap) {
                         float at = float(tap) - 3.5, w = kBell[int(abs(at))];
-                        geometry += w * u_waterReflection.SampleLevel(planarLookupUV(reflectionUV, lookupShift + rip + float2(0.0, smear * at), u_waterScreenSize, imageSize), 0.0);
+                        geometry += w * u_waterReflection.SampleLevel(planarLookupUV(reflectionUV, shift + float2(0.0, smear * at), u_waterScreenSize, imageSize), 0.0);
                     }
-                } else
-                geometry=u_waterReflection.Sample(planarLookupUV(reflectionUV, lookupShift, u_waterScreenSize, imageSize));
+                } else {
+                    clamped = any(abs(lookupShift) > float2(WP_REACH_X, WP_REACH_Y));
+                    geometry=u_waterReflection.Sample(planarLookupUV(reflectionUV, lookupShift, u_waterScreenSize, imageSize));
+                }
+                // 1083 proof views, drawn as a dither so a row's share of lit pixels is its mean through any tonemap: 8 the mirror's alpha,
+                // 9 the alpha of one tap without ripple or shift, 10 the pixels the reach clamp moves.
+                if (debugMode >= 8 && debugMode <= 10) {
+                    float v = debugMode == 8 ? geometry.a : debugMode == 10 ? (clamped ? 1.0 : 0.0)
+                            : u_waterReflection.SampleLevel(planarLookupUV(reflectionUV, float2(0.0), u_waterScreenSize, imageSize), 0.0).a;
+                    float dither = frac(52.9829189 * frac(dot(fragCoord.xy, float2(0.06711056, 0.00583715))));
+                    FragColor = float4(float3(v > dither ? 1.0 : 0.0), 1.0); GBuffer1 = float4(0.0); return;
+                }
                 reflLeg = length(WorldPos - F.f0.yzw);   // planar High: no hit distance in the half-res image; proxy = the water point's own eye distance (ESTIMATE)
             }
         }
