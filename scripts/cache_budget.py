@@ -45,6 +45,12 @@ def size_bytes(text):
     return int(m[1]) * 1024 ** ("kmgt".index(m[2]) + 1) if m else None
 
 
+def is_cap(word):
+    """A limit sccache reads and prints back unchanged: whole gigabytes, "55G". It takes "55g" or "55GB" for unreadable and falls back to
+    10 GiB, and prints "1500M" rounded, so those are refused here."""
+    return re.fullmatch(r"[1-9]\d{0,2}G", word) is not None
+
+
 def size_cap():
     """The limit for CACHE_DIR: the first word of SIZE_CAP_FILE. A missing or unreadable file never makes the cache smaller."""
     try:
@@ -52,7 +58,7 @@ def size_cap():
             word = f.read().split()[0]
     except (OSError, ValueError, IndexError):
         return DEFAULT_SIZE_CAP
-    return word if size_bytes(word) else DEFAULT_SIZE_CAP
+    return word if is_cap(word) else DEFAULT_SIZE_CAP
 
 
 def free_bytes(cache_dir=CACHE_DIR):

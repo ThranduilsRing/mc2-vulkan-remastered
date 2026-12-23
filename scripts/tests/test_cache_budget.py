@@ -96,7 +96,7 @@ def test_the_size_limit_comes_from_one_file_for_every_tree(monkeypatch, tmp_path
     assert cb.size_cap() == "55G"   # no file
     cap.write_text("60G  # owner\n")
     assert cb.size_cap() == "60G"
-    for bad in ("", "lots", "55", "0x7G"):
+    for bad in ("", "lots", "55", "0x7G", "60g", "60GB", "60GiB", "55gib", "1500M", "0G", "1500G"):   # sccache falls back to 10 GiB or prints it rounded
         cap.write_text(bad)
         assert cb.size_cap() == "55G"
     assert cb.size_bytes("55G") == cb.size_bytes("55 GiB") == 55 * 1024 ** 3 and cb.size_bytes("55") is None
@@ -109,3 +109,11 @@ def test_the_read_only_server_ends_when_idle():
 def test_budget_numbers_match_the_owner_rule():
     assert cb.DEFAULT_SIZE_CAP == "55G" and cb.DAILY_WRITE_BUDGET == 30 * 1024 ** 3 and cb.MIN_C_FREE == 25 * 1024 ** 3
     assert cb.applies("c:\\mc2-build-cache\\") and not cb.applies("A:/mc2-build/compile-cache")
+
+
+def test_a_limit_that_cannot_be_compared_never_restarts_the_server():
+    from configure_ninja import wrong_server_size
+    assert wrong_server_size("max cache size  25 gib\n", "55G") == "25 gib"
+    assert wrong_server_size("max cache size  55 gib\n", "55G") == ""
+    for wanted, shown in (("1500M", "1 gib"), ("50GB", "10 gib"), ("60g", "10 gib"), ("", "10 gib")):
+        assert wrong_server_size(f"max cache size  {shown}\n", wanted) == ""
