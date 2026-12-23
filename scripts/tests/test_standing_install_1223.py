@@ -10,6 +10,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tools"), str(Path(__file__).parent)]
+import console_child  # noqa: E402
 import deploy_coherence_gate as gate  # noqa: E402
 import deploy_payload as dp  # noqa: E402
 import pc_run  # noqa: E402
@@ -116,7 +117,7 @@ def place_stamp(path):
 @nt_only
 def test_a_junction_goes_and_what_it_points_to_stays(place, tmp_path):
     outside = tree(tmp_path / "outside", {"keep.txt": b"keep"})
-    subprocess.run(["cmd", "/c", "mklink", "/J", str(place.path / "mods_link"), str(outside)], check=True, capture_output=True)
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(place.path / "mods_link"), str(outside)], check=True, capture_output=True, **console_child.child_kwargs(redirected=True))
     place("lane-2")
     assert not (place.path / "mods_link").exists() and (outside / "keep.txt").read_bytes() == b"keep"
 
