@@ -978,9 +978,10 @@ void SimpleCamera::setVehicle(mc2::czstring fileName,long base, long highlight, 
 	if (encExists && !encyclopediaModel)
 		MC2_LOG(Assets, Warn, "Preview enc model failed: {}; trying plain INI", NoPathFileName);
 
-	if (!appearanceType || appearanceType->baseShapeLoadFailed)
+	fitChassis_ = NoPathFileName;
+	if (previewModelMissing(appearanceType, appearanceType))
 	{
-		if (appearanceType) appearanceTypeList->removeAppearance(appearanceType);
+		reportMissingModel();
 		this->popContext();
 		return;
 	}
@@ -990,6 +991,14 @@ void SimpleCamera::setVehicle(mc2::czstring fileName,long base, long highlight, 
 	pObject->setGestureGoal(2);
 	pObject->resetPaintScheme(base, highlight, h2);
 	pObject->rotation = rotation;
+	if (previewModelMissing(appearanceType, static_cast<GVAppearance*>(pObject.get())->previewShape()))
+	{
+		// A vehicle INI that opens but has no shape draws nothing: say so, show the wall.
+		releaseObject();
+		reportMissingModel();
+		this->popContext();
+		return;
+	}
 
 	activate();
 		

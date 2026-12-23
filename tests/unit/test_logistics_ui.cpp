@@ -73,6 +73,12 @@ TEST_CASE("LogisticsUI/missing model message names the mech and the file") {
     CHECK(none.find("missing data/tgl/bloodasp2.ini") != std::string::npos);
     CHECK(missingModelMessage("bloodasp2", "data/tgl/bloodasp2.ini", true).find("base shape of") != std::string::npos);
 }
+TEST_CASE("LogisticsUI/a preview with no type or no shape is a missing model") {
+    int type = 0, shape = 0;
+    CHECK(previewModelMissing(nullptr, &shape));
+    CHECK(previewModelMissing(&type, nullptr));
+    CHECK_FALSE(previewModelMissing(&type, &shape));
+}
 TEST_CASE("LogisticsUI/read-only label starts left; editable cursor still scrolls") {
     aEdit edit;
     edit.flushCursorRight(); CHECK(edit.nLeftOffset == 24);
