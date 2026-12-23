@@ -2158,6 +2158,8 @@ void gos_SetWaterElevation(float elevation);
 // water is still, 1 = all of it is open sea. The terrain height snapshot builds the surf field from it.
 void gos_SetWaterOpenSea(int openSea);
 int gos_GetWaterOpenSea();
+// Counts gos_SetWaterOpenSea calls (one per map load or new editor map): every map load logs its water bodies, even the same map again.
+unsigned gos_GetWaterOpenSeaLoads();
 int mc2WaterBiasLegacy();
 float mc2ShadowMinSunAltDeg();
 // MC2_SHADER_PATH_TINT: debug-only. 1 = each candidate ground shader outputs a

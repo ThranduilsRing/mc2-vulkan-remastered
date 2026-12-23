@@ -538,3 +538,19 @@ TEST_CASE("AtollPlace/sweep: the lagoon, the shallows and the mirrored sky have 
     CHECK(across.jump < kSweep); CHECK(along.jump < kSweep); CHECK(shallow.jump < kSweep); CHECK(bank.jump < kSweep); CHECK(sky.jump < kSweep);
     CHECK(across.high > 0.9f); CHECK(shallow.high > 0.8f); CHECK(sky.high > 0.95f);
 }
+
+TEST_CASE("ShoreSurf/the open-sea field is read at the vertex the terrain draws there (1091)") {
+    // Vertex (i, j) sits at (i * 128 - halfMap, halfMap - j * 128) with halfMap = side * 64: the shader must read field[i + j * side] there.
+    for (const int side : {60, 100, 120}) {
+        const float halfMap = static_cast<float>(side) * 128.0f * 0.5f;
+        for (const int i : {0, side / 2, side - 1})
+            for (const int j : {0, side / 3, side - 1}) {
+                CAPTURE(side);
+                CAPTURE(i);
+                CAPTURE(j);
+                const shoresurf::float2 g = shoresurf::ssOpenSeaGrid(shoresurf::float2(i * 128.0f - halfMap, halfMap - j * 128.0f), side, halfMap);
+                CHECK(g.x == static_cast<float>(i));
+                CHECK(g.y == static_cast<float>(j));
+            }
+    }
+}
