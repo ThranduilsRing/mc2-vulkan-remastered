@@ -1022,6 +1022,8 @@ def prep_valsum(ctx: Ctx, log) -> int:
     return bad
 
 
+#: The log line of a before side that tools/main_build.py had ready.
+KEPT_BUILD = "[pc_run] ab: nothing to compile, the merge's own build is kept:"
 #: The before side of an ab row builds here. 12-22 23:30: a new tree per commit in the scratch root lay outside the compile cache's fixed roots, so
 #: configure_ninja refused every ab row (lane 1091). This root is in that list since before the pools, so older commits build in it too; its first user,
 #: the nightly gate, ended 12-17. It stays: a turn writes only the files that differ.
@@ -1096,10 +1098,15 @@ def _ab_before(ctx: Ctx, log, wt: Path, ainst: Path, before_sha: str) -> int:
         return RC_INFRA
     sub = Ctx(wt, ainst, ctx.out, ctx.jobs, lock_wait=ctx.lock_wait)
     pre, extra = bootstrap_cmds(ainst)
-    for s in ([PY, "scripts/ninja_build.py", f"-j{ctx.jobs}"], *pre,
-              [PY, "scripts/deploy_payload.py", str(ainst), "--ninja", "--allow-new-target", *extra]):
-        if run_cmd({"argv": s, "cwd": str(wt)}, sub, log, 7200):
-            return RC_INFRA
+    deploy = [PY, "scripts/deploy_payload.py", str(ainst), "--ninja", "--allow-new-target", *extra]
+    import main_build   # tools/
+    with main_build.build_for(before_sha, wt) as kept:   # a main that a merge built is not built again (12-23: 19 times a day)
+        if kept:
+            log.write(f"{KEPT_BUILD} {kept}\n".encode())
+        steps = [*pre, [*deploy, "--build-dir", str(kept)]] if kept else [[PY, "scripts/ninja_build.py", f"-j{ctx.jobs}"], *pre, deploy]
+        for s in steps:
+            if run_cmd({"argv": s, "cwd": str(wt), "env": {"MC2_NO_SYMBOL_ARCHIVE": "1"} if kept else None}, sub, log, 7200):
+                return RC_INFRA
     return 0
 
 
