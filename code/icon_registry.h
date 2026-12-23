@@ -480,7 +480,7 @@ public:
     // The picture a unit draws when no source has art for it, the one fallback of both screens: a stock silhouette of its class (a copter,
     // foot infantry, a tank, a weight class), never the missing-texture checkerboard and never a mech standing in for a vehicle. The
     // install's named "bulldog" and "infantry" pictures are helicopters. stripCell0 is the vehicle strip's first cell (a tank). Null: none.
-    const Icon* silhouette(const Subject& subject, std::string_view stem, bool back, const std::string& stripCell0) const {
+    const Icon* silhouette(const Subject& subject, std::string_view stem, bool back, std::string_view stripCell0) const {
         const auto named = [&](std::string_view part) { return subject.name.find(part) != std::string::npos || stem.find(part) != std::string_view::npos; };
         const std::string side = back ? "back" : "front";
         const auto cls = [&](std::string_view c) { return find("hud/" + side + "/" + std::string(c)); };
@@ -489,7 +489,7 @@ public:
         if (subject.vehicle || foot) {
             if (back) return cls(foot ? "infantry" : "bushwacker");
             const Icon* soldier = foot ? find(legacyKey("data/art/mc2x_mechicons.tga", 28)) : nullptr;   // the MC2X soldier cell
-            return soldier ? soldier : find(stripCell0);
+            return soldier ? soldier : find(std::string(stripCell0));
         }
         const Icon* byWeight = cls(subject.tons < 40 ? "jenner" : subject.tons < 60 ? "bushwacker" : subject.tons < 80 ? "catapult" : "atlas");
         return byWeight ? byWeight : cls("bushwacker");
