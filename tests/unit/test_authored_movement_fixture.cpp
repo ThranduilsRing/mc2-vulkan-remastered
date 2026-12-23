@@ -347,11 +347,11 @@ struct FlatMesh : MapData {
     }
 };
 struct Watches : GameObjectManager {
-    GameObject* entries[2]{};
-    Watches() { watchList = entries; nextWatchID = 2; collisionSystem = nullptr; moverLineOfSightTable = nullptr; }
+    GameObject* entries[4]{};
+    Watches() { watchList = entries; nextWatchID = 4; collisionSystem = nullptr; moverLineOfSightTable = nullptr; }
     // Room for watch IDs to be handed out; give it back before the list goes away.
     void widen(GameObject** list, long mechs) { watchList = list; maxMechs = mechs; }
-    void narrow() { watchList = entries; maxMechs = 0; nextWatchID = 2; }
+    void narrow() { watchList = entries; maxMechs = 0; nextWatchID = 4; }
 };
 struct MovingMech : BattleMech {
     void detachPilot() { pilot = nullptr; }
@@ -999,6 +999,155 @@ TEST_CASE("VehicleCapture/approaching capturer does not crush its target") {
 
     GroundVehicleType type;
     type.handleCollision(&vehicle, world.mech.get());
+}
+
+// The real BattleMech::resolveVehicleContacts (what BattleMech::update runs on every step) against real GroundVehicles in the object manager.
+namespace vehicle_contact_test {
+struct StubAppearance : Appearance {
+    void setObjectParameters(const glm::vec3&, float, long, long, long) override {}
+};
+struct VehiclePilot : MovingPilot {
+    VehiclePilot() { for (auto& path : moveOrders.path) path = new MovePath; }   // handleOwnVehicleIncapacitation resets them
+};
+struct SizedMech : MovingMech {
+    float tons = 95.0f, extent = 12.0f;
+    float getTonnage() override { return tons; }
+    float getExtentRadius() override { return extent; }
+};
+struct SizedVehicle : GroundVehicle {
+    GroundVehicleType type;
+    float tons = 20.0f, extent = 20.0f;
+    float getTonnage() override { return tons; }
+    float getExtentRadius() override { return extent; }
+    ObjectTypePtr getObjectType() override { return &type; }
+    void attach(MechWarrior& warrior, GameObjectWatchID wid, float x, float y) {
+        pilot = &warrior;
+        watchID = wid;
+        teamId = 1;
+        pathLocks = false;
+        setExists(true);
+        setTangible(true);
+        for (long i = 0; i < NUM_GROUNDVEHICLE_LOCATIONS; ++i) {
+            armor[i].maxArmor = armor[i].curArmor = 255;
+            body[i].maxInternalStructure = 255;
+            body[i].curInternalStructure = 255;
+            body[i].damageState = IS_DAMAGE_NONE;
+        }
+        adoptAppearance(std::make_unique<StubAppearance>());
+        glm::vec3 at(x, y, 0.0f);
+        setPosition(at);
+    }
+    ~SizedVehicle() { releaseAppearance(); }
+};
+// A mech at the origin facing a vehicle `gap` wu ahead along +x, taking a 2 wu step toward it.
+struct Contact : StandingRouteWorld {
+    SizedMech mech;
+    SizedVehicle vehicle;
+    VehiclePilot vehiclePilot;
+    Contact(float vehicleX) {
+        mech.attach(*pilot);
+        glm::vec3 origin(0.0f, 0.0f, 0.0f);
+        mech.setPosition(origin);
+        vehicle.attach(vehiclePilot, 2, vehicleX, 0.0f);
+        vehiclePilot.setVehicle(&vehicle);
+        objects->entries[1] = &mech;
+        objects->entries[2] = &vehicle;
+        objects->moverList[0] = &vehicle;
+        objects->numMovers = 1;
+    }
+    ~Contact() { objects->entries[1] = nullptr; objects->entries[2] = nullptr; objects->numMovers = 0; }
+    // One step of 2 wu toward the vehicle; true when the mech was stopped.
+    bool step(bool piloted) {
+        glm::vec3 next(2.0f, 0.0f, 0.0f), vel(2.0f, 0.0f, 0.0f);
+        mech.resolveVehicleContacts(next, vel, piloted);
+        return next.x == 0.0f;
+    }
+};
+}
+
+TEST_CASE("VehicleContact/a piloted mech crushes a light vehicle it touches, wreck left, and walks on") {
+    using namespace vehicle_contact_test;
+    Contact world(10.0f);   // 10 wu ahead: inside the 32 wu radius sum, and not in the mech's map cell necessarily
+    CHECK_FALSE(world.step(true));
+    CHECK(world.vehicle.isDestroyed());
+    CHECK(world.vehicle.deadByCrushed);
+    CHECK(world.vehicle.getExists());   // the wreck stays
+}
+
+TEST_CASE("VehicleContact/a vehicle with 255 armor and 255 structure is still crushed (no weapon scale decides it)") {
+    using namespace vehicle_contact_test;
+    Contact world(10.0f);
+    world.mech.tons = 100.0f;
+    world.vehicle.tons = 50.0f;   // exactly half
+    CHECK_FALSE(world.step(true));
+    CHECK(world.vehicle.isDestroyed());
+}
+
+TEST_CASE("VehicleContact/a vehicle heavier than half blocks the piloted mech and is not harmed") {
+    using namespace vehicle_contact_test;
+    Contact world(10.0f);
+    world.vehicle.tons = 50.0f;   // 100 > 95
+    CHECK(world.step(true));
+    CHECK_FALSE(world.vehicle.isDestroyed());
+    CHECK_FALSE(world.vehicle.deadByCrushed);
+}
+
+TEST_CASE("VehicleContact/a heavy hovercraft blocks a ground mech, an airborne one is passed over") {
+    using namespace vehicle_contact_test;
+    Contact world(10.0f);
+    world.mech.tons = 35.0f; world.vehicle.tons = 60.0f;
+    world.vehicle.moveLevel = 1;
+    CHECK(world.step(true));
+    world.vehicle.moveLevel = 2;
+    CHECK_FALSE(world.step(true));
+}
+
+TEST_CASE("VehicleContact/a crush that the vehicle's team refuses (no pain) leaves it alive and blocking, with no crush flag") {
+    using namespace vehicle_contact_test;
+    Contact world(10.0f);
+    RouteTeam vehicleTeam;
+    world.saved.keep(Team::noPain[1]);
+    Team::teams[1] = &vehicleTeam;
+    Team::noPain[1] = true;
+    CHECK(world.step(true));
+    CHECK_FALSE(world.vehicle.isDestroyed());
+    CHECK_FALSE(world.vehicle.deadByCrushed);
+}
+
+TEST_CASE("VehicleContact/an AI mech passes a parked heavy vehicle on the diagonal cell (the planner allows it), the player's mech is stopped by it") {
+    using namespace vehicle_contact_test;
+    Contact world(10.0f);
+    glm::vec3 mechAt, vehicleAt;
+    land->cellToWorld(90, 90, mechAt);
+    land->cellToWorld(91, 91, vehicleAt);   // diagonal neighbour, about 60 wu away
+    world.mech.setPosition(mechAt);
+    world.vehicle.setPosition(vehicleAt);
+    world.vehicle.tons = 50.0f;
+    world.vehicle.extent = 50.0f;   // 12 + 50 = 62 > the 60 wu between the centres: inside the radius sum, in a different cell
+    glm::vec3 dir = vehicleAt - mechAt; dir.z = 0.0f; dir = glm::normalize(dir) * 2.0f;
+    auto stepToward = [&](bool piloted) {
+        glm::vec3 next = mechAt + dir, vel = dir;
+        world.mech.resolveVehicleContacts(next, vel, piloted);
+        return next == mechAt;
+    };
+    CHECK_FALSE(stepToward(false));
+    CHECK(stepToward(true));
+    // The same vehicle in the mech's own cell, 10 wu ahead: a live one stops the AI mech, a disabled hulk (the planner's path runs through it) does not.
+    glm::vec3 ahead = mechAt; ahead.x += 10.0f;
+    world.vehicle.setPosition(ahead);
+    dir = glm::vec3(2.0f, 0.0f, 0.0f);
+    CHECK(stepToward(false));
+    world.vehicle.setStatus(OBJECT_STATUS_DISABLED);
+    CHECK_FALSE(stepToward(false));
+    CHECK(stepToward(true));   // the player's mech does not walk through a hulk
+}
+
+TEST_CASE("VehicleContact/a vehicle withdrawn from the map (not tangible) is passed through") {
+    using namespace vehicle_contact_test;
+    Contact world(10.0f);
+    world.vehicle.tons = 50.0f;
+    world.vehicle.setTangible(false);
+    CHECK_FALSE(world.step(true));
 }
 
 TEST_CASE("AuthoredOrderProduction/unready maps recover without rejected signals or duplicate start") {

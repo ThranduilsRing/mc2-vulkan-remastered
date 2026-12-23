@@ -233,6 +233,34 @@ long GroundVehicleType::init (FilePtr objFile, unsigned long fileSize) {
 
 //-----------------------------------------------------------------------------------
 
+bool GroundVehicle::isCaptureTargetOf (GameObjectPtr mech) {
+
+	const auto pilot = static_cast<MoverPtr>(mech)->getPilot();
+	const auto order = pilot ? pilot->getCurTacOrder() : nullptr;
+	return order && order->code == TACTICAL_ORDER_CAPTURE && order->targetWID == getWatchID(false) && isCaptureable(mech->getTeamId());
+}
+
+bool GroundVehicle::crushedBy (GameObjectPtr crusher) {
+
+	if (isDestroyed())
+		return(true);
+	long hitLocation = calcHitLocation(crusher, -1, ATTACKSOURCE_COLLISION, 0);
+	if (hitLocation < 0 || hitLocation >= NUM_GROUNDVEHICLE_LOCATIONS)
+		hitLocation = GROUNDVEHICLE_LOCATION_FRONT;
+	armor[hitLocation].curArmor = 0;   // nothing left to soak the hit: the structure byte takes all of it
+	WeaponShotInfo crushShot;
+	crushShot.init(crusher->getWatchID(), -1, 1.0f, hitLocation, relFacingTo(crusher->getPosition()));
+	crushShot.setDamage(255.0f);   // set after init: init scales by difficulty and the damage-taken assist and caps at 255, and the weapon scale must not decide a crush
+	handleWeaponHit(&crushShot, (MPlayer != nullptr));
+	if (!isDestroyed())
+		return(false);   // a no-pain team or god mode refused the hit: the caller treats this vehicle as one that blocks
+	deadByCrushed = true;
+	mc2::fmt::print_out("[PILOT v1] event=vehicle_crush mech={} tons={} vehicle={} tons={} destroyed={}\n", crusher->getPartId(), crusher->getTonnage(), getPartId(), getTonnage(), isDestroyed() ? 1 : 0);
+	if (soundSystem)
+		soundSystem->playDigitalSample(MECH_COLLIDE, crusher->getPosition());
+	return(true);
+}
+
 bool GroundVehicleType::handleCollision (GameObjectPtr collidee, GameObjectPtr collider) {
 
 	//---------------------------------------------
@@ -255,21 +283,16 @@ bool GroundVehicleType::handleCollision (GameObjectPtr collidee, GameObjectPtr c
 			if (collidee->isFriendly(collider) && (collidee->getCommanderId() == collider->getCommanderId()))
 				sameTeam = true;
 
-			// A mech steps on any light vehicle, friend or foe: crushed, wreck left (mech_update keeps a heavier one from being walked through).
+			// A mech steps on any light vehicle, friend or foe. BattleMech::update crushes it the moment the step touches it (radius and closing); this cell-based
+			// path stays as the net for movers that do not step there (a jump landing) and crushes only a vehicle the mech actually touches.
 			if (collider->getObjectClass() == BATTLEMECH && !collidee->isDestroyed() &&
-				mc2::collision::vehicleContact(collider->getTonnage(), collidee->getTonnage()) == mc2::collision::VehicleContact::Crush) {
-				const auto pilot = static_cast<MoverPtr>(collider)->getPilot();
-				const auto order = pilot ? pilot->getCurTacOrder() : nullptr;
-				if (!(order && order->code == TACTICAL_ORDER_CAPTURE && order->targetWID == collidee->getWatchID(false) && collidee->isCaptureable(collider->getTeamId()))) {
-					long hitLocation = collidee->calcHitLocation(collider, -1, ATTACKSOURCE_COLLISION, 0);
-					WeaponShotInfo crushShot;
-					crushShot.init(collider->getWatchID(), -1, 10000, hitLocation, collidee->relFacingTo(collider->getPosition()));
-					collidee->handleWeaponHit(&crushShot, (MPlayer != nullptr));
-					(static_cast<GroundVehiclePtr>(collidee))->deadByCrushed = true;
-					mc2::fmt::print_out("[PILOT v1] event=vehicle_crush mech={} tons={} vehicle={} tons={} destroyed={}\n", collider->getPartId(), collider->getTonnage(), collidee->getPartId(), collidee->getTonnage(), collidee->isDestroyed() ? 1 : 0);
-					soundSystem->playDigitalSample(MECH_COLLIDE, collider->getPosition());
-					return(false);
-				}
+				mc2::collision::vehicleContact(collider->getTonnage(), collidee->getTonnage()) == mc2::collision::VehicleContact::Crush &&
+				!(static_cast<GroundVehiclePtr>(collidee))->isCaptureTargetOf(collider)) {
+				const glm::vec3 a = collider->getPosition();
+				const glm::vec3 b = collidee->getPosition();
+				if (mc2::collision::circlesOverlap(a.x, a.y, mc2::collision::mechContactExtent(collider->getExtentRadius()), b.x, b.y, collidee->getExtentRadius()))
+					(static_cast<GroundVehiclePtr>(collidee))->crushedBy(collider);
+				return(false);
 			}
 
 			if (sameTeam)

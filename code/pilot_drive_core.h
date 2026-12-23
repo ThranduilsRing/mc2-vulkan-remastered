@@ -112,6 +112,8 @@ inline float angleDeltaDeg(float to, float from) {
 	return d;
 }
 inline float lerpAngleDeg(float from, float to, float t) { return from + angleDeltaDeg(to, from) * t; }
+// The chase camera's yaw after one frame of following `target`: it closes `gain` of the shortest way (never the long way, however far the yaw has drifted past a wrap).
+inline float followYaw(float camYaw, float target, float gain) { return camYaw + gain * angleDeltaDeg(target, camYaw); }
 // Whether the animation frame of one clip blends from the tick-start frame to the tick-end frame. Forward clips blend upward. A
 // reversed clip blends downward; at its loop wrap (frame 0 back to the last frame) the two ends are one step apart in cycle time
 // but a whole cycle apart in frame numbers, so a blend would sweep the whole cycle through one tick: that tick presents its own frame.

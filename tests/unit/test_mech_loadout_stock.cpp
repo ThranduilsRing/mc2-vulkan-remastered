@@ -606,3 +606,109 @@ TEST_CASE("State972/muzzle rotation ignores render LOD and damage shape changes"
         fixture.appearance.setWeaponNodeUsed(node);
     }
 }
+
+// A mech whose object type is an empty stand-in (Turkina, object 1203 past the end of Object2.pak) never had its type's chassis rows read:
+// the chassis file read at placement must fill the torso limit and rate (rows 8, 9) and the structure (row 17) itself. Trigger: code/mech_loadout.cpp, code/mech.h.
+#include "csvfile.h"
+#include "paths.h"
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <new>
+#include <string>
+
+namespace loadout_stock_test {
+struct ChassisDir {
+    std::string dir = "loadout_stock_chassis/";
+    char savedPath[80];
+    ChassisDir() {
+        std::strcpy(savedPath, objectPath);
+        std::filesystem::create_directories(dir);
+        std::strcpy(objectPath, dir.c_str());
+    }
+    ~ChassisDir() {
+        std::strcpy(objectPath, savedPath);
+        std::filesystem::remove_all(dir);
+    }
+    // cells[(row,col)] = value, both 1-based like CSVFile; row 8 / 9 col 5 = torso rate / limit, rows 17 and 114 = structure per body location.
+    void write(const char* stem, const std::map<std::pair<int, int>, int>& cells) {
+        int maxRow = 0;
+        for (const auto& c : cells) maxRow = std::max(maxRow, c.first.first);
+        std::ofstream f(dir + stem + ".csv", std::ios::binary);
+        for (int row = 1; row <= maxRow; ++row) {
+            for (int col = 1; col <= 14; ++col) {
+                const auto it = cells.find({row, col});
+                if (it != cells.end()) f << it->second;
+                f << (col < 14 ? "," : "\r\n");
+            }
+        }
+    }
+};
+constexpr int kSageColumns[8] = { 2, 7, 5, 6, 3, 4, 8, 9 };   // stupidNewSageColumns (mech.cpp)
+std::map<std::pair<int, int>, int> turkinaCells() {
+    std::map<std::pair<int, int>, int> c;
+    c[{3, 5}] = 95;
+    c[{8, 5}] = 360;
+    c[{9, 5}] = 120;
+    for (int row = 26; row < 26 + 72; ++row) c[{row, 5}] = 255;   // no equipment rows
+    for (int loc = 0; loc < 8; ++loc) {
+        for (int row = 102; row < 114; ++row) c[{row, kSageColumns[loc]}] = 255;   // no critical-space entries
+        c[{17, kSageColumns[loc]}] = 20 + loc;
+        c[{114, kSageColumns[loc]}] = 20 + loc;
+    }
+    return c;
+}
+}
+
+TEST_CASE("mech loadout/a stand-in type's mech reads its torso limit and rate from the chassis file") {
+    using namespace loadout_stock_test;
+    Fixture fixture;
+    ChassisDir dir;
+    dir.write("turkina-test", turkinaCells());
+    Mech mech;
+    mech.start();
+    CSVFile file; REQUIRE(file.open((dir.dir + "turkina-test.csv").c_str()) == NO_ERR);
+    mech.readStandInTypeRows(&file);
+    CHECK(mech.dynamics.max.mech.torsoYaw == 120);
+    CHECK(mech.dynamics.max.mech.torsoYawRate == 360);
+}
+
+TEST_CASE("mech loadout/a stand-in type's mech takes its structure from the chassis file") {
+    using namespace loadout_stock_test;
+    Fixture fixture;
+    ChassisDir dir;
+    dir.write("turkina-test", turkinaCells());
+    Mech mech;
+    mech.start();
+    CSVFile file; REQUIRE(file.open((dir.dir + "turkina-test.csv").c_str()) == NO_ERR);
+    mech.readStandInTypeRows(&file);
+    for (int loc = 0; loc < 8; ++loc)
+        CHECK(mech.body[loc].maxInternalStructure == 20 + loc);   // initFromChassis then divides row 114 by this: equal rows start every location undamaged
+}
+
+TEST_CASE("mech loadout/a pak type keeps the dynamics it already read (the chassis file is not read again)") {
+    using namespace loadout_stock_test;
+    Fixture fixture;
+    ChassisDir dir;
+    dir.write("turkina-test", turkinaCells());
+    Mech mech;
+    mech.start();
+    mech.dynamics.setType(DYNAMICS_MECH);
+    mech.dynamics.max.mech.torsoYaw = 45;
+    mech.dynamics.max.mech.torsoYawRate = 90;
+    mech.body[0].maxInternalStructure = 7;
+    CSVFile file; REQUIRE(file.open((dir.dir + "turkina-test.csv").c_str()) == NO_ERR);
+    mech.readStandInTypeRows(&file);
+    CHECK(mech.body[0].maxInternalStructure == 7);
+    CHECK(mech.dynamics.max.mech.torsoYaw == 45);
+    CHECK(mech.dynamics.max.mech.torsoYawRate == 90);
+}
+
+TEST_CASE("mech loadout/a new mech type starts with zero structure, not heap garbage") {
+    alignas(BattleMechType) unsigned char raw[sizeof(BattleMechType)];
+    std::memset(raw, 0xCD, sizeof(raw));
+    auto* type = new (raw) BattleMechType();
+    for (int loc = 0; loc < NUM_BODY_LOCATIONS; ++loc) CHECK(type->maxInternalStructure[loc] == 0);
+    type->~BattleMechType();
+}

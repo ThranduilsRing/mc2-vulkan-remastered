@@ -569,18 +569,68 @@ TEST_CASE("vehicle contact: at most half the mech's tonnage is crushed, heavier 
 	CHECK(vehicleContact(35.0f, 17.5f) == VehicleContact::Crush);
 }
 
-TEST_CASE("vehicle contact: an airborne vehicle (other movement level) never blocks a mech") {
+TEST_CASE("vehicle contact: an airborne vehicle never blocks a mech, a hovercraft does") {
 	using mc2::collision::vehicleBlocksMech;
 	CHECK(vehicleBlocksMech(35.0f, 60.0f, 0, 0));          // heavy tank on the ground blocks
 	CHECK_FALSE(vehicleBlocksMech(35.0f, 60.0f, 0, 2));    // same tank airborne: passes over
+	CHECK(vehicleBlocksMech(35.0f, 60.0f, 0, 1));          // heavy hovercraft (level 1) against a ground mech (level 0): blocks, as collsn.cpp touches them
 	CHECK_FALSE(vehicleBlocksMech(80.0f, 20.0f, 0, 0));    // light one is crushed, not a block
 }
 
-TEST_CASE("vehicle contact: ground circles overlap only when closer than the radii sum") {
-	using mc2::collision::circlesOverlap;
-	CHECK(circlesOverlap(0, 0, 3, 5, 0, 3));
-	CHECK_FALSE(circlesOverlap(0, 0, 3, 6, 0, 3));
-	CHECK(circlesOverlap(-4, -4, 3, 0, 0, 3));
+namespace {
+using namespace mc2::collision;
+// A piloted 95 t mech (extent 12) at (x0,0) stepping 2 wu toward +x against a vehicle at (vx,vy).
+StepResult stepAt(float tons, float vehTons, float x0, float vx, float vy, bool piloted = true, bool toCell = true, long vlevel = 0) {
+	MechStep m; m.tons = tons; m.extent = 12.0f; m.piloted = piloted; m.fromX = x0; m.toX = x0 + 2.0f; m.toVehicleCell = toCell;
+	VehicleFacts v; v.tons = vehTons; v.extent = 20.0f; v.level = vlevel; v.x = vx; v.y = vy;
+	return mechStepVsVehicle(m, v);
+}
+}
+
+TEST_CASE("mech step vs vehicle: the piloted mech touches a vehicle by radius and closing, across a cell border too") {
+	CHECK(stepAt(95.0f, 20.0f, 0.0f, 10.0f, 0.0f) == StepResult::Crush);                        // light truck 10 wu ahead (a different cell is no excuse)
+	CHECK(stepAt(95.0f, 20.0f, 0.0f, 10.0f, 0.0f, true, false) == StepResult::Crush);
+	CHECK(stepAt(95.0f, 50.0f, 0.0f, 10.0f, 0.0f, true, false) == StepResult::Block);           // heavier than half: stops, wherever its cell is
+	CHECK(stepAt(95.0f, 47.5f, 0.0f, 10.0f, 0.0f) == StepResult::Crush);                        // exactly half
+	CHECK(stepAt(95.0f, 20.0f, 0.0f, 45.0f, 0.0f) == StepResult::Pass);                         // 45 wu away: outside the 32 wu radius sum, standing or not
+	CHECK(stepAt(95.0f, 20.0f, 0.0f, -10.0f, 0.0f) == StepResult::Pass);                        // behind the mech: moving apart
+	CHECK(stepAt(95.0f, 50.0f, 0.0f, 10.0f, 0.0f, true, true, 2) == StepResult::Pass);          // airborne
+	CHECK(stepAt(95.0f, 50.0f, 0.0f, 10.0f, 0.0f, true, true, 1) == StepResult::Block);         // hovercraft
+}
+
+TEST_CASE("mech step vs vehicle: an AI mech touches only a vehicle whose own cell its step enters (no freezing beside parked vehicles, no crushing passers-by)") {
+	CHECK(stepAt(95.0f, 50.0f, 0.0f, 30.0f, 0.0f, false, false) == StepResult::Pass);           // diagonal pass: 12 + 20 = 32 > 30.17, but the cell is not the vehicle's
+	CHECK(stepAt(95.0f, 20.0f, 0.0f, 30.0f, 0.0f, false, false) == StepResult::Pass);           // a friendly truck passed at 30 wu is not crushed
+	CHECK(stepAt(95.0f, 50.0f, 0.0f, 10.0f, 0.0f, false, true) == StepResult::Block);
+	CHECK(stepAt(95.0f, 20.0f, 0.0f, 10.0f, 0.0f, false, true) == StepResult::Crush);
+	CHECK(stepAt(95.0f, 20.0f, 0.0f, 45.0f, 0.0f, false, true) == StepResult::Pass);            // same cell but 45 wu away: not touched
+}
+
+TEST_CASE("mech step vs vehicle: wrecks, withdrawn and (for AI) disabled vehicles are not in the way") {
+	MechStep m; m.tons = 95.0f; m.extent = 12.0f; m.piloted = false; m.fromX = 0.0f; m.toX = 2.0f; m.toVehicleCell = true;
+	VehicleFacts v; v.tons = 60.0f; v.extent = 20.0f; v.x = 10.0f;
+	CHECK(mechStepVsVehicle(m, v) == StepResult::Block);
+	v.disabled = true; CHECK(mechStepVsVehicle(m, v) == StepResult::Pass);                      // the planner path runs through a disabled hulk
+	m.piloted = true; CHECK(mechStepVsVehicle(m, v) == StepResult::Block);                      // the player does not walk through one
+	v.disabled = false; v.tangible = false; CHECK(mechStepVsVehicle(m, v) == StepResult::Pass);  // withdrawn from the map
+	v.tangible = true; v.destroyed = true; CHECK(mechStepVsVehicle(m, v) == StepResult::Pass);
+	v.destroyed = false; v.exists = false; CHECK(mechStepVsVehicle(m, v) == StepResult::Pass);
+}
+
+TEST_CASE("pilot camera follow: three full turns each way in steps never move the yaw the long way (the production follow line)") {
+	for (float gain : {0.12f, 1.0f})
+		for (float dir : {1.0f, -1.0f}) {
+			float yaw = 100.0f;
+			for (float target = 100.0f; std::fabs(target - 100.0f) <= 3 * 360.0f + 1.0f; target += dir * 20.0f) {
+				const float before = std::fabs(angleDeltaDeg(target, yaw));
+				const float next = followYaw(yaw, target, gain);
+				CHECK(std::fabs(angleDeltaDeg(target, next)) <= before + 1e-3f);      // never farther from the target after a step
+				CHECK(std::fabs(next - yaw) <= 180.0f * gain + 1e-3f);                // and never a step beyond half a turn
+				yaw = next;
+			}
+		}
+	CHECK(followYaw(641.0f, 100.0f, 1.0f) == doctest::Approx(820.0f));   // 641 against 100: the shortest way is +179, the old fmod line gave -181
+	CHECK(followYaw(-641.0f, -100.0f, 1.0f) == doctest::Approx(-820.0f));
 }
 
 TEST_CASE("pilot camera follow: the shortest-way delta is within +-180 for every pair of headings, including drifted ones") {
