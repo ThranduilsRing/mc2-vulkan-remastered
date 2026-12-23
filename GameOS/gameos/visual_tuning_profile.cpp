@@ -132,8 +132,7 @@ bool validValue(std::string_view key, double value) {
     else if (key == "sunYaw") { lo = -360; hi = 360; }
     else if (key.starts_with("sunColor")) hi = 255;
     else if (key == "sunAmbientScale") hi = 2;
-    else if (key == "waterWaveBreakup") hi = 1;
-    else if (key == "waterAtoll") hi = 2;
+    else if (key == "waterWaveBreakup" || key == "waterAtoll") hi = 1;
     else if (key == "vignette" || key == "topWarmthStrength") hi = 1;
     else if (key.starts_with("grade") || key.starts_with("topWarmth")) hi = 2;
     else if (key == "unitAmbientScale" || key == "buildingSpillIntensityScale") hi = 2;

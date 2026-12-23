@@ -467,7 +467,7 @@ TEST_CASE("AtollRipple/sweep: the ripples have no jump in time, along any way or
         const AtollRipple r = atRipple(at, t, gain, px);
         return std::array<float, 4>{5.0f * r.slope.x, 5.0f * r.slope.y, 12.5f * r.seen, 12.5f * r.lost};
     };
-    for (const float gain : {0.55f, 1.0f, 1.35f})
+    for (const float gain : {0.55f, 1.0f})
         for (const float px : {0.02f, 0.3f, 0.7f, 1.5f, 4.0f, 9.0f, 14.0f, 40.0f})
             for (int k = 0; k < 4; ++k) {
                 const Case c = place(++i);
@@ -495,7 +495,7 @@ TEST_CASE("AtollRipple/light: what the pixels no longer show goes into the width
         CHECK((x + y) / (2.0 * seen) == doctest::Approx(1.0).epsilon(0.02));   // the variance the shader counts on is the one it draws
     }
     for (int k = 0; k < 50; ++k) {   // past 0.85 of the largest cell nothing is left to flicker
-        const AtollRipple r = atRipple(place(k).at, place(k).time, 1.35f, 0.85f * AT_RIP[3].z);
+        const AtollRipple r = atRipple(place(k).at, place(k).time, 1.0f, 0.85f * AT_RIP[3].z);
         CHECK((r.slope.x == 0.0f && r.slope.y == 0.0f && r.seen == 0.0f && r.lost > 0.0f));
     }
 }

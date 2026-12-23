@@ -988,12 +988,12 @@ void main([[vk::location(0)]] float4 Color,
         // Value 5 shades no swell at all: its long crests were the wide dark and light bands (owner reference 12-22 11:25). Ripples only.
         if (wv == 5 && !atoll) waveSlope = waterRippleSlope(WorldPos.xy, time, shoreDx, shoreDy);
         if (atoll) {
-            wind = atRipple(WorldPos.xy, time, lerp(1.0, 1.35, saturate(F.hazeHorizon.w - 1.0)) * lerp(0.55, 1.0, smoothstep(6.0, 60.0, shoreDepth)), footprint);   // calmer over the sand
+            wind = atRipple(WorldPos.xy, time, lerp(0.55, 1.0, smoothstep(6.0, 60.0, shoreDepth)), footprint);   // calmer over the sand
             // The bays behind the reef get smaller waves, also where an island lies in front: what comes through the passes fans out (owner 12-22 14:18).
             place.open = max(place.open, place.lagoon * lerp(0.60, 0.72, place.open));
             float reach = min(place.open, lerp(1.0, 0.8, place.lagoon)) * smoothstep(0.0, 14.0, shoreDepth);
             if (reach > 0.0) {
-                swell = atSwell(WorldPos.xy, time, min(F.hazeHorizon.w, 1.0), rise, footprint);
+                swell = atSwell(WorldPos.xy, time, F.hazeHorizon.w, rise, footprint);
                 swell.slope *= reach; swell.crest *= reach;
             }
             waveSlope = wind.slope * (1.0 + 0.25 * swell.crest) + swell.slope;   // the wind ripples stand a little steeper on a crest
@@ -1230,8 +1230,7 @@ void main([[vk::location(0)]] float4 Color,
     }
     col = lerp(col, F.f9.xyz * nightSky, clamp(F.f8.w, 0.0, 1.0));
     float reflAmount = 0.0;
-    // The atoll sea: sky = the bright patch of sky this pixel mirrors, vivid = 0 calm .. 1 the stronger ripples.
-    const float vivid = saturate(F.hazeHorizon.w - 1.0);
+    // The atoll sea: sky = the bright patch of sky this pixel mirrors.
     float sky = 0.0;
     if (atoll) sky = atSky(WorldPos.xy, time, 260.0 * waveSlope);
 
@@ -1329,7 +1328,7 @@ void main([[vk::location(0)]] float4 Color,
             // one look down into the water. exp() of a slope with this variance has the mean 1, so the brightness stays when ripples get too fine to see.
             float facet = 5.0 * dot(waveSlope - 0.6 * swell.slope, normalize(vdir.xy + float2(1e-4, 0.0))), torn = exp(clamp(facet, -1.6, 1.1) - 12.50 * wind.seen);
             fres = (REFL_F0 + 0.45 * pow(1.0 - saturate(vdir.z), 3.4)) * torn;
-            patchMix = sky * lerp(0.055, 0.07, vivid) * (0.6 + 0.9 * pow(1.0 - saturate(vdir.z), 2.0)) * torn * (1.0 - 0.7 * coastNight);
+            patchMix = sky * 0.055 * (0.6 + 0.9 * pow(1.0 - saturate(vdir.z), 2.0)) * torn * (1.0 - 0.7 * coastNight);
         }
         if (wv != 5) fres = max(fres, NEAR_REFL_FLOOR * nearGloss);   // WATER-GLOSS-NEAR
         if (wv == 2) fres = max(fres, 0.2 * nearGloss);   // C: wider near reflection floor   // WATER-GLOSS-NEAR
@@ -1361,8 +1360,8 @@ void main([[vk::location(0)]] float4 Color,
             // The broad glint of a sun behind thin cloud, in the space of slopes (Cox and Munk 1954): grain from the ripples, soft parallel ridges from the
             // swell, which shows here and hardly at all elsewhere. Ripples too fine for the pixel widen the lobe and lower its peak: the same light, no flicker.
             float3 h = normalize(vdir + Ls); float2 off = h.xy / max(h.z, 0.1) + waveSlope + 0.9 * swell.slope;
-            float core = lerp(0.0095, 0.0130, vivid), wide = core * lerp(1.7, 1.0, smoothstep(0.3, 1.8, footprint)) + wind.lost;   // close up it is softer
-            float glint = lerp(0.18, 0.24, vivid) * (core + wind.lost + wind.seen) / wide * exp(1.0 - sqrt(1.0 + 2.5 * dot(off, off) / wide));   // pointed, not flat on top: grain, no creases
+            float core = 0.0095, wide = core * lerp(1.7, 1.0, smoothstep(0.3, 1.8, footprint)) + wind.lost;   // close up it is softer
+            float glint = 0.18 * (core + wind.lost + wind.seen) / wide * exp(1.0 - sqrt(1.0 + 2.5 * dot(off, off) / wide));   // pointed, not flat on top: grain, no creases
             col += min(sunRad * float3(0.90, 1.0, 1.02) * (sunVis * lerp(0.55, 1.0, sky) * glint), float3(lerp(0.5, 0.2, coastNight)));
         } else if (wv == 5) {
             // One wide soft lobe: a sheen under the sun, no separate white points.
