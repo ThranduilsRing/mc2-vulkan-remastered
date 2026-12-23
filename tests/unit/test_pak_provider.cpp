@@ -121,6 +121,23 @@ TEST_CASE("pak/probe preserves location and packedLoose") {
     CHECK(shot.pakMember == "data/art/shot.jpg.ktx2");
     CHECK(shot.packedLoose);
 }
+TEST_CASE("pak/a real jpg under the name of a packed rebuilt picture still wins") {
+    Scratch s;
+    std::string error;
+    mc2::vfs::PakWriter pack("paks/loose.mc2pak", {{"loose", "0000000000000000", 0, 0}});
+    REQUIRE(pack.add("data/art/real.jpg.ktx2", "loose", Bytes{'k'}, &error));
+    REQUIRE(pack.finish(&error));
+    save("data/art/real.jpg", Bytes{'j'});
+    s.mount();
+    // The map's own jpeg (mod or loose) must be opened for real: the early answer is only for a packed rebuilt picture.
+    const auto winner = mc2::vfs::lookup("data/art/real.jpg");
+    REQUIRE(winner.has_value());
+    CHECK(!winner->pak);
+    auto probe = mc2::vfs::openRead("data/art/real.jpg", nullptr, true);
+    CHECK(probe.layer == "base-loose");
+    CHECK(probe.pakMember.empty());
+    if (probe.fd != -1) mc2::platform::CloseLooseFile(probe.fd);
+}
 TEST_CASE("pak/identity authority digest and private RAM writes") {
     Scratch s; s.mount();
     for(const auto& [k,raw]:payloads) {
