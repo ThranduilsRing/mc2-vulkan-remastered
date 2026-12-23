@@ -987,12 +987,14 @@ def test_stock_files_unlike_the_seed_are_named_and_never_written(tmp_path, monke
         (root / "data" / "tgl").mkdir(parents=True)
         for name, text in files.items():
             (root / "data" / "tgl" / name).write_text(text)
+        (root / "data" / "objects").mkdir()
+        (root / "data" / "objects" / "b.tga").write_text("x" if root == seed else "xx")      # the fingerprint leaves pictures out in data/tgl only
     before, said, asked = {p: p.read_text() for p in inst.rglob("*") if p.is_file()}, [], []
     monkeypatch.setattr(gate_proc, "data_fingerprint_check", lambda root, **k: asked.append(root) or ("FAIL", "the declared data changed"))
     pc_run.name_stray_stock(tmp_path / "lane", inst, said.append, seed)
     assert {p: p.read_text() for p in inst.rglob("*") if p.is_file()} == before and asked == [str(tmp_path / "lane")]   # the baselines of the tree under test
     assert len(said) == 1 and "the declared data changed" in said[0] and f"--install {inst}-fresh" in said[0]
-    assert "data/tgl/own.ini, data/tgl/partisan.ini, data/tgl/removed.ini." in said[0]
+    assert "data/tgl/own.ini, data/tgl/partisan.ini, data/tgl/removed.ini, data/objects/b.tga." in said[0]
     monkeypatch.setattr(gate_proc, "data_fingerprint_check", lambda *a, **k: ("OK", ""))
     pc_run.name_stray_stock(tmp_path / "lane", inst, said.append, seed)
     assert len(said) == 1
