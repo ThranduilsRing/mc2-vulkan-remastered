@@ -152,7 +152,7 @@ def is_parity(rel: str) -> bool:
         return True  # Stock fingerprints count every workspace file, including temporary suffixes.
     if low in ROOT_FILES:
         return True
-    if low.endswith(SKIP_SUFFIXES):
+    if low.endswith(SKIP_SUFFIXES) or asset_parity.LEGACY_TXM.fullmatch(low):
         return False
     for prefix, excluded in TREES:
         if low.startswith(prefix):

@@ -87,6 +87,16 @@ def test_cook_stamps_are_links(homes):
     assert (lane / STAMP).samefile(seed / STAMP)
 
 
+def test_tiles_of_old_builds_stay_out_of_a_new_install(homes):
+    import asset_parity
+    import seed_parity
+    _, seed, make = homes
+    lane = make("lane")
+    assert not (lane / OLD).exists() and (seed / OLD).is_file() and (lane / WRITTEN[0]).is_file()
+    for rel, out in ((OLD, True), (WRITTEN[0], False)):
+        assert asset_parity.is_excluded(rel) is out and seed_parity.is_parity(rel) is not out   # else the parity check puts them back
+
+
 @pytest.fixture
 def new_folder(tmp_path, monkeypatch):
     """(roots, ran): a finished lean seed beside the new install; `ran` are the programs started."""

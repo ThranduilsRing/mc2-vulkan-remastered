@@ -266,10 +266,16 @@ GAME_WRITTEN_LST = re.compile(r"data/textures/[^/]+\.lst")
 ENGINE_NORMAL_COOK_OUTPUTS = re.compile(r"data/textures/(?:mat[0-9]+_normal\.ktx2|engine_normals\.cookver)")
 
 
+# Tiles that a build before the content key in the name baked ("<type>.<overlay>.txm"). txmCacheName (mclib/terrtxm.cpp) asks only for names with the
+# edge, the mode and the key, so no build reads these 7,628 files. A lane install leaves them out; an install that has them keeps them.
+LEGACY_TXM = re.compile(r"data/textures/[0-9]+\.[0-9]+\.txm")
+
+
 def is_excluded(rel: str) -> bool:
     low = _norm(rel)
     return (is_deploy_artifact(rel) or any(low.startswith(prefix) for prefix in EXCLUDED)
             or GAME_WRITTEN_LST.fullmatch(low) is not None
+            or LEGACY_TXM.fullmatch(low) is not None
             or ENGINE_NORMAL_COOK_OUTPUTS.fullmatch(low) is not None)
 
 

@@ -16,16 +16,16 @@ SHARED = {
     "data/tgl/_aoktxtmp/work.tmp": b"temporary",
     "system.cfg": b"b ShadowCSM = TRUE\n",
     "orgprefs.cfg": b"org",
-    "data/textures/1.2.txm": b"transition",
+    "data/textures/1.2.r64.m1.ab.txm": b"transition",
     "data/textures/1.2.ktx2": b"bc7",
-    "data/textures/mc2_01.lst": b"1.2.txm\n",
+    "data/textures/mc2_01.lst": b"1.2.r64.m1.ab.txm\n",
     "data/textures/256/cement_1.tga": b"tga",
     "data/art/mechicons/anubis.png": b"png",
     "saved_bookmarks/mc2_01_saved_205644.json": b"{}",
 }
 NOT_SHARED = {
     "mc2.exe": b"exe", "shaders/a.spv": b"spv", "cache/content-model/model-1.mci": b"c",
-    "data/textures/_txm_cache_bak/1.2.txm": b"bak", "data/textures/txm_backup/1.txm": b"bak",
+    "data/textures/_txm_cache_bak/1.2.r64.m1.ab.txm": b"bak", "data/textures/txm_backup/1.txm": b"bak",
     "data/textures/Random_Maps/a.jpg": b"jpg", "data/textures/a.tga.orig": b"orig", "mods/x/mod.json": b"m",
 }
 
@@ -80,7 +80,7 @@ def test_declared_asset_inside_a_packed_reference_is_not_missing(tmp_path, monke
 def test_parity_classification():
     assert all(sp.is_parity(rel) for rel in SHARED)
     assert not any(sp.is_parity(rel) for rel in NOT_SHARED)
-    assert sp.is_parity("DATA\\Textures\\1.2.TXM")
+    assert sp.is_parity("DATA\\Textures\\1.2.R64.M1.AB.TXM")
 
 
 def test_check_names_missing_size_and_content_differences(tmp_path):
@@ -88,14 +88,14 @@ def test_check_names_missing_size_and_content_differences(tmp_path):
     inst = tree(tmp_path / "lane", SHARED)
     assert sp.differing(inst, ref) == []
     sp.require_parity(inst, ref)
-    (inst / "data/textures/1.2.txm").unlink()
+    (inst / "data/textures/1.2.r64.m1.ab.txm").unlink()
     (inst / "system.cfg").write_bytes(b"old")                        # size differs
     (inst / "data/textures/1.2.ktx2").write_bytes(b"bc8")             # same size, other bytes
     assert sp.differing(inst, ref) == [
-        ("content", "data/textures/1.2.ktx2"), ("missing", "data/textures/1.2.txm"), ("size", "system.cfg")]
+        ("content", "data/textures/1.2.ktx2"), ("missing", "data/textures/1.2.r64.m1.ab.txm"), ("size", "system.cfg")]
     with pytest.raises(SystemExit) as exc:
         sp.require_parity(inst, ref)
-    assert "missing data/textures/1.2.txm" in str(exc.value) and "--refresh-seed" in str(exc.value)
+    assert "missing data/textures/1.2.r64.m1.ab.txm" in str(exc.value) and "--refresh-seed" in str(exc.value)
 
 
 def test_files_outside_the_shared_set_never_fail_the_check(tmp_path):
@@ -136,15 +136,15 @@ def test_lean_install_is_built_with_the_parity_set_and_checked(tmp_path, monkeyp
     manifest = {"mc2.exe": {"relpath": "mc2.exe"}}
     members = {rel for rel in {**SHARED, **NOT_SHARED} if iso.seed_member(rel, guard, manifest)}
     assert set(SHARED) <= members
-    assert not {"data/textures/_txm_cache_bak/1.2.txm", "data/textures/Random_Maps/a.jpg", "data/textures/a.tga.orig",
+    assert not {"data/textures/_txm_cache_bak/1.2.r64.m1.ab.txm", "data/textures/Random_Maps/a.jpg", "data/textures/a.tga.orig",
                 "cache/content-model/model-1.mci", "mods/x/mod.json"} & members
     links, copies, _, _ = iso.plan(seed, guard, manifest)
     dst = tmp_path / "lane"
     iso.build(seed, dst, links, copies)
     # data/textures is written by the game: private copies, never shared inodes with the seed or v0.4
-    assert not (seed / "data/textures/1.2.txm").samefile(dst / "data/textures/1.2.txm")
+    assert not (seed / "data/textures/1.2.r64.m1.ab.txm").samefile(dst / "data/textures/1.2.r64.m1.ab.txm")
     sp.require_parity(dst, seed)
-    (dst / "data/textures/1.2.txm").write_bytes(b"regenerated")
+    (dst / "data/textures/1.2.r64.m1.ab.txm").write_bytes(b"regenerated")
     with pytest.raises(SystemExit):
         sp.require_parity(dst, seed)
 
@@ -170,12 +170,12 @@ def test_v04_drift_after_the_snapshot_does_not_fail_a_lane_install_but_seed_drif
     (ref / "data/textures/new.txm").write_bytes(b"new")
     sp.require_seed(seed)
     assert "matches its parity snapshot" in capsys.readouterr().out
-    (seed / "data/textures/1.2.txm").write_bytes(b"corrupt")                  # the seed differs from its own snapshot
+    (seed / "data/textures/1.2.r64.m1.ab.txm").write_bytes(b"corrupt")                  # the seed differs from its own snapshot
     (seed / "orgprefs.cfg").unlink()
     with pytest.raises(SystemExit) as exc:
         sp.require_seed(seed)
     msg = str(exc.value)
-    assert "content data/textures/1.2.txm" in msg and "missing orgprefs.cfg" in msg and f"--refresh-seed {seed.as_posix()}" in msg
+    assert "content data/textures/1.2.r64.m1.ab.txm" in msg and "missing orgprefs.cfg" in msg and f"--refresh-seed {seed.as_posix()}" in msg
 
 
 def test_seed_without_a_snapshot_falls_back_to_live_v04_and_names_the_refresh(tmp_path, monkeypatch, capsys):
