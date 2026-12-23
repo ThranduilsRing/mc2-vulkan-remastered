@@ -104,3 +104,30 @@ def test_a_fast_proof_with_sources_finds_a_timestamp_object_and_without_them_can
     mk = lambda **kw: rd.FastProof("tree", {"h.h": {"o.obj"}}, {"h.h": b"a"}, {"h.h": b"b"}, 1, **kw)
     assert mk(sources={"o.obj": "o.cpp"}).find_noisy({"o.obj"}) == {"o.obj"}
     assert mk().find_noisy({"o.obj"}) == set()
+
+
+def test_a_stop_inside_the_proof_puts_every_original_back_before_it_leaves(tmp_path, monkeypatch):
+    import types, pytest
+    import run_tidy_headers as rth, run_tidy_safe as rts
+    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
+    monkeypatch.setattr(rts, "ROOT", str(tmp_path))
+    (tmp_path / "a.h").write_bytes(b"old\n")
+    applied = []
+
+    class Proof:
+        def __init__(self, tree, inc, orig, edited, jobs, sources=None):
+            self.noisy = set()
+
+        def apply(self, subset):
+            applied.append(set(subset))
+
+        def baseline(self):
+            return 0
+    a = types.SimpleNamespace(build_jobs=1, vs_gate=False, layout_only_ok=False, order_only_ok=False, no_proof_allow=True)
+    monkeypatch.setattr(br.proof_ext, "configure", lambda proof, a: None)
+
+    def stopped(proof):
+        raise KeyboardInterrupt
+    with pytest.raises(KeyboardInterrupt):
+        br.prove_batch(a, "tree", [("a.h", ["x"], {"o"})], lambda rel, items, orig: orig + b"new\n", Proof, stopped, "t")
+    assert applied == [set()]

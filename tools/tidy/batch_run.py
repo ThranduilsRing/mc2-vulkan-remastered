@@ -53,7 +53,11 @@ def prove_batch(a, tree_abs, picked, rewrite, make_proof, solve, tool, sources=N
     if proof.baseline():
         print("%s: the base build of the proof set failed; refusing to edit" % tool, file=sys.stderr)
         return Outcome(picked, inc=inc, rc=2)
-    kept, rejected = solve(proof)
+    try:
+        kept, rejected = solve(proof)
+    except BaseException:            # a stop in a build of minutes: no unproven edit stays in the worktree
+        proof.apply(set())
+        raise
     for rel, why in rejected:
         rts.restore_file(rel, mtimes[rel])
         print("REVERT %s  %s" % (rel, why))

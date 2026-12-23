@@ -12,7 +12,7 @@ WHY: a macro has no type, no scope and no debugger value; a typed constant does,
   py -3 tools/tidy/rewrite_defines.py census --list code/foo.cpp  # the verdict for every define of a file
   py -3 tools/tidy/rewrite_defines.py run --scope cpp --max-files 20 [--commit] [--done ledger.txt]
   py -3 tools/tidy/rewrite_defines.py run --scope header --max-objs 150 --max-files 10 [--commit]
-Run in a tree whose objects are all built (default build64-ninja). Files dirty in this worktree or in the other builder lane's worktree (--skip-dirty-in) and the
+Run in a tree whose objects are all built (default build-alltargets). Files dirty in this worktree or in the other builder lane's worktree (--skip-dirty-in) and the
 lane-excluded / owner-excluded files of run_tidy_safe are never touched. `--commit` commits the kept files by pathspec, then runs cxx17_ratchet --check --tighten and
 commits the baseline."""
 from __future__ import annotations
@@ -691,7 +691,7 @@ def main(argv=None) -> int:
     c.add_argument("--list", help="print the verdict of every define of this file")
     r = sub.add_parser("run")
     r.add_argument("--scope", choices=("cpp", "header", "all"), default="cpp")
-    r.add_argument("--tree", default="build64-ninja")
+    r.add_argument("--tree", default="build-alltargets")
     r.add_argument("--max-files", type=int, default=20)
     r.add_argument("--max-objs", type=int, default=150)
     r.add_argument("--max-header-includers", type=int, default=200)

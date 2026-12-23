@@ -188,10 +188,12 @@ def prepare_tree(wt: str, tree: str, full: bool = True) -> None:
         raise SystemExit(f"tidy: --tree {tree} must be a folder name; the run makes its own build tree in its worktree")
     if os.path.exists(os.path.join(wt, tree, "build.ninja")):
         return
+    if full and tree != "build-alltargets":      # the dependency log must hold EVERY object (`all`), and only this tree is built whole
+        raise SystemExit(f"tidy: --tree {tree}: a header proof needs every object built; use build-alltargets (the default)")
     if tree == "build-alltargets":
         cmd = [sys.executable, os.path.join(wt, "tools", "build_all_targets.py"), "--root-only", "--keep-going"]
     else:
-        cmd = [sys.executable, os.path.join(wt, "scripts", "configure_ninja.py"), "--build-dir", tree] + (["--build"] if full else [])
+        cmd = [sys.executable, os.path.join(wt, "scripts", "configure_ninja.py"), "--build-dir", tree]
     # The worktree is outside the compile cache's fixed roots, so this build is cold (a full rebuild): the cache's own override says so.
     print("tidy: preparing a build tree in the worktree (cold, no compile cache; this takes a full build): " + " ".join(cmd[1:]), flush=True)
     r = console_child.run_console(subprocess.run, cmd, cwd=wt, env=dict(os.environ, MC2_ALLOW_COLD="1"))    # background-launch: allow cmake/ninja build of the worktree's own tree, never the game
