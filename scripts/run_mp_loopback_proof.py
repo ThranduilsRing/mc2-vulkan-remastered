@@ -244,6 +244,7 @@ def parser():
     ap.add_argument("--endpoint", help="numeric host IP:port; join connects directly in single-role mode")
     ap.add_argument("--compare-only", action="store_true", help="compare out/session/{host,client}/session.trace without launching")
     ap.add_argument("--client-install", type=Path, help="separate, privately writable client install")
+    ap.add_argument("--allow-other-program", action="store_true", help="run although the two mc2.exe differ (a proof of the refusal itself)")
     ap.add_argument("--lease-wait", type=int, default=120, help="seconds to wait for the card of a rendered run when another lane holds it")
     ap.add_argument("--address", default="127.0.0.1", help="numeric local LAN IPv4 address")
     ap.add_argument("--loss", type=float, default=0, help="datagram loss percent in each direction")
@@ -338,6 +339,88 @@ def peer_orders_text(args, slot: int) -> str:
     return "\n".join(fixture_orders(slot, args.ticks, args.force_desync, args.combat, args.roster)) + "\n"
 
 
+# GUARD mp-card-bound 12-23: six two-player runs of one lane were lost in 50 minutes. Its client folder held an older mc2.exe: the client stopped at
+# once ("simulation code version mismatch"), the host waited alone for 600 s (code/net/runtime.cpp). Nothing said so: row_watchdog killed five of the
+# runs after 180 s, the sixth kept the card for 604 s. So: two different programs are refused before the card is asked for (other_program), a game
+# left alone is ended with the reason of the one that stopped, and the queue hears of a run only while a step or a log of its games moves.
+START_LIMIT_S = 300.0   # a cold load is about 60 s: the host's door opens in this time, then both games take their first step in it
+STEP_LIMIT_S = 120.0    # the slower game takes its next step in this time
+STILL_LIMIT_S = 150.0   # no step and no line in any log; below the 180 s of row_watchdog and of the queue, so that this message is the one read
+ALONE_LIMIT_S = 60.0    # one game has ended: the other notices in about 10 s
+
+
+def card_limit(ticks: int) -> float:
+    """The longest a pair may keep the card, whatever --timeout says: both loads and five times the length of the play (30 steps a second)."""
+    return 2 * START_LIMIT_S + 5 * ticks / 30
+
+
+def log_bytes(peers) -> int:
+    """What the games have written so far: grows while one of them does anything it reports."""
+    return sum(f.stat().st_size for peer in peers for f in (peer / "stderr.log", peer / "session.trace") if f.exists())
+
+
+def stop_reason(peer: Path) -> str:
+    path = peer / "session.trace"
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []
+    return next((line for line in reversed(lines) if line.startswith("STOP ")), "no STOP line, see its stderr.log")
+
+
+def other_program(installs) -> str:
+    """'' or why these two installs cannot play together: the games compare the hash of their own program and accept no other."""
+    exes = [Path(install) / "mc2.exe" for install in installs]
+    if exes[0] == exes[1] or not all(exe.exists() for exe in exes):
+        return ""
+    if len({hashlib.sha256(exe.read_bytes()).digest() for exe in exes}) == 1:
+        return ""
+    return f"{exes[0]} and {exes[1]} are different programs and refuse each other: deploy the same mc2.exe to both (or --allow-other-program)"
+
+
+class CardWatch:
+    """look() in the loop of a run: tells the queue and the row's watchdog that the games live, and ends a run that cannot get a verdict."""
+
+    def __init__(self, ticks: int, timeout: float, rendered: bool, clock=time.monotonic):
+        self.want, self.rendered, self.clock = ticks, rendered, clock
+        self.limit = min(timeout, card_limit(ticks))
+        self.started = self.stepped = self.moved = self.beaten = clock()
+        self.at, self.alone, self.seen = 0, None, (0, 0)
+
+    def stage(self) -> None:
+        """The next game starts now: its load gets the whole START_LIMIT_S."""
+        self.stepped = self.moved = self.clock()
+
+    def look(self, step: int, written: int, waits_for: str = "both games take their first step", ended=()) -> None:
+        """`ended`: the folders of the games that are over while another one still runs."""
+        now = self.clock()
+        if step > self.at:
+            self.at, self.stepped = step, now
+        if now - self.started > self.limit:
+            raise ValueError(f"the games ended after {self.limit:.0f} s, the longest this run may take: step {self.at} of {self.want}")
+        self.alone = (self.alone or now) if ended else None
+        if ended and now - self.alone > ALONE_LIMIT_S:
+            raise ValueError(f"{ended[0].name} ended at step {self.at} ({stop_reason(ended[0])}) and the other game played on alone for {ALONE_LIMIT_S:.0f} s")
+        self.beat(written)
+        still, stepless = now - self.moved, now - self.stepped
+        if still > STILL_LIMIT_S or stepless > (STEP_LIMIT_S if self.at else START_LIMIT_S):
+            what = f"no step after {self.at} of {self.want}" if self.at else f"not yet: {waits_for}"
+            raise ValueError(f"the games stand still for {max(still, stepless):.0f} s ({what}); read both peer logs first, the same run again will end the same way")
+
+    def beat(self, written: int) -> None:
+        """Only a game that moves keeps the card: a runner that lives beside two frozen games says nothing."""
+        now = self.clock()
+        if (self.at, written) == self.seen:
+            return
+        self.seen, self.moved = (self.at, written), now
+        if now - self.beaten < host_lease.HEARTBEAT_INTERVAL_S:
+            return
+        self.beaten = now
+        print(f"[mp-proof] step {self.at} of {self.want}, {now - self.started:.0f} s", flush=True)
+        if self.rendered:
+            lost = host_lease.lost_lease()
+            if lost:
+                raise ValueError(f"VOID: the card was taken away ({lost}); this run says nothing about the game")
+            host_lease.heartbeat()
+
+
 def run_role(args, out):
     slot = 0 if args.role == "host" else 1
     peer = out / ("host" if slot == 0 else "client")
@@ -353,7 +436,14 @@ def run_role(args, out):
             logs.callback(deploy_lease.release_lease, str(args.install))
             proc = peer_start(str(args.install), str(peer), slot, args.port, args.ticks,
                               args.timeout, args.render != "none", logs, args.address, args.combat, args.wall_clock, roster=args.roster)
-            rc = proc.wait(timeout=args.timeout)
+            # the other game is on another machine and may start later: only --timeout bounds this one, but the queue and the watchdog hear of it
+            watch, began = CardWatch(args.ticks, args.timeout, args.render != "none"), time.monotonic()
+            while proc.poll() is None:
+                if time.monotonic() - began > args.timeout:
+                    raise subprocess.TimeoutExpired("mp role", args.timeout)
+                watch.beat(log_bytes([peer]))
+                time.sleep(0.2)
+            rc = proc.wait()
             if rc != (3 if args.force_desync else 0) and not (args.wall_clock and rc == 3 and normal_clock_end(peer / "session.trace", args.ticks)):
                 raise ValueError(f"role exited {rc}; see peer logs")
             if "[SHUTDOWN] audio end" not in (peer / "stderr.log").read_text(errors="replace"):
@@ -387,8 +477,13 @@ def run_pair(args, out, kill_peer=None):
     killed = None
     try:
         with ExitStack() as logs:
+            other = "" if args.allow_other_program else other_program(installs)
+            if other:
+                raise ValueError(other)
             if args.render != "none":
                 host_lease.acquire("mp LAN proof", timeout_s=args.lease_wait)
+            started = time.monotonic()      # the wait for the card is no part of the run
+            watch = CardWatch(args.ticks, args.timeout, args.render != "none")
             for install in dict.fromkeys(installs):
                 deploy_lease.acquire_lease(str(install), intended_test="mp LAN proof")
                 logs.callback(deploy_lease.release_lease, str(install))
@@ -400,19 +495,22 @@ def run_pair(args, out, kill_peer=None):
                     # Wait until cold data reads and hashing finish and ENet is open.
                     identity_trace = peers[0] / "session.trace"
                     while not (identity_trace.exists() and "LISTENING\n" in identity_trace.read_text(encoding="utf-8")):
-                        if processes[0].poll() is not None or time.monotonic() - started > args.timeout:
-                            raise ValueError("host failed or timed out preparing simulation data")
+                        if processes[0].poll() is not None:
+                            raise ValueError("host failed preparing simulation data")
+                        watch.look(0, log_bytes(peers), "the host opens its door")
                         time.sleep(0.05)
+                watch.stage()
                 rendered = args.render == "both" or args.render == ("host" if slot == 0 else "client")
                 processes.append(peer_start(str(installs[slot]), str(directory), slot, args.port + (0 if args.lobby else slot),
                     args.ticks, args.timeout, rendered, logs, args.address, args.combat, args.wall_clock, args.lobby, args.roster))
-            offsets = [0, 0]
+            offsets, next_look = [0, 0], 0.0
             while any(proc.poll() is None for proc in processes):
                 now = time.monotonic()
                 if lobby_driver:
                     lobby_driver.pump()
-                if now - started > args.timeout:
-                    raise ValueError("pair exceeded proof timeout")
+                if now >= next_look:
+                    next_look = now + 0.5
+                    watch.look(min(ticks), log_bytes(peers), ended=[peer for peer, proc in zip(peers, processes) if proc.poll() is not None])
                 for slot, directory in enumerate(peers):
                     path = directory / "session.trace"
                     if path.exists():
