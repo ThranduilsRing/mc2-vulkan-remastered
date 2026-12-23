@@ -2346,7 +2346,7 @@ def main():
         if not result.verdict.passed and _smoke_stall.is_stall(result.summary, result.killed_by_timeout):
             print(_smoke_stall.line(label, _smoke_stall.last_stage(result.summary), result.walltime_s, _holders),
                   file=sys.stderr)
-        rows.append(report.Row(stem=label, verdict=result.verdict,
+        rows.append(report.Row(stem=label, verdict=result.verdict, exit_code=result.exit_code,
                                summary=result.summary, destroys_delta=delta or 0,
                                render_options=_options["values"]))
 

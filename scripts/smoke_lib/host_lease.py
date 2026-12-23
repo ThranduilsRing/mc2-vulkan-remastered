@@ -141,7 +141,7 @@ ONE_CARD_PATH = Path("A:/Games/mc2-ops/GPU_ONE_CARD")   # "display" | "lane": ga
 # The games share one group of CPUs, all those that never compile (game_group); nobody's result is a time, so nobody needs a core of his own.
 # After a driver reset or a crash of the PC the count goes back to one by itself (_card_fault). 12-16 to 12-23 the switch gave one game, unseen.
 MAX_GAMES = 6                                           # as many slot files as _records() reads
-ALONE_TOOLS = frozenset({"profile_4k", "measure", "tracy_capture_compare", "run_battle_bench", "run_player_path"})   # their verdict is a time
+ALONE_TOOLS = frozenset({"profile_4k", "measure", "tracy_capture_compare", "run_battle_bench"})   # their verdict is a time
 BIG_PIXELS = 3800 * 2000                                # 3840x2160 and 4096x2160 are big, 2560x1440 is not
 GPU_SPLIT_PATH = Path("A:/Games/mc2-ops/GPU_SPLIT")   # lines `slot0=AMD`, `slot1=NVIDIA` (device-name substrings, like MC2_VK_DEVICE)
 GPU_SPLIT_DEFAULT = ("AMD", "AMD")

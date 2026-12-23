@@ -29,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 RUN_TIMEOUT: float | None = None  # wall seconds for the run_smoke child (resave --timeout); None waits as before
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -421,6 +422,26 @@ def headless_rc(rc: int, runner_out: str, engine_log: str) -> int:
     return 0 if rc == 1 and sd.headless_exit_ok(rc, runner_out + "\n" + engine_log) else rc
 
 
+def slow_not_hung(dest: str, mission: str) -> list[str]:
+    """The hang-watchdog bundles of a run that ended well all the same: the game was slow, went on, printed its pass and left with exit code 0, and the
+    runner has nothing else against it. Its saves can then be compared (merge-1223-121700: equal saves, 12.7 minutes lost). [] = any other failure."""
+    from smoke_lib import crash_delta
+    run = os.path.join(dest, "run")
+    try:
+        with open(os.path.join(run, "report.json"), encoding="utf-8") as fh:
+            report = json.load(fh)
+        with open(os.path.join(run, mission + ".log"), encoding="utf-8", errors="replace") as fh:
+            passed = "[SMOKE v1] event=summary result=pass" in fh.read()
+        (row,) = report["rows"]
+        if not passed or report["run_failures"] or report["fingerprint"]["hard_fail"] or row["exit_code"] != 0 or set(row["buckets"]) != {"crash_bundle"}:
+            return []
+        found = [m.group(1) for d in row["details"] if (m := re.match(r"(.+[\\/]crashes[\\/][^\\/]+?) \(", d))]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    reasons = [crash_delta.real(Path(b)) or "" for b in found]
+    return found if len(found) == len(row["buckets"]) and all(r.startswith("main-thread hang watchdog") for r in reasons) else []
+
+
 def save_evidence(path: str | None, what: str) -> str | None:
     """-> None when `path` is a readable, non-empty save; otherwise the reason the comparison has no evidence to judge."""
     if not path:
@@ -767,6 +788,9 @@ def cmd_fixture(args) -> int:
         tail = (e.stdout or "")[-600:] if isinstance(e.stdout, str) else ""
         print(f"saveload_roundtrip: the run exceeded --timeout {RUN_TIMEOUT:g}s and was stopped\n{tail}")
         return 1
+    if rc == 1 and args.cmd == "check" and (slow := slow_not_hung(dest, args.mission)):   # never for a baseline: nothing is recorded from such a run
+        print("saveload_roundtrip check: WARN the hang watchdog dumped a game that ran on to a clean exit; its saves are compared: " + ", ".join(slow))
+        rc = 0
     ok, lines = fixture_verdict(first, second, args.mask, rc)
     print(f"files kept in {dest}")
     if args.cmd == "resave":

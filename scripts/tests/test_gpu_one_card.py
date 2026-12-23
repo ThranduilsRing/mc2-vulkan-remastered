@@ -161,11 +161,11 @@ def test_counts_that_make_no_sense(monkeypatch, tmp_path):
 def test_only_4k_and_timing_runs_ask_for_the_card_alone(monkeypatch):
     for name in ("MC2_CAPTURE_RES", "MC2_WIDTH", "MC2_HEIGHT"):
         monkeypatch.delenv(name, raising=False)
-    assert hl._asks_alone(["scripts/profile_4k.py"]) and hl._asks_alone(["scripts/run_player_path.py"])
+    assert hl._asks_alone(["scripts/profile_4k.py"]) and hl._asks_alone(["scripts/run_battle_bench.py"])
     assert hl._asks_alone(["scripts/run_visual_capture.py", "--res", "4096x2160"])
     assert hl._asks_alone(["capture.py", "--env-declare", "MC2_WIDTH=3840", "--env-declare", "MC2_HEIGHT=2160"]) and \
         hl._asks_alone(["x.py", "--width", "3840", "--height", "2160"]) and not hl._asks_alone(["x.py", "--width", "1920", "--height", "1080"])
-    for argv in (["scripts/run_smoke.py"], ["scripts/run_mp_loopback_proof.py"], ["some_new_tool.py"], ["capture.py", "--res", "2560x1440"]):
+    for argv in (["scripts/run_smoke.py"], ["scripts/run_player_path.py"], ["scripts/run_mp_loopback_proof.py"], ["some_new_tool.py"], ["capture.py", "--res", "2560x1440"]):
         assert not hl._asks_alone(argv), argv
     assert hl.plays_big({"MC2_CAPTURE_RES": "3840x2160"}) and hl.plays_big({"MC2_WIDTH": "4096", "MC2_HEIGHT": "2160"})
     assert not hl.plays_big({"MC2_WIDTH": "854", "MC2_HEIGHT": "480"}) and not hl.plays_big({}) and not hl.plays_big({"MC2_CAPTURE_RES": "big"})
