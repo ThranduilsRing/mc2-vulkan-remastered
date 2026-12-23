@@ -1,6 +1,6 @@
-// WATER-ATOLL (visual_tuning.json key waterAtoll, per map; 0 = off): the sea of value 5 as an atoll. A clear, pale lagoon over sand with dark
-// coral patches, a reef edge where the bottom drops, deep blue outside. A few long swells come from ONE direction over the open sea, rise at
-// the reef and break there in short moving pieces; inside the lagoon the water is calm. The strength scales the swell (1 = "a few").
+// WATER-ATOLL (visual_tuning.json key waterAtoll, per map): the sea of value 5 round an atoll. 0 = off, 1 = quiet (muted, clear shallows over
+// sand), 2 = the same one step warmer; below 1 the waves are smaller. Waves in true scale come from ONE direction over the open sea and break in
+// short, thin, moving pieces where the bottom rises; the bays get smaller ones. Deep water keeps the colour of value 5.
 //
 // The lagoon and the reef are where the map's land closes a basin in, not at a distance from the shore: water_shore_surface.comp.slang bakes two
 // smooth fields once per map load, `enclosed` (how much of the horizon is land) and `open` (how much of the incoming swell reaches the place).
@@ -45,35 +45,19 @@ AtollPlace atPlace(float2 wp, float3 enclosed, float open) {
     return a;
 }
 
-// Where the view ray meets the shallow floor: a small shift away from the camera, bent by the ripples where a pixel can still show them.
-float2 atRefract(float2 wp, float3 toEye, float2 slope, float footprint) {
-    return wp - toEye.xy / max(toEye.z, 0.35) * 5.0 + slope * (26.0 * (1.0 - smoothstep(2.0, 9.0, footprint)));
-}
-// The bottom that shows through the lagoon. The map's own sea bed is a flat floor 150 wu down there, so the lagoon floor is made up: sand banks
-// and deeper basins with coral patches, a sand apron behind the reef and the reef crest itself. depth: its depth (wu). rgb: its colour.
-float4 atFloor(float2 wp, AtollPlace a, float footprint) {
-    // Two layers on turned axes, the small one pushed about by the large one: banks and basins without a grid.
+// How the water looks at this place, 0 = the dark open sea of value 5 .. 1 = clear shallows over sand. The map's own bed drops to a flat 150 wu
+// close to every beach, so the shallows are widened here: by the soft depth near the beach and by how far the land closes a bay in. Both are wide,
+// monotone ramps (no phase), and noise fixed to the sea bed keeps them from following the shore.
+float atShallow(float2 wp, AtollPlace a, float enclosed, float softDepth) {
     float wide = atSoft(float2(0.42 * wp.x + 0.907 * wp.y, 0.42 * wp.y - 0.907 * wp.x) / 1150.0 + 5.1), push = 1.1 * (wide - 0.5);
-    float big = 0.52 * wide + 0.48 * atSoft(float2(0.80 * wp.x - 0.60 * wp.y, 0.60 * wp.x + 0.80 * wp.y) / 390.0 + float2(1.7 + push, 1.7 - push));
-    float mid = atSoft(float2(0.31 * wp.x + 0.95 * wp.y, 0.31 * wp.y - 0.95 * wp.x) / 165.0 + float2(17.0 - push, 17.0 + push));
-    float cut = lerp(0.70, 0.53, smoothstep(0.30, 0.62, big)) + 0.06 * a.apron;   // patches gather in the deeper parts, the banks are bare sand
-    // The two small noises cost the most, so they are read only where they can make coral: elsewhere even their highest value stays under the cut.
-    bool built = a.reef > 0.0 || a.apron > 0.0;
-    float fine = 0.5, grain = 0.5;
-    if (built || 0.44 * mid + 0.56 > cut) fine = lerp(atNoise(wp / 58.0 + 3.0), 0.5, smoothstep(14.0, 44.0, footprint));
-    float heads = 0.44 * mid + 0.33 * fine;
-    if (built || heads + 0.23 > cut) grain = lerp(gs_noise2(wp / 19.0 + 9.0), 0.5, smoothstep(4.0, 14.0, footprint));
-    heads += 0.23 * grain;
-    float depth = lerp(9.0, 42.0, smoothstep(0.14, 0.84, big)) + 6.0 * (mid - 0.5);
-    depth = lerp(depth, 8.0 + 5.0 * (fine - 0.5), 0.85 * a.apron);
-    float coral = smoothstep(cut, cut + 0.16, heads);
-    depth = lerp(depth - 5.0 * coral, 3.0 + 2.0 * fine, a.reef);
-    coral = lerp(coral, smoothstep(0.30, 0.62, heads), a.reef);
-    float3 sand = float3(0.76, 0.72, 0.60) * (0.88 + 0.24 * mid);
-    float3 rock = lerp(float3(0.085, 0.090, 0.060), float3(0.27, 0.21, 0.13), grain);
-    return float4(lerp(sand, rock, 0.80 * coral), max(depth, 2.0));
+    float bank = 0.5 * wide + 0.5 * atSoft(float2(0.80 * wp.x - 0.60 * wp.y, 0.60 * wp.x + 0.80 * wp.y) / 420.0 + float2(1.7 + push, 1.7 - push));
+    float beach = 1.0 - smoothstep(-20.0, 165.0, softDepth + 70.0 * (bank - 0.5));
+    beach *= lerp(0.10, 1.0, smoothstep(0.62, 0.84, enclosed));   // an open coast falls off steeply: no pale rim round an island
+    float bay = a.lagoon * smoothstep(0.50, 1.0, enclosed + 0.22 * (bank - 0.5));
+    return saturate(0.75 * beach + 0.45 * bay);
 }
-static const float3 AT_K     = float3(0.058, 0.0170, 0.0130);   // absorption of clear tropical water per wu: red goes first, blue last
-static const float3 AT_DEEP  = float3(0.010, 0.070, 0.142);    // light scattered back by the open sea
-static const float3 AT_SHELF = float3(0.046, 0.172, 0.192);     // and over the shelf and the lagoon
+// Scattered light of the shallows: a muted teal over sand. warm: 0 = quiet, 1 = one step warmer and clearer.
+static const float3 AT_K        = float3(0.074, 0.040, 0.039);   // absorption per wu: a little clearer than the open sea, so the sand shows at the edge
+static const float3 AT_SHALLOW  = float3(0.118, 0.248, 0.255);
+static const float3 AT_SHALLOW2 = float3(0.120, 0.300, 0.305);
 #endif
