@@ -103,18 +103,25 @@ def cmd_mission(a):
         raise SystemExit("refused: --mods is inside the MW4 install")
     name = a.map.lower()
     stem = mission.stem_of(name)
+    stock = Install(a.mc2)
     chassis = None
     if a.mech:
-        chassis = (mission.stem_of(a.mech.lower()), a.mech_object)
-        if not (Path(a.mods) / chassis[0] / "mod.json").is_file():
-            raise SystemExit("refused: run the mech command for %s first" % a.mech)
+        try:
+            mission.require_files(a.mods, a.mech, stock)
+            number = a.mech_object
+            if number is None:
+                number = mission.object_number(
+                    mission.object2_count(stock.read("data/objects/object2.pak")[0]),
+                    mission.chassis_ids(a.mods), "mw4:" + a.mech.lower())
+        except (mission.MissionError, FileNotFoundError) as x:
+            raise SystemExit("refused: %s" % x)
+        chassis = (mission.stem_of(a.mech.lower()), number)
     core = open_vbd(Path(a.install) / "RESOURCE" / "core.mw4")
     if mission.chirality(read_armature(core, "argus")) != 1:
         raise SystemExit("refused: the skeleton does not show a right-handed MW4 world")
     v = open_vbd(Path(a.install) / "RESOURCE" / "MAPS" / (name + ".mw4"))
     side = mission.tile_grid(v, name)
     raster = hts.rasterise(hts.collect_triangles(hts.read_map_tiles(v, name)))
-    stock = Install(a.mc2)
     ground, materials, why = mission.read_ground(v, name, side)
     if why:
         print("ground images not readable (%s): plain ground" % why, file=sys.stderr)
@@ -126,6 +133,8 @@ def cmd_mission(a):
     mission.write(out, stem, files, pak)
     report["sha256"] = _sha256(out)
     print(json.dumps(report, indent=1))
+    if chassis:
+        print("mech=%s object_number=%d variant=%d" % (a.mech.lower(), chassis[1], mission.VARIANT))
     print("map=%s N=%d holes=%d err_median_m=%.3f ground=%s passable=%.4f largest_area=%.4f regions=%d "
           "slope_blocked=%.4f cut_off=%.4f trapped_by=%s" % (
               name, report["n"], report["holes"], report["err_median_m"], report["ground"], report["passable_share"],
@@ -186,8 +195,9 @@ def main(argv=None):
     p.add_argument("--mc2", required=True, help="the player's MC2 install (stock mission mc2_01 is the template)")
     p.add_argument("--mods", required=True, help="folder that receives mw4_<map>")
     p.add_argument("--mech", help="converted mech (from the mech command) for the first player unit")
-    p.add_argument("--mech-object", type=int, default=1188,
-                   help="its object number: objType in the game log's [PACKAGE_CHASSIS] line")
+    p.add_argument("--mech-object", type=int,
+                   help="its object number; default: computed from object2.pak and the chassis mods in --mods "
+                        "(the game log's [PACKAGE_CHASSIS] line shows the real one)")
     p.add_argument("--lance", type=int, default=1, choices=range(1, mission.PLAYERS + 1), help="player mechs")
     p.add_argument("--enemies", type=int, default=1, choices=range(1, 4), help="stock enemy mechs")
     p.set_defaults(fn=cmd_mission)

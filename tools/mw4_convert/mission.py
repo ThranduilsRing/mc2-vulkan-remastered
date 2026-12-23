@@ -30,7 +30,12 @@ MATERIAL_SIDE = 256
 GRASS, DIRT, MOUNTAIN = 9, 4, 6  # stock terrain types (mclib/dmapdata.h)
 PLAIN_GROUND = (118, 104, 82)  # used when the map's own ground images cannot be read
 PLAYERS = 3
-KEEP = ("cameras", "water", "terrain", "artillery", "missionsettings", "weather", "thesky", "music")
+KEEP = ("cameras", "water", "terrain", "artillery", "missionsettings", "weather", "thesky", "music",
+        "objectives version")  # without the version block the game stops reading objectives
+STOCK_PILOTS = ("pmwhacksaw.fit", "pmwregular.fit", "pbrain.abl", "sbguard.abl")
+# Variant 0 of the host chassis: three lasers in the centre torso (direct fire, no lock). The host's
+# arms carry lock-only LRM racks, whose shots are refused without a lock.
+VARIANT = 0
 
 
 class MissionError(ValueError):
@@ -186,6 +191,48 @@ def pick_spots(open_cells, enemies=3, lance=PLAYERS, near_wu=1500.0, far_wu=3000
     return as_int(players), as_int(foes), sizes
 
 
+def object2_count(raw):
+    """Packets in the install's object2.pak: the first package chassis gets this object number."""
+    magic, first = struct.unpack_from("<II", raw)
+    if magic != 0xFEEDFACE or first % 4 or first < 8:
+        raise MissionError("object2.pak has no PacketFile header")
+    return first // 4 - 2
+
+
+def chassis_ids(mods):
+    """Every ChassisId the game will register from the mods folder (the registry sorts them)."""
+    ids = []
+    for f in Path(mods).glob("*/data/defs/chassis/**/chassisdef.fit"):
+        m = re.search(r'(?im)^\s*st\s+ChassisId\s*=\s*"([^"]+)"', f.read_text("latin-1"))
+        if m:
+            ids.append(m[1])
+    return ids
+
+
+def object_number(count, ids, mine):
+    """The object number the registry gives `mine`: after the object2 packets, in sorted ChassisId order
+    (code/package_chassis_registry.cpp). Adding another chassis mod later can move it."""
+    ids = sorted(set(ids))
+    if mine not in ids:
+        raise MissionError("chassis %s is not among the mods' chassis ids" % mine)
+    return count + ids.index(mine)
+
+
+def require_files(mods, mech, stock):
+    """Stop with a clear message when a file the mission needs is missing: the mech mod's own files
+    and the stock pilots and brains (as the mapgen writer checks them)."""
+    stem = stem_of(mech)
+    root = Path(mods) / stem
+    need = ["mod.json", "data/defs/chassis/mw4/%s/chassisdef.fit" % mech.lower(), "data/objects/%s.csv" % stem,
+            "data/tgl/%s.glb" % stem]
+    gone = [n for n in need if not (root / n).is_file()]
+    if gone:
+        raise MissionError("run the mech command for %s first; missing in %s: %s" % (mech, root, ", ".join(gone)))
+    gone = [d for d in STOCK_PILOTS if not stock.has("data/missions/warriors/" + d)]
+    if gone:
+        raise MissionError("missing stock pilot/brain file: %s" % ", ".join(gone))
+
+
 def mission_fit(template, stem, title, n, players, foes, chassis=None):
     from tools.mapgen.mission_writer import blocks, set_field
     t = blocks(template)
@@ -220,12 +267,13 @@ def mission_fit(template, stem, title, n, players, foes, chassis=None):
         part = re.sub(r"^\[Part\d+\]", "[Part%d]" % i, t["part2" if mine else "part6"])
         values = {"Pilot": i, "PositionX": px, "PositionY": py, "SquadNum": i, "AlternativeStartIndex": 0}
         if chassis and i == 1:
-            values.update(ObjectNumber=chassis[1], CSVFile='"%s"' % chassis[0], VariantNumber=0)
+            values.update(ObjectNumber=chassis[1], CSVFile='"%s"' % chassis[0], VariantNumber=VARIANT)
         out.append(edit(part, values))
     fx, fy = cell_world(*foes[0], n)
     goal = edit(t["team0objective1"], {
         "Title": '"Destroy all enemies"', "Description": '"Destroy all enemies"', "TitleUseResourceString": "FALSE",
-        "DescriptionUseResourceString": "FALSE", "ActivateOnFlag": "FALSE", "NumActions": 0, "MarkerX": fx, "MarkerY": fy})
+        "DescriptionUseResourceString": "FALSE", "ActivateOnFlag": "FALSE", "NumActions": 0, "NumConditions": 1,
+        "NumFailureConditions": 0, "NumFailureActions": 0, "MarkerX": fx, "MarkerY": fy})
     out += ["[Team0Objectives]\nul NumObjectives = 1\n", goal.replace("[Team0Objective1]", "[Team0Objective0]"),
             '[Team0Objective0Condition0]\nul ConditionSpecies = 0\nst ConditionSpeciesString = "DestroyAllEnemyUnits"\n']
     out += ["[Team%dObjectives]\nul NumObjectives = 0\n" % k for k in range(1, 8)]
