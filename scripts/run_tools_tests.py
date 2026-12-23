@@ -561,7 +561,8 @@ def run_all(mods: list[str], jobs: int, tier: str, no_cache: bool = False, repor
     infos: dict[str, dict] = {}
 
     runs = recorded_runs(cache, tier)
-    prior = {m: float((runs.get(m) or {}).get("secs") or 0) for m in mods}
+    # What a module costs in one process. Its last time alone made a module of 40 to 160 s split only every second run.
+    prior = {m: float((runs.get(m) or {}).get("secs") or 0) * int((runs.get(m) or {}).get("workers") or 1) for m in mods}
     can_split = xdist_available()
 
     def one(mod):
@@ -572,12 +573,15 @@ def run_all(mods: list[str], jobs: int, tier: str, no_cache: bool = False, repor
             env.pop("MC2_BOARD_JOBS", None)
             env.pop("MC2_SHADER_JOBS", None)
             w = split_workers(prior[mod], can_split)
+            cache.workers[mod] = max(1, w)
             res = run_module(mod, env, workers=w) if w else run_module(mod, env)
             return res[1], res[3], res
         res, hit, info = mtc.run_with_cache(cache, mod, "pytest:" + mod, run)
         if hit:
             return (mod, 0, [], "")
         infos[mod] = info
+        # check-contracts.sh hands this line on at the end of its log: tools/ops/slow_checks.py names the slow file, not only the row
+        print(f"[run_tests] module {mod} rc={res[1]} secs={info.get('secs', 0):.0f} workers={cache.workers.get(mod, 1)}", flush=True)
         return res
 
     board_jobs = os.environ.get("MC2_BOARD_JOBS", "")
