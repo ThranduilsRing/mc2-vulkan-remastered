@@ -440,8 +440,6 @@ TEST_CASE("Match sound: mission reset clears music, voice, pending WAVs and sile
 	resetMatchScriptSounds();
 }
 
-#endif
-
 TEST_CASE("Match voice: speechEndsAt and pendingCount name what the diagnostic line prints")
 {
 	ScriptVoice voice;
@@ -454,3 +452,5 @@ TEST_CASE("Match voice: speechEndsAt and pendingCount name what the diagnostic l
 	CHECK(voice.pendingCount() == 0);
 	CHECK(voice.speechEndsAt() == 0.0);
 }
+
+#endif
