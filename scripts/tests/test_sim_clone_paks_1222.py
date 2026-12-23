@@ -8,6 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tools")]
+import deploy_payload as dp  # noqa: E402
 import pc_run  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("make_isolated_deploy_1222", ROOT / "scripts" / "make-isolated-deploy.py")
@@ -100,3 +101,58 @@ def test_the_clone_command_names_the_kept_folder_in_a_merge_only(tmp_path, monke
         monkeypatch.setenv("MC2_IN_GATE", "0")
         pc_run.clone_install_for([], ctx, None)
     assert ran[0][-2:] == ["--kept-paks", str(tmp_path / "inst-sim.kept")] and "--kept-paks" not in ran[1]
+
+
+SHARED = ("data/model_overrides/tree/lod0.glb", "data/tree_maker/a.ktx2", "data/art/b.ktx2", "data/tgl/stock.tgl")
+OWN = ("mc2.exe", "system.cfg", "paks/loose.mc2pak", "data/textures/5.0.r256.m1.0123456789abcdef.txm", "data/textures/a.ktx2", "data/tgl/128/a.tga.cookstamp",
+       "data/art/look.ini")
+OLD_TILE = "data/textures/5.0.txm"
+
+
+@pytest.fixture()
+def clone(tmp_path, monkeypatch):
+    """(source, clone) as pc_run makes them for the simulation rows."""
+    monkeypatch.setenv("MC2_ISO_ALLOW_SYSTEM_DRIVE", "1")
+    src, dest = tmp_path / "standing", tmp_path / "standing-sim"
+    for rel in (*SHARED, *OWN, OLD_TILE):
+        (src / rel).parent.mkdir(parents=True, exist_ok=True)
+        (src / rel).write_bytes(rel.encode())
+    assert mid.main(["--from", str(src), "--to", str(dest), "--snapshot", "--share-payload"]) == 0
+    return src, dest
+
+
+def test_the_clone_links_what_only_a_deploy_writes(clone):
+    """12-23: 2 GB of models and tree pictures were copied into the clone of each merge."""
+    src, dest = clone
+    assert all((dest / rel).samefile(src / rel) for rel in SHARED)
+    assert all((dest / rel).read_bytes() == (src / rel).read_bytes() and not (dest / rel).samefile(src / rel) for rel in OWN)
+    assert not (dest / OLD_TILE).exists() and (src / OLD_TILE).is_file()
+    for rel in OWN:      # what a game writes in place
+        (dest / rel).write_bytes(b"written by a row")
+        assert (src / rel).read_bytes() == rel.encode()
+
+
+def test_a_deploy_beside_a_clone_that_was_left_over_goes_on_and_changes_only_its_own(clone, tmp_path, monkeypatch):
+    src, dest = clone
+    monkeypatch.setenv("MC2_COOK_CACHE", str(tmp_path / "cook-cache"))
+    for name in ("ensure_terrain_materials", "ensure_engine_normal_cooks", "retire_unowned"):
+        monkeypatch.setattr(dp, name, lambda *a, **k: {})
+    monkeypatch.setattr(dp, "seed_receipt_rows", lambda target: {})
+    items = []
+    for rel, data in ((SHARED[0], b"a new model"), (SHARED[1], SHARED[1].encode())):
+        (tmp_path / "build" / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "build" / rel).write_bytes(data)
+        items.append((str(tmp_path / "build" / rel), rel, "support"))
+    verified = dp.prepare_seed_delta(items, str(src), allow_legacy=True)
+    dp.check_hardlink_isolation([i for i in items if i[1] not in verified], str(src))
+    dp.deploy(items, str(src), False, verified=verified)
+    assert (src / SHARED[0]).read_bytes() == b"a new model" and (dest / SHARED[0]).read_bytes() == SHARED[0].encode()
+    assert (src / SHARED[1]).read_bytes() == (dest / SHARED[1]).read_bytes() == SHARED[1].encode()
+
+
+def test_payload_is_shared_only_in_a_snapshot(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("MC2_ISO_ALLOW_SYSTEM_DRIVE", "1")
+    (tmp_path / "a").mkdir()
+    with pytest.raises(SystemExit):
+        mid.main(["--from", str(tmp_path / "a"), "--to", str(tmp_path / "b"), "--share-payload"])
+    assert "goes with --snapshot" in capsys.readouterr().err and not (tmp_path / "b").exists()

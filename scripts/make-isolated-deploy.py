@@ -84,6 +84,7 @@ import time
 import threading
 import json
 from pathlib import Path
+import asset_parity  # noqa: E402
 import seed_parity  # noqa: E402  (scripts/seed_parity.py: the data a lane install shares with v0.4)
 from smoke_lib.paths import LANE_SEED_ROOT, LEAN_SEED_ROOT, install_budget_refusal, seed_near  # noqa: E402
 import console_child  # noqa: E402  (stdio-inheriting children keep their output; scripts/console_child.py)
@@ -195,6 +196,17 @@ def shared_art_rel(rel: str) -> bool:
     place. Everything else the game or a cooker writes stays a private copy."""
     low = rel.casefold()
     return low.startswith('data/tgl/') and low.endswith('.cookstamp')
+
+
+CLONE_SHARED = ('data/model_overrides/', 'data/tree_maker/', 'data/art/', 'data/vegetation/', 'data/terrain_layers/', 'data/missile_models/', 'data/fonts/')
+
+
+def clone_shared_rel(rel: str) -> bool:
+    """Payload folders that only a deploy writes: a clone (--share-payload) shares them with its source, as a lane install does with the seed.
+
+    12-23: each merge copied these 2 GB into a clone that no deploy ever writes to. If a clone is left over, the next deploy into its source gives the
+    source a copy of its own first (deploy_payload.prepare_seed_delta)."""
+    return rel.casefold().startswith(CLONE_SHARED) and not rel.casefold().endswith(('.cookstamp', '.cfg', '.ini', '.bat'))
 
 
 def root_binary_rel(rel: str) -> bool:
@@ -947,6 +959,8 @@ def main(argv=None) -> int:
                     help="report the plan and cost; write nothing")
     ap.add_argument('--snapshot', action='store_true',
                     help='merge-gate snapshot: retain warm caches and the complete source tree')
+    ap.add_argument('--share-payload', action='store_true',
+                    help='with --snapshot: link the payload folders too (a clone that no deploy writes to), and leave out terrain tiles no build reads')
     ap.add_argument('--kept-paks', metavar='DIR',
                     help='with --snapshot: the folder that keeps the private paks of the last clone of --from; an unchanged one is moved in, not copied')
     ap.add_argument("--refresh-receipts", action="store_true",
@@ -956,6 +970,8 @@ def main(argv=None) -> int:
     ap.add_argument("--selftest", action="store_true",
                     help="prove the tool works; temp dirs only")
     args = ap.parse_args(argv)
+    if args.share_payload and not args.snapshot:
+        fail('--share-payload goes with --snapshot')
     from smoke_lib import lane_pin
     lane = lane_pin.lowest_disk()
 
@@ -1055,6 +1071,9 @@ def main(argv=None) -> int:
         to_link.extend(static)
         static_names = {r for r, _ in static}
         to_copy = [(r, n) for r, n in to_copy if r not in static_names]
+    if args.share_payload:
+        to_link += [(r, n) for r, n in to_copy if clone_shared_rel(r)]
+        to_copy = [(r, n) for r, n in to_copy if not clone_shared_rel(r) and not asset_parity.LEGACY_TXM.fullmatch(r.casefold())]
     link_bytes = sum(n for _, n in to_link)
     copy_bytes = sum(n for _, n in to_copy)
     out(f'{"warm snapshot" if args.snapshot else "lean verified seed"}: {gb(full_lb + full_cb)} -> {gb(link_bytes + copy_bytes)}; '
