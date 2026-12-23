@@ -13,7 +13,7 @@ TODO(screenshot): an imported mech standing in a mission. The pictures of the te
 | A game to import from | BattleTech (2018) from Steam or GOG, or MechWarrior 5: Mercenaries from Steam or Epic, installed on this PC |
 | Python | 3.14 or newer (`py -3 --version`), with NumPy, SciPy, Pillow and pygltflib |
 | For BattleTech | UnityPy, the version pinned in `tools/bt2018_import/requirements.txt` |
-| For both games | KTX-Software (`ktx`), to pack the textures |
+| For both games | KTX-Software 4.4 or newer (`ktx`), to pack the textures |
 | For MechWarrior 5 | the .NET 8 SDK and UE Viewer (`umodel_64.exe`) |
 | Where to run | A Command Prompt in the `modkit` folder. `..` is then the game folder |
 
@@ -52,8 +52,8 @@ TOOLS
            Install Python dependency: ...\python.exe -m pip install pygltflib
   MISSING  Python package UnityPy 1.25.4 for BattleTech
            Install bundle reader: ...\python.exe -m pip install -r ...\modkit\tools\bt2018_import\requirements.txt
-  MISSING  KTX-Software (ktx)         for BattleTech and MechWarrior 5
-           Install KTX-Software from https://github.com/KhronosGroup/KTX-Software/releases; put ktx on PATH or set KTX to ktx.exe
+  MISSING  KTX-Software 4.4+ (ktx)    for BattleTech and MechWarrior 5
+           Install KTX-Software 4.4.2 from https://github.com/KhronosGroup/KTX-Software/releases/tag/v4.4.2 ; put ktx on PATH or set KTX to ktx.exe
   MISSING  UE Viewer (umodel_64)      for MechWarrior 5
            Attachments still need UE Viewer (MIT): https://www.gildor.org/en/projects/umodel ; set UMODEL to umodel_64.exe (not bundled)
   MISSING  .NET 8 SDK (dotnet)        for MechWarrior 5
@@ -136,7 +136,7 @@ The game finds the pack's chassis at start-up. With `set MC2_LOG=1` the log show
 
 - Run on 2026-12-23 on an install shaped like the release (stock data only in `paks/stock.mc2pak`, no root `*.fst`), with the `modkit` folder staged exactly as the release packager stages it, from a Command Prompt in `modkit`, with a new Python 3.14 that had only the packages named in step 1.
 - Step 1 on that Python, before anything was installed, printed every line above in one run. Paths are shortened with `...`; one line for a helper that exists only on the test PC (`psutil`) is left out.
-- Step 2 with BattleTech built `atlas` in under three minutes and left the BattleTech folder and `modkit` unchanged; the Atlas then stood in a stock mission with the pack on.
+- Step 2 with BattleTech built `atlas` in under three minutes and left the BattleTech folder and `modkit` unchanged. An Atlas built the same way by an earlier build of the tool (the pack differed only in its description text) stood in a stock mission with the pack on; the pack from this run was not loaded in a mission.
 - Not run: MechWarrior 5 (installed on the test PC only on a drive this test may not touch), step 3 for every mech, and switching the pack on from the Game Rules screen (the test used `MC2_MOD_DEPS=bt2018_mechs`, which mounts the same add-on).
 
 ## Related
