@@ -4174,6 +4174,8 @@ def main():
                     "--target game. An explicit --build-dir wins.")
     ap.add_argument("--shaders-only", action="store_true",
                     help="compile/deploy Vulkan shaders only; tag captures shader-dirty (no commit or exe build)")
+    ap.add_argument("--seed-files-only", action="store_true",
+                    help="lane install: put back simulation data that the lean seed has and the install lacks, and end there")
     ap.add_argument("--build64-root", default=None,
                     help="explicit build64-family root that holds engine outputs "
                     "and mc2.dir (e.g. an absolute path to build64_island). Default: "
@@ -4380,6 +4382,8 @@ def main():
     log(f"target:      {target}")
 
     wait_s = args.wait if args.wait is not None else float(os.environ.get("MC2_DEPLOY_WAIT_S") or DEFAULT_DEPLOY_WAIT_S)
+    if args.seed_files_only:
+        return seed_files_only(target, exe_name, wait_s)
     with deploy_phase("locks and folder lease", max(120, wait_s + 30)):
         check_locks(target, exe_name, wait_s)
         lease_held = take_folder_lease(target, wait_s)
@@ -4595,6 +4599,61 @@ def seed_receipt_rows(target):
         except (OSError, ValueError):
             pass
     return rows
+
+
+#: tools/sim_determinism.py's trees and the kinds it does not count: what the determinism and saveload baselines pin.
+SIM_DATA_TREES = ("data/tgl", "data/objects", "data/effects", "data/missions", "data/warriors")
+NOT_SIM_DATA = (".tga", ".ktx2", ".png", ".glb", ".cookstamp", ".biome.fit")
+
+
+def restore_seed_files(target):
+    """Put back, as links, the simulation data that the lean seed has and this lane install lacks. -> their names.
+
+    Only what every new lane install gets and no deploy owns: not a row of the seed's manifest (a branch may drop its own payload), not a retired or
+    a packed file. A file that is there stays, whatever it holds. 12-23: slot05 was made by the copy of the time before 1098, whose list leaves
+    gaea_peaks_01 out, and its saveload rows went red ten minutes later."""
+    from smoke_lib.paths import seed_complete
+    seed = lean_seed_for(target)
+    if (not under_install_roots(target) or _same_path(seed, target) or Path(target).name == Path(seed).name
+            or not (seed_complete(seed) and _same_drive(seed, target))):
+        return []
+    from asset_parity import packed_superseded
+    spec = importlib.util.spec_from_file_location("lane_seed", Path(__file__).with_name("make-isolated-deploy.py"))
+    iso = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(iso)
+    guard = iso._load_guard()
+    rows = {r.casefold() for r in read_manifest(seed)}
+    leave = rows | {r.casefold() for r in RETIRED_SEED_PAYLOAD} | {r.casefold() for r in packed_superseded(target)}
+    back = []
+    for tree in SIM_DATA_TREES:
+        for d, dirs, names in os.walk(os.path.join(seed, tree)):
+            dirs[:] = [n for n in dirs if not n.endswith(".beauty")]
+            for name in names:
+                rel = os.path.relpath(os.path.join(d, name), seed).replace("\\", "/")
+                dst = os.path.join(target, rel)
+                if (rel.casefold().endswith(NOT_SIM_DATA) or rel.casefold() in leave or os.path.lexists(dst)
+                        or not iso.seed_member(rel, guard, rows)):
+                    continue
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                try:
+                    os.link(os.path.join(seed, rel), dst)
+                except OSError:
+                    shutil.copy2(os.path.join(seed, rel), dst)
+                back.append(rel)
+    if back:
+        log(f"put back {len(back)} data file(s) of the lean seed that this install lacked: {', '.join(back[:20])}{' ...' if len(back) > 20 else ''}")
+    return back
+
+
+def seed_files_only(target, exe_name, wait_s):
+    """--seed-files-only: restore_seed_files() under the install's lock, once no game runs from it."""
+    check_locks(target, exe_name, wait_s)
+    held = take_folder_lease(target, wait_s)
+    try:
+        log(f"{len(restore_seed_files(target))} file(s) put back; nothing else was touched")
+    finally:
+        if held:
+            release_folder_lease(target)
 
 
 def prepare_seed_delta(items, target, full_verify=False, allow_legacy=False):
@@ -5673,6 +5732,8 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     gone = remove_stale_leftovers(target, keep=hashes)
     if gone:
         log(f"removed {len(gone)} stale leftover(s): {', '.join(gone)}")
+    if not v04:
+        restore_seed_files(target)
     with deploy_phase("manifest and reuse evidence", 1800):
         write_manifest(target, hashes, src_commit)
         if reuse:

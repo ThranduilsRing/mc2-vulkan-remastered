@@ -3,6 +3,7 @@ drive. And the other half: a write into any of these files must stay in the inst
 import hashlib
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -16,6 +17,9 @@ TGA, SAME, STAMP = "data/textures/mat1_normal.tga", "data/textures/256Overlays/b
 OLD = "data/textures/51844867.00000299.txm"
 WRITTEN = ("data/textures/5.6.r64.m1.ab.txm", "data/textures/mc2_01.lst", "data/textures/mat1_normal.ktx2", "data/textures/engine_normals.cookver")
 ART = (TGA, SAME, STAMP, OLD, *WRITTEN)
+
+
+RUN = subprocess.run
 
 
 def sha(data):
@@ -270,3 +274,31 @@ def test_a_link_to_the_seed_is_not_read_again_and_any_change_is(tmp_path):
     assert receipts.digest(lane / "Big.pak", force=True) == sha(b"seed")
     assert receipts.digest(lane / "edited.pak") == sha(b"SEED") and receipts.digest(lane / "own.pak") == sha(b"seed")
     assert kit_payload.HashReceipts(lane / "source-receipts.json").digest(lane / "own.pak") == sha(b"seed")
+
+
+def test_a_deploy_puts_back_the_seed_data_a_lane_install_lacks(new_folder, monkeypatch, capsys):
+    """12-23: slot05 had no gaea_peaks_01 and nobody said so before its saveload rows went red."""
+    seed, installs, _ = new_folder
+    monkeypatch.setattr(dp.subprocess, "run", RUN)
+    lane = installs / "lane"
+    retired = next(r for r in dp.RETIRED_SEED_PAYLOAD if r.startswith("data/tgl/") and r.endswith(".ini"))
+    stock = ["data/missions/gaea_peaks_01.fit", "data/tgl/1024/cook.json", "data/objects/edited.csv", "data/objects/dropped.csv", retired,
+             "data/missions/x.beauty/map.json", "data/tgl/128/a.tga"]
+    for rel in stock:
+        (seed / rel).parent.mkdir(parents=True, exist_ok=True)
+        (seed / rel).write_text("seed")
+    (seed / dp.MANIFEST_NAME).write_text("manifest_version,v1,,,,\nrelpath,sha256,bytes,src_commit,timestamp,mtime_ns,dest_mtime_ns\n"
+                                         f"data/objects/dropped.csv,{sha(b'seed')},4,c,t,0,0\n")
+    (lane / "data/objects").mkdir(parents=True)
+    (lane / "data/objects/edited.csv").write_text("the lane's edit")
+    assert sorted(dp.restore_seed_files(str(lane))) == ["data/missions/gaea_peaks_01.fit", "data/tgl/1024/cook.json"]
+    assert "data/missions/gaea_peaks_01.fit" in capsys.readouterr().out
+    assert (lane / "data/objects/edited.csv").read_text() == "the lane's edit" and not (lane / "data/objects/dropped.csv").exists()
+    assert dp.restore_seed_files(str(lane)) == [] and dp.restore_seed_files(str(seed)) == []
+    assert dp.restore_seed_files(str(installs.parent / "v0.4")) == []
+
+
+def test_the_data_a_deploy_puts_back_is_what_the_fingerprint_counts():
+    sys.path.append(str(Path(dp.__file__).parents[1] / "tools"))
+    import sim_determinism as sd
+    assert dp.SIM_DATA_TREES == sd.FINGERPRINT_TREES and set(sd.PACKED_RENDER_ONLY_EXTS) < set(dp.NOT_SIM_DATA)
