@@ -14,7 +14,7 @@ WATER, SURF, ATOLL = SHADERS / "water_geom.frag.slang", SHADERS / "include" / "s
 SWELL = SHADERS / "include" / "water_atoll_swell.slang"
 SEEDS = {"shoreDistance", "shoreDepth", "fieldThick", "tintThick", "softnessThick", "WaterThickness", "waterSoftDepth", "waterColourDepth"}
 PERIODIC = re.compile(r"\b(sin|cos|tan|frac|fmod|vnoise|gs_noise2|gs_hash|Sample|SampleLevel|SampleGrad|ssWave|ssRunTop|gsSwellSlope|gsSwellPhase|"
-                      r"gsElevation|waterWaveSlope|waterRippleSlope|atSwell|atBreak|atFloor|atPlace)\s*\(")
+                      r"gsElevation|waterWaveSlope|waterRippleSlope|atSwell|atRipple|atSoft|atNoise|atSky|atPlace)\s*\(")
 WEIGHT = re.compile(r"\b(smoothstep|step|exp|ddx|ddy|fwidth|ssBreak|sampleH|waterCachedHeight|waterFineHeight|waterRawCenter)\s*\(")
 # The sums the waves are added to. A shore phase is reported at the wave that has it, not again at every later use of the sum.
 SUMS = {"waveSlope", "waveVar", "waveN", "waveNormal", "col", "foamMix", "shoreCrest"}
