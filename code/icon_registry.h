@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 #include <format>
+#include <functional>
 #include "../mclib/fst_hash.h"
 #include "unit_display_name.h"
 
@@ -249,6 +250,51 @@ struct FrontAsk {
     bool subjectVehicle = false;          // any vehicle, helicopters too
     bool stockServes = false, bayServes = false;    // ownSheet path: sheetCellPick's source checks
 };
+// What the window and the mounted data say, the same for every caller: sizes and sheets at this window, and the VFS rank of a path.
+struct HudEnv {
+    int width = 0, height = 0;                                        // hudIconSource at this window
+    std::string mechSheet, vehicleSheet, mechStrip, vehicleStrip;     // the two HUD sheets (canonical) and their strip stems
+    std::function<int(std::string_view)> rank;                        // LookupModPriority of a canonical path
+    std::function<bool(std::string_view stem, std::string_view sheet)> stockServes, bayServes;   // sheetCellPick's source checks
+};
+// The "data/..." tail of a chassis CSV path (the VFS key); a path may carry the install root in front.
+inline std::string dataKeyOf(std::string_view path) {
+    const auto at = path.rfind("data/");
+    return std::string(at == std::string_view::npos ? path : path.substr(at));
+}
+inline std::string stemOf(std::string_view file) {
+    const auto slash = file.find_last_of("/\\");
+    std::string_view name = slash == std::string_view::npos ? file : file.substr(slash + 1);
+    if (const auto dot = name.rfind('.'); dot != std::string_view::npos) name = name.substr(0, dot);
+    return canonical(std::string(name));
+}
+// The one request both callers build, from one Subject: storage, purchase and deployment (apply) from the chassis they hold, the mission
+// (blit) from the chassis it finds by the unit's appearance name. Nothing about the unit is guessed from the sheet a screen draws.
+inline FrontAsk askFor(const Subject& subject, long index, const HudEnv& env) {
+    FrontAsk ask;
+    const bool ground = groundVehicleRules(subject);
+    // A vehicle's own cell (IconIndex in the vehicle strip, a [Vehicles] number in mc2x_mechicons): the cell its salvage row draws.
+    if (ground && index >= 0 && !subject.sheet.empty())
+        ask.ownSheet = subject.sheet == kVehicleStrip ? env.vehicleSheet : canonical(subject.sheet);
+    if (subject.vehicle && subject.sheet.empty() && index <= 0) index = -1;   // no vehicle cell: the silhouette, never mech sheet cell 0
+    ask.query.stem = stemOf(subject.file);
+    ask.query.name = canonical(subject.name);
+    ask.query.sheet = env.mechSheet;     // the sheet the mission draws from; a template only gives the rectangle the picture is fitted to
+    ask.query.index = index;
+    ask.query.dataRank = env.rank(dataKeyOf(subject.file));
+    ask.query.sheetRank = env.rank(env.mechSheet);
+    ask.width = env.width; ask.height = env.height;
+    ask.mechStrip = env.mechStrip; ask.vehicleStrip = env.vehicleStrip;
+    ask.ground = ground;
+    ask.subjectVehicle = subject.vehicle;
+    ask.modSheetRank = env.rank("data/art/mc2x_mechicons.tga");
+    if (!ask.ownSheet.empty()) {
+        ask.ownSheetRank = env.rank(ask.ownSheet);
+        ask.stockServes = env.stockServes(ask.query.stem, ask.ownSheet);
+        ask.bayServes = env.bayServes(ask.query.stem, ask.ownSheet);
+    }
+    return ask;
+}
 
 // Source keys survive packing. Only this load-time cache owns atlas coordinates.
 class Registry {
@@ -478,7 +524,13 @@ public:
 } // namespace unit_icons
 
 class aObject;
+class LogisticsVariant;
 namespace unit_icons {
+// The Subject of a catalog chassis: what storage (apply) is handed and what the mission's blit finds by the unit's appearance name.
+Subject subjectOf(const LogisticsVariant& variant);
+// The mission knows a unit by its appearance stem only: the catalog says which chassis that is (null: none, a unit the catalog does not hold).
+using SubjectFinder = std::optional<Subject>(*)(std::string_view stem);
+void setSubjectFinder(SubjectFinder finder);
 bool apply(aObject& widget, const aObject& source, long index, const Subject& subject);
 void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, int width, int height,
           std::string chassis = {});

@@ -8,6 +8,7 @@ LogisticsData.cpp			: Implementation of the LogisticsData component.
 
 #include "Platform/FileSystem.hpp"
 #include "logisticsdata_internal.h"
+#include "icon_registry.h"
 #include "mc2fmt.h"
 #include "encyclopedia_lists.h"
 #ifndef VIEWER
@@ -29,11 +30,30 @@ long SaveGameVersionNumber = 10004;
 
 LogisticsData* LogisticsData::instance = nullptr;
 
+namespace unit_icons {
+Subject subjectOf( const LogisticsVariant& variant )
+{
+	const LogisticsChassis* chassis = variant.getChassis();
+	return { variant.getFileName(), chassis->getAuthoredName(), variant.getMaxWeight(), chassis->isVehicle(), chassis->getIconSheet(), chassis->isFoot(), chassis->isMechObject() };
+}
+}
+
 //*************************************************************************************************
 LogisticsData::LogisticsData()
 {
 	gosASSERT( !instance );
 	instance = this;
+	// The mission names a unit by its appearance stem: the icon registry asks the catalog which chassis that is, so the mission's picture
+	// is chosen from the same Subject storage is handed.
+	unit_icons::setSubjectFinder( []( std::string_view stem ) -> std::optional<unit_icons::Subject>
+	{
+		if ( !instance )
+			return std::nullopt;
+		for ( const auto& variant : instance->variants )
+			if ( unit_icons::stemOf( variant->getFileName() ) == stem )
+				return unit_icons::subjectOf( *variant );
+		return std::nullopt;
+	} );
 	resourcePoints = 0;
 
 	currentlyModifiedMech = nullptr;
