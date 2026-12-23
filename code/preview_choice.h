@@ -37,3 +37,9 @@ inline std::string missingModelMessage(std::string_view mech, std::string_view i
     text += iniPath;
     return text;
 }
+
+// A preview has nothing to draw when its type did not load or its type has no usable shape; mech and vehicle say so alike.
+inline bool previewModelMissing(const void* type, const void* shape)
+{
+    return !type || !shape;
+}
