@@ -819,8 +819,10 @@ class CardGroup:
         with open(self.ctx.out / "install-check.log", "ab") as log:
             return run_cmd({"argv": [PY, "scripts/run_smoke.py", "--check-only", "--exe", self.ctx.exe, "--gpu", LANE_GPU], "env": self.env()}, self.ctx, log, 900) == 0
 
-    def env(self) -> dict:
-        return {install_seal.CHECKED_ENV: str(self.ctx.out / "install-checked.json"), **({host_lease.BATCH_ENV: self.tag} if self.tag else {})}
+    def env(self, last: bool = False) -> dict:
+        """`last`: no game of the group follows this command, so its tool gives the card back when the game has ended (host_lease.game_over)."""
+        return {install_seal.CHECKED_ENV: str(self.ctx.out / "install-checked.json"), **({host_lease.BATCH_ENV: self.tag} if self.tag else {}),
+                **({host_lease.LAST_GAME_ENV: self.tag} if self.tag and last else {})}
 
     def before(self, more: bool) -> str:
         """The next game may start now; `more`: another one follows it. -> '' or why the card was not to be had."""
@@ -844,7 +846,7 @@ class CardGroup:
         if self.tag:
             age = self.held_s()
             host_lease.release_batch(self.tag)
-            print(f"[pc_run] card given back after {age or 0:.0f}s: {why}", flush=True)
+            print(f"[pc_run] card given back after {age:.0f}s: {why}" if age is not None else f"[pc_run] the card was already given back; {why}", flush=True)
             self.tag = ""
 
 
@@ -1246,7 +1248,7 @@ def _run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int 
         blocked = owner_wait.clear(s.row) if s.kind == "game" else ""
         if not blocked and group and groupable(s):
             blocked = group.before(more)
-        cmds = [dict(c, env={**(c.get("env") or {}), **group.env()}) for c in s.cmds] if group and groupable(s) else s.cmds
+        cmds = [dict(c, env={**(c.get("env") or {}), **group.env(last=not more and c is s.cmds[-1])}) for c in s.cmds] if group and groupable(s) else s.cmds
         if blocked:
             (out / f"{s.name}.log").write_text(f"[pc_run] {blocked}\n", encoding="utf-8")
             print(f"[pc_run] row={s.row} rc={RC_LOCK_TIMEOUT} {blocked}", flush=True)

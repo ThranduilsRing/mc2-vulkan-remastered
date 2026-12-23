@@ -102,6 +102,7 @@ MERGE_IDLE_TTL_S = 1200.0                # merge holders get at most 20 idle min
 HOG_S = float(os.environ.get("MC2_HOST_LEASE_HOG_S") or 180)
 LANE_GROUP = "lane-"      # tag of a lane's games in one hold (tools/pc_run.py CardGroup)
 GROUP_START_S = 120.0     # such a hold starts no further game once it is this old
+LAST_GAME_ENV = "MC2_HOST_LEASE_LAST_GAME"   # the tag of that hold, for the row that has its last game (game_over)
 
 
 def cores_per_slot() -> int:
@@ -532,14 +533,25 @@ def _exclusive(value=None):
     return os.environ.get("MC2_HOST_LEASE_EXCLUSIVE") == "1" if value is None else value
 
 
-def _game_mask(records, ours) -> int:
-    """Borrow both game cores only while no other live lease holds one."""
+def spare_mask() -> int:
+    """CPUs that CPU_SPLIT gives neither to a game nor to a compile (4-7 on this PC). `compile` runs up to the last CPU, so what lies below it and is no
+    game core is spare. 0 when there is none."""
+    masks = _cpu_split()
+    return ((1 << masks["compile"].bit_length()) - 1) & ~masks["compile"] & ~(masks["game0"] | masks["game1"])
+
+
+def _game_mask(records, ours, spare: bool = False) -> int:
+    """Borrow both game cores only while no other live lease holds one. `spare`: the spare CPUs too, for a sole game that is no timing run
+    (a map load is CPU work, and most of the card time of a short run: 13.8 s instead of 15.6 s, 4 of 4 pairs, 12-23). The worker count never follows
+    them: a run keeps its thread layout."""
     mask = 0
     for rec in ours:
         mask |= rec.get("affinity_mask", 3 << (4 + rec.get("slot", 0) * 2))
     if not redirected() and sys.platform == 'win32':
         reserved = sum(1 << c for c in game_cores())
         mask = ((mask & reserved) or reserved) if any(r not in ours for r in records) else reserved
+        if spare and mask == reserved and not any(r.get("exclusive") or r.get("class") == "timing" for r in ours):
+            mask |= spare_mask()
     return mask
 
 
@@ -601,7 +613,7 @@ def _refresh_game_affinity() -> None:
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     live = [(p, r) for p, r in _records() if _holder_alive(r)]
     for path, rec in live:
-        mask = _game_mask([r for _, r in live], [rec])
+        mask = _game_mask([r for _, r in live], [rec], spare=True)
         for child in rec.get("engines", []):
             pid = child["pid"]
             if child.get("created") is None or child_registry.process_create_time(pid) != child["created"]:
@@ -644,7 +656,7 @@ def apply_affinity(proc) -> None:
             return
         try:
             _set_affinity(int(proc._handle) if sys.platform == "win32" else None, proc.pid,
-                          _game_mask([r for _, r in live], [r for _, r in ours]))
+                          _game_mask([r for _, r in live], [r for _, r in ours], spare=True))
             if not redirected() and sys.platform == "win32":
                 path, rec = ours[0]
                 children = [c for c in rec.get("engines", []) if child_registry.process_create_time(c["pid"]) == c.get("created")]
@@ -912,6 +924,31 @@ def release() -> None:
         _refresh_game_affinity()
     _keep_priority(False)
     _close_hold(lost)
+
+
+def game_over(proc=None, log: Callable[[str], None] = _log_default) -> bool:
+    """The last game this process starts has ended; what is left is reading, comparing and writing files. The card goes to the next in line now, not
+    when the process ends. 12-23: 41 % of the card time of picture series and 14 % of captures was that work [launch-history against the files' times].
+    A lane's group of games ends here with its last row (LAST_GAME_ENV), or when it is too old to start another game; any other batch stays.
+    With `proc` still running nothing is given back. A caller that is wrong about "last" loses its place in the line, nothing else: the next launch
+    asks for the card again. -> True when the card was given back."""
+    if proc is not None and proc.poll() is None:
+        return False
+    if lost_lease():
+        return False                     # taken away before: release() at the end says so, and the run has no verdict
+    rec = next((r for _, r in _records() if _batch_member(r) and _holder_alive(r)), None)
+    if rec:
+        tag = str(rec["batch"])
+        if not tag.startswith(LANE_GROUP) or not (os.environ.get(LAST_GAME_ENV) == tag or _age(rec, "since", 0.0) >= GROUP_START_S):
+            return False
+        _process_state().pop("member", None)     # given back, not lost
+        release_batch(tag)
+    elif holds():
+        release()
+    else:
+        return False
+    log("[host-lease] the last game has ended: the card goes to the next in line")
+    return True
 
 
 # ---------------------------------------------------------------- a hold that was taken away
@@ -1297,6 +1334,21 @@ def unleased_lane_engines(holders: list) -> List[Tuple[int, str]]:
     return out
 
 
+def headless_lane_engines() -> List[Tuple[int, str]]:
+    """Lane games that run without a window. They need no card and hold no lease, but no timing run measures beside one."""
+    import psutil
+    out = []
+    for pid, image in _host_engines():
+        if (pid, image) == ENUM_FAILED or not host_os.is_lane_image(child_registry.image_path(pid)):
+            continue
+        try:
+            if "--headless" in psutil.Process(pid).cmdline():
+                out.append((pid, image))
+        except psutil.Error:             # it has just ended, or it cannot be read: the check under the lease decides
+            pass
+    return out
+
+
 # ---------------------------------------------------------------- a game that outlived its lease (launch queue slice 4, 12-22)
 # WHY: a killed runner's lease counts for nothing at once, but its game could play on, and the next run started beside it. Since slice 4 the game ends
 # with its runner (host_os.end_with_this_process); that takes a moment, and a game of an older checkout has no such tie. Until the game is gone the
@@ -1398,7 +1450,8 @@ WAITER_STALE_S = 60.0    # neither does any other ticket after this long; its ow
 KEEP_PLACE_S = 60.0      # a launch that gave up and asks again within this time keeps the time of its first request
 # While a merge window lives, the card stays free for its next game this long after its last one. 12-22 (launch-history.jsonl, one night): merge games
 # waited 770 s for lane games, 442 s of them for games that had started 0 to 99 s after the merge's last game and a second before its next.
-FOLLOW_S = float(os.environ.get("MC2_HOST_LEASE_FOLLOW_S") or 100)
+# 100 s until 12-23: 50 of 64 such games asked within 30 s, and waiting for the other 14 kept the card idle for 36 min a day with lanes in the line.
+FOLLOW_S = float(os.environ.get("MC2_HOST_LEASE_FOLLOW_S") or 30)
 DAMAGED_S = 60.0         # a card record nobody can parse is a leftover of a crash of the PC once it is this old (every writer replaces the whole file)
 
 

@@ -743,3 +743,62 @@ def test_two_runs_that_start_a_new_history_file_at_once_lose_nothing(lease, monk
     monkeypatch.setattr(launch_queue.os, "rename", gone)
     launch_queue.record({"id": "3"})
     assert '"3"' in path.read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------- the card goes back when the last game has ended (12-23)
+
+class Ended:
+    def __init__(self, rc=0):
+        self.rc = rc
+
+    def poll(self):
+        return self.rc
+
+
+def _group(other, tag="lane-slot04-7", age=10.0):
+    now = time.time()
+    host_lease._write_record(host_lease.slot_path(0), {**other, "label": f"batch {tag}", "batch": tag, "since": now - age, "heartbeat": now, "slot": 0, "id": "b1"})
+    return tag
+
+
+def test_a_tool_gives_the_card_back_while_it_still_has_pictures_to_compare(lease):
+    host_lease.ensure_held("nofocus run_frame_sequence.py", log=lambda m: None)
+    assert not host_lease.game_over(Ended(None)) and host_lease.holds()      # the game still runs
+    assert host_lease.game_over(Ended(), log=lambda m: None) and not host_lease.holds()
+    assert [r["outcome"] for r in _rows(lease)] == [None]                     # an ordinary end, no lost card
+    assert not host_lease.game_over(Ended()) and host_lease.lost_lease() == ""
+    host_lease.ensure_held("nofocus run_frame_sequence.py", log=lambda m: None)   # a second game after all: it asks again
+    assert host_lease.holds()
+
+
+def test_a_card_that_was_taken_away_is_still_reported(lease, other, monkeypatch):
+    host_lease.ensure_held("nofocus run_visual_capture.py", log=lambda m: None)
+    host_lease._write_record(host_lease.slot_path(0), {**other, "label": "merge-gate", "since": time.time(), "slot": 0, "id": "m1"})
+    assert not host_lease.game_over(Ended())
+    assert host_lease.lost_lease()
+    host_lease.release()
+    assert host_lease._process_state().pop("void", "")
+
+
+@pytest.mark.parametrize("tag, last, age, given", [("lane-slot04-7", True, 10, True), ("lane-slot04-7", False, 10, False), ("lane-slot04-7", False, 130, True),
+                                                   ("merge-gate-7", True, 500, False), ("by-hand", True, 500, False)])
+def test_a_group_ends_with_its_last_game_or_when_it_may_start_no_other(lease, other, monkeypatch, tag, last, age, given):
+    monkeypatch.setenv(host_lease.BATCH_ENV, _group(other, tag, age))
+    if last:
+        monkeypatch.setenv(host_lease.LAST_GAME_ENV, tag)
+    host_lease.ensure_held("nofocus run_visual_capture.py", log=lambda m: None)
+    assert host_lease.game_over(Ended(), log=lambda m: None) is given
+    assert host_lease.slot_path(0).exists() is not given
+    if given:
+        host_lease.release()
+        assert host_lease.lost_lease() == "" and not host_lease._process_state().get("void")
+
+
+def test_a_wrong_last_game_only_costs_the_place_in_the_line(lease, other, monkeypatch):
+    tag = _group(other)
+    monkeypatch.setenv(host_lease.BATCH_ENV, tag)
+    monkeypatch.setenv(host_lease.LAST_GAME_ENV, tag)
+    host_lease.ensure_held("nofocus x.py", log=lambda m: None)
+    assert host_lease.game_over(Ended(), log=lambda m: None)
+    host_lease.ensure_held("nofocus x.py", log=lambda m: None)
+    assert host_lease._read(host_lease.slot_path(0))["pid"] == os.getpid()

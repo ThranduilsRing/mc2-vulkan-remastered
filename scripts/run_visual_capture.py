@@ -570,9 +570,9 @@ def incomplete_reasons(log_text: str, missing: "list[str]", trigger_frame: int, 
 def run_one(exe: Path, mission: str, bookmarks_path: Path, out_dir: Path,
             trigger_frame: int, settle: int, duration: int | None,
             deterministic_clock: bool, show_window: bool = False,
-            declared_env: dict | None = None, classic_assets: bool = False, freeze_movers_at: int | None = None) -> dict:
+            declared_env: dict | None = None, classic_assets: bool = False, freeze_movers_at: int | None = None, last_game: bool = False) -> dict:
     """Launch one capture sweep; return a result dict (never raises on engine
-    failure -- records it instead)."""
+    failure -- records it instead). `last_game`: the caller starts no other one, so the card is given back before the pictures are read."""
     install_identity = payload_identity(exe.parent)
     if not guard_exe(exe):
         raise RuntimeError(f"exe guard refused {exe}")
@@ -723,6 +723,9 @@ def run_one(exe: Path, mission: str, bookmarks_path: Path, out_dir: Path,
             except Exception:
                 pass
         firewall.poll(final=True)
+        if last_game:
+            from smoke_lib import host_lease
+            host_lease.game_over(proc)
         print(f"[viscap] capture {'complete, early exit' if done_early else 'ended'}"
               f" after {time.time() - t0:.1f}s (budget {duration}s)")
     finally:
@@ -1563,7 +1566,7 @@ def main() -> int:
     if n_runs == 1:
         result = run_one(exe, args.mission, bookmarks_path, base_out,
                          args.trigger_frame, args.settle, args.duration,
-                         det_clock, args.show_window, declared_env, args.classic_assets)
+                         det_clock, args.show_window, declared_env, args.classic_assets, last_game=True)
         man = write_manifest(result, exe)
         _print_result(result, man)
         return 0 if not fail_reasons(result) else 1   # one predicate: the manifest, the log and the exit code agree
@@ -1578,7 +1581,7 @@ def main() -> int:
         out_i = base_out / f"r{i}"
         r = run_one(exe, args.mission, bookmarks_path, out_i,
                     args.trigger_frame, args.settle, args.duration, det_clock,
-                    args.show_window, declared_env, args.classic_assets)
+                    args.show_window, declared_env, args.classic_assets, last_game=i == n_runs)
         write_manifest(r, exe)
         runs.append(r)
         time.sleep(2)

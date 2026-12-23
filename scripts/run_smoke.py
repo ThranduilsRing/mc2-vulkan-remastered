@@ -2245,6 +2245,8 @@ def main():
             _launch_results.append((_launch, result))
         if _queue_on and not (args.headless or args.capture_bookmark):
             _free_card()
+            if mission_index == len(selected) - 1:
+                _host_lease.game_over()      # a lane's group of games whose last one this was
         _changed = _changed_since_start()
         if _lost:
             _void, _void_as = f"the graphics card was taken from this run while {e.stem} ran: {_lost}", "ENV:lease-lost"
