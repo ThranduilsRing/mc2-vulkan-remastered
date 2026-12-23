@@ -258,6 +258,7 @@ def test_missing_vegetation_card_refuses_deploy(tmp_path, monkeypatch, capsys):
 
 
 def test_deploy_prunes_only_unchanged_manifest_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(dp, "ensure_engine_normal_cooks", lambda target: None)   # the real cook wrote 400 MB in every run of this test
     monkeypatch.setattr(dp, "ensure_terrain_materials", lambda target: {})
     target = tmp_path / "install"
     target.mkdir()
