@@ -254,6 +254,36 @@ def test_a_store_in_use_is_not_cleaned_up_by_another_deploy(tmp_path, monkeypatc
     assert (old / "compat-core/data/tgl/a.agl").is_file() and not gone.exists()
 
 
+@pytest.mark.parametrize("rel", ["art.fst", "data/objects/object2.pak"])
+def test_installs_with_other_stock_tables_of_the_same_size_get_their_own_pack(tmp_path, monkeypatch, rel):
+    """1103 review: DamageLvlForBurn 6 -> 1 leaves object2.pak at the same size, and the second install got the first one's values."""
+    monkeypatch.setattr(dp, "install_roots", lambda: (str(tmp_path),))
+    source, packs = tmp_path / "src", tmp_path / "packs"
+    for name in ("mco_import/compat_core.py", "mc2x_import/a.py"):
+        (source / "tools" / name).parent.mkdir(parents=True)
+        (source / "tools" / name).write_text("")
+    for mod in ("mc2x-compat", "mco-compat"):
+        (packs / mod / "data").mkdir(parents=True)
+        (packs / mod / "mod.json").write_text("{}")
+    monkeypatch.setenv("MC2_COMPAT_PACKS_DIR", str(packs))
+    lanes = [tmp_path / n for n in ("one", "two", "same-as-one")]
+    for lane, value in zip(lanes, (b"6", b"1", b"6")):
+        for table in ("art.fst", "data/objects/object2.pak"):
+            (lane / table).parent.mkdir(parents=True, exist_ok=True)
+            (lane / table).write_bytes(b"burn " + (value if table == rel else b"0"))
+            os.utime(lane / table, (1e9, 1e9))
+
+    def build(argv, **_):
+        stock, out = (Path(argv[argv.index(flag) + 1]) for flag in ("--stock", "--out"))
+        pack(out)
+        (out / "compat-core/data/tgl/a.agl").write_bytes((stock / rel).read_bytes())
+    monkeypatch.setattr(dp.subprocess, "run", build)
+    got = [{r: Path(s) for s, r, _ in dp.compat_core_payload(source, lane)}["mods/compat-core/data/tgl/a.agl"] for lane in lanes]
+    assert [g.read_bytes() for g in got] == [b"burn 6", b"burn 1", b"burn 6"] and got[0] == got[2] != got[1]
+    monkeypatch.setattr(dp, "sha256_file", lambda p: pytest.fail(f"{p} was read again"))
+    dp.compat_core_payload(source, lanes[0])      # its receipt answers
+
+
 def test_a_failed_build_leaves_no_store(tmp_path):
     def broken(out):
         pack(out)

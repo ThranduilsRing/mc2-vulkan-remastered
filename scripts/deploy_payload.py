@@ -1318,7 +1318,7 @@ def compat_core_payload(src_root, target):
 
     root = compat_store_root(target)
     if root is not None:
-        return compat_core_items(compat_store(root, compat_key(tool, (mc2x, mco), stock), build_into), target)
+        return compat_core_items(compat_store(root, compat_key(tool, (mc2x, mco), stock, target), build_into), target)
     out = Path(os.environ.get("MC2_LANE_SCRATCH") or (Path(src_root) / "build")) / "compat-core-build"
     report = out / "compat-core" / "compat_core_report.json"
     if not report.is_file() or report.stat().st_mtime < tool.stat().st_mtime:
@@ -1338,8 +1338,11 @@ def compat_store_root(target):
     return t.parent / COMPAT_STORE
 
 
-def compat_key(tool, packs, stock):
-    """What the split is made from: the tool's folder and each pack's and the stock's object table and file list (names, sizes, times)."""
+def compat_key(tool, packs, stock, target):
+    """What the split is made from: the tool's folder and the stock's two tables by content, each pack's files by name, size and time.
+
+    The tables by content: a value changed in object2.pak can leave its size as it was, and two installs of one drive share this store. Their
+    hashes come from `target`'s receipts, which believe the seed's check of a file it links."""
     digest = hashlib.sha256()
     for path in sorted([*Path(tool).parent.glob("*.py"), *(Path(tool).parents[1] / "mc2x_import").glob("*.py")]):   # it imports from both
         digest.update(path.name.encode() + path.read_bytes())
@@ -1347,9 +1350,9 @@ def compat_key(tool, packs, stock):
         for path in sorted(p for p in Path(pack).rglob("*") if p.is_file()):
             st = path.stat()
             digest.update(f"{path.relative_to(pack).as_posix()} {st.st_size} {st.st_mtime_ns}\n".encode())
-    for rel in ("art.fst", "data/objects/object2.pak"):
-        st = (Path(stock) / rel).stat()
-        digest.update(f"{rel} {st.st_size}\n".encode())
+    with installed_digest(target) as content:
+        for rel in ("art.fst", "data/objects/object2.pak"):
+            digest.update(f"{rel} sha256 {content(Path(stock) / rel)}\n".encode())
     return digest.hexdigest()[:20]
 
 
