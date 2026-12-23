@@ -45,6 +45,20 @@ inline AngularBound angularBoundOfBox(const glm::vec3& minBox, const glm::vec3& 
     return {0.5f * (minBox.y + maxBox.y), r};
 }
 
+// What one placed object adds to its type's box: its own scale (HUD markers, the cliff wall), and how far from the foot the draw puts
+// a part or a second copy of it.
+struct DrawnPlacement { float scale = 1, reach = 0; };
+// Overlapping placements of one type are drawn up to two layers of 0.3 % larger (separateOverlappingPlacement).
+inline constexpr float kPlacementLayerGrow = 1.006f;
+// The vertex shader moves a tree's crown by at most (1.5, 0.9) world units (tree_sway.slang).
+inline constexpr float kLeafSwayReach = 1.75f;
+// A scale of 0 or less means unscaled, as in the draw. A smaller scale keeps the full bound: only the preview draw applies it.
+inline AngularBound placedBound(const AngularBound& type, const DrawnPlacement& at)
+{
+    const float scale = std::max(1.0f, at.scale);
+    return {type.lift * scale, type.radius * scale * kPlacementLayerGrow + at.reach};
+}
+
 // One out-of-line instantiation for both the prefilter and appearance visits.
 template<class Frame>
 #if defined(_MSC_VER)

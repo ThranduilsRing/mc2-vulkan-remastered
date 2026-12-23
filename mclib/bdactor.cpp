@@ -31,6 +31,7 @@
 #include "../RenderCore/axis_convert.h"
 #include "mc2fmt.h"
 #include "angular_cull.h"
+#include "cliff_decal_tuning.h"
 #include "../GameOS/gameos/shadow_mover_fit.h"
 #include "../GameOS/gameos/static_caster_set.h"
 #include "../GameOS/gameos/terrain_field_store.h"
@@ -902,9 +903,16 @@ bool BldgAppearance::recalcBounds (void)
 		unsigned long long _tsA = s_tobjSplitBdOn ? mc2ReadCycleCounter() : 0ULL;
 		if (eye->usePerspective)
 		{
-			const auto bound = mc2::angularBoundOfBox(appearType->drawnBox.mn, appearType->drawnBox.mx,bldgShape->GetExtentRadius());
-			if (mc2::angularSphereOutside(position,
-                TerrainRuntime::sampleVisualHeight(position) - TerrainRuntime::sampleGameplayHeight(position) + bound.lift,
+			// The cliff wall stands on its own frame (registerStatic): turned to the slope, leaned and shifted by the knobs.
+			const bool cliff = appearType->cliffWall;
+			const auto bound = mc2::placedBound(
+				mc2::angularBoundOfBox(appearType->drawnBox.mn, appearType->drawnBox.mx, bldgShape->GetExtentRadius(), cliff),
+				cliff ? CliffDecalTuning::drawnPlacement(CliffDecalTuning::knobs()) : mc2::DrawnPlacement{drawScale_});
+			// The height update() draws at: a world marker floats on the water, a spinning one is raised to it.
+			float drawnHeight = TerrainRuntime::sampleVisualHeight(position) - TerrainRuntime::sampleGameplayHeight(position);
+			if (appearType->worldMarker) drawnHeight = TerrainRuntime::markerElevation(position) - position.z;
+			else if (appearType->spinMe && land) drawnHeight += std::max(0.0f, Terrain::waterElevation - position.z);
+			if (mc2::angularSphereOutside(position, drawnHeight + bound.lift,
                 bound.radius, eye->getCameraOrigin(), Camera::cameraFrame,
                 eye->verticalSphereClipConstant, eye->horizontalSphereClipConstant))
                 setVisibilityGatesFromLegacy(false);

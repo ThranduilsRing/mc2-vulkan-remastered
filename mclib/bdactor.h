@@ -92,6 +92,8 @@ class BldgAppearanceType : public AppearanceType
 		float						terrainLightOuterRadius;
 		bool stockTerrainLamp = false;
 		mc2::DrawnBox				drawnBox;			//Every shape, animation frame and joint angle this type can draw; for the view cull
+		bool						worldMarker = false;	//mc2WorldMarkerAppearance: drawn at the water level when that is higher
+		bool						cliffWall = false;	//MarbleCliff: registerStatic draws it on the cliff frame
 
 		long						numWeaponNodes;
 		NodeData					*nodeData;			//View of nodeDataStore
@@ -529,8 +531,10 @@ class BldgAppearance : public ObjectAppearance
 		
  		void calcAdjCell (long& row, long& col);
 
+		float										drawScale_ = 1.0f;	// last scale(), for the view cull
 		virtual void scale (float scaleFactor)
 		{
+			drawScale_ = scaleFactor;
 			bldgShape->ScaleShape(scaleFactor);
 		}
 		
@@ -924,8 +928,11 @@ class TreeAppearance : public ObjectAppearance
 		
 		virtual void setObjStatus (long oStatus);
 
+		float										drawScale_ = 1.0f;	// last scale(), for the view cull
+		float										drawnReach_ = 0.0f;	// how far from the foot registerStatic put the tree or its second copy
 		virtual void scale (float scaleFactor)
 		{
+			drawScale_ = scaleFactor;
 			treeShape->ScaleShape(scaleFactor);
 		}
 		

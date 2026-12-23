@@ -254,6 +254,9 @@ void TreeAppearance::registerStatic() {
 			for (const glm::vec3 d : {glm::vec3(r, 0, 0), glm::vec3(-r, 0, 0), glm::vec3(0, r, 0), glm::vec3(0, -r, 0)})
 				xlatPosition.y = std::min(xlatPosition.y, TerrainRuntime::sampleVisibleGroundHeight(position + d));
 	xlatPosition.z = position.y;
+	// The view cull works from the foot: the drop on a slope counts, and so does the second copy placed below.
+	const float groundDrop = TerrainRuntime::sampleVisibleGroundHeight(position) - xlatPosition.y;
+	drawnReach_ = groundDrop;
 
 	// TREE-OVERRIDE-LOD-MVP M-A (load-bearing): build the recipe AND capture the
 	// light slot per LOD FROM getTreeRenderShape(lod)'s OWN geometry. If we only
@@ -394,6 +397,8 @@ void TreeAppearance::registerStatic() {
 				    treeDecorationAllowed(extra,treeRootRadius(getTreeRenderShape(0)))) {
 					const size_t stockCount = batch.size();
 					batch.reserve(stockCount * 2);
+					drawnReach_ = std::max(groundDrop, glm::length(glm::vec3(extra.x - position.x, extra.y - position.y, z - xlatPosition.y - groundDrop)));
+					markTerrainPresentationDirty();   // a view test made with the smaller bound is stale
 					for (size_t i = 0; i < stockCount; ++i) {
 						auto copy = batch[i];
 						copy.modelMatrix[3] -= decorationOffset;

@@ -661,8 +661,11 @@ void BldgAppearanceType::init (mc2::czstring fileName)
 			rs->SetLightRGBs(hotPinkRGB, hotGreenRGB, hotYellowRGB);
 
 	drawnBox = {};
+	worldMarker = mc2WorldMarkerAppearance(name);
+	cliffWall = S_stricmp(name, "MarbleCliff") == 0;
 	const auto draws = [&](const TG_TypeMultiShape* shape, long jointIndex = -1) {
 		if (!shape) return;
+		if (cliffWall) shape->growDrawnBox(drawnBox, nullptr, nullptr, nullptr, -1, true);   // registerStatic draws every leaf on the foot
 		shape->growDrawnBox(drawnBox, nullptr, rotationalNodeId, elevationNodeId, jointIndex);
 		for (const auto& animation : bdAnimData)
 			if (animation) shape->growDrawnBox(drawnBox, animation.get(), rotationalNodeId, elevationNodeId, jointIndex);
@@ -670,13 +673,16 @@ void BldgAppearanceType::init (mc2::czstring fileName)
 	for (const auto& shape : bldgShape) draws(shape.get());
 	draws(bldgRenderShape.get());
 	for (const auto& shape : bldgRenderLods) draws(shape.get());
-	// The damage shape keeps playing the gesture, and the turret turn goes to the node index found in the intact shape.
-	long intactJoint = -1;
-	if (TG_TypeMultiShape* intact = getBldgRenderShape(0); intact && S_stricmp(rotationalNodeId, "NONE") != 0)
-		for (long n = 0; n < intact->GetNumShapes() && intactJoint < 0; ++n)
-			if (S_stricmp(intact->GetNodeId(n), rotationalNodeId) == 0) intactJoint = n;
-	draws(bldgDmgShape.get(), intactJoint);
-	draws(bldgDmgRenderShape.get(), intactJoint);
+	// The damage shape keeps playing the gesture, and the turret turn goes to the node index found in the intact shape of the LOD shown.
+	for (long lod = 0; lod < MAX_LODS; ++lod) {
+		long intactJoint = -1;
+		if (TG_TypeMultiShape* intact = getBldgRenderShape(lod); intact && S_stricmp(rotationalNodeId, "NONE") != 0)
+			for (long n = 0; n < intact->GetNumShapes() && intactJoint < 0; ++n)
+				if (S_stricmp(intact->GetNodeId(n), rotationalNodeId) == 0) intactJoint = n;
+		if (lod > 0 && intactJoint < 0) continue;
+		draws(bldgDmgShape.get(), intactJoint);
+		draws(bldgDmgRenderShape.get(), intactJoint);
+	}
 }
 
 void BldgAppearanceType::registerRenderShapes (void)

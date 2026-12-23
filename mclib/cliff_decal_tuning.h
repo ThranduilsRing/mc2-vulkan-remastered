@@ -16,6 +16,7 @@
 #include <cstdint>
 
 #include "math/glm_config.h"
+#include "angular_cull.h"
 
 namespace CliffDecalTuning {
 
@@ -40,6 +41,13 @@ struct Knobs {
 
 // Mutable knob accessor. GUI edits this.
 Knobs& knobs();
+
+// What buildCliffWallMatrix adds to the wall's own box, for the view cull: the scale, and the shift along its three perpendicular axes
+// (lift goes along the leaned up axis when the wall is pitched).
+inline mc2::DrawnPlacement drawnPlacement(const Knobs& k)
+{
+    return {k.scale, glm::length(glm::vec3(k.offset, k.lateral, k.lift))};
+}
 
 // Shared face-frame builder used by BOTH registerStatic and the live update.
 // xlatPosition: shape-world placement origin (Stuff row-vector translation row).

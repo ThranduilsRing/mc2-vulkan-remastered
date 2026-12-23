@@ -1,7 +1,11 @@
 #include "angular_cull.h"
+#include "cliff_decal_tuning.h"
 #include "drawn_box.h"
 #include "doctest.h"
 #include <random>
+
+// The live panel's registry call in cliff_decal_tuning.cpp; the wall matrix under test does not use it.
+namespace GpuStaticPropRegistry { bool staticPropSetAllLeafMatrices(int32_t, const float[16]) { return false; } }
 
 namespace {
 struct Frame {
@@ -171,6 +175,72 @@ TEST_CASE("angular_cull: a tree tipped about its foot stays inside its bound at 
     }
     // The yaw-only bound of the same box would lose the lying crown.
     CHECK(mc2::angularBoundOfBox(mn, mx, 1.0f).radius < 30.0f * 1.09f);
+}
+
+namespace {
+struct SideView {   // camera at the origin looking along +y, 90 degree lens
+    Frame f;
+    bool outside(const glm::vec3& foot, const mc2::AngularBound& b) const {
+        return mc2::angularSphereOutside(foot, b.lift, b.radius, glm::vec3{0}, f, 1.0f, 1.0f);
+    }
+    static bool sees(const glm::vec3& w) { return w.y > 0 && std::fabs(w.x) < w.y && std::fabs(w.z) < w.y; }
+};
+}
+
+TEST_CASE("angular_cull: a marker drawn at the player's cursor scale stays while a part of it is on screen") {
+    const glm::vec3 mn{-10, 0, -10}, mx{10, 20, 10};
+    const auto type = mc2::angularBoundOfBox(mn, mx, 1.0f);
+    const SideView view;
+    for (const float scale : {1.5f, 2.0f, 3.0f}) {
+        const glm::vec3 foot{100.0f + 10.0f * scale - 1.0f, 100, 0};   // its left side, 10 x scale away, is 1 unit inside the picture
+        CHECK(view.sees(foot + glm::vec3(mn.x * scale, 0, 5)));
+        CHECK_FALSE(view.outside(foot, mc2::placedBound(type, {scale})));
+    }
+    CHECK(view.outside({129, 100, 0}, type));   // the bound of the unscaled type loses the marker at 3x
+    // No scale set (0) and a smaller one keep the type's own reach.
+    CHECK(mc2::placedBound(type, {0.0f}).radius >= type.radius);
+    CHECK(mc2::placedBound(type, {0.5f}).radius >= type.radius);
+}
+
+TEST_CASE("angular_cull: a cliff wall stays while a part of it is on screen, on the frame it is drawn with") {
+    const glm::vec3 mn{-12, 0, -1}, mx{12, 16, 1};
+    const SideView view;
+    CliffDecalTuning::Knobs tuned;
+    tuned.scale = 1.5f; tuned.lateral = 20; tuned.lift = -9; tuned.yawDeg = 30; tuned.pitchDeg = 40;
+    for (const CliffDecalTuning::Knobs& k : {CliffDecalTuning::Knobs{}, tuned}) {
+        const auto placed = mc2::placedBound(mc2::angularBoundOfBox(mn, mx, 1.0f, true), CliffDecalTuning::drawnPlacement(k));
+        unsigned seen = 0, dropped = 0, lostBefore = 0;
+        for (int d = 0; d < 360; d += 15)
+            for (float x = 100; x < 180; x += 1) {
+                const glm::vec3 foot{x, 100, 0};
+                const float a = d * 0.01745329f;
+                glm::mat4 m;
+                CliffDecalTuning::buildCliffWallMatrix({-foot.x, foot.z, foot.y}, {std::cos(a), std::sin(a), 0.3f}, k, m);
+                bool corner = false;
+                for (int c = 0; c < 8; ++c) {
+                    const glm::vec3 s = mc2::math::transformPoint({c & 1 ? mx.x : mn.x, c & 2 ? mx.y : mn.y, c & 4 ? mx.z : mn.z}, m);
+                    corner |= view.sees({-s.x, s.z, s.y});
+                }
+                if (!corner) continue;
+                ++seen;
+                if (view.outside(foot, placed)) ++dropped;
+                if (view.outside(foot, mc2::angularBoundOfBox(mn, mx, 1.0f))) ++lostBefore;   // the sphere of the box on the foot
+            }
+        CHECK(seen > 100);
+        CHECK(dropped == 0);
+        CHECK(lostBefore > 0);
+    }
+}
+
+TEST_CASE("angular_cull: a tree's second copy stays in the tree's bound") {
+    // mc2_03 draws trees twice, 90 units east and 60.3 north; the copy is part of the tree's own recipe.
+    const auto type = mc2::angularBoundOfBox({-8, 0, -8}, {8, 30, 8}, 1.0f, true);
+    const SideView view;
+    const glm::vec3 foot{-170, 100, 0}, copy = foot + glm::vec3(90, 60.3f, 12);
+    CHECK(view.sees(copy));
+    CHECK(view.outside(foot, type));
+    CHECK_FALSE(view.outside(foot, mc2::placedBound(type, {1.0f, glm::length(copy - foot) + mc2::kLeafSwayReach})));
+    CHECK(mc2::kLeafSwayReach >= glm::length(glm::vec2(1.5f, 0.9f)));
 }
 
 TEST_CASE("angular_cull: an empty box keeps the old radius") {
