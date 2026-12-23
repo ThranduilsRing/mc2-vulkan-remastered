@@ -365,10 +365,34 @@ bool cellBayServes(std::string_view stem, std::string_view sheet, bool vehicle) 
     const auto& [key, rank] = *found;
     return bayPictureServes(vehicle, rank, LookupModPriority(std::string(sheet).c_str()));
 }
-// The keys both vehicle lookups (apply, blit) search for a stem, at this window size.
-std::vector<std::string> vehicleKeys(std::string_view stem) {
-    const auto strip = [](bool vehicle) { return std::filesystem::path(hudIconSource(Environment.drawableWidth, Environment.screenWidth, vehicle).sheet).stem().string(); };
-    return vehicleHudKeys(stem, strip(false), strip(true));
+// The one question storage, purchase and deployment (apply) and the mission, salvage row and force group (blit) put to Registry::front,
+// at the window's size. sheet is canonical; ownSheet names a ground vehicle's strip (empty: the mech lookup).
+Pick frontPick(std::string_view stem, std::string_view name, std::string_view dataFile, const std::string& sheet, long index,
+               const std::string& ownSheet, bool ground, bool vehicle) {
+    FrontAsk ask;
+    ask.query.stem = std::string(stem);
+    ask.query.name = std::string(name);
+    ask.query.sheet = sheet;
+    ask.query.index = index;
+    ask.query.dataRank = LookupModPriority(dataKey(dataFile).c_str());
+    ask.query.sheetRank = LookupModPriority(sheet.c_str());
+    const auto size = hudIconSource(Environment.drawableWidth, Environment.screenWidth);
+    ask.width = static_cast<int>(size.width);
+    ask.height = static_cast<int>(size.height);
+    const auto strip = [](bool vehicleStrip) { return std::filesystem::path(hudIconSource(Environment.drawableWidth, Environment.screenWidth, vehicleStrip).sheet).stem().string(); };
+    ask.mechStrip = strip(false);
+    ask.vehicleStrip = strip(true);
+    ask.ownSheet = ownSheet;
+    ask.ground = ground;
+    ask.subjectVehicle = vehicle;
+    ask.modSheetRank = LookupModPriority("data/art/mc2x_mechicons.tga");
+    if (!ownSheet.empty()) {
+        ask.ownSheetRank = LookupModPriority(ownSheet.c_str());
+        ask.stockServes = cellStockServes(stem, ownSheet);
+        ask.bayServes = cellBayServes(stem, ownSheet, true);
+    }
+    return registry.front(namedPriority, ask);
+}
 }
 }
 
@@ -382,66 +406,13 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
     const bool ground = groundVehicleRules(subject);
     const std::string ownSheet = ground && index >= 0 ? unitSheet(subject.sheet, Environment.drawableWidth, Environment.screenWidth) : std::string{};
     if (subject.vehicle && subject.sheet.empty() && index <= 0) index = -1;   // no vehicle cell: the silhouette below, never mech sheet cell 0
-    const auto vehicleArt = [&](std::string_view key) {
-        const auto found = namedPriority.find(canonical(std::string(key)));
-        if (found == namedPriority.end()) return namedHudServesVehicle(ground, kBaseRank);
-        const auto& [file, rank] = *found;
-        return namedHudServesVehicle(ground, rank);
-    };
-    Query query;
-    query.stem = canonical(std::filesystem::path(subject.file).stem().string());
-    query.name = canonical(subject.name);
-    query.sheet = sheet;
-    query.index = index;
-    query.dataRank = LookupModPriority(dataKey(subject.file).c_str());
-    query.sheetRank = LookupModPriority(sheet.c_str());
-    const auto tiered = [&](std::string_view stem, bool vehicle) {
-        const auto hud = hudIconSource(Environment.drawableWidth, Environment.screenWidth, vehicle);
-        return std::format("hud/{}/front/{}", std::filesystem::path(hud.sheet).stem().string(), stem);
-    };
-    // The front art at the size the mission's MechIcon draws (hudIconSource, not the template's rectangle), picked as blit picks it (hudFrontKey):
-    // a helicopter's authored size wins here too, and a stock mech keeps the high-detail source the bay scales.
-    const auto frontRank = [&](std::string_view key) -> int {
-        const std::string name(key);
-        const auto found = namedPriority.find(canonical(name));
-        if (found == namedPriority.end() || !registry.find(name)) return 1000001;
-        const auto& [file, rank] = *found;
-        return namedHudServesVehicle(ground, rank) ? rank : 1000001;
-    };
-    const auto frontSource = hudIconSource(Environment.drawableWidth, Environment.screenWidth);
-    query.hud = {hudFrontKey("front", query.stem, static_cast<int>(frontSource.width), static_cast<int>(frontSource.height), frontRank),
-                 tiered(query.stem, false), tiered(query.stem, true)};
-    std::erase_if(query.hud, [&](std::string_view key) { return !vehicleArt(key); });
-    query.vehicle = ground;
-    // The template's sheet numbers mechs: a vehicle takes its own cell unless a mod brings art of its own, by the salvage row's lookup.
-    auto pick = ownSheet.empty() ? registry.select(namedPriority, query)
-        : registry.vehicleArt(namedPriority, vehicleKeys(query.stem), ownSheet, index, query.stem, cellStockServes(query.stem, ownSheet),
-                              cellBayServes(query.stem, ownSheet, true), LookupModPriority(ownSheet.c_str()));
+    const std::string stem = canonical(std::filesystem::path(subject.file).stem().string());
+    // The choice is Registry::front's, the one the mission's blit asks too, and it numbers the sheet the mission draws from (the window's
+    // mech HUD sheet), not the template's: the template only gives the rectangle the picture is fitted to.
+    const std::string missionSheet = canonical(hudIconSource(Environment.drawableWidth, Environment.screenWidth).sheet);
+    auto pick = frontPick(stem, canonical(subject.name), subject.file, missionSheet, index, ownSheet, ground, subject.vehicle);
     const Icon* icon = pick.icon;
-    // A chassis is one chassis whichever source owns its CSV: an MCO Atlas uses stock's Atlas art, an MCO Crab the bt2018 Crab.
-    // Match by chassis name across sources, never by VFS rank, before any generic fallback.
-    const auto byChassis = [&](std::string_view base) -> const Icon* {
-        const std::string chassis(base);
-        for (const auto& key : {"hud/front/" + chassis, tiered(base, false), tiered(base, true), tiered("bt2018_" + chassis, false), tiered("bt2018_" + chassis, true)})
-            if (const Icon* found = vehicleArt(key) ? registry.find(key) : nullptr) return found;
-        return nullptr;
-    };
-    if (!icon && ownSheet.empty()) {
-        const std::string base = query.stem.starts_with("bt2018_") ? query.stem.substr(7) : query.stem;
-        // A mod chassis without its own art (MCO Ranger, Assault Copter...) finds the strip cooked from its model
-        // (tools/bt2018_mechs/mod_icons.py); its sheet index numbers the mod's sheet, never a stock HUD cell.
-        if ((icon = byChassis(base)) || (icon = byChassis(query.name))) pick.hud = icon;
-    }
-    // A stock chassis under a pack's replacement of the stock sheet: the stock sheet's own cell.
-    if (!icon && !modOwned(query.dataRank) && modOwned(query.sheetRank) && !subject.vehicle) {
-        icon = registry.find(legacyKey("stock/" + sheet, index)); pick.own = icon != nullptr;
-    }
-    // A mod chassis numbers the MC2X sheet its mod ships. A template that draws from another sheet (the deployment
-    // slot) cannot serve that index, so take the cell from the mod's own sheet instead of a class silhouette (Omega drew Atlas).
-    if (!icon && ownSheet.empty() && modOwned(query.dataRank)) {
-        const std::string modSheet = "data/art/mc2x_mechicons.tga";
-        if ((modSheet != sheet || subject.vehicle) && modOwned(LookupModPriority(modSheet.c_str()))) { icon = registry.find(legacyKey(modSheet, index)); pick.own = icon != nullptr; }
-    }
+    const Query query{stem, canonical(subject.name)};
     if (!icon) {
         if (const auto [position, inserted] = warned.insert("no-icon:" + query.stem); inserted && mc2_diag::tagRequested("ICON_REGISTRY"))
             mc2::fmt::print_err("[ICON_REGISTRY] no art for chassis {} index={} (class fallback)\n", query.stem, index);
@@ -466,7 +437,7 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
     if (widget.getTextureHandle() != texture) widget.setTexture(mc2::textures::retain(texture));
     widget.setFileWidth(static_cast<float>(registry.edge)); widget.setFileHeight(static_cast<float>(registry.edge));
     // aObject adds 0.1 texel; preserve its old logical-pixel bias on upscaled art.
-    const auto scale = pick.hud || pick.own ? AssetScale::Vec2{1.f, 1.f} : sourceScale[sheet];
+    const auto scale = pick.hud || pick.own ? AssetScale::Vec2{1.f, 1.f} : sourceScale[missionSheet];
     int left = 0, top = 0, right = icon->width, bottom = icon->height;
     if (pick.named) {
         // Loose icons can contain a mech in one corner of a larger black canvas.
@@ -501,35 +472,22 @@ void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, 
     init();
     const std::string key = legacyKey(canonical(sheet) + (back ? "/back" : ""), index);
     const auto stem = canonical(std::filesystem::path(chassis).stem().string());
-    // Stock ships one source per mech side (hud/front, hud/back); the draw size is picked below.
-    // A mod that still ships tiered hud/<sheet>/... files keeps working; the better VFS rank wins.
     const std::string side = back ? "back" : "front";
-    const std::string tiered = std::format("hud/{}/{}/{}", canonical(std::filesystem::path(sheet).stem().string()), side, stem);
     // A vehicle draws its strip cell unless a mod owns a named picture for it (namedHudServesVehicle).
     const bool vehicle = isVehicleStrip(sheet);
-    const auto rankOf = [vehicle](std::string k) {
-        return namedPriority.contains(k) && registry.find(k) && namedHudServesVehicle(vehicle, namedPriority.at(k)) ? namedPriority.at(k) : 1000001;
-    };
     const Icon* found = nullptr;
-    if (vehicle && !back) {
-        // A vehicle's front: one lookup with storage, purchase and deployment (apply): its named HUD art, else its sheet cell.
-        found = registry.vehicleArt(namedPriority, vehicleKeys(stem), canonical(sheet), index, stem, cellStockServes(stem, sheet),
-                                    cellBayServes(stem, sheet, true), LookupModPriority(sheet.c_str())).icon;
+    if (!back) {
+        // The front is the one choice storage, purchase and deployment (apply) make too: Registry::front.
+        const std::string canon = canonical(sheet);
+        found = frontPick(stem, stem, std::format("data/objects/{}.csv", stem), canon, index, vehicle ? canon : std::string{}, vehicle, vehicle).icon;
     } else {
-        // Authored art for exactly this draw size (hud/<side>/<stem>@WxH) beats resampling the single source.
-        const std::string frontKey = hudFrontKey(side, stem, width, height, rankOf);
-        const int singleRank = rankOf(frontKey), tieredRank = rankOf(tiered);
-        if (tieredRank < singleRank && !warned.contains("tiered-hud:" + tiered)) {
-            warned.insert("tiered-hud:" + tiered);
-            mc2::fmt::print_out("[ICON_REGISTRY] tiered mod HUD icon {} overrides the single-source icon\n", tiered);
-        }
-        found = registry.lookupHud(frontKey, tiered, singleRank, tieredRank, key, LookupModPriority(sheet.c_str()));
-        // The sheet's cell, a stock cell under a pack's sheet, an MC2X bay picture, the mc2x_mechicons cell (sheetCellPick, as storage draws).
-        if (!found && !back) {
-            const std::string pickKey = sheetCellPick(canonical(sheet), index, stem, cellStockServes(stem, sheet), cellBayServes(stem, sheet, vehicle),
-                [](std::string_view k) { return registry.find(std::string(k)) != nullptr; });
-            found = pickKey.empty() ? nullptr : registry.find(pickKey);
-        }
+        // The back view has no storage twin: stock ships one source per side (hud/back), a mod may ship a tiered hud/<sheet>/back/<stem>; the better VFS rank wins.
+        const std::string tiered = std::format("hud/{}/{}/{}", canonical(std::filesystem::path(sheet).stem().string()), side, stem);
+        const auto rankOf = [vehicle](std::string k) {
+            return namedPriority.contains(k) && registry.find(k) && namedHudServesVehicle(vehicle, namedPriority.at(k)) ? namedPriority.at(k) : 1000001;
+        };
+        const std::string backKey = hudFrontKey(side, stem, width, height, rankOf);
+        found = registry.lookupHud(backKey, tiered, rankOf(backKey), rankOf(tiered), key, LookupModPriority(sheet.c_str()));
     }
     // No art for this chassis on this side: a class silhouette (as the front lookup does), never the missing-texture checkerboard.
     // A ground vehicle takes strip cell 0 (a tank), as storage does; the install's named "infantry" picture is a helicopter.

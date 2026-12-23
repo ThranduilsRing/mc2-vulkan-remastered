@@ -238,6 +238,17 @@ struct Query {
     bool vehicle = false;          // a named picture serves it only when a mod owns it (namedHudServesVehicle)
 };
 struct Pick { const Icon* icon = nullptr; const Icon* hud = nullptr; bool own = false; bool named = false; };
+// Everything either caller knows about one unit's front art: Registry::front is the only choice made from it.
+struct FrontAsk {
+    Query query;                          // stem, name, sheet (canonical), index, dataRank, sheetRank
+    int width = 0, height = 0;            // the size it draws at (hudIconSource at this window)
+    std::string mechStrip, vehicleStrip;  // the stems of the two HUD strips at this window (mcui_high7, mcui_high8)
+    std::string ownSheet;                 // a ground vehicle's strip (canonical); empty: the mech lookup
+    int ownSheetRank = 0, modSheetRank = 1000001;   // that strip's VFS rank; data/art/mc2x_mechicons.tga's
+    bool ground = false;                  // a ground vehicle: named HUD art serves only a mod's own (groundVehicleRules)
+    bool subjectVehicle = false;          // any vehicle, helicopters too
+    bool stockServes = false, bayServes = false;    // ownSheet path: sheetCellPick's source checks
+};
 
 // Source keys survive packing. Only this load-time cache owns atlas coordinates.
 class Registry {
@@ -348,6 +359,59 @@ public:
         const std::string key = sheetCellPick(sheet, index, stem, stockServes, bayServes, [&](std::string_view k) { return find(std::string(k)) != nullptr; });
         const Icon* own = key.empty() ? nullptr : find(key);
         return own ? Pick{own, own, false, false} : Pick{};
+    }
+
+    // THE choice of a unit's front art, the only one: the mission's blit (salvage row, force group, deployment) and storage, purchase and
+    // deployment's apply both ask this and add nothing of their own (no second filter, no second fallback). Without drawing: the Icon is
+    // one sheet cell, one named picture or one sized picture; pick.hud/own/named say how the caller colours and crops it. null: no art
+    // (the caller draws its class silhouette).
+    Pick front(const std::map<std::string, int>& priority, const FrontAsk& ask) const {
+        Query query = ask.query;
+        const bool ground = ask.ground;
+        const auto rankOf = [&](std::string_view key) -> std::optional<int> {
+            const auto found = priority.find(canonical(std::string(key)));
+            if (found == priority.end()) return std::nullopt;
+            return found->second;
+        };
+        // A key serves when no rank names it, or (a ground vehicle) when a mod owns it.
+        const auto serves = [&](std::string_view key) {
+            const auto r = rankOf(key);
+            return namedHudServesVehicle(ground, r ? *r : kBaseRank);
+        };
+        const auto tiered = [&](std::string_view stem, bool vehicle) { return std::format("hud/{}/front/{}", vehicle ? ask.vehicleStrip : ask.mechStrip, stem); };
+        // The front art at the size the mission's MechIcon draws: a helicopter's authored size wins, a stock mech keeps the single source.
+        const auto frontRank = [&](const std::string& key) -> int {
+            const auto r = rankOf(key);
+            return r && find(key) && namedHudServesVehicle(ground, *r) ? *r : 1000001;
+        };
+        query.hud = {hudFrontKey("front", query.stem, ask.width, ask.height, frontRank), tiered(query.stem, false), tiered(query.stem, true)};
+        std::erase_if(query.hud, [&](const std::string& key) { return !serves(key); });
+        query.vehicle = ground;
+        Pick pick = ask.ownSheet.empty() ? select(priority, query)
+            : vehicleArt(priority, vehicleHudKeys(query.stem, ask.mechStrip, ask.vehicleStrip), ask.ownSheet, query.index, query.stem, ask.stockServes, ask.bayServes, ask.ownSheetRank);
+        // A chassis is one chassis whichever source owns its CSV: an MCO Atlas uses stock's Atlas art, an MCO Crab the bt2018 Crab.
+        // Match by chassis name across sources, never by VFS rank, before any generic fallback. A mod chassis without art of its own
+        // (MCO Ranger, Assault Copter...) finds the strip cooked from its model (tools/bt2018_mechs/mod_icons.py).
+        const auto byChassis = [&](std::string_view base) -> const Icon* {
+            const std::string chassis(base);
+            for (const auto& key : {hudFrontKey("front", chassis, ask.width, ask.height, frontRank), tiered(base, false), tiered(base, true), tiered("bt2018_" + chassis, false), tiered("bt2018_" + chassis, true)})
+                if (const Icon* found = serves(key) ? find(key) : nullptr) return found;
+            return nullptr;
+        };
+        if (!pick.icon && ask.ownSheet.empty()) {
+            const std::string base = query.stem.starts_with("bt2018_") ? query.stem.substr(7) : query.stem;
+            if (const Icon* icon = byChassis(base) ? byChassis(base) : byChassis(query.name)) pick.icon = pick.hud = icon;
+        }
+        // A stock chassis under a pack's replacement of the stock sheet: the stock sheet's own cell.
+        if (!pick.icon && !modOwned(query.dataRank) && modOwned(query.sheetRank) && !ask.subjectVehicle) {
+            pick.icon = find(legacyKey("stock/" + query.sheet, query.index)); pick.own = pick.icon != nullptr;
+        }
+        // A mod chassis numbers the MC2X sheet its mod ships; a template that draws from another sheet cannot serve that index.
+        if (!pick.icon && ask.ownSheet.empty() && modOwned(query.dataRank)) {
+            const std::string modSheet = "data/art/mc2x_mechicons.tga";
+            if ((modSheet != query.sheet || ask.subjectVehicle) && modOwned(ask.modSheetRank)) { pick.icon = find(legacyKey(modSheet, query.index)); pick.own = pick.icon != nullptr; }
+        }
+        return pick;
     }
 
     // Lower VFS rank wins: a mod atlas must beat a base game's split icon.

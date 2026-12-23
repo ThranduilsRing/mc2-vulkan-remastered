@@ -365,6 +365,7 @@ void LogisticsData::reloadForModLayers()
 	vehiclePilot.reset();
 	vehiclePilotTried = false;
 	missionInfo.reset();
+	campaignSoldKey.clear(); campaignSoldStems.clear();	// the new layers sell what their own purchase files say
 	m_phaseAComplete = m_phaseBComplete = false;
 	initFast();
 	MC2_LOG(Io, Info, "logistics: catalog reloaded for the mounted mod layers");
@@ -477,6 +478,7 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 
 	if (!missionInfo)
 		missionInfo = std::make_unique_for_overwrite<LogisticsMissionInfo>();
+	campaignSoldKey.clear(); campaignSoldStems.clear();   // the campaign the file names sells its own chassis
 	if (const auto restored = missionInfo->load(file); !restored)
 	{
 		savedChassisWanted = std::move(previousWanted);

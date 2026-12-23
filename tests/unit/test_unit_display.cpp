@@ -618,20 +618,133 @@ TEST_CASE("a helicopter's front art is one pick for the mission's blit and for s
     CHECK(hudFrontKey("front", "scoutcopter", 32, 38, rankOf(modSingle)) == "hud/front/scoutcopter");
     const std::map<std::string, int> modSized{{"hud/front/scoutcopter", 10}, {"hud/front/scoutcopter@32x38", 10}};
     CHECK(hudFrontKey("front", "scoutcopter", 32, 38, rankOf(modSized)) == "hud/front/scoutcopter@32x38");
-    // Both production routes go through it: the mission's blit and storage's apply.
-    std::ifstream in(std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "code" / "icon_registry.cpp", std::ios::binary);
-    REQUIRE(in.good());
-    const std::string src((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    size_t uses = 0;
-    for (size_t at = src.find("hudFrontKey("); at != std::string::npos; at = src.find("hudFrontKey(", at + 1)) ++uses;
-    CHECK(uses == 2);
-    // storage draws at the size MechIcon gives blit (hudIconSource), not the template's 25x30 rectangle: 25x30 at 640, 32x38 at 800, 40x48 from 1024
-    CHECK(src.find("hudFrontKey(\"front\", query.stem, static_cast<int>(frontSource.width), static_cast<int>(frontSource.height)") != std::string::npos);
-    CHECK(src.find("source.width()), static_cast<int>(source.height()), frontRank") == std::string::npos);
+    // The pick is Registry::front's, at the size MechIcon gives blit (hudIconSource), not the template's 25x30 rectangle: 25x30 at 640, 32x38 at 800, 40x48 from 1024
+    const auto read = [](const char* name) {
+        std::ifstream in(std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "code" / name, std::ios::binary);
+        REQUIRE(in.good());
+        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    };
+    const std::string header = read("icon_registry.h");
+    CHECK(header.find("hudFrontKey(\"front\", query.stem, ask.width, ask.height, frontRank)") != std::string::npos);
     for (const int width : {640, 800, 1024, 1920}) {
         const auto size = hudIconSource(width, width);
         INFO("width " << width);
         CHECK(size.width == (width == 640 ? 25 : width == 800 ? 32 : 40));
         CHECK(size.height == (width == 640 ? 30 : width == 800 ? 38 : 48));
     }
+}
+
+TEST_CASE("unit icons: storage, purchase, salvage and the mission give one sheet and cell for every helicopter and vehicle, in stock, MC2X-TCE and MCO data at 800x600 and 1920x1080") {
+    using namespace unit_icons;
+    constexpr int kStock = 1000000, kMod = 0;
+    struct World { const char* name; int dataRank; };
+    constexpr World worlds[] = {{"stock", kStock}, {"MC2X-TCE", kMod}, {"MCO", kMod}};
+    struct Unit { const char* stem; const char* authored; long index; };
+    constexpr Unit helicopters[] = {{"scoutcopter", "Scout Copter", 1}, {"lightcopter", "Light Copter", 2}, {"mediumcopter", "Medium Copter", 3}, {"heavycopter", "Heavy Copter", 4}};
+    constexpr Unit vehicles[] = {{"lrmcarrier", "LRM Carrier", 6}, {"apc1", "APC", 1}, {"jeep", "Jeep", 5}, {"hunter", "Hunter", 4}, {"scout", "Scout", 3}, {"truck", "Truck", 5}};
+    constexpr const char* modSheet = "data/art/mc2x_mechicons.tga";
+    for (const int width : {800, 1920}) {
+        const auto size = hudIconSource(width, width);
+        const std::string mechSheet = canonical(size.sheet), strip = canonical(hudIconSource(width, width, true).sheet);
+        const std::string mechStem = std::filesystem::path(size.sheet).stem().string(), vehicleStem = std::filesystem::path(hudIconSource(width, width, true).sheet).stem().string();
+        for (const auto& world : worlds) {
+            Art art;
+            art.cell(mechSheet, 7);
+            art.cell(strip, 7);
+            art.cell(modSheet, 7);
+            const bool mod = world.dataRank == kMod;
+            // What each caller asks Registry::front, as icon_registry.cpp builds it: storage (apply) with the chassis' authored name, the
+            // mission (blit) with the appearance stem; both number the mission's sheet, a vehicle its strip.
+            const auto ask = [&](const Unit& unit, bool storage, bool ground) {
+                FrontAsk a;
+                a.query.stem = unit.stem;
+                a.query.name = canonical(storage ? unit.authored : unit.stem);
+                a.query.sheet = mechSheet;
+                a.query.index = unit.index;
+                a.query.dataRank = world.dataRank;
+                a.query.sheetRank = kStock;
+                a.width = size.width; a.height = size.height;
+                a.mechStrip = mechStem; a.vehicleStrip = vehicleStem;
+                a.ground = ground; a.subjectVehicle = true;
+                a.modSheetRank = mod ? kMod : kStock;
+                if (ground) {
+                    a.ownSheet = strip;
+                    a.ownSheetRank = kStock;
+                    const std::string bay = std::string("mech/") + unit.stem;
+                    a.bayServes = art.priority.contains(bay) && bayPictureServes(true, art.priority.at(bay), kStock);
+                }
+                return a;
+            };
+            for (const auto& unit : helicopters) {
+                CAPTURE(world.name); CAPTURE(width); CAPTURE(unit.stem);
+                const std::string stem = unit.stem;
+                // The install ships every helicopter's picture loose (base rank), the scout's also at the 800 size; MCO cooks a strip per chassis.
+                art.icon("hud/front/" + stem, kStock);
+                if (stem == "scoutcopter") art.icon(std::format("hud/front/{}@{}x{}", stem, size.width, size.height), kStock);
+                const Icon* cooked = std::string(world.name) == "MCO" ? art.icon("hud/" + mechStem + "/front/" + stem, kMod) : nullptr;
+                const Pick storage = art.registry.front(art.priority, ask(unit, true, false)), mission = art.registry.front(art.priority, ask(unit, false, false));
+                REQUIRE(storage.icon != nullptr);
+                CHECK(storage.icon == mission.icon);
+                CHECK(storage.hud == mission.hud);
+                CHECK(storage.own == mission.own);
+                CHECK(storage.named == mission.named);
+                const std::string want = stem == "scoutcopter" && width == 800 ? stem + "@32x38" : stem;
+                if (cooked) CHECK(storage.icon == cooked);
+                else CHECK(storage.icon == art.registry.find("hud/front/" + want));
+            }
+            for (const auto& unit : vehicles) {
+                CAPTURE(world.name); CAPTURE(width); CAPTURE(unit.stem);
+                if (mod) art.icon(std::string("mech/") + unit.stem, kMod);
+                const Pick storage = art.registry.front(art.priority, ask(unit, true, true)), mission = art.registry.front(art.priority, ask(unit, false, true));
+                REQUIRE(storage.icon != nullptr);
+                CHECK(storage.icon == mission.icon);
+                CHECK(storage.hud == mission.hud);
+                CHECK(storage.own == mission.own);
+                CHECK(storage.icon == art.registry.find(legacyKey(strip, unit.index)));   // inside the strip its own cell comes first
+            }
+        }
+    }
+}
+
+TEST_CASE("unit icons: apply and blit decide nothing of their own (one Registry::front, one frontPick)") {
+    const auto read = [](const char* name) {
+        std::ifstream in(std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "code" / name, std::ios::binary);
+        REQUIRE(in.good());
+        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    };
+    const std::string src = read("icon_registry.cpp");
+    const auto count = [&](const std::string& what) { size_t n = 0; for (size_t at = src.find(what); at != std::string::npos; at = src.find(what, at + 1)) ++n; return n; };
+    CHECK(count("registry.front(") == 1);
+    CHECK(count("frontPick(") == 3);              // the definition, apply, blit
+    CHECK(count("registry.select(") == 0);        // only Registry::front selects
+    CHECK(count("sheetCellPick(") == 0);
+    CHECK(count("byChassis") == 0);
+    CHECK(count("lookupHud(") == 1);              // the back view only: storage draws none
+    // storage numbers the sheet the mission draws, not the template's rectangle sheet
+    CHECK(src.find("frontPick(stem, canonical(subject.name), subject.file, missionSheet,") != std::string::npos);
+    const size_t blitAt = src.find("void blit(");
+    REQUIRE(blitAt != std::string::npos);
+    CHECK(src.find("frontPick(stem, stem,", blitAt) != std::string::npos);
+}
+
+TEST_CASE("unit icons: what a campaign sells is forgotten when the mod layers (and so missionInfo) are loaded anew") {
+    const auto read = [](const char* name) {
+        std::ifstream in(std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "code" / name, std::ios::binary);
+        REQUIRE(in.good());
+        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    };
+    const std::string save = read("logisticsdata_save.cpp"), init = read("logisticsdata_init.cpp"), inventory = read("logisticsdata_inventory.cpp");
+    const std::string clear = "campaignSoldKey.clear(); campaignSoldStems.clear();";
+    const size_t reload = save.find("void LogisticsData::reloadForModLayers()");
+    REQUIRE(reload != std::string::npos);
+    const size_t end = save.find("\n}\n", reload);
+    const size_t at = save.find(clear, reload);
+    CHECK((at != std::string::npos && at < end));
+    size_t rebuilds = 0;
+    for (size_t from = init.find("missionInfo = std::make_unique_for_overwrite"); from != std::string::npos; from = init.find("missionInfo = std::make_unique_for_overwrite", from + 1), ++rebuilds) {
+        const size_t line = init.find('\n', from);
+        CHECK(init.find(clear, from) < line + clear.size() + 8);   // the line right after each rebuild
+    }
+    CHECK(rebuilds == 2);
+    CHECK(inventory.find("reinterpret_cast<std::uintptr_t>") == std::string::npos);      // never a pointer as the key: a freed one is reused
 }
