@@ -1,0 +1,39 @@
+{
+  "defines": [],
+  "descriptors": [
+    {
+      "array": [
+        10
+      ],
+      "binding": 0,
+      "class": "images",
+      "name": "uLevel",
+      "set": 0,
+      "type": "image2DArray"
+    }
+  ],
+  "outputs": [],
+  "shader": "shaders/vulkan/water_wave_field.comp",
+  "ssbos": [],
+  "stage": "comp",
+  "ubos": [
+    {
+      "binding": 1,
+      "block_size": 368,
+      "members": [
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "v",
+          "offset": 0,
+          "row_major": false,
+          "type": "_106"
+        }
+      ],
+      "name": "Params_std140",
+      "set": 0
+    }
+  ],
+  "variant": "default"
+}

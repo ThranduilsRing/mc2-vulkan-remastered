@@ -92,6 +92,7 @@
     "water_geom_rt": {"stages": ["shaders/vulkan/water_geom_rt.frag", "shaders/vulkan/water_geom.vert"], "includes": []},
     "water_reflect_bake_mips": {"stages": ["shaders/vulkan/water_reflect_bake_mips.comp"], "includes": []},
     "water_shore_surface": {"stages": ["shaders/vulkan/water_shore_surface.comp"], "includes": []},
+    "water_wave_field": {"stages": ["shaders/vulkan/water_wave_field.comp"], "includes": []},
     "water_wave_packets": {"stages": ["shaders/vulkan/water_wave_packets.comp"], "includes": []}
   }
 }

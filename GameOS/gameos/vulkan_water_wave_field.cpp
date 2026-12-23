@@ -1,0 +1,136 @@
+// VK water island: the wind waves of shore variety 5 (shaders/vulkan/water_wave_field.comp.slang). Three tiles of 512 x 512 slopes with all their mip
+// levels are added up once per drawn frame, inside the water's own command buffer; the water shader reads them at binding 20.
+#include "vulkan_water_island_internal.h"
+#include "vk_barrier_batch_vk.h"
+#include "vk_gpu_profile.h"
+#include "vk_one_shot.h"
+
+namespace vk_water_detail {
+namespace {
+struct WaveField : mc2vk::IslandState {
+    static constexpr uint32_t kSize = 512, kLevels = 10, kLayers = 3, kGroups = 5464;   // 8 x 8 groups over all levels (sizes: water_wave_tile.slang)
+    bool bound[mc2vk::kMaxFramesInFlight]{};
+    VkBuffer ring[mc2vk::kMaxFramesInFlight]{};
+    VkDescriptorSet sets[mc2vk::kMaxFramesInFlight]{};
+    mc2vk::OwnedImage image;
+    mc2vk::OwnedImageView all, level[kLevels];
+    mc2vk::OwnedSampler sampler;
+    mc2vk::OwnedDescriptorSetLayout dsl;
+    mc2vk::OwnedDescriptorPool pool;
+    mc2vk::OwnedPipelineLayout layout;
+    mc2vk::OwnedPipeline pipe;   // empty = the pass is missing: the water keeps the sliding ripple map
+};
+constexpr VkImageSubresourceRange kWaveRange{VK_IMAGE_ASPECT_COLOR_BIT, 0, WaveField::kLevels, 0, WaveField::kLayers};
+
+bool createImage(WaterIsland* s, WaveField& b) {
+    VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ci.imageType = VK_IMAGE_TYPE_2D; ci.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+    ci.extent = {WaveField::kSize, WaveField::kSize, 1}; ci.mipLevels = WaveField::kLevels; ci.arrayLayers = WaveField::kLayers;
+    ci.samples = VK_SAMPLE_COUNT_1_BIT; ci.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    VmaAllocationCreateInfo ai{}; ai.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    if (!b.image.create(s->allocator, s->device, ci, ai, "water.waveField")) return false;
+    VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    vi.image = b.image.get(); vi.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY; vi.format = ci.format; vi.subresourceRange = kWaveRange;
+    if (!mc2vk::create(b.all, s->device, [&](auto* h) { return vkCreateImageView(s->device, &vi, nullptr, h); })) return false;
+    vi.subresourceRange.levelCount = 1;
+    for (uint32_t i = 0; i < WaveField::kLevels; ++i) {
+        vi.subresourceRange.baseMipLevel = i;
+        if (!mc2vk::create(b.level[i], s->device, [&](auto* h) { return vkCreateImageView(s->device, &vi, nullptr, h); })) return false;
+    }
+    VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    si.magFilter = si.minFilter = VK_FILTER_LINEAR; si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    si.anisotropyEnable = VK_TRUE; si.maxAnisotropy = 4.0f;   // 12 degrees above the water a pixel is five times as long as wide
+    si.maxLod = VK_LOD_CLAMP_NONE;
+    if (!mc2vk::create(b.sampler, s->device, [&](auto* h) { return vkCreateSampler(s->device, &si, nullptr, h); })) return false;
+    // The water's descriptor must be readable from the first frame, also where the pass never runs (Low, older looks).
+    auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
+    return mc2vk::submitOneShot(ctx, [&](VkCommandBuffer cb) {
+        mc2vk::sync::cmdImageBarrier(ctx, cb, b.image.get(), kWaveRange, VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_NONE, 0,
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    }, "water wave field");
+}
+
+bool createPass(WaterIsland* s, WaveField& b) {
+    const VkDescriptorSetLayoutBinding bindings[] = {
+        {0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, WaveField::kLevels, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+        {1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr}};
+    VkDescriptorSetLayoutCreateInfo di{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    di.bindingCount = 2; di.pBindings = bindings;
+    if (!mc2vk::create(b.dsl, s->device, [&](auto* h) { return vkCreateDescriptorSetLayout(s->device, &di, nullptr, h); })) return false;
+    constexpr uint32_t frames = mc2vk::kMaxFramesInFlight;
+    const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, frames * WaveField::kLevels}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, frames}};
+    VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    pi.maxSets = frames; pi.poolSizeCount = 2; pi.pPoolSizes = sizes;
+    if (!mc2vk::create(b.pool, s->device, [&](auto* h) { return vkCreateDescriptorPool(s->device, &pi, nullptr, h); })) return false;
+    VkDescriptorSetLayout raw[frames]; for (auto& l : raw) l = b.dsl.get();
+    VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    alloc.descriptorPool = b.pool.get(); alloc.descriptorSetCount = frames; alloc.pSetLayouts = raw;
+    if (MC2_VK_ALLOC_SETS(s->device, &alloc, b.sets) != VK_SUCCESS) return false;
+    VkDescriptorImageInfo levels[WaveField::kLevels];
+    for (uint32_t i = 0; i < WaveField::kLevels; ++i) levels[i] = {VK_NULL_HANDLE, b.level[i].get(), VK_IMAGE_LAYOUT_GENERAL};
+    for (const VkDescriptorSet set : b.sets) {
+        VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        write.dstSet = set; write.dstBinding = 0; write.descriptorCount = WaveField::kLevels;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE; write.pImageInfo = levels;
+        vkUpdateDescriptorSets(s->device, 1, &write, 0, nullptr);
+    }
+    VkPipelineLayoutCreateInfo li{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    li.setLayoutCount = 1; li.pSetLayouts = raw;
+    if (!mc2vk::create(b.layout, s->device, [&](auto* h) { return vkCreatePipelineLayout(s->device, &li, nullptr, h); })) return false;
+    mc2vk::OwnedShaderModule shader(s->device, load_spv(s->device, spv_dir() + "water_wave_field.comp.spv"));
+    if (!shader) return false;
+    VkComputePipelineCreateInfo pc{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+    pc.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, shader.get(), "main", nullptr};
+    pc.layout = b.layout.get();
+    return mc2vk::create(b.pipe, s->device, [&](auto* h) { return mc2vk::infra::compute(s->device, VK_NULL_HANDLE, 1, &pc, nullptr, h); });
+}
+}  // namespace
+
+bool ensure_wave_field(WaterIsland* s) {
+    if (s->waveField) return true;
+    auto b = std::make_unique<WaveField>();
+    if (!createImage(s, *b)) return false;
+    if (!createPass(s, *b)) vlog("WAVE_FIELD missing: the water keeps the sliding ripple map.");
+    s->waveField = std::move(b);
+    return true;
+}
+
+bool prepare_wave_field(WaterIsland* s, uint32_t par, VkBuffer ringBuffer, WaterFsParams* params) {
+    if (!ensure_wave_field(s)) return false;
+    auto& b = *static_cast<WaveField*>(s->waveField.get());
+    if (!b.bound[par]) {
+        const VkDescriptorImageInfo image{b.sampler.get(), b.all.get(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        write.dstSet = s->set[par]; write.dstBinding = 20; write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; write.pImageInfo = &image;
+        vkUpdateDescriptorSets(s->device, 1, &write, 0, nullptr);
+        b.bound[par] = true;
+    }
+    if (b.pipe && b.ring[par] != ringBuffer) {
+        mc2vk::writeDynamicBinding(s->device, b.sets[par], 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, ringBuffer, sizeof(WaterFsParams));
+        b.ring[par] = ringBuffer;
+    }
+    // foam.w = the shore variety; debug.y = 1 on Low, which draws no waves. fog_color.w tells the shader that this frame's waves are there.
+    s->waveFieldOn = b.pipe && params->foam[3] >= 4.5f && params->debug[1] < 0.5f;
+    params->fog_color[3] = s->waveFieldOn ? 1.0f : 0.0f;
+    return true;
+}
+
+void record_wave_field(WaterIsland* s, VkCommandBuffer cb, uint32_t par, uint32_t frameOffset) {
+    if (!s->waveFieldOn) return;
+    MC2_VK_GPU_SCOPE(waveScope, cb, "VKIsl.Water.WaveField");
+    auto& b = *static_cast<WaveField*>(s->waveField.get());
+    auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
+    // Nothing of the last frame is kept, but its water pass must have read it first.
+    mc2vk::sync::cmdImageBarrier(ctx, cb, b.image.get(), kWaveRange, VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0,
+        VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, b.pipe.get());
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, b.layout.get(), 0, 1, &b.sets[par], 1, &frameOffset);
+    vkCmdDispatch(cb, WaveField::kGroups, WaveField::kLayers, 1);
+    mc2vk::sync::cmdImageBarrier(ctx, cb, b.image.get(), kWaveRange, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+        VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+}
+}  // namespace vk_water_detail
