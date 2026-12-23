@@ -4,8 +4,11 @@ import os
 import sys
 import time
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import build_ledger as bl  # noqa: E402
+from configure_ninja import NINJA  # noqa: E402
 
 CACHE = "CMAKE_CXX_COMPILER:FILEPATH=C:/VS/VC/Tools/MSVC/{v}/bin/Hostx64/x64/cl.exe\nCMAKE_CXX_FLAGS:STRING={f}\nCMAKE_BUILD_TYPE:STRING=RelWithDebInfo\n"
 EXPLAIN_ERR = "\n".join(
@@ -33,6 +36,25 @@ def test_parse_explain_names_the_fanout_header():
     ex = bl.parse_explain("[1/40] x\n[40/40] y", spread)
     why = bl.detect_reason(bl.snapshot(os.path.dirname(__file__)), None, "incremental", 40, ex, None)
     assert "40 edges from 10 changed inputs (most: src/f0.cpp x4)" in why
+
+
+@pytest.mark.skipif(not os.path.isfile(NINJA), reason="needs ninja")
+def test_explain_names_the_header_though_the_manifest_is_always_due(tmp_path, monkeypatch):
+    """12-22: cmake's CONFIGURE_DEPENDS makes build.ninja due at every build; `ninja -n` stopped there and a header fan-out read as a cache fault."""
+    monkeypatch.setenv("MC2_BUILD_EDGES", "1")   # conftest.py turns the probe off
+    t = tmp_path / "tree"
+    t.mkdir()
+    (t / "build.ninja").write_text("rule r\n  command = never-run\nrule regen\n  command = never-run\n  generator = 1\n"
+                                   "build build.ninja: regen always\nbuild always: phony\n"
+                                   + "".join(f"build o{i}.obj: r x{i}.cpp | hub.h\n" for i in range(30)))
+    for name in [f"x{i}.cpp" for i in range(30)] + [f"o{i}.obj" for i in range(30)]:
+        (t / name).write_text("")
+    (t / "hub.h").write_text("")
+    os.utime(t / "hub.h", (time.time() + 60,) * 2)
+    ex = bl.explain(t, [f"o{i}.obj" for i in range(30)])
+    assert ex["top"] == ("hub.h", 30) and ex["edges"] == 30
+    assert "header fan-out: 30 edges because hub.h changed" in bl.detect_reason(bl.snapshot(t), None, "incremental", 30, ex, 4.0)
+    assert not (t / bl.EXPLAIN_MANIFEST).exists()
 
 
 def test_header_fanout_reason_and_edges_from_the_log(tmp_path, monkeypatch):
