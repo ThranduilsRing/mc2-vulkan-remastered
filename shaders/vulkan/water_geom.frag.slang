@@ -716,7 +716,7 @@ float4 waterAtollField(float2 wp) {
 // Colour depth of value 5: the true depth at the edge (the sand shows through), the soft depth past knee height.
 float waterColourDepth(float2 wp, float depth) {
     if (depth <= 3.0 || depth >= 70.0) return depth;   // past 70 wu nothing of the bed is left
-    return lerp(depth, max(waterSoftDepth(wp), 3.0), smoothstep(3.0, 26.0, depth) * (1.0 - smoothstep(48.0, 70.0, depth)));
+    return ws_colour_depth(waterSoftDepth(wp), depth);
 }
 static const float3 kClearWaterK = float3(0.082, 0.052, 0.051);   // value 5: the bed is gone within a few metres; one dark, greyed teal past it
 static const float3 kSeaDeep = float3(0.040, 0.112, 0.122), kSeaShelf = float3(0.078, 0.150, 0.144);
@@ -1081,7 +1081,7 @@ void main([[vk::location(0)]] float4 Color,
                  * (1.0 - exp(-kClearWaterK * cd * (1.0 + 1.0 / max(vdir.z, 0.25))))
                  * (1.0 - 0.4 * coastNight);
         if (atoll) {
-            float2 shallow = atShallow(WorldPos.xy, place, enclosed, waterSoftDepth(WorldPos.xy));
+            float2 shallow = atShallow(WorldPos.xy, place, enclosed, ws_shelf_depth(waterSoftDepth(WorldPos.xy), tintThick));
             waterCol = lerp(kSeaDeep, lerp(AT_SHALLOW, AT_PALE, shallow.y), shallow.x)
                      * (1.0 - exp(-AT_K * cd * (1.0 + 1.0 / max(vdir.z, 0.25))));
             waterCol *= 1.0 - 0.4 * coastNight;
