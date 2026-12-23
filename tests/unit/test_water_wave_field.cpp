@@ -89,10 +89,9 @@ TEST_CASE("WaterWaves/speed: every wave runs at the speed of deep water for its 
 
 TEST_CASE("WaterWaves/strength: each size of wave has the slope it was asked for, about the same along both axes") {
     using namespace wavetile;
-    // Both axes together, per octave from 0.375 wu up, measured on the two ripples the tiles replaced (every map, atoll sea). Under 0.375 wu the
-    // first had 0.00133 more, and that is in the width of the glint now.
+    // Both axes together, per octave from 0.375 wu up, measured on the two ripples the tiles replaced (every map, atoll sea). Left out on purpose:
+    // the first had 0.00133 more under 0.375 wu, 11 % of its sum.
     const double before[2][8] = {{0.00270, 0.00386, 0.00225, 0.00128, 0.00055, 0.00013, 0.00002, 0.0}, {0.00003, 0.00064, 0.00256, 0.00326, 0.00250, 0.00184, 0.00110, 0.00012}};
-    CHECK(2.0 * WT_FINE == doctest::Approx(0.00133).epsilon(0.01));
     for (int row = 0; row < 2; ++row) {
         std::array<double, 8> got{};
         double x = 0, y = 0;

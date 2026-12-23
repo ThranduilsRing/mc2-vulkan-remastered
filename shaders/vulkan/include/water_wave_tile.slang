@@ -19,9 +19,7 @@ static const float4 WT_TILE[3] = { float4(59.0, 0.5, 1.5849625, 0.3), float4(181
 // value is what that octave had, divided by 0.585.
 static const float WT_VAR[16] = { 0.00462, 0.00386, 0.00225, 0.00128, 0.00055, 0.00013, 0.00002, 0.0,
                                   0.00005, 0.00064, 0.00255, 0.00329, 0.00250, 0.00187, 0.00112, 0.00012 };
-// Row 0 had waves under 0.375 wu (8 cm) too, finer than a pixel in all but the closest views and than any tile here holds: their variance per axis
-// goes into the width of the glint, like that of every wave a pixel cannot show.
-static const float WT_FINE = 0.000665;
+// Left out: the ripple map of row 0 also had waves under 0.375 wu (8 cm), 0.00133 or 11 % of its variance. Only the closest zoom could show them.
 
 struct TileWave {
     float2 turns;     // whole waves across the tile, along its two axes
