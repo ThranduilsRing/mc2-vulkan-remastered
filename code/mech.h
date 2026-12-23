@@ -445,10 +445,13 @@ class BattleMech : public Mover {
 		long initFromChassis(DWORD variantNum, std::string_view chassis);
 		// An object type the pak never filled (Turkina, object 1203 past the end of Object2.pak) has no torso rows or structure: read them from the chassis file.
 		void readStandInTypeRows(CSVFilePtr chassisFile);
-		// That type has no name either, so the mech keeps the stem of its chassis file here (empty for every other mech). Saved in the record's appearanceTypeID.
+		// The stem of the chassis file the mech was built from, when its type has no name (a stand-in) or the name of another chassis (the player's
+		// choice in logistics on a number the map's table uses for something else). Empty for every other mech. Saved in the record's appearanceTypeID.
 		std::string chassisStem;
-		// The chassis file a saved mech of a type without a name was built from; "" when the record names none that is installed.
-		static std::string savedChassisStem(const MechData& data);
+		bool namesOtherChassis(std::string_view chassis);
+		// The chassis file a saved mech was built from, where the type (typeName, null for a stand-in) does not say it; "" = use the type's own, or
+		// for a stand-in: none that is installed.
+		static std::string savedChassisStem(const MechData& data, const char* typeName);
 		void resolveVehicleContacts (glm::vec3& newPosition, glm::vec3& vel, bool piloted);   // crush or stop at a ground vehicle on this step (mech_update.cpp)
 
 		virtual long init (FilePtr mechFile);
