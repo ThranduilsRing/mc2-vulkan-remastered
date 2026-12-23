@@ -42,6 +42,7 @@ ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import console_child  # noqa: E402
 from repo_intel import lane_model  # noqa: E402
+from smoke_lib import crash_delta  # noqa: E402
 
 PREFIX = "[SIMID v1] simframe="
 _STRICT = re.compile(r" strict=\w+")
@@ -285,6 +286,7 @@ def visible_chain(lines, frames: int | None = None) -> str:
 
 _MOVER = re.compile(r"\[SIMID v1 mover\] simframe=(\d+) id=(\d+) .*?pos=(\S+) rot=(\S+) hp=\S+ gesture=(\S+) anim=(\S+) .*?pstep=(\S+)")
 _FRAME = re.compile(re.escape(PREFIX) + r"(\d+) .*?\bn=(\d+)")
+_ENDED = re.compile(r"^\[SMOKE v1\] event=(?:summary result=pass|tick_budget)\b", re.M)   # GameOS/gameos/gos_smoke.cpp: the run ended on its own
 
 
 class MoverLog(NamedTuple):
@@ -296,14 +298,18 @@ class MoverLog(NamedTuple):
     gaps: list     # frames before the last one whose distinct movers differ from the n= of their [SIMID v1] line
     faults: list   # (simframe, what): the game writes each sim tick once, so a frame that comes twice or is missing, a mover twice in
                    # one frame or a mover line outside its frame means a record would be overwritten or not compared
+    crash: str     # the crash the log announces (smoke_lib.crash_delta.log_crash), '' for none
+    ended: bool    # the log shows its run ended on its own: the smoke summary passed, or the tick budget or an autowin exit was reached
 
 
 def load_movers(path: str) -> MoverLog:
-    movers, broken, due, got, faults, segment = {}, 0, {}, {}, [], 0
+    movers, broken, due, got, faults, segment, rest = {}, 0, {}, {}, [], 0, []
     frame = (0, -1)
     with open(path, encoding="utf-8", errors="replace") as fh:
         for ln in fh:
-            for part in re.split(r"(?=\[SIMID )", ln if ln.endswith("\n") else ""):   # a last line without its end was cut off
+            parts = re.split(r"(?=\[SIMID )", ln)
+            rest += [part for part in parts if not part.startswith("[SIMID ")]   # the other lines say how the run ended
+            for part in (parts if ln.endswith("\n") else ()):   # a last line without its end was cut off
                 is_mover = part.startswith("[SIMID v1 mover]")
                 m = _MOVER.match(part) if is_mover else _FRAME.match(part)
                 if not m:
@@ -336,12 +342,19 @@ def load_movers(path: str) -> MoverLog:
         movers = {key: v for key, v in movers.items() if key[:2] != last}
         due.pop(last)
     gaps = [frame for frame in due if len(got.get(frame, ())) != due[frame]]
-    return MoverLog(path, movers, whole, broken, gaps, faults)
+    text = "\n".join(rest)
+    crash = crash_delta.log_crash(text)
+    ended = bool(_ENDED.search(text)) or ("[SOAK] autowin " in text and "[EXIT] gos_TerminateApplication called" in text)
+    return MoverLog(path, movers, whole, broken, gaps, faults, crash[0] if crash else "", ended)
 
 
 def detail_problem(a: MoverLog, b: MoverLog) -> str:
     """Why a detail-diff of these two logs would compare nothing, or not everything ('' = every mover of the shared frames is in both)."""
-    for log in (a, b):
+    for log in (a, b):   # 954 r4: a run that crashed or was killed past half the other's frames passed
+        if log.crash:
+            return f"{log.path} announces a crash: {log.crash}"
+        if not log.ended:
+            return f"{log.path} does not show its run ending on its own (a smoke summary that passed, the tick budget or an autowin exit)"
         if log.broken:
             return f"{log.broken} mover line(s) of {log.path} cannot be read"
         if log.faults:

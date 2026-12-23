@@ -170,15 +170,19 @@ def test_build_deploy_targets_selected_install(monkeypatch):
     assert commands[1][2] == sd.resolve_install("lane3")
 
 
-def _detail_log(path, movers, frames=(1, 2, 3), tail=""):
-    """A DETAIL log: per frame the [SIMID v1] line, then one line per mover of `movers` = {id: anim} (or a callable frame -> that dict)."""
+SMOKE_END = "[SMOKE v1] event=summary result=pass duration_actual_ms=20000.0 frames=600\n"   # GameOS/gameos/gos_smoke.cpp: the run ended on its own
+
+
+def _detail_log(path, movers, frames=(1, 2, 3), tail="", end=SMOKE_END):
+    """A DETAIL log: per frame the [SIMID v1] line, then one line per mover of `movers` = {id: anim} (or a callable frame -> that dict);
+    then `end`, the line of a run that ended on its own, and `tail` (the stderr lines of a cut frame can come after the stdout summary)."""
     lines = []
     for frame in frames:
         rows = movers(frame) if callable(movers) else movers
         lines.append(f"[SIMID v1] simframe={frame} t={frame / 30:.3f} n={len(rows)} graded=0 visual=0 strict=0\n")
         lines += [f"[SIMID v1 mover] simframe={frame} id={i} vd=0 pos={i}.0000,2.0000,3.0000 rot=0.5000 hp=1.00000 gesture=1 anim={anim} "
                   "status=0 target=0 brain=0 mstate=0 pstep=0/3\n" for i, anim in rows.items()]
-    path.write_text("".join(lines) + tail, encoding="utf-8")
+    path.write_text("".join(lines) + end + tail, encoding="utf-8")
     return str(path)
 
 
@@ -228,6 +232,31 @@ def test_detail_diff_allows_a_run_that_ended_earlier_and_says_so(tmp_path, capsy
                                                   "started far from the other\n")
     only_a_part = _detail_log(tmp_path / "c.log", {}, (), tail=cut.replace("pos=7.0", "pos=7.0,2.0,3.0 rot=0.5 hp=1.0 gesture=1 anim=1 s=0 pstep=0/3\n"))
     assert _detail_diff(capsys, a, only_a_part) == (2, f"sim_determinism: detail-diff FAIL: {only_a_part} holds no whole frame\n")
+
+
+DEVICE_LOST = "fatal backend exit 3: Vulkan device lost\n[CRASHBUNDLE] device_lost bundle=C:\\x\\crashes\\crash_1\n"
+
+
+@pytest.mark.parametrize("frames_b, end_b, frames_a, end_a, words", [
+    (range(1, 9), DEVICE_LOST, range(1, 11), SMOKE_END, "b.log announces a crash: Vulkan device lost"),   # past half the frames of a
+    ((1,), DEVICE_LOST, (1,), DEVICE_LOST, "a.log announces a crash: Vulkan device lost"),   # both crashed after one frame
+    (range(1, 9), "", range(1, 11), SMOKE_END, "b.log does not show its run ending on its own"),   # killed, or the log was cut
+    (range(1, 9), "Unhandled exception 0xC0000005\n" + SMOKE_END, range(1, 9), SMOKE_END, "b.log announces a crash: Unhandled exception")])
+def test_detail_diff_fails_on_a_run_that_crashed_or_did_not_end(tmp_path, capsys, frames_b, end_b, frames_a, end_a, words):
+    """954 r4: the crash lines of a log were skipped, so a run that lost its device after 8 of 10 frames, or two runs that crashed after
+    frame 1, passed with no difference."""
+    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1}, frames_a, end=end_a)
+    b = _detail_log(tmp_path / "b.log", {7: 1, 8: 1}, frames_b, end=end_b)
+    rc, out = _detail_diff(capsys, a, b)
+    assert rc == 2 and words in out and len(out.splitlines()) == 1
+
+
+def test_detail_diff_takes_the_crash_record_of_an_earlier_session_for_no_crash(tmp_path, capsys):
+    old = "[CRASHBUNDLE] Reason: unclean exit: session pid 3274 ended with no exit record bundle=C:\\x\\crashes\\crash_0\n"   # a harness-killed run before
+    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1}, end=old + SMOKE_END)
+    assert _detail_diff(capsys, a, _detail_log(tmp_path / "b.log", {7: 1, 8: 1}))[0] == 0
+    ticks = "[SMOKE v1] event=tick_budget ticks=3\n"   # a headless run ends on its tick budget
+    assert _detail_diff(capsys, _detail_log(tmp_path / "c.log", {7: 1, 8: 1}, end=ticks), a)[0] == 0
 
 
 def test_detail_diff_fails_without_a_whole_frame_in_common(tmp_path, capsys):
@@ -289,7 +318,7 @@ def test_detail_diff_fails_on_a_frame_written_again_later(tmp_path, capsys, fram
     """954 r4: a step back in the frame count was read as the next mission, so the repeated records, which differ, were not compared."""
     a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1}, frames)
     lines = Path(a).read_text(encoding="utf-8").splitlines(True)
-    lines[-2] = lines[-2].replace("pos=7.0000", "pos=9.0000")   # the last repeated frame moves mover 7
+    lines[-3] = lines[-3].replace("pos=7.0000", "pos=9.0000")   # the last repeated frame moves mover 7 (the summary line is last)
     Path(a).write_text("".join(lines), encoding="utf-8")
     rc, out = _detail_diff(capsys, a, _detail_log(tmp_path / "b.log", {7: 1, 8: 1}, sorted(set(frames) - {0})))
     assert rc == 2 and words in out and len(out.splitlines()) == 1
