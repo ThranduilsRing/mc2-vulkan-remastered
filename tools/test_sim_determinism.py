@@ -356,3 +356,19 @@ def test_detail_diff_never_passes_a_log_with_a_line_or_a_frame_block_deleted_or_
     capsys.readouterr()
     assert not bad
     assert rc_of(good, good) == 0   # and the pair itself passes
+
+
+CRASH_BUNDLE_LINE = "[CRASHBUNDLE] device_lost bundle=C:/x/crashes/crash_1"
+
+
+@pytest.mark.parametrize("line", [
+    CRASH_BUNDLE_LINE + " " + OLD_SESSION,                                                  # a crash record, then the record of an earlier session, on one line
+    OLD_SESSION.rstrip("\n") + " " + CRASH_BUNDLE_LINE + "\n",                              # after it
+    "[CRASHBUNDLE] Reason: unclean exit: session pid 7 ended with no exit record " + "Unhandled exception: access violation\n",   # an exception right behind it
+    "Unhandled exception: x " + OLD_SESSION,                                                # before it
+    "[CRASHBUNDLE] a " + OLD_SESSION.rstrip("\n") + " [CRASHBUNDLE] b bundle=C:/y\n",       # inside two records
+])
+def test_detail_diff_leaves_only_the_exact_old_session_record_out(tmp_path, capsys, line):
+    """954 r8: the record of an earlier session is removed alone; a crash signature before, behind or between records still fails the log."""
+    rc, out = _detail_diff(capsys, tmp_path, GOOD, GOOD + line)
+    assert rc == 2 and "announces a crash" in out, out

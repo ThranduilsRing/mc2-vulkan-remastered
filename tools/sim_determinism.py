@@ -294,15 +294,13 @@ _BANNER = "[SMOKE v1] event=banner "
 _SUMMARY = "[SMOKE v1] event=summary "
 _SUMMARY_PASS = re.compile(r"\[SMOKE v1\] event=summary result=pass duration_actual_ms=\S+ frames=\d+")
 _TICK_BUDGET = re.compile(r"\[SMOKE v1\] event=tick_budget ticks=(\d+)")
-_CRASH_PATTERNS = [re.compile(p.pattern.lstrip("^"), p.flags & ~re.M) for p in crash_delta.CRASH_PATTERNS]   # the engine's crash lines, found anywhere in a line
-_OLD_SESSION = re.compile(r"\[CRASHBUNDLE\][^\n]*?" + re.escape(crash_delta.SENTINEL_RECORD) + r"[^\n]*?no exit record(?: bundle=\S*)?")   # an earlier session's record
 
 
 def crash_in(text: str) -> str:
     """The first crash line the text announces, '' for none: the engine's crash signatures (smoke_lib.logparse.CRASH_PATTERNS) anywhere in a
     line, also after other text such as a [SIMID bits] line; only the record of an earlier harness-killed session is left out, not the rest of its line."""
-    text = _OLD_SESSION.sub("", text)
-    hits = [m for p in _CRASH_PATTERNS if (m := p.search(text))]
+    text = crash_delta.OLD_SESSION_RECORD.sub("", text)
+    hits = [m for p in crash_delta.CRASH_ANYWHERE if (m := p.search(text))]
     if not hits:
         return ""
     at = min(m.start() for m in hits)

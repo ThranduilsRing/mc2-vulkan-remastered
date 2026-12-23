@@ -19,6 +19,12 @@ _FATAL = re.compile(r"^fatal backend exit \d+: (.+)$")
 _TAGGED = re.compile(r"^\[(?:CRASHBUNDLE|CRASH)\] (?:FAST-EXIT )?(.*?)\s*(?:bundle=\S.*)?$")
 _BUNDLE = re.compile(r"^\[(?:CRASHBUNDLE|CRASH)\] .*?\bbundle=(\S.*?)\s*$")
 _MINIDUMP = re.compile(r"^(?:Minidump: |\[CRASH\] minidump=)(\S.*?)\s*$")
+# The one record an earlier harness-killed session leaves for the next launch to print (Platform/win32/Crash.cpp: "Reason: unclean exit: session pid N
+# ended with no exit record and no crash bundle (...)"), and nothing around it: a crash signature next to it, before, inside or after, stays.
+OLD_SESSION_RECORD = re.compile(r"(?:\[CRASHBUNDLE\] )?Reason: " + re.escape(SENTINEL_RECORD) + r": session pid \d+(?: ended with no exit record)?"
+                                r"(?: and no crash bundle \([^)\n]*\))?(?: bundle=\S+)?")
+# The engine's crash signatures found anywhere in a line, also after other text on it (a [SIMID bits] line, an earlier record).
+CRASH_ANYWHERE = tuple(re.compile(p.pattern.lstrip("^"), p.flags & ~re.M) for p in CRASH_PATTERNS)
 _LOCK = threading.Lock()
 _REPORTED = set()   # bundle paths already handed out: two gate rows that overlapped one crash blame it once
 
@@ -29,8 +35,8 @@ def log_crash(text: str) -> "Optional[Tuple[str, str]]":
     The reason is the engine's `fatal backend exit N: <why>` line, else the text of its `[CRASHBUNDLE]` / `[CRASH] FAST-EXIT` tag, else the
     first line matching logparse.CRASH_PATTERNS. The bundle dir comes from a `bundle=` or minidump line ('' when the log names none). The
     `unclean exit` record of an earlier harness-killed session is printed by the next launch: it is not that process's crash."""
-    lines = [ln.strip() for ln in (text or "").splitlines() if SENTINEL_RECORD not in ln]
-    hit = next((ln for ln in lines if any(p.search(ln) for p in CRASH_PATTERNS)), None)
+    lines = [ln.strip() for ln in OLD_SESSION_RECORD.sub("", text or "").splitlines()]
+    hit = next((ln for ln in lines if any(p.search(ln) for p in CRASH_ANYWHERE)), None)
     if hit is None:
         return None
 
