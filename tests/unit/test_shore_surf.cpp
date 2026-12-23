@@ -77,6 +77,7 @@ struct float4 {
     float operator[](int i) const { return i == 0 ? xy.x : i == 1 ? xy.y : i == 2 ? z : w; }
 };
 #include "../../shaders/vulkan/include/water_atoll.slang"
+#include "../../shaders/vulkan/include/water_shallow.slang"
 #ifdef _MSC_VER
 #pragma warning(pop)
 #endif
@@ -403,6 +404,29 @@ TEST_CASE("WaterRocks/tiles: with the tile lists the shader draws every rock as 
     uint32_t entries = 0;
     for (const uint32_t range : frame->rockRanges) entries += range >> 16;
     CHECK(entries == 4);
+}
+
+TEST_CASE("WaterDepth/steep shore: no deeper place shows the bed again, whatever the coarse height grid holds") {
+    using namespace shoresurf;
+    const auto light = [](float wu) { return std::exp(-2.0f * AT_K.z * wu); };   // share of the bed's light that comes up: the clearest water, from straight above
+    float back = 0, softer = 0, shelf = 0, low = 1.0e9f;
+    for (int k = 0; k <= 120; ++k) {
+        const float soft = 0.5f * static_cast<float>(k);
+        float least = 1.0f, lastShelf = 0;
+        for (int i = 0; i <= 1600; ++i) {
+            const float depth = 0.05f * static_cast<float>(i), c = ws_colour_depth(soft, depth), s = ws_shelf_depth(soft, depth);
+            back = std::max(back, light(c) - least); shelf = std::max(shelf, lastShelf - s);
+            softer = std::max(softer, light(ws_colour_depth(soft + 0.5f, depth)) - light(c));
+            low = std::min(low, c - std::min(depth, 34.0f));
+            if (soft >= 34.0f && s != soft) FAIL("a flat shelf no longer has its soft depth");
+            least = std::min(least, light(c)); lastShelf = std::max(lastShelf, s);
+        }
+    }
+    CAPTURE(back); CAPTURE(softer); CAPTURE(shelf); CAPTURE(low);
+    CHECK(back < 0.001f);      // out from the shore the light from the bed only falls (a quarter of a step of 255 allowed)
+    CHECK(softer < 0.001f);    // the soft depth rises on the way out: that may not bring it back either
+    CHECK(shelf < 1.0e-4f);    // the atoll's shallows (atShallow) read this one
+    CHECK(low > -1.0e-4f);     // beside a cliff the grid is dry (soft = 0): 34 wu of water still hide the bed
 }
 
 // ---- the atoll sea (water_atoll.slang, water_atoll_swell.slang) ----
