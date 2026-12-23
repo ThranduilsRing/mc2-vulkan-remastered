@@ -1,7 +1,7 @@
 """Headers that nearly every change touches stay out of the headers that nearly every object reads.
 
-12-22: "cache misses without a reason" were header fan-out. Gates/render_options.h changed in 89 commits of a month and reached 383 objects,
-246 of them only because mclib/camera.h included it for one unused constant. A new option recompiled all of them in every lane."""
+12-22: "cache misses without a reason" were header fan-out. Gates/render_options.h changed in 89 commits of a month and reached 382 of
+1291 objects, 152 without the include in mclib/camera.h, which was there for one unused constant. A new option recompiled all of them in every lane."""
 import re
 from pathlib import Path
 
