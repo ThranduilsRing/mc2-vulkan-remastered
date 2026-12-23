@@ -882,10 +882,14 @@ def walk(tmp_path, monkeypatch, capsys):
         def run(cmd, **kw):
             monkeypatch.setattr(sys, "argv", [cmd[1], "stock", *cmd[3:]])
             capsys.readouterr()
-            sweep.main()
+            try:   # like the sweep's own process: an exception after the summary is exit 1 and a last stderr line
+                sweep.main()
+                code, err = 0, ""
+            except Exception as exc:
+                code, err = 1, f"Traceback (most recent call last):\n{type(exc).__name__}: {exc}\n"
             text = capsys.readouterr().out
             row["result"] = json.loads(text[text.index("{"):])["result"]
-            return SimpleNamespace(returncode=0, stdout=text, stderr="")
+            return SimpleNamespace(returncode=code, stdout=text, stderr=err)
 
         monkeypatch.setattr(sweep.nofocus, "spawn", spawn)
         monkeypatch.setattr(child_registry, "process_create_time", lambda pid: 1)
@@ -929,6 +933,14 @@ def test_a_walk_whose_game_crashed_just_before_the_stop_fails(walk, tmp_path):
     assert row["exit"] == 1 and "exit code 3221225477" in row["note"]
     assert not game.killed and result["harness_stopped"] is False and result["status"] == "exit"
     assert not list(tmp_path.rglob("*.stopped"))
+
+
+def test_a_walk_whose_sweep_failed_after_its_summary_fails(walk, tmp_path):
+    """954 r4: the sweep printed a passing summary, then could not write crash_catalog.jsonl and exited 1; the walk passed."""
+    (tmp_path / "crash_catalog.jsonl").mkdir()
+    row, result, game = walk(WON)
+    assert game.killed and result["harness_stopped"] is True   # the summary itself says PASS
+    assert row["exit"] == 1 and row["note"].startswith("the walk exited 1: ") and "Error" in row["note"]
 
 
 def test_a_walk_crash_note_names_the_reason_and_the_frame():

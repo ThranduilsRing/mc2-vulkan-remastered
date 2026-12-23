@@ -310,11 +310,13 @@ def load_movers(path: str) -> MoverLog:
                     broken += is_mover
                     continue
                 at = int(m[1])
-                if not is_mover:   # one [SIMID v1] line per sim tick (code/mission_update.cpp updateTraceHooks); a lower simframe is the next mission
+                if not is_mover:   # one [SIMID v1] line per sim tick (code/mission_update.cpp updateTraceHooks); simframe 0 starts the next mission
                     if due and at == frame[1]:
                         faults.append((at, "the frame comes twice"))
                     elif due and at > frame[1] + 1:
                         faults.append((at, f"{at - frame[1] - 1} frame(s) before it are missing"))
+                    elif 0 < at < frame[1]:   # a mission starts at turn 0 (code/mission_init.cpp); any other step back is a repeat
+                        faults.append((at, f"the frame count goes back from {frame[1]} without a new mission"))
                     segment += at < frame[1]
                     frame = (segment, at)
                     due.setdefault(frame, int(m[2]))
@@ -327,6 +329,7 @@ def load_movers(path: str) -> MoverLog:
                 else:
                     movers[key] = m.groups()[2:]
                     got.setdefault(frame, set()).add(int(m[2]))
+    faults += [(frame[1], f"{len(got[frame])} movers, n={due[frame]}") for frame in due if len(got.get(frame, ())) > due[frame]]   # a cut frame has fewer
     whole = [frame for frame in due if len(got.get(frame, ())) == due[frame]]
     if due and whole[-1:] != list(due)[-1:]:   # a run stopped on the clock: the records of its last frame are not compared
         last = list(due)[-1]
@@ -353,6 +356,9 @@ def detail_problem(a: MoverLog, b: MoverLog) -> str:
         return "no whole frame in common"
     if not a.movers.keys() & b.movers.keys():
         return "no mover in common at the same simframe"
+    missions_a, missions_b = {frame[0] for frame in a.frames}, {frame[0] for frame in b.frames}
+    if missions_a != missions_b:
+        return f"{len(missions_a ^ missions_b)} mission(s) in one log only ({len(missions_a)} and {len(missions_b)})"
     first, last = max(a.frames[0], b.frames[0]), min(a.frames[-1], b.frames[-1])   # one run may start later or end earlier
     alone = {key for key in a.movers.keys() ^ b.movers.keys() if first <= key[:2] <= last}
     one_sided = {key[2] for key in a.movers} ^ {key[2] for key in b.movers}
@@ -1063,11 +1069,9 @@ def main(argv=None) -> int:
             return 2
         motion, anim = detail_diff(a, b)
         common = sorted(a.movers.keys() & b.movers.keys())
-        missions_a, missions_b = {frame[0] for frame in a.frames}, {frame[0] for frame in b.frames}
-        at = (lambda f: f"mission {f[0] + 1} simframe {f[1]}") if len(missions_a | missions_b) > 1 else (lambda f: f"simframe {f[1]}")
-        alone = len(missions_a ^ missions_b)
+        at = (lambda f: f"mission {f[0] + 1} simframe {f[1]}") if a.frames[-1][0] else (lambda f: f"simframe {f[1]}")   # both hold the same missions
         print(f"compared {len(common)} mover lines, {len({key[2] for key in common})} movers, {at(common[0])} to {at(common[-1])} "
-              f"(the logs end at {at(a.frames[-1])} and {at(b.frames[-1])})" + (f"; {alone} mission(s) in one log only, not compared" if alone else ""))
+              f"(the logs end at {at(a.frames[-1])} and {at(b.frames[-1])})")
         print(f"pos/rot/path-step: {motion}")
         print(f"gesture/anim:      {anim}")
         return 0 if motion["count"] == 0 else 1
