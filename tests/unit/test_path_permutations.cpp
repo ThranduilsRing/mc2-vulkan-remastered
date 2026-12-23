@@ -606,8 +606,35 @@ TEST_CASE("vfs index: mod-only, loose-only, FST-only and shadowed names report t
 	_putenv_s(mc2::gate::name<"MC2_REBUILD_MOD_CACHE">(),"");
 }
 
+// The loose missions of the checkout, in the working folder as well when a run has a folder of its own (build_contract_harnesses).
+struct CheckoutMissions
+{
+	std::vector<std::filesystem::path> copied;
+	bool createdMissions = false, createdData = false;
+	CheckoutMissions()
+	{
+		const std::filesystem::path here = "data/missions";
+		createdData = !std::filesystem::exists("data");
+		createdMissions = std::filesystem::create_directories(here);
+		for (const auto& entry : std::filesystem::directory_iterator(std::filesystem::path(MC2_REPO_ROOT) / here))
+			if (entry.path().extension() == ".fit" && !std::filesystem::exists(here / entry.path().filename()))
+			{
+				std::filesystem::copy_file(entry.path(), here / entry.path().filename());
+				copied.push_back(here / entry.path().filename());
+			}
+	}
+	~CheckoutMissions()
+	{
+		std::error_code ec;   // remove() deletes only an empty directory
+		for (const auto& path : copied) std::filesystem::remove(path, ec);
+		if (createdMissions) std::filesystem::remove("data/missions", ec);
+		if (createdData) std::filesystem::remove("data", ec);
+	}
+};
+
 TEST_CASE("vfs index: a mod-only map appears in the MP map list (data/missions/*.fit)")
 {
+	const CheckoutMissions missions;
 	_putenv_s(mc2::gate::name<"MC2_REBUILD_MOD_CACHE">(),"1");
 	const std::string base = std::string(kModsRoot) + "/" + kModId;
 	_mkdir(kModsRoot);
@@ -630,6 +657,7 @@ TEST_CASE("vfs index: a mod-only map appears in the MP map list (data/missions/*
 			CHECK(m.name == "mvh_perm_map.fit");     // the writable basename addFile strips ".fit" from
 		}
 	CHECK(found);
+	CHECK(maps.size() > 1);   // the checkout's own missions stand beside it
 
 	// Sorted by key, no duplicate keys.
 	for (size_t i = 1; i < maps.size(); ++i)

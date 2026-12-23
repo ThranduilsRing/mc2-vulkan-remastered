@@ -195,7 +195,8 @@ TEST_CASE("print returns the length printf would, and a negative value when the 
 	CHECK(mc2::fmt::print(f, "{:d}|{}", mc2::fmt::as_i32(42), "ab") == 5);
 	CHECK(mc2::fmt::print(f, "") == 0);
 	std::fclose(f);
-	std::FILE* ro = std::fopen("tests/unit/CMakeLists.txt", "rb");
+	std::FILE* ro = std::fopen((std::string(MC2_REPO_ROOT) + "/tests/unit/CMakeLists.txt").c_str(), "rb");
+	REQUIRE(ro != nullptr);
 	if (ro) {
 		CHECK(mc2::fmt::print(ro, "x") < 0);
 		std::fclose(ro);
