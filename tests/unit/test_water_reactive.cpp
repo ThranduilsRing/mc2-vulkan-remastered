@@ -217,7 +217,7 @@ TEST_CASE("WaterReactive/1087 one step over its life: low, two or three rings, g
     CHECK(far < 0.02f);
     CHECK(late < 0.02f);
     // A walk is weaker than a run; the rings grow flatter as they run out.
-    CHECK(ringPeak(20, 0.2f, Buffer::stepStrength(20.0f), 0.37f) < 0.7f * ringPeak(20, 0.2f, Buffer::stepStrength(70.0f), 0.37f));
+    CHECK(ringPeak(20, 0.2f, Buffer::stepStrength(Buffer::Gait::Walk), 0.37f) < 0.7f * ringPeak(20, 0.2f, Buffer::stepStrength(Buffer::Gait::Run), 0.37f));
     CHECK(ringPeak(20, 0.7f, 1.0f, 0.37f) < 0.5f * ringPeak(20, 0.15f, 1.0f, 0.37f));
     // Every stamp radius stays as low, and nothing of it reaches the end of the tile footprint.
     for (const float radius : {8.0f, 40.0f}) {
@@ -261,8 +261,8 @@ TEST_CASE("WaterReactive/1087 two mechs running side by side: their rings add up
         b.submit(kB, now, x - 6.0f, 40.0f, 20, true, true, true);
         if (frame % 9 == 0) {
             const float side = (foot++ % 2) ? 8.0f : -8.0f;
-            b.submitFootPlant(now, x + 10.0f, side, 20);
-            b.submitFootPlant(now, x + 4.0f, 40.0f - side, 20);
+            b.submitFootPlant(now, x + 10.0f, side, 20, Buffer::Gait::Run);
+            b.submitFootPlant(now, x + 4.0f, 40.0f - side, 20, Buffer::Gait::Run);
         }
         if (frame < 60 || frame % 10) continue;
         GpuFrame gpu;
@@ -307,7 +307,7 @@ TEST_CASE("WaterReactive/1087 a mech standing in the water rings weaker than a w
         }
     }
     CHECK(worst > 0.003f);
-    CHECK(worst < ringPeak(20, 0.15f, Buffer::stepStrength(20.0f), 0.37f));
+    CHECK(worst < ringPeak(20, 0.15f, Buffer::stepStrength(Buffer::Gait::Walk), 0.37f));
 }
 
 TEST_CASE("WaterReactive/1087 the C++ copy of the ring and profile is the shader's text") {
@@ -315,7 +315,9 @@ TEST_CASE("WaterReactive/1087 the C++ copy of the ring and profile is the shader
     const auto root = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path();
     const auto read = [](const std::filesystem::path& p) {
         std::ifstream in(p, std::ios::binary);
-        return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        std::string s(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>{});
+        std::erase(s, '\r');   // a CRLF checkout compares the same text
+        return s;
     };
     const auto region = [](const std::string& s) {
         const auto a = s.find("WR_INLINE float wr_stepRing");
@@ -455,10 +457,10 @@ TEST_CASE("WaterReactive/look B turn rate follows the heading change and a stopp
 
 TEST_CASE("WaterReactive/foot plants add a ring only in look B") {
     Buffer b;
-    b.submitFootPlant(1, 0, 0, 10);
+    b.submitFootPlant(1, 0, 0, 10, Buffer::Gait::Walk);
     CHECK(b.size() == 0);
     b.setMode(1);
-    b.submitFootPlant(1, 0, 0, 10);
+    b.submitFootPlant(1, 0, 0, 10, Buffer::Gait::Walk);
     CHECK(b.size() == 1);
     GpuFrame gpu;
     b.snapshot(1.0f, gpu);
@@ -468,21 +470,27 @@ TEST_CASE("WaterReactive/foot plants add a ring only in look B") {
     CHECK(b.size() == 0);                                              // its rings are gone: it leaves the tiles
 }
 
-TEST_CASE("WaterReactive/1087 a step is as strong as the mover's pace") {
-    for (const auto& [speed, strength] : {std::pair{15.0f, 0.55f}, {70.0f, 1.0f}}) {
+TEST_CASE("WaterReactive/1087 a step is as strong as the mech's gait, not its speed") {
+    // Self-review 12-23, film-C-25 ui_ack: in mc2_01 the Werewolf walks at about 51 wu/s and the Bushwacker at 31; they run at 100
+    // to 140. A strength read off the speed rang a Werewolf's walk at 0.92 of a run. A slow run (40 wu/s) is still a run.
+    using G = Buffer::Gait;
+    for (const auto& [speed, gait, strength] : {std::tuple{51.0f, G::Walk, 0.55f}, {31.0f, G::Walk, 0.55f}, {120.0f, G::Walk, 0.55f},
+                                                {40.0f, G::Run, 1.0f}, {120.0f, G::Run, 1.0f}, {31.0f, G::Land, 1.0f}}) {
         Buffer b;
         b.setMode(1);
         const int key = 1;
         for (int frame = 0; frame <= 60; ++frame)
             b.submit(reinterpret_cast<uintptr_t>(&key), 1.0f + frame / 30.0f, speed * frame / 30.0f, 0.0f, 20, true, true, true);
         const uint32_t before = b.size();
-        b.submitFootPlant(3.0f, speed * 2.0f + 10.0f, 8.0f, 20);
+        b.submitFootPlant(3.0f, speed * 2.0f + 10.0f, 8.0f, 20, gait);
         GpuFrame gpu;
         b.snapshot(3.0f, gpu);
         CHECK(gpu.stamps[before].velocityType[3] == doctest::Approx(strength).epsilon(0.02));
     }
-    CHECK(Buffer::stepStrength(20.0f) < Buffer::stepStrength(40.0f));
-    CHECK(Buffer::stepStrength(40.0f) < Buffer::stepStrength(60.0f));
+    // The mech gestures (mclib/mech3d.h): walk, reverse and limp are walks; run is a run; jump, falls and getting up land.
+    for (const int g : {2, 4, 9, 11, 12, 13, 16}) CHECK(Buffer::gaitOfGesture(g) == G::Walk);
+    for (const int g : {6, 7}) CHECK(Buffer::gaitOfGesture(g) == G::Run);
+    for (const int g : {14, 15, 20, 21, 22}) CHECK(Buffer::gaitOfGesture(g) == G::Land);
 }
 
 namespace {

@@ -737,7 +737,8 @@ void Mech3DAppearance::updateGeometry (void)
 			if (!isWaking)
 				Footprints::add(mechType->rightFootprintType,rFootPos,rotation);
 			else
-				mc2::waterreactive::buffer().submitFootPlant(mc2::render_view::clock().scenarioTime, rFootPos.x, rFootPos.y, getRadius() * 0.3f);
+				mc2::waterreactive::buffer().submitFootPlant(mc2::render_view::clock().scenarioTime, rFootPos.x, rFootPos.y, getRadius() * 0.3f,
+					mc2::waterreactive::Buffer::gaitOfGesture(unitAnim().currentGestureId));
 		}
 		
 		if (!rightFootDone1 && 
@@ -770,7 +771,8 @@ void Mech3DAppearance::updateGeometry (void)
 			if (!isWaking)
 				Footprints::add(mechType->rightFootprintType,rFootPos,rotation);
 			else
-				mc2::waterreactive::buffer().submitFootPlant(mc2::render_view::clock().scenarioTime, rFootPos.x, rFootPos.y, getRadius() * 0.3f);
+				mc2::waterreactive::buffer().submitFootPlant(mc2::render_view::clock().scenarioTime, rFootPos.x, rFootPos.y, getRadius() * 0.3f,
+					mc2::waterreactive::Buffer::gaitOfGesture(unitAnim().currentGestureId));
 		}
 		
 		if (rightFootDone0 &&
@@ -817,7 +819,8 @@ void Mech3DAppearance::updateGeometry (void)
 			if (!isWaking)
 				Footprints::add(mechType->leftFootprintType,lFootPos,rotation);
 			else
-				mc2::waterreactive::buffer().submitFootPlant(mc2::render_view::clock().scenarioTime, lFootPos.x, lFootPos.y, getRadius() * 0.3f);
+				mc2::waterreactive::buffer().submitFootPlant(mc2::render_view::clock().scenarioTime, lFootPos.x, lFootPos.y, getRadius() * 0.3f,
+					mc2::waterreactive::Buffer::gaitOfGesture(unitAnim().currentGestureId));
 		}
 		
 		if (!leftFootDone1 && 
@@ -850,7 +853,8 @@ void Mech3DAppearance::updateGeometry (void)
 			if (!isWaking)
 				Footprints::add(mechType->leftFootprintType,lFootPos,rotation);
 			else
-				mc2::waterreactive::buffer().submitFootPlant(mc2::render_view::clock().scenarioTime, lFootPos.x, lFootPos.y, getRadius() * 0.3f);
+				mc2::waterreactive::buffer().submitFootPlant(mc2::render_view::clock().scenarioTime, lFootPos.x, lFootPos.y, getRadius() * 0.3f,
+					mc2::waterreactive::Buffer::gaitOfGesture(unitAnim().currentGestureId));
 		}
 		
 		if (leftFootDone0 &&

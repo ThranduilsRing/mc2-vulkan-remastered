@@ -242,20 +242,27 @@ public:
                                   {vx, vy, type, !vehicle ? 0.3f : mode_ == 1 ? seedOf(key) : 0.0f}}, key};
     }
 
-    // Look B: a foot-down while wading puts rings at the foot (the walking rhythm). How hard the foot comes down follows the speed
-    // of the mover it belongs to: a walk is weak, a run strong, and a foot with no mover wading near it (a landing) is strong too.
-    static float stepStrength(float speed) {
-        const float t = std::clamp((speed - 25.0f) / 35.0f, 0.0f, 1.0f);
-        return 0.55f + 0.45f * t * t * (3.0f - 2.0f * t);
+    // Look B: a foot-down while wading puts rings at the foot (the walking rhythm). How hard the foot comes down follows the mech's
+    // gait, not its speed (a Werewolf walks at 50 wu/s, a heavy chassis runs slower): a walk is weak, a run strong, and a landing
+    // (a jump, a fall, getting up, or a foot with no mover wading near it) is strong too.
+    enum class Gait : uint8_t { Walk, Run, Land };
+    // The mech gesture (mclib/mech3d.h Gesture*) a foot comes down in: 6 walk-to-run and 7 run; 14, 15 falls, 20 jump, 21 rollover,
+    // 22 get up, 23, 24 fallen; every other (walk, reverse, limp, stand, hit) is a walk.
+    static constexpr Gait gaitOfGesture(int gesture) {
+        switch (gesture) {
+            case 6: case 7: return Gait::Run;
+            case 14: case 15: case 20: case 21: case 22: case 23: case 24: return Gait::Land;
+            default: return Gait::Walk;
+        }
     }
-    void submitFootPlant(float now, float x, float y, float radius) {
+    static constexpr float stepStrength(Gait gait) { return gait == Gait::Walk ? 0.55f : 1.0f; }
+    void submitFootPlant(float now, float x, float y, float radius, Gait gait) {
         if (mode_ != 1 || !std::isfinite(now) || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(radius)) return;
         advance(now);
-        float nearest = 96.0f * 96.0f, strength = 1.0f;
-        for (const auto& s : sources_) {
-            const float d2 = (s.x - x) * (s.x - x) + (s.y - y) * (s.y - y);
-            if (s.key && s.vehicle && now - s.seen < 0.3f && d2 < nearest) { nearest = d2; strength = stepStrength(std::hypot(s.vx, s.vy)); }
-        }
+        bool wading = false;
+        for (const auto& s : sources_)
+            wading |= s.key && s.vehicle && now - s.seen < 0.3f && (s.x - x) * (s.x - x) + (s.y - y) * (s.y - y) < 96.0f * 96.0f;
+        const float strength = wading ? stepStrength(gait) : stepStrength(Gait::Land);
         if (count_ == kCapacity) {
             for (uint32_t i = 1; i < count_; ++i) events_[i - 1] = events_[i];
             --count_;
