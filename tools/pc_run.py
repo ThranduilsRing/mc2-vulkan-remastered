@@ -34,7 +34,7 @@ Rows (same grammar as tools/box_run.py):
   toy:<preset>[:<camera>] | scene:<scene>[:<camera>[:<preset>[:<args, + for spaces>]]] | toyfx:<fx|all>[:<presets>[:<WxH,..>[:<strip>]]]
   perf:<scene,scene>[+<label>:<K=V,..>+<label>:<K=V,..>]   (timing with scripts/profile_4k.py, arms as its --arm; never reused)
   toybeam:<fx|all>[:<presets>[:<WxH,..>[:<cameras ;-separated>]]]   (fire / no-fire toy pairs + tools/toy_scene/beam_readability.py table)
-  ab:<before-ref>[=<bookmark1>,<bookmark2>][@WxH]   (builds the before ref in a scratch worktree, captures both, compares)
+  ab:<before-ref>[=<bookmark1>,<bookmark2>][@WxH]   (builds the before ref in AB_TREE, one row at a time, captures both, compares)
 Not available off the box (rc 2, says why): nvprof:* (Nsight Systems on Linux). unit-san[:asan-ubsan|:tsan] runs in WSL (tools/unit_san.py); syncval:imgui|resize|canary
 run through tools/local_syncval.py / tools/local_canary.py (docs/box-exit.md).
   tools/box_run.py routes to this runner whenever the box is retired, so these are the only rows that still end in a non-zero exit.
@@ -346,6 +346,11 @@ def contracts_scope(repo: Path, ref: str = "origin/main", gitf=None, shared=None
     return base, f"{len(paths)} file(s) since {base[:10]}: rows mapped by contracts-cache-inputs.txt"
 
 
+def perf_parts(body: str) -> list:
+    """`<scenes>+<label>:<K=V>+...` -> [scenes, arm, arm]. A scene name may hold a plus itself (mc2_22@p12+night); an arm is a label and a colon."""
+    return re.split(r"\+(?=[A-Za-z0-9_-]+:)", body)
+
+
 def plan(row: str, ctx: Ctx) -> Step:
     """Pure: the Step for one row (no process is started here)."""
     r = row.strip()
@@ -471,7 +476,7 @@ def plan(row: str, ctx: Ctx) -> Step:
         return Step(r, name, "cpu", [[PY, "scripts/ninja_build.py", "mc2_scripted_moves", j], [PY, "tools/play_mission.py", "--install", inst, "--batch", "issue-10"]], 3600,
                     note="mc2_scripted_moves is a build target; play_mission drives the lane install")
     if r.startswith("perf:"):   # perf:<scene,scene>[+<arm>+<arm>], an arm as profile_4k takes it: perf:battle-day+off:MC2_X=0+on:MC2_X=1
-        scenes, *arms = r[5:].split("+")
+        scenes, *arms = perf_parts(r[5:])
         cmd = [PY, "scripts/profile_4k.py", "run", "--exe", exe, "--scenes", scenes, "--out", str(out / name)]
         for a in arms:
             cmd += ["--arm", a]
@@ -515,7 +520,7 @@ def plan(row: str, ctx: Ctx) -> Step:
             cmds += [{"argv": argv, "env": GPU_ENV}, {"argv": [PY, "tools/toy_scene/beam_readability.py", "batch", d]}]
         return Step(r, name, "game", cmds, 1800 * len(fxs), needs_toy=True)
     if r.startswith("ab:"):
-        return Step(r, name, "game", [], 3600, prep="ab", note="builds the before ref in a scratch worktree (sccache), captures both arms, compares")
+        return Step(r, name, "game", [], 3600, prep="ab", note="builds the before ref in AB_TREE (sccache), captures both arms, compares")
     if r.startswith("nvprof:"):
         return Step(r, name, "unsupported", note="Nsight Systems traces ran on the Linux box; the PC equivalent is tools/tracy_capture_compare.py (owner4k poses), run by the orchestrator")
     return Step(r, name, "unsupported", note=f"unknown row {r!r}")
@@ -855,8 +860,8 @@ def unknown_name(row: str, ctx: Ctx) -> str:
         return ""
     if kind == "perf":
         import profile_4k   # scripts/
-        gone = [n for n in profile_4k.scene_names(rest.split("+")[0]) if "@" not in n and n not in profile_4k.ALL_SCENES]   # <mission>@<pose> has its own rules
-        return f"no timing scene {', '.join(gone)}; known: {', '.join(profile_4k.ALL_SCENES)}" if gone else ""
+        gone = [n for n in profile_4k.scene_names(perf_parts(rest)[0]) if not profile_4k.known_scene(n)]
+        return f"no timing scene {', '.join(gone)}; known: {', '.join(profile_4k.ALL_SCENES)}, and every stock mission mc2_01 to mc2_24" if gone else ""
     if kind not in ("capture", "seq", "determinism", "saveload", "mission-load") or not rest:
         return ""
     from smoke_lib import manifest
@@ -1015,8 +1020,23 @@ def prep_valsum(ctx: Ctx, log) -> int:
     return bad
 
 
+#: The before side of an ab row builds here. 12-22 23:30: a new tree per commit in the scratch root lay outside the compile cache's fixed roots, so
+#: configure_ninja refused every ab row (lane 1091). This root is in that list since before the pools, so older commits build in it too; its first user,
+#: the nightly gate, ended 12-17. It stays: a turn writes only the files that differ.
+AB_TREE = "A:/Games/mc2-nightly"  # drive-path: ok fixed PC cache identity (configure_ninja.SCCACHE_FIXED_ROOTS)
+
+
+@contextlib.contextmanager
+def ab_turn(folder, wait_s: int):
+    """One ab row at a time uses `folder` (the before tree, or the before install of one lane install). The lock ends with its process."""
+    from smoke_lib import host_os  # noqa: PLC0415
+    Path(folder).parent.mkdir(parents=True, exist_ok=True)
+    with open(f"{folder}.ab-lock", "ab+") as fh, host_os.file_lock(fh, f"an ab row's turn in {folder}", wait_s):
+        yield
+
+
 def prep_ab(step: Step, ctx: Ctx, log) -> int:
-    """ab:<ref>[=marks][@WxH]: the before ref builds in a scratch worktree, both arms capture on the XTX, ab.py compares."""
+    """ab:<ref>[=marks][@WxH]: the before ref builds in AB_TREE, both arms capture on the XTX, ab.py compares."""
     body = step.row[3:]
     res = ""
     m = re.search(r"@(\d+x\d+)$", body)
@@ -1025,14 +1045,26 @@ def prep_ab(step: Step, ctx: Ctx, log) -> int:
     ref, _, marks = body.partition("=")
     marks = marks or AB_MARKS
     before_sha = git(ctx.repo, "rev-parse", "--verify", ref + "^{commit}")
-    wt = Path(os.environ.get("MC2_PC_AB_TREE") or f"{SCRATCH_ROOT}/pc-ab-{before_sha[:8]}")  # PC-only scratch tree; MC2_PC_AB_TREE overrides
+    own = os.environ.get("MC2_PC_AB_TREE")   # a tree of the caller's: removed afterwards when the row made it
+    wt = Path(own or AB_TREE)
     ainst = ctx.install.parent / f"{ctx.install.name}-abbefore"
     log.write(f"[pc_run] ab before={before_sha[:8]} tree={wt} install={ainst}\n".encode())
-    made_wt = not (wt / ".git").exists()
+    wait_s = 600 if ctx.lock_wait is None else ctx.lock_wait
     try:
-        return _prep_ab_run(ctx, log, wt, ainst, before_sha, made_wt, marks, res)
-    finally:
-        _ab_cleanup(ctx, log, wt, ainst, made_wt)
+        with ab_turn(ainst, wait_s):   # from the deploy to the cleanup: two runs of one lane have the same before install
+            made_wt = bool(own) and not (wt / ".git").exists()
+            try:
+                with contextlib.nullcontext() if own else ab_turn(AB_TREE, wait_s):
+                    rc = _ab_before(ctx, log, wt, ainst, before_sha, standing=not own)
+                return rc or _ab_compare(ctx, log, ainst, marks, res)
+            finally:
+                _ab_cleanup(ctx, log, wt, ainst, made_wt)
+    except TimeoutError as exc:
+        log.write(f"[pc_run] ab: {exc}\n".encode())
+        return RC_LOCK_TIMEOUT
+    except subprocess.CalledProcessError as exc:   # git cannot read the before tree
+        log.write(f"[pc_run] ab: {exc}\n{exc.stderr or ''}\n".encode())
+        return RC_INFRA
 
 
 def _ab_cleanup(ctx: Ctx, log, wt: Path, ainst: Path, made_wt: bool) -> None:
@@ -1047,17 +1079,31 @@ def _ab_cleanup(ctx: Ctx, log, wt: Path, ainst: Path, made_wt: bool) -> None:
         log.write(f"[pc_run] ab cleanup: removed worktree {wt}\n".encode())
 
 
-def _prep_ab_run(ctx: Ctx, log, wt: Path, ainst: Path, before_sha: str, made_wt: bool, marks: str, res: str) -> int:
-    if made_wt:
-        rc = run_cmd([ "git", "-C", str(ctx.repo), "worktree", "add", "--detach", str(wt), before_sha], ctx, log, 600)
-        if rc:
-            return RC_INFRA
+def _ab_before(ctx: Ctx, log, wt: Path, ainst: Path, before_sha: str, standing: bool = True) -> int:
+    """The before commit, built and deployed. In the standing tree everything but its build folder is made equal to the commit first: a deploy also ships
+    cooked files that git ignores (data/textures/vehicle_pbr/*.ktx2), and those of another commit would be compared as if they were this one's."""
+    rc = 0
+    if not (wt / ".git").exists():
+        rc = run_cmd(["git", "-C", str(ctx.repo), "worktree", "add", "--detach", str(wt), before_sha], ctx, log, 600)
+    elif standing and (changed := git(wt, "status", "--porcelain", "--untracked-files=no")):
+        log.write(f"[pc_run] ab: {wt} has uncommitted changes, nothing touched:\n{changed[:600]}\n".encode())
+        return RC_INFRA
+    elif standing:
+        console_child.drop_links(wt)   # git clean would empty the folder a junction points at
+        rc = (run_cmd(["git", "-C", str(wt), "clean", "-ffdx", "-e", "/build64-ninja/"], ctx, log, 600)   # first: a file it removes could be in the checkout's way
+              or run_cmd(["git", "-C", str(wt), "checkout", "-q", "--detach", before_sha], ctx, log, 600))
+    if rc:
+        return RC_INFRA
     sub = Ctx(wt, ainst, ctx.out, ctx.jobs, lock_wait=ctx.lock_wait)
     pre, extra = bootstrap_cmds(ainst)
     for s in ([PY, "scripts/ninja_build.py", f"-j{ctx.jobs}"], *pre,
               [PY, "scripts/deploy_payload.py", str(ainst), "--ninja", "--allow-new-target", *extra]):
         if run_cmd({"argv": s, "cwd": str(wt)}, sub, log, 7200):
             return RC_INFRA
+    return 0
+
+
+def _ab_compare(ctx: Ctx, log, ainst: Path, marks: str, res: str) -> int:
     out_a, out_b = ctx.out / "ab" / "a", ctx.out / "ab" / "b"
     res_args = [] if not res else ["--env-declare", f"MC2_WIDTH={res.split('x')[0]}", "--env-declare", f"MC2_HEIGHT={res.split('x')[1]}"]
     for inst, out in ((ainst, out_a), (ctx.install, out_b)):

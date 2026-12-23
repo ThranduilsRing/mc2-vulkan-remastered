@@ -40,6 +40,7 @@ STOCK_SCENES = ("mc2_01", "mc2_10", "mc2_24")
 # The stock path settles through SKIP_S instead of parking the camera at the frame, so the park frame is recorded, not replayed.
 OWNER_SCENES = {"owner_100933": ("mc2_01", (3604.4360, 648.5728, -174.5, 20.375, 1729.8385), 30000),
                 "owner_wolfman": ("mc2_10", (-2880.0, 2752.0, 0.0, 60.0, 6000.0), 30000)}
+STOCK_MISSIONS = tuple(f"mc2_{n:02d}" for n in range(1, 25))   # any of them is a scene; STOCK_SCENES are the ones a run without --scenes takes
 ALL_SCENES = ("battle-day", "battle-night") + STOCK_SCENES + tuple(OWNER_SCENES)
 # PERF-03.10 acceptance set (owner 12-12 17:24: 3 ms GPU at native 4096x2160 per required mission+pose, battles reported separately toward the
 # same target). One pose per launch, so no first-pose carry-over; mc2_10 is the night pose of every earlier table.
@@ -93,19 +94,49 @@ ELEVATION_POSES = {"p12": ("low_horizon_0", {"proj": 12}), "p25": ("oblique_defa
                    "p35": ("oblique_default", {}), "p60": ("wolfman", {})}   # PERF-03.10: one pose per scene, same position
 
 
-def elevation_scene(name):
+def known_scene(name):
+    """A scene of ALL_SCENES, or a stock mission, plain, as "<mission>-sweep" or at a pose (elevation_scene)."""
+    mission, at, rest = name.partition("@")
+    if at:
+        return mission in STOCK_MISSIONS and all(k in ELEVATION_POSES for k in rest.partition("+")[0].split("_"))
+    return name in ALL_SCENES or name.removesuffix("-soak") in ("battle-day", "battle-night") or name.removesuffix("-sweep") in STOCK_MISSIONS
+
+
+def elevation_scene(name, install=None):
     """'<mission>@p12|p25|p35|p60[+night]' -> (mission, pose, night); '@p12_p25_p60' (PERF-54) -> a pose list in that order, one launch."""
     mission, _, rest = name.partition("@")
     keys, _, phase = rest.partition("+")
-    poses = [next(p for p in camera_poses(mission) if p["name"] == ELEVATION_POSES[k][0]) | ELEVATION_POSES[k][1] | {"name": k}
+    poses = [next(p for p in camera_poses(mission, install) if p["name"] == ELEVATION_POSES[k][0]) | ELEVATION_POSES[k][1] | {"name": k}
              for k in keys.split("_")]
     return mission, poses if len(poses) > 1 else poses[0], phase == "night"
 
 
-def camera_poses(mission):
-    data = json.loads((BOOKMARKS / f"{mission}_camera.json").read_text(encoding="utf-8"))
-    by = {b["name"]: b for b in data["bookmarks"]}
+def camera_poses(mission, install=None):
+    """The mission's own set, or for a mission without one the same angles over the place where the player's first unit starts (`install`/mission.fst)."""
+    own = BOOKMARKS / f"{mission}_camera.json"
+    by = {b["name"]: b for b in json.loads(own.read_text(encoding="utf-8"))["bookmarks"]} if own.is_file() else {}
+    if not set(CAMERA_SET) <= set(by):
+        if install is None:
+            raise ValueError(f"{mission} has no camera set in {BOOKMARKS}; its start place comes from the install's mission.fst")
+        x, y = player_start(Path(install) / "mission.fst", mission)
+        by = {n: {"pos": [x, y, 0], "rot": rot, "proj": proj, "alt": alt} for n, rot, proj, alt in START_POSES}
     return [by[n] | {"name": n} for n in CAMERA_SET]
+
+
+START_POSES = (("oblique_default", 45, 35, 1200), ("wolfman", 45, 60, 6000), ("low_horizon_0", 0, 10, 150), ("sun_facing_low", 45, 12, 150))   # as mc2_24's set
+
+
+def player_start(archive, mission):
+    sys.path.insert(0, str(ROOT / "tools" / "mc2data"))
+    import stock_missions
+    data, members = stock_missions.fst_members(Path(archive))
+    member = next((row for row in members if row[0].lower() == f"data/missions/{mission}.fit"), None)
+    text = (stock_missions.fst_blob(data, *member[1:]) or b"").decode("latin-1") if member else ""
+    for part in re.findall(r"(?ms)^\[Part\d+\](.*?)(?=^\[|\Z)", text):
+        at = [re.search(rf"(?m)^f Position{axis}\s*=\s*(\S+)", part) for axis in "XY"]
+        if re.search(r"(?mi)^b PlayerPart\s*=\s*(?:TRUE|1)\b", part) and all(at):
+            return float(at[0][1]), float(at[1][1])
+    raise ValueError(f"no player unit for {mission} in {archive}")
 
 
 SWEEP_LEAD_FRAMES = 600
@@ -163,7 +194,7 @@ def sweep_pose(base, u):
 
 def stock_scene(exe, directory, mission, size, dwell_s, sweep=False, sha=None, gpu=None, arm_env=None, pose=None, night=False):
     """Live mission (native lighting, sim running), camera cycling the CAMERA_SET, 4K; sweep=True: one continuous moving-camera sweep instead."""
-    poses = pose if isinstance(pose, list) else [pose] if pose else camera_poses(mission)
+    poses = pose if isinstance(pose, list) else [pose] if pose else camera_poses(mission, Path(exe).parent)
     if sweep:
         base = next(p for p in poses if p["name"] == "low_horizon_0")
         poses = [sweep_pose(base, i / SWEEP_FRAMES) for i in range(SWEEP_FRAMES)]
@@ -1018,7 +1049,7 @@ def capture_one(args, name, d, exe, arm_env, label, *, exe_hash, remaining, gate
                     seconds = args.soak_s if name.endswith("-soak") else args.duration
                     rbb.perf_run(exe, d, scenario, name.split("-")[1], size, seconds, args.sha)
                 elif "@" in name:
-                    mission, pose, night = elevation_scene(name)
+                    mission, pose, night = elevation_scene(name, exe.parent)
                     stock_scene(exe, d, mission, size, args.dwell, sha=args.sha, gpu=args.gpu, arm_env=arm_env, pose=pose, night=night)
                 elif name in OWNER_SCENES:
                     mission, pose = owner_pose(name)

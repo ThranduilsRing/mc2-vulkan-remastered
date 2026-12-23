@@ -332,3 +332,17 @@ def test_kept_capture_must_match_requested_arm_env_and_gpu(tmp_path, kw, match):
     with pytest.raises(ValueError, match=match):
         profile_4k.check_receipt(d, EXE, SHA, (3840, 2160), **kept)
     profile_4k.check_receipt(d, EXE, SHA, (3840, 2160), arm_env={"MC2_X": "1"}, gpu="xtx")
+
+
+def test_a_mission_without_a_camera_set_is_seen_from_the_players_start(tmp_path, monkeypatch):
+    sys.path.insert(0, str(ROOT / "tools" / "mc2data"))
+    import stock_missions
+    fit = b"[Part1]\nb PlayerPart = FALSE\nf PositionX = 1.0\nf PositionY = 2.0\n\n[Part2]\nb PlayerPart = TRUE\nf PositionX = -6208.0\nf PositionY = -5525.5\n\n[Part3]\n"
+    monkeypatch.setattr(stock_missions, "fst_members", lambda p: (b"", [("data/missions/mc2_18.fit", 0, 0, 0)]))
+    monkeypatch.setattr(stock_missions, "fst_blob", lambda *a: fit)
+    poses = profile_4k.camera_poses("mc2_18", tmp_path)
+    assert [p["name"] for p in poses] == list(profile_4k.CAMERA_SET) and all(p["pos"] == [-6208.0, -5525.5, 0] for p in poses)
+    assert profile_4k.elevation_scene("mc2_18@p12", tmp_path)[1]["proj"] == 12
+    assert profile_4k.camera_poses("mc2_01", tmp_path)[0]["pos"] == [2496, -1941, 0]   # its own set, as before
+    with pytest.raises(ValueError, match="no player unit for mc2_19"):
+        profile_4k.camera_poses("mc2_19", tmp_path)
