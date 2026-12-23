@@ -26,7 +26,10 @@ TEST_CASE("angular_cull: a box with a corner on screen is never dropped") {
         f.i = glm::normalize(glm::cross(fwd, glm::vec3{0, 0, 1}));
         f.k = glm::cross(f.i, f.j);
         const float h = std::tan(u(0.2f, 0.8f)), v = std::tan(u(0.2f, 0.8f));
-        const glm::vec3 mn{-u(0.5f, 40), 0, -u(0.5f, 40)}, mx{u(0.5f, 40), u(0.5f, 30), u(0.5f, 40)};
+        glm::vec3 mn{-u(0.5f, 40), 0, -u(0.5f, 40)}, mx{u(0.5f, 40), u(0.5f, 30), u(0.5f, 40)};
+        if (n % 4 == 1) mn.y = -u(0.5f, 30);                              // a model that reaches below its foot
+        if (n % 4 == 2) mn.x = u(0, mx.x);                                // wholly on one side of the foot axis
+        if (n % 4 == 3) { mx.z = -u(0, -mn.z); mn.y = -u(0.5f, 30); }     // both, on the other side
         const glm::vec3 foot{u(-60, 60), u(-60, 60), u(-20, 20)};
         const float rot = u(0, 6.2831853f);
         bool corner = false;
@@ -50,6 +53,27 @@ TEST_CASE("angular_cull: a box with a corner on screen is never dropped") {
     CHECK(withCorner > 1000);
     CHECK(dropped == 0);
     MESSAGE("boxes with a corner on screen ", withCorner, ", dropped now ", dropped, ", dropped by the old form ", oldDropped);
+}
+
+TEST_CASE("angular_cull: the barrack of mc2_02 stays at the camera where the owner's film loses it") {
+    // Film building-cull-2105.mp4, frame 93: 90 degree lens, camera solved from the picture (rms 0.7 px), barrack box from the mission.
+    const glm::vec3 eye{699.4f, -1069.6f, 192.7f}, foot{832.0f, -1002.7f, 132.7f}, mn{-19.8f, -0.2f, -15.0f}, mx{19.5f, 19.6f, 58.0f};
+    const float turn = 175.8f * 0.01745329f, pitch = 14.84f * 0.01745329f, h = 1.0f, v = 0.5625f, extent = 64.3f;
+    Frame f;
+    f.j = {std::sin(turn) * std::cos(pitch), -std::cos(turn) * std::cos(pitch), -std::sin(pitch)};
+    f.i = glm::normalize(glm::cross(f.j, glm::vec3{0, 0, 1}));
+    f.k = glm::cross(f.i, f.j);
+    const float yaw = 45.0f * 0.01745329f;
+    glm::vec3 corner{mn.x * std::cos(yaw) - mx.z * std::sin(yaw), mn.x * std::sin(yaw) + mx.z * std::cos(yaw), mx.y};   // the far roof corner
+    corner += foot - eye;
+    f.trans_to_frame(corner);
+    CHECK((corner.y > 0 && std::fabs(corner.x) < corner.y * h && std::fabs(corner.z) < corner.y * v));
+    const auto bound = mc2::angularBoundOfBox(mn, mx, extent);
+    CHECK_FALSE(mc2::angularSphereOutside(foot - eye, bound.lift, bound.radius, glm::vec3{0}, f, v, h));
+    // The test this replaces added radius / distance to the tangent; with a 90 degree lens that is half the reach needed, and it said outside.
+    glm::vec3 oc = foot - eye;
+    f.trans_to_frame(oc);
+    CHECK(std::fabs(oc.x / oc.y) > h + extent / glm::length(oc));
 }
 
 TEST_CASE("angular_cull: centre behind the camera, sphere touching the view") {
