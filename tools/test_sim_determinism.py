@@ -248,6 +248,26 @@ def test_detail_diff_fails_when_an_inner_frame_lacks_a_mover_it_declares(tmp_pat
     assert rc == 2 and "1 frame(s) of" in out and "first at simframe 3" in out and len(out.splitlines()) == 1
 
 
+@pytest.mark.parametrize("frames, words", [((1, 3), "1 frame(s) before it are missing"), ((1, 1, 2), "the frame comes twice")])
+def test_detail_diff_fails_when_a_frame_is_missing_or_comes_twice(tmp_path, capsys, frames, words):
+    """954 r3: both logs without frame 2 passed as "simframe 1-3"; a frame written twice kept only its last records, so a difference in
+    the first went unseen."""
+    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1}, frames)
+    b = _detail_log(tmp_path / "b.log", {7: 1, 8: 1}, frames)
+    Path(a).write_text(Path(a).read_text(encoding="utf-8").replace("id=7 vd=0 pos=7.0000", "id=7 vd=0 pos=9.0000", 1), encoding="utf-8")
+    rc, out = _detail_diff(capsys, a, b)
+    assert rc == 2 and words in out and len(out.splitlines()) == 1
+
+
+def test_detail_diff_fails_when_a_mover_comes_twice_in_a_frame(tmp_path, capsys):
+    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1})
+    lines = Path(a).read_text(encoding="utf-8").splitlines(True)
+    twice = next(i for i, ln in enumerate(lines) if "simframe=2 id=7 " in ln)
+    Path(a).write_text("".join(lines[:twice] + [lines[twice].replace("pos=7.0000", "pos=9.0000")] + lines[twice:]), encoding="utf-8")
+    rc, out = _detail_diff(capsys, a, _detail_log(tmp_path / "b.log", {7: 1, 8: 1}))
+    assert rc == 2 and "mover 7 comes twice" in out and "simframe 2" in out
+
+
 def test_detail_diff_compares_both_missions_of_a_log_that_starts_its_frames_again(tmp_path, capsys):
     first, second = _detail_log(tmp_path / "1.log", {7: 1, 8: 1}), _detail_log(tmp_path / "2.log", {7: 5, 8: 5})
     a, b = tmp_path / "a.log", tmp_path / "b.log"
