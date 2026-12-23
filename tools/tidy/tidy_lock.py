@@ -16,7 +16,6 @@ import json
 import os
 import sys
 import subprocess
-import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -114,7 +113,8 @@ def clear_stop(tree_abs: str) -> None:
 
 
 def scratch_root() -> str:
-    return os.environ.get("MC2_TIDY_SCRATCH") or os.path.join(tempfile.gettempdir(), "mc2-tidy")
+    from smoke_lib.paths import SCRATCH_ROOT              # the one home of the scratch folder; never %TEMP% on C:
+    return os.environ.get("MC2_TIDY_SCRATCH") or SCRATCH_ROOT + "/tidy-runs"
 
 
 class OwnWorktree:
@@ -138,7 +138,11 @@ class OwnWorktree:
         extra = {"GIT_CONFIG_COUNT": str(n + 1), f"GIT_CONFIG_KEY_{n}": "core.autocrlf", f"GIT_CONFIG_VALUE_{n}": "false"}
         self.saved = {k: os.environ.get(k) for k in extra}
         os.environ.update(extra)
-        _git_util.git_out(self.repo, "worktree", "add", "-q", "-b", self.branch, self.path, self.start)
+        try:
+            _git_util.git_out(self.repo, "worktree", "add", "-q", "-b", self.branch, self.path, self.start)
+        except BaseException:
+            self._restore_env()
+            raise
         print(f"tidy: working in {self.path} on new branch {self.branch} (from {self.start[:10]}); uncommitted work in {self.repo} "
               f"is not part of this run and is not touched", flush=True)
         return self
@@ -154,7 +158,7 @@ class OwnWorktree:
         try:
             if dirty:
                 print(f"tidy: {self.path} holds results that are not committed ({' '.join(dirty[:8])}); it is kept", flush=True)
-            elif os.path.isdir(self.path):
+            else:
                 _git_util.git(self.repo, "worktree", "remove", "--force", self.path)    # this run's entry only; never `worktree prune`
                 if os.path.isdir(self.path):
                     print(f"tidy: {self.path} could not be removed (a file is in use?); delete the folder yourself", flush=True)
@@ -165,12 +169,15 @@ class OwnWorktree:
                 _git_util.git(self.repo, "branch", "-D", self.branch)          # ours, with nothing on it
                 print("tidy: nothing to take over", flush=True)
         finally:
-            for k, v in self.saved.items():
-                if v is None:
-                    os.environ.pop(k, None)
-                else:
-                    os.environ[k] = v
+            self._restore_env()
         return False
+
+    def _restore_env(self):
+        for k, v in self.saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 def prepare_tree(wt: str, tree: str, full: bool = True) -> None:
@@ -184,8 +191,9 @@ def prepare_tree(wt: str, tree: str, full: bool = True) -> None:
         cmd = [sys.executable, os.path.join(wt, "tools", "build_all_targets.py"), "--root-only", "--keep-going"]
     else:
         cmd = [sys.executable, os.path.join(wt, "scripts", "configure_ninja.py"), "--build-dir", tree] + (["--build"] if full else [])
-    print("tidy: preparing a build tree in the worktree: " + " ".join(cmd[1:]), flush=True)
-    r = console_child.run_console(subprocess.run, cmd, cwd=wt)    # background-launch: allow cmake/ninja build of the worktree's own tree, never the game
+    # The worktree is outside the compile cache's fixed roots, so this build is cold (a full rebuild): the cache's own override says so.
+    print("tidy: preparing a build tree in the worktree (cold, no compile cache; this takes a full build): " + " ".join(cmd[1:]), flush=True)
+    r = console_child.run_console(subprocess.run, cmd, cwd=wt, env=dict(os.environ, MC2_ALLOW_COLD="1"))    # background-launch: allow cmake/ninja build of the worktree's own tree, never the game
     if not os.path.exists(os.path.join(wt, tree, "build.ninja")):
         raise SystemExit(f"tidy: the build tree {tree} could not be made in {wt} (exit {r.returncode})")
 
