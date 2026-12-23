@@ -9,7 +9,7 @@ Only the possessed mech is driven; it uses the same mover control interface and 
 |---|---|
 | W | throttle up (hold; the setting HOLDS when released): forward |
 | S | throttle down, then (a second press past zero) reverse |
-| A / D | option "Pilot steering" = Keys: turn the legs left / right (pivots in place when standing). = Mouse (default): while moving, lean the legs' heading 45 degrees left / right of the aim; released, they swing back under the aim; no effect standing |
+| A / D | option "Pilot steering" = Keys: turn the legs left / right (pivots in place when standing). = Mouse (default): while moving, lean the legs' heading 45 degrees off the aim, so that A always goes to the left of the screen and D to the right, also in reverse; released, they swing back under the aim; no effect standing |
 | Mouse | aim (torso twist + reticle). Pilot steering = Mouse (default): under throttle (forward or reverse) the legs turn toward the aim at the chassis turn rate and the torso twist shrinks to zero; standing, the legs turn only when the aim leaves the torso twist range, in place. Pilot steering = Keys: the legs ignore the mouse. X full stop; C centre torso |
 | F8 | possess the first lance mech / hand it back to the AI |
 | F7 | cycle chase, cockpit, tactical view |
