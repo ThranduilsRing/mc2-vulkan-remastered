@@ -372,20 +372,39 @@ def test_a_name_that_gets_another_tree_has_it_since_then(registry, tmp_path):
 
 
 @pytest.mark.parametrize("missing", [True, False])
-def test_a_registry_that_was_out_of_reach_once_does_not_make_the_lane_another(registry, tmp_path, missing):
-    """Review of 50e9c9dc: git did not answer in time, the state said "detached", and the lane's renewed claim then looked like somebody else's."""
-    install, asked = tree(tmp_path / "wt-pool-22", {".deployed_manifest.csv": b"m"}), []
+def test_no_state_is_written_while_the_registry_is_out_of_reach(registry, tmp_path, monkeypatch, missing):
+    """Reviews of 50e9c9dc and 50a600ce: the state then said "detached", and the lane, or the next one, was taken for somebody else."""
+    install = tree(tmp_path / "wt-pool-22", {".deployed_manifest.csv": b"m", si.MARKER: b"{}"})
+    monkeypatch.setattr(si, "REGISTRY_WAIT_S", 0)
     store = tmp_path / "registry.json"
     store.unlink() if missing else store.write_text("{", encoding="utf-8")
-    si.finish(install, "", {"system.cfg": [1]})
-    used(install, 14)
-    registry((POOL, "study", 1))
-    assert not si.hand_over(install, "", run=None)
-    state = si.read_state(install)
-    assert (state["for"], state["copies"]) == ("study", {"system.cfg": [1]}) and state["since"]
-    used(install, 1)
-    registry((POOL, "next", 0))
-    assert si.hand_over(install, "", run=lambda argv, **_: asked.append(1) or subprocess.CompletedProcess(argv, 0)) and asked == [1]
+    with pytest.raises(SystemExit, match="whose it is"):
+        si.finish(install, "", {"system.cfg": [1]})
+    assert si.read_state(install) == {} and (install / si.MARKER).exists()                     # not ready: no game starts, the next refresh does it again
+
+
+def test_an_install_that_nobody_had_a_claim_for_is_not_the_next_lanes(registry, tmp_path):
+    install = tree(tmp_path / "wt-pool-22", {".deployed_manifest.csv": b"m"})
+    si.finish(install, "", {})
+    used(install, 5)
+    registry((POOL, "next", 1))
+    assert si.hand_over(install, "", run=lambda argv, **_: subprocess.CompletedProcess(argv, 0))
+
+
+@pytest.mark.parametrize("work_tree, name", [(POOL, "wt-pool-22"), ("A:/Games/mc2-slot06", "pc-lane-06")])
+@pytest.mark.parametrize("branch", ["", "claude/switched"])
+def test_a_lane_that_renews_its_claim_after_a_session_came_is_the_same_lane(registry, tmp_path, work_tree, name, branch):
+    """Review of 50a600ce: the renewed claim moved behind the session's, which then had the place."""
+    install = tree(tmp_path / name, {".deployed_manifest.csv": b"m"})
+    registry((work_tree, "claude/n", 24))
+    si.claim(install, "claude/n")
+    used(install, 23)
+    registry((work_tree, "a-session", 14), (work_tree, "claude/n", 10))
+    store = tmp_path / "registry.json"
+    store.write_text(store.read_text().replace('"branch": "a-session"', '"branch": "claude/n"'))
+    assert not si.hand_over(install, branch, run=None)
+    registry((work_tree, "claude/n", 10), (work_tree, "a-session", 9))
+    assert not si.hand_over(install, branch, run=None)
 
 
 @pytest.mark.parametrize("work_tree, name", [(POOL, "wt-pool-22"), ("A:/Games/mc2-slot06", "pc-lane-06")])
@@ -486,13 +505,14 @@ def test_what_was_put_aside_goes_after_a_day_when_nobody_has_the_place(tmp_path,
     stamp = lambda hours: time.strftime("%Y%m%d-%H%M%S", time.localtime(time.time() - hours * 3600))  # noqa: E731
     old, new = stamp(30), stamp(20)
     tree(tmp_path, {f"{p}/{t}/a.sav": b"s" for p in ("wt-pool-22", "wt-pool-23-b") for t in (old, new)})
+    tree(tmp_path, {"wt-pool-23-b/2099-somebody/a": b"no time: not ours"})
     left = lambda: {p.relative_to(tmp_path).as_posix() for p in tmp_path.glob("wt-pool*/*")}  # noqa: E731
     (tmp_path / "registry.json").write_text("{", encoding="utf-8")
     si.purge_left(tmp_path)
-    assert len(left()) == 4
+    assert len(left()) == 5
     registry((POOL, "stale-but-there", 40))
     si.purge_left(tmp_path)
-    assert left() == {f"wt-pool-22/{old}", f"wt-pool-22/{new}", f"wt-pool-23-b/{new}"}
+    assert left() == {f"wt-pool-22/{old}", f"wt-pool-22/{new}", f"wt-pool-23-b/{new}", "wt-pool-23-b/2099-somebody"}
 
 
 @nt_only
