@@ -116,3 +116,11 @@ def test_cutout_geometry_reports_each_primitive_once():
     assert "g.opaque ? VK_GEOMETRY_OPAQUE_BIT_KHR : VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR" in text
     assert "static_cast<uint32_t>(VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR)" in text
     assert "g.proceduralBounds ? 0u : g.opaque" in text
+
+
+def test_cutout_classes_are_off_while_the_sun_ray_filters():
+    # Opaque/Transparent classes are proved for the nearest mip-0 read only; a filtered read lets partial light past an all-fail triangle.
+    host = (ROOT / "GameOS" / "gameos" / "vk_rt_scene.cpp").read_text(encoding="utf-8")
+    assert "constexpr bool kClassifyCutouts = false;" in host
+    assert "kClassifyCutouts ? alphaFor(row) : nullptr" in host
+    assert "const AlphaCoverage* alpha = alphaFor(row);" not in host
