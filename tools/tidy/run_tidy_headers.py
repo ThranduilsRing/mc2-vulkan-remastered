@@ -113,6 +113,12 @@ def read_bytes(rel: str) -> bytes:
         return fh.read()
 
 
+def stamp(rel: str) -> tuple:
+    """(mtime_ns, size): a save during a build changes it even when the bytes end as they were (old text, then the set text back)."""
+    st = os.stat(os.path.join(ROOT, rel))
+    return st.st_mtime_ns, st.st_size
+
+
 class Proof:
     """Applies a subset of the proposed header edits to the tree and compares every affected object with its pre-edit digest."""
 
@@ -122,12 +128,14 @@ class Proof:
         self.headers = sorted(edited)
         self.objs = sorted({o for h in self.headers for o in includers[h]})
         self.on_disk = dict(orig)
+        self.stamps = {}                      # header -> stamp() when apply() set it
         self.before = {}
         self.noisy = set()                    # objects that differ between two compiles of identical input
         self.deterministic = set()            # objects already checked and found stable
         self.verified = None                  # (frozenset of applied headers) of the last probe that built clean
 
     def baseline(self) -> int:
+        self.apply(set())
         rc, _ = rts.ninja_objects_targets(self.tree_abs, self.objs, self.jobs)
         self.check_built()
         if rc:
@@ -137,12 +145,12 @@ class Proof:
 
     def apply(self, subset) -> None:
         """Make the tree hold the edited text for `subset` and the original text for every other proposed header.
-        A header that holds neither was edited by somebody during the run: it is left as it is, the others are set, and the run stops."""
+        A header that holds neither, or was saved since apply() set it, was edited by somebody during the run: it is left as it is, the others are set, and the run stops."""
         foreign = []
         for h in self.headers:
             want = self.edited[h] if h in subset else self.orig[h]
             now = read_bytes(h)
-            if now not in (self.edited[h], self.orig[h]):
+            if now not in (self.edited[h], self.orig[h]) or (h in self.stamps and stamp(h) != self.stamps[h]):
                 foreign.append(h)
                 continue
             if now != want:
@@ -150,13 +158,15 @@ class Proof:
                     fh.write(want)
                 self.verified = None          # the objects on disk were built from other bytes
             self.on_disk[h] = want
+            self.stamps[h] = stamp(h)
         if foreign:
             raise SystemExit("run_tidy_headers: edited by somebody during the run, left as it is: " + " ".join(foreign))
 
     def check_built(self) -> None:
-        """After a build: every proposed header must still hold the bytes apply() put there. Anything else, even the original text put
-        back by an editor, may be what the compiler read, so the comparison proves nothing: the run stops and leaves the file as it is."""
-        moved = [h for h in self.headers if read_bytes(h) != self.on_disk[h]]
+        """After a build: every proposed header must still hold the bytes apply() put there, untouched since. Anything else, even the
+        original text put back by an editor, may be what the compiler read, so the comparison proves nothing: the run stops and leaves the
+        file as it is."""
+        moved = [h for h in self.headers if read_bytes(h) != self.on_disk[h] or stamp(h) != self.stamps.get(h)]
         if moved:
             raise SystemExit("run_tidy_headers: edited by somebody during the build, left as it is: " + " ".join(moved))
 

@@ -311,6 +311,34 @@ def test_uncommitted_edits_stay_and_are_not_committed(wt, batch):
     assert open(full, "rb").read() == wip and tip(wt) == ""
 
 
+def test_a_checkout_with_autocrlf_true_names_it_as_the_reason(wt, batch):
+    run(wt, "config", "core.autocrlf", "true")
+    full = os.path.join(wt, "src/a.cpp")
+    open(full, "wb").write(open(full, "rb").read().replace(b"\n", b"\r\n"))   # what such a checkout writes
+    rows, accepted, _ = batch(("LG08", "a.cpp"), digest=no_build)
+    assert [r[4] for r in rows] == ["STALE"] and "core.autocrlf=true" in rows[0][5] and not accepted
+
+
+@pytest.mark.parametrize("build", ["base", "patched"])
+def test_other_bytes_and_then_the_set_bytes_saved_during_a_build_are_not_accepted(wt, batch, build):
+    full = os.path.join(wt, "src/a.cpp")
+    seen = []
+
+    def digest(wt, path):
+        held = open(full, "rb").read()
+        if (b"[k, v]" in held) == (build == "patched"):
+            st = os.stat(full)
+            open(full, "wb").write(CASTS.encode() + b"// the compiler may read this\n")
+            open(full, "wb").write(held)                       # and the bytes the run set, again, a second later
+            os.utime(full, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+            seen.append(held)
+        return "D"
+    with pytest.raises(SystemExit) as e:
+        batch(("LG08", "a.cpp"), digest=digest)
+    assert "src/a.cpp" in str(e.value) and tip(wt) == ""
+    assert open(full, "rb").read() == seen[0]                  # left as it is
+
+
 def test_the_old_bytes_put_back_during_the_patched_build_are_not_accepted(wt, batch):
     full = os.path.join(wt, "src/a.cpp")
 

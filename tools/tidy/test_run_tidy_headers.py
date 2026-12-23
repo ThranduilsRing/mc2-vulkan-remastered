@@ -222,18 +222,43 @@ def test_the_original_bytes_put_back_during_a_build_prove_nothing(tmp_path, monk
     assert (tmp_path / "a.h").read_bytes() == b"user wip\n"
 
 
-def test_a_header_saved_during_the_base_build_stops_before_any_edit(tmp_path, monkeypatch):
+def _save_twice(path, middle):
+    """An editor saves `middle`, then the bytes the file held again, a second later (so no coarse file time hides it)."""
+    held, st = path.read_bytes(), os.stat(path)
+    path.write_bytes(middle)
+    path.write_bytes(held)
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+
+
+def test_the_old_text_and_then_the_set_text_saved_during_a_build_prove_nothing(tmp_path, monkeypatch):
+    class SavedTwice(_DirtyProof):
+        def bad_objects(self):
+            if (tmp_path / "a.h").read_bytes() == b"user wip\ntidy edit\n":
+                _save_twice(tmp_path / "a.h", b"user wip\n")      # the compiler may have read the old text in between
+            return set()
+    with pytest.raises(SystemExit) as stop:
+        _run_dirty(tmp_path, monkeypatch, SavedTwice)
+    assert "a.h" in str(stop.value)
+    assert (tmp_path / "a.h").read_bytes() == b"user wip\ntidy edit\n"   # left as it is, not set back by the stop
+
+
+@pytest.mark.parametrize("save", ["other text", "other text, then the old text again"])
+def test_a_header_saved_during_the_base_build_stops_before_any_edit(tmp_path, monkeypatch, save):
     monkeypatch.setattr(rth, "ROOT", str(tmp_path))
     (tmp_path / "a.h").write_bytes(b"old\n")
 
     def build(*_a):
-        (tmp_path / "a.h").write_bytes(b"saved during the build\n")
+        if save == "other text":
+            (tmp_path / "a.h").write_bytes(b"saved during the build\n")
+        else:
+            _save_twice(tmp_path / "a.h", b"saved during the build\n")
         return 0, []
     monkeypatch.setattr(rts, "ninja_objects_targets", build)
     proof = rth.Proof(str(tmp_path), {"a.h": {"o1"}}, {"a.h": b"old\n"}, {"a.h": b"new\n"}, 1)
+    left = (tmp_path / "a.h").read_bytes
     with pytest.raises(SystemExit) as stop:
         proof.baseline()
-    assert "a.h" in str(stop.value) and (tmp_path / "a.h").read_bytes() == b"saved during the build\n"
+    assert "a.h" in str(stop.value) and left() == (b"saved during the build\n" if save == "other text" else b"old\n")
 
 
 def _tidy_tree(tmp_path, monkeypatch):
