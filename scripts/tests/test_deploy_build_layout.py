@@ -151,11 +151,18 @@ def test_deploy_no_example_mods_payload_and_manifest(tmp_path, monkeypatch, caps
     lean = dp.enumerate_payload(str(ROOT), build, "mc2.exe", "mc2.pdb", no_example_mods=True)
     assert {rel for _, rel, _ in lean} == {rel for _, rel, _ in default} - examples
     assert "[DEPLOY] example mods skipped (--no-example-mods)" in capsys.readouterr().out
+    # One file per folder and kind on the drive (12-23: all 4,000 for each run of the board); example mods stay in, so leaving them out is still judged.
+    kept = set({(os.path.dirname(rel), Path(rel).suffix.casefold()): rel for _, rel, _ in lean}.values())
+    monkeypatch.undo()
+    monkeypatch.setattr(dp, "declared_assets", lambda root: {})
+    whole = dp.enumerate_payload
+    monkeypatch.setattr(dp, "enumerate_payload", lambda *a, **k: [i for i in whole(*a, **k) if i[1] in kept or i[1] in examples])
     target = tmp_path / "install"
-    for _, rel, _ in lean:
+    for rel in kept:
         _touch(target / rel)
     dp.write_manifest_only(str(ROOT), build, "mc2.exe", "mc2.pdb", str(target), no_example_mods=True)
-    assert not any(rel.startswith("mods/") for rel in dp.read_manifest(str(target)))
+    listed = dp.read_manifest(str(target))
+    assert len(listed) >= len(kept) and not any(rel.startswith("mods/") for rel in listed)
     assert dp.verify_only(str(target), strict=True) == 0
 
 
