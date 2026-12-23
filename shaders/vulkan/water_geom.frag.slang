@@ -969,36 +969,34 @@ void main([[vk::location(0)]] float4 Color,
                 + 0.5 * dot(fftSlope, fftSlope) * coastWeight * coastWeight * (1.0 - resolved * resolved);
         waveSlope = waveSlope * retained + fftSlope * resolved * coastWeight;
     }
-    // The atoll sea: where this pixel lies (lagoon, reef, open sea) and the swell that passes it.
+    // The atoll sea: where this pixel lies (lagoon or open sea), the swell that passes it and the wind ripples on top.
     const bool atoll = wv == 5 && F.hazeHorizon.w > 0.0 && hasVisual && shorelineLook == 1;
-    AtollPlace place; place.lagoon = 0.0; place.reef = 0.0; place.apron = 0.0; place.surf = 0.0; place.open = 0.0;
-    AtollSwell swell; swell.slope = float2(0.0); swell.crest = 0.0; swell.a.since = 1e3; swell.a.power = 0.0; swell.a.own = 0.0; swell.b = swell.a;
+    AtollPlace place; place.lagoon = 0.0; place.open = 0.0;
+    AtollSwell swell; swell.slope = float2(0.0); swell.crest = 0.0;
     float enclosed = 0.0, rise = 0.0;
     if (atoll) {
         float4 field = waterAtollField(WorldPos.xy); place = atPlace(WorldPos.xy, field.xyz, field.w); enclosed = field.z;
-        // The waves rise and break where the bottom comes up: on the reef edge and over the outer shallows of an open coast.
-        rise = max(place.surf, smoothstep(3.0, 14.0, shoreDepth) * (1.0 - smoothstep(70.0, 150.0, shoreDepth)));
+        rise = smoothstep(3.0, 14.0, shoreDepth) * (1.0 - smoothstep(60.0, 140.0, shoreDepth));   // the waves stand higher where the bottom comes up
     }
     // glsl-studies 12 swell. The river-flow term is gone (owner 12-18: MC2 has no flow data, it drew zig-zag line fields in channels).
-    float2  ripple = float2(0.0);
+    AtollRipple wind; wind.slope = float2(0.0); wind.seen = 0.0; wind.lost = 0.0;
     float2  riverFlow = float2(0.0, -1.0);
     float riverAmt = 0.0;
     if (kLowWater == 0 && debugMode != 3 && F.debug.y < 0.5) {
         // The swell runs right up to the swash zone (owner 11-29: no calm band along the coast); the swash takes over there.
         float openAmt = 1.0 - (1.0 - smoothstep(8.0, 40.0, shoreDistance)) * smoothstep(0.04, 0.08, length(shoreGrad));
         // Value 5 shades no swell at all: its long crests were the wide dark and light bands (owner reference 12-22 11:25). Ripples only.
-        if (wv == 5) waveSlope = waterRippleSlope(WorldPos.xy, time, shoreDx, shoreDy);
+        if (wv == 5 && !atoll) waveSlope = waterRippleSlope(WorldPos.xy, time, shoreDx, shoreDy);
         if (atoll) {
-            ripple = waveSlope;
+            wind = atRipple(WorldPos.xy, time, lerp(1.0, 1.35, saturate(F.hazeHorizon.w - 1.0)) * lerp(0.55, 1.0, smoothstep(6.0, 60.0, shoreDepth)), footprint);   // calmer over the sand
             // The bays behind the reef get smaller waves, also where an island lies in front: what comes through the passes fans out (owner 12-22 14:18).
             place.open = max(place.open, place.lagoon * lerp(0.60, 0.72, place.open));
             float reach = min(place.open, lerp(1.0, 0.8, place.lagoon)) * smoothstep(0.0, 14.0, shoreDepth);
             if (reach > 0.0) {
                 swell = atSwell(WorldPos.xy, time, min(F.hazeHorizon.w, 1.0), rise, footprint);
                 swell.slope *= reach; swell.crest *= reach;
-                float foams = smoothstep(0.0, 0.5, place.open); swell.a.power *= foams; swell.b.power *= foams;
             }
-            waveSlope = waveSlope * (1.0 + 0.5 * swell.crest) + swell.slope;   // the wind ripples stand a little steeper on a crest
+            waveSlope = wind.slope * (1.0 + 0.25 * swell.crest) + swell.slope;   // the wind ripples stand a little steeper on a crest
         }
         if (wv != 5)
         if (openAmt > 0.0) waveSlope += gsSwellSlope(WorldPos.xy, time, footprint, length(viewVec), wv >= 3, swellClock) * openAmt;
@@ -1025,10 +1023,6 @@ void main([[vk::location(0)]] float4 Color,
             cover = crest.cover;
             waveSlope += toShore * (crest.slope * (1.0 - smoothstep(0.05, 0.25, uPx)));
         }
-        if (atoll) {
-            float2 reefFoam = atBreak(WorldPos.xy, time, swell, 0.9 * rise * smoothstep(0.15, 0.6, place.open), 0.5);
-            cover = max(cover, 0.85 * reefFoam.x); surfFresh = max(surfFresh, 0.75 * reefFoam.y);
-        }
         float4 rocks = waterRocks(WorldPos.xy, footprint, toShore, realCoast, time);
         waveSlope += rocks.xy;
         surfFresh = max(surfFresh, 0.6 * rocks.z);
@@ -1046,6 +1040,7 @@ void main([[vk::location(0)]] float4 Color,
             surfFoam = lerp(surfFoam, laceMean, smoothstep(3.0, 9.0, footprint));
         }
     }
+    if (atoll) surfFoam *= 0.72;   // one thin, soft line on the beach, never pure white
     // B: a shoreward-travelling crest train (L 40 wu) in the shallows, so waves visibly arrive (the swell fades out toward the shore).
     float shoreCrest = 0.0;
     if (wv == 1 && kLowWater == 0 && shorelineLook == 1 && debugMode != 3 && coastWeight > 0.0 && length(shoreGrad) > 0.04) {   // not for 3/4: no phase from shoreDistance
@@ -1086,10 +1081,10 @@ void main([[vk::location(0)]] float4 Color,
                  * (1.0 - exp(-kClearWaterK * cd * (1.0 + 1.0 / max(vdir.z, 0.25))))
                  * (1.0 - 0.4 * coastNight);
         if (atoll) {
-            float warm = saturate(F.hazeHorizon.w - 1.0), shallow = atShallow(WorldPos.xy, place, enclosed, waterSoftDepth(WorldPos.xy));
-            waterCol = lerp(kSeaDeep, lerp(AT_SHALLOW, AT_SHALLOW2, warm), shallow)
+            float2 shallow = atShallow(WorldPos.xy, place, enclosed, waterSoftDepth(WorldPos.xy));
+            waterCol = lerp(kSeaDeep, lerp(AT_SHALLOW, AT_PALE, shallow.y), shallow.x)
                      * (1.0 - exp(-AT_K * cd * (1.0 + 1.0 / max(vdir.z, 0.25))));
-            waterCol *= (1.0 + 0.20 * min(swell.crest, 1.0)) * (1.0 - 0.4 * coastNight);   // a little light through the thin top of a wave
+            waterCol *= 1.0 - 0.4 * coastNight;
         }
     } else
     if (shorelineLook == 1)
@@ -1143,7 +1138,7 @@ void main([[vk::location(0)]] float4 Color,
     }
     if (wv == 5) {   // the ripples show as small soft light and dark flanks, no crest lines
         float2 skySide = normalize(uEnv.sunDirLive.xy + float2(1e-4, 0.0));
-        col *= 1.0 + clamp(-2.6 * dot(waveSlope - swell.slope, skySide), -0.22, 0.22);
+        col *= 1.0 + (atoll ? clamp(-0.8 * dot(wind.slope, skySide), -0.2, 0.2) : clamp(-2.6 * dot(waveSlope - swell.slope, skySide), -0.22, 0.22));
     }
     //PORT-END:waterBaseColor
     // A shallow wash rolls toward the coast and recedes in the SAME water draw.
@@ -1235,6 +1230,10 @@ void main([[vk::location(0)]] float4 Color,
     }
     col = lerp(col, F.f9.xyz * nightSky, clamp(F.f8.w, 0.0, 1.0));
     float reflAmount = 0.0;
+    // The atoll sea: sky = the bright patch of sky this pixel mirrors, vivid = 0 calm .. 1 the stronger ripples.
+    const float vivid = saturate(F.hazeHorizon.w - 1.0);
+    float sky = 0.0;
+    if (atoll) sky = atSky(WorldPos.xy, time, 260.0 * waveSlope);
 
     // ---- RUNG-6.5 WATER-REFLECTION PORT (WATER-SKY-REFLECTION-1 + WATER-HDRI-REFL-1) ----
     // Sky setup and Fresnel retain the GL material math; spatial geometry is
@@ -1264,6 +1263,7 @@ void main([[vk::location(0)]] float4 Color,
         // Night: the pale horizon haze mirrored in grazing ripple facets read as white dashes; the moonlit sky reflects dim.
         if (wv == 5) skyReflCol = lerp(skyReflCol, F.f9.xyz * nightSky, 0.8 * grazeW) * (1.0 - 0.6 * coastNight);   // the far sea takes the colour of the sky above the horizon, no blue band
         else if (shorelineLook == 1) skyReflCol *= float3(0.80, 0.95, 1.03) * (1.0 - 0.6 * coastNight);   // coastal: deep water reads blue, not grey (owner refs)
+        if (atoll) skyReflCol *= float3(0.86, 0.99, 1.04);   // the grey sky of the map, a little cooler
         reflectCol = skyReflCol;   // default reflection = sky (fallback/base)
         //PORT-END:waterReflSetup
         float4 geometry=float4(0);
@@ -1292,7 +1292,7 @@ void main([[vk::location(0)]] float4 Color,
                     // A rippled sea smears a hill's image down the screen and breaks its edge up: eight taps along the smear (a bell weight, so no
                     // stacked copies of the edge), all moved by the ripple under this pixel.
                     static const float kBell[4] = { 0.17, 0.15, 0.11, 0.07 };
-                    float2 rip = float2(waveSlope.x, 2.2 * waveSlope.y) * 0.16;
+                    float2 rip = float2(waveSlope.x, 2.2 * waveSlope.y) * (atoll ? 0.08 : 0.16);
                     // Low water has no ripples that hide the taps: there they lie two texels apart, so they blend instead of showing as stacked copies.
                     float smear = kLowWater != 0 ? min(0.0125, 4.0 * halfTexel.y) : 0.0125;
                     geometry = float4(0.0);
@@ -1323,10 +1323,18 @@ void main([[vk::location(0)]] float4 Color,
             fres = 0.5 * (rs * rs + rp * rp);
         }
         if (wv == 5) fres = REFL_F0 + 0.45 * pow(1.0 - saturate(dot(waveN, vdir)), 3.4);   // mean Fresnel of a wind-rippled sea (Bruneton 2010, slope variance 0.02): never a mirror
-        else fres = max(fres, NEAR_REFL_FLOOR * nearGloss);   // WATER-GLOSS-NEAR
+        float patchMix = 0.0;
+        if (atoll) {
+            // Every facet of the ripples and the swell mirrors another piece of sky: one that leans away from the eye is bright, one that leans toward it lets
+            // one look down into the water. exp() of a slope with this variance has the mean 1, so the brightness stays when ripples get too fine to see.
+            float facet = 5.0 * dot(waveSlope - 0.6 * swell.slope, normalize(vdir.xy + float2(1e-4, 0.0))), torn = exp(clamp(facet, -1.6, 1.1) - 12.50 * wind.seen);
+            fres = (REFL_F0 + 0.45 * pow(1.0 - saturate(vdir.z), 3.4)) * torn;
+            patchMix = sky * lerp(0.055, 0.07, vivid) * (0.6 + 0.9 * pow(1.0 - saturate(vdir.z), 2.0)) * torn * (1.0 - 0.7 * coastNight);
+        }
+        if (wv != 5) fres = max(fres, NEAR_REFL_FLOOR * nearGloss);   // WATER-GLOSS-NEAR
         if (wv == 2) fres = max(fres, 0.2 * nearGloss);   // C: wider near reflection floor   // WATER-GLOSS-NEAR
         // WATER-GRAZE-REFL-1: grazing fragments keep full reflection at distance.
-        reflMix = clamp(fres * u_waterReflStrength * (wv == 5 ? 1.0 : max(waveLOD, fres)), 0.0, REFL_MAX);
+        reflMix = clamp((fres + patchMix) * u_waterReflStrength * (wv == 5 ? 1.0 : max(waveLOD, fres)), 0.0, REFL_MAX);
         // Ripple LOD fades only the legacy sky treatment. Geometry retains
         // Schlick reflectance at distance; coverage fades smoothly to that sky.
         float geometryMix=clamp(fres*u_waterReflStrength,0.0,REFL_MAX);
@@ -1335,13 +1343,6 @@ void main([[vk::location(0)]] float4 Color,
         reflAmount=totalMix;
         //PORT-END:waterReflMix
     }
-    // A wave of a metre shows as a thin line: its narrow face darker, the crest behind it a little lighter.
-    if (atoll) {
-        float2 look = 1.4 * normalize(vdir.xy + float2(1e-4, 0.0)) - 0.7 * normalize(uEnv.sunDirLive.xy + float2(1e-4, 0.0));
-        float flank = dot(swell.slope, look) * saturate(0.55 + 1.6 * dot(ripple, look));   // the ripples break the line up
-        col *= 1.0 + flank / (1.0 + abs(flank) / 0.30);
-    }
-
     // WATER-WAVES-GLINT: sun (moon at night, half strength) specular on the wave normal, after the reflection mix so
     // the glints sit on top of the reflected sky. The sun altitude takes the shadow clamp (mc2_10 authors a horizon sun),
     // and the radiance is the vertex sun light, so sunset tints the glitter path and shadows remove it.
@@ -1356,6 +1357,13 @@ void main([[vk::location(0)]] float4 Color,
             float sg = SUN_SPEC_GAIN * glintScale * sunVis * waterGgxSpec(waveN, vdir, Ls, specAlpha2);
             float3 f3 = float3(uT.missionFlatR, uT.missionFlatG, uT.missionFlatB);
             col = lerp(col, f3 / max(max(f3.r, max(f3.g, f3.b)), 1e-3) * 0.95, 1.0 - exp(-F.debug.w * sg));
+        } else if (atoll) {
+            // The broad glint of a sun behind thin cloud, in the space of slopes (Cox and Munk 1954): grain from the ripples, soft parallel ridges from the
+            // swell, which shows here and hardly at all elsewhere. Ripples too fine for the pixel widen the lobe and lower its peak: the same light, no flicker.
+            float3 h = normalize(vdir + Ls); float2 off = h.xy / max(h.z, 0.1) + waveSlope + 0.9 * swell.slope;
+            float core = lerp(0.0095, 0.0130, vivid), wide = core * lerp(1.7, 1.0, smoothstep(0.3, 1.8, footprint)) + wind.lost;   // close up it is softer
+            float glint = lerp(0.18, 0.24, vivid) * (core + wind.lost + wind.seen) / wide * exp(1.0 - sqrt(1.0 + 2.5 * dot(off, off) / wide));   // pointed, not flat on top: grain, no creases
+            col += min(sunRad * float3(0.90, 1.0, 1.02) * (sunVis * lerp(0.55, 1.0, sky) * glint), float3(lerp(0.5, 0.2, coastNight)));
         } else if (wv == 5) {
             // One wide soft lobe: a sheen under the sun, no separate white points.
             col += min(sunRad * (0.55 * SUN_SPEC_GAIN * glintScale * sunVis * waterGgxSpec(waveN, vdir, Ls, specAlpha2 + 0.03)), float3(lerp(0.5, 0.2, coastNight)));
