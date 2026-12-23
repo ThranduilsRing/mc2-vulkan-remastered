@@ -127,29 +127,6 @@ def _git(repo, *a):
     subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True, **console_child.child_kwargs(redirected=True))  # background-launch: allow test fixture git via console_child.child_kwargs, never the game
 
 
-def test_guard_tu_keeps_uncommitted_edit_of_a_dirty_driver_tu(tmp_path, monkeypatch):
-    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
-    _git(tmp_path, "init", "-q")
-    (tmp_path / "a.cpp").write_bytes(b"committed\n")
-    _git(tmp_path, "add", "a.cpp")
-    _git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
-    (tmp_path / "a.cpp").write_bytes(b"user wip\n")                       # dirty before the run
-    before, mt = b"user wip\n", os.stat(tmp_path / "a.cpp").st_mtime_ns
-    rth.guard_tu("a.cpp", before, mt)                                      # tidy changed nothing
-    assert (tmp_path / "a.cpp").read_bytes() == b"user wip\n"
-    (tmp_path / "a.cpp").write_bytes(b"user wip\ntidy edit\n")             # tidy edited it
-    rth.guard_tu("a.cpp", before, mt)
-    assert (tmp_path / "a.cpp").read_bytes() == b"user wip\n"
-    assert os.stat(tmp_path / "a.cpp").st_mtime_ns == mt
-
-
-def test_guard_tu_reverts_a_tidy_edit_of_a_clean_tu(tmp_path, monkeypatch):
-    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
-    (tmp_path / "b.cpp").write_bytes(b"clean\n")
-    rth.guard_tu("b.cpp", b"clean\n", 1)
-    assert (tmp_path / "b.cpp").read_bytes() == b"clean\n"
-
-
 MT = 1_700_000_000_000_000_000
 
 
@@ -175,15 +152,15 @@ def _run_dirty(tmp_path, monkeypatch, proof, rewrite=None):
     (tmp_path / "a.h").write_bytes(b"user wip\n")
     os.utime(tmp_path / "a.h", ns=(MT, MT))
 
-    def tidy_edit(_argv):
-        (tmp_path / "a.h").write_bytes(b"user wip\ntidy edit\n")
+    def tidy_edit(_name, _rel, before):
+        return before + b"tidy edit\n"
 
     monkeypatch.setattr(rth, "includer_map", lambda tree: {"a.h": {"o1"}})
     monkeypatch.setattr(rth, "target_to_source", lambda tree: {})
     monkeypatch.setattr(rth, "Proof", proof)
     monkeypatch.setattr(rts, "dirty_files", lambda: {"a.h"})
     monkeypatch.setattr(rts, "clang_tidy_exe", lambda: "clang-tidy")
-    monkeypatch.setattr(rts, "rewrite_hook", lambda _name: rewrite or tidy_edit)
+    monkeypatch.setattr(rth, "rewrite_bytes", rewrite or tidy_edit)
     args = types.SimpleNamespace(tree="build", headers=["a.h"], done=None, dry_run=False, lane_excluded_note=None,
                                  rewrite="hook", build_jobs=1)
     return rth.run_batch(args)[0]
@@ -214,13 +191,13 @@ def test_a_run_stopped_in_the_proof_puts_the_uncommitted_edit_back(tmp_path, mon
     assert os.stat(tmp_path / "a.h").st_mtime_ns != MT   # an object may hold the unproven text: ninja has to see a newer header
 
 
-def test_a_run_stopped_in_the_rewrite_puts_the_uncommitted_edit_back(tmp_path, monkeypatch):
-    def half(_argv):
-        (tmp_path / "a.h").write_bytes(b"user")
+def test_a_save_made_while_the_rewrite_runs_survives_a_stop(tmp_path, monkeypatch):
+    def saved_then_stopped(_name, _rel, _before):
+        (tmp_path / "a.h").write_bytes(b"saved during the rewrite\n")
         raise KeyboardInterrupt
     with pytest.raises(KeyboardInterrupt):
-        _run_dirty(tmp_path, monkeypatch, _DirtyProof, rewrite=half)
-    assert (tmp_path / "a.h").read_bytes() == b"user wip\n"
+        _run_dirty(tmp_path, monkeypatch, _DirtyProof, rewrite=saved_then_stopped)
+    assert (tmp_path / "a.h").read_bytes() == b"saved during the rewrite\n"
 
 
 def test_an_edit_made_during_the_proof_is_left_alone(tmp_path, monkeypatch):
@@ -234,22 +211,95 @@ def test_an_edit_made_during_the_proof_is_left_alone(tmp_path, monkeypatch):
     assert (tmp_path / "a.h").read_bytes() == b"typed during the build\n"
 
 
-def test_propose_guards_the_driver_and_stops_at_the_first_tu_that_rewrites(tmp_path, monkeypatch):
-    import types
+def test_the_original_bytes_put_back_during_a_build_prove_nothing(tmp_path, monkeypatch):
+    class Reloaded(_DirtyProof):
+        def bad_objects(self):
+            (tmp_path / "a.h").write_bytes(b"user wip\n")   # an editor reloads the file: the compiler reads the old text, same objects
+            return set()
+    with pytest.raises(SystemExit) as stop:
+        _run_dirty(tmp_path, monkeypatch, Reloaded)
+    assert "a.h" in str(stop.value)
+    assert (tmp_path / "a.h").read_bytes() == b"user wip\n"
+
+
+def test_a_header_saved_during_the_base_build_stops_before_any_edit(tmp_path, monkeypatch):
     monkeypatch.setattr(rth, "ROOT", str(tmp_path))
     (tmp_path / "a.h").write_bytes(b"old\n")
+
+    def build(*_a):
+        (tmp_path / "a.h").write_bytes(b"saved during the build\n")
+        return 0, []
+    monkeypatch.setattr(rts, "ninja_objects_targets", build)
+    proof = rth.Proof(str(tmp_path), {"a.h": {"o1"}}, {"a.h": b"old\n"}, {"a.h": b"new\n"}, 1)
+    with pytest.raises(SystemExit) as stop:
+        proof.baseline()
+    assert "a.h" in str(stop.value) and (tmp_path / "a.h").read_bytes() == b"saved during the build\n"
+
+
+def _tidy_tree(tmp_path, monkeypatch):
+    import types
+    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
+    (tmp_path / "a.h").write_bytes(b"int* p = NULL;\r\n")
     for n, name in enumerate(("one.cpp", "two.cpp", "three.cpp"), 1):
         (tmp_path / name).write_bytes(b"x" * n)
+    t2s = {"o1": "one.cpp", "o1b": "one.cpp", "o2": "two.cpp", "o3": "three.cpp"}
+    return lambda: rth.propose("a.h", b"int* p = NULL;\r\n", types.SimpleNamespace(rewrite=None, tree="build"), "clang-tidy",
+                               {"a.h": set(t2s)}, t2s)
+
+
+def _export(cmd, text):
+    out = next(c for c in cmd if c.startswith("--export-fixes=")).split("=", 1)[1]
+    with open(out, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+FIXES = ("---\nMainSourceFile: 'x'\nDiagnostics:\n  - DiagnosticName: modernize-use-nullptr\n    DiagnosticMessage:\n"
+         "      Replacements:\n        - FilePath: '.\\a.h'\n          Offset: 9\n          Length: 4\n          ReplacementText: nullptr\n"
+         "    BuildDirectory: '{root}'\n...\n")
+
+
+def test_propose_writes_no_file_and_stops_at_the_first_tu_that_rewrites(tmp_path, monkeypatch):
+    run = _tidy_tree(tmp_path, monkeypatch)
     ran = []
 
     def tidy(cmd, **_k):
+        assert "--fix" not in cmd
         tu = next(c for c in cmd if c.endswith(".cpp"))
         ran.append(tu)
-        (tmp_path / tu).write_bytes(b"tidied driver")
+        (tmp_path / tu).write_bytes(b"saved by the user meanwhile")
         if tu == "two.cpp":
-            (tmp_path / "a.h").write_bytes(b"new\n")
+            _export(cmd, FIXES.format(root=str(tmp_path)))
     monkeypatch.setattr(rth.subprocess, "run", tidy)
-    t2s = {"o1": "one.cpp", "o1b": "one.cpp", "o2": "two.cpp", "o3": "three.cpp"}
-    text = rth.propose("a.h", b"old\n", types.SimpleNamespace(rewrite=None, tree="build"), "clang-tidy", {"a.h": set(t2s)}, t2s)
-    assert text == b"new\n" and ran == ["one.cpp", "two.cpp"]
-    assert [(tmp_path / n).read_bytes() for n in ("one.cpp", "two.cpp", "three.cpp")] == [b"x", b"xx", b"xxx"]
+    assert run() == b"int* p = nullptr;\r\n" and ran == ["one.cpp", "two.cpp"]
+    assert (tmp_path / "a.h").read_bytes() == b"int* p = NULL;\r\n"
+    assert [(tmp_path / n).read_bytes() for n in ("one.cpp", "two.cpp", "three.cpp")] == [b"saved by the user meanwhile"] * 2 + [b"xxx"]
+
+
+def test_a_driver_saved_while_clang_tidy_runs_keeps_the_save_when_stopped(tmp_path, monkeypatch):
+    run = _tidy_tree(tmp_path, monkeypatch)
+
+    def tidy(cmd, **_k):
+        (tmp_path / "one.cpp").write_bytes(b"saved by the user meanwhile")
+        raise KeyboardInterrupt
+    monkeypatch.setattr(rth.subprocess, "run", tidy)
+    with pytest.raises(KeyboardInterrupt):
+        run()
+    assert (tmp_path / "one.cpp").read_bytes() == b"saved by the user meanwhile"
+
+
+def test_a_header_saved_while_clang_tidy_runs_stops_the_run_and_stays(tmp_path, monkeypatch):
+    run = _tidy_tree(tmp_path, monkeypatch)
+
+    def tidy(cmd, **_k):
+        (tmp_path / "a.h").write_bytes(b"saved by the user meanwhile")
+        _export(cmd, FIXES.format(root=str(tmp_path)))
+    monkeypatch.setattr(rth.subprocess, "run", tidy)
+    with pytest.raises(SystemExit) as stop:
+        run()
+    assert "a.h" in str(stop.value)
+    assert (tmp_path / "a.h").read_bytes() == b"saved by the user meanwhile"
+
+
+def test_fixes_keep_text_that_yaml_would_read_as_another_type_and_drop_an_overlap():
+    text = b"abcdef"
+    assert rth.apply_fixes(text, [(0, 1, b"0"), (0, 2, b"X"), (3, 0, b"true")]) == b"0bctruedef"

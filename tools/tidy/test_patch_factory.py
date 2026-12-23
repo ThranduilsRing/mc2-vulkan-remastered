@@ -309,3 +309,16 @@ def test_uncommitted_edits_stay_and_are_not_committed(wt, batch):
     rows, accepted, _ = batch(("LG08", "a.cpp"), digest=no_build)
     assert [(r[4], r[5]) for r in rows] == [("STALE", "a: uncommitted changes")] and not accepted
     assert open(full, "rb").read() == wip and tip(wt) == ""
+
+
+def test_the_old_bytes_put_back_during_the_patched_build_are_not_accepted(wt, batch):
+    full = os.path.join(wt, "src/a.cpp")
+
+    def digest(wt, path):
+        if "[k, v]" in open(full).read():
+            open(full, "w", newline="").write(CASTS)   # an editor reloads the file: the compiler reads the old bytes, same digest
+        return "D"
+    with pytest.raises(SystemExit) as e:
+        batch(("LG08", "a.cpp"), digest=digest)
+    assert "src/a.cpp" in str(e.value) and tip(wt) == ""
+    assert open(full, newline="").read() == CASTS
