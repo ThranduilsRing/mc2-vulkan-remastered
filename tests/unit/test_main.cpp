@@ -11,11 +11,51 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+
+namespace {
+
+// --cases-ran=<file>: the name of every case that ended, one a line, then "end <result>". tools/build_contract_harnesses.py compares it
+// with the case list. The printed log cannot show that: a program that a case starts writes into the middle of its lines.
+std::FILE* cases_ran = nullptr;
+
+struct CasesRan : doctest::IReporter {
+    const doctest::TestCaseData* current = nullptr;
+    explicit CasesRan(const doctest::ContextOptions&) {}
+    void report_query(const doctest::QueryData&) override {}
+    void test_run_start() override {}
+    void test_run_end(const doctest::TestRunStats&) override {}
+    void test_case_start(const doctest::TestCaseData& in) override { current = &in; }
+    void test_case_reenter(const doctest::TestCaseData&) override {}
+    void test_case_end(const doctest::CurrentTestCaseStats&) override {
+        if (cases_ran != nullptr && current != nullptr) {
+            std::fprintf(cases_ran, "%s\n", current->m_name);
+            std::fflush(cases_ran);
+        }
+    }
+    void test_case_exception(const doctest::TestCaseException&) override {}
+    void subcase_start(const doctest::SubcaseSignature&) override {}
+    void subcase_end() override {}
+    void log_assert(const doctest::AssertData&) override {}
+    void log_message(const doctest::MessageData&) override {}
+    void test_case_skipped(const doctest::TestCaseData&) override {}
+};
+REGISTER_LISTENER("cases_ran", 1, CasesRan);
+
+}  // namespace
 
 int main(int argc, char** argv) {
+    constexpr char option[] = "--cases-ran=";
+    for (int i = 1; i < argc; ++i)
+        if (std::strncmp(argv[i], option, sizeof(option) - 1) == 0)
+            cases_ran = std::fopen(argv[i] + sizeof(option) - 1, "wb");
     doctest::Context context;
     context.applyCommandLine(argc, argv);
     const int rc = context.run();
+    if (cases_ran != nullptr) {
+        std::fprintf(cases_ran, "end %d\n", rc);
+        std::fclose(cases_ran);
+    }
     std::fflush(stdout);
     std::fflush(stderr);
     std::_Exit(rc);
