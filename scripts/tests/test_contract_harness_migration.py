@@ -51,6 +51,24 @@ def test_selection_builds_only_the_selected_sources(monkeypatch):
     assert commands[2][1]["cwd"] == ROOT
 
 
+def test_full_program_selection_runs_the_program_of_the_unit_row(monkeypatch):
+    """Owner 12-23: the music check builds no program of its own, and its configure is the unit row's, so neither makes the other configure again."""
+    commands = record_runs(monkeypatch, [0, 0, 0])
+    assert builder.main(["--run", "--unit-only", "--full-program", "--only", "AudioBackend/*"]) == 0
+    assert "mc2_tests" in commands[1][0] and "mc2_tests_selected" not in commands[1][0]
+    assert "-DMC2_UNIT_ONLY_SOURCES=" in commands[0][0]
+    assert Path(commands[2][0][0]).stem == "mc2_tests" and commands[2][0][-1] == "--test-case=AudioBackend/*"
+    full = record_runs(monkeypatch, [0, 0, 0])
+    assert builder.main(["--run", "--unit-only"]) == 0
+    assert full[0][0] == commands[0][0]
+
+
+def test_full_program_needs_a_selection(capsys):
+    with pytest.raises(SystemExit):
+        builder.main(["--run", "--full-program"])
+    assert "--full-program needs --only" in capsys.readouterr().err
+
+
 # Trigger: tools/build_contract_harnesses.py exact-tip native evidence.
 def test_failed_selection_invalidates_full_unit_pass(monkeypatch, tmp_path):
     import contracts_cache as cc

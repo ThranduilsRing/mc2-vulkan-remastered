@@ -250,7 +250,7 @@ STANDALONE_UNITS = ("test_missile_model_core.cpp", "test_vk_rt_scene.cpp")
 
 
 def build_and_run_unit_tests(config, run, asan=False, only=None, preset=None,
-                             keep_going=False, log_dir=None, jobs=None, cache=False, build_root=None):
+                             keep_going=False, log_dir=None, jobs=None, cache=False, build_root=None, full_program=False):
     started = time.monotonic()
     timings = {}
     tree = "build64-tests-asan" if asan else "build64-tests"
@@ -261,6 +261,8 @@ def build_and_run_unit_tests(config, run, asan=False, only=None, preset=None,
     sources = [Path(owner).name for owner in case_owner(only)] if only else []
     if only and not sources:
         return False, "selection has no unit source owners"
+    if full_program:   # the program, configuration and tree of the full unit run: no program of its own to build
+        target, sources = "mc2_tests", []
     if cache:
         cfg, cache_env = cached_configure(REPO_ROOT / "tests/unit", bdir, ["-DMC2_ASAN=" + ("ON" if asan else "OFF")])
         if not asan:
@@ -619,6 +621,8 @@ def main(argv=None):
     ap.add_argument("--run", action="store_true")
     ap.add_argument("--only", action="append",
                     help="a migrated contract name (runs name/*) or a doctest case name/wildcard (repeatable)")
+    ap.add_argument("--full-program", action="store_true",
+                    help="with --only: run the selected cases in mc2_tests, brought up to date first, instead of building a program for them")
     ap.add_argument("--seam", action="store_true",
                     help="also build and run the engine-linked authored-order seam (a second engine build; off by default)")
     ap.add_argument("--config", default="RelWithDebInfo", choices=("RelWithDebInfo",))
@@ -640,6 +644,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.python_only and (not args.run or args.only or args.unit_only or args.unit or args.asan or args.seam):
         ap.error("--python-only needs --run and cannot select native unit/seam checks")
+    if args.full_program and not args.only:
+        ap.error("--full-program needs --only")
     if args.seam_prebuilt and not args.seam_tree:
         ap.error("--seam-prebuilt needs --seam-tree")
     if args.seam_tree and not args.compile_cache:
@@ -675,7 +681,8 @@ def main(argv=None):
             cc.record_tip_pass(str(REPO_ROOT), "native_unit", receipt_tip, False)
         ok, info = build_and_run_unit_tests(args.config, args.run, args.asan, args.only,
                                            preset=args.preset, keep_going=args.keep_going,
-                                           log_dir=args.log_dir, jobs=args.jobs, cache=args.compile_cache, build_root=args.build_root)
+                                           log_dir=args.log_dir, jobs=args.jobs, cache=args.compile_cache, build_root=args.build_root,
+                                           full_program=args.full_program)
         if full_unit:
             cc.record_tip_pass(str(REPO_ROOT), "native_unit", receipt_tip, ok)
         print(f"  [{'PASS' if ok else 'FAIL'}] mc2_tests: {info}")

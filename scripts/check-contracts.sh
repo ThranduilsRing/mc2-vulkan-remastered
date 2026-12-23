@@ -993,7 +993,9 @@ run_nightly "container_callsites"       "py -3 tests/analyze/container_callsites
 # selects no test, so a rename cannot leave this row green on zero cases. --compile-cache: the shared warm Ninja/sccache tree
 # (build-cc-tests) the harnesses and unit rows already use; the MSBuild tree (build64-tests) was cold per slot and took 687 s
 # (contracts-par L5bysH, 12-17 09:38) and >600 s in merge-1217-115639, which timed the whole contracts row out.
-run_check "audio_music_stream"          "py -3 -B tools/build_contract_harnesses.py --compile-cache --run --unit-only --only 'AudioBackend/*'"
+# --full-program (owner 12-23): the cases run in the mc2_tests the unit row builds in that tree. A program of its own cost a configure and a
+# link per run and changed the tree's configuration for the unit row (12 s to 16 min). ninja still brings an outdated mc2_tests up to date first.
+run_check "audio_music_stream"          "py -3 -B tools/build_contract_harnesses.py --compile-cache --run --unit-only --full-program -j 6 --only 'AudioBackend/*'"
 run_nightly "boundaries"                      "py -3 scripts/check_boundaries.py --quiet && py -3 -B -m pytest scripts/tests/test_check_boundaries.py -q -p no:cacheprovider"   # one declarative scanner (scripts/boundary_rules.json): include_firewall, sim_no_audio_reads, no_gl_census, json_isolation, particles_no_cpu_projection, unified_projection_retirement, gate_echo_reads
 # GATE-TABLE-G1A (typed-gate-registry G1a, 2026-10-09): the compiled gate table is the truth.
 # gate_gen --check proves Gates/gate_index.gen.h is what Gates/gate_table.json generates, every
