@@ -1,5 +1,7 @@
 """tools/pc_run.py and scripts/pc_profile.py: the PC-only replacement for the box rows. Pure planning, no process is started."""
 import os
+import contextlib
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -676,9 +678,9 @@ def test_prep_valsum_fails_when_a_capture_exits_nonzero(tmp_path, monkeypatch):
     class Log:
         def write(self, b):
             pass
-    assert pc_run.prep_valsum(c, Log(), 60) == 1
+    assert pc_run.prep_valsum(c, Log()) == 1
     rc["v"] = 0
-    assert pc_run.prep_valsum(c, Log(), 60) == 0
+    assert pc_run.prep_valsum(c, Log()) == 0
 
 
 # ---- a lane's checks side by side, and its games as one group (12-22)
@@ -902,52 +904,95 @@ def test_a_lane_row_waits_as_long_for_the_card_as_it_says_and_a_merge_does_not(t
     assert got["lock_wait"] == 30
     row = pc_run.plan("mission-load:mc2_01", ctx(tmp_path))
     assert row.kind == "game" and not any("--wait-timeout" in c["argv"] for c in row.cmds)
-    assert all(pc_run.wait_as_long(c, 5400)["env"]["MC2_HOST_LEASE_TIMEOUT"] == "5400" for c in row.cmds) and pc_run.wait_as_long(["x"], 7)["argv"] == ["x"]
     monkeypatch.setenv("MC2_IN_GATE", "1")
     assert any("--wait-timeout" in c["argv"] for c in pc_run.plan("mission-load:mc2_01", ctx(tmp_path)).cmds)
 
 
-def test_only_a_lanes_game_rows_get_the_long_wait(tmp_path, monkeypatch):
-    seen = {}
+#: One row of every kind plan() knows, and the arms of `syncval`. A kind that is missing here fails the test below.
+ROW_OF_EACH_KIND = {
+    "build": "build", "lint": "lint", "contracts": "contracts", "pytest": "pytest", "pytest:": "pytest:x", "unit": "unit", "unit:": "unit:x", "unit-san": "unit-san",
+    "unit-san:": "unit-san:tsan", "cpu:": "cpu:x", "sh:": "sh:x", "gpu:": "gpu:x", "bm:": "bm:x", "smoke-lite": "smoke-lite", "smoke-tier1": "smoke-tier1",
+    "syncval": "syncval", "syncval:": "syncval:imgui", "valsum": "valsum", "capture:": "capture:mc2_01:x", "seq:": "seq:mc2_01:x", "screen:": "screen:mainmenu",
+    "determinism:": "determinism:mc2_01", "saveload": "saveload", "saveload:": "saveload:mc2_10", "mission-load:": "mission-load:mc2_01,mc2_02",
+    "scripted-moves": "scripted-moves", "perf:": "perf:battle-day", "gpu-passes": "gpu-passes", "toy:": "toy:day", "scene:": "scene:x", "toyfx:": "toyfx:all",
+    "toybeam:": "toybeam:laser", "ab:": "ab:HEAD", "nvprof:": "nvprof:x"}
+
+
+def test_every_command_of_every_game_row_waits_as_long_as_the_run(tmp_path, monkeypatch):
+    """12-22: 5400 s reached the planned commands only; `valsum` and `ab:` make theirs later and still gave up after 600 s."""
+    import inspect
+    known = set()
+    for eq, starts in re.findall(r"""\br == ("[^"]+")|\br\.startswith\((\([^)]*\)|"[^"]+")\)""", inspect.getsource(pc_run.plan)):
+        known |= set(re.findall(r'"([^"]+)"', eq or starts))
+    assert known == set(ROW_OF_EACH_KIND)
+    for name in ("MC2_IN_GATE", "MC2_BOX_MERGE", "MC2_PC_AB_TREE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("MC2_HOST_LEASE_TIMEOUT", "1")   # what the shell says is not what the run says
+    started, now = {}, []
+
+    class Child:
+        def __init__(self, argv, env=None, **kw):
+            started.setdefault(now[0], []).append(env.get("MC2_HOST_LEASE_TIMEOUT"))
+    monkeypatch.setattr(pc_run.subprocess, "Popen", Child)
+    monkeypatch.setattr(pc_run.row_watchdog, "watch", lambda *a, **k: (0, ""))
+    monkeypatch.setattr(pc_run, "PROOFS", tmp_path / "proofs")
+    monkeypatch.setattr(pc_run, "git", lambda *a: "abc")
+    monkeypatch.setattr(pc_run, "tree_dirty", lambda *a: "")
+    monkeypatch.setattr(pc_run, "tree_key", lambda *a: "t")
+    monkeypatch.setattr(pc_run, "runtime_tree_key", lambda *a: "t")
+    monkeypatch.setattr(pc_run, "exe_sha", lambda *a: "e")
+    monkeypatch.setattr(pc_run, "ensure_built", lambda *a, **k: 0)
+    monkeypatch.setattr(pc_run, "owner_game_reason", lambda: "")
+    monkeypatch.setattr(pc_run, "_ab_cleanup", lambda *a, **k: None)
+    monkeypatch.setattr(pc_run, "bootstrap_cmds", lambda inst: ([], []))
+    monkeypatch.setattr(pc_run.deploy_coherence_gate, "enforce", lambda *a: None)
+    monkeypatch.setattr(pc_run, "lane_gpu_slot", lambda *a: contextlib.nullcontext(True))
+    monkeypatch.setattr(pc_run.host_lease, "lost_lease", lambda: "")
+    monkeypatch.setattr(pc_run.install_seal, "take", lambda *a: None)
+    rows = [*ROW_OF_EACH_KIND.values(), *(f"syncval:{a}" for a in pc_run.SYNCVAL_ARMS)]
+    games = [r for r in rows if pc_run.plan(r, ctx(tmp_path)).kind == "game"]
+    for wait in (5400, 30):
+        started.clear()
+        for row in rows:
+            now[:] = [row]
+            pc_run.run_rows([row], tmp_path, install=tmp_path / "i", jobs=1, fresh=True, **({} if wait == 5400 else {"lock_wait": wait}))
+        assert {"valsum", "ab:HEAD", "gpu:x", "toy:day", "saveload"} <= set(games) <= set(started)
+        assert {r: set(v) for r, v in started.items() if r in games} == {r: {str(wait)} for r in games}
+        assert not [r for r, v in started.items() if r not in games and str(wait) in v]
+    monkeypatch.setenv("MC2_BOX_MERGE", "1")   # a merge keeps its own
+    started.clear()
+    now[:] = ["valsum"]
+    pc_run.run_rows(["valsum"], tmp_path, install=tmp_path / "i", jobs=1, fresh=True)
+    assert set(started["valsum"]) == {"1"}
+
+
+def test_the_watchdogs_pause_covers_the_wait_and_ends_with_the_run(tmp_path, monkeypatch):
+    seen = []
     monkeypatch.setattr(pc_run.row_watchdog, "LEASE_PAUSE_MAX_S", 1800.0)
-    monkeypatch.setattr(pc_run, "preflight", lambda steps, c: seen.update({s.row: s.cmds for s in steps}) or ["stop here"])
+    monkeypatch.setattr(pc_run, "preflight", lambda steps, c: seen.append(pc_run.row_watchdog.LEASE_PAUSE_MAX_S) or ["stop here"])
     for name in ("MC2_IN_GATE", "MC2_BOX_MERGE"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(pc_run, "PROOFS", tmp_path)
     monkeypatch.setattr(pc_run, "git", lambda *a: "abc")
-    keys = []
-    monkeypatch.setattr(pc_run, "preflight", lambda steps, c: seen.update({s.row: s.cmds for s in steps}) or keys.append((pc_run.step_key(steps[1], c, "t", "e"), pc_run.row_watchdog.LEASE_PAUSE_MAX_S)) or ["stop here"])
-    run = lambda **k: pc_run.run_rows(["lint", "mission-load:mc2_01"], tmp_path, install=tmp_path / "i", jobs=1, **k)  # noqa: E731
-    assert run(lock_wait=30) == pc_run.RC_UNSUPPORTED
-    assert run() == pc_run.RC_UNSUPPORTED     # as box_run calls it
-    assert keys[0][0] == keys[1][0]           # the wait changes nothing a row proves
-    assert all(c["env"]["MC2_HOST_LEASE_TIMEOUT"] == "5400" for c in seen["mission-load:mc2_01"])
-    assert "MC2_HOST_LEASE_TIMEOUT" not in str(seen["lint"]) and keys[1][1] == 16200 and pc_run.row_watchdog.LEASE_PAUSE_MAX_S == 1800
+    assert pc_run.run_rows(["lint", "mission-load:mc2_01"], tmp_path, install=tmp_path / "i", jobs=1) == pc_run.RC_UNSUPPORTED   # as box_run calls it
+    assert seen == [16200] and pc_run.row_watchdog.LEASE_PAUSE_MAX_S == 1800
 
 
-def test_a_lane_install_gets_its_stray_stock_files_back(tmp_path, monkeypatch):
-    """12-22: a partisan.ini of 342 bytes in the seed (stock: 338) stopped 218 and 970 at their last rows, hours after the install was made."""
-    import deploy_payload
+def test_stock_files_unlike_the_seed_are_named_and_never_written(tmp_path, monkeypatch):
+    """12-22: a partisan.ini of 342 bytes in the seed (stock: 338) stopped 218 and 970 at their last rows, hours after the install was made. An edit that a
+    deploy kept looks the same as a stray file, so nothing is put back."""
     import gate_proc
     seed, inst = tmp_path / "seed", tmp_path / "inst"
-    for root, files in ((seed, {"partisan.ini": "stock", "removed.ini": "x", "mine.ini": "old", "Quonset.ini": "retired", "mains.ini": "newer main"}),
-                        (inst, {"partisan.ini": "stray!", "mine.ini": "lane's own", "Quonset.ini": "keep", "mains.ini": "older"})):
+    for root, files in ((seed, {"partisan.ini": "stock", "removed.ini": "x", "same.ini": "s", "a.tga": "xx"}), (inst, {"partisan.ini": "kept edit", "own.ini": "y", "same.ini": "s", "a.tga": "x"})):
         (root / "data" / "tgl").mkdir(parents=True)
         for name, text in files.items():
             (root / "data" / "tgl" / name).write_text(text)
-    for root, names in ((inst, ["mine"]), (seed, ["mine", "removed", "mains"])):
-        (root / ".deployed_manifest.csv").write_text("manifest_version,v1,,,,\nrelpath,sha256,bytes,src_commit,timestamp,mtime_ns,dest_mtime_ns\n"
-                                                    + "".join(f"data/tgl/{n}.ini,0,0,0,0,0,0\n" for n in names))
-    monkeypatch.setitem(deploy_payload.RETIRED_SEED_PAYLOAD, "data/tgl/quonset.ini", "0")
-    asked = []
-    verdicts = [("FAIL", "stock"), ("OK", "")]
-    monkeypatch.setattr(gate_proc, "data_fingerprint_check", lambda root, **k: asked.append(root) or verdicts.pop(0))
-    said = []
-    lane = tmp_path / "lane"
-    pc_run.settle_stock(lane, inst, said.append, seed)
-    tgl = {p.name: p.read_text() for p in (inst / "data" / "tgl").iterdir()}
-    assert tgl == {"partisan.ini": "stock", "mine.ini": "lane's own", "Quonset.ini": "keep", "mains.ini": "older"} and len(said) == 1
-    assert asked == [str(lane)] * 2   # the baselines of the tree under test, not of the checkout pc_run runs from
-    monkeypatch.setattr(gate_proc, "data_fingerprint_check", lambda *a, **k: ("FAIL", "the declared data changed"))
-    pc_run.settle_stock(lane, inst, said.append, seed)
-    assert "the declared data changed" in said[-1] and "NOTE" in said[-1]
+    before, said, asked = {p: p.read_text() for p in inst.rglob("*") if p.is_file()}, [], []
+    monkeypatch.setattr(gate_proc, "data_fingerprint_check", lambda root, **k: asked.append(root) or ("FAIL", "the declared data changed"))
+    pc_run.name_stray_stock(tmp_path / "lane", inst, said.append, seed)
+    assert {p: p.read_text() for p in inst.rglob("*") if p.is_file()} == before and asked == [str(tmp_path / "lane")]   # the baselines of the tree under test
+    assert len(said) == 1 and "the declared data changed" in said[0] and f"--install {inst}-fresh" in said[0]
+    assert "data/tgl/own.ini, data/tgl/partisan.ini, data/tgl/removed.ini." in said[0]
+    monkeypatch.setattr(gate_proc, "data_fingerprint_check", lambda *a, **k: ("OK", ""))
+    pc_run.name_stray_stock(tmp_path / "lane", inst, said.append, seed)
+    assert len(said) == 1

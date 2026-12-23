@@ -59,7 +59,7 @@ import subprocess
 import sys
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -117,6 +117,7 @@ class Ctx:
     jobs: int
     sha: str = ""
     nonce: str = ""
+    lock_wait: int | None = None   # a lane's game row: how long each of its commands waits for the card; child_env hands it on
 
     @property
     def exe(self) -> str:
@@ -527,11 +528,6 @@ def plan(row: str, ctx: Ctx) -> Step:
 LANE_LOCK_WAIT_S = 5400
 
 
-def wait_as_long(cmd, lock_wait: int) -> dict:
-    cmd = dict(cmd) if isinstance(cmd, dict) else {"argv": cmd}
-    return {**cmd, "env": {"MC2_HOST_LEASE_TIMEOUT": str(lock_wait), **(cmd.get("env") or {})}}
-
-
 def merge_jobs() -> int | None:
     """Merge-window build width: the whole host build pool (12 at 8 cores; ninja_build still takes tokens from it, and the compile mask keeps
     cores 0/1 free), not the 4 a lane build gets. None outside a merge (MC2_IN_GATE / MC2_BOX_MERGE)."""
@@ -682,6 +678,8 @@ def child_env(extra: dict | None, ctx: Ctx) -> dict:
     launcher = shutil.which("py")
     if launcher:
         env["PATH"] = str(Path(launcher).parent) + os.pathsep + env.get("PATH", "")
+    if ctx.lock_wait is not None:   # the harnesses ask for the card themselves. Here, where every command of a row passes, those a prep hook makes too
+        env["MC2_HOST_LEASE_TIMEOUT"] = str(ctx.lock_wait)
     env.update({"INSTALL": str(ctx.install), "I": str(ctx.install), "OUT": str(ctx.out), "S": str(ctx.repo), "PYTHONUNBUFFERED": "1"})
     env.update(extra or {})
     return env
@@ -956,19 +954,16 @@ def ensure_built(ctx: Ctx, need_toy: bool, dry: bool) -> int:
             if rc:
                 return 1 if Path(s[1]).name == "ninja_build.py" else RC_INFRA
         if not dry and not merge_jobs():
-            settle_stock(ctx.repo, ctx.install, lambda m: (print(m, flush=True), log.write((m + "\n").encode())))
+            name_stray_stock(ctx.repo, ctx.install, lambda m: (print(m, flush=True), log.write((m + "\n").encode())))
     if not dry and merge_jobs():
         snapshot_for_gate(ctx)
     return 0
 
 
-def settle_stock(repo: Path, install: Path, say, seed: Path | None = None) -> None:
-    """Lane only, right after the deploy: the loose stock files the determinism and saveload baselines count, as the lane seed has them. 12-22: a stray partisan.ini
-    in the seed stopped 218 and 970 hours later, at their last rows. Only a file that is there with another size is replaced, and only
-    one that no deploy owns, neither this install's nor the seed's: a file the branch removed stays away. `repo` has the baselines. What still differs is said."""
-    import csv  # noqa: PLC0415
-    import deploy_payload  # noqa: PLC0415
-    import seed_parity  # noqa: PLC0415
+def name_stray_stock(repo: Path, install: Path, say, seed: Path | None = None) -> None:
+    """Lane only, right after the deploy: is the install's data what the determinism and saveload baselines in `repo` were recorded on? 12-22: a stray
+    partisan.ini stopped 218 and 970 hours later, at their last rows. It only says so, with the names of the files that differ from the seed: nothing in an
+    install is written here, because an edit that a deploy kept looks the same."""
     import sim_determinism as sd  # noqa: PLC0415
     from gate_proc import data_fingerprint_check  # noqa: PLC0415
     from smoke_lib.paths import seed_near  # noqa: PLC0415
@@ -976,26 +971,15 @@ def settle_stock(repo: Path, install: Path, say, seed: Path | None = None) -> No
         verdict, why = data_fingerprint_check(str(repo), install=str(install))
         if verdict != "FAIL":
             return
-        seed = Path(seed or seed_near(install))
-        own = {rel.casefold() for rel in deploy_payload.RETIRED_SEED_PAYLOAD}
-        for d in (install, seed):
-            with open(d / ".deployed_manifest.csv", encoding="utf-8-sig", newline="") as f:
-                next(f)
-                own |= {r["relpath"].casefold() for r in csv.DictReader(f)}
+        seed, odd = Path(seed or seed_near(install)), []
         for tree in sd.FINGERPRINT_TREES:
-            for src in (seed / tree).rglob("*"):
-                rel = src.relative_to(seed).as_posix()
-                if (rel.casefold() in own or rel.endswith((".cookstamp", ".biome.fit")) or rel.lower().endswith(sd.PACKED_RENDER_ONLY_EXTS) or ".beauty/" in rel
-                        or not src.is_file()):
-                    continue
-                dst = install / rel
-                if dst.is_file() and dst.stat().st_size != src.stat().st_size:
-                    seed_parity._atomic_copy(src, dst)
-                    say(f"[pc_run] install data: {rel} taken from {seed.name} again")
-        verdict, why = data_fingerprint_check(str(repo), install=str(install))
-        if verdict == "FAIL":
-            say(f"[pc_run] NOTE install data is not what the determinism and saveload baselines were recorded on: {why}. Those rows will say so too, "
-                "unless this branch changes that data and its baselines.")
+            sizes = [{f.relative_to(d).as_posix(): f.stat().st_size for f in (d / tree).rglob("*") if f.is_file()} for d in (install, seed)]
+            odd += [rel for rel in sorted(sizes[0].keys() | sizes[1].keys()) if sizes[0].get(rel) != sizes[1].get(rel)
+                    and not rel.endswith((".cookstamp", ".biome.fit")) and not rel.lower().endswith(sd.PACKED_RENDER_ONLY_EXTS) and ".beauty/" not in rel]
+        more = f" and {len(odd) - 20} more" if len(odd) > 20 else ""
+        say(f"[pc_run] NOTE install data is not what the determinism and saveload baselines were recorded on: {why}. Those rows will fail on it, unless this "
+            f"branch changes that data and its baselines. Files unlike {seed}: {', '.join(odd[:20]) + more or 'none by size'}. If they are no work of this branch, "
+            f"use a fresh install: the same rows with --install {install}-fresh")
     except (OSError, ValueError, KeyError, StopIteration) as ex:
         say(f"[pc_run] install data not checked: {ex}")
 
@@ -1010,7 +994,7 @@ def snapshot_for_gate(ctx: Ctx) -> None:
         print(f"[pc_run] gate seed not saved: {ex}", flush=True)
 
 
-def prep_valsum(ctx: Ctx, log, wait_s: int) -> int:
+def prep_valsum(ctx: Ctx, log) -> int:
     bad = 0
     summary = []
     for mode in ("sync", "best-practices"):
@@ -1030,7 +1014,7 @@ def prep_valsum(ctx: Ctx, log, wait_s: int) -> int:
     return bad
 
 
-def prep_ab(step: Step, ctx: Ctx, log, wait_s: int, dry: bool) -> int:
+def prep_ab(step: Step, ctx: Ctx, log) -> int:
     """ab:<ref>[=marks][@WxH]: the before ref builds in a scratch worktree, both arms capture on the XTX, ab.py compares."""
     body = step.row[3:]
     res = ""
@@ -1067,7 +1051,7 @@ def _prep_ab_run(ctx: Ctx, log, wt: Path, ainst: Path, before_sha: str, made_wt:
         rc = run_cmd([ "git", "-C", str(ctx.repo), "worktree", "add", "--detach", str(wt), before_sha], ctx, log, 600)
         if rc:
             return RC_INFRA
-    sub = Ctx(wt, ainst, ctx.out, ctx.jobs)
+    sub = Ctx(wt, ainst, ctx.out, ctx.jobs, lock_wait=ctx.lock_wait)
     pre, extra = bootstrap_cmds(ainst)
     for s in ([PY, "scripts/ninja_build.py", f"-j{ctx.jobs}"], *pre,
               [PY, "scripts/deploy_payload.py", str(ainst), "--ninja", "--allow-new-target", *extra]):
@@ -1123,11 +1107,9 @@ def _run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int 
             ensure_built(ctx, any(s.needs_toy for s in steps), True)
         return 0
     lane = merge_jobs() is None
-    if lane:   # the harnesses ask for the card themselves: they wait as long
+    game_ctx = replace(ctx, lock_wait=lock_wait) if lane else ctx
+    if lane:
         row_watchdog.LEASE_PAUSE_MAX_S = max(row_watchdog.LEASE_PAUSE_MAX_S, 3.0 * lock_wait)   # one run may wait for the line, the owner's game and its install folder
-        for s in steps:
-            if s.kind == "game":   # the receipt is keyed without the wait: it changes nothing a row proves
-                s.key_cmds, s.cmds = s.cmds if s.key_cmds is None else s.key_cmds, [wait_as_long(c, lock_wait) for c in s.cmds]
     bad = preflight(steps, ctx) if lane and len(steps) > 1 else []
     if bad:
         print("[pc_run] REFUSED before the build, nothing ran:\n" + "\n".join(f"    {b}" for b in bad), flush=True)
@@ -1190,7 +1172,7 @@ def _run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int 
     done = {}
     saved = []
 
-    group = CardGroup(ctx, lock_wait, any(s.row.startswith(CHECKING_ROWS) for s in steps)) if lane else None
+    group = CardGroup(game_ctx, lock_wait, any(s.row.startswith(CHECKING_ROWS) for s in steps)) if lane else None
     owner_wait.on_busy = group.give_back if group else None
 
     def run_step(s, more: bool = False) -> None:
@@ -1206,6 +1188,7 @@ def _run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int 
             print(f"[pc_run] row={s.row} NOT SUPPORTED on the PC: {s.note}", flush=True)
             done[id(s)] = RC_UNSUPPORTED
             return
+        row_ctx = game_ctx if s.kind == "game" else ctx
         if s.kind == "game" and not s.needs_toy:
             try:   # HARD STOP: exe vs shaders/data from different commits (MC2_ALLOW_INCOHERENT_DEPLOY=1 overrides, logged)
                 if group:
@@ -1230,16 +1213,16 @@ def _run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int 
             if s.note:
                 log.write(f"[pc_run] {s.note}\n".encode())
             if s.prep == "valsum":
-                rc = prep_valsum(ctx, log, lock_wait)
+                rc = prep_valsum(row_ctx, log)
             elif s.prep == "ab":
-                rc = prep_ab(s, ctx, log, lock_wait, False)
+                rc = prep_ab(s, row_ctx, log)
             elif s.kind == "game" and s.needs_toy:
                 with lane_gpu_slot(s.row, lock_wait) as got:
                     if not got:
                         rc = RC_LOCK_TIMEOUT
                     else:
                         for c in s.cmds:
-                            rc = run_cmd(c, ctx, log, s.timeout)
+                            rc = run_cmd(c, row_ctx, log, s.timeout)
                             if rc:
                                 break
                         lost = host_lease.lost_lease()
@@ -1254,7 +1237,7 @@ def _run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int 
                             break
             else:
                 for c in cmds:
-                    rc = run_cmd(c, ctx, log, s.timeout)
+                    rc = run_cmd(c, row_ctx, log, s.timeout)
                     if rc:
                         break
         text = logpath.read_text(errors="replace")
