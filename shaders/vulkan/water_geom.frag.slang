@@ -846,7 +846,7 @@ void main([[vk::location(0)]] float4 Color,
         float3 transmission = exp(-float3(0.07, 0.022, 0.024) * tintThick
                                 * (1.0 + 1.0 / max(abs(eye.z), 0.25)));
         if (F.foam.w > 4.5) {
-            const float3 clearK = F.hazeHorizon.w > 0.0 && hasVisual ? AT_K : kClearWaterK;
+            const float3 clearK = F.hazeHorizon.w > 0.0 && hasVisual && int(F.f3.w + 0.5) == 2 ? AT_K : kClearWaterK;   // as `atoll` below: the coastal look only
             transmission = exp(-clearK * waterColourDepth(WorldPos.xy, tintThick) * (1.0 + 1.0 / max(abs(eye.z), 0.25)));
         }
         // The colour draw dissolves into the map-edge haze; the absorption must too, or it darkens the hazed seabed

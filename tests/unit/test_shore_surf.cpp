@@ -409,21 +409,22 @@ TEST_CASE("WaterRocks/tiles: with the tile lists the shader draws every rock as 
 TEST_CASE("WaterDepth/steep shore: no deeper place shows the bed again, whatever the coarse height grid holds") {
     using namespace shoresurf;
     const auto light = [](float wu) { return std::exp(-2.0f * AT_K.z * wu); };   // share of the bed's light that comes up: the clearest water, from straight above
-    float back = 0, softer = 0, shelf = 0, low = 1.0e9f;
-    for (int k = 0; k <= 120; ++k) {
+    float back = 0, deep = 0, softer = 0, shelf = 0, low = 1.0e9f;
+    for (int k = 0; k <= 320; ++k) {   // the coarse grid may lie up to 160 wu under the water
         const float soft = 0.5f * static_cast<float>(k);
         float least = 1.0f, lastShelf = 0;
         for (int i = 0; i <= 1600; ++i) {
             const float depth = 0.05f * static_cast<float>(i), c = ws_colour_depth(soft, depth), s = ws_shelf_depth(soft, depth);
-            back = std::max(back, light(c) - least); shelf = std::max(shelf, lastShelf - s);
+            (soft <= 60.0f ? back : deep) = std::max(soft <= 60.0f ? back : deep, light(c) - least); shelf = std::max(shelf, lastShelf - s);
             softer = std::max(softer, light(ws_colour_depth(soft + 0.5f, depth)) - light(c));
             low = std::min(low, c - std::min(depth, 34.0f));
             if (soft >= 34.0f && s != soft) FAIL("a flat shelf no longer has its soft depth");
             least = std::min(least, light(c)); lastShelf = std::max(lastShelf, s);
         }
     }
-    CAPTURE(back); CAPTURE(softer); CAPTURE(shelf); CAPTURE(low);
+    CAPTURE(back); CAPTURE(deep); CAPTURE(softer); CAPTURE(shelf); CAPTURE(low);
     CHECK(back < 0.001f);      // out from the shore the light from the bed only falls (a quarter of a step of 255 allowed)
+    CHECK(deep < 0.005f);      // a grid deeper than 60 wu hands over to the true depth at 48 to 70 wu: at most one step of 255
     CHECK(softer < 0.001f);    // the soft depth rises on the way out: that may not bring it back either
     CHECK(shelf < 1.0e-4f);    // the atoll's shallows (atShallow) read this one
     CHECK(low > -1.0e-4f);     // beside a cliff the grid is dry (soft = 0): 34 wu of water still hide the bed
