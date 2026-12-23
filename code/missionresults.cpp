@@ -179,6 +179,8 @@ void MissionResults::update()
 	// human-pace dismissal) before we fire. Single-player only; default OFF
 	// (env unset) is byte-identical. Cached at first call.
 	static const bool s_soakAutoWin = mc2::gate::get<"MC2_SOAK_AUTOWIN">();
+	// A scripted player (MC2_INPUT_SCRIPT) clicks the salvage rows and Done itself; the soak then leaves that screen to it.
+	static const bool scriptedPlayer = !mc2::gate::str<"MC2_INPUT_SCRIPT">().empty();
 	if ( s_soakAutoWin && !MPlayer )
 	{
 		static float s_soakResultsDwell = 0.0f;
@@ -186,7 +188,7 @@ void MissionResults::update()
 		if ( s_soakResultsDwell >= 0.75f )
 		{
 			s_soakResultsDwell = 0.0f;
-			if ( pSalvageScreen && !pSalvageScreen->donePressed() )
+			if ( pSalvageScreen && !pSalvageScreen->donePressed() && !scriptedPlayer )
 			{
 				mc2::fmt::print_out("[SOAK] results dismiss screen=salvage\n");
 				fflush(stdout);
