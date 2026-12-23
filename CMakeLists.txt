@@ -11,6 +11,7 @@ project(mc2 VERSION 0.1.4)
 include(cmake/Mc2WinResources.cmake)  # enable_language(RC) on Windows + mc2_add_win32_resources()
 include(cmake/Mc2PdbSlim.cmake)       # mc2_slim_pdb(): fresh PDB per link + stripped PDB for installs and releases
 include(cmake/Mc2LinkPriority.cmake)  # mc2_link_priority(): the link a whole build waits for is not idle
+find_package(Python3 REQUIRED COMPONENTS Interpreter)  # build steps below run it; Mc2Vcpkg.cmake finds it on Windows only
 # Shared compile cache: scripts/configure_ninja.py turns it ON by default (opt out: --no-compile-cache); the option itself defaults OFF.
 # sccache cannot cache a compile that writes the shared compiler PDB (/Zi + /Fd), so the cached tree swaps /Zi for /Z7 (debug info
 # lives in each .obj; the linker still writes mc2.pdb, symbolization verified 2026-11-05). Every other flag, the sim FP contract
@@ -1009,7 +1010,6 @@ endif()
 # Depends on Vulkan SDK tools: glslangValidator, spirv-cross.
 # Run: cmake --build build64 --target shader_reflect
 # -----------------------------------------------------------------------
-find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
     add_custom_target(shader_reflect
         COMMAND ${Python3_EXECUTABLE}
