@@ -253,26 +253,61 @@ def _export(cmd, text):
         fh.write(text)
 
 
-FIXES = ("---\nMainSourceFile: 'x'\nDiagnostics:\n  - DiagnosticName: modernize-use-nullptr\n    DiagnosticMessage:\n"
-         "      Replacements:\n        - FilePath: '.\\a.h'\n          Offset: 9\n          Length: 4\n          ReplacementText: nullptr\n"
-         "    BuildDirectory: '{root}'\n...\n")
+def _diag(name="modernize-use-nullptr", text="nullptr", level="Warning", offset=9, length=4):
+    return ("  - DiagnosticName: %s\n    DiagnosticMessage:\n      Replacements:\n        - FilePath: '.\\a.h'\n"
+            "          Offset: %d\n          Length: %d\n          ReplacementText: %s\n    Level: %s\n    BuildDirectory: '{root}'\n"
+            % (name, offset, length, text, level))
+
+
+def _fixes(*diags):
+    return "---\nMainSourceFile: 'x'\nDiagnostics:\n" + "".join(diags or (_diag(),)) + "...\n"
+
+
+FIXES = _fixes()
+
+
+def _clang_tidy(tmp_path, monkeypatch, exports, ran=None):
+    """Fake clang-tidy: TU name -> (exit code, export text); a TU not listed exports nothing."""
+    def tidy(cmd, **_k):
+        assert "--fix" not in cmd
+        tu = next(c for c in cmd if c.endswith(".cpp"))
+        if ran is not None:
+            ran.append(tu)
+        rc, text = exports.get(tu, (0, None))
+        if text is not None:
+            _export(cmd, text.format(root=str(tmp_path)))
+        return subprocess.CompletedProcess(cmd, rc, "", "")
+    monkeypatch.setattr(rth.subprocess, "run", tidy)
 
 
 def test_propose_writes_no_file_and_stops_at_the_first_tu_that_rewrites(tmp_path, monkeypatch):
     run = _tidy_tree(tmp_path, monkeypatch)
     ran = []
+    _clang_tidy(tmp_path, monkeypatch, {"two.cpp": (0, FIXES)}, ran)
+    real = rth.subprocess.run
 
-    def tidy(cmd, **_k):
-        assert "--fix" not in cmd
-        tu = next(c for c in cmd if c.endswith(".cpp"))
-        ran.append(tu)
-        (tmp_path / tu).write_bytes(b"saved by the user meanwhile")
-        if tu == "two.cpp":
-            _export(cmd, FIXES.format(root=str(tmp_path)))
-    monkeypatch.setattr(rth.subprocess, "run", tidy)
+    def saving(cmd, **k):
+        (tmp_path / next(c for c in cmd if c.endswith(".cpp"))).write_bytes(b"saved by the user meanwhile")
+        return real(cmd, **k)
+    monkeypatch.setattr(rth.subprocess, "run", saving)
     assert run() == b"int* p = nullptr;\r\n" and ran == ["one.cpp", "two.cpp"]
     assert (tmp_path / "a.h").read_bytes() == b"int* p = NULL;\r\n"
     assert [(tmp_path / n).read_bytes() for n in ("one.cpp", "two.cpp", "three.cpp")] == [b"saved by the user meanwhile"] * 2 + [b"xxx"]
+
+
+def test_a_tu_that_does_not_compile_gives_no_fix_its(tmp_path, monkeypatch):
+    run = _tidy_tree(tmp_path, monkeypatch)
+    recovery = _diag("clang-diagnostic-error", "NULLX", "Error")            # clang's own "did you mean" fix-it of the broken parse
+    _clang_tidy(tmp_path, monkeypatch, {"one.cpp": (1, _fixes(_diag(text="0"), recovery)), "two.cpp": (0, FIXES)})
+    assert run() == b"int* p = nullptr;\r\n"                                 # one.cpp is skipped whole, as --fix would
+    _clang_tidy(tmp_path, monkeypatch, {"one.cpp": (1, _fixes(_diag(text="0"))), "two.cpp": (1, _fixes(_diag(), recovery))})
+    assert run() == b"int* p = NULL;\r\n"                                    # no includer compiles: no rewrite
+
+
+def test_only_the_safe_checks_and_whole_utf8_text_are_applied(tmp_path, monkeypatch):
+    run = _tidy_tree(tmp_path, monkeypatch)
+    _clang_tidy(tmp_path, monkeypatch, {"one.cpp": (0, _fixes(_diag("clang-diagnostic-unused-value", "X"), _diag(text='"nul\ufffd"')))})
+    assert run() == b"int* p = NULL;\r\n"   # a warning outside the checks, and text clang could not copy (a cp1252 byte), are left out
 
 
 def test_a_driver_saved_while_clang_tidy_runs_keeps_the_save_when_stopped(tmp_path, monkeypatch):
@@ -289,11 +324,13 @@ def test_a_driver_saved_while_clang_tidy_runs_keeps_the_save_when_stopped(tmp_pa
 
 def test_a_header_saved_while_clang_tidy_runs_stops_the_run_and_stays(tmp_path, monkeypatch):
     run = _tidy_tree(tmp_path, monkeypatch)
+    _clang_tidy(tmp_path, monkeypatch, {"one.cpp": (0, FIXES)})
+    real = rth.subprocess.run
 
-    def tidy(cmd, **_k):
+    def saving(cmd, **k):
         (tmp_path / "a.h").write_bytes(b"saved by the user meanwhile")
-        _export(cmd, FIXES.format(root=str(tmp_path)))
-    monkeypatch.setattr(rth.subprocess, "run", tidy)
+        return real(cmd, **k)
+    monkeypatch.setattr(rth.subprocess, "run", saving)
     with pytest.raises(SystemExit) as stop:
         run()
     assert "a.h" in str(stop.value)

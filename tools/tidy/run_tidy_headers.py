@@ -280,20 +280,30 @@ def rewrite_bytes(name, rel, before: bytes) -> bytes:
     return new.encode("utf-8", errors="surrogateescape")
 
 
-def fixes_for(yaml_path, header) -> list:
-    """-> the sorted, unique (offset, length, bytes) replacements in a clang-tidy --export-fixes file that edit `header`."""
+def fixes_for(yaml_path, header, checks) -> list | None:
+    """-> the sorted, unique (offset, length, bytes) replacements of the `checks` diagnostics in a clang-tidy --export-fixes file that edit
+    `header`; None when clang-tidy reported a compile error (--fix applies nothing then, and the file still holds clang's recovery fix-its)."""
     try:
         import yaml
     except ImportError:
         raise SystemExit("run_tidy_headers: reading clang-tidy's fix-its needs PyYAML (py -3 -m pip install pyyaml)") from None
     if not os.path.exists(yaml_path):
         return []
-    with open(yaml_path, encoding="utf-8") as fh:
-        doc = yaml.load(fh, Loader=yaml.BaseLoader) or {}     # BaseLoader: a ReplacementText such as `true` or `0` stays text
+    with open(yaml_path, "rb") as fh:
+        doc = yaml.load(fh.read().decode("utf-8", errors="replace"), Loader=yaml.BaseLoader) or {}   # BaseLoader: `true`, `0` stay text
+    diags = doc.get("Diagnostics") or ()
+    if any(d.get("Level") == "Error" for d in diags):
+        return None
     want = os.path.normcase(os.path.normpath(os.path.join(ROOT, header)))
     out = set()
-    for d in doc.get("Diagnostics") or ():
+    for d in diags:
+        if d.get("DiagnosticName") not in checks:
+            continue
         reps = list(d.get("Replacements") or ()) + list((d.get("DiagnosticMessage") or {}).get("Replacements") or ())
+        # clang writes U+FFFD for a byte that is not UTF-8 (a cp1252 comment that modernize-use-using moves): that text is not the
+        # header's, so the whole diagnostic is left out, never half of its replacements
+        if any("\ufffd" in r.get("ReplacementText", "") for r in reps):
+            continue
         for r in reps:
             # a path as the compiler opened it: relative to the compile command's directory (`..\mclib\x.hpp`, `.\x.hpp`)
             path = os.path.join(d.get("BuildDirectory") or ROOT, r["FilePath"])
@@ -324,8 +334,8 @@ def propose(h, before, args, exe, includers, t2s) -> bytes:
     checks = checks_for(before.decode("utf-8", errors="replace"))
     tus = sorted({(os.path.getsize(os.path.join(ROOT, t2s[o])), t2s[o]) for o in includers.get(h, ()) if o in t2s
                   and not rts.is_excluded(t2s[o]) and t2s[o].lower().endswith((".cpp", ".cc", ".cxx"))})
-    # clang-tidy exports no fix-its from a TU it cannot parse (MSVC-only constructs), so try the including TUs smallest first until
-    # one rewrites the header (or none of six does).
+    # A TU that clang cannot compile (MSVC-only constructs) gives no fix-its, as --fix would refuse it, so try the including TUs
+    # smallest first until one rewrites the header (or none of six does).
     with tempfile.TemporaryDirectory(prefix="tidyfix") as tmp:
         for i, (_sz, tu) in enumerate(tus[:6]):
             fixes_yaml = os.path.join(tmp, f"{i}.yaml")
@@ -333,10 +343,13 @@ def propose(h, before, args, exe, includers, t2s) -> bytes:
             cmd.insert(-1, "--line-filter=" + line_filter([h]))
             cmd.insert(-1, "--export-fixes=" + fixes_yaml)
             cmd = [c for c in cmd if not c.startswith("--header-filter")] + ["--header-filter=.*"]
-            subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
+            r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
             if read_bytes(h) != before:      # the offsets are into the text clang-tidy read, which is not `before`
                 raise SystemExit(f"run_tidy_headers: {h} was edited by somebody during the rewrite; left as it is")
-            new = apply_fixes(before, fixes_for(fixes_yaml, h))
+            fixes = fixes_for(fixes_yaml, h, checks)
+            if r.returncode or fixes is None:
+                continue
+            new = apply_fixes(before, fixes)
             if new != before:
                 return new
     return before
