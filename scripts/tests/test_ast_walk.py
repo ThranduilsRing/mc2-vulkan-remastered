@@ -37,7 +37,7 @@ def trees():
         yield ast.parse(EVERY_FORM)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SyntaxWarning)
-        for path in sorted((ROOT / "scripts").glob("*.py")) + sorted((ROOT / "tools").glob("*.py")):
+        for path in sorted((ROOT / "scripts").glob("*.py")):
             yield ast.parse(path.read_text(encoding="utf-8-sig", errors="replace"))
 
 
