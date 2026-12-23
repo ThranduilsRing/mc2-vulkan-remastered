@@ -208,6 +208,23 @@ def test_a_branch_from_before_the_pool_gets_a_root_in_which_it_can_build(pool, m
     assert "refuses a build there" in capsys.readouterr().err
 
 
+def test_a_branch_from_a_smaller_pool_gets_a_root_it_knows(pool, monkeypatch, capsys):
+    """12-23: the pool went from 8 to 14 roots; a branch from before refuses a build in the six new ones."""
+    new = [str(pool.tmp / "new" / f"wt-pool-{n}").replace("\\", "/") for n in (21, 22, 23)]
+    monkeypatch.setattr(make_wt, "POOL", new)
+    monkeypatch.setattr(make_wt, "OLD_POOL", [])
+    monkeypatch.setattr(make_wt.configure_ninja, "WT_POOL_FIRST", 21, raising=False)
+    _git(pool.root, "switch", "-qc", "claude/smaller", "integ")
+    Path(pool.root, "scripts").mkdir(exist_ok=True)
+    Path(pool.root, "scripts", "configure_ninja.py").write_text("import os\nWT_POOL_COUNT = 2   # two\nWT_POOL_FIRST = 21   # comment\n")
+    _git(pool.root, "add", "scripts/configure_ninja.py")
+    _git(pool.root, "commit", "-qm", "smaller")
+    assert [make_wt.claim(f"s{i}", base="claude/smaller") for i in (1, 2)] == new[:2]
+    assert "refuses a build there" not in capsys.readouterr().err
+    assert make_wt.claim("s3", base="claude/smaller") == new[2]   # better than none, and it says what to do
+    assert "refuses a build there" in capsys.readouterr().err
+
+
 def test_release_frees_the_root_and_keeps_the_tree_for_the_next_claim(pool, wt):
     a = make_wt.claim("lane-a")
     Path(a, "build64-ninja").mkdir()

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make_wt.py -- claim/release one of the cache-covered scratch worktrees <scratch root>/wt-pool-21..28.
+"""make_wt.py -- claim/release one of the cache-covered scratch worktrees <scratch root>/wt-pool-21..34.
 
 WHY: a worktree outside configure_ninja.SCCACHE_FIXED_ROOTS compiles cold (a full rebuild, 10-20 h/week across lanes: findings item 3), and
 the cache server cannot learn new roots while a lane builds. The pool is a fixed list of roots the server already covers, so any lane that
@@ -72,10 +72,16 @@ def _pick(infos, held, name, branch, before=()):
 
 def _roots_of_an_older_base(start):
     """The pool roots of the numbering before this one, when commit `start` is from before the pool of today: its own configure_ninja.py builds there,
-    and refuses today's roots as "outside the cache-covered roots" (12-22: laptop and Mac branches that may not move to origin/main). Else []."""
+    and refuses today's roots as "outside the cache-covered roots" (12-22: laptop and Mac branches that may not move to origin/main). From when this pool
+    had fewer roots (12-23: 8 -> 14): those it knows. Else []."""
     first = getattr(configure_ninja, "WT_POOL_FIRST", None)
     rc, text, _ = lane_slot.git(lane_slot.MAIN_ROOT, "show", f"{start}:scripts/configure_ninja.py")
-    return [] if first is None or rc or f"\nWT_POOL_FIRST = {first} " in text else list(OLD_POOL[:len(POOL)])
+    if first is None or rc:
+        return []
+    if f"\nWT_POOL_FIRST = {first} " not in text:
+        return list(OLD_POOL[:len(OLD_POOL) // 2])   # OLD_POOL is two numberings of one size, the newer one first
+    knew = re.search(r"(?m)^WT_POOL_COUNT = (\d+)", text)
+    return list(POOL[:int(knew[1])]) if knew and int(knew[1]) < len(POOL) else []
 
 
 def wait_claim(name, base, seconds=600):
@@ -147,7 +153,7 @@ def claim(name, branch=None, base=None, reset_branch=False):
         path, create = picked
         if path != own:
             _check_room(path)
-        if before and path in POOL:
+        if before and path not in before and path != own:
             print(f"[make_wt] WARNING: {start} is from before {os.path.basename(path)} was a pool root: its own configure_ninja.py refuses a build there. "
                   "Rebase it on origin/main, or cherry-pick the commit that added WT_POOL_FIRST, before you build here", file=sys.stderr)
         reentry = path == own and not create and infos[roots.index(path)]["exists"]

@@ -64,17 +64,19 @@ SLOT_COUNT = 9                      # tools/lane_slot.py pool: A:/Games/mc2-slot
 RETIRING_SLOT_NUMBERS = (11,)       # still on disk, never handed out; tools/lane_slot.py retire removes them
 from smoke_lib.paths import INSTALL_ROOT, OLD_SCRATCH_ROOTS, SCRATCH_ROOT  # noqa: E402
 
-WT_POOL_COUNT = 8                   # tools/make_wt.py pool of cache-covered scratch worktrees (12-19: 4 -> 8, finished lanes held all 4)
+WT_POOL_COUNT = 14                  # tools/make_wt.py pool of cache-covered scratch worktrees (12-19: 4 -> 8; 12-23: 8 -> 14, room for five lanes of katedesktop)
+WT_POOL_OLD_COUNT = 8               # so many roots each old numbering had
 WT_POOL_DIR = SCRATCH_ROOT
 WT_POOL_FIRST = 21                  # make_wt looks for this line in a branch: without it the branch refuses builds in these roots
-# The pool moves with the scratch root and gets new numbers each time (12-22: 21..28), so a bare number names one tree. The old ones, 11..18 of
+# The pool moves with the scratch root and gets new numbers each time (12-22: 21..28, since 12-23 ..34), so a bare number names one tree. The old ones, 11..18 of
 # 12-21 and 01..08 before that, are no longer handed out (11..18 only to a branch from before 21..28, see make_wt.py); each stays known (status,
 # release, its own lane's re-entry, cache cover) until `make_wt.py retire-old` removes it.
 WT_POOL_ROOTS = [f"{WT_POOL_DIR}/wt-pool-{n:02d}" for n in range(WT_POOL_FIRST, WT_POOL_FIRST + WT_POOL_COUNT)]
-WT_POOL_OLD_ROOTS = [f"{old}/wt-pool-{n:02d}" for old, first in zip(OLD_SCRATCH_ROOTS, (11, 1)) for n in range(first, first + WT_POOL_COUNT)]
+WT_POOL_OLD_ROOTS = [f"{old}/wt-pool-{n:02d}" for old, first in zip(OLD_SCRATCH_ROOTS, (11, 1)) for n in range(first, first + WT_POOL_OLD_COUNT)]
 
 SCCACHE_FIXED_ROOTS = (["A:/Games/mc2-main", "A:/Games/mc2-nightly", "A:/Games/mc2-maintools"] + [f"A:/Games/mc2-slot{n:02d}" for n in range(1, SLOT_COUNT + 1)]  # drive-path: ok fixed PC cache identities
-                       + [(INSTALL_ROOT + '/_precheck/tree')] + WT_POOL_ROOTS + WT_POOL_OLD_ROOTS)
+                       + [(INSTALL_ROOT + '/_precheck/tree')] + WT_POOL_ROOTS + WT_POOL_OLD_ROOTS
+                       + [r for r in os.environ.get("MC2_CACHE_ROOTS", "").split(";") if r])   # the lane places of another host (katedesktop: tools/ops/kate_rows.py of the orch repo)
 
 
 def _norm_root(p):
@@ -134,7 +136,8 @@ def ensure_cache_server(root, env_extra):
     if size:
         print(f"[sccache] WRONG SIZE: the running cache server keeps {size}, the limit is {env_extra['SCCACHE_CACHE_SIZE']} "
               f"({cache_budget.SIZE_CAP_FILE}). It needs a restart on an idle host: py -3 scripts/configure_ninja.py --restart-cache-server", flush=True)
-    if size or server_base_dirs(shown) != {_norm_root(r) for r in roots} or wanted_dir not in shown.replace("\\", "/"):
+    # a server that covers more than this tree asks for stays: trees from before a new pool root would else take the root away again
+    if size or not {_norm_root(r) for r in roots} <= server_base_dirs(shown) or wanted_dir not in shown.replace("\\", "/"):
         if os.name == "nt":
             try:
                 active = proc.names()
