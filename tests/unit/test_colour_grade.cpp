@@ -91,6 +91,32 @@ TEST_CASE("colour grade/latch: neutral until captured, captures once, reset re-a
     CHECK(cg::latched().tintScale == doctest::Approx(0.25f));
 }
 
+// One process, four mission loads in a row (the chain the game run cannot show in 60 s): each step must give terrain, sky and composite
+// the settings of THAT mission, never the previous one's. Terrain::init's reset() is what re-arms the latch between them.
+TEST_CASE("colour grade/chain of mission loads: biome, day, night, day with another option each get their own settings") {
+    struct Step { int value; float weight; bool nightSky; bool biome; };
+    const Step steps[] = {
+        {1, 1.0f, false, true},    // biome mission at day: terrain exempt (1.0), sky and composite graded
+        {1, 1.0f, false, false},   // day map: tint 0.25, sky encoded
+        {1, 0.0f, false, false},   // night map: everything neutral, the day look must be gone
+        {3, 1.0f, false, false},   // the day map again with another option value
+    };
+    for (const Step& st : steps) {
+        cg::reset();   // Terrain::init
+        CHECK(cg::capture(st.value, st.weight, st.nightSky));
+        const cg::Settings want = cg::settings(st.value, st.weight, st.nightSky);
+        CHECK(cg::effectiveTintScale(st.biome) == (st.biome ? 1.0f : want.tintScale));
+        CHECK(cg::latched().skyEncode == want.skyEncode);
+        CHECK(sameBits(cg::latched(), want));
+    }
+    // the last step is value 3 at full weight, the night step in the middle is exactly neutral
+    CHECK(cg::latched().tintScale == 0.0f);
+    cg::reset(); cg::capture(1, 0.0f);
+    CHECK(sameBits(cg::latched(), cg::kNeutral));
+    CHECK(cg::latched().skyEncode == 0.0f);
+    cg::reset();
+}
+
 TEST_CASE("colour grade/a biome mission is exempt from the tint scale, and the exemption is per call") {
     cg::reset(); cg::capture(3, 1.0f);
     CHECK(cg::effectiveTintScale(true) == 1.0f);
