@@ -1,8 +1,25 @@
 #pragma once
 #include "lockstep.h"
+#include <chrono>
 #include <functional>
+#include <optional>
+#include <string>
 namespace mc2::net {
 struct SessionStopped {};
+// Why a lobby match ended early, as the player reads it at the main menu. Self = this player chose Leave: no sentence.
+enum class StopReason { Lost, Left, Desync, Version, Fault, Self };
+struct StopNotice {
+    StopReason reason = StopReason::Fault;
+    std::string log;   // absolute path of the match's trace, read before the private match folder is given back
+    std::chrono::steady_clock::time_point at{};
+};
+StopReason stopReason(std::string_view error, std::uint32_t peerCloseCode);   // unknown texts are Fault
+const char* stopReasonId(StopReason reason);                                  // the word in the [MP_STOP v1] row
+std::string stopSentence(const StopNotice& notice);
+// Set by every stop of a lobby match and by nothing else, handed out once. Empty behind a caught SessionStopped means: a --host/--join or
+// headless run, which ends the program with exit code 3 as before.
+std::optional<StopNotice> takeStopNotice();
+[[noreturn]] void leaveMatch();   // tells the other player "left" and throws SessionStopped; no fault, so not through stop()
 int exitStatus();
 [[noreturn]] void stop(std::string_view reason);
 // Wire sequence counts every agreed command; queue sequence counts admissions.

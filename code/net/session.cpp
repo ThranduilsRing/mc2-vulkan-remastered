@@ -610,6 +610,7 @@ struct Session::Impl {
     LinkSetup setup;
     Session::Timeouts timeouts;
     std::chrono::steady_clock::time_point teardownDeadline{};
+    std::uint32_t closeCode = Session::closeLost, peerCloseCode = Session::closeLost;
     bool loaded() const {
         return !loadEpoch ||
             (localLoaded && loadedSent && peerLoadedEpoch == loadEpoch);
@@ -622,7 +623,7 @@ struct Session::Impl {
         std::unique_lock lock(mutex);
         closing = true;
         teardownDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeouts.teardown);
-        if (peer && peer->state != ENET_PEER_STATE_DISCONNECTED) enet_peer_disconnect_later(peer, 0);
+        if (peer && peer->state != ENET_PEER_STATE_DISCONNECTED) enet_peer_disconnect_later(peer, closeCode);
         while (peer && peer->state != ENET_PEER_STATE_DISCONNECTED) {
             service(lock);
             if (peer->state != ENET_PEER_STATE_DISCONNECTED)
@@ -636,7 +637,7 @@ struct Session::Impl {
         error = std::move(message);
         setup.stop(error);
         teardownDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeouts.teardown);
-        if (peer) { enet_peer_disconnect(peer, 1); enet_host_flush(host); }
+        if (peer) { enet_peer_disconnect(peer, Session::closeFault); enet_host_flush(host); }
     }
     void transmit(std::span<const std::uint8_t> bytes, Wire type = Wire::Application) {
         save::Bytes framed{static_cast<std::uint8_t>(type)};
@@ -788,6 +789,7 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
             if (s.setup.hosting && s.setup.phase == LinkSetup::Phase::Identity && !s.transferStarted) {
                 s.peer = nullptr; continue;
             }
+            s.peerCloseCode = event.data;
             s.fail("MP peer disconnected"); break;
         }
     }
@@ -908,6 +910,8 @@ std::uint32_t Session::jitter() const { std::lock_guard lock(impl_->mutex); retu
 std::uint32_t Session::measuredRtt() const { std::lock_guard lock(impl_->mutex); return impl_->setup.rtt; }
 std::uint32_t Session::measuredJitter() const { std::lock_guard lock(impl_->mutex); return impl_->setup.jitter; }
 std::string Session::error() const { std::lock_guard lock(impl_->mutex); return impl_->error; }
+void Session::closeWith(std::uint32_t code) { std::lock_guard lock(impl_->mutex); impl_->closeCode = code; }
+std::uint32_t Session::peerCloseCode() const { std::lock_guard lock(impl_->mutex); return impl_->peerCloseCode; }
 bool Session::transportClosed() const {
     std::lock_guard lock(impl_->mutex);
     return !impl_->peer || impl_->peer->state == ENET_PEER_STATE_DISCONNECTED;
