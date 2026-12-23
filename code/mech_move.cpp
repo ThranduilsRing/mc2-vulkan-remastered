@@ -312,7 +312,7 @@ void BattleMech::updateMoveStateGoal (void) {
 				glm::vec3 wayPt = path->stepList[path->curStep].destination;
 
 				float facingDelta = relFacingDelta(wayPt, targetPosition);
-				float totalFireArc = getFireArc() + dynamics.max.mech.torsoYaw;
+				float totalFireArc = getFireArc() + mc2::pilot::sanitizeTorsoLimit(static_cast<float>(dynamics.max.mech.torsoYaw));
 				long moveStateGoal = pilot->getMoveStateGoal();
 				if (moveStateGoal == MOVESTATE_FORWARD) {
 					if (facingDelta > totalFireArc) {

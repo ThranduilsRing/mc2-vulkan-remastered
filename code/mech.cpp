@@ -92,7 +92,10 @@ void BattleMech::rederiveHeatCapacity() {
 	FullPathFileName path;
 	path.init(objectPath, getObjectType()->getAppearanceTypeName(), ".csv");
 	long points = 0;
-	if (file.open(path) == NO_ERR && file.readLong(4, 5, points) == NO_ERR)
+	const bool opened = file.open(path) == NO_ERR;
+	if (opened)
+		readStandInTypeRows(&file);   // a stand-in saved before its rows were read loads as DYNAMICS_BASE with a zero torso limit and rate
+	if (opened && file.readLong(4, 5, points) == NO_ERR)
 		chassisHeatPoints = static_cast<int>(std::clamp<long>(points, 0, mc2::heat::maxLabPoints));
 	else
 		MC2_LOG(Sim, Warn, "Heat chassis capacity unavailable: {}; using zero base", static_cast<const char*>(path));

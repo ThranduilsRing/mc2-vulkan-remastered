@@ -674,6 +674,21 @@ TEST_CASE("mech loadout/a stand-in type's mech reads its torso limit and rate fr
     CHECK(mech.dynamics.max.mech.torsoYawRate == 360);
 }
 
+TEST_CASE("mech loadout/a stand-in mech loaded from a save as BASE dynamics gets its limit and rate back from the chassis file") {
+    using namespace loadout_stock_test;
+    Fixture fixture;
+    ChassisDir dir;
+    dir.write("turkina-test", turkinaCells());
+    Mech mech;
+    mech.start();
+    mech.type.setAppearanceTypeName("turkina-test");
+    mech.dynamics.init();   // what the reader restores for a record saved before the rows were read: BASE, zero limit and rate
+    REQUIRE(mech.dynamics.max.mech.torsoYaw == 0);
+    mech.rederiveHeatCapacity();   // the load path runs this for every restored mech
+    CHECK(mech.dynamics.max.mech.torsoYaw == 120);
+    CHECK(mech.dynamics.max.mech.torsoYawRate == 360);
+}
+
 TEST_CASE("mech loadout/a stand-in type's mech takes its structure from the chassis file") {
     using namespace loadout_stock_test;
     Fixture fixture;
