@@ -688,7 +688,7 @@ TEST_CASE("unit icons: storage, purchase, salvage and the mission give one sheet
                 CHECK(storage.hud == mission.hud);
                 CHECK(storage.own == mission.own);
                 CHECK(storage.named == mission.named);
-                const std::string want = stem == "scoutcopter" && width == 800 ? stem + "@32x38" : stem;
+                const std::string want = stem == "scoutcopter" ? std::format("{}@{}x{}", stem, size.width, size.height) : stem;   // the install authors the scout at this size
                 if (cooked) CHECK(storage.icon == cooked);
                 else if (std::string(world.name) == "MC2X-TCE") CHECK(storage.icon == art.registry.find(legacyKey(modSheet, unit.index)));   // the cell its CSV names in the mod's own sheet
                 else CHECK(storage.icon == art.registry.find("hud/front/" + want));
