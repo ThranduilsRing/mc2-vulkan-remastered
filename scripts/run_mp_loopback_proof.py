@@ -558,8 +558,9 @@ def main() -> int:
             compared = args.ticks
             if args.wall_clock:
                 # As run_pair: a normal-clock pair runs for --duration seconds, so both traces pass --ticks; compare the common steps.
+                # Unlike run_pair no wall timing is at hand to show a combat run covered its duration: combat needs --ticks too.
                 compared = min(len(read_trace(peer / "session.trace")[0]) for peer in peers)
-                if not args.combat and compared < args.ticks:
+                if compared < args.ticks:
                     raise ValueError("wall-clock run did not reach the required tick count")
             runs = [dict(result="PASS", **compare_traces(*peers, compared, args.force_desync, args.combat,
                                                          12 if args.wall_clock else 2, roster=args.roster))]
