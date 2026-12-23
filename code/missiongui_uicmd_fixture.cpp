@@ -34,6 +34,7 @@ struct AbortReloadFixture {
     std::vector<std::string> targets;
     size_t cycle = 0;
     int phase = 0;
+    double waitSeconds = 60;   // play time before each mission change; abort_reload <mission> [seconds]
     std::chrono::steady_clock::time_point since;
     std::string current = "mc2_01", campaignFirst;
 } abortReload;
@@ -46,7 +47,7 @@ void mc2AbortReloadFixtureUpdate()
     if (!f.phase) return;
     const auto now = std::chrono::steady_clock::now();
     const double elapsed = std::chrono::duration<double>(now - f.since).count();
-    if (f.phase == 1 && mission->isActive() && elapsed >= 60 && scenarioTime >= 60 && !eye->inMovieMode) {
+    if (f.phase == 1 && mission->isActive() && elapsed >= f.waitSeconds && scenarioTime >= f.waitSeconds && !eye->inMovieMode) {
         auto* iface = mission->missionInterface;
         if (!iface->isPaused()) iface->togglePause();
         iface->getControlGui()->getPauseWnd()->handleClick(PauseWindow::RESTART);
@@ -513,13 +514,24 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
     }
 
 	if (c.line.starts_with("abort_reload ")) {
-		const std::string next = c.line.substr(13);
+		std::string next = c.line.substr(13);
+		double waitSeconds = 60;
+		if (const size_t space = next.find(' '); space != std::string::npos) {
+			char* end = nullptr;
+			const char* text = next.c_str() + space + 1;
+			const double parsed = std::strtod(text, &end);
+			waitSeconds = (end != text && !*end && std::isfinite(parsed) && parsed >= 5 && parsed <= 60) ? parsed : -1;   // never above the default
+			next.resize(space);
+		}
 		if (!mc2::gate::get<"MC2_TEST_SPAWN">() ||
 			(next != "mc2_01" && next != "mc2_10" && next != "mc2_17" && next != "mc2_03" && next != "campaign" && next != "menu")) {
-			c.result = "blocked"; c.note = "abort_reload <mc2_01|mc2_10|mc2_17|mc2_03|campaign|menu> needs MC2_TEST_SPAWN=1";
+			c.result = "blocked"; c.note = "abort_reload <mc2_01|mc2_10|mc2_17|mc2_03|campaign|menu> [5..60 seconds] needs MC2_TEST_SPAWN=1";
+		} else if (waitSeconds < 0) {
+			c.result = "blocked"; c.note = "abort_reload seconds must be 5..60";
 		} else {
 			abortReload.targets.push_back(next);
 			if (!abortReload.phase) {
+				abortReload.waitSeconds = waitSeconds;
 				justStartMission = false;
 				abortReload.current = missionName;
 				abortReload.since = std::chrono::steady_clock::now();
