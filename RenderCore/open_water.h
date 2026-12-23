@@ -18,6 +18,7 @@ constexpr int kFadeWu = 768;          // then the sea fades out over this run in
 constexpr float kOpenShare = 0.75f;   // open sea: the longest unbroken stretch of map edge a body covers is >= 75 % of one map side
 constexpr float kLogShare = 0.004f;   // bodies of at least 0.4 % of the map are named in the log line
 constexpr int kPondCells = 4;         // a body of at most this many vertices is a pit or a crater, no lake: it takes the water around it
+constexpr int kPondNearCells = 5;     // ... when it lies this close (vertices, either axis) to an open body's water; farther inland it is a still pond
 
 struct Body {
     int cells = 0;       // vertices below the water level
@@ -132,9 +133,19 @@ inline Field build(std::span<const float> heights, int side, float waterLevel, i
     // Land: the value of the nearest water vertex (the lowest of equally near ones), so the beach of a lake beside the sea stays still.
     // No reach limit: the surf marks the ground by its height alone (shore_surf.slang ssGround), however far a flat beach runs inland.
     // Distance through the land as above (128 / 181 wu), by repeated sweeps; (distance, value) only ever falls, so it ends.
-    // A pit or a crater (kPondCells) is no water here: it and its beach take the value of the real water around them, so a beach vertex
+    // A pit or a crater (kPondCells) next to the open sea (kPondNearCells) is no water here: it and its beach take the value of the real water around them, so a beach vertex
     // dug below the plane, or a basin the drawn ground lifts (terrain_visual_smooth.h fillShallowPonds), never stills an open coast.
-    auto water = [&](size_t i) { return label[i] >= 0 && found[label[i]].cells > kPondCells; };
+    std::vector<char> pit(found.size(), 0);
+    for (size_t i = 0; i < n; ++i) {
+        if (label[i] < 0 || found[label[i]].cells > kPondCells || pit[label[i]]) continue;
+        const int x = static_cast<int>(i % side), y = static_cast<int>(i / side);
+        for (int ay = std::max(0, y - kPondNearCells); ay <= std::min(side - 1, y + kPondNearCells) && !pit[label[i]]; ++ay)
+            for (int ax = std::max(0, x - kPondNearCells); ax <= std::min(side - 1, x + kPondNearCells); ++ax) {
+                const int l = label[static_cast<size_t>(ax) + static_cast<size_t>(ay) * side];
+                if (l >= 0 && found[l].open && found[l].cells > kPondCells) { pit[label[i]] = 1; break; }
+            }
+    }
+    auto water = [&](size_t i) { return label[i] >= 0 && !pit[label[i]]; };
     std::vector<int> landD(n, kFar);
     for (size_t i = 0; i < n; ++i)
         if (water(i)) landD[i] = 0;
