@@ -12,8 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run_mp_loopback_proof as lp  # noqa: E402
 
 
-@pytest.mark.parametrize("extra", [["--complete-mission", "--ticks", "64"], ["--host-orders", "h.txt"],
-                                   ["--client-orders", "c.txt"], ["--orders-plan", "p.json"], ["--mission-fit", "m.fit"]])
+@pytest.mark.parametrize("extra", [["--complete-mission", "--ticks", "64"], ["--orders-plan", "p.json"], ["--mission-fit", "m.fit"]])
 def test_linux_only_options_are_refused_before_any_run(tmp_path, monkeypatch, capsys, extra):
     out = tmp_path / "proof"
     monkeypatch.setattr(sys, "argv", ["run_mp_loopback_proof.py", "--install", str(tmp_path), "--out", str(out), *extra])
@@ -57,7 +56,7 @@ def test_a_rendered_role_takes_the_card_before_its_folder(tmp_path, monkeypatch,
     monkeypatch.setattr(lp.host_lease, "release", lambda: did.append("card back"))
     monkeypatch.setattr(lp.deploy_lease, "acquire_lease", lambda *a, **k: did.append("folder"))
     monkeypatch.setattr(lp.deploy_lease, "release_lease", lambda *a: did.append("folder back"))
-    args = SimpleNamespace(role="host", render=render, install=tmp_path, ticks=64, force_desync=0, combat=False, wall_clock=False, roster=0, port=23460, timeout=5, address="127.0.0.1")
+    args = SimpleNamespace(role="host", render=render, install=tmp_path, ticks=64, force_desync=0, combat=False, wall_clock=False, roster=0, host_orders=None, client_orders=None, port=23460, timeout=5, address="127.0.0.1")
     assert lp.run_role(args, tmp_path / "out")["result"] == "PASS" and did == want
 
 
@@ -75,7 +74,7 @@ def test_a_normal_clock_role_passes_on_the_peer_leaving_after_its_steps(tmp_path
     monkeypatch.setattr(lp, "peer_start", peer_start)
     monkeypatch.setattr(lp.deploy_lease, "acquire_lease", lambda *a, **k: None)
     monkeypatch.setattr(lp.deploy_lease, "release_lease", lambda *a: None)
-    args = SimpleNamespace(role="host", render="none", install=tmp_path, ticks=900, force_desync=0, combat=False, wall_clock=wall_clock, roster=0, port=23460, timeout=5, address="127.0.0.1")
+    args = SimpleNamespace(role="host", render="none", install=tmp_path, ticks=900, force_desync=0, combat=False, wall_clock=wall_clock, roster=0, host_orders=None, client_orders=None, port=23460, timeout=5, address="127.0.0.1")
     assert lp.run_role(args, tmp_path / "out")["result"] == want and seen["wall_clock"] is wall_clock
 
 
@@ -138,3 +137,37 @@ def test_the_normal_clock_duration_leaves_room_for_the_rendezvous(tmp_path, monk
         lp.peer_start(str(tmp_path), str(tmp_path), 1, 23460, 9000, 1200, False, logs, wall_clock=True)
     duration = int(seen[0][seen[0].index("--duration") + 1])
     assert duration - 9000 // 30 >= 10 + 23.5 + 20
+
+
+@pytest.mark.parametrize("extra,message", [(["--host-orders", "h.txt"], "go together"), (["--client-orders", "c.txt"], "go together"),
+                                           (["--host-orders", "h.txt", "--client-orders", "c.txt", "--combat"], "--combat")])
+def test_order_files_are_both_or_none_and_not_with_combat(tmp_path, monkeypatch, capsys, extra, message):
+    out = tmp_path / "proof"
+    monkeypatch.setattr(sys, "argv", ["run_mp_loopback_proof.py", "--install", str(tmp_path), "--out", str(out), *extra])
+    monkeypatch.setattr(lp, "run_pair", lambda *a, **k: pytest.fail("a run was started"))
+    assert lp.main() == 2
+    assert not out.exists()
+    assert message in capsys.readouterr().err
+
+
+def test_both_order_files_reach_the_two_peers_and_not_the_fixture(tmp_path, monkeypatch):
+    host, client = tmp_path / "h.txt", tmp_path / "c.txt"
+    host.write_text("30 0 move 1.000 2.000\n", encoding="utf-8")
+    client.write_text("30 1 move 3.000 4.000\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["run_mp_loopback_proof.py", "--install", str(tmp_path), "--out", str(tmp_path / "proof"),
+                                      "--host-orders", str(host), "--client-orders", str(client)])
+    seen = []
+
+    def stop_after_orders(args, out, kill_peer=None):
+        out.mkdir(parents=True)
+        seen.extend(lp.peer_orders_text(args, slot) for slot in (0, 1))
+        return dict(result="PASS")
+
+    monkeypatch.setattr(lp, "run_pair", stop_after_orders)
+    assert lp.main() == 0
+    assert seen == ["30 0 move 1.000 2.000\n", "30 1 move 3.000 4.000\n"]
+
+
+def test_without_order_files_the_fixture_is_used():
+    args = SimpleNamespace(host_orders=None, client_orders=None, ticks=64, force_desync=0, combat=False, roster=0)
+    assert lp.peer_orders_text(args, 1).splitlines() == lp.fixture_orders(1, 64, 0, False, 0)
