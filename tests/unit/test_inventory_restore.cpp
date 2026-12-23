@@ -283,7 +283,9 @@ struct Campaign {
     bool operator==(const Campaign&) const = default;
 };
 struct LogisticsMissionInfo {
+    int loads = 0;   // the live object counts the loads it ran; a refused file must never reach it
     std::expected<void, long> load(FitIniFile& file) {
+        ++loads;
         if (file.missionFails) return std::unexpected(INVALID_FILE_NAME);
         return {};
     }
@@ -486,6 +488,40 @@ TEST_CASE("refused campaign: unchanged catalog and mission refusals restore save
     CHECK(f.live.campaign == before);
     CHECK(f.live.rebuilds == 0);
     CHECK(LogisticsData::probes == 0);
+}
+
+// A save of a removed mod's campaign: its campaign file is gone, so LogisticsMissionInfo::load refuses it. That refusal must come
+// before the rebuild and before the live mission info is loaded, also when no saved variant needs the probe catalog.
+TEST_CASE("refused campaign: a campaign file that cannot load is refused before any rebuild") {
+    Fixture f;
+    auto file = saved("nosuchmech", false);
+    SUBCASE("missing chassis, no saved variants") {}
+    SUBCASE("missing chassis, saved variants the probe accepts") { file = saved("kitmech"); }
+    SUBCASE("catalog has every chassis") { file = saved("stock"); }
+    file.missionFails = true;
+    const auto before = f.live.campaign;
+    CHECK_FALSE(f.live.load(file).has_value());
+    CHECK(f.live.rebuilds == 0);
+    CHECK(f.live.commits == 0);
+    CHECK(f.live.missionInfo->loads == 0);
+    CHECK(f.live.campaign == before);
+    CHECK(f.live.inventory == before.inventory);
+    CHECK(f.live.pilots == before.pilots);
+    CHECK(f.live.savedChassisWanted == std::vector<std::string>{"oldchassis"});
+    CHECK(LogisticsData::instance == &f.live);
+}
+
+TEST_CASE("refused campaign: preflight refuses a campaign file that cannot load") {
+    Fixture f;
+    auto file = saved("stock", false);
+    SUBCASE("no saved variants") {}
+    SUBCASE("saved variants") { file = saved("kitmech"); }
+    file.missionFails = true;
+    const auto before = f.live.campaign;
+    CHECK_FALSE(f.live.preflightModCampaignSave(file).has_value());
+    CHECK(f.live.campaign == before);
+    CHECK(LogisticsData::instance == &f.live);
+    CHECK(g_addFillRows == std::vector<EquipmentAddFillRow>{{100, "running:laser"}});
 }
 
 TEST_CASE("refused campaign: pending catalog refusal restores saved names without rebuilding") {
