@@ -131,7 +131,7 @@
           "name": "stamps",
           "offset": 0,
           "row_major": false,
-          "type": "_5156"
+          "type": "_5145"
         },
         {
           "array": [],
@@ -140,7 +140,7 @@
           "name": "counts",
           "offset": 4096,
           "row_major": false,
-          "type": "_5160"
+          "type": "_5149"
         },
         {
           "array": [],
@@ -149,7 +149,7 @@
           "name": "indices",
           "offset": 8192,
           "row_major": false,
-          "type": "_5163"
+          "type": "_5152"
         },
         {
           "array": [],
@@ -158,7 +158,7 @@
           "name": "rocks",
           "offset": 139264,
           "row_major": false,
-          "type": "_5166"
+          "type": "_5155"
         },
         {
           "array": [],
@@ -167,7 +167,7 @@
           "name": "rockRanges",
           "offset": 172032,
           "row_major": false,
-          "type": "_5169"
+          "type": "_5158"
         },
         {
           "array": [],
@@ -176,7 +176,7 @@
           "name": "rockIndices",
           "offset": 188416,
           "row_major": false,
-          "type": "_5172"
+          "type": "_5161"
         }
       ],
       "name": "reactiveBuffer",
@@ -290,7 +290,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_10479"
+          "type": "_10502"
         }
       ],
       "name": "poolLights",
@@ -617,7 +617,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_8289"
+          "type": "_8281"
         }
       ],
       "name": "MoverShadowFrame_std140",
@@ -1650,7 +1650,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_6996"
+          "type": "_6988"
         },
         {
           "array": [],
@@ -1686,7 +1686,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_6998"
+          "type": "_6990"
         },
         {
           "array": [],
