@@ -84,7 +84,7 @@ bool LogisticsData::ensureCareerRoster()
 	crew.insert( crew.end(), spare.begin(), spare.end() );
 	std::vector<cr::VariantFact> facts;
 	for ( const auto& v : variants )
-		facts.push_back( { v->getCost(), v->getChassis() && v->getChassis()->isVehicle(), v->isAvailable() } );
+		facts.push_back( { v->getCost(), v->getChassis() && v->getChassis()->isVehicle(), v->isAvailable() && !footHidden( v.get() ) } );   // hidden foot infantry is never granted
 	const auto plan = cr::planStarterGrant( career.order, careerRoster(), facts, crew.size() );
 	if ( plan.empty() )
 	{
