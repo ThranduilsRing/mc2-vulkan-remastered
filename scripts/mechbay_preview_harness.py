@@ -21,6 +21,7 @@ the main menu instead (code/mainmenu.cpp, no mission is played): encyclopedia (m
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 import time
@@ -40,15 +41,19 @@ def acquire_label(args) -> str:
 CHASSIS_NO_MATCH = "MECH_PREVIEW_CHASSIS: no match"
 
 
-def chassis_mismatch(*logs: Path) -> bool:
-    """True when the game logged that MECH_PREVIEW_CHASSIS matched no mech and fell back to another one."""
+def chassis_failure(*logs: Path) -> str:
+    """Why --chassis did not select the asked mech ("" when it did): the game fell back, or the purchase step never ran."""
+    text = ""
     for log in logs:
         try:
-            if CHASSIS_NO_MATCH in Path(log).read_text(errors="replace"):
-                return True
+            text += Path(log).read_text(errors="replace")
         except OSError:
             pass
-    return False
+    if CHASSIS_NO_MATCH in text:
+        return "matched no mech; the game fell back to another one"
+    if not re.search(r"\[SOAK.*auto-purchase mech", text):
+        return "was never applied: the purchase step did not run before the harness ended"
+    return ""
 
 
 def main():
@@ -228,8 +233,8 @@ def main():
                     recorder.kill()
                     recorder.wait()
 
-    if args.chassis and chassis_mismatch(out_stdout, out_stderr):
-        print(f"[harness] FAILED: --chassis '{args.chassis}' matched no mech; the game fell back to another one (see {out_stderr})")
+    if args.chassis and args.buy_and_modify and (why := chassis_failure(out_stdout, out_stderr)):
+        print(f"[harness] FAILED: --chassis '{args.chassis}' {why} (see {out_stdout} / {out_stderr})")
         sys.exit(1)
 
     if (out_tga.exists() or (args.tracy and args.tracy.is_file()) or

@@ -70,14 +70,19 @@ TEST_CASE("LogisticsUI/enc choice releases failures and preserves precedence") {
 TEST_CASE("LogisticsUI/a fit that draws nothing ends; a drawing fit is left alone") {
     int idle = 0, iters = 40;
     for (int frame = 1; frame < kFitIdleFrames; ++frame) {
-        iters = fitItersAfterIdle(iters, false, idle);
+        iters = fitItersAfterIdle(iters, false, true, idle);
         CHECK(iters == 40);
     }
-    CHECK(fitItersAfterIdle(iters, false, idle) == 0);
-    idle = 5;
-    CHECK(fitItersAfterIdle(40, true, idle) == 40);
+    CHECK(fitItersAfterIdle(iters, false, true, idle) == 0);
+    // A screen sliding in updates without rendering: any number of such frames never ends the fit.
+    idle = 0;
+    for (int frame = 0; frame < 10 * kFitIdleFrames; ++frame)
+        CHECK(fitItersAfterIdle(40, false, false, idle) == 40);
     CHECK(idle == 0);
-    CHECK(fitItersAfterIdle(0, false, idle) == 0);
+    idle = 5;
+    CHECK(fitItersAfterIdle(40, true, true, idle) == 40);
+    CHECK(idle == 0);
+    CHECK(fitItersAfterIdle(0, false, true, idle) == 0);
 }
 TEST_CASE("LogisticsUI/missing model message names the mech and the file") {
     const std::string none = missingModelMessage("bloodasp2", "data/tgl/bloodasp2.ini", false);

@@ -30,8 +30,11 @@ auto choosePreviewType(bool encExists, bool& selectedEnc, Load load, Release rel
 
 // A fit that draws nothing (no shape loaded) ends after this many consecutive idle frames instead of holding an empty box for ever.
 constexpr int kFitIdleFrames = 90;
-inline int fitItersAfterIdle(int fitIters, bool haveDrawn, int& idleFrames)
+// Only a frame in which the camera was rendered and still drew nothing is idle: a screen that updates without rendering (sliding in) is not.
+inline int fitItersAfterIdle(int fitIters, bool haveDrawn, bool renderTried, int& idleFrames)
 {
+    if (!renderTried && fitIters > 0 && !haveDrawn)
+        return fitIters;
     if (fitIters <= 0 || haveDrawn) {
         idleFrames = 0;
         return fitIters;

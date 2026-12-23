@@ -107,3 +107,14 @@ def test_campaign_roundtrip_holds_named_lease(seen, tmp_path, monkeypatch):
     rc = csr.main(["capture", "--out", str(tmp_path / "out"), "--deploy", str(d), "--keep-going"])
     assert rc == 0
     assert seen["holds"] and all(l == csr.LEASE_LABEL for l in seen["labels"])
+
+
+def test_chassis_failure_needs_the_purchase_line_and_no_fallback(tmp_path):
+    out, err = tmp_path / "o.txt", tmp_path / "e.txt"
+    out.write_text("")
+    err.write_text("")
+    assert "never applied" in mbh.chassis_failure(out, err)
+    out.write_text("[SOAK] auto-purchase mech=Atlas tons=100\n")
+    assert mbh.chassis_failure(out, err) == ""
+    err.write_text("MECH_PREVIEW_CHASSIS: no match for 'typo'; falling back to automatic chassis selection\n")
+    assert "matched no mech" in mbh.chassis_failure(out, err)
