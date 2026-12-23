@@ -280,6 +280,7 @@ float4 bakedReflection(float3 origin, float3 ray) {
 }
 #include "include/water_shore_edge.slang"
 #include "terrain/water_reactive.slang"
+#define SS_OPEN_SEA_PLANE uH_heights   // 1091: the open-sea field follows the heights
 #include "include/shore_surf.slang"   // value 5: the waves the beach shares
 #include "include/water_shallow.slang"
 #include "include/water_atoll.slang"    // the atoll sea of a map (value 5 with F.hazeHorizon.w > 0)
@@ -937,7 +938,9 @@ void main([[vk::location(0)]] float4 Color,
     const float2 toShore = -shoreGrad / max(slopeLen, 1e-4);
     const float  realCoast = wv == 5 ? smoothstep(0.03, 0.08, slopeLen) : 0.0;
     const float  sandy = 1.0 - smoothstep(0.30, 0.60, slopeLen);   // rock takes the sea without breakers
-    const bool   inSurf = realCoast * sandy > 0.0 && shoreDepth < 16.0 && shoreDistance < SS_REACH_WU;
+    // 1091: breakers, foam and the bore only on the open sea; lakes and rivers keep their ripples, mirror image and wakes.
+    const float  openSea = wv == 5 ? ssOpenSea(WorldPos.xy, uT.mapSide, uT.halfMap) : 1.0;
+    const bool   inSurf = openSea > 0.0 && realCoast * sandy > 0.0 && shoreDepth < 16.0 && shoreDistance < SS_REACH_WU;
     SurfWave sw; sw.n = 0.0; sw.u = 0.0; sw.dir = float2(0.0, 1.0); sw.expo = 0.0;
     if (inSurf) sw = ssWave(WorldPos.xy, toShore, realCoast, time);
     const float3 surf = wv == 3 || wv == 4 ? gsSwellPhase(WorldPos.xy, time, swellClock) : float3(0.0, 0.0, 1.0);
@@ -1037,7 +1040,7 @@ void main([[vk::location(0)]] float4 Color,
     if (wv == 5 && kLowWater == 0 && shorelineLook == 1 && debugMode != 3) {
         float cover = 0.0;
         if (inSurf) {
-            float strength = 0.75 * realCoast * sandy * sw.expo * ssSurfZone(shoreDepth, shoreDistance);
+            float strength = 0.75 * realCoast * sandy * sw.expo * ssSurfZone(shoreDepth, shoreDistance) * openSea;
             float uPx = footprint * SS_K0 / SS_TWO_PI;   // wave periods one pixel spans
             SurfCrest crest = ssCrest(ssBreak(WorldPos.xy, sw.n - 1.0, shoreDepth, shoreDistance, strength), ssBreak(WorldPos.xy, sw.n, shoreDepth, shoreDistance, strength),
                                       ssBreak(WorldPos.xy, sw.n + 1.0, shoreDepth, shoreDistance, strength), sw.u, max(0.025, 1.5 * uPx));
@@ -1047,6 +1050,7 @@ void main([[vk::location(0)]] float4 Color,
         }
         float4 rocks = waterRocks(WorldPos.xy, footprint, toShore, realCoast, time);
         waveSlope += rocks.xy;
+        rocks.z *= openSea;   // no white water round the stones of a lake; the stone's veil and ring ripple stay
         surfFresh = max(surfFresh, 0.6 * rocks.z);
         cover = max(cover, rocks.z);
         rockVeil = rocks.w;

@@ -918,6 +918,8 @@ bool Terrain::save( FitIniFile* fitFile )
 	fitFile->writeIdULong( "AlphaDeep", alphaDeep );
 	fitFile->writeIdFloat( "AlphaDepth", mapData->alphaDepth );
 	fitFile->writeIdFloat( "ShallowDepth", mapData->shallowDepth );
+	if (gos_GetWaterOpenSea() >= 0)   // 1091: a map that overrules the open-sea rule keeps it (missing = the rule)
+		fitFile->writeIdLong( "OpenSea", gos_GetWaterOpenSea() );
 
 	fitFile->writeBlock( "Terrain" );
 	fitFile->writeIdLong( "UserMin", userMin );
@@ -944,6 +946,11 @@ bool Terrain::load( FitIniFile* fitFile )
 	gosASSERT( result == NO_ERR );
 	waterElevation = mapData->waterDepth;
 	gos_SetWaterElevation(waterElevation);
+	{
+		// 1091: l OpenSea = 0/1 overrules which water has waves and foam (RenderCore/open_water.h); missing = the rule.
+		long openSea = -1;
+		gos_SetWaterOpenSea(fitFile->readIdLong( "OpenSea", openSea ) == NO_ERR ? static_cast<int>(openSea) : -1);
+	}
 	if (auto* fields = gos_TerrainFieldStore())   // the visual height was stored before this plane was known
 	{
 		const size_t lifted = fields->liftShallowPonds(waterElevation);

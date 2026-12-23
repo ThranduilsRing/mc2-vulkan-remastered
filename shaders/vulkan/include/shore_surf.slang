@@ -21,6 +21,25 @@ static const float SS_BREAK_WU  = 7.5;      // mean depth (wu) where a wave star
 static const float SS_RUNUP_WU  = 4.4;      // highest run-up above the still water (wu)
 static const float SS_TWO_PI    = 6.2831853;
 
+// 1091 (owner 12-22): waves and foam only on the open sea. 0 still water (lakes, rivers) .. 1 open sea at wp: the per-vertex field of
+// RenderCore/open_water.h, stored after the map heights in the height buffer; the including shader names that buffer SS_OPEN_SEA_PLANE.
+// Exactly 1 between four vertices of 1 (a + (b - a) * t), so the open coast keeps every pixel. 1 when the buffer has no such plane.
+#ifdef SS_OPEN_SEA_PLANE
+float ssOpenSea(float2 wp, int side, float halfMap) {
+    uint count, stride;
+    SS_OPEN_SEA_PLANE.GetDimensions(count, stride);
+    const uint plane = uint(max(side, 0) * max(side, 0));
+    if (side < 2 || count < 2u * plane) return 1.0;
+    float2 g = clamp(float2(wp.x + halfMap, halfMap - wp.y) * (float(side - 1) / max(2.0 * halfMap, 1.0)), float2(0.0), float2(float(side - 1)));
+    int2 i0 = min(int2(floor(g)), int2(side - 2));
+    float2 f = g - float2(i0);
+    int at = int(plane) + i0.x + i0.y * side;
+    float a = SS_OPEN_SEA_PLANE[at], b = SS_OPEN_SEA_PLANE[at + 1], c = SS_OPEN_SEA_PLANE[at + side], d = SS_OPEN_SEA_PLANE[at + side + 1];
+    float top = a + (b - a) * f.x, bottom = c + (d - c) * f.x;
+    return top + (bottom - top) * f.y;
+}
+#endif
+
 struct SurfWave {
     float n;        // index of the last wave whose crest passed this point
     float u;        // 0..1: time since that crest passed, in wave periods
@@ -151,13 +170,14 @@ SurfSand ssSand(float2 shoreP, SurfWave w, float z, float jitter, float soft) {
 // ---- ground pixel (terrain shaders) ----
 struct SurfGround { float wet, gloss, film, foam, pale; };
 // z: ground height above still water; downhill: unit vector to the water; tanS: tangent of the wide slope; px: world width of a pixel.
+// open: ssOpenSea. Every mark of the waves is times open; still water (open 0) leaves only a thin damp line, and none of the wave work runs.
 // Rock gets no run-up: a thin dark wet line at the water and above it a band the sea has washed pale.
 // No value may end at a height: an edge there is a contour line along the shore (owner 12-22: never again). So the two ranges below reach past
 // everything the sea can do, and what a wide pixel spreads higher than that fades out first.
 static const float SS_SAND_TOP = 8.75;     // highest wet mark: 7.11 (run-up) + 0.95 (its soft edge) + 0.68 (jitter)
 static const float SS_ROCK_TOP = 13.75;    // highest pale rock: 11 + 4 * 0.68
 static const float SS_SEAM     = 0.5;      // depth (wu) over which the sheet of water on the sand passes into the sea
-SurfGround ssGround(float2 wp, float height, float2 downhill, float tanS, float px, float time) {
+SurfGround ssGround(float2 wp, float height, float2 downhill, float tanS, float px, float time, float open) {
     SurfGround g; g.wet = 0.0; g.gloss = 0.0; g.film = 0.0; g.foam = 0.0; g.pale = 0.0;
     float steep = smoothstep(0.30, 0.60, tanS), z = max(height, 0.0);
     if (z >= (steep > 0.0 ? SS_ROCK_TOP : SS_SAND_TOP)) return g;
@@ -165,13 +185,13 @@ SurfGround ssGround(float2 wp, float height, float2 downhill, float tanS, float 
     float bed = lerp(1.0, 0.35, smoothstep(0.0, 9.0, -height)) * (1.0 - smoothstep(25.0, 40.0, -height));
     if (height <= -SS_SEAM) { g.wet = bed; return g; }
     float ragged = (gs_noise2(wp / 23.0) - 0.5) * 0.9 + (gs_noise2(wp / 7.7 + 4.0) - 0.5) * 0.45;
-    if (steep > 0.0) {
+    if (open > 0.0 && steep > 0.0) {
         float zr = z + 4.0 * ragged * smoothstep(0.0, 2.0, z);
         g.pale = steep * smoothstep(0.6, 2.2, zr) * (1.0 - smoothstep(4.0, 11.0, zr));
         g.wet = steep * (1.0 - smoothstep(0.7, 2.0, zr));
         g.gloss = 0.5 * g.wet;
     }
-    if (steep < 1.0) {
+    if (open > 0.0 && steep < 1.0) {
         SurfWave w = ssWave(wp + downhill * (z / max(tanS, 0.05)), -downhill, 1.0, time);
         SurfSand s = ssSand(wp + downhill * (z / max(tanS, 0.05)), w, z, ragged * smoothstep(0.0, 0.8, z), px * min(tanS, 0.6));
         // Froth threads: ridges of two noises, their mean where a pixel is wider than a thread.
@@ -182,6 +202,11 @@ SurfGround ssGround(float2 wp, float height, float2 downhill, float tanS, float 
         g.wet = max(g.wet, s.wet * sand);
         g.gloss = max(g.gloss, saturate(max(s.film * low, (s.wet - 0.55) * 2.2)) * sand);
         g.foam = saturate(s.edge * lerp(0.45, 1.0, threads) + s.lace * lerp(threads, 1.0, 0.25 * s.lace)) * 0.8 * low * sand;
+    }
+    g.wet *= open; g.gloss *= open; g.film *= open; g.foam *= open; g.pale *= open;
+    if (open < 1.0) {   // still water: the ground is damp a hand's breadth above the water, no wide wet band
+        float still = (1.0 - smoothstep(0.15, 1.1, z + 0.5 * ragged * smoothstep(0.0, 0.8, z))) * (1.0 - open);
+        g.wet = max(g.wet, still);
     }
     // At the still waterline both sides agree: everything there is wet, and the sheet of water goes on a little way under the sea.
     g.wet = height > 0.0 ? max(g.wet, 1.0 - smoothstep(0.0, SS_SEAM, height)) : bed;
