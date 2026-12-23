@@ -610,22 +610,34 @@ def _ready_importer(src_root, store):
     for _, f in sorted(rows, reverse=True)[:IMPORTER_KEEP]:
         try:
             row = json.loads(f.read_text(encoding="utf-8"))
-            if (importer_source_key(src_root, None, row["inputs"]) != f.parent.name
+            key = importer_source_key(src_root, None, row["inputs"])
+            if (_importer_folder(src_root, key, row["inputs"]) != f.parent.name
                     or any(sha(f.parent / name) != digest for name, digest in row["files"].items())):
                 continue
             os.utime(f)   # the newest are kept
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        return f.parent / "tg_import_dump.exe", f.parent.name
+        return f.parent / "tg_import_dump.exe", key
     return None
+
+
+def _importer_folder(src_root, key, inputs):
+    """The store folder for `key`: with a suffix when the tree has a header that no compile opened and that is named like one it did open. Such a
+    header may be found first in a tree that has it, and no listed input tells (a name of the system's own headers is not looked for)."""
+    root, inputs = Path(src_root), set(inputs)
+    opened = {n.rsplit("/", 1)[-1].casefold() for n in inputs}
+    heads = [p for d in ("mclib", "GameOS", "Platform", "tools/tg_import_dump") for p in (root / d).rglob("*.h*")] + list(root.glob("*.h*"))
+    rivals = sorted(rel for p in heads if p.name.casefold() in opened and (rel := p.relative_to(root).as_posix()) not in inputs)
+    return key + ("-" + hashlib.sha256("\n".join(rivals).encode()).hexdigest()[:8] if rivals else "")
 
 
 def share_importer(src_root, tool, key):
     """Keep a built importer for ready_importer()."""
     store, tool = cook_cache_root() / "importers", Path(tool)
-    if (store / key).is_dir():
-        return
     row = dict(inputs=sorted(_importer_inputs(Path(src_root).resolve(), tool.parent)), files={})
+    home = store / _importer_folder(src_root, key, row["inputs"])
+    if home.is_dir():
+        return
     store.mkdir(parents=True, exist_ok=True)
     pending = Path(tempfile.mkdtemp(prefix=".new-", dir=store))
     try:
@@ -634,7 +646,7 @@ def share_importer(src_root, tool, key):
             row["files"][f.name] = sha(pending / f.name)
         (pending / "inputs.json").write_text(json.dumps(row), encoding="utf-8")
         with contextlib.suppress(OSError):   # another deploy kept the same one first
-            os.rename(pending, store / key)
+            os.rename(pending, home)
     finally:
         shutil.rmtree(pending, ignore_errors=True)
     with blob_lock(store):

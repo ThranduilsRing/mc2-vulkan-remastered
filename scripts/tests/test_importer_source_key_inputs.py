@@ -208,6 +208,16 @@ def test_a_tree_with_another_source_builds_its_own_importer(shared, change):
     assert kit.ready_importer(other) is None
 
 
+def test_a_new_header_that_may_be_found_first_is_not_overlooked(shared, built):
+    """It changes no file of the stored list; the include order may take it before the one of the same name that was compiled in."""
+    key, other = shared
+    (other / "mclib/unrelated.h").write_text("// no compile opened one of this name\n")
+    assert kit.ready_importer(other)[1] == key
+    (other / "GameOS/include").mkdir(parents=True, exist_ok=True)
+    (other / "GameOS/include/TGL.h").write_text("// new\n")
+    assert kit.ready_importer(other) is None
+
+
 @pytest.mark.parametrize("harm", ["exe", "missing input", "list"])
 def test_a_damaged_or_unfit_stored_importer_is_not_used(shared, harm):
     key, other = shared
