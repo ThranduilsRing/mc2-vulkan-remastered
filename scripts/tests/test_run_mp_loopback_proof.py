@@ -56,7 +56,7 @@ def test_a_rendered_role_takes_the_card_before_its_folder(tmp_path, monkeypatch,
     monkeypatch.setattr(lp.host_lease, "release", lambda: did.append("card back"))
     monkeypatch.setattr(lp.deploy_lease, "acquire_lease", lambda *a, **k: did.append("folder"))
     monkeypatch.setattr(lp.deploy_lease, "release_lease", lambda *a: did.append("folder back"))
-    args = SimpleNamespace(role="host", render=render, install=tmp_path, ticks=64, force_desync=0, combat=False, wall_clock=False, roster=0, host_orders=None, client_orders=None, port=23460, timeout=5, address="127.0.0.1")
+    args = SimpleNamespace(role="host", render=render, install=tmp_path, ticks=64, force_desync=0, combat=False, wall_clock=False, roster=0, host_orders=None, client_orders=None, lease_wait=120, port=23460, timeout=5, address="127.0.0.1")
     assert lp.run_role(args, tmp_path / "out")["result"] == "PASS" and did == want
 
 
@@ -74,7 +74,7 @@ def test_a_normal_clock_role_passes_on_the_peer_leaving_after_its_steps(tmp_path
     monkeypatch.setattr(lp, "peer_start", peer_start)
     monkeypatch.setattr(lp.deploy_lease, "acquire_lease", lambda *a, **k: None)
     monkeypatch.setattr(lp.deploy_lease, "release_lease", lambda *a: None)
-    args = SimpleNamespace(role="host", render="none", install=tmp_path, ticks=900, force_desync=0, combat=False, wall_clock=wall_clock, roster=0, host_orders=None, client_orders=None, port=23460, timeout=5, address="127.0.0.1")
+    args = SimpleNamespace(role="host", render="none", install=tmp_path, ticks=900, force_desync=0, combat=False, wall_clock=wall_clock, roster=0, host_orders=None, client_orders=None, lease_wait=120, port=23460, timeout=5, address="127.0.0.1")
     assert lp.run_role(args, tmp_path / "out")["result"] == want and seen["wall_clock"] is wall_clock
 
 
@@ -171,3 +171,9 @@ def test_both_order_files_reach_the_two_peers_and_not_the_fixture(tmp_path, monk
 def test_without_order_files_the_fixture_is_used():
     args = SimpleNamespace(host_orders=None, client_orders=None, ticks=64, force_desync=0, combat=False, roster=0)
     assert lp.peer_orders_text(args, 1).splitlines() == lp.fixture_orders(1, 64, 0, False, 0)
+
+
+def test_lease_wait_defaults_to_two_minutes_and_can_be_raised(tmp_path):
+    base = ["--install", str(tmp_path), "--out", str(tmp_path / "o")]
+    assert lp.arguments(base).lease_wait == 120
+    assert lp.arguments([*base, "--lease-wait", "3000"]).lease_wait == 3000

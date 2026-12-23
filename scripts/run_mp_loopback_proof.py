@@ -244,6 +244,7 @@ def parser():
     ap.add_argument("--endpoint", help="numeric host IP:port; join connects directly in single-role mode")
     ap.add_argument("--compare-only", action="store_true", help="compare out/session/{host,client}/session.trace without launching")
     ap.add_argument("--client-install", type=Path, help="separate, privately writable client install")
+    ap.add_argument("--lease-wait", type=int, default=120, help="seconds to wait for the card of a rendered run when another lane holds it")
     ap.add_argument("--address", default="127.0.0.1", help="numeric local LAN IPv4 address")
     ap.add_argument("--loss", type=float, default=0, help="datagram loss percent in each direction")
     ap.add_argument("--latency", type=float, default=0, help="one-way added latency in ms")
@@ -346,7 +347,7 @@ def run_role(args, out):
     try:
         with ExitStack() as logs:
             if args.render != "none":     # the card first (host_lease LOCK ORDER): the other way round every rendered role was a LockOrderError
-                host_lease.acquire("mp LAN role proof", timeout_s=120)
+                host_lease.acquire("mp LAN role proof", timeout_s=args.lease_wait)
                 logs.callback(host_lease.release)
             deploy_lease.acquire_lease(str(args.install), intended_test="mp LAN role proof")
             logs.callback(deploy_lease.release_lease, str(args.install))
@@ -387,7 +388,7 @@ def run_pair(args, out, kill_peer=None):
     try:
         with ExitStack() as logs:
             if args.render != "none":
-                host_lease.acquire("mp LAN proof", timeout_s=120)
+                host_lease.acquire("mp LAN proof", timeout_s=args.lease_wait)
             for install in dict.fromkeys(installs):
                 deploy_lease.acquire_lease(str(install), intended_test="mp LAN proof")
                 logs.callback(deploy_lease.release_lease, str(install))
