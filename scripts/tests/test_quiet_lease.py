@@ -262,7 +262,7 @@ def test_run_one_holds_the_lease_per_run_and_not_while_waiting_on_the_gate(tmp_p
     import contextlib
     from types import SimpleNamespace
     seen = []                                               # (step, lease held)
-    answers = iter([True, False, True, True, True, True])   # run 0: gate, busy recheck, gate, recheck; run 1: gate, recheck
+    answers = iter([True, False, True, True, True])         # run 0: gate, busy recheck, gate, recheck; run 1: recheck
 
     def fake_wait_quiet(cores, max_pct, timeout_s):
         seen.append(("recheck" if timeout_s == profile_4k.QUIET_RECHECK_S else "gate", quiet_lease.active() is not None))
@@ -283,9 +283,11 @@ def test_run_one_holds_the_lease_per_run_and_not_while_waiting_on_the_gate(tmp_p
     for k in range(2):
         profile_4k.run_one(args, "mc2_10", tmp_path / f"run{k}", tmp_path / "mc2.exe", {}, None, out=tmp_path, scenario={},
                            exe_hash="f" * 64, size=(1, 1), cores=[0], quiet_pct=50, timing=True, stable_clocks=False, lease=lease, gate=gate)
-        assert quiet_lease.active() is None                 # released between runs
+        assert quiet_lease.active() is not None             # the next run of this call goes in the same turn (since 12-23)
+    gate.pop("turn").end()
+    assert quiet_lease.active() is None
     ok = [("gate", False), ("recheck", True), ("run", True)]
-    assert seen == [("gate", False), ("recheck", True)] + ok + ok
+    assert seen == [("gate", False), ("recheck", True)] + ok + ok[1:]
     assert 0 < gate.pop("remaining") < args.quiet_wait_s
     assert gate == {"runs": 2, "passed": 2}
 

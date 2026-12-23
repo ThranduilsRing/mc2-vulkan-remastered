@@ -38,9 +38,13 @@ def no_ancestors(monkeypatch):
     monkeypatch.setattr(host_lease, "_ancestor_pids", lambda: set())
 
 
-def test_new_lease_waits_while_another_run_has_a_reservation(lease, monkeypatch):
+def test_a_lanes_reservation_shuts_nobody_out_and_a_merges_does(lease, monkeypatch):
+    """12-23: a lane's reservation kept a 12 s smoke out for 748 s while merge games went through."""
     no_ancestors(monkeypatch)
-    other_reservation()
+    rec = other_reservation()
+    host_lease.acquire("lane run", wait=False, scan=lambda: [])
+    host_lease.release()
+    host_lease.reserve_path().write_text(json.dumps(dict(rec, merge=True)), encoding="utf-8")
     with pytest.raises(host_lease.HostLeaseBusy, match="timing reservation"):
         host_lease.acquire("lane run", wait=False, scan=lambda: [])
     assert not host_lease.holds()
@@ -75,7 +79,7 @@ def test_only_one_reservation_at_a_time(lease, monkeypatch):
     assert host_lease.timing_reservation()["pid"] == os.getppid()
 
 
-def test_existing_holder_is_untouched_and_the_reserver_goes_first(lease, monkeypatch):
+def test_existing_holder_is_untouched_by_a_reservation(lease, monkeypatch):
     holder = host_lease.slot_path(0)
     host_lease.acquire("holder", wait=False, scan=lambda: [])
     assert host_lease.reserve_timing("timing")
@@ -156,7 +160,7 @@ class FakeLease:
         self.calls.append("unreserve")
 
     def acquire(self, label, exclusive, timeout_s):
-        assert self.reserved and exclusive
+        assert exclusive and not self.reserved        # it reserves nothing before it has the card
         self.calls.append(("acquire", round(timeout_s)))
         if self.busy_for:
             self.busy_for -= 1
@@ -169,19 +173,17 @@ def fake_clock():
     return (lambda: t[0]), (lambda s: t.__setitem__(0, t[0] + s))
 
 
-def test_drain_waits_past_the_quiet_lease_cap_instead_of_giving_up_at_89_s():
+def test_a_timing_run_asks_once_for_its_whole_wait_and_reserves_only_with_the_card():
     clock, sleep = fake_clock()
-    fake = FakeLease(busy_for=2, advance=sleep)                      # two reservation cycles of 285 s each end busy; the third gets the window
+    fake = FakeLease()
     profile_4k.drain_host_lease("t", 1500, fake, sleep=sleep, clock=clock)
-    assert [c for c in fake.calls if c[0:1] == ("acquire",)] == [("acquire", 285)] * 3
-    assert clock() > 570                              # far beyond the old 89 s bound
-    assert fake.calls.count("unreserve") == 3 and not fake.reserved
+    assert fake.calls == ["release", ("acquire", 1500), ("reserve", 300.0)]
 
 
 def test_drain_gives_up_only_after_drain_wait_and_leaves_no_reservation():
     clock, sleep = fake_clock()
     fake = FakeLease(busy_for=99, advance=sleep)
-    with pytest.raises(host_lease.HostLeaseBusy, match="did not drain"):
+    with pytest.raises(host_lease.HostLeaseBusy, match="did not come"):
         profile_4k.drain_host_lease("t", 700, fake, sleep=sleep, clock=clock)
     assert not fake.reserved
 
@@ -191,8 +193,8 @@ def test_nothing_is_reserved_while_a_headless_lane_game_runs(capsys):
     clock, sleep = fake_clock()
     fake = FakeLease(headless_polls=4)
     profile_4k.drain_host_lease("t", 1500, fake, sleep=sleep, clock=clock)
-    assert clock() == 20 and fake.calls == ["release", ("reserve", 300.0), ("acquire", 285), "unreserve"]
-    assert capsys.readouterr().out.count("no reservation yet") == 1
+    assert clock() == 20 and fake.calls == ["release", ("acquire", 1480), ("reserve", 300.0)]
+    assert capsys.readouterr().out.count("not in the line yet") == 1
     clock, sleep = fake_clock()
     fake = FakeLease(headless_polls=9999)
     with pytest.raises(host_lease.HostLeaseBusy, match="mc2.exe pid 77"):
@@ -210,11 +212,59 @@ def test_only_a_headless_lane_game_is_waited_for_again(monkeypatch):
     assert not profile_4k.only_headless({"processes": [lane], "lease_holds": []}, held)
 
 
-def test_drain_waits_for_another_timing_reservation():
+def test_the_reservation_of_an_older_checkout_does_not_stop_a_timing_run():
     clock, sleep = fake_clock()
     fake = FakeLease(other_reservation_polls=3)
     profile_4k.drain_host_lease("t", 1500, fake, sleep=sleep, clock=clock)
-    assert clock() == 15 and ("acquire", 285) in fake.calls
+    assert clock() == 0 and ("acquire", 1500) in fake.calls
+
+
+def test_the_line_is_by_first_request_also_for_a_run_that_reserved(lease):
+    """A timing run of an older checkout writes itself first (0.5); here it stands where its request puts it."""
+    now = 1000.0
+    t = [dict(id="old", priority=0.5, queued=300, polled=now), dict(id="b", priority=1, queued=200, polled=now), dict(id="a", priority=1, queued=100, polled=now),
+         dict(id="m", priority=0.25, gate=True, queued=900, polled=now), dict(id="turn", priority=host_lease.TURN, queued=950, polled=now)]
+    assert [x["id"] for x in host_lease._in_order(t, now)] == ["turn", "m", "a", "b", "old"]
+
+
+def test_captures_share_one_turn_until_the_cap_and_a_failure_gives_the_card_back(monkeypatch):
+    seen, left, now = [], [180.0], [0.0]
+
+    @contextmanager
+    def one_lease(tag, wait, **kw):
+        seen.append("card")
+        left[0] = 180.0
+        yield
+        seen.append("back")
+    monkeypatch.setattr(profile_4k, "capture_lease", one_lease)
+    monkeypatch.setattr(profile_4k.quiet_lease, "remaining_s", lambda: left[0])
+    monkeypatch.setattr(profile_4k, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    turn = profile_4k.Turn()
+    for k in range(8):                                       # the eight captures of 12-23 08:17: eight turns then
+        with turn.capture(f"c{k}", 1500):
+            seen.append(k)
+            now[0] += 25
+            left[0] -= 25
+    assert seen == ["card", 0, 1, 2, 3, 4, 5, "back", "card", 6, 7]
+    with pytest.raises(profile_4k.QuietLost):
+        with turn.capture("c8", 1500):
+            raise profile_4k.QuietLost("noise")
+    assert seen[-1] == "back" and not turn.held
+    turn.end()
+    assert seen.count("back") == 2
+
+
+def test_the_wait_in_the_line_is_not_charged_to_the_quiet_budget(monkeypatch):
+    clock, sleep = fake_clock()
+    waited = []
+    fake = FakeLease()
+    monkeypatch.setattr(profile_4k, "drain_host_lease", lambda *a, **k: sleep(900))
+    monkeypatch.setattr(profile_4k.quiet_lease, "acquire", lambda *a, **k: None)
+    monkeypatch.setattr(profile_4k.quiet_lease, "release", lambda: None)
+    monkeypatch.setattr(profile_4k.build_freeze, "build_freeze", lambda *a, **k: contextmanager(lambda: (yield SimpleNamespace(frozen=[])))())
+    with profile_4k.capture_lease("t", 1500, lease=fake, clock=clock, sleep=sleep, in_line=waited.append):
+        pass
+    assert waited == [900]
 
 
 def test_capture_lease_takes_host_then_quiet_then_freezes_and_releases_all(monkeypatch):

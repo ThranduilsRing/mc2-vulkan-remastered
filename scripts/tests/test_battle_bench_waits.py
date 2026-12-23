@@ -137,7 +137,7 @@ def test_a_timing_capture_waits_for_its_folder_before_it_asks_for_the_card(monke
     args = SimpleNamespace(quiet_wait_s=600, drain_wait_s=10, sha="x", gpu="2070")
 
     @contextlib.contextmanager
-    def capture_lease(tag, wait_s, remaining):
+    def capture_lease(tag, wait_s, **kw):
         seen.append(("card asked at", world.now))
         yield
     monkeypatch.setattr(profile_4k, "time", bench.time)

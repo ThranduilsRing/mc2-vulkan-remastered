@@ -416,6 +416,7 @@ def _other_run(smoke):
 def test_a_run_whose_card_the_merge_gate_took_has_no_verdict(smoke, capsys):
     """12-22 03:55: a run without a heartbeat had the card for 193 s, the merge gate took it, and the run reported a normal result."""
     import merge_gate
+    smoke.patch.setenv("MC2_HOST_GAME_SLOTS", "1")        # with a second place free the merge takes that one
     smoke.patch.setenv("MC2_LEASE_HOG_OPS", str(smoke.ops))
     gates, card = [], smoke.card
 

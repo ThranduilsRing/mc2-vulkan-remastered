@@ -752,14 +752,14 @@ def host_lease_priority_env():
 DRAIN_ATTEMPT_S = 45.0   # one lease hold waits at most this long for in-flight lane work; then it lets the queue through and retries
 RETRY_PAUSE_S = 20.0
 TIMING_LABEL = "profile-4k XTX timing"
-RESERVE_GRACE_S = 10.0   # between two reservation cycles the host queue gets this long to admit what waited
+TURN_SPARE_S = 15.0      # a turn starts no capture that would end this close to the 180 s cap
 
 
 HEADLESS_POLL_S = 5.0
 
 
 def wait_headless(tag, left_s, lease, *, sleep=time.sleep, clock=time.monotonic):
-    """Before the reservation: wait for headless lane games to end. The check under the lease refuses to measure beside one, so asking for the card
+    """Before the request: wait for headless lane games to end. The check under the lease refuses to measure beside one, so asking for the card
     while one runs only stops the line. 12-23: 10 of 37 timing turns held the card under 3 s, several in a row behind one long headless run."""
     t0, said = clock(), False
     while True:
@@ -772,45 +772,35 @@ def wait_headless(tag, left_s, lease, *, sleep=time.sleep, clock=time.monotonic)
             raise lease.HostLeaseBusy(f"{tag}: headless lane games kept running for {left_s:.0f} s: {names}")
         if not said:
             said = True
-            print(f"[profile-4k] {tag}: waiting for headless lane games, no reservation yet: {names}", flush=True)
+            print(f"[profile-4k] {tag}: waiting for headless lane games, not in the line yet: {names}", flush=True)
         sleep(min(HEADLESS_POLL_S, left))
 
 
 def drain_host_lease(tag, total_wait_s, lease, *, sleep=time.sleep, clock=time.monotonic):
-    """Take the EXCLUSIVE host lease for a timing capture by RESERVING the host first (owner 12-12): while the reservation is live new
-    game leases wait and the holders already running finish (they take 2-3 min). A reservation lives at most lease.RESERVE_TTL_S;
-    when it ran out the queue is let through for RESERVE_GRACE_S and the reservation is posted again, until `total_wait_s` is used up
-    (--drain-wait-s). The wait is NOT bounded by the quiet lease (180 s cap): that cap only covers the measured window, taken afterwards.
-    Returns with the exclusive lease held (the reservation is dropped; the lease itself keeps everyone out)."""
-    t0 = clock()
+    """Take the EXCLUSIVE host lease for a timing turn, in the line like every other run (owner 12-23): nobody is shut out before it is this run's turn;
+    at the head of the line nobody behind it is admitted, and the games already running (at most two, 1 to 3 min) finish. Until 12-23 a reservation
+    kept all lanes out for up to 285 s per capture. The wait is bounded by `total_wait_s` (--drain-wait-s), not by the quiet lease: that cap covers
+    the measured window, taken afterwards. Returns with the exclusive lease held and the reservation posted for as long as it measures."""
     lease.release()
-    while True:
-        left = total_wait_s - (clock() - t0)
-        if left <= 0:
-            raise lease.HostLeaseBusy(f"{tag}: the host did not drain for the XTX timing window in {total_wait_s:.0f} s (--drain-wait-s)")
-        wait_headless(tag, left, lease, sleep=sleep, clock=clock)
-        left = max(1.0, total_wait_s - (clock() - t0))
-        if not lease.reserve_timing(TIMING_LABEL, ttl_s=lease.RESERVE_TTL_S):
-            print(f"[profile-4k] {tag}: another XTX timing reservation is pending; waiting ({left:.0f} s left)", flush=True)
-            sleep(5.0)
-            continue
-        print(f"[profile-4k] {tag}: XTX timing reservation posted; new game leases pause, running ones finish ({left:.0f} s left)", flush=True)
-        try:
-            lease.acquire(TIMING_LABEL, exclusive=True, timeout_s=max(5.0, min(left, lease.RESERVE_TTL_S - 15.0)))
-            return
-        except lease.HostLeaseBusy as e:
-            print(f"[profile-4k] {tag}: host still busy ({e}); releasing the reservation for {RESERVE_GRACE_S:.0f} s so queued runs proceed", flush=True)
-        finally:
-            lease.release_timing_reservation()
-        sleep(RESERVE_GRACE_S)
+    t0 = clock()
+    wait_headless(tag, total_wait_s, lease, sleep=sleep, clock=clock)
+    left = max(5.0, total_wait_s - (clock() - t0))
+    print(f"[profile-4k] {tag}: in the line for the card ({left:.0f} s left)", flush=True)
+    try:
+        lease.acquire(TIMING_LABEL, exclusive=True, timeout_s=left)
+    except lease.HostLeaseBusy as e:
+        raise lease.HostLeaseBusy(f"{tag}: the XTX timing window did not come in {total_wait_s:.0f} s (--drain-wait-s): {e}") from e
+    lease.reserve_timing(TIMING_LABEL, ttl_s=lease.RESERVE_TTL_S)
 
 
 @contextlib.contextmanager
-def capture_lease(tag, total_wait_s, *, remaining=lambda: 300, attempt_s=DRAIN_ATTEMPT_S, pause_s=RETRY_PAUSE_S, probe=None, sleep=time.sleep, clock=time.monotonic, lease=None):
-    """Owner rule 12-11: nothing holds the GPU/host more than a couple of minutes. For ONE capture (pose / arm / pair): reserve the host and take
+def capture_lease(tag, total_wait_s, *, remaining=lambda: 300, attempt_s=DRAIN_ATTEMPT_S, pause_s=RETRY_PAUSE_S, probe=None, sleep=time.sleep, clock=time.monotonic, lease=None,
+                  in_line=lambda seconds: None):
+    """Owner rule 12-11: nothing holds the GPU/host more than a couple of minutes. For ONE TURN (Turn: as many poses / arms as fit): take
     the exclusive host lease (drain_host_lease, waits up to `total_wait_s`), THEN the quiet lease and the build freeze (the 180 s hold cap starts
     here, not during the drain), and release all of it on exit. In-flight builds the freeze cannot suspend are drained for at most `attempt_s` per
     hold (everything is released and retried); after `total_wait_s` of failed drains the capture proceeds anyway with a warning.
+    `in_line`: told how long the wait for the card was; it is not charged to the quiet-gate budget (`remaining`).
     `probe` (tests): skip the host lease and the freeze, drain with this probe."""
     t0 = clock()
     lease = lease or rbb.host_lease
@@ -821,8 +811,10 @@ def capture_lease(tag, total_wait_s, *, remaining=lambda: 300, attempt_s=DRAIN_A
     try:
         while True:
             if probe is None:
-                drain_host_lease(tag, min(remaining(), max(5.0, total_wait_s - (clock() - t0))), lease, sleep=sleep, clock=clock)
+                asked = clock()
+                drain_host_lease(tag, max(5.0, total_wait_s - (asked - t0)), lease, sleep=sleep, clock=clock)
                 host_held = True
+                in_line(clock() - asked)
             quiet_lease.acquire(tag, wait_s=min(600, remaining()))
             # BUILD FREEZE (owner 12-12): suspend lane build trees for this capture (hard cap, record + ClaudeWatch resume); nothing to drain then
             if probe is None:
@@ -855,6 +847,36 @@ def capture_lease(tag, total_wait_s, *, remaining=lambda: 300, attempt_s=DRAIN_A
             os.environ.pop(prio, None)
         else:
             os.environ[prio] = previous
+
+
+class Turn:
+    """The card for several captures of one run: every pose and arm that fits into the 180 s cap goes in one turn, the next turn goes behind those who
+    wait by then. Until 12-23 each capture was a turn of its own: 08:17 to 08:39 one lane took eight of 20 to 30 s, and the whole PC waited for each."""
+
+    def __init__(self):
+        self.held, self.longest = None, 0.0
+
+    @contextlib.contextmanager
+    def capture(self, tag, total_wait_s, **kw):
+        """Run one capture under the turn; a failure gives the card back."""
+        if self.held and quiet_lease.remaining_s() < self.longest * 1.2 + TURN_SPARE_S:
+            self.end()
+        try:
+            if not self.held:
+                held = contextlib.ExitStack()
+                held.enter_context(capture_lease(tag, total_wait_s, **kw))
+                self.held = held
+            started = time.monotonic()
+            yield
+            self.longest = max(self.longest, time.monotonic() - started)
+        except BaseException:
+            self.end()
+            raise
+
+    def end(self):
+        held, self.held = self.held, None
+        if held:
+            held.close()
 
 
 def wait_quiet(cores, max_pct, timeout_s):
@@ -946,7 +968,7 @@ def locked_install(install, lease):
 
 def run_one(args, name, d, exe, arm_env, label, *, exe_hash, out, scenario, size, cores, quiet_pct, timing, stable_clocks, lease, gate):
     """One game run of one scene (and arm): quiet gate, exclusive XTX window, machine-load receipt.
-    Owner rule 12-11: the quiet lease covers this one run only and is never held while waiting on the quiet gate."""
+    Owner rule 12-11: the quiet lease is never held while waiting on the quiet gate. gate["turn"] keeps the card for the next run of the same call."""
     tag = f"{name}" + (f" arm {label}" if label else "")
     if (d / "machine-load.json").exists():
         check_receipt(d, exe_hash, args.sha, size, arm_env=arm_env, gpu=args.gpu)   # a kept scene must be the same exe, sha and size, else it is stale input
@@ -955,20 +977,24 @@ def run_one(args, name, d, exe, arm_env, label, *, exe_hash, out, scenario, size
     if (d / "frames.jsonl").exists() or (d / "commands.txt.ack").exists():
         raise RuntimeError(f"{d}: incomplete previous measurement, use a fresh output directory")
     print(f"[profile-4k] {tag} {size}", flush=True)
-    deadline = time.monotonic() + gate.setdefault("remaining", args.quiet_wait_s)
+    deadline = [time.monotonic() + gate.setdefault("remaining", args.quiet_wait_s)]
+    turn = gate.setdefault("turn", Turn())
 
     def remaining():
-        left = deadline - time.monotonic()
+        left = deadline[0] - time.monotonic()
         if left <= 0:
             raise QuietLost("admission budget exhausted")
         return left
+
+    def in_line(seconds):
+        deadline[0] += seconds
 
     while True:
         pre_s = remaining()
         freezable = bool(quiet_pct and timing and build_freeze.disabled_reason() is None)
         if freezable:
             pre_s = min(pre_s, 15.0)   # builds can be frozen under the lease: do not wait minutes for them to finish first
-        quiet = wait_quiet(cores, quiet_pct, min(pre_s, remaining())) if quiet_pct else None
+        quiet = wait_quiet(cores, quiet_pct, min(pre_s, remaining())) if quiet_pct and not turn.held else None    # in a turn capture_one looks
         if quiet is False and freezable:
             print(f"[profile-4k] {tag}: cores busy before the lease; retrying the gate under the build freeze", flush=True)
             quiet = None
@@ -979,14 +1005,14 @@ def run_one(args, name, d, exe, arm_env, label, *, exe_hash, out, scenario, size
         try:
             if not lease.holds():
                 await_install(exe.parent, remaining())
-            with (capture_lease(f"profile-4k {out.name} {tag}", args.drain_wait_s, remaining=remaining) if timing else contextlib.nullcontext()):
+            with (turn.capture(f"profile-4k {out.name} {tag}", args.drain_wait_s, remaining=remaining, in_line=in_line) if timing else contextlib.nullcontext()):
                 capture_one(args, name, d, exe, arm_env, label, exe_hash=exe_hash, remaining=remaining, gate=gate, quiet=quiet, scenario=scenario, size=size, cores=cores,
                             quiet_pct=quiet_pct, timing=timing, stable_clocks=stable_clocks, lease=lease)
             if quiet is None and quiet_pct and timing:
                 quiet = True   # passed under the lease and freeze (capture_one raises QuietLost otherwise)
             break
         except QuietLost as e:
-            if time.monotonic() >= deadline:
+            if time.monotonic() >= deadline[0]:
                 gate["runs"] += 1
                 raise
             print(f"[profile-4k] {tag}: {e}; lease released, waiting on the gate again", flush=True)
@@ -1163,6 +1189,27 @@ def preflight(plan, sha, vary=()):
     return identities
 
 
+def capture_plan(args, plan, identities, gate, *, out, scenario, size, cores, quiet_pct, timing, stable_clocks, lease):
+    """Every capture of the plan. -> 0, or 1 when one could not run (it says why)."""
+    for name, d, run_exe, arm_env, label in plan:
+        try:
+            run_one(args, name, d, run_exe, arm_env, label, exe_hash=identities[run_exe], out=out, scenario=scenario, size=size, cores=cores,
+                    quiet_pct=quiet_pct, timing=timing, stable_clocks=stable_clocks, lease=lease, gate=gate)
+        except ExecutableChanged as exc:
+            print(f"[profile-4k] NOT RUN: {exc}", flush=True)
+            return 1
+        except ContendedNotRun as exc:
+            print(f"[profile-4k] NOT RUN + WARN: {d}: {exc}. Timing pending, retry when the GPU is free.", flush=True)
+            return 1
+        except (QuietLost, quiet_lease.QuietLeaseBusy, rbb.host_lease.HostLeaseBusy) as exc:
+            poses = scenario.get("bookmarks") if name.startswith("battle-") else CAMERA_SET
+            print(f"[profile-4k] NOT RUN: {d}: {exc}. Timing pending, retry when idle. "
+                  f"budget={args.quiet_wait_s}s scenes={args.scenes} poses={poses} size={size} "
+                  f"arms={args.arm} pairs={args.pairs} dwell={args.dwell}s duration={args.duration}s exe_sha256={identities}", flush=True)
+            return 1
+    return 0
+
+
 def run(args):
     if args.gpu == "xtx" and sys.platform == "win32":
         names = rbb.host_lease.host_gpu_names()
@@ -1220,23 +1267,14 @@ def run(args):
     except (ValueError, render_options_pin.OptionsMismatch) as exc:
         print(f"[profile-4k] NOT RUN: preflight: {exc}", flush=True)
         return 1
-    gate = {"runs": 0, "passed": 0}
-    for name, d, run_exe, arm_env, label in plan:
-        try:
-            run_one(args, name, d, run_exe, arm_env, label, exe_hash=identities[run_exe], out=out, scenario=scenario, size=size, cores=cores,
-                    quiet_pct=quiet_pct, timing=timing, stable_clocks=stable_clocks, lease=lease, gate=gate)
-        except ExecutableChanged as exc:
-            print(f"[profile-4k] NOT RUN: {exc}", flush=True)
-            return 1
-        except ContendedNotRun as exc:
-            print(f"[profile-4k] NOT RUN + WARN: {d}: {exc}. Timing pending, retry when the GPU is free.", flush=True)
-            return 1
-        except (QuietLost, quiet_lease.QuietLeaseBusy, rbb.host_lease.HostLeaseBusy) as exc:
-            poses = scenario.get("bookmarks") if name.startswith("battle-") else CAMERA_SET
-            print(f"[profile-4k] NOT RUN: {d}: {exc}. Timing pending, retry when idle. "
-                  f"budget={args.quiet_wait_s}s scenes={args.scenes} poses={poses} size={size} "
-                  f"arms={args.arm} pairs={args.pairs} dwell={args.dwell}s duration={args.duration}s exe_sha256={identities}", flush=True)
-            return 1
+    gate = {"runs": 0, "passed": 0, "turn": Turn()}
+    try:
+        rc = capture_plan(args, plan, identities, gate, out=out, scenario=scenario, size=size, cores=cores, quiet_pct=quiet_pct, timing=timing,
+                          stable_clocks=stable_clocks, lease=lease)
+    finally:
+        gate["turn"].end()
+    if rc:
+        return rc
     if gate["runs"]:
         print(f"[profile-4k] quiet gate passed {gate['passed']}/{gate['runs']} runs", flush=True)
     for name in names if arms else ():

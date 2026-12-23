@@ -76,7 +76,7 @@ def test_first_launch_stays_at_the_menu(tmp_path, monkeypatch):
         return FakeProcess()
 
     (tmp_path / "hiprefs.cfg").write_bytes(b"UseNonWeaponEffects= FALSE\n")
-    monkeypatch.setattr(host_lease, "ensure_held", lambda stage: None)
+    monkeypatch.setattr(host_lease, "ensure_held", lambda stage, **k: None)
     monkeypatch.setattr(host_lease, "release", lambda: None)
     monkeypatch.setattr(host_lease, "held_device", lambda: None)
     monkeypatch.setattr(host_lease, "pin_device", lambda device: device)

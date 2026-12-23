@@ -84,9 +84,10 @@ def test_a_merge_passes_every_older_lane_ticket_also_those_of_old_checkouts(leas
 
 
 @pytest.mark.parametrize("env", MERGE)
-def test_a_lanes_timing_reservation_holds_up_lanes_but_no_merge(lease, other, monkeypatch, env):
+def test_a_lanes_timing_reservation_holds_up_nobody(lease, other, monkeypatch, env):
     host_lease._write_record(host_lease.reserve_path(), {**other, "label": "profile-4k", "expires": time.time() + 300})
-    assert not _granted()
+    assert _granted()
+    host_lease.release()
     for k, v in env.items():
         monkeypatch.setenv(k, v)
     assert _granted()
@@ -100,7 +101,7 @@ def test_the_gates_own_reservation_still_holds_up_the_row_beside_it(lease, other
     assert host_lease.reserve_timing("mine") and host_lease.timing_reservation()["merge"] is True
 
 
-@pytest.mark.parametrize("mine", ["run_smoke A:/mc2-seed/perf-lane/mc2.exe", "tracy capture"])
+@pytest.mark.parametrize("mine", ["mission CPU perf mc2_01", "tracy capture"])
 def test_a_measuring_word_in_the_label_protects_the_run_but_passes_nobody(lease, other, mine):
     _line(lease, _ticket(other))
     assert not _granted(label=mine)
@@ -108,9 +109,11 @@ def test_a_measuring_word_in_the_label_protects_the_run_but_passes_nobody(lease,
     assert _granted(label=mine) and host_lease._read(lease)["exclusive"]
 
 
-def test_the_reserving_lane_goes_before_other_lanes_and_behind_a_merge(lease, other):
+def test_the_reserving_lane_waits_like_other_lanes_and_behind_a_merge(lease, other):
     assert host_lease.reserve_timing("profile-4k")
     _line(lease, _ticket(other))
+    assert not _granted(label="profile-4k", exclusive=True)
+    _line(lease)
     assert _granted(label="profile-4k", exclusive=True)
     host_lease.release()
     _line(lease, _ticket(other, gate=True, priority=0.25))
