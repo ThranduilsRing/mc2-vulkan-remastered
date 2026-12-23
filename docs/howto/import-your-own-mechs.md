@@ -135,7 +135,7 @@ The game finds the pack's chassis at start-up. With `set MC2_LOG=1` the log show
 ## Verification
 
 - Run on 2026-12-23 on an install shaped like the release (stock data only in `paks/stock.mc2pak`), with the `modkit` folder staged exactly as the release packager stages it, from a Command Prompt in `modkit`, with a new Python 3.14 that had only the packages named in step 1.
-- Step 1 on that Python, before anything was installed, printed every `MISSING` line above in one run. Paths are shortened with `...`.
+- Step 1 on that Python, before anything was installed, printed every line above in one run. Paths are shortened with `...`; one line for a helper that exists only on the test PC (`psutil`) is left out.
 - Step 2 with BattleTech built `atlas` in about a minute and a half and left the BattleTech folder and `modkit` unchanged; the Atlas then stood in a stock mission with the pack on.
 - Not run: MechWarrior 5 (not installed on the test PC), step 3 for every mech, and switching the pack on from the Game Rules screen (the test used `MC2_MOD_DEPS=bt2018_mechs`, which mounts the same add-on).
 
