@@ -6,6 +6,7 @@
 #include <dbghelp.h>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <thread>
 #include <chrono>
 
@@ -56,7 +57,12 @@ void captureStall(DWORD stallMs)
     {
         HANDLE proc = GetCurrentProcess();
         // SymInitialize may already have run (crash bundler) — harmless to repeat.
-        SymInitialize(proc, nullptr, TRUE);
+        // The exe names its pdb without a folder, and dbghelp does not look beside the exe by itself.
+        char exeDir[MAX_PATH];
+        const DWORD got = GetModuleFileNameA(nullptr, exeDir, MAX_PATH);
+        char* slash = got > 0 && got < MAX_PATH ? std::strrchr(exeDir, '\\') : nullptr;
+        if (slash) *slash = '\0';
+        SymInitialize(proc, slash ? exeDir : nullptr, TRUE);
         SymSetOptions(SymGetOptions() | SYMOPT_LOAD_LINES | SYMOPT_DEFERRED_LOADS);
 
         STACKFRAME64 frame;
