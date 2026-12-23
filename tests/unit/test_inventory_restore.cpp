@@ -4,6 +4,7 @@
 #include "inventory_restore.h"
 #include "test_repo_root.h"
 #include <fstream>
+#include <set>
 #include <sstream>
 #include "logistics_save_version.h"
 #include "package_chassis.h"
@@ -298,6 +299,7 @@ struct LogisticsData {
     std::vector<int> pilots{21, 22}, inventory{11, 12, 13}, hiredPilots;
     VARIANT_LIST variants;
     std::vector<std::string> savedChassisWanted{"oldchassis"};
+    std::string campaignSoldKey; std::set<std::string> campaignSoldStems;   // the campaign-sells cache load() clears
     std::unique_ptr<LogisticsMissionInfo> missionInfo = std::make_unique<LogisticsMissionInfo>();
     bool m_phaseBComplete = true, pendingCatalog = false;
     int rebuilds = 0, commits = 0, currentRules = 1, writtenRules = 0;
