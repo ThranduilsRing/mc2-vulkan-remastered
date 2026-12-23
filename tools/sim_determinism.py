@@ -284,36 +284,52 @@ def visible_chain(lines, frames: int | None = None) -> str:
     return h.hexdigest()[:16]
 
 
-_MOVER = re.compile(r"\[SIMID v1 mover\] simframe=(\d+) id=(\d+) vd=\S+ pos=([^,\s]+,[^,\s]+,[^,\s]+) rot=(\S+) hp=\S+ gesture=(\S+) anim=(\S+) "
+_MOVER = re.compile(r"\[SIMID v1 mover\] simframe=(\d+) id=(-?\d+) vd=\S+ pos=([^,\s]+,[^,\s]+,[^,\s]+) rot=(\S+) hp=\S+ gesture=(\S+) anim=(\S+) "
                     r"status=\S+ target=\S+ brain=\S+ mstate=\S+ pstep=(\S+)")
 _FRAME = re.compile(r"\[SIMID v1\] simframe=(\d+) t=\S+ n=(\d+) graded=\S+ visual=\S+ strict=\S+(?: nobj=\d+ objects=\S+ nabl=\d+ abl=\S+ rng=\d+/\d+/\d+ animrng=\d+)?")
 _TOKEN = re.compile(r"\[SIMID v1(?: mover)?\]")
-_SUMMARY_PASS = re.compile(r"\[SMOKE v1\] event=summary result=pass duration_actual_ms=\S+ frames=\d+")   # GameOS/gameos/gos_smoke.cpp: the run ended on its own
-_AUTOWIN, _TERMINATE = "[SOAK] autowin ", "[EXIT] gos_TerminateApplication called"
+# GameOS/gameos/gos_smoke.cpp: the banner opens a run (:167), the tick budget line (:406) says at which sim frame a headless run stops, the passing
+# summary (:361) comes only at the run's own end after it; any other summary is a failed run (:114, :182, :369)
+_BANNER = "[SMOKE v1] event=banner "
+_SUMMARY = "[SMOKE v1] event=summary "
+_SUMMARY_PASS = re.compile(r"\[SMOKE v1\] event=summary result=pass duration_actual_ms=\S+ frames=\d+")
+_TICK_BUDGET = re.compile(r"\[SMOKE v1\] event=tick_budget ticks=(\d+)")
+_CRASH_PATTERNS = [re.compile(p.pattern.lstrip("^"), p.flags & ~re.M) for p in crash_delta.CRASH_PATTERNS]   # the engine's crash lines, found anywhere in a line
+_OLD_SESSION = re.compile(r"\[CRASHBUNDLE\][^\n]*?" + re.escape(crash_delta.SENTINEL_RECORD) + r"[^\n]*?no exit record(?: bundle=\S*)?")   # an earlier session's record
+
+
+def crash_in(text: str) -> str:
+    """The first crash line the text announces, '' for none: the engine's crash signatures (smoke_lib.logparse.CRASH_PATTERNS) anywhere in a
+    line, also after other text such as a [SIMID bits] line; only the record of an earlier harness-killed session is left out, not the rest of its line."""
+    text = _OLD_SESSION.sub("", text)
+    hits = [m for p in _CRASH_PATTERNS if (m := p.search(text))]
+    if not hits:
+        return ""
+    at = min(m.start() for m in hits)
+    return text[text.rfind("\n", 0, at) + 1:].split("\n", 1)[0].strip()[:200]
 
 
 class MoverLog(NamedTuple):
     """The mover records of one DETAIL log, read by the state machine of read_movers. A log is a list of runs (a mission each): a run starts
-    at its first frame header and is complete with its own completion marker after its last frame."""
+    with its banner and first frame header and is complete with its own tick budget line and passing summary after its last frame."""
     path: str
     movers: dict       # (run, simframe, mover) -> (pos, rot, gesture, anim, path step)
     frames: list       # (run, simframe) of every frame header, in order
     violations: list   # (line number, what, text): anything that makes the log not comparable
-    crash: str         # the crash the log announces, found in its complete text (smoke_lib.crash_delta.log_crash), '' for none
+    crash: str         # the crash line the log announces, found in its complete text, '' for none
 
 
 def read_movers(path: str) -> MoverLog:
-    """Read a DETAIL log strictly. A line that carries a frame or mover token ([SIMID v1] / [SIMID v1 mover]) must be a whole line that fits
-    the grammar and the state: header with its count n, exactly n different movers of that frame, the next header one simframe higher; any
-    other such line (a cut last line, a count too low or too high, a frame going back or missing, a mover twice) is a violation. A run is
-    complete only with its own completion marker (summary pass, or an autowin exit) after its last frame, and a log whose last run is not
-    complete is a violation. Lines without a token are ignored, but the crash scan runs on the original text of the whole log."""
+    """Read a DETAIL log strictly: not comparable (a violation) unless every run is read to its end. A run is: the smoke banner, then frames
+    from simframe 0 on: a header with its count n, exactly n different movers of that frame, the next header one simframe higher; then the tick
+    budget line naming the last frame, then the passing summary. Any line with a frame or mover token ([SIMID v1] / [SIMID v1 mover]) that does
+    not fit the grammar and the state, a failed summary, a banner inside a run, a run announced and not seen ending, and a log that does
+    not end with a line end are violations. Other lines are ignored, but the crash scan reads the original text of the whole log."""
     with open(path, encoding="utf-8", errors="replace", newline="") as fh:
         text = fh.read()
     movers, frames, violations = {}, [], []
-    run, in_run = -1, False   # in_run: a frame of the current run has come and no completion marker since
-    frame, due, got = -1, 0, set()
-    marked, autowin = set(), False   # the kinds of completion marker since the run's last frame; an autowin line since the run began
+    run, announced, in_run = -1, 0, False   # announced: the line of a banner whose run has no frame yet; in_run: a frame came and no summary since
+    frame, due, got, budget = -1, 0, set(), None
     lines = text.split("\n")
     for number, ln in enumerate(lines, 1):
         whole = number < len(lines)   # the last piece has no line end: the log was cut inside it
@@ -329,16 +345,23 @@ def read_movers(path: str) -> MoverLog:
                 at = int(frame_m[1])
                 if in_run and len(got) != due:
                     bad = f"frame {frame} holds {len(got)} movers, its n={due}"
+                elif in_run and budget is not None:
+                    bad = "a frame after the tick budget line of the run"
                 elif in_run and at != frame + 1:
                     bad = f"frame {at} follows frame {frame}"
                 else:
                     if not in_run:
-                        run, in_run, autowin = run + 1, True, False
-                    frame, due, got, marked = at, int(frame_m[2]), set(), set()
+                        run, in_run, budget = run + 1, True, None
+                        if not announced:
+                            bad = "a run with no banner before its first frame"
+                        elif at != 0:
+                            bad = f"the run starts at simframe {at}, a mission starts at 0"
+                        announced = 0
+                    frame, due, got = at, int(frame_m[2]), set()
                     frames.append((run, at))
             else:
                 at, mover = int(mover_m[1]), int(mover_m[2])
-                if not in_run or at != frame:
+                if not in_run or at != frame or budget is not None:
                     bad = f"mover {mover} outside its frame"
                 elif mover in got:
                     bad = f"mover {mover} comes twice in frame {at}"
@@ -347,28 +370,50 @@ def read_movers(path: str) -> MoverLog:
                 else:
                     got.add(mover)
                     movers[(run, at, mover)] = mover_m.groups()[2:]
-        elif whole and ln.startswith(_AUTOWIN):
-            autowin = True
-        else:
-            kind = "summary" if whole and _SUMMARY_PASS.fullmatch(ln) else "exit" if whole and autowin and ln == _TERMINATE else ""
-            if kind:
-                if kind in marked:
-                    bad = f"the completion marker ({kind}) comes twice"
-                elif not in_run and not marked:
-                    bad = "a completion marker with no run before it"
-                elif in_run and len(got) != due:
-                    bad = f"frame {frame} holds {len(got)} movers, its n={due}, when the run ends"
-                else:
-                    marked.add(kind)
-                    in_run = False
+        elif ln.startswith(_BANNER):
+            if not whole:
+                bad = "the last line has no line end (the log is cut)"
+            elif in_run or announced:
+                bad = "a banner while the run before has not ended"
+            announced = announced or number
+        elif ln.startswith(_SUMMARY):
+            if not whole:
+                bad = "the last line has no line end (the log is cut)"
+            elif not _SUMMARY_PASS.fullmatch(ln):
+                bad = "a smoke summary that is not a pass: the run failed"
+            elif not in_run:
+                bad = "a summary with no run before it"
+            elif len(got) != due:
+                bad = f"frame {frame} holds {len(got)} movers, its n={due}, when the run ends"
+            elif budget is None:
+                bad = "the run ends with no tick budget line: its last frame cannot be told from a cut one"
+            in_run = False
+            announced = 0
+        elif ln.startswith("[SMOKE v1] event=tick_budget"):
+            tick_m = _TICK_BUDGET.fullmatch(ln)
+            if not whole:
+                bad = "the last line has no line end (the log is cut)"
+            elif not tick_m:
+                bad = "a tick budget line that does not fit the grammar"
+            elif not in_run or budget is not None:
+                bad = "a tick budget line outside a run or twice in it"
+            elif len(got) != due:
+                bad = f"frame {frame} holds {len(got)} movers, its n={due}, when the run ends"
+            elif int(tick_m[1]) != frame:
+                bad = f"the tick budget is {tick_m[1]} and the last frame of the run is {frame}"
+            else:
+                budget = frame
         if bad:
             violations.append((number, bad, ln[:160]))
+    if lines[-1]:
+        violations.append((len(lines), "the log does not end with a line end (it is cut)", lines[-1][:160]))
     if in_run:
-        violations.append((len(lines), f"run {run + 1} (last frame {frame}) has no completion marker after it", lines[-1][:160]))
+        violations.append((len(lines), f"run {run + 1} (last frame {frame}) has no passing summary after it", lines[-1][:160]))
+    if announced:
+        violations.append((announced, "a run is announced by its banner and shows no frame or end", ""))
     if run < 0:
         violations.append((0, "no frame header: the log holds no run", ""))
-    crash = crash_delta.log_crash(text)
-    return MoverLog(path, movers, frames, violations, crash[0] if crash else "")
+    return MoverLog(path, movers, frames, violations, crash_in(text))
 
 
 def detail_problems(a: MoverLog, b: MoverLog) -> list:
