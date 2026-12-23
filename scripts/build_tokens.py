@@ -9,6 +9,8 @@ Owner builds queue ahead of lane builds, with FIFO within each class; warm (pre-
 The head waits up to FULL_WAIT_S for its full width, then starts with what is free (at least the floor: BUILD_POOL's optional second
 number, default 3, never above the request). A request behind a head that cannot start with what is free may backfill at its full
 width until that head is BACKFILL_AGE_S old; after that nobody passes it, so it cannot starve.
+A build of EXPRESS_EDGES edges or fewer that cannot start from the pool takes an express place (express<i>.lock) beside it and leaves the line: 44 such
+builds waited 132 min for 43 min of work in 3 h (12-23). It holds no token, so the head and older clients see the pool as before.
 `status --lanes` maps each ticket to worktree, branch, lane claim and .ninja_log age; `reap` lists orphaned holders (orchestrator
 only; it never kills, it prints the command).
 Ticket files keep their original keys (pid, worktree, requested, created, state, owner, warm, tokens, admitted); new keys are additive,
@@ -31,6 +33,9 @@ OWNER_WORKTREE = Path("A:/Games/mc2-main")  # drive-path: ok canonical PC worktr
 OWNER_TOKENS = 6
 FULL_WAIT_S = 60.0       # the head waits this long for its full width, then starts with what is free
 BACKFILL_AGE_S = 300.0   # a head older than this blocks every backfill
+EXPRESS_EDGES = 15       # a build this small may start in an express place
+EXPRESS_WIDTH = 3        # its -j; the first place may come on top of a full pool, the second only where the pool has that many tokens unused
+EXPRESS_PLACES = 2
 HEARTBEAT_S = 30.0       # a queued pooled build prints a line this often: the row watchdog (MC2_ROW_SILENT_S, 180 s) must read a queue wait as alive
 STARVE_S = 1200.0        # a pooled build queued longer than this fails loud as build-token starvation (MC2_BUILD_TOKEN_STARVE_S; 0 = no cap)
 GRANT_ENV = "MC2_POOL_GRANT"   # set while a parent holds one grant for several builds; children use that width instead of queueing again
@@ -129,9 +134,10 @@ class Tokens:
         self.burst = False   # True when an alone elastic lane build was granted more than it asked for
         self.borrowed = 0    # places of the merge reserve this build works in without holding them; record and directory go with it
         self.record = self.directory = None
+        self.express = None  # (lock handle, width) of a small build in an express place
 
     def __len__(self):
-        return len(self.handles) + self.borrowed
+        return len(self.handles) + self.borrowed + (self.express[1] if self.express else 0)
 
     def settle(self) -> str:
         """For a build in borrowed places: "own" when the lane share had room and the build moved there, "merge" while a merge build is queued or
@@ -156,6 +162,9 @@ class Tokens:
         for fh in self.handles:
             fh.close()  # closing the handle drops the lock
         self.handles = []
+        if self.express:
+            self.express[0].close()
+            self.express = None
         if self.ticket is not None:
             self.ticket.close()
             self.ticket = None
@@ -354,6 +363,17 @@ def _take(directory, total, limit):
     return held
 
 
+def _express_place(directory, live, total: int, width: int):
+    """The lock of a free express place, or None. All builds together never run more than one place's width above the pool."""
+    at_work = sum(int(rec.get(k) or 0) for _, rec in live if rec["state"] == "holder" for k in ("tokens", "borrowed", "express"))
+    for i in range(EXPRESS_PLACES):
+        if i and at_work + width > total:
+            break
+        if (fh := _lock_file(Path(directory) / f"express{i}.lock")) is not None:
+            return fh
+    return None
+
+
 def acquire(want: int, total: int | None = None, directory: str | None = None, poll_s: float = 2.0, timeout_s: float | None = None,
             on_wait=None, sleep=time.sleep, clock=time.monotonic, *, owner=False, minimum=None, edges=None, tree=None,
             full_wait_s: float | None = None, backfill_age_s: float | None = None, quiet_wait: bool = True, elastic: bool = False,
@@ -370,6 +390,7 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
     borrow: a function that says whether the host lets lanes use the merge reserve now (build_borrow.host_free). The head may then start in places of
     the reserve that no merge build uses. It locks none of them, so a merge build finds them free; the caller must run a build_borrow.Keeper, which
     stops the build's next steps while a merge build is there.
+    A lane or merge build with 1 to EXPRESS_EDGES `edges` that does not get its tokens at a look takes an express place when one is free.
     """
     total = total or pool_size()
     directory = directory or token_dir()
@@ -389,6 +410,7 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
     if is_merge and reserve:
         floor = min(floor, reserve)   # 12-22 `24 8 6`: lanes may hold all but the reserve, so a floor above it (8 > 6) left a merge with nothing at all
     warm = os.environ.get('_MC2_WARM_BUILD') == '1'
+    small = bool(edges) and edges <= EXPRESS_EDGES and not (owner or warm)
     start, announced, head_since = clock(), False, None
     last_beat, busy = start, 0
     # Builds never wait on the quiet-XTX lease (owner 12-11 22:50): they run BELOW_NORMAL on the compile cores, off the game cores. `quiet_wait` is kept for callers and ignored.
@@ -411,7 +433,7 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
                     held = _take(directory, total, min(want, room)) if room else []
                     ok = len(held) >= want or (clock() - head_since >= full_wait_s and len(held) >= floor)
                     burst = min(room, elastic_width(lane_cap, want, edges)) if elastic and not warm and not owner and not is_merge else want
-                    if ok and burst > len(held) and not any(p != path and rec["state"] in ("holder", "waiter") for p, rec in live):
+                    if ok and burst > len(held) and not any(p != path and rec["state"] in ("holder", "waiter") and not rec.get("express") for p, rec in live):
                         held += _take(directory, total, burst - len(held))
                 elif position is not None and not warm and time.time() - waiters[0][1]["created"] < backfill_age_s:
                     # Backfill only while the head cannot start with what is free right now; never jump a head that could.
@@ -433,6 +455,12 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
                     result.borrowed, result.record, result.directory = want, record, directory
                     ticket, held = None, []
                     return result
+                if not ok and small and (place := _express_place(directory, live, total, min(want, EXPRESS_WIDTH))):
+                    record.update(state="holder", tokens=0, express=min(want, EXPRESS_WIDTH), admitted=time.time())
+                    _write_ticket(ticket, record)
+                    result = Tokens([], clock() - start, total, ticket)
+                    result.express, ticket = (place, record["express"]), None
+                    return result   # `held`, less than it asked for, goes back in the finally
                 if ok:
                     record.update(state="holder", tokens=len(held), admitted=time.time())
                     _write_ticket(ticket, record)
@@ -648,7 +676,7 @@ def main(argv=None) -> int:
     print(f"Pool: {snapshot['pool_size']} tokens; per-build floor: {snapshot['build_floor']}")
     for holder in snapshot["holders"]:
         print(f"Holder pid={holder['pid']} worktree={holder['worktree']} tokens={holder['tokens']}"
-              f"{' borrowed=' + str(holder['borrowed']) if holder.get('borrowed') else ''} held for {holder['held_s']:.1f}s{cols(holder)}")
+              f"{''.join(f' {k}={holder[k]}' for k in ('borrowed', 'express') if holder.get(k))} held for {holder['held_s']:.1f}s{cols(holder)}")
     for position, waiter in enumerate(snapshot["waiters"], 1):
         print(f"Waiter {position} pid={waiter['pid']} worktree={waiter['worktree']} requested={waiter['requested']} "
               f"waiting for {waiter['waiting_s']:.1f}s{cols(waiter)}")
