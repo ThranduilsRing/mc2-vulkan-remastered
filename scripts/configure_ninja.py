@@ -110,9 +110,10 @@ def server_base_dirs(shown):
 
 
 def wrong_server_size(shown, wanted):
-    """The 'Max cache size' of `sccache -s` (already lower-cased) when it is not the wanted limit, else ""."""
+    """The 'Max cache size' of `sccache -s` (already lower-cased) when it is not the wanted limit, else "". A wanted limit
+    that sccache cannot read or prints rounded cannot be compared: no restart for it, which would repeat at every idle build."""
     m = re.search(r"^max cache size\s+(.+?)\s*$", shown, re.M)
-    return m[1] if m and wanted and cache_budget.size_bytes(m[1]) != cache_budget.size_bytes(wanted) else ""
+    return m[1] if m and cache_budget.is_cap(wanted) and cache_budget.size_bytes(m[1]) != cache_budget.size_bytes(wanted) else ""
 
 
 def ensure_cache_server(root, env_extra):
