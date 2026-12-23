@@ -1,5 +1,6 @@
-// Trigger paths: code/static_footprint.h, code/collsn.cpp.
+// Trigger paths: code/static_footprint.h, code/collsn.cpp, code/rubble_cells.h, code/bldng.cpp.
 #include "static_footprint.h"
+#include "rubble_cells.h"
 #include "doctest.h"
 #include <cmath>
 #include <vector>
@@ -103,4 +104,92 @@ TEST_CASE("blockOfPoint matches the engine block mapping and scans the fence's b
 	const BlockPos corner = blockOfPoint(-10240.0f, 10239.0f, 128.0f, 80, 20);
 	CHECK(corner.col == 0);
 	CHECK(corner.row == 0);
+}
+
+TEST_CASE("rubble opens the intact cover minus cells of another object and cells the terrain blocks") {
+	using namespace mc2::rubble;
+	// Intact cover of a 3x3-cell hut at rows 10-12, cols 20-22; vertices repeat cells.
+	std::vector<short> own;
+	for (short r = 10; r <= 12; ++r)
+		for (short c = 20; c <= 22; ++c) {
+			own.push_back(r); own.push_back(c);
+			own.push_back(r); own.push_back(c);
+		}
+	const auto none = [](int, int) { return false; };
+	const std::vector<short> all = rubbleCellsToOpen(std::span<const short>(own), std::span<const CellRect>(), none);
+	REQUIRE(all.size() == 18);   // 9 cells, each once, in cover order
+	CHECK(all[0] == 10); CHECK(all[1] == 20);
+	CHECK(all[16] == 12); CHECK(all[17] == 22);
+
+	// A standing neighbour covers column 22: none of its cells opens.
+	const std::vector<CellRect> neighbour = {{9, 22, 14, 30}};
+	const std::vector<short> beside = rubbleCellsToOpen(std::span<const short>(own), std::span<const CellRect>(neighbour), none);
+	REQUIRE(beside.size() == 12);
+	for (size_t i = 0; i < beside.size(); i += 2)
+		CHECK(beside[i + 1] != 22);
+
+	// Terrain blocks row 12: it stays closed.
+	const auto row12 = [](int r, int) { return r == 12; };
+	const std::vector<short> cliff = rubbleCellsToOpen(std::span<const short>(own), std::span<const CellRect>(neighbour), row12);
+	REQUIRE(cliff.size() == 8);
+	for (size_t i = 0; i < cliff.size(); i += 2)
+		CHECK(cliff[i] != 12);
+
+	// An empty rectangle (an object with no cover) blocks nothing; the order of the neighbours does not matter.
+	const std::vector<CellRect> empties = {CellRect{}, {9, 22, 14, 30}, {12, 0, 12, 20}};
+	const std::vector<CellRect> reversed = {{12, 0, 12, 20}, {9, 22, 14, 30}, CellRect{}};
+	const std::vector<short> a = rubbleCellsToOpen(std::span<const short>(own), std::span<const CellRect>(empties), none);
+	const std::vector<short> b = rubbleCellsToOpen(std::span<const short>(own), std::span<const CellRect>(reversed), none);
+	CHECK(a == b);
+	CHECK(a.size() == 10);   // 9 cells - column 22 (3) - (12,20) under the third rectangle
+	// No cover, no cells.
+	CHECK(rubbleCellsToOpen(std::span<const short>(), std::span<const CellRect>(neighbour), none).empty());
+}
+
+TEST_CASE("rubble terrain rule matches the mission bake: map border and 45 degree cliffs") {
+	using namespace mc2::rubble;
+	CHECK(quadOnMapBorder(0, 5, 100));
+	CHECK(quadOnMapBorder(5, 0, 100));
+	CHECK(quadOnMapBorder(99, 5, 100));
+	CHECK(quadOnMapBorder(5, 99, 100));
+	CHECK_FALSE(quadOnMapBorder(1, 1, 100));
+	CHECK_FALSE(quadOnMapBorder(98, 98, 100));
+	// 128 wu per vertex: the limit is 128 * sin(45) = 90.5.
+	CHECK_FALSE(quadIsCliff(0.0f, 0.0f, 0.0f, 0.0f, 128.0f));
+	CHECK_FALSE(quadIsCliff(0.0f, 90.0f, 90.0f, 90.0f, 128.0f));
+	CHECK(quadIsCliff(0.0f, 91.0f, 0.0f, 0.0f, 128.0f));   // e0-e1, both layouts
+	CHECK(quadIsCliff(0.0f, 0.0f, 91.0f, 0.0f, 128.0f));   // e0-e2, bottom-right layout
+	CHECK(quadIsCliff(0.0f, 0.0f, 0.0f, 91.0f, 128.0f));   // e0-e3, both layouts
+	CHECK(quadIsCliff(0.0f, -46.0f, 46.0f, 0.0f, 128.0f));  // e1-e2 alone, bottom-left layout
+	CHECK(quadIsCliff(0.0f, -46.0f, 0.0f, 46.0f, 128.0f));  // e1-e3 alone, bottom-left layout
+	CHECK_FALSE(quadIsCliff(0.0f, 0.0f, 45.0f, -45.0f, 128.0f)); // e2-e3 alone: neither layout compares it
+}
+
+TEST_CASE("rubble terrain: a flat tile opens, a cliff tile, a deep water tile and off-map cells stay closed") {
+	using namespace mc2::rubble;
+	// 100 quads of 3 cells; the cliff is a 100 wu step between vertex rows 40 and 41.
+	const auto heights = [](int vr, int) { return vr > 40 ? 100.0f : 0.0f; };
+	CHECK_FALSE(terrainBlocksCell(30, 30, 300, 3, false, heights, 128.0f));   // flat tile (quad 10,10)
+	CHECK(terrainBlocksCell(120, 30, 300, 3, false, heights, 128.0f));         // quad 40: corners at rows 40 and 41
+	CHECK(terrainBlocksCell(30, 30, 300, 3, true, heights, 128.0f));           // deep water on a flat tile
+	CHECK(terrainBlocksCell(-1, 30, 300, 3, false, heights, 128.0f));
+	CHECK(terrainBlocksCell(30, 300, 300, 3, false, heights, 128.0f));
+	CHECK(terrainBlocksCell(1, 30, 300, 3, false, heights, 128.0f));           // border quad 0
+}
+
+TEST_CASE("rubble opens only for an ordinary building that fell to this hit") {
+	using namespace mc2::rubble;
+	const RubbleBuilding hut{true, 100.0f, false, true, false};
+	CHECK(rubbleOpens(hut));
+	RubbleBuilding b = hut;
+	b.damageLevel = 0.0f;                  // extraction marker: starts destroyed
+	CHECK_FALSE(rubbleOpens(b));
+	b = hut; b.fellThisHit = false;        // placed destroyed by the mission: its baked cells are already right
+	CHECK_FALSE(rubbleOpens(b));
+	b = hut; b.ordinarySubtype = false;    // wall, gate or land bridge: their own sub areas
+	CHECK_FALSE(rubbleOpens(b));
+	b = hut; b.closesItselfEachUpdate = true;  // GENERIC_DESTRUCTIBLE_RESOURCE_BUILDING_OBJNUM
+	CHECK_FALSE(rubbleOpens(b));
+	b = hut; b.marksImpassableWhenDestroyed = true;
+	CHECK_FALSE(rubbleOpens(b));
 }

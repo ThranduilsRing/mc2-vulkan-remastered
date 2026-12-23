@@ -103,6 +103,7 @@ extern float scenarioTime;
 #include"sounds.h"
 #include "Gates/gate.h"
 #include "mc2fmt.h"
+#include "rubble_cells.h"
 //#endif
 
 extern long DefaultPilotId;
@@ -1460,6 +1461,100 @@ void Building::createBuildingMarines (void) {
 
 //---------------------------------------------------------------------------
 
+// The cells the INTACT stock collision shape of bldg covers at its position and rotation: the vertex rule of
+// BldgAppearance::calcCellsCovered (mclib/bdactor_terrain.cpp) without its LOD swap, status or animation, so the answer
+// is the same on both PCs of a match whatever the camera drew.
+static long intactCellsCovered (Building* bldg, short* cellList)
+{
+	AppearanceTypePtr appearType = bldg->appearance ? bldg->appearance->getAppearanceType() : nullptr;
+	if (!appearType || (appearType->getAppearanceClass() != BLDG_TYPE))
+		return 0;
+	BldgAppearanceType* bldgType = static_cast<BldgAppearanceType*>(appearType);
+	TG_TypeMultiShape* source = bldgType->getBldgCollisionShape(0);
+	if (!source)
+		return 0;
+	std::unique_ptr<TG_MultiShape> shape(source->CreateFrom());
+	const glm::vec3 pos = bldg->getPosition();
+	const long cellsPerSide = Terrain::realVerticesMapSide * MAPCELL_DIM;
+	long numCoords = 0;
+	for (int i = 0; i < shape->GetNumShapes(); i++) {
+		if (S_strnicmp(shape->GetNodeId(i), "_PAB", 4) == 0)
+			continue;
+		for (int j = 0; j < shape->GetNumVerticesInShape(i); j++) {
+			const glm::vec3 vertexPos = shape->GetShapeVertexInEditor(i, j, -bldg->getRotation());
+			if (bldgType->isForestClump ? (vertexPos.z > 1.0f) : (vertexPos.z < 1.0f))
+				continue;
+			glm::vec3 worldPos = pos + vertexPos;
+			int cellR = 0, cellC = 0;
+			land->worldToCell(worldPos, cellR, cellC);
+			if ((cellR < 0) || (cellR >= cellsPerSide) || (cellC < 0) || (cellC >= cellsPerSide))
+				continue;
+			if (numCoords > MAX_CELL_COORDS - 2)
+				return numCoords;
+			cellList[numCoords++] = static_cast<short>(cellR);
+			cellList[numCoords++] = static_cast<short>(cellC);
+		}
+	}
+	return numCoords;
+}
+
+// Rubble (plan OWNERFB-1218-COLLISION-644 F4): open the cells the INTACT stock cover of bldg closes, minus the cell
+// rectangle of every other object of the 3x3 object blocks and minus the cells the terrain blocks. Runs once, at the
+// fall (handleWeaponHit, both PCs through the weapon hit chunk); the move map carries the result through save and load.
+static void openRubbleCells (Building* bldg)
+{
+	if (!GameMap || !land)
+		return;
+	short cellList[MAX_CELL_COORDS];
+	const long numCoords = intactCellsCovered(bldg, cellList);
+	if (numCoords < 2)
+		return;
+
+	std::vector<mc2::rubble::CellRect> others;
+	int blockNum = 0, vertexNum = 0;
+	bldg->getBlockAndVertexNumber(blockNum, vertexNum);
+	const long side = Terrain::blocksMapSide;
+	const long blockRow = blockNum / side, blockCol = blockNum % side;
+	for (long r = blockRow - 1; r <= blockRow + 1; r++)
+		for (long c = blockCol - 1; c <= blockCol + 1; c++) {
+			if ((r < 0) || (c < 0) || (r >= side) || (c >= side))
+				continue;
+			const long block = r * side + c;
+			const long numObjs = ObjectManager->getObjBlockNumObjects(block);
+			const long firstHandle = ObjectManager->getObjBlockFirstHandle(block);
+			for (long i = 0; i < numObjs; i++) {
+				GameObjectPtr obj = ObjectManager->get(firstHandle + i);
+				if (!obj || (obj == bldg) || !obj->isTerrainObject())
+					continue;
+				const short* f = static_cast<TerrainObjectPtr>(obj)->cellFootprint;
+				others.push_back({f[0], f[1], f[2], f[3]});
+			}
+		}
+
+	const int cellsPerSide = static_cast<int>(GameMap->width);
+	auto elevationAt = [](int vertexRow, int vertexCol) { return land->getTerrainElevation(vertexRow, vertexCol); };
+	auto terrainBlocked = [cellsPerSide, &elevationAt](int row, int col) {
+		const bool onMap = (row >= 0) && (col >= 0) && (row < cellsPerSide) && (col < cellsPerSide);
+		return mc2::rubble::terrainBlocksCell(row, col, cellsPerSide, MAPCELL_DIM, onMap && GameMap->getDeepWater(row, col),
+			elevationAt, Terrain::worldUnitsPerVertex);
+	};
+	const std::vector<short> open = mc2::rubble::rubbleCellsToOpen(std::span<const short>(cellList, static_cast<size_t>(numCoords)),
+		others, terrainBlocked);
+	for (size_t i = 0; i + 1 < open.size(); i += 2)
+		GameMap->setPassable(open[i], open[i + 1], true);
+	static int s_logged = 0;
+	if (s_logged++ < 200) {
+		std::string cells;
+		for (size_t i = 0; i + 1 < open.size(); i += 2)
+			cells += std::to_string(open[i]) + ":" + std::to_string(open[i + 1]) + (i + 2 < open.size() ? "," : "");
+		mc2::fmt::print_out("[RUBBLE v1] id={} t={:.2f} opened={} cover_coords={} others={} cells={}\n", mc2::fmt::as_i32(bldg->getPartId()), scenarioTime,
+			mc2::fmt::as_i32(static_cast<long>(open.size() / 2)), mc2::fmt::as_i32(numCoords / 2), mc2::fmt::as_i32(static_cast<long>(others.size())),
+			cells.empty() ? std::string("-") : cells);
+	}
+}
+
+//---------------------------------------------------------------------------
+
 long Building::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultiplayChunk) 
 {
 	if (!shotInfo)
@@ -1533,6 +1628,11 @@ long Building::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultiplayChu
 				if (type->marksImpassableWhenDestroyed) 
 					appearance->markMoveMap(true,nullptr);
 #endif
+
+				if ((numCellsCovered == 0) && mc2::rubble::rubbleOpens({true, type->getDamageLevel(),
+						type->marksImpassableWhenDestroyed, type->getSubType() == BUILDING_SUBTYPE_NONE,
+						type->getObjTypeNum() == GENERIC_DESTRUCTIBLE_RESOURCE_BUILDING_OBJNUM}))
+					openRubbleCells(this);
 
 				appearance->markLOS(true);
 
