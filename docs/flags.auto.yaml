@@ -3449,7 +3449,7 @@ flags:
     default: 7
     rule: Prefix
     owner: vk
-    doc: "Reflection mask: 1 blocks, 2 dilate, 4 depth, 0 legacy, +8 compare. Debug: +16 15% rim, +32 no scissor, +64 no wet mask, +128 keep terrain, +256 keep props, +512 extend near, +1024 extend far, +2048 old image edge. Reference=503; default=7."
+    doc: "Mask 1 blocks 2 dilate 4 depth, 0 legacy, +8 compare. Debug: +16 15% rim, +32 no scissor, +64 no mask, +128/256 all terrain/props, +512/1024 near/far, +2048 old"
     range: {lo: 0, hi: 4095, style: clamp}
     verified: true
   - name: MC2_VSYNC
