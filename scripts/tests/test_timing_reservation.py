@@ -212,6 +212,22 @@ def test_only_a_headless_lane_game_is_waited_for_again(monkeypatch):
     assert not profile_4k.only_headless({"processes": [lane], "lease_holds": []}, held)
 
 
+def test_while_no_timing_exists_profile_4k_is_refused_before_it_waits_for_headless_games(tmp_path, monkeypatch):
+    """Owner 12-23 15:20: no more 4K speed numbers. Refused at once (not after --drain-wait-s), with the line to write; no card, no reservation."""
+    monkeypatch.setenv("MC2_OPS_DIR", str(tmp_path))
+    monkeypatch.setenv("MC2_GAME_CLASS", "timing")
+    (tmp_path / "NO_TIMING").write_text("", encoding="utf-8")
+    clock, sleep = fake_clock()
+    fake = FakeLease(headless_polls=9999)
+    with pytest.raises(host_lease.HostLeaseBusy, match="timing: not run, owner 12-23 15:20"):
+        profile_4k.drain_host_lease("t", 700, fake, sleep=sleep, clock=clock)
+    assert fake.calls == ["release"] and clock() == 0 and fake.headless == 9999
+    (tmp_path / "NO_TIMING").unlink()
+    fake = FakeLease()
+    profile_4k.drain_host_lease("t", 1500, fake, sleep=sleep, clock=clock)
+    assert fake.calls == ["release", ("acquire", 1500), ("reserve", 300.0)]
+
+
 def test_the_reservation_of_an_older_checkout_does_not_stop_a_timing_run():
     clock, sleep = fake_clock()
     fake = FakeLease(other_reservation_polls=3)
