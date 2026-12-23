@@ -138,3 +138,22 @@ def test_crash_after_the_summary_fails_the_run():
     assert set(late.buckets) == set(ok.buckets) | {"crash_after_summary"} and not late.passed
     reported = run(clean.replace("result=pass", "result=fail reason=x stage=play") + "fatal backend exit 3: Vulkan device lost\n")
     assert reported.buckets[:2] == ["engine_reported_fail", "crash_after_summary"]
+
+
+OLD_SESSION = "[CRASHBUNDLE] Reason: unclean exit: session pid 3274 ended with no exit record bundle=C:/x/crashes/crash_0\n"
+
+
+@pytest.mark.parametrize("log", [
+    "[CRASHBUNDLE] device_lost bundle=C:/x/crashes/crash_1 " + OLD_SESSION,
+    OLD_SESSION.rstrip("\n") + " Unhandled exception: access violation\n",
+    "[SIMID bits] simframe=3 id=7 [CRASHBUNDLE] device_lost bundle=C:/x/crashes/crash_1\n",
+    "Unhandled exception: x\n" + OLD_SESSION,
+])
+def test_log_crash_removes_only_the_exact_old_session_record(log):
+    """954 r8: a signature next to, before or inside an earlier session's record, or after other text on its line, is still the run's crash."""
+    assert crash_delta.log_crash(log) is not None
+
+
+def test_log_crash_ignores_the_old_session_record_alone():
+    assert crash_delta.log_crash(OLD_SESSION) is None
+    assert crash_delta.log_crash(OLD_SESSION.rstrip("\n") + " and no crash bundle (no handler ran: external kill)\nSession build: x\n") is None

@@ -79,12 +79,50 @@ def packable(name: str) -> bool:
 def index_zips(directory: Path, pattern: str) -> dict[str, Member]:
     """casefolded name -> member of the zips matching pattern (a later part wins, as it does when extracted in order)."""
     out: dict[str, Member] = {}
-    for archive in sorted(directory.glob(pattern), key=lambda p: [int(n) if n.isdigit() else n for n in re.split(r"(\d+)", p.name)]):
+    archives = sorted(directory.glob(pattern), key=lambda p: [int(n) if n.isdigit() else n for n in re.split(r"(\d+)", p.name)])
+    check_parts(directory, archives)
+    for archive in archives:
         with zipfile.ZipFile(archive) as package:
             for info in package.infolist():
                 if not info.is_dir():
                     out[info.filename.casefold()] = Member(info.filename, info.file_size, info.CRC, archive)
     return out
+
+
+def check_parts(directory: Path, archives: list[Path]) -> None:
+    """A cut or a published release is whole: its parts of one kind (mc2-base-ptN.zip) are numbered 1..N without a gap, and every zip its
+    SHA256SUMS.txt lists is there. A part that is missing hides the files it held: what the rest of the cut compares would still pass."""
+    numbers: dict[str, set[int]] = {}
+    for archive in archives:
+        if match := re.fullmatch(r"(.+)-pt(\d+)\.zip", archive.name):
+            numbers.setdefault(match.group(1), set()).add(int(match.group(2)))
+    for kind, have in numbers.items():
+        missing = sorted(set(range(1, max(have) + 1)) - have)
+        if missing:
+            raise SystemExit(f"[update] FAIL: {directory} lacks {kind}-pt{missing[0]}.zip (parts present: {sorted(have)}): a missing part hides its files")
+    for name in sorted(listed_parts(directory)) if archives else ():
+        if not (directory / name).is_file():
+            raise SystemExit(f"[update] FAIL: {directory / 'SHA256SUMS.txt'} lists {name} and the folder lacks it: a missing part hides its files")
+
+
+def listed_parts(directory: Path) -> set[str]:
+    """The base and campaign zips the folder's SHA256SUMS.txt names (build_release.sh writes it with the zips), empty without the file."""
+    sums = directory / "SHA256SUMS.txt"
+    if not sums.is_file():
+        return set()
+    fields = (line.split(None, 1) for line in sums.read_text(encoding="utf-8", errors="replace").splitlines())
+    return {name for f in fields if len(f) == 2 and PREVIOUS_NAME.fullmatch(name := f[1].strip().lstrip("*"))}
+
+
+def check_inventory(directory: Path) -> None:
+    """The cut's own list of its parts (SHA256SUMS.txt) says which zips belong to it: a cut without the list cannot show that its last part is
+    there, and a zip beside the list that it does not name is not part of the cut."""
+    listed = listed_parts(directory)
+    if not listed:
+        raise SystemExit(f"[update] FAIL: {directory / 'SHA256SUMS.txt'} lists no base or campaign zip: a cut without its list of parts cannot show that none is missing")
+    present = {p.name for p in directory.glob("*.zip") if PREVIOUS_NAME.fullmatch(p.name)}
+    if present != listed:
+        raise SystemExit(f"[update] FAIL: the cut in {directory} and its SHA256SUMS.txt disagree: lacks {sorted(listed - present)}, not listed {sorted(present - listed)}")
 
 
 def index_prior(directory: Path) -> dict[str, Member]:
@@ -132,6 +170,7 @@ def index_current(directory: Path) -> dict[str, Member]:
     base = index_zips(directory, "mc2-base-pt*.zip")
     if not base:
         raise SystemExit(f"[update] no mc2-base-pt*.zip in {directory}")
+    check_inventory(directory)
     return {**index_zips(directory, "mc2-campaigns-pt*.zip"), **base}
 
 

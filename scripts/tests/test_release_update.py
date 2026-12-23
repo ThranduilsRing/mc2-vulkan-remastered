@@ -24,6 +24,11 @@ def make_zip(path: Path, files: dict[str, bytes]) -> None:
             archive.writestr(name, data)
 
 
+def list_parts(folder: Path) -> None:
+    """The cut's own list of its parts, as build_release.sh writes it beside the zips."""
+    (folder / "SHA256SUMS.txt").write_text("".join(f"{'0' * 64} *{p.name}" + chr(10) for p in sorted(folder.glob("*.zip"))), encoding="utf-8")
+
+
 @pytest.fixture
 def cut(tmp_path, monkeypatch):
     prior, current, engine = tmp_path / "prior", tmp_path / "current", tmp_path / "engine"
@@ -39,6 +44,7 @@ def cut(tmp_path, monkeypatch):
     make_zip(prior / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}"})
     make_zip(current / "mc2-base-pt1.zip", new)
     make_zip(current / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}"})
+    (current / "SHA256SUMS.txt").write_text("".join(f"{'0' * 64} *{name}\n" for name in ("mc2-base-pt1.zip", "mc2-campaigns-pt1.zip")), encoding="utf-8")
     (engine / "shaders/vulkan/a.spv").write_bytes(b"a2")
     for name in ru.ENGINE_FILES:
         (engine / name).write_bytes(b"exe " + name.encode())
@@ -225,6 +231,7 @@ def test_update_over_an_older_update_with_its_own_extras_pak(cut, tmp_path, caps
     make_zip(cut14 / "mc2-base-pt1.zip", new | {"data/art/back.tga": b"b", "data/art/keep14.ktx2": b"k" * 300,
                                              "data/art/chg14.ktx2": b"x" * 300})
     make_zip(cut14 / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}"})
+    list_parts(cut14)
     old = SimpleNamespace(**{**vars(cut), "current": cut14, "out": tmp_path / "out14", "version": "0.1.4", "installed_update": []})
     assert ru.build(old) == 0
     old_zip = old.out / "mc2-update-0.1.4.zip"
@@ -317,6 +324,7 @@ def test_an_older_extras_pak_that_would_stay_mounted_with_dropped_files_is_refus
     cut14.mkdir()
     make_zip(cut14 / "mc2-base-pt1.zip", new | {"data/art/only14.ktx2": b"o" * 300})
     make_zip(cut14 / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}"})
+    list_parts(cut14)
     old = SimpleNamespace(**{**vars(cut), "current": cut14, "out": tmp_path / "out14", "version": "0.1.4"})
     assert ru.build(old) == 0
     cut.installed_update, cut.no_installed_update = [old.out / "mc2-update-0.1.4.zip"], False
@@ -372,6 +380,7 @@ def test_verify_refuses_a_cut_that_gives_it_nothing_to_compare(cut, monkeypatch,
         folder.mkdir()
     make_zip(campaigns_only / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}"})
     make_zip(guides_only / "mc2-base-pt1.zip", {"INSTALL.txt": b"x", "license.txt": b"L"})
+    list_parts(guides_only)
     for folder in (empty, cut.scratch / "absent", campaigns_only):
         with pytest.raises(SystemExit, match="no mc2-base-pt"):
             verify(folder)
@@ -387,3 +396,42 @@ def test_build_refuses_a_cut_without_base_zips_and_an_engine_without_shaders(cut
     (cut.current / "mc2-base-pt1.zip").unlink()
     with pytest.raises(SystemExit, match="no mc2-base-pt"):
         ru.build(cut)
+
+
+def _two_parts(cut, listed=("mc2-base-pt1.zip", "mc2-base-pt2.zip", "mc2-campaigns-pt1.zip")):
+    """A cut of two base parts: part 1 holds an unchanged mission file, part 2 a mission file the update has to carry; the cut's own list names `listed`."""
+    make_zip(cut.prior / "mc2-base-pt1.zip", {"data/missions/a.fit": b"a", "mc2.exe": b"old"})
+    make_zip(cut.prior / "mc2-base-pt2.zip", {"data/missions/b.fit": b"b1"})
+    make_zip(cut.current / "mc2-base-pt1.zip", {"data/missions/a.fit": b"a", "mc2.exe": b"new"})
+    make_zip(cut.current / "mc2-base-pt2.zip", {"data/missions/b.fit": b"b2"})
+    (cut.current / "SHA256SUMS.txt").write_text("".join(f"{'0' * 64} *{name}\n" for name in listed), encoding="utf-8")
+
+
+@pytest.mark.parametrize("gone", ["mc2-base-pt2.zip", "mc2-base-pt1.zip"])
+def test_a_cut_missing_a_part_is_no_cut(cut, gone):
+    """954 r8: with part 2 removed the rest still passed ('1 files of the cut compared') although the changed file it held was never compared."""
+    _two_parts(cut)
+    ru.index_current(cut.current)
+    (cut.current / gone).unlink()
+    with pytest.raises(SystemExit, match="lacks|disagree"):
+        ru.index_current(cut.current)
+
+
+def test_a_cut_without_its_list_of_parts_is_no_cut(cut):
+    _two_parts(cut)
+    (cut.current / "SHA256SUMS.txt").unlink()
+    with pytest.raises(SystemExit, match="lists no base"):
+        ru.index_current(cut.current)
+
+
+def test_a_cut_with_a_zip_its_list_does_not_name_is_no_cut(cut):
+    _two_parts(cut, listed=("mc2-base-pt1.zip", "mc2-campaigns-pt1.zip"))
+    with pytest.raises(SystemExit, match="not listed"):
+        ru.index_current(cut.current)
+
+
+def test_a_prior_release_with_a_gap_in_its_parts_is_refused(cut):
+    _two_parts(cut)
+    (cut.prior / "mc2-base-pt2.zip").rename(cut.prior / "mc2-base-pt3.zip")
+    with pytest.raises(SystemExit, match="lacks mc2-base-pt2.zip"):
+        ru.index_prior(cut.prior)
