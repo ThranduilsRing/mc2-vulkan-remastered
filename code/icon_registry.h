@@ -215,7 +215,10 @@ inline std::vector<std::string> vehicleHudKeys(std::string_view stem, std::strin
 // What the resolver knows about the unit it finds art for: the chassis CSV path (its stem is the first
 // own-art name) and the name the author wrote in that file (the second; MCO ships "mechicons/Storm crow.tga").
 // sheet: the sheet the index counts cells of (kVehicleStrip, a sheet path), empty for the template's sheet.
-struct Subject { std::string file; std::string name; float tons = 0; bool vehicle = false; std::string sheet = {}; bool foot = false; };
+// mechObject: a vehicle built on a mech object (the helicopters). The mission draws it as a mech (MechIcon), so it takes a mech's lookup.
+struct Subject { std::string file; std::string name; float tons = 0; bool vehicle = false; std::string sheet = {}; bool foot = false; bool mechObject = false; };
+// The vehicle rules (a strip cell of its own, named art only from a mod) govern a ground vehicle, never a mech-object helicopter.
+inline bool groundVehicleRules(const Subject& s) { return s.vehicle && !s.mechObject; }
 
 // One chassis' art question, with everything apply() knows about where its files come from.
 struct Query {

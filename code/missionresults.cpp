@@ -27,12 +27,12 @@ MissionResults.cpp			: Implementation of the MissionResults component.
 #include <cstdlib>
 #include <string>
 #include "Gates/gate.h"
-#include "Gates/gate_cold.h"
 #include "mc2fmt.h"
 #include "mission_shot.h"
 #include "save_staged.h"
 #include "Platform/FileSystem.hpp"
 #include "Platform/NativeFile.hpp"
+#include "Gates/own/MC2_SOAK_SCRIPTED_RESULTS.h"
 
 void mc2MissionStartShot(std::string_view missionName)
 {
@@ -180,8 +180,8 @@ void MissionResults::update()
 	// human-pace dismissal) before we fire. Single-player only; default OFF
 	// (env unset) is byte-identical. Cached at first call.
 	static const bool s_soakAutoWin = mc2::gate::get<"MC2_SOAK_AUTOWIN">();
-	// A scripted player (MC2_INPUT_SCRIPT) clicks the salvage rows and Done itself; the soak then leaves that screen to it.
-	static const bool scriptedPlayer = !mc2::gate::str<"MC2_INPUT_SCRIPT">().empty();
+	// MC2_SOAK_SCRIPTED_RESULTS: a scripted player (MC2_INPUT_SCRIPT) clicks the salvage rows and Done itself; the soak leaves those screens to it.
+	static const bool scriptedPlayer = mc2::gate::get<"MC2_SOAK_SCRIPTED_RESULTS">();
 	if ( s_soakAutoWin && !MPlayer )
 	{
 		static float s_soakResultsDwell = 0.0f;

@@ -379,13 +379,14 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
     const std::string sheet = canonical(name ? name : "missing");
     init(sheet, static_cast<int>(source.width()), static_cast<int>(source.height()));
     // A vehicle's own cell (IconIndex in the vehicle strip, a [Vehicles] number in mc2x_mechicons): the cell its salvage row draws.
-    const std::string ownSheet = subject.vehicle && index >= 0 ? unitSheet(subject.sheet, Environment.drawableWidth, Environment.screenWidth) : std::string{};
+    const bool ground = groundVehicleRules(subject);
+    const std::string ownSheet = ground && index >= 0 ? unitSheet(subject.sheet, Environment.drawableWidth, Environment.screenWidth) : std::string{};
     if (subject.vehicle && subject.sheet.empty() && index <= 0) index = -1;   // no vehicle cell: the silhouette below, never mech sheet cell 0
     const auto vehicleArt = [&](std::string_view key) {
         const auto found = namedPriority.find(canonical(std::string(key)));
-        if (found == namedPriority.end()) return namedHudServesVehicle(subject.vehicle, kBaseRank);
+        if (found == namedPriority.end()) return namedHudServesVehicle(ground, kBaseRank);
         const auto& [file, rank] = *found;
-        return namedHudServesVehicle(subject.vehicle, rank);
+        return namedHudServesVehicle(ground, rank);
     };
     Query query;
     query.stem = canonical(std::filesystem::path(subject.file).stem().string());
@@ -400,7 +401,7 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
     };
     query.hud = {"hud/front/" + query.stem, tiered(query.stem, false), tiered(query.stem, true)};
     std::erase_if(query.hud, [&](std::string_view key) { return !vehicleArt(key); });
-    query.vehicle = subject.vehicle;
+    query.vehicle = ground;
     // The template's sheet numbers mechs: a vehicle takes its own cell unless a mod brings art of its own, by the salvage row's lookup.
     auto pick = ownSheet.empty() ? registry.select(namedPriority, query)
         : registry.vehicleArt(namedPriority, vehicleKeys(query.stem), ownSheet, index, query.stem, cellStockServes(query.stem, ownSheet),

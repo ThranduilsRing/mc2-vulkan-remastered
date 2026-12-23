@@ -744,19 +744,17 @@ bool LogisticsChassis::readFoot( FitIniFile& file, float tons, bool vehicle )
 
 void LogisticsChassis::readVehicleCell( FitIniFile& file )
 {
-	// What the mission reads: a ground vehicle's picture is its fit's General IconIndex (GroundVehicle::init, 0 when absent); a mech-type
-	// object (the MCO copters) has none, its BattleMech reads the chassis CSV's cell (mech_loadout.cpp), the index already parsed.
+	// What the mission reads: a ground vehicle's picture is its fit's General IconIndex (GroundVehicle::init, 0 when absent). A mech-type
+	// object (every helicopter) has none: its BattleMech reads the chassis CSV's cell and the mission draws it as a mech (MechIcon, the mech
+	// strip and a mech's named art), so its cell and sheet stay as the chassis CSV parse left them.
 	long type = -1;
-	const bool mechObject = file.seekBlock( "ObjectClass" ) == NO_ERR && file.readIdLong( "ObjectTypeNum", type ) == NO_ERR && type == BATTLEMECH_TYPE;
-	if ( mechObject )
-		iconPictureIndex = csvIconIndex;
-	else
-	{
-		long index = 0;
-		if ( file.seekBlock( "General" ) != NO_ERR || file.readIdLong( "IconIndex", index ) != NO_ERR )
-			index = 0;
-		iconPictureIndex = index;
-	}
+	bMechObject = file.seekBlock( "ObjectClass" ) == NO_ERR && file.readIdLong( "ObjectTypeNum", type ) == NO_ERR && type == BATTLEMECH_TYPE;
+	if ( bMechObject )
+		return;
+	long index = 0;
+	if ( file.seekBlock( "General" ) != NO_ERR || file.readIdLong( "IconIndex", index ) != NO_ERR )
+		index = 0;
+	iconPictureIndex = index;
 	iconSheet = std::string( unit_icons::kVehicleStrip );
 }
 
