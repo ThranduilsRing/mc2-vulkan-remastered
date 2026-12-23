@@ -1355,8 +1355,11 @@ def compat_key(tool, packs, stock):
 
 def compat_store(root, key, build_into):
     """-> the folder of the finished build `key`. Its file list (size, mtime) was written with it: a file that a lane changed through its link does
-    not match any more, and the whole build is made again under a new folder, so no later install gets the changed bytes."""
-    root, home = Path(root), Path(root) / key
+    not match any more, and the whole build is made again under a new folder, so no later install gets the changed bytes.
+    One lock covers look, build and clean-up. The caller links after the lock: the build it got was just marked as used, and no folder that a
+    deploy may be reading is renamed or removed before COMPAT_KEEP_S."""
+    from kit_payload import blob_lock
+    root = Path(root)
 
     def listing(folder):
         return {p.relative_to(folder).as_posix(): [p.stat().st_size, p.stat().st_mtime_ns] for p in sorted(folder.rglob("*"))
@@ -1368,27 +1371,25 @@ def compat_store(root, key, build_into):
         except (OSError, ValueError):
             return False
 
-    if home.is_dir() and not good(home):
-        log(f"[DEPLOY] WARN: {home} was changed after it was built (a write through a link?): building it again")
-        bad = home.rename(root / f"{key}.bad-{os.getpid()}")
-        shutil.rmtree(bad, ignore_errors=True)
-    if not home.is_dir():
-        new = root / f"{key}.new-{os.getpid()}"
-        try:
-            build_into(new)
-            (new / ".files.json").write_text(json.dumps(listing(new)), encoding="utf-8")
+    with blob_lock(root, wait=1800):   # a build takes minutes; the deploy that waited links the same one
+        names = (root / (f"{key}-{n}" if n else key) for n in itertools.count())
+        for home in names:
+            if not home.is_dir() or good(home):
+                break
+            log(f"[DEPLOY] WARN: {home} was changed after it was built (a write through a link?): not used again")
+        if not home.is_dir():
+            new = root / f"{key}.new-{os.getpid()}"
             try:
+                build_into(new)
+                (new / ".files.json").write_text(json.dumps(listing(new)), encoding="utf-8")
                 new.rename(home)
-            except OSError:
-                if not good(home):   # not simply another deploy that was first
-                    raise
-        finally:
-            shutil.rmtree(new, ignore_errors=True)
-    os.utime(home)
-    for old in root.iterdir():   # installs hold their own links: dropping a build takes nothing from them
-        if old != home and time.time() - old.stat().st_mtime > COMPAT_KEEP_S:
-            shutil.rmtree(old, ignore_errors=True)
-    return home
+            finally:
+                shutil.rmtree(new, ignore_errors=True)
+        os.utime(home)
+        for old in root.iterdir():   # installs hold their own links: dropping a build takes nothing from them
+            if old not in (home, root / "locks") and time.time() - old.stat().st_mtime > COMPAT_KEEP_S:
+                shutil.rmtree(old, ignore_errors=True)
+        return home
 
 
 def link_from_store(src, dst):

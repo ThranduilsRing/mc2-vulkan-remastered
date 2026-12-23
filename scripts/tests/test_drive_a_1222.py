@@ -263,6 +263,13 @@ def test_a_changed_pak_of_v04_is_read_and_reported_and_never_written(publish, ca
     assert "differs from its pin" in capsys.readouterr().out and (publish.target / "paks/loose.mc2pak").read_bytes() == b"PAX"
 
 
+@nt_only
+def test_a_full_check_leaves_out_what_the_pinned_pak_holds(publish):
+    """It reads the pak whole first, and only then takes its word for the loose file."""
+    assert "loose.mc2pak" in publish(full_verify=True)
+    assert not (publish.target / "data/a.tga").exists() and "data/a.tga" not in dp.read_manifest(publish.target)
+
+
 def test_an_interrupted_or_full_publish_reads_everything(publish):
     publish()
     assert {"loose.mc2pak", "stock.bin", "mc2.exe"} <= publish(full_verify=True)

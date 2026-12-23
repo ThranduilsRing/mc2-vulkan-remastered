@@ -1,8 +1,10 @@
 """importer_source_key must change when the importer's vendored headers (3rdparty/include, tracy), the cmake modules it includes or a setting it
 reads change, and must not change with a setting it does not read or a file that cmake generates in a build tree."""
+import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -221,6 +223,15 @@ def test_a_damaged_or_unfit_stored_importer_is_not_used(shared, harm):
 
 def test_only_the_newest_importers_are_kept(shared, built):
     store = kit.cook_cache_root() / "importers"
+    share = lambda name: kit.share_importer(built.root, built.root / "build-cc-tgdump/tg_import_dump.exe", name)  # noqa: E731
+    kept = lambda: {p.parent.name for p in store.glob("*/inputs.json")}  # noqa: E731
+    before = len(kept())
     for i in range(kit.IMPORTER_KEEP + 2):
-        kit.share_importer(built.root, built.root / "build-cc-tgdump/tg_import_dump.exe", f"k{i}")
-    assert len(list(store.iterdir())) == kit.IMPORTER_KEEP
+        share(f"k{i}")
+    assert len(kept()) == before + kit.IMPORTER_KEEP + 2   # used today: a deploy may be about to run one
+    past = time.time() - kit.IMPORTER_IN_USE_S - 60
+    for i in range(4):
+        os.utime(store / f"k{i}/inputs.json", (past - i, past - i))
+    share("last")
+    left = kept()
+    assert "last" in left and not {"k2", "k3"} & left and len(left) >= kit.IMPORTER_KEEP
