@@ -36,8 +36,9 @@ inline bool ammoIndexValid(long index, int capacity)
 inline std::uint32_t rangeTextColor(int rangeType, std::uint32_t fallback)
 {
     static constexpr std::array<std::uint32_t, 3> kRangeColors = {0xff6e7c00u, 0xff005392u, 0xffa21600u};
-    (void)fallback;
-    return kRangeColors[static_cast<std::size_t>(std::clamp(rangeType, 0, 2))];   // RED STUB: main's clamp-only rule
+    if (rangeType < 0 || rangeType >= static_cast<int>(kRangeColors.size()))
+        return fallback;
+    return kRangeColors[static_cast<std::size_t>(rangeType)];
 }
 
 } // namespace mc2::logistics_ui

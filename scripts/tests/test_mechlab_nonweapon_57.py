@@ -28,12 +28,16 @@ def test_set_component_sends_every_non_weapon_to_the_safe_panel():
     assert OLD_SAFE_PANEL not in set_component
     assert not re.search(SAFE_PANEL, OLD_SAFE_PANEL)
     # the safe panel comes before the weapon branch that reads the range colour
-    assert re.search(SAFE_PANEL, set_component).start() < set_component.index("textObjects[7].setColor( rangeColors[")
+    assert re.search(SAFE_PANEL, set_component).start() < set_component.index("textObjects[7].setColor( mc2::logistics_ui::rangeTextColor(")
 
 
 def test_range_colour_index_is_clamped():
-    for index in re.findall(RANGE_INDEX, text(LAB)):
-        assert "std::clamp<int>(" in index or index.strip().isdigit(), f"unclamped rangeColors[{index}]"
+    # the table lives behind mc2::logistics_ui::rangeTextColor (tests/unit/test_logistics_ui_ub_guards.cpp calls it);
+    # the lab itself must hold no table index of its own
+    assert not re.findall(RANGE_INDEX, text(LAB))
+    assert "rangeTextColor( pCurComponent->getRangeType()" in text(LAB)
+    for index in re.findall(RANGE_INDEX, "x = rangeColors[pCurComponent->getRangeType()]"):
+        assert "std::clamp<int>(" not in index
     assert "std::clamp<int>(" not in re.findall(RANGE_INDEX, "rangeColors[pCurComponent->getRangeType()]")[0]
 
 
