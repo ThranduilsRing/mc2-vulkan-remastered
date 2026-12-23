@@ -323,7 +323,7 @@ def main(argv=None) -> int:
         return cmd_census(a) if a.cmd == "census" else cmd_run(a)
     if a.vs_gate:
         sys.exit("rewrite_enums: --vs-gate needs the person's Visual Studio trees (build64-h-*); a run in its own worktree does not have them yet")
-    with rth.own_root("enums", a.base, a.tree, modules=(rd, sys.modules[__name__])):     # never the person's tree
+    with rth.own_root("enums", a.base, a.tree, modules=(rd,)):     # never the person's tree
         return cmd_run(a)
 
 

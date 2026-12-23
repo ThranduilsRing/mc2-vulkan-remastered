@@ -331,3 +331,35 @@ def test_removing_a_run_leaves_every_other_worktree_registration_alone(person, m
     shutil.rmtree(gone)                                     # a worktree on a drive that is not there right now
     _run(person, "keep", monkeypatch)
     assert "unmounted" in _git(person, "worktree", "list").stdout.decode()
+
+
+def test_a_branch_with_commits_survives_a_worktree_folder_that_is_gone(person, tmp_path):
+    with rth.tidy_lock.OwnWorktree(str(person), "x", "HEAD", str(tmp_path / "s")) as own:
+        (tmp_path / "s" / os.path.basename(own.path) / "a.h").write_bytes(b"result\n")
+        _git(own.path, "commit", "-qam", "result")
+        import shutil
+        shutil.rmtree(own.path)
+    assert own.branch in _git(person, "branch", "--list", "tidy/*").stdout.decode()
+
+
+def test_a_worktree_whose_status_cannot_be_read_is_kept(person, tmp_path, monkeypatch, capsys):
+    real = rth.tidy_lock._git_util.git_out
+
+    def failing(root, *a):
+        if a[:1] == ("status",):
+            raise rth.tidy_lock._git_util.GitError("status failed")
+        return real(root, *a)
+    with rth.tidy_lock.OwnWorktree(str(person), "x", "HEAD", str(tmp_path / "s")) as own:
+        monkeypatch.setattr(rth.tidy_lock._git_util, "git_out", failing)
+    assert os.path.isdir(own.path) and own.path in capsys.readouterr().out
+
+
+def test_the_worktree_is_made_byte_for_byte_whatever_autocrlf_the_persons_config_says(person, tmp_path, monkeypatch):
+    _git(person, "config", "core.autocrlf", "true")
+    before = dict(os.environ)
+    (person / "c.h").write_bytes(b"one\ntwo\n")
+    _git(person, "add", "c.h")
+    _git(person, "commit", "-qm", "lf file")
+    with rth.tidy_lock.OwnWorktree(str(person), "x", "HEAD", str(tmp_path / "s")) as own:
+        assert open(os.path.join(own.path, "c.h"), "rb").read() == b"one\ntwo\n"
+    assert dict(os.environ) == before

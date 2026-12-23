@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import os
 import sys
-import shutil
 import subprocess
 import tempfile
 import time
@@ -26,6 +25,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from smoke_lib import child_registry  # noqa: E402  (pid liveness and creation time without os.kill)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import _git_util  # noqa: E402
+import console_child  # noqa: E402
 
 LOCK_NAME = ".tidy.lock"
 STOP_NAME = ".tidy.stop"
@@ -133,33 +133,43 @@ class OwnWorktree:
     def __enter__(self):
         self.start = _git_util.git_out(self.repo, "rev-parse", "--verify", self.commit + "^{commit}")
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        # the checkout and every commit of this run are byte for byte, whatever core.autocrlf the person's git config says
+        n = int(os.environ.get("GIT_CONFIG_COUNT") or 0)               # appended to any config the caller already passes this way
+        extra = {"GIT_CONFIG_COUNT": str(n + 1), f"GIT_CONFIG_KEY_{n}": "core.autocrlf", f"GIT_CONFIG_VALUE_{n}": "false"}
+        self.saved = {k: os.environ.get(k) for k in extra}
+        os.environ.update(extra)
         _git_util.git_out(self.repo, "worktree", "add", "-q", "-b", self.branch, self.path, self.start)
         print(f"tidy: working in {self.path} on new branch {self.branch} (from {self.start[:10]}); uncommitted work in {self.repo} "
               f"is not part of this run and is not touched", flush=True)
         return self
 
-    def commits(self) -> int:
-        return int(_git_util.git_out(self.path, "rev-list", "--count", f"{self.start}..HEAD"))
-
     def __exit__(self, *exc):
         try:
-            dirty = sorted(_git_util.dirty_paths(self.path, tracked_only=True))
-        except _git_util.GitError:
-            dirty = ["(unreadable)"]
-        n = self.commits() if os.path.isdir(self.path) else 0
-        if dirty:
-            print(f"tidy: {self.path} holds results that are not committed ({' '.join(dirty[:8])}); it is kept", flush=True)
-        else:
-            _git_util.git(self.repo, "worktree", "remove", "--force", self.path)    # this run's entry only; never `worktree prune` (every folder that is missing now)
+            n = int(_git_util.git_out(self.repo, "rev-list", "--count", f"{self.start}..{self.branch}"))
+            dirty = []
             if os.path.isdir(self.path):
-                print(f"tidy: {self.path} could not be removed (a file is in use?); it is kept, remove it with `git worktree remove --force`", flush=True)
-                return False
-        if n:
-            print(f"tidy: result is branch {self.branch} ({n} commit(s) on {self.start[:10]}); take it over with "
-                  f"`git merge --ff-only {self.branch}` or `git cherry-pick {self.start[:10]}..{self.branch}` in your tree when you choose", flush=True)
-        elif not dirty:
-            _git_util.git(self.repo, "branch", "-D", self.branch)          # ours, with nothing on it
-            print("tidy: nothing to take over", flush=True)
+                dirty = [ln for ln in _git_util.git_out(self.path, "status", "--porcelain", "--untracked-files=no").splitlines() if ln]
+        except _git_util.GitError as e:
+            n, dirty = 1, [f"(git failed: {e})"]               # unknown: keep everything
+        try:
+            if dirty:
+                print(f"tidy: {self.path} holds results that are not committed ({' '.join(dirty[:8])}); it is kept", flush=True)
+            elif os.path.isdir(self.path):
+                _git_util.git(self.repo, "worktree", "remove", "--force", self.path)    # this run's entry only; never `worktree prune`
+                if os.path.isdir(self.path):
+                    print(f"tidy: {self.path} could not be removed (a file is in use?); delete the folder yourself", flush=True)
+            if n:
+                print(f"tidy: result is branch {self.branch} ({n} commit(s) on {self.start[:10]}); take it over with "
+                      f"`git merge --ff-only {self.branch}` or `git cherry-pick {self.start[:10]}..{self.branch}` in your tree when you choose", flush=True)
+            elif not dirty:
+                _git_util.git(self.repo, "branch", "-D", self.branch)          # ours, with nothing on it
+                print("tidy: nothing to take over", flush=True)
+        finally:
+            for k, v in self.saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
         return False
 
 
@@ -175,7 +185,7 @@ def prepare_tree(wt: str, tree: str, full: bool = True) -> None:
     else:
         cmd = [sys.executable, os.path.join(wt, "scripts", "configure_ninja.py"), "--build-dir", tree] + (["--build"] if full else [])
     print("tidy: preparing a build tree in the worktree: " + " ".join(cmd[1:]), flush=True)
-    r = subprocess.run(cmd, cwd=wt)
+    r = console_child.run_console(subprocess.run, cmd, cwd=wt)    # background-launch: allow cmake/ninja build of the worktree's own tree, never the game
     if not os.path.exists(os.path.join(wt, tree, "build.ninja")):
         raise SystemExit(f"tidy: the build tree {tree} could not be made in {wt} (exit {r.returncode})")
 

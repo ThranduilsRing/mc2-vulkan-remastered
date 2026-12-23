@@ -126,11 +126,12 @@ def test_a_name_in_a_comment_or_string_of_a_test_does_not_count():
 
 def test_a_run_works_in_its_own_worktree_and_leaves_the_persons_tree_alone(tmp_path, monkeypatch):
     import subprocess
+    import console_child
     import run_tidy_headers as rth, run_tidy_safe as rts
     person = tmp_path / "person"
     person.mkdir()
     (person / "a.h").write_bytes(b"committed\n")
-    git = lambda *a: subprocess.run(["git", "-C", str(person), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True)
+    git = lambda *a: console_child.run_console(subprocess.run, ["git", "-C", str(person), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True)
     git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base")
     (person / "a.h").write_bytes(b"user wip\n")
     monkeypatch.setenv("MC2_TIDY_SCRATCH", str(tmp_path / "scratch"))
