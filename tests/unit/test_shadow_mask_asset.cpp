@@ -286,10 +286,10 @@ TEST_CASE("shadow mask cache: twelve missions with two masks each stay warm on t
             }
 }
 
-TEST_CASE("cook cache: a big entry is touched on every hit, a small one at most hourly") {
+TEST_CASE("cook cache: a big entry of a budgeted kind is touched on every hit, a small one at most hourly") {
     namespace fs = std::filesystem;
     const std::string dir = tempDir("touch");
-    const mc2cache::CacheKind kind{"touch-", ".bin", 64, 0};
+    const mc2cache::CacheKind kind{"touch-", ".bin", 64, 0, 1ull << 40};
     const auto old = fs::file_time_type::clock::now() - std::chrono::minutes(30);
     const std::vector<uint8_t> big((1u << 20) + 1, 7), small(100, 7);
     REQUIRE(mc2cache::writeEntry(dir, kind, 1, big));
@@ -322,4 +322,20 @@ TEST_CASE("shadow mask cache: the budget holds twelve missions of two masks at t
     // 50 to 70 MB a mask was measured (the 10240-texel end is 70 MB): 24 masks must fit the byte limit, not only the file count.
     CHECK(24 * (bc4ChainBytes(10240, 14) + 48) <= kShadowMaskKind.budgetBytes);
     CHECK(24 <= kShadowMaskKind.maxFiles);
+}
+
+TEST_CASE("cook cache: once an entry does not fit the budget, every older one goes too") {
+    namespace fs = std::filesystem;
+    const std::string dir = tempDir("budget-skip");
+    const mc2cache::CacheKind kind{"big-", ".bin", 64, 0, 250};
+    const auto base = fs::file_time_type::clock::now() - std::chrono::hours(10);
+    const std::vector<uint8_t> small(100, 7), middle(200, 8);
+    REQUIRE(mc2cache::writeEntry(dir, kind, 1, small));   // oldest, would still fit beside the newest
+    REQUIRE(mc2cache::writeEntry(dir, kind, 2, middle));
+    fs::last_write_time(mc2cache::entryPath(dir, kind, 1), base + std::chrono::minutes(1));
+    fs::last_write_time(mc2cache::entryPath(dir, kind, 2), base + std::chrono::minutes(2));
+    REQUIRE(mc2cache::writeEntry(dir, kind, 3, small));   // 100 + 200 + 100 over 250
+    CHECK(mc2cache::readEntry(dir, kind, 3));
+    CHECK_FALSE(mc2cache::readEntry(dir, kind, 2));
+    CHECK_FALSE(mc2cache::readEntry(dir, kind, 1));
 }

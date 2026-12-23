@@ -63,9 +63,9 @@ std::optional<std::vector<uint8_t>> readEntry(std::string_view dir, const CacheK
         std::error_code touchEc;
         const auto now = std::filesystem::file_time_type::clock::now();
         const auto stamp = std::filesystem::last_write_time(path, touchEc);
-        // Big entries (a shadow mask is 50 MB or more) touch on every hit: two missions played in turn within the hour
+        // Big entries of a byte-budgeted kind (a shadow mask is 50 MB or more) touch on every hit: two missions played in turn within the hour
         // must not look equally old to the byte sweep.
-        if (touchEc || size > (1u << 20) || now - stamp > std::chrono::hours(1)) {
+        if (touchEc || (kind.budgetBytes != 0 && size > (1u << 20)) || now - stamp > std::chrono::hours(1)) {
             touchEc.clear();
             std::filesystem::last_write_time(path, now, touchEc);
         }
@@ -101,7 +101,7 @@ bool writeEntry(std::string_view dir, const CacheKind& kind, uint64_t key, std::
     {
         std::lock_guard lock(g_sweepMutex);
         if (const auto it = g_knownEntries.find(tracker); it != g_knownEntries.end()) {
-            auto& known = it->second;
+            auto& [name, known] = *it;
             known.files += 1;
             known.bytes += bytes.size();
             if (known.files <= kind.maxFiles && (kind.budgetBytes == 0 || known.bytes <= kind.budgetBytes)) return true;
@@ -130,13 +130,20 @@ bool writeEntry(std::string_view dir, const CacheKind& kind, uint64_t key, std::
     });
     size_t kept = 0;
     uint64_t keptBytes = 0;
+    bool full = false;   // once one entry does not fit, every older one goes too: an older small file never outlives a newer big one
     for (const auto& entry : entries) {
-        const bool fits = kept < kind.maxFiles && (kind.budgetBytes == 0 || keptBytes + entry.size <= kind.budgetBytes);
+        const bool fits = !full && kept < kind.maxFiles && (kind.budgetBytes == 0 || keptBytes + entry.size <= kind.budgetBytes);
         if (fits || entry.path == path) {
             ++kept;
             keptBytes += entry.size;
         } else {
-            fs::remove(entry.path, ec);
+            full = true;
+            std::error_code removeEc;
+            fs::remove(entry.path, removeEc);
+            if (removeEc) {   // still on disk (a peer holds it): it still counts, so the next write rescans
+                ++kept;
+                keptBytes += entry.size;
+            }
         }
     }
     {
