@@ -336,7 +336,7 @@ GeometrySignature signatureOf(const TriangleGeometry& g) {
     s.vertexFormat = static_cast<uint32_t>(g.proceduralBounds ? VK_FORMAT_UNDEFINED : g.vertexFormat);
     s.indexType = g.indices ? static_cast<uint32_t>(g.indexType) : static_cast<uint32_t>(VK_INDEX_TYPE_NONE_KHR);
     s.vertexStride = g.vertexStride;
-    s.geometryFlags = g.opaque ? static_cast<uint32_t>(VK_GEOMETRY_OPAQUE_BIT_KHR) : static_cast<uint32_t>(VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR);
+    s.geometryFlags = g.proceduralBounds ? 0u : g.opaque ? static_cast<uint32_t>(VK_GEOMETRY_OPAQUE_BIT_KHR) : static_cast<uint32_t>(VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR);   // AABB geometry carries no flags (trianglesOf)
     s.indexSource = g.indices;
     return s;
 }
