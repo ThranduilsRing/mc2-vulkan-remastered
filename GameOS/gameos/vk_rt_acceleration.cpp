@@ -62,7 +62,8 @@ VkAccelerationStructureGeometryKHR trianglesOf(const TriangleGeometry& g) {
         return geo;
     }
     geo.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-    geo.flags = g.opaque ? VK_GEOMETRY_OPAQUE_BIT_KHR : 0;
+    // Cutout shadow rays multiply one transmittance per any-hit candidate: a primitive may be reported only once.
+    geo.flags = g.opaque ? VK_GEOMETRY_OPAQUE_BIT_KHR : VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
     geo.geometry.triangles = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR};
     geo.geometry.triangles.vertexFormat = g.vertexFormat;
     geo.geometry.triangles.vertexData.deviceAddress = g.vertices;
@@ -335,7 +336,7 @@ GeometrySignature signatureOf(const TriangleGeometry& g) {
     s.vertexFormat = static_cast<uint32_t>(g.proceduralBounds ? VK_FORMAT_UNDEFINED : g.vertexFormat);
     s.indexType = g.indices ? static_cast<uint32_t>(g.indexType) : static_cast<uint32_t>(VK_INDEX_TYPE_NONE_KHR);
     s.vertexStride = g.vertexStride;
-    s.geometryFlags = g.opaque ? static_cast<uint32_t>(VK_GEOMETRY_OPAQUE_BIT_KHR) : 0u;
+    s.geometryFlags = g.opaque ? static_cast<uint32_t>(VK_GEOMETRY_OPAQUE_BIT_KHR) : static_cast<uint32_t>(VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR);
     s.indexSource = g.indices;
     return s;
 }
