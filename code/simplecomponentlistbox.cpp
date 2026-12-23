@@ -65,7 +65,14 @@ void ComponentListBox::setMech( LogisticsVariant* pMech )
 		setComponents( componentCount, components );
 		
 		// An installed sensor / ECM is already one of the components listed above.
-		const auto extra = mc2::loadout_list::electronicsExtraLines( pMech->hasSensor(), pMech->hasECM(),
+		bool sensorInstalled = false;
+		bool ecmInstalled = false;
+		for ( long i = 0; i < componentCount; i++ )
+		{
+			sensorInstalled |= components[i]->getType() == COMPONENT_FORM_SENSOR;
+			ecmInstalled |= components[i]->getType() == COMPONENT_FORM_ECM;
+		}
+		const auto extra = mc2::loadout_list::electronicsExtraLines( sensorInstalled, ecmInstalled,
 			pMech->getSensorID(), pMech->getECM() );
 		int sensor = extra.sensorId;
 		int ECM = extra.ecmId;
