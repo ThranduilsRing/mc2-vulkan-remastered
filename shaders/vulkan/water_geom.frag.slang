@@ -972,9 +972,15 @@ void main([[vk::location(0)]] float4 Color,
     // The atoll sea: where this pixel lies (lagoon, reef, open sea) and the swell that passes it.
     const bool atoll = wv == 5 && F.hazeHorizon.w > 0.0 && hasVisual && shorelineLook == 1;
     AtollPlace place; place.lagoon = 0.0; place.reef = 0.0; place.apron = 0.0; place.surf = 0.0; place.open = 0.0;
-    AtollSwell swell; swell.slope = float2(0.0); swell.crest = 0.0; swell.a.since = 1e3; swell.a.power = 0.0; swell.a.n = 0.0; swell.b = swell.a;
-    if (atoll) { float4 field = waterAtollField(WorldPos.xy); place = atPlace(WorldPos.xy, field.xyz, field.w); }
+    AtollSwell swell; swell.slope = float2(0.0); swell.crest = 0.0; swell.a.since = 1e3; swell.a.power = 0.0; swell.a.own = 0.0; swell.b = swell.a;
+    float enclosed = 0.0, rise = 0.0;
+    if (atoll) {
+        float4 field = waterAtollField(WorldPos.xy); place = atPlace(WorldPos.xy, field.xyz, field.w); enclosed = field.z;
+        // The waves rise and break where the bottom comes up: on the reef edge and over the outer shallows of an open coast.
+        rise = max(place.surf, smoothstep(3.0, 14.0, shoreDepth) * (1.0 - smoothstep(70.0, 150.0, shoreDepth)));
+    }
     // glsl-studies 12 swell. The river-flow term is gone (owner 12-18: MC2 has no flow data, it drew zig-zag line fields in channels).
+    float2  ripple = float2(0.0);
     float2  riverFlow = float2(0.0, -1.0);
     float riverAmt = 0.0;
     if (kLowWater == 0 && debugMode != 3 && F.debug.y < 0.5) {
@@ -983,15 +989,16 @@ void main([[vk::location(0)]] float4 Color,
         // Value 5 shades no swell at all: its long crests were the wide dark and light bands (owner reference 12-22 11:25). Ripples only.
         if (wv == 5) waveSlope = waterRippleSlope(WorldPos.xy, time, shoreDx, shoreDy);
         if (atoll) {
+            ripple = waveSlope;
             // The bays behind the reef get smaller waves, also where an island lies in front: what comes through the passes fans out (owner 12-22 14:18).
             place.open = max(place.open, place.lagoon * lerp(0.60, 0.72, place.open));
-            float reach = min(place.open, lerp(1.0, 0.72, place.lagoon)) * smoothstep(0.0, 14.0, shoreDepth);
+            float reach = min(place.open, lerp(1.0, 0.8, place.lagoon)) * smoothstep(0.0, 14.0, shoreDepth);
             if (reach > 0.0) {
-                swell = atSwell(WorldPos.xy, time, F.hazeHorizon.w, place.reef, footprint);
-                swell.slope *= reach; swell.crest *= reach; 
+                swell = atSwell(WorldPos.xy, time, min(F.hazeHorizon.w, 1.0), rise, footprint);
+                swell.slope *= reach; swell.crest *= reach;
                 float foams = smoothstep(0.0, 0.5, place.open); swell.a.power *= foams; swell.b.power *= foams;
             }
-            waveSlope = waveSlope * (lerp(1.0, 0.62, place.lagoon) + 0.9 * swell.crest) + swell.slope;   // the wind ripples stand steeper on a crest
+            waveSlope = waveSlope * (1.0 + 0.5 * swell.crest) + swell.slope;   // the wind ripples stand a little steeper on a crest
         }
         if (wv != 5)
         if (openAmt > 0.0) waveSlope += gsSwellSlope(WorldPos.xy, time, footprint, length(viewVec), wv >= 3, swellClock) * openAmt;
@@ -1019,11 +1026,8 @@ void main([[vk::location(0)]] float4 Color,
             waveSlope += toShore * (crest.slope * (1.0 - smoothstep(0.05, 0.25, uPx)));
         }
         if (atoll) {
-            // The swell breaks on the reef and on the shelf edge of an open coast.
-            float ledge = smoothstep(2.0, 8.0, shoreDepth) * (1.0 - smoothstep(60.0, 130.0, shoreDepth)) * smoothstep(0.25, 0.6, place.open);
-            // Far out only the largest ones spill a little at the top.
-            float2 reefFoam = atBreak(WorldPos.xy, time, swell, max(place.surf, 0.8 * ledge) *smoothstep(0.05, 0.4, place.open), 0.75 * F.hazeHorizon.w * lerp(1.0, 0.8, place.lagoon));
-            cover = max(cover * lerp(1.0, 0.55, place.lagoon), reefFoam.x); surfFresh = max(surfFresh * lerp(1.0, 0.55, place.lagoon), reefFoam.y);
+            float2 reefFoam = atBreak(WorldPos.xy, time, swell, 0.9 * rise * smoothstep(0.15, 0.6, place.open), 0.5);
+            cover = max(cover, 0.85 * reefFoam.x); surfFresh = max(surfFresh, 0.75 * reefFoam.y);
         }
         float4 rocks = waterRocks(WorldPos.xy, footprint, toShore, realCoast, time);
         waveSlope += rocks.xy;
@@ -1074,7 +1078,6 @@ void main([[vk::location(0)]] float4 Color,
         float3 lagoon = lerp(float3(0.055, 0.24, 0.23), SHALLOW_COLOR, smoothstep(0.0, 24.0, max(shoreDepth, 0.0)));
         waterCol = lerp(waterCol, lagoon, coastWeight * 0.65);
     }
-    float bedCover = 0.0;   // share of the pixel where the made-up lagoon floor hides the map's own bed
     // Coastal look: the absorption draw attenuates all receivers per channel; this draw adds only the light the
     // column scatters back, jade over the shelf turning navy offshore (owner refs E:/mc2-ref/refs/water).
     if (shorelineLook == 1 && wv == 5) {
@@ -1083,19 +1086,10 @@ void main([[vk::location(0)]] float4 Color,
                  * (1.0 - exp(-kClearWaterK * cd * (1.0 + 1.0 / max(vdir.z, 0.25))))
                  * (1.0 - 0.4 * coastNight);
         if (atoll) {
-            // The lagoon floor (made up, include/water_atoll.slang) is seen where the map's own bed lies deeper; the ripples bend the view of it.
-            float path = 1.0 + 1.0 / max(vdir.z, 0.25);
-            // An open coast keeps a narrow pale shelf of the same sand; its edge is uneven because the noise of the floor shifts it.
-            float shelf = cd < 61.0 && place.lagoon < 1.0 ? 1.0 - smoothstep(16.0, 46.0, cd * lerp(0.75, 1.35, gs_noise2(WorldPos.xy / 240.0 + 6.0))) : 0.0;
-            float4 bed = float4(0.0);
-            if (max(place.lagoon, shelf) > 0.0) bed = atFloor(atRefract(WorldPos.xy, vdir, waveSlope, footprint), place, footprint);
-            bed.w =lerp(110.0, bed.w, max(place.lagoon, shelf));       // up the outer slope the sea turns from deep blue to turquoise by its depth
-            bedCover = smoothstep(0.5, 5.0, cd) * smoothstep(0.0, 0.25, max(place.lagoon, 0.8 * shelf));
-            float ad = lerp(cd, min(cd, bed.w), bedCover);
-            waterCol = lerp(AT_SHELF, AT_DEEP, smoothstep(6.0, 85.0, ad)) * (1.0 - exp(-AT_K * ad * path));
-            waterCol += bed.rgb * exp(-AT_K * ad * path) * bedCover;
-            waterCol += float3(0.020, 0.100, 0.100) * min(swell.crest * swell.crest, 1.6);   // light through the thin top of a wave
-            waterCol *= 1.0 - 0.4 * coastNight;
+            float warm = saturate(F.hazeHorizon.w - 1.0), shallow = atShallow(WorldPos.xy, place, enclosed, waterSoftDepth(WorldPos.xy));
+            waterCol = lerp(kSeaDeep, lerp(AT_SHALLOW, AT_SHALLOW2, warm), shallow)
+                     * (1.0 - exp(-AT_K * cd * (1.0 + 1.0 / max(vdir.z, 0.25))));
+            waterCol *= (1.0 + 0.20 * min(swell.crest, 1.0)) * (1.0 - 0.4 * coastNight);   // a little light through the thin top of a wave
         }
     } else
     if (shorelineLook == 1)
@@ -1341,12 +1335,11 @@ void main([[vk::location(0)]] float4 Color,
         reflAmount=totalMix;
         //PORT-END:waterReflMix
     }
-    // A swell shows as one broad light and one broad dark flank: the side toward the sun is lighter, the side toward the eye lets one look down
-    // into the dark sea, the side away from it mirrors the bright sky low over the horizon.
+    // A wave of a metre shows as a thin line: its narrow face darker, the crest behind it a little lighter.
     if (atoll) {
-        float flank = 1.5 * dot(swell.slope, 3.4 * normalize(vdir.xy + float2(1e-4, 0.0)) - 1.6 * normalize(uEnv.sunDirLive.xy + float2(1e-4, 0.0)));
-        // Soft limits, so a flank stays rounded. Over the pale sand of the lagoon the same slope shows less on the light side.
-        col *= 1.0 + (flank > 0.0 ? flank / (1.0 + flank / lerp(0.85, 0.50, place.lagoon)) : flank / (1.0 - flank / 0.62));
+        float2 look = 1.4 * normalize(vdir.xy + float2(1e-4, 0.0)) - 0.7 * normalize(uEnv.sunDirLive.xy + float2(1e-4, 0.0));
+        float flank = dot(swell.slope, look) * saturate(0.55 + 1.6 * dot(ripple, look));   // the ripples break the line up
+        col *= 1.0 + flank / (1.0 + abs(flank) / 0.30);
     }
 
     // WATER-WAVES-GLINT: sun (moon at night, half strength) specular on the wave normal, after the reflection mix so
@@ -1397,7 +1390,6 @@ void main([[vk::location(0)]] float4 Color,
         float foamA = clamp(foamMix, 0.0, 1.0) * shore * (1.0 - 0.65 * coastNight);
         if (wv == 5) shore *= smoothstep(0.0, 1.6, tintThick);   // the thin edge has no skin of its own: it ends in the wet sand
         float wa = shore * reflAmount * (1.0 - foamA) + foamA;
-        if (atoll) wa = lerp(wa, 1.0, bedCover * shore);
         if (wv == 5) wa = max(wa, 0.55 * rockVeil * shore);   // a drowned stone is dark, not a glowing copy of the dry one
         // Foam covers the prelit seabed: match its mission lighting at night.
         // Leave the daytime arithmetic unchanged.
