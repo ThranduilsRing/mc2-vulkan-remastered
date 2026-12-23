@@ -44,8 +44,11 @@ FAILURE MODES IT REFUSES TO PAPER OVER
   install would land as 12.26 GB. Checked BEFORE anything is written, by st_dev,
   and fatal. This is the single most expensive way this tool could fail, and
   it is the one a per-file try/except would hide.
-* --to already exists and is non-empty. Refused; the caller picks a new name.
-  Merging into an existing install is how you end up unsure what you smoked.
+* --to already exists and is non-empty. Refused, but for a lane place's standing
+  install (pc-lane-NN, wt-pool-NN, each with -b): that one is put back to the
+  seed's state, and only what differs is written (scripts/standing_install.py).
+* --to is a NEW lane install under another name. Refused with an alarm (owner
+  12-23: a lane deploys the exe, it makes no install). --exception says why not.
 * Not enough free space for the COPIED bytes. Delegated to
   scripts/check-disk-space.py with the measured figure -- and, per DISK-GUARD-3
   (c5d934d5), a guard that is missing or unrunnable is FATAL, not a warning.
@@ -85,8 +88,9 @@ import threading
 import json
 from pathlib import Path
 import asset_parity  # noqa: E402
+import standing_install  # noqa: E402
 import seed_parity  # noqa: E402  (scripts/seed_parity.py: the data a lane install shares with v0.4)
-from smoke_lib.paths import LANE_SEED_ROOT, LEAN_SEED_ROOT, install_budget_refusal, seed_near  # noqa: E402
+from smoke_lib.paths import LANE_SEED_ROOT, LEAN_SEED_ROOT, install_budget_refusal, is_place_install, new_install_refusal, seed_near  # noqa: E402
 import console_child  # noqa: E402  (stdio-inheriting children keep their output; scripts/console_child.py)
 
 PREFIX = "[ISO_DEPLOY]"
@@ -944,6 +948,83 @@ def selftest() -> int:
 # CLI
 # ---------------------------------------------------------------------------
 
+def removed_by_deploy(src, seed):
+    """Lower-case relpaths of the seed's files that the deploy after this would delete again: loose files that the seed's own pinned pak holds with the same
+    bytes, and retired payload. By the deploy's own two rules, and the hashes of the seed's two tables. 12-23: 1,158 files, 1.23 GB, were copied into every
+    new lane install only for that. Empty on any doubt."""
+    import deploy_payload
+    import pak_pin
+    known = {r.casefold(): sha for r, sha in (seed_parity.read_snapshot(src) or {}).items()} | {r: row['sha256'] for r, row in seed.items()}
+    goes = {**pak_pin.superseded(src, lambda p: known.get(Path(p).relative_to(src).as_posix().casefold(), '')), **deploy_payload.RETIRED_SEED_PAYLOAD}
+    return {r.casefold() for r, sha in goes.items() if known.get(r.casefold()) == sha}
+
+
+def lane_plan(src, guard, seed, use_cache=True):
+    """-> (to_link, to_copy) of a lane install made from the verified seed: [(relpath, size)]."""
+    gone = removed_by_deploy(src, seed)
+    full_link, full_copy, _, _ = seed_plan(src, guard, seed, use_cache=use_cache)
+    to_link = [(r, n) for r, n in full_link if seed_member(r, guard, seed) and r.casefold() not in gone]
+    to_copy = [(r, n) for r, n in full_copy if seed_member(r, guard, seed) and r.casefold() not in gone]
+    # Static deployed bytes are detached by deploy_payload only when they
+    # differ. Runtime/user writes still require private inodes immediately.
+    static = [(r, n) for r, n in to_copy if r.casefold() in seed
+              and r.casefold() != 'mc2.exe'  # baseline exe swaps may copy in place, outside deploy_payload
+              and not root_binary_rel(r)  # a running game holds a hardlinked root DLL/exe: deploy's unlink then fails (WinError 5)
+              and not r.casefold().endswith(('.cfg', '.ini', '.bat', '.cookstamp'))
+              and not r.casefold().startswith(('cache/', 'data/textures/'))
+              and r != '.deployed_manifest.csv']
+    static += [(r, n) for r, n in to_copy if r.casefold() not in seed and shared_art_rel(r)]
+    static_names = {r for r, _ in static}
+    return to_link + static, [(r, n) for r, n in to_copy if r not in static_names]
+
+
+def refresh_standing(src, dst, guard, seed, to_link, to_copy, lane):
+    """Put the standing install `dst` back to the state of the seed. The folder lease is held: no deploy and no game meanwhile."""
+    from smoke_lib import deploy_lease
+    started = time.perf_counter()
+    try:
+        deploy_lease.acquire_lease(str(dst), f'refresh for {lane}')
+    except (deploy_lease.LeaseError, TimeoutError) as ex:
+        fail(f'{dst} is in use, not refreshed: {ex}', 6)
+    try:
+        # .deployed_manifest.csv is written below, for the files that are there then
+        copies = [(r, n) for r, n in to_copy if r != '.deployed_manifest.csv']
+        done = standing_install.refresh(src, dst, [r for r, _ in to_link], [r for r, _ in copies], content_stamp, file_sha, lane=lane,
+                                        workers=io_workers(), say=out)
+        rows = {rel: row for rel, row in standing_install.manifest_rows(dst).items() if rel in done['kept'] and rel.casefold() not in seed}
+        for rel in done['repaired'] & rows.keys():
+            rows[rel] = {**rows[rel], 'sha256': file_sha(dst / rel), 'bytes': (dst / rel).stat().st_size, 'mtime_ns': '', 'dest_mtime_ns': ''}
+        _write_whole(dst / '.deployed_manifest.csv', lambda f: write_manifest_rows(f, dst, seed, rows.values()))
+        if done['touched']:   # our links moved the change time of these seed files; nothing wrote their bytes
+            refresh_link_receipts(src, {r: {'stamp': content_stamp(src / r)} for r in done['touched']})
+        try:
+            stamps = {r: v['stamp'] for r, v in json.loads((src / SEED_RECEIPTS[0]).read_text(encoding='utf-8')).items()}
+        except (OSError, ValueError):
+            stamps = {}
+        shared = {r: {'stamp': stamps.get(r.casefold()) or content_stamp(dst / r), 'sha256': seed[r.casefold()]['sha256']}
+                  for r, _ in to_link if r.casefold() in seed}
+        _write_whole(dst / '.lane-seed.json', lambda f: f.write(json.dumps({'shared': shared})))
+        verdict, _, _ = guard.run_check(str(dst), payload_rels=[r for r, _ in copies] + ['.deployed_manifest.csv', '.lane-seed.json'])
+        if verdict != 'OK':
+            fail(f'isolation after the refresh: {verdict}', 5)
+        standing_install.finish(dst, lane, done['copies'])
+    except standing_install.Busy as ex:
+        fail(f'{ex}; not refreshed', 6)
+    finally:
+        deploy_lease.release_lease(str(dst))
+    out(f"STANDING INSTALL READY: {dst} for {lane or '?'}: {done['linked']} linked again, {done['copied']} copied ({done['copied_bytes'] / 1e6:.1f} MB), "
+        f"{done['removed']} removed ({done['left']} of them kept in _left), {done['kept_packs']} shared mod files kept, {done['hashed']} checked by hash; "
+        f'{time.perf_counter() - started:.1f}s')
+    return 0
+
+
+def _write_whole(path, write):
+    pending = path.with_name(f'{path.name}.{os.getpid()}.tmp')
+    with pending.open('w', encoding='utf-8', newline='') as f:
+        write(f)
+    os.replace(pending, path)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         description="Create a hardlink-isolated private lane install: share "
@@ -967,6 +1048,9 @@ def main(argv=None) -> int:
                     help="re-stamp the --from seed's verification receipts after an install delete")
     ap.add_argument('--copy-seed', action='store_true',
                     help='make --to a second lean seed: private, verified copies of what a lane install takes from --from (for installs on that drive)')
+    ap.add_argument('--for', dest='lane_name', default='', help="the branch that gets the standing install --to")
+    ap.add_argument('--exception', metavar='WHY',
+                    help='make a lane install outside the standing ones: a release check, a save test that needs an untouched folder, or an install a person names')
     ap.add_argument("--selftest", action="store_true",
                     help="prove the tool works; temp dirs only")
     args = ap.parse_args(argv)
@@ -1032,7 +1116,17 @@ def main(argv=None) -> int:
     # the caller reads, so the teaching one goes first.
     check_not_system_drive(dst, src)
 
-    if dst.exists() and any(dst.iterdir()):
+    standing = is_place_install(dst.name) and not args.snapshot
+    there = dst.exists() and any(dst.iterdir())
+    why = None if there else new_install_refusal(dst, (Path.cwd(), SCRIPTS.parent))
+    if why and args.exception:
+        out(f'EXCEPTION ({args.exception}): {dst} is made beside the standing installs; whoever asked for it deletes it')
+    elif why:
+        if not args.dry_run:
+            import slot_lock
+            slot_lock.alarm('new_install_refused', f'{dst.name} from {Path.cwd().as_posix()}: {why}')
+        fail(why, 7)
+    if there and not standing:
         fail(f"--to already exists and is not empty: {dst}\n"
              "  Refusing to merge into an existing install -- that is how a "
              "lane ends up unsure what it actually smoked. Pick a new name, "
@@ -1054,30 +1148,13 @@ def main(argv=None) -> int:
         seed_parity.require_seed(src)   # before any build work: the seed against its own parity snapshot, not live v0.4
     seed = None if args.snapshot else verified_seed(src, use_cache=not args.dry_run)
     out(f'timing manifest verification: {time.perf_counter() - started:.3f}s')
-    full_link, full_copy, full_lb, full_cb = (plan(src, guard) if seed is None else
-                                           seed_plan(src, guard, seed, use_cache=not args.dry_run))
-    to_link = [(r, n) for r, n in full_link if seed is None or seed_member(r, guard, seed)]
-    to_copy = [(r, n) for r, n in full_copy if seed is None or seed_member(r, guard, seed)]
-    if seed is not None:
-        # Static deployed bytes are detached by deploy_payload only when they
-        # differ. Runtime/user writes still require private inodes immediately.
-        static = [(r, n) for r, n in to_copy if r.casefold() in seed
-                  and r.casefold() != 'mc2.exe'  # baseline exe swaps may copy in place, outside deploy_payload
-                  and not root_binary_rel(r)  # a running game holds a hardlinked root DLL/exe: deploy's unlink then fails (WinError 5)
-                  and not r.casefold().endswith(('.cfg', '.ini', '.bat', '.cookstamp'))
-                  and not r.casefold().startswith(('cache/', 'data/textures/'))
-                  and r != '.deployed_manifest.csv']
-        static += [(r, n) for r, n in to_copy if r.casefold() not in seed and shared_art_rel(r)]
-        to_link.extend(static)
-        static_names = {r for r, _ in static}
-        to_copy = [(r, n) for r, n in to_copy if r not in static_names]
+    to_link, to_copy = plan(src, guard)[:2] if seed is None else lane_plan(src, guard, seed, use_cache=not args.dry_run)
     if args.share_payload:
         to_link += [(r, n) for r, n in to_copy if clone_shared_rel(r)]
         to_copy = [(r, n) for r, n in to_copy if not clone_shared_rel(r) and not asset_parity.LEGACY_TXM.fullmatch(r.casefold())]
     link_bytes = sum(n for _, n in to_link)
     copy_bytes = sum(n for _, n in to_copy)
-    out(f'{"warm snapshot" if args.snapshot else "lean verified seed"}: {gb(full_lb + full_cb)} -> {gb(link_bytes + copy_bytes)}; '
-        f'private copies {gb(full_cb)} -> {gb(copy_bytes)}')
+    out(f'{"warm snapshot" if args.snapshot else "lean verified seed"}: {gb(link_bytes + copy_bytes)}; private copies {gb(copy_bytes)}')
     out(f"  link (read-only data) : {len(to_link):6d} files, "
         f"{gb(link_bytes)}  [costs nothing]")
     out(f"  copy (written artifacts): {len(to_copy):6d} files, "
@@ -1089,6 +1166,9 @@ def main(argv=None) -> int:
     if args.dry_run:
         out("dry run -- nothing written.")
         return 0
+
+    if there:
+        return refresh_standing(src, dst, guard, seed, to_link, to_copy, args.lane_name)
 
     if os.environ.get("MC2_ISO_SKIP_DISK_GUARD") == "1":
         out("WARNING: MC2_ISO_SKIP_DISK_GUARD=1 -- free-space preflight "
@@ -1113,6 +1193,8 @@ def main(argv=None) -> int:
         (dst / '.lane-seed.json').write_text(json.dumps({'shared': shared}), encoding='utf-8')
         others = {r: {'stamp': content_stamp(dst / r)} for r, _ in to_link if r not in shared}   # stock data has no manifest row, but the seed check has its hash
         refresh_link_receipts(src, shared | others)
+        if standing:
+            standing_install.finish(dst, args.lane_name, {r: content_stamp(dst / r) for r, _ in to_copy if r != '.deployed_manifest.csv'})
     out(f'timing manifest + lane receipt write: {time.perf_counter() - writing:.3f}s')
     checking = time.perf_counter()
     out(f"built: {linked} linked, {copied} copied")
@@ -1133,13 +1215,17 @@ def main(argv=None) -> int:
 
 def write_seed_manifest(dst, seed):
     with (dst / '.deployed_manifest.csv').open('w', encoding='utf-8', newline='') as f:
-        writer = csv.writer(f)
-        writer.writerow(['manifest_version', 'v1'])
-        fields = ['relpath', 'sha256', 'bytes', 'src_commit', 'timestamp', 'mtime_ns']
-        writer.writerow(fields)
-        for row in seed.values():
-            if (dst / row['relpath']).is_file() and not row['relpath'].lower().endswith('.pdb'):
-                writer.writerow([row.get(k, '') for k in fields])
+        write_manifest_rows(f, dst, seed)
+
+
+def write_manifest_rows(f, dst, seed, more=()):
+    writer = csv.writer(f)
+    writer.writerow(['manifest_version', 'v1'])
+    fields = ['relpath', 'sha256', 'bytes', 'src_commit', 'timestamp', 'mtime_ns'] + (['dest_mtime_ns'] if more else [])
+    writer.writerow(fields)
+    for row in [*({**row, 'dest_mtime_ns': ''} for row in seed.values()), *more]:   # that time is of the file in v0.4
+        if (dst / row['relpath']).is_file() and not row['relpath'].lower().endswith('.pdb'):
+            writer.writerow([row.get(k, '') for k in fields])
 
 
 if __name__ == "__main__":

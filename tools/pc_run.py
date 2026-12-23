@@ -70,7 +70,7 @@ import seed_restamp  # noqa: E402
 import deploy_coherence_gate  # noqa: E402
 import pc_profile  # noqa: E402
 from smoke_lib import bounded_wait, host_lease, install_seal  # noqa: E402
-from smoke_lib.paths import LANE_INSTALL_ROOT, LANE_INSTALL_ROOTS, SCRATCH_ROOT  # noqa: E402
+from smoke_lib.paths import LANE_INSTALL_ROOT, LANE_INSTALL_ROOTS, SCRATCH_ROOT, is_place_install, place_of_tree  # noqa: E402
 
 OPS = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok PC-only runner; MC2_OPS_DIR overrides
 INSTALL_ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "D:/mc2-installs")  # drive-path: ok PC-only runner; MC2_INSTALL_ROOT overrides
@@ -78,9 +78,14 @@ DEFAULT_INSTALL_ROOT = INSTALL_ROOT
 SEED = INSTALL_ROOT / "_lean-seed"   # for an install on another drive make-isolated-deploy takes the seed that is there
 
 
-def lane_install(leaf: str) -> Path:
-    """The install of a lane: where a branch's install already stands (a lane keeps its own when the root moves), else under lane_install_root()."""
+def lane_install(leaf: str, tree=None) -> Path:
+    """The install of a lane: the standing one of its place (`tree`: a slot or a pool tree), but where a branch's own install from before 12-23 stands
+    it keeps that one. In any other tree a folder named after the branch under lane_install_root()."""
+    place = place_of_tree(tree) if tree else ""
     new = lane_install_root() / leaf
+    if place:
+        standing = lane_install_root() / place
+        return next((p for p in (new, *(Path(r) / leaf for r in LANE_INSTALL_ROOTS)) if leaf != place and (p / ".deployed_manifest.csv").is_file()), standing)
     old = [] if leaf.startswith("wt-pool-") or new.exists() else [Path(r) / leaf for r in LANE_INSTALL_ROOTS]
     return next((p for p in old if (p / ".deployed_manifest.csv").is_file()), new)
 
@@ -664,6 +669,11 @@ def git(repo: Path, *a: str) -> str:
     return console_child.run_console(subprocess.run, ["git", "-C", str(repo), *a], capture_output=True, text=True, check=True).stdout.strip()
 
 
+def branch_name(repo: Path) -> str:
+    name = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+    return "" if name == "HEAD" else name
+
+
 def tree_dirty(repo: Path) -> str:
     """Porcelain status of the tree for run.json provenance. Non-ignored untracked files count: an untracked failing test is part of what ran."""
     return git(repo, "status", "--porcelain", "--untracked-files=normal")
@@ -987,7 +997,8 @@ def name_stray_stock(repo: Path, install: Path, say, seed: Path | None = None) -
         more = f" and {len(odd) - 20} more" if len(odd) > 20 else ""
         say(f"[pc_run] NOTE install data is not what the determinism and saveload baselines were recorded on: {why}. Those rows will fail on it, unless this "
             f"branch changes that data and its baselines. Files unlike {seed}: {', '.join(odd[:20]) + more or 'none by size'}. If they are no work of this branch, "
-            f"use a fresh install: the same rows with --install {install}-fresh")
+            + (f"put the install back to the seed: py -3 scripts/make-isolated-deploy.py --from {seed} --to {install} --for {branch_name(repo) or 'detached'}, then the same rows"
+               if is_place_install(install.name) else f"use a fresh install: the same rows with --install {install}-fresh"))
     except (OSError, ValueError, KeyError, StopIteration) as ex:
         say(f"[pc_run] install data not checked: {ex}")
 
@@ -1063,6 +1074,8 @@ def _prep_ab(step: Step, ctx: Ctx, log) -> int:
     before_sha = git(ctx.repo, "rev-parse", "--verify", ref + "^{commit}")
     wt = Path(AB_TREE)
     ainst = ctx.install.parent / f"{ctx.install.name}-abbefore"
+    if is_place_install(ctx.install.name):   # the place's second install stays; the next baseline writes only what differs
+        ainst = ctx.install.parent / f"{ctx.install.name.removesuffix('-b')}-b"
     log.write(f"[pc_run] ab before={before_sha[:8]} tree={wt} install={ainst}\n".encode())
     wait_s = 600 if ctx.lock_wait is None else ctx.lock_wait
     with ab_turn(ainst, wait_s):   # from the deploy to the cleanup: two runs of one lane have the same before install
@@ -1095,6 +1108,12 @@ def _ab_before(ctx: Ctx, log, wt: Path, ainst: Path, before_sha: str) -> int:
         rc = (run_cmd(["git", "-C", str(wt), "clean", "-ffdx", "-e", "/build64-ninja/"], ctx, log, 600)   # first: a file it removes could be in the checkout's way
               or run_cmd(["git", "-C", str(wt), "checkout", "-q", "--detach", before_sha], ctx, log, 600))
     if rc:
+        return RC_INFRA
+    import standing_install  # noqa: PLC0415
+    try:   # the before tree is detached and may be older than this rule, so its own deploy would not clean up after the last lane
+        standing_install.hand_over(ainst, branch_name(ctx.repo), say=lambda m: log.write(f"[pc_run] {m}\n".encode()))
+    except SystemExit as ex:
+        log.write(f"[pc_run] ab: {ex}\n".encode())
         return RC_INFRA
     sub = Ctx(wt, ainst, ctx.out, ctx.jobs, lock_wait=ctx.lock_wait)
     pre, extra = bootstrap_cmds(ainst)
@@ -1146,7 +1165,7 @@ def _run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int 
     leaf = branch.split("/")[-1] if branch not in ("", "HEAD") else (re.sub(r"[^A-Za-z0-9._-]", "_", repo.name).strip("._") or f"detached-{sha[:8]}")
     nonce = uuid.uuid4().hex
     out = PROOFS / re.sub(r"[^A-Za-z0-9._-]", "_", repo.name) / sha[:8] / nonce
-    ctx = Ctx(repo, Path(install) if install else lane_install(leaf), out, jobs or int(os.environ.get("MC2_BUILD_JOBS") or merge_jobs() or pc_profile.jobs()), sha, nonce)
+    ctx = Ctx(repo, Path(install) if install else lane_install(leaf, repo), out, jobs or int(os.environ.get("MC2_BUILD_JOBS") or merge_jobs() or pc_profile.jobs()), sha, nonce)
     steps = [plan(r, ctx) for r in rows]
     print(f"[pc_run] repo={repo.name} branch={branch} sha={sha[:12]} install={ctx.install} jobs={ctx.jobs} reports={out}", flush=True)
     if dry_run:

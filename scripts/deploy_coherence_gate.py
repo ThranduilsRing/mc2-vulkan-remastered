@@ -137,6 +137,10 @@ def enforce(install, label: str, exe_name: str | None = None, out=None, repo_roo
         print(f"{PREFIX} HARD STOP: {label} refused, a deploy to {install} started and never finished ({MARKER_NAME}: {marked[:160]}).\n"
               f"  fix: {fix_command(install, exe_name)}   (the next deploy re-verifies the whole install and clears the marker)", file=out, flush=True)
         raise SystemExit(EXIT_INCOHERENT)
+    if (Path(install) / ".refresh_in_progress").exists():   # scripts/standing_install.py: files of two lanes, until it is run again
+        print(f"{PREFIX} HARD STOP: {label} refused, {install} is half put back to the seed (.refresh_in_progress).\n  fix: {fix_command(install, exe_name)}",
+              file=out, flush=True)
+        raise SystemExit(EXIT_INCOHERENT)
     try:
         found = problems(install, exe_name, repo_root)
     except SystemExit:
