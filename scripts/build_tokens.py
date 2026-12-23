@@ -135,13 +135,13 @@ class Tokens:
 
     def settle(self) -> str:
         """For a build in borrowed places: "own" when the lane share had room and the build moved there, "merge" while a merge build is queued or
-        at work (the build must not start steps), else "lent". A queued owner build comes first: the freed places are its own."""
+        at work (the build must not start steps), else "lent". A queued owner or merge build comes first: the freed places are its own."""
         if not self.borrowed:
             return "own"
         with _queue_lock(self.directory):
             live = _live_tickets(self.directory)
-            owner_waits = any(rec.get("owner") and rec["state"] == "waiter" for _, rec in live)
-            if not owner_waits and self.total - merge_reserve(self.total) - _lane_held(live) >= self.borrowed:
+            ahead = any(_class_rank(rec) < _class_rank(self.record) for _, rec in _ordered_waiters(live))
+            if not ahead and self.total - merge_reserve(self.total) - _lane_held(live) >= self.borrowed:
                 held = _take(self.directory, self.total, self.borrowed)
                 if len(held) == self.borrowed:
                     self.handles, self.borrowed = held, 0
@@ -214,11 +214,16 @@ def _write_ticket(ticket, record):
     ticket.flush()
 
 
+def _class_rank(rec):
+    """Smaller goes first: owner, merge, lane, warm."""
+    return (not rec.get("owner", False), not rec.get("merge", False), bool(rec.get("warm", False)))
+
+
 def _ordered_waiters(live):
     """Owners first, then merge windows (MC2_BOX_MERGE=1: a merge's build/deploy queued 87 s behind lanes, 12-17), then lanes, then warm
     builds; FIFO (ticket number) inside each class."""
     return sorted(((path, rec) for path, rec in live if rec["state"] == "waiter"),
-                  key=lambda item: (not item[1].get("owner", False), not item[1].get("merge", False), bool(item[1].get("warm", False)), item[0]))
+                  key=lambda item: (*_class_rank(item[1]), item[0]))
 
 
 def _norm(path) -> str:
