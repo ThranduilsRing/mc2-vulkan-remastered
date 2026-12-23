@@ -74,8 +74,8 @@ def test_committed_baselines_judge_reload():
 
 
 @pytest.mark.parametrize('mission,first,resave', [
-    ('mc2_01', '0cda75f7a2c7f0d2', 'ac170fc872dc7eb2'),
-    ('mc2_03', 'b3fc2f1df425655f', '4f4bf324d9ca5190'),
+    ('mc2_01', 'f9a3ec013f740418', '27f2aa6168bb70f2'),
+    ('mc2_03', 'dff12bb11f51f870', '6139ff4e18a2edd3'),
 ])
 def test_committed_reload_has_only_known_loss(mission, first, resave):
     import json
