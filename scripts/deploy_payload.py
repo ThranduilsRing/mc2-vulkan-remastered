@@ -1321,11 +1321,9 @@ def compat_core_payload(src_root, target):
     key, held = compat_key(tool, (mc2x, mco), stock, target) if standing else "", Path(target) / ".compat-key"
     has = held.read_text(encoding="ascii").strip() if standing and held.is_file() else ""   # the store folder the packs came from: <key> or <key>-N
     if standing and re.sub(r"-\d+$", "", has) != key:   # a standing install outlives the build of the packs it got
-        for m in ("compat-core", "mc2x-compat", "mco-compat"):
-            shutil.rmtree(Path(target) / "mods" / m, ignore_errors=True)
-            if (Path(target) / "mods" / m).exists():   # half a pack would pass for a whole one below
-                fail(f"mods/{m} of the build before this one cannot be removed from {target}: a file in it is in use; deploy again when no game runs", 2)
-        held.unlink(missing_ok=True)
+        import standing_install
+        if moved := standing_install.drop_packs(target):
+            log(f"[DEPLOY] the mod packs are of another build and are linked again; {moved} changed file(s) in them moved to {Path(target).parent / '_left' / Path(target).name}")
     if all((Path(target) / "mods" / m).exists() for m in ("compat-core", "mc2x-compat", "mco-compat")):
         log("[DEPLOY] compat-core skipped: all three pack folders already in the target, left untouched")
         return []
