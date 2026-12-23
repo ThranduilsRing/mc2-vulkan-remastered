@@ -11,6 +11,7 @@ refuses a hand-written one. 12-21: it moved to A:/mc2-tmp because Windows Defend
 D:/mc2-tmp (owner 13:21 "Just move the folders"): drive A: was 98 % busy at the median (every slot, build and game), D: 0.1 %."""
 import os
 import re
+from pathlib import Path
 
 WRITE_DRIVE = (os.environ.get("MC2_WRITE_DRIVE") or "D:").rstrip("/\\")  # drive-path: ok PC FAST root (12-21: the F: SSD's volume came back as D:)
 BULK_ROOT = (os.environ.get("MC2_BULK_ROOT") or "E:/mc2-live").rstrip("/\\")  # drive-path: ok PC BULK root on the archive HDD (12-16 layout)
@@ -150,15 +151,23 @@ def place_install(tree, second: bool = False) -> str:
     return f"{LANE_INSTALL_ROOT}/{place}{'-b' if second else ''}" if place else ""
 
 
-def tree_install_name(tree) -> str:
-    """The one install name of a work tree that is no lane place: the name of its folder."""
-    return re.sub(r"[^A-Za-z0-9._-]", "_", str(tree).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]).strip("._")
+def tree_install_names(tree) -> set:
+    """The install names (pc_run) of a work tree that is no lane place: its folder's when it is detached, and its branch's."""
+    head = Path(tree) / ".git"
+    try:
+        if head.is_file():
+            head = Path(tree) / head.read_text(encoding="utf-8").removeprefix("gitdir:").strip()
+        branch = (head / "HEAD").read_text(encoding="utf-8").strip()
+    except OSError:
+        branch = ""
+    folder = re.sub(r"[^A-Za-z0-9._-]", "_", str(tree).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]).strip("._")
+    return {n.lower() for n in (folder, branch.rsplit("/", 1)[-1] if branch.startswith("ref: refs/heads/") else "") if n}
 
 
 def new_install_refusal(install, trees=(), roots=None):
     """Why no NEW install may be made at `install`, else None. Only folders of lane installs are judged, and there only two names per place are lane
     installs. `trees`: the work trees the caller stands in; one that is a lane place may use its own two names only, any other (maintools, a clone) the
-    names of the places and its own folder's name. Protected names (seeds, the merge's installs, mod_smoke) pass, so does pc_run's `-abbefore` (deleted
+    names of the places, its own folder's name and its branch's. Protected names (seeds, the merge's installs, mod_smoke) pass, so does pc_run's `-abbefore` (deleted
     at the end of its row), and so does every folder elsewhere: the owner's, a release check's, one that a person names."""
     path = os.path.abspath(str(install)).replace("\\", "/").rstrip("/")
     parent, name = path.rsplit("/", 1)
@@ -168,7 +177,7 @@ def new_install_refusal(install, trees=(), roots=None):
     own = next((p for p in map(place_of_tree, trees) if p), "")
     if is_place_install(name) and (not own or name.lower() in (own, own + "-b")):
         return None
-    if not own and name.lower() in {tree_install_name(t).lower() for t in trees}:
+    if not own and any(name.lower() in tree_install_names(t) for t in trees):
         return None
     use = f"{parent}/{own}" if own else f"{parent}/<place> (pc-lane-NN for slot NN, wt-pool-NN for a pool tree)"
     return (f"no new install {name}: a lane has the standing install of its place, {use}, and one second one, the same name with -b (a baseline with other "

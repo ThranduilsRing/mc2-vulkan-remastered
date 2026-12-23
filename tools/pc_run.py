@@ -70,7 +70,7 @@ import seed_restamp  # noqa: E402
 import deploy_coherence_gate  # noqa: E402
 import pc_profile  # noqa: E402
 from smoke_lib import bounded_wait, host_lease, install_seal  # noqa: E402
-from smoke_lib.paths import LANE_INSTALL_ROOT, LANE_INSTALL_ROOTS, SCRATCH_ROOT, is_place_install, place_of_tree, tree_install_name  # noqa: E402
+from smoke_lib.paths import LANE_INSTALL_ROOT, LANE_INSTALL_ROOTS, SCRATCH_ROOT, is_place_install, place_of_tree  # noqa: E402
 
 OPS = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok PC-only runner; MC2_OPS_DIR overrides
 INSTALL_ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "D:/mc2-installs")  # drive-path: ok PC-only runner; MC2_INSTALL_ROOT overrides
@@ -80,12 +80,9 @@ SEED = INSTALL_ROOT / "_lean-seed"   # for an install on another drive make-isol
 
 def lane_install(leaf: str, tree=None) -> Path:
     """The install of a lane: the standing one of its place (`tree`: a slot or a pool tree), but where a branch's own install from before 12-23 stands
-    it keeps that one. Any other tree has one named after its folder, for every branch (new_install_refusal allows no other new name)."""
+    it keeps that one. In any other tree a folder named after the branch under lane_install_root()."""
     place = place_of_tree(tree) if tree else ""
     new = lane_install_root() / leaf
-    if tree and not place and tree_install_name(tree) and not any((p / leaf / ".deployed_manifest.csv").is_file() for p in (lane_install_root(), *map(Path, LANE_INSTALL_ROOTS))):
-        leaf = tree_install_name(tree)
-        new = lane_install_root() / leaf
     if place:
         standing = lane_install_root() / place
         return next((p for p in (new, *(Path(r) / leaf for r in LANE_INSTALL_ROOTS)) if leaf != place and (p / ".deployed_manifest.csv").is_file()), standing)

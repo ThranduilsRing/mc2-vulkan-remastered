@@ -24,6 +24,14 @@ from test_lane_seed_d_1222 import homes, iso  # noqa: E402,F401  (fixtures: two 
 nt_only = pytest.mark.skipif(os.name != "nt", reason="hardlinks and ChangeTime as on the lanes' drives")
 
 
+@pytest.fixture(autouse=True)
+def registry(monkeypatch, tmp_path):
+    """No test sees the real claims. registry({worktree: name}) writes them."""
+    store = tmp_path / "registry.json"
+    monkeypatch.setenv("MC2_LANE_REGISTRY_PATH", str(store))
+    return lambda claims: store.write_text(json.dumps({"lanes": {n: {"name": n, "worktree": w} for w, n in claims.items()}}), encoding="utf-8")
+
+
 @pytest.fixture
 def place(iso, homes, monkeypatch, tmp_path):  # noqa: F811
     """A standing install that lane-1 got, new, and the seed beside it."""
@@ -179,7 +187,7 @@ def judged(monkeypatch, tmp_path):
     return lambda name, *trees: paths.new_install_refusal(tmp_path / "mc2-seed" / name, trees, roots), alarms
 
 
-def test_only_the_two_names_of_a_place_are_new_lane_installs(judged):
+def test_only_the_two_names_of_a_place_are_new_lane_installs(judged, tmp_path):
     refusal, _ = judged
     slot, pool = "A:/Games/mc2-slot06", "D:/mc2-tmp/wt-pool-22"
     for name, tree_ in (("pc-lane-06", slot), ("pc-lane-06-b", slot), ("wt-pool-22", pool), ("wt-pool-22-b", pool), ("pc-lane-03", "A:/Games/mc2-maintools")):
@@ -188,7 +196,9 @@ def test_only_the_two_names_of_a_place_are_new_lane_installs(judged):
         assert "keep-exe" in refusal(name, slot) and "/pc-lane-06," in refusal(name, slot), name
     for name in ("_lean-seed", "merge-standing-sim", "owner-test-x", "mod_smoke-stage", "x-abbefore"):     # seeds, the merge's, the owner's, pc_run's
         assert refusal(name, slot) is None, name
-    assert refusal("mc2-maintools", "A:/Games/mc2-maintools") is None and refusal("my-item", "A:/Games/mc2-maintools")   # another tree: one, its folder's name
+    assert refusal("mc2-maintools", "A:/Games/mc2-maintools") is None and refusal("my-item", "A:/Games/mc2-maintools")   # another tree: its folder's name
+    clone = tree(tmp_path / "clone", {".git/HEAD": b"ref: refs/heads/claude/my-item\n"})                                # and its branch's, as pc_run picks it
+    assert refusal("my-item", clone) is None and refusal("other-item", clone)
 
 
 def test_an_ab_row_puts_the_before_build_into_the_second_install_of_the_place(tmp_path, monkeypatch):
@@ -241,7 +251,7 @@ def test_a_deploy_of_another_branch_refreshes_first_and_the_same_branch_does_not
     def run(argv, **_):
         calls.append(argv[-1])
         return subprocess.CompletedProcess(argv, codes.pop(0) if codes else 0)
-    assert not si.hand_over(install, "claude/one", run=run) and not si.hand_over(install, "", run=run) and calls == []
+    assert not si.hand_over(install, "claude/one", run=run) and calls == []
     assert si.hand_over(install, "claude/two", run=run, pause=waits.append)                   # the seed was being renewed the first time
     assert calls == ["claude/two"] * 2 and waits == [si.SEED_BUSY_S]
     (install / si.MARKER).write_text("{}")
@@ -253,18 +263,52 @@ def test_a_deploy_of_another_branch_refreshes_first_and_the_same_branch_does_not
         si.hand_over(install, "claude/three", run=run)
 
 
-def test_an_install_made_without_a_name_is_the_first_lanes_that_deploys(tmp_path):
+def test_a_new_install_is_the_lanes_that_made_it(tmp_path):
     """Else the lane's second deploy took it for another lane's, and deleted the kept exe and moved the saves away."""
-    install = tree(tmp_path / "pc-lane-06", {".deployed_manifest.csv": b"m", "mc2_base.exe": b"kept"})
-    si.finish(install, "", {"system.cfg": [1]})
-    asked = []
+    install, asked = tree(tmp_path / "pc-lane-06", {".deployed_manifest.csv": b"m"}), []
     run = lambda argv, **_: asked.append(argv[-1]) or subprocess.CompletedProcess(argv, 0)  # noqa: E731
-    assert not si.hand_over(install, "claude/one", run=run) and not si.hand_over(install, "claude/one", run=run) and asked == []
-    assert si.read_state(install)["for"] == "claude/one" and si.read_state(install)["copies"] == {"system.cfg": [1]}
-    assert si.hand_over(install, "claude/two", run=run) and asked == ["claude/two"]
-    copied = tree(tmp_path / "pc-lane-07", {".deployed_manifest.csv": b"m"})                    # a copy bootstrap writes no state at all
-    si.claim(copied, "claude/one")
-    assert not si.hand_over(copied, "claude/one", run=run) and si.hand_over(copied, "claude/one", run=run, force=True)
+    si.finish(install, "", {"system.cfg": [1]})
+    si.claim(install, "claude/one")
+    assert si.read_state(install)["copies"] == {"system.cfg": [1]} and not si.hand_over(install, "claude/one", run=run) and asked == []
+    assert si.hand_over(install, "", run=run) and asked == ["detached"]                         # a detached tree is another user
+    si.claim(install, "")
+    assert not si.hand_over(install, "", run=run) and si.hand_over(install, "claude/one", run=run)      # and so is the lane after it
+    assert si.hand_over(install, "", run=run, force=True)
+
+
+def test_the_claim_of_the_place_says_whose_the_install_is(tmp_path, registry):
+    """Two detached studies one after the other are two users; one lane that checks out a commit, or deploys from another tree, is one."""
+    install, asked = tree(tmp_path / "wt-pool-22-b", {".deployed_manifest.csv": b"m"}), []
+    run = lambda argv, **_: asked.append(argv[-1]) or subprocess.CompletedProcess(argv, 0)  # noqa: E731
+    registry({"D:/mc2-tmp/wt-pool-22": "study-one", "D:/mc2-tmp/wt-pool-23": "other"})
+    si.claim(install, "")
+    assert not si.hand_over(install, "", run=run) and not si.hand_over(install, "claude/any-branch", run=run)
+    registry({"D:/mc2-tmp/wt-pool-22": "study-two"})
+    assert si.hand_over(install, "", run=run) and asked == ["study-two"]
+    (tmp_path / "registry.json").write_text("{", encoding="utf-8")
+    assert not si.hand_over(install, "claude/x", run=run) and asked == ["study-two"]            # unreadable: nothing of a running lane goes
+
+
+@nt_only
+def test_make_isolated_names_the_owner_itself(iso, homes, monkeypatch, tmp_path, registry):  # noqa: F811
+    a, d = homes
+    monkeypatch.setattr(deploy_lease, "LEASE_REGISTRY_PATH", tmp_path / "leases.json")
+    iso.main(["--copy-seed", "--from", str(a), "--to", str(d)])
+    registry({"A:/Games/mc2-slot06": "claude/claimed"})
+    for name, who in (("pc-lane-06", "claude/claimed"), ("pc-lane-07", dp.branch_of(Path.cwd()) or "detached")):
+        assert iso.main(["--from", str(d), "--to", str(d.parent / name)]) == 0
+        assert si.read_state(d.parent / name)["for"] == who
+
+
+def test_an_old_pack_that_cannot_be_removed_stops_the_deploy(tmp_path, monkeypatch):
+    install = tree(tmp_path / "mc2-seed/pc-lane-06", {"mods/compat-core/a": b"old", "art.fst": b"", "data/objects/object2.pak": b"", ".compat-key": b"old"})
+    source = tree(tmp_path / "packs", {f"{m}/{f}": b"{}" for m in ("mc2x-compat", "mco-compat") for f in ("mod.json", "data/x")})
+    monkeypatch.setenv("MC2_COMPAT_PACKS_DIR", str(source))
+    monkeypatch.setattr(dp, "compat_store_root", lambda target: tmp_path / "store")
+    monkeypatch.setattr(dp, "compat_key", lambda *a: "new")
+    monkeypatch.setattr(dp.shutil, "rmtree", lambda *a, **k: None)
+    with pytest.raises(SystemExit):
+        dp.compat_core_payload(ROOT, str(install))
 
 
 def test_the_before_build_of_an_ab_row_never_finds_what_the_lane_left_there(tmp_path, monkeypatch):
@@ -299,6 +343,6 @@ def test_rows_run_in_the_install_of_the_place(tmp_path, monkeypatch):
     monkeypatch.setattr(pc_run, "LANE_INSTALL_ROOTS", (str(tmp_path),))
     assert pc_run.lane_install("my-item", "A:/Games/mc2-slot03") == tmp_path / "pc-lane-03"
     assert pc_run.lane_install("my-item", "D:/mc2-tmp/wt-pool-22") == tmp_path / "wt-pool-22"
-    assert pc_run.lane_install("my-item", "A:/Games/mc2-maintools") == tmp_path / "mc2-maintools"
+    assert pc_run.lane_install("my-item", "A:/Games/mc2-maintools") == tmp_path / "my-item"
     tree(tmp_path / "my-item", {".deployed_manifest.csv": b"m"})                              # a lane that began before 12-23 keeps what it has
     assert pc_run.lane_install("my-item", "A:/Games/mc2-slot03") == tmp_path / "my-item"
