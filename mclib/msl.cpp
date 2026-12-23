@@ -37,7 +37,7 @@ bool useSlerping = false;
 
 //-------------------------------------------------------------------------------
 // TG_TypeMultiShape
-void TG_TypeMultiShape::growDrawnBox (mc2::DrawnBox& box, const TG_AnimateShape* anim, mc2::czstring joint, mc2::czstring joint2, long jointIndex) const
+void TG_TypeMultiShape::growDrawnBox (mc2::DrawnBox& box, const TG_AnimateShape* anim, mc2::czstring joint, mc2::czstring joint2, long jointIndex, bool onFoot) const
 {
 	std::vector<mc2::DrawnNode> nodes(static_cast<size_t>(numTG_TypeShapes));
 	std::vector<mc2::DrawnTrack> tracks(nodes.size());
@@ -60,7 +60,9 @@ void TG_TypeMultiShape::growDrawnBox (mc2::DrawnBox& box, const TG_AnimateShape*
 			node.mn = glm::min(node.mn, v[i].position);
 			node.mx = glm::max(node.mx, v[i].position);
 		}
+		if (onFoot) { box.add(node.mn); box.add(node.mx); }
 	}
+	if (onFoot) return;
 	mc2::growDrawnBox(box, nodes, std::span<const mc2::DrawnTrack>(tracks));
 }
 

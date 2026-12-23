@@ -112,6 +112,7 @@ add_executable(mc2_tests
     test_building_static_eligibility.cpp
     test_terrain_dirty_queue.cpp
     test_angular_cull.cpp  # exact sphere-vs-view-sides cull: 100000 random boxes, none with a corner on screen is dropped
+    ${MC2_WORKTREE_ROOT}/mclib/cliff_decal_tuning.cpp  # the cliff wall's draw matrix, for test_angular_cull
     test_sim_tick_cut.cpp  # SIM-TICK-CUT: terrain tick list + occupied-cell collision walk match the legacy scans
     test_present_handoff.cpp
     test_terrain_record_cache.cpp  # H8 terrain-submit-cut: record cache (static camera 0 rebuilds, one dirty = one)
