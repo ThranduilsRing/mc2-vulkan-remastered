@@ -3,7 +3,7 @@
 
 namespace mc2::net {
 namespace {
-constexpr std::uint32_t inputMessage = 1, hashMessage = 2, maxOrders = 128;
+constexpr std::uint32_t inputMessage = 1, hashMessage = 2, endMessage = 3, maxOrders = 128;
 void encodeFrame(save::Archive& a, std::uint32_t& kind, sim::Tick& tick,
     std::vector<sim::OrderEnvelope>& orders, std::uint32_t& skip) {
     a(kind, tick); a.sequence(orders, maxOrders); a(skip);
@@ -56,6 +56,8 @@ void Lockstep::sendFrame(sim::Tick tick, std::vector<sim::OrderEnvelope> orders,
 }
 void Lockstep::seal() {
     if (!error_.empty() || executing_) return;
+    // The other game ended on a step this one finished without ending: they no longer agree.
+    if (remoteEnd_ && !localEnd_ && completed_ >= remoteEnd_->tick) { stop("MP terminal step or outcome mismatch"); return; }
     const auto tick = completed_ + delay_ + 1;
     if (frames_[tick].orders[slot_]) return;
     sendFrame(tick, std::move(pending_), skipPending_);
@@ -103,11 +105,41 @@ void Lockstep::receive(std::span<const std::uint8_t> packet) {
         }
         hashes_[tick][remote] = hash;
         compare(tick);
+    } else if (kind == endMessage) {
+        std::uint32_t outcome = 0;
+        a(outcome);
+        if (!a.finish() || remoteEnd_ || !validOutcome(outcome) || tick > completed_ + 1) {
+            error_ = "MP invalid match end"; return;
+        }
+        remoteEnd_ = End{tick, static_cast<Outcome>(outcome)};
+        if (tick < completed_) { stop("MP terminal step or outcome mismatch"); return; }
+        compareEnd();
     } else error_ = "MP unknown packet type";
+}
+void Lockstep::compareEnd() {
+    if (localEnd_ && remoteEnd_ && (localEnd_->tick != remoteEnd_->tick || localEnd_->outcome != remoteEnd_->outcome))
+        stop("MP terminal step or outcome mismatch");
+}
+void Lockstep::finishMission(Outcome outcome) {
+    if (localEnd_) return;
+    if (executing_ || !completed_) { stop("MP match end without a completed step"); return; }
+    localEnd_ = End{completed_, outcome};
+    save::Archive a;
+    auto kind = endMessage;
+    auto value = static_cast<std::uint32_t>(outcome);
+    a(kind, completed_, value);
+    outgoing_.push_back(a.bytes());   // after the hash finishTick queued for this step
+    compareEnd();
+}
+bool Lockstep::endAgreed() const {
+    if (!error_.empty() || !localEnd_ || !remoteEnd_) return false;
+    const auto found = hashes_.find(completed_);
+    return found != hashes_.end() && found->second[0] && found->second[1] && found->second[0] == found->second[1];
 }
 std::vector<save::Bytes> Lockstep::takeOutgoing() { return std::exchange(outgoing_, {}); }
 bool Lockstep::ready() const {
-    if (!error_.empty() || executing_) return false;
+    if (!error_.empty() || executing_ || localEnd_) return false;
+    if (remoteEnd_ && completed_ >= remoteEnd_->tick) return false;   // the other game has no further step
     if (completed_) {
         const auto previous = hashes_.find(completed_);
         if (previous == hashes_.end()) return false;

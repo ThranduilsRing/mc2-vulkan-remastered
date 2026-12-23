@@ -1,5 +1,6 @@
 #pragma once
 #include "session.h"
+#include "match_end.h"
 #include "../tactical_order_queue.h"
 #include <map>
 
@@ -28,6 +29,11 @@ public:
     bool ready() const;
     std::vector<sim::OrderEnvelope> beginTick();
     void finishTick(StateHash hash);
+    // The match ended after the last completed step: the end (step, outcome) goes out after that step's hash, through the same
+    // outgoing queue. No further step starts. A different step or outcome from the other game stops both.
+    void finishMission(Outcome outcome);
+    // Both games ended on the same step with the same outcome and the same hashes for it.
+    bool endAgreed() const;
     sim::Tick completed() const { return completed_; }
     const std::string& error() const { return error_; }
     const std::optional<Divergence>& divergence() const { return divergence_; }
@@ -46,6 +52,9 @@ private:
     std::vector<save::Bytes> outgoing_;
     std::string error_;
     std::optional<Divergence> divergence_;
+    struct End { sim::Tick tick; Outcome outcome; };
+    std::optional<End> localEnd_, remoteEnd_;
+    void compareEnd();
     void sendFrame(sim::Tick tick, std::vector<sim::OrderEnvelope> orders, bool skip = false);
     void compare(sim::Tick tick);
 };
