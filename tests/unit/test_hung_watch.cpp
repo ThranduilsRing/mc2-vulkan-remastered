@@ -89,8 +89,25 @@ TEST_CASE("hang dump: load progress renews the hold but a stuck load still dumps
     CHECK_FALSE(dumped);
     CHECK(at == 70000);
     CHECK(clock.step(135000, 7, hold.stamp(135000, 1, 70000)));
-    CHECK(hold.stamp(80000, 0, 1234) == 1234);   // closed: the last checkpoint
+    CHECK(hold.stamp(80000, 0, 79000) == 79000);   // closed: the last checkpoint
+    CHECK(hold.stamp(80000, 0, 1234) == 70000);   // or the last sample that found the load held
     CHECK(hold.stamp(80500, 2, 1234) == 80500);   // a new scope gets a fresh cap
     // one scope closes and the next opens between two samples: the new one still gets its own cap
     CHECK(hold.stamp(80500 + mc2::hung::LoadHold::kCapMs + 500, 3, 1234) == 80500 + mc2::hung::LoadHold::kCapMs + 500);
+}
+
+// merge-1223-121700, saveload-mc2_01: one frame held an 8.1 s quick load and a 5.2 s save after it; the game ran on.
+TEST_CASE("hang dump: the time of a load does not count against the step after it, a real hang there still dumps") {
+    for (const bool checkpoint : {true, false}) {   // a load that ends with a checkpoint, and one that has none
+        mc2::hung::LoadHold hold;
+        mc2::hung::HangClock clock{0, 0};
+        clock.step(31000, 1200, 0);
+        std::uint64_t now = 31500;
+        for (; now <= 39000; now += 500) CHECK_FALSE(clock.step(now, 1200, hold.stamp(now, 1, checkpoint ? now : 0)));
+        const std::uint64_t pump = checkpoint ? 39000 : 0;
+        for (; now <= 44500; now += 500) CHECK_FALSE(clock.step(now, 1200, hold.stamp(now, 0, pump)));
+        std::uint64_t at = 0;
+        for (; now <= 60000 && !at; now += 500) if (clock.step(now, 1200, hold.stamp(now, 0, pump))) at = now;
+        CHECK(at == 51500);   // more than 12 s after the load
+    }
 }
