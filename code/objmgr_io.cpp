@@ -22,6 +22,7 @@
 #include "watch_list_save_data.h"
 #include "mission_codec.h"
 #include "mc2fmt.h"
+#include "utils/mc2log.h"
 #include "veg_dumps.h"
 #include "../mclib/fast_hash.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
@@ -60,6 +61,14 @@ void assignNearestPowerSupply(GameObjectPtr object, std::span<BuildingPtr> gener
         }
     }
     object->setPowerSupply(generators[nearest]);
+}
+
+// Adds a building to one of the manager's fixed lists; a map with more than the list holds loses the extra ones, one log line each.
+template<std::size_t N>
+bool addToList(BuildingPtr (&list)[N], long& count, BuildingPtr building, const char* what) {
+    if (mc2_saved_objects::appendBounded(list, count, building)) return true;
+    MC2_LOG(Io, Warn, "mission load: the list of {} is full ({}), building part {} is left out", what, N, static_cast<long>(building->getPartId()));
+    return false;
 }
 } // namespace
 
@@ -319,11 +328,11 @@ void GameObjectManager::loadTerrainObjects (PacketFile* terrainFile,
 		if (mc2::mission::parentCell(gates[i]->parentId).has_value())
 		{
 			BuildingPtr controlBuilding = static_cast<BuildingPtr>(ObjectManager->findByCellPosition((gates[i]->parentId>>16),(gates[i]->parentId & 0x0000ffff)));
-			if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING)) 
+			if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING) &&
+				addToList(gateControls, numGateControls, controlBuilding, "gate controls"))
 			{
 				controlBuilding->setFlag(OBJECT_FLAG_CONTROLBUILDING, true);
-				controlBuilding->listID = numGateControls;
-				gateControls[numGateControls++] = controlBuilding;
+				controlBuilding->listID = numGateControls - 1;
 			}
 	   		else if (!controlBuilding)
 	   		{
@@ -344,7 +353,7 @@ void GameObjectManager::loadTerrainObjects (PacketFile* terrainFile,
 	{
 		if (buildings[i]->isSpecialBuilding())
 		{
-			specialBuildings[numSpecialBuildings++] = buildings[i];
+			addToList(specialBuildings, numSpecialBuildings, buildings[i], "special buildings");
 		}
 	}
 	}
@@ -356,7 +365,7 @@ void GameObjectManager::loadTerrainObjects (PacketFile* terrainFile,
 	{
 		if (buildings[i]->isPowerSource())
 		{
-			powerGenerators[numPowerGenerators++] = buildings[i];
+			addToList(powerGenerators, numPowerGenerators, buildings[i], "power generators");
 		}
 	}
 	}
@@ -1395,11 +1404,11 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 		if (mc2::mission::parentCell(gates[i]->parentId).has_value())
 		{
 			BuildingPtr controlBuilding = static_cast<BuildingPtr>(ObjectManager->findByCellPosition((gates[i]->parentId>>16),(gates[i]->parentId & 0x0000ffff)));
-			if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING)) 
+			if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING) &&
+				addToList(gateControls, numGateControls, controlBuilding, "gate controls"))
 			{
 				controlBuilding->setFlag(OBJECT_FLAG_CONTROLBUILDING, true);
-				controlBuilding->listID = numGateControls;
-				gateControls[numGateControls++] = controlBuilding;
+				controlBuilding->listID = numGateControls - 1;
 			}
 	   		else if (!controlBuilding)
 	   		{
@@ -1418,7 +1427,7 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 	{
 		if (buildings[i]->isSpecialBuilding())
 		{
-			specialBuildings[numSpecialBuildings++] = buildings[i];
+			addToList(specialBuildings, numSpecialBuildings, buildings[i], "special buildings");
 		}
 	}
 	
@@ -1428,7 +1437,7 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 	{
 		if (buildings[i]->isPowerSource())
 		{
-			powerGenerators[numPowerGenerators++] = buildings[i];
+			addToList(powerGenerators, numPowerGenerators, buildings[i], "power generators");
 		}
 	}
 	
@@ -1476,7 +1485,7 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 	// bounded by the allocated capacity (getMaxObjects()), not any serialized
 	// value.
 	const long _maxObj = getMaxObjects();
-	for (int j=0;j<_maxObj;j++)
+	for (int j=0;j<mc2_saved_objects::watchRestoreCount(_maxObj);j++)
 	{
 		const int32_t _idx = watchSave[j];
 		if (!mc2watch::isValidWatchSaveIndex(_idx, _maxObj))

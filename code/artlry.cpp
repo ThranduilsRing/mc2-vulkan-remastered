@@ -680,6 +680,7 @@ void Artillery::init (bool create)
 	rightContrail = nullptr;
 			
 	bomber = nullptr;
+	bombRunStarted = false;
 	// A fresh round owns no appearance yet; destroy() frees it (the heap that used to sweep it up is gone).
 	adoptAppearance(nullptr);
 
@@ -904,7 +905,8 @@ void Artillery::updatePresentation()
 	auto* type = static_cast<ArtilleryTypePtr>(getObjectType());
 	recalcBounds(eye);
 	if (inView) windowsVisible = turn;
-	if (!presentationInitialized) {
+	const bool presentationStart = !presentationInitialized;
+	if (presentationStart) {
 		presentationInitialized = true;
 		appearance->presentAnimation(*appearance->simulationAnimation());
 		if (bomber) bomber->presentAnimation(*bomber->simulationAnimation());
@@ -959,7 +961,11 @@ void Artillery::updatePresentation()
 		useShadows = oldShadows;
 	}
 	
-	if (bomber && (info.strike.timeToImpact <= 2.5f) && !bombRunStarted)
+	// A strike loaded in the middle of its run has bombRunStarted from the save and a bomber built anew. Before the impact it still has to be
+	// started; after the impact the fly-over is over, and a bomber that never started must not stand over the target.
+	if (presentationStart && bombRunStarted && info.strike.timeToImpact <= 0.0f)
+		bomber.reset();
+	if (bomber && (info.strike.timeToImpact <= 2.5f) && (!bombRunStarted || presentationStart))
 	{
 		bomber->setObjectParameters(position,0.0f,false,getTeamId(),Team::getRelation(getTeamId(), Team::home->getId()));
 		bomber->setMoverParameters(0.0f);

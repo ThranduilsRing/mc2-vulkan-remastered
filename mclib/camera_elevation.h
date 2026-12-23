@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -50,6 +51,13 @@ inline float scriptedAltitude(float scripted, float desired, float& velocity, bo
     if (!cut) return scripted;
     velocity = 0.0f;
     return desired;
+}
+
+// The altitude a saved zoom scale stands for: the inverse of scale = 1 - (altitude - minimum) / range. A capture can hold the camera above the
+// range (a scale a little below zero); a scale outside that is not one a camera wrote, and gives nothing.
+inline std::optional<float> altitudeOfScale(float scale, float minimum, float range) {
+    if (!std::isfinite(scale) || scale > 1.0f || scale < -0.25f || !(range > 0.0f)) return std::nullopt;
+    return minimum + (1.0f - scale) * range;
 }
 
 // The far-zoom scale approaches zero; a stalled frame must not fling the camera.

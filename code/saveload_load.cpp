@@ -1,4 +1,5 @@
 #include "Gates/gate.h"
+#include "saved_objects_check.h"
 #include "veg_dumps.h"
 #include "../GameOS/gameos/gos_static_prop_registry.h"
 #include "steady_ticks.h"
@@ -8,6 +9,10 @@
 #include "save_brain_section.h"
 #include "brain_execution_policy.h"
 #include "save_fix_section.h"
+#include "save_marks_section.h"
+#include "../mclib/camera_elevation.h"
+#include <algorithm>
+#include <cmath>
 #include <optional>
 #include <cstdlib>
 #include "gos_crashbundle.h"
@@ -39,6 +44,37 @@
 static void applySaveSections(std::string_view fileName, const mc2::save::SectionContainer& sections, mc2::sim::TacticalOrderQueue& orderQueue);
 // FIX1 music, held from applySaveSections until loadActivateAndFinalize re-arms the mission tune.
 static std::optional<mc2::save::FixMusic> s_restoredMusic;
+// The saved tilt, rotation and altitude, held from the camera's init until loadActivateAndFinalize has activated it.
+static std::optional<glm::vec3> s_savedView;
+
+// The save's own view. Camera::init keeps the tilt and the rotation but replaces the saved zoom scale by that of the default altitude, so the
+// altitude is worked out from the file. A save without a usable scale keeps the default view.
+static void holdSavedView(Camera& camera, FitIniFile& save)
+{
+	s_savedView.reset();
+	float scale = 0.0f;
+	if (save.seekBlock("Cameras") != NO_ERR || save.readIdFloat("NewScale", scale) != NO_ERR)
+		return;
+	glm::vec3 view = camera.getRotation();
+	const float anglePercent = (view.x - Camera::MIN_PERSPECTIVE) / (Camera::MAX_PERSPECTIVE - Camera::MIN_PERSPECTIVE);
+	const float range = Camera::AltitudeMaximumLo + (Camera::AltitudeMaximumHi - Camera::AltitudeMaximumLo) * anglePercent;
+	const auto altitude = mc2cam::altitudeOfScale(scale, Camera::AltitudeMinimum, range);
+	if (!altitude || !std::isfinite(view.x) || !std::isfinite(view.y))
+		return;
+	view.z = *altitude;
+	s_savedView = view;
+}
+
+// activate() set tilt, zoom and rotation to normal; put the saved ones back and stop every glide that would leave them again.
+static void restoreSavedView(Camera& camera)
+{
+	if (!s_savedView)
+		return;
+	camera.setRotation(*s_savedView);
+	camera.setCameraAltitudeDesired(s_savedView->z);
+	camera.freezeScriptedCameraForCapture();
+	s_savedView.reset();
+}
 extern void preloadMissionSupportAtLoad();
 
 
@@ -572,6 +608,7 @@ void Mission::loadWeatherCamera(MissionLoadFrame& f) {
 	result = eye->init(&missionFile);
 	gosASSERT(result == NO_ERR);
 	eye->inMovieMode = false;
+	holdSavedView(*eye, missionFile);
 
 	loadProgress = 96.0;
 }
@@ -676,10 +713,16 @@ void Mission::loadLogistics(MissionLoadFrame& f) {
 
 	//-------------------------------------------------------------------------------------------
 	// Load the CurrentMission number in logistics cause Heidi don't save it with logisticsData.
-	long currentMissionNum = 0;
-	loadFile.readPacket(currentPacket,reinterpret_cast<MemoryPtr>(&currentMissionNum));
+	const auto currentMissionNum = mc2_saved_objects::readCurrentMissionNum(loadFile, static_cast<long>(currentPacket));
+	if (!currentMissionNum) {
+		MC2_LOG(Io, Error, "in-mission save: the mission number packet {} is damaged, the load is abandoned", currentPacket);
+		f.incompatibleSave = true;
+		f.campaignRefused = true;
+		loadFile.close();
+		return;
+	}
 
-	LogisticsData::instance->setCurrentMissionNum(currentMissionNum);
+	LogisticsData::instance->setCurrentMissionNum(*currentMissionNum);
 	currentPacket++;
 	//-------------------------------------------------------------------------------------------
     // Save v2 sections follow END (validated in openSaveFile). A v1 file carries the legacy R2 packet in that slot, or
@@ -794,6 +837,19 @@ static void applySaveSections(std::string_view fileName, const mc2::save::Sectio
     if (const auto* stances = sections.find(mc2::save::tagStance)) {
         if (!mc2::stance::restoreSection(stances->payload)) reject("stance_section");
     } // default: every unit Default (a save from before stances)
+    if (const auto* marks = sections.find(mc2::save::tagMarks)) {
+        const auto units = mc2::save::decodeMarksSection(marks->version, marks->payload, static_cast<std::uint32_t>(ObjectManager->getMaxObjects()));
+        // Every object number has to be a unit before the first mark is set: a bad section marks nothing.
+        if (!units || !std::ranges::all_of(*units, [](const auto& u) { return dynamic_cast<MoverPtr>(ObjectManager->get(u.handle)) != nullptr; })) {
+            reject("marks_section");
+        } else {
+            for (const auto& u : *units) {
+                auto* mover = dynamic_cast<MoverPtr>(ObjectManager->get(u.handle));
+                if (u.marks & mc2::save::markSalvaged) mover->salvaged = true;
+                if (u.marks & mc2::save::markIdentified) mover->displayContactHold.restoreIdentified(u.lastDetected);
+            }
+        }
+    } // default: no marks, as Mover::init left them (a save from before MRK1)
     if (const auto* fix = sections.find(mc2::save::tagFix)) {
         const std::int32_t musicCount = (soundSystem && soundSystem->musicTrackCount() > 0)
             ? static_cast<std::int32_t>(soundSystem->musicTrackCount()) : std::numeric_limits<std::int32_t>::max();
@@ -839,6 +895,7 @@ void Mission::loadActivateAndFinalize() {
 	const glm::vec3 savedCameraPosition = eye->getPosition();
 	eye->activate();
 	eye->setPosition(savedCameraPosition,false);
+	restoreSavedView(*eye);
 	eye->update();
 	loadProgress = 100.f;
 
