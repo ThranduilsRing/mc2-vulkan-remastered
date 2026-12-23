@@ -198,3 +198,33 @@ TEST_CASE("OpenWater/a pit or a corner inlet on an open beach is no still lake: 
     CHECK(g.value[21 + 30 * side] > 0.95f);
     CHECK(g.value[22 + 31 * side] > 0.95f);
 }
+
+TEST_CASE("OpenWater/a pond far inland from the open sea stays still, however small") {
+    // Sea on the west edge (x < 20); a pond of 2 x 2 vertices 20 vertices inland: its water and its bank keep 0, only a pit next to the
+    // sea's water (kPondNearCells, 5 vertices) is taken in by the sea.
+    const int side = 64;
+    std::vector<float> h(static_cast<size_t>(side) * side, 1.0f);
+    for (int y = 0; y < side; ++y)
+        for (int x = 0; x < 20; ++x) h[x + y * side] = 0.0f;
+    for (const auto [x, y] : {std::pair{40, 30}, std::pair{41, 30}, std::pair{40, 31}, std::pair{41, 31}}) h[x + y * side] = 0.0f;
+    const auto f = mc2::openwater::build(h, side, 0.5f);
+    for (int y = 29; y <= 32; ++y)
+        for (int x = 39; x <= 42; ++x) {
+            CAPTURE(x);
+            CAPTURE(y);
+            CHECK(f.value[x + y * side] == 0.0f);
+        }
+}
+
+TEST_CASE("OpenWater/one land vertex between a lake and the sea goes with the lake") {
+    // A recorded choice (equal distances take the lowest value): the shared beach vertex is still, so the lake's shore never surfs.
+    const int side = 64;
+    std::vector<float> h(static_cast<size_t>(side) * side, 1.0f);
+    for (int y = 0; y < side; ++y)
+        for (int x = 0; x < 20; ++x) h[x + y * side] = 0.0f;
+    for (int y = 10; y < 50; ++y)
+        for (int x = 21; x < 40; ++x) h[x + y * side] = 0.0f;
+    const auto f = mc2::openwater::build(h, side, 0.5f);
+    CHECK(f.value[20 + 30 * side] == 0.0f);
+    CHECK(f.value[20 + 5 * side] == 1.0f);
+}
