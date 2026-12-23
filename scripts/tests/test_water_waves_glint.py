@@ -103,10 +103,18 @@ def test_the_wave_tiles_and_the_water_agree_on_where_the_atoll_sea_is():
     # No pass where the water reads no tiles: low base quality (kLowWater) or low water detail (F.debug.y).
     host = (ROOT / "GameOS/gameos/vulkan_water_wave_field.cpp").read_text(encoding="utf-8")
     assert "const bool noWaves = s->lowQuality || params.debug[1] >= 0.5f;" in host and "waveTilesFor(params.foam[3], noWaves," in host
-    # "Real waves" (shorelineLook 2) keeps the roughness its own waves added.
-    assert "if (!atoll) waveVar += wind.lost;" in SRC
-    # The ripples finer than any tile holds widen the glint of every map; the atoll sea never had them.
+    # The ripples finer than any tile holds count as lost on every map; the atoll sea never had them.
     assert "w.lost = F.fog_color.w > 1.5 ? 0.0 : WT_FINE;" in SRC
+
+
+def test_ripples_below_a_pixel_widen_the_glint_once():
+    # 0.016 has always stood for them. What the tiles lose must not come on top, or the sun's glint is wider and dimmer than the approved one.
+    assert "waveVar += wind.lost" not in SRC
+    allowance = float(re.search(r"specAlpha2 \+ max\(([0-9.]+), atoll \? 0\.0 : 2\.0 \* wind\.lost\)", SRC)[1])
+    tile = (ROOT / "shaders/vulkan/include/water_wave_tile.slang").read_text(encoding="utf-8")
+    var = [float(v) for v in re.search(r"WT_VAR\[16\] = \{([^}]*)\}", tile)[1].split(",")]
+    fine = float(re.search(r"WT_FINE = ([0-9.]+)", tile)[1])
+    assert allowance >= 0.585 * var[0] + sum(var[1:8]) + 2 * fine   # both axes; every wave lost, and still no more than the allowance
 
 
 def test_ripples_are_wave_spectrum_without_crest_brightening():
