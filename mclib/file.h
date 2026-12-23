@@ -40,6 +40,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include "error_code.h"
 #include "mc2_czstring.h"
 #include <vector>
 
@@ -113,27 +114,27 @@ void EnumerateModFiles(std::string_view keyPrefix, ModFitCallback cb, void* user
 //---------------------------------------------------------------------------
 // Macro Definitions
 
-inline constexpr unsigned int DISK_FULL_ERR = 0xBADF0001;
-inline constexpr unsigned int SHARE_ERR = 0xBADF0002;
-inline constexpr unsigned int FILE_NOT_FOUND_ERR = 0xBADF0003;
-inline constexpr unsigned int PACKET_OUT_OF_RANGE = 0xBADF0004;
-inline constexpr unsigned int PACKET_WRONG_SIZE = 0xBADF0005;
-inline constexpr unsigned int READ_ONLY_ERR = 0xBADF0006;
-inline constexpr unsigned int TOO_MANY_FILES_ERR = 0xBADF0007;
-inline constexpr unsigned int READ_PAST_EOF_ERR = 0xBADF0008;
-inline constexpr unsigned int INVALID_SEEK_ERR = 0xBADF0009;
-inline constexpr unsigned int BAD_WRITE_ERR = 0xBADF000A;
-inline constexpr unsigned int BAD_PACKET_VERSION = 0xBADF000B;
-inline constexpr unsigned int NO_RAM_FOR_SEEK_TABLE = 0xBADF000C;
-inline constexpr unsigned int NO_RAM_FOR_FILENAME = 0xBADF000D;
-inline constexpr unsigned int PARENT_NULL = 0xBADF000E;
-inline constexpr unsigned int TOO_MANY_CHILDREN = 0xBADF000F;
-inline constexpr unsigned int FILE_NOT_OPEN = 0xBADF0010;
-inline constexpr unsigned int CANT_WRITE_TO_CHILD = 0xBADF0011;
-inline constexpr unsigned int NO_RAM_FOR_CHILD_LIST = 0xBADF0012;
-inline constexpr unsigned int MAPPED_WRITE_NOT_SUPPORTED = 0xBADF0013;
-inline constexpr unsigned int COULD_NOT_MAP_FILE = 0xBADF0014;
-inline constexpr unsigned int FILE_ALREADY_OPEN = 0xBADF0015; //sebi
+inline constexpr int DISK_FULL_ERR = errorCode(0xBADF0001);
+inline constexpr int SHARE_ERR = errorCode(0xBADF0002);
+inline constexpr int FILE_NOT_FOUND_ERR = errorCode(0xBADF0003);
+inline constexpr int PACKET_OUT_OF_RANGE = errorCode(0xBADF0004);
+inline constexpr int PACKET_WRONG_SIZE = errorCode(0xBADF0005);
+inline constexpr int READ_ONLY_ERR = errorCode(0xBADF0006);
+inline constexpr int TOO_MANY_FILES_ERR = errorCode(0xBADF0007);
+inline constexpr int READ_PAST_EOF_ERR = errorCode(0xBADF0008);
+inline constexpr int INVALID_SEEK_ERR = errorCode(0xBADF0009);
+inline constexpr int BAD_WRITE_ERR = errorCode(0xBADF000A);
+inline constexpr int BAD_PACKET_VERSION = errorCode(0xBADF000B);
+inline constexpr int NO_RAM_FOR_SEEK_TABLE = errorCode(0xBADF000C);
+inline constexpr int NO_RAM_FOR_FILENAME = errorCode(0xBADF000D);
+inline constexpr int PARENT_NULL = errorCode(0xBADF000E);
+inline constexpr int TOO_MANY_CHILDREN = errorCode(0xBADF000F);
+inline constexpr int FILE_NOT_OPEN = errorCode(0xBADF0010);
+inline constexpr int CANT_WRITE_TO_CHILD = errorCode(0xBADF0011);
+inline constexpr int NO_RAM_FOR_CHILD_LIST = errorCode(0xBADF0012);
+inline constexpr int MAPPED_WRITE_NOT_SUPPORTED = errorCode(0xBADF0013);
+inline constexpr int COULD_NOT_MAP_FILE = errorCode(0xBADF0014);
+inline constexpr int FILE_ALREADY_OPEN = errorCode(0xBADF0015); //sebi
 
 //---------------------------------------------------------------------------
 //									File

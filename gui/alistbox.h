@@ -4,10 +4,12 @@
 
 #ifndef ALISTBOX_H
 #define ALISTBOX_H
+#include "error_code.h"
 
 inline constexpr int MAX_LIST_ITEMS = 128;
-inline constexpr unsigned int TOO_MANY_ITEMS = 0xEEEE0001;
-inline constexpr unsigned int ITEM_OUT_OF_RANGE = 0xEEEE0002;
+inline constexpr int TOO_MANY_ITEMS = errorCode(0xEEEE0001);
+inline constexpr int ITEM_OUT_OF_RANGE = errorCode(0xEEEE0002);
+static_assert(static_cast<long long>(TOO_MANY_ITEMS) < 0 && static_cast<long long>(ITEM_OUT_OF_RANGE) < 0, "list-box codes must stay negative on a 64-bit long");
 
 #ifndef ASCROLL_H
 #include"ascroll.h"
