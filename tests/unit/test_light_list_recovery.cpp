@@ -205,7 +205,9 @@ TEST_CASE("LightLists/parked lamps do not stretch the grid or index pool") {
     CHECK(1.0f / grid.minInv[2] == 1.0f / baseline[2]);
     for (unsigned a = 0; a < 4; ++a) CHECK(grid.minInv[a] == baseline[a]);
     CHECK(grid.poolWords_ == words);
-    CHECK(std::memcmp(spans[0].ptr, lights.data(), sizeof lights) == 0);
+    const auto staged = [&] { return static_cast<const gos_terrain_lighting::GpuTerrainLight*>(spans[0].ptr); };
+    CHECK(std::memcmp(staged(), lights.data(), 2 * sizeof lights[0]) == 0);
+    CHECK(staged()[2].lightType == 0);
     for (unsigned a = 0; a < 2; ++a) {
         CHECK(grid.minInv[a] <= lights[1].position[a] - lights[1].farDistance);
         CHECK(grid.minInv[a] + 64 / grid.minInv[a + 2] >= lights[1].position[a] + lights[1].farDistance);
@@ -230,7 +232,16 @@ TEST_CASE("LightLists/parked lamps do not stretch the grid or index pool") {
         REQUIRE(grid.stage(mc2vk::ctx, lights.data(), 3, 1, spans, failure));
         CHECK(grid.poolWords_ == words);
         for (unsigned a = 0; a < 4; ++a) CHECK(grid.minInv[a] == baseline[a]);
+        CHECK(staged()[2].lightType == 0);
     }
+    // Parked by z alone (or reaching the map from far away): XY is on the map, so only a cleared type keeps the shader from binning it past the pool.
+    lights[2] = lights[0];
+    lights[2].position[2] = 200000;
+    ++mc2vk::ctx.frame;
+    REQUIRE(grid.stage(mc2vk::ctx, lights.data(), 3, 1, spans, failure));
+    CHECK(grid.poolWords_ == words);
+    CHECK(staged()[2].lightType == 0);
+    CHECK(staged()[0].lightType == 1);
 }
 
 TEST_CASE("LightLists/empty and all parked pools retain a finite grid and cursor") {

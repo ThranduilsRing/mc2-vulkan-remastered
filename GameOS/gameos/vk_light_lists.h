@@ -97,6 +97,10 @@ public:
                 !(spans_[1] = ctx.frameAlloc(kDim * kDim * 8)) ||
                 !(params_ = ctx.frameAlloc(32))) return fail();
             std::memcpy(spans_[0].ptr, pool, static_cast<size_t>(count) * 48);
+            // The shader bins every typed lamp by XY alone: a parked lamp the loops above left out must reach no cell, or the pool is cut short.
+            auto* staged = static_cast<gos_terrain_lighting::GpuTerrainLight*>(spans_[0].ptr);
+            for (uint32_t i = 0; i < count; ++i)
+                if (gos_terrain_lighting::GridLightParked(staged[i])) staged[i].lightType = 0;
             *static_cast<uint32_t*>(spans_[2].ptr) = 1;
             std::memcpy(params_.ptr, minInv, 16);
             const uint32_t info[]{kDim, count, std::bit_cast<uint32_t>(moverScale), poolWords_};
