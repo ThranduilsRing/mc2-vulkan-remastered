@@ -153,6 +153,18 @@ def test_build_failure_is_reported_for_each_unreal_game(tmp_path):
     assert errors["bt"] == []
 
 
+def test_mw5extract_restores_from_the_shipped_lock_file_and_never_rewrites_it(tmp_path):
+    with patch.object(importer, "ktx_tool", return_value=(None, None)), \
+         patch.object(importer, "dotnet_sdk", return_value="dotnet"), \
+         patch.object(importer, "unitypy_version", return_value=("1", "1")), \
+         patch.object(importer.importlib.util, "find_spec", return_value=True), \
+         patch.object(importer, "tool", return_value="x.exe"), \
+         patch.object(importer, "run") as run:
+        importer.preflight({"mw5": tmp_path}, tmp_path)
+    build = [c.args[0] for c in run.call_args_list if c.args[0][:2] == ["dotnet", "build"]]
+    assert len(build) == 1 and "-p:RestoreLockedMode=true" in build[0]
+
+
 def test_mercs_continues_after_failure_and_publishes_only_validated_pack(tmp_path):
     stage = tmp_path / "base/mods/mw5_mechs"
     stage.mkdir(parents=True)
