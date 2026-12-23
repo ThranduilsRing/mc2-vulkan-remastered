@@ -300,7 +300,10 @@ def _mis0101_extras(src: str) -> str:
     edits.append((codes[0].end, codes[0].end, "\n    mc1LRMPaid = FALSE;\n    mc1BunkerPaid = FALSE;\n"))
     code = codes[-1]
     polls = ""
+    declared = any(name.lower() == "1_1var.abi" for _s, _e, name in abl_text.includes(src))   # LRMStack and Rbunker are declared there
     for obj, flag, component in (("LRMStack", "mc1LRMPaid", 120), ("Rbunker", "mc1BunkerPaid", 143)):
+        if not declared:
+            continue   # MCX0101 (dm_01) reuses the module name but includes 1_1MXVR.ABI, which has neither: an undefined identifier fails the whole script
         polls += f"""
     if ((NOT {flag}) AND ({obj} > 0)) then
         if ((isDead({obj})) OR (objectSide({obj}) == PLAYER_FORCE)) then

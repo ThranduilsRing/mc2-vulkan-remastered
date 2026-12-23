@@ -443,3 +443,40 @@ TEST_CASE("mc1 route: a building leg gives the driver a target, a capture leg a 
     buildings[1].destroyed = true;
     CHECK(routeBuildingOrder(route[1], buildings).done); // a capture target that died cannot be captured any more
 }
+
+TEST_CASE("mc1 route: a unit leg names its part ids, attacks the nearest living one and ends when all are dead") {
+    using namespace mc2::player;
+    const auto route = parseRoute("10,20@2e704+705+711;30,40@3a;50,60@4e;70,80@5b");
+    REQUIRE(route.size() == 4);
+    CHECK(route[0].order == LegOrder::Engage);
+    REQUIRE(route[0].ids.size() == 3);
+    CHECK(route[0].ids[0] == 704);
+    CHECK(route[0].ids[2] == 711);
+    CHECK(route[1].order == LegOrder::Area); // held until the objective resolves: no fixed dwell
+    CHECK(route[1].dwell == 0.0f);
+    CHECK(route[2].order == LegOrder::Engage);
+    CHECK(route[2].ids.empty()); // a unit no group holds: the game picks a hostile mover near the leg point
+    CHECK(route[3].ids.empty());
+    CHECK(routeBuildingOrder(route[0], {{7, {10.0f, 20.0f}}}).target == 0); // a unit leg never aims at a building
+    CHECK(routeBuildingOrder(route[1], {{7, {30.0f, 40.0f}}}).target == 0);
+
+    std::vector<LegUnit> units{{1, {100.0f, 0.0f}, true, false}, {2, {50.0f, 0.0f}, true, false}, {3, {10.0f, 0.0f}, false, false}};
+    CHECK(routeEngageOrder(units, {0.0f, 0.0f}).target == 2); // nearest living, the dead one is passed over
+    CHECK(routeEngageOrder(units, {200.0f, 0.0f}).target == 1);
+    units[0].alive = units[1].alive = false;
+    CHECK(routeEngageOrder(units, {0.0f, 0.0f}).done);
+    units.push_back({0, {}, false, true}); // one has not arrived on the map yet: the leg is not done
+    CHECK_FALSE(routeEngageOrder(units, {0.0f, 0.0f}).done);
+    CHECK(routeEngageOrder({}, {0.0f, 0.0f}).done);
+}
+
+TEST_CASE("mc1 route: a leg with no progress for 60 s is dropped, closing in or doing damage is progress") {
+    using namespace mc2::player;
+    LegProgress progress;
+    CHECK_FALSE(legStalled(progress, 0.0f, 1000.0f));
+    CHECK_FALSE(legStalled(progress, 30.0f, 1000.0f));
+    CHECK(legStalled(progress, 60.0f, 1000.0f));
+    CHECK_FALSE(legStalled(progress, 70.0f, 900.0f)); // 100 closer: progress, the clock restarts
+    CHECK_FALSE(legStalled(progress, 120.0f, 895.0f)); // 5 closer is noise
+    CHECK(legStalled(progress, 131.0f, 895.0f));
+}
