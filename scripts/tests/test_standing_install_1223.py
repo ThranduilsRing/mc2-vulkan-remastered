@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tools"), str(Path(__file__).parent)]
+sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tools"), str(ROOT / "tools/repo_intel"), str(Path(__file__).parent)]
 import console_child  # noqa: E402
 import deploy_coherence_gate as gate  # noqa: E402
 import deploy_payload as dp  # noqa: E402
@@ -89,7 +89,7 @@ def test_the_next_lane_finds_the_seeds_state_whatever_the_last_one_left(place):
     assert clean(place) and content(install) == new and content(place.seed) == seed_before
     assert not (install / "empty").exists() and not (install / "cache").exists()
     assert put_aside(place) == {"mc2.exe": b"another build", "mc2_base.exe": b"before", "options.cfg": b"fov=120", "savegame/a.sav": b"a save", "logs/run.log": b"log",
-                                "data/textures/1.txm": b"the game wrote here", "data/textures/2.txm": b"generated", "stock.fst": b"changed data", "empty/dir/f": b""}
+                                "data/textures/1.txm": b"the game wrote here", "data/textures/2.txm": b"generated", "mods/mine/mod.json": b"{}", "stock.fst": b"changed data", "empty/dir/f": b""}
     dumps = [p.name for p in place.crashes.rglob("*") if p.is_file()]
     assert sorted(dumps) == ["mc2.exe", "x.dmp"]                                               # a dump leaves with the exe it needs
 
@@ -350,15 +350,37 @@ def test_an_install_from_before_the_change_is_adopted(tmp_path, registry, deploy
 
 
 def test_a_name_that_gets_another_tree_has_it_since_then(registry, tmp_path):
-    sys.path.insert(0, str(ROOT / "tools/repo_intel"))
     import lane_registry
-    registry((paths.SCRATCH_ROOT + "/wt-pool-21", "study", 30))
+    registry((paths.SCRATCH_ROOT + "/wt-pool-21", "study", 3))
     since = lambda: json.loads((tmp_path / "registry.json").read_text())["lanes"]["study"]["registered_utc"]  # noqa: E731
     first = since()
     lane_registry.register_lane(ROOT, "study", worktree=paths.SCRATCH_ROOT + "/wt-pool-21")
     assert since() == first
     lane_registry.register_lane(ROOT, "study", worktree=POOL)
     assert since() > first
+
+
+def test_a_dead_lanes_name_that_comes_back_to_its_old_tree_is_another_user(registry, tmp_path):
+    """Review of 13d938ff: P died, A had the tree and died too, then P's item was dispatched again to the same tree and worked in A's install."""
+    import lane_registry
+    install, asked = tree(tmp_path / "wt-pool-22", {".deployed_manifest.csv": b"m"}), []
+    run = lambda argv, **_: asked.append(1) or subprocess.CompletedProcess(argv, 0)  # noqa: E731
+    registry((POOL, "p", 40), (POOL, "a", 20))
+    si.claim(install, "")
+    used(install, 19)
+    assert si.read_state(install)["for"] == "a"
+    lane_registry.register_lane(ROOT, "p", worktree=POOL, note="make_wt pool root")
+    assert si.holder(install)[0] == "p" and si.hand_over(install, "claude/p", run=run) and asked == [1]
+
+
+def test_a_lane_that_renews_its_own_dead_claim_is_the_same_lane(registry, tmp_path):
+    import lane_registry
+    install = tree(tmp_path / "wt-pool-22", {".deployed_manifest.csv": b"m"})
+    registry((POOL, "p", 40))
+    si.claim(install, "")
+    used(install, 39)
+    lane_registry.register_lane(ROOT, "p", worktree=POOL)
+    assert not si.hand_over(install, "", run=None)
 
 
 @nt_only
@@ -455,6 +477,27 @@ def test_the_before_build_of_an_ab_row_never_finds_what_the_lane_left_there(tmp_
     log = io.BytesIO()
     assert pc_run._ab_before(SimpleNamespace(repo=tmp_path), log, tmp_path / "wt", install, "a" * 40) == pc_run.RC_INFRA
     assert b"refresh failed rc=5" in log.getvalue()                                            # it asked for the refresh, and no build without it
+
+
+@pytest.mark.parametrize("knows_the_key", [False, True])
+def test_an_old_before_build_finds_no_packs_of_another_build(tmp_path, monkeypatch, knows_the_key):
+    """Review of 13d938ff: a deploy from before the key leaves packs that are there, so the before arm would run with a newer build's."""
+    import io
+    from types import SimpleNamespace
+    wt = tree(tmp_path / "wt", {".git/x": b"", "scripts/deploy_payload.py": si.COMPAT_KEY.encode() if knows_the_key else b"old"})
+    install = tree(tmp_path / "pc-lane-06-b", {**{f"mods/{p}/a": b"newer" for p in si.PACKS}, "mods/stock/a": b"s", si.COMPAT_KEY: b"k"})
+    seen = []
+    monkeypatch.setattr(si, "hand_over", lambda *a, **k: True)
+    monkeypatch.setattr(pc_run, "git", lambda *a: "")
+    monkeypatch.setattr(pc_run, "branch_name", lambda repo: "x")
+    monkeypatch.setattr(pc_run.console_child, "drop_links", lambda *a: None)
+    monkeypatch.setattr(pc_run, "bootstrap_cmds", lambda i: ([], []))
+    monkeypatch.setattr(pc_run, "run_cmd", lambda *a: seen.append({p.name for p in (install / "mods").iterdir()}) or 0)
+    assert pc_run._ab_before(SimpleNamespace(repo=tmp_path, out=tmp_path, jobs=1, lock_wait=1), io.BytesIO(), wt, install, "a" * 40) == 0
+    assert seen[-1] == ({"stock", *si.PACKS} if knows_the_key else {"stock"}) and (install / si.COMPAT_KEY).exists() == knows_the_key
+    first = tree(tmp_path / "pc-lane-06", {"mods/compat-core/a": b"x"})
+    si.drop_packs(first)
+    assert (first / "mods/compat-core/a").exists()                                             # only ever in the before install
 
 
 def test_a_before_and_an_after_exe_stand_in_one_install(tmp_path):

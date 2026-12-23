@@ -1116,6 +1116,9 @@ def _ab_before(ctx: Ctx, log, wt: Path, ainst: Path, before_sha: str) -> int:
     import standing_install  # noqa: PLC0415
     try:   # the before tree is detached and may be older than this rule, so its own deploy would not clean up after the last lane
         standing_install.hand_over(ainst, branch_name(ctx.repo), say=lambda m: log.write(f"[pc_run] {m}\n".encode()), force=True)   # nor after this lane's last use
+        deploy = wt / "scripts/deploy_payload.py"
+        if not deploy.is_file() or standing_install.COMPAT_KEY not in deploy.read_text(encoding="utf-8", errors="replace"):
+            standing_install.drop_packs(ainst)
     except SystemExit as ex:
         log.write(f"[pc_run] ab: {ex}\n".encode())
         return RC_INFRA
