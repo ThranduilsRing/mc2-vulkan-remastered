@@ -3601,8 +3601,7 @@ def lean_seed_for(target):
 
 def branch_of(src_root):
     """The branch that `src_root` has checked out; '' for a detached tree or no repo."""
-    r = subprocess.run(["git", "-C", str(src_root), "symbolic-ref", "--quiet", "--short", "HEAD"], capture_output=True, text=True,
-                       **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", str(src_root), "symbolic-ref", "--quiet", "--short", "HEAD"], capture_output=True, text=True)
     return r.stdout.strip() if r.returncode == 0 else ""
 
 
