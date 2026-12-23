@@ -448,6 +448,9 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	auto wanted = savedChassisNames(file);
 	if (!wanted)
 		return std::unexpected(wanted.error());
+	// The campaign the save names (a removed mod's file is gone) must load before the rebuild below or the live mission info changes.
+	if (auto campaign = LogisticsMissionInfo{}.load(file); !campaign)
+		return std::unexpected(campaign.error());
 	auto previousWanted = std::exchange(savedChassisWanted, std::move(*wanted));
 	{
 		ensureMechBayDataLoaded("save-load");   // finishes a catalog build already under way, so the check below sees the whole catalog
@@ -683,6 +686,9 @@ std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& fi
 	auto wanted = savedChassisNames(file);
 	if (!wanted)
 		return std::unexpected(wanted.error());
+	// The caller rebuilds the running campaign next: a campaign file the save's layers cannot load refuses here.
+	if (auto campaign = LogisticsMissionInfo{}.load(file); !campaign)
+		return std::unexpected(campaign.error());
 	long count = 0;
 	file.seekBlock("General");
 	file.readIdLong("VariantCount", count);
