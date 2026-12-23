@@ -1419,6 +1419,7 @@ bool EditorData::initTerrainFromTGA( int mapSize, int min, int max, int terrain 
 	// build is actually running this path.
 	Terrain::mapData->waterDepth = (float)min - 1.0f;
 	Terrain::waterElevation = (float)min - 1.0f;
+	gos_SetWaterElevation(Terrain::waterElevation);   // 1091: the open-sea field is built at the level the new map draws
 	gos_SetWaterOpenSea(-1);   // 1091: a new map has no [Water] OpenSea of its own: the rule, not the last map's override
 	EditorDataTrace("EditorData::initTerrainFromTGA: WATER_PATCH applied min=%d waterDepth=%f waterElevation=%f",
 		min, Terrain::mapData->waterDepth, Terrain::waterElevation);
