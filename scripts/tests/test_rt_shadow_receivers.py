@@ -65,7 +65,7 @@ def test_penumbra_ray_set_is_full_and_early_out_spans_it():
     assert max(gaps) < math.radians(120), [math.degrees(g) for g in gaps]   # no wedge of the disk left unsampled: a one-sided early-out truncates penumbrae
     # Only the static-prop ring: 16 rays and the early out. Movers (mechs, live props) are one hard ray, never a ring.
     assert len(re.findall(r"for \(int k = 0; k < kSunRays; \+\+k\)", text)) == 1 and "const int kSunRays = 16;" in text
-    assert len(re.findall(r"k == 3", text)) == 1
+    assert len(re.findall(r"if \(k == 3", text)) == 1
     assert "? 0x02u : 0u) |" in text   # mechs: ONE hard unjittered ray along the true sun direction (owner 11-28)
 
 
