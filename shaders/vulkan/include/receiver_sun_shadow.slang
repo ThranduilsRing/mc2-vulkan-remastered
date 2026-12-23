@@ -70,6 +70,26 @@ static const float kTerrainSunCellHeightStep = 0.125;
 // World units per screen pixel in the receiver's most magnified direction (rtSunFinestPixelWorld), set by the receiver in uniform control
 // flow before it asks for the sun factor. 0 (a receiver that does not set it, or a degenerate footprint) traces per pixel.
 static float rtSunPixelWorld = 0.0;
+// The receiver's two pixel vectors on the ground (ddx and ddy of its world position), set beside rtSunPixelWorld; the cache switch keeps the
+// one number. Zero (water, a receiver that does not set them) keeps the single-size cutout filter.
+static float3 rtSunPixelDx = float3(0.0);
+static float3 rtSunPixelDy = float3(0.0);
+// A sun ray of this pixel met a footprint-filtered cutout candidate (sunCutoutOcclusion).
+static bool rtSunMetCutout = false;
+// Fence-shadow arms (1119) until one wins: 1 the footprint ellipse projected onto the hit triangle with coverage past one texel (A+C with B),
+// 2 the ring's ray origins spread over the pixel's ground patch (D), 4 the sun term averaged in the 2x2 quad where a ray met a cutout (E).
+#ifndef MC2_RT_SUN_CUTOUT_ARMS
+#define MC2_RT_SUN_CUTOUT_ARMS 1
+#endif
+// Arm E: the lanes of the 2x2 quad whose rays met a cutout average their sun term; a lane without one keeps its own value and gives none.
+// Call in uniform flow, after the branch that asks for the sun factor.
+float rtSunCutoutQuadAverage(float v) {
+    if ((MC2_RT_SUN_CUTOUT_ARMS & 4) == 0) return v;
+    float m = rtSunMetCutout ? 1.0 : 0.0;
+    float mx = QuadReadAcrossX(m), my = QuadReadAcrossY(m), md = QuadReadAcrossDiagonal(m);
+    float vx = QuadReadAcrossX(v), vy = QuadReadAcrossY(v), vd = QuadReadAcrossDiagonal(v);
+    return m > 0.0 ? (v + mx * vx + my * vy + md * vd) / (1.0 + mx + my + md) : v;
+}
 
 // The smallest singular value of the 2x2 Jacobian [dx dy] of continuous world.xy per screen pixel: a texel spans 2.5 / sigma_min pixels
 // along its most magnified screen direction. Rotation-invariant over the 360 degree azimuth; at a 10 degree elevation the per-axis
@@ -138,6 +158,12 @@ float sunAlphaAt(int layer, float2 st, bool alphaOn) {   // PROP-ARRAY-BUCKETS: 
     if (alphaOn) return b == 1 ? sunAlphaOn1.SampleLevel(tc, 0.0).a : b == 2 ? sunAlphaOn2.SampleLevel(tc, 0.0).a : b == 3 ? sunAlphaOn3.SampleLevel(tc, 0.0).a : sunAlphaOn0.SampleLevel(tc, 0.0).a;
     return b == 1 ? sunAlphaOff1.SampleLevel(tc, 0.0).a : b == 2 ? sunAlphaOff2.SampleLevel(tc, 0.0).a : b == 3 ? sunAlphaOff3.SampleLevel(tc, 0.0).a : sunAlphaOff0.SampleLevel(tc, 0.0).a;
 }
+float2 sunAlphaSize(int b, bool alphaOn) {   // base mip of bucket b in texels
+    uint w, h, n;
+    if (alphaOn) { if (b == 1) sunAlphaOn1.GetDimensions(w, h, n); else if (b == 2) sunAlphaOn2.GetDimensions(w, h, n); else if (b == 3) sunAlphaOn3.GetDimensions(w, h, n); else sunAlphaOn0.GetDimensions(w, h, n); }
+    else { if (b == 1) sunAlphaOff1.GetDimensions(w, h, n); else if (b == 2) sunAlphaOff2.GetDimensions(w, h, n); else if (b == 3) sunAlphaOff3.GetDimensions(w, h, n); else sunAlphaOff0.GetDimensions(w, h, n); }
+    return float2(float(w), float(h));
+}
 bool sunCutoutKeeps(uint row, uint prim, float2 bary) {
     uint rows, stride;
     sunRows.GetDimensions(rows, stride);
@@ -152,7 +178,12 @@ bool sunCutoutKeeps(uint row, uint prim, float2 bary) {
 // the pixel grid, is moire that crawls as the view turns. This returns a PARTIAL occlusion: alpha is read at the mip the pixel footprint
 // (rtSunPixelWorld) selects on the hit triangle (SampleGrad, gradients from the triangle's uv-per-world-unit density) and passed through a
 // smoothstep around the cut whose width grows with the footprint in texels. 1.0 for anything that is not a cutout material.
-float sunCutoutOcclusion(uint row, uint prim, float2 bary, float3x4 o2w) {
+// Far away at an angle (1119) the pixel is a long ellipse: with the receiver's two pixel vectors (rtSunPixelDx/Dy) both slide along the ray
+// onto the hit triangle and read alpha anisotropically, and past one texel the cut gives way to plain coverage (the smoothstep turned the
+// mip average back into yes or no, so the stripes came back at the size of the mip).
+static const float kSunCutoutGrazing = 0.125;         // a ray nearly in the hit plane stretches the pixel at most 1 / 0.125 = 8 times (the anisotropy limit)
+static const float kSunCutoutCoverageScale = 1.0;     // mip alpha (an average of alpha) to the share of texels that pass the cut; 1.0 until measured offline on every cutout material
+float sunCutoutOcclusion(uint row, uint prim, float2 bary, float3x4 o2w, float3 dir) {
     uint rows, stride;
     sunRows.GetDimensions(rows, stride);
     if (row >= rows) return 1.0;
@@ -169,22 +200,45 @@ float sunCutoutOcclusion(uint row, uint prim, float2 bary, float3x4 o2w) {
 #else
     float footprint = rtSunPixelWorld;
     if (footprint <= 0.0) return sunAlphaAt(m.albedoLayer, st, alphaOn) >= m.alphaCut ? 1.0 : 0.0;   // receiver gave no footprint: the old test
+    rtSunMetCutout = true;
     uint a0 = v0 * sunParams.sunVboStride / 4u, a1 = v1 * sunParams.sunVboStride / 4u, a2 = v2 * sunParams.sunVboStride / 4u;
     float3 p0 = mul(o2w, float4(sunVboLoad(a0), sunVboLoad(a0 + 1u), sunVboLoad(a0 + 2u), 1.0));
     float3 p1 = mul(o2w, float4(sunVboLoad(a1), sunVboLoad(a1 + 1u), sunVboLoad(a1 + 2u), 1.0));
     float3 p2 = mul(o2w, float4(sunVboLoad(a2), sunVboLoad(a2 + 1u), sunVboLoad(a2 + 2u), 1.0));
     float2 e1 = (uv1 - uv0) * float2(m.uvScaleX, m.uvScaleY), e2 = (uv2 - uv0) * float2(m.uvScaleX, m.uvScaleY);
     float uvArea = abs(e1.x * e2.y - e1.y * e2.x);
-    float worldArea = length(cross(p1 - p0, p2 - p0));
+    float3 n = cross(p1 - p0, p2 - p0);
+    float worldArea = length(n);
     float g = footprint * sqrt(uvArea / max(worldArea, 1e-6));   // uv change across one pixel
-    float w = lerp(0.02, 0.2, saturate(g * 64.0));               // stock cutout textures are 64 texels: texels per pixel
+    float2 gx = float2(g, 0.0), gy = float2(0.0, g);
+    // Without pixel vectors (water) or on a degenerate triangle the single-size filter of 992 stays, as with the arm off.
+    bool ellipse = (MC2_RT_SUN_CUTOUT_ARMS & 1) != 0 && worldArea > 1e-6 && dot(rtSunPixelDx, rtSunPixelDx) + dot(rtSunPixelDy, rtSunPixelDy) > 0.0;
+    if (ellipse) {
+        // Both pixel vectors slide along the ray onto the hit plane, then the triangle's dual edges turn them into texture gradients.
+        float dn = dot(dir, n);
+        dn = (dn < 0.0 ? -1.0 : 1.0) * max(abs(dn), kSunCutoutGrazing * worldArea);
+        float3 qx = rtSunPixelDx - dir * (dot(rtSunPixelDx, n) / dn);
+        float3 qy = rtSunPixelDy - dir * (dot(rtSunPixelDy, n) / dn);
+        float3 b1 = cross(p2 - p0, n) / (worldArea * worldArea), b2 = cross(n, p1 - p0) / (worldArea * worldArea);
+        gx = dot(qx, b1) * e1 + dot(qx, b2) * e2;
+        gy = dot(qy, b1) * e1 + dot(qy, b2) * e2;
+        gx /= max(1.0, length(gx));
+        gy /= max(1.0, length(gy));
+    }
     float a;
     float3 tc = float3(st, float(m.albedoLayer & 0xFFFF));
     int b = m.albedoLayer >> 16;
-    float2 gx = float2(g, 0.0), gy = float2(0.0, g);
     if (alphaOn) a = b == 1 ? sunAlphaOn1.SampleGrad(tc, gx, gy).a : b == 2 ? sunAlphaOn2.SampleGrad(tc, gx, gy).a : b == 3 ? sunAlphaOn3.SampleGrad(tc, gx, gy).a : sunAlphaOn0.SampleGrad(tc, gx, gy).a;
     else a = b == 1 ? sunAlphaOff1.SampleGrad(tc, gx, gy).a : b == 2 ? sunAlphaOff2.SampleGrad(tc, gx, gy).a : b == 3 ? sunAlphaOff3.SampleGrad(tc, gx, gy).a : sunAlphaOff0.SampleGrad(tc, gx, gy).a;
-    return smoothstep(m.alphaCut - w, m.alphaCut + w, a);
+    float w = lerp(0.02, 0.2, saturate(g * 64.0));               // stock cutout textures are 64 texels: texels per pixel
+    float crisp = smoothstep(m.alphaCut - w, m.alphaCut + w, a);
+    if (!ellipse) return crisp;
+    // Under one texel the crisp cut of 992; from two texels on the plain coverage (the share of texels that pass the cut), no second threshold.
+    // Texels of the bound bucket's base mip (buckets differ in size; Potato rebases the base one mip down), along the long side of the ellipse.
+    float2 size = sunAlphaSize(b, alphaOn);
+    float texels = max(length(gx * size), length(gy * size));
+    float coverage = clamp(a * kSunCutoutCoverageScale, 0.0, 1.0);
+    return lerp(crisp, coverage, clamp(texels - 1.0, 0.0, 1.0));
 #endif
 }
 // A ray query cannot be a function parameter: the cutout-aware proceed loop is a macro.
@@ -210,7 +264,7 @@ float rtSunRayOcclusion(float3 origin, float3 dir) {
     float transmittance = 1.0;
     while (query.Proceed()) {
         transmittance *= 1.0 - sunCutoutOcclusion(query.CandidateInstanceContributionToHitGroupIndex() + query.CandidateGeometryIndex(),
-                                                  query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics(), query.CandidateObjectToWorld3x4());
+                                                  query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics(), query.CandidateObjectToWorld3x4(), dir);
         if (transmittance < 0.02) query.CommitNonOpaqueTriangleHit();
     }
     return query.CommittedStatus() != COMMITTED_NOTHING ? 1.0 : 1.0 - transmittance;
@@ -293,11 +347,24 @@ float3 rtSunRayDir(SunRing g, int i) {
     float r = sqrt((float(i) + 0.5) / float(kSunRays));
     return normalize(g.L + g.tanT * r * (cos(a) * g.T + sin(a) * g.B));
 }
+// Arm D (MC2_RT_SUN_CUTOUT_ARMS bit 2): ray k leaves from a fixed point of the pixel's own ground patch (a 4x4 grid inside the ddx/ddy
+// parallelogram, bit-interleaved so the first four rays take one point per quarter); no noise, no history. Four equal rays near a cutout
+// do not decide the pixel: the ring goes on (rt_sun_shadow.slang counts those extra rays; this copy has no census).
 float rtSunVisibilityRing(SunRing g, float floorFactor, float ceiling) {
     float blocked = 0.0;
+    bool spread = (MC2_RT_SUN_CUTOUT_ARMS & 2) != 0 && dot(rtSunPixelDx, rtSunPixelDx) + dot(rtSunPixelDy, rtSunPixelDy) > 0.0;
+    bool extra = false;
     for (int k = 0; k < kSunRays; ++k) {
-        blocked += rtSunRayOcclusion(g.origin, rtSunRayDir(g, kSunRayOrder[k]));
-        if (k == 3 && (blocked == 0.0 || blocked == 4.0)) return blocked == 0.0 ? 1.0 : 0.0;
+        float3 origin = g.origin;
+        if (spread) {
+            int px = ((k & 1) << 1) | ((k >> 2) & 1), py = (k & 2) | ((k >> 3) & 1);
+            origin += (float(px) * 0.25 - 0.375) * rtSunPixelDx + (float(py) * 0.25 - 0.375) * rtSunPixelDy;
+        }
+        blocked += rtSunRayOcclusion(origin, rtSunRayDir(g, kSunRayOrder[k]));
+        if (k == 3 && (blocked == 0.0 || blocked == 4.0)) {
+            extra = spread && rtSunMetCutout;
+            if (!extra) return blocked == 0.0 ? 1.0 : 0.0;
+        }
         // From the fourth ray on, after every ray: even if every remaining ray hits, the result cannot beat the ceiling.
         // k + 1 - blocked rays are unblocked so far and stay so; at k == 3 this is the old (4 - blocked) test.
         if (k >= 3 && lerp(floorFactor, 1.0, (float(k + 1) - blocked) / float(kSunRays)) >= ceiling) return 1.0;

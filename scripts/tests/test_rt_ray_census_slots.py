@@ -28,17 +28,17 @@ def header_slots():
 def test_slot_numbers_match_header():
     g = glsl_slots()
     h = header_slots()
-    assert len(h) == 24
+    assert len(h) == 25
     for name, value in h.items():
         assert g[name] == value, name
-    assert g["SLOTS"] == 24 and g["PASSES"] == 3
-    assert sorted(h.values()) == list(range(24))
+    assert g["SLOTS"] == 25 and g["PASSES"] == 3
+    assert sorted(h.values()) == list(range(25))
 
 
 def test_header_names_cover_every_slot():
     text = HDR.read_text(encoding="utf-8")
     names = re.search(r"kSlotNames = \{(.*?)\};", text, re.S).group(1)
-    assert len(re.findall(r'"[a-z_0-9]+"', names)) == 24
+    assert len(re.findall(r'"[a-z_0-9]+"', names)) == 25
 
 
 def test_census_is_compiled_out_by_default():

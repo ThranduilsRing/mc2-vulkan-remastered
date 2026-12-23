@@ -31,6 +31,7 @@ void main([[vk::location(0)]] float3 WorldPos,
           out float4 GBuffer1 : SV_Target1) {
 #ifdef MC2_RT_SUN_SHADOWS
     rtSunPixelWorld = rtSunFinestPixelWorld(ddx(WorldPos.xy), ddy(WorldPos.xy));   // sun cache screen-footprint switch, in uniform flow
+    rtSunPixelDx = ddx(WorldPos); rtSunPixelDy = ddy(WorldPos);   // the pixel's ground footprint for the cutout filter
 #endif
     float4 tex_color = (Texcoord.x < -0.5) ? float4(1.0) : tex1.Sample(Texcoord);
     float4 c = Color * tex_color;

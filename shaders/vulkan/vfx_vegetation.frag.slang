@@ -84,6 +84,7 @@ FOut main(
     float footprintWU = wpnFootprint(v_worldPos.xy);   // world units per pixel, before the discard (derivatives)
 #ifdef MC2_RT_SUN_SHADOWS
     rtSunPixelWorld = rtSunFinestPixelWorld(ddx(v_worldPos.xy), ddy(v_worldPos.xy));   // sun cache screen-footprint switch
+    rtSunPixelDx = ddx(v_worldPos); rtSunPixelDy = ddy(v_worldPos);   // the pixel's footprint for the cutout filter
 #endif
     bool rock = (v_flags & 192u) == 192u;
     // A rock is an ellipsoid ray-traced inside its billboard: outside it the quad is discarded; inside, hit point and smooth normal replace the quad's.
