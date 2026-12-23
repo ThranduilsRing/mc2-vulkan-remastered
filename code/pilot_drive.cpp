@@ -1255,8 +1255,9 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 		blockStep(g.state, in, g.blocked, g.collided || stuck);
 		g.collided = false;
 	}
-	g.moveLean = in.turn; g.moveByMouse = in.steerByMouse;
 	const Output o = step(g.state, in, c, dt);
+	if (g.state.throttle != 0.0f || in.turn == 0.0f) g.moveLean = leanFor(in.turn, g.state.throttle);   // the lean the step turned the legs by; stopping with A held keeps it to the end
+	g.moveByMouse = in.steerByMouse;
 	g.lastGesture = o.gesture;
 	g.turnedLegs = o.rotate != 0.0f;
 	const int goal = gestureFor(o.gesture, g.blocked);

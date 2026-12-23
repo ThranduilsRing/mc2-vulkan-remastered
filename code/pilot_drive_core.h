@@ -149,6 +149,10 @@ inline float mouseSteerTurn(float aimRelDeg, float torsoLimitDeg, float turnCapD
 	return clampf(want, -turnCapDeg, turnCapDeg);
 }
 
+// The A/D lean in force: A always takes the mech to the left of the screen, D to the right. Reversing, the mech goes where its back points, so the
+// legs lean the other way (owner 12-20: "it does the opposite"; S+A backed away to the right).
+inline float leanFor(float turn, float throttle) { return throttle < 0.0f ? -turn : turn; }
+
 // WHAT: the chassis torso-twist limit and the mech's torso angle made safe before the pilot reads them. A limit that is not finite or outside 0..180 is
 // unusable (a chassis whose dynamics row is empty or misread), so it falls back to kDefaultTorsoLimitDeg; a torso angle that is not finite, or sits
 // outside the limit after wrapping to +-180, is wrapped and clamped (non-finite = centred).
@@ -198,7 +202,7 @@ inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
 
 	float twist = clampf(in.twistKey + in.mouseX, -1.0f, 1.0f) * c.torsoYawRateDegPerSec * dt;
 	if (in.centerTorso) { const float maxStep = c.torsoYawRateDegPerSec * dt; twist = clampf(-s.torsoDeg, -maxStep, maxStep); }   // centring overrides twist input
-	if (in.steerByMouse) o.rotate = mouseSteerTurn(s.torsoDeg + twist, c.torsoYawLimitDeg, turnCap, s.throttle != 0.0f, in.turn);
+	if (in.steerByMouse) o.rotate = mouseSteerTurn(s.torsoDeg + twist, c.torsoYawLimitDeg, turnCap, s.throttle != 0.0f, leanFor(in.turn, s.throttle));
 	else o.rotate = clampf(in.turn, -1.0f, 1.0f) * turnCap;
 	// Mouse steering: the aim heading is the mouse's alone, the legs swing under the torso, so a leg turn is cancelled in the relative torso angle (until the twist limit drags the aim along).
 	// Keys steering: the torso rides with the legs, so A/D turn the view and the heading together and W still goes where the camera looks.

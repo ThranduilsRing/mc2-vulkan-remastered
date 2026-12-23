@@ -461,6 +461,25 @@ TEST_CASE("mouse steer: standing, small mouse moves do not turn the legs; a 170 
 	CHECK(std::fabs(r.s.torsoDeg) <= r.c.torsoYawLimitDeg + 1e-3f);
 }
 
+TEST_CASE("mouse steer: each key pair moves the mech the way the screen says (A = left, D = right, forward and in reverse)") {
+	for (float throttleKey : {1.0f, -1.0f})
+		for (float turn : {1.0f, 0.0f, -1.0f}) {
+			SteerRig r;
+			Input in = steerIn(throttleKey, 0.0f);
+			in.turn = turn;
+			for (int i = 0; i < 90; ++i) r.tick(in);
+			REQUIRE(r.s.throttle * throttleKey > 0.0f);
+			// The way it goes, as an angle left of the screen's forward: the move heading, or its opposite in reverse.
+			const float heading = moveYawDeg(r.legs, r.s.torsoDeg, leanFor(in.turn, r.s.throttle), true) + (throttleKey < 0.0f ? 180.0f : 0.0f);
+			const float screenLeft = std::sin((heading - r.aim()) * 3.14159265f / 180.0f);
+			const float screenForward = std::cos((heading - r.aim()) * 3.14159265f / 180.0f);
+			CAPTURE(throttleKey); CAPTURE(turn);
+			CHECK(screenLeft == doctest::Approx(turn * 0.70711f).epsilon(0.01));
+			CHECK(screenForward * throttleKey > 0.7f);
+			CHECK(r.legs - r.aim() == doctest::Approx(leanFor(in.turn, r.s.throttle) * kLeanDeg).epsilon(0.01));   // the legs point along the way it goes
+		}
+}
+
 TEST_CASE("mouse steer: reverse backs away with the legs facing the aim") {
 	SteerRig r;
 	Input in = steerIn(-1.0f, 0.0f);
