@@ -107,7 +107,7 @@ Without `MC2_LOG` the game discards its log output. The registry loads when a mi
 ```
 [MODOVERRIDE] mods/tree-import-example/data/model_overrides: 1 override(s), 0 condition pick(s) merged (total <n>)
 [MODOVERRIDE_TRACE] tree 'oak1'
-[MODOVERRIDE] tree 'oak1': render override applied (condition=pristine destroyed=stock)
+[MODOVERRIDE] tree 'oak1': render override applied (model=<model> lods=<n> condition=pristine destroyed=stock)
 ```
 
 ## Best practices
