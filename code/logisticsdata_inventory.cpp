@@ -536,11 +536,18 @@ void	LogisticsData::addMechToInventory( LogisticsVariant* pVar, int addToForceGr
 		auto mech = std::make_unique<LogisticsMech>( pVar, count );
 		LogisticsMech* pMech = mech.get();
 		inventory.push_back( std::move(mech) );
+		pMech->setColors( baseColor, highlight1, highlight2 );
+		// Foot infantry the campaign does not sell (a recovered or authored unit) is kept in the inventory and the save like a loaded one:
+		// no force group, no pilot (the pilot's name is kept for the save).
+		if ( footHidden( pVar ) )
+		{
+			if ( pPilot ) pMech->keepPilotKey( pPilot->getFileName() );
+			return;
+		}
 		if ( addToForceGroup > -1 && addToForceGroup < 13 )
 			pMech->setForceGroup( addToForceGroup );
 		if ( pPilot && !pPilot->isDead() )
 			pMech->setPilot( pPilot );
-		pMech->setColors( baseColor, highlight1, highlight2 );
 		return;
 	}
 	else

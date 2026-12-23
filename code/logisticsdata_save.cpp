@@ -1047,7 +1047,7 @@ void	LogisticsData::setMissionCompleted( )
 						removeMechFromInventory( pMech->getName().c_str(), pMover->getPilot()->getName() );
 						LogisticsVariant* pVar = getVariant( (static_cast<BattleMech*>(pMover))->variantName ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
 						addMechToInventory( pVar, ForceGroupCount++, pPilot, base, highlight1, highlight2 );
-						if ( pPilot )
+						if ( pPilot && !footHidden( pVar ) )   // a hidden foot unit takes no pilot
 							pPilot->setUsed( true );
 
 					}
@@ -1081,7 +1081,7 @@ void	LogisticsData::setMissionCompleted( )
 						if ( pVariant )
 						{
 							addMechToInventory( pVariant, ForceGroupCount++, pPilot, base, highlight1, highlight2 );
-							if ( pPilot )
+							if ( pPilot && !footHidden( pVariant ) )   // a hidden foot unit takes no pilot
 								pPilot->setUsed( true );
 
 						}

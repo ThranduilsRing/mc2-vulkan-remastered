@@ -43,6 +43,8 @@ struct LogisticsPilot {
     std::string file;
     bool used = false;
     bool isUsed() const { return used; }
+    bool dead = false;
+    bool isDead() const { return dead; }
     const std::string& getFileName() const { return file; }
 };
 struct FitIniFile { std::vector<const LogisticsVariant*> written; std::vector<std::string> pilotKeys; };   // pilotKeys: the Pilot key each unit wrote (empty: none)
@@ -56,6 +58,7 @@ struct LogisticsMech {
     const std::string& getKeptPilotKey() const { return keptPilotKey; }
     void setPilot(LogisticsPilot* p) { pilot = p; if (p) p->used = true; }
     void setForceGroup(int g) { forceGroup = g; }
+    void setColors(unsigned long, unsigned long, unsigned long) {}
     int getForceGroup() const { return forceGroup; }
     void keepPilotKey(std::string key) { keptPilotKey = std::move(key); }
     void save(FitIniFile& file, int) const { file.written.push_back(variant); file.pilotKeys.push_back(pilot ? pilot->file : keptPilotKey); }   // LogisticsMech::save writes the pilot's file name, else the kept key
@@ -95,6 +98,15 @@ struct LogisticsData {
     }
     void save(FitIniFile& file) {
 #include "foot_save_inventory.inc"
+    }
+    // addMechToInventory's tail (verbatim): a unit recovered in a mission or authored into a quickstart mission joins the force group with its pilot.
+    void addRecovered(LogisticsVariant* pVar, int addToForceGroup, LogisticsPilot* pPilot) {
+        auto mech = std::make_unique<LogisticsMech>();
+        mech->variant = pVar;
+        LogisticsMech* pMech = mech.get();
+        inventory.push_back(std::move(mech));
+        const unsigned long baseColor = 0, highlight1 = 0, highlight2 = 0;
+#include "foot_add_inventory.inc"
     }
     // The load's pre-stockpile migration (verbatim): a vehicle outside the force group moves to the stockpile.
     struct Rules { bool purchaseVehicles = false; } rulesValue;
@@ -367,4 +379,24 @@ TEST_CASE("foot infantry seam: an old save without the stockpile block keeps a d
     second.save(again);
     CHECK(again.written == saved.written);
     CHECK(again.pilotKeys == saved.pilotKeys);
+}
+
+TEST_CASE("foot infantry seam: a hidden foot unit recovered in a mission or authored into a mission takes no force group and no pilot, and its Pilot key is kept") {
+    LogisticsVariant elemental; elemental.chassis.foot = true;   // a mech-chassis foot unit (an MCO Elemental) the campaign does not sell
+    LogisticsVariant hawk; hawk.sold = true;
+    LogisticsPilot pilot{"pmwscout"}, other{"pmwolf"};
+    LogisticsData data;
+    data.addRecovered(&elemental, 3, &pilot);
+    data.addRecovered(&hawk, 4, &other);
+    REQUIRE(data.inventory.size() == 2);
+    CHECK(data.inventory[0]->getForceGroup() == 0);              // not in the lance the next mission would drop
+    CHECK(data.inventory[0]->getPilot() == nullptr);
+    CHECK_FALSE(pilot.used);                                      // the pilot stays free for the roster
+    CHECK(data.inventory[0]->getKeptPilotKey() == "pmwscout");    // and the save still writes the key
+    CHECK(data.inventory[1]->getForceGroup() == 4);               // a shown unit joins as before
+    CHECK(data.inventory[1]->getPilot() == &other);
+    CHECK(data.getInventory().size() == 1);
+    FitIniFile saved;
+    data.save(saved);
+    CHECK(saved.pilotKeys[0] == "pmwscout");
 }
