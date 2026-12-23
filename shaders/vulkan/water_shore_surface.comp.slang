@@ -1,10 +1,10 @@
-// The waterSurfaceRow cliff filter, baked only when the raw visual field changes. On a map with an atoll sea (P.sea > 0, include/water_atoll.slang)
+// The waterSurfaceRow cliff filter, baked only when the raw visual field changes. On a map with an atoll sea (P.atoll, include/water_atoll.slang)
 // it also writes two smooth fields behind the surface, one value per terrain cell: how far the land closes a place in, and how much of the
 // open-sea swell reaches it. Packed as floor(enclosed * 4095) + open (0..0.999).
 #include "../include/terrain_cliff_math.hglsl"
 [[vk::binding(0, 0)]] StructuredBuffer<float> raw;
 [[vk::binding(1, 0)]] RWStructuredBuffer<float> surface;
-struct Params { int side; int coarse; float sea; int pad2; };   // coarse: terrain cells per side + 1; sea: water elevation, 0 = no atoll sea
+struct Params { int side; int coarse; float sea; int atoll; };   // coarse: terrain cells per side + 1; sea: water elevation, 0 and below are valid; atoll: 0 = no atoll sea
 [[vk::binding(2, 0)]] ConstantBuffer<Params> P;
 float rawAt(int2 p) {
     p = clamp(p, int2(0), int2(P.side - 1));
@@ -43,7 +43,7 @@ float atollField(int2 p) {
 void main(uint3 id : SV_DispatchThreadID) {
     if (id.x >= uint(P.side) || id.y >= uint(P.side)) return;
     int2 p = int2(id.xy);
-    if (P.sea > 0.0 && all(p < int2(P.coarse))) surface[P.side * P.side + p.x + p.y * P.coarse] = atollField(p);
+    if (P.atoll != 0 && all(p < int2(P.coarse))) surface[P.side * P.side + p.x + p.y * P.coarse] = atollField(p);
     uint index = id.x + id.y * uint(P.side);
     float c = rawAt(p);
     float n = rawAt(p + int2(0, -2)), s = rawAt(p + int2(0, 2));

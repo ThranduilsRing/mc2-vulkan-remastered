@@ -62,7 +62,7 @@
           "array": [],
           "array_stride": null,
           "matrix_stride": null,
-          "name": "pad0",
+          "name": "coarse",
           "offset": 4,
           "row_major": false,
           "type": "int"
@@ -71,16 +71,16 @@
           "array": [],
           "array_stride": null,
           "matrix_stride": null,
-          "name": "pad1",
+          "name": "sea",
           "offset": 8,
           "row_major": false,
-          "type": "int"
+          "type": "float"
         },
         {
           "array": [],
           "array_stride": null,
           "matrix_stride": null,
-          "name": "pad2",
+          "name": "atoll",
           "offset": 12,
           "row_major": false,
           "type": "int"
