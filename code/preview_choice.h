@@ -28,20 +28,6 @@ auto choosePreviewType(bool encExists, bool& selectedEnc, Load load, Release rel
     return type;
 }
 
-// A fit that draws nothing (no shape loaded) ends after this many consecutive idle frames instead of holding an empty box for ever.
-constexpr int kFitIdleFrames = 90;
-// Only a frame in which the camera was rendered and still drew nothing is idle: a screen that updates without rendering (sliding in) is not.
-inline int fitItersAfterIdle(int fitIters, bool haveDrawn, bool renderTried, int& idleFrames)
-{
-    if (!renderTried && fitIters > 0 && !haveDrawn)
-        return fitIters;
-    if (fitIters <= 0 || haveDrawn) {
-        idleFrames = 0;
-        return fitIters;
-    }
-    return ++idleFrames >= kFitIdleFrames ? 0 : fitIters;
-}
-
 // One log line for a mech that cannot be shown: the mech and the file that is missing.
 inline std::string missingModelMessage(std::string_view mech, std::string_view iniPath, bool iniExists)
 {

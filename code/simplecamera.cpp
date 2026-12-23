@@ -410,9 +410,7 @@ void SimpleCamera::render(long xOffset, long yOffset)
 					g_previewCaptureBounds = g_previewBoundsOnly = true;
 					g_previewBoundsMinX = g_previewBoundsMinY = 1e9f;
 					g_previewBoundsMaxX = g_previewBoundsMaxY = -1e9f;
-					if ( framed_ )
-					fitRenderTried_ = true;
-				previewShape->PreviewDraw(view);
+					previewShape->PreviewDraw(view);
 					g_previewCaptureBounds = g_previewBoundsOnly = false;
 					if (g_previewBoundsMaxX >= g_previewBoundsMinX && g_previewBoundsMaxY >= g_previewBoundsMinY)
 					{
@@ -638,8 +636,6 @@ long SimpleCamera::update()
 
 		if ( framed_ )
 		{
-			fitIters_ = fitItersAfterIdle( fitIters_, haveDrawn_, fitRenderTried_, fitIdleFrames_ );
-			fitRenderTried_ = false;
 			projectionAngle = framedPitch_;
 			// Fit phases (kFitIters iterations): the first fits height + width at the base yaw; the last kSweepIters
 			// iterations hold the yaw at the swing extremes (and halfway) and only ever widen the lens, so the idle
