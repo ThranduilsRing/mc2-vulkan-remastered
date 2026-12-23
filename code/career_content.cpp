@@ -1,4 +1,4 @@
-// GAMEPLAY-18.4 (career B1): engine glue for code/career_content.h. Reads the mounted Carver V campaign FIT for its mission order and
+// GAMEPLAY-18.4 (career B1): engine glue for code/career_content.h. Reads the mounted campaign FIT for its mission order and
 // asks the VFS which bytes (and which mod) serve each mission's FIT/PAK. Front end only: no sim state is read or written.
 #include "career_content.h"
 #include "cident.h"
@@ -27,8 +27,8 @@ std::string ownerOf(std::string_view path) {
 }
 }
 
-std::vector<std::string> campaignMissionOrder(std::string_view campaign) {
-    std::vector<std::string> out;
+std::vector<CampaignMission> campaignMissionOrder(std::string_view campaign) {
+    std::vector<CampaignMission> out;
     FullPathFileName path;
     path.init(campaignPath, std::string(campaign).c_str(), ".fit");
     FitIniFile file;
@@ -44,7 +44,10 @@ std::vector<std::string> campaignMissionOrder(std::string_view campaign) {
         for (long m = 0; m < std::min(missions, maxMissionsPerGroup); ++m) {
             if (file.seekBlock(std::format("Group{}Mission{}", g, m).c_str()) != NO_ERR) continue;
             std::string name = readFileName(file);
-            if (!name.empty() && std::find(out.begin(), out.end(), name) == out.end()) out.push_back(std::move(name));
+            if (name.empty() || std::any_of(out.begin(), out.end(), [&](const CampaignMission& c) { return c.mission == name; })) continue;
+            bool playLogistics = true;   // as LogisticsMissionInfo::init reads it: a missing key is TRUE
+            if (file.readIdBoolean("PlayLogistics", playLogistics) != NO_ERR) playLogistics = true;
+            out.push_back({std::move(name), !playLogistics});
         }
     }
     file.close();
@@ -78,32 +81,48 @@ bool factsStale(const std::vector<MissionFacts>& cachedFacts) {
 }
 }
 
-std::vector<Qualified> qualifyMounted() {
-    // The career window asks every frame: the verdicts are kept until the mounted mod or the VFS index changes (a mod switch or a
-    // rebuild bumps the generation), so the FIT parse, the digests and the log lines run once per mount.
+std::expected<Ground, std::string> mountedGround(Order order, std::string_view chosen) {
+    const std::string active = PlayerFrontEnd::activeModId();
+    std::vector<ModCampaign> campaigns;
+    if (order != Order::allMaps && !active.empty())
+        for (const auto& entry : mc2::vfs::enumerate("data/campaign/", ".fit"))
+            if (entry.provider == mc2::vfs::Provider::Mod && entry.mountName == active) {
+                const std::string campaign = campaignStem(entry.key);
+                campaigns.push_back({campaign, campaignMissionOrder(campaign).size()});
+            }
+    return groundFor(order, active, campaigns, chosen);
+}
+
+std::vector<Qualified> qualifyMounted(const Ground& ground) {
+    // The career window asks every frame: the verdicts are kept until the ground, the mounted mod or the VFS index changes (a mod switch or
+    // a rebuild bumps the generation), so the FIT parse, the digests and the log lines run once per mount.
     static std::string cachedMod;
+    static Ground cachedGround;
     static std::uint64_t cachedGeneration = 0;
     static std::vector<Qualified> cached;
     static std::vector<MissionFacts> cachedFacts;
     static bool haveCache = false;
     const std::string active = PlayerFrontEnd::activeModId();
     const std::uint64_t generation = mc2::vfs::generation();
-    if (haveCache && cachedMod == active && cachedGeneration == generation && !factsStale(cachedFacts)) return cached;
+    if (haveCache && cachedMod == active && cachedGround == ground && cachedGeneration == generation && !factsStale(cachedFacts)) return cached;
     std::vector<MissionFacts> facts;
-    if (active == carverMod)
-        for (const auto& name : campaignMissionOrder(carverCampaign)) facts.push_back(missionFacts(name));
-    auto verdicts = qualifyAll(active, carverCampaign, facts, carverKnownBad);
+    if (active == ground.mod)
+        for (const auto& [mission, authoredUnits] : campaignMissionOrder(ground.campaign)) {
+            facts.push_back(missionFacts(mission));
+            facts.back().authoredUnits = authoredUnits;
+        }
+    auto verdicts = qualifyAll(ground, active, facts, knownBadMissions);
     for (const auto& q : verdicts)
-        MC2_LOG(Core, Info, "[CAREER v1] event=qualify mod={} mission={} approved={} fingerprint={} reason=\"{}\"", q.source.mod,
+        MC2_LOG(Core, Info, "[CAREER v1] event=qualify mod={} mission={} approved={} fingerprint={} reason=\"{}\"", q.source.mod.empty() ? "-" : q.source.mod,
             q.source.mission, q.source.approved ? 1 : 0, q.source.fingerprint.empty() ? "-" : q.source.fingerprint, q.reason);
     if (verdicts.empty())
-        MC2_LOG(Core, Info, "[CAREER v1] event=qualify mod={} mission=- approved=0 fingerprint=- reason=\"no Carver V campaign mounted\"",
-            active.empty() ? "-" : active);
-    cachedMod = active; cachedGeneration = mc2::vfs::generation(); cached = verdicts; cachedFacts = std::move(facts); haveCache = true;
+        MC2_LOG(Core, Info, "[CAREER v1] event=qualify mod={} mission=- approved=0 fingerprint=- reason=\"campaign {} is not mounted\"",
+            active.empty() ? "-" : active, ground.campaign.empty() ? "-" : ground.campaign);
+    cachedMod = active; cachedGround = ground; cachedGeneration = mc2::vfs::generation(); cached = verdicts; cachedFacts = std::move(facts); haveCache = true;
     return verdicts;
 }
 
-Qualified qualifyMountedMission(std::string_view mission) {
-    return qualify(PlayerFrontEnd::activeModId(), carverCampaign, missionFacts(mission), carverKnownBad);
+Qualified qualifyMountedMission(const Ground& ground, std::string_view mission) {
+    return qualify(ground, PlayerFrontEnd::activeModId(), missionFacts(mission), knownBadMissions);
 }
 }

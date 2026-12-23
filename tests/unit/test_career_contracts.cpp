@@ -114,11 +114,11 @@ TEST_CASE("Career random contracts: the adapter launches any stage only in rando
     const std::string src = readSource("/code/logisticsdata_career.cpp");
     CHECK(src.find("if ( career.order == cr::Order::random ) return deployable ? cr::RandomContractGenerator( catalog ).offers( career )") != std::string::npos);
     CHECK(src.find("random ? setCurrentMissionAnyStage( mission.c_str() ) : setCurrentMission( mission.c_str() )") != std::string::npos);
-    CHECK(src.find("random ? !cr::hasWon( career, mission ) : getMissionAvailable( mission.c_str() )") != std::string::npos);
+    CHECK(src.find("random ? !cr::hasWon( career, mission ) : missionInfo && missionInfo->isMissionOpen( mission.c_str() )") != std::string::npos);
     CHECK(src.find("setSingleMission") == std::string::npos);
     CHECK(src.find("resetCampaignRoster") == std::string::npos);
     const std::string menu = readSource("/code/mainmenu.cpp");
-    CHECK(menu.find("mc2::gate::str<\"MC2_BOOT_CAREER_ORDER\">() == \"random\"") != std::string::npos);
+    CHECK(menu.find("named == \"random\" ? mc2::career::Order::random : named == \"allmaps\" ? mc2::career::Order::allMaps : mc2::career::Order::campaign") != std::string::npos);
 }
 
 TEST_CASE("Career random contracts (astra r3): the opening mission is never generated, accepted or launched on a random board") {

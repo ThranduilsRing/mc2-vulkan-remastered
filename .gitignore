@@ -34,6 +34,9 @@ data/art/*
 !data/fonts/
 !data/fonts/ui/
 !data/fonts/ui/*.ttf
+!data/campaign/
+data/campaign/*
+!data/campaign/mc2career.fit
 !data/hdr/
 !data/visual_tuning.json
 !data/terrain_materials.json

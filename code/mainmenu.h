@@ -104,6 +104,7 @@ class MainMenu: public LogisticsScreen
 		std::string rulesCampaign;		// the campaign picked in the picker
 		bool	rulesForSolo;			// the dialog was opened from the solo map list: ACCEPT stores the rules, nothing starts
 		bool	openCareerHub();	// the one place the career hub opens: ends the splash first
+		void	returnFromTrip();	// a career contract on a pack's map is over or given up: load the company, show the hub
 		bool	beginCampaignRules( std::string_view campaignFile );	// true = dialog shown; false = caller starts the campaign now
 		bool	promptToDisconnect;
 		bool	bLegal;

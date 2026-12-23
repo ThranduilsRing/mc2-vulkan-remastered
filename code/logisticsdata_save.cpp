@@ -261,7 +261,7 @@ long	LogisticsData::save( FitIniFile& file )
 	file.writeIdString( "ModDeps", PlayerFrontEnd::saveModField( mc2::mods::dependencies(PlayerFrontEnd::activeModDeps(), rules().mods, mc2::mods::catalogue("mods")) ).c_str() );
 
 	// save the campaign info
-	missionInfo->save( file );
+	missionInfo->save( file, mc2::career::homeSaveLabel( career ) );
 
 	int pilotCount = 0;
 	// save the pilots
@@ -365,6 +365,7 @@ void LogisticsData::reloadForModLayers()
 	vehiclePilot.reset();
 	vehiclePilotTried = false;
 	missionInfo.reset();
+	campaignChosen = false;   // initFast below loads campaign.fit: nobody picked that
 	m_phaseAComplete = m_phaseBComplete = false;
 	initFast();
 	MC2_LOG(Io, Info, "logistics: catalog reloaded for the mounted mod layers");
@@ -477,11 +478,17 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 
 	if (!missionInfo)
 		missionInfo = std::make_unique_for_overwrite<LogisticsMissionInfo>();
-	if (const auto restored = missionInfo->load(file); !restored)
+	const auto homeSlot = mc2::career::homeSlot(restoredCareer);
+	if (const auto restored = missionInfo->load(file, homeSlot); !restored)
 	{
 		savedChassisWanted = std::move(previousWanted);
 		return std::unexpected(restored.error());
 	}
+	campaignChosen = true;   // after the refusal: a refused file leaves the running game as it is
+	careerTrip.reset();   // another game was loaded, or the company itself: returnHome holds a copy
+	// The contract's map is gone: the company loads all the same, and a contract that was about to be played waits at the hub, where LAUNCH says why.
+	if (!homeSlot.mission.empty() && !missionInfo->contractIs(homeSlot.mission))
+		restoredCareer.recall();
 
 	mc2::rules::publish(mc2::rules::readFit(file, mc2::rules::legacyCampaignMods));
 	resetCampaignRoster();

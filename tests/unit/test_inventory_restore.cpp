@@ -12,6 +12,7 @@
 #include <format>
 #include <map>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <utility>
 
@@ -217,6 +218,12 @@ bool sameStem(std::string_view a, std::string_view b) { return ir::sameChassis(a
 namespace mc2 {
 namespace logistics_save = ::mc2::logistics_save;
 namespace inventory_restore = ::mc2::inventory_restore;
+namespace career {
+// The career's part in a load: the map its contract puts into the home campaign, and the step back when that map is gone.
+struct HomeSlot { std::string mission; bool won = false; };
+struct State { std::string map; bool recalled = false; void recall() { recalled = true; } };
+HomeSlot homeSlot(const State& s) { return {s.map}; }
+}
 namespace rules_switch {
 struct State { std::string pendingSave; };
 State& state() { static State value; return value; }
@@ -284,11 +291,15 @@ struct Campaign {
 };
 struct LogisticsMissionInfo {
     int loads = 0;   // the live object counts the loads it ran; a refused file must never reach it
-    std::expected<void, long> load(FitIniFile& file) {
+    bool refuses = false, mapThere = true;   // this object alone refuses: the probe before it accepted the file
+    std::string slot;
+    std::expected<void, long> load(FitIniFile& file, const mc2::career::HomeSlot& home = {}) {
         ++loads;
-        if (file.missionFails) return std::unexpected(INVALID_FILE_NAME);
+        if (file.missionFails || refuses) return std::unexpected(INVALID_FILE_NAME);
+        slot = mapThere ? home.mission : "placeholder";
         return {};
     }
+    bool contractIs(std::string_view map) const { return slot == map; }
 };
 
 struct LogisticsData {
@@ -300,6 +311,9 @@ struct LogisticsData {
     std::vector<std::string> savedChassisWanted{"oldchassis"};
     std::unique_ptr<LogisticsMissionInfo> missionInfo = std::make_unique<LogisticsMissionInfo>();
     bool m_phaseBComplete = true, pendingCatalog = false;
+    bool campaignChosen = false;
+    std::optional<int> careerTrip{7};   // a pack's map is being played, the company waits in its save
+    mc2::career::State savedCareer;
     int rebuilds = 0, commits = 0, currentRules = 1, writtenRules = 0;
     LogisticsData() { instance = this; addVariant("stock"); }
     // As in production, destruction does not assign instance. RestoreInstance
@@ -374,6 +388,7 @@ std::expected<void, long> LogisticsData::validateCampaignSave(FitIniFile& file) 
 #include "refused_reader.inc"
 #include "refused_preflight.inc"
 std::expected<void, long> LogisticsData::load(FitIniFile& file) {
+    [[maybe_unused]] auto& restoredCareer = savedCareer;
 #include "refused_load.inc"
     ++commits;
     return {};
@@ -491,6 +506,40 @@ TEST_CASE("refused campaign: unchanged catalog and mission refusals restore save
     CHECK(f.live.campaign == before);
     CHECK(f.live.rebuilds == 0);
     CHECK(LogisticsData::probes == 0);
+}
+
+TEST_CASE("1060 a refused load keeps the trip and the chosen campaign; an accepted one ends both") {
+    Fixture f;
+    auto file = saved("stock");
+    SUBCASE("variant refusal") { file.blocks["Variant0"]["Component"] = "9999"; }
+    SUBCASE("the campaign cannot load") { file.missionFails = true; }
+    SUBCASE("the live campaign refuses what the probe accepted") { f.live.missionInfo->refuses = true; }
+    f.live.savedCareer.map = "mc2_05";
+    CHECK_FALSE(f.live.load(file).has_value());
+    CHECK(f.live.careerTrip.has_value());
+    CHECK_FALSE(f.live.campaignChosen);
+    CHECK_FALSE(f.live.savedCareer.recalled);
+    CHECK(f.live.savedChassisWanted == std::vector<std::string>{"oldchassis"});
+    CHECK(f.live.commits == 0);
+
+    Fixture g;
+    auto good = saved("stock");
+    REQUIRE(g.live.load(good).has_value());
+    CHECK_FALSE(g.live.careerTrip.has_value());
+    CHECK(g.live.campaignChosen);
+}
+
+TEST_CASE("1060 a load puts the contract's map into the home campaign; a map that is gone calls the contract back and still loads") {
+    for (const bool there : {true, false}) {
+        CAPTURE(there);
+        Fixture f;
+        auto file = saved("stock");
+        f.live.savedCareer.map = "mc2_05";
+        f.live.missionInfo->mapThere = there;
+        REQUIRE(f.live.load(file).has_value());
+        CHECK(f.live.missionInfo->contractIs("mc2_05") == there);
+        CHECK(f.live.savedCareer.recalled != there);
+    }
 }
 
 // A save of a removed mod's campaign: its campaign file is gone, so LogisticsMissionInfo::load refuses it. That refusal must come

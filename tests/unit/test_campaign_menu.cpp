@@ -362,6 +362,14 @@ TEST_CASE("campaign menu/a campaign whose declared packs are missing is listed a
     fs::remove_all(root.parent_path().parent_path());
 }
 
+// Trigger: code/mainmenu.cpp startCareerCompany. Item 1060: a session without a mod starts Carver V from New Campaign, then a career.
+TEST_CASE("campaign menu/a campaign career stays on the layers of the campaign the player started, never on a solo pack's") {
+    using namespace PlayerFrontEnd;
+    const ModLayers session{"", "hd-textures"}, mounted{"carver-v", "mco-compat"};
+    CHECK(careerStart(true, mounted, session) == mounted);
+    CHECK(careerStart(false, mounted, session) == session);
+}
+
 // Trigger: code/mainmenu.cpp mountCampaign/beginCampaignRules, GuiRuntime/PlayerFrontEnd.h StagedCampaign. HUNT-028 C01.
 namespace {
 struct FakeMenu {   // mirrors the menu: the mounted layers and a roster that every layer switch rebuilds (reloadForModLayers)

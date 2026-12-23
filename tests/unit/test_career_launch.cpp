@@ -93,7 +93,7 @@ TEST_CASE("Career launch: the adapter never goes through the solo reset path") {
     CHECK(src.find("setSingleMission") == std::string::npos);
     CHECK(src.find("resetCampaignRoster") == std::string::npos);
     CHECK(src.find("setCurrentMission( mission.c_str() )") != std::string::npos);
-    CHECK(src.find("qualifyMountedMission( mission )") != std::string::npos);   // the launch qualifies again; never the stored copy
+    CHECK(src.find("qualifyMountedMission( careerGround(), mission )") != std::string::npos);   // the launch qualifies again; never the stored copy
 }
 
 TEST_CASE("Career launch (astra r3): a restored random contract naming the opening mission never launches") {

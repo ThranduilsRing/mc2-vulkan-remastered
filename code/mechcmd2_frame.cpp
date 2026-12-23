@@ -6,6 +6,7 @@
 // Game main: the per-frame renderer update, engine termination and DoGameLogic.
 // Declared in the class headers; shared names in mechcmd2_internal.h.
 #include "mechcmd2_internal.h"
+#include "logisticsdata.h"
 #include "game_editor.h"
 #include "render_resource_owners.h"
 #include "prewarm.h"
@@ -688,7 +689,7 @@ void __stdcall DoGameLogic()
 		if (loadInMissionSave)
 		{
             char savegame_path[1024];
-            S_snprintf(savegame_path, sizeof(savegame_path)/sizeof(savegame_path[0]), "%s" PATH_SEPARATOR "testgame.ims", savePath);
+            S_snprintf(savegame_path, sizeof(savegame_path)/sizeof(savegame_path[0]), "%s", LogisticsData::quickSavePath().c_str());
 #ifdef MC2_ALLOC_STATS
 			static int s_reloadNo = 0;
 			extern void mc2AllocStatsSnapshot(long long*, long long*);
