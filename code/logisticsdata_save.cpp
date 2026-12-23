@@ -290,6 +290,7 @@ long	LogisticsData::save( FitIniFile& file )
 	// save the inventory
 	for ( auto mIter = inventory.begin(); mIter != inventory.end(); ++mIter )
 		{
+			if ( !footHidden( (*mIter)->getVariant() ) ) (*mIter)->keepPilotKey( {} );   // a unit shown since the load has no stale key to write
 			(*mIter)->save( file, mechCount++ );
 		}
 
@@ -896,7 +897,7 @@ std::expected<void, long> LogisticsData::loadMech( FitIniFile& file, int& count 
 			}
 			else for ( auto pIter = pilots.begin(); pIter != pilots.end(); ++pIter )
 			{
-				if ( mc2::str::iequals( (*pIter).getFileName(), *pilotKey ) )
+				if ( !(*pIter).isUsed() && mc2::str::iequals( (*pIter).getFileName(), *pilotKey ) )   // a pilot a unit already holds is not given twice
 				{
 					pMech->setPilot( &(*pIter ) );
 					count++;
