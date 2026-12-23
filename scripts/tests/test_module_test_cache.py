@@ -141,6 +141,33 @@ def test_run_all_splits_the_recorded_long_pole_and_keeps_module_order(monkeypatc
     assert seen == {"slow.py": 4, "fast.py": 0, "new.py": 0}
 
 
+def test_a_split_module_stays_split_and_every_run_module_tells_its_time(monkeypatch, tmp_path, capsys):
+    """Split over 4 workers it took 15 s: in one process that is a minute, so the next run splits it again."""
+    import run_tools_tests as runner
+    monkeypatch.setattr(runner, "xdist_available", lambda: True)
+    monkeypatch.setattr(runner, "SPLIT_SECS", 40.0)
+    monkeypatch.setattr(runner, "SPLIT_WORKERS", 4)
+    monkeypatch.setattr(runner, "recorded_runs", lambda cache, tier: {"was_split.py": {"secs": 15.0, "workers": 4}, "short.py": {"secs": 15.0}})
+    seen = {}
+    monkeypatch.setattr(runner, "run_module", lambda mod, env, workers=0: seen.update({mod: workers}) or (mod, 0, [], "1 passed"))
+    runner.run_all(["short.py", "was_split.py"], 1, "test", True, False)
+    assert seen == {"was_split.py": 4, "short.py": 0}
+    told = sorted(line for line in capsys.readouterr().out.splitlines() if line.startswith("[run_tests] module "))
+    assert told == ["[run_tests] module short.py rc=0 secs=0 workers=1", "[run_tests] module was_split.py rc=0 secs=0 workers=4"]
+
+
+def test_the_workers_of_a_run_are_stored_with_its_time(tmp_path, monkeypatch):
+    cache = mtc.ModuleTestCache(str(_repo(tmp_path)), "t")
+    cache.workers["m.py"] = 4
+
+    def run(env):
+        with open(os.path.join(env["MC2_AUDIT_OUT"], "a.json"), "w", encoding="utf-8") as f:
+            json.dump({"reads": {}, "dirs": {}, "opaque": []}, f)
+        return 0, "1 passed", None
+    mtc.run_with_cache(cache, "m.py", "cmd", run)
+    assert mtc.newest_runs(cache.root, "t")["m.py"]["workers"] == 4
+
+
 def _git(repo, *a):
     console_child.run_console(subprocess.run, ["git", "-C", str(repo), *a], check=True, capture_output=True)
 

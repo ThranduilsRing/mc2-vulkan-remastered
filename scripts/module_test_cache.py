@@ -175,6 +175,7 @@ class ModuleTestCache:
             self._import_single_file()
         self._extras = None
         self.miss: dict[str, str] = {}
+        self.workers: dict[str, int] = {}     # {module: the pytest-xdist workers its run was given}
         self.meta = f"{MODULE_CACHE_VERSION}|{cc.versions()}"
         self.stats = {"hit": 0, "ran": 0, "uncacheable": 0}
 
@@ -432,7 +433,7 @@ class ModuleTestCache:
                 "secs": secs, "reads": len(reads), "dirs": len(dirs), "globs": len(globs)}
         if full_pass and self.enabled:
             entry = {"meta": self.meta, "cmd": cmd, "reads": {k: v[0] for k, v in reads.items()},
-                     "dirs": dirs, "dir_views": dir_views, "secs": secs, "kinds": info["kinds"], "opaque": info["opaque"][:6]}
+                     "dirs": dirs, "dir_views": dir_views, "secs": secs, "workers": self.workers.get(label, 1), "kinds": info["kinds"], "opaque": info["opaque"][:6]}
             if need:
                 now = self.extras_now()
                 ex = {k: now[k] for k in ("head", "list") if k in need}

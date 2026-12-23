@@ -94,9 +94,10 @@ def test_run_all_never_exceeds_the_board(monkeypatch, tmp_path):
 
 
 @pytest.mark.timeout(120)
-def test_board_names_its_slot_map_to_the_pytest_rows(tmp_path):
+def test_board_names_its_slot_map_to_the_pytest_rows_and_hands_on_the_time_of_each_module(tmp_path):
     script = Path(ROOT, "scripts/check-contracts.sh").read_text(encoding="utf-8")
-    probe = r'run_check "scripts_tests" "test \"$MC2_TEST_JOBS\" -eq 1 && test \"\$MC2_BOARD_JOBS\" -eq 6 && grep -qx scripts_tests \"\$MC2_BOARD_DIR\"/*.run"'
+    probe = (r'run_check "scripts_tests" "test \"$MC2_TEST_JOBS\" -eq 1 && test \"\$MC2_BOARD_JOBS\" -eq 6 && grep -qx scripts_tests \"\$MC2_BOARD_DIR\"/*.run'
+             ' && echo [run_tests] module scripts/tests/test_x.py rc=0 secs=71 workers=4"')
     script, n = re.subn(r'^run_check "scripts_tests".*$', lambda _: probe, script, flags=re.M)
     assert n == 1
     fixture = tmp_path / "board.sh"
@@ -108,3 +109,7 @@ def test_board_names_its_slot_map_to_the_pytest_rows(tmp_path):
                             **console_child.child_kwargs(redirected=True))
     assert result.returncode == 0, result.stdout + result.stderr
     assert "scripts_tests" in result.stdout
+    rows = [line for line in result.stdout.splitlines() if line.startswith("[contracts] row ")]
+    assert [r.partition(" secs=")[0] for r in rows[:2]] == ["[contracts] row start: scripts_tests", "[contracts] row done: scripts_tests rc=0"]
+    assert rows[2:] == ["[contracts] row start: scripts_tests:scripts/tests/test_x.py",
+                        "[contracts] row done: scripts_tests:scripts/tests/test_x.py rc=0 secs=71"]

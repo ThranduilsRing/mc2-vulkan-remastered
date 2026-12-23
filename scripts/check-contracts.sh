@@ -549,6 +549,11 @@ _drain_queue() {
     done
     wait
     for i in "${ser2[@]}"; do _par_worker "$i"; done
+    # The time of each test file a pytest row ran, as lines of their own after the last row (tools/ops/slow_checks.py reads them like rows).
+    for ((i = 0; i < n; i++)); do
+        case "${Q_LABEL[$i]}" in scripts_tests|tools_tests) ;; *) continue ;; esac
+        [ ! -f "$_PAR_DIR/$i.out" ] || { cat "$_PAR_DIR/$i.out"; echo; } | sed -nE "s#^\[run_tests\] module (\S+) rc=(-?[0-9]+) secs=([0-9]+).*#[contracts] row start: ${Q_LABEL[$i]}:\1\n[contracts] row done: ${Q_LABEL[$i]}:\1 rc=\2 secs=\3#p"
+    done
     # Replay in registration order through the serial finishing code.
     local out rc ms
     for ((i = 0; i < n; i++)); do
