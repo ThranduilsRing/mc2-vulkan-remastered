@@ -296,7 +296,7 @@ def main(argv=None) -> int:
     sub.add_parser("census")
     r = sub.add_parser("run")
     r.add_argument("--scope", choices=("cpp", "header", "all"), default="cpp")
-    r.add_argument("--tree", default="build64-ninja")
+    r.add_argument("--tree", default="build-alltargets")
     r.add_argument("--max-files", type=int, default=20)
     r.add_argument("--max-objs", type=int, default=120)
     r.add_argument("--max-header-includers", type=int, default=150)

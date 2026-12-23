@@ -367,6 +367,9 @@ def test_the_build_tree_is_made_in_the_worktree_cold_and_by_name_only(tmp_path, 
         rth.tidy_lock.prepare_tree(str(tmp_path), "build-alltargets")
     (cmd, kw), = seen
     assert kw["cwd"] == str(tmp_path) and kw["env"]["MC2_ALLOW_COLD"] == "1" and cmd[1].endswith("build_all_targets.py")
+    with pytest.raises(SystemExit, match="every object built"):     # a tree that is not built whole would leave includers out of the proof
+        rth.tidy_lock.prepare_tree(str(tmp_path), "build64-ninja")
+    assert len(seen) == 1
     with pytest.raises(SystemExit, match="folder name"):
         rth.tidy_lock.prepare_tree(str(tmp_path), "/elsewhere/build")
 
