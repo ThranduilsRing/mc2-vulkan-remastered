@@ -128,7 +128,7 @@ def cmd_mission(a):
     files, pak, report = mission.build(
         raster, ground, materials, stem, "MW4 " + name,
         stock.read("data/missions/mc2_01.pak")[0], stock.read("data/missions/mc2_01.fit")[0],
-        chassis, a.lance, a.enemies)
+        chassis, a.lance, a.enemies, a.foe_bearing)
     out = Path(a.mods) / stem
     mission.write(out, stem, files, pak)
     report["sha256"] = _sha256(out)
@@ -200,6 +200,8 @@ def main(argv=None):
                         "(the game log's [PACKAGE_CHASSIS] line shows the real one)")
     p.add_argument("--lance", type=int, default=1, choices=range(1, mission.PLAYERS + 1), help="player mechs")
     p.add_argument("--enemies", type=int, default=1, choices=range(1, 4), help="stock enemy mechs")
+    p.add_argument("--foe-bearing", type=float, default=0.0,
+                   help="degrees south of east where the first enemy stands (a scripted run aims along it)")
     p.set_defaults(fn=cmd_mission)
     p = sub.add_parser("mech")
     p.add_argument("install")

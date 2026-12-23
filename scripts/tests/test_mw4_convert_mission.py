@@ -262,3 +262,12 @@ def test_play_pack_check_names_wrong_and_missing_files(tmp_path):
     assert "game registered 1189" in play.check(tmp_path, "m", "argus", log)[0]
     (tmp_path / "mw4_argus/data/tgl/mw4_argus.glb").unlink()
     assert play.check(tmp_path, "m", "argus") == ["missing: mw4_argus/data/tgl/mw4_argus.glb"]
+
+
+def test_first_enemy_lies_on_the_asked_bearing():
+    open_cells = np.ones((180, 180), bool)
+    open_cells[[0, -1]] = open_cells[:, [0, -1]] = False
+    for deg in (0.0, 6.0, -20.0):
+        players, foes, _ = mission.pick_spots(open_cells, 1, 1, foe_deg=deg)
+        (r0, c0), (r1, c1) = players[0], foes[0]
+        assert np.degrees(np.arctan2(r1 - r0, c1 - c0)) == pytest.approx(deg, abs=1.5)

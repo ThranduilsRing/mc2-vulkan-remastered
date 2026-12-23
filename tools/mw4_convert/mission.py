@@ -150,9 +150,10 @@ def terrain_types(materials, ground, n, side_m):
     return lut[materials[np.ix_(k, k)]], table
 
 
-def pick_spots(open_cells, enemies=3, lance=PLAYERS, near_wu=1500.0, far_wu=3000.0, level=None):
+def pick_spots(open_cells, enemies=3, lance=PLAYERS, near_wu=1500.0, far_wu=3000.0, level=None, foe_deg=0.0):
     """Player cells near the map centre and enemy cells 300 to 600 m away, all in the largest region
-    and, where the map has room for it, on `level` ground."""
+    and, where the map has room for it, on `level` ground. The first enemy lies `foe_deg` degrees south of
+    east (the lattice angle, rows run south), the others evenly round the circle."""
     lab, sizes = regions(open_cells)
     if len(sizes) < 2:
         raise MissionError("no passable cell")
@@ -180,7 +181,7 @@ def pick_spots(open_cells, enemies=3, lance=PLAYERS, near_wu=1500.0, far_wu=3000
     for k in range(enemies):
         if not len(ring):
             break
-        want = 2 * np.pi * k / enemies
+        want = 2 * np.pi * k / enemies + np.radians(foe_deg)
         ang = np.arctan2(ring[:, 0] - start[0], ring[:, 1] - start[1])
         p = ring[np.argmin(np.abs(np.angle(np.exp(1j * (ang - want)))))]
         if all(np.abs(p - q).max() >= 4 for q in foes):
@@ -297,7 +298,7 @@ def _tga(rgb):
 
 
 def build(raster, ground, materials, stem, title, template_pak, template_fit, chassis=None, lance=PLAYERS,
-          enemies=3):
+          enemies=3, foe_deg=0.0):
     """({relative path: bytes}, pak, report) of the whole mod; no file is written.
     `ground`/`materials` None: the map's own images could not be read, the ground is PLAIN_GROUND.
     `chassis`: (converted mech mod, object number) for the first player unit."""
@@ -317,7 +318,7 @@ def build(raster, ground, materials, stem, title, template_pak, template_fit, ch
     types, table = terrain_types(materials, ground, n, raster.side_m)
     flags = cell_flags(raster.heights, raster.inside)
     open_cells = (flags & mw4map.PASSABLE) != 0
-    players, foes, _ = pick_spots(open_cells, enemies, lance, level=level_cells(raster.heights))
+    players, foes, _ = pick_spots(open_cells, enemies, lance, level=level_cells(raster.heights), foe_deg=foe_deg)
     colour = colour_map(ground, n, raster.side_m)
     movement = build_move(flags)
     move = validate_move(movement, n * CELLS)

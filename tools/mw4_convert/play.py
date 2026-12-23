@@ -16,6 +16,7 @@ from pathlib import Path
 from . import __main__ as cli
 from . import mission
 
+FOE_BEARING = "6"  # the enemy stands where the Argus can aim at it with its twist steps (scripts/ pilot run)
 CHASSIS_LINE = re.compile(r"\[PACKAGE_CHASSIS\] registered (\S+) stem=\S+ objType=(\d+)")
 
 
@@ -56,7 +57,7 @@ def cmd_convert(a):
     common = [a.install]
     cli.main(["mech", *common, a.mech, "--mc2", a.mc2, "--mods", str(mods)])
     cli.main(["mission", *common, a.map, "--mc2", a.mc2, "--mods", str(mods), "--mech", a.mech,
-              "--lance", "1", "--enemies", "1"])
+              "--lance", "3", "--enemies", "1", "--foe-bearing", FOE_BEARING])
     bad = check(mods, a.map, a.mech)
     print("check: %s" % ("whole" if not bad else "; ".join(bad)))
     raise SystemExit(1 if bad else 0)
