@@ -974,8 +974,11 @@ TEST_CASE("unit icons: subjectByStem takes an exact file stem before another cha
     std::vector<std::unique_ptr<Variant>> variants;
     variants.push_back(std::make_unique<Variant>(Variant{"data/objects/first_cat.csv", {"shared"}}));
     variants.push_back(std::make_unique<Variant>(Variant{"data/objects/shared.csv", {"shared"}}));
-    const auto file = [](const Variant& v) { return v.file; };
-    CHECK(unit_icons::subjectByStem(variants, "shared", file) == "data/objects/shared.csv");
-    CHECK(unit_icons::subjectByStem(variants, "first_cat", file) == "data/objects/first_cat.csv");
-    CHECK_FALSE(unit_icons::subjectByStem(variants, "nothing", file).has_value());
+    const auto find = [&](std::string_view stem) {
+        const auto found = unit_icons::subjectByStem(variants, stem, [](const Variant& v) { return unit_icons::Subject{v.file, v.file}; });
+        return found ? found->file : std::string("none");
+    };
+    CHECK(find("shared") == "data/objects/shared.csv");
+    CHECK(find("first_cat") == "data/objects/first_cat.csv");
+    CHECK(find("nothing") == "none");
 }
