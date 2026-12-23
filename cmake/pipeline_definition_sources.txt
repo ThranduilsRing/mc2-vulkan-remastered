@@ -28,3 +28,4 @@ GameOS/gameos/vulkan_vfx_island.cpp
 GameOS/gameos/vulkan_water_island_images.cpp
 GameOS/gameos/vulkan_water_island_init.cpp
 GameOS/gameos/vulkan_water_reflect_bake.cpp
+GameOS/gameos/vulkan_water_wave_field.cpp
