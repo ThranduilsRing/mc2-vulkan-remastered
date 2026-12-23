@@ -36,7 +36,8 @@
 #include <vector>
 #include <array>
 #include <format>
-#include "../GameOS/gameos/utils/mc2log.h"
+#include "../GameOS/gameos/utils/mc2log.h"
+#include "Gates/gate.h"
 
 bool objectiveObservationEnabled();
 void objectiveObservationWav(const char*, const char*, int, const char*, bool);
@@ -1154,6 +1155,24 @@ void SoundSystem::playABLSFX (long sfxId)
 }	
 
 //---------------------------------------------------------------------------
+void logScriptVoiceRequest(const char* source, std::string_view name)
+{
+	if (!mc2::gate::get<"MC2_SIM_IDENTITY_TRACE_DETAIL">()) return;
+	mc2::fmt::print_err("[SCRIPT_VOICE] t={:.4f} src={} name={} speech_ends={:.4f} pending={}
+", scenarioTime, source, name,
+	                    matchScriptVoice.speechEndsAt(), matchScriptVoice.pendingCount());
+}
+
+void logScriptVoiceAnswer(bool playing)
+{
+	static bool last = false;
+	if (playing == last) return;
+	last = playing;
+	if (!mc2::gate::get<"MC2_SIM_IDENTITY_TRACE_DETAIL">()) return;
+	mc2::fmt::print_err("[SCRIPT_VOICE] t={:.4f} src=answer playing={}
+", scenarioTime, playing ? 1 : 0);
+}
+
 void SoundSystem::playABLDigitalMusic (long musicId)
 {
 	playDigitalMusic(musicId);

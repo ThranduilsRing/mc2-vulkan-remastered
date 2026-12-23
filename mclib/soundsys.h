@@ -159,6 +159,12 @@ inline MusicFadeStep advanceMusicFade (MusicFade& fade, float frameLength, float
 }
 
 //---------------------------------------------------------------------------
+// One diagnostic line per script voice request in a match (MC2_SIM_IDENTITY_TRACE_DETAIL): which call asked for which name, when on the
+// mission clock, and when the voice clock says the speech ends. Never read by the game.
+void logScriptVoiceRequest(const char* source, std::string_view name);
+// The same line when the answer isPlayingVoiceOver gives the script changes: the start and the end of each voice as the script hears it.
+void logScriptVoiceAnswer(bool playing);
+
 class SoundSystem
 {
 	//Data Members

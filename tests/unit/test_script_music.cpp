@@ -244,7 +244,8 @@ TEST_CASE("Match sound wiring: every voice producer starts its clock before defe
 TEST_CASE("Match sound wiring: voice query and stop use the script clock only in a match")
 {
 	const auto query = scriptSoundBody("code/ablmc2_camera.cpp", "void execIsPlayingVoiceOver");
-	const auto clock = query.find("ABLi_pushBoolean(matchScriptVoice.isPlaying(scenarioTime))");
+	const auto clock = query.find("matchScriptVoice.isPlaying(scenarioTime)");
+	CHECK(query.find("ABLi_pushBoolean(playing)") > clock);
 	REQUIRE(clock != std::string::npos);
 	CHECK(query.find("if (mc2::net::active())") < clock);
 	CHECK(clock < query.find("else"));
@@ -440,3 +441,16 @@ TEST_CASE("Match sound: mission reset clears music, voice, pending WAVs and sile
 }
 
 #endif
+
+TEST_CASE("Match voice: speechEndsAt and pendingCount name what the diagnostic line prints")
+{
+	ScriptVoice voice;
+	CHECK(voice.speechEndsAt() == 0.0);
+	CHECK(voice.playFilm("V1A", 10.0));
+	CHECK(voice.speechEndsAt() == doctest::Approx(10.0 + 318.0 / 15.0));
+	voice.queueWave("unknown", 11.0);
+	CHECK(voice.pendingCount() == 1);
+	voice.stop();
+	CHECK(voice.pendingCount() == 0);
+	CHECK(voice.speechEndsAt() == 0.0);
+}
