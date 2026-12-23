@@ -14,7 +14,7 @@ import build_borrow  # noqa: E402
 import build_tokens  # noqa: E402
 import console_child  # noqa: E402
 
-COUNTER = "import sys,time\nn=0\nwhile True:\n    n+=1\n    open(sys.argv[1],'w').write(str(n))\n    time.sleep(0.02)\n"
+COUNTER = "import sys,time\nwhile True:\n    open(sys.argv[1],'a').write('.')\n    time.sleep(0.02)\n"
 
 
 @pytest.fixture
@@ -46,9 +46,9 @@ def until(check, seconds=20):
 
 
 def moves(out):
-    first = out.read_text()
+    first = out.stat().st_size   # it only grows: a rewritten file can be caught empty twice and look still
     time.sleep(0.4)
-    return out.read_text() != first
+    return out.stat().st_size != first
 
 
 def lane(d, want=6, free=lambda: True, wait=0.05):
@@ -272,11 +272,43 @@ def test_a_waiting_lane_or_warm_build_does_not_keep_a_borrower_out(pool):
         t.close()
 
 
-def test_a_build_without_places_ends_orphans_too(pool, monkeypatch):
-    seen = []
-    monkeypatch.setattr(build_tokens, "token_dir", lambda: pool)
-    monkeypatch.setattr(build_borrow, "end_orphans", seen.append)
-    assert build_borrow.start(None) is None and seen == [pool]
+@pytest.fixture
+def held_deps(pool, tmp_path, monkeypatch):
+    """A dead builder's paused ninja that still has <tree>/.ninja_deps open, which Windows then does not let anyone delete."""
+    deps = tmp_path / ".ninja_deps"
+    monkeypatch.setenv("MC2_BUILD_TOKEN_DIR", pool)
+    p = subprocess.Popen([sys.executable, "-c", "import sys\nf=open(sys.argv[1],'w')\nprint(1,flush=True)\nsys.stdin.read()", str(deps)],
+                         **console_child.child_kwargs(stdin=subprocess.PIPE, stdout=subprocess.PIPE))
+    p.stdout.readline()
+    ninja = psutil.Process(p.pid)
+    ninja.suspend()
+    os.makedirs(pool, exist_ok=True)
+    with open(os.path.join(pool, "paused-1.json"), "w", encoding="utf-8") as f:
+        json.dump({"owner": [os.getpid(), 1.0], "ninjas": [[p.pid, ninja.create_time()]]}, f)
+    yield deps
+    p.kill()
+    p.communicate()
+
+
+@pytest.mark.parametrize("entry", ["build", "warm"])
+def test_a_paused_orphan_is_gone_before_the_next_build_touches_the_tree(held_deps, tmp_path, monkeypatch, entry):
+    """Self-review of 3b898f8528: it was ended only just before ninja; reconfiguring removes .ninja_deps earlier and failed at every retry."""
+    import ninja_build
+    real = ninja_build.TreeLock
+    monkeypatch.setenv("MC2_BUILD_TOKENS", "0")
+    monkeypatch.setattr(ninja_build, "TreeLock", lambda root, tree: real(str(tmp_path), "tree"))
+    monkeypatch.setattr(ninja_build, "warm_should_yield", lambda start=False: False)
+
+    class Touched(Exception):
+        pass
+
+    def touch(root, tree):
+        os.remove(held_deps)
+        raise Touched
+    monkeypatch.setattr(ninja_build, "ensure_tree", touch)
+    monkeypatch.setattr(sys, "argv", [ninja_build.__file__, "mc2_tests", "-j1"])
+    with pytest.raises(Touched):
+        ninja_build.main() if entry == "build" else ninja_build._warm_locked(str(tmp_path), [], "tree", None)
 
 
 def test_a_queued_owner_build_gets_a_freed_lane_place_before_a_borrower(pool):
