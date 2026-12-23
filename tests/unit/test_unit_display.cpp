@@ -605,6 +605,7 @@ TEST_CASE("unit icons: a helicopter takes a mech's lookup, a ground vehicle the 
 
 TEST_CASE("a helicopter's front art is one pick for the mission's blit and for storage (hudFrontKey), sized, unsized and mod candidates competing") {
     using unit_icons::hudFrontKey;
+    using unit_icons::hudIconSource;
     const auto rankOf = [](const std::map<std::string, int>& ranks) {
         return [&ranks](const std::string& key) { const auto it = ranks.find(key); return it == ranks.end() ? 1000001 : it->second; };
     };
@@ -624,4 +625,13 @@ TEST_CASE("a helicopter's front art is one pick for the mission's blit and for s
     size_t uses = 0;
     for (size_t at = src.find("hudFrontKey("); at != std::string::npos; at = src.find("hudFrontKey(", at + 1)) ++uses;
     CHECK(uses == 2);
+    // storage draws at the size MechIcon gives blit (hudIconSource), not the template's 25x30 rectangle: 25x30 at 640, 32x38 at 800, 40x48 from 1024
+    CHECK(src.find("hudFrontKey(\"front\", query.stem, static_cast<int>(frontSource.width), static_cast<int>(frontSource.height)") != std::string::npos);
+    CHECK(src.find("source.width()), static_cast<int>(source.height()), frontRank") == std::string::npos);
+    for (const int width : {640, 800, 1024, 1920}) {
+        const auto size = hudIconSource(width, width);
+        INFO("width " << width);
+        CHECK(size.width == (width == 640 ? 25 : width == 800 ? 32 : 40));
+        CHECK(size.height == (width == 640 ? 30 : width == 800 ? 38 : 48));
+    }
 }

@@ -399,12 +399,17 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
         const auto hud = hudIconSource(Environment.drawableWidth, Environment.screenWidth, vehicle);
         return std::format("hud/{}/front/{}", std::filesystem::path(hud.sheet).stem().string(), stem);
     };
-    // The front art at this widget's size, picked as the mission's blit picks it (hudFrontKey): a helicopter's authored size wins here too.
-    const auto frontRank = [&](const std::string& key) {
-        const auto found = namedPriority.find(canonical(key));
-        return found != namedPriority.end() && registry.find(key) && namedHudServesVehicle(ground, found->second) ? found->second : 1000001;
+    // The front art at the size the mission's MechIcon draws (hudIconSource, not the template's rectangle), picked as blit picks it (hudFrontKey):
+    // a helicopter's authored size wins here too, and a stock mech keeps the high-detail source the bay scales.
+    const auto frontRank = [&](std::string_view key) -> int {
+        const std::string name(key);
+        const auto found = namedPriority.find(canonical(name));
+        if (found == namedPriority.end() || !registry.find(name)) return 1000001;
+        const auto& [file, rank] = *found;
+        return namedHudServesVehicle(ground, rank) ? rank : 1000001;
     };
-    query.hud = {hudFrontKey("front", query.stem, static_cast<int>(source.width()), static_cast<int>(source.height()), frontRank),
+    const auto frontSource = hudIconSource(Environment.drawableWidth, Environment.screenWidth);
+    query.hud = {hudFrontKey("front", query.stem, static_cast<int>(frontSource.width), static_cast<int>(frontSource.height), frontRank),
                  tiered(query.stem, false), tiered(query.stem, true)};
     std::erase_if(query.hud, [&](std::string_view key) { return !vehicleArt(key); });
     query.vehicle = ground;
