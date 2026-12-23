@@ -6,8 +6,8 @@ WHAT: a script, not a person, decides which model-drafted diffs are kept. Pilot 
   patch_factory.py jobs --max N [--dry] [--prio P]            one queue file per (file, idiom): <ember root>/queue/<P>-cxx-<idiom>-<path_>.md
   patch_factory.py collect [--branch B] [--max-files 20]      judge every finished answer; accepted patches become one commit per file on B,
                                                               on top of what B holds; a file that B has changed already is held back
-Nobody works in the tree while collect runs: it refuses a changed or staged file and a second run, and it never writes over a file that
-differs from what it wrote last. It does not promise that a file saved by hand during a run is noticed in every case.
+Nobody works in the tree while collect runs: it refuses a changed or staged file and a second run, and never writes over a file that differs
+from what it wrote last. It does not promise that a file saved by hand during a run is noticed in every case.
 A patch is REJECTed with the step name and never repaired. Steps: a blob current (else STALE), b git apply --check, c only listed site lines change (<= 150),
 d rebuild the file's object, e canonical object digest equal to the unpatched object, f ratchet count of the idiom drops and no other idiom rises."""
 from __future__ import annotations
@@ -220,23 +220,6 @@ def patched_bytes(path, diff, old):
             return ok, msg, fh.read()
 
 
-def write_whole(full, data):
-    """Write through a sibling temp file and os.replace: a stop mid-write leaves the old bytes or the new ones, never a cut file."""
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(full), prefix=".pf-")
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-        os.replace(tmp, full)
-    except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
-
-
-def edited_meanwhile(path):
-    return SystemExit("patch_factory: %s was edited by somebody during the build; left as it is" % path)
-
-
 def counts(text, path):
     return {k: len(v) for k, v in ratchet.scan_text(text, path).items()}
 
@@ -272,15 +255,15 @@ def evaluate(job, answer, wt, digest_fn):
     try:
         base_digest = digest_fn(wt, path)
         if open(full, "rb").read() != old:
-            raise edited_meanwhile(path)   # the build may have compiled other bytes, so the digest proves nothing
+            raise SystemExit("patch_factory: %s was edited by somebody during the build; left as it is" % path)   # the build may have compiled other bytes, so the digest proves nothing
         if base_digest is None:
             res["step"] = "d: base object did not build"
             return res
         ours.append(new)             # recorded before the write, so a stop during it still finds the file ours and puts `old` back
-        write_whole(full, new)
+        tidy_lock.write_whole(full, new)
         new_digest = digest_fn(wt, path)
         if open(full, "rb").read() != new:   # even the old bytes
-            raise edited_meanwhile(path)
+            raise SystemExit("patch_factory: %s was edited by somebody during the build; left as it is" % path)
         if new_digest is None:
             res["step"] = "d: patched object did not build"
             return res
@@ -301,9 +284,9 @@ def evaluate(job, answer, wt, digest_fn):
     finally:
         now = open(full, "rb").read()
         if now not in ours:
-            raise edited_meanwhile(path)
+            raise SystemExit("patch_factory: %s was edited by somebody during the build; left as it is" % path)
         if now != old:
-            write_whole(full, old)
+            tidy_lock.write_whole(full, old)
 
 
 # ---------------------------------------------------------------- real digest (build the file's object)
@@ -383,7 +366,6 @@ def append_csv(rows, path=CSV_PATH):
 
 
 def collect(jobs, branch, wt=ROOT, digest_fn=build_digest, answers=ANSWERS, max_files=20, csv_path=CSV_PATH):
-    """Judge the answers and commit the accepted ones. Nobody works in `wt` meanwhile: a changed file or a second run refuses at the start."""
     try:
         with tidy_lock.TreeLock(wt):
             return _collect(jobs, branch, wt, digest_fn, answers, max_files, csv_path)

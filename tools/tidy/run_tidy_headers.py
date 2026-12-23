@@ -7,9 +7,8 @@ object, (5) compare each with tools/objhash.py. A header whose includers are all
 to compile is bisected out: the headers whose including objects are all identical are kept, the rest are reverted. A header that
 defines an aggregate by typedef is not offered modernize-use-using (MSVC rejects the rewrite). Files the lane-2 branch changed are excluded
 (--exclude-lane).
-NOBODY WORKS IN THE TREE WHILE THIS RUNS: it refuses to start with a changed or staged file or a second run in the tree (a lock in the git
-folder), and before it writes it compares a file with what it wrote last, so a hand-saved file is left as it is. It does not promise that a
-file saved by hand during a run is noticed in every case (a save to the same bytes, or between two of its reads, can pass).
+NOBODY WORKS IN THE TREE WHILE THIS RUNS: it refuses a changed or staged file and a second run (a lock in the git folder), and compares a file
+with what it wrote last before it writes. It does not promise that a file saved by hand during a run is noticed in every case.
 WHY: a header edit reaches every TU that includes it, so the proof set is the union of those TUs, not one object. The batch is sized by that
 union (--max-objs) so a rewrite of a widely included header does not turn into a full rebuild.
 
@@ -116,24 +115,9 @@ def read_bytes(rel: str) -> bytes:
         return fh.read()
 
 
-def stamp(rel: str) -> tuple:
-    """(mtime_ns, size) of a source: find_noisy's check that nobody saved it during a build, even to the same bytes."""
-    st = os.stat(os.path.join(ROOT, rel))
-    return st.st_mtime_ns, st.st_size
-
-
-def write_whole(rel: str, data: bytes) -> None:
-    """Write through a sibling temp file and os.replace: a stop mid-write leaves the old bytes or the new ones, never a cut file."""
-    full = os.path.join(ROOT, rel)
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(full), prefix=".rth-")
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-        os.replace(tmp, full)
-    except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
+def stamp(rel: str) -> int:
+    """mtime_ns of a source: find_noisy's check that nobody saved it during a build, even to the same bytes."""
+    return os.stat(os.path.join(ROOT, rel)).st_mtime_ns
 
 
 class Proof:
@@ -160,8 +144,8 @@ class Proof:
         return 0
 
     def apply(self, subset) -> None:
-        """Make the tree hold the edited text for `subset` and the original text for every other proposed header.
-        A header that holds neither was edited by somebody during the run: it is left as it is, the others are set, and the run stops."""
+        """Make the tree hold the edited text for `subset`, the original for the other proposed headers; one that holds neither was edited by
+        somebody: it is left as it is, the others are set, and the run stops."""
         foreign = []
         for h in self.headers:
             want = self.edited[h] if h in subset else self.orig[h]
@@ -170,15 +154,14 @@ class Proof:
                 foreign.append(h)
                 continue
             if now != want:
-                write_whole(h, want)
+                tidy_lock.write_whole(os.path.join(ROOT, h), want)
                 self.verified = None          # the objects on disk were built from other bytes
             self.on_disk[h] = want
         if foreign:
             raise SystemExit("run_tidy_headers: edited by somebody during the run, left as it is: " + " ".join(foreign))
 
     def check_built(self) -> None:
-        """After a build: every proposed header must still hold the bytes apply() put there. Anything else may be what the compiler read,
-        so the comparison proves nothing: the run stops and leaves the file as it is."""
+        """After a build every proposed header must hold the bytes apply() put there, else the comparison proves nothing: stop, file as it is."""
         moved = [h for h in self.headers if read_bytes(h) != self.on_disk[h]]
         if moved:
             raise SystemExit("run_tidy_headers: edited by somebody during the build, left as it is: " + " ".join(moved))
@@ -205,12 +188,12 @@ class Proof:
             src = self.sources.get(o)
             if not src or o in self.deterministic:
                 continue
-            digests = []
+            digests, text = [], read_bytes(src)
             for _ in range(2):
                 os.utime(os.path.join(ROOT, src), None)
-                held = (read_bytes(src), stamp(src))      # after our own touch
+                held = stamp(src)                         # after our own touch
                 rc, failed = rts.ninja_objects_targets(self.tree_abs, [o], self.jobs)
-                if (read_bytes(src), stamp(src)) != held:   # what the compiler read may be other bytes: no verdict, never "noisy"
+                if read_bytes(src) != text or stamp(src) != held:   # what the compiler read may be other bytes: no verdict, never "noisy"
                     raise SystemExit(f"run_tidy_headers: {src} was edited by somebody during the noise build; left as it is")
                 self.check_built()                  # the same for a proposed header
                 if failed:
