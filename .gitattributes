@@ -4,6 +4,7 @@
 *.gen.h text eol=lf
 # The vast box runs these as-is (bash, python3, cron, supervisord): LF only.
 tools/box/** text eol=lf
+scripts/hooks/pre-push text eol=lf
 # Frozen editor goldens are byte references: never normalize their line endings.
 editor/tests/goldens/** -text
 tests/fixtures/zlib/*.raw -text
