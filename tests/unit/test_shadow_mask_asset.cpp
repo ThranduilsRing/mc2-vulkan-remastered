@@ -285,3 +285,41 @@ TEST_CASE("shadow mask cache: twelve missions with two masks each stay warm on t
                 else CHECK(loadCachedShadowMask(dir, key));
             }
 }
+
+TEST_CASE("cook cache: a big entry is touched on every hit, a small one at most hourly") {
+    namespace fs = std::filesystem;
+    const std::string dir = tempDir("touch");
+    const mc2cache::CacheKind kind{"touch-", ".bin", 64, 0};
+    const auto old = fs::file_time_type::clock::now() - std::chrono::minutes(30);
+    const std::vector<uint8_t> big((1u << 20) + 1, 7), small(100, 7);
+    REQUIRE(mc2cache::writeEntry(dir, kind, 1, big));
+    REQUIRE(mc2cache::writeEntry(dir, kind, 2, small));
+    for (uint64_t key : {1, 2}) fs::last_write_time(mc2cache::entryPath(dir, kind, key), old);
+    REQUIRE(mc2cache::readEntry(dir, kind, 1));
+    REQUIRE(mc2cache::readEntry(dir, kind, 2));
+    CHECK(fs::last_write_time(mc2cache::entryPath(dir, kind, 1)) > old + std::chrono::minutes(10));
+    CHECK(fs::last_write_time(mc2cache::entryPath(dir, kind, 2)) == old);
+}
+
+TEST_CASE("cook cache: a sweep removes only stale temp files of other kinds, never their entries") {
+    namespace fs = std::filesystem;
+    const std::string dir = tempDir("prefix-sweep");
+    const mc2cache::CacheKind outer{"macro-", ".tsf", 6, 0};
+    const mc2cache::CacheKind inner{"macro-packed-", ".tsp", 6, 0};
+    const std::vector<uint8_t> bytes(16, 7);
+    REQUIRE(mc2cache::writeEntry(dir, inner, 1, bytes));
+    const auto stale = mc2cache::entryPath(dir, inner, 2).string() + ".tmp0-1";
+    { std::FILE* f = std::fopen(stale.c_str(), "wb"); REQUIRE(f); std::fputc(1, f); std::fclose(f); }
+    const auto old = fs::file_time_type::clock::now() - std::chrono::hours(2);
+    fs::last_write_time(mc2cache::entryPath(dir, inner, 1), old);
+    fs::last_write_time(stale, old);
+    REQUIRE(mc2cache::writeEntry(dir, outer, 1, bytes));
+    CHECK(fs::exists(mc2cache::entryPath(dir, inner, 1)));
+    CHECK_FALSE(fs::exists(stale));
+}
+
+TEST_CASE("shadow mask cache: the budget holds twelve missions of two masks at the measured top size") {
+    // 50 to 70 MB a mask was measured (the 10240-texel end is 70 MB): 24 masks must fit the byte limit, not only the file count.
+    CHECK(24 * (bc4ChainBytes(10240, 14) + 48) <= kShadowMaskKind.budgetBytes);
+    CHECK(24 <= kShadowMaskKind.maxFiles);
+}

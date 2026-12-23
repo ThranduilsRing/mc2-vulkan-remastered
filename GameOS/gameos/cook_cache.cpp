@@ -21,7 +21,7 @@ namespace mc2cache {
 
 namespace {
 // Per (dir, kind): entries known after the last directory scan. A map load writes hundreds of entries; rescanning the
-// directory per write made that O(n^2). The scan runs on the first write and again only once the count passes maxFiles.
+// directory per write made that O(n^2). The scan runs on the first write and again only once the count passes maxFiles or the bytes pass the budget.
 std::mutex g_sweepMutex;
 struct Known { size_t files = 0; uint64_t bytes = 0; };
 std::map<std::string, Known> g_knownEntries;
