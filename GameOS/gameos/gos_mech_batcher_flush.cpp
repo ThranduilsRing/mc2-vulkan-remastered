@@ -437,8 +437,8 @@ void MechFlushFrame::validateMaterialTable() {
 }
 
 bool gpuMechPrewarmHasRoom() {
-    // Left free for terrain, props and the first frames. Inert on Low/Medium: their budget (shadowQuality 0: 512 MiB) is below this reserve,
-    // so mover prewarm never runs there and the textures upload lazily with the first flush.
+    // Left free for terrain, props and the first frames. When the headroom is below this reserve (a small card or a low
+    // MC2_GPU_BUDGET_MB), mover prewarm does not run and the textures upload lazily with the first flush.
     constexpr uint64_t kReserve = 768ull << 20;
     const uint64_t room = mc2vk::infra::headroom();
     static bool s_first = true;

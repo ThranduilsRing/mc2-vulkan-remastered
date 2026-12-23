@@ -1242,7 +1242,7 @@ static void apply_live_shadow_quality() {
 
 extern "C" int mc2_vk_shadow_island_prewarm(int,int) {
     // No object shadows on Low/Potato: do not duplicate the entire prop VBO/IBO
-    // (214 MiB on mc2_10) or prewarm unused bake products in the 512 MiB budget.
+    // (214 MiB on mc2_10) or prewarm unused bake products.
     if (mc2::options::leanShadows()) return 1;
     if (![&] { MC2_LOAD_SCOPE("shadows.init"); return ensure_island(mc2shadow::shadowQuality().mapSide); }()) return 0;
     auto* s=parkedIsland();
