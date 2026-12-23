@@ -6,8 +6,7 @@ WHAT: a script, not a person, decides which model-drafted diffs are kept. Pilot 
   patch_factory.py jobs --max N [--dry] [--prio P]            one queue file per (file, idiom): <ember root>/queue/<P>-cxx-<idiom>-<path_>.md
   patch_factory.py collect [--branch B] [--max-files 20]      judge every finished answer; accepted patches become one commit per file on B,
                                                               on top of what B holds; a file that B has changed already is held back
-Nobody works in the tree while collect runs: it refuses a changed or staged file and a second run, and never writes over a file that differs
-from what it wrote last. It does not promise that a file saved by hand during a run is noticed in every case.
+Nobody works in the tree while collect runs: a changed file or a second run refuses; a file saved by hand during a run is not promised to be noticed.
 A patch is REJECTed with the step name and never repaired. Steps: a blob current (else STALE), b git apply --check, c only listed site lines change (<= 150),
 d rebuild the file's object, e canonical object digest equal to the unpatched object, f ratchet count of the idiom drops and no other idiom rises."""
 from __future__ import annotations
