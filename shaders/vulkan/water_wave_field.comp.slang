@@ -10,25 +10,29 @@ struct Params { float4 v[23]; };                      // WaterFsParams (vulkan_w
 #define WT_TIME (P.v[1].x)                            // f0.x, the shader clock
 #define WT_ROW  (P.v[19].w > 0.0 ? 1 : 0)             // hazeHorizon.w, the atoll sea
 
-groupshared TileWave gWave[WT_WAVES];
+struct LevelWave { float2 turns; float2 slope; float phase; float all; float seen; };   // slope: what this level keeps of it
+groupshared LevelWave gWave[WT_WAVES];
 [numthreads(8, 8, 1)]
 void main(uint3 group : SV_GroupID, uint3 id : SV_GroupThreadID, uint index : SV_GroupIndex) {
     // group.x counts through the levels: 64 x 64 groups for 512 texels, then 32 x 32 ... and one group for each of the four smallest.
     int g = int(group.x), mip = 0, side = WT_SIZE / 8;
     while (g >= side * side) { g -= side * side; ++mip; side = max(side / 2, 1); }
     const int size = WT_SIZE >> mip, layer = int(group.y);
-    gWave[index] = wtWave(layer, int(index), WT_ROW);
+    for (int n = int(index); n < WT_COUNT[layer]; n += 64) {
+        const TileWave w = wtWave(layer, n, WT_ROW);
+        const float keep = wtKeep(w.turns, size), v = 0.25 * dot(w.slope, w.slope);
+        gWave[n].turns = w.turns; gWave[n].slope = keep * w.slope; gWave[n].phase = wtPhase(w, WT_TIME);
+        gWave[n].all = v; gWave[n].seen = v * keep * keep;
+    }
     GroupMemoryBarrierWithGroupSync();
     const int2 p = int2(g % side, g / side) * 8 + int2(id.xy);
     if (any(p >= int2(size))) return;
     const float2 at = (float2(p) + 0.5) / float(size);
     float2 slope = float2(0.0);
     float all = 0.0, seen = 0.0;
-    for (int i = 0; i < WT_WAVES; ++i) {
-        const TileWave w = gWave[i];
-        const float keep = wtKeep(w.turns, size), v = 0.25 * dot(w.slope, w.slope);
-        all += v; seen += v * keep * keep;
-        if (keep > 0.004) slope += keep * wtSlope(w, at, WT_TIME);
+    for (int i = 0; i < WT_COUNT[layer]; ++i) {
+        const LevelWave w = gWave[i];
+        all += w.all; seen += w.seen; slope += wtAt(w.turns, w.slope, w.phase, at);
     }
     const float4 o = float4(slope, all - seen, all);
     const int3 q = int3(p, layer);
