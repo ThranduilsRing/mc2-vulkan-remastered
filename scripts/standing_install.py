@@ -23,7 +23,6 @@ per-mission user folders, by content key, not here.)
 """
 from __future__ import annotations
 
-import calendar
 import csv
 import json
 import os
@@ -56,11 +55,19 @@ class Busy(RuntimeError):
 
 
 def read_state(install) -> dict:
+    """{}: there is none. One that cannot be read does not say who used the install, so it stops the caller."""
+    path = Path(install) / STATE
     try:
-        state = json.loads((Path(install) / STATE).read_text(encoding='utf-8'))
-        return state if isinstance(state, dict) and isinstance(state.get('copies'), dict) else {}
-    except (OSError, ValueError):
+        state = json.loads(path.read_text(encoding='utf-8'))
+        if isinstance(state, dict) and isinstance(state.get('copies'), dict):
+            return state
+        why = 'it has another shape'
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError) as ex:
+        why = ex
+    raise SystemExit(f'standing install: {path} cannot be read ({why}); nothing was changed. If its last user is gone, delete that file and run '
+                     f'make-isolated-deploy.py --to {install}')
 
 
 def _write_json(path: Path, data) -> None:
@@ -189,7 +196,7 @@ def refresh(src, dst, to_link, to_copy, stamp, sha, lane='', left_root=None, cra
     `stamp`, `sha`: make-isolated-deploy's content_stamp and file_sha. -> what was written, and `touched`, the seed files whose link count moved."""
     src, dst = Path(src), Path(dst)
     refuse_if_running(dst)
-    marker, old = dst / MARKER, read_state(dst)
+    marker, old, out = dst / MARKER, read_state(dst), hand_out_of(dst, say)
     resumed = marker.exists()
     distrust = resumed or not old
     marker.write_text(json.dumps({'pid': os.getpid(), 'at': time.time(), 'for': lane}), encoding='utf-8')
@@ -276,6 +283,7 @@ def refresh(src, dst, to_link, to_copy, stamp, sha, lane='', left_root=None, cra
     done['copied_bytes'] = sum(r[2] for r in rows)
     done['hashed'] = sum(r[3] for r in rows)
     done['touched'] = touched
+    done['hand_out'] = out
     done['copies'] = {r[0]: r[1] for r in rows}
     done['kept'] = keep | set(repair)
     done['repaired'] = set(repair)
@@ -306,13 +314,17 @@ def drop_packs(install, left_root=None) -> int:
 
 
 def purge_left(left_root) -> None:
-    """Delete what was put aside more than a day ago, for places that no claim names. A registry that cannot be read: nothing goes."""
+    """Delete what was put aside more than a day ago, for places that nobody has. A registry that cannot be read: nothing goes."""
+    registry, repo = _registry()
     for place in Path(left_root).glob('*'):
+        tree = tree_of_place(place.name)
         try:
-            if not place.is_dir() or claims_of(place.name)[0]:
-                continue
-        except RuntimeError:
+            out = registry.hand_out_of(repo, tree) or {'released': True}
+            claimed = {registry._tree_key(e.get('worktree') or '') for e in registry.list_lanes(repo)['lanes']}
+        except (RuntimeError, OSError):
             return
+        if not tree or not out.get('released') or registry._tree_key(tree) in claimed:
+            continue
         for stamp in place.glob('*'):
             try:
                 made = time.mktime(time.strptime(stamp.name[:15], '%Y%m%d-%H%M%S'))
@@ -322,10 +334,10 @@ def purge_left(left_root) -> None:
                 shutil.rmtree(stamp, ignore_errors=True)
 
 
-def finish(dst, lane: str, copies: dict) -> None:
+def finish(dst, lane: str, copies: dict, out: dict) -> None:
     """The last step of a refresh, after the manifest and the receipt were written."""
     import deploy_coherence_gate  # noqa: PLC0415
-    _record(dst, lane, copies)
+    claim(dst, lane, out, copies)
     deploy_coherence_gate.clear_marker(dst)   # what a stopped deploy left is gone too
     (Path(dst) / MARKER).unlink(missing_ok=True)
 
@@ -367,64 +379,21 @@ SEED_TRIES = 6
 REGISTRY_WAIT_S, REGISTRY_TRIES = 10, 4
 
 
-def slot_claim(entry) -> bool:
-    """Is it lane_slot's claim, in the name of the branch it switched the slot to? A claim whose branch could not be read is, by the form of its name."""
-    name, branch = entry.get('name') or '', entry.get('branch')
-    return name == branch or (branch in (None, '', 'HEAD') and name.startswith('claude/'))
-
-
-def claims_of(install) -> tuple:
-    """-> ([(registered, last touch, name, handed out)] of every claim on the tree of this install, oldest first, stale or not; how long a claim lives).
-    RuntimeError when the lane registry cannot be read, or is not there: lane_registry looks in the tree itself when git does not answer in time."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/repo_intel'))
+def _registry():
+    if (folder := str(Path(__file__).resolve().parents[1] / 'tools/repo_intel')) not in sys.path:
+        sys.path.insert(0, folder)
     import lane_registry  # noqa: PLC0415
-    tree = lane_registry._norm(tree_of_place(install)).rstrip('/')
-
-    def at(entry, key):
-        try:
-            return calendar.timegm(time.strptime(entry.get(key) or '', '%Y-%m-%dT%H:%M:%SZ'))
-        except ValueError:
-            return 0
-    listed = lane_registry.list_lanes(Path(__file__).resolve().parents[1])
-    if not Path(listed['store']).is_file():
-        raise RuntimeError(f"no lane registry at {listed['store']}")
-    slot = tree.rsplit('/', 1)[-1].startswith('mc2-slot')   # lane_slot claims in the name of the branch, make_wt with its note; what a session registers is no hand-out
-    return sorted((at(e, 'registered_utc'), at(e, 'last_touch_utc'), e.get('name') or '?', slot_claim(e) if slot else str(e.get('note')).startswith('make_wt'))
-                  for e in listed['lanes'] if tree and lane_registry._norm(e.get('worktree') or '').rstrip('/') == tree), listed['ttl_secs']
+    return lane_registry, Path(__file__).resolve().parents[1]
 
 
-def holder(install) -> tuple:
-    """-> (name, since) of the lane that has the tree of this install, or ('', 0). Only a hand-out (make_wt, lane_slot) says it: what a session registers
-    for the tree it stands in never does. A tree is handed out again only after its claim was released or got stale, so a hand-out later than that is
-    the next lane's. Whether a claim is stale NOW says nothing: a lane may work for longer than a claim lives."""
-    claims, lives = claims_of(install)
-    name, since, fresh_until = '', 0, None
-    for registered, touched, who, handed_out in claims:
-        if not handed_out:
-            continue
-        if fresh_until is None or registered > fresh_until:
-            name, since, fresh_until = who, registered, 0
-        fresh_until = max(fresh_until, touched + lives)
-    return name, since
-
-
-def _record(install, branch: str, copies: dict) -> None:
-    name, since = sure_holder(install)   # a state without its owner would make the next lane, or this one, somebody else
-    branch = branch or 'detached'
-    _write_json(Path(install) / STATE, {'for': name or branch, 'since': since, 'tree': tree_of_place(install), 'branch': branch, 'at': time.time(), 'copies': copies})
-
-
-def claim(install, branch: str) -> None:
-    """Write down that the install is ready for the lane that has the place now."""
-    _record(install, branch, read_state(install).get('copies', {}))
-
-
-def sure_holder(install, say=print, pause=lambda s: threading.Event().wait(s)) -> tuple:
-    """holder(), asked again while the registry is out of reach. Then no deploy: into the last lane's leftovers it would be wrong, and so would a refresh."""
+def hand_out_of(install, say=print, pause=lambda s: threading.Event().wait(s)) -> dict:
+    """The last hand-out of the tree this install belongs to ({} = none yet). It alone says who may use the install. When it cannot be read nobody
+    knows whose files stand there, so the caller stops."""
+    registry, repo = _registry()
     for left in reversed(range(REGISTRY_TRIES)):
         try:
-            return holder(install)
-        except RuntimeError as ex:
+            return registry.hand_out_of(repo, tree_of_place(install)) or {}
+        except (RuntimeError, OSError) as ex:
             why = ex
         if left:
             say(f'standing install {install}: {why}; again in {REGISTRY_WAIT_S} s')
@@ -432,26 +401,27 @@ def sure_holder(install, say=print, pause=lambda s: threading.Event().wait(s)) -
     raise SystemExit(f'standing install {install}: nobody can say whose it is ({why}); deploy again')
 
 
-def another_lane_had_it(install, state: dict, branch: str, who: tuple) -> bool:
-    """Only when it is certain: the install was made ready, and the tree was handed out to somebody else after that. No state (an install from before 12-23),
-    no hand-out, the same name (it renewed its claim) or the same branch: no. `who`: holder()."""
-    name, since = who
-    if not name or not state.get('at') or since <= state['at'] or name == state.get('for'):   # the same name again: its claim ran out and it renewed it
-        return False
-    return not branch or branch != state.get('branch')
+def claim(install, branch: str, out: dict, copies=None) -> None:
+    """Write down for which hand-out the install is ready. `out`: hand_out_of() from BEFORE the first write; a hand-out that came during the work is
+    another user, who gets a refresh. `branch` is only for people to read."""
+    _write_json(Path(install) / STATE, {'hand_out': out.get('number'), 'for': out.get('name') or branch or 'detached', 'at': time.time(),
+                                        'copies': read_state(install).get('copies', {}) if copies is None else copies})
 
 
 def hand_over(install, lane: str, say=print, run=subprocess.run, pause=lambda s: threading.Event().wait(s), force=False) -> bool:
-    """Before a deploy: when the standing install was certainly last used by another lane, refresh it first. True when it did.
-    `lane`: the branch of the tree that deploys. `force`: refresh it for the same lane too."""
+    """Before a deploy: when the tree was handed out again since the standing install was made ready, refresh it first. True when it did.
+    `lane`: the branch of the tree that deploys, only for the texts. `force`: refresh it whoever has it."""
     install = Path(install)
     if not is_place_install(install.name) or not (install / '.deployed_manifest.csv').is_file():
         return False
     state = read_state(install)
-    if not force and not (install / MARKER).exists() and not another_lane_had_it(install, state, lane, sure_holder(install, say, pause)):
-        if not state:
-            claim(install, lane)
-        return False
+    if not force and not (install / MARKER).exists():
+        out = hand_out_of(install, say, pause)
+        if 'hand_out' not in state:   # made before there were numbers: it stays the lane's that is there now
+            claim(install, lane, out)
+            return False
+        if out.get('number') in (None, state['hand_out']):
+            return False
     say(f'standing install {install}: last used by {state.get("for") or "an unknown lane"}; back to the seed for {lane or "a detached tree"}')
     for left in reversed(range(SEED_TRIES)):
         r = run([sys.executable, str(Path(__file__).with_name('make-isolated-deploy.py')), '--from', seed_near(install), '--to', str(install),

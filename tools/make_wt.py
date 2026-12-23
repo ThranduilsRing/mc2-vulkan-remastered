@@ -173,6 +173,7 @@ def claim(name, branch=None, base=None, reset_branch=False):
             sys.exit(f"claim: git {' '.join(switch_args)} failed: " + err)
         import lane_registry  # noqa: PLC0415
         try:
+            lane_registry.hand_out(Path(lane_slot.MAIN_ROOT), name, path)
             lane_registry.register_lane(Path(lane_slot.MAIN_ROOT), name, worktree=path, note="make_wt pool root")
         except Exception as e:  # noqa: BLE001
             sys.exit(f"claim: lane registration failed: {e}; the root is unclaimed, so another claim could take it")

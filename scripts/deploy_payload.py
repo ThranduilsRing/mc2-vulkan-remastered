@@ -4422,12 +4422,14 @@ def main():
             bootstrap = bootstrap or lean_seed_for(target)
         require_lane_base(bootstrap if fresh else target)
     if bootstrap:
+        if first_in_place := lane_base and is_place_install(Path(target).name):   # it had no manifest: it is made now
+            import standing_install
+            hand_out = standing_install.hand_out_of(target, say=log)
         with deploy_phase("bootstrap seed", 600):
             if not (lane_base and fresh and link_install(bootstrap, target)):
                 bootstrap_install(bootstrap, target, exe_name, pdb_name)
-        if lane_base and is_place_install(Path(target).name):   # it had no manifest: it is made now
-            import standing_install
-            standing_install.claim(target, branch_of(src_root))
+        if first_in_place:
+            standing_install.claim(target, branch_of(src_root), hand_out)
 
     if not os.path.isdir(target):
         fail(f"target dir does not exist: {target} (refusing to create deploy "

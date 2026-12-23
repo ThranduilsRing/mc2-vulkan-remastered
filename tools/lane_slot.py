@@ -672,6 +672,7 @@ def _claim_slot(branch, base, reset_branch):
     try:
         from pathlib import Path  # noqa: PLC0415
         import lane_registry  # noqa: PLC0415
+        lane_registry.hand_out(Path(MAIN_ROOT), branch, path)
         lane_registry.register_lane(Path(MAIN_ROOT), branch, worktree=path, deploy_lane=slot_install(path))
     except Exception as e:  # noqa: BLE001
         sys.exit(f"acquire: lane registration failed: {e}; the slot is unclaimed, so another acquire could take it. "

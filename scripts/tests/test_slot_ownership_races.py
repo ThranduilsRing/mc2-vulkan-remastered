@@ -179,3 +179,22 @@ def test_claim_reentry_with_a_new_base_still_moves_a_tree_without_own_commits(po
     root = make_wt.claim("finish-base-x", base=lane_slot.NIFTY)
     assert make_wt.claim("finish-base-x", base="integ") == root
     assert _git(root, "rev-parse", "HEAD") == pool.sha("integ")
+
+
+def test_a_hand_out_gets_a_new_number_and_a_renewed_claim_keeps_it(pool, monkeypatch):
+    """The number says whose the standing install of the place is (scripts/standing_install.py): only make_wt and lane_slot make one."""
+    out = lambda tree: lane_registry.hand_out_of(Path(pool.root), tree)  # noqa: E731
+    root = make_wt.claim("lane-a")
+    first = out(root)
+    lane_registry.register_lane(Path(pool.root), "a-session", worktree=root)
+    assert first["name"] == "lane-a" and make_wt.claim("lane-a") == root and out(root) == first
+    make_wt.release(root)
+    assert out(root)["released"] and make_wt.claim("lane-a") == root and out(root)["number"] != first["number"]
+    slot = lane_slot.acquire("claude/one", base="integ", no_warm=True)
+    one = out(slot)
+    monkeypatch.setenv("MC2_LANE_TTL_SECS", "-1")                                               # a claim that is still good is refused
+    assert one["name"] == "claude/one" and lane_slot.acquire("claude/one", no_warm=True) == slot and out(slot) == one
+    monkeypatch.delenv("MC2_LANE_TTL_SECS")
+    slot_lock.clear(slot)                                                                     # the lane ended
+    lane_slot.release(slot)
+    assert lane_slot.acquire("claude/two", base="integ", no_warm=True) == slot and out(slot)["name"] == "claude/two" != one["name"]
