@@ -524,6 +524,12 @@ std::string			LogisticsData::getFinalVideo() const
 
 void				LogisticsData::addNewBonusPurchaseFile( mc2::czstring pFileName )
 {
+#ifndef VIEWER
+	// Only caller: an objective's new-technology action (objective.cpp). A match changes nothing in the campaign loaded
+	// before it, so its objectives unlock no technology in that campaign's shop.
+	if ( !mc2::net::campaignRewardsAllowed( mc2::net::active() ) )
+		return;
+#endif
 	missionInfo->addBonusPurchaseFile( pFileName );
 }
 

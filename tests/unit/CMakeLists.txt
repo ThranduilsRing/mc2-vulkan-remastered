@@ -83,6 +83,7 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/code/chassis_layout.cpp
     test_order_menu.cpp
     test_net_session.cpp
+    test_match_end.cpp
     ${MC2_WORKTREE_ROOT}/code/net/session.cpp
     test_net_lockstep.cpp
     ${MC2_WORKTREE_ROOT}/code/net/lockstep.cpp
