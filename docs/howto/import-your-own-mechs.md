@@ -24,7 +24,7 @@ You do not have to work this list out yourself: step 1 checks every piece and pr
 - **Your files, your install.** The tool only reads the other game's folder and never writes there. It writes the packs into `..\mods` and its work files into your temporary folder, never into `modkit`.
 - **One pack per game.** All BattleTech mechs go into `mods\bt2018_mechs`, all MechWarrior 5 mechs into `mods\mw5_mechs`. A later run adds mechs to the pack and keeps the ones already there.
 - **Add-on packs.** A pack adds new mechs; it changes no stock mech. You switch it on as an add-on when you start a campaign ([package-a-mod.md](package-a-mod.md)).
-- **Personal use.** Every pack says "(personal use)" in its name and "not for redistribution" in its description. The tool adds that note if a pack lacks it.
+- **Personal use.** Every pack says "(personal use)" in its name and "Personal use, do not share." in its description. The tool adds that note if a pack lacks it.
 
 ## Walkthrough
 
@@ -41,6 +41,7 @@ GAMES
   found    BattleTech     ...\BATTLETECH
   missing  MechWarrior 5  not found: pass --mw5 <game folder>
 TOOLS
+  found    Python 3.14 or newer       for BattleTech and MechWarrior 5
   MISSING  Python package numpy       for BattleTech and MechWarrior 5
            Install Python dependency: ...\python.exe -m pip install numpy
   MISSING  Python package scipy       for BattleTech and MechWarrior 5
@@ -80,7 +81,7 @@ PASS    BattleTech     atlas          log: ...\Temp\mc2-import-mechs-ux4555gu\bt
 Turn the packs on in the game: New Campaign > Game Rules > MODS. They are for your own use: do not share them.
 ```
 
-`--only` takes mech names separated by commas, for example `--only atlas,hunchback`. A name the tool does not know is refused before anything is built.
+`--only` takes mech names separated by commas, for example `--only atlas,hunchback`. A name the tool does not know is refused before anything is built. A mech of a game the tool did not find gets a `FAIL` line that names the folder to pass.
 
 ### 3. Build the rest
 

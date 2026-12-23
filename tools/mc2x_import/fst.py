@@ -203,8 +203,15 @@ def install_files(install, keep):
     pak = os.path.join(install, 'paks', 'stock.mc2pak')
     if os.path.isfile(pak):
         with zipfile.ZipFile(pak) as z:
-            for member in z.namelist():
-                name = member.lower().replace('\\', '/')
+            members = {m.lower().replace('\\', '/'): m for m in z.namelist()}
+            # An alias names another entry's payload (tools/mc2pak.py read_aliases): "alias<TAB>target<TAB>source" lines.
+            aliases = members.pop('mc2pak.aliases', None)
+            members.pop('mc2pak.json', None)
+            for line in z.read(aliases).decode('utf-8').split('\n') if aliases else ():
+                parts = line.split('\t')
+                if len(parts) == 3 and parts[1] in members:
+                    members.setdefault(parts[0].lower(), members[parts[1]])
+            for name, member in sorted(members.items()):
                 if keep(name):
                     yield name, z.read(member)
         return

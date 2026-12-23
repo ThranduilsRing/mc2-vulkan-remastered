@@ -59,6 +59,20 @@ DONORS = dict(archer='thor', assassin='shayu', awesome='zeus', blackjack='shadow
               vindicator='shadowcat', vulcan='shayu', warhammer='thor', warhawk='zeus')
 
 
+# Pack string slots in authored order: a family keeps its IDs whichever recipes a kit ships. Append new families.
+SLOTS = ('archer', 'assassin', 'atlas', 'awesome', 'blackjack', 'catapult', 'centurion', 'champion', 'cicada',
+         'commando', 'crab', 'crusader', 'cyclops', 'direwolf', 'dragon', 'executioner', 'firestarter', 'flea',
+         'gargoyle', 'highlander', 'hunchback', 'jagermech', 'javelin', 'jenner', 'kitfox', 'locust', 'longbow',
+         'maddog', 'marauder', 'orion', 'panther', 'puma', 'quickdraw', 'raven', 'rifleman', 'shadowcat',
+         'shadowhawk', 'stormcrow', 'summoner', 'timberwolf', 'urbanmech', 'vehicles', 'victor', 'vindicator',
+         'vulcan', 'warhammer', 'warhawk', 'wolfhound', 'zeus')
+
+
+def string_ids(family):
+    """First of the family's two pack string IDs, in a range apart from the BT2018 one."""
+    return 61000 + SLOTS.index('timberwolf' if family == 'madcat' else family) * 2
+
+
 def logistics(recipe, inst, out, loadout=None):
     """Add a pack chassis and stock-style icons without changing engine code."""
     from tools.mc2x_import import fst
@@ -100,8 +114,7 @@ def logistics(recipe, inst, out, loadout=None):
     name = 'MW5 ' + name  # Owner 11-25: keep the MW5 tag so imports read apart from stock; never a donor variant name.
     rows[2][1], rows[8][1], rows[9][1], rows[10][1] = name, stem, stem + 'walk', stem + '_bay'
     # Stable pack string range, separate from the BT2018 range.
-    index = sorted(p.stem for p in Path(__file__).with_name('recipes').glob('*.json') if p.stem != 'madcat_alt').index('timberwolf' if family == 'madcat' else family)
-    sid = 61000 + index * 2
+    sid = string_ids(family)
     rows[4][1], rows[5][1] = str(sid), str(sid + 1)
     rows[7][1] = str(sid + 1)
     for r in rows:
