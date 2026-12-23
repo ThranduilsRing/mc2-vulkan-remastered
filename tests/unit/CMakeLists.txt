@@ -1205,7 +1205,19 @@ set_source_files_properties(test_lighting_state.cpp PROPERTIES INCLUDE_DIRECTORI
 mc2_height_slice(camera_release_object code/simplecamera.cpp
     "void SimpleCamera::releaseObject()" "SimpleCamera::~SimpleCamera()")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/camera_release_object.inc" CONTENT "${camera_release_object}")
-target_sources(mc2_tests PRIVATE test_world_light_tags.cpp ${MC2_WORKTREE_ROOT}/mclib/spotlight_diag.cpp)
+mc2_height_slice(missing_mech_type code/simplecamera.cpp
+    "if ( !appearanceType || appearanceType->baseShapeLoadFailed )" "\t// Credit the selected asset")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/missing_mech_type.inc" CONTENT "${missing_mech_type}")
+mc2_height_slice(missing_mech_shape code/simplecamera.cpp
+    "auto* shape = static_cast<Mech3DAppearance*>(pObject.get())->previewShape();" "\t{\n\t\tconst auto lo")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/missing_mech_shape.inc" CONTENT "${missing_mech_shape}")
+mc2_height_slice(missing_vehicle_type code/simplecamera.cpp
+    "if (previewModelMissing(appearanceType, appearanceType))" "pObject = std::make_unique<GVAppearance>();")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/missing_vehicle_type.inc" CONTENT "${missing_vehicle_type}")
+mc2_height_slice(missing_vehicle_shape code/simplecamera.cpp
+    "if (previewModelMissing(appearanceType, static_cast<GVAppearance*>(pObject.get())->previewShape()))" "\tsetPosition(position);\n\tZoomTight();")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/missing_vehicle_shape.inc" CONTENT "${missing_vehicle_shape}")
+target_sources(mc2_tests PRIVATE test_world_light_tags.cpp${MC2_WORKTREE_ROOT}/mclib/spotlight_diag.cpp)
 set_source_files_properties(test_world_light_tags.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 # Trigger paths: gui/aedit.cpp, code/preview_choice.h, GuiRuntime/PlayerFrontEnd.cpp.
 mc2_height_slice(edit_scroll gui/aedit.cpp "void\taEdit::makeCursorVisible()" "int\t\taEdit::findChar(")
