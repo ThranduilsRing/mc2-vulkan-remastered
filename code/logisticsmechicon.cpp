@@ -143,10 +143,7 @@ void LogisticsMechIcon::setMech( LogisticsMech* pNewMech )
 
 	if ( pMech )
 	{
-        fullColorArt = unit_icons::apply(icon, s_pTemplateIcon->icon, pMech->getIconIndex(),
-                                   { pMech->getFileName(), pMech->getVariant()->getChassis()->getAuthoredName(),
-                                     pMech->getVariant()->getMaxWeight(), pMech->getVariant()->getChassis()->isVehicle(),
-                                     pMech->getVariant()->getChassis()->getIconSheet(), pMech->getVariant()->getChassis()->isFoot(), pMech->getVariant()->getChassis()->isMechObject() });
+        fullColorArt = unit_icons::apply(icon, s_pTemplateIcon->icon, pMech->getIconIndex(), unit_icons::subjectOf(*pMech->getVariant()));
 
 		chassisName.setText( pMech->getChassisDisplayName().c_str() );
 

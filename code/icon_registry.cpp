@@ -348,12 +348,6 @@ const Icon& resolve(std::string key) {
     return *registry.find("missing");
 }
 
-// The VFS keys a file by its "data/..." tail; a chassis CSV path may carry the install root in front.
-std::string dataKey(std::string_view path) {
-    const auto at = path.rfind("data/");
-    return std::string(at == std::string_view::npos ? path : path.substr(at));
-}
-
 // sheetCellPick's two source checks: an install chassis under a pack's replacement of the stock sheet, and an MC2X bay picture
 // ranked at or above the sheet.
 bool cellStockServes(std::string_view stem, std::string_view sheet) {
@@ -365,36 +359,27 @@ bool cellBayServes(std::string_view stem, std::string_view sheet, bool vehicle) 
     const auto& [key, rank] = *found;
     return bayPictureServes(vehicle, rank, LookupModPriority(std::string(sheet).c_str()));
 }
+SubjectFinder subjectFinder = nullptr;
 // The one question storage, purchase and deployment (apply) and the mission, salvage row and force group (blit) put to Registry::front,
-// at the window's size. sheet is canonical; ownSheet names a ground vehicle's strip (empty: the mech lookup).
-Pick frontPick(std::string_view stem, std::string_view name, std::string_view dataFile, std::string_view sheet, long index,
-               std::string_view ownSheet, bool ground, bool vehicle) {
-    FrontAsk ask;
-    ask.query.stem = std::string(stem);
-    ask.query.name = std::string(name);
-    ask.query.sheet = std::string(sheet);
-    ask.query.index = index;
-    ask.query.dataRank = LookupModPriority(dataKey(dataFile).c_str());
-    ask.query.sheetRank = LookupModPriority(std::string(sheet).c_str());
+// built by askFor from one Subject at this window.
+Pick frontPick(const Subject& subject, long index) {
+    HudEnv env;
     const auto size = hudIconSource(Environment.drawableWidth, Environment.screenWidth);
-    ask.width = static_cast<int>(size.width);
-    ask.height = static_cast<int>(size.height);
-    const auto strip = [](bool vehicleStrip) { return std::filesystem::path(hudIconSource(Environment.drawableWidth, Environment.screenWidth, vehicleStrip).sheet).stem().string(); };
-    ask.mechStrip = strip(false);
-    ask.vehicleStrip = strip(true);
-    ask.ownSheet = std::string(ownSheet);
-    ask.ground = ground;
-    ask.subjectVehicle = vehicle;
-    ask.modSheetRank = LookupModPriority("data/art/mc2x_mechicons.tga");
-    if (!ownSheet.empty()) {
-        ask.ownSheetRank = LookupModPriority(std::string(ownSheet).c_str());
-        ask.stockServes = cellStockServes(stem, ownSheet);
-        ask.bayServes = cellBayServes(stem, ownSheet, true);
-    }
-    return registry.front(namedPriority, ask);
+    env.width = static_cast<int>(size.width);
+    env.height = static_cast<int>(size.height);
+    env.mechSheet = canonical(size.sheet);
+    env.vehicleSheet = unitSheet(kVehicleStrip, Environment.drawableWidth, Environment.screenWidth);
+    const auto strip = [](bool vehicle) { return std::filesystem::path(hudIconSource(Environment.drawableWidth, Environment.screenWidth, vehicle).sheet).stem().string(); };
+    env.mechStrip = strip(false);
+    env.vehicleStrip = strip(true);
+    env.rank = [](std::string_view path) { return LookupModPriority(std::string(path).c_str()); };
+    env.stockServes = [](std::string_view stem, std::string_view sheet) { return cellStockServes(stem, sheet); };
+    env.bayServes = [](std::string_view stem, std::string_view sheet) { return cellBayServes(stem, sheet, true); };
+    return registry.front(namedPriority, askFor(subject, index, env));
 }
 }
-}
+
+void setSubjectFinder(SubjectFinder finder) { subjectFinder = finder; }
 
 // Order: the mod's own art (CSV stem, then the author's MechName) -> its own HUD front art -> a sheet cell the
 // same source declares -> the placeholder. One cell, fitted to the template's rect.
@@ -402,16 +387,12 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
     const char* name = mc2::textures::name(source.getTextureHandle());
     const std::string sheet = canonical(name ? name : "missing");
     init(sheet, static_cast<int>(source.width()), static_cast<int>(source.height()));
-    // A vehicle's own cell (IconIndex in the vehicle strip, a [Vehicles] number in mc2x_mechicons): the cell its salvage row draws.
-    const bool ground = groundVehicleRules(subject);
-    const std::string ownSheet = ground && index >= 0 ? unitSheet(subject.sheet, Environment.drawableWidth, Environment.screenWidth) : std::string{};
-    if (subject.vehicle && subject.sheet.empty() && index <= 0) index = -1;   // no vehicle cell: the silhouette below, never mech sheet cell 0
-    const std::string stem = canonical(std::filesystem::path(subject.file).stem().string());
-    // The choice is Registry::front's, the one the mission's blit asks too, and it numbers the sheet the mission draws from (the window's
-    // mech HUD sheet), not the template's: the template only gives the rectangle the picture is fitted to.
-    const std::string missionSheet = canonical(hudIconSource(Environment.drawableWidth, Environment.screenWidth).sheet);
-    auto pick = frontPick(stem, canonical(subject.name), subject.file, missionSheet, index, ownSheet, ground, subject.vehicle);
+    if (subject.vehicle && subject.sheet.empty() && index <= 0) index = -1;   // as askFor reads it, for the silhouette below
+    // The choice is Registry::front's, the one the mission's blit asks too; it numbers the sheet the mission draws from, not the template's.
+    auto pick = frontPick(subject, index);
     const Icon* icon = pick.icon;
+    const std::string missionSheet = canonical(hudIconSource(Environment.drawableWidth, Environment.screenWidth).sheet);
+    const std::string stem = stemOf(subject.file);
     const Query query{stem, canonical(subject.name)};
     if (!icon) {
         if (const auto [position, inserted] = warned.insert("no-icon:" + query.stem); inserted && mc2_diag::tagRequested("ICON_REGISTRY"))
@@ -437,7 +418,7 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
     if (widget.getTextureHandle() != texture) widget.setTexture(mc2::textures::retain(texture));
     widget.setFileWidth(static_cast<float>(registry.edge)); widget.setFileHeight(static_cast<float>(registry.edge));
     // aObject adds 0.1 texel; preserve its old logical-pixel bias on upscaled art.
-    const auto scale = pick.hud || pick.own ? AssetScale::Vec2{1.f, 1.f} : sourceScale[missionSheet];
+    const auto scale = pick.hud || pick.own ? AssetScale::Vec2{1.f, 1.f} : sourceScale.contains(missionSheet) ? sourceScale.at(missionSheet) : AssetScale::Vec2{1.f, 1.f};   // the HUD strips register no scale
     int left = 0, top = 0, right = icon->width, bottom = icon->height;
     if (pick.named) {
         // Loose icons can contain a mech in one corner of a larger black canvas.
@@ -477,9 +458,11 @@ void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, 
     const bool vehicle = isVehicleStrip(sheet);
     const Icon* found = nullptr;
     if (!back) {
-        // The front is the one choice storage, purchase and deployment (apply) make too: Registry::front.
-        const std::string canon = canonical(sheet);
-        found = frontPick(stem, stem, std::format("data/objects/{}.csv", stem), canon, index, vehicle ? canon : std::string{}, vehicle, vehicle).icon;
+        // The front is the one choice storage, purchase and deployment (apply) make too: Registry::front, from the unit's catalog chassis.
+        // A unit the catalog does not hold is known by the sheet it is drawn on alone.
+        const auto chassis = subjectFinder ? subjectFinder(stem) : std::nullopt;
+        const Subject subject = chassis ? *chassis : Subject{std::format("data/objects/{}.csv", stem), stem, 0.f, vehicle, vehicle ? std::string(kVehicleStrip) : std::string{}};
+        found = frontPick(subject, index).icon;
     } else {
         // The back view has no storage twin: stock ships one source per side (hud/back), a mod may ship a tiered hud/<sheet>/back/<stem>; the better VFS rank wins.
         const std::string tiered = std::format("hud/{}/{}/{}", canonical(std::filesystem::path(sheet).stem().string()), side, stem);

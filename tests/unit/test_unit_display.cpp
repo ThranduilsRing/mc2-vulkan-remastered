@@ -653,28 +653,27 @@ TEST_CASE("unit icons: storage, purchase, salvage and the mission give one sheet
             art.cell(strip, 7);
             art.cell(modSheet, 7);
             const bool mod = world.dataRank == kMod;
-            // What each caller asks Registry::front, as icon_registry.cpp builds it: storage (apply) with the chassis' authored name, the
-            // mission (blit) with the appearance stem; both number the mission's sheet, a vehicle its strip.
-            const auto ask = [&](const Unit& unit, bool storage, bool ground) {
-                FrontAsk a;
-                a.query.stem = unit.stem;
-                a.query.name = canonical(storage ? unit.authored : unit.stem);
-                a.query.sheet = mechSheet;
-                a.query.index = unit.index;
-                a.query.dataRank = world.dataRank;
-                a.query.sheetRank = kStock;
-                a.width = size.width; a.height = size.height;
-                a.mechStrip = mechStem; a.vehicleStrip = vehicleStem;
-                a.ground = ground; a.subjectVehicle = true;
-                a.modSheetRank = mod ? kMod : kStock;
-                if (ground) {
-                    a.ownSheet = strip;
-                    a.ownSheetRank = kStock;
-                    const std::string bay = std::string("mech/") + unit.stem;
-                    a.bayServes = art.priority.contains(bay) && bayPictureServes(true, art.priority.at(bay), kStock);
-                }
-                return a;
+            // Both callers build their request with askFor from the chassis' Subject: storage (apply) from the chassis it holds, the mission
+            // (blit) from the chassis the catalog finds by the appearance stem. Nothing is guessed from the sheet a screen draws.
+            HudEnv env;
+            env.width = size.width; env.height = size.height;
+            env.mechSheet = mechSheet; env.vehicleSheet = strip; env.mechStrip = mechStem; env.vehicleStrip = vehicleStem;
+            env.rank = [&](std::string_view path) { return path.starts_with("data/objects/") ? world.dataRank : path == modSheet && mod ? kMod : kStock; };
+            env.stockServes = [](std::string_view, std::string_view) { return false; };
+            env.bayServes = [&](std::string_view stem, std::string_view) {
+                const std::string bay = "mech/" + std::string(stem);
+                return art.priority.contains(bay) && bayPictureServes(true, art.priority.at(bay), kStock);
             };
+            const auto catalog = [&](const Unit& unit, bool ground) {
+                return Subject{std::string("data/objects/") + unit.stem + ".csv", unit.authored, 30.f, true, ground ? std::string(kVehicleStrip) : std::string{}, false, !ground};
+            };
+            const auto findByStem = [&](std::string_view stem) -> std::optional<Subject> {
+                for (const auto& unit : helicopters) if (stem == unit.stem) return catalog(unit, false);
+                for (const auto& unit : vehicles) if (stem == unit.stem) return catalog(unit, true);
+                return std::nullopt;
+            };
+            const auto storageAsk = [&](const Unit& unit, bool ground) { return askFor(catalog(unit, ground), unit.index, env); };
+            const auto missionAsk = [&](const Unit& unit, bool) { return askFor(*findByStem(unit.stem), unit.index, env); };
             for (const auto& unit : helicopters) {
                 CAPTURE(world.name); CAPTURE(width); CAPTURE(unit.stem);
                 const std::string stem = unit.stem;
@@ -682,7 +681,7 @@ TEST_CASE("unit icons: storage, purchase, salvage and the mission give one sheet
                 art.icon("hud/front/" + stem, kStock);
                 if (stem == "scoutcopter") art.icon(std::format("hud/front/{}@{}x{}", stem, size.width, size.height), kStock);
                 const Icon* cooked = std::string(world.name) == "MCO" ? art.icon("hud/" + mechStem + "/front/" + stem, kMod) : nullptr;
-                const Pick storage = art.registry.front(art.priority, ask(unit, true, false)), mission = art.registry.front(art.priority, ask(unit, false, false));
+                const Pick storage = art.registry.front(art.priority, storageAsk(unit, false)), mission = art.registry.front(art.priority, missionAsk(unit, false));
                 REQUIRE(storage.icon != nullptr);
                 CHECK(storage.icon == mission.icon);
                 CHECK(storage.hud == mission.hud);
@@ -696,7 +695,7 @@ TEST_CASE("unit icons: storage, purchase, salvage and the mission give one sheet
             for (const auto& unit : vehicles) {
                 CAPTURE(world.name); CAPTURE(width); CAPTURE(unit.stem);
                 if (mod) art.icon(std::string("mech/") + unit.stem, kMod);
-                const Pick storage = art.registry.front(art.priority, ask(unit, true, true)), mission = art.registry.front(art.priority, ask(unit, false, true));
+                const Pick storage = art.registry.front(art.priority, storageAsk(unit, true)), mission = art.registry.front(art.priority, missionAsk(unit, true));
                 REQUIRE(storage.icon != nullptr);
                 CHECK(storage.icon == mission.icon);
                 CHECK(storage.hud == mission.hud);
@@ -717,15 +716,18 @@ TEST_CASE("unit icons: apply and blit decide nothing of their own (one Registry:
     const auto count = [&](const std::string& what) { size_t n = 0; for (size_t at = src.find(what); at != std::string::npos; at = src.find(what, at + 1)) ++n; return n; };
     CHECK(count("registry.front(") == 1);
     CHECK(count("frontPick(") == 3);              // the definition, apply, blit
+    CHECK(count("askFor(") == 1);                 // the one builder of the request
     CHECK(count("registry.select(") == 0);        // only Registry::front selects
     CHECK(count("sheetCellPick(") == 0);
     CHECK(count("byChassis") == 0);
     CHECK(count("lookupHud(") == 1);              // the back view only: storage draws none
     // storage numbers the sheet the mission draws, not the template's rectangle sheet
-    CHECK(src.find("frontPick(stem, canonical(subject.name), subject.file, missionSheet,") != std::string::npos);
+    CHECK(src.find("frontPick(subject, index)") != std::string::npos);
     const size_t blitAt = src.find("void blit(");
     REQUIRE(blitAt != std::string::npos);
-    CHECK(src.find("frontPick(stem, stem,", blitAt) != std::string::npos);
+    // the mission finds the unit's chassis in the catalog and asks as storage does; a kind guessed from the sheet only stands in for a unit the catalog lacks
+    CHECK(src.find("subjectFinder(stem)", blitAt) != std::string::npos);
+    CHECK(src.find("frontPick(subject, index)", blitAt) != std::string::npos);
 }
 
 TEST_CASE("unit icons: what a campaign sells is forgotten when the mod layers (and so missionInfo) are loaded anew") {

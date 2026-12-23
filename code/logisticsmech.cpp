@@ -54,7 +54,7 @@ long LogisticsMech::save( FitIniFile& file, long counter )
 
 	mc2purchase::saveInventoryIdentity(file, mc2purchase::chassisSource(pVariant->getFileName()),
 		pVariant->getName(), pVariant->getFileName(), pVariant->isDesignerMech(),
-		pilot ? pilot->getFileName().c_str() : nullptr);
+		pilot ? pilot->getFileName().c_str() : keptPilotKey.empty() ? nullptr : keptPilotKey.c_str());
 
 	return 0;
 }

@@ -33,15 +33,17 @@ struct LogisticsVariant {
     const Chassis* getChassis() const { return &chassis; }
 };
 struct LogisticsPilot {};
-struct FitIniFile { std::vector<const LogisticsVariant*> written; };
+struct FitIniFile { std::vector<const LogisticsVariant*> written; std::vector<std::string> pilotKeys; };   // pilotKeys: the Pilot key each unit wrote (empty: none)
 struct LogisticsMech {
     LogisticsVariant* variant = nullptr;
     LogisticsPilot* pilot = nullptr;
+    std::string keptPilotKey;
     int forceGroup = 0;
     LogisticsVariant* getVariant() const { return variant; }
     void setPilot(LogisticsPilot* p) { pilot = p; }
     void setForceGroup(int g) { forceGroup = g; }
-    void save(FitIniFile& file, int) const { file.written.push_back(variant); }
+    void keepPilotKey(std::string key) { keptPilotKey = std::move(key); }
+    void save(FitIniFile& file, int) const { file.written.push_back(variant); file.pilotKeys.push_back(pilot ? "pmwolf" : keptPilotKey); }   // LogisticsMech::save writes the pilot's file name, else the kept key
 };
 
 struct LogisticsData {
@@ -109,6 +111,27 @@ TEST_CASE("foot infantry seam: a save with 8 infantry keeps all 8 in the file an
     data.save(file);
     CHECK(file.written.size() == 9);
     CHECK(std::ranges::count(file.written, &lrmCarrier) == 1);
+}
+
+TEST_CASE("foot infantry seam: a deployed hidden infantry unit keeps its pilot key, so a save, load and save writes the same file") {
+    LogisticsVariant infantry; infantry.chassis.foot = true;
+    LogisticsData first, second;
+    int count = 0;
+    CHECK(first.loadMech(&infantry, true, count).has_value());    // deployed with a pilot in the file, hidden by this campaign
+    CHECK(first.loadMech(&infantry, false, count).has_value());   // one without
+    FitIniFile saved;
+    first.save(saved);
+    REQUIRE(saved.pilotKeys.size() == 2);
+    CHECK(saved.pilotKeys[0] == "pmwolf");                         // the key survives the load
+    CHECK(saved.pilotKeys[1].empty());
+    count = 0;
+    CHECK(second.loadMech(&infantry, !saved.pilotKeys[0].empty(), count).has_value());
+    CHECK(second.loadMech(&infantry, !saved.pilotKeys[1].empty(), count).has_value());
+    FitIniFile again;
+    second.save(again);
+    CHECK(again.pilotKeys == saved.pilotKeys);
+    CHECK(again.written == saved.written);
+    CHECK(count == 0);                                             // neither took a force group slot
 }
 
 TEST_CASE("foot infantry seam: a campaign that sells its infantry shows it as before") {

@@ -21,6 +21,8 @@ class LogisticsMech
 		inline int getInstanceID() { return ID >> 24; }
 		void	setPilot( LogisticsPilot* pPilot );
 		inline LogisticsPilot* getPilot( ) { return pilot; }
+		// A unit the campaign hides (foot infantry it does not sell) takes no pilot but stays in the file as it was saved: its pilot key is kept and written back.
+		void	keepPilotKey( std::string key ) { keptPilotKey = std::move( key ); }
 		inline int getForceGroup() { return forceGroup; }
 		inline void setForceGroup( int bInForceGroup ) { forceGroup = bInForceGroup; }
 		const std::string&	getFileName() const { return pVariant->chassis->fileName; }
@@ -89,6 +91,7 @@ class LogisticsMech
 		unsigned long	pilotID;
 		int				forceGroup; // 0 if none, 1 if otherwise
 		LogisticsPilot*	pilot;
+		std::string		keptPilotKey;
 		int				ID;
 		long			baseColor;
 		long			highlightColor1;

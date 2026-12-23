@@ -505,10 +505,7 @@ bool MechListBox::initIcon( LogisticsMech* pMech, aObject& mechIcon )
 {
 	mechIcon = (MechListBoxItem::s_templateItem->mechIcon);
 
-    return unit_icons::apply(mechIcon, MechListBoxItem::s_templateItem->mechIcon,
-                      pMech->getIconIndex(), { pMech->getFileName(), pMech->getVariant()->getChassis()->getAuthoredName(),
-                      pMech->getVariant()->getMaxWeight(), pMech->getVariant()->getChassis()->isVehicle(),
-                      pMech->getVariant()->getChassis()->getIconSheet(), pMech->getVariant()->getChassis()->isFoot(), pMech->getVariant()->getChassis()->isMechObject() });
+    return unit_icons::apply(mechIcon, MechListBoxItem::s_templateItem->mechIcon, pMech->getIconIndex(), unit_icons::subjectOf(*pMech->getVariant()));
 
 }
 
