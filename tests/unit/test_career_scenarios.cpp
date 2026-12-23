@@ -90,7 +90,7 @@ struct CareerScenarioHarness {
     static MechFoot hiddenMechFoot() {
         MechFoot found;
         for (auto& v : data().variants) {
-            if (!v->getChassis() || v->getChassis()->isVehicle() || v->getChassis()->isFoot() || data().campaignSells(v.get())) continue;
+            if (!v->getChassis() || v->getChassis()->isVehicle() || v->getChassis()->isFoot() || v->isAvailable() || data().campaignSells(v.get())) continue;   // unsold and not offered, like a real hidden Elemental
             found.variant = v.get();
             found.chassis = const_cast<LogisticsChassis*>(v->getChassis());
             found.chassis->setFoot(true);
