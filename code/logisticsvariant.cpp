@@ -228,7 +228,7 @@ int LogisticsChassis::init( CSVFile* file, int chassisID )
 		const auto* tableVehicle = mc2purchase::tableVehicle( mc2purchase::unitTable(), std::filesystem::path( fileName ).stem().string() );
 		bool isVeh = (package && package->vehicle) || chassisCsvHasVehicleComponent( *file ) || tableVehicle;
 		// The campaign's own vehicle icon cell (0: none, drawn as a vehicle silhouette); the CSV's index is a mech sheet cell.
-		if ( tableVehicle ) { iconPictureIndex = tableVehicle->icon; if ( iconPictureIndex > 0 ) iconSheet = "data/art/mc2x_mechicons.tga"; }
+		if ( tableVehicle ) setTableCell( tableVehicle->icon );
 		if ( !isVeh && fileName.find( "copter" ) != std::string::npos )
 			isVeh = true;
 		bIsVehicle = isVeh;
