@@ -31,16 +31,12 @@ MAX_ORDINAL = 255
 
 def load_csv_bytes(compbas_arg):
     if os.path.isdir(compbas_arg):
-        fst_path = os.path.join(compbas_arg, "misc.fst")
-        if not os.path.isfile(fst_path):
-            raise FileNotFoundError(f"no misc.fst in install dir: {compbas_arg}")
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                         "mc2x_import"))
         import fst
-        for off, comp, real, name, is_lz, data in fst.fst_entries(fst_path):
-            if name.lower().replace("\\", "/") == "data/objects/compbas.csv":
-                return fst.decompress_entry(off, comp, real, is_lz, data)
-        raise FileNotFoundError("data/objects/compbas.csv not found in misc.fst")
+        for name, raw in fst.install_files(compbas_arg, lambda n: n == "data/objects/compbas.csv"):
+            return raw
+        raise FileNotFoundError(f"data/objects/compbas.csv not in paks/stock.mc2pak or *.fst of {compbas_arg}")
     with open(compbas_arg, "rb") as f:
         return f.read()
 

@@ -110,11 +110,10 @@ def test_logistics_keeps_donor_loadout_and_registers_new_chassis(tmp_path, monke
     buf = io.StringIO()
     csv.writer(buf).writerows(rows)
     data = buf.getvalue().encode()
-    monkeypatch.setattr(fst, 'fst_entries', lambda p: [(0, len(data), len(data), f'data/objects/{donor}.csv', False, data),
-                                                       (0, 0, 0, 'data/objects/compbas.csv', False,
-                                                        ('Component Table,Type,Name,x,x,x,Weight\n' +
-                                                         ','.join(['99', 'EnergyWeapon', 'Laser', '1', '1', '1', '60'] + [''] * 20 + ['1', '1']) + '\n').encode())])
-    monkeypatch.setattr(fst, 'decompress_entry', lambda off, comp, real, lz, data: data)
+    compbas = ('Component Table,Type,Name,x,x,x,Weight\n' +
+               ','.join(['99', 'EnergyWeapon', 'Laser', '1', '1', '1', '60'] + [''] * 20 + ['1', '1']) + '\n').encode()
+    monkeypatch.setattr(fst, 'install_files', lambda inst, keep: [(f'data/objects/{donor}.csv', data),
+                                                                  ('data/objects/compbas.csv', compbas)])
     monkeypatch.setattr(P, 'load_glb', lambda p: ({'extras': {'mw5Attachments': []}}, b''))
     monkeypatch.setattr(P, 'package_nodes', lambda *a: ({'weapon_0': 'j_Spine2'}, {'weapon_0': '0 0 0'}, {}, 12))
     icons = []

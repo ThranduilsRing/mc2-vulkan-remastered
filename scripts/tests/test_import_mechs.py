@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
+import shutil
 import sys
+import zipfile
 from unittest.mock import patch
 import pytest
 
@@ -82,9 +84,9 @@ def test_report_excludes_roster_metadata(tmp_path, monkeypatch, capsys):
          patch.object(importer, "preflight", return_value=({}, {"bt": ["missing export"]})):
         assert importer.main(["--install", str(install)]) == 1
     output = capsys.readouterr().out
-    assert "bt  archer  FAIL" in output
-    assert "bt  _policy" not in output
-    assert "bt  _source" not in output
+    assert "FAIL    BattleTech     archer         missing export" in output
+    assert "_policy" not in output
+    assert "_source" not in output
 
 
 def test_report_routes_clan_recipe_to_clans_only(tmp_path, monkeypatch, capsys):
@@ -95,10 +97,10 @@ def test_report_routes_clan_recipe_to_clans_only(tmp_path, monkeypatch, capsys):
          patch.object(importer, "preflight", return_value=({}, {"mw5": ["missing tool"], "clans": ["missing tool"]})):
         assert importer.main(["--install", str(install)]) == 1
     output = capsys.readouterr().out
-    assert "clans  timberwolf  FAIL" in output
-    assert "mw5  timberwolf" not in output
-    assert "mw5  atlas  FAIL" in output
-    assert "clans  atlas" not in output
+    assert "FAIL    MW5 Clans      timberwolf" in output
+    assert "MechWarrior 5  timberwolf" not in output
+    assert "FAIL    MechWarrior 5  atlas" in output
+    assert "MW5 Clans      atlas" not in output
 
 
 def test_detect_steam_libraries_epic_and_common(tmp_path):
@@ -245,6 +247,133 @@ def test_bt_only_rebuild_keeps_other_chassis_and_matching_strings(tmp_path):
         validate.side_effect = RuntimeError("invalid package")
         work = tmp_path / "bad"
         work.mkdir()
-        with pytest.raises(RuntimeError, match="invalid package"):
-            importer.battletech(tmp_path / "game", install, work, {"KTX": "ktx"}, ["atlas"], [])
+        report = []
+        importer.battletech(tmp_path / "game", install, work, {"KTX": "ktx"}, ["atlas"], report)
+        assert report == [("bt", "atlas", "FAIL", "invalid package")]
         assert {p.relative_to(target): p.read_bytes() for p in target.rglob("*") if p.is_file()} == before
+
+
+def test_one_broken_bt_mech_does_not_stop_the_others(tmp_path):
+    def convert(_bundle, name, conv, _dump):
+        (conv / (name + ".glb")).touch()
+        return {"btname": name}
+    def build(cmd, *_args):
+        if Path(cmd[1]).name == "build_pack.py" and "bad" in cmd[cmd.index("--only") + 1].split(","):
+            raise RuntimeError("bad: missing clip")
+        if Path(cmd[1]).name == "build_pack.py":
+            Path(cmd[cmd.index("--out") + 1]).mkdir(parents=True)
+    published = []
+    with patch("tools.bt2018_import.convert_all_bt2018.convert_bundle", side_effect=convert), \
+         patch.object(importer, "run", side_effect=build), patch.object(importer, "validate"), \
+         patch("tools.bt2018_mechs.build_pack.swap_dir", side_effect=lambda stage, target: published.append(stage)):
+        report = []
+        importer.battletech(tmp_path / "game", tmp_path / "install", tmp_path, {"KTX": "ktx"}, ["archer", "bad", "zeus"], report)
+    assert sorted(row[:3] for row in report) == [("bt", "archer", "PASS"), ("bt", "bad", "FAIL"), ("bt", "zeus", "PASS")]
+    assert "missing clip" in {r[1]: r[3] for r in report}["bad"]
+    assert len(published) == 2   # archer and zeus, each on its own after the batch failed
+
+
+def test_the_tool_may_sit_in_the_install_but_never_writes_into_a_game_or_itself(tmp_path):
+    install, game, work = tmp_path / "mc2", tmp_path / "BATTLETECH", tmp_path / "temp/work"
+    with patch.object(importer, "ROOT", install / "modkit"):
+        assert importer.separation_error(install, work, {"bt": game}) is None
+        assert "must be separate" in importer.separation_error(install, work, {"bt": install / "BATTLETECH"})
+        assert "must be separate" in importer.separation_error(game / "mc2", work, {"bt": game})
+        assert "must be separate" in importer.separation_error(install, game / "temp", {"bt": game})
+        assert "must be separate" in importer.separation_error(install, work, {"bt": install / "modkit/BATTLETECH"})
+        assert "outside the tool folder" in importer.separation_error(install, install / "modkit/temp", {"bt": game})
+    with patch.object(importer, "ROOT", install / "mods/kit"):
+        assert "outside the tool folder" in importer.separation_error(install, work, {"bt": game})
+
+
+def kit_install(tmp_path, monkeypatch):
+    install = tmp_path / "mc2"
+    (install / "data").mkdir(parents=True)
+    game(tmp_path / "BATTLETECH", "bt")
+    monkeypatch.setenv("TEMP", str(tmp_path))
+    kit = install / "modkit"
+    shutil.copytree(importer.ROOT / "tools/bt2018_mechs/data", kit / "tools/bt2018_mechs/data")
+    (kit / "tools/mw5_mechs/recipes").mkdir(parents=True)
+    return install, tmp_path / "BATTLETECH", kit
+
+
+def test_main_runs_from_the_modkit_inside_the_install(tmp_path, monkeypatch):
+    install, bt, kit = kit_install(tmp_path, monkeypatch)
+    with patch.object(importer, "ROOT", kit), patch.object(importer, "detect") as detect, \
+         patch.object(importer, "preflight", return_value=({}, {"bt": []})), \
+         patch.object(importer, "battletech") as battletech:
+        assert importer.main(["--install", str(install), "--bt", str(bt), "--only", "atlas"]) == 0
+    detect.assert_not_called()   # a named game folder: no other folder is searched
+    assert battletech.call_args.args[4] == ["atlas"]
+
+
+def test_the_kit_without_the_marauder_recipe_offers_no_weaponless_marauder(tmp_path, monkeypatch):
+    install, bt, kit = kit_install(tmp_path, monkeypatch)
+    with patch.object(importer, "ROOT", kit), pytest.raises(SystemExit):
+        importer.main(["--install", str(install), "--bt", str(bt), "--only", "marauder"])
+    with patch.object(importer, "preflight", return_value=({}, {"bt": []})), \
+         patch.object(importer, "battletech") as battletech:
+        importer.main(["--install", str(install), "--bt", str(bt), "--only", "marauder"])
+    assert battletech.call_args.args[4] == ["marauder"]   # the source checkout keeps its reviewed recipe
+
+
+def test_check_names_every_missing_piece_in_one_run(tmp_path, capsys):
+    with patch.object(importer, "tool", return_value=None), \
+         patch.object(importer.shutil, "which", return_value=None), \
+         patch.object(importer.importlib.util, "find_spec", return_value=None), \
+         patch.object(importer, "run") as run:
+        assert importer.check({"bt": tmp_path / "bt", "mw5": tmp_path / "mw5"}) == 1
+        missing = capsys.readouterr().out
+        assert importer.check({}) == 1
+        no_games = capsys.readouterr().out
+    run.assert_not_called()
+    for piece in ("pip install numpy", "pip install scipy", "pip install Pillow", "pip install pygltflib",
+                  "requirements.txt", "KTX-Software", "UE Viewer", ".NET 8 SDK"):
+        assert piece in missing, piece
+    assert "Clans" not in missing and "Not ready" in missing
+    assert "missing  BattleTech" in no_games and "pass --bt" in no_games and "pass --mw5" in no_games
+    with patch.object(importer, "tool", return_value="x.exe"), patch.object(importer.shutil, "which", return_value="dotnet"), \
+         patch.object(importer.importlib.util, "find_spec", return_value=True):
+        assert importer.check({"bt": tmp_path / "bt"}) == 0
+    assert "MISSING" not in capsys.readouterr().out
+
+
+def test_detect_looks_in_game_folders_on_any_drive(tmp_path, monkeypatch):
+    drives = [tmp_path / "C", tmp_path / "H", tmp_path / "Q"]
+    bt = game(drives[1] / "GOG Games/BATTLETECH", "bt")
+    mercs = game(drives[2] / "SteamLibrary/steamapps/common/MechWarrior 5 Mercenaries", "mw5")
+    assert importer.detect([], tmp_path / "none", importer.common_roots(drives)) == {"bt": bt, "mw5": mercs}
+    monkeypatch.delenv("MC2_IMPORT_SKIP_DRIVES", raising=False)
+    assert importer.allowed(Path("I:/Games")) and importer.drives()
+    monkeypatch.setenv("MC2_IMPORT_SKIP_DRIVES", "i, J:")
+    assert not importer.allowed(Path("I:/Games")) and not importer.allowed(Path("j:/x")) and importer.allowed(Path("H:/x"))
+
+
+def test_a_pack_without_the_personal_use_note_gets_it(tmp_path):
+    mod = tmp_path / "mod.json"
+    mod.write_text(json.dumps({"id": "bt2018_mechs", "name": "BT mechs", "description": "Imported."}))
+    importer.mark_personal_use(mod)
+    data = json.loads(mod.read_text())
+    assert data["name"] == "BT mechs (personal use)" and data["description"].endswith(importer.PERSONAL_USE)
+    before = mod.read_text()
+    importer.mark_personal_use(mod)
+    assert mod.read_text() == before
+
+
+def test_a_released_install_is_read_from_its_stock_pak(tmp_path):
+    from tools.mc2x_import import fst
+    from tools import list_free_ordinals
+    install, stage = tmp_path / "install", tmp_path / "stage"
+    (install / "paks").mkdir(parents=True)
+    (install / "data").mkdir()
+    with zipfile.ZipFile(install / "paks/stock.mc2pak", "w", zipfile.ZIP_ZSTANDARD) as z:
+        z.writestr("data/objects/compbas.csv", "1,LaserWeapon\n")
+        z.writestr("data/objects/atlas.csv", "BaseChassisInfo\n")
+        z.writestr("data/art/blip.tga.ktx2", "x")
+    keep = lambda n: n.startswith("data/objects/")
+    assert dict(fst.install_files(str(install), keep)) == {"data/objects/compbas.csv": b"1,LaserWeapon\n",
+                                                           "data/objects/atlas.csv": b"BaseChassisInfo\n"}
+    assert list_free_ordinals.load_csv_bytes(str(install)) == b"1,LaserWeapon\n"
+    importer.base_install(install, stage)
+    assert (stage / "paks/stock.mc2pak").samefile(install / "paks/stock.mc2pak")
+    assert dict(fst.install_files(str(stage), keep)) == dict(fst.install_files(str(install), keep))

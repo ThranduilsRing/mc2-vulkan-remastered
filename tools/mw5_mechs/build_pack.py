@@ -70,15 +70,14 @@ def logistics(recipe, inst, out, loadout=None):
     components = {}
     weights = {}
     component_rows = {}
-    for off, comp, real, name, lz, data in fst.fst_entries(inst / 'misc.fst'):
-        if name.startswith('data/objects/') and name.endswith('.csv'):
-            rows = list(csv.reader(io.StringIO(fst.decompress_entry(off, comp, real, lz, data).decode('latin-1'), newline='')))
-            if name.endswith('/compbas.csv'):
-                component_rows = {r[0]: r for r in rows[1:] if len(r) > 28}
-                components = {r[0]: r[1].removesuffix('Weapon') for r in rows[1:] if len(r) > 1 and r[1].endswith('Weapon')}
-                weights = {r[0]: float(r[6]) for r in rows[1:] if len(r) > 6 and r[6].strip().replace('.', '', 1).isdigit()}
-            if rows and rows[0][0] == 'BaseChassisInfo' and len(rows) > 22 and rows[2][3] == 'Tonnage':
-                stock[Path(name).stem] = rows
+    for name, raw in fst.install_files(str(inst), lambda n: n.startswith('data/objects/') and n.endswith('.csv')):
+        rows = list(csv.reader(io.StringIO(raw.decode('latin-1'), newline='')))
+        if name.endswith('/compbas.csv'):
+            component_rows = {r[0]: r for r in rows[1:] if len(r) > 28}
+            components = {r[0]: r[1].removesuffix('Weapon') for r in rows[1:] if len(r) > 1 and r[1].endswith('Weapon')}
+            weights = {r[0]: float(r[6]) for r in rows[1:] if len(r) > 6 and r[6].strip().replace('.', '', 1).isdigit()}
+        if rows and rows[0][0] == 'BaseChassisInfo' and len(rows) > 22 and rows[2][3] == 'Tonnage':
+            stock[Path(name).stem] = rows
     for name in stock:
         loose = inst / 'data/objects' / (name + '.csv')
         if loose.is_file():
