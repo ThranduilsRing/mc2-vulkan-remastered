@@ -113,7 +113,30 @@ NAME_PATTERNS = (
 )
 
 
+# The mech importer the base zip carries in modkit/ (scripts/release_modkit_files.txt, docs/howto/import-your-own-mechs.md):
+# our code and authored tables, named one by one. Any other file under modkit/ with a BattleTech or MW5 name or content fails.
+MW5_KIT_RECIPES = ("archer assassin atlas awesome blackjack catapult centurion champion cicada commando crab crusader cyclops "
+                   "direwolf dragon executioner firestarter flea gargoyle highlander hunchback jagermech javelin jenner kitfox "
+                   "locust longbow madcat_alt maddog marauder orion panther puma quickdraw raven rifleman shadowcat shadowhawk "
+                   "stormcrow summoner urbanmech victor vindicator vulcan warhammer warhawk wolfhound zeus").split()
+MODKIT_IMPORTER = frozenset("modkit/" + name for name in (
+    "tools/import_mechs.py", "scripts/bt2018_retarget_clips.py",
+    *(f"tools/bt2018_import/{n}" for n in ("bake_clips.py", "check_mech_packages.py", "convert_all_bt2018.py",
+                                          "cook_ao_from_package.py", "cook_ktx2_textures.py", "gen_mech_package.py",
+                                          "requirements.txt")),
+    *(f"tools/bt2018_mechs/{n}" for n in ("__init__.py", "btjson.py", "build_pack.py", "compile.py", "glb_guard.py",
+                                         "render_icons.py", "roster.py", "sockets.py", "data/balance_profile_v1.json",
+                                         "data/roster.json", "data/weapon_map_v1.json")),
+    *(f"tools/mw5_kit/extract/{n}" for n in ("mw5extract.csproj", "native.cs", "program.cs", "packages.lock.json")),
+    *(f"tools/mw5_mechs/{n}.py" for n in ("__init__", "add_cockpit", "bake_extras", "bake_material", "build_glb", "build_pack",
+                                         "cockpit_interior", "cook_textures", "from_native", "make_mech", "parity",
+                                         "prone_pose", "sockets", "ue_basis")),
+    *(f"tools/mw5_mechs/recipes/{n}.json" for n in MW5_KIT_RECIPES)))
+
+
 def _text_exception(name: str) -> bool:
+    if name in MODKIT_IMPORTER:
+        return True
     if name in {"tools/bt2018_extract/recon.py", "tools/bt2018_extract/bake_clips.py",
                 "tests/unit/test_torso_twist.cpp", "tools/content_pipeline/frontends/bt2018.py",
                 "mclib/mech_contact_passes.h",  # chassis-name table, not an asset

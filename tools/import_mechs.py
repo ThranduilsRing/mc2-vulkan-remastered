@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Build personal-use mech mods from installed games; never distribute the output.
+"""Build personal-use mech mods from your own installed games; never share the output.
 
+Runs from the game's modkit folder or a source checkout:  py -3 tools/import_mechs.py --install .. --check
 Python dependencies: numpy scipy Pillow pygltflib UnityPy (BT only).
 Native tools are discovered on PATH, in their environment variables, or common
 tool directories. Extracted game bytes and logs stay in the system temp folder.
@@ -14,10 +15,12 @@ import os
 from pathlib import Path
 import re
 import shutil
+import string
 import subprocess
 import sys
 import tempfile
 
+sys.dont_write_bytecode = True   # nothing is written into the tool's own folder, not even __pycache__
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -25,10 +28,17 @@ import console_child
 
 LAYOUTS = {"mw5": "MW5Mercs/Content/Paks", "clans": "MW5Clans/Content/Paks",
            "bt": "BattleTech_Data/StreamingAssets/data/assetbundles"}
+GAME_NAMES = {"bt": "BattleTech", "mw5": "MechWarrior 5", "clans": "MW5 Clans"}
+# Folders a launcher or a player puts games in, looked for (one level deep) on every drive.
+COMMON_FOLDERS = ("Games", "Epic Games", "GOG Games", "SteamLibrary/steamapps/common", "Program Files/Epic Games",
+                  "Program Files (x86)/GOG Galaxy/Games", "Program Files (x86)/Steam/steamapps/common")
+PERSONAL_USE = "Personal use, do not share: not for redistribution."
 
 
 def allowed(path):
-    return path.drive.upper() not in {"I:", "J:", "K:"}
+    """MC2_IMPORT_SKIP_DRIVES=I,J,K keeps the search and every game path off those drives (empty: none skipped)."""
+    skip = {d.strip().rstrip(":").upper() + ":" for d in os.environ.get("MC2_IMPORT_SKIP_DRIVES", "").replace(";", ",").split(",") if d.strip()}
+    return path.drive.upper() not in skip
 
 
 def detect(steam_roots, epic_dir, common_roots):
@@ -67,6 +77,39 @@ def detect(steam_roots, epic_dir, common_roots):
     return found
 
 
+def drives():
+    """Every fixed drive on this PC, whatever its letter (no network, optical or card drives)."""
+    if os.name != "nt":
+        return [Path("/")]
+    import ctypes
+    fixed = ctypes.windll.kernel32.GetDriveTypeW
+    letters = os.listdrives() if hasattr(os, "listdrives") else [f"{c}:\\" for c in string.ascii_uppercase]
+    return [Path(d) for d in letters if allowed(Path(d)) and fixed(str(d)) == 3]
+
+
+def common_roots(roots):
+    return [root / folder for root in roots for folder in COMMON_FOLDERS]
+
+
+def overlap(a, b):
+    return a.is_relative_to(b) or b.is_relative_to(a)
+
+
+def separation_error(install, work, games):
+    """Never write into a source game or into the tool's own folder. The tool itself may sit inside the install
+    (<install>/modkit): only the install's mods folder is written there."""
+    for kind, game in games.items():
+        for path, what in ((install, "the MC2 install"), (work, "the temp folder"), (ROOT, "the tool folder")):
+            if overlap(game, path):
+                return f"the {GAME_NAMES[kind]} folder {game} and {what} {path} must be separate"
+    for path, what in ((install / "mods", "the install's mods folder"), (work, "the temp folder")):
+        if overlap(path, ROOT):
+            return f"{what} {path} must be outside the tool folder {ROOT}"
+    if overlap(work, install):
+        return f"the temp folder {work} must be outside the MC2 install {install}"
+    return None
+
+
 def tool(name, env, candidates):
     for value in [os.environ.get(env, ""), shutil.which(name) or "", *map(str, candidates)]:
         if value and allowed(Path(value)) and Path(value).is_file():
@@ -82,42 +125,81 @@ def run(cmd, log, env=None, ok=(0,)):
         raise RuntimeError(f"exit {result.returncode}; see {log}")
 
 
+KTX_HOW = "Install KTX-Software from https://github.com/KhronosGroup/KTX-Software/releases; put ktx on PATH or set KTX to ktx.exe"
+DOTNET_HOW = "Install .NET 8 SDK: https://dotnet.microsoft.com/download/dotnet/8.0 ; restart the terminal"
+
+
+def requirements(kinds):
+    """Every piece the named games need, found or not: (piece, games that need it, where it was found or None, how to get it)."""
+    kinds = tuple(kinds)
+    unreal = tuple(k for k in kinds if k in ("mw5", "clans"))
+    pip = f"{sys.executable} -m pip install"
+    rows = [(f"Python package {pip_name}", kinds, importlib.util.find_spec(module) and "installed",
+             f"Install Python dependency: {pip} {pip_name}")
+            for module, pip_name in [("numpy", "numpy"), ("scipy", "scipy"), ("PIL", "Pillow"), ("pygltflib", "pygltflib")]]
+    if "bt" in kinds:
+        rows.append(("Python package UnityPy", ("bt",), importlib.util.find_spec("UnityPy") and "installed",
+                     f"Install bundle reader: {pip} -r {ROOT / 'tools/bt2018_import/requirements.txt'}"))
+    rows.append(("KTX-Software (ktx)", kinds,
+                 tool("ktx", "KTX", [Path("A:/Games/mc2-tools/ktx/ktx.exe")]),  # drive-path: ok optional workstation fallback; PATH and KTX take precedence
+                 KTX_HOW))
+    if "mw5" in kinds:
+        idle_helper = Path("A:/Games/mc2-ops/idle_run.py")  # drive-path: ok optional workstation wrapper used by make_mech.py
+        if idle_helper.is_file():
+            rows.append(("Python package psutil", ("mw5",), importlib.util.find_spec("psutil") and "installed",
+                         f"Install workstation idle helper dependency: {pip} psutil"))
+        rows.append(("UE Viewer (umodel_64)", ("mw5",),
+                     tool("umodel_64", "UMODEL", [Path.home() / "Downloads/umodel_win32/umodel_64.exe"]),
+                     "Attachments still need UE Viewer (MIT): https://www.gildor.org/en/projects/umodel ; set UMODEL to umodel_64.exe (not bundled)"))
+    if unreal:
+        rows.append((".NET 8 SDK (dotnet)", unreal, shutil.which("dotnet"), DOTNET_HOW))
+    return rows
+
+
+def check(games):
+    """--check: what is installed, what is missing and the one command or page for each, in one list. Changes nothing."""
+    kinds = ("bt", "mw5")
+    print("GAMES")
+    for kind in kinds:
+        found = games.get(kind)
+        print(f"  {'found' if found else 'missing':<8} {GAME_NAMES[kind]:<14} {found or f'not found: pass --{kind} <game folder>'}")
+    print("TOOLS")
+    blocked = not any(kind in games for kind in kinds)
+    for piece, needs, found, how in requirements(kinds):
+        print(f"  {'found' if found else 'MISSING':<8} {piece:<26} for {' and '.join(GAME_NAMES[k] for k in needs)}")
+        if not found:
+            print(f"           {how}")
+            blocked |= any(kind in games for kind in needs)
+    print("Ready: import with  py -3 tools/import_mechs.py --install .. --only atlas" if not blocked else
+          "Not ready: install what is MISSING for your game, then run --check again")
+    return int(blocked)
+
+
 def preflight(games, work):
     """Report actionable prerequisites by game so one failure cannot mask another."""
     errors = {kind: [] for kind in games}
     env = os.environ.copy()
     env.update(TEMP=str(work), TMP=str(work), DOTNET_CLI_HOME=str(work / "dotnet-home"),
                NUGET_PACKAGES=str(work / "nuget"), PYTHONDONTWRITEBYTECODE="1")
-    ktx = tool("ktx", "KTX", [Path("A:/Games/mc2-tools/ktx/ktx.exe")])  # drive-path: ok optional workstation fallback; PATH and KTX take precedence
-    umodel = tool("umodel_64", "UMODEL", [Path.home() / "Downloads/umodel_win32/umodel_64.exe"])
-    for module, pip_name in [("numpy", "numpy"), ("scipy", "scipy"), ("PIL", "Pillow"), ("pygltflib", "pygltflib")]:
-        if importlib.util.find_spec(module) is None:
-            for issues in errors.values():
-                issues.append(f"Install Python dependency: {sys.executable} -m pip install {pip_name}")
+    found = {}
+    for piece, needs, where, how in requirements(games):
+        found[piece] = where
+        if not where:
+            for kind in needs:
+                errors[kind].append(how)
+    ktx = found["KTX-Software (ktx)"]
     if ktx:
         try:
             run([ktx, "--version"], work / "ktx.log", env)
             env["KTX"] = ktx
         except (OSError, RuntimeError) as exc:
-            ktx = None
             print(f"ktx: {exc}")
-    if not ktx:
-        for issues in errors.values():
-            issues.append("Install KTX-Software from https://github.com/KhronosGroup/KTX-Software/releases; put ktx on PATH or set KTX to ktx.exe")
-    if "mw5" in games:
-        idle_helper = Path("A:/Games/mc2-ops/idle_run.py")  # drive-path: ok optional workstation wrapper used by make_mech.py
-        if idle_helper.is_file() and importlib.util.find_spec("psutil") is None:
-            errors["mw5"].append(f"Install workstation idle helper dependency: {sys.executable} -m pip install psutil")
-        if umodel:
-            env["UMODEL"] = umodel
-        else:
-            errors["mw5"].append("Attachments still need UE Viewer (MIT): https://www.gildor.org/en/projects/umodel ; set UMODEL to umodel_64.exe (not bundled)")
+            for issues in errors.values():
+                issues.append(KTX_HOW)
+    if found.get("UE Viewer (umodel_64)"):
+        env["UMODEL"] = found["UE Viewer (umodel_64)"]
     if any(kind in games for kind in ("mw5", "clans")):
-        if not shutil.which("dotnet"):
-            for kind in ("mw5", "clans"):
-                if kind in errors:
-                    errors[kind].append("Install .NET 8 SDK: https://dotnet.microsoft.com/download/dotnet/8.0 ; restart the terminal")
-        else:
+        if found[".NET 8 SDK (dotnet)"]:
             try:
                 run(["dotnet", "build", ROOT / "tools/mw5_kit/extract/Mw5Extract.csproj", "-c", "Release",
                      "--artifacts-path", work / "dotnet"], work / "dotnet.log", env)
@@ -126,8 +208,6 @@ def preflight(games, work):
                 for kind in ("mw5", "clans"):
                     if kind in errors:
                         errors[kind].append(f"Mw5Extract build failed ({exc}); install .NET 8 SDK and allow NuGet restore, then rerun")
-    if "bt" in games and importlib.util.find_spec("UnityPy") is None:
-        errors["bt"].append(f"Install bundle reader: {sys.executable} -m pip install -r tools/bt2018_import/requirements.txt")
     return env, errors
 
 
@@ -193,6 +273,21 @@ def base_install(install, stage):
     shutil.copytree(install / "data", stage / "data", copy_function=link_or_copy)
     for path in install.glob("*.fst"):
         link_or_copy(path, stage / path.name)
+    if (install / "paks/stock.mc2pak").is_file():   # a released game: its stock data is only here
+        (stage / "paks").mkdir()
+        link_or_copy(install / "paks/stock.mc2pak", stage / "paks/stock.mc2pak")
+
+
+def mark_personal_use(mod_json):
+    """Every pack built from a player's own game says so in its name and description; add the note where it is missing."""
+    mod = json.loads(mod_json.read_text(encoding="utf-8"))
+    name, description = mod.get("name", mod.get("id", "")), mod.get("description", "")
+    if "personal use" not in name.lower():
+        mod["name"] = f"{name} (personal use)".strip()
+    if "not for redistribution" not in description.lower() and "do not share" not in description.lower():
+        mod["description"] = f"{description} {PERSONAL_USE}".strip()
+    if (mod.get("name"), mod.get("description")) != (name, description):
+        mod_json.write_text(json.dumps(mod, indent=2) + "\n", encoding="utf-8")
 
 
 def validate(pack, dump=None):
@@ -200,6 +295,7 @@ def validate(pack, dump=None):
     broken = validate_pack_glbs(pack)
     if not list(pack.rglob("*.glb")) or not (pack / "mod.json").is_file():
         raise RuntimeError("builder produced no complete mod")
+    mark_personal_use(pack / "mod.json")
     if broken:
         raise RuntimeError(f"pack GLB check: {broken}")
     run([sys.executable, ROOT / "tools/bt2018_import/check_mech_packages.py", "--deploy", pack / "data/tgl",
@@ -303,7 +399,28 @@ def battletech(game, install, work, env, names, report):
             report.append(("bt", name, "FAIL", str(exc)))
     if not rows or not (conv / "atlas.glb").is_file():
         raise RuntimeError("No BT models converted, or Atlas reference missing")
-    manifest = conv / "conversions_manifest.json"
+    # All converted mechs build as one pack; if that fails, each is built alone, so one broken mech never stops the others.
+    groups, built = [rows], {}
+    while groups:
+        group = groups.pop(0)
+        step = work / ("build" if group is rows else f"build-{group[0]['btname']}")
+        step.mkdir()
+        try:
+            publish_bt(game, install, step, env, group, conv, tex, dump)
+            built.update((row["btname"], step / "build.log") for row in group)
+        except Exception as exc:
+            if len(group) > 1:
+                groups += [[row] for row in group]
+            else:
+                report.append(("bt", group[0]["btname"], "FAIL", str(exc)))
+    for name in names:
+        if not any(r[:2] == ("bt", name) for r in report):
+            report.append(("bt", name, "PASS", f"log: {built[name]}") if name in built else
+                          ("bt", name, "FAIL", "No exported FBX for authored roster entry"))
+
+
+def publish_bt(game, install, work, env, rows, conv, tex, dump):
+    manifest = conv / "conversions_manifest.json"   # build_pack.py reads the mechs to build from --conversions
     manifest.write_text(json.dumps(rows))
     common = ["--manifest", manifest, "--conversions", conv, "--deploy", tex]
     for script, flags in [("gen_mech_package.py", ["--dump", dump]),
@@ -329,42 +446,48 @@ def battletech(game, install, work, env, names, report):
         shutil.rmtree(stage, ignore_errors=True)
         raise
     swap_dir(stage, target)
-    built = {row["btname"] for row in rows}
-    for name in names:
-        if not any(r[:2] == ("bt", name) for r in report):
-            report.append(("bt", name, "PASS" if name in built else "FAIL", str(work / "build.log") if name in built else "No exported FBX for authored roster entry"))
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--install", required=True, type=Path)
+    parser.add_argument("--install", required=True, type=Path, help="your MC2 game folder (from modkit: ..)")
     for kind in LAYOUTS:
-        parser.add_argument("--" + kind, type=Path)
-    parser.add_argument("--only", default="", help="comma-separated authored recipe names")
+        parser.add_argument("--" + kind, type=Path, help=argparse.SUPPRESS if kind == "clans" else
+                            f"your {GAME_NAMES[kind]} game folder (found by itself if left out)")
+    parser.add_argument("--only", default="", help="comma-separated mech names, for example atlas")
+    parser.add_argument("--check", action="store_true", help="list what is installed and what is missing, then stop")
     args = parser.parse_args(argv)
+    os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     install = args.install.resolve()
     if not (install / "data").is_dir():
         parser.error("--install must be an existing MC2 install with data/")
-    games = detect([Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Steam"],
-                   Path(os.environ.get("ProgramData", "C:/ProgramData")) / "Epic/EpicGamesLauncher/Data/Manifests",
-                   [Path(d + suffix) for d in ("A:", "D:", "E:", "G:") for suffix in ("/Games", "/Epic Games")])
-    for kind, layout in LAYOUTS.items():
-        explicit = getattr(args, kind)
-        if explicit:
-            if not allowed(explicit) or not (explicit / layout).is_dir():
-                parser.error(f"--{kind} must contain {layout}")
-            games[kind] = explicit.resolve()
+    named = {kind: getattr(args, kind) for kind in LAYOUTS if getattr(args, kind)}
+    games = {} if named else detect(
+        [Path(os.environ.get(v, d)) / "Steam" for v, d in (("ProgramFiles(x86)", "C:/Program Files (x86)"),
+                                                           ("ProgramFiles", "C:/Program Files"))],
+        Path(os.environ.get("ProgramData", "C:/ProgramData")) / "Epic/EpicGamesLauncher/Data/Manifests",
+        common_roots(drives()))
+    for kind, explicit in named.items():
+        if not allowed(explicit) or not (explicit / LAYOUTS[kind]).is_dir():
+            parser.error(f"--{kind} must contain {LAYOUTS[kind]}")
+        games[kind] = explicit.resolve()
+    if args.check:
+        return check(games)
     if not games:
-        parser.error("No games detected; pass --mw5, --clans or --bt with your game root")
+        parser.error("No games detected; pass --bt or --mw5 with your game folder")
     work = Path(tempfile.mkdtemp(prefix="mc2-import-mechs-", dir=os.environ.get("TEMP")))
-    for source in [ROOT, *games.values()]:
-        if work.is_relative_to(source) or install.is_relative_to(source) or source.is_relative_to(install):
-            parser.error("Output and temp folders must be separate from game installs and repository")
+    problem = separation_error(install, work.resolve(), games)
+    if problem:
+        shutil.rmtree(work, ignore_errors=True)
+        parser.error(problem)
     print(f"Work/logs: {work}", flush=True)
-    print("Detected: " + "; ".join(f"{k}={v}" for k, v in games.items()), flush=True)
+    print("Detected: " + "; ".join(f"{GAME_NAMES[k]} = {v}" for k, v in games.items()), flush=True)
     recipes = [(p, json.loads(p.read_text())) for p in sorted((ROOT / "tools/mw5_mechs/recipes").glob("*.json"))]
     recipes = [(p, r) for p, r in recipes if r.get("schema") == "mw5-mech-recipe/1"]
-    bt_names = sorted(n for n in json.loads((ROOT / "tools/bt2018_mechs/data/roster.json").read_text()) if not n.startswith("_"))
+    # A roster row without weapons needs its reviewed recipe; the modkit leaves out recipes that copy the game's own data.
+    roster = json.loads((ROOT / "tools/bt2018_mechs/data/roster.json").read_text())
+    bt_names = sorted(n for n, row in roster.items() if not n.startswith("_")
+                      and (row[2] or (ROOT / "tools/bt2018_mechs/recipes" / f"{n}.json").is_file()))
     only = {s.strip().lower() for s in args.only.split(",") if s.strip()}
     unknown = only - {r["family"] for _, r in recipes} - set(bt_names)
     if unknown:
@@ -372,6 +495,8 @@ def main(argv=None):
     if only:
         recipes = [(p, r) for p, r in recipes if r["family"] in only]
         bt_names = [n for n in bt_names if n in only]
+    else:
+        print("Every mech is built; a first run is quicker with one: --only atlas", flush=True)
     env, errors = preflight(games, work)
     report = []
     for kind, game in games.items():
@@ -394,9 +519,11 @@ def main(argv=None):
             for name in names:
                 if not any(r[:2] == (kind, name) for r in report):
                     report.append((kind, name, "FAIL", str(exc)))
-    print("GAME  MECH  RESULT  DETAIL")
-    for row in report:
-        print("  ".join(row), flush=True)
+    print("RESULT  GAME           MECH           DETAIL")
+    for kind, name, result, detail in report:
+        print(f"{result:<6}  {GAME_NAMES[kind]:<13}  {name:<13}  {detail}", flush=True)
+    if any(r[2] == "PASS" for r in report):
+        print("Turn the packs on in the game: New Campaign > Game Rules > MODS. They are for your own use: do not share them.")
     return int(any(r[2] == "FAIL" for r in report))
 
 

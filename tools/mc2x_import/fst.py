@@ -195,6 +195,25 @@ def decompress_entry(off, comp, real, is_lz, data):
             pass  # false-positive header — fall back to classic LZW
     return lzw_decomp(raw, real)
 
+def install_files(install, keep):
+    """Yield (name, bytes) for each stock file keep(name) wants; name is lower-case with '/'.
+    A released game has only paks/stock.mc2pak (a ZIP with Zstandard, Python 3.14 zipfile reads it);
+    an install built from the original data still has the root *.fst."""
+    import glob, zipfile
+    pak = os.path.join(install, 'paks', 'stock.mc2pak')
+    if os.path.isfile(pak):
+        with zipfile.ZipFile(pak) as z:
+            for member in z.namelist():
+                name = member.lower().replace('\\', '/')
+                if keep(name):
+                    yield name, z.read(member)
+        return
+    for path in sorted(glob.glob(os.path.join(install, '*.fst'))):
+        for off, comp, real, member, is_lz, data in fst_entries(path):
+            name = member.lower().replace('\\', '/')
+            if keep(name):
+                yield name, decompress_entry(off, comp, real, is_lz, data)
+
 def extract_fst_file(fst_path, target_rel, out_path):
     """Extract a single file from an FST into out_path."""
     target_lower = target_rel.lower().replace('\\','/')

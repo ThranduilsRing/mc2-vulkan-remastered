@@ -1,10 +1,14 @@
 """The base zip ships a modkit/ folder so a zip-only player can follow every how-to page (release 0.1.3)."""
 import ast
+import json
 import os
 import re
+import struct
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
@@ -18,15 +22,20 @@ START_HERE = REPO / "scripts/release_modkit_start_here.txt"
 SOURCE_ONLY = {"scripts/run_smoke.py", "scripts/tests/test_mod_chassis.py", "scripts/configure_ninja.py"}
 # Files a kit script opens by path that the kit leaves out on purpose: blender_runner.py (used only by mech_import/build_marauder.py,
 # which no how-to page names) pins Blender to the owner's second GPU and fails loudly without one.
-DEV_ONLY_REFS = {"tools/blender_pipeline/blender_gpu.py"}
+# The mech importer leaves out two folders' worth of files it never opens: the reviewed BT recipe folder (its one recipe copies
+# the game's own MAD-3R definitions; roster.py reads it only if the file is there) and the Clans recipe, a CLI default of
+# build_glb.py that import_mechs.py never uses (it passes --recipe).
+DEV_ONLY_REFS = {"tools/blender_pipeline/blender_gpu.py", "tools/bt2018_mechs/recipes", "tools/mw5_mechs/recipes/timberwolf.json"}
 # Third-party modules the pages tell the modder to install (or Blender provides).
-THIRD_PARTY = {"PIL", "numpy", "bpy", "mathutils"}
+THIRD_PARTY = {"PIL", "numpy", "bpy", "mathutils", "scipy", "pygltflib", "UnityPy"}
 # Directories the kit's scripts put on sys.path (or run from) before importing.
-SEARCH = ["tools", "scripts", "tools/blender_pipeline", "tools/blender_pipeline/tree_maker", "tools/mech_import"]
+# The mech importer puts the kit root on sys.path (`from tools.bt2018_mechs import ...`) and its scripts their own folders.
+SEARCH = ["tools", "scripts", "tools/blender_pipeline", "tools/blender_pipeline/tree_maker", "tools/mech_import", "",
+          "tools/mc2x_import", "tools/bt2018_import", "tools/mw5_mechs"]
 JUNK_NAMES = {"thumbs.db", ".ds_store", "desktop.ini"}
 JUNK_SUFFIXES = {".pyc", ".pyo", ".obj", ".o", ".exe", ".dll", ".pdb", ".lib", ".bak", ".orig", ".tmp", ".log", ".zip", ".mc2pak", ".fst"}
 MAX_FILE_BYTES = 400_000
-MAX_TOTAL_BYTES = 2_500_000
+MAX_TOTAL_BYTES = 3_500_000   # 12-23: + the mech importer (~1.1 MB of code and recipes)
 
 
 def listed():
@@ -97,6 +106,11 @@ def test_modkit_python_is_import_closed():
                             break
                     if hit:
                         break
+                    if p.is_dir() and any(n.startswith(p.relative_to(REPO).as_posix() + "/") for n in files):
+                        hit = p   # a folder package without __init__.py (tools.bt2018_import) whose modules ship
+                        break
+                if hit is p and p.is_dir():
+                    continue
                 if hit is None:
                     if not optional and not (REPO / "tools" / module.split(".")[0]).is_dir():
                         missing[module] = name
@@ -127,6 +141,34 @@ def test_modkit_passes_the_release_asset_guard(tmp_path):
         target.write_bytes((REPO / name).read_bytes())
     (tmp_path / "modkit" / "START-HERE.txt").write_bytes(START_HERE.read_bytes())
     assert guard.scan(tmp_path) == []
+
+
+def test_the_guard_names_exactly_the_importer_files_of_the_kit():
+    importer = {n for n in packaged() if n.startswith(("tools/import_mechs", "scripts/bt2018", "tools/bt2018", "tools/mw5"))}
+    assert {"modkit/" + n.lower() for n in importer} == guard.MODKIT_IMPORTER
+    assert "tools/bt2018_mechs/recipes/marauder.json" not in packaged()   # a copy of the game's MAD-3R definitions
+    assert not {n for n in packaged() if n.endswith("vehicles.json") or n.endswith("timberwolf.json")}
+
+
+GLB_NODES = json.dumps({"nodes": [{"name": "Torso_" + "Twist"}, {"name": "Foot0" + "_Left"}]}).encode()
+PLANTED = {   # one file of each kind a player's game holds, planted where the importer's own files live
+    "tools/mw5_mechs/recipes/atlas_skm.uasset": struct.pack("<I", 0x9E2A83C1) + b"\0" * 60,          # Unreal package
+    "tools/bt2018_import/chrprfmech_atlasbase-001": b"UnityFS\0" + b"\0" * 60,                       # Unity bundle
+    "tools/bt2018_mechs/data/chassisdef_atlas_AS7-D.json": b'{"Description": {"Id": "chassisdef_atlas_AS7-D"}}',  # BT stat file
+    "tools/mw5_mechs/atlas.glb": b"glTF" + struct.pack("<III", 2, 20 + len(GLB_NODES), len(GLB_NODES)) + b"JSON" + GLB_NODES,
+    "tools/mw5_kit/extract/oo2core_9_win64.dll": b"MZ" + b"\0" * 60,                                  # third-party binary
+    "tools/mw5_mechs/recipes/newmech.json": b'{"schema": "mw5-mech-recipe/1"}',                        # a name not on the list
+}
+
+
+@pytest.mark.parametrize("planted", sorted(PLANTED))
+def test_the_guard_refuses_a_game_file_planted_in_the_kit(tmp_path, planted):
+    for name in packaged():
+        target = tmp_path / "modkit" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((REPO / name).read_bytes())
+    (tmp_path / "modkit" / planted).write_bytes(PLANTED[planted])
+    assert {r.split(":")[0] for r in guard.scan(tmp_path)} == {"modkit/" + planted.lower()}
 
 
 def test_packager_stages_the_modkit_from_the_list():

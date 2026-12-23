@@ -73,11 +73,8 @@ def install_variant_names(install: Path):
     sys.path.insert(0, str(REPO / "tools" / "mc2x_import"))
     import fst  # noqa: E402
     texts = {}
-    for f in sorted(install.glob("*.fst")):
-        for off, comp, real, name, is_lz, data in fst.fst_entries(str(f)):
-            key = name.lower().replace("\\", "/")
-            if key.startswith("data/objects/") and key.endswith(".csv"):
-                texts[key] = fst.decompress_entry(off, comp, real, is_lz, data).decode("latin-1")
+    for key, raw in fst.install_files(str(install), lambda n: n.startswith("data/objects/") and n.endswith(".csv")):
+        texts[key] = raw.decode("latin-1")
     for p in (install / "data" / "objects").glob("*.csv"):
         texts[f"data/objects/{p.name.lower()}"] = p.read_text(encoding="latin-1")
     names = {}
