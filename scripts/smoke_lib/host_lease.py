@@ -1624,6 +1624,11 @@ def _join(queue: List[dict], ticket: dict, now: float) -> None:
     queue.insert(at, ticket)
 
 
+def _high_first(free: List[int]) -> List[int]:
+    """Places 0 and 1 are the only ones an older checkout can use (12-23: four old lanes waited 300 s with places 2 and 3 free, this code sat in 0)."""
+    return sorted(free, key=lambda i: i < 2) if slot_count() > 2 else free
+
+
 def _first(queue: List[dict], order: bool) -> dict:
     """The ticket whose turn it is. An older checkout knows places 0 and 1 only: while both are taken and another is free, the run behind it goes on;
     when one of the two comes free it is first again."""
@@ -1910,7 +1915,7 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
                     eligible = False
                 if eligible:
                     allocated = []
-                    for i in (range(slot_count()) if exclusive else free[:1]):
+                    for i in (range(slot_count()) if exclusive else _high_first(free)[:1]):
                         guard = i == 0 and (_read(slot_path(i)) or {}).get("legacy_guard")
                         taken, _ = (True, None) if guard else _try_take(slot_path(i), label)
                         if not taken:
