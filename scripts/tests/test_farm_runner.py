@@ -237,7 +237,7 @@ def test_mod_disk_admission_counts_expansion_and_large_seed(tmp_path, monkeypatc
     for name in ('cache', 'mods', 'data', 'shared'):
         (seed / name).mkdir(parents=True)
         with (seed / name / 'large').open('wb') as stream:
-            stream.truncate(64 * 1024**2)
+            stream.truncate(11 * 1024**2)   # over the 10 MB that a job copies; every byte is written to disk, twice
     (seed / 'options.cfg').write_bytes(b'cfg')
     exe = tmp_path / 'mc2.exe'; exe.write_bytes(b'exe')
     delta = tmp_path / 'delta/data'; delta.mkdir(parents=True)
@@ -250,7 +250,7 @@ def test_mod_disk_admission_counts_expansion_and_large_seed(tmp_path, monkeypatc
     def admit(args, code):
         values = {}
         exec(code, values)
-        assert values['required'] >= 2 * 1024**3 + 3 * 64 * 1024**2 + 2 * 1024**2 + 16
+        assert values['required'] >= 2 * 1024**3 + 3 * 11 * 1024**2 + 2 * 1024**2 + 16
         raise RuntimeError('admission tested')
     monkeypatch.setattr(host, 'remote_python', admit)
     monkeypatch.setattr(host, 'scp', lambda *a, **k: pytest.fail('upload before admission'))

@@ -51,7 +51,7 @@ A --batch run prints one such line per merged tip (verify=DEFERRED) and a final 
 """
 from __future__ import annotations
 
-import argparse, json
+import argparse, contextlib, json
 from pathlib import Path
 import os
 import re
@@ -62,8 +62,8 @@ sys.path.append(os.path.join(HERE, "..", "scripts"))
 import console_child  # noqa: E402  (windowless console children without a conhost each)
 from configure_ninja import DEFAULT_TARGETS  # noqa: E402
 sys.path.insert(0, HERE)
-import _git_util, lane_merge_baseline, lane_merge_conflicts, lane_merge_trust  # noqa: E402  (shared git helpers; the trusted-copy hand-off)
-from lint_slots import LintSlots, cpu_masks, pin_cpus, scratch_dir, sweep_stale_scratch  # noqa: E402
+import _git_util, lane_merge_baseline, lane_merge_conflicts, lane_merge_trust, standing_tree  # noqa: E402  (shared git helpers; the trusted-copy hand-off)
+from lint_slots import LintSlots, cpu_masks, pin_cpus, sweep_stale_scratch  # noqa: E402
 from lane_precheck import PRECHECK_TREE, SCRATCH_CLONE_ARGS, Stop, TreeLock, _inside, base_rot, ensure_precheck_tree, failure_line, failure_summary, precheck_scratch_base  # noqa: E402,F401
 from lane_sim_rows import SIM_ROWS, default_sim_install, run_sim_rows, sim_rows_satisfied, sim_sensitive_paths, tip_changed_paths  # noqa: E402,F401
 from lane_merge_stage import STAGE_HELP, bisect, bisect_step, drop_tip, promote, refuse_direct_nifty, stage, tip_reverted  # noqa: E402,F401
@@ -1220,13 +1220,12 @@ def _lint_locked(root: str, ref: str, runner=None, base: str | None = None, *, s
     rows = lint_rows([sys.executable, "-B"], base_ref, sha)
     chains = [[r] for r in rows]   # every row is independent: concurrent
     # lint never takes the precheck TreeLock (own shared clones)
-    with scratch_dir("lane-lint-", precheck_scratch_base(root)) as scratch:
-        snap = os.path.join(scratch, "tree")   # one checkout shared by all rows
-        r = run(root, ["git", *SCRATCH_CLONE_ARGS, os.path.abspath(root), snap])
-        if r.returncode:
-            print("LINT FAIL clone failed: " + failure_summary(r.stdout))
+    with contextlib.ExitStack() as held:
+        try:   # one checkout shared by all rows
+            snap = held.enter_context(standing_tree.checkout(root, sha, precheck_scratch_base(root)))
+        except standing_tree.TreeError as exc:
+            print("LINT FAIL clone failed: " + str(exc))
             return 1
-        git_out(snap, "checkout", "--quiet", "--detach", sha)
 
         def chain(i):
             out = []
@@ -1454,25 +1453,26 @@ def precheck(root: str, tip: str, with_link: bool | None = None, sim_rows: bool 
         # Independent chains run concurrently, each in its own shared clone (no shared generated files).
         chains = [[s for s in steps if s[0] in {r[0] for r in RATCHETS}],
                   [s for s in steps if s[0].startswith("callers") or s[0] in {r[0] for r in EARLY_ROWS}]] + [[s] for s in steps if s[0] in {p[0] for p in PYTHON_SUITES}]
-        with tempfile.TemporaryDirectory(prefix="lane-precheck-", dir=precheck_scratch_base(root)) as scratch:
-            def chain(i):
-                snapshot = os.path.join(scratch, f"tree{i}")
-                t0 = time.monotonic()
-                r = run(root, ["git", *SCRATCH_CLONE_ARGS, os.path.abspath(root), snapshot])
-                if r.returncode:
-                    raise Stop(5, "clone failed: " + failure_summary(r.stdout))
-                git_out(snapshot, "checkout", "--quiet", "--detach", commit)
+        scratch_base = precheck_scratch_base(root)
+
+        def chain(i):
+            t0 = time.monotonic()
+            with contextlib.ExitStack() as held:
+                try:
+                    snapshot = held.enter_context(standing_tree.checkout(root, commit, scratch_base, "lane-precheck-"))
+                except standing_tree.TreeError as exc:
+                    raise Stop(5, "clone failed: " + str(exc))
                 timings.append((f"clone{i}", time.monotonic() - t0))
                 for label, command in chains[i]:
                     stage(label, snapshot, command, (0, 3) if label == "tools_tests" else (0,))
-            from concurrent.futures import ThreadPoolExecutor
-            jobs = [lambda i=i: chain(i) for i in range(len(chains))] + ([build_job] if with_link else [])
-            with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
-                for f in [pool.submit(job) for job in jobs]:
-                    try:
-                        f.result()
-                    except (Stop, OSError) as exc:
-                        failed.append(str(exc).replace("\n", " "))
+        from concurrent.futures import ThreadPoolExecutor
+        jobs = [lambda i=i: chain(i) for i in range(len(chains))] + ([build_job] if with_link else [])
+        with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+            for f in [pool.submit(job) for job in jobs]:
+                try:
+                    f.result()
+                except (Stop, OSError) as exc:
+                    failed.append(str(exc).replace("\n", " "))
     except (Stop, OSError) as exc:
         failed.append(str(exc).replace("\n", " "))
     sim = {"required": False}

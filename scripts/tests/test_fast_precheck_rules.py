@@ -1,4 +1,5 @@
 """Fast-precheck rules: ungated new log tags, perf_counter-only smoke verdicts (no game, no build)."""
+import contextlib
 import os
 import subprocess
 import sys
@@ -189,6 +190,11 @@ def test_warm_tree_lock_covers_only_the_build(monkeypatch, tmp_path):
     monkeypatch.setattr(lm, "virtual_head", lambda *a, **k: "vcommit")
     monkeypatch.setattr(lm, "ensure_precheck_tree", lambda *a, **k: None)
     monkeypatch.setattr(lm, "precheck_scratch_base", lambda root: str(tmp_path))
+
+    def checkout(*a):
+        seen.append(("checkout", getattr(held, "now", False)))
+        return contextlib.nullcontext(str(tmp_path))
+    monkeypatch.setattr(lm.standing_tree, "checkout", checkout)
     # "tip" is not a real ref: the sim-row classifier (added after this test) would run git merge-base on it and fail.
     monkeypatch.setattr(lm, "tip_changed_paths", lambda root, tip, base: [])
     # 70d9269a9/69ecfebc2: ratchets and callers run only for path-triggered rows. Trigger every row so the
