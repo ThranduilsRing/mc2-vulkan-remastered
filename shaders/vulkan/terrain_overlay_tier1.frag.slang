@@ -47,6 +47,7 @@ void main([[vk::location(0)]] float3 WorldPos,
     float2 cdWpDx = ddx(WorldPos.xy), cdWpDy = ddy(WorldPos.xy);   // CONCRETE-ROAD-PBR-DETAIL: uniform-flow derivatives
 #ifdef MC2_RT_SUN_SHADOWS
     rtSunPixelWorld = rtSunFinestPixelWorld(cdWpDx, cdWpDy);   // sun cache screen-footprint switch (rt_terrain_sun_cache.glsl)
+    rtSunPixelDx = ddx(WorldPos); rtSunPixelDy = ddy(WorldPos);   // the pixel's ground footprint for the cutout filter
 #endif
     float3 missionFlat = cementReceiverLight();
 
