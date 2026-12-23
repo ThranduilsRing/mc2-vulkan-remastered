@@ -123,119 +123,6 @@ def test_a_full_set_that_passes_is_built_once(tmp_path, monkeypatch):
     assert sorted(kept) == ["a.h", "b.h"] and not rejected and len(builds) == 1
 
 
-def _git(repo, *a):
-    subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True, **console_child.child_kwargs(redirected=True))  # background-launch: allow test fixture git via console_child.child_kwargs, never the game
-
-
-MT = 1_700_000_000_000_000_000
-
-
-class _DirtyProof(_FakeProof):
-    """The real apply/solve; only the builds are faked."""
-
-    def baseline(self):
-        return 0
-
-    def find_noisy(self, bad):
-        return set()
-
-
-def _run_dirty(tmp_path, monkeypatch, proof, rewrite=None):
-    """run_batch on a named header a.h whose committed bytes, uncommitted bytes and rewritten bytes all differ."""
-    import types
-    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
-    monkeypatch.setattr(rts, "ROOT", str(tmp_path))
-    _git(tmp_path, "init", "-q")
-    (tmp_path / "a.h").write_bytes(b"committed\n")
-    _git(tmp_path, "add", "a.h")
-    _git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
-    (tmp_path / "a.h").write_bytes(b"user wip\n")
-    os.utime(tmp_path / "a.h", ns=(MT, MT))
-
-    def tidy_edit(_name, _rel, before):
-        return before + b"tidy edit\n"
-
-    monkeypatch.setattr(rth, "includer_map", lambda tree: {"a.h": {"o1"}})
-    monkeypatch.setattr(rth, "target_to_source", lambda tree: {})
-    monkeypatch.setattr(rth, "Proof", proof)
-    monkeypatch.setattr(rts, "dirty_files", lambda: {"a.h"})
-    monkeypatch.setattr(rts, "clang_tidy_exe", lambda: "clang-tidy")
-    monkeypatch.setattr(rth, "rewrite_bytes", rewrite or tidy_edit)
-    args = types.SimpleNamespace(tree="build", headers=["a.h"], done=None, dry_run=False, lane_excluded_note=None,
-                                 rewrite="hook", build_jobs=1)
-    return rth.run_batch(args)[0]
-
-
-def test_a_rejected_dirty_named_header_keeps_its_uncommitted_edit(tmp_path, monkeypatch):
-    class Rejecting(_DirtyProof):
-        poisoned = {"a.h"}
-    assert _run_dirty(tmp_path, monkeypatch, Rejecting) == 1
-    assert (tmp_path / "a.h").read_bytes() == b"user wip\n"
-    assert os.stat(tmp_path / "a.h").st_mtime_ns == MT
-
-
-def test_a_kept_dirty_header_is_named_as_holding_the_users_edit_too(tmp_path, monkeypatch, capsys):
-    assert _run_dirty(tmp_path, monkeypatch, _DirtyProof) == 0
-    assert (tmp_path / "a.h").read_bytes() == b"user wip\ntidy edit\n"
-    assert "uncommitted before the run: a.h" in capsys.readouterr().out
-
-
-def test_a_run_stopped_in_the_proof_puts_the_uncommitted_edit_back(tmp_path, monkeypatch):
-    class Stopped(_DirtyProof):
-        def bad_objects(self):
-            assert (tmp_path / "a.h").read_bytes() == b"user wip\ntidy edit\n"
-            raise KeyboardInterrupt
-    with pytest.raises(KeyboardInterrupt):
-        _run_dirty(tmp_path, monkeypatch, Stopped)
-    assert (tmp_path / "a.h").read_bytes() == b"user wip\n"
-    assert os.stat(tmp_path / "a.h").st_mtime_ns != MT   # an object may hold the unproven text: ninja has to see a newer header
-
-
-def test_a_save_made_while_the_rewrite_runs_survives_a_stop(tmp_path, monkeypatch):
-    def saved_then_stopped(_name, _rel, _before):
-        (tmp_path / "a.h").write_bytes(b"saved during the rewrite\n")
-        raise KeyboardInterrupt
-    with pytest.raises(KeyboardInterrupt):
-        _run_dirty(tmp_path, monkeypatch, _DirtyProof, rewrite=saved_then_stopped)
-    assert (tmp_path / "a.h").read_bytes() == b"saved during the rewrite\n"
-
-
-def test_an_edit_made_during_the_proof_is_left_alone(tmp_path, monkeypatch):
-    class EditedMeanwhile(_DirtyProof):
-        def bad_objects(self):
-            (tmp_path / "a.h").write_bytes(b"typed during the build\n")
-            return {"o1"}
-    with pytest.raises(SystemExit) as stop:
-        _run_dirty(tmp_path, monkeypatch, EditedMeanwhile)
-    assert "a.h" in str(stop.value)
-    assert (tmp_path / "a.h").read_bytes() == b"typed during the build\n"
-
-
-def test_the_original_bytes_put_back_during_a_build_prove_nothing(tmp_path, monkeypatch):
-    class Reloaded(_DirtyProof):
-        def bad_objects(self):
-            (tmp_path / "a.h").write_bytes(b"user wip\n")   # an editor reloads the file: the compiler reads the old text, same objects
-            return set()
-    with pytest.raises(SystemExit) as stop:
-        _run_dirty(tmp_path, monkeypatch, Reloaded)
-    assert "a.h" in str(stop.value)
-    assert (tmp_path / "a.h").read_bytes() == b"user wip\n"
-
-
-def test_a_header_saved_during_the_base_build_stops_before_any_edit(tmp_path, monkeypatch):
-    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
-    (tmp_path / "a.h").write_bytes(b"old\n")
-
-    def build(*_a):
-        (tmp_path / "a.h").write_bytes(b"saved during the build\n")
-        return 0, []
-    monkeypatch.setattr(rts, "ninja_objects_targets", build)
-    proof = rth.Proof(str(tmp_path), {"a.h": {"o1"}}, {"a.h": b"old\n"}, {"a.h": b"new\n"}, 1)
-    with pytest.raises(SystemExit) as stop:
-        proof.baseline()
-    assert "a.h" in str(stop.value) and (tmp_path / "a.h").read_bytes() == b"saved during the build\n"
-
-
 def _tidy_tree(tmp_path, monkeypatch):
     pytest.importorskip("yaml", reason="PyYAML is needed to read clang-tidy's exported fix-its")
     import types
@@ -285,15 +172,9 @@ def test_propose_writes_no_file_and_stops_at_the_first_tu_that_rewrites(tmp_path
     run = _tidy_tree(tmp_path, monkeypatch)
     ran = []
     _clang_tidy(tmp_path, monkeypatch, {"two.cpp": (0, FIXES)}, ran)
-    real = rth.subprocess.run
-
-    def saving(cmd, **k):
-        (tmp_path / next(c for c in cmd if c.endswith(".cpp"))).write_bytes(b"saved by the user meanwhile")
-        return real(cmd, **k)
-    monkeypatch.setattr(rth.subprocess, "run", saving)
     assert run() == b"int* p = nullptr;\r\n" and ran == ["one.cpp", "two.cpp"]
     assert (tmp_path / "a.h").read_bytes() == b"int* p = NULL;\r\n"
-    assert [(tmp_path / n).read_bytes() for n in ("one.cpp", "two.cpp", "three.cpp")] == [b"saved by the user meanwhile"] * 2 + [b"xxx"]
+    assert [(tmp_path / n).read_bytes() for n in ("one.cpp", "two.cpp", "three.cpp")] == [b"x", b"xx", b"xxx"]
 
 
 def test_a_tu_that_does_not_compile_gives_no_fix_its(tmp_path, monkeypatch):
@@ -311,95 +192,126 @@ def test_only_the_safe_checks_and_whole_utf8_text_are_applied(tmp_path, monkeypa
     assert run() == b"int* p = NULL;\r\n"   # a warning outside the checks, and text clang could not copy (a cp1252 byte), are left out
 
 
-def test_a_driver_saved_while_clang_tidy_runs_keeps_the_save_when_stopped(tmp_path, monkeypatch):
-    run = _tidy_tree(tmp_path, monkeypatch)
-
-    def tidy(cmd, **_k):
-        (tmp_path / "one.cpp").write_bytes(b"saved by the user meanwhile")
-        raise KeyboardInterrupt
-    monkeypatch.setattr(rth.subprocess, "run", tidy)
-    with pytest.raises(KeyboardInterrupt):
-        run()
-    assert (tmp_path / "one.cpp").read_bytes() == b"saved by the user meanwhile"
-
-
-def test_a_header_saved_while_clang_tidy_runs_stops_the_run_and_stays(tmp_path, monkeypatch):
-    run = _tidy_tree(tmp_path, monkeypatch)
-    _clang_tidy(tmp_path, monkeypatch, {"one.cpp": (0, FIXES)})
-    real = rth.subprocess.run
-
-    def saving(cmd, **k):
-        (tmp_path / "a.h").write_bytes(b"saved by the user meanwhile")
-        return real(cmd, **k)
-    monkeypatch.setattr(rth.subprocess, "run", saving)
-    with pytest.raises(SystemExit) as stop:
-        run()
-    assert "a.h" in str(stop.value)
-    assert (tmp_path / "a.h").read_bytes() == b"saved by the user meanwhile"
-
-
 def test_fixes_keep_text_that_yaml_would_read_as_another_type_and_drop_a_conflicting_diagnostic_whole():
     text = b"abcdef"
     # the second diagnostic overlaps the first at 0: both its replacements go, as --fix drops it
     assert rth.apply_fixes(text, [((0, 1, b"0"),), ((0, 2, b"X"), (5, 1, b"Y")), ((3, 0, b"true"),)]) == b"0bctruedef"
 
 
-def _repo(tmp_path, monkeypatch):
-    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
-    (tmp_path / "a.h").write_bytes(b"old\n")
-    for a in (("init", "-q"), ("add", "a.h"), ("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")):
-        _git(tmp_path, *a)
-    monkeypatch.setattr(rts, "apply_lane_args", lambda a: None)
-    monkeypatch.setattr(rth, "run_batch", lambda a: (0, True))
+def _git(repo, *a):
+    return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True,
+                          **console_child.child_kwargs(redirected=True))  # background-launch: allow test fixture git via console_child.child_kwargs, never the game
 
 
-def test_a_second_run_and_a_changed_file_at_the_start_refuse_the_run(tmp_path, monkeypatch, capsys):
-    _repo(tmp_path, monkeypatch)
-    with rth.tidy_lock.tree_lock(str(tmp_path)):
-        assert rth.main(["--tree", "build", "a.h"]) == 3
-    assert "another tidy tool" in capsys.readouterr().err
-    (tmp_path / "a.h").write_bytes(b"wip\n")
-    assert rth.main(["--tree", "build", "a.h"]) == 3                 # unstaged
-    _git(tmp_path, "add", "a.h")
-    assert rth.main(["--tree", "build", "a.h"]) == 3                 # staged
-    assert "a.h" in capsys.readouterr().err and (tmp_path / "a.h").read_bytes() == b"wip\n"
+def _snapshot(repo):
+    """Every byte of the person's tree except .git, the index and the refs."""
+    files = {}
+    for dp, dn, fn in os.walk(repo):
+        dn[:] = [d for d in dn if d != ".git"]
+        for f in fn:
+            files[os.path.join(dp, f)] = open(os.path.join(dp, f), "rb").read()
+    return files, (repo / ".git" / "index").read_bytes(), [l for l in _git(repo, "for-each-ref").stdout.splitlines() if b"refs/heads/tidy/" not in l]
 
 
-@pytest.mark.parametrize("scope, save", [("cpp", "bytes"), ("header", "bytes"), ("header", "mtime")])
-def test_a_save_inside_the_noise_build_stops_the_run_never_noisy(tmp_path, monkeypatch, scope, save):
-    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
-    src, edited = ("a.cpp", "a.cpp") if scope == "cpp" else ("s.cpp", "a.h")
-    for n in ("a.cpp", "a.h", "s.cpp"):
-        (tmp_path / n).write_bytes(b"old\n")
-    proof = rth.Proof(str(tmp_path), {edited: {"o1"}}, {edited: b"old\n"}, {edited: b"new\n"}, 1, sources={"o1": src})
-    builds = []
+class _Edits(_FakeProof):
+    """The real apply/solve; only the builds are faked. `mode` says what the proof does."""
 
-    def build(tree, objs, jobs):
-        builds.append(1)
-        if len(builds) == 4:                              # the second noise build (base, probe, noise 1, noise 2)
-            (tmp_path / src).write_bytes(b"saved by hand\n")
-            if save == "mtime":                           # the same bytes, a newer time: the compiler may have read the text between
-                (tmp_path / src).write_bytes(b"old\n")
-                os.utime(tmp_path / src, ns=(MT, MT))
-        return 0, []
-    monkeypatch.setattr(rts, "ninja_objects_targets", build)
-    monkeypatch.setattr(rth.objhash, "obj_digest", lambda p: {"code_sha256": "x" if len(builds) < 2 else str(len(builds))})
-    assert proof.baseline() == 0
-    with pytest.raises(SystemExit) as stop:
-        proof.solve()
-    assert "edited by somebody" in str(stop.value) and not proof.noisy
-    assert (tmp_path / src).read_bytes() == (b"saved by hand\n" if save == "bytes" else b"old\n")
+    mode = "keep"
+
+    def baseline(self):
+        return 2 if self.mode == "base-fails" else 0
+
+    def find_noisy(self, bad):
+        return set()
+
+    def bad_objects(self):
+        if self.mode == "exit":
+            raise SystemExit("stopped in the build")
+        if self.mode == "ctrl-c":
+            raise KeyboardInterrupt
+        return {"o1"} if self.mode == "reject" else set()
 
 
-@pytest.mark.skipif(os.name != "nt", reason="ReplaceFileW is the Windows swap")
-@pytest.mark.parametrize("late_save", [False, True])
-def test_a_swap_that_fails_after_moving_the_file_puts_it_back_never_over_a_save(tmp_path, monkeypatch, late_save):
-    import ctypes
-    (tmp_path / "a.h").write_bytes(b"old\n")
-    monkeypatch.setattr(ctypes.windll.kernel32, "ReplaceFileW", lambda full, tmp, bak, *a: os.replace(full, bak) and 0, raising=False)
-    real = os.path.exists
-    monkeypatch.setattr(rth.tidy_lock.os.path, "exists", lambda p: real(p) or late_save and (tmp_path / "a.h").write_bytes(b"saved\n") and False)
-    with pytest.raises(OSError):
-        rth.tidy_lock.write_whole(str(tmp_path / "a.h"), b"new\n", b"old\n")
-    assert (tmp_path / "a.h").read_bytes() == (b"saved\n" if late_save else b"old\n")
-    assert any(f.endswith(".displaced") for f in os.listdir(tmp_path)) == late_save
+@pytest.fixture
+def person(tmp_path, monkeypatch):
+    """The person's repo with uncommitted work in a tracked header, a staged one and an untracked file, and a scratch folder for the run's worktree."""
+    repo = tmp_path / "person"
+    repo.mkdir()
+    for n in ("a.h", "b.h"):
+        (repo / n).write_bytes(b"committed\n")
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "base")
+    (repo / "a.h").write_bytes(b"user wip\n")
+    (repo / "b.h").write_bytes(b"staged wip\n")
+    _git(repo, "add", "b.h")
+    (repo / "notes.txt").write_bytes(b"untracked\n")
+    monkeypatch.setenv("MC2_TIDY_SCRATCH", str(tmp_path / "scratch"))
+    monkeypatch.setattr(rth, "ROOT", str(repo))
+    monkeypatch.setattr(rts, "ROOT", str(repo))
+    monkeypatch.setattr(rts, "apply_lane_args", lambda a: setattr(a, "lane_excluded_note", None))
+    monkeypatch.setattr(rth.tidy_lock, "prepare_tree", lambda wt, tree: os.makedirs(os.path.join(wt, tree), exist_ok=True))
+    monkeypatch.setattr(rth, "includer_map", lambda tree: {"a.h": {"o1"}, "b.h": {"o1"}})
+    monkeypatch.setattr(rth, "target_to_source", lambda tree: {})
+    monkeypatch.setattr(rts, "clang_tidy_exe", lambda: "clang-tidy")
+    monkeypatch.setattr(rth, "rewrite_bytes", lambda name, rel, before: before + b"tidy edit\n")
+    monkeypatch.setattr(rth, "Proof", _Edits)
+    return repo
+
+
+def _run(person, mode, monkeypatch):
+    monkeypatch.setattr(_Edits, "mode", mode)
+    return rth.main(["--tree", "build", "--rewrite", "null-tokens", "a.h", "b.h"])
+
+
+@pytest.mark.parametrize("mode, rc, stops", [("keep", 0, None), ("reject", 1, None), ("base-fails", 2, None), ("exit", None, SystemExit), ("ctrl-c", None, KeyboardInterrupt)])
+def test_the_persons_tree_index_and_branches_are_untouched_by_every_kind_of_run(person, monkeypatch, tmp_path, mode, rc, stops):
+    before = _snapshot(person)
+    if stops:
+        with pytest.raises(stops):
+            _run(person, mode, monkeypatch)
+    else:
+        assert _run(person, mode, monkeypatch) == rc
+    assert _snapshot(person) == before                                      # 0 changed bytes, 0 changed index entries, 0 moved branches
+    branches = _git(person, "branch", "--list", "tidy/*").stdout.decode().split()
+    if mode == "keep":
+        (new,) = branches
+        assert _git(person, "show", new + ":a.h").stdout == b"committed\ntidy edit\n"      # the commit holds the files as committed, not the person's work
+        assert _git(person, "rev-list", "--count", "HEAD.." + new).stdout.strip() == b"1"
+    else:
+        assert branches == []
+    assert not (tmp_path / "scratch").exists() or not os.listdir(tmp_path / "scratch")   # the run's worktree is gone
+    assert _git(person, "worktree", "list").stdout.decode().count("\n") == 1
+
+
+def test_the_run_names_the_branch_and_says_the_persons_work_is_not_part_of_it(person, monkeypatch, capsys):
+    _run(person, "keep", monkeypatch)
+    out = capsys.readouterr().out
+    assert "uncommitted work in" in out and "is not part of this run" in out and "result is branch tidy/headers-" in out and "git merge --ff-only" in out
+
+
+def test_a_run_stopped_with_uncommitted_results_keeps_the_worktree_and_prints_its_path(person, monkeypatch, capsys, tmp_path):
+    class Left(_Edits):
+        def bad_objects(self):
+            raise SystemExit("stop")
+
+        def apply(self, subset):           # the put-back fails too: the worktree then holds an uncommitted edit
+            if not subset and self.on_disk["a.h"] == self.edited["a.h"]:
+                raise OSError("disk full")
+            super().apply(subset)
+    monkeypatch.setattr(rth, "Proof", Left)
+    with pytest.raises((SystemExit, OSError)):
+        rth.main(["--tree", "build", "--rewrite", "null-tokens", "a.h"])
+    kept = os.listdir(tmp_path / "scratch")
+    assert len(kept) == 1 and str(tmp_path / "scratch" / kept[0]) in capsys.readouterr().out
+    assert (person / "a.h").read_bytes() == b"user wip\n"
+
+
+def test_a_test_that_writes_into_the_persons_tree_all_through_the_run_finds_every_byte_afterwards(person, monkeypatch):
+    class Typing(_Edits):
+        def bad_objects(self):
+            (person / "a.h").write_bytes(b"typed during the build\n")
+            return super().bad_objects()
+    monkeypatch.setattr(rth, "Proof", Typing)
+    assert rth.main(["--tree", "build", "--rewrite", "null-tokens", "a.h", "b.h"]) == 0
+    assert (person / "a.h").read_bytes() == b"typed during the build\n" and (person / "notes.txt").read_bytes() == b"untracked\n"
