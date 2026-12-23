@@ -1007,7 +1007,7 @@ def refresh_standing(src, dst, guard, seed, to_link, to_copy, lane):
         verdict, _, _ = guard.run_check(str(dst), payload_rels=[r for r, _ in copies] + ['.deployed_manifest.csv', '.lane-seed.json'])
         if verdict != 'OK':
             fail(f'isolation after the refresh: {verdict}', 5)
-        standing_install.finish(dst, lane, done['copies'])
+        standing_install.finish(dst, lane, done['copies'], done['hand_out'])
     except standing_install.Busy as ex:
         fail(f'{ex}; not refreshed', 6)
     finally:
@@ -1179,6 +1179,7 @@ def main(argv=None) -> int:
     else:
         check_space(int(copy_bytes * 1.15), dst)
 
+    hand_out = standing_install.hand_out_of(dst) if standing else {}
     dst.mkdir(parents=True, exist_ok=True)
     out(f'timing planning + disk guard: {time.perf_counter() - started:.3f}s')
     copying = time.perf_counter()
@@ -1197,7 +1198,7 @@ def main(argv=None) -> int:
         others = {r: {'stamp': content_stamp(dst / r)} for r, _ in to_link if r not in shared}   # stock data has no manifest row, but the seed check has its hash
         refresh_link_receipts(src, shared | others)
         if standing:
-            standing_install.finish(dst, args.lane_name, {r: content_stamp(dst / r) for r, _ in to_copy if r != '.deployed_manifest.csv'})
+            standing_install.finish(dst, args.lane_name, {r: content_stamp(dst / r) for r, _ in to_copy if r != '.deployed_manifest.csv'}, hand_out)
     out(f'timing manifest + lane receipt write: {time.perf_counter() - writing:.3f}s')
     checking = time.perf_counter()
     out(f"built: {linked} linked, {copied} copied")

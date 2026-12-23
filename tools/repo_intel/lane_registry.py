@@ -31,6 +31,7 @@ import json
 import os
 import subprocess
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -242,9 +243,7 @@ def register_lane(repo_root: Path, name: str, worktree: str = "",
             "files_claimed": claims or existing.get("files_claimed", []),
             "note": note or existing.get("note", ""),
             "pid": os.getpid(),
-            # since when it has THIS tree (standing_install.holder): a name that gets another tree, or comes back after its claim ran out, starts anew
-            "registered_utc": (existing.get("registered_utc") if existing and not _is_stale(existing) and _norm(existing.get("worktree", "")).rstrip("/")
-                               == _norm(str(worktree or existing.get("worktree") or repo_root)).rstrip("/") else "") or _now_utc(),
+            "registered_utc": existing.get("registered_utc") or _now_utc(),
             "last_touch_utc": _now_utc(),
         }
         data["lanes"][name] = rec
@@ -333,8 +332,43 @@ def release_worktree(repo_root: Path, worktree: str) -> dict:
                        if _norm(e.get("worktree", "")).rstrip("/") == _norm(worktree).rstrip("/"))
         for name in names:
             del data["lanes"][name]
+        if (out := data.get("hand_outs", {}).get(_tree_key(worktree))):
+            out["released"] = True
         _write(path, data)
     return {"released": names, "store": str(path)}
+
+
+def _tree_key(worktree) -> str:
+    return _norm(str(worktree)).rstrip("/")
+
+
+def hand_out(repo_root: Path, name: str, worktree: str) -> Optional[str]:
+    """Called by lane_slot and make_wt, and by nothing else, before they register the claim: `name` gets the tree. -> the number of this hand-out.
+    The number says who may use what stands in the tree's place (scripts/standing_install.py). Only this function makes a new one; claims, sessions,
+    their ages and their order have no part in it. The same name, not released since, renews its claim: the number stays. None: a lane that got its
+    tree before there were numbers renews its claim; it has none until the next hand-out."""
+    path, tree = store_path(repo_root), _tree_key(worktree)
+    with _lock(path):
+        data = _read(path)
+        outs = data.setdefault("hand_outs", {})
+        out = outs.get(tree)
+        if out is None and _tree_key(data["lanes"].get(name, {}).get("worktree") or "") == tree:
+            return None
+        if out is None or out.get("name") != name or out.get("released"):
+            out = outs[tree] = {"number": uuid.uuid4().hex[:12], "name": name, "at": _now_utc()}
+            _write(path, data)
+        return out["number"]
+
+
+def hand_out_of(repo_root: Path, worktree: str) -> Optional[dict]:
+    """The last hand-out of a tree ({number, name, at, released}), or None when it never had one. RegistryCorrupt when that cannot be said."""
+    path = store_path(repo_root)
+    if not path.is_file():
+        raise RegistryCorrupt(f"no lane registry at {path}")
+    out = _read(path).get("hand_outs", {}).get(_tree_key(worktree))
+    if out is not None and not (isinstance(out, dict) and out.get("number")):
+        raise RegistryCorrupt(f"lane registry {path}: the hand-out of {worktree} has no number")
+    return out
 
 
 def _fresh_lanes(repo_root: Path) -> dict:
@@ -388,12 +422,6 @@ def check_conflict(repo_root: Path, paths: Optional[list],
 
 
 def _branch_of(worktree) -> Optional[str]:
-    try:
-        if (git_dir := _git_dir(worktree)) is not None:
-            head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
-            return head.removeprefix("ref: refs/heads/") if head.startswith("ref: refs/heads/") else "HEAD"
-    except OSError:
-        pass
     try:
         r = console_child.run_console(subprocess.run,
             ["git", "-C", str(worktree), "rev-parse", "--abbrev-ref", "HEAD"],
