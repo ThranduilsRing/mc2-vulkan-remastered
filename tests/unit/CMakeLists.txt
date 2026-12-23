@@ -1394,8 +1394,10 @@ mc2_height_slice(foot_load_report code/logisticsdata_save.cpp
     "\tif ( const auto hidden = std::ranges::count_if( inventory" "\tif ( mc2::inventory_restore::needsNotice( restoreReport ) )")
 mc2_height_slice(foot_migration code/logisticsdata_save.cpp
     "\t// A save from before the stockpile held its salvaged vehicles in the inventory" "\n\t// A migrated variant that dropped components")
+mc2_height_slice(foot_add_inventory code/logisticsdata_inventory.cpp
+    "\t\tpMech->setColors( baseColor, highlight1, highlight2 );\n\t\t// Foot infantry the campaign does not sell" "\t}\n\telse\n\t{\n\t\tgosASSERT(!\"couldn't add the mech")
 mc2_height_slice(foot_save_inventory code/logisticsdata_save.cpp "\tint mechCount = 0;" "\n\tif ( file.writeFailed() ) return BAD_WRITE_ERR;   // a refused")
-foreach(slice foot_hidden foot_campaign_sells foot_inventory_view foot_load_mech foot_pilot_loop foot_load_report foot_save_inventory foot_migration)
+foreach(slice foot_hidden foot_campaign_sells foot_inventory_view foot_load_mech foot_pilot_loop foot_load_report foot_save_inventory foot_migration foot_add_inventory)
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${slice}.inc" CONTENT "${${slice}}")
 endforeach()
 set_source_files_properties(test_foot_infantry_seam.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
