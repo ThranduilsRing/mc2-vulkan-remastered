@@ -69,6 +69,8 @@ logistics_art: tools/cook_logistics_art.py tools/test_cook_logistics_art.py rele
 runner: scripts/run_smoke.py scripts/smoke_lib tests/smoke
 # 12-23: a new save reference of mc2_03 merged without this module and turned main red
 saveload_linux_baselines: tests/saveload/baselines tools/saveload_roundtrip.py
+# 12-23: vulkan_water_wave_field.cpp merged without this module and turned main red
+pipeline_definition_sources: GameOS/gameos cmake/pipeline_definition_sources.txt
 replace: tools/assets tests/assets
 placement_proofs: editor tools/editor tests/editor
 editor_smoke: editor scripts/editor_smoke.py scripts/tests/test_editor_smoke.py

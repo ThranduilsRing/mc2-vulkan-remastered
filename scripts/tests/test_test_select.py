@@ -319,3 +319,9 @@ def test_a_new_save_reference_runs_the_test_of_the_committed_references():
     """12-23: the reference of mc2_03 merged without this test (its folder counts as covered by the game rows) and turned main red."""
     mod = "scripts/tests/test_saveload_linux_baselines.py"
     assert mod in rtt.scoped_modules([mod, "scripts/tests/test_test_select.py"], ["tests/saveload/baselines/mc2_03.json"])
+
+
+def test_a_new_vulkan_source_runs_the_test_of_the_pipeline_list():
+    """12-23: vulkan_water_wave_field.cpp merged without this test, was not in the list of pipeline sources and turned main red."""
+    mod = "scripts/tests/test_pipeline_definition_sources.py"
+    assert mod in rtt.scoped_modules([mod, "scripts/tests/test_test_select.py"], ["GameOS/gameos/vulkan_water_wave_field.cpp"])
