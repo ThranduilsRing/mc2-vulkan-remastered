@@ -144,7 +144,7 @@ def test_registered_worktrees_never_change_the_cache_roots(monkeypatch, tmp_path
 def test_pool_roots_are_fixed_and_cache_covered():
     pool = configure_ninja.WT_POOL_ROOTS
     old = configure_ninja.WT_POOL_OLD_ROOTS
-    assert pool == [f"{configure_ninja.SCRATCH_ROOT}/wt-pool-{n:02d}" for n in range(21, 29)]   # 12-22: 8 roots in the new scratch root (make_wt docs say 21..28)
+    assert pool == [f"{configure_ninja.SCRATCH_ROOT}/wt-pool-{n:02d}" for n in range(21, 35)]   # 14 roots in the scratch root (make_wt docs say 21..34)
     assert old == [f"A:/mc2-tmp/wt-pool-{n:02d}" for n in range(11, 19)] + [f"D:/mc2-tmp/wt-pool-{n:02d}" for n in range(1, 9)]   # still covered
     assert len({os.path.basename(p) for p in pool + old}) == len(pool + old)   # dispatch releases a root by its bare number
     import make_wt
