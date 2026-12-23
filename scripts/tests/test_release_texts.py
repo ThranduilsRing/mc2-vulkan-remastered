@@ -83,7 +83,7 @@ def test_runbook_cuts_the_update_and_uploads_only_zips_and_sums_after_the_go():
 
 
 MKDIR_LINE = "mkdir -p $W/prior-014 $W/prior-base $W/paks $W/engine $W/tmp $EVID   # deploy_payload.py needs $W/engine to exist"
-DEPLOY_START = "py -3 scripts/deploy_payload.py"
+DEPLOY_START = "py -3 scripts/deploy_payload.py $W/engine "
 
 
 def test_runbook_makes_the_deploy_folders_on_one_line_before_the_deploy_line():
