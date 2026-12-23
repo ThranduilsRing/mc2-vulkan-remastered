@@ -379,7 +379,7 @@ namespace { void locResetViewState(); }   // MECHLAB-LOC-1: defined with the loc
 
 void MechLabScreen::begin()
 {
-	pInspectedComponent = nullptr;
+	pInspectedComponent = pSelectedComponent = pDragComponent = pCurComponent = nullptr;  // the last visit's parts may be gone with the catalog
 	locResetViewState();
 	dropRefusalTime = 0.f;
 	canonReadout.clear();

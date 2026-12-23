@@ -136,6 +136,7 @@ public:
 		ComponentIconListBox& operator=( const ComponentIconListBox& src );
 
 		std::vector<std::unique_ptr<ComponentListItem>> masterComponentList;
+		unsigned catalogGeneration = 0;   // LogisticsData::catalogGeneration() when masterComponentList was filled
 
 		int type;
 

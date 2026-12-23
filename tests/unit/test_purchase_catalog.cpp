@@ -348,3 +348,50 @@ TEST_CASE("purchase_catalog/remastered buildings mount only from the Graphics sw
     CHECK(mc2purchase::selectedDepsWithOptions("remastered-buildings", true) == "remastered-buildings");
     CHECK(mc2purchase::selectedDepsWithOptions("addon_a", false) == "addon_a");
 }
+
+// 1004: a list of catalog parts that outlives the catalog. ComponentIconListBox needs the front end to run, so the order of its two steps is
+// read from the source: the comparison stands before the early return, and the drop of the catalog raises the number before it clears.
+TEST_CASE("purchase_catalog/1004 the part list compares the catalog number before it keeps its rows") {
+    const auto read = [](const char* path) {
+        std::ifstream in(std::filesystem::path(MC2_REPO_ROOT) / path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    const auto list = read("code/componentlistbox.cpp");
+    const auto body = list.find("void ComponentIconListBox::setType(");
+    REQUIRE(body != std::string::npos);
+    const auto compare = list.find("catalogGeneration != LogisticsData::catalogGeneration()", body);
+    const auto early = list.find("newType == type && itemCount", body);
+    REQUIRE(compare != std::string::npos);
+    REQUIRE(early != std::string::npos);
+    CHECK(compare < early);
+    CHECK(list.find("masterComponentList.clear();", compare) < early);
+
+    const auto save = read("code/logisticsdata_save.cpp");
+    const auto drop = save.find("void LogisticsData::reloadForModLayers()");
+    REQUIRE(drop != std::string::npos);
+    CHECK(save.find("++s_catalogGeneration;", drop) < save.find("components.clear();", drop));
+}
+
+TEST_CASE("purchase_catalog/1004 a new campaign compares the shop after its rules are published and before its roster is made") {
+    std::ifstream in(std::filesystem::path(MC2_REPO_ROOT) / "code/logisticsdata.cpp", std::ios::binary);
+    const std::string text(std::istreambuf_iterator<char>(in), {});
+    const auto publish = text.find("mc2::rules::publish( prefs.gameRules );");
+    const auto compare = text.find("catalogNeedsRebuild( catalogBuild, purchaseAllNow() )");
+    REQUIRE(publish != std::string::npos);
+    REQUIRE(compare != std::string::npos);
+    CHECK(publish < compare);
+    CHECK(compare < text.find("resetCampaignRoster();", publish));
+    CHECK(text.find("reloadForModLayers();", compare) < text.find("missionInfo->init( file )", compare));
+}
+
+TEST_CASE("purchase_catalog/1004 another Purchase All needs another catalog only when a kit mech comes or goes") {
+    using mc2::inventory_restore::CatalogBuild;
+    using mc2::inventory_restore::catalogNeedsRebuild;
+    CHECK_FALSE(catalogNeedsRebuild({}, false));
+    CHECK_FALSE(catalogNeedsRebuild({}, true));   // no kit: nothing to add
+    CHECK(catalogNeedsRebuild({.leftOut = true}, true));
+    CHECK_FALSE(catalogNeedsRebuild({.leftOut = true}, false));
+    CHECK(catalogNeedsRebuild({.purchaseAll = true, .addedByPurchaseAll = true}, false));
+    CHECK_FALSE(catalogNeedsRebuild({.purchaseAll = true, .addedByPurchaseAll = true}, true));
+    CHECK_FALSE(catalogNeedsRebuild({.purchaseAll = true}, false));
+}
