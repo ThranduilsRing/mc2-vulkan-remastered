@@ -157,3 +157,11 @@ def test_log_crash_removes_only_the_exact_old_session_record(log):
 def test_log_crash_ignores_the_old_session_record_alone():
     assert crash_delta.log_crash(OLD_SESSION) is None
     assert crash_delta.log_crash(OLD_SESSION.rstrip("\n") + " and no crash bundle (no handler ran: external kill)\nSession build: x\n") is None
+
+
+def test_log_crash_ignores_the_old_session_record_in_the_engines_own_order():
+    """Platform/win32/Crash.cpp prints it on one line: ... no exit record and no crash bundle (...) bundle=<dir>."""
+    record = ("[CRASHBUNDLE] Reason: unclean exit: session pid 3274 ended with no exit record and no crash bundle (no handler ran: external kill, "
+              "stack overflow inside the handler, or fast-fail) bundle=C:/x/crashes/crash_0\n")
+    assert crash_delta.log_crash(record) is None
+    assert crash_delta.log_crash(record.rstrip("\n") + " Unhandled exception: x\n") is not None
