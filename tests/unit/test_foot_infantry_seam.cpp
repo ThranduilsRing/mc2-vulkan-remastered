@@ -56,6 +56,7 @@ struct LogisticsMech {
     const std::string& getKeptPilotKey() const { return keptPilotKey; }
     void setPilot(LogisticsPilot* p) { pilot = p; if (p) p->used = true; }
     void setForceGroup(int g) { forceGroup = g; }
+    int getForceGroup() const { return forceGroup; }
     void keepPilotKey(std::string key) { keptPilotKey = std::move(key); }
     void save(FitIniFile& file, int) const { file.written.push_back(variant); file.pilotKeys.push_back(pilot ? pilot->file : keptPilotKey); }   // LogisticsMech::save writes the pilot's file name, else the kept key
 };
@@ -94,6 +95,14 @@ struct LogisticsData {
     }
     void save(FitIniFile& file) {
 #include "foot_save_inventory.inc"
+    }
+    // The load's pre-stockpile migration (verbatim): a vehicle outside the force group moves to the stockpile.
+    struct Rules { bool purchaseVehicles = false; } rulesValue;
+    const Rules& rules() const { return rulesValue; }
+    std::vector<const LogisticsVariant*> stocked;
+    void stockVehicle(LogisticsVariant* v) { stocked.push_back(v); }
+    void migrate(bool stockpileBlockPresent) {
+#include "foot_migration.inc"
     }
 };
 
@@ -335,4 +344,27 @@ TEST_CASE("foot infantry seam: the campaign-sells cache is keyed on the campaign
     const std::string body = src.substr(at, src.find("bool LogisticsData::footHidden(") - at);
     CHECK(body.find("std::string key = missionInfo->getCampaignName()") != std::string::npos);
     CHECK(body.find("missionInfo.get()") == std::string::npos);   // never a pointer: a freed one is reused; logisticsdata_save/init clear the cache at each rebuild
+}
+
+TEST_CASE("foot infantry seam: an old save without the stockpile block keeps a deployed hidden vehicle infantry entry and its Pilot key through save, load, save") {
+    LogisticsVariant infantry; infantry.chassis.foot = true; infantry.chassis.vehicle = true;   // hidden: the campaign does not sell it
+    LogisticsVariant apc; apc.chassis.vehicle = true;                                           // a salvaged vehicle the migration still moves
+    LogisticsData first, second;
+    int count = 0;
+    CHECK(first.loadMech(&infantry, std::string("pmwscout"), count).has_value());   // deployed in the old save, so it has a Pilot key
+    CHECK(first.loadMech(&apc, std::nullopt, count).has_value());
+    first.migrate(false);
+    CHECK(first.stocked == std::vector<const LogisticsVariant*>{&apc});             // the salvaged vehicle moved, the infantry did not
+    FitIniFile saved;
+    first.save(saved);
+    REQUIRE(saved.written.size() == 1);
+    CHECK(saved.written[0] == &infantry);
+    CHECK(saved.pilotKeys[0] == "pmwscout");                                        // the entry and its Pilot key stay as loaded
+    count = 0;
+    CHECK(second.loadMech(&infantry, !saved.pilotKeys[0].empty() ? std::optional<std::string>(saved.pilotKeys[0]) : std::nullopt, count).has_value());
+    second.migrate(true);                                                           // the re-save carries the block
+    FitIniFile again;
+    second.save(again);
+    CHECK(again.written == saved.written);
+    CHECK(again.pilotKeys == saved.pilotKeys);
 }

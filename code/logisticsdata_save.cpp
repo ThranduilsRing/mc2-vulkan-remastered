@@ -600,7 +600,8 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	for ( auto iter = inventory.begin(); iter != inventory.end(); )
 	{
 		LogisticsVariant* variant = (*iter)->getVariant();
-		if ( variant && mc2::rules::migrateVehicleToStockpile( stockpileBlockPresent, variant->getChassis()->isVehicle(),
+		// Hidden foot infantry (never deployed, so no force group) is no salvaged vehicle: its entry and its Pilot key stay as loaded.
+		if ( variant && !footHidden( variant ) && mc2::rules::migrateVehicleToStockpile( stockpileBlockPresent, variant->getChassis()->isVehicle(),
 		                                            (*iter)->getForceGroup() != 0, rules().purchaseVehicles ) )
 		{
 			stockVehicle( (*iter)->getVariant() );
