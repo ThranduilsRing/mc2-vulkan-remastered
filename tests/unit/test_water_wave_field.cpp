@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <set>
 #include <utility>
+#include <vector>
 
 namespace wavetile {
 using uint = uint32_t;
@@ -41,18 +42,19 @@ TEST_CASE("WaterWaves/tile: a tile closes without a seam and holds no wave twice
     float seam = 0;
     for (int layer = 0; layer < WT_LAYERS; ++layer) {
         std::set<std::pair<float, float>> seen;
-        for (int i = 0; i < WT_WAVES; ++i) {
+        REQUIRE(WT_COUNT[layer] <= WT_WAVES);
+        for (int i = 0; i < WT_COUNT[layer]; ++i) {
             const TileWave w = wtWave(layer, i, 1);
             CHECK(w.turns.x == std::floor(w.turns.x)); CHECK(w.turns.y == std::floor(w.turns.y));
             CHECK(seen.insert({w.turns.x, w.turns.y}).second);
             CHECK(length(w.turns) < 0.25f * WT_SIZE);   // four texels to the shortest wave
-            const double asked = WT_TILE[layer].y * std::exp2(WT_TILE[layer].z * (i + 0.5) / WT_WAVES);
+            const double asked = WT_TILE[layer].y * std::exp2(WT_TILE[layer].z * (i + 0.5) / WT_COUNT[layer]);
             CHECK(wuLength(layer, w) == doctest::Approx(asked).epsilon(0.035));
         }
         for (int k = 0; k < 64; ++k) {   // the last texel before the edge and the first behind it
             const float v = static_cast<float>(k) / 64.0f;
             float2 a, b, c, d;
-            for (int i = 0; i < WT_WAVES; ++i) {
+            for (int i = 0; i < WT_COUNT[layer]; ++i) {
                 const TileWave w = wtWave(layer, i, 0);
                 const auto add = [&](float2& s, float2 at) { const float2 q = wtSlope(w, at, 7.3f); s = {s.x + q.x, s.y + q.y}; };
                 add(a, {0.0f, v}); add(b, {1.0f, v}); add(c, {v, 0.0f}); add(d, {v, 1.0f});
@@ -67,7 +69,7 @@ TEST_CASE("WaterWaves/tile: a tile closes without a seam and holds no wave twice
 TEST_CASE("WaterWaves/speed: every wave runs at the speed of deep water for its length") {
     using namespace wavetile;
     for (int layer = 0; layer < WT_LAYERS; ++layer)
-        for (int i = 0; i < WT_WAVES; ++i) {
+        for (int i = 0; i < WT_COUNT[layer]; ++i) {
             const TileWave w = wtWave(layer, i, 0);
             const double len = wuLength(layer, w), speed = w.rate * len;   // wu/s
             CHECK(speed == doctest::Approx(std::sqrt(WT_G * len / 6.283185307)).epsilon(0.001));
@@ -86,10 +88,10 @@ TEST_CASE("WaterWaves/strength: each size of wave has the slope it was asked for
         double x = 0, y = 0;
         for (int layer = 0; layer < WT_LAYERS; ++layer) {
             const float lo = std::log2(WT_TILE[layer].y / 0.375f), turn = WT_TILE[layer].w;
-            for (int i = 0; i < WT_WAVES; ++i) {
+            for (int i = 0; i < WT_COUNT[layer]; ++i) {
                 const TileWave w = wtWave(layer, i, row);
-                const size_t o = static_cast<size_t>(lo + WT_TILE[layer].z * (static_cast<float>(i) + 0.5f) / WT_WAVES);
-                got[o] += variance(w); share[o] += WT_TILE[layer].z / WT_WAVES;
+                const size_t o = static_cast<size_t>(lo + WT_TILE[layer].z * (static_cast<float>(i) + 0.5f) / WT_COUNT[layer]);
+                got[o] += variance(w); share[o] += WT_TILE[layer].z / WT_COUNT[layer];
                 const float sx = std::cos(turn) * w.slope.x - std::sin(turn) * w.slope.y, sy = std::sin(turn) * w.slope.x + std::cos(turn) * w.slope.y;
                 x += 0.5 * sx * sx; y += 0.5 * sy * sy;
             }
@@ -111,8 +113,8 @@ TEST_CASE("WaterWaves/life: a moment later no single shift of a tile shows more 
     for (int row = 0; row < 2; ++row)
         for (int layer = row; layer < WT_LAYERS; ++layer)   // the finest tile of the atoll sea holds 5 % of its slope: looked at in row 0
             for (const float later : {1.0f, 3.0f}) {
-                std::array<TileWave, 64> w; double all = 0, best = 0;
-                for (int i = 0; i < WT_WAVES; ++i) { w[static_cast<size_t>(i)] = wtWave(layer, i, row); all += variance(w[static_cast<size_t>(i)]); }
+                std::vector<TileWave> w; double all = 0, best = 0;
+                for (int i = 0; i < WT_COUNT[layer]; ++i) { w.push_back(wtWave(layer, i, row)); all += variance(w.back()); }
                 const int n = 360;
                 for (int v = 0; v < n; ++v)
                     for (int u = 0; u < n; ++u) {
@@ -128,10 +130,31 @@ TEST_CASE("WaterWaves/life: a moment later no single shift of a tile shows more 
             }
 }
 
+TEST_CASE("WaterWaves/grid: the far sea, where only the longer waves of the largest tile show, looks like itself nowhere near by") {
+    using namespace wavetile;
+    // Pixels of 2.6 wu, read 2.2 times wider. With 64 waves in the tile the likeness was 0.41 and the game showed a woven grid.
+    std::vector<std::pair<float2, double>> w; double all = 0, best = 0;
+    for (int i = 0; i < WT_COUNT[2]; ++i) {
+        const TileWave q = wtWave(2, i, 1);
+        const double n = 2.2 * 2.6 * length(q.turns) / WT_TILE[2].x, v = variance(q) * std::exp(-8.0 * n * n);
+        w.push_back({q.turns, v}); all += v;
+    }
+    for (float y = 0; y < 295; y += 2)
+        for (float x = -294; x < 295; x += 2) {
+            const float r = std::hypot(x, y);
+            if (r < 30 || r > 295) continue;
+            double c = 0;
+            for (const auto& [k, v] : w) c += v * std::cos(6.2831853f * (k.x * x + k.y * y) / WT_TILE[2].x);
+            best = std::max(best, c / all);
+        }
+    CAPTURE(best);
+    CHECK(best < 0.24);
+}
+
 TEST_CASE("WaterWaves/levels: a smaller level keeps no wave it cannot hold, the finest keeps all") {
     using namespace wavetile;
     for (int layer = 0; layer < WT_LAYERS; ++layer)
-        for (int i = 0; i < WT_WAVES; ++i) {
+        for (int i = 0; i < WT_COUNT[layer]; ++i) {
             const TileWave w = wtWave(layer, i, 0);
             CHECK(wtKeep(w.turns, WT_SIZE) == 1.0f);
             for (int size = WT_SIZE / 2; size; size /= 2) {
