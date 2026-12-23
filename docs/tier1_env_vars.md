@@ -346,7 +346,7 @@ Gates found in source but missing from check-env-registry.sh (retired in G8; the
 - `MC2_PREVIEW_FBO_SCALE=<1..8>` — camera-preview FBO supersample factor (default **4** = 3200x2400).
 - `MC2_SHOT_RESULTS=1` — RESULTS-CAPTURE-1: deterministic AAR screenshots of results screens after 30 settled frames (pairs with `MC2_DEV_SHELL=1`); every mission's salvage/promotion screen plus one mission-start shot under `MC2_SOAK_AUTOWIN` (`scripts/sweep_campaign.py stock --shots --out DIR`).
 - `MC2_SOAK_STOP_AT_BAY=1` — soak harness parks at the mech bay instead of auto-advancing (requires `MC2_SOAK_AUTOWIN`).
-- `MC2_SOAK_SCRIPTED_RESULTS=1` — with `MC2_SOAK_AUTOWIN` and `MC2_INPUT_SCRIPT`, the soak leaves the salvage screen (and the pilot screen behind it) to the script, which ticks rows and presses Done; off, the soak dismisses both. Default OFF = unchanged.
+- `MC2_SOAK_SCRIPTED_RESULTS=1` — with `MC2_SOAK_AUTOWIN` and `MC2_INPUT_SCRIPT`, the soak leaves the salvage screen (and the pilot screen behind it) to the script, which ticks rows and presses Done, and adds no salvage to the inventory itself; off, the soak dismisses both and salvages every disabled enemy. Default OFF = unchanged.
 - `MC2_REGFLUSH_GUARD2=1` — static-registry persistent-vanish discriminator: per-typeID stale buckets + consecutive-stale streaks (streak ≥16 frames = real drop, not transient cull). Per-range map cost when on.
 - `MC2_BOOKMARK_SAVE_DIR=<dir>` — output dir for the in-game "Save Camera Bookmark" inspector button (default `saved_bookmarks/` under the working dir); files are bookmark-schema JSON directly consumable by `MC2_VISUAL_BOOKMARK_CAPTURE`.
 
