@@ -137,7 +137,7 @@ flags:
     default: ""
     rule: Std
     owner: code
-    doc: "Test hook (GAMEPLAY-18.5): with Carver V mounted, the main menu starts a career for this company and launches its first contract."
+    doc: "Test hook (GAMEPLAY-18.5): the main menu starts a career for this company, with or without a mod, and launches its first contract."
     smoke_passthrough: true
     verified: true
   - name: MC2_BOOT_CAREER_ORDER
@@ -145,7 +145,7 @@ flags:
     default: ""
     rule: Std
     owner: code
-    doc: "Test hook (GAMEPLAY-18.12): random = the MC2_BOOT_CAREER company takes random contracts from the Carver V catalog."
+    doc: "Test hook (GAMEPLAY-18.12): random = the MC2_BOOT_CAREER company takes random contracts; allmaps = any map; packs = maps of installed packs first."
     smoke_passthrough: true
     verified: true
   - name: MC2_BOOT_INFO

@@ -15,9 +15,11 @@ namespace mc2::career {
 //    inactive is refused (Save::raw_lost), so the previous file, the only copy of that career, is not replaced.
 enum class Read { absent, ok, bad };
 enum class Save { nothing, wrote, kept_raw, invalid, io_error, raw_lost };
-// v2 (GAMEPLAY-18.9): adds Order and the Completed list after the mechs. A v1 block still reads (campaign order, nothing completed);
-// every save writes v2. Inactive careers still write nothing, so legacy saves stay byte-identical.
-inline constexpr long archiveVersion = 2;
+// v2 (GAMEPLAY-18.9): adds Order and the Completed list after the mechs. A v1 block still reads (campaign order, nothing completed).
+// v3: adds Order 2 (ALL MAPS), the company's save-file name, and the contract's title, campaign, level and light, all after the Completed
+// list. A v1 or v2 block still reads with the same contract, order and fingerprint; every save writes v3. Inactive careers still write
+// nothing, so legacy saves stay byte-identical.
+inline constexpr long archiveVersion = 3;
 inline constexpr long oldestReadableVersion = 1;
 inline constexpr std::size_t maxRawBytes = 1 << 20;   // an unreadable block larger than this cannot be kept: saving over it is refused
 
@@ -48,6 +50,11 @@ template<class File> bool write(File& file, const State& state) {
             number(std::format("MechReady{}", i), state.mechs[i].readyDay);
     ok = ok && number("Order", static_cast<long>(state.order)) && number("CompletedCount", std::ssize(state.completed));
     for (long i = 0; ok && i < std::ssize(state.completed); ++i) ok = text(std::format("Completed{}", i), state.completed[i]);
+    ok = ok && text("CareerFile", state.saveName);
+    if (ok && state.contract) {
+        const auto& c = *state.contract;
+        ok = text("Title", c.source.title) && text("ContractCampaign", c.source.campaign) && number("Level", c.level) && number("Light", c.light);
+    }
     return ok;
 }
 
@@ -87,12 +94,18 @@ template<class File> Read read(File& file, State& state) {
             !number(std::format("MechReady{}", i), v.mechs[i].readyDay)) return Read::bad;
     if (version >= 2) {
         long order = 0, completedCount = 0;
-        if (!number("Order", order) || order < 0 || order > 1 || !number("CompletedCount", completedCount) ||
+        const long lastOrder = static_cast<long>(version >= 3 ? Order::allMaps : Order::random);
+        if (!number("Order", order) || order < 0 || order > lastOrder || !number("CompletedCount", completedCount) ||
             completedCount < 0 || completedCount > maxCompleted) return Read::bad;
         v.order = static_cast<Order>(order);
         v.completed.resize(completedCount);
         for (long i = 0; i < completedCount; ++i)
             if (!text(std::format("Completed{}", i), v.completed[i])) return Read::bad;
+    }
+    if (version >= 3) {
+        if (!text("CareerFile", v.saveName)) return Read::bad;
+        if (v.contract && (!text("Title", v.contract->source.title) || !text("ContractCampaign", v.contract->source.campaign) ||
+            !number("Level", v.contract->level) || !number("Light", v.contract->light))) return Read::bad;
     }
     if (!valid(v)) return Read::bad;
     state = std::move(v);

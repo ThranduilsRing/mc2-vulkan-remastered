@@ -1,0 +1,29 @@
+FITini
+
+// The career's home campaign (code/career_content.h, homeCampaign). A company that plays ALL MAPS belongs to it. Slot 0 is replaced by the
+// contract's map; both files named here only have to open. The hidden slot 1 keeps the group from ever being complete: with one slot the
+// game would take the campaign for a solo mission, which has no saves.
+
+[Campaign]
+st CampaignName = "Career"
+l GroupCount = 1
+l CBills = 80000
+st FinalVideo = ""
+
+[Group0]
+l NumberToComplete = 2
+l MissionCount = 2
+st OperationFile = "MCL_CM_op1_1"
+st Video = ""
+l Tune = 22
+
+[Group0Mission0]
+st FileName = "e3demo"
+st PurchaseFile = "purchase"
+
+[Group0Mission1]
+st FileName = "tut_01"
+b Hidden = TRUE
+st PurchaseFile = "purchase"
+
+FITend

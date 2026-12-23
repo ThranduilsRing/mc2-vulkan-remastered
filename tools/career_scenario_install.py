@@ -2,8 +2,8 @@
 """Builds the read-mostly install the career scenario tests (tests/unit/test_career_scenarios.cpp) run in, and prints its path.
 
 Everything is a junction or a small copy (a few MB, no game files duplicated): the lean seed's directories are junctioned, system.cfg is
-rewritten to point at the seed's .fst archives, the Carver V mod is junctioned from a stock install (read-only), and data/savegame is the one
-real directory the tests write. Idempotent. MC2_CAREER_SCENARIO_ROOT, MC2_CAREER_SEED and MC2_CAREER_CARVER override the defaults."""
+rewritten to point at the seed's .fst archives, the Carver V mod is junctioned from a stock install (read-only), data/campaign is a real
+directory with this checkout's career campaign, and data/savegame is the one real directory the tests write. Idempotent. MC2_CAREER_SCENARIO_ROOT, MC2_CAREER_SEED and MC2_CAREER_CARVER override the defaults."""
 import os
 import re
 import shutil
@@ -29,6 +29,17 @@ def main():
         return 1
     os.makedirs(os.path.join(ROOT, "data", "savegame"), exist_ok=True)
     os.makedirs(os.path.join(ROOT, "mods"), exist_ok=True)
+    # The career's home campaign (item 1060) ships loose and no seed holds it. Never written through a link: that would change the seed.
+    campaign = os.path.join(ROOT, "data", "campaign")
+    os.makedirs(campaign, exist_ok=True)
+    if os.path.normcase(os.path.realpath(campaign)) != os.path.normcase(os.path.join(os.path.realpath(ROOT), "data", "campaign")):
+        print("data/campaign of the scenario install is a link", file=sys.stderr)
+        return 1
+    seeded = os.path.join(SEED, "data", "campaign")
+    for src in [os.path.join(seeded, f) for f in (os.listdir(seeded) if os.path.isdir(seeded) else [])] + [
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "campaign", "mc2career.fit")]:
+        if os.path.isfile(src):
+            shutil.copy(src, campaign)
     for name in os.listdir(SEED):
         src, dst = os.path.join(SEED, name), os.path.join(ROOT, name)
         if name in ("data", "mods") or os.path.exists(dst):

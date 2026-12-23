@@ -1,6 +1,6 @@
 #pragma once
-// GAMEPLAY-18.5 (career B2): the rules of launching a career contract, engine-free. The company plays the Carver V campaign the stock
-// way (LogisticsData::startNewCampaign once, then setCurrentMission per contract): the roster, inventory and C-bills are the campaign's
+// GAMEPLAY-18.5 (career B2): the rules of launching a career contract, engine-free. The company plays its campaign the stock
+// way (LogisticsData::startNewCampaign once, then one mission of it per contract): the roster, inventory and C-bills are the campaign's
 // and are never reset by a career launch (the solo path's resetCampaignRoster is not on this path). Owner pick 12-17 11:34 (18.1 B):
 // in order, roster kept between missions, logistics C-bills the only money.
 #include "career_state.h"
@@ -36,7 +36,7 @@ inline std::string launchRefusal(const State& s, const MissionSource& fresh, boo
     if (!frozen.approved) return "the contract was frozen from a mission that did not qualify";
     if (!fresh.approved) return "the mission does not qualify any more";
     if (fresh.mod != frozen.mod || fresh.mission != frozen.mission) return "the contract names another mod or mission than the one mounted";
-    if (fresh.fingerprint != frozen.fingerprint) return "the mounted Carver V edition changed since the contract was picked";
+    if (fresh.fingerprint != frozen.fingerprint) return "the map files changed since you picked the contract";
     if (!offered) return "the campaign does not offer this mission now";
     return {};
 }

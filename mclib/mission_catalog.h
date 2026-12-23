@@ -226,6 +226,7 @@ inline std::vector<Group> catalogue(const std::vector<Layer>& layers, const Name
         for (const auto& file : layer.source->list("data/campaign", ".fit")) {
             const std::string stem = file.substr(0, file.size() - 4);
             if (lower(stem) == "stock_campaign") continue;   // the vfs alias of the base campaign.fit
+            if (lower(stem) == "mc2career") continue;        // the career's home campaign (code/career_content.h): placeholders, nothing to edit
             const auto text = layer.source->read("data/campaign/" + file);
             if (!text) continue;
             const Fit fit = parseFit(*text);

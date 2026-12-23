@@ -49,6 +49,7 @@ def check(events: list[tuple[str, dict[str, str]]], contracts: int = 1, allow_re
     contract = 0
     settled = 0
     mission = ""
+    mission_key = ""        # with the mod: packs share mission names
     won_missions: set[str] = set()
     for i, (event, f) in enumerate(events, 1):
         where = f"line {i} event={event}"
@@ -73,7 +74,8 @@ def check(events: list[tuple[str, dict[str, str]]], contracts: int = 1, allow_re
                 problems.append(f"{where}: contract {cid}, expected {contract + 1}")
             contract = cid if cid is not None else contract + 1
             mission = f.get("mission", "").lower()
-            if mission and mission in won_missions:   # GAMEPLAY-18.12: a won mission is never offered again (either order)
+            mission_key = f.get("mod", "-").lower() + "/" + mission
+            if mission and mission_key in won_missions:   # GAMEPLAY-18.12: a won mission is never offered again (either order)
                 problems.append(f"{where}: {mission} was already won")
             state = "launched"
         elif event == "roster":
@@ -100,7 +102,7 @@ def check(events: list[tuple[str, dict[str, str]]], contracts: int = 1, allow_re
                 problems.append(f"{where}: ledger {before} + delta {delta} != {cbills} (paid twice or not at all)")
             settled += 1
             if f.get("won") == "1" and mission:
-                won_missions.add(mission)
+                won_missions.add(mission_key)
             state = "settled"
         elif event in FEES:   # between contracts only; the fee leaves the ledger once and funds mirror it
             if state not in ("started", "settled"):

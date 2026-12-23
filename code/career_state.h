@@ -43,20 +43,39 @@ struct MissionSource {
     std::string mod, mission, fingerprint, employer, objective;
     long payout = 0;
     bool approved = false;
+    std::string title, campaign;   // v3: the name shown to the player ("" = use `mission`) and the campaign the fingerprint was made for
+    bool authoredUnits = false;    // not saved: the campaign starts this mission with its own units (PlayLogistics = FALSE), so it needs no owned mech
 };
 inline bool sourceTextOk(const MissionSource& s) {
-    return textOk(s.mod) && textOk(s.mission) && textOk(s.fingerprint) && textOk(s.employer) && textOk(s.objective);
+    return textOk(s.mod) && textOk(s.mission) && textOk(s.fingerprint) && textOk(s.employer) && textOk(s.objective) && textOk(s.title) && textOk(s.campaign);
 }
-struct Contract { long id = 0; MissionSource source; long days = 1; };
+// level and light (v3) are reserved for the difficulty level and day/night of a contract: always 0 until a build uses them.
+struct Contract { long id = 0; MissionSource source; long days = 1; long level = 0, light = 0; };
 struct Result { bool won = false; long fees = 0; };
-// GAMEPLAY-18.9 (career C, [Career] v2): how contracts are offered. campaign = the Carver V campaign in order (career B);
-// random = any qualified mission the company has not won yet (GAMEPLAY-18.12; the owner's toggle is GAMEPLAY-18.3).
-enum class Order : long { campaign, random };
-// The campaign's opening mission has PlayLogistics = FALSE: it quickstarts its authored units instead of the owned force group, so a random
+// GAMEPLAY-18.9 (career C, [Career] v2): how contracts are offered. campaign = the mounted campaign in its own order (career B);
+// random = any qualified Carver V mission the company has not won yet (GAMEPLAY-18.12; only companies that already have it);
+// allMaps (v3, the default of a new company) = every map that can be won alone: the base game's with the own company, an installed pack's with
+// a lance of the employer (career_trip.h).
+enum class Order : long { campaign, random, allMaps };
+// Carver V's opening mission has PlayLogistics = FALSE: it quickstarts its authored units instead of the owned force group, so a random
 // board never offers it, a random contract naming it is never accepted, and a restored one never launches (launchRefusal).
 inline constexpr std::string_view openingMission = "acb_carver_01";
 inline bool randomExcludes(Order order, std::string_view mission) { return order == Order::random && mission == openingMission; }
-inline constexpr long maxCompleted = 256;
+inline constexpr long maxCompleted = 256;   // a longer list drops its oldest win
+// The key a won mission is remembered under. ALL MAPS needs the pack in it (packs share mission names); the campaign orders keep the bare
+// name of version 2, which their boards compare with.
+inline std::string completedKey(Order order, std::string_view mod, std::string_view mission) {
+    return order == Order::allMaps && !mod.empty() ? std::string(mod) + "/" + std::string(mission) : std::string(mission);
+}
+// The company's own save-file name (v3), without folder and extension: a fixed start, then plain characters only, so a damaged or edited
+// save can never name a path. No capitals: the save is written through FullPathFileName, which lower-cases, so on a case-sensitive disk
+// any other name would never be found again and the next company would overwrite the file. career_home.h makes one.
+inline constexpr std::string_view saveNamePrefix = "career_";
+inline constexpr std::size_t maxSaveName = 64;
+inline bool saveNameChar(unsigned char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c == '_' || c == '-'; }
+inline bool saveNameOk(std::string_view s) {
+    return s.size() > saveNamePrefix.size() && s.size() <= maxSaveName && s.starts_with(saveNamePrefix) && std::all_of(s.begin(), s.end(), saveNameChar);
+}
 // GAMEPLAY-18.12: a random-order company's board seed, from its name (FNV-1a): the same company sees the same boards on every PC.
 inline long seedFor(std::string_view company) {
     std::uint64_t h = 1469598103934665603ull;
@@ -72,7 +91,8 @@ struct State {
     std::optional<Contract> contract;
     Result result;
     Order order = Order::campaign;            // v2
-    std::vector<std::string> completed;       // v2: missions this company has won, in the order it won them
+    std::vector<std::string> completed;       // v2: missions this company has won (completedKey), in the order it won them
+    std::string saveName;                     // v3: the file every hub save goes to; "" = not picked yet (a company from an older save)
 
     bool active() const { return phase != Phase::inactive; }
     // Starts a fresh company: nothing from an earlier state leaks into it.
@@ -80,7 +100,7 @@ struct State {
         if (phase != Phase::inactive || name.empty() || !textOk(name) || balance < 0 || balance > maxMoney) return false;
         *this = State{};
         company = std::move(name); funds = balance; order = mode; phase = Phase::board;
-        if (mode == Order::random) seed = seedFor(company);   // campaign order keeps the default seed
+        if (mode != Order::campaign) seed = seedFor(company);   // campaign order keeps the default seed
         return true;
     }
     // Only a qualified (approved, fingerprinted) mission can be frozen into a contract.
@@ -98,6 +118,12 @@ struct State {
     bool cancel() {
         if (phase != Phase::ready || !contract || nextId < 2) return false;
         contract.reset(); --nextId; result = {}; phase = Phase::board;
+        return true;
+    }
+    // A deployed contract whose mission never came to an end (the player is back at the menu, or its map is gone) is ready again.
+    bool recall() {
+        if (phase != Phase::deployed || !contract) return false;
+        phase = Phase::ready;
         return true;
     }
     bool launch(const MissionSource& mounted) {
@@ -120,15 +146,24 @@ struct State {
         if (!contract) return 0;
         return (result.won ? contract->source.payout : 0) - result.fees;
     }
+    // The same against the company's balance: in ALL MAPS the fees never take it below zero.
+    long settlementDelta(long ledgerFunds) const {
+        const long delta = settlementDelta();
+        return order == Order::allMaps ? std::max(delta, -std::max(ledgerFunds, 0L)) : delta;
+    }
     // One money source (owner pick 12-17 11:34, GAMEPLAY-18.1 B decision 1): the logistics C-bills. The caller pays settlementDelta()
     // into that ledger ONCE and passes the ledger balance after it; settle only mirrors that balance, so nothing is ever paid twice.
     bool settle(long id, long ledgerFunds) {
         if (phase != Phase::debrief || !contract || contract->id != id) return false;
         const long rep = reputation + (result.won ? 1 : -1);
         if (ledgerFunds < -maxMoney || ledgerFunds > maxMoney || day > maxDay - contract->days || rep < -maxReputation || rep > maxReputation) return false;
-        const bool record = result.won && std::find(completed.begin(), completed.end(), contract->source.mission) == completed.end();
-        if (record && std::ssize(completed) >= maxCompleted) return false;
-        if (record) completed.push_back(contract->source.mission);
+        if (result.won) {
+            const std::string key = completedKey(order, contract->source.mod, contract->source.mission);
+            if (std::find(completed.begin(), completed.end(), key) == completed.end()) {
+                if (std::ssize(completed) >= maxCompleted) completed.erase(completed.begin());
+                completed.push_back(key);
+            }
+        }
         funds = ledgerFunds; day += contract->days;
         reputation = rep; phase = Phase::settled;
         return true;
@@ -144,11 +179,12 @@ inline bool valid(const State& s) {
     if (s.contract) {
         const auto& c = *s.contract;
         if (c.id < 1 || c.id != s.nextId - 1 || c.days < 1 || c.days > maxDays || c.source.payout < 0 || c.source.payout > maxFee ||
-            c.source.mission.empty() || c.source.fingerprint.empty() || !sourceTextOk(c.source)) return false;
+            c.source.mission.empty() || c.source.fingerprint.empty() || !sourceTextOk(c.source) || c.level != 0 || c.light != 0) return false;
     }
     if (std::ssize(s.pilots) > maxRoster || std::ssize(s.mechs) > maxRoster) return false;
     const long order = static_cast<long>(s.order);
-    if (order < 0 || order > 1 || std::ssize(s.completed) > maxCompleted) return false;
+    if (order < 0 || order > static_cast<long>(Order::allMaps) || std::ssize(s.completed) > maxCompleted) return false;
+    if (!s.saveName.empty() && !saveNameOk(s.saveName)) return false;
     std::set<std::string_view> won;
     for (const auto& m : s.completed)
         if (m.empty() || !textOk(m) || !addUnique(won, std::string_view(m))) return false;

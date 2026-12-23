@@ -262,6 +262,26 @@ std::expected<void, long> LogisticsMissionInfo::init( FitIniFile& file )
 	return {};
 }
 
+static constexpr unsigned long kMaxBlurb = 4095;	// characters of a mission's briefing text
+
+bool LogisticsMissionInfo::missionReadable( const std::string& missionFileName )
+{
+	const std::string path = std::string( missionPath ) + missionFileName + ".fit";
+	FitIniFile file;
+	if ( missionFileName.empty() || NO_ERR != file.open( path.c_str() ) || NO_ERR != file.seekBlock( "MissionSettings" ) )
+		return false;
+	bool useResource = false;
+	if ( NO_ERR == file.readIdBoolean( "MissionNameUseResourceString", useResource ) && useResource )
+	{
+		unsigned long id = 0;
+		if ( NO_ERR != file.readIdULong( "MissionNameResourceStringID", id ) )
+			return false;
+	}
+	else if ( !objective_text::readPlain( file, "MissionName" ) )
+		return false;
+	return objective_text::readPlain( file, "Blurb2", kMaxBlurb ).has_value();
+}
+
 void LogisticsMissionInfo::readMissionInfo( FitIniFile& file, LogisticsMissionInfo::MissionInfo* pInfo )
 {
 
@@ -288,7 +308,7 @@ void LogisticsMissionInfo::readMissionInfo( FitIniFile& file, LogisticsMissionIn
 		pInfo->missionDescriptiveName = friendlyName.value_or( std::string() );
 	}
 
-	const std::optional<std::string> blurb = objective_text::readPlain( file, "Blurb2", 4095 );
+	const std::optional<std::string> blurb = objective_text::readPlain( file, "Blurb2", kMaxBlurb );
 	Assert( blurb.has_value(), 0, "couldn't find the mission blurb" );
 	pInfo->description = blurb.value_or( std::string() );
 
@@ -339,7 +359,7 @@ void LogisticsMissionInfo::readMissionInfo( FitIniFile& file, LogisticsMissionIn
 		pInfo->enableArtilleryPiece = 0;
 }
 
-std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file )
+std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc2::career::HomeSlot& home )
 {
 	finishedAtLoad = false;	// a save that names no campaign must not inherit the last load's mark
 	// read the campaign file name
@@ -376,6 +396,10 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file )
 		return std::unexpected(CAMPAIGN_FILE_UNAVAILABLE);
 	}
 	currentMission = 0;
+
+	// Before the ledger below: bought drop weight is kept only when its mission is the current one, and refunded otherwise.
+	if ( !home.mission.empty() && !setContractMission( home.mission ) )
+		MC2_LOG(Io, Warn, "[CAREER v1] event=contract_map_missing mission={}: the company loads without it", home.mission);
 
 	// reset rp
 	file.readIdLong( "CBills", CBills );
@@ -437,6 +461,8 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file )
 		}
 		if ( pInfo->completed )
 			continue;	// listed twice: one completion
+		if ( cnt == 0 && isHomeCampaign() && !home.won )
+			continue;	// the slot was won with another map than the contract's
 
 		pInfo->completed = 1;
 		numberCompleted ++;
@@ -543,7 +569,7 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file )
 	return {};
 
 }
-void LogisticsMissionInfo::save( FitIniFile& file )
+void LogisticsMissionInfo::save( FitIniFile& file, const std::optional<mc2::career::SaveLabel>& homeLabel )
 {
 	// save the campaign file name
 	file.writeIdString( "CampaignFile", campaignName.c_str() );
@@ -575,9 +601,18 @@ void LogisticsMissionInfo::save( FitIniFile& file )
 		file.writeIdBoolean( "BigMoviePlayed", pGroup->bigVideoShown);
 
 		// write out the name of the mission, for ease of filling dialog
-		MissionInfo* pInfo = pGroup->mission(currentMission);
-		file.writeIdString( "MissionName", pInfo->missionDescriptiveName.c_str() );
-		file.writeIdString( "MissionFileName", pInfo->fileName.c_str() );
+		if ( homeLabel )
+		{
+			file.writeIdString( "MissionName", homeLabel->title.c_str() );
+			if ( !homeLabel->mission.empty() )
+				file.writeIdString( "MissionFileName", homeLabel->mission.c_str() );
+		}
+		else
+		{
+			MissionInfo* pInfo = pGroup->mission(currentMission);
+			file.writeIdString( "MissionName", pInfo->missionDescriptiveName.c_str() );
+			file.writeIdString( "MissionFileName", pInfo->fileName.c_str() );
+		}
 
 		int curMission = 0;
 		for ( auto iter = pGroup->infos.begin(); iter != pGroup->infos.end(); ++iter, curMission++ )

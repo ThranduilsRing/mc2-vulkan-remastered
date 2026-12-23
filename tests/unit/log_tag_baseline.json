@@ -2263,7 +2263,7 @@
    "keys": [
     "name"
    ],
-   "count": 2
+   "count": 3
   },
   {
    "tag": "BURNIN_JPG",
@@ -2357,12 +2357,49 @@
    "keys": [
     "event",
     "contract",
+    "file"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "contract",
     "mission",
     "played",
     "won",
     "mechs",
     "fees",
     "cbills"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "contract",
+    "mod",
+    "mission",
+    "end"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "contract",
+    "mod",
+    "mission",
+    "file"
    ],
    "count": 1
   },
@@ -2374,6 +2411,17 @@
     "event",
     "contract",
     "played"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "contract",
+    "won"
    ],
    "count": 1
   },
@@ -2487,7 +2535,30 @@
    "stream": "log",
    "keys": [
     "event",
+    "listed",
+    "left_out",
+    "ms"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
     "mission"
+   ],
+   "count": 3
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "mission",
+    "reason"
    ],
    "count": 1
   },
@@ -2528,7 +2599,19 @@
     "fingerprint",
     "contract"
    ],
-   "count": 1
+   "count": 2
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "mod",
+    "mission",
+    "reason"
+   ],
+   "count": 3
   },
   {
    "tag": "CAREER",
@@ -2576,6 +2659,16 @@
     "cbills_before",
     "cbills",
     "kept"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "reason"
    ],
    "count": 1
   },
@@ -2763,6 +2856,23 @@
    "keys": [
     "samples",
     "maxDispMag"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "COLOUR_GRADE",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "value",
+    "weight",
+    "pitch",
+    "sky",
+    "night_sky",
+    "biome",
+    "tint",
+    "encode",
+    "gain"
    ],
    "count": 1
   },
@@ -8731,6 +8841,15 @@
    "count": 1
   },
   {
+   "tag": "OPEN_WATER",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "level"
+   ],
+   "count": 1
+  },
+  {
    "tag": "OPTIONS",
    "ver": 1,
    "stream": "stderr",
@@ -11740,6 +11859,30 @@
     "imgui_vk_ready",
     "frames",
     "settled"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "SCRIPT_VOICE",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "t",
+    "src",
+    "name",
+    "speech_ends",
+    "pending"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "SCRIPT_VOICE",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "t",
+    "src",
+    "playing"
    ],
    "count": 1
   },

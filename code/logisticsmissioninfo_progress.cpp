@@ -1,6 +1,7 @@
 // LogisticsMissionInfo: available / current mission lists, mission selection and completion.
 // Declared in the class headers; shared names in logisticsmissioninfo_internal.h.
 #include "logisticsmissioninfo_internal.h"
+#include "career_content.h"
 #include "mc2fmt.h"
 #include "mc2str.h"
 
@@ -288,8 +289,63 @@ void LogisticsMissionInfo::setSingleMission( mc2::czstring missionFileName )
 	
 }
 
+bool LogisticsMissionInfo::isHomeCampaign() const
+{
+	return groups && !bMultiplayer && mc2::career::campaignStem( campaignName ) == mc2::career::homeCampaign;	// a multiplayer start keeps the last name
+}
+
+std::expected<void, long> LogisticsMissionInfo::setContractMission( const std::string& missionFileName )
+{
+	if ( !isHomeCampaign() || groups[0].infos.empty() || !missionReadable( missionFileName ) )
+		return std::unexpected(INVALID_MISSION);
+
+	const std::string path = std::string( missionPath ) + missionFileName + ".fit";
+	FitIniFile missionFile;
+	if ( NO_ERR != missionFile.open( path.c_str() ) )
+		return std::unexpected(INVALID_MISSION);
+
+	// The slot keeps its purchase file and Play flags from the campaign file; the map brings everything else.
+	MissionInfo next = *groups[0].infos[0];
+	next.fileName = missionFileName;
+	next.videoName.clear();
+	next.completed = false;
+	next.hidden = false;
+	next.resourcePoints = 0;
+	readMissionInfo( missionFile, &next );
+	next.additionalCBills = 0;	// the contract pays: setNextMission and setMissionComplete would add the map's own stipend (350,000 on mc2_m09)
+
+	std::string nextName = mc2::str::erase_first( missionFileName, ".fit" );
+	if ( dropWeight.mission != nextName )
+		CBills += dropWeight.refund( dropWeight.mission );	// bought for the contract that is left
+	*groups[0].infos[0] = std::move( next );
+	currentStage = 0;
+	currentMission = 0;
+	currentMissionName = std::move( nextName );
+	return {};
+}
+
+bool LogisticsMissionInfo::contractIs( std::string_view missionFileName ) const
+{
+	return isHomeCampaign() && !groups[0].infos.empty() && mc2::str::iequals( groups[0].infos[0]->fileName, missionFileName );
+}
+
+bool LogisticsMissionInfo::isMissionOpen( mc2::czstring missionName ) const
+{
+	if ( !groups || currentStage < 0 || currentStage >= groupCount )
+		return false;
+	const std::string wanted = mc2::str::from_c( missionName );
+	for ( const auto& info : groups[currentStage].infos )
+		if ( mc2::str::iequals( info->fileName, wanted ) )
+			return !info->completed && !info->hidden;
+	return false;
+}
+
 long LogisticsMissionInfo::getCurrentMissionId( )
 {
+	// The id is the mission's place in the stock campaign, for a pilot's list of medals: a contract has no such place.
+	if ( isHomeCampaign() )
+		return -1;
+
 	long missionId = 0;
 	for (long i=0;i<=lastStage;i++)
 	{
