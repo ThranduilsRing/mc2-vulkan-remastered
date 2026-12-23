@@ -3,10 +3,12 @@
 #include "../Thread.hpp"
 #include "../Memory.hpp"
 #include "../Process.hpp"
+#include <atomic>
 #include <cerrno>
 #include <cstdlib>
 #include <cstdio>
 #include <memory>
+#include <string>
 #include <thread>
 #include <pthread.h>
 #include <sys/resource.h>
@@ -438,23 +440,31 @@ mc2::platform::CacheWarmFile::~CacheWarmFile() = default;
 std::uint64_t mc2::platform::CacheWarmFile::size() const { return 0; }
 std::size_t mc2::platform::CacheWarmFile::read(std::span<char>) { return 0; }
 
-bool mc2::platform::ContainedLogFile::open(const std::filesystem::path& directory, std::string_view name, void (*betweenOpens)())
+bool mc2::platform::ContainedLogFile::open(const std::filesystem::path& directory, std::string_view name, void (*betweenOpens)(),
+    void (*afterFileOpen)())
 {
     close();
     const int folder = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     if (folder < 0)
         return false;
     if (betweenOpens) betweenOpens();
-    // Relative to the held folder, never following a link, never truncating on open. O_NONBLOCK, O_NOCTTY: a FIFO or device in
-    // the name must not hang the open or become a terminal; fstat refuses it.
+    // A file that exists under the name is never opened: one with one link may still be a save whose other link was removed
+    // after the open. A new file is made exclusively in the held folder under a name no script may use ('~'), then renamed over
+    // the name; that only drops what was there from script-logs (a link to a save elsewhere leaves the save as it is).
+    static std::atomic<unsigned> serial{0};
     const std::string leaf(name);
-    const int file = ::openat(folder, leaf.c_str(), O_WRONLY | O_CREAT | O_NOFOLLOW | O_NOCTTY | O_CLOEXEC | O_NONBLOCK, 0644);
+    const std::string fresh = "~" + std::to_string(::getpid()) + "-" + std::to_string(serial++) + "~" + leaf;
+    const int file = ::openat(folder, fresh.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_NOCTTY | O_CLOEXEC, 0644);
+    if (file >= 0) {
+        if (afterFileOpen) afterFileOpen();
+        if (::renameat(folder, fresh.c_str(), folder, leaf.c_str()) == 0) {
+            fd_ = file;
+        } else {
+            ::unlinkat(folder, fresh.c_str(), 0);
+            ::close(file);
+        }
+    }
     ::close(folder);
-    struct stat info {};
-    if (file >= 0 && ::fstat(file, &info) == 0 && S_ISREG(info.st_mode) && info.st_nlink == 1 && ::ftruncate(file, 0) == 0)
-        fd_ = file;
-    else if (file >= 0)
-        ::close(file);
     return isOpen();
 }
 

@@ -377,7 +377,7 @@ void openScriptSink(long handle, mc2::czstring fileName) {
 		std::error_code ec;
 		std::filesystem::create_directories(directory, ec);
 		if (ec) return;
-		sink.open(directory, key, ABLi_scriptLogBetweenOpens);
+		sink.open(directory, key, ABLi_scriptLogBetweenOpens, ABLi_scriptLogAfterFileOpen);
 	} catch (const std::exception&) {
 		// A log sink is optional; the handle is already decided.
 	}
@@ -385,6 +385,7 @@ void openScriptSink(long handle, mc2::czstring fileName) {
 }
 
 void (*ABLi_scriptLogBetweenOpens)() = nullptr;
+void (*ABLi_scriptLogAfterFileOpen)() = nullptr;
 
 void UserFile::dump (void) {
 
