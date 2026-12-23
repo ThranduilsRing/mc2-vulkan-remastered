@@ -105,6 +105,10 @@ static char  g_crash_txtA[MAX_PATH];
 // ---------------------------------------------------------------------------
 // crashbundle_append and the ring buffer live in gos_crashbundle_ring.cpp (the mc2_core_diag library, which mc2_sim links).
 
+// Where dbghelp finds the pdb: beside the exe. The exe names it without a folder (/PDBALTPATH, CMakeLists.txt), and with no path given dbghelp
+// looks only in the current folder.
+static const char* symbol_folder() { return g_cfg.exe_dir[0] ? g_cfg.exe_dir : nullptr; }
+
 // ---------------------------------------------------------------------------
 // Crash-path helpers — must avoid malloc/new/CRT-heavy paths
 // ---------------------------------------------------------------------------
@@ -357,7 +361,7 @@ static size_t format_crash_txt(EXCEPTION_POINTERS* ep, char* out, size_t cap)
     SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_DEFERRED_LOADS | SYMOPT_UNDNAME);
     // SymInitialize may have already been called; that's fine — it's
     // idempotent with Invade=TRUE returning FALSE on second call.
-    SymInitialize(proc, nullptr, TRUE);
+    SymInitialize(proc, symbol_folder(), TRUE);
 
     CONTEXT ctx = *ep->ContextRecord;
     STACKFRAME64 frame_rec; ZeroMemory(&frame_rec, sizeof(frame_rec));
@@ -1049,7 +1053,7 @@ extern "C" void crashbundle_trigger_test_crash(void)
 
     HANDLE proc = GetCurrentProcess();
     SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_DEFERRED_LOADS | SYMOPT_UNDNAME);
-    SymInitialize(proc, nullptr, TRUE);
+    SymInitialize(proc, symbol_folder(), TRUE);
 
     // Walk back from the faulting context rather than capturing current stack â€”
     // CaptureStackBackTrace would start from this filter function and miss the
@@ -1127,7 +1131,7 @@ void TraceExitCaller(const char* fn)
     HANDLE proc = GetCurrentProcess();
     SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_DEFERRED_LOADS | SYMOPT_UNDNAME);
     static bool s_sym_initialized = false;
-    if (!s_sym_initialized) { SymInitialize(proc, nullptr, TRUE); s_sym_initialized = true; }
+    if (!s_sym_initialized) { SymInitialize(proc, symbol_folder(), TRUE); s_sym_initialized = true; }
 
     void* frames[32];
     USHORT n = CaptureStackBackTrace(1, 32, frames, nullptr);

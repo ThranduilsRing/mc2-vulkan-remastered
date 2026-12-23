@@ -32,6 +32,9 @@ if(MSVC)
         "$<$<CONFIG:RelWithDebInfo>:/DEBUG:FULL>"
         "$<$<CONFIG:RelWithDebInfo>:/INCREMENTAL:NO>"
         "$<$<CONFIG:RelWithDebInfo>:/OPT:REF,ICF>")
+    # The exe names its pdb without a folder. With the full path a game that runs from an install opened the pdb of the build folder and held it, and
+    # the next link there ended with LNK1201 (merge-1223-164852). The programs look for the pdb beside their exe (Platform/win32/Crash.cpp).
+    add_link_options("/PDBALTPATH:%_PDB%")
 endif()
 # Package globals as COMDATs so REF/ICF can discard and fold unused data too.
 # Keep /O2 and full debug information; /Gy makes the function packaging explicit.
