@@ -200,6 +200,18 @@ inline bool namedHudServesVehicle(bool vehicle, int rank) { return !vehicle || m
 // install's loose mech/<stem> pictures for vehicles (bulldog, rommel, schrek, condor, pegasus) are helicopters, never a vehicle's cell.
 inline bool bayPictureServes(bool vehicle, int bayRank, int sheetRank) { return namedHudServesVehicle(vehicle, bayRank) && bayRank <= sheetRank; }
 
+// The named HUD keys a vehicle's art can sit under, best first: its stem, then the stem without or with the bt2018_ prefix, each as the
+// single hud/front picture and as the strip the mod cooked (the mech HUD strip's and the vehicle HUD strip's own, e.g. mcui_high7 and
+// mcui_high8: the cooker writes <stem>_hud_<W>x<H> for either). Storage (apply) and the salvage row (blit) ask this one list.
+inline std::vector<std::string> vehicleHudKeys(std::string_view stem, std::string_view mechStrip, std::string_view vehicleStrip) {
+    const std::string own(stem), base = own.starts_with("bt2018_") ? own.substr(7) : own;
+    std::vector<std::string> keys;
+    for (const std::string& name : {own, base, "bt2018_" + base})
+        for (const std::string& key : {"hud/front/" + name, std::format("hud/{}/front/{}", mechStrip, name), std::format("hud/{}/front/{}", vehicleStrip, name)})
+            if (std::find(keys.begin(), keys.end(), key) == keys.end()) keys.push_back(key);
+    return keys;
+}
+
 // What the resolver knows about the unit it finds art for: the chassis CSV path (its stem is the first
 // own-art name) and the name the author wrote in that file (the second; MCO ships "mechicons/Storm crow.tga").
 // sheet: the sheet the index counts cells of (kVehicleStrip, a sheet path), empty for the template's sheet.
@@ -301,13 +313,28 @@ public:
         return pick;
     }
 
-    // storage, purchase and deployment (apply) for a vehicle with a cell of its own (ownSheet, the strip or a mod sheet), in the salvage
-    // row and force group's (blit) order: select()'s mod-owned HUD art, else sheetCellPick (its own cell before a mod's mech/<stem>
-    // picture, which serves only past the sheet); never the template's mech cell. Empty: no art (the caller's fallbacks).
-    Pick vehiclePick(const std::map<std::string, int>& priority, const Query& q, std::string_view ownSheet, bool stockServes, bool bayServes) const {
-        Pick pick = select(priority, q);
-        if (ownSheet.empty() || pick.hud) return pick;
-        const std::string key = sheetCellPick(ownSheet, q.index, q.stem, stockServes, bayServes, [&](std::string_view k) { return find(std::string(k)) != nullptr; });
+    // A vehicle's named HUD art, the one list storage, purchase and deployment (apply) and the salvage row and force group (blit) share:
+    // only a mod's own picture serves (namedHudServesVehicle), the best rank at or above the sheet's, the first key on a tie.
+    const Icon* vehicleNamed(const std::map<std::string, int>& priority, const std::vector<std::string>& keys, int sheetRank) const {
+        const Icon* best = nullptr;
+        int bestRank = std::numeric_limits<int>::max();
+        for (const auto& key : keys) {
+            const auto found = priority.find(key);
+            if (found == priority.end()) continue;
+            const auto& [file, rank] = *found;
+            if (!namedHudServesVehicle(true, rank) || rank > sheetRank || rank >= bestRank) continue;
+            if (const Icon* icon = find(key)) { best = icon; bestRank = rank; }
+        }
+        return best;
+    }
+
+    // A vehicle's art in one order for every screen: its named HUD art (vehicleNamed), else its sheet cell (sheetCellPick: its own cell
+    // before a mod's mech/<stem> picture, which serves only past the sheet); never the template's mech cell. Empty: no art (the caller's
+    // silhouette). The salvage row and force group (blit) and storage, purchase and deployment (apply) both call this.
+    Pick vehicleArt(const std::map<std::string, int>& priority, const std::vector<std::string>& keys, std::string_view sheet, long index,
+                    std::string_view stem, bool stockServes, bool bayServes, int sheetRank) const {
+        if (const Icon* hud = vehicleNamed(priority, keys, sheetRank)) return Pick{hud, hud, false, false};
+        const std::string key = sheetCellPick(sheet, index, stem, stockServes, bayServes, [&](std::string_view k) { return find(std::string(k)) != nullptr; });
         const Icon* own = key.empty() ? nullptr : find(key);
         return own ? Pick{own, own, false, false} : Pick{};
     }
