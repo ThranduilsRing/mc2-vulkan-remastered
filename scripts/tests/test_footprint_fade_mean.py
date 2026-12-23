@@ -32,6 +32,7 @@ ALLOW = {
     "tail": "shore variety 5: lee foam of a rock, coverage",
     "rise": "shore variety 5: front edge of a breaking crest, widened by the pixel (coverage antialiasing)",
     "rockRipple": "shore variety 5: ripple slopes around a rock, mean-zero",
+    "core": "atoll glint: the width of a lobe that is divided by it, so its total light does not change with the footprint",
 }
 
 
