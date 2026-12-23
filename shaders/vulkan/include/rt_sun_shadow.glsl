@@ -1,6 +1,6 @@
 // Non-swaying props, two instance-mask sets (scene::kMaskSunProp 0x04 = every geometry OPAQUE, scene::kMaskCutout 0x08 = has a NON-OPAQUE geometry). Raster retains trees and the other casters.
 // The ray traces both sets; only the cutout set returns candidates, so the cut below runs for alpha-cutout geometry alone. Cutout candidates run the raster's own cut (color_prop_tier1.frag; rt_scene_probe.comp.slang is the reference): fract(uv) * uvScale on the packet's
-// alpha layer at mip 0, kept when alpha >= the threshold. Host bindings: vk_rt_descriptors.h kSunShadowBindings.
+// alpha layer at mip 0 for binary queries; surface sun rays filter over the receiver footprint below. Host bindings: vk_rt_descriptors.h kSunShadowBindings.
 #ifndef MC2_SUN_TLAS_SET
 #define MC2_SUN_TLAS_SET 1
 #endif
@@ -66,6 +66,47 @@ bool sunCutoutKeeps(uint row, uint prim, vec2 bary) {
     vec2 uv = sunVertexUv(sunUvIndex[i]) * (1.0 - bary.x - bary.y) + sunVertexUv(sunUvIndex[i + 1u]) * bary.x + sunVertexUv(sunUvIndex[i + 2u]) * bary.y;
     return sunAlphaAt(m.albedoLayer, fract(uv) * vec2(m.uvScaleX, m.uvScaleY), (m.flags & 1u) != 0u) >= m.alphaCut;   // kMatAlphaOn
 }
+// Footprint-filtered cutout, matching rt_sun_shadow.slang. The receiver's world-space pixel size selects the mip on the hit triangle;
+// partial occlusion preserves sub-pixel wires while the bake and receivers without a footprint retain the binary mip-0 test.
+float sunCutoutOcclusion(uint row, uint prim, vec2 bary, mat4x3 o2w) {
+#ifdef TERRAIN_OVERLAY_RECEIVER
+    uint rows, stride;
+    sunRows.GetDimensions(rows, stride);
+    if (row >= rows) return 1.0;
+#else
+    if (row >= uint(sunRows.length())) return 1.0;
+#endif
+    SunMaterialRow m = sunRows[row];
+    if ((m.flags & 2u) == 0u || m.albedoLayer < 0) return 1.0;   // kMatCutout
+    uint i = m.firstIndex + 3u * prim;
+    uint v0 = sunUvIndex[i], v1 = sunUvIndex[i + 1u], v2 = sunUvIndex[i + 2u];
+    vec2 uv0 = sunVertexUv(v0), uv1 = sunVertexUv(v1), uv2 = sunVertexUv(v2);
+    vec2 uv = uv0 * (1.0 - bary.x - bary.y) + uv1 * bary.x + uv2 * bary.y;
+    vec2 st = fract(uv) * vec2(m.uvScaleX, m.uvScaleY);
+    bool alphaOn = (m.flags & 1u) != 0u;   // kMatAlphaOn
+#ifdef MC2_RT_SUN_BAKE
+    return sunAlphaAt(m.albedoLayer, st, alphaOn) >= m.alphaCut ? 1.0 : 0.0;   // the terrain-sun cache bake keeps the binary test
+#else
+    float footprint = rtSunPixelWorld;
+    if (footprint <= 0.0) return sunAlphaAt(m.albedoLayer, st, alphaOn) >= m.alphaCut ? 1.0 : 0.0;   // receiver gave no footprint: the old test
+    uint a0 = v0 * sunVboStride / 4u, a1 = v1 * sunVboStride / 4u, a2 = v2 * sunVboStride / 4u;
+    vec3 p0 = o2w * vec4(SUN_VBO_F(a0), SUN_VBO_F(a0 + 1u), SUN_VBO_F(a0 + 2u), 1.0);
+    vec3 p1 = o2w * vec4(SUN_VBO_F(a1), SUN_VBO_F(a1 + 1u), SUN_VBO_F(a1 + 2u), 1.0);
+    vec3 p2 = o2w * vec4(SUN_VBO_F(a2), SUN_VBO_F(a2 + 1u), SUN_VBO_F(a2 + 2u), 1.0);
+    vec2 e1 = (uv1 - uv0) * vec2(m.uvScaleX, m.uvScaleY), e2 = (uv2 - uv0) * vec2(m.uvScaleX, m.uvScaleY);
+    float uvArea = abs(e1.x * e2.y - e1.y * e2.x);
+    float worldArea = length(cross(p1 - p0, p2 - p0));
+    float g = footprint * sqrt(uvArea / max(worldArea, 1e-6));
+    float w = mix(0.02, 0.2, clamp(g * 64.0, 0.0, 1.0));
+    float a;
+    vec3 tc = vec3(st, float(m.albedoLayer & 0xFFFF));
+    int b = m.albedoLayer >> 16;
+    vec2 gx = vec2(g, 0.0), gy = vec2(0.0, g);
+    if (alphaOn) a = b == 1 ? textureGrad(sunAlphaOn1, tc, gx, gy).a : b == 2 ? textureGrad(sunAlphaOn2, tc, gx, gy).a : b == 3 ? textureGrad(sunAlphaOn3, tc, gx, gy).a : textureGrad(sunAlphaOn0, tc, gx, gy).a;
+    else a = b == 1 ? textureGrad(sunAlphaOff1, tc, gx, gy).a : b == 2 ? textureGrad(sunAlphaOff2, tc, gx, gy).a : b == 3 ? textureGrad(sunAlphaOff3, tc, gx, gy).a : textureGrad(sunAlphaOff0, tc, gx, gy).a;
+    return smoothstep(m.alphaCut - w, m.alphaCut + w, a);
+#endif
+}
 // A ray query cannot be a function parameter: the cutout-aware proceed loop is a macro.
 #define SUN_QUERY_OCCLUDED(q)     while (rayQueryProceedEXT(q))         if (sunCutoutKeeps(rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(q, false) + uint(rayQueryGetIntersectionGeometryIndexEXT(q, false)),                            uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, false)), rayQueryGetIntersectionBarycentricsEXT(q, false)))             rayQueryConfirmIntersectionEXT(q);
 // Static props (mask 0x0C = opaque set | alpha-cut set) trace the static snapshot TLAS (built on a membership change, fast trace, never rebuilt per frame); movers (mask 0x02) a small
@@ -77,11 +118,19 @@ bool sunCutoutKeeps(uint row, uint prim, vec2 bary) {
 #else
 #define RT_SUN_PROP_MASK 0x0C
 #endif
-bool rtSunRayBlocked(vec3 origin, vec3 dir) {
+// Static props accumulate the light transmitted through successive cutouts, as in the Slang copy. The binary prop ray
+// (rtSunRayBlocked) lives in the Slang copy alone: its one user, the terrain-sun cache bake, includes rt_sun_shadow.slang.
+float rtSunRayOcclusion(vec3 origin, vec3 dir) {
     rayQueryEXT query;
     rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, RT_SUN_PROP_MASK, origin, 0.5, dir, 512.0);
-    SUN_QUERY_OCCLUDED(query)
-    return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+    float transmittance = 1.0;
+    while (rayQueryProceedEXT(query)) {
+        uint row = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, false) + uint(rayQueryGetIntersectionGeometryIndexEXT(query, false));
+        transmittance *= 1.0 - sunCutoutOcclusion(row, uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false)),
+            rayQueryGetIntersectionBarycentricsEXT(query, false), rayQueryGetIntersectionObjectToWorldEXT(query, false));
+        if (transmittance < 0.02) rayQueryConfirmIntersectionEXT(query);
+    }
+    return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 1.0 - transmittance;
 }
 #ifdef MC2_RT_POINT_SHADOWS
 // LOCAL-LIGHTS-RT: hard shadow of a lamp without a shadow-atlas tile: one ray from the receiver to the lamp through the
@@ -167,19 +216,18 @@ vec3 rtSunRayDir(SunRing g, int i) {
     return normalize(g.L + g.tanT * r * (cos(a) * g.T + sin(a) * g.B));
 }
 float rtSunVisibilityRing(SunRing g, float floorFactor, float ceiling) {
-    int blocked = 0;
+    float blocked = 0.0;
     RT_CENSUS(RT_CENSUS_SUN_RING);
     for (int k = 0; k < kSunRays; ++k) {
         RT_CENSUS(RT_CENSUS_SUN_RING_RAYS);
-        if (rtSunRayBlocked(g.origin, rtSunRayDir(g, kSunRayOrder[k]))) ++blocked;
-        if (k == 3) {
-            if (blocked == 0 || blocked == 4) return blocked == 0 ? 1.0 : 0.0;
-            // Even if every remaining ray hits, the result cannot beat the ceiling.
-            RT_CENSUS_IF(mix(floorFactor, 1.0, float(4 - blocked) / float(kSunRays)) >= ceiling, RT_CENSUS_SUN_RING_CEIL_OUT);
-            if (mix(floorFactor, 1.0, float(4 - blocked) / float(kSunRays)) >= ceiling) return 1.0;
-        }
+        blocked += rtSunRayOcclusion(g.origin, rtSunRayDir(g, kSunRayOrder[k]));
+        if (k == 3 && (blocked == 0.0 || blocked == 4.0)) return blocked == 0.0 ? 1.0 : 0.0;
+        // From the fourth ray on, after every ray: even if every remaining ray hits, the result cannot beat the ceiling.
+        // k + 1 - blocked rays are unblocked so far and stay so; at k == 3 this is the old (4 - blocked) test.
+        RT_CENSUS_IF(k >= 3 && mix(floorFactor, 1.0, (float(k + 1) - blocked) / float(kSunRays)) >= ceiling, RT_CENSUS_SUN_RING_CEIL_OUT);
+        if (k >= 3 && mix(floorFactor, 1.0, (float(k + 1) - blocked) / float(kSunRays)) >= ceiling) return 1.0;
     }
-    return 1.0 - float(blocked) / float(kSunRays);
+    return 1.0 - blocked / float(kSunRays);
 }
 // Movers (mechs, vehicles) cast a SHARP shadow: one hard ray along the true sun direction, no jitter, no penumbra (owner 11-28). Static props keep the
 // soft penumbra above. Visibility of the receiver for the masks asked: the penumbra rays of the static props, the single ray of the movers.
@@ -315,7 +363,7 @@ float rtSunShadowFactorCeilMover(vec3 worldPos, vec3 N, vec3 Nf, float moverWeig
         float visibility = objectAnchored ? -1.0 : terrainSunVisibility(worldPos, moverFrame.sun);
         RT_CENSUS_IF(visibility >= 0.0, RT_CENSUS_SUN_CACHE_HIT);
         RT_CENSUS_IF(visibility < 0.0 && singleRay, RT_CENSUS_SUN_SINGLE_RAY);
-        if (visibility < 0.0) visibility = singleRay ? (rtSunRayBlocked(g.origin, g.L) ? 0.0 : 1.0) : rtSunVisibilityRing(g, sf, f);
+        if (visibility < 0.0) visibility = singleRay ? 1.0 - rtSunRayOcclusion(g.origin, g.L) : rtSunVisibilityRing(g, sf, f);
         f = min(f, mix(sf, 1.0, visibility));
     }
     return f;
