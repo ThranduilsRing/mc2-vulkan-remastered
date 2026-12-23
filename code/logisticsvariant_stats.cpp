@@ -782,6 +782,7 @@ void LogisticsVehicle::init( FitIniFile& file )
 	file.seekBlock( "ObjectType" );
 	// A vehicle file without an AppearanceName has an empty chassis file name; the old read left an uninitialised buffer in it.
 	fileName = objective_text::readPlain( file, "AppearanceName" ).value_or( std::string() );
+	appearanceName = fileName;   // LogisticsData::addVehicle replaces fileName with the catalog's path; the mission still names the unit by this
 
 	file.seekBlock( "General" );
 	file.readIdLong( "DescIndex", chassisNameID );

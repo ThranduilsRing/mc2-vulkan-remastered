@@ -74,6 +74,7 @@ public:
 	bool			isVehicle() const { return bIsVehicle; }
 	// Foot infantry (mc2::rules::footInfantry): set for every chassis from its tons and object data when the catalog loads.
 	bool			isFoot() const { return bFoot; }
+	const std::string&	getAppearanceName() const { return appearanceName; }
 	// A vehicle built on a mech object (BATTLEMECH_TYPE: the helicopters): the mission draws it as a mech, so its picture is a mech's.
 	bool			isMechObject() const { return bMechObject; }
 	void			setFoot( bool foot ) { bFoot = foot; }
@@ -115,6 +116,7 @@ protected:
 	std::string			iconSheet;
 	long				ID;
 	std::string			fileName;
+	std::string			appearanceName;	// a vehicle fit's AppearanceName, what the mission names the unit by; empty: the file name's stem does
 	std::string			authoredName;	// the MechName cell, or free text in the buildings.csv NameID cell
 	std::string			mechClass;
 	std::string			iconFileNames[3];

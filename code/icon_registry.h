@@ -295,6 +295,16 @@ inline FrontAsk askFor(const Subject& subject, long index, const HudEnv& env) {
     }
     return ask;
 }
+// The catalog chassis the mission's unit names by its appearance stem: a mech's appearance is its CSV, a vehicle's the AppearanceName of its
+// object fit (the catalog file name is another key, buildings.csv's). Null: the catalog does not hold it.
+template <class Range, class Make>
+std::optional<Subject> subjectByStem(const Range& variants, std::string_view stem, Make make) {
+    for (const auto& variant : variants) {
+        const auto& appearance = variant->getChassis()->getAppearanceName();
+        if (stemOf(variant->getFileName()) == stem || (!appearance.empty() && canonical(appearance) == stem)) return make(*variant);
+    }
+    return std::nullopt;
+}
 
 // Source keys survive packing. Only this load-time cache owns atlas coordinates.
 class Registry {
@@ -465,6 +475,24 @@ public:
         }
         modCell();
         return pick;
+    }
+
+    // The picture a unit draws when no source has art for it, the one fallback of both screens: a stock silhouette of its class (a copter,
+    // foot infantry, a tank, a weight class), never the missing-texture checkerboard and never a mech standing in for a vehicle. The
+    // install's named "bulldog" and "infantry" pictures are helicopters. stripCell0 is the vehicle strip's first cell (a tank). Null: none.
+    const Icon* silhouette(const Subject& subject, std::string_view stem, bool back, const std::string& stripCell0) const {
+        const auto named = [&](std::string_view part) { return subject.name.find(part) != std::string::npos || stem.find(part) != std::string_view::npos; };
+        const std::string side = back ? "back" : "front";
+        const auto cls = [&](std::string_view c) { return find("hud/" + side + "/" + std::string(c)); };
+        if (named("copter") || named("vtol")) return cls("mediumcopter");
+        const bool foot = subject.foot || named("trooper") || named("battlearmor") || named("elemental");   // not "armored..." vehicles
+        if (subject.vehicle || foot) {
+            if (back) return cls(foot ? "infantry" : "bushwacker");
+            const Icon* soldier = foot ? find(legacyKey("data/art/mc2x_mechicons.tga", 28)) : nullptr;   // the MC2X soldier cell
+            return soldier ? soldier : find(stripCell0);
+        }
+        const Icon* byWeight = cls(subject.tons < 40 ? "jenner" : subject.tons < 60 ? "bushwacker" : subject.tons < 80 ? "catapult" : "atlas");
+        return byWeight ? byWeight : cls("bushwacker");
     }
 
     // Lower VFS rank wins: a mod atlas must beat a base game's split icon.

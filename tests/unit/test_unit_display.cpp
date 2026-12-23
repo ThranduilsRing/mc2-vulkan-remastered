@@ -12,6 +12,8 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -664,16 +666,30 @@ TEST_CASE("unit icons: storage, purchase, salvage and the mission give one sheet
                 const std::string bay = "mech/" + std::string(stem);
                 return art.priority.contains(bay) && bayPictureServes(true, art.priority.at(bay), kStock);
             };
+            // The catalog: a mech's chassis file is its appearance's CSV; a ground vehicle's is buildings.csv's name (here <stem>_cat), the
+            // object fit's AppearanceName being what the mission knows it by.
+            struct Chassis { std::string appearance; const std::string& getAppearanceName() const { return appearance; } };
+            struct Variant {
+                std::string file; Chassis chassis; Subject subject;
+                const std::string& getFileName() const { return file; }
+                const Chassis* getChassis() const { return &chassis; }
+            };
             const auto catalog = [&](const Unit& unit, bool ground) {
-                return Subject{std::string("data/objects/") + unit.stem + ".csv", unit.authored, 30.f, true, ground ? std::string(kVehicleStrip) : std::string{}, false, !ground};
+                const std::string file = std::string("data/objects/") + unit.stem + (ground ? "_cat" : "") + ".csv";
+                return Subject{file, unit.authored, 30.f, true, ground ? std::string(kVehicleStrip) : std::string{}, false, !ground};
             };
-            const auto findByStem = [&](std::string_view stem) -> std::optional<Subject> {
-                for (const auto& unit : helicopters) if (stem == unit.stem) return catalog(unit, false);
-                for (const auto& unit : vehicles) if (stem == unit.stem) return catalog(unit, true);
-                return std::nullopt;
-            };
+            std::vector<std::unique_ptr<Variant>> variants;
+            for (const auto& unit : helicopters) variants.push_back(std::make_unique<Variant>(Variant{catalog(unit, false).file, {""}, catalog(unit, false)}));
+            for (const auto& unit : vehicles) variants.push_back(std::make_unique<Variant>(Variant{catalog(unit, true).file, {unit.stem}, catalog(unit, true)}));
+            // The mission asks by the appearance stem alone, through the finder LogisticsData registers.
+            const auto findByStem = [&](std::string_view stem) { return subjectByStem(variants, stem, [](const Variant& v) { return v.subject; }); };
             const auto storageAsk = [&](const Unit& unit, bool ground) { return askFor(catalog(unit, ground), unit.index, env); };
-            const auto missionAsk = [&](const Unit& unit, bool) { return askFor(*findByStem(unit.stem), unit.index, env); };
+            const auto missionAsk = [&](const Unit& unit, bool ground) {
+                const auto found = findByStem(unit.stem);
+                REQUIRE(found.has_value());
+                CHECK(found->file == catalog(unit, ground).file);   // the same chassis storage holds, whichever key names it
+                return askFor(*found, unit.index, env);
+            };
             for (const auto& unit : helicopters) {
                 CAPTURE(world.name); CAPTURE(width); CAPTURE(unit.stem);
                 const std::string stem = unit.stem;
@@ -687,6 +703,13 @@ TEST_CASE("unit icons: storage, purchase, salvage and the mission give one sheet
                 CHECK(storage.hud == mission.hud);
                 CHECK(storage.own == mission.own);
                 CHECK(storage.named == mission.named);
+                if (std::string(world.name) == "MC2X-TCE") {
+                    // The control that makes the table red for the old split: the mission guessing the unit's kind from its sheet (a helicopter
+                    // draws on the mech sheet: not a vehicle) picks another picture than the chassis' own cell.
+                    Subject guessed = catalog(unit, false);
+                    guessed.vehicle = guessed.mechObject = false;
+                    CHECK(art.registry.front(art.priority, askFor(guessed, unit.index, env)).icon != storage.icon);
+                }
                 const std::string want = stem == "scoutcopter" ? std::format("{}@{}x{}", stem, size.width, size.height) : stem;   // the install authors the scout at this size
                 if (cooked) CHECK(storage.icon == cooked);
                 else if (std::string(world.name) == "MC2X-TCE") CHECK(storage.icon == art.registry.find(legacyKey(modSheet, unit.index)));   // the cell its CSV names in the mod's own sheet
@@ -720,6 +743,8 @@ TEST_CASE("unit icons: apply and blit decide nothing of their own (one Registry:
     CHECK(count("registry.select(") == 0);        // only Registry::front selects
     CHECK(count("sheetCellPick(") == 0);
     CHECK(count("byChassis") == 0);
+    CHECK(count("registry.silhouette(") == 2);    // apply and blit end in the one silhouette
+    CHECK(count("mediumcopter") == 0);            // no class fallback of their own
     CHECK(count("lookupHud(") == 1);              // the back view only: storage draws none
     // storage numbers the sheet the mission draws, not the template's rectangle sheet
     CHECK(src.find("frontPick(subject, index)") != std::string::npos);
@@ -750,4 +775,32 @@ TEST_CASE("unit icons: what a campaign sells is forgotten when the mod layers (a
     }
     CHECK(rebuilds == 2);
     CHECK(inventory.find("reinterpret_cast<std::uintptr_t>") == std::string::npos);      // never a pointer as the key: a freed one is reused
+}
+
+TEST_CASE("unit icons: both screens end in one silhouette (Registry::silhouette): copter, foot, tank, weight class, back view") {
+    using namespace unit_icons;
+    Art art;
+    const std::string strip = unitSheet(kVehicleStrip, 1024, 1024);
+    const std::string stripCell0 = unitCellKey(kVehicleStrip, 0, 1024, 1024);
+    art.cell(strip, 0);
+    for (const char* name : {"mediumcopter", "jenner", "bushwacker", "catapult", "atlas", "infantry"}) {
+        art.icon(std::string("hud/front/") + name, kBaseRank);
+        art.icon(std::string("hud/back/") + name, kBaseRank);
+    }
+    const auto at = [&](const char* key) { return art.registry.find(key); };
+    const Subject copter{"data/objects/scoutcopter.csv", "Scout Copter", 30.f, true, "", false, true};
+    const Subject tank{"data/objects/lrmcarrier.csv", "LRM Carrier", 50.f, true, std::string(kVehicleStrip), false, false};
+    const Subject foot{"data/objects/trooper.csv", "Trooper", 1.f, true, std::string(kVehicleStrip), true, false};
+    const Subject light{"data/objects/x.csv", "X", 20.f}, heavy{"data/objects/y.csv", "Y", 90.f};
+    CHECK(art.registry.silhouette(copter, "scoutcopter", false, stripCell0) == at("hud/front/mediumcopter"));
+    CHECK(art.registry.silhouette(copter, "scoutcopter", true, stripCell0) == at("hud/back/mediumcopter"));
+    CHECK(art.registry.silhouette(tank, "lrmcarrier", false, stripCell0) == art.registry.find(stripCell0));
+    CHECK(art.registry.silhouette(foot, "trooper", false, stripCell0) == art.registry.find(stripCell0));   // no soldier cell mounted
+    const Icon* soldier = art.icon(legacyKey("data/art/mc2x_mechicons.tga", 28), 0);   // the MC2X sheet's soldier
+    CHECK(art.registry.silhouette(foot, "trooper", false, stripCell0) == soldier);
+    CHECK(art.registry.silhouette(tank, "lrmcarrier", false, stripCell0) == art.registry.find(stripCell0));   // a tank never takes the soldier
+    CHECK(art.registry.silhouette(tank, "lrmcarrier", true, stripCell0) == at("hud/back/bushwacker"));
+    CHECK(art.registry.silhouette(foot, "trooper", true, stripCell0) == at("hud/back/infantry"));
+    CHECK(art.registry.silhouette(light, "x", false, stripCell0) == at("hud/front/jenner"));
+    CHECK(art.registry.silhouette(heavy, "y", false, stripCell0) == at("hud/front/atlas"));
 }

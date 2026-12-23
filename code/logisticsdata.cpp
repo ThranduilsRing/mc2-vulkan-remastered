@@ -49,10 +49,7 @@ LogisticsData::LogisticsData()
 	{
 		if ( !instance )
 			return std::nullopt;
-		for ( const auto& variant : instance->variants )
-			if ( unit_icons::stemOf( variant->getFileName() ) == stem )
-				return unit_icons::subjectOf( *variant );
-		return std::nullopt;
+		return unit_icons::subjectByStem( instance->variants, stem, []( const LogisticsVariant& variant ) { return unit_icons::subjectOf( variant ); } );
 	} );
 	resourcePoints = 0;
 
