@@ -169,9 +169,8 @@ TEST_CASE("WaterReactive/shared shader vehicle wake trails velocity and mirrors"
 TEST_CASE("WaterReactive/frozen clock keeps stamps at age zero where the profile is invisible, and stats count the chain") {
     // The visual-capture sweep pauses scenarioTime: a stamp emitted at the pose never ages, and age 0 is faded to nothing.
     mc2::waterreactive::Buffer buffer;
-    const int key = 1;
     for (int frame = 0; frame < 120; ++frame)
-        buffer.submit(reinterpret_cast<uintptr_t>(&key), 10.0f, 256, 4096, 13, true, true, false);
+        buffer.submit(0x10, 10.0f, 256, 4096, 13, true, true, false);
     mc2::waterreactive::GpuFrame frozen;
     buffer.snapshot(10.0f, frozen);
     CHECK(buffer.size() == 1);
@@ -251,8 +250,7 @@ TEST_CASE("WaterReactive/1087 two mechs running side by side: their rings add up
     // Two mechs 40 wu apart run east at 70 wu/s, a foot down every 0.3 s for each, the feet 8 wu either side of the mech.
     Buffer b;
     b.setMode(1);
-    const int keyA = 1, keyB = 2;
-    const auto kA = reinterpret_cast<uintptr_t>(&keyA), kB = reinterpret_cast<uintptr_t>(&keyB);
+    const auto kA = uintptr_t{0x10}, kB = uintptr_t{0x20};
     float worst = 0.0f;
     int foot = 0;
     for (int frame = 0; frame <= 150; ++frame) {
@@ -285,25 +283,28 @@ TEST_CASE("WaterReactive/1087 two mechs running side by side: their rings add up
 }
 
 TEST_CASE("WaterReactive/1087 a mech standing in the water rings weaker than a walking step") {
-    Buffer b;
-    b.setMode(1);
-    const int key = 1;
+    // The key only seeds the noise that breaks the ring. Fixed keys, not addresses: with an address the one line sampled here
+    // lay in a gap of the noise in some runs (main 207c81491d). Some seeds may leave a gap on it, not all of them.
     float worst = 0.0f;
-    for (int frame = 0; frame <= 120; ++frame) {
-        const float now = 1.0f + frame / 30.0f;
-        b.submit(reinterpret_cast<uintptr_t>(&key), now, 0.0f, 0.0f, 20, true, true, true);
-        if (frame < 45 || frame % 5) continue;
-        GpuFrame gpu;
-        b.snapshot(now, gpu);
-        for (float py = 0.0f; py <= 60.0f; py += 0.5f) {
-            glm::vec3 sum(0.0f);
-            for (uint32_t i = 0; i < b.size(); ++i) {
-                const auto& st = gpu.stamps[i];
-                sum += wr_profile(glm::vec2(0.0f, py) - glm::vec2(st.positionRadiusAge[0], st.positionRadiusAge[1]),
-                                  glm::vec2(st.velocityType[0], st.velocityType[1]), st.positionRadiusAge[2], st.positionRadiusAge[3],
-                                  st.velocityType[2], 1.0f, st.velocityType[3]);
+    for (uintptr_t key = 0x10; key <= 0x100; key += 0x10) {
+        Buffer b;
+        b.setMode(1);
+        for (int frame = 0; frame <= 120; ++frame) {
+            const float now = 1.0f + frame / 30.0f;
+            b.submit(key, now, 0.0f, 0.0f, 20, true, true, true);
+            if (frame < 45 || frame % 5) continue;
+            GpuFrame gpu;
+            b.snapshot(now, gpu);
+            for (float py = 0.0f; py <= 60.0f; py += 0.5f) {
+                glm::vec3 sum(0.0f);
+                for (uint32_t i = 0; i < b.size(); ++i) {
+                    const auto& st = gpu.stamps[i];
+                    sum += wr_profile(glm::vec2(0.0f, py) - glm::vec2(st.positionRadiusAge[0], st.positionRadiusAge[1]),
+                                      glm::vec2(st.velocityType[0], st.velocityType[1]), st.positionRadiusAge[2], st.positionRadiusAge[3],
+                                      st.velocityType[2], 1.0f, st.velocityType[3]);
+                }
+                worst = std::max(worst, glm::length(glm::vec2(sum)));
             }
-            worst = std::max(worst, glm::length(glm::vec2(sum)));
         }
     }
     CHECK(worst > 0.003f);
@@ -478,9 +479,8 @@ TEST_CASE("WaterReactive/1087 a step is as strong as the mech's gait, not its sp
                                                 {40.0f, G::Run, 1.0f}, {120.0f, G::Run, 1.0f}, {31.0f, G::Land, 1.0f}}) {
         Buffer b;
         b.setMode(1);
-        const int key = 1;
         for (int frame = 0; frame <= 60; ++frame)
-            b.submit(reinterpret_cast<uintptr_t>(&key), 1.0f + frame / 30.0f, speed * frame / 30.0f, 0.0f, 20, true, true, true);
+            b.submit(0x10, 1.0f + frame / 30.0f, speed * frame / 30.0f, 0.0f, 20, true, true, true);
         const uint32_t before = b.size();
         b.submitFootPlant(3.0f, speed * 2.0f + 10.0f, 8.0f, 20, gait);
         GpuFrame gpu;
