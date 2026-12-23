@@ -59,6 +59,26 @@ def wait_beating(proc, secs, beat=None, clock=time.monotonic, poll=2.0):
         except subprocess.TimeoutExpired:
             continue
 
+STOP_CODE = 0x5EE9   # Windows: the exit code this sweep's own stop leaves (Popen.kill leaves 1, which the game can return itself)
+
+
+def stop_game(proc) -> bool:
+    """End a game past its time limit and wait for it. True only when this sweep ended it: a game that ended by itself, also in the
+    moment between the poll and the stop, keeps its own exit code."""
+    if proc.poll() is not None:
+        return False
+    if os.name == "nt":
+        import _winapi
+        try:
+            _winapi.TerminateProcess(int(proc._handle), STOP_CODE)
+        except PermissionError:   # it was gone already
+            pass
+    else:
+        proc.kill()
+    proc.wait(timeout=60)
+    return proc.returncode == (STOP_CODE if os.name == "nt" else -9)
+
+
 def resolve(deploy, name):
     if name == "stock":
         return {"active_mod": "", "mc2_mod_deps_string": "", "fit": "campaign", "expected_missions": None}
@@ -281,10 +301,7 @@ def main():
             wait_beating(p, secs)
             stopped = False
         except subprocess.TimeoutExpired:
-            stopped = p.poll() is None   # False: the game ended by itself at the last moment, its exit code counts
-            if stopped:
-                p.kill()
-            p.wait(timeout=60)           # the exit code and the last log lines
+            stopped = stop_game(p)       # False: the game ended by itself at the last moment, its exit code counts
 
     wall = time.time() - t0
     out = Path(outp).read_text(errors="replace")

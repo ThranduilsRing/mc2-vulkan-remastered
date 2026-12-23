@@ -227,6 +227,27 @@ def test_detail_diff_allows_a_run_that_ended_earlier_and_says_so(tmp_path, capsy
     assert _detail_diff(capsys, a, only_a_part) == (2, f"sim_determinism: detail-diff FAIL: {only_a_part} holds no whole frame\n")
 
 
+def test_detail_diff_fails_without_a_whole_frame_in_common(tmp_path, capsys):
+    """954 r2: the records of a cut last frame were still compared, so two logs with no whole frame in common passed."""
+    cut = "[SIMID v1] simframe=2 t=0.067 n=2 graded=0 visual=0 strict=0\n" + \
+          "[SIMID v1 mover] simframe=2 id=7 vd=0 pos=7.0000,2.0000,3.0000 rot=0.5000 hp=1.00000 gesture=1 anim=1 status=0 pstep=0/3\n"
+    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1}, (1,), tail=cut)
+    b = _detail_log(tmp_path / "b.log", {7: 1, 8: 1}, (2, 3))
+    for pair in ((a, b), (b, a)):
+        assert _detail_diff(capsys, *pair) == (2, "sim_determinism: detail-diff FAIL: no whole frame in common\n")
+
+
+def test_detail_diff_fails_when_an_inner_frame_lacks_a_mover_it_declares(tmp_path, capsys):
+    """954 r2: only the last frame's count was checked; both logs leaving out the same mover inside the run passed."""
+    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1}, range(1, 6))
+    lines = [ln for ln in Path(a).read_text(encoding="utf-8").splitlines(True) if "simframe=3 id=8 " not in ln]
+    Path(a).write_text("".join(lines), encoding="utf-8")
+    b = tmp_path / "b.log"
+    b.write_text("".join(lines), encoding="utf-8")
+    rc, out = _detail_diff(capsys, a, str(b))
+    assert rc == 2 and "1 frame(s) of" in out and "first at simframe 3" in out and len(out.splitlines()) == 1
+
+
 def test_detail_diff_compares_both_missions_of_a_log_that_starts_its_frames_again(tmp_path, capsys):
     first, second = _detail_log(tmp_path / "1.log", {7: 1, 8: 1}), _detail_log(tmp_path / "2.log", {7: 5, 8: 5})
     a, b = tmp_path / "a.log", tmp_path / "b.log"
