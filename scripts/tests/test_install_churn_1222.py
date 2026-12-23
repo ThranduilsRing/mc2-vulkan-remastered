@@ -95,27 +95,51 @@ def new_folder(tmp_path, monkeypatch):
     return seed, seed.parent, ran
 
 
-@pytest.mark.parametrize("named", ["_lean-seed", "server-install"])
-def test_a_deploy_to_a_new_folder_links_the_seed(new_folder, named):
-    """Also a second player's install that names the first one with --bootstrap-from (12-22: 9.5 GB each)."""
+def test_a_deploy_to_a_new_folder_links_the_seed(new_folder):
     seed, installs, ran = new_folder
-    (installs / named).mkdir(exist_ok=True)
-    assert dp.link_install(str(installs / named), str(installs / "client")) is True
-    assert [c[2:] for c in ran] == [["--from", str(seed), "--to", str(installs / "client")]]
+    assert dp.link_install(str(seed), str(installs / "lane")) is True
+    assert [c[2:] for c in ran] == [["--from", str(seed), "--to", str(installs / "lane")]]
 
 
-@pytest.mark.parametrize("why", ["half made", "elsewhere", "asked"])
-def test_when_the_deploy_still_copies(new_folder, tmp_path, monkeypatch, why):
+@pytest.mark.parametrize("why", ["half made", "asked"])
+def test_when_the_seed_is_copied(new_folder, monkeypatch, why):
     seed, installs, ran = new_folder
-    base = seed
     if why == "half made":
         (seed / ".parity-snapshot.json").unlink()
-    elif why == "elsewhere":
-        base = tmp_path / "v0.4"                       # not one of our installs: what the caller named is what they get
-        base.mkdir()
     else:
         monkeypatch.setenv("MC2_BOOTSTRAP_COPY", "1")
-    assert dp.link_install(str(base), str(installs / "lane")) is False and ran == []
+    assert dp.link_install(str(seed), str(installs / "lane")) is False and ran == []
+
+
+def test_an_install_that_somebody_names_arrives_with_its_own_options_and_mods(new_folder, monkeypatch):
+    """Tip review 1098: the new install got the lean seed instead. Run through main(), judged by the files."""
+    seed, installs, ran = new_folder
+    named = installs / "server"
+    files = {"assets/a.txt": "a", "prefs.cfg": "its own", "mods/custom/data/x.fit": "x", "data/m.fit": "m", "art.fst": "f"}
+    for root, rows in ((seed, {**files, "prefs.cfg": "of the seed"}), (named, files)):
+        for rel, text in rows.items():
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_text(text)
+    (named / dp.MANIFEST_NAME).write_text("manifest_version,v1,,,,\nrelpath,sha256,bytes,src_commit,timestamp,mtime_ns,dest_mtime_ns\n"
+                                          + "".join(f"{r},{sha(t.encode())},{len(t)},c,t,0,0\n" for r, t in files.items()))
+
+    class Made(Exception):
+        pass
+
+    def stop(*a, **k):
+        raise Made
+    real = dp.bootstrap_install
+    monkeypatch.setattr(dp, "bootstrap_install", lambda *a: (real(*a), stop()))
+    monkeypatch.setattr(dp, "require_lane_base", lambda base: None)
+    monkeypatch.setattr(sys, "argv", ["deploy_payload.py", str(installs / "client"), "--allow-new-target", "--bootstrap-from", str(named)])
+    with pytest.raises(Made):
+        dp.main()
+    copied = installs / "copied"
+    real(str(named), str(copied), "mc2", "mc2.pdb")
+    listing = lambda root: {p.relative_to(root).as_posix(): sha(p.read_bytes()) for p in root.rglob("*") if p.is_file()}
+    got = listing(installs / "client")
+    assert got == listing(copied) and ran == []
+    assert got["prefs.cfg"] == sha(b"its own") and got["mods/custom/data/x.fit"] == sha(b"x")
 
 
 def test_a_failed_link_install_never_falls_back_to_the_copy(new_folder, monkeypatch):

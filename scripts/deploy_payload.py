@@ -3556,20 +3556,13 @@ def bootstrap_lean_files(src, keep=None):
 
 
 def link_install(seed, target):
-    """Make a new lane install from the lean seed as links (make-isolated-deploy.py). False: there is no finished lean seed on the target's drive,
-    or `seed` is not one of our installs, so the caller copies. Until 12-22 a deploy that named a new folder copied all 9.5 GB. A failure here
-    stops the deploy: a fall-back to the copy would hide it."""
+    """Make a new lane install from the lean seed as links (make-isolated-deploy.py). False: `seed` is not the finished lean seed on the target's
+    drive, so the caller copies: an install somebody names has its own options and mods. Until 12-22 a deploy to a new folder copied all 9.5 GB.
+    A failure here stops the deploy: a fall-back to the copy would hide it."""
     from smoke_lib.paths import seed_complete
-    near = lean_seed_for(target)
-    if os.environ.get("MC2_BOOTSTRAP_COPY") == "1" or not (seed_complete(near) and _same_drive(near, target)):
+    if os.environ.get("MC2_BOOTSTRAP_COPY") == "1" or not (
+            _same_path(lean_seed_for(target), seed) and seed_complete(seed) and _same_drive(seed, target)):
         return False
-    if not _same_path(near, seed):
-        # Another lane's install, or the merge's seed on the other drive (a second player's install is made this way): the deploy that follows
-        # writes the whole payload, so the seed beside the target is the same start.
-        if not under_install_roots(seed):
-            return False
-        log(f"bootstrap: --bootstrap-from {seed} -> the lean seed {near} (MC2_BOOTSTRAP_COPY=1 copies what you named)")
-        seed = near
     log(f"bootstrap: linking {seed} -> {target}")
     r = subprocess.run([sys.executable, str(Path(__file__).with_name("make-isolated-deploy.py")), "--from", str(seed), "--to", str(target)],
                        **console_child.child_kwargs())
