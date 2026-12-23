@@ -138,7 +138,8 @@ TEST_CASE("cook cache: each kind keeps its own newest entries") {
     const mc2cache::CacheKind other{"other-", ".bin", 2, 0};
     const std::vector<uint8_t> payload(64, 7);
     for (uint64_t k = 1; k <= 3; ++k) REQUIRE(mc2cache::writeEntry(dir, other, k, payload));
-    for (uint64_t k = 1; k <= 6; ++k) REQUIRE(storeCachedShadowMask(dir, makeAsset(8, 2, 100 + k)));
+    const uint64_t total = kShadowMaskKind.maxFiles + 2;
+    for (uint64_t k = 1; k <= total; ++k) REQUIRE(storeCachedShadowMask(dir, makeAsset(8, 2, 100 + k)));
     size_t shadows = 0, others = 0;
     for (const auto& e : std::filesystem::directory_iterator(dir)) {
         const std::string name = e.path().filename().string();
@@ -147,7 +148,7 @@ TEST_CASE("cook cache: each kind keeps its own newest entries") {
     }
     CHECK(shadows == kShadowMaskKind.maxFiles);
     CHECK(others == 2);
-    CHECK(loadCachedShadowMask(dir, 106));   // the entry just written always survives its own sweep
+    CHECK(loadCachedShadowMask(dir, 100 + total));   // the entry just written always survives its own sweep
 }
 
 TEST_CASE("cook cache: newest write stays within budget after a clock rollback") {
@@ -235,4 +236,52 @@ TEST_CASE("shadow mask: empty bake is fully lit at every mip") {
         std::copy_n(asset.blocks.begin() + offset, 8, block.begin());
         for (const auto value : mc2shadow::decodeBc4Block(block)) CHECK(value == 255);
     }
+}
+
+TEST_CASE("cook cache: a byte budget drops the oldest use and never the file just written") {
+    namespace fs = std::filesystem;
+    const std::string dir = tempDir("budget");
+    const mc2cache::CacheKind kind{"big-", ".bin", 64, 0, 250};
+    const std::vector<uint8_t> bytes(100, 7);
+    const auto base = fs::file_time_type::clock::now() - std::chrono::hours(10);
+    for (uint64_t key = 1; key <= 2; ++key) {
+        REQUIRE(mc2cache::writeEntry(dir, kind, key, bytes));
+        fs::last_write_time(mc2cache::entryPath(dir, kind, key), base + std::chrono::minutes(key));
+    }
+    REQUIRE(mc2cache::writeEntry(dir, kind, 3, bytes));   // 300 bytes over 250: the oldest goes
+    CHECK_FALSE(mc2cache::readEntry(dir, kind, 1));
+    CHECK(mc2cache::readEntry(dir, kind, 2));
+    CHECK(mc2cache::readEntry(dir, kind, 3));
+    const std::vector<uint8_t> huge(400, 9);   // alone over the budget: still kept, the rest goes
+    REQUIRE(mc2cache::writeEntry(dir, kind, 4, huge));
+    CHECK(mc2cache::readEntry(dir, kind, 4));
+    CHECK_FALSE(mc2cache::readEntry(dir, kind, 2));
+    CHECK_FALSE(mc2cache::readEntry(dir, kind, 3));
+}
+
+TEST_CASE("cook cache: a hit saves its file from the byte sweep") {
+    namespace fs = std::filesystem;
+    const std::string dir = tempDir("budget-hit");
+    const mc2cache::CacheKind kind{"big-", ".bin", 64, 0, 250};
+    const std::vector<uint8_t> bytes(100, 7);
+    const auto base = fs::file_time_type::clock::now() - std::chrono::hours(10);
+    for (uint64_t key = 1; key <= 2; ++key) {
+        REQUIRE(mc2cache::writeEntry(dir, kind, key, bytes));
+        fs::last_write_time(mc2cache::entryPath(dir, kind, key), base + std::chrono::minutes(key));
+    }
+    REQUIRE(mc2cache::readEntry(dir, kind, 1));   // key 1 is now the newest use
+    REQUIRE(mc2cache::writeEntry(dir, kind, 3, bytes));
+    CHECK(mc2cache::readEntry(dir, kind, 1));
+    CHECK_FALSE(mc2cache::readEntry(dir, kind, 2));
+}
+
+TEST_CASE("shadow mask cache: twelve missions with two masks each stay warm on the second round") {
+    const std::string dir = tempDir("twelve");
+    for (int round = 0; round < 2; ++round)
+        for (uint64_t mission = 1; mission <= 12; ++mission)
+            for (uint64_t trees = 0; trees < 2; ++trees) {
+                const uint64_t key = mission * 10 + trees;
+                if (round == 0) REQUIRE(storeCachedShadowMask(dir, makeAsset(8, 2, key)));
+                else CHECK(loadCachedShadowMask(dir, key));
+            }
 }
