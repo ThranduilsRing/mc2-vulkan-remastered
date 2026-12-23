@@ -4404,6 +4404,9 @@ def main():
         with deploy_phase("bootstrap seed", 600):
             if not (lane_base and fresh and link_install(bootstrap, target)):
                 bootstrap_install(bootstrap, target, exe_name, pdb_name)
+        if lane_base and is_place_install(Path(target).name):   # it had no manifest: it is made now
+            import standing_install
+            standing_install.claim(target, branch_of(src_root))
 
     if not os.path.isdir(target):
         fail(f"target dir does not exist: {target} (refusing to create deploy "
