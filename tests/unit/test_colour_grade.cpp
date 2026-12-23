@@ -1,6 +1,10 @@
 #include "doctest.h"
 #include <cstring>
+#include <fstream>
+#include <sstream>
+#include <string>
 #include "colour_grade.h"
+#include "../../tools/toy_scene/ToySceneHost.h"
 
 namespace cg = colour_grade;
 
@@ -122,4 +126,46 @@ TEST_CASE("colour grade/a biome mission is exempt from the tint scale, and the e
     CHECK(cg::effectiveTintScale(true) == 1.0f);
     CHECK(cg::effectiveTintScale(false) == 0.0f);
     cg::reset();
+}
+
+// 910 tip review 12-22 #1: the toy's lighting presets are mission loads with an explicit night state; the night preset (pitch 40, night)
+// must not get the day look, for every option value.
+TEST_CASE("colour grade/every shipped toy lighting preset latches by its own night state") {
+    for (const toy_scene::LightPreset& p : toy_scene::kPresets) {
+        for (int value = 0; value <= 3; ++value) {
+            const cg::Settings& got = cg::capturePreset(value, p.pitch, p.night, p.nightFactor);
+            if (p.night) {
+                CHECK_MESSAGE(sameBits(got, cg::kNeutral), p.name << " value " << value);
+                CHECK(cg::effectiveTintScale(false) == 1.0f);
+            } else {
+                const float w = terrain_daylight::level(p.pitch, false, p.nightFactor);
+                CHECK_MESSAGE(sameBits(got, cg::settings(value, w, false)), p.name << " value " << value);
+            }
+        }
+    }
+    cg::reset();
+}
+
+// 910 tip review 12-22 #2: an editor sky change re-arms the latch, so the sky encode follows the new set in both directions.
+TEST_CASE("colour grade/an editor sky change re-latches the sky encode, day to night and night to day, under one day sun") {
+    cg::reset(); cg::capture(1, 1.0f, false);          // sky 4 (day set) at a day sun
+    CHECK(cg::latched().skyEncode == 1.0f);
+    cg::reset(); cg::capture(1, 1.0f, true);           // the editor changes to sky 5 (night set): reset, next publish
+    CHECK(cg::latched().skyEncode == 0.0f);
+    CHECK(cg::latched().tintScale == cg::settings(1, 1.0f, true).tintScale);
+    cg::reset(); cg::capture(1, 1.0f, false);          // and back
+    CHECK(cg::latched().skyEncode == 1.0f);
+    cg::reset();
+}
+
+TEST_CASE("colour grade/source pin: the editor re-arms the latch where it changes the sky") {
+    std::ifstream in(std::string(MC2_COLOUR_SOURCE_ROOT) + "/editor/EditorCamera.h");
+    REQUIRE(in.good());
+    std::stringstream ss; ss << in.rdbuf();
+    const std::string src = ss.str();
+    const size_t at = src.find("GameAdapters::Sky::setSkyNumber(");
+    REQUIRE(at != std::string::npos);
+    const size_t close = src.find('}', at);
+    const std::string body = src.substr(at, close - at);
+    CHECK(body.find("colour_grade::reset()") != std::string::npos);
 }

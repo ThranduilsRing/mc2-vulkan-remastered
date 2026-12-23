@@ -14,6 +14,7 @@ EditorCamera.h			: Interface for the EditorCamera component.
 
 #ifndef CAMERA_H
 #include "Camera.h"
+#include "../GameOS/gameos/utils/colour_grade.h"
 #endif
 
 #ifndef EDITOROBJECTMGR_H
@@ -451,6 +452,7 @@ public:
 			theSky->setSkyNumber(EditorData::instance->TheSkyNumber());
 			GameAdapters::Sky::setSkyNumber(static_cast<int>(EditorData::instance->TheSkyNumber()));
 			oldSkyNumber = EditorData::instance->TheSkyNumber();
+			colour_grade::reset();   // the sky encode follows the new sky (night or day set) at the next lighting publish
 		}
 		
 		long result = Camera::update();
