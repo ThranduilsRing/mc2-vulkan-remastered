@@ -399,7 +399,13 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
         const auto hud = hudIconSource(Environment.drawableWidth, Environment.screenWidth, vehicle);
         return std::format("hud/{}/front/{}", std::filesystem::path(hud.sheet).stem().string(), stem);
     };
-    query.hud = {"hud/front/" + query.stem, tiered(query.stem, false), tiered(query.stem, true)};
+    // The front art at this widget's size, picked as the mission's blit picks it (hudFrontKey): a helicopter's authored size wins here too.
+    const auto frontRank = [&](const std::string& key) {
+        const auto found = namedPriority.find(canonical(key));
+        return found != namedPriority.end() && registry.find(key) && namedHudServesVehicle(ground, found->second) ? found->second : 1000001;
+    };
+    query.hud = {hudFrontKey("front", query.stem, static_cast<int>(source.width()), static_cast<int>(source.height()), frontRank),
+                 tiered(query.stem, false), tiered(query.stem, true)};
     std::erase_if(query.hud, [&](std::string_view key) { return !vehicleArt(key); });
     query.vehicle = ground;
     // The template's sheet numbers mechs: a vehicle takes its own cell unless a mod brings art of its own, by the salvage row's lookup.
@@ -493,7 +499,6 @@ void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, 
     // Stock ships one source per mech side (hud/front, hud/back); the draw size is picked below.
     // A mod that still ships tiered hud/<sheet>/... files keeps working; the better VFS rank wins.
     const std::string side = back ? "back" : "front";
-    const std::string single = std::format("hud/{}/{}", side, stem);
     const std::string tiered = std::format("hud/{}/{}/{}", canonical(std::filesystem::path(sheet).stem().string()), side, stem);
     // A vehicle draws its strip cell unless a mod owns a named picture for it (namedHudServesVehicle).
     const bool vehicle = isVehicleStrip(sheet);
@@ -507,14 +512,13 @@ void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, 
                                     cellBayServes(stem, sheet, true), LookupModPriority(sheet.c_str())).icon;
     } else {
         // Authored art for exactly this draw size (hud/<side>/<stem>@WxH) beats resampling the single source.
-        const std::string exact = hudSizedKey(side, stem, width, height);
-        const auto pick = pickHudSingle(single, rankOf(single), exact, rankOf(exact));
-        const int singleRank = pick.rank, tieredRank = rankOf(tiered);
+        const std::string frontKey = hudFrontKey(side, stem, width, height, rankOf);
+        const int singleRank = rankOf(frontKey), tieredRank = rankOf(tiered);
         if (tieredRank < singleRank && !warned.contains("tiered-hud:" + tiered)) {
             warned.insert("tiered-hud:" + tiered);
             mc2::fmt::print_out("[ICON_REGISTRY] tiered mod HUD icon {} overrides the single-source icon\n", tiered);
         }
-        found = registry.lookupHud(pick.key, tiered, singleRank, tieredRank, key, LookupModPriority(sheet.c_str()));
+        found = registry.lookupHud(frontKey, tiered, singleRank, tieredRank, key, LookupModPriority(sheet.c_str()));
         // The sheet's cell, a stock cell under a pack's sheet, an MC2X bay picture, the mc2x_mechicons cell (sheetCellPick, as storage draws).
         if (!found && !back) {
             const std::string pickKey = sheetCellPick(canonical(sheet), index, stem, cellStockServes(stem, sheet), cellBayServes(stem, sheet, vehicle),

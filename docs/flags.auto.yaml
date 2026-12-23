@@ -2443,7 +2443,7 @@ flags:
     default: false
     rule: Presence
     owner: code
-    doc: "Soak + MC2_INPUT_SCRIPT: the soak leaves the salvage and pilot screens to the script (ticks rows). Default OFF = the soak dismisses both."
+    doc: "Soak + MC2_INPUT_SCRIPT: the script takes the salvage and pilot screens; the soak neither dismisses them nor salvages itself. OFF = the soak does."
     verified: true
   - name: MC2_SOAK_STOP_AT_BAY
     kind: Bool

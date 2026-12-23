@@ -602,3 +602,26 @@ TEST_CASE("unit icons: a helicopter takes a mech's lookup, a ground vehicle the 
     query.vehicle = groundVehicleRules(copter);
     CHECK(art.registry.select(art.priority, query).icon == shipped);   // what the mission's blit(hudSheet(false)) draws
 }
+
+TEST_CASE("a helicopter's front art is one pick for the mission's blit and for storage (hudFrontKey), sized, unsized and mod candidates competing") {
+    using unit_icons::hudFrontKey;
+    const auto rankOf = [](const std::map<std::string, int>& ranks) {
+        return [&ranks](const std::string& key) { const auto it = ranks.find(key); return it == ranks.end() ? 1000001 : it->second; };
+    };
+    // The install ships hud/front/scoutcopter and hud/front/scoutcopter@32x38 at the base rank: the authored size wins at 32x38 only.
+    const std::map<std::string, int> base{{"hud/front/scoutcopter", 1000000}, {"hud/front/scoutcopter@32x38", 1000000}};
+    CHECK(hudFrontKey("front", "scoutcopter", 32, 38, rankOf(base)) == "hud/front/scoutcopter@32x38");
+    CHECK(hudFrontKey("front", "scoutcopter", 34, 40, rankOf(base)) == "hud/front/scoutcopter");
+    // A mod's single source (better rank) is not shadowed by the install's authored size; a mod's own authored size beats both.
+    const std::map<std::string, int> modSingle{{"hud/front/scoutcopter", 10}, {"hud/front/scoutcopter@32x38", 1000000}};
+    CHECK(hudFrontKey("front", "scoutcopter", 32, 38, rankOf(modSingle)) == "hud/front/scoutcopter");
+    const std::map<std::string, int> modSized{{"hud/front/scoutcopter", 10}, {"hud/front/scoutcopter@32x38", 10}};
+    CHECK(hudFrontKey("front", "scoutcopter", 32, 38, rankOf(modSized)) == "hud/front/scoutcopter@32x38");
+    // Both production routes go through it: the mission's blit and storage's apply.
+    std::ifstream in(std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "code" / "icon_registry.cpp", std::ios::binary);
+    REQUIRE(in.good());
+    const std::string src((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    size_t uses = 0;
+    for (size_t at = src.find("hudFrontKey("); at != std::string::npos; at = src.find("hudFrontKey(", at + 1)) ++uses;
+    CHECK(uses == 2);
+}

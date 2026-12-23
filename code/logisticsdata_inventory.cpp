@@ -5,6 +5,7 @@
 #include "purchase_catalog.h"
 #include "inifile.h"
 #include <algorithm>
+#include <cstdint>
 #include <format>
 
 
@@ -77,7 +78,9 @@ bool LogisticsData::campaignSells( const LogisticsVariant* pVar ) const
 	long fileCount = 1024;
 	missionInfo->getAllPurchaseFiles( files, fileCount );
 	fileCount = std::min( fileCount, 1024L );
-	std::string key;
+	// The file names alone do not tell two campaigns apart (TangoMaster and MC2X-TCE list the same purchase paths and sell different chassis),
+	// and a mod-layer switch rebuilds missionInfo: the cache is keyed on the campaign and on this missionInfo too.
+	std::string key = missionInfo->getCampaignName() + "|" + std::to_string( reinterpret_cast<std::uintptr_t>( missionInfo.get() ) ) + "|";
 	for ( long i = 0; i < fileCount; ++i )
 		key += std::string( files[i] ) + ";";
 	if ( key != campaignSoldKey )

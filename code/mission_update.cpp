@@ -24,6 +24,7 @@
 #include "autosave.h"
 #include "sim_render_hooks.h"
 #include "../mclib/unit_animation_tick.h"
+#include "Gates/own/MC2_SOAK_SCRIPTED_RESULTS.h"
 
 void applyAgreedMovieSkip (void);   // ablmc2_camera.cpp
 
@@ -899,7 +900,8 @@ void Mission::updateSoakKillEnemy() {
 		if (!s_soakSalvageDone && scenarioResult)
 		{
 			int salvCount = 0;
-			if (LogisticsData::instance)
+			// A scripted player ticks the salvage rows itself: the soak adds nothing to the inventory then.
+			if (LogisticsData::instance && !mc2::gate::get<"MC2_SOAK_SCRIPTED_RESULTS">())
 			{
 				for (int mi = 0; mi < ObjectManager->numMechs; ++mi)
 				{

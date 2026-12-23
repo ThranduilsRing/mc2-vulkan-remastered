@@ -79,6 +79,14 @@ inline HudPick pickHudSingle(std::string single, int singleRank, std::string exa
 inline std::string hudSizedKey(std::string_view side, std::string_view stem, int w, int h) {
     return std::format("hud/{}/{}@{}x{}", side, stem, w, h);
 }
+// The front art a mech (or a mech-object vehicle, a helicopter) draws at one size: the single source or its authored size, whichever ranks better.
+// The mission's blit and storage/purchase/deployment's apply both pick through this; rankOf gives a key's VFS rank (1000001: not served).
+template <class RankOf>
+inline std::string hudFrontKey(std::string_view side, std::string_view stem, int w, int h, RankOf&& rankOf) {
+    std::string single = std::format("hud/{}/{}", side, stem), exact = hudSizedKey(side, stem, w, h);
+    const int singleRank = rankOf(single), exactRank = rankOf(exact);
+    return pickHudSingle(std::move(single), singleRank, std::move(exact), exactRank).key;
+}
 
 // A named icon is one cell, but sheets reach the named path too (a two-row HUD strip, a row of views).
 // A sheet has a transparent gutter straight through it between cells that recurs at one pitch tiling the
