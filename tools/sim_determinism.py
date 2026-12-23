@@ -294,10 +294,12 @@ class MoverLog(NamedTuple):
     frames: list   # the frames the log holds in full, in order; a run stopped on the clock ends inside a frame
     broken: int    # mover lines that cannot be read
     gaps: list     # frames before the last one whose distinct movers differ from the n= of their [SIMID v1] line
+    faults: list   # (simframe, what): the game writes each sim tick once, so a frame that comes twice or is missing, a mover twice in
+                   # one frame or a mover line outside its frame means a record would be overwritten or not compared
 
 
 def load_movers(path: str) -> MoverLog:
-    movers, broken, due, got, segment = {}, 0, {}, {}, 0
+    movers, broken, due, got, faults, segment = {}, 0, {}, {}, [], 0
     frame = (0, -1)
     with open(path, encoding="utf-8", errors="replace") as fh:
         for ln in fh:
@@ -308,11 +310,22 @@ def load_movers(path: str) -> MoverLog:
                     broken += is_mover
                     continue
                 at = int(m[1])
-                segment += at < frame[1]
-                frame = (segment, at)
-                due.setdefault(frame, 0 if is_mover else int(m[2]))
-                if is_mover:
-                    movers[(*frame, int(m[2]))] = m.groups()[2:]
+                if not is_mover:   # one [SIMID v1] line per sim tick (code/mission_update.cpp updateTraceHooks); a lower simframe is the next mission
+                    if due and at == frame[1]:
+                        faults.append((at, "the frame comes twice"))
+                    elif due and at > frame[1] + 1:
+                        faults.append((at, f"{at - frame[1] - 1} frame(s) before it are missing"))
+                    segment += at < frame[1]
+                    frame = (segment, at)
+                    due.setdefault(frame, int(m[2]))
+                    continue
+                key = (*frame, int(m[2]))
+                if not due or at != frame[1]:
+                    faults.append((at, f"mover {m[2]} outside its frame"))
+                elif key in movers:
+                    faults.append((at, f"mover {m[2]} comes twice"))
+                else:
+                    movers[key] = m.groups()[2:]
                     got.setdefault(frame, set()).add(int(m[2]))
     whole = [frame for frame in due if len(got.get(frame, ())) == due[frame]]
     if due and whole[-1:] != list(due)[-1:]:   # a run stopped on the clock: the records of its last frame are not compared
@@ -320,7 +333,7 @@ def load_movers(path: str) -> MoverLog:
         movers = {key: v for key, v in movers.items() if key[:2] != last}
         due.pop(last)
     gaps = [frame for frame in due if len(got.get(frame, ())) != due[frame]]
-    return MoverLog(path, movers, whole, broken, gaps)
+    return MoverLog(path, movers, whole, broken, gaps, faults)
 
 
 def detail_problem(a: MoverLog, b: MoverLog) -> str:
@@ -328,6 +341,8 @@ def detail_problem(a: MoverLog, b: MoverLog) -> str:
     for log in (a, b):
         if log.broken:
             return f"{log.broken} mover line(s) of {log.path} cannot be read"
+        if log.faults:
+            return f"{len(log.faults)} fault(s) in the frames of {log.path}, first at simframe {log.faults[0][0]}: {log.faults[0][1]}"
         if not log.movers and (log.frames or log.gaps):
             return f"no mover lines in {log.path} (MC2_SIM_IDENTITY_TRACE_DETAIL=1 writes them)"
         if log.gaps:
