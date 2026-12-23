@@ -1,3 +1,5 @@
+#include "vfs.h"
+#include "Platform/NativeFile.hpp"
 #include "mc2_czstring.h"
 #include "mech_texname_derive.h"
 #include "../code/tick_commit.h"
@@ -328,12 +330,27 @@ static bool txmLoadCooked(mc2::czstring source, mc2::czstring sidecar, bool pref
     ZoneScopedN("TextureSource.Cooked.Total");
     File cooked;
     File original;
-    bool haveCooked, exists;
+    bool haveCooked, exists = false, sourceOnDisk = false;
     { ZoneScopedN("TextureSource.Cooked.Open");
       haveCooked = cooked.open(sidecar) == NO_ERR;
-      exists = haveCooked && original.open(source) == NO_ERR; }
+      if (haveCooked) {
+          // Only an archive or FST winner is probed; a loose or mod source is opened for real below (its date matters).
+          const auto winner = mc2::vfs::lookup(source);
+          mc2::vfs::OpenedFile probe;
+          if (winner && (winner->pak || winner->provider == mc2::vfs::Provider::Fst)) {
+              probe = mc2::vfs::openRead(source, nullptr, true);
+              if (probe.fd != -1) mc2::platform::CloseLooseFile(probe.fd);
+          }
+          if (probe.layer == "pak" || probe.fst) {
+              exists = true;
+              sourceOnDisk = probe.packedLoose;
+          } else {
+              exists = original.open(source) == NO_ERR;
+              sourceOnDisk = exists && original.isLoadedFromDisk();
+          }
+      } }
     if (!haveCooked) return false;
-    const int sourceRank = LookupModPriority(source) + (exists && !original.isLoadedFromDisk() ? 1 : 0);
+    const int sourceRank = LookupModPriority(source) + (exists && !sourceOnDisk ? 1 : 0);
     const int cookedRank = LookupModPriority(sidecar) + (!cooked.isLoadedFromDisk() ? 1 : 0);
     if (!RenderCore::preferCookedSource(exists, sourceRank, cookedRank, prefer)) return false;
     // One mod provides both, both loose: a source edited in place after the sidecar was cooked makes the sidecar stale.
