@@ -843,10 +843,11 @@ def walk(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
 
     import sweep_campaign as sweep
+    from smoke_lib import child_registry
 
     class Game:
         def __init__(self, code, race):
-            self.code, self.returncode, self.killed, self.race, self._handle = code, None, False, race, 0
+            self.code, self.returncode, self.killed, self.race, self.pid = code, None, False, race, 4242
 
         def poll(self):
             if self.race:
@@ -860,22 +861,22 @@ def walk(tmp_path, monkeypatch, capsys):
                 raise subprocess.TimeoutExpired("mc2.exe", timeout)
             return self.code
 
-        def kill(self):   # like Popen.kill: a game that is gone already keeps its own exit code
+        def kill(self):   # like Popen.kill on Windows: a game that is gone already keeps its own exit code, which kill records
             if self.code is None:
                 self.code, self.killed = (1 if os.name == "nt" else -9), True
+            else:
+                self.returncode = self.code
+
+        terminate = kill
 
     def run_walk(out, err="", code=None, secs=0, race=False):
         games, row = [], {}
-
-        def terminate(handle, code):   # _winapi.TerminateProcess: refused for a process that has ended
-            if games[handle].code is not None:
-                raise PermissionError(5, "Access is denied")
-            games[handle].code, games[handle].killed = code, True
 
         def spawn(argv, stdout, stderr, **kw):
             stdout.write(out)
             stderr.write(err)
             games.append(Game(code, race))
+            sweep.nofocus._mark_harness_stops(games[0], argv[0])   # as nofocus.spawn does for an engine child
             return games[0]
 
         def run(cmd, **kw):
@@ -887,18 +888,18 @@ def walk(tmp_path, monkeypatch, capsys):
             return SimpleNamespace(returncode=0, stdout=text, stderr="")
 
         monkeypatch.setattr(sweep.nofocus, "spawn", spawn)
-        if os.name == "nt":
-            monkeypatch.setattr("_winapi.TerminateProcess", terminate)
+        monkeypatch.setattr(child_registry, "process_create_time", lambda pid: 1)
         monkeypatch.setattr(sweep.host_lease, "heartbeat", lambda: 0)
         monkeypatch.setattr(ms.subprocess, "run", run)
         return ms.front_end_walk(tmp_path, "fixture", secs), row["result"], games[0]
     return run_walk
 
 
-def test_a_walk_stopped_at_its_time_limit_after_a_won_mission_passes(walk):
+def test_a_walk_stopped_at_its_time_limit_after_a_won_mission_passes(walk, tmp_path):
     row, result, game = walk(WON, OLD_RECORD)      # the record of an earlier killed run is not this run's crash
     assert game.killed and (row["exit"], row["note"], row["missions_completed"]) == (0, "", 1)
     assert (result["status"], result["harness_stopped"], result["log_crash"]) == ("timeout", True, None)
+    assert len(list(tmp_path.rglob("session_4242.stopped"))) == 1   # the next launch knows the harness ended this session
 
 
 def test_a_walk_whose_game_ended_by_itself_without_an_error_passes(walk):
@@ -922,11 +923,12 @@ def test_a_walk_whose_game_ended_by_itself_with_an_error_code_fails(walk, secs):
     assert not game.killed and result["harness_stopped"] is False and result["exit_code"] == 3221225477
 
 
-def test_a_walk_whose_game_crashed_just_before_the_stop_fails(walk):
+def test_a_walk_whose_game_crashed_just_before_the_stop_fails(walk, tmp_path):
     """954 r2: the game exited with 3221225477 between the poll and the kill; kill() kept that code and the walk passed as stopped."""
     row, result, game = walk(WON, code=3221225477, race=True)
     assert row["exit"] == 1 and "exit code 3221225477" in row["note"]
     assert not game.killed and result["harness_stopped"] is False and result["status"] == "exit"
+    assert not list(tmp_path.rglob("*.stopped"))
 
 
 def test_a_walk_crash_note_names_the_reason_and_the_frame():
