@@ -140,8 +140,8 @@ def _swap_in(make, target: Path) -> None:
     pending.unlink(missing_ok=True)
     try:
         make(pending)
-        if target.exists() and not os.access(target, os.W_OK):
-            os.chmod(target, 0o666)   # a private copy; a link to the seed is replaced below without this
+        if target.exists() and not os.access(target, os.W_OK) and target.stat().st_nlink == 1:   # a shared file's read-only bit is everybody's
+            os.chmod(target, 0o666)
         os.replace(pending, target)
     finally:
         pending.unlink(missing_ok=True)

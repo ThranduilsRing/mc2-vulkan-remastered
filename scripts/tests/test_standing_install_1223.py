@@ -1,5 +1,6 @@
 """12-23 (owner 08:43: "It should only be deploying the exe to a lane folder"): a lane place keeps its install, and the next lane there starts from exactly
 the seed's state. Every test compares the whole folder, not only the file it changed."""
+import contextlib
 import json
 import os
 import subprocess
@@ -183,10 +184,37 @@ def test_only_the_two_names_of_a_place_are_new_lane_installs(judged):
     slot, pool = "A:/Games/mc2-slot06", "D:/mc2-tmp/wt-pool-22"
     for name, tree_ in (("pc-lane-06", slot), ("pc-lane-06-b", slot), ("wt-pool-22", pool), ("wt-pool-22-b", pool), ("pc-lane-03", "A:/Games/mc2-maintools")):
         assert refusal(name, tree_) is None, name
-    for name in ("surf-foam-moves-1222", "pc-lane-06-c", "pc-lane-07", "wt-pool-22", "pc-lane-06-abbefore"):
+    for name in ("surf-foam-moves-1222", "pc-lane-06-c", "pc-lane-07", "wt-pool-22", "mc2-slot06"):
         assert "keep-exe" in refusal(name, slot) and "/pc-lane-06," in refusal(name, slot), name
-    for name in ("_lean-seed", "merge-standing-sim", "owner-test-x", "mod_smoke-stage"):     # seeds, the merge's and the owner's
+    for name in ("_lean-seed", "merge-standing-sim", "owner-test-x", "mod_smoke-stage", "x-abbefore"):     # seeds, the merge's, the owner's, pc_run's
         assert refusal(name, slot) is None, name
+    assert refusal("mc2-maintools", "A:/Games/mc2-maintools") is None and refusal("my-item", "A:/Games/mc2-maintools")   # another tree: one, its folder's name
+
+
+def test_an_ab_row_puts_the_before_build_into_the_second_install_of_the_place(tmp_path, monkeypatch):
+    """An own install from before 12-23 too: its -abbefore was a new name. In the -b install itself both arms would be one build."""
+    import io
+    from types import SimpleNamespace
+    seen = []
+    monkeypatch.setattr(pc_run, "git", lambda *a: "a" * 40)
+    monkeypatch.setattr(pc_run, "_ab_before", lambda ctx, log, wt, ainst, sha: seen.append(ainst.name) or 1)
+    monkeypatch.setattr(pc_run, "_ab_cleanup", lambda *a: None)
+    monkeypatch.setattr(pc_run, "ab_turn", lambda *a: contextlib.nullcontext())
+    step = SimpleNamespace(row="ab:main", cmds=[])
+    for install in ("pc-lane-06", "my-old-item", "pc-lane-06-b"):
+        rc = pc_run._prep_ab(step, SimpleNamespace(repo="A:/Games/mc2-slot06", install=tmp_path / install, lock_wait=1), io.BytesIO())
+        assert rc == (pc_run.RC_INFRA if install.endswith("-b") else 1)
+    assert seen == ["pc-lane-06-b", "pc-lane-06-b"]
+
+
+def test_the_clean_up_spares_both_installs_of_a_held_place(monkeypatch):
+    import lane_slot
+    monkeypatch.setattr(lane_slot, "running_lane_branches", lambda *a: set())
+    held = [{"name": "x", "worktree": w} for w in ("D:/mc2-tmp/wt-pool-22", "A:/Games/mc2-slot06")]
+    paths_ = lane_slot._protection(held)[2]
+    for name in ("wt-pool-22", "wt-pool-22-b", "pc-lane-06", "pc-lane-06-b"):
+        assert lane_slot.norm(f"{lane_slot.LANE_INSTALL_ROOT}/{name}") in paths_, name
+    assert lane_slot.norm(f"{lane_slot.LANE_INSTALL_ROOT}/wt-pool-23") not in paths_
 
 
 def test_another_folder_is_not_judged(tmp_path):
@@ -239,6 +267,6 @@ def test_rows_run_in_the_install_of_the_place(tmp_path, monkeypatch):
     monkeypatch.setattr(pc_run, "LANE_INSTALL_ROOTS", (str(tmp_path),))
     assert pc_run.lane_install("my-item", "A:/Games/mc2-slot03") == tmp_path / "pc-lane-03"
     assert pc_run.lane_install("my-item", "D:/mc2-tmp/wt-pool-22") == tmp_path / "wt-pool-22"
-    assert pc_run.lane_install("my-item", "A:/Games/mc2-maintools") == tmp_path / "my-item"
+    assert pc_run.lane_install("my-item", "A:/Games/mc2-maintools") == tmp_path / "mc2-maintools"
     tree(tmp_path / "my-item", {".deployed_manifest.csv": b"m"})                              # a lane that began before 12-23 keeps what it has
     assert pc_run.lane_install("my-item", "A:/Games/mc2-slot03") == tmp_path / "my-item"

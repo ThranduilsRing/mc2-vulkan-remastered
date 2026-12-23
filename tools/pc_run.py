@@ -70,7 +70,7 @@ import seed_restamp  # noqa: E402
 import deploy_coherence_gate  # noqa: E402
 import pc_profile  # noqa: E402
 from smoke_lib import bounded_wait, host_lease, install_seal  # noqa: E402
-from smoke_lib.paths import LANE_INSTALL_ROOT, LANE_INSTALL_ROOTS, SCRATCH_ROOT, is_place_install, place_of_tree  # noqa: E402
+from smoke_lib.paths import LANE_INSTALL_ROOT, LANE_INSTALL_ROOTS, SCRATCH_ROOT, is_place_install, place_of_tree, tree_install_name  # noqa: E402
 
 OPS = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok PC-only runner; MC2_OPS_DIR overrides
 INSTALL_ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "D:/mc2-installs")  # drive-path: ok PC-only runner; MC2_INSTALL_ROOT overrides
@@ -80,9 +80,12 @@ SEED = INSTALL_ROOT / "_lean-seed"   # for an install on another drive make-isol
 
 def lane_install(leaf: str, tree=None) -> Path:
     """The install of a lane: the standing one of its place (`tree`: a slot or a pool tree), but where a branch's own install from before 12-23 stands
-    it keeps that one. In any other tree a folder named after the branch under lane_install_root()."""
+    it keeps that one. Any other tree has one named after its folder, for every branch (new_install_refusal allows no other new name)."""
     place = place_of_tree(tree) if tree else ""
     new = lane_install_root() / leaf
+    if tree and not place and tree_install_name(tree) and not any((p / leaf / ".deployed_manifest.csv").is_file() for p in (lane_install_root(), *map(Path, LANE_INSTALL_ROOTS))):
+        leaf = tree_install_name(tree)
+        new = lane_install_root() / leaf
     if place:
         standing = lane_install_root() / place
         return next((p for p in (new, *(Path(r) / leaf for r in LANE_INSTALL_ROOTS)) if leaf != place and (p / ".deployed_manifest.csv").is_file()), standing)
@@ -998,7 +1001,8 @@ def name_stray_stock(repo: Path, install: Path, say, seed: Path | None = None) -
         say(f"[pc_run] NOTE install data is not what the determinism and saveload baselines were recorded on: {why}. Those rows will fail on it, unless this "
             f"branch changes that data and its baselines. Files unlike {seed}: {', '.join(odd[:20]) + more or 'none by size'}. If they are no work of this branch, "
             + (f"put the install back to the seed: py -3 scripts/make-isolated-deploy.py --from {seed} --to {install} --for {branch_name(repo) or 'detached'}, then the same rows"
-               if is_place_install(install.name) else f"use a fresh install: the same rows with --install {install}-fresh"))
+               if is_place_install(install.name) else f"use the standing install of this place: the same rows with --install {lane_install_root() / place_of_tree(repo)}" if place_of_tree(repo) else
+               f"delete {install} and run the same rows again: they make it new"))
     except (OSError, ValueError, KeyError, StopIteration) as ex:
         say(f"[pc_run] install data not checked: {ex}")
 
@@ -1074,8 +1078,11 @@ def _prep_ab(step: Step, ctx: Ctx, log) -> int:
     before_sha = git(ctx.repo, "rev-parse", "--verify", ref + "^{commit}")
     wt = Path(AB_TREE)
     ainst = ctx.install.parent / f"{ctx.install.name}-abbefore"
-    if is_place_install(ctx.install.name):   # the place's second install stays; the next baseline writes only what differs
-        ainst = ctx.install.parent / f"{ctx.install.name.removesuffix('-b')}-b"
+    if ctx.install.name.lower().endswith("-b") and is_place_install(ctx.install.name):
+        log.write(f"[pc_run] ab: {ctx.install} is where the before build goes; run the row in the place's first install\n".encode())
+        return RC_INFRA
+    if place := ctx.install.name if is_place_install(ctx.install.name) else place_of_tree(ctx.repo):
+        ainst = ctx.install.parent / f"{place}-b"   # the place's second install stays; the next baseline writes only what differs
     log.write(f"[pc_run] ab before={before_sha[:8]} tree={wt} install={ainst}\n".encode())
     wait_s = 600 if ctx.lock_wait is None else ctx.lock_wait
     with ab_turn(ainst, wait_s):   # from the deploy to the cleanup: two runs of one lane have the same before install
