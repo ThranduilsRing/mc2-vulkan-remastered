@@ -81,6 +81,12 @@ def test_a_full_check_does_not_believe_a_stamp(homes, tmp_path, monkeypatch):
     assert (lane / rel).read_bytes() == b"fixture" and not (lane / rel).samefile(seed / rel)
 
 
+def test_cook_stamps_are_links(homes):
+    _, seed, make = homes
+    lane = make("lane")
+    assert (lane / STAMP).samefile(seed / STAMP)
+
+
 @pytest.fixture
 def new_folder(tmp_path, monkeypatch):
     """(roots, ran): a finished lean seed beside the new install; `ran` are the programs started."""
@@ -147,3 +153,72 @@ def test_a_failed_link_install_never_falls_back_to_the_copy(new_folder, monkeypa
     monkeypatch.setattr(dp.subprocess, "run", lambda cmd, **k: type("R", (), {"returncode": 5}))
     with pytest.raises(SystemExit):
         dp.link_install(str(seed), str(installs / "lane"))
+
+
+# ------------------------------------------------------------------------------------------------ the compat packs
+PACK = ("data/tgl/a.agl", "data/tgl/b.agl", "data/tgl/b.ase", "data/m.fit")
+
+
+def pack(out):
+    for mod in ("compat-core", "mc2x-compat", "mco-compat"):
+        (out / mod / "data").mkdir(parents=True)
+        (out / mod / "data/tgl").mkdir()
+        for rel in PACK:
+            (out / mod / rel).write_bytes(mod.encode())
+
+
+def builder():
+    built = []
+    return built, lambda out: built.append(out) or pack(out)
+
+
+def ship(store, lane, monkeypatch):
+    lane.mkdir(exist_ok=True)
+    return deploy(dp.compat_core_items(store, lane), lane, monkeypatch)
+
+
+def test_the_compat_packs_are_built_once_and_linked(tmp_path, monkeypatch):
+    (built, build), root = builder(), tmp_path / dp.COMPAT_STORE
+    store = dp.compat_store(root, "k1", build)
+    assert dp.compat_store(root, "k1", build) == store and len(built) == 1
+    one, two, rel = tmp_path / "one", tmp_path / "two", "mods/compat-core/data/tgl/a.agl"
+    rows = ship(store, one, monkeypatch)
+    ship(store, two, monkeypatch)
+    assert rows[rel][0] == sha(b"compat-core")
+    assert (one / rel).samefile(store / "compat-core/data/tgl/a.agl") and (two / rel).samefile(one / rel)
+    assert [p.name for p in root.iterdir()] == ["k1"]
+    for private in PACK[1:]:          # the game or the editor may write these in place
+        assert (one / "mods/compat-core" / private).stat().st_nlink == 1, private
+
+
+def test_a_write_through_a_compat_link_never_reaches_the_next_install(tmp_path, monkeypatch):
+    (built, build), root = builder(), tmp_path / dp.COMPAT_STORE
+    lane, rel = tmp_path / "one", "mods/compat-core/data/tgl/a.agl"
+    ship(dp.compat_store(root, "k1", build), lane, monkeypatch)
+    (lane / rel).write_bytes(b"changed in place")
+    store = dp.compat_store(root, "k1", build)
+    assert len(built) == 2 and (store / "compat-core/data/tgl/a.agl").read_bytes() == b"compat-core"
+    assert [p.name for p in root.iterdir()] == ["k1"]
+
+
+def test_a_failed_build_leaves_no_store(tmp_path):
+    def broken(out):
+        pack(out)
+        raise RuntimeError("no")
+    with pytest.raises(RuntimeError):
+        dp.compat_store(tmp_path / "s", "k", broken)
+    assert not list((tmp_path / "s").iterdir())
+
+
+def test_the_owners_installs_get_no_store(tmp_path, monkeypatch):
+    monkeypatch.setattr(dp, "install_roots", lambda: (str(tmp_path),))
+    assert dp.compat_store_root(tmp_path / "some-lane") == tmp_path.resolve() / dp.COMPAT_STORE
+    assert dp.compat_store_root(tmp_path / "merge-standing") is None
+    assert dp.compat_store_root(tmp_path.parent / "mc2-win64-v0.4") is None
+
+
+def test_only_store_files_are_linked(tmp_path):
+    src, dst = tmp_path / "a", tmp_path / "b"
+    src.write_text("x")
+    dst.write_text("")
+    assert not dp.link_from_store(str(src), str(dst)) and dst.stat().st_nlink == 1

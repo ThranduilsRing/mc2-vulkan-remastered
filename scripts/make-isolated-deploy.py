@@ -190,6 +190,13 @@ def private_copy_rel(rel: str) -> bool:
     return rel == '.pack-inputs.json' or rel.casefold().startswith(('saved_bookmarks/', 'paks/'))
 
 
+def shared_art_rel(rel: str) -> bool:
+    """Files without a manifest row that a lane install may still share: the 3,787 cook stamps, replaced by a new file (kit_payload.py), never written in
+    place. Everything else the game or a cooker writes stays a private copy."""
+    low = rel.casefold()
+    return low.startswith('data/tgl/') and low.endswith('.cookstamp')
+
+
 def root_binary_rel(rel: str) -> bool:
     """Root-level DLL/exe: always a private byte copy (another lane's running game locks a shared inode)."""
     return '/' not in rel and rel.casefold().endswith(('.dll', '.exe'))
@@ -1044,6 +1051,7 @@ def main(argv=None) -> int:
                   and not r.casefold().endswith(('.cfg', '.ini', '.bat', '.cookstamp'))
                   and not r.casefold().startswith(('cache/', 'data/textures/'))
                   and r != '.deployed_manifest.csv']
+        static += [(r, n) for r, n in to_copy if r.casefold() not in seed and shared_art_rel(r)]
         to_link.extend(static)
         static_names = {r for r, _ in static}
         to_copy = [(r, n) for r, n in to_copy if r not in static_names]
