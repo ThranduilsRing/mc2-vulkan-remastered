@@ -210,7 +210,7 @@ def test_only_bytes_the_pak_holds_are_left_to_it(packed, tmp_path, code_only):
 def test_a_code_only_deploy_asks_what_the_pak_holds_too():
     """12-23: it did not, and wrote 154 files, 249 MB, that the full deploy before it had left to the pak."""
     source = Path(dp.__file__).read_text(encoding="utf-8")
-    assert "if pinned and prune:   # a full check" in source and "prune and not reuse" not in source
+    assert "if pinned and prune and not (reuse and v04):" in source and "prune and not reuse" not in source
 
 
 def test_a_loose_file_that_would_hide_the_pak_is_replaced_and_removed(packed, tmp_path):
