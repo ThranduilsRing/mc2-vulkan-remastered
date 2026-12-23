@@ -116,7 +116,8 @@ inline Field build(std::span<const float> heights, int side, float waterLevel, i
                         if (label[j] != label[i] || dist[j] == kFar) continue;
                         d = std::min(d, dist[j] + (dx != 0 && dy != 0 ? 181 : kCellWu));
                     }
-                if (d < dist[i]) { dist[i] = d; changed = true; }
+                changed = changed || d != dist[i];   // d never grows: it starts at dist[i]
+                dist[i] = d;
             }
     }
     auto fade = [](int d) {
@@ -142,8 +143,9 @@ inline Field build(std::span<const float> heights, int side, float waterLevel, i
                     const size_t j = static_cast<size_t>(ax) + static_cast<size_t>(ay) * side;
                     if (label[j] < 0) continue;
                     const int d = dx * dx + dy * dy;
-                    if (d < bestD) { bestD = d; v = water[j]; }
-                    else if (d == bestD) v = std::min(v, water[j]);
+                    if (d > bestD) continue;
+                    v = d == bestD ? std::min(v, water[j]) : water[j];
+                    bestD = d;
                 }
             if (bestD <= kLandCells * kLandCells) out.value[i] = v;
         }

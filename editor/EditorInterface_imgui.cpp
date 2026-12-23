@@ -570,6 +570,7 @@ void EditorInterface::renderToolbarImGui()
 			if (ImGui::SliderFloat("Water Ht", &m_waterHeight, -50.0f, 800.0f, "%.0f"))
 			{
 				Terrain::waterElevation     = m_waterHeight;
+				gos_SetWaterElevation(m_waterHeight);   // 1091: rebuilds the open-sea field at the new level
 				Terrain::mapData->waterDepth = m_waterHeight;
 				land->recalcWater();
 			}

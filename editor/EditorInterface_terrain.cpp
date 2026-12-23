@@ -378,6 +378,7 @@ int EditorInterface::Waves()
 
 		Terrain::waterAmplitude = dlg.amplitude;
 		Terrain::waterElevation = dlg.elevation;
+		gos_SetWaterElevation(Terrain::waterElevation);   // 1091: rebuilds the open-sea field at the new level
 		Terrain::waterFreq = dlg.frequency;
 		Terrain::mapData->shallowDepth = dlg.shallowElevation;
 		Terrain::mapData->alphaDepth = dlg.alphaElevation;
