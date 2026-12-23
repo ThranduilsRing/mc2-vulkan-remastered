@@ -219,10 +219,13 @@ def test_detail_diff_fails_when_a_mover_leaves_one_log_early(tmp_path, capsys):
 def test_detail_diff_allows_a_run_that_ended_earlier_and_says_so(tmp_path, capsys):
     """A run ends on wall-clock time, in the middle of a frame or of a line: the frames that both logs hold in full are compared."""
     a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1}, range(1, 11))
-    cut = "[SIMID v1] simframe=5 t=0.167 n=2 graded=0 visual=0 strict=0\n[SIMID v1 mover] simframe=5 id=7 vd=0 pos=7.0"
-    b = _detail_log(tmp_path / "b.log", {7: 1, 8: 1}, range(1, 5), tail=cut)
+    cut = "[SIMID v1] simframe=6 t=0.200 n=2 graded=0 visual=0 strict=0\n[SIMID v1 mover] simframe=6 id=7 vd=0 pos=7.0"
+    b = _detail_log(tmp_path / "b.log", {7: 1, 8: 1}, range(1, 6), tail=cut)
     rc, out = _detail_diff(capsys, a, b)
-    assert rc == 0 and "8 mover lines, 2 movers, simframe 1 to simframe 4" in out and "end at simframe 10 and simframe 4" in out
+    assert rc == 0 and "10 mover lines, 2 movers, simframe 1 to simframe 5" in out and "end at simframe 10 and simframe 5" in out
+    early = _detail_log(tmp_path / "e.log", {7: 1, 8: 1}, range(1, 5))   # 954 r4: a run that ended far earlier (killed, crashed) passed
+    assert _detail_diff(capsys, a, early) == (2, "sim_determinism: detail-diff FAIL: the logs share 4 of 10 whole frames: one run ended or "
+                                                  "started far from the other\n")
     only_a_part = _detail_log(tmp_path / "c.log", {}, (), tail=cut.replace("pos=7.0", "pos=7.0,2.0,3.0 rot=0.5 hp=1.0 gesture=1 anim=1 s=0 pstep=0/3\n"))
     assert _detail_diff(capsys, a, only_a_part) == (2, f"sim_determinism: detail-diff FAIL: {only_a_part} holds no whole frame\n")
 

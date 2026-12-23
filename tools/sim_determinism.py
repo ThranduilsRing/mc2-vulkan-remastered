@@ -359,6 +359,9 @@ def detail_problem(a: MoverLog, b: MoverLog) -> str:
     missions_a, missions_b = {frame[0] for frame in a.frames}, {frame[0] for frame in b.frames}
     if missions_a != missions_b:
         return f"{len(missions_a ^ missions_b)} mission(s) in one log only ({len(missions_a)} and {len(missions_b)})"
+    shared, most = len(set(a.frames) & set(b.frames)), max(len(a.frames), len(b.frames))
+    if 2 * shared < most:   # runs stopped on the clock end near each other; one that ended far earlier was killed or crashed
+        return f"the logs share {shared} of {most} whole frames: one run ended or started far from the other"
     first, last = max(a.frames[0], b.frames[0]), min(a.frames[-1], b.frames[-1])   # one run may start later or end earlier
     alone = {key for key in a.movers.keys() ^ b.movers.keys() if first <= key[:2] <= last}
     one_sided = {key[2] for key in a.movers} ^ {key[2] for key in b.movers}
