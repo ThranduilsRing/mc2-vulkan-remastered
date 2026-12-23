@@ -280,7 +280,7 @@
     "phase",
     "next"
    ],
-   "count": 1
+   "count": 2
   },
   {
    "tag": "ABORT_RELOAD",
@@ -659,7 +659,8 @@
     "resource",
     "path",
     "channel",
-    "caller"
+    "caller",
+    "open_ms"
    ],
    "count": 1
   },
@@ -4795,6 +4796,27 @@
     "path",
     "draws",
     "pipeline"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "FULLSCREEN_MODE",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "request"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "FULLSCREEN_MODE",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "request",
+    "mode",
+    "applied",
+    "drawable"
    ],
    "count": 1
   },
@@ -10426,12 +10448,28 @@
   },
   {
    "tag": "PROP_GLASS",
+   "ver": 2,
+   "stream": "stderr",
+   "keys": [
+    "group",
+    "bucket",
+    "layer",
+    "texels",
+    "tex"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PROP_GLASS_BUCKET",
    "ver": 1,
    "stream": "stderr",
    "keys": [
     "group",
-    "layer",
-    "texels"
+    "bucket",
+    "albedo_layers",
+    "mask_layers",
+    "mask_bytes",
+    "cached"
    ],
    "count": 1
   },
@@ -16994,6 +17032,17 @@
    "ver": 1,
    "stream": "stderr",
    "keys": [
+    "rocks",
+    "leaves",
+    "waterZ"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "WATER_REACTIVE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
     "stamps",
     "litTiles",
     "submits",
@@ -17006,6 +17055,17 @@
     "age0",
     "tileUnderStamp0",
     "firstVxy"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "WATER_REACTIVE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "x",
+    "y",
+    "r"
    ],
    "count": 1
   },
@@ -17091,6 +17151,15 @@
     "path",
     "read",
     "want"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "WATER_SHORE_VARIETY",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "F.foam.w"
    ],
    "count": 1
   },
@@ -17240,6 +17309,7 @@
  "consumed_tags": [
   "ABL_FALLBACK",
   "ABL_FATAL",
+  "ABORT_RELOAD",
   "AEG",
   "ALLOC_RELOAD",
   "ALLOC_TICK",
