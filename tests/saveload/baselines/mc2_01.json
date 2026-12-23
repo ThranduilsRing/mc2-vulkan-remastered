@@ -10,7 +10,7 @@
   "MC2_BOOT_QUICKLOAD_AT": "1100"
  },
  "exe": {
-  "sha": "70b3ff561fbb",
+  "sha": "a267a71e703e",
   "dirty": 0
  },
  "comparison": {
@@ -51,7 +51,7 @@
  "judged": "first-save-only",
  "resave_present": true,
  "packets": 20000,
- "overall": "0cda75f7a2c7f0d2",
+ "overall": "f9a3ec013f740418",
  "resave_identical": false,
  "resave_matches_policy": false,
  "runs": [
@@ -137,7 +137,7 @@
    1907,
    256,
    4843520,
-   "9de0b9f90c91c1f8"
+   "58203d41883cab6c"
   ],
   [
    "TeamStaticData",
@@ -461,7 +461,7 @@
    1907,
    256,
    4843520,
-   "9de0b9f90c91c1f8"
+   "58203d41883cab6c"
   ],
   [
    "TeamStaticData",
@@ -702,7 +702,7 @@
    "62a0c70aa4bcc4cb"
   ]
  ],
- "resave_overall": "ac170fc872dc7eb2",
+ "resave_overall": "27f2aa6168bb70f2",
  "about": "digest of the quicksave a round-trip fixture writes; tools/saveload_roundtrip.py --baseline / --check",
  "sim_speed": 1,
  "data_fingerprint": {
