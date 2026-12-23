@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # test_run_smoke, also under --import-mode=importlib (the merge)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run_frame_sequence as rfs  # noqa: E402
 import run_visual_capture as rvc  # noqa: E402
