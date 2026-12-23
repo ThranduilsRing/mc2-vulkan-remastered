@@ -1,4 +1,5 @@
 #include "angular_cull.h"
+#include "drawn_box.h"
 #include "doctest.h"
 #include <random>
 
@@ -74,6 +75,50 @@ TEST_CASE("angular_cull: the barrack of mc2_02 stays at the camera where the own
     glm::vec3 oc = foot - eye;
     f.trans_to_frame(oc);
     CHECK(std::fabs(oc.x / oc.y) > h + extent / glm::length(oc));
+}
+
+TEST_CASE("angular_cull: a building modelled away from its foot is kept by its drawn box, not by the box round its root node") {
+    // Root node 40 off the foot, a mast on it, a dish on the mast. The shape box (vertex + offset from the parent) knows neither the
+    // root's offset nor the mast below the dish.
+    std::vector<mc2::DrawnNode> nodes(3);
+    nodes[0] = {-1, {40, 0, 0}, {-5, 0, -5}, {5, 10, 5}};
+    nodes[1] = {0, {0, 10, 0}, {-1, 0, -1}, {1, 20, 1}};
+    nodes[2] = {1, {0, 20, 0}, {-3, 0, -3}, {3, 6, 3}};
+    mc2::DrawnBox drawn, shape;
+    mc2::growDrawnBox(drawn, nodes, [](int) { return static_cast<const mc2::sim::PoseNodeInput*>(nullptr); });
+    CHECK((drawn.mn == glm::vec3(35, 0, -5)));
+    CHECK((drawn.mx == glm::vec3(45, 36, 5)));
+    for (const auto& n : nodes)
+        for (const auto& corner : {n.mn, n.mx}) shape.add(corner + (n.parent < 0 ? glm::vec3(0) : n.offset));
+    // The foot is left of the view, the drawn building in the middle of it.
+    Frame f;
+    const auto outside = [&](const mc2::DrawnBox& b) {
+        const auto bound = mc2::angularBoundOfBox(b.mn, b.mx, 1.0f);
+        return mc2::angularSphereOutside({-40, 30, 0}, bound.lift, bound.radius, glm::vec3{0}, f, 0.3f, 0.3f);
+    };
+    CHECK(outside(shape));
+    CHECK_FALSE(outside(drawn));
+}
+
+TEST_CASE("angular_cull: the drawn box holds an animated part in every pose and a joint at every angle") {
+    std::vector<mc2::DrawnNode> nodes(2);
+    nodes[0] = {-1, {0, 0, 0}, {-2, 0, -2}, {2, 4, 2}};
+    nodes[1] = {0, {0, 4, 0}, {-1, 0, 0}, {1, 1, 30}};   // a crane arm along z
+    mc2::DrawnBox box;
+    mc2::sim::PoseNodeInput pose;
+    pose.translation = {0, 4, 0};
+    for (int d = 0; d <= 90; d += 30) {
+        pose.animation = mc2::math::quatFromEuler(mc2::math::Euler(0.0f, d * 0.01745329f, 0.0f));
+        mc2::growDrawnBox(box, nodes, [&](int n) { return n == 1 ? &pose : nullptr; });
+    }
+    CHECK(std::max(std::fabs(box.mn.x), std::fabs(box.mx.x)) > 29.9f);   // the arm swung to x
+    CHECK(box.mx.z > 29.9f);
+    nodes[1].turns = true;
+    mc2::DrawnBox joint;
+    mc2::growDrawnBox(joint, nodes, [](int) { return static_cast<const mc2::sim::PoseNodeInput*>(nullptr); });
+    CHECK(joint.mn.x < -30.0f);
+    CHECK(joint.mx.y > 34.0f);
+    CHECK(joint.mn.z < -30.0f);
 }
 
 TEST_CASE("angular_cull: centre behind the camera, sphere touching the view") {

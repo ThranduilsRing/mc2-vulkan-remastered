@@ -18,6 +18,7 @@
 // Include Files
 
 #include "msl_internal.h"
+#include "drawn_box.h"
 #include "msl_text.h"
 
 
@@ -36,6 +37,45 @@ bool useSlerping = false;
 
 //-------------------------------------------------------------------------------
 // TG_TypeMultiShape
+void TG_TypeMultiShape::growDrawnBox (mc2::DrawnBox& box, const TG_AnimateShape* anim, const char* joint, const char* joint2) const
+{
+	std::vector<mc2::DrawnNode> nodes(static_cast<size_t>(numTG_TypeShapes));
+	std::vector<const TG_Animation*> tracks(nodes.size(), nullptr);
+	long frames = 1;
+	const auto named = [](const char* wanted, const char* id) { return wanted && S_stricmp(wanted, "NONE") != 0 && S_stricmp(wanted, id) == 0; };
+	for (size_t n = 0; n < nodes.size(); ++n) {
+		TG_TypeNode* type = listOfTypeShapes[n];
+		mc2::DrawnNode& node = nodes[n];
+		for (size_t p = 0; p < nodes.size() && node.parent < 0; ++p)
+			if (p != n && strcmp(type->getParentId(), listOfTypeShapes[p]->getNodeId()) == 0) node.parent = static_cast<int>(p);
+		node.offset = node.parent < 0 ? type->GetNodeCenter() : type->GetRelativeNodeCenter();
+		node.turns = named(joint, type->getNodeId()) || named(joint2, type->getNodeId());
+		for (long t = 0; anim && t < anim->count; ++t) {
+			const TG_Animation& track = anim->listOfAnimation[t];
+			if (!track.quat || !track.numFrames || S_stricmp(track.nodeId, type->getNodeId()) != 0) continue;
+			tracks[n] = &track;
+			frames = std::max(frames, static_cast<long>(track.numFrames));
+		}
+		if (type->GetNodeType() != SHAPE_NODE || S_strnicmp(type->getNodeId(), "SpotLight_", 10) == 0 || !type->GetNumTypeVertices()) continue;
+		const TG_TypeVertex* v = static_cast<const TG_TypeShape*>(type)->GetTypeVertices();
+		node.mn = node.mx = v[0].position;
+		for (int i = 1; i < type->GetNumTypeVertices(); ++i) {
+			node.mn = glm::min(node.mn, v[i].position);
+			node.mx = glm::max(node.mx, v[i].position);
+		}
+	}
+	mc2::sim::PoseNodeInput pose;
+	for (long f = 0; f < frames; ++f)
+		mc2::growDrawnBox(box, nodes, [&](int n) -> const mc2::sim::PoseNodeInput* {
+			const TG_Animation* t = tracks[n];
+			if (!t) return nullptr;
+			const long at = std::min(f, static_cast<long>(t->numFrames) - 1);
+			pose.animation = t->quat[at];
+			pose.translation = t->pos ? t->pos[at] : nodes[n].offset;
+			return &pose;
+		});
+}
+
 //-------------------------------------------------------------------------------
 // TG_MultiShape & TG_TypeMultiShape
 //This function copies the entire multi-shape to the new pointer.

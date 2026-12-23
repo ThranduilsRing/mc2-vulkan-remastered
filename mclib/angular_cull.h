@@ -26,6 +26,7 @@ struct AngularCullView {
 
 // A sphere that holds a whole model box whatever the yaw of the building: it sits on the foot axis, lifted to the middle of the box
 // height, and reaches the farthest corner. An unset box keeps the old sphere on the foot.
+// The box is the DRAWN one, from the foot (drawn_box.h). A shape's minBox/maxBox start at its root node: off by that node's offset.
 struct AngularBound { float lift = 0, radius = 0; };
 // anyTurn: the model also tips about its foot (a falling tree), so the sphere stays on the foot and holds the box at any turn.
 inline AngularBound angularBoundOfBox(const glm::vec3& minBox, const glm::vec3& maxBox, float extentRadius, bool anyTurn = false)

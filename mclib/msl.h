@@ -56,6 +56,7 @@ namespace mc2::sim { struct PoseJob; }
 class TG_MultiShape;
 class TG_AnimateShape;
 namespace mc2::content { struct Asset; }
+namespace mc2 { struct DrawnBox; }
 //-------------------------------------------------------------------------------
 // The meat and Potatoes part.
 // TG_TypeMultiShape
@@ -124,6 +125,10 @@ class TG_TypeMultiShape
 	protected:
 
 	public:
+		// Adds every part this shape can draw (light cones aside): at rest, or in every frame of `anim`. Parts below a node named by
+		// a joint turn to any angle. The view cull uses it; minBox/maxBox stay the gameplay box.
+		void growDrawnBox (mc2::DrawnBox& box, const TG_AnimateShape* anim = nullptr, const char* joint = nullptr, const char* joint2 = nullptr) const;
+
 		void init (void)
 		{
             contentSockets_.clear();
