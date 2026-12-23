@@ -202,6 +202,16 @@ def patch_text(wt, path, diff, check_only=False):
         os.unlink(fh.name)
 
 
+def stamp(full):
+    """(mtime_ns, size): a save during a build changes it even when the bytes end as they were (old text, then ours back)."""
+    st = os.stat(full)
+    return st.st_mtime_ns, st.st_size
+
+
+def edited_meanwhile(path):
+    return SystemExit("patch_factory: %s was edited by somebody during the build; left as it is" % path)
+
+
 def counts(text, path):
     return {k: len(v) for k, v in ratchet.scan_text(text, path).items()}
 
@@ -221,6 +231,8 @@ def evaluate(job, answer, wt, digest_fn):
         return res
     if git(["hash-object", "--no-filters", "--", path], wt, check=False).stdout.decode().strip() != job["blob"]:
         res["verdict"], res["step"] = "STALE", "a: uncommitted changes"   # they would go into the batch commit under a false claim
+        if git(["config", "--get", "core.autocrlf"], wt, check=False).stdout.decode().strip() == "true":
+            res["step"] = "a: core.autocrlf=true: the file's bytes are not its blob (the batch commits the bytes as they are)"
         return res
     ok, msg = patch_text(wt, path, diff, check_only=True)
     if not ok:
@@ -232,22 +244,24 @@ def evaluate(job, answer, wt, digest_fn):
         return res
     old = open(full, "rb").read()
     ours = [old]                     # what this run has put into the file; the builds take minutes, so somebody may edit it meanwhile
+    stamps = [stamp(full)]           # and the file's stamp when it did
     try:
         base_digest = digest_fn(wt, path)
+        if open(full, "rb").read() != old or stamp(full) != stamps[-1]:
+            raise edited_meanwhile(path)   # the build may have compiled other bytes, so the digest proves nothing
         if base_digest is None:
             res["step"] = "d: base object did not build"
             return res
-        if open(full, "rb").read() != old:
-            return res               # the check below stops the run
         ok, msg = patch_text(wt, path, diff)
         if not ok:
             res["step"] = "b: " + msg
             return res
         new = open(full, "rb").read()
         ours.append(new)
+        stamps.append(stamp(full))
         new_digest = digest_fn(wt, path)
-        if open(full, "rb").read() != new:   # even the old bytes: the build may have compiled them, so the digest proves nothing
-            raise SystemExit("patch_factory: %s was edited by somebody during the build; left as it is" % path)
+        if open(full, "rb").read() != new or stamp(full) != stamps[-1]:   # even the old bytes, or the old and then ours again
+            raise edited_meanwhile(path)
         if new_digest is None:
             res["step"] = "d: patched object did not build"
             return res
@@ -267,8 +281,8 @@ def evaluate(job, answer, wt, digest_fn):
         return res
     finally:
         now = open(full, "rb").read()
-        if now not in ours:
-            raise SystemExit("patch_factory: %s was edited by somebody during the build; left as it is" % path)
+        if now not in ours or stamp(full) != stamps[-1]:
+            raise edited_meanwhile(path)
         if now != old:
             open(full, "wb").write(old)
 
