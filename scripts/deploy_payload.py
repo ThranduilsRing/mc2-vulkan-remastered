@@ -4380,7 +4380,7 @@ def main():
 
     require_allowed_target(target, args.allow_new_target)
 
-    if args.allow_new_target and not args.from_payload and under_install_roots(target):   # another lane had this standing install: back to the seed first
+    if args.allow_new_target and not args.from_payload and under_install_roots(target) and is_place_install(Path(target).name):   # another lane had this standing install: back to the seed first
         import standing_install
         standing_install.hand_over(target, branch_of(src_root), say=log)
 
