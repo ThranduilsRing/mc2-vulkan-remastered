@@ -207,10 +207,13 @@ def test_only_bytes_the_pak_holds_are_left_to_it(packed, tmp_path, code_only):
     assert (packed / "data/b.tga").read_bytes() == b"texture B" and set(hashes) >= {"data/b.tga"} and "data/a.tga" not in hashes
 
 
-def test_a_code_only_deploy_asks_what_the_pak_holds_too():
+def test_a_code_only_deploy_asks_what_the_pak_holds_too(tmp_path, monkeypatch):
     """12-23: it did not, and wrote 154 files, 249 MB, that the full deploy before it had left to the pak."""
-    source = Path(dp.__file__).read_text(encoding="utf-8")
-    assert "if pinned and prune and not (reuse and v04):" in source and "prune and not reuse" not in source
+    import pak_pin
+    monkeypatch.setattr(pak_pin, "superseded", lambda target, digest: {"data/a.tga": "hash"})
+    ask = lambda code_only, v04: dp.held_by_the_paks(str(tmp_path), True, code_only, v04)  # noqa: E731
+    assert ask(True, False) == ask(False, False) == ask(False, True) == {"data/a.tga": "hash"} and ask(True, True) == {}
+    assert "packed = held_by_the_paks(target, every_byte, reuse, v04)" in Path(dp.__file__).read_text(encoding="utf-8")
 
 
 def test_a_loose_file_that_would_hide_the_pak_is_replaced_and_removed(packed, tmp_path):

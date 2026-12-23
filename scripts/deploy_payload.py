@@ -3154,6 +3154,15 @@ def restamp_rewritten(target_dir, hashes):
     return rewritten
 
 
+def held_by_the_paks(target, every_byte, code_only, v04):
+    """{relpath: hash} of the loose files that the pinned paks hold: a deploy does not write them. A full check reads the paks whole, and does not write
+    out what they hold either; a code-only deploy of a lane the same (12-23: 249 MB). A code-only one into the owner's install stays as it was."""
+    if code_only and v04:
+        return {}
+    with contextlib.nullcontext(sha256_file) if every_byte else installed_digest(target) as digest:
+        return pak_pin.superseded(target, digest)
+
+
 def write_manifest(target_dir, hashes, src_commit):
     ts = datetime.datetime.now().isoformat(timespec="seconds")
     path = os.path.join(target_dir, MANIFEST_NAME)
@@ -5684,11 +5693,7 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     every_byte = args.full_verify
     reread = publish_rereads(items) if v04 else frozenset()
     with deploy_phase("payload hash copy and verification", 600):
-        packed = {}
-        if pinned and prune and not (reuse and v04):   # a full check reads the paks whole, and does not write out what they hold either; a code-only
-            # deploy of a lane the same (12-23: 249 MB); one into the owner's install stays as it was
-            with contextlib.nullcontext(sha256_file) if every_byte else installed_digest(target) as digest:
-                packed = pak_pin.superseded(target, digest)
+        packed = held_by_the_paks(target, every_byte, reuse, v04) if pinned and prune else {}
         hashes = deploy(items, target, args.allow_stale_pdb, preserve=preserve,
                         cache=cache, full_verify=args.full_verify, code_only=reuse, verified=verified,
                         deploying_target="editor" if exe_name.casefold() == "mission editor.exe" else "game", packed=packed, reread=reread)
