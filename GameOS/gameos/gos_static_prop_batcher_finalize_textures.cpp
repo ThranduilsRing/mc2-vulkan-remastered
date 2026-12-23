@@ -351,7 +351,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
                                                                      static_cast<uint32_t>(u.w), static_cast<uint32_t>(u.h),
                                                                      texName && mc2::vegetation::isWindowSlotTexture(texName), glassMask[k].data());
             if (!n) glassMask[k].clear();
-            if (n && mc2_diag::tagRequested("PROP_GLASS")) mc2::fmt::print_err("[PROP_GLASS v1] group={} layer={:d} texels={:d}\n", group == 0u ? "off" : "on", mc2::fmt::as_i32(plan.layer[members[k]]), mc2::fmt::as_u64(n));
+            if (n && mc2_diag::tagRequested("PROP_GLASS")) mc2::fmt::print_err("[PROP_GLASS v2] group={} bucket={:d} layer={:d} texels={:d} tex={}\n", group == 0u ? "off" : "on", mc2::fmt::as_u32(b), mc2::fmt::as_i32(plan.layer[members[k]]), mc2::fmt::as_u64(n), texName ? texName : "(unnamed)");
         }
         std::vector<float> keepCoverage(members.size(), -1.0f);
         if (group == 1u)
