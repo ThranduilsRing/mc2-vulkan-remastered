@@ -151,6 +151,7 @@ def main():
     if args.buy_and_modify:
         env["MC2_SOAK_AUTO_PURCHASE"] = "1"
         env["MC2_BOOT_TO_MECHLAB"] = "1"
+    env.pop("MECH_PREVIEW_CHASSIS", None)
     if args.chassis:
         env["MECH_PREVIEW_CHASSIS"] = args.chassis
     if args.size:

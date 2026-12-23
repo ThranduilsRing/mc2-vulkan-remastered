@@ -811,6 +811,14 @@ static std::string stemOfPath(mc2::czstring fileName)
 	return stem;
 }
 
+void SimpleCamera::reportMissingModel()
+{
+	FullPathFileName iniPath;
+	iniPath.init( tglPath, fitChassis_.c_str(), ".ini" );
+	MC2_LOG(Assets, Warn, "{}", missingModelMessage( fitChassis_, static_cast<const char*>( iniPath ), fileExists( iniPath ) ));
+	missingModel_ = fitChassis_;
+}
+
 void SimpleCamera::setMech(mc2::czstring fileName, long baseColor, long highlight1, long highlight2 )
 {
 	ZoneScopedN("SimpleCamera::setMech");
@@ -874,12 +882,7 @@ void SimpleCamera::setMech(mc2::czstring fileName, long baseColor, long highligh
 	{
 		if ( appearanceType )
 			appearanceTypeList->removeAppearance( appearanceType );
-		FullPathFileName iniPath;
-		iniPath.init( tglPath, NoPathFileName.c_str(), ".ini" );
-		const bool iniExists = fileExists( iniPath );
-		const std::string message = missingModelMessage( NoPathFileName, static_cast<const char*>( iniPath ), iniExists );
-		MC2_LOG(Assets, Warn, "{}", message);
-		missingModel_ = NoPathFileName;
+		reportMissingModel();
 		this->popContext();
 
 		return;
@@ -899,7 +902,15 @@ void SimpleCamera::setMech(mc2::czstring fileName, long baseColor, long highligh
 	turnRadius_ = turnHalfHeight_ = 0.f;
 	maxHalf_ = turnAccum_ = 0.f;
 	widens_ = 0;
-	if (auto* shape = static_cast<Mech3DAppearance*>(pObject.get())->previewShape())
+	auto* shape = static_cast<Mech3DAppearance*>(pObject.get())->previewShape();
+	if (!shape)
+	{
+		// An INI without a usable shape block opens but draws nothing, so a fit would never count down: say so, show the wall.
+		releaseObject();
+		reportMissingModel();
+		this->popContext();
+		return;
+	}
 	{
 		const auto lo = shape->GetMinBox(), hi = shape->GetMaxBox(), root = shape->GetRootNodeCenter();
 		const float halfWidth = std::max(std::abs(lo.x), std::abs(hi.x));
