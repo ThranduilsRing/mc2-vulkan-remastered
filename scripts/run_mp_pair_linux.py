@@ -797,7 +797,7 @@ def sweep_table(rows):
                      f"{r['exit_codes']} | {error} | {r['seconds']} |")
     lines.append("")
     lines.append(f"PASS: both peers started this mission (IDENTITY rows) and kept {SWEEP_TICKS} equal steps, no orders sent. "
-                 "NOT RUN: no game, or the runner's own wall limit ended a pair that was still loading or stepping.")
+                 "NOT RUN: no game, or the runner's own wall limit ended a pair that was still stepping.")
     return "\n".join(lines) + "\n"
 
 
