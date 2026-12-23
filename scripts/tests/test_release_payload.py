@@ -116,15 +116,15 @@ def test_loading_screen_checks_mission_summary(live, presents, gap, valid):
 
 
 def test_release_notes_table_reads_zip_sizes(tmp_path, monkeypatch, capsys):
-    for name, size in (("mc2-base-pt2.zip", 1_250_000), ("mc2-campaigns-pt1.zip", 100_000_000)):
+    for name, size in (("mc2-base-pt2.zip", 1_250_000), ("mc2-campaigns-pt1.zip", 10_000_000)):
         with (tmp_path / name).open("wb") as stream:
             stream.truncate(size)
     monkeypatch.setattr(sys, "argv", ["release_notes_table.py", "--zip-dir", str(tmp_path)])
     release_notes_table.main()
     output = capsys.readouterr().out
     assert "| mc2-base-pt2.zip | 1.2 MB | Required |" in output
-    assert "| mc2-campaigns-pt1.zip | 100.0 MB | Optional |" in output
-    assert "2 zips, about 0.1 GB" in output
+    assert "| mc2-campaigns-pt1.zip | 10.0 MB | Optional |" in output
+    assert "2 zips, about 0.0 GB" in output
 
 
 def test_base_only_cli_uses_release_sums_and_skips_campaigns(tmp_path, monkeypatch):

@@ -647,7 +647,7 @@ def test_nightly_resolves_published_tip_after_long_data_seed(monkeypatch):
     from types import SimpleNamespace
     state = {"seeded": False}
     new_head = "d" * 40
-    for name in ("cooked_preflight", "provision", "seed", "sync_mods", "sync_tree", "scp"):
+    for name in ("cooked_preflight", "provision", "seed", "seed_glbs", "sync_mods", "sync_tree", "scp"):   # seed_glbs wrote a 1.3 GB tar of the real seed (12-22)
         monkeypatch.setattr(laptop_gate, name, lambda *a, **kw: None)
     monkeypatch.setattr(laptop_gate, "seed_battery", lambda: state.update(seeded=True))
     def resolve(*a, **kw):
