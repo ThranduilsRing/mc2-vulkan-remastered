@@ -105,6 +105,8 @@ def _warm_locked(root, argv, tree, base):
         switched =console_child.run_console(subprocess.run, ["git", "-C", root, "switch", "--detach", base], capture_output=True, text=True)
         if switched.returncode:
             sys.exit("warm: git switch --detach failed: " + switched.stderr.strip())
+    import build_borrow
+    build_borrow.sweep()
     ensure_tree(root, tree)
     log = f"{root}/{tree}/warm.log"
     env = dict(os.environ, _MSPDBSRV_ENDPOINT_=f"warm-{os.getpid()}")
@@ -458,6 +460,8 @@ def main():
         finally:
             if demand is not None:
                 demand.close()
+        import build_borrow
+        build_borrow.sweep()   # before anything opens or removes a file of the tree
         ledger = ledger_begin(root, tree, t_main)
         ensure_tree(root, tree)
         if ledger is not None:

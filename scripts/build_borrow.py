@@ -67,11 +67,13 @@ def _same(pid, created):
 def _end_tree(p):
     """Kill a process and all below it; the top one first, so that it starts nothing more."""
     import psutil
-    for q in [p, *p.children(recursive=True)]:
+    tree = [p, *p.children(recursive=True)]
+    for q in tree:
         try:
             q.kill()
         except psutil.NoSuchProcess:
             pass
+    psutil.wait_procs(tree, timeout=30)   # their open files (.ninja_deps) are free only then
 
 
 def end_orphans(directory) -> int:
@@ -92,6 +94,16 @@ def end_orphans(directory) -> int:
         except (OSError, ValueError, KeyError, TypeError, psutil.Error):   # being written, or already gone
             continue
     return n
+
+
+def sweep():
+    """end_orphans() for a build that has its tree lock and has not touched the tree yet; a fault here never stops the build."""
+    try:
+        n = end_orphans(build_tokens.token_dir())
+        if n:
+            print(f"[build-borrow] ended {n} paused ninja whose builder is gone", flush=True)
+    except Exception as exc:   # noqa: BLE001
+        print(f"[build-borrow] orphan check skipped: {exc}", flush=True)
 
 
 class Keeper:
@@ -166,8 +178,4 @@ class Keeper:
 
 def start(tokens):
     """The Keeper of a build that got `tokens` (None: a build without places)."""
-    try:
-        end_orphans(build_tokens.token_dir())
-    except Exception as exc:   # noqa: BLE001
-        print(f"[build-borrow] orphan check skipped: {exc}", flush=True)
     return None if tokens is None else Keeper(tokens)
