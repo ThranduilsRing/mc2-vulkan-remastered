@@ -5,6 +5,9 @@
 
 #include "doctest.h"
 
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 #include "economy_rules.h"
@@ -97,4 +100,14 @@ TEST_CASE("vehicle marks seam: a helicopter (a mech object) takes its chassis CS
     CHECK(tank.iconPictureIndex == 0);
     CHECK(tank.iconSheet == unit_icons::kVehicleStrip);
     CHECK(typed(3, "l IconIndex = 14\r\n", parsed()).iconPictureIndex == 14);
+}
+
+TEST_CASE("vehicle marks seam: LogisticsChassis::init reaches the campaign table's cell only through setTableCell") {
+    // init is not compiled into a test; a source scan keeps the table call from going back to a bare iconPictureIndex write
+    // (that drops a helicopter's CSV cell).
+    std::ifstream in(std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "code" / "logisticsvariant.cpp", std::ios::binary);
+    REQUIRE(in.good());
+    const std::string src((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(src.find("if ( tableVehicle ) setTableCell( tableVehicle->icon );") != std::string::npos);
+    CHECK(src.find("iconPictureIndex = tableVehicle->icon") == std::string::npos);
 }
