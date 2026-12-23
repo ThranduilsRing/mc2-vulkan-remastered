@@ -632,14 +632,16 @@ struct ChassisDir {
         std::filesystem::remove_all(dir);
     }
     // cells[(row,col)] = value, both 1-based like CSVFile; row 8 / 9 col 5 = torso rate / limit, rows 17 and 114 = structure per body location.
-    void write(const char* stem, const std::map<std::pair<int, int>, int>& cells) {
+    // `chassis` = the MechName cell, row 3 col 2.
+    void write(const char* stem, const std::map<std::pair<int, int>, int>& cells, const char* chassis = "") {
         int maxRow = 0;
         for (const auto& c : cells) maxRow = std::max(maxRow, c.first.first);
         std::ofstream f(dir + stem + ".csv", std::ios::binary);
         for (int row = 1; row <= maxRow; ++row) {
             for (int col = 1; col <= 14; ++col) {
                 const auto it = cells.find({row, col});
-                if (it != cells.end()) f << it->second;
+                if (row == 3 && col == 2) f << chassis;
+                else if (it != cells.end()) f << it->second;
                 f << (col < 14 ? "," : "\r\n");
             }
         }
@@ -792,13 +794,23 @@ TEST_CASE("mech loadout/BattleMech::Load of a stand-in mech from an old save (no
     using namespace loadout_stock_test;
     Fixture fixture;
     ChassisDir dir;
-    dir.write("turkina-test", turkinaCells());
+    dir.write("turkina-test", turkinaCells(), "Turkina-Test");
     auto data = savedStandIn("NONE", "Turkina-Test");
     StandIn mech;
     mech.load(*data);
     CHECK(mech.chassisStem == "turkina-test");
     CHECK(mech.dynamics.max.mech.torsoYaw == 120);
     CHECK(mech.dynamics.max.mech.torsoYawRate == 360);
+}
+
+TEST_CASE("mech loadout/an old save's mech name never picks a chassis file that belongs to another chassis") {
+    using namespace loadout_stock_test;
+    Fixture fixture;
+    ChassisDir dir;
+    dir.write("atlas-test", turkinaCells(), "Atlas II");   // the file is named like the saved mech, the chassis in it is another one
+    StandIn mech;
+    mech.load(*savedStandIn("NONE", "Atlas-Test"));
+    CHECK(mech.chassisStem.empty());
 }
 
 TEST_CASE("mech loadout/BattleMech::Load of a stand-in mech whose chassis is not installed does not crash") {

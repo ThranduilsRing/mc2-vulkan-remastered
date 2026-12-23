@@ -1178,6 +1178,28 @@ TEST_CASE("VehicleContact/a ram order against a vehicle that blocks hits it at t
     CHECK_FALSE(world.vehicle.isDestroyed());
 }
 
+TEST_CASE("VehicleContact/on a multiplayer client a contact kills nothing and rams nothing: the server owns the damage") {
+    using namespace vehicle_contact_test;
+    Contact world(10.0f);
+    world.saved.keep(MPlayer);
+    MPlayer = reinterpret_cast<MultiPlayer*>(&world.mech);   // only the pointer is read: isServer() is false without a session
+    REQUIRE_FALSE(MPlayer->isServer());
+    CHECK_FALSE(world.step(true));   // a light vehicle: the client's mech walks on and waits for the server's kill
+    CHECK_FALSE(world.vehicle.isDestroyed());
+    CHECK_FALSE(world.vehicle.crushedBy(&world.mech));
+    CHECK_FALSE(world.vehicle.deadByCrushed);
+    CHECK(world.vehicle.armor[GROUNDVEHICLE_LOCATION_FRONT].curArmor == 255);
+
+    world.vehicle.tons = 60.0f;   // heavier than half the mech: still blocks on the client, but its ram order deals nothing here
+    auto order = *world.pilot->getCurTacOrder();
+    order.code = TACTICAL_ORDER_ATTACK_OBJECT;
+    order.attackParams.method = ATTACKMETHOD_RAMMING;
+    order.targetWID = world.vehicle.getWatchID(false);
+    world.pilot->setCurTacOrder(order);
+    CHECK(world.step(true));
+    CHECK(world.mech.type.hits == 0);
+}
+
 TEST_CASE("VehicleContact/the same blocked mech without a ram order stops and deals nothing") {
     using namespace vehicle_contact_test;
     Contact world(10.0f);

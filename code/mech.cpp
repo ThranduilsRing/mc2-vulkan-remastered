@@ -105,7 +105,16 @@ std::string BattleMech::savedChassisStem(const MechData& data) {
 		if (variant)
 			if (stem = installed(variant->getChassis()->getFileName()); !stem.empty()) return stem;
 	}
-	return installed(mc2::str::ascii_lower(text(data.name)));
+	// The file must say it is that chassis: a mech named "Atlas" may come from atlas2.csv while atlas.csv is another one.
+	const std::string saved = text(data.name);
+	stem = installed(mc2::str::ascii_lower(saved));
+	CSVFile file;
+	FullPathFileName path;
+	path.init(objectPath, stem.c_str(), ".csv");
+	char fileName[128] = "";
+	if (stem.empty() || file.open(path) != NO_ERR || file.readString(3, 2, fileName, sizeof(fileName) - 1) != NO_ERR || !mc2::str::iequals(fileName, saved))
+		return {};
+	return stem;
 }
 
 // Capacity only: heat, alpha mask and expiry are untouched (save load calls this after logistics restore).

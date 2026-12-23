@@ -244,6 +244,8 @@ bool GroundVehicle::crushedBy (GameObjectPtr crusher) {
 
 	if (isDestroyed())
 		return(true);
+	if (MPlayer && !MPlayer->isServer())   // the server owns the kill (as in handleCollision below)
+		return(false);
 	if ((getTeam() && Team::noPain[getTeamId()]) || (!MPlayer && CantTouchThis && pilot->onHomeTeam()))
 		return(false);   // the refusals handleWeaponHit applies, checked first: no armor stripped, no random numbers drawn for a hit that cannot land
 	long hitLocation = calcHitLocation(crusher, -1, ATTACKSOURCE_COLLISION, 0);
