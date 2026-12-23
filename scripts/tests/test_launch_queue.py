@@ -771,6 +771,14 @@ def test_a_tool_gives_the_card_back_while_it_still_has_pictures_to_compare(lease
     assert host_lease.holds()
 
 
+def test_a_merge_row_keeps_the_card_to_its_end(lease, monkeypatch):
+    host_lease.ensure_held("nofocus run_frame_sequence.py", log=lambda m: None)
+    monkeypatch.setenv("MC2_BOX_MERGE", "1")
+    assert not host_lease.game_over(Ended()) and host_lease.holds()
+    monkeypatch.delenv("MC2_BOX_MERGE")
+    assert host_lease.game_over(Ended(), log=lambda m: None)
+
+
 def test_a_card_that_was_taken_away_is_still_reported(lease, other, monkeypatch):
     host_lease.ensure_held("nofocus run_visual_capture.py", log=lambda m: None)
     host_lease._write_record(host_lease.slot_path(0), {**other, "label": "merge-gate", "since": time.time(), "slot": 0, "id": "m1"})

@@ -919,9 +919,10 @@ def game_over(proc=None, log: Callable[[str], None] = _log_default) -> bool:
     """The last game this process starts has ended; what is left is reading, comparing and writing files. The card goes to the next in line now, not
     when the process ends. 12-23: 41 % of the card time of picture series and 14 % of captures was that work [launch-history against the files' times].
     A lane's group of games ends here with its last row (LAST_GAME_ENV), or when it is too old to start another game; any other batch stays.
+    A merge's row keeps it to its end: the time in which the card waits for the merge's next game (FOLLOW_S) starts there.
     With `proc` still running nothing is given back. A caller that is wrong about "last" loses its place in the line, nothing else: the next launch
     asks for the card again. -> True when the card was given back."""
-    if proc is not None and proc.poll() is None:
+    if _merge_row() or (proc is not None and proc.poll() is None):
         return False
     if lost_lease():
         return False                     # taken away before: release() at the end says so, and the run has no verdict
