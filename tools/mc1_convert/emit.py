@@ -228,7 +228,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
                                              objectives.static_markers([mission_src, *inc.values()], anchors))
     obj_blocks = timers.add_objective_limits(obj_blocks, mission)
     srcs = [mission_src, *inc.values()]
-    drive_t = drive.drive_targets(srcs, anchors, mission, side)
+    drive_t = drive.drive_targets(srcs, anchors, mission, side, id_plan)
     drive_t += drive.marker_fallback(srcs, {t["objective"] for t in drive_t})
     drive_t = drive.find_fallback(srcs, {t["objective"] for t in drive_t}, mission) + drive_t
     drive.write_drive(out_missions, stem, drive_t)

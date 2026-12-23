@@ -194,3 +194,22 @@ def test_warrior_with_only_iscaptured_gets_its_helper_chain_without_position():
 def test_capture_calls_are_left_alone_without_a_plan():
     out, rep = abl_rewrite.rewrite_brain("module B : integer;\ncode\n x = isCaptured(CLAN_FORCE);\n", {}, {})
     assert "isCaptured(CLAN_FORCE)" in out and "mc1IsCaptured" not in out
+
+
+def test_mcx0101_has_no_polls_for_objects_it_does_not_declare():
+    # dm_01 reuses module MissionBrain_1_1 but includes the 1_1MX* files: LRMStack and Rbunker are undefined there and fail the whole script
+    src = """module MissionBrain_1_1 : integer;
+const
+    #include_ "misconst.abi"
+var
+    integer x;
+    #include_ "1_1MXVR.ABI"
+code
+    x = 1;
+endmodule.
+"""
+    out, _ = abl_rewrite.rewrite_mission(src, {}, {})
+    assert "LRMStack" not in out and "Rbunker" not in out
+    assert "static boolean mc1LRMPaid;" in out   # the declared state stays, only the polls that name the objects go
+    declared, _ = abl_rewrite.rewrite_mission(src.replace("1_1MXVR.ABI", "1_1VAR.ABI"), {}, {})
+    assert "NOT mc1LRMPaid" in declared and "(LRMStack > 0)" in declared

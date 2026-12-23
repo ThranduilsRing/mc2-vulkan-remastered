@@ -179,7 +179,7 @@ def test_route_tags_dwell_by_kind(tmp_path):
     targets = [{"objective": 0, "kind": "part", "x": 1.0, "y": 2.0, "ref": "r"}, {"objective": 1, "kind": "area", "x": 3.0, "y": 4.0, "ref": "r"},
                {"objective": 1, "kind": "group", "x": 5.0, "y": 6.0, "ref": "r"}]
     p = drive.write_drive(tmp_path, "mc1_x", targets)
-    assert json.loads(p.read_text())["mc1_x"]["route"] == "1,2@0;3,4@1k;5,6@1u"   # moving cars: no dwell
+    assert json.loads(p.read_text())["mc1_x"]["route"] == "1,2@0;3,4@1a;5,6@1u"   # moving cars: no dwell; an area is held until its objective resolves
 
 
 def test_route_one_leg_per_moving_part_objective(tmp_path):
@@ -197,7 +197,7 @@ def test_route_names_the_building_and_its_order(tmp_path):
                {"objective": 2, "kind": "capture", "x": 900.0, "y": 0.0, "ref": "CLAN_FORCE unit 4"},
                {"objective": 3, "kind": "destroy", "x": 1500.0, "y": 0.0, "ref": "CLAN_FORCE unit 5"}]
     p = drive.write_drive(tmp_path, "mc1_x", targets)
-    assert json.loads(p.read_text())["mc1_x"]["route"] == "0,0@0b;90,0@0b;500,0@1c;900,0@2k;1500,0@3u"
+    assert json.loads(p.read_text())["mc1_x"]["route"] == "0,0@0b;90,0@0b;500,0@1c;900,0@2e;1500,0@3e"
 
 
 def test_route_merges_near_legs_of_one_objective(tmp_path):
@@ -206,3 +206,54 @@ def test_route_merges_near_legs_of_one_objective(tmp_path):
     p = drive.write_drive(tmp_path, "mc1_x", targets)
     data = json.loads(p.read_text())["mc1_x"]
     assert data["route"] == "0,0@3u;900,0@3u;900,50@4u" and len(data["targets"]) == 4
+
+
+def test_unit_legs_carry_the_runtime_part_ids_and_merge_into_one_leg(tmp_path):
+    plan = SimpleNamespace(groups=[Mc1Group(1, 1, (5, 6, 7))])
+    src = """
+    if (checkObjectiveStatus(3) == INCOMPLETE) then
+        if (isDead(ClanStar(1))) then a = 1; endif;
+    endif;
+    """
+    m = _mission(parts=[SimpleNamespace(index=5, x=300.0, y=400.0, exists=True, commander_id=1),
+                        SimpleNamespace(index=6, x=350.0, y=400.0, exists=True, commander_id=1),
+                        SimpleNamespace(index=7, x=3000.0, y=400.0, exists=True, commander_id=1)],
+                 groups=[Mc1Group(1, 1, (5, 6, 7))])
+    t = drive.drive_targets([src], {}, m, 120, plan)
+    ids = [x["id"] for x in t]
+    assert len(ids) == 3 and len(set(ids)) == 3
+    p = drive.write_drive(tmp_path, "mc1_x", t)
+    route = json.loads(p.read_text())["mc1_x"]["route"].split(";")
+    assert len(route) == 2 and route[0].endswith(f"@3e{ids[0]}+{ids[1]}") and route[1].endswith(f"@3e{ids[2]}")   # members 50 apart share a leg, the far one has its own
+
+
+def test_a_building_whose_death_fails_the_objective_is_not_a_target():
+    # 0305: the protected buildings only fail the objective, success is ClanForceDead
+    src = """
+    if (checkObjectiveStatus(0) == INCOMPLETE) then
+        x = getterrainobjectpartid(49,151);
+        if (isDead(x)) then
+            SetObjectiveStatus(0,FAILED);
+        else
+            if ((gettimeleft == 0.0) OR (ClanForceDead)) then SetObjectiveStatus(0,SUCCESS); endif;
+        endif;
+    endif;
+    """
+    m = _mission(parts=[SimpleNamespace(index=5, x=7.0, y=8.0, exists=True, commander_id=1)])
+    t = drive.drive_targets([src], {(49, 151): SimpleNamespace(x=30.0, y=40.0)}, m, 120)
+    assert [(x["kind"], x["x"], x["y"]) for x in t] == [("destroy", 7.0, 8.0)]
+
+
+def test_a_building_whose_death_succeeds_the_objective_is_still_a_target():
+    src = """
+    if (checkObjectiveStatus(0) == INCOMPLETE) then
+        x = getterrainobjectpartid(49,151);
+        if (isDead(x)) then
+            SetObjectiveStatus(0,SUCCESS);
+        else
+            SetObjectiveStatus(0,FAILED);
+        endif;
+    endif;
+    """
+    t = drive.drive_targets([src], {(49, 151): SimpleNamespace(x=30.0, y=40.0)}, _mission(), 120)
+    assert [(x["kind"], x["x"]) for x in t] == [("destroy", 30.0)]

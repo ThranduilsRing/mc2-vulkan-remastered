@@ -106,12 +106,53 @@ const char* missionTestStatus(int state) {
     return state == OS_SUCCESSFUL ? "PASS" : state == OS_FAILED ? "FAIL" : "PENDING";
 }
 // The MC2_PLAY_MISSION_GOTO route position, shared by the walker (report=false) and the player brain (report=true).
-struct MissionRoute { size_t index = 0; float arrived = -1.0f; bool reorder = false; };
+struct MissionRoute {
+    size_t index = 0; float arrived = -1.0f; bool reorder = false;
+    size_t progressLeg = static_cast<size_t>(-1); long progressTarget = 0; mc2::player::LegProgress progress;
+};
 MissionRoute missionRoute;
-// The building a route leg names (tag b or c) as the game sees it now.
+// The home lance's centre, false when no unit of it is left.
+bool lanceCentre(glm::vec2& centre) {
+    int count = 0;
+    centre = {};
+    for (int mi = 0; mi < ObjectManager->numMechs; ++mi) {
+        BattleMech* pM = ObjectManager->getMech(mi);
+        if (!pM || pM->isDisabled() || pM->isDestroyed() || pM->getTeamId() != Team::home->id) continue;
+        centre += glm::vec2(pM->getPosition().x, pM->getPosition().y);
+        ++count;
+    }
+    if (count) centre /= static_cast<float>(count);
+    return count > 0;
+}
+// The units a route leg of tag e names (its part ids, else any hostile mover near the leg point), nearest to the lance first.
+mc2::player::EngageOrder legEngageOrder(const mc2::player::RouteLeg& leg) {
+    const auto hostile = [](GameObjectPtr unit) { return unit->getTeam() && !Team::home->isFriendly(unit->getTeam()); };
+    std::vector<mc2::player::LegUnit> units;
+    const auto add = [&](GameObjectPtr unit) {
+        const glm::vec3 at = unit->getPosition();
+        units.push_back({static_cast<long>(unit->getWatchID()), {at.x, at.y}, unit->getExists() && !unit->isDestroyed() && hostile(unit), false});
+    };
+    for (long id : leg.ids) {
+        if (auto* unit = ObjectManager->findByPartId(id)) add(unit);
+        else units.push_back({0, {}, false, ObjectManager->findWaitingByPartId(id) != nullptr});
+    }
+    for (long i = 0; leg.ids.empty() && i < ObjectManager->getNumMovers(); ++i) {
+        auto* unit = ObjectManager->getMover(i);
+        if (unit && std::hypot(unit->getPosition().x - leg.x, unit->getPosition().y - leg.y) <= 400.0f) add(unit);
+    }
+    glm::vec2 from{leg.x, leg.y};
+    lanceCentre(from);
+    return mc2::player::routeEngageOrder(units, from);
+}
+// The building a route leg names (tag b or c), or the unit it names (tag e), as the game sees it now.
 mc2::player::BuildingOrder legBuildingOrder(const mc2::player::RouteLeg& leg) {
+    if (leg.order == mc2::player::LegOrder::Engage) {
+        const auto order = legEngageOrder(leg);
+        return {order.target, false, order.done};
+    }
     std::vector<mc2::player::LegBuilding> nearby;
-    for (long i = 0; leg.order != mc2::player::LegOrder::None && i < ObjectManager->getNumBuildings(); ++i) {
+    for (long i = 0; (leg.order == mc2::player::LegOrder::Destroy || leg.order == mc2::player::LegOrder::Capture)
+                     && i < ObjectManager->getNumBuildings(); ++i) {
         auto* building = ObjectManager->getBuilding(i);
         if (!building) continue;
         const glm::vec3 position = building->getPosition();
@@ -328,16 +369,60 @@ void Mission::updateMissionTest(bool report) {
                 if (!pM || pM->isDisabled() || pM->isDestroyed() || pM->getTeamId() != Team::home->id) continue;
                 const glm::vec3 mechPos = pM->getPosition();
                 const auto& leg = route[routeIndex];
-                if (routeIndex < last && std::hypot(mechPos.x - leg.x, mechPos.y - leg.y) < 60.0f) {
+                if (routeIndex < last && leg.order != mc2::player::LegOrder::Engage && std::hypot(mechPos.x - leg.x, mechPos.y - leg.y) < 60.0f) {
                     if (legArrived < 0.0f) legArrived = scenarioTime;
-                    if (scenarioTime - legArrived >= leg.dwell) {
+                    const float hold = leg.order == mc2::player::LegOrder::Area ? 300.0f : leg.dwell;   // an area is held until its objective resolves, at most 300 s
+                    if (scenarioTime - legArrived >= hold) {
+                        if (leg.order == mc2::player::LegOrder::Area)
+                            mc2::fmt::print_err("[PLAYER_BRAIN] event=route_skip t={:.1f} leg={}/{} objective={} why=area_held_{:.0f}s_objective_unresolved\n",
+                                scenarioTime, routeIndex + 1, route.size(), leg.objective, hold);
                         ++routeIndex;
                         legArrived = -1.0f;
                     }
                     break;
                 }
             }
-            const auto [gx, gy] = std::pair{route[routeIndex].x, route[routeIndex].y};
+            // The unit a tag e leg attacks now: the lance walks to it, the player brain aims at it.
+            GameObjectPtr engaged = nullptr;
+            if (route[routeIndex].order == mc2::player::LegOrder::Engage) {
+                if (const auto order = legEngageOrder(route[routeIndex]); order.target) engaged = ObjectManager->getByWatchID(order.target);
+                const long engagedId = engaged ? static_cast<long>(engaged->getWatchID()) : 0;
+                if (engagedId != missionRoute.progressTarget && engaged)
+                    mc2::fmt::print_err("[PLAYER_BRAIN] event=route_engage t={:.1f} leg={}/{} objective={} target={} name={}\n",
+                        scenarioTime, routeIndex + 1, route.size(), route[routeIndex].objective, engagedId, mc2::fmt::safe(engaged->getName()));
+                if (engagedId != missionRoute.progressTarget) missionRoute.progress = {};   // a kill is progress
+                missionRoute.progressTarget = engagedId;
+            }
+            // No progress for 60 s of game time (not closer to the leg, the unit not damaged): say why and take the next leg.
+            if (missionRoute.progressLeg != routeIndex) {
+                missionRoute.progressLeg = routeIndex;
+                missionRoute.progress = {};
+            }
+            glm::vec2 lance;
+            if (routeIndex < last && (engaged || legArrived < 0.0f) && lanceCentre(lance)) {
+                const auto& leg = route[routeIndex];
+                const glm::vec3 at = engaged ? engaged->getPosition() : glm::vec3(leg.x, leg.y, 0.0f);
+                float remaining = 0, total = 0;
+                if (engaged && engaged->isMover()) {
+                    auto* target = static_cast<Mover*>(engaged);
+                    for (int loc = 0; loc < target->numBodyLocations; ++loc) {
+                        remaining += target->body[loc].curInternalStructure;
+                        total += target->body[loc].maxInternalStructure;
+                    }
+                }
+                const float damage = total > 0 ? 1.0f - remaining / total : 0.0f;
+                if (mc2::player::legStalled(missionRoute.progress, scenarioTime, glm::length(glm::vec2(at.x, at.y) - lance) - 2000.0f * damage)) {
+                    mc2::fmt::print_err("[PLAYER_BRAIN] event=route_skip t={:.1f} leg={}/{} objective={} why=no_progress_60s lance={:.0f},{:.0f} leg_at={:.0f},{:.0f} target={}\n",
+                        scenarioTime, routeIndex + 1, route.size(), leg.objective, lance.x, lance.y, at.x, at.y, engaged ? static_cast<long>(engaged->getWatchID()) : 0L);
+                    ++routeIndex;
+                    legArrived = -1.0f;
+                    missionRoute.progress = {};
+                    engaged = nullptr;
+                    missionRoute.progressTarget = 0;
+                }
+            }
+            const auto [gx, gy] = engaged ? std::pair{engaged->getPosition().x, engaged->getPosition().y}
+                                          : std::pair{route[routeIndex].x, route[routeIndex].y};
             for (int mi = 0; mi < ObjectManager->numMechs; ++mi) {
                 BattleMech* pM = ObjectManager->getMech(mi);
                 if (!pM || pM->isDisabled() || pM->isDestroyed() || pM->getTeamId() != Team::home->id) continue;
@@ -346,7 +431,7 @@ void Mission::updateMissionTest(bool report) {
                 glm::vec3 goal(gx, gy, 0.0f);
                 goal.z = land->getTerrainElevation(goal);
                 const glm::vec3 pos = pM->getPosition();
-                if (std::hypot(pos.x - gx, pos.y - gy) < 60.0f) continue;
+                if (std::hypot(pos.x - gx, pos.y - gy) < (engaged ? 250.0f : 60.0f)) continue;   // within reach of its unit the brain's attack order takes over
                 pilot->orderMoveToPoint(false, true, ORDER_ORIGIN_COMMANDER, goal, -1, TACORDER_PARAM_RUN);
                 if (mc2_diag::tagRequested("MISSION_GOTO")) mc2::fmt::print_err("[MISSION_GOTO v1] mech={} leg={}/{} from={:.0f},{:.0f} to={:.0f},{:.0f}\n",
                     mi, routeIndex + 1, route.size(), pos.x, pos.y, gx, gy);
