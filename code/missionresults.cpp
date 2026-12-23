@@ -195,7 +195,7 @@ void MissionResults::update()
 				fflush(stdout);
 				pSalvageScreen->handleMessage( 101, 101 );
 			}
-			else if ( pPilotScreen && ( !mc2::screen_settle::promotionCaptureActive() || pPilotScreen->listFinished() ) )   // promotion capture: wait for the scroll (and any promotion panel) to run out
+			else if ( pPilotScreen && !( scriptedPlayer && pSalvageScreen && !pSalvageScreen->donePressed() ) && ( !mc2::screen_settle::promotionCaptureActive() || pPilotScreen->listFinished() ) )   // promotion capture: wait for the scroll (and any promotion panel) to run out
 			{
 				mc2::fmt::print_out("[SOAK] results dismiss screen=pilot\n");
 				fflush(stdout);
