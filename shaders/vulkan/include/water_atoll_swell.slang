@@ -34,7 +34,7 @@ AtollSwell atSwell(float2 wp, float time, float strength, float rise, float foot
     AtollSwell r;
     float2 p = wp + AT_DIR * (62.0 * (atSoft(wp / 1100.0 + 2.3) - 0.5));       // the crests bend by 3 degrees at most
     float z = 0.0; float2 g = float2(0.0, 0.0);
-    [unroll] for (int i = 0; i < 9; ++i) {
+    [[unroll]] for (int i = 0; i < 9; ++i) {
         float a = dot(p, AT_WAVE[i].xy) - AT_WAVE[i].w * time + 1.7 * float(i * i);
         z += AT_WAVE[i].z * cos(a); g -= AT_WAVE[i].xy * (AT_WAVE[i].z * sin(a));
     }
@@ -80,7 +80,7 @@ struct AtollRipple {
 AtollRipple atRipple(float2 wp, float time, float gain, float footprint) {
     AtollRipple r; r.slope = float2(0.0, 0.0); r.seen = 0.0; r.lost = 0.0;
     gain *= lerp(0.70, 1.25, atSoft(wp / 800.0 + 4.2));   // gusts
-    [unroll] for (int i = 0; i < 4; ++i) {
+    [[unroll]] for (int i = 0; i < 4; ++i) {
         float4 k = AT_RIP[i];
         float keep = 1.0 - smoothstep(0.34 * k.z, 0.85 * k.z, footprint), v = gain * gain * AT_RIP_VAR[i];
         if (keep > 0.0) {
