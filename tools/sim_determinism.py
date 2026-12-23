@@ -293,6 +293,7 @@ class MoverLog(NamedTuple):
     movers: dict   # (segment, simframe, mover) -> (pos, rot, gesture, anim, path step)
     frames: list   # the frames the log holds in full, in order; a run stopped on the clock ends inside a frame
     broken: int    # mover lines that cannot be read
+    gaps: list     # frames before the last one whose distinct movers differ from the n= of their [SIMID v1] line
 
 
 def load_movers(path: str) -> MoverLog:
@@ -312,11 +313,14 @@ def load_movers(path: str) -> MoverLog:
                 due.setdefault(frame, 0 if is_mover else int(m[2]))
                 if is_mover:
                     movers[(*frame, int(m[2]))] = m.groups()[2:]
-                    got[frame] = got.get(frame, 0) + 1
-    frames = list(due)
-    if frames and got.get(frames[-1], 0) < due[frames[-1]]:
-        frames.pop()
-    return MoverLog(path, movers, frames, broken)
+                    got.setdefault(frame, set()).add(int(m[2]))
+    whole = [frame for frame in due if len(got.get(frame, ())) == due[frame]]
+    if due and whole[-1:] != list(due)[-1:]:   # a run stopped on the clock: the records of its last frame are not compared
+        last = list(due)[-1]
+        movers = {key: v for key, v in movers.items() if key[:2] != last}
+        due.pop(last)
+    gaps = [frame for frame in due if len(got.get(frame, ())) != due[frame]]
+    return MoverLog(path, movers, whole, broken, gaps)
 
 
 def detail_problem(a: MoverLog, b: MoverLog) -> str:
@@ -324,10 +328,14 @@ def detail_problem(a: MoverLog, b: MoverLog) -> str:
     for log in (a, b):
         if log.broken:
             return f"{log.broken} mover line(s) of {log.path} cannot be read"
-        if not log.movers:
+        if not log.movers and (log.frames or log.gaps):
             return f"no mover lines in {log.path} (MC2_SIM_IDENTITY_TRACE_DETAIL=1 writes them)"
+        if log.gaps:
+            return f"{len(log.gaps)} frame(s) of {log.path} do not hold the movers their n= declares, first at simframe {log.gaps[0][1]}"
         if not log.frames:
             return f"{log.path} holds no whole frame"
+    if not set(a.frames) & set(b.frames):
+        return "no whole frame in common"
     if not a.movers.keys() & b.movers.keys():
         return "no mover in common at the same simframe"
     first, last = max(a.frames[0], b.frames[0]), min(a.frames[-1], b.frames[-1])   # one run may start later or end earlier

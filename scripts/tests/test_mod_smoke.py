@@ -836,7 +836,8 @@ OLD_RECORD = "[CRASHBUNDLE] Reason: unclean exit: session pid 3274 ended with no
 
 @pytest.fixture
 def walk(tmp_path, monkeypatch, capsys):
-    """front_end_walk over the real sweep_campaign.main with a fake game: walk(stdout, stderr, exit code or None = runs on)."""
+    """front_end_walk over the real sweep_campaign.main with a fake game: walk(stdout, stderr, exit code or None = runs on).
+    race=True: the game has ended with `code` but the first poll does not see it yet (it ends between the poll and the stop)."""
     import json
     import subprocess
     from types import SimpleNamespace
@@ -844,10 +845,13 @@ def walk(tmp_path, monkeypatch, capsys):
     import sweep_campaign as sweep
 
     class Game:
-        def __init__(self, code):
-            self.code, self.returncode, self.killed = code, None, False
+        def __init__(self, code, race):
+            self.code, self.returncode, self.killed, self.race, self._handle = code, None, False, race, 0
 
         def poll(self):
+            if self.race:
+                self.race = False
+                return None
             self.returncode = self.code
             return self.code
 
@@ -856,16 +860,22 @@ def walk(tmp_path, monkeypatch, capsys):
                 raise subprocess.TimeoutExpired("mc2.exe", timeout)
             return self.code
 
-        def kill(self):
-            self.code, self.killed = 1, True
+        def kill(self):   # like Popen.kill: a game that is gone already keeps its own exit code
+            if self.code is None:
+                self.code, self.killed = (1 if os.name == "nt" else -9), True
 
-    def run_walk(out, err="", code=None, secs=0):
+    def run_walk(out, err="", code=None, secs=0, race=False):
         games, row = [], {}
+
+        def terminate(handle, code):   # _winapi.TerminateProcess: refused for a process that has ended
+            if games[handle].code is not None:
+                raise PermissionError(5, "Access is denied")
+            games[handle].code, games[handle].killed = code, True
 
         def spawn(argv, stdout, stderr, **kw):
             stdout.write(out)
             stderr.write(err)
-            games.append(Game(code))
+            games.append(Game(code, race))
             return games[0]
 
         def run(cmd, **kw):
@@ -877,6 +887,8 @@ def walk(tmp_path, monkeypatch, capsys):
             return SimpleNamespace(returncode=0, stdout=text, stderr="")
 
         monkeypatch.setattr(sweep.nofocus, "spawn", spawn)
+        if os.name == "nt":
+            monkeypatch.setattr("_winapi.TerminateProcess", terminate)
         monkeypatch.setattr(sweep.host_lease, "heartbeat", lambda: 0)
         monkeypatch.setattr(ms.subprocess, "run", run)
         return ms.front_end_walk(tmp_path, "fixture", secs), row["result"], games[0]
@@ -908,6 +920,13 @@ def test_a_walk_whose_game_ended_by_itself_with_an_error_code_fails(walk, secs):
     row, result, game = walk(WON, code=3221225477, secs=secs)
     assert row["exit"] == 1 and "exit code 3221225477" in row["note"]
     assert not game.killed and result["harness_stopped"] is False and result["exit_code"] == 3221225477
+
+
+def test_a_walk_whose_game_crashed_just_before_the_stop_fails(walk):
+    """954 r2: the game exited with 3221225477 between the poll and the kill; kill() kept that code and the walk passed as stopped."""
+    row, result, game = walk(WON, code=3221225477, race=True)
+    assert row["exit"] == 1 and "exit code 3221225477" in row["note"]
+    assert not game.killed and result["harness_stopped"] is False and result["status"] == "exit"
 
 
 def test_a_walk_crash_note_names_the_reason_and_the_frame():
