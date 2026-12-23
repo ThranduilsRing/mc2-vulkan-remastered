@@ -12,6 +12,34 @@ namespace mc2::waterplanar {
 
 const int WP_LIVE_DIVISOR = 2;
 
+// Screen-UV envelope of the COMPLETE lookup, not just the old reactive ripple.
+// Budget: projected hit shift (3%), ripple slope budget (0.20 * 0.16,
+// or 0.20 * 0.352 vertically), and the outer bell tap (3.5 * 0.0125).
+// Clamp the final lookup displacement, never the wave normal/material itself.
+#define WP_LOOKUP_REACH 1
+const float WP_REACH_X = 0.03f + 0.20f * 0.16f;
+const float WP_REACH_Y = 0.03f + 0.20f * 0.352f + 3.5f * 0.0125f;
+const int WP_MASK_BLOCK = 8;
+const int WP_MASK_RADIUS = 8;
+
+WP_INLINE float wp_reach(int axis) { return axis == 0 ? WP_REACH_X : WP_REACH_Y; }
+WP_INLINE int wp_reach_pixels(int size, int axis) {
+    return int(ceil(float(size) * wp_reach(axis))) + WP_LIVE_DIVISOR;
+}
+WP_INLINE int wp_mask_radius(int size, int axis) {
+    return (wp_reach_pixels(size, axis) + WP_MASK_BLOCK - 1) / WP_MASK_BLOCK;
+}
+// Rims are whole planar texels: changing the rim never moves the sample grid.
+// mode: 0 production, 1 the 15%-per-edge reference, 2 old screen-sized image.
+WP_INLINE int wp_rim_pixels(int size, int axis, int mode) {
+    if (mode == 2) return 0;
+    int pixels = mode == 1 ? int(ceil(float(size) * 0.15f)) + WP_LIVE_DIVISOR : wp_reach_pixels(size, axis);
+    return ((pixels + WP_LIVE_DIVISOR - 1) / WP_LIVE_DIVISOR) * WP_LIVE_DIVISOR;
+}
+WP_INLINE int wp_live_size(int size, int axis, int mode) {
+    return ((size + WP_LIVE_DIVISOR - 1) / WP_LIVE_DIVISOR) * WP_LIVE_DIVISOR + 2 * wp_rim_pixels(size, axis, mode);
+}
+
 WP_INLINE float wp_mirror_z(float worldZ, float waterElevation) {
     return 2.0f * waterElevation - worldZ;
 }

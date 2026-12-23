@@ -195,6 +195,8 @@ struct WaterIsland : mc2vk::IslandState {
     VkDescriptorSet maskSetRef = VK_NULL_HANDLE;
     bool maskCountersPending[mc2vk::kMaxFramesInFlight]{};
     VkRect2D reflectionScissor{};
+    VkRect2D reflectionCoverageScissor{}; // scene pixels; reflectionScissor includes the rim
+    int reflectionRimMode = 0;
     float reflectionCamera[33]{};
     int reflectionDivisor = 1;
     bool reflectionValid = false;

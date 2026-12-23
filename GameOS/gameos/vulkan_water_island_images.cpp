@@ -281,7 +281,10 @@ bool init_reflection(WaterIsland* s) {
     const bool live = reflect_live_active();
     const VkExtent3D full{static_cast<uint32_t>(s->w),static_cast<uint32_t>(s->h),1};
     constexpr uint32_t divisor = mc2::waterplanar::WP_LIVE_DIVISOR;
-    const VkExtent3D planar{(full.width + divisor - 1) / divisor, (full.height + divisor - 1) / divisor, 1};
+    s->reflectionRimMode = mc2::waterplanar::LimitDebug{mc2::gate::get<"MC2_VK_WATER_MASK">()}.rimMode();
+    const VkExtent3D planar{
+        static_cast<uint32_t>(mc2::waterplanar::wp_live_size(s->w, 0, s->reflectionRimMode)) / divisor,
+        static_cast<uint32_t>(mc2::waterplanar::wp_live_size(s->h, 1, s->reflectionRimMode)) / divisor, 1};
     image.extent = live ? planar : VkExtent3D{1,1,1};
     image.mipLevels=1; image.arrayLayers=1; image.samples=VK_SAMPLE_COUNT_1_BIT;
     image.tiling=VK_IMAGE_TILING_OPTIMAL;

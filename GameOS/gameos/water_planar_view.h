@@ -55,12 +55,40 @@ inline std::array<int,4> paddedPixels(const float* ndc, int w, int h) {
     std::array<int,4> pixels{};
     for (int axis=0; axis<2; ++axis) {
         const int size=axis==0 ? w : h;
-        const int pad=static_cast<int>(std::ceil(size*0.009f))+WP_LIVE_DIVISOR;
+        const int pad=wp_reach_pixels(size, axis);
         pixels[axis]=std::clamp(static_cast<int>(std::floor((std::clamp(ndc[axis],-1.0f,1.0f)*0.5f+0.5f)*size))-pad,0,size);
         pixels[axis+2]=std::clamp(static_cast<int>(std::ceil((std::clamp(ndc[axis+2],-1.0f,1.0f)*0.5f+0.5f)*size))+pad,0,size);
     }
     return pixels;
 }
+
+// Same rectangle in the enlarged image's virtual scene pixels, including the rim.
+inline std::array<int,4> livePixels(const float* ndc, int w, int h, int mode) {
+    std::array<int,4> pixels{};
+    for (int axis = 0; axis < 2; ++axis) {
+        const int size = axis == 0 ? w : h;
+        const int rim = wp_rim_pixels(size, axis, mode), pad = wp_reach_pixels(size, axis);
+        const int full = wp_live_size(size, axis, mode);
+        pixels[axis] = std::clamp(static_cast<int>(std::floor((std::clamp(ndc[axis], -1.0f, 1.0f) * 0.5f + 0.5f) * size)) + rim - pad, 0, full);
+        pixels[axis+2] = std::clamp(static_cast<int>(std::ceil((std::clamp(ndc[axis+2], -1.0f, 1.0f) * 0.5f + 0.5f) * size)) + rim + pad, 0, full);
+    }
+    return pixels;
+}
+
+// MC2_VK_WATER_MASK's high bits are independent attribution switches; low bits
+// still select the exact mask implementation. 503 = 15% rim, no scissor/mask,
+// all terrain/props + fast stages. Near/far attribution is separate (512/1024).
+struct LimitDebug {
+    int bits;
+    bool reference() const { return (bits & 16) != 0; }
+    int rimMode() const { return (bits & 2048) ? 2 : reference() ? 1 : 0; }
+    bool noScissor() const { return (bits & 32) != 0; }
+    bool noMask() const { return (bits & 64) != 0; }
+    bool keepTerrain() const { return (bits & 128) != 0; }
+    bool keepProps() const { return (bits & 256) != 0; }
+    bool noNear() const { return (bits & 512) != 0; }
+    bool noFar() const { return (bits & 1024) != 0; }
+};
 
 // Column-major, column-vector matrix, identical to the terrain/prop vertex
 // shader uploads. Right multiplication reflects WORLD Z, before projection.
@@ -79,7 +107,11 @@ inline std::array<float, 16> reflectedWorldToClip(const float* main, float water
 inline constexpr bool reversesWinding = true;
 
 // NDC rectangle the reflection pass can touch (its pixel scissor): x0,y0 .. x1,y1.
-struct NdcRect { float x0, y0, x1, y1; };
+struct NdcRect {
+    float x0, y0, x1, y1;
+    float scaleX = 1, scaleY = 1, biasX = 0, biasY = 0;
+    bool keepAll = false, noNear = false, noFar = false;
+};
 // Pixel scissor (x, y, w, h) in a pass of passW x passH pixels -> NDC, widened one pixel per side, clamped to [-1, 1].
 // Same X/Y mapping as paddedPixels (ndc*0.5+0.5 times size).
 inline NdcRect scissorNdcRect(int x, int y, int w, int h, int passW, int passH) {
@@ -91,11 +123,24 @@ struct View {
     std::array<float, 16> worldToClip;
     std::array<std::array<float, 4>, 6> planes{};
     float waterElevation;
+    bool keepAll = false;
 
-    // `rect`, when given, replaces the four side planes with the rectangle's edges (a box outside it cannot touch a
-    // pixel inside the scissor); without it the full clip volume stays (the Low/Medium bake).
+    // `rect` carries the live rim transform and replaces the four side planes
+    // with the scissor edges. Without it the Low/Medium bake stays unchanged.
     View(const float* main, float water, const NdcRect* rect = nullptr)
         : worldToClip(reflectedWorldToClip(main, water)), waterElevation(water) {
+        if (rect) {
+            keepAll = rect->keepAll;
+            for (int col = 0; col < 4; ++col) {
+                float* m = worldToClip.data() + col * 4;
+                m[0] = m[0] * rect->scaleX + m[3] * rect->biasX;
+                m[1] = m[1] * rect->scaleY + m[3] * rect->biasY;
+                // Debug only: extend reverse-Z depth faces by 10,000x, preserving
+                // ordering. CPU planes below are disabled independently as well.
+                if (rect->noNear) m[2] *= 0.0001f;
+                if (rect->noFar) m[2] = m[2] * 0.9999f + m[3] * 0.0001f;
+            }
+        }
         // Native Vulkan clip volume: -w <= x,y <= w, 0 <= z <= w.
         // Reverse Z changes which depth face is near, not these half-spaces.
         for (int col = 0; col < 4; ++col) {
@@ -111,12 +156,13 @@ struct View {
                 planes[2][col] = m[3] + m[1];
                 planes[3][col] = m[3] - m[1];
             }
-            planes[4][col] = m[2];
-            planes[5][col] = m[3] - m[2];
+            planes[4][col] = rect && rect->noFar ? 0.0f : m[2];
+            planes[5][col] = rect && rect->noNear ? 0.0f : m[3] - m[2];
         }
     }
 
     bool intersects(std::array<float, 3> lo, const std::array<float, 3>& hi) const {
+        if (keepAll) return true;
         if (wp_clip_distance(hi[2], waterElevation) < 0.0f) return false;
         lo[2] = (std::max)(lo[2], waterElevation);
         for (const auto& p : planes) {
