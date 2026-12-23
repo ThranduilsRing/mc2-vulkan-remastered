@@ -1629,13 +1629,34 @@ def _high_first(free: List[int]) -> List[int]:
     return sorted(free, key=lambda i: i < 2) if slot_count() > 2 else free
 
 
-def _first(queue: List[dict], order: bool) -> dict:
+LONG_GAME_S = 120.0      # a game that plays longer than this (most take 45 s) may play for ten minutes
+PAST_ALONE_S = 300.0     # so long after its request a lane's timing run has the line to itself, whoever plays
+
+
+def _goes_past(queue: List[dict], now: Optional[float]) -> Optional[dict]:
+    """The run that may go while a lane's timing run waits for an empty card behind a long game. 12-23 10:39: a click proof held one place for ten
+    minutes, a timing run headed the line, seven short runs stood behind it and three places were empty. The same behind a merge: its rows come first,
+    one after the other, so the timing run cannot start before they are through (10:55: 329 s in the line, one game on the card)."""
+    now = time.time() if now is None else now
+    head = queue[0]
+    if not head.get("exclusive") or head.get("gate"):
+        return None
+    playing = [r for _, r in _records() if _holder_alive(r)]
+    if any(r.get("exclusive") for r in playing):
+        return None
+    long = 0 <= now - _number(head.get("queued"), 0.0) < PAST_ALONE_S and any(_age(r, "since", 0.0, now) > LONG_GAME_S for r in playing)
+    if not long and not any(r.get("merge") for r in playing):
+        return None
+    return next((t for t in queue[1:] if "places" in t and not t.get("exclusive")), None)
+
+
+def _first(queue: List[dict], order: bool, now: Optional[float] = None) -> dict:
     """The ticket whose turn it is. An older checkout knows places 0 and 1 only: while both are taken and another is free, the run behind it goes on;
     when one of the two comes free it is first again."""
     known = [i for i in range(slot_count()) if not _holder_alive(_read(slot_path(i))) or (_read(slot_path(i)) or {}).get("legacy_guard")]
     if not order or not known or min(known) < 2:
-        return queue[0]
-    return next((t for t in queue if "places" in t or t.get("exclusive")), queue[0])
+        return (order and _goes_past(queue, now)) or queue[0]
+    return _goes_past(queue, now) or next((t for t in queue if "places" in t or t.get("exclusive")), queue[0])
 
 
 def _in_order(queue: List[dict], now: float) -> List[dict]:
@@ -1854,7 +1875,7 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
                     and _kept_for_merge(ticket, now)
                 ticket["priority"] = TURN if turn else priority
                 queue = _in_order(queue, now) if order else sorted(queue, key=lambda t: _number(t.get("priority"), 1.0))   # stable: FIFO within a class
-                head = _first(queue, order) is ticket
+                head = _first(queue, order, now) is ticket
                 records = _records()
                 if any(_batch_member(rec) and _holder_alive(rec) for _, rec in records):
                     _join_batch(label)

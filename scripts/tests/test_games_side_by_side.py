@@ -175,3 +175,26 @@ def test_the_places_an_older_checkout_can_use_are_taken_last(tmp_path, monkeypat
             assert [r["slot"] for _, r in hl._records() if r] == [place], slots
         finally:
             hl.release()
+
+
+def test_short_runs_go_past_a_timing_run_that_waits_for_a_long_game(tmp_path, monkeypatch):
+    monkeypatch.setenv("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json"))
+    monkeypatch.setenv("MC2_HOST_GAME_SLOTS", "3")
+    now = hl.time.time()
+    timing, old, small = {"exclusive": True, "queued": now - 20, "places": 3}, {"queued": now - 10}, {"queued": now - 5, "places": 3}
+    line = [timing, old, small]
+    hl.acquire("a proof", scan=lambda: [], log=lambda m: None)
+    try:
+        path, rec = next((p, r) for p, r in hl._records() if r)
+        assert hl._first(line, True, now) is timing                       # a short game: the timing run is next
+        hl._write_record(path, dict(rec, since_boot=rec["since_boot"] - hl.LONG_GAME_S - 1))
+        assert hl._first(line, True, now) is small
+        assert hl._first([timing, old], True, now) is timing              # an older checkout goes by its own order
+        late = dict(timing, queued=now - hl.PAST_ALONE_S - 1)
+        assert hl._first([late, small], True, now) is late                # not for ever
+        hl._write_record(path, dict(rec, merge=True))
+        assert hl._first([late, small], True, now) is small               # a merge's row plays, and the next one comes before the timing run
+        merge = dict(timing, gate=True)
+        assert hl._first([merge, small], True, now) is merge
+    finally:
+        hl.release()
