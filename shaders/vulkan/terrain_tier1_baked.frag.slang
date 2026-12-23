@@ -74,6 +74,7 @@ float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod);
 #include "terrain/world_patch_noise.slang"   // GROUND-MOTTLE-REF3: shared world patch field (vegetation colours from it too)
 #include "terrain/axis.slang"   // mc2ToRender: the POM view vector is built in the MC2 world frame
 #include "terrain/water_reactive.slang"   // gs_terrain / gs_bubbleWalls (glsl-studies 08 stranded froth)
+#define SS_OPEN_SEA_PLANE uH_heights   // 1091: the open-sea field follows the heights (declared below)
 #include "include/shore_surf.slang"   // WATER-SHORE-REDO: the water's own waves wet this ground (shore variety 5)
 #include "terrain/edge_haze.slang"   // edgeHazeAmount + EDGE_HAZE_SKY, shared with GL
 
@@ -1007,7 +1008,8 @@ void main() {
         SurfGround surfG; surfG.wet = 0.0; surfG.gloss = 0.0; surfG.film = 0.0; surfG.foam = 0.0; surfG.pale = 0.0;
         if (surfGround && TS_shorelineOn > 1 && kPlanarReflection == 0 && !baking && v_worldPos.z < uT.shorelineWaterElev + 17.0 && v_worldPos.z > uT.shorelineWaterElev - 40.0) {
             float2 down = baseNormal.xy / max(length(baseNormal.xy), 1e-4);
-            surfG = ssGround(v_worldPos.xy, v_worldPos.z - uT.shorelineWaterElev, down, max(length(mv_coarseGradient), 0.03), gmFootprint, uT.shorelineTime);
+            surfG = ssGround(v_worldPos.xy, v_worldPos.z - uT.shorelineWaterElev, down, max(length(mv_coarseGradient), 0.03), gmFootprint, uT.shorelineTime,
+                             ssOpenSea(v_worldPos.xy, uT.mapSide, uT.halfMap));   // 1091: still water has no surf
             float bare = cementHit ? 0.0 : (1.0 - F3pc) * (1.0 - materialSnow);
             surfG.wet *= bare; surfG.gloss *= bare; surfG.film *= bare; surfG.foam *= bare; surfG.pale *= bare;
             // Wet sand is darker and a little warmer, never blue: water between the grains sends less light back out.

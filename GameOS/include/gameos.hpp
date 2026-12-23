@@ -2154,6 +2154,10 @@ int gos_GetSkyNumber();
 // Mission surface bounds and the shared shadow sun clamp.
 void gos_SetMapHalfExtent(float halfExtent);
 void gos_SetWaterElevation(float elevation);
+// 1091: [Water] OpenSea of the map's .fit. -1 = the rule (RenderCore/open_water.h: open sea where a body covers 75 % of a map side), 0 = all
+// water is still, 1 = all of it is open sea. The terrain height snapshot builds the surf field from it.
+void gos_SetWaterOpenSea(int openSea);
+int gos_GetWaterOpenSea();
 int mc2WaterBiasLegacy();
 float mc2ShadowMinSunAltDeg();
 // MC2_SHADER_PATH_TINT: debug-only. 1 = each candidate ground shader outputs a

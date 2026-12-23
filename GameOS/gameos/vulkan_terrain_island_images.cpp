@@ -26,6 +26,9 @@
 #include "Gates/render_options.h"
 #include "../../code/job_system.h"
 #include "../../3rdparty/glm/glm/gtc/packing.hpp"
+#include "../../RenderCore/open_water.h"
+#include "gos_postprocess.h"
+#include "mc2fmt.h"
 
 extern bool g_terrainBiomeDetail2k;   // mclib/terrain_init.cpp: the biome's rock pair is 2048, so pad/road load their 2K cooks
 extern std::string g_terrainBiomeCliffAh, g_terrainBiomeCliffNra;   // mclib/terrain_init.cpp: the mission biome's cliff rock pair ("" = stock)
@@ -46,7 +49,10 @@ namespace vk_terrain_detail {
 // Copy the store's height field into the VK-owned buffer when the feed version changes
 // (map load and every height patch), never per frame.
 bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
-    if (feed.heightVersion == s->heightVersionCopied) return true; // unchanged
+    const gosPostProcess* pp = getGosPostProcess();
+    const float waterLevel = pp ? pp->getWaterElevation() : -1e30f;
+    const int openSea = gos_GetWaterOpenSea();
+    if (feed.heightVersion == s->heightVersionCopied && waterLevel == s->openSeaLevel && openSea == s->openSeaOverride) return true; // unchanged
     if (!feed.heightCpu || feed.heightBytes == 0) return false;
     // The AO bake is per mission: a strided fingerprint of the field tells a new map from a crater patch on the same one.
     const std::span<const float> heights{feed.heightCpu, static_cast<size_t>(feed.heightBytes) / sizeof(float)};
@@ -81,7 +87,20 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
             packed[static_cast<size_t>(y + 1) * gradients->side + x + 1][3] = rise > 90.509668f ? 1.0f : 0.0f;
         }
     }
-    if (!ensure_height_capacity(s, static_cast<VkDeviceSize>(feed.heightBytes))) return false;
+    // 1091: the open-sea field (0 still water .. 1 open sea, one float per map vertex) follows the heights in the same buffer, which the
+    // water and ground shaders already bind (shore_surf.slang ssOpenSea). Too short a height field gets no plane: the shaders then keep the surf.
+    const bool fullGrid = side >= 2 && heights.size() >= static_cast<size_t>(side) * side;
+    const auto openField = fullGrid ? mc2::openwater::build(heights, static_cast<int>(side), waterLevel, openSea) : mc2::openwater::Field{};
+    const VkDeviceSize planeOffset = static_cast<VkDeviceSize>(side) * side * sizeof(float);
+    const VkDeviceSize heightBufBytes = fullGrid ? planeOffset + openField.value.size() * sizeof(float) : static_cast<VkDeviceSize>(feed.heightBytes);
+    if (fullGrid && !s->planar) {
+        std::string line = mc2::openwater::describe(openField, static_cast<int>(side), openSea);
+        if (line != s->openSeaLog) {
+            mc2::fmt::print_err("[OPEN_WATER v1] level={:.1f} {}\n", static_cast<double>(waterLevel), line);
+            s->openSeaLog = std::move(line);
+        }
+    }
+    if (!ensure_height_capacity(s, std::max(heightBufBytes, static_cast<VkDeviceSize>(feed.heightBytes)))) return false;
     // The height SSBO is version-gated (rare rewrite: mission load / crater deform) and a prior terrain submit may still read it.
     // A rewrite (crater deform) replaces the buffer instead: the old one retires on the open-frame ticket and the descriptors repoint lazily per parity.
     if (s->heightVersionCopied != UINT64_MAX &&
@@ -93,6 +112,8 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     void* p = nullptr;
     if (vmaMapMemory(s->allocator, s->heightBuf.allocation(), &p) != VK_SUCCESS) return false;
     std::memcpy(p, feed.heightCpu, static_cast<size_t>(feed.heightBytes));
+    if (fullGrid)
+        std::memcpy(static_cast<char*>(p) + planeOffset, openField.value.data(), openField.value.size() * sizeof(float));
     vmaUnmapMemory(s->allocator, s->heightBuf.allocation());
     if (!s->planar) {
         // Replace the reference on every snapshot, even if the new upload cannot start.
@@ -101,6 +122,8 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
             side, side, VK_FORMAT_R32_SFLOAT, feed.heightCpu, static_cast<size_t>(feed.heightBytes), false);
     }
     s->heightVersionCopied = feed.heightVersion;
+    s->openSeaLevel = waterLevel;
+    s->openSeaOverride = openSea;
     ++g_health.heightSnapshots;
     return true;
 }

@@ -240,6 +240,9 @@ void gos_SetWaterElevation(float elevation) {
     gosPostProcess* pp = getGosPostProcess();
     if (pp) pp->setWaterElevation(elevation);
 }
+static int g_waterOpenSea = -1;
+void gos_SetWaterOpenSea(int openSea) { g_waterOpenSea = openSea < 0 ? -1 : openSea != 0 ? 1 : 0; }
+int gos_GetWaterOpenSea() { return g_waterOpenSea; }
 
 
 

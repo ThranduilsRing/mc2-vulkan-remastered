@@ -215,8 +215,8 @@ Case place(int i) {
     return {float2(-3900.0f + std::fmod(k * 611.7f, 7800.0f), -3900.0f + std::fmod(k * 397.3f, 7800.0f)), 20.0f + std::fmod(k * 13.77f, 400.0f)};
 }
 using Ground = std::array<float, 5>;
-Ground ground(float2 at, float z, float tanS, float px, float time) {
-    const SurfGround g = ssGround(at, z, float2(0.0f, -1.0f), tanS, px, time);
+Ground ground(float2 at, float z, float tanS, float px, float time, float open = 1.0f) {
+    const SurfGround g = ssGround(at, z, float2(0.0f, -1.0f), tanS, px, time, open);
     return {g.wet, g.gloss, g.film, g.foam, g.pale};
 }
 // What water_geom.frag does with the breakers: foam cover, its bright part and the slope at one place.
@@ -253,6 +253,30 @@ TEST_CASE("ShoreSurf/sweep: the ground has no jump in height, in time or along t
     CAPTURE(height.jump); CAPTURE(height.at); CAPTURE(time.jump); CAPTURE(time.at); CAPTURE(coast.jump); CAPTURE(coast.at);
     CHECK(height.jump < kSweep); CHECK(time.jump < kSweep); CHECK(coast.jump < kSweep);
     CHECK(height.high > 0.9f); CHECK(time.high > 0.9f);
+}
+
+TEST_CASE("ShoreSurf/still water (1091): no foam, film or washed rock, a thin damp line only, and no jump from still to open sea") {
+    using namespace shoresurf;
+    Sweep height, open;
+    int i = 0;
+    for (const float tanS : kSlopes)
+        for (const float px : kPixels)
+            for (int k = 0; k < 6; ++k) {
+                const Case c = place(++i);
+                for (float z = -45.0f; z < 20.0f; z += 0.05f) {
+                    CAPTURE(tanS); CAPTURE(px); CAPTURE(z);
+                    const Ground still = ground(c.at, z, tanS, px, c.time, 0.0f);
+                    CHECK(still[1] == 0.0f); CHECK(still[2] == 0.0f); CHECK(still[3] == 0.0f); CHECK(still[4] == 0.0f);
+                    if (z >= 1.5f) CHECK(still[0] == 0.0f);
+                    if (z <= -SS_SEAM) CHECK(still[0] == ground(c.at, z, tanS, px, c.time)[0]);   // the bed under the water is as before
+                }
+                sweep(height, -45.0, 20.0, 0.02, kWide, [&](float z) { return ground(c.at, z, tanS, px, c.time, 0.0f); });
+                sweep(height, -45.0, 20.0, 0.02, kWide, [&](float z) { return ground(c.at, z, tanS, px, c.time, 0.4f); });
+                for (const float z : {0.05f, 0.4f, 1.0f, 2.5f, 5.0f})
+                    sweep(open, 0.0, 1.0, 0.002, 1.0e-6, [&](float o) { return ground(c.at, z, tanS, px, c.time, o); });
+            }
+    CAPTURE(height.jump); CAPTURE(height.at); CAPTURE(open.jump); CAPTURE(open.at);
+    CHECK(height.jump < kSweep); CHECK(open.jump < kSweep);
 }
 
 TEST_CASE("ShoreSurf/sweep: the sand of any strength and pixel height has no jump") {
