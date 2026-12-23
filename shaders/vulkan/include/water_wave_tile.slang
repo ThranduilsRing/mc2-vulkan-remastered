@@ -15,9 +15,10 @@ static const float WT_WIND = 1.1999;                  // angle of the wind (AT_D
 // Side of the tile (wu; no common multiple), shortest wave (wu), octaves of length it holds, turn of its axes (rad).
 static const float4 WT_TILE[3] = { float4(59.0, 0.5, 1.5849625, 0.3), float4(181.0, 1.5, 2.0, 1.1), float4(743.0, 6.0, 3.0, 2.0) };
 // Slope variance (both axes together) per octave of wave length, from 0.375 wu up: row 0 = every map (the strength of the ripple map it replaced),
-// row 1 = the atoll sea (the four ripple sizes the owner approved, 12-22).
-static const float WT_VAR[14] = { 0.00684, 0.00386, 0.00225, 0.00128, 0.00055, 0.00013, 0.00002,
-                                  0.0,     0.00064, 0.00255, 0.00329, 0.00250, 0.00195, 0.00126 };
+// row 1 = the atoll sea (the four ripple sizes the owner approved, 12-22). The first tile begins at 0.5 wu and fills 0.585 of the first octave: the
+// value is what that octave had, divided by 0.585. Left out: waves under 0.375 wu (8 cm), finer than a pixel in all but the closest views, and 1 % of the atoll's above 48 wu.
+static const float WT_VAR[14] = { 0.00462, 0.00386, 0.00225, 0.00128, 0.00055, 0.00013, 0.00002,
+                                  0.00005, 0.00064, 0.00255, 0.00329, 0.00250, 0.00190, 0.00118 };
 
 struct TileWave {
     float2 turns;     // whole waves across the tile, along its two axes

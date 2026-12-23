@@ -22,11 +22,11 @@ inline AtollBake atollBakeFor(float key, std::optional<float> level) {
 inline float atollStrength(const AtollBake& baked, float key) { return baked.on ? key : 0.0f; }
 
 // Which wind waves this frame's tiles hold (water_wave_field.comp.slang): none, those of every sea, or those of the atoll sea. The atoll's only where
-// water_geom.frag.slang shades the atoll sea (`atoll` there), so the arguments are what it reads: F.foam.w, F.debug.y, F.hazeHorizon.w, F.f3.w and
-// the terrain's visual field.
+// water_geom.frag.slang shades the atoll sea (`atoll` there), so the arguments are what it reads: F.foam.w, low base quality or low water detail
+// (either draws no waves), F.hazeHorizon.w, F.f3.w and the terrain's visual field.
 enum class WaveTiles { None = 0, Sea = 1, Atoll = 2 };
-inline WaveTiles waveTilesFor(float variety, float lowDetail, float strength, float shoreLook, bool visualField) {
-    if (static_cast<int>(variety + 0.5f) != 5 || lowDetail >= 0.5f) return WaveTiles::None;
+inline WaveTiles waveTilesFor(float variety, bool noWaves, float strength, float shoreLook, bool visualField) {
+    if (static_cast<int>(variety + 0.5f) != 5 || noWaves) return WaveTiles::None;
     return strength > 0.0f && visualField && static_cast<int>(shoreLook + 0.5f) == 2 ? WaveTiles::Atoll : WaveTiles::Sea;
 }
 

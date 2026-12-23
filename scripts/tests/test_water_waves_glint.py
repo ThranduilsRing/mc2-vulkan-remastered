@@ -100,6 +100,9 @@ def test_the_wave_tiles_and_the_water_agree_on_where_the_atoll_sea_is():
     assert "int shorelineLook = max(int(F.f3.w + 0.5) - 1, 0);" in SRC
     comp = (ROOT / "shaders/vulkan/water_wave_field.comp.slang").read_text(encoding="utf-8")
     assert re.search(r"#define WT_ROW\s+\(P\.v\[0\]\.w > 1\.5 \? 1 : 0\)", comp)   # fog_color.w = WaveTiles, never a rule of its own
+    # No pass where the water reads no tiles: low base quality (kLowWater) or low water detail (F.debug.y).
+    host = (ROOT / "GameOS/gameos/vulkan_water_wave_field.cpp").read_text(encoding="utf-8")
+    assert "const bool noWaves = s->lowQuality || params.debug[1] >= 0.5f;" in host and "waveTilesFor(params.foam[3], noWaves," in host
     # "Real waves" (shorelineLook 2) keeps the roughness its own waves added.
     assert "if (!atoll) waveVar += wind.lost;" in SRC
 
