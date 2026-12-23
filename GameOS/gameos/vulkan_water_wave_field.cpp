@@ -41,11 +41,12 @@ bool createImage(WaterIsland* s, WaveField& b) {
     VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     si.magFilter = si.minFilter = VK_FILTER_LINEAR; si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-    si.anisotropyEnable = VK_TRUE; si.maxAnisotropy = 4.0f;   // 12 degrees above the water a pixel is five times as long as wide
+    auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
+    si.anisotropyEnable = ctx.featureEnabled("samplerAnisotropy") ? VK_TRUE : VK_FALSE;
+    si.maxAnisotropy = 4.0f;   // 12 degrees above the water a pixel is five times as long as wide
     si.maxLod = VK_LOD_CLAMP_NONE;
     if (!mc2vk::create(b.sampler, s->device, [&](auto* h) { return vkCreateSampler(s->device, &si, nullptr, h); })) return false;
     // The water's descriptor must be readable from the first frame, also where the pass never runs (Low, older looks).
-    auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
     return mc2vk::submitOneShot(ctx, [&](VkCommandBuffer cb) {
         mc2vk::sync::cmdImageBarrier(ctx, cb, b.image.get(), kWaveRange, VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_NONE, 0,
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
@@ -112,7 +113,8 @@ void prepare_wave_field(WaterIsland* s, uint32_t par, VkBuffer ringBuffer, bool 
         b.ring[par] = ringBuffer;
     }
     // fog_color.w tells both shaders which waves this frame has.
-    const auto tiles = b.pipe ? mc2::water::waveTilesFor(params.foam[3], params.debug[1], params.hazeHorizon[3], params.f3[3], visualField)
+    const bool noWaves = s->lowQuality || params.debug[1] >= 0.5f;   // kLowWater and F.debug.y of the water shader
+    const auto tiles = b.pipe ? mc2::water::waveTilesFor(params.foam[3], noWaves, params.hazeHorizon[3], params.f3[3], visualField)
                               : mc2::water::WaveTiles::None;
     s->waveFieldOn = tiles != mc2::water::WaveTiles::None;
     params.fog_color[3] = static_cast<float>(tiles);

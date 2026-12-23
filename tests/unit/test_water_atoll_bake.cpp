@@ -26,12 +26,12 @@ TEST_CASE("AtollBake/cache: the fields are baked again when the atoll is switche
 }
 
 TEST_CASE("AtollBake/waves: the tiles hold the atoll's waves only where the shader shades the atoll sea") {
-    CHECK(waveTilesFor(5, 0, 1, 2, true) == WaveTiles::Atoll);    // the coastal shoreline on the island map
-    CHECK(waveTilesFor(5, 0, 1, 1, true) == WaveTiles::Sea);      // shoreline "Current" on the same map
-    CHECK(waveTilesFor(5, 0, 1, 0, true) == WaveTiles::Sea);
-    CHECK(waveTilesFor(5, 0, 1, 3, true) == WaveTiles::Sea);      // "Real waves"
-    CHECK(waveTilesFor(5, 0, 1, 2, false) == WaveTiles::Sea);     // no visual field: nothing says where the reef is
-    CHECK(waveTilesFor(5, 0, 0, 2, true) == WaveTiles::Sea);      // every other map
-    for (const float variety : {0.0f, 1.0f, 4.0f, 6.0f}) CHECK(waveTilesFor(variety, 0, 1, 2, true) == WaveTiles::None);
-    CHECK(waveTilesFor(5, 1, 1, 2, true) == WaveTiles::None);     // Low draws no waves
+    CHECK(waveTilesFor(5, false, 1, 2, true) == WaveTiles::Atoll);    // the coastal shoreline on the island map
+    CHECK(waveTilesFor(5, false, 1, 1, true) == WaveTiles::Sea);      // shoreline "Current" on the same map
+    CHECK(waveTilesFor(5, false, 1, 0, true) == WaveTiles::Sea);
+    CHECK(waveTilesFor(5, false, 1, 3, true) == WaveTiles::Sea);      // "Real waves"
+    CHECK(waveTilesFor(5, false, 1, 2, false) == WaveTiles::Sea);     // no visual field: nothing says where the reef is
+    CHECK(waveTilesFor(5, false, 0, 2, true) == WaveTiles::Sea);      // every other map
+    for (const float variety : {0.0f, 1.0f, 4.0f, 6.0f}) CHECK(waveTilesFor(variety, false, 1, 2, true) == WaveTiles::None);
+    for (const float strength : {0.0f, 1.0f}) CHECK(waveTilesFor(5, true, strength, 2, true) == WaveTiles::None);   // Low draws no waves
 }
