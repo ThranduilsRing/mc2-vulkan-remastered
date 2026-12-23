@@ -13,11 +13,16 @@
 #include <iterator>
 #include <format>
 #include <memory>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "economy_rules.h"
+#include "mc2str.h"
 
 namespace {
 
@@ -32,7 +37,12 @@ struct LogisticsVariant {
     bool sold = false;   // the campaign's purchase files list it
     const Chassis* getChassis() const { return &chassis; }
 };
-struct LogisticsPilot {};
+struct LogisticsPilot {
+    std::string file;
+    bool used = false;
+    bool isUsed() const { return used; }
+    const std::string& getFileName() const { return file; }
+};
 struct FitIniFile { std::vector<const LogisticsVariant*> written; std::vector<std::string> pilotKeys; };   // pilotKeys: the Pilot key each unit wrote (empty: none)
 struct LogisticsMech {
     LogisticsVariant* variant = nullptr;
@@ -40,16 +50,18 @@ struct LogisticsMech {
     std::string keptPilotKey;
     int forceGroup = 0;
     LogisticsVariant* getVariant() const { return variant; }
-    void setPilot(LogisticsPilot* p) { pilot = p; }
+    LogisticsPilot* getPilot() { return pilot; }
+    const std::string& getKeptPilotKey() const { return keptPilotKey; }
+    void setPilot(LogisticsPilot* p) { pilot = p; if (p) p->used = true; }
     void setForceGroup(int g) { forceGroup = g; }
     void keepPilotKey(std::string key) { keptPilotKey = std::move(key); }
-    void save(FitIniFile& file, int) const { file.written.push_back(variant); file.pilotKeys.push_back(pilot ? "pmwolf" : keptPilotKey); }   // LogisticsMech::save writes the pilot's file name, else the kept key
+    void save(FitIniFile& file, int) const { file.written.push_back(variant); file.pilotKeys.push_back(pilot ? pilot->file : keptPilotKey); }   // LogisticsMech::save writes the pilot's file name, else the kept key
 };
 
 struct LogisticsData {
     using MechList = std::vector<LogisticsMech*>;
     std::vector<std::unique_ptr<LogisticsMech>> inventory;
-    LogisticsPilot pilot;
+    std::vector<LogisticsPilot> pilots{{"pmwolf"}, {"pmhawk"}};   // the roster's pilots, by profile file name
     bool campaignSells(const LogisticsVariant* pVar) const { return pVar->sold; }
     bool footHidden(const LogisticsVariant* pVar) const;
     MechList getInventory() {
@@ -57,19 +69,22 @@ struct LogisticsData {
 #include "foot_inventory_view.inc"
         return snapshot;
     }
-    // loadMech from the push onto the inventory; a shown unit with a Pilot key takes a pilot and the next force group slot.
-    std::expected<void, long> loadMech(LogisticsVariant* variant, bool hasPilotKey, int& count) {
+    // loadMech from the push onto the inventory to the pilot loop (all verbatim): a shown unit with a Pilot key takes the pilot of that
+    // name that no unit holds, and the next force group slot.
+    std::expected<void, long> loadMech(LogisticsVariant* variant, std::optional<std::string> pilotKey, int& count) {
         auto mech = std::make_unique<LogisticsMech>();
         mech->variant = variant;
         LogisticsMech* pMech = mech.get();
-        const std::optional<std::string> pilotKey = hasPilotKey ? std::optional<std::string>("pmwolf") : std::nullopt;
 #include "foot_load_mech.inc"
         if ( pilotKey )
         {
-            pMech->setPilot(&pilot);
-            if (++count > -1 && count < 13) pMech->setForceGroup(count);
+            if ( false ) {}
+#include "foot_pilot_loop.inc"
         }
         return {};
+    }
+    std::expected<void, long> loadMech(LogisticsVariant* variant, bool hasPilotKey, int& count) {
+        return loadMech(variant, hasPilotKey ? std::optional<std::string>("pmwolf") : std::nullopt, count);
     }
     void loadReport() {
 #include "foot_load_report.inc"
@@ -81,6 +96,136 @@ struct LogisticsData {
 
 #include "foot_hidden.inc"
 
+}
+
+// The real campaignSells (the campaign's purchase files and its cache key), over a purchase-file store the test switches by campaign.
+namespace sells {
+constexpr long NO_ERR = 0;
+std::map<std::string, std::map<std::string, std::vector<std::string>>> store;   // campaign -> purchase file path -> [Mechs] stems
+std::string mounted;                                                           // the campaign whose data the virtual file system serves
+struct FitIniFile {
+    const std::vector<std::string>* mechs = nullptr;
+    long open(const char* path) {
+        const auto& files = store[mounted];
+        const auto at = files.find(path);
+        if (at == files.end()) return -1;
+        mechs = &at->second;
+        return NO_ERR;
+    }
+    long seekBlock(const char* block) { return std::string(block) == "Mechs" && mechs ? NO_ERR : -1; }
+    long readIdString(const char* key, char* out, long size) {
+        const long n = std::atol(std::string(key).substr(4).c_str());
+        if (!mechs || n >= static_cast<long>(mechs->size())) return -1;
+        std::snprintf(out, static_cast<size_t>(size), "%s", (*mechs)[static_cast<size_t>(n)].c_str());
+        return NO_ERR;
+    }
+};
+struct MissionInfo {
+    std::string campaign;
+    std::vector<std::string> paths, granted;
+    const std::string& getCampaignName() const { return campaign; }
+    long getAllPurchaseFiles(const char** list, long& maxCount) { maxCount = static_cast<long>(paths.size()); for (size_t i = 0; i < paths.size(); ++i) list[i] = paths[i].c_str(); return 0; }
+    int getAdditionalPurachaseFiles(const char** list, long& maxCount) { maxCount = static_cast<long>(granted.size()); for (size_t i = 0; i < granted.size(); ++i) list[i] = granted[i].c_str(); return 0; }
+};
+struct Variant { std::string file; const std::string& getFileName() const { return file; } };
+struct LogisticsData {
+    std::unique_ptr<MissionInfo> missionInfo;
+    mutable std::string campaignSoldKey;
+    mutable std::set<std::string> campaignSoldStems;
+    bool campaignSells(const Variant* pVar) const;
+    // What every rebuild of missionInfo does (logisticsdata_init.cpp, logisticsdata_save.cpp reloadForModLayers): a new missionInfo and a cleared cache.
+    void rebuild(const std::string& campaign) {
+        missionInfo = std::make_unique<MissionInfo>();
+        campaignSoldKey.clear(); campaignSoldStems.clear();
+        missionInfo->campaign = campaign;
+        missionInfo->paths = {"data/campaign/purchase.fit"};   // TangoMaster and MC2X-TCE list the same path
+        mounted = campaign;
+    }
+};
+#include "foot_campaign_sells.inc"
+}
+
+TEST_CASE("foot infantry seam: TangoMaster then MC2X-TCE, and the other way round, show the same infantry as each campaign alone (the real campaignSells)") {
+    using namespace sells;
+    store.clear();
+    store["TangoMaster"]["data/campaign/purchase.fit"] = {"bushwacker", "lrmcarrier"};
+    store["MC2X-TCE"]["data/campaign/purchase.fit"] = {"bushwacker", "elemental", "trooper"};
+    const Variant elemental{"data/objects/Elemental.csv"}, trooper{"data/objects/trooper.csv"}, bushwacker{"data/objects/bushwacker.csv"};
+    struct Seen { bool elemental, trooper, bushwacker; };
+    const auto seen = [&](LogisticsData& data) { return Seen{data.campaignSells(&elemental), data.campaignSells(&trooper), data.campaignSells(&bushwacker)}; };
+    LogisticsData alone;
+    alone.rebuild("TangoMaster"); const Seen tangoAlone = seen(alone);
+    alone.rebuild("MC2X-TCE"); const Seen tceAlone = seen(alone);
+    CHECK_FALSE(tangoAlone.elemental);
+    CHECK(tceAlone.elemental);
+    CHECK(tceAlone.trooper);
+    for (const char* first : {"TangoMaster", "MC2X-TCE"}) {
+        const std::string second = std::string(first) == "TangoMaster" ? "MC2X-TCE" : "TangoMaster";
+        CAPTURE(first);
+        LogisticsData data;
+        data.rebuild(first); seen(data);                                  // the first campaign is played, its cache filled
+        data.rebuild(second);
+        const Seen after = seen(data);
+        const Seen want = second == "TangoMaster" ? tangoAlone : tceAlone;
+        CHECK(after.elemental == want.elemental);
+        CHECK(after.trooper == want.trooper);
+        CHECK(after.bushwacker == want.bushwacker);
+    }
+    // Without the reset in a rebuild the answer of the first campaign would stay for the second only if the key matched; the key names the campaign too.
+    LogisticsData switched;
+    switched.rebuild("TangoMaster"); seen(switched);
+    switched.missionInfo->campaign = "MC2X-TCE"; mounted = "MC2X-TCE";   // no clear(): only the key tells the campaigns apart
+    const Seen viaKey = seen(switched);
+    CHECK(viaKey.elemental == tceAlone.elemental);
+    CHECK(viaKey.trooper == tceAlone.trooper);
+    // The same campaign name with its layers changed under it (a mod toggled): the rebuild's reset makes the cache read the new files.
+    LogisticsData layers;
+    layers.rebuild("MC2X-TCE"); CHECK(seen(layers).elemental);
+    store["MC2X-TCE"]["data/campaign/purchase.fit"] = {"bushwacker"};
+    CHECK(seen(layers).elemental);                                           // no rebuild: the cache is kept by design
+    layers.rebuild("MC2X-TCE");
+    CHECK_FALSE(seen(layers).elemental);
+}
+
+TEST_CASE("foot infantry seam: a pilot a unit already holds is not given a second time (the real pilot loop)") {
+    LogisticsVariant tank, tank2;   // shown units
+    LogisticsData data;
+    int count = 0;
+    CHECK(data.loadMech(&tank, std::string("pmwolf"), count).has_value());
+    CHECK(data.loadMech(&tank2, std::string("PMWOLF"), count).has_value());   // the same pilot named again (a file's keys match without case)
+    REQUIRE(data.inventory.size() == 2);
+    CHECK(data.inventory[0]->pilot == &data.pilots[0]);
+    CHECK(data.inventory[0]->forceGroup == 1);
+    CHECK(data.inventory[1]->pilot == nullptr);                                 // one holder only
+    CHECK(data.inventory[1]->forceGroup == 0);
+    CHECK(count == 1);
+    CHECK(data.loadMech(&tank2, std::string("pmhawk"), count).has_value());
+    CHECK(data.inventory[2]->pilot == &data.pilots[1]);
+    CHECK(count == 2);
+}
+
+TEST_CASE("foot infantry seam: a deployed mech keeps its pilot when a hidden infantry unit names the same one") {
+    LogisticsVariant infantry; infantry.chassis.foot = true;
+    LogisticsVariant mech;
+    LogisticsData first;
+    int count = 0;
+    CHECK(first.loadMech(&infantry, std::string("pmwolf"), count).has_value());   // hidden: keeps the key, holds no pilot
+    CHECK(first.loadMech(&mech, std::string("pmwolf"), count).has_value());       // the free pilot goes to the mech
+    REQUIRE(first.inventory[1]->pilot != nullptr);
+    FitIniFile saved;
+    first.save(saved);
+    REQUIRE(saved.pilotKeys.size() == 2);
+    CHECK(saved.pilotKeys[0].empty());                                            // the hidden unit gives the key up: one holder in the file
+    CHECK(saved.pilotKeys[1] == "pmwolf");
+    // The next load, with the infantry visible and first in the file (the reward sells it), still leaves the pilot with the mech.
+    infantry.sold = true;
+    LogisticsData second;
+    count = 0;
+    CHECK(second.loadMech(&infantry, saved.pilotKeys[0].empty() ? std::nullopt : std::optional<std::string>(saved.pilotKeys[0]), count).has_value());
+    CHECK(second.loadMech(&mech, saved.pilotKeys[1], count).has_value());
+    CHECK(second.inventory[0]->pilot == nullptr);
+    CHECK(second.inventory[1]->pilot == &second.pilots[0]);
+    CHECK(second.inventory[1]->forceGroup == 1);
 }
 
 TEST_CASE("foot infantry seam: a save with 8 infantry keeps all 8 in the file and lists, pilots and deploys none of them") {

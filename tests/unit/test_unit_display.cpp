@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -727,6 +728,159 @@ TEST_CASE("unit icons: storage, purchase, salvage and the mission give one sheet
             }
         }
     }
+}
+
+namespace frozen_1b8726 {
+using namespace unit_icons;
+// The front-art choice of apply (storage, purchase, deployment) and of blit (the mission) as they stood at 1b8726c31e, before both asked
+// Registry::front: two rules, copied here so the test itself shows where they parted. Widgets and the class silhouette are left out.
+inline const Icon* apply(const Art& art, const HudEnv& env, const Subject& subject, long index) {
+    const auto& reg = art.registry;
+    const auto& prio = art.priority;
+    const bool ground = groundVehicleRules(subject);
+    const std::string sheet = env.mechSheet;   // the template's sheet
+    const std::string ownSheet = ground && index >= 0 ? (subject.sheet == kVehicleStrip ? env.vehicleSheet : canonical(subject.sheet)) : std::string{};
+    if (subject.vehicle && subject.sheet.empty() && index <= 0) index = -1;
+    const auto vehicleArt = [&](std::string_view key) {
+        const auto found = prio.find(canonical(std::string(key)));
+        return namedHudServesVehicle(ground, found == prio.end() ? kBaseRank : found->second);
+    };
+    Query query;
+    query.stem = stemOf(subject.file);
+    query.name = canonical(subject.name);
+    query.sheet = sheet;
+    query.index = index;
+    query.dataRank = env.rank(dataKeyOf(subject.file));
+    query.sheetRank = env.rank(sheet);
+    const auto tiered = [&](std::string_view stem, bool vehicle) { return std::format("hud/{}/front/{}", vehicle ? env.vehicleStrip : env.mechStrip, stem); };
+    const auto frontRank = [&](std::string_view key) -> int {
+        const auto found = prio.find(canonical(std::string(key)));
+        if (found == prio.end() || !reg.find(std::string(key))) return 1000001;
+        return namedHudServesVehicle(ground, found->second) ? found->second : 1000001;
+    };
+    query.hud = {hudFrontKey("front", query.stem, env.width, env.height, frontRank), tiered(query.stem, false), tiered(query.stem, true)};
+    std::erase_if(query.hud, [&](std::string_view key) { return !vehicleArt(key); });
+    query.vehicle = ground;
+    auto pick = ownSheet.empty() ? reg.select(prio, query)
+        : reg.vehicleArt(prio, vehicleHudKeys(query.stem, env.mechStrip, env.vehicleStrip), ownSheet, index, query.stem,
+                         env.stockServes(query.stem, ownSheet), env.bayServes(query.stem, ownSheet), env.rank(ownSheet));
+    const Icon* icon = pick.icon;
+    const auto byChassis = [&](std::string_view base) -> const Icon* {
+        const std::string chassis(base);
+        for (const auto& key : {"hud/front/" + chassis, tiered(base, false), tiered(base, true), tiered("bt2018_" + chassis, false), tiered("bt2018_" + chassis, true)})
+            if (const Icon* found = vehicleArt(key) ? reg.find(key) : nullptr) return found;
+        return nullptr;
+    };
+    if (!icon && ownSheet.empty()) {
+        const std::string base = query.stem.starts_with("bt2018_") ? query.stem.substr(7) : query.stem;
+        if ((icon = byChassis(base)) || (icon = byChassis(query.name))) pick.hud = icon;
+    }
+    if (!icon && !modOwned(query.dataRank) && modOwned(query.sheetRank) && !subject.vehicle) icon = reg.find(legacyKey("stock/" + sheet, index));
+    if (!icon && ownSheet.empty() && modOwned(query.dataRank)) {
+        const std::string modSheet = "data/art/mc2x_mechicons.tga";
+        if ((modSheet != sheet || subject.vehicle) && modOwned(env.rank(modSheet))) icon = reg.find(legacyKey(modSheet, index));
+    }
+    return icon;
+}
+// The mission: the sheet it draws from (MechIcon's hudSheet) and the mover's own cell; the kind of unit is read off the sheet alone.
+inline const Icon* blit(const Art& art, const HudEnv& env, const std::string& sheet, long index, const std::string& stem) {
+    const auto& reg = art.registry;
+    const auto& prio = art.priority;
+    const bool vehicle = sheet == env.vehicleSheet;
+    const auto rankOf = [&](const std::string& k) { return prio.contains(k) && reg.find(k) && namedHudServesVehicle(vehicle, prio.at(k)) ? prio.at(k) : 1000001; };
+    if (vehicle)
+        return reg.vehicleArt(prio, vehicleHudKeys(stem, env.mechStrip, env.vehicleStrip), sheet, index, stem, env.stockServes(stem, sheet), env.bayServes(stem, sheet), env.rank(sheet)).icon;
+    const std::string frontKey = hudFrontKey("front", stem, env.width, env.height, rankOf);
+    const std::string tiered = std::format("hud/{}/front/{}", std::filesystem::path(sheet).stem().string(), stem);
+    const Icon* found = reg.lookupHud(frontKey, tiered, rankOf(frontKey), rankOf(tiered), legacyKey(sheet, index), env.rank(sheet));
+    if (!found) {
+        const auto bayRank = prio.find(std::format("mech/{}", stem));
+        const bool bay = bayRank != prio.end() && bayPictureServes(false, bayRank->second, env.rank(sheet));
+        const std::string key = sheetCellPick(sheet, index, stem, env.stockServes(stem, sheet), bay, [&](std::string_view k) { return reg.find(std::string(k)) != nullptr; });
+        found = key.empty() ? nullptr : reg.find(key);
+    }
+    return found;
+}
+}
+
+TEST_CASE("unit icons: the old apply and blit choice parts on 4 TCE helicopter types, the one choice on none (table at 1b8726c31e and at the tip)") {
+    using namespace unit_icons;
+    constexpr int kStock = 1000000, kMod = 0;
+    struct World { const char* name; int dataRank; };
+    constexpr World worlds[] = {{"stock", kStock}, {"MC2X-TCE", kMod}, {"MCO", kMod}};
+    // csvCell: the cell of the chassis CSV, which the mission's BattleMech reads for a helicopter (a mech object); tableCell: what a
+    // campaign table says (setTableCell), put back by readVehicleCell; fitCell: a ground vehicle's General IconIndex, which the mission's
+    // GroundVehicle and readVehicleCell both read.
+    struct Unit { const char* stem; const char* authored; bool copter; long csvCell, tableCell, fitCell; };
+    constexpr Unit units[] = {
+        {"scoutcopter", "Scout Copter", true, 1, 26, 0}, {"lightcopter", "Light Copter", true, 2, 27, 0}, {"mediumcopter", "Medium Copter", true, 3, 28, 0}, {"heavycopter", "Heavy Copter", true, 4, 29, 0},
+        {"lrmcarrier", "LRM Carrier", false, 0, 31, 14}, {"apc1", "APC", false, 0, 32, 1}, {"jeep", "Jeep", false, 0, 33, 5}, {"hunter", "Hunter", false, 0, 34, 12}};
+    constexpr const char* modSheet = "data/art/mc2x_mechicons.tga";
+    struct Chassis { std::string appearance; const std::string& getAppearanceName() const { return appearance; } };
+    struct Variant {
+        std::string file; Chassis chassis; Subject subject;
+        const std::string& getFileName() const { return file; }
+        const Chassis* getChassis() const { return &chassis; }
+    };
+    std::set<std::string> oldHelicopters, oldVehicles, newHelicopters, newVehicles;   // the types that differ, over both sizes and all three data worlds
+    std::string oldAt;
+    for (const int width : {800, 1920}) {
+        const auto size = hudIconSource(width, width);
+        const std::string mechSheet = canonical(size.sheet), strip = canonical(hudIconSource(width, width, true).sheet);
+        for (const auto& world : worlds) {
+            Art art;
+            art.cell(mechSheet, 40); art.cell(strip, 40); art.cell(modSheet, 40);
+            const bool mod = world.dataRank == kMod;
+            HudEnv env;
+            env.width = size.width; env.height = size.height;
+            env.mechSheet = mechSheet; env.vehicleSheet = strip;
+            env.mechStrip = std::filesystem::path(size.sheet).stem().string(); env.vehicleStrip = std::filesystem::path(hudIconSource(width, width, true).sheet).stem().string();
+            env.rank = [&](std::string_view path) { return path.starts_with("data/objects/") ? world.dataRank : path == modSheet && mod ? kMod : kStock; };
+            env.stockServes = [](std::string_view, std::string_view) { return false; };
+            env.bayServes = [&](std::string_view stem, std::string_view) {
+                const std::string bay = "mech/" + std::string(stem);
+                return art.priority.contains(bay) && bayPictureServes(true, art.priority.at(bay), kStock);
+            };
+            std::vector<std::unique_ptr<Variant>> variants;
+            for (const auto& unit : units) {
+                const std::string stem = unit.stem;
+                if (unit.copter) {
+                    art.icon("hud/front/" + stem, kStock);   // the install ships every helicopter's picture loose
+                    if (std::string(world.name) == "MCO") art.icon("hud/" + env.mechStrip + "/front/" + stem, kMod);
+                } else if (mod) art.icon("mech/" + stem, kMod);
+                const std::string file = "data/objects/" + stem + (unit.copter ? "" : "_cat") + ".csv";
+                const Subject subject{file, unit.authored, 30.f, true, unit.copter ? std::string{} : std::string(kVehicleStrip), false, unit.copter};
+                variants.push_back(std::make_unique<Variant>(Variant{file, {unit.copter ? std::string{} : stem}, subject}));
+            }
+            for (size_t at = 0; at < std::size(units); ++at) {
+                const auto& unit = units[at];
+                const std::string stem = unit.stem;
+                const Subject& subject = variants[at]->subject;
+                // Storage holds the cell readVehicleCell leaves: a helicopter the CSV's, a vehicle the fit's; the mission's mover reads the
+                // same two files, not storage.
+                const long storageIndex = unit.copter ? unit.csvCell : unit.fitCell, moverIndex = unit.copter ? unit.csvCell : unit.fitCell;
+                CHECK(unit.tableCell != storageIndex);
+                const Icon* oldStorage = frozen_1b8726::apply(art, env, subject, storageIndex);
+                const Icon* oldMission = frozen_1b8726::blit(art, env, unit.copter ? mechSheet : strip, moverIndex, stem);
+                // The tip: one request from the chassis storage holds, one from the chassis the catalog finds by the mission's appearance stem.
+                const Pick storage = art.registry.front(art.priority, askFor(subject, storageIndex, env));
+                const auto found = subjectByStem(variants, stem, [](const Variant& v) { return v.subject; });
+                REQUIRE(found.has_value());
+                const Pick mission = art.registry.front(art.priority, askFor(*found, moverIndex, env));
+                CAPTURE(world.name); CAPTURE(width); CAPTURE(stem);
+                if (oldStorage != oldMission) {
+                    (unit.copter ? oldHelicopters : oldVehicles).insert(stem);
+                    oldAt += std::format("{}@{}:{} ", world.name, width, stem);
+                }
+                if (storage.icon != mission.icon) (unit.copter ? newHelicopters : newVehicles).insert(stem);
+            }
+        }
+    }
+    INFO("old rule parts at: " << oldAt);
+    CHECK(oldHelicopters.size() == 4);
+    CHECK(oldVehicles.empty());
+    CHECK(newHelicopters.empty());
+    CHECK(newVehicles.empty());
 }
 
 TEST_CASE("unit icons: apply and blit decide nothing of their own (one Registry::front, one frontPick)") {

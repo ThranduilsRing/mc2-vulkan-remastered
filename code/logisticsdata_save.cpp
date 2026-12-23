@@ -291,6 +291,8 @@ long	LogisticsData::save( FitIniFile& file )
 	for ( auto mIter = inventory.begin(); mIter != inventory.end(); ++mIter )
 		{
 			if ( !footHidden( (*mIter)->getVariant() ) ) (*mIter)->keepPilotKey( {} );   // a unit shown since the load has no stale key to write
+			else if ( std::ranges::any_of( inventory, [&]( const auto& other ) { return other->getPilot() && mc2::str::iequals( other->getPilot()->getFileName(), (*mIter)->getKeptPilotKey() ); } ) )
+				(*mIter)->keepPilotKey( {} );   // a pilot a deployed unit holds now: a second holder in the file would take it from that unit at the next load
 			(*mIter)->save( file, mechCount++ );
 		}
 
