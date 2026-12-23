@@ -17,13 +17,23 @@ struct Target {
     const float* cameraPos = nullptr; // optional terrain eye in Stuff/Y-up space
     VkImageView color = VK_NULL_HANDLE, depth = VK_NULL_HANDLE;
     VkRect2D scissor{};
+    // Live rim transform applies to each caller's own matrix (terrain and props
+    // have different source projections). The bake keeps the identity transform.
+    float scaleX = 1, scaleY = 1, biasX = 0, biasY = 0;
+    bool keepAll = false, noNear = false, noFar = false;
     Mc2GroundLightingFrame ground{};
-    // The moving reflection's scissor as an NDC rectangle of its pass (divisor-sized), for culling against it; false when
-    // the pass is unscissored or uses the target view (the bake), which keeps the full clip volume.
+    // The moving reflection's scissor and projection transform. An unscissored
+    // live pass still carries its rim transform; the bake keeps its own matrix.
     std::optional<NdcRect> scissorNdc() const {
-        if (!scissor.extent.width || useTargetView) return std::nullopt;
-        return scissorNdcRect(scissor.offset.x, scissor.offset.y, static_cast<int>(scissor.extent.width), static_cast<int>(scissor.extent.height),
-                              (w + divisor - 1) / divisor, (h + divisor - 1) / divisor);
+        if (useTargetView) return std::nullopt;
+        auto rect = scissor.extent.width
+            ? scissorNdcRect(scissor.offset.x, scissor.offset.y, static_cast<int>(scissor.extent.width), static_cast<int>(scissor.extent.height),
+                             (w + divisor - 1) / divisor, (h + divisor - 1) / divisor)
+            : NdcRect{-1, -1, 1, 1};
+        rect.scaleX = scaleX; rect.scaleY = scaleY;
+        rect.biasX = biasX; rect.biasY = biasY;
+        rect.keepAll = keepAll; rect.noNear = noNear; rect.noFar = noFar;
+        return rect;
     }
 };
 bool prepareTerrain(std::unique_ptr<mc2vk::IslandState>& state, Target& target, mc2vk::VulkanContext::RecordFn& record);

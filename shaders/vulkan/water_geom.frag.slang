@@ -1,5 +1,18 @@
 #include "include/retain_bindings.slang"
 #define PREC
+#define const static const
+#include "../include/water_planar.hglsl"
+#undef const
+
+// Screen UV remains the unit of the approved wave offsets. Only the final
+// lookup maps into the enlarged image; all eight taps obey the same envelope.
+float2 planarLookupUV(float2 screenUV, float2 shift, float2 screenSize, float2 imageSize, int rimMode) {
+    float2 reach = float2(WP_REACH_X, WP_REACH_Y);
+    float2 rim = float2(wp_rim_pixels(int(screenSize.x), 0, rimMode), wp_rim_pixels(int(screenSize.y), 1, rimMode));
+    float2 uv = ((screenUV + clamp(shift, -reach, reach)) * screenSize + rim) / (imageSize * WP_LIVE_DIVISOR);
+    float2 halfTexel = 0.5 / imageSize;
+    return clamp(uv, halfTexel, 1.0 - halfTexel);
+}
 // VK-P9a WATER-INTEROP -- Vulkan port of the MC2 armed water FS
 // (shaders/gos_terrain_water_mdi.frag), BASE-LAYER (o_isWater==1) subset with
 // Writes MRT: FragColor(0) + GBuffer1(1); spatial water reflection over HDRI/SH sky.
@@ -214,7 +227,7 @@ struct WaterFsParams {
     // LOOK-FOG-REFL-1: the post pass's haze inputs (fillWorldFogParams), so the reflected leg hazes by the same curve/colour.
     float4 hazeColor;       // fog colour rgb, fogMax
     float4 hazeRange;       // hazeStart, hazeFull (source wu), fog profile (4 = Off), horizon clamp on
-    float4 hazeHorizon;     // horizonFadeStartSin, horizonFadeEndSin, reflection haze on (0/1), unused
+    float4 hazeHorizon;     // horizonFadeStartSin, horizonFadeEndSin, reflection haze on (0/1), live mirror rim mode
     float4 hazeAtmoParams;  // u_atmoParams
     float4 hazeAtmoSun;     // u_atmoSun
     float4 hazeAtmoColor;   // u_atmoColor
@@ -1221,21 +1234,24 @@ void main([[vk::location(0)]] float4 Color,
             geometry.rgb *= float3(F.bake.zw, F.SHALLOW_COLOR.w);
             reflLeg = gReflHit;
         } else if (F.DEEP_COLOR.w > 0.5) {
-            float2 reflectionUV=fragCoord.xy/u_waterScreenSize + (wv >= 3 ? float2(0.0) : reactive.xy*0.015);
+            float2 reflectionUV=fragCoord.xy/u_waterScreenSize;
+            float2 lookupShift = wv >= 3 ? float2(0.0) : reactive.xy*0.015;
             if (all(reflectionUV > float2(0)) && all(reflectionUV < float2(1))) {
-                float2 halfTexel = 0.5 / float2(texSize2D(u_waterReflection));
+                float2 imageSize = float2(texSize2D(u_waterReflection));
+                // Keep Low-water's tap spacing in screen UV, independent of the rim.
+                float2 halfTexel = 0.5 / ceil(u_waterScreenSize / float(WP_LIVE_DIVISOR));
+                int rimMode = int(F.hazeHorizon.w);
                 if (wv >= 3) {
                     // The reflected scene shifts against the slope: a world shift of the hit point, projected to screen pixels (so it scales with
-                    // resolution), faded where the swell is sub-pixel, capped, and clamped to the image edge.
+                    // resolution), faded where the swell is sub-pixel and capped by the shared lookup envelope.
                     float2 hitShift = -waveSlope * 6.0;
                     float2 pxOff = float2(shoreDy.y * hitShift.x - shoreDy.x * hitShift.y, -shoreDx.y * hitShift.x + shoreDx.x * hitShift.y)
                                  / (abs(shoreDet) > 1e-6 ? shoreDet : 1e-6);
                     pxOff *= 1.0 - smoothstep(20.0, 80.0, pxW);
                     float po = length(pxOff);
                     pxOff *= min(1.0, 0.03 * u_waterScreenSize.y / max(po, 1e-3));
-                    reflectionUV += pxOff / u_waterScreenSize;
+                    lookupShift += pxOff / u_waterScreenSize;
                 }
-                reflectionUV = clamp(reflectionUV, halfTexel, 1.0 - halfTexel);
                 if (wv == 5) {
                     // A rippled sea smears a hill's image down the screen and breaks its edge up: eight taps along the smear (a bell weight, so no
                     // stacked copies of the edge), all moved by the ripple under this pixel.
@@ -1246,10 +1262,10 @@ void main([[vk::location(0)]] float4 Color,
                     geometry = float4(0.0);
                     [unroll] for (int tap = 0; tap < 8; ++tap) {
                         float at = float(tap) - 3.5, w = kBell[int(abs(at))];
-                        geometry += w * u_waterReflection.SampleLevel(clamp(reflectionUV + rip + float2(0.0, smear * at), halfTexel, 1.0 - halfTexel), 0.0);
+                        geometry += w * u_waterReflection.SampleLevel(planarLookupUV(reflectionUV, lookupShift + rip + float2(0.0, smear * at), u_waterScreenSize, imageSize, rimMode), 0.0);
                     }
                 } else
-                geometry=u_waterReflection.Sample(reflectionUV);
+                geometry=u_waterReflection.Sample(planarLookupUV(reflectionUV, lookupShift, u_waterScreenSize, imageSize, rimMode));
                 reflLeg = length(WorldPos - F.f0.yzw);   // planar High: no hit distance in the half-res image; proxy = the water point's own eye distance (ESTIMATE)
             }
         }

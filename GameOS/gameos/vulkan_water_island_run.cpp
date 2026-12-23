@@ -73,26 +73,29 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
     }
     if (!enabled) return true;
     // Coverage stays in scene pixels for its depth test. Include both dilation passes' source footprint.
-    const auto& rect = s->reflectionScissor;
+    const auto& rect = s->reflectionCoverageScissor;
     const int32_t right = rect.offset.x + static_cast<int32_t>(rect.extent.width);
     const int32_t bottom = rect.offset.y + static_cast<int32_t>(rect.extent.height);
-    const int32_t haloX = (s->w * 9 + 8999) / 8000;
-    const int32_t haloY = (s->h * 9 + 8999) / 8000;
+    const int32_t haloX = mc2::waterplanar::wp_mask_radius(s->w, 0);
+    const int32_t haloY = mc2::waterplanar::wp_mask_radius(s->h, 1);
     const int32_t x0 = std::max(0, rect.offset.x / 8 - haloX);
     const int32_t y0 = std::max(0, rect.offset.y / 8 - haloY);
     const int32_t x1 = std::min((s->w + 7) / 8, (right + 7) / 8 + haloX);
     const int32_t y1 = std::min((s->h + 7) / 8, (bottom + 7) / 8 + haloY);
-    const VkRect2D planar = planarScissor(rect);
+    const VkRect2D planar = planarScissor(s->reflectionScissor);
     constexpr int divisor = mc2::waterplanar::WP_LIVE_DIVISOR;
-    const uint32_t planarWidth = (s->w + divisor - 1) / divisor;
+    const uint32_t planarWidth = mc2::waterplanar::wp_live_size(s->w, 0, s->reflectionRimMode) / divisor;
+    static const int maskGate = mc2::gate::get<"MC2_VK_WATER_MASK">();
+    const mc2::waterplanar::LimitDebug limits{maskGate};
+    auto& ctx=mc2vk::engineVulkanContextNoWait();
+    namespace dr=mc2vk::dynrender;
     MC2_VK_GPU_SCOPE(reflectionScope,cb,"VKIsl.Water.Reflection");
+    if (!limits.noMask()) {
     // Discard the previous mask after dilation has finished reading it.
     barrier(s->coverageImage.get(),VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_ACCESS_SHADER_READ_BIT,
         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
     // Coverage uses the same displaced water vertices, shoreline discard and main-view depth test.
-    auto& ctx=mc2vk::engineVulkanContextNoWait();
-    namespace dr=mc2vk::dynrender;
     {
     MC2_VK_GPU_SCOPE(coverageScope,cb,"VKIsl.Water.Reflection.Coverage");
     dr::Pass coverage;
@@ -122,17 +125,18 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
         VK_ACCESS_2_SHADER_READ_BIT|VK_ACCESS_2_TRANSFER_READ_BIT,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_WRITE_BIT);
     // PERF-51: MC2_VK_WATER_MASK picks the exact fast stages (1 blocks, 2 fused dilation, 4 depth expand); 0 is the legacy 4-dispatch chain.
     // Bit 8 also runs the legacy chain into reference buffers and logs bitmap/depth mismatch counts and content hashes.
-    static const int maskGate = mc2::gate::get<"MC2_VK_WATER_MASK">();
     const int32_t blockCount = ((s->w + 7) / 8) * ((s->h + 7) / 8);
-    const int32_t radiusX = (static_cast<int32_t>(std::ceil(static_cast<float>(s->w) * 0.009f)) + 8) / 8;
-    const int32_t radiusY = (static_cast<int32_t>(std::ceil(static_cast<float>(s->h) * 0.009f)) + 8) / 8;
+    const int32_t radiusX = haloX, radiusY = haloY;
+    constexpr int radiusLimit = mc2::waterplanar::WP_MASK_RADIUS;
+    const int32_t dilateSteps = (std::max(radiusX, radiusY) + radiusLimit - 1) / radiusLimit;
     const bool fastBlocks = (maskGate & 1) != 0 && s->maskBlocksFast;
-    bool fastDilate = (maskGate & 2) != 0 && s->maskDilateFast && radiusX <= 8 && radiusY <= 8;
-    if (fastDilate && !fastBlocks && !(maskGate & 4)) fastDilate = false;   // the legacy depth pass reads plane 0 only
+    const bool fastDilate = (maskGate & 2) != 0 && s->maskDilateFast;
     const bool fastDepth = (maskGate & 4) != 0 && s->maskDepthFast;
     const bool maskDebug = (maskGate & 8) != 0 && s->maskSetRef && s->maskCompareFast && s->maskCountersDev;
-    const int32_t blockPlane = fastBlocks && fastDilate ? blockCount : 0;                 // where the undilated block flags land
-    const int32_t finalPlane = fastDilate ? (blockPlane == 0 ? blockCount : 0) : 0;       // where the dilated flags land
+    // Ping-pong R<=8 steps; rectangular dilation composes exactly. Choose the
+    // initial plane by parity so even a legacy depth stage always reads plane 0.
+    const int32_t blockPlane = fastDilate && (dilateSteps & 1) ? blockCount : 0;
+    const int32_t finalPlane = 0;
     const int32_t depthRect[4] = {planar.offset.x, planar.offset.y, planar.offset.x + static_cast<int32_t>(planar.extent.width),
                                   planar.offset.y + static_cast<int32_t>(planar.extent.height)};
     auto push = [&](const int32_t (&params)[8]) {
@@ -148,7 +152,7 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
         for (int32_t pass=0; pass<4; ++pass) {
             const int32_t params[8] = {pass, pass == 3 ? planar.offset.x : x0, pass == 3 ? planar.offset.y : y0,
                                        pass == 3 ? planar.offset.x + static_cast<int32_t>(planar.extent.width) : x1,
-                                       pass == 3 ? planar.offset.y + static_cast<int32_t>(planar.extent.height) : y1, 0, 0, 0};
+                                       pass == 3 ? planar.offset.y + static_cast<int32_t>(planar.extent.height) : y1, 0, 0, s->reflectionRimMode};
             push(params);
             const int32_t width = params[3] - params[1];
             const int32_t height = params[4] - params[2];
@@ -188,7 +192,7 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
             vkCmdDispatch(cb,(x1-x0+1)/2,(y1-y0+1)/2,1);
         } else {
             mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskCompute.get());
-            const int32_t params[8] = {0,x0,y0,x1,y1,0,0,0};
+            const int32_t params[8] = {0,x0,y0,x1,y1,0,blockPlane,0};
             push(params);
             vkCmdDispatch(cb,(x1-x0+15)/16,(y1-y0+15)/16,1);
         }
@@ -196,9 +200,17 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
         // Stage 2: dilation.
         if (fastDilate) {
             mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskDilateFast.get());
-            const int32_t params[8] = {0,x0,y0,x1,y1,blockPlane,finalPlane,0};
-            push(params);
-            vkCmdDispatch(cb,(x1-x0+15)/16,(y1-y0+15)/16,1);
+            int32_t inPlane = blockPlane;
+            for (int32_t step = 0; step < dilateSteps; ++step) {
+                const int32_t rx = std::clamp(radiusX - step * radiusLimit, 0, radiusLimit);
+                const int32_t ry = std::clamp(radiusY - step * radiusLimit, 0, radiusLimit);
+                const int32_t outPlane = blockCount - inPlane;
+                const int32_t params[8] = {rx,x0,y0,x1,y1,inPlane,outPlane,ry};
+                push(params);
+                vkCmdDispatch(cb,(x1-x0+15)/16,(y1-y0+15)/16,1);
+                computeBarrier();
+                inPlane = outPlane;
+            }
         } else {
             mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskCompute.get());
             for (int32_t pass=1; pass<=2; ++pass) {
@@ -208,17 +220,16 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
                 computeBarrier();
             }
         }
-        if (fastDilate) computeBarrier();
         // Stage 3: planar depth (0 wet / 1 dry), then the buffer-to-image copy reads it.
         if (fastDepth) {
             mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskDepthFast.get());
-            const int32_t params[8] = {2,depthRect[0],depthRect[1],depthRect[2],depthRect[3],finalPlane,0,0};
+            const int32_t params[8] = {2,depthRect[0],depthRect[1],depthRect[2],depthRect[3],finalPlane,0,s->reflectionRimMode};
             push(params);
             const int32_t groups = ((depthRect[2] - 1) >> 2) - (depthRect[0] >> 2) + 1;
             vkCmdDispatch(cb,(groups+15)/16,(depthRect[3]-depthRect[1]+15)/16,1);
         } else {
             mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskCompute.get());
-            const int32_t params[8] = {3,depthRect[0],depthRect[1],depthRect[2],depthRect[3],0,0,0};
+            const int32_t params[8] = {3,depthRect[0],depthRect[1],depthRect[2],depthRect[3],0,0,s->reflectionRimMode};
             push(params);
             vkCmdDispatch(cb,(depthRect[2]-depthRect[0]+15)/16,(depthRect[3]-depthRect[1]+15)/16,1);
         }
@@ -228,7 +239,7 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
             const int32_t bmp[8] = {0,x0,y0,x1,y1,finalPlane,0,0};
             push(bmp);
             vkCmdDispatch(cb,(x1-x0+15)/16,(y1-y0+15)/16,1);
-            const int32_t dep[8] = {1,depthRect[0],depthRect[1],depthRect[2],depthRect[3],0,0,0};
+            const int32_t dep[8] = {1,depthRect[0],depthRect[1],depthRect[2],depthRect[3],0,0,s->reflectionRimMode};
             push(dep);
             vkCmdDispatch(cb,(depthRect[2]-depthRect[0]+15)/16,(depthRect[3]-depthRect[1]+15)/16,1);
             dr::memoryBarrier(ctx,cb,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_WRITE_BIT,
@@ -246,6 +257,7 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
         legacyChain(s->maskSet,true);
     }
     }
+    } // !noMask: the reference does not depend on water coverage at all
     {
     MC2_VK_GPU_SCOPE(depthCopyScope,cb,"VKIsl.Water.Reflection.DepthCopy");
     barrier(s->planarDepthImage.get(),VK_IMAGE_ASPECT_DEPTH_BIT,
@@ -260,7 +272,13 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
     copy.bufferRowLength = planarWidth;
     copy.imageOffset = {planar.offset.x, planar.offset.y, 0};
     copy.imageExtent = {planar.extent.width, planar.extent.height, 1};
-    vkCmdCopyBufferToImage(cb,s->maskDepth.get(),s->planarDepthImage.get(),VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&copy);
+    if (limits.noMask()) {
+        const VkClearDepthStencilValue clear{0.0f, 0};
+        const VkImageSubresourceRange range{VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+        vkCmdClearDepthStencilImage(cb,s->planarDepthImage.get(),VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,&clear,1,&range);
+    } else {
+        vkCmdCopyBufferToImage(cb,s->maskDepth.get(),s->planarDepthImage.get(),VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&copy);
+    }
     barrier(s->planarDepthImage.get(),VK_IMAGE_ASPECT_DEPTH_BIT,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
         VK_PIPELINE_STAGE_TRANSFER_BIT,VK_ACCESS_TRANSFER_WRITE_BIT,
         VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
@@ -650,8 +668,19 @@ static int run_water(
         waterInView = patchLighting || (s->mapHasWater && WaterStream::AnyWaterChunkInFrustum(*nat));
         reflectThisFrame=!patchLighting && waterInView && gos_GetWaterReflectionQuality()==2 && mc2::options::current().reflectionQuality>0
             && !reflect_bake_active() && WaterStream::NativeWaterInFrustum(*nat,shoreSdf,bounds);
-        const auto pixels=mc2::waterplanar::paddedPixels(bounds,w,h);
+        const auto coveragePixels=mc2::waterplanar::paddedPixels(bounds,w,h);
+        s->reflectionCoverageScissor={{coveragePixels[0],coveragePixels[1]},
+            {static_cast<uint32_t>(coveragePixels[2]-coveragePixels[0]),static_cast<uint32_t>(coveragePixels[3]-coveragePixels[1])}};
+        const mc2::waterplanar::LimitDebug limits{mc2::gate::get<"MC2_VK_WATER_MASK">()};
+        const auto pixels=mc2::waterplanar::livePixels(bounds,w,h,s->reflectionRimMode);
         s->reflectionScissor={{pixels[0],pixels[1]},{static_cast<uint32_t>(pixels[2]-pixels[0]),static_cast<uint32_t>(pixels[3]-pixels[1])}};
+        if (limits.noScissor()) {
+            s->reflectionScissor={{0,0},
+                {static_cast<uint32_t>(mc2::waterplanar::wp_live_size(w,0,s->reflectionRimMode)),
+                 static_cast<uint32_t>(mc2::waterplanar::wp_live_size(h,1,s->reflectionRimMode))}};
+            s->reflectionCoverageScissor={{0,0},{static_cast<uint32_t>(w),static_cast<uint32_t>(h)}};
+        }
+        fsLocal.hazeHorizon[3] = static_cast<float>(s->reflectionRimMode);
         const auto* fields = gos_TerrainFieldStore();
         vsLocal.p3[1] = (shoreSdf || (fields && fields->visualSide() > 1)) ? 1.0f : 0.0f;
         vsLocal.p3[2] = fields ? static_cast<float>(fields->visualSide()) : 0.0f;
@@ -771,7 +800,14 @@ static int run_water(
     s->planarTerrainRecord = {}; s->planarPropsRecord = {};
     if (reflectThisFrame) {
         mc2::waterplanar::Target target;
-        target.w = w; target.h = h; target.water = nat->waterElevation; target.mainWorldToClip = nat->mvp;
+        target.w = mc2::waterplanar::wp_live_size(w,0,s->reflectionRimMode);
+        target.h = mc2::waterplanar::wp_live_size(h,1,s->reflectionRimMode);
+        target.scaleX = static_cast<float>(w) / target.w; target.scaleY = static_cast<float>(h) / target.h;
+        target.biasX = static_cast<float>(w + 2 * mc2::waterplanar::wp_rim_pixels(w,0,s->reflectionRimMode)) / target.w - 1.0f;
+        target.biasY = static_cast<float>(h + 2 * mc2::waterplanar::wp_rim_pixels(h,1,s->reflectionRimMode)) / target.h - 1.0f;
+        target.water = nat->waterElevation; target.mainWorldToClip = nat->mvp;
+        const mc2::waterplanar::LimitDebug limits{mc2::gate::get<"MC2_VK_WATER_MASK">()};
+        target.keepAll = limits.keepTerrain(); target.noNear = limits.noNear(); target.noFar = limits.noFar();
         target.color = s->reflectionView.get(); target.depth = s->planarDepthView.get();
         target.scissor = planarScissor(s->reflectionScissor);
         target.divisor = s->reflectionDivisor;
@@ -780,6 +816,7 @@ static int run_water(
                 return mc2::waterplanar::prepareTerrain(s->planarTerrain, target, s->planarTerrainRecord);
             }() || ![&] {
                 ZoneScopedN("Water.PlanarPropsPrepare");
+                target.keepAll = limits.keepProps();
                 return mc2::waterplanar::prepareProps(s->planarProps, target, s->planarPropsRecord);
             }()) {
             setFallback("planar_view_prepare_failed");

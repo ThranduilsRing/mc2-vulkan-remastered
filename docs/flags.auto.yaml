@@ -3429,8 +3429,8 @@ flags:
     default: 7
     rule: Prefix
     owner: vk
-    doc: "PERF-51 reflection mask stages: 1 blocks, 2 dilate, 4 depth, 0 legacy chain, +8 legacy-vs-new proof log (debug)."
-    range: {lo: 0, hi: 15, style: clamp}
+    doc: "Reflection mask: 1 blocks, 2 dilate, 4 depth, 0 legacy, +8 compare. Debug: +16 15% rim, +32 no scissor, +64 no wet mask, +128 keep terrain, +256 keep props, +512 extend near, +1024 extend far, +2048 old image edge. Reference=503; default=7."
+    range: {lo: 0, hi: 4095, style: clamp}
     verified: true
   - name: MC2_VSYNC
     kind: Bool
