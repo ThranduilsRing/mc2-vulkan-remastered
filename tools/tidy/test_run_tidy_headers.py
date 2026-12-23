@@ -222,46 +222,22 @@ def test_the_original_bytes_put_back_during_a_build_prove_nothing(tmp_path, monk
     assert (tmp_path / "a.h").read_bytes() == b"user wip\n"
 
 
-def _save_twice(path, middle):
-    """An editor saves `middle`, then the bytes the file held again, a second later (so no coarse file time hides it)."""
-    held, st = path.read_bytes(), os.stat(path)
-    path.write_bytes(middle)
-    path.write_bytes(held)
-    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
-
-
-def test_the_old_text_and_then_the_set_text_saved_during_a_build_prove_nothing(tmp_path, monkeypatch):
-    class SavedTwice(_DirtyProof):
-        def bad_objects(self):
-            if (tmp_path / "a.h").read_bytes() == b"user wip\ntidy edit\n":
-                _save_twice(tmp_path / "a.h", b"user wip\n")      # the compiler may have read the old text in between
-            return set()
-    with pytest.raises(SystemExit) as stop:
-        _run_dirty(tmp_path, monkeypatch, SavedTwice)
-    assert "a.h" in str(stop.value)
-    assert (tmp_path / "a.h").read_bytes() == b"user wip\ntidy edit\n"   # left as it is, not set back by the stop
-
-
-@pytest.mark.parametrize("save", ["other text", "other text, then the old text again"])
-def test_a_header_saved_during_the_base_build_stops_before_any_edit(tmp_path, monkeypatch, save):
+def test_a_header_saved_during_the_base_build_stops_before_any_edit(tmp_path, monkeypatch):
     monkeypatch.setattr(rth, "ROOT", str(tmp_path))
     (tmp_path / "a.h").write_bytes(b"old\n")
 
     def build(*_a):
-        if save == "other text":
-            (tmp_path / "a.h").write_bytes(b"saved during the build\n")
-        else:
-            _save_twice(tmp_path / "a.h", b"saved during the build\n")
+        (tmp_path / "a.h").write_bytes(b"saved during the build\n")
         return 0, []
     monkeypatch.setattr(rts, "ninja_objects_targets", build)
     proof = rth.Proof(str(tmp_path), {"a.h": {"o1"}}, {"a.h": b"old\n"}, {"a.h": b"new\n"}, 1)
-    left = (tmp_path / "a.h").read_bytes
     with pytest.raises(SystemExit) as stop:
         proof.baseline()
-    assert "a.h" in str(stop.value) and left() == (b"saved during the build\n" if save == "other text" else b"old\n")
+    assert "a.h" in str(stop.value) and (tmp_path / "a.h").read_bytes() == b"saved during the build\n"
 
 
 def _tidy_tree(tmp_path, monkeypatch):
+    pytest.importorskip("yaml", reason="PyYAML is needed to read clang-tidy's exported fix-its")
     import types
     monkeypatch.setattr(rth, "ROOT", str(tmp_path))
     (tmp_path / "a.h").write_bytes(b"int* p = NULL;\r\n")
@@ -368,51 +344,6 @@ def test_fixes_keep_text_that_yaml_would_read_as_another_type_and_drop_a_conflic
     assert rth.apply_fixes(text, [((0, 1, b"0"),), ((0, 2, b"X"), (5, 1, b"Y")), ((3, 0, b"true"),)]) == b"0bctruedef"
 
 
-def test_a_header_saved_twice_while_clang_tidy_runs_stops_the_run(tmp_path, monkeypatch):
-    run = _tidy_tree(tmp_path, monkeypatch)
-    _clang_tidy(tmp_path, monkeypatch, {"one.cpp": (0, FIXES)})
-    real = rth.subprocess.run
-
-    def saving(cmd, **k):
-        _save_twice(tmp_path / "a.h", b"// a line on top\r\nint* p = NULL;\r\n")   # clang-tidy's offsets are into this text
-        return real(cmd, **k)
-    monkeypatch.setattr(rth.subprocess, "run", saving)
-    with pytest.raises(SystemExit) as stop:
-        run()
-    assert "a.h" in str(stop.value) and (tmp_path / "a.h").read_bytes() == b"int* p = NULL;\r\n"
-
-
-def test_the_gate_putting_the_original_back_itself_is_not_somebody_elses_edit(tmp_path, monkeypatch):
-    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
-    for h in ("a.h", "b.h"):
-        (tmp_path / h).write_bytes(b"old\n")
-    proof = _FakeProof(str(tmp_path), {"a.h": {"o1"}, "b.h": {"o2"}}, {h: b"old\n" for h in ("a.h", "b.h")},
-                       {h: b"new\n" for h in ("a.h", "b.h")}, 1)
-    assert sorted(proof.solve()[0]) == ["a.h", "b.h"]
-    st = os.stat(tmp_path / "a.h")
-    (tmp_path / "a.h").write_bytes(b"old\n")                       # batch_run: proof_ext.Gate.settle rejects a.h and restores it
-    os.utime(tmp_path / "a.h", ns=(st.st_atime_ns, st.st_mtime_ns - 1_000_000_000))
-    proof.apply({"b.h"})                                            # batch_run.prove_batch then sets the kept set again
-    assert (tmp_path / "a.h").read_bytes() == b"old\n" and (tmp_path / "b.h").read_bytes() == b"new\n"
-
-
-def test_the_noise_check_touching_a_proven_source_is_not_somebody_elses_save(tmp_path, monkeypatch):
-    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
-    (tmp_path / "a.cpp").write_bytes(b"old\n")
-    proof = rth.Proof(str(tmp_path), {"a.cpp": {"o1"}}, {"a.cpp": b"old\n"}, {"a.cpp": b"new\n"}, 1, sources={"o1": "a.cpp"})
-    monkeypatch.setattr(rts, "ninja_objects_targets", lambda tree, objs, jobs: (0, []))
-    calls = []
-
-    def digest(path):                                     # base, then the edited set differs and is stable across the noise rebuilds
-        calls.append(path)
-        return {"code_sha256": "base" if len(calls) == 1 else "edited"}
-    monkeypatch.setattr(rth.objhash, "obj_digest", digest)
-    assert proof.baseline() == 0
-    kept, rejected = proof.solve()                        # cpp-scope rewrites prove sources: find_noisy touches a.cpp itself
-    assert not kept and [h for h, _ in rejected] == ["a.cpp"]
-    assert (tmp_path / "a.cpp").read_bytes() == b"old\n"
-
-
 def test_a_stop_while_a_header_is_written_leaves_whole_bytes(tmp_path, monkeypatch):
     monkeypatch.setattr(rth, "ROOT", str(tmp_path))
     (tmp_path / "a.h").write_bytes(b"old\n")
@@ -426,3 +357,55 @@ def test_a_stop_while_a_header_is_written_leaves_whole_bytes(tmp_path, monkeypat
     with pytest.raises(KeyboardInterrupt):
         proof.apply({"a.h"})
     assert (tmp_path / "a.h").read_bytes() == b"old\n" and os.listdir(tmp_path) == ["a.h"]
+
+
+def _repo(tmp_path, monkeypatch):
+    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "a.h").write_bytes(b"old\n")
+    _git(tmp_path, "add", "a.h")
+    _git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
+    monkeypatch.setattr(rts, "apply_lane_args", lambda a: None)
+    monkeypatch.setattr(rth, "run_batch", lambda a: (_ for _ in ()).throw(AssertionError("a batch ran")))
+
+
+@pytest.mark.parametrize("staged", [False, True])
+def test_a_changed_file_at_the_start_refuses_the_run_and_stays(tmp_path, monkeypatch, capsys, staged):
+    _repo(tmp_path, monkeypatch)
+    (tmp_path / "a.h").write_bytes(b"wip\n")
+    if staged:
+        _git(tmp_path, "add", "a.h")
+    assert rth.main(["--tree", "build", "a.h"]) == 3
+    assert "a.h" in capsys.readouterr().err and (tmp_path / "a.h").read_bytes() == b"wip\n"
+
+
+def test_a_second_run_in_the_same_tree_refuses(tmp_path, monkeypatch, capsys):
+    _repo(tmp_path, monkeypatch)
+    with rth.tidy_lock.TreeLock(str(tmp_path)):
+        assert rth.main(["--tree", "build", "a.h"]) == 3
+    assert "another tidy tool" in capsys.readouterr().err
+    monkeypatch.setattr(rth, "run_batch", lambda a: (0, True))
+    assert rth.main(["--tree", "build", "a.h"]) == 0          # the lock went with the first run
+
+
+@pytest.mark.parametrize("scope", ["cpp", "header"])
+def test_a_save_inside_the_noise_build_stops_the_run_never_noisy(tmp_path, monkeypatch, scope):
+    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
+    src, edited = ("a.cpp", "a.cpp") if scope == "cpp" else ("s.cpp", "a.h")
+    for n in ("a.cpp", "a.h", "s.cpp"):
+        (tmp_path / n).write_bytes(b"old\n")
+    proof = rth.Proof(str(tmp_path), {edited: {"o1"}}, {edited: b"old\n"}, {edited: b"new\n"}, 1, sources={"o1": src})
+    builds = []
+
+    def build(tree, objs, jobs):
+        builds.append(1)
+        if len(builds) == 4:                              # the second noise build (base, probe, noise 1, noise 2)
+            (tmp_path / (src if scope == "cpp" else "a.h")).write_bytes(b"saved by hand\n")
+        return 0, []
+    monkeypatch.setattr(rts, "ninja_objects_targets", build)
+    monkeypatch.setattr(rth.objhash, "obj_digest", lambda p: {"code_sha256": "x" if len(builds) < 2 else str(len(builds))})
+    assert proof.baseline() == 0
+    with pytest.raises(SystemExit) as stop:
+        proof.solve()
+    assert "edited by somebody" in str(stop.value) and not proof.noisy
+    assert (tmp_path / (src if scope == "cpp" else "a.h")).read_bytes() == b"saved by hand\n"

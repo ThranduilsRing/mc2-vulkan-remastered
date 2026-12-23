@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import time
 
@@ -17,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from smoke_lib import child_registry  # noqa: E402  (pid liveness and creation time without os.kill)
+import console_child  # noqa: E402
 
 LOCK_NAME = ".tidy.lock"
 STOP_NAME = ".tidy.stop"
@@ -102,3 +104,43 @@ def clear_stop(tree_abs: str) -> None:
         os.unlink(os.path.join(tree_abs, STOP_NAME))
     except OSError:
         pass
+
+
+def _git(wt, *args) -> str:
+    r = subprocess.run(["git", "-C", wt, *args], capture_output=True, text=True, errors="replace", **console_child.child_kwargs(redirected=True))
+    if r.returncode:
+        raise TidyBusy(f"git {' '.join(args)} failed in {wt}: {r.stderr.strip()}")
+    return r.stdout
+
+
+class TreeLock:
+    """An operating-system lock on a file in the tree's git folder while the tool runs (a crash leaves nothing behind); a second tool in
+    the tree, or a changed or staged tracked file at the start, raises TidyBusy."""
+
+    def __init__(self, wt: str):
+        self.wt, self.fh = wt, None
+
+    def __enter__(self):
+        self.fh = open(os.path.join(_git(self.wt, "rev-parse", "--absolute-git-dir").strip(), "tidy-tree.lock"), "a+b")
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(self.fh.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            self.fh.close()
+            raise TidyBusy(f"another tidy tool is running in {self.wt}; one at a time per tree") from None
+        try:
+            changed = [ln[3:] for ln in _git(self.wt, "status", "--porcelain", "--untracked-files=no").splitlines()]
+            if changed:
+                raise TidyBusy("the tree has changed or staged files, commit or restore them first: " + " ".join(changed))
+        except BaseException:
+            self.__exit__()
+            raise
+        return self
+
+    def __exit__(self, *exc):
+        self.fh.close()                       # closing releases the lock
+        return False

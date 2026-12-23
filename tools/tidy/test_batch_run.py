@@ -101,6 +101,8 @@ def test_a_fast_proof_with_sources_finds_a_timestamp_object_and_without_them_can
     monkeypatch.setattr(rts, "ninja_objects_targets", lambda tree, objs, jobs: (0, []))
     monkeypatch.setattr(rth.objhash, "obj_digest", lambda path, per_symbol=False: {"code_sha256": "t%d" % next(stamps)})
     monkeypatch.setattr(rth.os, "utime", lambda *a, **k: None)
+    monkeypatch.setattr(rth, "read_bytes", lambda rel: b"a")
+    monkeypatch.setattr(rth, "stamp", lambda rel: (0, 1))
     mk = lambda **kw: rd.FastProof("tree", {"h.h": {"o.obj"}}, {"h.h": b"a"}, {"h.h": b"b"}, 1, **kw)
     assert mk(sources={"o.obj": "o.cpp"}).find_noisy({"o.obj"}) == {"o.obj"}
     assert mk().find_noisy({"o.obj"}) == set()
