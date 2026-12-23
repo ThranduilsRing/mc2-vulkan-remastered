@@ -842,8 +842,23 @@ CLEAN_BUILD = "[BUILD_FINGERPRINT v1] sha=abc123 dirty=0 branch=b\n"
 MISSION_HEAD = "IDENTITY executable=abc content=def mission={mission} seed=1|NETWORK rtt_ms=0|"
 
 
+def order_row(tick, source):
+    """A C row as the game writes it: the applied step (8 bytes) and the source (4 bytes, 100 host, 101 second player) lead the order."""
+    return f"C {tick} {tick.to_bytes(8, 'little').hex()}{source.to_bytes(4, 'little').hex()}00|"
+
+
+def unit_row(tick, number, owner, x, y, usable=1):
+    return f"U {tick} {number} part={513 + number} kind=mech owner={owner} usable={usable} pos={x},{y}|"
+
+
+# What a short run with own orders holds. The two OWNERSHIP and SELECTED rows are one per PC; a check reads only its own slot's.
+OWN_HEAD = (MISSION_HEAD + "SELECTED slot=0 movers=0|SELECTED slot=1 movers=1|OWNERSHIP slot=0 mover=1 rejected|OWNERSHIP slot=1 mover=0 rejected|"
+            + unit_row(1, 0, 0, 5397, -5653) + unit_row(1, 1, 1, 5397, -5593) + order_row(34, 100))
+
+
 @pytest.mark.parametrize("case,head,stdout,files,verdict", [
-    ("no orders", MISSION_HEAD, CLEAN_BUILD, False, "PASS"),
+    ("own orders", OWN_HEAD, CLEAN_BUILD, False, "PASS"),
+    ("own orders, nothing about units", MISSION_HEAD + order_row(34, 100), CLEAN_BUILD, False, "no unit rows"),
     ("files, none applied", MISSION_HEAD, CLEAN_BUILD, True, "no scripted orders were applied"),
     ("files, all refused", MISSION_HEAD + "C 1 00|R 4 100 1 Permission(2)|", CLEAN_BUILD, True, "refused order"),
     ("files, applied", MISSION_HEAD + "C 1 00|", CLEAN_BUILD, True, "PASS"),
@@ -861,11 +876,61 @@ def test_mission_run_through_run_pair(tmp_path, monkeypatch, fake_peer, case, he
             orders[name].write_bytes(b"5 %d move 1 2\n0 0 delay 1\n" % slot)
     args = options(tmp_path, mission="mc2_05", host_orders=orders.get("host"), client_orders=orders.get("client"))
     result = pair.run_pair(args)
-    assert result["orders"] == ("file" if files else "none") and result["mission"] == "mc2_05"
-    assert result["result"] == "PASS" if verdict == "PASS" else any(verdict in e for e in result["errors"])
-    for name in ("host", "client"):
+    assert result["orders"] == ("file" if files else "own") and result["mission"] == "mc2_05"
+    assert result["result"] == "PASS" if verdict == "PASS" else any(verdict in e for e in result["errors"]), result["errors"]
+    for slot, name in enumerate(("host", "client")):
         sent = (args.out / "session" / name / "orders.txt").read_bytes()
-        assert sent == (orders[name].read_bytes() if files else b"")
+        assert sent == (orders[name].read_bytes() if files else pair.own_orders(slot, args.ticks).encode())
+
+
+def test_own_orders_name_no_unit_and_the_second_player_starts_at_step_300():
+    host, second = (pair.own_orders(slot, 1800).splitlines() for slot in (0, 1))
+    assert host[:3] == ["30 0 rejectother", "30 0 ownmove 120 120", "330 0 ownmove -120 -120"]
+    assert second[:3] == ["30 0 rejectother", "300 0 ownmove 120 120", "600 0 ownmove -120 -120"]
+    for rows in (host, second):
+        assert [int(r.split()[0]) for r in rows] == sorted(int(r.split()[0]) for r in rows)
+    assert pair.own_orders(1, 64) == "30 0 rejectother\n"   # a short run proves units and refusals, not movement
+
+
+def own_pair(tmp_path, change=None, both=None, ticks=600):
+    """Two traces of mc2_14 as they should be; change edits the second player's trace, both edits the two traces."""
+    good = OWN_HEAD + order_row(303, 101)
+    good += unit_row(300, 0, 0, 5510, -5540) + unit_row(300, 1, 1, 5397, -5593) + unit_row(600, 0, 0, 5400, -5650) + unit_row(600, 1, 1, 5506, -5484)
+    host = both(good) if both else good
+    second = change(host) if change else host
+    assert not (both or change) or (host, second) != (good, good)
+    peers = peer_dirs(tmp_path, host.replace("|", "\n"), second.replace("|", "\n"))
+    return pair.own_order_evidence(peers, ticks)
+
+
+def test_own_order_evidence_of_a_good_pair(tmp_path):
+    errors, facts = own_pair(tmp_path)
+    assert errors == [] and facts["units"] == [1, 1] and facts["usable"] == [1, 1]
+    assert facts["moved"][0]["0"] > 100 and facts["moved"][1]["1"] > 100   # the farthest point: the host's unit is back at step 600
+
+
+def test_own_order_evidence_of_a_short_run_does_not_judge_movement(tmp_path):
+    errors, facts = own_pair(tmp_path, both=lambda t: t.replace(order_row(303, 101), ""), ticks=64)
+    assert errors == [] and facts["moved"] == "not checked"
+
+
+@pytest.mark.parametrize("case,both,change,expected", [
+    # The recorded mc2_14 pair of 12-22: one unit, no order from the second player. It passed.
+    ("one unit", lambda t: "|".join(r for r in t.split("|") if not r.startswith(("U 1 1", "U 300 1", "U 600 1", "OWNERSHIP slot=0"))
+                                    and r + "|" != order_row(303, 101)), None, "client: this player has no usable unit (0 owned)"),
+    ("hidden unit", lambda t: t.replace("owner=1 usable=1", "owner=1 usable=0"), None, "client: this player has no usable unit (1 owned)"),
+    ("no order", lambda t: t.replace(order_row(303, 101), ""), None, "client: no accepted order"),
+    ("own order refused", lambda t: t + "R 303 101 1 Permission(2)|", None, "client: no accepted order"),
+    ("no refusal", None, lambda t: t.replace("OWNERSHIP slot=1 mover=0 rejected|", ""), "client: no refused order"),
+    ("nothing to refuse", None, lambda t: t.replace("slot=1 mover=0 rejected", "slot=1 no such unit"), "no such unit"),
+    ("rows differ", None, lambda t: t.replace("pos=5506,-5484", "pos=5507,-5484"), "differ at step 600"),
+    ("stuck", lambda t: t.replace("pos=5506,-5484", "pos=5400,-5593"), None, "client: no unit moved 100"),
+    ("other's unit selected", None, lambda t: t.replace("SELECTED slot=1 movers=1", "SELECTED slot=1 movers=0"), "client: selected at the start '0'"),
+    ("no later row", lambda t: "|".join(r for r in t.split("|") if not r.startswith(("U 300", "U 600"))), None, "'1': 'unknown'"),
+])
+def test_verdict_needs_each_side(tmp_path, case, both, change, expected):
+    errors, _ = own_pair(tmp_path, change, both)
+    assert any(expected in e for e in errors), errors
 
 
 def test_run_without_mission_keeps_the_mc2_01_fixture(tmp_path, fake_peer):
@@ -947,14 +1012,14 @@ def test_mission_peers_get_no_mod_and_no_launcher_json(tmp_path, monkeypatch, mi
 
 def ok_result(args):
     return dict(result="PASS", equal_ticks=1800, ticks_reached=[1800, 1800], first_divergent_tick=None, first_divergent_field=None,
-                peer_exit_codes=[0, 0], first_failing_line=None, orders="none", build=[["abc123", False]] * 2)
+                peer_exit_codes=[0, 0], first_failing_line=None, orders="own", own_orders=dict(units=[1, 2]), build=[["abc123", False]] * 2)
 
 
 def sweep_args(tmp_path, **changes):
     return options(tmp_path, sweep=True, sweep_seconds=780, **changes)
 
 
-def test_sweep_runs_24_without_orders_and_goes_on(tmp_path, monkeypatch):
+def test_sweep_runs_24_with_own_orders_and_goes_on(tmp_path, monkeypatch):
     monkeypatch.setattr(pair, "machine_busy", lambda *a, **k: False)
     monkeypatch.setattr(pair, "ports_free", lambda port: True)
     seen = []
@@ -974,7 +1039,7 @@ def test_sweep_runs_24_without_orders_and_goes_on(tmp_path, monkeypatch):
     assert seen[0] == ("mc2_01", 1800, 780, None, 0)
     assert rows[1]["result"] == "NOT RUN" and "runner error, no verdict" in rows[1]["first_error"]
     assert rows[3]["result"] == "FAIL" and "64 equal steps" in rows[3]["first_error"] and rows[2]["result"] == "PASS"
-    assert "| mc2_01 | PASS | none | abc123 |" in (tmp_path / "proof" / "sweep.md").read_text()
+    assert "| mc2_01 | PASS | own | 1/2 | abc123 |" in (tmp_path / "proof" / "sweep.md").read_text()
     monkeypatch.setattr(pair, "ports_free", lambda port: False)
     again = pair.run_sweep(sweep_args(tmp_path, out=tmp_path / "again"))
     assert {r["result"] for r in again} == {"NOT RUN"} and "taken" in again[0]["first_error"]
@@ -1071,9 +1136,11 @@ def test_compare_only_reads_mission_and_orders_from_the_verdict(tmp_path, monkey
     monkeypatch.setattr(pair, "run_pair", lambda args: pytest.fail("compare-only launched peers"))
     argv = ["--install", str(tmp_path), "--out", str(out), "--compare-only", "--ticks", "64"]
     assert pair.main(argv) == 0
-    verdict["orders"] = "file"
-    (out / "verdict.json").write_text(json.dumps(verdict))
-    assert pair.main(argv) == 1
+    for kind in ("file", "own"):   # orders were sent, and the traces show none
+        verdict["orders"] = kind
+        (out / "verdict.json").write_text(json.dumps(verdict))
+        assert pair.main(argv) == 1
+    assert any("no unit rows" in e for e in json.loads((out / "verdict.reeval.json").read_text())["errors"])
     del verdict["orders"]   # a --mission verdict from before r7 says nothing about its orders
     (out / "verdict.json").write_text(json.dumps(verdict))
     with pytest.raises(SystemExit) as exc:

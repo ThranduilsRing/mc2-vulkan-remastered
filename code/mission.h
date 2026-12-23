@@ -510,6 +510,8 @@ private:
 			std::string_view status, std::string_view reason);
 		void bindOrderRecipients();
 		void topUpCoopRoster();
+		std::vector<mc2::sim::ObjectRef> matchUnits();
+		static bool matchUnitUsable(Mover& mover);
 		void beginOrderSimulationTick();
 		void completeOrderSimulationTick();
 		MoverPtr resolveOrderRecipient(mc2::sim::ObjectRef ref);

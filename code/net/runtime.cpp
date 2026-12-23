@@ -112,6 +112,7 @@ std::chrono::steady_clock::time_point lastProgress;
 struct ScriptOrder { sim::Tick tick; std::uint32_t mover; std::string verb; float x = 0, y = 0; std::uint32_t target = 0; };
 std::vector<ScriptOrder> scripted;
 GroupLookup groupLookup;
+UnitLookup unitLookup;
 std::size_t nextScript = 0;
 std::uint64_t forcedDesyncTick = 0;
 std::uint64_t lastHashTick = 0;
@@ -278,6 +279,56 @@ void checkError() {
         fail(gate->error());
     }
 }
+// `U <tick> <number> part=.. kind=.. owner=.. usable=.. pos=x,y` for each roster unit. Both PCs write it behind the same step, so the rows are equal.
+void unitRows(std::uint64_t tick) {
+    if (!unitLookup) return;
+    for (std::uint32_t i = 0; i < roster.size(); ++i) {
+        trace << "U " << tick << ' ' << i;
+        if (const auto unit = unitLookup(roster[i]))
+            trace << " part=" << unit->part << " kind=" << (unit->mech ? "mech" : "vehicle") << " owner=" << (owns(roster[i], 1) ? 1 : 0)
+                  << " usable=" << unit->usable << " pos=" << unit->x << ',' << unit->y << '\n';
+        else trace << " gone\n";
+    }
+    trace << std::flush;
+}
+// Test order without a unit list: each usable unit of this player walks (dx, dy) from where it stands. One order per unit, because
+// one order has one target point and all its units would walk there.
+void moveOwnUnits(float dx, float dy) {
+    if (!unitLookup) fail("script unit lookup unavailable");
+    unsigned sent = 0;
+    for (std::uint32_t i = 0; i < roster.size(); ++i) {
+        if (!owns(roster[i], localSlot())) continue;
+        const auto unit = unitLookup(roster[i]);
+        if (!unit || !unit->usable) continue;
+        sim::OrderEnvelope e;
+        e.recipients = {roster[i]};
+        e.payload.origin = sim::OrderOrigin::Player;
+        e.payload.kind = sim::OrderKind::MoveToPoint;
+        auto& move = e.payload.move.emplace();
+        move.wayPath.points = {{unit->x + dx, unit->y + dy, 0}};
+        move.wayPath.mode = {sim::TravelMode::Slow};
+        if (!submitScriptOrder(std::move(e), playerSubmit)) fail("script own move could not enter mission order path");
+        trace << "OWNMOVE slot=" << localSlot() << " mover=" << i << " to=" << unit->x + dx << ',' << unit->y + dy << '\n';
+        ++sent;
+    }
+    if (!sent) trace << "OWNMOVE slot=" << localSlot() << " no usable unit\n";
+    trace << std::flush;
+}
+// Test order for the first unit of the other player: it has to be refused here, before it reaches the wire.
+void rejectOtherUnit() {
+    if (!playerSubmit) fail("script order path unavailable"); // an unbound path refuses everything and would prove nothing
+    for (std::uint32_t i = 0; i < roster.size(); ++i) {
+        if (owns(roster[i], localSlot())) continue;
+        sim::OrderEnvelope e;
+        e.recipients = {roster[i]};
+        e.payload.origin = sim::OrderOrigin::Player;
+        e.payload.kind = sim::OrderKind::Stop;
+        if (submitScriptOrder(std::move(e), playerSubmit)) fail("ownership rejection fixture failed");
+        trace << "OWNERSHIP slot=" << localSlot() << " mover=" << i << " rejected\n" << std::flush;
+        return;
+    }
+    trace << "OWNERSHIP slot=" << localSlot() << " no such unit\n" << std::flush;
+}
 void scriptOrders() {
     while (nextScript < scripted.size() && scripted[nextScript].tick <= gate->completed()) {
         const auto& row = scripted[nextScript++];
@@ -285,6 +336,9 @@ void scriptOrders() {
             if (requestMovieSkip()) trace << "SKIP_REQUEST slot=" << localSlot() << " after=" << gate->completed() << '\n' << std::flush;
             continue;
         }
+        // Neither reads the mover column.
+        if (row.verb == "ownmove") { moveOwnUnits(row.x, row.y); continue; }
+        if (row.verb == "rejectother") { rejectOtherUnit(); continue; }
         if (row.verb == "gmove") {   // group order: the mover column is the commander group; recipients come from the group, not the roster
             if (!groupLookup) fail("script group lookup unavailable");
             sim::OrderEnvelope g;
@@ -382,10 +436,11 @@ void configure(int argc, char** argv) {
                 if (!(input >> delayMs) || delayMs > 250) throw std::runtime_error("MP shim delay must be 0..250 ms");
                 continue;
             }
-            if ((row.verb != "move" && row.verb != "skip" && row.verb != "stop" && row.verb != "reject" && row.verb != "attack" && row.verb != "hunt" && row.verb != "gmove") ||
-                ((row.verb == "move" || row.verb == "gmove") && !(input >> row.x >> row.y)) ||
+            if ((row.verb != "move" && row.verb != "skip" && row.verb != "stop" && row.verb != "reject" && row.verb != "attack" && row.verb != "hunt" &&
+                 row.verb != "gmove" && row.verb != "ownmove" && row.verb != "rejectother") ||
+                ((row.verb == "move" || row.verb == "gmove" || row.verb == "ownmove") && !(input >> row.x >> row.y)) ||
                 ((row.verb == "attack" || row.verb == "hunt") && !(input >> row.target)) || (!scripted.empty() && row.tick < scripted.back().tick))
-                throw std::runtime_error("invalid MP script (tick mover move x y | skip | stop | attack target-part | hunt target-part)");
+                throw std::runtime_error("invalid MP script (tick mover move x y | skip | stop | attack target-part | hunt target-part | ownmove dx dy | rejectother)");
             scripted.push_back(row);
         }
     }
@@ -426,7 +481,7 @@ void endMission() {
     missionHandshakePending = fromLobby = false;
     closeLobby();
     lobbyBegan = began = lastProgress = {};
-    scripted.clear(); groupLookup = nullptr;
+    scripted.clear(); groupLookup = nullptr; unitLookup = nullptr;   // both hold the mission
     nextScript = forcedDesyncTick = delayMs = 0;
     lastHashTick = 0; terminalWritten = false; lastObjectiveRow.clear();
     skipAgreedNow = false;
@@ -648,6 +703,13 @@ void setRoster(std::vector<sim::ObjectRef> initial, std::vector<std::uint32_t> w
     if (initial.size() != watchIds.size()) fail("MP roster identity mismatch");
     roster = std::move(initial); rosterWatchIds = std::move(watchIds);
 }
+void setUnitLookup(UnitLookup lookup) { unitLookup = std::move(lookup); }
+void selectedAtStart(const std::vector<std::uint32_t>& units) {
+    if (!enabled || !trace.is_open()) return;
+    trace << "SELECTED slot=" << localSlot() << " movers=";
+    for (std::size_t i = 0; i < units.size(); ++i) trace << (i ? "," : "") << units[i];
+    trace << '\n' << std::flush;
+}
 void combatEvent(std::string_view event, std::uint32_t attacker, std::uint32_t target, float damage) {
     if (!enabled || !gate || !trace) return;
     const auto found = std::ranges::find(rosterWatchIds, attacker);
@@ -799,6 +861,7 @@ void stateHashes(std::uint64_t tick, const StateHash& values) {
     lastProgress = std::chrono::steady_clock::now();
     if (tick % 300 == 0) trace << "NETWORK tick=" << tick << " rtt_ms=" << session->rtt()
         << " jitter_ms=" << session->jitter() << '\n' << std::flush;
+    if (tick == 1 || tick % 300 == 0) unitRows(tick);
     flushOutgoing();
     checkError();
 }
@@ -1104,6 +1167,92 @@ void testTerminalRow() {
     missionEnded(true); // Not enabled: nothing is written.
     CHECK_FALSE(trace.is_open());
 }
+// 240: orders without a unit list, and the unit rows the pair verdict reads.
+void testOwnOrders() {
+    const auto previous = userDirectory;
+    const auto previousExe = executable;
+    const bool previousExplicit = explicitUserDirectory;
+    userDirectory = std::filesystem::temp_directory_path() / testScratch("mc2-mp-own-orders-test");
+    std::filesystem::create_directories(userDirectory);
+    struct Cleanup {
+        std::filesystem::path previous, exe;
+        bool explicitDirectory;
+        ~Cleanup() {
+            endMission(); std::filesystem::remove_all(userDirectory);
+            userDirectory = previous; executable = exe; explicitUserDirectory = explicitDirectory;
+        }
+    } cleanup{previous, previousExe, previousExplicit};
+    const auto read = [](std::string_view rows) {
+        scripted.clear();
+        std::ofstream(userFile("orders.txt"), std::ios::trunc) << rows;
+        char exe[] = "mc2";
+        char* args[] = {exe};
+        configure(1, args);
+    };
+    read("0 0 rejectother\n0 0 ownmove 40 -40\n");
+    REQUIRE(scripted.size() == 2);
+    CHECK(scripted[0].verb == "rejectother");
+    CHECK(scripted[1].x == 40); CHECK(scripted[1].y == -40);
+    CHECK_THROWS_AS(read("0 0 ownmove 40\n"), std::runtime_error);
+
+    const auto rows = [] {
+        trace.flush();
+        std::ifstream in(userFile("session.trace")); // path-audit: loose-only (MP proof user dir)
+        std::vector<std::string> out;
+        for (std::string line; std::getline(in, line);) out.push_back(line);
+        return out;
+    };
+    // Units 0 and 1 are the host's (1 is hidden), 2 (a vehicle) and 3 the second player's.
+    std::vector<sim::OrderEnvelope> sent;
+    unsigned refused = 0;
+    const auto run = [&](bool host, std::uint32_t units, std::string_view script) {
+        endMission();
+        read(script);
+        origin = MissionOrigin::CommandLine; enabled = missionRunning = true; hosting = host;
+        trace.open(userFile("session.trace"), std::ios::trunc);
+        gate = std::make_unique<Lockstep>(localSlot());
+        roster.clear(); sent.clear(); refused = 0;
+        for (std::uint32_t i = 0; i < units; ++i) roster.push_back({i + 1, 1});
+        unitLookup = [](sim::ObjectRef ref) -> std::optional<UnitState> {
+            if (ref.slot == 4) return {};
+            return UnitState{static_cast<long>(ref.slot) + 100, ref.slot != 3, ref.slot != 2, 10.0f * static_cast<float>(ref.slot), -5};
+        };
+        playerSubmit = [&](sim::OrderEnvelope e) {
+            if (!owns(e.recipients.front(), localSlot())) { ++refused; return false; }
+            sent.push_back(std::move(e));
+            return true;
+        };
+        scriptOrders();
+    };
+    run(true, 4, "0 0 rejectother\n0 0 ownmove 120 -120\n");
+    REQUIRE(sent.size() == 1);   // not the hidden unit
+    REQUIRE(sent[0].recipients.size() == 1);
+    CHECK(sent[0].recipients[0].slot == 1);
+    REQUIRE(sent[0].payload.move);
+    CHECK(sent[0].payload.move->wayPath.points[0].x == 130); CHECK(sent[0].payload.move->wayPath.points[0].y == -125);
+    CHECK(refused == 1);
+    unitRows(300);
+    CHECK(rows() == std::vector<std::string>{"OWNERSHIP slot=0 mover=2 rejected", "OWNMOVE slot=0 mover=0 to=130,-125",
+        "U 300 0 part=101 kind=mech owner=0 usable=1 pos=10,-5", "U 300 1 part=102 kind=mech owner=0 usable=0 pos=20,-5",
+        "U 300 2 part=103 kind=vehicle owner=1 usable=1 pos=30,-5", "U 300 3 gone"});
+    run(false, 4, "0 0 rejectother\n0 0 ownmove 120 120\n");
+    REQUIRE(sent.size() == 1);
+    CHECK(sent[0].recipients[0].slot == 3);
+    CHECK(rows()[0] == "OWNERSHIP slot=1 mover=0 rejected");
+    run(false, 1, "0 0 ownmove 120 120\n");   // the fault of 240: one unit, and the second player has none
+    CHECK(sent.empty());
+    CHECK(rows() == std::vector<std::string>{"OWNMOVE slot=1 no usable unit"});
+    run(true, 1, "0 0 rejectother\n");
+    CHECK(refused == 0);
+    CHECK(rows() == std::vector<std::string>{"OWNERSHIP slot=0 no such unit"});
+    selectedAtStart({});
+    selectedAtStart({0, 1});
+    CHECK(rows()[1] == "SELECTED slot=0 movers="); CHECK(rows()[2] == "SELECTED slot=0 movers=0,1");
+    endMission();
+    CHECK_FALSE(unitLookup);
+    rosterTargetCount = 0;
+    CHECK(rosterTarget() == 0);   // the floor of two lives in unitsToAdd: this number splits groups and unit bars
+}
 void testMissionLifecycle() {
     const auto previousDirectory = userDirectory;
     userDirectory = std::filesystem::current_path() / testScratch("net-runtime-test");
@@ -1136,7 +1285,7 @@ void testMissionLifecycle() {
     auto clean = [&] {
         CHECK_FALSE(active()); CHECK_FALSE(session); CHECK_FALSE(gate); CHECK_FALSE(orderQueue);
         CHECK(delayed.empty()); CHECK_FALSE(admission); CHECK_FALSE(playerSubmit); CHECK_FALSE(targetLookup);
-        CHECK(roster.empty()); CHECK(rosterWatchIds.empty()); CHECK_FALSE(missionHandshakePending);
+        CHECK_FALSE(unitLookup); CHECK(roster.empty()); CHECK(rosterWatchIds.empty()); CHECK_FALSE(missionHandshakePending);
         CHECK(lobbyPending.empty()); CHECK_FALSE(lobbyTransport); CHECK_FALSE(coopOpen);
         CHECK_FALSE(trace.is_open()); CHECK(missionOrigin() == MissionOrigin::None);
         CHECK(scripted.empty()); CHECK(nextScript == 0); CHECK(delayMs == 0); CHECK(forcedDesyncTick == 0);

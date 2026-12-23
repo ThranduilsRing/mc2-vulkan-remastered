@@ -236,12 +236,11 @@ void Mission::bindOrderRecipients() {
     if (mc2::gate::get<"MC2_DEV_SHELL">())
         mc2::fmt::print_err("[ORDER_INGRESS_FIXTURE v1] event=registered recipients={}\n", orderRecipients.size());
 }
-// Co-op proof roster (--mp-roster N): clone the first Team 0 commander-0 mech's Part N-count times so the 4+4 split
-// shows in a real pair run. Runs after initInterface (addMover feeds the force-group bar), binding each clone as an order recipient, in a fixed order and
+// A match needs a unit for each player (unitsToAdd: at least two, --mp-roster N asks for more): clone the first Team 0 commander-0 mech's
+// Part for the missing ones. Runs after initInterface (addMover feeds the force-group bar), binding each clone as an order recipient, in a fixed order and
 // position, so the spawn is identical on host and client.
 void Mission::topUpCoopRoster() {
-    const long target = static_cast<long>(mc2::net::rosterTarget());
-    if (!mc2::net::active() || target <= 0 || !parts) return;
+    if (!mc2::net::active() || !parts) return;
     long count = 0, templatePart = 0;
     for (long partId = 1; partId <= numParts; ++partId) {
         auto* object = ObjectManager->getByWatchID(parts[partId].objectWID);
@@ -251,7 +250,8 @@ void Mission::topUpCoopRoster() {
         if (!templatePart && mover->getObjectClass() == BATTLEMECH) templatePart = partId;
         ++count;
     }
-    if (!templatePart) return;
+    const long target = count + static_cast<long>(mc2::net::unitsToAdd(true, mc2::net::rosterTarget(), static_cast<std::uint32_t>(count), templatePart != 0));
+    if (target == count) return;
     const Part base = parts[templatePart];
     const auto origin = static_cast<MoverPtr>(ObjectManager->getByWatchID(base.objectWID))->getPosition();
     for (long n = count; n < target; ++n) {
@@ -273,7 +273,10 @@ void Mission::topUpCoopRoster() {
         pos.z = land ? land->getTerrainElevation(pos) : 0.0f;
         data.position = pos; data.rotation = base.rotation;
         const long handle = addMover(&data);
-        if (handle <= 0) break;
+        if (handle <= 0) {
+            mc2::fmt::print_err("[MP_ROSTER v1] a copy of part {} could not be added; {} of {} units\n", templatePart, n, target);
+            break;
+        }
         auto* grown = static_cast<PartPtr>(std::realloc(parts, sizeof(Part) * (numParts + 2)));
         if (!grown) break;
         parts = grown;
@@ -1026,22 +1029,45 @@ void DEBUGWINS_setGameObject (long debugObj, GameObjectPtr obj);
 extern long GameObjectWindowList[3];
 extern long NumGameObjectsToDisplay;
 
+// The units the two players of a match share, in the order that decides who owns which (net::moverOwner): all mechs, then all vehicles, as in
+// the mover list. The same on both PCs, because it follows from the mission data alone.
+std::vector<mc2::sim::ObjectRef> Mission::matchUnits() {
+    std::vector<mc2::sim::ObjectRef> units;
+    for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
+        auto* mover = ObjectManager->getMover(i);
+        if (mover->getTeamId() != 0 || mover->getCommanderId() != 0) continue;
+        const auto binding = std::ranges::find(orderRecipients, mover, &OrderRecipientBinding::mover);
+        if (binding != orderRecipients.end() && resolveOrderRecipient(binding->ref)) units.push_back(binding->ref);
+    }
+    return units;
+}
+// A player can order this unit and it can walk there. A unit that the mission keeps hidden and shut down (mc2_08 Part2) is not usable: an
+// order would wake it and change the mission.
+bool Mission::matchUnitUsable(Mover& mover) {
+    return mover.getExistsAndAwake() && !mover.isDestroyed() && !mover.isDisabled() && mover.isOnGUI() && mover.canMove();
+}
+
 void Mission::start (void)
 {
 	if (mc2::net::active()) {
-        std::vector<mc2::sim::ObjectRef> roster;
+        const auto rosterRefs = matchUnits();
         std::vector<std::uint32_t> watchIds;
-        for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
-            auto* mover = ObjectManager->getMover(i);
-            if (mover->getTeamId() != 0 || mover->getCommanderId() != 0) continue;
-            const auto binding = std::ranges::find(orderRecipients, mover, &OrderRecipientBinding::mover);
-            if (binding != orderRecipients.end() && resolveOrderRecipient(binding->ref)) {
-                roster.push_back(binding->ref);
-                watchIds.push_back(mover->getWatchID(false));
-            }
+        for (const auto ref : rosterRefs) watchIds.push_back(resolveOrderRecipient(ref)->getWatchID(false));
+        mc2::net::setRoster(rosterRefs, std::move(watchIds));
+        // The interface selected every home unit before the owners were known. Each player starts with the own units selected, and only those.
+        std::vector<std::uint32_t> selected;
+        for (std::uint32_t i = 0; i < rosterRefs.size(); ++i) {
+            auto* mover = resolveOrderRecipient(rosterRefs[i]);
+            mover->setSelected(mc2::net::owns(rosterRefs[i], mc2::net::localSlot()) && mover->isOnGUI());
+            if (mover->isSelected()) selected.push_back(i);
         }
-        const auto rosterRefs = roster;
-        mc2::net::setRoster(std::move(roster), std::move(watchIds));
+        mc2::net::selectedAtStart(selected);
+        mc2::net::setUnitLookup([this](mc2::sim::ObjectRef ref) -> std::optional<mc2::net::UnitState> {
+            auto* mover = resolveOrderRecipient(ref);
+            if (!mover) return {};
+            const auto position = mover->getPosition();
+            return mc2::net::UnitState{mover->getPartId(), mover->getObjectClass() == BATTLEMECH, matchUnitUsable(*mover), position.x, position.y};
+        });
         std::vector<MoverPtr> lances[2];
         if (mc2::net::rosterTarget() > 0 && Commander::home)
             for (const auto& ref : rosterRefs) {

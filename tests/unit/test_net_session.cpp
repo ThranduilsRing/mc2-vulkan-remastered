@@ -27,6 +27,7 @@ void testLobbyReadBatching();
 void testContentLoadFailure();
 void testMissionLifecycle();
 void testTerminalRow();
+void testOwnOrders();
 void testUserDirectoryLifecycle();
 }
 TEST_CASE("NetLobby/front-end eligibility rejects campaign logistics") {
@@ -40,6 +41,7 @@ TEST_CASE("NetLobby/match-data mount failure ends the lobby with an error and re
 TEST_CASE("NetLobby/mid-batch read failure clears lobby read state and restores the user directory") { net::testLobbyReadFailure(); }
 TEST_CASE("NetRuntime/content load errors abort before LOADED or a simulation tick") { net::testContentLoadFailure(); }
 TEST_CASE("NetRuntime/terminal T row once per mission after the last H row") { net::testTerminalRow(); }
+TEST_CASE("NetRuntime/own orders need no unit list, skip hidden units and name every unit in the trace") { net::testOwnOrders(); }
 TEST_CASE("NetRuntime/lobby MP teardown SP teardown second MP has no retained mission state") { net::testMissionLifecycle(); }
 namespace {
 struct RawPeer {
