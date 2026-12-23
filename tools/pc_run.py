@@ -21,7 +21,7 @@ Rules it enforces (lane-rules 6 and the owner's GPU discipline):
     scan): the row waits for it to end, --lock-wait seconds at most for the whole run, then ends as LOCK_TIMEOUT (the owner's card is never shared).
   * ONE game at a time on the XTX across every lane, through the ONE host lease (scripts/smoke_lib/host_lease.py, the XTX's slot): the
     harnesses (run_smoke, run_visual_capture, capture.py) take it themselves; the toy-scene exe is launched here, so pc_run takes the same
-    slot around it. A wait over --lock-wait seconds (default 600 = the 10 minute lane rule) ends the row as LOCK_TIMEOUT 76.
+    slot around it. A wait over --lock-wait seconds (default: a merge 600, a lane 5400) ends the row as LOCK_TIMEOUT 76.
     Builds, unit, lint, pytest and analysis hold nothing.
   * Build width = scripts/pc_profile.py (4 jobs at 8 cores, 14 at 16); override with -j / MC2_BUILD_JOBS.
   * The lane install is D:/mc2-installs/<branch leaf> made by scripts/deploy_payload.py (never hand-copied into).
@@ -463,7 +463,7 @@ def plan(row: str, ctx: Ctx) -> Step:
             return Step(r, name, "cpu", [{"argv": cmd, "env": env_smoke}], 900)
         return Step(r, name, "game", [{"argv": cmd, "env": {**GPU_ENV, **env_smoke}}], 900)   # windowed: run_smoke leases the XTX itself
     if r.startswith("mission-load:"):
-        cmds = [{"argv": [PY, "scripts/run_smoke.py", "--duration", "0", "--mission", m, "--keep-logs", "--exe", exe, "--gpu", LANE_GPU, "--wait-timeout", "600"],
+        cmds = [{"argv": [PY, "scripts/run_smoke.py", "--duration", "0", "--mission", m, "--keep-logs", "--exe", exe, "--gpu", LANE_GPU, *(["--wait-timeout", "600"] if merge_jobs() else [])],
                  "env": {"MC2_SMOKE_ARTIFACT_ROOT": str(out / f"load-{m}")}} for m in r.partition(":")[2].split(",")]
         return Step(r, name, "game", cmds, 660 * max(1, len(cmds)))
     if r == "scripted-moves":
@@ -521,6 +521,16 @@ def plan(row: str, ctx: Ctx) -> Step:
 
 
 # ---------------------------------------------------------------------------------------------------------------- execution
+
+# 12-22: five lanes stopped unfinished because the owner's game or another lane had the card for more than the 10 min a row waited. A lane has nothing better
+# to do with its proof than wait; the wait ends at once when the card is free.
+LANE_LOCK_WAIT_S = 5400
+
+
+def wait_as_long(cmd, lock_wait: int) -> dict:
+    cmd = dict(cmd) if isinstance(cmd, dict) else {"argv": cmd}
+    return {**cmd, "env": {"MC2_HOST_LEASE_TIMEOUT": str(lock_wait), **(cmd.get("env") or {})}}
+
 
 def merge_jobs() -> int | None:
     """Merge-window build width: the whole host build pool (12 at 8 cores; ninja_build still takes tokens from it, and the compile mask keeps
@@ -945,9 +955,46 @@ def ensure_built(ctx: Ctx, need_toy: bool, dry: bool) -> int:
             print(f"[pc_run] {' '.join(Path(s[1]).name if i == 1 else a for i, a in enumerate(s))[:100]} rc={rc} secs={time.monotonic() - t0:.0f}", flush=True)
             if rc:
                 return 1 if Path(s[1]).name == "ninja_build.py" else RC_INFRA
+        if not dry and not merge_jobs():
+            settle_stock(ctx.install, lambda m: (print(m, flush=True), log.write((m + "\n").encode())))
     if not dry and merge_jobs():
         snapshot_for_gate(ctx)
     return 0
+
+
+def settle_stock(install: Path, say, seed: Path | None = None) -> None:
+    """Lane only, right after the deploy: the loose stock files the determinism and saveload baselines count, as the lane seed has them. 12-22: a stray partisan.ini
+    in the seed stopped 218 and 970 hours later, at their last rows. Files the deploy wrote are the lane's own; nothing is deleted; what still differs is said."""
+    import csv  # noqa: PLC0415
+    import deploy_payload  # noqa: PLC0415
+    import seed_parity  # noqa: PLC0415
+    import sim_determinism as sd  # noqa: PLC0415
+    from gate_proc import data_fingerprint_check  # noqa: PLC0415
+    from smoke_lib.paths import seed_near  # noqa: PLC0415
+    try:
+        verdict, why = data_fingerprint_check(str(ROOT), install=str(install))
+        if verdict != "FAIL":
+            return
+        seed = Path(seed or seed_near(install))
+        with open(install / ".deployed_manifest.csv", encoding="utf-8-sig", newline="") as f:
+            next(f)
+            own = {r["relpath"].casefold() for r in csv.DictReader(f)}
+        for tree in sd.FINGERPRINT_TREES:
+            for src in (seed / tree).rglob("*"):
+                rel = src.relative_to(seed).as_posix()
+                if (rel.casefold() in own or rel.endswith((".cookstamp", ".biome.fit")) or rel.lower().endswith(sd.PACKED_RENDER_ONLY_EXTS) or ".beauty/" in rel
+                        or rel in deploy_payload.RETIRED_SEED_PAYLOAD or not src.is_file()):
+                    continue
+                dst = install / rel
+                if not dst.is_file() or dst.stat().st_size != src.stat().st_size:
+                    seed_parity._atomic_copy(src, dst)
+                    say(f"[pc_run] install data: {rel} taken from {seed.name} again")
+        verdict, why = data_fingerprint_check(str(ROOT), install=str(install))
+        if verdict == "FAIL":
+            say(f"[pc_run] NOTE install data is not what the determinism and saveload baselines were recorded on: {why}. Those rows will say so too, "
+                "unless this branch changes that data and its baselines.")
+    except (OSError, ValueError, KeyError, StopIteration) as ex:
+        say(f"[pc_run] install data not checked: {ex}")
 
 
 def snapshot_for_gate(ctx: Ctx) -> None:
@@ -1063,6 +1110,10 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             ensure_built(ctx, any(s.needs_toy for s in steps), True)
         return 0
     lane = merge_jobs() is None
+    if lane:   # the harnesses ask for the card themselves: they wait as long
+        row_watchdog.LEASE_PAUSE_MAX_S = max(row_watchdog.LEASE_PAUSE_MAX_S, 2.0 * lock_wait)
+        for s in steps:
+            s.cmds = [wait_as_long(c, lock_wait) for c in s.cmds] if s.kind == "game" else s.cmds
     bad = preflight(steps, ctx) if lane and len(steps) > 1 else []
     if bad:
         print("[pc_run] REFUSED before the build, nothing ran:\n" + "\n".join(f"    {b}" for b in bad), flush=True)
@@ -1333,7 +1384,7 @@ def main(argv=None) -> int:
     ap.add_argument("-j", dest="jobs", type=int, help="build jobs (default: scripts/pc_profile.py, 4 at 8 cores)")
     ap.add_argument("--dry-run", action="store_true", help="print each row's commands and the build steps, run nothing")
     ap.add_argument("--no-build", action="store_true", help="the install already holds HEAD's exe")
-    ap.add_argument("--lock-wait", type=int, default=600, help="seconds to wait for the XTX before a row ends as LOCK_TIMEOUT (10 min lane rule)")
+    ap.add_argument("--lock-wait", type=int, help=f"seconds to wait for the XTX before a row ends as LOCK_TIMEOUT (default: a merge 600, a lane {LANE_LOCK_WAIT_S})")
     ap.add_argument("--fresh", action="store_true", help="ignore PASS receipts: rerun every row (default reuses a PASS from the same tree)")
     ap.add_argument("--job", metavar="NAME", help="run as the detached job NAME and wait for it: for a Bash call with run_in_background, which then wakes the lane")
     ap.add_argument("rows", nargs="+")
@@ -1347,6 +1398,8 @@ def main(argv=None) -> int:
         at = next(i for i, x in enumerate(args) if x == "--job" or x.startswith("--job="))
         del args[at:at + (1 if "=" in args[at] else 2)]
         return run_as_job(a.job, args, "" if a.expect_head else git(Path(a.repo), "rev-parse", "HEAD"))
+    if a.lock_wait is None:
+        a.lock_wait = 600 if merge_jobs() else LANE_LOCK_WAIT_S
     if not a.dry_run:   # owner 12-16: the G: scratch SSD died; refuse before building rather than write onto whatever drive holds the letter
         from smoke_lib import drive_guard
         try:
