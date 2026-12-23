@@ -364,7 +364,7 @@ def test_a_changed_file_at_the_start_refuses_the_run_and_stays(tmp_path, monkeyp
 
 def test_a_second_run_in_the_same_tree_refuses(tmp_path, monkeypatch, capsys):
     _repo(tmp_path, monkeypatch)
-    with rth.tidy_lock.TreeLock(str(tmp_path)):
+    with rth.tidy_lock.tree_lock(str(tmp_path)):
         assert rth.main(["--tree", "build", "a.h"]) == 3
     assert "another tidy tool" in capsys.readouterr().err
     assert rth.main(["--tree", "build", "a.h"]) == 0          # the lock went with the first run

@@ -154,7 +154,7 @@ class Proof:
                 foreign.append(h)
                 continue
             if now != want:
-                tidy_lock.write_whole(os.path.join(ROOT, h), want)
+                tidy_lock.write_whole(os.path.join(ROOT, h), want, now)
                 self.verified = None          # the objects on disk were built from other bytes
             self.on_disk[h] = want
         if foreign:
@@ -466,7 +466,7 @@ def main(argv=None) -> int:
     if args.dry_run:
         return run_batch(args)[0]
     try:
-        with tidy_lock.TreeLock(ROOT), tidy_lock.TidyLock(tree_abs):
+        with tidy_lock.tree_lock(ROOT), tidy_lock.TidyLock(tree_abs):
             tidy_lock.clear_stop(tree_abs)
             batches = 0
             while True:
