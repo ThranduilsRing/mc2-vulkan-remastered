@@ -27,6 +27,7 @@ mc2::career::RosterFacts LogisticsData::careerRoster()
 		if ( pilot.isAvailable() ) r.pilots.push_back( pilot.getFileName() );
 	for ( const auto& mech : inventory )
 	{
+		if ( footHidden( mech->getVariant() ) ) continue;   // hidden foot infantry stays in the save but is no unit of the company
 		LogisticsPilot* pilot = mech->getPilot();
 		r.mechs.push_back( std::format( "{}/{}", mech->getName(), pilot ? pilot->getFileName() : std::string( "-" ) ) );
 	}
@@ -302,7 +303,7 @@ std::vector<mc2::career::VehicleSale> LogisticsData::careerVehicleSales()
 	for ( const auto& [name, n] : vehicleStock.held )
 	{
 		const auto variant = getVariant( name.c_str() );
-		if ( n > 0 && variant ) out.push_back( { name, n, cr::vehicleSalePrice( variant->get().getCost(), rules().salvage ) } );
+		if ( n > 0 && variant && !footHidden( &variant->get() ) ) out.push_back( { name, n, cr::vehicleSalePrice( variant->get().getCost(), rules().salvage ) } );
 	}
 	return out;
 }
@@ -313,7 +314,7 @@ std::vector<LogisticsMech*> LogisticsData::careerSpareMechs()
 	std::vector<LogisticsMech*> out;
 	if ( career.phase != cr::Phase::board && career.phase != cr::Phase::settled ) return out;
 	for ( const auto& mech : inventory )
-		if ( !mech->getForceGroup() && !isVehicleUnit( mech.get() ) && mech.get() != currentlyModifiedMech ) out.push_back( mech.get() );
+		if ( !footHidden( mech->getVariant() ) && !mech->getForceGroup() && !isVehicleUnit( mech.get() ) && mech.get() != currentlyModifiedMech ) out.push_back( mech.get() );
 	return out;
 }
 

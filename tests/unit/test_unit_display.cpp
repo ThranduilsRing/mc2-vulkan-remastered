@@ -962,3 +962,20 @@ TEST_CASE("unit icons: both screens end in one silhouette (Registry::silhouette)
     CHECK(art.registry.silhouette(light, "x", false, stripCell0) == at("hud/front/jenner"));
     CHECK(art.registry.silhouette(heavy, "y", false, stripCell0) == at("hud/front/atlas"));
 }
+
+TEST_CASE("unit icons: subjectByStem takes an exact file stem before another chassis' AppearanceName") {
+    struct Chassis { std::string appearance; const std::string& getAppearanceName() const { return appearance; } };
+    struct Variant {
+        std::string file; Chassis chassis;
+        const std::string& getFileName() const { return file; }
+        const Chassis* getChassis() const { return &chassis; }
+    };
+    // The first chassis only shares the second one's appearance name; the second one's file stem is the stem the mission asks for.
+    std::vector<std::unique_ptr<Variant>> variants;
+    variants.push_back(std::make_unique<Variant>(Variant{"data/objects/first_cat.csv", {"shared"}}));
+    variants.push_back(std::make_unique<Variant>(Variant{"data/objects/shared.csv", {"shared"}}));
+    const auto file = [](const Variant& v) { return v.file; };
+    CHECK(unit_icons::subjectByStem(variants, "shared", file) == "data/objects/shared.csv");
+    CHECK(unit_icons::subjectByStem(variants, "first_cat", file) == "data/objects/first_cat.csv");
+    CHECK_FALSE(unit_icons::subjectByStem(variants, "nothing", file).has_value());
+}

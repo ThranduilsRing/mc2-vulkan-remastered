@@ -299,9 +299,11 @@ inline FrontAsk askFor(const Subject& subject, long index, const HudEnv& env) {
 // object fit (the catalog file name is another key, buildings.csv's). Null: the catalog does not hold it.
 template <class Range, class Make>
 std::optional<Subject> subjectByStem(const Range& variants, std::string_view stem, Make make) {
+    for (const auto& variant : variants)   // an exact file stem first: two chassis may share one appearance name
+        if (stemOf(variant->getFileName()) == stem) return make(*variant);
     for (const auto& variant : variants) {
         const auto& appearance = variant->getChassis()->getAppearanceName();
-        if (stemOf(variant->getFileName()) == stem || (!appearance.empty() && canonical(appearance) == stem)) return make(*variant);
+        if (!appearance.empty() && canonical(appearance) == stem) return make(*variant);
     }
     return std::nullopt;
 }
