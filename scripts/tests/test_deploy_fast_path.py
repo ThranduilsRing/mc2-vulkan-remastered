@@ -344,7 +344,7 @@ def test_changed_file_is_copied_and_rehashed(tmp_path, monkeypatch):
     assert copied[rel][1] == len(b"payload-v2")
 
 
-def test_full_verify_copies_even_unchanged_files(tmp_path, monkeypatch):
+def test_full_verify_reads_all_and_copies_only_what_differs(tmp_path, monkeypatch):
     src, target, rel = _setup(tmp_path, monkeypatch)
     cache = _cache_after(src, target, rel, _deploy(src, target, rel, cache={}))
     copies = []
@@ -358,7 +358,13 @@ def test_full_verify_copies_even_unchanged_files(tmp_path, monkeypatch):
     _deploy(src, target, rel, cache=cache)
     assert copies == [], "fast path must skip the unchanged file"
     _deploy(src, target, rel, cache=cache, full_verify=True)
-    assert copies == [src], "--full-verify must copy the unchanged file again"
+    assert copies == [], "--full-verify wrote a file whose bytes were read and equal (12-22: 1.9 GB per stopped deploy)"
+    dst = Path(target) / rel
+    stamp = dst.stat()
+    dst.write_bytes(bytes(len(dst.read_bytes())))
+    os.utime(dst, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    _deploy(src, target, rel, cache=cache, full_verify=True)
+    assert copies == [src] and dst.read_bytes() == Path(src).read_bytes()
 
 
 def test_lane_worktree_must_name_its_install():

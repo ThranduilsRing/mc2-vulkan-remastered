@@ -421,6 +421,7 @@ def test_receipt_save_skips_when_replace_never_succeeds(tmp_path, monkeypatch, m
 
 @pytest.mark.parametrize("failure", [None, "cook", "oversize"])
 def test_loose_tree_lods_use_native_cache_without_claiming_other_files(tmp_path, monkeypatch, capsys, failure):
+    monkeypatch.setattr(kit, "MODEL_RECIPE_MAX_BYTES", 1 << 20)   # the oversize case writes one byte more, and all of them reach the drive
     root = tmp_path / "data/model_overrides"
     root.mkdir(parents=True)
     for rel in ("tree.glb", "lod.glb", "unrelated.glb", "detail.ktx2"):
@@ -460,10 +461,11 @@ def test_loose_tree_lods_use_native_cache_without_claiming_other_files(tmp_path,
         kit.finish_trees(tmp_path, tool, cook)
 
 
-def test_recipe_reader_cap_matches_native_reader(tmp_path):
+def test_recipe_reader_cap_matches_native_reader(tmp_path, monkeypatch):
     assert kit.MODEL_RECIPE_MAX_BYTES == 512 << 20
     source = (Path(__file__).resolve().parents[2] / "mclib/content_ir.cpp").read_text()
     assert 'kind{"model-", ".mci", 4096, 512ull << 20}' in source
+    monkeypatch.setattr(kit, "MODEL_RECIPE_MAX_BYTES", 1 << 20)   # truncate() writes every byte here: at the real cap this file was 512 MB
     path = tmp_path / "large.mci"
     with path.open("wb") as stream:
         stream.truncate(kit.MODEL_RECIPE_MAX_BYTES + 1)

@@ -439,10 +439,19 @@ def quiet_test_git(env=os.environ) -> None:
     real = git_exe()
     if real:
         env["PATH"] = os.path.dirname(real) + os.pathsep + env.get("PATH", "")
+    import tempfile
+    template = os.path.join(tempfile.gettempdir(), "mc2-small-git-template")   # only an empty info/exclude: no 14 sample hooks in each test repo
+    os.makedirs(os.path.join(template, "info"), exist_ok=True)
+    with open(os.path.join(template, "info", "exclude"), "a"):
+        pass
     n = int(env.get("GIT_CONFIG_COUNT") or 0)
-    if "maintenance.auto" in (env.get(f"GIT_CONFIG_KEY_{i}") for i in range(n)):
-        return   # a pytest worker inherits the controller's
-    env.update({f"GIT_CONFIG_KEY_{n}": "maintenance.auto", f"GIT_CONFIG_VALUE_{n}": "false", "GIT_CONFIG_COUNT": str(n + 1)})
+    have = {env.get(f"GIT_CONFIG_KEY_{i}") for i in range(n)}   # a pytest worker inherits the controller's
+    # core.fsync none: a repo that lives for seconds needs no flush of each object to the drive (12-22: half of what a test session wrote)
+    for key, value in (("maintenance.auto", "false"), ("init.templateDir", template.replace("\\", "/")), ("core.fsync", "none")):
+        if key not in have:
+            env.update({f"GIT_CONFIG_KEY_{n}": key, f"GIT_CONFIG_VALUE_{n}": value})
+            n += 1
+    env["GIT_CONFIG_COUNT"] = str(n)
 
 
 def run_console(launch, argv, /, **kwargs):

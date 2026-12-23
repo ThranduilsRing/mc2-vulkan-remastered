@@ -383,8 +383,8 @@ def test_fast_install_delta_keeps_unchanged_bytes_and_detaches_changes(tmp_path,
         monkeypatch.setattr(dp.shutil, 'copy2', lambda *a, **k: pytest.fail('relinked-but-identical file was copied'))
     items = [(str(repo / rel), rel, 'exe' if rel == 'mc2.exe' else 'support') for rel in rels]
     verified = dp.prepare_seed_delta(items, str(lane), full_verify=change == 'full')
-    assert set(verified) == (set() if change == 'full' else set(rels) - {'mc2.exe'} -
-                             ({'bin/runtime.dll'} if change not in ('none', 'relink') else set()))
+    # 'full' reads every byte; equal ones stay shared (12-22: copying them wrote 1.9 GB after each stopped deploy)
+    assert set(verified) == (set(rels) - {'mc2.exe'} - ({'bin/runtime.dll'} if change not in ('none', 'relink', 'full') else set()))
     dp.check_hardlink_isolation([i for i in items if i[1] not in verified], str(lane))
     monkeypatch.setattr(dp, 'ensure_terrain_materials', lambda *a: {})
     monkeypatch.setattr(dp, 'ensure_engine_normal_cooks', lambda *a: None)

@@ -2708,7 +2708,7 @@ def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
 
     Hash receipts retain source and destination metadata plus the hash verified
     at write time. Metadata drift rehashes bytes, including same-size corruption.
-    Executables are always hashed on both sides. --full-verify copies everything.
+    Executables are always hashed on both sides. --full-verify reads every byte and copies what differs.
     """
     from asset_parity import is_deploy_artifact
     items = [item for item in items if not is_deploy_artifact(item[1])]
@@ -2780,7 +2780,7 @@ def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
         if packed and packed.get(rel.replace(os.sep, "/")) == s_hash and not os.path.lexists(dst):
             in_pak += 1
             continue
-        if (not full_verify or kind == "intentional") and os.path.isfile(dst):
+        if os.path.isfile(dst):   # full_verify reads both sides whole (`whole`) and writes only what differs
             d_hash, d_size, d_stamp = hash_with_stamp(
                 dst, lambda path: receipts.digest(path, force=whole, hasher=sha256_file))
             if s_hash == d_hash:
@@ -2838,7 +2838,7 @@ def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
     log(f"phase copy seconds={copy_seconds:.3f}")
     if skipped:
         log(f"skipped {skipped} unchanged file(s) "
-            f"(verified hash receipts match; --full-verify to re-copy)")
+            f"(verified hash receipts match; --full-verify reads every byte)")
     if in_pak:
         log(f"left {in_pak} file(s) to the installed pak, which holds the same bytes")
 
@@ -3555,6 +3555,36 @@ def bootstrap_lean_files(src, keep=None):
     return sorted(out.values())
 
 
+def link_install(seed, target):
+    """Make a new lane install from the lean seed as links (make-isolated-deploy.py). False: there is no finished lean seed on the target's drive,
+    or `seed` is not one of our installs, so the caller copies. Until 12-22 a deploy that named a new folder copied all 9.5 GB. A failure here
+    stops the deploy: a fall-back to the copy would hide it."""
+    from smoke_lib.paths import seed_complete
+    near = lean_seed_for(target)
+    if os.environ.get("MC2_BOOTSTRAP_COPY") == "1" or not (seed_complete(near) and _same_drive(near, target)):
+        return False
+    if not _same_path(near, seed):
+        # Another lane's install, or the merge's seed on the other drive (a second player's install is made this way): the deploy that follows
+        # writes the whole payload, so the seed beside the target is the same start.
+        if not under_install_roots(seed):
+            return False
+        log(f"bootstrap: --bootstrap-from {seed} -> the lean seed {near} (MC2_BOOTSTRAP_COPY=1 copies what you named)")
+        seed = near
+    log(f"bootstrap: linking {seed} -> {target}")
+    r = subprocess.run([sys.executable, str(Path(__file__).with_name("make-isolated-deploy.py")), "--from", str(seed), "--to", str(target)],
+                       **console_child.child_kwargs())
+    if r.returncode:
+        fail(f"bootstrap: make-isolated-deploy failed rc={r.returncode} for {target}", 3)
+    return True
+
+
+def _same_drive(a, b):
+    b = Path(b)
+    while not b.exists() and b != b.parent:
+        b = b.parent
+    return os.stat(a).st_dev == os.stat(b).st_dev
+
+
 def bootstrap_install(src, target, exe_name, pdb_name):
     """One-time creation of a NEW lane install: copy the base files (assets, fst archives, DLLs, cfg, packs and the manifest-owned
     data/ and mods/ files, see bootstrap_lean_files) from an existing install; the deploy that follows adds the exe, launcher, pdb,
@@ -4233,7 +4263,8 @@ def main():
         require_lane_base(bootstrap if fresh else target)
     if bootstrap:
         with deploy_phase("bootstrap seed", 600):
-            bootstrap_install(bootstrap, target, exe_name, pdb_name)
+            if not (lane_base and fresh and link_install(bootstrap, target)):
+                bootstrap_install(bootstrap, target, exe_name, pdb_name)
 
     if not os.path.isdir(target):
         fail(f"target dir does not exist: {target} (refusing to create deploy "
@@ -4492,14 +4523,16 @@ def prepare_seed_delta(items, target, full_verify=False, allow_legacy=False):
         peer = seed_rows.get(rel.casefold())
         row = shared.get(rel) or peer  # a legacy install (no receipt) is proven by the seed's row when the stamp is identical
         # Full stamp incl. NTFS ChangeTime (pinned by the restored-mtime corruption test); the source side uses receipts.
-        if not full_verify and src is not None and row and Path(src).is_file() and source_rx.digest(src) == row['sha256']:
+        if src is not None and row and Path(src).is_file() and source_rx.digest(src, force=full_verify) == row['sha256']:
             stamp = iso.content_stamp(dst)
-            if stamp == row['stamp']:
+            # full_verify: no stamp is believed, every byte is read, and equal bytes stay shared. Until 12-22 a full check (each deploy after a
+            # stopped one is one) copied all of them, and deploy() then copied them again: 3.7 GB for a 19 MB exe.
+            if not full_verify and stamp == row['stamp']:
                 return rel, row['sha256']
             # Other installs linking/unlinking the shared inode bump its ChangeTime on every lane; the seed's own receipt is
             # re-stamped after each of those. The same (dev, ino, size, mtime, ChangeTime) as the seed's verified entry means
             # no write reached the inode since the seed bytes were hashed, so the cold re-read of the file is not needed.
-            if peer and peer.get('sha256') == row['sha256'] and peer.get('stamp') == stamp:
+            if not full_verify and peer and peer.get('sha256') == row['sha256'] and peer.get('stamp') == stamp:
                 counts['seed_confirmed'] += 1
                 restamped[rel] = stamp
                 return rel, row['sha256']
