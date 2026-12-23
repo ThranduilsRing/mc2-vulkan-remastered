@@ -195,15 +195,22 @@ def test_a_pack_manifest_for_another_pak_supersedes_nothing(packed):
     assert pins_of(packed) == {}
 
 
-def test_only_bytes_the_pak_holds_are_left_to_it(packed, tmp_path):
+@pytest.mark.parametrize("code_only", [False, True])
+def test_only_bytes_the_pak_holds_are_left_to_it(packed, tmp_path, code_only):
     """a is in the pak: not copied. b changed in the source: copied, and the pak step keeps it as a loose override."""
     for name, data in (("a", b"texture a"), ("b", b"texture B")):
         (tmp_path / name).write_bytes(data)
     items = [(str(tmp_path / n), f"data/{n}.tga", "data") for n in "ab"]
-    hashes = dp.deploy(items, str(packed), False, packed=pins_of(packed))
+    hashes = dp.deploy(items, str(packed), False, packed=pins_of(packed), **({"code_only": True, "cache": {}} if code_only else {}))
     assert not (packed / "data/a.tga").exists() and (packed / "data/b.tga").read_bytes() == b"texture B"
     assert "1 loose overrides" in apply_pins(packed, hashes)
     assert (packed / "data/b.tga").read_bytes() == b"texture B" and set(hashes) >= {"data/b.tga"} and "data/a.tga" not in hashes
+
+
+def test_a_code_only_deploy_asks_what_the_pak_holds_too():
+    """12-23: it did not, and wrote 154 files, 249 MB, that the full deploy before it had left to the pak."""
+    source = Path(dp.__file__).read_text(encoding="utf-8")
+    assert "if pinned and prune:   # a full check" in source and "prune and not reuse" not in source
 
 
 def test_a_loose_file_that_would_hide_the_pak_is_replaced_and_removed(packed, tmp_path):

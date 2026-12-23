@@ -5659,7 +5659,7 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     reread = publish_rereads(items) if v04 else frozenset()
     with deploy_phase("payload hash copy and verification", 600):
         packed = {}
-        if pinned and prune and not reuse:   # a full check reads the paks whole, and does not write out what they hold either
+        if pinned and prune:   # a full check reads the paks whole, and does not write out what they hold either; a code-only deploy the same (12-23: 249 MB)
             with contextlib.nullcontext(sha256_file) if every_byte else installed_digest(target) as digest:
                 packed = pak_pin.superseded(target, digest)
         hashes = deploy(items, target, args.allow_stale_pdb, preserve=preserve,
