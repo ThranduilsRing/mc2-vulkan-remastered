@@ -294,11 +294,15 @@ protected:
 		// verdict text either way. Cells + mc2pkg::checkAdd only.
 		struct LocationPlace { bool legal = false; long x = -1; long y = -1; std::string reason; };
 		LocationPlace	packageLocationPlace( LogisticsComponent* pComponent, int regionIndex ) const;
-		// Loader path: install a saved component list. Stock chassis add each item at its saved cell (unchanged).
+		// Loader path: install a saved component list. Stock repair reserves surviving saved cells before moving others.
 		// A package chassis solves the WHOLE loadout against the current regions and mounts (mc2::mechlab_loc::
 		// migrateLoadout): legal loadouts load as saved; otherwise items keep or move cells and only what has no
 		// legal place is dropped, named in `report` with its cost.
-		struct SavedComponent { int id = 0; long x = -1; long y = -1; };
+		struct SavedComponent {
+			int id = 0; long x = -1; long y = -1;
+			int location = -1, slot = -1;
+			unsigned hardpoint = 0;
+		};
 		struct DroppedComponent { std::string name; int id = 0; long cost = 0; std::string reason; };
 		struct LoadoutReport { int kept = 0, moved = 0; std::vector<DroppedComponent> dropped; };
 		void		setLoadout( const std::vector<SavedComponent>& items, LoadoutReport* report = nullptr );
@@ -337,6 +341,7 @@ protected:
 		bool				hasSensor() const;
 		int					packageCheck( LogisticsComponent* pComponent, long x, long y ) const;
 		bool				packageAutoPlace( LogisticsComponent* pComponent, long& x, long& y ) const;
+		void				assignMovedPlaces( const std::vector<int>& moved );
 
 		// SUPPRESSED
 		

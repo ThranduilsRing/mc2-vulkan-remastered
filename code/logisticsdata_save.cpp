@@ -793,9 +793,11 @@ std::expected<void, long> LogisticsData::readSavedVariant(
 	// removed from the variant and a part that no longer fits is moved or removed (setLoadout), never a rejected save. Every loaded save
 	// outside the switch keeps the strict check: an unknown part is a missing mod.
 	const bool repair = mc2::rules_switch::tolerantLoad();
+	bool lostSensor = false;
 	if (repair) {
 		std::erase_if(record->items, [&](const auto& item) {
 			if (getComponent(item.id)) return false;
+			lostSensor |= item.x == -3 && item.location == 0 && item.slot == 2;   // the sensor's own place; an ECM or probe is at slot 3 and up
 			report.dropped.push_back({std::format("part #{}", item.id), item.id, 0, "no-longer-exists"});
 			return true;
 		});
@@ -808,14 +810,32 @@ std::expected<void, long> LogisticsData::readSavedVariant(
 	}
 	if ((package && layoutAction == mc2::mechlab_loc::SavedLayoutAction::Migrate) || repair) {
 		std::vector<LogisticsVariant::SavedComponent> saved;
-		for (const auto& item : record->items)
-			saved.push_back({item.id, item.x, item.y});
+		for (const auto& item : record->items) {
+			LogisticsVariant::SavedComponent part{item.id, item.x, item.y};
+			// Old pack layouts must derive places from the installed regions, not pin stale keys.
+			if (layoutAction == mc2::mechlab_loc::SavedLayoutAction::Restore) {
+				part.location = item.location; part.slot = item.slot; part.hardpoint = item.hardpoint;
+			}
+			saved.push_back(part);
+		}
+		// Pack-only sensors (e.g. 16) disappear on a rules switch: such a sensor is replaced with the same fallback as
+		// materializeElectronics. A sensor or ECM that the player took out stays out.
+		if (lostSensor &&record->electronicsExplicit && !pChassis->isVehicle() &&
+			std::none_of(record->items.begin(), record->items.end(), [&](const auto& item) {
+				return getComponent(item.id)->get().getType() == COMPONENT_FORM_SENSOR;
+			})) {
+			const int sensor = pChassis->getSensorID().value_or(13);
+			if (auto component = getComponent(sensor); component && component->get().getType() == COMPONENT_FORM_SENSOR)
+				saved.push_back({sensor, -3, -3 - sensor, 0, 2, 0});
+		}
 		auto dropped = std::move(report.dropped);   // the parts that no longer exist, found above
 		pVariant->setLoadout(saved, &report);
 		report.dropped.insert(report.dropped.begin(), dropped.begin(), dropped.end());
 		auto migrated = pVariant->locationRecord();
 		migrated.armor = record->armor;
 		migrated.armorExplicit = record->armorExplicit;
+		migrated.edited = record->edited;
+		migrated.electronicsExplicit = record->electronicsExplicit;
 		if (!pVariant->restoreLocationRecord(std::move(migrated))) {
 			return std::unexpected(INVALID_FILE_NAME);
 		}
