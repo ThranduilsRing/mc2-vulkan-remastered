@@ -27,14 +27,21 @@ struct AngularCullView {
 // A sphere that holds a whole model box whatever the yaw of the building: it sits on the foot axis, lifted to the middle of the box
 // height, and reaches the farthest corner. An unset box keeps the old sphere on the foot.
 struct AngularBound { float lift = 0, radius = 0; };
-inline AngularBound angularBoundOfBox(const glm::vec3& minBox, const glm::vec3& maxBox, float extentRadius)
+// anyTurn: the model also tips about its foot (a falling tree), so the sphere stays on the foot and holds the box at any turn.
+inline AngularBound angularBoundOfBox(const glm::vec3& minBox, const glm::vec3& maxBox, float extentRadius, bool anyTurn = false)
 {
     if (!(minBox.x <= maxBox.x && minBox.y <= maxBox.y && minBox.z <= maxBox.z) || !std::isfinite(minBox.x + minBox.y + minBox.z + maxBox.x + maxBox.y + maxBox.z))
         return {0.0f, extentRadius};
     const float hx = std::max(std::fabs(minBox.x), std::fabs(maxBox.x));
     const float hz = std::max(std::fabs(minBox.z), std::fabs(maxBox.z));
     const float hy = 0.5f * (maxBox.y - minBox.y);
-    return {0.5f * (minBox.y + maxBox.y), std::sqrt(hx * hx + hy * hy + hz * hz)};
+    if (anyTurn) {
+        const float top = std::max(std::fabs(minBox.y), std::fabs(maxBox.y));
+        return {0.0f, std::max(extentRadius, std::sqrt(hx * hx + top * top + hz * hz))};
+    }
+    const float r = std::sqrt(hx * hx + hy * hy + hz * hz);
+    if (r <= 0.0f) return {0.0f, extentRadius};
+    return {0.5f * (minBox.y + maxBox.y), r};
 }
 
 // One out-of-line instantiation for both the prefilter and appearance visits.
