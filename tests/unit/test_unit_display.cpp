@@ -585,3 +585,20 @@ TEST_CASE("unit icons: a vehicle's named art is one lookup for storage and the s
     art.priority["hud/mcui_high8/front/assaultcopter"] = 0;
     CHECK(art.registry.vehicleNamed(art.priority, vehicleHudKeys("bt2018_assaultcopter", "mcui_high7", "mcui_high8"), 1000000) == vehicleStripArt);
 }
+
+TEST_CASE("unit icons: a helicopter takes a mech's lookup, a ground vehicle the vehicle rules") {
+    using namespace unit_icons;
+    // Stock ScoutCopter / LightCopter ship data/art/mechicons/hud/front/<stem>.png (loose, base rank) and the mission draws them as mechs
+    // (BATTLEMECH_TYPE, MechIcon); storage must show that picture. A ground vehicle never takes the install's named pictures (helicopters).
+    const Subject copter{"data/objects/scoutcopter.csv", "Scout Copter", 30.f, true, "", false, true};
+    const Subject tank{"data/objects/lrmcarrier.csv", "LRM Carrier", 50.f, true, std::string(kVehicleStrip), false, false};
+    CHECK_FALSE(groundVehicleRules(copter));
+    CHECK(groundVehicleRules(tank));
+    CHECK(namedHudServesVehicle(groundVehicleRules(copter), kBaseRank));
+    CHECK_FALSE(namedHudServesVehicle(groundVehicleRules(tank), kBaseRank));
+    Art art;
+    const Icon* shipped = art.icon("hud/front/scoutcopter", kBaseRank);
+    Query query{"scoutcopter", "scout copter", "data/art/mechicons/hud/mcui_high7.tga", 26, 1000000, 1000000, {"hud/front/scoutcopter"}};
+    query.vehicle = groundVehicleRules(copter);
+    CHECK(art.registry.select(art.priority, query).icon == shipped);   // what the mission's blit(hudSheet(false)) draws
+}

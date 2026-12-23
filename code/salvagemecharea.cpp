@@ -502,8 +502,8 @@ SalvageListItem::SalvageListItem( Mover* pMech, bool isMechUnit )
 		? LogisticsData::instance->getVariant( static_cast<BattleMech*>(pMech)->variantName ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr)
 		: LogisticsData::instance->vehicleVariantByFitID( pMech->getTypeHandle() );
 	isVehicleUnit = pVariant && pVariant->getChassis() && pVariant->getChassis()->isVehicle();
-	// Vehicles and infantry draw their own force-group icon, never a mech silhouette.
-	icon = ( isVehicleUnit ? std::unique_ptr<ForceGroupIcon>( std::make_unique<VehicleIcon>() ) : std::unique_ptr<ForceGroupIcon>( std::make_unique<MechIcon>() ) ).release();
+	// A ground vehicle draws its own force-group icon, never a mech silhouette; a helicopter is a mech object and draws as the mission draws it (MechIcon).
+	icon = ( isVehicleUnit && !isMechUnit ? std::unique_ptr<ForceGroupIcon>( std::make_unique<VehicleIcon>() ) : std::unique_ptr<ForceGroupIcon>( std::make_unique<MechIcon>() ) ).release();
 	icon->init( pMech );
 	icon->update();
 

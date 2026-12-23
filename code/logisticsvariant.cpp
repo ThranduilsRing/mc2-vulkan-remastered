@@ -89,7 +89,6 @@ int LogisticsChassis::init( CSVFile* file, int chassisID )
 	gosASSERT( result == NO_ERR );
 
 	file->readLong( 12, 2, iconPictureIndex );
-	csvIconIndex = iconPictureIndex;
 	gosASSERT( result == NO_ERR );
 
 	

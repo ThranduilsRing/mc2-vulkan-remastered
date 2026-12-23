@@ -16,7 +16,7 @@ namespace {
 
 struct LogisticsChassis {
     long iconPictureIndex = -1;
-    long csvIconIndex = 26;
+    bool bMechObject = false;
     std::string iconSheet;
     static bool readFoot(FitIniFile& file, float tons, bool vehicle);
     void readVehicleCell(FitIniFile& file);
@@ -62,17 +62,22 @@ TEST_CASE("vehicle marks seam: the foot marks read as GroundVehicle reads them")
     CHECK_FALSE(foot(fit("b IsSensorContact = FALSE\r\n"), 70));   // IceRunner
 }
 
-TEST_CASE("vehicle marks seam: a mech-type vehicle keeps the chassis CSV's cell, as its BattleMech reads it") {
-    // MCO AssaultCopter: ObjectTypeNum 2 (BATTLEMECH_TYPE), no General IconIndex; the CSV's MechParts cell is what the mission draws.
+TEST_CASE("vehicle marks seam: a helicopter (a mech object) keeps the cell and sheet its chassis CSV gave it") {
+    // MCO AssaultCopter, stock ScoutCopter: ObjectTypeNum 2 (BATTLEMECH_TYPE), no General IconIndex. The mission draws them as mechs, from the
+    // CSV's MechParts cell on the mech strip, so the vehicle strip cell is never assigned.
     const std::string tail = "[Control]\r\nul DataType = 1\r\nFITend\r\n";
     const auto typed = [&](int type, const std::string& general) {
         return cell("FITini\r\n[ObjectClass]\r\nl ObjectTypeNum = " + std::to_string(type) + "\r\n[General]\r\n" + general + tail);
     };
     const auto copter = typed(2, "f CurTonnage = 30\r\n");
-    CHECK(copter.iconPictureIndex == 26);
-    CHECK(copter.iconSheet == unit_icons::kVehicleStrip);
-    // A mech-type object never reads General IconIndex; a ground vehicle (ObjectTypeNum 3) reads it, cell 0 when absent.
-    CHECK(typed(2, "l IconIndex = 14\r\n").iconPictureIndex == 26);
-    CHECK(typed(3, "f CurTonnage = 30\r\n").iconPictureIndex == 0);
+    CHECK(copter.bMechObject);
+    CHECK(copter.iconPictureIndex == -1);   // untouched (the stub's starting value)
+    CHECK(copter.iconSheet.empty());
+    CHECK(typed(2, "l IconIndex = 14\r\n").iconPictureIndex == -1);   // a mech object never reads General IconIndex
+    // A ground vehicle (ObjectTypeNum 3) reads it, cell 0 when absent, on the vehicle strip.
+    const auto tank = typed(3, "f CurTonnage = 30\r\n");
+    CHECK_FALSE(tank.bMechObject);
+    CHECK(tank.iconPictureIndex == 0);
+    CHECK(tank.iconSheet == unit_icons::kVehicleStrip);
     CHECK(typed(3, "l IconIndex = 14\r\n").iconPictureIndex == 14);
 }

@@ -74,6 +74,8 @@ public:
 	bool			isVehicle() const { return bIsVehicle; }
 	// Foot infantry (mc2::rules::footInfantry): set for every chassis from its tons and object data when the catalog loads.
 	bool			isFoot() const { return bFoot; }
+	// A vehicle built on a mech object (BATTLEMECH_TYPE: the helicopters): the mission draws it as a mech, so its picture is a mech's.
+	bool			isMechObject() const { return bMechObject; }
 	void			setFoot( bool foot ) { bFoot = foot; }
 	// footInfantry from an object fit's General block (IsSensorContact, PathLocks); a mech chassis needs only its tons.
 	static bool		readFoot( FitIniFile& file, float tons, bool vehicle );
@@ -106,7 +108,7 @@ protected:
 	float				scale;
 
 	long				iconPictureIndex;
-	long				csvIconIndex = 0;	// the chassis CSV's own cell (a mech-type vehicle's picture)
+	bool				bMechObject = false;
 	std::string			iconSheet;
 	long				ID;
 	std::string			fileName;
