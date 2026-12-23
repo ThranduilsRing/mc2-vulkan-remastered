@@ -415,12 +415,13 @@ def range_gap(log, ran, listed):
     return len(cases), ""
 
 
-def run_unit_parts(command, env, names, folder):
+def run_unit_parts(command, env, names, folder=REPO_ROOT / ".scratch"):
     """Run every range of the cases `names`, UNIT_PARTS_AT_ONCE at a time, each with a temp folder and a working folder of its own (many
-    cases use fixed file names there). The working folders stand in `folder`, the build folder: a case that walks up still finds the repo;
+    cases use fixed file names there). The working folders stand in `folder`, inside the repo wherever the build is: a case that walks up still finds it;
     one that wants a file of it by a plain relative path does not, and has to use MC2_REPO_ROOT. Prints the outputs in the order of the cases. -> 0 when every listed case ran and passed (range_gap), None when a range
     timed out, else the first bad exit code, 1 for a range that ended with 0 without having shown all its cases."""
     parts = unit_parts(names)
+    folder.mkdir(exist_ok=True)
     home, work = Path(tempfile.mkdtemp(prefix="mc2-unit-")), Path(tempfile.mkdtemp(prefix="unit-ranges-", dir=folder))
 
     def run(part):
@@ -484,7 +485,7 @@ def _run_unit_exe(bdir, config, preset, only, asan, started, target="mc2_tests")
     if not (only or asan or os.environ.get("MC2_GATE_NIGHTLY") == "1"):
         names = unit_cases(command, env)
         if names:
-            return _unit_verdict(run_unit_parts(command, env, names, bdir), "", started)
+            return _unit_verdict(run_unit_parts(command, env, names), "", started)
         print("[contracts] mc2_tests: the list of cases cannot be read: one process, judged by its exit code")
     unit_log = Path(tempfile.gettempdir()) / f"mc2_tests_{os.getpid()}.log"
     run_started = time.monotonic()
