@@ -533,25 +533,14 @@ def _exclusive(value=None):
     return os.environ.get("MC2_HOST_LEASE_EXCLUSIVE") == "1" if value is None else value
 
 
-def spare_mask() -> int:
-    """CPUs that CPU_SPLIT gives neither to a game nor to a compile (4-7 on this PC). `compile` runs up to the last CPU, so what lies below it and is no
-    game core is spare. 0 when there is none."""
-    masks = _cpu_split()
-    return ((1 << masks["compile"].bit_length()) - 1) & ~masks["compile"] & ~(masks["game0"] | masks["game1"])
-
-
-def _game_mask(records, ours, spare: bool = False) -> int:
-    """Borrow both game cores only while no other live lease holds one. `spare`: the spare CPUs too, for a sole game that is no timing run
-    (a map load is CPU work, and most of the card time of a short run: 13.8 s instead of 15.6 s, 4 of 4 pairs, 12-23). The worker count never follows
-    them: a run keeps its thread layout."""
+def _game_mask(records, ours) -> int:
+    """Borrow both game cores only while no other live lease holds one."""
     mask = 0
     for rec in ours:
         mask |= rec.get("affinity_mask", 3 << (4 + rec.get("slot", 0) * 2))
     if not redirected() and sys.platform == 'win32':
         reserved = sum(1 << c for c in game_cores())
         mask = ((mask & reserved) or reserved) if any(r not in ours for r in records) else reserved
-        if spare and mask == reserved and not any(r.get("exclusive") or r.get("class") == "timing" for r in ours):
-            mask |= spare_mask()
     return mask
 
 
@@ -613,7 +602,7 @@ def _refresh_game_affinity() -> None:
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     live = [(p, r) for p, r in _records() if _holder_alive(r)]
     for path, rec in live:
-        mask = _game_mask([r for _, r in live], [rec], spare=True)
+        mask = _game_mask([r for _, r in live], [rec])
         for child in rec.get("engines", []):
             pid = child["pid"]
             if child.get("created") is None or child_registry.process_create_time(pid) != child["created"]:
@@ -656,7 +645,7 @@ def apply_affinity(proc) -> None:
             return
         try:
             _set_affinity(int(proc._handle) if sys.platform == "win32" else None, proc.pid,
-                          _game_mask([r for _, r in live], [r for _, r in ours], spare=True))
+                          _game_mask([r for _, r in live], [r for _, r in ours]))
             if not redirected() and sys.platform == "win32":
                 path, rec = ours[0]
                 children = [c for c in rec.get("engines", []) if child_registry.process_create_time(c["pid"]) == c.get("created")]

@@ -33,14 +33,6 @@ def test_sole_game_borrows_both_cores_and_two_games_split(monkeypatch, slot):
     records = [{"slot": i, "affinity_mask": m} for i, m in enumerate([0x3, 0xC])]
     assert host_lease._game_mask([records[slot]], [records[slot]]) == 0xF
     assert host_lease._game_mask(records, [records[slot]]) == [0x3, 0xC][slot]
-    monkeypatch.setattr(host_lease, "_cpu_split", lambda: {"game0": 0x3, "game1": 0xC, "compile": 0xFFFFFF00})
-    assert host_lease._game_mask([records[slot]], [records[slot]]) == 0xF                       # the worker count is taken from this one
-    assert host_lease._game_mask([records[slot]], [records[slot]], spare=True) == 0xFF          # alone: also the CPUs nobody else is given
-    assert host_lease._game_mask(records, [records[slot]], spare=True) == [0x3, 0xC][slot]
-    for timing in (dict(records[slot], exclusive=True), dict(records[slot], **{"class": "timing"})):
-        assert host_lease._game_mask([timing], [timing], spare=True) == 0xF                     # a timing run keeps the CPUs of its baselines
-    monkeypatch.setattr(host_lease, "_cpu_split", lambda: {"game0": 0x3, "game1": 0xC, "compile": 0xFFF0})
-    assert host_lease._game_mask([records[slot]], [records[slot]], spare=True) == 0xF           # a PC without spare CPUs
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows live affinity and priority")
@@ -51,7 +43,6 @@ def test_running_game_narrows_and_expands_without_touching_reused_pid(monkeypatc
     monkeypatch.delenv("MC2_NO_CPU_PIN", raising=False)
     monkeypatch.setattr(host_lease, "redirected", lambda: False)
     monkeypatch.setattr(host_lease, "game_masks", lambda: [0x3, 0xC])
-    monkeypatch.setattr(host_lease, "spare_mask", lambda: 0xF0)
     monkeypatch.setattr(host_lease, "_holder_alive", lambda r: bool(r))
     records = []
     monkeypatch.setattr(host_lease, "_records", lambda: records)
@@ -65,7 +56,7 @@ def test_running_game_narrows_and_expands_without_touching_reused_pid(monkeypatc
         kernel.GetProcessAffinityMask.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_size_t), ctypes.POINTER(ctypes.c_size_t)]
         kernel.GetPriorityClass.argtypes = [wintypes.HANDLE]
         kernel.GetPriorityClass.restype = wintypes.DWORD
-        for neighbour, expected in [(False, 0xFF), (True, 0x3), (False, 0xFF)]:
+        for neighbour, expected in [(False, 0xF), (True, 0x3), (False, 0xF)]:
             records[:] = [(None, rec)] + ([(None, {"affinity_mask": 0xC})] if neighbour else [])
             host_lease._refresh_game_affinity()
             actual, system = ctypes.c_size_t(), ctypes.c_size_t()
@@ -75,7 +66,7 @@ def test_running_game_narrows_and_expands_without_touching_reused_pid(monkeypatc
         rec["engines"][0]["created"] += 1
         monkeypatch.setattr(host_lease, "_set_affinity", lambda *a: pytest.fail("touched reused PID"))
         host_lease._refresh_game_affinity()
-        assert "mask=0xff logical_cpus=8 priority=BELOW_NORMAL" in capsys.readouterr().err
+        assert "mask=0xf logical_cpus=4 priority=BELOW_NORMAL" in capsys.readouterr().err
         monkeypatch.setenv("MC2_NO_CPU_PIN", "1")
         host_lease.apply_affinity(proc)
         host_lease._refresh_game_affinity()
