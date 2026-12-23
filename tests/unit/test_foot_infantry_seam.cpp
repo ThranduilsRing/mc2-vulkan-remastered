@@ -32,7 +32,9 @@ std::vector<std::string> logged;
 struct LogisticsVariant {
     struct Chassis {
         bool foot = false;
+        bool vehicle = false;
         bool isFoot() const { return foot; }
+        bool isVehicle() const { return vehicle; }
     } chassis;
     bool sold = false;   // the campaign's purchase files list it
     const Chassis* getChassis() const { return &chassis; }
@@ -64,6 +66,7 @@ struct LogisticsData {
     std::vector<LogisticsPilot> pilots{{"pmwolf"}, {"pmhawk"}};   // the roster's pilots, by profile file name
     bool campaignSells(const LogisticsVariant* pVar) const { return pVar->sold; }
     bool footHidden(const LogisticsVariant* pVar) const;
+    bool isVehicleUnit(LogisticsMech* pMech) { return pMech && pMech->getVariant() && pMech->getVariant()->getChassis()->isVehicle(); }
     MechList getInventory() {
         MechList snapshot;
 #include "foot_inventory_view.inc"
@@ -227,6 +230,22 @@ TEST_CASE("foot infantry seam: a deployed mech keeps its pilot when a hidden inf
     CHECK(second.inventory[0]->pilot == nullptr);
     CHECK(second.inventory[1]->pilot == &second.pilots[0]);
     CHECK(second.inventory[1]->forceGroup == 1);
+}
+
+TEST_CASE("foot infantry seam: a hidden vehicle infantry unit keeps its pilot key next to a deployed vehicle holding the shared vehicle pilot") {
+    LogisticsVariant infantry; infantry.chassis.foot = true; infantry.chassis.vehicle = true;
+    LogisticsVariant apc; apc.chassis.vehicle = true;
+    LogisticsPilot scout{"pmwscout"};
+    LogisticsData data;
+    int count = 0;
+    CHECK(data.loadMech(&infantry, std::string("pmwscout"), count).has_value());   // an old save: the deployed infantry wrote the shared vehicle pilot
+    CHECK(data.loadMech(&apc, std::nullopt, count).has_value());
+    data.inventory[1]->setPilot(&scout);                                            // the game gives every deployed vehicle PMWScout
+    FitIniFile saved;
+    data.save(saved);
+    REQUIRE(saved.pilotKeys.size() == 2);
+    CHECK(saved.pilotKeys[0] == "pmwscout");                                        // not dropped: the vehicle is no second holder in the file
+    CHECK(saved.pilotKeys[1] == "pmwscout");
 }
 
 TEST_CASE("foot infantry seam: a save with 8 infantry keeps all 8 in the file and lists, pilots and deploys none of them") {
