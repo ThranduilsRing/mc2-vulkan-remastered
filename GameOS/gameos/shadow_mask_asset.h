@@ -36,7 +36,8 @@ struct ShadowMaskAsset {
     std::vector<uint8_t> blocks;   // 8 bytes per BC4 block, every level
 };
 
-inline constexpr mc2cache::CacheKind kShadowMaskKind{"shadow-", ".tsm", 4, ShadowMaskAsset::kMaxBytes};
+// A mission has two masks (with and without trees); 64 files and 2 GB keep a dozen missions warm.
+inline constexpr mc2cache::CacheKind kShadowMaskKind{"shadow-", ".tsm", 64, ShadowMaskAsset::kMaxBytes, 2ull << 30};
 
 // Bytes of the BC4 chain of a texels^2 image with `mips` levels.
 uint64_t bc4ChainBytes(uint32_t texels, uint32_t mips);

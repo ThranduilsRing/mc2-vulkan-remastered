@@ -23,7 +23,8 @@ namespace {
 // Per (dir, kind): entries known after the last directory scan. A map load writes hundreds of entries; rescanning the
 // directory per write made that O(n^2). The scan runs on the first write and again only once the count passes maxFiles.
 std::mutex g_sweepMutex;
-std::map<std::string, size_t> g_knownEntries;
+struct Known { size_t files = 0; uint64_t bytes = 0; };
+std::map<std::string, Known> g_knownEntries;
 std::atomic<uint32_t> g_sweepCount{0};
 }  // namespace
 
@@ -62,7 +63,9 @@ std::optional<std::vector<uint8_t>> readEntry(std::string_view dir, const CacheK
         std::error_code touchEc;
         const auto now = std::filesystem::file_time_type::clock::now();
         const auto stamp = std::filesystem::last_write_time(path, touchEc);
-        if (touchEc || now - stamp > std::chrono::hours(1)) {
+        // Big entries (a shadow mask is 50 MB or more) touch on every hit: two missions played in turn within the hour
+        // must not look equally old to the byte sweep.
+        if (touchEc || size > (1u << 20) || now - stamp > std::chrono::hours(1)) {
             touchEc.clear();
             std::filesystem::last_write_time(path, now, touchEc);
         }
@@ -98,37 +101,47 @@ bool writeEntry(std::string_view dir, const CacheKind& kind, uint64_t key, std::
     {
         std::lock_guard lock(g_sweepMutex);
         if (const auto it = g_knownEntries.find(tracker); it != g_knownEntries.end()) {
-            auto& [name, known] = *it;
-            if (++known <= kind.maxFiles) return true;
+            auto& known = it->second;
+            known.files += 1;
+            known.bytes += bytes.size();
+            if (known.files <= kind.maxFiles && (kind.budgetBytes == 0 || known.bytes <= kind.budgetBytes)) return true;
         }
     }
     g_sweepCount.fetch_add(1);
-    std::vector<std::pair<fs::file_time_type, fs::path>> entries;
+    struct Entry { fs::file_time_type time; fs::path path; uint64_t size; };
+    std::vector<Entry> entries;
     for (const auto& e : fs::directory_iterator(dirPath, ec)) {
         if (e.path().filename().string().rfind(std::string(kind.prefix), 0) != 0) continue;
         std::error_code e2;
         const auto t = e.last_write_time(e2);
         if (e2) continue;
-        if (e.path().extension() == kind.ext) entries.emplace_back(t, e.path());
-        else if (fs::file_time_type::clock::now() - t > std::chrono::hours(1)) fs::remove(e.path(), e2);
+        if (e.path().extension() == kind.ext) {
+            const auto size = e.file_size(e2);
+            entries.push_back({t, e.path(), e2 ? 0 : size});
+        } else if (e.path().filename().string().find(".tmp") != std::string::npos &&
+                   fs::file_time_type::clock::now() - t > std::chrono::hours(1)) fs::remove(e.path(), e2);
     }
-    if (entries.size() > kind.maxFiles) {
-        // A successful write is newest by operation order, even when filesystem
-        // timestamps tie or the wall clock moves backward.
-        std::ranges::sort(entries, [&path](const auto& a, const auto& b) {
-            const auto& [aTime, aPath] = a;
-            const auto& [bTime, bPath] = b;
-            const bool aNew = aPath == path;
-            const bool bNew = bPath == path;
-            if (aNew || bNew) return aNew && !bNew;
-            return aTime == bTime ? aPath > bPath : aTime > bTime;
-        });
-        for (size_t i = kind.maxFiles; i < entries.size(); ++i)
-            if (const auto& victim = std::get<1>(entries[i]); victim != path) fs::remove(victim, ec);
+    // A successful write is newest by operation order, even when filesystem timestamps tie or the wall clock moves backward.
+    std::ranges::sort(entries, [&path](const Entry& a, const Entry& b) {
+        const bool aNew = a.path == path;
+        const bool bNew = b.path == path;
+        if (aNew || bNew) return aNew && !bNew;
+        return a.time == b.time ? a.path > b.path : a.time > b.time;
+    });
+    size_t kept = 0;
+    uint64_t keptBytes = 0;
+    for (const auto& entry : entries) {
+        const bool fits = kept < kind.maxFiles && (kind.budgetBytes == 0 || keptBytes + entry.size <= kind.budgetBytes);
+        if (fits || entry.path == path) {
+            ++kept;
+            keptBytes += entry.size;
+        } else {
+            fs::remove(entry.path, ec);
+        }
     }
     {
         std::lock_guard lock(g_sweepMutex);
-        g_knownEntries[tracker] = std::min(entries.size(), kind.maxFiles);
+        g_knownEntries[tracker] = Known{kept, keptBytes};
     }
     return true;
 }
