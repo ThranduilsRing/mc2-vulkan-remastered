@@ -2,7 +2,7 @@
 //
 // WHAT: a fixed 48-byte little-endian header (magic TSM1, schema, evaluator, texels, mips, key, payload hash, payload bytes) and the BC4 blocks of mip
 // 0..mips-1 in order, each level row-major in 4x4 blocks (a level smaller than 4 texels still takes one block). Cached on disk through cook_cache
-// (kind "shadow-", ".tsm", newest 4 kept). Also the BC4 block packing the GPU encoder mirrors, so a doctest pins the bit layout.
+// (kind "shadow-", ".tsm", newest 64 kept, within 2 GB). Also the BC4 block packing the GPU encoder mirrors, so a doctest pins the bit layout.
 // WHY: a warm load replaces the bake (about 60-110 ms of GPU on stock maps) with a disk read and one upload; BC4 halves the R8 mask's VRAM.
 #pragma once
 
