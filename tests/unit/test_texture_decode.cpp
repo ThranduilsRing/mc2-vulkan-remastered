@@ -1029,7 +1029,7 @@ TEST_CASE("block array fallback: a device without BC gets every layer of every m
     REQUIRE(decoded.has_value());
     const auto& out = *decoded;
     CHECK(out.vkFormat == 37);
-    CHECK(out.mipByteOffsets == std::vector<size_t>{0, 4u * 4u * 4u * 2u});
+    CHECK(out.mipByteOffsets == decltype(image.mipByteOffsets){0, 4u * 4u * 4u * 2u});
     CHECK(out.pixels.size() == 4u * 4u * 4u * 2u + 2u * 2u * 4u * 2u);
     const size_t layer1 = 4u * 4u * 4u, mip1 = out.mipByteOffsets[1], mip1layer1 = mip1 + 2u * 2u * 4u;
     CHECK((out.pixels[0] > 200 && out.pixels[2] < 40));                       // layer 0, mip 0: red
