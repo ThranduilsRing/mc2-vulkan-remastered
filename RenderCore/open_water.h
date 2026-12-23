@@ -15,7 +15,6 @@ constexpr int kCellWu = 128;          // world units between two map vertices
 constexpr int kCoreCells2 = 4;        // squared vertex distance to the nearest land: from 2 cells (256 wu) on, water is wide
 constexpr int kReachWu = 256;         // the wide water's own shore, up to here from it, is full open sea
 constexpr int kFadeWu = 768;          // then the sea fades out over this run into a narrow channel or up a river
-constexpr int kLandCells = 4;         // land takes the value of the nearest water this close (beach, run-up)
 constexpr float kOpenShare = 0.75f;   // open sea: the longest unbroken stretch of map edge a body covers is >= 75 % of one map side
 constexpr float kLogShare = 0.004f;   // bodies of at least 0.4 % of the map are named in the log line
 
@@ -129,26 +128,34 @@ inline Field build(std::span<const float> heights, int side, float waterLevel, i
     for (size_t i = 0; i < n; ++i)
         if (label[i] >= 0 && dist[i] != kFar) out.value[i] = fade(dist[i]);
     // Land: the value of the nearest water vertex (the lowest of equally near ones), so the beach of a lake beside the sea stays still.
-    std::vector<float> water = out.value;
-    for (int y = 0; y < side; ++y)
-        for (int x = 0; x < side; ++x) {
-            const size_t i = static_cast<size_t>(x) + static_cast<size_t>(y) * side;
-            if (label[i] >= 0) continue;
-            int bestD = kFar;
-            float v = 0.0f;
-            for (int dy = -kLandCells; dy <= kLandCells; ++dy)
-                for (int dx = -kLandCells; dx <= kLandCells; ++dx) {
-                    const int ax = x + dx, ay = y + dy;
-                    if (ax < 0 || ay < 0 || ax >= side || ay >= side) continue;
-                    const size_t j = static_cast<size_t>(ax) + static_cast<size_t>(ay) * side;
-                    if (label[j] < 0) continue;
-                    const int d = dx * dx + dy * dy;
-                    if (d > bestD) continue;
-                    v = d == bestD ? std::min(v, water[j]) : water[j];
-                    bestD = d;
-                }
-            if (bestD <= kLandCells * kLandCells) out.value[i] = v;
-        }
+    // No reach limit: the surf marks the ground by its height alone (shore_surf.slang ssGround), however far a flat beach runs inland.
+    // Distance through the land as above (128 / 181 wu), by repeated sweeps; (distance, value) only ever falls, so it ends.
+    std::vector<int> landD(n, kFar);
+    for (size_t i = 0; i < n; ++i)
+        if (label[i] >= 0) landD[i] = 0;
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (int pass = 0; pass < 2; ++pass)
+            for (int k = 0; k < static_cast<int>(n); ++k) {
+                const size_t i = pass == 0 ? static_cast<size_t>(k) : n - 1 - k;
+                if (label[i] >= 0) continue;
+                const int x = static_cast<int>(i % side), y = static_cast<int>(i / side);
+                int d = landD[i];
+                float v = out.value[i];
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const int ax = x + dx, ay = y + dy;
+                        if ((dx | dy) == 0 || ax < 0 || ay < 0 || ax >= side || ay >= side) continue;
+                        const size_t j = static_cast<size_t>(ax) + static_cast<size_t>(ay) * side;
+                        if (landD[j] == kFar) continue;
+                        const int dj = landD[j] + (dx != 0 && dy != 0 ? 181 : kCellWu);
+                        if (dj < d || (dj == d && out.value[j] < v)) { d = dj; v = out.value[j]; }
+                    }
+                changed = changed || d != landD[i] || v != out.value[i];
+                landD[i] = d;
+                out.value[i] = v;
+            }
+    }
     std::stable_sort(found.begin(), found.end(), [](const Body& a, const Body& b) { return a.cells > b.cells; });
     out.bodies = std::move(found);
     return out;

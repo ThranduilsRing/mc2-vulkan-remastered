@@ -99,7 +99,7 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     const VkDeviceSize planeOffset = static_cast<VkDeviceSize>(side) * side * sizeof(float);
     const VkDeviceSize heightBufBytes = hasPlane ? planeOffset + openField.value.size() * sizeof(float) : static_cast<VkDeviceSize>(feed.heightBytes);
     if (fullGrid && !s->planar) {
-        if (openSeaLoads != s->openSeaLoads || waterLevel != s->openSeaLevel || openSea != s->openSeaOverride) {
+        if (openSeaLoads != s->openSeaLoads) {   // one line per map load; the editor's water slider rebuilds the field without one
             mc2::fmt::print_err("[OPEN_WATER v1] level={:.1f} {}\n", static_cast<double>(waterLevel),
                                 mc2::openwater::describe(openField, static_cast<int>(side), openSea));
         }

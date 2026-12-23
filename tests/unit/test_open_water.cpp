@@ -123,7 +123,7 @@ TEST_CASE("OpenWater/a river leaving the sea fades out smoothly, with no hard st
         CHECK(last - v <= 0.36f);   // never a hard border inside one body
         last = v;
     }
-    // The beach takes the value of the water next to it; land far from any water is 0.
+    // The beach takes the value of the nearest water: the sea's beach is 1, the land nearer the far river than the sea is 0.
     CHECK(f.value[20 + 5 * side] == 1.0f);
     CHECK(f.value[40 + 10 * side] == 0.0f);
 }
@@ -145,4 +145,20 @@ TEST_CASE("OpenWater/a lake beside the sea keeps its own still shore") {
         CHECK(f.value[21 + y * side] == 0.0f);   // the lake's beach
         for (int x = 22; x < 40; ++x) CHECK(f.value[x + y * side] == 0.0f);
     }
+}
+
+TEST_CASE("OpenWater/low ground far behind an open beach keeps the run-up of the sea") {
+    // Sea on the west edge (x < 20), dry land everywhere else: the surf paints by height alone (shore_surf.slang ssGround, up to 8.75 wu
+    // above the water), however far inland a flat beach runs, so every land vertex takes the sea's value, not only those 4 vertices away.
+    const int side = 64;
+    std::vector<float> h(static_cast<size_t>(side) * side, 1.0f);
+    for (int y = 0; y < side; ++y)
+        for (int x = 0; x < 20; ++x) h[x + y * side] = 0.0f;
+    const auto f = mc2::openwater::build(h, side, 0.5f);
+    for (const int x : {20, 24, 25, 30, 63})
+        for (const int y : {0, 31, 63}) {
+            CAPTURE(x);
+            CAPTURE(y);
+            CHECK(f.value[x + y * side] == 1.0f);
+        }
 }
