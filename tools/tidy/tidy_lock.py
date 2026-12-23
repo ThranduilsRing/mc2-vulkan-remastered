@@ -12,6 +12,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -106,22 +107,20 @@ def clear_stop(tree_abs: str) -> None:
         pass
 
 
-def _git(wt, *args) -> str:
-    r = subprocess.run(["git", "-C", wt, *args], capture_output=True, text=True, errors="replace", **console_child.child_kwargs(redirected=True))
-    if r.returncode:
-        raise TidyBusy(f"git {' '.join(args)} failed in {wt}: {r.stderr.strip()}")
-    return r.stdout
-
-
 class TreeLock:
-    """An operating-system lock on a file in the tree's git folder while the tool runs (a crash leaves nothing behind); a second tool in
-    the tree, or a changed or staged tracked file at the start, raises TidyBusy."""
+    """An OS lock on a file in the git folder while the tool runs; a second tool, or a changed or staged file at the start, raises TidyBusy."""
 
     def __init__(self, wt: str):
         self.wt, self.fh = wt, None
 
+    def _git(self, *args) -> str:
+        r = subprocess.run(["git", "-C", self.wt, *args], capture_output=True, text=True, errors="replace", **console_child.child_kwargs(redirected=True))
+        if r.returncode:
+            raise TidyBusy(f"git {' '.join(args)} failed in {self.wt}: {r.stderr.strip()}")
+        return r.stdout
+
     def __enter__(self):
-        self.fh = open(os.path.join(_git(self.wt, "rev-parse", "--absolute-git-dir").strip(), "tidy-tree.lock"), "a+b")
+        self.fh = open(os.path.join(self._git("rev-parse", "--absolute-git-dir").strip(), "tidy-tree.lock"), "a+b")
         try:
             if os.name == "nt":
                 import msvcrt
@@ -132,15 +131,25 @@ class TreeLock:
         except OSError:
             self.fh.close()
             raise TidyBusy(f"another tidy tool is running in {self.wt}; one at a time per tree") from None
-        try:
-            changed = [ln[3:] for ln in _git(self.wt, "status", "--porcelain", "--untracked-files=no").splitlines()]
-            if changed:
-                raise TidyBusy("the tree has changed or staged files, commit or restore them first: " + " ".join(changed))
-        except BaseException:
-            self.__exit__()
-            raise
+        changed = [ln[3:] for ln in self._git("status", "--porcelain", "--untracked-files=no").splitlines()]
+        if changed:
+            self.fh.close()
+            raise TidyBusy("the tree has changed or staged files, commit or restore them first: " + " ".join(changed))
         return self
 
     def __exit__(self, *exc):
         self.fh.close()                       # closing releases the lock
-        return False
+
+
+def write_whole(full: str, data: bytes) -> None:
+    """Write through a sibling temp file and os.replace: a stop mid-write leaves the old bytes or the new ones, never a cut file."""
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(full), prefix=".tidy-")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.chmod(tmp, os.stat(full).st_mode & 0o7777)       # mkstemp makes it 0600
+        os.replace(tmp, full)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise

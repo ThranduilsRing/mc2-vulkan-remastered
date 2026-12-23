@@ -304,25 +304,19 @@ def test_a_build_that_is_stopped_puts_the_file_back(wt, batch):
 
 def test_a_changed_file_at_the_start_refuses_the_run_and_stays(wt, batch):
     full = os.path.join(wt, "src/a.cpp")
-    wip = open(full, "rb").read() + b"// wip\n"
-    open(full, "wb").write(wip)
+    open(full, "ab").write(b"// wip\n")
+    wip = open(full, "rb").read()
     with pytest.raises(SystemExit) as e:
         batch(("LG08", "b.cpp"), digest=no_build)       # a changed file anywhere in the tree refuses, no build is made
     assert "src/a.cpp" in str(e.value) and open(full, "rb").read() == wip and tip(wt) == ""
-    run(wt, "add", "src/a.cpp")
-    with pytest.raises(SystemExit) as e:
-        batch(("LG08", "b.cpp"), digest=no_build)       # staged is changed too
-    assert "src/a.cpp" in str(e.value)
 
 
 def test_a_second_run_in_the_same_tree_refuses(wt, batch):
     def digest(wt, path):
-        with pytest.raises(SystemExit) as e:
+        with pytest.raises(SystemExit, match="another tidy tool"):
             batch(("LG08", "b.cpp"), digest=no_build)
-        assert "another tidy tool" in str(e.value)
         return "D"
-    assert batch(("LG08", "a.cpp"), digest=digest)[1]
-    assert batch(("LG08", "b.cpp"))[1]                    # the lock is gone after the run
+    assert batch(("LG08", "a.cpp"), digest=digest)[1] and batch(("LG08", "b.cpp"))[1]   # the lock is gone after the run
 
 
 @pytest.mark.parametrize("when", ["after the uncommitted check", "while the patch is applied"])

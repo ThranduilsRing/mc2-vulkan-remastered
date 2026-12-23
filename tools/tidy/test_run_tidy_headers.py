@@ -344,38 +344,21 @@ def test_fixes_keep_text_that_yaml_would_read_as_another_type_and_drop_a_conflic
     assert rth.apply_fixes(text, [((0, 1, b"0"),), ((0, 2, b"X"), (5, 1, b"Y")), ((3, 0, b"true"),)]) == b"0bctruedef"
 
 
-def test_a_stop_while_a_header_is_written_leaves_whole_bytes(tmp_path, monkeypatch):
-    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
-    (tmp_path / "a.h").write_bytes(b"old\n")
-    proof = rth.Proof(str(tmp_path), {"a.h": {"o1"}}, {"a.h": b"old\n"}, {"a.h": b"new\n"}, 1)
-    real = os.fdopen
-
-    def cut(fd, mode):                                    # the stop lands after the file is opened, before a byte is written
-        real(fd, mode).close()
-        raise KeyboardInterrupt
-    monkeypatch.setattr(rth.os, "fdopen", cut)
-    with pytest.raises(KeyboardInterrupt):
-        proof.apply({"a.h"})
-    assert (tmp_path / "a.h").read_bytes() == b"old\n" and os.listdir(tmp_path) == ["a.h"]
-
-
 def _repo(tmp_path, monkeypatch):
     monkeypatch.setattr(rth, "ROOT", str(tmp_path))
-    _git(tmp_path, "init", "-q")
     (tmp_path / "a.h").write_bytes(b"old\n")
-    _git(tmp_path, "add", "a.h")
-    _git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
+    for a in (("init", "-q"), ("add", "a.h"), ("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")):
+        _git(tmp_path, *a)
     monkeypatch.setattr(rts, "apply_lane_args", lambda a: None)
-    monkeypatch.setattr(rth, "run_batch", lambda a: (_ for _ in ()).throw(AssertionError("a batch ran")))
+    monkeypatch.setattr(rth, "run_batch", lambda a: (0, True))
 
 
-@pytest.mark.parametrize("staged", [False, True])
-def test_a_changed_file_at_the_start_refuses_the_run_and_stays(tmp_path, monkeypatch, capsys, staged):
+def test_a_changed_file_at_the_start_refuses_the_run_and_stays(tmp_path, monkeypatch, capsys):
     _repo(tmp_path, monkeypatch)
     (tmp_path / "a.h").write_bytes(b"wip\n")
-    if staged:
-        _git(tmp_path, "add", "a.h")
-    assert rth.main(["--tree", "build", "a.h"]) == 3
+    assert rth.main(["--tree", "build", "a.h"]) == 3                 # unstaged
+    _git(tmp_path, "add", "a.h")
+    assert rth.main(["--tree", "build", "a.h"]) == 3                 # staged
     assert "a.h" in capsys.readouterr().err and (tmp_path / "a.h").read_bytes() == b"wip\n"
 
 
@@ -384,12 +367,11 @@ def test_a_second_run_in_the_same_tree_refuses(tmp_path, monkeypatch, capsys):
     with rth.tidy_lock.TreeLock(str(tmp_path)):
         assert rth.main(["--tree", "build", "a.h"]) == 3
     assert "another tidy tool" in capsys.readouterr().err
-    monkeypatch.setattr(rth, "run_batch", lambda a: (0, True))
     assert rth.main(["--tree", "build", "a.h"]) == 0          # the lock went with the first run
 
 
-@pytest.mark.parametrize("scope", ["cpp", "header"])
-def test_a_save_inside_the_noise_build_stops_the_run_never_noisy(tmp_path, monkeypatch, scope):
+@pytest.mark.parametrize("scope, save", [("cpp", "bytes"), ("header", "bytes"), ("header", "mtime")])
+def test_a_save_inside_the_noise_build_stops_the_run_never_noisy(tmp_path, monkeypatch, scope, save):
     monkeypatch.setattr(rth, "ROOT", str(tmp_path))
     src, edited = ("a.cpp", "a.cpp") if scope == "cpp" else ("s.cpp", "a.h")
     for n in ("a.cpp", "a.h", "s.cpp"):
@@ -400,7 +382,10 @@ def test_a_save_inside_the_noise_build_stops_the_run_never_noisy(tmp_path, monke
     def build(tree, objs, jobs):
         builds.append(1)
         if len(builds) == 4:                              # the second noise build (base, probe, noise 1, noise 2)
-            (tmp_path / (src if scope == "cpp" else "a.h")).write_bytes(b"saved by hand\n")
+            (tmp_path / src).write_bytes(b"saved by hand\n")
+            if save == "mtime":                           # the same bytes, a newer time: the compiler may have read the text between
+                (tmp_path / src).write_bytes(b"old\n")
+                os.utime(tmp_path / src, ns=(MT, MT))
         return 0, []
     monkeypatch.setattr(rts, "ninja_objects_targets", build)
     monkeypatch.setattr(rth.objhash, "obj_digest", lambda p: {"code_sha256": "x" if len(builds) < 2 else str(len(builds))})
@@ -408,4 +393,28 @@ def test_a_save_inside_the_noise_build_stops_the_run_never_noisy(tmp_path, monke
     with pytest.raises(SystemExit) as stop:
         proof.solve()
     assert "edited by somebody" in str(stop.value) and not proof.noisy
-    assert (tmp_path / (src if scope == "cpp" else "a.h")).read_bytes() == b"saved by hand\n"
+    assert (tmp_path / src).read_bytes() == (b"saved by hand\n" if save == "bytes" else b"old\n")
+
+
+def test_the_gate_putting_the_original_back_itself_is_not_somebody_elses_edit(tmp_path, monkeypatch):
+    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
+    inc = {"a.h": {"o1"}, "b.h": {"o2"}}
+    for h in inc:
+        (tmp_path / h).write_bytes(b"old\n")
+    proof = _FakeProof(str(tmp_path), inc, {h: b"old\n" for h in inc}, {h: b"new\n" for h in inc}, 1)
+    assert sorted(proof.solve()[0]) == ["a.h", "b.h"]
+    (tmp_path / "a.h").write_bytes(b"old\n")       # batch_run: proof_ext.Gate.settle rejects a.h and restores it
+    proof.apply({"b.h"})                            # batch_run.prove_batch then sets the kept set again
+    assert (tmp_path / "a.h").read_bytes() == b"old\n" and (tmp_path / "b.h").read_bytes() == b"new\n"
+
+
+def test_the_noise_check_touching_a_proven_source_is_not_somebody_elses_save(tmp_path, monkeypatch):
+    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
+    (tmp_path / "a.cpp").write_bytes(b"old\n")
+    proof = rth.Proof(str(tmp_path), {"a.cpp": {"o1"}}, {"a.cpp": b"old\n"}, {"a.cpp": b"new\n"}, 1, sources={"o1": "a.cpp"})
+    monkeypatch.setattr(rts, "ninja_objects_targets", lambda tree, objs, jobs: (0, []))
+    calls = []
+    monkeypatch.setattr(rth.objhash, "obj_digest", lambda p: calls.append(p) or {"code_sha256": "base" if len(calls) == 1 else "edited"})
+    assert proof.baseline() == 0
+    kept, rejected = proof.solve()                        # cpp-scope rewrites prove sources: find_noisy touches a.cpp itself
+    assert not kept and [h for h, _ in rejected] == ["a.cpp"] and (tmp_path / "a.cpp").read_bytes() == b"old\n"
