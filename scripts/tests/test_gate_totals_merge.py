@@ -40,7 +40,7 @@ def _write_tree(root, names, verified=()):
 
 
 def _git(root, *args):
-    r = subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", *args], capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", *args], capture_output=True, text=True)
     assert r.returncode == 0, (args, r.stdout, r.stderr)
     return r.stdout
 
