@@ -745,6 +745,7 @@ static bool borrow_terrain_images(TerrainIsland* s) {
     s->bakedDetailReady = main->bakedDetailReady;
     borrow(s->concreteDetailTexture, main->concreteDetailTexture);
     borrow(s->grassAlbedoTexture, main->grassAlbedoTexture);
+    borrow(s->shoreFoamTexture, main->shoreFoamTexture);
     s->colormapReady = main->colormapReady;
     s->colormapBreakup = main->colormapBreakup;
     s->colormapCookParams = main->colormapCookParams;

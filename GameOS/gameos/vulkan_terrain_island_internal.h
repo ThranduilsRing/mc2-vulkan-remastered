@@ -232,6 +232,7 @@ struct TerrainIsland : mc2vk::IslandState {
     float         openSeaLevel = 0.0f;
     int           openSeaOverride = -2;
     unsigned      openSeaLoads = ~0u;               // gos_GetWaterOpenSeaLoads() of the last snapshot: a new map load logs, a crater patch does not
+    float         surfShoreLevel = 0.0f;            // the water level the baked coast (RenderCore/surf_shore.h) was built for
     // Terrain-shape AO bake of the mission's field, reused across height patches (craters) while the sampled field key matches.
     std::vector<float> groundAo;
     uint64_t      groundAoKey = 0;
@@ -275,6 +276,8 @@ struct TerrainIsland : mc2vk::IslandState {
     mc2vk::ResidentTextureRef forestMaskTexture;
     mc2vk::ResidentTextureRef grassAlbedoTexture, grassAlbedoPending;
     bool grassAlbedoTried = false;
+    mc2vk::ResidentTextureRef shoreFoamTexture;   // binding 5: the foam lace the water uses too
+    bool shoreFoamReady = false;                  // its upload has landed and the descriptor names it, no longer the placeholder
     uint64_t      forestTreeVersionImported = 0;
     std::array<float, 3> forestParamsImported{};
     // Baked material weights reuse the former, unconsumed shore-image slot.
@@ -503,7 +506,7 @@ struct TerrainPipelineBuild {
 };
 void terrain_fill_pipeline(TerrainPipelineBuild& b, const TerrainPipelineRecipe& recipe, const mc2::terrain::TerrainSpecKey* key, VkDriverId driver);
 // The terrain descriptor set (23 bindings), written once for the island and the registry.
-void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[26]);
+void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[27]);
 // True when the Slang (baked ground detail) terrain shaders are the first choice on this device.
 bool terrain_use_slang(bool shaderInt64);
 

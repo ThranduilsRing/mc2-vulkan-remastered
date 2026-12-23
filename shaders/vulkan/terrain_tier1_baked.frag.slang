@@ -75,6 +75,12 @@ float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod);
 #include "terrain/axis.slang"   // mc2ToRender: the POM view vector is built in the MC2 world frame
 #include "terrain/water_reactive.slang"   // gs_terrain / gs_bubbleWalls (glsl-studies 08 stranded froth)
 #define SS_OPEN_SEA_PLANE uH_heights   // 1091: the open-sea field follows the heights (declared below)
+[[vk::binding(5, 0)]] Sampler2D<float4> u_shoreFoam;   // the lace the water's foam is cut from: the same pattern runs on over the sand
+#define SS_FOAM_TEX u_shoreFoam
+#define SS_SHORE_PLANE heightsFine   // the baked coast (RenderCore/surf_shore.h) lies behind the fine heights
+#define SS_SHORE_SIDE uT.visualSide
+#define SS_SHORE_HALF uT.halfMap
+#define SS_SHORE_ON (uT.visualMode != 0 && uT.visualSide > 1)
 #include "include/shore_surf.slang"   // WATER-SHORE-REDO: the water's own waves wet this ground (shore variety 5)
 #include "terrain/edge_haze.slang"   // edgeHazeAmount + EDGE_HAZE_SKY, shared with GL
 
@@ -699,6 +705,7 @@ void main() {
     // (5-30 m) on natural ground, straw toward the coast, never on concrete/roads/runway, rock, cliffs, snow or
     // the beach band. The field is shared with the vegetation shaders (include/world_patch_noise.glsl).
     float gmFootprint = wpnFootprint(v_worldPos.xy);   // derivatives outside the branches below
+    const float2 surfDx = ddx(v_worldPos.xy), surfDy = ddy(v_worldPos.xy);
 
     // SHORELINE-SAND-1: the beach is sand, a ground material of its own blended in toward the waterline (see terrain_tier1.frag).
     float sandW = 0.0, sandWet = 0.0;
@@ -1005,13 +1012,15 @@ void main() {
         }
         if (kCsmDebugMode == 14) { fragColor = float4(float3(g_groundAoMul), 1.0); GBuffer1 = float4(0.5,0.5,1.0,1.0); return; }   // ground AO multiplier
         baseColor *= 1.0 + mv_sandGrain * SAND_GRAIN * mv_sandW;   // SHORELINE-SAND-1: the sand layer's own grain
-        SurfGround surfG; surfG.wet = 0.0; surfG.gloss = 0.0; surfG.film = 0.0; surfG.foam = 0.0; surfG.pale = 0.0;
+        SurfGround surfG; surfG.wet = 0.0; surfG.gloss = 0.0; surfG.film = 0.0; surfG.pale = 0.0;
+        float surfFoam = 0.0;
         if (surfGround && TS_shorelineOn > 1 && kPlanarReflection == 0 && !baking && v_worldPos.z < uT.shorelineWaterElev + 17.0 && v_worldPos.z > uT.shorelineWaterElev - 40.0) {
             float2 down = baseNormal.xy / max(length(baseNormal.xy), 1e-4);
-            surfG = ssGround(v_worldPos.xy, v_worldPos.z - uT.shorelineWaterElev, down, max(length(mv_coarseGradient), 0.03), gmFootprint, uT.shorelineTime,
-                             ssOpenSea(v_worldPos.xy, uT.mapSide, uT.halfMap));   // 1091: still water has no surf
+            const float openSea = ssOpenSea(v_worldPos.xy, uT.mapSide, uT.halfMap);   // 1091: still water has no surf
+            surfG = ssGround(v_worldPos.xy, v_worldPos.z - uT.shorelineWaterElev, down, max(length(mv_coarseGradient), 0.03), gmFootprint, uT.shorelineTime, openSea);
+            surfFoam = ssGroundFoam(v_worldPos.xy, v_worldPos.z - uT.shorelineWaterElev, down, max(length(mv_coarseGradient), 0.03), gmFootprint, surfDx, surfDy, uT.shorelineTime, openSea);
             float bare = cementHit ? 0.0 : (1.0 - F3pc) * (1.0 - materialSnow);
-            surfG.wet *= bare; surfG.gloss *= bare; surfG.film *= bare; surfG.foam *= bare; surfG.pale *= bare;
+            surfG.wet *= bare; surfG.gloss *= bare; surfG.film *= bare; surfFoam *= bare; surfG.pale *= bare;
             // Wet sand is darker and a little warmer, never blue: water between the grains sends less light back out.
             baseColor *= lerp(float3(1.0), float3(0.56, 0.53, 0.49), surfG.wet);
             baseColor = lerp(baseColor, baseColor * float3(1.30, 1.24, 1.12) + float3(0.060, 0.052, 0.038), 0.75 * surfG.pale);   // rock the sea keeps washing
@@ -1022,16 +1031,17 @@ void main() {
             g_groundAoMul = lerp(g_groundAoMul, 1.0, 0.85 * under);
         }
         lit = shadeGround(baseColor, N, normalLight, shadow, pureConcrete, v_worldPos, macroN, resolveLampNormal, lampLod);
-        if (surfG.gloss + surfG.foam > 0.002) {
+        if (surfG.gloss + surfG.film + surfFoam > 0.002) {
             float light = clamp(dot(lit, float3(0.299, 0.587, 0.114)) / max(dot(baseColor, float3(0.299, 0.587, 0.114)), 0.04), 0.0, 2.5);
+            float foamNight = clamp(uEnv.nightState.z, 0.0, 1.0);   // the foam's light and night are the sea's (water_geom.frag), so no line parts them
             float3 eyeW = normalize(mc2ToRender(uT.cameraPosMC2.xyz) - v_worldPos), sunW = normalize(uEnv.sunDirLive.xyz);
             float3 wetN = normalize(lerp(N, macroN, 0.45));
-            float fr = 0.03 + 0.55 * pow(1.0 - saturate(dot(eyeW, wetN)), 4.0);
+            float fr = min(0.05 + 1.1 * pow(1.0 - saturate(dot(eyeW, wetN)), 4.0), 0.30);   // more made a far, flat sheet a pale slab beside the sea
             float spec = pow(saturate(dot(wetN, normalize(eyeW + sunW))), 220.0) * shadow;
             lit = lerp(lit, float3(0.60, 0.64, 0.66) * light, fr * surfG.gloss);   // the sky in the wet film
             lit += float3(0.17, 0.16, 0.14) * (spec * surfG.gloss * light);
-            lit = lerp(lit, lit * float3(0.86, 0.93, 0.92) + float3(0.004, 0.010, 0.011) * light, surfG.film);
-            lit = lerp(lit, float3(0.84, 0.87, 0.84) * light, 0.88 * surfG.foam * (1.0 - 0.65 * clamp((1.0 - uEnv.sceneLight.x) * 2.5, 0.0, 1.0)));
+            lit = lerp(lit, lit * float3(0.72, 0.84, 0.84) + float3(0.006, 0.018, 0.020) * light, surfG.film);
+            lit = lerp(lit, lerp(float3(0.82, 0.88, 0.83), float3(0.62, 0.66, 0.70), foamNight) * min(light, 1.0), surfFoam * (1.0 - 0.65 * foamNight));
         }
         lit = max(lit + cdSpec * shadow, float3(0.0));
 

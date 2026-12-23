@@ -1,3 +1,4 @@
+#include "shore_foam_texture.h"
 #include "hitch_stats.h"
 // VK water island: the HDRI environment and shore height / mask texture imports.
 // Declared in the class headers; shared names in vulkan_water_island_internal.h.
@@ -15,6 +16,15 @@
 
 
 extern float g_waterAtoll;   // visual_tuning_profile.cpp
+
+mc2vk::ResidentTextureRef mc2vk::acquireShoreFoam(bool* found) {
+    std::vector<uint8_t> pixels(512 * 512 * 4);
+    std::ifstream foam("shaders/shore_foam.rgba", std::ios::binary);
+    *found = !!foam.read(reinterpret_cast<char*>(pixels.data()), static_cast<std::streamsize>(pixels.size()));
+    if (!*found) pixels.assign(4, 0);
+    const uint32_t side = *found ? 512 : 1;
+    return getOrCreateEngineVulkanContext().textures().acquirePixels(side, side, VK_FORMAT_R8G8B8A8_UNORM, pixels.data(), pixels.size(), true);
+}
 
 namespace vk_water_detail {
 
@@ -483,15 +493,9 @@ bool import_shore_tex(WaterIsland* s, const void* texels, int texelsW, int texel
 // Requires hdriSampler (created by ensure_hdri) -- shared linear/clamp sampler.
 bool ensure_shore(WaterIsland* s) {
     if (!s->foamTexture) {
-        std::vector<uint8_t> pixels(512 * 512 * 4);
-        std::ifstream foam("shaders/shore_foam.rgba", std::ios::binary);
-        const bool haveFoam = !!foam.read(reinterpret_cast<char*>(pixels.data()), static_cast<std::streamsize>(pixels.size()));
-        if (!haveFoam) {
-            vlog("shore foam missing or truncated: shaders/shore_foam.rgba; keeping water with neutral foam.");
-            pixels.assign(4, 0);
-        }
-        s->foamTexture = mc2vk::getOrCreateEngineVulkanContext().textures().acquirePixels(
-            haveFoam ? 512 : 1, haveFoam ? 512 : 1, VK_FORMAT_R8G8B8A8_UNORM, pixels.data(), pixels.size(), true);
+        bool haveFoam = false;
+        s->foamTexture = mc2vk::acquireShoreFoam(&haveFoam);
+        if (!haveFoam) vlog("shore foam missing or truncated: shaders/shore_foam.rgba; keeping water with neutral foam.");
         if (!s->foamTexture) return false;
         write_descriptors(s);
     }
