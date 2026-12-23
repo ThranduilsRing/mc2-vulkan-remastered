@@ -260,7 +260,7 @@ def evaluate(job, answer, wt, digest_fn):
             res["step"] = "d: base object did not build"
             return res
         ours.append(new)             # recorded before the write, so a stop during it still finds the file ours and puts `old` back
-        tidy_lock.write_whole(full, new)
+        tidy_lock.write_whole(full, new, old)
         new_digest = digest_fn(wt, path)
         if open(full, "rb").read() != new:   # even the old bytes
             raise SystemExit("patch_factory: %s was edited by somebody during the build; left as it is" % path)
@@ -286,7 +286,7 @@ def evaluate(job, answer, wt, digest_fn):
         if now not in ours:
             raise SystemExit("patch_factory: %s was edited by somebody during the build; left as it is" % path)
         if now != old:
-            tidy_lock.write_whole(full, old)
+            tidy_lock.write_whole(full, old, now)
 
 
 # ---------------------------------------------------------------- real digest (build the file's object)
@@ -367,7 +367,7 @@ def append_csv(rows, path=CSV_PATH):
 
 def collect(jobs, branch, wt=ROOT, digest_fn=build_digest, answers=ANSWERS, max_files=20, csv_path=CSV_PATH):
     try:
-        with tidy_lock.TreeLock(wt):
+        with tidy_lock.tree_lock(wt):
             return _collect(jobs, branch, wt, digest_fn, answers, max_files, csv_path)
     except tidy_lock.TidyBusy as e:
         raise SystemExit("patch_factory: " + str(e)) from None

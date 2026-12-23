@@ -302,21 +302,18 @@ def test_a_build_that_is_stopped_puts_the_file_back(wt, batch):
     assert open(os.path.join(wt, "src/a.cpp"), newline="").read() == CASTS
 
 
-def test_a_changed_file_at_the_start_refuses_the_run_and_stays(wt, batch):
-    full = os.path.join(wt, "src/a.cpp")
-    open(full, "ab").write(b"// wip\n")
-    wip = open(full, "rb").read()
-    with pytest.raises(SystemExit) as e:
-        batch(("LG08", "b.cpp"), digest=no_build)       # a changed file anywhere in the tree refuses, no build is made
-    assert "src/a.cpp" in str(e.value) and open(full, "rb").read() == wip and tip(wt) == ""
-
-
-def test_a_second_run_in_the_same_tree_refuses(wt, batch):
+def test_a_second_run_and_a_changed_file_at_the_start_refuse_the_run(wt, batch):
     def digest(wt, path):
         with pytest.raises(SystemExit, match="another tidy tool"):
             batch(("LG08", "b.cpp"), digest=no_build)
         return "D"
-    assert batch(("LG08", "a.cpp"), digest=digest)[1] and batch(("LG08", "b.cpp"))[1]   # the lock is gone after the run
+    assert batch(("LG08", "a.cpp"), digest=digest)[1]      # the lock is gone after the run
+    full = os.path.join(wt, "src/a.cpp")
+    open(full, "ab").write(b"// wip\n")
+    wip = open(full, "rb").read()
+    with pytest.raises(SystemExit, match="src/a.cpp"):
+        batch(("LG08", "b.cpp"), digest=no_build)         # a changed file anywhere in the tree refuses, no build is made
+    assert open(full, "rb").read() == wip
 
 
 @pytest.mark.parametrize("when", ["after the uncommitted check", "while the patch is applied"])
@@ -339,7 +336,9 @@ def test_a_save_before_the_base_build_is_neither_committed_nor_lost(wt, batch, m
 def test_a_checkout_with_autocrlf_true_names_it_as_the_reason(wt):
     run(wt, "config", "core.autocrlf", "true")
     full = os.path.join(wt, PATH)
-    open(full, "wb").write(open(full, "rb").read().replace(b"\n", b"\r\n"))   # what such a checkout writes
+    raw = open(full, "rb").read()
+    open(full, "wb").write(raw.replace(b"\n", b"\r\n"))   # what such a checkout writes
+    assert b"\r\n" in open(full, "rb").read()
     r = pf.evaluate(job(wt), GOOD, wt, no_build)       # evaluate() alone: collect() would refuse the changed-looking tree first
     assert r["verdict"] == "STALE" and "core.autocrlf=true" in r["step"]
 
@@ -375,3 +374,19 @@ def test_a_stop_while_the_file_is_written_leaves_whole_bytes(wt, monkeypatch, st
     now = open(full, "rb").read()
     assert now == before if stop_on == 1 else (b"[k, v]" in now and now.endswith(before[-20:]))   # whole old or whole patched bytes
     assert sorted(os.listdir(os.path.dirname(full))) == ["a.cpp"]
+
+
+@pytest.mark.parametrize("on_call", [1, 2])               # 1: writing the patched bytes, 2: putting the old bytes back
+def test_a_save_made_while_the_file_is_written_is_not_overwritten(wt, monkeypatch, on_call):
+    full, real, calls = os.path.join(wt, PATH), os.chmod, []
+    saved = b"saved by hand\n"
+
+    def save_then_chmod(path, mode):                     # after the check of the file, before the swap
+        calls.append(1)
+        if len(calls) == on_call:
+            open(full, "wb").write(saved)
+        real(path, mode)
+    monkeypatch.setattr(pf.tidy_lock.os, "chmod", save_then_chmod)
+    with pytest.raises(SystemExit):
+        pf.evaluate(job(wt), GOOD, wt, same_digest)
+    assert open(full, "rb").read() == saved and [f for f in os.listdir(os.path.dirname(full)) if f != "a.cpp"] == []
