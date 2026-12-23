@@ -361,6 +361,7 @@ void LogisticsData::reloadForModLayers()
 	resetCampaignRoster();
 	modifiedVariant.reset();
 	oldVariant = nullptr;
+	++s_catalogGeneration;   // every list that kept a pointer into the catalog has to fill itself again
 	variants.clear();
 	vehicles.clear();
 	buildings.clear();
@@ -385,6 +386,13 @@ void LogisticsData::clearVariants()
 			iter = variants.erase( iter );
 		}
 	}
+}
+
+// Purchase All as the save has it. The catalog is built before the save's rules are published (a refused save must not change them), so the build
+// gets this answer by itself.
+static bool savedPurchaseAll(FitIniFile& file)
+{
+	return mc2::mods::selected(mc2::rules::readFit(file, mc2::rules::legacyCampaignMods).mods, "@purchase-all");
 }
 
 std::expected<void, long> LogisticsData::validateCampaignSave(FitIniFile& file)
@@ -453,15 +461,19 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	if (!wanted)
 		return std::unexpected(wanted.error());
 	auto previousWanted = std::exchange(savedChassisWanted, std::move(*wanted));
+	// A catalog built from here on takes Purchase All from the save. The answer ends with this load, refused or not: after it the published rules hold.
+	savePurchaseAll = savedPurchaseAll(file);
+	struct EndAnswer { std::optional<bool>& answer; ~EndAnswer() { answer.reset(); } } endAnswer{savePurchaseAll};
 	{
 		ensureMechBayDataLoaded("save-load");   // finishes a catalog build already under way, so the check below sees the whole catalog
 		{
 			const bool missing = std::ranges::any_of(savedChassisWanted, [&](std::string_view stem) {
 				return std::ranges::none_of(variants, [&](const auto& v) { return mc2purchase::sameStem(std::filesystem::path(v->getFileName()).stem().string(), stem); });
 			});
-			if (missing)
+			const bool otherShop = mc2::inventory_restore::catalogNeedsRebuild(catalogBuild, *savePurchaseAll);
+			if (missing || otherShop)
 			{
-				MC2_LOG(Core, Info, "logistics: the save names a chassis the catalog lacks; rebuilding the catalog with the saved chassis");
+				MC2_LOG(Core, Info, "logistics: {}; rebuilding the catalog", missing ? "the save names a chassis the catalog lacks" : "the save has another Purchase All than the catalog");
 				if (auto checked = preflightModCampaignSave(file); !checked) {
 					savedChassisWanted = std::move(previousWanted);
 					return checked;
@@ -722,6 +734,7 @@ std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& fi
 	RestoreInstance restore{previous};
 	probe.initComponents();
 	probe.savedChassisWanted = std::move(*wanted);
+	probe.savePurchaseAll = savedPurchaseAll(file);
 	probe.initVariants();
 	VARIANT_LIST savedVariants;
 	std::vector<LayoutNote> savedNotes;

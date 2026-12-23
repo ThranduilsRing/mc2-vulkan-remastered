@@ -168,6 +168,11 @@ void LogisticsData::startPhaseB()
 	});
 }
 
+bool LogisticsData::purchaseAllNow()
+{
+	return mc2::rules::campaignToggle( "@purchase-all", mc2::gate::get<"MC2_PURCHASE_ALL">() );
+}
+
 mc2::prewarm::Sequence LogisticsData::loadPhaseB()
 {
 
@@ -584,9 +589,12 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 	// Purchase All with an MC2X/MCO compat kit on a stock campaign: the kit's mech chassis the stock table does not own
 	// (vfs mounts their CSVs beside the kit's art) join as extra chassis. They need no table row: a fitID past the pak is
 	// a CSV-stub object type, and the mission spawns the chosen CSV (mission_movers.cpp). Without Purchase All nothing is added.
-	const bool purchaseAllCompat = mc2::rules::campaignToggle( "@purchase-all", mc2::gate::get<"MC2_PURCHASE_ALL">() );
+	// A loading save brings its own answer (savePurchaseAll): its rules are published only after the whole save is accepted.
+	const bool purchaseAllCompat = savePurchaseAll.value_or( purchaseAllNow() );
+	catalogBuild = { .purchaseAll = purchaseAllCompat };
 	// A loading save that owns a compat-kit chassis needs it in the catalog without Purchase All: only those stems join (savedChassisWanted).
-	if ( !mc2::gate::isNonEmpty<"MC2_ACTIVE_MOD">() && (purchaseAllCompat || !savedChassisWanted.empty()) )
+	// The kit is looked through without Purchase All too, to know whether switching it on would add a mech at all (catalogNeedsRebuild).
+	if ( !mc2::gate::isNonEmpty<"MC2_ACTIVE_MOD">() )
 	{
 		std::vector<std::string> candidates, taken;
 		for ( const auto& job : mechJobs )
@@ -601,10 +609,14 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 			nextType = std::max( nextType, pc.objTypeNum + 1 );
 		for ( const std::string& stem : mc2purchase::compatOnlyStems( candidates, taken ) )
 		{
-			if ( !purchaseAllCompat && std::none_of( savedChassisWanted.begin(), savedChassisWanted.end(), [&]( std::string_view want ) { return mc2purchase::sameStem( stem, want ); } ) )
-				continue;
 			if ( stem.empty() || nextType >= mc2pkg::kPackageTypeLimit )
 				continue;
+			if ( std::none_of( savedChassisWanted.begin(), savedChassisWanted.end(), [&]( std::string_view want ) { return mc2purchase::sameStem( stem, want ); } ) )
+			{
+				( purchaseAllCompat ? catalogBuild.addedByPurchaseAll : catalogBuild.leftOut ) = true;
+				if ( !purchaseAllCompat )
+					continue;
+			}
 			mechJobs.push_back({ std::string(objectPath) + stem + ".csv", nextType++, 1.0f, chassisID++ });
 			mechJobs.back().compat = true;
 		}
