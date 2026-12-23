@@ -189,7 +189,7 @@ def _detail_diff(capsys, a, b):
 def test_detail_diff_says_what_it_compared(tmp_path, capsys):
     a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1})
     rc, out = _detail_diff(capsys, a, _detail_log(tmp_path / "b.log", {7: 1, 8: 2}))
-    assert rc == 0 and "6 mover lines, 2 movers, simframe 1-3" in out and "'count': 3" in out      # animation only
+    assert rc == 0 and "6 mover lines, 2 movers, simframe 1 to simframe 3" in out and "'count': 3" in out      # animation only
     moved = _detail_log(tmp_path / "c.log", {7: 1, 8: 1})
     text = Path(moved).read_text(encoding="utf-8")
     Path(moved).write_text(text.replace("simframe=2 id=8 vd=0 pos=8.0000", "simframe=2 id=8 vd=0 pos=9.0000"), encoding="utf-8")
@@ -222,7 +222,7 @@ def test_detail_diff_allows_a_run_that_ended_earlier_and_says_so(tmp_path, capsy
     cut = "[SIMID v1] simframe=5 t=0.167 n=2 graded=0 visual=0 strict=0\n[SIMID v1 mover] simframe=5 id=7 vd=0 pos=7.0"
     b = _detail_log(tmp_path / "b.log", {7: 1, 8: 1}, range(1, 5), tail=cut)
     rc, out = _detail_diff(capsys, a, b)
-    assert rc == 0 and "8 mover lines, 2 movers, simframe 1-4" in out and "end at 10 and 4" in out
+    assert rc == 0 and "8 mover lines, 2 movers, simframe 1 to simframe 4" in out and "end at simframe 10 and simframe 4" in out
     only_a_part = _detail_log(tmp_path / "c.log", {}, (), tail=cut.replace("pos=7.0", "pos=7.0,2.0,3.0 rot=0.5 hp=1.0 gesture=1 anim=1 s=0 pstep=0/3\n"))
     assert _detail_diff(capsys, a, only_a_part) == (2, f"sim_determinism: detail-diff FAIL: {only_a_part} holds no whole frame\n")
 
@@ -274,7 +274,9 @@ def test_detail_diff_compares_both_missions_of_a_log_that_starts_its_frames_agai
     a.write_text(Path(first).read_text(encoding="utf-8") + Path(second).read_text(encoding="utf-8"), encoding="utf-8")
     b.write_text(a.read_text(encoding="utf-8").replace("pos=8.0000", "pos=9.0000", 1), encoding="utf-8")   # differs in the first mission only
     rc, out = _detail_diff(capsys, str(a), str(b))
-    assert rc == 1 and "12 mover lines" in out
+    assert rc == 1 and "12 mover lines" in out and "mission 1 simframe 1 to mission 2 simframe 3" in out and "one log only" not in out
+    rc, out = _detail_diff(capsys, str(a), first)   # mission 2 of a is not in the other log: the run ended earlier, and the line says so
+    assert rc == 0 and "mission 1 simframe 1 to mission 1 simframe 3" in out and "end at mission 2 simframe 3 and mission 1 simframe 3); 1 mission(s) in one log only, not compared" in out
 
 
 def test_detail_diff_fails_on_a_mover_line_it_cannot_read(tmp_path, capsys):

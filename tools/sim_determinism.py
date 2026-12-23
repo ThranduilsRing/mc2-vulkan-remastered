@@ -1063,8 +1063,11 @@ def main(argv=None) -> int:
             return 2
         motion, anim = detail_diff(a, b)
         common = sorted(a.movers.keys() & b.movers.keys())
-        print(f"compared {len(common)} mover lines, {len({key[2] for key in common})} movers, simframe {common[0][1]}-{common[-1][1]} "
-              f"(the logs end at {a.frames[-1][1]} and {b.frames[-1][1]})")
+        missions_a, missions_b = {frame[0] for frame in a.frames}, {frame[0] for frame in b.frames}
+        at = (lambda f: f"mission {f[0] + 1} simframe {f[1]}") if len(missions_a | missions_b) > 1 else (lambda f: f"simframe {f[1]}")
+        alone = len(missions_a ^ missions_b)
+        print(f"compared {len(common)} mover lines, {len({key[2] for key in common})} movers, {at(common[0])} to {at(common[-1])} "
+              f"(the logs end at {at(a.frames[-1])} and {at(b.frames[-1])})" + (f"; {alone} mission(s) in one log only, not compared" if alone else ""))
         print(f"pos/rot/path-step: {motion}")
         print(f"gesture/anim:      {anim}")
         return 0 if motion["count"] == 0 else 1
