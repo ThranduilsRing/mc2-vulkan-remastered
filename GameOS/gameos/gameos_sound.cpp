@@ -19,6 +19,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3_mixer/SDL_mixer.h>
 #include <atomic>
+#include <chrono>
 #include <vector>
 #include <algorithm>
 #include <cmath>
@@ -48,6 +49,7 @@ public:
     std::string musicPath;
     std::string sourcePath;
     size_t admissionId = 0;
+    double openMs = 0.0;   // calling-thread time of opening the music stream
     WavDelivery pending;
     WavChunk decoded{nullptr, MIX_DestroyAudio};
 
@@ -287,10 +289,12 @@ void __stdcall gosAudio_CreateResource(HGOSAUDIO* out, enum gosAudio_ResourceTyp
         res->sourcePath = file;
         if (eng->musicPaths.contains(file)) {
             std::unique_ptr<MusicStream> opened;
+            const auto openBegin = std::chrono::steady_clock::now();
             {
                 ZoneScopedN("Audio.Stream.LoadFile.MusicOpen");
                 opened = MusicStream::open(file, outRate, outChans, useFloat);
             }
+            res->openMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - openBegin).count();
             if (!opened) {
                 delete res;
                 MC2_LOG(Audio, Warn, "[MOD] streamed audio '{}' could not be opened or is not a readable wave; it is not played", file);
@@ -464,8 +468,13 @@ bool startPlayback(SoundEngine& eng, int channel, gosAudio_ChannelInfo& slot, go
     auto& live = eng.channelStreams[channel];
     live.reset();
     if (!res->musicPath.empty()) {
-        live = res->stream ? std::move(res->stream)
-                           : MusicStream::open(res->musicPath.c_str(), eng.rateOut(), eng.channelsOut(), eng.floatSamples());
+        if (res->stream) {
+            live = std::move(res->stream);
+        } else {
+            const auto openBegin = std::chrono::steady_clock::now();
+            live = MusicStream::open(res->musicPath.c_str(), eng.rateOut(), eng.channelsOut(), eng.floatSamples());
+            res->openMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - openBegin).count();
+        }
         if (!live) { slot.ePlayMode = gosAudio_Stop; return true; }
     }
     const bool looping = slot.ePlayMode == gosAudio_Loop;
@@ -486,9 +495,9 @@ bool startPlayback(SoundEngine& eng, int channel, gosAudio_ChannelInfo& slot, go
     const bool started = MIX_PlayTrack(track, props);
     SDL_DestroyProperties(props);
     if (started) {
-        std::fprintf(stderr, "[AUDIO_START] ticks=%llu id=%zu resource=%p path=%s channel=%d caller=%p\n",
+        std::fprintf(stderr, "[AUDIO_START] ticks=%llu id=%zu resource=%p path=%s channel=%d caller=%p open_ms=%.2f\n",
             static_cast<unsigned long long>(SDL_GetTicks()), res->admissionId, static_cast<void*>(res),
-            res->sourcePath.empty() ? "memory" : res->sourcePath.c_str(), channel, eng.startCaller[channel]);
+            res->sourcePath.empty() ? "memory" : res->sourcePath.c_str(), channel, eng.startCaller[channel], res->openMs);
     }
     gosAudio_SetChannelSlider(channel, gosAudio_Panning, slot.fPanning);
     return true;
