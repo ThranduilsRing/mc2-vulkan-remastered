@@ -1097,6 +1097,7 @@ run_nightly "fx_native_boundary"      "py -3 -B -m pytest tools/mc2fx/native_che
 run_nightly "multiply_blend"         "py -3 scripts/check-multiply-blend.py --quiet && py -3 -B -m pytest scripts/tests/test_check_native_post_contracts.py -k multiply -q -p no:cacheprovider"
 run_check "render_no_update"         "py -3 scripts/check-render-no-update.py --quiet && py -3 -B -m pytest scripts/tests/test_check_render_no_update.py -q -p no:cacheprovider"   # R2 item 3: renderView / Appearance::render never call update()
 run_check "render_live_sim_globals"  "py -3 scripts/check-render-live-sim-globals.py --quiet && py -3 -B -m pytest scripts/tests/test_check_render_live_sim_globals.py -q -p no:cacheprovider"   # tsan-overlap-1: draw-side code never reads the live turn / scenarioTime
+run_check "editor_render_api"        "py -3 scripts/check-editor-render-api.py --quiet && py -3 -B -m pytest scripts/tests/test_check_editor_render_api.py -q -p no:cacheprovider"   # 1132: editor graphics:: definitions match gos_render.h (the advisory EditRel build is skipped without MFC)
 run_nightly "colormask_ownership"   "py -3 scripts/check-colormask-ownership.py --quiet && py -3 -B -m pytest scripts/tests/test_check_native_post_contracts.py -k color_mask -q -p no:cacheprovider"
 run_nightly "pass_attachment"        "py -3 scripts/check-pass-attachment-contract.py --quiet"
 run_nightly "native_scene_targets"   "py -3 scripts/check-native-scene-targets.py --quiet && py -3 -B -m pytest scripts/tests/test_native_scene_targets.py -q -p no:cacheprovider"

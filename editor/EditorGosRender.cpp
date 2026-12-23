@@ -546,7 +546,8 @@ void limit_editor_frame()
 
 
 //==============================================================================
-bool resize_window(RenderWindowHandle rw_handle, int width, int height)
+// fullscreenMode can arrive true (prefs via gameos_graphics_draw.cpp); it is ignored because the GL window is a child of the MFC frame.
+bool resize_window(RenderWindowHandle rw_handle, int width, int height, bool /*fullscreenMode*/)
 {
     RenderWindow* rw = (RenderWindow*)rw_handle;
     assert(rw);

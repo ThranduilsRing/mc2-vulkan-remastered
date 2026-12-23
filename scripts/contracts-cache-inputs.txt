@@ -54,6 +54,7 @@ audio_music_stream: GameOS/gameos/music_stream.h GameOS/gameos/gameos_music_cach
 vk_pipeline_infra: GameOS RenderCore shaders scripts/check-vk-submit-funnel.sh
 render_no_update: code mclib GameAdapters scripts/check-render-no-update.py scripts/tests/test_check_render_no_update.py
 render_live_sim_globals: code mclib GameOS scripts/check-render-live-sim-globals.py scripts/tests/test_check_render_live_sim_globals.py
+editor_render_api: GameOS/gameos/gos_render.h editor/EditorGosRender.cpp editor/EditorGameOS.cpp scripts/check-editor-render-api.py scripts/tests/test_check_editor_render_api.py
 vulkan_bindings: GameOS RenderCore shaders scripts/check-vulkan-bindings.py scripts/tests/test_native_binding_contracts.py
 vk_shaders_compile: shaders GameOS RenderCore 3rdparty/smaa tools/slang scripts/shader_cache.py scripts/shader_common.py tools/check_vk_shaders.py tools/shader_offline_build tools/shader_reflect tools/gpu_abi_gen.py scripts/tests/test_window_emission.py
 bookmark_honesty: tests/visual tools/visual_verify scripts/check-visual-bookmark-honesty.py
