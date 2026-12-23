@@ -37,6 +37,7 @@ struct PreviewAppearance {
 struct SimpleCamera : CameraSlots {
     std::unique_ptr<PreviewAppearance> pObject;
     std::string modelCredit_ = "previous model";
+    std::string missingModel_ = "previous mech";
     void releaseObject();
 };
 // File statics the viewer's animation preview added to simplecamera.cpp (read by releaseObject).
@@ -118,6 +119,7 @@ TEST_CASE("WorldLightTags/preview teardown uses its owner camera and restores th
     eye = &mainCamera;
     preview.releaseObject();
     CHECK(preview.modelCredit_.empty());
+    CHECK(preview.missingModel_.empty());
     CHECK(observed == &preview);
     CHECK(eye == &mainCamera);
     CHECK(preview.worldLights[slot] == nullptr);

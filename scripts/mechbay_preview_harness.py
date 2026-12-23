@@ -233,7 +233,7 @@ def main():
                     recorder.kill()
                     recorder.wait()
 
-    if args.chassis and args.buy_and_modify and (why := chassis_failure(out_stdout, out_stderr)):
+    if args.chassis and (why := chassis_failure(out_stdout, out_stderr)):
         print(f"[harness] FAILED: --chassis '{args.chassis}' {why} (see {out_stdout} / {out_stderr})")
         sys.exit(1)
 
