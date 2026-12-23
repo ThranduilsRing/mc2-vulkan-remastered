@@ -166,6 +166,11 @@ static void handle_key_down( SDL_KeyboardEvent* keysym ) {
     }
     if (!altHeld)
         return;
+    if (!gosdebugkeys::altKeyAllowed(key, (keysym->mod & SDL_KMOD_SHIFT) != 0, mc2::net::active())) {
+        if (!keysym->repeat)
+            mc2::fmt::print_err("[DEV_KEY v1] key=alt_{} result=refused\n", static_cast<char>(key));
+        return;
+    }
 
     gosPostProcess* const post = getGosPostProcess();
     auto flip = [](bool& flag, const char* name, const char* on, const char* off) {

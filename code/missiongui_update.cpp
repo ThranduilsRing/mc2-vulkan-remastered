@@ -16,6 +16,7 @@
 #include "Gates/render_options.h"
 #include "Gates/health_bars.h"
 #include "net/runtime.h"
+#include "match_keys.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include <vector>
 #include "Gates/sim_speed_memory.h"
@@ -760,7 +761,7 @@ void MissionInterfaceManager::update (void)
 		for (long i = 0; i < pTeam->getRosterSize(); i++)
 		{
 			Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
-			if ( pMover->isSelected() && pMover->isMech())
+			if ( pMover->isSelected() && pMover->isMech() && mc2::match::mayUse(mc2::match::DevKey::DamageSelected))
 			{
 				pMover->handleWeaponHit(&cheatHit);
 			}
