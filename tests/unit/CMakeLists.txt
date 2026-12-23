@@ -766,6 +766,7 @@ target_sources(mc2_tests PRIVATE
     test_logistics_csv_harness.cpp
     test_bounded_text.cpp
     test_mech_load_bounds.cpp
+    test_mover_sim_rules.cpp
     test_caption_queue.cpp  # ACCESS-13: caption queue order, reading time, bounded waiting list (offline, header-only code/caption_queue.h)
     test_radio_captions.cpp  # ACCESS-01: one caption line per radio call, speaker label, HUD box placement (header-only code/radio_captions.h)
     test_mission_init_caps.cpp

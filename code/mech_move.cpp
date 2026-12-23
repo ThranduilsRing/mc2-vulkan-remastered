@@ -5,6 +5,7 @@
 #include "mc2_diag_verbose.h"
 #include "pilot_drive.h"
 #include "pilot_drive_core.h"
+#include "mover_sim_rules.h"
 
 
 
@@ -137,22 +138,20 @@ bool BattleMech::pivotTo (void) {
 				if ((relFacingToWayPt < -5.0) || (relFacingToWayPt > 5.0)) {
 					float turnRate = -relFacingToWayPt;
 					float maxRate = tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)] * frameLength;
-					if (turnRate < 0.0f)
-						maxRate = -maxRate;
-					if (fabs(turnRate) > maxRate) {
-						if (turnRate > 0)
-							turnRate = maxRate;
-						else
-							turnRate = -maxRate;
-					}
+					turnRate = mc2::mover_sim::clampPivotTurn(turnRate, maxRate);
+					if (mc2_diag::tagRequested("PATH"))
+						mc2::fmt::print_err("[PIVOT v1] part={} t={:.3f} rel={:.2f} turn={:.3f} max={:.3f}\n", getPartId(), scenarioTime,
+							relFacingToWayPt, turnRate, maxRate);
 					control.settings.mech.rotate = turnRate;
 					control.settings.mech.pivot = true;
 
 					NewRotation = turnRate;
 					return(true);
 				}
-				else 
+				else
 				{
+					if (mc2_diag::tagRequested("PATH"))
+						mc2::fmt::print_err("[PIVOT v1] part={} t={:.3f} rel={:.2f} done\n", getPartId(), scenarioTime, relFacingToWayPt);
 					pilot->setMoveState(MOVESTATE_FORWARD);
 					if (pilot->getMoveTwisting())
 						pilot->setMoveTwisting(false);
