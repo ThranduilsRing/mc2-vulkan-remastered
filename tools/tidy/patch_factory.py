@@ -202,6 +202,21 @@ def patch_text(wt, path, diff, check_only=False):
         os.unlink(fh.name)
 
 
+def patched_bytes(path, diff, old):
+    """git apply the diff to a copy of `old` in a scratch repository. -> (ok, message, new bytes). The live file is neither read nor
+    written here, so a save made meanwhile cannot become part of the patch."""
+    with tempfile.TemporaryDirectory(prefix="pfapply") as tmp:
+        git(["init", "-q"], tmp)
+        git(["config", "core.autocrlf", "false"], tmp)
+        full = os.path.join(tmp, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "wb") as fh:
+            fh.write(old)
+        ok, msg = patch_text(tmp, path, diff)
+        with open(full, "rb") as fh:
+            return ok, msg, fh.read()
+
+
 def stamp(full):
     """(mtime_ns, size): a save during a build changes it even when the bytes end as they were (old text, then ours back)."""
     st = os.stat(full)
@@ -229,12 +244,15 @@ def evaluate(job, answer, wt, digest_fn):
     if head_blob(path, wt) != job["blob"]:
         res["verdict"], res["step"] = "STALE", "a"
         return res
-    if git(["hash-object", "--no-filters", "--", path], wt, check=False).stdout.decode().strip() != job["blob"]:
+    # Read once: the checks, the patch and the base build all judge these bytes, and the stamp says if they are still the file's.
+    old = open(full, "rb").read()
+    stamps = [stamp(full)]           # the file's stamp each time this run set it (None while a write is under way)
+    if git(["hash-object", "--stdin"], wt, inp=old, check=False).stdout.decode().strip() != job["blob"]:
         res["verdict"], res["step"] = "STALE", "a: uncommitted changes"   # they would go into the batch commit under a false claim
         if git(["config", "--get", "core.autocrlf"], wt, check=False).stdout.decode().strip() == "true":
             res["step"] = "a: core.autocrlf=true: the file's bytes are not its blob (the batch commits the bytes as they are)"
         return res
-    ok, msg = patch_text(wt, path, diff, check_only=True)
+    ok, msg, new = patched_bytes(path, diff, old)
     if not ok:
         res["step"] = "b: " + msg
         return res
@@ -242,9 +260,7 @@ def evaluate(job, answer, wt, digest_fn):
     if why:
         res["step"] = "c: " + why
         return res
-    old = open(full, "rb").read()
     ours = [old]                     # what this run has put into the file; the builds take minutes, so somebody may edit it meanwhile
-    stamps = [stamp(full)]           # and the file's stamp when it did
     try:
         base_digest = digest_fn(wt, path)
         if open(full, "rb").read() != old or stamp(full) != stamps[-1]:
@@ -252,13 +268,11 @@ def evaluate(job, answer, wt, digest_fn):
         if base_digest is None:
             res["step"] = "d: base object did not build"
             return res
-        ok, msg = patch_text(wt, path, diff)
-        if not ok:
-            res["step"] = "b: " + msg
-            return res
-        new = open(full, "rb").read()
-        ours.append(new)
-        stamps.append(stamp(full))
+        ours.append(new)             # recorded before the write, so a stop during it still finds the file ours and puts `old` back
+        stamps.append(None)
+        with open(full, "wb") as fh:
+            fh.write(new)
+        stamps[-1] = stamp(full)
         new_digest = digest_fn(wt, path)
         if open(full, "rb").read() != new or stamp(full) != stamps[-1]:   # even the old bytes, or the old and then ours again
             raise edited_meanwhile(path)
@@ -281,7 +295,7 @@ def evaluate(job, answer, wt, digest_fn):
         return res
     finally:
         now = open(full, "rb").read()
-        if now not in ours or stamp(full) != stamps[-1]:
+        if now not in ours or (stamps[-1] is not None and stamp(full) != stamps[-1]):
             raise edited_meanwhile(path)
         if now != old:
             open(full, "wb").write(old)

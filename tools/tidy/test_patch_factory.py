@@ -311,6 +311,23 @@ def test_uncommitted_edits_stay_and_are_not_committed(wt, batch):
     assert open(full, "rb").read() == wip and tip(wt) == ""
 
 
+@pytest.mark.parametrize("when", ["after the uncommitted check", "while the patch is applied"])
+def test_a_save_before_the_base_build_is_neither_committed_nor_lost(wt, batch, monkeypatch, when):
+    full = os.path.join(wt, "src/a.cpp")
+    wip = CASTS.encode() + b"// wip, comment only: the digest stays the same\n"
+    save = lambda: open(full, "wb").write(wip)
+    if when == "after the uncommitted check":
+        real_check = pf.check_changed
+        monkeypatch.setattr(pf, "check_changed", lambda *a: save() and real_check(*a))
+    else:
+        real_patch = pf.patch_text
+        monkeypatch.setattr(pf, "patch_text", lambda *a, **k: (save(), real_patch(*a, **k))[1])
+    with pytest.raises(SystemExit) as e:
+        batch(("LG08", "a.cpp"), digest=same_digest)
+    assert "src/a.cpp" in str(e.value) and tip(wt) == ""
+    assert open(full, "rb").read() == wip
+
+
 def test_a_checkout_with_autocrlf_true_names_it_as_the_reason(wt, batch):
     run(wt, "config", "core.autocrlf", "true")
     full = os.path.join(wt, "src/a.cpp")
