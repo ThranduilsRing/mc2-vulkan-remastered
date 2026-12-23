@@ -27,6 +27,7 @@ MissionResults.cpp			: Implementation of the MissionResults component.
 #include <cstdlib>
 #include <string>
 #include "Gates/gate.h"
+#include "Gates/gate_cold.h"
 #include "mc2fmt.h"
 #include "mission_shot.h"
 #include "save_staged.h"
