@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import string
@@ -134,9 +135,12 @@ def requirements(kinds):
     kinds = tuple(kinds)
     unreal = tuple(k for k in kinds if k in ("mw5", "clans"))
     pip = f"{sys.executable} -m pip install"
-    rows = [(f"Python package {pip_name}", kinds, importlib.util.find_spec(module) and "installed",
-             f"Install Python dependency: {pip} {pip_name}")
-            for module, pip_name in [("numpy", "numpy"), ("scipy", "scipy"), ("PIL", "Pillow"), ("pygltflib", "pygltflib")]]
+    # 3.14 reads the release's Zstandard stock.mc2pak (zipfile ZIP_ZSTANDARD).
+    rows = [("Python 3.14 or newer", kinds, sys.version_info >= (3, 14) and platform.python_version(),
+             f"Install Python 3.14 from https://www.python.org/downloads/ ; this is {platform.python_version()}")]
+    rows += [(f"Python package {pip_name}", kinds, importlib.util.find_spec(module) and "installed",
+              f"Install Python dependency: {pip} {pip_name}")
+             for module, pip_name in [("numpy", "numpy"), ("scipy", "scipy"), ("PIL", "Pillow"), ("pygltflib", "pygltflib")]]
     if "bt" in kinds:
         rows.append(("Python package UnityPy", ("bt",), importlib.util.find_spec("UnityPy") and "installed",
                      f"Install bundle reader: {pip} -r {ROOT / 'tools/bt2018_import/requirements.txt'}"))
@@ -463,8 +467,8 @@ def main(argv=None):
         parser.error("--install must be an existing MC2 install with data/")
     named = {kind: getattr(args, kind) for kind in LAYOUTS if getattr(args, kind)}
     games = {} if named else detect(
-        [Path(os.environ.get(v, d)) / "Steam" for v, d in (("ProgramFiles(x86)", "C:/Program Files (x86)"),
-                                                           ("ProgramFiles", "C:/Program Files"))],
+        [Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Steam",
+         Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Steam"],
         Path(os.environ.get("ProgramData", "C:/ProgramData")) / "Epic/EpicGamesLauncher/Data/Manifests",
         common_roots(drives()))
     for kind, explicit in named.items():
@@ -492,6 +496,7 @@ def main(argv=None):
     unknown = only - {r["family"] for _, r in recipes} - set(bt_names)
     if unknown:
         parser.error(f"Unknown recipe names: {sorted(unknown)}")
+    offered = {"bt": set(bt_names), "mw5": {r["family"] for _, r in recipes if r.get("game", "mw5") == "mw5"}}
     if only:
         recipes = [(p, r) for p, r in recipes if r["family"] in only]
         bt_names = [n for n in bt_names if n in only]
@@ -519,12 +524,18 @@ def main(argv=None):
             for name in names:
                 if not any(r[:2] == (kind, name) for r in report):
                     report.append((kind, name, "FAIL", str(exc)))
+    for name in sorted(only - {r[1] for r in report}):
+        # A named mech no found game offers still gets its line, so a run never ends silently.
+        why = [("bt", "not in this kit's BattleTech list")] if "bt" in games and name in roster else []
+        why += [(kind, f"no {GAME_NAMES[kind]} found: pass --{kind} <game folder>") for kind in offered
+                if name in offered[kind] and kind not in games]
+        report.append((why[0][0] if why else next(iter(games)), name, "FAIL", "; ".join(w for _, w in why) or "not built"))
     print("RESULT  GAME           MECH           DETAIL")
     for kind, name, result, detail in report:
         print(f"{result:<6}  {GAME_NAMES[kind]:<13}  {name:<13}  {detail}", flush=True)
     if any(r[2] == "PASS" for r in report):
         print("Turn the packs on in the game: New Campaign > Game Rules > MODS. They are for your own use: do not share them.")
-    return int(any(r[2] == "FAIL" for r in report))
+    return int(any(r[2] == "FAIL" for r in report) or not any(r[2] == "PASS" for r in report))
 
 
 if __name__ == "__main__":

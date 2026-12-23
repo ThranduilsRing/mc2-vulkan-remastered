@@ -274,7 +274,7 @@ def _build_into(args, out: Path):
         "type": "assets",
         "dependencies": [],
         "capabilities": CAPABILITIES,
-        "description": "First-class BT2018 chassis (" + ", ".join(p["chassis_id"] for p in profiles) + ") generated from the owner's own BattleTech files. Add-on layer: mount with MC2_MOD_DEPS=" + args.mod_id + ". Not for redistribution.",
+        "description": "First-class BT2018 chassis (" + ", ".join(p["chassis_id"] for p in profiles) + ") generated from the owner's own BattleTech files. Add-on layer: mount with MC2_MOD_DEPS=" + args.mod_id + ". Personal use, do not share.",
     }
     write_text(out / "mod.json", json.dumps(mod, indent=2) + "\n")
 

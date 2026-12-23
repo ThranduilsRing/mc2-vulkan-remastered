@@ -86,6 +86,30 @@ def test_built_packs_do_not_override_stock_units():
     assert len(identities) == 71
 
 
+def test_string_ids_do_not_depend_on_which_recipes_a_kit_ships(tmp_path):
+    import importlib.util
+    import shutil
+    from tools.mw5_mechs import build_pack as P
+    root = Path(P.__file__).parents[2]
+    kit = [line for line in (root / 'scripts/release_modkit_files.txt').read_text().splitlines()
+           if line.startswith('tools/mw5_mechs/recipes/')]
+    (tmp_path / 'mw5_mechs/recipes').mkdir(parents=True)
+    shutil.copy(P.__file__, tmp_path / 'mw5_mechs/build_pack.py')
+    for line in kit:
+        shutil.copy(root / line, tmp_path / 'mw5_mechs/recipes')
+    spec = importlib.util.spec_from_file_location('kit_build_pack', tmp_path / 'mw5_mechs/build_pack.py')
+    K = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(K)
+    families = {json.loads((root / line).read_text())['family'] for line in kit}
+    assert 'madcat' in families
+    ids = {family: K.string_ids(family) for family in families}
+    assert ids == {family: P.string_ids(family) for family in families}
+    assert len(set(ids.values())) == len(ids)
+    assert P.string_ids('atlas') == 61004 and P.string_ids('madcat') == P.string_ids('timberwolf')
+    stems = {q.stem for q in Path(P.__file__).with_name('recipes').glob('*.json')} - {'madcat_alt'}
+    assert stems <= set(P.SLOTS)
+
+
 @pytest.mark.parametrize('family,host,donor', [('atlas', 'atlas', 'atlas'), ('archer', 'archer', 'thor')])
 def test_logistics_keeps_donor_loadout_and_registers_new_chassis(tmp_path, monkeypatch, family, host, donor):
     import csv
