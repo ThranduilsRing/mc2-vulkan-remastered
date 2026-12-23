@@ -11,7 +11,6 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import time
@@ -20,7 +19,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from smoke_lib import child_registry  # noqa: E402  (pid liveness and creation time without os.kill)
-import console_child  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import _git_util  # noqa: E402
 
 LOCK_NAME = ".tidy.lock"
 STOP_NAME = ".tidy.stop"
@@ -111,12 +111,7 @@ def clear_stop(tree_abs: str) -> None:
 @contextlib.contextmanager
 def tree_lock(wt: str):
     """An OS lock on a file in the git folder while the tool runs; a second tool, or a changed or staged file at the start, raises TidyBusy."""
-    def git(*args) -> str:
-        r = subprocess.run(["git", "-C", wt, *args], capture_output=True, text=True, errors="replace", **console_child.child_kwargs(redirected=True))
-        if r.returncode:
-            raise TidyBusy(f"git {' '.join(args)} failed in {wt}: {r.stderr.strip()}")
-        return r.stdout
-    with open(os.path.join(git("rev-parse", "--absolute-git-dir").strip(), "tidy-tree.lock"), "a+b") as fh:   # closing releases the lock
+    with open(os.path.join(_git_util.git_out(wt, "rev-parse", "--absolute-git-dir"), "tidy-tree.lock"), "a+b") as fh:   # closing releases it
         try:
             if os.name == "nt":
                 import msvcrt
@@ -126,33 +121,25 @@ def tree_lock(wt: str):
                 fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             raise TidyBusy(f"another tidy tool is running in {wt}; one at a time per tree") from None
-        changed = [ln[3:] for ln in git("status", "--porcelain", "--untracked-files=no").splitlines()]
+        changed = sorted(_git_util.dirty_paths(wt, tracked_only=True))
         if changed:
             raise TidyBusy("the tree has changed or staged files, commit or restore them first: " + " ".join(changed))
         yield
 
 
 def write_whole(full: str, data: bytes, expect: bytes) -> None:
-    """Replace `full` by `data` through a sibling temp file, only while it holds `expect`; a stop leaves the old bytes or the new ones.
-    The file is first moved aside, so a save made between the caller's check and the swap is never overwritten: it is put back, or kept
-    beside the file when yet another save has made the file meanwhile."""
+    """Replace `full` by `data` through a sibling temp file, only while it still holds `expect` (checked just before the atomic os.replace): a
+    stop leaves the old bytes or the new ones. A save in the instants between that check and the replace is not noticed, nor promised."""
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(full), prefix=".tidy-")
-    away = tmp + ".away"
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
         os.chmod(tmp, os.stat(full).st_mode & 0o7777)       # mkstemp makes it 0600
-        os.replace(full, away)
-        ours = open(away, "rb").read() == expect
-        try:
-            os.link(tmp if ours else away, full)             # fails when a save has made the file meanwhile
-        except FileExistsError:
-            raise SystemExit(f"{full} was edited by somebody during the run, left as it is (the version it held is kept in {away})") from None
-        os.unlink(away)
-        if not ours:
-            raise SystemExit(f"{full} was edited by somebody during the run, left as it is")
-    finally:
-        if not os.path.exists(full) and os.path.exists(away):
-            os.replace(away, full)                           # a stop between the two moves
+        with open(full, "rb") as fh:
+            if fh.read() != expect:
+                raise SystemExit(f"{full} was edited by somebody during the run, left as it is")
+        os.replace(tmp, full)
+    except BaseException:
         if os.path.exists(tmp):
             os.unlink(tmp)
+        raise
