@@ -658,9 +658,78 @@ mc2pkg::LocationVariant LogisticsVariant::locationRecord() const {
 		}
 	}
 	layout.maxHeat = chassis->maxHeat;
-	if (record.version < 2) mc2pkg::mapLegacyLocations(layout, record, specs, package);
+	if (record.version < 2) {
+		mc2pkg::mapLegacyLocations(layout, record, specs, package);
+		// addComponent resets the version during repair, even for items whose saved
+		// places were restored. A zero hardpoint is an intentional unpinned mount;
+		// legacy mapping must not turn it into a new pin on a surviving item.
+		for (int i = 0; i < componentCount; ++i)
+			if (components[i].bodyLocation >= 0 && components[i].bodySlot >= 0)
+				record.items[i].hardpoint = components[i].layoutHardpoint;
+	}
 	else mc2pkg::validateLocations(layout, record, specs);
 	return record;
+}
+
+// Repair: every part that had to move gets a body place that no kept part has. It never removes a part: main kept them all.
+void LogisticsVariant::assignMovedPlaces(const std::vector<int>& moved) {
+	if (moved.empty()) return;
+	// Map the rest before reserving slots, but never use the legacy round-robin
+	// assignment for a moved part beside pinned saved parts.
+	const auto record = locationRecord(); // also loads the chassis layout cache
+	const auto* package = chassis->getPackage();
+	auto layout = mc2pkg::stockWeaponLayout(chassis->stockWeaponSlots, chassis->omniMech, chassis->stockMountsKnown);
+	if (package) {
+		if (chassis->layoutCache) layout = *chassis->layoutCache;
+		else {
+			for (auto& loc : layout.locations) loc.hardpoints.clear();
+			for (const auto& hp : package->hardpoints)
+				if (auto loc = mc2pkg::locationIndex(hp.location); loc && hp.mount != mc2pkg::Mount::None)
+					layout.locations[*loc].hardpoints.push_back({1u << static_cast<int>(hp.mount), hp.key, hp.socket});
+		}
+	}
+	auto spec = [&](int i) {
+		auto c = layoutComponent(*components[i].component);
+		if (package && c.mountMask && package->apCapable(c.id)) c.mountMask |= mc2pkg::AntiPersonnel;
+		return c;
+	};
+	// Only the place is asked here. Weight, heat and item counts belong to the whole mech: a mech at its cooling limit must not
+	// make every place look illegal, so those limits are lifted and the parts without a mount do not count against them.
+	layout.payload = std::numeric_limits<double>::max();
+	layout.maxHeat = std::numeric_limits<int>::max();
+	auto placeOnly = [](mc2pkg::LayoutComponent c) {
+		if (!c.mountMask) c.kind = mc2pkg::EquipmentKind::HeatSink;
+		return c;
+	};
+	std::vector<mc2pkg::LocationItem> placed;
+	for (int i = 0; i < componentCount; ++i) {
+		if (std::find(moved.begin(), moved.end(), i) != moved.end()) continue;
+		const auto& item = record.items[i];
+		// The saved keys of a stock chassis come from the unrestricted fallback of locationRecord, not from its typed mount table: as in
+		// stockWeaponLocation they are left out, or an autocannon saved at "LeftArm.0" closes an arm whose first mount is an energy one.
+		placed.push_back({placeOnly(spec(i)), item.location, item.slot, package ? item.hardpoint : 0u});
+	}
+	const auto place = [&](int i) {
+		auto& item = components[i];
+		const auto c = placeOnly(spec(i));
+		const auto take = [&](int loc, int slot) {
+			item.bodyLocation = loc;
+			item.bodySlot = slot;
+			item.layoutHardpoint = 0; // normal matching assigns the mount, no stale saved pin
+			placed.push_back({c, loc, slot, 0});
+		};
+		for (int loc = 0; loc < 8; ++loc)
+			if (const auto result = mc2pkg::checkPlace(layout, placed, {c, loc, -1, 0}, loc); result.verdict == mc2pkg::PlaceVerdict::Legal)
+				return take(loc, result.slot);
+		// No free mount: the part stays with the player at a slot nobody uses. The lab names the fault until it is moved.
+		for (int loc = 0; loc < 8; ++loc) if (c.allowed & (1u << loc))
+			for (int slot = 0; slot < 12; ++slot)
+				if (std::none_of(placed.begin(), placed.end(), [&](const auto& p) { return p.location == loc && p.slot == slot; }))
+					return take(loc, slot);
+	};
+	for (int i : moved) if (components[i].component->isWeapon()) place(i); // the weapons first: only they need a mount
+	for (int i : moved) if (!components[i].component->isWeapon()) place(i);
+	// Keep version 1: legacy mapping still supplies places for the parts that had none.
 }
 
 std::optional<int> LogisticsVariant::stockWeaponLocation(LogisticsComponent* component, int location) const {

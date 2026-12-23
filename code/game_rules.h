@@ -113,6 +113,13 @@ inline bool stockCampaignFor(const std::optional<std::string>& rulesMod, std::st
 
 enum class Kind { Bool, Enum, Int, Percent };
 
+// Dialog-local policy: generic defs widgets on other pages retain their input behavior.
+constexpr bool ruleActive(std::string_view key) {
+    for (std::string_view hidden : {"DropLimitMode", "DropWeightPurchase", "DropWeightStep", "Heat", "AmmoExplosions"})
+        if (key == hidden) return false;
+    return true;
+}
+
 struct Rule {
     std::string_view   key;       // FIT key in the [GameRules] block (a string literal); options.cfg writes "GameRules" + key
     Kind               kind;
@@ -122,6 +129,11 @@ struct Rule {
     const std::string_view* labels; // Enum: one display label per value, lo..hi; null otherwise
     std::size_t        nLabels;     // Enum: how many labels (checked against hi below)
 };
+
+struct RuleRowState { bool hidden, disabled; int shift; };
+constexpr RuleRowState ruleRowState(const Rule& rule, int hiddenAbove) {
+    return {!ruleActive(rule.key), !ruleActive(rule.key), -36 * hiddenAbove};
+}
 
 namespace detail {
 constexpr Rule boolRule(std::string_view k, bool GameRules::*m) { return {k, Kind::Bool, 0, 1, m, nullptr, nullptr, 0}; }
@@ -301,6 +313,10 @@ constexpr long clampNotch(const Rule& r, long n) { return n < 0 ? 0 : (n > slide
 constexpr long valueFromSlider(const Rule& r, long pos) {
     const long n = sliderNotches(r);
     return r.lo + clampNotch(r, (pos * n + kSliderRes / 2) / kSliderRes) * sliderStep(r);
+}
+inline std::optional<long> activeSliderValue(const Rule& r, long pos, long previous) {
+    if (!ruleActive(r.key) || !isSlider(r) || pos == previous) return std::nullopt;
+    return valueFromSlider(r, pos);
 }
 // Canonical slider position of a value (nearest notch; a hand-edited off-grid value shows at the nearest notch).
 constexpr long sliderFromValue(const Rule& r, long v) {
