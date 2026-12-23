@@ -641,9 +641,10 @@ void Mission::updateCheatsAndFrameRate() {
 #ifndef FINAL
 	bool cheatWin = (userInput->getKeyDown(KEY_W) && userInput->shift() && userInput->ctrl() && userInput->alt());
 	bool cheatLose = (userInput->getKeyDown(KEY_L) && userInput->shift() && userInput->ctrl() && userInput->alt()); 
-	if (cheatWin)
+	// A key on one PC is not part of a match: the two games would end on different outcomes.
+	if (cheatWin && !mc2::net::active())
 		scenarioResult = mis_PLAYER_WIN_BIG;
-	else if (cheatLose)
+	else if (cheatLose && !mc2::net::active())
 		scenarioResult = mis_PLAYER_LOST_BIG;
 
 	//FORCE these to play to thwart any ABL bugs.
@@ -1270,6 +1271,12 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 				{ ZoneScopedN("GameLogic.AI.BrainExecute"); mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::MissionBrain); ablStmts = missionBrain->execute(); }
 				ablFire.record(ablStmts, NumStateTransitions);
 				long missionResult = missionBrain->getInteger();
+				// A script's 9999 quits the process (DoGameLogic); in a match it ends the mission as a draw on both games instead.
+				if (missionResult == 9999 && mc2::net::active())
+				{
+					forceTerminate(mis_PLAYER_DRAW);
+					missionResult = mis_PLAYER_DRAW;
+				}
 				if (missionResult == 9999)
 				{
 					terminationResult = 9999;
@@ -1302,8 +1309,6 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 				objectives += objective->ReportedStatus() == OS_SUCCESSFUL ? 'S' : objective->ReportedStatus() == OS_FAILED ? 'F' : '.';
 			mc2::net::objectiveRow(objectives);
 		}
-		if (scenarioResult != mis_PLAYING && scenarioResult != mis_PLAYER_DRAW)
-			mc2::net::missionEnded(scenarioResult == mis_PLAYER_WIN_BIG || scenarioResult == mis_PLAYER_WIN_SMALL);
 	}
 	if (runFrame)
 	{
@@ -1314,6 +1319,9 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 	{
 		simLength();
 		updateSoakAutoWin();
+		// The end is reported once, with its outcome (a draw too), after every writer of this step's result (the instant soak win).
+		if (scenarioResult != mis_PLAYING)
+			mc2::net::missionEnded(mc2::net::matchOutcome(scenarioResult));
 		updateSoakKillEnemy();
 		updateOrderLiveness();
 		updateSoakPilotPromote();
@@ -1479,6 +1487,22 @@ long Mission::update (void)
 	if (active)
 	{
 		long earlyResult = 0;
+		if (mc2::net::active())
+		{
+			mc2::net::setEndMission([this](mc2::net::Outcome outcome) { forceTerminate(static_cast<unsigned long>(outcome)); });
+			// The match has its result: wait for the other game to finish the same last step (or 5 s, or a lost link) before it is
+			// returned. No step runs; the frame part does, and "Waiting for other player" is drawn. The result is kept as it was.
+			if (scenarioResult != mis_PLAYING)
+			{
+				const auto result = scenarioResult;
+				mc2::net::missionEnded(mc2::net::matchOutcome(result));   // no-op once the T row is written
+				if (updatePass(true, true, false, false, earlyResult))
+					return earlyResult;
+				scenarioResult = result;
+				s_tickClock.reset();
+				return mc2::net::pumpMissionEnd() ? result : mis_PLAYING;
+			}
+		}
 		const bool usePre = pre.valid && pre.owner == this && pre.turn == turn;
 		if (turn != s_turnAfterLastPass && !usePre)
 			s_tickClock.reset();   // a new mission or a loaded save: no banked time carries over
@@ -1564,6 +1588,7 @@ long Mission::update (void)
 				mc2::observation::bridgeNoteTicks(1);
 				if (ended)
 					return earlyResult;
+				if (mc2::net::active() && scenarioResult != mis_PLAYING) break;   // the last step: no banked step runs after it
 				if (loadInMissionSave) break;   // let the outer loop load before another tick
 				if (!bridgeHold && tickBudgetSpent(budget)) { s_tickClock.defer(ticks - tick - 1); break; }
 			}
@@ -1579,5 +1604,8 @@ long Mission::update (void)
 			observation->finalResult, scenarioResult));
 		observation->finalResult = static_cast<int>(scenarioResult);
 	}
+	// The step that ended the match starts the agreed end (see the top of this function): the result is not returned before it.
+	if (active && mc2::net::active() && scenarioResult != mis_PLAYING && !mc2::net::pumpMissionEnd())
+		return mis_PLAYING;
 	return scenarioResult;
 }

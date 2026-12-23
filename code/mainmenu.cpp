@@ -70,14 +70,39 @@ extern CPrefs prefs;
 
 namespace {
 bool& coopOpen = mc2::net::lobbyVisible();
+// The reported hit regions; cleared when the lobby opens and at a match's Continue, so a second match prints its controls again.
+struct CoopWidgetSeen { std::string position, printed; int stable = 0; };
+std::map<std::string, CoopWidgetSeen> coopWidgets;
+// 219 proof row (mouse-script runs only): the loaded campaign at the lobby and back at the menu after a match must be equal.
+void campaignProofRow(const char* stage) {
+    if (mc2::gate::str<"MC2_INPUT_SCRIPT">().empty() || !LogisticsData::instance || !LogisticsData::instance->hasCampaignRules()) return;
+    auto& data = *LogisticsData::instance;
+    std::string inventory, tables;
+    for (const auto* mech : data.getInventory())
+        inventory += std::to_string(mech->getID()) + ":" + std::to_string(mech->getCost()) + ",";
+    int count = 0;
+    data.getEncyclopediaMechs(nullptr, count);
+    std::vector<const LogisticsVariant*> variants(count);
+    data.getEncyclopediaMechs(variants.data(), count);
+    for (const auto* variant : variants)
+        tables += std::to_string(variant->getID()) + ":" + std::to_string(variant->getCost()) + ",";
+    count = 0;
+    data.getAllComponents(nullptr, count);
+    std::vector<LogisticsComponent*> components(count);
+    data.getAllComponents(components.data(), count);
+    for (const auto* component : components)
+        tables += std::to_string(component->getID()) + ":" + std::to_string(component->getCost()) + ",";
+    std::fprintf(stderr, "[MP_CAMPAIGN] stage=%s cbills=%d rp=%d force=%zu inventory=%s tables=%s last=%s\n", stage,
+        data.getCBills(), data.getResourcePoints(), data.getForceGroup().size(), inventory.c_str(), tables.c_str(),
+        data.getLastMission().c_str());
+}
 // Report real hit regions to the tailed mouse script; never activate controls here.
 void coopProofWidget(std::string_view name, float left, float top, float right, float bottom, float width, float height) {
     if (mc2::gate::str<"MC2_INPUT_SCRIPT">().empty()) return;
     // Report a region only once it has held still for a few frames, and again if it later moves: the first frame of a
     // window lays out differently from the settled one, and a small window (a 640x360 pair) puts that stale position
     // outside the real button.
-    struct Seen { std::string position, printed; int stable = 0; };
-    static std::map<std::string, Seen> seen;
+    auto& seen = coopWidgets;
     char position[48];
     std::snprintf(position, sizeof(position), "%.3f %.3f", (left + right) * 400 / width, (top + bottom) * 300 / height);
     auto& item = seen[std::string(name)];
@@ -239,6 +264,34 @@ void drawCoopLobby() {
     ImGui::End();
     if (!coopOpen) mc2::net::closeLobby();
 }
+}
+// 219: one page for every outcome of a lobby match (Logistics::render after the result); Continue goes to the main menu.
+void mc2::net::drawResultPage() {
+    auto& page = resultPage;
+    if (!ImGui::GetCurrentContext()) return;
+    ImGui::GetIO().MouseDrawCursor = true;
+    const auto* viewport = ImGui::GetMainViewport();
+    const float scale = viewport->WorkSize.y / 1080.0f;
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
+        viewport->WorkPos.y + viewport->WorkSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(740 * scale, 320 * scale));
+    ImGui::Begin("Co-op result", nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse);
+    ImGui::SetWindowFontScale(scale);
+    ImGui::TextUnformatted("MECHCOMMANDER 2 / CO-OP");
+    ImGui::Separator();
+    ImGui::Text("Mission: %s", page.mission.c_str());
+    ImGui::Text("Result: %s", page.outcome == Outcome::Won ? "Mission won" : page.outcome == Outcome::Lost ? "Mission lost" : "Draw");
+    ImGui::Spacing();
+    if (ImGui::Button("Continue", ImVec2(240 * scale, 48 * scale)) || ImGui::IsKeyPressed(ImGuiKey_Enter)) {
+        page.continued = true;
+        coopWidgets.clear();
+    }
+    coopProofItem("Continue");
+    if (!page.announced) {
+        page.announced = true;
+        std::fprintf(stderr, "[MP_RESULT] tick=%llu outcome=%s\n", static_cast<unsigned long long>(page.tick), outcomeText(page.outcome));
+    }
+    ImGui::End();
 }
 
 
@@ -626,6 +679,14 @@ int	MainMenu::handleMessage( unsigned long what, unsigned long who )
 			break;
 		case MM_MSG_MULTIPLAYER:
 			coopOpen = mc2::net::lobbyFrontEndEligible(bDrawBackground);
+			if (coopOpen) {
+				// 219: finish this PC's own mech and price tables before a guest mounts the host's files: the first mech of a match
+				// would otherwise build them from the host's data, and a new campaign after the match would get the host's mechs.
+				const ModSwitchLoad load("coop.local_tables");
+				LogisticsData::instance->init();
+				coopWidgets.clear();
+				campaignProofRow("lobby");
+			}
 			break;
 
 		case MM_MSG_RETURN_TO_GAME:
@@ -1637,6 +1698,13 @@ void MainMenu::render()
             mc2::fmt::print_out("[MENU_SHOT] frame={} ok={} background={} introDone={}\n", menuFrames, ok, bDrawBackground,
                 intro.allAnimObjectsDone() || introOver);
         }
+    }
+    // 219 proof: the main menu is up again after a match (the lane's driver waits for this row; [VIA_MENU] prints once a process).
+    if (mc2::net::resultPage.menuPending && !introMovie && bDrawBackground && (intro.allAnimObjectsDone() || introOver)) {
+        mc2::net::resultPage.menuPending = false;
+        if (!mc2::gate::str<"MC2_INPUT_SCRIPT">().empty())
+            std::fprintf(stderr, "[MP_MENU] tick=%llu\n", static_cast<unsigned long long>(mc2::net::resultPage.tick));
+        campaignProofRow("menu");
     }
     if (!introMovie && !bOptions && !bDrawMechlopedia && !coopOpen)
         // Owner 11-15: the community/credits panel appears only once the real menu

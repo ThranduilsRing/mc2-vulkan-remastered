@@ -80,6 +80,11 @@ class Logistics
 		// before the catalog reloads from the new layers and is built again after it.
 		void dropScreensForModLayers (void);
 		void buildScreensForModLayers (void);
+		// 219: a lobby match starts (mechcmd2_frame.cpp): keep the loaded campaign's ledger, which the match's mission shares.
+		void keepCampaignForMatch (void);
+		// 219: after a match (its result page's Continue; 227: after a stop) the main menu, with the campaign as it was before the
+		// match. Not start(log_SPLASH): its initializeLogData takes the force group out of the loaded campaign.
+		void returnToMenuFromMatch (void);
 
 		void setLogisticsState (long state)
 		{
