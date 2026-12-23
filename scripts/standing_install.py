@@ -35,7 +35,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import console_child  # noqa: E402
-from smoke_lib.paths import CRASH_ROOT, is_place_install, seed_near  # noqa: E402
+from smoke_lib.paths import CRASH_ROOT, is_place_install, place_of_tree, seed_near  # noqa: E402
 
 MARKER = '.refresh_in_progress'
 STATE = '.standing.json'
@@ -295,29 +295,41 @@ SEED_BUSY_S = 60      # a publish of main renews the seed in 1 to 3 minutes; unt
 SEED_TRIES = 6
 
 
-def claim(install, lane: str) -> None:
-    """Write down that `lane` has the install that was just made. Without it the next deploy of the same lane would clean up after "another" lane."""
+def owner_of(install, branch: str = '') -> str:
+    """Who has the place of this install: the claim of its slot or pool tree in the lane registry, whatever branch, detached commit or other tree the deploy
+    comes from. No claim: the branch, or 'detached'. RegistryCorrupt when the registry cannot be read."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/repo_intel'))
+    import lane_registry  # noqa: PLC0415
+    place = Path(install).name.lower().removesuffix('-b')
+    lanes = [e for e in lane_registry.list_lanes(Path(__file__).resolve().parents[1])['lanes'] if place_of_tree(e.get('worktree') or '') == place]
+    lanes.sort(key=lambda e: bool(e.get('stale')))   # a claim is somebody's until it is released, old or not
+    return (lanes[0].get('name') if lanes else '') or branch or 'detached'
+
+
+def claim(install, branch: str) -> None:
+    """Write down who has the install that was just made. Without it the next deploy of the same lane would clean up after "another" lane."""
     state = read_state(install)
-    _write_json(Path(install) / STATE, {'at': time.time(), 'copies': {}, **state, 'for': lane or 'detached'})
+    _write_json(Path(install) / STATE, {'at': time.time(), 'copies': {}, **state, 'for': owner_of(install, branch)})
 
 
 def hand_over(install, lane: str, say=print, run=subprocess.run, pause=lambda s: threading.Event().wait(s), force=False) -> bool:
     """Before a deploy: when the standing install was last used by another lane, refresh it first. True when it did.
-    `lane`: the branch; '' (a detached tree) keeps an install that was refreshed once. `force`: refresh it for the same lane too."""
+    `lane`: the branch, for a place that nobody claimed (owner_of). `force`: refresh it for the same lane too."""
     install = Path(install)
     if not is_place_install(install.name) or not (install / '.deployed_manifest.csv').is_file():
         return False
     state = read_state(install)
-    if state and not force and not (install / MARKER).exists():
-        if lane and not state.get('for'):   # made without a name a moment ago (pc_run's step before the first deploy)
-            claim(install, lane)
-            return False
-        if not lane or state['for'] == lane:
-            return False
-    say(f'standing install {install}: last used by {state.get("for") or "an unknown lane"}; back to the seed for {lane or "a detached tree"}')
+    try:
+        who = owner_of(install, lane)
+    except RuntimeError as ex:   # an unreadable registry is no change of lane: nothing of a running lane goes for it
+        say(f'standing install {install}: {ex}; kept as it is')
+        who = state.get('for') or lane or 'detached'
+    if state and not force and not (install / MARKER).exists() and state.get('for') == who:
+        return False
+    say(f'standing install {install}: last used by {state.get("for") or "an unknown lane"}; back to the seed for {who}')
     for left in reversed(range(SEED_TRIES)):
         r = run([sys.executable, str(Path(__file__).with_name('make-isolated-deploy.py')), '--from', seed_near(install), '--to', str(install),
-                 '--for', lane or 'detached'], **console_child.child_kwargs())
+                 '--for', who], **console_child.child_kwargs())
         if r.returncode != 2 or not left:   # 2: the seed is not whole at this moment
             break
         say(f'standing install {install}: the seed is being renewed; again in {SEED_BUSY_S} s')

@@ -1048,7 +1048,7 @@ def main(argv=None) -> int:
                     help="re-stamp the --from seed's verification receipts after an install delete")
     ap.add_argument('--copy-seed', action='store_true',
                     help='make --to a second lean seed: private, verified copies of what a lane install takes from --from (for installs on that drive)')
-    ap.add_argument('--for', dest='lane_name', default='', help="the branch that gets the standing install --to")
+    ap.add_argument('--for', dest='lane_name', default='', help="the branch that gets the standing install --to (default: this folder's; a claim of the place wins)")
     ap.add_argument('--exception', metavar='WHY',
                     help='make a lane install outside the standing ones: a release check, a save test that needs an untouched folder, or an install a person names')
     ap.add_argument("--selftest", action="store_true",
@@ -1117,6 +1117,9 @@ def main(argv=None) -> int:
     check_not_system_drive(dst, src)
 
     standing = is_place_install(dst.name) and not args.snapshot
+    if standing:
+        import deploy_payload
+        args.lane_name = standing_install.owner_of(dst, args.lane_name or deploy_payload.branch_of(Path.cwd()))
     there = dst.exists() and any(dst.iterdir())
     why = None if there or args.snapshot else new_install_refusal(dst, (Path.cwd(), SCRIPTS.parent))
     if why and args.exception:

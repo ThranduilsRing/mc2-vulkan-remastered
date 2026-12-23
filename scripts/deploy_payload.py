@@ -1313,6 +1313,8 @@ def compat_core_payload(src_root, target):
     if standing and (not held.is_file() or held.read_text(encoding="ascii") != key):   # a standing install outlives the build of the packs it got
         for m in ("compat-core", "mc2x-compat", "mco-compat"):
             shutil.rmtree(Path(target) / "mods" / m, ignore_errors=True)
+            if (Path(target) / "mods" / m).exists():   # half a pack would pass for a whole one below
+                fail(f"mods/{m} of the build before this one cannot be removed from {target}: a file in it is in use; deploy again when no game runs", 2)
         held.unlink(missing_ok=True)
     if all((Path(target) / "mods" / m).exists() for m in ("compat-core", "mc2x-compat", "mco-compat")):
         log("[DEPLOY] compat-core skipped: all three pack folders already in the target, left untouched")
