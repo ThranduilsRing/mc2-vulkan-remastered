@@ -1,4 +1,4 @@
-// WATER-ATOLL: the swell and the wind ripples of the atoll sea, as slopes; nothing here draws a crest or foam. World position and the shader clock
+// WATER-ATOLL: the swell of the atoll sea, as slopes; nothing here draws a crest or foam. World position and the shader clock
 // only. tests/unit/test_shore_surf.cpp compiles this file and checks that nothing jumps.
 #ifndef MC2_WATER_ATOLL_SWELL_SLANG
 #define MC2_WATER_ATOLL_SWELL_SLANG
@@ -48,48 +48,6 @@ AtollSwell atSwell(float2 wp, float time, float strength, float rise, float foot
     return r;
 }
 
-// The wind ripples: four sizes of gradient noise (about 0.4, 1, 2.5 and 6 m from crest to crest), each running in its own direction at the speed of real waves
-// of that size, so that the pattern never repeats and never slides along as one piece. Calculated, no texture.
-static const float4 AT_RIP[4] = {   // xy = direction, z = cell (wu), w = crest length / cell
-    float4(-0.2037, 0.9790, 1.2, 1.2),
-    float4(0.8503, 0.5262, 2.9, 1.3),
-    float4(0.1262, 0.9920, 7.0, 1.45),
-    float4(0.6327, 0.7744, 17.0, 1.7)
-};
-static const float4 AT_RIP_SLOPE = float4(0.0944, 0.1073, 0.0987, 0.0730);   // slope of each size
-static const float4 AT_RIP_SPEED = float4(2.6, 4.2, 6.7, 10.6);   // wu per second
-static const float4 AT_RIP_VAR   = float4(0.001640, 0.001990, 0.001561, 0.000778);   // variance of the slope per axis
-float2 atGrad(int2 i) {
-    uint h = uint(i.x) * 1597334677u ^ uint(i.y) * 3812015801u;
-    h = (h ^ (h >> 15)) * 2654435769u; h ^= h >> 13; h *= 1540483477u; h ^= h >> 16;
-    return float2(float(h & 0xffffu), float(h >> 16)) / 32767.5 - 1.0;
-}
-// Slope of gradient noise with a cell of 1.
-float2 atNoiseSlope(float2 p) {
-    float2 c = floor(p), f = p - c, u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f); int2 i = int2(c);
-    float2 ga = atGrad(i), gb = atGrad(i + int2(1, 0)), gc = atGrad(i + int2(0, 1)), gd = atGrad(i + int2(1, 1));
-    float a = dot(ga, f), b = dot(gb, f - float2(1.0, 0.0)), d = dot(gc, f - float2(0.0, 1.0)), e = dot(gd, f - float2(1.0, 1.0));
-    return ga + u.x * (gb - ga) + u.y * (gc - ga) + u.x * u.y * (ga - gb - gc + gd) + du * (float2(b, d) - a + float2(u.y, u.x) * (a - b - d + e));
-}
-struct AtollRipple {
-    float2 slope;
-    float seen;   // variance of the slope per axis that the pixels still show
-    float lost;   // and what is too fine for them: it widens the glint instead
-};
-// gain: 1 = a light breeze. footprint: size of a pixel on the water (wu); a size fades out before its waves get smaller than about two pixels.
-AtollRipple atRipple(float2 wp, float time, float gain, float footprint) {
-    AtollRipple r; r.slope = float2(0.0, 0.0); r.seen = 0.0; r.lost = 0.0;
-    gain *= lerp(0.70, 1.25, atSoft(wp / 800.0 + 4.2));   // gusts
-    [[unroll]] for (int i = 0; i < 4; ++i) {
-        float4 k = AT_RIP[i];
-        float keep = 1.0 - smoothstep(0.34 * k.z, 0.85 * k.z, footprint), v = gain * gain * AT_RIP_VAR[i];
-        if (keep > 0.0) {
-            float2 side = float2(-k.y, k.x);
-            float2 g = atNoiseSlope(float2(dot(wp, side) / (k.z * k.w), (dot(wp, k.xy) - AT_RIP_SPEED[i] * time) / k.z) + 17.3 * float(i));
-            r.slope += (keep * gain * AT_RIP_SLOPE[i]) * (k.xy * g.y + side * (g.x / k.w));
-        }
-        r.seen += keep * keep * v; r.lost += (1.0 - keep * keep) * v;
-    }
-    return r;
-}
+// Gusts: how strong the wind waves (water_wave_tile.slang) stand at a place.
+float atGust(float2 wp) { return lerp(0.70, 1.25, atSoft(wp / 800.0 + 4.2)); }
 #endif

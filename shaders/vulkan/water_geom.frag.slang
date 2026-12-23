@@ -238,6 +238,8 @@ struct WaterFsParams {
 [[vk::binding(9, 0)]] Sampler2D<float4> u_waterReflectHeight;
 [[vk::binding(17, 0)]] Sampler2DArray<float4> u_wavePackets;
 [[vk::binding(18, 0)]] Sampler2D<float4> u_shoreFoam;
+[[vk::binding(20, 0)]] Sampler2DArray<float4> u_waveField;   // the wind waves of this frame (water_wave_field.comp); F.fog_color.w = 1 when they are there
+#include "include/water_wave_tile.slang"
 #include "include/water_fft.slang"
 
 float2 bakedReflectionUV(float2 p) {
@@ -720,8 +722,22 @@ float waterColourDepth(float2 wp, float depth) {
 }
 static const float3 kClearWaterK = float3(0.082, 0.052, 0.051);   // value 5: the bed is gone within a few metres; one dark, greyed teal past it
 static const float3 kSeaDeep = float3(0.040, 0.112, 0.122), kSeaShelf = float3(0.078, 0.150, 0.144);
-// Value 5: small wind ripples only, even over the whole sea. Two drifting layers of one tiling slope map; what a pixel cannot resolve goes to
-// the roughness. World position and time only.
+// The wind waves of value 5: three tiles, each on its own turned axes. Filtering takes out what is too fine for the pixel; lost says how much.
+struct WindWaves {
+    float2 slope;
+    float seen;   // variance of the slope per axis that the pixels still show
+    float lost;   // and what is too fine for them: it widens the glint instead
+};
+WindWaves waterWindWaves(float2 wp, float2 dx, float2 dy) {
+    WindWaves w; w.slope = float2(0.0); w.seen = 0.0; w.lost = 0.0;
+    [unroll] for (int i = 0; i < WT_LAYERS; ++i) {
+        const float2 across = float2(cos(WT_TILE[i].w), sin(WT_TILE[i].w)) / WT_TILE[i].x, up = float2(-across.y, across.x);
+        const float4 v = u_waveField.SampleGrad(float3(dot(wp, across), dot(wp, up), float(i)), float2(dot(dx, across), dot(dx, up)), float2(dot(dy, across), dot(dy, up)));
+        w.slope += (across * v.x + up * v.y) * WT_TILE[i].x; w.lost += v.z; w.seen += v.w - v.z;
+    }
+    return w;
+}
+// Without the wave pass: two drifting layers of one tiling slope map, 0.006 of variance. World position and time only.
 float2 waterRippleSlope(float2 wp, float time, float2 dx, float2 dy) {
     float2 a = wp / 173.0 + float2(0.021, 0.034) * time;
     float2 b = float2(0.8 * wp.x + 0.6 * wp.y, 0.8 * wp.y - 0.6 * wp.x) / 71.0 + float2(-0.047, 0.052) * time;
@@ -979,16 +995,21 @@ void main([[vk::location(0)]] float4 Color,
         rise = smoothstep(3.0, 14.0, shoreDepth) * (1.0 - smoothstep(60.0, 140.0, shoreDepth));   // the waves stand higher where the bottom comes up
     }
     // glsl-studies 12 swell. The river-flow term is gone (owner 12-18: MC2 has no flow data, it drew zig-zag line fields in channels).
-    AtollRipple wind; wind.slope = float2(0.0); wind.seen = 0.0; wind.lost = 0.0;
+    WindWaves wind; wind.slope = float2(0.0); wind.seen = 0.0; wind.lost = 0.0;
     float2  riverFlow = float2(0.0, -1.0);
     float riverAmt = 0.0;
     if (kLowWater == 0 && debugMode != 3 && F.debug.y < 0.5) {
         // The swell runs right up to the swash zone (owner 11-29: no calm band along the coast); the swash takes over there.
         float openAmt = 1.0 - (1.0 - smoothstep(8.0, 40.0, shoreDistance)) * smoothstep(0.04, 0.08, length(shoreGrad));
-        // Value 5 shades no swell at all: its long crests were the wide dark and light bands (owner reference 12-22 11:25). Ripples only.
-        if (wv == 5 && !atoll) waveSlope = waterRippleSlope(WorldPos.xy, time, shoreDx, shoreDy);
+        // Value 5 shades no swell at all: its long crests were the wide dark and light bands (owner reference 12-22 11:25). Wind waves only.
+        if (wv == 5) {
+            if (F.fog_color.w > 0.5) wind = waterWindWaves(WorldPos.xy, shoreDx, shoreDy);
+            else { wind.slope = waterRippleSlope(WorldPos.xy, time, shoreDx, shoreDy); wind.seen = 0.006; }
+            waveSlope = wind.slope; waveVar = atoll ? 0.0 : wind.lost;
+        }
         if (atoll) {
-            wind = atRipple(WorldPos.xy, time, lerp(0.55, 1.0, smoothstep(6.0, 60.0, shoreDepth)), footprint);   // calmer over the sand
+            const float gain = lerp(0.55, 1.0, smoothstep(6.0, 60.0, shoreDepth)) * atGust(WorldPos.xy);   // calmer over the sand
+            wind.slope *= gain; wind.seen *= gain * gain; wind.lost *= gain * gain;
             // The bays behind the reef get smaller waves, also where an island lies in front: what comes through the passes fans out (owner 12-22 14:18).
             place.open = max(place.open, place.lagoon * lerp(0.60, 0.72, place.open));
             float reach = min(place.open, lerp(1.0, 0.8, place.lagoon)) * smoothstep(0.0, 14.0, shoreDepth);

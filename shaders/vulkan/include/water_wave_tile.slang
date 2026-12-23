@@ -1,0 +1,48 @@
+// Wind waves of shore variety 5 (owner 12-22 20:28: a real sea is a sum of waves with their own speeds, not one picture that slides). Three square tiles, 64 waves
+// each. Every wave goes a whole number of times across its tile, so the tile closes without a seam, and moves at the speed of a deep-water wave of its
+// length (turns per second grow with the root of the wave number), so crests meet, pass through each other and the pattern never comes back.
+// water_wave_field.comp.slang adds them up once per frame; the water reads the tiles with waterWaves(). Slopes only, nothing here draws a crest.
+// tests/unit/test_water_wave_field.cpp compiles this file.
+#ifndef MC2_WATER_WAVE_TILE_SLANG
+#define MC2_WATER_WAVE_TILE_SLANG
+
+static const int   WT_LAYERS = 3, WT_WAVES = 64, WT_SIZE = 512, WT_MIPS = 10;
+static const float WT_G = 30.0;                       // wu/s^2, as WAVE_G in water_geom.frag
+static const float WT_WIND = 1.1999;                  // angle of the wind (AT_DIR)
+// Side of the tile (wu; no common multiple), shortest wave (wu), octaves of length it holds, turn of its axes (rad).
+static const float4 WT_TILE[3] = { float4(59.0, 0.5, 1.5849625, 0.3), float4(181.0, 1.5, 2.0, 1.1), float4(743.0, 6.0, 3.0, 2.0) };
+// Slope variance (both axes together) per octave of wave length, from 0.375 wu up: row 0 = every map (the strength of the ripple map it replaced),
+// row 1 = the atoll sea (the four ripple sizes the owner approved, 12-22).
+static const float WT_VAR[14] = { 0.00684, 0.00386, 0.00225, 0.00128, 0.00055, 0.00013, 0.00002,
+                                  0.0,     0.00064, 0.00255, 0.00329, 0.00250, 0.00195, 0.00126 };
+
+struct TileWave {
+    float2 turns;     // whole waves across the tile, along its two axes
+    float2 slope;     // steepest slope, in the tile's axes
+    float  start;     // phase at time 0, in turns
+    float  rate;      // turns per second
+};
+float wtHash(uint h) { h ^= h >> 15u; h *= 2246822519u; h ^= h >> 13u; h *= 3266489917u; h ^= h >> 16u; return float(h >> 8u) / 16777216.0; }
+
+TileWave wtWave(int layer, int i, int row) {
+    const float4 tile = WT_TILE[layer];
+    const uint seed = uint(i) * 1597334677u ^ uint(layer + 1) * 3812015801u;
+    // Lengths even in the logarithm. Directions even over 85 degrees to each side of the wind, in an order that has nothing to do with the length;
+    // every fourth wave comes from anywhere. Fewer directions draw long parallel lines.
+    const float octave = tile.z * (float(i) + 0.5) / float(WT_WAVES), len = tile.y * exp2(octave);
+    float turn = WT_WIND + 1.4923 * (2.0 * (float(i * 37 % WT_WAVES) + wtHash(seed)) / float(WT_WAVES) - 1.0);
+    if (i % 4 == 3) turn = WT_WIND + 6.2831853 * (float(i * 23 % WT_WAVES) + wtHash(seed)) / float(WT_WAVES);
+    TileWave w;
+    w.turns = floor(float2(cos(turn - tile.w), sin(turn - tile.w)) * (tile.x / len) + 0.5);
+    const float n = length(w.turns);
+    // Each octave of the tile gets its variance in equal parts: slope^2 / 2 per wave.
+    w.slope = w.turns * (sqrt(2.0 * WT_VAR[row * 7 + int(log2(len / 0.375))] * tile.z / float(WT_WAVES)) / n);
+    w.start = wtHash(seed + 77u);
+    w.rate  = sqrt(WT_G * n / (6.2831853 * tile.x));   // sqrt(g k) / 2 pi with k = 2 pi n / tile
+    return w;
+}
+// How much of a wave is left at a mip level: 1 in the finest, about a third where a wave is two texels long. The rest goes into the width of the glint.
+float wtKeep(float2 turns, int size) { return size >= WT_SIZE ? 1.0 : exp(-4.0 * dot(turns, turns) / (float(size) * float(size))); }
+// One wave at a place of the tile (0..1 along each axis) and a time.
+float2 wtSlope(TileWave w, float2 at, float time) { return w.slope * cos(6.2831853 * (frac(dot(w.turns, at)) + w.start - frac(w.rate * time))); }
+#endif
