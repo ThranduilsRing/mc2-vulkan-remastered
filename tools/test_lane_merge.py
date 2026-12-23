@@ -933,7 +933,7 @@ def _generated_repo(repo):
     """A synthetic tree with the generated files the W83 batch conflicted on."""
     for rel in GENERATED_FILES:
         write(repo, rel, "base " + rel + "\n")
-    write(repo, "Gates/gate_table.json", '{"version": 1, "count": 2, "gates": []}\n')
+    write(repo, "Gates/gate_table.json", '{"version": 1, "gates": [{"name": "A"}, {"name": "B"}]}\n')
     write(repo, "tests/unit/test_gate.cpp", 'TEST_CASE("x") {\n    REQUIRE(n == 2);\n}\n')
     write(repo, "regen.py",
           "import pathlib\n"
@@ -1030,7 +1030,7 @@ def test_floor_sync_preserves_crlf(tmp_path):
     lm = _load_module()
     (tmp_path / "Gates").mkdir()
     (tmp_path / "tests/unit").mkdir(parents=True)
-    (tmp_path / "Gates/gate_table.json").write_text('{"count": 9}\n', encoding="utf-8")
+    (tmp_path / "Gates/gate_table.json").write_text('{"gates": [%s]}\n' % ", ".join('{"name": "G%d"}' % i for i in range(9)), encoding="utf-8")
     (tmp_path / "tests/unit/test_gate.cpp").write_bytes(b'TEST_CASE("x") {\r\n    REQUIRE(n == 1);\r\n}\r\n')
     assert lm.sync_test_gate_floor(str(tmp_path))
     assert (tmp_path / "tests/unit/test_gate.cpp").read_bytes() == b'TEST_CASE("x") {\r\n    REQUIRE(n == 9);\r\n}\r\n'
@@ -1070,7 +1070,7 @@ def test_gate_floor_loosening_needs_retirement():
 
 def _gate_table(names):
     rows = ", ".join('{"name": "%s"}' % n for n in names)
-    return '{"count": %d, "gates": [%s]}\n' % (len(names), rows)
+    return '{"gates": [%s]}\n' % rows
 
 
 def _gate_repo(env, names, floor):

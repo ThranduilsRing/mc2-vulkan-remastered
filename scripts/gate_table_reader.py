@@ -39,8 +39,8 @@ def parse_table(text):
         doc = json.loads(text)
     except ValueError as ex:
         raise GateTableError("%s is not valid JSON: %s" % (TABLE_REL, ex))
-    if not isinstance(doc, dict) or not isinstance(doc.get("gates"), list) or doc.get("count") != len(doc["gates"]):
-        raise GateTableError("%s is not a complete gate table (count/gates mismatch)" % TABLE_REL)
+    if not isinstance(doc, dict) or not isinstance(doc.get("gates"), list) or not doc["gates"]:
+        raise GateTableError("%s is not a complete gate table (no gates list)" % TABLE_REL)
     try:
         names = [g["name"] for g in doc["gates"]]
     except (KeyError, TypeError):

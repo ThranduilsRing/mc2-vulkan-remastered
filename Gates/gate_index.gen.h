@@ -5,14 +5,13 @@
 #pragma once
 
 #include <cstddef>
+#include <iterator>
 
 #include "gate_types.h"
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 450;
-
-inline constexpr IndexEntry kIndex[kGateCount] = {
+inline constexpr IndexEntry kIndex[] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
     {"MC2_ABL_COMPILE_FATAL_REPRO", Kind::String, Rule::Std, {}},
     {"MC2_ABL_REG_TRACE", Kind::Bool, Rule::Presence, {}},
@@ -464,5 +463,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_WINDOW_OFFSCREEN", Kind::Bool, Rule::Lead0, {}},
     {"MC2_XFORM_PARITY_FATAL", Kind::Bool, Rule::Lead1, {}},
 };
+
+inline constexpr std::size_t kGateCount = std::size(kIndex);
 
 }  // namespace mc2::gate::detail

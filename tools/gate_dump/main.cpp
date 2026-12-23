@@ -79,9 +79,7 @@ int main() {
     const Row* t = mc2::gate::tableData();
     const std::size_t n = mc2::gate::tableSize();
     std::string out;
-    out += "{\n \"version\": 1,\n \"count\": ";
-    out += std::to_string(n);
-    out += ",\n \"gates\": [\n";
+    out += "{\n \"version\": 1,\n \"gates\": [\n";
     for (std::size_t i = 0; i < n; ++i) {
         const Row& r = t[i];
         out += "  {\"name\": ";

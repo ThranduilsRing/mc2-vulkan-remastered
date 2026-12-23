@@ -382,7 +382,7 @@ def load_resolutions(specs: list[str]) -> dict[str, bytes | None]:
 def gate_count(root: str) -> int | None:
     """Rows in the committed gate table, or None when this tree has none (merge-test fixtures)."""
     try:
-        return int(json.loads((Path(root) / "Gates" / "gate_table.json").read_text(encoding="utf-8"))["count"])
+        return len(json.loads((Path(root) / "Gates" / "gate_table.json").read_text(encoding="utf-8"))["gates"])
     except (OSError, KeyError, TypeError, ValueError):
         return None
 

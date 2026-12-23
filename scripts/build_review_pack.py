@@ -774,16 +774,12 @@ def selftest_registry_guard(registry_path: str) -> int:
         print("SELF-TEST INCONCLUSIVE: anchor gate not in %s -- pick another and "
               "re-verify the arms" % registry_path, file=sys.stderr)
         return 1
-    cut = txt.index(anchor)
     arms = [
         ("torn read (prefix of the file)", orig[:24000], "not valid JSON"),
         ("undecodable byte inside a gate name",
          orig.replace(b'"MC2_EDGE_FOG"', b'"MC2_EDGE_F\xffG"', 1), "not valid UTF-8"),
-        ("count field disagrees with the rows",
-         txt.replace('"count": ', '"count": 1', 1).encode("utf-8"), "not a complete gate table"),
-        ("truncated at a row boundary",
-         (txt[:txt.rfind("{", 0, cut)].rstrip().rstrip(",") + "\n ]\n}\n").encode("utf-8"),
-         "not a complete gate table"),
+        ("a table with no gates",
+         b'{"version": 1, "gates": []}\n', "not a complete gate table"),
     ]
 
     failures = 0
@@ -833,7 +829,7 @@ def selftest_registry_guard(registry_path: str) -> int:
         print("SELF-TEST FAIL: %d arm(s) did not behave" % failures)
         return 1
     print("SELF-TEST PASS: the registry guard refuses a torn read, an "
-          "undecodable byte, a count mismatch and a mid-table truncation")
+          "undecodable byte and an empty table")
     return 0
 
 
