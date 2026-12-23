@@ -415,20 +415,22 @@ def range_gap(log, ran, listed):
     return len(cases), ""
 
 
-def run_unit_parts(command, env, names):
-    """Run every range of the cases `names`, UNIT_PARTS_AT_ONCE at a time, each with a temp folder of its own (many cases use fixed file
-    names there). Prints the outputs in the order of the cases. -> 0 when every listed case ran and passed (range_gap), None when a range
+def run_unit_parts(command, env, names, folder):
+    """Run every range of the cases `names`, UNIT_PARTS_AT_ONCE at a time, each with a temp folder and a working folder of its own (many
+    cases use fixed file names there). The working folders stand in `folder`, the build folder: a case that walks up still finds the repo;
+    one that wants a file of it by a plain relative path does not, and has to use MC2_REPO_ROOT. Prints the outputs in the order of the cases. -> 0 when every listed case ran and passed (range_gap), None when a range
     timed out, else the first bad exit code, 1 for a range that ended with 0 without having shown all its cases."""
     parts = unit_parts(names)
-    home = Path(tempfile.mkdtemp(prefix="mc2-unit-"))
+    home, work = Path(tempfile.mkdtemp(prefix="mc2-unit-")), Path(tempfile.mkdtemp(prefix="unit-ranges-", dir=folder))
 
     def run(part):
         first, last = part
         temp = home / str(first)
         temp.mkdir()
+        (work / str(first)).mkdir()
         log, began = home / f"{first}.log", time.monotonic()
         ran = home / f"{first}.ran"
-        rc = run_with_tree_timeout([*command, f"--cases-ran={ran}", f"--first={first}", *([f"--last={last}"] if last else [])], REPO_ROOT,
+        rc = run_with_tree_timeout([*command, f"--cases-ran={ran}", f"--first={first}", *([f"--last={last}"] if last else [])], work / str(first),
                                    {**env, "TEMP": str(temp), "TMP": str(temp), "TMPDIR": str(temp)}, UNIT_RUN_TIMEOUT_S, log_path=log, echo=False)
         count, gap = range_gap(log, ran, names[first - 1:last])
         return (1 if rc == 0 and gap else rc), log, time.monotonic() - began, count, gap if rc == 0 else ""
@@ -447,6 +449,7 @@ def run_unit_parts(command, env, names):
         return None if None in bad else bad[0] if bad else 0
     finally:
         shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def _run_unit_exe(bdir, config, preset, only, asan, started, target="mc2_tests"):
@@ -478,10 +481,11 @@ def _run_unit_exe(bdir, config, preset, only, asan, started, target="mc2_tests")
     if asan:
         # The allocation probe owns leak checks; ASan supplies bounds and lifetime evidence.
         env.setdefault("ASAN_OPTIONS", "detect_leaks=0:halt_on_error=0:print_stacktrace=1")
-    names = [] if only or asan or os.environ.get("MC2_GATE_NIGHTLY") == "1" else unit_cases(command, env)
-    if names:
-        rc = run_unit_parts(command, env, names)
-        return _unit_verdict(rc, "", started)
+    if not (only or asan or os.environ.get("MC2_GATE_NIGHTLY") == "1"):
+        names = unit_cases(command, env)
+        if names:
+            return _unit_verdict(run_unit_parts(command, env, names, bdir), "", started)
+        print("[contracts] mc2_tests: the list of cases cannot be read: one process, judged by its exit code")
     unit_log = Path(tempfile.gettempdir()) / f"mc2_tests_{os.getpid()}.log"
     run_started = time.monotonic()
     rc = run_with_tree_timeout(command, REPO_ROOT, env, UNIT_RUN_TIMEOUT_S, log_path=unit_log)
