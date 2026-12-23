@@ -14,22 +14,21 @@ import io
 import json
 import re
 import struct
-from collections import deque
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
 from . import heights as hts
-from .vbd import Encrypted
+from . import map as mw4map
+from .map import BLOCKED, BORDER, CELL_WU, CELLS, OPEN, cell_flags, cell_world, level_cells, regions  # noqa: F401
+from .terrain_packet import PacketError, terrain_packet, vertex_sample
+from .vbd import Encrypted, VbdError
 
 BS = chr(92)
-CELLS = 3  # MC2 movement cells per vertex step
-CELL_WU = hts.SPACING / CELLS
 MATERIAL_SIDE = 256
-CLIFF_RISE = hts.SPACING * float(np.sin(np.radians(45.0)))  # editor/EditorData_save.cpp CliffTerrainAngle
-BLOCKED, OPEN, BORDER = 2, 0x402, 0x200
 GRASS, DIRT, MOUNTAIN = 9, 4, 6  # stock terrain types (mclib/dmapdata.h)
+PLAIN_GROUND = (118, 104, 82)  # used when the map's own ground images cannot be read
 PLAYERS = 3
 KEEP = ("cameras", "water", "terrain", "artillery", "missionsettings", "weather", "thesky", "music")
 
@@ -138,58 +137,7 @@ def terrain_types(materials, ground, n, side_m):
     return lut[materials[np.ix_(k, k)]], table
 
 
-def cell_flags(heights, inside):
-    """uint32 [3n, 3n] MC2 movement flags. A quad is blocked when a step along an edge or a diagonal
-    is steeper than the stock editor's cliff rule, or when it is not fully inside the MW4 map."""
-    n = heights.shape[0]
-    h = heights.astype(np.float64)
-    a, b, c, d = h[:-1, :-1], h[:-1, 1:], h[1:, 1:], h[1:, :-1]
-    rise = np.max(np.abs([a - b, b - c, c - d, d - a, a - c, b - d]), axis=0)
-    inq = inside[:-1, :-1] & inside[:-1, 1:] & inside[1:, 1:] & inside[1:, :-1]
-    ok = np.zeros((n, n), bool)
-    ok[:-1, :-1] = inq & (rise <= CLIFF_RISE)
-    flags = np.where(np.kron(ok, np.ones((CELLS, CELLS), bool)), OPEN, BLOCKED).astype("<u4")
-    flags[[0, -1], :] = BLOCKED | BORDER
-    flags[:, [0, -1]] = BLOCKED | BORDER
-    return flags
-
-
-def regions(open_cells):
-    """(labels int32 with 0 = blocked, sizes list) of 4-connected open regions."""
-    lab = np.zeros(open_cells.shape, np.int32)
-    sizes = [0]
-    h, w = open_cells.shape
-    for r0, c0 in zip(*np.nonzero(open_cells)):
-        if lab[r0, c0]:
-            continue
-        k = len(sizes)
-        lab[r0, c0] = k
-        q, size = deque([(r0, c0)]), 0
-        while q:
-            r, c = q.popleft()
-            size += 1
-            for rr, cc in ((r - 1, c), (r + 1, c), (r, c - 1), (r, c + 1)):
-                if 0 <= rr < h and 0 <= cc < w and open_cells[rr, cc] and not lab[rr, cc]:
-                    lab[rr, cc] = k
-                    q.append((rr, cc))
-        sizes.append(size)
-    return lab, sizes
-
-
-def cell_world(r, c, n):
-    return (c + 0.5 - n * CELLS / 2) * CELL_WU, (n * CELLS / 2 - r - 0.5) * CELL_WU
-
-
-def level_cells(heights, rise=8.0):
-    """bool [3n, 3n]: cells whose quad and all quads around it stay within `rise` world units."""
-    n = heights.shape[0]
-    ok = np.zeros((n, n), bool)
-    w = np.lib.stride_tricks.sliding_window_view(heights, (4, 4))
-    ok[1:n - 2, 1:n - 2] = np.ptp(w, axis=(2, 3)) <= rise
-    return np.kron(ok, np.ones((CELLS, CELLS), bool))
-
-
-def pick_spots(open_cells, enemies=3, near_wu=1500.0, far_wu=3000.0, level=None):
+def pick_spots(open_cells, enemies=3, lance=PLAYERS, near_wu=1500.0, far_wu=3000.0, level=None):
     """Player cells near the map centre and enemy cells 300 to 600 m away, all in the largest region
     and, where the map has room for it, on `level` ground."""
     lab, sizes = regions(open_cells)
@@ -210,7 +158,7 @@ def pick_spots(open_cells, enemies=3, near_wu=1500.0, far_wu=3000.0, level=None)
     d = np.hypot(*(cells - start).T)
     players = [start]
     for p in cells[np.argsort(d, kind="stable")]:
-        if len(players) == PLAYERS:
+        if len(players) == lance:
             break
         if min(np.abs(p - q).max() for q in players) >= 4:
             players.append(p)
@@ -224,36 +172,10 @@ def pick_spots(open_cells, enemies=3, near_wu=1500.0, far_wu=3000.0, level=None)
         p = ring[np.argmin(np.abs(np.angle(np.exp(1j * (ang - want)))))]
         if all(np.abs(p - q).max() >= 4 for q in foes):
             foes.append(p)
-    if len(players) < PLAYERS or not foes:
+    if len(players) < lance or not foes:
         raise MissionError("no room for the units")
     as_int = lambda ps: [(int(r), int(c)) for r, c in ps]  # noqa: E731
     return as_int(players), as_int(foes), sizes
-
-
-def terrain_packet(heights, types, sample):
-    """PostcompVertex array; same method as the MC1 converter's (branch claude/mc1-port, emit.py)."""
-    from tools.mapgen.extract import VERTEX
-    v = np.empty(heights.shape, VERTEX)
-    v[:] = sample
-    dr, dc = np.gradient(heights.astype(np.float64), hts.SPACING)
-    nrm = np.stack((-dc, dr, np.ones_like(dr)), -1)
-    v["normal"] = nrm / np.linalg.norm(nrm, axis=-1, keepdims=True)
-    v["height"] = heights
-    v["type"] = types
-    v["texture"] = 0xFFFF0000
-    for f in ("selected", "shadow", "highlight", "water"):
-        v[f] = 0
-    return v.tobytes()
-
-
-def _vertex_sample(pak):
-    from tools.mapgen.extract import VERTEX
-    from tools.mission_codec import packet
-    src = np.frombuffer(packet(pak, 0), VERTEX)
-    good = src[(src["type"] == 2) & ((src["texture"] >> 16) == 65535) & ((src["water"] & 1) == 0)]
-    if not len(good):
-        raise MissionError("stock mission has no plain vertex")
-    return good[0]
 
 
 def mission_fit(template, stem, title, n, players, foes, chassis=None):
@@ -318,26 +240,37 @@ def _tga(rgb):
     return s.getvalue()
 
 
-def build(raster, ground, materials, stem, title, template_pak, template_fit, chassis=None):
+def build(raster, ground, materials, stem, title, template_pak, template_fit, chassis=None, lance=PLAYERS,
+          enemies=3):
     """({relative path: bytes}, pak, report) of the whole mod; no file is written.
+    `ground`/`materials` None: the map's own images could not be read, the ground is PLAIN_GROUND.
     `chassis`: (converted mech mod, object number) for the first player unit."""
     from tools.mapgen.move_writer import build_move, validate_move
-    from tools.mission_codec import PASSABLE, encode_objects, packet
+    from tools.mission_codec import encode_objects, packet
     from tools.pak_append import PacketRecord, make_zlib_payload
     n = raster.n
     if raster.holes:
         raise MissionError("map has %d holes" % raster.holes)
     if raster.heights.shape != (n, n) or not np.isfinite(raster.heights).all():
         raise MissionError("bad height grid")
+    source = "map ground images" if ground is not None else "plain %r: ground images not readable" % (PLAIN_GROUND,)
+    if ground is None:
+        ground = np.full((16, 16, 3), PLAIN_GROUND, np.uint8)
+    if materials is None:
+        materials = np.zeros((16, 16), np.uint8)
     types, table = terrain_types(materials, ground, n, raster.side_m)
     flags = cell_flags(raster.heights, raster.inside)
-    open_cells = (flags & PASSABLE) != 0
-    players, foes, sizes = pick_spots(open_cells, level=level_cells(raster.heights))
+    open_cells = (flags & mw4map.PASSABLE) != 0
+    players, foes, _ = pick_spots(open_cells, enemies, lance, level=level_cells(raster.heights))
     colour = colour_map(ground, n, raster.side_m)
     movement = build_move(flags)
     move = validate_move(movement, n * CELLS)
     tac = np.asarray(Image.fromarray(colour).resize((128, 128), Image.Resampling.BOX))
-    packets = [terrain_packet(raster.heights, types, _vertex_sample(template_pak)), encode_objects([]),
+    try:
+        sample = vertex_sample(template_pak)
+    except PacketError as x:
+        raise MissionError(str(x)) from None
+    packets = [terrain_packet(raster.heights, types, sample), encode_objects([]),
                struct.pack("<i", 0), _tga(tac), *movement]
     files = {"data/missions/%s.fit" % stem: mission_fit(template_fit, stem, title, n, players, foes, chassis),
              "data/missions/%s.abl" % stem:
@@ -350,13 +283,12 @@ def build(raster, ground, materials, stem, title, template_pak, template_fit, ch
                  "dependencies": [chassis[0]] if chassis else [],
                  "description": "Converted on this PC from the player's own files. Do not share."},
                  indent=2) + "\n").encode("ascii")}
-    inner = int(np.kron(raster.inside, np.ones((CELLS, CELLS), bool)).sum())
     report = {"stem": stem, "n": n, "side_m": raster.side_m, "holes": raster.holes,
+              "err_median_m": raster.err_median_m, "err_p95_m": raster.err_p95_m, "err_max_m": raster.err_max_m,
               "height_min_wu": float(raster.heights.min()), "height_max_wu": float(raster.heights.max()),
-              "passable_share": round(float(open_cells.sum()) / inner, 4),
-              "largest_region_share": round(max(sizes) / inner, 4), "regions": len(sizes) - 1,
-              "colour_map_side": int(colour.shape[0]), "terrain_type_of_material": table,
-              "player_cell": players[0], "player_wu": cell_world(*players[0], n), "enemies": len(foes), "move": move}
+              **mw4map.passability(raster.heights, raster.inside, flags), "landmark": mw4map.landmark(raster),
+              "ground": source, "colour_map_side": int(colour.shape[0]), "terrain_type_of_material": table,
+              "player_cell": players[0], "player_wu": cell_world(*players[0], n), "players": len(players), "enemies": len(foes), "move": move}
     records = [PacketRecord(i, 4, make_zlib_payload(p)) for i, p in enumerate(packets)]
     return files, (records, packets, packet), report
 
