@@ -39,6 +39,7 @@ get_filename_component(MC2_WORKTREE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABS
 # Shared cache path normalization must not replay another checkout's __FILE__.
 string(SHA256 MC2_UNIT_SOURCE_ID "${MC2_WORKTREE_ROOT}")
 add_compile_definitions(MC2_UNIT_SOURCE_ID="${MC2_UNIT_SOURCE_ID}")
+find_package(Python3 REQUIRED COMPONENTS Interpreter)   # before its first use: without it the generator below is an empty command
 add_custom_target(mc2_unit_sim_identity
     COMMAND "${Python3_EXECUTABLE}" "${MC2_WORKTREE_ROOT}/cmake/gen_build_fingerprint.py"
         --out "${CMAKE_CURRENT_BINARY_DIR}/generated/build_fingerprint.h" --src "${MC2_WORKTREE_ROOT}"

@@ -63,7 +63,7 @@ std::string sampleFit() {
 std::string decodeViaFile(const std::vector<unsigned char>& image) {
     { std::ofstream f("rt.bin", std::ios::binary); f.write(reinterpret_cast<const char*>(image.data()), static_cast<std::streamsize>(image.size())); }
     File file;
-    REQUIRE(file.open("rt.bin") == NO_ERROR);
+    REQUIRE(file.open("rt.bin") == NO_ERR);
     auto raw = decodeVarImage(file);
     file.close();
     REQUIRE(raw.has_value());
