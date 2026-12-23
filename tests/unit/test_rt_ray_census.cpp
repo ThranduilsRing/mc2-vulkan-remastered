@@ -12,14 +12,16 @@
 namespace census = mc2vk::rt::census;
 
 TEST_CASE("rt ray census/layout: slots per pass, word index, binding after the bake's 14/15") {
-    CHECK(census::kSlots == 24);
+    CHECK(census::kSlots == 25);
     CHECK(census::kPasses == 3);
-    CHECK(census::kWords == 72);
+    CHECK(census::kWords == 75);
     CHECK(census::kBinding == 16);
     CHECK(census::wordIndex(0, census::kPixels) == 0);
-    CHECK(census::wordIndex(1, census::kPixels) == 24);
-    CHECK(census::wordIndex(1, census::kLampUnblocked) == 39);
-    CHECK(census::wordIndex(2, census::kTreeHardBlocked) == 71);
+    CHECK(census::wordIndex(1, census::kPixels) == 25);
+    CHECK(census::wordIndex(1, census::kLampUnblocked) == 40);
+    CHECK(census::wordIndex(2, census::kTreeHardBlocked) == 73);
+    CHECK(census::wordIndex(2, census::kSunRingCutoutRays) == 74);
+    CHECK(census::kSlotNames[census::kSunRingCutoutRays] == "sun_ring_cutout_rays");
     CHECK(census::kSlotNames[census::kTreeRay] == "tree_ray");
     CHECK(census::kPassNames[1] == "shadow_resolve");
 }

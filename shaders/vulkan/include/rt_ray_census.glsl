@@ -33,7 +33,8 @@
 #define RT_CENSUS_TREE_MISS_OTHER      21  // cache miss: edge cell (word 0) or below the cell floor
 #define RT_CENSUS_TREE_HARD_RAY        22  // hard rays against the 0x0C static props actually issued (= the three misses)
 #define RT_CENSUS_TREE_HARD_BLOCKED    23  // of those, rays that hit a static prop
-#define RT_CENSUS_SLOTS             24
+#define RT_CENSUS_SUN_RING_CUTOUT_RAYS 24  // ring rays past four equal ones, traced because a ray met a cutout (1119 arm D, spread origins)
+#define RT_CENSUS_SLOTS             25
 #define RT_CENSUS_PASSES            3   // MC2_RT_RAY_CENSUS_PASS: 0 terrain patches, 1 ShadowResolve (screen_shadow_rt), 2 tree receivers (color_prop_tier1)
 
 #if defined(MC2_RT_RAY_CENSUS) && defined(MC2_RT_RAY_CENSUS_PASS)

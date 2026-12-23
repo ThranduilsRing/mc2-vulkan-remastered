@@ -33,6 +33,18 @@ uint terrainSunCellWord(bool lit, float heightMin, float heightMax) {
     return 1u | (lit ? 2u : 0u) | (uint(lo) << 2) | (uint(hi) << 17);
 }
 
+// The receiver's two pixel vectors on the ground (ddx and ddy of its world position), set beside rtSunPixelWorld; the cache switch keeps the
+// one number. Zero (water, a receiver that does not set them, the bake: rtSunVisibilityRing sits outside its guard) keeps the single-size cutout filter.
+static float3 rtSunPixelDx = float3(0.0);
+static float3 rtSunPixelDy = float3(0.0);
+// A sun ray of this pixel met a footprint-filtered cutout candidate (sunCutoutOcclusion).
+static bool rtSunMetCutout = false;
+// Fence-shadow arms (1119) until one wins: 1 the footprint ellipse projected onto the hit triangle with coverage past one texel (A+C with B),
+// 2 the ring's ray origins spread over the pixel's ground patch (D), 4 the sun term averaged in the 2x2 quad where a ray met a cutout (E).
+#ifndef MC2_RT_SUN_CUTOUT_ARMS
+#define MC2_RT_SUN_CUTOUT_ARMS 1
+#endif
+
 #ifndef MC2_RT_SUN_BAKE
 // Screen footprint switch (owner spec 12-04, relaxed to a tunable 12-09): the cache is read only where one 2.5 wu texel spans at most
 // terrainSun[6] screen pixels (the bake's header word, default and MC2_VK_SUN_CACHE_PX in vk_rt_scene.cpp) in the direction that magnifies
@@ -40,6 +52,15 @@ uint terrainSunCellWord(bool lit, float heightMin, float heightMax) {
 // World units per screen pixel in the receiver's most magnified direction (rtSunFinestPixelWorld), set by the receiver in uniform control
 // flow before it asks for the sun factor. 0 (a receiver that does not set it, or a degenerate footprint) traces per pixel.
 static float rtSunPixelWorld = 0.0;
+// Arm E: the lanes of the 2x2 quad whose rays met a cutout average their sun term; a lane without one keeps its own value and gives none.
+// Call in uniform flow, after the branch that asks for the sun factor.
+float rtSunCutoutQuadAverage(float v) {
+    if ((MC2_RT_SUN_CUTOUT_ARMS & 4) == 0) return v;
+    float m = rtSunMetCutout ? 1.0 : 0.0;
+    float mx = QuadReadAcrossX(m), my = QuadReadAcrossY(m), md = QuadReadAcrossDiagonal(m);
+    float vx = QuadReadAcrossX(v), vy = QuadReadAcrossY(v), vd = QuadReadAcrossDiagonal(v);
+    return m > 0.0 ? (v + mx * vx + my * vy + md * vd) / (1.0 + mx + my + md) : v;
+}
 
 // The smallest singular value of the 2x2 Jacobian [dx dy] of continuous world.xy per screen pixel: a texel spans 2.5 / sigma_min pixels
 // along its most magnified screen direction. Rotation-invariant over the 360 degree azimuth; at a 10 degree elevation the per-axis

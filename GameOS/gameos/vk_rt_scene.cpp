@@ -1311,6 +1311,11 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
         sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         // Prop-array views expose all resident mips; Potato rebases the image after dropping the top mip.
         sci.maxLod = VK_LOD_CLAMP_NONE;
+        // The far fence shadow reads alpha along the long side of the pixel's footprint (sunCutoutOcclusion, 1119). Without the feature: the plain sampler.
+        VkPhysicalDeviceProperties props{};
+        vkGetPhysicalDeviceProperties(ctx->physicalDevice(), &props);
+        sci.anisotropyEnable = ctx->featureEnabled("samplerAnisotropy") ? VK_TRUE : VK_FALSE;
+        sci.maxAnisotropy = sci.anisotropyEnable ? std::min(8.0f, props.limits.maxSamplerAnisotropy) : 1.0f;
         if (!mc2vk::create(s.sunSampler, dev, [&](VkSampler* h) { return vkCreateSampler(dev, &sci, nullptr, h); })) return false;
     }
     set.writeBuffer(dev, 1, s.materials.get());

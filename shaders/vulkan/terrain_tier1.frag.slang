@@ -759,6 +759,7 @@ void main([[vk::location(0)]] float3 worldPos,
         float2 cdWpDx = ddx(v_worldPos.xy), cdWpDy = ddy(v_worldPos.xy);   // uniform flow, late: nothing extra stays live through the detail-normal block
 #ifdef MC2_RT_SUN_SHADOWS
         rtSunPixelWorld = rtSunFinestPixelWorld(cdWpDx, cdWpDy);   // sun cache screen-footprint switch (rt_terrain_sun_cache.glsl)
+        rtSunPixelDx = ddx(v_worldPos); rtSunPixelDy = ddy(v_worldPos);   // the pixel's ground footprint for the cutout filter
 #endif
         if (!TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_concreteDetail != 0 && pureConcrete > 0.0) cdApply(cdRoad > 0.5 ? CD_LAYER_ROAD : CD_LAYER_PAD, v_worldPos.xy, cdWpDx, cdWpDy, lightDir, pureConcrete, baseColor, normalLight, cdSpec, N);
         if (roadCoverage > 0.0) {
@@ -780,8 +781,10 @@ void main([[vk::location(0)]] float3 worldPos,
         // The ray result only matters below min(staticS, dynS) (shadow = min(M(staticS), dynS), M(x) >= x): that is its ceiling.
         if (TS_enableShadows!=0)
             staticS=rtSunTerrainTreeShadow(v_worldPos,shadowN,staticS,1.0);   // sun weight is world-fixed (a29940ac6): no screen-footprint fade
+        float sunRay=1.0;   // arm E averages the ray term alone: the static mask and the tree shadow stay as they are
         if (TS_enableShadows!=0 && v_worldPos.z>=uT.shorelineWaterElev)
-            staticS=min(staticS,rtSunShadowFactorCeil(v_worldPos,shadowN,moverFrame.sun.xyz,false,min(staticS,dynS)));
+            sunRay=rtSunShadowFactorCeil(v_worldPos,shadowN,moverFrame.sun.xyz,false,min(staticS,dynS));
+        staticS=min(staticS,rtSunCutoutQuadAverage(sunRay));   // arm E: uniform flow, after the branch of the sun call
 #endif
         float shadow = min(lerp(staticS, lerp(1.0, staticS, cliffSun), cliffShare), dynS);
         gbufShadow = shadow;

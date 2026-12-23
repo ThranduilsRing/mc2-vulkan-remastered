@@ -52,6 +52,10 @@ float sunAlphaAt(int layer, vec2 st, bool alphaOn) {   // PROP-ARRAY-BUCKETS: a 
     if (alphaOn) return b == 1 ? textureLod(sunAlphaOn1, tc, 0.0).a : b == 2 ? textureLod(sunAlphaOn2, tc, 0.0).a : b == 3 ? textureLod(sunAlphaOn3, tc, 0.0).a : textureLod(sunAlphaOn0, tc, 0.0).a;
     return b == 1 ? textureLod(sunAlphaOff1, tc, 0.0).a : b == 2 ? textureLod(sunAlphaOff2, tc, 0.0).a : b == 3 ? textureLod(sunAlphaOff3, tc, 0.0).a : textureLod(sunAlphaOff0, tc, 0.0).a;
 }
+vec2 sunAlphaSize(int b, bool alphaOn) {   // base mip of bucket b in texels
+    if (alphaOn) return vec2(b == 1 ? textureSize(sunAlphaOn1, 0).xy : b == 2 ? textureSize(sunAlphaOn2, 0).xy : b == 3 ? textureSize(sunAlphaOn3, 0).xy : textureSize(sunAlphaOn0, 0).xy);
+    return vec2(b == 1 ? textureSize(sunAlphaOff1, 0).xy : b == 2 ? textureSize(sunAlphaOff2, 0).xy : b == 3 ? textureSize(sunAlphaOff3, 0).xy : textureSize(sunAlphaOff0, 0).xy);
+}
 bool sunCutoutKeeps(uint row, uint prim, vec2 bary) {
 #ifdef TERRAIN_OVERLAY_RECEIVER
     uint rowCount, stride;
@@ -68,7 +72,9 @@ bool sunCutoutKeeps(uint row, uint prim, vec2 bary) {
 }
 // Footprint-filtered cutout, matching rt_sun_shadow.slang. The receiver's world-space pixel size selects the mip on the hit triangle;
 // partial occlusion preserves sub-pixel wires while the bake and receivers without a footprint retain the binary mip-0 test.
-float sunCutoutOcclusion(uint row, uint prim, vec2 bary, mat4x3 o2w) {
+const float kSunCutoutGrazing = 0.125;         // a ray nearly in the hit plane stretches the pixel at most 1 / 0.125 = 8 times (the anisotropy limit)
+const float kSunCutoutCoverageScale = 1.0;     // mip alpha (an average of alpha) to the share of texels that pass the cut; 1.0 until measured offline on every cutout material
+float sunCutoutOcclusion(uint row, uint prim, vec2 bary, mat4x3 o2w, vec3 dir) {
 #ifdef TERRAIN_OVERLAY_RECEIVER
     uint rows, stride;
     sunRows.GetDimensions(rows, stride);
@@ -89,22 +95,43 @@ float sunCutoutOcclusion(uint row, uint prim, vec2 bary, mat4x3 o2w) {
 #else
     float footprint = rtSunPixelWorld;
     if (footprint <= 0.0) return sunAlphaAt(m.albedoLayer, st, alphaOn) >= m.alphaCut ? 1.0 : 0.0;   // receiver gave no footprint: the old test
+    rtSunMetCutout = true;
     uint a0 = v0 * sunVboStride / 4u, a1 = v1 * sunVboStride / 4u, a2 = v2 * sunVboStride / 4u;
     vec3 p0 = o2w * vec4(SUN_VBO_F(a0), SUN_VBO_F(a0 + 1u), SUN_VBO_F(a0 + 2u), 1.0);
     vec3 p1 = o2w * vec4(SUN_VBO_F(a1), SUN_VBO_F(a1 + 1u), SUN_VBO_F(a1 + 2u), 1.0);
     vec3 p2 = o2w * vec4(SUN_VBO_F(a2), SUN_VBO_F(a2 + 1u), SUN_VBO_F(a2 + 2u), 1.0);
     vec2 e1 = (uv1 - uv0) * vec2(m.uvScaleX, m.uvScaleY), e2 = (uv2 - uv0) * vec2(m.uvScaleX, m.uvScaleY);
     float uvArea = abs(e1.x * e2.y - e1.y * e2.x);
-    float worldArea = length(cross(p1 - p0, p2 - p0));
+    vec3 n = cross(p1 - p0, p2 - p0);
+    float worldArea = length(n);
     float g = footprint * sqrt(uvArea / max(worldArea, 1e-6));
-    float w = mix(0.02, 0.2, clamp(g * 64.0, 0.0, 1.0));
+    vec2 gx = vec2(g, 0.0), gy = vec2(0.0, g);
+    bool ellipse = (MC2_RT_SUN_CUTOUT_ARMS & 1) != 0 && worldArea > 1e-6 && dot(rtSunPixelDx, rtSunPixelDx) + dot(rtSunPixelDy, rtSunPixelDy) > 0.0;
+    if (ellipse) {
+        // Both pixel vectors slide along the ray onto the hit plane, then the triangle's dual edges turn them into texture gradients.
+        float dn = dot(dir, n);
+        dn = (dn < 0.0 ? -1.0 : 1.0) * max(abs(dn), kSunCutoutGrazing * worldArea);
+        vec3 qx = rtSunPixelDx - dir * (dot(rtSunPixelDx, n) / dn);
+        vec3 qy = rtSunPixelDy - dir * (dot(rtSunPixelDy, n) / dn);
+        vec3 b1 = cross(p2 - p0, n) / (worldArea * worldArea), b2 = cross(n, p1 - p0) / (worldArea * worldArea);
+        gx = dot(qx, b1) * e1 + dot(qx, b2) * e2;
+        gy = dot(qy, b1) * e1 + dot(qy, b2) * e2;
+        gx /= max(1.0, length(gx));
+        gy /= max(1.0, length(gy));
+    }
     float a;
     vec3 tc = vec3(st, float(m.albedoLayer & 0xFFFF));
     int b = m.albedoLayer >> 16;
-    vec2 gx = vec2(g, 0.0), gy = vec2(0.0, g);
     if (alphaOn) a = b == 1 ? textureGrad(sunAlphaOn1, tc, gx, gy).a : b == 2 ? textureGrad(sunAlphaOn2, tc, gx, gy).a : b == 3 ? textureGrad(sunAlphaOn3, tc, gx, gy).a : textureGrad(sunAlphaOn0, tc, gx, gy).a;
     else a = b == 1 ? textureGrad(sunAlphaOff1, tc, gx, gy).a : b == 2 ? textureGrad(sunAlphaOff2, tc, gx, gy).a : b == 3 ? textureGrad(sunAlphaOff3, tc, gx, gy).a : textureGrad(sunAlphaOff0, tc, gx, gy).a;
-    return smoothstep(m.alphaCut - w, m.alphaCut + w, a);
+    float w = mix(0.02, 0.2, clamp(g * 64.0, 0.0, 1.0));
+    float crisp = smoothstep(m.alphaCut - w, m.alphaCut + w, a);
+    if (!ellipse) return crisp;
+    // Under one texel the crisp cut of 992; from two texels on the plain coverage (the share of texels that pass the cut), no second threshold.
+    vec2 size = sunAlphaSize(b, alphaOn);
+    float texels = max(length(gx * size), length(gy * size));
+    float coverage = clamp(a * kSunCutoutCoverageScale, 0.0, 1.0);
+    return mix(crisp, coverage, clamp(texels - 1.0, 0.0, 1.0));
 #endif
 }
 // A ray query cannot be a function parameter: the cutout-aware proceed loop is a macro.
@@ -127,7 +154,7 @@ float rtSunRayOcclusion(vec3 origin, vec3 dir) {
     while (rayQueryProceedEXT(query)) {
         uint row = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, false) + uint(rayQueryGetIntersectionGeometryIndexEXT(query, false));
         transmittance *= 1.0 - sunCutoutOcclusion(row, uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false)),
-            rayQueryGetIntersectionBarycentricsEXT(query, false), rayQueryGetIntersectionObjectToWorldEXT(query, false));
+            rayQueryGetIntersectionBarycentricsEXT(query, false), rayQueryGetIntersectionObjectToWorldEXT(query, false), dir);
         if (transmittance < 0.02) rayQueryConfirmIntersectionEXT(query);
     }
     return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 1.0 - transmittance;
@@ -215,13 +242,27 @@ vec3 rtSunRayDir(SunRing g, int i) {
     float r = sqrt((float(i) + 0.5) / float(kSunRays));
     return normalize(g.L + g.tanT * r * (cos(a) * g.T + sin(a) * g.B));
 }
+// Arm D (MC2_RT_SUN_CUTOUT_ARMS bit 2): ray k leaves from a fixed point of the pixel's own ground patch (a 4x4 grid inside the ddx/ddy
+// parallelogram, bit-interleaved so the first four rays take one point per quarter); no noise, no history. Four equal rays near a cutout
+// do not decide the pixel: the ring goes on (RT_CENSUS_SUN_RING_CUTOUT_RAYS counts those extra rays).
 float rtSunVisibilityRing(SunRing g, float floorFactor, float ceiling) {
     float blocked = 0.0;
+    bool spread = (MC2_RT_SUN_CUTOUT_ARMS & 2) != 0 && dot(rtSunPixelDx, rtSunPixelDx) + dot(rtSunPixelDy, rtSunPixelDy) > 0.0;
+    bool extra = false;
     RT_CENSUS(RT_CENSUS_SUN_RING);
     for (int k = 0; k < kSunRays; ++k) {
         RT_CENSUS(RT_CENSUS_SUN_RING_RAYS);
-        blocked += rtSunRayOcclusion(g.origin, rtSunRayDir(g, kSunRayOrder[k]));
-        if (k == 3 && (blocked == 0.0 || blocked == 4.0)) return blocked == 0.0 ? 1.0 : 0.0;
+        RT_CENSUS_IF(extra, RT_CENSUS_SUN_RING_CUTOUT_RAYS);
+        vec3 origin = g.origin;
+        if (spread) {
+            int px = ((k & 1) << 1) | ((k >> 2) & 1), py = (k & 2) | ((k >> 3) & 1);
+            origin += (float(px) * 0.25 - 0.375) * rtSunPixelDx + (float(py) * 0.25 - 0.375) * rtSunPixelDy;
+        }
+        blocked += rtSunRayOcclusion(origin, rtSunRayDir(g, kSunRayOrder[k]));
+        if (k == 3 && (blocked == 0.0 || blocked == 4.0)) {
+            extra = spread && rtSunMetCutout;
+            if (!extra) return blocked == 0.0 ? 1.0 : 0.0;
+        }
         // From the fourth ray on, after every ray: even if every remaining ray hits, the result cannot beat the ceiling.
         // k + 1 - blocked rays are unblocked so far and stay so; at k == 3 this is the old (4 - blocked) test.
         RT_CENSUS_IF(k >= 3 && mix(floorFactor, 1.0, (float(k + 1) - blocked) / float(kSunRays)) >= ceiling, RT_CENSUS_SUN_RING_CEIL_OUT);
