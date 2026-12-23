@@ -137,6 +137,25 @@
   "shader": "shaders/vulkan/terrain_tier1_baked.frag",
   "ssbos": [
     {
+      "binding": 1,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "float"
+        }
+      ],
+      "name": "uH_heights",
+      "set": 0
+    },
+    {
       "binding": 4,
       "block_size": 0,
       "members": [
@@ -187,7 +206,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_14860"
+          "type": "_15072"
         }
       ],
       "name": "poolLights",
