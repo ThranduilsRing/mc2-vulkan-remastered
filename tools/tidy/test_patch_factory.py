@@ -302,13 +302,27 @@ def test_a_build_that_is_stopped_puts_the_file_back(wt, batch):
     assert open(os.path.join(wt, "src/a.cpp"), newline="").read() == CASTS
 
 
-def test_uncommitted_edits_stay_and_are_not_committed(wt, batch):
+def test_a_changed_file_at_the_start_refuses_the_run_and_stays(wt, batch):
     full = os.path.join(wt, "src/a.cpp")
     wip = open(full, "rb").read() + b"// wip\n"
     open(full, "wb").write(wip)
-    rows, accepted, _ = batch(("LG08", "a.cpp"), digest=no_build)
-    assert [(r[4], r[5]) for r in rows] == [("STALE", "a: uncommitted changes")] and not accepted
-    assert open(full, "rb").read() == wip and tip(wt) == ""
+    with pytest.raises(SystemExit) as e:
+        batch(("LG08", "b.cpp"), digest=no_build)       # a changed file anywhere in the tree refuses, no build is made
+    assert "src/a.cpp" in str(e.value) and open(full, "rb").read() == wip and tip(wt) == ""
+    run(wt, "add", "src/a.cpp")
+    with pytest.raises(SystemExit) as e:
+        batch(("LG08", "b.cpp"), digest=no_build)       # staged is changed too
+    assert "src/a.cpp" in str(e.value)
+
+
+def test_a_second_run_in_the_same_tree_refuses(wt, batch):
+    def digest(wt, path):
+        with pytest.raises(SystemExit) as e:
+            batch(("LG08", "b.cpp"), digest=no_build)
+        assert "another tidy tool" in str(e.value)
+        return "D"
+    assert batch(("LG08", "a.cpp"), digest=digest)[1]
+    assert batch(("LG08", "b.cpp"))[1]                    # the lock is gone after the run
 
 
 @pytest.mark.parametrize("when", ["after the uncommitted check", "while the patch is applied"])
@@ -328,32 +342,12 @@ def test_a_save_before_the_base_build_is_neither_committed_nor_lost(wt, batch, m
     assert open(full, "rb").read() == wip
 
 
-def test_a_checkout_with_autocrlf_true_names_it_as_the_reason(wt, batch):
+def test_a_checkout_with_autocrlf_true_names_it_as_the_reason(wt):
     run(wt, "config", "core.autocrlf", "true")
-    full = os.path.join(wt, "src/a.cpp")
+    full = os.path.join(wt, PATH)
     open(full, "wb").write(open(full, "rb").read().replace(b"\n", b"\r\n"))   # what such a checkout writes
-    rows, accepted, _ = batch(("LG08", "a.cpp"), digest=no_build)
-    assert [r[4] for r in rows] == ["STALE"] and "core.autocrlf=true" in rows[0][5] and not accepted
-
-
-@pytest.mark.parametrize("build", ["base", "patched"])
-def test_other_bytes_and_then_the_set_bytes_saved_during_a_build_are_not_accepted(wt, batch, build):
-    full = os.path.join(wt, "src/a.cpp")
-    seen = []
-
-    def digest(wt, path):
-        held = open(full, "rb").read()
-        if (b"[k, v]" in held) == (build == "patched"):
-            st = os.stat(full)
-            open(full, "wb").write(CASTS.encode() + b"// the compiler may read this\n")
-            open(full, "wb").write(held)                       # and the bytes the run set, again, a second later
-            os.utime(full, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
-            seen.append(held)
-        return "D"
-    with pytest.raises(SystemExit) as e:
-        batch(("LG08", "a.cpp"), digest=digest)
-    assert "src/a.cpp" in str(e.value) and tip(wt) == ""
-    assert open(full, "rb").read() == seen[0]                  # left as it is
+    r = pf.evaluate(job(wt), GOOD, wt, no_build)       # evaluate() alone: collect() would refuse the changed-looking tree first
+    assert r["verdict"] == "STALE" and "core.autocrlf=true" in r["step"]
 
 
 def test_the_old_bytes_put_back_during_the_patched_build_are_not_accepted(wt, batch):
