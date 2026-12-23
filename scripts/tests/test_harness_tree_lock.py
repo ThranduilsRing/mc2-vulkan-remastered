@@ -84,7 +84,7 @@ def test_contracts_audio_row_uses_the_warm_compile_cache_tree_and_names_rows_in_
     row as it starts and ends, so a slow row is visible in the merge log."""
     board = (ROOT / "scripts" / "check-contracts.sh").read_text(encoding="utf-8")
     row = next(ln for ln in board.splitlines() if ln.startswith('run_check "audio_music_stream"'))
-    assert "--compile-cache" in row
+    assert "--compile-cache" in row and "--full-program" in row
     worker = board[board.index("_par_worker() {"):board.index("\n}\n", board.index("_par_worker() {"))]
     assert 'echo "[contracts] row start: ${Q_LABEL[$i]}"' in worker
     assert "[contracts] row done: ${Q_LABEL[$i]} rc=$rc" in worker
