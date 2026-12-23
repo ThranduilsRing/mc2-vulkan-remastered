@@ -235,6 +235,50 @@ def test_warm_owner_and_merge_builds_never_borrow(pool, monkeypatch):
     own.close()
 
 
+def test_a_queued_second_merge_build_gets_the_freed_lane_places_before_a_borrower(pool, monkeypatch):
+    """Self-review of 4b0e80b271: a merge runs builds side by side; the second needs 8 places, and a borrower that takes the first 6 keeps it out."""
+    lanes, lent = [lane(pool), lane(pool)], lane(pool)
+    first = merge(pool, monkeypatch, 24)
+    assert (lent.borrowed, len(first)) == (6, 12)
+    got, looks, go_on = [], threading.Event(), threading.Event()
+
+    def nap(_):
+        looks.set()
+        go_on.wait(20)
+    with monkeypatch.context() as m:
+        m.setenv("MC2_BOX_MERGE", "1")
+        second = threading.Thread(target=lambda: got.append(build_tokens.acquire(24, total=24, directory=pool, timeout_s=20, sleep=nap)))
+        second.start()
+        assert looks.wait(20)   # it is in the queue and has read its environment
+    for t in lanes:
+        t.close()
+        assert lent.settle() == "merge" and lent.borrowed == 6
+    go_on.set()
+    second.join(30)
+    assert len(got[0].handles) == 12
+    first.close()
+    got[0].close()
+    assert lent.settle() == "own"
+    lent.close()
+
+
+def test_a_waiting_lane_or_warm_build_does_not_keep_a_borrower_out(pool):
+    """They stand behind it: only the head of the queue borrows."""
+    own, lent = lane(pool, 12), lane(pool)
+    tickets = [build_tokens._new_ticket(pool, build_tokens._base_record(state="waiter", requested=6, owner=False, warm=w))[1] for w in (False, True)]
+    own.close()
+    assert lent.settle() == "own"
+    for t in (lent, *tickets):
+        t.close()
+
+
+def test_a_build_without_places_ends_orphans_too(pool, monkeypatch):
+    seen = []
+    monkeypatch.setattr(build_tokens, "token_dir", lambda: pool)
+    monkeypatch.setattr(build_borrow, "end_orphans", seen.append)
+    assert build_borrow.start(None) is None and seen == [pool]
+
+
 def test_a_queued_owner_build_gets_a_freed_lane_place_before_a_borrower(pool):
     """Self-review of 28369b110a: the Keeper looks every second, the queue every two, so the borrower took the places the owner stood in line for."""
     a, b, lent = lane(pool), lane(pool), lane(pool)

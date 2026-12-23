@@ -125,9 +125,10 @@ class Keeper:
                     if now - said >= SAY_EVERY_S:
                         self.say(f"paused {now - since:.0f}s for {'a merge build' if state == 'merge' else 'a game or a GPU timing run'}")
                         said = now
-                elif self.stopped:
-                    self._resume()
-                    self.say(f"goes on after {now - since:.0f}s")
+                elif since is not None:   # also when no ninja had started yet: the next wait counts from its own start
+                    if self.stopped:
+                        self._resume()
+                        self.say(f"goes on after {now - since:.0f}s")
                     since, said = None, 0.0
             except Exception as exc:   # noqa: BLE001 -- the build goes on; the next look tries again
                 self.say(f"{type(exc).__name__}: {exc}")
@@ -165,10 +166,8 @@ class Keeper:
 
 def start(tokens):
     """The Keeper of a build that got `tokens` (None: a build without places)."""
-    if tokens is None:
-        return None
     try:
         end_orphans(build_tokens.token_dir())
     except Exception as exc:   # noqa: BLE001
         print(f"[build-borrow] orphan check skipped: {exc}", flush=True)
-    return Keeper(tokens)
+    return None if tokens is None else Keeper(tokens)
