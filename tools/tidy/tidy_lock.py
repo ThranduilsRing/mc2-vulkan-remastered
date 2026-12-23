@@ -128,17 +128,26 @@ def tree_lock(wt: str):
 
 
 def write_whole(full: str, data: bytes, expect: bytes) -> None:
-    """Replace `full` by `data` through a sibling temp file, only while it still holds `expect` (checked just before the atomic os.replace): a
-    stop leaves the old bytes or the new ones. A save in the instants between that check and the replace is not noticed, nor promised."""
+    """Replace `full` by `data` through a temp file, keeping what it displaces in `<full>.tidy-displaced`: a version other than `expect` (a save
+    since the tool read it) is put back and the run stops; the path is never empty. Windows swaps in one call (ReplaceFileW); elsewhere the
+    file is hard-linked first, which misses a save by rename in the last instant."""
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(full), prefix=".tidy-")
+    bak = full + ".tidy-displaced"
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
         os.chmod(tmp, os.stat(full).st_mode & 0o7777)       # mkstemp makes it 0600
-        with open(full, "rb") as fh:
-            if fh.read() != expect:
-                raise SystemExit(f"{full} was edited by somebody during the run, left as it is")
-        os.replace(tmp, full)
+        if os.name == "nt":
+            import ctypes
+            if not ctypes.windll.kernel32.ReplaceFileW(full, tmp, bak, 0, None, None):
+                raise ctypes.WinError()
+        else:
+            os.link(full, bak)
+            os.replace(tmp, full)
+        if open(bak, "rb").read() != expect:                # closed again at once
+            os.replace(bak, full)
+            raise SystemExit(f"{full} was edited by somebody during the run, left as it is")
+        os.unlink(bak)
     except BaseException:
         if os.path.exists(tmp):
             os.unlink(tmp)

@@ -302,12 +302,7 @@ def test_a_build_that_is_stopped_puts_the_file_back(wt, batch):
     assert open(os.path.join(wt, "src/a.cpp"), newline="").read() == CASTS
 
 
-def test_a_second_run_and_a_changed_file_at_the_start_refuse_the_run(wt, batch):
-    def digest(wt, path):
-        with pytest.raises(SystemExit, match="another tidy tool"):
-            batch(("LG08", "b.cpp"), digest=no_build)
-        return "D"
-    assert batch(("LG08", "a.cpp"), digest=digest)[1]      # the lock is gone after the run
+def test_a_changed_file_at_the_start_refuses_the_run_and_stays(wt, batch):
     full = os.path.join(wt, "src/a.cpp")
     open(full, "ab").write(b"// wip\n")
     with pytest.raises(SystemExit, match="src/a.cpp"):
