@@ -9,7 +9,7 @@ When another lane gets the place, `refresh` puts the install back to the lean se
   * a file shared with the seed is right when it IS the seed's file (same file number); if a deploy put another file there, it is linked again
   * a private copy is right when its stamp (file number, size, time, NTFS change time) is the one the last refresh wrote down; else it is copied again
   * every other file goes. What a lane made or changed itself (saves, options, logs, kept exes) is moved to <lane root>/_left/<place>/<time>; that goes
-    when it is a day old and nobody has the place. Only what a deploy wrote and nobody changed since, bakes, mods, pdbs and dlls are deleted;
+    when it is a day old and nobody has the place. Only what a deploy wrote and nobody changed since, bakes, files in the shared mod packs, pdbs and dlls are deleted;
     crash dumps go to the crash archive. The three shared mod packs stay while each file is the one their store lists.
 Nothing is written in place: a changed file is a new file with the old name, so the seed and other installs never see a write.
 `cache/` is emptied at each change of lane, so no bake of another lane's build is ever read from an install. (The big terrain and shadow bakes are in the
@@ -196,7 +196,7 @@ def refresh(src, dst, to_link, to_copy, stamp, sha, lane='', left_root=None, cra
         low, row = rel.casefold(), deployed.get(rel, {})
         if (row.get('bytes'), row.get('dest_mtime_ns')) == (str(st.st_size), str(st.st_mtime_ns)):
             return False
-        return low.endswith(LANES_OWN) or not (low.startswith(('cache/', 'mods/', 'shaders')) or low.endswith((*DUMPS, '.pdb', '.dll')))
+        return low.endswith(LANES_OWN) or not (low.startswith(('cache/', *(f'mods/{p}/' for p in PACKS))) or low.endswith((*DUMPS, '.pdb', '.dll')))
 
     def put_aside(rel) -> None:   # a rename: it writes no data
         (left / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -268,6 +268,17 @@ def refresh(src, dst, to_link, to_copy, stamp, sha, lane='', left_root=None, cra
     done['repaired'] = set(repair)
     purge_left(left_root)
     return done
+
+
+def drop_packs(install) -> None:
+    """Take the shared mod packs away. A deploy from before 12-23 keeps any it finds, whatever build they are of; without them it links its own."""
+    root = Path(install)
+    if root.name.lower().endswith('-b') and is_place_install(root.name):
+        for pack in PACKS:
+            shutil.rmtree(root / 'mods' / pack, ignore_errors=True)
+            if (root / 'mods' / pack).exists():
+                raise SystemExit(f'{root}: mods/{pack} of another build cannot be removed; a file in it is in use')
+        (root / COMPAT_KEY).unlink(missing_ok=True)
 
 
 def purge_left(left_root) -> None:
@@ -374,13 +385,13 @@ def claim(install, branch: str) -> None:
 
 def another_lane_had_it(install, state: dict, branch: str) -> bool:
     """Only when it is certain: the install was made ready, and the tree was handed out to somebody after that. No state (an install from before 12-23),
-    no claim, the same claim, the same branch or a registry that cannot be read: no."""
+    no claim, the same name, the same branch or a registry that cannot be read: no."""
     try:
         name, since = holder(install)
     except RuntimeError as ex:
         print(f'standing install {install}: {ex}; kept as it is', file=sys.stderr)
         return False
-    if not name or not state.get('at') or since <= state['at'] or (name, since) == (state.get('for'), state.get('since')):
+    if not name or not state.get('at') or since <= state['at'] or name == state.get('for'):   # the same name again: its claim ran out and it renewed it
         return False
     return not branch or branch != state.get('branch')
 

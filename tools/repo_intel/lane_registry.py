@@ -221,8 +221,8 @@ def register_lane(repo_root: Path, name: str, worktree: str = "",
             "files_claimed": claims or existing.get("files_claimed", []),
             "note": note or existing.get("note", ""),
             "pid": os.getpid(),
-            # since when it has THIS tree (standing_install.holder): a name that gets another tree starts anew there
-            "registered_utc": (existing.get("registered_utc") if _norm(existing.get("worktree", "")).rstrip("/")
+            # since when it has THIS tree (standing_install.holder): a name that gets another tree, or comes back after its claim ran out, starts anew
+            "registered_utc": (existing.get("registered_utc") if existing and not _is_stale(existing) and _norm(existing.get("worktree", "")).rstrip("/")
                                == _norm(str(worktree or existing.get("worktree") or repo_root)).rstrip("/") else "") or _now_utc(),
             "last_touch_utc": _now_utc(),
         }
