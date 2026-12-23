@@ -98,7 +98,8 @@ def known_scene(name):
     """A scene of ALL_SCENES, or a stock mission, plain, as "<mission>-sweep" or at a pose (elevation_scene)."""
     mission, at, rest = name.partition("@")
     if at:
-        return mission in STOCK_MISSIONS and all(k in ELEVATION_POSES for k in rest.partition("+")[0].split("_"))
+        poses, _, phase = rest.partition("+")
+        return mission in STOCK_MISSIONS and phase in ("", "night") and all(k in ELEVATION_POSES for k in poses.split("_"))
     return name in ALL_SCENES or name.removesuffix("-soak") in ("battle-day", "battle-night") or name.removesuffix("-sweep") in STOCK_MISSIONS
 
 

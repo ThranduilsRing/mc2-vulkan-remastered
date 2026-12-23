@@ -207,20 +207,16 @@ def test_detached_worktree_names_its_install_after_the_worktree_not_the_sha(tmp_
     assert f"install={tmp_path / 'installs' / 'wt-pool-03'}" in out and "detached-" not in out
 
 
-def test_ab_cleanup_removes_the_before_install_and_only_a_worktree_it_made(tmp_path, monkeypatch):
+def test_ab_cleanup_removes_the_before_install_and_nothing_else(tmp_path, monkeypatch):
     monkeypatch.setattr(pc_run, "INSTALL_ROOT", tmp_path / "installs")
     ainst = tmp_path / "installs" / "x-abbefore"
     ainst.mkdir(parents=True)
     (ainst / "mc2.exe").write_text("x")
     other = tmp_path / "installs" / "keep"
     other.mkdir()
-    calls = []
-    monkeypatch.setattr(pc_run, "run_cmd", lambda cmd, *a: calls.append(cmd) or 0)
-    import io
-    wt = tmp_path / "pc-ab-1"
-    pc_run._ab_cleanup(ctx(tmp_path), io.BytesIO(), wt, ainst, made_wt=False)
-    assert not ainst.exists() and other.exists() and calls == []
-    pc_run._ab_cleanup(ctx(tmp_path), io.BytesIO(), other, other, made_wt=True)             # not an -abbefore install: kept
+    pc_run._ab_cleanup(io.BytesIO(), ainst)
+    assert not ainst.exists() and other.exists()
+    pc_run._ab_cleanup(io.BytesIO(), other)             # not an -abbefore install: kept
     assert other.exists()
 
 
@@ -926,7 +922,7 @@ def test_every_command_of_every_game_row_waits_as_long_as_the_run(tmp_path, monk
     for eq, starts in re.findall(r"""\br == ("[^"]+")|\br\.startswith\((\([^)]*\)|"[^"]+")\)""", inspect.getsource(pc_run.plan)):
         known |= set(re.findall(r'"([^"]+)"', eq or starts))
     assert known == set(ROW_OF_EACH_KIND)
-    for name in ("MC2_IN_GATE", "MC2_BOX_MERGE", "MC2_PC_AB_TREE"):
+    for name in ("MC2_IN_GATE", "MC2_BOX_MERGE"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("MC2_HOST_LEASE_TIMEOUT", "1")   # what the shell says is not what the run says
     started, now = {}, []
@@ -1027,7 +1023,7 @@ def two_commits(tmp_path, monkeypatch):
 
 
 def _ab(monkeypatch, tmp_path, run_cmd, wait=0, ref="HEAD~1"):
-    monkeypatch.delenv("MC2_PC_AB_TREE", raising=False)
+    monkeypatch.setenv("MC2_PC_AB_TREE", str(tmp_path / "at-another-commit"))   # older orders set it: such a tree was built at whatever commit it had
     monkeypatch.setattr(pc_run, "bootstrap_cmds", lambda inst: ([], []))
     monkeypatch.setattr(pc_run, "run_cmd", run_cmd)
     monkeypatch.setattr(pc_run, "INSTALL_ROOT", tmp_path / "i")
@@ -1052,15 +1048,6 @@ def test_the_before_side_is_the_before_commit_and_nothing_of_another(tmp_path, m
     assert (tmp_path / "shared" / "pak").read_text() == "of the newer commit"
     (two_commits / "a.txt").write_text("somebody's work")
     assert _ab(monkeypatch, tmp_path, run_cmd)[0] == pc_run.RC_INFRA and (two_commits / "a.txt").read_text() == "somebody's work" and len(seen) == 1
-
-
-def test_a_tree_of_the_callers_is_used_as_it_is(tmp_path, monkeypatch, two_commits):
-    monkeypatch.setattr(pc_run, "bootstrap_cmds", lambda inst: ([], []))
-    ran = []
-    monkeypatch.setattr(pc_run, "run_cmd", lambda cmd, *a: ran.append(cmd) or 0)
-    c = pc_run.Ctx(tmp_path, tmp_path / "i", tmp_path / "o", 4)
-    assert pc_run._ab_before(c, io.BytesIO(), two_commits, tmp_path / "x-abbefore", "HEAD~1", standing=False) == 0
-    assert all(isinstance(x, dict) for x in ran) and (two_commits / "data" / "cooked.ktx2").exists()
 
 
 def test_the_before_side_of_an_ab_row_builds_where_the_compile_cache_reaches(monkeypatch):
@@ -1127,5 +1114,6 @@ def test_a_perf_row_takes_a_night_pose_and_arms(tmp_path):
 
 def test_every_stock_mission_can_be_timed_and_no_other(tmp_path):
     ctx = pc_run.Ctx(pc_run.ROOT, tmp_path, tmp_path / "o", 4)
+    assert "+nite" in pc_run.unknown_name("perf:mc2_22@p12+nite", ctx)
     assert pc_run.unknown_name("perf:mc2_18,mc2_05-sweep,mc2_22@p12+night", ctx) == "" and pc_run.unknown_name("perf:battle-day", ctx) == ""
     assert "no timing scene mc2_25" in pc_run.unknown_name("perf:mc2_25", ctx) and "mc2_18@p99" in pc_run.unknown_name("perf:mc2_18@p99", ctx)

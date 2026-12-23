@@ -1057,43 +1057,36 @@ def _prep_ab(step: Step, ctx: Ctx, log) -> int:
     ref, _, marks = body.partition("=")
     marks = marks or AB_MARKS
     before_sha = git(ctx.repo, "rev-parse", "--verify", ref + "^{commit}")
-    own = os.environ.get("MC2_PC_AB_TREE")   # a tree of the caller's: removed afterwards when the row made it
-    wt = Path(own or AB_TREE)
+    wt = Path(AB_TREE)
     ainst = ctx.install.parent / f"{ctx.install.name}-abbefore"
     log.write(f"[pc_run] ab before={before_sha[:8]} tree={wt} install={ainst}\n".encode())
     wait_s = 600 if ctx.lock_wait is None else ctx.lock_wait
     with ab_turn(ainst, wait_s):   # from the deploy to the cleanup: two runs of one lane have the same before install
-        made_wt = bool(own) and not (wt / ".git").exists()
         try:
-            with contextlib.nullcontext() if own else ab_turn(AB_TREE, wait_s):
-                rc = _ab_before(ctx, log, wt, ainst, before_sha, standing=not own)
+            with ab_turn(wt, wait_s):
+                rc = _ab_before(ctx, log, wt, ainst, before_sha)
             return rc or _ab_compare(ctx, log, ainst, marks, res)
         finally:
-            _ab_cleanup(ctx, log, wt, ainst, made_wt)
+            _ab_cleanup(log, ainst)
 
 
-def _ab_cleanup(ctx: Ctx, log, wt: Path, ainst: Path, made_wt: bool) -> None:
-    """DISK-G-RCA-1211: the before install (~8-12 GB) and the pc-ab worktree (a scratch tree we made) are deleted when the row ends."""
+def _ab_cleanup(log, ainst: Path) -> None:
+    """DISK-G-RCA-1211: the before install (~8-12 GB) is deleted when the row ends."""
     if ainst.name.endswith("-abbefore") and ainst.parent in (INSTALL_ROOT, lane_install_root(), *map(Path, LANE_INSTALL_ROOTS)) and ainst.is_dir():
         shutil.rmtree(ainst, ignore_errors=True)
         log.write(f"[pc_run] ab cleanup: removed {ainst}\n".encode())
-    if made_wt and (wt / ".git").exists():
-        console_child.drop_links(wt)   # git and rmtree must never empty a folder a link in the tree points at
-        run_cmd(["git", "-C", str(ctx.repo), "worktree", "remove", "--force", str(wt)], ctx, log, 600)
-        shutil.rmtree(wt, ignore_errors=True)
-        log.write(f"[pc_run] ab cleanup: removed worktree {wt}\n".encode())
 
 
-def _ab_before(ctx: Ctx, log, wt: Path, ainst: Path, before_sha: str, standing: bool = True) -> int:
-    """The before commit, built and deployed. In the standing tree everything but its build folder is made equal to the commit first: a deploy also ships
+def _ab_before(ctx: Ctx, log, wt: Path, ainst: Path, before_sha: str) -> int:
+    """The before commit, built and deployed. Everything in the tree but its build folder is made equal to the commit first: a deploy also ships
     cooked files that git ignores (data/textures/vehicle_pbr/*.ktx2), and those of another commit would be compared as if they were this one's."""
     rc = 0
     if not (wt / ".git").exists():
         rc = run_cmd(["git", "-C", str(ctx.repo), "worktree", "add", "--detach", str(wt), before_sha], ctx, log, 600)
-    elif standing and (changed := git(wt, "status", "--porcelain", "--untracked-files=no")):
+    elif changed := git(wt, "status", "--porcelain", "--untracked-files=no"):
         log.write(f"[pc_run] ab: {wt} has uncommitted changes, nothing touched:\n{changed[:600]}\n".encode())
         return RC_INFRA
-    elif standing:
+    else:
         console_child.drop_links(wt)   # git clean would empty the folder a junction points at
         rc = (run_cmd(["git", "-C", str(wt), "clean", "-ffdx", "-e", "/build64-ninja/"], ctx, log, 600)   # first: a file it removes could be in the checkout's way
               or run_cmd(["git", "-C", str(wt), "checkout", "-q", "--detach", before_sha], ctx, log, 600))

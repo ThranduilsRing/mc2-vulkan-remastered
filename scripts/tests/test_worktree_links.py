@@ -1,6 +1,5 @@
 """`git worktree remove --force` empties the folder a junction in the tree points at (12-21). console_child.run_console takes the links out first.
 Every link here points at a folder this test made in its own tmp_path."""
-import io
 import os
 import subprocess
 import sys
@@ -64,20 +63,6 @@ def test_a_link_that_cannot_be_removed_stops_git(linked, monkeypatch):
     with pytest.raises(PermissionError):
         console_child.run_console(subprocess.run, ["git", "-C", str(repo), "worktree", "remove", "--force", str(wt)], capture_output=True)
     assert wt.exists() and intact(data)
-
-
-def test_pc_run_ab_cleanup(linked, monkeypatch, tmp_path):
-    import pc_run
-    repo, wt, data = linked
-    ran = []
-
-    def run_cmd(argv, ctx, log, timeout):
-        ran.append(argv)
-        assert argv[:3] == ["git", "-C", str(repo)] and not os.path.lexists(wt / "data"), "git runs (without run_console's guard) on a tree with a link"
-        return git(repo, *argv[3:]).returncode
-    monkeypatch.setattr(pc_run, "run_cmd", run_cmd)
-    pc_run._ab_cleanup(type("Ctx", (), {"repo": repo})(), io.BytesIO(), wt, tmp_path / "none", True)
-    assert ran and not wt.exists() and intact(data)
 
 
 def test_test_repos_start_no_maintenance_process(tmp_path):
