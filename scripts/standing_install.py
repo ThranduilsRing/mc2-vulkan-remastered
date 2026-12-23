@@ -313,8 +313,12 @@ def purge_left(left_root) -> None:
                 continue
         except RuntimeError:
             return
-        for stamp in place.glob('20*'):
-            if time.time() - time.mktime(time.strptime(stamp.name[:15], '%Y%m%d-%H%M%S')) > LEFT_KEEP_S:
+        for stamp in place.glob('*'):
+            try:
+                made = time.mktime(time.strptime(stamp.name[:15], '%Y%m%d-%H%M%S'))
+            except ValueError:   # not a folder of ours
+                continue
+            if time.time() - made > LEFT_KEEP_S:
                 shutil.rmtree(stamp, ignore_errors=True)
 
 
@@ -390,24 +394,22 @@ def claims_of(install) -> tuple:
 
 
 def holder(install) -> tuple:
-    """-> (name, since) of the lane that has the tree of this install, or ('', 0).
-    A tree is handed out again only after its claim was released or got stale. So a claim that was added while an earlier one was fresh is the same lane's
-    (repo.register_lane at a session start), and one that make_wt or lane_slot added later than that is the next lane's. Whether a
-    claim is stale NOW says nothing: a lane may work for longer than a claim lives."""
+    """-> (name, since) of the lane that has the tree of this install, or ('', 0). Only a hand-out (make_wt, lane_slot) says it: what a session registers
+    for the tree it stands in never does. A tree is handed out again only after its claim was released or got stale, so a hand-out later than that is
+    the next lane's. Whether a claim is stale NOW says nothing: a lane may work for longer than a claim lives."""
     claims, lives = claims_of(install)
     name, since, fresh_until = '', 0, None
     for registered, touched, who, handed_out in claims:
-        if fresh_until is None or (handed_out and registered > fresh_until):
+        if not handed_out:
+            continue
+        if fresh_until is None or registered > fresh_until:
             name, since, fresh_until = who, registered, 0
         fresh_until = max(fresh_until, touched + lives)
     return name, since
 
 
 def _record(install, branch: str, copies: dict) -> None:
-    try:
-        name, since = holder(install)
-    except RuntimeError:
-        name, since = '', 0
+    name, since = sure_holder(install)   # a state without its owner would make the next lane, or this one, somebody else
     branch = branch or 'detached'
     _write_json(Path(install) / STATE, {'for': name or branch, 'since': since, 'tree': tree_of_place(install), 'branch': branch, 'at': time.time(), 'copies': copies})
 
@@ -417,7 +419,7 @@ def claim(install, branch: str) -> None:
     _record(install, branch, read_state(install).get('copies', {}))
 
 
-def sure_holder(install, say, pause) -> tuple:
+def sure_holder(install, say=print, pause=lambda s: threading.Event().wait(s)) -> tuple:
     """holder(), asked again while the registry is out of reach. Then no deploy: into the last lane's leftovers it would be wrong, and so would a refresh."""
     for left in reversed(range(REGISTRY_TRIES)):
         try:
@@ -427,14 +429,14 @@ def sure_holder(install, say, pause) -> tuple:
         if left:
             say(f'standing install {install}: {why}; again in {REGISTRY_WAIT_S} s')
             pause(REGISTRY_WAIT_S)
-    raise SystemExit(f'standing install {install}: nobody can say whose it is ({why}); nothing was written, deploy again')
+    raise SystemExit(f'standing install {install}: nobody can say whose it is ({why}); deploy again')
 
 
 def another_lane_had_it(install, state: dict, branch: str, who: tuple) -> bool:
-    """Only when it is certain: the install was made ready for a claim (`since`), and the tree was handed out to somebody else after that. No state (an install
-    from before 12-23), a state from when no claim was known, no claim now, the same name or the same branch: no. `who`: holder()."""
+    """Only when it is certain: the install was made ready, and the tree was handed out to somebody else after that. No state (an install from before 12-23),
+    no hand-out, the same name (it renewed its claim) or the same branch: no. `who`: holder()."""
     name, since = who
-    if not name or not state.get('since') or not state.get('at') or since <= state['at'] or name == state.get('for'):   # the same name again: its claim ran out and it renewed it
+    if not name or not state.get('at') or since <= state['at'] or name == state.get('for'):   # the same name again: its claim ran out and it renewed it
         return False
     return not branch or branch != state.get('branch')
 
@@ -447,7 +449,7 @@ def hand_over(install, lane: str, say=print, run=subprocess.run, pause=lambda s:
         return False
     state = read_state(install)
     if not force and not (install / MARKER).exists() and not another_lane_had_it(install, state, lane, sure_holder(install, say, pause)):
-        if not state.get('since'):   # whose it is was not known: now it is, if anybody has a claim
+        if not state:
             claim(install, lane)
         return False
     say(f'standing install {install}: last used by {state.get("for") or "an unknown lane"}; back to the seed for {lane or "a detached tree"}')
