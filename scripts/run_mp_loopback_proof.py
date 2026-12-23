@@ -105,14 +105,37 @@ def hook_tags(env: dict, root: Path) -> None:
         (root / "watch_hook.spec").write_text(env[HOOK_GATE], encoding="utf-8")
 
 
-def hook_spec(peers) -> str | None:
-    """The hook spec a run was made with: the one a peer folder recorded (watch_hook.spec, or the game's own [CONFIG v1] line for the
-    gate), else the current environment's."""
-    recorded = [(peer / "watch_hook.spec").read_text(encoding="utf-8").strip() for peer in peers if (peer / "watch_hook.spec").exists()]
+def _recorded_specs(peers) -> list[tuple[str, str, str]]:
+    """(peer, source, spec) for every hook spec a peer folder recorded: watch_hook.spec and the game's own [CONFIG v1] line."""
     marker = f"[CONFIG v1] name={HOOK_GATE} kind=string value=\""
+    recorded = []
     for peer in peers:
-        recorded += [line.split(marker, 1)[1].split('"', 1)[0] for line in _peer_logs(peer).splitlines() if marker in line]
-    return next((spec for spec in recorded if spec), None) or os.environ.get(HOOK_GATE) or None
+        if (peer / "watch_hook.spec").exists():
+            recorded.append((peer.name, "watch_hook.spec", (peer / "watch_hook.spec").read_text(encoding="utf-8").strip()))
+        recorded += [(peer.name, "CONFIG line", line.split(marker, 1)[1].split('"', 1)[0])
+                     for line in _peer_logs(peer).splitlines() if marker in line]
+    return [row for row in recorded if row[2]]
+
+
+def hook_spec(peers) -> str | None:
+    """The hook spec a run was made with: the first one a peer folder recorded, else the current environment's. hook_receipt_errors
+    fails a run whose recorded specs disagree."""
+    return next((spec for _, _, spec in _recorded_specs(peers)), None) or os.environ.get(HOOK_GATE) or None
+
+
+def _hook_fields(spec: str):
+    """"<slot>:<mode>[:<tick>[:<part>]]" -> (slot, mode, tick, part) with the engine's defaults (code/mp_watch_hook.h), or None."""
+    fields = spec.strip().split(":")
+    try:
+        if not 2 <= len(fields) <= 4:
+            return None
+        return int(fields[0]), fields[1], int(fields[2]) if len(fields) > 2 else 300, int(fields[3]) if len(fields) > 3 else 0
+    except ValueError:
+        return None
+
+
+def _hook_row(line: str) -> dict:
+    return dict(token.split("=", 1) for token in line.split("[MP_WATCH_HOOK v1]", 1)[1].split() if "=" in token)
 
 
 def _peer_logs(peer: Path) -> str:
@@ -125,20 +148,35 @@ def hook_receipt_errors(peers, spec: str) -> tuple[list[str], dict]:
     admitted order), both games printed the echo at least 60 steps after the hook step with the same next free watch number (the run
     did not end first: wall clock, --win-after-sec, a stop), no agreed order from the hook step on was refused in either game, and no
     player order was refused at the queue (those lines carry no step; in a headless pair only the hook gives player orders)."""
-    fields = spec.split(":")
-    try:
-        slot, mode, tick = int(fields[0]), fields[1], int(fields[2]) if len(fields) > 2 else 300
-    except (ValueError, IndexError):
+    fields = _hook_fields(spec)
+    if not fields:
         return [f"{HOOK_GATE}={spec!r}: cannot read the spec"], {}
-    if slot not in (0, 1) or mode not in ("point", "attack"):
+    slot, mode, tick, part = fields
+    if slot not in (0, 1) or mode not in ("point", "attack") or tick < 0 or part < 0:
         return [f"{HOOK_GATE}={spec!r}: slot or mode the hook can never act on"], {}
-    errors, receipt = [], dict(spec=spec, acted=None, echo=[], refused=[])
+    errors, receipt = [], dict(spec=spec, acted=None, echo=[], refused=[], pick=None)
+    # Both games and every record of the run name the same hook: a receipt is only proof of the spec that was judged.
+    errors += [f"{name}: its {source} names {HOOK_GATE}={other!r}, not {spec!r}" for name, source, other in _recorded_specs(peers)
+               if _hook_fields(other) != fields]
     logs = [_peer_logs(peer) for peer in peers]
+    # The hook step: both games print it with their own spec and pick. It must be this spec's slot, mode and step, and the pick its part.
+    picks = []
+    for peer, log in zip(peers, logs):
+        row = next((_hook_row(line) for line in log.splitlines() if "[MP_WATCH_HOOK v1] slot=" in line), None)
+        if not row or row.get("slot") != str(slot) or row.get("mode") != mode or not row.get("tick", "").isdigit() \
+                or not tick <= int(row["tick"]) < tick + HOOK_ECHO_TICKS or (part and row.get("pick") != str(part)):
+            errors.append(f"{peer.name}: the watch hook step does not match {spec!r}: {row}")
+        picks.append(row.get("pick") if row else None)
+    receipt["pick"] = picks[slot]
     acted = [line for line in logs[slot].splitlines() if f"[MP_WATCH_HOOK v1] acted slot={slot} mode={mode} " in line]
     orders = int(acted[0].rsplit("orders=", 1)[1].split()[0]) if acted else 0
     receipt["acted"] = acted[0] if acted else None
     if not acted or (mode == "attack" and orders < 1):
         errors.append(f"{peers[slot].name}: the watch hook never acted (no '[MP_WATCH_HOOK v1] acted' receipt with an admitted order)")
+    targets = [_hook_row(line).get("part" if mode == "point" else "target_part") for line in logs[slot].splitlines()
+               if f"[MP_WATCH_HOOK v1] {mode} part=" in line]
+    if acted and (not targets or any(target != picks[slot] for target in targets)):
+        errors.append(f"{peers[slot].name}: the watch hook acted on {targets}, not its pick {picks[slot]}")
     for peer, log in zip(peers, logs):
         echo = next((line for line in log.splitlines() if "[MP_WATCH_HOOK v1] local=" in line), None)
         echo_tick = int(echo.split("tick=", 1)[1].split()[0]) if echo else -1

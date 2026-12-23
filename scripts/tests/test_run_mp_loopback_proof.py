@@ -326,9 +326,17 @@ def _hook_peers(tmp_path, case, mode="attack"):
     for slot, peer in enumerate(peers):
         peer.mkdir()
         lines = []
+        if case == "spec-differs" and slot == 0:
+            (peer / "watch_hook.spec").write_text("1:attack:2400:999999")
+        if case == "config-conflict" and slot == 1:
+            lines.append(f'[CONFIG v1] name={lp.HOOK_GATE} kind=string value="1:attack:2401:131747" src=env raw="1:attack:2401:131747"')
         if end >= 2400:
-            lines.append(f"[MP_WATCH_HOOK v1] slot=1 local={slot} mode={mode} tick=2400 unnumbered=0 pick=131747 next_wid=298")
+            step, pick = (2460 if case == "later-tick" else 2400), (999999 if case == "pick-differs" else 131747)
+            lines.append(f"[MP_WATCH_HOOK v1] slot=1 local={slot} mode={mode} tick={step} unnumbered=0 pick={pick} next_wid=298")
+            target = 4242 if case == "target-differs" else pick
             if slot == 1 and case != "all-refused":
+                lines.append(f"[MP_WATCH_HOOK v1] point part={target} wid=297 next_wid=298" if mode == "point" else
+                             f"[MP_WATCH_HOOK v1] attack part=513 target_part={target} twid=33")
                 lines.append(f"[MP_WATCH_HOOK v1] acted slot=1 mode={mode} orders={0 if mode == 'point' else 2}")
             if slot == 1 and case in ("all-refused", "queue-refused"):
                 lines.append("[ORDER_INGRESS v1] player_rejected part=513 reason=2")
@@ -342,15 +350,19 @@ def _hook_peers(tmp_path, case, mode="attack"):
     return peers
 
 
-@pytest.mark.parametrize("case", ["green", "green-point", "wall-clock", "win-after-sec", "refused", "queue-refused", "all-refused", "wid-differs"])
+@pytest.mark.parametrize("case", ["green", "green-point", "wall-clock", "win-after-sec", "refused", "queue-refused", "all-refused", "wid-differs",
+                                  "spec-differs", "config-conflict", "later-tick", "pick-differs", "target-differs"])
 def test_watch_hook_needs_its_receipt(tmp_path, case):
     """242: a hook run passes only when the hook acted, both games reached its echo with one number, and no order was refused.
-    The fixture's own tick-4 reject (before the hook step) does not count."""
+    The fixture's own tick-4 reject (before the hook step) does not count. The receipt is proof only of the one spec every peer record
+    names: a peer's other target or tick, a step past the spec's, or an order to anything but the spec's part fails."""
     mode = "point" if case == "green-point" else "attack"
     errors, receipt = lp.hook_receipt_errors(_hook_peers(tmp_path, case, mode), f"1:{mode}:2400:131747")
     assert bool(errors) == (case not in ("green", "green-point")), errors
     want = {"wall-clock": "ended before the watch hook echo", "win-after-sec": "never acted", "refused": "was refused",
-            "queue-refused": "was refused", "all-refused": "never acted", "wid-differs": "differs"}
+            "queue-refused": "was refused", "all-refused": "never acted", "wid-differs": "differs",
+            "spec-differs": "watch_hook.spec names", "config-conflict": "CONFIG line names", "later-tick": "step does not match",
+            "pick-differs": "step does not match", "target-differs": "not its pick"}
     assert case not in want or want[case] in " ".join(errors)
     if not errors:
         assert receipt["echo"] == [298, 298] and receipt["acted"]
