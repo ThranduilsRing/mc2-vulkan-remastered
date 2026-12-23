@@ -241,6 +241,11 @@ void ShadowBake::releaseTransients() {
 void ShadowBake::invalidate() {
     mirroredEvents_.clear();
     mirroredPatches_.clear();
+    bakeSnapshot_ = {};
+    bakePatchThrough_ = 0;
+    bakedEventThrough_ = bakedPatchThrough_ = recordedHeightVersion_ = 0;
+    pendingCasterEvents_.clear(); dirtyHeightBounds_.clear(); dirtyOldHeights_.clear();
+    subTileHeights_.clear(); subTileHeightsGen_ = ~0ull;
     retryGate_.clear();
     // A map boundary may wait for its disk worker; gameplay frames never wait for it.
     if (cacheStore_.valid()) cacheStore_.get();
@@ -510,6 +515,10 @@ bool ShadowBake::update(VkCommandBuffer cb, uint64_t epoch, const ShadowBakeInpu
     const uint64_t key = keys->mask, objectKey = keys->object;
     const bool needMask = key != bakedKey_ || diagForceFull_;
     const bool needObject = needMask || objectKey != objectKey_;
+    if (!needMask && cacheLoad_.valid()) {
+        (void)cacheLoad_.get();   // a reverted input abandoned the unsubmitted snapshot
+        bakeSnapshot_ = {};
+    }
     if (!needMask && !needObject) { mc2_hitch2::Scope incScope("shadow.bake.incremental"); return updateIncremental(cb, epoch, in); }
     if (incActive_ && epoch < lastIncEpoch_ + mc2shadow::incRetireEpochs(mc2vk::kMaxFramesInFlight)) return false;   // a dirty batch still in flight shares the transients
     if (retryGate_.blocked(key, objectKey, epoch)) return false;
@@ -534,6 +543,7 @@ bool ShadowBake::update(VkCommandBuffer cb, uint64_t epoch, const ShadowBakeInpu
 bool ShadowBake::wantsFrame() const {
     if (!inited_) return false;
     if (recorded_ || objectDirty_ || incActive_ || !mirroredEvents_.empty() || !mirroredPatches_.empty() ||
+        !pendingCasterEvents_.empty() || !dirtyHeightBounds_.empty() ||
         (!excludeTrees_ && mc2shadow::staticCasterSet().hasEvents())) return true;
     return mc2shadow::staticCasterSet().version() != 0 && !maskReady_;
 }
@@ -543,7 +553,14 @@ void ShadowBake::markSubmitted(uint64_t epoch) {
     submitted_ = true;
     submittedEpoch_ = epoch;
     if (coldPending_) return;
-    if (recordedMask_) { bakedKey_ = recordedKey_; bakedSetVersion_ = mc2shadow::staticCasterSet().version(); maskReady_ = true; }
+    if (recordedMask_) {
+        bakedKey_ = recordedKey_; bakedSetVersion_ = bakeSnapshot_.setVersion; maskReady_ = true;
+        bakedHeightVersion_ = recordedHeightVersion_;
+        bakedEventThrough_ = bakeSnapshot_.through; bakedPatchThrough_ = bakePatchThrough_;
+        // Only a submitted full mask supersedes already-claimed dirty work.
+        dirty_.reset(layout_.texels / mc2shadow::kSubTileTexels);
+        pendingCasterEvents_.clear(); dirtyHeightBounds_.clear(); dirtyOldHeights_.clear();
+    }
     objectKey_ = recordedObjectKey_;
     objectGeneration_ = recordedObjectGeneration_;
     objectMatrix_ = recordedObjectMatrix_;
@@ -610,7 +627,7 @@ void ShadowBake::retire(uint64_t epoch) {
     recordedMask_ = false;
     // Object-only rebuilds share the dirty path's retained window/encoder images.
     // BLOB-REVERT (owner 12-11): the load-bake start hold (3b6a84ccee) stamped a repeated per-tile shadow on mc2_01's concrete; reverted.
-    if (completedMask) releaseTransients();
+    if (completedMask) { releaseTransients(); bakeSnapshot_ = {}; }
 }
 
 bool ShadowBake::readHeightGrid() {
@@ -712,7 +729,9 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
     // Object-only caster updates reuse the same terrain snapshot as dirty sub-tiles.
     const auto tHeight = clk::now();
     mc2_hitch2::Scope recHeights("shadow.rec.heights");
-    if ((recordedMask_ || heightsMoved_ || heights_.empty() || readHeightVersion_ != store->heightVersion()) && !readHeightGrid()) { blog("height field malformed: no bake."); return false; }
+    const bool retrySnapshot = recordedMask_ && bakeSnapshot_.setVersion == mc2shadow::staticCasterSet().version() &&
+        bakeSnapshot_.key == recordedKey_ && bakeSnapshot_.categories == mc2shadow::casterCategoryMask();
+    if (!retrySnapshot && (recordedMask_ || heightsMoved_ || heights_.empty() || readHeightVersion_ != store->heightVersion()) && !readHeightGrid()) { blog("height field malformed: no bake."); return false; }
     terrainTop_ = -1e30f;
     terrainMin_ = 1e30f;
     for (int y = 0; y < heightSide_; ++y) {
@@ -720,7 +739,10 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
     }
     terrainMin_ = (std::max)(terrainMin_, waterZ_);
     const double heightMs = std::chrono::duration<double, std::milli>(clk::now() - tHeight).count();
-    if (recordedMask_) bakedHeightVersion_ = store->heightVersion();
+    if (recordedMask_ && !retrySnapshot) {
+        recordedHeightVersion_ = readHeightVersion_;
+        bakePatchThrough_ = store->patchSerial();
+    }
 
     recHeights.end();
     mc2_hitch2::Scope recProducts("shadow.rec.products");
@@ -738,7 +760,9 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
     // the object receivers below. Resolving and hashing the whole set twice cost 4-27 ms in one frame (hitch-hunt-1118 row 8).
     uint64_t casterHash = 0;
     if (recordedMask_) {
-        casterHash = casters.resolveForBake(bakedSetVersion_, leaves_);
+        bakeSnapshot_.capture(casters, recordedKey_, bakedSetVersion_);
+        casterHash = bakeSnapshot_.hash;
+        leaves_ = bakeSnapshot_.leaves;
     }
     cpuStage_[0] = std::chrono::duration<double, std::milli>(clk::now() - tResolve).count();
     std::vector<mc2shadow::LightBox> boxes;
@@ -1027,39 +1051,25 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
 // One region's plan: its receiver height range, its caster window, the casters that can reach it (appended to `runs` / `inst`) and its parameters.
 void ShadowBake::planRegion(mc2shadow::Rect r, int originX, int originY, int regionTexels, float casterTop, float tanT, const CasterView& cv,
                             std::vector<InstRun>& runs, std::vector<GpuStaticPropInstance>& inst, TileWork& tw, ShadowBakeTileParams& p) const {
-    float hMin = 1e30f, hMax = -1e30f;
     const float hx0 = -halfMap_, hyN = halfMap_;
-    const int gx0 = std::clamp(static_cast<int>(std::floor((r.x0 - hx0) / heightSpacing_)) - 1, 0, heightSide_ - 1);
-    const int gx1 = std::clamp(static_cast<int>(std::ceil((r.x1 - hx0) / heightSpacing_)) + 1, 0, heightSide_ - 1);
-    const int gy0 = std::clamp(static_cast<int>(std::floor((hyN - r.y1) / heightSpacing_)) - 1, 0, heightSide_ - 1);
-    const int gy1 = std::clamp(static_cast<int>(std::ceil((hyN - r.y0) / heightSpacing_)) + 1, 0, heightSide_ - 1);
-    for (int gy = gy0; gy <= gy1; ++gy)
-        for (int gx = gx0; gx <= gx1; ++gx) {
-            const float h = (std::max)(heights_[static_cast<size_t>(gx) + static_cast<size_t>(gy) * heightSide_], waterZ_);
-            hMin = (std::min)(hMin, h); hMax = (std::max)(hMax, h);
-        }
-    tw.window = mc2shadow::casterWindow(basis_, r, hMin, hMax, casterTop, tanT, mc2shadow::shadowQuality().windowSide);
-    tw.casterTop = hMax;
-    const auto needed = mc2shadow::neededWindowRect(tw.window, ((std::max)(casterTop, hMax) - hMin) / (std::max)(basis_.toward.z, 0.05f), tanT, layout_.texelWorld);
-    tw.window.needed = needed;
+    const auto test = mc2shadow::regionCasterTest(basis_, r, regionHeights(r), casterTop, tanT, layout_.texelWorld, mc2shadow::shadowQuality().windowSide);
+    tw.window = test.window;
+    tw.casterTop = test.heights.max;
     // Scratch reused across regions (one planner thread): no per-region allocation once warm.
     thread_local std::vector<uint32_t> picked, types;
     picked.clear(); types.clear();
-    const float ray = ((std::max)(casterTop, hMax) - hMin) / (std::max)(basis_.toward.z, 0.05f);
-    const float pad = (2.0f * mc2shadow::penumbraWorld(ray, tanT) + 4.0f + tw.window.texelWorld) / (std::max)(basis_.toward.z, 0.05f);
-    const mc2shadow::Rect receivers{r.x0 - pad, r.y0 - pad, r.x1 + pad, r.y1 + pad};
     for (size_t c = 0; c < cv.boxes->size(); ++c)
         if (mc2shadow::casterInWindow((*cv.boxes)[c], tw.window)) {
             tw.casterTop = (std::max)(tw.casterTop, (*cv.tops)[c]);
             const auto& box = (*cv.boxes)[c];
-            if (!needed.overlaps({box.lx0, box.ly0, box.lx1, box.ly1})) continue;
+            if (!mc2shadow::casterInRegionWindow(box, test)) continue;
             const auto& leaf = (*cv.leaves)[(*cv.live)[c]];
             if (!acceptsCaster(leaf)) continue;
             mc2shadow::Vec3 lo, hi;
             instanceBox(leaf.modelMatrix, typeBounds_[leaf.typeID].mn, typeBounds_[leaf.typeID].mx, lo, hi);
             // A projected AABB also includes empty corners; reject casters whose
             // actual world-space sun sweep cannot reach these receivers.
-            if (hi.z >= hMin && receivers.overlaps(mc2shadow::shadowFootprint(lo, hi, sun_, hMin, 0.0f)))
+            if (mc2shadow::casterReachesRegion({lo, hi, box}, test, sun_))
                 picked.push_back((*cv.live)[c]);
         }
     const auto& leaves = *cv.leaves;
@@ -1164,24 +1174,28 @@ void ShadowBake::recordRegion(VkCommandBuffer cb, const ShadowBakeInputs& in, co
     stamp(4);
 }
 
-// A changed rect grown by the texels whose resolve reads into it.
-mc2shadow::Rect ShadowBake::grownForDirty(mc2shadow::Rect r) const {
-    const float g = static_cast<float>(kDirtyGrowTexels) * layout_.texelWorld;
-    return {r.x0 - g, r.y0 - g, r.x1 + g, r.y1 + g};
+mc2shadow::HeightRange ShadowBake::regionHeights(mc2shadow::Rect r) const {
+    return mc2shadow::regionHeights(r, heights_, heightSide_, heightSpacing_, halfMap_, waterZ_);
 }
 
-// The world rectangle a caster's leaves can shadow (their boxes swept down-sun to the lowest receiver), or an empty rect for no leaves.
-std::optional<mc2shadow::Rect> ShadowBake::leavesFootprint(const std::vector<GpuStaticPropInstance>& leaves) const {
-    std::optional<mc2shadow::Rect> out;
-    const float tanT = std::tan(mc2shadow::kSunAngularRadiusDeg * 0.01745329252f);
+const std::vector<mc2shadow::HeightRange>& ShadowBake::subTileHeights() {
+    if (subTileHeightsGen_ == heightsGen_) return subTileHeights_;
+    subTileHeights_.clear();
+    const int n = layout_.texels / mc2shadow::kSubTileTexels;
+    subTileHeights_.reserve(static_cast<size_t>(n) * n);
+    for (int y = 0; y < n; ++y)
+        for (int x = 0; x < n; ++x) subTileHeights_.push_back(regionHeights(mc2shadow::subTileRegionWorld(layout_, {x, y})));
+    subTileHeightsGen_ = heightsGen_;
+    return subTileHeights_;
+}
+
+std::vector<mc2shadow::CasterBounds> ShadowBake::casterBounds(const std::vector<GpuStaticPropInstance>& leaves) const {
+    std::vector<mc2shadow::CasterBounds> out;
     for (const GpuStaticPropInstance& leaf : leaves) {
-        if (!acceptsCaster(leaf)) continue;
         if (leaf.typeID >= typeBounds_.size() || !typeBounds_[leaf.typeID].valid) continue;
         mc2shadow::Vec3 lo, hi;
         instanceBox(leaf.modelMatrix, typeBounds_[leaf.typeID].mn, typeBounds_[leaf.typeID].mx, lo, hi);
-        const mc2shadow::Rect r = mc2shadow::shadowFootprint(lo, hi, sun_, (std::min)(terrainMin_, lo.z), tanT);
-        if (!out) out = r;
-        else out = mc2shadow::Rect{(std::min)(out->x0, r.x0), (std::min)(out->y0, r.y0), (std::max)(out->x1, r.x1), (std::max)(out->y1, r.y1)};
+        out.push_back(mc2shadow::makeCasterBounds(basis_, lo, hi, acceptsCaster(leaf)));
     }
     return out;
 }
@@ -1221,11 +1235,11 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
             mirror.insert(mirror.end(), events.begin(), events.end());
         }
     }
+    // Mirror before filtering: the other mask may have captured an earlier snapshot.
+    mc2shadow::discardIncludedChanges(events, bakedEventThrough_);
     if (!events.empty()) {
         mc2_hitch2::Scope eventsScope("shadow.inc.events");
         for (const auto& ev : events) {
-            if (excludeTrees_ && std::none_of(ev.before.begin(), ev.before.end(), [this](const auto& leaf) { return acceptsCaster(leaf); }) &&
-                std::none_of(ev.after.begin(), ev.after.end(), [this](const auto& leaf) { return acceptsCaster(leaf); })) continue;
             if (!ev.moverDemotion) objectDirty_ = true;
             applyLiveEvent(ev.before, ev.after);
             for (const auto* side : {&ev.before, &ev.after}) {
@@ -1241,43 +1255,80 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
                         r = {(std::min)(r.x0, b.lx0), (std::min)(r.y0, b.ly0), (std::max)(r.x1, b.lx1), (std::max)(r.y1, b.ly1)};
                     }
                 }
-                if (const auto r = leavesFootprint(*side)) {
-                    const size_t added = dirty_.add(mc2shadow::subTilesForRect(layout_, grownForDirty(*r), 0));
-                    if (eventsLogged_ < 8) {
-                        ++eventsLogged_;
-                        mc2::fmt::print_err("[SHADOW_BAKE] caster event: {} leaves {} footprint=({:.0f},{:.0f})-({:.0f},{:.0f}) dirty_sub_tiles+={}\n",
-                                            side == &ev.before ? "removed" : "added", mc2::fmt::as_size(side->size()), r->x0, r->y0, r->x1, r->y1,
-                                            mc2::fmt::as_size(added));
-                    }
-                }
             }
         }
+        pendingCasterEvents_.insert(pendingCasterEvents_.end(), events.begin(), events.end());
         eventsSinceDrain_ = true;
     }
     if (store) {
-        const auto patches = mc2shadow::claimHeightPatches<mc2terrain::TerrainFieldStore::HeightPatch>(
+        auto patches = mc2shadow::claimHeightPatches<mc2shadow::ShadowHeightPatch>(
             excludeTrees_, mirroredPatches_, casterEventMirror_ ? &casterEventMirror_->mirroredPatches_ : nullptr,
-            [store] { return store->takeHeightPatches(); });
+            [store] { return mc2shadow::stampHeightPatches(store->takeHeightPatches(), store->patchSerial()); });
+        mc2shadow::discardIncludedChanges(patches, bakedPatchThrough_);
         if (!patches.empty()) {
-            const int coarseSide = store->mapSide();
-            const int oldScale = heightSide_ > coarseSide ? (heightSide_ - 1) / (coarseSide - 1) : 1;
-            const float tanT = std::tan(mc2shadow::kSunAngularRadiusDeg * 0.01745329252f);
+            // Preserve the pre-crater receivers before readHeightGrid replaces them (also on a failed-read retry).
+            if (dirtyOldHeights_.empty()) dirtyOldHeights_ = subTileHeights();
             for (const auto& hp : patches) {
                 heightEdits_.add(hp.x0, hp.y0, hp.x1, hp.y1);
                 meshEdits_.add(hp.x0, hp.y0, hp.x1, hp.y1);
-                float top = -1e30f;
-                for (int gy = hp.y0; gy <= hp.y1; ++gy)
-                    for (int gx = hp.x0; gx <= hp.x1; ++gx) top = (std::max)(top, store->height()[static_cast<size_t>(gx) + static_cast<size_t>(gy) * store->mapSide()]);
-                // The heights the patch had at the last read are still in heights_: their shadow must clear too.
-                top = (std::max)(top, mc2shadow::heightPatchOldTop(std::span<const float>(heights_.data(), heights_.size() / 2), heightSide_, oldScale, hp.x0, hp.y0, hp.x1, hp.y1));
-                const mc2shadow::Vec3 lo{hp.x0 * mc2shadow::kWorldUnitsPerVertex - halfMap_, halfMap_ - hp.y1 * mc2shadow::kWorldUnitsPerVertex, terrainMin_};
-                const mc2shadow::Vec3 hi{hp.x1 * mc2shadow::kWorldUnitsPerVertex - halfMap_, halfMap_ - hp.y0 * mc2shadow::kWorldUnitsPerVertex, (std::max)(top, terrainMin_)};
-                dirty_.add(mc2shadow::subTilesForRect(layout_, grownForDirty(mc2shadow::shadowFootprint(lo, hi, sun_, terrainMin_, tanT)), 0));
+                // Include the visual-height filter's one coarse-cell halo, plus interpolation.
+                const float halo = mc2shadow::kWorldUnitsPerVertex + heightSpacing_;
+                const mc2shadow::Rect r{hp.x0 * mc2shadow::kWorldUnitsPerVertex - halfMap_ - halo,
+                    halfMap_ - hp.y1 * mc2shadow::kWorldUnitsPerVertex - halo,
+                    hp.x1 * mc2shadow::kWorldUnitsPerVertex - halfMap_ + halo,
+                    halfMap_ - hp.y0 * mc2shadow::kWorldUnitsPerVertex + halo};
+                const auto old = regionHeights(r);
+                dirtyHeightBounds_.push_back({{r.x0, r.y0, old.min}, {r.x1, r.y1, old.max}, {}});
             }
             heightsMoved_ = true;
             objectDirty_ = true;
             eventsSinceDrain_ = true;
         }
+    }
+    // Do not cull against stale heights. Consumed events and old receiver ranges survive a read failure.
+    if (store && (heightsMoved_ || heights_.empty() || readHeightVersion_ != store->heightVersion())) {
+        ZoneScopedN("ShadowBake.Dirty.ReadHeights");
+        mc2_hitch2::Scope heightsScope("shadow.inc.readHeights");
+        if (!readHeightGrid()) return false;
+    }
+    if (!pendingCasterEvents_.empty() || !dirtyHeightBounds_.empty()) {
+        if (liveStale_) rebuildLive();
+        // Only the cached light boxes/tops are needed for the search-ceiling test; do not transform every live instance again.
+        std::vector<mc2shadow::CasterBounds> current;
+        current.reserve(liveBoxes_.size());
+        for (size_t c = 0; c < liveBoxes_.size(); ++c) current.push_back({{}, {0, 0, liveTops_[c]}, liveBoxes_[c]});
+        const int n = layout_.texels / mc2shadow::kSubTileTexels;
+        const auto& ranges = subTileHeights();
+        const auto& oldRanges = dirtyOldHeights_;
+        const float tanT = std::tan(mc2shadow::kSunAngularRadiusDeg * 0.01745329252f);
+        for (const auto& ev : pendingCasterEvents_) {
+            const auto before = casterBounds(ev.before), after = casterBounds(ev.after);
+            size_t added = 0;
+            for (const auto* grid : {&ranges, &oldRanges}) {
+                if (grid->empty()) continue;
+                added += dirty_.add(mc2shadow::dirtyCasterTiles(layout_, basis_, casterTop_, tanT, before, after, current,
+                    [grid, n](mc2shadow::SubTile t, mc2shadow::Rect) { return (*grid)[static_cast<size_t>(t.y) * n + t.x]; },
+                    mc2shadow::shadowQuality().windowSide));
+            }
+            for (const auto* side : {&ev.before, &ev.after})
+                if (!side->empty() && eventsLogged_++ < 8)
+                    mc2::fmt::print_err("[SHADOW_BAKE] caster event: {} leaves {} dirty_sub_tiles+={}\n",
+                        side == &ev.before ? "removed" : "added", side->size(), added);
+        }
+        for (auto bounds : dirtyHeightBounds_) {
+            const mc2shadow::Rect patch{bounds.lo.x, bounds.lo.y, bounds.hi.x, bounds.hi.y};
+            bounds.hi.z = (std::max)(bounds.hi.z, regionHeights(patch).max);
+            std::vector<mc2shadow::SubTile> touched;
+            for (int y = 0; y < n; ++y)
+                for (int x = 0; x < n; ++x) {
+                    const size_t i = static_cast<size_t>(y) * n + x;
+                    const float oldMin = dirtyOldHeights_.empty() ? ranges[i].min : dirtyOldHeights_[i].min;
+                    if (mc2shadow::heightChangeTouchesRegion(mc2shadow::subTileRegionWorld(layout_, {x, y}), bounds.lo, bounds.hi, sun_,
+                        oldMin, ranges[i].min, tanT, kDirtyGrowTexels * layout_.texelWorld)) touched.push_back({x, y});
+                }
+            dirty_.add(touched);
+        }
+        pendingCasterEvents_.clear(); dirtyHeightBounds_.clear(); dirtyOldHeights_.clear();
     }
     const auto logDirtyStats = [&] {
         const double n = incTimed_ ? incTimed_ : 1;
@@ -1328,11 +1379,6 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
     }
     ZoneScopedN("ShadowBake.Dirty");
     // CPU state the sub-tiles read: the heights (re-read after a patch) and the live casters (re-resolved after an event).
-    if (heightsMoved_ || heights_.empty() || readHeightVersion_ != store->heightVersion()) {
-        ZoneScopedN("ShadowBake.Dirty.ReadHeights");
-        mc2_hitch2::Scope heightsScope("shadow.inc.readHeights");
-        if (!readHeightGrid()) return false;
-    }
     if (liveStale_) { ZoneScopedN("ShadowBake.Dirty.RebuildLive"); mc2_hitch2::Scope liveScope("shadow.inc.rebuildLive"); rebuildLive(); }
     { mc2_hitch2::Scope ensureScope("shadow.inc.ensure"); if (!ensureTransients() || !ensureIncremental()) return false; }
     mc2_hitch2::Scope planScope("shadow.inc.planRecord");

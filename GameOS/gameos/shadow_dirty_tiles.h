@@ -49,6 +49,39 @@ inline Rect subTileRegionWorld(const MaskLayout& m, SubTile s) {
     return {west, north - size, west + size, north};
 }
 
+// Evaluate old and new shapes against the very same receiver/window test used to draw a region.
+// Current includes the new leaves. If a changed leaf may have set the local search ceiling,
+// retain the tile even when that leaf itself is outside the scissor or its world-space sweep.
+inline bool casterChangeTouchesRegion(const RegionCasterTest& test, Vec3 sun, std::span<const CasterBounds> before,
+                                      std::span<const CasterBounds> after, std::span<const CasterBounds> current) {
+    for (const auto side : {before, after})
+        for (const auto& c : side) if (casterReachesRegion(c, test, sun)) return true;
+    const float oldTop = regionCasterTop(test, before), newTop = regionCasterTop(test, after);
+    return oldTop != newTop && (std::max)(oldTop, newTop) >= regionCasterTop(test, current);
+}
+
+inline bool heightChangeTouchesRegion(Rect region, Vec3 lo, Vec3 hi, Vec3 sun, float oldMin, float newMin, float tanT, float grow) {
+    const auto footprint = shadowFootprint(lo, hi, sun, (std::min)(oldMin, newMin), tanT);
+    return region.overlaps({footprint.x0 - grow, footprint.y0 - grow, footprint.x1 + grow, footprint.y1 + grow});
+}
+
+template <class Heights>
+std::vector<SubTile> dirtyCasterTiles(const MaskLayout& m, const LightBasis& basis, float casterTop, float tanT,
+                                    std::span<const CasterBounds> before, std::span<const CasterBounds> after,
+                                    std::span<const CasterBounds> current, Heights heights, int windowSide = kWindowMaxTexels) {
+    std::vector<SubTile> out;
+    const int n = m.texels / kSubTileTexels;
+    for (int y = 0; y < n; ++y)
+        for (int x = 0; x < n; ++x) {
+            const SubTile tile{x, y};
+            const auto r = subTileRegionWorld(m, tile);
+            const auto h = heights(tile, r);
+            const auto test = regionCasterTest(basis, r, {h.min, h.max}, casterTop, tanT, m.texelWorld, windowSide);
+            if (casterChangeTouchesRegion(test, basis.toward, before, after, current)) out.push_back(tile);
+        }
+    return out;
+}
+
 class DirtyQueue {
 public:
     void reset(int subTilesPerSide) {

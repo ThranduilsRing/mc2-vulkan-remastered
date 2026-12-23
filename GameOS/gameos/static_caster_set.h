@@ -80,6 +80,15 @@ public:
     struct CasterEvent {
         std::vector<GpuStaticPropInstance> before, after;   // the caster's leaves before and after the change
         bool moverDemotion = false;
+        uint64_t serial = 0;
+    };
+    // Owned by each mask. A retry must retain both the content and its event cutoff.
+    struct BakeSnapshot {
+        uint64_t key = 0, setVersion = 0, hash = 0, through = 0;
+        uint32_t categories = 0;
+        std::vector<GpuStaticPropInstance> leaves;
+        void capture(StaticCasterSet& set, uint64_t inputKey, uint64_t bakedSetVersion);
+        void discardIncluded(std::vector<CasterEvent>& events) const;
     };
     std::vector<CasterEvent> takeEvents();
     bool hasEvents() const { return !events_.empty() || !removed_.empty(); }
@@ -113,6 +122,7 @@ private:
     StaticCasterEntry& entryAt(OwnerIndex index) { return index.mover ? movers_[index.index] : entries_[index.index]; }
     std::vector<uint32_t> resolveOrder() const;
     void takeLoadSnapshot();
+    void flushRemovals();
     std::vector<StaticCasterEntry> entries_;
     std::vector<StaticCasterEntry> movers_;
     std::vector<uint8_t> recipeMask_;
@@ -124,6 +134,7 @@ private:
     std::vector<GpuStaticPropInstance> loadLeaves_;
     std::vector<std::pair<uint32_t, uint32_t>> loadRanges_;   // per entry: first leaf and count in loadLeaves_
     uint64_t loadHash_ = 0;
+    uint64_t loadThrough_ = 0;
     uint64_t deltaVersion_ = 0;
     uint64_t version_ = 0;
     uint32_t nextGameHandle_ = 1;

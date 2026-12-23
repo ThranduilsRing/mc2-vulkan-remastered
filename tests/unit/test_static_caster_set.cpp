@@ -5,6 +5,7 @@
 #include "gameos/shadow_mover_fit.h"
 
 #include <map>
+#include <type_traits>
 
 namespace {
 std::map<int32_t, std::vector<GpuStaticPropInstance>> recipes;
@@ -19,6 +20,16 @@ struct RecipeFeed {
         recipes[recipe] = {leaf};
     }
 };
+
+// On origin/main exercise its actual resolve/retry/drain behavior, so the regression is
+// an assertion failure, not a missing-API compile failure. The fixed branch uses the owned snapshot.
+template <class Set, class = void> struct SnapshotForTest {
+    uint64_t hash = 0;
+    std::vector<GpuStaticPropInstance> leaves;
+    void capture(Set& set, uint64_t, uint64_t bakedVersion) { hash = set.resolveForBake(bakedVersion, leaves); }
+    void discardIncluded(std::vector<typename Set::CasterEvent>&) const {}
+};
+template <class Set> struct SnapshotForTest<Set, std::void_t<typename Set::BakeSnapshot>> : Set::BakeSnapshot {};
 }
 
 namespace GpuStaticPropRegistry {
@@ -279,6 +290,65 @@ TEST_CASE("static caster set: a second full bake uses live casters after events 
     REQUIRE(leaves.size() == 1); CHECK(leaves[0].typeID == 20);
     CHECK(second != first);
     CHECK(second == set.resolve(leaves));
+}
+
+TEST_CASE("static caster set: rebake consumes only changes included at capture and freezes cache retries") {
+    RecipeFeed feed;
+    feed.add(1, 10); feed.add(2, 20); feed.add(3, 30);
+    int owner = 0;
+    mc2shadow::StaticCasterSet set;
+    set.beginRebuild(); set.add({&owner, 1, 1}); set.endRebuild(); set.settleLoadSnapshot();
+    SnapshotForTest<mc2shadow::StaticCasterSet> bake;
+    bake.capture(set, 100, 0);
+    set.ownerInvalidated(&owner, 1); set.ownerRegistered(&owner, 2);
+    bake.capture(set, 200, set.version());   // another sun / late-alpha key includes this queued swap
+    const auto hash = bake.hash;
+    REQUIRE(bake.leaves.size() == 1); CHECK(bake.leaves[0].typeID == 20);
+    set.ownerInvalidated(&owner, 2); set.ownerRegistered(&owner, 3);   // arrives while the cache read is pending
+    bake.capture(set, 200, set.version());
+    CHECK(bake.hash == hash);
+    REQUIRE(bake.leaves.size() == 1); CHECK(bake.leaves[0].typeID == 20);   // no newer props stored under the old key
+    auto events = set.takeEvents();
+    bake.discardIncluded(events);
+    REQUIRE(events.size() == 1);
+    REQUIRE(events[0].before.size() == 1); CHECK(events[0].before[0].typeID == 20);
+    REQUIRE(events[0].after.size() == 1); CHECK(events[0].after[0].typeID == 30);
+}
+
+TEST_CASE("static caster set: pending disappearance is included but a later reappearance is replayed") {
+    RecipeFeed feed;
+    feed.add(1, 10); feed.add(2, 20);
+    int owner = 0;
+    mc2shadow::StaticCasterSet set;
+    set.beginRebuild(); set.add({&owner, 1, 1}); set.endRebuild(); set.settleLoadSnapshot();
+    set.ownerInvalidated(&owner, 1);
+    SnapshotForTest<mc2shadow::StaticCasterSet> bake;
+    bake.capture(set, 200, set.version());
+    CHECK(bake.leaves.empty());
+    set.ownerRegistered(&owner, 2);
+    auto events = set.takeEvents();
+    bake.discardIncluded(events);
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].before.empty());   // removal was already represented by the empty bake
+    REQUIRE(events[0].after.size() == 1); CHECK(events[0].after[0].typeID == 20);
+}
+
+TEST_CASE("static caster set: each mask filters its mirror at its own snapshot cutoff") {
+    RecipeFeed feed;
+    feed.add(1, 10); feed.add(2, 20); feed.add(3, 30);
+    int owner = 0;
+    mc2shadow::StaticCasterSet set;
+    set.beginRebuild(); set.add({&owner, 1, 1}); set.endRebuild(); set.settleLoadSnapshot();
+    SnapshotForTest<mc2shadow::StaticCasterSet> normal, treeFree;
+    normal.capture(set, 200, set.version());
+    set.ownerInvalidated(&owner, 1); set.ownerRegistered(&owner, 2);
+    treeFree.capture(set, 200, set.version());
+    set.ownerInvalidated(&owner, 2); set.ownerRegistered(&owner, 3);
+    auto events = set.takeEvents(), mirror = events;
+    normal.discardIncluded(events); treeFree.discardIncluded(mirror);
+    CHECK(events.size() == 2);
+    REQUIRE(mirror.size() == 1); CHECK(mirror[0].after[0].typeID == 30);
+    CHECK_FALSE(set.isMoverOwner(&owner));   // shape swaps and settled_ keep their existing semantics
 }
 
 TEST_CASE("static caster set: load-time damage applied before the first mask settles into the snapshot with zero drift") {
