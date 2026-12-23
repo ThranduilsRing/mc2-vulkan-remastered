@@ -488,6 +488,72 @@ def ensure_save_dir(child_env: dict) -> str:
     return child_env["MC2_SAVE_DIR"]
 
 
+USER_CACHE_CAP_GB = 15   # all missions' folders together; a mission's shadow masks are at most four files of 50-70 MB
+_USED = ".used"
+
+
+def _run_mission(argv, child_env: dict) -> str:
+    args = [str(a) for a in argv or ()]
+    named = next((args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-mission", "--mission")), "")
+    named = named or next((a.split("=", 1)[1] for a in args if a.startswith("--mission=")), "") or child_env.get("MC2_BOOT_TO_MISSION") or "menu"
+    return "".join(c if c.isalnum() or c in "-_" else "_" for c in os.path.basename(named).lower())[:60] or "menu"
+
+
+def _prune_user_caches(root: str, keep: str, cap_bytes: int) -> None:
+    """The longest unused missions' folders go while all together are over the cap; never `keep`, never one used in the last hour, never a link."""
+    import shutil
+    import time
+    rows = []
+    for e in os.scandir(root):
+        if e.is_symlink() or e.is_junction() or not e.is_dir(follow_symlinks=False) or not os.path.isfile(os.path.join(e.path, _USED)):
+            continue
+        size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(e.path) for f in fs)
+        rows.append((os.path.getmtime(os.path.join(e.path, _USED)), size, e.path, e.name))
+    total = sum(r[1] for r in rows)
+    for used, size, path, name in sorted(rows):
+        if total <= cap_bytes:
+            return
+        if name != keep and time.time() - used > 3600:
+            shutil.rmtree(path, ignore_errors=True)
+            total -= size
+
+
+def ensure_user_dir(child_env: dict, argv, root: "Optional[str]" = None) -> str:
+    """A test game's per-user folder (shadow, terrain and icon caches, script logs) is under the scratch root, one per mission; "" = the default.
+
+    WHY (12-23): the engine keeps the newest FOUR baked shadow masks and a mission has two (with and without trees), so test games over many missions
+    threw each other's out, and the player's, and wrote them again: 241 MB in 100 s into the player's own folder on C:. The file names are content
+    keys, so lanes with other data share a mission's folder safely. A caller's MC2_USER_DIR wins. Nothing in the player's folder is read or removed."""
+    if child_env.get("MC2_USER_DIR"):
+        return child_env["MC2_USER_DIR"]
+    import time
+    if root is None:
+        try:
+            from . import paths
+        except ImportError:
+            from smoke_lib import paths
+        if not os.path.isdir(paths.SCRATCH_ROOT):
+            return ""
+        root = paths.SCRATCH_ROOT + "/game-user"
+    name = _run_mission(argv, child_env)
+    folder, stamp = f"{root}/{name}", f"{root}/{name}/{_USED}"
+    try:
+        new = not os.path.isdir(folder)
+        os.makedirs(folder, exist_ok=True)
+        if new or not os.path.isfile(stamp) or time.time() - os.path.getmtime(stamp) > 1800:
+            with open(stamp, "w"):
+                pass
+            os.utime(stamp)
+        if new:
+            _prune_user_caches(root, name, USER_CACHE_CAP_GB << 30)
+    except OSError as e:   # a cache folder never stops a run
+        print(f"[user-dir] {folder}: {e}; the game uses its default user folder", file=sys.stderr, flush=True)
+        return ""
+    child_env["MC2_USER_DIR"] = folder
+    print(f"[user-dir] MC2_USER_DIR={folder}{' (new: this run bakes its shadows)' if new else ''}", file=sys.stderr, flush=True)
+    return folder
+
+
 def spawn(argv: Sequence[str], *, show_window: bool = False,
           offscreen: "Optional[bool]" = None, small_window: bool = True,
           env: "Optional[dict]" = None, engine_default_workers: bool = False, ends_with_runner: bool = True, **kw) -> "subprocess.Popen":
@@ -541,6 +607,8 @@ def spawn(argv: Sequence[str], *, show_window: bool = False,
         priority = 0x8000 if timing else 0x4000
         if engine:
             ensure_save_dir(child_env)
+            if sys.platform == "win32" and ends_with_runner:   # a game started for a person keeps that person's folder
+                ensure_user_dir(child_env, argv)
         if engine and sys.platform == "win32":
             # Games must not inherit the lane harness's Idle priority. Replace
             # any caller priority bits while preserving window/console flags.
