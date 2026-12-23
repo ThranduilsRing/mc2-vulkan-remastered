@@ -17,6 +17,8 @@
 #include "warrior.h"
 #include "mech_value_codec.h"
 #include "mech_location_table.h"
+#include "../../GameOS/gameos/utils/mc2log.h"
+#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <vector>
@@ -851,4 +853,102 @@ TEST_CASE("mech loadout/a stand-in mech placed by initFromChassis has its chassi
     loaded.load(*data);
     CHECK(loaded.chassisStem == "turkina-test");
     CHECK(loaded.dynamics.max.mech.torsoYaw == 120);
+}
+
+// 1001: the type at the mech's number can have a name that is not the chassis the player chose (a mod's own table, or a pak type that names another
+// body). The mech then came back from a save with the type's body and heat base.
+TEST_CASE("mech loadout/1001 a chosen chassis on a type with another name comes back from a save") {
+    using namespace loadout_stock_test;
+    Fixture fixture;
+    NoLogistics logistics;
+    ChassisDir dir;
+    auto chosen = turkinaCells(), other = turkinaCells();
+    chosen[{4, 5}] = 12;
+    other[{4, 5}] = 3;
+    dir.write("madcat-test", chosen);
+    dir.write("other-test", other);
+    StandIn placed;
+    StandInTypes types(&placed.type);
+    placed.load(*savedStandIn("NONE", ""));
+    placed.type.setAppearanceTypeName("other-test");
+    placed.typeHandle = 1;
+    REQUIRE(placed.initFromChassis(0, "madcat-test") == NO_ERR);
+    CHECK(placed.chassisStem == "madcat-test");
+    const int heatBase = placed.chassisHeatPoints;
+    CHECK(heatBase == 12);
+    if (placed.sensorSystem) { SensorManager->freeSensor(placed.sensorSystem); placed.sensorSystem = nullptr; }
+
+    auto data = std::make_unique<MechData>(mc2::save::MechRecord{}.value);
+    placed.CopyTo(data.get());
+    CHECK(std::string(data->appearanceTypeID) == "madcat-test");
+    data->teamId = -1;
+    data->sensor = 255;
+    StandIn loaded;   // after a restart the same number is again the other mech
+    loaded.type.setAppearanceTypeName("other-test");
+    loaded.load(*data);
+    CHECK(loaded.chassisStem == "madcat-test");
+    CHECK(loaded.chassisHeatPoints == heatBase);
+}
+
+TEST_CASE("mech loadout/1001 a mech of the type's own chassis keeps no name of its own, whatever the case") {
+    using namespace loadout_stock_test;
+    Fixture fixture;
+    NoLogistics logistics;
+    ChassisDir dir;
+    dir.write("other-test", turkinaCells());
+    for (const char* recorded : {"Other-Test", "NONE", ""}) {
+        StandIn mech;
+        mech.type.setAppearanceTypeName("other-test");
+        mech.load(*savedStandIn(recorded, "Other"));
+        CHECK(mech.chassisStem.empty());   // so its record is written from the type, byte for byte as before
+    }
+    StandIn placed;
+    StandInTypes types(&placed.type);
+    placed.type.setAppearanceTypeName("other-test");
+    placed.load(*savedStandIn("other-test", "Other"));
+    placed.typeHandle = 1;
+    REQUIRE(placed.initFromChassis(0, "OTHER-TEST") == NO_ERR);
+    CHECK(placed.chassisStem.empty());
+    if (placed.sensorSystem) { SensorManager->freeSensor(placed.sensorSystem); placed.sensorSystem = nullptr; }
+}
+
+TEST_CASE("mech loadout/1001 a saved chassis name cannot leave the objects folder or run past its field, and a missing file falls back") {
+    using namespace loadout_stock_test;
+    Fixture fixture;
+    NoLogistics logistics;
+    ChassisDir dir;
+    dir.write("other-test", turkinaCells());
+    const std::string outside = "loadout_stock_outside.csv";
+    { std::ofstream f(outside); f << "1,2,3\r\n"; }
+    auto data = savedStandIn("../loadout_stock_outside", "");
+    for (const char* typeName : {static_cast<const char*>(nullptr), "other-test"})
+        CHECK(BattleMech::savedChassisStem(*data, typeName).empty());   // cut to the bare name, which is not in the folder
+    std::filesystem::remove(outside);
+    std::strcpy(data->appearanceTypeID, "../loadout_stock_chassis/other-test.csv");
+    CHECK(BattleMech::savedChassisStem(*data, nullptr) == "other-test");
+    std::memset(data->appearanceTypeID, 'a', sizeof(data->appearanceTypeID));   // no end
+    for (const char* typeName : {static_cast<const char*>(nullptr), "other-test"})
+        CHECK(BattleMech::savedChassisStem(*data, typeName).empty());
+    std::strcpy(data->appearanceTypeID, "gone-test");
+    CHECK(BattleMech::savedChassisStem(*data, nullptr).empty());
+    CHECK(BattleMech::savedChassisStem(*data, "other-test").empty());
+
+    // The type's own body is used, and that is said once for a load.
+    std::FILE* log = std::tmpfile();
+    REQUIRE(log != nullptr);
+    mc2::log::setStreamOverrideForTest(mc2::log::Stream::Err, log);
+    {
+        StandIn mech;
+        mech.type.setAppearanceTypeName("other-test");
+        mech.load(*data);
+        CHECK(mech.chassisStem.empty());
+    }
+    mc2::log::setStreamOverrideForTest(mc2::log::Stream::Err, nullptr);
+    std::rewind(log);
+    std::string text;
+    for (int c; (c = std::fgetc(log)) != EOF;) text += static_cast<char>(c);
+    std::fclose(log);
+    const auto first = text.find("gone-test is not installed");
+    CHECK(first != std::string::npos);
+    CHECK(text.find("gone-test is not installed", first + 1) == std::string::npos);
 }
