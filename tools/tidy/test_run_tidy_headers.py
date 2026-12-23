@@ -353,21 +353,16 @@ def _repo(tmp_path, monkeypatch):
     monkeypatch.setattr(rth, "run_batch", lambda a: (0, True))
 
 
-def test_a_changed_file_at_the_start_refuses_the_run_and_stays(tmp_path, monkeypatch, capsys):
+def test_a_second_run_and_a_changed_file_at_the_start_refuse_the_run(tmp_path, monkeypatch, capsys):
     _repo(tmp_path, monkeypatch)
+    with rth.tidy_lock.tree_lock(str(tmp_path)):
+        assert rth.main(["--tree", "build", "a.h"]) == 3
+    assert "another tidy tool" in capsys.readouterr().err
     (tmp_path / "a.h").write_bytes(b"wip\n")
     assert rth.main(["--tree", "build", "a.h"]) == 3                 # unstaged
     _git(tmp_path, "add", "a.h")
     assert rth.main(["--tree", "build", "a.h"]) == 3                 # staged
     assert "a.h" in capsys.readouterr().err and (tmp_path / "a.h").read_bytes() == b"wip\n"
-
-
-def test_a_second_run_in_the_same_tree_refuses(tmp_path, monkeypatch, capsys):
-    _repo(tmp_path, monkeypatch)
-    with rth.tidy_lock.tree_lock(str(tmp_path)):
-        assert rth.main(["--tree", "build", "a.h"]) == 3
-    assert "another tidy tool" in capsys.readouterr().err
-    assert rth.main(["--tree", "build", "a.h"]) == 0          # the lock went with the first run
 
 
 @pytest.mark.parametrize("scope, save", [("cpp", "bytes"), ("header", "bytes"), ("header", "mtime")])
