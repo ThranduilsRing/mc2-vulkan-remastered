@@ -19,7 +19,7 @@ from smoke_lib.paths import is_protected_install  # noqa: E402,F401  (re-exporte
 
 TRANSIENT_TTL_H = 2.0
 LANE_TTL_H = 6.0
-PRESSURE_FREE_GB = 80      # claudewatch runs gc at once under this; released pc-lane-NN installs go too (aged >= lane TTL)
+PRESSURE_FREE_GB = 80      # claudewatch runs gc at once under this
 TRANSIENT = re.compile(r"^(detached-|merge-)|(-abbefore|-(tip|ctrl[a-z0-9]?|arm[a-z0-9]?|before|after|base))$|\.partial", re.I)
 
 

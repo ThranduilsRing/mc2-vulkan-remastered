@@ -1012,7 +1012,7 @@ def refresh_standing(src, dst, guard, seed, to_link, to_copy, lane):
         fail(f'{ex}; not refreshed', 6)
     finally:
         deploy_lease.release_lease(str(dst))
-    out(f"STANDING INSTALL READY: {dst} for {lane or '?'}: {done['linked']} linked again, {done['copied']} copied ({done['copied_bytes'] / 1e6:.1f} MB), "
+    out(f"STANDING INSTALL READY: {dst} for {standing_install.read_state(dst).get('for') or '?'}: {done['linked']} linked again, {done['copied']} copied ({done['copied_bytes'] / 1e6:.1f} MB), "
         f"{done['removed']} removed ({done['left']} of them kept in _left), {done['kept_packs']} shared mod files kept, {done['hashed']} checked by hash; "
         f'{time.perf_counter() - started:.1f}s')
     return 0
@@ -1048,7 +1048,7 @@ def main(argv=None) -> int:
                     help="re-stamp the --from seed's verification receipts after an install delete")
     ap.add_argument('--copy-seed', action='store_true',
                     help='make --to a second lean seed: private, verified copies of what a lane install takes from --from (for installs on that drive)')
-    ap.add_argument('--for', dest='lane_name', default='', help="the branch that gets the standing install --to (default: this folder's; a claim of the place wins)")
+    ap.add_argument('--for', dest='lane_name', default='', help="the branch that gets the standing install --to (default: this folder's)")
     ap.add_argument('--exception', metavar='WHY',
                     help='make a lane install outside the standing ones: a release check, a save test that needs an untouched folder, or an install a person names')
     ap.add_argument("--selftest", action="store_true",
@@ -1119,7 +1119,7 @@ def main(argv=None) -> int:
     standing = is_place_install(dst.name) and not args.snapshot
     if standing:
         import deploy_payload
-        args.lane_name = standing_install.owner_of(dst, args.lane_name or deploy_payload.branch_of(Path.cwd()))
+        args.lane_name = args.lane_name or deploy_payload.branch_of(Path.cwd())
     there = dst.exists() and any(dst.iterdir())
     why = None if there or args.snapshot else new_install_refusal(dst, (Path.cwd(), SCRIPTS.parent))
     if why and args.exception:

@@ -49,7 +49,7 @@ SLOT_PATHS = [f"A:/Games/mc2-slot{n:02d}" for n in range(1, MAX_SLOTS + 1)]
 RETIRING_SLOTS = [f"A:/Games/mc2-slot{n:02d}" for n in configure_ninja.RETIRING_SLOT_NUMBERS]
 assert not set(SLOT_PATHS) & set(RETIRING_SLOTS), "a slot cannot be both pooled and retiring"
 MAIN_ROOT = "A:/Games/mc2-main"
-from smoke_lib.paths import (CRASH_ROOT, INSTALL_ROOT, LANE_INSTALL_ROOT, LANE_INSTALL_ROOTS, PROTECTED_PREFIXES, SCRATCH_ROOT, STRAY_ROOT,  # noqa: E402
+from smoke_lib.paths import (CRASH_ROOT, INSTALL_ROOT, LANE_INSTALL_ROOT, LANE_INSTALL_ROOTS, PROTECTED_PREFIXES, SCRATCH_ROOT, STRAY_ROOT, is_place_install,  # noqa: E402
                              is_protected_install, place_of_tree, scratch_roots)
 
 INSTALLS = INSTALL_ROOT
@@ -1171,9 +1171,8 @@ def _gc(entries, hours, dry_run=False, inventory=None, reserve=None):
         low_disk = free_gb < gc_floor(root)   # brief 190: A: at its 40 GiB acquire floor is low-disk too (was a flat 30 everywhere)
         ttl = install_gc.ttl_hours(path.name, hours) if root in install_roots() else hours
         aged = time.time() - newest >= ttl * 3600
-        if re.fullmatch(r"pc-lane-\d{2}", path.name) and norm(root) == norm(LANE_INSTALLS):   # on an old root nobody reuses it: it ages out like any other
-            # retained slot installs: under hard pressure (<30 GB) as before; also when G: < 80 GB and idle for the lane TTL
-            if not (low_disk or (free_gb < install_gc.PRESSURE_FREE_GB and aged)):
+        if is_place_install(path.name) and norm(root) == norm(LANE_INSTALLS):   # on an old root nobody reuses it: it ages out like any other
+            if not low_disk:   # it never ages (owner 12-23); under the owner's floor an install of a place that no lane holds still goes
                 continue
         elif ".gc-deleting-" in path.name:
             pass   # reserved by an earlier gc run that was interrupted mid-delete: finish it

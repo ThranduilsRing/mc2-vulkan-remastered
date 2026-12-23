@@ -118,13 +118,16 @@ def test_dry_run_deletes_nothing_and_reports_gb(fake_gc, capsys):
     assert "WOULD delete" in text and "detached-aaaa1111" in text and "would free 0.00 GB in 1 dirs" in text
 
 
-def test_pc_lane_released_install_goes_only_under_80gb_and_when_aged(fake_gc, monkeypatch):
-    fake_gc.make("pc-lane-04", 8)
-    run_gc(fake_gc)
-    assert fake_gc.removed == []                        # 100 GB free: retained warm slot install
+def test_a_standing_install_never_ages_and_goes_only_under_the_floor(fake_gc, monkeypatch):
+    standing = ["pc-lane-04", "pc-lane-04-b", "wt-pool-24", "wt-pool-24-b"]
+    for name in standing:
+        fake_gc.make(name, 999)
     monkeypatch.setattr(lane_slot.shutil, "disk_usage", lambda p: SimpleNamespace(free=70 * 2**30))
     run_gc(fake_gc)
-    assert fake_gc.removed == ["pc-lane-04"]
+    assert fake_gc.removed == []
+    monkeypatch.setattr(lane_slot.shutil, "disk_usage", lambda p: SimpleNamespace(free=5 * 2**30))
+    run_gc(fake_gc)
+    assert sorted(fake_gc.removed) == standing
 
 
 def test_live_lane_install_in_queue_running_is_never_deleted(fake_gc, monkeypatch, tmp_path):
