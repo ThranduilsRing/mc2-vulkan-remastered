@@ -115,11 +115,9 @@ def cmd_mission(a):
     side = mission.tile_grid(v, name)
     raster = hts.rasterise(hts.collect_triangles(hts.read_map_tiles(v, name)))
     stock = Install(a.mc2)
-    try:
-        ground, materials = mission.ground_image(v, name, side), mission.material_grid(v, name, side)
-    except (mission.MissionError, VbdError, KeyError, OSError) as x:
-        print("ground images not readable (%s: %s): plain ground" % (type(x).__name__, x), file=sys.stderr)
-        ground = materials = None
+    ground, materials, why = mission.read_ground(v, name, side)
+    if why:
+        print("ground images not readable (%s): plain ground" % why, file=sys.stderr)
     files, pak, report = mission.build(
         raster, ground, materials, stem, "MW4 " + name,
         stock.read("data/missions/mc2_01.pak")[0], stock.read("data/missions/mc2_01.fit")[0],
