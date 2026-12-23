@@ -82,6 +82,15 @@ def test_runbook_cuts_the_update_and_uploads_only_zips_and_sums_after_the_go():
     assert "only after the owner's go" in section and "nothing else" in section
 
 
+def test_runbook_creates_the_folder_it_deploys_into():
+    """deploy_payload.py refuses a target that does not exist (--allow-new-target permits it, never creates it)."""
+    doc = text("docs/RELEASE-PROCESS.md")
+    section = doc[doc.index("## Current Windows update release"):]
+    made = {d for line in re.findall(r"^mkdir -p (.+)$", section, re.M) for d in line.split()}
+    targets = re.findall(r"scripts/deploy_payload\.py (\S+)", section)
+    assert targets and all(t in made for t in targets), (targets, made)
+
+
 def test_notices_carry_the_hex_tiling_and_ashima_licences_for_files_that_exist():
     notices = text("release/notices/THIRD_PARTY_NOTICES.md")
     for heading, copyright in (("## Morten S. Mikkelsen hex tiling", "Copyright (c) 2022 mmikk"),
