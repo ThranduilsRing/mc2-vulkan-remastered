@@ -25,7 +25,7 @@ def gate(name, kind="Bool", rule="Std", default=False, registry=None, **kw):
 
 
 def doc_of(*gates):
-    return {"version": 1, "count": len(gates), "gates": sorted(gates, key=lambda g: g["name"])}
+    return {"version": 1, "gates": sorted(gates, key=lambda g: g["name"])}
 
 
 def test_cpp_string_escapes_quotes_backslashes_and_non_ascii():
@@ -36,7 +36,7 @@ def test_cpp_string_escapes_quotes_backslashes_and_non_ascii():
 def test_index_lists_every_row_with_kind_rule_and_tokens():
     rs = tg.rows_from_json(doc_of(gate("MC2_A", kind="Enum", tokens="x|y"), gate("MC2_B")))
     text = tg.render_index(rs)
-    assert "kGateCount = 2;" in text
+    assert "kGateCount = std::size(kIndex);" in text and "[kGateCount]" not in text and "= 2;" not in text
     assert '{"MC2_A", Kind::Enum, Rule::Std, "x|y"},' in text
     assert '{"MC2_B", Kind::Bool, Rule::Std, {}},' in text
     assert text.index('"MC2_A"') < text.index('"MC2_B"')
@@ -100,7 +100,7 @@ def test_write_puts_a_gate_without_a_header_in_the_shared_index(tmp_path, monkey
     tg._write(root, tg.own_rel("MC2_OWN"), "stale")
     assert tg.write_index(root) == 0
     index = (tmp_path / "Gates" / "gate_index.gen.h").read_text(encoding="utf-8")
-    assert '"MC2_OLD"' in index and '"MC2_OWN"' not in index and "kGateCount = 3;" in index
+    assert '"MC2_OLD"' in index and '"MC2_OWN"' not in index and "kGateCount = std::size(kIndex);" in index
     assert tg.own_names(root) == {"MC2_OWN"}
 
 
@@ -254,7 +254,7 @@ def test_the_reader_orders_registry_entries_like_the_generated_header():
 
 def test_the_reader_refuses_a_torn_or_inconsistent_table():
     good = json.dumps(_registry_doc())
-    for bad in (good[:40], good.replace('"count": 5', '"count": 6')):
+    for bad in (good[:40], '{"version": 1, "gates": []}'):
         with pytest.raises(gtr.GateTableError):
             gtr.registry_entries_from_text(bad, "[]")
 

@@ -223,7 +223,7 @@ def _mini_repo(tmp_path: Path) -> Path:
     (root / "Gates").mkdir()
     (root / "Gates" / "feature_only_rows.json").write_text("[]")
     (root / "Gates" / "gate_table.json").write_text(json.dumps({
-        "version": 1, "count": 2, "gates": [
+        "version": 1, "gates": [
             {"name": "MC2_ALLOWED_GATE", "kind": "Bool", "rule": "Std", "default": False, "owner": "t",
              "retireBy": "", "doc": "allowed gate", "tokens": "", "range": None, "reread": False,
              "divergent": False, "smokePassthrough": True, "verified": False,
