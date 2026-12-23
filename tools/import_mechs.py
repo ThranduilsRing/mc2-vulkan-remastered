@@ -135,8 +135,19 @@ def run(cmd, log, env=None, ok=(0,)):
         raise RuntimeError(f"exit {result.returncode}; see {log}")
 
 
-KTX_HOW = "Install KTX-Software from https://github.com/KhronosGroup/KTX-Software/releases; put ktx on PATH or set KTX to ktx.exe"
+KTX_HOW = ("Install KTX-Software 4.4.2 from https://github.com/KhronosGroup/KTX-Software/releases/tag/v4.4.2 ; "
+           "put ktx on PATH or set KTX to ktx.exe")
 DOTNET_HOW = "Install .NET 8 SDK: https://dotnet.microsoft.com/download/dotnet/8.0 ; restart the terminal"
+
+
+def probe(*cmd):
+    """Output of a short query run (a version or a list), or "" when the program does not start or fails.
+    A piece counts as found only when this shows the version the run needs, not because its name is on PATH."""
+    try:
+        return subprocess.run(list(map(str, cmd)), capture_output=True, text=True, timeout=60,
+                              **console_child.child_kwargs(redirected=True)).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
 
 
 def dotnet_sdk():
@@ -145,16 +156,16 @@ def dotnet_sdk():
     exe = shutil.which("dotnet")
     if not exe:
         return None
-    listed = {}
-    for flag in ("--list-sdks", "--list-runtimes"):
-        try:
-            listed[flag] = subprocess.run([exe, flag], capture_output=True, text=True, timeout=60,
-                                          **console_child.child_kwargs(redirected=True)).stdout
-        except (OSError, subprocess.SubprocessError):
-            return None
-    sdk = any(int(major) >= 8 for major in re.findall(r"^(\d+)\.", listed["--list-sdks"], re.M))
-    runtime = re.search(r"^Microsoft\.NETCore\.App 8\.", listed["--list-runtimes"], re.M)
+    sdk = any(int(major) >= 8 for major in re.findall(r"^(\d+)\.", probe(exe, "--list-sdks"), re.M))
+    runtime = re.search(r"^Microsoft\.NETCore\.App 8\.", probe(exe, "--list-runtimes"), re.M)
     return exe if sdk and runtime else None
+
+
+def ktx_tool():
+    """(ktx when it is KTX-Software 4.4 or newer, the version it reports): the cookers pass `ktx create --assign-tf`, new in 4.4."""
+    exe = tool("ktx", "KTX", [])
+    match = re.search(r"v(\d+)\.(\d+)\.\d+", probe(exe, "--version")) if exe else None
+    return (exe if match and (int(match[1]), int(match[2])) >= (4, 4) else None), match and match[0]
 
 
 def unitypy_version():
@@ -182,9 +193,8 @@ def requirements(kinds):
         rows.append((f"Python package UnityPy {pin}", ("bt",), unitypy == pin and "installed",
                      f"Install bundle reader: {pip} -r {ROOT / 'tools/bt2018_import/requirements.txt'}"
                      + (f" (this Python has UnityPy {unitypy})" if unitypy else "")))
-    rows.append(("KTX-Software (ktx)", kinds,
-                 tool("ktx", "KTX", []),
-                 KTX_HOW))
+    ktx, ktx_version = ktx_tool()
+    rows.append(("KTX-Software 4.4+ (ktx)", kinds, ktx, KTX_HOW + (f" (this ktx is {ktx_version})" if ktx_version else "")))
     if "mw5" in kinds:
         idle_helper = Path("A:/Games/mc2-ops/idle_run.py")  # drive-path: ok optional workstation wrapper used by make_mech.py
         if idle_helper.is_file():
@@ -229,7 +239,7 @@ def preflight(games, work):
         if not where:
             for kind in needs:
                 errors[kind].append(how)
-    ktx = found["KTX-Software (ktx)"]
+    ktx = found["KTX-Software 4.4+ (ktx)"]
     if ktx:
         try:
             run([ktx, "--version"], work / "ktx.log", env)

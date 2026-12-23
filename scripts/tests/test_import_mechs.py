@@ -142,6 +142,7 @@ def test_build_failure_is_reported_for_each_unreal_game(tmp_path):
         if cmd[0] == "dotnet":
             raise RuntimeError("NuGet restore unavailable")
     with patch.object(importer, "tool", return_value="ktx.exe"), \
+         patch.object(importer, "ktx_tool", return_value=("ktx.exe", "v4.4.2")), \
          patch.object(importer, "dotnet_sdk", return_value="dotnet"), \
          patch.object(importer, "unitypy_version", return_value=("1", "1")), \
          patch.object(importer.importlib.util, "find_spec", return_value=True), \
@@ -336,7 +337,8 @@ def test_only_a_mech_of_a_game_not_found_gets_a_fail_line_and_a_nonzero_exit(tmp
 
 
 def test_check_says_not_ready_on_a_python_older_than_314(tmp_path, capsys):
-    with patch.object(importer, "tool", return_value="x.exe"), patch.object(importer, "dotnet_sdk", return_value="dotnet"), \
+    with patch.object(importer, "tool", return_value="x.exe"), \
+         patch.object(importer, "ktx_tool", return_value=("x.exe", "v4.4.2")), patch.object(importer, "dotnet_sdk", return_value="dotnet"), \
          patch.object(importer, "unitypy_version", return_value=("1", "1")), \
          patch.object(importer.importlib.util, "find_spec", return_value=True), \
          patch.object(importer.sys, "version_info", (3, 13, 9, "final", 0)), \
@@ -357,7 +359,8 @@ def dotnet_lists(sdks, runtimes):
 @pytest.mark.parametrize("sdks,runtimes", [("", RUNTIME8), ("6.0.428 [C:\\dotnet\\sdk]\n7.0.410 [C:\\dotnet\\sdk]\n", ""),
                                            (SDK10, RUNTIME10)])   # runtime only; too old; 10 builds net8.0 but cannot run it
 def test_check_wants_a_dotnet_8_sdk_and_the_pinned_unitypy_not_just_their_names(tmp_path, capsys, sdks, runtimes):
-    with patch.object(importer, "tool", return_value="x.exe"), patch.object(importer.shutil, "which", return_value="dotnet"), \
+    with patch.object(importer, "tool", return_value="x.exe"), \
+         patch.object(importer, "ktx_tool", return_value=("x.exe", "v4.4.2")), patch.object(importer.shutil, "which", return_value="dotnet"), \
          patch.object(importer.subprocess, "run", side_effect=dotnet_lists(sdks, runtimes)) as run, \
          patch.object(importer.importlib.util, "find_spec", return_value=True), \
          patch.object(importer.importlib.metadata, "version", return_value="1.10.0"):
@@ -375,6 +378,21 @@ def test_a_dotnet_that_builds_and_runs_net8_is_found(sdks, runtimes):
         assert importer.dotnet_sdk() == "dotnet"
 
 
+@pytest.mark.parametrize("reply", ["ktx version: v4.3.2\n", ""])   # a ktx before --assign-tf; a KTX file that does not run
+def test_check_wants_a_ktx_that_has_the_options_the_cookers_pass(tmp_path, capsys, reply):
+    with patch.object(importer, "tool", return_value="ktx.exe"), \
+         patch.object(importer.subprocess, "run", return_value=type("Run", (), {"stdout": reply})), \
+         patch.object(importer, "unitypy_version", return_value=("1", "1")), \
+         patch.object(importer.importlib.util, "find_spec", return_value=True):
+        assert importer.check({"bt": tmp_path / "bt"}) == 1
+    out = capsys.readouterr().out
+    assert "MISSING  KTX-Software 4.4+ (ktx)" in out and "Not ready" in out
+    assert ("(this ktx is v4.3.2)" in out) == bool(reply)
+    with patch.object(importer, "tool", return_value="ktx.exe"), \
+         patch.object(importer.subprocess, "run", return_value=type("Run", (), {"stdout": "ktx version: v4.4.2\n"})):
+        assert importer.ktx_tool() == ("ktx.exe", "v4.4.2")
+
+
 def test_check_names_every_missing_piece_in_one_run(tmp_path, capsys):
     with patch.object(importer, "tool", return_value=None), \
          patch.object(importer.shutil, "which", return_value=None), \
@@ -390,7 +408,8 @@ def test_check_names_every_missing_piece_in_one_run(tmp_path, capsys):
         assert piece in missing, piece
     assert "Clans" not in missing and "Not ready" in missing
     assert "missing  BattleTech" in no_games and "pass --bt" in no_games and "pass --mw5" in no_games
-    with patch.object(importer, "tool", return_value="x.exe"), patch.object(importer, "dotnet_sdk", return_value="dotnet"), \
+    with patch.object(importer, "tool", return_value="x.exe"), \
+         patch.object(importer, "ktx_tool", return_value=("x.exe", "v4.4.2")), patch.object(importer, "dotnet_sdk", return_value="dotnet"), \
          patch.object(importer, "unitypy_version", return_value=("1.25.4", "1.25.4")), \
          patch.object(importer.importlib.util, "find_spec", return_value=True):
         assert importer.check({"bt": tmp_path / "bt"}) == 0
