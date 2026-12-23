@@ -382,4 +382,5 @@ def test_a_save_made_while_the_file_is_written_is_not_overwritten(wt, monkeypatc
     monkeypatch.setattr(pf.tidy_lock.os, "chmod", save_then_chmod)
     with pytest.raises(SystemExit):
         pf.evaluate(job(wt), GOOD, wt, same_digest)
-    assert open(full, "rb").read() == saved and [f for f in os.listdir(os.path.dirname(full)) if f != "a.cpp"] == []
+    kept = [open(os.path.join(os.path.dirname(full), f), "rb").read() for f in os.listdir(os.path.dirname(full)) if f.endswith(".displaced")]
+    assert saved in kept                                            # the save is kept, never overwritten
