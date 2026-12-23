@@ -15,6 +15,7 @@
 #include "screen_settle_capture.h"
 #include "startup_preload.h"
 #include "net/runtime.h"
+#include "match_keys.h"
 #include "missionbegin.h"
 #ifdef MC2_IMGUI
 #include "imgui.h"
@@ -389,7 +390,9 @@ void __stdcall DoGameLogic()
 
 		averageFrameRate /= 30.0f;
 
-		if (userInput->getKeyDown(KEY_R) && userInput->ctrl() && !userInput->alt() && !userInput->shift())
+		// Without steps this PC sends no orders and the other one waits for it, so a match refuses the key.
+		if (userInput->getKeyDown(KEY_R) && userInput->ctrl() && !userInput->alt() && !userInput->shift()
+			&& mc2::match::mayUse(mc2::match::DevKey::StopSteps))
 		{
 			doTransformMath ^= true;
 			terrainLineChanged = turn;

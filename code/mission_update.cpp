@@ -6,6 +6,7 @@
 #include "command_replay.h"
 #include "pilot_drive.h"
 #include "net/runtime.h"
+#include "match_keys.h"
 // Mission: the per-frame Mission::update with its MC2_MISSION_SPLIT timing, mover bridge, soak hooks and coherence audit.
 #include "runtime_observation_scope.h"
 // Declared in the class headers; shared names in mission_internal.h.
@@ -180,46 +181,48 @@ namespace {
 
 // Handle the developer hotkeys.
 void Mission::updateDevHotkeys() {
+	using mc2::match::DevKey;
+	using mc2::match::mayUse;
 	if ((missionLineChanged + 50) < turn)
 	{
 		#ifndef FINAL
-		if (userInput->getKeyDown(KEY_X) && userInput->ctrl() && !userInput->alt() && !userInput->shift())
+		if (userInput->getKeyDown(KEY_X) && userInput->ctrl() && !userInput->alt() && !userInput->shift() && mayUse(DevKey::Collisions))
 		{
 			useCollisions ^= true;
 			missionLineChanged = turn;
 		}		
 	
-		if (userInput->getKeyDown(KEY_X) && userInput->ctrl() && userInput->alt() && userInput->shift())
+		if (userInput->getKeyDown(KEY_X) && userInput->ctrl() && userInput->alt() && userInput->shift() && mayUse(DevKey::MissionSave))
 		{
 			saveInMissionSave = true;
 			missionLineChanged = turn;
 		}		
 
-		if (userInput->getKeyDown(KEY_Z) && userInput->ctrl() && userInput->alt() && userInput->shift())
+		if (userInput->getKeyDown(KEY_Z) && userInput->ctrl() && userInput->alt() && userInput->shift() && mayUse(DevKey::MissionLoad))
 		{
 			loadInMissionSave = true;
 			missionLineChanged = turn;
 		}		
 
-		if (userInput->getKeyDown(KEY_Y) && userInput->ctrl() && !userInput->alt() && !userInput->shift())
+		if (userInput->getKeyDown(KEY_Y) && userInput->ctrl() && !userInput->alt() && !userInput->shift() && mayUse(DevKey::CameraAngle))
 		{
 			DisplayCameraAngle ^= true;
 			missionLineChanged = turn;
 		}		
 
- 			if (userInput->getKeyDown(KEY_N) && userInput->ctrl() && !userInput->alt() && !userInput->shift())
+		if (userInput->getKeyDown(KEY_N) && userInput->ctrl() && !userInput->alt() && !userInput->shift() && mayUse(DevKey::Sensors))
 		{
 			useSensors ^= true;
 			missionLineChanged = turn;
 		}
 
-		if (userInput->getKeyDown(KEY_P) && userInput->ctrl() && userInput->alt() && userInput->shift())
+		if (userInput->getKeyDown(KEY_P) && userInput->ctrl() && userInput->alt() && userInput->shift() && mayUse(DevKey::Resources))
 		{
 			LogisticsData::instance->setResourcePoints(100000);
 			missionLineChanged = turn;
 		}		
 
-		if (userInput->getKeyDown(KEY_C) && userInput->ctrl() && userInput->alt() && userInput->shift())
+		if (userInput->getKeyDown(KEY_C) && userInput->ctrl() && userInput->alt() && userInput->shift() && mayUse(DevKey::NeverEnd))
 		{
 			neverEndingStory = true;
 			missionLineChanged = turn;
@@ -229,7 +232,7 @@ void Mission::updateDevHotkeys() {
 		// way MC2_SOAK_KILL_ENEMY does (OBJECT_STATUS_DISABLED, not destroyed) so they
 		// stay salvageable. Lets you grab salvage without a full firefight. Disabled in
 		// FINAL builds (this whole block is #ifndef FINAL).
-		if (userInput->getKeyDown(KEY_K) && userInput->ctrl() && userInput->alt() && userInput->shift())
+		if (userInput->getKeyDown(KEY_K) && userInput->ctrl() && userInput->alt() && userInput->shift() && mayUse(DevKey::KillEnemies))
 		{
 			int killed = 0;
 			for (int mi = 0; mi < ObjectManager->numMechs; ++mi)
@@ -633,15 +636,18 @@ void Mission::updateTermination() {
 
 // Handle the frame-rate toggle and the cheat keys and show the frame rate.
 void Mission::updateCheatsAndFrameRate() {
-	if (userInput->getKeyDown(KEY_F) && !userInput->ctrl() && userInput->alt() && !userInput->shift())
+	using mc2::match::DevKey;
+	using mc2::match::mayUse;
+	if (userInput->getKeyDown(KEY_F) && !userInput->ctrl() && userInput->alt() && !userInput->shift() && mayUse(DevKey::FrameRate))
 	{
 		showFrameRate ^= true;
 		missionLineChanged = turn;
 	}
 
 #ifndef FINAL
-	bool cheatWin = (userInput->getKeyDown(KEY_W) && userInput->shift() && userInput->ctrl() && userInput->alt());
-	bool cheatLose = (userInput->getKeyDown(KEY_L) && userInput->shift() && userInput->ctrl() && userInput->alt()); 
+	const bool cheatChord = userInput->shift() && userInput->ctrl() && userInput->alt();
+	const bool cheatWin = userInput->getKeyDown(KEY_W) && cheatChord && mayUse(DevKey::CheatWin);
+	const bool cheatLose = userInput->getKeyDown(KEY_L) && cheatChord && mayUse(DevKey::CheatLose);
 	if (cheatWin)
 		scenarioResult = mis_PLAYER_WIN_BIG;
 	else if (cheatLose)

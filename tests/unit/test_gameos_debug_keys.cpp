@@ -43,6 +43,20 @@ TEST_CASE("debug keys: HUD scale cycle")
     CHECK(nextHudScale(0.5f) == 1.00f);
 }
 
+TEST_CASE("debug keys: a match refuses the key that stops the steps and the crash test")
+{
+    CHECK_FALSE(altKeyAllowed('d', false, true));
+    CHECK_FALSE(altKeyAllowed('d', true, true));
+    CHECK_FALSE(altKeyAllowed('c', true, true));
+    CHECK(altKeyAllowed('c', false, true));
+    for (unsigned key : {'1', '4', '5', '7', '8', '9', 'p'}) {
+        CAPTURE(key);
+        CHECK(altKeyAllowed(key, false, true));
+    }
+    CHECK(altKeyAllowed('d', false, false));
+    CHECK(altKeyAllowed('c', true, false));
+}
+
 TEST_CASE("debug keys: screen shadow cycle")
 {
     auto s = nextScreenShadow({false, 0});
