@@ -140,16 +140,21 @@ DOTNET_HOW = "Install .NET 8 SDK: https://dotnet.microsoft.com/download/dotnet/8
 
 
 def dotnet_sdk():
-    """dotnet when it lists an SDK of 8 or newer: a .NET runtime alone puts dotnet on PATH but builds nothing."""
+    """dotnet when it can build and run Mw5Extract (net8.0, no roll-forward): an SDK of 8 or newer builds it, and only an
+    8.x runtime runs it. A runtime alone puts dotnet on PATH but builds nothing; a newer SDK alone builds but cannot run it."""
     exe = shutil.which("dotnet")
     if not exe:
         return None
-    try:
-        listed = subprocess.run([exe, "--list-sdks"], capture_output=True, text=True, timeout=60,
-                                **console_child.child_kwargs(redirected=True)).stdout
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return exe if any(int(major) >= 8 for major in re.findall(r"^(\d+)\.", listed, re.M)) else None
+    listed = {}
+    for flag in ("--list-sdks", "--list-runtimes"):
+        try:
+            listed[flag] = subprocess.run([exe, flag], capture_output=True, text=True, timeout=60,
+                                          **console_child.child_kwargs(redirected=True)).stdout
+        except (OSError, subprocess.SubprocessError):
+            return None
+    sdk = any(int(major) >= 8 for major in re.findall(r"^(\d+)\.", listed["--list-sdks"], re.M))
+    runtime = re.search(r"^Microsoft\.NETCore\.App 8\.", listed["--list-runtimes"], re.M)
+    return exe if sdk and runtime else None
 
 
 def unitypy_version():
