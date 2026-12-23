@@ -135,6 +135,8 @@ class FakeRow:
         self.pid, self.now, self.wake, self.rc, self.killed, self.error = os.getpid(), 0.0, 0.0, None, False, None
         self.log, self.turn, self.back = (tmp_path / "row.log").open("wb"), threading.Semaphore(0), threading.Semaphore(0)
         monkeypatch.setattr(row_watchdog, "HANG_LOG", tmp_path / "gate-hang.jsonl")
+        monkeypatch.setenv("MC2_BUILD_TOKEN_DIR", str(tmp_path))                         # row_watchdog.queued(): never the live tokens,
+        monkeypatch.setenv("MC2_BUILD_FREEZE_PATH", str(tmp_path / "build-freeze.json"))   # pauses or freeze of this PC
         monkeypatch.setattr(row_watchdog, "Silence", functools.partial(SILENCE, clock=self.clock, sample=lambda pid: (frozenset({pid}), 0.0)))
         monkeypatch.setattr(row_watchdog, "_tree", lambda pid: [types.SimpleNamespace(pid=pid)])
         monkeypatch.setattr(row_watchdog, "WAIT_MARK_STALE_S", float("inf"))
@@ -265,11 +267,12 @@ def test_a_wait_marker_left_by_a_kill_stops_no_clock_and_is_removed(tmp_path, mo
     assert seen == [True] and not list(tmp_path.glob("lease.row-wait-*"))
 
 
-def test_a_row_queued_for_build_tokens_is_not_hung_but_keeps_its_own_limit(tmp_path, monkeypatch):
+def test_a_row_queued_for_build_tokens_is_not_hung_and_its_wait_does_not_count(tmp_path, monkeypatch):
     monkeypatch.setenv("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json"))
     monkeypatch.setenv("MC2_BUILD_TOKEN_DIR", str(tmp_path))
+    monkeypatch.setenv("MC2_BUILD_FREEZE_PATH", str(tmp_path / "build-freeze.json"))
     ticket = tmp_path / "ticket-00000000000000000001.lock"
-    for state, limit, want, at in (("waiter", 300, (0, "ok"), 20), ("demand", 300, (0, "ok"), 20), ("holder", 300, (125, "hang"), 4), ("waiter", 10, (124, "timeout"), 10)):
+    for state, limit, want, at in (("waiter", 300, (0, "ok"), 20), ("demand", 300, (0, "ok"), 20), ("holder", 300, (125, "hang"), 4), ("waiter", 10, (0, "ok"), 20)):
         ticket.write_bytes(b"\0" + json.dumps({"pid": os.getpid(), "state": state}).encode())
         row = FakeRow(tmp_path, monkeypatch, lambda row: row.sleep(20))
         assert (row.watch(limit, 4), row.now) == (want, at)
