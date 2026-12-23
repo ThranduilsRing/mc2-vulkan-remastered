@@ -97,8 +97,7 @@ bool ensure_wave_field(WaterIsland* s) {
     return true;
 }
 
-bool prepare_wave_field(WaterIsland* s, uint32_t par, VkBuffer ringBuffer, WaterFsParams* params) {
-    if (!ensure_wave_field(s)) return false;
+void prepare_wave_field(WaterIsland* s, uint32_t par, VkBuffer ringBuffer, WaterFsParams& params) {
     auto& b = *static_cast<WaveField*>(s->waveField.get());
     if (!b.bound[par]) {
         const VkDescriptorImageInfo image{b.sampler.get(), b.all.get(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
@@ -113,9 +112,8 @@ bool prepare_wave_field(WaterIsland* s, uint32_t par, VkBuffer ringBuffer, Water
         b.ring[par] = ringBuffer;
     }
     // foam.w = the shore variety; debug.y = 1 on Low, which draws no waves. fog_color.w tells the shader that this frame's waves are there.
-    s->waveFieldOn = b.pipe && params->foam[3] >= 4.5f && params->debug[1] < 0.5f;
-    params->fog_color[3] = s->waveFieldOn ? 1.0f : 0.0f;
-    return true;
+    s->waveFieldOn = b.pipe && params.foam[3] >= 4.5f && params.debug[1] < 0.5f;
+    params.fog_color[3] = s->waveFieldOn ? 1.0f : 0.0f;
 }
 
 void record_wave_field(WaterIsland* s, VkCommandBuffer cb, uint32_t par, uint32_t frameOffset) {

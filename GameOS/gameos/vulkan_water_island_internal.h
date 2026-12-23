@@ -259,7 +259,7 @@ bool resize_keep(WaterIsland* s, int w, int h);
 bool prepare_wave_packets(WaterIsland* s, uint32_t par, float patchHalfMap);
 // The wind waves (vulkan_water_wave_field.cpp): image and pipeline at mission load, one compute dispatch per drawn frame.
 bool ensure_wave_field(WaterIsland* s);
-bool prepare_wave_field(WaterIsland* s, uint32_t par, VkBuffer ringBuffer, WaterFsParams* params);
+void prepare_wave_field(WaterIsland* s, uint32_t par, VkBuffer ringBuffer, WaterFsParams& params);
 void record_wave_field(WaterIsland* s, VkCommandBuffer cb, uint32_t par, uint32_t frameOffset);
 bool reflect_bake_active();
 bool reflect_live_active();   // High: the live full-resolution planar reflection owns the reflection image
