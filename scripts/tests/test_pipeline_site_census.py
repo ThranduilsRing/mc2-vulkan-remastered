@@ -16,7 +16,7 @@ INFRA_SITES = {
     "vulkan_terrain_cache.cpp": 1, "vulkan_terrain_island_island.cpp": 1,
     "vulkan_terrain_island_overlay.cpp": 1, "vulkan_vfx_island.cpp": 3,
     "vulkan_water_island_images.cpp": 3, "vulkan_water_island_init.cpp": 2,
-    "vulkan_water_reflect_bake.cpp": 1,
+    "vulkan_water_reflect_bake.cpp": 1, "vulkan_water_wave_field.cpp": 1,
 }
 RAW_SITES = {
     "vk_compute_pipeline.cpp": 1, "vk_pipeline_warm.cpp": 2, "vk_render_infra.cpp": 5,

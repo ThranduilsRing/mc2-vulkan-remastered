@@ -754,9 +754,8 @@ static int run_water(
         wavesOk = prepare_wave_packets(s, par, patchHalfMap);
     }
     if (!wavesOk) { setFallback("wave_packet_bake_failed"); return 0; }
-    if (!prepare_wave_field(s, par, uboSpan.buffer, reinterpret_cast<WaterFsParams*>(static_cast<uint8_t*>(uboSpan.ptr) + fsUboOff))) {
-        setFallback("wave_field_image_failed"); return 0;
-    }
+    if (!ensure_wave_field(s)) { setFallback("wave_field_image_failed"); return 0; }
+    prepare_wave_field(s, par, uboSpan.buffer, *reinterpret_cast<WaterFsParams*>(static_cast<uint8_t*>(uboSpan.ptr) + fsUboOff));
     bool bakeOk;
     { ZoneScopedN("VKIsl.Water.ReflectBake"); mc2_hitch2::Scope hsRb("water.reflectBake"); bakeOk = prepare_reflect_bake(s, nat->waterElevation); }
     if (!bakeOk) setFallback("reflection_bake_failed");
