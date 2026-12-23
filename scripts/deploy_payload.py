@@ -887,7 +887,7 @@ def tree_upscale_payload(src_root):
     return {f"data/tgl/128/{stem}.ktx2": row["ktx2_sha256"] for stem, row in sorted(pins.items())}
 
 
-from smoke_lib.paths import (ASSET_STORE_ROOT, INSTALL_ROOT, LANE_INSTALL_ROOT, LANE_INSTALL_ROOTS, LANE_SEED_ROOT, LEAN_SEED_ROOT, install_budget_refusal,
+from smoke_lib.paths import (ASSET_STORE_ROOT, is_place_install, new_install_refusal, place_install, INSTALL_ROOT, LANE_INSTALL_ROOT, LANE_INSTALL_ROOTS, LANE_SEED_ROOT, LEAN_SEED_ROOT, install_budget_refusal,
                              is_protected_install, seed_near)
 
 def ensure_tree_upscale(src_root, cooker=subprocess.run):
@@ -1307,6 +1307,13 @@ def compat_core_payload(src_root, target):
         if "compat-core" in (json.loads((pack / "mod.json").read_text(encoding="utf-8")).get("dependencies") or []):
             log("[DEPLOY] compat-core skipped: source packs are already split")
             return []
+    root = compat_store_root(target)
+    standing = root is not None and is_place_install(Path(target).name)
+    key, held = compat_key(tool, (mc2x, mco), stock, target) if standing else "", Path(target) / ".compat-key"
+    if standing and (not held.is_file() or held.read_text(encoding="ascii") != key):   # a standing install outlives the build of the packs it got
+        for m in ("compat-core", "mc2x-compat", "mco-compat"):
+            shutil.rmtree(Path(target) / "mods" / m, ignore_errors=True)
+        held.unlink(missing_ok=True)
     if all((Path(target) / "mods" / m).exists() for m in ("compat-core", "mc2x-compat", "mco-compat")):
         log("[DEPLOY] compat-core skipped: all three pack folders already in the target, left untouched")
         return []
@@ -1316,9 +1323,11 @@ def compat_core_payload(src_root, target):
         subprocess.run([sys.executable, str(tool), "build", "--mc2x", str(mc2x), "--mco", str(mco), "--stock", str(stock),
                         "--out", str(out)], check=True, capture_output=True, **console_child.child_kwargs(redirected=True))
 
-    root = compat_store_root(target)
     if root is not None:
-        return compat_core_items(compat_store(root, compat_key(tool, (mc2x, mco), stock, target), build_into), target)
+        home = compat_store(root, key or compat_key(tool, (mc2x, mco), stock, target), build_into)
+        if standing:
+            held.write_text(key, encoding="ascii")
+        return compat_core_items(home, target)
     out = Path(os.environ.get("MC2_LANE_SCRATCH") or (Path(src_root) / "build")) / "compat-core-build"
     report = out / "compat-core" / "compat_core_report.json"
     if not report.is_file() or report.stat().st_mtime < tool.stat().st_mtime:
@@ -3560,6 +3569,13 @@ def lean_seed_for(target):
     return near if near == LANE_SEED_ROOT else LEAN_SEED_ROOT
 
 
+def branch_of(src_root):
+    """The branch that `src_root` has checked out; '' for a detached tree or no repo."""
+    r = subprocess.run(["git", "-C", str(src_root), "symbolic-ref", "--quiet", "--short", "HEAD"], capture_output=True, text=True,
+                       **console_child.child_kwargs(redirected=True))
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
 def misplaced_new_install(target, install_root=INSTALL_ROOT, lane_root=LANE_INSTALL_ROOT):
     """12-17: a NEW lane install belongs on the lane root next to a seed (D:/mc2-seed since 12-22, or A:/mc2-seed), not on D:/mc2-installs (merge-gate*
     and legacy installs only). -> refusal text naming the right path, or None (protected merge/gate names pass, and so does a host with one folder)."""
@@ -3573,7 +3589,7 @@ def misplaced_new_install(target, install_root=INSTALL_ROOT, lane_root=LANE_INST
 def require_allowed_target(target, allow_new_target):
     if not allow_new_target and os.path.basename(os.path.normpath(target)) not in DEPLOY_ALLOWLIST:
         fail(f"deploy target '{target}' requires --allow-new-target.\n"
-             f"  Lane installs belong under {LANE_INSTALL_ROOT}/<branch>.\n"
+             f"  A lane deploys to the standing install of its place: {LANE_INSTALL_ROOT}/pc-lane-NN for slot NN, or /wt-pool-NN.\n"
              "  Only the orchestrator deploys to owner-test-* installs.")
 
 
@@ -3586,7 +3602,7 @@ def implicit_target_refusal(src_root, explicit_target):
     parent, name = os.path.split(root)
     if parent.lower() == "a:/games" and name.lower().startswith("mc2-") and name.lower() != "mc2-main":
         return (f"no deploy target named, and {name} is a lane worktree: the implicit default install is mc2-main's. "
-                f"Name your own install, e.g. D:/mc2-installs/<lane> with --allow-new-target.")
+                f"Name the standing install of its place, e.g. {place_install(src_root) or LANE_INSTALL_ROOT + '/pc-lane-NN'}, with --allow-new-target.")
     return None
 
 
@@ -4355,6 +4371,10 @@ def main():
 
     require_allowed_target(target, args.allow_new_target)
 
+    if args.allow_new_target and not args.from_payload and under_install_roots(target):   # another lane had this standing install: back to the seed first
+        import standing_install
+        standing_install.hand_over(target, branch_of(src_root), say=log)
+
     bootstrap = args.bootstrap_from
     if bootstrap and not args.allow_new_target:
         fail("--bootstrap-from creates a new install: pass --allow-new-target too")
@@ -4365,7 +4385,7 @@ def main():
     if lane_base:
         fresh = not os.path.exists(target) or (os.path.isdir(target) and not any(os.scandir(target)))
         if fresh:
-            why = misplaced_new_install(target)
+            why = misplaced_new_install(target) or new_install_refusal(target, (src_root, os.getcwd()))
             if why:
                 fail(why, 3)
         if fresh:

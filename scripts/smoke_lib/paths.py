@@ -10,6 +10,7 @@ console_child.scratch_env, the worktree pool, job files, dispatch logs, the orch
 refuses a hand-written one. 12-21: it moved to A:/mc2-tmp because Windows Defender excludes that folder by its real path. 12-22: back to
 D:/mc2-tmp (owner 13:21 "Just move the folders"): drive A: was 98 % busy at the median (every slot, build and game), D: 0.1 %."""
 import os
+import re
 
 WRITE_DRIVE = (os.environ.get("MC2_WRITE_DRIVE") or "D:").rstrip("/\\")  # drive-path: ok PC FAST root (12-21: the F: SSD's volume came back as D:)
 BULK_ROOT = (os.environ.get("MC2_BULK_ROOT") or "E:/mc2-live").rstrip("/\\")  # drive-path: ok PC BULK root on the archive HDD (12-16 layout)
@@ -124,6 +125,47 @@ def install_budget_refusal(path, need_bytes: int, floor_gb: float = INSTALL_FLOO
         return (f"SKIP: a new install of {need_bytes / 2**30:.1f} GiB at {path} would leave {after:.1f} GiB free, under the {floor_gb:g} GiB floor; "
                 f"free space first (`lane_slot.py gc`) or reuse an existing install")
     return None
+
+
+# The standing installs (owner 12-23 08:43: a lane deploys the exe into the folder of its place, it makes no install): pc-lane-NN belongs to
+# A:/Games/mc2-slotNN, wt-pool-NN to that pool tree, and `<place>-b` is the place's one second install. scripts/standing_install.py refreshes them.
+_PLACE = re.compile(r"((?:pc-lane|wt-pool)-\d{2})(-b)?", re.I)
+
+
+def is_place_install(name) -> bool:
+    return _PLACE.fullmatch(str(name).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]) is not None
+
+
+def place_of_tree(tree) -> str:
+    """The name of the standing install of a lane's work tree, or '' for a tree that is no lane place (maintools, a merge tree, a clone)."""
+    leaf = str(tree).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower()
+    if m := re.fullmatch(r"mc2-slot(\d{2})", leaf):
+        return f"pc-lane-{m[1]}"
+    return leaf if re.fullmatch(r"wt-pool-\d{2}", leaf) else ""
+
+
+def place_install(tree, second: bool = False) -> str:
+    """Full path of that install (`second`: its `-b`), or ''."""
+    place = place_of_tree(tree)
+    return f"{LANE_INSTALL_ROOT}/{place}{'-b' if second else ''}" if place else ""
+
+
+def new_install_refusal(install, trees=(), roots=None):
+    """Why no NEW install may be made at `install`, else None. Only folders of lane installs are judged, and there only two names per place are lane
+    installs. `trees`: the work trees the caller stands in; one that is a lane place may use its own two names only. Protected names (seeds, the merge's
+    installs, mod_smoke) pass, and so does every folder elsewhere: the owner's, a release check's, one that a person names."""
+    path = os.path.abspath(str(install)).replace("\\", "/").rstrip("/")
+    parent, name = path.rsplit("/", 1)
+    here = {os.path.normcase(os.path.abspath(r)) for r in (LANE_INSTALL_ROOTS if roots is None else roots)}
+    if os.path.normcase(parent) not in here or is_protected_install(name):
+        return None
+    own = next((p for p in map(place_of_tree, trees) if p), "")
+    if is_place_install(name) and (not own or name.lower() in (own, own + "-b")):
+        return None
+    use = f"{parent}/{own}" if own else f"{parent}/<place> (pc-lane-NN for slot NN, wt-pool-NN for a pool tree)"
+    return (f"no new install {name}: a lane has the standing install of its place, {use}, and one second one, the same name with -b (a baseline with other "
+            f"shaders or data, a second player). For another build only the exe changes: deploy it there; for a before and after with the same shaders "
+            f"`py -3 scripts/standing_install.py keep-exe <install> <name>` keeps both exes")
 
 
 def is_protected_install(name: str) -> bool:
