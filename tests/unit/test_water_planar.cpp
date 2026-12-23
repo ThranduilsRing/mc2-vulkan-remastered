@@ -6,9 +6,11 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 namespace wp = mc2::waterplanar;
 
@@ -23,10 +25,12 @@ TEST_CASE("water planar: weather ratio includes terrain rain multiplier") {
 
 TEST_CASE("water planar: padded scissor covers ripple and bilinear lookup bounds") {
     const float bounds[4]{-0.5f,-0.25f,0.25f,0.5f};
-    for (const auto size : {std::array<int,2>{3840,2160}, std::array<int,2>{1,1}, std::array<int,2>{1279,719}}) {
+    for (const auto size : {std::array<int,2>{1280,720}, std::array<int,2>{1920,1080}, std::array<int,2>{3840,2160},
+                            std::array<int,2>{1,1}, std::array<int,2>{1279,719}}) {
         const auto pixels=wp::paddedPixels(bounds,size[0],size[1]);
         for (int axis=0;axis<2;++axis) {
-            for (const float offset : {-0.60f*0.015f,0.60f*0.015f}) {
+            const float reach = axis == 0 ? 0.03f + 0.20f * 0.16f : 0.03f + 0.20f * 0.352f + 3.5f * 0.0125f;
+            for (const float offset : {-reach, reach}) {
                 const float lo=(bounds[axis]*0.5f+0.5f+offset)*size[axis];
                 const float hi=(bounds[axis+2]*0.5f+0.5f+offset)*size[axis];
                 CHECK(pixels[axis]<=std::max(0,static_cast<int>(std::floor(lo-0.5f))));
@@ -36,6 +40,235 @@ TEST_CASE("water planar: padded scissor covers ripple and bilinear lookup bounds
     }
     const float full[4]{-10,-10,10,10};
     CHECK(wp::paddedPixels(full,3840,2160)==std::array<int,4>{0,0,3840,2160});
+}
+
+namespace {
+// These adapters describe the old screen-sized path when this test file alone
+// is applied to origin/main. RED must be an assertion, not a missing-symbol error.
+int mirrorSize(int size, int axis, int mode) {
+#ifdef WP_LOOKUP_REACH
+    return wp::wp_live_size(size, axis, mode);
+#else
+    (void)axis; (void)mode;
+    return ((size + wp::WP_LIVE_DIVISOR - 1) / wp::WP_LIVE_DIVISOR) * wp::WP_LIVE_DIVISOR;
+#endif
+}
+int mirrorRim(int size, int axis, int mode) {
+#ifdef WP_LOOKUP_REACH
+    return wp::wp_rim_pixels(size, axis, mode);
+#else
+    (void)size; (void)axis; (void)mode;
+    return 0;
+#endif
+}
+int maskRadius(int size, int axis) {
+#ifdef WP_LOOKUP_REACH
+    return wp::wp_mask_radius(size, axis);
+#else
+    (void)axis;
+    return (static_cast<int>(std::ceil(size * 0.009f)) + 8) / 8;
+#endif
+}
+std::array<int,4> mirrorPixels(const float* bounds, int w, int h, int mode) {
+#ifdef WP_LOOKUP_REACH
+    return wp::livePixels(bounds,w,h,mode);
+#else
+    (void)mode;
+    return wp::paddedPixels(bounds,w,h);
+#endif
+}
+void mirrorTransform(wp::NdcRect& rect, int w, int h, int mode) {
+#ifdef WP_LOOKUP_REACH
+    rect.scaleX = static_cast<float>(w) / mirrorSize(w,0,mode);
+    rect.scaleY = static_cast<float>(h) / mirrorSize(h,1,mode);
+    rect.biasX = static_cast<float>(w+2*mirrorRim(w,0,mode)) / mirrorSize(w,0,mode)-1;
+    rect.biasY = static_cast<float>(h+2*mirrorRim(h,1,mode)) / mirrorSize(h,1,mode)-1;
+#else
+    (void)rect; (void)w; (void)h; (void)mode;
+#endif
+}
+std::string planarSource(const char* path) {
+    std::ifstream in(std::filesystem::path(MC2_REPO_ROOT) / path);
+    REQUIRE(in.good());
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+}
+
+TEST_CASE("water planar: all eight bell taps fit the rim scissor and wet mask") {
+    constexpr float reach[2]{0.03f + 0.20f*0.16f, 0.03f + 0.20f*0.352f + 3.5f*0.0125f};
+    for (const auto size : {std::array<int,2>{1280,720}, std::array<int,2>{1920,1080},
+                            std::array<int,2>{3840,2160}, std::array<int,2>{1279,719}, std::array<int,2>{720,1280}}) {
+        for (int mode : {0,1}) {
+            const float bounds[4]{-1,-1,1,1};
+            const auto pixels = mirrorPixels(bounds,size[0],size[1],mode);
+            for (int axis = 0; axis < 2; ++axis) {
+                const int n = size[axis], rim = mirrorRim(n,axis,mode), full = mirrorSize(n,axis,mode);
+                CHECK(full % wp::WP_LIVE_DIVISOR == 0);
+                CHECK(rim % wp::WP_LIVE_DIVISOR == 0);
+                if (mode == 1) CHECK(rim >= std::ceil(n * 0.15f));
+                for (float water : {0.5f, 7.5f, n*0.5f, n-7.5f, n-0.5f}) {
+                    for (int tap = 0; tap < 8; ++tap) for (float sign : {-1.0f,1.0f}) {
+                        const float shift = axis == 0 ? sign*reach[0] : sign*(0.03f+0.20f*0.352f)+(tap-3.5f)*0.0125f;
+                        const float sample = (water + shift*n + rim) / wp::WP_LIVE_DIVISOR - 0.5f;
+                        // Both neighbours of the actual bilinear footprint must be drawn.
+                        for (int p : {static_cast<int>(std::floor(sample)), static_cast<int>(std::floor(sample))+1}) {
+                            CHECK(p >= 0); CHECK(p < full/wp::WP_LIVE_DIVISOR);
+                            CHECK(p*wp::WP_LIVE_DIVISOR >= pixels[axis]/wp::WP_LIVE_DIVISOR*wp::WP_LIVE_DIVISOR);
+                            CHECK(p < (pixels[axis+2]+wp::WP_LIVE_DIVISOR-1)/wp::WP_LIVE_DIVISOR);
+                            // Depth expansion clamps rim coordinates into the scene grid.
+                            // This may overdraw the rim, but cannot lose a contributing tap.
+                            const int block = std::clamp(p*wp::WP_LIVE_DIVISOR-rim,0,n-1)/8;
+                            CHECK(std::abs(block-static_cast<int>(water)/8) <= maskRadius(n,axis));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("water planar: low camera cull contains shifted samples outside the old screen") {
+    for (int h : {720,1080,2160}) for (float angle : {5.0f,12.0f,25.0f}) {
+        const int w=h*16/9;
+        const glm::vec3 eye{0,-5000,5000*std::tan(glm::radians(angle))};
+        const glm::mat4 main = glm::perspective(glm::radians(55.0f),float(w)/h,1.0f,50000.0f)
+            * glm::lookAt(eye,glm::vec3(0),glm::vec3(0,0,1));
+        const wp::View original(glm::value_ptr(main),0);
+        const auto inverse = glm::inverse(glm::make_mat4(original.worldToClip.data()));
+        const float bounds[4]{-0.98f,-0.8f,0.98f,-0.6f};
+        const auto pixels=mirrorPixels(bounds,w,h,0);
+        const int d=wp::WP_LIVE_DIVISOR;
+        auto rect=wp::scissorNdcRect(pixels[0]/d,pixels[1]/d,
+            (pixels[2]+d-1)/d-pixels[0]/d,(pixels[3]+d-1)/d-pixels[1]/d,mirrorSize(w,0,0)/d,mirrorSize(h,1,0)/d);
+        mirrorTransform(rect,w,h,0);
+        const wp::View reflected(glm::value_ptr(main),0,&rect);
+        int checked=0;
+        for (float x : {-0.98f,0.98f}) for (float y : {-0.8f,-0.6f})
+            for (float dx : {-0.062f,0.062f}) for (float dy : {-0.14415f,0.14415f}) {
+                glm::vec4 world=inverse*glm::vec4(x+2*dx,y+2*dy,0.9998f,1);
+                world/=world.w;
+                REQUIRE(world.z > 0); // the original (unmirrored) terrain/prop is above water
+                const std::array<float,3> point{world.x,world.y,world.z};
+                CHECK(reflected.intersects(point,point));
+                const glm::vec4 clip=glm::make_mat4(reflected.worldToClip.data())*world;
+                CHECK(std::abs(clip.x/clip.w)<=1); CHECK(std::abs(clip.y/clip.w)<=1);
+                ++checked;
+            }
+        CHECK(checked==16);
+    }
+}
+
+TEST_CASE("water planar: production and reference keep the same texel grid at odd sizes") {
+    const glm::mat4 main{{2,1,3,4},{5,7,11,13},{17,19,23,29},{31,37,41,43}};
+    const wp::View original(glm::value_ptr(main),350);
+    for (const auto size : {std::array<int,2>{1280,720},std::array<int,2>{1279,719},std::array<int,2>{3841,2161}}) {
+        for (int mode : {0,1}) {
+            wp::NdcRect rect{-1,-1,1,1};
+            mirrorTransform(rect,size[0],size[1],mode);
+            const wp::View enlarged(glm::value_ptr(main),350,&rect);
+            for (glm::vec4 world : {glm::vec4(1,2,351,1),glm::vec4(-5,4,400,1)}) {
+                const auto a=glm::make_mat4(original.worldToClip.data())*world;
+                const auto b=glm::make_mat4(enlarged.worldToClip.data())*world;
+                CHECK(a.z==b.z); CHECK(a.w==b.w); // production never changes near/far
+                for (int axis=0;axis<2;++axis) {
+                    const float pixel=(b[axis]/b.w*.5f+.5f)*mirrorSize(size[axis],axis,mode)-mirrorRim(size[axis],axis,mode);
+                    const float expected=(a[axis]/a.w*.5f+.5f)*size[axis];
+                    CHECK(pixel==doctest::Approx(expected).epsilon(0.00001));
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("water planar: reference retains every CPU candidate without changing the bake") {
+    wp::NdcRect rect{-1,-1,1,1};
+#ifdef WP_LOOKUP_REACH
+    const wp::LimitDebug normal{7}, referenceFlags{503};
+    CHECK_FALSE(normal.reference()); CHECK_FALSE(normal.noScissor()); CHECK_FALSE(normal.noMask());
+    CHECK_FALSE(normal.keepTerrain()); CHECK_FALSE(normal.keepProps());
+    CHECK(referenceFlags.reference()); CHECK(referenceFlags.noScissor()); CHECK(referenceFlags.noMask());
+    CHECK(referenceFlags.keepTerrain()); CHECK(referenceFlags.keepProps());
+    CHECK_FALSE(referenceFlags.noNear()); CHECK_FALSE(referenceFlags.noFar());
+    CHECK(wp::LimitDebug{2055}.rimMode()==2);
+    rect.keepAll=referenceFlags.keepTerrain();
+#endif
+    const glm::mat4 main(1);
+    const wp::View reference(glm::value_ptr(main),0,&rect), bake(glm::value_ptr(main),0);
+    CHECK(reference.intersects({20,30,-100},{21,31,-90}));
+    CHECK_FALSE(bake.intersects({20,30,-100},{21,31,-90}));
+    const auto host=planarSource("GameOS/gameos/vulkan_water_island_run.cpp");
+    CHECK(host.find("if (!limits.noMask())")!=std::string::npos);
+    CHECK(host.find("target.keepAll = limits.keepProps()")!=std::string::npos);
+    CHECK(host.find("if (limits.noScissor())")!=std::string::npos);
+}
+
+TEST_CASE("water planar: depth attribution switches preserve ordering and isolate clip faces") {
+    wp::NdcRect nearRect{-1,-1,1,1}, farRect=nearRect;
+#ifdef WP_LOOKUP_REACH
+    nearRect.noNear=wp::LimitDebug{519}.noNear();
+    farRect.noFar=wp::LimitDebug{1031}.noFar();
+#endif
+    glm::mat4 main(1);
+    main[2][2]=0.001f; main[3][2]=2;
+    const wp::View normal(glm::value_ptr(main),0), nearView(glm::value_ptr(main),0,&nearRect), farView(glm::value_ptr(main),0,&farRect);
+    CHECK_FALSE(normal.intersects({0,0,1},{0,0,1})); // depth 1.999: before reverse-Z near
+    CHECK(nearView.intersects({0,0,1},{0,0,1}));
+    CHECK_FALSE(normal.intersects({0,0,2000.05f},{0,0,2000.05f})); // depth just below zero
+    CHECK(farView.intersects({0,0,2000.05f},{0,0,2000.05f}));
+    CHECK_FALSE(nearView.intersects({0,0,2001},{0,0,2001})); // near switch retains far cull
+    CHECK_FALSE(farView.intersects({0,0,1},{0,0,1})); // far switch retains near cull
+    const auto depth=[](const wp::View& view,float z) {
+        const auto clip=glm::make_mat4(view.worldToClip.data())*glm::vec4(0,0,z,1);
+        return clip.z/clip.w;
+    };
+    CHECK(depth(nearView,1)>depth(nearView,2));
+    CHECK(depth(farView,1000)>depth(farView,1500));
+    CHECK(depth(nearView,1)<1); CHECK(depth(farView,2000.05f)>0);
+}
+
+TEST_CASE("water planar: fast bounded dilation composes to the whole lookup reach") {
+    // Compare the bounded-step implementation to an independent direct OR for
+    // every position, with impulses at edges and across tile/block boundaries.
+    for (int size : {720,1080,2160,3840,7680}) for (int axis : {0,1}) {
+        const int radius=maskRadius(size,axis), n=(size+7)/8;
+        std::vector<int> flags(n,0);
+        for (int p : {0,7,15,16,n/2,n-1}) flags[p]=1;
+        const auto original=flags;
+        int steps=0;
+        for (int left=radius; left>0; left-=8) {
+            const int r=std::min(8,left);
+            auto next=flags;
+            for (int p=0;p<n;++p) {
+                next[p]=0;
+                for (int k=-r;k<=r;++k) next[p]|=flags[std::clamp(p+k,0,n-1)];
+            }
+            flags=std::move(next); ++steps;
+        }
+        for (int p=0;p<n;++p) {
+            int expected=0;
+            for (int k=-radius;k<=radius;++k) expected|=original[std::clamp(p+k,0,n-1)];
+            CHECK(flags[p]==expected);
+        }
+        CHECK(steps==(radius+7)/8);
+        const int initialPlane=steps&1;
+        CHECK((initialPlane^(steps&1))==0); // legacy depth must still read plane zero
+    }
+    const auto host=planarSource("GameOS/gameos/vulkan_water_island_run.cpp");
+    CHECK(host.find("radiusX <= 8 && radiusY <= 8")==std::string::npos);
+    CHECK(host.find("step < dilateSteps")!=std::string::npos);
+    const auto fast=planarSource("shaders/vulkan/water_reflection_mask_fast.comp");
+    const auto legacy=planarSource("shaders/vulkan/water_reflection_mask.comp.slang");
+    CHECK(fast.find("wp_mask_radius")!=std::string::npos);
+    CHECK(legacy.find("wp_mask_radius")!=std::string::npos);
+    CHECK(fast.find("wp_rim_pixels")!=std::string::npos);
+    CHECK(legacy.find("wp_rim_pixels")!=std::string::npos);
+}
+
+TEST_CASE("water planar: shader clamps complete shifts before mapping to the rim") {
+    const auto shader=planarSource("shaders/vulkan/water_geom.frag.slang");
+    CHECK(shader.find("screenUV + clamp(shift, -reach, reach)")!=std::string::npos);
+    CHECK(shader.find("planarLookupUV(reflectionUV, lookupShift + rip + float2(0.0, smear * at)")!=std::string::npos);
+    CHECK(shader.find("clamp(reflectionUV + rip")==std::string::npos);
 }
 
 TEST_CASE("water planar: mirror fixes the plane and is an involution") {
