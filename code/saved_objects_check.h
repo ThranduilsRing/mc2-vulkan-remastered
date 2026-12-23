@@ -19,6 +19,9 @@
 #include <optional>
 #include <string_view>
 #include <cstring>
+#include <vector>
+#include <array>
+#include <span>
 #include "team_save_data.h"
 #include "commander_save_data.h"
 
@@ -27,13 +30,14 @@ namespace mc2_saved_objects {
 // Validate home membership before teardown; sparse legacy IDs remain valid.
 template<class File>
 bool checkHomes(File& file, long objectPacket, long commanderPacket, bool teamValues, bool commanderValues) {
-    auto read = [&]<class T>(long packet, T& value, bool tagged, uint32_t tag, bool prefix = false) {
+    auto read = [&]<class T>(long packet, T& value, bool tagged, uint32_t tag, bool prefix = false, mc2::save::Bytes* keep = nullptr) {
         if (packet < 0 || packet >= file.getNumPackets() || file.seekPacket(packet) != 0) return false;
         const auto size = file.getPacketSize();
         const auto expected = tagged ? mc2::save::encodeTaggedRecord(T{}, tag).size() : sizeof(T);
         if (size < expected || (!prefix && size != expected) || size > expected + 4 + 1024 * 4) return false;
         mc2::save::Bytes bytes(size);
         if (file.readPacket(packet, bytes.data()) != size) return false;
+        if (keep) *keep = bytes;
         if (tagged) return mc2::save::decodeTaggedRecord(std::span(bytes).first(expected), value, tag);
         std::memcpy(&value, bytes.data(), sizeof(T));
         return true;
@@ -52,8 +56,17 @@ bool checkHomes(File& file, long objectPacket, long commanderPacket, bool teamVa
     std::array<bool, MAX_TEAMS> teamIds{};
     for (long i = 0; i < teams.numTeams; ++i) {
         TeamData team{};
-        if (!read(teamPacket + 1 + i, team, teamValues, mc2::save::teamDataTag, true) ||
+        mc2::save::Bytes bytes;
+        if (!read(teamPacket + 1 + i, team, teamValues, mc2::save::teamDataTag, true, &bytes) ||
             team.id < 0 || team.id >= MAX_TEAMS || teamIds[team.id]) return false;
+        // Team::Load Fatals on a roster it cannot read, after teardown: refuse it here instead.
+        const size_t rosterPrefix = teamValues ? mc2::save::encodeTaggedRecord(TeamData{}, mc2::save::teamDataTag).size() : sizeof(TeamData);
+        if (bytes.size() > rosterPrefix) {
+            std::vector<uint32_t> roster;
+            mc2::save::Archive archive(std::span(bytes).subspan(rosterPrefix));
+            archive.sequence(roster, MAX_MOVERS_PER_TEAM);
+            if (!archive.finish() || roster.size() != static_cast<size_t>(team.rosterSize)) return false;
+        } else if (team.rosterSize > 120) return false;
         teamIds[team.id] = true;
         homeTeam |= team.id == teams.homeTeamId;
     }
@@ -72,6 +85,33 @@ bool checkHomes(File& file, long objectPacket, long commanderPacket, bool teamVa
         homeCommander |= commander.id == commanders.homeCommanderId;
     }
     return homeCommander;
+}
+
+// The object manager's building lists (gate controls, special buildings, power generators) are fixed arrays filled from the map: a full list
+// refuses the next building instead of writing past its end (Astra #131). Returns the index the building got.
+template<class T, std::size_t N>
+std::optional<long> appendBounded(T (&list)[N], long& count, T value) {
+    if (count < 0 || count >= static_cast<long>(N)) return std::nullopt;
+    list[count] = value;
+    return count++;
+}
+
+// Number of watch-list slots a load restores: the ids 0..maxObjects, the same range Save writes (Astra #130).
+inline long watchRestoreCount(long maxObjects) { return maxObjects + 1; }
+
+// The current-mission number packet: read into a buffer sized from the packet, never into the 4-byte target
+// directly (Astra #152). A longer packet (an 8-byte long of a Mac build) gives its low word. A short or unreadable one gives nothing: the
+// caller refuses the save, because a made-up 0 would send the campaign back to its first mission.
+template<class File>
+std::optional<long> readCurrentMissionNum(File& file, long packet) {
+    if (packet < 0 || packet >= file.getNumPackets() || file.seekPacket(packet) != 0) return std::nullopt;
+    const auto size = file.getPacketSize();
+    if (size < static_cast<decltype(size)>(sizeof(int32_t)) || size > 64) return std::nullopt;
+    std::vector<unsigned char> buffer(static_cast<size_t>(size));
+    if (file.readPacket(packet, buffer.data()) != size) return std::nullopt;
+    int32_t value = 0;
+    std::memcpy(&value, buffer.data(), sizeof(value));
+    return value;
 }
 
 // Order matters: the loader tests the sizes in this order and the first match wins.

@@ -414,3 +414,45 @@ TEST_CASE("save sections: FIX1 is an optional known section a container carries"
     REQUIRE(out.has_value());
     CHECK(*out == FixSection{});
 }
+
+#include "save_marks_section.h"
+
+TEST_CASE("save sections: MRK1 keeps identified and salvaged units by object number") {
+    using namespace mc2::save;
+    const std::vector<UnitMark> in = {{3, markIdentified, 12.25f}, {8, markSalvaged, 0.0f}, {900, markIdentified | markSalvaged, 0.5f}};
+    const Bytes bytes = encodeMarksSection(in);
+    REQUIRE_FALSE(bytes.empty());
+    const auto out = decodeMarksSection(marksSectionVersion, bytes, 900);
+    REQUIRE(out.has_value());
+    CHECK(*out == in);
+    CHECK(encodeMarksSection({}).empty());  // no marks, no section: such a save keeps its bytes
+
+    SectionContainer c;
+    c.add(tagMarks, marksSectionVersion, false, bytes);
+    Bytes wire;
+    REQUIRE(encodeSections(c, wire));
+    SectionContainer back;
+    REQUIRE(decodeSections(wire, back));
+    REQUIRE(back.find(tagMarks) != nullptr);  // a known tag, not dropped
+    CHECK(back.find(tagMarks)->payload == bytes);
+    CHECK(back.find(tagFix) == nullptr);
+}
+
+TEST_CASE("save sections: a malformed MRK1 marks nothing") {
+    using namespace mc2::save;
+    const auto refused = [](std::vector<UnitMark> units, std::uint32_t maxHandle = 100) {
+        return !decodeMarksSection(marksSectionVersion, encodeMarksSection(std::move(units)), maxHandle).has_value();
+    };
+    const Bytes good = encodeMarksSection({{5, markSalvaged, 0.0f}, {6, markIdentified, 1.0f}});
+    REQUIRE(decodeMarksSection(marksSectionVersion, good, 6).has_value());
+    for (std::size_t cut = 0; cut < good.size(); ++cut)
+        CHECK_FALSE(decodeMarksSection(marksSectionVersion, std::span(good).first(cut), 6).has_value());
+    CHECK_FALSE(decodeMarksSection(marksSectionVersion + 1, good, 6).has_value());
+    CHECK_FALSE(decodeMarksSection(marksSectionVersion, good, 5).has_value());  // object 6 does not exist
+    CHECK(refused({{0, markSalvaged, 0.0f}}));
+    CHECK(refused({{5, markSalvaged, 0.0f}, {5, markIdentified, 0.0f}}));
+    CHECK(refused({{6, markSalvaged, 0.0f}, {5, markSalvaged, 0.0f}}));
+    CHECK(refused({{5, 0, 0.0f}}));
+    CHECK(refused({{5, 4, 0.0f}}));
+    CHECK(refused({{5, markIdentified, std::numeric_limits<float>::quiet_NaN()}}));
+}

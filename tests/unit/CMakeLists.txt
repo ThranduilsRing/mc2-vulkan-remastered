@@ -826,6 +826,7 @@ target_sources(mc2_tests PRIVATE
     test_terrain_spec.cpp
     ${MC2_WORKTREE_ROOT}/code/save_archive.cpp
     test_save_sections.cpp
+    test_camera_save_restore.cpp  # 1040: zoom, tilt and rotation of a loaded game
     test_save_field_omission.cpp
     test_commander_archive.cpp
     test_media_cue_archive.cpp

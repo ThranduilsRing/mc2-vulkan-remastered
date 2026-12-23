@@ -8,8 +8,15 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <optional>
+#include <sstream>
 #include <string>
+
+#ifndef MC2_REPO_ROOT
+#define MC2_REPO_ROOT "."
+#endif
 
 TEST_CASE("saved objects: home identities reject malformed tagged and legacy fixtures") {
     struct Packets {
@@ -275,4 +282,126 @@ TEST_CASE("saved objects: sizes read back from a real PacketFile drive the check
 		in.close();
 	}
 	remove(path.c_str());
+}
+
+TEST_CASE("saved objects: team roster beyond the prefix needs a matching extended roster (Astra #150)") {
+    struct Packets {
+        std::vector<mc2::save::Bytes> data;
+        long cursor = 0;
+        long getNumPackets() const { return static_cast<long>(data.size()); }
+        int seekPacket(long p) { cursor = p; return 0; }
+        size_t getPacketSize() const { return data[cursor].size(); }
+        size_t readPacket(long p, unsigned char* out) {
+            std::memcpy(out, data[p].data(), data[p].size());
+            return data[p].size();
+        }
+    } file;
+    for (bool tagged : {false, true}) {
+        auto bytes = [tagged](auto value, uint32_t tag) {
+            if (tagged) return mc2::save::encodeTaggedRecord(value, tag);
+            const auto* p = reinterpret_cast<const uint8_t*>(&value);
+            return mc2::save::Bytes(p, p + sizeof(value));
+        };
+        TeamStaticData teams{};
+        teams.numTeams = 1;
+        teams.homeTeamId = 6;
+        TeamData team{};
+        team.id = 6;
+        StaticCommanderData commanders{1, 7};
+        CommanderData commander{};
+        commander.id = 7;
+        commander.teamId = 6;
+        auto fixture = [&](const mc2::save::Bytes& extra) {
+            auto t = bytes(team, mc2::save::teamDataTag);
+            t.insert(t.end(), extra.begin(), extra.end());
+            file.data = {bytes(teams, mc2::save::teamStaticTag), t, {},
+                         bytes(commanders, mc2::save::commanderStaticTag), bytes(commander, mc2::save::commanderDataTag)};
+        };
+        auto valid = [&] { return mc2_saved_objects::checkHomes(file, 2, 3, tagged, tagged); };
+        team.rosterSize = 121;
+        fixture({});
+        CHECK_FALSE(valid()); // oversize roster with no extended part
+        fixture({1, 2, 3});
+        CHECK_FALSE(valid()); // malformed extended part
+        team.rosterSize = 120;
+        fixture({});
+        CHECK(valid());
+    }
+}
+
+TEST_CASE("saved objects: gate control append is refused at capacity (Astra #131)") {
+    int list[50] = {}, building = 7;
+    long count = 0;
+    for (long i = 0; i < 50; ++i) CHECK(mc2_saved_objects::appendBounded(list, count, building).value_or(-1) == i);
+    CHECK_FALSE(mc2_saved_objects::appendBounded(list, count, building).has_value()); // the 51st building
+    CHECK(count == 50);
+    count = -1;
+    CHECK_FALSE(mc2_saved_objects::appendBounded(list, count, building).has_value());
+}
+
+TEST_CASE("saved objects: every fixed building list of a load is filled through the bounded append (1040)") {
+    std::ifstream in(std::filesystem::path(MC2_REPO_ROOT) / "code/objmgr_io.cpp", std::ios::binary);
+    std::stringstream all;
+    all << in.rdbuf();
+    const std::string text = all.str();
+    REQUIRE(text.find("GameObjectManager::Load") != std::string::npos);
+    CHECK(text.find("[numGateControls++]") == std::string::npos);
+    CHECK(text.find("[numSpecialBuildings++]") == std::string::npos);
+    CHECK(text.find("[numPowerGenerators++]") == std::string::npos);
+    CHECK(text.find("j<mc2_saved_objects::watchRestoreCount(_maxObj)") != std::string::npos);
+}
+
+// Artillery needs the whole object layer to construct, so the two statements that make a strike loaded in its run show its bomber are checked in
+// the source: init clears the flag (a reused pool slot), and the first presentation of a round starts the bomber even when the save says started.
+TEST_CASE("saved objects: a bombing run that was under way when the game was saved starts its bomber again (1040)") {
+    std::ifstream in(std::filesystem::path(MC2_REPO_ROOT) / "code/artlry.cpp", std::ios::binary);
+    std::stringstream all;
+    all << in.rdbuf();
+    const std::string text = all.str();
+    const auto init = text.find("void Artillery::init (bool create)");
+    REQUIRE(init != std::string::npos);
+    CHECK(text.substr(init, text.find("\n}", init) - init).find("bombRunStarted = false;") != std::string::npos);
+    const auto present = text.find("void Artillery::updatePresentation()");
+    REQUIRE(present != std::string::npos);
+    const std::string body = text.substr(present, text.find("\n}", present) - present);
+    const auto start = body.find("const bool presentationStart = !presentationInitialized;");
+    const auto run = body.find("(!bombRunStarted || presentationStart)");
+    REQUIRE(start != std::string::npos);
+    REQUIRE(run != std::string::npos);
+    CHECK(start < run);
+    // Saved after the impact: no second fly-over.
+    const auto over = body.find("if (presentationStart && bombRunStarted && info.strike.timeToImpact <= 0.0f)");
+    REQUIRE(over != std::string::npos);
+    CHECK(over < run);
+}
+
+TEST_CASE("saved objects: watch restore covers the last valid id (Astra #130)") {
+    CHECK(mc2_saved_objects::watchRestoreCount(10) == 11);
+}
+
+namespace {
+struct FakePackets {
+    std::vector<std::vector<unsigned char>> data;
+    long cursor = 0;
+    long getNumPackets() const { return static_cast<long>(data.size()); }
+    int seekPacket(long p) { if (p < 0 || p >= static_cast<long>(data.size())) return 1; cursor = p; return 0; }
+    int getPacketSize() const { return static_cast<int>(data[cursor].size()); }
+    int readPacket(long p, unsigned char* out) {
+        std::memcpy(out, data[p].data(), data[p].size());
+        return static_cast<int>(data[p].size());
+    }
+};
+}
+
+TEST_CASE("saved objects: current-mission packet larger than a long is read safely (Astra #152)") {
+    FakePackets f;
+    f.data = {{7, 0, 0, 0, 9, 9, 9, 9, 9, 9, 9, 9}};
+    CHECK(mc2_saved_objects::readCurrentMissionNum(f, 0) == 7);
+    f.data = {{3, 0, 0, 0}};
+    CHECK(mc2_saved_objects::readCurrentMissionNum(f, 0) == 3);
+    // A short, huge or missing packet is damage: the load is refused, it does not go on with mission 0.
+    f.data = {{1, 2}, std::vector<unsigned char>(4096)};
+    CHECK_FALSE(mc2_saved_objects::readCurrentMissionNum(f, 0).has_value());
+    CHECK_FALSE(mc2_saved_objects::readCurrentMissionNum(f, 1).has_value());
+    CHECK_FALSE(mc2_saved_objects::readCurrentMissionNum(f, 5).has_value());
 }

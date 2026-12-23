@@ -21,6 +21,7 @@
 #include "combat_clock_archive.h"
 #include "save_brain_section.h"
 #include "save_fix_section.h"
+#include "save_marks_section.h"
 #include "utils/mc2log.h"
 //******************************************************************************************
 //	saveload.cpp - This file contains the mission Save Load class code
@@ -130,6 +131,26 @@ static mc2::save::Bytes captureFixSection()
 		}
 	}
 	return mc2::save::encodeFixSection(std::move(fix));
+}
+
+// MRK1: enemies the player has identified and units that changed sides (save_marks_section.h). The player's own side is always in view, so its
+// "identified" is not written; a mission without marks writes no section.
+static mc2::save::Bytes captureMarksSection()
+{
+	std::vector<mc2::save::UnitMark> units;
+	for (auto* mover : std::span(ObjectManager->moverList, ObjectManager->getNumMovers())) {
+		if (!mover) continue;
+		const bool own = mover->getTeam() && Team::home && mover->getTeam()->isFriendly(Team::home);
+		mc2::save::UnitMark mark{static_cast<std::uint32_t>(mover->getHandle())};
+		if (!own && mover->displayContactHold.modelSeen) {
+			mark.marks |= mc2::save::markIdentified;
+			mark.lastDetected = mover->displayContactHold.lastDetected;
+		}
+		if (mover->salvaged) mark.marks |= mc2::save::markSalvaged;
+		if (mark.marks) units.push_back(mark);
+	}
+	std::ranges::sort(units, {}, &mc2::save::UnitMark::handle);
+	return mc2::save::encodeMarksSection(std::move(units));
 }
 
 void Mission::save (mc2::czstring saveFileName)
@@ -383,6 +404,8 @@ void Mission::save (mc2::czstring saveFileName)
         sections.add(mc2::save::tagTechBrain, mc2::save::techBrainSectionVersion, false, std::move(techBrain));
     if (auto stances = mc2::stance::saveSection(); !stances.empty())
         sections.add(mc2::save::tagStance, mc2::stance::kSectionVersion, false, std::move(stances));
+    if (auto marks = captureMarksSection(); !marks.empty())
+        sections.add(mc2::save::tagMarks, mc2::save::marksSectionVersion, false, std::move(marks));
     if (auto fix = captureFixSection(); !fix.empty())
         sections.add(mc2::save::tagFix, mc2::save::fixSectionVersion, false, std::move(fix));
     mc2::save::Bytes container;

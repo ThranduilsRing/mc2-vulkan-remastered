@@ -42,8 +42,9 @@ struct DisplayContactHold {
         if (contact.blip) { lastDetected = now; detected = contact; }
         if (contact.model) { lastSeen = now; modelSeen = true; }
         else if (!contact.blip && now - lastDetected >= kHold) modelSeen = false;
-        // A contact still on sensors keeps the model it was seen with: a hold that expires while it is detected pops it to an icon and back.
-        const ContactVisibility want = (now - lastSeen < kModelHold || (modelSeen && contact.blip)) ? contactVisibility(CONTACT_VISUAL)
+        // A contact keeps the model it was seen with until the sensors have lost it for kHold: a hold that expires while it is detected, or a sensor
+        // gap of a few frames, pops it to an icon and back.
+        const ContactVisibility want = (now - lastSeen < kModelHold || modelSeen) ? contactVisibility(CONTACT_VISUAL)
             : !contact.blip && now - lastDetected < kHold ? detected : contact;
         const int wantLevel = level(want);
         if (wantLevel != shownLevel) {
@@ -54,6 +55,8 @@ struct DisplayContactHold {
         shown = want;
         return want;
     }
+    // A unit identified before the save is still identified after the load, and is forgotten at the same scenario time (save_marks_section.h).
+    void restoreIdentified(float savedLastDetected) { modelSeen = true; lastDetected = savedLastDetected; }
     // True once per change of the raw (detected) or shown level since the last call; call after update().
     bool traceChanged(const ContactVisibility& raw) {
         const int r = level(raw);
