@@ -31,32 +31,36 @@ struct Watch {
     bool lateRow() const { return lateMs > kLateRowMs; }
 };
 
-// Hang dump verdict: the frame counter still for kFrameMs and no load checkpoint for kLoadMs, once per stall. `lastLoadMs` comes from
-// load checkpoints only: a pumped wait on a sim worker or the GPU keeps the window answering but must not hide a hang (11-29 review).
+// Hang dump verdict: the frame counter still for kFrameMs outside loading, once per stall. A load that stands inside one frame (a quick
+// load) does not count: until 12-23 its 8 s were added to the 5 s of the save after it, and a slow PC got a hang dump of a game that ran
+// on (merge-1223-121700). `lastLoadMs` comes from load checkpoints and held loads (LoadHold) only:
+// a pumped wait on a sim worker or the GPU keeps the window answering but must not hide a hang (11-29 review).
 struct HangClock {
-    static constexpr std::uint64_t kFrameMs = 12000, kLoadMs = 4000;
+    static constexpr std::uint64_t kFrameMs = 12000;
     std::uint32_t lastFrame = 0;
     std::uint64_t frameChangedMs = 0;
     bool dumped = false;
     bool step(std::uint64_t now, std::uint32_t frame, std::uint64_t lastLoadMs) {
         if (frame != lastFrame) { lastFrame = frame; frameChangedMs = now; dumped = false; return false; }
-        if (frame == 0 || dumped || now - frameChangedMs <= kFrameMs || now - lastLoadMs <= kLoadMs) return false;
+        if (frame == 0 || dumped || now - (std::max)(frameChangedMs, lastLoadMs) <= kFrameMs) return false;
         return dumped = true;
     }
 };
 
 // The load stamp HangClock reads: an open HangLoadScope holds the dump off for kCapMs since its last checkpoint, so a load
-// that stops progressing still dumps. Otherwise the last load checkpoint. `scope` names the newest scope opened (0 = none open), so
-// a scope that opens right after another closed, between two samples, gets its own cap.
+// that stops progressing still dumps. Otherwise the last load checkpoint, or the last sample that found a load held (not every
+// scope ends with a checkpoint). `scope` names the newest scope opened (0 = none open), so a scope that opens right after another
+// closed, between two samples, gets its own cap.
 struct LoadHold {
     static constexpr std::uint64_t kCapMs = 60000;
     std::uint32_t open = 0;
     std::uint64_t openSinceMs = 0;
+    std::uint64_t heldMs = 0;
     std::uint64_t stamp(std::uint64_t now, std::uint32_t scope, std::uint64_t lastPumpMs) {
-        if (scope == 0) { open = 0; return lastPumpMs; }
+        if (scope == 0) { open = 0; return (std::max)(lastPumpMs, heldMs); }
         if (open != scope) { open = scope; openSinceMs = now; }
         openSinceMs = (std::max)(openSinceMs, lastPumpMs);
-        return now - openSinceMs < kCapMs ? now : openSinceMs;
+        return now - openSinceMs < kCapMs ? heldMs = now : openSinceMs;
     }
 };
 
