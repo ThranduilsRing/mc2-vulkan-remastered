@@ -88,18 +88,18 @@ bool createPass(WaterIsland* s, WaveField& b) {
 }
 }  // namespace
 
-bool ensure_wave_field(WaterIsland* s) {
-    if (s->waveField) return true;
+void ensure_wave_field(WaterIsland* s) {
+    if (s->waveField) return;   // tried once, also when it failed
     auto b = std::make_unique<WaveField>();
-    if (!createImage(s, *b)) return false;
-    if (!createPass(s, *b)) vlog("WAVE_FIELD missing: the water keeps the sliding ripple map.");
+    s->waveFieldImage = createImage(s, *b);
+    if (!s->waveFieldImage || !createPass(s, *b)) vlog("WAVE_FIELD missing: the water keeps the sliding ripple map.");
     s->waveField = std::move(b);
-    return true;
 }
 
-void prepare_wave_field(WaterIsland* s, uint32_t par, VkBuffer ringBuffer, WaterFsParams& params) {
+void prepare_wave_field(WaterIsland* s, uint32_t par, VkBuffer ringBuffer, bool visualField, WaterFsParams& params) {
+    ensure_wave_field(s);
     auto& b = *static_cast<WaveField*>(s->waveField.get());
-    if (!b.bound[par]) {
+    if (s->waveFieldImage && !b.bound[par]) {   // without the image prepare_wave_packets keeps binding 20 valid
         const VkDescriptorImageInfo image{b.sampler.get(), b.all.get(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         write.dstSet = s->set[par]; write.dstBinding = 20; write.descriptorCount = 1;
@@ -111,9 +111,11 @@ void prepare_wave_field(WaterIsland* s, uint32_t par, VkBuffer ringBuffer, Water
         mc2vk::writeDynamicBinding(s->device, b.sets[par], 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, ringBuffer, sizeof(WaterFsParams));
         b.ring[par] = ringBuffer;
     }
-    // foam.w = the shore variety; debug.y = 1 on Low, which draws no waves. fog_color.w tells the shader that this frame's waves are there.
-    s->waveFieldOn = b.pipe && params.foam[3] >= 4.5f && params.debug[1] < 0.5f;
-    params.fog_color[3] = s->waveFieldOn ? 1.0f : 0.0f;
+    // fog_color.w tells both shaders which waves this frame has.
+    const auto tiles = b.pipe ? mc2::water::waveTilesFor(params.foam[3], params.debug[1], params.hazeHorizon[3], params.f3[3], visualField)
+                              : mc2::water::WaveTiles::None;
+    s->waveFieldOn = tiles != mc2::water::WaveTiles::None;
+    params.fog_color[3] = static_cast<float>(tiles);
 }
 
 void record_wave_field(WaterIsland* s, VkCommandBuffer cb, uint32_t par, uint32_t frameOffset) {

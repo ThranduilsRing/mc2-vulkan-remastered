@@ -230,6 +230,7 @@ bool prepare_wave_packets(WaterIsland* s, uint32_t par, float patchHalfMap) {
         write.dstSet = s->set[par]; write.dstBinding = 17; write.descriptorCount = 1;
         write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; write.pImageInfo = &image;
         vkUpdateDescriptorSets(s->device, 1, &write, 0, nullptr);
+        if (!s->waveFieldImage) { write.dstBinding = 20; vkUpdateDescriptorSets(s->device, 1, &write, 0, nullptr); }   // never read: a stand-in
         b.bound[par] = true;
     }
     return true;

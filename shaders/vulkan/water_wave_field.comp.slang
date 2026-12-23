@@ -8,7 +8,7 @@ RWTexture2DArray<float4> uLevel[10];   // constant indices only, as in hzb_reduc
 struct Params { float4 v[23]; };                      // WaterFsParams (vulkan_water_island.h)
 [[vk::binding(1, 0)]] ConstantBuffer<Params> P;
 #define WT_TIME (P.v[1].x)                            // f0.x, the shader clock
-#define WT_ROW  (P.v[19].w > 0.0 ? 1 : 0)             // hazeHorizon.w, the atoll sea
+#define WT_ROW  (P.v[0].w > 1.5 ? 1 : 0)              // fog_color.w, the host's WaveTiles (water_atoll_bake.h): 2 = the atoll sea
 
 struct LevelWave { float2 turns; float2 slope; float phase; float all; float seen; };   // slope: what this level keeps of it
 groupshared LevelWave gWave[WT_WAVES];
