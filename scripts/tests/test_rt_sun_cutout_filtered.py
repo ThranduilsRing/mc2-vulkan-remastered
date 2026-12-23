@@ -108,3 +108,10 @@ def test_prop_arrays_rebase_resident_mips_for_low_quality():
                       "image.mipCount = static_cast<int>(mips)", "sourceMip = m + firstMip",
                       "image.pixels.insert(image.pixels.end(), a->levels[sourceMip].begin(), a->levels[sourceMip].end())"):
         assert statement in upload
+
+
+def test_cutout_geometry_reports_each_primitive_once():
+    # The sun ray multiplies one transmittance per any-hit candidate; a duplicated report of a half-covered wire would darken it twice.
+    text = (ROOT / "GameOS" / "gameos" / "vk_rt_acceleration.cpp").read_text(encoding="utf-8")
+    assert "g.opaque ? VK_GEOMETRY_OPAQUE_BIT_KHR : VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR" in text
+    assert "static_cast<uint32_t>(VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR)" in text
