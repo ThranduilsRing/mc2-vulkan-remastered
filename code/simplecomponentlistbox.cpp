@@ -18,6 +18,7 @@ SimpleComponentListBox.cpp			: Implementation of the SimpleComponentListBox comp
 #include "mc2fmt.h"
 #include "memfunc.h"
 #include "logisticsscreen.h"
+#include "loadout_list_lines.h"
 
 void syncWeaponLoadout( LogisticsScreen* screen, ComponentListBox& box, mc2::czstring listKey )
 {
@@ -63,8 +64,11 @@ void ComponentListBox::setMech( LogisticsVariant* pMech )
 
 		setComponents( componentCount, components );
 		
-		int sensor = pMech->getSensorID().value_or(-1);
-		int ECM = pMech->getECM().value_or(-1);
+		// An installed sensor / ECM is already one of the components listed above.
+		const auto extra = mc2::loadout_list::electronicsExtraLines( pMech->hasSensor(), pMech->hasECM(),
+			pMech->getSensorID(), pMech->getECM() );
+		int sensor = extra.sensorId;
+		int ECM = extra.ecmId;
 
 		if ( sensor > 0 )
 		{
@@ -171,7 +175,8 @@ void ComponentListBox::setComponents( long componentCount, LogisticsComponent** 
 						break;
 
 					auto textItem = std::make_unique<aTextListItem>( IDS_SALVAGE_AREA_COMPONENTS );
-					if ( finalList[j]->getType() != COMPONENT_FORM_JUMPJET )
+					if ( mc2::loadout_list::lineShowsCount( finalList[j]->getType() == COMPONENT_FORM_JUMPJET,
+						finalList[j]->getType() == COMPONENT_FORM_SENSOR, finalList[j]->getType() == COMPONENT_FORM_ECM ) )
 					{
 						textItem->setText( std::format( "{:d}/{:d} {}", mc2::fmt::as_i32( finalListCount[j] ), mc2::fmt::as_i32( finalListCount[j] ), mc2::fmt::safe( finalList[j]->getName() ) ) );
 					}
