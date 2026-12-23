@@ -279,7 +279,11 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
     if (dvHidden(vTree.y > 0.5 ? DV_TREES : DV_PROPS)) discard;   // scene debug view: trees / props hidden
     int4 packet = packetHalf(input.vPacketIdx, 1u);
     uPacket.packetAlphaTest = packet.x;
-    uPacket.coverageFringePass = packet.y;
+    uPacket.coverageFringePass = packet.y & 1;
+    // WINDOWS-1221: above the fringe bit, the packet's night glass mask layer + 1 in its albedo bucket (prop_lit_core.h packFringeGlass).
+    // Only a leaf with a lit core behind it and a packet with a mask layer samples it; every other fragment's weight is exactly 0.
+    const int glassLayer = (packet.y >> 1) - 1;
+    const bool sampleGlass = glassLayer >= 0 && any(vCoreGlow > 0.0);
     uPacket.materialId = packet.z;
     uPacket.objectId = packet.w;
 
@@ -287,7 +291,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
     float3 materialAlbedo = float3(0);
     float3 poolLight = float3(0);
     bool haveAlbedo = false;
-    float glassAlpha = 1.0;   // the raw albedo sample's alpha: the bake codes filled glass as 255 - 5 * fraction (WINDOWS-1221)
+    float glassWeight = 0.0;   // the filled-glass fraction under this fragment, from the packet's own mask layer (WINDOWS-1221)
     float materialAO = 1.0;
     float3 outputNormalStuff = vNormalStuff;
     // VK-GBUFFER1-CENSUS-1: which GBuffer1 shadow CLASS this fragment belongs to.
@@ -314,7 +318,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         float2 gxOn = uvGradX, gyOn = uvGradY;
         if (vTree.y > 0.5) propIsoGrad(gxOn, gyOn, tsOn);
         float4 texc = uAlbedoOn[NonUniformResourceIndex(bucketOn)].SampleGrad(float3(uvSampledOn, float(propBucketLayer(vLayerOn))), gxOn, gyOn);
-        glassAlpha = texc.a;
+        if (sampleGlass) glassWeight = uAlbedoOn[NonUniformResourceIndex(bucketOn)].SampleGrad(float3(uvSampledOn, float(glassLayer)), gxOn, gyOn).r;
         // kOpaqueOnly: an opaque packet of an alpha-mixed type (a trunk): same sample, light floor and class, no cut.
         // An opaque packet routed to the alpha core list for ordering (after an alpha-tested one) samples uncut too.
         if (kOpaqueOnly == 0 && uPacket.packetAlphaTest != 0) cover = propCoverage(texc.a, lodOn);   // PROP-COVERAGE-1 (replaces the Bayer screen-door dither)
@@ -339,7 +343,8 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         float4 texOff = vLayer >= 0 ? uAlbedo[NonUniformResourceIndex(bucketOff)].SampleGrad(float3(frac(vUv) * vUvScale, float(propBucketLayer(vLayer))),
                                                gxOff, gyOff) : float4(1.0);
         float3 albedo = texOff.rgb;
-        glassAlpha = texOff.a;
+        if (sampleGlass && vLayer >= 0)
+            glassWeight = uAlbedo[NonUniformResourceIndex(bucketOff)].SampleGrad(float3(frac(vUv) * vUvScale, float(glassLayer)), gxOff, gyOff).r;
         float3 objectAlbedo;
         if (propAlbedoOverride(uPacket.materialId, objectAlbedo)) albedo = objectAlbedo;
         albedo = dvAlbedo(propTeamTint(uPacket.materialId, albedo, vTeam));
@@ -391,12 +396,9 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
             rgb = propAddWindowEmission(rgb, propDecodeColor(materialAlbedo) * uEnv.nightState.z);
     }
     // WINDOWS-1221: the original draws a lit-window core untextured in its window colour and shows it through the wall's window holes.
-    // BUILDING-GLASS-1 fills those holes with dark glass (alpha-coded, vegetation_cutout.h glassWeight), so at night the glass of a building with a lit core takes
+    // BUILDING-GLASS-1 fills those holes with dark glass (its own mask layer, glassWeight above), so at night the glass of a building with a lit core takes
     // the core's light, and the core itself drops the dark glass texture. By day neither branch runs (vCoreGlow is zero, nightFactor 0).
-    if (any(vCoreGlow > 0.0)) {
-        const float glassWeight = glassAlpha > 0.9 ? saturate((1.0 - glassAlpha) * (255.0 / 5.0)) : 0.0;
-        rgb = lerp(rgb, max(rgb, vCoreGlow), glassWeight);
-    }
+    if (sampleGlass) rgb = lerp(rgb, max(rgb, vCoreGlow), glassWeight);
     if ((vMaterialFlags & 3u) == 2u && (uEnv.nightState.x != 0.0 || uEnv.nightState.y > 1e-4)) rgb = vArgb;
     // Self-lit card: the albedo itself is the light (marker set by the vertex shader), whatever the material pass did.
     if (haveAlbedo && vMaterialSeed.r > 1.5) rgb = materialAlbedo * 1.5;

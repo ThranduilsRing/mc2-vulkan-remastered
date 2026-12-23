@@ -3,7 +3,6 @@
 #include <cmath>
 #include <cctype>
 #include <cstdint>
-#include <cstdlib>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -306,7 +305,7 @@ inline bool isWindowSlotTexture(std::string_view path) {
 // the silhouette (notches, antenna gaps) and lattice-sized or ragged ones (chain-link diamonds) stay cut.
 // contentW/H: the image's own extent in the top-left of a larger array layer. Returns the texels filled.
 inline constexpr uint8_t kGlassFillRgb[3] = {8, 9, 11};
-// glassMask (width*height, optional): 255 for every texel this call filled, the explicit glass mask encodeGlassAlpha follows.
+// glassMask (width*height, optional): 255 for every texel this call filled, the night glass mask (prop_lit_core.h appendGlassMaskLayers).
 inline size_t fillEnclosedGlassHoles(std::span<uint8_t> rgba, uint32_t width, uint32_t height, uint32_t contentW, uint32_t contentH, bool windowSlots = false, uint8_t* glassMask = nullptr) {
     contentW = std::min(contentW ? contentW : width, width);
     contentH = std::min(contentH ? contentH : height, height);
@@ -388,24 +387,5 @@ inline size_t fillEnclosedGlassHoles(std::span<uint8_t> rgba, uint32_t width, ui
                     }
         }
     return filled;
-}
-// WINDOWS-1221: the night shader lights glass behind a lit-window core by the texel's ALPHA, not its colour: authored dark art
-// (a roof texel of (10,11,11)) shares the glass colour but never the alpha. Glass alpha is 255 - kGlassAlphaSteps * glassFraction
-// (250 is full glass, 255 none), so bilinear/trilinear filtering returns the filtered glass fraction. Cooked BC7 art is opaque
-// (alpha 255) and reads as no glass. 250 still clears every coverage cut (at most 0.9).
-inline constexpr int kGlassAlphaSteps = 5;
-// The weight color_prop_tier1.frag.slang gives a texel of alpha a (0..1): kept identical to its glassWeight().
-inline float glassWeight(float alpha) {
-    return alpha > 0.9f ? std::clamp((1.0f - alpha) * (255.0f / kGlassAlphaSteps), 0.0f, 1.0f) : 0.0f;
-}
-// mask: 0..255 glass fraction per texel of this level (the box-filtered fill mask). Writes the alpha code; leaves RGB alone.
-inline void encodeGlassAlpha(std::span<uint8_t> rgba, std::span<const uint8_t> mask) {
-    const size_t texels = rgba.size() / 4;
-    for (size_t i = 0; i < texels; ++i) {
-        uint8_t* t = &rgba[i * 4];
-        const int steps = i < mask.size() ? (mask[i] * kGlassAlphaSteps + 127) / 255 : 0;
-        if (steps > 0 && t[3] >= 230) t[3] = static_cast<uint8_t>(255 - steps);
-        else if (t[3] >= 255 - kGlassAlphaSteps && t[3] < 255) t[3] = 255;   // a stale code from the previous level's average
-    }
 }
 } // namespace mc2::vegetation

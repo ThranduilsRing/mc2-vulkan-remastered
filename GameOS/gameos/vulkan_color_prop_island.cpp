@@ -56,6 +56,7 @@ extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include "gos_static_prop_batcher.h"
 #include "../../RenderWorld/RenderWorld.h"   // OBJECT-ID-1: IsObjectIdBufferEnabled, objectIdRawForStaticPropRecipe
 #include "vulkan_color_prop_island.h"
+#include "prop_lit_core.h"   // WINDOWS-1221: packFringeGlass
 #include "../../mclib/anim_freeze.h"   // MC2_SMOKE_FREEZE_ANIM: tree sway holds still for pixel self-floors
 #include "vk_rt_scene.h"
 #include "vk_rt_descriptors.h"
@@ -2236,7 +2237,7 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
                         (pk < s->packetUvScaleX.size())  ? s->packetUvScaleX[pk]  : 1.0f,
                         (pk < s->packetUvScaleY.size())  ? s->packetUvScaleY[pk]  : 1.0f,
                         mc2_static_prop_packet_alpha_test(pk),
-                        0,
+                        mc2::prop_lit_core::packFringeGlass(0, mc2_static_prop_packet_glass_layer(pk)),   // WINDOWS-1221: the core row and its night glass mask
                         s->authoredReady && pk < s->packetMaterialIds.size() ? s->packetMaterialIds[pk] : -1,
                         typeObjectId,
                     };
@@ -2261,7 +2262,7 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
                     // after every core is in the depth buffer; alphaTest == 2 packets wait for the late pass. Opaque packets of an
                     // alpha-ON type (trunks) get no fringe row (PropList::routeFringe).
                     if (const uint32_t list = PropList::routeFringe(row.alphaTest, dbl != 0, mc2_static_prop_lod_skips_late(tid) != 0); list != PropList::kNoList) {
-                        row.fringe = 1;
+                        row.fringe |= 1;
                         s->cmdScratch[list].push_back(cmd); s->pktScratch[list].push_back(row);
                         ++rr.range[list][1];
                     }

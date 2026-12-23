@@ -197,7 +197,7 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
     if (kOpaqueOnly == 0 && tree) {
         int4 fs = packetHalf(output.vPacketIdx, 1u);   // x: packetAlphaTest, y: coverageFringePass (the FS's half)
         bool alphaOn = uFrame.materialReadyOn != 0 && packet.y >= 0;   // the FS's alpha-ON branch (vLayerOn >= 0)
-        if (fs.y != 0 && (fs.x != 0 || !alphaOn)) {
+        if ((fs.y & 1) != 0 && (fs.x != 0 || !alphaOn)) {   // y bit 0: the fringe pass (the bits above are the night glass layer)
             position = float4(2.0, 2.0, 2.0, 1.0);   // outside x <= w and y <= w on all three vertices: clipped whole
             return output;
         }

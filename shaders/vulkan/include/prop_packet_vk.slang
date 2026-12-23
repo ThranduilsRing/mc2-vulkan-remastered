@@ -6,7 +6,7 @@ struct PropPacket {
     float packetUvScaleX;
     float packetUvScaleY;
     int   packetAlphaTest;      // GL's live per-packet ALPHA_TEST bit (the FS reads it)
-    int   coverageFringePass;   // PROP-COVERAGE-1 (FS only): 0 core, 1 fringe
+    int   coverageFringePass;   // PROP-COVERAGE-1 (FS only): bit 0 = 0 core, 1 fringe; bits 1+ = night glass mask layer + 1 (prop_lit_core.h packFringeGlass)
     int   materialId;
     int   objectId;             // OBJECT-ID-1: RenderWorld handle bits for this packet type (0 = none); the FS writes it to MRT2
 };

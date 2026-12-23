@@ -2,6 +2,13 @@
 #include "doctest.h"
 #include "GameOS/gameos/prop_array_buckets.h"
 #include "GameOS/gameos/vegetation_cutout.h"
+#include "GameOS/gameos/prop_lit_core.h"
+#include "GameOS/gameos/texture_decode.h"
+#include "GameOS/gameos/cook_cache.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <vector>
 
 using namespace mc2::prop_buckets;
@@ -119,4 +126,162 @@ TEST_CASE("PropArrayBuckets/a 128 canopy alone in its 128 bucket still reads as 
     CHECK(mc2::vegetation::isSolidCutout(corner, big, big, n));
     // Coverage is a fraction of the layer: the per-mip preservation targets the member's own texels either way.
     CHECK(mc2::vegetation::cutoutCoverage(own) * (n * n) == doctest::Approx(mc2::vegetation::cutoutCoverage(corner) * (big * big)));
+}
+
+// WINDOWS-1221 r5: the night glass mask layers at the end of a bucket array (prop_lit_core.h).
+namespace {
+// The bake of one RGBA8 bucket as gos_static_prop_batcher_finalize_textures.cpp runs it for wall layers: fill the enclosed panes
+// (recording the glass mask), box-filter the albedo through every mip, then append the night glass mask layers.
+struct GlassBake {
+    uint32_t n = 0;
+    std::vector<std::vector<uint8_t>> levels;
+    std::vector<int32_t> maskLayer;
+    uint32_t layers = 0;
+    std::vector<std::vector<uint8_t>> albedoOnly;   // the levels before the mask layers were appended
+};
+GlassBake bakeGlassBucket(std::vector<std::vector<uint8_t>> walls, uint32_t n, bool fill) {
+    GlassBake out;
+    out.n = n;
+    std::vector<std::vector<uint8_t>> masks(walls.size());
+    for (size_t k = 0; k < walls.size() && fill; ++k) {
+        masks[k].assign(static_cast<size_t>(n) * n, 0);
+        if (!mc2::vegetation::fillEnclosedGlassHoles(walls[k], n, n, n, n, true, masks[k].data())) masks[k].clear();
+    }
+    for (uint32_t lvl = 0;; ++lvl) {
+        const uint32_t lw = mc2::prop_lit_core::glassMipExtent(n, lvl);
+        std::vector<uint8_t> level;
+        for (const auto& w : walls) level.insert(level.end(), w.begin(), w.end());
+        out.levels.push_back(std::move(level));
+        if (lw == 1) break;
+        for (auto& w : walls) w = mc2tex::boxDownsampleRgba8(w, lw, lw);
+    }
+    out.albedoOnly = out.levels;
+    out.maskLayer = mc2::prop_lit_core::appendGlassMaskLayers(out.levels, n, n, static_cast<uint32_t>(walls.size()), std::move(masks));
+    out.layers = static_cast<uint32_t>(walls.size());
+    for (int32_t m : out.maskLayer) out.layers += m >= 0 ? 1u : 0u;
+    return out;
+}
+// What color_prop_tier1.frag reads as the glass weight at texel-space (x, y) of mip lvl: 0 for a packet without a mask layer
+// (no sample), else the bilinear red of its mask layer.
+float frameGlassWeight(const GlassBake& bake, uint32_t albedoLayer, uint32_t lvl, float x, float y) {
+    const int32_t packed = mc2::prop_lit_core::packFringeGlass(0, bake.maskLayer[albedoLayer]);
+    const int32_t glassLayer = mc2::prop_lit_core::glassLayerOf(packed);
+    if (glassLayer < 0) return 0.0f;
+    const int ext = static_cast<int>(mc2::prop_lit_core::glassMipExtent(bake.n, lvl));
+    const uint8_t* layer = &bake.levels[lvl][static_cast<size_t>(glassLayer) * ext * ext * 4];
+    const auto r = [&](int xx, int yy) { return layer[(static_cast<size_t>(std::clamp(yy, 0, ext - 1)) * ext + std::clamp(xx, 0, ext - 1)) * 4] / 255.0f; };
+    const float fx = x - 0.5f, fy = y - 0.5f;
+    const int x0 = static_cast<int>(std::floor(fx)), y0 = static_cast<int>(std::floor(fy));
+    const float tx = fx - static_cast<float>(x0), ty = fy - static_cast<float>(y0);
+    return (r(x0, y0) * (1 - tx) + r(x0 + 1, y0) * tx) * (1 - ty) + (r(x0, y0 + 1) * (1 - tx) + r(x0 + 1, y0 + 1) * tx) * ty;
+}
+uint64_t layerHash(const std::vector<uint8_t>& level, size_t layer, size_t layerBytes) {
+    uint64_t h = 1469598103934665603ull;
+    for (size_t i = layer * layerBytes; i < (layer + 1) * layerBytes; ++i) h = (h ^ level[i]) * 1099511628211ull;
+    return h;
+}
+std::vector<uint8_t> prisonWall(uint32_t n) {
+    std::vector<uint8_t> wall(static_cast<size_t>(n) * n * 4, 255);
+    for (uint32_t y = 60; y < 71; ++y)
+        for (uint32_t x = 49; x < 63; ++x) wall[(y * n + x) * 4 + 3] = 0;   // one 14x11 pane of a_s_window_strips (the mc2_10 prison)
+    return wall;
+}
+}  // namespace
+
+TEST_CASE("night glass: only filled glass has a mask; dark art, cut edges, BC7 and authored alpha weigh exactly 0 (WINDOWS-1221)") {
+    const uint32_t N = 128;
+    std::vector<uint8_t> wall = prisonWall(N);
+    // Stock art: BTurretControl.tga (19,8) = (10,11,11,255) and the chemical plant (5,12) = (10,10,10,255): opaque, glass-coloured.
+    const uint8_t art[2][4] = {{10, 11, 11, 255}, {10, 10, 10, 255}};
+    std::memcpy(&wall[(8 * N + 19) * 4], art[0], 4);
+    std::memcpy(&wall[(12 * N + 5) * 4], art[1], 4);
+    // A cut notch on the silhouette (never filled: it touches the edge) and authored alpha 230..254 texels.
+    for (uint32_t y = 20; y < 40; ++y)
+        for (uint32_t x = 0; x < 4; ++x) wall[(y * N + x) * 4 + 3] = 0;
+    for (uint32_t i = 0; i < 25; ++i) wall[((100 + i) * N + 100) * 4 + 3] = static_cast<uint8_t>(230 + i);
+    // Layer 1: the same art with no pane (a building's other wall); layer 2: authored alpha 230..254 only, no hole at all.
+    std::vector<uint8_t> noPane(static_cast<size_t>(N) * N * 4, 255);
+    std::memcpy(&noPane[(8 * N + 19) * 4], art[0], 4);
+    std::vector<uint8_t> authored(static_cast<size_t>(N) * N * 4, 255);
+    for (uint32_t i = 0; i < 25; ++i) authored[(i * N + 7) * 4 + 3] = static_cast<uint8_t>(230 + i);
+    const GlassBake bake = bakeGlassBucket({wall, noPane, authored}, N, true);
+    REQUIRE(bake.maskLayer.size() == 3u);
+    CHECK(bake.maskLayer[0] == 3);   // the one glass layer gets the first layer after the albedo
+    CHECK(bake.maskLayer[1] == mc2::prop_lit_core::kNoGlassLayer);
+    CHECK(bake.maskLayer[2] == mc2::prop_lit_core::kNoGlassLayer);
+    CHECK(bake.layers == 4u);
+
+    for (uint32_t lvl = 0; lvl <= 4; ++lvl) {
+        const float s = 1.0f / static_cast<float>(1u << lvl);
+        // Dark opaque art texels.
+        CHECK(frameGlassWeight(bake, 0, lvl, 19.5f * s, 8.5f * s) == 0.0f);
+        CHECK(frameGlassWeight(bake, 0, lvl, 5.5f * s, 12.5f * s) == 0.0f);
+        CHECK(frameGlassWeight(bake, 1, lvl, 19.5f * s, 8.5f * s) == 0.0f);
+        // The cut edge, sampled where the bilinear albedo alpha runs 0.91..0.98 between the cut and the solid texel.
+        for (int f = 91; f <= 98; ++f) CHECK(frameGlassWeight(bake, 0, lvl, (3.5f + static_cast<float>(f) / 100.0f) * s, 30.5f * s) == 0.0f);
+        // Authored alpha 230..254.
+        for (uint32_t i = 0; i < 25; ++i) {
+            CHECK(frameGlassWeight(bake, 0, lvl, 100.5f * s, (static_cast<float>(100 + i) + 0.5f) * s) == 0.0f);
+            CHECK(frameGlassWeight(bake, 2, lvl, 7.5f * s, (static_cast<float>(i) + 0.5f) * s) == 0.0f);
+        }
+    }
+    // A cooked BC7 bucket never runs the fill: no mask layer, no row bits, no sample.
+    const GlassBake cooked = bakeGlassBucket({wall}, N, false);
+    CHECK(cooked.maskLayer[0] == mc2::prop_lit_core::kNoGlassLayer);
+    CHECK(cooked.layers == 1u);
+    CHECK(mc2::prop_lit_core::packFringeGlass(0, cooked.maskLayer[0]) == 0);
+    CHECK(frameGlassWeight(cooked, 0, 0, 55.5f, 65.5f) == 0.0f);
+}
+
+TEST_CASE("night glass: a filled pane weighs 1 inside and its filtered fraction at the rim; albedo untouched; cache equals bake (WINDOWS-1221)") {
+    const uint32_t N = 128;
+    const GlassBake bake = bakeGlassBucket({prisonWall(N), std::vector<uint8_t>(static_cast<size_t>(N) * N * 4, 200)}, N, true);
+    REQUIRE(bake.maskLayer[0] == 2);
+    CHECK(bake.maskLayer[1] == mc2::prop_lit_core::kNoGlassLayer);
+    CHECK(frameGlassWeight(bake, 0, 0, 55.5f, 65.5f) == 1.0f);
+    CHECK(frameGlassWeight(bake, 0, 0, 49.5f, 60.5f) == 1.0f);   // the pane's corner texel
+    CHECK(frameGlassWeight(bake, 0, 0, 49.0f, 65.5f) == doctest::Approx(0.5f));   // halfway across its rim
+    CHECK(frameGlassWeight(bake, 0, 0, 47.5f, 65.5f) == 0.0f);
+    // Mip 1: texel 24 covers columns 48 (wall) and 49 (glass), half glass; texel 28 is inside.
+    CHECK(frameGlassWeight(bake, 0, 1, 28.5f, 32.5f) == 1.0f);
+    CHECK(frameGlassWeight(bake, 0, 1, 24.5f, 32.5f) == doctest::Approx(128.0f / 255.0f));
+    // The glass colour is the look the owner approved.
+    const uint8_t* pane = &bake.levels[0][(65 * N + 55) * 4];
+    CHECK(pane[0] == mc2::vegetation::kGlassFillRgb[0]);
+    CHECK(pane[1] == mc2::vegetation::kGlassFillRgb[1]);
+    CHECK(pane[2] == mc2::vegetation::kGlassFillRgb[2]);
+    CHECK(pane[3] == 255);
+
+    // Albedo layers: every byte of every level is what the bake wrote before the mask layers were appended.
+    for (uint32_t lvl = 0; lvl < bake.levels.size(); ++lvl) {
+        const uint32_t e = mc2::prop_lit_core::glassMipExtent(N, lvl);
+        const size_t layerBytes = static_cast<size_t>(e) * e * 4;
+        REQUIRE(bake.levels[lvl].size() == layerBytes * bake.layers);
+        for (size_t k = 0; k < 2; ++k) {
+            const uint64_t before = layerHash(bake.albedoOnly[lvl], k, layerBytes), after = layerHash(bake.levels[lvl], k, layerBytes);
+            CHECK(before == after);
+            if (lvl == 0) std::fprintf(stderr, "[GLASS_ALBEDO_HASH] layer=%zu before=%016llx after=%016llx\n", k,
+                                       static_cast<unsigned long long>(before), static_cast<unsigned long long>(after));
+        }
+    }
+
+    // A cached array gives the same mask layers as the fresh bake: the codec round trip, the header's layer count, the map.
+    mc2tex::TextureArrayCpu fresh{N, N, bake.layers, mc2tex::kVkFormatRgba8Unorm, bake.levels};
+    const auto bytes = mc2tex::encodeTextureArray(77, fresh);
+    mc2tex::TextureArrayCpu cached{N, N, static_cast<uint32_t>(mc2cache::getLE(bytes, 32, 8)), mc2tex::kVkFormatRgba8Unorm, {}};
+    REQUIRE(mc2tex::decodeTextureArray(77, bytes, cached));
+    CHECK(cached.layers == bake.layers);
+    CHECK(cached.levels == bake.levels);
+    CHECK(mc2::prop_lit_core::glassMaskLayersOf(cached.levels, N, N, cached.layers, 2) == bake.maskLayer);
+    // An array whose trailing layer is not a mask set (an owner out of range) is refused, so the bake runs fresh.
+    auto broken = cached.levels;
+    broken[0][static_cast<size_t>(2) * N * N * 4 + 1] = 9;
+    CHECK(mc2::prop_lit_core::glassMaskLayersOf(broken, N, N, cached.layers, 2).empty());
+
+    // The packet row word: the fringe bit survives the glass layer, and "none" is 0 above the fringe bit.
+    CHECK(mc2::prop_lit_core::packFringeGlass(0, -1) == 0);
+    CHECK(mc2::prop_lit_core::packFringeGlass(1, -1) == 1);
+    CHECK(mc2::prop_lit_core::glassLayerOf(mc2::prop_lit_core::packFringeGlass(0, 2) | 1) == 2);
+    CHECK(mc2::prop_lit_core::fringeOf(mc2::prop_lit_core::packFringeGlass(0, 2) | 1) == 1);
+    CHECK(mc2::prop_lit_core::fringeOf(mc2::prop_lit_core::packFringeGlass(0, 2)) == 0);
 }

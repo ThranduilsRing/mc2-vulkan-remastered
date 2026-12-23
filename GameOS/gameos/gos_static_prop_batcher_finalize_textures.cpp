@@ -10,12 +10,16 @@
 #include "vegetation_cutout.h"
 #include "gos_static_prop_selflit.h"
 #include "prop_array_buckets.h"
+#include "prop_lit_core.h"
 #include "diagnostic_trace.h"
 #include "cook_cache.h"
 #include "../../mclib/fast_hash.h"
 #include <bit>
 
 #include <cstring>
+
+// WINDOWS-1221: each packet's night glass mask layer in its bucket array (prop_lit_core.h), kNoGlassLayer for none.
+static std::vector<int32_t> s_packetGlassLayer;
 
 // Tree foliage tone (owner 11-23: corrected mips read too light/lime; 0 = authored colour, 0.85 = old far-tree luminance, 0.43 = midpoint; owner 11-23 picked option C = 0.64).
 static constexpr float kTreeFoliageTone = 0.64f;
@@ -36,6 +40,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
     layerForPacket.assign(s_packets.size(), -1);
     uvScaleXByPacket.assign(s_packets.size(), 1.0f);
     uvScaleYByPacket.assign(s_packets.size(), 1.0f);
+    s_packetGlassLayer.assign(s_packets.size(), mc2::prop_lit_core::kNoGlassLayer);
 
     struct UniqueTex {
         uint32_t sourceHandle;
@@ -247,6 +252,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
             }
         }
 
+        std::vector<int32_t> glassLayerOfUnique(uniques.size(), mc2::prop_lit_core::kNoGlassLayer);
         auto& bucketArrays = albedoArrays_[group];
         bucketArrays.assign(plan.bucketDims.size(), {});
         for (uint32_t b = 0; b < plan.bucketDims.size(); ++b) {
@@ -267,7 +273,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         uint64_t arrayKey;
         { ZoneScopedN("props.textureArrayKey");
           std::vector<uint8_t> fields;
-          for (uint32_t v : {nativeBlocks ? 2u : 7u, uint32_t{group}, cpuArray.width, cpuArray.height, cpuArray.layers, std::bit_cast<uint32_t>(kTreeFoliageTone)})
+          for (uint32_t v : {nativeBlocks ? 2u : 8u, uint32_t{group}, cpuArray.width, cpuArray.height, cpuArray.layers, std::bit_cast<uint32_t>(kTreeFoliageTone)})
               mc2cache::putLE(fields, v, 4);
           arrayKey = mc2::content::fastHash(fields);
           for (size_t k : members) {
@@ -282,8 +288,22 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         constexpr mc2cache::CacheKind arrayKind{"albedo-", ".pta", 128, 256ull << 20};
         if (nativeBlocks) cpuArray.vkFormat = mc2tex::kVkFormatBc7Unorm;
         { ZoneScopedN("props.textureArrayRead");
-          if (auto bytes = mc2cache::readEntry("cache/prop-mesh", arrayKind, arrayKey);
-              bytes && mc2tex::decodeTextureArray(arrayKey, *bytes, cpuArray)) continue;
+          if (auto bytes = mc2cache::readEntry("cache/prop-mesh", arrayKind, arrayKey); bytes && bytes->size() >= 56) {
+              // WINDOWS-1221: an RGBA8 bucket may end in night glass mask layers; the header names the cached layer count.
+              const uint64_t cachedLayers = mc2cache::getLE(*bytes, 32, 8);
+              if (!nativeBlocks && cachedLayers >= members.size() && cachedLayers <= 2u * members.size())
+                  cpuArray.layers = static_cast<uint32_t>(cachedLayers);
+              if (mc2tex::decodeTextureArray(arrayKey, *bytes, cpuArray)) {
+                  const auto maskLayer = nativeBlocks ? std::vector<int32_t>(members.size(), mc2::prop_lit_core::kNoGlassLayer)
+                      : mc2::prop_lit_core::glassMaskLayersOf(cpuArray.levels, cpuArray.width, cpuArray.height, cpuArray.layers, static_cast<uint32_t>(members.size()));
+                  if (maskLayer.size() == members.size()) {
+                      for (size_t k = 0; k < members.size(); ++k) glassLayerOfUnique[members[k]] = maskLayer[k];
+                      continue;
+                  }
+              }
+              cpuArray.layers = static_cast<uint32_t>(members.size());
+              cpuArray.levels.clear();
+          }
         }
         if (nativeBlocks) {
             ZoneScopedN("props.textureArrayBakeBlocks");
@@ -315,21 +335,22 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         // (far trees read see-through). Thin lattice (isSolidCutout false) keeps the plain box mips so fences stay see-through.
         // BUILDING-GLASS-1: enclosed rectangular windows of a solid cutout wall become opaque dark glass (both groups: a stock
         // texture whose alpha flag is set late sits in the alpha-OFF array yet is still cut per packet).
-        // WINDOWS-1221: the explicit glass mask of each keyed layer (empty: a tree or rotor layer, never keyed), carried through every mip.
+        // WINDOWS-1221: the glass mask of each layer that holds filled glass (empty for none): its own mask layers after the albedo.
         std::vector<std::vector<uint8_t>> glassMask(layerTexels.size());
         for (size_t k = 0; k < layerTexels.size(); ++k) {
             if (mc2::load::checkpoint) mc2::load::checkpoint();   // per-layer CPU passes: the load progress keeps pumping
             const auto& u = uniques[members[k]];
             if (u.tree || rotorWindowTextures.count(u.sourceHandle)) continue;
-            glassMask[k].assign(static_cast<size_t>(cpuArray.width) * cpuArray.height, 0);
             bool anyClear = false;
             for (size_t i = 3; i < layerTexels[k].size() && !anyClear; i += 4) anyClear = layerTexels[k][i] < 128;
             if (!anyClear || !mc2::vegetation::isSolidCutout(layerTexels[k], cpuArray.width, cpuArray.height,
                                                              static_cast<uint32_t>(std::min(u.w, u.h)))) continue;
             const char* texName = u.nodeIdx != 0xFFFFFFFFu && mc2::textures::ready() ? mc2::textures::name(u.nodeIdx) : nullptr;
+            glassMask[k].assign(static_cast<size_t>(cpuArray.width) * cpuArray.height, 0);
             const size_t n = mc2::vegetation::fillEnclosedGlassHoles(layerTexels[k], cpuArray.width, cpuArray.height,
                                                                      static_cast<uint32_t>(u.w), static_cast<uint32_t>(u.h),
                                                                      texName && mc2::vegetation::isWindowSlotTexture(texName), glassMask[k].data());
+            if (!n) glassMask[k].clear();
             if (n && mc2_diag::tagRequested("PROP_GLASS")) mc2::fmt::print_err("[PROP_GLASS v1] group={} layer={:d} texels={:d}\n", group == 0u ? "off" : "on", mc2::fmt::as_i32(plan.layer[members[k]]), mc2::fmt::as_u64(n));
         }
         std::vector<float> keepCoverage(members.size(), -1.0f);
@@ -362,14 +383,10 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
             const size_t layerBytes = static_cast<size_t>(lw) * lh * 4u;
             std::vector<uint8_t>& level = cpuArray.levels[lvl];
             level.resize(layerBytes * layerTexels.size());
-            for (size_t k = 0; k < layerTexels.size(); ++k) {
-                if (!glassMask[k].empty()) mc2::vegetation::encodeGlassAlpha(layerTexels[k], glassMask[k]);
-                std::memcpy(level.data() + k * layerBytes, layerTexels[k].data(), layerBytes);
-            }
+            for (size_t k = 0; k < layerTexels.size(); ++k) std::memcpy(level.data() + k * layerBytes, layerTexels[k].data(), layerBytes);
             if (lvl + 1u < levelCount)
                 for (size_t k = 0; k < layerTexels.size(); ++k) {
                     if (mc2::load::checkpoint) mc2::load::checkpoint();
-                    if (!glassMask[k].empty()) glassMask[k] = mc2tex::boxDownsampleR8(glassMask[k], lw, lh);
                     if (keepCoverage[k] < 0.0f) { layerTexels[k] = mc2tex::boxDownsampleRgba8(layerTexels[k], lw, lh); continue; }
                     layerTexels[k] = mc2::vegetation::downsampleCutoutRgba8(layerTexels[k], lw, lh);
                     // A tree layer is cut at a fixed 0.5 in the colour, depth and shadow passes (color_prop_tier1.frag propCoverage), so its
@@ -378,6 +395,13 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
                         uniques[members[k]].tree ? 128L : mc2::vegetation::propCutThreshold(lvl + 1u));
                     mc2::vegetation::dilateCutoutRgb(layerTexels[k], mc2tex::mipExtent(cpuArray.width, lvl + 1u), mc2tex::mipExtent(cpuArray.height, lvl + 1u));
                 }
+        }
+        // The albedo levels above are the bake without the night glass; the mask layers go after them and never through the cutout passes.
+        const auto maskLayer = mc2::prop_lit_core::appendGlassMaskLayers(cpuArray.levels, cpuArray.width, cpuArray.height,
+                                                                          static_cast<uint32_t>(members.size()), std::move(glassMask));
+        for (size_t k = 0; k < members.size(); ++k) {
+            glassLayerOfUnique[members[k]] = maskLayer[k];
+            if (maskLayer[k] != mc2::prop_lit_core::kNoGlassLayer) ++cpuArray.layers;
         }
         COALESCE_TRACE("group_built group=%s bucket=%u layers=%zu maxDims=%dx%d",
                        group == 0u ? "off" : "on", b, members.size(), maxW, maxH);
@@ -397,6 +421,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
             uvScaleXByPacket[globalPktIdx] = static_cast<float>(u.w) / static_cast<float>(d.w);
             uvScaleYByPacket[globalPktIdx] = static_cast<float>(u.h) / static_cast<float>(d.h);
             layerForPacket[globalPktIdx] = mc2::prop_buckets::encodeLayer(plan.bucket[k], plan.layer[k]);
+            s_packetGlassLayer[globalPktIdx] = glassLayerOfUnique[k];
         }
         for (const uint32_t typeID : s_sortedTypeOrder) {
             if (s_types[typeID].alphaClass != group || layerForType[typeID] < 0) continue;
@@ -443,4 +468,10 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
     s_alphaOffCmdCount = 0;
     s_alphaOnCmdCount  = 0;
     return false;
+}
+
+// WINDOWS-1221: the packet's night glass mask layer in the bucket array of its albedo layer (prop_lit_core.h), -1 for none.
+extern "C" int mc2_static_prop_packet_glass_layer(uint32_t packet) {
+    if (!s_geometryFinalized || packet >= s_packetGlassLayer.size()) return mc2::prop_lit_core::kNoGlassLayer;
+    return s_packetGlassLayer[packet];
 }
