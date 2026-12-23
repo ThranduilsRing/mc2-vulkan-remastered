@@ -367,27 +367,27 @@ bool cellBayServes(std::string_view stem, std::string_view sheet, bool vehicle) 
 }
 // The one question storage, purchase and deployment (apply) and the mission, salvage row and force group (blit) put to Registry::front,
 // at the window's size. sheet is canonical; ownSheet names a ground vehicle's strip (empty: the mech lookup).
-Pick frontPick(std::string_view stem, std::string_view name, std::string_view dataFile, const std::string& sheet, long index,
-               const std::string& ownSheet, bool ground, bool vehicle) {
+Pick frontPick(std::string_view stem, std::string_view name, std::string_view dataFile, std::string_view sheet, long index,
+               std::string_view ownSheet, bool ground, bool vehicle) {
     FrontAsk ask;
     ask.query.stem = std::string(stem);
     ask.query.name = std::string(name);
-    ask.query.sheet = sheet;
+    ask.query.sheet = std::string(sheet);
     ask.query.index = index;
     ask.query.dataRank = LookupModPriority(dataKey(dataFile).c_str());
-    ask.query.sheetRank = LookupModPriority(sheet.c_str());
+    ask.query.sheetRank = LookupModPriority(std::string(sheet).c_str());
     const auto size = hudIconSource(Environment.drawableWidth, Environment.screenWidth);
     ask.width = static_cast<int>(size.width);
     ask.height = static_cast<int>(size.height);
     const auto strip = [](bool vehicleStrip) { return std::filesystem::path(hudIconSource(Environment.drawableWidth, Environment.screenWidth, vehicleStrip).sheet).stem().string(); };
     ask.mechStrip = strip(false);
     ask.vehicleStrip = strip(true);
-    ask.ownSheet = ownSheet;
+    ask.ownSheet = std::string(ownSheet);
     ask.ground = ground;
     ask.subjectVehicle = vehicle;
     ask.modSheetRank = LookupModPriority("data/art/mc2x_mechicons.tga");
     if (!ownSheet.empty()) {
-        ask.ownSheetRank = LookupModPriority(ownSheet.c_str());
+        ask.ownSheetRank = LookupModPriority(std::string(ownSheet).c_str());
         ask.stockServes = cellStockServes(stem, ownSheet);
         ask.bayServes = cellBayServes(stem, ownSheet, true);
     }
