@@ -15,13 +15,15 @@ HOOK = Path(__file__).resolve().parents[1] / "hooks/pre-push"
 
 @pytest.fixture
 def repo(tmp_path):
-    """git(*args, at=...) in a repository with the hook and a stand-in for git-lfs that only notes its call; .lfs = that note."""
+    """git(*args, at=...) in a repository with the hook and a stand-in for git-lfs; .lfs_calls() = the git-lfs calls in git's own trace.
+    Not a note of the stand-in: without MSYSTEM (the merge runs so) Git for Windows puts its own folder first and the real git-lfs answers."""
     tools = tmp_path / "tools"
     tools.mkdir()
-    lfs = tmp_path / "lfs.txt"
-    (tools / "git-lfs").write_text(f'#!/bin/sh\ncat >/dev/null\necho "$@" >> "{lfs.as_posix()}"\n', newline="\n")
+    trace = tmp_path / "trace.txt"
+    (tools / "git-lfs").write_text("#!/bin/sh\ncat >/dev/null\n", newline="\n")
     (tools / "git-lfs").chmod(0o755)
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["GIT_TRACE"] = str(trace)
     env["PATH"] = str(tools) + os.pathsep + env["PATH"]
 
     def git(*args, at=tmp_path / "repo"):
@@ -35,7 +37,7 @@ def repo(tmp_path):
     git("config", "core.hooksPath", str(hooks))
     git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one")
     git("worktree", "add", "-q", "--detach", str(tmp_path / "tree"))
-    git.lfs = lfs
+    git.lfs_calls = lambda: [line.split("exec: ", 1)[1] for line in trace.read_text().splitlines() if "exec: git-lfs " in line]
     return git
 
 
@@ -46,7 +48,7 @@ def test_a_push_into_the_repository_itself_is_refused(repo, tmp_path, to):
     target = {"path": str(home), "url": home.as_uri(), "worktree to repo": str(home)}.get(to, ".")
     done = repo("push", target, "HEAD:refs/heads/moved", at=at)
     assert done.returncode and "REFUSED" in done.stderr and "git branch -f" in done.stderr
-    assert not repo.lfs.exists() and repo("rev-parse", "--verify", "-q", "moved").returncode
+    assert repo.lfs_calls() == [] and repo("rev-parse", "--verify", "-q", "moved").returncode
 
 
 def test_a_push_to_another_repository_goes_on_to_lfs(repo, tmp_path):
@@ -54,4 +56,5 @@ def test_a_push_to_another_repository_goes_on_to_lfs(repo, tmp_path):
     repo("remote", "add", "origin", str(tmp_path / "other.git"))
     done = repo("push", "origin", "HEAD:refs/heads/main")
     assert done.returncode == 0, done.stderr
-    assert repo.lfs.read_text().startswith("pre-push origin")
+    calls = repo.lfs_calls()
+    assert len(calls) == 1 and calls[0].startswith("git-lfs pre-push origin"), calls
