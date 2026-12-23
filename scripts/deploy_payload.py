@@ -3672,7 +3672,8 @@ def _same_drive(a, b):
 def bootstrap_install(src, target, exe_name, pdb_name):
     """One-time creation of a NEW lane install: copy the base files (assets, fst archives, DLLs, cfg, packs and the manifest-owned
     data/ and mods/ files, see bootstrap_lean_files) from an existing install; the deploy that follows adds the exe, launcher, pdb,
-    shaders and manifest. Real copies (never hardlinks: LINK-GUARD-1)."""
+    shaders and manifest. Real copies (LINK-GUARD-1), but for a file that the named install itself shares with the lean seed beside the new one:
+    that stays the same shared file (a second player's install was 9.5 GB of its own)."""
     src, target = os.path.abspath(src), os.path.abspath(target)
     if not (os.path.isdir(os.path.join(src, "data")) and os.path.isdir(os.path.join(src, "assets"))):
         fail(f"--bootstrap-from {src}: not an install (needs data/ and assets/)")
@@ -3701,14 +3702,27 @@ def bootstrap_install(src, target, exe_name, pdb_name):
                     if not is_deploy_artifact(rel):
                         files.append(rel)
     files += lean
-    need = sum(os.path.getsize(os.path.join(src, r)) for r in files)
+    from smoke_lib.paths import seed_complete
+    seed = lean_seed_for(target)
+    if os.environ.get("MC2_BOOTSTRAP_COPY") == "1" or not (
+            under_install_roots(target) and under_install_roots(src) and seed_complete(seed) and _same_drive(seed, target)):
+        seed = None
+
+    def seed_file(rel):
+        """The lean seed's file, when the named install has that very file (not only equal bytes)."""
+        try:
+            return os.path.join(seed, rel) if seed and os.path.samefile(os.path.join(src, rel), os.path.join(seed, rel)) else None
+        except OSError:
+            return None
+    linked = {r: p for r in files if (p := seed_file(r))}
+    need = sum(os.path.getsize(os.path.join(src, r)) for r in files if r not in linked)
     rc, _ = disk_space(os.path.dirname(target) or target, need, label="bootstrap")
     if rc == 3:
         fail(f"bootstrap: not enough free space for {need / 2**30:.1f} GiB", 3)
     why = install_budget_refusal(os.path.dirname(target) or target, need)   # 12-17: keep A: and F: >= 30 GiB; rc 3 = skip, not a lane failure
     if why:
         fail(f"bootstrap: {why}", 3)
-    log(f"bootstrap: copying {len(files)} files ({need / 2**30:.1f} GiB; {len(lean)} lean data/mods rows) {src} -> {target}")
+    log(f"bootstrap: {len(linked)} files stay shared with the lean seed; copying {len(files) - len(linked)} files ({need / 2**30:.1f} GiB; {len(lean)} lean data/mods rows) {src} -> {target}")
     parent, basename = os.path.dirname(target), os.path.basename(target)
     os.makedirs(parent, exist_ok=True)
     for existing in Path(parent).glob(basename + ".partial*"):
@@ -3722,6 +3736,12 @@ def bootstrap_install(src, target, exe_name, pdb_name):
         def copy_one(rel):
             b = os.path.join(partial, rel)
             os.makedirs(os.path.dirname(b), exist_ok=True)
+            if rel in linked:
+                try:
+                    os.link(linked[rel], b)
+                    return
+                except OSError:   # 1,023 links are the limit of a file: a copy is as good
+                    pass
             shutil.copy2(os.path.join(src, rel), b)
         with ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(copy_one, files))
