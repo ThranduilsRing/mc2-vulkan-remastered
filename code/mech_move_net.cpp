@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in mech_internal.h.
 #include "mech_internal.h"
 #include "pilot_drive.h"
+#include "pilot_drive_core.h"
 
 
 
@@ -608,27 +609,28 @@ void BattleMech::updateDynamics (void) {
 	
 	// Rotate torso by torso yaw rate, making sure we don't turn too far.
 	if ((torsoYawRate != 0.0) && !topNotAllowedToYaw) {
+		const float torsoLimit = mc2::pilot::sanitizeTorsoLimit(static_cast<float>(dynamics.max.mech.torsoYaw));   // a loaded save or a stand-in type can hold garbage here; the clamp must not use it
 		float newTorsoRotation = torsoRotation;
 
-		if (newTorsoRotation > dynamics.max.mech.torsoYaw) {
-			newTorsoRotation = dynamics.max.mech.torsoYaw;
+		if (newTorsoRotation > torsoLimit) {
+			newTorsoRotation = torsoLimit;
 			torsoYawRate = 0.0;
 		}
 
-		if (newTorsoRotation < -dynamics.max.mech.torsoYaw) {
-			newTorsoRotation = -dynamics.max.mech.torsoYaw;
+		if (newTorsoRotation < -torsoLimit) {
+			newTorsoRotation = -torsoLimit;
 			torsoYawRate = 0.0;
 		}
 
-		if ((newTorsoRotation + torsoYawRate) > dynamics.max.mech.torsoYaw)
-			torsoYawRate = dynamics.max.mech.torsoYaw - newTorsoRotation;
+		if ((newTorsoRotation + torsoYawRate) > torsoLimit)
+			torsoYawRate = torsoLimit - newTorsoRotation;
 
-		if ((newTorsoRotation + torsoYawRate) < -dynamics.max.mech.torsoYaw)
-			torsoYawRate = -dynamics.max.mech.torsoYaw - newTorsoRotation;
+		if ((newTorsoRotation + torsoYawRate) < -torsoLimit)
+			torsoYawRate = -torsoLimit - newTorsoRotation;
 
 		newTorsoRotation += torsoYawRate;
 		torsoRotation = newTorsoRotation;
-		if (!std::isfinite(torsoRotation) || std::fabs(torsoRotation) > static_cast<float>(dynamics.max.mech.torsoYaw) + 1.0f) {
+		if (!std::isfinite(torsoRotation) || std::fabs(torsoRotation) > torsoLimit + 1.0f) {
 			static bool s_logged = false;
 			if (!s_logged) {
 				s_logged = true;   // the torso write itself went out of range: log the inputs once

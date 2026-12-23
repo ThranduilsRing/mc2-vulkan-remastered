@@ -2,6 +2,7 @@
 #include "path_work.h"
 #include "mission.h"
 #include "mech.h"
+#include "pilot_drive_core.h"
 #include "movemgr.h"
 #include "objtype.h"
 #include "heap.h"
@@ -1009,10 +1010,16 @@ struct StubAppearance : Appearance {
 struct VehiclePilot : MovingPilot {
     VehiclePilot() { for (auto& path : moveOrders.path) path = new MovePath; }   // handleOwnVehicleIncapacitation resets them
 };
+struct RecordingMechType : BattleMechType {
+    int hits = 0;
+    bool handleCollision(GameObjectPtr, GameObjectPtr) override { ++hits; return false; }
+};
 struct SizedMech : MovingMech {
+    RecordingMechType type;
     float tons = 95.0f, extent = 12.0f;
     float getTonnage() override { return tons; }
     float getExtentRadius() override { return extent; }
+    ObjectTypePtr getObjectType() override { return &type; }
 };
 struct SizedVehicle : GroundVehicle {
     GroundVehicleType type;
@@ -1112,6 +1119,8 @@ TEST_CASE("VehicleContact/a crush that the vehicle's team refuses (no pain) leav
     CHECK(world.step(true));
     CHECK_FALSE(world.vehicle.isDestroyed());
     CHECK_FALSE(world.vehicle.deadByCrushed);
+    for (long i = 0; i < NUM_GROUNDVEHICLE_LOCATIONS; ++i)
+        CHECK(world.vehicle.armor[i].curArmor == 255);   // a hit that cannot land strips nothing
 }
 
 TEST_CASE("VehicleContact/an AI mech passes a parked heavy vehicle on the diagonal cell (the planner allows it), the player's mech is stopped by it") {
@@ -1148,6 +1157,73 @@ TEST_CASE("VehicleContact/a vehicle withdrawn from the map (not tangible) is pas
     world.vehicle.tons = 50.0f;
     world.vehicle.setTangible(false);
     CHECK_FALSE(world.step(true));
+}
+
+TEST_CASE("VehicleContact/a ram order against a vehicle that blocks hits it at the boundary and does not pass through") {
+    using namespace vehicle_contact_test;
+    Contact world(10.0f);
+    RouteTeam vehicleTeam;
+    world.saved.keep(Team::teams);
+    Team::teams[1] = &vehicleTeam;
+    world.vehicle.tons = 60.0f;   // heavier than half the mech: blocks
+    auto order = *world.pilot->getCurTacOrder();
+    order.code = TACTICAL_ORDER_ATTACK_OBJECT;
+    order.attackParams.method = ATTACKMETHOD_RAMMING;
+    order.targetWID = world.vehicle.getWatchID(false);
+    world.pilot->setCurTacOrder(order);
+    REQUIRE(world.pilot->getCurTacOrder()->getRamTarget() == &world.vehicle);
+    CHECK(world.step(true));   // stopped short: the mech does not enter the vehicle
+    CHECK(world.mech.type.hits == 1);   // the mech's side of the hit
+    CHECK(world.vehicle.getCollisionFreeFromWID() == world.mech.getWatchID(false));   // the vehicle's side: its handleCollision took the ram branch (the shot's damage scales to 0 without the difficulty tables)
+    CHECK_FALSE(world.vehicle.isDestroyed());
+}
+
+TEST_CASE("VehicleContact/the same blocked mech without a ram order stops and deals nothing") {
+    using namespace vehicle_contact_test;
+    Contact world(10.0f);
+    world.vehicle.tons = 60.0f;
+    CHECK(world.step(true));
+    CHECK(world.mech.type.hits == 0);
+    CHECK_FALSE(world.vehicle.isDestroyed());
+}
+
+TEST_CASE("VehicleContact/the cell-based net crushes a light vehicle the mech overlaps") {
+    using namespace vehicle_contact_test;
+    Contact world(10.0f);   // inside the 32 wu radius sum
+    RouteTeam vehicleTeam;
+    world.saved.keep(Team::teams);
+    Team::teams[1] = &vehicleTeam;
+    world.vehicle.type.handleCollision(&world.vehicle, &world.mech);
+    CHECK(world.vehicle.isDestroyed());
+}
+
+TEST_CASE("VehicleContact/the cell-based net spares a light vehicle in the mech's cell that the mech does not overlap") {
+    using namespace vehicle_contact_test;
+    Contact world(45.0f);   // the same map cell, past the radius sum: not touched, so it lives
+    RouteTeam vehicleTeam;
+    world.saved.keep(Team::teams);
+    Team::teams[1] = &vehicleTeam;
+    world.vehicle.type.handleCollision(&world.vehicle, &world.mech);
+    CHECK_FALSE(world.vehicle.isDestroyed());
+    CHECK_FALSE(world.vehicle.deadByCrushed);
+}
+
+TEST_CASE("TorsoLimit/updateDynamics clamps a mech whose saved limit is garbage to the default limit") {
+    using namespace vehicle_contact_test;
+    struct DynMech : SizedMech {
+        void drive(float rate) { control.settings.mech.rotateTorso = rate; updateDynamics(); }
+    };
+    StandingRouteWorld world;
+    DynMech mech;
+    mech.attach(*world.pilot);
+    mech.dynamics.max.mech.torsoYaw = 1100000000;   // what a save written before the memset carried
+    mech.dynamics.max.mech.torsoYawRate = 360;
+    for (int i = 0; i < 20; ++i) mech.drive(30.0f);
+    CHECK(mech.torsoRotation <= mc2::pilot::kDefaultTorsoLimitDeg + 0.01f);
+    CHECK(mech.torsoRotation >= -mc2::pilot::kDefaultTorsoLimitDeg - 0.01f);
+    mech.dynamics.max.mech.torsoYaw = 120;   // a real limit is kept
+    for (int i = 0; i < 20; ++i) mech.drive(30.0f);
+    CHECK(mech.torsoRotation == doctest::Approx(120.0f));
 }
 
 TEST_CASE("AuthoredOrderProduction/unready maps recover without rejected signals or duplicate start") {
