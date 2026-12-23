@@ -1118,7 +1118,7 @@ def main(argv=None) -> int:
 
     standing = is_place_install(dst.name) and not args.snapshot
     there = dst.exists() and any(dst.iterdir())
-    why = None if there else new_install_refusal(dst, (Path.cwd(), SCRIPTS.parent))
+    why = None if there or args.snapshot else new_install_refusal(dst, (Path.cwd(), SCRIPTS.parent))
     if why and args.exception:
         out(f'EXCEPTION ({args.exception}): {dst} is made beside the standing installs; whoever asked for it deletes it')
     elif why:

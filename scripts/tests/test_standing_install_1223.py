@@ -253,6 +253,38 @@ def test_a_deploy_of_another_branch_refreshes_first_and_the_same_branch_does_not
         si.hand_over(install, "claude/three", run=run)
 
 
+def test_an_install_made_without_a_name_is_the_first_lanes_that_deploys(tmp_path):
+    """Else the lane's second deploy took it for another lane's, and deleted the kept exe and moved the saves away."""
+    install = tree(tmp_path / "pc-lane-06", {".deployed_manifest.csv": b"m", "mc2_base.exe": b"kept"})
+    si.finish(install, "", {"system.cfg": [1]})
+    asked = []
+    run = lambda argv, **_: asked.append(argv[-1]) or subprocess.CompletedProcess(argv, 0)  # noqa: E731
+    assert not si.hand_over(install, "claude/one", run=run) and not si.hand_over(install, "claude/one", run=run) and asked == []
+    assert si.read_state(install)["for"] == "claude/one" and si.read_state(install)["copies"] == {"system.cfg": [1]}
+    assert si.hand_over(install, "claude/two", run=run) and asked == ["claude/two"]
+    copied = tree(tmp_path / "pc-lane-07", {".deployed_manifest.csv": b"m"})                    # a copy bootstrap writes no state at all
+    si.claim(copied, "claude/one")
+    assert not si.hand_over(copied, "claude/one", run=run) and si.hand_over(copied, "claude/one", run=run, force=True)
+
+
+def test_the_before_build_of_an_ab_row_never_finds_what_the_lane_left_there(tmp_path, monkeypatch):
+    """The before arm with the lane's own mods or an old bake would show no difference and prove nothing."""
+    import io
+    from types import SimpleNamespace
+    (tmp_path / "wt/.git").mkdir(parents=True)
+    install = tree(tmp_path / "pc-lane-06-b", {".deployed_manifest.csv": b"m", si.STATE: json.dumps({"for": "claude/one", "copies": {}}).encode()})
+    asked = []
+    monkeypatch.setattr(si.subprocess, "run", None)
+    real = si.hand_over
+    monkeypatch.setattr(si, "hand_over", lambda i, lane, say, force: asked.append(real(i, lane, say=say, force=force, run=lambda argv, **_: subprocess.CompletedProcess(argv, 5))))
+    for name, value in (("git", lambda *a: ""), ("run_cmd", lambda *a: 0), ("branch_name", lambda repo: "claude/one")):
+        monkeypatch.setattr(pc_run, name, value)
+    monkeypatch.setattr(pc_run.console_child, "drop_links", lambda *a: None)
+    log = io.BytesIO()
+    assert pc_run._ab_before(SimpleNamespace(repo=tmp_path), log, tmp_path / "wt", install, "a" * 40) == pc_run.RC_INFRA
+    assert b"refresh failed rc=5" in log.getvalue()                                            # it asked for the refresh, and no build without it
+
+
 def test_a_before_and_an_after_exe_stand_in_one_install(tmp_path):
     install = tree(tmp_path / "pc-lane-06", {"mc2.exe": b"before"})
     kept = si.keep_exe(install, "base")

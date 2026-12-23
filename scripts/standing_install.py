@@ -295,15 +295,25 @@ SEED_BUSY_S = 60      # a publish of main renews the seed in 1 to 3 minutes; unt
 SEED_TRIES = 6
 
 
-def hand_over(install, lane: str, say=print, run=subprocess.run, pause=lambda s: threading.Event().wait(s)) -> bool:
+def claim(install, lane: str) -> None:
+    """Write down that `lane` has the install that was just made. Without it the next deploy of the same lane would clean up after "another" lane."""
+    state = read_state(install)
+    _write_json(Path(install) / STATE, {'at': time.time(), 'copies': {}, **state, 'for': lane or 'detached'})
+
+
+def hand_over(install, lane: str, say=print, run=subprocess.run, pause=lambda s: threading.Event().wait(s), force=False) -> bool:
     """Before a deploy: when the standing install was last used by another lane, refresh it first. True when it did.
-    `lane`: the branch; '' (a detached tree) keeps an install that was refreshed once."""
+    `lane`: the branch; '' (a detached tree) keeps an install that was refreshed once. `force`: refresh it for the same lane too."""
     install = Path(install)
     if not is_place_install(install.name) or not (install / '.deployed_manifest.csv').is_file():
         return False
     state = read_state(install)
-    if state and not (install / MARKER).exists() and (not lane or state.get('for') == lane):
-        return False
+    if state and not force and not (install / MARKER).exists():
+        if lane and not state.get('for'):   # made without a name a moment ago (pc_run's step before the first deploy)
+            claim(install, lane)
+            return False
+        if not lane or state['for'] == lane:
+            return False
     say(f'standing install {install}: last used by {state.get("for") or "an unknown lane"}; back to the seed for {lane or "a detached tree"}')
     for left in reversed(range(SEED_TRIES)):
         r = run([sys.executable, str(Path(__file__).with_name('make-isolated-deploy.py')), '--from', seed_near(install), '--to', str(install),

@@ -1118,7 +1118,7 @@ def _ab_before(ctx: Ctx, log, wt: Path, ainst: Path, before_sha: str) -> int:
         return RC_INFRA
     import standing_install  # noqa: PLC0415
     try:   # the before tree is detached and may be older than this rule, so its own deploy would not clean up after the last lane
-        standing_install.hand_over(ainst, branch_name(ctx.repo), say=lambda m: log.write(f"[pc_run] {m}\n".encode()))
+        standing_install.hand_over(ainst, branch_name(ctx.repo), say=lambda m: log.write(f"[pc_run] {m}\n".encode()), force=True)   # nor after this lane's last use
     except SystemExit as ex:
         log.write(f"[pc_run] ab: {ex}\n".encode())
         return RC_INFRA
