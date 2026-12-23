@@ -2,6 +2,8 @@
 Why: the compile decides the rest, but each wrongly offered enum costs a bisect over its includers."""
 import os, sys
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rewrite_enums as re_
 
@@ -55,3 +57,27 @@ def test_the_skip_ledger_lists_names_and_ignores_comments(tmp_path):
     assert re_.load_skip(str(f)) == {"Foo", "Bar"} and re_.load_skip(str(tmp_path / "none.txt")) == set()
     shipped = [l for l in open(re_.SKIP_FILE, encoding="utf-8") if l.strip() and not l.lstrip().startswith("#")]
     assert shipped and all(len(l.split()) >= 2 for l in shipped)                  # every ledger line carries its reason
+
+
+def test_rewrite_enums_run_works_in_the_same_one_worktree_as_rewrite_defines(tmp_path, monkeypatch):
+    import subprocess
+    import console_child
+    import rewrite_defines as rd, rewrite_enums as re_, run_tidy_headers as rth, run_tidy_safe as rts
+    person = tmp_path / "person"
+    person.mkdir()
+    (person / "a.h").write_bytes(b"committed\n")
+    git = lambda *a: console_child.run_console(subprocess.run, ["git", "-C", str(person), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True)
+    git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base")
+    monkeypatch.setenv("MC2_TIDY_SCRATCH", str(tmp_path / "scratch"))
+    for m in (rd, rth, rts):
+        monkeypatch.setattr(m, "ROOT", str(person))
+    monkeypatch.setattr(rth.tidy_lock, "prepare_tree", lambda wt, tree, full=True: None)
+    seen = {}
+    monkeypatch.setattr(re_, "cmd_run", lambda a: seen.setdefault("roots", {rd.ROOT, rth.ROOT, rts.ROOT}) and 0)
+    monkeypatch.setattr(rts, "apply_lane_args", lambda a: None)
+    assert re_.main(["run"]) == 0
+    (root,) = seen["roots"]
+    assert root != str(person) and {rd.ROOT, rth.ROOT, rts.ROOT} == {str(person)}
+    assert not os.path.exists(root)                                  # nothing was left in it: removed
+    with pytest.raises(SystemExit):
+        re_.main(["run", "--vs-gate"])
