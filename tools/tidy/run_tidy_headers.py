@@ -21,6 +21,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -128,6 +129,7 @@ class Proof:
 
     def baseline(self) -> int:
         rc, _ = rts.ninja_objects_targets(self.tree_abs, self.objs, self.jobs)
+        self.check_built()
         if rc:
             return rc
         self.before = {o: objhash.obj_digest(os.path.join(self.tree_abs, o)) for o in self.objs}
@@ -146,9 +148,17 @@ class Proof:
             if now != want:
                 with open(os.path.join(ROOT, h), "wb") as fh:
                     fh.write(want)
+                self.verified = None          # the objects on disk were built from other bytes
             self.on_disk[h] = want
         if foreign:
             raise SystemExit("run_tidy_headers: edited by somebody during the run, left as it is: " + " ".join(foreign))
+
+    def check_built(self) -> None:
+        """After a build: every proposed header must still hold the bytes apply() put there. Anything else, even the original text put
+        back by an editor, may be what the compiler read, so the comparison proves nothing: the run stops and leaves the file as it is."""
+        moved = [h for h in self.headers if read_bytes(h) != self.on_disk[h]]
+        if moved:
+            raise SystemExit("run_tidy_headers: edited by somebody during the build, left as it is: " + " ".join(moved))
 
     def bad_objects(self) -> set:
         """Build every object that includes a proposed header; -> those that fail to compile or differ from the baseline."""
@@ -201,6 +211,7 @@ class Proof:
                     for o in sorted(found):
                         print(f"  NOISY {o}: compiles to different bytes from identical input; ignored", flush=True)
                     bad = self.bad_objects()
+            self.check_built()
             print(f"  probe {len(trial)} header(s): {len(bad)} differing/failing object(s), {time.monotonic() - t0:.0f} s", flush=True)
             if not bad:
                 self.verified = frozenset(set(keep) | set(trial))
@@ -228,11 +239,13 @@ class Proof:
         self.apply(set(keep))
         # The last clean probe already built exactly this state, so a full set that passed at once needs no second build.
         final_bad = set() if self.verified == frozenset(keep) else self.bad_objects()
+        self.check_built()
         if final_bad:      # the accepted headers interact; nothing is kept
             rejected += [(h, "kept set failed its final build") for h in keep]
             keep = []
             self.apply(set())
             self.bad_objects()
+            self.check_built()
         return keep, rejected
 
 
@@ -259,38 +272,74 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def guard_tu(tu, before, mtime_ns):
-    """Never keep a clang-tidy edit to a driver TU (or an unproven one to a header): put back the bytes it had BEFORE the run
-    (never `git checkout`, which would also throw away the user's uncommitted edits to a file that was already dirty)."""
-    if read_bytes(tu) != before:
-        path = os.path.join(ROOT, tu)
-        with open(path, "wb") as fh:
-            fh.write(before)
-        os.utime(path, ns=(mtime_ns, mtime_ns))
+def rewrite_bytes(name, rel, before: bytes) -> bytes:
+    """The --rewrite transform of `before`, in memory (the text handling of rts.rewrite_hook, which writes the file instead)."""
+    transform = rts.rewriter(name)
+    src = before.decode("utf-8", errors="surrogateescape")
+    new = transform.rewrite(src, rel) if getattr(transform, "PATH_AWARE", False) else transform.rewrite(src)
+    return new.encode("utf-8", errors="surrogateescape")
+
+
+def fixes_for(yaml_path, header) -> list:
+    """-> the sorted, unique (offset, length, bytes) replacements in a clang-tidy --export-fixes file that edit `header`."""
+    try:
+        import yaml
+    except ImportError:
+        raise SystemExit("run_tidy_headers: reading clang-tidy's fix-its needs PyYAML (py -3 -m pip install pyyaml)") from None
+    if not os.path.exists(yaml_path):
+        return []
+    with open(yaml_path, encoding="utf-8") as fh:
+        doc = yaml.load(fh, Loader=yaml.BaseLoader) or {}     # BaseLoader: a ReplacementText such as `true` or `0` stays text
+    want = os.path.normcase(os.path.normpath(os.path.join(ROOT, header)))
+    out = set()
+    for d in doc.get("Diagnostics") or ():
+        reps = list(d.get("Replacements") or ()) + list((d.get("DiagnosticMessage") or {}).get("Replacements") or ())
+        for r in reps:
+            # a path as the compiler opened it: relative to the compile command's directory (`..\mclib\x.hpp`, `.\x.hpp`)
+            path = os.path.join(d.get("BuildDirectory") or ROOT, r["FilePath"])
+            if os.path.normcase(os.path.normpath(path)) == want:
+                out.add((int(r["Offset"]), int(r["Length"]), r.get("ReplacementText", "").encode("utf-8")))
+    return sorted(out)
+
+
+def apply_fixes(text: bytes, fixes) -> bytes:
+    """Apply byte-offset replacements in order; one that overlaps an earlier one is dropped, as clang-tidy --fix drops a conflicting fix."""
+    out, pos = [], 0
+    for off, length, rep in fixes:
+        if off < pos or off + length > len(text):
+            continue
+        out += [text[pos:off], rep]
+        pos = off + length
+    out.append(text[pos:])
+    return b"".join(out)
 
 
 def propose(h, before, args, exe, includers, t2s) -> bytes:
-    """Run the rewrite on one header in place. -> its new bytes (`before` when nothing changes); the caller puts `before` back."""
+    """The rewrite of one header, made without writing any file. -> its new bytes (`before` when nothing changes).
+
+    WHY: a tool that edits a file in place has to put it back later, and the put-back overwrites what somebody saved meanwhile. clang-tidy
+    therefore only exports its fix-its, and they are applied to `before` in memory; the header must still hold `before` afterwards."""
     if args.rewrite:
-        rts.rewrite_hook(args.rewrite)(["rewrite", h])
-        return read_bytes(h)
+        return rewrite_bytes(args.rewrite, h, before)
     checks = checks_for(before.decode("utf-8", errors="replace"))
     tus = sorted({(os.path.getsize(os.path.join(ROOT, t2s[o])), t2s[o]) for o in includers.get(h, ()) if o in t2s
                   and not rts.is_excluded(t2s[o]) and t2s[o].lower().endswith((".cpp", ".cc", ".cxx"))})
-    # clang-tidy applies no fix-its from a TU it cannot parse (MSVC-only constructs), so try the including TUs smallest first until
+    # clang-tidy exports no fix-its from a TU it cannot parse (MSVC-only constructs), so try the including TUs smallest first until
     # one rewrites the header (or none of six does).
-    for _sz, tu in tus[:6]:
-        cmd = rts.tidy_command(exe, args.tree, tu, checks=checks, fix=True)
-        cmd.insert(-1, "--line-filter=" + line_filter([h]))
-        cmd = [c for c in cmd if not c.startswith("--header-filter")] + ["--header-filter=.*"]
-        tu_before, tu_mtime = read_bytes(tu), os.stat(os.path.join(ROOT, tu)).st_mtime_ns
-        try:
+    with tempfile.TemporaryDirectory(prefix="tidyfix") as tmp:
+        for i, (_sz, tu) in enumerate(tus[:6]):
+            fixes_yaml = os.path.join(tmp, f"{i}.yaml")
+            cmd = rts.tidy_command(exe, args.tree, tu, checks=checks, fix=False)
+            cmd.insert(-1, "--line-filter=" + line_filter([h]))
+            cmd.insert(-1, "--export-fixes=" + fixes_yaml)
+            cmd = [c for c in cmd if not c.startswith("--header-filter")] + ["--header-filter=.*"]
             subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
-        finally:
-            guard_tu(tu, tu_before, tu_mtime)
-        if read_bytes(h) != before:
-            break
-    return read_bytes(h)
+            if read_bytes(h) != before:      # the offsets are into the text clang-tidy read, which is not `before`
+                raise SystemExit(f"run_tidy_headers: {h} was edited by somebody during the rewrite; left as it is")
+            new = apply_fixes(before, fixes_for(fixes_yaml, h))
+            if new != before:
+                return new
+    return before
 
 
 def run_batch(args):
@@ -334,17 +383,14 @@ def run_batch(args):
             print(f"  {h}  ({len(includers.get(h, ()))} objects)")
         return 0, True
 
-    # Propose the edits first (clang-tidy only needs the sources), keep the original and edited text, and put the originals back:
+    # Propose the edits first (clang-tidy only needs the sources), keep the original and edited text, write nothing yet:
     # the baseline build and the per-header proof then run over the headers that actually changed.
     exe = rts.clang_tidy_exe()
     orig = {h: read_bytes(h) for h in headers}
     mtimes = {h: os.stat(os.path.join(ROOT, h)).st_mtime_ns for h in headers}
     edited = {}
     for h in headers:
-        try:
-            text = propose(h, orig[h], args, exe, includers, t2s)
-        finally:                     # also when the run is stopped here: the only copy of an uncommitted edit is orig[h]
-            guard_tu(h, orig[h], mtimes[h])
+        text = propose(h, orig[h], args, exe, includers, t2s)
         if text != orig[h]:
             edited[h] = text
     for h in sorted(edited):

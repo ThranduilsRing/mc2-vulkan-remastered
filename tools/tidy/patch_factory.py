@@ -246,6 +246,8 @@ def evaluate(job, answer, wt, digest_fn):
         new = open(full, "rb").read()
         ours.append(new)
         new_digest = digest_fn(wt, path)
+        if open(full, "rb").read() != new:   # even the old bytes: the build may have compiled them, so the digest proves nothing
+            raise SystemExit("patch_factory: %s was edited by somebody during the build; left as it is" % path)
         if new_digest is None:
             res["step"] = "d: patched object did not build"
             return res
