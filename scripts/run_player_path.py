@@ -428,6 +428,12 @@ def owner_options_install(inst) -> bool:
     return p.name.lower() in OWNER_OPTION_INSTALLS or any(part.lower().startswith("owner-test") for part in p.parts)
 
 
+def times_frames(sc: dict, warn_hitches: bool) -> bool:
+    """Is a time part of the verdict? Only a `watch` scenario fails on a frame over 250 ms, and not in the merge gate (10 s there). Such a run has the
+    card alone; every other one is clicks and log lines and shares it (owner 12-23)."""
+    return bool(sc["watch"]) and not warn_hitches
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--install", required=True, help="install dir holding mc2.exe (a lane install; never the owner's)")
@@ -462,6 +468,8 @@ def main(argv=None) -> int:
         return 2
     extra = dict(e.split("=", 1) for e in a.env)
     root = Path(a.out) if a.out else DEFAULT_PROOFS / time.strftime("%Y%m%d-%H%M%S")
+    if any(times_frames(parse_scenario(scen_dir / f"{n}.pp"), a.warn_hitches) for n in want):
+        os.environ["MC2_HOST_LEASE_EXCLUSIVE"] = "1"   # one lease serves the whole run
     results = []
     retry_used = False
     for n in want:

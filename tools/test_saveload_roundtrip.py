@@ -487,3 +487,46 @@ def test_first_save_failure_still_diffs_stored_reference(tmp_path, monkeypatch, 
     assert '--- pinned\n+++ this run' in report
     assert '-ProjectionAngle = 35' in report and '+ProjectionAngle = 40' in report
     assert 'FIT text diff from quicksave to re-save:' not in report
+
+
+HANG = "main-thread hang watchdog: frame counter stalled > 12 s outside loading"
+
+
+@pytest.mark.parametrize("change,want", [
+    ({}, 0), ({"digest": 9}, 1), ({"reason": "EXCEPTION_ACCESS_VIOLATION"}, 1), ({"extra": "EXCEPTION_ACCESS_VIOLATION"}, 1), ({"exit_code": 3}, 1),
+    ({"exit_code": None}, 1), ({"summary": ""}, 1), ({"buckets": ["crash_bundle", "timeout"]}, 1), ({"run_failures": ["x"]}, 1), ({"rc": 3}, 1),
+    ({"resave": False}, 1), ({"cmd": "baseline"}, 1), ({"cmd": "resave"}, 1)], ids=str)
+def test_a_slow_game_that_ran_on_is_judged_by_its_saves_and_nothing_else_is_excused(tmp_path, monkeypatch, capsys, change, want):
+    """merge-1223-121700: the hang watchdog dumped a slow game; its saves were those of the rerun, but nobody compared them."""
+    monkeypatch.syspath_prepend(os.path.join(rt.ROOT, "scripts"))
+    import merge_gate
+    first, second = _save(tmp_path / "a.ims"), _save(tmp_path / "b.ims")
+    fp = {"sha": "x", "dirty": 0}
+    monkeypatch.setattr(rt, "BASELINE_DIR", str(tmp_path))
+    monkeypatch.setattr(rt.sd, "data_fingerprint", lambda *a, **k: {"digest": "fixture", "problems": []})
+    record = rt.baseline_record("m", 10, 20, first, second, fp)
+    if "digest" in change:
+        record["overall"] = "another"
+    path = Path(rt.baseline_path("m"))
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(record))
+    bundles = []
+    for i, reason in enumerate([change.get("reason", HANG)] + ([change["extra"]] if "extra" in change else [])):
+        bundle = tmp_path / "crashes" / f"crash_{i}"
+        bundle.mkdir(parents=True)
+        (bundle / "crash.txt").write_text(f"Reason: {reason}\n")
+        (bundle / "minidump.dmp").touch()
+        bundles.append((str(bundle), reason))
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "m.log").write_text(change.get("summary", "[SMOKE v1] event=summary result=pass duration_actual_ms=1 frames=2"))
+    row = {"stem": "m", "buckets": change.get("buckets", ["crash_bundle"] * len(bundles)), "exit_code": change.get("exit_code", 0),
+           "details": ["[advisory] 3 gpu_spike marker line(s)"] + [f"{b} ({r})" for b, r in bundles]}
+    (run / "report.json").write_text(json.dumps({"run_failures": change.get("run_failures", []), "fingerprint": {"hard_fail": False}, "rows": [row]}))
+    monkeypatch.setattr(rt, "run_fixture", lambda *a, **k: (str(tmp_path), first, second if change.get("resave", True) else None, fp, change.get("rc", 1)))
+    before = path.read_text()
+    assert rt.main([change.get("cmd", "check"), "--mission", "m"]) == want
+    out = capsys.readouterr().out
+    status, left = merge_gate.load_timing_status("saveload-m", "FAIL (1)" if want else "PASS", out, bundles)
+    assert merge_gate.stage_passed(status) is (not want) and ("load-timing WARN" in status) is (not want) and bool(left) is bool(want)
+    assert path.read_text() == before

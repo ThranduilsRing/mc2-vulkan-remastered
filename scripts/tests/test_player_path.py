@@ -128,6 +128,19 @@ def test_player_path_forwards_explicit_hitch_policy(tmp_path, monkeypatch):
     assert seen == [False, True]
 
 
+def test_only_a_scenario_that_judges_frame_times_asks_for_the_card_alone(tmp_path, monkeypatch):
+    (tmp_path / 'mc2.exe').touch()
+    asked = []
+    def run(*a, **kw):
+        asked.append(pp.os.environ.get('MC2_HOST_LEASE_EXCLUSIVE'))
+        return dict(result='PASS', wall_s=0, videos_opened=[], problems=[])
+    monkeypatch.setattr(pp, 'run_scenario', run)
+    for args in (['load_game'], ['rules_modrow_click', '--warn-hitches'], ['rules_modrow_click']):
+        monkeypatch.setenv('MC2_HOST_LEASE_EXCLUSIVE', '')
+        assert pp.main(['--install', str(tmp_path), '--out', str(tmp_path), '--scenario'] + args) == 0
+    assert asked == ['', '', '1']
+
+
 @pytest.mark.parametrize("first,second,expected,calls", [
     ("HARNESS", None, "PASS", 2),
     ("HARNESS", "HARNESS", "FAIL HARNESS", 2),

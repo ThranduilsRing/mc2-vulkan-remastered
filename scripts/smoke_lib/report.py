@@ -17,6 +17,7 @@ class Row:
     destroys_delta: int = 0
     #: The render options the engine ran with (scripts/smoke_lib/render_options_pin.py record()["values"]); None when not recorded.
     render_options: Optional[dict] = None
+    exit_code: Optional[int] = None
 
 
 def _host_wait_line(host_wait: Optional[dict]) -> str:
@@ -196,6 +197,7 @@ def render_json(rows: list[Row], *, tier: str, profile: str,
                 "result": "PASS" if r.verdict.passed else "FAIL",
                 "buckets": r.verdict.buckets,
                 "details": r.verdict.details,
+                "exit_code": r.exit_code,
                 "avg_fps": r.summary.perf.avg_fps,
                 "p1low_fps": r.summary.perf.p1low_fps,
                 "mission_ready_ms": r.summary.mission_ready_ms,

@@ -69,7 +69,7 @@ def test_two_small_games_play_and_a_timing_run_waits_for_both(line):
     assert there("a.in")
     start("b")
     assert there("b.in")
-    start("c", tool="run_player_path.py")          # no flag: its tool says that its result is a time
+    start("c", tool="run_battle_bench.py")         # no flag: its tool says that its result is a time
     assert not there("c.in", 1.5)
     stop("a")
     assert there("a.out") and not there("c.in", 1.0)
