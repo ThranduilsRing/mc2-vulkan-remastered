@@ -78,11 +78,20 @@ bool LogisticsData::campaignSells( const LogisticsVariant* pVar ) const
 	long fileCount = 1024;
 	missionInfo->getAllPurchaseFiles( files, fileCount );
 	fileCount = std::min( fileCount, 1024L );
+	// What a technology reward grants is sold too (updateAvailability applies these files after the campaign's own).
+	const char* granted[512];
+	long grantedCount = 512;
+	missionInfo->getAdditionalPurachaseFiles( granted, grantedCount );
+	if ( grantedCount > 512 )
+		grantedCount = 0;	// the list was not filled
+	std::vector<const char*> all( files, files + fileCount );
+	all.insert( all.end(), granted, granted + grantedCount );
+	fileCount = static_cast<long>( all.size() );
 	// The file names alone do not tell two campaigns apart (TangoMaster and MC2X-TCE list the same purchase paths and sell different chassis):
 	// the cache is keyed on the campaign too, and every rebuild of missionInfo (a mod-layer switch, a load) clears it.
 	std::string key = missionInfo->getCampaignName() + "|";
 	for ( long i = 0; i < fileCount; ++i )
-		key += std::string( files[i] ) + ";";
+		key += std::string( all[i] ) + ";";
 	if ( key != campaignSoldKey )
 	{
 		// Read once per campaign: every chassis its purchase files sell ([Mechs] MechN = chassis file stem).
@@ -91,7 +100,7 @@ bool LogisticsData::campaignSells( const LogisticsVariant* pVar ) const
 		for ( long i = 0; i < fileCount; ++i )
 		{
 			FitIniFile file;
-			if ( NO_ERR != file.open( files[i] ) || NO_ERR != file.seekBlock( "Mechs" ) )
+			if ( NO_ERR != file.open( all[i] ) || NO_ERR != file.seekBlock( "Mechs" ) )
 				continue;
 			for ( int m = 0; m < 255; ++m )
 			{

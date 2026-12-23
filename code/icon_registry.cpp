@@ -397,21 +397,8 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
     if (!icon) {
         if (const auto [position, inserted] = warned.insert("no-icon:" + query.stem); inserted && mc2_diag::tagRequested("ICON_REGISTRY"))
             mc2::fmt::print_err("[ICON_REGISTRY] no art for chassis {} index={} (class fallback)\n", query.stem, index);
-        // No source has art for this chassis: a stock silhouette of its class (copter, tank or weight class), never the
-        // missing-texture checkerboard and never a mech standing in for a vehicle.
-        // A ground vehicle: vehicle strip cell 0 (a tank); foot infantry: the MC2X soldier cell. The install's named "bulldog" and
-        // "infantry" pictures are helicopters.
-        std::string cls = "bushwacker";
-        const bool copter = query.name.find("copter") != std::string::npos || query.name.find("vtol") != std::string::npos;
-        if (subject.vehicle && copter)
-            cls = "mediumcopter";
-        else if (subject.vehicle)
-            cls.clear();
-        else
-            cls = subject.tons < 40 ? "jenner" : subject.tons < 60 ? "bushwacker" : subject.tons < 80 ? "catapult" : "atlas";
-        const Icon* generic = !cls.empty() ? registry.find("hud/front/" + cls)
-            : subject.foot && registry.find(legacyKey("data/art/mc2x_mechicons.tga", 28)) ? registry.find(legacyKey("data/art/mc2x_mechicons.tga", 28))
-            : registry.find(unitCellKey(kVehicleStrip, 0, Environment.drawableWidth, Environment.screenWidth));
+        // No source has art for this chassis: the one silhouette both screens draw (Registry::silhouette).
+        const Icon* generic = registry.silhouette(subject, query.stem, false, unitCellKey(kVehicleStrip, 0, Environment.drawableWidth, Environment.screenWidth));
         if (generic) { icon = generic; pick.hud = generic; }
         else icon = registry.find("missing");
     }
@@ -456,12 +443,12 @@ void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, 
     const std::string side = back ? "back" : "front";
     // A vehicle draws its strip cell unless a mod owns a named picture for it (namedHudServesVehicle).
     const bool vehicle = isVehicleStrip(sheet);
+    // The unit's chassis, as the catalog holds it: the front is the one choice storage, purchase and deployment (apply) make too (Registry::front),
+    // and both views end in the same silhouette. A unit the catalog does not hold is known by the sheet it is drawn on alone.
+    const auto known = subjectFinder ? subjectFinder(stem) : std::nullopt;
+    const Subject subject = known ? *known : Subject{std::format("data/objects/{}.csv", stem), stem, 0.f, vehicle, vehicle ? std::string(kVehicleStrip) : std::string{}};
     const Icon* found = nullptr;
     if (!back) {
-        // The front is the one choice storage, purchase and deployment (apply) make too: Registry::front, from the unit's catalog chassis.
-        // A unit the catalog does not hold is known by the sheet it is drawn on alone.
-        const auto chassis = subjectFinder ? subjectFinder(stem) : std::nullopt;
-        const Subject subject = chassis ? *chassis : Subject{std::format("data/objects/{}.csv", stem), stem, 0.f, vehicle, vehicle ? std::string(kVehicleStrip) : std::string{}};
         found = frontPick(subject, index).icon;
     } else {
         // The back view has no storage twin: stock ships one source per side (hud/back), a mod may ship a tiered hud/<sheet>/back/<stem>; the better VFS rank wins.
@@ -475,13 +462,7 @@ void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, 
     // No art for this chassis on this side: a class silhouette (as the front lookup does), never the missing-texture checkerboard.
     // A ground vehicle takes strip cell 0 (a tank), as storage does; the install's named "infantry" picture is a helicopter.
     const bool silhouette = !found;
-    if (!found) {
-        const bool air = stem.find("copter") != std::string::npos || stem.find("vtol") != std::string::npos;
-        const bool foot = stem.find("trooper") != std::string::npos || stem.find("battlearmor") != std::string::npos ||   // not "armored..." vehicles
- stem.find("elemental") != std::string::npos;
-        if (vehicle && !air && !back) found = registry.find(legacyKey(canonical(sheet), 0));
-        if (!found) found = registry.find("hud/" + side + "/" + (air ? "mediumcopter" : foot ? "infantry" : "bushwacker"));
-    }
+    if (!found) found = registry.silhouette(subject, stem, back, unitCellKey(kVehicleStrip, 0, Environment.drawableWidth, Environment.screenWidth));
     const auto& icon = found ? *found : resolve(key);
     resampleIcon(icon, dest, stride, width, height);
     // The back paperdoll keeps only the rear-torso key colour (MechIcon::setDrawBack): the silhouette's own blues would all be
