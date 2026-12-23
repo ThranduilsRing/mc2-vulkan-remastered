@@ -19,7 +19,7 @@ static_assert(sizeof(WaterVsParams) == 128, "WaterVsParams std140 size (water_ge
 static_assert(offsetof(WaterVsParams, p0) == 64 && offsetof(WaterVsParams, p1) == 80 &&
               offsetof(WaterVsParams, p2) == 96 && offsetof(WaterVsParams, p3) == 112, "WaterVsParams offsets");
 struct WaterFsParams {
-    float fog_color[4];      // off 0
+    float fog_color[4];      // off 0   w = WaveTiles (water_atoll_bake.h)
     float f0[4];             // off 16  time, camX, camY, camZ
     float f1[4];             // off 32  alphaDepth, ABSORPTION_DENSITY, WATER_MAX_ALPHA, RIPPLE_GAIN
     float f2[4];             // off 48  GLINT_GAIN, u_waterReflStrength, u_skyYaw, u_waterHdriLod

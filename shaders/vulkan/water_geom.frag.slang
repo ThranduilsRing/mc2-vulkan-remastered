@@ -192,8 +192,8 @@ float waterFineHeight(float2 worldXY) {
 
 // Uniforms (base branch + rung-6.5 reflection). One std140 UBO.
 struct WaterFsParams {
-    float4 fog_color;       // current render-state fog (vec4(0) by water time -> fog off)
-    float4 f0;              // (time, cameraPosX, cameraPosY, cameraPosZ)
+    float4 fog_color;       // xyz 0 (fog off by water time), w = WaveTiles (water_atoll_bake.h): 0 no wave tiles, 1 every map, 2 atoll sea
+    float4 f0;             // (time, cameraPosX, cameraPosY, cameraPosZ)
     float4 f1;              // (alphaDepth, ABSORPTION_DENSITY, WATER_MAX_ALPHA, RIPPLE_GAIN)
     float4 f2;              // (GLINT_GAIN, u_waterReflStrength, u_skyYaw, u_waterHdriLod)
     float4 f3;              // (screenW, screenH, nightDim, animatedShore)
@@ -729,7 +729,7 @@ struct WindWaves {
     float lost;   // and what is too fine for them: it widens the glint instead
 };
 WindWaves waterWindWaves(float2 wp, float2 dx, float2 dy) {
-    WindWaves w; w.slope = float2(0.0); w.seen = 0.0; w.lost = F.fog_color.w > 1.5 ? 0.0 : WT_FINE;
+    WindWaves w; w.slope = float2(0.0); w.seen = 0.0; w.lost = 0.0;
     dx *= 2.2; dy *= 2.2;   // a level keeps a third of a wave of two texels: read at pixel size, those drew a fishbone pattern on the far sea
     [unroll] for (int i = 0; i < WT_LAYERS; ++i) {
         const float2 across = float2(cos(WT_TILE[i].w), sin(WT_TILE[i].w)) / WT_TILE[i].x, up = float2(-across.y, across.x);
@@ -1085,9 +1085,9 @@ void main([[vk::location(0)]] float4 Color,
     float specAlpha2 = clamp(alpha0 * alpha0
                              + 2.0 * (waveVar + RIPPLE_SLOPE_VAR * (1.0 - waveLOD) * (RIPPLE_GAIN / 0.22))
                              + min(2.0 * kernelVar, 0.18), 0.0, 0.36);
-    // Wind ripples below a pixel: a wide soft glitter field, not a mirror. 0.016 stands for all of them, also when the pixel is too coarse for any wave
-    // of the tiles (0.012). The atoll sea shades its glint from `wind` itself.
-    if (wv == 5) specAlpha2 = clamp(specAlpha2 + max(0.016, atoll ? 0.0 : 2.0 * wind.lost) + 0.05 * surfFoam, 0.0, 0.36);
+    // Wind ripples below a pixel: a wide soft glitter field, not a mirror. 0.016 stands for all of them (every wave of the tiles together: 0.011),
+    // so what the tiles lose does not come on top. The atoll sea shades its glint from `wind` itself.
+    if (wv == 5) specAlpha2 = clamp(specAlpha2 + 0.016 + 0.05 * surfFoam, 0.0, 0.36);
     // Coastal night (f3.z: the mission night dim, 0 by day): moonlight, a soft moon path, a dim desaturated column, faint foam.
     float coastNight = shorelineLook == 1 ? clamp((0.6 * uEnv.nightState.z) / 0.6, 0.0, 1.0) : 0.0;
     if (shorelineLook == 1) specAlpha2 = max(specAlpha2, lerp(0.008, 0.04, coastNight));   // coastal: no mirror-sharp blobs on the long trains
