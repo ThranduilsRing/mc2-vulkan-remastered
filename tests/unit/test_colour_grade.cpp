@@ -169,3 +169,10 @@ TEST_CASE("colour grade/source pin: the editor re-arms the latch where it change
     const std::string body = src.substr(at, close - at);
     CHECK(body.find("colour_grade::reset()") != std::string::npos);
 }
+
+TEST_CASE("colour grade/source pin: the toy latches a preset through its own night state") {
+    std::ifstream in(std::string(MC2_COLOUR_SOURCE_ROOT) + "/tools/toy_scene/main.cpp");
+    REQUIRE(in.good());
+    std::stringstream ss; ss << in.rdbuf();
+    CHECK(ss.str().find("capturePreset(mc2::options::current().colourGrade, preset.pitch, preset.night, preset.nightFactor)") != std::string::npos);
+}
