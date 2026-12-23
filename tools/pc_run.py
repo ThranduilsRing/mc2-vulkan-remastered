@@ -956,15 +956,16 @@ def ensure_built(ctx: Ctx, need_toy: bool, dry: bool) -> int:
             if rc:
                 return 1 if Path(s[1]).name == "ninja_build.py" else RC_INFRA
         if not dry and not merge_jobs():
-            settle_stock(ctx.install, lambda m: (print(m, flush=True), log.write((m + "\n").encode())))
+            settle_stock(ctx.repo, ctx.install, lambda m: (print(m, flush=True), log.write((m + "\n").encode())))
     if not dry and merge_jobs():
         snapshot_for_gate(ctx)
     return 0
 
 
-def settle_stock(install: Path, say, seed: Path | None = None) -> None:
+def settle_stock(repo: Path, install: Path, say, seed: Path | None = None) -> None:
     """Lane only, right after the deploy: the loose stock files the determinism and saveload baselines count, as the lane seed has them. 12-22: a stray partisan.ini
-    in the seed stopped 218 and 970 hours later, at their last rows. Files the deploy wrote are the lane's own; nothing is deleted; what still differs is said."""
+    in the seed stopped 218 and 970 hours later, at their last rows. Only a file that is there with another size is replaced, and only
+    one that no deploy owns, neither this install's nor the seed's: a file the branch removed stays away. `repo` has the baselines. What still differs is said."""
     import csv  # noqa: PLC0415
     import deploy_payload  # noqa: PLC0415
     import seed_parity  # noqa: PLC0415
@@ -972,24 +973,26 @@ def settle_stock(install: Path, say, seed: Path | None = None) -> None:
     from gate_proc import data_fingerprint_check  # noqa: PLC0415
     from smoke_lib.paths import seed_near  # noqa: PLC0415
     try:
-        verdict, why = data_fingerprint_check(str(ROOT), install=str(install))
+        verdict, why = data_fingerprint_check(str(repo), install=str(install))
         if verdict != "FAIL":
             return
         seed = Path(seed or seed_near(install))
-        with open(install / ".deployed_manifest.csv", encoding="utf-8-sig", newline="") as f:
-            next(f)
-            own = {r["relpath"].casefold() for r in csv.DictReader(f)}
+        own = {rel.casefold() for rel in deploy_payload.RETIRED_SEED_PAYLOAD}
+        for d in (install, seed):
+            with open(d / ".deployed_manifest.csv", encoding="utf-8-sig", newline="") as f:
+                next(f)
+                own |= {r["relpath"].casefold() for r in csv.DictReader(f)}
         for tree in sd.FINGERPRINT_TREES:
             for src in (seed / tree).rglob("*"):
                 rel = src.relative_to(seed).as_posix()
                 if (rel.casefold() in own or rel.endswith((".cookstamp", ".biome.fit")) or rel.lower().endswith(sd.PACKED_RENDER_ONLY_EXTS) or ".beauty/" in rel
-                        or rel in deploy_payload.RETIRED_SEED_PAYLOAD or not src.is_file()):
+                        or not src.is_file()):
                     continue
                 dst = install / rel
-                if not dst.is_file() or dst.stat().st_size != src.stat().st_size:
+                if dst.is_file() and dst.stat().st_size != src.stat().st_size:
                     seed_parity._atomic_copy(src, dst)
                     say(f"[pc_run] install data: {rel} taken from {seed.name} again")
-        verdict, why = data_fingerprint_check(str(ROOT), install=str(install))
+        verdict, why = data_fingerprint_check(str(repo), install=str(install))
         if verdict == "FAIL":
             say(f"[pc_run] NOTE install data is not what the determinism and saveload baselines were recorded on: {why}. Those rows will say so too, "
                 "unless this branch changes that data and its baselines.")
@@ -1085,8 +1088,10 @@ def verdict_code(row: str, rc: int, logtext: str) -> int:
     return rc
 
 
-def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int | None = None, dry_run: bool = False, lock_wait: int = 600,
+def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int | None = None, dry_run: bool = False, lock_wait: int | None = None,
              no_build: bool = False, fresh: bool = False) -> int:
+    if lock_wait is None:   # here and not in main(): box_run calls this directly
+        lock_wait = 600 if merge_jobs() else LANE_LOCK_WAIT_S
     repo = Path(repo)
     sha = git(repo, "rev-parse", "HEAD")
     branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
@@ -1113,7 +1118,8 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
     if lane:   # the harnesses ask for the card themselves: they wait as long
         row_watchdog.LEASE_PAUSE_MAX_S = max(row_watchdog.LEASE_PAUSE_MAX_S, 2.0 * lock_wait)
         for s in steps:
-            s.cmds = [wait_as_long(c, lock_wait) for c in s.cmds] if s.kind == "game" else s.cmds
+            if s.kind == "game":   # the receipt is keyed without the wait: it changes nothing a row proves
+                s.key_cmds, s.cmds = s.cmds if s.key_cmds is None else s.key_cmds, [wait_as_long(c, lock_wait) for c in s.cmds]
     bad = preflight(steps, ctx) if lane and len(steps) > 1 else []
     if bad:
         print("[pc_run] REFUSED before the build, nothing ran:\n" + "\n".join(f"    {b}" for b in bad), flush=True)
@@ -1398,8 +1404,6 @@ def main(argv=None) -> int:
         at = next(i for i, x in enumerate(args) if x == "--job" or x.startswith("--job="))
         del args[at:at + (1 if "=" in args[at] else 2)]
         return run_as_job(a.job, args, "" if a.expect_head else git(Path(a.repo), "rev-parse", "HEAD"))
-    if a.lock_wait is None:
-        a.lock_wait = 600 if merge_jobs() else LANE_LOCK_WAIT_S
     if not a.dry_run:   # owner 12-16: the G: scratch SSD died; refuse before building rather than write onto whatever drive holds the letter
         from smoke_lib import drive_guard
         try:
