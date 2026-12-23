@@ -171,173 +171,150 @@ def test_build_deploy_targets_selected_install(monkeypatch):
 
 
 SMOKE_END = "[SMOKE v1] event=summary result=pass duration_actual_ms=20000.0 frames=600\n"   # GameOS/gameos/gos_smoke.cpp: the run ended on its own
-
-
-def _detail_log(path, movers, frames=(1, 2, 3), tail="", end=SMOKE_END):
-    """A DETAIL log: per frame the [SIMID v1] line, then one line per mover of `movers` = {id: anim} (or a callable frame -> that dict);
-    then `end`, the line of a run that ended on its own, and `tail` (the stderr lines of a cut frame can come after the stdout summary)."""
-    lines = []
-    for frame in frames:
-        rows = movers(frame) if callable(movers) else movers
-        lines.append(f"[SIMID v1] simframe={frame} t={frame / 30:.3f} n={len(rows)} graded=0 visual=0 strict=0\n")
-        lines += [f"[SIMID v1 mover] simframe={frame} id={i} vd=0 pos={i}.0000,2.0000,3.0000 rot=0.5000 hp=1.00000 gesture=1 anim={anim} "
-                  "status=0 target=0 brain=0 mstate=0 pstep=0/3\n" for i, anim in rows.items()]
-    path.write_text("".join(lines) + end + tail, encoding="utf-8")
-    return str(path)
-
-
-def _detail_diff(capsys, a, b):
-    return sd.main(["detail-diff", a, b]), capsys.readouterr().out
-
-
-def test_detail_diff_says_what_it_compared(tmp_path, capsys):
-    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1})
-    rc, out = _detail_diff(capsys, a, _detail_log(tmp_path / "b.log", {7: 1, 8: 2}))
-    assert rc == 0 and "6 mover lines, 2 movers, simframe 1 to simframe 3" in out and "'count': 3" in out      # animation only
-    moved = _detail_log(tmp_path / "c.log", {7: 1, 8: 1})
-    text = Path(moved).read_text(encoding="utf-8")
-    Path(moved).write_text(text.replace("simframe=2 id=8 vd=0 pos=8.0000", "simframe=2 id=8 vd=0 pos=9.0000"), encoding="utf-8")
-    rc, out = _detail_diff(capsys, a, moved)
-    assert rc == 1 and "'first': (2, 8)" in out
-
-
-@pytest.mark.parametrize("other, words", [
-    ({}, "no mover lines"), ({17: 1, 18: 1}, "no mover in common"), ({7: 1, 9: 1}, "2 mover(s) in one log only")])
-def test_detail_diff_fails_when_it_compared_nothing_or_not_all(tmp_path, capsys, other, words):
-    """954: two logs without a mover in common returned 0, which reads "only the animation changed"."""
-    a, b = _detail_log(tmp_path / "a.log", {7: 1, 8: 1}), _detail_log(tmp_path / "b.log", other)
-    for pair in ((a, b), (b, a)):
-        rc, out = _detail_diff(capsys, *pair)
-        assert rc == 2 and words in out and len(out.splitlines()) == 1
-
-
-def test_detail_diff_fails_when_a_mover_leaves_one_log_early(tmp_path, capsys):
-    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1}, range(1, 11))
-    b = _detail_log(tmp_path / "b.log", lambda frame: {7: 1, 8: 1} if frame < 5 else {7: 1}, range(1, 11))
-    rc, out = _detail_diff(capsys, a, b)
-    assert rc == 2 and "1 mover(s) in one log only" in out and "simframe 5" in out
-    c = _detail_log(tmp_path / "c.log", lambda frame: {7: 1, 8: 1} if frame < 5 else {}, range(1, 11))     # every mover gone, the run goes on
-    assert _detail_diff(capsys, a, c)[0] == 2
-
-
-def test_detail_diff_allows_a_run_that_ended_earlier_and_says_so(tmp_path, capsys):
-    """A run ends on wall-clock time, in the middle of a frame or of a line: the frames that both logs hold in full are compared."""
-    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1}, range(1, 11))
-    cut = "[SIMID v1] simframe=6 t=0.200 n=2 graded=0 visual=0 strict=0\n[SIMID v1 mover] simframe=6 id=7 vd=0 pos=7.0"
-    b = _detail_log(tmp_path / "b.log", {7: 1, 8: 1}, range(1, 6), tail=cut)
-    rc, out = _detail_diff(capsys, a, b)
-    assert rc == 0 and "10 mover lines, 2 movers, simframe 1 to simframe 5" in out and "end at simframe 10 and simframe 5" in out
-    early = _detail_log(tmp_path / "e.log", {7: 1, 8: 1}, range(1, 5))   # 954 r4: a run that ended far earlier (killed, crashed) passed
-    assert _detail_diff(capsys, a, early) == (2, "sim_determinism: detail-diff FAIL: the logs share 4 of 10 whole frames: one run ended or "
-                                                  "started far from the other\n")
-    only_a_part = _detail_log(tmp_path / "c.log", {}, (), tail=cut.replace("pos=7.0", "pos=7.0,2.0,3.0 rot=0.5 hp=1.0 gesture=1 anim=1 s=0 pstep=0/3\n"))
-    assert _detail_diff(capsys, a, only_a_part) == (2, f"sim_determinism: detail-diff FAIL: {only_a_part} holds no whole frame\n")
-
-
+TICKS = "[SMOKE v1] event=tick_budget ticks=3\n"
 DEVICE_LOST = "fatal backend exit 3: Vulkan device lost\n[CRASHBUNDLE] device_lost bundle=C:\\x\\crashes\\crash_1\n"
+OLD_SESSION = "[CRASHBUNDLE] Reason: unclean exit: session pid 3274 ended with no exit record bundle=C:\\x\\crashes\\crash_0\n"   # a harness-killed run before
 
 
-@pytest.mark.parametrize("frames_b, end_b, frames_a, end_a, words", [
-    (range(1, 9), DEVICE_LOST, range(1, 11), SMOKE_END, "b.log announces a crash: Vulkan device lost"),   # past half the frames of a
-    ((1,), DEVICE_LOST, (1,), DEVICE_LOST, "a.log announces a crash: Vulkan device lost"),   # both crashed after one frame
-    (range(1, 9), "", range(1, 11), SMOKE_END, "b.log does not show its run ending on its own"),   # killed, or the log was cut
-    (range(1, 9), "Unhandled exception 0xC0000005\n" + SMOKE_END, range(1, 9), SMOKE_END, "b.log announces a crash: Unhandled exception")])
-def test_detail_diff_fails_on_a_run_that_crashed_or_did_not_end(tmp_path, capsys, frames_b, end_b, frames_a, end_a, words):
-    """954 r4: the crash lines of a log were skipped, so a run that lost its device after 8 of 10 frames, or two runs that crashed after
-    frame 1, passed with no difference."""
-    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1}, frames_a, end=end_a)
-    b = _detail_log(tmp_path / "b.log", {7: 1, 8: 1}, frames_b, end=end_b)
-    rc, out = _detail_diff(capsys, a, b)
-    assert rc == 2 and words in out and len(out.splitlines()) == 1
+def _head(frame, n):
+    return f"[SIMID v1] simframe={frame} t={frame / 30:.3f} n={n} graded=0 visual=0 strict=0\n"
 
 
-def test_detail_diff_takes_the_crash_record_of_an_earlier_session_for_no_crash(tmp_path, capsys):
-    old = "[CRASHBUNDLE] Reason: unclean exit: session pid 3274 ended with no exit record bundle=C:\\x\\crashes\\crash_0\n"   # a harness-killed run before
-    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1}, end=old + SMOKE_END)
-    assert _detail_diff(capsys, a, _detail_log(tmp_path / "b.log", {7: 1, 8: 1}))[0] == 0
-    ticks = "[SMOKE v1] event=tick_budget ticks=3\n"   # a headless run ends on its tick budget
-    assert _detail_diff(capsys, _detail_log(tmp_path / "c.log", {7: 1, 8: 1}, end=ticks), a)[0] == 0
+def _mover(frame, i, x=None, anim=1):
+    return (f"[SIMID v1 mover] simframe={frame} id={i} vd=0 pos={i if x is None else x}.0000,2.0000,3.0000 rot=0.5000 hp=1.00000 gesture=1 anim={anim} "
+            "status=0 target=0 brain=0 mstate=0 pstep=0/3\n")
 
 
-def test_detail_diff_fails_without_a_whole_frame_in_common(tmp_path, capsys):
-    """954 r2: the records of a cut last frame were still compared, so two logs with no whole frame in common passed."""
-    cut = "[SIMID v1] simframe=2 t=0.067 n=2 graded=0 visual=0 strict=0\n" + \
-          "[SIMID v1 mover] simframe=2 id=7 vd=0 pos=7.0000,2.0000,3.0000 rot=0.5000 hp=1.00000 gesture=1 anim=1 status=0 pstep=0/3\n"
-    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1}, (1,), tail=cut)
-    b = _detail_log(tmp_path / "b.log", {7: 1, 8: 1}, (2, 3))
-    for pair in ((a, b), (b, a)):
-        assert _detail_diff(capsys, *pair) == (2, "sim_determinism: detail-diff FAIL: no whole frame in common\n")
+def _run(frames=(1, 2, 3), ids=(7, 8), end=SMOKE_END, **mover):
+    """One run of a DETAIL log: per frame the [SIMID v1] line and one line per mover, then `end`, the line of a run that ended on its own."""
+    return "".join(_head(f, len(ids)) + "".join(_mover(f, i, **mover) for i in ids) for f in frames) + end
 
 
-def test_detail_diff_fails_when_an_inner_frame_lacks_a_mover_it_declares(tmp_path, capsys):
-    """954 r2: only the last frame's count was checked; both logs leaving out the same mover inside the run passed."""
-    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1}, range(1, 6))
-    lines = [ln for ln in Path(a).read_text(encoding="utf-8").splitlines(True) if "simframe=3 id=8 " not in ln]
-    Path(a).write_text("".join(lines), encoding="utf-8")
-    b = tmp_path / "b.log"
-    b.write_text("".join(lines), encoding="utf-8")
-    rc, out = _detail_diff(capsys, a, str(b))
-    assert rc == 2 and "1 frame(s) of" in out and "first at simframe 3" in out and len(out.splitlines()) == 1
-
-
-@pytest.mark.parametrize("frames, words", [((1, 3), "1 frame(s) before it are missing"), ((1, 1, 2), "the frame comes twice")])
-def test_detail_diff_fails_when_a_frame_is_missing_or_comes_twice(tmp_path, capsys, frames, words):
-    """954 r3: both logs without frame 2 passed as "simframe 1-3"; a frame written twice kept only its last records, so a difference in
-    the first went unseen."""
-    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1}, frames)
-    b = _detail_log(tmp_path / "b.log", {7: 1, 8: 1}, frames)
-    Path(a).write_text(Path(a).read_text(encoding="utf-8").replace("id=7 vd=0 pos=7.0000", "id=7 vd=0 pos=9.0000", 1), encoding="utf-8")
-    rc, out = _detail_diff(capsys, a, b)
-    assert rc == 2 and words in out and len(out.splitlines()) == 1
-
-
-def test_detail_diff_fails_when_a_mover_comes_twice_in_a_frame(tmp_path, capsys):
-    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1})
-    lines = Path(a).read_text(encoding="utf-8").splitlines(True)
-    twice = next(i for i, ln in enumerate(lines) if "simframe=2 id=7 " in ln)
-    Path(a).write_text("".join(lines[:twice] + [lines[twice].replace("pos=7.0000", "pos=9.0000")] + lines[twice:]), encoding="utf-8")
-    rc, out = _detail_diff(capsys, a, _detail_log(tmp_path / "b.log", {7: 1, 8: 1}))
-    assert rc == 2 and "mover 7 comes twice" in out and "simframe 2" in out
-
-
-def test_detail_diff_compares_both_missions_of_a_log_that_starts_its_frames_again(tmp_path, capsys):
-    first, second = _detail_log(tmp_path / "1.log", {7: 1, 8: 1}), _detail_log(tmp_path / "2.log", {7: 5, 8: 5}, (0, 1, 2))   # a mission starts at 0
+def _detail_diff(capsys, tmp_path, text_a, text_b):
     a, b = tmp_path / "a.log", tmp_path / "b.log"
-    a.write_text(Path(first).read_text(encoding="utf-8") + Path(second).read_text(encoding="utf-8"), encoding="utf-8")
-    b.write_text(a.read_text(encoding="utf-8").replace("pos=8.0000", "pos=9.0000", 1), encoding="utf-8")   # differs in the first mission only
-    rc, out = _detail_diff(capsys, str(a), str(b))
-    assert rc == 1 and "12 mover lines" in out and "mission 1 simframe 1 to mission 2 simframe 2" in out
-    rc, out = _detail_diff(capsys, str(a), first)   # 954 r4: mission 2 of a, in no other log, was left out and the diff passed
-    assert (rc, out) == (2, "sim_determinism: detail-diff FAIL: 1 mission(s) in one log only (2 and 1)\n")
+    a.write_text(text_a, encoding="utf-8", newline="")
+    b.write_text(text_b, encoding="utf-8", newline="")
+    return sd.main(["detail-diff", str(a), str(b)]), capsys.readouterr().out
 
 
-@pytest.mark.parametrize("frames, words", [
-    ((1, 2, 3, 2), "goes back from 3 without a new mission"), ((1, 2, 3, 4, 3, 4), "goes back from 4 without a new mission"),
-    ((1, 2, 3, 0), "1 mission(s) in one log only")])
-def test_detail_diff_fails_on_a_frame_written_again_later(tmp_path, capsys, frames, words):
-    """954 r4: a step back in the frame count was read as the next mission, so the repeated records, which differ, were not compared."""
-    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1}, frames)
-    lines = Path(a).read_text(encoding="utf-8").splitlines(True)
-    lines[-3] = lines[-3].replace("pos=7.0000", "pos=9.0000")   # the last repeated frame moves mover 7 (the summary line is last)
-    Path(a).write_text("".join(lines), encoding="utf-8")
-    rc, out = _detail_diff(capsys, a, _detail_log(tmp_path / "b.log", {7: 1, 8: 1}, sorted(set(frames) - {0})))
-    assert rc == 2 and words in out and len(out.splitlines()) == 1
+def _swap(text, old, new, count=1):
+    assert old in text
+    return text.replace(old, new, count)
 
 
-@pytest.mark.parametrize("declared", [1, 0])
-def test_detail_diff_fails_on_a_frame_with_more_movers_than_it_declares(tmp_path, capsys, declared):
-    """954 r4: a last frame with more movers than n= was dropped like a cut one, so its differing records went unseen."""
-    a, b = (_detail_log(tmp_path / f"{x}.log", {7: 1, 8: 1}, (1, 2)) for x in "ab")
-    Path(a).write_text(Path(a).read_text(encoding="utf-8").replace("simframe=2 id=7 vd=0 pos=7.0000", "simframe=2 id=7 vd=0 pos=9.0000"), encoding="utf-8")
-    for log in (a, b):
-        Path(log).write_text(Path(log).read_text(encoding="utf-8").replace("simframe=2 t=0.067 n=2", f"simframe=2 t=0.067 n={declared}"), encoding="utf-8")
-    rc, out = _detail_diff(capsys, a, b)
-    assert rc == 2 and f"2 movers, n={declared}" in out
+GOOD = _run()
+TWO = _run() + _run((0, 1, 2), (7, 8))
+def _cut(frame):
+    """A frame the run was stopped inside: its header and the first mover, with no line end after it."""
+    return _head(frame, 2) + _mover(frame, 7).rstrip("\n")
 
 
-def test_detail_diff_fails_on_a_mover_line_it_cannot_read(tmp_path, capsys):
-    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1})
-    b = _detail_log(tmp_path / "b.log", {7: 1, 8: 1})
-    Path(b).write_text(Path(b).read_text(encoding="utf-8").replace("gesture=", "gest="), encoding="utf-8")
-    rc, out = _detail_diff(capsys, a, b)
-    assert rc == 2 and "6 mover line(s)" in out and "b.log" in out
+
+# every case of the tip and self reviews of 954, and the forms of the grammar: (id, text of a, text of b, exit code, words of the output)
+CASES = [
+    ("same", GOOD, GOOD, 0, "compared 6 mover lines, 2 movers, simframe 1 to simframe 3"),
+    ("animation only", GOOD, _swap(GOOD, "id=8 vd=0 pos=8.0000,2.0000,3.0000 rot=0.5000 hp=1.00000 gesture=1 anim=1", "id=8 vd=0 pos=8.0000,2.0000,3.0000 rot=0.5000 hp=1.00000 gesture=1 anim=2"), 0, "'count': 1"),
+    ("position differs", GOOD, _swap(GOOD, "simframe=2 id=8 vd=0 pos=8.0000", "simframe=2 id=8 vd=0 pos=9.0000"), 1, "'first': (2, 8)"),
+    ("both missions", TWO, _swap(TWO, "pos=8.0000", "pos=9.0000"), 1, "mission 1 simframe 1 to mission 2 simframe 2"),
+    ("tick budget then summary, as a headless run prints them", _run(end=TICKS + SMOKE_END), GOOD, 0, ""),
+    ("an earlier session's crash record", _run(end=OLD_SESSION + SMOKE_END), GOOD, 0, ""),
+    ("autowin exit", _run(end="[SOAK] autowin t=20\n[EXIT] gos_TerminateApplication called\n"), GOOD, 0, ""),
+    # 0a8398ae: an incomplete frame, a frame missing in both
+    ("a cut frame and no whole frame in common", _run((1,), end="") + _cut(2), _run((2, 3)), 2, "no completion marker"),
+    ("a frame lacks a mover it declares, in both", *[_swap(GOOD, _mover(2, 8), "")] * 2, 2, "frame 2 holds 1 movers, its n=2"),
+    ("a frame is missing in both", *[_run((1, 3))] * 2, 2, "frame 3 follows frame 1"),
+    # ecb5805e: a frame or a mover twice
+    ("a frame comes twice", _run((1, 1, 2)), _run((1, 2)), 2, "frame 1 follows frame 1"),
+    ("a mover comes twice", _swap(GOOD, _mover(2, 7), _mover(2, 7, x=9) + _mover(2, 7)), GOOD, 2, "mover 7 comes twice in frame 2"),
+    # f1f046ff: a frame written again later, an overfull last frame
+    ("frame goes back", _run((1, 2, 3, 2)), _run((1, 2, 3)), 2, "frame 2 follows frame 3"),
+    ("tail repeated", _run((1, 2, 3, 4, 3, 4)), _run((1, 2, 3, 4)), 2, "frame 3 follows frame 4"),
+    ("a mission start with no marker before it", _run((1, 2, 3, 0), end=SMOKE_END), _run((1, 2, 3)), 2, "frame 0 follows frame 3"),
+    ("overfull last frame in both", *[_swap(_run((1, 2)), "n=2 graded=0 visual=0 strict=0\n" + _mover(2, 7), "n=1 graded=0 visual=0 strict=0\n" + _mover(2, 7))] * 2, 2, "is more than the n=1"),
+    ("n=0 with movers", *[_swap(_run((1, 2)), "simframe=2 t=0.067 n=2", "simframe=2 t=0.067 n=0")] * 2, 2, "is more than the n=0"),
+    # 783b9ab3: a crash, a run that did not end
+    ("device lost after 8 of 10 frames", _run(range(1, 11)), _run(range(1, 9), end=DEVICE_LOST), 2, "announces a crash: Vulkan device lost"),
+    ("both crashed after frame 1", _run((1,), end=DEVICE_LOST), _run((1,), end=DEVICE_LOST), 2, "announces a crash"),
+    ("killed, no summary", _run(range(1, 11)), _run(range(1, 9), end=""), 2, "no completion marker"),
+    ("a run that ended far earlier", _run(range(1, 11)), _run(range(1, 5)), 2, "frame(s) in one log only"),
+    ("a run that ended earlier, in the middle of a frame", _run(range(1, 11)), _run(range(1, 6)) + _cut(6), 2, "no line end"),
+    # 6be89b1b: terminal records, a later unfinished run, crash text filtered out
+    ("frame 1 of b holds one mover that differs", _run((0, 1)), _run((0,)) + _head(1, 2) + _mover(1, 7, x=9) + SMOKE_END, 2, "holds 1 movers, its n=2"),
+    ("a backward header without its line end", GOOD, GOOD + _head(2, 2).rstrip("\n"), 2, "no line end"),
+    ("a differing mover twice without its line end", GOOD, _swap(GOOD, SMOKE_END, "") + _mover(3, 7, x=9).rstrip("\n"), 2, "no line end"),
+    ("an excess mover without its line end", GOOD, _swap(GOOD, SMOKE_END, "") + _mover(3, 9).rstrip("\n"), 2, "no line end"),
+    ("the second run lacks its summary", TWO, _run() + _run((0, 1, 2), end=""), 2, "run 2 (last frame 2) has no completion marker"),
+    ("crash text in a bits line", GOOD, GOOD + "[SIMID bits] simframe=3 id=7 Unhandled exception 0xC0000005\n", 2, "announces a crash"),
+    ("crash text after the summary", GOOD, GOOD + "Unhandled exception 0xC0000005\n", 2, "announces a crash"),
+    ("crash text on a mover line", GOOD, _swap(GOOD, _mover(2, 8), _mover(2, 8).rstrip("\n") + " Unhandled exception 0xC0000005\n"), 2, "announces a crash"),
+    ("crash text on a frame line", GOOD, _swap(GOOD, _head(2, 2), _head(2, 2).rstrip("\n") + " Unhandled exception 0xC0000005\n"), 2, "announces a crash"),
+    # the grammar
+    ("a mover line it cannot read", GOOD, _swap(GOOD, "gesture=", "gest="), 2, "does not fit the grammar"),
+    ("a mover outside any frame", _mover(1, 7) + GOOD, GOOD, 2, "mover 7 outside its frame"),
+    ("a mover of another frame", GOOD, _swap(GOOD, _mover(2, 8), _mover(3, 8)), 2, "outside its frame"),
+    ("no mover lines", _run(ids=()), _run(ids=()), 2, "no mover lines to compare"),
+    ("no frame at all", SMOKE_END, SMOKE_END, 2, "holds no run"),
+    ("an empty log", "", GOOD, 2, "holds no run"),
+    ("the summary before the frames", SMOKE_END + GOOD, GOOD, 2, "no run before it"),
+    ("the summary twice", GOOD + SMOKE_END, GOOD, 2, "comes twice"),
+    ("a summary that failed", _run(end=SMOKE_END.replace("result=pass", "result=fail")), GOOD, 2, "no completion marker"),
+    ("tick budget with no summary", _run(end=TICKS), GOOD, 2, "no completion marker"),
+    ("exit with no autowin", _run(end="[EXIT] gos_TerminateApplication called\n"), GOOD, 2, "no completion marker"),
+    ("two runs and one", TWO, GOOD, 2, "run(s)"),
+    ("one mover in one log only", GOOD, _run(ids=(7, 9)), 2, "mover record(s) in one log only"),
+    ("a frame the other log lacks, after its end", _run((1, 2, 3, 4)), GOOD, 2, "frame(s) in one log only"),
+]
+
+
+@pytest.mark.parametrize("text_a, text_b, rc, words", [case[1:] for case in CASES], ids=[case[0] for case in CASES])
+def test_detail_diff_table(tmp_path, capsys, text_a, text_b, rc, words):
+    """954 r3 to r6: one strict reader; the default answer is "not comparable" (2), 0 or 1 only for two logs read to their end."""
+    for pair in ((text_a, text_b), (text_b, text_a)):
+        got, out = _detail_diff(capsys, tmp_path, *pair)
+        assert got == rc and words in out, out
+        if rc == 2:
+            assert out.startswith("sim_determinism: detail-diff FAIL")
+
+
+def test_detail_diff_prints_a_difference_next_to_a_violation(tmp_path, capsys):
+    """954 r6: a difference already seen is never dropped."""
+    rc, out = _detail_diff(capsys, tmp_path, GOOD, _swap(GOOD, "simframe=2 id=8 vd=0 pos=8.0000", "simframe=2 id=8 vd=0 pos=9.0000") + GOOD.splitlines()[0])
+    assert rc == 2 and "differences seen" in out and "'count': 1" in out and "no line end" in out
+
+
+def test_detail_diff_says_where_a_violation_is(tmp_path, capsys):
+    rc, out = _detail_diff(capsys, tmp_path, GOOD, _swap(GOOD, _mover(2, 8), _mover(2, 8) + _mover(2, 8)))
+    assert rc == 2 and f"b.log:7: mover 8 comes twice in frame 2: {_mover(2, 8).rstrip()}" in out
+
+
+def _token(removed):
+    return any(word in removed for word in ("[SIMID v1]", "[SIMID v1 mover]", "event=summary", "gos_TerminateApplication"))
+
+
+def test_detail_diff_never_passes_a_log_with_one_line_deleted_or_doubled_or_cut(tmp_path, capsys):
+    """954 r6: take a good pair; delete or double each single line, in one log and in both; cut the text at each byte of its last two frames.
+    The result is never 0 unless the text taken out or added held no frame, mover or completion token."""
+    good = TWO
+    lines = good.splitlines(True)
+    bad = []
+    a, b = tmp_path / "a.log", tmp_path / "b.log"
+    b.write_text(good, encoding="utf-8", newline="")
+
+    def rc_of(text_a, text_b):
+        a.write_text(text_a, encoding="utf-8", newline="")
+        b.write_text(text_b, encoding="utf-8", newline="")
+        return sd.main(["detail-diff", str(a), str(b)])
+
+    for i, line in enumerate(lines):
+        for what, mutated in (("delete", "".join(lines[:i] + lines[i + 1:])), ("double", "".join(lines[:i + 1] + lines[i:]))):
+            for both in (False, True):
+                if rc_of(mutated, mutated if both else good) == 0 and _token(line):
+                    bad.append((what, both, i, line))
+    start = good.index(_head(1, 2), good.index(SMOKE_END))   # the last run starts after the first summary; its last two frames start at frame 1
+    for p in range(start, len(good)):
+        for both in (False, True):
+            if rc_of(good[:p], good[:p] if both else good) == 0:
+                bad.append(("cut", both, p, good[p:p + 40]))
+    capsys.readouterr()
+    assert not bad
+    assert rc_of(good, good) == 0   # and the pair itself passes
