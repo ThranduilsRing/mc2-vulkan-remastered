@@ -148,6 +148,7 @@ void SimpleCamera::releaseObject()
 {
     if (animationCamera == this) animationPreview = {};
 	modelCredit_.clear();
+	missingModel_.clear();
 	if (appearanceTypeList)
 	{
 		// Appearance-owned lamps belong to this preview camera, even when it is not rendering.
@@ -409,7 +410,9 @@ void SimpleCamera::render(long xOffset, long yOffset)
 					g_previewCaptureBounds = g_previewBoundsOnly = true;
 					g_previewBoundsMinX = g_previewBoundsMinY = 1e9f;
 					g_previewBoundsMaxX = g_previewBoundsMaxY = -1e9f;
-					previewShape->PreviewDraw(view);
+					if ( framed_ )
+					fitRenderTried_ = true;
+				previewShape->PreviewDraw(view);
 					g_previewCaptureBounds = g_previewBoundsOnly = false;
 					if (g_previewBoundsMaxX >= g_previewBoundsMinX && g_previewBoundsMaxY >= g_previewBoundsMinY)
 					{
@@ -635,7 +638,8 @@ long SimpleCamera::update()
 
 		if ( framed_ )
 		{
-			fitIters_ = fitItersAfterIdle( fitIters_, haveDrawn_, fitIdleFrames_ );
+			fitIters_ = fitItersAfterIdle( fitIters_, haveDrawn_, fitRenderTried_, fitIdleFrames_ );
+			fitRenderTried_ = false;
 			projectionAngle = framedPitch_;
 			// Fit phases (kFitIters iterations): the first fits height + width at the base yaw; the last kSweepIters
 			// iterations hold the yaw at the swing extremes (and halfway) and only ever widen the lens, so the idle
