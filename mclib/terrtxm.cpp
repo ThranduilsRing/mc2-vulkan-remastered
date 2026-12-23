@@ -71,6 +71,10 @@ static std::vector<std::vector<OverlayTileSource>> txmOverlayTiles;
 static long txmTilesKeyed = 0, txmTilesLoaded = 0;
 static std::vector<std::string> txmInputNames;
 static bool txmInputsVerified = false;
+// The mission's list of baked transition tiles (1104 r2): kept in memory and put on disk as a whole after each bake, like each tile. The .lst and the
+// .txm files are hard links to the seed's in a lane install, so neither name is ever opened for writing (mc2::cache, tga_scratch.h).
+static std::string txmTransitionList;
+static std::string txmTransitionListPath;
 static void hashTxmInput(mc2::czstring name, bool verify = false)
 {
 	MC2_LOAD_SCOPE("txm.hashInput");
@@ -148,6 +152,8 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 	txmRebuildMs = 0;
 	txmRebuilds = txmReuses = txmTilesKeyed = txmTilesLoaded = 0;
 	txmOverlayTiles.clear();
+	txmTransitionList.clear();
+	txmTransitionListPath.clear();
 	// Source pixels/masks must exist even on a warm load: a missing/corrupt
 	// individual composite must always be able to regenerate safely.
 	quickLoad = false;
@@ -1538,7 +1544,7 @@ long TerrainTextures::createTransition (DWORD typeInfo, DWORD overlayInfo)
 			mc2::vfs::flushContentDigests();
 			txmInputsVerified = true;
 		}
-		if (!listTransitionFile)
+		if (txmTransitionListPath.empty())
 		{
 			//Check for the magic list and then for all of the textures on the magic list.
 			{ std::error_code dirEc; std::filesystem::create_directories(txmDirectory, dirEc); }
@@ -1546,8 +1552,8 @@ long TerrainTextures::createTransition (DWORD typeInfo, DWORD overlayInfo)
 			FullPathFileName listPath;
 			listPath.init(txmDirectory.c_str(),localBaseName,".lst",userCache);
 
-			listTransitionFile = std::make_unique<File>();
-			listTransitionFile->create(listPath);
+			// The list names this mission's tiles only: it starts empty, as the file did when it was created here.
+			txmTransitionListPath = static_cast<const char*>(listPath);
 		}
 
 		//---------------------------------
@@ -1714,25 +1720,26 @@ long TerrainTextures::createTransition (DWORD typeInfo, DWORD overlayInfo)
 			FullPathFileName testPath;
 			testPath.init(txmDirectory.c_str(),nameData,"",userCache);
 
-			if (listTransitionFile)
-			{
-				listTransitionFile->writeString(testPath);
-				listTransitionFile->writeByte(0);
-			}
-
-			std::vector<unsigned char> lzBuffer(mipSize * mipSize * sizeof(DWORD) * 2);
-			long bufferSize = static_cast<long>(LZCompress(lzBuffer.data(),ourRAM,(mipSize * mipSize * sizeof(DWORD))));
-
-			File txmFile;
-			txmFile.create(testPath);
-			txmFile.write(lzBuffer.data(),bufferSize);
-			txmFile.close();
-				
-			if (kmp == 0)
-				txmResult = result;
-
-			std::free(ourRAM);
+		if (!txmTransitionListPath.empty())
+		{
+			txmTransitionList.append(static_cast<const char*>(testPath));
+			txmTransitionList.push_back(0);
 		}
+
+		std::vector<unsigned char> lzBuffer(mipSize * mipSize * sizeof(DWORD) * 2);
+		long bufferSize = static_cast<long>(LZCompress(lzBuffer.data(),ourRAM,(mipSize * mipSize * sizeof(DWORD))));
+
+		// Replaced as a whole (1104 r2): a tile that cannot be put on disk stays in memory, and one log line says so.
+		if (bufferSize > 0)
+			mc2::cache::write(testPath, lzBuffer.data(), static_cast<std::size_t>(bufferSize));
+			
+		if (kmp == 0)
+			txmResult = result;
+
+		std::free(ourRAM);
+	}
+	if (!txmTransitionListPath.empty())
+		mc2::cache::write(txmTransitionListPath.c_str(), txmTransitionList.data(), txmTransitionList.size());
 
 		++txmRebuilds;
 		txmRebuildMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rebuildStart).count();
