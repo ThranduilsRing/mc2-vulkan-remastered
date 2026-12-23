@@ -136,6 +136,9 @@ def test_an_install_that_somebody_names_arrives_with_its_own_options_and_mods(ne
         for rel, text in rows.items():
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_text(text)
+    for rel in ("data/m.fit", "art.fst"):   # what a lane install shares with the seed; assets/a.txt only has the same bytes
+        (named / rel).unlink()
+        os.link(seed / rel, named / rel)
     (named / dp.MANIFEST_NAME).write_text("manifest_version,v1,,,,\nrelpath,sha256,bytes,src_commit,timestamp,mtime_ns,dest_mtime_ns\n"
                                           + "".join(f"{r},{sha(t.encode())},{len(t)},c,t,0,0\n" for r, t in files.items()))
 
@@ -151,11 +154,14 @@ def test_an_install_that_somebody_names_arrives_with_its_own_options_and_mods(ne
     with pytest.raises(Made):
         dp.main()
     copied = installs / "copied"
+    monkeypatch.setenv("MC2_BOOTSTRAP_COPY", "1")
     real(str(named), str(copied), "mc2", "mc2.pdb")
     listing = lambda root: {p.relative_to(root).as_posix(): sha(p.read_bytes()) for p in root.rglob("*") if p.is_file()}
     got = listing(installs / "client")
     assert got == listing(copied) and ran == []
     assert got["prefs.cfg"] == sha(b"its own") and got["mods/custom/data/x.fit"] == sha(b"x")
+    assert {r for r in got if (installs / "client" / r).stat().st_nlink > 1} == {"data/m.fit", "art.fst"}
+    assert all(p.stat().st_nlink == 1 for p in copied.rglob("*") if p.is_file())
 
 
 def test_a_failed_link_install_never_falls_back_to_the_copy(new_folder, monkeypatch):
