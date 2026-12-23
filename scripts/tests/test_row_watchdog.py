@@ -10,6 +10,7 @@ import json
 import subprocess
 import sys
 import time
+import types
 from datetime import datetime
 from pathlib import Path
 
@@ -86,6 +87,33 @@ def test_a_silent_row_that_computes_passes_and_one_that_does_not_is_hung(tmp_pat
 def test_a_row_over_its_own_limit_is_really_killed(tmp_path, monkeypatch):
     rc, how, secs, _ = _watch(tmp_path, SITS, monkeypatch, timeout=6, cpu_s=2)
     assert (rc, how) == (124, "timeout") and 6 <= secs <= 7
+
+
+@pytest.mark.parametrize("held", ["tokens", "freeze", "borrow"])
+def test_time_queued_for_build_tokens_or_frozen_does_not_count_against_the_row_limit(tmp_path, monkeypatch, held):
+    """merge-1223-145647: the harnesses stood 354 s of their 600 s in the line for build tokens (their holders frozen by a timing run) and were ended.
+    354 s of that and 250 s of work pass a 600 s limit; 601 s of work without a wait do not. `borrow`: a merge build pauses a lane build's ninja."""
+    monkeypatch.setenv("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json"))
+    monkeypatch.setenv("MC2_BUILD_TOKEN_DIR", str(tmp_path))
+    monkeypatch.setenv("MC2_BUILD_FREEZE_PATH", str(tmp_path / "build-freeze.json"))
+    monkeypatch.setattr(row_watchdog, "_tree", lambda pid: [types.SimpleNamespace(pid=pid), types.SimpleNamespace(pid=pid + 1)])
+    record = tmp_path / {"tokens": "ticket-00000000000000000001.lock", "freeze": "build-freeze.json", "borrow": "paused-77.json"}[held]
+    now, pid = [0.0], 4242
+    clock = row_watchdog.RowClock(600, clock=lambda: now[0])   # the default: what merge_run and watch() use
+    record.write_bytes({"tokens": b"\0" + json.dumps({"pid": pid, "state": "waiter"}).encode(),
+                        "freeze": json.dumps({"tag": "profile_4k", "procs": [{"pid": pid + 1, "created": 1.0, "name": "cl.exe"}]}).encode(),
+                        "borrow": json.dumps({"owner": [77, 1.0], "ninjas": [[pid + 1, 1.0]]}).encode()}[held])
+    for now[0] in range(1, 355):
+        clock.tick(pid)
+    record.unlink()
+    for now[0] in range(355, 605):
+        clock.tick(pid)
+    assert clock.left() > 0 and "not counted" in str(clock)
+    now[0] = 0.0
+    busy = row_watchdog.RowClock(600, clock=lambda: now[0])
+    for now[0] in range(1, 602):
+        busy.tick(pid)
+    assert busy.left() < 0
 
 
 def test_run_logged_kills_a_silent_child_with_a_hang_report(tmp_path, monkeypatch):

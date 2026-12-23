@@ -8,6 +8,8 @@ HISTORY: <ops>/state/launch-history.jsonl, one JSON row per hold of the card (an
 never a guess. While a run is open its row stands in <ops>/state/launch-open/; the next launch closes the rows of runs that were killed
 (ENV:runner-died, ENV:machine-restart). Writing it never stops a run. `launch_queue.py [hours]` sums it up.
 VIEW: <ops>/state/LAUNCH-QUEUE.txt, rewritten when the line changes; `host_lease.py line` prints it live.
+NO TIMING (owner 12-23 15:20: "I don't think we need any more 4k speed numbers"): while the file <ops>/NO_TIMING exists, a run of class timing
+asks for no card: refuse_timing() ends it at once, naming the line its report writes and the file. Every other class, 4K pictures too, is untouched.
 """
 from __future__ import annotations
 
@@ -32,7 +34,13 @@ FIELDS = ("id", "class", "lane", "sha", "exe_sha", "install", "seal", "tool", "h
           "ready", "game_exit", "released", "wait_s", "card_s", "waited_behind", "outcome", "reason", "log", "rerun_of", "contended")
 CLASSES = {"run_visual_capture": "look", "capture": "look", "run_frame_sequence": "look", "capture_vfx_oracle": "look", "run_tool_capture": "look",
            "profile_4k": "timing", "measure": "timing", "tracy_capture_compare": "timing", "run_battle_bench": "timing"}
+NO_TIMING_LINE = "timing: not run, owner 12-23 15:20"
 _warned = False
+
+
+class TimingRefused(host_lease.HostLeaseBusy):
+    """<ops>/NO_TIMING exists: a timing run ends before it asks for the card. Not a busy card: waiting or asking again changes nothing."""
+    rc = host_lease.QUIET_RC
 
 
 def ops_dir() -> Path:
@@ -73,6 +81,18 @@ def game_class(tool: str) -> str:
     """merge, or what the tool measures; MC2_GAME_CLASS overrides. Never guessed from an install path; an unknown tool is a check."""
     merge = os.environ.get("MC2_IN_GATE") == "1" or os.environ.get("MC2_BOX_MERGE") == "1"
     return os.environ.get("MC2_GAME_CLASS") or ("merge" if merge else CLASSES.get(tool, "check"))
+
+
+def refuse_timing(tool: str | None = None) -> None:
+    """Raise TimingRefused when this run is of class timing and <ops>/NO_TIMING exists. No file (or a test without its own ops folder): nothing.
+    A refused run has a NOT-RUN row in the history, without `granted`: the refusals can be counted there."""
+    path, tool = ops_dir() / "NO_TIMING", tool or tool_name(sys.argv[0])
+    if _private() or game_class(tool) != "timing" or not path.exists():
+        return
+    why = (f"{NO_TIMING_LINE}: {path} exists, so the owner wants no timing runs; this run asked for no card. "
+           f"Write the line `{NO_TIMING_LINE}` in its report and do not ask again")
+    Launch(at_exit=False, tool=tool, lane=Path.cwd().name).end("NOT-RUN", why)
+    raise TimingRefused(why)
 
 
 def _warn(exc: OSError) -> None:
