@@ -97,6 +97,10 @@ class LogisticsMissionInfo
 		void				setRules( const mc2::rules::GameRules& r ) { rules = r; mc2::rules::sanitize( rules ); }
 
 		bool				campaignOver() const;
+		// The loaded save's Group was at or past the number of groups: the campaign was finished. load() clamps the group, so this is the only trace.
+		bool				savedCampaignFinished() const { return finishedAtLoad; }
+		// The file names of the last group's missions (empty without a campaign).
+		std::vector<std::string> lastGroupMissionNames() const;
 
 		// The group's pre-video, once: the first call after the group starts returns its name and every later call returns empty.
 		std::string			getCurrentBigVideo() const;
@@ -237,6 +241,7 @@ class LogisticsMissionInfo
 
 		long					CBills;
 		mc2::rules::GameRules	rules;
+		bool					finishedAtLoad = false;	// load() saw a Group at or past groupCount
 		bool					rulesHaveAi = false;	// the loaded save recorded the AI mode
 		dropweight::Ledger		dropWeight;	// bought +5 t steps for one mission; saved only when > 0
 

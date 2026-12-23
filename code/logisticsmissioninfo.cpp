@@ -81,6 +81,7 @@ void LogisticsMissionInfo::clear()
 	dropWeight = {};
 	rules = mc2::rules::GameRules{};
 	rulesHaveAi = false;
+	finishedAtLoad = false;
 	weaponSupply = {};
 
 }
@@ -394,6 +395,7 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file )
 	// set the current mission group
 	file.readIdLong( "Group", currentStage );
 
+	finishedAtLoad = currentStage >= groupCount;
 	currentStage = std::clamp( currentStage, 0L, groupCount - 1 );
 
 	// set completed missions
