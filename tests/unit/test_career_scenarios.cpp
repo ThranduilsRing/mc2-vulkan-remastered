@@ -98,6 +98,25 @@ struct CareerScenarioHarness {
         }
         return found;
     }
+    // The same, but one that can be offered (not hidden by its own data): available and hidden, like an Elemental unlocked at mission 1.
+    static MechFoot availableMechFoot() {
+        MechFoot found;
+        for (auto& v : data().variants) {
+            if (!v->getChassis() || v->getChassis()->isVehicle() || v->getChassis()->isFoot() || data().campaignSells(v.get())) continue;
+            v->setAvailable(true);
+            if (!v->isAvailable()) continue;
+            found.variant = v.get();
+            found.chassis = const_cast<LogisticsChassis*>(v->getChassis());
+            found.chassis->setFoot(true);
+            return found;
+        }
+        return found;
+    }
+    static LogisticsVariant* otherMech(const LogisticsVariant* not_this) {   // any shown (not hidden) BattleMech variant
+        for (auto& v : data().variants)
+            if (v.get() != not_this && v->getChassis() && !v->getChassis()->isVehicle() && !data().footHidden(v.get())) return v.get();
+        return nullptr;
+    }
     static void stockpile(const std::string& name) { data().vehicleStock.add(name); }
     static long stockpiled() { return data().vehicleStock.total(); }
     static void emptyInventory() { data().inventory.clear(); }   // every deployed mech destroyed, no spare, no salvage
@@ -962,4 +981,21 @@ TEST_CASE("S35 random order: hidden foot infantry is no unit, no spare mech and 
     CHECK(H::inventorySize() >= 2);
     CHECK(H::hiddenInInventory() == 2);   // the hidden units and their stock stay as they were
     CHECK(H::stockpiled() == 1);
+}
+
+TEST_CASE("S36 random order: the starter lance never grants an available variant that is hidden foot infantry") {
+    SCENARIO_WORLD();
+    H::hideAllVariants(true);
+    auto elemental = H::availableMechFoot();   // a foot unit on a mech chassis the campaign does not sell, available through an unlock at mission 1, like an MCO Elemental
+    if (!elemental.variant) { FAIL("the install holds no mech chassis the Carver V campaign does not sell and can offer"); }
+    LogisticsVariant* plain = H::otherMech(elemental.variant);
+    if (!plain) { FAIL("the install holds no other mech variant"); }
+    plain->setAvailable(true);
+    REQUIRE(elemental.variant->isAvailable());
+    REQUIRE(data.footHidden(elemental.variant));
+    REQUIRE(data.career.start("Elemental Company", data.getCBills(), cr::Order::random));
+    data.career.phase = cr::Phase::board;
+    REQUIRE(boardEntry(data));
+    CHECK(H::hiddenInInventory() == 0);   // the lance holds no hidden unit
+    CHECK(cr::rosterDeployable(data.careerRoster()));
 }
