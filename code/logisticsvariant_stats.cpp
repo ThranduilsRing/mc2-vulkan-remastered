@@ -742,15 +742,31 @@ bool LogisticsChassis::readFoot( FitIniFile& file, float tons, bool vehicle )
 	return mc2::rules::footInfantry( tons, vehicle, sensorContact, pathLocks );
 }
 
+void LogisticsChassis::setTableCell( long icon )
+{
+	if ( csvIconIndex < 0 )
+		csvIconIndex = iconPictureIndex;	// the cell the mission's BattleMech reads, before the table replaces it
+	iconPictureIndex = icon;
+	if ( icon > 0 )
+		iconSheet = "data/art/mc2x_mechicons.tga";
+}
+
 void LogisticsChassis::readVehicleCell( FitIniFile& file )
 {
 	// What the mission reads: a ground vehicle's picture is its fit's General IconIndex (GroundVehicle::init, 0 when absent). A mech-type
 	// object (every helicopter) has none: its BattleMech reads the chassis CSV's cell and the mission draws it as a mech (MechIcon, the mech
-	// strip and a mech's named art), so its cell and sheet stay as the chassis CSV parse left them.
+	// strip and a mech's named art), so it takes the chassis CSV's cell back from a campaign table's and draws from the mech sheet.
 	long type = -1;
 	bMechObject = file.seekBlock( "ObjectClass" ) == NO_ERR && file.readIdLong( "ObjectTypeNum", type ) == NO_ERR && type == BATTLEMECH_TYPE;
 	if ( bMechObject )
+	{
+		if ( csvIconIndex >= 0 )
+		{
+			iconPictureIndex = csvIconIndex;
+			iconSheet.clear();
+		}
 		return;
+	}
 	long index = 0;
 	if ( file.seekBlock( "General" ) != NO_ERR || file.readIdLong( "IconIndex", index ) != NO_ERR )
 		index = 0;

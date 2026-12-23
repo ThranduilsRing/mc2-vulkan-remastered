@@ -81,6 +81,8 @@ public:
 	static bool		readFoot( FitIniFile& file, float tons, bool vehicle );
 	// A vehicle's picture is the mover's: its object fit's General IconIndex, a cell of the vehicle HUD strip (VehicleIcon::init).
 	void			readVehicleCell( FitIniFile& file );
+	// The campaign table's own cell for this chassis (unlocks.fit [Vehicles] Icon): it replaces the CSV cell, which a mech object takes back.
+	void			setTableCell( long icon );
 	// The sheet iconPictureIndex counts cells of (unit_icons::kVehicleStrip or a sheet path); empty: the template's own sheet.
 	const std::string&	getIconSheet() const { return iconSheet; }
 	// BT2018-FIRST-CLASS P7: the package chassis record (regions, mounts, mass budget) when this
@@ -109,6 +111,7 @@ protected:
 
 	long				iconPictureIndex;
 	bool				bMechObject = false;
+	long				csvIconIndex = -1;	// the chassis CSV's own cell once a campaign table replaced iconPictureIndex; -1: not replaced
 	std::string			iconSheet;
 	long				ID;
 	std::string			fileName;
