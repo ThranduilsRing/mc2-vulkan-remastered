@@ -1217,7 +1217,7 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/missing_vehicle_type.inc" CONT
 mc2_height_slice(missing_vehicle_shape code/simplecamera.cpp
     "if (previewModelMissing(appearanceType, static_cast<GVAppearance*>(pObject.get())->previewShape()))" "\tsetPosition(position);\n\tZoomTight();")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/missing_vehicle_shape.inc" CONTENT "${missing_vehicle_shape}")
-target_sources(mc2_tests PRIVATE test_world_light_tags.cpp${MC2_WORKTREE_ROOT}/mclib/spotlight_diag.cpp)
+target_sources(mc2_tests PRIVATE test_world_light_tags.cpp ${MC2_WORKTREE_ROOT}/mclib/spotlight_diag.cpp)
 set_source_files_properties(test_world_light_tags.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 # Trigger paths: gui/aedit.cpp, code/preview_choice.h, GuiRuntime/PlayerFrontEnd.cpp.
 mc2_height_slice(edit_scroll gui/aedit.cpp "void\taEdit::makeCursorVisible()" "int\t\taEdit::findChar(")
