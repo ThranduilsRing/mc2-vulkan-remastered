@@ -86,6 +86,41 @@ size_t dataOffset(const Bytes& b,size_t c) {
     auto l=static_cast<size_t>(get(b,c+42,4)); return l+30+static_cast<size_t>(get(b,l+26,2)+get(b,l+28,2));
 }
 }
+TEST_CASE("pak/probe preserves location and packedLoose") {
+    Scratch s;
+    std::string error;
+    mc2::vfs::PakWriter pack("paks/loose.mc2pak", {{"loose", "0000000000000000", 0, 0}});
+    REQUIRE(pack.add("data/art/probe.tga", "loose", Bytes{'p'}, &error));
+    REQUIRE(pack.add("data/art/shot.jpg.ktx2", "loose", Bytes{'k'}, &error));
+    REQUIRE(pack.finish(&error));
+    save("data/art/only-loose.tga", Bytes{'l'});
+    SUBCASE("packed source") {}
+    SUBCASE("loose shadows packed") { save("data/art/probe.tga", Bytes{'l'}); }
+    s.mount();
+    for (const char* name : {"data/art/probe.tga", "data/art/only-loose.tga",
+                             "data/pak/store.bin", "data/art/missing.tga"}) {
+        const auto opens = mc2::vfs::pakIo.pakOpens.load();
+        auto probe = mc2::vfs::openRead(name, nullptr, true);
+        CHECK(mc2::vfs::pakIo.pakOpens.load() == opens);
+        auto opened = mc2::vfs::openRead(name);
+        CHECK(probe.layer == opened.layer);
+        CHECK(probe.owner == opened.owner);
+        CHECK(probe.physicalPath == opened.physicalPath);
+        CHECK(probe.packedLoose == opened.packedLoose);
+        CHECK(probe.pakMember == opened.pakMember);
+        CHECK((probe.fd != -1) == (opened.fd != -1));
+        CHECK(probe.fst == opened.fst);
+        CHECK(probe.fstMember == opened.fstMember);
+        CHECK((probe.found() || probe.layer == "pak") == opened.found());
+        if (probe.fd != -1) mc2::platform::CloseLooseFile(probe.fd);
+        if (opened.fd != -1) mc2::platform::CloseLooseFile(opened.fd);
+    }
+    // A rebuilt picture is named by its member; the open needs the converter, the probe does not.
+    const auto shot = mc2::vfs::openRead("data/art/shot.jpg", nullptr, true);
+    CHECK(shot.layer == "pak");
+    CHECK(shot.pakMember == "data/art/shot.jpg.ktx2");
+    CHECK(shot.packedLoose);
+}
 TEST_CASE("pak/identity authority digest and private RAM writes") {
     Scratch s; s.mount();
     for(const auto& [k,raw]:payloads) {
