@@ -98,6 +98,7 @@ def _traces(out, host_steps, client_steps):
         peer.mkdir(parents=True)
         rows = ["C 1 move 1 2"] + [f"H {n} a b c d {n:x}" for n in range(1, steps + 1)]
         (peer / "session.trace").write_text("\n".join(rows + (["STOP MP peer disconnected"] if side == "client" else [])) + "\n", encoding="utf-8")
+        (peer / "stderr.log").write_text("[SHUTDOWN] audio end\n", encoding="utf-8")   # --compare-only needs each peer's whole folder
 
 
 @pytest.mark.parametrize("clock, steps, want", [(["--wall-clock"], (939, 940), 0), ([], (939, 940), 1), (["--wall-clock"], (899, 940), 1)])
@@ -428,6 +429,6 @@ def test_a_hook_role_run_is_pending(tmp_path, monkeypatch):
     monkeypatch.setattr(lp, "peer_start", peer_start)
     monkeypatch.setattr(lp.deploy_lease, "acquire_lease", lambda *a, **k: None)
     monkeypatch.setattr(lp.deploy_lease, "release_lease", lambda *a: None)
-    args = SimpleNamespace(role="join", render="none", install=tmp_path, ticks=3600, force_desync=0, combat=True, roster=0, port=23460,
-                           timeout=5, address="127.0.0.1")
+    args = SimpleNamespace(role="join", render="none", install=tmp_path, ticks=3600, force_desync=0, combat=True, wall_clock=False, roster=0,
+                           host_orders=None, client_orders=None, port=23460, timeout=5, address="127.0.0.1")
     assert lp.run_role(args, tmp_path / "out")["result"] == "PENDING"
