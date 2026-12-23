@@ -37,12 +37,12 @@ bool useSlerping = false;
 
 //-------------------------------------------------------------------------------
 // TG_TypeMultiShape
-void TG_TypeMultiShape::growDrawnBox (mc2::DrawnBox& box, const TG_AnimateShape* anim, const char* joint, const char* joint2) const
+void TG_TypeMultiShape::growDrawnBox (mc2::DrawnBox& box, const TG_AnimateShape* anim, mc2::czstring joint, mc2::czstring joint2) const
 {
 	std::vector<mc2::DrawnNode> nodes(static_cast<size_t>(numTG_TypeShapes));
 	std::vector<const TG_Animation*> tracks(nodes.size(), nullptr);
 	long frames = 1;
-	const auto named = [](const char* wanted, const char* id) { return wanted && S_stricmp(wanted, "NONE") != 0 && S_stricmp(wanted, id) == 0; };
+	const auto named = [](mc2::czstring wanted, mc2::czstring id) { return wanted && S_stricmp(wanted, "NONE") != 0 && S_stricmp(wanted, id) == 0; };
 	for (size_t n = 0; n < nodes.size(); ++n) {
 		TG_TypeNode* type = listOfTypeShapes[n];
 		mc2::DrawnNode& node = nodes[n];
