@@ -236,6 +236,7 @@ struct WaterIsland : mc2vk::IslandState {
     std::unique_ptr<mc2vk::IslandState> reflectionBake;
     std::unique_ptr<mc2vk::IslandState> wavePackets;
     std::unique_ptr<mc2vk::IslandState> waveField;   // vulkan_water_wave_field.cpp
+    bool     waveFieldImage = false;                 // its image is there and bound at 20
     bool     waveFieldOn = false;                    // this frame draws the wind waves
     mc2vk::VulkanContext::RecordFn planarTerrainRecord, planarPropsRecord;
     std::unique_ptr<mc2vk::NativeProducers> native;
@@ -258,8 +259,8 @@ bool create_mask_coverage(WaterIsland* s);   // live-reflection coverage pass; b
 bool resize_keep(WaterIsland* s, int w, int h);
 bool prepare_wave_packets(WaterIsland* s, uint32_t par, float patchHalfMap);
 // The wind waves (vulkan_water_wave_field.cpp): image and pipeline at mission load, one compute dispatch per drawn frame.
-bool ensure_wave_field(WaterIsland* s);
-void prepare_wave_field(WaterIsland* s, uint32_t par, VkBuffer ringBuffer, WaterFsParams& params);
+void ensure_wave_field(WaterIsland* s);
+void prepare_wave_field(WaterIsland* s, uint32_t par, VkBuffer ringBuffer, bool visualField, WaterFsParams& params);
 void record_wave_field(WaterIsland* s, VkCommandBuffer cb, uint32_t par, uint32_t frameOffset);
 bool reflect_bake_active();
 bool reflect_live_active();   // High: the live full-resolution planar reflection owns the reflection image

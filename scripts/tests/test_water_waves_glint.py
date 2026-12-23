@@ -94,6 +94,16 @@ def test_the_atoll_sea_is_switched_by_its_own_value_not_by_the_water_level():
     assert "if (P.atoll != 0 && " in bake and re.findall(r"P\.sea\s*(?:[<>]=?|[!=]=)\s*0", bake) == []
 
 
+def test_the_wave_tiles_and_the_water_agree_on_where_the_atoll_sea_is():
+    # The host picks the tiles by water_atoll_bake.h waveTilesFor (tests/unit/test_water_atoll_bake.cpp): change these four conditions together.
+    assert "const bool atoll = wv == 5 && F.hazeHorizon.w > 0.0 && hasVisual && shorelineLook == 1;" in SRC
+    assert "int shorelineLook = max(int(F.f3.w + 0.5) - 1, 0);" in SRC
+    comp = (ROOT / "shaders/vulkan/water_wave_field.comp.slang").read_text(encoding="utf-8")
+    assert re.search(r"#define WT_ROW\s+\(P\.v\[0\]\.w > 1\.5 \? 1 : 0\)", comp)   # fog_color.w = WaveTiles, never a rule of its own
+    # "Real waves" (shorelineLook 2) keeps the roughness its own waves added.
+    assert "if (!atoll) waveVar += wind.lost;" in SRC
+
+
 def test_ripples_are_wave_spectrum_without_crest_brightening():
     assert "waterRippleNoise" not in SRC and "fbm23" not in SRC and "nzGrad" not in SRC
     assert "normalize(float3(-waveSlope, 1.0))" in SRC

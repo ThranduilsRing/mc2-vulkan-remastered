@@ -1,7 +1,7 @@
 // Wind waves of shore variety 5 (owner 12-22 20:28: a real sea is a sum of waves with their own speeds, not one picture that slides). Three square tiles, 64
 // to 256 waves each. Every wave goes a whole number of times across its tile, so the tile closes without a seam, and moves at the speed of a deep-water wave of its
 // length (turns per second grow with the root of the wave number), so crests meet, pass through each other and the pattern never comes back.
-// water_wave_field.comp.slang adds them up once per frame; the water reads the tiles with waterWaves(). Slopes only, nothing here draws a crest.
+// water_wave_field.comp.slang adds them up once per frame; the water reads the tiles with waterWindWaves(). Slopes only, nothing here draws a crest.
 // tests/unit/test_water_wave_field.cpp compiles this file.
 #ifndef MC2_WATER_WAVE_TILE_SLANG
 #define MC2_WATER_WAVE_TILE_SLANG

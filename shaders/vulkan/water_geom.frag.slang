@@ -238,7 +238,7 @@ struct WaterFsParams {
 [[vk::binding(9, 0)]] Sampler2D<float4> u_waterReflectHeight;
 [[vk::binding(17, 0)]] Sampler2DArray<float4> u_wavePackets;
 [[vk::binding(18, 0)]] Sampler2D<float4> u_shoreFoam;
-[[vk::binding(20, 0)]] Sampler2DArray<float4> u_waveField;   // the wind waves of this frame (water_wave_field.comp); F.fog_color.w = 1 when they are there
+[[vk::binding(20, 0)]] Sampler2DArray<float4> u_waveField;   // the wind waves of this frame (water_wave_field.comp); F.fog_color.w > 0 when they are there
 #include "include/water_wave_tile.slang"
 #include "include/water_fft.slang"
 
@@ -1006,7 +1006,8 @@ void main([[vk::location(0)]] float4 Color,
         if (wv == 5) {
             if (F.fog_color.w > 0.5) wind = waterWindWaves(WorldPos.xy, shoreDx, shoreDy);
             else { wind.slope = waterRippleSlope(WorldPos.xy, time, shoreDx, shoreDy); wind.seen = 0.006; }
-            waveSlope = wind.slope; waveVar = atoll ? 0.0 : wind.lost;
+            waveSlope = wind.slope;
+            if (!atoll) waveVar += wind.lost;   // the atoll sea shades its glint from `wind` itself
         }
         if (atoll) {
             const float gain = lerp(0.55, 1.0, smoothstep(6.0, 60.0, shoreDepth)) * atGust(WorldPos.xy);   // calmer over the sand
