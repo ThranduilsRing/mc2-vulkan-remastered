@@ -34,7 +34,7 @@ def work():
         shutil.rmtree(d, ignore_errors=True)
 
 SHARED = {
-    "data/textures/1.2.txm": b"transition",
+    "data/textures/1.2.r256.m1.txm": b"transition",
     "data/textures/256/cement_1.tga": b"tga",
     "data/art/mechicons/anubis.png": b"png",
     "assets/graphics/agencyfb11.bmp": b"bmp",
@@ -96,17 +96,18 @@ def test_index_covers_data_assets_and_root_fst_but_no_backups(ref):
     index = ap.reference_index(ref)
     assert set(index) == {rel.casefold() for rel in SHARED}
     assert ap.is_excluded("DATA\\Textures\\_txm_cache_bak\\1.2.txm")
-    assert not ap.is_excluded("data/textures/1.2.txm")
+    assert not ap.is_excluded("data/textures/1.2.r256.m1.txm")
+    assert ap.is_excluded("data/textures/1.2.txm")   # the name without edge, mode and key: no build reads it
 
 
 def test_check_names_missing_and_size_differences(ref, work):
     inst = tree(work / "lane", SHARED)
     assert ap.compare(inst, ref).ok
-    (inst / "data/textures/1.2.txm").unlink()
+    (inst / "data/textures/1.2.r256.m1.txm").unlink()
     (inst / "textures.fst").write_bytes(b"fst-archivE")          # same size, other byte (sampled)
     (inst / "assets/graphics/agencyfb11.bmp").write_bytes(b"bmp-but-longer")   # size differs
     result = ap.compare(inst, ref)
-    assert result.missing == ["data/textures/1.2.txm"]
+    assert result.missing == ["data/textures/1.2.r256.m1.txm"]
     assert result.size == ["assets/graphics/agencyfb11.bmp"]
     assert result.content == ["textures.fst"]
     assert result.total == len(SHARED)
@@ -116,14 +117,14 @@ def test_check_names_missing_and_size_differences(ref, work):
 
 def test_sync_copies_only_what_differs_and_replaces_shared_inodes(ref, work):
     inst = tree(work / "lane", SHARED)
-    (inst / "data/textures/1.2.txm").unlink()
+    (inst / "data/textures/1.2.r256.m1.txm").unlink()
     (inst / "tgl.fst").write_bytes(b"old")
-    before = (ref / "data/textures/1.2.txm").stat().st_mtime_ns
+    before = (ref / "data/textures/1.2.r256.m1.txm").stat().st_mtime_ns
     result = ap.enforce(inst, ref, sync_missing=True)
     assert result.ok and result.synced == 2
-    assert (inst / "data/textures/1.2.txm").read_bytes() == b"transition"
+    assert (inst / "data/textures/1.2.r256.m1.txm").read_bytes() == b"transition"
     assert (inst / "tgl.fst").read_bytes() == b"tgl-archive"
-    assert (ref / "data/textures/1.2.txm").stat().st_mtime_ns == before      # reference untouched
+    assert (ref / "data/textures/1.2.r256.m1.txm").stat().st_mtime_ns == before      # reference untouched
     assert ap.verdict_line(result, ref).startswith("[ASSET_PARITY] SYNCED ")
     assert ap.compare(inst, ref).ok
 
@@ -503,7 +504,7 @@ def test_fail_detail_names_paths_and_reference_moved_cause(ref, work):
     assert "extra: data/extra_0.bin" in text and "the reference moved" in text
     # Extras are advisory and preserved for owner review.
     inst2 = tree(work / "lane2", {**SHARED, "data/stale.bin": b"s"})
-    os.utime(ref / "data/textures/1.2.txm", (1, 1))
+    os.utime(ref / "data/textures/1.2.r256.m1.txm", (1, 1))
     text = "\n".join(ap.detail_lines(ap.compare(inst2, ref, skip=set()), inst2, ref))
     assert "preserved for owner review" in text and "stale.bin" in text
     assert ap.detail_lines(ap.Result(), inst, ref) == []
@@ -549,8 +550,8 @@ def test_game_written_texture_lists_are_not_parity_files():
 
 def test_engine_normal_cook_outputs_are_never_synced_over_the_deploy_cook(work):
     names = [f"data/textures/mat{i}_normal.ktx2" for i in range(6)] + ["data/textures/engine_normals.cookver"]
-    ref = tree(work / "v04", {**{n: b"ref-old" for n in names}, "data/textures/1.2.txm": b"t"})
-    inst = tree(work / "lane", {**{n: b"fresh-cook-longer" for n in names}, "data/textures/1.2.txm": b"t"})
+    ref = tree(work / "v04", {**{n: b"ref-old" for n in names}, "data/textures/1.2.r256.m1.txm": b"t"})
+    inst = tree(work / "lane", {**{n: b"fresh-cook-longer" for n in names}, "data/textures/1.2.r256.m1.txm": b"t"})
     result = ap.enforce(inst, ref, sync_missing=True)
     assert result.ok and result.synced == 0
     assert all((inst / n).read_bytes() == b"fresh-cook-longer" for n in names)
@@ -582,13 +583,13 @@ def test_sync_refuses_a_destination_that_escapes_the_install_through_a_directory
     """Astra #1: install/data/textures as a junction to another install made sync replace that other install's texture. Every sync
     destination must resolve inside the install."""
     _winapi = pytest.importorskip("_winapi")
-    other = tree(work / "other", {"data/textures/1.2.txm": b"OTHER-INSTALL"})
+    other = tree(work / "other", {"data/textures/1.2.r256.m1.txm": b"OTHER-INSTALL"})
     inst = tree(work / "lane", {rel: data for rel, data in SHARED.items() if not rel.startswith("data/textures/")})
     _winapi.CreateJunction(str(other / "data/textures"), str(inst / "data/textures"))
     try:
         with pytest.raises(ValueError, match="outside"):
             ap.enforce(inst, ref, sync_missing=True)
-        assert (other / "data/textures/1.2.txm").read_bytes() == b"OTHER-INSTALL"
+        assert (other / "data/textures/1.2.r256.m1.txm").read_bytes() == b"OTHER-INSTALL"
         assert not (other / "data/textures/256").exists()
     finally:
         os.rmdir(inst / "data/textures")   # removes the junction only

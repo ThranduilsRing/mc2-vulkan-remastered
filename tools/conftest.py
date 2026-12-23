@@ -12,6 +12,8 @@ import tempfile
 sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
 import console_child  # noqa: E402
 
+os.environ.update(console_child.scratch_env())   # pytest folders never on C:, also when a check starts pytest without pc_run (12-23: 1.4 GB there)
+tempfile.tempdir = None
 console_child.quiet_test_git()   # one process per git call in test repos
 os.environ["MC2_CURSOR_GUARD_OFF"] = "1"
 os.environ["MC2_BUILD_LEDGER"] = "0"   # tests never append to the real state/build-ledger.csv (scripts/build_ledger.py)

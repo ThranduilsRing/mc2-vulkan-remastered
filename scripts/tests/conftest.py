@@ -43,6 +43,8 @@ def _git_bash_first():
 _git_bash_first()
 import console_child  # noqa: E402
 
+os.environ.update(console_child.scratch_env())   # pytest folders never on C:, also when a check starts pytest without pc_run (12-23: 1.4 GB there)
+tempfile.tempdir = None
 console_child.quiet_test_git()   # one process per git call in test repos
 os.environ.setdefault("MC2_LINT_SLOTS_DIR", os.path.join(tempfile.gettempdir(), f"mc2-lint-slots-test-{os.getpid()}"))   # lint tests never share the real host slots
 os.environ["MC2_NO_CPU_PIN"] = "1"
