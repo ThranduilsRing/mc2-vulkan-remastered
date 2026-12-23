@@ -113,6 +113,22 @@ long BattleMech::init (DWORD variantNum)
 	return initFromChassis(variantNum, chassis ? chassis : "");
 }
 
+// Only a type whose own init never ran (dynamics still BASE) is read here: a pak type may carry another chassis' rows (packet 18 Catapult names "menshen"),
+// and reading the file for every mech would change stock missions.
+void BattleMech::readStandInTypeRows(CSVFilePtr chassisFile)
+{
+	if (dynamics.type != DYNAMICS_BASE)
+		return;
+	dynamics.setType(DYNAMICS_MECH);
+	dynamics.init(chassisFile);
+	for (long curLocation = 0; curLocation < NUM_BODY_LOCATIONS; curLocation++)
+	{
+		unsigned char structure = 0;
+		chassisFile->readUChar(17, stupidNewSageColumns[curLocation], structure);   // the row BattleMechType::init reads on the pak path
+		body[curLocation].maxInternalStructure = structure;
+	}
+}
+
 long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 {
 	ZoneScopedN("BattleMech::init(variantNum)");
@@ -165,6 +181,7 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 	unsigned char speed;	
 	mechFile.readUChar(7,5,speed);
 	maxMoveSpeed = static_cast<float>(speed);
+	readStandInTypeRows(&mechFile);
 
 	result = mechFile.readString( 23 + ( 97 * variantNum ), 2, variantName, 63 );
 	if (result == 1)

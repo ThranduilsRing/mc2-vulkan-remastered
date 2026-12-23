@@ -1,6 +1,8 @@
 // BattleMech: BattleMechType: loadGameSystem, init, collision and destruction handling, createInstance.
 // Declared in the class headers; shared names in mech_internal.h.
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
+#include <algorithm>
+#include <iterator>
 #include "mech_internal.h"
 #include "pilot_drive.h"
 #include "world/visibility_input.h"
@@ -184,6 +186,7 @@ void BattleMechType::init (void) {
 	crashBlockPath = DefaultMechCrashBlockPath;
 	crashYieldTime = DefaultMechCrashYieldTime;
 	moveType = MOVETYPE_GROUND;
+	std::fill(std::begin(maxInternalStructure), std::end(maxInternalStructure), static_cast<unsigned char>(0));   // a stand-in type's mechs copied heap garbage as their structure
 			
 	explDmg = 0.0;
 	explRad = 0.0;

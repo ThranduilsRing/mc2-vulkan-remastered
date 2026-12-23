@@ -16,6 +16,7 @@
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "gos_profiler.h"
 #include "vehicle_crush.h"
+#include <unordered_map>
 
 // MC2_GPU_CULL_LIFECYCLE=1 routes AI canBeSeen() combat gates to GPU-lagged visibility (same env var as objmgr.cpp).
 // Read at static-init like the other readers, before any in-main env application.
@@ -23,6 +24,62 @@ static const bool s_gpuCullLifecycle = false;
 
 
 constexpr int GestureGoalFallenBackward = 8;
+
+// A mech never walks through a ground vehicle: it crushes one of at most half its tonnage and is stopped by a heavier one (vehicle_crush.h: one contact rule).
+// Called with the step the mech is about to take; a stop leaves newPosition at the mech's own position and zeroes vel.
+void BattleMech::resolveVehicleContacts (glm::vec3& newPosition, glm::vec3& vel, bool piloted)
+{
+	if (!isDestroyed() && (newPosition.x != position.x || newPosition.y != position.y))
+	{
+		int newCellRow = 0, newCellCol = 0;
+		land->worldToCell(newPosition, newCellRow, newCellCol);
+		for (long mi = 0; mi < ObjectManager->getNumMovers(); ++mi)
+		{
+			MoverPtr other = ObjectManager->getMover(mi);
+			if (!other || other == this || other->getObjectClass() != GROUNDVEHICLE)
+				continue;
+			const glm::vec3 op = other->getPosition();
+			int vehCellRow = 0, vehCellCol = 0;
+			other->getCellPosition(vehCellRow, vehCellCol);
+			mc2::collision::MechStep step;
+			step.tons = getTonnage(); step.extent = mc2::collision::mechContactExtent(getExtentRadius()); step.level = getMoveLevel();
+			step.piloted = piloted;
+			step.fromX = position.x; step.fromY = position.y; step.toX = newPosition.x; step.toY = newPosition.y;
+			step.toVehicleCell = (newCellRow == vehCellRow) && (newCellCol == vehCellCol);
+			mc2::collision::VehicleFacts veh;
+			veh.exists = other->getExists(); veh.tangible = other->getTangible(); veh.destroyed = other->isDestroyed(); veh.disabled = other->isDisabled();
+			veh.tons = other->getTonnage(); veh.extent = other->getExtentRadius(); veh.level = other->getMoveLevel(); veh.x = op.x; veh.y = op.y;
+			const mc2::collision::StepResult result = mc2::collision::mechStepVsVehicle(step, veh);
+			if (result == mc2::collision::StepResult::Pass)
+				continue;
+			GroundVehiclePtr vehicle = static_cast<GroundVehiclePtr>(other);
+			if (vehicle->isCaptureTargetOf(this))   // closing on a vehicle to capture it
+				continue;
+			if (result == mc2::collision::StepResult::Crush && vehicle->crushedBy(this))   // crushed: the wreck stays, the mech walks on
+				continue;
+			// Blocked (heavier than half, or a light one that could not die): stop short of it.
+			const auto order = getPilot() ? getPilot()->getCurTacOrder() : nullptr;
+			if (order && order->code == TACTICAL_ORDER_ATTACK_OBJECT && order->attackParams.method == ATTACKMETHOD_RAMMING && order->getRamTarget() == other)
+			{
+				// A ram order against a vehicle that blocks never overlaps it, so the cell-based collision never runs: deliver the same hit here (its 2 s pause is inside).
+				other->getObjectType()->handleCollision(other, this);
+				getObjectType()->handleCollision(this, other);
+			}
+			newPosition = position;
+			vel = glm::vec3(0.0f);
+			setVelocity(vel);
+			if (step.piloted) mc2::pilot::noteBlocked(this, op.x, op.y);
+			static std::unordered_map<long, long> s_lastBlockedPart;   // per mech: one line per vehicle met, not one per tick
+			long& last = s_lastBlockedPart[getPartId()];   // 0 is no vehicle's part id
+			if (last != other->getPartId())
+			{
+				last = other->getPartId();
+				mc2::fmt::print_out("[PILOT v1] event=vehicle_block mech={} tons={} vehicle={} tons={}\n", getPartId(), getTonnage(), other->getPartId(), other->getTonnage());
+			}
+			break;
+		}
+	}
+}
 
 long BattleMech::update (void)
 {
@@ -278,36 +335,7 @@ long BattleMech::update (void)
 					mc2::pilot::noteBlocked(this, wantedPosition.x, wantedPosition.y);
 				}
 			}
-			// A mech never walks through a vehicle it cannot crush (heavier than half its tonnage): stop short of it.
-			if (!isDestroyed() && (newPosition.x != position.x || newPosition.y != position.y))
-			{
-				for (long mi = 0; mi < ObjectManager->getNumMovers(); ++mi)
-				{
-					MoverPtr other = ObjectManager->getMover(mi);
-					if (!other || other == this || other->getObjectClass() != GROUNDVEHICLE || other->isDestroyed() || !other->getExists())
-						continue;
-					if (!mc2::collision::vehicleBlocksMech(getTonnage(), other->getTonnage(), getMoveLevel(), other->getMoveLevel()))   // airborne never blocks
-						continue;
-					const glm::vec3 op = other->getPosition();
-					const float r = other->getExtentRadius() + getExtentRadius();
-					const float nd = (newPosition.x - op.x) * (newPosition.x - op.x) + (newPosition.y - op.y) * (newPosition.y - op.y);
-					const float cd = (position.x - op.x) * (position.x - op.x) + (position.y - op.y) * (position.y - op.y);
-					if (nd < r * r && nd < cd)   // closing inside the pair's extent: moving apart stays free
-					{
-						newPosition = position;
-						vel = glm::vec3(0.0f);
-						setVelocity(vel);
-						if (mc2::pilot::isPossessed(this)) mc2::pilot::noteBlocked(this, op.x, op.y);
-							static long s_lastBlockedPart = -1;
-							if (s_lastBlockedPart != other->getPartId())   // one line per vehicle met, not one per tick
-							{
-								s_lastBlockedPart = other->getPartId();
-								mc2::fmt::print_out("[PILOT v1] event=vehicle_block mech={} tons={} vehicle={} tons={}\n", getPartId(), getTonnage(), other->getPartId(), other->getTonnage());
-							}
-						break;
-					}
-				}
-			}
+			resolveVehicleContacts(newPosition, vel, mc2::pilot::isPossessed(this));
 			if ((getMoveType() == MOVETYPE_AIR) &&
 				(newPosition.z < MapData::waterDepth))
 				newPosition.z = MapData::waterDepth;

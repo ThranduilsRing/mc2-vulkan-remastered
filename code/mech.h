@@ -442,6 +442,9 @@ class BattleMech : public Mover {
 
 		virtual long init (DWORD variantNum);
 		long initFromChassis(DWORD variantNum, std::string_view chassis);
+		// An object type the pak never filled (Turkina, object 1203 past the end of Object2.pak) has no torso rows or structure: read them from the chassis file.
+		void readStandInTypeRows(CSVFilePtr chassisFile);
+		void resolveVehicleContacts (glm::vec3& newPosition, glm::vec3& vel, bool piloted);   // crush or stop at a ground vehicle on this step (mech_update.cpp)
 
 		virtual long init (FilePtr mechFile);
 

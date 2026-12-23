@@ -329,6 +329,12 @@ class GroundVehicle : public Mover {
 
 		virtual long handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultiplayChunk = false);
 
+		// A mech stepping on this vehicle: lethal through the damage lifecycle (no weapon shot, so no difficulty scaling or 255 cap in the way). True if
+		// the vehicle is destroyed afterwards; false if it survived (no-pain team, god mode) and so must block like a heavy one.
+		bool crushedBy (GameObjectPtr crusher);
+		// Is this vehicle the capture target of the crusher's current order? A mech closing on a vehicle to capture it must not crush it.
+		bool isCaptureTargetOf (GameObjectPtr mech);
+
 		virtual float weaponLocked (long weaponIndex, glm::vec3 targetPosition);
 
 		virtual void pilotingCheck (void);
