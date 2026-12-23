@@ -180,3 +180,140 @@ def test_lease_wait_defaults_to_two_minutes_and_can_be_raised(tmp_path):
     base = ["--install", str(tmp_path), "--out", str(tmp_path / "o")]
     assert lp.arguments(base).lease_wait == 120
     assert lp.arguments([*base, "--lease-wait", "3000"]).lease_wait == 3000
+
+
+class _Clock:
+    now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def _watch(monkeypatch, ticks=5400, timeout=2400, lost=""):
+    clock, beats = _Clock(), []
+    monkeypatch.setattr(lp.host_lease, "heartbeat", lambda: beats.append(clock.now) or 1)
+    monkeypatch.setattr(lp.host_lease, "lost_lease", lambda: lost)
+    return lp.CardWatch(ticks, timeout, True, clock), clock, beats
+
+
+def test_a_pair_that_plays_beats_and_prints_well_inside_the_180_seconds(monkeypatch, capsys):
+    """12-23 07:18 a merge took the card of a pair without a heartbeat."""
+    watch, clock, beats = _watch(monkeypatch)
+    for n in range(300):                        # 60 s of loading: only the logs grow
+        clock.now += 0.2
+        watch.look(0, n // 50)
+    for step in range(0, 5400, 5):
+        clock.now += 0.2
+        watch.look(step, 6)
+    gaps = [b - a for a, b in zip([1000.0, *beats], beats)]
+    assert len(beats) >= 8 and max(gaps) < 45 and capsys.readouterr().out.count("[mp-proof] step") == len(beats)
+
+
+def test_two_frozen_games_get_no_heartbeat_and_give_the_card_back_before_the_watchdog(monkeypatch):
+    """A beat of the runner alone would have kept the card for them."""
+    watch, clock, beats = _watch(monkeypatch)
+    watch.look(700, 5000)
+    with pytest.raises(ValueError, match="stand still.*will end the same way"):
+        while True:
+            clock.now += 0.5
+            watch.look(700, 5000)
+    assert not beats and clock.now - 1000 < 180
+
+
+@pytest.mark.parametrize("step, limit", [(0, lp.START_LIMIT_S), (700, lp.STEP_LIMIT_S)])
+def test_a_chattering_log_does_not_replace_a_step(monkeypatch, step, limit):
+    watch, clock, _ = _watch(monkeypatch)
+    watch.look(step, 0)
+    with pytest.raises(ValueError, match="stand still"):
+        for n in range(1, 10000):
+            clock.now += 1
+            watch.look(step, n)
+    assert limit < clock.now - 1000 <= limit + 2
+
+
+def test_a_game_left_alone_ends_with_the_reason_of_the_other_one(tmp_path, monkeypatch):
+    """The real case of 12-23: the client refused the host's program and left, the host would have waited 600 s."""
+    client = tmp_path / "client"
+    client.mkdir()
+    (client / "session.trace").write_text("IDENTITY x\nSTOP simulation code version mismatch; install a compatible simulation build\n", encoding="utf-8")
+    watch, clock, _ = _watch(monkeypatch)
+    with pytest.raises(ValueError, match="client ended at step 0 .STOP simulation code version mismatch"):
+        for n in range(1000):
+            clock.now += 1
+            watch.look(0, n, ended=[client])
+    assert clock.now - 1000 <= lp.ALONE_LIMIT_S + 2
+
+
+def test_a_pair_has_an_upper_bound_whatever_its_timeout_says(monkeypatch):
+    watch, clock, _ = _watch(monkeypatch, ticks=900, timeout=1e9)
+    with pytest.raises(ValueError, match="longest this run may take"):
+        for step in range(1, 100000):
+            clock.now += 10
+            watch.look(step, step)
+    assert clock.now - 1000 <= lp.card_limit(900) + 10
+
+
+def test_a_pair_whose_card_was_taken_away_ends_at_once_and_is_no_verdict(monkeypatch):
+    watch, clock, beats = _watch(monkeypatch, lost="a merge took it")
+    clock.now += 31
+    with pytest.raises(ValueError, match="VOID: the card was taken away"):
+        watch.look(5, 5)
+    assert not beats
+
+
+def _pair(tmp_path, monkeypatch, *extra):
+    host, client = tmp_path / "h", tmp_path / "c"
+    host.mkdir(), client.mkdir()
+    with lp.socket.socket(lp.socket.AF_INET, lp.socket.SOCK_DGRAM) as free:      # the relay binds port + 1; other workers run this test too
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1] - 1
+    args = lp.arguments(["--install", str(host), "--client-install", str(client), "--out", str(tmp_path / "proof"), "--ticks", "64", "--timeout", "3",
+                         "--port", str(port), "--render", "both", *extra])
+    did = []
+
+    class Game:
+        pid, returncode = 1, None
+
+        def poll(self):
+            return self.returncode
+
+        def kill(self):
+            did.append("killed")
+            self.returncode = 1
+
+        def wait(self, timeout=None):
+            return self.returncode
+
+    def peer_start(install, directory, *a, **k):
+        did.append("game")
+        (Path(directory) / "session.trace").write_text("LISTENING\n", encoding="utf-8")
+        return Game()
+
+    def acquire(*a, **k):
+        did.append("card")
+        lp.time.sleep(4)
+    monkeypatch.setattr(lp, "peer_start", peer_start)
+    monkeypatch.setattr(lp, "START_LIMIT_S", 0.3)
+    monkeypatch.setattr(lp.host_lease, "acquire", acquire)
+    monkeypatch.setattr(lp.host_lease, "release", lambda: None)
+    monkeypatch.setattr(lp.deploy_lease, "acquire_lease", lambda *a, **k: None)
+    monkeypatch.setattr(lp.deploy_lease, "release_lease", lambda *a, **k: None)
+    return args, host, client, did
+
+
+def test_run_pair_ends_a_pair_that_never_steps_and_the_wait_for_the_card_does_not_count(tmp_path, monkeypatch):
+    args, _, _, did = _pair(tmp_path, monkeypatch)
+    result = lp.run_pair(args, tmp_path / "session")
+    assert result["result"] == "FAIL" and "stand still" in result["error"] and result["wall_seconds"] < 3.9
+    assert did == ["card", "game", "game", "killed", "killed"]
+
+
+@pytest.mark.parametrize("extra, want", [([], []), (["--allow-other-program"], ["card", "game", "game", "killed", "killed"])])
+def test_two_different_programs_never_reach_the_card(tmp_path, monkeypatch, extra, want):
+    args, host, client, did = _pair(tmp_path, monkeypatch, *extra)
+    (host / "mc2.exe").write_bytes(b"new")
+    (client / "mc2.exe").write_bytes(b"old")
+    result = lp.run_pair(args, tmp_path / "session")
+    assert result["result"] == "FAIL" and did == want and ("different programs" in result["error"]) is (not want)
+    (client / "mc2.exe").write_bytes(b"new")
+    assert lp.other_program([host, client]) == ""
