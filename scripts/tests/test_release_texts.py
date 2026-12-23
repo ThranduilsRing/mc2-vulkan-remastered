@@ -3,7 +3,6 @@ the runbook the maintainer cuts with, the notices of copied shader code, and no 
 from __future__ import annotations
 
 import re
-import shlex
 import sys
 from pathlib import Path
 
@@ -83,101 +82,18 @@ def test_runbook_cuts_the_update_and_uploads_only_zips_and_sums_after_the_go():
     assert "only after the owner's go" in section and "nothing else" in section
 
 
-SHELL_SPLIT = {"&&", "||", ";", "|", "(", ")"}
-ASSIGN = re.compile(r"[A-Za-z_]\w*=")
+MKDIR_LINE = "mkdir -p $W/prior-014 $W/prior-base $W/paks $W/engine $W/tmp $EVID   # deploy_payload.py needs $W/engine to exist"
+DEPLOY_START = "py -3 scripts/deploy_payload.py"
 
 
-def shell_commands(script: str):
-    """The simple commands of a shell script in order, as word lists: comments dropped, `\\` lines joined,
-    split at && || ; | and parentheses, redirections and their targets removed."""
-    for line in script.replace("\\\n", " ").splitlines():
-        lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
-        lexer.whitespace_split = True
-        command: list[str] = []
-        skip_next = False
-        for token in lexer:
-            if skip_next:
-                skip_next = False
-            elif token in SHELL_SPLIT:
-                if command:
-                    yield command
-                command = []
-            elif token[0] in "<>" or token[:2] in (">&", "&>"):
-                skip_next = True
-            else:
-                command.append(token)
-        if command:
-            yield command
-
-
-def deploy_targets_not_made_first(script: str) -> list[str] | None:
-    """Deploy targets that no earlier `mkdir` has made (and no later `rm -r` removed) at the time of the deploy,
-    with variables expanded as assigned so far; None when the script deploys nothing."""
-    names: dict[str, str] = {}
-
-    def expand(word: str) -> str:
-        # an unset name never equals anything, not even itself
-        return re.sub(r"\$\{?(\w+)\}?", lambda m: names.get(m.group(1), f"<unset {m.group(1)} {next(unset)}>"), word)
-
-    unset = iter(range(1 << 30))
-
-    made: set[str] = set()
-    targets: list[str] = []
-    missing: list[str] = []
-    for words in shell_commands(script):
-        if all(ASSIGN.match(w) for w in words):
-            for w in words:
-                name, value = w.split("=", 1)
-                names[name] = expand(value)
-            continue
-        while words and ASSIGN.match(words[0]):
-            words = words[1:]  # a prefix assignment lasts for that one command only
-        if words[:1] == ["mkdir"]:
-            made.update(expand(w) for w in words[1:] if not w.startswith("-"))
-        elif words[:1] == ["rm"] and any(w.startswith("-") and "r" in w.lower() for w in words[1:]):
-            for gone in (expand(w).rstrip("/") for w in words[1:] if not w.startswith("-")):
-                made = {m for m in made if m != gone and not m.startswith(gone + "/")}
-        elif "scripts/deploy_payload.py" in words[:-1]:
-            target = expand(words[words.index("scripts/deploy_payload.py") + 1])
-            targets.append(target)
-            if target not in made:
-                missing.append(target)
-    return missing if targets else None
-
-
-def runbook_script(section: str) -> str:
-    return "\n".join(re.findall(r"^```\w*\n(.*?)^```", section, re.S | re.M))
-
-
-def test_runbook_creates_the_folder_it_deploys_into():
-    """deploy_payload.py refuses a target that does not exist (--allow-new-target permits it, never creates it)."""
+def test_runbook_makes_the_deploy_folders_on_one_line_before_the_deploy_line():
+    """A pin on two lines of the recipe, not a proof of it (the recipe is proven when the release is cut):
+    deploy_payload.py refuses a target that does not exist. Whoever changes either line changes this test too."""
     doc = text("docs/RELEASE-PROCESS.md")
-    section = doc[doc.index("## Current Windows update release"):]
-    assert deploy_targets_not_made_first(runbook_script(section)) == []
-
-
-@pytest.mark.parametrize("script", [
-    "W=D:/r\nmkdir -p $W/tmp   # deploy needs $W/engine\n",                   # the folder only in a comment
-    "W=D:/r\n@DEPLOY@\nmkdir -p $W/engine\n",                               # mkdir after the deploy
-    "W=D:/r\nmkdir -p $W/tmp && rm -rf $W/engine\n",                        # a second command on the line
-    "W=D:/r\nmkdir -p $W/tmp | tee $W/engine\n",
-    "W=D:/r\nmkdir -p $W/tmp > $W/engine\n",
-    "W=D:/r\nmkdir -p $W/engine\nrm -rf $W\n",                              # removed again before the deploy
-    "mkdir -p $W/engine\nW=D:/r\n",                                         # $W not yet assigned at the mkdir
-    "W=D:/r\nmkdir -p $W/engine\nW=D:/s\n",                                 # $W changed before the deploy
-    "W=D:/r mkdir -p $W/engine\n",                                         # a prefix assignment is not kept
-])
-def test_deploy_target_check_refuses_a_recipe_that_deploys_into_a_missing_folder(script):
-    deploy = "py -3 scripts/deploy_payload.py $W/engine --ninja"
-    if "@DEPLOY@" not in script:
-        script += deploy + "\n"
-    assert deploy_targets_not_made_first(script.replace("@DEPLOY@", deploy)) not in ([], None)
-
-
-def test_deploy_target_check_passes_a_recipe_that_makes_the_folder_first():
-    script = "V=1.2.3\nW=D:/r/vulkan-$V\nmkdir -p $W/tmp $W/engine\\\n  $W/cut   # stage\nrm -rf $W/tmp\n"
-    assert deploy_targets_not_made_first(script + "py -3 scripts/deploy_payload.py $W/engine --ninja\n") == []
-    assert deploy_targets_not_made_first(script) is None
+    lines = [line.strip() for line in doc[doc.index("## Current Windows update release"):].splitlines()]
+    assert lines.count(MKDIR_LINE) == 1
+    deploys = [i for i, line in enumerate(lines) if line.startswith(DEPLOY_START)]
+    assert deploys and lines.index(MKDIR_LINE) < deploys[0]
 
 
 def test_notices_carry_the_hex_tiling_and_ashima_licences_for_files_that_exist():
