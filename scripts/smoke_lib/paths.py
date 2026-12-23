@@ -146,7 +146,7 @@ def place_of_tree(tree) -> str:
 
 
 def tree_of_place(install) -> str:
-    """The work tree that a standing install belongs to: one full path, so a tree of the same name on an old scratch drive is another tree. Or ''."""
+    """The work tree that a standing install belongs to, or ''. The folder name is right; the drive is today's, and a pool tree from before a move is elsewhere."""
     m = _PLACE.fullmatch(str(install).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1])
     place = m[1].lower() if m else ""
     return f"{BUILD_DRIVE}/Games/mc2-slot{place[-2:]}" if place.startswith("pc-lane") else f"{SCRATCH_ROOT}/{place}" if place else ""

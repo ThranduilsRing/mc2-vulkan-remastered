@@ -23,6 +23,7 @@ per-mission user folders, by content key, not here.)
 """
 from __future__ import annotations
 
+import calendar
 import csv
 import json
 import os
@@ -320,10 +321,10 @@ def purge_left(left_root) -> None:
         tree = tree_of_place(place.name)
         try:
             out = registry.hand_out_of(repo, tree) or {'released': True}
-            claimed = {registry._tree_key(e.get('worktree') or '') for e in registry.list_lanes(repo)['lanes']}
+            claimed = {registry.place_key(e.get('worktree') or '') for e in registry.list_lanes(repo)['lanes']}
         except (RuntimeError, OSError):
             return
-        if not tree or not out.get('released') or registry._tree_key(tree) in claimed:
+        if not tree or not out.get('released') or registry.place_key(tree) in claimed:
             continue
         for stamp in place.glob('*'):
             try:
@@ -417,10 +418,10 @@ def hand_over(install, lane: str, say=print, run=subprocess.run, pause=lambda s:
     state = read_state(install)
     if not force and not (install / MARKER).exists():
         out = hand_out_of(install, say, pause)
-        if 'hand_out' not in state:   # made before there were numbers: it stays the lane's that is there now
-            claim(install, lane, out)
+        if 'hand_out' not in state and (not out or (install / '.deployed_manifest.csv').stat().st_mtime >= calendar.timegm(time.strptime(out['at'], '%Y-%m-%dT%H:%M:%SZ'))):
+            claim(install, lane, out)   # made by a deploy from before there were numbers, and the tree was not handed out since: it is this lane's
             return False
-        if out.get('number') in (None, state['hand_out']):
+        if out.get('number') in (None, state.get('hand_out')):
             return False
     say(f'standing install {install}: last used by {state.get("for") or "an unknown lane"}; back to the seed for {lane or "a detached tree"}')
     for left in reversed(range(SEED_TRIES)):

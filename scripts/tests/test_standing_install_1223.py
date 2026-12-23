@@ -276,7 +276,8 @@ def test_a_deploy_of_another_lane_refreshes_first_and_the_same_lane_does_not(tmp
         calls.append(argv[-1])
         return subprocess.CompletedProcess(argv, codes.pop(0) if codes else 0)
     registry(POOL, "one")
-    assert not si.hand_over(install, "claude/one", run=run) and calls == []                     # no state: from before there were numbers, it is the lane's
+    si.claim(install, "claude/one", si.hand_out_of(install), {})
+    assert not si.hand_over(install, "claude/one", run=run) and calls == []
     assert not si.hand_over(install, "claude/another-branch", run=run) and not si.hand_over(install, "", run=run)
     registry(POOL, "two")
     assert si.hand_over(install, "", run=run, pause=waits.append)                             # the seed was being renewed the first time
@@ -297,6 +298,7 @@ def test_only_a_new_hand_out_refreshes_in_every_order_of_events(tmp_path, monkey
     """Reviews of 54a4e052, da4e8cba and 50a600ce: three times another order of claims took a lane's install from it in the middle of its work.
     Every order of four events after a claim, and of three from nothing, in memory; `user` is the plain rule: another name, or the same after its release."""
     install = tree(tmp_path / name, {".deployed_manifest.csv": b"m"})
+    os.utime(install / ".deployed_manifest.csv", (1.7e9,) * 2)                                # the install of somebody from before the first event, without a state
     data, state, asked = {}, {}, []
     monkeypatch.setattr(lane_registry, "_lock", lambda path: contextlib.nullcontext())
     monkeypatch.setattr(lane_registry, "_read", lambda path: data)
@@ -334,18 +336,40 @@ def test_only_a_new_hand_out_refreshes_in_every_order_of_events(tmp_path, monkey
         nonlocal ready
         before = len(asked)
         si.hand_over(install, branch, say=lambda m: None, run=refreshed)
-        assert (len(asked) > before) == (ready is not None and ready != user), order
+        assert (len(asked) > before) == (ready != user), order
         ready = user
     events = {"n claims or renews": lambda: lane("claude/n"), "m claims": lambda: lane("claude/m"), "a session registers": lambda: session("a-session", "claude/n"),
               "a session takes a lane's name": lambda: session("claude/z", "claude/z"), "all go stale": stale, "release": release,
               "deploy": lambda: deploy("claude/n"), "detached deploy": lambda: deploy("")}
     start, then = (("n claims or renews",), 4) if work_tree == POOL else ((), 3)
     for order in (start + rest for rest in itertools.product(events, repeat=then)):
-        user, last, ready = 0, None, None
+        user, last, ready = 0, None, 0
         data.clear(), state.clear(), asked.clear()
         data["lanes"] = {}
         for event in (*order, "deploy"):
             events[event]()
+
+
+@pytest.mark.parametrize("written, refreshed", [(-3600, True), (60, False)])
+def test_an_install_without_a_state_is_the_lanes_only_when_it_was_written_since_the_hand_out(tmp_path, registry, written, refreshed):
+    """Review of 46859615: wt-pool-23 had one from a deploy of the lane before. A lane on an older branch writes one itself and rebases later."""
+    install = tree(tmp_path / "wt-pool-22", {".deployed_manifest.csv": b"m"})
+    registry(POOL, "one")
+    os.utime(install / ".deployed_manifest.csv", (time.time() + written,) * 2)
+    assert si.hand_over(install, "", run=lambda argv, **_: subprocess.CompletedProcess(argv, 0)) == refreshed
+
+
+@pytest.mark.parametrize("old_root", paths.OLD_SCRATCH_ROOTS)
+def test_a_pool_tree_on_an_old_drive_has_its_hand_outs_too(tmp_path, registry, old_root):
+    install = tree(tmp_path / "wt-pool-14", {".deployed_manifest.csv": b"m"})
+    left = tree(tmp_path / "left", {"wt-pool-14/20260101-000000/a.sav": b"s"})
+    registry(old_root + "/wt-pool-14", "one")
+    si.claim(install, "", si.hand_out_of(install), {})
+    si.purge_left(left)
+    assert si.read_state(install)["for"] == "one" and (left / "wt-pool-14/20260101-000000/a.sav").exists()
+    lane_registry.release_worktree(ROOT, old_root + "/wt-pool-14")
+    registry(old_root + "/wt-pool-14", "two")
+    assert si.hand_over(install, "", run=lambda argv, **_: subprocess.CompletedProcess(argv, 0))
 
 
 def test_the_lane_whose_claim_is_older_than_the_numbers_stays_the_same_user(tmp_path, registry):
@@ -357,7 +381,7 @@ def test_the_lane_whose_claim_is_older_than_the_numbers_stays_the_same_user(tmp_
     assert si.hand_over(install, "", run=lambda argv, **_: subprocess.CompletedProcess(argv, 0))
 
 
-@pytest.mark.parametrize("registry_text", [None, "{", '{"lanes": {}, "hand_outs": {"%s": {"name": "x"}}}' % POOL.casefold()])
+@pytest.mark.parametrize("registry_text", [None, "{", '{"lanes": {}, "hand_outs": {"wt-pool-22": {"name": "x"}}}'])
 def test_without_a_readable_number_nothing_is_changed(tmp_path, monkeypatch, registry_text):
     """Reviews of 50e9c9dc and 50a600ce: a state written while nobody could say whose it was made the lane, or the next one, somebody else."""
     install = tree(tmp_path / "wt-pool-22", {".deployed_manifest.csv": b"m", "mc2_a.exe": b"A"})
