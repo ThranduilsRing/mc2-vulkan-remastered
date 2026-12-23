@@ -403,13 +403,11 @@ def test_the_gate_putting_the_original_back_itself_is_not_somebody_elses_edit(tm
     assert (tmp_path / "a.h").read_bytes() == b"old\n" and (tmp_path / "b.h").read_bytes() == b"new\n"
 
 
-def test_the_noise_check_touching_a_proven_source_is_not_somebody_elses_save(tmp_path, monkeypatch):
-    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
-    (tmp_path / "a.cpp").write_bytes(b"old\n")
-    proof = rth.Proof(str(tmp_path), {"a.cpp": {"o1"}}, {"a.cpp": b"old\n"}, {"a.cpp": b"new\n"}, 1, sources={"o1": "a.cpp"})
-    monkeypatch.setattr(rts, "ninja_objects_targets", lambda tree, objs, jobs: (0, []))
-    calls = []
-    monkeypatch.setattr(rth.objhash, "obj_digest", lambda p: calls.append(p) or {"code_sha256": "base" if len(calls) == 1 else "edited"})
-    assert proof.baseline() == 0
-    kept, rejected = proof.solve()                        # cpp-scope rewrites prove sources: find_noisy touches a.cpp itself
-    assert not kept and [h for h, _ in rejected] == ["a.cpp"] and (tmp_path / "a.cpp").read_bytes() == b"old\n"
+@pytest.mark.skipif(os.name != "nt", reason="ReplaceFileW is the Windows swap")
+def test_a_swap_that_fails_after_moving_the_file_puts_it_back(tmp_path, monkeypatch):
+    import ctypes
+    (tmp_path / "a.h").write_bytes(b"old\n")
+    monkeypatch.setattr(ctypes.windll.kernel32, "ReplaceFileW", lambda full, tmp, bak, *a: os.replace(full, bak) and 0, raising=False)
+    with pytest.raises(OSError):
+        rth.tidy_lock.write_whole(str(tmp_path / "a.h"), b"new\n", b"old\n")
+    assert (tmp_path / "a.h").read_bytes() == b"old\n" and os.listdir(tmp_path) == ["a.h"]

@@ -128,11 +128,11 @@ def tree_lock(wt: str):
 
 
 def write_whole(full: str, data: bytes, expect: bytes) -> None:
-    """Replace `full` by `data` through a temp file, keeping what it displaces in `<full>.tidy-displaced`: a version other than `expect` (a save
-    since the tool read it) is put back and the run stops; the path is never empty. Windows swaps in one call (ReplaceFileW); elsewhere the
-    file is hard-linked first, which misses a save by rename in the last instant."""
+    """Replace `full` by `data` through a temp file, keeping what it displaces in `.tidy-*.displaced` beside it: a version other than `expect`
+    (a save since the tool read it) is never overwritten, it stays there, named in the stop message. Windows swaps in one call
+    (ReplaceFileW); elsewhere the file is hard-linked first, which misses a save by rename in the last instant."""
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(full), prefix=".tidy-")
-    bak = full + ".tidy-displaced"
+    bak = tmp + ".displaced"
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
@@ -145,10 +145,11 @@ def write_whole(full: str, data: bytes, expect: bytes) -> None:
             os.link(full, bak)
             os.replace(tmp, full)
         if open(bak, "rb").read() != expect:                # closed again at once
-            os.replace(bak, full)
-            raise SystemExit(f"{full} was edited by somebody during the run, left as it is")
+            raise SystemExit(f"{full} was edited by somebody during the run; their version is kept in {bak}")
         os.unlink(bak)
     except BaseException:
+        if not os.path.exists(full) and os.path.exists(bak):
+            os.replace(bak, full)                           # ReplaceFileW failed between its two moves
         if os.path.exists(tmp):
             os.unlink(tmp)
         raise
