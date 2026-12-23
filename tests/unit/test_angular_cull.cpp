@@ -1,0 +1,70 @@
+#include "angular_cull.h"
+#include "doctest.h"
+#include <random>
+
+namespace {
+struct Frame {
+    glm::vec3 i{1, 0, 0}, j{0, 1, 0}, k{0, 0, 1};
+    void trans_to_frame(glm::vec3& v) const {
+        const float x = v.x, y = v.y, z = v.z;
+        v.x = i.x * x + i.y * y + i.z * z;
+        v.y = j.x * x + j.y * y + j.z * z;
+        v.z = k.x * x + k.y * y + k.z * z;
+    }
+};
+}
+
+TEST_CASE("angular_cull: a box with a corner on screen is never dropped") {
+    std::mt19937 rng(1222);
+    auto u = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); };
+    unsigned withCorner = 0, dropped = 0, oldDropped = 0;
+    for (int n = 0; n < 100000; ++n) {
+        const float yaw = u(0, 6.2831853f), pitch = u(-1.2f, 0.2f);
+        Frame f;   // forward j, right i, up k, built from a yaw and a pitch of the camera
+        const glm::vec3 fwd{std::sin(yaw) * std::cos(pitch), std::cos(yaw) * std::cos(pitch), std::sin(pitch)};
+        f.j = fwd;
+        f.i = glm::normalize(glm::cross(fwd, glm::vec3{0, 0, 1}));
+        f.k = glm::cross(f.i, f.j);
+        const float h = std::tan(u(0.2f, 0.8f)), v = std::tan(u(0.2f, 0.8f));
+        const glm::vec3 mn{-u(0.5f, 40), 0, -u(0.5f, 40)}, mx{u(0.5f, 40), u(0.5f, 30), u(0.5f, 40)};
+        const glm::vec3 foot{u(-60, 60), u(-60, 60), u(-20, 20)};
+        const float rot = u(0, 6.2831853f);
+        bool corner = false;
+        for (int c = 0; c < 8; ++c) {
+            const glm::vec3 m{c & 1 ? mx.x : mn.x, c & 2 ? mx.y : mn.y, c & 4 ? mx.z : mn.z};   // model y is up
+            glm::vec3 w{m.x * std::cos(rot) - m.z * std::sin(rot), m.x * std::sin(rot) + m.z * std::cos(rot), m.y};
+            w += foot;
+            f.trans_to_frame(w);
+            if (w.y > 0 && std::fabs(w.x) <= w.y * h && std::fabs(w.z) <= w.y * v) corner = true;
+        }
+        const auto bound = mc2::angularBoundOfBox(mn, mx, 0.5f * glm::length(mx - mn));
+        const bool outside = mc2::angularSphereOutside(foot, bound.lift, bound.radius, glm::vec3{0}, f, v, h);
+        if (!corner) continue;
+        ++withCorner;
+        if (outside) ++dropped;
+        // The form this replaces, on the old radius round the foot: kept only to show the test can fail.
+        glm::vec3 oc = foot; oc.z += 0; f.trans_to_frame(oc);
+        const float r = 0.5f * glm::length(mx - mn), d = glm::length(oc), cd = std::fabs(1.0f / oc.y);
+        if (std::fabs(oc.z) * cd > v + r / d || std::fabs(oc.x) * cd > h + r / d) ++oldDropped;
+    }
+    CHECK(withCorner > 1000);
+    CHECK(dropped == 0);
+    MESSAGE("boxes with a corner on screen ", withCorner, ", dropped now ", dropped, ", dropped by the old form ", oldDropped);
+}
+
+TEST_CASE("angular_cull: centre behind the camera, sphere touching the view") {
+    Frame f;
+    const float h = 1.0f;
+    CHECK_FALSE(mc2::angularSphereOutside({0, -1, 0}, 0, 5, glm::vec3{0}, f, h, h));   // the sphere reaches past the eye plane
+    CHECK(mc2::angularSphereOutside({0, -10, 0}, 0, 5, glm::vec3{0}, f, h, h));
+    CHECK(mc2::angularSphereOutside({50, 10, 0}, 0, 1, glm::vec3{0}, f, h, h));
+}
+
+TEST_CASE("angular_cull: bound of an unset or broken box keeps the old radius on the foot") {
+    const auto unset = mc2::angularBoundOfBox({100000, 100000, 100000}, {-100000, -100000, -100000}, 7.0f);
+    CHECK(unset.lift == 0.0f);
+    CHECK(unset.radius == 7.0f);
+    const auto box = mc2::angularBoundOfBox({-3, 0, -4}, {3, 10, 4}, 1.0f);
+    CHECK(box.lift == 5.0f);
+    CHECK(box.radius == doctest::Approx(std::sqrt(9.0f + 25.0f + 16.0f)));
+}

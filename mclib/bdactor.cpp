@@ -902,9 +902,10 @@ bool BldgAppearance::recalcBounds (void)
 		unsigned long long _tsA = s_tobjSplitBdOn ? mc2ReadCycleCounter() : 0ULL;
 		if (eye->usePerspective)
 		{
+			const auto bound = mc2::angularBoundOfBox(bldgShape->GetMinBox(), bldgShape->GetMaxBox(), bldgShape->GetExtentRadius());
 			if (mc2::angularSphereOutside(position,
-                TerrainRuntime::sampleVisualHeight(position) - TerrainRuntime::sampleGameplayHeight(position),
-                bldgShape->GetExtentRadius(), eye->getCameraOrigin(), Camera::cameraFrame,
+                TerrainRuntime::sampleVisualHeight(position) - TerrainRuntime::sampleGameplayHeight(position) + bound.lift,
+                bound.radius, eye->getCameraOrigin(), Camera::cameraFrame,
                 eye->verticalSphereClipConstant, eye->horizontalSphereClipConstant))
                 setVisibilityGatesFromLegacy(false);
 		}

@@ -1,5 +1,6 @@
 #pragma once
 #include "math/glm_config.h"
+#include <algorithm>
 #include <cmath>
 
 namespace mc2 {
@@ -23,6 +24,19 @@ struct AngularCullView {
     bool operator==(const AngularCullView&) const = default;
 };
 
+// A sphere that holds a whole model box whatever the yaw of the building: it sits on the foot axis, lifted to the middle of the box
+// height, and reaches the farthest corner. An unset box keeps the old sphere on the foot.
+struct AngularBound { float lift = 0, radius = 0; };
+inline AngularBound angularBoundOfBox(const glm::vec3& minBox, const glm::vec3& maxBox, float extentRadius)
+{
+    if (!(minBox.x <= maxBox.x && minBox.y <= maxBox.y && minBox.z <= maxBox.z) || !std::isfinite(minBox.x + minBox.y + minBox.z + maxBox.x + maxBox.y + maxBox.z))
+        return {0.0f, extentRadius};
+    const float hx = std::max(std::fabs(minBox.x), std::fabs(maxBox.x));
+    const float hz = std::max(std::fabs(minBox.z), std::fabs(maxBox.z));
+    const float hy = 0.5f * (maxBox.y - minBox.y);
+    return {0.5f * (minBox.y + maxBox.y), std::sqrt(hx * hx + hy * hy + hz * hz)};
+}
+
 // One out-of-line instantiation for both the prefilter and appearance visits.
 template<class Frame>
 #if defined(_MSC_VER)
@@ -41,17 +55,12 @@ inline bool angularSphereOutside(const glm::vec3& position, float heightDelta, f
     objectCenter = position - cameraPos;
     objectCenter.z += heightDelta;
     frame.trans_to_frame(objectCenter);
-    float distanceToEye = glm::length(objectCenter);
-    float clip_distance = fabs(1.0f / objectCenter.y);
-    float object_angle = fabs(objectCenter.z) * clip_distance;
-    float extent_angle = radius / distanceToEye;
-    bool outside = false;
-    if (object_angle > (vClipConstant + extent_angle))
-        outside = true;
-    else {
-        object_angle = fabs(objectCenter.x) * clip_distance;
-        if (object_angle > (hClipConstant + extent_angle)) outside = true;
-    }
+    // Exact sphere against each side plane of the view: |lateral| - depth*tan(a) > r*sqrt(1 + tan(a)^2). A plane test, so it holds
+    // for every depth, a centre beside or behind the camera included.
+    const float vReach = radius * std::sqrt(1.0f + vClipConstant * vClipConstant);
+    const float hReach = radius * std::sqrt(1.0f + hClipConstant * hClipConstant);
+    const bool outside = fabs(objectCenter.z) - objectCenter.y * vClipConstant > vReach ||
+        fabs(objectCenter.x) - objectCenter.y * hClipConstant > hReach;
     lastAngularTest.position = position;
     lastAngularTest.heightDelta = heightDelta;
     lastAngularTest.radius = radius;

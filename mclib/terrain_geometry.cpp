@@ -282,16 +282,9 @@ void Terrain::geometry (void)
 				bool act = (distClip <= (kNearField + blockR));
 				if (!act)
 				{
-					const float distEye = glm::length(oc);
-					if (fabs(oc.y) > 1.0e-3f && distEye > 1.0e-3f)
-					{
-						const float clip_distance = fabsf(1.0f / oc.y);
-						const float extent_angle  = kExtent / distEye;
-						const float angR          = blockR * clip_distance;
-						const float hAng          = fabsf(oc.x) * clip_distance;
-						if (hAng <= (hClipConstant + extent_angle + angR)) act = true;
-					}
-					else act = true;
+					// Exact sphere against the side planes (valid for every depth): the block radius and the vertex extent together.
+					const float reach = (kExtent + blockR) * std::sqrt(1.0f + hClipConstant * hClipConstant);
+					if (fabsf(oc.x) - oc.y * hClipConstant <= reach) act = true;
 				}
 				if (act) s_prodBlock[b] = 1;
 			}
