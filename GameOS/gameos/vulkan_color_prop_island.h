@@ -59,6 +59,9 @@ uint64_t mc2_static_prop_geometry_generation(void);
 // Both nonzero modes keep LOD-aware coverage and depth-writing opaque cores.
 int mc2_static_prop_packet_alpha_test(uint32_t packet);
 
+// WINDOWS-1221: the packet's night glass mask layer in the bucket array of its albedo layer, -1 for none (prop_lit_core.h).
+int mc2_static_prop_packet_glass_layer(uint32_t packet);
+
 // Health accessor (mirrors mc2_render_backend_shadow_region_health).
 void mc2_render_backend_color_prop_region_health(
     int* vulkanAvailable, int* buildEnabled, const char** deviceName,
