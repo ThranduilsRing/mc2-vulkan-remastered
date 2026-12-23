@@ -354,6 +354,24 @@ def test_a_worktree_whose_status_cannot_be_read_is_kept(person, tmp_path, monkey
     assert os.path.isdir(own.path) and own.path in capsys.readouterr().out
 
 
+def test_a_worktree_that_cannot_be_made_leaves_the_environment_and_branches_as_they_were(person, tmp_path):
+    before = dict(os.environ)
+    with pytest.raises(Exception):
+        rth.tidy_lock.OwnWorktree(str(person), "x", "no-such-commit", str(tmp_path / "s")).__enter__()
+    assert dict(os.environ) == before and _git(person, "branch", "--list", "tidy/*").stdout == b""
+
+
+def test_the_build_tree_is_made_in_the_worktree_cold_and_by_name_only(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(rth.tidy_lock.console_child, "run_console", lambda run, cmd, **k: seen.append((cmd, k)) or subprocess.CompletedProcess(cmd, 0))
+    with pytest.raises(SystemExit):                                 # the fake build makes no build.ninja
+        rth.tidy_lock.prepare_tree(str(tmp_path), "build-alltargets")
+    (cmd, kw), = seen
+    assert kw["cwd"] == str(tmp_path) and kw["env"]["MC2_ALLOW_COLD"] == "1" and cmd[1].endswith("build_all_targets.py")
+    with pytest.raises(SystemExit, match="folder name"):
+        rth.tidy_lock.prepare_tree(str(tmp_path), "/elsewhere/build")
+
+
 def test_the_worktree_is_made_byte_for_byte_whatever_autocrlf_the_persons_config_says(person, tmp_path, monkeypatch):
     _git(person, "config", "core.autocrlf", "true")
     before = dict(os.environ)
