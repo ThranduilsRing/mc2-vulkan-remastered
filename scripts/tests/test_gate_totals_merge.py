@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.join(REPO, "scripts"))
 import gate_registry_gen as grg  # noqa: E402
 import gate_table_gen as tg  # noqa: E402
 import gate_table_reader as gtr  # noqa: E402
+import console_child  # noqa: E402
 
 NAMES = ["MC2_A", "MC2_C", "MC2_E", "MC2_G", "MC2_I", "MC2_K"]
 
@@ -39,7 +40,7 @@ def _write_tree(root, names, verified=()):
 
 
 def _git(root, *args):
-    r = subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", *args], capture_output=True, text=True)
+    r = subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", *args], capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
     assert r.returncode == 0, (args, r.stdout, r.stderr)
     return r.stdout
 
