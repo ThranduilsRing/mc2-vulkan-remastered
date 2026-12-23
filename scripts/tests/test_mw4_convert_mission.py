@@ -15,7 +15,7 @@ from test_mw4_convert_readers import T, arm_entry, build_vbd, rec  # noqa: E402
 from tools.mapgen.extract import VERTEX  # noqa: E402
 from tools.mission_codec import fit_sections, packet  # noqa: E402
 from tools.mw4_convert import __main__ as cli  # noqa: E402
-from tools.mw4_convert import armature, heights, mission, vbd  # noqa: E402
+from tools.mw4_convert import armature, heights, mission, play, vbd  # noqa: E402
 from tools.pak_append import PacketRecord, make_zlib_payload, write_pak  # noqa: E402
 
 BS = chr(92)
@@ -38,14 +38,15 @@ def template(tmp_path):
     v = np.zeros((4, 4), VERTEX)
     v["type"], v["texture"], v["light"] = 2, 0xFFFF0005, 77
     write_pak([PacketRecord(0, 4, make_zlib_payload(v.tobytes()))], tmp_path / "t.pak")
-    unit = "ul ObjectNumber = 1\nul Pilot = 9\nf PositionX = 0\nf PositionY = 0\nul SquadNum = 0\nul AlternativeStartIndex = 5\n"
+    unit = "ul ObjectNumber = 1\nul Pilot = 9\nf PositionX = 0\nf PositionY = 0\nul SquadNum = 0\nul AlternativeStartIndex = 5\nst CSVFile = \"Werewolf\"\nul VariantNumber = 5\n"
     fit = ("FITini\n[Cameras]\nf PositionX = 1\nf PositionY = 1\nf StartRotation = 9\nf NewScale = 1\n[Water]\nf Elevation = 350\n"
            "[Terrain]\nf TerrainMinX = 0\nf TerrainMinY = 0\n[Artillery]\nl NumLargeStrikes = 0\n[MissionSettings]\n"
            'st MissionName = "x"\nb MissionNameUseResourceString = TRUE\nb BlurbUseResourceString = TRUE\n'
            "b Blurb2UseResourceString = TRUE\n[Weather]\nul MaxRainDrops = 0\n[TheSky]\nl SkyNumber = 4\n[Music]\nuc scenarioTuneNum = 0\n"
-           "[Part2]\n" + unit + "[Part6]\n" + unit +
+           "[Objectives Version]\nul Version = 3\n[Part2]\n" + unit + "[Part6]\n" + unit +
            '[Team0Objective1]\nst Title = "a"\nst Description = "b"\nb TitleUseResourceString = TRUE\nb DescriptionUseResourceString = TRUE\n'
-           "b ActivateOnFlag = TRUE\nul NumActions = 1\nf MarkerX = 0\nf MarkerY = 0\nFITend\n")
+           "b ActivateOnFlag = TRUE\nul NumConditions = 4\nul NumActions = 1\nul NumFailureConditions = 2\nul NumFailureActions = 2\n"
+           "f MarkerX = 0\nf MarkerY = 0\nFITend\n")
     return (tmp_path / "t.pak").read_bytes(), fit.encode()
 
 
@@ -162,3 +163,102 @@ def test_output_inside_the_mw4_install_refused(tmp_path):
         cli.main(["mission", str(tmp_path), "x", "--mc2", str(tmp_path), "--mods", str(tmp_path / "mods")])
     with pytest.raises(mission.MissionError):
         mission.stem_of("..%sx" % BS)
+
+
+def chassis_mod(mods, name="argus", ident=None):
+    stem = "mw4_" + name
+    for rel, text in (("mod.json", "{}"), ("data/defs/chassis/mw4/%s/chassisdef.fit" % name,
+                                           'FITini\nst ChassisId = "%s"\n' % (ident or "mw4:" + name)),
+                      ("data/objects/%s.csv" % stem, "x"), ("data/tgl/%s.glb" % stem, "x")):
+        f = mods / stem / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text)
+
+
+class Stock:
+    def __init__(self, gone=()):
+        self.gone = gone
+
+    def has(self, name):
+        return name.rsplit("/", 1)[1] not in self.gone
+
+
+def test_objective_can_complete_the_fit_has_its_version_block_and_counts(tmp_path):
+    files, pak, rep = mission.build(raster(), None, None, "mw4_x", "MW4 x", *template(tmp_path), chassis=("mw4_argus", 1190),
+                                    enemies=1)
+    fit = fit_sections(files["data/missions/mw4_x.fit"])
+    assert fit["objectives version"]["version"] == 3 and fit["team0objectives"]["numobjectives"] == 1
+    goal = fit["team0objective0"]
+    assert (goal["numconditions"], goal["numfailureconditions"], goal["numfailureactions"], goal["numactions"]) == (1, 0, 0, 0)
+    assert fit["team0objective0condition0"]["conditionspeciesstring"] == "DestroyAllEnemyUnits"
+    me = fit["part1"]
+    assert (me["objectnumber"], me["csvfile"], me["variantnumber"]) == (1190, "mw4_argus", mission.VARIANT)
+    assert fit["part2"]["objectnumber"] == 1  # the others stay what the template had
+
+
+def test_object_number_follows_the_sorted_chassis_ids(tmp_path):
+    chassis_mod(tmp_path, "argus")
+    chassis_mod(tmp_path, "zeta", "howto:boxwalker")  # sorts before mw4:argus
+    chassis_mod(tmp_path, "yak", "zzz:yak")
+    ids = mission.chassis_ids(tmp_path)
+    assert sorted(ids) == ["howto:boxwalker", "mw4:argus", "zzz:yak"]
+    assert mission.object_number(1188, ids, "mw4:argus") == 1189
+    assert mission.object_number(1188, ["mw4:argus"], "mw4:argus") == 1188
+    with pytest.raises(mission.MissionError):
+        mission.object_number(1188, ids, "mw4:nope")
+
+
+def test_object2_packet_count():
+    assert mission.object2_count(struct_header(1188)) == 1188
+    with pytest.raises(mission.MissionError):
+        mission.object2_count(b"\x00" * 16)
+
+
+def struct_header(n):
+    import struct
+    return struct.pack("<II", 0xFEEDFACE, (n + 2) * 4) + b"\x00" * (n * 4)
+
+
+@pytest.mark.parametrize("gone", ["mod.json", "data/defs/chassis/mw4/argus/chassisdef.fit", "data/objects/mw4_argus.csv",
+                                  "data/tgl/mw4_argus.glb"])
+def test_a_missing_mech_file_stops_with_its_name(tmp_path, gone):
+    chassis_mod(tmp_path)
+    mission.require_files(tmp_path, "argus", Stock())
+    (tmp_path / "mw4_argus" / gone).unlink()
+    with pytest.raises(mission.MissionError, match=gone.replace("\\", "/")):
+        mission.require_files(tmp_path, "argus", Stock())
+
+
+@pytest.mark.parametrize("gone", list(mission.STOCK_PILOTS))
+def test_a_missing_stock_pilot_or_brain_stops_with_its_name(tmp_path, gone):
+    chassis_mod(tmp_path)
+    with pytest.raises(mission.MissionError, match=gone):
+        mission.require_files(tmp_path, "argus", Stock((gone,)))
+
+
+def test_cli_refuses_a_missing_mech_file_before_reading_the_mw4_install(tmp_path):
+    with pytest.raises(SystemExit, match="refused: run the mech command"):
+        cli.main(["mission", str(tmp_path / "mw4"), "x", "--mc2", str(tmp_path), "--mods", str(tmp_path / "mods"),
+                  "--mech", "argus"])
+
+
+def play_pack(mods, number=1188):
+    for rel in play.expected_files(mods, "m", "argus"):
+        f = mods / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x")
+    fit = mods / "mw4_m/data/missions/mw4_m.fit"
+    fit.write_bytes(b"[Part1]\r\nul ObjectNumber = %d\r\n[Part2]\r\nul ObjectNumber = 1\r\n" % number)
+
+
+def test_play_pack_check_names_wrong_and_missing_files(tmp_path):
+    play_pack(tmp_path)
+    assert play.check(tmp_path, "m", "argus") == []
+    log = tmp_path / "stderr.log"
+    line = "[PACKAGE_CHASSIS] registered mw4:argus stem=mw4_argus objType=%d regions=1 hardpoints=1 payload=1.0\n"
+    log.write_text(line % 1188)
+    assert play.check(tmp_path, "m", "argus", log) == []
+    log.write_text(line % 1189)
+    assert "game registered 1189" in play.check(tmp_path, "m", "argus", log)[0]
+    (tmp_path / "mw4_argus/data/tgl/mw4_argus.glb").unlink()
+    assert play.check(tmp_path, "m", "argus") == ["missing: mw4_argus/data/tgl/mw4_argus.glb"]
