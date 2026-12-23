@@ -897,15 +897,14 @@ def test_a_lane_row_waits_as_long_for_the_card_as_it_says_and_a_merge_does_not(t
         monkeypatch.delenv(name, raising=False)
     run = ["--dry-run", "--repo", str(tmp_path), "--", "lint"]
     pc_run.main(run)
-    assert got["lock_wait"] == 5400
+    assert got["lock_wait"] is None   # run_rows decides, for box_run too
     pc_run.main(["--lock-wait", "30", *run])
     assert got["lock_wait"] == 30
     row = pc_run.plan("mission-load:mc2_01", ctx(tmp_path))
     assert row.kind == "game" and not any("--wait-timeout" in c["argv"] for c in row.cmds)
     assert all(pc_run.wait_as_long(c, 5400)["env"]["MC2_HOST_LEASE_TIMEOUT"] == "5400" for c in row.cmds) and pc_run.wait_as_long(["x"], 7)["argv"] == ["x"]
     monkeypatch.setenv("MC2_IN_GATE", "1")
-    pc_run.main(run)
-    assert got["lock_wait"] == 600 and any("--wait-timeout" in c["argv"] for c in pc_run.plan("mission-load:mc2_01", ctx(tmp_path)).cmds)
+    assert any("--wait-timeout" in c["argv"] for c in pc_run.plan("mission-load:mc2_01", ctx(tmp_path)).cmds)
 
 
 def test_only_a_lanes_game_rows_get_the_long_wait(tmp_path, monkeypatch):
@@ -916,26 +915,39 @@ def test_only_a_lanes_game_rows_get_the_long_wait(tmp_path, monkeypatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(pc_run, "PROOFS", tmp_path)
     monkeypatch.setattr(pc_run, "git", lambda *a: "abc")
-    assert pc_run.run_rows(["lint", "mission-load:mc2_01"], tmp_path, install=tmp_path / "i", jobs=1, lock_wait=5400) == pc_run.RC_UNSUPPORTED
+    keys = []
+    monkeypatch.setattr(pc_run, "preflight", lambda steps, c: seen.update({s.row: s.cmds for s in steps}) or keys.append(pc_run.step_key(steps[1], c, "t", "e")) or ["stop here"])
+    run = lambda **k: pc_run.run_rows(["lint", "mission-load:mc2_01"], tmp_path, install=tmp_path / "i", jobs=1, **k)  # noqa: E731
+    assert run(lock_wait=30) == pc_run.RC_UNSUPPORTED
+    assert run() == pc_run.RC_UNSUPPORTED     # as box_run calls it
+    assert keys[0] == keys[1]                 # the wait changes nothing a row proves
     assert all(c["env"]["MC2_HOST_LEASE_TIMEOUT"] == "5400" for c in seen["mission-load:mc2_01"])
     assert "MC2_HOST_LEASE_TIMEOUT" not in str(seen["lint"]) and pc_run.row_watchdog.LEASE_PAUSE_MAX_S == 10800
 
 
 def test_a_lane_install_gets_its_stray_stock_files_back(tmp_path, monkeypatch):
     """12-22: a partisan.ini of 342 bytes in the seed (stock: 338) stopped 218 and 970 at their last rows, hours after the install was made."""
+    import deploy_payload
     import gate_proc
     seed, inst = tmp_path / "seed", tmp_path / "inst"
-    for root, files in ((seed, {"partisan.ini": "stock", "lost.ini": "x", "mine.ini": "old", "quonset.ini": "retired"}), (inst, {"partisan.ini": "stray!", "mine.ini": "lane's own"})):
+    for root, files in ((seed, {"partisan.ini": "stock", "removed.ini": "x", "mine.ini": "old", "Quonset.ini": "retired", "mains.ini": "newer main"}),
+                        (inst, {"partisan.ini": "stray!", "mine.ini": "lane's own", "Quonset.ini": "keep", "mains.ini": "older"})):
         (root / "data" / "tgl").mkdir(parents=True)
         for name, text in files.items():
             (root / "data" / "tgl" / name).write_text(text)
-    (inst / ".deployed_manifest.csv").write_text("manifest_version,v1,,,,\nrelpath,sha256,bytes,src_commit,timestamp,mtime_ns,dest_mtime_ns\ndata/tgl/mine.ini,0,0,0,0,0,0\n")
+    for root, names in ((inst, ["mine"]), (seed, ["mine", "removed", "mains"])):
+        (root / ".deployed_manifest.csv").write_text("manifest_version,v1,,,,\nrelpath,sha256,bytes,src_commit,timestamp,mtime_ns,dest_mtime_ns\n"
+                                                    + "".join(f"data/tgl/{n}.ini,0,0,0,0,0,0\n" for n in names))
+    monkeypatch.setitem(deploy_payload.RETIRED_SEED_PAYLOAD, "data/tgl/quonset.ini", "0")
+    asked = []
     verdicts = [("FAIL", "stock"), ("OK", "")]
-    monkeypatch.setattr(gate_proc, "data_fingerprint_check", lambda *a, **k: verdicts.pop(0))
+    monkeypatch.setattr(gate_proc, "data_fingerprint_check", lambda root, **k: asked.append(root) or verdicts.pop(0))
     said = []
-    pc_run.settle_stock(inst, said.append, seed)
+    lane = tmp_path / "lane"
+    pc_run.settle_stock(lane, inst, said.append, seed)
     tgl = {p.name: p.read_text() for p in (inst / "data" / "tgl").iterdir()}
-    assert tgl == {"partisan.ini": "stock", "lost.ini": "x", "mine.ini": "lane's own"} and len(said) == 2
+    assert tgl == {"partisan.ini": "stock", "mine.ini": "lane's own", "Quonset.ini": "keep", "mains.ini": "older"} and len(said) == 1
+    assert asked == [str(lane)] * 2   # the baselines of the tree under test, not of the checkout pc_run runs from
     monkeypatch.setattr(gate_proc, "data_fingerprint_check", lambda *a, **k: ("FAIL", "the declared data changed"))
-    pc_run.settle_stock(inst, said.append, seed)
+    pc_run.settle_stock(lane, inst, said.append, seed)
     assert "the declared data changed" in said[-1] and "NOTE" in said[-1]
