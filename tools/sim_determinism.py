@@ -386,7 +386,7 @@ def detail_problems(a: MoverLog, b: MoverLog) -> list:
         out.append(f"the logs hold {runs[0]} and {runs[1]} run(s)")
     elif a.frames != b.frames:
         only = set(a.frames) ^ set(b.frames)
-        out.append(f"{len(only)} frame(s) in one log only, first at run {min(only)[0] + 1} simframe {min(only)[1]}")
+        out.append(f"{len(only)} frame(s) in one log only, first at run {min(only)[0] + 1} simframe {min(only)[1]} (record both with --ticks N: a run stopped on the clock ends at another frame)")
     elif a.movers.keys() != b.movers.keys():
         only = a.movers.keys() ^ b.movers.keys()
         out.append(f"{len(only)} mover record(s) in one log only, first at run {min(only)[0] + 1} simframe {min(only)[1]} id {min(only)[2]}")
