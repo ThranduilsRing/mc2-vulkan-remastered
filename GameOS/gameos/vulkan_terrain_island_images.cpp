@@ -1,5 +1,6 @@
 // VK terrain island: height snapshot and audit, the colormap / cement / material-normal imports and the shadow image copies.
 // Declared in the class headers; shared names in vulkan_terrain_island_internal.h.
+#include "shore_foam_texture.h"
 #include "vulkan_terrain_island_internal.h"
 #include "gos_terrain_indirect.h"
 #include "vk_one_shot.h"
@@ -25,6 +26,8 @@
 #include "terrain_surface_cook.h"
 #include "Gates/render_options.h"
 #include "../../code/job_system.h"
+#include "../../RenderCore/surf_shore.h"
+#include "gos_postprocess.h"
 #include "../../3rdparty/glm/glm/gtc/packing.hpp"
 #include "../../RenderCore/open_water.h"
 #include "gos_postprocess.h"
@@ -449,6 +452,11 @@ bool ensure_dummy_materials(TerrainIsland* s) {
 // Binding 20 is always a valid descriptor; the dummy (no canopy) reads as no forest floor anywhere.
 bool ensure_dummy_forest_mask(TerrainIsland* s) {
     if (!create_colormap_sampler(s)) return false;
+    if (!s->shoreFoamTexture) {
+        bool found = false;
+        s->shoreFoamTexture = mc2vk::acquireShoreFoam(&found);
+        if (!s->shoreFoamTexture) return false;
+    }
     if (s->forestMaskTexture) return true;
     const uint8_t zero[1] = {};
     return upload_sampled_image(s, s->forestMaskTexture, VK_FORMAT_R8_UNORM, 1, 1, zero, sizeof(zero));
@@ -776,13 +784,16 @@ bool snapshot_cement(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
 // visualHeightReady stays false -> UBO visualMode forced 0 -> VS draws undisplaced.
 bool snapshot_visual_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     if (!feed.visualHeightCpu || !feed.waterShoreCellsCpu || feed.visualHeightBytes == 0) return false;
-    // Planes: [V*V visual][2*V*V shore][(V+2)^2 filtered heights][2*V*V fine gradients].
+    // Planes: [V*V visual][2*V*V shore][(V+2)^2 filtered heights][2*V*V fine gradients][4*V*V the coast for the surf].
     const int side = feed.visualSide;
     if (side < 2 || feed.visualHeightBytes != static_cast<uint64_t>(side) * static_cast<uint64_t>(side) * sizeof(float)) return false;
     const VkDeviceSize filteredBytes = static_cast<VkDeviceSize>(terrain_fine_height::apronCount(side) * sizeof(float));
     const VkDeviceSize gradientOffset = 3 * static_cast<VkDeviceSize>(feed.visualHeightBytes) + filteredBytes;
-    const VkDeviceSize bytes = gradientOffset + 2 * static_cast<VkDeviceSize>(feed.visualHeightBytes);
-    if (feed.visualHeightVersion == s->visualHeightVersionCopied && s->visualHeightReady) return true;
+    const VkDeviceSize surfOffset = gradientOffset + 2 * static_cast<VkDeviceSize>(feed.visualHeightBytes);   // shore_surf.slang ssShore indexes it
+    const VkDeviceSize bytes = surfOffset + 4 * static_cast<VkDeviceSize>(feed.visualHeightBytes);
+    const gosPostProcess* pp = getGosPostProcess();
+    const float waterLevel = pp ? pp->getWaterElevation() : -1e30f;
+    if (feed.visualHeightVersion == s->visualHeightVersionCopied && s->visualHeightReady && waterLevel == s->surfShoreLevel) return true;
     // Ensure capacity (grow-only, like the cement buffer).
     if (!s->visualHeightBuf || bytes > s->visualHeightCapBytes) {
         const VkDeviceSize cap = std::bit_ceil(static_cast<uint64_t>(bytes + bytes / 4 + 4096));
@@ -811,7 +822,13 @@ bool snapshot_visual_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
         terrain_fine_height::bakeGradients(filtered.data(), side,
                                           static_cast<float*>(p) + gradientOffset / sizeof(float));
     }
+    {
+        MC2_LOAD_SCOPE("cook.terrain.surfShore");
+        const auto shore = mc2::surfshore::build({feed.visualHeightCpu, static_cast<size_t>(side) * side}, side, waterLevel, feed.halfMap);
+        std::memcpy(static_cast<char*>(p) + surfOffset, shore.data(), shore.size() * sizeof(shore[0]));
+    }
     vmaUnmapMemory(s->allocator, s->visualHeightBuf.allocation());
+    s->surfShoreLevel = waterLevel;
     s->visualHeightVersionCopied = feed.visualHeightVersion;
     s->visualHeightReady = true;
     static bool s_first = false;
@@ -923,6 +940,10 @@ std::shared_ptr<const RenderCore::KtxImage> concrete_bc7_array(const std::vector
 
 void import_grass_albedo(TerrainIsland* s) {
     auto& textures = mc2vk::getOrCreateEngineVulkanContext().textures();
+    if (!s->shoreFoamReady && s->shoreFoamTexture && textures.ready(s->shoreFoamTexture.get())) {
+        s->shoreFoamReady = true;
+        write_descriptors(s);
+    }
     if (s->grassAlbedoPending && textures.ready(s->grassAlbedoPending.get())) {
         s->grassAlbedoTexture = std::move(s->grassAlbedoPending);
         write_descriptors(s);

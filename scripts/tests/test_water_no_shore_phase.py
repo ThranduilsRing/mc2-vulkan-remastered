@@ -5,6 +5,9 @@ A small taint walk, function by function: the shore distance and the depths are 
 periodic function (sin, cos, frac, noise, a texture read, or one of the wave functions) with a shore value in its argument draws a contour
 line, so it fails. A monotone ramp (smoothstep, exp) of a shore value is a weight, not a phase, and is allowed. The old looks keep their known
 lines, named one by one in OLD_LOOKS: a new line fails, and so does a listed line that is gone, so the list can only shrink.
+
+Not seen here: the arrival of the surf that RenderCore/surf_shore.h bakes from a blurred coast (ssShore reads it from a buffer; look approved by
+the owner 12-23). tests/unit/test_shore_surf.cpp "ShoreFoam/coast" checks that no crest repeats the shoreline.
 """
 import re
 from pathlib import Path

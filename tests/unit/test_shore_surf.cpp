@@ -3,6 +3,7 @@
 #include "doctest.h"
 #include "../../shaders/include/water_reactive.hglsl"   // gs_noise2, gs_hash
 #include "../../RenderCore/water_reactive.h"
+#include "../../RenderCore/surf_shore.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -44,14 +45,9 @@ inline float lerp(float a, float b, float t) { return a + (b - a) * t; }
 inline float smoothstep(float a, float b, float x) { const float t = saturate((x - a) / (b - a)); return t * t * (3.0f - 2.0f * t); }
 inline float gs_noise2(float2 p) { return mc2::waterreactive::gs_noise2(glm::vec2(p.x, p.y)); }
 inline float gs_hash(float2 p) { return mc2::waterreactive::gs_hash(glm::vec2(p.x, p.y)); }
-#ifdef _MSC_VER
-#pragma warning(push)
-#pragma warning(disable : 4244 4305 4505 4456 5030)   // double literals into float: the shader has no suffixes; [[unroll]]
-#endif
-#include "../../shaders/vulkan/include/shore_surf.slang"
-// And what the atoll sea (water_atoll.slang, item 1080) uses on top.
 using uint = uint32_t;
 inline float sqrt(float x) { return std::sqrt(x); }
+inline float2 frac(float2 a) { return {a.x - std::floor(a.x), a.y - std::floor(a.y)}; }
 inline float2 operator*(float2 a, float2 b) { return {a.x * b.x, a.y * b.y}; }
 inline float2& operator-=(float2& a, float2 b) { return a = a - b; }
 inline float2 operator-(float2 a, float b) { return {a.x - b, a.y - b}; }
@@ -59,6 +55,7 @@ inline float2 operator-(float a, float2 b) { return {a - b.x, a - b.y}; }
 struct int2 {
     int x, y;
     int2(int a, int b) : x(a), y(b) {}
+    explicit int2(int v) : x(v), y(v) {}
     explicit int2(float2 a) : x(static_cast<int>(a.x)), y(static_cast<int>(a.y)) {}
 };
 inline int2 operator+(int2 a, int2 b) { return {a.x + b.x, a.y + b.y}; }
@@ -76,6 +73,48 @@ struct float4 {
     float4(float a, float b, float c, float d) : xy(a, b), z(c), w(d) {}
     float operator[](int i) const { return i == 0 ? xy.x : i == 1 ? xy.y : i == 2 ? z : w; }
 };
+inline float4 lerp(float4 a, float4 b, float t) { return {lerp(a.x, b.x, t), lerp(a.y, b.y, t), lerp(a.z, b.z, t), lerp(a.w, b.w, t)}; }
+inline int2 min(int2 a, int2 b) { return {std::min(a.x, b.x), std::min(a.y, b.y)}; }
+// The foam lace: any smooth picture that repeats does, the checks compare both sides of the waterline and neighbouring moments.
+struct Lace {
+    float r = 0;
+    Lace SampleGrad(float2 uv, float2, float2) const {
+        const float a = 6.2831853f;
+        return {0.22f + 0.13f * std::sin(a * 3.0f * uv.x) * std::cos(a * 2.0f * uv.y) + 0.09f * std::sin(a * (5.0f * uv.x + 4.0f * uv.y))};
+    }
+} foamLace;
+// A coast made of the real thing (RenderCore/surf_shore.h): a beach that faces south and curves, a sand head, a notch, and a hollow behind the beach.
+constexpr int kSide = 257;
+constexpr float kHalf = 4096.0f;
+float coastHeight(float x, float y) {
+    const float line = 350.0f * std::sin(x / 1100.0f) + 60.0f * std::sin(x / 90.0f) + (std::fabs(x - 900.0f) < 70.0f ? 160.0f : 0.0f);
+    const float hollow = 5.0f * std::exp(-((x + 600.0f) * (x + 600.0f) + (y - line + -190.0f) * (y - line - 190.0f)) / 4000.0f);
+    return std::clamp(0.05f * (y - line), -60.0f, 40.0f) - hollow;   // 1 wu up every 20 wu inland
+}
+const std::vector<float>& shorePlane() {   // as ssShore reads it: five planes and the framed one, then four floats per vertex
+    static const std::vector<float> plane = [] {
+        std::vector<float> h(static_cast<size_t>(kSide) * kSide);
+        for (int j = 0; j < kSide; ++j)
+            for (int i = 0; i < kSide; ++i) h[static_cast<size_t>(j) * kSide + i] = coastHeight(static_cast<float>(i) * 32.0f - kHalf, kHalf - static_cast<float>(j) * 32.0f);
+        const auto shore = mc2::surfshore::build(h, kSide, 0.0f, kHalf);
+        std::vector<float> p(static_cast<size_t>(5) * kSide * kSide + static_cast<size_t>(kSide + 2) * (kSide + 2) + shore.size() * 4);
+        std::memcpy(p.data() + p.size() - shore.size() * 4, shore.data(), shore.size() * sizeof(shore[0]));
+        return p;
+    }();
+    return plane;
+}
+bool coastOn = true;   // false: a map without the baked coast
+#define SS_FOAM_TEX foamLace
+#define SS_SHORE_PLANE shorePlane()
+#define SS_SHORE_SIDE kSide
+#define SS_SHORE_HALF kHalf
+#define SS_SHORE_ON coastOn
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4244 4305 4505 4456 5030)   // double literals into float: the shader has no suffixes; [[unroll]]
+#endif
+#include "../../shaders/vulkan/include/shore_surf.slang"
+// And what the atoll sea (water_atoll.slang, item 1080) uses on top.
 #include "../../shaders/vulkan/include/water_atoll.slang"
 #include "../../shaders/vulkan/include/water_shallow.slang"
 #ifdef _MSC_VER
@@ -95,7 +134,7 @@ template <class F> Jump jumps(float n, float2 dir, float expo, const F& f) {
         const bool next = i > kSteps;
         w.n = n + (next ? 1.0f : 0.0f);
         w.u = static_cast<float>(next ? i - kSteps : i) / static_cast<float>(kSteps);
-        w.dir = dir; w.expo = expo;
+        w.dir = dir; w.expo = expo; w.climb = 0;
         const float v = f(w);
         if (i > 0) j.step = std::max(j.step, std::fabs(v - last));
         if (i == kSteps) {   // the same moment, seen as the start of the next wave
@@ -141,7 +180,7 @@ TEST_CASE("ShoreSurf/breaker foam and slope go over from wave to wave without a 
                 const auto i = static_cast<size_t>(w.n);   // 1 or 2
                 return i == 1 ? ssCrest(b[0], b[1], b[2], w.u, front) : ssCrest(b[1], b[2], b[3], w.u, front);
             };
-            for (const Jump& j : {jumps(1.0f, float2(0.0f, 1.0f), 1.0f, [&](const SurfWave& w) { return crest(w).cover; }),
+            for (const Jump& j : {jumps(1.0f, float2(0.0f, 1.0f), 1.0f, [&](const SurfWave& w) { return std::max(crest(w).now, crest(w).before); }),
                                   jumps(1.0f, float2(0.0f, 1.0f), 1.0f, [&](const SurfWave& w) { return crest(w).fresh; }),
                                   jumps(1.0f, float2(0.0f, 1.0f), 1.0f, [&](const SurfWave& w) { return crest(w).slope; })}) {
                 CAPTURE(j.wrap); CAPTURE(j.step);
@@ -152,9 +191,9 @@ TEST_CASE("ShoreSurf/breaker foam and slope go over from wave to wave without a 
     }
 }
 
-TEST_CASE("ShoreSurf/film, lip, lace and wet sand go over from wave to wave without a jump") {
+TEST_CASE("ShoreSurf/film and wet sand go over from wave to wave without a jump") {
     using namespace shoresurf;
-    Jump film, edge, lace, wet;
+    Jump film, wet;
     const auto take = [](Jump& worst, const Jump& j) { worst.step = std::max(worst.step, j.step); worst.wrap = std::max(worst.wrap, j.wrap); worst.highest = std::max(worst.highest, j.highest); };
     for (int wave = 2; wave < 7; ++wave)
         for (int place = 0; place < 2; ++place)
@@ -164,15 +203,13 @@ TEST_CASE("ShoreSurf/film, lip, lace and wet sand go over from wave to wave with
                     const auto n = static_cast<float>(wave);
                     const float2 dir(0.0f, 1.0f);
                     take(film, jumps(n, dir, 1.0f, [&](const SurfWave& w) { return ssSand(at, w, z, 0.0f, soft).film; }));
-                    take(edge, jumps(n, dir, 1.0f, [&](const SurfWave& w) { return ssSand(at, w, z, 0.0f, soft).edge; }));
-                    take(lace, jumps(n, dir, 1.0f, [&](const SurfWave& w) { return ssSand(at, w, z, 0.0f, soft).lace; }));
                     take(wet, jumps(n, dir, 1.0f, [&](const SurfWave& w) { return ssSand(at, w, z, 0.0f, soft).wet; }));
                 }
-    CAPTURE(film.wrap); CAPTURE(edge.wrap); CAPTURE(lace.wrap); CAPTURE(wet.wrap); CAPTURE(film.step); CAPTURE(edge.step); CAPTURE(lace.step); CAPTURE(wet.step);
-    CHECK(film.wrap < kWrap); CHECK(edge.wrap < kWrap); CHECK(lace.wrap < kWrap); CHECK(wet.wrap < kWrap);
+    CAPTURE(film.wrap); CAPTURE(wet.wrap); CAPTURE(film.step); CAPTURE(wet.step);
+    CHECK(film.wrap < kWrap); CHECK(wet.wrap < kWrap);
     // The lip runs up the sand 1 to 3 wu in a second, so a fixed point sees it come in a few hundredths of a period: no jump, but fast.
-    CHECK(film.step < 0.1f); CHECK(edge.step < 0.1f); CHECK(lace.step < 0.1f); CHECK(wet.step < 0.1f);
-    CHECK(film.highest > 0.9f); CHECK(edge.highest > 0.5f); CHECK(lace.highest > 0.2f); CHECK(wet.highest > 0.9f);
+    CHECK(film.step < 0.1f); CHECK(wet.step < 0.1f);
+    CHECK(film.highest > 0.9f); CHECK(wet.highest > 0.9f);
 }
 
 // ---- the whole range the shaders can pass, not chosen examples ----
@@ -217,15 +254,15 @@ Case place(int i) {
 using Ground = std::array<float, 5>;
 Ground ground(float2 at, float z, float tanS, float px, float time, float open = 1.0f) {
     const SurfGround g = ssGround(at, z, float2(0.0f, -1.0f), tanS, px, time, open);
-    return {g.wet, g.gloss, g.film, g.foam, g.pale};
+    return {g.wet, g.gloss, g.film, g.pale, ssGroundFoam(at, z, float2(0.0f, -1.0f), tanS, px, float2(px, 0), float2(0, px), time, open)};
 }
-// What water_geom.frag does with the breakers: foam cover, its bright part and the slope at one place.
-std::array<float, 3> breakers(float2 at, float h, float d, float strength, float px, float time) {
-    if (!(h < 16.0f && d < SS_REACH_WU)) return {0, 0, 0};
+// What water_geom.frag does with the breakers: the foam it draws and the slope at one place.
+std::array<float, 2> breakers(float2 at, float h, float d, float strength, float px, float time) {
+    if (!(h < 16.0f && d < SS_REACH_WU)) return {0, 0};
     const SurfWave w = ssWave(at, float2(0.0f, 1.0f), 1.0f, time);
     const float s = strength * ssSurfZone(h, d);
     const SurfCrest c = ssCrest(ssBreak(at, w.n - 1.0f, h, d, s), ssBreak(at, w.n, h, d, s), ssBreak(at, w.n + 1.0f, h, d, s), w.u, max(0.025f, 1.5f * px * SS_K0 / SS_TWO_PI));
-    return {c.cover, c.fresh, c.slope};
+    return {ssFoam(at, w, ssSeaFront(c, at, w, h, d, s), float2(px, 0), float2(0, px), px), c.slope};
 }
 std::array<float, 1> rockFoam(float2 rock, float angle, float off, float radius, float px, float time) {
     if (off > ssRockReach(radius)) return {0};
@@ -287,7 +324,7 @@ TEST_CASE("ShoreSurf/sweep: the sand of any strength and pixel height has no jum
         SurfWave w = ssWave(c.at, float2(0.0f, 1.0f), 1.0f, t);
         w.expo = expo;
         const SurfSand s = ssSand(c.at, w, z, jitter, soft);
-        return std::array<float, 4>{s.film, s.edge, s.lace, s.wet};
+        return std::array<float, 2>{s.film, s.wet};
     };
     for (const float expo : {0.0f, 0.3f, 1.0f})
         for (const float soft : {0.001f, 0.05f, 0.5f, 5.0f, 60.0f, 300.0f})
@@ -340,6 +377,108 @@ TEST_CASE("ShoreSurf/sweep: the foam of a rock has no jump in time or away from 
     CAPTURE(time.jump); CAPTURE(time.at); CAPTURE(away.jump); CAPTURE(away.at); CAPTURE(round.jump); CAPTURE(round.at);
     CHECK(time.jump < kSweep); CHECK(away.jump < kSweep); CHECK(round.jump < kSweep);
     CHECK(time.high > 0.4f);
+}
+
+// 1086: one foam on both sides of the waterline, one draw for how hard a wave breaks and how far it climbs, one crest for a whole beach.
+TEST_CASE("ShoreFoam/seam: while a wave runs up, the sea and the sand show the same foam at the waterline") {
+    using namespace shoresurf;
+    double worst = 0, sea = 0, sand = 0, apart = 0, more = 0;
+    int seen = 0;
+    for (int i = 0; seen < 1000 && i < 40000; ++i) {
+        const Case c = place(i);
+        const float x = c.at.x * 0.8f, tanS = 0.05f;
+        const auto waterline = [](float px) {   // the still waterline there: coastHeight is 0
+            float lo = -1500, hi = 1500;
+            for (int k = 0; k < 40; ++k) { const float y = 0.5f * (lo + hi); (coastHeight(px, y) < 0 ? lo : hi) = y; }
+            return float2(px, hi);
+        };
+        const float2 at = waterline(x);
+        const SurfWave w = ssWave(at, float2(0.0f, 1.0f), 1.0f, c.time);
+        if (w.u < 0.04f || w.u > 0.26f || w.expo < 0.3f) continue;
+        ++seen;
+        float a = 0, b = 0;   // mean over 24 wu of coast, as the eye takes a stretch of it
+        for (int k = 0; k < 24; ++k) {
+            const float2 p = waterline(x + static_cast<float>(k));
+            a += breakers(p + float2(0, -1), tanS, 1.0f, 0.75f, 0.5f, c.time)[0];
+            b += ssGroundFoam(p + float2(0, 1), tanS, float2(0.0f, -1.0f), tanS, 0.5f, float2(0.5f, 0), float2(0, 0.5f), c.time, 1.0f);
+        }
+        sea += a / 24; sand += b / 24;
+        worst = std::max(worst, static_cast<double>(std::fabs(a - b) / 24));
+        apart += std::fabs(a - b) / 24; more += std::max(a, b) / 24;
+    }
+    CAPTURE(seen); CAPTURE(worst); CAPTURE(sea / seen); CAPTURE(sand / seen);
+    MESSAGE("foam 1 wu to sea " << sea / seen << ", 1 wu to land " << sand / seen << ", mean difference place by place " << 100 * apart / more << " %, largest " << worst);
+    CHECK(seen == 1000);
+    CHECK(sea / seen > 0.03);
+    CHECK(std::fabs(sea - sand) <= 0.25 * std::max(sea, sand));
+    CHECK(apart <= 0.25 * more);   // place by place too: the two lines 2 wu apart cut the same lace at slightly different spots, no more than that
+}
+
+TEST_CASE("ShoreFoam/seam: at every depth the sea's foam over the sand's foam hides what the foam alone would") {
+    using namespace shoresurf;
+    double worst = 0;
+    for (int f = 0; f <= 75; ++f)
+        for (int d = 0; d <= 100; ++d) {
+            const float foam = 0.01f * static_cast<float>(f), depth = 0.01f * static_cast<float>(d);
+            const float sand = foam * ssUnderSea(depth), sea = ssSeaShare(foam, depth);
+            worst = std::max(worst, std::fabs(1.0 - (1.0 - sand) * (1.0 - sea) - foam));
+        }
+    CHECK(worst < 1.0e-4);
+    CHECK(ssSeaShare(0.5f, 0.0f) < 1.0e-4f);
+    CHECK(ssSeaShare(0.5f, 0.5f) > 0.4999f);
+}
+TEST_CASE("ShoreFoam/one draw:the wave that breaks hard is the wave that climbs far") {
+    using namespace shoresurf;
+    double sx = 0, sy = 0, xx = 0, yy = 0, xy = 0;
+    const int n = 4000;
+    for (int i = 0; i < n; ++i) {
+        const Case c = place(i);
+        const auto wave = static_cast<float>(i % 97);
+        const double x = ssBreak(c.at, wave, 0.0f, 0.0f, 1.0f), y = ssRunTop(c.at, wave, 1.0f);
+        sx += x; sy += y; xx += x * x; yy += y * y; xy += x * y;
+    }
+    const double r = (n * xy - sx * sy) / std::sqrt((n * xx - sx * sx) * (n * yy - sy * sy));
+    MESSAGE("strength and run-up go together: r = " << r);
+    CHECK(r >= 0.8);
+}
+
+TEST_CASE("ShoreFoam/coast: a crest turns to the beach, takes no notch of it along, and a hollow the sea cannot reach stays dry") {
+    using namespace shoresurf;
+    const auto& plane = shorePlane();
+    const auto at = [&](float x, float y) { return ssShore(float2(x, y)); };
+    // The way to the land points at the land (north here) along the whole beach.
+    for (float x = -3000; x < 3000; x += 100) {
+        const float4 s = at(x, 350.0f * std::sin(x / 1100.0f) - 100.0f);
+        CAPTURE(x);
+        CHECK(s.z / std::sqrt(s.y * s.y + s.z * s.z) > 0.8f);
+    }
+    // The 60 wu ripples of the shoreline (565 wu long) reach a crest 100 wu out with less than a third of their height, the 140 wu wide head hardly.
+    const auto crestY = [&](float x) {   // where the arrival (without the drift along the coast) equals that of a point off the plain shore
+        return at(x, 350.0f * std::sin(x / 1100.0f) - 200.0f).x - 1.1f * mc2::surfshore::drift(x / 1400.0f + 31.7f, (350.0f * std::sin(x / 1100.0f) - 200.0f) / 1400.0f + 12.3f);
+    };
+    CHECK(std::fabs(crestY(900.0f) - 0.5f * (crestY(620.0f) + crestY(1180.0f))) * 114.0f < 60.0f);
+    // A hollow behind a ridge: the sea must rise to the top of the ridge first. The same sand without the ridge is reached at its own height.
+    const auto climbAt = [&](float ridge, int row) {
+        constexpr int n = 40, sand = 20;   // rows 0 .. 20 are land, one row 32 wu
+        std::vector<float> h(static_cast<size_t>(n) * n);
+        for (int j = 0; j < n; ++j) {
+            const int k = sand - j;   // rows inland
+            const float up = k < 0 ? static_cast<float>(k) : k == 0 ? 1.0f : k == 2 ? 2.0f + ridge : k <= 4 ? 2.0f : 2.0f + 3.0f * static_cast<float>(k - 4);
+            for (int i = 0; i < n; ++i) h[static_cast<size_t>(j) * n + i] = up;
+        }
+        return mc2::surfshore::build(h, n, 0.0f, 640.0f)[static_cast<size_t>(sand - row) * n + n / 2].climb;
+    };
+    CHECK(climbAt(3.0f, 3) - climbAt(0.0f, 3) == doctest::Approx(3.0f).epsilon(0.001));
+    CHECK(climbAt(0.0f, 1) == 0.0f);
+    float onBeach = 0;
+    for (int j = 0; j < kSide; ++j)
+        for (int i = 0; i < kSide; ++i) {
+            const float x = static_cast<float>(i) * 32.0f - kHalf, y = kHalf - static_cast<float>(j) * 32.0f, h = coastHeight(x, y);
+            const float climb = plane[plane.size() - static_cast<size_t>(4) * kSide * kSide + 4 * (static_cast<size_t>(j) * kSide + i) + 3];
+            if (h >= 0 && h < 2.0f && std::fabs(x) < 3500) onBeach = std::max(onBeach, climb * (std::fabs(x + 600) > 200 ? 1.0f : 0.0f));
+        }
+    CAPTURE(onBeach);
+    CHECK(onBeach < 0.5f);
 }
 
 // 1082: waterRocks() of water_geom.frag.slang itself, on the lists that placeRocks() makes, against waterRocksAll(): the same code without its

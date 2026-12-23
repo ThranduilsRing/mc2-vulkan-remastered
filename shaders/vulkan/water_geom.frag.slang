@@ -281,6 +281,11 @@ float4 bakedReflection(float3 origin, float3 ray) {
 #include "include/water_shore_edge.slang"
 #include "terrain/water_reactive.slang"
 #define SS_OPEN_SEA_PLANE uH_heights   // 1091: the open-sea field follows the heights
+#define SS_FOAM_TEX u_shoreFoam
+#define SS_SHORE_PLANE heightsFine   // the baked coast (RenderCore/surf_shore.h) lies behind the fine heights
+#define SS_SHORE_SIDE uT.visualSide
+#define SS_SHORE_HALF uT.halfMap
+#define SS_SHORE_ON (uT.visualMode != 0 && uT.visualSide > 1)
 #include "include/shore_surf.slang"   // value 5: the waves the beach shares
 #include "include/water_shallow.slang"
 #include "include/water_atoll.slang"    // the atoll sea of a map (value 5 with F.hazeHorizon.w > 0)
@@ -940,8 +945,9 @@ void main([[vk::location(0)]] float4 Color,
     const float  sandy = 1.0 - smoothstep(0.30, 0.60, slopeLen);   // rock takes the sea without breakers
     // 1091: breakers, foam and the bore only on the open sea; lakes and rivers keep their ripples, mirror image and wakes.
     const float  openSea = wv == 5 ? ssOpenSea(WorldPos.xy, uT.mapSide, uT.halfMap) : 1.0;
-    const bool   inSurf = openSea > 0.0 && realCoast * sandy > 0.0 && shoreDepth < 16.0 && shoreDistance < SS_REACH_WU;
-    SurfWave sw; sw.n = 0.0; sw.u = 0.0; sw.dir = float2(0.0, 1.0); sw.expo = 0.0;
+    // With the baked coast ssWave knows where the land is, also over a flat bed; sw.expo then says where there is no surf.
+    const bool   inSurf = wv == 5 && openSea > 0.0 && (realCoast > 0.0 || SS_SHORE_ON) && sandy > 0.0 && shoreDepth < 16.0 && shoreDistance < SS_REACH_WU;
+    SurfWave sw; sw.n = 0.0; sw.u = 0.0; sw.dir = float2(0.0, 1.0); sw.expo = 0.0; sw.climb = 0.0;
     if (inSurf) sw = ssWave(WorldPos.xy, toShore, realCoast, time);
     const float3 surf = wv == 3 || wv == 4 ? gsSwellPhase(WorldPos.xy, time, swellClock) : float3(0.0, 0.0, 1.0);
     const float  surfExpo = wv >= 3 ? saturate(-dot(surf.yz, shoreGrad / max(length(shoreGrad), 1e-4))) * smoothstep(0.04, 0.08, length(shoreGrad)) : 1.0;   // lee shores stay calm
@@ -1034,39 +1040,28 @@ void main([[vk::location(0)]] float4 Color,
         reactive = reactiveWater(WorldPos.xy, reactivePixelWidth, riverFlow, riverAmt, time * 0.6) * waveLOD;
         waveSlope += reactive.xy;
     }
-    // Value 5: the breaking wave. Foam is made at the crest, stays where it was made (it only rocks with the water) and thins to lace behind it.
+    // Value 5: the breaking wave. The foam is ssFoam's, the same function that draws it on the sand (ssGroundFoam), so it has no edge at the waterline.
     float surfFoam = 0.0, surfFresh = 0.0, rockVeil = 0.0;
-    const float2 lacePx = shoreDx / 118.0, lacePy = shoreDy / 118.0;
     if (wv == 5 && kLowWater == 0 && shorelineLook == 1 && debugMode != 3) {
-        float cover = 0.0;
         if (inSurf) {
-            float strength = 0.75 * realCoast * sandy * sw.expo * ssSurfZone(shoreDepth, shoreDistance) * openSea;
+            float strength = 0.75 * sandy * sw.expo * ssSurfZone(shoreDepth, shoreDistance) * openSea;
             float uPx = footprint * SS_K0 / SS_TWO_PI;   // wave periods one pixel spans
             SurfCrest crest = ssCrest(ssBreak(WorldPos.xy, sw.n - 1.0, shoreDepth, shoreDistance, strength), ssBreak(WorldPos.xy, sw.n, shoreDepth, shoreDistance, strength),
                                       ssBreak(WorldPos.xy, sw.n + 1.0, shoreDepth, shoreDistance, strength), sw.u, max(0.025, 1.5 * uPx));
-            surfFresh = crest.fresh;
-            cover = crest.cover;
-            waveSlope += toShore * (crest.slope * (1.0 - smoothstep(0.05, 0.25, uPx)));
+            crest = ssSeaFront(crest, WorldPos.xy, sw, shoreDepth, shoreDistance, strength);
+            surfFoam = ssFoam(WorldPos.xy, sw, crest, shoreDx, shoreDy, footprint);
+            waveSlope += sw.dir * (crest.slope * (1.0 - smoothstep(0.05, 0.25, uPx)));
         }
         float4 rocks = waterRocks(WorldPos.xy, footprint, toShore, realCoast, time);
         waveSlope += rocks.xy;
         rocks.z *= openSea;   // no white water round the stones of a lake; the stone's veil and ring ripple stay
-        surfFresh = max(surfFresh, 0.6 * rocks.z);
-        cover = max(cover, rocks.z);
         rockVeil = rocks.w;
-        if (cover > 0.01) {
+        if (rocks.z > 0.01) {
             if (!inSurf) sw = ssWave(WorldPos.xy, toShore, realCoast, time);   // the foam of a rock past the surf rocks to the same waves
-            float2 fp = (WorldPos.xy - toShore * (5.0 * sin(SS_TWO_PI * sw.u))) / 118.0;
-            float2 fr = float2(0.83 * fp.x - 0.56 * fp.y, 0.56 * fp.x + 0.83 * fp.y) * 2.37 + 0.31;
-            float lace = 0.62 * u_shoreFoam.SampleGrad(frac(fp), lacePx, lacePy).r
-                       + 0.60 * u_shoreFoam.SampleGrad(frac(fr), lacePx * 2.37, lacePy * 2.37).r;
-            float cut = lerp(0.56, -0.18, saturate(cover * 1.1));
-            surfFoam = smoothstep(cut, cut + 0.36, lace) * lerp(0.72, 1.0, saturate(2.2 * lace)) * smoothstep(0.01, 0.12, cover) * lerp(0.70, 0.95, saturate(1.4 * surfFresh));
-            float laceMean = 0.92 * saturate(cover * 1.1) * lerp(0.70, 0.95, saturate(1.4 * surfFresh));   // the share of the pixel the lace covers
-            surfFoam = lerp(surfFoam, laceMean, smoothstep(3.0, 9.0, footprint));
+            float lace = ssLace(WorldPos.xy, sw.dir, 0.0, 5.0 * sin(SS_TWO_PI * sw.u), shoreDx, shoreDy);
+            surfFoam = max(surfFoam, ssTorn(rocks.z, 0.6 * rocks.z, lace, footprint));
         }
     }
-    if (atoll) surfFoam *= 0.72;   // one thin, soft line on the beach, never pure white
     // B: a shoreward-travelling crest train (L 40 wu) in the shallows, so waves visibly arrive (the swell fades out toward the shore).
     float shoreCrest = 0.0;
     if (wv == 1 && kLowWater == 0 && shorelineLook == 1 && debugMode != 3 && coastWeight > 0.0 && length(shoreGrad) > 0.04) {   // not for 3/4: no phase from shoreDistance
@@ -1423,6 +1418,7 @@ void main([[vk::location(0)]] float4 Color,
         // Coastal look: col is premultiplied radiance (in-scatter + reflection + glints) over the absorbed scene; only
         // the reflected share hides it. Foam covers both; fog scales the added light by its own coverage.
         float foamA = clamp(foamMix, 0.0, 1.0) * shore * (1.0 - 0.65 * coastNight);
+        if (wv == 5 && inSurf) foamA = ssSeaShare(clamp(foamMix, 0.0, 1.0) * (1.0 - 0.65 * coastNight), tintThick);   // full right up to the sand's own foam
         if (wv == 5) shore *= smoothstep(0.0, 1.6, tintThick);   // the thin edge has no skin of its own: it ends in the wet sand
         float wa = shore * reflAmount * (1.0 - foamA) + foamA;
         if (wv == 5) wa = max(wa, 0.55 * rockVeil * shore);   // a drowned stone is dark, not a glowing copy of the dry one
