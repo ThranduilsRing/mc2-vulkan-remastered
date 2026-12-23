@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures as cf
+import functools
 import json
 import os
 from pathlib import Path
@@ -148,6 +149,31 @@ _JOIN_CALL_RE = re.compile(r"(?:path\.join|Path|PurePosixPath|PureWindowsPath)\(
 _SEG_RE = re.compile(_LIT)
 
 
+@functools.lru_cache(maxsize=8192)
+def _named_in(text: str) -> tuple[tuple, tuple, tuple]:
+    """(imports, string literals, built paths) of one python source, not yet looked up in any tree. A function of the text alone, and the
+    slow half of an index: the merge tools and their tests make a new DepIndex of the same files over a hundred times in a process."""
+    imports, stdlib = [], getattr(sys, "stdlib_module_names", ())
+    for m in _IMPORT_RE.finditer(text):
+        if m.group(3):
+            names = tuple(x.strip().split(" as ")[0].strip() for x in m.group(3).split(","))
+        else:
+            base = m.group(1)
+            tail = [x.strip().split(" as ")[0].strip() for x in m.group(2).split(",")]
+            tail = [t for t in tail if t and t != "*"]
+            if base.startswith("."):
+                imports.append((base, tuple(tail)))
+                continue
+            names = (base, *(f"{base}.{t}" for t in tail))
+        names = tuple(n for n in names if n and n.split(".")[0] not in stdlib)
+        if names:
+            imports.append(("", names))
+    literals = {(m.group(1) or m.group(2)).strip().replace("\\", "/").removeprefix("./").strip("/") for m in _STRING_RE.finditer(text)}
+    joined = {tuple(x.group(0)[1:-1].strip().replace("\\", "/").strip("/") for x in _SEG_RE.finditer(m.group(1)))
+              for m in list(_JOIN_SLASH_RE.finditer(text)) + list(_JOIN_CALL_RE.finditer(text))}
+    return tuple(imports), tuple(lit for lit in literals if lit and " " not in lit), tuple(joined)
+
+
 class DepIndex:
     """Static dependency index over the tracked tree (one `git ls-files`; each .py is read at most once)."""
 
@@ -174,6 +200,7 @@ class DepIndex:
         self._direct: dict[str, tuple[frozenset, frozenset]] = {}
         self._closure: dict[str, tuple[frozenset, frozenset]] = {}
         self._reads: dict[str, frozenset] = {}
+        self._parsed: dict[str, tuple[tuple, tuple, tuple]] = {}
 
     def _text(self, rel: str) -> str:
         try:
@@ -182,41 +209,36 @@ class DepIndex:
         except OSError:
             return ""
 
+    def _named(self, rel: str) -> tuple[tuple, tuple, tuple]:
+        if rel not in self._parsed:
+            self._parsed[rel] = _named_in(self._text(rel))
+        return self._parsed[rel]
+
     def direct(self, rel: str) -> tuple[frozenset, frozenset, frozenset]:
         """(imports, files, dirs) one .py names directly: its resolved local imports, and the repo files / directories its
         string literals name."""
         hit = self._direct.get(rel)
         if hit is not None:
             return hit
-        text, here = self._text(rel), (rel.rsplit("/", 1)[0] if "/" in rel else "")
+        here = rel.rsplit("/", 1)[0] if "/" in rel else ""
         imports, files, dirs = set(), set(), set()
-        stdlib = getattr(sys, "stdlib_module_names", ())
-        for m in _IMPORT_RE.finditer(text):
-            if m.group(3):
-                names = [x.strip().split(" as ")[0].strip() for x in m.group(3).split(",")]
-            else:
-                base = m.group(1)
-                tail = [x.strip().split(" as ")[0].strip() for x in m.group(2).split(",")]
-                tail = [t for t in tail if t and t != "*"]
-                if base.startswith("."):
-                    up = len(base) - len(base.lstrip("."))
-                    anchor = here.split("/") if here else []
-                    anchor = anchor[:max(0, len(anchor) - (up - 1))]
-                    rest = base.lstrip(".")
-                    for name in ([rest] if rest else []) + [f"{rest}.{t}" if rest else t for t in tail]:
-                        cand = "/".join(anchor + name.split("."))
-                        imports.update(c for c in (cand + ".py", cand + "/__init__.py") if c in self.files)
-                    continue
-                names = [base] + [f"{base}.{t}" for t in tail]
+        named, literals, _ = self._named(rel)
+        for base, names in named:
+            if base:        # a relative import
+                up = len(base) - len(base.lstrip("."))
+                anchor = here.split("/") if here else []
+                anchor = anchor[:max(0, len(anchor) - (up - 1))]
+                rest = base.lstrip(".")
+                for name in ([rest] if rest else []) + [f"{rest}.{t}" if rest else t for t in names]:
+                    cand = "/".join(anchor + name.split("."))
+                    imports.update(c for c in (cand + ".py", cand + "/__init__.py") if c in self.files)
+                continue
             for name in names:
-                if not name or name.split(".")[0] in stdlib:
-                    continue
                 bits = name.split(".")
                 for i in range(len(bits), 0, -1):       # a.b.c, then the packages a.b and a
                     imports.update(self.by_mod.get(".".join(bits[:i]), ()))
-        for m in _STRING_RE.finditer(text):
-            lit = (m.group(1) or m.group(2)).strip().replace("\\", "/").removeprefix("./").strip("/")
-            if not lit or " " in lit or lit in _NATIVE_ROW_DIRS or lit.startswith(_NATIVE_ROW_PREFIXES):
+        for lit in literals:
+            if lit in _NATIVE_ROW_DIRS or lit.startswith(_NATIVE_ROW_PREFIXES):
                 continue
             if lit in self.files:
                 files.add(lit)
@@ -235,9 +257,8 @@ class DepIndex:
         hit = self._reads.get(rel)
         if hit is not None:
             return hit
-        text, found = self._text(rel), set()
-        for m in list(_JOIN_SLASH_RE.finditer(text)) + list(_JOIN_CALL_RE.finditer(text)):
-            segs = [x.group(0)[1:-1].strip().replace("\\", "/").strip("/") for x in _SEG_RE.finditer(m.group(1))]
+        found = set()
+        for segs in self._named(rel)[2]:
             for i in range(len(segs)):          # every suffix: ROOT / "Gates" / "x.h" and HERE / ".." / "Gates" / "x.h"
                 lit = "/".join(s for s in segs[i:] if s and s != ".")
                 if lit in self.files and not lit.startswith(_NATIVE_ROW_PREFIXES) and lit != rel:
