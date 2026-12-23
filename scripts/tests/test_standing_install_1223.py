@@ -404,6 +404,34 @@ def test_a_session_that_registers_late_with_an_install_is_no_hand_out(registry, 
     assert si.holder(install)[0] == "claude/next"
 
 
+def test_the_registry_and_the_branch_are_found_without_git(tmp_path, monkeypatch):
+    """Review of da4e8cba: git that did not answer in time left a private registry in the tree, or a slot claim without its branch."""
+    import lane_registry
+    monkeypatch.delenv("MC2_LANE_REGISTRY_PATH")
+    monkeypatch.setattr(lane_registry.console_child, "run_console", lambda *a, **k: pytest.fail("git was started"))
+    main = tree(tmp_path / "main", {".git/HEAD": b"ref: refs/heads/main\n", ".git/worktrees/w/HEAD": b"ref: refs/heads/claude/x\n", ".git/worktrees/w/commondir": b"../..\n"})
+    work = tree(tmp_path / "wt-pool-22", {".git": f"gitdir: {(main / '.git/worktrees/w').as_posix()}\n".encode(), ".claude/lane_registry.json": b"{}", "sub/a": b""})
+    for start in (main, work, work / "sub"):
+        assert lane_registry.store_path(start) == main / ".claude/lane_registry.json"
+    assert (lane_registry._branch_of(main), lane_registry._branch_of(work)) == ("main", "claude/x")
+    (main / ".git/worktrees/w/HEAD").write_text("a" * 40)
+    assert lane_registry._branch_of(work) == "HEAD"
+
+
+@pytest.mark.parametrize("branch", [None, "claude/b"])
+def test_a_slot_claim_is_a_hand_out_even_when_its_branch_was_not_read(registry, tmp_path, branch):
+    install = tree(tmp_path / "pc-lane-06", {".deployed_manifest.csv": b"m"})
+    slot = "A:/Games/mc2-slot06"
+    registry((slot, "claude/a", 40))
+    si.claim(install, "claude/a")
+    used(install, 39)
+    registry((slot, "claude/a", 40), (slot, "claude/b", 2))
+    store = tmp_path / "registry.json"
+    store.write_text(store.read_text().replace('"branch": "claude/b"', f'"branch": {json.dumps(branch)}'))
+    assert si.holder(install)[0] == "claude/b"
+    assert si.hand_over(install, "claude/b", run=lambda argv, **_: subprocess.CompletedProcess(argv, 0))
+
+
 def test_a_dead_lanes_name_that_comes_back_to_its_old_tree_is_another_user(registry, tmp_path):
     """Review of 13d938ff: P died, A had the tree and died too, then P's item was dispatched again to the same tree and worked in A's install."""
     import lane_registry
@@ -517,8 +545,12 @@ def test_packs_count_as_there_only_when_the_deploy_that_wrote_them_ended(tmp_pat
     monkeypatch.setattr(dp, "_PACKS_DUE", [None])
     key = install / si.COMPAT_KEY
     tree(install, {f"mods/{p}/half": b"" for p in si.PACKS})                                   # a stopped deploy's: folders, no key
+    old, tuned = (tree(install, {f"mods/compat-core/{n}.ini": b"1"}) / f"mods/compat-core/{n}.ini" for n in ("old", "tuned"))
+    dp.write_manifest(str(install), {f"mods/compat-core/{p.name}": ("aa", 1, 1, p.stat().st_mtime_ns) for p in (old, tuned)}, "s" * 40)
+    tuned.write_bytes(b"the lane's own")
     whole = {rel for _, rel, _ in dp.compat_core_payload(ROOT, str(install))}
     assert {f"mods/{p}/mod.json" for p in si.PACKS} <= whole and not (install / "mods/compat-core").exists() and not key.exists()
+    assert [p.read_bytes() for p in (tmp_path / "mc2-seed/_left").rglob("*") if p.is_file()] == [b"the lane's own"]
     tree(install, {f"mods/{p}/mod.json": b"{}" for p in si.PACKS})
     dp.write_packs_key()
     assert key.read_text() == "k-1" and dp.compat_core_payload(ROOT, str(install)) == []       # the folder they came from, and they stay
@@ -562,9 +594,8 @@ def test_an_old_before_build_finds_no_packs_of_another_build(tmp_path, monkeypat
     monkeypatch.setattr(pc_run, "run_cmd", lambda *a: seen.append({p.name for p in (install / "mods").iterdir()}) or 0)
     assert pc_run._ab_before(SimpleNamespace(repo=tmp_path, out=tmp_path, jobs=1, lock_wait=1), io.BytesIO(), wt, install, "a" * 40) == 0
     assert seen[-1] == ({"stock", *si.PACKS} if knows_the_key else {"stock"}) and (install / si.COMPAT_KEY).exists() == knows_the_key
-    first = tree(tmp_path / "pc-lane-06", {"mods/compat-core/a": b"x"})
-    si.drop_packs(first)
-    assert (first / "mods/compat-core/a").exists()                                             # only ever in the before install
+    owners = tree(tmp_path / "owner-test-x", {"mods/compat-core/a": b"x"})
+    assert si.drop_packs(owners) == 0 and (owners / "mods/compat-core/a").exists()
 
 
 def test_a_before_and_an_after_exe_stand_in_one_install(tmp_path):

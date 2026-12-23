@@ -163,6 +163,27 @@ def _drop(path: Path) -> None:
         path.unlink()
 
 
+def lanes_files(install, left_root=None) -> tuple:
+    """-> (of_the_lane(rel, stat), put_aside(rel)): the one rule for what may be deleted from an install, for a refresh and for every other clean-up."""
+    root = Path(install)
+    left = Path(left_root or root.parent / '_left') / root.name / time.strftime('%Y%m%d-%H%M%S')
+    while left.exists():
+        left = left.with_name(left.name + 'x')
+    deployed = manifest_rows(root)
+
+    def of_the_lane(rel, st) -> bool:
+        """Did the lane make or change it? Not when a deploy wrote it and it has that write's size and time still."""
+        low, row = rel.casefold(), deployed.get(rel, {})
+        if (row.get('bytes'), row.get('dest_mtime_ns')) == (str(st.st_size), str(st.st_mtime_ns)):
+            return False
+        return low.endswith(LANES_OWN) or not (low.startswith(('cache/', *(f'mods/{p}/' for p in PACKS))) or low.endswith((*DUMPS, '.pdb', '.dll')))
+
+    def put_aside(rel) -> None:   # a rename: it writes no data
+        (left / rel).parent.mkdir(parents=True, exist_ok=True)
+        os.replace(root / rel, left / rel)
+    return of_the_lane, put_aside
+
+
 def refresh(src, dst, to_link, to_copy, stamp, sha, lane='', left_root=None, crash_root=None, workers=4, say=print) -> dict:
     """Put the install `dst` back to the state of the seed `src`. `to_link`/`to_copy`: the relpaths a new install links and copies;
     `stamp`, `sha`: make-isolated-deploy's content_stamp and file_sha. -> what was written, and `touched`, the seed files whose link count moved."""
@@ -190,21 +211,7 @@ def refresh(src, dst, to_link, to_copy, stamp, sha, lane='', left_root=None, cra
         done['removed'] += 1
 
     left_root = Path(left_root or dst.parent / '_left')
-    left = left_root / dst.name / time.strftime('%Y%m%d-%H%M%S')
-    while left.exists():
-        left = left.with_name(left.name + 'x')
-    deployed = manifest_rows(dst)
-
-    def of_the_lane(rel, st) -> bool:
-        """Did the lane make or change it? Not when a deploy wrote it and it has that write's size and time still."""
-        low, row = rel.casefold(), deployed.get(rel, {})
-        if (row.get('bytes'), row.get('dest_mtime_ns')) == (str(st.st_size), str(st.st_mtime_ns)):
-            return False
-        return low.endswith(LANES_OWN) or not (low.startswith(('cache/', *(f'mods/{p}/' for p in PACKS))) or low.endswith((*DUMPS, '.pdb', '.dll')))
-
-    def put_aside(rel) -> None:   # a rename: it writes no data
-        (left / rel).parent.mkdir(parents=True, exist_ok=True)
-        os.replace(dst / rel, left / rel)
+    of_the_lane, put_aside = lanes_files(dst, left_root)
 
     dumps = [r for r in files if r.casefold().endswith(DUMPS)]
     if dumps:
@@ -276,15 +283,26 @@ def refresh(src, dst, to_link, to_copy, stamp, sha, lane='', left_root=None, cra
     return done
 
 
-def drop_packs(install) -> None:
-    """Take the shared mod packs away. A deploy from before 12-23 keeps any it finds, whatever build they are of; without them it links its own."""
+def drop_packs(install, left_root=None) -> int:
+    """Take the shared mod packs away, because they are of another build or not whole; the next deploy links its own. -> how many files of the lane in them
+    were put aside. A deploy from before 12-23 keeps any packs it finds, so the before install of an A/B row must not have them."""
     root = Path(install)
-    if root.name.lower().endswith('-b') and is_place_install(root.name):
-        for pack in PACKS:
-            shutil.rmtree(root / 'mods' / pack, ignore_errors=True)
-            if (root / 'mods' / pack).exists():
-                raise SystemExit(f'{root}: mods/{pack} of another build cannot be removed; a file in it is in use')
-        (root / COMPAT_KEY).unlink(missing_ok=True)
+    if not is_place_install(root.name):
+        return 0
+    of_the_lane, put_aside = lanes_files(root, left_root)
+    moved = 0
+    for pack in PACKS:
+        folder = root / 'mods' / pack
+        for path in [p for p in folder.rglob('*') if p.is_file()]:
+            rel = path.relative_to(root).as_posix()
+            if of_the_lane(rel, path.stat()):
+                put_aside(rel)
+                moved += 1
+        shutil.rmtree(folder, ignore_errors=True)
+        if folder.exists():   # half a pack would pass for a whole one
+            raise SystemExit(f'{root}: mods/{pack} of another build cannot be removed: a file in it is in use; deploy again when no game runs')
+    (root / COMPAT_KEY).unlink(missing_ok=True)
+    return moved
 
 
 def purge_left(left_root) -> None:
@@ -345,6 +363,12 @@ SEED_TRIES = 6
 REGISTRY_WAIT_S, REGISTRY_TRIES = 10, 4
 
 
+def slot_claim(entry) -> bool:
+    """Is it lane_slot's claim, in the name of the branch it switched the slot to? A claim whose branch could not be read is, by the form of its name."""
+    name, branch = entry.get('name') or '', entry.get('branch')
+    return name == branch or (branch in (None, '', 'HEAD') and name.startswith('claude/'))
+
+
 def claims_of(install) -> tuple:
     """-> ([(registered, last touch, name, handed out)] of every claim on the tree of this install, oldest first, stale or not; how long a claim lives).
     RuntimeError when the lane registry cannot be read, or is not there: lane_registry looks in the tree itself when git does not answer in time."""
@@ -361,7 +385,7 @@ def claims_of(install) -> tuple:
     if not Path(listed['store']).is_file():
         raise RuntimeError(f"no lane registry at {listed['store']}")
     slot = tree.rsplit('/', 1)[-1].startswith('mc2-slot')   # lane_slot claims in the name of the branch, make_wt with its note; what a session registers is no hand-out
-    return sorted((at(e, 'registered_utc'), at(e, 'last_touch_utc'), e.get('name') or '?', e.get('name') == e.get('branch') if slot else str(e.get('note')).startswith('make_wt'))
+    return sorted((at(e, 'registered_utc'), at(e, 'last_touch_utc'), e.get('name') or '?', slot_claim(e) if slot else str(e.get('note')).startswith('make_wt'))
                   for e in listed['lanes'] if tree and lane_registry._norm(e.get('worktree') or '').rstrip('/') == tree), listed['ttl_secs']
 
 

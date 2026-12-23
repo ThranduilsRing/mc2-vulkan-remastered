@@ -49,11 +49,32 @@ _LOCK_STALE_SECS = 30
 # Store location
 # ---------------------------------------------------------------------------
 
+def _git_dir(tree) -> Optional[Path]:
+    """The git folder of a work tree, read from the tree itself. No process: `git` that does not answer in 5 s on a busy PC made a tree look like one
+    without a repository, with an empty registry of its own."""
+    here = Path(tree).absolute()
+    for folder in (here, *here.parents):
+        dot = folder / ".git"
+        if dot.is_dir():
+            return dot
+        if dot.is_file():
+            path = Path(dot.read_text(encoding="utf-8").removeprefix("gitdir:").strip())
+            return path if path.is_absolute() else (folder / path).resolve()
+    return None
+
+
 def store_path(repo_root: Path) -> Path:
     """Resolve the shared registry path (env override > git common dir > local)."""
     env = os.environ.get("MC2_LANE_REGISTRY_PATH")
     if env:
         return Path(env)
+    try:
+        if (git_dir := _git_dir(repo_root)) is not None:
+            shared = git_dir / "commondir"
+            common_p = (git_dir / shared.read_text(encoding="utf-8").strip()).resolve() if shared.is_file() else git_dir
+            return common_p.parent / ".claude" / "lane_registry.json"
+    except OSError:
+        pass
     try:
         r = console_child.run_console(subprocess.run,
             ["git", "-C", str(repo_root), "rev-parse", "--git-common-dir"],
@@ -367,6 +388,12 @@ def check_conflict(repo_root: Path, paths: Optional[list],
 
 
 def _branch_of(worktree) -> Optional[str]:
+    try:
+        if (git_dir := _git_dir(worktree)) is not None:
+            head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
+            return head.removeprefix("ref: refs/heads/") if head.startswith("ref: refs/heads/") else "HEAD"
+    except OSError:
+        pass
     try:
         r = console_child.run_console(subprocess.run,
             ["git", "-C", str(worktree), "rev-parse", "--abbrev-ref", "HEAD"],
