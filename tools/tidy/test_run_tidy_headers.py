@@ -394,3 +394,35 @@ def test_the_gate_putting_the_original_back_itself_is_not_somebody_elses_edit(tm
     os.utime(tmp_path / "a.h", ns=(st.st_atime_ns, st.st_mtime_ns - 1_000_000_000))
     proof.apply({"b.h"})                                            # batch_run.prove_batch then sets the kept set again
     assert (tmp_path / "a.h").read_bytes() == b"old\n" and (tmp_path / "b.h").read_bytes() == b"new\n"
+
+
+def test_the_noise_check_touching_a_proven_source_is_not_somebody_elses_save(tmp_path, monkeypatch):
+    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
+    (tmp_path / "a.cpp").write_bytes(b"old\n")
+    proof = rth.Proof(str(tmp_path), {"a.cpp": {"o1"}}, {"a.cpp": b"old\n"}, {"a.cpp": b"new\n"}, 1, sources={"o1": "a.cpp"})
+    monkeypatch.setattr(rts, "ninja_objects_targets", lambda tree, objs, jobs: (0, []))
+    calls = []
+
+    def digest(path):                                     # base, then the edited set differs and is stable across the noise rebuilds
+        calls.append(path)
+        return {"code_sha256": "base" if len(calls) == 1 else "edited"}
+    monkeypatch.setattr(rth.objhash, "obj_digest", digest)
+    assert proof.baseline() == 0
+    kept, rejected = proof.solve()                        # cpp-scope rewrites prove sources: find_noisy touches a.cpp itself
+    assert not kept and [h for h, _ in rejected] == ["a.cpp"]
+    assert (tmp_path / "a.cpp").read_bytes() == b"old\n"
+
+
+def test_a_stop_while_a_header_is_written_leaves_whole_bytes(tmp_path, monkeypatch):
+    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
+    (tmp_path / "a.h").write_bytes(b"old\n")
+    proof = rth.Proof(str(tmp_path), {"a.h": {"o1"}}, {"a.h": b"old\n"}, {"a.h": b"new\n"}, 1)
+    real = os.fdopen
+
+    def cut(fd, mode):                                    # the stop lands after the file is opened, before a byte is written
+        real(fd, mode).close()
+        raise KeyboardInterrupt
+    monkeypatch.setattr(rth.os, "fdopen", cut)
+    with pytest.raises(KeyboardInterrupt):
+        proof.apply({"a.h"})
+    assert (tmp_path / "a.h").read_bytes() == b"old\n" and os.listdir(tmp_path) == ["a.h"]
