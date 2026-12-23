@@ -916,13 +916,13 @@ def test_only_a_lanes_game_rows_get_the_long_wait(tmp_path, monkeypatch):
     monkeypatch.setattr(pc_run, "PROOFS", tmp_path)
     monkeypatch.setattr(pc_run, "git", lambda *a: "abc")
     keys = []
-    monkeypatch.setattr(pc_run, "preflight", lambda steps, c: seen.update({s.row: s.cmds for s in steps}) or keys.append(pc_run.step_key(steps[1], c, "t", "e")) or ["stop here"])
+    monkeypatch.setattr(pc_run, "preflight", lambda steps, c: seen.update({s.row: s.cmds for s in steps}) or keys.append((pc_run.step_key(steps[1], c, "t", "e"), pc_run.row_watchdog.LEASE_PAUSE_MAX_S)) or ["stop here"])
     run = lambda **k: pc_run.run_rows(["lint", "mission-load:mc2_01"], tmp_path, install=tmp_path / "i", jobs=1, **k)  # noqa: E731
     assert run(lock_wait=30) == pc_run.RC_UNSUPPORTED
     assert run() == pc_run.RC_UNSUPPORTED     # as box_run calls it
-    assert keys[0] == keys[1]                 # the wait changes nothing a row proves
+    assert keys[0][0] == keys[1][0]           # the wait changes nothing a row proves
     assert all(c["env"]["MC2_HOST_LEASE_TIMEOUT"] == "5400" for c in seen["mission-load:mc2_01"])
-    assert "MC2_HOST_LEASE_TIMEOUT" not in str(seen["lint"]) and pc_run.row_watchdog.LEASE_PAUSE_MAX_S == 10800
+    assert "MC2_HOST_LEASE_TIMEOUT" not in str(seen["lint"]) and keys[1][1] == 16200 and pc_run.row_watchdog.LEASE_PAUSE_MAX_S == 1800
 
 
 def test_a_lane_install_gets_its_stray_stock_files_back(tmp_path, monkeypatch):
