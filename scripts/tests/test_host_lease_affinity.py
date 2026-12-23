@@ -42,7 +42,6 @@ def _pin_setup(monkeypatch, record, handles):
     monkeypatch.setattr(host_lease, "redirected", lambda: False)
     monkeypatch.setattr(host_lease.sys, "platform", "win32")
     monkeypatch.setattr(host_lease, "game_masks", lambda: [0x3, 0xC])
-    monkeypatch.setattr(host_lease, "spare_mask", lambda: 0)
     monkeypatch.setattr(host_lease, "_holder_alive", lambda r: bool(r))
     monkeypatch.setattr(host_lease.child_registry, "process_create_time", lambda pid: 999)
     monkeypatch.setattr(host_lease.child_registry, "pid_alive", lambda pid: True)
