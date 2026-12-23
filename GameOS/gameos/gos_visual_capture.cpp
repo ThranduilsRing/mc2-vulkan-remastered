@@ -2,9 +2,10 @@
 // gos_visual_capture.cpp - Slice S9 v1 implementation. See header for scope.
 //
 // Determinism notes (the S9 gate):
-//   * PNG bytes are produced by a self-contained encoder (stored DEFLATE
-//     blocks + our own CRC32/Adler32) so the same pixels always yield the same
-//     file bytes -- no external zlib version variance, no timestamp chunk.
+//   * PNG bytes are produced by our own writer (Sub/Up row filter, zlib level 1
+//     in 4 fixed row bands joined in row order, our own CRC32) so the same
+//     pixels always yield the same file bytes: zlib is the pinned 1.3.1 source,
+//     the bands do not depend on thread timing, no timestamp chunk.
 //   * The pixel source is the offscreen scene FBO (RGBA16F clamped to 8-bit by
 //     the driver on readback), the same target the legacy [SCREENSHOT v1] path
 //     reads -- robust to a minimized/occluded window (FBO 0 reads black).
@@ -65,6 +66,9 @@ extern float scenarioTime;   // mclib/timing.h; CAPTURE-LIVE-CLOCK reads it to t
 #include <vector>
 #include <optional>
 #include <algorithm>
+#include <zlib.h>
+#include <system_error>
+#include <thread>
 #ifdef __APPLE__
 #include <crt_externs.h>
 #endif
@@ -125,7 +129,7 @@ extern bool quitGame;
 namespace {
 
 // ---------------------------------------------------------------------------
-// Minimal deterministic PNG writer (8-bit RGB, no external deps).
+// Deterministic PNG writer (8-bit RGB, Sub/Up row filter, zlib level 1).
 // ---------------------------------------------------------------------------
 
 uint32_t crc32_buf(const unsigned char* p, size_t n, uint32_t crc) {
@@ -163,48 +167,107 @@ void write_chunk(std::vector<unsigned char>& out, const char tag[4],
     put_u32_be(out, crc);
 }
 
-// DEFLATE "stored" (uncompressed) wrapping for a raw byte stream.
-void deflate_stored(const std::vector<unsigned char>& raw,
-                    std::vector<unsigned char>& z) {
-    // zlib header: CM=8, CINFO=7, no dict, default level bits -> 0x78 0x01.
-    z.push_back(0x78);
-    z.push_back(0x01);
-    size_t off = 0;
-    const size_t MAXBLK = 65535;
-    while (off < raw.size() || raw.empty()) {
-        size_t blk = std::min(MAXBLK, raw.size() - off);
-        bool last = (off + blk) >= raw.size();
-        z.push_back(last ? 1 : 0);              // BFINAL, BTYPE=00 (stored)
-        z.push_back(static_cast<unsigned char>((blk & 0xFF)));
-        z.push_back(static_cast<unsigned char>(((blk >> 8) & 0xFF)));
-        z.push_back(static_cast<unsigned char>(((~blk) & 0xFF)));
-        z.push_back(static_cast<unsigned char>((((~blk) >> 8) & 0xFF)));
-        z.insert(z.end(), raw.begin() + off, raw.begin() + off + blk);
-        off += blk;
-        if (last) break;
-    }
-    // Adler-32 of the raw stream.
-    uint32_t a = 1, b = 0;
-    for (const auto rawElem : raw) {
-        a = (a + rawElem) % 65521;
-        b = (b + a) % 65521;
-    }
-    put_u32_be(z, (b << 16) | a);
-}
-
 // Write an 8-bit RGB PNG. `rgb` is row-major, top-to-bottom, w*h*3 bytes.
 bool write_png_rgb(mc2::czstring path, int w, int h,
                    const std::vector<unsigned char>& rgb) {
-    // Build the filtered scanline stream (filter byte 0 = None per row).
-    std::vector<unsigned char> raw;
-    raw.reserve(static_cast<size_t>(h) * (1 + static_cast<size_t>(w) * 3));
-    for (int y = 0; y < h; ++y) {
-        raw.push_back(0);
-        const unsigned char* row = rgb.data() + static_cast<size_t>(y) * w * 3;
-        raw.insert(raw.end(), row, row + static_cast<size_t>(w) * 3);
+    // Filtered scanline stream: one filter for all rows, Sub (1) or Up (2), whichever
+    // leaves the smaller sum of absolute residuals (deterministic; ties go to Up).
+    // The rows are cut into kBands fixed bands; each band is filtered and deflated on its own
+    // thread as a raw deflate stream ending in a sync flush (the last one in a final block), and
+    // the bands are joined in row order, so the bytes never depend on thread timing.
+    const size_t stride = static_cast<size_t>(w) * 3;
+    constexpr int kBands = 4;
+    const int bandRows = (h + kBands - 1) / kBands;
+    struct Band {
+        int y0 = 0, y1 = 0;
+        uint64_t costSub = 0, costUp = 0;
+        std::vector<unsigned char> z;
+        uLong adler = 1;
+        bool ok = true;
+    };
+    Band bands[kBands];
+    for (int b = 0; b < kBands; ++b) {
+        bands[b].y0 = std::min(h, b * bandRows);
+        bands[b].y1 = std::min(h, (b + 1) * bandRows);
     }
+    auto runBands = [&](auto&& fn) {
+        std::thread workers[kBands - 1];
+        bool started[kBands - 1] = {};
+        for (int b = 1; b < kBands; ++b) {
+            try {
+                workers[b - 1] = std::thread([&fn, b] { fn(b); });
+                started[b - 1] = true;
+            } catch (const std::system_error&) {
+                fn(b);   // no thread to be had: run this band here, same bytes
+            }
+        }
+        fn(0);
+        for (int b = 1; b < kBands; ++b)
+            if (started[b - 1]) workers[b - 1].join();
+    };
+    auto resid = [](unsigned char cur, unsigned char pred) {
+        const int d = static_cast<int>(static_cast<unsigned char>(cur - pred));
+        return d < 128 ? d : 256 - d;
+    };
+    runBands([&](int b) {
+        Band& bd = bands[b];
+        for (int y = bd.y0; y < bd.y1; y += 8) {   // every 8th row is enough to pick the filter
+            const unsigned char* row = rgb.data() + static_cast<size_t>(y) * stride;
+            const unsigned char* prev = y ? row - stride : nullptr;
+            for (size_t i = 0; i < stride; ++i) {
+                bd.costSub += resid(row[i], i >= 3 ? row[i - 3] : 0);
+                bd.costUp += resid(row[i], prev ? prev[i] : 0);
+            }
+        }
+    });
+    uint64_t costSub = 0, costUp = 0;
+    for (const Band& bd : bands) { costSub += bd.costSub; costUp += bd.costUp; }
+    const bool useSub = costSub < costUp;
+    runBands([&](int b) {
+        Band& bd = bands[b];
+        const size_t rows = static_cast<size_t>(bd.y1 - bd.y0);
+        std::vector<unsigned char> raw(rows * (1 + stride));
+        for (int y = bd.y0; y < bd.y1; ++y) {
+            const unsigned char* row = rgb.data() + static_cast<size_t>(y) * stride;
+            const unsigned char* prev = y ? row - stride : nullptr;
+            unsigned char* dst = raw.data() + static_cast<size_t>(y - bd.y0) * (1 + stride);
+            dst[0] = useSub ? 1 : 2;
+            ++dst;
+            for (size_t i = 0; i < stride; ++i) {
+                const unsigned char pred = useSub ? (i >= 3 ? row[i - 3] : 0) : (prev ? prev[i] : 0);
+                dst[i] = static_cast<unsigned char>(row[i] - pred);
+            }
+        }
+        bd.adler = adler32(1L, raw.data(), static_cast<uInt>(raw.size()));
+        z_stream zs{};
+        if (deflateInit2(&zs, 1, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY) != Z_OK) { bd.ok = false; return; }
+        bd.z.resize(deflateBound(&zs, static_cast<uLong>(raw.size())) + 16);
+        zs.next_in = raw.data();
+        zs.avail_in = static_cast<uInt>(raw.size());
+        zs.next_out = bd.z.data();
+        zs.avail_out = static_cast<uInt>(bd.z.size());
+        const int rc = deflate(&zs, b == kBands - 1 ? Z_FINISH : Z_SYNC_FLUSH);
+        bd.ok = (b == kBands - 1 ? rc == Z_STREAM_END : rc == Z_OK) && zs.avail_in == 0 && zs.avail_out != 0;
+        bd.z.resize(zs.total_out);
+        deflateEnd(&zs);
+    });
+    for (const Band& bd : bands) {
+        if (!bd.ok) {
+            mc2::fmt::print_err("visual capture: ERROR deflate failed for {}\n", mc2::fmt::safe(path));
+            return false;
+        }
+    }
+    // zlib stream: header (CM=8, CINFO=7, fastest), the band streams, Adler-32 of the whole raw stream.
     std::vector<unsigned char> idat;
-    deflate_stored(raw, idat);
+    idat.push_back(0x78);
+    idat.push_back(0x01);
+    uLong adler = 1;
+    for (int b = 0; b < kBands; ++b) {
+        idat.insert(idat.end(), bands[b].z.begin(), bands[b].z.end());
+        const size_t rows = static_cast<size_t>(bands[b].y1 - bands[b].y0);
+        adler = adler32_combine(adler, bands[b].adler, static_cast<z_off_t>(rows * (1 + stride)));
+    }
+    put_u32_be(idat, static_cast<uint32_t>(adler));
 
     std::vector<unsigned char> out;
     const unsigned char sig[8] = {137, 80, 78, 71, 13, 10, 26, 10};
