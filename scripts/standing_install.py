@@ -342,6 +342,7 @@ def differences(install, seed=None) -> list[str]:
 
 SEED_BUSY_S = 60      # a publish of main renews the seed in 1 to 3 minutes; until then its files and its manifest disagree
 SEED_TRIES = 6
+REGISTRY_WAIT_S, REGISTRY_TRIES = 10, 4
 
 
 def claims_of(install) -> tuple:
@@ -359,8 +360,8 @@ def claims_of(install) -> tuple:
     listed = lane_registry.list_lanes(Path(__file__).resolve().parents[1])
     if not Path(listed['store']).is_file():
         raise RuntimeError(f"no lane registry at {listed['store']}")
-    slot = tree.rsplit('/', 1)[-1].startswith('mc2-slot')   # lane_slot claims with the install, make_wt with its note; whatever else a session registers is no hand-out
-    return sorted((at(e, 'registered_utc'), at(e, 'last_touch_utc'), e.get('name') or '?', bool(e.get('deploy_lane')) if slot else str(e.get('note')).startswith('make_wt'))
+    slot = tree.rsplit('/', 1)[-1].startswith('mc2-slot')   # lane_slot claims in the name of the branch, make_wt with its note; what a session registers is no hand-out
+    return sorted((at(e, 'registered_utc'), at(e, 'last_touch_utc'), e.get('name') or '?', e.get('name') == e.get('branch') if slot else str(e.get('note')).startswith('make_wt'))
                   for e in listed['lanes'] if tree and lane_registry._norm(e.get('worktree') or '').rstrip('/') == tree), listed['ttl_secs']
 
 
@@ -392,14 +393,23 @@ def claim(install, branch: str) -> None:
     _record(install, branch, read_state(install).get('copies', {}))
 
 
-def another_lane_had_it(install, state: dict, branch: str) -> bool:
+def sure_holder(install, say, pause) -> tuple:
+    """holder(), asked again while the registry is out of reach. Then no deploy: into the last lane's leftovers it would be wrong, and so would a refresh."""
+    for left in reversed(range(REGISTRY_TRIES)):
+        try:
+            return holder(install)
+        except RuntimeError as ex:
+            why = ex
+        if left:
+            say(f'standing install {install}: {why}; again in {REGISTRY_WAIT_S} s')
+            pause(REGISTRY_WAIT_S)
+    raise SystemExit(f'standing install {install}: nobody can say whose it is ({why}); nothing was written, deploy again')
+
+
+def another_lane_had_it(install, state: dict, branch: str, who: tuple) -> bool:
     """Only when it is certain: the install was made ready for a claim (`since`), and the tree was handed out to somebody else after that. No state (an install
-    from before 12-23), a state from when no claim was known, no claim now, the same name, the same branch or a registry that cannot be read: no."""
-    try:
-        name, since = holder(install)
-    except RuntimeError as ex:
-        print(f'standing install {install}: {ex}; kept as it is', file=sys.stderr)
-        return False
+    from before 12-23), a state from when no claim was known, no claim now, the same name or the same branch: no. `who`: holder()."""
+    name, since = who
     if not name or not state.get('since') or not state.get('at') or since <= state['at'] or name == state.get('for'):   # the same name again: its claim ran out and it renewed it
         return False
     return not branch or branch != state.get('branch')
@@ -412,7 +422,7 @@ def hand_over(install, lane: str, say=print, run=subprocess.run, pause=lambda s:
     if not is_place_install(install.name) or not (install / '.deployed_manifest.csv').is_file():
         return False
     state = read_state(install)
-    if not force and not (install / MARKER).exists() and not another_lane_had_it(install, state, lane):
+    if not force and not (install / MARKER).exists() and not another_lane_had_it(install, state, lane, sure_holder(install, say, pause)):
         if not state.get('since'):   # whose it is was not known: now it is, if anybody has a claim
             claim(install, lane)
         return False
