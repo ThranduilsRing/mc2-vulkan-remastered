@@ -2114,6 +2114,7 @@ int MechLabScreen::addComponent( LogisticsComponent* pComponent, long& x, long& 
 	// Every entry (drop, double-click, Add button) says why it was refused.
 	if ( retVal != NO_ERR )
 		showDropRefusal( mc2::components::placementRefusal( retVal ) );
+	MC2_LOG(Ui, Info, "mechlab: part added id={} name={} result={}", pComponent->getID(), pComponent->getName(), retVal);
 
 	updateDiagram();
 
@@ -2460,7 +2461,8 @@ void MechLabScreen::removeComponent( long i, long j )
 	}
 	long tmpHeat = pVariant->getHeat();
 	long tmpArmor = pVariant->getArmor();
-	pVariant->removeComponent( i, j );
+	const auto removed = pVariant->removeComponent( i, j );
+	MC2_LOG(Ui, Info, "mechlab: part removed id={} name={} ok={}", pComp ? pComp->getID() : -1, pComp ? pComp->getName() : "none", removed.has_value());
 
 	if ( tmpHeat != pVariant->getHeat() )
 	{

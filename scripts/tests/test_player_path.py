@@ -38,6 +38,15 @@ def test_parse_scenario_directives(tmp_path):
     assert sc["steps"] == ["await ready 5", "click 1 2", "mark done"]
 
 
+def test_scenario_env_directive_is_parsed_and_malformed_one_is_refused(tmp_path):
+    f = tmp_path / "x.pp"
+    f.write_text("#! env MC2_CURSOR_LOG=1" + chr(10) + "#! env A=b=c" + chr(10) + "mark done", encoding="utf-8")
+    assert pp.parse_scenario(f)["env"] == {"MC2_CURSOR_LOG": "1", "A": "b=c"}
+    f.write_text("#! env NOVALUE" + chr(10) + "mark done", encoding="utf-8")
+    with pytest.raises(ValueError):
+        pp.parse_scenario(f)
+
+
 def test_env_strips_smoke_and_boot_shortcuts(monkeypatch, tmp_path):
     for k in ("MC2_SMOKE_MODE", "MC2_BOOT_TO_BAY", "MC2_BOOT_TO_MISSION", "MC2_BOOT_VIDEO", "MC2_MENU_CANARY_SKIP_INTRO"):
         monkeypatch.setenv(k, "1")
