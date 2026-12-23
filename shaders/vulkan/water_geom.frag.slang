@@ -1007,7 +1007,6 @@ void main([[vk::location(0)]] float4 Color,
             if (F.fog_color.w > 0.5) wind = waterWindWaves(WorldPos.xy, shoreDx, shoreDy);
             else { wind.slope = waterRippleSlope(WorldPos.xy, time, shoreDx, shoreDy); wind.seen = 0.006; }
             waveSlope = wind.slope;
-            if (!atoll) waveVar += wind.lost;   // the atoll sea shades its glint from `wind` itself
         }
         if (atoll) {
             const float gain = lerp(0.55, 1.0, smoothstep(6.0, 60.0, shoreDepth)) * atGust(WorldPos.xy);   // calmer over the sand
@@ -1086,7 +1085,9 @@ void main([[vk::location(0)]] float4 Color,
     float specAlpha2 = clamp(alpha0 * alpha0
                              + 2.0 * (waveVar + RIPPLE_SLOPE_VAR * (1.0 - waveLOD) * (RIPPLE_GAIN / 0.22))
                              + min(2.0 * kernelVar, 0.18), 0.0, 0.36);
-    if (wv == 5) specAlpha2 = clamp(specAlpha2 + 0.016 + 0.05 * surfFoam, 0.0, 0.36);   // wind ripples below a pixel: a wide soft glitter field, not a mirror
+    // Wind ripples below a pixel: a wide soft glitter field, not a mirror. 0.016 stands for all of them, also when the pixel is too coarse for any wave
+    // of the tiles (0.012). The atoll sea shades its glint from `wind` itself.
+    if (wv == 5) specAlpha2 = clamp(specAlpha2 + max(0.016, atoll ? 0.0 : 2.0 * wind.lost) + 0.05 * surfFoam, 0.0, 0.36);
     // Coastal night (f3.z: the mission night dim, 0 by day): moonlight, a soft moon path, a dim desaturated column, faint foam.
     float coastNight = shorelineLook == 1 ? clamp((0.6 * uEnv.nightState.z) / 0.6, 0.0, 1.0) : 0.0;
     if (shorelineLook == 1) specAlpha2 = max(specAlpha2, lerp(0.008, 0.04, coastNight));   // coastal: no mirror-sharp blobs on the long trains
