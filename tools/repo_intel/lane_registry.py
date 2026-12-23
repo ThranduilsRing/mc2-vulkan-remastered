@@ -332,7 +332,7 @@ def release_worktree(repo_root: Path, worktree: str) -> dict:
                        if _norm(e.get("worktree", "")).rstrip("/") == _norm(worktree).rstrip("/"))
         for name in names:
             del data["lanes"][name]
-        if (out := data.get("hand_outs", {}).get(_tree_key(worktree))):
+        if (out := data.get("hand_outs", {}).get(place_key(worktree))):
             out["released"] = True
         _write(path, data)
     return {"released": names, "store": str(path)}
@@ -342,20 +342,26 @@ def _tree_key(worktree) -> str:
     return _norm(str(worktree)).rstrip("/")
 
 
+def place_key(worktree) -> str:
+    """The folder name of a slot or pool tree: a number names one tree, on whichever drive it is (configure_ninja.py WT_POOL_FIRST). A path made up from
+    the number was wrong for the pool trees that are still on an old drive."""
+    return _tree_key(worktree).rsplit("/", 1)[-1]
+
+
 def hand_out(repo_root: Path, name: str, worktree: str) -> Optional[str]:
     """Called by lane_slot and make_wt, and by nothing else, before they register the claim: `name` gets the tree. -> the number of this hand-out.
     The number says who may use what stands in the tree's place (scripts/standing_install.py). Only this function makes a new one; claims, sessions,
     their ages and their order have no part in it. The same name, not released since, renews its claim: the number stays. None: a lane that got its
     tree before there were numbers renews its claim; it has none until the next hand-out."""
-    path, tree = store_path(repo_root), _tree_key(worktree)
+    path, place = store_path(repo_root), place_key(worktree)
     with _lock(path):
         data = _read(path)
         outs = data.setdefault("hand_outs", {})
-        out = outs.get(tree)
-        if out is None and _tree_key(data["lanes"].get(name, {}).get("worktree") or "") == tree:
+        out = outs.get(place)
+        if out is None and _tree_key(data["lanes"].get(name, {}).get("worktree") or "") == _tree_key(worktree):
             return None
         if out is None or out.get("name") != name or out.get("released"):
-            out = outs[tree] = {"number": uuid.uuid4().hex[:12], "name": name, "at": _now_utc()}
+            out = outs[place] = {"number": uuid.uuid4().hex[:12], "name": name, "at": _now_utc()}
             _write(path, data)
         return out["number"]
 
@@ -365,7 +371,7 @@ def hand_out_of(repo_root: Path, worktree: str) -> Optional[dict]:
     path = store_path(repo_root)
     if not path.is_file():
         raise RegistryCorrupt(f"no lane registry at {path}")
-    out = _read(path).get("hand_outs", {}).get(_tree_key(worktree))
+    out = _read(path).get("hand_outs", {}).get(place_key(worktree))
     if out is not None and not (isinstance(out, dict) and out.get("number")):
         raise RegistryCorrupt(f"lane registry {path}: the hand-out of {worktree} has no number")
     return out
