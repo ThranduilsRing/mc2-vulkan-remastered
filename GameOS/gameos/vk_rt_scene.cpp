@@ -1966,7 +1966,11 @@ static void updatePropsNow(uint64_t propVbo) {
             // Software opacity micromap: opaque triangles first (an OPAQUE geometry), then the mixed ones (NON-OPAQUE); transparent ones leave the BLAS.
             uint32_t opaqueTris = 0, mixedTris = tris;
             if (cutout) {
-                const AlphaCoverage* alpha = alphaFor(row);
+                // Off: the classes are proved for the nearest mip-0 read, but the sun ray now filters over the receiver footprint (mips, linear), where a triangle that is
+                // all-pass or all-fail at mip 0 still lets a partial light through near a wire. Every cutout triangle stays NON-OPAQUE until the classes are
+                // proved against the filtered test.
+                constexpr bool kClassifyCutouts = false;
+                const AlphaCoverage* alpha = kClassifyCutouts ? alphaFor(row) : nullptr;
                 if (alpha) {
                     std::vector<uint32_t> opaqueIdx, mixedIdx;
                     for (uint32_t tri = 0; tri < tris; ++tri) {

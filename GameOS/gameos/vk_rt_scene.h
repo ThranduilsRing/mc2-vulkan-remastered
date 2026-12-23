@@ -326,6 +326,7 @@ constexpr MaterialRow moverMaterialRow() {
 // WHAT: a cutout triangle whose every possibly-sampled texel passes the cut is OPAQUE (the hardware accepts it, no shader alpha loop), one whose every texel
 // fails is dropped from the BLAS, anything else stays NON-OPAQUE. WHY: the sun ray samples the alpha layer with a NEAREST, mip-0, clamp sampler at
 // fract(uv) * uvScale (rt_sun_shadow.glsl), so the sampled texel set of a triangle is bounded by its uv box; the classes therefore never change a shadow.
+// NOT PROVED for the footprint-filtered sun ray of surface receivers (linear, mips): vk_rt_scene.cpp keeps every cutout triangle Mixed (kClassifyCutouts).
 enum class CutoutClass : uint8_t { Opaque, Transparent, Mixed };
 
 // Count of texels passing the cut over a W x H alpha plane (summed-area table, O(1) rectangle queries).
