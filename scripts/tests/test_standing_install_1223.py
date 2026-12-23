@@ -176,6 +176,9 @@ def test_the_shared_mod_packs_stay_only_as_their_store_lists_them(place):
     held = {p.relative_to(install / "mods").as_posix(): p.read_bytes() for p in (install / "mods").rglob("*") if p.is_file() and "core_unlocks" not in p.parts}
     assert held == {"compat-core/data/tgl/a.tgl": b"model", "mc2x-compat/mod.json": b"{}", "mc2x-compat/a.csv": b"1"} and clean(place)
     assert (store / "mc2x-compat/mod.json").read_bytes() == b"{}"
+    (install / "mods/compat-core/data/tgl/a.tgl").write_bytes(b"written through the link")     # the store's file too: neither is the build's any more
+    place("lane-4")
+    assert not any((install / "mods" / pack).exists() for pack in si.PACKS)
 
 
 def test_a_deploy_that_skips_the_packs_keeps_their_source_times(tmp_path):
@@ -459,6 +462,29 @@ def test_an_old_pack_that_cannot_be_removed_stops_the_deploy(tmp_path, monkeypat
     monkeypatch.setattr(dp.shutil, "rmtree", lambda *a, **k: None)
     with pytest.raises(SystemExit):
         dp.compat_core_payload(ROOT, str(install))
+
+
+def test_packs_count_as_there_only_when_the_deploy_that_wrote_them_ended(tmp_path, monkeypatch):
+    """Review of 888d3adf: the key was written first, so a deploy stopped in the middle left half a pack that every later one kept."""
+    install = tree(tmp_path / "mc2-seed/pc-lane-06", {"art.fst": b"", "data/objects/object2.pak": b""})
+    source = tree(tmp_path / "packs", {f"{m}/{f}": b"{}" for m in ("mc2x-compat", "mco-compat") for f in ("mod.json", "data/x")})
+    built = tree(tmp_path / "store/k-1", {f"{p}/mod.json": b"{}" for p in si.PACKS})
+    monkeypatch.setenv("MC2_COMPAT_PACKS_DIR", str(source))
+    monkeypatch.setattr(dp, "compat_store_root", lambda target: tmp_path / "store")
+    monkeypatch.setattr(dp, "compat_key", lambda *a: "k")
+    monkeypatch.setattr(dp, "compat_store", lambda *a: built)
+    monkeypatch.setattr(dp, "_PACKS_DUE", [None])
+    key = install / si.COMPAT_KEY
+    tree(install, {f"mods/{p}/half": b"" for p in si.PACKS})                                   # a stopped deploy's: folders, no key
+    whole = {rel for _, rel, _ in dp.compat_core_payload(ROOT, str(install))}
+    assert {f"mods/{p}/mod.json" for p in si.PACKS} <= whole and not (install / "mods/compat-core").exists() and not key.exists()
+    tree(install, {f"mods/{p}/mod.json": b"{}" for p in si.PACKS})
+    dp.write_packs_key()
+    assert key.read_text() == "k-1" and dp.compat_core_payload(ROOT, str(install)) == []       # the folder they came from, and they stay
+    dp.write_packs_key()
+    assert key.read_text() == "k-1"
+    monkeypatch.setattr(dp, "compat_key", lambda *a: "other")
+    assert dp.compat_core_payload(ROOT, str(install)) and not key.exists()
 
 
 def test_the_before_build_of_an_ab_row_never_finds_what_the_lane_left_there(tmp_path, monkeypatch):
