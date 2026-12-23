@@ -141,7 +141,7 @@ def requirements(kinds):
         rows.append(("Python package UnityPy", ("bt",), importlib.util.find_spec("UnityPy") and "installed",
                      f"Install bundle reader: {pip} -r {ROOT / 'tools/bt2018_import/requirements.txt'}"))
     rows.append(("KTX-Software (ktx)", kinds,
-                 tool("ktx", "KTX", [Path("A:/Games/mc2-tools/ktx/ktx.exe")]),  # drive-path: ok optional workstation fallback; PATH and KTX take precedence
+                 tool("ktx", "KTX", []),
                  KTX_HOW))
     if "mw5" in kinds:
         idle_helper = Path("A:/Games/mc2-ops/idle_run.py")  # drive-path: ok optional workstation wrapper used by make_mech.py
