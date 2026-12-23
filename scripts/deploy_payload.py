@@ -1292,6 +1292,15 @@ def magic_brain_payload(src_root, target):
     return items
 
 
+_PACKS_DUE = [None]   # (path, text) of the .compat-key that is true once the packs of this deploy are written: write_packs_key() writes it, last
+
+
+def write_packs_key():
+    due, _PACKS_DUE[0] = _PACKS_DUE[0], None
+    if due:
+        due[0].write_text(due[1], encoding="ascii")
+
+
 def compat_core_payload(src_root, target):
     """mods/compat-core plus the split mc2x-compat / mco-compat extras (tools/mco_import/compat_core.py), built once from the
     full MC2X/MCO packs and cached. Skipped with a log line when no source packs exist (bare test roots, an already-split mods dir)."""
@@ -1310,7 +1319,8 @@ def compat_core_payload(src_root, target):
     root = compat_store_root(target)
     standing = root is not None and is_place_install(Path(target).name)
     key, held = compat_key(tool, (mc2x, mco), stock, target) if standing else "", Path(target) / ".compat-key"
-    if standing and (not held.is_file() or held.read_text(encoding="ascii") != key):   # a standing install outlives the build of the packs it got
+    has = held.read_text(encoding="ascii").strip() if standing and held.is_file() else ""   # the store folder the packs came from: <key> or <key>-N
+    if standing and re.sub(r"-\d+$", "", has) != key:   # a standing install outlives the build of the packs it got
         for m in ("compat-core", "mc2x-compat", "mco-compat"):
             shutil.rmtree(Path(target) / "mods" / m, ignore_errors=True)
             if (Path(target) / "mods" / m).exists():   # half a pack would pass for a whole one below
@@ -1327,8 +1337,9 @@ def compat_core_payload(src_root, target):
 
     if root is not None:
         home = compat_store(root, key or compat_key(tool, (mc2x, mco), stock, target), build_into)
-        if standing:
-            held.write_text(key, encoding="ascii")
+        if standing:   # no key while they are written: the next deploy after one that was stopped here takes them away and links all again
+            held.unlink(missing_ok=True)
+            _PACKS_DUE[0] = (held, home.name)
         return compat_core_items(home, target)
     out = Path(os.environ.get("MC2_LANE_SCRATCH") or (Path(src_root) / "build")) / "compat-core-build"
     report = out / "compat-core" / "compat_core_report.json"
@@ -1367,6 +1378,12 @@ def compat_key(tool, packs, stock, target):
     return digest.hexdigest()[:20]
 
 
+def compat_listing(folder):
+    """{relpath: [size, mtime_ns]} of a build in the store."""
+    return {p.relative_to(folder).as_posix(): [p.stat().st_size, p.stat().st_mtime_ns] for p in sorted(Path(folder).rglob("*"))
+            if p.is_file() and p.name != ".files.json"}
+
+
 def compat_store(root, key, build_into):
     """-> the folder of the finished build `key`. Its file list (size, mtime) was written with it: a file that a lane changed through its link does
     not match any more, and the whole build is made again under a new folder, so no later install gets the changed bytes.
@@ -1374,14 +1391,9 @@ def compat_store(root, key, build_into):
     deploy may be reading is renamed or removed before COMPAT_KEEP_S."""
     from kit_payload import blob_lock
     root = Path(root)
-
-    def listing(folder):
-        return {p.relative_to(folder).as_posix(): [p.stat().st_size, p.stat().st_mtime_ns] for p in sorted(folder.rglob("*"))
-                if p.is_file() and p.name != ".files.json"}
-
     def good(folder):
         try:
-            return json.loads((folder / ".files.json").read_text(encoding="utf-8")) == listing(folder)
+            return json.loads((folder / ".files.json").read_text(encoding="utf-8")) == compat_listing(folder)
         except (OSError, ValueError):
             return False
 
@@ -1395,7 +1407,7 @@ def compat_store(root, key, build_into):
             new = root / f"{key}.new-{os.getpid()}"
             try:
                 build_into(new)
-                (new / ".files.json").write_text(json.dumps(listing(new)), encoding="utf-8")
+                (new / ".files.json").write_text(json.dumps(compat_listing(new)), encoding="utf-8")
                 new.rename(home)
             finally:
                 shutil.rmtree(new, ignore_errors=True)
@@ -5777,6 +5789,7 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
         if is_place_install(Path(target).name):
             keep_source_times(hashes, target)
         write_manifest(target, hashes, src_commit)
+        write_packs_key()
         if reuse:
             # Preserve the verified external source inventory across code-only deploys.
             record_deploy_inputs(target, inputs, hashes, [])

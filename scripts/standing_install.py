@@ -105,11 +105,15 @@ def manifest_rows(install) -> dict:
 def store_packs(install, files: dict) -> tuple[set, dict]:
     """-> (relpaths under mods/<pack> to keep, {relpath: store file} to put back) for the packs that a deploy took from the store build named by COMPAT_KEY.
     A file is the store's when its size and time are, or when the manifest says that the deploy wrote it from the store's file and it has the time of that
-    write still. Anything else in a pack goes. A pack with many wrong files goes whole: the next deploy links it again."""
+    write still. Anything else in a pack goes. A pack with many wrong files goes whole: the next deploy links it again. So do all of them when the store
+    build is not as it was made: somebody wrote through a link, and the install has the same bytes."""
     root, rows = Path(install), manifest_rows(install)
     try:
         store = root.parent / '_compat-core' / (root / COMPAT_KEY).read_text(encoding='ascii').strip()
         listing = json.loads((store / '.files.json').read_text(encoding='utf-8'))
+        from deploy_payload import compat_listing  # noqa: PLC0415
+        if listing != compat_listing(store):
+            return set(), {}
     except (OSError, ValueError):
         return set(), {}
     keep, repair = set(), {}
