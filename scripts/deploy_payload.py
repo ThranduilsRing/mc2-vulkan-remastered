@@ -1391,8 +1391,8 @@ def compat_store(root, key, build_into):
     return home
 
 
-def link_from_store(src, temporary):
-    """Put a compat-core store file at `temporary` as a link. False: not a file to share, or the drive cannot link (then the caller copies).
+def link_from_store(src, dst):
+    """Make `dst`, a new name, a link to a compat-core store file. False: not a file to share, `dst` exists or the drive cannot link: the caller copies.
     Shared are the models under data/tgl (15,000 of the 16,100 files). The game writes an .agl in place where the .ase it is made from lies beside it
     (msl_anim.cpp); the editor saves missions and the script compiler its output: those stay copies."""
     path = Path(src)
@@ -1400,8 +1400,7 @@ def link_from_store(src, temporary):
             or path.with_suffix(".ase").exists()):
         return False
     try:
-        os.unlink(temporary)
-        os.link(src, temporary)
+        os.link(src, dst)
         return True
     except OSError:
         return False
@@ -2885,18 +2884,19 @@ def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
             copy_started = time.perf_counter()
             temporary = None
             try:
-                with tempfile.NamedTemporaryFile(dir=os.path.dirname(dst), delete=False) as out:
-                    temporary = out.name
-                    if normalize:
-                        # Normalize checkout line endings before publishing the sidecar.
-                        out.write(Path(src).read_bytes().replace(b"\r\n", b"\n"))
-                if not normalize and not link_from_store(src, temporary):
-                    shutil.copyfile(src, temporary)
-                if kind == "exe" and os.name != "nt":
-                    shutil.copymode(src, temporary)
-                if expected is not None and sha256_file(temporary) != expected:
-                    fail(f"intentional asset copied bytes differ from declaration: {rel}")
-                replace_file(temporary, dst)
+                if not link_from_store(src, dst):
+                    with tempfile.NamedTemporaryFile(dir=os.path.dirname(dst), delete=False) as out:
+                        temporary = out.name
+                        if normalize:
+                            # Normalize checkout line endings before publishing the sidecar.
+                            out.write(Path(src).read_bytes().replace(b"\r\n", b"\n"))
+                    if not normalize:
+                        shutil.copyfile(src, temporary)
+                    if kind == "exe" and os.name != "nt":
+                        shutil.copymode(src, temporary)
+                    if expected is not None and sha256_file(temporary) != expected:
+                        fail(f"intentional asset copied bytes differ from declaration: {rel}")
+                    replace_file(temporary, dst)
             finally:
                 if temporary and os.path.exists(temporary):
                     os.unlink(temporary)
@@ -5546,8 +5546,8 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     reread = publish_rereads(items) if v04 else frozenset()
     with deploy_phase("payload hash copy and verification", 600):
         packed = {}
-        if pinned and prune and not reuse and not every_byte:
-            with installed_digest(target) as digest:
+        if pinned and prune and not reuse:   # a full check reads the paks whole, and does not write out what they hold either
+            with contextlib.nullcontext(sha256_file) if every_byte else installed_digest(target) as digest:
                 packed = pak_pin.superseded(target, digest)
         hashes = deploy(items, target, args.allow_stale_pdb, preserve=preserve,
                         cache=cache, full_verify=args.full_verify, code_only=reuse, verified=verified,

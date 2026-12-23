@@ -230,5 +230,9 @@ def test_the_owners_installs_get_no_store(tmp_path, monkeypatch):
 def test_only_store_files_are_linked(tmp_path):
     src, dst = tmp_path / "a", tmp_path / "b"
     src.write_text("x")
-    dst.write_text("")
-    assert not dp.link_from_store(str(src), str(dst)) and dst.stat().st_nlink == 1
+    assert not dp.link_from_store(str(src), str(dst)) and not dst.exists()
+    held = tmp_path / dp.COMPAT_STORE / "k/compat-core/data/tgl/a.agl"
+    held.parent.mkdir(parents=True)
+    held.write_text("x")
+    dst.write_text("the install's own")
+    assert not dp.link_from_store(str(held), str(dst)) and dst.read_text() == "the install's own"
