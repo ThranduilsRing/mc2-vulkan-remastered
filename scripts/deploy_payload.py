@@ -1286,7 +1286,8 @@ def magic_brain_payload(src_root, target):
         # Refresh unchanged warriors too: an earlier profile may have trimmed their stock arguments.
         dest = generated / key
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(fixed)
+        if not dest.is_file() or dest.read_bytes() != fixed:   # else each deploy wrote all of them again
+            dest.write_bytes(fixed)
         items.append((str(dest), "mods/magic-brain-1.45/" + key, "support"))
     return items
 
@@ -1309,14 +1310,101 @@ def compat_core_payload(src_root, target):
     if all((Path(target) / "mods" / m).exists() for m in ("compat-core", "mc2x-compat", "mco-compat")):
         log("[DEPLOY] compat-core skipped: all three pack folders already in the target, left untouched")
         return []
-    out = Path(os.environ.get("MC2_LANE_SCRATCH") or (Path(src_root) / "build")) / "compat-core-build"
-    report =out / "compat-core" / "compat_core_report.json"
-    if not report.is_file() or report.stat().st_mtime < tool.stat().st_mtime:
+    def build_into(out):
         out.mkdir(parents=True, exist_ok=True)
         log(f"[DEPLOY] building compat-core -> {out}")
         subprocess.run([sys.executable, str(tool), "build", "--mc2x", str(mc2x), "--mco", str(mco), "--stock", str(stock),
                         "--out", str(out)], check=True, capture_output=True, **console_child.child_kwargs(redirected=True))
+
+    root = compat_store_root(target)
+    if root is not None:
+        return compat_core_items(compat_store(root, compat_key(tool, (mc2x, mco), stock), build_into), target)
+    out = Path(os.environ.get("MC2_LANE_SCRATCH") or (Path(src_root) / "build")) / "compat-core-build"
+    report = out / "compat-core" / "compat_core_report.json"
+    if not report.is_file() or report.stat().st_mtime < tool.stat().st_mtime:
+        build_into(out)
     return compat_core_items(out, target)
+
+
+COMPAT_STORE = "_compat-core"      # beside the lane installs, like _cook-blobs: one build of the 14,700 small files per drive, linked into each install
+COMPAT_KEEP_S = 3 * 24 * 3600
+
+
+def compat_store_root(target):
+    """The store for a lane install (a folder right under an install root), else None: the owner's installs never share files with a lane."""
+    t = Path(target).resolve()
+    if is_protected_install(t.name) or not under_install_roots(target):
+        return None
+    return t.parent / COMPAT_STORE
+
+
+def compat_key(tool, packs, stock):
+    """What the split is made from: the tool's folder and each pack's and the stock's object table and file list (names, sizes, times)."""
+    digest = hashlib.sha256()
+    for path in sorted([*Path(tool).parent.glob("*.py"), *(Path(tool).parents[1] / "mc2x_import").glob("*.py")]):   # it imports from both
+        digest.update(path.name.encode() + path.read_bytes())
+    for pack in packs:
+        for path in sorted(p for p in Path(pack).rglob("*") if p.is_file()):
+            st = path.stat()
+            digest.update(f"{path.relative_to(pack).as_posix()} {st.st_size} {st.st_mtime_ns}\n".encode())
+    for rel in ("art.fst", "data/objects/object2.pak"):
+        st = (Path(stock) / rel).stat()
+        digest.update(f"{rel} {st.st_size}\n".encode())
+    return digest.hexdigest()[:20]
+
+
+def compat_store(root, key, build_into):
+    """-> the folder of the finished build `key`. Its file list (size, mtime) was written with it: a file that a lane changed through its link does
+    not match any more, and the whole build is made again under a new folder, so no later install gets the changed bytes."""
+    root, home = Path(root), Path(root) / key
+
+    def listing(folder):
+        return {p.relative_to(folder).as_posix(): [p.stat().st_size, p.stat().st_mtime_ns] for p in sorted(folder.rglob("*"))
+                if p.is_file() and p.name != ".files.json"}
+
+    def good(folder):
+        try:
+            return json.loads((folder / ".files.json").read_text(encoding="utf-8")) == listing(folder)
+        except (OSError, ValueError):
+            return False
+
+    if home.is_dir() and not good(home):
+        log(f"[DEPLOY] WARN: {home} was changed after it was built (a write through a link?): building it again")
+        bad = home.rename(root / f"{key}.bad-{os.getpid()}")
+        shutil.rmtree(bad, ignore_errors=True)
+    if not home.is_dir():
+        new = root / f"{key}.new-{os.getpid()}"
+        try:
+            build_into(new)
+            (new / ".files.json").write_text(json.dumps(listing(new)), encoding="utf-8")
+            try:
+                new.rename(home)
+            except OSError:
+                if not good(home):   # not simply another deploy that was first
+                    raise
+        finally:
+            shutil.rmtree(new, ignore_errors=True)
+    os.utime(home)
+    for old in root.iterdir():   # installs hold their own links: dropping a build takes nothing from them
+        if old != home and time.time() - old.stat().st_mtime > COMPAT_KEEP_S:
+            shutil.rmtree(old, ignore_errors=True)
+    return home
+
+
+def link_from_store(src, temporary):
+    """Put a compat-core store file at `temporary` as a link. False: not a file to share, or the drive cannot link (then the caller copies).
+    Shared are the models under data/tgl (15,000 of the 16,100 files). The game writes an .agl in place where the .ase it is made from lies beside it
+    (msl_anim.cpp); the editor saves missions and the script compiler its output: those stay copies."""
+    path = Path(src)
+    if (f"/{COMPAT_STORE}/" not in path.as_posix() or "/data/tgl/" not in path.as_posix() or path.suffix.lower() not in (".agl", ".tgl", ".ini")
+            or path.with_suffix(".ase").exists()):
+        return False
+    try:
+        os.unlink(temporary)
+        os.link(src, temporary)
+        return True
+    except OSError:
+        return False
 
 
 def compat_core_items(out, target):
@@ -2616,8 +2704,10 @@ def ensure_engine_normal_cooks(target_dir, cooker=subprocess.run):
     if r.returncode:
         cook_failed("detail-normal cook failed rc=%s: %s" % (r.returncode, (r.stdout + r.stderr).strip()[-300:]))
         return
-    with open(stamp, "w", encoding="utf-8") as f:
+    pending = f"{stamp}.{os.getpid()}.tmp"   # a new file, never a write through a stamp that another install shares
+    with open(pending, "w", encoding="utf-8") as f:
         f.write(ENGINE_NORMAL_COOK_VERSION + "\n")
+    replace_file(pending, stamp)
 
 
 def verify_engine_normals_present(target_dir):
@@ -2709,6 +2799,7 @@ def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
     Hash receipts retain source and destination metadata plus the hash verified
     at write time. Metadata drift rehashes bytes, including same-size corruption.
     Executables are always hashed on both sides. --full-verify reads every byte and copies what differs.
+    A source inside the shared compat-core store on the target's drive is linked, not copied.
     """
     from asset_parity import is_deploy_artifact
     items = [item for item in items if not is_deploy_artifact(item[1])]
@@ -2799,7 +2890,7 @@ def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
                     if normalize:
                         # Normalize checkout line endings before publishing the sidecar.
                         out.write(Path(src).read_bytes().replace(b"\r\n", b"\n"))
-                if not normalize:
+                if not normalize and not link_from_store(src, temporary):
                     shutil.copyfile(src, temporary)
                 if kind == "exe" and os.name != "nt":
                     shutil.copymode(src, temporary)
