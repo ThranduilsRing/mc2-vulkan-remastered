@@ -64,12 +64,10 @@ def test_committed_baselines_judge_reload():
         changed = _changed_reload(base)
         if not sl.check_baseline_record(base, dict(base))[0] or sl.check_baseline_record(base, changed)[0]:
             unjudged.add(path.relative_to(sl.BASELINE_DIR).as_posix())
-    # OPEN mc2_03.json: its first save moved on main (run 75, sections packet 6519), so its re-save is not recorded (952).
-    assert unjudged == {'linux/mc2_01.json', 'mc2_03.json'}, (
+    assert unjudged == {'linux/mc2_01.json'}, (
         f'Unjudged: {sorted(unjudged)}; on Windows record with '
         'py -3 tools/saveload_roundtrip.py --baseline --mission <mission> --install <install> '
         '--mask tools/save_noise_mask.json --first-save-only --out <dir> --save-dir <dir>/savegame; '
-        'OPEN mc2_03.json: windowed, once its first save is explained; '
         'OPEN linux/mc2_01.json: on Linux record with '
         'python3 tools/saveload_roundtrip.py --baseline --mission mc2_01 --install <install> '
         '--mask tools/save_noise_mask.json --first-save-only --headless --out <dir> --save-dir <dir>/savegame')
@@ -77,6 +75,7 @@ def test_committed_baselines_judge_reload():
 
 @pytest.mark.parametrize('mission,first,resave', [
     ('mc2_01', '0cda75f7a2c7f0d2', 'ac170fc872dc7eb2'),
+    ('mc2_03', 'b3fc2f1df425655f', '4f4bf324d9ca5190'),
 ])
 def test_committed_reload_has_only_known_loss(mission, first, resave):
     import json
