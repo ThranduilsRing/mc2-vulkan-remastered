@@ -1091,9 +1091,12 @@ def test_watch_hook_run_needs_the_receipt(tmp_path, monkeypatch, case):
     for slot, peer in enumerate(peers):
         trace(peer)
         (peer / "stdout.log").write_text("[SOAK] autowin: objectives forced\n")
-        lines = [] if case == "win-after-sec" else [f"[MP_WATCH_HOOK v1] local={slot} tick=62 next_wid=298"]
+        lines = [f"[MP_WATCH_HOOK v1] slot=1 local={slot} mode=attack tick=2 unnumbered=0 pick=131747 next_wid=298"]
         if slot and case != "not-acted":
+            lines.append("[MP_WATCH_HOOK v1] attack part=513 target_part=131747 twid=33")
             lines.append("[MP_WATCH_HOOK v1] acted slot=1 mode=attack orders=2")
+        if case != "win-after-sec":
+            lines.append(f"[MP_WATCH_HOOK v1] local={slot} tick=62 next_wid=298")
         (peer / "stderr.log").write_text("\n".join(lines) + "\n")
     assert "MP_WATCH_HOOK" in pair.peer_command(args, peers[0], 0)[1]["MC2_DIAG_TAGS"]
     receipt = dict(events=[], cleanup_kill=[False, False], exit_wall_seconds=[1, 1], faults=dict(dropped=0))
