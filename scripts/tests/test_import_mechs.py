@@ -362,6 +362,24 @@ def test_check_names_every_missing_piece_in_one_run(tmp_path, capsys):
     assert "MISSING" not in capsys.readouterr().out
 
 
+def test_a_folder_the_search_may_not_read_is_passed_over(tmp_path, monkeypatch):
+    locked, games = tmp_path / "C/Games", tmp_path / "H/Games"
+    bt = game(games / "BATTLETECH", "bt")
+    locked.mkdir(parents=True)
+    epic = tmp_path / "Manifests"
+    epic.mkdir()
+    (epic / "locked.item").write_text("{}")
+    iterdir, read_text = Path.iterdir, Path.read_text
+
+    def deny(path, *a, **k):
+        if path in (locked, epic / "locked.item"):
+            raise PermissionError(13, "Access is denied", str(path))
+        return (iterdir if not a and not k and path.is_dir() else read_text)(path, *a, **k)
+    monkeypatch.setattr(Path, "iterdir", deny)
+    monkeypatch.setattr(Path, "read_text", deny)
+    assert importer.detect([], epic, [locked, games]) == {"bt": bt}
+
+
 def test_detect_looks_in_game_folders_on_any_drive(tmp_path, monkeypatch):
     drives = [tmp_path / "C", tmp_path / "H", tmp_path / "Q"]
     bt = game(drives[1] / "GOG Games/BATTLETECH", "bt")

@@ -33,8 +33,17 @@ def load_recipe(path=DEFAULT_RECIPE):
     return recipe
 
 
-# Compatibility for the offline basis verifier; conversion uses its selected recipe.
-CLIPS = load_recipe()["clips"]
+# The base clip map (the Timber Wolf recipe's): the offline basis verifier and make_mech's hold clips use it. Inline, because
+# the modkit leaves the Clans recipe out and every MW5 script imports this module.
+CLIPS = {"Stand": "atlas_moveCoreIdle",
+         "WalkForward_Straight": "atlas_moveCoreWalkFwd",
+         "RunForward_Straight": "atlas_moveCoreRunFwd",
+         "WalkBackward_Straight": "atlas_moveCoreWalkBwd",
+         "WalkForward_LeftLimp": "atlas_moveCoreWalkLimpFwdLeft",
+         "WalkForward_RightLimp": "atlas_moveCoreWalkLimpFwdRight",
+         "Stand_Turn_Left": "atlas_moveCoreTurnLeftIdle",
+         "Stand_Turn_Right": "atlas_moveCoreTurnRightIdle",
+         "Jumpjetting_Neutral": "atlas_moveJumpUpIdle"}
 
 
 def quat_to_mat(q):
