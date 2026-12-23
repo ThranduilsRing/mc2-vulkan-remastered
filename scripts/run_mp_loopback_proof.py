@@ -266,8 +266,8 @@ def parser():
                     help="Linux pair: both peers end the mission (deterministic soak win) after this much scenario time; --ticks is only the cap")
     ap.add_argument("--complete-mission", action="store_true",
                     help="Linux pair: run to a natural mission end with strict terminal evaluation; --ticks and --timeout are failure caps only")
-    ap.add_argument("--host-orders", type=Path, help="orders file for the host peer (--complete-mission)")
-    ap.add_argument("--client-orders", type=Path, help="orders file for the client peer (--complete-mission)")
+    ap.add_argument("--host-orders", type=Path, help="orders file for the host peer (--complete-mission; here both order files replace the mc2_01 movement fixture)")
+    ap.add_argument("--client-orders", type=Path, help="orders file for the client peer (--complete-mission; here both order files replace the mc2_01 movement fixture)")
     ap.add_argument("--orders-plan", type=Path, help="JSON order plan resolved against the mission's objectives (scripts/mp_orders; --complete-mission)")
     ap.add_argument("--mission-fit", type=Path, help="mission .fit the plan resolves against (default: the install's data/missions)")
     ap.add_argument("--seed", type=int, default=12345, help="MC2_RNG_SEED for both peers")
@@ -329,11 +329,19 @@ def normal_clock_end(trace: Path, ticks: int) -> bool:
     return len(hashes) >= ticks and len(stops) == 1 and stops[0] in ("STOP MP peer disconnected", "STOP MP peer stalled")
 
 
+def peer_orders_text(args, slot: int) -> str:
+    """Orders of one peer: its --host-orders/--client-orders file as written, else the movement/combat fixture."""
+    path = (args.host_orders, args.client_orders)[slot]
+    if path:
+        return Path(path).read_text(encoding="utf-8")
+    return "\n".join(fixture_orders(slot, args.ticks, args.force_desync, args.combat, args.roster)) + "\n"
+
+
 def run_role(args, out):
     slot = 0 if args.role == "host" else 1
     peer = out / ("host" if slot == 0 else "client")
     peer.mkdir(parents=True, exist_ok=False)
-    (peer / "orders.txt").write_text("\n".join(fixture_orders(slot, args.ticks, args.force_desync, args.combat, args.roster)) + "\n")
+    (peer / "orders.txt").write_text(peer_orders_text(args, slot), encoding="utf-8")
     proc = None
     try:
         with ExitStack() as logs:
@@ -368,8 +376,7 @@ def run_pair(args, out, kill_peer=None):
     installs = [args.install, args.client_install]
     for slot, directory in enumerate(peers):
         directory.mkdir()
-        script = fixture_orders(slot, args.ticks, args.force_desync, args.combat, args.roster)
-        (directory / "orders.txt").write_text("\n".join(script) + "\n", encoding="utf-8")
+        (directory / "orders.txt").write_text(peer_orders_text(args, slot), encoding="utf-8")
     processes = []
     started = time.monotonic()
     shim = ClientShim(args.loss, args.latency, args.jitter)
@@ -537,10 +544,18 @@ def missing_captures(render: str, peers, killed=None) -> list[str]:
 
 def linux_only_options(args) -> list[str]:
     """Options only the Linux pair runner implements; here they would be silently ignored."""
-    used = [flag for flag, on in (("--complete-mission", args.complete_mission), ("--host-orders", args.host_orders),
-                                  ("--client-orders", args.client_orders), ("--orders-plan", args.orders_plan),
+    used = [flag for flag, on in (("--complete-mission", args.complete_mission), ("--orders-plan", args.orders_plan),
                                   ("--mission-fit", args.mission_fit)) if on]
     return used
+
+
+def orders_refusal(args) -> str | None:
+    """Why the order files given here are refused: both or none, and not beside the combat fixture."""
+    if bool(args.host_orders) != bool(args.client_orders):
+        return "--host-orders and --client-orders go together: give both order files or none"
+    if args.host_orders and args.combat:
+        return "--host-orders and --client-orders replace the fixture; do not combine with --combat"
+    return None
 
 
 def main() -> int:
@@ -548,6 +563,10 @@ def main() -> int:
     refused = linux_only_options(args)
     if refused:
         print("run_mp_loopback_proof: " + ", ".join(refused) + " only supported by run_mp_pair_linux.py (not implemented here)", file=sys.stderr)
+        return 2
+    reason = orders_refusal(args)
+    if reason:
+        print("run_mp_loopback_proof: " + reason, file=sys.stderr)
         return 2
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=args.compare_only or args.role != "both")
