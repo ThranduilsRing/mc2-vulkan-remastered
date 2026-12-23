@@ -9,6 +9,7 @@ tool directories. Extracted game bytes and logs stay in the system temp folder.
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import importlib.util
 import json
 import os
@@ -138,6 +139,28 @@ KTX_HOW = "Install KTX-Software from https://github.com/KhronosGroup/KTX-Softwar
 DOTNET_HOW = "Install .NET 8 SDK: https://dotnet.microsoft.com/download/dotnet/8.0 ; restart the terminal"
 
 
+def dotnet_sdk():
+    """dotnet when it lists an SDK of 8 or newer: a .NET runtime alone puts dotnet on PATH but builds nothing."""
+    exe = shutil.which("dotnet")
+    if not exe:
+        return None
+    try:
+        listed = subprocess.run([exe, "--list-sdks"], capture_output=True, text=True, timeout=60,
+                                **console_child.child_kwargs(redirected=True)).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return exe if any(int(major) >= 8 for major in re.findall(r"^(\d+)\.", listed, re.M)) else None
+
+
+def unitypy_version():
+    """(installed UnityPy version or None, the version the kit pins)."""
+    pin = re.search(r"^UnityPy==(\S+)", (ROOT / "tools/bt2018_import/requirements.txt").read_text(), re.M)[1]
+    try:
+        return importlib.metadata.version("UnityPy"), pin
+    except importlib.metadata.PackageNotFoundError:
+        return None, pin
+
+
 def requirements(kinds):
     """Every piece the named games need, found or not: (piece, games that need it, where it was found or None, how to get it)."""
     kinds = tuple(kinds)
@@ -150,8 +173,10 @@ def requirements(kinds):
               f"Install Python dependency: {pip} {pip_name}")
              for module, pip_name in [("numpy", "numpy"), ("scipy", "scipy"), ("PIL", "Pillow"), ("pygltflib", "pygltflib")]]
     if "bt" in kinds:
-        rows.append(("Python package UnityPy", ("bt",), importlib.util.find_spec("UnityPy") and "installed",
-                     f"Install bundle reader: {pip} -r {ROOT / 'tools/bt2018_import/requirements.txt'}"))
+        unitypy, pin = unitypy_version()
+        rows.append((f"Python package UnityPy {pin}", ("bt",), unitypy == pin and "installed",
+                     f"Install bundle reader: {pip} -r {ROOT / 'tools/bt2018_import/requirements.txt'}"
+                     + (f" (this Python has UnityPy {unitypy})" if unitypy else "")))
     rows.append(("KTX-Software (ktx)", kinds,
                  tool("ktx", "KTX", []),
                  KTX_HOW))
@@ -164,7 +189,7 @@ def requirements(kinds):
                      tool("umodel_64", "UMODEL", [Path.home() / "Downloads/umodel_win32/umodel_64.exe"]),
                      "Attachments still need UE Viewer (MIT): https://www.gildor.org/en/projects/umodel ; set UMODEL to umodel_64.exe (not bundled)"))
     if unreal:
-        rows.append((".NET 8 SDK (dotnet)", unreal, shutil.which("dotnet"), DOTNET_HOW))
+        rows.append((".NET 8 SDK (dotnet)", unreal, dotnet_sdk(), DOTNET_HOW))
     return rows
 
 

@@ -142,7 +142,8 @@ def test_build_failure_is_reported_for_each_unreal_game(tmp_path):
         if cmd[0] == "dotnet":
             raise RuntimeError("NuGet restore unavailable")
     with patch.object(importer, "tool", return_value="ktx.exe"), \
-         patch.object(importer.shutil, "which", return_value="dotnet"), \
+         patch.object(importer, "dotnet_sdk", return_value="dotnet"), \
+         patch.object(importer, "unitypy_version", return_value=("1", "1")), \
          patch.object(importer.importlib.util, "find_spec", return_value=True), \
          patch.object(importer, "run", side_effect=fail):
         _, errors = importer.preflight({"mw5": tmp_path, "clans": tmp_path, "bt": tmp_path}, tmp_path)
@@ -335,10 +336,31 @@ def test_only_a_mech_of_a_game_not_found_gets_a_fail_line_and_a_nonzero_exit(tmp
 
 
 def test_check_says_not_ready_on_a_python_older_than_314(tmp_path, capsys):
-    with patch.object(importer, "tool", return_value="x.exe"), patch.object(importer.shutil, "which", return_value="dotnet"),          patch.object(importer.importlib.util, "find_spec", return_value=True),          patch.object(importer.sys, "version_info", (3, 13, 9, "final", 0)),          patch.object(importer.platform, "python_version", return_value="3.13.9"):
+    with patch.object(importer, "tool", return_value="x.exe"), patch.object(importer, "dotnet_sdk", return_value="dotnet"), \
+         patch.object(importer, "unitypy_version", return_value=("1", "1")), \
+         patch.object(importer.importlib.util, "find_spec", return_value=True), \
+         patch.object(importer.sys, "version_info", (3, 13, 9, "final", 0)), \
+         patch.object(importer.platform, "python_version", return_value="3.13.9"):
         assert importer.check({"bt": tmp_path / "bt"}) == 1
     out = capsys.readouterr().out
     assert "MISSING  Python 3.14 or newer" in out and "this is 3.13.9" in out and "Not ready" in out
+
+
+@pytest.mark.parametrize("sdks", ["", "6.0.428 [C:\\dotnet\\sdk]\n7.0.410 [C:\\dotnet\\sdk]\n"])
+def test_check_wants_a_dotnet_8_sdk_and_the_pinned_unitypy_not_just_their_names(tmp_path, capsys, sdks):
+    listed = type("Run", (), {"stdout": sdks})
+    with patch.object(importer, "tool", return_value="x.exe"), patch.object(importer.shutil, "which", return_value="dotnet"), \
+         patch.object(importer.subprocess, "run", return_value=listed) as run, \
+         patch.object(importer.importlib.util, "find_spec", return_value=True), \
+         patch.object(importer.importlib.metadata, "version", return_value="1.10.0"):
+        assert importer.check({"bt": tmp_path / "bt", "mw5": tmp_path / "mw5"}) == 1
+    out = capsys.readouterr().out
+    assert run.call_args.args[0] == ["dotnet", "--list-sdks"]
+    assert "MISSING  .NET 8 SDK (dotnet)" in out and "Not ready" in out
+    assert "MISSING  Python package UnityPy 1.25.4" in out and "this Python has UnityPy 1.10.0" in out
+    listed.stdout = "8.0.404 [C:\\dotnet\\sdk]\n"
+    with patch.object(importer.shutil, "which", return_value="dotnet"), patch.object(importer.subprocess, "run", return_value=listed):
+        assert importer.dotnet_sdk() == "dotnet"
 
 
 def test_check_names_every_missing_piece_in_one_run(tmp_path, capsys):
@@ -356,7 +378,8 @@ def test_check_names_every_missing_piece_in_one_run(tmp_path, capsys):
         assert piece in missing, piece
     assert "Clans" not in missing and "Not ready" in missing
     assert "missing  BattleTech" in no_games and "pass --bt" in no_games and "pass --mw5" in no_games
-    with patch.object(importer, "tool", return_value="x.exe"), patch.object(importer.shutil, "which", return_value="dotnet"), \
+    with patch.object(importer, "tool", return_value="x.exe"), patch.object(importer, "dotnet_sdk", return_value="dotnet"), \
+         patch.object(importer, "unitypy_version", return_value=("1.25.4", "1.25.4")), \
          patch.object(importer.importlib.util, "find_spec", return_value=True):
         assert importer.check({"bt": tmp_path / "bt"}) == 0
     assert "MISSING" not in capsys.readouterr().out
