@@ -260,7 +260,7 @@ TEST_CASE("night glass: a filled pane weighs 1 inside and its filtered fraction 
         for (size_t k = 0; k < 2; ++k) {
             const uint64_t before = layerHash(bake.albedoOnly[lvl], k, layerBytes), after = layerHash(bake.levels[lvl], k, layerBytes);
             CHECK(before == after);
-            if (lvl == 0) std::fprintf(stderr, "[GLASS_ALBEDO_HASH] layer=%zu before=%016llx after=%016llx\n", k,
+            if (lvl == 0) std::fprintf(stderr, "glass albedo hash: layer=%zu before=%016llx after=%016llx\n", k,
                                        static_cast<unsigned long long>(before), static_cast<unsigned long long>(after));
         }
     }
