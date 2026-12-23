@@ -25,8 +25,7 @@ def repo(tmp_path):
     env["PATH"] = str(tools) + os.pathsep + env["PATH"]
 
     def git(*args, at=tmp_path / "repo"):
-        return subprocess.run(["git", *args], cwd=at, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                              **console_child.child_kwargs(redirected=True))
+        return console_child.run_console(subprocess.run, ["git", *args], cwd=at, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
     (tmp_path / "repo").mkdir()
     git("init", "-q", "-b", "main")
     hooks = tmp_path / "repo/.git/hooks"
