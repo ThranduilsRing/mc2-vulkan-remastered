@@ -211,7 +211,7 @@ SOFTWARE.
 
 ## Ashima Arts simplex noise
 
-Used in `shaders/include/noise.hglsl`, `shaders/vulkan/include/noise2d_vk.glsl`, `shaders/vulkan/include/noise2d_vk.slang`, `shaders/vulkan/terrain/noise.slang` and `shaders/vulkan/shoreline.frag.slang` (clouds, fog, sky, shoreline and terrain noise). Original licence: https://raw.githubusercontent.com/ashima/webgl-noise/master/LICENSE
+Used in `shaders/include/noise.hglsl`, `shaders/vulkan/include/noise2d_vk.glsl`, `shaders/vulkan/include/noise2d_vk.slang`, `shaders/vulkan/terrain/noise.slang`, `shaders/vulkan/shoreline.frag.slang` and its C++ copy in `GameOS/gameos/terrain_surface_cook.cpp` (clouds, fog, sky, shoreline and terrain noise). Original licence: https://raw.githubusercontent.com/ashima/webgl-noise/master/LICENSE
 
 ```text
 Copyright (C) 2011 by Ashima Arts (Simplex noise)

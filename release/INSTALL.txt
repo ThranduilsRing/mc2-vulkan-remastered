@@ -4,9 +4,8 @@ MechCommander 2 - Remastered (Vulkan)
 QUICK START
 -----------
 
-1) Download all @BASE_COUNT@ base zips (required), both campaign zips or none (optional; with only
-   the second, campaigns look ready that cannot be played) and SHA256SUMS.txt
-   into one folder, and check them.
+1) Download all @BASE_COUNT@ base zips (required), any campaign zips you want (optional) and
+   SHA256SUMS.txt into one folder, and check them.
    Disk space: with every zip, allow about @FREE_GB@ GB free while unpacking
    (@DOWNLOAD_GB@ GB of zips plus @INSTALLED_GB@ GB extracted). The base game alone
    needs about @BASE_FREE_GB@ GB (@BASE_DOWNLOAD_GB@ GB of zips plus @BASE_INSTALLED_GB@ GB extracted).
@@ -57,6 +56,9 @@ QUICK START
    - C:\Games\MC2-Remastered\
    - D:\Games\MC2-Remastered\
    - %USERPROFILE%\Games\MC2-Remastered\
+
+   Campaign zips: extract both campaign zips or none. With only the second,
+   campaigns look ready that cannot be played.
 
 3) Double-click  mc2.exe  to play.
 
