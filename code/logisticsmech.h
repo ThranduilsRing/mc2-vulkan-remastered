@@ -23,6 +23,7 @@ class LogisticsMech
 		inline LogisticsPilot* getPilot( ) { return pilot; }
 		// A unit the campaign hides (foot infantry it does not sell) takes no pilot but stays in the file as it was saved: its pilot key is kept and written back.
 		void	keepPilotKey( std::string key ) { keptPilotKey = std::move( key ); }
+		const std::string& getKeptPilotKey() const { return keptPilotKey; }
 		inline int getForceGroup() { return forceGroup; }
 		inline void setForceGroup( int bInForceGroup ) { forceGroup = bInForceGroup; }
 		const std::string&	getFileName() const { return pVariant->chassis->fileName; }
