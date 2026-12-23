@@ -68,3 +68,21 @@ TEST_CASE("angular_cull: bound of an unset or broken box keeps the old radius on
     CHECK(box.lift == 5.0f);
     CHECK(box.radius == doctest::Approx(std::sqrt(9.0f + 25.0f + 16.0f)));
 }
+
+TEST_CASE("angular_cull: a tree tipped about its foot stays inside its bound at any pitch") {
+    const glm::vec3 mn{-2, 0, -2}, mx{2, 30, 2};
+    const auto bound = mc2::angularBoundOfBox(mn, mx, 1.0f, true);
+    CHECK(bound.lift == 0.0f);
+    for (int d = 0; d <= 90; d += 5) {   // the crown after a fall of d degrees, lateral 2
+        const float a = d * 3.14159265f / 180.0f;
+        const glm::vec3 crown{2.0f, 30.0f * std::cos(a), 30.0f * std::sin(a)};
+        CHECK(glm::length(crown) <= bound.radius + 1e-3f);
+    }
+    // The yaw-only bound of the same box would lose the lying crown.
+    CHECK(mc2::angularBoundOfBox(mn, mx, 1.0f).radius < 30.0f * 1.09f);
+}
+
+TEST_CASE("angular_cull: an empty box keeps the old radius") {
+    const auto b = mc2::angularBoundOfBox({0, 0, 0}, {0, 0, 0}, 1.0f);
+    CHECK(b.radius == 1.0f);
+}
