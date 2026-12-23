@@ -340,3 +340,36 @@ TEST_CASE("cook cache: once an entry does not fit the budget, every older one go
     CHECK_FALSE(mc2cache::readEntry(dir, kind, 2));
     CHECK_FALSE(mc2cache::readEntry(dir, kind, 1));
 }
+
+TEST_CASE("cook cache: a big entry of an unbudgeted kind is not touched within the hour") {
+    namespace fs = std::filesystem;
+    const std::string dir = tempDir("touch-unbudgeted");
+    const mc2cache::CacheKind kind{"plain-", ".bin", 64, 0};
+    const auto old = fs::file_time_type::clock::now() - std::chrono::minutes(30);
+    REQUIRE(mc2cache::writeEntry(dir, kind, 1, std::vector<uint8_t>((1u << 20) + 1, 7)));
+    fs::last_write_time(mc2cache::entryPath(dir, kind, 1), old);
+    REQUIRE(mc2cache::readEntry(dir, kind, 1));
+    CHECK(fs::last_write_time(mc2cache::entryPath(dir, kind, 1)) == old);
+}
+
+#ifdef _WIN32
+TEST_CASE("cook cache: an entry that cannot be removed still counts, so the next write rescans") {
+    namespace fs = std::filesystem;
+    const std::string dir = tempDir("remove-fails");
+    const mc2cache::CacheKind roomy{"held-", ".bin", 64, 0, 1000};
+    const mc2cache::CacheKind kind{"held-", ".bin", 64, 0, 250};
+    const std::vector<uint8_t> bytes(100, 7);
+    const auto base = fs::file_time_type::clock::now() - std::chrono::hours(10);
+    for (uint64_t key = 1; key <= 2; ++key) {
+        REQUIRE(mc2cache::writeEntry(dir, roomy, key, bytes));
+        fs::last_write_time(mc2cache::entryPath(dir, roomy, key), base + std::chrono::minutes(key));
+    }
+    std::FILE* held = std::fopen(mc2cache::entryPath(dir, roomy, 1).string().c_str(), "rb");   // no delete sharing: the remove fails
+    REQUIRE(held);
+    REQUIRE(mc2cache::writeEntry(dir, kind, 3, bytes));   // 300 over 250: key 1 goes, but cannot
+    const uint32_t before = mc2cache::sweepCountForTest();
+    REQUIRE(mc2cache::writeEntry(dir, kind, 4, std::vector<uint8_t>(10, 7)));
+    CHECK(mc2cache::sweepCountForTest() == before + 1);   // the tracker counts the surviving file, so this write rescans
+    std::fclose(held);
+}
+#endif
