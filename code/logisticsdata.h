@@ -326,6 +326,8 @@ public:
 	// An in-session mod-layer switch: everything read from the old layers (components, pilots, variants, vehicles, buildings, the
 	// campaign tree) is dropped and the front-end data loads again from the new ones. Every screen's pointer into it is stale after.
 	void				reloadForModLayers();
+	// Goes up each time the catalog is dropped. A list that holds pointers into it compares this before it uses them.
+	static unsigned		catalogGeneration() { return s_catalogGeneration; }
 	void				startMultiPlayer();
 	void				setPurchaseFile( mc2::czstring fileName );
 
@@ -468,6 +470,10 @@ private:
 	bool m_phaseAComplete = false;
 	bool m_phaseBComplete = false;
 	std::vector<std::string> savedChassisWanted;	// chassis stems a loading save owns: the catalog offers them even without Purchase All
+	static inline unsigned s_catalogGeneration = 0;
+	mc2::inventory_restore::CatalogBuild catalogBuild;	// what the catalog was built with (loadVariants)
+	std::optional<bool> savePurchaseAll;	// during a load: Purchase All of the save, whose rules are not published yet
+	static bool purchaseAllNow();	// Purchase All of the published rules, before the first publish the launcher's switch
 
 	void addVehicle( long fitID, PacketFile& objectFile, float scale, long nameID = 0, std::string_view csvName = {}, std::string_view freeName = {} );
 	bool openLooseChassisFit( FitIniFile& file, std::string_view csvName ) const;

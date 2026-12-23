@@ -402,6 +402,14 @@ void ComponentListItem::startDrag()
 
 void ComponentIconListBox::setType( int newType, int otherNewType, int orThis, int orThis2 )
 {
+	// A load or a new campaign can drop the catalog (LogisticsData::reloadForModLayers): the rows then point at parts that are gone.
+	if ( catalogGeneration != LogisticsData::catalogGeneration() )
+	{
+		removeAllItems( false );   // the rows shown are borrowed from masterComponentList
+		itemSelected = -1;
+		masterComponentList.clear();
+		catalogGeneration = LogisticsData::catalogGeneration();
+	}
 	if ( newType == type && itemCount )
 		return;
 

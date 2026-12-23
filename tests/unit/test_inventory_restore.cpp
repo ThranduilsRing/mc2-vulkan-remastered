@@ -296,9 +296,21 @@ struct LogisticsMissionInfo {
     }
 };
 
+// The double of savedPurchaseAll (readFit + the campaign mods): the file's PurchaseAll key.
+bool savedPurchaseAll(FitIniFile& file) {
+    long on = 0;
+    file.seekBlock("GameRules");
+    file.readIdLong("PurchaseAll", on);
+    return on != 0;
+}
+
 struct LogisticsData {
     static inline LogisticsData* instance = nullptr;
     static inline int probes = 0;
+    static inline bool publishedPurchaseAll = false;   // the running rules; load() publishes only behind the slice under test
+    static inline bool kitMounted = true, lastBuildPurchaseAll = false;
+    ir::CatalogBuild catalogBuild;
+    std::optional<bool> savePurchaseAll;
     Campaign campaign;
     std::vector<int> pilots{21, 22}, inventory{11, 12, 13}, hiredPilots;
     VARIANT_LIST variants;
@@ -328,9 +340,12 @@ struct LogisticsData {
     void initVariants() {
         variants.clear();
         addVariant("stock");
-        // Stock campaign, Purchase All off, MC2_ACTIVE_MOD empty: only saved
-        // names admit compat-kit chassis. No pack supplies nosuchmech.
-        if (std::ranges::find(savedChassisWanted, "kitmech") != savedChassisWanted.end())
+        // Stock campaign, MC2_ACTIVE_MOD empty: Purchase All or a saved
+        // name admits a compat-kit chassis. No pack supplies nosuchmech.
+        const bool all = lastBuildPurchaseAll = savePurchaseAll.value_or(publishedPurchaseAll);
+        const bool owned = std::ranges::find(savedChassisWanted, "kitmech") != savedChassisWanted.end();
+        catalogBuild = {.purchaseAll = all, .addedByPurchaseAll = kitMounted && all && !owned, .leftOut = kitMounted && !all && !owned};
+        if (kitMounted && (all || owned))
             addVariant("kitmech");
         g_chassis.clear();
         mc2pkg::PackageChassis package;
@@ -392,6 +407,8 @@ struct Fixture {
     LogisticsData live;
     Fixture() {
         LogisticsData::probes = 0;
+        LogisticsData::publishedPurchaseAll = false;
+        LogisticsData::kitMounted = true;
         MasterComponent::masterList = nullptr;
         MasterComponent::freed = 0;
         messages.clear();
@@ -478,6 +495,79 @@ TEST_CASE("refused campaign: existing and pending catalogs need no probe") {
     REQUIRE(f.live.load(file).has_value());
     CHECK(f.live.rebuilds == 0);
     CHECK(LogisticsData::probes == 0);
+}
+
+// 1004: the catalog of a load has the shop of the save, not that of the rules in force when it was built.
+TEST_CASE("refused campaign: a save with another Purchase All rebuilds the catalog once") {
+    Fixture f;
+    const auto kitOffered = [&] { return std::ranges::any_of(f.live.variants, [](const auto& v) { return v->fileName == "kitmech"; }); };
+    auto file = saved("stock");
+    SUBCASE("on in the save, off when the catalog was built") {
+        f.live.initVariants();
+        REQUIRE_FALSE(kitOffered());
+        file.blocks["GameRules"] = {{"PurchaseAll", "1"}};
+        REQUIRE(f.live.load(file).has_value());
+        CHECK(f.live.rebuilds == 1);
+        CHECK(kitOffered());
+        CHECK(f.live.catalogBuild.purchaseAll);
+    }
+    SUBCASE("off in the save, on when the catalog was built") {
+        LogisticsData::publishedPurchaseAll = true;
+        f.live.initVariants();
+        REQUIRE(kitOffered());
+        REQUIRE(f.live.load(file).has_value());
+        CHECK(f.live.rebuilds == 1);
+        CHECK_FALSE(kitOffered());
+    }
+    CHECK_FALSE(f.live.savePurchaseAll.has_value());   // after the load the published rules answer
+    LogisticsData::publishedPurchaseAll = f.live.catalogBuild.purchaseAll;
+    REQUIRE(f.live.load(file).has_value());
+    CHECK(f.live.rebuilds == 1);   // the same save again: nothing to build
+}
+
+TEST_CASE("refused campaign: no second catalog when the shop would be the same") {
+    Fixture f;
+    auto file = saved("stock");
+    SUBCASE("the same answer") { f.live.initVariants(); }
+    SUBCASE("another answer, but no kit is mounted") {
+        LogisticsData::kitMounted = false;
+        f.live.initVariants();
+        file.blocks["GameRules"] = {{"PurchaseAll", "1"}};
+    }
+    SUBCASE("the catalog is still to be built: it is built with the save's answer") {
+        f.live.pendingCatalog = true;
+        f.live.m_phaseBComplete = false;
+        file.blocks["GameRules"] = {{"PurchaseAll", "1"}};
+    }
+    REQUIRE(f.live.load(file).has_value());
+    CHECK(f.live.rebuilds == 0);
+}
+
+TEST_CASE("refused campaign: a refused save with another Purchase All leaves catalog, answer and rules") {
+    Fixture f;
+    f.live.initVariants();
+    auto file = saved("stock");
+    file.blocks["GameRules"] = {{"PurchaseAll", "1"}};
+    file.blocks["Variant0"]["Component"] = "9999";
+    const auto before = f.live.campaign;
+    CHECK_FALSE(f.live.load(file).has_value());
+    CHECK(f.live.rebuilds == 0);
+    CHECK(f.live.commits == 0);
+    CHECK(f.live.campaign == before);
+    CHECK_FALSE(f.live.savePurchaseAll.has_value());
+    CHECK_FALSE(f.live.catalogBuild.purchaseAll);
+    CHECK_FALSE(LogisticsData::publishedPurchaseAll);
+}
+
+TEST_CASE("refused campaign: the preflight builds with the save's Purchase All") {
+    Fixture f;
+    f.live.initVariants();
+    auto file = saved("stock");
+    file.blocks["GameRules"] = {{"PurchaseAll", "1"}};
+    REQUIRE(f.live.preflightModCampaignSave(file).has_value());
+    CHECK(LogisticsData::lastBuildPurchaseAll);   // the probe's build, not the running catalog
+    CHECK(LogisticsData::instance == &f.live);
+    CHECK_FALSE(f.live.catalogBuild.purchaseAll);
 }
 
 TEST_CASE("refused campaign: eager catalog also rebuilds for a valid compat save") {
