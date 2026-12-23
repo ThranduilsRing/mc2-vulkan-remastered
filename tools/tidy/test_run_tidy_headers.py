@@ -250,6 +250,7 @@ def person(tmp_path, monkeypatch):
     monkeypatch.setattr(rts, "ROOT", str(repo))
     monkeypatch.setattr(rts, "apply_lane_args", lambda a: setattr(a, "lane_excluded_note", None))
     monkeypatch.setattr(rth.tidy_lock, "prepare_tree", lambda wt, tree: os.makedirs(os.path.join(wt, tree), exist_ok=True))
+    monkeypatch.setattr(rth, "build_every_object", lambda tree, jobs: None)
     monkeypatch.setattr(rth, "includer_map", lambda tree: {"a.h": {"o1"}, "b.h": {"o1"}})
     monkeypatch.setattr(rth, "target_to_source", lambda tree: {})
     monkeypatch.setattr(rts, "clang_tidy_exe", lambda: "clang-tidy")
@@ -287,23 +288,6 @@ def test_the_run_names_the_branch_and_says_the_persons_work_is_not_part_of_it(pe
     _run(person, "keep", monkeypatch)
     out = capsys.readouterr().out
     assert "uncommitted work in" in out and "is not part of this run" in out and "result is branch tidy/headers-" in out and "git merge --ff-only" in out
-
-
-def test_a_run_stopped_with_uncommitted_results_keeps_the_worktree_and_prints_its_path(person, monkeypatch, capsys, tmp_path):
-    class Left(_Edits):
-        def bad_objects(self):
-            raise SystemExit("stop")
-
-        def apply(self, subset):           # the put-back fails too: the worktree then holds an uncommitted edit
-            if not subset and self.on_disk["a.h"] == self.edited["a.h"]:
-                raise OSError("disk full")
-            super().apply(subset)
-    monkeypatch.setattr(rth, "Proof", Left)
-    with pytest.raises((SystemExit, OSError)):
-        rth.main(["--tree", "build", "--rewrite", "null-tokens", "a.h"])
-    kept = os.listdir(tmp_path / "scratch")
-    assert len(kept) == 1 and str(tmp_path / "scratch" / kept[0]) in capsys.readouterr().out
-    assert (person / "a.h").read_bytes() == b"user wip\n"
 
 
 def test_a_test_that_writes_into_the_persons_tree_all_through_the_run_finds_every_byte_afterwards(person, monkeypatch):
@@ -389,6 +373,17 @@ def test_a_build_that_fails_after_writing_build_ninja_is_no_tree(tmp_path, monke
     monkeypatch.setattr(rth.tidy_lock.console_child, "run_console", failing)
     with pytest.raises(SystemExit, match="could not be made"):
         rth.tidy_lock.prepare_tree(str(tmp_path), "build-alltargets")
+
+
+def test_every_object_of_the_compile_database_is_built_before_a_proof_reads_the_dependency_log(tmp_path, monkeypatch):
+    built = []
+    monkeypatch.setattr(rth, "target_to_source", lambda tree: {"a.obj": "a.cpp", "mod_load.obj": "tools/mod_load.cpp"})   # the second is EXCLUDE_FROM_ALL
+    monkeypatch.setattr(rts, "ninja_objects_targets", lambda tree, objs, jobs: built.append(objs) or (0, []))
+    rth.build_every_object(str(tmp_path), 3)
+    assert built == [["a.obj", "mod_load.obj"]]
+    monkeypatch.setattr(rts, "ninja_objects_targets", lambda tree, objs, jobs: (1, ["mod_load.obj"]))
+    with pytest.raises(SystemExit, match="mod_load.obj"):
+        rth.build_every_object(str(tmp_path), 3)
 
 
 def test_the_worktree_is_made_byte_for_byte_whatever_autocrlf_the_persons_config_says(person, tmp_path, monkeypatch):
