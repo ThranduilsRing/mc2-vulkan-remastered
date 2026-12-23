@@ -313,3 +313,9 @@ def test_a_stale_orchestration_line_is_refused(monkeypatch, capsys):
     for runner in (rst, rtt):
         monkeypatch.setattr(sys, "argv", ["runner", "--list"])
         assert runner.main() == 1 and gone in capsys.readouterr().out
+
+
+def test_a_new_save_reference_runs_the_test_of_the_committed_references():
+    """12-23: the reference of mc2_03 merged without this test (its folder counts as covered by the game rows) and turned main red."""
+    mod = "scripts/tests/test_saveload_linux_baselines.py"
+    assert mod in rtt.scoped_modules([mod, "scripts/tests/test_test_select.py"], ["tests/saveload/baselines/mc2_03.json"])
