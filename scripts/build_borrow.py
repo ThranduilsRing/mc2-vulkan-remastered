@@ -7,7 +7,8 @@ one from an older checkout. Its Keeper looks once a second. While a merge build 
 suspends the build's ninja.exe: that starts no further step of any kind, and the steps at work (a compile: median 1.6 s, 95 % under 12 s) end by
 themselves. When the lane share has room the build moves there and goes on, merge or not.
 
-A builder that dies leaves a suspended ninja behind: its note (paused-<pid>.json in the token folder) lets the next build resume it.
+A builder that dies leaves a suspended ninja behind. Its note (paused-<pid>.json in the token folder) lets the next build end it: resumed, it would
+build on without the tree lock and without places, for a result nobody waits for.
 """
 from __future__ import annotations
 
@@ -58,13 +59,23 @@ def _same(pid, created):
     import psutil
     try:
         p = psutil.Process(pid)
-        return p if abs(p.create_time() - created) < 1 else None
+        return p if abs(p.create_time() - created) < 0.01 else None
     except psutil.Error:
         return None
 
 
-def resume_orphans(directory) -> int:
-    """Resume the ninja of every paused build whose builder is gone."""
+def _end_tree(p):
+    """Kill a process and all below it; the top one first, so that it starts nothing more."""
+    import psutil
+    for q in [p, *p.children(recursive=True)]:
+        try:
+            q.kill()
+        except psutil.NoSuchProcess:
+            pass
+
+
+def end_orphans(directory) -> int:
+    """End the ninja (with its steps) of every paused build whose builder is gone; pid and start time must both match the note."""
     import psutil
     n = 0
     for note in Path(directory).glob("paused-*.json"):
@@ -75,7 +86,7 @@ def resume_orphans(directory) -> int:
             for pid, created in rec["ninjas"]:
                 p = _same(pid, created)
                 if p:
-                    p.resume()
+                    _end_tree(p)
                     n += 1
             note.unlink()
         except (OSError, ValueError, KeyError, TypeError, psutil.Error):   # being written, or already gone
@@ -157,7 +168,7 @@ def start(tokens):
     if tokens is None:
         return None
     try:
-        resume_orphans(build_tokens.token_dir())
+        end_orphans(build_tokens.token_dir())
     except Exception as exc:   # noqa: BLE001
         print(f"[build-borrow] orphan check skipped: {exc}", flush=True)
     return Keeper(tokens)

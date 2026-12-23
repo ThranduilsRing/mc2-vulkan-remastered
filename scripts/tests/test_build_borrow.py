@@ -154,7 +154,7 @@ def test_what_counts_as_a_game_or_a_timing_run(monkeypatch):
     assert not build_borrow.host_free()
 
 
-def test_a_dead_borrower_leaves_no_place_taken_and_no_ninja_asleep(pool, ninja, tmp_path):
+def test_a_dead_borrower_leaves_no_place_taken_and_no_ninja(pool, ninja, tmp_path):
     proc, runs = ninja
     own = lane(pool, 12)
     code = ("import os,sys,psutil\nsys.path.insert(0,sys.argv[1])\nimport build_tokens,build_borrow\n"
@@ -164,12 +164,50 @@ def test_a_dead_borrower_leaves_no_place_taken_and_no_ninja_asleep(pool, ninja, 
                    env=dict(os.environ), **console_child.child_kwargs(redirected=True))
     assert not runs() and len(tmp_notes(pool)) == 1
     assert json.loads((tmp_path / "tok" / tmp_notes(pool)[0]).read_text())["ninjas"][0][0] == proc.pid
-    assert build_borrow.resume_orphans(pool) == 1
-    assert runs() and not tmp_notes(pool)
+    assert build_borrow.end_orphans(pool) == 1
+    proc.wait(20)   # it is ended, not resumed: nobody holds its tree lock or its places
+    assert not runs() and not tmp_notes(pool)
     both = [lane(pool), lane(pool)]
     assert [t.borrowed for t in both] == [6, 6]   # its places are free again
     for t in (own, *both):
         t.close()
+
+
+def test_only_the_process_the_note_names_is_ended(pool, ninja):
+    """Windows hands out a process number again: number and start time must both match, for the builder and for its ninja."""
+    proc, runs = ninja
+    os.makedirs(pool, exist_ok=True)
+    note, me = os.path.join(pool, "paused-1.json"), psutil.Process()
+
+    def orphans(owner, ninjas):
+        with open(note, "w", encoding="utf-8") as f:
+            json.dump({"owner": owner, "ninjas": ninjas}, f)
+        return build_borrow.end_orphans(pool)
+    mine, gone = [me.pid, me.create_time()], [me.pid, me.create_time() - 100]
+    assert orphans(gone, [[proc.pid, proc.create_time() - 100]]) == 0 and runs()     # another program has the number now
+    assert orphans(gone, [[proc.pid, proc.create_time() + 0.5]]) == 0 and runs()
+    assert orphans(mine, [[proc.pid, proc.create_time()]]) == 0 and runs()           # its builder lives
+    assert orphans(gone, [[proc.pid, proc.create_time()]]) == 1
+    proc.wait(20)
+
+
+def test_an_orphans_steps_end_with_it(pool, tmp_path):
+    out = tmp_path / "step"
+    code = ("import subprocess,sys\np=subprocess.Popen([sys.executable,'-c',sys.argv[2],sys.argv[1]],creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))\n"
+            "p.wait()\n")
+    top = subprocess.Popen([sys.executable, "-c", code, str(out), COUNTER], **console_child.child_kwargs(redirected=True))
+    try:
+        until(lambda: out.exists() and out.read_text())
+        p, me = psutil.Process(top.pid), psutil.Process()
+        steps = p.children(recursive=True)
+        os.makedirs(pool, exist_ok=True)
+        with open(os.path.join(pool, "paused-1.json"), "w", encoding="utf-8") as f:
+            json.dump({"owner": [me.pid, 1.0], "ninjas": [[p.pid, p.create_time()]]}, f)
+        assert steps and build_borrow.end_orphans(pool) == 1
+        assert not psutil.wait_procs(steps, timeout=20)[1]
+    finally:
+        top.kill()
+        top.wait()
 
 
 def test_a_live_borrowers_ninja_stays_paused(pool, ninja, monkeypatch):
@@ -178,7 +216,7 @@ def test_a_live_borrowers_ninja_stays_paused(pool, ninja, monkeypatch):
     keeper = build_borrow.Keeper(lent, poll_s=0.02, free=lambda: True, ninjas=lambda: [proc], say=lambda _: None)
     m = merge(pool, monkeypatch)
     until(lambda: keeper.stopped and tmp_notes(pool))
-    assert build_borrow.resume_orphans(pool) == 0 and not runs()
+    assert build_borrow.end_orphans(pool) == 0 and not runs() and proc.is_running()
     m.close()
     keeper.close()
     assert runs()
@@ -195,3 +233,26 @@ def test_warm_owner_and_merge_builds_never_borrow(pool, monkeypatch):
     assert len(build_tokens.acquire(2, **kw)) == 0
     assert not asked.is_set()
     own.close()
+
+
+def test_a_queued_owner_build_gets_a_freed_lane_place_before_a_borrower(pool):
+    """Self-review of 28369b110a: the Keeper looks every second, the queue every two, so the borrower took the places the owner stood in line for."""
+    a, b, lent = lane(pool), lane(pool), lane(pool)
+    assert (a.borrowed, b.borrowed, lent.borrowed) == (0, 0, 6)
+    got, looks, go_on = [], threading.Event(), threading.Event()
+
+    def nap(_):
+        looks.set()
+        go_on.wait(20)
+    owner = threading.Thread(target=lambda: got.append(build_tokens.acquire(6, total=24, directory=pool, owner=True, timeout_s=20, sleep=nap)))
+    owner.start()
+    assert looks.wait(20)
+    a.close()   # a lane place comes free while the owner's build sleeps between two looks
+    assert lent.settle() == "lent" and lent.borrowed == 6
+    go_on.set()
+    owner.join(30)
+    assert len(got[0].handles) == 6
+    b.close()
+    assert lent.settle() == "own"   # nobody of the owner's waits now
+    for t in (lent, *got):
+        t.close()
