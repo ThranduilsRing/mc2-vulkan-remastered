@@ -661,17 +661,22 @@ void BldgAppearanceType::init (mc2::czstring fileName)
 			rs->SetLightRGBs(hotPinkRGB, hotGreenRGB, hotYellowRGB);
 
 	drawnBox = {};
-	const auto draws = [&](const TG_TypeMultiShape* shape, bool moves) {
+	const auto draws = [&](const TG_TypeMultiShape* shape, long jointIndex = -1) {
 		if (!shape) return;
-		shape->growDrawnBox(drawnBox, nullptr, moves ? rotationalNodeId : nullptr, moves ? elevationNodeId : nullptr);
-		if (moves) for (const auto& animation : bdAnimData)
-			if (animation) shape->growDrawnBox(drawnBox, animation.get(), rotationalNodeId, elevationNodeId);
+		shape->growDrawnBox(drawnBox, nullptr, rotationalNodeId, elevationNodeId, jointIndex);
+		for (const auto& animation : bdAnimData)
+			if (animation) shape->growDrawnBox(drawnBox, animation.get(), rotationalNodeId, elevationNodeId, jointIndex);
 	};
-	for (const auto& shape : bldgShape) draws(shape.get(), true);
-	draws(bldgRenderShape.get(), true);
-	for (const auto& shape : bldgRenderLods) draws(shape.get(), true);
-	draws(bldgDmgShape.get(), false);
-	draws(bldgDmgRenderShape.get(), false);
+	for (const auto& shape : bldgShape) draws(shape.get());
+	draws(bldgRenderShape.get());
+	for (const auto& shape : bldgRenderLods) draws(shape.get());
+	// The damage shape keeps playing the gesture, and the turret turn goes to the node index found in the intact shape.
+	long intactJoint = -1;
+	if (TG_TypeMultiShape* intact = getBldgRenderShape(0); intact && S_stricmp(rotationalNodeId, "NONE") != 0)
+		for (long n = 0; n < intact->GetNumShapes() && intactJoint < 0; ++n)
+			if (S_stricmp(intact->GetNodeId(n), rotationalNodeId) == 0) intactJoint = n;
+	draws(bldgDmgShape.get(), intactJoint);
+	draws(bldgDmgRenderShape.get(), intactJoint);
 }
 
 void BldgAppearanceType::registerRenderShapes (void)

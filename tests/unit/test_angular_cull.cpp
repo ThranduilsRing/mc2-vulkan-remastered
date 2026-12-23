@@ -113,7 +113,29 @@ TEST_CASE("angular_cull: the drawn box holds an animated part in every pose and 
     }
     CHECK(std::max(std::fabs(box.mn.x), std::fabs(box.mx.x)) > 29.9f);   // the arm swung to x
     CHECK(box.mx.z > 29.9f);
+    // A pop-up turret: its track only moves the node, no rotation. The raised gun belongs to the box.
+    const std::vector<glm::vec3> rise{{0, 4, 0}, {0, 24, 0}, {0, 44, 0}};
+    std::vector<mc2::DrawnTrack> tracks(2);
+    tracks[1] = {nullptr, rise.data(), 3};
+    mc2::DrawnBox raised, rest;
+    mc2::growDrawnBox(raised, nodes, std::span<const mc2::DrawnTrack>(tracks));
+    CHECK((raised.mx == glm::vec3(2, 45, 30)));
+    // A track that only turns the node leaves it on its own offset; a node without a track rests.
+    const glm::quat quarter = mc2::math::quatFromEuler(mc2::math::Euler(0.0f, 1.5707963f, 0.0f));
+    tracks[1] = {&quarter, nullptr, 1};
+    mc2::DrawnBox turned;
+    mc2::growDrawnBox(turned, nodes, std::span<const mc2::DrawnTrack>(tracks));
+    CHECK(std::max(std::fabs(turned.mn.x), std::fabs(turned.mx.x)) > 29.9f);
+    CHECK(turned.mx.y == doctest::Approx(5.0f));
+    tracks[1] = {};
+    mc2::growDrawnBox(rest, nodes, std::span<const mc2::DrawnTrack>(tracks));
+    CHECK((rest.mx == glm::vec3(2, 5, 30)));
+    // The raised gun also turns: the ball stands where the track has moved the joint.
     nodes[1].turns = true;
+    tracks[1] = {nullptr, rise.data(), 3};
+    mc2::DrawnBox raisedJoint;
+    mc2::growDrawnBox(raisedJoint, nodes, std::span<const mc2::DrawnTrack>(tracks));
+    CHECK(raisedJoint.mx.y > 74.0f);
     mc2::DrawnBox joint;
     mc2::growDrawnBox(joint, nodes, [](int) { return static_cast<const mc2::sim::PoseNodeInput*>(nullptr); });
     CHECK(joint.mn.x < -30.0f);

@@ -127,7 +127,7 @@ class TG_TypeMultiShape
 	public:
 		// Adds every part this shape can draw (light cones aside): at rest, or in every frame of `anim`. Parts below a node named by
 		// a joint turn to any angle. The view cull uses it; minBox/maxBox stay the gameplay box.
-		void growDrawnBox (mc2::DrawnBox& box, const TG_AnimateShape* anim = nullptr, mc2::czstring joint = nullptr, mc2::czstring joint2 = nullptr) const;
+		void growDrawnBox (mc2::DrawnBox& box, const TG_AnimateShape* anim = nullptr, mc2::czstring joint = nullptr, mc2::czstring joint2 = nullptr, long jointIndex = -1) const;
 
 		void init (void)
 		{
