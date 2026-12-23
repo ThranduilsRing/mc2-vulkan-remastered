@@ -551,11 +551,11 @@ def linux_only_options(args) -> list[str]:
 
 
 def orders_refusal(args) -> str | None:
-    """Why the order files given here are refused: both or none, and not beside the combat fixture."""
+    """Why the order files given here are refused: both or none, and not beside the fixture options."""
     if bool(args.host_orders) != bool(args.client_orders):
         return "--host-orders and --client-orders go together: give both order files or none"
-    if args.host_orders and args.combat:
-        return "--host-orders and --client-orders replace the fixture; do not combine with --combat"
+    if args.host_orders and (args.combat or args.force_desync or args.roster or args.lobby):
+        return "--host-orders and --client-orders replace the fixture; do not combine with --combat, --force-desync, --roster or --lobby"
     return None
 
 

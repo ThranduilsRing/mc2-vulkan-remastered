@@ -140,7 +140,9 @@ def test_the_normal_clock_duration_leaves_room_for_the_rendezvous(tmp_path, monk
 
 
 @pytest.mark.parametrize("extra,message", [(["--host-orders", "h.txt"], "go together"), (["--client-orders", "c.txt"], "go together"),
-                                           (["--host-orders", "h.txt", "--client-orders", "c.txt", "--combat"], "--combat")])
+                                           (["--host-orders", "h.txt", "--client-orders", "c.txt", "--combat"], "--combat"),
+                                           (["--host-orders", "h.txt", "--client-orders", "c.txt", "--force-desync", "50"], "--force-desync"),
+                                           (["--host-orders", "h.txt", "--client-orders", "c.txt", "--roster", "4"], "--roster")])
 def test_order_files_are_both_or_none_and_not_with_combat(tmp_path, monkeypatch, capsys, extra, message):
     out = tmp_path / "proof"
     monkeypatch.setattr(sys, "argv", ["run_mp_loopback_proof.py", "--install", str(tmp_path), "--out", str(out), *extra])
