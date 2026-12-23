@@ -927,6 +927,9 @@ def test_runner_cutoff_is_not_run_only_while_the_pair_progressed(tmp_path, runne
     if expected == "NOT RUN":
         assert "780 s" in row["first_error"] and "513 equal steps" in row["first_error"]
         assert "loading took 161 s" in row["first_error"]
+        # A wrong mission, refused order or wrong build is not hidden behind the runner limit.
+        result["run_errors"] = ["client: session.trace names mission mc2_04, not mc2_10"]
+        assert pair.sweep_row("mc2_10", result, seconds=781, limit=780)["result"] == "FAIL"
 
 
 @pytest.mark.parametrize("mission", [None, "mc2_05"])
@@ -1071,3 +1074,8 @@ def test_compare_only_reads_mission_and_orders_from_the_verdict(tmp_path, monkey
     verdict["orders"] = "file"
     (out / "verdict.json").write_text(json.dumps(verdict))
     assert pair.main(argv) == 1
+    del verdict["orders"]   # a --mission verdict from before r7 says nothing about its orders
+    (out / "verdict.json").write_text(json.dumps(verdict))
+    with pytest.raises(SystemExit) as exc:
+        pair.main(argv)
+    assert exc.value.code == 2

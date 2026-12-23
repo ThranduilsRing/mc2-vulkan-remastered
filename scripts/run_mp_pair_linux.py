@@ -681,9 +681,10 @@ def evaluate_run(args, peers, codes, ticks, receipt):
     mission = getattr(args, "mission", None)
     result.update(mission=mission or "mc2_01", orders=orders, build=build_fingerprints(peers))
     if mission:
-        errors.extend(mission_identity_errors(peers, mission))
-        errors.extend(refused_order_errors(peers))
-        errors.extend(build_errors(result["build"]))
+        # A wrong mission, a refused order or a wrong build is a FAIL even when the runner limit cut the pair off.
+        result["run_errors"] = (mission_identity_errors(peers, mission) + refused_order_errors(peers)
+                                + build_errors(result["build"]))
+        errors.extend(result["run_errors"])
     if complete:
         errors.extend(autowin_errors(peers))
         # The tick and wall caps are failure limits: the mission must end by itself below them.
@@ -754,9 +755,12 @@ RUNNER_LIMIT = "TimeoutError: pair exceeded proof timeout"
 
 def runner_cutoff(result, limit):
     """Why a pair the runner itself stopped at its wall limit is NOT RUN, or None. Only while the pair was still stepping within 10 s
-    of the limit; a differing step, a game STOP line, a hang and a pair that never stepped stay FAIL."""
+    of the limit; a differing step, a game STOP line, a hang, a pair that never stepped, a wrong mission, a refused order and a
+    wrong build stay FAIL."""
     # first_failure ranks a differing step, a game STOP line and an early T row above the runner's error.
     if result.get("runner_error") != RUNNER_LIMIT or result.get("first_failure") != f"runner: {RUNNER_LIMIT}":
+        return None
+    if result.get("run_errors"):
         return None
     walls = [w for w in result.get("last_tick_wall") or [] if w is not None]
     if not walls or max(walls) < limit - 10:
@@ -925,6 +929,8 @@ def main(argv=None):
         original = json.loads((args.out / "verdict.json").read_text(encoding="utf-8"))
         if args.mission and original.get("mission") not in (None, args.mission):
             refuse(f"--compare-only: the verdict is for {original['mission']}, not {args.mission}")
+        if (args.mission or original.get("mission") not in (None, "mc2_01")) and "orders" not in original:
+            refuse("--compare-only: a --mission verdict without an orders field predates r7; run the pair again")
         # The run's mission and orders come from its verdict: a run without orders is judged as one.
         args.orders = original.get("orders")
         if args.orders in ("none", "file") and not args.complete_mission:
