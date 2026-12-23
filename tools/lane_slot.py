@@ -50,7 +50,7 @@ RETIRING_SLOTS = [f"A:/Games/mc2-slot{n:02d}" for n in configure_ninja.RETIRING_
 assert not set(SLOT_PATHS) & set(RETIRING_SLOTS), "a slot cannot be both pooled and retiring"
 MAIN_ROOT = "A:/Games/mc2-main"
 from smoke_lib.paths import (CRASH_ROOT, INSTALL_ROOT, LANE_INSTALL_ROOT, LANE_INSTALL_ROOTS, PROTECTED_PREFIXES, SCRATCH_ROOT, STRAY_ROOT,  # noqa: E402
-                             is_protected_install, scratch_roots)
+                             is_protected_install, place_of_tree, scratch_roots)
 
 INSTALLS = INSTALL_ROOT
 LANE_INSTALLS = LANE_INSTALL_ROOT   # new lane installs live next to a lean seed (D:/mc2-seed since 12-22); INSTALLS keeps merge + legacy installs
@@ -1075,6 +1075,7 @@ def _protection(entries):
             names.add(git(p, "symbolic-ref", "--short", "-q", "HEAD")[1])
     protected_paths = {norm(d) for name in names for d in install_dirs(name)}
     protected_paths.update(norm(f"{root}/{os.path.basename(slot_install(p))}") for p in SLOT_PATHS if norm(p) in held for root in install_roots())
+    protected_paths.update(norm(f"{root}/{place}{second}") for place in map(place_of_tree, held) if place for root in install_roots() for second in ("", "-b"))
     # A registered absolute deploy path (possibly nested, e.g. <installs>/cx/live) is protected as written; gc_target_unsafe then keeps its parents.
     protected_paths.update(norm(e["deploy_lane"]) for e in entries if os.path.isabs(e.get("deploy_lane") or ""))
     return held, names, protected_paths
