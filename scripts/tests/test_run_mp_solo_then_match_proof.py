@@ -47,7 +47,7 @@ def test_abort_reload_menu_stops_after_unload_and_clears_fixture():
         assert row in branch
     assert "logistics->getMissionBegin()->beginSplash();" in phase
     assert "[ABORT_RELOAD] cycle=%zu phase=menu next=%s" in branch  # existing frozen tag shape
-    assert "elapsed >= 60 && scenarioTime >= 60 && !eye->inMovieMode" in source
+    assert "elapsed >= f.waitSeconds && scenarioTime >= f.waitSeconds && !eye->inMovieMode" in source
 
 
 def test_peer_launch_uses_same_gate_real_input_and_no_global_tick_budget(proof, tmp_path, monkeypatch):
