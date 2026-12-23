@@ -1,6 +1,7 @@
 """Negative controls for E0: absent facts and stale outputs cannot become proof."""
 import atexit
 import importlib.util
+import os
 import shutil
 from pathlib import Path
 import sys
@@ -224,6 +225,14 @@ class ObjectiveScalarGradingTests(unittest.TestCase):
                       edited.replace(b'// keep', b'// changed'), edited.replace(b'st Title', b'x Title')):
             with self.subTest(wrong=wrong), self.assertRaises(ValueError):
                 grade_objective_edit(before, wrong, "Title")
+
+
+def panel_picture(path):
+    """A capture of the right size and with enough colours: one file of 4 MB for the run, linked into each fixture."""
+    whole = TEMP_ROOT / "panels-whole.bmp"
+    if not whole.exists():
+        whole.write_bytes(b"BM" + bytes(52) + bytes(range(256)) * (1440 * 960 * 3 // 256))
+    os.link(whole, path)
 
 
 @contextmanager
@@ -1179,7 +1188,7 @@ class PanelGateTests(unittest.TestCase):
             for stem in ("before", "resolved"):
                 rows = [f"Team0Objective1Condition{i}\t{'Missing' if i == 0 and stem == 'before' else 'Resolved'}\t{'' if i == 0 and stem == 'before' else target}\t{'no eligible XY target' if i == 0 and stem == 'before' else 'unique eligible XY target'}" for i in range(3)]
                 (directory / f"objective-rows-{stem}.tsv").write_text("\n".join(rows))
-        (directory / "panels.bmp").write_bytes(b"BM" + bytes(52) + (bytes(range(256)) * (1440 * 960 * 3 // 256)))
+        panel_picture(directory / "panels.bmp")
         return directory
 
     def test_each_new_row_requires_changed_output_and_widget_reach(self):
@@ -1207,6 +1216,7 @@ class PanelGateTests(unittest.TestCase):
             with self.subTest(stage=stage), self.assertRaises(ValueError):
                 smoke.grade_panel("unit_panel", directory, 0)
             path.write_bytes(original)
+        (directory / "panels.bmp").unlink()   # a link to the shared picture
         (directory / "panels.bmp").write_bytes(b"BM" + bytes(52 + 1440 * 960 * 3))
         with self.assertRaisesRegex(ValueError, "rendered panel"):
             smoke.grade_panel("unit_panel", directory, 0)
@@ -1256,7 +1266,7 @@ class ChooserGateTests(unittest.TestCase):
             lines.extend(f"[EDITOR_CHOOSER_VIEW v1] family={family} stage={stage} changed=1 widgets=1" for stage in ("browse", "search"))
         lines.append(reference_evidence(verify_frozen()))
         (directory / "shell.log").write_text("\n".join(lines))
-        (directory / "panels.bmp").write_bytes(b"BM" + bytes(52) + bytes(range(256)) * (1440 * 960 * 3 // 256))
+        panel_picture(directory / "panels.bmp")
         return directory
 
     def grade(self, directory):

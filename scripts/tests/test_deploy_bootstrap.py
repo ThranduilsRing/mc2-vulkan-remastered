@@ -108,6 +108,8 @@ def test_fresh_lane_deploy_manifest(tmp_path, monkeypatch, capsys, complete):
             manifest.write(f"{atlas.as_posix()},00,5,c,t,1,1\n")
     monkeypatch.setattr(dp, "INSTALL_ROOT", install_root)
     monkeypatch.setattr(dp, "LEAN_SEED_ROOT", seed)
+    monkeypatch.setattr(dp, "ensure_terrain_materials", lambda target: {})   # the real copy and cook wrote 260 MB for each case
+    monkeypatch.setattr(dp, "ensure_engine_normal_cooks", lambda target: None)
     monkeypatch.setattr(dp, "sweep_deploy_packs", lambda: None)
     monkeypatch.setattr(dp, "check_locks", lambda *args: None)
     monkeypatch.setattr(dp, "take_folder_lease", lambda *args: False)
