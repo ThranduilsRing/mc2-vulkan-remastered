@@ -4,6 +4,7 @@
 #include "../../RenderCore/open_water.h"
 #include <cmath>
 #include <cstring>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -161,4 +162,39 @@ TEST_CASE("OpenWater/low ground far behind an open beach keeps the run-up of the
             CAPTURE(y);
             CHECK(f.value[x + y * side] == 1.0f);
         }
+}
+
+TEST_CASE("OpenWater/a pit or a corner inlet on an open beach is no still lake: the beach keeps the sea's surf") {
+    // mc2_01 airfield beach: one vertex below the water at (70, 52), joined to the sea only along the drawn triangle's diagonal.
+    const auto& m = stock("mc2_01");
+    const auto h = decode(m);
+    REQUIRE(h[70 + 52 * m.side] < 0.5f);
+    const auto f = mc2::openwater::build(h, m.side, 0.5f);
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx) {
+            CAPTURE(dx);
+            CAPTURE(dy);
+            CHECK(f.value[(70 + dx) + (52 + dy) * m.side] == 1.0f);
+        }
+    // Made up: a sea on the west edge (x < 20), a corner inlet at (21, 30) that meets the sea at (20, 29) only on the diagonal,
+    // a pit one vertex inland at (23, 10) and a crater of 2 vertices at (24, 50) (25, 50).
+    const int side = 64;
+    std::vector<float> s(static_cast<size_t>(side) * side, 1.0f);
+    for (int y = 0; y < side; ++y)
+        for (int x = 0; x < 20; ++x) s[x + y * side] = 0.0f;
+    s[20 + 29 * side] = 0.0f;
+    s[21 + 30 * side] = 0.0f;
+    s[23 + 10 * side] = 0.0f;
+    s[24 + 50 * side] = 0.0f;
+    s[25 + 50 * side] = 0.0f;
+    const auto g = mc2::openwater::build(s, side, 0.5f);
+    for (const auto [x, y] : {std::pair{20, 31}, std::pair{23, 10}, std::pair{24, 10}, std::pair{22, 10},
+                              std::pair{24, 50}, std::pair{25, 50}, std::pair{26, 50}, std::pair{25, 51}}) {
+        CAPTURE(x);
+        CAPTURE(y);
+        CHECK(g.value[x + y * side] == 1.0f);
+    }
+    // The corner inlet is part of the sea now, 437 wu out from its wide water (past a spur of one vertex): the start of the fade, no still lake.
+    CHECK(g.value[21 + 30 * side] > 0.95f);
+    CHECK(g.value[22 + 31 * side] > 0.95f);
 }
