@@ -85,7 +85,12 @@ void BattleMech::restoreHeatCapacity() {
 	rederiveHeatCapacity();
 }
 
-std::string BattleMech::savedChassisStem(const MechData& data) {
+bool BattleMech::namesOtherChassis(std::string_view chassis) {
+	const char* typeName = getObjectType()->getAppearanceTypeName();
+	return !typeName || !mc2::str::iequals(mc2::str::file_stem(typeName), mc2::str::file_stem(chassis));
+}
+
+std::string BattleMech::savedChassisStem(const MechData& data, const char* typeName) {
 	const auto text = [](std::span<const char> field) { return std::string(field.data(), strnlen(field.data(), field.size())); };
 	const auto installed = [](std::string_view file) {
 		std::string stem = mc2::str::file_stem(file);
@@ -93,6 +98,16 @@ std::string BattleMech::savedChassisStem(const MechData& data) {
 		path.init(objectPath, stem.c_str(), ".csv");
 		return !stem.empty() && fileExists(path) ? stem : std::string();
 	};
+	if (typeName) {
+		// The type has a body. Only a recorded name that is another chassis replaces it: the player chose that file in logistics while the map's
+		// type of the same number names something else. A stock record holds the type's own name.
+		const std::string recorded = mc2::str::file_stem(text(data.appearanceTypeID));
+		if (recorded.empty() || recorded == "NONE" || mc2::str::iequals(recorded, mc2::str::file_stem(typeName))) return {};
+		const std::string stem = installed(recorded);
+		if (stem.empty())
+			MC2_LOG(Io, Warn, "saved mech chassis {} is not installed; using the type's {}", recorded, typeName);
+		return stem;
+	}
 	std::string stem = text(data.appearanceTypeID);
 	if (stem != "NONE")
 		if (stem = installed(stem); !stem.empty()) return stem;
@@ -1071,13 +1086,14 @@ void BattleMech::CopyTo (MechData *data)
 
 	Mover::CopyTo(data);
 	if (!chassisStem.empty() && chassisStem.size() < sizeof(data->appearanceTypeID))
-		strcpy(data->appearanceTypeID, chassisStem.c_str());   // the type has no name to save
+		strcpy(data->appearanceTypeID, chassisStem.c_str());   // the type has no name to save, or that of another chassis
 }
 
 void BattleMech::Load (MechData *data)
 {
 	Mover::Load(data);
-	chassisStem = getObjectType()->getAppearanceTypeName() ? std::string() : savedChassisStem(*data);
+	// The object loader asked before it chose the body (a mech with a body keeps that answer, and its warning is not repeated).
+	if (!appearance) chassisStem = savedChassisStem(*data, getObjectType()->getAppearanceTypeName());
 
 	chassisClass				                        = data->chassisClass;                                        
 	chassisBR 					                        = data->chassisBR;                                           
