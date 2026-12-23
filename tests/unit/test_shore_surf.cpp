@@ -484,47 +484,6 @@ TEST_CASE("AtollSwell/slope: the slope the light sees is the slope of the waves 
     CHECK(slope / rise == doctest::Approx(1.0).epsilon(0.03));
 }
 
-TEST_CASE("AtollRipple/sweep: the ripples have no jump in time, along any way or when the camera zooms, for every pixel size") {
-    using namespace shoresurf;
-    Sweep time, away, zoom;
-    int i = 0;
-    const auto ripple = [](float2 at, float t, float gain, float px) {   // times 5: what a facet does to the mirrored sky (facet in water_geom.frag)
-        const AtollRipple r = atRipple(at, t, gain, px);
-        return std::array<float, 4>{5.0f * r.slope.x, 5.0f * r.slope.y, 12.5f * r.seen, 12.5f * r.lost};
-    };
-    for (const float gain : {0.55f, 1.0f})
-        for (const float px : {0.02f, 0.3f, 0.7f, 1.5f, 4.0f, 9.0f, 14.0f, 40.0f})
-            for (int k = 0; k < 4; ++k) {
-                const Case c = place(++i);
-                sweep(time, c.time, c.time + 12.0, 0.01, kTime, [&](float t) { return ripple(c.at, t, gain, px); });
-                sweep(away, 0.0, 120.0, 0.02, kWide, [&](float x) { return ripple(c.at + float2(0.7f * x, x), c.time, gain, px); });
-                sweep(zoom, 0.0, 20.0, 0.01, kWide, [&](float p) { return ripple(c.at, c.time, gain, p); });
-            }
-    CAPTURE(time.jump); CAPTURE(time.at); CAPTURE(away.jump); CAPTURE(away.at); CAPTURE(zoom.jump); CAPTURE(zoom.at);
-    CHECK(time.jump < kSweep); CHECK(away.jump < kSweep); CHECK(zoom.jump < kSweep);
-    CHECK(time.high > 0.9f);
-}
-
-TEST_CASE("AtollRipple/light: what the pixels no longer show goes into the width of the glint, so the brightness stays the same at every distance") {
-    using namespace shoresurf;
-    for (const float px : {0.0f, 0.7f, 1.6f, 4.0f, 9.0f}) {
-        double x = 0, y = 0, xy = 0, seen = 0;
-        for (int k = 0; k < 60000; ++k) {
-            const Case c = place(k);
-            const float2 at = c.at + float2(0.137f * static_cast<float>(k % 997), 0.211f * static_cast<float>(k % 1013));
-            const AtollRipple r = atRipple(at, c.time, 1.0f, px), all = atRipple(at, c.time, 1.0f, 0.0f);
-            x += r.slope.x * r.slope.x; y += r.slope.y * r.slope.y; xy += r.slope.x * r.slope.y; seen += r.seen;
-            if (std::fabs(r.seen + r.lost - all.seen) > 1.0e-6f || all.lost != 0.0f) FAIL("seen + lost is not the whole variance");
-        }
-        CAPTURE(px); CAPTURE(x / seen); CAPTURE(y / seen);
-        CHECK((x + y) / (2.0 * seen) == doctest::Approx(1.0).epsilon(0.02));   // the variance the shader counts on is the one it draws
-    }
-    for (int k = 0; k < 50; ++k) {   // past 0.85 of the largest cell nothing is left to flicker
-        const AtollRipple r = atRipple(place(k).at, place(k).time, 1.0f, 0.85f * AT_RIP[3].z);
-        CHECK((r.slope.x == 0.0f && r.slope.y == 0.0f && r.seen == 0.0f && r.lost > 0.0f));
-    }
-}
-
 TEST_CASE("AtollPlace/sweep: the lagoon, the shallows and the mirrored sky have no edge that ends at a line") {
     using namespace shoresurf;
     Sweep across, along, shallow, bank, sky;

@@ -160,7 +160,7 @@ if(MC2_VULKAN)
         # No layout-affecting header members (extern "C" entry points only).
         # No layout-affecting header members (extern "C" entry points only).
         list(APPEND SOURCES vulkan_water_island.cpp)
-        list(APPEND SOURCES vulkan_water_island_images.cpp vulkan_water_island_init.cpp vulkan_water_island_run.cpp vulkan_water_reflect_bake.cpp)
+        list(APPEND SOURCES vulkan_water_island_images.cpp vulkan_water_island_init.cpp vulkan_water_island_run.cpp vulkan_water_wave_field.cpp vulkan_water_reflect_bake.cpp)
         # Native fog pair on the shared Vulkan scene depth/color attachments.
         list(APPEND SOURCES vulkan_post_fog_native.cpp)
         # VK-POST-SCREENFX-NATIVE-1 (rung 8.3): cloud-shadow + shoreline-foam

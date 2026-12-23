@@ -41,6 +41,7 @@ def test_water_prewarm_builds_fft_and_wave_packets():
     fn = body(src("vulkan_water_island_run.cpp"), 'extern "C" int mc2_vk_water_island_prewarm')
     assert "ensure_shore_fft(s)" in fn
     assert "prepare_wave_packets(" in fn
+    assert "ensure_wave_field(" in fn and "water_wave_field.comp.spv" in src("vulkan_water_wave_field.cpp")
     assert "ensure_shore_fft(s)" in body(src("vulkan_water_island_images.cpp"), "bool prepare_shore_fft(")
 
 

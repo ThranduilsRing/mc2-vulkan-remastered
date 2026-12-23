@@ -67,6 +67,14 @@
     },
     {
       "array": [],
+      "binding": 20,
+      "class": "textures",
+      "name": "u_waveField",
+      "set": 0,
+      "type": "sampler2DArray"
+    },
+    {
+      "array": [],
       "binding": 24,
       "class": "textures",
       "name": "moverShadowMap",
@@ -203,7 +211,7 @@
           "name": "stamps",
           "offset": 0,
           "row_major": false,
-          "type": "_4413"
+          "type": "_5219"
         },
         {
           "array": [],
@@ -212,7 +220,7 @@
           "name": "counts",
           "offset": 4096,
           "row_major": false,
-          "type": "_4417"
+          "type": "_5223"
         },
         {
           "array": [],
@@ -221,7 +229,7 @@
           "name": "indices",
           "offset": 8192,
           "row_major": false,
-          "type": "_4420"
+          "type": "_5226"
         },
         {
           "array": [],
@@ -230,7 +238,7 @@
           "name": "rocks",
           "offset": 139264,
           "row_major": false,
-          "type": "_4423"
+          "type": "_5229"
         },
         {
           "array": [],
@@ -239,7 +247,7 @@
           "name": "rockRanges",
           "offset": 172032,
           "row_major": false,
-          "type": "_4426"
+          "type": "_5232"
         },
         {
           "array": [],
@@ -248,7 +256,7 @@
           "name": "rockIndices",
           "offset": 188416,
           "row_major": false,
-          "type": "_4429"
+          "type": "_5235"
         }
       ],
       "name": "reactiveBuffer",
@@ -362,7 +370,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_10665"
+          "type": "_11857"
         }
       ],
       "name": "poolLights",
@@ -419,7 +427,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_8526"
+          "type": "_9548"
         }
       ],
       "name": "sunRows",
@@ -837,7 +845,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_7331"
+          "type": "_8353"
         }
       ],
       "name": "MoverShadowFrame_std140",
@@ -1870,7 +1878,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_6193"
+          "type": "_7060"
         },
         {
           "array": [],
@@ -1906,7 +1914,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_6196"
+          "type": "_7062"
         },
         {
           "array": [],
