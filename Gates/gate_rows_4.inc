@@ -142,7 +142,7 @@ L(Lead0Kill, "MC2_VK_SHARED_GBUFFER", Bool, true, "vk", "", "Retired: the Vulkan
 // VK-P10 TERRAIN TIER-1: the terrain in-place shared-GBuffer co-write region.
 P("MC2_VK_SUN_CACHE_PX", Float, 1000.0, "vk", "", "Terrain sun cache: answers a uniform texel only where it spans at most this many screen pixels (default 1000: every zoom; rt_terrain_sun_cache.glsl).", clampRange(0.5, 1000.0) | verified),
 // history: docs/gate-history.md#MC2_VK_VFX_TRACE
-P("MC2_VK_WATER_MASK", Int, 7, "vk", "", "Reflection mask: 1 blocks, 2 dilate, 4 depth, 0 legacy, +8 compare. Debug: +16 15% rim, +32 no scissor, +64 no wet mask, +128 keep terrain, +256 keep props, +512 extend near, +1024 extend far, +2048 old image edge. Reference=503; default=7.", clampRange(0, 4095) | verified),
+P("MC2_VK_WATER_MASK", Int, 7, "vk", "", "Mask 1 blocks 2 dilate 4 depth, 0 legacy, +8 compare. Debug: +16 15% rim, +32 no scissor, +64 no mask, +128/256 all terrain/props, +512/1024 near/far, +2048 old", clampRange(0, 4095) | verified),
 L(Lead1, "MC2_VSYNC", Bool, false, "vk", "", "", passthrough | verified),
 G("MC2_VULKAN_SPV_DIR", String, "shaders/vulkan", "vk", "", "", passthrough | verified),  // default not derivable from the tree
 G("MC2_VULKAN_VALIDATION", String, "", "vk", "", "", passthrough | verified),
