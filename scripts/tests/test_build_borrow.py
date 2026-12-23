@@ -210,6 +210,35 @@ def test_an_orphans_steps_end_with_it(pool, tmp_path):
         top.wait()
 
 
+@pytest.mark.parametrize("server", ["sccache.exe", "mspdbsrv.exe", "some-new-helper.exe"])
+def test_a_server_that_a_step_started_survives_the_end_of_its_build(pool, tmp_path, monkeypatch, server):
+    """Owner 12-23: only the crashed build's own programs end. The servers serve every build; what they started is not the build's either."""
+    spawn = "import subprocess,sys\np=subprocess.Popen([sys.executable,*sys.argv[1:]],creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))\np.wait()\n"
+    out = tmp_path / "work"
+    # ninja -> step -> server -> its worker (which counts)
+    top = subprocess.Popen([sys.executable, "-c", spawn, "-c", spawn, "-c", spawn, "-c", COUNTER, str(out)], **console_child.child_kwargs(redirected=True))
+    p, chain = psutil.Process(top.pid), []
+    try:
+        until(lambda: out.exists() and out.read_text())
+        chain = p.children(recursive=True)
+        step, helper, worker = chain[-3:]   # a venv's python.exe may add a process in front
+        real = build_borrow._name
+        monkeypatch.setattr(build_borrow, "_name", lambda q: server if q.pid == helper.pid else real(q))
+        os.makedirs(pool, exist_ok=True)
+        with open(os.path.join(pool, "paused-1.json"), "w", encoding="utf-8") as f:
+            json.dump({"owner": [os.getpid(), 1.0], "ninjas": [[p.pid, p.create_time()]]}, f)
+        assert build_borrow.end_orphans(pool) == 1
+        assert not psutil.wait_procs([p, step], timeout=20)[1]
+        assert helper.is_running() and worker.is_running() and moves(out)
+    finally:
+        for q in (*chain, top):
+            try:
+                q.kill()
+            except psutil.NoSuchProcess:
+                pass
+        top.wait()
+
+
 def test_a_live_borrowers_ninja_stays_paused(pool, ninja, monkeypatch):
     proc, runs = ninja
     own, lent = lane(pool, 12), lane(pool)

@@ -64,10 +64,29 @@ def _same(pid, created):
         return None
 
 
-def _end_tree(p):
-    """Kill a process and all below it; the top one first, so that it starts nothing more."""
+#: What a build starts for itself: the step's shell, compilers, linkers and script runners. Nothing else is ever ended, and nothing below it: a step
+#: can also start the compile cache server (sccache) or the debug-info server (mspdbsrv), which every other build on this PC then uses.
+OWN_PROGRAMS = {"ninja", "cmd", "sh", "cmake", "cl", "link", "lib", "rc", "mt", "cvtres", "ml64", "slangc", "dxc", "glslangvalidator", "py", "python", "python3"}
+
+
+def _own_steps(p):
+    """The build's own programs below `p`, parents first."""
     import psutil
-    tree = [p, *p.children(recursive=True)]
+    found = []
+    try:
+        below = p.children()
+    except psutil.Error:
+        return found
+    for q in below:
+        if _name(q).removesuffix(".exe") in OWN_PROGRAMS:
+            found += [q, *_own_steps(q)]
+    return found
+
+
+def _end_tree(p):
+    """Kill a build's ninja and its own steps (OWN_PROGRAMS); the ninja first, so that it starts nothing more."""
+    import psutil
+    tree = [p, *_own_steps(p)]
     for q in tree:
         try:
             q.kill()
