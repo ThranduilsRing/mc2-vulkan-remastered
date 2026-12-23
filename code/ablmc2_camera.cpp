@@ -745,7 +745,11 @@ void execIsPlayingVoiceOver(void)
 	// Returns a bool,  true if voiceover channel is active, false if not.
 
 	if (mc2::net::active())
-		ABLi_pushBoolean(matchScriptVoice.isPlaying(scenarioTime));
+	{
+		const bool playing = matchScriptVoice.isPlaying(scenarioTime);
+		logScriptVoiceAnswer(playing);
+		ABLi_pushBoolean(playing);
+	}
 	else
 		ABLi_pushBoolean(soundSystem->isPlayingVoiceOver());
 }

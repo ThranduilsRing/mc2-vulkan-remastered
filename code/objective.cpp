@@ -1181,7 +1181,11 @@ bool CPlayBIK::Read( FitIniFile* missionFile )
 
 int CPlayBIK::Execute()
 {
-	if (mc2::net::active()) matchScriptVoice.playFilm(m_pathname, scenarioTime);
+	if (mc2::net::active())
+	{
+		matchScriptVoice.playFilm(m_pathname, scenarioTime);
+		logScriptVoiceRequest("PlayBIK", m_pathname);
+	}
 	ControlGui::instance->playMovie( m_pathname.c_str() );
 	return true;
 }
@@ -1197,7 +1201,11 @@ bool CPlayWAV::Read( FitIniFile* missionFile )
 
 int CPlayWAV::Execute()
 {
-	if (mc2::net::active()) matchScriptVoice.queueWave(m_pathname, scenarioTime);
+	if (mc2::net::active())
+	{
+		matchScriptVoice.queueWave(m_pathname, scenarioTime);
+		logScriptVoiceRequest("PlayWAV", m_pathname);
+	}
 	soundSystem->playDigitalStream(m_pathname.c_str());
 	return true;
 }

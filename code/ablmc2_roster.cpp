@@ -1023,7 +1023,11 @@ void execPlayWave (void) {
 	char* fileName = ABLi_popCharPtr();
 	long type = ABLi_popInteger();
 
-	if (mc2::net::active()) matchScriptVoice.playWave(fileName ? fileName : "", scenarioTime);
+	if (mc2::net::active())
+	{
+		matchScriptVoice.playWave(fileName ? fileName : "", scenarioTime);
+		logScriptVoiceRequest("playWave", fileName ? fileName : "");
+	}
 	soundSystem->playSupportSample(-1, fileName);
 
 	ABLi_pushInteger(0);

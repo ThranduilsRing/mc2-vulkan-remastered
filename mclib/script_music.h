@@ -271,6 +271,8 @@ public:
 		// stopVoiceOver ends speech, not the picture occupying the film player.
 	}
 
+	double speechEndsAt() const { return std::max(waveEndsAt, filmVoiceEndsAt); }
+	size_t pendingCount() const { return pendingWaves.size(); }
 	void reset() { *this = ScriptVoice{}; }
 };
 

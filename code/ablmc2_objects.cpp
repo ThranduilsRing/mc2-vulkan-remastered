@@ -600,7 +600,11 @@ void execPlayVideo(void) {
 
 	char* fileName = ABLi_popCharPtr();
 
-	if (mc2::net::active()) matchScriptVoice.playFilm(fileName ? fileName : "", scenarioTime);
+	if (mc2::net::active())
+	{
+		matchScriptVoice.playFilm(fileName ? fileName : "", scenarioTime);
+		logScriptVoiceRequest("playVideo", fileName ? fileName : "");
+	}
 	mission->missionInterface->playMovie(fileName);
 
 	ABLi_pushInteger(0);
