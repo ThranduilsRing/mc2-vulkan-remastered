@@ -9,6 +9,7 @@ The engine-linked authored-order seam (a whole second engine build) runs only wi
 VS-generator trees; tools/build_all_targets.py passes it by default.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import fnmatch
 import json
 import os
@@ -219,10 +220,10 @@ def print_failed_cases(log_path):
     print("\n".join(ln for ln in lines if ln.startswith("[doctest]")))
 
 
-def run_with_tree_timeout(command, cwd, env, timeout, log_path=None):
+def run_with_tree_timeout(command, cwd, env, timeout, log_path=None, echo=True):
     """Run command; return its rc, or None after killing its whole process tree on timeout.
 
-    log_path: capture the child's output there (echoed afterwards) so the caller can summarise failures."""
+    log_path: capture the child's output there (echoed afterwards unless echo=False) so the caller can summarise failures."""
     extra = {} if os.name == "nt" else {"start_new_session": True}
     if log_path:
         out = open(log_path, "w", encoding="utf-8", errors="replace")
@@ -232,11 +233,14 @@ def run_with_tree_timeout(command, cwd, env, timeout, log_path=None):
         rc = proc.wait(timeout=timeout)
         if log_path:
             out.close()
+        if log_path and echo:
             print(Path(log_path).read_text(errors="replace"), end="")
         return rc
     except subprocess.TimeoutExpired:
         _kill_tree(proc.pid)
         proc.wait()
+        if log_path:
+            out.close()
         return None
 
 
@@ -357,6 +361,61 @@ def install_data_with_glbs(environ=None):
     return None
 
 
+# The full unit run was one process of 60-100 s (12-22: 322 runs a day). doctest runs its cases in a fixed order and can run a range of
+# them (--first/--last), so the same list is cut into ranges that run side by side; the CPU time stays the same (59 s against 60 s).
+# The nightly and the asan run stay one process: only that shows a case that harms a later one far away in the list.
+UNIT_PARTS = 24
+UNIT_PARTS_AT_ONCE = 4
+
+
+def unit_parts(command, env):
+    """[(first, last)] ranges, 1-based, that together are every case `command` would run; the last one is open (None), so no case can fall
+    off the end. A case named */sweep* computes for seconds and is a range of its own. [] when the list cannot be read: run it whole."""
+    try:
+        proc = subprocess.run([*command, "--list-test-cases"], cwd=REPO_ROOT, env=env, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=120, **console_child.child_kwargs(redirected=True))
+    except (OSError, subprocess.SubprocessError):
+        return []
+    found = re.search(r"passing the current filters:\s*(\d+)", proc.stdout or "")
+    count = int(found.group(1)) if found else 0
+    names = [line for line in (proc.stdout or "").splitlines() if not line.startswith(("[doctest]", "====="))]
+    firsts = {1 + i * count // UNIT_PARTS for i in range(UNIT_PARTS)}
+    if len(names) == count:
+        firsts |= {n + after for n, name in enumerate(names, 1) if "/sweep" in name for after in (0, 1)}
+    firsts = sorted(f for f in firsts if f <= count)
+    return [(first, after - 1) for first, after in zip(firsts, firsts[1:])] + [(firsts[-1], None)] if firsts else []
+
+
+def run_unit_parts(command, env, parts):
+    """Run every range, UNIT_PARTS_AT_ONCE at a time, each with a temp folder of its own (many cases use fixed file names there).
+    Prints the outputs in the order of the cases. -> 0, None when a range timed out, else the first bad exit code."""
+    home = Path(tempfile.mkdtemp(prefix="mc2-unit-"))
+
+    def run(part):
+        first, last = part
+        temp = home / str(first)
+        temp.mkdir()
+        log, began = home / f"{first}.log", time.monotonic()
+        rc = run_with_tree_timeout([*command, f"--first={first}", *([f"--last={last}"] if last else [])], REPO_ROOT,
+                                   {**env, "TEMP": str(temp), "TMP": str(temp), "TMPDIR": str(temp)}, UNIT_RUN_TIMEOUT_S, log_path=log, echo=False)
+        return rc, log, time.monotonic() - began
+
+    try:
+        with ThreadPoolExecutor(UNIT_PARTS_AT_ONCE) as pool:
+            done = list(pool.map(run, parts))
+        for (first, last), (rc, log, _) in zip(parts, done):
+            print(log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "", end="")
+            if rc != 0:
+                print(f"[contracts] mc2_tests cases {first}..{last or 'end'}: " + ("TIMED OUT" if rc is None else f"rc={rc}"))
+                print_failed_cases(log)
+        bad = [rc for rc, _, _ in done if rc != 0]
+        print(f"[contracts] mc2_tests: every case ran, in {len(parts)} ranges, {UNIT_PARTS_AT_ONCE} at a time, {len(bad)} red; "
+              f"longest range {max(secs for *_, secs in done):.0f}s")
+        return None if None in bad else bad[0] if bad else 0
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
 def _run_unit_exe(bdir, config, preset, only, asan, started, target="mc2_tests"):
     suffix = ".exe" if os.name == "nt" else ""
     exe = bdir / config / (target + suffix)
@@ -386,6 +445,10 @@ def _run_unit_exe(bdir, config, preset, only, asan, started, target="mc2_tests")
     if asan:
         # The allocation probe owns leak checks; ASan supplies bounds and lifetime evidence.
         env.setdefault("ASAN_OPTIONS", "detect_leaks=0:halt_on_error=0:print_stacktrace=1")
+    parts = [] if only or asan or os.environ.get("MC2_GATE_NIGHTLY") == "1" else unit_parts(command, env)
+    if len(parts) > 1:
+        rc = run_unit_parts(command, env, parts)
+        return _unit_verdict(rc, "", started)
     unit_log = Path(tempfile.gettempdir()) / f"mc2_tests_{os.getpid()}.log"
     run_started = time.monotonic()
     rc = run_with_tree_timeout(command, REPO_ROOT, env, UNIT_RUN_TIMEOUT_S, log_path=unit_log)
@@ -397,7 +460,10 @@ def _run_unit_exe(bdir, config, preset, only, asan, started, target="mc2_tests")
         unit_log.unlink()
     except OSError:
         pass
-    tag ="asan " if asan else ""
+    return _unit_verdict(rc, "asan " if asan else "", started)
+
+
+def _unit_verdict(rc, tag, started):
     if rc is None:
         return False, f"{tag}doctest TIMED OUT after {UNIT_RUN_TIMEOUT_S}s (process tree killed)"
     verdict = "passed" if rc == 0 else f"failed (rc={rc})"
