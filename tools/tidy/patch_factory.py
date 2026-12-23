@@ -385,7 +385,7 @@ def main(argv=None):
         print("jobs: %d %s" % (len(jobs), "(dry)" if a.dry else "queued in " + QUEUE))
         return 0
     jobs = json.load(open(jobs_file()))
-    collect(jobs, commit=a.commit, max_files=a.max_files, prepare=lambda wt: tidy_lock.prepare_tree(wt, "build64-ninja"))
+    collect(jobs, commit=a.commit, max_files=a.max_files, prepare=lambda wt: tidy_lock.prepare_tree(wt, "build64-ninja", full=False))
     return 0
 
 

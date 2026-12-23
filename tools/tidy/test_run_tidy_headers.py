@@ -315,3 +315,19 @@ def test_a_test_that_writes_into_the_persons_tree_all_through_the_run_finds_ever
     monkeypatch.setattr(rth, "Proof", Typing)
     assert rth.main(["--tree", "build", "--rewrite", "null-tokens", "a.h", "b.h"]) == 0
     assert (person / "a.h").read_bytes() == b"typed during the build\n" and (person / "notes.txt").read_bytes() == b"untracked\n"
+
+
+def test_a_tree_that_is_not_a_plain_folder_name_is_refused_before_a_worktree_is_made(person, tmp_path):
+    for tree in (str(tmp_path / "person-build"), "../x", "sub/build"):
+        with pytest.raises(SystemExit):
+            rth.main(["--tree", tree, "--rewrite", "null-tokens", "a.h"])
+    assert not (tmp_path / "scratch").exists()
+
+
+def test_removing_a_run_leaves_every_other_worktree_registration_alone(person, monkeypatch, tmp_path):
+    import shutil
+    gone = tmp_path / "unmounted"
+    _git(person, "worktree", "add", "-q", "-b", "other", str(gone))
+    shutil.rmtree(gone)                                     # a worktree on a drive that is not there right now
+    _run(person, "keep", monkeypatch)
+    assert "unmounted" in _git(person, "worktree", "list").stdout.decode()
