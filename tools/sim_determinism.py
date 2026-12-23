@@ -284,110 +284,121 @@ def visible_chain(lines, frames: int | None = None) -> str:
     return h.hexdigest()[:16]
 
 
-_MOVER = re.compile(r"\[SIMID v1 mover\] simframe=(\d+) id=(\d+) .*?pos=(\S+) rot=(\S+) hp=\S+ gesture=(\S+) anim=(\S+) .*?pstep=(\S+)")
-_FRAME = re.compile(re.escape(PREFIX) + r"(\d+) .*?\bn=(\d+)")
-_ENDED = re.compile(r"^\[SMOKE v1\] event=(?:summary result=pass|tick_budget)\b", re.M)   # GameOS/gameos/gos_smoke.cpp: the run ended on its own
+_MOVER = re.compile(r"\[SIMID v1 mover\] simframe=(\d+) id=(\d+) vd=\S+ pos=([^,\s]+,[^,\s]+,[^,\s]+) rot=(\S+) hp=\S+ gesture=(\S+) anim=(\S+) "
+                    r"status=\S+ target=\S+ brain=\S+ mstate=\S+ pstep=(\S+)")
+_FRAME = re.compile(r"\[SIMID v1\] simframe=(\d+) t=\S+ n=(\d+) graded=\S+ visual=\S+ strict=\S+(?: nobj=\d+ objects=\S+ nabl=\d+ abl=\S+ rng=\d+/\d+/\d+ animrng=\d+)?")
+_TOKEN = re.compile(r"\[SIMID v1(?: mover)?\]")
+_SUMMARY_PASS = re.compile(r"\[SMOKE v1\] event=summary result=pass duration_actual_ms=\S+ frames=\d+")   # GameOS/gameos/gos_smoke.cpp: the run ended on its own
+_AUTOWIN, _TERMINATE = "[SOAK] autowin ", "[EXIT] gos_TerminateApplication called"
 
 
 class MoverLog(NamedTuple):
-    """The mover lines of one DETAIL log. A frame is (segment, simframe): the segment goes up when the simframe count starts again."""
+    """The mover records of one DETAIL log, read by the state machine of read_movers. A log is a list of runs (a mission each): a run starts
+    at its first frame header and is complete with its own completion marker after its last frame."""
     path: str
-    movers: dict   # (segment, simframe, mover) -> (pos, rot, gesture, anim, path step)
-    frames: list   # the frames the log holds in full, in order; a run stopped on the clock ends inside a frame
-    broken: int    # mover lines that cannot be read
-    gaps: list     # frames before the last one whose distinct movers differ from the n= of their [SIMID v1] line
-    faults: list   # (simframe, what): the game writes each sim tick once, so a frame that comes twice or is missing, a mover twice in
-                   # one frame or a mover line outside its frame means a record would be overwritten or not compared
-    crash: str     # the crash the log announces (smoke_lib.crash_delta.log_crash), '' for none
-    ended: bool    # the log shows its run ended on its own: the smoke summary passed, or the tick budget or an autowin exit was reached
+    movers: dict       # (run, simframe, mover) -> (pos, rot, gesture, anim, path step)
+    frames: list       # (run, simframe) of every frame header, in order
+    violations: list   # (line number, what, text): anything that makes the log not comparable
+    crash: str         # the crash the log announces, found in its complete text (smoke_lib.crash_delta.log_crash), '' for none
 
 
-def load_movers(path: str) -> MoverLog:
-    movers, broken, due, got, faults, segment, rest = {}, 0, {}, {}, [], 0, []
-    frame = (0, -1)
-    with open(path, encoding="utf-8", errors="replace") as fh:
-        for ln in fh:
-            parts = re.split(r"(?=\[SIMID )", ln)
-            rest += [part for part in parts if not part.startswith("[SIMID ")]   # the other lines say how the run ended
-            for part in (parts if ln.endswith("\n") else ()):   # a last line without its end was cut off
-                is_mover = part.startswith("[SIMID v1 mover]")
-                m = _MOVER.match(part) if is_mover else _FRAME.match(part)
-                if not m:
-                    broken += is_mover
-                    continue
-                at = int(m[1])
-                if not is_mover:   # one [SIMID v1] line per sim tick (code/mission_update.cpp updateTraceHooks); simframe 0 starts the next mission
-                    if due and at == frame[1]:
-                        faults.append((at, "the frame comes twice"))
-                    elif due and at > frame[1] + 1:
-                        faults.append((at, f"{at - frame[1] - 1} frame(s) before it are missing"))
-                    elif 0 < at < frame[1]:   # a mission starts at turn 0 (code/mission_init.cpp); any other step back is a repeat
-                        faults.append((at, f"the frame count goes back from {frame[1]} without a new mission"))
-                    segment += at < frame[1]
-                    frame = (segment, at)
-                    due.setdefault(frame, int(m[2]))
-                    continue
-                key = (*frame, int(m[2]))
-                if not due or at != frame[1]:
-                    faults.append((at, f"mover {m[2]} outside its frame"))
-                elif key in movers:
-                    faults.append((at, f"mover {m[2]} comes twice"))
+def read_movers(path: str) -> MoverLog:
+    """Read a DETAIL log strictly. A line that carries a frame or mover token ([SIMID v1] / [SIMID v1 mover]) must be a whole line that fits
+    the grammar and the state: header with its count n, exactly n different movers of that frame, the next header one simframe higher; any
+    other such line (a cut last line, a count too low or too high, a frame going back or missing, a mover twice) is a violation. A run is
+    complete only with its own completion marker (summary pass, or an autowin exit) after its last frame, and a log whose last run is not
+    complete is a violation. Lines without a token are ignored, but the crash scan runs on the original text of the whole log."""
+    with open(path, encoding="utf-8", errors="replace", newline="") as fh:
+        text = fh.read()
+    movers, frames, violations = {}, [], []
+    run, in_run = -1, False   # in_run: a frame of the current run has come and no completion marker since
+    frame, due, got = -1, 0, set()
+    marked, autowin = set(), False   # the kinds of completion marker since the run's last frame; an autowin line since the run began
+    lines = text.split("\n")
+    for number, ln in enumerate(lines, 1):
+        whole = number < len(lines)   # the last piece has no line end: the log was cut inside it
+        ln = ln.rstrip("\r")
+        bad = None
+        if _TOKEN.search(ln):
+            frame_m, mover_m = _FRAME.fullmatch(ln), _MOVER.fullmatch(ln)
+            if not whole:
+                bad = "the last line has no line end (the log is cut)"
+            elif not (frame_m or mover_m):
+                bad = "a frame or mover line that does not fit the grammar"
+            elif frame_m:
+                at = int(frame_m[1])
+                if in_run and len(got) != due:
+                    bad = f"frame {frame} holds {len(got)} movers, its n={due}"
+                elif in_run and at != frame + 1:
+                    bad = f"frame {at} follows frame {frame}"
                 else:
-                    movers[key] = m.groups()[2:]
-                    got.setdefault(frame, set()).add(int(m[2]))
-    faults += [(frame[1], f"{len(got[frame])} movers, n={due[frame]}") for frame in due if len(got.get(frame, ())) > due[frame]]   # a cut frame has fewer
-    whole = [frame for frame in due if len(got.get(frame, ())) == due[frame]]
-    if due and whole[-1:] != list(due)[-1:]:   # a run stopped on the clock: the records of its last frame are not compared
-        last = list(due)[-1]
-        movers = {key: v for key, v in movers.items() if key[:2] != last}
-        due.pop(last)
-    gaps = [frame for frame in due if len(got.get(frame, ())) != due[frame]]
-    text = "\n".join(rest)
+                    if not in_run:
+                        run, in_run, autowin = run + 1, True, False
+                    frame, due, got, marked = at, int(frame_m[2]), set(), set()
+                    frames.append((run, at))
+            else:
+                at, mover = int(mover_m[1]), int(mover_m[2])
+                if not in_run or at != frame:
+                    bad = f"mover {mover} outside its frame"
+                elif mover in got:
+                    bad = f"mover {mover} comes twice in frame {at}"
+                elif len(got) >= due:
+                    bad = f"mover {mover} is more than the n={due} of frame {at}"
+                else:
+                    got.add(mover)
+                    movers[(run, at, mover)] = mover_m.groups()[2:]
+        elif whole and ln.startswith(_AUTOWIN):
+            autowin = True
+        else:
+            kind = "summary" if whole and _SUMMARY_PASS.fullmatch(ln) else "exit" if whole and autowin and ln == _TERMINATE else ""
+            if kind:
+                if kind in marked:
+                    bad = f"the completion marker ({kind}) comes twice"
+                elif not in_run and not marked:
+                    bad = "a completion marker with no run before it"
+                elif in_run and len(got) != due:
+                    bad = f"frame {frame} holds {len(got)} movers, its n={due}, when the run ends"
+                else:
+                    marked.add(kind)
+                    in_run = False
+        if bad:
+            violations.append((number, bad, ln[:160]))
+    if in_run:
+        violations.append((len(lines), f"run {run + 1} (last frame {frame}) has no completion marker after it", lines[-1][:160]))
+    if run < 0:
+        violations.append((0, "no frame header: the log holds no run", ""))
     crash = crash_delta.log_crash(text)
-    ended = bool(_ENDED.search(text)) or ("[SOAK] autowin " in text and "[EXIT] gos_TerminateApplication called" in text)
-    return MoverLog(path, movers, whole, broken, gaps, faults, crash[0] if crash else "", ended)
+    return MoverLog(path, movers, frames, violations, crash[0] if crash else "")
 
 
-def detail_problem(a: MoverLog, b: MoverLog) -> str:
-    """Why a detail-diff of these two logs would compare nothing, or not everything ('' = every mover of the shared frames is in both)."""
-    for log in (a, b):   # 954 r4: a run that crashed or was killed past half the other's frames passed
+def detail_problems(a: MoverLog, b: MoverLog) -> list:
+    """Why a detail-diff of these two logs is not a complete comparison ([] = both read to their end without a violation, announce no crash,
+    and hold the same runs, frames and movers, so every record is compared)."""
+    out = []
+    for log in (a, b):
         if log.crash:
-            return f"{log.path} announces a crash: {log.crash}"
-        if not log.ended:
-            return f"{log.path} does not show its run ending on its own (a smoke summary that passed, the tick budget or an autowin exit)"
-        if log.broken:
-            return f"{log.broken} mover line(s) of {log.path} cannot be read"
-        if log.faults:
-            return f"{len(log.faults)} fault(s) in the frames of {log.path}, first at simframe {log.faults[0][0]}: {log.faults[0][1]}"
-        if not log.movers and (log.frames or log.gaps):
-            return f"no mover lines in {log.path} (MC2_SIM_IDENTITY_TRACE_DETAIL=1 writes them)"
-        if log.gaps:
-            return f"{len(log.gaps)} frame(s) of {log.path} do not hold the movers their n= declares, first at simframe {log.gaps[0][1]}"
-        if not log.frames:
-            return f"{log.path} holds no whole frame"
-    if not set(a.frames) & set(b.frames):
-        return "no whole frame in common"
-    if not a.movers.keys() & b.movers.keys():
-        return "no mover in common at the same simframe"
-    missions_a, missions_b = {frame[0] for frame in a.frames}, {frame[0] for frame in b.frames}
-    if missions_a != missions_b:
-        return f"{len(missions_a ^ missions_b)} mission(s) in one log only ({len(missions_a)} and {len(missions_b)})"
-    shared, most = len(set(a.frames) & set(b.frames)), max(len(a.frames), len(b.frames))
-    if 2 * shared < most:   # runs stopped on the clock end near each other; one that ended far earlier was killed or crashed
-        return f"the logs share {shared} of {most} whole frames: one run ended or started far from the other"
-    first, last = max(a.frames[0], b.frames[0]), min(a.frames[-1], b.frames[-1])   # one run may start later or end earlier
-    alone = {key for key in a.movers.keys() ^ b.movers.keys() if first <= key[:2] <= last}
-    one_sided = {key[2] for key in a.movers} ^ {key[2] for key in b.movers}
-    alone |= {key for key in (*a.movers, *b.movers) if key[2] in one_sided}
-    if alone:
-        return f"{len({key[2] for key in alone})} mover(s) in one log only, first at simframe {min(alone)[1]} id {min(alone)[2]}"
-    return ""
+            out.append(f"{log.path} announces a crash: {log.crash}")
+        out += [f"{log.path}:{number}: {what}: {line}" for number, what, line in log.violations[:5]]
+        if len(log.violations) > 5:
+            out.append(f"{log.path}: {len(log.violations) - 5} more violation(s)")
+    runs = [len({run for run, _ in log.frames}) for log in (a, b)]
+    if runs[0] != runs[1]:
+        out.append(f"the logs hold {runs[0]} and {runs[1]} run(s)")
+    elif a.frames != b.frames:
+        only = set(a.frames) ^ set(b.frames)
+        out.append(f"{len(only)} frame(s) in one log only, first at run {min(only)[0] + 1} simframe {min(only)[1]}")
+    elif a.movers.keys() != b.movers.keys():
+        only = a.movers.keys() ^ b.movers.keys()
+        out.append(f"{len(only)} mover record(s) in one log only, first at run {min(only)[0] + 1} simframe {min(only)[1]} id {min(only)[2]}")
+    if not a.movers or not b.movers:
+        out.append("no mover lines to compare (MC2_SIM_IDENTITY_TRACE_DETAIL=1 writes them)")
+    return out
 
 
 def detail_diff(a: MoverLog, b: MoverLog) -> tuple[dict, dict]:
     """Per-mover SIMID lines (MC2_SIM_IDENTITY_TRACE_DETAIL=1): -> (motion, anim). motion = pos/rot/path-step diffs, anim = gesture/anim
     diffs, each {"count", "first": (simframe, mover), "movers": n, "max_pos": metres}. A re-pin is anim-only when motion["count"] == 0 and
-    detail_problem names nothing."""
+    detail_problems names nothing."""
     res = {"motion": {"count": 0, "first": None, "movers": set(), "max_pos": 0.0}, "anim": {"count": 0, "first": None, "movers": set(), "max_pos": 0.0}}
     for key in sorted(a.movers.keys() & b.movers.keys()):
         (pa, ra, ga, na, sa), (pb, rb, gb, nb, sb) = a.movers[key], b.movers[key]
@@ -398,8 +409,11 @@ def detail_diff(a: MoverLog, b: MoverLog) -> tuple[dict, dict]:
                 r["first"] = r["first"] or key[1:]
                 r["movers"].add(key[2])
                 if kind == "motion" and pa != pb:
-                    xa, xb = [float(v) for v in pa.split(",")], [float(v) for v in pb.split(",")]
-                    r["max_pos"] = max(r["max_pos"], sum((p - q) ** 2 for p, q in zip(xa, xb)) ** 0.5)
+                    try:
+                        xa, xb = [float(v) for v in pa.split(",")], [float(v) for v in pb.split(",")]
+                        r["max_pos"] = max(r["max_pos"], sum((p - q) ** 2 for p, q in zip(xa, xb)) ** 0.5)
+                    except ValueError:   # nan or garbage: the difference is counted, its size is not known
+                        r["max_pos"] = float("inf")
     for r in res.values():
         r["movers"] = len(r["movers"])
     return res["motion"], res["anim"]
@@ -1078,16 +1092,20 @@ def main(argv=None) -> int:
     if args.cmd == "selftest":
         return selftest()
     if args.cmd == "detail-diff":
-        a, b = load_movers(args.log_a), load_movers(args.log_b)
-        problem = detail_problem(a, b)
-        if problem:
-            print(f"sim_determinism: detail-diff FAIL: {problem}")
-            return 2
-        motion, anim = detail_diff(a, b)
+        a, b = read_movers(args.log_a), read_movers(args.log_b)
+        problems = detail_problems(a, b)
+        motion, anim = detail_diff(a, b)   # a difference already seen is printed even when the logs are not comparable
         common = sorted(a.movers.keys() & b.movers.keys())
+        if problems:
+            print(f"sim_determinism: detail-diff FAIL (not comparable): {problems[0]}")
+            for problem in problems[1:]:
+                print(f"  {problem}")
+            if motion["count"] or anim["count"]:
+                print(f"  differences seen in the {len(common)} records both logs hold: pos/rot/path-step {motion}, gesture/anim {anim}")
+            return 2
         at = (lambda f: f"mission {f[0] + 1} simframe {f[1]}") if a.frames[-1][0] else (lambda f: f"simframe {f[1]}")   # both hold the same missions
         print(f"compared {len(common)} mover lines, {len({key[2] for key in common})} movers, {at(common[0])} to {at(common[-1])} "
-              f"(the logs end at {at(a.frames[-1])} and {at(b.frames[-1])})")
+              f"(both logs end at {at(a.frames[-1])}, {len({run for run, _ in a.frames})} run(s) each)")
         print(f"pos/rot/path-step: {motion}")
         print(f"gesture/anim:      {anim}")
         return 0 if motion["count"] == 0 else 1
