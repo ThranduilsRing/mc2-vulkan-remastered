@@ -22,9 +22,9 @@ START_HERE = REPO / "scripts/release_modkit_start_here.txt"
 SOURCE_ONLY = {"scripts/run_smoke.py", "scripts/tests/test_mod_chassis.py", "scripts/configure_ninja.py"}
 # Files a kit script opens by path that the kit leaves out on purpose: blender_runner.py (used only by mech_import/build_marauder.py,
 # which no how-to page names) pins Blender to the owner's second GPU and fails loudly without one.
-# The mech importer leaves out two folders' worth of files it never opens: the reviewed BT recipe folder (its one recipe copies
-# the game's own MAD-3R definitions; roster.py reads it only if the file is there) and the Clans recipe, a CLI default of
-# build_glb.py that import_mechs.py never uses (it passes --recipe).
+# The mech importer leaves out the reviewed BT recipe folder (its one recipe copies the game's own MAD-3R definitions;
+# roster.py reads it only if the file is there) and the Clans recipe, build_glb.py's default when a script gets no recipe:
+# import_mechs.py always passes one, and test_the_importer_scripts_start_from_a_kit_only_copy shows no import reads it.
 DEV_ONLY_REFS = {"tools/blender_pipeline/blender_gpu.py", "tools/bt2018_mechs/recipes", "tools/mw5_mechs/recipes/timberwolf.json"}
 # Third-party modules the pages tell the modder to install (or Blender provides).
 THIRD_PARTY = {"PIL", "numpy", "bpy", "mathutils", "scipy", "pygltflib", "UnityPy"}
@@ -35,7 +35,7 @@ SEARCH = ["tools", "scripts", "tools/blender_pipeline", "tools/blender_pipeline/
 JUNK_NAMES = {"thumbs.db", ".ds_store", "desktop.ini"}
 JUNK_SUFFIXES = {".pyc", ".pyo", ".obj", ".o", ".exe", ".dll", ".pdb", ".lib", ".bak", ".orig", ".tmp", ".log", ".zip", ".mc2pak", ".fst"}
 MAX_FILE_BYTES = 400_000
-MAX_TOTAL_BYTES = 3_500_000   # 12-23: + the mech importer (~1.1 MB of code and recipes)
+MAX_TOTAL_BYTES = 2_900_000   # 12-23: + the mech importer (0.78 MB; 2.72 MB in all). Brief 1122 said 2.5 MB: owner to confirm
 
 
 def listed():
@@ -148,6 +148,19 @@ def test_the_guard_names_exactly_the_importer_files_of_the_kit():
     assert {"modkit/" + n.lower() for n in importer} == guard.MODKIT_IMPORTER
     assert "tools/bt2018_mechs/recipes/marauder.json" not in packaged()   # a copy of the game's MAD-3R definitions
     assert not {n for n in packaged() if n.endswith("vehicles.json") or n.endswith("timberwolf.json")}
+
+
+@pytest.mark.parametrize("script", ["tools/import_mechs.py", "tools/mw5_mechs/make_mech.py", "tools/bt2018_mechs/build_pack.py",
+                                    "tools/bt2018_import/check_mech_packages.py", "tools/bt2018_import/cook_ao_from_package.py"])
+def test_the_importer_scripts_start_from_a_kit_only_copy(tmp_path, script):
+    # A module that opens a file the kit leaves out at import time fails here, not on the player's PC.
+    for name in packaged():
+        target = tmp_path / "modkit" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((REPO / name).read_bytes())
+    run = console_child.run_console(subprocess.run, [sys.executable, "-I", "-B", script, "--help"], cwd=tmp_path / "modkit",
+                                    capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0, run.stderr[-2000:]
 
 
 GLB_NODES = json.dumps({"nodes": [{"name": "Torso_" + "Twist"}, {"name": "Foot0" + "_Left"}]}).encode()

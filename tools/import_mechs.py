@@ -42,6 +42,14 @@ def allowed(path):
     return path.drive.upper() not in skip
 
 
+def readable(path, list_dir=False):
+    """A file's text or a folder's sub-folders; empty where Windows denies the read, so one locked folder never stops the search."""
+    try:
+        return [p for p in path.iterdir() if p.is_dir()] if list_dir else path.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return [] if list_dir else ""
+
+
 def detect(steam_roots, epic_dir, common_roots):
     """Inspect launcher metadata and one level of common game directories only."""
     candidates = []
@@ -52,23 +60,23 @@ def detect(steam_roots, epic_dir, common_roots):
         vdf = steam / "steamapps/libraryfolders.vdf"
         if vdf.is_file():
             libraries += [Path(s.replace("\\\\", "\\")) for s in
-                          re.findall(r'"path"\s*"([^"\r\n]+)"', vdf.read_text(errors="replace"))]
+                          re.findall(r'"path"\s*"([^"\r\n]+)"', readable(vdf))]
         for library in libraries:
             if not allowed(library):
                 continue
             for manifest in (library / "steamapps").glob("appmanifest_*.acf"):
-                match = re.search(r'"installdir"\s*"([^"\r\n]+)"', manifest.read_text(errors="replace"))
+                match = re.search(r'"installdir"\s*"([^"\r\n]+)"', readable(manifest))
                 if match:
                     candidates.append(library / "steamapps/common" / match[1])
     if allowed(epic_dir):
         for manifest in epic_dir.glob("*.item"):
             try:
-                candidates.append(Path(json.loads(manifest.read_text(encoding="utf-8-sig"))["InstallLocation"]))
+                candidates.append(Path(json.loads(readable(manifest))["InstallLocation"]))
             except (ValueError, KeyError):
                 continue
     for root in common_roots:
         if allowed(root) and root.is_dir():
-            candidates.extend(p for p in root.iterdir() if p.is_dir())
+            candidates.extend(readable(root, list_dir=True))
     found = {}
     for candidate in candidates:
         if allowed(candidate):

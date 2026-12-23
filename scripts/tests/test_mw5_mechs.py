@@ -86,6 +86,10 @@ def test_built_packs_do_not_override_stock_units():
     assert len(identities) == 71
 
 
+def test_the_inline_base_clip_map_is_the_timber_wolf_recipes():
+    assert B.CLIPS == B.load_recipe()['clips']
+
+
 def test_string_ids_do_not_depend_on_which_recipes_a_kit_ships(tmp_path):
     import importlib.util
     import shutil

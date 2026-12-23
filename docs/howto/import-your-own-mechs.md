@@ -61,7 +61,7 @@ TOOLS
 Not ready: install what is MISSING for your game, then run --check again
 ```
 
-Install what the list calls `MISSING` for your game, then run `--check` again until it prints `Ready`. A piece needed only by the game you do not have does not stop you. If your game is installed somewhere the tool does not look, name the folder yourself, for example `--bt "D:\My Games\BATTLETECH"` or `--mw5 "D:\Epic\MW5Mercs"`.
+Install what the list calls `MISSING` for your game, then run `--check` again until it prints `Ready`. A piece needed only by the game you do not have does not stop you. If your game is installed somewhere the tool does not look, name the folder yourself, for example `--bt "D:\My Games\BATTLETECH"` or `--mw5 "D:\Epic\MW5Mercs"`. A folder you name turns the search off, so name both games if you have both.
 
 ### 2. Build one mech first
 
