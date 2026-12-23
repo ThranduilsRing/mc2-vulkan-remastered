@@ -340,11 +340,12 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         const float2 tsOff = uFrame.albedoExtent[bucketOff].xy;
         float2 gxOff = uvGradX, gyOff = uvGradY;
         if (vTree.y > 0.5) propIsoGrad(gxOff, gyOff, tsOff);   // tree cards: isotropic, as for the alpha-ON group
-        float4 texOff = vLayer >= 0 ? uAlbedo[NonUniformResourceIndex(bucketOff)].SampleGrad(float3(frac(vUv) * vUvScale, float(propBucketLayer(vLayer))),
+        const float2 uvSampledOff = frac(vUv) * vUvScale;
+        float4 texOff = vLayer >= 0 ? uAlbedo[NonUniformResourceIndex(bucketOff)].SampleGrad(float3(uvSampledOff, float(propBucketLayer(vLayer))),
                                                gxOff, gyOff) : float4(1.0);
         float3 albedo = texOff.rgb;
         if (sampleGlass && vLayer >= 0)
-            glassWeight = uAlbedo[NonUniformResourceIndex(bucketOff)].SampleGrad(float3(frac(vUv) * vUvScale, float(glassLayer)), gxOff, gyOff).r;
+            glassWeight = uAlbedo[NonUniformResourceIndex(bucketOff)].SampleGrad(float3(uvSampledOff, float(glassLayer)), gxOff, gyOff).r;
         float3 objectAlbedo;
         if (propAlbedoOverride(uPacket.materialId, objectAlbedo)) albedo = objectAlbedo;
         albedo = dvAlbedo(propTeamTint(uPacket.materialId, albedo, vTeam));
