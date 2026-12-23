@@ -3,6 +3,7 @@ the runbook the maintainer cuts with, the notices of copied shader code, and no 
 from __future__ import annotations
 
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -82,13 +83,38 @@ def test_runbook_cuts_the_update_and_uploads_only_zips_and_sums_after_the_go():
     assert "only after the owner's go" in section and "nothing else" in section
 
 
+def deploy_targets_not_made_first(section: str) -> list[str] | None:
+    """Deploy targets no earlier `mkdir -p` argument creates; None when the section deploys nothing."""
+    made: set[str] = set()
+    targets: list[str] = []
+    missing: list[str] = []
+    for line in section.splitlines():
+        if not (line.startswith("mkdir -p ") or "scripts/deploy_payload.py" in line):
+            continue
+        words = shlex.split(line, comments=True)
+        if words[:2] == ["mkdir", "-p"]:
+            made.update(words[2:])
+        elif "scripts/deploy_payload.py" in words:
+            target = words[words.index("scripts/deploy_payload.py") + 1]
+            targets.append(target)
+            if target not in made:
+                missing.append(target)
+    return missing if targets else None
+
+
 def test_runbook_creates_the_folder_it_deploys_into():
     """deploy_payload.py refuses a target that does not exist (--allow-new-target permits it, never creates it)."""
     doc = text("docs/RELEASE-PROCESS.md")
     section = doc[doc.index("## Current Windows update release"):]
-    made = {d for line in re.findall(r"^mkdir -p (.+)$", section, re.M) for d in line.split()}
-    targets = re.findall(r"scripts/deploy_payload\.py (\S+)", section)
-    assert targets and all(t in made for t in targets), (targets, made)
+    assert deploy_targets_not_made_first(section) == []
+
+
+def test_deploy_target_check_refuses_a_comment_or_a_late_mkdir():
+    deploy = "py -3 scripts/deploy_payload.py $W/engine --ninja\n"
+    assert deploy_targets_not_made_first("mkdir -p $W/engine $W/tmp\n" + deploy) == []
+    assert deploy_targets_not_made_first("mkdir -p $W/tmp   # deploy needs $W/engine\n" + deploy) == ["$W/engine"]
+    assert deploy_targets_not_made_first(deploy + "mkdir -p $W/engine\n") == ["$W/engine"]
+    assert deploy_targets_not_made_first("mkdir -p $W/engine\n") is None
 
 
 def test_notices_carry_the_hex_tiling_and_ashima_licences_for_files_that_exist():
