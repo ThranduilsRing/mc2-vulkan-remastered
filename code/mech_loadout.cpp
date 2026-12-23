@@ -139,8 +139,7 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 	csvName.init(objectPath, chassisName.c_str(), ".csv");
 
 	variantID = variantNum;
-	if (!getObjectType()->getAppearanceTypeName())
-		chassisStem = chassisName;
+	chassisStem = namesOtherChassis(chassisName) ? chassisName : std::string();
 	
 	long result = mechFile.open(csvName);
 	if (result != NO_ERR)
