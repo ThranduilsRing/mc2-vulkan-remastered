@@ -1382,6 +1382,7 @@ def reserved_by_other() -> Optional[dict]:
 
 def reserve_timing(label: str, ttl_s: Optional[float] = None) -> bool:
     """Post the reservation (one at a time, host wide). True when this process holds it afterwards."""
+    _launch_queue().refuse_timing()       # <ops>/NO_TIMING: no reservation either, it would freeze the other launches
     ttl = RESERVE_TTL_S if ttl_s is None else ttl_s
     with _queue_lock():
         cur = timing_reservation()
@@ -1750,6 +1751,7 @@ def acquire(label: str, *, own_row: bool = False, **kwargs) -> None:
     """Hold the host lease, or raise HostLeaseBusy (arguments: _acquire). The holder runs BELOW_NORMAL until release().
     Every grant has a row in the launch history. `own_row`: the caller writes it (run_smoke knows the outcome)."""
     global _last_wait
+    _launch_queue().refuse_timing()       # <ops>/NO_TIMING: a timing run gets no card, and so holds up nobody
     if _my_hold() and not holds():
         _close_hold(lost_lease())         # taken away between two launches: said once, then this process queues like any other
     _last_wait = (0.0, {})

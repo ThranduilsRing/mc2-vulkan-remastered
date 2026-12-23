@@ -38,6 +38,7 @@ LEASE_PAUSE_MAX_S = 30 * 60.0   # backstop: each lease wait already gives up aft
 STAGE_LINE = re.compile(r"^\[merge_gate\] ([\w.-]+)$")   # merge_gate prints it when a stage starts running (a reused stage prints more)
 _LEASE_FILE = "A:/Games/mc2-opengl/.host_game_lease.json"   # drive-path: ok smoke_lib/host_lease.py LEASE_PATH (the orch copy of this file has no smoke_lib/host_lease)
 WAIT_MARK_STALE_S = 120.0   # = smoke_lib/bounded_wait.MARK_STALE_S: a waiting process rewrites its file every few seconds
+_FREEZE_FILE = "A:/Games/mc2-ops/state/build-freeze.json"   # drive-path: ok smoke_lib/build_freeze.record_path()
 _TOKEN_DIR = "A:/Games/mc2-ops/build_tokens"  # drive-path: ok build_tokens.token_dir()
 
 
@@ -108,16 +109,35 @@ def token_waiting(pid: int) -> bool:
     return bool(queued) and any(p.pid in queued for p in _tree(pid))
 
 
+def frozen(pid: int) -> bool:
+    """Processes of `pid`'s tree are held suspended: by a timing run (smoke_lib/build_freeze: their pids are in its record until it resumes them),
+    or a borrowing build's ninja by a merge build or a game (build_borrow: paused-<pid>.json `ninjas` in the token folder until it goes on)."""
+    held = set()
+    try:
+        rec = json.loads(Path(os.environ.get("MC2_BUILD_FREEZE_PATH") or _FREEZE_FILE).read_text(encoding="utf-8"))
+        held |= {p.get("pid") for p in rec.get("procs") or []}
+    except (OSError, ValueError, AttributeError, TypeError):   # no freeze
+        pass
+    for note in Path(os.environ.get("MC2_BUILD_TOKEN_DIR") or _TOKEN_DIR).glob("paused-*.json"):
+        try:
+            held |= {n[0] for n in json.loads(note.read_text(encoding="utf-8"))["ninjas"]}
+        except (OSError, ValueError, KeyError, TypeError, IndexError):   # being written, or resumed in this moment
+            continue
+    return bool(held) and any(p.pid in held for p in _tree(pid))
+
+
 def queued(pid: int) -> bool:
-    """Waiting its turn for something this PC has only so much of: not hung. Only the game lease also stops the row's own limit (RowClock)."""
-    return lease_waiting(pid) or token_waiting(pid)
+    """Waiting its turn for something this PC has only so much of, or held by a freeze: not hung, and no time of the row's own limit (RowClock)."""
+    return lease_waiting(pid) or token_waiting(pid) or frozen(pid)
 
 
 class RowClock:
-    """A row's limit. Time queued for the host game lease does not count. `stages` {merge_gate stage: seconds}: that stage's start line starts a
-    clock of its own, so a stage never runs on what the one before it left over (the contracts cap stays the contracts' own)."""
+    """A row's limit. PC load never fails a run (owner): time queued for the host game lease, for build tokens or a build tree, or frozen, does not
+    count (merge-1223-145647: the harnesses stood 354 s of their 600 s in the line for tokens, whose holders a timing run had frozen, and the window
+    died). `stages` {merge_gate stage: seconds}: that stage's start line starts a clock of its own, so a stage never runs on what the one before it
+    left over (the contracts cap stays the contracts' own)."""
 
-    def __init__(self, limit: float, stages: dict | None = None, clock=time.monotonic, waiting=lease_waiting):
+    def __init__(self, limit: float, stages: dict | None = None, clock=time.monotonic, waiting=queued):
         self.limit, self.stages, self.clock, self.waiting = limit, dict(stages or {}), clock, waiting
         self.stage, self.paused = "", 0.0
         self.began = self.start = self.last = clock()
@@ -137,7 +157,7 @@ class RowClock:
 
     def __str__(self) -> str:
         return (f"{self.limit:.0f}s" + (f" in stage {self.stage}" if self.stage else "")
-                + (f" (plus {self.paused:.0f}s queued for the game lease, not counted)" if self.paused >= 1 else ""))
+                + (f" (plus {self.paused:.0f}s queued for the game lease or build tokens, or frozen, not counted)" if self.paused >= 1 else ""))
 
 
 class Silence:

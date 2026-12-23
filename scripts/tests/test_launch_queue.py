@@ -169,6 +169,32 @@ def test_another_word_in_the_off_file_leaves_the_order_on(lease, other):
     assert _granted() and not (lease.parent / "ops" / "state").exists()   # and no row, no view
 
 
+@pytest.mark.parametrize("cls", ["timing", "look", "check"])
+def test_while_no_timing_exists_a_timing_run_gets_no_card_and_reserves_nothing(lease, monkeypatch, cls):
+    """Owner 12-23 15:20: no more 4K speed numbers. With the file a timing run ends at once, naming the line and the file; 4K pictures (look) and
+    every other class get the card as before, 4K pictures also when they ask for it alone. Without the file a timing run gets it too.
+    A refused run has a NOT-RUN row without `granted`, and no ticket in the line."""
+    monkeypatch.setenv("MC2_GAME_CLASS", cls)
+    (lease.parent / "ops" / "NO_TIMING").write_text("", encoding="utf-8")
+    if cls == "timing":
+        with pytest.raises(host_lease.HostLeaseBusy, match="timing: not run, owner 12-23 15:20") as refused:
+            host_lease.acquire("profile-4k XTX timing", exclusive=True, wait=False, **QUIET)
+        assert "NO_TIMING" in str(refused.value) and getattr(refused.value, "rc", None) == host_lease.QUIET_RC and not host_lease.holds()
+        with pytest.raises(host_lease.HostLeaseBusy, match="timing: not run"):
+            host_lease.reserve_timing("profile-4k XTX timing")
+        assert host_lease.timing_reservation() is None
+        assert not (host_lease._read(host_lease.queue_path()) or {}).get("tickets")
+        rows = _rows(lease)
+        assert [(r["class"], r["outcome"], r["granted"]) for r in rows] == [("timing", "NOT-RUN", None)] * 2
+        assert "timing: not run, owner 12-23 15:20" in rows[0]["reason"]
+    else:
+        assert _granted(label="run_visual_capture 4k", exclusive=True)
+        host_lease.release()
+        assert all(r["outcome"] != "NOT-RUN" for r in _rows(lease))
+    (lease.parent / "ops" / "NO_TIMING").unlink()
+    assert _granted(label="profile_4k") and host_lease.reserve_timing("profile-4k XTX timing")
+
+
 # ---------------------------------------------------------------- no lane starves
 
 @pytest.mark.parametrize("waited, limit, want", [(200, 600, False), (470, 600, False), (490, 600, True), (250, 200, False), (1700, 3600, False), (1810, 3600, True)])

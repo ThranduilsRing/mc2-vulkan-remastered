@@ -28,7 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import console_child  # noqa: E402
 import run_battle_bench as rbb  # noqa: E402
-from smoke_lib import build_freeze, gpu_contention, quiet_lease, render_options_pin  # noqa: E402
+from smoke_lib import build_freeze, gpu_contention, launch_queue, quiet_lease, render_options_pin  # noqa: E402
 from smoke_lib.paths import onscreen_lock  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -782,6 +782,7 @@ def drain_host_lease(tag, total_wait_s, lease, *, sleep=time.sleep, clock=time.m
     kept all lanes out for up to 285 s per capture. The wait is bounded by `total_wait_s` (--drain-wait-s), not by the quiet lease: that cap covers
     the measured window, taken afterwards. Returns with the exclusive lease held and the reservation posted for as long as it measures."""
     lease.release()
+    launch_queue.refuse_timing()          # <ops>/NO_TIMING: at once, not after --drain-wait-s for headless games
     t0 = clock()
     wait_headless(tag, total_wait_s, lease, sleep=sleep, clock=clock)
     left = max(5.0, total_wait_s - (clock() - t0))
