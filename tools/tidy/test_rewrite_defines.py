@@ -2,6 +2,8 @@
 Why: the tool rewrites thousands of defines unattended; the proof catches a wrong object, but a wrong type or a missed refusal wastes a batch."""
 import os, sys
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rewrite_defines as rd
 
@@ -120,3 +122,32 @@ def test_a_constant_named_in_a_doctest_assertion_is_refused_but_other_uses_stay_
 def test_a_name_in_a_comment_or_string_of_a_test_does_not_count():
     sites, _ = rd.analyse({"a.h": "#define GADGET_OK 0\n"}, test_files={"t.cpp": 'CHECK(f() == 1); // GADGET_OK\nCHECK(s == "GADGET_OK");\n'})
     assert not sites[0].reasons
+
+
+def test_a_run_works_in_its_own_worktree_and_leaves_the_persons_tree_alone(tmp_path, monkeypatch):
+    import subprocess
+    import run_tidy_headers as rth, run_tidy_safe as rts
+    person = tmp_path / "person"
+    person.mkdir()
+    (person / "a.h").write_bytes(b"committed\n")
+    git = lambda *a: subprocess.run(["git", "-C", str(person), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True)
+    git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base")
+    (person / "a.h").write_bytes(b"user wip\n")
+    monkeypatch.setenv("MC2_TIDY_SCRATCH", str(tmp_path / "scratch"))
+    for m in (rd, rth, rts):
+        monkeypatch.setattr(m, "ROOT", str(person))
+    monkeypatch.setattr(rth.tidy_lock, "prepare_tree", lambda wt, tree, full=True: None)
+    seen = {}
+
+    def run(a):
+        seen["roots"] = {rd.ROOT, rth.ROOT, rts.ROOT}
+        open(os.path.join(rd.ROOT, "a.h"), "wb").write(b"rewritten\n")      # a kept edit that was not committed: the worktree is kept
+        return 0
+    monkeypatch.setattr(rd, "cmd_run", run)
+    monkeypatch.setattr(rts, "apply_lane_args", lambda a: None)
+    assert rd.main(["run"]) == 0
+    (root,) = seen["roots"]
+    assert root != str(person) and rd.ROOT == rth.ROOT == rts.ROOT == str(person)
+    assert (person / "a.h").read_bytes() == b"user wip\n" and os.path.isdir(root)
+    with pytest.raises(SystemExit):
+        rd.main(["run", "--vs-gate"])

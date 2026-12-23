@@ -316,9 +316,15 @@ def main(argv=None) -> int:
     r.add_argument("--loop", action="store_true")
     r.add_argument("--max-batches", type=int, default=0)
     r.add_argument("--dry-run", action="store_true")
+    r.add_argument("--base", default="HEAD", help="the commit the run's own worktree is made of")
     rts.add_lane_args(r)
     a = ap.parse_args(argv)
-    return cmd_census(a) if a.cmd == "census" else cmd_run(a)
+    if a.cmd == "census" or a.dry_run:
+        return cmd_census(a) if a.cmd == "census" else cmd_run(a)
+    if a.vs_gate:
+        sys.exit("rewrite_enums: --vs-gate needs the person's Visual Studio trees (build64-h-*); a run in its own worktree does not have them yet")
+    with rth.own_root("enums", a.base, a.tree, modules=(rd, sys.modules[__name__])):     # never the person's tree
+        return cmd_run(a)
 
 
 if __name__ == "__main__":

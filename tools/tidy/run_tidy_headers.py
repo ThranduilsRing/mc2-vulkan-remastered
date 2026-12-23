@@ -429,18 +429,23 @@ def run_batch(args):
 
 
 @contextlib.contextmanager
-def own_root(name, commit, tree):
-    """Run in a worktree of `commit` of its own, with a fresh build tree: ROOT (here and in run_tidy_safe, which batch_run uses) is the worktree
-    inside the block, so every read, write, build and commit of the tools, and of batch_run's proofs, is there. Yields the OwnWorktree."""
+def own_root(name, commit, tree, modules=()):
+    """Run in a worktree of `commit` of its own, with a fresh build tree: ROOT (here, in run_tidy_safe which batch_run uses, and in each of
+    `modules`) is the worktree inside the block, so every read, write, build and commit of the tools, and of batch_run's proofs, is there.
+    Yields the OwnWorktree."""
     global ROOT
-    person = ROOT
+    person, mods = ROOT, (sys.modules[__name__], rts, *modules)
+    if os.path.isabs(tree) or os.path.basename(tree) != tree:
+        raise SystemExit(f"tidy: --tree {tree} must be a folder name; the run makes its own build tree in its worktree")
     with tidy_lock.OwnWorktree(person, name, commit) as own:
-        ROOT = rts.ROOT = own.path
+        for m in mods:
+            m.ROOT = own.path
         try:
-            tidy_lock.prepare_tree(ROOT, tree)
+            tidy_lock.prepare_tree(own.path, tree)
             yield own
         finally:
-            ROOT = rts.ROOT = person
+            for m in mods:
+                m.ROOT = person
 
 
 def main(argv=None) -> int:

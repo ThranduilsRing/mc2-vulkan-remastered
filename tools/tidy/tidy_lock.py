@@ -150,9 +150,10 @@ class OwnWorktree:
         if dirty:
             print(f"tidy: {self.path} holds results that are not committed ({' '.join(dirty[:8])}); it is kept", flush=True)
         else:
-            _git_util.git(self.repo, "worktree", "remove", "--force", self.path)
-            shutil.rmtree(self.path, ignore_errors=True)
-            _git_util.git(self.repo, "worktree", "prune")
+            _git_util.git(self.repo, "worktree", "remove", "--force", self.path)    # this run's entry only; never `worktree prune` (every folder that is missing now)
+            if os.path.isdir(self.path):
+                print(f"tidy: {self.path} could not be removed (a file is in use?); it is kept, remove it with `git worktree remove --force`", flush=True)
+                return False
         if n:
             print(f"tidy: result is branch {self.branch} ({n} commit(s) on {self.start[:10]}); take it over with "
                   f"`git merge --ff-only {self.branch}` or `git cherry-pick {self.start[:10]}..{self.branch}` in your tree when you choose", flush=True)
@@ -162,14 +163,17 @@ class OwnWorktree:
         return False
 
 
-def prepare_tree(wt: str, tree: str) -> None:
-    """A fresh build tree inside the worktree (never shared with the person's tree). build-alltargets is built whole: `ninja -t deps` needs it."""
+def prepare_tree(wt: str, tree: str, full: bool = True) -> None:
+    """A fresh build tree inside the worktree, never the person's: `tree` is a plain folder name. `full` builds it whole (`ninja -t deps` needs
+    the dependency log); the patch factory only needs it configured, it builds one object at a time."""
+    if os.path.isabs(tree) or os.path.basename(tree) != tree:
+        raise SystemExit(f"tidy: --tree {tree} must be a folder name; the run makes its own build tree in its worktree")
     if os.path.exists(os.path.join(wt, tree, "build.ninja")):
         return
     if tree == "build-alltargets":
         cmd = [sys.executable, os.path.join(wt, "tools", "build_all_targets.py"), "--root-only", "--keep-going"]
     else:
-        cmd = [sys.executable, os.path.join(wt, "scripts", "configure_ninja.py"), "--build-dir", tree]
+        cmd = [sys.executable, os.path.join(wt, "scripts", "configure_ninja.py"), "--build-dir", tree] + (["--build"] if full else [])
     print("tidy: preparing a build tree in the worktree: " + " ".join(cmd[1:]), flush=True)
     r = subprocess.run(cmd, cwd=wt)
     if not os.path.exists(os.path.join(wt, tree, "build.ninja")):

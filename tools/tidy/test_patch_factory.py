@@ -248,6 +248,8 @@ def test_two_answers_for_one_file_in_one_batch_do_not_undo_each_other(wt, batch,
 def test_a_checkout_with_autocrlf_true_names_it_as_the_reason(wt):
     run(wt, "config", "core.autocrlf", "true")
     full = os.path.join(wt, PATH)
-    open(full, "wb").write(open(full, "rb").read().replace(b"\n", b"\r\n"))   # what such a checkout writes
+    crlf = open(full, "rb").read().replace(b"\n", b"\r\n")   # what such a checkout writes
+    open(full, "wb").write(crlf)
+    assert crlf and open(full, "rb").read() == crlf and b"\r\n" in crlf
     r = pf.evaluate(job(wt), GOOD, wt, no_build)
     assert r["verdict"] == "STALE" and "autocrlf" in r["step"]
