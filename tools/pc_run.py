@@ -587,7 +587,7 @@ def clone_install_for(steps, ctx: Ctx, log) -> Path | None:
     _SIM_OWNERS[str(dest)] = owner
     delete_sim_clone(dest)
     keep = ["--kept-paks", str(kept_paks(dest))] if merge_jobs() else []
-    if run_cmd([PY, "scripts/make-isolated-deploy.py", "--from", str(ctx.install), "--to", str(dest), "--snapshot", *keep], ctx, log, 1800):
+    if run_cmd([PY, "scripts/make-isolated-deploy.py", "--from", str(ctx.install), "--to", str(dest), "--snapshot", "--share-payload", *keep], ctx, log, 1800):
         release_sim_clone(dest)
         return None
     old, new = str(ctx.install), str(dest)
