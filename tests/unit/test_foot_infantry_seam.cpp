@@ -134,6 +134,18 @@ TEST_CASE("foot infantry seam: a deployed hidden infantry unit keeps its pilot k
     CHECK(count == 0);                                             // neither took a force group slot
 }
 
+TEST_CASE("foot infantry seam: a unit shown since the load (a reward sells it) writes no stale pilot key") {
+    LogisticsVariant infantry; infantry.chassis.foot = true;
+    LogisticsData data;
+    int count = 0;
+    CHECK(data.loadMech(&infantry, true, count).has_value());     // hidden at load, key kept
+    infantry.sold = true;                                          // a reward's purchase file now sells it
+    FitIniFile saved;
+    data.save(saved);
+    REQUIRE(saved.pilotKeys.size() == 1);
+    CHECK(saved.pilotKeys[0].empty());                             // no second holder of that pilot after the next load
+}
+
 TEST_CASE("foot infantry seam: a campaign that sells its infantry shows it as before") {
     LogisticsVariant infantry; infantry.chassis.foot = true; infantry.sold = true;
     LogisticsData data;
