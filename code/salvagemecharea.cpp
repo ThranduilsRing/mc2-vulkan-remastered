@@ -721,8 +721,7 @@ int SalvageListItem::handleMessage( unsigned long message, unsigned long who )
 				LogisticsData::instance->decrementCBills( -delta );
 			else if ( delta > 0 )
 				LogisticsData::instance->addCBills( delta );
-			mc2::fmt::print_out( "[SALVAGE_SCREEN] {} variant={} vehicle={:d} price={:d} cbills={:d}
-", checkButton->isPressed() ? "ticked" : "unticked",
+			mc2::fmt::print_out( "[SALVAGE_SCREEN] {} variant={} vehicle={:d} price={:d} cbills={:d}\n", checkButton->isPressed() ? "ticked" : "unticked",
 				mc2::fmt::safe( pVariant ? pVariant->getName().c_str() : "(null)" ), mc2::fmt::as_i32( isVehicleUnit ? 1 : 0 ), mc2::fmt::as_i32( static_cast<long>(costToSalvage) ),
 				mc2::fmt::as_i32( LogisticsData::instance->getCBills() ) );
 		}

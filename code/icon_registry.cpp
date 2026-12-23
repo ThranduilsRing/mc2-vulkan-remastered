@@ -511,8 +511,7 @@ void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, 
         const int singleRank = pick.rank, tieredRank = rankOf(tiered);
         if (tieredRank < singleRank && !warned.contains("tiered-hud:" + tiered)) {
             warned.insert("tiered-hud:" + tiered);
-            mc2::fmt::print_out("[ICON_REGISTRY] tiered mod HUD icon {} overrides the single-source icon
-", tiered);
+            mc2::fmt::print_out("[ICON_REGISTRY] tiered mod HUD icon {} overrides the single-source icon\n", tiered);
         }
         found = registry.lookupHud(pick.key, tiered, singleRank, tieredRank, key, LookupModPriority(sheet.c_str()));
         // The sheet's cell, a stock cell under a pack's sheet, an MC2X bay picture, the mc2x_mechicons cell (sheetCellPick, as storage draws).
