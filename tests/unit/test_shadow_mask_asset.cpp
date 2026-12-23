@@ -327,11 +327,12 @@ TEST_CASE("shadow mask cache: the budget holds twelve missions of two masks at t
 TEST_CASE("cook cache: once an entry does not fit the budget, every older one goes too") {
     namespace fs = std::filesystem;
     const std::string dir = tempDir("budget-skip");
+    const mc2cache::CacheKind roomy{"big-", ".bin", 64, 0, 1000};   // the same files, written under a roomier limit
     const mc2cache::CacheKind kind{"big-", ".bin", 64, 0, 250};
     const auto base = fs::file_time_type::clock::now() - std::chrono::hours(10);
     const std::vector<uint8_t> small(100, 7), middle(200, 8);
-    REQUIRE(mc2cache::writeEntry(dir, kind, 1, small));   // oldest, would still fit beside the newest
-    REQUIRE(mc2cache::writeEntry(dir, kind, 2, middle));
+    REQUIRE(mc2cache::writeEntry(dir, roomy, 1, small));   // oldest, would still fit beside the newest
+    REQUIRE(mc2cache::writeEntry(dir, roomy, 2, middle));
     fs::last_write_time(mc2cache::entryPath(dir, kind, 1), base + std::chrono::minutes(1));
     fs::last_write_time(mc2cache::entryPath(dir, kind, 2), base + std::chrono::minutes(2));
     REQUIRE(mc2cache::writeEntry(dir, kind, 3, small));   // 100 + 200 + 100 over 250
