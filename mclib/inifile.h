@@ -25,26 +25,27 @@
 #include"file.h"
 #endif
 
+#include "error_code.h"
 #include <string_view>
 
 //---------------------------------------------------------------------------
 // Macro Definitions
 
-inline constexpr unsigned int BLOCK_NOT_FOUND = 0xFADA0000;
-inline constexpr unsigned int ID_NOT_FOUND = 0xFADA0001;
-inline constexpr unsigned int DATA_NOT_CORRECT_TYPE = 0xFADA0002;
-inline constexpr unsigned int BUFFER_TOO_SMALL = 0xFADA0003;
-inline constexpr unsigned int NOT_A_FITINIFILE = 0xFADA0004;
-inline constexpr unsigned int NO_RAM_FOR_INI_BLOCKS = 0xFADA0005;
-inline constexpr unsigned int NO_MORE_BLOCKS = 0xFADA0006;
-inline constexpr unsigned int TOO_MANY_BLOCKS = 0xFADA0007;
-inline constexpr unsigned int NOT_ENOUGH_BLOCKS = 0xFADA0008;
-inline constexpr unsigned int VARIABLE_NOT_FOUND = 0xFADA0009;
-inline constexpr unsigned int SYNTAX_ERROR = 0xFADA000A;
-inline constexpr unsigned int NOT_ENOUGH_ELEMENTS_FOR_ARRAY = 0xFADA000B;
-inline constexpr unsigned int GET_NEXT_LINE = 0xFADA000C;
-inline constexpr unsigned int USER_ARRAY_TOO_SMALL = 0xFADA000D;
-inline constexpr unsigned int TOO_MANY_ELEMENTS = 0xFADA000E;
+inline constexpr int BLOCK_NOT_FOUND = errorCode(0xFADA0000);
+inline constexpr int ID_NOT_FOUND = errorCode(0xFADA0001);
+inline constexpr int DATA_NOT_CORRECT_TYPE = errorCode(0xFADA0002);
+inline constexpr int BUFFER_TOO_SMALL = errorCode(0xFADA0003);
+inline constexpr int NOT_A_FITINIFILE = errorCode(0xFADA0004);
+inline constexpr int NO_RAM_FOR_INI_BLOCKS = errorCode(0xFADA0005);
+inline constexpr int NO_MORE_BLOCKS = errorCode(0xFADA0006);
+inline constexpr int TOO_MANY_BLOCKS = errorCode(0xFADA0007);
+inline constexpr int NOT_ENOUGH_BLOCKS = errorCode(0xFADA0008);
+inline constexpr int VARIABLE_NOT_FOUND = errorCode(0xFADA0009);
+inline constexpr int SYNTAX_ERROR = errorCode(0xFADA000A);
+inline constexpr int NOT_ENOUGH_ELEMENTS_FOR_ARRAY = errorCode(0xFADA000B);
+inline constexpr int GET_NEXT_LINE = errorCode(0xFADA000C);
+inline constexpr int USER_ARRAY_TOO_SMALL = errorCode(0xFADA000D);
+inline constexpr int TOO_MANY_ELEMENTS = errorCode(0xFADA000E);
 
 //---------------------------------------------------------------------------
 // Enums

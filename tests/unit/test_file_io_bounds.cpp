@@ -8,10 +8,12 @@
 #include "doctest.h"
 
 #include "file.h"
+#include "inifile.h"
 #include "ffile.h"
 #include "fastfile.h"
 
 #include <cerrno>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -202,6 +204,60 @@ TEST_CASE("FIO6 readFast never writes past the capacity its caller passes")
 		ff.closeFast(static_cast<DWORD>(index));
 		ff.close();
 		std::remove(path.c_str());
+	}
+}
+
+// 1100: on macOS and Linux long has 64 bits; an unsigned code came back positive there and every `< 0` test took the failure for success.
+TEST_CASE("1100 every file error code is negative as long and as int64_t and keeps its bits")
+{
+	struct Code { std::int64_t wide; long asLong; std::uint32_t bits; };   // wide = what a 64-bit long holds
+	static constexpr auto code = [](auto value, std::uint32_t bits) { return Code{ static_cast<std::int64_t>(value), static_cast<long>(value), bits }; };
+	const Code codes[] = {
+		code(DISK_FULL_ERR, 0xBADF0001u),
+		code(SHARE_ERR, 0xBADF0002u),
+		code(FILE_NOT_FOUND_ERR, 0xBADF0003u),
+		code(PACKET_OUT_OF_RANGE, 0xBADF0004u),
+		code(PACKET_WRONG_SIZE, 0xBADF0005u),
+		code(READ_ONLY_ERR, 0xBADF0006u),
+		code(TOO_MANY_FILES_ERR, 0xBADF0007u),
+		code(READ_PAST_EOF_ERR, 0xBADF0008u),
+		code(INVALID_SEEK_ERR, 0xBADF0009u),
+		code(BAD_WRITE_ERR, 0xBADF000Au),
+		code(BAD_PACKET_VERSION, 0xBADF000Bu),
+		code(NO_RAM_FOR_SEEK_TABLE, 0xBADF000Cu),
+		code(NO_RAM_FOR_FILENAME, 0xBADF000Du),
+		code(PARENT_NULL, 0xBADF000Eu),
+		code(TOO_MANY_CHILDREN, 0xBADF000Fu),
+		code(FILE_NOT_OPEN, 0xBADF0010u),
+		code(CANT_WRITE_TO_CHILD, 0xBADF0011u),
+		code(NO_RAM_FOR_CHILD_LIST, 0xBADF0012u),
+		code(MAPPED_WRITE_NOT_SUPPORTED, 0xBADF0013u),
+		code(COULD_NOT_MAP_FILE, 0xBADF0014u),
+		code(FILE_ALREADY_OPEN, 0xBADF0015u),
+		code(BLOCK_NOT_FOUND, 0xFADA0000u),
+		code(ID_NOT_FOUND, 0xFADA0001u),
+		code(DATA_NOT_CORRECT_TYPE, 0xFADA0002u),
+		code(BUFFER_TOO_SMALL, 0xFADA0003u),
+		code(NOT_A_FITINIFILE, 0xFADA0004u),
+		code(NO_RAM_FOR_INI_BLOCKS, 0xFADA0005u),
+		code(NO_MORE_BLOCKS, 0xFADA0006u),
+		code(TOO_MANY_BLOCKS, 0xFADA0007u),
+		code(NOT_ENOUGH_BLOCKS, 0xFADA0008u),
+		code(VARIABLE_NOT_FOUND, 0xFADA0009u),
+		code(SYNTAX_ERROR, 0xFADA000Au),
+		code(NOT_ENOUGH_ELEMENTS_FOR_ARRAY, 0xFADA000Bu),
+		code(GET_NEXT_LINE, 0xFADA000Cu),
+		code(USER_ARRAY_TOO_SMALL, 0xFADA000Du),
+		code(TOO_MANY_ELEMENTS, 0xFADA000Eu),
+	};
+	for (const Code& c : codes)
+	{
+		CAPTURE(c.bits);
+		CHECK(c.wide < 0);
+		CHECK(c.asLong < 0);
+		CHECK(c.wide == c.asLong);
+		CHECK(static_cast<std::uint32_t>(c.wide) == c.bits);
+		CHECK(static_cast<std::uint32_t>(c.asLong) == c.bits);
 	}
 }
 
