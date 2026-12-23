@@ -412,8 +412,8 @@ struct Lighting {
         gos_SetTerrainMissionFlatLight(in.flatLight[0], in.flatLight[1], in.flatLight[2]);
         gos_SetNightState(preset.night, preset.nightFactor);
         gos_SetTerrainDaylightLevel(in.daylightLevel);
-        colour_grade::reset();   // a lighting preset is a mission load here: the game's latch, so the toy shows the shipped Day colours
-        colour_grade::capture(mc2::options::current().colourGrade, colour_grade::missionDayWeight(preset.pitch));
+        // a lighting preset is a mission load here: the game's latch, so the toy shows the shipped Day colours (none for a night preset)
+        colour_grade::capturePreset(mc2::options::current().colourGrade, preset.pitch, preset.night, preset.nightFactor);
         const float sun[3] = {float(preset.sun[0]), float(preset.sun[1]), float(preset.sun[2])};
         const float ambient[3] = {float(preset.ambient[0]), float(preset.ambient[1]), float(preset.ambient[2])};
         gos_SetPropLightContract(sun, ambient, 0, dir);

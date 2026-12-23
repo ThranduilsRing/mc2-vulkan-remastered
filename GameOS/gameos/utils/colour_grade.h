@@ -72,6 +72,13 @@ inline bool capture(int value, float dayWeight, bool nightSky = false) {
     l.pending = false;
     return true;
 }
+// A lighting preset (toy scene) is a mission load with an explicit night state: its weight is the daylight level of that state, and a
+// night preset keeps the linear sky whatever its sun pitch says. Returns the settings it latched.
+inline const Settings& capturePreset(int value, float pitchDeg, bool night, float nightFactor) {
+    reset();
+    capture(value, terrain_daylight::level(pitchDeg, night, nightFactor), night);
+    return latch().s;
+}
 inline const Settings& latched() { return latch().s; }
 // The terrain tint scale in effect: a mission biome owns its own tints and is exempt.
 inline float effectiveTintScale(bool biomeActive) { return biomeActive ? 1.0f : latched().tintScale; }
