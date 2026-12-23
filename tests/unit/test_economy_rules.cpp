@@ -2,6 +2,7 @@
 #include "doctest.h"
 
 #include "economy_rules.h"
+#include "error_code.h"
 
 #include <climits>
 
@@ -114,7 +115,7 @@ TEST_CASE("economy rules: ticking a vehicle salvage row never changes the balanc
 }
 
 TEST_CASE("economy rules: a salvage row counts only when the list accepted it") {
-    constexpr long kTooMany = static_cast<long>(0xEEEE0001u);
+    constexpr long kTooMany = errorCode(0xEEEE0001u);   // TOO_MANY_ITEMS (gui/alistbox.h)
     CHECK(salvageRowInserted(0));
     CHECK(salvageRowInserted(127));          // the 128th row (index 127) is the last that fits
     CHECK_FALSE(salvageRowInserted(kTooMany));

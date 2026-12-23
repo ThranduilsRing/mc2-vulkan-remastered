@@ -824,7 +824,7 @@ void MissionBriefingScreen::begin()
 		fitFile.seekBlock( "MissionSettings" );
 		if ( const long err = fitFile.readIdString( id.c_str(), text, 4095 ); NO_ERR != err )
 		{
-			if ( static_cast<unsigned long>( err ) == BUFFER_TOO_SMALL && mc2_diag::tagRequested( "BRIEFING" ) ) MC2_LOG(Ui, Warn, "[BRIEFING] {} is longer than 4095 bytes and is dropped", key);
+			if ( err == BUFFER_TOO_SMALL && mc2_diag::tagRequested( "BRIEFING" ) ) MC2_LOG(Ui, Warn, "[BRIEFING] {} is longer than 4095 bytes and is dropped", key);
 			return {};
 		}
 		bool useString = false;

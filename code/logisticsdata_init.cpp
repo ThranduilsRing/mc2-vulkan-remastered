@@ -221,7 +221,7 @@ mc2::prewarm::Sequence LogisticsData::loadComponents()
 	{
 		int result = dataFile.readLine( line, 1023 );
 
-		if ( result < 2 || result == 0xBADF0008 || result > 1024  )
+		if ( result < 2 || result == READ_PAST_EOF_ERR || result > 1024  )
 			break;
 
 		components.emplace_back();
