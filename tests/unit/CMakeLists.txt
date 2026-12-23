@@ -1374,7 +1374,8 @@ target_sources(mc2_tests PRIVATE test_campaign_supply_seam.cpp)
 # a catalog and campaign double. Keep the harness usable with origin/main sources
 # too: the new name/snapshot helpers are absent there, so their slices are empty.
 mc2_height_slice(refused_load code/logisticsdata_save.cpp
-    "\t// A save keeps the chassis it owns (a compat-kit mech" "\n\tmc2::rules::publish(mc2::rules::readFit(file,")
+    "\tif (auto validated = validateCampaignSave(file); !validated)\n\t\treturn validated;\n\n\t// A save keeps the chassis it owns (a compat-kit mech"
+    "\n\tmc2::rules::publish(mc2::rules::readFit(file,")
 mc2_height_slice(refused_preflight code/logisticsdata_save.cpp
     "std::expected<void, long> LogisticsData::preflightModCampaignSave(" "std::expected<void, long> LogisticsData::readSavedVariant(\n")
 mc2_height_slice(refused_reader code/logisticsdata_save.cpp
@@ -1383,6 +1384,8 @@ mc2_height_slice(refused_save code/logisticsdata_save.cpp
     "\t// A roster the loader refuses (a count past the cap)" "\tfile.writeBlock( \"Version\" );")
 mc2_height_slice(refused_rules code/mechbayscreen_update.cpp
     "\t\t\t\t\tbool written =" "\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\treturn;")
+mc2_height_slice(refused_validate code/logisticsdata_save.cpp
+    "\t// An oversized roster count is refused here, before any caller" "std::expected<void, long> LogisticsData::load( FitIniFile& file )")
 file(READ "${MC2_WORKTREE_ROOT}/code/logisticsdata_save.cpp" refused_source)
 set(refused_names "")
 if(refused_source MATCHES "static std::expected<std::vector<std::string>, long> savedChassisNames")
@@ -1403,7 +1406,7 @@ if(refused_equipment_source MATCHES "EquipmentAddFillSnapshot equipmentSnapshotA
     mc2_height_slice(refused_equipment code/equipment_registry_engine.cpp
         "EquipmentAddFillSnapshot equipmentSnapshotAddFill()" "const EquipmentRegistry& getEquipmentRegistry()")
 endif()
-foreach(part load preflight reader save rules names registry equipment)
+foreach(part load preflight reader save rules validate names registry equipment)
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/refused_${part}.inc" CONTENT "${refused_${part}}")
 endforeach()
 set_source_files_properties(test_inventory_restore.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
