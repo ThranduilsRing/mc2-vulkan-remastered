@@ -1088,7 +1088,15 @@ def verdict_code(row: str, rc: int, logtext: str) -> int:
     return rc
 
 
-def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int | None = None, dry_run: bool = False, lock_wait: int | None = None,
+def run_rows(rows: list, repo: Path, **kw) -> int:
+    cap = row_watchdog.LEASE_PAUSE_MAX_S
+    try:
+        return _run_rows(rows, repo, **kw)
+    finally:
+        row_watchdog.LEASE_PAUSE_MAX_S = cap
+
+
+def _run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int | None = None, dry_run: bool = False, lock_wait: int | None = None,
              no_build: bool = False, fresh: bool = False) -> int:
     if lock_wait is None:   # here and not in main(): box_run calls this directly
         lock_wait = 600 if merge_jobs() else LANE_LOCK_WAIT_S
@@ -1116,7 +1124,7 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
         return 0
     lane = merge_jobs() is None
     if lane:   # the harnesses ask for the card themselves: they wait as long
-        row_watchdog.LEASE_PAUSE_MAX_S = max(row_watchdog.LEASE_PAUSE_MAX_S, 2.0 * lock_wait)
+        row_watchdog.LEASE_PAUSE_MAX_S = max(row_watchdog.LEASE_PAUSE_MAX_S, 3.0 * lock_wait)   # one run may wait for the line, the owner's game and its install folder
         for s in steps:
             if s.kind == "game":   # the receipt is keyed without the wait: it changes nothing a row proves
                 s.key_cmds, s.cmds = s.cmds if s.key_cmds is None else s.key_cmds, [wait_as_long(c, lock_wait) for c in s.cmds]
