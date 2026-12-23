@@ -59,24 +59,15 @@ def wait_beating(proc, secs, beat=None, clock=time.monotonic, poll=2.0):
         except subprocess.TimeoutExpired:
             continue
 
-STOP_CODE = 0x5EE9   # Windows: the exit code this sweep's own stop leaves (Popen.kill leaves 1, which the game can return itself)
-
-
 def stop_game(proc) -> bool:
     """End a game past its time limit and wait for it. True only when this sweep ended it: a game that ended by itself, also in the
     moment between the poll and the stop, keeps its own exit code."""
     if proc.poll() is not None:
         return False
-    if os.name == "nt":
-        import _winapi
-        try:
-            _winapi.TerminateProcess(int(proc._handle), STOP_CODE)
-        except PermissionError:   # it was gone already
-            pass
-    else:
-        proc.kill()
+    proc.kill()   # nofocus's wrapper writes the harness-stop marker first
+    stopped = proc.returncode is None   # Windows Popen.kill records the exit code of a game that was gone already, and only then
     proc.wait(timeout=60)
-    return proc.returncode == (STOP_CODE if os.name == "nt" else -9)
+    return stopped and (os.name == "nt" or proc.returncode == -9)
 
 
 def resolve(deploy, name):
