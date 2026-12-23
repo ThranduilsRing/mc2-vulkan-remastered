@@ -64,7 +64,7 @@ Playing:
 
 - Windows 10 or 11, 64-bit
 - A GPU and current driver supporting Vulkan 1.2 with descriptor indexing, timeline semaphores, buffer device address, dynamic rendering and synchronization2. Unsupported devices fail at startup.
-- About 7 GB of downloads with the campaigns and about 9.5 GB once extracted, so about 17 GB free while unpacking. See [RELEASE_README.md](release/RELEASE_README.md) for the release zip list and install steps.
+- About 7 GB of downloads with the campaigns and about 9.3 GB once extracted, so about 17 GB free while unpacking. See [RELEASE_README.md](release/RELEASE_README.md) for the release zip list and install steps.
 
 Building:
 

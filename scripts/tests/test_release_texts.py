@@ -54,6 +54,16 @@ def test_install_txt_is_ascii_keeps_its_span_and_names_both_campaign_rules():
     assert "copy your own campaigns from the old mods folder" in flat
 
 
+def test_the_update_guides_keep_the_campaign_rules():
+    """release_update.py swaps the download step for the update's; the campaign rules must stand outside that span."""
+    guides = release_update.render_guides(ROOT, "9.9.9", "mc2-update-9.9.9.zip", 1_000_000,
+                                          "https://example.invalid/base", "0.1.4")
+    install = " ".join(guides["INSTALL.txt"].decode("ascii").split())
+    assert "both campaign zips or none" in install
+    assert "copy your own campaigns from the old mods folder" in install
+    assert "both campaign archives or neither" in guides["RELEASE_README.md"].decode("utf-8").lower()
+
+
 @pytest.mark.parametrize("name", RUNBOOKS)
 def test_runbooks_name_only_drives_tags_and_tools_that_exist(name):
     doc = text(name)
