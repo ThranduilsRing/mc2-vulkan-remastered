@@ -1,5 +1,6 @@
 """merge_run: the deterministic merge window. Real git (bare origin + slot clone + tip branches), fake rows (no build, no game)."""
 import json
+import shutil
 import subprocess
 import sys
 import time
@@ -23,22 +24,41 @@ def commit(repo, files, msg):
         p = Path(repo) / f
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(body, encoding="utf-8")
-        git(repo, "add", f)
+    git(repo, "add", *files)
     git(repo, "commit", "-q", "-m", msg)
     return git(repo, "rev-parse", "HEAD")
 
 
-@pytest.fixture
-def world(tmp_path):
-    """origin (bare) <- dev clone (makes main + tip branches) ; slot = the merge worktree clone ; ops = queue dir."""
-    origin, dev, slot, ops = tmp_path / "origin.git", tmp_path / "dev", tmp_path / "slot", tmp_path / "ops"
+def clone(origin, to):
+    subprocess.run(["git", "clone", "-q", origin.as_posix(), str(to)], check=True, capture_output=True)  # background-launch: allow test fixture git/clone to completion, never the game
+    git(to, "config", "user.email", "t@t")
+    git(to, "config", "user.name", "t")
+
+
+@pytest.fixture(scope="module")
+def three_repos(tmp_path_factory):
+    """The repos every world starts from, made once: a dozen git calls less per test."""
+    home = tmp_path_factory.mktemp("merge-run-base")
+    origin, dev = home / "origin.git", home / "dev"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)  # background-launch: allow test fixture git/clone to completion, never the game
-    subprocess.run(["git", "clone", "-q", str(origin), str(dev)], check=True, capture_output=True)  # background-launch: allow test fixture git/clone to completion, never the game
-    for r in (dev,):
-        git(r, "config", "user.email", "t@t")
-        git(r, "config", "user.name", "t")
+    clone(origin, dev)
     commit(dev, {"code/a.cpp": "a\n", "code/shared.cpp": "s0\n", "tools/t.py": "x=1\n"}, "base")
     git(dev, "push", "-q", "origin", "HEAD:main")
+    clone(origin, home / "slot")
+    return home
+
+
+@pytest.fixture
+def world(tmp_path, three_repos):
+    """origin (bare) <- dev clone (makes main + tip branches) ; slot = the merge worktree clone ; ops = queue dir."""
+    origin, dev, slot, ops = tmp_path / "origin.git", tmp_path / "dev", tmp_path / "slot", tmp_path / "ops"
+    for repo in (origin, dev, slot):    # plain file copies: no test can change the seed or another test
+        shutil.copytree(three_repos / repo.name, repo)
+    for repo in (dev, slot):
+        config = repo / ".git" / "config"
+        text = config.read_text(encoding="utf-8")
+        assert text.count((three_repos / "origin.git").as_posix()) == 1
+        config.write_text(text.replace((three_repos / "origin.git").as_posix(), origin.as_posix()), encoding="utf-8", newline="\n")
     ops.mkdir()
     (ops / "state").mkdir()
 
@@ -50,9 +70,6 @@ def world(tmp_path):
             f.write(f"READY 12-16 {name} claude/{name} {sha} (t)\n")
         return sha
 
-    subprocess.run(["git", "clone", "-q", str(origin), str(slot)], check=True, capture_output=True)  # background-launch: allow test fixture git/clone to completion, never the game
-    git(slot, "config", "user.email", "t@t")
-    git(slot, "config", "user.name", "t")
     return {"origin": origin, "dev": dev, "slot": slot, "ops": ops, "tip": tip, "tmp": tmp_path}
 
 
