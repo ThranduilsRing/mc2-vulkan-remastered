@@ -147,14 +147,13 @@ def test_deploy_no_example_mods_payload_and_manifest(tmp_path, monkeypatch, caps
     default = dp.enumerate_payload(str(ROOT), build, "mc2.exe", "mc2.pdb")
     examples = {rel for _, rel, _ in default if rel.startswith("mods/")}
     assert examples
-    monkeypatch.setattr(dp, "example_mods_payload", lambda *a: pytest.fail("examples enumerated"))
-    lean = dp.enumerate_payload(str(ROOT), build, "mc2.exe", "mc2.pdb", no_example_mods=True)
+    with monkeypatch.context() as only_here:
+        only_here.setattr(dp, "example_mods_payload", lambda *a: pytest.fail("examples enumerated"))
+        lean = dp.enumerate_payload(str(ROOT), build, "mc2.exe", "mc2.pdb", no_example_mods=True)
     assert {rel for _, rel, _ in lean} == {rel for _, rel, _ in default} - examples
     assert "[DEPLOY] example mods skipped (--no-example-mods)" in capsys.readouterr().out
     # One file per folder and kind on the drive (12-23: all 4,000 for each run of the board); example mods stay in, so leaving them out is still judged.
     kept = set({(os.path.dirname(rel), Path(rel).suffix.casefold()): rel for _, rel, _ in lean}.values())
-    monkeypatch.undo()
-    monkeypatch.setattr(dp, "declared_assets", lambda root: {})
     whole = dp.enumerate_payload
     monkeypatch.setattr(dp, "enumerate_payload", lambda *a, **k: [i for i in whole(*a, **k) if i[1] in kept or i[1] in examples])
     target = tmp_path / "install"

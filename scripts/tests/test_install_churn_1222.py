@@ -5,6 +5,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -206,7 +208,7 @@ def test_the_compat_packs_are_built_once_and_linked(tmp_path, monkeypatch):
     ship(store, two, monkeypatch)
     assert rows[rel][0] == sha(b"compat-core")
     assert (one / rel).samefile(store / "compat-core/data/tgl/a.agl") and (two / rel).samefile(one / rel)
-    assert [p.name for p in root.iterdir()] == ["k1"]
+    assert sorted(p.name for p in root.iterdir()) == ["k1", "locks"]
     for private in PACK[1:]:          # the game or the editor may write these in place
         assert (one / "mods/compat-core" / private).stat().st_nlink == 1, private
 
@@ -218,7 +220,38 @@ def test_a_write_through_a_compat_link_never_reaches_the_next_install(tmp_path, 
     (lane / rel).write_bytes(b"changed in place")
     store = dp.compat_store(root, "k1", build)
     assert len(built) == 2 and (store / "compat-core/data/tgl/a.agl").read_bytes() == b"compat-core"
-    assert [p.name for p in root.iterdir()] == ["k1"]
+    assert dp.compat_store(root, "k1", build) == store and len(built) == 2
+    assert sorted(p.name for p in root.iterdir()) == ["k1", "k1-1", "locks"]   # another deploy may be reading the changed one: it goes by age
+
+
+def test_a_store_in_use_is_not_cleaned_up_by_another_deploy(tmp_path, monkeypatch):
+    """Two deploys at once, one of them with a build that nobody used for days: its look, its mark "used" and the other's clean-up never mix."""
+    (built, build), root = builder(), tmp_path / dp.COMPAT_STORE
+    old = dp.compat_store(root, "old", build)
+    gone = dp.compat_store(root, "gone", build)
+    past = time.time() - dp.COMPAT_KEEP_S - 60
+    os.utime(old, (past, past))
+    os.utime(gone, (past, past))
+    looking, go, real = threading.Event(), threading.Event(), json.loads
+
+    def slow(text, *a, **k):   # deploy A reads the list of `old`, and deploy B comes with a new build
+        if threading.current_thread().name == "A":
+            looking.set()
+            go.wait(1)
+        return real(text, *a, **k)
+    monkeypatch.setattr(dp.json, "loads", slow)
+    got = {}
+    a = threading.Thread(target=lambda: got.update(a=dp.compat_store(root, "old", build)), name="A")
+    b = threading.Thread(target=lambda: got.update(b=dp.compat_store(root, "new", build)), name="B")
+    a.start()
+    assert looking.wait(20)
+    b.start()
+    b.join(0.3)
+    go.set()
+    a.join(20)
+    b.join(20)
+    assert got == {"a": old, "b": root / "new"} and len(built) == 3
+    assert (old / "compat-core/data/tgl/a.agl").is_file() and not gone.exists()
 
 
 def test_a_failed_build_leaves_no_store(tmp_path):
@@ -227,7 +260,7 @@ def test_a_failed_build_leaves_no_store(tmp_path):
         raise RuntimeError("no")
     with pytest.raises(RuntimeError):
         dp.compat_store(tmp_path / "s", "k", broken)
-    assert not list((tmp_path / "s").iterdir())
+    assert [p.name for p in (tmp_path / "s").iterdir()] == ["locks"]
 
 
 def test_the_owners_installs_get_no_store(tmp_path, monkeypatch):

@@ -587,6 +587,7 @@ def _importer_inputs(root, tree):
 
 
 IMPORTER_KEEP = 8
+IMPORTER_IN_USE_S = 24 * 3600   # longer than any deploy
 
 
 def ready_importer(src_root):
@@ -594,8 +595,16 @@ def ready_importer(src_root):
 
     Each new lane compiled the same importer, mostly to find that no recipe is missing (12-23: 571 s of a deploy, 490 of them in the build line).
     A stored importer names every file it was built from; when those files here give its key, its build here would be the same."""
+    store = cook_cache_root() / "importers"
+    if not store.is_dir():
+        return None
+    with blob_lock(store):   # no deploy cleans up between the look and the mark "used"
+        return _ready_importer(src_root, store)
+
+
+def _ready_importer(src_root, store):
     rows = []
-    for f in (cook_cache_root() / "importers").glob("*/inputs.json"):
+    for f in store.glob("*/inputs.json"):
         with contextlib.suppress(OSError):
             rows.append((f.stat().st_mtime, f))
     for _, f in sorted(rows, reverse=True)[:IMPORTER_KEEP]:
@@ -628,9 +637,10 @@ def share_importer(src_root, tool, key):
             os.rename(pending, store / key)
     finally:
         shutil.rmtree(pending, ignore_errors=True)
-    old = sorted(store.glob("*/inputs.json"), key=lambda f: f.stat().st_mtime, reverse=True)[IMPORTER_KEEP:]
-    for f in old:
-        shutil.rmtree(f.parent, ignore_errors=True)   # one that runs stays on Windows and goes the next time
+    with blob_lock(store):
+        for f in sorted(store.glob("*/inputs.json"), key=lambda f: f.stat().st_mtime, reverse=True)[IMPORTER_KEEP:]:
+            if time.time() - f.stat().st_mtime > IMPORTER_IN_USE_S:   # else a deploy may be about to run it
+                shutil.rmtree(f.parent, ignore_errors=True)
 
 
 def importer_source_key(src_root, tree=None, inputs=None):
