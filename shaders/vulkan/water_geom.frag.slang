@@ -729,7 +729,7 @@ struct WindWaves {
     float lost;   // and what is too fine for them: it widens the glint instead
 };
 WindWaves waterWindWaves(float2 wp, float2 dx, float2 dy) {
-    WindWaves w; w.slope = float2(0.0); w.seen = 0.0; w.lost = 0.0;
+    WindWaves w; w.slope = float2(0.0); w.seen = 0.0; w.lost = F.fog_color.w > 1.5 ? 0.0 : WT_FINE;
     dx *= 2.2; dy *= 2.2;   // a level keeps a third of a wave of two texels: read at pixel size, those drew a fishbone pattern on the far sea
     [unroll] for (int i = 0; i < WT_LAYERS; ++i) {
         const float2 across = float2(cos(WT_TILE[i].w), sin(WT_TILE[i].w)) / WT_TILE[i].x, up = float2(-across.y, across.x);

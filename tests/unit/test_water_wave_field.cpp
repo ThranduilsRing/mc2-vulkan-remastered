@@ -35,6 +35,11 @@ inline float sin(float x) { return std::sin(x); }
 #endif
 inline double variance(const TileWave& w) { return 0.5 * dot(w.slope, w.slope); }
 inline double wuLength(int layer, const TileWave& w) { return WT_TILE[layer].x / length(w.turns); }
+// Octaves above the tile's shortest wave that wave i was asked for; the last WT_LONG of the largest tile share one octave more.
+inline double octaveOf(int layer, int i) {
+    const int most = WT_COUNT[layer] - (layer == 2 ? WT_LONG : 0);
+    return i < most ? WT_TILE[layer].z * (i + 0.5) / most : WT_TILE[layer].z + (i - most + 0.5) / WT_LONG;
+}
 }  // namespace wavetile
 
 TEST_CASE("WaterWaves/tile: a tile closes without a seam and holds no wave twice") {
@@ -48,8 +53,9 @@ TEST_CASE("WaterWaves/tile: a tile closes without a seam and holds no wave twice
             CHECK(w.turns.x == std::floor(w.turns.x)); CHECK(w.turns.y == std::floor(w.turns.y));
             CHECK(seen.insert({w.turns.x, w.turns.y}).second);
             CHECK(length(w.turns) < 0.25f * WT_SIZE);   // four texels to the shortest wave
-            const double asked = WT_TILE[layer].y * std::exp2(WT_TILE[layer].z * (i + 0.5) / WT_COUNT[layer]);
-            CHECK(wuLength(layer, w) == doctest::Approx(asked).epsilon(0.035));
+            // Whole turns: at most half a turn off along each axis, which is little against the many turns of all but the longest waves.
+            const double asked = WT_TILE[layer].x / (WT_TILE[layer].y * std::exp2(octaveOf(layer, i)));
+            CHECK(std::fabs(length(w.turns) - asked) < 0.7072);
         }
         for (int k = 0; k < 64; ++k) {   // the last texel before the edge and the first behind it
             const float v = static_cast<float>(k) / 64.0f;
@@ -83,23 +89,29 @@ TEST_CASE("WaterWaves/speed: every wave runs at the speed of deep water for its 
 
 TEST_CASE("WaterWaves/strength: each size of wave has the slope it was asked for, about the same along both axes") {
     using namespace wavetile;
+    // Both axes together, per octave from 0.375 wu up, measured on the two ripples the tiles replaced (every map, atoll sea). Under 0.375 wu the
+    // first had 0.00133 more, and that is in the width of the glint now.
+    const double before[2][8] = {{0.00270, 0.00386, 0.00225, 0.00128, 0.00055, 0.00013, 0.00002, 0.0}, {0.00003, 0.00064, 0.00256, 0.00326, 0.00250, 0.00184, 0.00110, 0.00012}};
+    CHECK(2.0 * WT_FINE == doctest::Approx(0.00133).epsilon(0.01));
     for (int row = 0; row < 2; ++row) {
-        std::array<double, 7> got{}, share{};
+        std::array<double, 8> got{};
         double x = 0, y = 0;
         for (int layer = 0; layer < WT_LAYERS; ++layer) {
             const float lo = std::log2(WT_TILE[layer].y / 0.375f), turn = WT_TILE[layer].w;
             for (int i = 0; i < WT_COUNT[layer]; ++i) {
                 const TileWave w = wtWave(layer, i, row);
-                const size_t o = static_cast<size_t>(lo + WT_TILE[layer].z * (static_cast<float>(i) + 0.5f) / WT_COUNT[layer]);
-                got[o] += variance(w); share[o] += WT_TILE[layer].z / WT_COUNT[layer];
+                const size_t o = static_cast<size_t>(lo + octaveOf(layer, i));
+                got[o] += variance(w);
                 const float sx = std::cos(turn) * w.slope.x - std::sin(turn) * w.slope.y, sy = std::sin(turn) * w.slope.x + std::cos(turn) * w.slope.y;
                 x += 0.5 * sx * sx; y += 0.5 * sy * sy;
             }
         }
-        for (size_t o = 0; o < 7; ++o) {
+        for (size_t o = 0; o < 8; ++o) {
             CAPTURE(row);
             CAPTURE(o);
-            CHECK(got[o] == doctest::Approx(WT_VAR[row * 7 + static_cast<int>(o)] * (o == 0 ? 0.585 : 1.0)).epsilon(0.02));
+            CAPTURE(got[o]);
+            CHECK(got[o] == doctest::Approx(WT_VAR[row * 8 + static_cast<int>(o)] * (o == 0 ? 0.585 : 1.0)).epsilon(0.02));
+            CHECK(std::fabs(got[o] - before[row][o]) <= 0.1 * before[row][o] + 2.0e-6);
         }
         CAPTURE(x / y);
         CHECK(x / y < 1.25);

@@ -105,6 +105,8 @@ def test_the_wave_tiles_and_the_water_agree_on_where_the_atoll_sea_is():
     assert "const bool noWaves = s->lowQuality || params.debug[1] >= 0.5f;" in host and "waveTilesFor(params.foam[3], noWaves," in host
     # "Real waves" (shorelineLook 2) keeps the roughness its own waves added.
     assert "if (!atoll) waveVar += wind.lost;" in SRC
+    # The ripples finer than any tile holds widen the glint of every map; the atoll sea never had them.
+    assert "w.lost = F.fog_color.w > 1.5 ? 0.0 : WT_FINE;" in SRC
 
 
 def test_ripples_are_wave_spectrum_without_crest_brightening():
