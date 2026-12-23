@@ -41,6 +41,7 @@ static bool cheatInfiniteMoney() { const bool on = mc2::rules::campaignToggle("@
 #include "component_rules.h"
 #include "mechlab_loc_layout.h"
 #include "canon_variants.h"
+#include "logistics_ui_guards.h"
 #include "utils/mc2log.h"
 #include "vfs.h"
 #include <sstream>
@@ -1949,11 +1950,9 @@ void	MechLabScreen::setComponent( LogisticsComponent* pComponent, bool bMessageF
 		}
 		else
 		{
-			std::array<uint32_t, 3> rangeColors = {0xff6e7c00, 0xff005392,0xffa21600  };
-
 			showJumpJetItems( 0 );
 			textObjects[7].setText( weaponRangeNumbers( pCurComponent->getRangeType(), pCurComponent->getID() ).c_str() );
-			textObjects[7].setColor( rangeColors[std::clamp<int>( pCurComponent->getRangeType(), 0, 2 )] );
+			textObjects[7].setColor( mc2::logistics_ui::rangeTextColor( pCurComponent->getRangeType(), 0xff005392 ) );
 
 
 			attributeMeters[0].showGUIWindow( true );
