@@ -18,6 +18,7 @@
 #include "mech_value_codec.h"
 #include "mech_location_table.h"
 #include <cstring>
+#include <string>
 #include <memory>
 #include <vector>
 
@@ -36,7 +37,7 @@ template struct Peek<TagDisable, &MasterComponent::disableLevel>;
 template struct Peek<TagMechType, &Mech3DAppearance::mechType>;
 template struct Peek<TagStats, &MasterComponent::stats>;
 
-enum : long { ENGINE = 1, LASER = 2, AC = 3, AC_AMMO = 4, SRM = 5, SRM_AMMO = 6, kMasters = 7 };
+enum : long { ENGINE = 1, LASER = 2, AC = 3, AC_AMMO = 4, SRM = 5, SRM_AMMO = 6, ER_PPC = 7, X_PULSE = 8, kMasters = 9 };
 
 struct Fixture {
     MasterComponent masters[kMasters];
@@ -65,6 +66,8 @@ struct Fixture {
         set(AC_AMMO, COMPONENT_FORM_AMMO);
         set(SRM, COMPONENT_FORM_WEAPON_MISSILE);
         set(SRM_AMMO, COMPONENT_FORM_AMMO);
+        set(ER_PPC, COMPONENT_FORM_WEAPON_ENERGY);   // compbas 154 Clan ER PPC: energy, no ammo, allowed CT LT RT LA RA
+        set(X_PULSE, COMPONENT_FORM_WEAPON_ENERGY);  // compbas 148 Large X Pulse Laser: same
         masters[AC].setWeaponAmmoMasterId(AC_AMMO);
         masters[SRM].setWeaponAmmoMasterId(SRM_AMMO);
         MasterComponent::masterList = masters;
@@ -170,6 +173,54 @@ TEST_CASE("mech loadout/issue 60: a weapon's ammo past a full leg location spill
     for (long i = mech.numOther; i < mech.numOther + mech.numWeapons + mech.numAmmos; ++i)
         if (mech.inventory[i].bodyLocation == RLEG) ++inRightLeg;
     CHECK(inRightLeg == 3);
+}
+
+// GitHub #60, the reporter's own loadout: two Clan ER PPC (compbas 154) and two Large X Pulse Laser (compbas 148) on a Mad Cat,
+// Mad Dog (vulture.csv) or Summoner (thor.csv). Both weapons are energy weapons without ammo, so the ammo spill above does not
+// cover them. Table indices below are the non-weapon items (engine, gyro, actuators, cockpit, life support, sensors, ECM, jump
+// jet, heat sinks, armor) of the fullest stock variant of each chassis in the stock objects/<chassis>.csv. The lab lets these
+// two weapons into CT, LT, RT, LA and RA (compbas columns Location CT..RA = Yes); every placement of the four there must deploy.
+TEST_CASE("mech loadout/issue 60: two Clan ER PPC and two Large X Pulse lasers mount on Mad Cat, Mad Dog and Summoner") {
+    using namespace loadout_stock_test;
+    using namespace mc2::loadout;
+    struct Chassis { const char* name; std::vector<long> fixedTableIndices; };
+    const Chassis chassis[] = {
+        {"Mad Cat (Knight)", {0,1,2,3,4,5,6,7,8,9,10,11,12,13,38,50,62,63,64,65,66,67,68,69,70,71}},
+        {"Mad Dog (Mad Dragon II)", {0,1,2,3,4,5,6,7,8,9,10,11,12,13,52,53,55,56,64,65,66,67,68,69}},
+        {"Summoner (Prime)", {0,1,2,3,4,5,6,7,8,9,10,11,12,16,62,63,64}},
+    };
+    const long allowed[] = {CTORSO, LTORSO, RTORSO, LARM, RARM};
+    for (const auto& c : chassis) {
+        Fixture fixture;
+        long placements = 0, mountedAsPlaced = 0;
+        for (long code = 0; code < 625; ++code) {
+            Mech mech;
+            mech.start();
+            for (auto& slot : mech.ItemLocationToInvLocation) slot = 0xff;
+            long inv = 0;
+            for (const long t : c.fixedTableIndices) {
+                mech.inventory[inv].masterID = ENGINE;
+                mech.ItemLocationToInvLocation[t] = static_cast<unsigned char>(inv++);
+            }
+            mech.numOther = inv;
+            mech.numWeapons = mech.numAmmos = 0;
+            const long where[4] = {allowed[code % 5], allowed[code / 5 % 5], allowed[code / 25 % 5], allowed[code / 125 % 5]};
+            CAPTURE(c.name);
+            CAPTURE(code);
+            const bool fits = mech.load({ENGINE, ER_PPC, ER_PPC, X_PULSE, X_PULSE}, {-1, (int)where[0], (int)where[1], (int)where[2], (int)where[3]});
+            ++placements;
+            REQUIRE(fits);
+            REQUIRE(mech.numWeapons == 4);
+            CHECK(mech.numAmmos == 0);
+            long placed = 0;
+            for (long i = mech.numOther; i < mech.numOther + mech.numWeapons; ++i)
+                if (mech.inventory[i].bodyLocation == where[i - mech.numOther]) ++placed;
+            if (placed == 4) ++mountedAsPlaced;
+        }
+        MESSAGE("issue 60 " << std::string(c.name) << ": " << placements << " placements deployed, " << mountedAsPlaced << " in the placed location");
+        CHECK(placements == 625);
+        CHECK(mountedAsPlaced == 625);
+    }
 }
 
 TEST_CASE("mech loadout/destroyBodyLocation: stock keeps the per-item hit, location-mounted force-disables, empty location is safe") {

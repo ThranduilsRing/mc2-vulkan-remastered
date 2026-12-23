@@ -13,6 +13,7 @@ Scenario files live in tests/player_path/<name>.pp, one line each:
   #! forbid <regex>         a log line that must NOT appear
   #! differ A B FRAC        captures {out}/A.tga and {out}/B.tga must differ in at least FRAC of sampled bytes (proves the camera moved, e.g. the intro pan)
   #! watch                  play-path gate: FAIL on a MAIN_STALL, a missing EXIT_REASON, a crash bundle, a frame over 250 ms after load; the run ends by WM_CLOSE (clean exit required)
+  #! env K=V                engine env this scenario needs (a boot shortcut, a log gate; {out} in the value is the evidence directory); --env on the command line wins
   #! needs PATH             install-relative file/dir that must exist (the owner's mods, launcher_env.json); a gate install without it FAILS, never passes unprepared
   #! nonblank NAME          capture {out}/NAME.tga must be a drawn screen (not missing, flat, or a white/black wash)
   #! save NAME              the run must write savegame/NAME (new or rewritten) and it must parse as a campaign save; a screenshot is no save
@@ -129,7 +130,7 @@ def diff_fraction(a: Path, b: Path) -> float:
 
 def parse_scenario(path: Path) -> dict:
     sc = {"name": path.stem, "timeout": 600.0, "expect": [], "forbid": list(DEFAULT_FORBID), "differ": [], "steps": [], "setup": [],
-          "watch": False, "nonblank": [], "needs": [], "saves": []}
+          "watch": False, "nonblank": [], "needs": [], "saves": [], "env": {}}
     for raw in path.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if not line:
@@ -146,6 +147,11 @@ def parse_scenario(path: Path) -> dict:
                 sc["watch"] = True
             elif key == "needs":
                 sc["needs"].append(val.strip())
+            elif key == "env":
+                name, sep, value = val.strip().partition("=")
+                if not sep or not name:
+                    raise ValueError(f"{path.name}: '#! env' wants K=V, got {val!r}")
+                sc["env"][name] = value
             elif key == "nonblank":
                 sc["nonblank"].append(val.strip())
             elif key == "save":
@@ -197,6 +203,7 @@ def fingerprint_problems(text: str, exe: Path) -> list:
 def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: bool = True, warn_hitches: bool = False) -> dict:
     from smoke_lib import playpath_checks as ppc
     out = out.resolve()
+    extra_env = {**{k: v.replace("{out}", str(out)) for k, v in sc.get("env", {}).items()}, **extra_env}
     out.mkdir(parents=True, exist_ok=True)
     missing = [n for n in sc["needs"] if not (exe.parent / n).exists()]
     if missing:
