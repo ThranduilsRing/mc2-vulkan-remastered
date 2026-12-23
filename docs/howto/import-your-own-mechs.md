@@ -50,7 +50,7 @@ TOOLS
            Install Python dependency: ...\python.exe -m pip install Pillow
   MISSING  Python package pygltflib   for BattleTech and MechWarrior 5
            Install Python dependency: ...\python.exe -m pip install pygltflib
-  MISSING  Python package UnityPy     for BattleTech
+  MISSING  Python package UnityPy 1.25.4 for BattleTech
            Install bundle reader: ...\python.exe -m pip install -r ...\modkit\tools\bt2018_import\requirements.txt
   MISSING  KTX-Software (ktx)         for BattleTech and MechWarrior 5
            Install KTX-Software from https://github.com/KhronosGroup/KTX-Software/releases; put ktx on PATH or set KTX to ktx.exe
@@ -134,10 +134,10 @@ The game finds the pack's chassis at start-up. With `set MC2_LOG=1` the log show
 
 ## Verification
 
-- Run on 2026-12-23 on an install shaped like the release (stock data only in `paks/stock.mc2pak`), with the `modkit` folder staged exactly as the release packager stages it, from a Command Prompt in `modkit`, with a new Python 3.14 that had only the packages named in step 1.
+- Run on 2026-12-23 on an install with `paks/stock.mc2pak` (root `*.fst` also present; the tool reads only the pak when there is one), with the `modkit` folder staged exactly as the release packager stages it, from a Command Prompt in `modkit`, with a new Python 3.14 that had only the packages named in step 1.
 - Step 1 on that Python, before anything was installed, printed every line above in one run. Paths are shortened with `...`; one line for a helper that exists only on the test PC (`psutil`) is left out.
 - Step 2 with BattleTech built `atlas` in about a minute and a half and left the BattleTech folder and `modkit` unchanged; the Atlas then stood in a stock mission with the pack on.
-- Not run: MechWarrior 5 (not installed on the test PC), step 3 for every mech, and switching the pack on from the Game Rules screen (the test used `MC2_MOD_DEPS=bt2018_mechs`, which mounts the same add-on).
+- Not run: MechWarrior 5 (installed on the test PC only on a drive this test may not touch), step 3 for every mech, and switching the pack on from the Game Rules screen (the test used `MC2_MOD_DEPS=bt2018_mechs`, which mounts the same add-on).
 
 ## Related
 
