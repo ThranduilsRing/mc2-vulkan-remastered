@@ -24,7 +24,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from scripts import console_child
+from scripts import ast_walk, console_child
 
 SCRIPT_SUFFIXES = {".py", ".pyw", ".ps1", ".sh", ".bash", ".zsh", ".bat", ".cmd", ".pl", ".js", ".mjs", ".cjs", ".rb", ".vbs"}
 EXCLUDED = {"tests/callers.json", "tests/callers_allowlist.json", "tests/verified.json", "tools/inventory.json"}
@@ -188,24 +188,22 @@ def _python_refs(content, source, root):
     except SyntaxError:
         return []
     scopes = {tree: {"parent": None, "bindings": {}, "aliases": {}}}
-    contexts = {}
     refs = []
-
-    def locate(node, scope):
-        contexts[node] = scope
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+    kinds = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+    nodes, around = ast_walk.walk_scoped(tree, kinds)
+    wanted = {*kinds, ast.Name, ast.Attribute, ast.Call, ast.Assign, ast.AnnAssign, ast.Import, ast.ImportFrom}
+    nodes = [(node, scope) for node, scope in zip(nodes, around) if type(node) in wanted]
+    contexts = dict(nodes)
+    calls = []
+    for node, scope in nodes:
+        if isinstance(node, kinds):
             parent = scopes[scope]["parent"] if isinstance(scope, ast.ClassDef) else scope
             scopes[node] = {"parent": parent, "bindings": {}, "aliases": {}}
-            scope = node
             if hasattr(node, "args"):
                 parameters = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
                 parameters += [p for p in (node.args.vararg, node.args.kwarg) if p]
                 for parameter in parameters:
-                    scopes[scope]["bindings"][parameter.arg] = [None]
-        for child in ast.iter_child_nodes(node):
-            locate(child, scope)
-
-    locate(tree, tree)
+                    scopes[node]["bindings"][parameter.arg] = [None]
 
     def lookup(node, name, key):
         scope = contexts[node]
@@ -272,14 +270,16 @@ def _python_refs(content, source, root):
                     return "/".join(parts)
         return None
 
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign):
+    for node in contexts:
+        if isinstance(node, ast.Call):
+            calls.append(node)
+        elif isinstance(node, ast.Assign):
             for target in node.targets:
                 if isinstance(target, ast.Name):
                     scopes[contexts[node]]["bindings"].setdefault(target.id, []).append(node.value)
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             scopes[contexts[node]]["bindings"].setdefault(node.target.id, []).append(node.value)
-        if isinstance(node, ast.Import):
+        elif isinstance(node, ast.Import):
             for alias in node.names:
                 scopes[contexts[node]]["aliases"][alias.asname or alias.name] = alias.name
                 refs.append((node.lineno, "module", alias.name, "import"))
@@ -293,9 +293,7 @@ def _python_refs(content, source, root):
                 qualified = module + "." + alias.name
                 scopes[contexts[node]]["aliases"][alias.asname or alias.name] = qualified
                 refs.append((node.lineno, "module", qualified, "import"))
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
+    for node in calls:
         name = _qualified(node.func)
         head, _, tail = name.partition(".")
         present, alias, _ = lookup(node, head, "aliases")

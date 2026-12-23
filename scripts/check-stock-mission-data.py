@@ -63,7 +63,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "mc2data"))
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.append(str(ROOT / "scripts"))
 
+import ast_walk  # noqa: E402
 import cooked_outputs  # noqa: E402  (tools/cooked_outputs.py: the PC-cooked output manifest)
 import stock_missions as sm  # noqa: E402
 import stock_corpus as sc  # noqa: E402
@@ -233,9 +235,17 @@ def _rel(p: Path) -> str:
 # A. static scan
 # ---------------------------------------------------------------------------
 
-def _docstring_nodes(tree: ast.AST) -> set[int]:
+def _parse(path: Path) -> list[ast.AST]:
+    """Every node of a file, in the order of ast.walk. SyntaxError / ValueError when it does not parse."""
+    # utf-8-sig: a BOM'd file is not this gate's problem, and reporting one
+    # as a mission-data defect is a false accusation (tools/terrain_gen/
+    # __init__.py carries a BOM and is unrelated).
+    return ast_walk.walk(ast.parse(path.read_text(encoding="utf-8-sig", errors="replace"), filename=str(path)))
+
+
+def _docstring_nodes(nodes: list[ast.AST]) -> set[int]:
     out: set[int] = set()
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef,
                              ast.AsyncFunctionDef)):
             body = getattr(node, "body", None)
@@ -250,28 +260,25 @@ def _exempt_literals(rel: str) -> set[str]:
     return {lit for lit, _why in PATH_EXEMPTIONS.get(rel, ())}
 
 
-def scan_file(path: Path, rel_override: str | None = None) -> list[str]:
+def scan_file(path: Path, rel_override: str | None = None, nodes: list[ast.AST] | None = None) -> list[str]:
     """Return findings for one python file (empty == clean).
 
     `rel_override` exists for --selftest, which writes cases to a temp dir and
     still needs the exemption lookup keyed by the repo-relative name.
+    `nodes` = what _parse(path) gave, when the caller has it already.
     """
     try:
-        # utf-8-sig: a BOM'd file is not this gate's problem, and reporting one
-        # as a mission-data defect is a false accusation (tools/terrain_gen/
-        # __init__.py carries a BOM and is unrelated).
-        src = path.read_text(encoding="utf-8-sig", errors="replace")
-        tree = ast.parse(src, filename=str(path))
+        nodes = nodes or _parse(path)
     except SyntaxError as e:
         return [f"{_rel(path)}: unparseable ({e})"]
 
-    docs = _docstring_nodes(tree)
+    docs = _docstring_nodes(nodes)
     found: list[str] = []
     rel = rel_override if rel_override is not None else _rel(path)
     exempt = _exempt_literals(rel)
 
     # A1 -- absolute stock-data path literals in executable code.
-    for node in ast.walk(tree):
+    for node in nodes:
         if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
             continue
         if id(node) in docs:
@@ -287,7 +294,7 @@ def scan_file(path: Path, rel_override: str | None = None) -> list[str]:
                      f"path {v!r} in executable code")
 
     # A2 -- a corpus DIRECTORY flag with an argparse default other than None.
-    for node in ast.walk(tree):
+    for node in nodes:
         if not isinstance(node, ast.Call):
             continue
         fn = node.func
@@ -316,30 +323,29 @@ def scan_file(path: Path, rel_override: str | None = None) -> list[str]:
     return found
 
 
-def _pak_reader_funcs(path: Path) -> list[tuple[str, bool]]:
-    """[(function name, calls a verify_pak* function)] for every function in
-    `path` whose body reads `args.pak`.
+def _pak_reader_funcs(nodes: list[ast.AST]) -> list[tuple[str, bool]]:
+    """[(function name, calls a verify_pak* function)] for every function among
+    `nodes` (_parse of a file) whose body reads `args.pak`.
 
     AST only. The "verified" half looks for a Call NODE whose callee name
     contains `verify_pak` -- not for the text `verify_pak` in the file -- so an
     import, a mention in a docstring, or a commented-out call does not satisfy
     it. That distinction is the whole point of the check.
     """
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8-sig", errors="replace"))
-    except (SyntaxError, ValueError):
+    # Few files read args.pak anywhere; only in those is each function looked at.
+    paks = {id(n) for n in nodes if isinstance(n, ast.Attribute) and n.attr == "pak"
+            and isinstance(n.value, ast.Name) and n.value.id == "args"}
+    if not paks:
         return []
     out: list[tuple[str, bool]] = []
-    for fn in ast.walk(tree):
+    for fn in nodes:
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
-        reads = any(isinstance(n, ast.Attribute) and n.attr == "pak"
-                    and isinstance(n.value, ast.Name) and n.value.id == "args"
-                    for n in ast.walk(fn))
-        if not reads:
+        inside = ast_walk.walk(fn)
+        if not any(id(n) in paks for n in inside):
             continue
         verified = False
-        for c in ast.walk(fn):
+        for c in inside:
             if not isinstance(c, ast.Call):
                 continue
             name = (c.func.id if isinstance(c.func, ast.Name)
@@ -353,15 +359,23 @@ def _pak_reader_funcs(path: Path) -> list[tuple[str, bool]]:
 
 def static_scan() -> list[str]:
     findings: list[str] = []
+    pak_readers: list[tuple[str, list[tuple[str, bool]]]] = []  # A1d, below; from the same parse
     for r in SCAN_ROOTS:
         base = ROOT / r
         if not base.is_dir():
             continue
         for p in sorted(base.rglob("*.py")):
             rel = _rel(p)
-            if rel in ALLOWLIST or "__pycache__" in rel:
+            if "__pycache__" in rel:
                 continue
-            findings += scan_file(p)
+            try:
+                nodes = _parse(p)
+            except (SyntaxError, ValueError):
+                nodes = None                     # scan_file says why
+            else:
+                pak_readers.append((rel, _pak_reader_funcs(nodes)))
+            if rel not in ALLOWLIST:
+                findings += scan_file(p, nodes=nodes)
 
     # A1b -- police the allowlisted resolver files.
     def _police(where: str, label: str, cands, empty_reason: str = "") -> None:
@@ -407,24 +421,17 @@ def static_scan() -> list[str]:
 
     # A1d -- every function reading `args.pak` must CALL the verifier.
     seen_pak_readers: set[str] = set()
-    for r in ("tools", "scripts"):
-        base = ROOT / r
-        if not base.is_dir():
-            continue
-        for p in sorted(base.rglob("*.py")):
-            rel = _rel(p)
-            if "__pycache__" in rel:
+    for rel, functions in pak_readers:
+        for fname, verified in functions:
+            seen_pak_readers.add(rel)
+            if verified or rel in PAK_VERIFY_EXEMPTIONS:
                 continue
-            for fname, verified in _pak_reader_funcs(p):
-                seen_pak_readers.add(rel)
-                if verified or rel in PAK_VERIFY_EXEMPTIONS:
-                    continue
-                findings.append(
-                    f"{rel}: {fname}() reads args.pak but never calls "
-                    f"verify_pak/verify_pak_from_args -- a raw --pak is an "
-                    f"UNVERIFIED corpus (STOCK-DATA-TRUTH-2). Wire the verifier, "
-                    f"or add a PAK_VERIFY_EXEMPTIONS entry stating why the "
-                    f"corpus cannot matter here")
+            findings.append(
+                f"{rel}: {fname}() reads args.pak but never calls "
+                f"verify_pak/verify_pak_from_args -- a raw --pak is an "
+                f"UNVERIFIED corpus (STOCK-DATA-TRUTH-2). Wire the verifier, "
+                f"or add a PAK_VERIFY_EXEMPTIONS entry stating why the "
+                f"corpus cannot matter here")
 
     for rel, why in sorted(PAK_VERIFY_EXEMPTIONS.items()):
         if not (ROOT / rel).is_file():

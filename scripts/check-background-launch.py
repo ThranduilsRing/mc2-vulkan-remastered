@@ -134,6 +134,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+import ast_walk  # noqa: E402
 import console_child  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -392,7 +393,7 @@ class FileScan:
                  "call_names", "call_strs", "cursor_hits")
 
     def __init__(self, tree: ast.AST, src: str):
-        nodes: list = list(ast.walk(tree))
+        nodes: list = ast_walk.walk(tree)
         calls: list = []
         assigns: dict = {}
         strings: list = []
@@ -402,8 +403,11 @@ class FileScan:
         call_names: dict = {}
         cursor_hits: list = []
         defs = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+        looked_at = {ast.Call, ast.Constant, ast.Name, ast.Attribute, ast.Assign, ast.AnnAssign, ast.NamedExpr, *defs}
         for node in nodes:
             kind = type(node)
+            if kind not in looked_at:
+                continue
             if kind is ast.Call:
                 calls.append(node)
                 call_names[id(node)] = call_name(node)
