@@ -1,4 +1,8 @@
-"""One tidy tool at a time per build tree: a lock file plus a cooperative stop request.
+"""Each tidy run works in its own git worktree, never in the person's tree; plus a lock file and a cooperative stop request per build tree.
+
+WHAT: `OwnWorktree` makes a worktree of the asked commit on a new branch `tidy/<name>-<time>` in the scratch folder. The tool rewrites, builds, restores
+and commits only there. The result is that branch (the tool prints how to take it over); the person's tree, index and existing branches are never
+written. On exit the worktree is removed, unless it holds results that are not committed (it is kept and its path printed).
 
 WHAT: `<tree>/.tidy.lock` holds the pid and creation time of the tool that is rewriting sources and building in that tree.
 `<tree>/.tidy.stop` asks a looping tool to finish its current batch and exit.
@@ -8,10 +12,11 @@ start and a stop request replace both.
 """
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import sys
+import shutil
+import subprocess
 import tempfile
 import time
 
@@ -108,52 +113,72 @@ def clear_stop(tree_abs: str) -> None:
         pass
 
 
-@contextlib.contextmanager
-def tree_lock(wt: str):
-    """An OS lock on a file in the git folder while the tool runs; a second tool, or a changed or staged file at the start, raises TidyBusy."""
-    with open(os.path.join(_git_util.git_out(wt, "rev-parse", "--absolute-git-dir"), "tidy-tree.lock"), "a+b") as fh:   # closing releases it
+def scratch_root() -> str:
+    return os.environ.get("MC2_TIDY_SCRATCH") or os.path.join(tempfile.gettempdir(), "mc2-tidy")
+
+
+class OwnWorktree:
+    """`with OwnWorktree(repo, "headers", commit) as wt:` -> wt.path (a worktree of `commit`), wt.branch (new, `tidy/<name>-<time>`).
+
+    Only `git worktree add/remove` and `git branch` of the branch this run made touch the person's repository; nothing in its tree, its index or
+    any branch that existed before. A crash may leave the folder lying; a later run never deletes it."""
+
+    def __init__(self, repo: str, name: str, commit: str = "HEAD", scratch: str | None = None):
+        self.repo, self.commit = repo, commit
+        stamp = time.strftime("%m%d-%H%M%S")
+        self.branch = f"tidy/{name}-{stamp}-{os.getpid()}"
+        self.path = os.path.join(scratch or scratch_root(), f"tidy-{name}-{stamp}-{os.getpid()}")
+        self.start = ""
+
+    def __enter__(self):
+        self.start = _git_util.git_out(self.repo, "rev-parse", "--verify", self.commit + "^{commit}")
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        _git_util.git_out(self.repo, "worktree", "add", "-q", "-b", self.branch, self.path, self.start)
+        print(f"tidy: working in {self.path} on new branch {self.branch} (from {self.start[:10]}); uncommitted work in {self.repo} "
+              f"is not part of this run and is not touched", flush=True)
+        return self
+
+    def commits(self) -> int:
+        return int(_git_util.git_out(self.path, "rev-list", "--count", f"{self.start}..HEAD"))
+
+    def __exit__(self, *exc):
         try:
-            if os.name == "nt":
-                import msvcrt
-                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            raise TidyBusy(f"another tidy tool is running in {wt}; one at a time per tree") from None
-        changed = sorted(_git_util.dirty_paths(wt, tracked_only=True))
-        if changed:
-            raise TidyBusy("the tree has changed or staged files, commit or restore them first: " + " ".join(changed))
-        yield
-
-
-def write_whole(full: str, data: bytes, expect: bytes) -> None:
-    """Replace `full` by `data` through a temp file, keeping what it displaces in `.tidy-*.displaced` beside it: a version other than `expect`
-    (a save since the tool read it) is never overwritten, it stays there, named in the stop message. Windows swaps in one call
-    (ReplaceFileW); elsewhere the file is hard-linked first, which misses a save by rename in the last instant."""
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(full), prefix=".tidy-")
-    bak = tmp + ".displaced"
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-        os.chmod(tmp, os.stat(full).st_mode & 0o7777)       # mkstemp makes it 0600
-        if os.name == "nt":
-            import ctypes
-            if not ctypes.windll.kernel32.ReplaceFileW(full, tmp, bak, 0, None, None):
-                raise ctypes.WinError()
+            dirty = sorted(_git_util.dirty_paths(self.path, tracked_only=True))
+        except _git_util.GitError:
+            dirty = ["(unreadable)"]
+        n = self.commits() if os.path.isdir(self.path) else 0
+        if dirty:
+            print(f"tidy: {self.path} holds results that are not committed ({' '.join(dirty[:8])}); it is kept", flush=True)
         else:
-            os.link(full, bak)
-            os.replace(tmp, full)
-        if open(bak, "rb").read() != expect:                # closed again at once
-            raise SystemExit(f"{full} was edited by somebody during the run; their version is kept in {bak}")
-        os.unlink(bak)
-    except BaseException:
-        if not os.path.exists(full) and os.path.exists(bak):
-            try:                                            # ReplaceFileW failed between its two moves; a link never replaces a new save
-                os.link(bak, full)
-                os.unlink(bak)
-            except OSError:
-                pass                                        # a save made the file meanwhile: the old one stays in bak
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
+            _git_util.git(self.repo, "worktree", "remove", "--force", self.path)
+            shutil.rmtree(self.path, ignore_errors=True)
+            _git_util.git(self.repo, "worktree", "prune")
+        if n:
+            print(f"tidy: result is branch {self.branch} ({n} commit(s) on {self.start[:10]}); take it over with "
+                  f"`git merge --ff-only {self.branch}` or `git cherry-pick {self.start[:10]}..{self.branch}` in your tree when you choose", flush=True)
+        elif not dirty:
+            _git_util.git(self.repo, "branch", "-D", self.branch)          # ours, with nothing on it
+            print("tidy: nothing to take over", flush=True)
+        return False
+
+
+def prepare_tree(wt: str, tree: str) -> None:
+    """A fresh build tree inside the worktree (never shared with the person's tree). build-alltargets is built whole: `ninja -t deps` needs it."""
+    if os.path.exists(os.path.join(wt, tree, "build.ninja")):
+        return
+    if tree == "build-alltargets":
+        cmd = [sys.executable, os.path.join(wt, "tools", "build_all_targets.py"), "--root-only", "--keep-going"]
+    else:
+        cmd = [sys.executable, os.path.join(wt, "scripts", "configure_ninja.py"), "--build-dir", tree]
+    print("tidy: preparing a build tree in the worktree: " + " ".join(cmd[1:]), flush=True)
+    r = subprocess.run(cmd, cwd=wt)
+    if not os.path.exists(os.path.join(wt, tree, "build.ninja")):
+        raise SystemExit(f"tidy: the build tree {tree} could not be made in {wt} (exit {r.returncode})")
+
+
+def request_stop_all(tree: str, scratch: str | None = None) -> str:
+    """--stop-after-batch: every live run of this scratch folder holds its own tree, so ask each of them."""
+    base = scratch or scratch_root()
+    reports = [request_stop(os.path.join(base, d, tree)) for d in sorted(os.listdir(base))] if os.path.isdir(base) else []
+    live = [r for r in reports if r.startswith("stop requested")]
+    return "; ".join(live) or "no tidy tool is running; nothing to stop"

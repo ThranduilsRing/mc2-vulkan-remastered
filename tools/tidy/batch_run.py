@@ -4,6 +4,7 @@
 WHAT: `prove_batch` edits the picked headers, builds, compares every including object (and the harness / test trees with --vs-gate) and restores the files that fail.
 `run_alone_fallback` takes the headers a multi-header batch rejected and proves each of them again on its own, so a header that failed only because of the company it
 was batched with (an interaction of two edits in one object) is kept after all, and the report says which headers passed alone and which still fail alone.
+Every write here goes to rts.ROOT: a caller wraps the run in `rth.own_root(name, commit, tree)`, so that is a git worktree of its own and never the person's tree.
 WHY: three wide headers (tgl.h, vfx.h, dbasegui.h) were reverted in a 5-header batch and passed when run alone; finding that out by hand cost a session of manual re-runs.
 The proof standard of the alone run is the batch's own (same flags, same gate); a header that fails alone is a real failure and stays reverted.
 """

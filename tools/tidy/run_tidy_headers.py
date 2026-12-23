@@ -7,8 +7,9 @@ object, (5) compare each with tools/objhash.py. A header whose includers are all
 to compile is bisected out: the headers whose including objects are all identical are kept, the rest are reverted. A header that
 defines an aggregate by typedef is not offered modernize-use-using (MSVC rejects the rewrite). Files the lane-2 branch changed are excluded
 (--exclude-lane).
-NOBODY WORKS IN THE TREE WHILE THIS RUNS: it refuses a changed or staged file and a second run (a lock in the git folder), and compares a file
-with what it wrote last before it writes. It does not promise that a file saved by hand during a run is noticed in every case.
+THE PERSON'S TREE IS NEVER WRITTEN: every run makes its own git worktree of --commit (default HEAD) in the scratch folder, with a fresh build tree,
+and rewrites, builds, restores and commits only there. The result is the new branch `tidy/headers-<time>`; the tool prints how to take it over. Uncommitted
+work in the person's tree is allowed and is not part of the run. --dry-run only reads the person's build tree.
 WHY: a header edit reaches every TU that includes it, so the proof set is the union of those TUs, not one object. The batch is sized by that
 union (--max-objs) so a rewrite of a widely included header does not turn into a full rebuild.
 
@@ -18,6 +19,7 @@ union (--max-objs) so a rewrite of a widely included header does not turn into a
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -31,6 +33,7 @@ sys.path.insert(0, HERE)
 import run_tidy_safe as rts  # noqa: E402
 import pick_batch  # noqa: E402
 import tidy_lock  # noqa: E402
+import _git_util  # noqa: E402
 import sys as _console_sys
 from pathlib import Path as _ConsolePath
 _console_sys.path.append(str(_ConsolePath(__file__).resolve().parents[2] / "scripts"))
@@ -115,9 +118,9 @@ def read_bytes(rel: str) -> bytes:
         return fh.read()
 
 
-def stamp(rel: str) -> int:
-    """mtime_ns of a source: find_noisy's check that nobody saved it during a build, even to the same bytes."""
-    return os.stat(os.path.join(ROOT, rel)).st_mtime_ns
+def write_bytes(rel: str, data: bytes) -> None:
+    with open(os.path.join(ROOT, rel), "wb") as fh:
+        fh.write(data)
 
 
 class Proof:
@@ -137,34 +140,19 @@ class Proof:
     def baseline(self) -> int:
         self.apply(set())
         rc, _ = rts.ninja_objects_targets(self.tree_abs, self.objs, self.jobs)
-        self.check_built()
         if rc:
             return rc
         self.before = {o: objhash.obj_digest(os.path.join(self.tree_abs, o)) for o in self.objs}
         return 0
 
     def apply(self, subset) -> None:
-        """Make the tree hold the edited text for `subset`, the original for the other proposed headers; one that holds neither was edited by
-        somebody: it is left as it is, the others are set, and the run stops."""
-        foreign = []
+        """Make the worktree hold the edited text for `subset`, the original for the other proposed headers."""
         for h in self.headers:
             want = self.edited[h] if h in subset else self.orig[h]
-            now = read_bytes(h)
-            if now not in (self.edited[h], self.orig[h]):
-                foreign.append(h)
-                continue
-            if now != want:
-                tidy_lock.write_whole(os.path.join(ROOT, h), want, now)
+            if self.on_disk[h] != want:
+                write_bytes(h, want)
                 self.verified = None          # the objects on disk were built from other bytes
-            self.on_disk[h] = want
-        if foreign:
-            raise SystemExit("run_tidy_headers: edited by somebody during the run, left as it is: " + " ".join(foreign))
-
-    def check_built(self) -> None:
-        """After a build every proposed header must hold the bytes apply() put there, else the comparison proves nothing: stop, file as it is."""
-        moved = [h for h in self.headers if read_bytes(h) != self.on_disk[h]]
-        if moved:
-            raise SystemExit("run_tidy_headers: edited by somebody during the build, left as it is: " + " ".join(moved))
+                self.on_disk[h] = want
 
     def bad_objects(self) -> set:
         """Build every object that includes a proposed header; -> those that fail to compile or differ from the baseline."""
@@ -188,14 +176,10 @@ class Proof:
             src = self.sources.get(o)
             if not src or o in self.deterministic:
                 continue
-            digests, text = [], read_bytes(src)
+            digests = []
             for _ in range(2):
                 os.utime(os.path.join(ROOT, src), None)
-                held = stamp(src)                         # after our own touch
                 rc, failed = rts.ninja_objects_targets(self.tree_abs, [o], self.jobs)
-                if read_bytes(src) != text or stamp(src) != held:   # what the compiler read may be other bytes: no verdict, never "noisy"
-                    raise SystemExit(f"run_tidy_headers: {src} was edited by somebody during the noise build; left as it is")
-                self.check_built()                  # the same for a proposed header
                 if failed:
                     break
                 d = objhash.obj_digest(os.path.join(self.tree_abs, o))
@@ -221,7 +205,6 @@ class Proof:
                     for o in sorted(found):
                         print(f"  NOISY {o}: compiles to different bytes from identical input; ignored", flush=True)
                     bad = self.bad_objects()
-            self.check_built()
             print(f"  probe {len(trial)} header(s): {len(bad)} differing/failing object(s), {time.monotonic() - t0:.0f} s", flush=True)
             if not bad:
                 self.verified = frozenset(set(keep) | set(trial))
@@ -249,13 +232,11 @@ class Proof:
         self.apply(set(keep))
         # The last clean probe already built exactly this state, so a full set that passed at once needs no second build.
         final_bad = set() if self.verified == frozenset(keep) else self.bad_objects()
-        self.check_built()
         if final_bad:      # the accepted headers interact; nothing is kept
             rejected += [(h, "kept set failed its final build") for h in keep]
             keep = []
             self.apply(set())
             self.bad_objects()
-            self.check_built()
         return keep, rejected
 
 
@@ -278,6 +259,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="do not run a batch: ask the tool that holds this tree's lock to exit after its current batch (the stop "
                          "request is the file <tree>/.tidy.stop)")
     ap.add_argument("--rewrite", choices=rts.REWRITERS, help="apply this text transform to each header instead of running clang-tidy")
+    ap.add_argument("--commit", default="HEAD", help="the commit the run's own worktree is made of")
     rts.add_lane_args(ap)
     return ap
 
@@ -346,9 +328,7 @@ def apply_fixes(text: bytes, fixes) -> bytes:
 
 def propose(h, before, args, exe, includers, t2s) -> bytes:
     """The rewrite of one header, made without writing any file. -> its new bytes (`before` when nothing changes).
-
-    WHY: a tool that edits a file in place has to put it back later, and the put-back overwrites what somebody saved meanwhile. clang-tidy
-    therefore only exports its fix-its, and they are applied to `before` in memory; the header must still hold `before` afterwards."""
+    clang-tidy only exports its fix-its and they are applied to `before` in memory."""
     if args.rewrite:
         return rewrite_bytes(args.rewrite, h, before)
     checks = checks_for(before.decode("utf-8", errors="replace"))
@@ -364,8 +344,6 @@ def propose(h, before, args, exe, includers, t2s) -> bytes:
             cmd.insert(-1, "--export-fixes=" + fixes_yaml)
             cmd = [c for c in cmd if not c.startswith("--header-filter")] + ["--header-filter=.*"]
             r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
-            if read_bytes(h) != before:   # the offsets may be into another text that clang-tidy read meanwhile
-                raise SystemExit(f"run_tidy_headers: {h} was edited by somebody during the rewrite; left as it is")
             fixes = fixes_for(fixes_yaml, h, checks)
             if r.returncode or fixes is None:
                 continue
@@ -380,7 +358,7 @@ def run_batch(args):
     tree_abs = os.path.join(ROOT, args.tree)
     includers = includer_map(tree_abs)
     t2s = target_to_source(tree_abs)
-    dirty = rts.dirty_files()
+    dirty = rts.dirty_files()          # empty in a fresh worktree; the person's own state in --dry-run
     done = set()
     if args.done and os.path.exists(args.done):
         with open(args.done, encoding="utf-8") as fh:
@@ -420,7 +398,6 @@ def run_batch(args):
     # the baseline build and the per-header proof then run over the headers that actually changed.
     exe = rts.clang_tidy_exe()
     orig = {h: read_bytes(h) for h in headers}
-    mtimes = {h: os.stat(os.path.join(ROOT, h)).st_mtime_ns for h in headers}
     edited = {}
     for h in headers:
         text = propose(h, orig[h], args, exe, includers, t2s)
@@ -438,36 +415,46 @@ def run_batch(args):
         return 2, False
     try:
         kept, rejected = proof.solve()
-    except BaseException:            # Ctrl+C in a build of minutes: no unproven edit stays, and the new file times make ninja rebuild
+    except BaseException:            # Ctrl+C in a build of minutes: no unproven edit stays in the worktree
         proof.apply(set())
         raise
     for h, why in rejected:
-        # solve() has put the bytes from before the run back (never `git checkout`: it drops uncommitted edits) and built them.
-        if read_bytes(h) == orig[h]:
-            os.utime(os.path.join(ROOT, h), ns=(mtimes[h], mtimes[h]))
         print(f"REVERT {h}  {why}")
     print(f"run_tidy_headers: {len(kept)} header(s) proven identical over {len({o for h in kept for o in includers[h]})} "
           f"object(s), {len(rejected)} reverted")
     if kept:
-        print("kept (commit by pathspec): " + " ".join(kept))
-    if dirty & set(kept):
-        print("these also hold edits that were uncommitted before the run: " + " ".join(sorted(dirty & set(kept))))
+        _git_util.commit_paths(ROOT, kept, f"tidy(headers): {len(kept)} header(s) proven identical over {len({o for h in kept for o in includers[h]})} object(s)",
+                               "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>")
     return (1 if rejected else 0), False
+
+
+@contextlib.contextmanager
+def own_root(name, commit, tree):
+    """Run in a worktree of `commit` of its own, with a fresh build tree: ROOT (here and in run_tidy_safe, which batch_run uses) is the worktree
+    inside the block, so every read, write, build and commit of the tools, and of batch_run's proofs, is there. Yields the OwnWorktree."""
+    global ROOT
+    person = ROOT
+    with tidy_lock.OwnWorktree(person, name, commit) as own:
+        ROOT = rts.ROOT = own.path
+        try:
+            tidy_lock.prepare_tree(ROOT, tree)
+            yield own
+        finally:
+            ROOT = rts.ROOT = person
 
 
 def main(argv=None) -> int:
     sys.stdout.reconfigure(line_buffering=True)
     args = build_parser().parse_args(argv)
     rts.apply_lane_args(args)
-    tree_abs = os.path.join(ROOT, args.tree)
     if args.stop_after_batch:
-        print("run_tidy_headers: " + tidy_lock.request_stop(tree_abs))
+        print("run_tidy_headers: " + tidy_lock.request_stop_all(args.tree))
         return 0
     if args.dry_run:
         return run_batch(args)[0]
-    try:
-        with tidy_lock.tree_lock(ROOT), tidy_lock.TidyLock(tree_abs):
-            tidy_lock.clear_stop(tree_abs)
+    with own_root("headers", args.commit, args.tree):
+        tree_abs = os.path.join(ROOT, args.tree)
+        with tidy_lock.TidyLock(tree_abs):
             batches = 0
             while True:
                 rc, exhausted = run_batch(args)
@@ -475,10 +462,6 @@ def main(argv=None) -> int:
                 if (not args.loop or exhausted or rc == 2 or tidy_lock.stop_requested(tree_abs)
                         or (args.max_batches and batches >= args.max_batches)):
                     break
-            tidy_lock.clear_stop(tree_abs)
-    except tidy_lock.TidyBusy as e:
-        print(f"run_tidy_headers: {e}", file=sys.stderr)
-        return 3
     return rc
 
 
