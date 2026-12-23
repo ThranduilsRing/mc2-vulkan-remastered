@@ -371,7 +371,8 @@ public:
         const auto rankOf = [&](std::string_view key) -> std::optional<int> {
             const auto found = priority.find(canonical(std::string(key)));
             if (found == priority.end()) return std::nullopt;
-            return found->second;
+            const auto& [file, r] = *found;
+            return r;
         };
         // A key serves when no rank names it, or (a ground vehicle) when a mod owns it.
         const auto serves = [&](std::string_view key) {
@@ -380,12 +381,12 @@ public:
         };
         const auto tiered = [&](std::string_view stem, bool vehicle) { return std::format("hud/{}/front/{}", vehicle ? ask.vehicleStrip : ask.mechStrip, stem); };
         // The front art at the size the mission's MechIcon draws: a helicopter's authored size wins, a stock mech keeps the single source.
-        const auto frontRank = [&](const std::string& key) -> int {
+        const auto frontRank = [&](std::string_view key) -> int {
             const auto r = rankOf(key);
-            return r && find(key) && namedHudServesVehicle(ground, *r) ? *r : 1000001;
+            return r && find(std::string(key)) && namedHudServesVehicle(ground, *r) ? *r : 1000001;
         };
         query.hud = {hudFrontKey("front", query.stem, ask.width, ask.height, frontRank), tiered(query.stem, false), tiered(query.stem, true)};
-        std::erase_if(query.hud, [&](const std::string& key) { return !serves(key); });
+        std::erase_if(query.hud, [&](std::string_view key) { return !serves(key); });
         query.vehicle = ground;
         Pick pick = ask.ownSheet.empty() ? select(priority, query)
             : vehicleArt(priority, vehicleHudKeys(query.stem, ask.mechStrip, ask.vehicleStrip), ask.ownSheet, query.index, query.stem, ask.stockServes, ask.bayServes, ask.ownSheetRank);
@@ -398,6 +399,16 @@ public:
                 if (const Icon* found = serves(key) ? find(key) : nullptr) return found;
             return nullptr;
         };
+        // A mod chassis numbers the MC2X sheet its mod ships; a template that draws from another sheet cannot serve that index.
+        const auto modCell = [&] {
+            const std::string modSheet = "data/art/mc2x_mechicons.tga";
+            if (!pick.icon && ask.ownSheet.empty() && modOwned(query.dataRank) && (modSheet != query.sheet || ask.subjectVehicle) && modOwned(ask.modSheetRank)) {
+                pick.icon = find(legacyKey(modSheet, query.index)); pick.own = pick.icon != nullptr;
+            }
+        };
+        // A mod's helicopter (MC2X-TCE) names its picture by a cell of the mod's own sheet: that is the mission's pick, so it comes before
+        // another source's art of the same chassis name.
+        if (ask.subjectVehicle) modCell();
         if (!pick.icon && ask.ownSheet.empty()) {
             const std::string base = query.stem.starts_with("bt2018_") ? query.stem.substr(7) : query.stem;
             if (const Icon* icon = byChassis(base) ? byChassis(base) : byChassis(query.name)) pick.icon = pick.hud = icon;
@@ -406,11 +417,7 @@ public:
         if (!pick.icon && !modOwned(query.dataRank) && modOwned(query.sheetRank) && !ask.subjectVehicle) {
             pick.icon = find(legacyKey("stock/" + query.sheet, query.index)); pick.own = pick.icon != nullptr;
         }
-        // A mod chassis numbers the MC2X sheet its mod ships; a template that draws from another sheet cannot serve that index.
-        if (!pick.icon && ask.ownSheet.empty() && modOwned(query.dataRank)) {
-            const std::string modSheet = "data/art/mc2x_mechicons.tga";
-            if ((modSheet != query.sheet || ask.subjectVehicle) && modOwned(ask.modSheetRank)) { pick.icon = find(legacyKey(modSheet, query.index)); pick.own = pick.icon != nullptr; }
-        }
+        modCell();
         return pick;
     }
 
