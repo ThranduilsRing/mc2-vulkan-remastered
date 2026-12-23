@@ -158,6 +158,8 @@ PLANTED = {   # one file of each kind a player's game holds, planted where the i
     "tools/mw5_mechs/atlas.glb": b"glTF" + struct.pack("<III", 2, 20 + len(GLB_NODES), len(GLB_NODES)) + b"JSON" + GLB_NODES,
     "tools/mw5_kit/extract/oo2core_9_win64.dll": b"MZ" + b"\0" * 60,                                  # third-party binary
     "tools/mw5_mechs/recipes/newmech.json": b'{"schema": "mw5-mech-recipe/1"}',                        # a name not on the list
+    "tools/mw5_mechs/atlas_body.psk": b"ACTRHEAD" + b"\0" * 60,                                       # UE Viewer mesh export
+    "tools/mw5_mechs/weapon_x.json": b'{"Weapon": "weapon_x"}',                                       # extracted weapon table
 }
 
 

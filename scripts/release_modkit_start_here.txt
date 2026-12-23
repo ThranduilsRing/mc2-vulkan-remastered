@@ -9,6 +9,8 @@ This folder mirrors the project's source layout, so the paths the pages print wo
   tools/fxlint/fxlint.py       check an effect definition file
   tools/mech_import/           mech import helpers (Blender needed for some)
   tools/blender_pipeline/tree_maker/   the tree maker (Blender 5.1 needed)
+  tools/import_mechs.py        turn mechs from your own BattleTech or MechWarrior 5 into packs for your game only
+                               (docs/howto/import-your-own-mechs.md; start with --install .. --check)
 
 Open a Command Prompt IN THIS FOLDER and run the page's commands from here, for example:
   py -3 docs/howto/examples/replace-a-texture/make_texture.py ...
