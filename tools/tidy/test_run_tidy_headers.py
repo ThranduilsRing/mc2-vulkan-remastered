@@ -199,8 +199,7 @@ def test_fixes_keep_text_that_yaml_would_read_as_another_type_and_drop_a_conflic
 
 
 def _git(repo, *a):
-    return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True,
-                          **console_child.child_kwargs(redirected=True))  # background-launch: allow test fixture git via console_child.child_kwargs, never the game
+    return console_child.run_console(subprocess.run, ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True)
 
 
 def _snapshot(repo):
@@ -370,6 +369,23 @@ def test_the_build_tree_is_made_in_the_worktree_cold_and_by_name_only(tmp_path, 
     assert kw["cwd"] == str(tmp_path) and kw["env"]["MC2_ALLOW_COLD"] == "1" and cmd[1].endswith("build_all_targets.py")
     with pytest.raises(SystemExit, match="folder name"):
         rth.tidy_lock.prepare_tree(str(tmp_path), "/elsewhere/build")
+
+
+def test_every_build_of_the_run_is_allowed_cold_and_the_environment_comes_back(person, tmp_path):
+    before = dict(os.environ)
+    with rth.tidy_lock.OwnWorktree(str(person), "x", "HEAD", str(tmp_path / "s")):
+        assert os.environ["MC2_ALLOW_COLD"] == "1"                   # build_digest's ninja_build.py child inherits it
+    assert dict(os.environ) == before
+
+
+def test_a_build_that_fails_after_writing_build_ninja_is_no_tree(tmp_path, monkeypatch):
+    def failing(run, cmd, **k):
+        (tmp_path / "build-alltargets").mkdir()
+        (tmp_path / "build-alltargets" / "build.ninja").write_text("x")
+        return subprocess.CompletedProcess(cmd, 1)
+    monkeypatch.setattr(rth.tidy_lock.console_child, "run_console", failing)
+    with pytest.raises(SystemExit, match="could not be made"):
+        rth.tidy_lock.prepare_tree(str(tmp_path), "build-alltargets")
 
 
 def test_the_worktree_is_made_byte_for_byte_whatever_autocrlf_the_persons_config_says(person, tmp_path, monkeypatch):
