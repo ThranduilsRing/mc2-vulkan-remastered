@@ -1,4 +1,5 @@
 """tools/pc_run.py and scripts/pc_profile.py: the PC-only replacement for the box rows. Pure planning, no process is started."""
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -886,3 +887,55 @@ def test_what_a_group_hands_to_its_games_is_the_harnesses_own(tmp_path):
     group = pc_run.CardGroup(pc_run.Ctx(tmp_path, tmp_path, tmp_path, 4), 1, True)
     group.tag = "lane-x-1"
     assert [k for k in group.env() if k not in mc2_env_pin.HARNESS_ONLY_NAMES] == []
+
+
+def test_a_lane_row_waits_as_long_for_the_card_as_it_says_and_a_merge_does_not(tmp_path, monkeypatch):
+    """12-22: 951, 980, 909 and 1020 stopped unfinished: the owner's game had the card for more than 10 min, and --lock-wait never reached the harness."""
+    got = {}
+    monkeypatch.setattr(pc_run, "run_rows", lambda rows, repo, **k: got.update(k) or 0)
+    for name in ("MC2_IN_GATE", "MC2_BOX_MERGE"):
+        monkeypatch.delenv(name, raising=False)
+    run = ["--dry-run", "--repo", str(tmp_path), "--", "lint"]
+    pc_run.main(run)
+    assert got["lock_wait"] == 5400
+    pc_run.main(["--lock-wait", "30", *run])
+    assert got["lock_wait"] == 30
+    row = pc_run.plan("mission-load:mc2_01", ctx(tmp_path))
+    assert row.kind == "game" and not any("--wait-timeout" in c["argv"] for c in row.cmds)
+    assert all(pc_run.wait_as_long(c, 5400)["env"]["MC2_HOST_LEASE_TIMEOUT"] == "5400" for c in row.cmds) and pc_run.wait_as_long(["x"], 7)["argv"] == ["x"]
+    monkeypatch.setenv("MC2_IN_GATE", "1")
+    pc_run.main(run)
+    assert got["lock_wait"] == 600 and any("--wait-timeout" in c["argv"] for c in pc_run.plan("mission-load:mc2_01", ctx(tmp_path)).cmds)
+
+
+def test_only_a_lanes_game_rows_get_the_long_wait(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(pc_run.row_watchdog, "LEASE_PAUSE_MAX_S", 1800.0)
+    monkeypatch.setattr(pc_run, "preflight", lambda steps, c: seen.update({s.row: s.cmds for s in steps}) or ["stop here"])
+    for name in ("MC2_IN_GATE", "MC2_BOX_MERGE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(pc_run, "PROOFS", tmp_path)
+    monkeypatch.setattr(pc_run, "git", lambda *a: "abc")
+    assert pc_run.run_rows(["lint", "mission-load:mc2_01"], tmp_path, install=tmp_path / "i", jobs=1, lock_wait=5400) == pc_run.RC_UNSUPPORTED
+    assert all(c["env"]["MC2_HOST_LEASE_TIMEOUT"] == "5400" for c in seen["mission-load:mc2_01"])
+    assert "MC2_HOST_LEASE_TIMEOUT" not in str(seen["lint"]) and pc_run.row_watchdog.LEASE_PAUSE_MAX_S == 10800
+
+
+def test_a_lane_install_gets_its_stray_stock_files_back(tmp_path, monkeypatch):
+    """12-22: a partisan.ini of 342 bytes in the seed (stock: 338) stopped 218 and 970 at their last rows, hours after the install was made."""
+    import gate_proc
+    seed, inst = tmp_path / "seed", tmp_path / "inst"
+    for root, files in ((seed, {"partisan.ini": "stock", "lost.ini": "x", "mine.ini": "old", "quonset.ini": "retired"}), (inst, {"partisan.ini": "stray!", "mine.ini": "lane's own"})):
+        (root / "data" / "tgl").mkdir(parents=True)
+        for name, text in files.items():
+            (root / "data" / "tgl" / name).write_text(text)
+    (inst / ".deployed_manifest.csv").write_text("manifest_version,v1,,,,\nrelpath,sha256,bytes,src_commit,timestamp,mtime_ns,dest_mtime_ns\ndata/tgl/mine.ini,0,0,0,0,0,0\n")
+    verdicts = [("FAIL", "stock"), ("OK", "")]
+    monkeypatch.setattr(gate_proc, "data_fingerprint_check", lambda *a, **k: verdicts.pop(0))
+    said = []
+    pc_run.settle_stock(inst, said.append, seed)
+    tgl = {p.name: p.read_text() for p in (inst / "data" / "tgl").iterdir()}
+    assert tgl == {"partisan.ini": "stock", "lost.ini": "x", "mine.ini": "lane's own"} and len(said) == 2
+    monkeypatch.setattr(gate_proc, "data_fingerprint_check", lambda *a, **k: ("FAIL", "the declared data changed"))
+    pc_run.settle_stock(inst, said.append, seed)
+    assert "the declared data changed" in said[-1] and "NOTE" in said[-1]

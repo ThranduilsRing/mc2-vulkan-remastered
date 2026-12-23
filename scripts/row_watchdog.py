@@ -34,7 +34,7 @@ _DEFAULT_HANG_LOG = Path("A:/Games/mc2-ops/state/gate-hang.jsonl")   # drive-pat
 HANG_LOG = _DEFAULT_HANG_LOG   # MC2_GATE_HANG_LOG (read per record) redirects it
 # Heartbeats our own watchers print around a child: they prove the watcher is alive, not that the row is.
 HEARTBEAT_RE = re.compile(r"^\s*(lane_merge: pid=\d+ running secs=|\[row_watchdog\] )")
-LEASE_PAUSE_MAX_S = 30 * 60.0   # backstop: each lease wait already gives up after its own bound (600 s) and fails naming the holder
+LEASE_PAUSE_MAX_S = 30 * 60.0   # backstop: each lease wait already gives up after its own bound (600 s) and fails naming the holder   # pc_run raises it for a lane's games, which may wait 90 min
 STAGE_LINE = re.compile(r"^\[merge_gate\] ([\w.-]+)$")   # merge_gate prints it when a stage starts running (a reused stage prints more)
 _LEASE_FILE = "A:/Games/mc2-opengl/.host_game_lease.json"   # drive-path: ok smoke_lib/host_lease.py LEASE_PATH (the orch copy of this file has no smoke_lib/host_lease)
 WAIT_MARK_STALE_S = 120.0   # = smoke_lib/bounded_wait.MARK_STALE_S: a waiting process rewrites its file every few seconds
