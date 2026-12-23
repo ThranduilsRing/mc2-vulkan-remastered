@@ -244,6 +244,8 @@ bool GroundVehicle::crushedBy (GameObjectPtr crusher) {
 
 	if (isDestroyed())
 		return(true);
+	if ((getTeam() && Team::noPain[getTeamId()]) || (!MPlayer && CantTouchThis && pilot->onHomeTeam()))
+		return(false);   // the refusals handleWeaponHit applies, checked first: no armor stripped, no random numbers drawn for a hit that cannot land
 	long hitLocation = calcHitLocation(crusher, -1, ATTACKSOURCE_COLLISION, 0);
 	if (hitLocation < 0 || hitLocation >= NUM_GROUNDVEHICLE_LOCATIONS)
 		hitLocation = GROUNDVEHICLE_LOCATION_FRONT;
@@ -351,7 +353,7 @@ bool GroundVehicleType::handleCollision (GameObjectPtr collidee, GameObjectPtr c
 				(static_cast<GroundVehiclePtr>(collidee))->deadByCrushed = true;
 
 				//---------------------------------------------
-				if (!sameTeam)
+				if (!sameTeam && soundSystem)
 					soundSystem->playDigitalSample(MECH_COLLIDE,collider->getPosition());
 
 				return(false);
