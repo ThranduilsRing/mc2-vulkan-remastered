@@ -1079,3 +1079,32 @@ def test_compare_only_reads_mission_and_orders_from_the_verdict(tmp_path, monkey
     with pytest.raises(SystemExit) as exc:
         pair.main(argv)
     assert exc.value.code == 2
+
+
+def test_client_install_reaches_the_client_peer_and_orders_still_apply(tmp_path):
+    host, client = tmp_path / "host_install", tmp_path / "client_install"
+    args = options(tmp_path, complete_mission=True, client_install=client)
+    args.install = host
+    assert pair.peer_install(args, 0) == host and pair.peer_install(args, 1) == client
+    argv0, _ = pair.peer_command(args, tmp_path / "h", 0)
+    argv1, _ = pair.peer_command(args, tmp_path / "c", 1)
+    assert argv0[0] == str(pair.peer_exe(host)) and argv1[0] == str(pair.peer_exe(client))
+    args.client_install = None
+    assert pair.peer_install(args, 1) == host
+
+
+def test_client_install_with_orders_is_accepted_and_reaches_run_pair(tmp_path, monkeypatch):
+    plan, _ = write_plan(tmp_path, [])
+    seen = []
+    monkeypatch.setattr(pair, "run_pair", lambda args: seen.append(args) or dict(result="PASS"))
+    argv = ["--install", str(tmp_path), "--client-install", str(tmp_path / "c"), "--out", str(tmp_path / "o"),
+            "--complete-mission", "--orders-plan", str(plan)]
+    assert pair.main(argv) == 0
+    assert seen[0].client_install == (tmp_path / "c").resolve() and seen[0].orders_plan == plan
+
+
+def test_client_install_still_refused_with_another_address_or_kill_both(tmp_path, monkeypatch):
+    monkeypatch.setattr(pair, "run_pair", lambda args: pytest.fail("a game was started"))
+    for extra in (["--address", "192.168.1.2"], ["--kill-peer", "both"]):
+        with pytest.raises(SystemExit):
+            pair.main(["--install", str(tmp_path), "--client-install", str(tmp_path / "c"), "--out", str(tmp_path / "o"), *extra])

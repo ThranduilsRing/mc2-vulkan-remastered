@@ -66,7 +66,7 @@ def peer_command(args, root, slot):
         env["MC2_LAUNCHER_ENV_JSON"] = "0"
     if args.combat:
         env["MC2_CAMERA_PARK"] = "3000,1900,0,60,1700@30"
-    argv = [str(peer_exe(args.install)), "--mission", getattr(args, "mission", None) or "mc2_01", "--profile", "tier1",
+    argv = [str(peer_exe(peer_install(args, slot))), "--mission", getattr(args, "mission", None) or "mc2_01", "--profile", "tier1",
             "--duration", str(args.timeout), "--ticks", str(args.ticks),
             "--host" if slot == 0 else "--join", f"127.0.0.1:{args.port + slot}",
             "--mp-user-dir", str(root)]
@@ -82,6 +82,11 @@ def peer_command(args, root, slot):
     else:
         argv.append("--headless")
     return argv, env
+
+
+def peer_install(args, slot):
+    """The install one peer runs from: the client (slot 1) from --client-install when given, else both from --install."""
+    return (args.install, getattr(args, "client_install", None) or args.install)[slot]
 
 
 def peer_exe(install):
@@ -449,6 +454,7 @@ def run_pair(args):
         raise RuntimeError("Linux only (Windows: headless peers only, no --lobby)")
     complete = getattr(args, "complete_mission", False)
     args.install = args.install.resolve()
+    args.client_install = (getattr(args, "client_install", None) or args.install).resolve()
     args.out = args.out.resolve()
     if complete:
         preflight_complete(args)
@@ -479,11 +485,11 @@ def run_pair(args):
             commands = [peer_command(args, peer, slot) for slot, peer in enumerate(peers)]
             if complete:
                 require_same_seed([env for _, env in commands])
-            for (argv, env), peer in zip(commands, peers):
+            for slot, ((argv, env), peer) in enumerate(zip(commands, peers)):
                 log = logs.enter_context((peer / "launcher.log").open("w", encoding="utf-8"))
                 err = logs.enter_context((peer / "launcher.err.log").open("w", encoding="utf-8"))
                 # background-launch: allow Linux headless peers under slot.sh --game, or Windows --headless peers (console_child, no window); only owned PIDs are stopped
-                processes.append(subprocess.Popen(argv, cwd=args.install, env=env, stdout=log, stderr=err, **_cc_kw(True)))
+                processes.append(subprocess.Popen(argv, cwd=peer_install(args, slot), env=env, stdout=log, stderr=err, **_cc_kw(True)))
             while True:
                 if lobby:
                     lobby.pump()
@@ -919,7 +925,7 @@ def main(argv=None):
         refuse(reason)
     if (args.role != "both" or args.address != "127.0.0.1"
             or args.render != ("both" if args.lobby else "none") or args.wall_clock or args.force_desync
-            or args.client_install != args.install or args.kill_peer == "both"):
+            or args.kill_peer == "both"):
         raise SystemExit("Linux pair supports headless or --lobby --render both loopback peers")
     if args.complete_mission and (args.lobby or args.kill_peer or args.stall_ms or args.win_after_sec or args.combat):
         raise SystemExit("--complete-mission runs headless without lobby, fault injection, combat policy or --win-after-sec")
