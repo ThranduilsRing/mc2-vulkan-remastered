@@ -57,6 +57,33 @@ class _Game:
         return self.code
 
 
+@pytest.mark.parametrize("last", [True, False])
+def test_a_capture_gives_the_card_back_when_the_game_is_gone_and_before_it_reads_the_pictures(tmp_path, monkeypatch, last):
+    """The real run_one: once with last_game, never without it."""
+    marks, exe, out, log = tmp_path / "poses.json", tmp_path / "mc2.exe", tmp_path / "out", []
+    marks.write_text("{}", encoding="utf-8")
+    exe.write_bytes(b"x")
+    out.mkdir()
+
+    def spawn(*a, **k):
+        for name in ("a", "b"):
+            (out / f"mc2_01_{name}.png").write_bytes(b"picture")
+            (out / f"mc2_01_{name}.json").write_text("{}", encoding="utf-8")
+        return _Game(out, 0)
+    monkeypatch.setattr(rvc, "_load_bookmarks", lambda path: ("mc2_01", [{"name": "a"}, {"name": "b"}]))
+    for name, fake in (("guard_exe", lambda path: True), ("payload_identity", lambda path: {}), ("build_capture_env", lambda *a, **k: ({}, {})), ("_ACTIVE", []),
+                       ("_kill_existing_mc2", lambda: None), ("_mission_started", lambda path: True), ("_engine_capture_done", lambda path, count: True),
+                       ("park_cursor_center", lambda: None)):
+        monkeypatch.setattr(rvc, name, fake)
+    monkeypatch.setattr(rvc.time, "sleep", lambda s: None)
+    monkeypatch.setattr(rvc.nofocus, "spawn", spawn)
+    monkeypatch.setattr(host_lease, "game_over", lambda proc=None, **k: log.append(("game over", proc.poll())))
+    monkeypatch.setattr(rvc.ms, "file_sha256", lambda path: log.append(("read", Path(path).name)) or "0")
+    rvc.run_one(exe, "mc2_01", marks, out, 1, 1, None, True, last_game=last)
+    reads = [("read", "mc2_01_a.png"), ("read", "mc2_01_b.png")]
+    assert [x for x in log if x[0] == "game over" or x in reads] == ([("game over", 1)] if last else []) + reads
+
+
 def test_a_picture_series_says_it_when_the_game_is_gone_and_before_it_compares(tmp_path, monkeypatch):
     marks, exe, out, log = tmp_path / "poses.json", tmp_path / "mc2.exe", tmp_path / "out", []
     marks.write_text("{}", encoding="utf-8")
