@@ -221,6 +221,50 @@ inline bool casterInWindow(const LightBox& c, const Window& w) {
     return c.lx0 <= w.lx1 && w.lx0 <= c.lx1 && c.ly0 <= w.ly1 && w.ly0 <= c.ly1 && c.d1 >= w.dMin;
 }
 
+struct HeightRange { float min = 1e30f, max = -1e30f; };
+inline HeightRange regionHeights(Rect r, std::span<const float> grid, int side, float spacing, float halfMap, float water) {
+    HeightRange out;
+    const int x0 = std::clamp(static_cast<int>(std::floor((r.x0 + halfMap) / spacing)) - 1, 0, side - 1);
+    const int x1 = std::clamp(static_cast<int>(std::ceil((r.x1 + halfMap) / spacing)) + 1, 0, side - 1);
+    const int y0 = std::clamp(static_cast<int>(std::floor((halfMap - r.y1) / spacing)) - 1, 0, side - 1);
+    const int y1 = std::clamp(static_cast<int>(std::ceil((halfMap - r.y0) / spacing)) + 1, 0, side - 1);
+    for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x) {
+            const float h = (std::max)(grid[static_cast<size_t>(y) * side + x], water);
+            out.min = (std::min)(out.min, h); out.max = (std::max)(out.max, h);
+        }
+    return out;
+}
+
+struct RegionCasterTest { Window window; Rect receivers; HeightRange heights; };
+inline RegionCasterTest regionCasterTest(const LightBasis& basis, Rect r, HeightRange h, float casterTop, float tanT,
+                                         float maskTexel, int windowSide = kWindowMaxTexels) {
+    auto window = casterWindow(basis, r, h.min, h.max, casterTop, tanT, windowSide);
+    const float ray = ((std::max)(casterTop, h.max) - h.min) / (std::max)(basis.toward.z, 0.05f);
+    window.needed = neededWindowRect(window, ray, tanT, maskTexel);
+    const float pad = (2.0f * penumbraWorld(ray, tanT) + 4.0f + window.texelWorld) / (std::max)(basis.toward.z, 0.05f);
+    return {window, {r.x0 - pad, r.y0 - pad, r.x1 + pad, r.y1 + pad}, h};
+}
+
+struct CasterBounds { Vec3 lo, hi; LightBox light; bool accepted = true; };
+inline CasterBounds makeCasterBounds(const LightBasis& basis, Vec3 lo, Vec3 hi, bool accepted = true) {
+    return {lo, hi, lightBox(basis, lo, hi), accepted};
+}
+inline bool casterInRegionWindow(const LightBox& box, const RegionCasterTest& test) {
+    return casterInWindow(box, test.window) && test.window.needed.overlaps({box.lx0, box.ly0, box.lx1, box.ly1});
+}
+inline bool casterReachesRegion(const CasterBounds& c, const RegionCasterTest& test, Vec3 sun) {
+    return c.accepted && casterInRegionWindow(c.light, test) &&
+        c.hi.z >= test.heights.min && test.receivers.overlaps(shadowFootprint(c.lo, c.hi, sun, test.heights.min, 0.0f));
+}
+
+// planRegion's search ceiling also includes casters outside the needed scissor, even excluded trees.
+inline float regionCasterTop(const RegionCasterTest& test, std::span<const CasterBounds> casters) {
+    float top = test.heights.max;
+    for (const auto& c : casters) if (casterInWindow(c.light, test.window)) top = (std::max)(top, c.hi.z);
+    return top;
+}
+
 // 64-bit FNV-1a, the bake key's hash.
 inline uint64_t fnv1a(const void* data, size_t bytes, uint64_t h = 1469598103934665603ull) {
     const auto* p = static_cast<const uint8_t*>(data);
@@ -343,6 +387,19 @@ inline float heightPatchOldTop(std::span<const float> grid, int gridSide, int sc
 }
 
 // Height patches are consumed destructively from the field store; the tree-free bake gets its own copy from the normal bake.
+struct ShadowHeightPatch { int x0, y0, x1, y1; uint64_t serial; };
+template <class P>
+std::vector<ShadowHeightPatch> stampHeightPatches(const std::vector<P>& patches, uint64_t lastSerial) {
+    std::vector<ShadowHeightPatch> out;
+    uint64_t serial = lastSerial - patches.size();
+    for (const auto& p : patches) out.push_back({p.x0, p.y0, p.x1, p.y1, ++serial});
+    return out;
+}
+template <class P>
+void discardIncludedChanges(std::vector<P>& changes, uint64_t through) {
+    std::erase_if(changes, [through](const auto& change) { return change.serial <= through; });
+}
+
 template <class P, class Take>
 std::vector<P> claimHeightPatches(bool treeFree, std::vector<P>& ownMirror, std::vector<P>* otherMirror, Take take) {
     std::vector<P> out;

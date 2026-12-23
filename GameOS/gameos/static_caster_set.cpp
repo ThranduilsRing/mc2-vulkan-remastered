@@ -60,6 +60,7 @@ void StaticCasterSet::endRebuild() {
 void StaticCasterSet::takeLoadSnapshot() {
     // Drift ranges describe every entry, independently of the current debug view.
     loadHash_ = resolve(loadLeaves_, true, false);
+    loadThrough_ = deltaVersion_;
     // per-entry ranges of the snapshot, for the drift log
     loadRanges_.assign(entries_.size(), {0u, 0u});
     std::vector<GpuStaticPropInstance> one;
@@ -204,7 +205,7 @@ void StaticCasterSet::ownerRegistered(const void* owner, int32_t newRecipe) {
                             mover.gameHandle, static_cast<unsigned>(mover.kind), mover.objectClass, newRecipe);
         ev.after.clear();
         ev.moverDemotion = true;
-        ++deltaVersion_;
+        ev.serial = ++deltaVersion_;
         events_.push_back(std::move(ev));
         return;
     }
@@ -213,11 +214,11 @@ void StaticCasterSet::ownerRegistered(const void* owner, int32_t newRecipe) {
                             e.gameHandle, static_cast<unsigned>(e.kind), e.objectClass, ev.before.size(), ev.after.size(),
                             ev.after[0].modelMatrix[3] - ev.before[0].modelMatrix[3], ev.after[0].modelMatrix[7] - ev.before[0].modelMatrix[7],
                             ev.after[0].modelMatrix[11] - ev.before[0].modelMatrix[11], ev.before[0].typeID, ev.after[0].typeID, settled_);
-    ++deltaVersion_;
+    ev.serial = ++deltaVersion_;
     events_.push_back(std::move(ev));
 }
 
-std::vector<StaticCasterSet::CasterEvent> StaticCasterSet::takeEvents() {
+void StaticCasterSet::flushRemovals() {
     // Owners that lost their recipe and never got one back (a felled tree still falling, a building with no rubble shape) are removals.
     if (!removed_.empty()) {
         for (uint32_t i : resolveOrder()) {
@@ -226,14 +227,35 @@ std::vector<StaticCasterSet::CasterEvent> StaticCasterSet::takeEvents() {
             if (node.empty()) continue;
             CasterEvent ev;
             ev.before = std::move(node.mapped());
+            ev.serial = ++deltaVersion_;
             events_.push_back(std::move(ev));
-            ++deltaVersion_;
         }
     }
     removed_.clear();
+}
+
+std::vector<StaticCasterSet::CasterEvent> StaticCasterSet::takeEvents() {
+    flushRemovals();
     std::vector<CasterEvent> out;
     out.swap(events_);
     return out;
+}
+
+void StaticCasterSet::BakeSnapshot::capture(StaticCasterSet& set, uint64_t inputKey, uint64_t bakedSetVersion) {
+    if (setVersion == set.version() && key == inputKey && categories == casterCategoryMask()) return;
+    key = inputKey;
+    setVersion = set.version();
+    categories = casterCategoryMask();
+    // Give pending disappearances a serial before resolving the live set. A later reappearance
+    // then has an empty before side, matching the snapshot that already omitted the owner.
+    set.flushRemovals();
+    hash = set.resolveForBake(bakedSetVersion, leaves);
+    through = bakedSetVersion != setVersion && categories == (RenderCore::kSceneProps | RenderCore::kSceneTrees)
+        ? set.loadThrough_ : set.deltaVersion_;
+}
+
+void StaticCasterSet::BakeSnapshot::discardIncluded(std::vector<CasterEvent>& events) const {
+    discardIncludedChanges(events, through);
 }
 
 // Entry indices in handle order, so the key does not depend on the order the game arrays were walked in.

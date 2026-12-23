@@ -119,7 +119,7 @@ private:
     const bool excludeTrees_;
     ShadowBake* casterEventMirror_ = nullptr;
     std::vector<mc2shadow::StaticCasterSet::CasterEvent> mirroredEvents_;
-    std::vector<mc2terrain::TerrainFieldStore::HeightPatch> mirroredPatches_;   // the store hands patches out once: the tree-free bake gets a copy
+    std::vector<mc2shadow::ShadowHeightPatch> mirroredPatches_;   // includes each patch's original store serial
     mc2shadow::BakeRetryGate retryGate_;
     struct TileWork {
         mc2shadow::Window window;
@@ -158,8 +158,9 @@ private:
     void recordRegion(VkCommandBuffer cb, const ShadowBakeInputs& in, const RegionJob& job, const TileWork& tw, std::span<const InstRun> runs,
                       VkDescriptorSet computeSet, VkDescriptorSet windowSet, uint32_t paramOff, uint32_t casterOff, uint32_t passBase, uint32_t sliceBase,
                       int queryBase);
-    std::optional<mc2shadow::Rect> leavesFootprint(const std::vector<GpuStaticPropInstance>& leaves) const;
-    mc2shadow::Rect grownForDirty(mc2shadow::Rect r) const;
+    std::vector<mc2shadow::CasterBounds> casterBounds(const std::vector<GpuStaticPropInstance>& leaves) const;
+    mc2shadow::HeightRange regionHeights(mc2shadow::Rect r) const;
+    const std::vector<mc2shadow::HeightRange>& subTileHeights();
     bool updateIncremental(VkCommandBuffer cb, uint64_t epoch, const ShadowBakeInputs& in);
     bool ensureIncremental();
     bool uploadIncHeights(uint32_t par);
@@ -221,6 +222,15 @@ private:
     std::vector<float> rowTop_, rowMin_;   // per-row extremes of heights_' first plane, so a region edit rescans only its rows
     uint64_t readHeightVersion_ = ~0ull;
     std::vector<GpuStaticPropInstance> leaves_;
+    mc2shadow::StaticCasterSet::BakeSnapshot bakeSnapshot_;
+    uint64_t bakePatchThrough_ = 0;
+    uint64_t bakedEventThrough_ = 0, bakedPatchThrough_ = 0, recordedHeightVersion_ = 0;
+    // Retained across a failed height read. Selection runs only after both height grids are available.
+    std::vector<mc2shadow::StaticCasterSet::CasterEvent> pendingCasterEvents_;
+    std::vector<mc2shadow::CasterBounds> dirtyHeightBounds_;
+    std::vector<mc2shadow::HeightRange> dirtyOldHeights_;
+    std::vector<mc2shadow::HeightRange> subTileHeights_;
+    uint64_t subTileHeightsGen_ = ~0ull;
     struct TypeBounds { float mn[3], mx[3]; bool valid; };
     std::vector<TypeBounds> typeBounds_;
     std::vector<TileWork> tiles_;

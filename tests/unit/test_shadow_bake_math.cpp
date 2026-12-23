@@ -14,6 +14,146 @@
 
 using namespace mc2shadow;
 
+namespace {
+// Keep these regression tests compilable on origin/main: fall back to its actual global-ground
+// footprint queue when the shared planner API is absent, rather than failing at compilation.
+struct TestHeights { float min, max; };
+template <class Basis>
+auto boundsForTest(const Basis& basis, Vec3 lo, Vec3 hi) {
+    if constexpr (requires { makeCasterBounds(basis, lo, hi); }) return makeCasterBounds(basis, lo, hi);
+    else {
+        struct Bounds { Vec3 lo, hi; LightBox light; bool accepted = true; };
+        return Bounds{lo, hi, lightBox(basis, lo, hi)};
+    }
+}
+template <class B>
+std::vector<SubTile> globalGroundTiles(const MaskLayout& m, Vec3 sun, float ground, float tanT,
+                                     const std::vector<B>& before, const std::vector<B>& after) {
+    DirtyQueue queue;
+    queue.reset(m.texels / kSubTileTexels);
+    for (const auto* side : {&before, &after})
+        for (const auto& b : *side) {
+            auto r = shadowFootprint(b.lo, b.hi, sun, (std::min)(ground, b.lo.z), tanT);
+            const float grow = 24 * m.texelWorld;
+            r = {r.x0 - grow, r.y0 - grow, r.x1 + grow, r.y1 + grow};
+            queue.add(subTilesForRect(m, r, 0));
+        }
+    return queue.take(queue.size());
+}
+template <class B, class Heights>
+std::vector<SubTile> changedTilesForTest(const MaskLayout& m, const LightBasis& basis, float top, float tanT, float globalMin,
+                                       const std::vector<B>& before, const std::vector<B>& after,
+                                       const std::vector<B>& current, Heights heights) {
+    if constexpr (requires { dirtyCasterTiles(m, basis, top, tanT, std::span<const B>(before), std::span<const B>(after),
+                                              std::span<const B>(current), heights); })
+        return dirtyCasterTiles(m, basis, top, tanT, before, after, current, heights);
+    else return globalGroundTiles(m, basis.toward, globalMin, tanT, before, after);
+}
+// Independent oracle: the selection arithmetic from planRegion on origin/main.
+template <class B>
+bool plannerDraws(const MaskLayout& m, const LightBasis& basis, Rect r, TestHeights h, float top, float tanT, const B& b) {
+    const auto w = casterWindow(basis, r, h.min, h.max, top, tanT);
+    const float ray = ((std::max)(top, h.max) - h.min) / (std::max)(basis.toward.z, 0.05f);
+    const auto needed = neededWindowRect(w, ray, tanT, m.texelWorld);
+    const float pad = (2 * penumbraWorld(ray, tanT) + 4 + w.texelWorld) / (std::max)(basis.toward.z, 0.05f);
+    const Rect receivers{r.x0 - pad, r.y0 - pad, r.x1 + pad, r.y1 + pad};
+    return casterInWindow(b.light, w) && needed.overlaps({b.light.lx0, b.light.ly0, b.light.lx1, b.light.ly1}) &&
+        b.hi.z >= h.min && receivers.overlaps(shadowFootprint(b.lo, b.hi, basis.toward, h.min, 0));
+}
+template <class P> void discardForTest(std::vector<P>& changes, uint64_t through) {
+    if constexpr (requires { discardIncludedChanges(changes, through); }) discardIncludedChanges(changes, through);
+}
+template <class V>
+bool heightTouchesForTest(Rect r, V lo, V hi, V sun, float oldMin, float newMin) {
+    if constexpr (requires { heightChangeTouchesRegion(r, lo, hi, sun, oldMin, newMin, 0.0f, 0.0f); })
+        return heightChangeTouchesRegion(r, lo, hi, sun, oldMin, newMin, 0, 0);
+    else return r.overlaps(shadowFootprint(lo, hi, sun, -10000, 0));   // origin/main's distant valley
+}
+}
+
+TEST_CASE("shadow bake: plateau tower queues less than half the global-valley footprint") {
+    const auto m = maskLayout(257, 16384, 4, 8192);
+    const auto basis = lightBasis(clampSunAltitude({1, 0, 0.1f}, 15));
+    const float tanT = std::tan(kSunAngularRadiusDeg * 0.01745329252f);
+    const auto tower = boundsForTest(basis, {8000, 4000, 10000}, {8100, 4100, 10400});
+    const std::vector before{tower};
+    const auto after = std::vector{boundsForTest(basis, {8000, 4000, 10000}, {8100, 4100, 10010})};
+    const auto heights = [](SubTile, Rect r) { return r.x1 < -10000 && r.y1 < -10000 ? TestHeights{0, 0} : TestHeights{10000, 10000}; };
+    const auto legacy = globalGroundTiles(m, basis.toward, 0, tanT, before, after);
+    const auto queued = changedTilesForTest(m, basis, 10400, tanT, 0, before, after, after, heights);
+    size_t drawn = 0;
+    for (int y = 0; y < m.texels / kSubTileTexels; ++y)
+        for (int x = 0; x < m.texels / kSubTileTexels; ++x) {
+            const SubTile tile{x, y};
+            const auto r = subTileRegionWorld(m, tile);
+            if (!plannerDraws(m, basis, r, heights(tile, r), 10400, tanT, tower)) continue;
+            ++drawn;
+            CHECK(std::find(queued.begin(), queued.end(), tile) != queued.end());
+        }
+    REQUIRE(drawn > 0);
+    CHECK(legacy.size() > 2 * drawn);   // reproduce the cited overdraw on the old queue
+    CHECK(2 * queued.size() < legacy.size());   // RED on origin/main: still queues the whole valley sweep
+}
+
+TEST_CASE("shadow bake: old and new shapes retain low-sun map-edge and crater receiver tiles") {
+    const auto m = maskLayout(65, 4096, 4, 2048);
+    const float tanT = std::tan(kSunAngularRadiusDeg * 0.01745329252f);
+    for (const Vec3 sun : {Vec3{1, 0, 0.001f}, Vec3{-1, 1, 0.1f}, Vec3{0, 0, 1}}) {
+        const auto basis = lightBasis(sun);
+        const auto old = boundsForTest(basis, {3800, -100, -500}, {4096, 100, 700}); // tallest prop on lowest ground, at east edge
+        const auto next = boundsForTest(basis, {-4096, -100, -500}, {-3800, 100, -450});
+        const std::vector before{old}, after{next};
+        for (const float ground : {-500.0f, -900.0f}) {   // test again after a crater, using the refreshed lower ground
+            const auto heights = [ground](SubTile, Rect) { return TestHeights{ground, ground}; };
+            auto queued = changedTilesForTest(m, basis, 700, tanT, -900, before, after, after, heights);
+            for (int y = 0; y < m.texels / kSubTileTexels; ++y)
+                for (int x = 0; x < m.texels / kSubTileTexels; ++x) {
+                    const SubTile tile{x, y};
+                    const auto r = subTileRegionWorld(m, tile);   // apron and soft-border taps are part of the oracle
+                    if (plannerDraws(m, basis, r, heights(tile, r), 700, tanT, old) || plannerDraws(m, basis, r, heights(tile, r), 700, tanT, next))
+                        CHECK(std::find(queued.begin(), queued.end(), tile) != queued.end());
+                }
+        }
+    }
+}
+
+TEST_CASE("shadow bake: a removed off-scissor tallest caster still invalidates the local search ceiling") {
+    const auto m = maskLayout(65, 4096, 4, 2048);
+    const auto basis = lightBasis({0, 0, 1});
+    const float tanT = std::tan(kSunAngularRadiusDeg * 0.01745329252f);
+    const SubTile tile{8, 8};
+    const auto r = subTileRegionWorld(m, tile);
+    // In the 2048-world-unit window but beyond its needed receiver/scissor rectangle.
+    const auto tall = boundsForTest(basis, {r.x0 + 1400, r.y0 + 1400, 0}, {r.x0 + 1450, r.y0 + 1450, 100});
+    const std::vector before{tall};
+    auto after = before; after.clear();
+    const auto heights = [](SubTile, Rect) { return TestHeights{0, 0}; };
+    CHECK_FALSE(plannerDraws(m, basis, r, {0, 0}, 100, tanT, tall));
+    const auto queued = changedTilesForTest(m, basis, 100, tanT, 0, before, after, after, heights);
+    CHECK(std::find(queued.begin(), queued.end(), tile) != queued.end());
+}
+
+TEST_CASE("shadow bake: height-patch cutoffs preserve later changes in both mask copies") {
+    struct P { int x0, y0, x1, y1; uint64_t serial; };
+    std::vector<P> store{{1, 2, 3, 4, 10}, {5, 6, 7, 8, 11}}, mirror, unused;
+    auto normal = claimHeightPatches<P>(false, unused, &mirror, [&] { auto out = store; store.clear(); return out; });
+    discardForTest(normal, 10);
+    auto treeFree = claimHeightPatches<P>(true, mirror, nullptr, [&] { return unused; });
+    discardForTest(treeFree, 9);   // captured earlier than the main mask
+    REQUIRE(normal.size() == 1); CHECK(normal[0].serial == 11);
+    CHECK(treeFree.size() == 2);
+    discardForTest(treeFree, 10);
+    REQUIRE(treeFree.size() == 1); CHECK(treeFree[0].serial == 11);
+}
+
+TEST_CASE("shadow bake: height patch reaches the lower old or new ground without reaching a distant valley") {
+    const Vec3 sun = normalized({1, 0, 1}), lo{0, 0, 100}, oldTop{10, 10, 200};
+    const Rect receiver{-195, 0, -190, 10};
+    CHECK(heightTouchesForTest(receiver, lo, oldTop, sun, 100, 0));   // crater's lower new receiver
+    CHECK(heightTouchesForTest(receiver, lo, oldTop, sun, 0, 100));   // raised ground must clear the old shadow
+    CHECK_FALSE(heightTouchesForTest({-1000, 0, -990, 10}, lo, oldTop, sun, 100, 0));
+}
+
 TEST_CASE("shadow bake: mc2_01 shore blob is local bank occlusion") {
     // blob-2 diagnostic snapshots, saved_205644 pixel (488,216), owner_lowwide (488,420).
     // Height grid: 397^2 @ 32 wu, water 350; sun is the actual altitude-clamped bake input.
