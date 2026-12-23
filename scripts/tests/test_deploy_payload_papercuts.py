@@ -172,13 +172,15 @@ def test_seed_build_dlls_from_3rdparty_and_redist(tmp_path):
         return
     build = tmp_path / "build"
     build.mkdir()
-    copied = dp.seed_build_dlls(str(build), str(ROOT))
-    expect = [n for n in ("SDL3.dll", "vcruntime140.dll") if any((Path(d) / n).is_file() for d in dp.dll_source_dirs(str(ROOT)))]
+    names = ("SDL3.dll", "vcruntime140.dll")   # not every runtime DLL: together they are 107 MB
+    assert set(names) <= set(dp.runtime_dlls())
+    copied = dp.seed_build_dlls(str(build), str(ROOT), names)
+    expect = [n for n in names if any((Path(d) / n).is_file() for d in dp.dll_source_dirs(str(ROOT)))]
     if not expect:
         pytest.skip("no DLL source dirs here (3rdparty/lib is git-ignored; a bare clone has none)")
     assert set(expect) <= set(copied)
     assert all((build / n).is_file() for n in expect)
-    assert dp.seed_build_dlls(str(build), str(ROOT)) == []  # idempotent
+    assert dp.seed_build_dlls(str(build), str(ROOT), names) == []  # idempotent
 
 
 def test_seed_build_dlls_prefers_this_builds_vcpkg(tmp_path, monkeypatch):

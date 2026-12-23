@@ -31,6 +31,32 @@ TEST_TIMEOUT = float(os.environ.get("MC2_TEST_TIMEOUT", "300"))
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "timeout(seconds): per-test timeout override (conftest watchdog)")
+    config.addinivalue_line("markers", "writes_mb(n): this test may write n MB (see _writes_little)")
+
+
+# A test runs some 300 times a day on this PC, so 200 MB in one test is 60 GB a day on the drive. Three tests did that by letting the real picture
+# copy or cook run beside what they check (12-23). Counted are the bytes of the test process itself; what a child process writes is not seen.
+TEST_WRITE_MB = float(os.environ.get("MC2_TEST_WRITE_MB", "100"))
+
+
+def _written():
+    """Bytes this process has written since its start; None where Windows does not count them."""
+    if os.name != "nt":
+        return None
+    counters = (ctypes.c_ulonglong * 6)()   # reads, writes, other: number, then the same three in bytes
+    kernel = ctypes.windll.kernel32
+    return counters[4] if kernel.GetProcessIoCounters(ctypes.c_void_p(-1), ctypes.byref(counters)) else None
+
+
+@pytest.fixture(autouse=True)
+def _writes_little(request):
+    before = _written()
+    yield
+    marker = request.node.get_closest_marker("writes_mb")
+    limit = float(marker.args[0]) if marker and marker.args else TEST_WRITE_MB
+    if before is not None and limit > 0 and (wrote := (_written() - before) / 1e6) > limit:
+        pytest.fail(f"this test wrote {wrote:.0f} MB, limit {limit:g}: use small stand-in files, or skip the real copy or cook "
+                    "(@pytest.mark.writes_mb(N) if it cannot be less)", pytrace=False)
 
 
 def _kill_children():
