@@ -2548,7 +2548,7 @@ def game_row(name, command):
 
 @contextmanager
 def game_batch(timeout_s=600):
-    """Reserve the existing host lease once for the serial game proof chain."""
+    """Reserve one place on the card for the serial game proof chain."""
     from smoke_lib import host_lease
     if os.environ.get(host_lease.BATCH_ENV):
         yield {}
@@ -2557,7 +2557,8 @@ def game_batch(timeout_s=600):
     with BATCH_GATE.write():
         started = time.monotonic()
         try:
-            pid = host_lease.hold(tag, ttl_s=EXCLUSIVE_TTL_S, timeout_s=timeout_s, exclusive=True)   # the PC fallback takes both lane GPUs
+            pid = host_lease.hold(tag, ttl_s=EXCLUSIVE_TTL_S, timeout_s=timeout_s)   # one place: these games are small ones with a fixed
+            # clock, and a lane's game may play beside them (owner 12-23). Until then the hold was exclusive; a 4K game still gets the card alone (nofocus.spawn).
         finally:   # a hold that times out raises: that wait is lease wait too
             TIMINGS["host_lease_wait"] = TIMINGS.get("host_lease_wait", 0.0) + time.monotonic() - started
         try:

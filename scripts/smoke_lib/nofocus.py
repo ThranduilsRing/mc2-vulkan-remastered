@@ -413,7 +413,7 @@ class ExeRefused(RuntimeError):
     """The engine exe cannot keep itself off the user's desktop (see smoke_lib/exe_guard.py)."""
 
 
-def _hold_host_lease(argv: Sequence[str]) -> None:
+def _hold_host_lease(argv: Sequence[str], env: "Optional[dict]" = None) -> None:
     """Wait for the host-wide game lease before an engine (game or editor) launch; a launcher that starts the engine counts too.
 
     A --headless engine opens no window or GPU device and takes no slot (run_smoke skips it too); taking one here after
@@ -425,7 +425,7 @@ def _hold_host_lease(argv: Sequence[str]) -> None:
     if "--headless" in (argv or ()):
         return
     if any(exe_guard.engine_kind(a) is not None for a in argv or ()):
-        host_lease.ensure_held("nofocus " + os.path.basename(sys.argv[0]))
+        host_lease.ensure_held("nofocus " + os.path.basename(sys.argv[0]), alone=host_lease.plays_big(env or {}))
 
 
 def _vet_engine_exe(argv: Sequence[str]) -> None:
@@ -596,7 +596,7 @@ def spawn(argv: Sequence[str], *, show_window: bool = False,
         from smoke_lib import exe_guard, host_lease
     # The lease (slot, queue, core reservation) is keyed off the device the child actually gets, not this process's env.
     with host_lease.keyed_by(child_env.get("MC2_VK_DEVICE")):
-        _hold_host_lease(argv)
+        _hold_host_lease(argv, child_env)
         dev = host_lease.held_device()   # the slot this run won decides its GPU unless one was forced
         if dev and not child_env.get("MC2_VK_DEVICE"):
             child_env["MC2_VK_DEVICE"] = dev

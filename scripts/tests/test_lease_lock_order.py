@@ -51,7 +51,7 @@ def test_slot_then_folder_is_the_allowed_order_and_a_held_slot_stays_reentrant(l
 
 def test_nofocus_takes_no_slot_for_a_headless_engine(monkeypatch):
     calls = []
-    monkeypatch.setattr(host_lease, "ensure_held", calls.append)
+    monkeypatch.setattr(host_lease, "ensure_held", lambda label, **k: calls.append(label))
     nofocus._hold_host_lease(["A:/x/mc2.exe", "--ticks", "600", "--headless"])
     assert calls == []
     nofocus._hold_host_lease(["A:/x/mc2.exe", "--ticks", "600"])

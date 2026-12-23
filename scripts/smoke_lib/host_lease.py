@@ -135,7 +135,14 @@ def waiver_active(now: Optional[float] = None) -> bool:
         return False   # an empty or half-written waiver must never raise the slot count
 
 
-ONE_CARD_PATH = Path("A:/Games/mc2-ops/GPU_ONE_CARD")   # "display" | "lane": game runs on that XTX only
+ONE_CARD_PATH = Path("A:/Games/mc2-ops/GPU_ONE_CARD")   # "display" | "lane": game runs on that XTX only; drive-path: ok ops file
+# GAMES SIDE BY SIDE (owner 12-23): "display games=4" in that file = four at once. games below 4K whose result is no time share the card; the others have it alone. One file says how many, so every
+# worktree agrees. A checkout from before 12-23 does not know the word, reads no switch and takes the two entries of GPU_SPLIT: it uses places 0 and 1.
+# The games share one group of CPUs, all those that never compile (game_group); nobody's result is a time, so nobody needs a core of his own.
+# After a driver reset or a crash of the PC the count goes back to one by itself (_card_fault). 12-16 to 12-23 the switch gave one game, unseen.
+MAX_GAMES = 6                                           # as many slot files as _records() reads
+ALONE_TOOLS = frozenset({"profile_4k", "measure", "tracy_capture_compare", "run_battle_bench", "run_player_path"})   # their verdict is a time
+BIG_PIXELS = 3800 * 2000                                # 3840x2160 and 4096x2160 are big, 2560x1440 is not
 GPU_SPLIT_PATH = Path("A:/Games/mc2-ops/GPU_SPLIT")   # lines `slot0=AMD`, `slot1=NVIDIA` (device-name substrings, like MC2_VK_DEVICE)
 GPU_SPLIT_DEFAULT = ("AMD", "AMD")
 DEVICE_ALIASES = {"AMD": ("amd", "radeon", "xtx", "7900"), "NVIDIA": ("nvidia", "geforce", "rtx", "2070")}
@@ -171,7 +178,7 @@ def lane_devices() -> tuple:
         rows = [r for r in adapters() if "7900 XTX" in r["name"]]
         mode = one_card_mode()
         if mode:
-            rows = [r for r in rows if r["display"] is (mode == "display")] or rows[:1]
+            rows = ([r for r in rows if r["display"] is (mode == "display")] or rows[:1]) * games_per_card()
         return tuple(selector(r) for r in rows)
     try:
         devices = _parse_gpu_split(GPU_SPLIT_PATH.read_text(encoding="utf-8"))
@@ -186,7 +193,7 @@ def lane_devices() -> tuple:
         if _is_nvidia_label(d):
             kept.append(d)
         elif not seen_amd:
-            kept.append(d)
+            kept += [d] * games_per_card()
             seen_amd = True
     return tuple(kept)
 
@@ -208,13 +215,88 @@ def default_lane_device() -> Optional[str]:
 def one_card_mode() -> str:
     """Owner kill-switch after driver crashes: "display" or "lane" from ONE_CARD_PATH leaves one game slot (on that card when
     both are visible); "" when absent or unknown. Tests never see the live host file (MC2_TEST_NO_ONE_CARD under pytest)."""
-    if os.environ.get("MC2_TEST_NO_ONE_CARD") and os.environ.get("PYTEST_CURRENT_TEST"):
-        return ""
-    try:
-        mode = ONE_CARD_PATH.read_text(encoding="utf-8").strip().lower()
-    except OSError:
-        return ""
+    mode = (_one_card_words() or [""])[0]
     return mode if mode in ("display", "lane") else ""
+
+
+def _one_card_words() -> List[str]:
+    if os.environ.get("MC2_TEST_NO_ONE_CARD") and os.environ.get("PYTEST_CURRENT_TEST"):
+        return []
+    try:
+        return ONE_CARD_PATH.read_text(encoding="utf-8").lower().split()
+    except OSError:
+        return []
+
+
+def games_per_card() -> int:
+    """How many small games may use the one card at once: `games=N` behind the mode in ONE_CARD_PATH; without it one."""
+    words = [w[len("games="):] for w in _one_card_words() if w.startswith("games=")]
+    return min(MAX_GAMES, max(1, int(words[0]))) if words and words[0].isdigit() else 1
+
+
+def _pixels(env) -> int:
+    """The size a game is told to play at: MC2_CAPTURE_RES (nofocus.apply_env), else MC2_WIDTH x MC2_HEIGHT; 0 when neither says."""
+    m = re.fullmatch(r"\s*(\d+)[xX](\d+)\s*", env.get("MC2_CAPTURE_RES") or "") or \
+        re.fullmatch(r"\s*(\d+)x(\d+)\s*", f"{env.get('MC2_WIDTH')}x{env.get('MC2_HEIGHT')}")
+    return int(m.group(1)) * int(m.group(2)) if m else 0
+
+
+def plays_big(env) -> bool:
+    """4K or more: such a game has the card alone. A size nobody can read is a small one (owner 12-23)."""
+    return _pixels(env) >= BIG_PIXELS
+
+
+def _asks_alone(argv) -> bool:
+    """Does this run need the card for itself, by its tool or by the size in its command or environment? nofocus.spawn looks again at the real size."""
+    words = " ".join(map(str, argv[1:]))
+    sizes = re.findall(r"(?<![\d.])(\d{4})[xX](\d{4})(?!\d)", words) + re.findall(r"width[ =](\d{4}) .*?height[ =](\d{4})\b", words, re.I)
+    return _launch_queue().tool_name(str(argv[0])) in ALONE_TOOLS or plays_big(os.environ) or any(int(w) * int(h) >= BIG_PIXELS for w, h in sizes)
+
+
+def _card_fault(since: float) -> str:
+    """What says that the driver or the PC went down after `since`: the Windows event log (Display 4101 = driver reset, Kernel-Power 41 = the PC died).
+    "" = nothing. A log that cannot be read says nothing."""
+    if sys.platform != "win32":
+        return ""
+    import subprocess
+    try:
+        from scripts import console_child         # type: ignore
+    except ImportError:
+        import console_child                       # type: ignore
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(since))
+    query = f"*[System[(EventID=4101 or EventID=41) and TimeCreated[@SystemTime>='{stamp}']]]"
+    try:
+        out = subprocess.run(["wevtutil", "qe", "System", "/q:" + query, "/c:20", "/rd:true", "/f:xml"], capture_output=True, text=True, timeout=10,
+                             **console_child.child_kwargs(redirected=True, stdin=subprocess.DEVNULL)).stdout or ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if re.search(r"Provider Name='Display'.*?>4101<", out, re.S):
+        return "the graphics driver was reset (event Display 4101)"
+    return "the PC went down (event Kernel-Power 41)" if re.search(r"Kernel-Power'.*?>41<", out, re.S) else ""
+
+
+def one_game_only(why: str) -> None:
+    """Back to one game at a time, for every worktree, with an alarm. Someone has to write `games=N` again after looking at it."""
+    mode = one_card_mode() or "display"
+    tmp = ONE_CARD_PATH.with_name(f"{ONE_CARD_PATH.name}.{os.getpid()}.tmp")
+    tmp.write_text(mode + "\n", encoding="utf-8")
+    _retry_file_change(os.replace, tmp, ONE_CARD_PATH)
+    _alarm("one_game_only", f"{why} while games shared the card: back to one game at a time ({ONE_CARD_PATH} says {mode}; `{mode} games=N` turns it on again)")
+
+
+def _may_share(log: Callable[[str], None]) -> bool:
+    """Asked just before a second game goes beside the first: False (and the switch goes back) when the card failed since the switch was set."""
+    if redirected() or not ONE_CARD_PATH.is_file():      # no switch: the second place is another card
+        return True
+    try:
+        why = _card_fault(ONE_CARD_PATH.stat().st_mtime)
+        if why:
+            one_game_only(why)
+    except OSError as exc:
+        why = f"the switch cannot be read or written ({exc})"
+    if why:
+        log(f"[host-lease] ONE GAME ONLY: {why}")
+    return not why
 
 
 def lane_uuid() -> Optional[str]:
@@ -420,6 +502,8 @@ def slot_path(slot: int, path: Optional[Path] = None) -> Path:
 def affinity_mask(slot: int) -> int:
     """One physical core (two SMT threads) per lane game, a different core per GPU slot (CPU_SPLIT game0/game1)."""
     width = cores_per_slot()
+    if _places_share_cpus() and 0 <= slot < MAX_GAMES:   # the name of the place for the overlap check, also of older checkouts; the pin is game_group()
+        return game_masks()[slot] if slot < 2 else 3 << 2 * slot
     if not 0 <= slot < 6 // max(2, width):
         raise ValueError("slot exceeds the physical game core budget")
     # The CPU_SPLIT masks describe the owner's PC only (W130 review): the laptop gate sets MC2_NO_CPU_PIN and keeps the legacy shape.
@@ -467,6 +551,15 @@ def parse_cpu_split(text: str) -> dict:
 def game_masks() -> List[int]:
     masks = _cpu_split()
     return [masks["game0"], masks["game1"]]
+
+
+def _places_share_cpus() -> bool:
+    return not redirected() and sys.platform == "win32" and not os.environ.get("MC2_NO_CPU_PIN") and games_per_card() > 1
+
+
+def game_group() -> int:
+    """The CPUs all small games share: those of both game cores and the ones CPU_SPLIT keeps free of compiles."""
+    return ((1 << (os.cpu_count() or 1)) - 1) & ~_cpu_split()["compile"] | game_masks()[0] | game_masks()[1]
 
 
 def game_cores():
@@ -539,6 +632,8 @@ def _game_mask(records, ours) -> int:
     for rec in ours:
         mask |= rec.get("affinity_mask", 3 << (4 + rec.get("slot", 0) * 2))
     if not redirected() and sys.platform == 'win32':
+        if _places_share_cpus() and not any(rec.get("exclusive") for rec in ours):
+            return game_group()
         reserved = sum(1 << c for c in game_cores())
         mask = ((mask & reserved) or reserved) if any(r not in ours for r in records) else reserved
     return mask
@@ -553,7 +648,8 @@ def frame_jobs_workers():
     if not ours:
         return None
     mask = _game_mask(live, ours)
-    return max(1, mask.bit_count() - 1) if mask else None
+    workers = max(1, mask.bit_count() - 1) if mask else None
+    return min(workers, 3) if workers and _places_share_cpus() else workers     # as for a sole game on both game cores: the group has other games too
 
 
 TIMING_PRIORITY_ENV = "MC2_GAME_PRIORITY"   # set by profile_4k for an XTX timing capture: the game runs NORMAL / ABOVE_NORMAL on its pinned cores
@@ -769,7 +865,11 @@ def close_gate_window() -> None:
 @contextmanager
 def gate_capture_lease(head: str = "", window: str = ""):
     """Per-stage exclusive capture lease (p29 cut 1): the quiet marker exists only while a capture stage runs, never for the whole window.
-    Lane game runs on the gate GPU queue on the normal lease the rest of the time; lanes on the other GPU were never affected."""
+    Lane game runs on the gate GPU queue on the normal lease the rest of the time; lanes on the other GPU were never affected.
+    With two places on the card there is no marker: the stage's batch has one, a lane's small game may have the other (owner 12-23)."""
+    if not redirected() and slot_count() > 1:
+        yield
+        return
     open_gate_window(head, window)
     try:
         yield
@@ -1258,6 +1358,9 @@ def _reclaim_idle(live, engines, log):
 # both NOT RUN). A timing run posts ONE reservation first; while it is live NEW leases (any acquire: run_smoke, nofocus launches, gate rows,
 # batch holds) wait, existing holders finish normally, then the timing run takes the exclusive window and drops the reservation (the
 # exclusive lease itself keeps the rest out). Stale-safe: the record dies with its process and expires after RESERVE_TTL_S.
+# SINCE 12-23 ONLY A MERGE'S RESERVATION KEEPS ANYBODY OUT. The line gives a timing run what it needed: at the head it admits nobody behind it. A lane's
+# reservation shut every lane out while merge games went on: 150 lane-minutes of waiting in 6 hours, one 12 s smoke waited 748 s for it. profile_4k
+# still posts one while it measures (the build side reads it); one that a checkout from before 12-23 posts early stops only checkouts of that age.
 RESERVE_TTL_S = float(os.environ.get("MC2_TIMING_RESERVE_TTL_S") or 300)
 
 
@@ -1428,8 +1531,7 @@ def _wait_quiet_lease(label: str, timeout_s: Optional[float], log: Callable[[str
 # take the card. Checkouts from before 12-22 share the file: they sort by the number `priority` and leave fields they do not know alone, so
 # `priority` stays a number and only a ticket's own process ever changes it.
 #   0     a stage of the merge gate          0.25  a row merge_run starts beside the gate (it waits out the gate's capture stages)
-#   0.5   the holder of a lane's timing reservation (or its child)
-#   1     every other lane run, exclusive or not, by arrival (`queued`, kept when a run has to queue again through no fault of its own)
+#   1     every lane run, exclusive or not, by arrival (`queued`, kept when a run has to queue again through no fault of its own)
 #   -0.5  a lane whose turn it is: it waited too long (_has_turn)
 TURN = -0.5
 AGE_LIMIT_S = float(os.environ.get("MC2_HOST_LEASE_AGE_S") or 1800)       # a lane that waited this long gets one turn before the next merge row ...
@@ -1510,8 +1612,8 @@ def _rank(ticket: dict, now: float) -> float:
     p = _number(ticket.get("priority"), 1.0)
     if ticket.get("gate"):
         return p
-    if "id" not in ticket:
-        return 0.5 if p < 0 else 1.0
+    if "id" not in ticket or p == 0.5:            # 0.5: a timing run of a checkout from before 12-23 that reserved the card; it waits like the others
+        return 1.0
     return 1.0 if p < 0 and _age(ticket, "polled", now=now) > TURN_STALE_S else p
 
 
@@ -1520,6 +1622,24 @@ def _join(queue: List[dict], ticket: dict, now: float) -> None:
     rank = _rank(ticket, now)
     at = next((i for i, t in enumerate(queue) if _rank(t, now) == rank and _number(t.get("queued"), 0.0) > ticket["queued"]), len(queue))
     queue.insert(at, ticket)
+
+
+def _first(queue: List[dict], order: bool) -> dict:
+    """The ticket whose turn it is. An older checkout knows places 0 and 1 only: while both are taken and another is free, the run behind it goes on;
+    when one of the two comes free it is first again."""
+    known = [i for i in range(slot_count()) if not _holder_alive(_read(slot_path(i))) or (_read(slot_path(i)) or {}).get("legacy_guard")]
+    if not order or not known or min(known) < 2:
+        return queue[0]
+    return next((t for t in queue if "places" in t or t.get("exclusive")), queue[0])
+
+
+def _in_order(queue: List[dict], now: float) -> List[dict]:
+    """By rank, then by the time of the first request: older checkouts write the file in an order of their own. A ticket without a time keeps its place."""
+    keyed, last = [], 0.0
+    for t in queue:
+        last = _number(t.get("queued"), last)
+        keyed.append(((_rank(t, now), last), t))
+    return [t for _, t in sorted(keyed, key=lambda kt: kt[0])]
 
 
 def _aged(ticket: dict, now: float) -> bool:
@@ -1537,6 +1657,8 @@ def _has_turn(ticket: dict, queue: List[dict], now: float) -> bool:
     merges, reservation = [t for t in queue if t.get("gate")], reserved_by_other()
     if reservation and reservation.get("merge"):
         return False                     # it stops this lane but not the merge behind it: with the turn neither could start
+    if reservation and not reservation.get("merge"):
+        reservation = None               # it holds nobody up (_acquire)
     last = _number((_read(turn_path()) or {}).get("at"), 0.0)
     if last > now + 5:
         last = 0.0                       # the clock was set back since
@@ -1564,7 +1686,7 @@ def last_wait() -> Tuple[float, dict]:
 def line_text(now: Optional[float] = None) -> str:
     """The view: who has the card, who waits, how long and for what. Takes no lock and changes nothing."""
     now = time.time() if now is None else now
-    out = [f"game launches at {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))} (one card; merges first, then by arrival)"]
+    out = [f"game launches at {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))} ({slot_count()} at once; 4K and timing runs alone; merges first, then by arrival)"]
 
     def lane(rec):
         return Path(str(rec.get("lane") or rec.get("cwd") or "?").replace("\\", "/")).name + ("" if "id" in rec else " [old checkout]")
@@ -1656,8 +1778,9 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
     if not holds():
         _wait_quiet_lease(label, timeout_s, log, merge)
     _pass_gate_quiet(log)
-    exclusive = _exclusive(exclusive) or any(word in (label + " " + sys.argv[0]).lower()
-                                            for word in ("perf", "fps", "frame-time", "frametime", "tracy"))
+    # The words of the label and the tool, not a folder's name: an install called ...-perf-... made every smoke of its lane exclusive.
+    named = " ".join(w for w in label.split() if not re.search(r"[\\/]", w)) + " " + _launch_queue().tool_name(sys.argv[0])
+    exclusive = _exclusive(exclusive) or _asks_alone(sys.argv) or any(word in named.lower() for word in ("perf", "fps", "frame-time", "frametime", "tracy"))
     if holds():
         if exclusive and not all(_ours(_read(slot_path(i))) for i in range(slot_count())):
             raise HostLeaseBusy("cannot upgrade a held normal slot; release it before requesting exclusive")
@@ -1681,10 +1804,11 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
     # A gate row outranks an exclusive lane lease (12-20: merge-1220-035455 waited behind a perf baseline and was killed as a HANG).
     # A merge row outside the gate (GUARD batch-yield 12-21) comes next: ahead of every lane, but like a lane it waits out the gate's own window.
     order = _launch_queue().part_on("order")
-    res_pid = (timing_reservation() or {}).get("pid")
+    res = timing_reservation() or {}
+    res_pid = res.get("pid") if res.get("merge") or not order else None
     reserved_here = bool(res_pid and (res_pid == os.getpid() or res_pid in _ancestor_pids()))   # the timing run that posted the reservation, or its child
     if order:
-        priority = 0 if _in_gate() else 0.25 if merge else 0.5 if reserved_here else 1
+        priority = 0 if _in_gate() else 0.25 if merge else 1
     else:
         priority = -1 if reserved_here else 0 if _in_gate() else 0.25 if merge else 0.5 if exclusive else 1
     res_logged = False
@@ -1692,7 +1816,7 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
     ticket = {"pid": os.getpid(), "created": child_registry.process_create_time(os.getpid()), "exclusive": exclusive,
               "priority": priority, "label": label, "argv": sys.argv[:3], "cwd": os.getcwd(), "gate": merge,
               "id": f"{asked:.0f}-{os.getpid()}-{time.monotonic_ns() % 10**6}", "queued": asked, "queued_boot": _boot() - max(0.0, time.time() - asked),
-              "limit_s": timeout_s,
+              "limit_s": timeout_s, "places": slot_count(),
               "class": _launch_queue().game_class(_launch_queue().tool_name(sys.argv[0])), "lane": Path.cwd().name}
     behind, blocker, looked = {}, "", started
     granted = joined = False
@@ -1720,10 +1844,12 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
                 turn = order and not window and _has_turn(ticket, queue, now)
                 if turn and exclusive and (unleased_lane_engines([r for _, r in _records() if _holder_alive(r)]) or scan()):
                     turn = False                                 # it could not start: then its turn would only stop the merge
-                kept = order and not merge and not turn and _kept_for_merge(ticket, now)
+                # the merge's next game needs one place: with two of them free, a lane takes the other
+                kept = order and not merge and not turn and (exclusive or len(eligible_slots(device_hint())) - len([r for _, r in _records() if _holder_alive(r)]) < 2) \
+                    and _kept_for_merge(ticket, now)
                 ticket["priority"] = TURN if turn else priority
-                queue.sort(key=(lambda t: _rank(t, now)) if order else (lambda t: _number(t.get("priority"), 1.0)))   # stable: FIFO within a class
-                head = queue[0] is ticket
+                queue = _in_order(queue, now) if order else sorted(queue, key=lambda t: _number(t.get("priority"), 1.0))   # stable: FIFO within a class
+                head = _first(queue, order) is ticket
                 records = _records()
                 if any(_batch_member(rec) and _holder_alive(rec) for _, rec in records):
                     _join_batch(label)
@@ -1742,7 +1868,8 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
                 foreign = scan() if head else []
                 if head:
                     live = _reclaim_idle(live, inventory() if inventory else foreign, later)
-                if ticket["gate"] and (head or (order and _rank(queue[0], now) == TURN and queue[1] is ticket)):
+                if ticket["gate"] and (head or (order and _rank(queue[0], now) == TURN and queue[1] is ticket)) and (exclusive or len(live) >= slot_count()
+                                                                                                                     or any(r.get("exclusive") for _, r in live)):
                     live = _break_hogs(live, later)         # also behind a lane whose turn it is: that lane cannot break it, and both would wait for it
                 pc_adapter = runtime_lane_adapter()
                 if foreign and kill_orphans and not pc_adapter:
@@ -1771,14 +1898,16 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
                     free = order_free_slots(free, slot_device, vram_usage_by_selector(), secondary)
                 legacy = any("slot" not in rec for _, rec in live) or (lease_path().exists() and _read(lease_path()) is None)
                 reservation = reserved_by_other()
-                if order and reservation and not reservation.get("merge") and (merge or turn):
-                    reservation = None                           # a lane's reservation holds up lanes, not a merge and not the lane whose turn it is
+                if order and reservation and not reservation.get("merge"):
+                    reservation = None                           # a lane's reservation holds up nobody
                 guard = _launch_queue().part_on("guard")
                 unleased = unleased_lane_engines([r for _, r in live]) if (exclusive or guard) and head and not live and not reservation else []
                 if guard and head and not live and not reservation:
                     unleased = _in_the_way(unleased, merge, exclusive, later)
                 eligible = head and not reservation and not unleased and not (foreign and (not pc_adapter or exclusive)) and not legacy and not window and not kept and (not live if exclusive else
                             bool(free) and not any(r.get("exclusive") for _, r in live))
+                if eligible and live and not _may_share(later):
+                    eligible = False
                 if eligible:
                     allocated = []
                     for i in (range(slot_count()) if exclusive else free[:1]):
@@ -1803,7 +1932,7 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
                             raise
                         if turn and any(t.get("gate") for t in queue):
                             _write_record(turn_path(), {"at": now, "pid": os.getpid(), "label": label})
-                        queue.pop(0)
+                        queue.remove(ticket)
                 if not eligible:
                     ticket["why"] = blocker = ("timing reservation of " + str(reservation.get("label")) if reservation else
                                                "a lane game without a lease" if unleased else
@@ -1930,16 +2059,22 @@ def _yield_batch(label: str, log: Callable[[str], None] = _log_default) -> None:
 
 
 def gate_waiting() -> Optional[dict]:
-    """A live merge-gate ticket queued for a slot (GUARD lease-hog), else None."""
-    return next((t for t in _tickets() if t.get("gate") and t.get("pid") != os.getpid()), None)
+    """A live merge-gate ticket queued for a slot (GUARD lease-hog), else None. One that takes the other place at its next look is not waiting."""
+    held = [r for _, r in _records() if _holder_alive(r)]
+    room = len(held) < slot_count() and not any(r.get("exclusive") for r in held)
+    return next((t for t in _tickets() if t.get("gate") and t.get("pid") != os.getpid() and (t.get("exclusive") or not room)), None)
 
 
-def ensure_held(label: str, log: Callable[[str], None] = _log_default) -> None:
+def ensure_held(label: str, log: Callable[[str], None] = _log_default, alone: bool = False) -> None:
     """Hold the lease before an engine launch (re-entrant). A lane that already holds a plain lease while a merge gate waits gives it back
     first and queues again (GUARD lease-hog: merges have priority; the run it just finished was its current capture); so does a batch member. A lane
     that got the card because it was its turn (_has_turn) plays the one run it waited for first."""
     try:
+        if alone and not holds():
+            acquire(label, log=log, exclusive=True)
         _ensure_held(label, log)
+        if alone:
+            _go_alone(label, log)
     except BaseException:
         hold = _my_hold()
         if hold and hold["launched"] is None:
@@ -1948,6 +2083,32 @@ def ensure_held(label: str, log: Callable[[str], None] = _log_default) -> None:
     hold = _my_hold()
     if hold:
         hold["launched"] = _boot()
+
+
+def _go_alone(label: str, log: Callable[[str], None]) -> None:
+    """The run has a shared place and its game turns out to be a 4K one: nobody new comes in from now on, and it waits until the others are done.
+    Two such runs do not wait for each other: the one that said it first goes first. The place is not given back (LOCK ORDER: the caller may hold its
+    install folder)."""
+    if disabled(lambda m: None):
+        return
+    timeout_s = float(os.environ.get(TIMEOUT_ENV) or DEFAULT_TIMEOUT_S)
+
+    def busy() -> str:
+        with _after_the_lock(log) as later, _queue_lock():
+            mine = [(p, r) for p, r in _records() if _ours(r)]
+            if not mine or (mine[0][1].get("exclusive") and not mine[0][1].get("alone")):
+                return ""                        # it has every place already, or it lost its own (ensure_held says so)
+            path, rec = mine[0]
+            if not rec.get("alone"):
+                rec = dict(rec, exclusive=True, alone=_boot(), alone_waits=True)
+            rec = dict(rec, **_stamp("heartbeat"))
+            first = (rec["alone"], rec["pid"])
+            others = [r for _, r in _records() if r and _holder_alive(r) and not _ours(r)
+                      and not (r.get("alone_waits") and (_number(r.get("alone"), 0.0), r.get("pid")) > first)]
+            _beat(path, dict(rec, alone_waits=bool(others)), later)
+        return "a 4K game has the card alone and waits for " + ", ".join(_describe(r) for r in others) if others else ""
+    if not bounded_wait.wait_until(busy, "host game lease", timeout_s, poll_s=POLL_S, report_s=REPORT_EVERY_S, log=log):
+        raise HostLeaseBusy(f"gave up after {timeout_s:.0f} s: host game lease: {label} is a 4K game and another game still has the card; not launched")
 
 
 def _ensure_held(label: str, log: Callable[[str], None]) -> None:
@@ -2036,7 +2197,7 @@ def _hog(rec: Optional[dict], now: float) -> bool:
     holders and the legacy guard are never hogs here: they have their own bounds. A merge row says so in its record (`merge`): on 12-21 23:51 the
     gate broke the lease of its own window's save row. A lane's group of games (LANE_GROUP) is a batch, but a lane's: the merge waits until its last
     game may have run HOG_S. Its holder process heartbeats whatever the game does, so its age counts."""
-    if not rec or rec.get("exclusive") or rec.get("legacy_guard") or rec.get("merge"):
+    if not rec or (rec.get("exclusive") and not rec.get("alone")) or rec.get("legacy_guard") or rec.get("merge"):
         return False
     if rec.get("batch"):
         return str(rec["batch"]).startswith(LANE_GROUP) and _age(rec, "since", 0.0, now) > GROUP_START_S + HOG_S
