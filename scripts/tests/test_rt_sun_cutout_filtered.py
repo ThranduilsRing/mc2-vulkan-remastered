@@ -115,3 +115,4 @@ def test_cutout_geometry_reports_each_primitive_once():
     text = (ROOT / "GameOS" / "gameos" / "vk_rt_acceleration.cpp").read_text(encoding="utf-8")
     assert "g.opaque ? VK_GEOMETRY_OPAQUE_BIT_KHR : VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR" in text
     assert "static_cast<uint32_t>(VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR)" in text
+    assert "g.proceduralBounds ? 0u : g.opaque" in text
