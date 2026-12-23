@@ -21,8 +21,8 @@ CLIFF_DEG = 45.0
 CLIFF_RISE = hts.SPACING * float(np.sin(np.radians(CLIFF_DEG)))  # editor/EditorData_save.cpp:181
 BLOCKED, OPEN, BORDER = 2, 0x402, 0x200
 PASSABLE = 0x400  # the bit of OPEN the game reads (tools/mission_codec PASSABLE)
-SLOPE_LIMIT = ("editor cliff rule: a quad is blocked when one edge or diagonal rises more than %.1f wu "
-               "(%.1f m, 128 wu * sin %g deg; editor/EditorData_save.cpp:181)" % (
+SLOPE_LIMIT = ("editor cliff rule: a quad is blocked when a step the editor tests rises more than %.1f wu "
+               "(%.1f m, 128 wu * sin %g deg; editor/EditorData_save.cpp:172-207)" % (
                    CLIFF_RISE, CLIFF_RISE / hts.UNITS_PER_M, CLIFF_DEG))
 
 
@@ -41,9 +41,15 @@ def cell_world(r, c, n):
 
 
 def _quad_rise(heights):
+    """The steepest step the editor tests in each quad (editor/EditorData_save.cpp:172-207, i = row, j = col).
+    With row + col even it tests the three steps from the top-left vertex; else the two edges from the top-left
+    and the two steps from the bottom-left vertex. Other steps of the quad are tested by its neighbours or not at all."""
     h = heights.astype(np.float64)
-    a, b, c, d = h[:-1, :-1], h[:-1, 1:], h[1:, 1:], h[1:, :-1]
-    return np.max(np.abs([a - b, b - c, c - d, d - a, a - c, b - d]), axis=0)
+    a, b, c, d = h[:-1, :-1], h[:-1, 1:], h[1:, 1:], h[1:, :-1]  # elv0, elv3, elv2, elv1
+    from_a = np.max(np.abs([a - c, a - d, a - b]), axis=0)
+    from_d = np.max(np.abs([a - d, a - b, d - c, d - b]), axis=0)
+    r, k = np.indices(a.shape)
+    return np.where((r & 1) == (k & 1), from_a, from_d)
 
 
 def _inside_quads(inside):
@@ -56,8 +62,8 @@ def _cells(quads):
 
 
 def cell_flags(heights, inside):
-    """uint32 [3n, 3n] MC2 movement flags. A quad is blocked when a step along an edge or a diagonal
-    is steeper than the stock editor's cliff rule, or when it is not fully inside the MW4 map."""
+    """uint32 [3n, 3n] MC2 movement flags. A quad is blocked when a step the stock editor tests is steeper
+    than its cliff rule (_quad_rise), or when it is not fully inside the MW4 map."""
     n = heights.shape[0]
     ok = np.zeros((n, n), bool)
     ok[:-1, :-1] = _inside_quads(inside) & (_quad_rise(heights) <= CLIFF_RISE)

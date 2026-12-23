@@ -96,6 +96,14 @@ def material_grid(vbd, mapname, side):
     return np.vstack(rows)
 
 
+def read_ground(vbd, mapname, side):
+    """(ground image, material grid, None), or (None, None, why) when the map's own images cannot be read."""
+    try:
+        return ground_image(vbd, mapname, side), material_grid(vbd, mapname, side), None
+    except (MissionError, VbdError, KeyError, OSError) as x:
+        return None, None, "%s: %s" % (type(x).__name__, x)
+
+
 def _bilinear(img, fr, fc):
     """img [h, w, k] sampled at the outer product of float rows and columns, mirrored outside."""
     def axis(f, n):

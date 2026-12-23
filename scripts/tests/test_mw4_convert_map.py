@@ -9,8 +9,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(Path(__file__).resolve().parent)]
-from test_mw4_convert_mission import template  # noqa: E402
-from tools.mw4_convert import heights, mission  # noqa: E402
+from test_mw4_convert_mission import map_archive, template  # noqa: E402
+from test_mw4_convert_readers import build_vbd  # noqa: E402
+from tools.mw4_convert import heights, mission, vbd  # noqa: E402
 from tools.mw4_convert import map as mw4map  # noqa: E402
 from tools.mw4_convert import terrain_packet as tp  # noqa: E402
 
@@ -128,3 +129,38 @@ def test_bad_height_grid_refused():
     from tools.mapgen.extract import VERTEX
     with pytest.raises(tp.PacketError):
         tp.terrain_packet(np.full((4, 4), np.nan, np.float32), np.zeros((4, 4), "<u4"), np.zeros((), VERTEX))
+
+
+def editor_passable(h):
+    """editor/EditorData_save.cpp:145-207 transcribed: per vertex quad (i = row, j = col), topLeftVertex 0."""
+    lim = 128.0 * np.sin(np.radians(45.0))
+    n = h.shape[0]
+    ok = np.ones((n - 1, n - 1), bool)
+    for i in range(n - 1):
+        for j in range(n - 1):
+            e0, e1, e2, e3 = h[i, j], h[i + 1, j], h[i + 1, j + 1], h[i, j + 1]
+            if bool(j & 1) == bool(i & 1):  # BOTTOMRIGHT
+                steps = (e0 - e2, e0 - e1, e0 - e3)
+            else:
+                steps = (e0 - e1, e0 - e3, e1 - e2, e1 - e3)
+            ok[i, j] = max(abs(s) for s in steps) <= lim
+    return ok
+
+
+def test_cliff_rule_is_the_editors_per_quad_test():
+    rng = np.random.default_rng(7)
+    h = rng.uniform(0, 160, (20, 20)).astype(np.float32)
+    inside = np.ones_like(h, bool)
+    flags = mw4map.cell_flags(h, inside)
+    got = (flags[::mw4map.CELLS, ::mw4map.CELLS][:-1, :-1] & mw4map.PASSABLE) != 0
+    want = editor_passable(h.astype(np.float64))
+    assert want.sum() > 20 and (got[1:-1, 1:-1] == want[1:-1, 1:-1]).all()
+
+
+def test_read_ground_falls_back_when_the_images_are_missing():
+    v, want, mat = map_archive()
+    g, m, why = mission.read_ground(v, "m", 1)
+    assert why is None and (g == want).all() and (m == mat).all()
+    only = "maps" + chr(92) + "m" + chr(92) + "aa.material"
+    g, m, why = mission.read_ground(vbd.Vbd(build_vbd([(only, mat.tobytes(), mat.size)])), "m", 1)
+    assert (g, m) == (None, None) and why.startswith("KeyError")

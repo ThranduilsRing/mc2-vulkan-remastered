@@ -2,8 +2,8 @@
 
 Taken from the MC1 converter (branch claude/mc1-port-play-1222, tools/mc1_convert/emit.py
 terrain_packet and _template_pak_vertex), which writes any height. tools/mapgen's writer does not:
-it refuses hills outside its biome. Two changes: normals come from the height slope instead of
-straight up, and there is no water.
+it refuses hills outside its biome. Three changes: normals come from the height slope instead of
+straight up, there is no water, and no vertex carries an overlay texture (texture 0xFFFF0000).
 """
 import numpy as np
 
