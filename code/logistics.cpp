@@ -23,8 +23,13 @@
 #include <string_view>
 #include "Gates/preferences_values.h"
 #include "career_preview.h"
+#include "net/runtime.h"
+#include <optional>
 
 void DEBUGWINS_print (mc2::czstring s, long window = 0);
+
+// The campaign's ledger at the start of a lobby match; put back by returnToMenuFromMatch.
+static std::optional<mc2::net::CampaignLedger> matchCampaign;
 
 // GAMEPLAY-18.6: a career contract is settled only in the main menu's career window (CareerPreview) or by the MC2_BOOT_CAREER hook.
 // With neither, the debrief and the return to the menu are skipped: the contract stays as saved and the campaign flow is the stock one,
@@ -81,6 +86,34 @@ void Logistics::buildScreensForModLayers (void)
 {
 	if (missionBegin)
 		missionBegin->restoreScreens();
+}
+
+//----------------------------------------------------------------------------------
+void Logistics::keepCampaignForMatch (void)
+{
+	matchCampaign.reset();
+	if ( LogisticsData::instance && LogisticsData::instance->hasCampaignRules() )
+		matchCampaign = mc2::net::CampaignLedger::capture( *LogisticsData::instance );
+}
+
+void Logistics::returnToMenuFromMatch (void)
+{
+	auto& page = mc2::net::resultPage;
+	page.visible = page.continued = false;
+	page.menuPending = true;	// the menu row of the proof (code/mainmenu.cpp)
+	if ( matchCampaign && LogisticsData::instance && LogisticsData::instance->hasCampaignRules() )
+		matchCampaign->restore( *LogisticsData::instance );
+	matchCampaign.reset();
+	active = true;
+	if ( !missionBegin )
+	{
+		missionBegin = std::make_unique<MissionBegin>();
+		missionBegin->init();
+	}
+	missionBegin->beginSplash();
+	setLogisticsState( log_SPLASH );
+	userInput->mouseOn();
+	justStartMission = false;
 }
 
 //----------------------------------------------------------------------------------
@@ -155,6 +188,18 @@ void Logistics::start (long startMode)
 				gos_SetScreenMode(800,600,16,prefs.renderer,0,0,0,localFullScreen,0,localWindow,0,localRenderer);
 
 			lastMissionResult = scenarioResult;
+			// 219: a network match takes no part of the campaign's result flow below: no LogisticsData init, no career debrief or
+			// its save, no force group, completion, salvage or autosave. A lobby match shows its own page, then the main menu
+			// (returnToMenuFromMatch); --host/--join ends the process as before.
+			if ( const auto route = mc2::net::resultRoute( mc2::net::missionOrigin() ); route.page || route.quit )
+			{
+				if ( route.page )
+					mc2::net::resultPage = { true, false, false, false, mc2::net::matchOutcome( scenarioResult ),
+						mc2::net::nextTick() - 1, mission->getMissionFileName() };
+				else
+					quitGame = true;
+				break;
+			}
 			if ( !missionResults )
 			{
 				LogisticsData::instance->init();
@@ -450,7 +495,8 @@ long Logistics::update (void)
 	//Used to start mission from command line, bypassing logistics
 	else if (logisticsState == log_STARTMISSIONFROMCMDLINE)
 	{
-		
+		if ( mc2::net::resultPage.continued )
+			returnToMenuFromMatch();
 	}
 	else if ( logisticsState != log_DONE )
 	{
@@ -502,5 +548,7 @@ void Logistics::render (void)
 		}
 		else if ( logisticsState == log_SPLASH && missionBegin )
 			missionBegin->render();
+		else if ( logisticsState == log_STARTMISSIONFROMCMDLINE && mc2::net::resultPage.visible )
+			mc2::net::drawResultPage();
 	}
 }
