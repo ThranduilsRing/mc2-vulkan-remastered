@@ -127,12 +127,12 @@ struct MissionInfo {
     long getAllPurchaseFiles(const char** list, long& maxCount) { maxCount = static_cast<long>(paths.size()); for (size_t i = 0; i < paths.size(); ++i) list[i] = paths[i].c_str(); return 0; }
     int getAdditionalPurachaseFiles(const char** list, long& maxCount) { maxCount = static_cast<long>(granted.size()); for (size_t i = 0; i < granted.size(); ++i) list[i] = granted[i].c_str(); return 0; }
 };
-struct Variant { std::string file; const std::string& getFileName() const { return file; } };
+struct LogisticsVariant { std::string file; const std::string& getFileName() const { return file; } };
 struct LogisticsData {
     std::unique_ptr<MissionInfo> missionInfo;
     mutable std::string campaignSoldKey;
     mutable std::set<std::string> campaignSoldStems;
-    bool campaignSells(const Variant* pVar) const;
+    bool campaignSells(const LogisticsVariant* pVar) const;
     // What every rebuild of missionInfo does (logisticsdata_init.cpp, logisticsdata_save.cpp reloadForModLayers): a new missionInfo and a cleared cache.
     void rebuild(const std::string& campaign) {
         missionInfo = std::make_unique<MissionInfo>();
@@ -146,14 +146,15 @@ struct LogisticsData {
 }
 
 TEST_CASE("foot infantry seam: TangoMaster then MC2X-TCE, and the other way round, show the same infantry as each campaign alone (the real campaignSells)") {
-    using namespace sells;
+    using sells::store; using sells::mounted;
+    using SellsData = sells::LogisticsData; using Variant = sells::LogisticsVariant;
     store.clear();
     store["TangoMaster"]["data/campaign/purchase.fit"] = {"bushwacker", "lrmcarrier"};
     store["MC2X-TCE"]["data/campaign/purchase.fit"] = {"bushwacker", "elemental", "trooper"};
     const Variant elemental{"data/objects/Elemental.csv"}, trooper{"data/objects/trooper.csv"}, bushwacker{"data/objects/bushwacker.csv"};
     struct Seen { bool elemental, trooper, bushwacker; };
-    const auto seen = [&](LogisticsData& data) { return Seen{data.campaignSells(&elemental), data.campaignSells(&trooper), data.campaignSells(&bushwacker)}; };
-    LogisticsData alone;
+    const auto seen = [&](SellsData& data) { return Seen{data.campaignSells(&elemental), data.campaignSells(&trooper), data.campaignSells(&bushwacker)}; };
+    SellsData alone;
     alone.rebuild("TangoMaster"); const Seen tangoAlone = seen(alone);
     alone.rebuild("MC2X-TCE"); const Seen tceAlone = seen(alone);
     CHECK_FALSE(tangoAlone.elemental);
@@ -162,7 +163,7 @@ TEST_CASE("foot infantry seam: TangoMaster then MC2X-TCE, and the other way roun
     for (const char* first : {"TangoMaster", "MC2X-TCE"}) {
         const std::string second = std::string(first) == "TangoMaster" ? "MC2X-TCE" : "TangoMaster";
         CAPTURE(first);
-        LogisticsData data;
+        SellsData data;
         data.rebuild(first); seen(data);                                  // the first campaign is played, its cache filled
         data.rebuild(second);
         const Seen after = seen(data);
@@ -172,14 +173,14 @@ TEST_CASE("foot infantry seam: TangoMaster then MC2X-TCE, and the other way roun
         CHECK(after.bushwacker == want.bushwacker);
     }
     // Without the reset in a rebuild the answer of the first campaign would stay for the second only if the key matched; the key names the campaign too.
-    LogisticsData switched;
+    SellsData switched;
     switched.rebuild("TangoMaster"); seen(switched);
     switched.missionInfo->campaign = "MC2X-TCE"; mounted = "MC2X-TCE";   // no clear(): only the key tells the campaigns apart
     const Seen viaKey = seen(switched);
     CHECK(viaKey.elemental == tceAlone.elemental);
     CHECK(viaKey.trooper == tceAlone.trooper);
     // The same campaign name with its layers changed under it (a mod toggled): the rebuild's reset makes the cache read the new files.
-    LogisticsData layers;
+    SellsData layers;
     layers.rebuild("MC2X-TCE"); CHECK(seen(layers).elemental);
     store["MC2X-TCE"]["data/campaign/purchase.fit"] = {"bushwacker"};
     CHECK(seen(layers).elemental);                                           // no rebuild: the cache is kept by design

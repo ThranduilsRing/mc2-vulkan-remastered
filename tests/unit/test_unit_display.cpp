@@ -734,11 +734,11 @@ namespace frozen_1b8726 {
 using namespace unit_icons;
 // The front-art choice of apply (storage, purchase, deployment) and of blit (the mission) as they stood at 1b8726c31e, before both asked
 // Registry::front: two rules, copied here so the test itself shows where they parted. Widgets and the class silhouette are left out.
-inline const Icon* apply(const Art& art, const HudEnv& env, const Subject& subject, long index) {
+inline const Icon* apply(const Art& art, const HudEnv& env, const std::string& templateSheet, const Subject& subject, long index) {
     const auto& reg = art.registry;
     const auto& prio = art.priority;
     const bool ground = groundVehicleRules(subject);
-    const std::string sheet = env.mechSheet;   // the template's sheet
+    const std::string sheet = templateSheet;   // the sheet of the logistics template widget: it numbers the rectangle, not the cells the mission draws
     const std::string ownSheet = ground && index >= 0 ? (subject.sheet == kVehicleStrip ? env.vehicleSheet : canonical(subject.sheet)) : std::string{};
     if (subject.vehicle && subject.sheet.empty() && index <= 0) index = -1;
     const auto vehicleArt = [&](std::string_view key) {
@@ -835,12 +835,16 @@ TEST_CASE("unit icons: the old apply and blit choice parts on 4 TCE helicopter t
             env.width = size.width; env.height = size.height;
             env.mechSheet = mechSheet; env.vehicleSheet = strip;
             env.mechStrip = std::filesystem::path(size.sheet).stem().string(); env.vehicleStrip = std::filesystem::path(hudIconSource(width, width, true).sheet).stem().string();
-            env.rank = [&](std::string_view path) { return path.starts_with("data/objects/") ? world.dataRank : path == modSheet && mod ? kMod : kStock; };
+            // MC2X-TCE ships its own HUD sheet for the mission (hud/mcui_high7) and its mc2x_mechicons; MCO cooks a strip per chassis instead.
+            const bool modHud = std::string(world.name) == "MC2X-TCE";
+            env.rank = [&](std::string_view path) { return path.starts_with("data/objects/") ? world.dataRank : (path == modSheet && mod) || (path == mechSheet && modHud) ? kMod : kStock; };
             env.stockServes = [](std::string_view, std::string_view) { return false; };
             env.bayServes = [&](std::string_view stem, std::string_view) {
                 const std::string bay = "mech/" + std::string(stem);
                 return art.priority.contains(bay) && bayPictureServes(true, art.priority.at(bay), kStock);
             };
+            const std::string templateSheet = canonical("data/art/mcl_mechicons_template.tga");   // the install's template, not a sheet a mod ships
+            art.cell(templateSheet, 40);
             std::vector<std::unique_ptr<Variant>> variants;
             for (const auto& unit : units) {
                 const std::string stem = unit.stem;
@@ -848,7 +852,7 @@ TEST_CASE("unit icons: the old apply and blit choice parts on 4 TCE helicopter t
                     art.icon("hud/front/" + stem, kStock);   // the install ships every helicopter's picture loose
                     if (std::string(world.name) == "MCO") art.icon("hud/" + env.mechStrip + "/front/" + stem, kMod);
                 } else if (mod) art.icon("mech/" + stem, kMod);
-                const std::string file = "data/objects/" + stem + (unit.copter ? "" : "_cat") + ".csv";
+                const std::string file = "data/objects/" + stem + ".csv";
                 const Subject subject{file, unit.authored, 30.f, true, unit.copter ? std::string{} : std::string(kVehicleStrip), false, unit.copter};
                 variants.push_back(std::make_unique<Variant>(Variant{file, {unit.copter ? std::string{} : stem}, subject}));
             }
@@ -860,7 +864,7 @@ TEST_CASE("unit icons: the old apply and blit choice parts on 4 TCE helicopter t
                 // same two files, not storage.
                 const long storageIndex = unit.copter ? unit.csvCell : unit.fitCell, moverIndex = unit.copter ? unit.csvCell : unit.fitCell;
                 CHECK(unit.tableCell != storageIndex);
-                const Icon* oldStorage = frozen_1b8726::apply(art, env, subject, storageIndex);
+                const Icon* oldStorage = frozen_1b8726::apply(art, env, templateSheet, subject, storageIndex);
                 const Icon* oldMission = frozen_1b8726::blit(art, env, unit.copter ? mechSheet : strip, moverIndex, stem);
                 // The tip: one request from the chassis storage holds, one from the chassis the catalog finds by the mission's appearance stem.
                 const Pick storage = art.registry.front(art.priority, askFor(subject, storageIndex, env));
