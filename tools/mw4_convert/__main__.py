@@ -1,5 +1,5 @@
 """py -3 -m tools.mw4_convert info <install> | heights <install> <map> --out <npz> | survey <install>
-   | mission <install> <map> --mc2 <MC2 install> --mods <mods folder> [--mech <mech>]
+   | mission <install> <map> --mc2 <MC2 install> --mods <mods folder> [--mech <mech>] [--lance 1] [--enemies 1]
    | mech <install> <mech> --mc2 <MC2 install> --mods <mods folder>
 
 Read-only on the MW4 install. info, heights and survey print counts only. mission and mech write
@@ -115,14 +115,24 @@ def cmd_mission(a):
     side = mission.tile_grid(v, name)
     raster = hts.rasterise(hts.collect_triangles(hts.read_map_tiles(v, name)))
     stock = Install(a.mc2)
+    try:
+        ground, materials = mission.ground_image(v, name, side), mission.material_grid(v, name, side)
+    except (mission.MissionError, VbdError, KeyError, OSError) as x:
+        print("ground images not readable (%s: %s): plain ground" % (type(x).__name__, x), file=sys.stderr)
+        ground = materials = None
     files, pak, report = mission.build(
-        raster, mission.ground_image(v, name, side), mission.material_grid(v, name, side), stem, "MW4 " + name,
+        raster, ground, materials, stem, "MW4 " + name,
         stock.read("data/missions/mc2_01.pak")[0], stock.read("data/missions/mc2_01.fit")[0],
-        chassis)
+        chassis, a.lance, a.enemies)
     out = Path(a.mods) / stem
     mission.write(out, stem, files, pak)
     report["sha256"] = _sha256(out)
     print(json.dumps(report, indent=1))
+    print("map=%s N=%d holes=%d err_median_m=%.3f ground=%s passable=%.4f largest_area=%.4f regions=%d "
+          "slope_blocked=%.4f cut_off=%.4f trapped_by=%s" % (
+              name, report["n"], report["holes"], report["err_median_m"], report["ground"], report["passable_share"],
+              report["largest_region_share"], report["regions"], report["slope_blocked_share"],
+              report["cut_off_share"], report["trapped_by"]))
 
 
 def cmd_survey(a):
@@ -180,6 +190,8 @@ def main(argv=None):
     p.add_argument("--mech", help="converted mech (from the mech command) for the first player unit")
     p.add_argument("--mech-object", type=int, default=1188,
                    help="its object number: objType in the game log's [PACKAGE_CHASSIS] line")
+    p.add_argument("--lance", type=int, default=1, choices=range(1, mission.PLAYERS + 1), help="player mechs")
+    p.add_argument("--enemies", type=int, default=1, choices=range(1, 4), help="stock enemy mechs")
     p.set_defaults(fn=cmd_mission)
     p = sub.add_parser("mech")
     p.add_argument("install")
