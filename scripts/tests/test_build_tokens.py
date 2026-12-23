@@ -624,3 +624,78 @@ def test_a_merge_boards_role_env_does_not_reach_the_tests():
                                                    "-k", "elastic_lane_build_alone or old_and_new_clients"],
                                   env=env, capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+
+
+def _old_head(directory):
+    """A full pool of 6 and a wide lane build that has waited longer than BACKFILL_AGE_S for it: nobody passes it in the pool."""
+    full = build_tokens.acquire(6, total=6, directory=directory)
+    with build_tokens._queue_lock(directory):
+        path, ticket = build_tokens._new_ticket(directory, build_tokens._base_record(state="waiter", requested=6, owner=False, edges=400, tree="big",
+                                                                 created=time.time() - build_tokens.BACKFILL_AGE_S - 60))
+    return full, path, ticket
+
+
+def test_a_small_build_starts_in_an_express_place_while_an_old_head_blocks_the_pool(tmp_path):
+    """12-23: builds of 9 edges waited 873 s and 709 s behind a head nobody may pass."""
+    d = str(tmp_path)
+    full, head, ticket = _old_head(d)
+    small = dict(total=6, directory=d, timeout_s=0, poll_s=0)
+    with ticket, full, build_tokens.acquire(6, edges=9, **small) as one:
+        assert len(one) == build_tokens.EXPRESS_WIDTH and not one.handles
+        assert len(build_tokens.acquire(6, edges=9, **small)) == 0, "the pool is full: one place's width above it is the most"
+        assert len(build_tokens.acquire(6, edges=16, **small)) == 0 and len(build_tokens.acquire(6, edges=None, **small)) == 0 and len(build_tokens.acquire(6, edges=0, **small)) == 0
+        snap = build_tokens.status(d, 6)
+        assert [w["edges"] for w in snap["waiters"]] == [400] and [h.get("express") for h in snap["holders"]] == [None, 3]
+        assert sum(h["tokens"] for h in snap["holders"]) == 6   # what an older client adds up
+        one.close()
+        with build_tokens.acquire(1, edges=1, **small) as tiny:
+            assert len(tiny) == 1
+
+
+def test_the_head_gets_its_whole_width_beside_an_express_build(tmp_path):
+    d = str(tmp_path)
+    full, _, ticket = _old_head(d)
+    ticket.close()
+    with build_tokens.acquire(6, total=6, directory=d, timeout_s=0, edges=9) as one:
+        assert one.express
+        full.close()
+        with build_tokens.acquire(6, total=6, directory=d, timeout_s=0, edges=400) as big:
+            assert len(big) == 6
+
+
+def test_a_second_express_place_only_where_the_pool_has_that_width_unused(tmp_path, monkeypatch):
+    pool = tmp_path / "BUILD_POOL"
+    pool.write_text("12 3 6")
+    monkeypatch.setenv("MC2_BUILD_POOL_FILE", str(pool))
+    d = str(tmp_path / "t")
+    small = dict(total=12, directory=d, timeout_s=0, poll_s=0, edges=9)
+    with build_tokens.acquire(6, total=12, directory=d) as lane, build_tokens.acquire(6, **small) as a, build_tokens.acquire(6, **small) as b:   # the merge's 6 places are unused
+        assert (len(lane), len(a), len(b)) == (6, 3, 3) and a.express and b.express
+        assert len(build_tokens.acquire(6, **small)) == 0
+        monkeypatch.setenv("MC2_BOX_MERGE", "1")
+        with build_tokens.acquire(12, total=12, directory=d, timeout_s=0) as merge:
+            assert len(merge) == 6, "a merge build finds its places free"
+
+
+def test_a_small_build_takes_tokens_when_it_can_and_a_warm_or_owner_build_no_express_place(tmp_path, monkeypatch):
+    d = str(tmp_path)
+    with build_tokens.acquire(4, total=6, directory=d, edges=9) as t:
+        assert len(t) == 4 and not t.express
+        assert len(build_tokens.acquire(6, total=6, directory=d, timeout_s=0, edges=9, owner=True)) == 0
+        monkeypatch.setenv("_MC2_WARM_BUILD", "1")
+        assert len(build_tokens.acquire(6, total=6, directory=d, timeout_s=0, edges=9)) == 0
+
+
+def test_the_place_of_a_killed_express_build_is_free_again(tmp_path):
+    d = str(tmp_path)
+    full = build_tokens.acquire(6, total=6, directory=d)
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); import build_tokens; t = build_tokens.acquire(6, total=6, directory=sys.argv[2], edges=9, timeout_s=0); "
+            "print(len(t), flush=True); sys.stdin.read()")
+    p = subprocess.Popen([sys.executable, "-c", code, os.path.dirname(build_tokens.__file__), d], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                         **console_child.child_kwargs(redirected=True))
+    assert p.stdout.readline().strip() == "3"
+    assert len(build_tokens.acquire(6, total=6, directory=d, timeout_s=0, edges=9)) == 0
+    p.kill()
+    p.communicate()
+    with full, build_tokens.acquire(6, total=6, directory=d, timeout_s=0, edges=9) as t:
+        assert t.express
