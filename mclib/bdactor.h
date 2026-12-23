@@ -18,6 +18,7 @@
 #include <memory>
 #include "tree_texture_bindings.h"
 #include "tree_sim_bounds.h"
+#include "drawn_box.h"
 #ifndef APPEAR_H
 #include"appear.h"
 #endif
@@ -90,7 +91,8 @@ class BldgAppearanceType : public AppearanceType
 		float						terrainLightInnerRadius;
 		float						terrainLightOuterRadius;
 		bool stockTerrainLamp = false;
-		
+		mc2::DrawnBox				drawnBox;			//Every shape, animation frame and joint angle this type can draw; for the view cull
+
 		long						numWeaponNodes;
 		NodeData					*nodeData;			//View of nodeDataStore
 		std::unique_ptr<NodeData[]>	nodeDataStore;		//Owns the node table, built once by init(file)
@@ -652,6 +654,7 @@ class TreeAppearanceType : public AppearanceType
         const TreeMakerChain* chooseTreeMaker(const glm::vec3& position) const;
 		long						treeRenderShapeLodCount;
 		bool						updatedTrees = false;
+		mc2::DrawnBox				drawnBox;			//Every shape this type can draw; for the view cull
 
 		std::unique_ptr<TG_TypeMultiShape> treeDmgShape;
         std::unique_ptr<TG_TypeMultiShape> treeDmgRenderShape;

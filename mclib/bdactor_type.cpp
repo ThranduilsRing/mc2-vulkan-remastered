@@ -659,6 +659,19 @@ void BldgAppearanceType::init (mc2::czstring fileName)
 	for (TG_TypeMultiShape* rs : {bldgRenderShape.get(), bldgDmgRenderShape.get()})
 		if (rs && propMaterialSource && !propMaterialSource->materials.empty())
 			rs->SetLightRGBs(hotPinkRGB, hotGreenRGB, hotYellowRGB);
+
+	drawnBox = {};
+	const auto draws = [&](const TG_TypeMultiShape* shape, bool moves) {
+		if (!shape) return;
+		shape->growDrawnBox(drawnBox, nullptr, moves ? rotationalNodeId : nullptr, moves ? elevationNodeId : nullptr);
+		if (moves) for (const auto& animation : bdAnimData)
+			if (animation) shape->growDrawnBox(drawnBox, animation.get(), rotationalNodeId, elevationNodeId);
+	};
+	for (const auto& shape : bldgShape) draws(shape.get(), true);
+	draws(bldgRenderShape.get(), true);
+	for (const auto& shape : bldgRenderLods) draws(shape.get(), true);
+	draws(bldgDmgShape.get(), false);
+	draws(bldgDmgRenderShape.get(), false);
 }
 
 void BldgAppearanceType::registerRenderShapes (void)
@@ -984,6 +997,13 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 		treeDmgShape = nullptr;
 	}
 
+	drawnBox = {};
+	const auto draws = [&](const std::unique_ptr<TG_TypeMultiShape>& shape) { if (shape) shape->growDrawnBox(drawnBox); };
+	for (const auto& shape : treeShape) draws(shape);
+	for (const auto& shape : treeRenderShape) draws(shape);
+	for (const auto& chain : treeMakerChains) for (const auto& shape : chain.shapes) draws(shape);
+	draws(treeDmgShape);
+	draws(treeDmgRenderShape);
 }
 
 const TreeAppearanceType::TreeMakerChain* TreeAppearanceType::chooseTreeMaker(const glm::vec3& position) const

@@ -310,7 +310,7 @@ bool TreeAppearance::recalcBounds (void)
 		unsigned long long _tsA = s_tobjSplitBdOn ? mc2ReadCycleCounter() : 0ULL;
 		if (eye->usePerspective)
 		{
-			const auto bound = mc2::angularBoundOfBox(treeShape->GetMinBox(), treeShape->GetMaxBox(), treeShape->GetExtentRadius(), true);
+			const auto bound = mc2::angularBoundOfBox(appearType->drawnBox.mn, appearType->drawnBox.mx,treeShape->GetExtentRadius(), true);
 			if (mc2::angularSphereOutside(position,
                 TerrainRuntime::sampleVisibleGroundHeight(position) - TerrainRuntime::sampleGameplayHeight(position) + bound.lift,
                 bound.radius, eye->getCameraOrigin(), Camera::cameraFrame,
