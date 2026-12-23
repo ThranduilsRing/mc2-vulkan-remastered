@@ -135,7 +135,8 @@ class OwnWorktree:
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         # the checkout and every commit of this run are byte for byte, whatever core.autocrlf the person's git config says
         n = int(os.environ.get("GIT_CONFIG_COUNT") or 0)               # appended to any config the caller already passes this way
-        extra = {"GIT_CONFIG_COUNT": str(n + 1), f"GIT_CONFIG_KEY_{n}": "core.autocrlf", f"GIT_CONFIG_VALUE_{n}": "false"}
+        # The worktree is outside the compile cache's fixed roots, so every build of this run (ours and the children's) is cold by design.
+        extra = {"GIT_CONFIG_COUNT": str(n + 1), f"GIT_CONFIG_KEY_{n}": "core.autocrlf", f"GIT_CONFIG_VALUE_{n}": "false", "MC2_ALLOW_COLD": "1"}
         self.saved = {k: os.environ.get(k) for k in extra}
         os.environ.update(extra)
         try:
@@ -194,8 +195,8 @@ def prepare_tree(wt: str, tree: str, full: bool = True) -> None:
     # The worktree is outside the compile cache's fixed roots, so this build is cold (a full rebuild): the cache's own override says so.
     print("tidy: preparing a build tree in the worktree (cold, no compile cache; this takes a full build): " + " ".join(cmd[1:]), flush=True)
     r = console_child.run_console(subprocess.run, cmd, cwd=wt, env=dict(os.environ, MC2_ALLOW_COLD="1"))    # background-launch: allow cmake/ninja build of the worktree's own tree, never the game
-    if not os.path.exists(os.path.join(wt, tree, "build.ninja")):
-        raise SystemExit(f"tidy: the build tree {tree} could not be made in {wt} (exit {r.returncode})")
+    if r.returncode or not os.path.exists(os.path.join(wt, tree, "build.ninja")):     # cmake writes build.ninja before the build: a failed build is no tree
+        raise SystemExit(f"tidy: the build tree {tree} could not be made in {wt} (exit {r.returncode}); an object that did not build would leave its includers out of the proof")
 
 
 def request_stop_all(tree: str, scratch: str | None = None) -> str:
