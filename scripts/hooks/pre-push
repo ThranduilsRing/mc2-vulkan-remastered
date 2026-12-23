@@ -1,0 +1,21 @@
+#!/bin/sh
+# Shared pre-push hook; installed as A:/Games/mc2-opengl-src/.git/hooks/pre-push (every worktree uses that one). Test: scripts/tests/test_pre_push_hook.py
+#
+# A push into this very repository is refused. 12-23: `git push . HEAD:refs/heads/x`, meant to move a local branch, ran the LFS step below, and
+# LFS sent 310 MB to its own server on GitHub.
+own=$(cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)
+case "$2" in
+    file://*) to=${2#file://} ;;
+    *) to=$2 ;;
+esac
+case "$to" in /[A-Za-z]:*) to=${to#/} ;; esac   # file:///D:/x
+if [ -n "$own" ] && [ -d "$to" ]; then
+    there=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd "$to" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)
+    if [ "$own" = "$there" ]; then
+        echo "[pre-push] REFUSED: '$2' is this repository. The LFS step would upload to GitHub. To move a local branch: git branch -f <name> <commit>" >&2
+        exit 1
+    fi
+fi
+
+command -v git-lfs >/dev/null 2>&1 || { printf >&2 "\n%s\n\n" "This repository is configured for Git LFS but 'git-lfs' was not found on your path. If you no longer wish to use Git LFS, remove this hook by deleting the 'pre-push' file in the hooks directory (set by 'core.hookspath'; usually '.git/hooks')."; exit 2; }
+git lfs pre-push "$@"
