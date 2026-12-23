@@ -84,6 +84,20 @@ struct CareerScenarioHarness {
         return static_cast<std::size_t>(std::count_if(data().inventory.begin(), data().inventory.end(),
             [](const auto& m) { return data().footHidden(m->getVariant()); }));
     }
+    // A foot unit (at most 5 t) on a MECH chassis (an MC2X/MCO Elemental): isVehicleUnit does not exclude it, only footHidden does.
+    // The chassis flag is set for this row's own LogisticsData only (destroyed with the row).
+    struct MechFoot { LogisticsVariant* variant = nullptr; LogisticsChassis* chassis = nullptr; };
+    static MechFoot hiddenMechFoot() {
+        MechFoot found;
+        for (auto& v : data().variants) {
+            if (!v->getChassis() || v->getChassis()->isVehicle() || v->getChassis()->isFoot() || data().campaignSells(v.get())) continue;
+            found.variant = v.get();
+            found.chassis = const_cast<LogisticsChassis*>(v->getChassis());
+            found.chassis->setFoot(true);
+            return found;
+        }
+        return found;
+    }
     static void stockpile(const std::string& name) { data().vehicleStock.add(name); }
     static long stockpiled() { return data().vehicleStock.total(); }
     static void emptyInventory() { data().inventory.clear(); }   // every deployed mech destroyed, no spare, no salvage
@@ -932,7 +946,11 @@ TEST_CASE("S35 random order: hidden foot infantry is no unit, no spare mech and 
     if (!infantry) { FAIL("the install holds no foot infantry the Carver V campaign leaves hidden"); }
     data.addMechToInventory(infantry, nullptr, 0);
     H::stockpile(infantry->getName());
-    REQUIRE(H::hiddenInInventory() == 1);
+    auto elemental = H::hiddenMechFoot();   // the same on a mech chassis: not a vehicle unit, hidden by footHidden alone
+    if (!elemental.variant) { FAIL("the install holds no mech chassis the Carver V campaign does not sell"); }
+    REQUIRE(data.footHidden(elemental.variant));
+    data.addMechToInventory(elemental.variant, nullptr, 0);
+    REQUIRE(H::hiddenInInventory() == 2);
     REQUIRE(data.career.start("Hidden Company", data.getCBills(), cr::Order::random));
     data.career.phase = cr::Phase::board;
     CHECK(data.careerRoster().mechs.empty());   // not listed
@@ -942,6 +960,6 @@ TEST_CASE("S35 random order: hidden foot infantry is no unit, no spare mech and 
     REQUIRE(boardEntry(data));   // the starter lance is granted
     CHECK(cr::rosterDeployable(data.careerRoster()));
     CHECK(H::inventorySize() >= 2);
-    CHECK(H::hiddenInInventory() == 1);   // the hidden unit and its stock stay as they were
+    CHECK(H::hiddenInInventory() == 2);   // the hidden units and their stock stay as they were
     CHECK(H::stockpiled() == 1);
 }
