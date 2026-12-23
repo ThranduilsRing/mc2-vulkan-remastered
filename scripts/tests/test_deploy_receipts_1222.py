@@ -201,7 +201,7 @@ def test_only_bytes_the_pak_holds_are_left_to_it(packed, tmp_path, code_only):
     for name, data in (("a", b"texture a"), ("b", b"texture B")):
         (tmp_path / name).write_bytes(data)
     items = [(str(tmp_path / n), f"data/{n}.tga", "data") for n in "ab"]
-    hashes = dp.deploy(items, str(packed), False, packed=pins_of(packed), **({"code_only": True, "cache": {}} if code_only else {}))
+    hashes = dp.deploy(items, str(packed), False, packed=pins_of(packed), **({"code_only": True, "verify_normals": False} if code_only else {}))
     assert not (packed / "data/a.tga").exists() and (packed / "data/b.tga").read_bytes() == b"texture B"
     assert "1 loose overrides" in apply_pins(packed, hashes)
     assert (packed / "data/b.tga").read_bytes() == b"texture B" and set(hashes) >= {"data/b.tga"} and "data/a.tga" not in hashes

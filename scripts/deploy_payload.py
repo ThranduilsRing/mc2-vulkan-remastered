@@ -3275,6 +3275,15 @@ def carry_rows(rows, target_dir):
     return {rel: (*tuple(row)[:3], stamps.get(rel)) for rel, row in rows.items()}
 
 
+def keep_source_times(hashes, target_dir):
+    """A row that a later step wrote again without the source's time gets it back from the manifest that is there, when hash, size and stamp are the same.
+    A standing install needs it: standing_install.store_packs knows a shared pack file, whose copy has its own time, by the source's time in the manifest."""
+    for rel, old in carry_rows(read_manifest(target_dir), target_dir).items():
+        row = tuple(hashes.get(rel, ()))
+        if len(row) == 4 and row[2] is None and None not in old and (row[0], int(row[1]), row[3]) == (old[0], old[1], old[3]):
+            hashes[rel] = old
+
+
 def staleness_report(target_dir, full=False, notice=None):
     """Pure: compare a deployed tree against its .deployed_manifest.csv. Returns a dict --
     NO sys.exit -- so callers other than the CLI (run_smoke) can surface drift without
@@ -5759,6 +5768,8 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     if not v04:
         restore_seed_files(target)
     with deploy_phase("manifest and reuse evidence", 1800):
+        if is_place_install(Path(target).name):
+            keep_source_times(hashes, target)
         write_manifest(target, hashes, src_commit)
         if reuse:
             # Preserve the verified external source inventory across code-only deploys.

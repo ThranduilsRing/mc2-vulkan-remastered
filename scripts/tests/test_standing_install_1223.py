@@ -151,6 +151,14 @@ def test_the_shared_mod_packs_stay_only_as_their_store_lists_them(place):
     assert (store / "mc2x-compat/mod.json").read_bytes() == b"{}"
 
 
+def test_a_deploy_that_skips_the_packs_keeps_their_source_times(tmp_path):
+    """12-23: it wrote their rows without, so the refresh after it took 16,116 pack files for changed and removed them."""
+    dp.write_manifest(str(tmp_path), {"mods/a": ("aa", 5, 111, 222), "mods/b": ("bb", 5, 111, 222)}, "s" * 40)
+    hashes = {"mods/a": ("aa", 5, None, 222), "mods/b": ("bb", 5, None, 333), "new": ("cc", 1, None, 4)}
+    dp.keep_source_times(hashes, str(tmp_path))
+    assert hashes == {"mods/a": ("aa", 5, 111, 222), "mods/b": ("bb", 5, None, 333), "new": ("cc", 1, None, 4)}
+
+
 @nt_only
 def test_what_every_deploy_deletes_is_not_copied_first(place, iso, monkeypatch):  # noqa: F811
     """12-23: 1.23 GB of loose files that the pinned pak holds, copied into each new lane install and deleted by the deploy right after."""
