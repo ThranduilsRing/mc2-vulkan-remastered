@@ -24,13 +24,18 @@ static const float SS_TWO_PI    = 6.2831853;
 // 1091 (owner 12-22): waves and foam only on the open sea. 0 still water (lakes, rivers) .. 1 open sea at wp: the per-vertex field of
 // RenderCore/open_water.h, stored after the map heights in the height buffer; the including shader names that buffer SS_OPEN_SEA_PLANE.
 // Exactly 1 between four vertices of 1 (a + (b - a) * t), so the open coast keeps every pixel. 1 when the buffer has no such plane.
+// Map vertex coordinates of wp, clamped to the grid. Vertex (i, j) is at (i * 128 - halfMap, halfMap - j * 128), halfMap = side * 64
+// (gos_terrain_lod_chunk_upload.cpp, terrain_tier1.vert.slang): one vertex per 128 wu, not side - 1 steps across 2 * halfMap.
+float2 ssOpenSeaGrid(float2 wp, int side, float halfMap) {
+    return float2(min(max((wp.x + halfMap) / 128.0, 0.0), float(side - 1)), min(max((halfMap - wp.y) / 128.0, 0.0), float(side - 1)));
+}
 #ifdef SS_OPEN_SEA_PLANE
 float ssOpenSea(float2 wp, int side, float halfMap) {
     uint count, stride;
     SS_OPEN_SEA_PLANE.GetDimensions(count, stride);
     const uint plane = uint(max(side, 0) * max(side, 0));
     if (side < 2 || count < 2u * plane) return 1.0;
-    float2 g = clamp(float2(wp.x + halfMap, halfMap - wp.y) * (float(side - 1) / max(2.0 * halfMap, 1.0)), float2(0.0), float2(float(side - 1)));
+    float2 g = ssOpenSeaGrid(wp, side, halfMap);
     int2 i0 = min(int2(floor(g)), int2(side - 2));
     float2 f = g - float2(i0);
     int at = int(plane) + i0.x + i0.y * side;

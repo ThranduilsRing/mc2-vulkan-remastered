@@ -241,8 +241,10 @@ void gos_SetWaterElevation(float elevation) {
     if (pp) pp->setWaterElevation(elevation);
 }
 static int g_waterOpenSea = -1;
-void gos_SetWaterOpenSea(int openSea) { g_waterOpenSea = openSea < 0 ? -1 : openSea != 0 ? 1 : 0; }
+static unsigned g_waterOpenSeaLoads = 0;
+void gos_SetWaterOpenSea(int openSea) { g_waterOpenSea = openSea < 0 ? -1 : openSea != 0 ? 1 : 0; ++g_waterOpenSeaLoads; }
 int gos_GetWaterOpenSea() { return g_waterOpenSea; }
+unsigned gos_GetWaterOpenSeaLoads() { return g_waterOpenSeaLoads; }
 
 
 

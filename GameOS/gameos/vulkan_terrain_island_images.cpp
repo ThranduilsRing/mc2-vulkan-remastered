@@ -52,7 +52,9 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     const gosPostProcess* pp = getGosPostProcess();
     const float waterLevel = pp ? pp->getWaterElevation() : -1e30f;
     const int openSea = gos_GetWaterOpenSea();
-    if (feed.heightVersion == s->heightVersionCopied && waterLevel == s->openSeaLevel && openSea == s->openSeaOverride) return true; // unchanged
+    const unsigned openSeaLoads = gos_GetWaterOpenSeaLoads();
+    if (feed.heightVersion == s->heightVersionCopied && waterLevel == s->openSeaLevel && openSea == s->openSeaOverride &&
+        openSeaLoads == s->openSeaLoads) return true; // unchanged
     if (!feed.heightCpu || feed.heightBytes == 0) return false;
     // The AO bake is per mission: a strided fingerprint of the field tells a new map from a crater patch on the same one.
     const std::span<const float> heights{feed.heightCpu, static_cast<size_t>(feed.heightBytes) / sizeof(float)};
@@ -88,16 +90,18 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
         }
     }
     // 1091: the open-sea field (0 still water .. 1 open sea, one float per map vertex) follows the heights in the same buffer, which the
-    // water and ground shaders already bind (shore_surf.slang ssOpenSea). Too short a height field gets no plane: the shaders then keep the surf.
+    // water and ground shaders already bind (shore_surf.slang ssOpenSea). Too short a height field gets a plane of 1: the shaders keep the surf
+    // and never read the buffer's unwritten slack as the field.
     const bool fullGrid = side >= 2 && heights.size() >= static_cast<size_t>(side) * side;
-    const auto openField = fullGrid ? mc2::openwater::build(heights, static_cast<int>(side), waterLevel, openSea) : mc2::openwater::Field{};
+    auto openField = fullGrid ? mc2::openwater::build(heights, static_cast<int>(side), waterLevel, openSea) : mc2::openwater::Field{};
+    if (!fullGrid && side >= 2) openField.value.assign(static_cast<size_t>(side) * side, 1.0f);
+    const bool hasPlane = !openField.value.empty();
     const VkDeviceSize planeOffset = static_cast<VkDeviceSize>(side) * side * sizeof(float);
-    const VkDeviceSize heightBufBytes = fullGrid ? planeOffset + openField.value.size() * sizeof(float) : static_cast<VkDeviceSize>(feed.heightBytes);
+    const VkDeviceSize heightBufBytes = hasPlane ? planeOffset + openField.value.size() * sizeof(float) : static_cast<VkDeviceSize>(feed.heightBytes);
     if (fullGrid && !s->planar) {
-        std::string line = mc2::openwater::describe(openField, static_cast<int>(side), openSea);
-        if (line != s->openSeaLog) {
-            mc2::fmt::print_err("[OPEN_WATER v1] level={:.1f} {}\n", static_cast<double>(waterLevel), line);
-            s->openSeaLog = std::move(line);
+        if (openSeaLoads != s->openSeaLoads || waterLevel != s->openSeaLevel || openSea != s->openSeaOverride) {
+            mc2::fmt::print_err("[OPEN_WATER v1] level={:.1f} {}\n", static_cast<double>(waterLevel),
+                                mc2::openwater::describe(openField, static_cast<int>(side), openSea));
         }
     }
     if (!ensure_height_capacity(s, std::max(heightBufBytes, static_cast<VkDeviceSize>(feed.heightBytes)))) return false;
@@ -112,7 +116,7 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     void* p = nullptr;
     if (vmaMapMemory(s->allocator, s->heightBuf.allocation(), &p) != VK_SUCCESS) return false;
     std::memcpy(p, feed.heightCpu, static_cast<size_t>(feed.heightBytes));
-    if (fullGrid)
+    if (hasPlane)
         std::memcpy(static_cast<char*>(p) + planeOffset, openField.value.data(), openField.value.size() * sizeof(float));
     vmaUnmapMemory(s->allocator, s->heightBuf.allocation());
     if (!s->planar) {
@@ -124,6 +128,7 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     s->heightVersionCopied = feed.heightVersion;
     s->openSeaLevel = waterLevel;
     s->openSeaOverride = openSea;
+    s->openSeaLoads = openSeaLoads;
     ++g_health.heightSnapshots;
     return true;
 }
