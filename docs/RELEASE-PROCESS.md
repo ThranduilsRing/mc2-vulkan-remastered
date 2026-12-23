@@ -305,7 +305,7 @@ GH=ThranduilsRing/mc2-vulkan-remastered
 PRIOR=3fc12519116e8824a58f453a3aa09fbce072ec62      # the commit vulkan-0.1.4 was cut from
 EVID=$W/evidence                                     # private: never uploaded
 IN=E:/mc2-live/release-inputs                      # restore_release_inputs.py default; install_sky_tiers.py reads only here
-mkdir -p $W/prior-014 $W/prior-base $W/paks $W/tmp $EVID
+mkdir -p $W/prior-014 $W/prior-base $W/paks $W/engine $W/tmp $EVID   # deploy_payload.py needs $W/engine to exist
 cd $REPO && git status --short && git rev-parse HEAD   # must be clean and the release commit
 
 # 1. inputs: the 0.1.4 zips (read-only download) and what the cut takes out of them
