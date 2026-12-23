@@ -1306,10 +1306,11 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     set.writeTlas(dev, 12, (s.moverTlas ? s.moverTlas : s.tlas).get());   // no mover TLAS yet: the static one (movers are absent from it, so nothing is hit twice)
     if (!s.sunSampler) {
         VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-        sci.magFilter = sci.minFilter = VK_FILTER_NEAREST;
-        sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        sci.magFilter = sci.minFilter = VK_FILTER_LINEAR;
+        sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
         sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        sci.maxLod = 0.0f;
+        // Prop-array views expose all resident mips; Potato rebases the image after dropping the top mip.
+        sci.maxLod = VK_LOD_CLAMP_NONE;
         if (!mc2vk::create(s.sunSampler, dev, [&](VkSampler* h) { return vkCreateSampler(dev, &sci, nullptr, h); })) return false;
     }
     set.writeBuffer(dev, 1, s.materials.get());
