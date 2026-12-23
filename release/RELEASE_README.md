@@ -63,6 +63,9 @@ then press **Refresh** in the picker. Extract legacy installer EXEs into a separ
 source folder first. The game migrates legacy launcher options into `options.cfg`
 on startup and logs invalid/unknown entries with `MC2_LOG=1`.
 
+If you own BattleTech (2018) or MechWarrior 5, `modkit/tools/import_mechs.py` turns their mechs into packs for
+your own game (nothing of either game ships here; never share the packs): see `modkit/docs/howto/import-your-own-mechs.md`.
+
 To capture a bug report log, open Command Prompt in the game folder, run
 `set MC2_LOG=1`, then run `mc2.exe >stderr.log 2>&1`.
 

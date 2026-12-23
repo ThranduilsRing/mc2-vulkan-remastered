@@ -71,6 +71,7 @@ Start with [package-a-mod.md](package-a-mod.md): every other page builds on it.
 | [add-a-mech.md](add-a-mech.md) | A new variant of a stock mech, or a new chassis from a glTF model |
 | [add-a-weapon.md](add-a-weapon.md) | Define a new weapon and mount it |
 | [add-a-pilot.md](add-a-pilot.md) | Add a pilot to the roster |
+| [import-your-own-mechs.md](import-your-own-mechs.md) | Turn the mechs of your own BattleTech (2018) or MechWarrior 5 into packs for your game, for your own use |
 
 ### Missions
 

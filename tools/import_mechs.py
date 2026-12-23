@@ -32,7 +32,7 @@ GAME_NAMES = {"bt": "BattleTech", "mw5": "MechWarrior 5", "clans": "MW5 Clans"}
 # Folders a launcher or a player puts games in, looked for (one level deep) on every drive.
 COMMON_FOLDERS = ("Games", "Epic Games", "GOG Games", "SteamLibrary/steamapps/common", "Program Files/Epic Games",
                   "Program Files (x86)/GOG Galaxy/Games", "Program Files (x86)/Steam/steamapps/common")
-PERSONAL_USE = "Personal use, do not share: not for redistribution."
+PERSONAL_USE = "Personal use, do not share."
 
 
 def allowed(path):
@@ -284,7 +284,7 @@ def mark_personal_use(mod_json):
     name, description = mod.get("name", mod.get("id", "")), mod.get("description", "")
     if "personal use" not in name.lower():
         mod["name"] = f"{name} (personal use)".strip()
-    if "not for redistribution" not in description.lower() and "do not share" not in description.lower():
+    if "do not share" not in description.lower():
         mod["description"] = f"{description} {PERSONAL_USE}".strip()
     if (mod.get("name"), mod.get("description")) != (name, description):
         mod_json.write_text(json.dumps(mod, indent=2) + "\n", encoding="utf-8")

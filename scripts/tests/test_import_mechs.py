@@ -358,6 +358,9 @@ def test_a_pack_without_the_personal_use_note_gets_it(tmp_path):
     before = mod.read_text()
     importer.mark_personal_use(mod)
     assert mod.read_text() == before
+    mod.write_text(json.dumps({"id": "mw5_mechs", "name": "MW5 mechs (personal use)", "description": "Not for redistribution."}))
+    importer.mark_personal_use(mod)   # the packs' own text: the note is added once
+    assert json.loads(mod.read_text())["description"] == "Not for redistribution. " + importer.PERSONAL_USE
 
 
 def test_a_released_install_is_read_from_its_stock_pak(tmp_path):
