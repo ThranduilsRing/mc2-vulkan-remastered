@@ -267,7 +267,10 @@ TEST_CASE("water planar: fast bounded dilation composes to the whole lookup reac
 TEST_CASE("water planar: shader clamps complete shifts before mapping to the rim") {
     const auto shader=planarSource("shaders/vulkan/water_geom.frag.slang");
     CHECK(shader.find("screenUV + clamp(shift, -reach, reach)")!=std::string::npos);
-    CHECK(shader.find("planarLookupUV(reflectionUV, lookupShift + rip + float2(0.0, smear * at)")!=std::string::npos);
+    // Hit shift plus ripple are held to the reach less the outer tap before the taps, so the smear keeps its shape.
+    CHECK(shader.find("float2 shiftReach = float2(WP_REACH_X, WP_REACH_Y - 3.5 * 0.0125);")!=std::string::npos);
+    CHECK(shader.find("clamp(lookupShift + rip, -shiftReach, shiftReach)")!=std::string::npos);
+    CHECK(shader.find("planarLookupUV(reflectionUV, shift + float2(0.0, smear * at)")!=std::string::npos);
     CHECK(shader.find("clamp(reflectionUV + rip")==std::string::npos);
 }
 
