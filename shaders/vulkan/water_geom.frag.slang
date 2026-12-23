@@ -1,5 +1,19 @@
 #include "include/retain_bindings.slang"
 #define PREC
+#define const static const
+#include "../include/water_planar.hglsl"
+#undef const
+
+// 1083: the live mirror is drawn with a rim as wide as the lookup reach. Screen UV stays the unit of the wave offsets; only the final lookup
+// maps into the enlarged image. The rim comes from the image itself (live size = screen rounded to the divisor + 2 rims), and the shift is
+// clamped to the reach the scissor, the cull and the wet mask promise, so no tap can read past what was drawn.
+float2 planarLookupUV(float2 screenUV, float2 shift, float2 screenSize, float2 imageSize) {
+    float2 reach = float2(WP_REACH_X, WP_REACH_Y);
+    float2 rim = 0.5 * (imageSize * float(WP_LIVE_DIVISOR) - ceil(screenSize / float(WP_LIVE_DIVISOR)) * float(WP_LIVE_DIVISOR));
+    float2 uv = ((screenUV + clamp(shift, -reach, reach)) * screenSize + rim) / (imageSize * float(WP_LIVE_DIVISOR));
+    float2 halfTexel = 0.5 / imageSize;
+    return clamp(uv, halfTexel, 1.0 - halfTexel);
+}
 // VK-P9a WATER-INTEROP -- Vulkan port of the MC2 armed water FS
 // (shaders/gos_terrain_water_mdi.frag), BASE-LAYER (o_isWater==1) subset with
 // Writes MRT: FragColor(0) + GBuffer1(1); spatial water reflection over HDRI/SH sky.
@@ -1295,21 +1309,23 @@ void main([[vk::location(0)]] float4 Color,
             geometry.rgb *= float3(F.bake.zw, F.SHALLOW_COLOR.w);
             reflLeg = gReflHit;
         } else if (F.DEEP_COLOR.w > 0.5) {
-            float2 reflectionUV=fragCoord.xy/u_waterScreenSize + (wv >= 3 ? float2(0.0) : reactive.xy*0.015);
+            float2 reflectionUV=fragCoord.xy/u_waterScreenSize;
+            float2 lookupShift = wv >= 3 ? float2(0.0) : reactive.xy*0.015;
             if (all(reflectionUV > float2(0)) && all(reflectionUV < float2(1))) {
-                float2 halfTexel = 0.5 / float2(texSize2D(u_waterReflection));
+                float2 imageSize = float2(texSize2D(u_waterReflection));
+                // Low water's tap spacing stays in screen texels, whatever the rim.
+                float2 halfTexel = 0.5 / ceil(u_waterScreenSize / float(WP_LIVE_DIVISOR));
                 if (wv >= 3) {
                     // The reflected scene shifts against the slope: a world shift of the hit point, projected to screen pixels (so it scales with
-                    // resolution), faded where the swell is sub-pixel, capped, and clamped to the image edge.
+                    // resolution), faded where the swell is sub-pixel, capped, and held inside the drawn rim by planarLookupUV.
                     float2 hitShift = -waveSlope * 6.0;
                     float2 pxOff = float2(shoreDy.y * hitShift.x - shoreDy.x * hitShift.y, -shoreDx.y * hitShift.x + shoreDx.x * hitShift.y)
                                  / (abs(shoreDet) > 1e-6 ? shoreDet : 1e-6);
                     pxOff *= 1.0 - smoothstep(20.0, 80.0, pxW);
                     float po = length(pxOff);
                     pxOff *= min(1.0, 0.03 * u_waterScreenSize.y / max(po, 1e-3));
-                    reflectionUV += pxOff / u_waterScreenSize;
+                    lookupShift += pxOff / u_waterScreenSize;
                 }
-                reflectionUV = clamp(reflectionUV, halfTexel, 1.0 - halfTexel);
                 if (wv == 5) {
                     // A rippled sea smears a hill's image down the screen and breaks its edge up: eight taps along the smear (a bell weight, so no
                     // stacked copies of the edge), all moved by the ripple under this pixel.
@@ -1320,10 +1336,10 @@ void main([[vk::location(0)]] float4 Color,
                     geometry = float4(0.0);
                     [unroll] for (int tap = 0; tap < 8; ++tap) {
                         float at = float(tap) - 3.5, w = kBell[int(abs(at))];
-                        geometry += w * u_waterReflection.SampleLevel(clamp(reflectionUV + rip + float2(0.0, smear * at), halfTexel, 1.0 - halfTexel), 0.0);
+                        geometry += w * u_waterReflection.SampleLevel(planarLookupUV(reflectionUV, lookupShift + rip + float2(0.0, smear * at), u_waterScreenSize, imageSize), 0.0);
                     }
                 } else
-                geometry=u_waterReflection.Sample(reflectionUV);
+                geometry=u_waterReflection.Sample(planarLookupUV(reflectionUV, lookupShift, u_waterScreenSize, imageSize));
                 reflLeg = length(WorldPos - F.f0.yzw);   // planar High: no hit distance in the half-res image; proxy = the water point's own eye distance (ESTIMATE)
             }
         }

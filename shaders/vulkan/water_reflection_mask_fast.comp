@@ -17,9 +17,10 @@ layout(std430, set = 0, binding = 3) readonly buffer HorizontalRef { float horiz
 layout(std430, set = 0, binding = 4) readonly buffer DepthRef { float depthRef[]; };
 layout(std430, set = 0, binding = 5) buffer Counters { uint counters[8]; };
 // inBase/outBase: float offsets of the block-flag planes in `horizontal` (0 or blocks.x*blocks.y).
+// DILATE: mode/planeCount are this step's X/Y radii. DEPTH/COMPARE: planeCount is the rim mode.
 layout(push_constant) uniform Params { int mode, x0, y0, x1, y1, inBase, outBase, planeCount; } P;
 
-const int R = 8;                 // max block radius held in LDS; the host falls back to the legacy chain above it
+const int R = WP_MASK_RADIUS;    // host composes bounded steps for a larger reach, never a serial fallback
 shared uint mTile[(16 + 2 * R) * (16 + 2 * R)];
 shared uint hTile[(16 + 2 * R) * 16];
 shared uint blockFlag[4];
@@ -48,8 +49,8 @@ void main() {
         return;
     }
     if (MODE == 1) {
-        const int rh = (int(ceil(float(size.x) * 0.009)) + 8) / 8;
-        const int rv = (int(ceil(float(size.y) * 0.009)) + 8) / 8;
+        const int rh = clamp(P.mode, 0, min(R, wp_mask_radius(size.x, 0)));
+        const int rv = clamp(P.planeCount, 0, min(R, wp_mask_radius(size.y, 1)));
         const ivec2 t = lo + ivec2(gl_WorkGroupID.xy) * 16;
         const int lane = int(gl_LocalInvocationID.y) * 16 + int(gl_LocalInvocationID.x);
         const int T = 16 + 2 * R;
@@ -77,16 +78,20 @@ void main() {
         return;
     }
     if (MODE == 2) {
-        // x0/x1 are planar pixels; a thread owns four consecutive planar x (one 8x8 block wide: 4 * WP_LIVE_DIVISOR = 8 screen px).
+        // x0/x1 are enlarged planar pixels. A rim need not be block-aligned, so
+        // each of the four pixels resolves its own scene block, including edges.
         const int gx = (lo.x >> 2) + int(gl_GlobalInvocationID.x);
         const int y = lo.y + int(gl_GlobalInvocationID.y);
         if (y >= hi.y || gx * 4 >= hi.x) return;
-        const int planarWidth = (size.x + WP_LIVE_DIVISOR - 1) / WP_LIVE_DIVISOR;
-        const ivec2 block = ivec2(gx * 4 * WP_LIVE_DIVISOR / 8, y * WP_LIVE_DIVISOR / 8);
-        const float v = horizontal[P.inBase + block.y * blocks.x + block.x] != 0.0 ? 0.0 : 1.0;
+        const int planarWidth = wp_live_size(size.x, 0, P.planeCount) / WP_LIVE_DIVISOR;
+        const ivec2 rim = ivec2(wp_rim_pixels(size.x, 0, P.planeCount), wp_rim_pixels(size.y, 1, P.planeCount));
         for (int k = 0; k < 4; ++k) {
             const int x = gx * 4 + k;
-            if (x >= lo.x && x < hi.x) depth[y * planarWidth + x] = v;
+            if (x >= lo.x && x < hi.x) {
+                const ivec2 scene = clamp(ivec2(x,y) * WP_LIVE_DIVISOR - rim, ivec2(0), size - 1);
+                const ivec2 block = scene / WP_MASK_BLOCK;
+                depth[y * planarWidth + x] = horizontal[P.inBase + block.y * blocks.x + block.x] != 0.0 ? 0.0 : 1.0;
+            }
         }
         return;
     }
@@ -102,7 +107,7 @@ void main() {
         atomicAdd(counters[3], mixHash(uint(i), b));
         atomicAdd(counters[6], a);
     } else {
-        const int planarWidth = (size.x + WP_LIVE_DIVISOR - 1) / WP_LIVE_DIVISOR;
+        const int planarWidth = wp_live_size(size.x, 0, P.planeCount) / WP_LIVE_DIVISOR;
         const int i = p.y * planarWidth + p.x;
         const uint a = floatBitsToUint(depthRef[i]), b = floatBitsToUint(depth[i]);
         if (a != b) atomicAdd(counters[1], 1u);
