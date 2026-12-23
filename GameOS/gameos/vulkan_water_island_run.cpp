@@ -346,7 +346,7 @@ extern "C" int mc2_vk_water_island_prewarm(int w,int h) {
     }
     auto* s=parkedIsland();
     if (![&] { MC2_LOAD_SCOPE("water.hdriShore"); return ensure_hdri(s, mc2vk::hdriCpuGeneration()) && ensure_shore(s); }()) return 0;
-    if (!ensure_shore_surface(s, 0.0f)) return 0;   // the water elevation is not known yet: an atoll map bakes its two fields with the first water frame
+    if (!ensure_shore_surface(s, std::nullopt)) return 0;   // the water elevation is not known yet: an atoll map bakes its two fields with the first water frame
     if(!s->native) s->native=std::make_unique<mc2vk::NativeProducers>();
     if (![&] { MC2_LOAD_SCOPE("water.pipelines"); return s->native->prewarmPipelines(ctx); }()) return 0;
     if (![&] { MC2_LOAD_SCOPE("water.native"); return prepareNative(s, ctx); }()) return 0;
@@ -642,7 +642,7 @@ static int run_water(
             std::memcpy(fsLocal.hazeAtmoSun, hz.u_atmoSun, sizeof(hz.u_atmoSun));
             std::memcpy(fsLocal.hazeAtmoColor, hz.u_atmoColor, sizeof(hz.u_atmoColor));
         }
-        fsLocal.hazeHorizon[3] = s->shoreSea > 0.0f ? ::g_waterAtoll : 0.0f;   // waterAtoll key: the atoll sea needs the fields ensure_shore_surface baked
+        fsLocal.hazeHorizon[3] = mc2::water::atollStrength(s->shoreAtoll, ::g_waterAtoll);   // waterAtoll key: the atoll sea needs the fields ensure_shore_surface baked
         // Shore mode 3: flat water plane in the VS only when the hi-res height sidecar
         // is really imported (mirrors GL u_shoreFlat = mode==3 && shTex != 0).
         const bool shoreSdf = static_cast<int>(fsLocal.f4[0] + 0.5f) == 3 &&

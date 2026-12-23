@@ -67,14 +67,14 @@ void record_shore_fft(WaterIsland* s, VkCommandBuffer cb, uint32_t par, uint32_t
     }
 }
 
-bool ensure_shore_surface(WaterIsland* s, float waterElevation) {
+bool ensure_shore_surface(WaterIsland* s, std::optional<float> waterElevation) {
     ZoneScopedN("VKIsl.Water.ensure_shore_surface"); MC2_HITCH_CAUSE("VKIsl.Water.ensure_shore_surface");
     const auto* fields = gos_TerrainFieldStore();
     if (!fields || fields->visualSide() < 2) return true;
     const int side = fields->visualSide();
     const uint64_t version = fields->visualHeightVersion();
-    const float sea = ::g_waterAtoll > 0.0f ? waterElevation : 0.0f;
-    if (s->shoreSurfaceVersion == version && s->shoreSurfaceSide == side && s->shoreSea == sea) return true;
+    const mc2::water::AtollBake atoll = mc2::water::atollBakeFor(::g_waterAtoll, waterElevation);
+    if (s->shoreSurfaceVersion == version && s->shoreSurfaceSide == side && s->shoreAtoll == atoll) return true;
     auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
     // Rare terrain edits can replace buffers still read by the other frame slot.
     ctx.waitIdle("water shore surface version change");
@@ -88,7 +88,7 @@ bool ensure_shore_surface(WaterIsland* s, float waterElevation) {
     if (fields->visualHeight().size() < static_cast<size_t>(side) * side) return false;
     const int coarse = (side - 1) / 4 + 1;   // one atoll value per terrain cell, behind the surface
     const VkDeviceSize surfaceBytes = bytes + static_cast<VkDeviceSize>(coarse) * coarse * sizeof(float);
-    struct { int side, coarse; float sea; int pad; } const params{side, coarse, sea, 0};
+    struct { int side, coarse; float sea; int atoll; } const params{side, coarse, atoll.sea, atoll.on ? 1 : 0};
     if (!s->shoreRaw.createFilled(s->allocator, s->device, fields->visualHeight().data(), bytes,
                                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "water.shoreRaw") ||
         !s->shoreSurface.createDeviceLocal(s->allocator, s->device, surfaceBytes,
@@ -107,10 +107,10 @@ bool ensure_shore_surface(WaterIsland* s, float waterElevation) {
             mc2vk::cmdBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                              VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
         }, "water shore surface bake")) return false;
-    s->shoreSurfaceVersion = version; s->shoreSurfaceSide = side; s->shoreSea = sea;
+    s->shoreSurfaceVersion = version; s->shoreSurfaceSide = side; s->shoreAtoll = atoll;
     if (s->native) s->native->setShoreSurface(s->shoreSurface.get());
     write_descriptors(s);
-    vlog("shore surface bake: side=%d version=%llu atollSea=%.1f", side, static_cast<unsigned long long>(version), sea);
+    vlog("shore surface bake: side=%d version=%llu atoll=%d sea=%.1f", side, static_cast<unsigned long long>(version), atoll.on ? 1 : 0, atoll.sea);
     return true;
 }
 

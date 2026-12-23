@@ -80,6 +80,20 @@ def test_sun_and_lamp_specular_use_the_wave_normal_and_roughness():
     assert SRC.index("float kernelVar") < SRC.index("shore <= 0.0) discard;")
 
 
+def test_every_glint_obeys_the_glint_gain_before_its_cap():
+    block = SRC[SRC.index("float glintScale = GLINT_GAIN / 0.30;"):SRC.index("col += poolTerm;")]
+    caps = re.findall(r"col \+= min\((.*),\s*float3\(", block)
+    assert len(caps) == 4, caps   # atoll, one wide lobe, the other looks, lamps
+    assert [c for c in caps if "glintScale" not in c] == []   # gain 0 = no glint, on every look
+    assert "SUN_SPEC_GAIN * glintScale" in block[:block.index("} else if (atoll)")]   # glint warm
+
+
+def test_the_atoll_sea_is_switched_by_its_own_value_not_by_the_water_level():
+    # mc2_24 has its water at height 0 and mc2_03 at -100 (tests/unit/test_water_atoll_bake.cpp covers the host side).
+    bake = (ROOT / "shaders/vulkan/water_shore_surface.comp.slang").read_text(encoding="utf-8")
+    assert "if (P.atoll != 0 && " in bake and re.findall(r"P\.sea\s*(?:[<>]=?|[!=]=)\s*0", bake) == []
+
+
 def test_ripples_are_wave_spectrum_without_crest_brightening():
     assert "waterRippleNoise" not in SRC and "fbm23" not in SRC and "nzGrad" not in SRC
     assert "normalize(float3(-waveSlope, 1.0))" in SRC

@@ -1362,7 +1362,7 @@ void main([[vk::location(0)]] float4 Color,
             float3 h = normalize(vdir + Ls); float2 off = h.xy / max(h.z, 0.1) + waveSlope + 0.9 * swell.slope;
             float core = 0.0095, wide = core * lerp(1.7, 1.0, smoothstep(0.3, 1.8, footprint)) + wind.lost;   // close up it is softer
             float glint = 0.18 * (core + wind.lost + wind.seen) / wide * exp(1.0 - sqrt(1.0 + 2.5 * dot(off, off) / wide));   // pointed, not flat on top: grain, no creases
-            col += min(sunRad * float3(0.90, 1.0, 1.02) * (sunVis * lerp(0.55, 1.0, sky) * glint), float3(lerp(0.5, 0.2, coastNight)));
+            col += min(sunRad * float3(0.90, 1.0, 1.02) * (glintScale * sunVis * lerp(0.55, 1.0, sky) * glint), float3(lerp(0.5, 0.2, coastNight)));
         } else if (wv == 5) {
             // One wide soft lobe: a sheen under the sun, no separate white points.
             col += min(sunRad * (0.55 * SUN_SPEC_GAIN * glintScale * sunVis * waterGgxSpec(waveN, vdir, Ls, specAlpha2 + 0.03)), float3(lerp(0.5, 0.2, coastNight)));
