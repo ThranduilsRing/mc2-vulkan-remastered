@@ -1026,14 +1026,14 @@ def two_commits(tmp_path, monkeypatch):
     return tree
 
 
-def _ab(monkeypatch, tmp_path, run_cmd, wait=0):
+def _ab(monkeypatch, tmp_path, run_cmd, wait=0, ref="HEAD~1"):
     monkeypatch.delenv("MC2_PC_AB_TREE", raising=False)
     monkeypatch.setattr(pc_run, "bootstrap_cmds", lambda inst: ([], []))
     monkeypatch.setattr(pc_run, "run_cmd", run_cmd)
     monkeypatch.setattr(pc_run, "INSTALL_ROOT", tmp_path / "i")
     c = pc_run.Ctx(tmp_path, tmp_path / "i" / "x", tmp_path / "o", 4, lock_wait=wait)
     log = io.BytesIO()
-    return pc_run.prep_ab(pc_run.plan("ab:HEAD~1", c), c, log), log.getvalue().decode()
+    return pc_run.prep_ab(pc_run.plan(f"ab:{ref}", c), c, log), log.getvalue().decode()
 
 
 def test_the_before_side_is_the_before_commit_and_nothing_of_another(tmp_path, monkeypatch, two_commits):
@@ -1042,7 +1042,7 @@ def test_the_before_side_is_the_before_commit_and_nothing_of_another(tmp_path, m
 
     def run_cmd(cmd, *a):
         if isinstance(cmd, list) and cmd[0] == "git":
-            return console_child.run_console(subprocess.run, cmd, capture_output=True).returncode
+            return console_child.run_console(subprocess.run, ["git", *cmd[1:]], capture_output=True).returncode
         if isinstance(cmd, dict) and "scripts/ninja_build.py" in cmd["argv"]:
             assert cmd["cwd"] == str(two_commits)
             seen.append(sorted(p.relative_to(two_commits).as_posix() for p in two_commits.rglob("*") if p.is_file()))
@@ -1077,11 +1077,9 @@ def test_the_before_side_of_an_ab_row_builds_where_the_compile_cache_reaches(mon
 def test_one_ab_row_at_a_time_and_a_waiting_one_deletes_nothing(tmp_path, monkeypatch, two_commits):
     """Two runs of one lane have the same before install: the one that gave up deleted it under the other."""
     before = tmp_path / "i" / "x-abbefore"
-    code = "import sys; sys.path[:0] = [%r, %r]; import pc_run\nwith pc_run.ab_turn(sys.argv[1], 0): pass" % (str(ROOT / "tools"), str(ROOT / "scripts"))
     for folder in (before, two_commits):
-        with pc_run.ab_turn(folder, 1):
-            r = subprocess.run([sys.executable, "-c", code, str(folder)], capture_output=True, text=True)  # background-launch: allow python in a test
-            assert r.returncode and "TimeoutError" in r.stderr
+        with pc_run.ab_turn(folder, 1), pytest.raises(TimeoutError), pc_run.ab_turn(folder, 0):
+            pass
     (before / "mc2.exe").parent.mkdir()
     (before / "mc2.exe").write_text("the other run's")
     real, asked, ran = pc_run.ab_turn, [], []
@@ -1108,7 +1106,13 @@ def test_one_ab_row_at_a_time_and_a_waiting_one_deletes_nothing(tmp_path, monkey
     assert _ab(monkeypatch, tmp_path, None)[0] == 0 and ran == [[before, two_commits], [before], [before]] and not held
 
 
-def test_a_before_tree_git_cannot_read_ends_the_row_and_not_the_run(tmp_path, monkeypatch, two_commits):
+def test_what_git_or_the_disk_refuses_ends_the_ab_row_and_not_the_run(tmp_path, monkeypatch, two_commits):
+    rc, log = _ab(monkeypatch, tmp_path, lambda *a: 0, ref="nosuchref")
+    assert rc == pc_run.RC_INFRA and "nosuchref" in log
+    with monkeypatch.context() as m:
+        m.setattr(pc_run.console_child, "drop_links", lambda wt: (_ for _ in ()).throw(PermissionError("a link in use")))
+        rc, log = _ab(m, tmp_path, lambda *a: 0)
+    assert rc == pc_run.RC_INFRA and "a link in use" in log
     (two_commits / ".git").unlink()   # hidden on Windows: it cannot be overwritten
     (two_commits / ".git").write_text("gitdir: nowhere")
     rc, log = _ab(monkeypatch, tmp_path, lambda *a: 0)

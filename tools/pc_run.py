@@ -1036,6 +1036,18 @@ def ab_turn(folder, wait_s: int):
 
 
 def prep_ab(step: Step, ctx: Ctx, log) -> int:
+    """The ab row's result. What git or the disk refuses (an unknown ref, a tree or lock file nobody can read) ends this row, not the run."""
+    try:
+        return _prep_ab(step, ctx, log)
+    except TimeoutError as exc:
+        log.write(f"[pc_run] ab: {exc}\n".encode())
+        return RC_LOCK_TIMEOUT
+    except (OSError, subprocess.CalledProcessError) as exc:
+        log.write(f"[pc_run] ab: {exc}\n{getattr(exc, 'stderr', None) or ''}\n".encode())
+        return RC_INFRA
+
+
+def _prep_ab(step: Step, ctx: Ctx, log) -> int:
     """ab:<ref>[=marks][@WxH]: the before ref builds in AB_TREE, both arms capture on the XTX, ab.py compares."""
     body = step.row[3:]
     res = ""
@@ -1050,21 +1062,14 @@ def prep_ab(step: Step, ctx: Ctx, log) -> int:
     ainst = ctx.install.parent / f"{ctx.install.name}-abbefore"
     log.write(f"[pc_run] ab before={before_sha[:8]} tree={wt} install={ainst}\n".encode())
     wait_s = 600 if ctx.lock_wait is None else ctx.lock_wait
-    try:
-        with ab_turn(ainst, wait_s):   # from the deploy to the cleanup: two runs of one lane have the same before install
-            made_wt = bool(own) and not (wt / ".git").exists()
-            try:
-                with contextlib.nullcontext() if own else ab_turn(AB_TREE, wait_s):
-                    rc = _ab_before(ctx, log, wt, ainst, before_sha, standing=not own)
-                return rc or _ab_compare(ctx, log, ainst, marks, res)
-            finally:
-                _ab_cleanup(ctx, log, wt, ainst, made_wt)
-    except TimeoutError as exc:
-        log.write(f"[pc_run] ab: {exc}\n".encode())
-        return RC_LOCK_TIMEOUT
-    except subprocess.CalledProcessError as exc:   # git cannot read the before tree
-        log.write(f"[pc_run] ab: {exc}\n{exc.stderr or ''}\n".encode())
-        return RC_INFRA
+    with ab_turn(ainst, wait_s):   # from the deploy to the cleanup: two runs of one lane have the same before install
+        made_wt = bool(own) and not (wt / ".git").exists()
+        try:
+            with contextlib.nullcontext() if own else ab_turn(AB_TREE, wait_s):
+                rc = _ab_before(ctx, log, wt, ainst, before_sha, standing=not own)
+            return rc or _ab_compare(ctx, log, ainst, marks, res)
+        finally:
+            _ab_cleanup(ctx, log, wt, ainst, made_wt)
 
 
 def _ab_cleanup(ctx: Ctx, log, wt: Path, ainst: Path, made_wt: bool) -> None:
