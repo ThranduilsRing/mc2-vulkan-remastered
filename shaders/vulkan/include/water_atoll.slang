@@ -1,5 +1,5 @@
-// WATER-ATOLL (visual_tuning.json key waterAtoll, per map): the sea of value 5 round an atoll. 0 = off, 1 = calm ripples, 2 = the same with
-// stronger ripples; below 1 the swell is lower. The surface shows itself only through what it mirrors: sky and sun, torn into small pieces by dense fine
+// WATER-ATOLL (visual_tuning.json key waterAtoll, per map): the sea of value 5 round an atoll. 0 = off, 1 = on;
+// below 1 the swell is lower. The surface shows itself only through what it mirrors: sky and sun, torn into small pieces by dense fine
 // ripples, with a soft parallel swell that shows inside the glint. Wide, cloudy shallows. No drawn crests, no foam but that of the surf on the beaches.
 //
 // The lagoon and the reef are where the map's land closes a basin in, not at a distance from the shore: water_shore_surface.comp.slang bakes two
