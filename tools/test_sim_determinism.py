@@ -269,14 +269,38 @@ def test_detail_diff_fails_when_a_mover_comes_twice_in_a_frame(tmp_path, capsys)
 
 
 def test_detail_diff_compares_both_missions_of_a_log_that_starts_its_frames_again(tmp_path, capsys):
-    first, second = _detail_log(tmp_path / "1.log", {7: 1, 8: 1}), _detail_log(tmp_path / "2.log", {7: 5, 8: 5})
+    first, second = _detail_log(tmp_path / "1.log", {7: 1, 8: 1}), _detail_log(tmp_path / "2.log", {7: 5, 8: 5}, (0, 1, 2))   # a mission starts at 0
     a, b = tmp_path / "a.log", tmp_path / "b.log"
     a.write_text(Path(first).read_text(encoding="utf-8") + Path(second).read_text(encoding="utf-8"), encoding="utf-8")
     b.write_text(a.read_text(encoding="utf-8").replace("pos=8.0000", "pos=9.0000", 1), encoding="utf-8")   # differs in the first mission only
     rc, out = _detail_diff(capsys, str(a), str(b))
-    assert rc == 1 and "12 mover lines" in out and "mission 1 simframe 1 to mission 2 simframe 3" in out and "one log only" not in out
-    rc, out = _detail_diff(capsys, str(a), first)   # mission 2 of a is not in the other log: the run ended earlier, and the line says so
-    assert rc == 0 and "mission 1 simframe 1 to mission 1 simframe 3" in out and "end at mission 2 simframe 3 and mission 1 simframe 3); 1 mission(s) in one log only, not compared" in out
+    assert rc == 1 and "12 mover lines" in out and "mission 1 simframe 1 to mission 2 simframe 2" in out
+    rc, out = _detail_diff(capsys, str(a), first)   # 954 r4: mission 2 of a, in no other log, was left out and the diff passed
+    assert (rc, out) == (2, "sim_determinism: detail-diff FAIL: 1 mission(s) in one log only (2 and 1)\n")
+
+
+@pytest.mark.parametrize("frames, words", [
+    ((1, 2, 3, 2), "goes back from 3 without a new mission"), ((1, 2, 3, 4, 3, 4), "goes back from 4 without a new mission"),
+    ((1, 2, 3, 0), "1 mission(s) in one log only")])
+def test_detail_diff_fails_on_a_frame_written_again_later(tmp_path, capsys, frames, words):
+    """954 r4: a step back in the frame count was read as the next mission, so the repeated records, which differ, were not compared."""
+    a = _detail_log(tmp_path / "a.log", {7: 1, 8: 1}, frames)
+    lines = Path(a).read_text(encoding="utf-8").splitlines(True)
+    lines[-2] = lines[-2].replace("pos=7.0000", "pos=9.0000")   # the last repeated frame moves mover 7
+    Path(a).write_text("".join(lines), encoding="utf-8")
+    rc, out = _detail_diff(capsys, a, _detail_log(tmp_path / "b.log", {7: 1, 8: 1}, sorted(set(frames) - {0})))
+    assert rc == 2 and words in out and len(out.splitlines()) == 1
+
+
+@pytest.mark.parametrize("declared", [1, 0])
+def test_detail_diff_fails_on_a_frame_with_more_movers_than_it_declares(tmp_path, capsys, declared):
+    """954 r4: a last frame with more movers than n= was dropped like a cut one, so its differing records went unseen."""
+    a, b = (_detail_log(tmp_path / f"{x}.log", {7: 1, 8: 1}, (1, 2)) for x in "ab")
+    Path(a).write_text(Path(a).read_text(encoding="utf-8").replace("simframe=2 id=7 vd=0 pos=7.0000", "simframe=2 id=7 vd=0 pos=9.0000"), encoding="utf-8")
+    for log in (a, b):
+        Path(log).write_text(Path(log).read_text(encoding="utf-8").replace("simframe=2 t=0.067 n=2", f"simframe=2 t=0.067 n={declared}"), encoding="utf-8")
+    rc, out = _detail_diff(capsys, a, b)
+    assert rc == 2 and f"2 movers, n={declared}" in out
 
 
 def test_detail_diff_fails_on_a_mover_line_it_cannot_read(tmp_path, capsys):

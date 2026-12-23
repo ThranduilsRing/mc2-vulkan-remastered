@@ -1007,7 +1007,9 @@ def front_end_walk(staged: Path, folder: str, secs: int = FRONT_END_SECS, layers
         return {'exit': 1, 'front_end': True, 'note': f'front-end walk failed to report: {exc}',
                 'health': analyze_health("")}
     res = summary.get('result', {})
-    problem = walk_problem(res)
+    err = (proc.stderr or '').strip().splitlines()
+    # The sweep prints its summary before it writes crash_catalog.jsonl: a sweep that failed after that is no passed walk.
+    problem = f"the walk exited {proc.returncode}: {err[-1] if err else 'no error text'}" if proc.returncode else walk_problem(res)
     return {'exit': 1 if problem else 0, 'front_end': True, 'note': problem[:110],
             'missions_completed': res.get('missions_completed', 0), 'health': analyze_health("")}
 
