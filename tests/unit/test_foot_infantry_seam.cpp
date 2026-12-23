@@ -124,7 +124,7 @@ TEST_CASE("foot infantry seam: a campaign that sells its infantry shows it as be
     CHECK_FALSE(data.footHidden(nullptr));
 }
 
-TEST_CASE("foot infantry seam: the campaign-sells cache is keyed on the campaign and its missionInfo, not on the purchase file names alone") {
+TEST_CASE("foot infantry seam: the campaign-sells cache is keyed on the campaign, not on the purchase file names alone, and every rebuild of missionInfo clears it") {
     // TangoMaster and MC2X-TCE list identical purchase paths but sell different chassis; a key of names alone carries the first
     // campaign's exclusions into the second (Elementals hidden, then lost from the load).
     std::ifstream in(std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "code" / "logisticsdata_inventory.cpp", std::ios::binary);
@@ -134,5 +134,5 @@ TEST_CASE("foot infantry seam: the campaign-sells cache is keyed on the campaign
     REQUIRE(at != std::string::npos);
     const std::string body = src.substr(at, src.find("bool LogisticsData::footHidden(") - at);
     CHECK(body.find("std::string key = missionInfo->getCampaignName()") != std::string::npos);
-    CHECK(body.find("missionInfo.get()") != std::string::npos);
+    CHECK(body.find("missionInfo.get()") == std::string::npos);   // never a pointer: a freed one is reused; logisticsdata_save/init clear the cache at each rebuild
 }
