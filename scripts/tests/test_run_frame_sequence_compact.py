@@ -41,3 +41,13 @@ def test_keep_png_env_leaves_frames_alone(tmp_path, monkeypatch):
     monkeypatch.setenv("MC2_SEQ_KEEP_PNG", "1")
     pngs = _frames(tmp_path)
     assert rfs.compact_sequence(pngs) == 0 and all(p.exists() for p in pngs)
+
+
+def test_a_picture_is_complete_only_with_its_closing_chunk(tmp_path):
+    whole, _ = _frames(tmp_path)
+    assert rfs.png_complete(whole)
+    cut = tmp_path / "cut.png"
+    cut.write_bytes(whole.read_bytes()[:-1])
+    empty = tmp_path / "empty.png"
+    empty.write_bytes(b"")
+    assert not rfs.png_complete(cut) and not rfs.png_complete(empty) and not rfs.png_complete(tmp_path / "none.png")

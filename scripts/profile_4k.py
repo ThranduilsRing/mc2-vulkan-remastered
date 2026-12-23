@@ -755,6 +755,27 @@ TIMING_LABEL = "profile-4k XTX timing"
 RESERVE_GRACE_S = 10.0   # between two reservation cycles the host queue gets this long to admit what waited
 
 
+HEADLESS_POLL_S = 5.0
+
+
+def wait_headless(tag, left_s, lease, *, sleep=time.sleep, clock=time.monotonic):
+    """Before the reservation: wait for headless lane games to end. The check under the lease refuses to measure beside one, so asking for the card
+    while one runs only stops the line. 12-23: 10 of 37 timing turns held the card under 3 s, several in a row behind one long headless run."""
+    t0, said = clock(), False
+    while True:
+        busy = lease.headless_lane_engines()
+        if not busy:
+            return
+        left = left_s - (clock() - t0)
+        names = ", ".join(f"{img} pid {pid}" for pid, img in busy)
+        if left <= 0:
+            raise lease.HostLeaseBusy(f"{tag}: headless lane games kept running for {left_s:.0f} s: {names}")
+        if not said:
+            said = True
+            print(f"[profile-4k] {tag}: waiting for headless lane games, no reservation yet: {names}", flush=True)
+        sleep(min(HEADLESS_POLL_S, left))
+
+
 def drain_host_lease(tag, total_wait_s, lease, *, sleep=time.sleep, clock=time.monotonic):
     """Take the EXCLUSIVE host lease for a timing capture by RESERVING the host first (owner 12-12): while the reservation is live new
     game leases wait and the holders already running finish (they take 2-3 min). A reservation lives at most lease.RESERVE_TTL_S;
@@ -767,6 +788,8 @@ def drain_host_lease(tag, total_wait_s, lease, *, sleep=time.sleep, clock=time.m
         left = total_wait_s - (clock() - t0)
         if left <= 0:
             raise lease.HostLeaseBusy(f"{tag}: the host did not drain for the XTX timing window in {total_wait_s:.0f} s (--drain-wait-s)")
+        wait_headless(tag, left, lease, sleep=sleep, clock=clock)
+        left = max(1.0, total_wait_s - (clock() - t0))
         if not lease.reserve_timing(TIMING_LABEL, ttl_s=lease.RESERVE_TTL_S):
             print(f"[profile-4k] {tag}: another XTX timing reservation is pending; waiting ({left:.0f} s left)", flush=True)
             sleep(5.0)
@@ -1014,6 +1037,13 @@ def timing_window_problem(state, own_pid, holds):
     return None
 
 
+def only_headless(state, lease):
+    """True when headless lane games are all that stops this window (timing_window_problem)."""
+    headless = {pid for pid, _ in lease.headless_lane_engines()}
+    return bool(headless) and {p.get("pid") for p in state.get("processes") or []} <= headless and \
+        timing_window_problem(dict(state, processes=[]), os.getpid(), lease.holds()) is None
+
+
 def capture_one(args, name, d, exe, arm_env, label, *, exe_hash, remaining, gate, quiet, scenario, size, cores, quiet_pct, timing, stable_clocks, lease):
     """The game run itself; a timing run is called under the quiet lease."""
     with (OnscreenLock(remaining) if args.onscreen else contextlib.nullcontext()):
@@ -1025,6 +1055,8 @@ def capture_one(args, name, d, exe, arm_env, label, *, exe_hash, remaining, gate
                 probe = owner_probe(remaining, "--json")
                 state = json.loads(probe.stdout)
                 problem = timing_window_problem(state, os.getpid(), lease.holds())
+                if problem and only_headless(state, lease):
+                    raise QuietLost(f"a headless lane game started before this run got the card ({problem})")   # give the card back and ask again
                 if problem:
                     raise quiet_lease.QuietLeaseBusy(f"XTX timing lease could not be verified: {problem}: {probe.stdout}")
                 if quiet_pct:

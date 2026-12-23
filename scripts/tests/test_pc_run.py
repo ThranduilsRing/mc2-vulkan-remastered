@@ -708,7 +708,7 @@ def games(tmp_path, monkeypatch):
     monkeypatch.setattr(pc_run, "unknown_name", lambda row, ctx, real=pc_run.unknown_name: real(row, pc_run.Ctx(pc_run.ROOT, ctx.install, ctx.out, 4)))   # the real lists
     for k in ("MC2_IN_GATE", "MC2_BOX_MERGE"):
         monkeypatch.delenv(k, raising=False)
-    g = types.SimpleNamespace(events=[], held=None, age=0.0, owner=[], check_rc=0, busy=False, options="a", enforced=0,
+    g = types.SimpleNamespace(events=[], last=[], held=None, age=0.0, owner=[], check_rc=0, busy=False, options="a", enforced=0,
                               run=lambda *rows, **kw: pc_run.run_rows(list(rows), repo, install=tmp_path / "installs" / "x", **kw))
 
     def hold(tag, **kw):
@@ -727,6 +727,7 @@ def games(tmp_path, monkeypatch):
             return g.check_rc
         env = spec.get("env") or {}
         assert env.get(pc_run.host_lease.BATCH_ENV) == g.held              # a game knows the hold it runs under, and no other
+        g.last.append(env.get(pc_run.host_lease.LAST_GAME_ENV) == g.held if g.held else None)
         g.events.append(Path(spec["argv"][1]).stem + ("@card" if g.held else ""))
         return 0
 
@@ -748,6 +749,21 @@ def test_games_that_follow_each_other_ask_for_the_card_once_and_after_the_instal
     assert games.run("smoke-lite", "screen:mainmenu", "mission-load:mc2_01", "determinism:mc2_10") == 0
     assert games.events == ["check", "hold", "run_smoke@card", "screen_shot@card", "run_smoke@card", "release", "sim_determinism"]
     assert games.enforced == 1                                              # the same install is not read again while the card stands still
+    assert games.last == [False, False, True, None]                         # only the last game's tool gives the card back when the game has ended
+
+
+def test_a_card_that_the_last_games_tool_gave_back_is_no_surprise(games, monkeypatch, capsys):
+    real = pc_run.run_cmd
+
+    def gives_back(spec, *a):
+        rc = real(spec, *a)
+        if (spec.get("env") or {}).get(pc_run.host_lease.LAST_GAME_ENV):
+            games.held = None
+        return rc
+    monkeypatch.setattr(pc_run, "run_cmd", gives_back)
+    assert games.run("smoke-lite", "screen:options") == 0
+    assert games.events == ["check", "hold", "run_smoke@card", "screen_shot@card", "release"]
+    assert "already given back" in capsys.readouterr().out
 
 
 def test_one_game_alone_and_a_merges_games_take_no_group(games, monkeypatch):
@@ -885,7 +901,7 @@ def test_what_a_group_hands_to_its_games_is_the_harnesses_own(tmp_path):
     import mc2_env_pin
     group = pc_run.CardGroup(pc_run.Ctx(tmp_path, tmp_path, tmp_path, 4), 1, True)
     group.tag = "lane-x-1"
-    assert [k for k in group.env() if k not in mc2_env_pin.HARNESS_ONLY_NAMES] == []
+    assert [k for k in group.env(last=True) if k not in mc2_env_pin.HARNESS_ONLY_NAMES] == []
 
 
 def test_a_lane_row_waits_as_long_for_the_card_as_it_says_and_a_merge_does_not(tmp_path, monkeypatch):

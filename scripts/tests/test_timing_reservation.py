@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import time
+import types
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -131,11 +132,16 @@ class FakeLease:
     RESERVE_TTL_S = 300.0
     HostLeaseBusy = host_lease.HostLeaseBusy
 
-    def __init__(self, busy_for=0, other_reservation_polls=0, advance=None):
+    def __init__(self, busy_for=0, other_reservation_polls=0, advance=None, headless_polls=0):
+        self.headless = headless_polls
         self.busy_for, self.other, self.calls, self.reserved, self.advance = busy_for, other_reservation_polls, [], False, advance
 
     def release(self):
         self.calls.append("release")
+
+    def headless_lane_engines(self):
+        self.headless -= 1
+        return [(77, "mc2.exe")] if self.headless >= 0 else []
 
     def reserve_timing(self, label, ttl_s=None):
         if self.other:
@@ -178,6 +184,30 @@ def test_drain_gives_up_only_after_drain_wait_and_leaves_no_reservation():
     with pytest.raises(host_lease.HostLeaseBusy, match="did not drain"):
         profile_4k.drain_host_lease("t", 700, fake, sleep=sleep, clock=clock)
     assert not fake.reserved
+
+
+def test_nothing_is_reserved_while_a_headless_lane_game_runs(capsys):
+    """12-23: a timing run beside a 15 min headless run stopped the line five times and gave the card back after 0.3 to 1.2 s each time."""
+    clock, sleep = fake_clock()
+    fake = FakeLease(headless_polls=4)
+    profile_4k.drain_host_lease("t", 1500, fake, sleep=sleep, clock=clock)
+    assert clock() == 20 and fake.calls == ["release", ("reserve", 300.0), ("acquire", 285), "unreserve"]
+    assert capsys.readouterr().out.count("no reservation yet") == 1
+    clock, sleep = fake_clock()
+    fake = FakeLease(headless_polls=9999)
+    with pytest.raises(host_lease.HostLeaseBusy, match="mc2.exe pid 77"):
+        profile_4k.drain_host_lease("t", 700, fake, sleep=sleep, clock=clock)
+    assert fake.calls == ["release"] and clock() == 700
+
+
+def test_only_a_headless_lane_game_is_waited_for_again(monkeypatch):
+    lane, foreign = {"pid": 77, "image": "mc2.exe"}, {"pid": 8, "image": "mc2.exe"}
+    held = types.SimpleNamespace(headless_lane_engines=lambda: [(77, "mc2.exe")], holds=lambda: True)
+    assert profile_4k.only_headless({"processes": [lane], "lease_holds": []}, held)
+    assert not profile_4k.only_headless({"processes": [lane, foreign], "lease_holds": []}, held)
+    assert not profile_4k.only_headless({"processes": [lane], "lease_holds": [{"pid": 8, "label": "x"}]}, held)
+    held.holds = lambda: False
+    assert not profile_4k.only_headless({"processes": [lane], "lease_holds": []}, held)
 
 
 def test_drain_waits_for_another_timing_reservation():

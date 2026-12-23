@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run_visual_capture as rvc  # noqa: E402
-from smoke_lib import nofocus, render_resolution  # noqa: E402
+from smoke_lib import host_lease, nofocus, render_resolution  # noqa: E402
 
 
 def pan_spec(pose: dict, frames: int, drot: float, dpos: "tuple[float, float]", start_frame: int, span: int = 0,
@@ -31,6 +31,16 @@ def pan_spec(pose: dict, frames: int, drot: float, dpos: "tuple[float, float]", 
     rot, proj, alt = float(pose["rot"]), float(pose["proj"]), float(pose["alt"])
     return (f"{x:.4f},{y:.4f},{rot:.4f},{proj:.4f},{alt:.4f}@{start_frame}>"
             f"{x + dpos[0]:.4f},{y + dpos[1]:.4f},{rot + drot:.4f},{proj + dproj:.4f},{alt + dalt:.4f}+{frames}" + (f"~{span}" if span > 0 else ""))
+
+
+def png_complete(path: Path) -> bool:
+    """True when the file ends with a PNG's closing chunk: its writer is done with it."""
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(-12, 2)
+            return fh.read(12)[4:8] == b"IEND"
+    except OSError:
+        return False
 
 
 def frame_diffs(pngs: "list[Path]") -> "list[dict]":
@@ -139,7 +149,9 @@ def main() -> int:
                 ready, deadline = time.time(), time.time() + a.budget
             have = len(list(out.glob("seq_*.png")))
             if have >= a.frames + 1:
-                time.sleep(2)   # the last PNG's writer is the engine's present thread
+                written = time.time() + 2   # the last PNG's writer is the engine's present thread
+                while time.time() < written and not all(png_complete(p) for p in out.glob("seq_*.png")):
+                    time.sleep(0.1)
                 done = True
                 break
             if have != last:
@@ -151,6 +163,11 @@ def main() -> int:
                 proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 proc.kill()
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
+        host_lease.game_over(proc)   # comparing the pictures below took 10 to 130 s with the card in hand
     _ack = out / "ui_commands.txt.ack"
     if a.commands and _ack.exists():
         (out / "ui_ack.txt").write_text(_ack.read_text(encoding="utf-8", errors="replace"), encoding="utf-8")   # .ack is not a copied-back extension on the box
