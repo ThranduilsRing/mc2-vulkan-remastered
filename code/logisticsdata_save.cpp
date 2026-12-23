@@ -883,7 +883,7 @@ std::expected<void, long> LogisticsData::loadMech( FitIniFile& file, int& count 
 		// Foot infantry the campaign does not sell stays in the save but takes no pilot, slot or drop weight.
 		if ( footHidden( pMech->getVariant() ) )
 		{
-			if ( pilotKey )
+			if ( pilotKey.has_value() )
 				pMech->keepPilotKey( *pilotKey );
 			return {};
 		}
