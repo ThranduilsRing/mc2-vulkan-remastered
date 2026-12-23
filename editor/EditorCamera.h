@@ -14,7 +14,6 @@ EditorCamera.h			: Interface for the EditorCamera component.
 
 #ifndef CAMERA_H
 #include "Camera.h"
-#include "../GameOS/gameos/utils/colour_grade.h"
 #endif
 
 #ifndef EDITOROBJECTMGR_H
@@ -36,6 +35,7 @@ EditorCamera.h			: Interface for the EditorCamera component.
 #include "../GameOS/gameos/gos_particle_bridge.h"
 #include "../GameAdapters/SkyRenderAdapter.h"   // the mission HDRI sky and image-based light, as in the game
 #include "../GameOS/gameos/utils/terrain_daylight.h"
+#include "../GameOS/gameos/utils/colour_grade.h"
 #include "../GameOS/gameos/gos_postprocess.h"
 #include <algorithm>
 
