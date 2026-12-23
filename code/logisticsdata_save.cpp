@@ -4,6 +4,7 @@
 #include "pilot_pick.h"
 #include "rules_switch.h"
 #include "career_archive.h"
+#include "career_contracts.h"
 #include "logistics_save_version.h"
 #include "mechlab_loc_layout.h"
 #include "package_chassis.h"
@@ -601,6 +602,14 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	career = std::move(restoredCareer);
 	careerRaw = std::move(restoredCareerRaw);
 	careerRawLost = restoredCareerRawLost;
+	// A v1 career saved after the last campaign mission has Group past the last group and no Completed list; load() clamped the group, so the
+	// last mission would count as open. Both blocks are read by now: the finished campaign's last group is written into the won list (the v2 save
+	// keeps it). A finished career re-saved by a build before this one has Group=25 and no history: nothing tells it from a company before its
+	// last mission, so it gets that last contract once more. Accepted, not a finding.
+	if ( career.active() && career.order == mc2::career::Order::campaign && missionInfo->savedCampaignFinished() )
+		for ( auto& mission : missionInfo->lastGroupMissionNames() )
+			if ( !mc2::career::hasWon( career, mission ) && std::ssize( career.completed ) < mc2::career::maxCompleted )
+				career.completed.push_back( std::move( mission ) );
 
 
 	//Start finding the Leaks

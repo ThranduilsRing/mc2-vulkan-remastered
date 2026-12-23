@@ -190,6 +190,15 @@ bool LogisticsMissionInfo::campaignOver() const
 	return currentStage == groupCount;
 }
 
+std::vector<std::string> LogisticsMissionInfo::lastGroupMissionNames() const
+{
+	std::vector<std::string> names;
+	if ( groups && groupCount > 0 )
+		for ( const auto& info : groups[groupCount - 1].infos )
+			names.push_back( info->fileName );
+	return names;
+}
+
 void		LogisticsMissionInfo::setMultiplayer()
 {
 	clear();

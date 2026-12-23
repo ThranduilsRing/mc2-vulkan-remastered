@@ -20,6 +20,7 @@
 #include "Gates/gate_name.h"
 #include "career_content.h"
 #include "career_roster.h"
+#include "mc2str.h"
 #include "career_contracts.h"
 #include "career_preview.h"
 #include "../../res/resource.h"
@@ -30,6 +31,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <process.h>
 #include <string>
@@ -66,6 +68,7 @@ struct CareerScenarioHarness {
     static std::size_t availableVariants() {
         return static_cast<std::size_t>(std::count_if(data().variants.begin(), data().variants.end(), [](auto& v) { return v->isAvailable(); }));
     }
+    static std::vector<std::string> lastGroupMissions() { return data().missionInfo->lastGroupMissionNames(); }
     static void completeMission(LogisticsData& d) { d.missionInfo->setMissionComplete(); }
     static void addSparePilotMech() {   // a spare mech nobody flies, for the sale scenarios
         for (auto& v : data().variants)
@@ -814,4 +817,99 @@ TEST_CASE("S33 campaign order: a company whose won list is empty finishes the ca
     H::emptyInventory();
     CHECK(data.careerOffers().empty());
     CHECK(std::string(refreshWindow().primary).empty());
+}
+
+// S34: a v1 career (no Completed list) saved after the last campaign mission has Group past the last group; load() clamps it, and the last mission
+// must stay won.
+namespace {
+void finishCampaign(LogisticsData& data) {
+    for (int guard = 0; guard < 400 && !data.campaignOver(); ++guard) {
+        const char* names[64];
+        long count = 64;
+        REQUIRE(data.getAvailableMissions(names, count) == 0);
+        REQUIRE(count > 0);
+        REQUIRE(data.setCurrentMission(names[0]).has_value());
+        H::completeMission(data);
+    }
+    REQUIRE(data.campaignOver());
+}
+
+// Save the company as an archive of version 1: no Completed list, no Order.
+void saveAsV1(LogisticsData& data) {
+    data.career.completed.clear();
+    REQUIRE(data.autosaveCareerHub());
+    const std::string file = saveFile(data);
+    std::string text;
+    {
+        std::ifstream in(file, std::ios::binary);
+        text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    const auto block = text.find("[Career]");
+    REQUIRE(block != std::string::npos);
+    const auto version = text.find("l Version = 2", block);
+    REQUIRE(version != std::string::npos);
+    text[version + std::string("l Version = ").size()] = '1';
+    std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
+}
+}
+
+TEST_CASE("S34 campaign order: a finished v1 career stays finished after a load, empty roster or full, and after a v2 save") {
+    for (const bool full : {false, true}) {
+        SCENARIO_WORLD();
+        winOpening(data);
+        finishCampaign(data);
+        if (full) H::addSparePilotMech(); else H::emptyInventory();
+        saveAsV1(data);
+        quitAndLoad(data);
+        REQUIRE(data.career.active());
+        CHECK(data.career.completed.size() > 0);
+        CHECK(data.careerOffers().empty());
+        CHECK(std::string(refreshWindow().primary).empty());
+        REQUIRE(data.autosaveCareerHub());   // now a v2 save with the list
+        quitAndLoad(data);
+        CHECK(data.careerOffers().empty());
+        CHECK(std::string(refreshWindow().primary).empty());
+    }
+}
+
+TEST_CASE("S34 campaign order: a v1 career one mission before the end still gets exactly one offer") {
+    SCENARIO_WORLD();
+    winOpening(data);
+    const auto last = H::lastGroupMissions();
+    REQUIRE_FALSE(last.empty());
+    for (int guard = 0; guard < 400; ++guard) {
+        const char* names[64];
+        long count = 64;
+        REQUIRE(data.getAvailableMissions(names, count) == 0);
+        REQUIRE(count > 0);
+        if (count == 1 && std::ranges::any_of(last, [&](const std::string& m) { return mc2::str::iequals(m, names[0]); })) break;
+        REQUIRE(data.setCurrentMission(names[0]).has_value());
+        H::completeMission(data);
+    }
+    H::addSparePilotMech();
+    saveAsV1(data);
+    quitAndLoad(data);
+    CHECK(data.careerOffers().size() == 1);
+}
+
+TEST_CASE("S34 stock campaign: a save of a finished campaign without a career loads as before") {
+    SCENARIO_WORLD();
+    finishCampaign(data);
+    std::filesystem::create_directories(savePath);
+    const std::string file = std::string(savePath) + "s34_stock.fit";
+    {
+        FitIniFile out;
+        REQUIRE(out.createWithCase(file.c_str()) == NO_ERR);
+        REQUIRE(data.save(out) == NO_ERR);
+        out.close();
+    }
+    REQUIRE(data.startNewCampaign(std::string(cr::carverCampaign).c_str()));
+    FitIniFile in;
+    REQUIRE(in.open(file.c_str(), READ, 50, true) == NO_ERR);
+    REQUIRE(data.load(in).has_value());
+    in.close();
+    std::filesystem::remove(file);
+    CHECK_FALSE(data.career.active());
+    CHECK(data.career.completed.empty());
+    CHECK_FALSE(data.campaignOver());   // load() clamps the group, as on origin/main
 }
