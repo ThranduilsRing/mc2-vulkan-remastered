@@ -95,6 +95,8 @@ def _warm_locked(root, argv, tree, base):
             sys.exit('warm: host busy; --base was not switched and no build was started; retry when idle')
         print('warm: skipped for foreground build or gate', flush=True)
         return
+    import build_borrow
+    build_borrow.sweep()   # before the switch: a step still at work must not read sources while they change
     if base:
         dirty = console_child.run_console(subprocess.run, ["git", "-C", root, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True).stdout.strip()
         if dirty:
@@ -105,8 +107,6 @@ def _warm_locked(root, argv, tree, base):
         switched =console_child.run_console(subprocess.run, ["git", "-C", root, "switch", "--detach", base], capture_output=True, text=True)
         if switched.returncode:
             sys.exit("warm: git switch --detach failed: " + switched.stderr.strip())
-    import build_borrow
-    build_borrow.sweep()
     ensure_tree(root, tree)
     log = f"{root}/{tree}/warm.log"
     env = dict(os.environ, _MSPDBSRV_ENDPOINT_=f"warm-{os.getpid()}")
