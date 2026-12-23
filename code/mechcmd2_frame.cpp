@@ -415,9 +415,11 @@ void __stdcall DoGameLogic()
 					if (!coopMission.empty()) logistics->getMissionBegin()->end();
 					logistics->stop();
 					if (!coopMission.empty()) std::snprintf(missionName, sizeof(missionName), "%s", coopMission.c_str());
-					justStartMission = true;
+					// Only the editor's start quits after its mission; a match returns to the menu, and a later solo mission must not quit.
+					justStartMission = mc2::net::justStartMissionAfterStart(!coopMission.empty());
 					logistics->setLogisticsState(log_STARTMISSIONFROMCMDLINE);
 					mission->destroy();
+					if (!coopMission.empty()) logistics->keepCampaignForMatch();
 					char commanders[MAX_MC_PLAYERS][3] = {{0,0,0},{1,1,1},{2,0,2},{3,3,3},{4,4,4},{5,5,5},{6,6,6},{7,7,7}};
 					mission->init(missionName, MissionLoadType::MISSION_LOAD_SP_QUICKSTART, 0, nullptr, commanders, 2);
 					eye->activate(); eye->update(); mission->start();
@@ -539,6 +541,7 @@ void __stdcall DoGameLogic()
 					mc2::textures::flushSources(false);
                     mc2::VkSceneRenderer::reset();
 
+					const auto origin = mc2::net::missionOrigin();   // still the match's here; Mission::destroy resets it
 					if (MPlayer && aborted) {
 						MPlayer->closeSession();
 						MPlayer->setMode(MULTIPLAYER_MODE_NONE);
@@ -547,7 +550,7 @@ void __stdcall DoGameLogic()
 					else
 						logistics->start(log_RESULTS);		//Should be log_RESULTS!!!!!!
 					aborted = false;
-					if ( !LogisticsData::instance->campaignOver() || MPlayer || LogisticsData::instance->isSingleMission() ) {
+					if ( mc2::net::destroyAfterResult( origin, LogisticsData::instance->campaignOver(), MPlayer != nullptr, LogisticsData::instance->isSingleMission() ) ) {
 						mission->destroy();
 					}
 	

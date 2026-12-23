@@ -6,6 +6,57 @@
 #include <fstream>
 #include <sstream>
 using namespace mc2;
+// 219: the agreed end of a match.
+TEST_CASE("net match end: the end follows the last hash and agrees for every outcome") {
+    for (auto outcome : {net::Outcome::Won, net::Outcome::Lost, net::Outcome::Draw}) {
+        net::Lockstep host(0), client(1);
+        for (const auto& packet : host.takeOutgoing()) client.receive(packet);
+        for (const auto& packet : client.takeOutgoing()) host.receive(packet);
+        host.beginTick(); client.beginTick();
+        host.finishTick({}); client.finishTick({});
+        host.finishMission(outcome); client.finishMission(outcome);
+        auto tail = host.takeOutgoing();
+        REQUIRE(tail.size() == 2);   // the hash of the last step, then the end
+        CHECK_FALSE(host.endAgreed()); CHECK_FALSE(client.endAgreed());
+        client.receive(tail[0]);
+        CHECK_FALSE(client.endAgreed());
+        client.receive(tail[1]);
+        CHECK(client.endAgreed());
+        for (const auto& packet : client.takeOutgoing()) host.receive(packet);
+        CHECK(host.endAgreed());
+        CHECK_FALSE(host.ready()); CHECK_FALSE(client.ready());   // no step after the end
+        host.finishMission(outcome);
+        CHECK(host.takeOutgoing().empty());
+    }
+}
+TEST_CASE("net match end: a different outcome or last hash stops both games") {
+    net::Lockstep host(0), client(1);
+    for (const auto& packet : host.takeOutgoing()) client.receive(packet);
+    for (const auto& packet : client.takeOutgoing()) host.receive(packet);
+    host.beginTick(); client.beginTick();
+    net::StateHash peerHash{};
+    auto peerOutcome = net::Outcome::Won;
+    SUBCASE("outcome") { peerOutcome = net::Outcome::Lost; }
+    SUBCASE("hash") { peerHash[0] = 1; }
+    host.finishTick({}); client.finishTick(peerHash);
+    host.finishMission(net::Outcome::Won); client.finishMission(peerOutcome);
+    for (const auto& packet : host.takeOutgoing()) client.receive(packet);
+    for (const auto& packet : client.takeOutgoing()) host.receive(packet);
+    CHECK_FALSE(host.error().empty()); CHECK_FALSE(client.error().empty());
+    CHECK_FALSE(host.endAgreed()); CHECK_FALSE(client.endAgreed());
+}
+TEST_CASE("net match end: a game that finished the other's last step without ending stops instead of running on") {
+    net::Lockstep host(0), client(1);
+    for (const auto& packet : host.takeOutgoing()) client.receive(packet);
+    for (const auto& packet : client.takeOutgoing()) host.receive(packet);
+    host.beginTick(); client.beginTick();
+    host.finishTick({}); client.finishTick({});
+    client.finishMission(net::Outcome::Won);
+    for (const auto& packet : client.takeOutgoing()) host.receive(packet);
+    CHECK_FALSE(host.ready());
+    host.seal();
+    CHECK(host.error() == "MP terminal step or outcome mismatch");
+}
 namespace {
 void deliver(net::Lockstep& from, net::Lockstep& to) {
     for (auto& packet : from.takeOutgoing()) to.receive(packet);

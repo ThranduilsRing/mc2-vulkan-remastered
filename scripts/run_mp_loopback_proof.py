@@ -44,7 +44,12 @@ def read_trace(path: Path) -> tuple[dict[int, tuple[str, ...]], list[str]]:
 
 
 def compare_traces(host: Path, client: Path, ticks: int, forced: int = 0, combat: bool = False,
-                   max_extra: int = 2, require_commands: bool = True, roster: int = 0) -> dict:
+                   max_extra: int = 2, require_commands: bool = True, roster: int = 0, strict_end: bool = False) -> dict:
+    # 219: a pair that wrote its end (T rows) must agree on it exactly; the two extra steps below are for runs cut off by --ticks.
+    # run_mp_pair_linux.py judges its T rows itself (evaluate(strict=...)).
+    if strict_end and any(_terminal_rows(peer / "session.trace") for peer in (host, client)):
+        if errors := strict_terminal_errors((host, client)):
+            raise ValueError("; ".join(errors))
     a, commands_a = read_trace(host / "session.trace")
     b, commands_b = read_trace(client / "session.trace")
     expected = forced or ticks
@@ -88,6 +93,125 @@ def compare_traces(host: Path, client: Path, ticks: int, forced: int = 0, combat
     return {"ticks": expected, "equal_ticks": common - bool(forced), "rng_states": rng_states,
             "combat": evidence, "uncompared_tail_ticks": [len(a) - common, len(b) - common],
             "commands": len(commands_a), "roster": roster, "first_divergent_tick": forced or None}
+
+
+def trace_name(match: int) -> str:
+    """The trace of a peer's n-th lobby match in one folder (code/net/runtime.cpp beginMission)."""
+    return "session.trace" if match == 1 else f"session-{match}.trace"
+
+
+def _trace_lines(path: Path) -> list[str]:
+    return path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []
+
+
+def _terminal_rows(path: Path) -> list[str]:
+    return [line for line in _trace_lines(path) if line.split()[:1] == ["T"]]
+
+
+def strict_terminal_errors(peers, match: int = 1) -> list[str]:
+    """As run_mp_pair_linux.strict_terminal_errors: equal H and C rows 1..T, one identical T row at the last H step, no H row after
+    it, and no stop. A pair whose faster game cut the slower one off, or that ended on different steps or outcomes, fails here."""
+    paths = [peer / trace_name(match) for peer in peers]
+    lines = [_trace_lines(path) for path in paths]
+    hashes = [[line for line in rows if line.startswith("H ")] for rows in lines]
+    commands = [[line for line in rows if line.startswith("C ")] for rows in lines]
+    terminals = [[(i, line.split()) for i, line in enumerate(rows) if line.split()[:1] == ["T"]] for rows in lines]
+    errors = []
+    if not hashes[0] or hashes[0] != hashes[1]:
+        errors.append(f"strict: H rows differ, are empty or of unequal length ({len(hashes[0])} vs {len(hashes[1])})")
+    if commands[0] != commands[1]:
+        errors.append("strict: C rows differ")
+    for peer, found, rows, hs in zip(peers, terminals, lines, hashes):
+        if len(found) != 1:
+            errors.append(f"strict: {peer.name}: {len(found)} terminal rows, need exactly 1")
+            continue
+        index, fields = found[0]
+        last = int(hs[-1].split()[1]) if hs else 0
+        if len(fields) != 3 or not fields[1].isdigit() or int(fields[1]) != last or fields[2] not in ("Won", "Lost", "Draw"):
+            errors.append(f"strict: {peer.name}: terminal row {' '.join(fields)!r} not at last H step {last} with an outcome")
+        if any(line.startswith("H ") for line in rows[index + 1:]):
+            errors.append(f"strict: {peer.name}: H rows after the terminal row")
+        if stops := [line for line in rows if line.startswith(("STOP ", "[MP_DESYNC]"))]:
+            errors.append(f"strict: {peer.name}: {stops[0]}")
+    if all(len(found) == 1 for found in terminals) and terminals[0][0][1][1:] != terminals[1][0][1][1:]:
+        errors.append("strict: terminal step or outcome differs between peers")
+    return errors
+
+
+OUTCOMES = {"win": "Won", "loss": "Lost", "draw": "Draw"}
+
+
+def compare_endings(peers, args) -> dict:
+    """Every match of a --end-outcome run: strict end rows, the scripted end at the asked step on both games (a natural end
+    with the same outcome proves nothing), the slowed client's delay row, and H rows equal to a main run up to that step."""
+    endings = []
+    for match in range(1, args.matches + 1):
+        if errors := strict_terminal_errors(peers, match):
+            raise ValueError(f"match {match}: " + "; ".join(errors))
+        terminal = _terminal_rows(peers[0] / trace_name(match))[0].split()
+        want = OUTCOMES[args.end_outcome]
+        if terminal[2] != want or int(terminal[1]) != args.end_step + 1:
+            raise ValueError(f"match {match}: ended {terminal[1:]}, asked for {want} at step {args.end_step + 1}")
+        for peer in peers:
+            requests = [line for line in _trace_lines(peer / trace_name(match)) if line.startswith("END_REQUEST ")]
+            if requests != [f"END_REQUEST after={args.end_step} outcome={want}"]:
+                raise ValueError(f"match {match}: {peer.name}: the scripted end did not run at step {args.end_step}: {requests}")
+        if args.delay_ms and f"DELAY after={args.delay_from} ms={args.delay_ms}" not in _trace_lines(peers[1] / trace_name(match)):
+            raise ValueError(f"match {match}: the client's {args.delay_ms} ms delay from step {args.delay_from} did not run")
+        if args.baseline:
+            # The main run has no end row: its H rows up to the asked step are the same orders' (the forced end acts after it).
+            for peer in peers:
+                expected = read_trace(args.baseline / peer.name / "session.trace")[0]
+                actual = read_trace(peer / trace_name(match))[0]
+                if len(expected) < args.end_step or any(expected[t] != actual[t] for t in range(1, args.end_step + 1)):
+                    raise ValueError(f"match {match}: {peer.name}: H rows differ from the baseline run up to step {args.end_step}")
+        endings.append(dict(match=match, tick=int(terminal[1]), outcome=terminal[2]))
+    return dict(endings=endings)
+
+
+def folder_hash(folder: Path) -> str:
+    """One hash over the names and bytes of every file in a save folder (empty or missing: the hash of nothing)."""
+    digest = hashlib.sha256()
+    for path in sorted(folder.rglob("*")) if folder.exists() else ():
+        if path.is_file():
+            digest.update(path.relative_to(folder).as_posix().encode() + b"\0")
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def _rows(peer: Path, tag: str) -> list[dict]:
+    """The `[TAG] key=value ...` rows of a peer's stderr.log, in order."""
+    rows = []
+    for line in _trace_lines(peer / "stderr.log"):
+        if line.startswith(tag + " "):
+            rows.append(dict(word.split("=", 1) for word in line[len(tag) + 1:].split() if "=" in word))
+    return rows
+
+
+def lobby_end_errors(peers, endings) -> list[str]:
+    """A lobby match end: the result page showed the trace's end, the menu came back, and the loaded campaign (C-Bills, resource
+    points, force, inventory, price tables) at the menu equals the one at the lobby, on both games."""
+    errors = []
+    want = [(str(end["tick"]), end["outcome"]) for end in endings]
+    for peer in peers:
+        results = [(row.get("tick"), row.get("outcome")) for row in _rows(peer, "[MP_RESULT]")]
+        menus = [row.get("tick") for row in _rows(peer, "[MP_MENU]")]
+        if results != want or menus != [tick for tick, _ in want]:
+            errors.append(f"{peer.name}: result pages {results} and menus {menus} do not match the ends {want}")
+        campaign = _rows(peer, "[MP_CAMPAIGN]")
+        stages = [row.get("stage") for row in campaign]
+        if stages != ["lobby", "menu"] * len(endings):
+            errors.append(f"{peer.name}: campaign rows {stages}, need lobby then menu for every match")
+        for before, after in zip(campaign[::2], campaign[1::2]):
+            if {k: v for k, v in before.items() if k != "stage"} != {k: v for k, v in after.items() if k != "stage"}:
+                errors.append(f"{peer.name}: the match changed the loaded campaign: {before} -> {after}")
+    return errors
+
+
+def missing_end_captures(peers, matches: int) -> list[str]:
+    """The result page and the menu after it, by name, for every match and game (any other picture is from inside the mission)."""
+    return [f"{peer.name}/{stage}-{match}" for peer in peers for match in range(1, matches + 1) for stage in ("result", "menu")
+            if not any((peer / f"{stage}-{match}.{extension}").is_file() for extension in ("png", "tga"))]
 
 
 HOOK_GATE = "MC2_MP_WATCH_HOOK"
@@ -281,17 +405,66 @@ def peer_start(install: str, directory: str, slot: int, port: int, ticks: int,
 
 
 class LobbyDriver:
-    """Advance real mouse scripts only as the menu exposes enabled controls."""
-    def __init__(self, peers):
+    """Advance real mouse scripts only as the menu exposes enabled controls.
+
+    match_end (219): after the lobby of a match, wait for the result page row, take its picture, click Continue, wait for the
+    menu row, take its picture; then the next match from the same processes reads only the rows after that menu row."""
+    def __init__(self, peers, matches: int = 1, match_end: bool = False):
         self.peers = peers
+        self.matches, self.match_end, self.round = matches, match_end, 1
+        self.offsets = [0, 0]
+        self.ended = [dict(), dict()]   # per slot, for this round: result shot asked, continued, menu shot asked
+        self.completed = [0, 0]
+        self.save_hashes = [[], []]
         self.steps = [0, 0]
         self.listening = False
         self.actions = []
 
-    def pump(self):
+    @property
+    def done(self) -> bool:
+        return self.completed == [self.matches, self.matches]
+
+    def _script(self, root: Path, text: str) -> None:
+        with (root / "lobby.script").open("a", encoding="utf-8") as script:
+            script.write(text)
+
+    def _end(self, slot: int, root: Path, text: str) -> bool:
+        state, n = self.ended[slot], self.round
+        if "[MP_RESULT] " in text and "result" not in state:
+            self._script(root, f"wait 30\nshot {root / f'result-{n}.tga'}\n")
+            state["result"] = True
+        elif "result" in state and "continue" not in state and (root / f"result-{n}.tga").exists():
+            rows = [line for line in text.splitlines() if line.startswith("[COOP_UI] Continue ")]
+            if not rows:
+                return False
+            x, y = map(float, rows[-1][len("[COOP_UI] Continue "):].split())
+            if not (0 <= x <= 800 and 0 <= y <= 600):
+                raise ValueError(f"invalid result page hit region: {rows[-1]}")
+            self._script(root, f"click {x} {y}\nwait 30\n")
+            self.actions.append(dict(slot=slot, control="Continue", x=x, y=y, match=n))
+            state["continue"] = True
+        elif "continue" in state and "menu" not in state and "[MP_MENU] " in text:
+            self._script(root, f"wait 30\nshot {root / f'menu-{n}.tga'}\n")
+            state["menu"] = True
+        elif "menu" in state and self.completed[slot] < n and (root / f"menu-{n}.tga").exists():
+            self.completed[slot] = n
+            self.save_hashes[slot].append(folder_hash(root / "saves"))
+        else:
+            return False
+        return True
+
+    def pump(self) -> bool:
+        """True when a script line was added (the run's still-limit starts again: menus and loads take no steps)."""
+        acted = False
+        if self.match_end and self.done:
+            return acted
         for slot, root in enumerate(self.peers):
             path = root / "stderr.log"
             text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+            text = text[self.offsets[slot]:]
+            if self.match_end and self.steps[slot] == (4 if slot == 0 else 3):
+                acted |= self._end(slot, root, text)
+                continue
             self.listening |= slot == 0 and "[COOP_UI] Listening " in text
             names = ["Multiplayer", "Host" if slot == 0 else "Join", "Ready"] + (["Start"] if slot == 0 else [])
             step = self.steps[slot]
@@ -309,9 +482,19 @@ class LobbyDriver:
                     script.write(f"click {x} {y}\nwait 30\n")
                     if name == "Ready":
                         script.write(f"shot {root / 'lobby.tga'}\n")
-                self.actions.append(dict(slot=slot, control=name, x=x, y=y))
+                self.actions.append(dict(slot=slot, control=name, x=x, y=y, match=self.round))
                 self.steps[slot] += 1
+                acted = True
                 break
+        if self.match_end and self.completed == [self.round, self.round] and self.round < self.matches:
+            # The next match: only rows after this menu row count (the menu prints its Multiplayer button again after it).
+            for slot, root in enumerate(self.peers):
+                text = (root / "stderr.log").read_text(encoding="utf-8", errors="replace")
+                self.offsets[slot] = text.index("\n", text.rindex("[MP_MENU] ")) + 1
+            self.round += 1
+            self.steps, self.listening, self.ended = [0, 0], False, [dict(), dict()]
+            acted = True
+        return acted
 
 
 class ClientShim:
@@ -365,6 +548,14 @@ def parser():
     ap.add_argument("--combat", action="store_true")
     ap.add_argument("--roster", type=int, default=0, help="co-op: top Team 0 up to N movers (even, 4..16); host orders the first half, client the second")
     ap.add_argument("--lobby", action="store_true", help="drive the rendered 1080p loopback lobby widgets")
+    ap.add_argument("--end-outcome", choices=tuple(OUTCOMES),
+                    help="219: both games end the mission with this outcome before step --end-step + 1; a lobby pair must then show "
+                         "the result, reach the menu alive and keep its save folder and campaign")
+    ap.add_argument("--end-step", type=int, default=300, help="completed step at which both games ask for the end")
+    ap.add_argument("--delay-ms", type=int, default=0, help="the client's packets leave this much later (test shim, up to 250 ms)")
+    ap.add_argument("--delay-from", type=int, default=None, help="completed step the delay starts at (default: 100 steps before the end)")
+    ap.add_argument("--matches", type=int, default=1, help="lobby matches played by the same two processes")
+    ap.add_argument("--baseline", type=Path, help="pair folder of an origin/main run of the same orders (--ticks = --end-step): equal H rows up to the end")
     ap.add_argument("--wall-clock", action="store_true", help="normal clock, at least 900 ticks, assert 30 Hz +/-5%%")
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--ticks", type=int)
@@ -421,6 +612,20 @@ def arguments(argv=None, *, combat_ticks=18000, lobby_ticks=18000):
     args.client_install = (args.client_install or args.install).resolve()
     if args.lobby and (args.role != "both" or args.render != "both" or not ip.is_loopback or args.port != 23460):
         ap.error("lobby proof requires --role both --render both and loopback port 23460")
+    if args.lobby and (args.loss or args.latency or args.jitter or args.stall_ms):
+        # Lobby games connect directly to each other: the relay would see nothing and the run would pass without the fault.
+        ap.error("lobby games connect directly: --loss, --latency, --jitter and --stall-ms have no effect there (use --delay-ms)")
+    if args.delay_from is None:
+        args.delay_from = max(0, args.end_step - 100)
+    if args.end_outcome:
+        if (args.role != "both" or args.compare_only or args.force_desync or args.kill_peer or args.wall_clock
+                or args.complete_mission or args.win_after_sec or args.matches < 1 or (args.matches > 1 and not args.lobby)
+                or args.end_step < 64 or args.ticks <= args.matches * (args.end_step + 2)
+                or not 0 <= args.delay_ms <= 250 or not 0 <= args.delay_from < args.end_step):
+            ap.error("invalid match-end proof: a pair, --end-step >= 64, --ticks above all matches' steps, --delay-ms 0..250 "
+                     "starting before the end, --matches > 1 only with --lobby")
+    elif args.delay_ms or args.matches != 1 or args.baseline:
+        ap.error("--delay-ms, --matches and --baseline belong to --end-outcome")
     if args.role != "both" and (args.loss or args.latency or args.stall_ms or args.kill_peer):
         ap.error("single-role mode requires direct transport without pair fault/pacing controls")
     if args.role == "both" and not args.compare_only and not ip.is_loopback and args.install == args.client_install:
@@ -442,9 +647,19 @@ def normal_clock_end(trace: Path, ticks: int) -> bool:
 def peer_orders_text(args, slot: int) -> str:
     """Orders of one peer: its --host-orders/--client-orders file as written, else the movement/combat fixture."""
     path = (args.host_orders, args.client_orders)[slot]
+    end = getattr(args, "end_outcome", None)
     if path:
-        return Path(path).read_text(encoding="utf-8")
-    return "\n".join(fixture_orders(slot, args.ticks, args.force_desync, args.combat, args.roster)) + "\n"
+        rows = Path(path).read_text(encoding="utf-8").splitlines()
+    else:
+        rows = fixture_orders(slot, args.end_step if end else args.ticks, args.force_desync, args.combat, args.roster)
+    if not end:
+        return "\n".join(rows) + "\n"
+    # 219: both games end the mission before the same step; the client is slowed for the steps before it (its own row step).
+    rows.append(f"{args.end_step} 0 end {end}")
+    if slot and args.delay_ms:
+        rows.append(f"{args.delay_from} 0 delay {args.delay_ms}")
+    rows.sort(key=lambda row: int(row.split()[0]) if row.split()[:1] and row.split()[0].isdigit() else -1)
+    return "\n".join(rows) + "\n"
 
 
 # GUARD mp-card-bound 12-23: six two-player runs of one lane were lost in 50 minutes. Its client folder held an older mc2.exe: the client stopped at
@@ -582,7 +797,11 @@ def run_pair(args, out, kill_peer=None):
     shim = ClientShim(args.loss, args.latency, args.jitter)
     events, ticks = [], [0, 0]
     progress = [[], []]
-    lobby_driver = LobbyDriver(peers) if args.lobby else None
+    end = getattr(args, "end_outcome", None)
+    matches = getattr(args, "matches", 1)
+    lobby_driver = LobbyDriver(peers, matches, bool(end)) if args.lobby else None
+    saves_before = [folder_hash(peer / "saves") for peer in peers]
+    alive_at_menu = False
     killed = None
     try:
         with ExitStack() as logs:
@@ -612,16 +831,26 @@ def run_pair(args, out, kill_peer=None):
                 rendered = args.render == "both" or args.render == ("host" if slot == 0 else "client")
                 processes.append(peer_start(str(installs[slot]), str(directory), slot, args.port + (0 if args.lobby else slot),
                     args.ticks, args.timeout, rendered, logs, args.address, args.combat, args.wall_clock, args.lobby, args.roster))
-            offsets, next_look = [0, 0], 0.0
+            offsets, next_look, round_seen, steps_before = [0, 0], 0.0, 1, 0
             while any(proc.poll() is None for proc in processes):
                 now = time.monotonic()
+                if end and args.lobby and any(proc.poll() is not None for proc in processes):
+                    # 219: a lobby match ends at the menu of two living games; a game that closed itself is the fault.
+                    gone = [peer.name for peer, proc in zip(peers, processes) if proc.poll() is not None]
+                    raise ValueError(f"{', '.join(gone)} ended (rc {[proc.poll() for proc in processes]}) before both games were back at the menu")
                 if lobby_driver:
-                    lobby_driver.pump()
+                    if lobby_driver.pump():
+                        watch.stage()   # the result page, the menu and the next lobby take no steps
+                    if end and lobby_driver.done:
+                        alive_at_menu = all(proc.poll() is None for proc in processes)
+                        break
+                    if lobby_driver.round != round_seen:
+                        round_seen, offsets, steps_before, ticks = lobby_driver.round, [0, 0], steps_before + min(ticks), [0, 0]
                 if now >= next_look:
                     next_look = now + 0.5
-                    watch.look(min(ticks), log_bytes(peers), ended=[peer for peer, proc in zip(peers, processes) if proc.poll() is not None])
+                    watch.look(steps_before + min(ticks), log_bytes(peers), ended=[peer for peer, proc in zip(peers, processes) if proc.poll() is not None])
                 for slot, directory in enumerate(peers):
-                    path = directory / "session.trace"
+                    path = directory / trace_name(lobby_driver.round if lobby_driver else 1)
                     if path.exists():
                         with path.open(encoding="utf-8") as trace:
                             trace.seek(offsets[slot])
@@ -661,13 +890,33 @@ def run_pair(args, out, kill_peer=None):
                         client = source
                         shim.enqueue(packet, upstream, time.monotonic())
             for directory, proc in zip(peers, processes):
-                proc.wait()
-                (directory / "exit.json").write_text(json.dumps({"rc": proc.returncode, "pid": proc.pid}), encoding="utf-8")
+                if not alive_at_menu:   # living games at the menu are closed by the cleanup below
+                    proc.wait()
+                    (directory / "exit.json").write_text(json.dumps({"rc": proc.returncode, "pid": proc.pid}), encoding="utf-8")
             if lobby_driver:
                 (out / "menu-flow.json").write_text(json.dumps(lobby_driver.actions, indent=2), encoding="utf-8")
                 if lobby_driver.steps != [4, 3]:
                     raise ValueError(f"incomplete menu flow: {lobby_driver.steps}")
-            if kill_peer:
+            if end:
+                result = compare_endings(peers, args)
+                saves_after = [folder_hash(peer / "saves") for peer in peers]
+                if saves_after != saves_before:
+                    raise ValueError(f"a match changed the save folder: {saves_before} -> {saves_after}")
+                if args.lobby:
+                    if not alive_at_menu:
+                        raise ValueError("both games must be alive at the menu after the last match")
+                    for slot, hashes in enumerate(lobby_driver.save_hashes):
+                        if hashes != [saves_before[slot]] * matches:
+                            raise ValueError(f"{peers[slot].name}: the save folder changed by the menu of a match: {hashes}")
+                    if errors := lobby_end_errors(peers, result["endings"]):
+                        raise ValueError("; ".join(errors))
+                    if missing := missing_end_captures(peers, matches):
+                        raise ValueError("missing result/menu pictures: " + ", ".join(missing))
+                    result.update(last_screens=["main_menu", "main_menu"], save_hashes_at_menus=lobby_driver.save_hashes)
+                elif any(proc.returncode != 0 for proc in processes):
+                    raise ValueError(f"a headless match end must close both games with 0: {[proc.returncode for proc in processes]}")
+                result.update(alive_at_menu=alive_at_menu, saves_before=saves_before, saves_after=saves_after)
+            elif kill_peer:
                 if killed is None:
                     raise ValueError("kill tick was never reached")
                 survivor = peers[1-killed]
@@ -693,7 +942,8 @@ def run_pair(args, out, kill_peer=None):
                     compared = min(len(read_trace(peer / "session.trace")[0]) for peer in peers)
                     if not args.combat and compared < args.ticks:
                         raise ValueError("wall-clock run did not reach the required tick count")
-                result = compare_traces(*peers, compared, args.force_desync, args.combat, 12 if args.wall_clock else 2, roster=args.roster)
+                result = compare_traces(*peers, compared, args.force_desync, args.combat, 12 if args.wall_clock else 2, roster=args.roster,
+                                        strict_end=True)
                 if args.wall_clock:
                     rates = [(last[0] - first[0]) / (last[1] - first[1]) if last[1] > first[1] else 0
                              for first, last in progress]
@@ -707,7 +957,7 @@ def run_pair(args, out, kill_peer=None):
                 if args.stall_ms and (not any(e["event"] == "resume" for e in events) or min(ticks) <= args.stall_tick + 30):
                     raise ValueError("stall was not injected and recovered")
             for slot, directory in enumerate(peers):
-                if slot != killed and "[SHUTDOWN] audio end" not in (directory / "stderr.log").read_text(encoding="utf-8", errors="replace"):
+                if not alive_at_menu and slot != killed and "[SHUTDOWN] audio end" not in (directory / "stderr.log").read_text(encoding="utf-8", errors="replace"):
                     raise ValueError(f"engine shutdown incomplete in {directory}")
                 if args.wall_clock and processes[slot].returncode == 3:
                     text = (directory / "session.trace").read_text(encoding="utf-8")
@@ -719,10 +969,10 @@ def run_pair(args, out, kill_peer=None):
                 hook_errors, result["watch_hook"] = hook_receipt_errors(peers, spec)
                 if hook_errors:
                     raise ValueError(hook_errors[0])
-            missing = missing_captures(args.render, peers, killed)
+            missing = [] if end and args.lobby else missing_captures(args.render, peers, killed)
             if missing:
                 raise ValueError("requested off-screen capture is missing: " + ", ".join(missing))
-            result.update(result="PASS", graceful_shutdown=True)
+            result.update(result="PASS", graceful_shutdown=not alive_at_menu)
     except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired) as error:
         result = {"result": "FAIL", "error": str(error)}
     finally:
@@ -739,11 +989,14 @@ def run_pair(args, out, kill_peer=None):
                   installs=[str(path) for path in installs], faults=shim.receipt(), events=events)
     result["traces"] = {}
     for directory in peers:
-        path = directory / "session.trace"
-        if path.exists():
-            text = path.read_text(encoding="utf-8", errors="replace")
-            result["traces"][directory.name] = dict(sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
-                network=[line for line in text.splitlines() if line.startswith(("IDENTITY ", "NETWORK ", "STOP ", "[MP_DESYNC]"))])
+        for match in range(1, matches + 1):
+            path = directory / trace_name(match)
+            if path.exists():
+                text = path.read_text(encoding="utf-8", errors="replace")
+                result["traces"][directory.name if match == 1 else f"{directory.name}/{path.name}"] = dict(
+                    sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                    network=[line for line in text.splitlines() if line.startswith(
+                        ("IDENTITY ", "NETWORK ", "STOP ", "[MP_DESYNC]", "T ", "DELAY ", "END_REQUEST ", "END "))])
     (out / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     return result
 
@@ -757,7 +1010,7 @@ def missing_captures(render: str, peers, killed=None) -> list[str]:
 def linux_only_options(args) -> list[str]:
     """Options only the Linux pair runner implements; here they would be silently ignored."""
     used = [flag for flag, on in (("--complete-mission", args.complete_mission), ("--orders-plan", args.orders_plan),
-                                  ("--mission-fit", args.mission_fit)) if on]
+                                  ("--mission-fit", args.mission_fit), ("--win-after-sec", args.win_after_sec)) if on]
     return used
 
 
@@ -802,7 +1055,7 @@ def main() -> int:
                 if compared < args.ticks:
                     raise ValueError("wall-clock run did not reach the required tick count")
             runs = [dict(result="PASS", **compare_traces(*peers, compared, args.force_desync, args.combat,
-                                                         12 if args.wall_clock else 2, roster=args.roster))]
+                                                         12 if args.wall_clock else 2, roster=args.roster, strict_end=True))]
             if watch_hook is not None:
                 runs[0]["watch_hook"] = watch_hook
         except (ValueError, OSError) as error:
@@ -815,6 +1068,15 @@ def main() -> int:
     result = dict(result="FAIL" if verdicts - {"PASS", "PENDING"} else "PENDING" if "PENDING" in verdicts else "PASS", runs=runs)
     (args.out / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     images = []
+    # The script's `shot` writes TGA (the result and menu pictures of a match end): shown as PNG where Pillow is at hand.
+    for tga in args.out.rglob("*.tga"):
+        if not tga.with_suffix(".png").exists():
+            try:
+                from PIL import Image
+                with Image.open(tga) as picture:
+                    picture.save(tga.with_suffix(".png"))
+            except (ImportError, OSError) as error:
+                images.append(f"<p>{html.escape(str(tga.relative_to(args.out)))}: not shown ({html.escape(str(error))})</p>")
     for png in args.out.rglob("*.png"):
         images.append(f'<h2>{png.relative_to(args.out)}</h2><img style="max-width:100%" alt="{png.parent.name}" '
                       f'src="data:image/png;base64,{base64.b64encode(png.read_bytes()).decode()}">')

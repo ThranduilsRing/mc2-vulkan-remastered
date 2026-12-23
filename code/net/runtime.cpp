@@ -117,8 +117,15 @@ std::uint64_t forcedDesyncTick = 0;
 std::uint64_t lastHashTick = 0;
 bool terminalWritten = false;
 std::string lastObjectiveRow;
-bool endRowWritten = false;   // survives endMission(): the headless quit check runs after the mission is torn down
+bool endRowWritten = false;   // the agreed end is over; survives endMission(): the headless quit check runs after the mission is torn down
+EndMission endCallback;
+std::chrono::steady_clock::time_point endBegan;
+std::string traceName = "session.trace";   // a second lobby match in the same --mp-user-dir writes session-2.trace
 std::uint32_t delayMs = 0;
+// `<step> 0 delay <ms>` rows (test shim): from that completed step on, this game's packets leave <ms> later.
+struct DelayStep { sim::Tick tick; std::uint32_t ms; };
+std::vector<DelayStep> delaySteps;
+std::size_t nextDelay = 0;
 struct DelayedPacket { std::chrono::steady_clock::time_point due; save::Bytes bytes; };
 std::deque<DelayedPacket> delayed;
 void clearMatchData();
@@ -261,26 +268,45 @@ void flushOutgoing() {
         delayed.pop_front();
     }
 }
+// Only a protocol fault or a difference stops here. A lost link stops in prepareTick, and only when the next step is not held:
+// the step this game already holds is run first (its hash row and the end come after it).
 void checkError() {
-    if (!session->error().empty()) gate->stop(session->error());
     if (!gate->error().empty()) {
+        // Deliver our final hash and end even when the test shim is holding outgoing traffic: the other game reports the same fault.
+        while (!delayed.empty()) { session->send(delayed.front().bytes); delayed.pop_front(); }
         if (const auto& d = gate->divergence()) {
-            // Deliver our final hash even when the test shim is holding outgoing traffic.
-            while (!delayed.empty()) { session->send(delayed.front().bytes); delayed.pop_front(); }
             trace << "[MP_DESYNC] tick=" << d->tick << " local=";
             for (const auto h : d->local) trace << std::hex << h << ' ';
             trace << "remote=";
             for (const auto h : d->remote) trace << std::hex << h << ' ';
             trace << std::dec << '\n' << std::flush;
             std::fprintf(stderr, "Multiplayer desync: tick=%llu trace=%s\n",
-                static_cast<unsigned long long>(d->tick), userFile("session.trace").c_str());
+                static_cast<unsigned long long>(d->tick), userFile(traceName).c_str());
         }
         fail(gate->error());
     }
 }
-void scriptOrders() {
+void applyDelaySteps() {
+    while (nextDelay < delaySteps.size() && delaySteps[nextDelay].tick <= gate->completed()) {
+        delayMs = delaySteps[nextDelay++].ms;
+        trace << "DELAY after=" << gate->completed() << " ms=" << delayMs << '\n' << std::flush;
+    }
+}
+// runEnd: the next step starts in this call. An `end` row (and every row after it) waits for that, so both games end the mission
+// before the same step.
+void scriptOrders(bool runEnd) {
     while (nextScript < scripted.size() && scripted[nextScript].tick <= gate->completed()) {
+        if (scripted[nextScript].verb == "end" && !runEnd) break;
         const auto& row = scripted[nextScript++];
+        if (row.verb == "end") {
+            if (!endCallback) fail("script end callback unavailable");
+            const auto outcome = static_cast<Outcome>(row.target);
+            trace << "END_REQUEST after=" << gate->completed() << " outcome=" << outcomeText(outcome) << '\n' << std::flush;
+            endCallback(outcome);
+            continue;
+        }
+        // The link is gone: the held step still runs, but no new order can leave this game (submitLocal refuses).
+        if (!session->error().empty()) continue;
         if (row.verb == "skip") {   // test-only hook at the ESC call: this peer asks to skip the intro
             if (requestMovieSkip()) trace << "SKIP_REQUEST slot=" << localSlot() << " after=" << gate->completed() << '\n' << std::flush;
             continue;
@@ -342,6 +368,44 @@ std::string endpointArgument(bool host, std::optional<std::string_view> followin
     if (!host) throw std::runtime_error("--join requires IP:port");
     return allInterfacesEndpoint({});
 }
+namespace {
+// The proof fixture orders.txt of this peer's folder; read at start (a bad row stops before any play) and again for every match.
+void readOrders() {
+    scripted.clear(); delaySteps.clear();
+    nextScript = nextDelay = 0;
+    forcedDesyncTick = delayMs = 0;
+    if (!std::filesystem::exists(userFile("orders.txt"))) return;
+    std::ifstream file(userFile("orders.txt"));  // path-audit: loose-only (MP proof user dir)
+    if (!file) throw std::runtime_error("cannot open MP orders fixture");
+    std::string line;
+    while (std::getline(file, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream input(line);
+        ScriptOrder row{};
+        if (!(input >> row.tick >> row.mover >> row.verb)) throw std::runtime_error("invalid MP script row");
+        if (row.verb == "desync") { forcedDesyncTick = row.tick; continue; }
+        if (row.verb == "delay") {
+            std::uint32_t ms = 0;
+            if (!(input >> ms) || ms > 250) throw std::runtime_error("MP shim delay must be 0..250 ms");
+            delaySteps.push_back({row.tick, ms});
+            continue;
+        }
+        if (row.verb == "end") {
+            std::string outcome;
+            if (!(input >> outcome) || (outcome != "win" && outcome != "loss" && outcome != "draw"))
+                throw std::runtime_error("invalid MP script end (tick 0 end win|loss|draw)");
+            row.target = static_cast<std::uint32_t>(outcome == "win" ? Outcome::Won : outcome == "loss" ? Outcome::Lost : Outcome::Draw);
+        }
+        if ((row.verb != "end" && row.verb != "move" && row.verb != "skip" && row.verb != "stop" && row.verb != "reject" && row.verb != "attack" && row.verb != "hunt" && row.verb != "gmove") ||
+            ((row.verb == "move" || row.verb == "gmove") && !(input >> row.x >> row.y)) ||
+            ((row.verb == "attack" || row.verb == "hunt") && !(input >> row.target)) || (!scripted.empty() && row.tick < scripted.back().tick))
+            throw std::runtime_error("invalid MP script (tick mover move x y | skip | stop | attack target-part | hunt target-part | end win|loss|draw)");
+        scripted.push_back(row);
+    }
+    // Delay rows keep their own order (a fixture may write them anywhere); they apply from their step on.
+    std::ranges::stable_sort(delaySteps, {}, &DelayStep::tick);
+}
+}
 void configure(int argc, char** argv) {
     executable = std::filesystem::absolute(argv[0]);
     for (int i = 1; i < argc; ++i) {
@@ -368,27 +432,7 @@ void configure(int argc, char** argv) {
     for (const auto* name : {"prefs.cfg", "options.cfg", "orgprefs.cfg"})
         if (std::filesystem::exists(name) && !std::filesystem::exists(userFile(name)))
             std::filesystem::copy_file(name, userFile(name));
-    if (std::filesystem::exists(userFile("orders.txt"))) {
-        std::ifstream file(userFile("orders.txt"));  // path-audit: loose-only (MP proof user dir)
-        if (!file) throw std::runtime_error("cannot open MP orders fixture");
-        std::string line;
-        while (std::getline(file, line)) {
-            if (line.empty() || line[0] == '#') continue;
-            std::istringstream input(line);
-            ScriptOrder row{};
-            if (!(input >> row.tick >> row.mover >> row.verb)) throw std::runtime_error("invalid MP script row");
-            if (row.verb == "desync") { forcedDesyncTick = row.tick; continue; }
-            if (row.verb == "delay") {
-                if (!(input >> delayMs) || delayMs > 250) throw std::runtime_error("MP shim delay must be 0..250 ms");
-                continue;
-            }
-            if ((row.verb != "move" && row.verb != "skip" && row.verb != "stop" && row.verb != "reject" && row.verb != "attack" && row.verb != "hunt" && row.verb != "gmove") ||
-                ((row.verb == "move" || row.verb == "gmove") && !(input >> row.x >> row.y)) ||
-                ((row.verb == "attack" || row.verb == "hunt") && !(input >> row.target)) || (!scripted.empty() && row.tick < scripted.back().tick))
-                throw std::runtime_error("invalid MP script (tick mover move x y | skip | stop | attack target-part | hunt target-part)");
-            scripted.push_back(row);
-        }
-    }
+    readOrders();
 }
 void redirectLogs() {
     if (userDirectory.empty()) return;
@@ -428,8 +472,9 @@ void endMission() {
     lobbyBegan = began = lastProgress = {};
     scripted.clear(); groupLookup = nullptr;
     nextScript = forcedDesyncTick = delayMs = 0;
+    delaySteps.clear(); nextDelay = 0;
     lastHashTick = 0; terminalWritten = false; lastObjectiveRow.clear();
-    skipAgreedNow = false;
+    skipAgreedNow = false; endCallback = {}; endBegan = {};
     if (trace.is_open()) trace.close();
     trace.clear();
     coopOpen = missionRunning = false;
@@ -580,7 +625,8 @@ std::expected<sim::OrderReceipt, sim::OrderError> admitAgreedOrder(sim::Tactical
 }
 std::uint32_t localSlot() { return hosting ? 0u : 1u; }
 void beginMission(std::string_view mission, std::uint32_t seed) {
-    if (!enabled) { origin = MissionOrigin::SinglePlayer; missionRunning = true; return; }
+    // A solo mission after a match does not inherit the headless end latch.
+    if (!enabled) { origin = MissionOrigin::SinglePlayer; missionRunning = true; endRowWritten = false; return; }
     if (missionRunning) fail("MP mission already active");
     missionRunning = true;
     lastHashTick = 0; terminalWritten = endRowWritten = false; lastObjectiveRow.clear();
@@ -588,8 +634,14 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     // One overall rendezvous cap, including local cold loading and identity work.
     began = lastProgress = std::chrono::steady_clock::now();
     if (session && !fromLobby) fail("MP mission replacement is not supported");
-    trace.open(userFile("session.trace"), std::ios::trunc);
+    // Every lobby match of one folder keeps its own trace: the first is session.trace (what the proof readers know), then session-2.trace...
+    traceName = "session.trace";
+    for (unsigned number = 2; fromLobby && std::filesystem::is_regular_file(userFile(traceName)); ++number)
+        traceName = "session-" + std::to_string(number) + ".trace";
+    trace.open(userFile(traceName), std::ios::trunc);
     if (!trace) fail("cannot open MP trace");
+    // orders.txt is read for every match: the first match's end cleared the rows.
+    try { readOrders(); } catch (const std::exception& error) { fail(error.what()); }
     Identity identity = fromLobby ? lobbyIdentity : Identity{executableHash(), {}, {}, 0};
     identity.mission = mission;
     identity.seed = seed;
@@ -735,6 +787,12 @@ bool prepareTick(bool due) {
     if (!gate && !session->error().empty()) fail(session->error());
     // A final divergent hash and disconnect can arrive in the same pump.
     // Preserve the first divergent tick before reporting transport failure or timeout.
+    if (gate && !session->error().empty()) {
+        // The link is gone. Take what reached this game before it went, then stop only if the next step is not held:
+        // the other game ending first must not cut off the step this one already has.
+        for (const auto& packet : session->pump()) if (!LobbyState::isPacket(packet)) gate->receive(packet);
+        if (!gate->ready()) gate->stop(session->error());
+    }
     if (gate) checkError();
     const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - (gate ? lastProgress : began)).count();
@@ -746,7 +804,8 @@ bool prepareTick(bool due) {
         if (std::ranges::find(queue.sources(), id, &sim::OrderSource::sourceId) == queue.sources().end() &&
             !queue.registerSource({id, sim::SourceKind::Peer})) fail("cannot register MP order source");
     }
-    scriptOrders();
+    applyDelaySteps();
+    scriptOrders(due && gate->ready());
     gate->seal();
     flushOutgoing();
     if (!due || !gate->ready()) return false;
@@ -808,10 +867,30 @@ void objectiveRow(std::string_view statuses) {
     lastObjectiveRow = statuses;
     trace << "OBJ " << nextTick() << ' ' << statuses << '\n' << std::flush;
 }
-void missionEnded(bool won) {
+void setEndMission(EndMission callback) { endCallback = std::move(callback); }
+void missionEnded(Outcome outcome) {
     if (!enabled || !trace.is_open() || terminalWritten || lastHashTick == 0) return;
-    terminalWritten = endRowWritten = true;
-    trace << "T " << lastHashTick << (won ? " Won" : " Lost") << '\n' << std::flush;
+    terminalWritten = true;
+    endBegan = std::chrono::steady_clock::now();
+    trace << "T " << lastHashTick << ' ' << outcomeText(outcome) << '\n' << std::flush;
+    if (gate && session) { gate->finishMission(outcome); flushOutgoing(); checkError(); }
+    else endRowWritten = true;   // no other game to wait for
+}
+bool pumpMissionEnd() {
+    if (!terminalWritten) return true;   // nothing to agree on (no T row could be written): the result is not held back
+    if (endRowWritten) return true;
+    for (const auto& packet : session->pump()) if (!LobbyState::isPacket(packet)) gate->receive(packet);
+    flushOutgoing();
+    checkError();   // a different last hash or outcome stops this game too
+    const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - endBegan).count();
+    if (endWaitDone(gate->endAgreed() && delayed.empty(), !session->error().empty(), static_cast<std::uint64_t>(age))) {
+        // A timeout or a lost link must not drop the tail the proof delay still holds.
+        while (!delayed.empty()) { session->send(delayed.front().bytes); delayed.pop_front(); }
+        endRowWritten = true;
+        trace << "END agreed=" << (gate->endAgreed() ? 1 : 0) << " link=" << (session->error().empty() ? "open" : "lost")
+              << " wait_ms=" << age << '\n' << std::flush;
+    }
+    return endRowWritten;
 }
 #ifdef MC2_NET_RUNTIME_TESTS
 namespace {
@@ -830,6 +909,151 @@ struct RecordedSession final : Session {
 struct RuntimeAdmission final : sim::OrderAdmissionValidator {
     bool permitted(const sim::OrderSource&, const sim::OrderEnvelope&) const override { return true; }
 };
+}
+// 219: the other game closing at the end must not stop this one inside a step it already holds (runtime.cpp prepareTick and
+// the end of stateHashes; sweep2 mc2_04/mc2_06 ended `STOP MP peer disconnected` with code 3).
+TEST_CASE("NetRuntime/a lost link stops only before a step that is not held") {
+    std::vector<save::Bytes> sent;
+    sim::TacticalOrderQueue queue;
+    struct Cleanup { ~Cleanup() { endMission(); status = 0; } } cleanup;
+    content::resetMission();
+    enabled = true;
+    origin = MissionOrigin::CommandLine;
+    missionHandshakePending = false;
+    lastProgress = std::chrono::steady_clock::now();   // a loaded gate: only the progress limit applies
+    session = std::make_unique<RecordedSession>(sent);
+    auto* recording = static_cast<RecordedSession*>(session.get());
+    gate = std::make_unique<Lockstep>(0);
+    bindQueue(queue, std::make_unique<RuntimeAdmission>(), {}, {});
+    SUBCASE("link lost before the held step: it runs, its hash row is written, then the game stops") {
+        Lockstep peer(1);
+        recording->incoming = peer.takeOutgoing();
+        recording->fault = "MP peer disconnected";
+        REQUIRE(prepareTick(true));
+        CHECK_NOTHROW(stateHashes(1, StateHash{}));
+        CHECK(lastHashTick == 1);
+        CHECK_THROWS_AS(prepareTick(true), SessionStopped);
+        CHECK(status == 3);
+    }
+    SUBCASE("link lost inside the step: stateHashes still records it") {
+        Lockstep peer(1);
+        recording->incoming = peer.takeOutgoing();
+        REQUIRE(prepareTick(true));
+        recording->fault = "MP peer disconnected";
+        CHECK_NOTHROW(stateHashes(1, StateHash{}));
+        CHECK(lastHashTick == 1);
+        CHECK_THROWS_AS(prepareTick(true), SessionStopped);
+    }
+    SUBCASE("a script row cannot stop a held step once the link is gone") {
+        hosting = true;
+        roster = {{1, 1}};
+        scripted.push_back({0, 0, "move"});
+        Lockstep peer(1);
+        recording->incoming = peer.takeOutgoing();
+        recording->fault = "MP peer disconnected";
+        CHECK_NOTHROW(prepareTick(true));
+        CHECK(nextScript == 1);
+    }
+    SUBCASE("the next step is not held: the game stops at once") {
+        recording->fault = "MP peer disconnected";
+        CHECK_THROWS_AS(prepareTick(true), SessionStopped);
+    }
+}
+static std::string testScratch(std::string_view name);
+// 219: the agreed end. The T row goes out with an end message after the last hash, in the same delayed queue; the result is held
+// until both games ended, the link is gone or 5 s passed, and no held packet is dropped.
+TEST_CASE("NetRuntime/the match end waits for the other game and sends every held packet in order") {
+    const auto previous = userDirectory;
+    userDirectory = std::filesystem::current_path() / testScratch("net-end-wait");
+    std::filesystem::create_directories(userDirectory);
+    struct Cleanup {
+        std::filesystem::path previous;
+        ~Cleanup() { endMission(); std::filesystem::remove_all(userDirectory); userDirectory = previous; status = 0; }
+    } cleanup{previous};
+    std::vector<save::Bytes> sent;
+    enabled = hosting = true;
+    origin = MissionOrigin::CommandLine;
+    terminalWritten = endRowWritten = false;
+    session = std::make_unique<RecordedSession>(sent);
+    auto* transport = static_cast<RecordedSession*>(session.get());
+    gate = std::make_unique<Lockstep>(0);
+    Lockstep peer(1);
+    for (const auto& packet : gate->takeOutgoing()) peer.receive(packet);
+    for (const auto& packet : peer.takeOutgoing()) gate->receive(packet);
+    gate->beginTick(); peer.beginTick();
+    trace.open(userFile("session.trace"));
+    delayMs = 250;   // the slowed game of the proof
+    stateHashes(1, {});
+    SUBCASE("a different outcome stops both games, and the other one gets our end to see it") {
+        peer.finishTick({}); peer.finishMission(Outcome::Lost);
+        for (const auto& packet : peer.takeOutgoing()) gate->receive(packet);
+        CHECK_THROWS_AS(missionEnded(Outcome::Draw), SessionStopped);
+        REQUIRE(sent.size() == 2);
+        for (const auto& packet : sent) peer.receive(packet);
+        CHECK(peer.error() == "MP terminal step or outcome mismatch");
+        return;
+    }
+    missionEnded(Outcome::Draw);
+    CHECK_FALSE(missionOver());
+    REQUIRE(delayed.size() == 2);   // the last hash, then the end
+    CHECK(sent.empty());
+    peer.finishTick({}); peer.finishMission(Outcome::Draw);
+    transport->incoming = peer.takeOutgoing();
+    CHECK_FALSE(pumpMissionEnd());   // both ended, but the delay still holds our last two packets
+    SUBCASE("held packets go out in order, the end last") {
+        for (auto& packet : delayed) packet.due = {};
+        CHECK(pumpMissionEnd());
+        CHECK(missionOver());
+        REQUIRE(sent.size() == 2);
+        peer.receive(sent[0]); CHECK_FALSE(peer.endAgreed());
+        peer.receive(sent[1]); CHECK(peer.endAgreed());
+    }
+    SUBCASE("after 5 seconds the result goes out, and the held tail is sent first") {
+        endBegan -= std::chrono::milliseconds(endWaitMs);
+        CHECK(pumpMissionEnd());
+        CHECK(delayed.empty());
+        CHECK(sent.size() == 2);
+    }
+    SUBCASE("a lost link releases the result") {
+        transport->fault = "MP peer disconnected";
+        CHECK(pumpMissionEnd());
+        CHECK(status == 0);
+    }
+}
+TEST_CASE("NetRuntime/a delay row starts at its step and an end row ends the mission before the same step on both games") {
+    const auto previous = userDirectory;
+    userDirectory = std::filesystem::current_path() / testScratch("net-end-script");
+    std::filesystem::create_directories(userDirectory);
+    struct Cleanup {
+        std::filesystem::path previous;
+        ~Cleanup() { endMission(); std::filesystem::remove_all(userDirectory); userDirectory = previous; }
+    } cleanup{previous};
+    std::ofstream(userFile("orders.txt")) << "1 0 delay 250\n1 0 end draw\n";
+    readOrders();
+    REQUIRE(scripted.size() == 1); REQUIRE(delaySteps.size() == 1); CHECK(delayMs == 0);
+    std::vector<save::Bytes> sent;
+    enabled = hosting = true;
+    origin = MissionOrigin::CommandLine;
+    session = std::make_unique<RecordedSession>(sent);
+    gate = std::make_unique<Lockstep>(0);
+    Lockstep peer(1);
+    for (const auto& packet : gate->takeOutgoing()) peer.receive(packet);
+    for (const auto& packet : peer.takeOutgoing()) gate->receive(packet);
+    unsigned ends = 0;
+    setEndMission([&](Outcome outcome) { CHECK(outcome == Outcome::Draw); ++ends; });
+    applyDelaySteps(); scriptOrders(true);
+    CHECK(delayMs == 0); CHECK(ends == 0);   // before step 1 completed
+    gate->beginTick(); gate->finishTick({});
+    applyDelaySteps(); CHECK(delayMs == 250);
+    scriptOrders(false); CHECK(ends == 0);   // no step starts in this call
+    scriptOrders(true); CHECK(ends == 1);
+    scriptOrders(true); CHECK(ends == 1);
+    readOrders();   // the next match reads its rows again
+    CHECK(nextScript == 0); CHECK(scripted.size() == 1); CHECK(delayMs == 0); CHECK(nextDelay == 0);
+    std::ofstream(userFile("orders.txt")) << "0 0 delay 251\n";
+    CHECK_THROWS_AS(readOrders(), std::runtime_error);
+    std::ofstream(userFile("orders.txt")) << "5 0 end tie\n";
+    CHECK_THROWS_AS(readOrders(), std::runtime_error);
 }
 void testContentLoadFailure() {
     for (auto kind : {content::Kind::ObjectType, content::Kind::MissionData}) {
@@ -1101,6 +1325,14 @@ void testTerminalRow() {
     REQUIRE(rows().size() == 1);
     CHECK(rows()[0] == "T 1 Won");
     endMission();
+    open(); lastHashTick = 3; missionEnded(Outcome::Draw); // A draw writes its T row too.
+    REQUIRE(rows().size() == 1);
+    CHECK(rows()[0] == "T 3 Draw");
+    CHECK(missionOver());
+    endMission();
+    beginMission("mc2_01", 12345); // A solo mission after the match does not inherit the headless end latch.
+    CHECK_FALSE(missionOver());
+    endMission();
     missionEnded(true); // Not enabled: nothing is written.
     CHECK_FALSE(trace.is_open());
 }
@@ -1140,6 +1372,7 @@ void testMissionLifecycle() {
         CHECK(lobbyPending.empty()); CHECK_FALSE(lobbyTransport); CHECK_FALSE(coopOpen);
         CHECK_FALSE(trace.is_open()); CHECK(missionOrigin() == MissionOrigin::None);
         CHECK(scripted.empty()); CHECK(nextScript == 0); CHECK(delayMs == 0); CHECK(forcedDesyncTick == 0);
+        CHECK(delaySteps.empty()); CHECK(nextDelay == 0); CHECK_FALSE(endCallback);
     };
     launch(firstSent);
     bindQueue(queue, std::make_unique<RuntimeAdmission>(), [&](sim::OrderEnvelope) { ++callbacks; return true; },
@@ -1167,6 +1400,9 @@ void testMissionLifecycle() {
     CHECK(callbacks == 0);
     CHECK_FALSE(missionHandshakePending);
     endMission(); clean();
+    // 219: two lobby matches in one folder keep two traces.
+    CHECK(std::filesystem::is_regular_file(userFile("session.trace")));
+    CHECK(std::filesystem::is_regular_file(userFile("session-2.trace")));
     // Command-line missions use the same complete cleanup without a lobby launch.
     origin = MissionOrigin::CommandLine;
     enabled = true;

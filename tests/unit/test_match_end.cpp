@@ -1,0 +1,72 @@
+// 219: the end of a network match (code/net/match_end.h).
+#include "doctest.h"
+#include "net/match_end.h"
+#include <vector>
+using namespace mc2::net;
+
+TEST_CASE("match end: the result waits for both games, a lost link or exactly five seconds") {
+    CHECK_FALSE(endWaitDone(false, false, 4999));
+    CHECK(endWaitDone(false, false, 5000));
+    CHECK(endWaitDone(true, false, 0));
+    CHECK(endWaitDone(false, true, 0));
+}
+TEST_CASE("match end: every outcome of a lobby match shows its page and touches no campaign, career or save") {
+    // A loaded career at `deployed` is never debriefed by a match (logistics.cpp careerDebrief/careerDebriefSave sit behind it).
+    const auto lobby = resultRoute(MissionOrigin::Lobby);
+    CHECK(lobby.page);
+    CHECK_FALSE(lobby.career); CHECK_FALSE(lobby.campaign); CHECK_FALSE(lobby.autosave); CHECK_FALSE(lobby.quit);
+    // --host/--join ends the process as before, without the campaign part.
+    const auto command = resultRoute(MissionOrigin::CommandLine);
+    CHECK(command.quit);
+    CHECK_FALSE(command.career); CHECK_FALSE(command.campaign); CHECK_FALSE(command.autosave); CHECK_FALSE(command.page);
+    // A solo mission keeps the stock flow.
+    for (auto origin : {MissionOrigin::SinglePlayer, MissionOrigin::None}) {
+        const auto solo = resultRoute(origin);
+        CHECK(solo.career); CHECK(solo.campaign); CHECK(solo.autosave);
+        CHECK_FALSE(solo.quit); CHECK_FALSE(solo.page);
+    }
+    CHECK(matchOutcome(1) == Outcome::Lost);
+    CHECK(matchOutcome(2) == Outcome::Lost);
+    CHECK(matchOutcome(3) == Outcome::Draw);
+    CHECK(matchOutcome(4) == Outcome::Won);
+    CHECK(matchOutcome(5) == Outcome::Won);
+    CHECK(std::string(outcomeText(Outcome::Draw)) == "Draw");
+    for (std::uint32_t value = 0; value < 8; ++value)
+        CHECK(validOutcome(value) == (value == 1 || value == 3 || value == 5));
+}
+TEST_CASE("match end: a match is torn down after its result, also with a finished campaign in memory") {
+    // mechcmd2_frame.cpp: before 219 a lost match with campaignOver() true kept the mission active and the link open.
+    CHECK(destroyAfterResult(MissionOrigin::Lobby, true, false, false));
+    CHECK(destroyAfterResult(MissionOrigin::CommandLine, true, false, false));
+    // A finished solo campaign keeps its mission for the final video, as before.
+    CHECK_FALSE(destroyAfterResult(MissionOrigin::SinglePlayer, true, false, false));
+    CHECK(destroyAfterResult(MissionOrigin::SinglePlayer, false, false, false));
+    CHECK(destroyAfterResult(MissionOrigin::SinglePlayer, true, true, false));
+    CHECK(destroyAfterResult(MissionOrigin::SinglePlayer, true, false, true));
+}
+TEST_CASE("match end: after a lobby start a later solo mission does not quit the game") {
+    CHECK_FALSE(justStartMissionAfterStart(true));   // the lobby start
+    CHECK(justStartMissionAfterStart(false));        // the editor start
+    CHECK_FALSE(campaignRewardsAllowed(true));
+    CHECK(campaignRewardsAllowed(false));
+}
+TEST_CASE("match end: the campaign's C-Bills and resource points come back; inventory and tables are not rebuilt") {
+    struct Data {
+        int cbills = 75000, rp = 123;
+        bool rpJustAdded = true;
+        std::vector<int> inventory{4, 8}, forceGroup{4}, tables{77, 99};
+        int getCBills() { return cbills; }
+        int getResourcePoints() { return rp; }
+        void addCBills(int delta) { cbills += delta; }
+        void setResourcePoints(long value) { rp = static_cast<int>(value); rpJustAdded = false; }
+    } data;
+    const auto ledger = CampaignLedger::capture(data);
+    const auto* inventory = data.inventory.data();
+    const auto* tables = data.tables.data();
+    // The match's mission sets its own resource points (mission_init.cpp) and kills add to them.
+    data.rp = 5000; data.rpJustAdded = false; data.cbills = 70000;
+    ledger.restore(data);
+    CHECK(data.cbills == 75000); CHECK(data.rp == 123); CHECK(data.rpJustAdded);
+    CHECK(data.inventory.size() == 2); CHECK(data.forceGroup.size() == 1);
+    CHECK(data.inventory.data() == inventory); CHECK(data.tables.data() == tables);
+}

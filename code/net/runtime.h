@@ -21,8 +21,7 @@ void lobbyReady(bool value);
 void lobbyStart();
 std::string takeLobbyStart();
 bool active();
-enum class MissionOrigin { None, SinglePlayer, CommandLine, Lobby };
-MissionOrigin missionOrigin();
+MissionOrigin missionOrigin();   // the enum is in match_end.h
 bool& lobbyVisible();
 inline bool lobbyFrontEndEligible(bool drawBackground) { return drawBackground; }
 void endMission();
@@ -48,7 +47,16 @@ bool requestMovieSkip();
 bool movieSkipAgreed();
 std::uint64_t nextTick();
 void stateHashes(std::uint64_t tick, const StateHash& values);
-void missionEnded(bool won); // One `T <last H tick> Won|Lost` trace row per mission, after the final H row.
-bool missionOver(); // The mission-end row has been written (headless peers quit on it: no results screen to leave).
+// One `T <last H tick> Won|Lost|Draw` trace row per mission, after the final H row; the end goes to the other game with it.
+void missionEnded(Outcome outcome);
+inline void missionEnded(bool won) { missionEnded(won ? Outcome::Won : Outcome::Lost); }
+// The agreed end, pumped once a frame after the T row (Mission::update runs only the frame part meanwhile): true once both games
+// finished the last step, the link is gone or 5 s have passed; every packet the test delay holds is sent first. A different
+// last hash or outcome stops the match here, on both games.
+bool pumpMissionEnd();
+// A scripted `<step> 0 end win|loss|draw` row (proof runs) ends the mission through this callback, on both games at the same step.
+using EndMission = std::function<void(Outcome)>;
+void setEndMission(EndMission callback);
+bool missionOver(); // The agreed end is over (headless peers quit on it: no results screen to leave); kept until the next mission.
 void objectiveRow(std::string_view statuses); // Trace-only `OBJ <tick> <one char per objective>` row when it changes (progress evidence; never hashed).
 }
