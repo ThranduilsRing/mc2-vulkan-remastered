@@ -509,14 +509,14 @@ TEST_CASE("unit icons: a stock vehicle with an install mech/<stem> picture draws
         query.vehicle = true;
         const bool bayServes = bayPictureServes(true, art.priority.at(bay), 1000000);
         CHECK_FALSE(bayServes);
-        // Storage, purchase and deployment (apply -> vehiclePick) and the salvage row (blit -> sheetCellPick): the same strip cell.
-        const Pick storage = art.registry.vehiclePick(art.priority, query, strip, false, bayServes);
+        // Storage, purchase and deployment (apply -> vehicleArt) and the salvage row (blit -> sheetCellPick): the same strip cell.
+        const Pick storage = art.registry.vehicleArt(art.priority, vehicleHudKeys(stem, "mcui_high7", "mcui_high8"), strip, query.index, stem, false, bayServes, 1000000);
         CHECK(storage.icon == own);
         CHECK_FALSE(storage.named);
         CHECK(art.registry.find(sheetCellPick(strip, 3, stem, false, bayServes, has)) == storage.icon);
         // Past the strip: neither draws the install picture; both fall to the silhouette.
         query.index = 30;
-        CHECK(art.registry.vehiclePick(art.priority, query, strip, false, bayServes).icon == nullptr);
+        CHECK(art.registry.vehicleArt(art.priority, vehicleHudKeys(stem, "mcui_high7", "mcui_high8"), strip, query.index, stem, false, bayServes, 1000000).icon == nullptr);
         CHECK(sheetCellPick(strip, 30, stem, false, bayServes, has).empty());
         // A mech of that stem keeps the install picture.
         query.vehicle = false;
@@ -531,12 +531,12 @@ TEST_CASE("unit icons: a stock vehicle with an install mech/<stem> picture draws
     query.vehicle = true;
     CHECK(bayPictureServes(true, 0, 1000000));
     CHECK(bayPictureServes(false, kBaseRank, 1000000));   // a mech keeps the install's loose picture past its sheet
-    CHECK(mod.registry.vehiclePick(mod.priority, query, strip, false, true).icon == bay);
+    CHECK(mod.registry.vehicleArt(mod.priority, vehicleHudKeys("igor_lifter", "mcui_high7", "mcui_high8"), strip, query.index, "igor_lifter", false, true, 1000000).icon == bay);
     CHECK(mod.registry.find(sheetCellPick(strip, 30, "igor_lifter", false, true, [&](const std::string& k) { return mod.registry.find(k) != nullptr; })) == bay);
     // Inside the strip its own cell comes first in both, as the salvage row orders them: storage never shows the picture instead.
     query.index = 0;
     const Icon* own = mod.registry.find(legacyKey(strip, 0));
-    CHECK(mod.registry.vehiclePick(mod.priority, query, strip, false, true).icon == own);
+    CHECK(mod.registry.vehicleArt(mod.priority, vehicleHudKeys("igor_lifter", "mcui_high7", "mcui_high8"), strip, query.index, "igor_lifter", false, true, 1000000).icon == own);
     CHECK(mod.registry.find(sheetCellPick(strip, 0, "igor_lifter", false, true, [&](const std::string& k) { return mod.registry.find(k) != nullptr; })) == own);
     CHECK_FALSE(bayPictureServes(true, 3, 1));   // a dependency's picture under the active mod's sheet
 }
@@ -549,4 +549,39 @@ TEST_CASE("unit icons: a vehicle skips a named HUD picture no mod owns (the inst
     CHECK(namedHudServesVehicle(true, 0));                     // the active mod's own picture
     CHECK(namedHudServesVehicle(true, 3));                     // a dependency's
     CHECK(namedHudServesVehicle(false, kBaseRank));            // mechs keep the install's named art
+}
+
+TEST_CASE("unit icons: a vehicle's named art is one lookup for storage and the salvage row, cooker strips included") {
+    using namespace unit_icons;
+    // tools/bt2018_mechs/mod_icons.py cooks <stem>_hud_<W>x<H> for an MCO chassis (the AssaultCopter); registry init files it under the
+    // mech HUD strip (mcui_high7), not the vehicle's own (mcui_high8). Both screens search the same key list.
+    Art art;
+    const std::string strip = unitSheet(kVehicleStrip, 1024, 1024);
+    art.cell(strip, 3);
+    const auto keys = vehicleHudKeys("assaultcopter", "mcui_high7", "mcui_high8");
+    CHECK(std::find(keys.begin(), keys.end(), "hud/mcui_high7/front/assaultcopter") != keys.end());
+    CHECK(std::find(keys.begin(), keys.end(), "hud/mcui_high8/front/assaultcopter") != keys.end());
+    CHECK(std::find(keys.begin(), keys.end(), "hud/front/assaultcopter") != keys.end());
+    const auto artOf = [&](long index, int sheetRank = 1000000) {
+        return art.registry.vehicleArt(art.priority, keys, strip, index, "assaultcopter", false, false, sheetRank);
+    };
+    CHECK(artOf(3).icon == art.registry.find(legacyKey(strip, 3)));            // no named art: the strip cell
+    const Icon* loose = art.icon("hud/front/assaultcopter", kBaseRank);          // the install's own picture: never a vehicle's
+    CHECK(artOf(3).icon == art.registry.find(legacyKey(strip, 3)));
+    const Icon* cooked = art.icon("hud/mcui_high7/front/assaultcopter", 0);      // the mod's cooked strip
+    CHECK(artOf(3).icon == cooked);
+    CHECK(artOf(3).icon != loose);
+    CHECK(artOf(3).hud == cooked);                                               // full colour, like the salvage row's picture
+    // The better rank wins whichever strip it sits in; a tie keeps the first key.
+    const Icon* vehicleStripArt = art.icon("hud/mcui_high8/front/assaultcopter", 0, 32);
+    CHECK(artOf(3).icon == cooked);
+    art.priority["hud/mcui_high7/front/assaultcopter"] = 2;
+    CHECK(artOf(3).icon == vehicleStripArt);
+    // A picture ranked below the sheet's source does not serve (rank 2 under a sheet at rank 1); the strip's rank-0 one still does.
+    CHECK(artOf(3, 1).icon == vehicleStripArt);
+    art.priority["hud/mcui_high8/front/assaultcopter"] = 3;
+    CHECK(artOf(3, 1).icon == art.registry.find(legacyKey(strip, 3)));
+    // The bt2018_ spelling of the same chassis finds the same cooked strip.
+    art.priority["hud/mcui_high8/front/assaultcopter"] = 0;
+    CHECK(art.registry.vehicleNamed(art.priority, vehicleHudKeys("bt2018_assaultcopter", "mcui_high7", "mcui_high8"), 1000000) == vehicleStripArt);
 }

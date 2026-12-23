@@ -106,6 +106,7 @@ protected:
 	float				scale;
 
 	long				iconPictureIndex;
+	long				csvIconIndex = 0;	// the chassis CSV's own cell (a mech-type vehicle's picture)
 	std::string			iconSheet;
 	long				ID;
 	std::string			fileName;

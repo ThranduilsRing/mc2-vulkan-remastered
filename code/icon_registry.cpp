@@ -365,6 +365,11 @@ bool cellBayServes(std::string_view stem, std::string_view sheet, bool vehicle) 
     const auto& [key, rank] = *found;
     return bayPictureServes(vehicle, rank, LookupModPriority(std::string(sheet).c_str()));
 }
+// The keys both vehicle lookups (apply, blit) search for a stem, at this window size.
+std::vector<std::string> vehicleKeys(std::string_view stem) {
+    const auto strip = [](bool vehicle) { return std::filesystem::path(hudIconSource(Environment.drawableWidth, Environment.screenWidth, vehicle).sheet).stem().string(); };
+    return vehicleHudKeys(stem, strip(false), strip(true));
+}
 }
 
 // Order: the mod's own art (CSV stem, then the author's MechName) -> its own HUD front art -> a sheet cell the
@@ -398,7 +403,8 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
     query.vehicle = subject.vehicle;
     // The template's sheet numbers mechs: a vehicle takes its own cell unless a mod brings art of its own, by the salvage row's lookup.
     auto pick = ownSheet.empty() ? registry.select(namedPriority, query)
-        : registry.vehiclePick(namedPriority, query, ownSheet, cellStockServes(query.stem, ownSheet), cellBayServes(query.stem, ownSheet, true));
+        : registry.vehicleArt(namedPriority, vehicleKeys(query.stem), ownSheet, index, query.stem, cellStockServes(query.stem, ownSheet),
+                              cellBayServes(query.stem, ownSheet, true), LookupModPriority(ownSheet.c_str()));
     const Icon* icon = pick.icon;
     // A chassis is one chassis whichever source owns its CSV: an MCO Atlas uses stock's Atlas art, an MCO Crab the bt2018 Crab.
     // Match by chassis name across sources, never by VFS rank, before any generic fallback.
@@ -408,7 +414,7 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
             if (const Icon* found = vehicleArt(key) ? registry.find(key) : nullptr) return found;
         return nullptr;
     };
-    if (!icon) {
+    if (!icon && ownSheet.empty()) {
         const std::string base = query.stem.starts_with("bt2018_") ? query.stem.substr(7) : query.stem;
         // A mod chassis without its own art (MCO Ranger, Assault Copter...) finds the strip cooked from its model
         // (tools/bt2018_mechs/mod_icons.py); its sheet index numbers the mod's sheet, never a stock HUD cell.
@@ -420,7 +426,7 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
     }
     // A mod chassis numbers the MC2X sheet its mod ships. A template that draws from another sheet (the deployment
     // slot) cannot serve that index, so take the cell from the mod's own sheet instead of a class silhouette (Omega drew Atlas).
-    if (!icon && modOwned(query.dataRank)) {
+    if (!icon && ownSheet.empty() && modOwned(query.dataRank)) {
         const std::string modSheet = "data/art/mc2x_mechicons.tga";
         if ((modSheet != sheet || subject.vehicle) && modOwned(LookupModPriority(modSheet.c_str()))) { icon = registry.find(legacyKey(modSheet, index)); pick.own = icon != nullptr; }
     }
@@ -493,20 +499,28 @@ void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, 
     const auto rankOf = [vehicle](std::string k) {
         return namedPriority.contains(k) && registry.find(k) && namedHudServesVehicle(vehicle, namedPriority.at(k)) ? namedPriority.at(k) : 1000001;
     };
-    // Authored art for exactly this draw size (hud/<side>/<stem>@WxH) beats resampling the single source.
-    const std::string exact = hudSizedKey(side, stem, width, height);
-    const auto pick = pickHudSingle(single, rankOf(single), exact, rankOf(exact));
-    const int singleRank = pick.rank, tieredRank = rankOf(tiered);
-    if (tieredRank < singleRank && !warned.contains("tiered-hud:" + tiered)) {
-        warned.insert("tiered-hud:" + tiered);
-        mc2::fmt::print_out("[ICON_REGISTRY] tiered mod HUD icon {} overrides the single-source icon\n", tiered);
-    }
-    const Icon* found = registry.lookupHud(pick.key, tiered, singleRank, tieredRank, key, LookupModPriority(sheet.c_str()));
-    // The sheet's cell, a stock cell under a pack's sheet, an MC2X bay picture, the mc2x_mechicons cell (sheetCellPick, as storage draws).
-    if (!found && !back) {
-        const std::string pickKey = sheetCellPick(canonical(sheet), index, stem, cellStockServes(stem, sheet), cellBayServes(stem, sheet, vehicle),
-            [](std::string_view k) { return registry.find(std::string(k)) != nullptr; });
-        found = pickKey.empty() ? nullptr : registry.find(pickKey);
+    const Icon* found = nullptr;
+    if (vehicle && !back) {
+        // A vehicle's front: one lookup with storage, purchase and deployment (apply): its named HUD art, else its sheet cell.
+        found = registry.vehicleArt(namedPriority, vehicleKeys(stem), canonical(sheet), index, stem, cellStockServes(stem, sheet),
+                                    cellBayServes(stem, sheet, true), LookupModPriority(sheet.c_str())).icon;
+    } else {
+        // Authored art for exactly this draw size (hud/<side>/<stem>@WxH) beats resampling the single source.
+        const std::string exact = hudSizedKey(side, stem, width, height);
+        const auto pick = pickHudSingle(single, rankOf(single), exact, rankOf(exact));
+        const int singleRank = pick.rank, tieredRank = rankOf(tiered);
+        if (tieredRank < singleRank && !warned.contains("tiered-hud:" + tiered)) {
+            warned.insert("tiered-hud:" + tiered);
+            mc2::fmt::print_out("[ICON_REGISTRY] tiered mod HUD icon {} overrides the single-source icon
+", tiered);
+        }
+        found = registry.lookupHud(pick.key, tiered, singleRank, tieredRank, key, LookupModPriority(sheet.c_str()));
+        // The sheet's cell, a stock cell under a pack's sheet, an MC2X bay picture, the mc2x_mechicons cell (sheetCellPick, as storage draws).
+        if (!found && !back) {
+            const std::string pickKey = sheetCellPick(canonical(sheet), index, stem, cellStockServes(stem, sheet), cellBayServes(stem, sheet, vehicle),
+                [](std::string_view k) { return registry.find(std::string(k)) != nullptr; });
+            found = pickKey.empty() ? nullptr : registry.find(pickKey);
+        }
     }
     // No art for this chassis on this side: a class silhouette (as the front lookup does), never the missing-texture checkerboard.
     // A ground vehicle takes strip cell 0 (a tank), as storage does; the install's named "infantry" picture is a helicopter.

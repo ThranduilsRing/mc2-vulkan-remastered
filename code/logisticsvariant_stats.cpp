@@ -15,6 +15,7 @@
 #include "purchase_catalog.h"
 #include "economy_rules.h"
 #include "icon_registry.h"
+#include "dobjtype.h"
 
 
 int LogisticsVariant::getCost( ) const 
@@ -743,10 +744,19 @@ bool LogisticsChassis::readFoot( FitIniFile& file, float tons, bool vehicle )
 
 void LogisticsChassis::readVehicleCell( FitIniFile& file )
 {
-	long index = 0;
-	if ( file.seekBlock( "General" ) != NO_ERR || file.readIdLong( "IconIndex", index ) != NO_ERR )
-		index = 0;	// GroundVehicle::init's default
-	iconPictureIndex = index;
+	// What the mission reads: a ground vehicle's picture is its fit's General IconIndex (GroundVehicle::init, 0 when absent); a mech-type
+	// object (the MCO copters) has none, its BattleMech reads the chassis CSV's cell (mech_loadout.cpp), the index already parsed.
+	long type = -1;
+	const bool mechObject = file.seekBlock( "ObjectClass" ) == NO_ERR && file.readIdLong( "ObjectTypeNum", type ) == NO_ERR && type == BATTLEMECH_TYPE;
+	if ( mechObject )
+		iconPictureIndex = csvIconIndex;
+	else
+	{
+		long index = 0;
+		if ( file.seekBlock( "General" ) != NO_ERR || file.readIdLong( "IconIndex", index ) != NO_ERR )
+			index = 0;
+		iconPictureIndex = index;
+	}
 	iconSheet = std::string( unit_icons::kVehicleStrip );
 }
 
