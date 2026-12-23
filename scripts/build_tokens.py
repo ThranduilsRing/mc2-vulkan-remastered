@@ -92,6 +92,20 @@ def _lane_held(live) -> int:
     return sum(int(rec.get("tokens") or 0) for _, rec in live if rec["state"] == "holder" and not rec.get("merge"))
 
 
+def _merge_live(live) -> bool:
+    return any(rec.get("merge") and rec["state"] in ("holder", "waiter") for _, rec in live)
+
+
+def lendable(live, total: int, reserve: int) -> int:
+    """Places of the merge reserve a lane build may work in now: none while a merge build is queued or at work, and all builds together never
+    get more than the pool."""
+    if _merge_live(live):
+        return 0
+    holders = [rec for _, rec in live if rec["state"] == "holder"]
+    lent = sum(int(rec.get("borrowed") or 0) for rec in holders)
+    return max(0, min(reserve, total - sum(int(rec.get("tokens") or 0) for rec in holders)) - lent)
+
+
 def _try_lock(fh) -> bool:
     try:
         if os.name == "nt":
@@ -113,9 +127,29 @@ class Tokens:
         self.handles, self.waited_s, self.total = handles, waited_s, total
         self.ticket = ticket
         self.burst = False   # True when an alone elastic lane build was granted more than it asked for
+        self.borrowed = 0    # places of the merge reserve this build works in without holding them; record and directory go with it
+        self.record = self.directory = None
 
     def __len__(self):
-        return len(self.handles)
+        return len(self.handles) + self.borrowed
+
+    def settle(self) -> str:
+        """For a build in borrowed places: "own" when the lane share had room and the build moved there, "merge" while a merge build is queued or
+        at work (the build must not start steps), else "lent"."""
+        if not self.borrowed:
+            return "own"
+        with _queue_lock(self.directory):
+            live = _live_tickets(self.directory)
+            if self.total - merge_reserve(self.total) - _lane_held(live) >= self.borrowed:
+                held = _take(self.directory, self.total, self.borrowed)
+                if len(held) == self.borrowed:
+                    self.handles, self.borrowed = held, 0
+                    self.record.update(tokens=len(held), borrowed=0)
+                    _write_ticket(self.ticket, self.record)
+                    return "own"
+                for fh in held:
+                    fh.close()
+            return "merge" if _merge_live(live) else "lent"
 
     def close(self):
         for fh in self.handles:
@@ -317,7 +351,7 @@ def _take(directory, total, limit):
 def acquire(want: int, total: int | None = None, directory: str | None = None, poll_s: float = 2.0, timeout_s: float | None = None,
             on_wait=None, sleep=time.sleep, clock=time.monotonic, *, owner=False, minimum=None, edges=None, tree=None,
             full_wait_s: float | None = None, backfill_age_s: float | None = None, quiet_wait: bool = True, elastic: bool = False,
-            on_still_waiting=None, heartbeat_s: float = HEARTBEAT_S) -> Tokens:
+            on_still_waiting=None, heartbeat_s: float = HEARTBEAT_S, borrow=None) -> Tokens:
     """Admit this ticket when tokens are free. The head of the queue takes its full width, or after full_wait_s whatever is free (at
     least the floor). A ticket behind the head may take its full width at once while the head is younger than backfill_age_s.
     A timeout returns an empty set and abandons the ticket. quiet_wait=False skips the quiet-XTX lease wait (the ssh pool: an ssh call is not an XTX build).
@@ -327,6 +361,9 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
     and an elastic burst is half of that lane share; a merge build (MC2_BOX_MERGE=1) starts at once with what is free (at least the floor,
     or the reserve where that is smaller: lanes can never take it), instead of waiting full_wait_s for the whole pool (12-17 bench: a merge waited 60 s for -j28).
     on_still_waiting(total, busy, waited_s) is called every heartbeat_s while queued (busy = tokens held by admitted builds).
+    borrow: a function that says whether the host lets lanes use the merge reserve now (build_borrow.host_free). The head may then start in places of
+    the reserve that no merge build uses. It locks none of them, so a merge build finds them free; the caller must run a build_borrow.Keeper, which
+    stops the build's next steps while a merge build is there.
     """
     total = total or pool_size()
     directory = directory or token_dir()
@@ -354,10 +391,12 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
         with _queue_lock(directory):
             record = _base_record(state="waiter", requested=want, owner=owner, edges=edges, tree=tree)
             path, ticket = _new_ticket(directory, record)
+        at_head = True
         while True:
+            may_borrow = bool(borrow and reserve and at_head and not (is_merge or owner or warm) and borrow())   # outside the lock: it looks at processes
             with _queue_lock(directory):
                 live = _live_tickets(directory)
-                busy = sum(int(rec.get("tokens") or 0) for _, rec in live if rec["state"] == "holder")
+                busy =sum(int(rec.get("tokens") or 0) for _, rec in live if rec["state"] == "holder")
                 waiters = _ordered_waiters(live)
                 position = next((i for i, (p, _) in enumerate(waiters) if p == path), None)
                 room = total if is_merge else max(0, lane_cap - _lane_held(live))
@@ -378,6 +417,16 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
                     held = held[:want]
                 else:
                     head_since, ok = None, False
+                at_head = position == 0
+                if not ok and at_head and may_borrow and want <= lendable(live, total, reserve):
+                    record.update(state="holder", tokens=0, borrowed=want, admitted=time.time())
+                    _write_ticket(ticket, record)
+                    for fh in held:
+                        fh.close()
+                    result = Tokens([], clock() - start, total, ticket)
+                    result.borrowed, result.record, result.directory = want, record, directory
+                    ticket, held = None, []
+                    return result
                 if ok:
                     record.update(state="holder", tokens=len(held), admitted=time.time())
                     _write_ticket(ticket, record)
@@ -592,7 +641,8 @@ def main(argv=None) -> int:
     cols = _lane_columns if args.lanes else (lambda rec: "")
     print(f"Pool: {snapshot['pool_size']} tokens; per-build floor: {snapshot['build_floor']}")
     for holder in snapshot["holders"]:
-        print(f"Holder pid={holder['pid']} worktree={holder['worktree']} tokens={holder['tokens']} held for {holder['held_s']:.1f}s{cols(holder)}")
+        print(f"Holder pid={holder['pid']} worktree={holder['worktree']} tokens={holder['tokens']}"
+              f"{' borrowed=' + str(holder['borrowed']) if holder.get('borrowed') else ''} held for {holder['held_s']:.1f}s{cols(holder)}")
     for position, waiter in enumerate(snapshot["waiters"], 1):
         print(f"Waiter {position} pid={waiter['pid']} worktree={waiter['worktree']} requested={waiter['requested']} "
               f"waiting for {waiter['waiting_s']:.1f}s{cols(waiter)}")

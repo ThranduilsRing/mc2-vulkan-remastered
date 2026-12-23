@@ -267,9 +267,10 @@ def warm_queue_wait_s():
 
 def pool_jobs(argv, owner=False, edges=None, tree=None):
     """Take build tokens from the host-wide pool (scripts/build_tokens.py) and rewrite -jN to the width obtained."""
+    import build_borrow
     import build_tokens
     idx, want = job_width(argv)
-    warm_run = os.environ.get("_MC2_WARM_BUILD") == "1"
+    warm_run =os.environ.get("_MC2_WARM_BUILD") == "1"
     # Keep one ticket for the entire wait; retrying timed-out acquisitions would lose FIFO position.
     def warm_wait(poll_s):   # a warm holds its tree lock while queued: give the tree back when a foreground build wants it
         time.sleep(poll_s)
@@ -278,7 +279,7 @@ def pool_jobs(argv, owner=False, edges=None, tree=None):
 
     tokens = build_tokens.acquire(
         want, owner=owner, timeout_s=warm_queue_wait_s() if warm_run else None, edges=edges, tree=tree, elastic=not (owner or warm_run),
-        **({"sleep": warm_wait} if warm_run else {}),
+        **({"sleep": warm_wait} if warm_run else {} if owner else {"borrow": build_borrow.host_free}),
         on_still_waiting=lambda total, busy, waited: print(f"[build-tokens] still queued ({busy}/{total} busy, waited {waited:.0f}s)", flush=True),
         on_wait=lambda total: print(f"[build-tokens] host pool of {total} jobs is busy; "
                                     f"queued ({'warm' if warm_run else 'owner' if owner else 'lane'})", flush=True))
@@ -499,9 +500,13 @@ def main():
     if ledger is not None:
         ledger["stats0"] = build_ledger.sccache_stats(env)
     command = subprocess.list2cmdline([NINJA, "-C", f"{root}/{tree}"] + argv)
+    import build_borrow
+    keeper = build_borrow.start(tokens)
     rc = under_vcvars(command, env, stop_when=warm_should_yield) if started is not None else under_vcvars(command, env)
     if started is not None and rc == 75:
         ledger_end(root, tree, ledger, rc, argv, tokens, lock_wait, env, note="warm yielded to a foreground build")
+        if keeper is not None:
+            keeper.close()
         if tokens is not None:
             tokens.close()
         if lock is not None:
@@ -509,6 +514,8 @@ def main():
         return 0
     if rc == 0 and not dry_run and relinks_mc2(argv) and drop_oversize_pdb(root, tree):
         rc = under_vcvars(command, env)  # Fresh full symbols from the same objects; no second compile.
+    if keeper is not None:
+        keeper.close()
     if rc == 0 and not dry_run:   # fresh build.ninja (cmake regenerated it): drop shader outputs whose source is gone
         prune_orphan_spv(root, tree, ninja_outputs(root, tree))
     if rc == 0 and not dry_run:   # an object whose deps still name another checkout would never rebuild on a header edit here
