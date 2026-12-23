@@ -389,6 +389,23 @@ def test_compare_only_judges_the_recorded_hook_receipt(tmp_path, monkeypatch, ca
     assert case == "green" or "never acted" in (out / "result.json").read_text()
 
 
+@pytest.mark.parametrize("left", ["trace-only", "config-line"])
+def test_compare_only_cannot_lose_the_hook(tmp_path, monkeypatch, left):
+    """242: copied traces alone fail --compare-only; without watch_hook.spec the game's [CONFIG v1] line still names the hook."""
+    monkeypatch.delenv(lp.HOOK_GATE, raising=False)
+    out = tmp_path / "proof"
+    (out / "session").mkdir(parents=True)
+    for peer in _hook_peers(out / "session", "all-refused"):
+        if left == "trace-only":
+            (peer / "stderr.log").unlink()
+        else:
+            with (peer / "stderr.log").open("a") as log:
+                log.write(f'[CONFIG v1] name={lp.HOOK_GATE} kind=string value="1:attack:2400:131747" src=env raw="1:attack:2400:131747"\n')
+    monkeypatch.setattr(sys, "argv", ["run_mp_loopback_proof.py", "--install", str(tmp_path), "--out", str(out), "--compare-only", "--ticks", "3600"])
+    assert lp.main() == 1
+    assert ("no stderr.log" if left == "trace-only" else "never acted") in (out / "result.json").read_text()
+
+
 def test_a_hook_role_run_is_pending(tmp_path, monkeypatch):
     """242: one role of a two-PC hook run cannot read the other game's receipt: it reports PENDING, never PASS."""
     monkeypatch.setenv(lp.HOOK_GATE, "1:attack:2400")

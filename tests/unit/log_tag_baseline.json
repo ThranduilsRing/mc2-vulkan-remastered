@@ -8524,6 +8524,65 @@
    "count": 1
   },
   {
+   "tag": "MP_WATCH_HOOK",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "local",
+    "tick",
+    "next_wid"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MP_WATCH_HOOK",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "part",
+    "target_part",
+    "twid"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MP_WATCH_HOOK",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "part",
+    "wid",
+    "next_wid"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MP_WATCH_HOOK",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "slot",
+    "local",
+    "mode",
+    "tick",
+    "unnumbered",
+    "pick",
+    "next_wid"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MP_WATCH_HOOK",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "slot",
+    "mode",
+    "orders"
+   ],
+   "count": 2
+  },
+  {
    "tag": "MSL",
    "ver": -1,
    "stream": "stdout",
@@ -16935,6 +16994,18 @@
    "count": 1
   },
   {
+   "tag": "WATCHID_FREE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "mission",
+    "net",
+    "free",
+    "cap"
+   ],
+   "count": 1
+  },
+  {
    "tag": "WATCHID_LOAD",
    "ver": -1,
    "stream": "stderr",
@@ -17491,6 +17562,8 @@
   "MOVER_COHERENCE",
   "MOVER_FIXTURE",
   "MP_DESYNC",
+  "MP_WATCH_HOOK",
+  "ORDER_INGRESS",
   "ORDER_LIVENESS_SUMMARY",
   "PAK_IO",
   "PERF",

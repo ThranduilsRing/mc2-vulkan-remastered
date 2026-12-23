@@ -106,9 +106,13 @@ def hook_tags(env: dict, root: Path) -> None:
 
 
 def hook_spec(peers) -> str | None:
-    """The hook spec a run was made with: the one a peer folder recorded, else the current environment's."""
+    """The hook spec a run was made with: the one a peer folder recorded (watch_hook.spec, or the game's own [CONFIG v1] line for the
+    gate), else the current environment's."""
     recorded = [(peer / "watch_hook.spec").read_text(encoding="utf-8").strip() for peer in peers if (peer / "watch_hook.spec").exists()]
-    return next(iter(recorded), None) or os.environ.get(HOOK_GATE) or None
+    marker = f"[CONFIG v1] name={HOOK_GATE} kind=string value=\""
+    for peer in peers:
+        recorded += [line.split(marker, 1)[1].split('"', 1)[0] for line in _peer_logs(peer).splitlines() if marker in line]
+    return next((spec for spec in recorded if spec), None) or os.environ.get(HOOK_GATE) or None
 
 
 def _peer_logs(peer: Path) -> str:
@@ -308,7 +312,7 @@ def parser():
     ap.add_argument("--install", required=True, type=Path)
     ap.add_argument("--role", choices=("host", "join", "both"), default="both")
     ap.add_argument("--endpoint", help="numeric host IP:port; join connects directly in single-role mode")
-    ap.add_argument("--compare-only", action="store_true", help="compare out/session/{host,client}/session.trace without launching")
+    ap.add_argument("--compare-only", action="store_true", help="compare out/session/{host,client} (session.trace and stderr.log) without launching")
     ap.add_argument("--client-install", type=Path, help="separate, privately writable client install")
     ap.add_argument("--allow-other-program", action="store_true", help="run although the two mc2.exe differ (a proof of the refusal itself)")
     ap.add_argument("--lease-wait", type=int, default=120, help="seconds to wait for the card of a rendered run when another lane holds it")
@@ -744,6 +748,9 @@ def main() -> int:
     if args.compare_only:
         try:
             peers = [args.out / "session/host", args.out / "session/client"]
+            if missing := [peer.name for peer in peers if not (peer / "stderr.log").exists()]:
+                # The game's stderr.log carries the run's settings and the hook receipt: a trace alone cannot show either.
+                raise ValueError(f"--compare-only needs each peer's whole folder; no stderr.log in {', '.join(missing)}")
             watch_hook = None
             if spec := hook_spec(peers):
                 hook_errors, watch_hook = hook_receipt_errors(peers, spec)
