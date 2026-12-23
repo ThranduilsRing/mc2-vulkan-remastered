@@ -367,3 +367,23 @@ def test_the_old_bytes_put_back_during_the_patched_build_are_not_accepted(wt, ba
         batch(("LG08", "a.cpp"), digest=digest)
     assert "src/a.cpp" in str(e.value) and tip(wt) == ""
     assert open(full, newline="").read() == CASTS
+
+
+@pytest.mark.parametrize("stop_on", [1, 2])               # 1: writing the patched bytes, 2: putting the old bytes back
+def test_a_stop_while_the_file_is_written_leaves_whole_bytes(wt, monkeypatch, stop_on):
+    full = os.path.join(wt, "src/a.cpp")
+    before = open(full, "rb").read()
+    real, opens = os.fdopen, []
+
+    def cut(fd, mode):                                    # the stop lands after the file is opened, before a byte is written
+        opens.append(1)
+        if len(opens) == stop_on:
+            real(fd, mode).close()
+            raise KeyboardInterrupt
+        return real(fd, mode)
+    monkeypatch.setattr(pf.os, "fdopen", cut)
+    with pytest.raises(KeyboardInterrupt):
+        pf.evaluate(job(wt), GOOD, wt, same_digest)
+    now = open(full, "rb").read()
+    assert now == before if stop_on == 1 else (b"[k, v]" in now and now.endswith(before[-20:]))   # whole old or whole patched bytes
+    assert sorted(os.listdir(os.path.dirname(full))) == ["a.cpp"]

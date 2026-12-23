@@ -223,6 +223,19 @@ def stamp(full):
     return st.st_mtime_ns, st.st_size
 
 
+def write_whole(full, data):
+    """Write through a sibling temp file and os.replace: a stop mid-write leaves the old bytes or the new ones, never a cut file."""
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(full), prefix=".pf-")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, full)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
 def edited_meanwhile(path):
     return SystemExit("patch_factory: %s was edited by somebody during the build; left as it is" % path)
 
@@ -270,8 +283,7 @@ def evaluate(job, answer, wt, digest_fn):
             return res
         ours.append(new)             # recorded before the write, so a stop during it still finds the file ours and puts `old` back
         stamps.append(None)
-        with open(full, "wb") as fh:
-            fh.write(new)
+        write_whole(full, new)
         stamps[-1] = stamp(full)
         new_digest = digest_fn(wt, path)
         if open(full, "rb").read() != new or stamp(full) != stamps[-1]:   # even the old bytes, or the old and then ours again
@@ -298,7 +310,7 @@ def evaluate(job, answer, wt, digest_fn):
         if now not in ours or (stamps[-1] is not None and stamp(full) != stamps[-1]):
             raise edited_meanwhile(path)
         if now != old:
-            open(full, "wb").write(old)
+            write_whole(full, old)
 
 
 # ---------------------------------------------------------------- real digest (build the file's object)

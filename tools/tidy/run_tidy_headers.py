@@ -119,6 +119,20 @@ def stamp(rel: str) -> tuple:
     return st.st_mtime_ns, st.st_size
 
 
+def write_whole(rel: str, data: bytes) -> None:
+    """Write through a sibling temp file and os.replace: a stop mid-write leaves the old bytes or the new ones, never a cut file."""
+    full = os.path.join(ROOT, rel)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(full), prefix=".rth-")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, full)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
 class Proof:
     """Applies a subset of the proposed header edits to the tree and compares every affected object with its pre-edit digest."""
 
@@ -156,8 +170,7 @@ class Proof:
                 foreign.append(h)
                 continue
             if now != want:
-                with open(os.path.join(ROOT, h), "wb") as fh:
-                    fh.write(want)
+                write_whole(h, want)
                 self.verified = None          # the objects on disk were built from other bytes
             self.on_disk[h] = want
             self.stamps[h] = stamp(h)
@@ -198,6 +211,8 @@ class Proof:
             digests = []
             for _ in range(2):
                 os.utime(os.path.join(ROOT, src), None)
+                if src in self.stamps:
+                    self.stamps[src] = stamp(src)   # our own touch, not a save (cpp-scope rewrites prove sources)
                 rc, failed = rts.ninja_objects_targets(self.tree_abs, [o], self.jobs)
                 if failed:
                     break
@@ -218,6 +233,7 @@ class Proof:
             self.apply(set(keep) | set(trial))
             bad = self.bad_objects()
             if bad:
+                self.check_built()            # find_noisy's touches set new stamps, so a save before them must be seen here
                 found = self.find_noisy(bad)
                 if found:
                     self.noisy |= found
