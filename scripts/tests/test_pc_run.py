@@ -1,6 +1,7 @@
 """tools/pc_run.py and scripts/pc_profile.py: the PC-only replacement for the box rows. Pure planning, no process is started."""
-import os
 import contextlib
+import io
+import os
 import re
 import subprocess
 import sys
@@ -935,6 +936,7 @@ def test_every_command_of_every_game_row_waits_as_long_as_the_run(tmp_path, monk
             started.setdefault(now[0], []).append(env.get("MC2_HOST_LEASE_TIMEOUT"))
     monkeypatch.setattr(pc_run.subprocess, "Popen", Child)
     monkeypatch.setattr(pc_run.row_watchdog, "watch", lambda *a, **k: (0, ""))
+    monkeypatch.setattr(pc_run, "AB_TREE", str(tmp_path / "before"))
     monkeypatch.setattr(pc_run, "PROOFS", tmp_path / "proofs")
     monkeypatch.setattr(pc_run, "git", lambda *a: "abc")
     monkeypatch.setattr(pc_run, "tree_dirty", lambda *a: "")
@@ -998,3 +1000,128 @@ def test_stock_files_unlike_the_seed_are_named_and_never_written(tmp_path, monke
     monkeypatch.setattr(gate_proc, "data_fingerprint_check", lambda *a, **k: ("OK", ""))
     pc_run.name_stray_stock(tmp_path / "lane", inst, said.append, seed)
     assert len(said) == 1
+
+
+@pytest.fixture
+def two_commits(tmp_path, monkeypatch):
+    """The lane's repo with two commits, and AB_TREE at the newer one with what its deploy cooked: a file git ignores, a new file, a link into shared data."""
+    def git(*a):
+        return console_child.run_console(subprocess.run, ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                         capture_output=True, text=True, check=True).stdout.strip()
+    git("init", "-q")
+    (tmp_path / ".gitignore").write_text("*.ktx2\nbuild64-ninja/\n/tree/\n/i/\n/o/\n/shared/\n")
+    for n in ("old", "new"):
+        (tmp_path / "a.txt").write_text(n)
+        git("add", ".gitignore", "a.txt")
+        git("commit", "-qm", n)
+    tree, shared = tmp_path / "tree", tmp_path / "shared"
+    git("worktree", "add", "-q", "--detach", str(tree))
+    for f in (tree / "data" / "cooked.ktx2", tree / "data" / "stray.txt", tree / "build64-ninja" / "a.obj", shared / "pak"):
+        f.parent.mkdir(exist_ok=True)
+        f.write_text("of the newer commit")
+    if sys.platform == "win32":
+        import _winapi
+        _winapi.CreateJunction(str(shared), str(tree / "link"))
+    monkeypatch.setattr(pc_run, "AB_TREE", str(tree))
+    return tree
+
+
+def _ab(monkeypatch, tmp_path, run_cmd, wait=0):
+    monkeypatch.delenv("MC2_PC_AB_TREE", raising=False)
+    monkeypatch.setattr(pc_run, "bootstrap_cmds", lambda inst: ([], []))
+    monkeypatch.setattr(pc_run, "run_cmd", run_cmd)
+    monkeypatch.setattr(pc_run, "INSTALL_ROOT", tmp_path / "i")
+    c = pc_run.Ctx(tmp_path, tmp_path / "i" / "x", tmp_path / "o", 4, lock_wait=wait)
+    log = io.BytesIO()
+    return pc_run.prep_ab(pc_run.plan("ab:HEAD~1", c), c, log), log.getvalue().decode()
+
+
+def test_the_before_side_is_the_before_commit_and_nothing_of_another(tmp_path, monkeypatch, two_commits):
+    """A deploy ships cooked files that git ignores; a checkout leaves those of the last turn where they are."""
+    seen = []
+
+    def run_cmd(cmd, *a):
+        if isinstance(cmd, list) and cmd[0] == "git":
+            return console_child.run_console(subprocess.run, cmd, capture_output=True).returncode
+        if isinstance(cmd, dict) and "scripts/ninja_build.py" in cmd["argv"]:
+            assert cmd["cwd"] == str(two_commits)
+            seen.append(sorted(p.relative_to(two_commits).as_posix() for p in two_commits.rglob("*") if p.is_file()))
+        return 0
+    assert _ab(monkeypatch, tmp_path, run_cmd)[0] == 0
+    assert seen == [[".git", ".gitignore", "a.txt", "build64-ninja/a.obj"]] and (two_commits / "a.txt").read_text() == "old"
+    assert (tmp_path / "shared" / "pak").read_text() == "of the newer commit"
+    (two_commits / "a.txt").write_text("somebody's work")
+    assert _ab(monkeypatch, tmp_path, run_cmd)[0] == pc_run.RC_INFRA and (two_commits / "a.txt").read_text() == "somebody's work" and len(seen) == 1
+
+
+def test_a_tree_of_the_callers_is_used_as_it_is(tmp_path, monkeypatch, two_commits):
+    monkeypatch.setattr(pc_run, "bootstrap_cmds", lambda inst: ([], []))
+    ran = []
+    monkeypatch.setattr(pc_run, "run_cmd", lambda cmd, *a: ran.append(cmd) or 0)
+    c = pc_run.Ctx(tmp_path, tmp_path / "i", tmp_path / "o", 4)
+    assert pc_run._ab_before(c, io.BytesIO(), two_commits, tmp_path / "x-abbefore", "HEAD~1", standing=False) == 0
+    assert all(isinstance(x, dict) for x in ran) and (two_commits / "data" / "cooked.ktx2").exists()
+
+
+def test_the_before_side_of_an_ab_row_builds_where_the_compile_cache_reaches(monkeypatch):
+    """12-22 23:30, lane 1091: the before tree was <scratch>/pc-ab-<sha>, and configure_ninja refused it. This asks that very refusal."""
+    import configure_ninja as cn
+    monkeypatch.delenv("MC2_ALLOW_COLD", raising=False)
+    monkeypatch.setattr(cn.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "base directories " + ",".join(cn.SCCACHE_FIXED_ROOTS).lower() + "\n"
+                                                                                      + cn.compile_cache_env(".")["SCCACHE_DIR"].replace("\\", "/").lower(), ""))
+    cn.ensure_cache_server(pc_run.AB_TREE, cn.compile_cache_env(pc_run.AB_TREE))   # sys.exit when it refuses
+    with pytest.raises(SystemExit, match="outside the cache-covered roots"):
+        cn.ensure_cache_server(f"{pc_run.SCRATCH_ROOT}/pc-ab-12345678", cn.compile_cache_env("."))
+
+
+def test_one_ab_row_at_a_time_and_a_waiting_one_deletes_nothing(tmp_path, monkeypatch, two_commits):
+    """Two runs of one lane have the same before install: the one that gave up deleted it under the other."""
+    before = tmp_path / "i" / "x-abbefore"
+    code = "import sys; sys.path[:0] = [%r, %r]; import pc_run\nwith pc_run.ab_turn(sys.argv[1], 0): pass" % (str(ROOT / "tools"), str(ROOT / "scripts"))
+    for folder in (before, two_commits):
+        with pc_run.ab_turn(folder, 1):
+            r = subprocess.run([sys.executable, "-c", code, str(folder)], capture_output=True, text=True)  # background-launch: allow python in a test
+            assert r.returncode and "TimeoutError" in r.stderr
+    (before / "mc2.exe").parent.mkdir()
+    (before / "mc2.exe").write_text("the other run's")
+    real, asked, ran = pc_run.ab_turn, [], []
+
+    def taken(folder, wait_s):
+        asked.append((Path(folder), wait_s))
+        raise TimeoutError("still held")
+    monkeypatch.setattr(pc_run, "ab_turn", taken)
+    assert _ab(monkeypatch, tmp_path, lambda *a: ran.append(a) or 0, 7)[0] == pc_run.RC_LOCK_TIMEOUT
+    assert asked == [(before, 7)] and not ran and (before / "mc2.exe").exists()
+
+    held = []
+
+    @contextlib.contextmanager
+    def turn(folder, wait_s):
+        with real(folder, wait_s):
+            held.append(Path(folder))
+            yield
+            held.remove(Path(folder))
+    monkeypatch.setattr(pc_run, "ab_turn", turn)
+    monkeypatch.setattr(pc_run, "_ab_before", lambda *a, **k: ran.append(list(held)) or 0)
+    monkeypatch.setattr(pc_run, "_ab_compare", lambda *a: ran.append(list(held)) or 0)
+    monkeypatch.setattr(pc_run, "_ab_cleanup", lambda *a: ran.append(list(held)))
+    assert _ab(monkeypatch, tmp_path, None)[0] == 0 and ran == [[before, two_commits], [before], [before]] and not held
+
+
+def test_a_before_tree_git_cannot_read_ends_the_row_and_not_the_run(tmp_path, monkeypatch, two_commits):
+    (two_commits / ".git").unlink()   # hidden on Windows: it cannot be overwritten
+    (two_commits / ".git").write_text("gitdir: nowhere")
+    rc, log = _ab(monkeypatch, tmp_path, lambda *a: 0)
+    assert rc == pc_run.RC_INFRA and "nowhere" in log
+
+
+def test_a_perf_row_takes_a_night_pose_and_arms(tmp_path):
+    ctx = pc_run.Ctx(pc_run.ROOT, tmp_path, tmp_path / "o", 4)
+    argv = pc_run.plan("perf:mc2_22@p12+night,mc2_01+off:MC2_X=0+on:MC2_X=1", ctx).cmds[0]["argv"]
+    assert argv[argv.index("--scenes") + 1] == "mc2_22@p12+night,mc2_01" and argv[-4:] == ["--arm", "off:MC2_X=0", "--arm", "on:MC2_X=1"]
+
+
+def test_every_stock_mission_can_be_timed_and_no_other(tmp_path):
+    ctx = pc_run.Ctx(pc_run.ROOT, tmp_path, tmp_path / "o", 4)
+    assert pc_run.unknown_name("perf:mc2_18,mc2_05-sweep,mc2_22@p12+night", ctx) == "" and pc_run.unknown_name("perf:battle-day", ctx) == ""
+    assert "no timing scene mc2_25" in pc_run.unknown_name("perf:mc2_25", ctx) and "mc2_18@p99" in pc_run.unknown_name("perf:mc2_18@p99", ctx)
