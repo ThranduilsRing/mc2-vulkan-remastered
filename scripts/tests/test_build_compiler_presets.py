@@ -508,16 +508,41 @@ def test_python_contract_selection_never_rebuilds_native_units(monkeypatch):
 
 @pytest.mark.parametrize("legacy", ["E:/mc2-compile-cache", "e:\\mc2-compile-cache\\", "A:/mc2-build/compile-cache", "G:/mc2-build/compile-cache"])
 def test_old_shell_cache_setting_migrates_to_c_cache_with_hard_cap(monkeypatch, legacy):
-    """12-17: the cache is C:/mc2-build-cache, capped at 25 GB; an old shell/user env (A:, G:, E:, SCCACHE_CACHE_SIZE=60G) never
-    points elsewhere or raises the cap."""
+    """12-17: the cache is C:/mc2-build-cache, capped at 55 GB (owner 12-22); an old shell/user env (A:, G:, E:, SCCACHE_CACHE_SIZE=25G)
+    never points elsewhere or changes the cap."""
     cn = bat.cn
     monkeypatch.setattr(cn, "SCCACHE_DIR", legacy)
-    monkeypatch.setenv("SCCACHE_CACHE_SIZE", "60G")
+    monkeypatch.setenv("SCCACHE_CACHE_SIZE", "25G")
+    monkeypatch.setattr(cn.cache_budget, "SIZE_CAP_FILE", "no such file")
     env = cn.compile_cache_env(str(ROOT))
     assert env["SCCACHE_DIR"] == "C:/mc2-build-cache"
-    assert env["SCCACHE_CACHE_SIZE"] == "25G"
+    assert env["SCCACHE_CACHE_SIZE"] == "55G" and env["SCCACHE_IDLE_TIMEOUT"] == "0"
     monkeypatch.setattr(cn, "SCCACHE_DIR", "C:\\mc2-build-cache\\")
-    assert cn.compile_cache_env(str(ROOT))["SCCACHE_CACHE_SIZE"] == "25G"
+    assert cn.compile_cache_env(str(ROOT))["SCCACHE_CACHE_SIZE"] == "55G"
+
+
+@pytest.mark.parametrize("busy", [False, True])
+def test_a_cache_server_with_the_wrong_size_is_named_and_restarted_when_idle(monkeypatch, capsys, busy):
+    """12-22: a server that an old tree starts with 25G deletes 30 GB at its first lookup."""
+    cn = bat.cn
+    if cn.os.name != "nt":
+        pytest.skip("Windows process inventory")
+    env = dict(cn.compile_cache_env(str(ROOT)), SCCACHE_CACHE_SIZE="55G")
+    calls, limit = [], ["25 GiB"]
+    def child(cmd, **kw):
+        calls.append(cmd[-1])
+        return SimpleNamespace(stdout=f"Cache location  Local disk: \"{env['SCCACHE_DIR']}\"\nBase directories  {env['SCCACHE_BASEDIRS'].replace(';', ', ')}\n"
+                                      f"Cache size  25 GiB\nMax cache size  {limit[0]}\n", returncode=0)
+    monkeypatch.setattr(cn.subprocess, "run", child)
+    monkeypatch.setattr(cn.proc, "names", lambda: {"cl.exe"} if busy else set())
+    monkeypatch.setattr(cn, "pin_cache_server", lambda: None)
+    cn.ensure_cache_server("A:/Games/mc2-slot01", env)
+    assert "WRONG SIZE: the running cache server keeps 25 gib, the limit is 55G" in capsys.readouterr().out
+    assert ("--start-server" in calls) == (not busy)
+    limit[0] = "55 GiB"
+    calls.clear()
+    cn.ensure_cache_server("A:/Games/mc2-slot01", env)
+    assert calls == ["-s"] and "WRONG SIZE" not in capsys.readouterr().out
 
 
 def test_cache_server_restart_also_stops_the_read_only_server(monkeypatch):

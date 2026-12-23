@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """cache_budget.py -- daily write budget for the shared compile cache on C: (owner 12-17 08:26).
 
-WHY: the compile cache lives on the C: SSD (C:/mc2-build-cache, capped at 25 GB) because heavy READS there are fine, but the owner does
+WHY: the compile cache lives on the C: SSD (C:/mc2-build-cache, capped at 55 GB, 12-22: size_cap) because heavy READS are fine, but the owner does
 not want hundreds of GB of WRITES to C: every day. So once the cache has written DAILY_WRITE_BUDGET bytes today, or C: has less than
 MIN_C_FREE free, every compile looks the cache up through a second, read-only sccache server (SCCACHE_LOCAL_RW_MODE=READ_ONLY on its
 own port): hits still replay, misses compile and store nothing. The switch is per compile (cc_launcher.py asks write_mode()), so it
@@ -16,12 +16,16 @@ c-cache-writes.csv. Stdlib only: cc_launcher.py runs under `python -S -E`.
 import csv
 import json
 import os
+import re
 import shutil
 import sys
 import time
 
 CACHE_DIR = "C:/mc2-build-cache"  # drive-path: ok owner-approved C: compile cache (owner 12-17 08:26), the only thing we write on C:
-SIZE_CAP = "25G"                  # sccache's LRU limit for that directory
+DEFAULT_SIZE_CAP = "55G"          # sccache's LRU limit for that directory (owner 12-22 22:18, 25G before) when SIZE_CAP_FILE gives none
+# The one place for the limit: every checkout reads it, so trees of different ages agree. An sccache server takes its limit when it starts and
+# DELETES what is above it at its first lookup, the read-only server too (measured 12-22): one with an old, smaller number costs the cache.
+SIZE_CAP_FILE = os.environ.get("MC2_CACHE_CAP_FILE", "A:/Games/mc2-ops/SCCACHE_CAP")
 DAILY_WRITE_BUDGET = 30 * 1024 ** 3
 MIN_C_FREE = 25 * 1024 ** 3
 RO_PORT = "4227"                  # the read-only server; the read-write one keeps sccache's default port (4226)
@@ -33,6 +37,22 @@ CSV_FIELDS = ["date", "bytes_written", "gb_written", "entries_written", "cache_g
 def _paths(state_dir):
     return (os.path.join(state_dir, "c-cache-budget.json"), os.path.join(state_dir, "c-cache-seen.json"),
             os.path.join(state_dir, "c-cache-writes.csv"), os.path.join(state_dir, "c-cache-budget.lock"))
+
+
+def size_bytes(text):
+    """Bytes of a size as sccache takes it ("55G") or prints it ("55 GiB"); None when it is not one."""
+    m = re.fullmatch(r"(\d+)\s*([kmgt])(?:i?b)?", text.strip().lower())
+    return int(m[1]) * 1024 ** ("kmgt".index(m[2]) + 1) if m else None
+
+
+def size_cap():
+    """The limit for CACHE_DIR: the first word of SIZE_CAP_FILE. A missing or unreadable file never makes the cache smaller."""
+    try:
+        with open(SIZE_CAP_FILE, encoding="utf-8") as f:
+            word = f.read().split()[0]
+    except (OSError, ValueError, IndexError):
+        return DEFAULT_SIZE_CAP
+    return word if size_bytes(word) else DEFAULT_SIZE_CAP
 
 
 def free_bytes(cache_dir=CACHE_DIR):
@@ -167,7 +187,8 @@ def sccache_env(base, mode):
     """The environment for one sccache client call: the read-only mode talks to (and auto-starts) the read-only server."""
     if mode == "rw":
         return None
-    return dict(base, SCCACHE_SERVER_PORT=RO_PORT, SCCACHE_LOCAL_RW_MODE="READ_ONLY")
+    # This server must end when idle (the main one stays): it never sees entries written after it started.
+    return dict(base, SCCACHE_SERVER_PORT=RO_PORT, SCCACHE_LOCAL_RW_MODE="READ_ONLY", SCCACHE_IDLE_TIMEOUT="600")
 
 
 def applies(cache_dir):

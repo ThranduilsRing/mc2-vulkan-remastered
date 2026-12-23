@@ -20,6 +20,7 @@ Then build with: py -3 scripts/ninja_build.py
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 
@@ -91,10 +92,11 @@ def compile_cache_env(root):
     # 12-16: G: (the old cache SSD) is dead; shells started before the user env moved to A: still carry SCCACHE_DIR=G:/...
     legacy = _is_legacy_cache_dir(SCCACHE_DIR)
     cache_dir = _DEFAULT_SCCACHE_DIR if legacy else SCCACHE_DIR
-    # The C: cache has a hard cap (owner 12-17: no more on C:); a user-env SCCACHE_CACHE_SIZE (60G/80G) never raises it.
-    size = cache_budget.SIZE_CAP if cache_budget.applies(cache_dir) else os.environ.get("SCCACHE_CACHE_SIZE", "50G")
+    # The C: cache has a hard cap (cache_budget.size_cap); a user-env SCCACHE_CACHE_SIZE never changes it.
+    size = cache_budget.size_cap() if cache_budget.applies(cache_dir) else os.environ.get("SCCACHE_CACHE_SIZE", "50G")
     return {"SCCACHE_DIR": cache_dir,
             "SCCACHE_CACHE_SIZE": size,
+            "SCCACHE_IDLE_TIMEOUT": "0",  # the server stays up: after an idle end an old tree could start the next one with its old limit
             "SCCACHE_BASEDIRS": ";".join(roots),
             "SCCACHE_DIRECT": "false"}  # direct mode keys on source text and can replay another checkout's stored include list
 
@@ -105,6 +107,12 @@ def server_base_dirs(shown):
         if ln.startswith("base directories"):
             return {_norm_root(x) for x in ln[len("base directories"):].split(",") if x.strip()}
     return set()
+
+
+def wrong_server_size(shown, wanted):
+    """The 'Max cache size' of `sccache -s` (already lower-cased) when it is not the wanted limit, else ""."""
+    m = re.search(r"^max cache size\s+(.+?)\s*$", shown, re.M)
+    return m[1] if m and wanted and cache_budget.size_bytes(m[1]) != cache_budget.size_bytes(wanted) else ""
 
 
 def ensure_cache_server(root, env_extra):
@@ -121,7 +129,11 @@ def ensure_cache_server(root, env_extra):
     shown = subprocess.run([SCCACHE_EXE, "-s"], env=env, capture_output=True, text=True,
                            **console_child.child_kwargs(redirected=True)).stdout.lower()
     wanted_dir = env_extra["SCCACHE_DIR"].replace("\\", "/").lower()
-    if server_base_dirs(shown) != {_norm_root(r) for r in roots} or wanted_dir not in shown.replace("\\", "/"):
+    size = wrong_server_size(shown, env_extra.get("SCCACHE_CACHE_SIZE", ""))
+    if size:
+        print(f"[sccache] WRONG SIZE: the running cache server keeps {size}, the limit is {env_extra['SCCACHE_CACHE_SIZE']} "
+              f"({cache_budget.SIZE_CAP_FILE}). It needs a restart on an idle host: py -3 scripts/configure_ninja.py --restart-cache-server", flush=True)
+    if size or server_base_dirs(shown) != {_norm_root(r) for r in roots} or wanted_dir not in shown.replace("\\", "/"):
         if os.name == "nt":
             try:
                 active = proc.names()
@@ -173,8 +185,10 @@ def restart_cache_server(force=False):
     shown = subprocess.run([SCCACHE_EXE, "-s"], env=env, capture_output=True, text=True,
                            **console_child.child_kwargs(redirected=True)).stdout.lower()
     ok = server_base_dirs(shown) == {_norm_root(r) for r in SCCACHE_FIXED_ROOTS}
-    print(f"[sccache] restarted; server base dirs {'match' if ok else 'DO NOT match'} the {len(SCCACHE_FIXED_ROOTS)} fixed roots")
-    return 0 if ok else 1
+    size = wrong_server_size(shown, env["SCCACHE_CACHE_SIZE"])
+    print(f"[sccache] restarted; server base dirs {'match' if ok else 'DO NOT match'} the {len(SCCACHE_FIXED_ROOTS)} fixed roots; "
+          f"limit {env['SCCACHE_CACHE_SIZE']}" + (f" NOT taken, the server says {size}" if size else ""))
+    return 0 if ok and not size else 1
 
 
 def pin_cache_server():
@@ -305,7 +319,7 @@ def main():
     ap.add_argument("--build", action="store_true",
                     help="also build mc2 after configuring")
     ap.add_argument("--no-compile-cache", action="store_true",
-                    help="opt out of the default: build through sccache (shared C:/mc2-build-cache, 25 GB cap, daily C: write budget: scripts/cache_budget.py), /Zi -> /Z7, PCH off")
+                    help="opt out of the default: build through sccache (shared C:/mc2-build-cache, 55 GB cap, daily C: write budget: scripts/cache_budget.py), /Zi -> /Z7, PCH off")
     ap.add_argument("--cache-pch", action="store_true", help="keep the precompiled header on (the cached tree defaults to PCH off)")
     ap.add_argument("--restart-cache-server", action="store_true",
                     help="orchestrator, idle host only: restart the sccache server so it covers every fixed root (slots, the worktree pool)")

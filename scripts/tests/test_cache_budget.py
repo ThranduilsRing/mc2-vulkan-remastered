@@ -90,6 +90,22 @@ def test_launcher_routes_to_read_only_server_only_for_the_c_cache(monkeypatch):
     assert cc_launcher.budget_env(base)["SCCACHE_LOCAL_RW_MODE"] == "READ_ONLY"
 
 
+def test_the_size_limit_comes_from_one_file_for_every_tree(monkeypatch, tmp_path):
+    cap = tmp_path / "SCCACHE_CAP"
+    monkeypatch.setattr(cb, "SIZE_CAP_FILE", str(cap))
+    assert cb.size_cap() == "55G"   # no file
+    cap.write_text("60G  # owner\n")
+    assert cb.size_cap() == "60G"
+    for bad in ("", "lots", "55", "0x7G"):
+        cap.write_text(bad)
+        assert cb.size_cap() == "55G"
+    assert cb.size_bytes("55G") == cb.size_bytes("55 GiB") == 55 * 1024 ** 3 and cb.size_bytes("55") is None
+
+
+def test_the_read_only_server_ends_when_idle():
+    assert cb.sccache_env({"SCCACHE_IDLE_TIMEOUT": "0"}, "ro")["SCCACHE_IDLE_TIMEOUT"] == "600"
+
+
 def test_budget_numbers_match_the_owner_rule():
-    assert cb.SIZE_CAP == "25G" and cb.DAILY_WRITE_BUDGET == 30 * 1024 ** 3 and cb.MIN_C_FREE == 25 * 1024 ** 3
+    assert cb.DEFAULT_SIZE_CAP == "55G" and cb.DAILY_WRITE_BUDGET == 30 * 1024 ** 3 and cb.MIN_C_FREE == 25 * 1024 ** 3
     assert cb.applies("c:\\mc2-build-cache\\") and not cb.applies("A:/mc2-build/compile-cache")
