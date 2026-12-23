@@ -961,7 +961,7 @@ def ensure_built(ctx: Ctx, need_toy: bool, dry: bool) -> int:
 
 
 def name_stray_stock(repo: Path, install: Path, say, seed: Path | None = None) -> None:
-    """Lane only, right after the deploy: is the install's data what the determinism and saveload baselines in `repo` were recorded on? 12-22: a stray
+    """Lane only, right after the deploy: is the install's data what this checkout's determinism and saveload baselines were recorded on? 12-22: a stray
     partisan.ini stopped 218 and 970 hours later, at their last rows. It only says so, with the names of the files that differ from the seed: nothing in an
     install is written here, because an edit that a deploy kept looks the same."""
     import sim_determinism as sd  # noqa: PLC0415
@@ -975,7 +975,8 @@ def name_stray_stock(repo: Path, install: Path, say, seed: Path | None = None) -
         for tree in sd.FINGERPRINT_TREES:
             sizes = [{f.relative_to(d).as_posix(): f.stat().st_size for f in (d / tree).rglob("*") if f.is_file()} for d in (install, seed)]
             odd += [rel for rel in sorted(sizes[0].keys() | sizes[1].keys()) if sizes[0].get(rel) != sizes[1].get(rel)
-                    and not rel.endswith((".cookstamp", ".biome.fit")) and not rel.lower().endswith(sd.PACKED_RENDER_ONLY_EXTS) and ".beauty/" not in rel]
+                    and not rel.endswith((".cookstamp", ".biome.fit")) and ".beauty/" not in rel
+                    and not (tree == "data/tgl" and rel.lower().endswith(sd.PACKED_RENDER_ONLY_EXTS))]
         more = f" and {len(odd) - 20} more" if len(odd) > 20 else ""
         say(f"[pc_run] NOTE install data is not what the determinism and saveload baselines were recorded on: {why}. Those rows will fail on it, unless this "
             f"branch changes that data and its baselines. Files unlike {seed}: {', '.join(odd[:20]) + more or 'none by size'}. If they are no work of this branch, "
