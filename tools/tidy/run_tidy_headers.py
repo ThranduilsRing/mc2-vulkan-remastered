@@ -428,8 +428,18 @@ def run_batch(args):
     return (1 if rejected else 0), False
 
 
+def build_every_object(tree_abs, jobs):
+    """Build every object of the tree's compile database (it lists the EXCLUDE_FROM_ALL targets too), so the dependency log that
+    `includer_map` reads holds all of them: a header is never proven over a part of its includers. A failing object stops the run."""
+    objs = sorted(target_to_source(tree_abs))
+    rc, failed = rts.ninja_objects_targets(tree_abs, objs, jobs)
+    if rc or failed:
+        raise SystemExit(f"tidy: {len(failed) or 'some'} object(s) of {tree_abs} do not build at this commit ({', '.join(sorted(failed)[:3])}); "
+                         f"a header proof needs every including object")
+
+
 @contextlib.contextmanager
-def own_root(name, commit, tree, modules=()):
+def own_root(name, commit, tree, modules=(), jobs=6):
     """Run in a worktree of `commit` of its own, with a fresh build tree: ROOT (here, in run_tidy_safe which batch_run uses, and in each of
     `modules`) is the worktree inside the block, so every read, write, build and commit of the tools, and of batch_run's proofs, is there.
     Yields the OwnWorktree."""
@@ -442,6 +452,7 @@ def own_root(name, commit, tree, modules=()):
             m.ROOT = own.path
         try:
             tidy_lock.prepare_tree(own.path, tree)
+            build_every_object(os.path.join(own.path, tree), jobs)
             yield own
         finally:
             for m in mods:
@@ -457,7 +468,7 @@ def main(argv=None) -> int:
         return 0
     if args.dry_run:
         return run_batch(args)[0]
-    with own_root("headers", args.commit, args.tree):
+    with own_root("headers", args.commit, args.tree, jobs=args.build_jobs):
         tree_abs = os.path.join(ROOT, args.tree)
         with tidy_lock.TidyLock(tree_abs):
             batches = 0

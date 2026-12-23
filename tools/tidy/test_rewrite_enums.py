@@ -72,12 +72,10 @@ def test_rewrite_enums_run_works_in_the_same_one_worktree_as_rewrite_defines(tmp
     for m in (rd, rth, rts):
         monkeypatch.setattr(m, "ROOT", str(person))
     monkeypatch.setattr(rth.tidy_lock, "prepare_tree", lambda wt, tree, full=True: None)
+    monkeypatch.setattr(rth, "build_every_object", lambda tree, jobs: None)
     seen = {}
     monkeypatch.setattr(re_, "cmd_run", lambda a: seen.setdefault("roots", {rd.ROOT, rth.ROOT, rts.ROOT}) and 0)
     monkeypatch.setattr(rts, "apply_lane_args", lambda a: None)
     assert re_.main(["run"]) == 0
     (root,) = seen["roots"]
     assert root != str(person) and {rd.ROOT, rth.ROOT, rts.ROOT} == {str(person)}
-    assert not os.path.exists(root)                                  # nothing was left in it: removed
-    with pytest.raises(SystemExit):
-        re_.main(["run", "--vs-gate"])

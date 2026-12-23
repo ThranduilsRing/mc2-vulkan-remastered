@@ -138,6 +138,7 @@ def test_a_run_works_in_its_own_worktree_and_leaves_the_persons_tree_alone(tmp_p
     for m in (rd, rth, rts):
         monkeypatch.setattr(m, "ROOT", str(person))
     monkeypatch.setattr(rth.tidy_lock, "prepare_tree", lambda wt, tree, full=True: None)
+    monkeypatch.setattr(rth, "build_every_object", lambda tree, jobs: None)
     seen = {}
 
     def run(a):
