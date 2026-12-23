@@ -368,9 +368,8 @@ UNIT_PARTS = 24
 UNIT_PARTS_AT_ONCE = 4
 
 
-def unit_parts(command, env):
-    """[(first, last)] ranges, 1-based, that together are every case `command` would run; the last one is open (None), so no case can fall
-    off the end. A case named */sweep* computes for seconds and is a range of its own. [] when the list cannot be read: run it whole."""
+def unit_cases(command, env):
+    """The names of the cases `command` would run, in its order. [] when the list cannot be read: run the program whole."""
     try:
         proc = subprocess.run([*command, "--list-test-cases"], cwd=REPO_ROOT, env=env, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=120, **console_child.child_kwargs(redirected=True))
@@ -378,17 +377,49 @@ def unit_parts(command, env):
         return []
     found = re.search(r"passing the current filters:\s*(\d+)", proc.stdout or "")
     count = int(found.group(1)) if found else 0
-    names = [line for line in (proc.stdout or "").splitlines() if not line.startswith(("[doctest]", "====="))]
+    names = [line for line in (proc.stdout or "").split("\n") if line and not line.startswith(("[doctest]", "====="))]
+    return names if proc.returncode == 0 and len(names) == count else []
+
+
+def unit_parts(names):
+    """[(first, last)] ranges, 1-based, that together are every case in `names`; the last one is open (None), so no case can fall off the
+    end. A case named */sweep* computes for seconds and is a range of its own."""
+    count = len(names)
     firsts = {1 + i * count // UNIT_PARTS for i in range(UNIT_PARTS)}
-    if len(names) == count:
-        firsts |= {n + after for n, name in enumerate(names, 1) if "/sweep" in name for after in (0, 1)}
+    firsts |= {n + after for n, name in enumerate(names, 1) if "/sweep" in name for after in (0, 1)}
     firsts = sorted(f for f in firsts if f <= count)
     return [(first, after - 1) for first, after in zip(firsts, firsts[1:])] + [(firsts[-1], None)] if firsts else []
 
 
-def run_unit_parts(command, env, parts):
-    """Run every range, UNIT_PARTS_AT_ONCE at a time, each with a temp folder of its own (many cases use fixed file names there).
-    Prints the outputs in the order of the cases. -> 0, None when a range timed out, else the first bad exit code."""
+def range_gap(log, ran, listed):
+    """(cases of `listed` that ran, what is missing for a pass or ""). Exit code 0 alone is no pass: the log must be there and end with
+    doctest's summary, and the program's own record (--cases-ran, tests/unit/test_main.cpp) must hold exactly the listed cases, in order."""
+    try:
+        *cases, end = ran.read_text(encoding="utf-8", errors="replace").removesuffix("\n").split("\n")
+    except OSError:
+        return 0, "no record of the cases that ran"
+    if not end.startswith("end "):
+        cases, end = [*cases, end] if end else cases, ""
+    if cases != listed:
+        at = next((i for i, pair in enumerate(zip(cases, listed)) if pair[0] != pair[1]), min(len(cases), len(listed)))
+        what = f"'{listed[at]}' did not run" if at < len(listed) else f"'{cases[at]}' is not in the list"
+        return sum(a == b for a, b in zip(cases, listed)), f"{len(cases)} cases ran, {len(listed)} are listed; {what}"
+    if end != "end 0":
+        return len(cases), "the program did not reach its end"
+    try:
+        text = log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return len(cases), "no log"
+    if not re.search(r"^\[doctest\] Status: SUCCESS!\s*\Z", text[-4000:], re.M):
+        return len(cases), "the log does not end with the summary of the test program"
+    return len(cases), ""
+
+
+def run_unit_parts(command, env, names):
+    """Run every range of the cases `names`, UNIT_PARTS_AT_ONCE at a time, each with a temp folder of its own (many cases use fixed file
+    names there). Prints the outputs in the order of the cases. -> 0 when every listed case ran and passed (range_gap), None when a range
+    timed out, else the first bad exit code, 1 for a range that ended with 0 without having shown all its cases."""
+    parts = unit_parts(names)
     home = Path(tempfile.mkdtemp(prefix="mc2-unit-"))
 
     def run(part):
@@ -396,21 +427,23 @@ def run_unit_parts(command, env, parts):
         temp = home / str(first)
         temp.mkdir()
         log, began = home / f"{first}.log", time.monotonic()
-        rc = run_with_tree_timeout([*command, f"--first={first}", *([f"--last={last}"] if last else [])], REPO_ROOT,
+        ran = home / f"{first}.ran"
+        rc = run_with_tree_timeout([*command, f"--cases-ran={ran}", f"--first={first}", *([f"--last={last}"] if last else [])], REPO_ROOT,
                                    {**env, "TEMP": str(temp), "TMP": str(temp), "TMPDIR": str(temp)}, UNIT_RUN_TIMEOUT_S, log_path=log, echo=False)
-        return rc, log, time.monotonic() - began
+        count, gap = range_gap(log, ran, names[first - 1:last])
+        return (1 if rc == 0 and gap else rc), log, time.monotonic() - began, count, gap if rc == 0 else ""
 
     try:
         with ThreadPoolExecutor(UNIT_PARTS_AT_ONCE) as pool:
             done = list(pool.map(run, parts))
-        for (first, last), (rc, log, _) in zip(parts, done):
+        for (first, last), (rc, log, _, _, gap) in zip(parts, done):
             print(log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "", end="")
             if rc != 0:
-                print(f"[contracts] mc2_tests cases {first}..{last or 'end'}: " + ("TIMED OUT" if rc is None else f"rc={rc}"))
+                print(f"[contracts] mc2_tests cases {first}..{last or 'end'}: " + ("TIMED OUT" if rc is None else f"INCOMPLETE: {gap}" if gap else f"rc={rc}"))
                 print_failed_cases(log)
-        bad = [rc for rc, _, _ in done if rc != 0]
-        print(f"[contracts] mc2_tests: every case ran, in {len(parts)} ranges, {UNIT_PARTS_AT_ONCE} at a time, {len(bad)} red; "
-              f"longest range {max(secs for *_, secs in done):.0f}s")
+        bad = [rc for rc, *_ in done if rc != 0]
+        print(f"[contracts] mc2_tests: {sum(d[3] for d in done)} of {len(names)} listed cases ran, in {len(parts)} ranges, "
+              f"{UNIT_PARTS_AT_ONCE} at a time, {len(bad)} red; longest range {max(d[2] for d in done):.0f}s")
         return None if None in bad else bad[0] if bad else 0
     finally:
         shutil.rmtree(home, ignore_errors=True)
@@ -445,9 +478,9 @@ def _run_unit_exe(bdir, config, preset, only, asan, started, target="mc2_tests")
     if asan:
         # The allocation probe owns leak checks; ASan supplies bounds and lifetime evidence.
         env.setdefault("ASAN_OPTIONS", "detect_leaks=0:halt_on_error=0:print_stacktrace=1")
-    parts = [] if only or asan or os.environ.get("MC2_GATE_NIGHTLY") == "1" else unit_parts(command, env)
-    if len(parts) > 1:
-        rc = run_unit_parts(command, env, parts)
+    names = [] if only or asan or os.environ.get("MC2_GATE_NIGHTLY") == "1" else unit_cases(command, env)
+    if names:
+        rc = run_unit_parts(command, env, names)
         return _unit_verdict(rc, "", started)
     unit_log = Path(tempfile.gettempdir()) / f"mc2_tests_{os.getpid()}.log"
     run_started = time.monotonic()
