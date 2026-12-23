@@ -346,20 +346,32 @@ def test_check_says_not_ready_on_a_python_older_than_314(tmp_path, capsys):
     assert "MISSING  Python 3.14 or newer" in out and "this is 3.13.9" in out and "Not ready" in out
 
 
-@pytest.mark.parametrize("sdks", ["", "6.0.428 [C:\\dotnet\\sdk]\n7.0.410 [C:\\dotnet\\sdk]\n"])
-def test_check_wants_a_dotnet_8_sdk_and_the_pinned_unitypy_not_just_their_names(tmp_path, capsys, sdks):
-    listed = type("Run", (), {"stdout": sdks})
+SDK8, SDK10 = "8.0.404 [C:\\dotnet\\sdk]\n", "10.0.100 [C:\\dotnet\\sdk]\n"
+RUNTIME8, RUNTIME10 = "Microsoft.NETCore.App 8.0.11 [C:\\dotnet\\shared]\n", "Microsoft.NETCore.App 10.0.0 [C:\\dotnet\\shared]\n"
+
+
+def dotnet_lists(sdks, runtimes):
+    return lambda cmd, **_: type("Run", (), {"stdout": sdks if cmd[1] == "--list-sdks" else runtimes})
+
+
+@pytest.mark.parametrize("sdks,runtimes", [("", RUNTIME8), ("6.0.428 [C:\\dotnet\\sdk]\n7.0.410 [C:\\dotnet\\sdk]\n", ""),
+                                           (SDK10, RUNTIME10)])   # runtime only; too old; 10 builds net8.0 but cannot run it
+def test_check_wants_a_dotnet_8_sdk_and_the_pinned_unitypy_not_just_their_names(tmp_path, capsys, sdks, runtimes):
     with patch.object(importer, "tool", return_value="x.exe"), patch.object(importer.shutil, "which", return_value="dotnet"), \
-         patch.object(importer.subprocess, "run", return_value=listed) as run, \
+         patch.object(importer.subprocess, "run", side_effect=dotnet_lists(sdks, runtimes)) as run, \
          patch.object(importer.importlib.util, "find_spec", return_value=True), \
          patch.object(importer.importlib.metadata, "version", return_value="1.10.0"):
         assert importer.check({"bt": tmp_path / "bt", "mw5": tmp_path / "mw5"}) == 1
     out = capsys.readouterr().out
-    assert run.call_args.args[0] == ["dotnet", "--list-sdks"]
+    assert [c.args[0] for c in run.call_args_list] == [["dotnet", "--list-sdks"], ["dotnet", "--list-runtimes"]]
     assert "MISSING  .NET 8 SDK (dotnet)" in out and "Not ready" in out
     assert "MISSING  Python package UnityPy 1.25.4" in out and "this Python has UnityPy 1.10.0" in out
-    listed.stdout = "8.0.404 [C:\\dotnet\\sdk]\n"
-    with patch.object(importer.shutil, "which", return_value="dotnet"), patch.object(importer.subprocess, "run", return_value=listed):
+
+
+@pytest.mark.parametrize("sdks,runtimes", [(SDK8, RUNTIME8), (SDK10, RUNTIME10 + RUNTIME8)])
+def test_a_dotnet_that_builds_and_runs_net8_is_found(sdks, runtimes):
+    with patch.object(importer.shutil, "which", return_value="dotnet"), \
+         patch.object(importer.subprocess, "run", side_effect=dotnet_lists(sdks, runtimes)):
         assert importer.dotnet_sdk() == "dotnet"
 
 
