@@ -52,6 +52,10 @@ float sunAlphaAt(int layer, vec2 st, bool alphaOn) {   // PROP-ARRAY-BUCKETS: a 
     if (alphaOn) return b == 1 ? textureLod(sunAlphaOn1, tc, 0.0).a : b == 2 ? textureLod(sunAlphaOn2, tc, 0.0).a : b == 3 ? textureLod(sunAlphaOn3, tc, 0.0).a : textureLod(sunAlphaOn0, tc, 0.0).a;
     return b == 1 ? textureLod(sunAlphaOff1, tc, 0.0).a : b == 2 ? textureLod(sunAlphaOff2, tc, 0.0).a : b == 3 ? textureLod(sunAlphaOff3, tc, 0.0).a : textureLod(sunAlphaOff0, tc, 0.0).a;
 }
+vec2 sunAlphaSize(int b, bool alphaOn) {   // base mip of bucket b in texels
+    if (alphaOn) return vec2(b == 1 ? textureSize(sunAlphaOn1, 0).xy : b == 2 ? textureSize(sunAlphaOn2, 0).xy : b == 3 ? textureSize(sunAlphaOn3, 0).xy : textureSize(sunAlphaOn0, 0).xy);
+    return vec2(b == 1 ? textureSize(sunAlphaOff1, 0).xy : b == 2 ? textureSize(sunAlphaOff2, 0).xy : b == 3 ? textureSize(sunAlphaOff3, 0).xy : textureSize(sunAlphaOff0, 0).xy);
+}
 bool sunCutoutKeeps(uint row, uint prim, vec2 bary) {
 #ifdef TERRAIN_OVERLAY_RECEIVER
     uint rowCount, stride;
@@ -68,7 +72,9 @@ bool sunCutoutKeeps(uint row, uint prim, vec2 bary) {
 }
 // Footprint-filtered cutout, matching rt_sun_shadow.slang. The receiver's world-space pixel size selects the mip on the hit triangle;
 // partial occlusion preserves sub-pixel wires while the bake and receivers without a footprint retain the binary mip-0 test.
-float sunCutoutOcclusion(uint row, uint prim, vec2 bary, mat4x3 o2w) {
+const float kSunCutoutGrazing = 0.125;         // a ray nearly in the hit plane stretches the pixel at most 1 / 0.125 = 8 times (the anisotropy limit)
+const float kSunCutoutCoverageScale = 1.0;     // mip alpha (an average of alpha) to the share of texels that pass the cut; 1.0 until measured offline on every cutout material
+float sunCutoutOcclusion(uint row, uint prim, vec2 bary, mat4x3 o2w, vec3 dir) {
 #ifdef TERRAIN_OVERLAY_RECEIVER
     uint rows, stride;
     sunRows.GetDimensions(rows, stride);
@@ -95,16 +101,41 @@ float sunCutoutOcclusion(uint row, uint prim, vec2 bary, mat4x3 o2w) {
     vec3 p2 = o2w * vec4(SUN_VBO_F(a2), SUN_VBO_F(a2 + 1u), SUN_VBO_F(a2 + 2u), 1.0);
     vec2 e1 = (uv1 - uv0) * vec2(m.uvScaleX, m.uvScaleY), e2 = (uv2 - uv0) * vec2(m.uvScaleX, m.uvScaleY);
     float uvArea = abs(e1.x * e2.y - e1.y * e2.x);
-    float worldArea = length(cross(p1 - p0, p2 - p0));
+    vec3 n = cross(p1 - p0, p2 - p0);
+    float worldArea = length(n);
     float g = footprint * sqrt(uvArea / max(worldArea, 1e-6));
-    float w = mix(0.02, 0.2, clamp(g * 64.0, 0.0, 1.0));
+    vec2 gx = vec2(g, 0.0), gy = vec2(0.0, g);
+    bool ellipse = worldArea > 1e-6 && dot(rtSunPixelDx, rtSunPixelDx) + dot(rtSunPixelDy, rtSunPixelDy) > 0.0;
+    if (ellipse) {
+        // Both pixel vectors slide along the ray onto the hit plane, then the triangle's dual edges turn them into texture gradients.
+        float dn = dot(dir, n);
+        dn = (dn < 0.0 ? -1.0 : 1.0) * max(abs(dn), kSunCutoutGrazing * worldArea);
+        vec3 qx = rtSunPixelDx - dir * (dot(rtSunPixelDx, n) / dn);
+        vec3 qy = rtSunPixelDy - dir * (dot(rtSunPixelDy, n) / dn);
+        vec3 b1 = cross(p2 - p0, n) / (worldArea * worldArea), b2 = cross(n, p1 - p0) / (worldArea * worldArea);
+        gx = dot(qx, b1) * e1 + dot(qx, b2) * e2;
+        gy = dot(qy, b1) * e1 + dot(qy, b2) * e2;
+        // Limit each axis to half the crop (st spans uvScale, the rest of the layer is zero padding) and keep the footprint inside it;
+        // a footprint that covers the crop reads the crop's centre, the mip chain there is its mean.
+        vec2 lim = 0.5 * vec2(m.uvScaleX, m.uvScaleY);
+        gx = clamp(gx, -lim, lim);
+        gy = clamp(gy, -lim, lim);
+        vec2 half_ = 0.5 * (abs(gx) + abs(gy));
+        st = clamp(st, half_, 2.0 * lim - half_);
+    }
     float a;
     vec3 tc = vec3(st, float(m.albedoLayer & 0xFFFF));
     int b = m.albedoLayer >> 16;
-    vec2 gx = vec2(g, 0.0), gy = vec2(0.0, g);
     if (alphaOn) a = b == 1 ? textureGrad(sunAlphaOn1, tc, gx, gy).a : b == 2 ? textureGrad(sunAlphaOn2, tc, gx, gy).a : b == 3 ? textureGrad(sunAlphaOn3, tc, gx, gy).a : textureGrad(sunAlphaOn0, tc, gx, gy).a;
     else a = b == 1 ? textureGrad(sunAlphaOff1, tc, gx, gy).a : b == 2 ? textureGrad(sunAlphaOff2, tc, gx, gy).a : b == 3 ? textureGrad(sunAlphaOff3, tc, gx, gy).a : textureGrad(sunAlphaOff0, tc, gx, gy).a;
-    return smoothstep(m.alphaCut - w, m.alphaCut + w, a);
+    float w = mix(0.02, 0.2, clamp(g * 64.0, 0.0, 1.0));
+    float crisp = smoothstep(m.alphaCut - w, m.alphaCut + w, a);
+    if (!ellipse) return crisp;
+    // Under one texel the crisp cut of 992; from two texels on the plain coverage (the share of texels that pass the cut), no second threshold.
+    vec2 size = sunAlphaSize(b, alphaOn);
+    float texels = max(length(gx * size), length(gy * size));
+    float coverage = clamp(a * kSunCutoutCoverageScale, 0.0, 1.0);
+    return mix(crisp, coverage, clamp(texels - 1.0, 0.0, 1.0));
 #endif
 }
 // A ray query cannot be a function parameter: the cutout-aware proceed loop is a macro.
@@ -127,7 +158,7 @@ float rtSunRayOcclusion(vec3 origin, vec3 dir) {
     while (rayQueryProceedEXT(query)) {
         uint row = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, false) + uint(rayQueryGetIntersectionGeometryIndexEXT(query, false));
         transmittance *= 1.0 - sunCutoutOcclusion(row, uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false)),
-            rayQueryGetIntersectionBarycentricsEXT(query, false), rayQueryGetIntersectionObjectToWorldEXT(query, false));
+            rayQueryGetIntersectionBarycentricsEXT(query, false), rayQueryGetIntersectionObjectToWorldEXT(query, false), dir);
         if (transmittance < 0.02) rayQueryConfirmIntersectionEXT(query);
     }
     return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 1.0 - transmittance;

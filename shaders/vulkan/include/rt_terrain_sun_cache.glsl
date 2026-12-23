@@ -41,6 +41,11 @@ uint terrainSunCellWord(bool lit, float heightMin, float heightMax) {
     return 1u | (lit ? 2u : 0u) | (uint(lo) << 2) | (uint(hi) << 17);
 }
 
+// The receiver's two pixel vectors on the ground (ddx and ddy of its world position), set beside rtSunPixelWorld; the cache switch keeps the
+// one number. Zero (water, a receiver that does not set them) keeps the single-size cutout filter.
+vec3 rtSunPixelDx = vec3(0.0);
+vec3 rtSunPixelDy = vec3(0.0);
+
 #ifndef MC2_RT_SUN_BAKE
 // Screen footprint switch (owner spec 12-04, relaxed to a tunable 12-09): the cache is read only where one 2.5 wu texel spans at most
 // terrainSun[6] screen pixels (the bake's header word, default and MC2_VK_SUN_CACHE_PX in vk_rt_scene.cpp) in the direction that magnifies
