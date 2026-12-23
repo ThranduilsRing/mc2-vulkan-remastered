@@ -55,11 +55,12 @@ void BattleMech::resolveVehicleContacts (glm::vec3& newPosition, glm::vec3& vel,
 			GroundVehiclePtr vehicle = static_cast<GroundVehiclePtr>(other);
 			if (vehicle->isCaptureTargetOf(this))   // closing on a vehicle to capture it
 				continue;
-			if (result == mc2::collision::StepResult::Crush && vehicle->crushedBy(this))   // crushed: the wreck stays, the mech walks on
+			const bool client = MPlayer && !MPlayer->isServer();   // the server's kill and ram damage reach a client as hits
+			if (result == mc2::collision::StepResult::Crush && (client || vehicle->crushedBy(this)))   // crushed: the wreck stays, the mech walks on
 				continue;
 			// Blocked (heavier than half, or a light one that could not die): stop short of it.
 			const auto order = getPilot() ? getPilot()->getCurTacOrder() : nullptr;
-			if (order && order->code == TACTICAL_ORDER_ATTACK_OBJECT && order->attackParams.method == ATTACKMETHOD_RAMMING && order->getRamTarget() == other)
+			if (!client && order && order->code == TACTICAL_ORDER_ATTACK_OBJECT && order->attackParams.method == ATTACKMETHOD_RAMMING && order->getRamTarget() == other)
 			{
 				// A ram order against a vehicle that blocks never overlaps it, so the cell-based collision never runs: deliver the same hit here (its 2 s pause is inside).
 				other->getObjectType()->handleCollision(other, this);
