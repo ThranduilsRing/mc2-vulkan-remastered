@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -26,10 +27,21 @@ nt_only = pytest.mark.skipif(os.name != "nt", reason="hardlinks and ChangeTime a
 
 @pytest.fixture(autouse=True)
 def registry(monkeypatch, tmp_path):
-    """No test sees the real claims. registry({worktree: name}) writes them."""
+    """No test sees the real claims. registry((worktree, name, hours since the hand-out), ...) writes them."""
     store = tmp_path / "registry.json"
     monkeypatch.setenv("MC2_LANE_REGISTRY_PATH", str(store))
-    return lambda claims: store.write_text(json.dumps({"lanes": {n: {"name": n, "worktree": w} for w, n in claims.items()}}), encoding="utf-8")
+
+    def write(*claims):
+        utc = lambda hours: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - hours * 3600))  # noqa: E731
+        store.write_text(json.dumps({"lanes": {n: {"name": n, "worktree": w, "registered_utc": utc(h), "last_touch_utc": utc(h),
+                                                 "note": "" if "session" in n else "make_wt pool root"} for w, n, h in claims}}), encoding="utf-8")
+    return write
+
+
+def used(install, hours):
+    """The install was made ready that long ago."""
+    state = si.read_state(install)
+    (install / si.STATE).write_text(json.dumps({**state, "at": time.time() - hours * 3600}), encoding="utf-8")
 
 
 @pytest.fixture
@@ -54,6 +66,11 @@ def content(root):
             if p.is_file() and p.name not in si.OWN and not p.name.startswith((".lane-", ".seed-"))}
 
 
+def put_aside(place):
+    return {p.relative_to(place.seed.parent / "_left/pc-lane-06").as_posix().split("/", 1)[1]: p.read_bytes()
+            for p in (place.seed.parent / "_left").rglob("*") if p.is_file()}
+
+
 def clean(place):
     return si.differences(place.path, place.seed) == [] and not (place.path / si.MARKER).exists()
 
@@ -71,8 +88,8 @@ def test_the_next_lane_finds_the_seeds_state_whatever_the_last_one_left(place):
     place("lane-2")
     assert clean(place) and content(install) == new and content(place.seed) == seed_before
     assert not (install / "empty").exists() and not (install / "cache").exists()
-    left = {p.relative_to(place.seed.parent / "_left/pc-lane-06").as_posix() for p in (place.seed.parent / "_left").rglob("*") if p.is_file()}
-    assert left == {"options.cfg", "savegame/a.sav", "logs/run.log", "data/textures/2.txm", "empty/dir/f"}
+    assert put_aside(place) == {"mc2.exe": b"another build", "mc2_base.exe": b"before", "options.cfg": b"fov=120", "savegame/a.sav": b"a save", "logs/run.log": b"log",
+                                "data/textures/1.txm": b"the game wrote here", "data/textures/2.txm": b"generated", "stock.fst": b"changed data", "empty/dir/f": b""}
     dumps = [p.name for p in place.crashes.rglob("*") if p.is_file()]
     assert sorted(dumps) == ["mc2.exe", "x.dmp"]                                               # a dump leaves with the exe it needs
 
@@ -244,49 +261,160 @@ def test_the_tool_refuses_a_lane_install_with_an_alarm_and_takes_a_named_excepti
     assert new.is_dir() and len(judged[1]) == 1
 
 
-def test_a_deploy_of_another_branch_refreshes_first_and_the_same_branch_does_not(tmp_path):
-    install = tree(tmp_path / "pc-lane-06", {".deployed_manifest.csv": b"m", si.STATE: json.dumps({"for": "claude/one", "copies": {}}).encode()})
+def test_a_deploy_of_another_lane_refreshes_first_and_the_same_lane_does_not(tmp_path, registry):
+    install = tree(tmp_path / "wt-pool-22", {".deployed_manifest.csv": b"m"})
     calls, codes, waits = [], [2, 0], []
 
     def run(argv, **_):
         calls.append(argv[-1])
         return subprocess.CompletedProcess(argv, codes.pop(0) if codes else 0)
+    registry((POOL, "one", 3))
+    si.claim(install, "claude/one")
+    used(install, 2)
     assert not si.hand_over(install, "claude/one", run=run) and calls == []
+    registry((POOL, "two", 1))
+    assert not si.hand_over(install, "claude/one", run=run)                                   # the same branch again (rework): its own work stays
     assert si.hand_over(install, "claude/two", run=run, pause=waits.append)                   # the seed was being renewed the first time
     assert calls == ["claude/two"] * 2 and waits == [si.SEED_BUSY_S]
-    (install / si.MARKER).write_text("{}")
-    assert si.hand_over(install, "claude/one", run=run)                                       # half done: again, whoever asks
-    own = tree(tmp_path / "owner-test-x", {".deployed_manifest.csv": b"m"})
-    assert not si.hand_over(own, "claude/two", run=run)
     codes[:] = [5]
     with pytest.raises(SystemExit):
-        si.hand_over(install, "claude/three", run=run)
+        si.hand_over(install, "claude/two", run=run)
+    si.claim(install, "claude/two")
+    assert not si.hand_over(install, "claude/two", run=run)
+    (install / si.MARKER).write_text("{}")
+    assert si.hand_over(install, "claude/two", run=run)                                       # half done: again, whoever asks
+    own = tree(tmp_path / "owner-test-x", {".deployed_manifest.csv": b"m", si.MARKER: b"{}"})
+    assert not si.hand_over(own, "claude/two", run=run)
 
 
-def test_a_new_install_is_the_lanes_that_made_it(tmp_path):
-    """Else the lane's second deploy took it for another lane's, and deleted the kept exe and moved the saves away."""
-    install, asked = tree(tmp_path / "pc-lane-06", {".deployed_manifest.csv": b"m"}), []
-    run = lambda argv, **_: asked.append(argv[-1]) or subprocess.CompletedProcess(argv, 0)  # noqa: E731
-    si.finish(install, "", {"system.cfg": [1]})
+def test_without_a_claim_nobody_can_say_that_another_lane_had_it(tmp_path):
+    install = tree(tmp_path / "pc-lane-06", {".deployed_manifest.csv": b"m"})
+    si.finish(install, "claude/one", {"system.cfg": [1]})
     si.claim(install, "claude/one")
-    assert si.read_state(install)["copies"] == {"system.cfg": [1]} and not si.hand_over(install, "claude/one", run=run) and asked == []
-    assert si.hand_over(install, "", run=run) and asked == ["detached"]                         # a detached tree is another user
-    si.claim(install, "")
-    assert not si.hand_over(install, "", run=run) and si.hand_over(install, "claude/one", run=run)      # and so is the lane after it
+    assert si.read_state(install)["copies"] == {"system.cfg": [1]}
+    assert not any(si.hand_over(install, b, run=None) for b in ("claude/one", "claude/two", ""))
+    run = lambda argv, **_: subprocess.CompletedProcess(argv, 0)  # noqa: E731
     assert si.hand_over(install, "", run=run, force=True)
+
+
+POOL = paths.SCRATCH_ROOT + "/wt-pool-22"
 
 
 def test_the_claim_of_the_place_says_whose_the_install_is(tmp_path, registry):
     """Two detached studies one after the other are two users; one lane that checks out a commit, or deploys from another tree, is one."""
     install, asked = tree(tmp_path / "wt-pool-22-b", {".deployed_manifest.csv": b"m"}), []
     run = lambda argv, **_: asked.append(argv[-1]) or subprocess.CompletedProcess(argv, 0)  # noqa: E731
-    registry({"D:/mc2-tmp/wt-pool-22": "study-one", "D:/mc2-tmp/wt-pool-23": "other"})
+    registry((POOL, "study-one", 3), (paths.SCRATCH_ROOT + "/wt-pool-23", "other", 0))
     si.claim(install, "")
+    used(install, 2)
+    assert si.read_state(install)["for"] == "study-one"
     assert not si.hand_over(install, "", run=run) and not si.hand_over(install, "claude/any-branch", run=run)
-    registry({"D:/mc2-tmp/wt-pool-22": "study-two"})
-    assert si.hand_over(install, "", run=run) and asked == ["study-two"]
+    registry((POOL, "study-two", 1))
+    assert si.hand_over(install, "", run=run) and asked == ["detached"]
     (tmp_path / "registry.json").write_text("{", encoding="utf-8")
-    assert not si.hand_over(install, "claude/x", run=run) and asked == ["study-two"]            # unreadable: nothing of a running lane goes
+    assert not si.hand_over(install, "claude/x", run=run) and len(asked) == 1                   # unreadable: nothing of a running lane goes
+
+
+@pytest.mark.parametrize("also", [
+    ("G:/mc2-tmp/wt-pool-22", "a-dead-lane", 300),                                              # the same folder name on a drive that is gone
+    (POOL, "a-session", 19), (POOL, "z-session", 1)])                                           # a second claim of the same lane, before and after its deploy
+def test_a_lane_that_outlives_its_claim_keeps_its_install(tmp_path, registry, also):
+    """Review of 54a4e052: with the claims stale the first name in the alphabet had the place, and the lane's exes and options went in the middle of its work."""
+    install = tree(tmp_path / "wt-pool-22", {".deployed_manifest.csv": b"m"})
+    registry((POOL, "m-lane", 20), also)
+    si.claim(install, "")
+    used(install, 5)
+    assert not si.hand_over(install, "", run=None) and not si.hand_over(install, "claude/branch", run=None)
+
+
+def test_a_dead_claim_of_the_same_tree_does_not_hide_the_next_lane(tmp_path, registry):
+    install, asked = tree(tmp_path / "wt-pool-22", {".deployed_manifest.csv": b"m"}), []
+    run = lambda argv, **_: asked.append(1) or subprocess.CompletedProcess(argv, 0)  # noqa: E731
+    si.claim(install, "")
+    used(install, 90)
+    registry((POOL, "dead", 100), (POOL, "alive", 2))                                          # stale since long when the tree was handed out again
+    assert si.holder(install)[0] == "alive" and si.hand_over(install, "", run=run) and asked == [1]
+
+
+@pytest.mark.parametrize("deployed_hours_ago", [0, 9])
+def test_an_install_from_before_the_change_is_adopted(tmp_path, registry, deployed_hours_ago):
+    """It has no state. Three lanes had one on 12-23, one with three exes of its A/B in it. From the next hand-out on it is refreshed like any other."""
+    install, asked = tree(tmp_path / "wt-pool-22", {".deployed_manifest.csv": b"m", "mc2_base_log.exe": b"kept"}), []
+    run = lambda argv, **_: asked.append(1) or subprocess.CompletedProcess(argv, 0)  # noqa: E731
+    os.utime(install / ".deployed_manifest.csv", (time.time() - deployed_hours_ago * 3600,) * 2)
+    registry((POOL, "1092-r3", 4))
+    assert not si.hand_over(install, "claude/x", run=run) and si.read_state(install)["for"] == "1092-r3" and asked == []
+    used(install, 3)
+    registry((POOL, "next", 1))
+    assert si.hand_over(install, "claude/y", run=run) and asked == [1]
+
+
+def test_a_name_that_gets_another_tree_has_it_since_then(registry, tmp_path):
+    sys.path.insert(0, str(ROOT / "tools/repo_intel"))
+    import lane_registry
+    registry((paths.SCRATCH_ROOT + "/wt-pool-21", "study", 30))
+    since = lambda: json.loads((tmp_path / "registry.json").read_text())["lanes"]["study"]["registered_utc"]  # noqa: E731
+    first = since()
+    lane_registry.register_lane(ROOT, "study", worktree=paths.SCRATCH_ROOT + "/wt-pool-21")
+    assert since() == first
+    lane_registry.register_lane(ROOT, "study", worktree=POOL)
+    assert since() > first
+
+
+@nt_only
+def test_two_wrong_refreshes_in_a_row_and_a_stopped_one_lose_nothing(place, monkeypatch):
+    install, real = place.path, si._swap_in
+    tree(install, {"savegame/a.sav": b"a save", "options.cfg": b"1", "mc2_a.exe": b"A", "mods/mine/mine.cfg": b"mod option"})
+    (install / "data/textures/1.txm").write_bytes(b"changed")
+    monkeypatch.setattr(si, "_swap_in", lambda make, target: (_ for _ in ()).throw(KeyboardInterrupt))
+    with pytest.raises(KeyboardInterrupt):
+        place("lane-2")
+    monkeypatch.setattr(si, "_swap_in", real)
+    tree(install, {"savegame/b.sav": b"another"})
+    place("lane-2")
+    tree(install, {"savegame/c.sav": b"a third"})
+    place("lane-3")
+    assert put_aside(place) == {"savegame/a.sav": b"a save", "savegame/b.sav": b"another", "savegame/c.sav": b"a third", "options.cfg": b"1", "mc2_a.exe": b"A",
+                                "mods/mine/mine.cfg": b"mod option", "data/textures/1.txm": b"changed"} and clean(place)
+
+
+@nt_only
+def test_the_exe_a_deploy_wrote_is_not_put_aside(place):
+    """Else every change of lane kept another copy of the build."""
+    exe = place.path / "mc2.exe"
+    dp.replace_file(tree(place.path, {"new.tmp": b"another build"}) / "new.tmp", exe)
+    dp.write_manifest(str(place.path), {"mc2.exe": ("aa", exe.stat().st_size, 1, exe.stat().st_mtime_ns)}, "s" * 40)
+    place("lane-2")
+    assert put_aside(place) == {} and clean(place)
+
+
+def test_what_was_put_aside_goes_after_a_day_when_nobody_has_the_place(tmp_path, registry):
+    stamp = lambda hours: time.strftime("%Y%m%d-%H%M%S", time.localtime(time.time() - hours * 3600))  # noqa: E731
+    old, new = stamp(30), stamp(20)
+    tree(tmp_path, {f"{p}/{t}/a.sav": b"s" for p in ("wt-pool-22", "wt-pool-23-b") for t in (old, new)})
+    left = lambda: {p.relative_to(tmp_path).as_posix() for p in tmp_path.glob("wt-pool*/*")}  # noqa: E731
+    (tmp_path / "registry.json").write_text("{", encoding="utf-8")
+    si.purge_left(tmp_path)
+    assert len(left()) == 4
+    registry((POOL, "stale-but-there", 40))
+    si.purge_left(tmp_path)
+    assert left() == {f"wt-pool-22/{old}", f"wt-pool-22/{new}", f"wt-pool-23-b/{new}"}
+
+
+@nt_only
+def test_read_only_shared_files_are_replaced_and_keep_their_bit(tmp_path):
+    outside = tree(tmp_path / "other", {"a": b"shared", "b": b"shared"})
+    for n in "ab":
+        os.link(outside / n, tmp_path / n)
+        os.chmod(outside / n, 0o444)
+    try:
+        si._swap_in(lambda pending: pending.write_bytes(b"new"), tmp_path / "a")
+        si._drop(tmp_path / "b")
+        assert (tmp_path / "a").read_bytes() == b"new" and not (tmp_path / "b").exists()
+        assert all((outside / n).read_bytes() == b"shared" and not os.access(outside / n, os.W_OK) for n in "ab")
+    finally:
+        for n in "ab":
+            os.chmod(outside / n, 0o666)
 
 
 @nt_only
@@ -294,7 +422,7 @@ def test_make_isolated_names_the_owner_itself(iso, homes, monkeypatch, tmp_path,
     a, d = homes
     monkeypatch.setattr(deploy_lease, "LEASE_REGISTRY_PATH", tmp_path / "leases.json")
     iso.main(["--copy-seed", "--from", str(a), "--to", str(d)])
-    registry({"A:/Games/mc2-slot06": "claude/claimed"})
+    registry(("A:/Games/mc2-slot06", "claude/claimed", 1))
     for name, who in (("pc-lane-06", "claude/claimed"), ("pc-lane-07", dp.branch_of(Path.cwd()) or "detached")):
         assert iso.main(["--from", str(d), "--to", str(d.parent / name)]) == 0
         assert si.read_state(d.parent / name)["for"] == who

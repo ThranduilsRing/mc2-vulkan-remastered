@@ -8,7 +8,8 @@ Until 12-23 each lane made a new install: 2.5 GB and 38,000 file names each time
 When another lane gets the place, `refresh` puts the install back to the lean seed's state and writes only what differs:
   * a file shared with the seed is right when it IS the seed's file (same file number); if a deploy put another file there, it is linked again
   * a private copy is right when its stamp (file number, size, time, NTFS change time) is the one the last refresh wrote down; else it is copied again
-  * every other file goes. What a lane left (saves, options, logs) is moved to <lane root>/_left/<place> and stays there until the next change of lane;
+  * every other file goes. What a lane made or changed itself (saves, options, logs, kept exes) is moved to <lane root>/_left/<place>/<time>; that goes
+    when it is a day old and nobody has the place. Only what a deploy wrote and nobody changed since, bakes, mods, pdbs and dlls are deleted;
     crash dumps go to the crash archive. The three shared mod packs stay while each file is the one their store lists.
 Nothing is written in place: a changed file is a new file with the old name, so the seed and other installs never see a write.
 `cache/` is emptied at each change of lane, so no bake of another lane's build is ever read from an install. (The big terrain and shadow bakes are in the
@@ -17,11 +18,12 @@ per-mission user folders, by content key, not here.)
 
   py -3 scripts/make-isolated-deploy.py --from <seed> --to <place install> --for <branch>    makes it, or refreshes the one that is there
   py -3 scripts/standing_install.py check <install>                                          lists what differs from the seed
-  py -3 scripts/standing_install.py hand-over <install> <branch>                             refreshes it when another lane had it (slot and pool hand-out)
+  py -3 scripts/standing_install.py hand-over <install> <branch>                             refreshes it when another lane had it (every deploy does this first)
   py -3 scripts/standing_install.py keep-exe <install> <name>                                mc2.exe -> mc2_<name>.exe in the same install, for an A/B
 """
 from __future__ import annotations
 
+import calendar
 import csv
 import json
 import os
@@ -35,7 +37,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import console_child  # noqa: E402
-from smoke_lib.paths import CRASH_ROOT, is_place_install, place_of_tree, seed_near  # noqa: E402
+from smoke_lib.paths import CRASH_ROOT, is_place_install, seed_near, tree_of_place  # noqa: E402
 
 MARKER = '.refresh_in_progress'
 STATE = '.standing.json'
@@ -43,7 +45,8 @@ COMPAT_KEY = '.compat-key'          # which build of the shared mod packs the in
 OWN = (MARKER, '.deploy_in_progress', STATE, COMPAT_KEY, '.lane-seed.json', '.deployed_manifest.csv',
        '.deploy-receipts.json')     # hashes by full stamp, change time too: true for whatever file still has that stamp
 PACKS = ('compat-core', 'mc2x-compat', 'mco-compat')
-LEFT_MAX_BYTES = 50 << 20
+LEFT_KEEP_S = 24 * 3600
+LANES_OWN = ('.exe', '.cfg', '.ini', '.sav', '.log')    # never deleted, wherever it lies
 MAX_REPAIRS = 50
 DUMPS = ('.dmp', '.mdmp')
 
@@ -140,9 +143,8 @@ def _swap_in(make, target: Path) -> None:
     pending.unlink(missing_ok=True)
     try:
         make(pending)
-        if target.exists() and not os.access(target, os.W_OK) and target.stat().st_nlink == 1:   # a shared file's read-only bit is everybody's
-            os.chmod(target, 0o666)
-        os.replace(pending, target)
+        from deploy_payload import _replace_in_place  # noqa: PLC0415
+        _replace_in_place(pending, target)   # a read-only file too, without a change to its bit: a shared file's bit is everybody's
     finally:
         pending.unlink(missing_ok=True)
 
@@ -151,9 +153,9 @@ def _drop(path: Path) -> None:
     try:
         path.unlink()
     except PermissionError:
-        if path.stat().st_nlink > 1:
-            raise   # the read-only bit is the shared file's: never change it for the others
-        os.chmod(path, 0o666)
+        if os.access(path, os.W_OK):
+            raise
+        _swap_in(lambda pending: pending.write_bytes(b''), path)   # read-only: the name gets a file of its own first, and that one goes
         path.unlink()
 
 
@@ -163,7 +165,8 @@ def refresh(src, dst, to_link, to_copy, stamp, sha, lane='', left_root=None, cra
     src, dst = Path(src), Path(dst)
     refuse_if_running(dst)
     marker, old = dst / MARKER, read_state(dst)
-    distrust = marker.exists() or not old
+    resumed = marker.exists()
+    distrust = resumed or not old
     marker.write_text(json.dumps({'pid': os.getpid(), 'at': time.time(), 'for': lane}), encoding='utf-8')
     import deploy_coherence_gate  # noqa: PLC0415
     deploy_coherence_gate.write_marker(dst, f'refresh for {lane}')   # branches from before 12-23 know only this marker: no game starts on a half-done folder
@@ -182,7 +185,23 @@ def refresh(src, dst, to_link, to_copy, stamp, sha, lane='', left_root=None, cra
         os.rmdir(p) if p.is_dir() else p.unlink()
         done['removed'] += 1
 
-    left = Path(left_root or dst.parent / '_left') / dst.name
+    left_root = Path(left_root or dst.parent / '_left')
+    left = left_root / dst.name / time.strftime('%Y%m%d-%H%M%S')
+    while left.exists():
+        left = left.with_name(left.name + 'x')
+    deployed = manifest_rows(dst)
+
+    def of_the_lane(rel, st) -> bool:
+        """Did the lane make or change it? Not when a deploy wrote it and it has that write's size and time still."""
+        low, row = rel.casefold(), deployed.get(rel, {})
+        if (row.get('bytes'), row.get('dest_mtime_ns')) == (str(st.st_size), str(st.st_mtime_ns)):
+            return False
+        return low.endswith(LANES_OWN) or not (low.startswith(('cache/', 'mods/', 'shaders')) or low.endswith((*DUMPS, '.pdb', '.dll')))
+
+    def put_aside(rel) -> None:   # a rename: it writes no data
+        (left / rel).parent.mkdir(parents=True, exist_ok=True)
+        os.replace(dst / rel, left / rel)
+
     dumps = [r for r in files if r.casefold().endswith(DUMPS)]
     if dumps:
         archive = Path(crash_root or CRASH_ROOT) / f'{dst.name}-{time.strftime("%Y%m%d-%H%M%S")}'
@@ -191,19 +210,14 @@ def refresh(src, dst, to_link, to_copy, stamp, sha, lane='', left_root=None, cra
             shutil.copy2(dst / rel, archive / rel)
         say(f'crash dumps of the last lane: {archive}')
 
-    touched, emptied = set(), False
+    touched = set()
     for rel, st in files.items():
         low = rel.casefold()
         if low in want_link or low in want_copy or rel in keep or rel in repair or low in owned:
             continue
         p = dst / rel
-        if (not low.startswith(('cache/', 'mods/', 'shaders')) and not low.endswith((*DUMPS, '.exe', '.pdb', '.dll')) and st.st_nlink == 1
-                and st.st_size <= LEFT_MAX_BYTES):
-            if not emptied:   # one change of lane back is kept, not two
-                shutil.rmtree(left, ignore_errors=True)
-                emptied = True
-            (left / rel).parent.mkdir(parents=True, exist_ok=True)
-            os.replace(p, left / rel)
+        if of_the_lane(rel, st):
+            put_aside(rel)
             done['left'] += 1
         else:
             _drop(p)
@@ -220,6 +234,8 @@ def refresh(src, dst, to_link, to_copy, stamp, sha, lane='', left_root=None, cra
         st = os.stat(source)
         if have is not None and (have.st_ino, have.st_dev) == (st.st_ino, st.st_dev):
             return None
+        if have is not None and of_the_lane(rel, have):
+            put_aside(by_fold[rel.casefold()])
         _swap_in(lambda pending: os.link(source, pending), dst / rel)
         return rel
 
@@ -232,6 +248,8 @@ def refresh(src, dst, to_link, to_copy, stamp, sha, lane='', left_root=None, cra
                 return rel, now, 0, 0
             if sha(target) == sha(source):
                 return rel, now, 0, 1
+        if have is not None and of_the_lane(rel, have):
+            put_aside(by_fold[rel.casefold()])
         _swap_in(lambda pending: shutil.copy2(source, pending), target)
         return rel, list(stamp(target)), st.st_size, 0
 
@@ -248,13 +266,27 @@ def refresh(src, dst, to_link, to_copy, stamp, sha, lane='', left_root=None, cra
     done['copies'] = {r[0]: r[1] for r in rows}
     done['kept'] = keep | set(repair)
     done['repaired'] = set(repair)
+    purge_left(left_root)
     return done
+
+
+def purge_left(left_root) -> None:
+    """Delete what was put aside more than a day ago, for places that no claim names. A registry that cannot be read: nothing goes."""
+    for place in Path(left_root).glob('*'):
+        try:
+            if not place.is_dir() or claims_of(place.name)[0]:
+                continue
+        except RuntimeError:
+            return
+        for stamp in place.glob('20*'):
+            if time.time() - time.mktime(time.strptime(stamp.name[:15], '%Y%m%d-%H%M%S')) > LEFT_KEEP_S:
+                shutil.rmtree(stamp, ignore_errors=True)
 
 
 def finish(dst, lane: str, copies: dict) -> None:
     """The last step of a refresh, after the manifest and the receipt were written."""
     import deploy_coherence_gate  # noqa: PLC0415
-    _write_json(Path(dst) / STATE, {'for': lane, 'at': time.time(), 'copies': copies})
+    _record(dst, lane, copies)
     deploy_coherence_gate.clear_marker(dst)   # what a stopped deploy left is gone too
     (Path(dst) / MARKER).unlink(missing_ok=True)
 
@@ -295,41 +327,79 @@ SEED_BUSY_S = 60      # a publish of main renews the seed in 1 to 3 minutes; unt
 SEED_TRIES = 6
 
 
-def owner_of(install, branch: str = '') -> str:
-    """Who has the place of this install: the claim of its slot or pool tree in the lane registry, whatever branch, detached commit or other tree the deploy
-    comes from. No claim: the branch, or 'detached'. RegistryCorrupt when the registry cannot be read."""
+def claims_of(install) -> tuple:
+    """-> ([(registered, last touch, name, handed out)] of every claim on the tree of this install, oldest first, stale or not; how long a claim lives).
+    RuntimeError when the lane registry cannot be read."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/repo_intel'))
     import lane_registry  # noqa: PLC0415
-    place = Path(install).name.lower().removesuffix('-b')
-    lanes = [e for e in lane_registry.list_lanes(Path(__file__).resolve().parents[1])['lanes'] if place_of_tree(e.get('worktree') or '') == place]
-    lanes.sort(key=lambda e: bool(e.get('stale')))   # a claim is somebody's until it is released, old or not
-    return (lanes[0].get('name') if lanes else '') or branch or 'detached'
+    tree = lane_registry._norm(tree_of_place(install)).rstrip('/')
+
+    def at(entry, key):
+        try:
+            return calendar.timegm(time.strptime(entry.get(key) or '', '%Y-%m-%dT%H:%M:%SZ'))
+        except ValueError:
+            return 0
+    listed = lane_registry.list_lanes(Path(__file__).resolve().parents[1])
+    return sorted((at(e, 'registered_utc'), at(e, 'last_touch_utc'), e.get('name') or '?', bool(e.get('deploy_lane')) or str(e.get('note')).startswith('make_wt'))
+                  for e in listed['lanes'] if tree and lane_registry._norm(e.get('worktree') or '').rstrip('/') == tree), listed['ttl_secs']
+
+
+def holder(install) -> tuple:
+    """-> (name, since) of the lane that has the tree of this install, or ('', 0).
+    A tree is handed out again only after its claim was released or got stale. So a claim that was added while an earlier one was fresh is the same lane's
+    (repo.register_lane at a session start), and one that make_wt or lane_slot (note, deploy_lane) added later than that is the next lane's. Whether a
+    claim is stale NOW says nothing: a lane may work for longer than a claim lives."""
+    claims, lives = claims_of(install)
+    name, since, fresh_until = '', 0, None
+    for registered, touched, who, handed_out in claims:
+        if fresh_until is None or (handed_out and registered > fresh_until):
+            name, since, fresh_until = who, registered, 0
+        fresh_until = max(fresh_until, touched + lives)
+    return name, since
+
+
+def _record(install, branch: str, copies: dict) -> None:
+    try:
+        name, since = holder(install)
+    except RuntimeError:
+        name, since = '', 0
+    branch = branch or 'detached'
+    _write_json(Path(install) / STATE, {'for': name or branch, 'since': since, 'tree': tree_of_place(install), 'branch': branch, 'at': time.time(), 'copies': copies})
 
 
 def claim(install, branch: str) -> None:
-    """Write down who has the install that was just made. Without it the next deploy of the same lane would clean up after "another" lane."""
-    state = read_state(install)
-    _write_json(Path(install) / STATE, {'at': time.time(), 'copies': {}, **state, 'for': owner_of(install, branch)})
+    """Write down that the install is ready for the lane that has the place now."""
+    _record(install, branch, read_state(install).get('copies', {}))
+
+
+def another_lane_had_it(install, state: dict, branch: str) -> bool:
+    """Only when it is certain: the install was made ready, and the tree was handed out to somebody after that. No state (an install from before 12-23),
+    no claim, the same claim, the same branch or a registry that cannot be read: no."""
+    try:
+        name, since = holder(install)
+    except RuntimeError as ex:
+        print(f'standing install {install}: {ex}; kept as it is', file=sys.stderr)
+        return False
+    if not name or not state.get('at') or since <= state['at'] or (name, since) == (state.get('for'), state.get('since')):
+        return False
+    return not branch or branch != state.get('branch')
 
 
 def hand_over(install, lane: str, say=print, run=subprocess.run, pause=lambda s: threading.Event().wait(s), force=False) -> bool:
-    """Before a deploy: when the standing install was last used by another lane, refresh it first. True when it did.
-    `lane`: the branch, for a place that nobody claimed (owner_of). `force`: refresh it for the same lane too."""
+    """Before a deploy: when the standing install was certainly last used by another lane, refresh it first. True when it did.
+    `lane`: the branch of the tree that deploys. `force`: refresh it for the same lane too."""
     install = Path(install)
     if not is_place_install(install.name) or not (install / '.deployed_manifest.csv').is_file():
         return False
     state = read_state(install)
-    try:
-        who = owner_of(install, lane)
-    except RuntimeError as ex:   # an unreadable registry is no change of lane: nothing of a running lane goes for it
-        say(f'standing install {install}: {ex}; kept as it is')
-        who = state.get('for') or lane or 'detached'
-    if state and not force and not (install / MARKER).exists() and state.get('for') == who:
+    if not force and not (install / MARKER).exists() and not another_lane_had_it(install, state, lane):
+        if not state:
+            claim(install, lane)
         return False
-    say(f'standing install {install}: last used by {state.get("for") or "an unknown lane"}; back to the seed for {who}')
+    say(f'standing install {install}: last used by {state.get("for") or "an unknown lane"}; back to the seed for {lane or "a detached tree"}')
     for left in reversed(range(SEED_TRIES)):
         r = run([sys.executable, str(Path(__file__).with_name('make-isolated-deploy.py')), '--from', seed_near(install), '--to', str(install),
-                 '--for', who], **console_child.child_kwargs())
+                 '--for', lane or 'detached'], **console_child.child_kwargs())
         if r.returncode != 2 or not left:   # 2: the seed is not whole at this moment
             break
         say(f'standing install {install}: the seed is being renewed; again in {SEED_BUSY_S} s')
