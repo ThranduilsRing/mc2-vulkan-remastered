@@ -341,7 +341,7 @@ struct LogisticsData {
         inventory.clear(); pilots.clear();
         initVariants();
     }
-    std::expected<void, long> validateCampaignSave(FitIniFile&) { return {}; }
+    std::expected<void, long> validateCampaignSave(FitIniFile&);
     std::expected<void, long> readSavedVariant(FitIniFile& file, VARIANT_LIST& out, std::vector<LayoutNote>&) {
         CHECK(instance == this);
         auto chassis = objective_text::readPlain(file, "Chassis");
@@ -367,6 +367,9 @@ struct LogisticsData {
         return NO_ERR;
     }
 };
+// The tail of the real validateCampaignSave: the roster counts, then the save's campaign loaded into a throwaway mission info.
+std::expected<void, long> LogisticsData::validateCampaignSave(FitIniFile& file) {
+#include "refused_validate.inc"
 #include "refused_names.inc"
 #include "refused_reader.inc"
 #include "refused_preflight.inc"
