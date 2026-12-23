@@ -72,6 +72,7 @@ void LogisticsData::init()
 	LOG_INIT_TIME("after_initVariants");
 
 	missionInfo = std::make_unique_for_overwrite<LogisticsMissionInfo>();
+	campaignSoldKey.clear(); campaignSoldStems.clear();
 
 	FitIniFile file;
 	if ( NO_ERR != file.open( "data" PATH_SEPARATOR "campaign" PATH_SEPARATOR "campaign.fit" ) )
@@ -113,6 +114,7 @@ void LogisticsData::initPhaseA()
 	SMART_LOAD_TRACE_LOG("Phase A begin");
 
 	missionInfo = std::make_unique_for_overwrite<LogisticsMissionInfo>();
+	campaignSoldKey.clear(); campaignSoldStems.clear();
 	FitIniFile file;
 	if ( NO_ERR != file.open( "data" PATH_SEPARATOR "campaign" PATH_SEPARATOR "campaign.fit" ) )
 		Assert( 0, 0, "coudln't find the campaign file\n" );

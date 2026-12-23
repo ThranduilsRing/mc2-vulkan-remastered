@@ -78,9 +78,9 @@ bool LogisticsData::campaignSells( const LogisticsVariant* pVar ) const
 	long fileCount = 1024;
 	missionInfo->getAllPurchaseFiles( files, fileCount );
 	fileCount = std::min( fileCount, 1024L );
-	// The file names alone do not tell two campaigns apart (TangoMaster and MC2X-TCE list the same purchase paths and sell different chassis),
-	// and a mod-layer switch rebuilds missionInfo: the cache is keyed on the campaign and on this missionInfo too.
-	std::string key = missionInfo->getCampaignName() + "|" + std::to_string( reinterpret_cast<std::uintptr_t>( missionInfo.get() ) ) + "|";
+	// The file names alone do not tell two campaigns apart (TangoMaster and MC2X-TCE list the same purchase paths and sell different chassis):
+	// the cache is keyed on the campaign too, and every rebuild of missionInfo (a mod-layer switch, a load) clears it.
+	std::string key = missionInfo->getCampaignName() + "|";
 	for ( long i = 0; i < fileCount; ++i )
 		key += std::string( files[i] ) + ";";
 	if ( key != campaignSoldKey )
