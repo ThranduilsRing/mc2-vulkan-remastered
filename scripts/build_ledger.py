@@ -37,7 +37,8 @@ FANOUT_MIN = 20          # edges before a single changed input is called a fan-o
 MISS_STORM_PCT = 50.0    # hit rate under this, over at least FANOUT_MIN compiles, is a miss storm
 WAIT_NOTE_S = 60.0       # a lock/token wait at least this long is named
 UNEXPLAINED = ("", "unknown")
-STATE_NAME = ".build-ledger.json"   # per-tree: toolchain + flags signature of the last recorded build
+EXPLAIN_MANIFEST = "build.explain.ninja"   # a second name of build.ninja while explain() runs
+STATE_NAME = ".build-ledger.json"  # per-tree: toolchain + flags signature of the last recorded build
 _FLAG_KEYS = re.compile(r"^(CMAKE_[A-Z_]*FLAGS[A-Z_]*|CMAKE_BUILD_TYPE|MC2_[A-Z0-9_]+|CMAKE_MSVC_[A-Z_]+)(:[A-Z]+)?=", re.M)
 _COMPILER = re.compile(r"^CMAKE_(?:CXX|C)_COMPILER(?::[A-Z]+)?=(.*)$", re.M)
 
@@ -93,11 +94,23 @@ def explain(tree_path, targets=(), timeout=120.0) -> dict:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import console_child
         from configure_ninja import NINJA
-        out = subprocess.run([NINJA, "-C", str(tree_path), "-n", "-d", "explain", *targets], capture_output=True, text=True, timeout=timeout,
-                             **console_child.child_kwargs(redirected=True))
+        # Under its own name the manifest is always due (cmake looks for new source files at every build) and `-n` stops at that one step:
+        # until 12-22 no row ever named the changed header. Under another name ninja does not rebuild it and plans the real build.
+        twin = os.path.join(str(tree_path), EXPLAIN_MANIFEST)
+        if os.path.exists(twin):
+            os.remove(twin)
+        os.link(os.path.join(str(tree_path), "build.ninja"), twin)
+        try:
+            out = subprocess.run([NINJA, "-C", str(tree_path), "-f", EXPLAIN_MANIFEST, "-n", "-d", "explain", *targets], capture_output=True,
+                                 text=True, timeout=timeout, **console_child.child_kwargs(redirected=True))
+        finally:
+            os.remove(twin)
     except (OSError, subprocess.SubprocessError, ImportError):
         return {}
-    return parse_explain(out.stdout, out.stderr)
+    ex = parse_explain(out.stdout, out.stderr)
+    if ex["edges"] == 0:   # the old manifest has nothing to do, a new one may: never tell the token pool "no work"
+        ex["edges"] = None
+    return ex
 
 
 def parse_explain(stdout: str, stderr: str) -> dict:
