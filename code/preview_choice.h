@@ -1,6 +1,8 @@
 #pragma once
 
 #include <algorithm>
+#include <string>
+#include <string_view>
 
 inline float briefingPreviewFitScale(float width, float height, float panelWidth, float panelHeight)
 {
@@ -24,4 +26,25 @@ auto choosePreviewType(bool encExists, bool& selectedEnc, Load load, Release rel
         type = nullptr;
     }
     return type;
+}
+
+// A fit that draws nothing (no shape loaded) ends after this many consecutive idle frames instead of holding an empty box for ever.
+constexpr int kFitIdleFrames = 90;
+inline int fitItersAfterIdle(int fitIters, bool haveDrawn, int& idleFrames)
+{
+    if (fitIters <= 0 || haveDrawn) {
+        idleFrames = 0;
+        return fitIters;
+    }
+    return ++idleFrames >= kFitIdleFrames ? 0 : fitIters;
+}
+
+// One log line for a mech that cannot be shown: the mech and the file that is missing.
+inline std::string missingModelMessage(std::string_view mech, std::string_view iniPath, bool iniExists)
+{
+    std::string text = "mech '";
+    text += mech;
+    text += iniExists ? "' has no model: base shape of " : "' has no model: missing ";
+    text += iniPath;
+    return text;
 }

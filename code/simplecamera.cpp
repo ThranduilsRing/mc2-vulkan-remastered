@@ -535,7 +535,20 @@ void SimpleCamera::render(long xOffset, long yOffset)
 void SimpleCamera::drawPreviewToPanel( float panelX, float panelY, float panelW, float panelH ) const
 {
 	// A missing selection owns no pixels in the shared preview target.
-	if (!pObject) return;
+	if (!pObject)
+	{
+#ifdef MC2_IMGUI
+		if (!missingModel_.empty() && panelW > 0.f && panelH > 0.f)
+		{
+			// The hangar wall with the mech's name: a mech that cannot be shown says so, not an empty black box.
+			GuiRuntime::DrawUiRect(panelX, panelY, panelW, panelH, 0xff23262b, true);
+			const int size = std::max(16, static_cast<int>(panelH * 0.06f));
+			GuiRuntime::DrawUiText(panelX + 8.f, panelY + panelH * 0.5f - size, panelW - 16.f, size * 3.f,
+				missingModel_.c_str(), 0xffc8ccd2, size, 1, "");
+		}
+#endif
+		return;
+	}
 	// The fit sweep turns the real mech through the swing extremes to measure it; the GPU lab shows the backdrop only meanwhile.
 	if (framed_ && fitIters_ > 0 && !fitPresented_) return;
 #ifdef MC2_IMGUI
@@ -622,6 +635,7 @@ long SimpleCamera::update()
 
 		if ( framed_ )
 		{
+			fitIters_ = fitItersAfterIdle( fitIters_, haveDrawn_, fitIdleFrames_ );
 			projectionAngle = framedPitch_;
 			// Fit phases (kFitIters iterations): the first fits height + width at the base yaw; the last kSweepIters
 			// iterations hold the yaw at the swing extremes (and halfway) and only ever widen the lens, so the idle
@@ -821,6 +835,7 @@ void SimpleCamera::setMech(mc2::czstring fileName, long baseColor, long highligh
 	
 
 	pObject = nullptr;
+	missingModel_.clear();
 
 	if ( !fileName )
 	{
@@ -859,6 +874,12 @@ void SimpleCamera::setMech(mc2::czstring fileName, long baseColor, long highligh
 	{
 		if ( appearanceType )
 			appearanceTypeList->removeAppearance( appearanceType );
+		FullPathFileName iniPath;
+		iniPath.init( tglPath, NoPathFileName.c_str(), ".ini" );
+		const bool iniExists = fileExists( iniPath );
+		const std::string message = missingModelMessage( NoPathFileName, static_cast<const char*>( iniPath ), iniExists );
+		MC2_LOG(Assets, Warn, "{}", message);
+		missingModel_ = NoPathFileName;
 		this->popContext();
 
 		return;

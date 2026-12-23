@@ -63,7 +63,7 @@ public:
 	// distance: Camera::AltitudeTight is static and a second camera on the
 	// same screen (the component picture) rewrites it.
 	void setFramedPose( float fillFrac, float yaw, float pitch )
-	{ fillFrac_ = fillFrac; framedPitch_ = pitch; rotation = swayBase_ = fitYaw_ = yaw; swayPhase_ = 0.f; framed_ = true; framedFov_ = 40.f; fudgeX = fudgeY = 0.f; fitIters_ = 40; haveDrawn_ = false; haveGround_ = false; fitSweepYawHeld_ = fitPresented_ = false; floorY_ = 0.f; turntableLastT_ = 0.0; maxHalf_ = turnAccum_ = 0.f; widens_ = 0; }
+	{ fillFrac_ = fillFrac; framedPitch_ = pitch; rotation = swayBase_ = fitYaw_ = yaw; swayPhase_ = 0.f; framed_ = true; framedFov_ = 40.f; fudgeX = fudgeY = 0.f; fitIters_ = 40; fitIdleFrames_ = 0; haveDrawn_ = false; haveGround_ = false; fitSweepYawHeld_ = fitPresented_ = false; floorY_ = 0.f; turntableLastT_ = 0.0; maxHalf_ = turnAccum_ = 0.f; widens_ = 0; }
 	// Mech-lab idle turntable (about 10 deg/s on a framed pose); paused while the player drags a component.
 	void setTurntablePaused( bool paused ) { turntablePaused_ = paused; }
 	void setScale( float newScale );
@@ -98,6 +98,7 @@ private:
 
 	std::unique_ptr<ObjectAppearance>	pObject;	// B7o.5: owned; released only through releaseObject()
 	std::string modelCredit_;
+	std::string missingModel_;	// name of the mech whose model could not be loaded: the panel says so instead of staying empty
 	void releaseObject();
 	Camera*				oldCam;
 	float				rotation;
@@ -117,6 +118,7 @@ private:
 	std::string			fitChassis_;
 	float				drawn_[4] = {};	// last PreviewDraw screen extents (framed only)
 	int					fitIters_ = 0;
+	int					fitIdleFrames_ = 0;	// consecutive fit frames with nothing drawn
 	bool				fitSweepYawHeld_ = false;	// the last sweep yaw is still on the model: reveal at the base yaw
 	bool				fitPresented_ = false;	// the GPU lab posted the backdrop-only fit frame
 	bool				framed_ = false, haveDrawn_ = false;
