@@ -164,3 +164,14 @@ def test_a_lane_keeps_its_place_while_the_merge_can_take_the_other(tmp_path, mon
         finally:
             hl.queue_path().unlink(missing_ok=True)
             hl.release()
+
+
+def test_the_places_an_older_checkout_can_use_are_taken_last(tmp_path, monkeypatch):
+    monkeypatch.setenv("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json"))
+    for slots, place in (("3", 2), ("2", 0)):
+        monkeypatch.setenv("MC2_HOST_GAME_SLOTS", slots)
+        hl.acquire("lane", scan=lambda: [], log=lambda m: None)
+        try:
+            assert [r["slot"] for _, r in hl._records() if r] == [place], slots
+        finally:
+            hl.release()
