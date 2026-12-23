@@ -431,8 +431,8 @@ def load_ledger() -> dict[str, str]:
 # Long-pole split (gate speed 12-17): the contracts row's wall was one module's wall (test_merge_speedups 250 s, test_lane_merge
 # 139 s, test_control_map_tool 129 s under merge load) while the other workers sat idle. A module whose last recorded run took
 # SPLIT_SECS or more runs its tests across pytest-xdist workers, one per SPLIT_SECS of its cost and at most SPLIT_WORKERS, and the
-# slowest modules start first. So a module of a minute takes two workers and one of four minutes seven, and each ends in under a minute.
-SPLIT_SECS = float(os.environ.get("MC2_TEST_SPLIT_SECS") or 40)
+# slowest modules start first. So a module of a minute takes two workers and one of four minutes eight. 30 s each on a normal PC leaves room for a loaded one.
+SPLIT_SECS = float(os.environ.get("MC2_TEST_SPLIT_SECS") or 30)
 SPLIT_WORKERS = int(os.environ.get("MC2_TEST_SPLIT_WORKERS") or 8)   # the most; 0 = never split
 
 
