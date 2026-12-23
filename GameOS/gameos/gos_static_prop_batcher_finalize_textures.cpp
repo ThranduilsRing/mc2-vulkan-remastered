@@ -270,6 +270,15 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         for (size_t k : members) nativeBlocks = nativeBlocks && uniques[k].blocks;
         // Include every input byte, padding dimensions, alpha policy and foliage tone.
         // Bump the producer when the glass/cutout/mip algorithms change.
+        // WINDOWS-1221: the video memory of the bucket's night glass mask layers (every mip), once per bucket that has any.
+        const auto logGlassBucket = [&](uint32_t bucket, bool cached) {
+            if (cpuArray.layers <= members.size() || !mc2_diag::tagRequested("PROP_GLASS")) return;
+            size_t maskBytes = 0;
+            for (const auto& level : cpuArray.levels) maskBytes += level.size() / cpuArray.layers * (cpuArray.layers - members.size());
+            mc2::fmt::print_err("[PROP_GLASS_BUCKET v1] group={} bucket={:d} albedo_layers={:d} mask_layers={:d} mask_bytes={:d} cached={:d}\n",
+                                group == 0u ? "off" : "on", mc2::fmt::as_u32(bucket), mc2::fmt::as_u64(members.size()),
+                                mc2::fmt::as_u64(cpuArray.layers - members.size()), mc2::fmt::as_u64(maskBytes), mc2::fmt::as_i32(cached ? 1 : 0));
+        };
         uint64_t arrayKey;
         { ZoneScopedN("props.textureArrayKey");
           std::vector<uint8_t> fields;
@@ -298,6 +307,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
                       : mc2::prop_lit_core::glassMaskLayersOf(cpuArray.levels, cpuArray.width, cpuArray.height, cpuArray.layers, static_cast<uint32_t>(members.size()));
                   if (maskLayer.size() == members.size()) {
                       for (size_t k = 0; k < members.size(); ++k) glassLayerOfUnique[members[k]] = maskLayer[k];
+                      logGlassBucket(b, true);
                       continue;
                   }
               }
@@ -403,6 +413,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
             glassLayerOfUnique[members[k]] = maskLayer[k];
             if (maskLayer[k] != mc2::prop_lit_core::kNoGlassLayer) ++cpuArray.layers;
         }
+        logGlassBucket(b, false);
         COALESCE_TRACE("group_built group=%s bucket=%u layers=%zu maxDims=%dx%d",
                        group == 0u ? "off" : "on", b, members.size(), maxW, maxH);
         }
