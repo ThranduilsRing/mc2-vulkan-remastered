@@ -156,18 +156,19 @@ def test_both_order_files_reach_the_two_peers_and_not_the_fixture(tmp_path, monk
     host, client = tmp_path / "h.txt", tmp_path / "c.txt"
     host.write_text("30 0 move 1.000 2.000\n", encoding="utf-8")
     client.write_text("30 1 move 3.000 4.000\n", encoding="utf-8")
-    monkeypatch.setattr(sys, "argv", ["run_mp_loopback_proof.py", "--install", str(tmp_path), "--out", str(tmp_path / "proof"),
-                                      "--host-orders", str(host), "--client-orders", str(client)])
-    seen = []
+    args = lp.arguments(["--install", str(tmp_path), "--out", str(tmp_path / "proof"), "--ticks", "64",
+                         "--host-orders", str(host), "--client-orders", str(client)])
 
-    def stop_after_orders(args, out, kill_peer=None):
-        out.mkdir(parents=True)
-        seen.extend(lp.peer_orders_text(args, slot) for slot in (0, 1))
-        return dict(result="PASS")
+    def refuse_to_start(*a, **k):
+        raise RuntimeError("no game here")
 
-    monkeypatch.setattr(lp, "run_pair", stop_after_orders)
-    assert lp.main() == 0
-    assert seen == ["30 0 move 1.000 2.000\n", "30 1 move 3.000 4.000\n"]
+    monkeypatch.setattr(lp.deploy_lease, "acquire_lease", lambda *a, **k: None)
+    monkeypatch.setattr(lp.deploy_lease, "release_lease", lambda *a, **k: None)
+    monkeypatch.setattr(lp, "peer_start", refuse_to_start)
+    out = tmp_path / "session"
+    lp.run_pair(args, out)
+    assert (out / "host" / "orders.txt").read_text(encoding="utf-8") == "30 0 move 1.000 2.000\n"
+    assert (out / "client" / "orders.txt").read_text(encoding="utf-8") == "30 1 move 3.000 4.000\n"
 
 
 def test_without_order_files_the_fixture_is_used():
