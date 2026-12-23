@@ -362,6 +362,35 @@ def test_a_header_saved_while_clang_tidy_runs_stops_the_run_and_stays(tmp_path, 
     assert (tmp_path / "a.h").read_bytes() == b"saved by the user meanwhile"
 
 
-def test_fixes_keep_text_that_yaml_would_read_as_another_type_and_drop_an_overlap():
+def test_fixes_keep_text_that_yaml_would_read_as_another_type_and_drop_a_conflicting_diagnostic_whole():
     text = b"abcdef"
-    assert rth.apply_fixes(text, [(0, 1, b"0"), (0, 2, b"X"), (3, 0, b"true")]) == b"0bctruedef"
+    # the second diagnostic overlaps the first at 0: both its replacements go, as --fix drops it
+    assert rth.apply_fixes(text, [((0, 1, b"0"),), ((0, 2, b"X"), (5, 1, b"Y")), ((3, 0, b"true"),)]) == b"0bctruedef"
+
+
+def test_a_header_saved_twice_while_clang_tidy_runs_stops_the_run(tmp_path, monkeypatch):
+    run = _tidy_tree(tmp_path, monkeypatch)
+    _clang_tidy(tmp_path, monkeypatch, {"one.cpp": (0, FIXES)})
+    real = rth.subprocess.run
+
+    def saving(cmd, **k):
+        _save_twice(tmp_path / "a.h", b"// a line on top\r\nint* p = NULL;\r\n")   # clang-tidy's offsets are into this text
+        return real(cmd, **k)
+    monkeypatch.setattr(rth.subprocess, "run", saving)
+    with pytest.raises(SystemExit) as stop:
+        run()
+    assert "a.h" in str(stop.value) and (tmp_path / "a.h").read_bytes() == b"int* p = NULL;\r\n"
+
+
+def test_the_gate_putting_the_original_back_itself_is_not_somebody_elses_edit(tmp_path, monkeypatch):
+    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
+    for h in ("a.h", "b.h"):
+        (tmp_path / h).write_bytes(b"old\n")
+    proof = _FakeProof(str(tmp_path), {"a.h": {"o1"}, "b.h": {"o2"}}, {h: b"old\n" for h in ("a.h", "b.h")},
+                       {h: b"new\n" for h in ("a.h", "b.h")}, 1)
+    assert sorted(proof.solve()[0]) == ["a.h", "b.h"]
+    st = os.stat(tmp_path / "a.h")
+    (tmp_path / "a.h").write_bytes(b"old\n")                       # batch_run: proof_ext.Gate.settle rejects a.h and restores it
+    os.utime(tmp_path / "a.h", ns=(st.st_atime_ns, st.st_mtime_ns - 1_000_000_000))
+    proof.apply({"b.h"})                                            # batch_run.prove_batch then sets the kept set again
+    assert (tmp_path / "a.h").read_bytes() == b"old\n" and (tmp_path / "b.h").read_bytes() == b"new\n"

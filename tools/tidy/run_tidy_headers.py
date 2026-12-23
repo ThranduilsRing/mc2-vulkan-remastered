@@ -129,6 +129,7 @@ class Proof:
         self.objs = sorted({o for h in self.headers for o in includers[h]})
         self.on_disk = dict(orig)
         self.stamps = {}                      # header -> stamp() when apply() set it
+        self.saved = set()                    # headers a build check found saved by somebody: never written again
         self.before = {}
         self.noisy = set()                    # objects that differ between two compiles of identical input
         self.deterministic = set()            # objects already checked and found stable
@@ -145,12 +146,13 @@ class Proof:
 
     def apply(self, subset) -> None:
         """Make the tree hold the edited text for `subset` and the original text for every other proposed header.
-        A header that holds neither, or was saved since apply() set it, was edited by somebody during the run: it is left as it is, the others are set, and the run stops."""
+        A header that holds neither, or that check_built() found saved, was edited by somebody during the run: it is left as it is, the
+        others are set, and the run stops. (Only bytes count here: batch_run's gate puts the original text back itself.)"""
         foreign = []
         for h in self.headers:
             want = self.edited[h] if h in subset else self.orig[h]
             now = read_bytes(h)
-            if now not in (self.edited[h], self.orig[h]) or (h in self.stamps and stamp(h) != self.stamps[h]):
+            if h in self.saved or now not in (self.edited[h], self.orig[h]):
                 foreign.append(h)
                 continue
             if now != want:
@@ -168,6 +170,7 @@ class Proof:
         file as it is."""
         moved = [h for h in self.headers if read_bytes(h) != self.on_disk[h] or stamp(h) != self.stamps.get(h)]
         if moved:
+            self.saved.update(moved)          # the stop path's apply(set()) must not write over them either
             raise SystemExit("run_tidy_headers: edited by somebody during the build, left as it is: " + " ".join(moved))
 
     def bad_objects(self) -> set:
@@ -291,8 +294,8 @@ def rewrite_bytes(name, rel, before: bytes) -> bytes:
 
 
 def fixes_for(yaml_path, header, checks) -> list | None:
-    """-> the sorted, unique (offset, length, bytes) replacements of the `checks` diagnostics in a clang-tidy --export-fixes file that edit
-    `header`; None when clang-tidy reported a compile error (--fix applies nothing then, and the file still holds clang's recovery fix-its)."""
+    """-> the sorted, unique diagnostics of `checks` in a clang-tidy --export-fixes file, each as its sorted (offset, length, bytes)
+    replacements that edit `header`; None when clang-tidy reported a compile error (--fix applies nothing then, and the file still holds clang's recovery fix-its)."""
     try:
         import yaml
     except ImportError:
@@ -314,20 +317,30 @@ def fixes_for(yaml_path, header, checks) -> list | None:
         # header's, so the whole diagnostic is left out, never half of its replacements
         if any("\ufffd" in r.get("ReplacementText", "") for r in reps):
             continue
+        mine = []
         for r in reps:
             # a path as the compiler opened it: relative to the compile command's directory (`..\mclib\x.hpp`, `.\x.hpp`)
             path = os.path.join(d.get("BuildDirectory") or ROOT, r["FilePath"])
             if os.path.normcase(os.path.normpath(path)) == want:
-                out.add((int(r["Offset"]), int(r["Length"]), r.get("ReplacementText", "").encode("utf-8")))
+                mine.append((int(r["Offset"]), int(r["Length"]), r.get("ReplacementText", "").encode("utf-8")))
+        if mine:
+            out.add(tuple(sorted(mine)))
     return sorted(out)
 
 
 def apply_fixes(text: bytes, fixes) -> bytes:
-    """Apply byte-offset replacements in order; one that overlaps an earlier one is dropped, as clang-tidy --fix drops a conflicting fix."""
-    out, pos = [], 0
-    for off, length, rep in fixes:
-        if off < pos or off + length > len(text):
+    """Apply the diagnostics' byte-offset replacements, [((offset, length, bytes), ...) per diagnostic], to `text`. A diagnostic any of
+    whose replacements runs past the end or overlaps (or inserts at the offset of) one already taken is dropped whole, as clang-tidy --fix
+    drops a conflicting fix."""
+    taken = []
+    for diag in fixes:
+        if any(off + ln > len(text) for off, ln, _ in diag):
             continue
+        if any(o == t or (o < t + tl and t < o + ol) for o, ol, _ in diag for t, tl, _ in taken):
+            continue
+        taken += diag
+    out, pos = [], 0
+    for off, length, rep in sorted(taken):
         out += [text[pos:off], rep]
         pos = off + length
     out.append(text[pos:])
@@ -353,8 +366,9 @@ def propose(h, before, args, exe, includers, t2s) -> bytes:
             cmd.insert(-1, "--line-filter=" + line_filter([h]))
             cmd.insert(-1, "--export-fixes=" + fixes_yaml)
             cmd = [c for c in cmd if not c.startswith("--header-filter")] + ["--header-filter=.*"]
+            st = stamp(h)
             r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
-            if read_bytes(h) != before:      # the offsets are into the text clang-tidy read, which is not `before`
+            if read_bytes(h) != before or stamp(h) != st:   # the offsets may be into another text that clang-tidy read meanwhile
                 raise SystemExit(f"run_tidy_headers: {h} was edited by somebody during the rewrite; left as it is")
             fixes = fixes_for(fixes_yaml, h, checks)
             if r.returncode or fixes is None:
@@ -433,7 +447,7 @@ def run_batch(args):
         raise
     for h, why in rejected:
         # solve() has put the bytes from before the run back (never `git checkout`: it drops uncommitted edits) and built them.
-        if read_bytes(h) == orig[h]:
+        if read_bytes(h) == orig[h] and stamp(h) == proof.stamps.get(h):
             os.utime(os.path.join(ROOT, h), ns=(mtimes[h], mtimes[h]))
         print(f"REVERT {h}  {why}")
     print(f"run_tidy_headers: {len(kept)} header(s) proven identical over {len({o for h in kept for o in includers[h]})} "
