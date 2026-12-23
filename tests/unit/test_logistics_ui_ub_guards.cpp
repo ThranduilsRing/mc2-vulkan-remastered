@@ -140,3 +140,19 @@ TEST_CASE("ui ub #60: tmpColor is initialised and getOptimalRangeString always w
     REQUIRE(firstColor != std::string::npos);
     CHECK(firstColor < firstLoop);
 }
+
+// #57/#61 (GitHub): the Armor/Jump Jet tab of 0.1.4 aborted the game (0xC0000409) because a part without a range
+// (getRangeType() == NO_RANGE == 3) indexed the 3-entry range colour table. The production helper the mech lab calls
+// must give every part without a range (jump jet, armor, heat sink, sensor, ECM, probe, ammo) the caller's colour.
+TEST_CASE("ui ub #61 rangeTextColor: a part without a range gets the fallback colour, never a table slot") {
+    constexpr std::uint32_t kFallback = 0xff005392u;
+    constexpr int kNoRange = 3;   // LogisticsComponent::NO_RANGE
+    CHECK(rangeTextColor(kNoRange, kFallback) == kFallback);   // jump jet, armor, heat sink, sensor, ECM, probe
+    CHECK(rangeTextColor(-1, kFallback) == kFallback);
+    CHECK(rangeTextColor(4, kFallback) == kFallback);
+    CHECK(rangeTextColor(0x7fffffff, kFallback) == kFallback);
+    CHECK(rangeTextColor(0, kFallback) == 0xff6e7c00u);        // short
+    CHECK(rangeTextColor(1, kFallback) == 0xff005392u);        // medium
+    CHECK(rangeTextColor(2, kFallback) == 0xffa21600u);        // long
+    CHECK(rangeTextColor(kNoRange, 0x12345678u) == 0x12345678u);
+}

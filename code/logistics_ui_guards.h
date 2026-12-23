@@ -5,6 +5,8 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 
 namespace mc2::logistics_ui {
 
@@ -26,6 +28,16 @@ inline bool equipmentSlotPresent(int slotByte)
 inline bool ammoIndexValid(long index, int capacity)
 {
     return index >= 0 && index < capacity;
+}
+
+// #57/#61: the mech lab stats panel colours the range text by LogisticsComponent::getRangeType(): 0 short, 1 medium,
+// 2 long, 3 NO_RANGE. A part without a range (jump jet, armor, heat sink, sensor, ECM, probe, ammo) has 3, and a
+// 3-entry table read at 3 fast-fails the hardened STL (0xC0000409, no crash bundle). Anything outside 0..2 gets `fallback`.
+inline std::uint32_t rangeTextColor(int rangeType, std::uint32_t fallback)
+{
+    static constexpr std::array<std::uint32_t, 3> kRangeColors = {0xff6e7c00u, 0xff005392u, 0xffa21600u};
+    (void)fallback;
+    return kRangeColors[static_cast<std::size_t>(std::clamp(rangeType, 0, 2))];   // RED STUB: main's clamp-only rule
 }
 
 } // namespace mc2::logistics_ui
