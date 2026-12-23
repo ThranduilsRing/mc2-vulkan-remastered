@@ -85,14 +85,39 @@ void BattleMech::restoreHeatCapacity() {
 	rederiveHeatCapacity();
 }
 
+std::string BattleMech::savedChassisStem(const MechData& data) {
+	const auto text = [](std::span<const char> field) { return std::string(field.data(), strnlen(field.data(), field.size())); };
+	const auto installed = [](std::string_view file) {
+		std::string stem = mc2::str::file_stem(file);
+		FullPathFileName path;
+		path.init(objectPath, stem.c_str(), ".csv");
+		return !stem.empty() && fileExists(path) ? stem : std::string();
+	};
+	std::string stem = text(data.appearanceTypeID);
+	if (stem != "NONE")
+		if (stem = installed(stem); !stem.empty()) return stem;
+	// A save from before the stem was written: the variant's chassis, then the chassis of the type number, then the chassis' own name.
+	if (LogisticsData::instance) {
+		LogisticsData::instance->init();   // the variants may not be read yet; does nothing when they are
+		LogisticsVariant* variant = LogisticsData::instance->getVariant(text(data.variantName).c_str()).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+		if (!variant || variant->getChassis()->isVehicle())
+			variant = LogisticsData::instance->variantByFitID(data.objectTypeNum, false);
+		if (variant)
+			if (stem = installed(variant->getChassis()->getFileName()); !stem.empty()) return stem;
+	}
+	return installed(mc2::str::ascii_lower(text(data.name)));
+}
+
 // Capacity only: heat, alpha mask and expiry are untouched (save load calls this after logistics restore).
 void BattleMech::rederiveHeatCapacity() {
 	chassisHeatPoints = heatSinkAdjustmentPoints = 0;
 	CSVFile file;
 	FullPathFileName path;
-	path.init(objectPath, getObjectType()->getAppearanceTypeName(), ".csv");
+	const char* typeName = getObjectType()->getAppearanceTypeName();
+	const std::string chassis = !chassisStem.empty() ? chassisStem : mc2::str::from_c(typeName);   // a stand-in type has no name after a load
+	path.init(objectPath, chassis.c_str(), ".csv");
 	long points = 0;
-	const bool opened = file.open(path) == NO_ERR;
+	const bool opened = !chassis.empty() && file.open(path) == NO_ERR;
 	if (opened)
 		readStandInTypeRows(&file);   // a stand-in saved before its rows were read loads as DYNAMICS_BASE with a zero torso limit and rate
 	if (opened && file.readLong(4, 5, points) == NO_ERR)
@@ -1036,11 +1061,14 @@ void BattleMech::CopyTo (MechData *data)
 		static_cast<Mech3DAppearance *>(appearance)->copyTo(&(data->apData));
 
 	Mover::CopyTo(data);
+	if (!chassisStem.empty() && chassisStem.size() < sizeof(data->appearanceTypeID))
+		strcpy(data->appearanceTypeID, chassisStem.c_str());   // the type has no name to save
 }
 
 void BattleMech::Load (MechData *data)
 {
 	Mover::Load(data);
+	chassisStem = getObjectType()->getAppearanceTypeName() ? std::string() : savedChassisStem(*data);
 
 	chassisClass				                        = data->chassisClass;                                        
 	chassisBR 					                        = data->chassisBR;                                           

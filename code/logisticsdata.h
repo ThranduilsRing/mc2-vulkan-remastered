@@ -122,7 +122,8 @@ public:
 	bool				canAddMechToForceGroup( LogisticsMech* pMech );
 	// Salvaged ground vehicles and infantry are held in a stockpile, never in the mech inventory (owner 11-27).
 	void stockVehicle( LogisticsVariant* pVar );
-	LogisticsVariant* vehicleVariantByFitID( long fitID );
+	LogisticsVariant* variantByFitID( long fitID, bool vehicle );
+	LogisticsVariant* vehicleVariantByFitID( long fitID ) { return variantByFitID( fitID, true ); }
 	int vehiclesInInventory() const;
 	// Foot infantry the running campaign does not sell itself (mc2::rules::footHidden): never listed, stocked or deployed. It stays in the save.
 	bool footHidden( const LogisticsVariant* pVar ) const;

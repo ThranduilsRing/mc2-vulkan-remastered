@@ -727,3 +727,116 @@ TEST_CASE("mech loadout/a new mech type starts with zero structure, not heap gar
     for (int loc = 0; loc < NUM_BODY_LOCATIONS; ++loc) CHECK(type->maxInternalStructure[loc] == 0);
     type->~BattleMechType();
 }
+
+// A stand-in type (object 1203, past the end of Object2.pak) has no name in a freshly loaded mission, so the heat pass of BattleMech::Load built its
+// chassis path from a null pointer and the load crashed. Trigger: code/mech.cpp, code/mech_loadout.cpp, code/objmgr_io.cpp, code/logisticsdata_save.cpp.
+#include "logisticsdata.h"
+#include "objmgr.h"
+namespace loadout_stock_test {
+struct TagPhaseA { friend constexpr bool LogisticsData::* peek(TagPhaseA); };
+struct TagPhaseB { friend constexpr bool LogisticsData::* peek(TagPhaseB); };
+template struct Peek<TagPhaseA, &LogisticsData::m_phaseAComplete>;
+template struct Peek<TagPhaseB, &LogisticsData::m_phaseBComplete>;
+struct NoLogistics {   // an empty catalogue whose data counts as read
+    LogisticsData* old = LogisticsData::instance;
+    std::unique_ptr<LogisticsData> empty;
+    NoLogistics() {
+        LogisticsData::instance = nullptr;
+        empty = std::make_unique<LogisticsData>();
+        (*empty).*peek(TagPhaseA{}) = true;
+        (*empty).*peek(TagPhaseB{}) = true;
+        LogisticsData::instance = empty.get();
+    }
+    ~NoLogistics() { empty.reset(); LogisticsData::instance = old; }
+};
+struct StandIn : BattleMech {
+    BattleMechType type;   // no appearance name, as ObjectTypeManager::load leaves it
+    ObjectTypePtr getObjectType() override { return &type; }
+    void load(MechData& data) {
+        Load(&data);
+        SensorManager->freeSensor(sensorSystem); sensorSystem = nullptr;
+    }
+    ~StandIn() { releaseAppearance(); }
+};
+std::unique_ptr<MechData> savedStandIn(const char* appearance, const char* name) {
+    auto data = std::make_unique<MechData>(mc2::save::MechRecord{}.value);
+    data->teamId = -1;
+    data->screenPos = Stuff::Vector4D(0, 0, 0, 0);
+    data->objectTypeNum = 1203;
+    std::strcpy(data->appearanceTypeID, appearance);
+    std::strcpy(data->name, name);
+    return data;
+}
+struct StandInTypes {   // ObjectManager->getObjectType(typeHandle), which the end of initFromChassis asks for
+    GameObjectManager* old = ObjectManager;
+    GameObjectManager* objects = new GameObjectManager;
+    ObjectTypeManager* types = new ObjectTypeManager;
+    ObjectTypePtr table[2];
+    StandInTypes(ObjectTypePtr type) : table{nullptr, type} {
+        types->table = table;
+        types->numObjectTypes = 2;
+        objects->objTypeManager = types;
+        ObjectManager = objects;
+    }
+    ~StandInTypes() {
+        objects->objTypeManager = nullptr;
+        types->table = nullptr;
+        delete types;
+        delete objects;
+        ObjectManager = old;
+    }
+};
+}
+
+TEST_CASE("mech loadout/BattleMech::Load of a stand-in mech from an old save (no name saved) finds the chassis by its own name and gets the torso rows") {
+    using namespace loadout_stock_test;
+    Fixture fixture;
+    ChassisDir dir;
+    dir.write("turkina-test", turkinaCells());
+    auto data = savedStandIn("NONE", "Turkina-Test");
+    StandIn mech;
+    mech.load(*data);
+    CHECK(mech.chassisStem == "turkina-test");
+    CHECK(mech.dynamics.max.mech.torsoYaw == 120);
+    CHECK(mech.dynamics.max.mech.torsoYawRate == 360);
+}
+
+TEST_CASE("mech loadout/BattleMech::Load of a stand-in mech whose chassis is not installed does not crash") {
+    using namespace loadout_stock_test;
+    Fixture fixture;
+    ChassisDir dir;
+    for (const char* name : {"", "gone-test"}) {
+        auto data = savedStandIn(name, name);
+        StandIn mech;
+        mech.load(*data);
+        CHECK(mech.chassisStem.empty());
+        CHECK(mech.chassisHeatPoints == 0);
+    }
+}
+
+TEST_CASE("mech loadout/a stand-in mech placed by initFromChassis has its chassis' torso rows and keeps them through a save and a load") {
+    using namespace loadout_stock_test;
+    Fixture fixture;
+    NoLogistics logistics;
+    ChassisDir dir;
+    dir.write("turkina-test", turkinaCells());
+    StandIn placed;
+    StandInTypes types(&placed.type);
+    placed.load(*savedStandIn("NONE", ""));   // defined members: a bare BattleMech is not initialised
+    placed.typeHandle = 1;
+    REQUIRE(placed.initFromChassis(0, "turkina-test") == NO_ERR);
+    CHECK(placed.dynamics.max.mech.torsoYaw == 120);
+    CHECK(placed.dynamics.max.mech.torsoYawRate == 360);
+    if (placed.sensorSystem) { SensorManager->freeSensor(placed.sensorSystem); placed.sensorSystem = nullptr; }
+
+    auto data = std::make_unique<MechData>(mc2::save::MechRecord{}.value);
+    placed.CopyTo(data.get());
+    CHECK(std::string(data->appearanceTypeID) == "turkina-test");
+    std::strcpy(data->name, "Renamed");   // the saved stem decides, not the label
+    data->teamId = -1;
+    data->sensor = 255;   // this chassis file lists no equipment
+    StandIn loaded;
+    loaded.load(*data);
+    CHECK(loaded.chassisStem == "turkina-test");
+    CHECK(loaded.dynamics.max.mech.torsoYaw == 120);
+}
