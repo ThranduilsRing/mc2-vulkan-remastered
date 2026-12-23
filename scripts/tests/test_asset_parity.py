@@ -9,6 +9,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -26,11 +27,14 @@ _COUNTER = itertools.count()
 def work():
     """A plain scratch dir (work's mkdtemp mode 0700 is unenumerable under the lane sandbox)."""
     base = Path(os.environ.get("MC2_ASSET_PARITY_TEST_ROOT") or tempfile.gettempdir())
-    d = base / f"asset-parity-{os.getpid()}-{next(_COUNTER)}"
-    d.mkdir(parents=True, exist_ok=True)
+    d = base / f"asset-parity-{os.getpid()}-{time.time_ns():x}-{next(_COUNTER)}"
+    d.mkdir(parents=True)   # never a folder an older process with this id left behind
     try:
         yield d
     finally:
+        for f in d.rglob("*"):   # rmtree cannot delete read-only files on Windows
+            if f.is_file() and not f.is_symlink():
+                f.chmod(stat.S_IREAD | stat.S_IWRITE)
         shutil.rmtree(d, ignore_errors=True)
 
 SHARED = {
@@ -573,10 +577,11 @@ def test_an_unreadable_reference_subtree_fails_parity_naming_the_path(ref, work,
             raise PermissionError(13, "Access is denied", str(path))
         return real(path)
 
-    monkeypatch.setattr(ap.os, "scandir", scandir)
-    with pytest.raises(ValueError, match="data/art"):
-        ap.compare(inst, ref)
-    assert ap.main([str(inst), "--check", "--ref", str(ref)]) == 1
+    with monkeypatch.context() as patched:   # undone before the cleanup, which lists the same folder
+        patched.setattr(ap.os, "scandir", scandir)
+        with pytest.raises(ValueError, match="data/art"):
+            ap.compare(inst, ref)
+        assert ap.main([str(inst), "--check", "--ref", str(ref)]) == 1
 
 
 def test_sync_refuses_a_destination_that_escapes_the_install_through_a_directory_link(ref, work):
