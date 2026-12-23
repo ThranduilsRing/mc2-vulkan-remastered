@@ -254,7 +254,8 @@ def preflight(games, work):
         if found[".NET 8 SDK (dotnet)"]:
             try:
                 run(["dotnet", "build", ROOT / "tools/mw5_kit/extract/Mw5Extract.csproj", "-c", "Release",
-                     "--artifacts-path", work / "dotnet"], work / "dotnet.log", env)
+                     "--artifacts-path", work / "dotnet", "-p:RestoreLockedMode=true"],   # restore the shipped lock file; never rewrite it in the kit
+                    work / "dotnet.log", env)
                 env["MW5_EXTRACT_DLL"] = str(work / "dotnet/bin/Mw5Extract/release/Mw5Extract.dll")
             except (OSError, RuntimeError) as exc:
                 for kind in ("mw5", "clans"):
