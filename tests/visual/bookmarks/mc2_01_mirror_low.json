@@ -1,0 +1,887 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_01",
+ "_note": "1083 water mirror. bay_* = the owner's 12-22 20:20 view (the sand spit with palms, the bay, the rock across it) at 5/12/25 degrees and pulled back; rock_* = the owner's 20:41 view (the same rock, close); shore3_12 = the north beach. turn_00..23 is a slow 12-degree turn at 12 degrees, drop_00..23 a slow drop from 25 to 5 degrees (the owner's 20:25 tilt), frozen clock. Arms: MC2_VK_WATER_MASK default 7 against 503 (no limit, 15% rim); MC2_WATER_DEBUG_MODE 6 (water mask), 8/9 (mirror alpha, one-tap alpha), 10 (pixels the reach clamp moves).",
+ "bookmarks": [
+  {
+   "name": "bay_5",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 5.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "bay_12",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "bay_25",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 25.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "bay_pullback",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 25.0,
+   "alt": 3000.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "rock_6",
+   "pos": [
+    -46.667,
+    515.9999,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 6.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "rock_12",
+   "pos": [
+    -46.667,
+    515.9999,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "shore3_12",
+   "pos": [
+    192.0,
+    3904.0,
+    0.0
+   ],
+   "rot": 45.0,
+   "proj": 12.0,
+   "alt": 820.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_00",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -182.75,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_01",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -182.2283,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_02",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -181.7065,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_03",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -181.1848,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_04",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -180.663,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_05",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -180.1413,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_06",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -179.6196,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_07",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -179.0978,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_08",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -178.5761,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_09",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -178.0543,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_10",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -177.5326,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_11",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -177.0109,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_12",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.4891,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_13",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -175.9674,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_14",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -175.4457,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_15",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -174.9239,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_16",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -174.4022,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_17",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -173.8804,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_18",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -173.3587,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_19",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -172.837,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_20",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -172.3152,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_21",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -171.7935,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_22",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -171.2717,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "turn_23",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -170.75,
+   "proj": 12.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_00",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 25.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_01",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 24.1304,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_02",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 23.2609,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_03",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 22.3913,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_04",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 21.5217,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_05",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 20.6522,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_06",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 19.7826,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_07",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 18.913,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_08",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 18.0435,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_09",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 17.1739,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_10",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 16.3043,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_11",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 15.4348,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_12",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 14.5652,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_13",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 13.6957,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_14",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 12.8261,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_15",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 11.9565,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_16",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 11.087,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_17",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 10.2174,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_18",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 9.3478,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_19",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 8.4783,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_20",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 7.6087,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_21",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 6.7391,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_22",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 5.8696,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  },
+  {
+   "name": "drop_23",
+   "pos": [
+    -46.667,
+    -1984.0001,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 5.0,
+   "alt": 1500.0,
+   "covers": [
+    "water",
+    "planar_reflection",
+    "airbase_bay"
+   ]
+  }
+ ]
+}
