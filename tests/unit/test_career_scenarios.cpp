@@ -74,6 +74,18 @@ struct CareerScenarioHarness {
         for (auto& v : data().variants)
             if (v->isAvailable() && v->getChassis() && !v->getChassis()->isVehicle()) { data().addMechToInventory(v.get(), nullptr, 0); return; }
     }
+    // Foot infantry the campaign does not sell (LogisticsData::footHidden): a company in an old save may still hold it.
+    static LogisticsVariant* hiddenFoot() {
+        for (auto& v : data().variants)
+            if (v->getChassis() && data().footHidden(v.get())) return v.get();
+        return nullptr;
+    }
+    static std::size_t hiddenInInventory() {
+        return static_cast<std::size_t>(std::count_if(data().inventory.begin(), data().inventory.end(),
+            [](const auto& m) { return data().footHidden(m->getVariant()); }));
+    }
+    static void stockpile(const std::string& name) { data().vehicleStock.add(name); }
+    static long stockpiled() { return data().vehicleStock.total(); }
     static void emptyInventory() { data().inventory.clear(); }   // every deployed mech destroyed, no spare, no salvage
 };
 
@@ -912,4 +924,24 @@ TEST_CASE("S34 stock campaign: a save of a finished campaign without a career lo
     CHECK_FALSE(data.career.active());
     CHECK(data.career.completed.empty());
     CHECK_FALSE(data.campaignOver());   // load() clamps the group, as on origin/main
+}
+
+TEST_CASE("S35 random order: hidden foot infantry is no unit, no spare mech and no sale; a company holding only it still gets the starter lance, and it stays in the save") {
+    SCENARIO_WORLD();
+    LogisticsVariant* infantry = H::hiddenFoot();
+    if (!infantry) { FAIL("the install holds no foot infantry the Carver V campaign leaves hidden"); }
+    data.addMechToInventory(infantry, nullptr, 0);
+    H::stockpile(infantry->getName());
+    REQUIRE(H::hiddenInInventory() == 1);
+    REQUIRE(data.career.start("Hidden Company", data.getCBills(), cr::Order::random));
+    data.career.phase = cr::Phase::board;
+    CHECK(data.careerRoster().mechs.empty());   // not listed
+    CHECK_FALSE(cr::rosterDeployable(data.careerRoster()));
+    CHECK(data.careerSpareMechs().empty());   // not offered for sale as a mech
+    CHECK(data.careerVehicleSales().empty());   // nor as a stockpiled vehicle
+    REQUIRE(boardEntry(data));   // the starter lance is granted
+    CHECK(cr::rosterDeployable(data.careerRoster()));
+    CHECK(H::inventorySize() >= 2);
+    CHECK(H::hiddenInInventory() == 1);   // the hidden unit and its stock stay as they were
+    CHECK(H::stockpiled() == 1);
 }
