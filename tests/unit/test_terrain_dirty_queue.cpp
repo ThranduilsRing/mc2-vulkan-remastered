@@ -81,6 +81,9 @@ TEST_CASE("terrain_dirty_queue/prefilter angular inputs and legacy bits") {
         CHECK(mc2::lastAngularTest.radius == 1);
         CHECK(mc2::lastAngularTest.outside == outside);
     }
+    frame.i = {0.8f,0.6f,0}; frame.j = {-0.6f,0.8f,0};
+    const glm::vec3 origin{12345.125f, 299.75f, -8192.5f}, pos{-12344.875f,-8178.25f,300.125f};
+    const float heightDelta = 0.375001f, radius = 2.25f;
     // The exact side-plane test, rounding after subtraction and then addition.
     glm::vec3 cameraPos;
     cameraPos.x = -origin.x; cameraPos.y = origin.z; cameraPos.z = origin.y;
