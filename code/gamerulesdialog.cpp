@@ -244,7 +244,7 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 			if ( std::error_code ec; std::filesystem::exists( std::filesystem::path( "mods" ) / id / "mod.json", ec ) ) campaign.autoPacks.emplace_back( id );
 		if ( !mod.empty() )
 		{
-			for ( const auto& found : scanModCampaigns( "mods", false, mod ) ) campaign.otherGame = mc2::choices::otherGameCampaign( found.id, found.group );
+			for ( const auto& found : PlayerFrontEnd::scanModCampaigns( "mods", false, mod ) ) campaign.otherGame = mc2::choices::otherGameCampaign( found.id, found.group );
 			campaignOtherGame = campaign.otherGame;
 			mc2::mods::needs( "mods", mod, campaign.needs );
 			if ( !campaignBase.empty() ) { campaign.needs.insert( campaignBase ); mc2::mods::needs( "mods", campaignBase, campaign.needs ); }
