@@ -1,4 +1,5 @@
 #include "pilot_drive.h"
+#include "pilot_drive_core.h"
 #include "icon_registry.h"
 #include "vk_scene_renderer.h"
 #include <atomic>
@@ -561,7 +562,7 @@ void __stdcall DoGameLogic()
 				extern bool g_weaponViewOn;
 				static bool s_f8Was = false;
 				bool f8Down = userInput->getKeyDown(KEY_F8);
-				if (f8Down && !mc2::pilot::enabled() && !s_f8Was)
+				if (f8Down && mc2::pilot::f8TogglesWeaponView(mc2::pilot::requested()) && !s_f8Was)
 					g_weaponViewOn = !g_weaponViewOn;
 				s_f8Was = f8Down;
 			}
