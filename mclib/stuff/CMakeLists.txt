@@ -14,9 +14,8 @@ set(SOURCES ${SOURCES}
     stuff.cpp
     )
 
-include_directories(${COMMON_INCLUDE_DIRS})
-
 add_library(stuff ${SOURCES})
+target_include_directories(stuff PRIVATE ${COMMON_INCLUDE_DIRS})
 
 # cat MCLib.vcproj | grep ".cpp" | perl -pe 's/.+\"(\w+\.cpp)\".+/\1/g' >> CMakeLists.txt
 

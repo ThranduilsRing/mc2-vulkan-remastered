@@ -54,7 +54,10 @@ set(SOURCES
     mlrheaders.cpp
     )
 
-include_directories(${COMMON_INCLUDE_DIRS} "../../GameOS/include" "../../mclib")
+# GameOS headers, for both libraries below; the mclib directory is inherited from the root project.
+include_directories(
+    ${COMMON_INCLUDE_DIRS}
+)
 
 # Retained shape factories, serialized geometry and material accessors.
 # Keep the objects in the existing archive while runtime support is retired.

@@ -282,8 +282,8 @@ set(MAIN_SRC gameos_entry.cpp gameosmain.cpp gameosmain_init.cpp gameosmain_fram
 #find_package(SDL3 REQUIRED PATHS "/opt" NO_DEFAULT_PATH)
 #include_directories("${SDL3_PREFIX}/include")
 
-include_directories("../include"  ".")
-include_directories(${THIRDPARTY_INCLUDE_DIRS})
+# The engine's own headers come before the third-party ones.
+include_directories(${COMMON_INCLUDE_DIRS} ${THIRDPARTY_INCLUDE_DIRS})
 # gos_static_prop_batcher.cpp pulls tgl.h / msl.h / Stuff from mclib.
 include_directories("${CMAKE_SOURCE_DIR}/mclib" "${CMAKE_SOURCE_DIR}/mclib/stuff")
 # RenderCore/ headers (e.g. RenderPassContract.h) use repo-root-relative includes.

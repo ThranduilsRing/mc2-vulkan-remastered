@@ -1,21 +1,18 @@
 .ccls-cache/
 _harness_out/
 .claude/settings.local.json
-tags
-CMakeCache.txt
-out/
-bin/
-build*/
-.clangd/
-*.exe
-*.cmake
-Makefile
-CMakeFiles/
-.vscode/
-*.swp
-*.dll
-*.cfg
-*.tga
+
+# A leading **/ marks a rule for every directory level.
+# Build trees, tool output, programs, loose textures and editor settings. This block stands before the editor/
+# re-include below, so the editor's own files of these kinds stay visible.
+**/build*/
+**/out/
+**/*.exe
+**/*.dll
+**/*.cfg
+**/*.tga
+**/.vscode/
+
 # MFC Mission Editor is real source: force its whole tree (incl. the
 # *.rc resource script + the *.ico/*.bmp/*.cur it #includes) to be
 # tracked, overriding the generic binary ignores above. The old bare
@@ -49,65 +46,33 @@ data/campaign/*
 # under data/textures/ stay ignored (*.tga rule above still applies).
 !data/textures/
 !data/textures/mat6_normal.tga
-unpacked_data
-unpacked_data--
-data-orig
-1033
-assets
-ABLT
-Tools
-.codelite
-*.session
-*.log
+
+# Compiler and linker by-products, and the compile database that scripts/configure_analysis.py copies to the root.
+# This block stands after the editor/ re-include, so these stay ignored below editor/ too.
+**/*.obj
+**/*.lib
+**/*.LIB
+**/*.a
+**/*.exp
+**/*.pdb
+**/*.ilk
+**/*.tlog
+**/compile_commands.json
+# What the game and data_tools leave in the working directory: logs and archives with proprietary content.
+**/*.log
+**/*.fst
+
 # Smoke logparse test fixtures are intentionally tracked .log files.
 !tests/smoke/fixtures/*.log
-*.lib
-*.LIB
-*.so
-*.a
-viewer
-mc2
-text_tool
-.ycm_extra_conf.py
-.ycm_extra_conf.pyc
-*.ico
 # *.rc: editor/resource.rc is tracked via !editor/** above
-vidcard.csv
-*.s14
-.gdb_history
-*.old
-longpath.dbg
-tmp/
-dump/
-test_code/
-test_sound/
-# Source repository should not track built resources
-*.fst
-
-
-*~
-
-*.pdb
-*.ilk
-*.exp
-*.obj
-*.tlog
-
-
-# Coverity
-cov-int/
-
+# CMake scripts of the old SDL2 drop: checkouts hold an untracked copy. Only this directory is named, so a new
+# *.cmake file anywhere else shows up in git status.
+/3rdparty/cmake/
 # Mod distribution packages
 mods/dist/
 
 # Generated mod index cache (mclib/vfs.cpp writes it next to each mod)
 mods/*/.modindex-cache
-
-# CMake Tools VS Code extension
-CMakeToolsMeta.in.txt
-CMakeToolsMeta.txt
-compile_commands.json
-
 # Claude worktrees and cache
 .claude/worktrees/
 __pycache__/
