@@ -156,6 +156,7 @@ void closeABL (void);
 
 extern float WeaponRanges[NUM_WEAPON_RANGE_TYPES][2];
 extern float OptimalRangePoints[NUM_WEAPON_RANGE_TYPES];
+extern float OrderRanges[3];
 extern bool OptimalRangePointInRange[NUM_WEAPON_RANGE_TYPES][3];
 
 extern unsigned long missionHeapSize;

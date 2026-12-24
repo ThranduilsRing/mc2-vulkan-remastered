@@ -156,6 +156,9 @@ float OptimalRangePoints[NUM_WEAPON_RANGE_TYPES] = {
 
 bool OptimalRangePointInRange[NUM_WEAPON_RANGE_TYPES][3];
 
+// gamesys.fit [WeaponRanges] "f[3] OrderRanges" (meters, Short / Medium / Long order); 0 = absent (mc2::caps::orderDistance).
+float OrderRanges[3] = {0, 0, 0};
+
 // The stock bands (gamesys.fit, as read at mission load) and the published rules' per-class overrides on top (code/weapon_range_rules.h).
 // Computed per call from the published snapshot: it needs no cache to invalidate when a save load or a new mission publishes other rules.
 static mc2::rules::StockBands stockBandsNow() {

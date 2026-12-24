@@ -178,6 +178,7 @@ extern long rearAttackTable[NUM_DIRECTIONS][3][2];
 extern float WeaponRange[NUM_FIRERANGES];
 extern float WeaponRanges[NUM_WEAPON_RANGE_TYPES][2];
 extern float OptimalRangePoints[NUM_WEAPON_RANGE_TYPES];
+extern float OrderRanges[3];
 extern bool OptimalRangePointInRange[NUM_WEAPON_RANGE_TYPES][3];
 extern unsigned char OptimalRangeTieTable[32];
 extern float DefaultAttackRange;

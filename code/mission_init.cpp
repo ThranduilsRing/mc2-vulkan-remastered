@@ -235,6 +235,10 @@ void Mission::initGameSystemRanges(MissionInitFrame& f) {
 	result = gameSystemFile->readIdFloatArray("OptimalRangePoints", OptimalRangePoints, 5);
 	MC2_VERIFY(result == NO_ERR, "Mission::init: [WeaponRanges] missing OptimalRangePoints");
 
+	// Optional. Cleared first, so the last mission's never stay.
+	OrderRanges[0] = OrderRanges[1] = OrderRanges[2] = 0.0f;
+	gameSystemFile->readIdFloatArray("OrderRanges", OrderRanges, 3);
+
 	// The Advanced rules' weapon ranges are not applied here: WeaponRanges stays the gamesys.fit bands, and weaponRangeWindow()
 	// (code/weapon_ranges.h) lays the published per-class reach over them at every use, so a save load or another mission's rules need no re-read.
 

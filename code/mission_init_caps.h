@@ -42,6 +42,16 @@ inline bool applyWeaponSpan(float (&band)[2], const float (&builtIn)[2], bool re
 	return loaded;
 }
 
+// Where a Short / Medium / Long attack order stands, in meters. `ordered` is the content's own distance (gamesys.fit [WeaponRanges]
+// "f[3] OrderRanges"); 0 = the key is absent: half the width of the band, MC2's rule. A unit whose weapons reach less than
+// `ordered` stands at `ownReach` instead, or it would stand there and never fire.
+inline float orderDistance(float ordered, const float (&band)[2], float ownReach)
+{
+	if (!(ordered > 0.0f))
+		return static_cast<float>((band[1] - band[0]) / 2.0);
+	return ownReach > 0.0f && ownReach < ordered ? ownReach : ordered;
+}
+
 // [Squads] SquadN= overrides index alternatives[override - 1]; 0 (none) .. maxAlternatives are the only usable values.
 inline constexpr bool squadOverrideUsable(unsigned long value, long maxAlternatives)
 {
