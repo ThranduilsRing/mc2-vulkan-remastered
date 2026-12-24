@@ -30,7 +30,6 @@ provisions SDL3 through vcpkg. Dependency versions are in the table in
 
 ```bat
 py -3 scripts/configure_ninja.py --no-compile-cache --build
-py -3 scripts/ninja_build.py
 ```
 
 **Always build `RelWithDebInfo`** (the scripts select it); Debug is too slow to

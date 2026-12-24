@@ -119,19 +119,16 @@ To run what you build you need the game data: the release zips, or an existing i
 
    ```bat
    py -3 scripts/configure_ninja.py --no-compile-cache --build
-   py -3 scripts/ninja_build.py
    ```
 
    Output: `build64-ninja/mc2.exe`. The first configure runs `scripts/provision_deps.py`, which fetches a pinned vcpkg checkout and builds SDL3, SDL3_mixer and SDL3_ttf into a shared directory (override with the `MC2_DEPS` environment variable). RelWithDebInfo is the supported configuration.
 
    A Visual Studio 2022 tree (`build64/`) can be configured with plain CMake instead; see [BUILD-WIN.md](docs/BUILD-WIN.md).
-3. Deploy into a game install. The exe, shaders and payload must stay in lockstep, so do not copy them by hand. Commit first: the exe embeds the git SHA it was built from.
+3. Install into an unpacked release. The exe, shaders and data must stay in lockstep, so do not copy them by hand.
 
    ```bat
-   py -3 scripts/deploy_payload.py C:/Games/MC2R --target game --ninja --allow-new-target
+   cmake --install build64-ninja --component Game --prefix C:/Games/MC2R
    ```
-
-   Leave out `--ninja` if you built with the Visual Studio generator.
 
 ### Linux (native)
 
@@ -148,12 +145,10 @@ Build on a Linux filesystem (under WSL, use ext4, not `/mnt/c`). `bash scripts/c
 None of these launch the game:
 
 ```bash
-bash scripts/check-contracts.sh                       # static contract rows
-py -3 tools/build_contract_harnesses.py --run --unit  # C++ harnesses + doctest
-py -3 -B -m pytest scripts/tests/ -q -p no:cacheprovider -n auto   # pytest-xdist
+cmake --build build64-ninja --target check   # builds and runs the C++ unit tests
 ```
 
-Runtime checks: `py -3 scripts/run_smoke.py --lite --keep-logs` for a quick pass/fail run, and `py -3 scripts/run_battle_bench.py` for frame times.
+The maintainers' test and deploy tools are not in this repository ([tools/TOOLKIT](tools/TOOLKIT)).
 
 ## Running
 

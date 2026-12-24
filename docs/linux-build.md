@@ -54,8 +54,7 @@ nice -n 10 ./build64-tests/mc2_tests
 ```
 
 Set `INSTALL` and `PROOF_DIR` to the lane's assigned install and proof paths.
-Deploy committed HEAD into one explicit stock-derived install with
-`python3 scripts/deploy_payload.py "$INSTALL" --target game --ninja --allow-new-target --classic-assets`.
+Install into an unpacked release with `cmake --install <build folder> --component Game --prefix "$INSTALL"`.
 The crash dialog and socket dev shell remain Windows-only. Linux uses
 SDL Vulkan surfaces and Tracy's monotonic clock for guests without invariant TSC.
 

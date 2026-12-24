@@ -1,0 +1,4 @@
+This tree works with the maintainers' own tools: test runs, deploy to development installs, merge and lane checks.
+They are not part of the game and not in this repository. Building, cooking and the player tools need none of them.
+On the maintainers' computers git's post-checkout hook puts them at their old paths (scripts/, tools/, tests/); git ignores them there.
+Changing one: commit it in the tools repository, never here. A commit here that adds a Python file is refused.

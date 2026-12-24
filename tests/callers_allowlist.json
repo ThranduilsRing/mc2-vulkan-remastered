@@ -242,5 +242,6 @@
   "scripts/launch/run-editor.py": "Install-root launcher: deploy_payload copies scripts/launch/run-editor.py into the install as run-editor.py; the player runs it there, nothing in the repo calls it.",
   "scripts/launch/run-mc2.bat": "Install-root launcher: deploy_payload copies scripts/launch/run-mc2.bat into the install as run-mc2.bat; the player runs it there, nothing in the repo calls it.",
   "scripts/launch/run-mc2.py": "Install-root launcher: deploy_payload copies scripts/launch/run-mc2.py into the install as run-mc2.py; the player runs it there, nothing in the repo calls it.",
+  "tools/bt2018_import/stock_props.py": "Started by hand: the table of stock props for the MC1 port; its four follow-up scripts were removed with the toolkit switch.",
   "scripts/launch/run-with-log.bat": "Install-root launcher: deploy_payload copies scripts/launch/run-with-log.bat into the install as run-with-log.bat; the player runs it there, nothing in the repo calls it."
 }
