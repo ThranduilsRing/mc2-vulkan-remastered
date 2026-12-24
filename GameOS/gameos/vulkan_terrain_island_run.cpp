@@ -513,7 +513,26 @@ static void terrain_begin_scene_pass(TerrainIsland* s, mc2vk::VulkanContext& ctx
                              s->depthRes->format);
 }
 
+// Zeroes the object-id image (0 = invalid handle = background) and returns it to the attachment layout the later LOAD passes expect. Pure vkCmd, outside
+// a render pass: runs on a worker from the recording plan or in the scene clear. Exactly one of the two runs per frame.
+static void record_object_id_clear(VkCommandBuffer cb, VkImage image) {
+    VkImageMemoryBarrier ib{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    ib.srcQueueFamilyIndex = ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    ib.image = image;
+    ib.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    ib.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; ib.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    ib.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT; ib.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
+    VkClearColorValue zero{}; // uint32 zeros
+    vkCmdClearColorImage(cb, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &ib.subresourceRange);
+    ib.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; ib.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    ib.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; ib.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
+}
+
 struct TerrainRecPlan {
+    VkImage objectIdImage = VK_NULL_HANDLE;   // main view only: the object-id image this pass zeroes before the scene pass (null: none, or a reflection)
     VkRect2D scissor{};
     bool embedded = false;
     struct Run { VkBuffer vb, ib; uint32_t firstRec, count; };
@@ -542,6 +561,9 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
     }
     if (p.cacheBake) terrainCacheRecord(*p.ctx, cb, p.cacheBake, p.playout, p.set, p.dynOffs);
     if (!p.embedded) vk_render_pass_timer::Begin(cb, gos_render_pass_timer::Pass_TerrainChunk);
+
+    // The ground pass is the frame's first owner of the shared scene, and mc2_vk_scene_clear (which zeroes the image) returns early after it.
+    if (p.objectIdImage) record_object_id_clear(cb, p.objectIdImage);
 
     // VK-DRAW-PERF-1: reset the query pool (outside the render pass) + stamp pass-start.
     mc2vkts::GpuTimer::cmdReset(cb, p.timerPool, p.timerCount);
@@ -615,6 +637,10 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
     plan.cacheBake = std::move(cacheBake);
     { mc2_hitch2::Scope c("terrain.rt.lightLists"); plan.lightLists = s->lightLists.claim(rctx, par); }
     if (!reflected) { plan.timerCount = s->gpuTimer.count; plan.timerPool = s->gpuTimer.claim(); }
+    if (!reflected) {
+        const VkImageResource* idRes = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_OBJECT_ID);   // absent with MC2_OBJECT_ID_BUFFER off
+        if (idRes && idRes->image) plan.objectIdImage = idRes->image.get();
+    }
     std::copy_n(g_prefixClearColor, 4, plan.clearColor);
     { float jpx[2]; RenderCore::temporal::sceneJitterPixels(g_mc2RenderFrame, jpx); plan.jx = jpx[0]; plan.jy = jpx[1]; }   // temporal AA: sub-pixel viewport offset, zero with no consumer
     plan.ctx = &rctx; plan.colorView = s->colorRes->view.get(); plan.normalView = s->normalRes->view.get(); plan.depthView = s->depthRes->view.get();
@@ -999,13 +1025,6 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     specScope.end();
     { mc2_hitch2::Scope syncScope("terrain.syncRing");
     sync_ring_bindings(s, par, uboSpan, lpSpans); }
-    s->groundFrame.visualWaterEligible = common.visualMode != 0 && common.visualSide > 1;
-    const auto [fogWidth, fogHeight] = s->fogHeightTexture.extent();
-    const auto mapSide = static_cast<uint32_t>(common.mapSide);
-    if (mapSide > 0 && fogWidth == mapSide && fogHeight == mapSide) {
-        s->groundFrame.fogHeightView = s->fogHeightTexture.view();
-        s->groundFrame.fogHeightVersion = s->heightVersionCopied;
-    }
     if (mc2_terrain_feed_observation_enabled()) {
         // Preserve the observation boundary's expanded legacy feed for exact A/B.
         std::vector<TerrainFrameUBO> expanded(patchCount, common);
@@ -1201,19 +1220,7 @@ static bool record_scene_clear(mc2vk::VulkanContext& cctx, VkCommandBuffer cb, i
     // (0 = invalid handle = background) once per frame; the prop island then writes real handles over it (LOAD pass).
     if (const VkImageResource* idRes = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_OBJECT_ID); idRes && idRes->image) {
         mc2_hitch2::Scope hsId("clear.idImage");
-        VkImageMemoryBarrier ib{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
-        ib.srcQueueFamilyIndex = ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        ib.image = idRes->image.get();
-        ib.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        ib.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; ib.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        ib.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT; ib.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
-                             VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
-        VkClearColorValue zero{}; // uint32 zeros
-        vkCmdClearColorImage(cb, idRes->image.get(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &ib.subresourceRange);
-        ib.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; ib.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        ib.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; ib.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
+        record_object_id_clear(cb, idRes->image.get());
     }
 
     MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.SceneClear");
