@@ -21,10 +21,11 @@ from .fst import Mc1Fst
 from .fit import parse_fit
 from .mission_src import read_mission
 
-# MC1 purchase list chassis -> our chassis files, best match first; a name the install lacks is ignored by the game.
-MECHS = {"100": ("mw5_commando",), "101": ("firestarter", "mw5_firestarter"), "102": ("raven",),
-         "103": ("hollander", "hollander2"), "104": ("hunchback",), "105": ("centurion", "mw5_centurion"),
-         "106": ("catapult",), "107": ("jaegermech",), "108": ("awesome", "mw5_awesome"), "109": ("atlas",)}
+# MC1 purchase list chassis -> the chassis files of this mod.
+MECHS = {"100": ("commando",), "101": ("firestarter",), "102": ("raven",), "103": ("hollander",), "104": ("hunchback",), "105": ("centurion",),
+         "106": ("catapult",), "107": ("jaegermech",), "108": ("awesome",), "109": ("atlas",), "110": ("assassin",), "111": ("bushwacker",), "112": ("mauler",)}
+# MC1 purchase list vehicle -> our vehicle file. The Swiftwind is a light scout car; the missions' stand-in for it is a fuel truck.
+VEHICLES = {"20000": "armoredcar", "21800": "hunter", "32300": "repairtruck", "22900": "minelayer", "22800": "mobilehq"}
 # MC1 component id -> MC2 component id, by name (the two tables share most numbers, not all).
 PARTS = {123: 124, 143: 156, 144: 144, 125: 125, 147: 155, 102: 102, 101: 101, 140: 140, 142: 142, 145: 145, 100: 100,
          120: 120, 103: 103, 141: 141, 146: 146, 104: 104, 13: 13, 14: 14, 15: 15, 37: 43, 38: 38}
@@ -45,7 +46,7 @@ def title(briefing: str) -> str:
 
 
 def purchase_entry(text: str) -> tuple[list[str], list[int], list[str]]:
-    """(mechs, component ids, warrior profiles) MC1 offers in one purchase file."""
+    """(units, component ids, warrior profiles) MC1 offers in one purchase file."""
     doc = parse_fit(text)
     mechs, parts, pilots = [], [], []
     for i in range(64):
@@ -58,6 +59,9 @@ def purchase_entry(text: str) -> tuple[list[str], list[int], list[str]]:
         who = doc.get(f"Warrior{i}", "Profile", None)
         if who and int(doc.get(f"Warrior{i}", "Status", 4) or 0) == 0:
             pilots.append(str(who).lower())
+        car = VEHICLES.get(str(doc.get(f"Vehicle{i}", "Filename", "")))
+        if car and int(doc.get(f"Vehicle{i}", "NumAvailable", 0) or 0):
+            mechs.append(car)
     return mechs, parts, pilots
 
 
@@ -83,7 +87,7 @@ def chassis_parts(roots: list[Path], mechs: list[str]) -> set[int]:
 
 def purchase_text(mechs: list[str], parts, pilots: list[str]) -> str:
     def block(name, key, vals):
-        return [f"[{name}]", ""] + (["b AllComponents = FALSE"] if name == "Components" else []) + \
+        return [f"[{name}]", ""] + {"Components": ["b AllComponents = FALSE"], "Mechs": ["b OnlyThese = TRUE"]}.get(name, []) + \
             [f"{key[0]} {key[1]}{i} = {v}" for i, v in enumerate(vals)] + [""]
     return "\r\n".join(["FITini", ""] + block("Components", ("l", "Component"), sorted(set(parts))) +
                        block("Mechs", ("st", "Mech"), [f'"{m}"' for m in mechs]) +
@@ -181,21 +185,21 @@ def operation_fit(picture: str, x: int, y: int) -> str:
                         "l Font = 27656", "l TextID = 27654", "l Alignment = 3", ""]) + "FitEnd\r\n"
 
 
-# Drop limit 15 t: no 'Mech is that light, so the mission starts with the units placed in it and no bay or shop before it.
-NO_BAY = {"mc1_0401"}
+# Missions without bay and shop before them. MC1 has none: even 0401 (15 t) lets the player choose vehicles.
+NO_BAY: set[str] = set()
 
 
 def campaign_text(display: str, final_film: str, cbills: int, rows: list[dict]) -> str:
     """One group per mission; a row is stem, op_file, film, purchase, tune."""
     lines = ["FITini", "", "[Campaign]", "", f"l GroupCount = {len(rows)}", f"l CBills = {cbills}",
-             f'st CampaignName = "{display}"', f'st FinalVideo = "{final_film}"', ""]
+             f'st CampaignName = "{display}"', f'st FinalVideo = "{final_film}"', "", "[Linear]", "", "b VehiclesOnce = TRUE", ""]
     for g, r in enumerate(rows):
         bay = int(r["stem"] not in NO_BAY)
         lines += [f"[Group{g}]", "", "l NumberToComplete = 1", "l MissionCount = 1", f'st OperationFile = "{r["op_file"]}"',
                   f'st Video = "{r["film"]}"', f"l Tune = {r.get('tune', 22)}", "",
                   f"[Group{g}Mission0]", f'st FileName = "{r["stem"]}"', "b Mandatory = TRUE",
                   f'st PurchaseFile = "{r["purchase"]}"', f"b PlayLogistics = {bay}", "b PlaySalvage = 1",
-                  "b PlayPilotPromotion = 1", f"b PlayPurchasing = {bay}", ""]
+                  "b PlayPilotPromotion = 1", f"b PlayPurchasing = {bay}", f"l Places = {r['places']}", ""]
     return "\r\n".join(lines) + "FITend\r\n"
 
 
@@ -235,13 +239,39 @@ def _pilots(data: Path, roots: list[Path], mfst: Mc1Fst, wanted: list[str]) -> N
     _put(data / "objects" / "pilots.csv", ("\r\n".join(names) + "\r\n").encode("latin-1"))
 
 
+def _csv_field(text: str, key: str, value) -> str:
+    """The first cell after `key` in one of our chassis files."""
+    return re.sub(rf"(?mi)((?:^|,)\s*{re.escape(key)}\s*,)[^,\r\n]*", lambda m: m[1] + str(value), text, count=1)
+
+
+def vehicles(mfst: Mc1Fst, objects: Path, stock_root: Path, part: dict[int, int], worth) -> dict[str, str]:
+    """MC1's five vehicles for sale: name, tonnage and price in the mod's own copies of our vehicle files."""
+    from tools.mission_codec import Install
+    stock, out = Install(Path(stock_root)), {}
+    for number, name in VEHICLES.items():
+        path = objects / f"{name}.csv"
+        text = (path.read_bytes() if path.is_file() else stock.read(f"data/objects/{name}.csv")[0]).decode("latin-1")
+        t = re.sub(r"//[^\r\n]*", "", mfst.read(f"data/missions/profiles/pv{number}.fit").decode("latin-1"))
+        get = lambda key: re.search(rf"\b{key}\s*=\s*\"?([^\"\r\n]*)", t)[1].strip()
+        price = int(get("ResourcePoints")) + sum(part.get(int(i), 0) for i in re.findall(r"MasterID\s*=\s*(\d+)", t))
+        for key, value in (("MechName", get("Name")), ("DescIndex", -1), ("AbbrIndex", -1), ("Tonnage", int(float(get("CurTonnage")))), ("ChassisC-Bills", max(0, price - worth(text)[0]))):
+            text = _csv_field(text, key, value)
+        _put(path, text.encode("latin-1"))
+        out[name] = f"{get('Name')} {get('CurTonnage')} t {price}"
+    return out
+
+
+def _mc1_part_prices(mc1_root: Path) -> dict[int, int]:
+    raw = Mc1Fst.open(mc1_root / "MISC.FST").read("data/objects/compbas.csv").decode("latin-1")
+    return {int(c[0]): int(float(c[7] or 0)) for c in csv.reader(io.StringIO(raw)) if len(c) > 7 and c[0].isdigit()}
+
+
 def prices(mc1_root: Path, mfst: Mc1Fst, objects: Path, variants: dict, stock_root: Path) -> dict[str, int]:
     """MC1's part prices as the mod's compbas.csv, and in each 'Mech file the chassis price that gives MC1's shop price.
 
     Returns variant -> our price minus MC1's. The armour differs between A, W and J and our chassis has one price: the middle of what they ask for."""
     from tools.mc2x_import.fst import decompress_entry, fst_entries
-    raw = Mc1Fst.open(mc1_root / "MISC.FST").read("data/objects/compbas.csv").decode("latin-1")
-    part = {int(c[0]): int(float(c[7] or 0)) for c in csv.reader(io.StringIO(raw)) if len(c) > 7 and c[0].isdigit()}
+    part = _mc1_part_prices(mc1_root)
     ours = {our: part[i] for i, our in (PARTS | CLAN_PARTS).items() if i in part} | {10: part[11]}   # one jet of ours for its three
     table = next(decompress_entry(o, c, r, z, d) for o, c, r, n, z, d in fst_entries(Path(stock_root) / "misc.fst") if n.lower() == "data/objects/compbas.csv")
     lines, cost, kind = table.decode("latin-1").splitlines(), {}, {}
@@ -254,18 +284,25 @@ def prices(mc1_root: Path, mfst: Mc1Fst, objects: Path, variants: dict, stock_ro
                 lines[i] = ",".join(c)
             cost[pid], kind[pid] = int(float(c[9])) if c[9].replace(".", "").isdigit() else 0, c[1]
     _put(objects / "compbas.csv", ("\r\n".join(lines) + "\r\n").encode("latin-1"))
+
+    def worth(text: str) -> list[int]:
+        """The parts of each variant as the game adds them up (LogisticsVariant::getCost): fixed electronics belong to the chassis."""
+        sums: list[int] = []
+        for row in csv.reader(io.StringIO(text)):
+            if row and row[0] == "VariantName":
+                sums.append(0)
+            if sums and row and re.match(r"Item\d+MasterId", row[0]) and row[4].strip().isdigit():
+                pid = int(row[4])
+                sums[-1] += 0 if row[2].strip().startswith("-") and kind.get(pid) in ELECTRONICS else cost.get(pid, 0)
+        return sums
+    print("vehicles", vehicles(mfst, objects, stock_root, part, worth))
     off: dict[str, int] = {}
     for name in sorted({v["csv"] for v in variants.values()}):
         path = objects / f"{name}.csv"
         if not path.is_file():
             continue
-        text, sums = path.read_bytes().decode("latin-1"), []
-        for row in csv.reader(io.StringIO(text)):
-            if row and row[0] == "VariantName":
-                sums.append(0)
-            if sums and row and re.match(r"Item\d+MasterId", row[0]) and row[4].strip().isdigit():
-                pid = int(row[4])   # electronics without a place in the bay are part of the chassis price (LogisticsVariant::getCost)
-                sums[-1] += 0 if row[2].strip().startswith("-") and kind.get(pid) in ELECTRONICS else cost.get(pid, 0)
+        text = path.read_bytes().decode("latin-1")
+        sums = worth(text)
         want = {}
         for profile, v in sorted(variants.items()):
             if v["csv"] == name:
@@ -338,7 +375,8 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path) -> dict
             raw = info[e.stem].briefing_file.lower()
             briefings[e.stem] = (mfst.read(f"data/missions/{raw}").decode("latin-1") if raw and mfst.has(f"data/missions/{raw}") else brief, e.operation)
             film = _film(mc1_root, data, FILMS[key].format(e.operation)) if here == 0 else ""
-            rows.append({"stem": e.stem, "op_file": opname, "film": film, "purchase": buy})
+            rows.append({"stem": e.stem, "op_file": opname, "film": film, "purchase": buy,
+                         "places": min(12, sum(int(z["numslots"].value) for z in info[e.stem].drop_zones)) or 12})
         final = _film(mc1_root, data, FINAL[key])
         _put(data / "campaign" / f"{ce.KEYS[key]}.fit",
              campaign_text(ce.DISPLAY[key], f"{final}.bik" if final else "", shell.START[rows[0]["stem"]][0], rows).encode("latin-1"))
