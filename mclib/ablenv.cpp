@@ -1108,9 +1108,9 @@ static bool profileSource (mc2::czstring fileName) {
 	return fileName && profileSources().contains(fileName);
 }
 
-// Marks an execute() frame. A profile frame makes its fatals unwind (g_ablProfileFrame) and, when it fails, the interpreter
-// returns to the state the frame was entered with, so a nested call (alarm callbacks re-enter brain->execute) leaves its
-// caller's stack alone.
+// Marks an execute() frame. A profile frame makes its fatals unwind (g_ablProfileFrame). When any frame fails (a stock script only
+// by a stack overflow), the interpreter returns to the state the frame was entered with, so a nested call (alarm callbacks
+// re-enter brain->execute) leaves its caller's stack alone.
 struct AblFrameScope {
 	decltype(g_ablExec->tos) tos = g_ablExec->tos, base = g_ablExec->stackFrameBasePtr;
 	decltype(g_ablExec->level) level = g_ablExec->level;
@@ -1118,16 +1118,16 @@ struct AblFrameScope {
 	bool newState = g_ablExec->NewStateSet, autoReturn = g_ablExec->AutoReturnFromOrders,
 		exitReturn = g_ablExec->ExitWithReturn, exitOrder = g_ablExec->ExitFromTacOrder;
 	const int uncaught = std::uncaught_exceptions();
-	const bool profile, previous = g_ablProfileFrame;
+	const bool previous = g_ablProfileFrame;
 	StackItemPtr bottom = g_ablExec->ownStack.empty() ? stack + eternalOffset : g_ablExec->ownStack.data();
 	std::vector<StackItem> savedStack;
-	explicit AblFrameScope (mc2::czstring fileName) : profile(profileSource(fileName)) {
-		if (profile && tos >= bottom) savedStack.assign(bottom, tos + 1);
-		g_ablProfileFrame = profile;
+	explicit AblFrameScope (mc2::czstring fileName) {
+		if (tos >= bottom) savedStack.assign(bottom, tos + 1);
+		g_ablProfileFrame = profileSource(fileName);
 	}
 	~AblFrameScope () {
 		g_ablProfileFrame = previous;
-		if (profile && std::uncaught_exceptions() > uncaught) {
+		if (std::uncaught_exceptions() > uncaught) {
 			std::copy(savedStack.begin(), savedStack.end(), bottom);
 			g_ablExec->tos = tos;
 			g_ablExec->stackFrameBasePtr = base;
@@ -1236,8 +1236,7 @@ long ABLModule::execute (ABLParamPtr paramList) try {
 	quarantine.noteSuccess();
 	return(g_ablExec->execStatementCount);	
 } catch (const ABLRuntimeFailure& error) {
-	// A stock script keeps the shipped path: only the base stack-overflow throw ever reaches here, and it propagates as before.
-	if (!profileSource(ModuleRegistry[handle].fileName)) throw;
+	// Of a stock script only the stack-overflow throw reaches here: that one script stops, the game goes on.
 	return stopAfterRuntimeError(error.what());
 }
 
@@ -1389,8 +1388,7 @@ long ABLModule::execute (ABLParamPtr moduleParamList, SymTableNodePtr functionId
 	quarantine.noteSuccess();
 	return(g_ablExec->execStatementCount);	
 } catch (const ABLRuntimeFailure& error) {
-	// A stock script keeps the shipped path: only the base stack-overflow throw ever reaches here, and it propagates as before.
-	if (!profileSource(ModuleRegistry[handle].fileName)) throw;
+	// Of a stock script only the stack-overflow throw reaches here: that one script stops, the game goes on.
 	return stopAfterRuntimeError(error.what());
 }
 
