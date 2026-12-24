@@ -225,6 +225,7 @@ public:
 	const std::string&	getLastMission() const;
 	void				setSingleMission( mc2::czstring pName );
 	bool				isSingleMission();
+	bool				startedAsSolo();	// the pause menu's question: a solo mission, not a campaign of one mission
 	std::optional<long> getCurrentMissionTune();
 	// The text getters below return a copy; an empty string means "there is none" (logisticsmissioninfo.h).
 	std::string			getCurrentABLScript() const;

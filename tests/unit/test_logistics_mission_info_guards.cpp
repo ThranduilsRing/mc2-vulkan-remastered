@@ -119,6 +119,7 @@ TEST_CASE("solo mission loads the player's lance: logistics is played, not quick
     LogisticsMissionInfo info;
     info.setSingleMission("lmi_solo_mission");
     CHECK(info.isSingleMission());
+    CHECK(info.startedAsSolo());
     CHECK_FALSE(info.skipLogistics());
 
     std::snprintf(missionPath, sizeof saved, "%s", saved);

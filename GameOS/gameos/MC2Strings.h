@@ -110,6 +110,8 @@ namespace MC2Strings
     void LoadModFits();
     // A mod-layer switch in this session (after InitModSearchPaths): the catalog rebuilt from stock plus the new layers' text.
     void ReloadForModLayers();
+    // A layer of mod type "dependency" only adds texts, except while the probe says the active campaign is of its family.
+    void SetCampaignFamilyProbe(bool (*probe)());
 
     const char* Get(mc2::czstring key);
 

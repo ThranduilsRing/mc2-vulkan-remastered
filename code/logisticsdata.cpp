@@ -597,6 +597,11 @@ bool	LogisticsData::isSingleMission()
 	return 0;
 }
 
+bool	LogisticsData::startedAsSolo()
+{
+	return missionInfo && missionInfo->startedAsSolo();
+}
+
 bool LogisticsData::canHaveSalavageCraft()
 {
 	if ( !missionInfo )

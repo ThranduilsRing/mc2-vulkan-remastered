@@ -83,6 +83,7 @@ void LogisticsMissionInfo::clear()
 	rulesHaveAi = false;
 	finishedAtLoad = false;
 	weaponSupply = {};
+	soloStart = false;
 
 }
 
