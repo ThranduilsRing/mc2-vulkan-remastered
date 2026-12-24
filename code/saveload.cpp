@@ -777,6 +777,7 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 
 // Tear down the running mission and reset the mech and static-prop batchers.
 void Mission::loadDestroyAndRestore() {
+	soundSystem->stopSupportSample();
 	destroy();
 	resetOrderIngress();
 
