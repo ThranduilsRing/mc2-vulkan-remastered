@@ -4,6 +4,9 @@
 #include "techbrain_layer.h"
 #include "warrior_ai_rules.h"
 
+#include <fstream>
+#include <sstream>
+
 using namespace mc2::warrior_ai;
 
 TEST_CASE("#171 goal planning: a blocked control building picked by turret assessment is attacked") {
@@ -34,6 +37,11 @@ TEST_CASE("#156 TechBrain: a real retreat, then a rally with no enemy in sight")
 	CHECK(techBrainCountsContacts(false, true));
 	CHECK(techBrainMoraleStepRuns(0, true));
 	CHECK_FALSE(techBrainMoraleStepRuns(0, false));
+	std::ifstream in(std::string(MC2_REPO_ROOT) + "/code/techbrain_layer.cpp", std::ios::binary);   // the layer asks these two, with these inputs
+	std::ostringstream text;
+	text << in.rdbuf();
+	CHECK(text.str().find("techBrainCountsContacts(authoredPursuit, withdrawing)") != std::string::npos);
+	CHECK(text.str().find("techBrainMoraleStepRuns(n, withdrawing)") != std::string::npos);
 
 	Morale m;
 	MoraleInputs fight;   // outnumbered and badly hurt, as the layer feeds it
