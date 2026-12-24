@@ -38,7 +38,10 @@ add_subdirectory(../../3rdparty/enet enet EXCLUDE_FROM_ALL)
 get_filename_component(MC2_WORKTREE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 # Shared cache path normalization must not replay another checkout's __FILE__.
 string(SHA256 MC2_UNIT_SOURCE_ID "${MC2_WORKTREE_ROOT}")
-add_compile_definitions(MC2_UNIT_SOURCE_ID="${MC2_UNIT_SOURCE_ID}")
+# Not the game sources and stubs every test program links: they open no file by __FILE__ (messages only), and with it no checkout could
+# reuse another one's cached objects (12-24: 64% of all test compiling).
+set(_mc2_shared_objects "$<OR:$<STREQUAL:$<TARGET_PROPERTY:NAME>,mc2_unit_support>,$<STREQUAL:$<TARGET_PROPERTY:NAME>,mc2_unit_stubs>>")
+add_compile_definitions("$<$<NOT:${_mc2_shared_objects}>:MC2_UNIT_SOURCE_ID=\"${MC2_UNIT_SOURCE_ID}\">")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)   # before its first use: without it the generator below is an empty command
 add_custom_target(mc2_unit_sim_identity
     COMMAND "${Python3_EXECUTABLE}" "${MC2_WORKTREE_ROOT}/cmake/gen_build_fingerprint.py"
@@ -1616,6 +1619,22 @@ endforeach()
 target_sources(mc2_tests PRIVATE test_target_priority_rules.cpp)
 set_source_files_properties(test_target_priority_rules.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 
+# Every test file is named above the next block: one below it cannot be built alone (--only).
+target_sources(mc2_tests PRIVATE test_veg_population_cache.cpp)
+
+target_sources(mc2_tests PRIVATE test_brain_value_count.cpp)
+
+# PERF-54: exercise the production pure predicate and depth recipe overrides offline.
+mc2_height_slice(terrain_prepass_predicate GameOS/gameos/vulkan_terrain_island_internal.h
+    "constexpr bool terrainPrepassActive(" "struct TerrainPipelineRecipe {")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_prepass_predicate.inc" CONTENT "${terrain_prepass_predicate}")
+mc2_height_slice(terrain_depth_overrides GameOS/gameos/vulkan_terrain_island_island.cpp
+    "    if (r.depthOnly) {" "    unsigned n = 0;")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_depth_overrides.inc" CONTENT "${terrain_depth_overrides}")
+target_sources(mc2_tests PRIVATE test_terrain_depth_prepass.cpp)
+set_source_files_properties(test_terrain_depth_prepass.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+set_source_files_properties(test_terrain_skirt_edges.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+
 # Keep all production objects in the full tier; scoped links extract only needed
 # objects from the same archive. Stubs (including allocation overrides) are
 # object-linked so the CRT cannot silently replace the allocation probe.
@@ -1706,18 +1725,3 @@ if(MC2_UNIT_ONLY_SOURCES)
     endif()
     mc2_asan_runtime(mc2_tests_selected)
 endif()
-
-target_sources(mc2_tests PRIVATE test_veg_population_cache.cpp)
-
-target_sources(mc2_tests PRIVATE test_brain_value_count.cpp)
-
-# PERF-54: exercise the production pure predicate and depth recipe overrides offline.
-mc2_height_slice(terrain_prepass_predicate GameOS/gameos/vulkan_terrain_island_internal.h
-    "constexpr bool terrainPrepassActive(" "struct TerrainPipelineRecipe {")
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_prepass_predicate.inc" CONTENT "${terrain_prepass_predicate}")
-mc2_height_slice(terrain_depth_overrides GameOS/gameos/vulkan_terrain_island_island.cpp
-    "    if (r.depthOnly) {" "    unsigned n = 0;")
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_depth_overrides.inc" CONTENT "${terrain_depth_overrides}")
-target_sources(mc2_tests PRIVATE test_terrain_depth_prepass.cpp)
-set_source_files_properties(test_terrain_depth_prepass.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
-set_source_files_properties(test_terrain_skirt_edges.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
