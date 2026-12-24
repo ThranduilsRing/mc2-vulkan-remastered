@@ -347,15 +347,12 @@ void scriptOrders(bool runEnd) {
                 }
                 o.payload.kind = sim::OrderKind::Stop;
                 if (submitScriptOrder(std::move(o), playerSubmit)) fail("ownership rejection fixture failed");
-                trace << "OWNERSHIP slot=" << localSlot() << " mover=" << i << " rejected
-" << std::flush;
+                trace << "OWNERSHIP slot=" << localSlot() << " mover=" << i << " rejected\n" << std::flush;
                 sent = 1;
                 break;
             }
-            if (row.verb == "ownmove") trace << "OWNMOVE slot=" << localSlot() << " after=" << gate->completed() << " units=" << sent << '
-' << std::flush;
-            else if (!sent) trace << "REJECTOTHER slot=" << localSlot() << " no such unit
-" << std::flush;
+            if (row.verb == "ownmove") trace << "OWNMOVE slot=" << localSlot() << " after=" << gate->completed() << " units=" << sent << '\n' << std::flush;
+            else if (!sent) trace << "REJECTOTHER slot=" << localSlot() << " no such unit\n" << std::flush;
             continue;
         }
         if (row.mover >= roster.size()) fail("script mover index out of range");
@@ -894,12 +891,10 @@ void stateHashes(std::uint64_t tick, const StateHash& values) {
         for (std::size_t i = 0; i < units.size() && i < roster.size(); ++i) {
             trace << "UNIT " << tick << ' ' << i << " part=" << units[i].part << " kind=" << (units[i].mech ? "mech" : "vehicle")
                 << " owner=" << (owns(roster[i], 1) ? 1 : 0) << " usable=" << (units[i].usable ? 1 : 0)
-                << " pos=" << std::fixed << std::setprecision(1) << units[i].x << ',' << units[i].y << std::defaultfloat << '
-';
+                << " pos=" << std::fixed << std::setprecision(1) << units[i].x << ',' << units[i].y << std::defaultfloat << '\n';
             if (units[i].selected) selected += (selected.empty() ? "" : ",") + std::to_string(i);
         }
-        if (tick == 1) trace << "SELECTED slot=" << localSlot() << " units=" << (selected.empty() ? "none" : selected) << '
-';
+        if (tick == 1) trace << "SELECTED slot=" << localSlot() << " units=" << (selected.empty() ? "none" : selected) << '\n';
         trace << std::flush;
     }
     gate->finishTick(wireHash);
@@ -1112,13 +1107,10 @@ TEST_CASE("NetRuntime/ownmove sends every usable own unit to its own target, rej
         std::filesystem::path previous;
         ~Cleanup() { endMission(); std::filesystem::remove_all(userDirectory); userDirectory = previous; }
     } cleanup{previous};
-    std::ofstream(userFile("orders.txt")) << "0 0 ownmove 40 40
-0 0 rejectother
-";
+    std::ofstream(userFile("orders.txt")) << "0 0 ownmove 40 40\n0 0 rejectother\n";
     readOrders();
     CHECK(scripted.size() == 2);
-    std::ofstream(userFile("orders.txt")) << "0 0 ownmove 40
-";
+    std::ofstream(userFile("orders.txt")) << "0 0 ownmove 40\n";
     CHECK_THROWS_AS(readOrders(), std::runtime_error);
     std::vector<save::Bytes> sent;
     enabled = hosting = true;
