@@ -23,7 +23,7 @@ enum class ShorelineLook { Current, FoamFirst, RealWaves };
 // Defaults here ARE the shipped defaults: a missing key, a missing file, and a tool that never loads options.cfg all behave alike.
 struct RenderOptions {
     int frameRateLimit = 0; // 0 Off, 1..5: 60/120/144/165/240, 6 Match display
-    int vsync = 2; // 0 Off (tears), 1 On (FIFO), 2 Fast (MAILBOX, uncapped without tearing: the default)
+    int vsync = 2; // 0 Off (uncapped, tears), 1 On (FIFO), 2 Fast (the default: newest frame at each refresh, no tearing where the driver can)
     int backgroundMode = 0; // a window that is not visible (minimized/hidden/cloaked) skips presents; 0 keep running, 1 also pause the mission when unfocused
     int cameraView = 2; // 0 Stock, 1 Closer, 2 Wide
     float cameraFov = 0.0f; // horizontal field of view in degrees (30..90); 0 = the Camera view preset's own lens

@@ -899,6 +899,8 @@ bool VulkanContext::init(bool wantPresent) {
     enDr.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR;
     VkPhysicalDeviceSynchronization2FeaturesKHR enS2{};
     enS2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES_KHR;
+    VkPhysicalDevicePresentModeFifoLatestReadyFeaturesKHR enLatest{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_MODE_FIFO_LATEST_READY_FEATURES_KHR};
+    enLatest.presentModeFifoLatestReady = VK_TRUE;
     {
         enableFeatures.features.independentBlend = featureEnabled("independentBlend") ? VK_TRUE : VK_FALSE;
         enableFeatures.features.samplerAnisotropy = featureEnabled("samplerAnisotropy") ? VK_TRUE : VK_FALSE;
@@ -927,6 +929,7 @@ bool VulkanContext::init(bool wantPresent) {
         if (drCore || s2Core) chain(en13);
         if (featureEnabled("dynamicRendering") && !drCore) chain(enDr);
         if (featureEnabled("synchronization2") && !s2Core) chain(enS2);
+        if (featureEnabled("presentModeFifoLatestReady")) chain(enLatest);
     }
 
     VkPhysicalDeviceAccelerationStructureFeaturesKHR enAs{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};

@@ -90,6 +90,7 @@ const char* presentModeName(VkPresentModeKHR m) {
         case VK_PRESENT_MODE_FIFO_RELAXED_KHR: return "FIFO_RELAXED";
         case VK_PRESENT_MODE_MAILBOX_KHR:      return "MAILBOX";
         case VK_PRESENT_MODE_IMMEDIATE_KHR:    return "IMMEDIATE";
+        case VK_PRESENT_MODE_FIFO_LATEST_READY_KHR: return "FIFO_LATEST_READY";
         default:                               return "UNKNOWN";
     }
 }
@@ -221,21 +222,24 @@ bool chooseQueuesAndPresentMode(EnginePresentVk::Impl& s, std::string& reason) {
     vkGetPhysicalDeviceSurfacePresentModesKHR(s.phys, s.surface.get(), &pmCount, nullptr);
     std::vector<VkPresentModeKHR> pms(pmCount);
     if (pmCount) vkGetPhysicalDeviceSurfacePresentModesKHR(s.phys, s.surface.get(), &pmCount, pms.data());
-    bool haveMailbox = false, haveImmediate = false;
+    bool haveMailbox = false, haveImmediate = false, haveLatestReady = false;
     for (auto m : pms) {
         if (m == VK_PRESENT_MODE_MAILBOX_KHR)   haveMailbox = true;
         if (m == VK_PRESENT_MODE_IMMEDIATE_KHR) haveImmediate = true;
+        // The driver lists the mode even when the extension is off; using it is legal only with the feature enabled.
+        if (m == VK_PRESENT_MODE_FIFO_LATEST_READY_KHR) haveLatestReady = s.ctx->featureEnabled("presentModeFifoLatestReady");
     }
     s.requestedVsync = mc2::options::current().vsync;
     const int vsync = mc2::gate::isSet<"MC2_VSYNC">() ? (mc2::gate::get<"MC2_VSYNC">() ? 1 : 0) : s.requestedVsync;
-    switch (mc2::present::chooseMode(vsync, haveMailbox, haveImmediate)) {
+    switch (mc2::present::chooseMode(vsync, haveMailbox, haveImmediate, haveLatestReady)) {
+        case mc2::present::Mode::LatestReady: s.presentMode = VK_PRESENT_MODE_FIFO_LATEST_READY_KHR; break;
         case mc2::present::Mode::Mailbox:   s.presentMode = VK_PRESENT_MODE_MAILBOX_KHR; break;
         case mc2::present::Mode::Immediate: s.presentMode = VK_PRESENT_MODE_IMMEDIATE_KHR; break;
         default:                            s.presentMode = VK_PRESENT_MODE_FIFO_KHR; break;
     }
-    plog("[PRESENT] mode=%s (option vsync=%d; mailbox_avail=%d immediate_avail=%d)",
+    plog("[PRESENT] mode=%s (option vsync=%d; mailbox_avail=%d immediate_avail=%d latest_ready_avail=%d)",
          presentModeName(s.presentMode), vsync,
-         haveMailbox ? 1 : 0, haveImmediate ? 1 : 0);
+         haveMailbox ? 1 : 0, haveImmediate ? 1 : 0, haveLatestReady ? 1 : 0);
     return true;
 }
 

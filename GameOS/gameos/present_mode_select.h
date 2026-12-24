@@ -4,10 +4,12 @@
 
 namespace mc2::present {
 
-enum class Mode { Fifo, Mailbox, Immediate };
+enum class Mode { Fifo, Mailbox, Immediate, LatestReady };
 
-inline Mode chooseMode(int vsync, bool haveMailbox, bool haveImmediate) {
+// LatestReady (VK_KHR_present_mode_fifo_latest_ready) shows the newest finished frame at each refresh and never tears; AMD on Windows has it and no mailbox.
+inline Mode chooseMode(int vsync, bool haveMailbox, bool haveImmediate, bool haveLatestReady = false) {
     if (vsync == 1) return Mode::Fifo;
+    if (vsync == 2 && haveLatestReady) return Mode::LatestReady;
     if (vsync == 2) return haveMailbox ? Mode::Mailbox : haveImmediate ? Mode::Immediate : Mode::Fifo;
     return haveImmediate ? Mode::Immediate : haveMailbox ? Mode::Mailbox : Mode::Fifo;
 }

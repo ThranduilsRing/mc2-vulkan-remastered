@@ -16,6 +16,9 @@ TEST_CASE("Fast prefers mailbox, Off prefers immediate, both end at FIFO")
 	CHECK(chooseMode(2, true, true) == Mode::Mailbox);
 	CHECK(chooseMode(2, false, true) == Mode::Immediate);
 	CHECK(chooseMode(2, false, false) == Mode::Fifo);
+	CHECK(chooseMode(2, true, true, true) == Mode::LatestReady);
+	CHECK(chooseMode(0, true, true, true) == Mode::Immediate);
+	CHECK(chooseMode(1, true, true, true) == Mode::Fifo);
 	CHECK(chooseMode(0, true, true) == Mode::Immediate);
 	CHECK(chooseMode(0, true, false) == Mode::Mailbox);
 	CHECK(chooseMode(0, false, false) == Mode::Fifo);
