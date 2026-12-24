@@ -96,6 +96,11 @@ TEST_CASE("RiverFlow/every river of the owner's list is one stream from one end 
             for (size_t i = 0; i < f.vx.size(); ++i)   // slow: 0.5 to 1.5 m/s at most, nothing on open water
                 CHECK(std::hypot(f.vx[i], f.vy[i]) <= mc2::riverflow::kFastMs * mc2::riverflow::kWuPerM + 1e-4f);
             for (size_t i = 0; i < open.value.size(); ++i) if (open.value[i] > 0.0f) CHECK(f.river[i] < 0);
+            for (size_t r = 0; r < f.rivers.size(); ++r) {   // 1159: the middle of every river runs at 1 m/s or more, fast enough to see from the game's height
+                float top = 0.0f;
+                for (size_t i = 0; i < f.vx.size(); ++i) if (f.river[i] == static_cast<int>(r)) top = std::max(top, std::hypot(f.vx[i], f.vy[i]) / mc2::riverflow::kWuPerM);
+                CHECK(top >= 1.0f - 1e-4f);
+            }
         }
 }
 
