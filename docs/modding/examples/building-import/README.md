@@ -27,6 +27,7 @@ TODO(screenshot): a mission with a hangar, from a low camera angle, with the box
 Start a mission with the trace on:
 
 ```
+set MC2_DEV=1
 set MC2_MODOVERRIDE_TRACE=1
 set MC2_LOG=1
 mc2.exe >stderr.log 2>&1
@@ -113,6 +114,7 @@ mc2.exe
 
 ```
 set MC2_ACTIVE_MOD=building-import
+set MC2_DEV=1
 set MC2_MODOVERRIDE_TRACE=1
 set MC2_LOG=1
 mc2.exe >stderr.log 2>&1

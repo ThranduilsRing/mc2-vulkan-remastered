@@ -128,6 +128,7 @@ No stock mech carries row 63, so the weapon only shows once a loadout uses it. [
 ```
 set MC2_ACTIVE_MOD=weapon-add
 set MC2_LOG=1
+set MC2_DEV=1
 set MC2_LOG_FILE_RESOLVE=1
 mc2.exe >stderr.log 2>&1
 ```

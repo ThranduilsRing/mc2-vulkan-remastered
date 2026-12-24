@@ -133,6 +133,7 @@ Start the game with the log on:
 ```
 set MC2_ACTIVE_MOD=weapon-edit-example
 set MC2_LOG=1
+set MC2_DEV=1
 set MC2_LOG_FILE_RESOLVE=1
 mc2.exe >stderr.log 2>&1
 ```
@@ -158,7 +159,7 @@ In a fight, a PPC hit takes about twice the armour it takes without the mod. The
 
 **Debugging**
 - No `[mod]` lines at all: `MC2_LOG` was not set, or the output was not redirected.
-- No `[mod-hit]` line for `compbas.csv`: the folder name or path is wrong. After changing files in a mod that was loaded before, start once with `set MC2_REBUILD_MOD_CACHE=1`.
+- No `[mod-hit]` line for `compbas.csv`: the folder name or path is wrong. After changing files in a mod that was loaded before, start once with `set MC2_DEV=1` and `set MC2_REBUILD_MOD_CACHE=1`.
 - Wrong stats on many weapons: a row was lost or split. Compare your file with the extracted stock file; only the lines you meant to change should differ.
 
 ## Limits

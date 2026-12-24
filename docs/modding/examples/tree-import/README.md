@@ -25,6 +25,7 @@ TODO(screenshot): a mission with oak1 trees, from a low camera angle, with the c
 ### 1. Find the tree name
 
 ```
+set MC2_DEV=1
 set MC2_MODOVERRIDE_TRACE=1
 set MC2_LOG=1
 mc2.exe >stderr.log 2>&1
@@ -97,6 +98,7 @@ mc2.exe
 
 ```
 set MC2_ACTIVE_MOD=tree-import-example
+set MC2_DEV=1
 set MC2_MODOVERRIDE_TRACE=1
 set MC2_LOG=1
 mc2.exe >stderr.log 2>&1

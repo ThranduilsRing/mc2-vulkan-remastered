@@ -8,10 +8,12 @@ This page lists the `MC2_*` environment variables a modder or tester is most lik
 - **Set before start.** The game reads these once, when it starts. Set them in a Command Prompt in the game folder, then start `mc2.exe` from the same window. A `set` lasts only for that window.
 
   ```bat
+  set MC2_DEV=1
   set MC2_SHADOW_ENABLE=0
   mc2.exe
   ```
 
+- **`MC2_DEV=1` comes first.** In a normal start the game ignores almost every switch on this page. It reads them only when `MC2_DEV=1` is set too, which also turns on the developer and cheat keys. `MC2_LOG`, `MC2_DEBUG_KEYS` and `MC2_ACTIVE_MOD` work without it.
 - **How a value is read.** Switches that are on by default turn off with `0` (any value that starts with `0`). Switches that are off by default turn on with `1`. A few turn on when set to anything at all; the tables say which.
 - **Features ship on.** A switch that is on by default is a kill-switch for comparing or for working around a problem, not a setting to play with. Turning one off is not a supported way to play.
 - **The panels show, they do not switch.** The **Renderer Features** panel (Ctrl+Shift+F) lists each feature, its variable, its default and its state, read-only. The **Env Gates** section of **Graphics Options** (Ctrl+Shift+G) and of the **Object Inspector** (Ctrl+Shift+I) shows a short list. Release builds include these panels.
@@ -101,6 +103,7 @@ These were removed and do nothing: `MC2_RENDER_WATER_FASTPATH` (the GPU water pa
 Compare a scene with and without shadows: start the game twice from the game folder, once as installed and once with:
 
 ```bat
+set MC2_DEV=1
 set MC2_SHADOW_ENABLE=0
 mc2.exe
 ```
@@ -109,6 +112,7 @@ Capture frame 60 into `captures\scene.rdc` and quit, with the game started under
 
 ```bat
 mkdir captures
+set MC2_DEV=1
 set MC2_RDC_CAPTURE_FRAME=60
 set MC2_RDC_CAPTURE_PATH=captures\scene.rdc
 set MC2_RDC_EXIT_AFTER=1

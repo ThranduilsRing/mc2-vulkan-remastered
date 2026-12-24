@@ -110,6 +110,7 @@ Open the mech bay and pick the Atlas.
 ```
 set MC2_ACTIVE_MOD=variant-add-example
 set MC2_LOG=1
+set MC2_DEV=1
 set MC2_LOG_FILE_RESOLVE=1
 mc2.exe >stderr.log 2>&1
 ```
@@ -135,7 +136,7 @@ In the mech bay the Atlas lists `Atlas Prime` and `Widowmaker's Atlas`.
 - Don't leave `Hidden,1` in the copy if players should buy it.
 
 **Debugging**
-- The variant is missing and there is no `[mod-hit]` line: check the folder name and `MC2_ACTIVE_MOD`. After changing a mod that was loaded before, start once with `set MC2_REBUILD_MOD_CACHE=1` ([the index cache](../getting-started.md#the-index-cache)).
+- The variant is missing and there is no `[mod-hit]` line: check the folder name and `MC2_ACTIVE_MOD`. After changing a mod that was loaded before, start once with `set MC2_DEV=1` and `set MC2_REBUILD_MOD_CACHE=1` ([the index cache](../getting-started.md#the-index-cache)).
 - The `[mod-hit]` line is there but only `Atlas Prime` shows: the block is not 97 lines, so the scan stopped early, or the mission does not offer the Atlas. A block that is found but does not parse is logged as malformed and skipped.
 - A crash or odd stats in a mission with the variant: compare your block with the one in this folder; only `VariantID`, `VariantName`, `Hidden` and the two 5th fields should differ from "Renard's Atlas".
 

@@ -87,6 +87,7 @@ mods/howto-campaign/
 From the game folder, start the mission directly:
 
 ```
+set MC2_DEV=1
 set MC2_LOG_FILE_RESOLVE=1
 set MC2_ACTIVE_MOD=howto-campaign
 mc2.exe -mission howto_01 >stderr.log 2>&1
@@ -121,7 +122,7 @@ The game asks for `data/missions/howto_01.fit`; the active mod has it, so the mo
 - Run a harness mission with non-default game rules without `--allow-nondefault-rules` ([change-game-rules.md](change-game-rules.md)).
 
 **Debugging**
-- No change after editing the mod: start once with `set MC2_REBUILD_MOD_CACHE=1`.
+- No change after editing the mod: start once with `set MC2_DEV=1` and `set MC2_REBUILD_MOD_CACHE=1`.
 - A content error in the report names the piece the game could not find; check its stem.
 
 ## Limits

@@ -66,7 +66,7 @@ set MC2_ACTIVE_MOD=imgui-tuning-demo
 mc2.exe -mission mc2_01
 ```
 
-`mod/launch-with-tuning.py` is optional. Copied into the mod folder, it sets `MC2_ACTIVE_MOD` and `MC2_VISUAL_TUNING_FILE` and starts the `mc2.exe` two folders up.
+`mod/launch-with-tuning.py` is optional. Copied into the mod folder, it sets `MC2_ACTIVE_MOD` and `MC2_VISUAL_TUNING_FILE` and starts the `mc2.exe` two folders up. The game reads `MC2_VISUAL_TUNING_FILE` only with `MC2_DEV=1`, so run `set MC2_DEV=1` in the same window first.
 
 ## How it works
 
@@ -104,6 +104,7 @@ mc2.exe -mission mc2_01
 ```
 set MC2_ACTIVE_MOD=imgui-tuning-demo
 set MC2_LOG=1
+set MC2_DEV=1
 set MC2_LOG_FILE_RESOLVE=1
 mc2.exe -mission mc2_01 >stderr.log 2>&1
 ```

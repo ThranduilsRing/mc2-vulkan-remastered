@@ -116,7 +116,7 @@ A rejected layer shows nothing on screen. Start with `mc2.exe >stderr.log 2>&1` 
 
 **Debugging**
 - No change in game and no `[MOD] ERROR` line: check the `[mod] [1/1] active 'howto-detail-layer'` line, and the file path under `data/`.
-- After adding files to a mod that was loaded before, start once with `set MC2_REBUILD_MOD_CACHE=1`.
+- After adding files to a mod that was loaded before, start once with `set MC2_DEV=1` and `set MC2_REBUILD_MOD_CACHE=1`.
 
 ## Limits
 

@@ -17,7 +17,7 @@ Run the commands from a Command Prompt in the `modkit` folder (or the source rep
 
 - **Rigid import.** An imported mech is a `.glb` whose node names are the shape ids that the mech's animation clips (`.agl`) drive. Each part moves as a whole with its node; there is no skinning in the game.
 - **Opt-in by `[Import]`.** A mech uses the importer only when its `data/tgl/<mech>.ini` has an `[Import]` block with `Source`, and only for its nearest level of detail. Stock mechs, without the block, load exactly as before.
-- **A mod must ask for it.** The game loads an imported mech from a mod only if that mod's `mod.json` lists the `imported_mechs` capability (or `MC2_ASSIMP_MECH_IMPORT=1` is set).
+- **A mod must ask for it.** The game loads an imported mech from a mod only if that mod's `mod.json` lists the `imported_mechs` capability (or `MC2_DEV=1` and `MC2_ASSIMP_MECH_IMPORT=1` are set).
 
 ## The scripts
 
@@ -52,7 +52,7 @@ Debug settings for orientation: `MC2_GLTF_AXIS` (axis mapping, 0 to 3) and `MC2_
 
 **Don't**
 - Flip V in the UVs: glTF uses the same convention on both sides, and `v = 1 - v` scrambles the texture.
-- Copy imported files into the game's own `data/` folder: the game ignores a loose imported mech there unless `MC2_ASSIMP_MECH_IMPORT=1` is set.
+- Copy imported files into the game's own `data/` folder: the game ignores a loose imported mech there unless `MC2_DEV=1` and `MC2_ASSIMP_MECH_IMPORT=1` are set.
 - Share models from other games. Import them only from your own copy, for yourself.
 
 ## Related

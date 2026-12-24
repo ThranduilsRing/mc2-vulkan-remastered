@@ -104,6 +104,7 @@ mc2.exe -mission mc2_01
 ```
 set MC2_ACTIVE_MOD=mission-edit-example
 set MC2_LOG=1
+set MC2_DEV=1
 set MC2_LOG_FILE_RESOLVE=1
 mc2.exe -mission mc2_01 >stderr.log 2>&1
 ```
@@ -132,7 +133,7 @@ There is no `[mod-hit]` line for `mc2_01.pak` or `mc2_01.abl`; they come from th
 - No `[mod-hit]` line: check the folder name and `MC2_ACTIVE_MOD`. A mod saved as `ActiveMod` in `options.cfg` is used when `MC2_ACTIVE_MOD` is not set, so a different mod can be mounted without you noticing; the `[mod] [1/<n>] active` line names it.
 - The objective shows the stock text: the `...UseResourceString` flag is still `TRUE`.
 - The resource points ignore your value: something passes `-rps`, or the game is multiplayer.
-- After adding files to a mod that was loaded before, start once with `set MC2_REBUILD_MOD_CACHE=1` ([the index cache](../getting-started.md#the-index-cache)).
+- After adding files to a mod that was loaded before, start once with `set MC2_DEV=1` and `set MC2_REBUILD_MOD_CACHE=1` ([the index cache](../getting-started.md#the-index-cache)).
 
 ## Limits
 

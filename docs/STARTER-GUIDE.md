@@ -86,17 +86,14 @@ These are cosmetic or edge-case items — campaigns are playable despite them:
   imported campaigns (a fit/atlas-geometry mismatch). The AVAILABLE-PILOTS list icons are
   fixed; the deploy-screen ones are still being addressed. Pilots/skills function correctly
   — only the icon art may look off.
-- **Widescreen**: the 3D scene renders at the window's native aspect ratio (set
-  `MC2_CAMERA_ASPECT_NATIVE=0` for the old stretched 4:3 look). The HUD is centred on
+- **Widescreen**: the 3D scene renders at the window's native aspect ratio. The HUD is centred on
   screens wider than 16:9. Remaining reports are tracked in issue #45.
 - **MC2X string tables**: a few imported MC2X campaigns can show `<missing-string>` labels
   for some names/stat text (string-overlay stage in progress). Gameplay unaffected.
 - **MechCommanderOmnitech & some MC2X campaigns**: a couple don't auto-advance under the
   test harness but boot and play normally when driven by hand.
-- **MC2-Exodus** ships corrupt mission scripts. It needs the opt-in flag
-  `MC2_ABL_SKIP_ERRORED_MODULES=1` (skips the broken script) to run cleanly; without it, it
-  can crash on certain missions. All other campaigns run with this flag **off** (the
-  default) — leaving it off preserves working campaign AI.
+- **MC2-Exodus** ships corrupt mission scripts. It can crash on certain
+  missions; save before each one.
 - Per-mission cosmetic issues on a few older mod maps (magenta dirt roads,
   transition-seam bleed) noted but not blocking.
 
@@ -107,8 +104,8 @@ These are cosmetic or edge-case items — campaigns are playable despite them:
 - **Black terrain on a campaign** → that campaign is missing its colormaps. Re-import it
   (section 4) from its original install.
 - **Generic/wrong mech icons** → re-import the campaign (its icon atlas wasn't carried in).
-- **A campaign crashes on mission load** → if it's Exodus (or a campaign with known-corrupt
-  scripts), set `MC2_ABL_SKIP_ERRORED_MODULES=1`. Otherwise capture the crash and report.
+- **A campaign crashes on mission load** → MC2-Exodus has broken scripts of its own and
+  can crash. For any other campaign, please report the crash.
 - **The import tool can't find the game** → pass `--deploy <folder>`, the folder that holds `mc2.exe`.
 - **Stale after an update** → close the game fully before re-deploying/importing (a running
   `mc2.exe` can't be overwritten).

@@ -95,6 +95,7 @@ To see the file being picked up, start with the resolve log on and keep the outp
 
 ```
 set MC2_ACTIVE_MOD=howto-hangar-texture
+set MC2_DEV=1
 set MC2_LOG_FILE_RESOLVE=1
 mc2.exe >stderr.log 2>&1
 ```
@@ -123,7 +124,7 @@ The numbers can be higher if other mods or packs are mounted with yours.
 **Debugging**
 - No `[mod] [1/1] active` line: the folder name and `MC2_ACTIVE_MOD` differ, or `mod.json` is not valid JSON.
 - No `[mod-hit]` line for your file: the path or name under `data/` is wrong.
-- You added files to a mod that was already loaded once: start once with `set MC2_REBUILD_MOD_CACHE=1`.
+- You added files to a mod that was already loaded once: start once with `set MC2_DEV=1` and `set MC2_REBUILD_MOD_CACHE=1`.
 
 ## Limits
 

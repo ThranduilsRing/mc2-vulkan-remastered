@@ -42,6 +42,7 @@ byte-identical stock:
 | gate | value | why |
 |---|---|---|
 | `MC2_UNIT_PROFILE_DATA` | `1` | family gate for all unit/equipment modding |
+| `MC2_DEV` | `1` | without it the game ignores `MC2_EQUIPMENT_ADD` |
 | `MC2_EQUIPMENT_ADD` | `1` | arms the EQUIP-ADD-FILL-1 pass that fills the free ordinal |
 
 **You do NOT need `MC2_EQUIPMENT_DEFINITION_SOURCE=generated` for the ADD path.**
@@ -69,6 +70,7 @@ do not set both:
 
 ```
 set MC2_UNIT_PROFILE_DATA=1
+set MC2_DEV=1
 set MC2_EQUIPMENT_ADD=1
 set MC2_ACTIVE_MOD=sample_equipment
 ```

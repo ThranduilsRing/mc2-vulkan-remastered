@@ -17,7 +17,7 @@ TODO(screenshot): a Warhammer in a mission with the mod on, from a low camera an
 ## Concepts
 
 - **Opt-in per mech.** A mech whose `.ini` has an `[Import]` block loads LOD0 from `data/tgl/<Source>.glb` (or `.fbx`). Without the block, or if the import fails, the stock `.ase` shape is used.
-- **Import gate.** The game honours `[Import]` only when `MC2_ASSIMP_MECH_IMPORT=1` is set, or when the mod that owns the `.ini` declares the `imported_mechs` capability in `mod.json`. This example declares nothing, so it needs the variable.
+- **Import gate.** The game honours `[Import]` only when `MC2_DEV=1` and `MC2_ASSIMP_MECH_IMPORT=1` are set, or when the mod that owns the `.ini` declares the `imported_mechs` capability in `mod.json`. This example declares nothing, so it needs the variables.
 - **Shape only.** This placeholder has no skeleton or clips, so the stock `Gestures0..N` blocks in the same `.ini` still drive the animation.
 
 ## Walkthrough
@@ -74,6 +74,7 @@ Then, in a Command Prompt in `<game>`:
 
 ```
 set MC2_ACTIVE_MOD=mech-import-example
+set MC2_DEV=1
 set MC2_ASSIMP_MECH_IMPORT=1
 mc2.exe
 ```
@@ -90,6 +91,7 @@ Play a mission with a Warhammer in it.
 
 ```
 set MC2_ACTIVE_MOD=mech-import-example
+set MC2_DEV=1
 set MC2_ASSIMP_MECH_IMPORT=1
 set MC2_DIAG_TAGS=MECH_IMPORT
 set MC2_LOG=1
@@ -115,9 +117,9 @@ If the file is missing or not valid glTF, it has `[importer] <path>: Assimp Read
 - Don't change the weapon nodes or gestures of the `.ini` for a shape-only swap.
 
 **Debugging**
-- The Warhammer looks stock and there is no `[MECH_IMPORT]` line: the mod is not mounted, or `MC2_ASSIMP_MECH_IMPORT=1` is not set. Check the `[mod] [1/<n>] active` line.
+- The Warhammer looks stock and there is no `[MECH_IMPORT]` line: the mod is not mounted, or `MC2_DEV=1` and `MC2_ASSIMP_MECH_IMPORT=1` are not both set. Check the `[mod] [1/<n>] active` line.
 - The model is turned or lying down: try `set MC2_GLTF_AXIS=0` to `3` and `set MC2_GLTF_YAW_DEG=90`.
-- After adding files to a mod that was loaded before, start once with `set MC2_REBUILD_MOD_CACHE=1` ([the index cache](../getting-started.md#the-index-cache)).
+- After adding files to a mod that was loaded before, start once with `set MC2_DEV=1` and `set MC2_REBUILD_MOD_CACHE=1` ([the index cache](../getting-started.md#the-index-cache)).
 
 ## Limits
 
