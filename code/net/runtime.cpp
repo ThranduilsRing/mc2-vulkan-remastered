@@ -573,6 +573,12 @@ void closeLobby() {
     restoreUserDirectory();
 }
 const LobbyState& lobbyState() { return lobby; }
+const char* const restartText = "Restart the game and open Multiplayer before you load a campaign.";
+// A mount too big for the lobby (a campaign's layers stay mounted) gets one plain sentence, not a raw limit text.
+std::string lobbyReadText(const char* what) {
+    const std::string_view text(what);
+    return text.find("exceeds") != text.npos || text.find("oversized") != text.npos ? std::string(restartText) : std::string(text);
+}
 bool lobbyConnected() { return lobbyTransport && lobbyTransport->connected() && lobby.error.empty(); }
 namespace {
 void prepareLobbyDirectory() {
@@ -607,8 +613,8 @@ void openLobby(bool host, std::string_view address, std::string_view mission) {
         endpoint = address;
         lobbyReading = true;
         lobbyBegan = std::chrono::steady_clock::now();
-    } catch (const std::exception& error) { lobby.error = error.what(); }
-    catch (const SessionStopped&) { lobby.error = "MP content identity could not be read"; status = 0; }
+    } catch (const std::exception& error) { lobby.error = lobbyReadText(error.what()); }
+    catch (const SessionStopped&) { lobby.error = restartText; status = 0; }
     if (!lobby.error.empty()) {
         lobbyTransport.reset();
         restoreUserDirectory();
@@ -644,8 +650,8 @@ void pumpLobby() {
                 lobbyReading = false;
                 lobbyEntries.clear();
             }
-        } catch (const std::exception& error) { lobby.error = error.what(); }
-        catch (const SessionStopped&) { lobby.error = "MP content identity could not be read"; status = 0; }
+        } catch (const std::exception& error) { lobby.error = lobbyReadText(error.what()); }
+        catch (const SessionStopped&) { lobby.error = restartText; status = 0; }
         if (!lobby.error.empty()) {
             lobbyReading = false; lobbyEntries.clear(); lobbyFiles.clear();
             lobbyTransport.reset(); restoreUserDirectory();
@@ -1347,6 +1353,8 @@ void testLobbyMountFailure() {
     userDirectory = previous;
 }
 void testLobbyReadFailure() {
+    CHECK(lobbyReadText("simulation data exceeds transfer limit") == restartText);
+    CHECK(lobbyReadText(testHookText) == testHookText);
     const auto previous = userDirectory;
     previousUserDirectory = previous;
     userDirectory = previous / "mp-test-redirect";
