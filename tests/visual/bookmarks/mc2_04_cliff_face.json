@@ -1,16 +1,16 @@
 {
  "schema_v": 1,
  "mission": "mc2_04",
- "_note": "scout",
+ "_note": "909 r6: seen from the low side (over the water or on the ground in front), turned toward the cliff, foot, face and top edge in the frame; 12 and 25 degrees. Replaces the top-down views as the look test.",
  "bookmarks": [
   {
-   "name": "cf_0a_12",
+   "name": "face_12",
    "pos": [
-    1472,
-    3392,
-    211.6
+    -256,
+    -6528,
+    0.0
    ],
-   "rot": -41,
+   "rot": 0.0,
    "proj": 12.0,
    "alt": 900.0,
    "covers": [
@@ -19,103 +19,13 @@
    ]
   },
   {
-   "name": "cf_0a_25",
-   "pos": [
-    1472,
-    3392,
-    211.6
-   ],
-   "rot": -41,
-   "proj": 25.0,
-   "alt": 900.0,
-   "covers": [
-    "terrain_cliff",
-    "cliff_displace"
-   ]
-  },
-  {
-   "name": "cf_0b_12",
-   "pos": [
-    1472,
-    3392,
-    211.6
-   ],
-   "rot": 139,
-   "proj": 12.0,
-   "alt": 900.0,
-   "covers": [
-    "terrain_cliff",
-    "cliff_displace"
-   ]
-  },
-  {
-   "name": "cf_0b_25",
-   "pos": [
-    1472,
-    3392,
-    211.6
-   ],
-   "rot": 139,
-   "proj": 25.0,
-   "alt": 900.0,
-   "covers": [
-    "terrain_cliff",
-    "cliff_displace"
-   ]
-  },
-  {
-   "name": "cf_1a_12",
+   "name": "face_25",
    "pos": [
     -256,
     -6528,
     0.0
    ],
-   "rot": 180,
-   "proj": 12.0,
-   "alt": 900.0,
-   "covers": [
-    "terrain_cliff",
-    "cliff_displace"
-   ]
-  },
-  {
-   "name": "cf_1a_25",
-   "pos": [
-    -256,
-    -6528,
-    0.0
-   ],
-   "rot": 180,
-   "proj": 25.0,
-   "alt": 900.0,
-   "covers": [
-    "terrain_cliff",
-    "cliff_displace"
-   ]
-  },
-  {
-   "name": "cf_1b_12",
-   "pos": [
-    -256,
-    -6528,
-    0.0
-   ],
-   "rot": 360,
-   "proj": 12.0,
-   "alt": 900.0,
-   "covers": [
-    "terrain_cliff",
-    "cliff_displace"
-   ]
-  },
-  {
-   "name": "cf_1b_25",
-   "pos": [
-    -256,
-    -6528,
-    0.0
-   ],
-   "rot": 360,
+   "rot": 0.0,
    "proj": 25.0,
    "alt": 900.0,
    "covers": [
