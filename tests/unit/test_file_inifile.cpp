@@ -556,7 +556,7 @@ TEST_CASE("FitIniFile block ids: the block-id copy is bounded for every header l
 	}
 }
 
-TEST_CASE("PacketFile rejects a negative packet index instead of reading seekTable[-n]")
+TEST_CASE("PacketFile rejects a negative packet index instead of reading before the seek table")
 {
 	const std::string path = scratchPath("negindex.pak");
 	const char p0[] = "alpha";
