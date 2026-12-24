@@ -8,7 +8,6 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 //===========================================================================//
 \*************************************************************************************************/
 
-#include "platform_windows.h"
 #include "Platform/LegacyMouse.hpp"
 #include "mc2_czstring.h"
 #include"mainmenu.h"
@@ -1423,8 +1422,8 @@ void MainMenu::update()
 			}
 			else
 			{
-				const bool do_not_make_lower = true;
-				if ( NO_ERR != file.open( name, READ, 50, do_not_make_lower ) )
+				const bool openedSave = file.open(name, READ, 50, true) == NO_ERR;
+				if (!openedSave)
 				{
 					char errorStr[1024];
 					(*std::format_to_n( errorStr, sizeof(errorStr) - 1, "couldn't open the file {}", mc2::fmt::safe(name) ).out = '\0');

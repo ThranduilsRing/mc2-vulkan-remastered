@@ -66,8 +66,7 @@ class ChatWindow: public LogisticsScreen
 		virtual ~ChatWindow();
 
 		static void init();
-        // static
-		static void static_destroy();
+		static auto static_destroy() -> void;
 		static ChatWindow* instance() { return s_instance; }
 
 		int initInstance();

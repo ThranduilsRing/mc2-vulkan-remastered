@@ -71,9 +71,6 @@ public:
 	void			SetScrollPos(float newPos);
 	float			GetScrollMax(void){return scrollMax;};
 	float			GetScrollPos(void){return scrollPos;};
-    // sebi unused
-	//long			SetSrollInc( long newInc ){ scrollInc = (float)newInc; } // amount you move for one arrow click
-	//long			SetScrollPage(long newInc){ pageInc = (float)newInc;} // amount you move if you click on the bar itself
 	void			ScrollUp(void);
 	void			ScrollPageUp(void);
 	void			ScrollDown(void);
@@ -100,17 +97,12 @@ class OptionsGraphics : public LogisticsScreen
 {
 
 public:
-
     struct ResModes {
-    	int xRes;
-    	int yRes;
-    	int bitDepth;
+        int xRes, yRes, bitDepth;
     };
 
     int shownIndex = -1;  // the list entry that is the size in effect (-1: none): a selection that stays on it is not a pick
     int desktopW = 0, desktopH = 0;   // desktop size of the window's display when the list was built (0 = unknown)
-
-    OptionsGraphics();
 
 	void init(long xOffset, long yOffset);
 	void render() override;
@@ -144,8 +136,7 @@ private:
 
     std::unique_ptr<ResModes[]> resolutionModes;
     std::unique_ptr<std::unique_ptr<char[]>[]> resolutionModesStr;
-    int             numResolutionModes;
-
+    int numResolutionModes = 0;
 };
 
 class OptionsAudio : public LogisticsScreen

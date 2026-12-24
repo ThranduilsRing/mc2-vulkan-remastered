@@ -11,8 +11,8 @@ aEdit.cpp			: Implementation of the aEdit component of the GUI library.
 #include"ctype.h"
 #include"inifile.h"
 #include"mclib.h"
-#include"platform_windows.h"
-#include"platform_mbstring.h" // isleadbyte
+#include <algorithm>
+#include "platform_mbstring.h"
 //#include<winnls.h>
 #include"soundsys.h"
 #include"mc2str.h"
@@ -35,7 +35,6 @@ aEdit::aEdit(  )
 	if (acp == 0) {
         //sebi !NB
 		acp = 899;//GetACP();
-        SPEW(("INPUT", "GetACP is not imlemented"));
 
 		gos_SetIMELevel( 2 );
 		gos_GetIMEAppearance( &g_ia );
@@ -182,8 +181,7 @@ void aEdit::handleKeyboard()
 	if ( !bFocus )
 		return;
 
-    //sebi: input works in a bit different way now
-	//while( true ) // keep getting keys until buffer is empty
+	// One key per update, with the second byte of a two-byte character.
 	{
 		DWORD key = gos_GetKey();
 
@@ -202,7 +200,6 @@ void aEdit::handleKeyboard()
 			if (key == 0)
 				return;
 			DWORD key2 = 0;
-
 			if ( isleadbyte( key ) )
 			{
 				key2 = gos_GetKey( );	
@@ -269,26 +266,18 @@ void aEdit::handleKeyboard()
 			if ( key )
 			{
 				clearSelection();
-				char str[3];
-				str[0] = key;
-				int amountToAdd = 1;
+				std::string typed( 1, static_cast<char>(key) );
 				if ( key2 )
-				{
-					str[1] = key2;
-					str[2] = '\0';
-					amountToAdd = 2;
-				}
-				else
-					str[1] = '\0';
+					typed += static_cast<char>(key2);
 				
 				if (nInsertion1 < static_cast<int>(text.size()) )
 				{
-					text.insert( nInsertion1, str );
+					text.insert( nInsertion1, typed );
 				}
 				else
-					text += str;
+					text += typed;
 
-				nInsertion1 += amountToAdd;
+				nInsertion1 += static_cast<int>(typed.size());
 				nInsertion2 = nInsertion1;
 			}
 		}
@@ -335,13 +324,11 @@ void aEdit::render()
 		int nMax = nInsertion1<nInsertion2?nInsertion2:nInsertion1;
 		if ( nMax > static_cast<int>(text.size()) )
 			nMax = static_cast<int>(text.size());
-
 		if ( nMax > 1 )
 		{
 			if (isleadbyte( nMax -2 ) )
 				nMax -= 2;
 		}
-
 		int nXSelStart = (int)(globalX() + charXPos(nMin) - nLeftOffset + ENTRY_MARGIN);
 		int nXSelEnd = (int)(globalX() + charXPos(nMax) - nLeftOffset + ENTRY_MARGIN);
 		if (nXSelStart < globalX())
@@ -529,13 +516,11 @@ void aEdit:: backSpace(int nPosition)
 		return;
 	}
 	nCharCount = 1;
-
 	if ( nPosition > 1 )
 	{
 		unsigned char* pPrev = _mbsdec( (const unsigned char*)text.c_str(), (const unsigned char*)text.c_str() + nPosition );
 		nCharCount = (const unsigned char*)text.c_str() + nPosition - pPrev;
 	}
-
 	text.erase( nPosition - nCharCount, nCharCount );
 	nInsertion2 = nInsertion1 = nPosition-nCharCount;
 
@@ -647,7 +632,6 @@ bool aEdit::handleFormattingKeys(int keycode)
 				}
 				nInsertion2 = nInsertion1;
 			}
-
 			makeCursorVisible();
 			bCursorVisible=TRUE;
 			return true;
@@ -741,37 +725,21 @@ void	aEdit::flushCursorRight()
 }
 int		aEdit::findChar(int nXPos)
 {
-	int nLastPos,nNextPos,n;
-	nNextPos = nLastPos = 0;
-	n=0;
-
-	unsigned char* pBegin = (unsigned char*)&text[0];
-	unsigned char* pCur = pBegin;
-	unsigned char* pNext = pBegin;
-	if ( !text.empty() )
+	// Find the character under nXPos and take the nearer of its two edges, the right one on a tie.
+	int left = 0;
+	for ( int at = 0; at < static_cast<int>(text.size()); )
 	{
-		do
-		{	
-			pNext = _mbsinc( pCur );
-			unsigned char tmp = *pNext;
-			*pNext = '\0';
-			nLastPos = nNextPos;
-			nNextPos = font.width(text.c_str());
-			*pNext = tmp;
-			if ( nXPos > nNextPos )			
-				pCur = pNext;
-		}	while ( *pCur && nXPos > nNextPos);
+		const auto* pChar = reinterpret_cast<const unsigned char*>(text.c_str()) + at;
+		const int next = std::min(static_cast<int>(text.size()),
+			at + static_cast<int>(_mbsinc( pChar ) - pChar));
+		const int right = static_cast<int>(font.width( text.substr( 0, next ).c_str() ));
+		if ( nXPos <= right )
+			return nXPos - left < right - nXPos ? at : next;
+
+		at = next;
+		left = right;
 	}
-
-	if ( nXPos - nLastPos < nNextPos - nXPos )
-		n = pCur - pBegin;
-	else
-		n = pNext - pBegin;
-
-	if (n>static_cast<int>(text.size()))
-		n=static_cast<int>(text.size());
-
-	return n;
+	return static_cast<int>(text.size());
 }
 
 void aEdit::init( FitIniFile* file, const char* header )

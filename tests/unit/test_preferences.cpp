@@ -984,3 +984,16 @@ TEST_CASE("FullscreenRes/Options: when no list entry is the size in effect, any 
     CHECK(prefs.resolutionX == 800); CHECK(prefs.resolutionPicked);
     CHECK(FsInstall::reload().resolutionPicked);
 }
+
+TEST_CASE("Preferences/legacy renderer selects the expected bit depth")
+{
+    ScratchDirectory scratch;
+    for (int renderer : {-1, 0, 1, 2, 3, 4}) {
+        const std::string text = "FITini\n[MechCommander2]\nl Rasterizer = " +
+            std::to_string(renderer) + "\nFITend\n";
+        { std::ofstream file("g13_depth.cfg", std::ios::binary); file << text; REQUIRE(file.good()); }
+        CPrefs settings;
+        REQUIRE(settings.load("g13_depth") == 0);
+        CHECK(settings.bitDepth == (renderer == 3 ? 16 : 32));
+    }
+}

@@ -74,3 +74,62 @@ TEST_CASE("text fit: hard overflow clips to the lines that fit and ellipsizes")
     const auto g = fitLines(4, 14, 14);   // exactly one line of room
     CHECK(g.visibleLines == 1); CHECK(g.ellipsize);
 }
+
+#include "../../gui/text_wrap.h"
+#include <string>
+#include <stdexcept>
+TEST_CASE("wrapped font height specification cases")
+{
+    struct Row { const char* text; int width; unsigned long lines; };
+    const Row rows[] = {
+        {"",50,1},{"abc",50,1},{"abcd",50,1},{"abcde",50,2},{"abcdef",50,3},
+        {"a\nb",50,1},{"a\nb",10,3},{"aaa bbb",71,1},{"aaa bbb",70,2},
+        {"aaa bbb",40,3},{"aaa bbb ccc",75,3},{"aaa bbb ccc",40,4},
+        {"abcdefgh",35,4},{"abcdefgh",5,10},{"abcdefgh",0,1},{"abcdefgh",-5,1},
+        {"verylongword b",50,3},{"verylongword bb cc",50,4},{"a verylongword",50,3},
+        {"aaa bbb\nccc ddd",40,4},{"aaa\nbbb",30,3},{"abcdefgh\nij",40,3},
+        {"aaa	bbb",40,3},{"aaaa ",40,3},{"aa  bb",30,3},
+        {"a verylongword b",50,4},{" aaaaaaa b",50,3}
+    };
+    std::size_t measurements = 0;
+    auto width = [&measurements](std::string_view text) {
+        if (++measurements > 4096) throw std::runtime_error("wrapping did not make progress");
+        int largest = 0, current = 0;
+        for (char c : text) {
+            if (c == '\n') { largest = std::max(largest, current); current = 0; }
+            else current += 10;
+        }
+        return std::max(largest, current);
+    };
+    for (const auto& row : rows) {
+        measurements = 0;
+        CAPTURE(row.text);
+        CAPTURE(row.width);
+        CHECK(mc2::gui::wrappedLineCount(row.text, row.width, width) == row.lines);
+    }
+}
+TEST_CASE("wrapped font retains the newline byte at the line capacity")
+{
+    auto width = [](std::string_view text) {
+        std::size_t maximum = 0, current = 0;
+        for (char c : text) {
+            if (c == '\n') { maximum = std::max(maximum, current); current = 0; }
+            else current += 10;
+        }
+        return std::max(maximum, current);
+    };
+    CHECK(mc2::gui::wrappedLineCount("\n" + std::string(2046, 'a'), 10, width) == 3);
+    CHECK(mc2::gui::wrappedLineCount("\n" + std::string(2046, 'a'), 20460, width) == 2);
+    CHECK(mc2::gui::wrappedLineCount(std::string(2046, 'a'), 20460, width) == 2);
+}
+
+TEST_CASE("wrapped font follows the supplied multibyte character steps")
+{
+    const std::string text = "\x81@x";
+    const auto width = [](std::string_view value) { return value.size() * 10; };
+    const auto next = [&text](std::size_t at) {
+        return at + (static_cast<unsigned char>(text[at]) == 0x81 ? 2 : 1);
+    };
+    const auto lead = [](unsigned char byte) { return byte == 0x81; };
+    CHECK(mc2::gui::wrappedLineCount(text, 10, width, next, lead) == 4);
+}

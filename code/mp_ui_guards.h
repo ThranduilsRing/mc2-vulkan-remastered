@@ -1,3 +1,5 @@
+#include <string>
+#include <cstdlib>
 // Pure helpers for the multiplayer front-end screens (chat, lobby, prefs, stats).
 // Header-only so the unit tests can exercise the guards without the engine.
 #pragma once
@@ -108,3 +110,52 @@ inline bool tgaHeaderReadComplete(long bytesRead, std::size_t headerSize)
 }
 
 } // namespace mc2::mpui
+
+namespace mc2::mpui
+{
+inline bool validAddress(std::string_view address)
+{
+    if (address.empty() || address.front() == '.' || address.back() == '.')
+        return false;
+    std::size_t start = 0;
+    for (int part = 0; part < 4; ++part)
+    {
+        const auto end = address.find('.', start);
+        if ((part == 3) != (end == std::string_view::npos))
+            return false;
+        const std::string number(address.substr(start, end - start));
+        const int value = std::atoi(number.c_str());
+        if (value < 0 || value > 255)
+            return false;
+        start = end + 1;
+    }
+    return true;
+}
+inline bool insertSessionBefore(const char* existing, const char* incoming, bool ascending)
+{
+    std::string_view a = existing ? existing : "";
+    std::string_view b = incoming ? incoming : "";
+    auto fold = [](unsigned char c) { return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c; };
+    std::size_t i = 0;
+    while (i < a.size() && i < b.size())
+    {
+        const int difference = fold(a[i]) - fold(b[i]);
+        if (difference)
+            return ascending ? difference > 0 : difference < 0;
+        ++i;
+    }
+    return ascending ? a.size() > b.size() : a.size() < b.size();
+}
+inline std::string mapStem(std::string_view name)
+{
+    auto cut = name.find(".fit");
+    if (cut == std::string_view::npos)
+        cut = name.find(".FIT");
+    return std::string(name.substr(0, cut));
+}
+inline std::string multiplayerFolder(std::string_view child, std::string_view separator)
+{
+    return std::string("data") + std::string(separator) + "multiplayer" +
+        std::string(separator) + std::string(child) + std::string(separator);
+}
+}

@@ -7,6 +7,7 @@
 #include "../mclib/texture_assets.h"
 #include"afont.h"
 #include"mclib.h"
+#include "mc2str.h"
 #include"platform_windows.h"
 #include"soundsys.h"
 #include "../GameOS/gameos/gos_profiler.h"
@@ -292,6 +293,15 @@ void aButton::makeUVs( gos_VERTEX* vertices, int State, aButton::aButtonData& da
 		}
 }
 
+// The texture file of a button, in lower case. ".tga" is added unless the name, as given, already holds a lower-case one.
+static std::string buttonTexturePath( std::string_view folder, std::string_view name )
+{
+	std::string path = mc2::str::ascii_lower( std::string( folder ).append( name ) );
+	if ( name.find( ".tga" ) == std::string_view::npos )
+		path += ".tga";
+	return path;
+}
+
 void aButton::init( FitIniFile& buttonFile, const char* str, HGOSFONT3D font )
 {
 	ZoneScopedN("aButton::init");
@@ -360,19 +370,11 @@ void aButton::init( FitIniFile& buttonFile, const char* str, HGOSFONT3D font )
 		location[j].z = 0.f;
 	}
 		
-	// sebi: WTF??? data.fileName is useless as will always be true
-	//if ( 0 == textureHandle && data.fileName && strlen( data.fileName ) )
 	if ( 0 == textureHandle && strlen( data.fileName ) )
 	{
 		ZoneScopedN("aButton::init texture");
-		char file[256];
-		strcpy( file, artPath );
-		strcat( file, data.fileName );
-		S_strlwr( file );
-		if ( !strstr( data.fileName, ".tga" ) )
-			strcat( file, ".tga" );
-		
-		int ID = mc2::textures::load( file, gos_Texture_Alpha, 0, 0, 0x2 );
+		const std::string file = buttonTexturePath( artPath, data.fileName );
+		int ID = mc2::textures::load( file.c_str(), gos_Texture_Alpha, 0, 0, 0x2 );
 		textureHandle = ID;
 		DWORD logicalWidth = 0;
 		DWORD logicalHeight = 0;

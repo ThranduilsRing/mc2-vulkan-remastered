@@ -1,3 +1,5 @@
+#include <span>
+#include "mp_ui_guards.h"
 #include "Platform/FileSystem.hpp"
 #define MPSTATS_CPP
 /*************************************************************************************************\
@@ -60,8 +62,7 @@ int MPStats::init()
 		entries[i+1].move( 0, (i+1) * (entries[0].height()+1) );
 	}
 
-	for (int i = 0; i < buttonCount; i++ )
-		buttons[i].setMessageOnRelease();
+	for (auto& button : std::span(buttons, buttonCount)) button.setMessageOnRelease();
 
 	bSavingStats = 0;
 
@@ -246,9 +247,9 @@ void MPStats::update()
 
 			FullPathFileName oldPath;
 			FullPathFileName newPath;
-            const char* path = "data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "transcripts" PATH_SEPARATOR;
-			newPath.init(path, str.c_str(), ".txt");
-			oldPath.init(path, "transcript", ".txt" );
+			const auto folder = mc2::mpui::multiplayerFolder("transcripts", PATH_SEPARATOR);
+			newPath.init(folder.c_str(), str.c_str(), ".txt");
+			oldPath.init(folder.c_str(), "transcript", ".txt");
 
 			LogisticsVariantDialog::instance()->end();
 			
@@ -461,8 +462,6 @@ void MPStatsResultsEntry::init()
 
 void MPStatsResultsEntry::setData(const MC2Player* data, unsigned long laurelColor, bool bShowScore )
 {
-	gosASSERT(data); // sebi
-
 	rects[4].setColor( MPlayer->colors[data->baseColor[BASECOLOR_TEAM]] );
 	rects[2].setColor( MPlayer->colors[data->stripeColor] );
 
@@ -505,9 +504,7 @@ void MPStatsResultsEntry::setData(const MC2Player* data, unsigned long laurelCol
 	(*std::format_to_n( text, sizeof(text) - 1, "{:d}", mc2::fmt::as_i32(data->teamSelected + 1)).out = '\0');
 	textObjects[5].setText( text );
 
-	char path[256];
-	strcpy( path, "data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "insignia" PATH_SEPARATOR );
-	strcat( path, data->insigniaFile );
+	const std::string path = mc2::mpui::multiplayerFolder("insignia", PATH_SEPARATOR) + data->insigniaFile;
 
 	if ( data->winner )
 	{
@@ -520,9 +517,9 @@ void MPStatsResultsEntry::setData(const MC2Player* data, unsigned long laurelCol
 		rects[7].setColor( 0 );
 	}
 
-	if ( fileExists( path ) )
+	if ( fileExists( path.c_str() ) )
 	{
-		statics[0].setTexture( path );
+		statics[0].setTexture( path.c_str() );
 		statics[0].setUVs( 0, 0, 32, 32 );
 	}
 	// MPlayer->insigniaList is a per-player bool flag, not a pointer to header data;

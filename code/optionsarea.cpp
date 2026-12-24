@@ -448,13 +448,6 @@ bool availableMode[10] = {
 */
 
 
-OptionsGraphics::OptionsGraphics()
-{
-    resolutionModes = nullptr;
-    resolutionModesStr = nullptr;
-    numResolutionModes = 0;
-}
-
 void OptionsGraphics::init(long xOffset, long yOffset)
 {
 	FullPathFileName path;

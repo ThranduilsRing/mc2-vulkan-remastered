@@ -8,6 +8,13 @@
 #include"ascroll.h"
 #endif
 
+// The screen rectangle between two opposite corners of a widget, fractions cut off.
+static GUI_RECT rectBetween( const gos_VERTEX& topLeft, const gos_VERTEX& bottomRight )
+{
+	return { static_cast<long>(topLeft.x), static_cast<long>(topLeft.y),
+		static_cast<long>(bottomRight.x), static_cast<long>(bottomRight.y) };
+}
+
 
 
 aScrollBar::aScrollBar()
@@ -81,8 +88,7 @@ void aScrollBar::render()
 	scrollTab.moveTo( globalX() + 2, scrollTab.globalY() );
 
 	aObject::render();
- 	GUI_RECT area = { (long)location[0].x, (long)location[0].y, (long)location[2].x, (long)location[2].y };
-	drawEmptyRect( area, color, color );
+	drawEmptyRect( rectBetween( location[0], location[2] ), color, color );
 }
 
 void aScrollBar::SetScrollMax(float newMax)

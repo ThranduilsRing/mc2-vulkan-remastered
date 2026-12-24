@@ -10,7 +10,6 @@ MPHostGame.cpp			: Implementation of the MPHostGame component.
 #include"mphostgame.h"
 #include"prefs.h"
 #include"inifile.h"
-#include"userinput.h"
 #include "../res/resource.h"
 #include"multplyr.h"
 #include "mc2fmt.h"

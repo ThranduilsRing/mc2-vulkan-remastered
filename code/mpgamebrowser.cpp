@@ -1,3 +1,4 @@
+#include "mp_ui_guards.h"
 #include <string>
 #define MPGAMEBROWSER_CPP
 /*************************************************************************************************\
@@ -10,7 +11,6 @@ MPGameBrowser.cpp			: Implementation of the MPGameBrowser component.
 #include"mpgamebrowser.h"
 #include"prefs.h"
 #include"inifile.h"
-#include"userinput.h"
 #include "../res/resource.h"
 #include"multplyr.h"
 #include "mc2fmt.h"
@@ -371,8 +371,7 @@ void MPGameBrowser::update()
 			{
 
 				aGameListItem* pItem = static_cast<aGameListItem*>(gameList.GetItem( j ));
-				int res = S_stricmp( pItem->getText( sortOrder ), items[i].getText( sortOrder ) );
-				if ( (bSortUpward && res > 0) || (!bSortUpward && res < 0) )
+				if (mc2::mpui::insertSessionBefore(pItem->getText(sortOrder), items[i].getText(sortOrder), bSortUpward))
 				{
 					gameList.InsertItem( &items[i], j );
 					bAdded = true;
