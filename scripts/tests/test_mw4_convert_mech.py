@@ -187,3 +187,11 @@ def test_chassis_table_takes_the_weight_and_whole_run_speed():
     lines = ["a", "b", "MechName,Host,,Tonnage,65", "d", "DescIndex,1", "f", "g,-1,,MaxRunSpeed,19"] + ["x,y"] * 4 + ["BigIcon,5"]
     out = mech.chassis_table(chr(10).join(lines).encode(), "Atlas (MW4)", 100.0, 12.5).decode().splitlines()
     assert (out[2], out[6]) == ("MechName,Host,,Tonnage,100", "g,-1,,MaxRunSpeed,12")
+
+
+@pytest.mark.parametrize("run, factor", [(30.0, 30 / 12.14), (12.5, 12.5 / (12.14 * (19 / 12) / (35 / 30)))])  # cell 30 -> class 35, cell 12 -> class 19
+def test_gesture_velocities_scale_to_the_mw4_speed_through_the_engine_class(run, factor):
+    assert mech.speed_scale(run) == pytest.approx(factor)
+    ini = "[Gestures4]\nf StartVel=12.000000\n[Gestures9]\nf StartVel=-12.00000\n[Gestures1]\nf StartVel=0.000000\nst X=1\n"
+    out = mech.scale_gestures(ini, 2.0).splitlines()
+    assert out[1:6:2] == ["f StartVel=24.000000", "f StartVel=-24.000000", "f StartVel=0.000000"] and out[-1] == "st X=1"
