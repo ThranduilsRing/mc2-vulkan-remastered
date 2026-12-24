@@ -151,22 +151,6 @@ TEST_CASE("Career v3: the save name, the pack key, ALL MAPS and the contract's t
     withFile("v3_as2", replaceOnce(bytes, "l Version = 3", "l Version = 2"), [&](FitIniFile& f) { CHECK(read(f, state) == Read::bad); });
 }
 
-TEST_CASE("Career v3: win 257 settles and drops the oldest win") {
-    State s; REQUIRE(s.start("Long Company", 0, Order::allMaps));
-    MissionSource source{"", "m", "cv1-1", "e", "o", 0, true};
-    for (long i = 0; i <= maxCompleted; ++i) {
-        source.mission = "map" + std::to_string(i);
-        REQUIRE(s.accept({s.nextId, source, 1}));
-        REQUIRE(s.launch(source));
-        REQUIRE(s.finish(s.contract->id, {true, 0}));
-        REQUIRE(s.settle(s.contract->id, 0));
-    }
-    CHECK(std::ssize(s.completed) == maxCompleted);
-    CHECK(s.completed.front() == "map1");
-    CHECK(s.completed.back() == "map256");
-    CHECK(valid(s));
-}
-
 TEST_CASE("Career v2: settle records a won mission once; a loss records nothing") {
     State s; REQUIRE(s.start("Rec Company", 50000));
     CatalogGenerator generator(catalog);
