@@ -14,3 +14,25 @@ inline long cancel(int& selected, std::size_t entryCount, CostOf costOf) {
 }
 inline void placed(int& selected) { selected = -1; }
 }
+namespace mc2 {
+// A mission that names strike counts pays with them, not with RP (MechCommander 1). Index = support button.
+struct StrikeCounts {
+    struct Kind { const char* key; const char* label; int button; };
+    static constexpr Kind kinds[] = {{"StrikesLarge", "LARGE", 0}, {"StrikesSmall", "SMALL", 1}, {"StrikesSensor", "SENSOR", 2}, {"StrikesCamera", "CAMERA", 4}};
+    bool on = false;
+    long left[8]{};
+    // read(key, value) returns true when the mission names the key. None named: off, and the mission runs on RP.
+    template<class Read> void load(Read read) {
+        *this = {};
+        for (const Kind& k : kinds) {
+            long n = 0;
+            if (read(k.key, n)) { on = true; left[k.button] = n > 0 ? n : 0; }
+        }
+    }
+    static const char* label(int button) {
+        for (const Kind& k : kinds) if (k.button == button) return k.label;
+        return nullptr;
+    }
+    bool affords(int button, long cost, long points) const { return on ? left[button] > 0 || button == 7 : cost <= points; }
+};
+}

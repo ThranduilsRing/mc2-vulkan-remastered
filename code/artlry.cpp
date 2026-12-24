@@ -70,6 +70,7 @@
 #include "../RenderCore/axis_convert.h"
 #include "mc2fmt.h"
 #include "tick_commit.h"
+#include "logisticsdata.h"
 
 //---------------------------------------------------------------------------
 
@@ -229,10 +230,11 @@ void IfaceCallStrike (long strikeID,
 
 	long secondsToImpact = static_cast<long>(timeToImpact);
 
-	if (strikeID == ARTILLERY_SMALL)
+	const bool counted = LogisticsData::instance && LogisticsData::instance->strikes.on;   // each kind stays what was called
+	if (strikeID == ARTILLERY_SMALL && !counted)
 		strikeID = ARTILLERY_LARGE;
 
-	if (strikeID == ARTILLERY_LARGE && bRandom)
+	if (strikeID == ARTILLERY_LARGE && bRandom && !counted)
 		strikeID = ARTILLERY_SMALL;
 
 	if (MPlayer) 
