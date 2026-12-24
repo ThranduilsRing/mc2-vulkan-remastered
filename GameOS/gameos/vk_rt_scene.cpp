@@ -1327,7 +1327,7 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     const bool cached = bake.visibility && bake.batch && bake.snapshot == bake.published;
     ++(cached ? s.sunBake.bindsCached : s.sunBake.bindsUncached);
     if (cached) set.writeBuffer(dev, 13, bake.visibility.get());
-    else set.writeBuffer(dev, 13, slice.buffer, slice.offset, sizeof(params));   // header-sized: no cache
+    else set.writeBuffer(dev, 13, slice.buffer, slice.offset, kSunHeaderWords * sizeof(uint32_t));   // header-sized: no cache
 #ifdef MC2_RT_RAY_CENSUS
     if (!s.rayCensus) return false;   // the census layout has binding 16: a set without it is unusable this frame
     set.writeBuffer(dev, census::kBinding, s.rayCensus.get());
