@@ -2140,6 +2140,14 @@ flags:
     doc: "[RES_DIAG v1] One-shot dump of the resolution split: scene FBO size (this object's width_/height_) vs the HUD canvas (Environment.screenWidth) vs the native..."
     smoke_passthrough: true
     verified: true
+  - name: MC2_RIVER_FLOW
+    kind: Int
+    default: 0
+    rule: Prefix
+    owner: gameos
+    doc: "1093 river look: 0 = off (the wind waves, as before), 1 = rivers flow in one direction with river banks, 2 = quiet, 3 = stronger."
+    range: {lo: 0, hi: 3, style: clamp}
+    verified: true
   - name: MC2_RNG_SEED
     kind: String
     default: ""

@@ -920,6 +920,8 @@ bool Terrain::save( FitIniFile* fitFile )
 	fitFile->writeIdFloat( "ShallowDepth", mapData->shallowDepth );
 	if (gos_GetWaterOpenSea() >= 0)   // 1091: a map that overrules the open-sea rule keeps it (missing = the rule)
 		fitFile->writeIdLong( "OpenSea", gos_GetWaterOpenSea() );
+	if (gos_GetWaterRiverReverse() != 0)   // 1093: a map that turns its rivers keeps it (missing = the rule: down from the higher land)
+		fitFile->writeIdLong( "RiverReverse", 1 );
 
 	fitFile->writeBlock( "Terrain" );
 	fitFile->writeIdLong( "UserMin", userMin );
@@ -950,6 +952,8 @@ bool Terrain::load( FitIniFile* fitFile )
 		// 1091: l OpenSea = 0/1 overrules which water has waves and foam (RenderCore/open_water.h); missing = the rule.
 		long openSea = -1;
 		gos_SetWaterOpenSea(fitFile->readIdLong( "OpenSea", openSea ) == NO_ERR ? static_cast<int>(openSea) : -1);
+		long riverReverse = 0;   // 1093: l RiverReverse = 1 turns the rivers that end in no lake or sea (RenderCore/river_flow.h)
+		gos_SetWaterRiverReverse(fitFile->readIdLong( "RiverReverse", riverReverse ) == NO_ERR ? static_cast<int>(riverReverse) : 0);
 	}
 	if (auto* fields = gos_TerrainFieldStore())   // the visual height was stored before this plane was known
 	{

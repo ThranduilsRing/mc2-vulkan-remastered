@@ -21,6 +21,7 @@
 #include "gos_terrain_lod_chunk.h"   // gos_WaterShoreMode
 #include "vulkan_terrain_island.h"
 #include "terrain_field_store.h"
+#include "Gates/own/MC2_RIVER_FLOW.h"
 void gos_GetTerrainChunkGridInfo(int* mapSide, float* halfMap);
 #include "mc2_diag_verbose.h"
 #include "../../mclib/battle_bench_wait.h"
@@ -640,6 +641,7 @@ static int run_water(
         const int shoreVariety = (std::clamp)(mc2::gate::get<"MC2_WATER_SHORE_VARIETY">(), 0, 5);
         fsLocal.f9[3] = (::g_waterWaveBreakup == 0.0f && shoreVariety != 0) ? 0.4f : ::g_waterWaveBreakup;   // F.f9.w: waterWaveBreakup key (projAspect slot, unread by water_geom.frag)
         fsLocal.foam[3] = static_cast<float>(shoreVariety);   // F.foam.w: the look pick (slot unused elsewhere)
+        fsLocal.fog_color[0] = static_cast<float>((std::clamp)(mc2::gate::get<"MC2_RIVER_FLOW">(), 0, 3));   // F.fog_color.x: 1093 river look, 0 off (the shader reads only .w of fog_color)
         if (mc2_diag::tagRequested("WATER_SHORE_VARIETY")) {   // proof: the value as staged for the shader, logged once per change
             static float s_loggedFoamW = -1.0f;
             if (s_loggedFoamW != fsLocal.foam[3]) { s_loggedFoamW = fsLocal.foam[3]; mc2::fmt::print_err("[WATER_SHORE_VARIETY] uploaded F.foam.w={}\n", fsLocal.foam[3]); }

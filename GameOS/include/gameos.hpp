@@ -2149,6 +2149,9 @@ void gos_SetWaterOpenSea(int openSea);
 int gos_GetWaterOpenSea();
 // Counts gos_SetWaterOpenSea calls (one per map load or new editor map): every map load logs its water bodies, even the same map again.
 unsigned gos_GetWaterOpenSeaLoads();
+// 1093: [Water] RiverReverse of the map's .fit. 1 turns every river with no lake or sea at one end the other way round (RenderCore/river_flow.h); 0 = the rule.
+void gos_SetWaterRiverReverse(int reverse);
+int gos_GetWaterRiverReverse();
 int mc2WaterBiasLegacy();
 float mc2ShadowMinSunAltDeg();
 // MC2_SHADER_PATH_TINT: debug-only. 1 = each candidate ground shader outputs a
