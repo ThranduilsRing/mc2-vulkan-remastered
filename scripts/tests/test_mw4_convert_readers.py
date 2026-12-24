@@ -155,8 +155,8 @@ def test_class_66_bad_counts_refused():
         erf.parse_mech_part(mech_file([(0.0, 1.0, [prim66(3, "t", ((0, 1, 5),))])]))
 
 
-def prim68(verts, tris, tex="t"):
-    d = struct.pack("<II", erf.CLS_TERRAIN, len(verts))
+def prim68(verts, tris, tex="t", cls=erf.CLS_TERRAIN):
+    d = struct.pack("<II", cls, len(verts))
     d += b"".join(struct.pack("<3f", *v) for v in verts) + struct.pack("<I", 0)
     d += bytes(25) + struct.pack("<I", len(tex)) + tex.encode() + bytes(5)
     idx = bytes(i for t in tris for i in t)
@@ -179,6 +179,12 @@ def test_class_68_terrain_shapes_found_and_uncovered_reported():
     assert t.covered + t.uncovered == len(f) and 0 < t.uncovered < len(f)
     with pytest.raises(erf.ErfError):
         erf.parse_terrain_tile(f[:-12])  # a shape overruns the file
+
+
+def test_class_67_reads_like_68_in_a_terrain_tile():
+    f = terrain_file([prim68([(0, 1, 0), (1, 2, 0), (0, 3, 1)], [(0, 1, 2)], cls=erf.CLS_PATCH),
+                      prim68([(5, 1, 5), (6, 1, 5), (5, 1, 6)], [(0, 1, 2)])])
+    assert [p.cls for p in erf.parse_terrain_tile(f).shapes] == [erf.CLS_PATCH, erf.CLS_TERRAIN]
 
 
 # ---- armature ----
