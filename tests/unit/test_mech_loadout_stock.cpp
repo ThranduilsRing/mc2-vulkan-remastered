@@ -930,6 +930,9 @@ ACCESS974(LayoutLoaded, LogisticsChassis, bool, layoutCacheLoaded)
 using LoadFn = std::expected<void, long> (LogisticsData::*)(FitIniFile&);
 struct LoadVariant { friend constexpr LoadFn peek(LoadVariant); };
 template struct Peek<LoadVariant, &LogisticsData::loadVariant>;
+using SpacesReq = char (MasterComponent::*)[NUM_BODY_LOCATIONS];
+struct CriticalSpaces { friend constexpr SpacesReq peek(CriticalSpaces); };
+template struct Peek<CriticalSpaces, &MasterComponent::criticalSpacesReq>;
 
 struct Fixture {
     LogisticsData* previous = std::exchange(LogisticsData::instance, nullptr);
@@ -949,10 +952,10 @@ struct Fixture {
         for (auto& master : masters) {
             master.setSize(1);
             master.setWeaponAmmoMasterId(0);
-            for (int loc = 0; loc < 8; ++loc) master.setCriticalSpacesReq(loc, 1);
+            for (int loc = 0; loc < 8; ++loc) (master.*peek(CriticalSpaces{}))[loc] = 1;
         }
         // Autocannons may only occupy a torso or arm, even on an unrestricted stock chassis.
-        for (int loc : {0, 6, 7}) masters[3].setCriticalSpacesReq(loc, -1);
+        for (int loc : {0, 6, 7}) (masters[3].*peek(CriticalSpaces{}))[loc] = -1;
         add(2, COMPONENT_FORM_WEAPON_ENERGY, 1, 1);
         add(3, COMPONENT_FORM_WEAPON_BALLISTIC, 2, 2);
         add(5, COMPONENT_FORM_WEAPON_ENERGY, 2, 2);
