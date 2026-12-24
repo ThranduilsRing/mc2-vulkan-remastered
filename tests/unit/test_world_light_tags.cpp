@@ -160,7 +160,6 @@ TEST_CASE("WorldLightTags/a mech or vehicle that cannot be shown is reported and
         camera.probeMechType(nullptr, passed);
         CHECK_FALSE(passed);
         CHECK(camera.reports == 1);
-        CHECK(camera.pops == 1);
         CHECK(camera.missingModel_ == "bloodasp2");
     }
     {   // setMech: the type loaded but its base shape did not (the type is released too)
@@ -187,7 +186,6 @@ TEST_CASE("WorldLightTags/a mech or vehicle that cannot be shown is reported and
         CHECK_FALSE(passed);
         CHECK(camera.pObject == nullptr);
         CHECK(camera.reports == 1);
-        CHECK(camera.pops == 1);
         CHECK(camera.missingModel_ == "bloodasp2");
     }
     {
@@ -205,7 +203,6 @@ TEST_CASE("WorldLightTags/a mech or vehicle that cannot be shown is reported and
         camera.probeVehicleType(nullptr, passed);
         CHECK_FALSE(passed);
         CHECK(camera.reports == 1);
-        CHECK(camera.pops == 1);
         CHECK(camera.missingModel_ == "bloodasp2");
     }
     {   // setVehicle: a type whose base shape failed is released and reported

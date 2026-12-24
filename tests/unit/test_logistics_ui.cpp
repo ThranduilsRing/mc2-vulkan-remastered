@@ -1,6 +1,7 @@
 #include "../../Platform/Process.hpp"
 #include "doctest.h"
 #include "../../code/preview_choice.h"
+#include "../../code/layout_index.h"
 #include "mc2fmt.h"
 #include "platform_str.h"
 #include "memfunc.h" // also lets the characterization harness compile the old grouping implementation
@@ -215,6 +216,7 @@ namespace pilot_animation_test {
 constexpr long NO_ERR = 0;
 struct FitIniFile {
     const char* animation;   // null: the block has no such key
+    const char* getFilename() const { return "pilot.fit"; }
     long readIdString(const char*, char* out, unsigned long) {
         if (!animation) return -1;
         std::strcpy(out, animation);
@@ -222,6 +224,7 @@ struct FitIniFile {
     }
 };
 struct LogisticsPilotListBoxItem {
+    int animations[3] = {};
     std::array<int, 7> pChildAnimations{};
     static std::unique_ptr<LogisticsPilotListBoxItem> s_templateItem;
     static void setAnimation(FitIniFile& file, int whichOne);
@@ -308,7 +311,8 @@ TEST_CASE("LogisticsUI/pilot entry animation number is the first digit of the ke
     using pilot_animation_test::animationOf;
     CHECK(animationOf("Animation0") == 0);
     CHECK(animationOf("Animation12") == 1);
-    CHECK(animationOf("a7b3") == 7);
+    CHECK(animationOf("a2b3") == 2);
+    CHECK(animationOf("a7b3") == -1);   // past the three animations of the entry: none, with a log line
     CHECK(animationOf("none") == -1);
     CHECK(animationOf("") == -1);
     CHECK(animationOf(nullptr) == -1);
