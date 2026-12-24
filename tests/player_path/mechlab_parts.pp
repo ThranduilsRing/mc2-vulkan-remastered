@@ -15,8 +15,10 @@
 #! env MC2_HEIGHT=900
 #! env MC2_WINDOWED=1
 #! timeout 260
-#! expect mechlab: part removed id=\d+ name=.* ok=true
-#! expect mechlab: part added id=\d+ name=.* result=0
+#! expect (?s)mechlab: part removed id=10 name=Jump Jets ok=true.*mechlab: part added id=10 name=Jump Jets result=0
+#! expect mechlab: part added id=43 name=Active Probe result=0
+#! expect mechlab: part added id=38 name=MkI ECM Suite result=0
+#! forbid mechlab: part (?:added .* result=[1-9]\d*|removed .* ok=false)
 #! nonblank i_top
 #! forbid \[CRASHBUNDLE\]
 #! forbid no match for
