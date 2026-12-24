@@ -241,7 +241,7 @@ def test_a_building_whose_death_fails_the_objective_is_not_a_target():
     """
     m = _mission(parts=[SimpleNamespace(index=5, x=7.0, y=8.0, exists=True, commander_id=1)])
     t = drive.drive_targets([src], {(49, 151): SimpleNamespace(x=30.0, y=40.0)}, m, 120)
-    assert [(x["kind"], x["x"], x["y"]) for x in t] == [("destroy", 7.0, 8.0)]
+    assert [(x["kind"], x["x"], x["y"]) for x in t] == [("keep", 30.0, 40.0), ("destroy", 7.0, 8.0)]
 
 
 def test_a_building_whose_death_succeeds_the_objective_is_still_a_target():
@@ -301,3 +301,24 @@ def test_a_group_named_by_a_capture_call_gets_capture_legs():
     m = _mission(parts=[SimpleNamespace(index=5, x=300.0, y=400.0, exists=True, commander_id=1)], groups=[Mc1Group(1, 1, (5,))])
     t = drive.drive_targets([src], {}, m, 120)
     assert t and {x["kind"] for x in t} == {"capture"}
+
+
+def test_protected_objects_get_keep_legs_the_walker_never_visits(tmp_path):
+    # dm_06: four dead or fled fail objective 2, so the squads must leave them alone; 0305: the building whose death fails objective 0
+    src = """
+    if (checkObjectiveStatus(2) == INCOMPLETE) then
+        if (NumDeadorFled(ClanStar(1)) >= 1) then SetObjectiveStatus(2,FAILED); endif;
+    endif;
+    if (checkObjectiveStatus(0) == INCOMPLETE) then
+        x = getterrainobjectpartid(49,151);
+        if (isDead(x)) then SetObjectiveStatus(0,FAILED); endif;
+    endif;
+    """
+    plan = SimpleNamespace(groups=[Mc1Group(1, 1, (5, 6))])
+    m = _mission(parts=[SimpleNamespace(index=5, x=300.0, y=400.0, exists=True, commander_id=1),
+                        SimpleNamespace(index=6, x=350.0, y=400.0, exists=True, commander_id=1)], groups=[Mc1Group(1, 1, (5, 6))])
+    t = drive.drive_targets([src], {(49, 151): SimpleNamespace(x=30.0, y=40.0)}, m, 120, plan)
+    assert {x["kind"] for x in t} == {"keep"}
+    ids = [x["id"] for x in t if "id" in x]
+    data = json.loads(drive.write_drive(tmp_path, "mc1_x", t).read_text())["mc1_x"]
+    assert data["route"] == f"30,40@0n;300,400@2n{ids[0]}+{ids[1]}" and data["goto"] == "30,40"

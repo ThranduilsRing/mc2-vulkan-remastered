@@ -463,6 +463,13 @@ TEST_CASE("mc1 route: a unit leg names its part ids, attacks the nearest living 
     CHECK(capture[0].ids == std::vector<long>{704, 705});
     CHECK(unitLeg(capture[0]));
     CHECK_FALSE(unitLeg(capture[1]));
+    const auto keep = parseRoute("1,2@2n716+717;3,4@1k;5,6@0n");
+    REQUIRE(keep.size() == 1); // a keep-alive leg is never walked to
+    const auto alive = keepAlive("1,2@2n716+717;3,4@1k;5,6@0n");
+    REQUIRE(alive.size() == 2);
+    CHECK(alive[0].objective == 2);
+    CHECK(alive[0].ids == std::vector<long>{716, 717});
+    CHECK(alive[1].ids.empty()); // a building: found at x,y
     CHECK(routeBuildingOrder(route[0], {{7, {10.0f, 20.0f}}}).target == 0); // a unit leg never aims at a building
     CHECK(routeBuildingOrder(route[1], {{7, {30.0f, 40.0f}}}).target == 0);
 

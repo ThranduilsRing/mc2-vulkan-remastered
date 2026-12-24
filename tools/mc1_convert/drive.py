@@ -7,7 +7,7 @@ writes them beside the mission as mc1_<stem>.drive.json. It never touches the .f
 decides the objectives.
 
 File format ({"<stem>": {...}}): "goto" = "X,Y" of the first target (what tools/play_mission.py --goto takes);
-"route" = every target as "X,Y@N[u|k|a|b|c|e<ids>];..." (N = script objective, u/k = dwell tag, b/c = the building at the point to destroy/capture, e = the units with these runtime part ids ("e704+705") to kill, a = an area to hold until the objective resolves; the engine walks it in order, MC2_PLAY_MISSION_GOTO); "targets" = ordered list of {objective, kind, x, y, ref[, id]}, kind = destroy | capture | area | group | part | marker; id = the runtime part id of a unit target.
+"route" = every target as "X,Y@N[u|k|a|b|c|e<ids>];..." (N = script objective, u/k = dwell tag, b/c = the building at the point to destroy/capture, e = the units with these runtime part ids ("e704+705") to kill, p = the same to capture, n = objects the script needs alive (ids, or none for the building at the point; never walked to, the squads leave them alone), a = an area to hold until the objective resolves; the engine walks it in order, MC2_PLAY_MISSION_GOTO); "targets" = ordered list of {objective, kind, x, y, ref[, id]}, kind = destroy | capture | area | group | part | marker; id = the runtime part id of a unit target.
 """
 
 from __future__ import annotations
@@ -133,8 +133,8 @@ def drive_targets(sources: list[str], anchors: dict, mission: Mc1Mission, side: 
                     a = anchors.get((int(m[0].group(1)), int(m[1].group(1)))) if all(m) else None
                     off = c.name_start - start
                     kind = _building_kind(seg, off, min([b for b in building_calls if b > off], default=len(seg)))
-                    if a is not None and kind and not _protects(seg, off):
-                        items.append((c.name_start, {"kind": kind, "x": a.x, "y": a.y,
+                    if a is not None and kind:
+                        items.append((c.name_start, {"kind": "keep" if _protects(seg, off) else kind, "x": a.x, "y": a.y,
                                                      "ref": f"building {m[0].group(1)},{m[1].group(1)}"}))
                 elif low in ("isdead", "mc1isdead", "getobjectposition") and c.args and _INT.match(c.args[0])                         and 0 <= int(c.args[0]) - MC1_LOOSE_BASE < len(loose):
                     p = loose[int(c.args[0]) - MC1_LOOSE_BASE]   # an ungrouped mover named 512000 + k (0205 train cars)
@@ -142,16 +142,18 @@ def drive_targets(sources: list[str], anchors: dict, mission: Mc1Mission, side: 
                 elif low in _FORCE_CALLS and c.args and _FORCE.match(c.args[0]):
                     named_captured = any(o.name.lower() in _CAPTURE_CALLS and o.args and o.args[0].strip().lower() == c.args[0].strip().lower()
                                          for o in calls if start <= o.name_start < end)   # only a capture call on this very force makes its units capture targets
-                    for k, u in enumerate([] if _protects(seg, c.name_start - start) else _force_units(mission, 1)):
-                        items.append((c.name_start + k * 1e-6, unit(u, f"CLAN_FORCE unit {u.index}", "capture" if named_captured else "destroy")))
-                elif low in ("isdead", "isdeadorfled", "numdead", "mc1isdead", "mc1numdead", "mc1isdeadorfled") + _CAPTURE_CALLS and c.args:
+                    keep = _protects(seg, c.name_start - start)   # a capture leg on the same units already keeps the squads off them
+                    for k, u in enumerate([] if keep and named_captured else _force_units(mission, 1)):
+                        items.append((c.name_start + k * 1e-6, unit(u, f"CLAN_FORCE unit {u.index}", "keep" if keep else "capture" if named_captured else "destroy")))
+                elif low in ("isdead", "isdeadorfled", "numdead", "numdeadorfled", "mc1isdead", "mc1numdead", "mc1isdeadorfled", "mc1numdeadorfled") + _CAPTURE_CALLS and c.args:
                     g = _GROUP.match(c.args[0])
                     group_captured = any(o.name.lower() in _CAPTURE_CALLS and o.args and o.args[0].strip().lower() == c.args[0].strip().lower()
                                          for o in calls if start <= o.name_start < end)
-                    units = _group_units(mission, _GROUP_COMMANDER[g.group(1).lower()], int(g.group(2))) if g and not _protects(seg, c.name_start - start) else []
+                    keep = _protects(seg, c.name_start - start)
+                    units = _group_units(mission, _GROUP_COMMANDER[g.group(1).lower()], int(g.group(2))) if g and not (keep and group_captured) else []
                     for k, u in enumerate(units):
-                        items.append((c.name_start + k * 1e-6, unit(u, f"{g.group(1)}({g.group(2)}) unit {u.index}", "capture" if group_captured else "group")))
-            if not any("CLAN_FORCE" in t["ref"] for _, t in items) and _CLAN_DEAD_FLAG.search(seg):
+                        items.append((c.name_start + k * 1e-6, unit(u, f"{g.group(1)}({g.group(2)}) unit {u.index}", "keep" if keep else "capture" if group_captured else "group")))
+            if not any("CLAN_FORCE" in t["ref"] and t["kind"] != "keep" for _, t in items) and _CLAN_DEAD_FLAG.search(seg):
                 for k, u in enumerate(_force_units(mission, 1)):   # 0305: success is ClanForceDead, the protected buildings only fail
                     items.append((end - 1 + k * 1e-6, unit(u, f"CLAN_FORCE unit {u.index}", "destroy")))
             if re.search(r"iswithinarea\s*\(", seg, re.IGNORECASE):
@@ -216,13 +218,15 @@ def _unit_leg(t: dict) -> bool:
 
 
 def _unit_tag(t: dict) -> str:
-    """e = attack until dead, p = capture (dm_06: four dead or fled fail the objective, so the robot never shoots at those)."""
-    return "p" if t["kind"] == "capture" else "e"
+    """e = attack until dead, p = capture, n = keep alive (dm_06: four dead or fled fail the objective, so the squads never shoot at those)."""
+    return {"capture": "p", "keep": "n"}.get(t["kind"], "e")
 
 
 def leg_tag(t: dict) -> str:
     """Route tag after "@<objective>": a building to destroy or capture carries its order, units their part ids (the player brain attacks them
     until dead), every other kind its dwell."""
+    if t["kind"] == "keep" and not _unit_leg(t):
+        return "n"   # a protected building: the engine finds it at the point
     if _unit_leg(t):
         return _unit_tag(t) + "+".join(str(i) for i in t.get("ids", []))
     return BUILDING_TAG[t["kind"]] if _building(t) else DWELL_TAG.get(t["kind"], "k")
@@ -235,7 +239,7 @@ def write_drive(out_missions: Path, stem: str, targets: list[dict]) -> Path | No
         path.unlink(missing_ok=True)
         return None
     rounded = [{**t, "x": round(t["x"], 1), "y": round(t["y"], 1)} for t in targets]
-    first = rounded[0]
+    first = next((t for t in rounded if t["kind"] != "keep"), rounded[0])   # a keep-alive leg is never walked to
     legs, parted = [], set()
     for t in rounded:
         if t["kind"] == "part":   # moving cars: one leg per objective, the lance holds the first car's start and the cars come to it (0205 won this way; a leg to the second car's start pulled the lance back around a ridge)
@@ -245,7 +249,7 @@ def write_drive(out_missions: Path, stem: str, targets: list[dict]) -> Path | No
         if _unit_leg(t) and "id" in t:
             t = {**t, "ids": [t["id"]]}
         if legs and legs[-1]["objective"] == t["objective"] and _unit_leg(legs[-1]) == _unit_leg(t) and legs[-1]["kind"] == t["kind"] \
-                and not _building(t) and (legs[-1]["x"] - t["x"]) ** 2 + (legs[-1]["y"] - t["y"]) ** 2 < ROUTE_MERGE ** 2:
+                and not _building(t) and (t["kind"] != "keep" or _unit_leg(t)) and (legs[-1]["x"] - t["x"]) ** 2 + (legs[-1]["y"] - t["y"]) ** 2 < ROUTE_MERGE ** 2:
             if _unit_leg(t):
                 legs[-1] = {**legs[-1], "ids": legs[-1].get("ids", []) + [i for i in t.get("ids", []) if i not in legs[-1].get("ids", [])]}
             continue   # within weapon reach of the previous leg: the remote command line carries the whole route (dm_10 had 60 legs and overran cmd's limit)
