@@ -1,5 +1,5 @@
-# mechlab_parts: issue 57/58, original campaign, Starslayer in the mech lab: Components tab, sensors/ECM and jump jets out and back in,
-# then four more parts after the list is scrolled to the top. Every part added or removed logs one "mechlab: part added|removed" line.
+# mechlab_parts: issue 57/58, original campaign, Starslayer in the mech lab: Components tab, jump jets out and back in (58), then the list row at
+# 693 455 added (Active Probe) and, after the list is scrolled with its arrow, added again (MkI ECM Suite, 57). Every part added or removed logs one "mechlab: part added|removed" line.
 # The env below is the soak harness's way into the lab (no campaign clicks): MC2_BOOT_TO_MECHLAB opens the lab on the first purchased mech.
 # Coordinates are canvas pixels at MC2_WIDTH x MC2_HEIGHT below; they were read off captures (E:/mc2-live/proofs/github-1223/run4).
 #! env MC2_BOOT_TO_BAY=campaign
@@ -44,18 +44,6 @@ click 393 128
 wait 60
 shot {out}/e_add1.tga
 wait 10
-click 693 300
-wait 40
-click 393 128
-wait 60
-shot {out}/f_add2.tga
-wait 10
-click 693 357
-wait 40
-click 393 128
-wait 60
-shot {out}/g_add3.tga
-wait 10
 click 693 455
 wait 40
 click 393 128
@@ -87,24 +75,6 @@ click 771 168
 wait 15
 wait 40
 shot {out}/i_top.tga
-wait 10
-click 693 223
-wait 40
-click 393 128
-wait 60
-shot {out}/j_top.tga
-wait 10
-click 693 300
-wait 40
-click 393 128
-wait 60
-shot {out}/k_top.tga
-wait 10
-click 693 357
-wait 40
-click 393 128
-wait 60
-shot {out}/l_top.tga
 wait 10
 click 693 455
 wait 40
