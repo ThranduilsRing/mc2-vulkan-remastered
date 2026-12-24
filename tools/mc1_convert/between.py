@@ -328,8 +328,10 @@ def own_chassis(objects: Path, variants: dict, stock_root: Path) -> list[str]:
 
 
 def lock_packs(data: Path, mods: Path) -> int:
-    """MC1 sells nothing of the installed packs: each of their chassis opens at a mission no campaign has. An unlisted one is always for sale."""
-    stems = sorted({m[1] for f in mods.glob("*/data/defs/chassis/*/*/chassisdef.fit")
+    """Only the mission's own list sells: every chassis of a mod, MC1's own too, opens at a mission no campaign has. The engine offers an
+    unlisted one at once, whatever the mission's list says."""
+    tables = {p.stem.lower() for d in (data, *(m / "data" for m in mods.iterdir())) for p in (d / "objects").glob("*.csv")} - {"pilots", "compbas"}
+    stems = sorted(tables | {m[1] for f in mods.glob("*/data/defs/chassis/*/*/chassisdef.fit")
                     if (m := re.search(r'(?m)^st Stem\s*=\s*"([^"]+)"', f.read_text(encoding="latin-1")))})
     _put(data / "defs" / "purchase" / "unlocks.fit", "\r\n".join(
         ["FITini", "", "[Unlocks]", *[x for i, s in enumerate(stems) for x in (f'st Unit{i} = "{s}"', f"l Mission{i} = 9999")], "", "FITend", ""]).encode("latin-1"))

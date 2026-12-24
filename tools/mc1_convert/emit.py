@@ -133,7 +133,7 @@ def _mission_fit(template_fit: bytes, mission, m_blocks, side: int, wblock, stem
         sel["water"] = set_field(sel["water"], "ShallowDepth", wblock["ShallowDepth"])
     for k, v in mission_settings or (("MissionName", f'"{stem}"'), ("MissionNameUseResourceString", "FALSE"),
                                      ("BlurbUseResourceString", "FALSE"), ("Blurb2UseResourceString", "FALSE")):
-        sel["missionsettings"] = set_field(sel["missionsettings"], k, v)
+        sel["missionsettings"] = set_field(sel["missionsettings"], k, v, "l" if k.startswith("Strikes") else None)
     text = "FITini\r\n" + "\n".join(sel.values()).replace("\n", "\r\n")
     body = write_fit(m_blocks)[len("FITini\r\n\r\n"):-len("FITend\r\n")]
     return (text + "\r\n" + body + "FITend\r\n").encode("latin-1")
@@ -210,6 +210,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
                                                    vehicle_body=vehicle_types.helper_body(mission, [mission_src, *inc.values()], mfst),
                                                    type_body=vehicle_types.type_body(mission, [mission_src, *inc.values()]))
     report_abl["mission"] = rep
+    new_mission = objectives.mission_end(new_mission, len(mission.objectives))
     (out_missions / f"{stem}.abl").write_text(new_mission, encoding="latin-1", newline="\n")
     for low, src in inc.items():
         out, rep = abl_rewrite.rewrite_include(src, anchors, {}, id_plan)

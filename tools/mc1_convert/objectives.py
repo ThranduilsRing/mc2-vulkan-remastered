@@ -52,10 +52,12 @@ def static_markers(include_srcs: list[str], anchors: dict) -> dict[int, tuple[fl
 def objective_blocks(objectives: list[Mc1Objective], markers: dict[int, tuple[float, float]]) -> list[FitBlock]:
     blocks: list[FitBlock] = [
         ("Objectives Version", [("ul", "Version", 3)]),
-        ("Team0Objectives", [("ul", "NumObjectives", len(objectives))]),
+        ("Team0Objectives", [("ul", "NumObjectives", len(objectives) + 1)]),
         ("Team0BooleanFlags", []),
     ]
-    for i, o in enumerate(objectives):
+    for i, o in enumerate([*objectives, None]):   # the last goal is hidden: see mission_end
+        end = o is None
+        o = o or Mc1Objective(len(objectives), "Mission end", 0, 0.0, 0, 0)
         marker = markers.get(i)
         fields = [
             ("st", "Title", o.name), ("b", "TitleUseResourceString", False),
@@ -67,7 +69,7 @@ def objective_blocks(objectives: list[Mc1Objective], markers: dict[int, tuple[fl
             ("b", "DisplayMarker", marker is not None),
             ("f", "MarkerX", marker[0] if marker else 0.0),
             ("f", "MarkerY", marker[1] if marker else 0.0),
-            ("b", "HiddenTrigger", False),
+            ("b", "HiddenTrigger", end),
             ("b", "ActivateOnFlag", False), ("st", "ActivateFlagID", "0"),
             ("b", "ResetStatusOnFlag", False), ("st", "ResetStatusFlagID", ""),
             ("ul", "NumConditions", 1), ("ul", "NumActions", 0),
@@ -83,3 +85,13 @@ def objective_blocks(objectives: list[Mc1Objective], markers: dict[int, tuple[fl
             ("st", "FlagID", HOLD_FLAG), ("b", "Value", True),
         ]))
     return blocks
+
+
+def mission_end(src: str, goal: int) -> str:
+    """The script resolves the hidden goal with the mission's result. The engine shows the results page and fades to black once every
+    primary goal is resolved; without this one it did so while the script still waited for a secondary goal, and never came back."""
+    for result, status in (("PLAYER_WIN_BIG", "SUCCESS"), ("PLAYER_LOST_BIG", "FAILED")):
+        src, n = re.subn(rf"(?i)^([ \t]*)(ScenarioResult\s*=\s*{result}\s*;)", rf"\1SetObjectiveStatus({goal},{status});\n\1\2", src, flags=re.M)
+        if n != 1:
+            raise ValueError(f"the mission script sets {result} {n} times, expected once")
+    return src
