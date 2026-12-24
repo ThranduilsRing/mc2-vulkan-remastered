@@ -153,7 +153,7 @@ members). So the bytes always come from `mission.fst`.
 [`tools/mc2data/stock_missions.md5`](../tools/mc2data/stock_missions.md5) — a
 committed md5 of every `data/missions/*` member of the shipped FST, generated
 by `scripts/check-stock-mission-data.py --write`.
-[`tools/mc2data/stock_missions.py`](../tools/mc2data/stock_missions.py) is the
+`tools/mc2data/stock_missions.py` (maintainers' tools, not in this repository) is the
 resolver every offline tool uses; it refuses to return data it cannot verify.
 
 Measured 2026-07-30, whole-archive (not a sampled subset):
@@ -222,8 +222,7 @@ test_cook_markings.py` and `tools/mc2weapon/mc2weapon.py`.
 Authority, per the same `mclib/file.cpp` ladder: `data/tgl/` ← `tgl.fst`,
 `data/textures/` ← `textures.fst`, `data/objects/` ← `misc.fst`. The digest is
 [`tools/mc2data/stock_data.md5`](../tools/mc2data/stock_data.md5) (5649
-entries), the resolver is [`tools/mc2data/stock_corpus.py`](../tools/mc2data/
-stock_corpus.py), and both arms of `check-stock-mission-data.py` were widened
+entries), the resolver is `tools/mc2data/stock_corpus.py` (maintainers' tools, not in this repository), and both arms of `check-stock-mission-data.py` were widened
 to cover them — the static ban is no longer `missions`-specific, and the data
 arm verifies each corpus against every deploy lane.
 

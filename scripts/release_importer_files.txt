@@ -15,3 +15,7 @@ scripts/smoke_lib/child_registry.py
 scripts/smoke_lib/host_os.py
 tools/mech_import
 tools/validate_mod_package.py
+tools/bt2018_mechs/__init__.py
+tools/bt2018_mechs/mod_icons.py
+tools/bt2018_mechs/render_icons.py
+tools/bt2018_mechs/stock_aliases.json
