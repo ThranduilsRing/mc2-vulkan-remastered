@@ -177,7 +177,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     drive_t = drive.find_fallback(srcs, {t["objective"] for t in drive_t}, mission) + drive_t
     drive.write_drive(out_missions, stem, drive_t)
     print(f"drive {stem}: {drive.hint_source(drive_t)}", file=sys.stderr)
-    capture_ids = tuple(sorted({t["id"] for t in drive_t if t["kind"] == "capture" and "id" in t}))   # the units the script counts as captured
+    capture_ids = abl_rewrite.capture_ids(srcs, id_plan)   # the vehicles the script makes capturable
     new_mission, rep = abl_rewrite.rewrite_mission(mission_src, anchors, {}, allied=any(p.commander_id == 2 for p in mission.parts), plan=id_plan, capture_ids=capture_ids,
                                                    vehicle_body=vehicle_types.helper_body(mission, [mission_src, *inc.values()], mfst),
                                                    type_body=vehicle_types.type_body(mission, [mission_src, *inc.values()]))

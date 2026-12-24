@@ -223,3 +223,10 @@ def test_capture_units_are_flagged_capturable_in_the_module_tick():
     assert "setCapturable(728, TRUE);" in tick and "setCapturable(729, TRUE);" in tick
     assert "setCapturable" not in out[:out.rindex("code")]
     assert "setCapturable" not in abl_rewrite.rewrite_mission(src, {}, {})[0]
+
+
+def test_capture_ids_are_the_vehicles_the_script_itself_makes_capturable():
+    # 0303: the trucks (star 0) are capturable, the guards the objective's CLAN_FORCE count walks over are not
+    inc = "setCaptureable(getVehicleID(CLAN_FORCE,0,5),TRUE);\n setCaptureable(getVehicleID(CLAN_FORCE, 0, 0), TRUE);\n setCaptureable(HQ, TRUE);\n"
+    main = "code\n if (isCaptured(CLAN_FORCE) >= 4) then x = getVehicleID(CLAN_FORCE,4,0); endif;\n"
+    assert abl_rewrite.capture_ids([main, inc], _plan()) == (704, 709)
