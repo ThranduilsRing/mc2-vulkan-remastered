@@ -12,6 +12,7 @@
 #include <filesystem>
 #include "bounded_text.h"
 #include "mission_input_guard.h"
+#include "mission_init_caps.h"
 
 
 
@@ -92,9 +93,10 @@ void Mission::createPartObject (long partIndex, MoverPtr mover) {
 		{
 			const long pilotId = parts[partIndex].pilot;
 			if (!mc2::mission_input::pilotHandleUsable(pilotId, MAX_WARRIORS,
-					pilotId > 0 && pilotId < MAX_WARRIORS && MechWarrior::warriorList[pilotId])) {
+					pilotId > 0 && pilotId < MAX_WARRIORS && mc2::caps::warriorSlotInUse(MechWarrior::warriorList[pilotId]))) {
 				mc2::content::error(mc2::content::Kind::MissionData, std::to_string(pilotId).c_str(), "pilot id out of range or unallocated; mover skipped");
 				MC2_DESTROY(mover, "invalid_content_pilot");
+				parts[partIndex].pilot = 0;
 				parts[partIndex].objectWID = 0;
 				return;
 			}
@@ -229,6 +231,8 @@ long Mission::addMover (MoverInitData* moverSpec) {
 	MechWarriorPtr pilot = MechWarrior::newWarrior();
 	if (!pilot)
 		STOP(("Too many pilots in this mission!"));
+	// Every early return below must give the reserved pilot slot back; the mover owns it once setPilotHandle() has run.
+	mc2::caps::SlotLease pilotLease(pilot, [](MechWarriorPtr w) { MechWarrior::freeWarrior(w); });
 
 	FullPathFileName pilotFullFileName;
 	pilotFullFileName.init(warriorPath, moverSpec->pilotFileName, ".fit");
@@ -244,7 +248,6 @@ long Mission::addMover (MoverInitData* moverSpec) {
 	// A failed pilot load leaves zero skills: weapon effectiveness becomes 0/0.
 	// Reject the spawn before allocating a mover or registering it with the mission.
 	if (result != NO_ERR) {
-		MechWarrior::freeWarrior(pilot);
 		return 0;
 	}
 	{ ZoneScopedN("Mission.AddMover.Pilot"); result = pilot->init(&pilotFile); }
@@ -253,7 +256,6 @@ long Mission::addMover (MoverInitData* moverSpec) {
 
 	pilotFile.close();
 	if (result != NO_ERR) {
-		MechWarrior::freeWarrior(pilot);
 		return 0;
 	}
 
@@ -374,7 +376,6 @@ typedef struct _MoverInitData {
 						if (result != NO_ERR) {
 							mc2::content::error(mc2::content::Kind::MissionData, std::to_string(moverSpec->objNumber).c_str(), "cannot open mover profile; skipped");
 							MC2_DESTROY(mover, "invalid_content_profile");
-							MechWarrior::freeWarrior(pilot);
 							return 0;
 						}
 	
@@ -384,7 +385,6 @@ typedef struct _MoverInitData {
 							if (result != NO_ERR) {
 								mc2::content::error(mc2::content::Kind::MissionData, std::to_string(moverSpec->objNumber).c_str(), "bad mover profile; skipped");
 								MC2_DESTROY(mover, "invalid_content_profile");
-								MechWarrior::freeWarrior(pilot);
 								return 0;
 							}
 						}
@@ -397,6 +397,7 @@ typedef struct _MoverInitData {
 
 			spawnTimer.lap(6);
 			mover->setPilotHandle(pilot->getIndex());
+			pilotLease.commit();
 			mover->setTeamId(moverSpec->teamID, true);
 			mover->calcWeaponEffectiveness(true);
 			mover->calcWeaponEffectiveness(false);
