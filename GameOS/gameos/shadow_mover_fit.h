@@ -22,7 +22,7 @@ inline float moverSunAngularRadiusDeg(float sharpness) {
 }
 struct MoverSphere { Vec3 center; float radius; };
 // Coverage grid side. shaders/vulkan/include/mover_shadow.glsl hardcodes 120 / 119 / 120.0 and uvec4 coverage[900] (= side^2 / 16 uvec4);
-// scripts/tests/test_mover_shadow_crisp.py pins those literals to this constant, so change all together.
+// nothing checks those literals against this constant: change all together.
 inline constexpr int kMoverCoverageSide = 120;
 struct alignas(16) MoverShadowFrame {
     float matrix[16]{};

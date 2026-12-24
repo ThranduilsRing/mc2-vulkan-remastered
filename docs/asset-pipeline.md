@@ -52,7 +52,7 @@
 
 ### 1a. Geometry budgets (vertex/triangle, from `.ase`)
 
-Audited 2026-06-02 via `tools/mc2texcook/ase_geo_audit.py` over `mc2srcdata/tgl/*.ase`
+Audited 2026-06-02 via `ase_geo_audit.py` (removed 2026-12-23) over `mc2srcdata/tgl/*.ase`
 (2,947 meshes, summing `*MESH_NUMVERTEX`/`*MESH_NUMFACES` across each file's GEOMOBJECTs).
 **Total: 288,708 verts / 366,484 tris.** MC2-era low-poly throughout.
 
@@ -113,9 +113,9 @@ Notes:
 
 **Asset modernization toolchain** (ASE → GLB roundtrip + validation, added 2026-06-17 merge `fdb7c470`):
 - `tools/ase_to_glb.py` — convert `mc2srcdata/tgl/*.ase` to GLB via Assimp; produces `.glb` + `.mcasset.json` sidecar.
-- `tools/validate_glb.py` — validate GLB output (vertex count, UV presence, material slots).
-- `tools/asset_baseline.py` — snapshot-based asset regression baseline tool.
-- `tools/classify_materials.py` — classify material slots from GLB against PBR material library; outputs `docs/<stem>.material_suggestions.json`.
+- `validate_glb.py` (removed 2026-12-23) — validate GLB output (vertex count, UV presence, material slots).
+- `asset_baseline.py` (removed 2026-12-23) — snapshot-based asset regression baseline tool.
+- `classify_materials.py` (removed 2026-12-23) — classify material slots from GLB against PBR material library; outputs `docs/<stem>.material_suggestions.json`.
 
 **Cook** (TGA/PNG → KTX2, BC7 via KTX-Software `ktx` CLI; pass its location with `--ktx-tool`):
 - `tools/mc2texcook/mc2texcook.py` — single-file; presets albedo(sRGB), normal/orm/mask/emissive(UNORM).
@@ -147,7 +147,7 @@ resolution ladder; only tiers present on disk are offered.
 | **HangarGLB.glb building** | Source `hangar.ase` | ✅ `a_hangar.ktx2` BC7 deployed rc1 `data/tgl/128/` |
 | **CorrugatedSteel006A PBR** | CC0 ambientCG sources | ✅ albedo/normal/orm BC7 KTX2 in `gameassets/materials/`; NOT yet engine-wired |
 | Terrain detail/overlay | ✅ | 64/128/256 |
-| **Terrain overlay tiles (roads/runways/crossings/bridges)** | ✅ 256² UltraSharpV2 via `tools/overlay_upscale/overlay_tile_upscale.py` (469 tiles, 17 families; cementpattern/scorch excluded) | ✅ `data/textures/256Overlays/` in 0.5-testing, read by gated loader `MC2_OVERLAY_TILE_HIRES` (OVERLAY-TILE-HIRES-1); legacy `64Overlays` untouched, per-file fallback |
+| **Terrain overlay tiles (roads/runways/crossings/bridges)** | ✅ 256² UltraSharpV2 via `overlay_tile_upscale.py` (removed 2026-12-23) (469 tiles, 17 families; cementpattern/scorch excluded) | ✅ `data/textures/256Overlays/` in 0.5-testing, read by gated loader `MC2_OVERLAY_TILE_HIRES` (OVERLAY-TILE-HIRES-1); legacy `64Overlays` untouched, per-file fallback |
 | UI/menu art | ✅ 1024/512 (`mc2-art.zip`) | loose TGA/PNG (no BC7 tier yet) |
 | VFX / fonts / heightmap / movies / audio | n/a | n/a |
 

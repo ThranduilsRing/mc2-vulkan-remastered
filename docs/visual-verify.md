@@ -278,7 +278,7 @@ In descending order of preference:
 
 ### The ratchet
 
-`scripts/check-capture-determinism.py`, wired into `scripts/check-contracts.sh`
+`check-capture-determinism.py` (removed 2026-12-23), wired into `scripts/check-contracts.sh`
 as **`capture_determinism`**. It compares repeated captures of the same arm and
 fails when they differ beyond `--max-pct` (default **0.0**, because the capture
 path claims byte-stability).

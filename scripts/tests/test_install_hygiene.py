@@ -13,7 +13,6 @@ sys.path.insert(0, str(ROOT / 'tools'))
 from scripts import deploy_payload as dp
 from scripts.smoke_lib import gates, logparse
 import fst_repack_drop
-import residency_slim
 
 
 @pytest.fixture
@@ -108,36 +107,6 @@ def test_old_repacker_refuses_removal_before_writing(tmp_path, dry_run):
         fst_repack_drop.repack(src, dst, dry_run)
     assert src.read_bytes() == before
     assert dst.read_bytes() == b'existing destination'
-
-
-def test_residency_api_refuses_removal(tmp_path):
-    with pytest.raises(ValueError, match='FST entry removal is forbidden'):
-        residency_slim.repack_fst(tmp_path / 'missing', tmp_path / 'out', {'data/tgl/128/prop.tga'})
-    assert not (tmp_path / 'out').exists()
-
-
-def test_slim_apply_restore_only_loose_files(tmp_path, monkeypatch):
-    d128 = tmp_path / 'data/tgl/128'
-    d128.mkdir(parents=True)
-    (d128 / 'prop.tga').write_bytes(b'loose override')
-    (d128 / 'prop.ktx2').write_bytes(b'ktx')
-    fst = tmp_path / 'tgl.fst'
-    archive(fst, 'data/tgl/128/prop.tga')
-    original = fst.read_bytes()
-    # A legacy backup must not overwrite today's complete archive on restore.
-    backup = tmp_path / 'tgl.fst.preslim'
-    backup.write_bytes(b'legacy archive')
-    trace = tmp_path / 'trace.log'
-    trace.write_text('[TEXLOAD] uniq=0 name=data/tgl/128/prop.tga\n')
-    monkeypatch.setattr(sys, 'argv', ['slim', str(tmp_path), '--apply', '--trace', str(trace)])
-    residency_slim.main()
-    assert not (d128 / 'prop.tga').exists()
-    assert fst.read_bytes() == original
-    monkeypatch.setattr(sys, 'argv', ['slim', str(tmp_path), '--restore'])
-    residency_slim.main()
-    assert (d128 / 'prop.tga').read_bytes() == b'loose override'
-    assert fst.read_bytes() == original
-    assert backup.read_bytes() == b'legacy archive'
 
 
 @pytest.mark.parametrize('line,bucket', [

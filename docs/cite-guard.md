@@ -1,7 +1,7 @@
 <!-- doc-status: current | reviewed:2026-10-11 -->
 # Cite guard
 
-WHAT: `tools/cite_guard.py` finds the `path:line` cites in docs that the giant-file splits made wrong, proposes the exact
+WHAT: `cite_guard.py` (removed 2026-12-23) finds the `path:line` cites in docs that the giant-file splits made wrong, proposes the exact
 replacement, and proves a cheap model's edit changed only cites (plus one status header line). WHY: a model cannot be trusted
 to repair a cite without also "improving" the prose around it, so the proof is mechanical and fails closed.
 

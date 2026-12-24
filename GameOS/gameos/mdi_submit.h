@@ -8,8 +8,7 @@
 //   [MDI_SUBMIT] pass=StaticPropOpaque drawKind=MultiDrawElementsIndirect commands=2233 \
 //                producer=GPU indirectBuffer=gpu_cull_indirect fallback=0
 //
-// Companion to docs/render-backend-seams/mdi-submission-ledger-recon-1.md and enforced by
-// scripts/check-mdi-submission-ownership.py (every gl*Indirect() call site must carry an
+// Companion to docs/render-backend-seams/mdi-submission-ledger-recon-1.md (every gl*Indirect() call site must carry an
 // mdi_submit::trace).
 #pragma once
 

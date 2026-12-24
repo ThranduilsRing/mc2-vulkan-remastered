@@ -97,7 +97,7 @@ Contracts: `run_nightly` rows and unscoped checks run nightly; the remaining row
 
 ## GPU profiling
 
-RGP is a weekly orchestrator checkpoint, never a per-change proof. Lanes do not capture `.rgp` to prove a change. The orchestrator captures weekly at the worst-case poses (mc2_01 `cross_map_view`, mc2_03 `scout_*`, mc2_10/24 `wolfman`) and the default pose. Suite: `C:/Users/Joe/Downloads/RadeonDeveloperToolSuite-2026-02-02-1757` (see `tools/host_inventory.py`). Video-decode runs weekly only.
+RGP is a weekly orchestrator checkpoint, never a per-change proof. Lanes do not capture `.rgp` to prove a change. The orchestrator captures weekly at the worst-case poses (mc2_01 `cross_map_view`, mc2_03 `scout_*`, mc2_10/24 `wolfman`) and the default pose. Suite: `C:/Users/Joe/Downloads/RadeonDeveloperToolSuite-2026-02-02-1757` (see `host_inventory.py` (removed 2026-12-23)). Video-decode runs weekly only.
 
 Advisory GPU-ms row (owner 4K poses, 2026-11-26; never blocks and is not a `merge_gate.py` stage). Per promote, on the XTX:
 

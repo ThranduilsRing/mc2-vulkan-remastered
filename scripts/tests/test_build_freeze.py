@@ -10,7 +10,6 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 sys.path.insert(0, os.path.join(ROOT, "tools", "ops"))
 from smoke_lib import build_freeze as bf  # noqa: E402
-import watchdog as wd  # noqa: E402
 
 
 class FakeHandle:
@@ -186,37 +185,6 @@ def test_stale_record_is_resumed_by_the_next_freeze_and_by_resume_stale(monkeypa
     assert msg and "resumed 1/1" in msg and h.resumed == 1 and not bf.record_path().exists()
 
 
-def test_watchdog_resumes_past_deadline_and_dead_holder_but_not_live(tmp_path):
-    p = wd.Paths(tmp_path)
-    p.state.mkdir(parents=True)
-    rec = {"tag": "cap", "owner_pid": 4242, "owner_created": 50.0, "started": 1000, "deadline": 1180,
-           "procs": [{"pid": 7, "created": 60.0}, {"pid": 8, "created": 61.0}, {"pid": 9, "created": 62.0}]}
-    f = p.state / "build-freeze.json"
-    resumed = []
-    created = {7: 60.0, 8: 61.0, 9: 999.0}                 # pid 9 was reused by another process: must not be resumed
-    alive = lambda pid, cr: pid in (4242, 7, 8, 9) and (cr is None or abs(created.get(pid, 50.0) - cr) < 2)  # noqa: E731
-    kw = dict(created=created.get, resume=lambda pid: resumed.append(pid) or True, alive=alive)
-    f.write_text(json.dumps(rec))
-    assert wd.act_build_freeze_resume(p, now=1100, **kw) == (None, "")       # live holder, before the deadline
-    assert f.exists() and not resumed
-    ok, txt = wd.act_build_freeze_resume(p, now=1190, **kw)                    # past deadline + 5 s grace
-    assert ok and "resumed 2/3" in txt and sorted(resumed) == [7, 8] and not f.exists()
-    resumed.clear()
-    f.write_text(json.dumps(rec))
-    alive2 = lambda pid, cr: pid in (7, 8)  # noqa: E731                        # holder (4242) crashed or the box rebooted
-    ok, txt = wd.act_build_freeze_resume(p, now=1100, created=created.get, resume=lambda pid: resumed.append(pid) or True, alive=alive2)
-    assert ok and "holder gone" in txt and sorted(resumed) == [7, 8] and not f.exists()
-
-
-def test_watchdog_pass_calls_the_resume_every_pass(tmp_path):
-    p = wd.Paths(tmp_path)
-    seen = []
-    acts = {"freeze_resume": lambda: seen.append(1) or (True, "build-freeze 'x' past its deadline: resumed 1/1 pids, record cleared")}
-    from test_watchdog import readings
-    r = wd.pass_once(p, now=1_800_000_000.0, readings=readings(), actions=acts)
-    assert seen == [1] and any("build-freeze" in ln for ln in r["lines"])
-
-
 def test_list_procs_makes_no_per_process_ppid_calls(monkeypatch):
     """Per-process ppid() rebuilt a full process snapshot each call (34 s for 953 procs, timed out lane repin)."""
     import psutil
@@ -315,19 +283,3 @@ def test_stale_record_with_a_failed_resume_blocks_a_new_freeze(monkeypatch):
     with bf.build_freeze("next", lister=lambda: procs, log=lambda m: None) as fz:
         assert fz is None and procs[0].handle.suspended == 0
     assert [e["pid"] for e in bf.read_record()["procs"]] == [77]
-
-
-def test_watchdog_keeps_the_record_when_a_resume_fails_and_retries_next_pass(tmp_path):
-    """Astra #138: a failed resume after a holder crash must not delete build-freeze.json and report success."""
-    p = wd.Paths(tmp_path)
-    p.state.mkdir(parents=True)
-    rec = {"tag": "crash", "owner_pid": 4242, "owner_created": 50.0, "started": 1000, "deadline": 1180,
-           "procs": [{"pid": 7, "created": 60.0}, {"pid": 8, "created": 61.0}]}
-    f = p.state / "build-freeze.json"
-    f.write_text(json.dumps(rec))
-    alive = lambda pid, cr: pid in (7, 8)  # noqa: E731                          # holder gone, both builds still there
-    ok, txt = wd.act_build_freeze_resume(p, now=1100, created=lambda pid: None, resume=lambda pid: pid == 7, alive=alive)
-    assert ok is False and "FAILED" in txt and f.exists()
-    assert [e["pid"] for e in json.loads(f.read_text())["procs"]] == [8]
-    ok, txt = wd.act_build_freeze_resume(p, now=1100, created=lambda pid: None, resume=lambda pid: True, alive=alive)
-    assert ok is True and "resumed 1/1" in txt and not f.exists()

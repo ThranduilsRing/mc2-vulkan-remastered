@@ -6,7 +6,27 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import objhash  # noqa: E402
-from test_comment_guard import make_obj  # noqa: E402
+
+
+def make_obj(ts=1, text=b"\x90\x90\xc3", dbg=b"line-table-1", rdata=b"hello", chks=None):
+    """Smallest COFF object the parser understands: .text, .rdata, .debug$S, one symbol (+ .chks64 when given)."""
+    secs = [(".text$mn", text), (".rdata", rdata), (".debug$S", dbg)]
+    if chks is not None:
+        secs.append((".chks64", chks))
+    hdr, shdr = 20, 40 * len(secs)
+    off, entries, blob = hdr + shdr, [], b""
+    for name, data in secs:
+        entries.append((name, off + len(blob), len(data)))
+        blob += data
+    symptr = hdr + shdr + len(blob)
+    out = struct.pack("<HHIIIHH", 0x8664, len(secs), ts, symptr, 1, 0, 0)
+    for name, ptr, size in entries:
+        out += struct.pack("<8sIIIIIIHHI", name.encode(), 0, 0, size, ptr, 0, 0, 0, 0, 0x60000020)
+    out += blob
+    out += struct.pack("<8sIhHBB", b"main", 0, 1, 0x20, 2, 0)
+    out += struct.pack("<I", 4)
+    return out
+
 
 
 def _fixture(tmp_path, text=b"\x90\xc3"):

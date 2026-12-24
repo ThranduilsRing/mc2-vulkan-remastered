@@ -3,7 +3,7 @@
 
 Maintained inventory of high-risk renderer GPU buffers by hazard class. Companion to
 [buffer-lifetime-ownership-recon-1](buffer-lifetime-ownership-recon-1.md). Machine-read by
-`scripts/check-buffer-lifetime-ownership.py` (registered `buffer_lifetime`). Source-verified
+`check-buffer-lifetime-ownership.py` (removed 2026-12-23) (registered `buffer_lifetime`). Source-verified
 for the native actor-cull migration in lane2 s68.
 
 Classes: **A** fence-guarded ring · **B** GPU-produced + explicit visibility barriers · **C**

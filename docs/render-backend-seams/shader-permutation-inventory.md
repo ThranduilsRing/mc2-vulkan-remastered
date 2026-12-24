@@ -4,7 +4,7 @@
 > **Recon + governance checker only. No shader/runtime/offline-compiler changes.**
 > Companion data: [`shader-permutation-inventory.json`](shader-permutation-inventory.json)
 > (the machine-readable allowlist). Governance gate:
-> `scripts/check-shader-injectors.py` (wired into `check-contracts.sh` as
+> `check-shader-injectors.py` (removed 2026-12-23) (wired into `check-contracts.sh` as
 > `shader_injectors`).
 
 ## VERDICT: **GO**

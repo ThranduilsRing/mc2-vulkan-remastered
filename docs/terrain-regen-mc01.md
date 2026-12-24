@@ -199,7 +199,7 @@ deliberately NOT started in this lane; it waits for the owner. Likewise no gamep
   (hidden; the game draws trees and buildings, Blender shows nothing or red boxes).
 - Install paths: no hard-coded v0.4 any more. Pass `--install DIR` (or set `MC2_INSTALL`) to export, classify and prototype.
 
-**Camera-matched proof**: `tools/terrain_export/render_matched.py` reads the capture sidecars written by
+**Camera-matched proof**: `render_matched.py` (removed 2026-12-23) reads the capture sidecars written by
 `run_visual_capture.py` (cap_pos = focus point incl. cameraShiftZ, cap_rot yaw, cap_proj pitch, cap_alt range), derives the
 eye as focus -+ range*(cos(pitch)*(sin/cos yaw)), +range*sin(pitch) up, 40 deg HORIZONTAL FOV (game `camera_fov`),
 sensor-fit horizontal, aspect of the non-black band of the letterboxed capture (1920x756 of 1920x1080); the capture is

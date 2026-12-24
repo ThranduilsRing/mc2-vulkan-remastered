@@ -24,9 +24,7 @@ cxx17_ratchet: @CPP tools/cxx17_ratchet
 split_map: @CPP tools/split
 doc_links: docs release CLAUDE.md AGENTS.md README.md scripts/check-doc-links.py
 packed_assets_gate: tools/assets/pack_assets.py tools/assets/apply_pack.py
-golden_coverage: .
 asset_manifests: .
-asset_manifest_fixtures: .
 stock_mission_data: glob:tools/*.py glob:scripts/*.py
 scripts_tests: .
 tools_tests: .
@@ -42,7 +40,6 @@ check_background_launch: scripts/background-launch-allow.json glob:scripts/**.py
 new_drive_paths: glob:scripts/**.py glob:tools/**.py
 
 # C++ source scanners
-boundaries: .
 # shader_interface: sources + baked SPIR-V + reflect goldens + schema manifest + census + ABI headers + veg rule files
 terrain_slang_parity: shaders scripts/tests/test_terrain_slang_parity.py
 shader_interface: shaders tools/shader_offline_build tools/shader_reflect/expected tools/shader_schema tools/gpu_abi_gen.py docs/render-backend-seams/binding-slot-occupancy.json RenderCore/gpu_abi RenderCore/MaterialGpu.h GameOS/gameos/gos_vegetation.cpp GameOS/gameos/vk_vegetation_state.h GameOS/gameos/CMakeLists.txt scripts/shader_interface_rules.json scripts/shader_common.py scripts/console_child.py
@@ -61,7 +58,7 @@ delivery_installs: scripts/deploy_payload.py scripts/make-isolated-deploy.py scr
 split_path_contracts: @CPP tools/split scripts/check-split-path-contracts.py
 data_path_seam: @CPP Platform scripts/check-data-path-seam.py scripts/data-path-seam-baseline.txt
 capture_provenance: tests/visual tools/visual_verify scripts/run_visual_capture.py scripts/check-capture-provenance.py
-gate_farm: tools/box tools/gate_hosts.py tools/laptop_gate.py scripts/merge_gate.py scripts/tests/test_gate_farm.py scripts/tests/test_box_queue.py
+gate_farm: tools/box tools/gate_hosts.py tools/laptop_gate.py scripts/merge_gate.py scripts/tests/test_gate_farm.py
 mod_smoke: mods data tools/mod_smoke.py scripts/tests/test_mod_smoke.py scripts/tests/test_stage_root.py tests/smoke/test_mod_smoke_staging.py
 logistics_art: tools/cook_logistics_art.py tools/test_cook_logistics_art.py release_assets_src/logistics release_assets/logistics
 
@@ -96,7 +93,6 @@ binding_slots: GameOS RenderCore RenderWorld GameAdapters mclib code shaders
 sampler_bindings: GameOS RenderCore RenderWorld GameAdapters mclib code shaders
 
 # shader-side (rows that run an external compiler -- glslang, slang -- are deliberately NOT declared: the toolchain is not in the key)
-vk_pipeline_layout: shaders GameOS RenderCore
 gpu_abi: RenderCore shaders
 
 # source pin test (tests/smoke/test_render_options_pin.py) reads these water sources
@@ -104,7 +100,7 @@ render_options_pin: GameOS/gameos/vulkan_water_island_run.cpp GameOS/gameos/vulk
 
 # scripts/tests modules that read sources through built paths or rglob (the static import index cannot see them; 12-18 main red:
 # 91ddfd2ec6 and fcd2ee1b83 changed these inputs and the scoped scripts_tests row never ran the test)
-buffer_lifetime_ownership: GameOS/gameos/vk_actor_cull_native.cpp docs/render-backend-seams scripts/check-buffer-lifetime-ownership.py
+buffer_lifetime_ownership: GameOS/gameos/vk_actor_cull_native.cpp docs/render-backend-seams
 game_platform_includes: code mclib gui GuiRuntime GameOS/include
 
 # GUARD gate-gap 12-21: 841dd92045 changed present_surface_policy.h, the merge gate ran 5 of 483 modules and main went red on
@@ -117,7 +113,6 @@ engine_context_single_wait: code mclib GameOS RenderCore Platform
 vfx_scene_alpha_unread: GameOS RenderCore shaders/vulkan
 pipeline_site_census: GameOS/gameos
 frame_gpu_holes: GameOS/gameos
-native_render_hosts: GameOS/gameos editor Platform
 omnitech_abl_stack_balance: glob:code/ablmc2* mclib/ablstd.cpp
 mission_start_prewarm: GameOS/gameos code/gamecam.cpp code/mission.cpp code/render_view.cpp
 first_frame_prewarm: GameOS/gameos/vulkan_terrain_island_run.cpp

@@ -53,20 +53,8 @@ SCRATCH_SUFFIXES = (".py", ".json", ".cmd", ".bat", ".ps1", ".sh")
 # menu_planet and derisk_provenance.json record where past work ran; host_os names dead roots to recognise stray files there.
 SCRATCH_KNOWN = {
     "scripts/smoke_lib/host_os.py": 4,
-    "tools/neural_mat/derisk_provenance.json": 99,
-    "tools/neural_mat/licence_gate.py": 1,
-    "tools/menu_planet/build_loop.py": 1,
-    "tools/menu_planet/cook_alpha.py": 3,
-    "tools/menu_planet/cook_loop.py": 2,
-    "tools/menu_planet/cook_tail.py": 2,
-    "tools/ops/coverage_ledger.py": 1,
     "tools/ops/dispatch.py": 3,
-    "tools/ops/draft_feeder.py": 4,
     "tools/ops/farm_feeder.py": 2,
-    "tools/ops/install_dispatch_task.py": 1,
-    "tools/ops/merge_run.py": 1,
-    "tools/ops/ssd_writes.py": 1,
-    "tools/ops/usage_watch.py": 1,
 }
 
 

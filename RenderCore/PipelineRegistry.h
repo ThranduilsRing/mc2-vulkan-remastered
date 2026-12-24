@@ -36,8 +36,8 @@ enum class PipelineId : uint32_t {
 // VERTEXLAYOUT-AUTHORITY-1: stable repo-owned vertex-input layout identities —
 // the VAO half of a PSO key. Each value names a fixed, finite vertex layout used
 // by a registered pipeline. The canonical layout-name token in the trailing
-// "// layout: <name>" comment is AUTHORITATIVE: scripts/check-pipeline-key.py
-// parses it and cross-checks it against the pipeline-key schema's per-pipeline
+// "// layout: <name>" comment is AUTHORITATIVE: it
+// must match the pipeline-key schema's per-pipeline
 // vertexLayoutId/vertexLayout. Renaming a value or its layout string without
 // updating the schema (or vice versa) FAILS the pipeline_key gate.
 enum class VertexLayoutId : uint32_t {

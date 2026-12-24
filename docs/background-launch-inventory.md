@@ -9,7 +9,6 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 
 | file | line | call | window |
 | --- | --- | --- | --- |
-| `scripts/camera_sweep_smoke.py` | 101 | `nofocus.spawn` | desktop-composite |
 | `scripts/game_auto.py` | 129 | `nofocus.spawn` | desktop-composite |
 | `scripts/gulag_save_repro.py` | 65 | `nofocus.spawn` | offscreen |
 | `scripts/launch/run-editor.py` | 17 | `subprocess.call` **raw, allowed:** interactive owner editor; agents use run_editor_smoke.py | offscreen |
@@ -33,7 +32,6 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `scripts/run_player_path.py` | 231 | `nofocus.spawn` | offscreen |
 | `scripts/run_smoke.py` | 430 | `nofocus.spawn` | offscreen |
 | `scripts/run_smoke.py` | 1264 | `nofocus.spawn` | offscreen |
-| `scripts/run_smoke_asan.py` | 195 | `nofocus.spawn` | offscreen |
 | `scripts/run_tool_capture.py` | 108 | `nofocus.spawn` | offscreen |
 | `scripts/run_visual_capture.py` | 655 | `nofocus.spawn` | offscreen |
 | `scripts/run_visual_capture.py` | 1046 | `nofocus.spawn` | offscreen |
@@ -88,7 +86,7 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `tools/tracy_capture_compare.py` | 853 | `subprocess.run` **raw, allowed:** Tracy csvexport console tool, not the game; windowless via hidden_kwargs | offscreen |
 | `tools/window_cycle.py` | 123 | `nofocus.spawn` | offscreen |
 
-Total engine launch sites: 78
+Total engine launch sites: 76
 
 ## Shell launchers (RULE 9)
 
@@ -125,9 +123,8 @@ readback path retires its entry. Enforced by RULES 6-7.
 
 | file | reason |
 | --- | --- |
-| `scripts/camera_sweep_smoke.py` | pyautogui.screenshot() of the whole desktop after a scripted arrow-key camera sweep; the sweep drives the engine through synthetic keys, so it needs a real on-screen window. |
 | `scripts/game_auto.py` | the interactive synthetic-input driver (keybd_event/mouse_event); its `screenshot` verb is pyautogui and its clicks target screen coordinates. |
 | `scripts/launch_timeline.py` | RELEASE-10 launch recording: PIL.ImageGrab.grab() of the whole desktop from spawn on (console flash, blank screen, first image, logo movie); the owner's complaint is about what the monitor shows, so it launches fullscreen on the real desktop (offscreen=False) under onscreen.lock. |
 | `tools/menu_oracle.py` | PIL.ImageGrab.grab(bbox=<window client rect>) -- it reads the DESKTOP pixels under the window rect, so the window must be on the desktop. Already launches show_window=True; NOFOCUS-FINISH-1 decoupled show_window from offscreen, so it now has to say offscreen=False too. |
 
-Total desktop-composite exceptions: 4
+Total desktop-composite exceptions: 3

@@ -46,7 +46,7 @@ void TG_MultiShape::PublishSimPose(const mc2::sim::PoseJob& job)
     for (int i = 0; i < numTG_Shapes; ++i) {
         auto& rec = listOfShapes[i];
         // The walk-key reuse in TransformMultiShape_BuildRecipe assumes only the walk writes these matrices; the private
-        // sim shapes never run that walk, so their keys stay invalid (scripts/tests/test_msl_matrix_writers.py).
+        // sim shapes never run that walk, so their keys stay invalid.
         gosASSERT(!rec.walkKey.valid);
         if (!job.inputs[i].current) {
             rec.localShapeToWorld = job.outputs[i].local;

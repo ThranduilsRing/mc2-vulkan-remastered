@@ -219,10 +219,6 @@ WINDOWING_VARS = ("MC2_WINDOWED", "MC2_WIDTH", "MC2_HEIGHT", "MC2_NO_CURSOR_GRAB
 #: unconverted straggler. Porting a harness to the engine readback path retires
 #: its entry -- that is the intended end state for all of these.
 COMPOSITE_CAPTURE_FILES = {
-    "scripts/camera_sweep_smoke.py":
-        "pyautogui.screenshot() of the whole desktop after a scripted arrow-key "
-        "camera sweep; the sweep drives the engine through synthetic keys, so it "
-        "needs a real on-screen window.",
     "scripts/game_auto.py":
         "the interactive synthetic-input driver (keybd_event/mouse_event); its "
         "`screenshot` verb is pyautogui and its clicks target screen coordinates.",
@@ -640,7 +636,7 @@ STRICT_CHILD_PREFIXES = (
     "tools/visual_verify/",
 )
 STRICT_CHILD_FILES = {
-    "scripts/run_smoke.py", "scripts/run_smoke_asan.py", "scripts/run_smoke_matrix.py",
+    "scripts/run_smoke.py", "scripts/run_smoke_matrix.py",
     "scripts/run_editor_smoke.py", "scripts/run_editor_playtest_smoke.py",
     "scripts/run_visual_capture.py", "scripts/mc2_env_pin.py",
 }

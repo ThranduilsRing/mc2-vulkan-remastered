@@ -5,7 +5,7 @@
 
 Inventory of the build & asset tools the upcoming pipeline lanes
 (`TRACKG-ASSET-PIPELINE-PROBE-OPUS-1`, `TRACKRV-HZB-VISIBILITY-OPUS-1`) depend
-on. Checkable via `scripts/check-toolchain-bom.py` (repo-relative detection; no
+on. Checkable via `check-toolchain-bom.py` (removed 2026-12-23) (repo-relative detection; no
 machine-only paths, no build cache). The script fails only on a missing
 `REQUIRED_NOW` tool; missing `FUTURE` tools warn.
 

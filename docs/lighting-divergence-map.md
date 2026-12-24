@@ -346,7 +346,7 @@ land in the same `TG_HWLightsData` table via `addLightDataStructure`.
   no macro, so that shader's fork is invisible to the category even though it is
   correctly pinned via `calc_light_definition`. A third shader adopting the
   hardcoded form would not be caught.
-- Adjacent-check gap, noted not fixed: `scripts/check-light-loop-numlights-bound.py`
+- Adjacent-check gap, noted not fixed: `check-light-loop-numlights-bound.py` (removed 2026-12-23)
   declares a 3-file scope (`lighting.hglsl`, `mech.vert`, `static_prop.vert`).
   `vulkan/mech_tier1.vert:100` and `vulkan/color_prop_tier1.vert:279` also loop
   per-light. Both are correctly bounded by `min(numLights.x, MAX)` **today**, so

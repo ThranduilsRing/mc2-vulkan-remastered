@@ -251,7 +251,7 @@ const char* getPipelineVariantKey(PipelineId id) {
 
 // VERTEXLAYOUT-AUTHORITY-1: canonical layout-name table, indexed by
 // VertexLayoutId. MUST stay lockstep with the enum's "// layout:" comments and
-// the pipeline-key schema (cross-checked by scripts/check-pipeline-key.py).
+// the pipeline-key schema.
 static constexpr const char* kVertexLayoutNames[] = {
     /* [0] Invalid          */ "",
     /* [1] StaticProp40B    */ "static_prop_40B",
