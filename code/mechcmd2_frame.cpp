@@ -631,7 +631,12 @@ void __stdcall DoGameLogic()
 			if (mission && options.runMission)
 			{
 				game_editor::tick();
+				// The frozen UI recentres the pointer every frame; while the Leave question is up the player must be able to reach its buttons.
+				const bool keepPointer = mc2::net::leaveQuestion.open();
+				const float pointerX = float(userInput->getMouseX()), pointerY = float(userInput->getMouseY());
 				long result = mission->update();
+				if (keepPointer)
+					userInput->setMousePos(pointerX, pointerY);
 
 				// Gameplay-ready marker. Fires exactly once per process when
 				// Mission::active becomes true (set in Mission::start()).

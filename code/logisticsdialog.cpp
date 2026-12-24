@@ -331,7 +331,12 @@ void	LogisticsOKDialog::setText( int textID, int CancelButton, int OKButton )
 	setDefsElementText( "game.mcl_dialog.text.text", textObjects[0].textString() );
 	buttons[0].setText( CancelButton );
 	buttons[1].setText( OKButton );
-
+	// the defs labels too: a question that set its own labels (setText with strings) must not leave them on the next one
+	char buttonText[256] = {};
+	cLoadString( CancelButton, buttonText, sizeof(buttonText) );
+	setDefsElementText( "game.mcl_dialog.button.cancel_button", buttonText );
+	cLoadString( OKButton, buttonText, sizeof(buttonText) );
+	setDefsElementText( "game.mcl_dialog.button.okay_button", buttonText );
 }
 
 void				LogisticsOKDialog::setText( mc2::czstring mainText )
