@@ -164,8 +164,9 @@ TEST_CASE("RiverFlow/a ford of up to 3 vertices does not cut the river; a wide l
     CHECK(f.rivers.size() == 1);
     checkRivers(f, side);
     for (int x = 33; x <= 36; ++x) h[x + 30 * side] = h[x + 31 * side] = 1.0f;   // 4: two rivers
-    for (int x = 0; x < side; ++x) h[x + 31 * side] = 1.0f;                      // (one vertex wide, so that each half is long enough to be a stream)
     CHECK(flowOf(h, side).rivers.size() == 2);
+    for (int x = 0; x < side; ++x) h[x + 31 * side] = 1.0f;                      // one vertex wide: no river (mw4_hallor02)
+    CHECK(flowOf(h, side).rivers.empty());
     std::vector<float> lake(static_cast<size_t>(side) * side, 1.0f);
     for (int y = 10; y < 50; ++y) for (int x = 10; x < 50; ++x) lake[x + y * side] = 0.0f;
     const auto l = flowOf(lake, side);
