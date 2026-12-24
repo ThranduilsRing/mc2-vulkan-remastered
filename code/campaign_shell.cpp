@@ -153,7 +153,7 @@ public:
 		drag_ = {};
 		focus_.reset();
 		film_.reset();
-		if ( !page_.start.empty() && shown( page_.startShow, look() ) ) act( page_.start );
+		if ( !page_.start.empty() && shown( page_.startShow, look() ) ) act( expand( page_.start, look() ) );
 	}
 	void end() override { status = DONE; film_.reset(); camera_.setMech( nullptr ); shownModel_.clear(); }   // a finished page draws nothing behind the next screen
 
@@ -412,6 +412,14 @@ private:
 		}
 		if ( key == "movie" ) return filmName();
 		if ( key == "newmovie" ) return filmName() == seenFilm_ ? std::string() : filmName();
+		if ( key == "onlysale" )
+		{
+			std::vector<LogisticsVariant*> pool( 2048 );
+			int count = static_cast<int>( pool.size() );
+			ld->getPurchasableMechs( pool.data(), count );
+			pool.resize( std::clamp( count, 0, 2048 ) );
+			return !pool.empty() && std::ranges::all_of( pool, []( const LogisticsVariant* v ) { return v->getChassis()->isVehicle(); } ) ? "vehicles" : "";
+		}
 		if ( key == "note" ) return note_;
 		if ( key == "screen" ) return name_;
 		if ( key.starts_with( "lost." ) ) { const auto f = lost_units_.find( key.substr( 5 ) ); return std::to_string( f == lost_units_.end() ? 0 : f->second ); }
