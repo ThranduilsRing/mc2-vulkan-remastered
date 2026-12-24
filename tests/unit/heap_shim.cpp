@@ -66,5 +66,6 @@ extern "C" void crashbundle_append (const char *) {}
 void crashbundle_content_fd(int, std::string_view, std::string_view) {}
 void crashbundle_content_image(std::string_view, const void*, size_t) {}
 void crashbundle_mod(std::string_view, int) {}
+void crashbundle_note_system(std::string_view, std::string_view) {}
 void crashbundle_save_point(std::string_view, std::string_view) {}
 extern "C" void crashbundle_init (void) {}

@@ -11,3 +11,5 @@ extern "C" void crashbundle_device_lost(void);
 // Last Vulkan state, flushed to debug_state/session_<pid>.vk on each change so an unclean exit names it at the next launch.
 // key: "present" (last non-success present/acquire result), "alloc" (last allocation failure), "device" (device-lost flag).
 void crashbundle_note_vk(std::string_view key, std::string_view value);
+// The PC of this session for crash.txt; key: "windows", "card" (name and driver), "mods". Also kept beside the session record for an unclean exit.
+void crashbundle_note_system(std::string_view key, std::string_view value);
