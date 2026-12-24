@@ -482,7 +482,8 @@ void Mover::setAwake (bool set) {
 
 bool Mover::waitsInSight (void) {
 
-	return !isOnGUI() && !getAwake() && getCommanderId() == Commander::home->getId() && Team::home->teamLineOfSight(position, getAppearRadius());
+	// The body is looked for, not the feet: a mech has no appear radius, and any bump would hide it.
+	return !isOnGUI() && !getAwake() && getCommanderId() == Commander::home->getId() && Team::home->teamLineOfSight(getLOSPosition(), 15.0f);
 }
 
 void Mover::linkUp (void) {
