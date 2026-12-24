@@ -462,7 +462,7 @@ void Mission::updateMissionTest(bool report) {
                     for (long i = 0; leg.order == mc2::player::LegOrder::Capture && i < ObjectManager->getNumBuildings(); ++i) {
                         auto* building = ObjectManager->getBuilding(i);
                         if (building && std::hypot(building->getPosition().x - leg.x, building->getPosition().y - leg.y) <= 64.0f)
-                            mc2::fmt::print_err("[MISSION_OBJECTIVES v1] id={} fail_building wid={} exists={} destroyed={} team={} damage={:.0f}\n", id,
+                            mc2::fmt::print_err("[MISSION_FAIL_BUILDING v1] id={} wid={} exists={} destroyed={} team={} damage={:.0f}\n", id,
                                 static_cast<long>(building->getWatchID()), building->getExists(), building->isDestroyed(), building->getTeamId(), building->getDamage());
                     }
         }
