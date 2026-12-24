@@ -153,6 +153,13 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 		long i;
 #endif
 
+		// Most missions hold no order or waypoint key: reading a route parses the whole text, so ask once, not once per part.
+		const auto textHolds = [this](std::string_view word) {
+			return std::ranges::search(authoredMissionText, word, {}, [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; }).begin()
+				!= authoredMissionText.end();
+		};
+		const bool mayHoldRoutes = textHolds("order") || textHolds("waypoint");
+
 		for (int i = 1; i < static_cast<long>(numParts + 1); i++)
 		{
 			long selectedPartId = i;
@@ -245,7 +252,8 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 				MC2_VERIFY(result == NO_ERR, "Mission::init: [%s] missing Pilot", partName);
 			}
 
-			const auto route = mc2::sim::readAuthoredRoute(authoredMissionText, static_cast<std::uint32_t>(i),
+			using Route = decltype(mc2::sim::readAuthoredRoute({}, 0, 0, 0, 0.0f));
+			const auto route = !mayHoldRoutes ? Route{} : mc2::sim::readAuthoredRoute(authoredMissionText, static_cast<std::uint32_t>(i),
 				static_cast<std::uint32_t>(selectedPartId), static_cast<std::uint32_t>(parts[i].pilot), Terrain::worldUnitsMapSide);
 			if (!route)
 				diagnoseAuthoredRoute(i, selectedPartId, parts[i].pilot, "Rejected", route.error());
