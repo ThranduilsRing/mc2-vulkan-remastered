@@ -207,6 +207,10 @@ def run(args, out: Path) -> dict:
                 shown = [slot for slot, reason in enumerate(EXPECT[args.stop]) if reason]
                 for slot in shown:
                     Key(pair.peers[slot]).write(f"shot {out / ('menu-' + pair.peers[slot].name + '.tga')}", "wait 10")
+                pictures = [out / ("menu-" + pair.peers[slot].name + ".tga") for slot in shown]
+                until = time.monotonic() + 15   # a game that is killed next (the rematch) must have written its picture first
+                while time.monotonic() < until and not all(path.exists() for path in pictures):
+                    pair.pump()
                 if args.rematch:
                     result["rematch"] = rematch(pair, args, shown[0])
             result["result"] = "PASS" if result.get("hold", {}).get("result", "PASS") == "PASS" else "FAIL"
