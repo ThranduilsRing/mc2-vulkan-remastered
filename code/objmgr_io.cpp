@@ -443,12 +443,12 @@ void GameObjectManager::registerStaticPropsForMissionLoad() {
 			if (!tileOf(obj, r, c)) continue;
 			if (obj->getSubType() == TERROBJ_TREE) {
 				const glm::vec3 p = obj->getPosition();
-				mc2terrain::keepOutTree(keep, side, p.x - land->mapTopLeft3d.x, land->mapTopLeft3d.y - p.y);
-			} else mc2terrain::keepOutQuad(keep, side, c, r);
+				mc2terrain::keepOutTree(keep, side, p.x - land->mapTopLeft3d.x, land->mapTopLeft3d.y - p.y, 2);
+			} else mc2terrain::keepOutQuad(keep, side, c, r, 2);
 		}
-		for (long i = 0; i < numBuildings; ++i) { int r, c; if (tileOf(buildings[i], r, c)) mc2terrain::keepOutQuad(keep, side, c, r); }
-		for (long i = 0; i < numTurrets; ++i) { int r, c; if (tileOf(turrets[i], r, c)) mc2terrain::keepOutQuad(keep, side, c, r); }
-		for (long i = 0; i < numGates; ++i) { int r, c; if (tileOf(gates[i], r, c)) mc2terrain::keepOutQuad(keep, side, c, r); }
+		for (long i = 0; i < numBuildings; ++i) { int r, c; if (tileOf(buildings[i], r, c)) mc2terrain::keepOutQuad(keep, side, c, r, 2); }
+		for (long i = 0; i < numTurrets; ++i) { int r, c; if (tileOf(turrets[i], r, c)) mc2terrain::keepOutQuad(keep, side, c, r, 2); }
+		for (long i = 0; i < numGates; ++i) { int r, c; if (tileOf(gates[i], r, c)) mc2terrain::keepOutQuad(keep, side, c, r, 2); }
 		for (int r = 0; r < quads; ++r)
 			for (int c = 0; c < quads; ++c) {
 				Overlays type = INVALID_OVERLAY;
@@ -457,11 +457,18 @@ void GameObjectManager::registerStaticPropsForMissionLoad() {
 				bool block = type != INVALID_OVERLAY;
 				// Cement is a texture, not an overlay.
 				if (!block && Terrain::terrainTextures) block = Terrain::terrainTextures->isCement(Terrain::mapData->getTexture(r, c) & 0xFFFF);
-				for (int k = 0; GameMap && !block && k < 9; ++k) {
+				if (block) mc2terrain::keepOutQuad(keep, side, c, r, 4);
+				// Walkable ground: the whole quad (r5), or with MC2_CLIFF_TRIAL_FINE only the 32 wu cells that touch a walkable move cell (3x3 per quad).
+				for (int k = 0; GameMap && k < 9; ++k) {
 					const long row = r * 3 + k / 3, col = c * 3 + k % 3;
-					block = GameMap->getPassable(row, col) || GameMap->getWall(row, col) || GameMap->getGate(row, col);
+					if (!(GameMap->getPassable(row, col) || GameMap->getWall(row, col) || GameMap->getGate(row, col))) continue;
+					if (!mc2terrain::cliffTrialFine()) { mc2terrain::keepOutQuad(keep, side, c, r, 8); break; }
+					const int x0 = static_cast<int>(std::floor((c * 3 + k % 3) * (128.0f / 3.0f) / 32.0f)), x1 = static_cast<int>(std::floor(((c * 3 + k % 3 + 1) * (128.0f / 3.0f) - 0.01f) / 32.0f));
+					const int y0 = static_cast<int>(std::floor((r * 3 + k / 3) * (128.0f / 3.0f) / 32.0f)), y1 = static_cast<int>(std::floor(((r * 3 + k / 3 + 1) * (128.0f / 3.0f) - 0.01f) / 32.0f));
+					for (int cy = y0; cy <= y1; ++cy)
+						for (int cx = x0; cx <= x1; ++cx)
+							if (cx >= 0 && cy >= 0 && cx < side && cy < side) keep[static_cast<size_t>(cy) * side + cx] |= 8;
 				}
-				if (block) mc2terrain::keepOutQuad(keep, side, c, r);
 			}
 		gos_TerrainLodChunk_UploadReliefKeepOut(keep, side);
 	}

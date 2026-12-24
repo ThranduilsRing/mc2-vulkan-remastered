@@ -53,19 +53,19 @@ inline bool rockHeightVaries(std::span<const uint8_t> rgba) {
 
 // Keep-out cells (side x side bytes, side = 4 * quads, 1 = no relief): a quad whose ground something stands on (walkable MOVE cell, wall, gate, road,
 // cement, building, turret) is blocked whole; a tree blocks the cells within 8 wu of its position (x, y in wu from the map's NW corner, +y south).
-inline void keepOutQuad(std::span<uint8_t> cells, int side, int qx, int qy) {
+inline void keepOutQuad(std::span<uint8_t> cells, int side, int qx, int qy, uint8_t code = 1) {
     if (qx < 0 || qy < 0 || qx * 4 >= side || qy * 4 >= side) return;
     for (int y = qy * 4; y < qy * 4 + 4; ++y)
-        for (int x = qx * 4; x < qx * 4 + 4; ++x) cells[static_cast<size_t>(y) * side + x] = 1;
+        for (int x = qx * 4; x < qx * 4 + 4; ++x) cells[static_cast<size_t>(y) * side + x] |= code;
 }
 inline void keepOutAll(std::span<uint8_t> cells) { std::fill(cells.begin(), cells.end(), uint8_t{1}); }   // the editor: no relief anywhere
-inline void keepOutTree(std::span<uint8_t> cells, int side, float x, float y) {
+inline void keepOutTree(std::span<uint8_t> cells, int side, float x, float y, uint8_t code = 1) {
     const float extent = static_cast<float>(side) * 32.0f;
     if (x + 8.0f < 0.0f || y + 8.0f < 0.0f || x - 8.0f >= extent || y - 8.0f >= extent) return;   // the 8 wu box misses the map: no cell
     const auto cellOf = [side](float v) { return std::clamp(static_cast<int>(std::floor(v / 32.0f)), 0, side - 1); };
     const int x0 = cellOf(x - 8.0f), x1 = cellOf(x + 8.0f), y0 = cellOf(y - 8.0f), y1 = cellOf(y + 8.0f);
     for (int cy = y0; cy <= y1; ++cy)
-        for (int cx = x0; cx <= x1; ++cx) cells[static_cast<size_t>(cy) * side + cx] = 1;
+        for (int cx = x0; cx <= x1; ++cx) cells[static_cast<size_t>(cy) * side + cx] |= code;
 }
 
 // Relief cells: side x side 32 wu cells (side = 4 * quads); a cell has relief when its coarse quad is a flagged cliff and nothing keeps it out.
@@ -145,6 +145,7 @@ inline int32_t packCliffWord(int D, int nw, int ne, int sw, int se) {
 inline int cliffTrialEnv(const char* name, int dflt) { const char* v = std::getenv(name); return v ? std::atoi(v) : dflt; }
 inline int cliffTrialRamp() { static const int v = std::clamp(cliffTrialEnv("MC2_CLIFF_TRIAL_RAMP", 24), 1, 126); return v; }
 inline int cliffTrialHlim() { static const int v = std::clamp(cliffTrialEnv("MC2_CLIFF_TRIAL_HLIM", 0), 0, 100); return v; }
+inline int cliffTrialFine() { static const int v = cliffTrialEnv("MC2_CLIFF_TRIAL_FINE", 0); return v; }
 inline int cliffTrialStep() { return cliffTrialRamp() > 63 ? 2 : 1; }
 inline int cliffTrialWord() { return cliffTrialRamp() | (cliffTrialHlim() << 8); }
 
