@@ -200,12 +200,15 @@ TEST_CASE("WeaponFacet: fireExecutor + event presentation compose (schema, no fi
 }
 
 TEST_CASE("turret effects: all eight null-bolt guards preserve valid hits") {
-    struct Target { int hits = 0; void handleWeaponHit(int*, bool) { ++hits; } } victim;
+    struct Shot { float damage = 0.0f; };
+    struct Target { int hits = 0; void handleWeaponHit(Shot*, bool) { ++hits; } } victim;
     struct Player { bool server = true; bool isServer() { return server; } } player;
-    struct Manager { int* result = nullptr; } manager;
+    struct Manager { Shot* result = nullptr; } manager;
+    struct Salvo { int hits = 0, rack = 1; }* salvo = nullptr;
     auto* target = &victim;
     auto* MPlayer = &player;
-    int shotInfo = 0, curShotInfo = 0, connects = 0;
+    Shot shotInfo, curShotInfo;
+    int connects = 0;
     std::vector<std::function<void()>> guards;
 #include "turret_fx_guard.inc"
     REQUIRE(guards.size() == 8);

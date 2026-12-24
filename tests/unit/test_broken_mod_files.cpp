@@ -269,7 +269,7 @@ ControlGui* ControlGui::instance = &gui;
 struct LogisticsData {
     static LogisticsData* instance;
     bool single = true;
-    bool isSingleMission() const { return single; }
+    bool startedAsSolo() const { return single; }
     const std::string& getCampaignName() const { static const std::string name = "campaign"; return name; }
 } data;
 LogisticsData* LogisticsData::instance = &data;
