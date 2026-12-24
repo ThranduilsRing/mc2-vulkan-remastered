@@ -876,15 +876,19 @@ void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 		if (result == NO_ERR &&
 			!MC2_VERIFY_NOTNULL(Commander::commanders[ctlCommander], "Mission::init commander-groups Commander::commanders[]"))
 			continue;
-		while (result == NO_ERR) {
+		// A 17th group would index past Commander::groups; a missing Mates line leaves no mates, a part past NumParts is skipped.
+		while (result == NO_ERR && numGroups < MAX_MOVERGROUPS) {
 			bool pointSet = FALSE;
-			long groupMates[MAX_MOVERGROUP_COUNT_START];
+			long groupMates[MAX_MOVERGROUP_COUNT_START] = {};
 			result = missionFile->readIdLongArray("Mates", groupMates, MAX_MOVERGROUP_COUNT_START);
 			Assert(result == NO_ERR, result, " could not find Mates in Group in Scenario File ");
 			for (long curMate = 0; curMate < MAX_MOVERGROUP_COUNT_START; curMate++) {
-				if ((groupMates[curMate] > 0) && parts[groupMates[curMate]].objectWID) {
-					ObjectManager->setPartId(ObjectManager->getByWatchID(parts[groupMates[curMate]].objectWID), ctlCommander, numGroups, curMate);
-					Commander::commanders[ctlCommander]->getGroup(numGroups)->add(static_cast<MoverPtr>(ObjectManager->getByWatchID(parts[groupMates[curMate]].objectWID)));
+				if ((groupMates[curMate] > 0) && (groupMates[curMate] <= numParts) && parts[groupMates[curMate]].objectWID) {
+					GameObjectPtr mate = ObjectManager->getByWatchID(parts[groupMates[curMate]].objectWID);
+					if (!mate)
+						continue;
+					ObjectManager->setPartId(mate, ctlCommander, numGroups, curMate);
+					Commander::commanders[ctlCommander]->getGroup(numGroups)->add(static_cast<MoverPtr>(mate));
 					if (!pointSet) {
 						Commander::commanders[ctlCommander]->getGroup(numGroups)->selectPoint(true);
 						pointSet = true;
