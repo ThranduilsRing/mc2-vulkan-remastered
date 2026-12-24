@@ -1286,7 +1286,25 @@ GuiRect {
     legacyColor = 0x00000000
     outline = "FALSE"
     filled = true
-    fillColorArgb = "0x00000000"
+    // Owner 12-24: the help line gets the credits panel's dark box (alpha below ff: drawn over the art).
+    fillColorArgb = "0xf0171a1c"
+    borderColorArgb = "0x00000000"
+    colorArgb = "0xffffffff"
+}
+
+GuiRect {
+    key = "game.mcl_mm.rect.indicia_box"
+    pageKey = "game.mcl_mm"
+    role = "rect"
+    layer = "layout"
+    // Owner 12-24: the copyright line over the clouds gets the same dark box.
+    rect = "230,565,340,18"
+    uiPackage = "default"
+    rectModel = "legacy_imgui.modern_rect_v1"
+    controlRect = "230,565,340,18"
+    outline = "FALSE"
+    filled = true
+    fillColorArgb = "0xf0171a1c"
     borderColorArgb = "0x00000000"
     colorArgb = "0xffffffff"
 }

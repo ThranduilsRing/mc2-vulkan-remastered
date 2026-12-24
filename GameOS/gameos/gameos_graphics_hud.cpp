@@ -6,6 +6,7 @@
 #include <string>
 #include <utility>
 #include "text_fit.h"
+#include "ui_chrome_sheets.h"
 #include "tune_mode_state.h"
 #include "mc2fmt.h"
 #include "mc2_diag_verbose.h"
@@ -938,7 +939,7 @@ void __stdcall gos_TextSetAttributes( HGOSFONT3D FontHandle, DWORD Foreground, f
     gosASSERT(g_gos_renderer);
     gosTextAttribs& attribs = g_gos_renderer->getTextAttributes();
     attribs.FontHandle = FontHandle;
-    attribs.Foreground = Foreground;
+    attribs.Foreground = mc2::ui_chrome::readableTextColor(Foreground);   // old-code text in the stock dark blue
     attribs.Size = Size;
     attribs.WordWrap = WordWrap;
     attribs.Proportional = Proportional;
