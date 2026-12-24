@@ -145,6 +145,7 @@ struct LogisticsData {
     bool single = false;
     std::string getMissionFriendlyName(const char*) { return "mission"; }
     bool isSingleMission() const { return single; }
+    bool isHomeCampaign() const { return false; }
 } data;
 LogisticsData* LogisticsData::instance = &data;
 bool MPlayer = false;
