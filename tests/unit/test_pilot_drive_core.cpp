@@ -712,3 +712,8 @@ TEST_CASE("pilot mode is not available in a network match, option or gate on or 
 	CHECK_FALSE(pilotAvailable(false, false));
 	CHECK_FALSE(pilotAvailable(false, true));
 }
+
+TEST_CASE("F8 is the weapon-view key only while pilot mode is not asked for, in a match or not") {
+	CHECK(f8TogglesWeaponView(false));
+	CHECK_FALSE(f8TogglesWeaponView(true));
+}

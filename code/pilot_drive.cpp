@@ -676,7 +676,8 @@ void drawRoster(ImDrawList* dl, const HudLayout& L, const BattleMech* me, float 
 float actualMps(BattleMech* m, float dt);
 
 int forcedSection() { return g.section; }
-bool enabled() { return pilotAvailable(mc2::gate::get<"MC2_PILOT_MODE">() || mc2::options::current().pilotMode, mc2::net::active()); }
+bool requested() { return mc2::gate::get<"MC2_PILOT_MODE">() || mc2::options::current().pilotMode; }
+bool enabled() { return pilotAvailable(requested(), mc2::net::active()); }
 
 // F8 in a network match: pilot mode is off there, so say so for a few seconds and change nothing.
 static bool s_netNoticePrevKey = false;
@@ -759,7 +760,7 @@ void validateSessionPresentation() { validateSessionAt(mc2::render_view::clock()
 void sampleFrameInput() {
 	mc2::overlap::assertSimQuiescent("pilot::sampleFrameInput");   // Main, logic phase: the input accumulators and the session are the tick's, and no tick may be reading them
 	validateSessionPresentation();
-	if (userInput && mc2::net::active()) {
+	if (userInput && mc2::net::active() && requested()) {
 		const bool f8 = userInput->getKeyDown(KEY_F8);
 		if (f8 && !s_netNoticePrevKey) s_netNoticeUntil = std::chrono::steady_clock::now() + std::chrono::seconds(4);
 		s_netNoticePrevKey = f8;
@@ -1531,7 +1532,7 @@ void drawHud(GameTacMap* radarSource) {
 	const bool hide = s_menuOpen || (ImGui::GetCurrentContext() && ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
 	if (hide != s_hidden) { s_hidden = hide; mc2::fmt::print_out("[PILOT v1] tick={} event=hud_hidden menu={} popup={}\n", g.tick, s_menuOpen ? 1 : 0, (!s_menuOpen && hide) ? 1 : 0); }
 	if (hide) return;
-	if (mc2::net::active() && std::chrono::steady_clock::now() < s_netNoticeUntil && ImGui::GetCurrentContext()) {
+	if (mc2::net::active() && requested() && std::chrono::steady_clock::now() < s_netNoticeUntil && ImGui::GetCurrentContext()) {
 		const ImGuiViewport* v = ImGui::GetMainViewport();
 		const float fz = 18.0f * v->Size.y / 1080.0f;
 		const char* msg = "Pilot mode is not available in multiplayer";
