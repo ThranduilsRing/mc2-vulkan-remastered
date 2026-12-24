@@ -228,6 +228,12 @@ def _pilots(data: Path, roots: list[Path], mfst: Mc1Fst, wanted: list[str]) -> N
     _put(data / "objects" / "pilots.csv", ("\r\n".join(names) + "\r\n").encode("latin-1"))
 
 
+def _face(profile: str) -> str:
+    """The portrait of an MC1 warrior, as its file stem."""
+    hit = re.search(r'Picture\s*=\s*"([^"]+)"', profile)
+    return Path(hit[1].lower()).stem if hit else "pilotx"
+
+
 def set_title(fit: Path, stem: str, name: str) -> None:
     """The mission file's name when the converter left the file stem there."""
     if fit.is_file() and name:
@@ -242,9 +248,11 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path) -> dict
     from PIL import Image
 
     from . import campaign_emit as ce
+    from . import shell
     mc1_root, data, roots = Path(mc1_root), Path(data), [Path(data).parent, Path(stock_root)]
     mfst, tfst = Mc1Fst.open(mc1_root / "MISSION.FST"), Mc1Fst.open(mc1_root / "TERRAIN.FST")
     warriors: list[str] = []
+    briefings: dict[str, tuple[str, int]] = {}
     report = {}
     for key in keys:
         chain = [e for e in ce.campaign_entries(mc1_root, key) if e.in_campaign]
@@ -275,6 +283,8 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path) -> dict
             _put(data / "art" / f"{opname}.fit", operation_fit(f"{opname}.tga", x + w // 2, y + h // 2).encode("latin-1"))
             brief = ce._mission_texts(mfst, e.scenario)[0]
             set_title(data / "missions" / f"{e.stem}.fit", e.stem, title(brief))
+            raw = info[e.stem].briefing_file.lower()
+            briefings[e.stem] = (mfst.read(f"data/missions/{raw}").decode("latin-1") if raw and mfst.has(f"data/missions/{raw}") else brief, e.operation)
             film = _film(mc1_root, data, FILMS[key].format(e.operation)) if here == 0 else ""
             rows.append({"stem": e.stem, "op_file": opname, "film": film, "purchase": buy})
         final = _film(mc1_root, data, FINAL[key])
@@ -282,6 +292,12 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path) -> dict
              campaign_text(ce.DISPLAY[key], f"{final}.bik" if final else "", rows).encode("latin-1"))
         report[key] = len(rows)
     _pilots(data, roots, mfst, warriors)
+    art = Mc1Fst.open(mc1_root / "ART.FST")
+
+    def read_art(stem: str):
+        return next((art.read(n) for n in (f"data/art/logart/{stem}.tga", f"data/art/{stem}.tga") if art.has(n)), None)
+    faces = {f"mc1_{p}": _face(mfst.read(f"data/missions/warriors/{p}.fit").decode("latin-1")) for p in warriors}
+    report["shell_missing"] = shell.write(read_art, faces, briefings, data / "ui" / "shell")
     return report
 
 
