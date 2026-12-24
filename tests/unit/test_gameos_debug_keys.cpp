@@ -71,6 +71,9 @@ TEST_CASE("debug keys: screen shadow cycle")
 
 TEST_CASE("debug keys: who may use them")
 {
+    CHECK_FALSE(hotkeyRowAllowed(true, false));   // Alt rows of the mission table (damage, teleport, debug windows)
+    CHECK(hotkeyRowAllowed(true, true));
+    CHECK(hotkeyRowAllowed(false, false));
 	CHECK_FALSE(devKeysOn(false, false, false));
 	CHECK(devKeysOn(true, false, false));
 	CHECK(devKeysOn(false, true, false));

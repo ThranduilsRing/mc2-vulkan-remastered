@@ -1,6 +1,8 @@
 // Pure decisions behind the RAlt+digit debug keys: which value a key press moves to, and the line it logs.
 #pragma once
 #include "Gates/gate.h"
+
+namespace GuiRuntime { bool IsEditorMode(); }   // GuiRuntime/GuiRuntime.h: true in the editor (menu Editor button, --editor, editor exe)
 #include "Gates/own/MC2_DEBUG_KEYS.h"
 
 namespace gosdebugkeys {
@@ -72,9 +74,12 @@ inline bool altKeyAllowed(unsigned key, bool shift, bool match, bool devKeys = t
 // Alt+5 (the size of the bottom display) is the one key every player keeps; it does not ask.
 constexpr bool devKeysOn(bool dev, bool debugKeys, bool editor) { return dev || debugKeys || editor; }
 
+// The mission hotkey table: every row with Alt is a developer key; only the switch lets it act.
+constexpr bool hotkeyRowAllowed(bool altRow, bool devKeys) { return !altRow || devKeys; }
+
 inline bool devKeysOn()
 {
-    return devKeysOn(mc2::gate::get<"MC2_DEV">(), mc2::gate::get<"MC2_DEBUG_KEYS">(), mc2::gate::get<"MC2_EDITOR_MODE">());
+    return devKeysOn(mc2::gate::get<"MC2_DEV">(), mc2::gate::get<"MC2_DEBUG_KEYS">(), GuiRuntime::IsEditorMode());
 }
 
 }  // namespace gosdebugkeys

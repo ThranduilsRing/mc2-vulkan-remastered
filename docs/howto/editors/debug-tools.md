@@ -32,6 +32,7 @@ TODO(screenshot): the Object Inspector after Ctrl+Shift+click on a building in m
 
    ```
    set MC2_LOG=1
+   set MC2_DEBUG_KEYS=1
    mc2.exe >stderr.log 2>&1
    ```
 
@@ -60,7 +61,7 @@ The inspector shows the object's kind, world position and mesh fields, and `save
 - Edit a saved bookmark down to one entry.
 
 **Debugging**
-- Nothing opens: click the game window first so it has the keyboard, and make sure a mission is loaded.
+- Nothing opens: start the game with `MC2_DEBUG_KEYS=1` (or `MC2_DEV=1`), click the game window so it has the keyboard, and make sure a mission is loaded.
 - **Copy All** or **Save Camera Bookmark** is missing: pick an object first.
 
 ### What to attach to a bug report

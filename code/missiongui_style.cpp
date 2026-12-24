@@ -19,6 +19,7 @@
 #include "../GuiRuntime/GuiRuntime.h"
 #include "mc2_czstring.h"
 #include "wasd_layout.h"
+#include "gameos_debug_keys.h"
 #include "Gates/render_options.h"
 
 namespace {
@@ -1469,6 +1470,9 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 			continue;
 
 		int key = commands[i].key;
+		// Every Alt row is a developer key (damage, teleport, debug windows); without the switch none acts, Alt+5 included.
+		if ( !gosdebugkeys::hotkeyRowAllowed((key & ALT) != 0, gosdebugkeys::devKeysOn()) )
+			continue;
 		if ( userInput->getKeyDown( gosEnum_KeyIndex(key & 0x0000000ff) ) )
 		{
 			// The order menu claims Esc for its own cancel; releases are never filtered (the release branch below).
