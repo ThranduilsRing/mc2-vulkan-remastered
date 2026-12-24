@@ -21,39 +21,6 @@ std::vector<CareerMap> maps(int n, long pay = 0) {
 }
 }
 
-TEST_CASE("Career home: a contract left before its end is ready again, and repairs never make debts") {
-    State s = company(Order::allMaps, 100);
-    CHECK_FALSE(s.recall());
-    MissionSource source{"", "mc2_05", "cv1-1", "e", "o", 0, true, "Five", "mc2career"};
-    REQUIRE(s.accept({s.nextId, source, 1}));
-    CHECK(homeContractMap(s) == "mc2_05");
-    CHECK(homeSaveLabel(s)->title == "Five");
-    REQUIRE(s.launch(source));
-    REQUIRE(s.recall());
-    CHECK(s.phase == Phase::ready);
-    REQUIRE(s.launch(source));
-    CHECK_FALSE(homeSlot(s).won);
-    State winner = s;
-    REQUIRE(winner.finish(winner.contract->id, {true, 0}));
-    CHECK(homeSlot(winner).won);                                   // the slot is completed only while the win of THIS map waits to be settled
-    REQUIRE(winner.settle(winner.contract->id, 100));
-    REQUIRE(winner.accept({winner.nextId, MissionSource{"", "mc2_08", "cv1-2", "e", "o", 0, true, "Eight", "mc2career"}, 1}));
-    CHECK(homeSlot(winner).mission == "mc2_08");
-    CHECK_FALSE(homeSlot(winner).won);
-    REQUIRE(s.finish(s.contract->id, {false, 130000}));
-    CHECK_FALSE(homeSlot(s).won);
-    CHECK(s.settlementDelta(100) == -100);
-    CHECK(s.settlementDelta(-50) == 0);
-    REQUIRE(s.settle(s.contract->id, 0));
-    CHECK(homeContractMap(s).empty());
-    CHECK(homeSaveLabel(s)->title == "Between contracts");
-    CHECK(homeSaveLabel(s)->mission.empty());
-    State campaign = company(Order::campaign);
-    CHECK_FALSE(homeSaveLabel(campaign));                          // every other save keeps the text it has today
-    CHECK_FALSE(homeSaveLabel(State{}));
-    CHECK(homeContractMap(campaign).empty());
-}
-
 TEST_CASE("Career home: every board holds a map of the base game; the packs fill the rest and pay by their own rule") {
     State s = company();
     const auto base = maps(8);

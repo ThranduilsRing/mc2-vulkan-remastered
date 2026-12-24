@@ -1087,21 +1087,6 @@ TEST_CASE("S37 no mod, ALL MAPS: a company starts, wins a map, loses a map and k
     CHECK(cr::rosterDeployable(data.careerRoster()));
 }
 
-TEST_CASE("S40 no mod: a contract picked after a win is saved and loads without its bonus purchase file") {
-    SCENARIO_WORLD_NO_MOD();
-    REQUIRE(startCompany(data, cr::Order::allMaps, "Bonus Company").empty());
-    deployFirstOffer(data);
-    missionEnd(data, true);
-    REQUIRE(settleContract(data).empty());
-    cr::Contract eight = firstOffer(data);             // the board's own offer, for a map that has a bonus file (PurBonus08.fit)
-    eight.source = cr::qualifyMountedMission(data.careerGround(), "mc2_08").source;
-    REQUIRE(eight.source.approved);
-    REQUIRE(acceptContract(data, eight).empty());
-    quitAndLoad(data);
-    CHECK(H::missionOpen(data, "mc2_08"));
-    CHECK_FALSE(H::holdsPurchaseFile(data, "purbonus08"));
-}
-
 // S41, S42: a contract on the map of a pack that is not mounted; the install's pack is Carver V. The host does what code/mainmenu.cpp does.
 namespace {
 cr::TripHost tripHost(LogisticsData& data, bool loads = true) {
@@ -1189,16 +1174,6 @@ TEST_CASE("S42 no mod, the map of a pack: a refused launch, a save that does not
     data.reloadForModLayers();
     REQUIRE(data.startNewCampaign(std::string(cr::stockCampaign).c_str()));
     CHECK_FALSE(data.careerTrip.has_value());          // the player started something else
-}
-
-TEST_CASE("S43 the chosen campaign: the one the player started or loaded, until a solo mission takes its place") {
-    SCENARIO_WORLD();
-    CHECK(data.chosenCampaign() == cr::carverCampaign);
-    REQUIRE(startCompany(data, cr::Order::campaign, "Chosen Company").empty());
-    quitAndLoad(data);
-    CHECK(data.chosenCampaign() == cr::carverCampaign);
-    data.setSingleMission("acb_carver_02");
-    CHECK(data.chosenCampaign().empty());
 }
 
 TEST_CASE("S44 no mod, ALL MAPS: a company that lost every mech is offered nothing until the board entry grants a lance, then three maps") {

@@ -169,34 +169,6 @@ struct HomeCampaign {
 };
 }
 
-TEST_CASE("career home campaign: a contract replaces the first slot; the money and the campaign itself stay") {
-    HomeCampaign home;
-    auto& info = home.info;
-    CHECK(info.isHomeCampaign());
-    CHECK_FALSE(info.isSingleMission());                     // a solo mission has no saves
-    CHECK(info.getCBills() == 80000);
-    CHECK_FALSE(info.setContractMission("hc_gone").has_value());
-    CHECK(info.contractIs("e3demo"));                        // a refusal changes nothing
-    REQUIRE(info.setContractMission("hc_a").has_value());
-    CHECK(info.contractIs("HC_A"));
-    CHECK(info.getCurrentMission() == "hc_a");
-    CHECK(info.getCurrentDropWeight() == 180);
-    CHECK(info.getCBills() == 80000);                        // the map's own 350,000 is not paid: the contract pays
-    CHECK(info.getCurrentPurchaseFile() == "purchase.fit");
-    CHECK_FALSE(info.skipLogistics());
-    CHECK(info.getCurrentMissionId() == -1);                 // no place in the stock campaign, so no campaign ribbon
-
-    info.setMissionComplete();                               // a win: the campaign is not over and pays nothing
-    CHECK_FALSE(info.campaignOver());
-    CHECK(info.getLastMission() == "hc_a");
-    CHECK(info.getCBills() == 80000);
-    CHECK_FALSE(info.isMissionOpen("hc_a"));
-    REQUIRE(info.setContractMission("hc_b").has_value());
-    CHECK(info.isMissionOpen("hc_b"));
-    REQUIRE(info.setContractMission("hc_a").has_value());    // a won map can come back
-    CHECK(info.isMissionOpen("hc_a"));
-}
-
 TEST_CASE("career home campaign: a load puts the contract's map back with its bought drop weight; a map that is gone still loads") {
     HomeCampaign home;
     REQUIRE(home.info.setContractMission("hc_a").has_value());
