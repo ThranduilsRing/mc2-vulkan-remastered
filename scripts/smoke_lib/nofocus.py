@@ -623,6 +623,8 @@ def spawn(argv: Sequence[str], *, show_window: bool = False,
         if tie:   # it starts suspended: a runner killed before the tie leaves a process that never played
             kw["creationflags"] |= host_os.CREATE_SUSPENDED
         proc = subprocess.Popen(list(argv), env=child_env, **popen_kwargs(show_window=show_window, **kw))
+        if engine:
+            host_lease._launch_queue().game_started(kw.get("stdout"))
         if tie and getattr(proc, "_handle", None) is not None:   # test doubles carry no handle
             why = host_os.end_with_this_process(proc)
             if why:

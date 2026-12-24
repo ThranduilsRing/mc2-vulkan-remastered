@@ -105,6 +105,7 @@ ORCH_ENV = "MC2_ORCH_ROOT"                # tests: a folder of bundles of their 
 COUNTED_ENV = "MC2_RUN_COUNTED"           # the pid of the tool whose run this is: what it starts belongs to the same run
 STARTS_PER_RUN = 8                        # so many games of one tool are one run
 _counted = {"yes": False, "starts": 0}
+_game_logs: list = []                     # (start, log file or None) of the games this process started
 
 
 def _budget_tool() -> Path | None:
@@ -120,11 +121,24 @@ def _budget_tool() -> Path | None:
         return None
 
 
-def refuse_extra(rows=None, start: bool = False) -> None:
+def game_started(log=None) -> None:
+    """nofocus.spawn started a game that writes to the file object `log`."""
+    name = getattr(log, "name", None)
+    _game_logs.append((time.time(), name if isinstance(name, str) and os.path.isfile(name) else None))
+
+
+def _game_start() -> dict:
+    """{'game_start': when the first game with a log line began}; 0 when every log stayed empty: such a run is not counted (run_budget.py)."""
+    seen = [t for t, log in _game_logs if not log or not os.path.isfile(log) or os.path.getsize(log)]
+    return {"game_start": seen[0] if seen else 0} if _game_logs else {}
+
+
+def refuse_extra(rows=None, start: bool = False, root: str = "") -> None:
     """Raise RunRefused when a lane has had its game runs and gave no reason for one more (owner 12-23 21:43). Asked once per tool, before it queues for the
-    card or, headless, before the game starts. `rows`: pc_run's rows, for the whole programs that start no game; an empty list starts nothing. A merge is never asked. `start`: a game starts now.
+    card or, headless, before the game starts. `rows`: pc_run's rows, for the whole programs that start no game; an empty list starts nothing; with `root`, its report folder, the
+    counter judges the whole list at once. A merge is never asked. `start`: a game starts now.
     The rule and its ledger live in the orchestration repo. No bundle, no answer or an error there: the run goes on, with a line on stderr."""
-    if rows == [] or any(os.environ.get(k) for k in ("MC2_IN_GATE", "MC2_BOX_MERGE")):
+    if rows == [] or any(os.environ.get(k) == "1" for k in ("MC2_IN_GATE", "MC2_BOX_MERGE")):
         return
     if start:
         _counted["starts"] += 1
@@ -138,7 +152,7 @@ def refuse_extra(rows=None, start: bool = False) -> None:
     try:
         # background-launch: allow the counter of the live bundle, windowless
         said = subprocess.run([sys.executable, str(tool), "--ops-dir", str(ops_dir()), "ask", "--pid", str(os.getpid()), "--cwd", os.getcwd(), "--tool", name,
-                               "--root", os.environ.get("MC2_SMOKE_ARTIFACT_ROOT", ""), "--rows", *(rows or ())], capture_output=True, text=True, encoding="utf-8",
+                               "--root", root or os.environ.get("MC2_SMOKE_ARTIFACT_ROOT", ""), "--rows", *(rows or ())], capture_output=True, text=True, encoding="utf-8",
                               errors="replace", stdin=subprocess.DEVNULL, timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.SubprocessError) as exc:
         print(f"[run-budget] WARN: not counted ({exc}); the run goes on", file=sys.stderr, flush=True)
@@ -276,7 +290,7 @@ class Launch:
         """The card is given back. A run that had it twice (a busy install folder) counts both times."""
         if self._since is not None:
             now, since, self._since = time.time(), self._since, None
-            self.note(released=now, card_s=float(self.row.get("card_s") or 0) + now - since)
+            self.note(released=now, card_s=float(self.row.get("card_s") or 0) + now - since, **_game_start())
 
     def end(self, outcome, reason: str = "") -> None:
         if self.open:

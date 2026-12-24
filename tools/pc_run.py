@@ -1141,7 +1141,8 @@ def _ab_compare(ctx: Ctx, log, ainst: Path, marks: str, res: str) -> int:
     out_a, out_b = ctx.out / "ab" / "a", ctx.out / "ab" / "b"
     res_args = [] if not res else ["--env-declare", f"MC2_WIDTH={res.split('x')[0]}", "--env-declare", f"MC2_HEIGHT={res.split('x')[1]}"]
     for inst, out in ((ainst, out_a), (ctx.install, out_b)):
-        rc = run_cmd({"argv": [PY, "tools/visual_verify/capture.py", "--install", str(inst), "--bookmarks", marks, *res_args, "--out", str(out)], "env": GPU_ENV}, ctx, log, 1500)   # leases itself
+        rc = run_cmd({"argv": [PY, "tools/visual_verify/capture.py", "--install", str(inst), "--bookmarks", marks, *res_args, "--out", str(out)],
+                      "env": {**GPU_ENV, "MC2_SMOKE_ARTIFACT_ROOT": str(ctx.out / "smokes" / "ab")}}, ctx, log, 1500)   # leases itself; both arms are one run
         if rc:
             return rc
     return run_cmd([PY, "tools/visual_verify/ab.py", "--compare-only", str(out_a), str(out_b), "--allow-data-delta", "--out-root", str(ctx.out / "ab" / "compare")], ctx, log, 900)
@@ -1244,7 +1245,7 @@ def _run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int 
     find_reuse(steps)   # before the build: an unchanged exe + tree can skip the build when every row that needs it is reused
     if lane:
         try:
-            host_lease._launch_queue().refuse_extra(rows=[s.row for s in steps if id(s) not in reused])
+            host_lease._launch_queue().refuse_extra(rows=[s.row for s in steps if id(s) not in reused], root=str(out))
         except host_lease.HostLeaseBusy as exc:
             print(f"[pc_run] {exc}", flush=True)
             return RC_UNSUPPORTED
