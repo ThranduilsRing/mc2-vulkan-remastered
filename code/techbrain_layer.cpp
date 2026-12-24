@@ -193,9 +193,9 @@ void MechWarrior::techBrainThink() {
 	}
 	if (st.ordered == tb::MoraleState::Retreating || st.ordered == tb::MoraleState::Routed) {
 		// Rallied: engage again. Under its own retreat order the mark stays until the attack order below replaces that order.
-		if (authoredPursuit || !kp.attacks || n == 0) st.ordered = tb::MoraleState::Steady;
+		if (authoredPursuit || !kp.attacks) st.ordered = tb::MoraleState::Steady;
 		st.target = 0;
-		if (mc2_diag::tagRequested("SMARTER_AI")) mc2::fmt::print_err("[SMARTER_AI] rally wid={} value={:.2f}\n", vehicleWID, static_cast<double>(st.morale.value));
+		if (before != tb::MoraleState::Steady && before != tb::MoraleState::Shaken && mc2_diag::tagRequested("SMARTER_AI")) mc2::fmt::print_err("[SMARTER_AI] rally wid={} value={:.2f}\n", vehicleWID, static_cast<double>(st.morale.value));
 	}
 
 	if (!kp.attacks || n == 0) return;   // a support unit only withdraws; nothing in sight to attack
