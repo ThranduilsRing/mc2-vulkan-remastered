@@ -171,6 +171,21 @@ GameObjectPtr GameObjectManager::findByPartId (long partId) {
 
 //---------------------------------------------------------------------------
 
+GameObjectPtr GameObjectManager::findWaitingByPartId (long partId) {
+
+	if (partId == 0)
+		return(nullptr);
+	const long numObjects = getMaxObjects();
+	for (long objIndex = 1; objIndex <= numObjects; objIndex++) {
+		GameObjectPtr obj = objList[objIndex];
+		if (obj && (obj->getPartId() == partId))
+			return(obj);
+	}
+	return(nullptr);
+}
+
+//---------------------------------------------------------------------------
+
 GameObjectPtr GameObjectManager::findByCellPosition (long row, long col) 
 {
 	//-------------------------------------------------------------------------------------
