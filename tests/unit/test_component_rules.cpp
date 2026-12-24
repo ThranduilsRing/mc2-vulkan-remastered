@@ -316,3 +316,20 @@ TEST_CASE("components/master id parse rejects missing, junk and out-of-range ids
     CHECK(mc2::components::parseMasterId("115") == 115);
     CHECK(mc2::components::parseMasterId("0") == 0);
 }
+
+// Trigger: compbas_changes.h, cmponent.cpp and logisticsdata_init.cpp (a mod's single cells over the mounted parts table).
+TEST_CASE("components/a mod changes single cells of the mounted parts table") {
+    using namespace mc2::components;
+    auto changes = parseCompbasChanges("id,column,value\r\n200,4,100.00\r\n20,1,Ammo\n201,4,\n7,x,3\n205,4,72\n202,9,5");
+    REQUIRE(changes.size() == 4);
+    char line[32] = "200,Ammo,Light,1,75.00,NA";
+    applyCompbasChanges(changes, line, sizeof(line));
+    CHECK(std::string(line) == "200,Ammo,Light,1,100.00,NA");
+    char gone[32] = "205,Removed,MG,1,60";
+    applyCompbasChanges(changes, gone, sizeof(gone));
+    CHECK(std::string(gone) == "205,Removed,MG,1,60");
+    char shorter[32] = "202,Ammo,Heavy,1,38";
+    applyCompbasChanges(changes, shorter, sizeof(shorter));
+    CHECK(std::string(shorter) == "202,Ammo,Heavy,1,38");
+    CHECK((changes[0].done && !changes[1].done && !changes[2].done && !changes[3].done));
+}
