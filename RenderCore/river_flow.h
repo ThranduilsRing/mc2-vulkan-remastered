@@ -21,6 +21,7 @@ constexpr int kMinLengthWu = 768;     // a stream is at least 6 vertices from en
 // Which narrow water is a stream (1217): bays, inlets and channels between a lake and its islands are narrow too, and stay still.
 constexpr float kStreamLong = 8.0f;        // water that comes in from outside the map is a stream when it is 8 times as long as it is wide
 constexpr float kStreamWidthWu = 900.0f;   // ... or a part of a water body that is this long and, on average, no wider than this
+constexpr float kStreamMinWidthWu = 200.0f;   // a strip one vertex wide is a scar of the height grid, no river
 constexpr int kMaxTerminals = 8;
 constexpr float kWuPerM = 5.0f;       // 1 wu = 0.2 m
 constexpr float kSlowMs = 1.0f, kFastMs = 2.0f, kRefWidthWu = 600.0f;   // 1 to 2 m/s in the middle, faster where narrow (the stock rivers, 500 to 770 wu across, sat on the old 0.5 floor: too slow to see)
@@ -323,7 +324,7 @@ inline Field build(std::span<const float> heights, int side, float waterLevel, c
             const double span = second[reach(second)];
             stream = whole.edge && span > 0 && longFor(span, whole.cells.size()) >= kStreamLong && whole.cells.size() * double(kCellWu) * kCellWu / span <= kStreamWidthWu;
         }
-        if (!stream) continue;
+        if (!stream || cells.size() * double(kCellWu) * kCellWu / std::max(lengthWu, 1) < kStreamMinWidthWu) continue;
         // The potential: 1 at the sources, 0 at the sinks, no flux through the banks (only vertices of the stream count as neighbours).
         std::vector<float> phi(cells.size());
         std::vector<char> fixedV(cells.size(), 0);
