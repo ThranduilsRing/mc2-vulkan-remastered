@@ -1,0 +1,265 @@
+// Pilot mode, MechWarrior 4 style display: every shape and line is drawn here with ImDrawList (bright green on see-through dark green).
+// WHAT: heading strip with objective arrow, round radar, heat / jump / throttle gauges, weapon group table, target box, own mech by parts,
+// lance list, reticle with torso twist and tilt marks, locked-target corners. Values arrive in Mw4Frame (pilot_hud_layout.h), read by pilot_drive.cpp.
+// WHY: owner 12-24: the cockpit can be a HUD recreation. No third-party art, fonts or pictures: the doll textures are the game's own mech icons.
+#include "pilot_hud_layout.h"
+#include <imgui.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace mc2::pilot {
+namespace {
+
+constexpr ImU32 kGreen = IM_COL32(110, 255, 110, 245), kDim = IM_COL32(60, 150, 60, 220), kPanel = IM_COL32(0, 45, 10, 150);
+constexpr ImU32 kRed = IM_COL32(255, 60, 50, 250), kYellow = IM_COL32(255, 230, 60, 250), kBlue = IM_COL32(70, 140, 255, 250), kShadow = IM_COL32(0, 0, 0, 160);
+
+struct Pen {
+	ImDrawList* dl; ImVec2 o; float u;
+	ImVec2 p(float x, float y) const { return ImVec2(o.x + x, o.y + y); }
+	void rect(const HudRect& r, ImU32 fill = kPanel, ImU32 edge = kDim) const {
+		dl->AddRectFilled(p(r.x, r.y), p(r.x + r.w, r.y + r.h), fill);
+		if (edge) dl->AddRect(p(r.x, r.y), p(r.x + r.w, r.y + r.h), edge, 0.0f, 0, 1.5f * u);
+	}
+	void line(float x0, float y0, float x1, float y1, ImU32 c, float th = 1.5f) const { dl->AddLine(p(x0, y0), p(x1, y1), c, th * u); }
+	ImVec2 size(float fs, const char* s) const { return ImGui::GetFont()->CalcTextSizeA(fs * u, 1.0e6f, 0.0f, s); }
+	// Text left-aligned (al 0), centred (1) or right-aligned (2) at x.
+	void text(float x, float y, float fs, ImU32 c, const char* s, int al = 0) const {
+		const float w = al ? size(fs, s).x : 0.0f, x0 = al == 1 ? x - w * 0.5f : al == 2 ? x - w : x;
+		dl->AddText(ImGui::GetFont(), fs * u, p(x0 + 1.0f, y + 1.0f), kShadow, s);
+		dl->AddText(ImGui::GetFont(), fs * u, p(x0, y), c, s);
+	}
+	// A vertical gauge filled from the bottom.
+	void gauge(const HudRect& r, float frac, ImU32 fill, bool ticks) const {
+		rect(r, IM_COL32(0, 25, 5, 170));
+		const float f = std::clamp(frac, 0.0f, 1.0f), hh = r.h - 6.0f * u;
+		dl->AddRectFilled(p(r.x + 3.0f * u, r.y + 3.0f * u + hh * (1.0f - f)), p(r.x + r.w - 3.0f * u, r.y + 3.0f * u + hh), fill);
+		if (ticks) for (int i = 1; i < 10; ++i) { const float y = r.y + 3.0f * u + hh * i / 10.0f; line(r.x + 3.0f * u, y, r.x + r.w - 3.0f * u, y, IM_COL32(0, 30, 5, 200), 1.0f); }
+	}
+};
+
+void headingStrip(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
+	const HudRect& r = L.heading;
+	const float span = 40.0f, cx = r.x + r.w * 0.5f, ty = r.y + 52.0f * L.u, perDeg = r.w / (2.0f * span);
+	char b[32];
+	d.rect({cx - 30.0f * L.u, r.y, 60.0f * L.u, 24.0f * L.u});
+	std::snprintf(b, sizeof b, "%03.0f", std::fmod(f.headingDeg + 360.0f, 360.0f));
+	d.text(cx, r.y + 3.0f * L.u, 18.0f, kGreen, b, 1);
+	d.line(r.x, ty, r.x + r.w, ty, kGreen, 1.5f);
+	const int first = static_cast<int>(std::floor((f.headingDeg - span) / 5.0f)) * 5;
+	for (int a = first; a <= f.headingDeg + span; a += 5) {
+		const float x = cx + (static_cast<float>(a) - f.headingDeg) * perDeg;
+		if (x < r.x || x > r.x + r.w) continue;
+		const bool ten = ((a % 10) + 10) % 10 == 0;
+		d.line(x, ty, x, ty - (ten ? 9.0f : 5.0f) * L.u, kGreen, 1.5f);
+		if (ten) { std::snprintf(b, sizeof b, "%d", ((a % 360) + 360) % 360); d.text(x, ty - 30.0f * L.u, 18.0f, kGreen, b, 1); }
+	}
+	d.dl->AddTriangleFilled(d.p(cx - 5.0f * L.u, ty + 1.0f), d.p(cx + 5.0f * L.u, ty + 1.0f), d.p(cx, ty - 7.0f * L.u), kGreen);
+	if (!f.hasObjective) return;
+	float rel = f.objRelDeg;
+	while (rel > 180.0f) rel -= 360.0f;
+	while (rel < -180.0f) rel += 360.0f;
+	const bool off = std::fabs(rel) > span;
+	const float ax = std::clamp(cx + rel * perDeg, r.x + 12.0f * L.u, r.x + r.w - 12.0f * L.u), dir = off ? (rel > 0.0f ? 1.0f : -1.0f) : 0.0f;
+	const float ay = ty + 6.0f * L.u, s = 7.0f * L.u;
+	if (off) d.dl->AddTriangleFilled(d.p(ax + dir * s, ay + s), d.p(ax - dir * s, ay), d.p(ax - dir * s, ay + 2.0f * s), kGreen);
+	else d.dl->AddTriangleFilled(d.p(ax - s, ay), d.p(ax + s, ay), d.p(ax, ay + 1.6f * s), kGreen);
+	d.text(ax, ay + 14.0f * L.u, 15.0f, kGreen, f.objName, 1);
+	std::snprintf(b, sizeof b, "%.0f", f.objMeters);
+	d.text(ax, ay + 29.0f * L.u, 14.0f, kDim, b, 1);
+}
+
+void radar(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
+	const HudRect& r = L.radar;
+	const float cx = r.x + r.w * 0.5f, cy = r.y + r.h * 0.5f, R = r.w * 0.5f - 3.0f * L.u;
+	d.dl->AddCircleFilled(d.p(cx, cy), R + 3.0f * L.u, kPanel, 48);
+	d.dl->AddCircle(d.p(cx, cy), R + 3.0f * L.u, kGreen, 48, 2.5f * L.u);
+	char b[16];
+	for (int i = 1; i <= 3; ++i) {
+		d.dl->AddCircle(d.p(cx, cy), R * i / 3.0f, kDim, 40, 1.0f * L.u);
+		std::snprintf(b, sizeof b, "%.0f", f.radarRangeM * i / 3.0f);
+		d.text(cx + 3.0f * L.u, cy - R * i / 3.0f + 1.0f * L.u, 12.0f, kGreen, b);
+	}
+	const float cone = f.coneHalfDeg * 0.0174533f;
+	for (int sg = -1; sg <= 1; sg += 2) d.line(cx, cy, cx + std::sin(sg * cone) * R, cy - std::cos(sg * cone) * R, kGreen, 1.5f);
+	for (int i = 0; i < f.nBlips; ++i) {
+		const Mw4Blip& k = f.blips[i];
+		float x = k.right / f.radarRangeM * R, y = -k.fwd / f.radarRangeM * R;
+		const float m = std::sqrt(x * x + y * y);
+		if (m > R) { if (k.kind != 'o') continue; x *= R / m; y *= R / m; }   // an objective beyond the range sits on the rim
+		const ImU32 c = k.kind == 'e' ? kRed : k.kind == 'o' ? kBlue : kGreen;
+		const float s = 3.0f * L.u;
+		if (k.kind == 'o') d.dl->AddRectFilled(d.p(cx + x - s, cy + y - s), d.p(cx + x + s, cy + y + s), c);
+		else d.dl->AddCircleFilled(d.p(cx + x, cy + y), s, c, 10);
+	}
+	d.dl->AddTriangleFilled(d.p(cx - 4.0f * L.u, cy + 5.0f * L.u), d.p(cx + 4.0f * L.u, cy + 5.0f * L.u), d.p(cx, cy - 6.0f * L.u), kYellow);
+}
+
+void gauges(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
+	char b[24];
+	d.gauge(L.heatBar, f.heatFrac, f.heatFrac > 0.8f ? kRed : IM_COL32(255, 170, 40, 235), true);
+	d.rect(L.heatBox);
+	std::snprintf(b, sizeof b, f.shutdown ? "SHUT" : "%d", f.heatPct);
+	d.text(L.heatBox.x + L.heatBox.w * 0.5f, L.heatBox.y + 6.0f * L.u, 17.0f, f.heatFrac > 0.8f || f.shutdown ? kRed : kGreen, b, 1);
+	d.text(L.heatBar.x + L.heatBar.w * 0.5f, L.heatBar.y - 18.0f * L.u, 13.0f, kGreen, "HEAT", 1);
+	d.gauge(L.jumpBar, f.hasJets && !f.inFlight ? 1.0f : 0.0f, kGreen, true);   // the sim has no jump fuel: the bar says whether a hop is ready
+	d.text(L.jumpBar.x + L.jumpBar.w * 0.5f, L.jumpBar.y - 18.0f * L.u, 13.0f, f.hasJets ? kGreen : kDim, "JUMP", 1);
+	d.gauge(L.throttleBar, f.throttle, f.reverse ? kYellow : kGreen, true);
+	d.text(L.throttleBar.x + L.throttleBar.w * 0.5f, L.throttleBar.y - 18.0f * L.u, 13.0f, kGreen, f.reverse ? "REV" : "THR", 1);
+	d.rect(L.speedBox);
+	std::snprintf(b, sizeof b, "%.0f km/h", f.kph);
+	d.text(L.speedBox.x + L.speedBox.w * 0.5f, L.speedBox.y + 7.0f * L.u, 15.0f, kGreen, b, 1);
+}
+
+void weaponTable(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
+	const HudRect& r = L.weapons;
+	const float u = L.u, rowH = 24.0f * u, head = 28.0f * u, cell = 15.0f * u, gx = r.x + 6.0f * u;
+	const float rx = gx + cell * f.numGroups + 10.0f * u, nx = rx + 24.0f * u;
+	d.rect(r);
+	d.text(gx, r.y + 4.0f * u, 15.0f, kGreen, "Group");
+	d.text(rx - 2.0f * u, r.y + 4.0f * u, 15.0f, kGreen, "R");
+	d.text(nx, r.y + 4.0f * u, 15.0f, kGreen, "Weapon");
+	d.text(r.x + r.w - 8.0f * u, r.y + 4.0f * u, 15.0f, kGreen, "Ammo", 2);
+	d.line(r.x, r.y + head - 2.0f * u, r.x + r.w, r.y + head - 2.0f * u, kDim, 1.0f);
+	for (int i = 0; i < f.nWeapons && i < 16; ++i) {
+		const Mw4Weapon& w = f.weapons[i];
+		const float y = r.y + head + rowH * i;
+		for (int q = 0; q < f.numGroups; ++q) {
+			const bool in = (w.groupMask >> q) & 1u;
+			const float x = gx + cell * q;
+			const ImU32 c = in ? (q == f.firingGroup ? kYellow : kGreen) : IM_COL32(0, 70, 15, 200);
+			d.dl->AddRectFilled(d.p(x + 1.0f * u, y + 3.0f * u), d.p(x + cell - 1.0f * u, y + rowH - 4.0f * u), c);
+			char g[2] = {static_cast<char>('1' + q), 0};
+			d.text(x + cell * 0.5f, y + 2.0f * u, 12.0f, in ? IM_COL32(0, 30, 0, 255) : kDim, g, 1);
+		}
+		const bool reload = !w.dead && w.fill < 1.0f;
+		d.dl->AddRectFilled(d.p(rx, y + 5.0f * u), d.p(rx + 16.0f * u, y + rowH - 6.0f * u), w.dead ? IM_COL32(110, 30, 30, 220) : reload ? kYellow : kGreen);   // ready light
+		const ImU32 tc = w.dead ? IM_COL32(150, 70, 70, 230) : reload ? kYellow : kGreen;
+		d.text(nx, y + 1.0f * u, 17.0f, tc, w.name);
+		if (reload) d.dl->AddRectFilled(d.p(nx, y + rowH - 5.0f * u), d.p(nx + (r.x + r.w - 70.0f * u - nx) * w.fill, y + rowH - 2.0f * u), kYellow);   // the filling bar
+		d.text(r.x + r.w - 8.0f * u, y + 1.0f * u, 16.0f, tc, w.ammo, 2);
+	}
+}
+
+void lanceList(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
+	HudRect r = L.lance;
+	r.h = (f.nLance < 8 ? f.nLance : 8) * 30.0f * L.u + 8.0f * L.u;   // the panel is as tall as the lance
+	if (f.nLance > 0) d.rect(r);
+	for (int i = 0; i < f.nLance && i < 8; ++i) {
+		const Mw4Roster& m = f.lance[i];
+		const float y = r.y + 4.0f * L.u + 30.0f * L.u * i;
+		const ImU32 c = m.dead ? IM_COL32(150, 70, 70, 230) : kGreen;
+		d.text(r.x + 8.0f * L.u, y, 21.0f, c, m.name);
+		d.text(r.x + r.w - 8.0f * L.u, y + 7.0f * L.u, 13.0f, c, m.mech, 2);
+		if (m.me) d.line(r.x + 2.0f * L.u, y + 3.0f * L.u, r.x + 2.0f * L.u, y + 25.0f * L.u, kYellow, 3.0f);
+	}
+}
+
+void dollImage(const Pen& d, const HudRect& r, const Mw4Doll& k) {
+	if (!k.tex) return;
+	const float aspect = 32.0f / 38.0f, w = std::min(r.w, r.h * aspect), h = w / aspect;
+	const float x = r.x + (r.w - w) * 0.5f, y = r.y + (r.h - h) * 0.5f;
+	d.dl->AddImage(static_cast<ImTextureID>(static_cast<intptr_t>(k.tex)), d.p(x, y), d.p(x + w, y + h), ImVec2(k.u0, k.v0), ImVec2(k.u1, k.v1));
+}
+
+void targetBox(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
+	const HudRect& r = L.target;
+	const float u = L.u;
+	d.rect(r);
+	if (!f.hasTarget) { d.text(r.x + 10.0f * u, r.y + 8.0f * u, 16.0f, kDim, "NO TARGET"); return; }
+	char b[32];
+	std::snprintf(b, sizeof b, "%.0fm", f.targetMeters);
+	d.text(r.x + 8.0f * u, r.y + 5.0f * u, 18.0f, f.targetLocked ? kRed : kGreen, b);
+	d.text(r.x + r.w - 8.0f * u, r.y + 5.0f * u, 17.0f, kGreen, f.targetName, 2);
+	d.line(r.x, r.y + 28.0f * u, r.x + r.w, r.y + 28.0f * u, kDim, 1.0f);
+	dollImage(d, {r.x + 6.0f * u, r.y + 32.0f * u, r.w * 0.45f, r.h - 38.0f * u}, f.targetDoll);
+	for (int i = 0; i < f.nTargetWeapons && i < 8; ++i) {
+		const Mw4Weapon& w = f.targetWeapons[i];
+		const float y = r.y + 34.0f * u + 17.0f * u * i, x = r.x + r.w * 0.5f + 6.0f * u;
+		const ImU32 c = w.dead ? IM_COL32(150, 70, 70, 230) : kGreen;
+		d.text(x, y, 13.0f, c, w.name);
+		if (w.dead) d.line(x, y + 8.0f * u, x + d.size(13.0f, w.name).x, y + 8.0f * u, kRed, 1.5f);   // destroyed: struck out
+	}
+}
+
+void ownMech(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
+	static const char* const part[8] = {"HD", "CT", "LT", "RT", "LA", "RA", "LL", "RL"};
+	const HudRect& r = L.own;
+	const float u = L.u;
+	d.rect(r);
+	d.text(r.x + 8.0f * u, r.y + 4.0f * u, 15.0f, kGreen, f.ownName);
+	dollImage(d, {r.x + 4.0f * u, r.y + 26.0f * u, r.w * 0.42f, r.h - 30.0f * u}, f.ownFront);
+	const float x0 = r.x + r.w * 0.47f, bw = (r.x + r.w - 6.0f * u - x0 - 22.0f * u) * 0.5f, rowH = (r.h - 50.0f * u) / 8.0f, y0 = r.y + 44.0f * u;
+	d.text(x0 + 22.0f * u, r.y + 26.0f * u, 12.0f, kGreen, "Front");
+	d.text(x0 + 22.0f * u + bw + 2.0f * u, r.y + 26.0f * u, 12.0f, kGreen, "Rear");
+	for (int i = 0; i < 8; ++i) {
+		const float y = y0 + rowH * i;
+		d.text(x0, y, 12.0f, kGreen, part[i]);
+		for (int s = 0; s < 2; ++s) {
+			if (s == 1 && (i == 0 || i > 3)) continue;   // only the torso has rear armour
+			const float x = x0 + 22.0f * u + s * (bw + 2.0f * u), v = std::clamp(s ? f.armorRear[i] : f.armorFront[i], 0.0f, 1.0f);
+			d.dl->AddRectFilled(d.p(x, y + 2.0f * u), d.p(x + bw - 2.0f * u, y + rowH - 3.0f * u), IM_COL32(0, 30, 5, 200));
+			d.dl->AddRectFilled(d.p(x, y + 2.0f * u), d.p(x + (bw - 2.0f * u) * v, y + rowH - 3.0f * u), v > 0.5f ? kGreen : v > 0.2f ? kYellow : kRed);
+		}
+	}
+}
+
+// Reticle: crosshair with a gap, range above, a twist mark under it (the tick moves with the torso twist) and a tilt mark beside it.
+void reticle(const Pen& d, float u, const Mw4Frame& f) {
+	const float x = f.retX, y = f.retY, g = 7.0f * u, a = 15.0f * u;
+	const ImU32 c = f.aimBears ? kGreen : kRed;
+	d.line(x - g - a, y, x - g, y, c, 2.0f); d.line(x + g, y, x + g + a, y, c, 2.0f);
+	d.line(x, y - g - a, x, y - g, c, 2.0f); d.line(x, y + g, x, y + g + a, c, 2.0f);
+	if (f.aimValid) {
+		char b[16];
+		std::snprintf(b, sizeof b, "%.0fm", f.aimMeters);
+		d.text(x, y - g - a - 22.0f * u, 15.0f, f.locked ? kRed : kGreen, b, 1);
+	}
+	const float lim = f.torsoLimitDeg > 1.0f ? f.torsoLimitDeg : 90.0f, tw = std::clamp(f.torsoDeg / lim, -1.0f, 1.0f) * 30.0f * u;
+	const float ty = y + g + a + 14.0f * u;
+	d.line(x - 30.0f * u, ty, x + 30.0f * u, ty, kDim, 1.5f);
+	d.line(x, ty - 4.0f * u, x, ty + 4.0f * u, kGreen, 1.5f);
+	d.line(x - tw, ty - 7.0f * u, x - tw, ty + 7.0f * u, kGreen, 3.0f);   // positive torsoDeg is a twist to the left (the standard needle: sin(-twist))
+	const float px = x - g - a - 22.0f * u, ph = 30.0f * u, py = y - std::clamp(f.pitchNorm, -1.0f, 1.0f) * ph;
+	d.line(px, y - ph, px, y + ph, kDim, 1.5f);
+	d.line(px - 4.0f * u, y, px + 4.0f * u, y, kGreen, 1.5f);
+	d.line(px - 7.0f * u, py, px + 7.0f * u, py, kGreen, 3.0f);
+	float wy = ty + 16.0f * u;   // the stock display's warnings, stacked under the twist mark
+	auto warn = [&](const char* t, ImU32 c) { d.text(x, wy, 15.0f, c, t, 1); wy += 18.0f * u; };
+	if (f.missileLock) warn("LOCK", kRed);
+	if (f.noLock) warn("NO LOCK", kYellow);
+	if (!f.aimBears) warn(f.shutdown ? "SHUTDOWN" : "CANNOT BEAR", kRed);
+	if (f.blocked) warn("BLOCKED", kRed);
+	if (f.torsoLimitDeg > 1.0f && std::fabs(f.torsoDeg) >= f.torsoLimitDeg - 1.0f) warn("TWIST LIMIT", kYellow);
+}
+
+void lockCorners(const Pen& d, float u, const Mw4Frame& f) {
+	if (!f.locked) return;
+	const float k = std::max(10.0f * u, (f.lockY1 - f.lockY0) * 0.22f);
+	const float xs[2] = {f.lockX0, f.lockX1}, ys[2] = {f.lockY0, f.lockY1};
+	for (int i = 0; i < 2; ++i) for (int j = 0; j < 2; ++j) {
+		const float dx = i ? -k : k, dy = j ? -k : k;
+		d.line(xs[i], ys[j], xs[i] + dx, ys[j], kRed, 2.5f);
+		d.line(xs[i], ys[j], xs[i], ys[j] + dy, kRed, 2.5f);
+	}
+	d.text((f.lockX0 + f.lockX1) * 0.5f, f.lockY1 + 4.0f * u, 15.0f, kRed, f.targetName, 1);
+}
+
+}  // namespace
+
+void drawMw4Hud(ImDrawList* dl, float orgX, float orgY, float w, float h, const Mw4Frame& f) {
+	const Mw4Layout L = makeMw4Layout(w, h, f.nWeapons);
+	const Pen d{dl, ImVec2(orgX, orgY), L.u};
+	headingStrip(d, L, f);
+	lanceList(d, L, f);
+	weaponTable(d, L, f);
+	radar(d, L, f);
+	gauges(d, L, f);
+	targetBox(d, L, f);
+	ownMech(d, L, f);
+	const Pen screen{dl, ImVec2(0.0f, 0.0f), L.u};   // reticle and lock corners arrive in screen coordinates
+	reticle(screen, L.u, f);
+	lockCorners(screen, L.u, f);
+}
+
+}  // namespace mc2::pilot

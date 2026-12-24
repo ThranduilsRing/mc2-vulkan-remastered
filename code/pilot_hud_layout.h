@@ -4,6 +4,8 @@
 // WHY: panels used to carry their own magic offsets inside the draw code; tuning a panel meant hunting through the drawing.
 #pragma once
 
+struct ImDrawList;
+
 namespace mc2::pilot {
 
 struct HudRect { float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f; };
@@ -41,5 +43,66 @@ inline bool compassX(float bearingDeg, float spanDeg, float& frac) {
 	frac = 0.5f + 0.5f * bearingDeg / spanDeg;
 	return true;
 }
+
+// ---- MechWarrior 4 display (option "Pilot display"): the second layout, drawn by pilot_hud_mw4.cpp -------------------------------------------
+// Same rules as above: authored at 1080p, scaled by the height, 2.5% side inset. The panels sit on a ring round the screen centre column so
+// 16:9, 21:9 and 4:3 do not overlap (tests/unit/test_pilot_drive_core.cpp walks the pairs).
+struct Mw4Layout {
+	float u = 1.0f;
+	HudRect heading;      // top centre: number strip, own heading box, objective arrow and its name
+	HudRect lance;        // top left: the lance
+	HudRect weapons;      // top right: Group / ready / weapon / ammo table (height follows the weapon count)
+	HudRect radar;        // bottom centre: round radar frame
+	HudRect heatBox, heatBar, jumpBar;      // left of the radar
+	HudRect throttleBar, speedBox;          // right of the radar
+	HudRect target;       // bottom left: target box
+	HudRect own;          // bottom right: own mech by parts
+};
+
+inline Mw4Layout makeMw4Layout(float w, float h, int weaponRows) {
+	Mw4Layout l;
+	const float u = h / 1080.0f, m = 24.0f * u;
+	const float ms = 30.0f * u > 0.025f * w ? 30.0f * u : 0.025f * w;
+	const int rows = weaponRows < 1 ? 1 : weaponRows > 16 ? 16 : weaponRows;
+	l.u = u;
+	l.heading = {w * 0.5f - 240.0f * u, 12.0f * u, 480.0f * u, 92.0f * u};
+	l.lance = {ms, 12.0f * u, 290.0f * u, 248.0f * u};   // room for 8 mechs
+	const float ww = 420.0f * u, wx = w - ms - ww, lim = l.heading.x + l.heading.w + 12.0f * u;
+	l.weapons = {wx > lim ? wx : lim, 12.0f * u, wx > lim ? ww : w - ms - lim, (28.0f + 24.0f * rows) * u};
+	const float rs = 220.0f * u, rx = w * 0.5f - rs * 0.5f, by = h - m;
+	l.radar = {rx, by - rs, rs, rs};
+	l.heatBar = {rx - 18.0f * u - 26.0f * u, by - 170.0f * u, 26.0f * u, 170.0f * u};
+	l.jumpBar = {l.heatBar.x - 8.0f * u - 26.0f * u, by - 170.0f * u, 26.0f * u, 170.0f * u};
+	l.heatBox = {l.jumpBar.x - 8.0f * u - 84.0f * u, by - 30.0f * u, 84.0f * u, 30.0f * u};
+	l.throttleBar = {rx + rs + 18.0f * u, by - 170.0f * u, 26.0f * u, 170.0f * u};
+	l.speedBox = {l.throttleBar.x + 26.0f * u + 8.0f * u, by - 30.0f * u, 96.0f * u, 30.0f * u};
+	l.target = {ms, h - m - 190.0f * u, 300.0f * u, 190.0f * u};
+	l.own = {w - ms - 230.0f * u, h - m - 230.0f * u, 230.0f * u, 230.0f * u};
+	return l;
+}
+
+// What the MW4 display shows, read by pilot_drive.cpp from the sim and handed to the drawing as plain numbers (no sim types in the drawing).
+struct Mw4Weapon { char name[16] = {}, ammo[8] = {}; unsigned groupMask = 0; bool dead = false; float fill = 1.0f; };   // fill: 1 ready, <1 recycling
+struct Mw4Blip { float right = 0.0f, fwd = 0.0f; char kind = 'f'; };   // metres from the own mech, x to its right, y ahead; kind e(nemy) f(riend) o(bjective)
+struct Mw4Roster { char name[16] = {}, mech[16] = {}; bool me = false, dead = false; };
+struct Mw4Doll { unsigned long long tex = 0; float u0 = 0, v0 = 0, u1 = 1, v1 = 1; };
+struct Mw4Frame {
+	float headingDeg = 0.0f;
+	bool hasObjective = false; float objRelDeg = 0.0f, objMeters = 0.0f; char objName[24] = {};
+	Mw4Blip blips[96]; int nBlips = 0; float radarRangeM = 600.0f, coneHalfDeg = 35.0f;
+	float heatFrac = 0.0f; int heatPct = 0; bool shutdown = false;
+	bool hasJets = false, inFlight = false;
+	float throttle = 0.0f; bool reverse = false; float kph = 0.0f;
+	Mw4Weapon weapons[16]; int nWeapons = 0, firingGroup = -1, numGroups = 4;
+	Mw4Roster lance[8]; int nLance = 0;
+	bool hasTarget = false, targetLocked = false; char targetName[32] = {}; float targetMeters = 0.0f; Mw4Doll targetDoll;
+	Mw4Weapon targetWeapons[8]; int nTargetWeapons = 0;
+	char ownName[32] = {}; Mw4Doll ownFront, ownRear; float armorFront[8] = {}, armorRear[8] = {};   // HD CT LT RT LA RA LL RL, 0..1
+	float retX = 0.0f, retY = 0.0f, torsoDeg = 0.0f, torsoLimitDeg = 0.0f, pitchNorm = 0.0f, aimMeters = 0.0f; bool aimValid = false, aimBears = true;
+	bool locked = false; float lockX0 = 0, lockY0 = 0, lockX1 = 0, lockY1 = 0;   // the locked target's screen box, when on screen
+	bool missileLock = false, noLock = false, blocked = false;
+};
+// Draws the display into the window part starting at (orgX, orgY) of size w x h (the part the player sees). Defined in pilot_hud_mw4.cpp.
+void drawMw4Hud(ImDrawList* dl, float orgX, float orgY, float w, float h, const Mw4Frame& f);
 
 }  // namespace mc2::pilot
