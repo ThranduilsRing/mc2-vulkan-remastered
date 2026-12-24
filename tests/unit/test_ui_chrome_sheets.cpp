@@ -33,6 +33,11 @@ TEST_CASE("ui_chrome button frame retains stock paint wells and animation tint")
         CHECK(menuElementColor(tint, true) == tint);
     CHECK(menuElementColor(0xfff26f00u, false) == menuYellow(0xfff26f00u));
     CHECK(menuElementColor(0xffdc0000u, false) == 0xffdc0000u);
+    CHECK(readableTextColor(0xff005392u) == 0xff3a8fd9u);
+    CHECK(readableTextColor(0x80005392u) == 0x803a8fd9u);
+    CHECK(readableTextColor(0xff5c96c2u) == 0xff5c96c2u);
+    CHECK(readablePressedTextColor(0xff5c96c2u, 0xff005392u) == 0xffffffffu);
+    CHECK(readablePressedTextColor(0xff5c96c2u, 0xff5c96c2u) == 0xff5c96c2u);
 }
 
 TEST_CASE("ui_chrome inset excludes whole images and content sprites") {

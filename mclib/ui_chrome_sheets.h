@@ -120,6 +120,18 @@ inline uint32_t menuElementColor(uint32_t argb, bool button) {
     return button ? argb : menuYellow(argb);
 }
 
+// Stock dark blue text (0xff005392) is 2.6:1 on black; text only takes a brighter blue
+// of the same hue (6:1). Frames, bars and icons keep the stock blue.
+inline uint32_t readableTextColor(uint32_t argb) {
+    return (argb & 0x00ffffffu) == 0x005392u ? (argb & 0xff000000u) | 0x3a8fd9u : argb;
+}
+
+// The stock pressed light blue (0xff5c96c2) sits next to the brighter normal blue:
+// a press on a dark blue button goes white.
+inline uint32_t readablePressedTextColor(uint32_t argb, uint32_t normal) {
+    return (normal & 0x00ffffffu) == 0x005392u && (argb & 0x00ffffffu) == 0x5c96c2u ? argb | 0x00ffffffu : argb;
+}
+
 // Animated tint supplies the button colour; warm neutral carrier texels would
 // multiply a second hue into it. Keep their authored shading as luminance.
 inline uint32_t menuTintCarrier(uint32_t argb) {

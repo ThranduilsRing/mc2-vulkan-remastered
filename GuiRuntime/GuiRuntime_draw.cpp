@@ -1,6 +1,7 @@
 // GuiRuntime: IsReadyForUiText and the DrawUi* / CalcUiTextWrapLines / DrawUiEditBox immediate-mode draw API.
 // Declared in the class headers; shared names in GuiRuntime_internal.h.
 #include "GuiRuntime_internal.h"
+#include "../mclib/ui_chrome_sheets.h"
 
 // Game pages sit below floating player windows. Editor canvas overlays retain
 // their foreground layer so docked editor panels keep their existing ordering.
@@ -205,7 +206,7 @@ bool GuiRuntime::DrawUiText(float x,
         return false;
 
     const ImVec4 clip(x, y, x + std::max(w, 0.0f), y + std::max(h, size));
-    drawList->AddText(font, size, pos, argbToImU32(argb), text, nullptr, wrapWidth, &clip);
+    drawList->AddText(font, size, pos, argbToImU32(mc2::ui_chrome::readableTextColor(argb)), text, nullptr, wrapWidth, &clip);
     return true;
 }
 

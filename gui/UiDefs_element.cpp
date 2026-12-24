@@ -1,6 +1,7 @@
 // UiDefs: field helpers and UiElement construction.
 // Declared in UiDefs_internal.h.
 #include "UiDefs_internal.h"
+#include "../mclib/ui_chrome_sheets.h"
 
 namespace uidefs_detail {
 
@@ -362,6 +363,15 @@ UiElement makeElement(const Block& b)
             "legacyDisabledAnimationTimeStamps", "legacyDisabledAnimationLoops",
             "legacyDisabledAnimTime", "legacyDisabledAnimColor",
             e.legacyDisabledAnimKFCount, e.legacyDisabledAnimLoops, e.legacyDisabledAnimKF);
+        // A press on a dark blue button stays clearly apart from its brighter normal text.
+        e.pressedTextColor = mc2::ui_chrome::readablePressedTextColor(e.pressedTextColor, e.textColor);
+        if (e.legacyAnimateText && !e.legacyAnimateBmp) {
+            for (int i = 0; i < e.legacyPressedAnimKFCount; ++i)
+                e.legacyPressedAnimKF[i].color = mc2::ui_chrome::readablePressedTextColor(e.legacyPressedAnimKF[i].color, e.textColor);
+            for (int i = 0; i < e.legacyHighlightPressedAnimKFCount; ++i)
+                e.legacyHighlightPressedAnimKF[i].color =
+                    mc2::ui_chrome::readablePressedTextColor(e.legacyHighlightPressedAnimKF[i].color, e.textColor);
+        }
     }
 
     // V2 rects: colorArgb is the single color; outline flag determines
