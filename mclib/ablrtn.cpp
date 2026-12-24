@@ -1646,6 +1646,11 @@ extern char	SetStateDebugStr[256];
 
 void transState (SymTableNodePtr newState) {
 
+	// transback before any trans, or a trans to a state that was never defined: the machine stays in its state.
+	if (!newState || !newState->defn.info.routine.codeSegment) {
+		ABL_Fatal(0, newState ? "ABL: trans to a state that is not defined" : "ABL: transback without a previous state");
+		return;
+	}
 	if (g_ablExec->CurFSM) {
 		g_ablExec->CurFSM->setPrevState(g_ablExec->CurFSM->getState());
 		g_ablExec->CurFSM->setState(newState);
