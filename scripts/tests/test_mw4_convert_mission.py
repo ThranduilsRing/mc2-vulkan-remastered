@@ -312,6 +312,9 @@ BROKEN_CHASSISDEFS = (
     '[Chassis]\nst ChassisId = "aaa:b"\nf Payload = 1\n',                         # no Stem
     '[Chassis]\nst ChassisId = "hunchback"\nst Stem = "s"\nf Payload = 1\n',      # a core id
     '[Chassis]\nst ChassisId = "aaa:b"\nst Stem = "s"\nf Payload = 0\n',          # no payload
+    '[Chassis]\nst ChassisId = "aaa:some-mech"\nst Stem = "s"\nf Payload = 1\n',  # '-' is not an id character
+    '[Chassis]\nst ChassisId = "aaa:2x"\nst Stem = "s"\nf Payload = 1\n',         # a name starts with a letter
+    '[Chassis]\nst ChassisId = "aaa:%s"\nst Stem = "s"\nf Payload = 1\n' % ("x" * 65),  # a name has at most 64 characters
 )
 
 

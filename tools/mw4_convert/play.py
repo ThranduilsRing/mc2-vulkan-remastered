@@ -102,13 +102,14 @@ def cmd_start(a):
     bad = check(Path(a.mc2) / "mods", a.map, a.mech, count=object2_count(a.mc2))
     if bad:
         raise SystemExit("refused: %s (run convert first)" % "; ".join(bad))
-    argv, env = start_command(a.mc2, a.map, a.mech)
+    game_cmd, env = start_command(a.mc2, a.map, a.mech)
     print("starting %s: F8 possesses the Argus, F7 changes the view; the game ends with the mission" % mission.stem_of(a.map))
     log = Path(a.mc2) / (mission.stem_of(a.map) + "_play.log")
-    print("game log: %s (py -3 -m tools.mw4_convert.play check --mc2 %s --log %s)" % (log, a.mc2, log))
+    print("game log: %s (py -3 -m tools.mw4_convert.play check --mc2 %s --map %s --mech %s --log %s)" % (
+        log, a.mc2, a.map, a.mech, log))
     with open(log, "w", encoding="utf-8", errors="replace") as fp:
         # background-launch: allow the player's own play command, typed in their shell on their desktop; no agent runs it (agents use run_pilot_sequence.py)
-        raise SystemExit(subprocess.call(argv, cwd=a.mc2, env=env, stdout=fp, stderr=subprocess.STDOUT))
+        raise SystemExit(subprocess.call(game_cmd, cwd=a.mc2, env=env, stdout=fp, stderr=subprocess.STDOUT))
 
 
 def main(argv=None):
