@@ -15,7 +15,7 @@ namespace PlayerFrontEnd::modsmodel {
 constexpr const char* kTextureGroup = "texture-quality";
 
 struct PackRow {
-    std::string id, kind, group, status;   // status is empty for a usable pack, else the player-facing problem text
+    std::string id, name, kind, group, status;   // status is empty for a usable pack, else the player-facing problem text
     bool enabled = false;
     bool texture() const { return group == kTextureGroup; }
     // Only a pack with no validation problem and an id that stays one ModDeps entry may be picked (a comma would split into two dependencies).
@@ -51,6 +51,8 @@ inline std::vector<PackRow> listPacks(const std::filesystem::path& modsRoot, std
         ec.clear();
         PackRow row;
         row.id = id;
+        row.name = text("name");
+        if (row.name.empty()) row.name = id;
         row.kind = packKind(text("type"), id, campaigns, missions);
         row.group = text("radioGroup");
         row.enabled = contains(deps, id);
