@@ -21,8 +21,12 @@ MECHS = {"commando": 1.11, "firestarter": 1.20, "raven": 1.46, "hollander": 1.15
          "hunchbackiic": 1.09, "vulture": 1.37, "loki": 1.18, "thor": 1.23, "madcat": 1.11, "warhawk": 1.16, "shadowcat": 1.35,
          "novacat": 1.29, "turkina": 1.08}   # awesome and mauler are within 5%
 VEHICLES = {"bulldog": 1.14, "lrmc": 1.86, "harasser": 1.79, "striker": 1.73, "condor": 0.88, "vonluckner": 0.88, "saracen": 1.20,
-            "fueltruck": 1.16, "monsoon": 1.25, "partisan": 1.36, "aerospotter": 1.51, "minelayer": 1.90, "ordnancetruck": 1.32,
+            "fueltruck": 1.21, "monsoon": 1.25, "partisan": 1.36, "aerospotter": 1.51, "minelayer": 1.90, "ordnancetruck": 1.32,
             "apc": 1.77, "mobilehq": 1.82, "repairtruck": 1.64, "hunter": 1.49}
+# MC1's small trees: a smaller copy of a stock tree. The names are free in stock, and data/tree_maker/mapping.json lists them, so the
+# copies get the remastered trees too (scaled to our file's height). name -> (stock tree, factor, MC1 object ids)
+TREES = {"oakclump": ("oak1", 0.42, (224, 225, 227, 228, 232, 235, 236)), "birchclump1": ("oak2", 0.42, (216,)), "maple": ("maple3", 0.49, (220, 223))}
+STUMP = ("stumproots", "mc1stump", 0.42)
 PARTS = re.compile(r"(|x|l\d|dam|prop(|x|l\d|dam)|(left|right)arm|fall(back|for)ward(dam)?|getup(back|front)|hit(back|front|left|right)|idle|jump|"
                    r"limp(left|right)|parktostand|standtopark|walk|run|sttowk|wktost|wktorn|rntowk|_deploy)$")
 MOVING = re.compile(r"(walk|run|sttowk|wktost|wktorn|rntowk|limpleft|limpright)$")
@@ -87,10 +91,26 @@ def read(source) -> bytes:
     return source.read_bytes() if isinstance(source, Path) else decompress_entry(*source)
 
 
+def write_trees(folder: Path, files: dict) -> None:
+    old, new, factor = STUMP
+    for name, source, f in [(new, old, factor)] + [(n, s, f) for n, (s, f, _ids) in TREES.items()]:
+        for part in ("", "l1", "x"):
+            if f"{source}{part}.tgl" in files:
+                (folder / f"{name}{part}.tgl").write_bytes(scale_shape(read(files[f"{source}{part}.tgl"]), f))
+        if name != new:
+            text = read(files[f"{source}.ini"]).decode("latin-1")
+            text = re.sub(rf'(?i)"{source}(|l1|x)"', lambda m, n=name: f'"{n}{m[1]}"', text)
+            text = re.sub(rf'(?i)"{old}(|x)"', lambda m: f'"{new}{m[1]}"', text)
+            text = re.sub(r"(?m)^(l (?:UpperLeft|LowerRight)[XY]=)(-?\d+)", lambda m, k=f: f"{m[1]}{round(int(m[2]) * k)}", text)
+            (folder / f"{name}.ini").write_bytes(text.encode("latin-1"))
+
+
 def write(data: Path, stock_root: Path, models: list[Path]) -> None:
     folder = Path(data) / "tgl"
     sizes = MECHS | VEHICLES
-    for name, source in model_files(folder, stock_root, models).items():
+    files = model_files(folder, stock_root, models)
+    write_trees(folder, files)
+    for name, source in files.items():
         stem, _, kind = name.rpartition(".")
         owner = max((s for s in sizes if stem.startswith(s) and PARTS.match(stem[len(s):])), key=len, default=None)
         mine = source if isinstance(source, Path) and source.parent == folder else folder / name

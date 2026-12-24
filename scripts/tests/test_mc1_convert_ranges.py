@@ -1,11 +1,13 @@
 """MC1's weapon ranges in the campaign's gamesys.fit, its running speeds and the sizes."""
 import struct
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from tools.mc1_convert import ranges, sizes, speeds  # noqa: E402
+from tools.mc1_convert import install_pool, ranges, sizes, speeds  # noqa: E402
+from tools.pak_append import ST_RAW, PacketRecord, read_packets, write_pak  # noqa: E402
 
 STOCK = ("[General]\r\nf[3] WeaponRange = 60, 140, 200\r\n[WeaponRanges]\r\nf[2] Short = 0.0, 60.0\r\nf[2] Medium = 30.0, 120.0\r\n"
          "f[2] Long = 60.0, 180.0\r\nf[5] OptimalRangePoints = 20.0, 45.0, 100.0, 100.0, 160.0\r\n\r\n[Multiplayer]\r\nf WarpFactor = 360.0\r\n")
@@ -49,6 +51,17 @@ class Ranges(unittest.TestCase):
         new = sizes.scale_shape(shape, 2.0)
         self.assertEqual(struct.unpack_from("<6f", new, 20), (2, 4, 6, 0.5, 0.5, 0.5))   # the normal stays
         self.assertEqual(struct.unpack_from("<6f", new, 56), (8, 10, 12, 14, 16, 18))
+
+    def test_a_small_tree_is_a_renamed_copy_of_the_stock_tree(self):
+        trees = [f'st Name="{n}"\nst AppearanceName="{n}"\nul DmgLevel=1\n'.encode() for n in ("Oak1", "Oak2", "Maple3")]
+        with tempfile.TemporaryDirectory() as d:
+            pak = Path(d, "object2.pak")
+            write_pak([PacketRecord(i, ST_RAW, t) for i, t in enumerate(trees)], pak)
+            ids = install_pool.add_trees(pak)
+            new = read_packets(pak)
+        self.assertEqual([p.payload for p in new[:3]], trees)
+        self.assertEqual(new[ids["strength:216"]].payload, trees[1].replace(b"Oak2", b"birchclump1"))
+        self.assertEqual(new[ids["strength:224"]].payload, trees[0].replace(b"Oak1", b"oakclump"))
 
 
 if __name__ == "__main__":
