@@ -55,6 +55,7 @@ class MissionResults
 		MPStats					mpStats;
 		bool					bDone;
 		bool					bPilotStarted;
+		bool					afterWin = false;	// begin() ran: the results of a win, not of a loss
 
 		friend class Logistics;
 

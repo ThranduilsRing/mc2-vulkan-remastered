@@ -328,6 +328,7 @@ void LogisticsData::resetCampaignRoster()
 
 void LogisticsData::noteRulesSwitch()
 {
+	const std::string restored = std::exchange( loadNotice, std::string() );	// load(): mechs dropped or on the stock loadout
 	long removed = 0, moved = 0, refund = 0;
 	std::string names;
 	int shown = 0;
@@ -351,6 +352,7 @@ void LogisticsData::noteRulesSwitch()
 			names.empty() ? "" : " (", names, names.empty() ? "" : ")",
 			moved ? std::format( "; {} part(s) were moved to free cells", moved ) : std::string() ) +
 			( refund ? std::format( " {} C-bills refunded.", refund ) : std::string() );
+	loadNotice = mc2::inventory_restore::rulesSwitchNotice( std::move( loadNotice ), removed || moved, restored );
 	MC2_LOG( Io, Info, "rules switch: {}", loadNotice );
 }
 

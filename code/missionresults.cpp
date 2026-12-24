@@ -26,6 +26,7 @@ MissionResults.cpp			: Implementation of the MissionResults component.
 #include"../GameOS/gameos/gos_dev_shell.h"   // RESULTS-CAPTURE-1
 #include <cstdlib>
 #include <string>
+#include <utility>
 #include "Gates/gate.h"
 #include "mc2fmt.h"
 #include "mission_shot.h"
@@ -62,6 +63,7 @@ MissionResults::~MissionResults()
 
 void MissionResults::begin()
 {
+	afterWin = true;	// begin runs only after a win (Logistics::update, log_MISSION)
 
 	if ( soundSystem )
 		soundSystem->stopSupportSample();
@@ -143,6 +145,7 @@ void MissionResults::end()
 {
 	//Need to save the game here so salvage and pilot promotion get saved as well!
 	// Pity we never call ::end!
+	const bool won = std::exchange( afterWin, false );	// cleared by every end: a later loss, load or New Campaign starts without it
 	// A career saves to its own file only: the name below is made from the mission, so it would replace a normal campaign's save of the same map.
 	if ( LogisticsData::instance->career.active() )
 	{
@@ -159,6 +162,8 @@ void MissionResults::end()
 		cLoadString( IDS_AUTOSAVE_NAME, name, 255 );
 		char fullName[256];
 		sprintf( fullName, name, pMissionName.c_str() );
+		if ( !won )
+			strcat( fullName, "_retry" );	// a loss never replaces the save of the win: getLastMission still names the won mission
 		FullPathFileName path;
 		path.init( savePath, fullName, ".fit" );
 		mc2::platform::CreateSaveDirectory( savePath );

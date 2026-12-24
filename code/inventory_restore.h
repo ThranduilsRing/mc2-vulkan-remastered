@@ -133,4 +133,11 @@ inline std::string noticeText(const Report& r) {
     return msg;
 }
 
+// A rules switch reloads the save: the parts line of the switch keeps the load's own notice (mechs dropped or on the stock loadout).
+// With no part changed, "every mech still fits" would hide a mech that is gone, so only "Rules changed." stays before it.
+inline std::string rulesSwitchNotice(std::string partsLine, bool partsChanged, const std::string& restored) {
+    if (restored.empty()) return partsLine;
+    return (partsChanged ? std::move(partsLine) : std::string("Rules changed.")) + " " + restored;
+}
+
 }  // namespace mc2::inventory_restore
