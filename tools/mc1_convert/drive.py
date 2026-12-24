@@ -169,7 +169,8 @@ def drive_targets(sources: list[str], anchors: dict, mission: Mc1Mission, side: 
         if key not in seen:
             seen.add(key)
             out.append(t)
-    return out
+    kept = {t["id"] for t in out if t["kind"] == "keep" and "id" in t}
+    return [t for t in out if not (t["kind"] == "capture" and t.get("id") in kept)]   # dm_06: a captured minelayer leaves its force, which is "dead or fled" for the objectives that need ClanStar(1) alive
 
 
 def marker_fallback(sources: list[str], have: set[int]) -> list[dict]:

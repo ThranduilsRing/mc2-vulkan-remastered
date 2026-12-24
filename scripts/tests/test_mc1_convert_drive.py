@@ -322,3 +322,21 @@ def test_protected_objects_get_keep_legs_the_walker_never_visits(tmp_path):
     ids = [x["id"] for x in t if "id" in x]
     data = json.loads(drive.write_drive(tmp_path, "mc1_x", t).read_text())["mc1_x"]
     assert data["route"] == f"30,40@0n;300,400@2n{ids[0]}+{ids[1]}" and data["goto"] == "30,40"
+
+
+def test_a_unit_another_objective_needs_alive_is_no_capture_target():
+    # dm_06: capture 4 of the CLAN_FORCE, but a captured ClanStar(1) unit is "dead or fled" and fails objectives 1 and 2
+    src = """
+    if (checkObjectiveStatus(0) == INCOMPLETE) then
+        if (isCaptured(CLAN_FORCE) >= 4) then a = 1; endif;
+    endif;
+    if (checkObjectiveStatus(2) == INCOMPLETE) then
+        if (NumDeadorFled(ClanStar(1)) >= 1) then SetObjectiveStatus(2,FAILED); endif;
+    endif;
+    """
+    plan = SimpleNamespace(groups=[Mc1Group(1, 1, (5,)), Mc1Group(1, 2, (6,))])
+    parts = [SimpleNamespace(index=5, x=300.0, y=400.0, exists=True, commander_id=1), SimpleNamespace(index=6, x=900.0, y=400.0, exists=True, commander_id=1)]
+    t = drive.drive_targets([src], {}, _mission(parts=parts, groups=[Mc1Group(1, 1, (5,)), Mc1Group(1, 2, (6,))]), 120, plan)
+    capture = [x for x in t if x["kind"] == "capture"]
+    keep = [x for x in t if x["kind"] == "keep"]
+    assert keep and capture and not {x["id"] for x in capture} & {x["id"] for x in keep}
