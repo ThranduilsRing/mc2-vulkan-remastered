@@ -12,6 +12,10 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import run_player_path as pp  # noqa: E402
 
 
+# mechlab_parts: the mech lab with a purchased Starslayer; quickload_cursor: mission 2, the first mission with a capturable building (mission 1 has none)
+BOOT_SHORTCUT_SCENARIOS = {"mechlab_parts", "quickload_cursor"}
+
+
 def test_stock_scenarios_parse_and_end_with_mark_done():
     names = sorted(p.stem for p in pp.SCEN_DIR.glob("*.pp"))
     assert {"new_campaign", "load_game"} <= set(names)
@@ -20,6 +24,11 @@ def test_stock_scenarios_parse_and_end_with_mark_done():
         assert sc["steps"][-1] == "mark done", n
         assert sc["expect"], f"{n}: a scenario without an expected log line proves nothing"
         assert not any(s.startswith("MC2_BOOT_TO") for s in sc["steps"]), "no boot shortcuts: the menu must be clicked"
+        shortcuts = sorted(set(sc["env"]) & set(pp.STRIP_ENV))
+        # A boot shortcut set through `#! env` is the same shortcut: only these scenarios may use one, each for a state the menu clicks cannot reach.
+        assert not shortcuts or n in BOOT_SHORTCUT_SCENARIOS, f"{n}: boot shortcut env {shortcuts}: the menu must be clicked"
+    for n in BOOT_SHORTCUT_SCENARIOS:
+        assert set(pp.parse_scenario(pp.SCEN_DIR / f"{n}.pp")["env"]) & set(pp.STRIP_ENV), f"{n}: no longer needs a shortcut, take it off the list"
 
 
 def test_mod_scenarios_are_outside_the_stock_dir_and_assert_something():
