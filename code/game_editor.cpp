@@ -64,7 +64,7 @@ int placementPlayer = 0;
 unsigned placementVariant = 0;
 char placementSearch[80]{};
 NodeId areaPick;
-bool reload = false, revertRequested = false;
+bool reload = false, revertRequested = false, confirmStock = false, stockThenExit = false;
 bool leaving = false, confirmExit = false, fromMenu = false, defaultedMission = false;
 ExitConfirmation exitConfirmation;
 bool sceneKeyboard = false;
@@ -137,6 +137,20 @@ bool save(const mc2::missions::Mission& target) {
     std::fprintf(stderr, "[MISSION_SAVE v1] path=%s winner=%s\n", pak.string().c_str(),
         winner ? mc2::vfs::providerName(winner->provider) : "missing");
     return true;
+}
+// A Save here puts a loose copy over a shipped (pak or FST) mission of the campaign.
+bool replacesShippedMission(const mc2::missions::Mission& target) {
+    if (!target.modId.empty()) return false;
+    for (const auto& source : mc2::vfs::candidates(missionKey(target.name, ".fit")))
+        if (source.provider == mc2::vfs::Provider::Pak || source.provider == mc2::vfs::Provider::Fst) return true;
+    return false;
+}
+// Save, but a shipped mission asks first (the Replace Campaign Mission popup); true = saved.
+bool saveAsked(const mc2::missions::Mission& target, bool thenExit) {
+    if (!replacesShippedMission(target)) return save(target);
+    confirmStock = true;
+    stockThenExit = thenExit;
+    return false;
 }
 bool canRevert() {
     if (!saveMission.modId.empty()) return false;
@@ -958,6 +972,7 @@ void load() {
     // The editor's only load verdict in mc2.log; run_smoke --editor and run_editor_capture key on it.
     std::fprintf(stderr, "[EDITOR_LOAD v1] mission=%s ok=1 objects=%zu catalog=%zu markers=%zu\n", missionName, document->entities().size(),
         placementCatalog ? placementCatalog->entries().size() : std::size_t{0}, markers.size());
+    document->setColorMapStem(saveMission.name);
     history = std::make_unique<CommandHistory>(*document);
     bind();
     for (const auto& entity : document->entities())
@@ -1090,7 +1105,7 @@ void draw() {
         ImGui::BeginDisabled(!document);
         if (ImGui::Button("Use current zoom for mission camera"))
             result(history->setMissionCameraZoom(eye->getScaleFactor(), zoomMax));
-        if (ImGui::Button("Save")) save(saveMission);
+        if (ImGui::Button("Save")) saveAsked(saveMission, false);
         ImGui::SameLine();
         if (ImGui::Button("Save As")) {
             saveAsName[0] = 0;
@@ -1116,6 +1131,17 @@ void draw() {
             if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
+        if (confirmStock) { ImGui::OpenPopup("Replace Campaign Mission?"); confirmStock = false; }
+        if (ImGui::BeginPopupModal("Replace Campaign Mission?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextUnformatted("This map replaces the campaign mission until \"Revert to shipped\". Save it?");
+            if (ImGui::Button("Yes")) {
+                if (save(saveMission) && stockThenExit) leaving = exitConfirmation.accept();
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("No")) { if (stockThenExit) exitConfirmation.cancel(); ImGui::CloseCurrentPopup(); }
+            ImGui::EndPopup();
+        }
         if (ImGui::BeginPopupModal("Revert Mission?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextUnformatted("Remove the loose mission files and discard unsaved edits?");
             if (ImGui::Button("Revert")) { revertRequested = true; ImGui::CloseCurrentPopup(); }
@@ -1136,9 +1162,9 @@ void draw() {
     if (confirmExit) { ImGui::OpenPopup("Exit Editor?"); confirmExit = false; }
     if (ImGui::BeginPopupModal("Exit Editor?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextUnformatted("Save changes before exiting?");
-        if (ImGui::Button("Save and exit") && save(saveMission)) {
-            leaving = exitConfirmation.accept();
-            ImGui::CloseCurrentPopup();
+        if (ImGui::Button("Save and exit")) {
+            if (saveAsked(saveMission, true)) leaving = exitConfirmation.accept();
+            if (leaving || confirmStock) ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
         if (ImGui::Button("Discard and exit")) {

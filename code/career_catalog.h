@@ -9,6 +9,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <map>
 #include <span>
 #include <string>
@@ -24,6 +25,8 @@ inline constexpr long maxObjectives = 256;
 inline constexpr std::string_view packObjective = "Lead a lance of the employer";
 inline constexpr std::array<std::string_view, 5> trainingMaps{{"tut_01", "tut_02", "tut_03", "tut_04", "tut_05"}};
 inline constexpr std::string_view testMap = "gaea_peaks_01";
+// The editor's scene-reload copy (code/game_editor.cpp). It is the editor's own, never a map to play.
+inline constexpr std::string_view editorWorkingName = "mc2_editor_working";
 
 // What a mission FIT says about itself.
 struct MapFacts {
@@ -68,6 +71,7 @@ inline std::string mapRefusal(std::string_view mission, const MapFacts& f, bool 
     if (mission.find('.') != std::string_view::npos) return "editor copy";   // <stem>.playtest-orig.fit (editor/EditorPlaytest.cpp)
     if (std::find(trainingMaps.begin(), trainingMaps.end(), mission) != trainingMaps.end()) return "training";
     if (mission == testMap) return "test map";
+    if (mission == editorWorkingName) return "editor working copy";
     if (!f.settings) return "no mission settings";
     if (!f.texts) return "no name or no briefing";
     if (!hasPak) return "no pak file";

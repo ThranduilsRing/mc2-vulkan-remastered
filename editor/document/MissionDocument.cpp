@@ -702,7 +702,15 @@ std::string MissionDocument::fitBytes() const
         result += formatValue(field, field.value);
         last = field.syntax.end;
     }
-    result.append(syntax_.originalBytes, last, std::string::npos);
+    // Before the FitEnd marker, where the game reads it (the same place the entity edits insert).
+    std::size_t at = syntax_.endMarker > last && syntax_.endMarker <= syntax_.originalBytes.size() ? syntax_.endMarker : syntax_.originalBytes.size();
+    result.append(syntax_.originalBytes, last, at - last);
+    if (!colorMapStem_.empty() && !find("ColorMap", "ColorMapName")) {
+        const char* nl = syntax_.originalBytes.find('\r') == std::string::npos ? "\n" : "\r\n";
+        if (!result.empty() && result.back() != '\n') result += nl;
+        result += std::string("[ColorMap]") + nl + "st ColorMapName = \"" + colorMapStem_ + "\"" + nl;
+    }
+    result.append(syntax_.originalBytes, at, std::string::npos);
     return result;
 }
 bool MissionDocument::modified() const
