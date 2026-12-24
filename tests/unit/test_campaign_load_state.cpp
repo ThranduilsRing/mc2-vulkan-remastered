@@ -1,6 +1,7 @@
 // A campaign save loads back to the state it was written from: the picked mission, the C-Bills balance, the completed missions and the
 // technology awards, with no side effect of the load itself (Astra HIGH 12-19 #63 #64 #65 #147); and the two logistics_begin.cpp paths that
 // hand mechs between the force group and the inventory keep the mech and its paint (#47 #48, source pins: the object layer is not linked here).
+// 1196: a lost mission of a mod's campaign may be skipped for the next one, without pay; the save lists the skipped missions.
 #include "doctest.h"
 
 #define private public
@@ -86,6 +87,14 @@ struct Campaign {
     }
 };
 
+// The save as the player's disk holds it.
+std::string saveText() {
+    std::ifstream in(kSave, std::ios::binary);
+    std::stringstream all;
+    all << in.rdbuf();
+    return all.str();
+}
+
 // A hand-written (older or edited) save of the four-mission stage; the trailing key keeps the last real key off the block's last line.
 void writeSave(const std::string& keys) {
     writeText(kSave, std::string("[General]\r\nst CampaignFile = \"") + kCampaign + "\"\r\nl CBills = 1000\r\nl Group = 0\r\n" + keys +
@@ -151,6 +160,7 @@ TEST_CASE("campaign load (#64): the saved C-Bills balance is not changed by re-s
     const long balance = info.getCBills();
     CHECK(balance == 1200);
     Campaign::save(info);
+    CHECK(saveText().find("Skipped") == std::string::npos);   // 1196: a save without a skip has no new key
 
     LogisticsMissionInfo again;
     Campaign::load(again);
@@ -244,4 +254,121 @@ TEST_CASE("logistics begin (#48): initializeLogData reads the paint channels in 
     const std::string body = between(src, "voidLogistics::initializeLogData()", "addMechToInventory(");
     CHECK(body.find("getPaintScheme(base,highlight1,highlight2)") != std::string::npos);
     CHECK(src.find("addMechToInventory(pVar,1,pPilot,base,highlight1,highlight2)") != std::string::npos);
+}
+
+// 1196: mission 1 of 4 is lost and skipped. Nothing is paid (a win would add m0's AdditionalCBills), the next mission is selected, and the
+// save and the load agree on the list and the mission.
+TEST_CASE("campaign skip (1196): a lost mission is left for the next one without pay; save and load give the same list and mission") {
+    Campaign c;
+    LogisticsMissionInfo info;
+    Campaign::init(info);
+    REQUIRE(info.setNextMission("m0").has_value());
+    const long balance = info.getCBills();
+    CHECK(balance == 1100);                 // the picked mission's stipend is held, as for a retry
+    REQUIRE(info.skipMission());
+    CHECK(info.getCBills() == balance);
+    CHECK(info.groups[0].infos[0]->completed);
+    CHECK(info.currentMission == 1);
+    CHECK(info.currentMissionName == "m1");
+    CHECK(info.getLastMission() == "m0");   // the autosave written after it is named for the skipped mission
+    Campaign::save(info);
+    CHECK(saveText().find("l SkippedMissions = 1") != std::string::npos);
+
+    LogisticsMissionInfo again;
+    Campaign::load(again);
+    const std::vector<std::string> list{"m0"};
+    CHECK(again.getSkippedMissions() == list);
+    CHECK(again.currentMissionName == "m1");
+    CHECK(again.groups[0].infos[0]->completed);
+    CHECK(again.getCBills() == balance);
+    Campaign::save(again);                  // a second round trip keeps the list
+    LogisticsMissionInfo third;
+    Campaign::load(third);
+    CHECK(third.getSkippedMissions() == list);
+}
+
+TEST_CASE("campaign skip (1196): the last mission is refused and nothing changes") {
+    Campaign c;
+    LogisticsMissionInfo info;
+    Campaign::init(info);
+    info.groups[0].infos[0]->completed = 1;  // m0 and m1 won: NumberToComplete 2 is reached
+    info.groups[0].infos[1]->completed = 1;
+    REQUIRE(info.setNextMission("m2").has_value());
+    CHECK_FALSE(info.canSkipMission());      // a win of m2 would end this one-stage campaign
+    const long balance = info.getCBills();
+    CHECK_FALSE(info.skipMission());
+    CHECK_FALSE(info.groups[0].infos[2]->completed);
+    CHECK(info.currentMission == 2);
+    CHECK(info.getCBills() == balance);
+    CHECK(info.getSkippedMissions().empty());
+
+    REQUIRE(info.setNextMission("m3").has_value());   // the optional mission, while the mandatory m2 is still open
+    CHECK(info.canSkipMission());                     // there is something to go on to
+    REQUIRE(info.skipMission());
+    CHECK(info.currentMissionName == "m2");
+}
+
+TEST_CASE("campaign skip (1196): a skipped mission hands out no bonus file, not at once and not at the load") {
+    Campaign c(true);
+    LogisticsMissionInfo info;
+    Campaign::init(info);
+    REQUIRE(info.setNextMission("mc2_11").has_value());
+    info.addBonusPurchaseFile("PurHeld");                // the campaign's own before the mission
+    info.markPurchaseFilesAtMissionStart();
+    info.addBonusPurchaseFile("PurBonus11");             // the lost mission's objective unlocked it
+    REQUIRE(hasPurchaseFile(info, "PurBonus11"));
+    info.markPurchaseFilesAtMissionStart();              // Try again, then lost once more: the retry does not count the unlock as held before
+    REQUIRE(info.skipMission());
+    CHECK_FALSE(hasPurchaseFile(info, "PurBonus11"));
+    CHECK(hasPurchaseFile(info, "PurHeld"));
+    Campaign::save(info);
+
+    LogisticsMissionInfo again;
+    Campaign::load(again);
+    const std::vector<std::string> list{"mc2_11"};
+    CHECK(again.getSkippedMissions() == list);
+    CHECK(again.currentMissionName == "mc2_12");
+    CHECK_FALSE(hasPurchaseFile(again, "PurBonus11"));   // the load fills in passed missions' awards, never a skipped one's
+}
+
+TEST_CASE("campaign skip (1196): the keys are optional, a count out of range is harmless, and a save without them leaves no old list") {
+    Campaign c;
+    writeSave("l SkippedMissions = 2000000000\r\nst Skipped0 = \"m0\"\r\n");   // one entry under a bogus count
+    LogisticsMissionInfo huge;
+    Campaign::load(huge);
+    const std::vector<std::string> one{"m0"};
+    CHECK(huge.getSkippedMissions() == one);
+    CHECK(huge.currentMissionName == "m0");             // the list is a note, not a completion: m0 is still open
+
+    writeSave("l SkippedMissions = 2\r\nst Skipped0 = \"m2\"\r\nst Skipped1 = \"m1\"\r\n");
+    LogisticsMissionInfo two;
+    Campaign::load(two);
+    const std::vector<std::string> ordered{"m2", "m1"};
+    CHECK(two.getSkippedMissions() == ordered);         // in the order skipped
+
+    writeSave("");                                       // a save from before the list
+    Campaign::load(two);
+    CHECK(two.getSkippedMissions().empty());
+}
+
+// LogisticsData and Logistics need the game (source pins): Go on pays nothing through setMissionCompleted, and the question comes before the
+// autosave that MissionResults::end() writes.
+TEST_CASE("campaign skip (1196): Go on never calls setMissionCompleted, and the question stands before the autosave") {
+    const std::string data = readSource("code/logisticsdata_save.cpp");
+    const std::string skip = between(data, "boolLogisticsData::skipLostMission()", "returntrue;");
+    CHECK(skip.find("missionInfo->skipMission()") != std::string::npos);
+    CHECK(skip.find("setMissionCompleted(") == std::string::npos);   // that one pays the objectives and settles the pilots and mechs
+    // a mod's campaign only: never a career, a pack's map, the stock campaign or the last mission
+    CHECK(data.find("!career.active()&&!careerTrip&&!PlayerFrontEnd::activeModId().empty()&&missionInfo&&missionInfo->canSkipMission()") != std::string::npos);
+
+    CHECK(readSource("code/mission_init.cpp").find("LogisticsData::instance->markPurchaseFilesAtMissionStart();") != std::string::npos);   // each attempt notes the start
+
+    const std::string lg = readSource("code/logistics.cpp");
+    const std::string ask = between(lg, "lastMissionResult==mis_PLAYER_LOST_BIG&&!justStartMission&&!MPlayer&&LogisticsOKDialog::instance()&&", "missionResults->end();");
+    CHECK(ask.find("gos_NoUserPresentRequested()") != std::string::npos);            // never without a person at the PC
+    CHECK(ask.find("LogisticsData::instance->maySkipLostMission()") != std::string::npos);
+    CHECK(ask.find("LogisticsData::instance->skipLostMission()") != std::string::npos);
+    CHECK(ask.find("missionResults->afterWin=true;") != std::string::npos);          // the autosave of a win's name, not _retry (1189)
+    CHECK(ask.find("setMissionCompleted(") == std::string::npos);
+    CHECK(lg.find("if(skipAskOpen)LogisticsOKDialog::instance()->render();") != std::string::npos);
 }

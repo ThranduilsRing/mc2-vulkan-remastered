@@ -217,6 +217,14 @@ public:
 	void				setMissionCompleted();
 	long				updateAvailability();
 
+	// 1196: after a lost mission of a mod's campaign the player may go on to the next mission. maySkipLostMission says whether the question is
+	// offered (never in the stock campaigns, a solo mission, a career, a match, or for the last mission); skipLostMission marks the mission
+	// complete without any pay (no objective or mission money, no bonus parts, no salvage, no settlement of pilots and mechs) and the campaign
+	// save notes the skip. False = refused, nothing changed.
+	bool				maySkipLostMission() const;
+	bool				skipLostMission();
+	void				markPurchaseFilesAtMissionStart();	// Mission::init: what a skip takes back is what the mission's objectives add after this
+
 	// Front-end screen state capture: emits a "LOGISTICS" diagnostic-trace event
 	// (MCP-readable) with the current screen + bay/purchase/loadout/launch state
 	// (purchasable mechs, inventory, force group, pilots, CB/RP, drop weight,

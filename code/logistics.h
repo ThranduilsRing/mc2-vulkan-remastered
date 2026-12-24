@@ -115,6 +115,7 @@ class Logistics
 		bool		bMissionLoaded;
 		bool objectiveFixture = false;
 		long		lastMissionResult;
+		bool skipAskOpen = false;		// 1196: the question after a lost mission of a mod's campaign (Try again / Go on) stands over log_RESULTS
 };
 
 extern Logistics *logistics;

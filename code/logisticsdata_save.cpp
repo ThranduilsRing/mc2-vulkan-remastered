@@ -1144,6 +1144,31 @@ void	LogisticsData::setMissionCompleted( )
 #endif
 }
 
+// 1196: offered after a lost mission of a mod's campaign; the stock campaigns, solo missions, careers and matches never see it.
+bool LogisticsData::maySkipLostMission() const
+{
+	return !career.active() && !careerTrip && !PlayerFrontEnd::activeModId().empty() && missionInfo && missionInfo->canSkipMission();
+}
+
+void LogisticsData::markPurchaseFilesAtMissionStart()
+{
+	if ( missionInfo )
+		missionInfo->markPurchaseFilesAtMissionStart();
+}
+
+// Go on after a loss: the mission counts as done and is paid nothing. Never setMissionCompleted() here: it pays the objectives and settles
+// the pilots and mechs. The lance, the pilots and the money stay as they are for a retry; Logistics writes the autosave after this.
+bool LogisticsData::skipLostMission()
+{
+	if ( !maySkipLostMission() || !missionInfo->skipMission() )
+		return false;
+	rpLedger.discard();							// as after any loss
+	rpJustAdded = 0;
+	pendingSalaries = pendingMaintenance = 0;	// no settlement without a win
+	missionInfo->weaponSupply.bought.clear();	// the shop refills for the next mission, as after a win
+	return true;
+}
+
 std::optional<std::reference_wrapper<LogisticsMech>> LogisticsData::getMech( mc2::czstring MechName, mc2::czstring pilotName )
 {
 	const std::string wanted = mc2::str::from_c( MechName );
