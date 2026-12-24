@@ -1128,6 +1128,7 @@ public:
 		virtual void setAwake (bool state);
 
 		void linkUp (void);				// a waiting unit of the player joins the force: unit bar, selection, sensors
+		bool waitsInSight (void);	// still waits for its script to join the player, and the team sees it
 
 		virtual bool isMarine(void) 
 		{

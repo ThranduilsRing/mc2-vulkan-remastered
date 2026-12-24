@@ -480,6 +480,11 @@ void Mover::setAwake (bool set) {
 	}
 }
 
+bool Mover::waitsInSight (void) {
+
+	return !isOnGUI() && !getAwake() && getCommanderId() == Commander::home->getId() && Team::home->teamLineOfSight(position, getAppearRadius());
+}
+
 void Mover::linkUp (void) {
 
 	mission->missionInterface->addMover(this);
