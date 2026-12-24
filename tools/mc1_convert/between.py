@@ -239,26 +239,45 @@ def _pilots(data: Path, roots: list[Path], mfst: Mc1Fst, wanted: list[str]) -> N
     _put(data / "objects" / "pilots.csv", ("\r\n".join(names) + "\r\n").encode("latin-1"))
 
 
-def _csv_field(text: str, key: str, value) -> str:
-    """The first cell after `key` in one of our chassis files."""
-    return re.sub(rf"(?mi)((?:^|,)\s*{re.escape(key)}\s*,)[^,\r\n]*", lambda m: m[1] + str(value), text, count=1)
+def vehicles(mfst: Mc1Fst, objects: Path, stock_root: Path, part: dict[int, int], cost: dict[int, int]) -> dict[str, str]:
+    """MC1's five vehicles for sale: tonnage and the Pegasus' own launchers in the mod's object2.pak, the price per ton in its vehicle_prices.fit."""
+    import zlib
 
-
-def vehicles(mfst: Mc1Fst, objects: Path, stock_root: Path, part: dict[int, int], worth) -> dict[str, str]:
-    """MC1's five vehicles for sale: name, tonnage and price in the mod's own copies of our vehicle files."""
     from tools.mission_codec import Install
-    stock, out = Install(Path(stock_root)), {}
-    for number, name in VEHICLES.items():
-        path = objects / f"{name}.csv"
-        text = (path.read_bytes() if path.is_file() else stock.read(f"data/objects/{name}.csv")[0]).decode("latin-1")
-        t = re.sub(r"//[^\r\n]*", "", mfst.read(f"data/missions/profiles/pv{number}.fit").decode("latin-1"))
-        get = lambda key: re.search(rf"\b{key}\s*=\s*\"?([^\"\r\n]*)", t)[1].strip()
-        price = int(get("ResourcePoints")) + sum(part.get(int(i), 0) for i in re.findall(r"MasterID\s*=\s*(\d+)", t))
-        for key, value in (("MechName", get("Name")), ("DescIndex", -1), ("AbbrIndex", -1), ("Tonnage", int(float(get("CurTonnage")))), ("ChassisC-Bills", max(0, price - worth(text)[0]))):
-            text = _csv_field(text, key, value)
-        _put(path, text.encode("latin-1"))
-        out[name] = f"{get('Name')} {get('CurTonnage')} t {price}"
-    return out
+    from tools.pak_append import ST_RAW, make_zlib_payload, read_packets, write_pak
+
+    from .install_pool import vehicle_fit
+    pak, out, rates = objects / "object2.pak", {}, []
+    if not pak.is_file():
+        _put(pak, Install(Path(stock_root)).read("data/objects/object2.pak")[0])
+    packets, wanted = read_packets(pak), {name: number for number, name in VEHICLES.items()}
+    for p in packets:
+        try:
+            text = (p.payload if p.storage_type == ST_RAW else zlib.decompress(p.payload[4:])).decode("latin-1")
+        except zlib.error:
+            continue
+        name = re.search(r'(?m)^st AppearanceName\s*=\s*"([^"]+)"', text)
+        number = wanted.pop(name[1].lower(), None) if name else None
+        if not number:
+            continue
+        mc1 = re.sub(r"//[^\r\n]*", "", mfst.read(f"data/missions/profiles/pv{number}.fit").decode("latin-1")).replace("\r\n", "\n")
+        get = lambda key: re.search(rf"\b{key}\s*=\s*\"?([^\"\n]*)", mc1)[1].strip()
+        if int(get("NumWeapons")):
+            text = vehicle_fit(text, mc1)
+        tons = int(float(get("CurTonnage")))
+        text = re.sub(r"(?m)^(f CurTonnage\s*=\s*)[\d.]+", rf"\g<1>{tons}.0", text)
+        p.payload = text.encode("latin-1") if p.storage_type == ST_RAW else make_zlib_payload(text.encode("latin-1"))
+        ids = [int(i) for i in re.findall(r"MasterID\s*=\s*(\d+)", text)]
+        fixed = int(re.search(r"NumOther\s*=\s*(\d+)", text)[1])
+        guns = int(re.search(r"NumWeapons\s*=\s*(\d+)", text)[1])
+        price = int(get("ResourcePoints")) + sum(part.get(int(i), 0) for i in re.findall(r"MasterID\s*=\s*(\d+)", mc1))
+        rate = max(1, round((price - sum(cost.get(i, 0) for i in ids[fixed:fixed + guns])) / tons))
+        rates.append(f"l {name[1].lower()} = {rate}")
+        out[name[1].lower()] = f"{tons} t {price}"
+    write_pak(packets, pak)
+    _put(objects.parent / "defs" / "purchase" / "vehicle_prices.fit", "\r\n".join(
+        ["FITini", "", "[VehiclePrices]", "l PerTon = 40", "l Minimum = 0", *rates, "", "FITend", ""]).encode("latin-1"))
+    return out | {f"missing {n}": "" for n in wanted}
 
 
 def _mc1_part_prices(mc1_root: Path) -> dict[int, int]:
@@ -295,7 +314,7 @@ def prices(mc1_root: Path, mfst: Mc1Fst, objects: Path, variants: dict, stock_ro
                 pid = int(row[4])
                 sums[-1] += 0 if row[2].strip().startswith("-") and kind.get(pid) in ELECTRONICS else cost.get(pid, 0)
         return sums
-    print("vehicles", vehicles(mfst, objects, stock_root, part, worth))
+    print("vehicles", vehicles(mfst, objects, stock_root, part, cost))
     off: dict[str, int] = {}
     for name in sorted({v["csv"] for v in variants.values()}):
         path = objects / f"{name}.csv"
