@@ -20,6 +20,18 @@ enum class View { Tactical, Chase, Cockpit };
 struct CockpitLens;                   // pilot_drive_core.h
 
 bool enabled();                       // MC2_PILOT_MODE
+// What F8 does this tick. Pilot input is not sent to the other PC, so in a network match nobody takes a mech (1130): the key only says so.
+enum class Toggle { Release, Possess, NoMech, NotInMatch };
+inline Toggle toggleFor(bool possessed, bool mechToTake, bool netMatch) {
+	if (possessed) return Toggle::Release;   // handing back is always allowed
+	if (netMatch) return Toggle::NotInMatch;
+	return mechToTake ? Toggle::Possess : Toggle::NoMech;
+}
+// The centred notice line while pilot mode is on and no mech is taken.
+inline const char* pilotNotice(bool netMatch, bool noMechRecent) {
+	if (netMatch) return "Pilot mode is not available in multiplayer";
+	return noMechRecent ? "No mech to pilot" : "Pilot mode on: select a mech and press F8";
+}
 void sampleFrameInput();              // once per render frame: held keys + pointer into the pending input
 void simTickBegin();                  // once per sim tick, before the movers update: applies possess/release/view requests
 bool isPossessed(const BattleMech* m);

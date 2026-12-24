@@ -1,5 +1,6 @@
-// Trigger paths: code/pilot_drive_core.h, code/pilot_journal.h.
+// Trigger paths: code/pilot_drive_core.h, code/pilot_journal.h, code/pilot_drive.h.
 #include "pilot_drive_core.h"
+#include "pilot_drive.h"
 #include "pilot_journal.h"
 #include "vehicle_crush.h"
 #include "doctest.h"
@@ -704,4 +705,25 @@ TEST_CASE("pilot steering sweep: at every legs heading and torso angle in range,
 		in.turn = -1.0f;
 		CHECK(step(s, in, c, kDt).rotate < 0.0f);
 	}
+}
+
+// 1130: pilot input is not sent to the other PC, so F8 in a network match takes no mech; outside a match it works as before.
+TEST_CASE("pilot F8 in a network match possesses no mech and says why") {
+	int possessed = 0;
+	for (bool mechToTake : {false, true})
+		if (toggleFor(false, mechToTake, true) == Toggle::Possess) ++possessed;
+	CHECK(possessed == 0);
+	CHECK(toggleFor(false, true, true) == Toggle::NotInMatch);
+	CHECK(toggleFor(false, false, true) == Toggle::NotInMatch);
+	CHECK(toggleFor(true, false, true) == Toggle::Release);
+	CHECK(std::string_view(pilotNotice(true, false)) == "Pilot mode is not available in multiplayer");
+	CHECK(std::string_view(pilotNotice(true, true)) == "Pilot mode is not available in multiplayer");
+}
+
+TEST_CASE("pilot F8 without a match: take, release and no-mech as before") {
+	CHECK(toggleFor(false, true, false) == Toggle::Possess);
+	CHECK(toggleFor(false, false, false) == Toggle::NoMech);
+	CHECK(toggleFor(true, true, false) == Toggle::Release);
+	CHECK(std::string_view(pilotNotice(false, true)) == "No mech to pilot");
+	CHECK(std::string_view(pilotNotice(false, false)) == "Pilot mode on: select a mech and press F8");
 }
