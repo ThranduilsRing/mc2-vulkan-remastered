@@ -270,6 +270,26 @@ static bool acquireVideoAudio(VideoSession* s, bool steal)
     return true;
 }
 
+// FFmpeg picks the reader and decoder from a film's content, not its name, so a mod's film could reach any of its several hundred decoders.
+// bink: stock, MCO, MC2X. smk: the MC1 films (named .bik). mpeg and avi: the MW4 films. wav: speech beside a film.
+static constexpr const char* kFilmFormats = "bink,smk,mov,matroska,mpeg,avi,wav";
+static constexpr const char* kFilmDecoders =
+    "binkvideo,binkaudio_rdft,binkaudio_dct,smackvid,smackaud,mpeg1video,mpeg2video,mpeg4,msvideo1,rawvideo,"
+    "h264,hevc,vp8,vp9,av1,libdav1d,aac,mp2,mp2float,mp3,mp3float,opus,vorbis,flac,"
+    "pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,adpcm_ms,adpcm_ima_wav";
+struct FilmAllowList
+{
+    AVDictionary* options = nullptr;
+    FilmAllowList()
+    {
+        av_dict_set(&options, "format_whitelist", kFilmFormats, 0);
+        av_dict_set(&options, "codec_whitelist", kFilmDecoders, 0);
+    }
+    ~FilmAllowList() { av_dict_free(&options); }
+    FilmAllowList(const FilmAllowList&) = delete;
+    FilmAllowList& operator=(const FilmAllowList&) = delete;
+};
+
 //-----------------------------------------------------------------------------
 // Audio-source helpers (Task 14)
 //-----------------------------------------------------------------------------
@@ -326,7 +346,8 @@ static bool tryOpenAudio(VideoSession* s, std::string_view path, bool sidecar)
         s->aFmt->pb = sidecarIO->io;
         s->aFmt->flags |= AVFMT_FLAG_CUSTOM_IO;
     }
-    if (avformat_open_input(&s->aFmt, inputPath.c_str(), nullptr, nullptr) < 0) return false;
+    FilmAllowList allowed;
+    if (avformat_open_input(&s->aFmt, inputPath.c_str(), nullptr, &allowed.options) < 0) return false;
     if (avformat_find_stream_info(s->aFmt, nullptr) < 0) {
         avformat_close_input(&s->aFmt);
         return false;
@@ -342,6 +363,7 @@ static bool tryOpenAudio(VideoSession* s, std::string_view path, bool sidecar)
     avcodec_parameters_to_context(s->aCodec, ast->codecpar);
 
     SoundSystem* snd = reinterpret_cast<SoundSystem*>(soundSystem);
+    s->aCodec->codec_whitelist = av_strdup(kFilmDecoders);
     if (avcodec_open2(s->aCodec, ac, nullptr) != 0 ||
         !snd ||
         !snd->queryNativeFormat(&s->aOutRate, &s->aOutChannels))
@@ -405,8 +427,9 @@ VideoSession* video_open(const VideoOpenParams& p, VideoOpenResult* out)
 
     s->objectiveReceipt.capture(p.resolvedPath);
 
-    if (avformat_open_input(&s->fmt, p.resolvedPath, nullptr, nullptr) < 0) {
-        VIDEO_LOG("avformat_open_input failed for '{}'", mc2::fmt::safe(p.resolvedPath));
+    FilmAllowList allowed;
+    if (avformat_open_input(&s->fmt, p.resolvedPath, nullptr, &allowed.options) < 0) {
+        VIDEO_LOG("avformat_open_input failed for '{}' (damaged, or not one of: {})", mc2::fmt::safe(p.resolvedPath), kFilmFormats);
         video_close(sessionOwner.release()); return nullptr;
     }
     if (avformat_find_stream_info(s->fmt, nullptr) < 0) {
@@ -424,8 +447,9 @@ VideoSession* video_open(const VideoOpenParams& p, VideoOpenResult* out)
     if (!vcodec) { video_close(sessionOwner.release()); return nullptr; }
     s->vCodec = avcodec_alloc_context3(vcodec);
     avcodec_parameters_to_context(s->vCodec, vst->codecpar);
+    s->vCodec->codec_whitelist = av_strdup(kFilmDecoders);
     if (avcodec_open2(s->vCodec, vcodec, nullptr) < 0) {
-        VIDEO_LOG("video decoder open failed");
+        VIDEO_LOG("video decoder {} refused or failed for '{}'", vcodec->name, mc2::fmt::safe(p.resolvedPath));
         video_close(sessionOwner.release()); return nullptr;
     }
 
