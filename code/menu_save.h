@@ -12,6 +12,11 @@ namespace mc2 {
 inline std::string saveFileName(std::string name)
 {
     std::erase_if( name, []( char c ) { return std::string_view( "\\/:*?\"<>|" ).find( c ) != std::string_view::npos || static_cast<unsigned char>( c ) < 32; } );
+    if ( name.size() >= 4 ) {
+        std::string ext = name.substr( name.size() - 4 );
+        for ( char& c : ext ) if ( c >= 'A' && c <= 'Z' ) c = static_cast<char>( c - 'A' + 'a' );
+        if ( ext == ".fit" ) name.erase( name.size() - 4 );
+    }
     return name;
 }
 
