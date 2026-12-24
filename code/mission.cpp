@@ -1065,7 +1065,7 @@ void Mission::start (void)
             if (cls != BATTLEMECH && !(cls == GROUNDVEHICLE && mover->pathLocks)) continue;
             const bool home = mover->getTeamId() == 0 && mover->getCommanderId() == 0;
             const auto watch = static_cast<std::uint32_t>(mover->getWatchID(false));
-            if (!mc2::net::startsInMatch(mover->startDisabled, home, mover->isOnGUI())) continue;
+            if (!mover->getExists() || !mc2::net::startsInMatch(mover->startDisabled, home, mover->isOnGUI())) continue;
             if (home) startUnits.push_back({watch, static_cast<int>(mc2::net::unitSlot(watch))});
             else if (Team::home && !Team::home->isFriendly(mover->getTeam())) startUnits.push_back({watch, 2});
         }

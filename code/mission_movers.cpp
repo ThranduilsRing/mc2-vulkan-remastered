@@ -13,6 +13,7 @@
 #include "bounded_text.h"
 #include "mission_input_guard.h"
 #include "mission_init_caps.h"
+#include "net/runtime.h"
 
 
 
@@ -663,6 +664,9 @@ long Mission::removeMover (MoverPtr mover) {
 		MPlayer->removeFromLocalMovers(mover);
 		MPlayer->removeFromMoverRoster(mover);
 	}
+	if (mc2::net::active())
+		mc2::net::startUnitRemoved(static_cast<std::uint32_t>(mover->getWatchID(false)), mover->isDestroyed() || mover->isDisabled(),
+			mover->getPilot() ? mover->getPilot()->numKilled : 0);	// the result box keeps its kills (code/net/match_end.h)
 	ObjectManager->freeMover(mover);
 	return(0);
 }

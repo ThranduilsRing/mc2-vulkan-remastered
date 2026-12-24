@@ -97,7 +97,8 @@ void Logistics::buildScreensForModLayers (void)
 
 //----------------------------------------------------------------------------------
 // The result box's numbers (brief 1134): the units the match started with (Mission::start took them, by the commander that owns each),
-// read once at the agreed last step. One that is gone, destroyed or disabled by now is lost; its pilot's kill list is its kills.
+// read once at the agreed last step. One destroyed or disabled by now is lost; one the mission removed alive is neither unit nor loss;
+// its pilot's kill list is its kills.
 static mc2::net::MatchStats collectMatchStats (std::uint64_t ticks)
 {
 	std::vector<mc2::net::UnitRow> rows;
@@ -105,10 +106,12 @@ static mc2::net::MatchStats collectMatchStats (std::uint64_t ticks)
 	{
 		mc2::net::UnitRow row;
 		row.side = unit.side;
-		auto* object = ObjectManager->getByWatchID( unit.watchId );
+		auto* object = unit.removed ? nullptr : ObjectManager->getByWatchID( unit.watchId );
 		auto* mover = object && object->isMover() ? static_cast<MoverPtr>( object ) : nullptr;
-		row.down = !mover || !mover->getExists() || mover->isDestroyed() || mover->isDisabled();
-		row.kills = mover && mover->getPilot() ? mover->getPilot()->numKilled : 0;
+		if ( unit.removed )
+			row.down = unit.removedDown, row.kills = unit.removedKills, row.left = !unit.removedDown;
+		else
+			row.down = !mover || mover->isDestroyed() || mover->isDisabled(), row.kills = mover && mover->getPilot() ? mover->getPilot()->numKilled : 0;
 		rows.push_back( row );
 	}
 	return mc2::net::tallyMatch( rows, ticks );
