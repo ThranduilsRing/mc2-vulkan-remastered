@@ -921,7 +921,7 @@ void saveAsV1(LogisticsData& data) {
     }
     const auto block = text.find("[Career]");
     REQUIRE(block != std::string::npos);
-    const auto version = text.find("l Version = 2", block);
+    const auto version = text.find("l Version = 3", block);
     REQUIRE(version != std::string::npos);
     text[version + std::string("l Version = ").size()] = '1';
     std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
