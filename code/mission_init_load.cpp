@@ -845,7 +845,10 @@ void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 		long numGroups = 0;
 		char headingStr[128];
 		
-		if (commandersToLoad[curCommanderId][0] == -1)
+		// A commander the load table leaves out (-1: the SP logistics player) still numbers the parts it kept (an Active=0 escort unit,
+		// MC1 0102's APC): they get their part ids, but the lance owns the group list.
+		const bool unloaded = commandersToLoad[curCommanderId][0] == -1;
+		if (unloaded && (curCommanderId >= MAX_COMMANDERS || !Commander::commanders[curCommanderId]))
 			continue;
 
 		// TEAM-COMMANDER-OWNERSHIP-1 audit: this reads commandersToLoad back to
@@ -857,7 +860,7 @@ void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 		// slot with no CommanderNGroup:0 block is benign and must stay silent to
 		// keep stock byte-identical. The null-check therefore gates only the actual
 		// dereference site, once per commander that truly has group blocks.
-		long ctlCommander = commandersToLoad[curCommanderId][0];
+		long ctlCommander = unloaded ? curCommanderId : commandersToLoad[curCommanderId][0];
 		if (!MC2_VERIFY_BOUNDS(ctlCommander, MAX_COMMANDERS, "Mission::init commander-groups commandersToLoad"))
 			continue;
 
@@ -878,6 +881,8 @@ void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 			for (long curMate = 0; curMate < MAX_MOVERGROUP_COUNT_START; curMate++) {
 				if ((groupMates[curMate] > 0) && parts[groupMates[curMate]].objectWID) {
 					ObjectManager->setPartId(ObjectManager->getByWatchID(parts[groupMates[curMate]].objectWID), ctlCommander, numGroups, curMate);
+					if (unloaded)
+						continue;
 					Commander::commanders[ctlCommander]->getGroup(numGroups)->add(static_cast<MoverPtr>(ObjectManager->getByWatchID(parts[groupMates[curMate]].objectWID)));
 					if (!pointSet) {
 						Commander::commanders[ctlCommander]->getGroup(numGroups)->selectPoint(true);
