@@ -139,6 +139,20 @@ template <class File> bool readPage( File& f, Page& page, std::string& why )
 
 // The screen `name` of the running solo campaign's mod; null when the mod brings none (then ours is used) or its file is bad (logged).
 std::unique_ptr<LogisticsScreen> open( std::string_view name );
+// A page must have a button that leaves it: `next` on the result page, `launch`, `mainmenu` or `go:` on the others.
+inline bool hasWayOut( const Page& page, bool result )
+{
+	return std::ranges::any_of( page.items, [result]( const Item& it ) {
+		return result ? it.action == "next" : it.action == "launch" || it.action == "mainmenu" || it.action.starts_with( "go:" );
+	} );
+}
+
+// Pictures, texts and included pages stay in the mod's data/ui/shell.
+inline bool inFolder( std::string_view file )
+{
+	return file.find( ".." ) == file.npos && file.find( ':' ) == file.npos && !file.starts_with( '/' ) && !file.starts_with( '\\' );
+}
+
 std::string_view nameOfCell( int x, int y );   // logistics grid cell -> screen name, "" = never from a mod
 struct Cell { int x = -1, y = -1; };
 Cell takeJump();                               // where a finished shell screen goes next (LogisticsScreen::JUMP)

@@ -74,7 +74,11 @@ void MissionResults::begin()
 	{
 		pShellScreen = mc2::shell::open( "result" );
 		shellFrames = 0;
-		if ( pShellScreen ) pShellScreen->begin();
+		if ( pShellScreen )
+		{
+			pShellScreen->begin();
+			bDone = false;   // still set by the mission before when this campaign has no screen of ours here
+		}
 		char path[256];
 		FitIniFile file;
 
@@ -228,6 +232,7 @@ void MissionResults::update()
 		pShellScreen->update();
 		if ( pShellScreen->getStatus() == LogisticsScreen::RUNNING && !( s_soakAutoWin && !scriptedPlayer && ++shellFrames > 60 ) ) return;
 		pShellScreen.reset();
+		return;   // the click that closed the page is not one for the next screen
 	}
 
 	if ( MPlayer )

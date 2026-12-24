@@ -4,8 +4,8 @@ A mod may replace a screen between two missions of its solo campaign by a page o
 texts beside it. The game draws the page full screen and does what its buttons say; prices, limits and refusals stay in our logistics code
 (`code/campaign_shell.cpp`). No page = our own screen. Never used in multiplayer, in a single mission or in a career.
 
-Screens: `selection`, `briefing`, `purchase`, `mechbay`, `loadout`, `pilots`, and `result` (shown after a mission, before our salvage and pilot pages).
-A page that cannot be read is not used; the log says why (`[CAMPAIGN_SHELL]`).
+Screens: `selection`, `briefing`, `purchase`, `mechbay`, `pilots`, and `result` (shown after a mission, before our salvage and pilot pages).
+The 'Mech lab is always ours. A page that cannot be read, or that no button leaves, is not used; the log says why (`[CAMPAIGN_SHELL]`).
 
 ## File
 
@@ -42,7 +42,7 @@ entry's keys; `sel.<key>` = the same of the picked entry.
 
 All have `selected`.
 
-`st Action`: `go:<screen>`, `launch`, `next`, `mainmenu`, `mission` (choose the picked one), `buy`, `sell`, `deploy`, `remove`, `refit` (our 'Mech lab), `assign` (picked
+`st Action`: `go:<screen>`, `launch`, `next` (only on `result`), `mainmenu`, `mission` (choose the picked one), `buy`, `sell`, `deploy`, `remove`, `refit` (our 'Mech lab), `assign` (picked
 pilot to the unit picked before), `set:<name>=<value>` (a `var.`), `up:<name>`, `down:<name>` (scroll). On a list, `again:<action>` acts on the second click.
 
-Pictures: PNG or TGA in `data/ui/shell/`. Example: the MC1 campaign, `tools/mc1_convert/shell.py`.
+Pictures: PNG or TGA in `data/ui/shell/`. No file outside that folder is opened.
