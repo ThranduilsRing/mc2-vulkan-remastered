@@ -17,7 +17,7 @@ inline std::string stringValue(std::string_view afterEq)
     return afterEq == "-" ? std::string() : std::string(afterEq);
 }
 
-// What startup needs from options.cfg's [MechCommander2] block before CPrefs exists. width/height 0 = key absent.
+// What startup needs from options.cfg's [MechCommander2] block before CPrefs exists. width/height 0 = key absent (and not picked).
 struct StartupCfg {
     int width = 0, height = 0;
     bool fullscreenSet = false, fullscreen = false;
@@ -45,6 +45,13 @@ constexpr SavedPick effectivePick(long w, long h, bool picked, long desktopW, lo
 }
 // Options writes the size only for a deliberate change: the selection moved off the entry the screen opened on, or a size was picked before.
 constexpr bool selectionIsPick(bool alreadyPicked, int selected, int shown) { return alreadyPicked || selected != shown; }
+// The saved size fields Options owns, and what ACCEPT does with the selected list entry: a pick writes the size and the mark, anything else keeps them.
+struct SizeFields { long x = 0, y = 0; bool picked = false; };
+constexpr SizeFields selectedSize(SizeFields current, int selected, int shown, long selectedW, long selectedH) {
+    return selectionIsPick(current.picked, selected, shown) ? SizeFields{selectedW, selectedH, true} : current;
+}
+// A live apply is needed when the size or the mark changed (a fresh install choosing the listed 800x600 changes only the mark).
+constexpr bool optionsApplyNeeded(SizeFields before, SizeFields after) { return before.x != after.x || before.y != after.y || before.picked != after.picked; }
 
 // The saved pick the window is created with (initResolutionFromConfig); 0,0 = desktop size.
 inline int g_startupSavedW = 0, g_startupSavedH = 0;
@@ -93,6 +100,8 @@ inline StartupCfg parseStartup(std::string_view text)
             else cfg.picked = val != 0 || sawTrue;
         }
     }
+    // The writer leaves out a value equal to its default, so a picked 800x600 is stored as the mark alone: the mark makes the defaults a size.
+    if (cfg.picked) { if (cfg.width <= 0) cfg.width = 800; if (cfg.height <= 0) cfg.height = 600; }
     return cfg;
 }
 

@@ -134,11 +134,11 @@ TEST_CASE("the first show judges a fullscreen start, holds a refusal until a hoo
 	}
 }
 
-TEST_CASE("a high-density display: an exclusive mode in points is judged by its pixels")
+TEST_CASE("a high-density display: the desktop mode is judged in pixels, an exclusive mode by its own size")
 {
 	FakeSdl sdl; sdl.dW = 1920; sdl.dH = 1080; sdl.density = 2.0f;
 	const FsResult r = enterFullscreen(sdl, 1280, 720);
-	CHECK(r.ok); CHECK(r.fullscreen); CHECK(r.drawW == 2560u); CHECK(r.drawH == 1440u);
+	CHECK(r.ok); CHECK(r.fullscreen); CHECK(r.drawW == 1280u); CHECK(r.drawH == 720u);
 	CHECK(sdl.hasMode);   // the exclusive mode was kept, not replaced by a desktop-size fallback
 	FakeSdl desk; desk.dW = 1920; desk.dH = 1080; desk.density = 2.0f;
 	const FsResult d = enterFullscreen(desk, 0, 0);

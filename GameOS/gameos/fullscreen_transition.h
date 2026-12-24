@@ -66,9 +66,8 @@ struct FsResult {
 
 // The size the drawable must have after a successful change to `target` (nullptr: the desktop mode, scaled to pixels).
 inline bool drawableMatches(const FsMode* target, unsigned deskW, unsigned deskH, float density, unsigned dw, unsigned dh) {
-	// Both modes are in points on a high-density display and the drawable is in pixels.
-	return target ? (dw == desktopPixels(target->w, density) && dh == desktopPixels(target->h, density))
-	              : (dw == desktopPixels(deskW, density) && dh == desktopPixels(deskH, density));
+	// The desktop mode is in points; an exclusive mode is asked without high-density modes, so its drawable is the mode's own size.
+	return target ? (dw == target->w && dh == target->h) : (dw == desktopPixels(deskW, density) && dh == desktopPixels(deskH, density));
 }
 
 template <class Ops>
