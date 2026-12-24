@@ -8,6 +8,9 @@
 #include "mainmenu.h"
 #include "imgui.h"
 #include "net/user_paths.h"
+#include "logisticsdata.h"
+#include "logisticsmech.h"
+#include "purchase_catalog.h"
 #include <filesystem>
 #include <fstream>
 #include <string_view>
@@ -19,6 +22,7 @@
 #include <cstdio>
 #include <cstring>
 #include <optional>
+#include <set>
 #include <string>
 #include "mclib.h"
 #include "platform_windows.h"
@@ -143,6 +147,11 @@ constexpr unsigned int kActiveColor = 0xffc66600, kGreyColor = 0xff6b6b6b, kActi
 std::string modsTitle = "MODS";
 std::string campaignBase;   // the running campaign's own compat base: the other compat row is locked off
 bool lockedBase(std::size_t i) { return i >= kBuiltins && !campaignBase.empty() && mc2::mods::compatBase(modId(i)) && modId(i) != campaignBase; }
+// The packs the mechs and vehicles of the running campaign's company come from (begin). Such a pack cannot be switched off: a reload without it drops them.
+std::set<std::string> ownedPacks;
+bool lockedOwned(std::size_t i, std::string_view mods) {
+	return i >= kBuiltins && mc2::mods::selected(mods, modId(i)) && std::ranges::any_of(ownedPacks, [&](const auto& pack) { return mc2::inventory_restore::samePack(pack, modId(i)); });
+}
 }  // namespace
 
 GameRulesDialog::GameRulesDialog() = default;
@@ -195,6 +204,10 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 	working = start;
 	editMods = true;	// owner 12-11: every mod row and the AI are editable at any time, a running campaign included
 	inCampaign = runningCampaign;
+	ownedPacks.clear();
+	if ( runningCampaign )
+		for ( const auto& mech : LogisticsData::instance->getInventory() )
+			if ( const auto pack = mc2purchase::chassisSource( mech->getFileName() ); !pack.empty() ) ownedPacks.insert( pack );
 	stockCampaign = mc2::rules::stockCampaignFor( stagedMod, PlayerFrontEnd::activeModId() );	// stagedMod = the mod the rules start from (not mounted yet)
 	setDefsElementText("game.mcl_gamerules.button.accept", campaignStart ? "LAUNCH" : "APPLY");
 	focusRow = -1;
@@ -419,7 +432,7 @@ int GameRulesDialog::ModsPanel::handleMessage(unsigned long message, unsigned lo
 {
 	if (who >= kRowBase && who < kRowBase + kModRows) {
 		const auto i = who - kRowBase + owner->modOffset;
-		if (i >= addons().size() + kBuiltins || lockedBase(i)) return 0;
+		if (i >= addons().size() + kBuiltins || lockedBase(i) || lockedOwned(i, owner->working.mods)) return 0;
 		if (!owner->editMods && modId(i) != "@purchase-vehicles") return 0;
 		if (modId(i) == "@salvage-vehicles" && !mc2::mods::selected(owner->working.mods, "@salvage-all")) return 0;
 		if (modId(i) == "@purchase-vehicles") {	// a rule, not a mod: editable wherever the rules dialog is, as the Game Rules row was
@@ -437,7 +450,10 @@ int GameRulesDialog::ModsPanel::handleMessage(unsigned long message, unsigned lo
 		return 0;
 	}
 	if (who == kDefaults && owner->editMods) {
-		owner->working.mods = mc2::rules::newCampaignDefaults( owner->stockCampaign ).mods;
+		const auto before = owner->working.mods;
+		owner->working.mods = mc2::rules::newCampaignDefaults( owner->stockCampaign ).mods;	// without kChosenPacks: BT2018 and MW5 mount by themselves
+		for (std::size_t i = kBuiltins; i < addons().size() + kBuiltins; ++i)	// the default compat-core holds the mechs of both older compat packs
+			if (lockedOwned(i, before) && !mc2::inventory_restore::samePack(modId(i), kCompatCore) && !mc2::mods::selected(owner->working.mods, modId(i))) mc2::mods::toggle(owner->working.mods, modId(i));
 		owner->refreshMods();
 		return 0;
 	}
@@ -462,7 +478,7 @@ void GameRulesDialog::refreshMods()
 		why = why.substr(0, why.find(": "));
 		for (std::size_t other = 0; other < addons().size(); ++other)
 			if (why == addons()[other].name) { why = modName(other + kBuiltins); break; }
-		const bool enabled = (editMods || modId(i) == "@purchase-vehicles") && !lockedBase(i) && (on || why.empty()) && (modId(i) != "@salvage-vehicles" || mc2::mods::selected(working.mods, "@salvage-all"));
+		const bool enabled = (editMods || modId(i) == "@purchase-vehicles") && !lockedBase(i) && !lockedOwned(i, working.mods) && (on || why.empty()) && (modId(i) != "@salvage-vehicles" || mc2::mods::selected(working.mods, "@salvage-all"));
 		modsPanel.setDefsElementText(rowKey("text", row), modName(i));
 		modsPanel.setDefsElementTextColor(rowKey("text", row), enabled ? kActiveColor : kGreyColor);
 		modsPanel.setDefsElementText(rowKey("button", row), includedPack(i, working.mods).empty() ? (on ? "ON" : "OFF") : "INCLUDED (ON)");
@@ -481,6 +497,7 @@ void GameRulesDialog::refreshMods()
     if (const auto pack = includedPack(highlightedMod, working.mods); !pack.empty()) description = "Included in " + pack + " (ON). These mechs and models are already available.";
     if (inCampaign && highlightedMod >= static_cast<int>(kBuiltins) && modId(highlightedMod) != "@purchase-vehicles")
         description += " In a running campaign APPLY rebuilds the weapon list: a part that no longer exists or fits is removed from its mech and refunded.";
+    if (lockedOwned(static_cast<std::size_t>(highlightedMod), working.mods)) description = "Your company owns mechs or vehicles of this pack, so it stays on.";
     modsPanel.setDefsElementText("game.mcl_gamerules.text.description", modNotice.empty() ? description : modNotice);
 
 }
