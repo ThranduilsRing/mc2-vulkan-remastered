@@ -125,6 +125,7 @@ struct EnginePresentVk::Impl {
     // Camera motion vectors, recorded at the start of every composite (temporal track).
     mc2vk::MotionVectors motionVectors;
     bool showMotionVectorsDebug = false;
+    bool sceneHasWorld = true;
     // Temporal upscaler (RenderCore::IUpscalerProvider, owned by the registry; present calls only the interface).
     // upscaler = the provider that resolved last frame (deactivated when it stops being used); upscalerSet is the
     // composite set with its output as the scene.

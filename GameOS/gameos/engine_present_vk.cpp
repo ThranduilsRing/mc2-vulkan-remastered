@@ -2130,6 +2130,7 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     const auto& aaOutput = scaled ? s.scaledComposite : s.sharedImg;
     bool aaReady;
     { mc2_hitch2::Scope hs("comp.aaPrepare"); aaReady = s.spatialAA.prepare(*s.ctx, aaOutput, aaMode); }
+    aaReady = aaReady && s.sceneHasWorld;   // after prepare: mode 0 there would destroy the images at every menu change
     ZoneNamedN(zCompRec, "VKIsl.Present.CompositeRecord", true);   // VK-ISLAND-TRACY-1 (to fn return)
     VkCommandBuffer cc = s.curCompositeCbuf();
     s.compositePending = false;
@@ -2340,6 +2341,10 @@ void EnginePresentVk::setMotionVectorsDebug(bool on) {
     if (impl_) impl_->showMotionVectorsDebug = on;
 }
 
+void EnginePresentVk::setSceneHasWorld(bool on) {
+    if (impl_) impl_->sceneHasWorld = on;
+}
+
 bool EnginePresentVk::renderNativeCsmShadowDebugOverlay(void* csmArrayView, int layer) {
     if (!created_ || !impl_ || !nativeCompositeArmed_)
         return false;
@@ -2423,6 +2428,7 @@ bool EnginePresentVk::prewarmPipelines() {
     const bool armed = nativeCompositeArmed_, owned = presentImageVkOwned_;
     const auto composites = health_.composite_vk_frames;
     nativeCompositeArmed_ = true;
+    s.sceneHasWorld = true;   // warm the AA passes too; the next endScene sets the real value
     const bool recorded = renderNativeCompositeVisual(1.0f, 0, 0, 1.0f, nullptr,
         false, 0.0f, 0, 0, 0, s.imgW, s.imgH);
     bool submitted = false;

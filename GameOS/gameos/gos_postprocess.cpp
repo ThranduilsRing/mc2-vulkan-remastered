@@ -413,6 +413,7 @@ void gosPostProcess::endScene()
 #ifdef MC2_VULKAN
     auto& present=mc2vk::getOrCreateEnginePresentVk();
     present.setMotionVectorsDebug(showMotionVectors_);
+    present.setSceneHasWorld(sceneHasTerrain_ || prevFrameHadTerrain_);
     bool compositeBegun;
     { mc2_hitch2::Scope hs("post.beginComposite"); compositeBegun = present.beginNativeComposite(); }
     if (compositeBegun) { mc2_hitch2::Scope hs("post.renderComposite"); (void)present.renderNativeCompositeVisual(
