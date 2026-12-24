@@ -108,6 +108,8 @@ void LogisticsScreen::init( FitIniFile& file, const char* staticName, const char
 	ZoneScopedN("LogisticsScreen::init");
 	clear();
 	long fitStatics = 0, fitRects = 0, fitButtons = 0, fitTexts = 0, fitEdits = 0;
+	// A block that exists with count 0 is a stock layout choice; a missing block is a broken mod and is reported.
+	bool hasStatics = false, hasRects = false, hasButtons = false, hasTexts = false, hasEdits = false;
 
 	char blockName[256];
 
@@ -119,6 +121,7 @@ void LogisticsScreen::init( FitIniFile& file, const char* staticName, const char
 		if ( NO_ERR == file.seekBlock( blockName ) )
 		{
 			file.readIdLong( "staticCount", staticCount );
+			hasStatics = true;
 		}
 		staticCount = std::max(0L, staticCount);
 		fitStatics = staticCount;
@@ -151,6 +154,7 @@ void LogisticsScreen::init( FitIniFile& file, const char* staticName, const char
 		if ( NO_ERR == file.seekBlock( blockName ) )
 		{
 			file.readIdLong( "rectCount", rectCount );
+			hasRects = true;
 		}
 		rectCount = std::max(0L, rectCount);
 		fitRects = rectCount;
@@ -182,6 +186,7 @@ void LogisticsScreen::init( FitIniFile& file, const char* staticName, const char
 		if ( NO_ERR == file.seekBlock( blockName ) )
 		{
 			file.readIdLong( "buttonCount", buttonCount );
+			hasButtons = true;
 		}
 		buttonCount = std::max(0L, buttonCount);
 		fitButtons = buttonCount;
@@ -220,6 +225,7 @@ void LogisticsScreen::init( FitIniFile& file, const char* staticName, const char
 		{
 			if ( NO_ERR != file.readIdLong( "TextEntryCount", textCount ) )
 				file.readIdLong( "TextCount", textCount );
+			hasTexts = true;
 		}
 		textCount = std::max(0L, textCount);
 		fitTexts = textCount;
@@ -250,6 +256,7 @@ void LogisticsScreen::init( FitIniFile& file, const char* staticName, const char
 		{
 			if ( NO_ERR != file.readIdLong( "EditCount", editCount ) )
 				file.readIdLong( "EditCount", editCount );
+			hasEdits = true;
 		}
 		editCount = std::max(0L, editCount);
 		fitEdits = editCount;
@@ -273,9 +280,11 @@ void LogisticsScreen::init( FitIniFile& file, const char* staticName, const char
 	}
 
 	if ( layoutNeeds.screen
-		&& ( ( staticName && fitStatics < layoutNeeds.statics ) || ( rectName && fitRects < layoutNeeds.rects )
-			|| ( buttonName && fitButtons < layoutNeeds.buttons ) || ( textName && fitTexts < layoutNeeds.texts )
-			|| ( editName && fitEdits < layoutNeeds.edits ) ) )
+		&& ( ( staticName && ( fitStatics ? fitStatics < layoutNeeds.statics : !hasStatics && layoutNeeds.statics ) )
+			|| ( rectName && ( fitRects ? fitRects < layoutNeeds.rects : !hasRects && layoutNeeds.rects ) )
+			|| ( buttonName && ( fitButtons ? fitButtons < layoutNeeds.buttons : !hasButtons && layoutNeeds.buttons ) )
+			|| ( textName && ( fitTexts ? fitTexts < layoutNeeds.texts : !hasTexts && layoutNeeds.texts ) )
+			|| ( editName && ( fitEdits ? fitEdits < layoutNeeds.edits : !hasEdits && layoutNeeds.edits ) ) ) )
 	{
 		// Warn-level: the screen runs on inert padding. Not counted by the smoke content budget.
 		std::fprintf( stderr, "[CONTENT] kind=layout path=%s msg=short FIT padded to stock size (have/need) statics=%ld/%ld rects=%ld/%ld buttons=%ld/%ld texts=%ld/%ld edits=%ld/%ld%s\n",
