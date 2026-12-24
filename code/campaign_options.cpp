@@ -45,8 +45,6 @@ void CampaignOptions::open( mc2::rules::GameRules& target, mc2::choices::Campaig
 	level = std::clamp( prefs.GameDifficulty, 0L, 3L );
 	setDefsElementText( key( "text.title" ), newCampaign ? "NEW CAMPAIGN" : "CAMPAIGN OPTIONS" );
 	setDefsElementText( key( "button.accept" ), newCampaign ? "START" : "APPLY" );
-	for ( const char* button : kFooter ) setDefsElementTextColor( key( button ), kBlue );
-	setDefsElementTextColor( key( "button.accept" ), kOrange );
 	moveTo( kMountX, kMountY );
 	focus = 0;
 	showFocus = false;
@@ -181,7 +179,7 @@ CampaignOptions::Pressed CampaignOptions::step()
 	LogisticsScreen::update();
 	const auto mouse = ImGui::GetIO().MousePos;
 	const auto delta = ImGui::GetIO().MouseDelta;
-	const bool click = userInput->isLeftClick();
+	const bool click = userInput->isLeftClick() || userInput->isLeftDoubleClick();	// quick clicks on two boxes arrive as a double click
 	for ( std::size_t i = 0; i < rows.size() + 3; ++i )
 	{
 		Place at{};
@@ -209,6 +207,8 @@ CampaignOptions::Pressed CampaignOptions::step()
 
 void CampaignOptions::draw()
 {
+	for ( std::size_t i = 0; i < 3; ++i )
+		setDefsElementTextColor( key( kFooter[i] ), focus == rows.size() + i ? kWhite : i == 2 ? kOrange : kBlue );
 	LogisticsScreen::render( 0, 0 );
 	Place top{};
 	if ( rows.empty() || !place( rows[0], top ) ) return;
