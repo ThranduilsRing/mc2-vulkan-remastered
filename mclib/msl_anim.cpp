@@ -260,50 +260,28 @@ long TG_AnimateShape::LoadTGMultiShapeAnimationFromASE (mc2::czstring fileName, 
 		//----------------------------------------
 		// Check for valid ASE Header data.
 		if (S_strnicmp(ASE_HEADER,reinterpret_cast<char *>(aseContents),strlen(ASE_HEADER)) != 0)
+		{
+			free(aseContents);
 			return(-1);
-	
+		}
+
 		//------------------------------------------
-		// Get first frame of animation from header
-		long firstFrame, lastFrame;
-		char *frameId = strstr(reinterpret_cast<char *>(aseContents),ASE_ANIM_FIRST_FRAME);
-		gosASSERT(frameId != nullptr);
-		frameId += strlen(ASE_ANIM_FIRST_FRAME)+1;
-	
-		char numData[512];
-		GetNumberData(frameId,numData);
-		firstFrame = atol(numData);
-	
-		frameId = strstr(reinterpret_cast<char *>(aseContents),ASE_ANIM_LAST_FRAME);
-		gosASSERT(frameId != nullptr);
-	
-		frameId += strlen(ASE_ANIM_LAST_FRAME)+1;
-	
-		GetNumberData(frameId,numData);
-		lastFrame = atol(numData);
-	
-		//gosASSERT(firstFrame == 0);
-		gosASSERT(firstFrame <= lastFrame);
-	
-		//if (firstFrame == lastFrame)
-			//No Animation data at all. Possible?
-	
-		long numFrames = (lastFrame - firstFrame) + 1;
-	
-		frameId = strstr(reinterpret_cast<char *>(aseContents),ASE_ANIM_FRAME_SPEED);
-		gosASSERT(frameId != nullptr);
-	
-		frameId += strlen(ASE_ANIM_FRAME_SPEED)+1;
-	
-		GetNumberData(frameId,numData);
-		float frameRate = static_cast<float>(atof(numData));
-	
-		frameId = strstr(reinterpret_cast<char *>(aseContents),ASE_ANIM_TICKS_FRAME);
-		gosASSERT(frameId != nullptr);
-	
-		frameId += strlen(ASE_ANIM_TICKS_FRAME)+1;
-	
-		GetNumberData(frameId,numData);
-		float tickRate = static_cast<float>(atof(numData));
+		// Frame range and rates from the header. A file without them is refused: same frame limit as the binary form.
+		char firstText[512], lastText[512], speedText[512], ticksText[512];
+		char *aseText = reinterpret_cast<char *>(aseContents);
+		const bool complete = GetKeyNumber(aseText,ASE_ANIM_FIRST_FRAME,firstText) && GetKeyNumber(aseText,ASE_ANIM_LAST_FRAME,lastText)
+			&& GetKeyNumber(aseText,ASE_ANIM_FRAME_SPEED,speedText) && GetKeyNumber(aseText,ASE_ANIM_TICKS_FRAME,ticksText);
+		const long firstFrame = complete ? atol(firstText) : 0;
+		const long lastFrame = complete ? atol(lastText) : 0;
+		if (!complete || lastFrame < firstFrame || static_cast<long long>(lastFrame) - firstFrame >= 100000)
+		{
+			MC2_LOG(Io, Error, "[ASE_ANIM_BAD] file={} (no usable frame range or rate in the header; not loaded)", fileName);
+			free(aseContents);
+			return(-1);
+		}
+		const long numFrames = (lastFrame - firstFrame) + 1;
+		float frameRate = static_cast<float>(atof(speedText));
+		float tickRate = static_cast<float>(atof(ticksText));
 	
 		//----------------------------------------------------------------------------
 		// For each TG_Shape in MultiShape passed in, find any and all animation Data

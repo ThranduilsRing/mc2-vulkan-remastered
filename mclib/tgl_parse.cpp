@@ -20,8 +20,15 @@
 // Files will require user intervention to parse!!
 long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 {
+	const auto refuse = [&](mc2::czstring missing)
+	{
+		MC2_LOG(Io, Error, "[ASE_NODE_BAD] file={} node={} has no {}; not loaded", fileName, nodeId, missing);
+		init();
+		return -1L;
+	};
 	char *nodeName = strstr(reinterpret_cast<char *>(aseBuffer),ASE_NODE_NAME);
-	gosASSERT(nodeName != nullptr);
+	if (!nodeName)
+		return refuse(ASE_NODE_NAME);
 
 	char nodeString[1024];
 	nodeName += strlen(ASE_NODE_NAME)+1;
@@ -59,30 +66,36 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 	}
 
 	nodeName = strstr(reinterpret_cast<char *>(aseBuffer),ASE_NODE_POS);
-	gosASSERT(nodeName != nullptr);
+	if (!nodeName)
+		return refuse(ASE_NODE_POS);
 
-	nodeName += strlen(ASE_NODE_POS)+1;
+	nodeName += strlen(ASE_NODE_POS);
+	if (*nodeName)
+		nodeName++;
 
 	char numData[512];
-
-	GetNumberData(nodeName,numData);
-	nodeCenter.x = -static_cast<float>(atof(numData));
-	nodeName += strlen(numData)+1;
-
-	GetNumberData(nodeName,numData);
-	nodeCenter.z = static_cast<float>(atof(numData));
-	nodeName += strlen(numData)+1;
-
-	GetNumberData(nodeName,numData);
-	nodeCenter.y = static_cast<float>(atof(numData));
+	float center[3];
+	for (float & value : center)
+	{
+		if (!strpbrk(nodeName,"+-.0123456789"))
+			return refuse(ASE_NODE_POS);
+		GetNumberData(nodeName,numData);
+		value = static_cast<float>(atof(numData));
+		nodeName += strlen(numData);
+		if (*nodeName)
+			nodeName++;
+	}
+	nodeCenter.x = -center[0];
+	nodeCenter.z = center[1];
+	nodeCenter.y = center[2];
 
 	char *vertexCount = strstr(reinterpret_cast<char *>(aseBuffer),ASE_NUM_VERTEX);
-	gosASSERT(vertexCount != nullptr);
-	
+	if (!vertexCount)
+		return refuse(ASE_NUM_VERTEX);
+
 	//sebi: ORIG BUG FIX
 	//vertexCount += strlen(ASE_NUM_FACE)+1;
-	vertexCount += strlen(ASE_NUM_VERTEX)+1;
-	numTypeVertices = atol(vertexCount);
+	numTypeVertices = atol(vertexCount + strlen(ASE_NUM_VERTEX));
 	if (numTypeVertices == 0)			//NO Data for this node.  WARN and then do NOT allocate anything!
 	{
 #ifdef _DEBUG
@@ -95,10 +108,10 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 	}
 
 	char *faceCount = strstr(reinterpret_cast<char *>(aseBuffer),ASE_NUM_FACE);
-	gosASSERT(faceCount != nullptr);
-		
-	faceCount += strlen(ASE_NUM_FACE)+1;
-	numTypeTriangles = atol(faceCount);
+	if (!faceCount)
+		return refuse(ASE_NUM_FACE);
+
+	numTypeTriangles = atol(faceCount + strlen(ASE_NUM_FACE));
 	gosASSERT(numTypeTriangles != 0);
 
 	if (numTypeVertices > kMaxShapeVertices || numTypeTriangles > kMaxShapeTriangles)

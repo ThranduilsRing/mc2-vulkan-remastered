@@ -88,6 +88,7 @@ extern bool renderTGLShapes;
 
 // Free functions defined in the split pieces.
 void GetNumberData (char *rawData, char *result);
+bool GetKeyNumber (char *text, mc2::czstring key, char *result);
 void GetWordData (char *rawData, char *result);
 void GetNameData (char *rawData, char *result);
 
