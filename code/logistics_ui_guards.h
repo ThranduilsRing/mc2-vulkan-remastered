@@ -50,7 +50,7 @@ inline bool isShippingCampaign(std::string_view campaignFile, std::string_view m
 {
     if (!mountedModId.empty()) return false;
     std::string n(campaignFile);
-    for (char& c : n) c = (c == '\') ? '/' : static_cast<char>((c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c);
+    for (char& c : n) c = (c == '\\') ? '/' : static_cast<char>((c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c);
     constexpr std::string_view tail = "campaign/campaign.fit";
     if (n.size() < tail.size() || n.compare(n.size() - tail.size(), tail.size(), tail) != 0) return false;
     return n.size() == tail.size() || n[n.size() - tail.size() - 1] == '/';
