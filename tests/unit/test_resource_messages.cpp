@@ -278,6 +278,18 @@ String {
  source = "cveg_dll"
 }
 String {
+ key = "dep.test.help"
+ text = "LRM10 RACK help"
+ legacyId = 46121
+ source = "cveg_dll"
+}
+String {
+ key = "dep.test.tip"
+ text = "Dep tip"
+ legacyId = 30100
+ source = "cveg_dll"
+}
+String {
  key = "dep.test.rack"
  text = "LRM10 Rack"
  legacyId = 32121
@@ -293,6 +305,7 @@ LegacyTextAlias {
 
     const std::string stock = stockTemplate(27025);
     const std::string stockAlias = stockTemplate(27026);
+    const std::string stockTooltip = stockTemplate(30100);
     MC2Strings::SetCampaignFamilyProbe([] { return false; });
     MC2Strings::LoadOverlayFile(path.c_str());
     CHECK(std::string(MC2Strings::GetByLegacyId(27025)) == stock);
@@ -301,6 +314,8 @@ LegacyTextAlias {
     CHECK(std::string(MC2Strings::GetByLegacyId(99991)) == "Only here");
     CHECK(std::string(MC2Strings::GetByLegacyId(30442)) == "Archer");      // unit and component names stay with the layer
     CHECK(std::string(MC2Strings::GetByLegacyId(32121)) == "LRM10 Rack");
+    CHECK(std::string(MC2Strings::GetByLegacyId(46121)) == "LRM10 RACK help");  // component help text
+    CHECK(std::string(MC2Strings::GetByLegacyId(30100)) == stockTooltip);        // tooltips stay with the base
 
     MC2Strings::SetCampaignFamilyProbe([] { return true; });
     MC2Strings::LoadOverlayFile(path.c_str());
