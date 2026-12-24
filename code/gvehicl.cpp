@@ -12,6 +12,7 @@
 #include "mc2fmt.h"
 #include "world/visibility_input.h"
 #include "vehicle_crush.h"
+#include "pilot_drive.h"
 
 
 constexpr double TURN_THRESHOLD = 20.0;
@@ -280,12 +281,16 @@ bool GroundVehicleType::handleCollision (GameObjectPtr collidee, GameObjectPtr c
 		case GROUNDVEHICLE:
 		case ELEMENTAL:
 		{
-			if (collidee->isFriendly(collider) && (collidee->getCommanderId() == collider->getCommanderId()))
+			// An unpiloted mech takes an allied vehicle (another commander's) as its own side too: no collision damage (0.1.4 passed it).
+			if (collidee->isFriendly(collider) && (collidee->getCommanderId() == collider->getCommanderId() ||
+				(collider->getObjectClass() == BATTLEMECH && !mc2::pilot::isPossessed(static_cast<const BattleMech*>(collider)))))
 				sameTeam = true;
 
 			// A mech steps on any light vehicle, friend or foe. BattleMech::update crushes it the moment the step touches it (radius and closing); this cell-based
 			// path stays as the net for movers that do not step there (a jump landing) and crushes only a vehicle the mech actually touches.
+			// A friendly vehicle is crushed only by the mech the player pilots; otherwise the old rule below applies (0.1.4).
 			if (collider->getObjectClass() == BATTLEMECH && !collidee->isDestroyed() &&
+				!(collidee->isFriendly(collider) && !mc2::pilot::isPossessed(static_cast<const BattleMech*>(collider))) &&
 				mc2::collision::vehicleContact(collider->getTonnage(), collidee->getTonnage()) == mc2::collision::VehicleContact::Crush &&
 				!(static_cast<GroundVehiclePtr>(collidee))->isCaptureTargetOf(collider)) {
 				const glm::vec3 a = collider->getPosition();

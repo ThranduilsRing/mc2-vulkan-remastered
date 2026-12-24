@@ -40,6 +40,7 @@ inline float mechContactExtent(float extent) {
 enum class StepResult { Pass, Crush, Block };
 
 struct VehicleFacts {
+	bool friendly = false;   // of the mech's own side or an allied one: only a mech the player pilots touches it
 	bool exists = true, tangible = true, destroyed = false, disabled = false;   // a wreck, a disabled hulk and a withdrawn vehicle are not in the way
 	float tons = 0.0f, extent = 0.0f;
 	long level = 0;
@@ -56,6 +57,8 @@ struct MechStep {
 
 inline StepResult mechStepVsVehicle(const MechStep& m, const VehicleFacts& v) {
 	if (!v.exists || !v.tangible || v.destroyed)
+		return StepResult::Pass;
+	if (v.friendly && !m.piloted)   // as in 0.1.4: an ordered lance passes its own side's vehicles, no stop and no damage
 		return StepResult::Pass;
 	if (!m.piloted && v.disabled)   // the path planner skips disabled movers, so an AI mech's path runs through them
 		return StepResult::Pass;
