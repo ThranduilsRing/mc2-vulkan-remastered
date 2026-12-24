@@ -1127,6 +1127,8 @@ public:
 		
 		virtual void setAwake (bool state);
 
+		void linkUp (void);				// a waiting unit of the player joins the force: unit bar, selection, sensors
+
 		virtual bool isMarine(void) 
 		{
 			return(pathLocks == false);

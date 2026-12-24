@@ -173,7 +173,8 @@ long BattleMech::update (void)
 			// home mover's link-up state ~once/sec so the latch is
 			// observable in the field. Default OFF = no output.
 			static const bool s_linkupTrace = false;
-			const bool linkupLos =
+			// A unit the mission starts inactive waits for its script (Mover::setAwake), however soon it is seen.
+			const bool linkupLos = getAwake() &&
 				Team::home->teamLineOfSight(position, getAppearRadius());
 			if (s_linkupTrace && ((turn & 31) == 0))
 			{
@@ -191,18 +192,8 @@ long BattleMech::update (void)
 						static_cast<int>(getPartId()), getName() ? getName() : "(null)");
 					fflush(stdout);
 				}
-				mission->missionInterface->addMover(this);
-				setSelected(1);
+				linkUp();
 				pilot->corePower(true);
-				setOnGUI(true);
-				// Mod-tolerance: MC2X stub-substituted chassis can reach
-				// update() with sensorSystem still NULL (no COMPONENT_FORM_SENSOR
-				// in inventory, and the init-time fallback at BattleMech::init
-				// could not allocate). Writing ->broken on a NULL sensor is a
-				// WRITE at offset 0x28 (the 'broken' member) — the recurring
-				// MC2X mid-campaign crash. Skip the flag write when absent.
-				if (sensorSystem)
-					sensorSystem->broken = false;
 			}
 			else
 			{
