@@ -102,7 +102,7 @@ def campaign_file_text(key: str, entries: list[Entry], texts: dict[str, tuple[st
 
 def _quiet() -> None:
     """A helper process: its lines would land between those of the others."""
-    sys.stdout = open(os.devnull, "w")
+    sys.stdout = sys.stderr = open(os.devnull, "w")
 
 
 def convert_campaign(mc1_root: Path, keys: list[str], template_root: Path, out_missions: Path,
