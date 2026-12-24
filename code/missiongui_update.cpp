@@ -15,6 +15,7 @@
 #include "../GameOS/gameos/gos_render.h"
 #include "Gates/render_options.h"
 #include "Gates/health_bars.h"
+#include "net/match_ui.h"
 #include "net/runtime.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include <vector>
@@ -480,7 +481,8 @@ void MissionInterfaceManager::update (void)
 	if (guiFrozen)
 	{
 		userInput->setMouseCursor(mState_TUTORIALS);
-		userInput->setMousePos(Environment.screenWidth * 0.5f,Environment.screenHeight * 0.5f);
+		if (!mc2::net::leaveQuestion.open())	// the player must reach its buttons
+			userInput->setMousePos(Environment.screenWidth * 0.5f,Environment.screenHeight * 0.5f);
 		controlGui.update( isPaused() && !isPausedWithoutMenu(), false );
 		return;
 	}
