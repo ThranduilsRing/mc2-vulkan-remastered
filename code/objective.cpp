@@ -417,6 +417,11 @@ static bool MoverCanBeObjectiveTarget(const MoverPtr pMover) {
 	return pMover->getTeamId() >= 0;
 }
 
+// An enemy unit of the objective: a real team that is not the objective's own. Your own losses are not enemies.
+static bool MoverIsEnemyUnit(const MoverPtr pMover, long alignment) {
+	return MoverCanBeObjectiveTarget(pMover) && pMover->getTeamId() != alignment;
+}
+
 objective_status_type CDestroyAllEnemyUnits::Status() {
 	long numMovers = ObjectManager->getNumMovers();
 	long i;
@@ -577,7 +582,8 @@ objective_status_type CCaptureOrDestroyNumberOfEnemyUnits::Status() {
 	for (i = 0; i < numMovers; i+= 1) {
 		MoverPtr pMover = ObjectManager->getMover(i);
 		assert(pMover);
-		if (pMover->getTeamId() != Alignment() && MoverCanBeObjectiveTarget(pMover))
+		// A captured enemy is on your team now: the mark `salvaged` (saved in MRKS) says it changed sides.
+		if ((pMover->getTeamId() != Alignment() || pMover->salvaged) && MoverCanBeObjectiveTarget(pMover))
 			if (MoverIsDeadOrDisabled(pMover) || MoverIsCaptured(pMover, Alignment())/*redundant?*/) {
 				numCapturedOrDestroyed += 1;
 			}
@@ -692,7 +698,7 @@ objective_status_type CDeadOrFledAllEnemyUnits::Status() {
 	for (i = 0; i < numMovers; i+= 1) {
 		MoverPtr pMover = ObjectManager->getMover(i);
 		assert(pMover);
-		if (MoverCanBeObjectiveTarget(pMover) && !MoverIsDeadOrDisabledOrFled(pMover)) {
+		if (MoverIsEnemyUnit(pMover, Alignment()) && !MoverIsDeadOrDisabledOrFled(pMover)) {
 			return OS_UNDETERMINED;
 		}
 	}
@@ -706,7 +712,7 @@ objective_status_type CDeadOrFledNumberOfEnemyUnits::Status() {
 	for (i = 0; i < numMovers; i+= 1) {
 		MoverPtr pMover = ObjectManager->getMover(i);
 		assert(pMover);
-		if (MoverCanBeObjectiveTarget(pMover) && MoverIsDeadOrDisabledOrFled(pMover)) {
+		if (MoverIsEnemyUnit(pMover, Alignment()) && MoverIsDeadOrDisabledOrFled(pMover)) {
 			numDeadOrFled += 1;
 		}
 	}

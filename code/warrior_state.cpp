@@ -9,6 +9,7 @@
 #include "mc2fmt.h"
 #include "tacorder_terrain_queue.h"
 #include "warrior_pilot_codec.h"
+#include "warrior_ai_rules.h"
 static_assert(MAX_QUEUED_TACORDERS_PER_WARRIOR == 16, "WQT2 target count must match the runtime queue");
 
 
@@ -138,12 +139,10 @@ long MechWarrior::calcTacOrder (long goalAction,
 					turretThreat = getLastTarget()->getThreatRating();
 		GameObjectPtr turretTarget = calcTurretThreats(turretRange, turretThreat);
 		if (turretTarget) {
-			if (turretTarget->getObjectClass() == TURRET)
-				currentAction = GOAL_ACTION_ATTACK;
-			else if (turretTarget->getCaptureBlocker(getVehicle()))
-				goalAction = GOAL_ACTION_ATTACK;
-			else
-				currentAction = canCapture ? GOAL_ACTION_CAPTURE : GOAL_ACTION_ATTACK;
+			using mc2::warrior_ai::TurretPick;
+			const TurretPick pick = turretTarget->getObjectClass() == TURRET ? TurretPick::Turret
+				: turretTarget->getCaptureBlocker(getVehicle()) ? TurretPick::BlockedControl : TurretPick::Control;
+			currentAction = mc2::warrior_ai::turretAssessedAction<long>(currentAction, pick, canCapture, GOAL_ACTION_ATTACK, GOAL_ACTION_CAPTURE);
 			currentWID = turretTarget->getWatchID();
 			currentLocation = glm::vec3(0.0f);
 			currentTarget = turretTarget;
@@ -382,6 +381,9 @@ long MechWarrior::calcTacOrder (long goalAction,
 				currentLocation = glm::vec3(0.0f);
 				currentTarget = blockerList[blockerToAttack];
 			}
+			// Clear the defender through the attack path (gates and walls on the way included); a capture order cannot.
+			if (mc2::warrior_ai::captureStep(numBlockers > 0) == mc2::warrior_ai::CaptureStep::AttackDefender)
+				return calcTacOrder(GOAL_ACTION_ATTACK, currentWID, currentLocation, -1.0, aggressiveness, searchDepth, -1.0, 0, newTacOrder);
 			GlobalPathStep globalPath[MAX_GLOBAL_PATH];
 			long numSteps = getVehicle()->calcGlobalPath(globalPath, currentTarget, nullptr, true);
 			if (numSteps > 0) {

@@ -1398,6 +1398,19 @@ mc2_height_slice(terrain_gesture_status mclib/bdactor.cpp "\t// Check if object 
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_gesture_status.inc" CONTENT "${terrain_gesture_status}")
 set_source_files_properties(test_terrain_dirty_queue.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 # Header-only economy rule helpers (code/economy_rules.h); before the selected-tier snapshot below so `--only` can select it.
+# Header-only AI rules (code/warrior_ai_rules.h) and the game's own objective Status() bodies, sliced from code/objective.cpp.
+mc2_height_slice(objective_mover_state code/objective.cpp "static bool MoverIsDeadOrDisabled(const MoverPtr pMover)" "static bool MoverIsCaptured(const long pMoverWID")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objective_mover_state.inc" CONTENT "${objective_mover_state}")
+mc2_height_slice(objective_mover_target code/objective.cpp "static bool MoverCanBeObjectiveTarget(const MoverPtr pMover)" "objective_status_type CDestroyAllEnemyUnits::Status()")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objective_mover_target.inc" CONTENT "${objective_mover_target}")
+mc2_height_slice(objective_deadorfled code/objective.cpp "objective_status_type CDeadOrFledAllEnemyUnits::Status()" "objective_status_type CDeadOrFledSpecificEnemyUnit::Status()")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objective_deadorfled.inc" CONTENT "${objective_deadorfled}")
+mc2_height_slice(objective_capnum code/objective.cpp "objective_status_type CCaptureOrDestroyNumberOfEnemyUnits::Status()" "bool CCaptureOrDestroySpecificEnemyUnit::Read")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objective_capnum.inc" CONTENT "${objective_capnum}")
+mc2_height_slice(objective_mover_marks code/mover.h "unsigned char saveMarkBits (void) const {" "// MC2_DIAG_TAGS=CONTACT_VIS")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objective_mover_marks.inc" CONTENT "${objective_mover_marks}")
+target_sources(mc2_tests PRIVATE test_warrior_ai_rules.cpp test_brain_abl_objective_guards.cpp)
+set_source_files_properties(test_brain_abl_objective_guards.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 target_sources(mc2_tests PRIVATE test_mission_results_gate.cpp test_pilot_camera.cpp test_pilot_drive_core.cpp test_static_footprint.cpp test_lod_pop_census.cpp test_pilot_weapon_groups.cpp test_pilot_targeting.cpp test_economy_rules.cpp test_campaign_economy.cpp test_screen_layer_order.cpp test_techbrain_layer.cpp test_difficulty_estimate.cpp test_attack_goal_rules.cpp test_wasd_layout.cpp)
 
 # Campaign supply and vehicle salvage seams: verbatim slices of the production decisions (regenerated on source change); the

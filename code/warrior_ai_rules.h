@@ -1,0 +1,36 @@
+// Pure rules from the AI goal dispatch and TechBrain code (warrior_state.cpp, techbrain_layer.cpp), header-only so
+// tests/unit/test_warrior_ai_rules.cpp covers them without the sim.
+#pragma once
+
+#include <cstdint>
+
+namespace mc2::warrior_ai {
+
+// calcTacOrder turret assessment: the action the order dispatches on once a turret threat was picked.
+enum class TurretPick { Turret, BlockedControl, Control };
+template <class Action>
+constexpr Action turretAssessedAction(Action current, TurretPick pick, bool canCapture, Action attack, Action capture) {
+	switch (pick) {
+		case TurretPick::Turret:         return attack;
+		case TurretPick::BlockedControl: return attack;   // clear the defenders first
+		case TurretPick::Control:        return canCapture ? capture : attack;
+	}
+	return current;
+}
+
+// calcTacOrder capture goal: with a defender blocking the capture the defender is attacked (stock sent a capture order at it).
+enum class CaptureStep { Capture, AttackDefender };
+constexpr CaptureStep captureStep(bool blocked) { return blocked ? CaptureStep::AttackDefender : CaptureStep::Capture; }
+
+// TechBrain layer: whether it keeps thinking for this unit. Under the authored pursuit order, or while it withdraws under its
+// own retreat order (or that order ended at the post), so morale keeps updating and the unit can rally. Any other order wins.
+constexpr bool techBrainEngaged(bool authoredPursuit, bool withdrawing, bool ownMoveOrder, bool noOrder) {
+	return authoredPursuit || (withdrawing && (ownMoveOrder || noOrder));
+}
+
+// TechBrain layer: contacts count for a unit that is not on the authored pursuit order only while it withdraws, and the morale step
+// runs for a withdrawing unit even with no enemy in sight (that is how it steadies); an idle unit with nothing in sight sleeps.
+constexpr bool techBrainCountsContacts(bool authoredPursuit, bool withdrawing) { return authoredPursuit || withdrawing; }
+constexpr bool techBrainMoraleStepRuns(int candidates, bool withdrawing) { return candidates > 0 || withdrawing; }
+
+}  // namespace mc2::warrior_ai
