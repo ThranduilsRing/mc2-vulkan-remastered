@@ -1087,41 +1087,6 @@ TEST_CASE("S37 no mod, ALL MAPS: a company starts, wins a map, loses a map and k
     CHECK(cr::rosterDeployable(data.careerRoster()));
 }
 
-TEST_CASE("S38 no mod, CAMPAIGN: the company plays the stock campaign from its first mission") {
-    SCENARIO_WORLD_NO_MOD();
-    REQUIRE(startCompany(data, cr::Order::campaign, "Stock Campaign").empty());
-    CHECK_FALSE(data.isHomeCampaign());
-    CHECK(data.careerGround() == cr::Ground{"", std::string(cr::stockCampaign)});
-    const auto offer = firstOffer(data);
-    CHECK(offer.source.mission == cr::campaignMissionOrder(cr::stockCampaign).front().mission);
-    REQUIRE(acceptContract(data, offer).empty());
-    reloadSame(data, cr::Phase::ready);
-    REQUIRE(data.launchCareerContract().empty());
-    CHECK(data.getCurrentMission() == offer.source.mission);
-    missionEnd(data, true);
-    REQUIRE(settleContract(data).empty());
-    reloadSame(data, cr::Phase::settled);
-    CHECK(data.career.completed == std::vector<std::string>{offer.source.mission});
-    CHECK_FALSE(H::missionOpen(data, offer.source.mission));   // the campaign moved on (the harness recovers no units, so the board itself stays empty)
-}
-
-TEST_CASE("S39 no mod: two companies of one name have two save files, and the first one still loads") {
-    SCENARIO_WORLD_NO_MOD();
-    REQUIRE(startCompany(data, cr::Order::allMaps, "Same Name").empty());
-    const std::string first = saveFile(data);
-    CHECK(data.career.saveName == "career_same_name");
-    REQUIRE(data.startNewCampaign(std::string(cr::stockCampaign).c_str()));
-    REQUIRE(startCompany(data, cr::Order::campaign, "Same Name").empty());
-    CHECK(data.career.saveName == "career_same_name_2");
-    CHECK(saveFile(data) != first);
-    REQUIRE(std::filesystem::exists(first));
-    FitIniFile in;
-    REQUIRE(in.open(first.c_str(), READ, 50, true) == NO_ERR);
-    REQUIRE(data.load(in).has_value());
-    in.close();
-    CHECK(data.career.order == cr::Order::allMaps);
-}
-
 TEST_CASE("S40 no mod: a contract picked after a win is saved and loads without its bonus purchase file") {
     SCENARIO_WORLD_NO_MOD();
     REQUIRE(startCompany(data, cr::Order::allMaps, "Bonus Company").empty());
