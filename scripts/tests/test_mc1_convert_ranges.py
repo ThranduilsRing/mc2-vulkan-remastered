@@ -24,6 +24,15 @@ class Ranges(unittest.TestCase):
         sheet = "Item12MasterId,68,-1,-1,16,C Standard Sensors,1\r\nItem13MasterId,94,-1,-1,16,Standard Optics,1\r\n"
         self.assertEqual(ranges.clan_sensor(sheet), sheet.replace("16,C", "17,C"))
 
+    def test_sight_goes_by_the_ground_level(self):
+        mc1 = list(range(256))   # tile count = level
+        table = ranges.sight_table("l[256] VisualRangeTable =\n\t" + ",".join(map(str, mc1)) + "\n\n")
+        for level in range(1, 23):
+            self.assertEqual(table[int((level * 22 - 16) / (484 / 256))], level)
+        out = ranges.with_sight("l[256] VisualRangeTable =\r\n\t9,9,\r\n\t9,9\r\n\r\n[X]\r\n", table)
+        self.assertEqual(out.count(","), 255)
+        self.assertTrue(out.endswith("\r\n\r\n[X]\r\n"))
+
     def test_the_legs_speed_up_as_much_as_the_run(self):
         ini = "".join(f"[Gestures{g}]\nf StartVel={a}\nf EndVel={b}\n" for g, a, b in ((4, 12.0, 12.0), (6, 12.0, 27.0), (7, 27.0, 27.0), (8, 27.0, 12.0)))
         out, factor = speeds.run_ini(ini, 36.0)

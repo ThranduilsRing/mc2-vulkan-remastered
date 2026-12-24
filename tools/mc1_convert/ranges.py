@@ -6,6 +6,8 @@ both, but MC1 shoots farther (75/150/225 m against 60/120/180) and its Short/Med
 campaign is mounted; there it hides a gamesys.fit of a rule pack such as Magic Gamesys Tweaks.
 
 The sensors too: MC2's standard sensor reaches 1 m (its 'Mechs only see), MC1's 350 m. They go as single cells into compbas_changes.csv.
+
+And the sight: MC1 has a table by the ground's level (100 m in the lowlands, 1000 m on the highest hills), MC2 225 m everywhere.
 """
 
 from __future__ import annotations
@@ -14,10 +16,12 @@ import csv
 import io
 import re
 from collections import Counter
+from math import ceil
 from pathlib import Path
 
 from .errors import ConvertError
 from .fst import Mc1Fst
+from .heights import LEVEL_WU, PLANE_BELOW_LEVEL_WU
 
 NAME = "data/missions/gamesys.fit"
 BANDS = ("Short", "Medium", "Long")
@@ -55,6 +59,27 @@ def clan_sensor(sheet: str) -> str:
     """A 'Mech's file with MC2's Clan sensor. The Clan 'Mechs come from packs whose parts table has a Clan sensor at 16; in MC2's
     table that is a camera, so such a 'Mech had no sensor at all."""
     return re.sub(r"(?m)^(Item\d+MasterId,[^,\r\n]*,[^,\r\n]*,[^,\r\n]*,)16(?=,C Standard Sensors,)", r"\g<1>17", sheet)
+
+
+def sight_table(gamesys: str) -> list[int]:
+    """MC1's VisualRangeTable (tiles by ground level) in our steps: GameObject::lineOfSightRange counts 256 steps from the water to
+    UserMax 500. The water is taken at level 1, as in all missions but 0303 and one more, whose hills then see less than in MC1."""
+    block = re.search(r"(?ms)^l\[256\] VisualRangeTable\s*=(.*?)^\s*$", gamesys)
+    tiles = [int(x) for x in re.findall(r"\d+", re.sub(r"//.*", "", block[1]))] if block else []
+    if len(tiles) != 256:
+        raise ConvertError(f"MC1 gamesys.fit: VisualRangeTable has {len(tiles)} values")
+    water = LEVEL_WU - PLANE_BELOW_LEVEL_WU
+    # a step belongs to the higher of its two levels, as MC1 takes a tile's highest corner; 0.01 = rounding
+    return [tiles[ceil((i * (500 - water) / 256 + water) / LEVEL_WU - 0.01)] for i in range(256)]
+
+
+def with_sight(text: str, table: list[int]) -> str:
+    eol = "\r\n" if "\r\n" in text else "\n"
+    rows = ("," + eol).join("\t" + ",".join(map(str, table[i:i + 16])) for i in range(0, 256, 16))
+    out, n = re.subn(r"(l\[256\] VisualRangeTable\s*=)[\s\d,]*\d", lambda m: m[1] + eol + rows, text)
+    if n != 1:
+        raise ConvertError(f"stock gamesys.fit: {n} times VisualRangeTable")
+    return out
 
 
 def gamesys_text(stock: str, spans: list[tuple[float, float]], orders: list[float]) -> str:
@@ -95,5 +120,6 @@ def write(mc1_root: Path, data: Path, stock_root: Path) -> list[tuple[float, flo
     cells.write_bytes(("\r\n".join(lines) + "\r\n").encode("latin-1"))
     path = Path(data) / "missions/gamesys.fit"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(gamesys_text(stock.decode("latin-1"), spans, orders).encode("latin-1"))
+    text = with_sight(gamesys_text(stock.decode("latin-1"), spans, orders), sight_table(gamesys))
+    path.write_bytes(text.encode("latin-1"))
     return spans
