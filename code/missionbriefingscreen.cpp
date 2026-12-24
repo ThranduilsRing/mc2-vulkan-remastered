@@ -22,6 +22,7 @@
 #include"packet.h"
 #include "../res/resource.h"
 #include"objective.h"
+#include"tacmap.h"
 #include"multplyr.h"
 #include"chatwindow.h"
 #include"gamesound.h"
@@ -703,6 +704,10 @@ void MissionBriefingScreen::begin()
 	FitIniFile fitFile;
 	fitFile.open( fitPath );
 
+	long turned = 0;
+	if ( NO_ERR == fitFile.seekBlock( "TacMap" ) ) fitFile.readIdLong( "Rotate45", turned );
+	mapTurned = turned == 1;
+
 	// put initial divider in list box
 	addItem(IDS_MN_DIVIDER, 0xff005392, -1);
 
@@ -922,6 +927,7 @@ void MissionBriefingScreen::setupDropZone( float fX, float fY, float mapWidth, f
 	dropZoneButton.showGUIWindow( true );
 	dropZoneFx = ( fX / mapWidth + 1.f ) * 0.5f;
 	dropZoneFy = ( -fY / mapHeight + 1.f ) * 0.5f;
+	if ( mapTurned ) TacMap::turn45( dropZoneFx, dropZoneFy );
 
 
 }
@@ -1076,6 +1082,7 @@ void MissionBriefingScreen::addObjectiveButton( float fX, float fY, int count, i
 			// map-fraction (0..1) of this marker, for drawing on the scaled defs map.
 			objMarkerFx[i] = ( fX / mapWidth + 1.f ) * 0.5f;
 			objMarkerFy[i] = ( -fY / mapHeight + 1.f ) * 0.5f;
+			if ( mapTurned ) TacMap::turn45( objMarkerFx[i], objMarkerFy[i] );
 			break;
 		}
 	}

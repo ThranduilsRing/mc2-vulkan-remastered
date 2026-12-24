@@ -23,6 +23,8 @@ class TacMap
 	TacMap();
 	// Reset from the mission FIT on every load; absent in stock missions.
 	static inline bool rotate45 = false;
+	// A place on the map picture (0..1 across and down) of a mission whose picture stands on its corner.
+	static void turn45( float& x, float& y ) { const float c = x, r = y; x = 0.5f + c - r; y = c + r - 0.5f; }
 
 	static void worldToTacMap( glm::vec3& world, int xOffset, int yOffset, int xSize, int ySize, gos_VERTEX& tac );
 	static void tacMapToWorld( const Stuff::Vector2DOf<long>& screen, int xSize, int ySize,  glm::vec3& world );
