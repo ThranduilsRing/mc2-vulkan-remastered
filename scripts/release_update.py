@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -288,10 +289,25 @@ def git_tree(repo: Path, prefix: str, listing: Path) -> dict[str, bytes]:
     return files
 
 
+def converter_files(repo: Path) -> dict[str, bytes]:
+    """The campaign converters of the modkit: folder modkit/ of the tools commit that release_modkit_tools.txt names, exactly the files it lists."""
+    rows = [l.strip() for l in (repo / "scripts/release_modkit_tools.txt").read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
+    commit = rows.pop(0).removeprefix("commit ")
+    tools = os.environ.get("MC2_TOOLKIT_GIT") or "E:/mc2-live/git/mc2-tools.git"
+    raw = console_child.run_console(subprocess.check_output, ["git", "--git-dir", tools, "-c", "core.autocrlf=false", "archive", commit, "modkit"])
+    with tarfile.open(fileobj=io.BytesIO(raw)) as tar:
+        files = {e.name: tar.extractfile(e).read() for e in tar if e.isfile()}
+    if set(files) != {"modkit/" + name for name in rows}:
+        raise SystemExit(f"[modkit] FAIL: tools commit {commit} does not hold exactly the files of scripts/release_modkit_tools.txt")
+    files["modkit/CONVERTERS.txt"] = f"Campaign converters: tools commit {commit}\n".encode()
+    return files
+
+
 def head_files(repo: Path) -> dict[str, bytes]:
     """Everything the release takes from the repository at HEAD rather than from the cut's data: importer tools, the modkit, credits."""
     files = git_tree(repo, "", repo / "scripts/release_importer_files.txt")
     files.update(git_tree(repo, "modkit/", repo / "scripts/release_modkit_files.txt"))
+    files.update(converter_files(repo))
     files["modkit/START-HERE.txt"] = (repo / "scripts/release_modkit_start_here.txt").read_bytes()
     files["CREDITS.txt"] = (repo / "release" / "notices" / "CREDITS.txt").read_bytes()
     return files
