@@ -1,0 +1,63 @@
+// Trigger: code/warrior_ai_rules.h (AI goal dispatch, TechBrain engagement and rally), code/objective.cpp (goal conditions).
+#include "doctest.h"
+
+#include "techbrain_layer.h"
+#include "warrior_ai_rules.h"
+
+#include <fstream>
+#include <sstream>
+#include <string>
+
+using namespace mc2::warrior_ai;
+
+#ifndef MC2_REPO_ROOT
+#error "MC2_REPO_ROOT must be defined by the build"
+#endif
+
+TEST_CASE("#171 goal planning: a blocked control building picked by turret assessment is attacked") {
+	enum Action { None, Move, Attack, Capture };
+	CHECK(turretAssessedAction(Move, TurretPick::BlockedControl, true, Attack, Capture) == Attack);
+	CHECK(turretAssessedAction(Move, TurretPick::Turret, true, Attack, Capture) == Attack);
+	CHECK(turretAssessedAction(Move, TurretPick::Control, true, Attack, Capture) == Capture);
+	CHECK(turretAssessedAction(Move, TurretPick::Control, false, Attack, Capture) == Attack);
+}
+
+TEST_CASE("#172 capture goal: a blocked capture attacks the defender; calcTacOrder asks with its blocker count") {
+	CHECK(captureStep(true) == CaptureStep::AttackDefender);
+	CHECK(captureStep(false) == CaptureStep::Capture);
+	std::ifstream in(std::string(MC2_REPO_ROOT) + "/code/warrior_state.cpp", std::ios::binary);
+	std::ostringstream text;
+	text << in.rdbuf();
+	CHECK(text.str().find("captureStep(numBlockers > 0) == mc2::warrior_ai::CaptureStep::AttackDefender") != std::string::npos);
+}
+
+TEST_CASE("#156 TechBrain: the layer keeps thinking during its own withdrawal so the unit can rally") {
+	CHECK(techBrainEngaged(true, false, false, false));
+	CHECK(techBrainEngaged(false, true, true, false));    // under its own retreat order
+	CHECK(techBrainEngaged(false, true, false, true));    // the retreat order ended at the post
+	CHECK_FALSE(techBrainEngaged(false, true, false, false));   // a new external order takes precedence
+	CHECK_FALSE(techBrainEngaged(false, false, true, false));   // not withdrawing: a move order is not the layer's
+	CHECK_FALSE(techBrainEngaged(false, false, false, true));
+}
+
+TEST_CASE("#156 TechBrain: a real retreat, then a rally with no enemy in sight") {
+	using namespace mc2::techbrain;
+	// A withdrawing unit (not on the authored pursuit order) still counts contacts and runs the morale step with none.
+	CHECK(techBrainCountsContacts(false, true));
+	CHECK_FALSE(techBrainCountsContacts(false, false));
+	CHECK(techBrainMoraleStepRuns(0, true));
+	CHECK_FALSE(techBrainMoraleStepRuns(0, false));
+	CHECK(techBrainMoraleStepRuns(2, false));
+
+	Morale m;
+	MoraleInputs fight;   // outnumbered and badly hurt, as the layer feeds it
+	fight.dt = 1.0f; fight.effectiveness = 0.1f; fight.enemiesNear = 3; fight.alliesNear = 1; fight.alliesLost = 1;
+	for (int i = 0; i < 6 && m.state != MoraleState::Retreating && m.state != MoraleState::Routed; ++i) updateMorale(m, fight, 1.0f);
+	REQUIRE((m.state == MoraleState::Retreating || m.state == MoraleState::Routed));
+	// At the post, nobody in sight (enemiesNear 0), the unit is whole: the same step steadies it.
+	MoraleInputs quiet;
+	quiet.dt = 5.0f; quiet.effectiveness = 1.0f;
+	int steps = 0;
+	while (m.state != MoraleState::Steady && steps++ < 40) updateMorale(m, quiet, 1.0f);
+	CHECK(m.state == MoraleState::Steady);
+}

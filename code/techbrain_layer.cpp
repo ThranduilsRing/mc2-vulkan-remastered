@@ -15,6 +15,7 @@
 #include "save_brain_section.h"
 #include "tactic_table.h"
 #include "techbrain_layer.h"
+#include "warrior_ai_rules.h"
 
 extern float scenarioTime;
 
@@ -63,8 +64,11 @@ void MechWarrior::techBrainThink() {
 	tb::UnitState& st = techState;
 	const bool authoredPursuit = curTacOrder.code == TACTICAL_ORDER_ATTACK_OBJECT &&
 		curTacOrder.attackParams.pursue && curTacOrder.attackParams.method == ATTACKMETHOD_RANGED;
+	// The layer's own retreat order (or its end at the post) keeps it thinking, so morale can recover and the unit rally.
+	const bool withdrawing = st.ordered == tb::MoraleState::Retreating || st.ordered == tb::MoraleState::Routed;
+	const bool ownMoveOrder = curTacOrder.code == TACTICAL_ORDER_MOVETO_POINT && curTacOrder.origin == ORDER_ORIGIN_SELF;
 	// ABL and the stock alarms release guards, patrols and scripted holds. A new order takes precedence.
-	if (!me->getExistsAndAwake() || !authoredPursuit) {
+	if (!me->getExistsAndAwake() || !mc2::warrior_ai::techBrainEngaged(authoredPursuit, withdrawing, ownMoveOrder, curTacOrder.code == TACTICAL_ORDER_NONE)) {
 		st.seenAt = -1.0f;
 		st.target = 0;
 		st.lastThink = -1.0f;
@@ -116,7 +120,7 @@ void MechWarrior::techBrainThink() {
 		if (!obj || !obj->isMover()) continue;
 		MoverPtr m = static_cast<MoverPtr>(obj);
 		const auto* attacker = getAttackerInfo(obj->getWatchID());
-		if (!tb::canTuneAttack(authoredPursuit, sensor && sensor->isContact(m), attacker && now - attacker->lastTime <= 5.0f))
+		if (!tb::canTuneAttack(mc2::warrior_ai::techBrainCountsContacts(authoredPursuit, withdrawing), sensor && sensor->isContact(m), attacker && now - attacker->lastTime <= 5.0f))
 			continue;
 		const float d = flatDistance(pos, obj->getPosition());
 		if (d <= 800.0f) ++enemiesNear;
@@ -126,7 +130,8 @@ void MechWarrior::techBrainThink() {
 		candObjs[n] = obj;
 		++n;
 	}
-	if (n == 0) {
+	// A withdrawing unit keeps its morale step with no enemy in sight: that is how it steadies and rallies.
+	if (!mc2::warrior_ai::techBrainMoraleStepRuns(n, withdrawing)) {
 		st.seenAt = -1.0f;
 		st.target = 0;
 		st.lastThink = -1.0f;
@@ -187,12 +192,13 @@ void MechWarrior::techBrainThink() {
 		return;
 	}
 	if (st.ordered == tb::MoraleState::Retreating || st.ordered == tb::MoraleState::Routed) {
-		st.ordered = tb::MoraleState::Steady;   // rallied: engage again
+		// Rallied: engage again. Under its own retreat order the mark stays until the attack order below replaces that order.
+		if (authoredPursuit || !kp.attacks || n == 0) st.ordered = tb::MoraleState::Steady;
 		st.target = 0;
 		if (mc2_diag::tagRequested("SMARTER_AI")) mc2::fmt::print_err("[SMARTER_AI] rally wid={} value={:.2f}\n", vehicleWID, static_cast<double>(st.morale.value));
 	}
 
-	if (!kp.attacks) return;   // a support unit only withdraws
+	if (!kp.attacks || n == 0) return;   // a support unit only withdraws; nothing in sight to attack
 	if (st.seenAt < 0.0f) st.seenAt = now;
 	if (!tb::reactedKind(now, st.seenAt, level, kind)) { st.nextThink = now + 0.25f; return; }
 
@@ -243,6 +249,15 @@ void MechWarrior::techBrainThink() {
 	    static_cast<int>(curTacOrder.attackParams.tactic) == tactic)
 		return;
 	TacticalOrder order = curTacOrder;
+	if (!authoredPursuit) {   // rallied from the layer's own withdrawal: pursue again
+		order.init(ORDER_ORIGIN_SELF, TACTICAL_ORDER_ATTACK_OBJECT, false);
+		order.attackParams.type = ATTACK_TO_DESTROY;
+		order.attackParams.method = ATTACKMETHOD_RANGED;
+		order.attackParams.range = FIRERANGE_OPTIMAL;
+		order.attackParams.pursue = true;
+		order.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
+		st.ordered = tb::MoraleState::Steady;
+	}
 	order.targetWID = static_cast<decltype(order.targetWID)>(targetWID);
 	order.attackParams.tactic = static_cast<TacticType>(tactic);
 	setGeneralTacOrder(order);
