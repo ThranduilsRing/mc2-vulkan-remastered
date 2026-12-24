@@ -1304,6 +1304,12 @@ TEST_CASE("net session honours the typed host address instead of binding every i
         joining.open(false, loopbackEndpoint(23494), identity);
         CHECK(joining.localEndpoint().empty());
     }
+    {
+        net::Session byName;   // a guest may type a name; a host may not
+        CHECK_NOTHROW(byName.open(false, "localhost:23494", identity));
+        net::Session host;
+        CHECK_THROWS(host.open(true, "localhost:23494", identity));
+    }
     net::Session invalid;
     CHECK_THROWS(invalid.open(false, "0.0.0.0:23495", identity));
 }
