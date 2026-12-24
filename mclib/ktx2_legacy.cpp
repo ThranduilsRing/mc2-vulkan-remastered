@@ -3,9 +3,8 @@
 // TGA / PNG bytes, so the bytes are rebuilt here from mip 0 with the original's channel count and row order.
 #include "vfs.h"
 #include "../RenderCore/KtxLoader.h"
+#include <zlib.h>
 #include <algorithm>
-#include <array>
-#include <bit>
 #include <charconv>
 #include <cstring>
 #include <optional>
@@ -22,50 +21,32 @@ uint32_t u32(std::span<const uint8_t> f, size_t at) { uint32_t v = 0; std::memcp
 void put16(Bytes& o, uint32_t v) { o.push_back(static_cast<uint8_t>(v)); o.push_back(static_cast<uint8_t>(v >> 8)); }
 void put32be(Bytes& o, uint32_t v) { for (int s = 24; s >= 0; s -= 8) o.push_back(static_cast<uint8_t>(v >> s)); }
 
-uint32_t crc32(std::span<const uint8_t> data, uint32_t c = 0) {
-    static const std::array<uint32_t, 256> table = [] {
-        std::array<uint32_t, 256> t{};
-        for (uint32_t i = 0; i < 256; ++i) { uint32_t v = i; for (int k = 0; k < 8; ++k) v = (v & 1) ? 0xEDB88320u ^ (v >> 1) : v >> 1; t[i] = v; }
-        return t;
-    }();
-    c = ~c;
-    for (const uint8_t b : data) c = table[(c ^ b) & 0xff] ^ (c >> 8);
-    return ~c;
-}
-
 void chunk(Bytes& o, std::string_view type, const Bytes& data) {
     put32be(o, static_cast<uint32_t>(data.size()));
     const size_t at = o.size();
     o.insert(o.end(), type.begin(), type.end());
     o.insert(o.end(), data.begin(), data.end());
-    put32be(o, crc32(std::span<const uint8_t>(o).subspan(at)));
+    put32be(o, static_cast<uint32_t>(::crc32_z(0, o.data() + at, o.size() - at)));
 }
 
 // PNG, 8-bit, stored (uncompressed) deflate blocks: the pixels are what matters, readers inflate it like any other PNG.
 Bytes encodePng(std::span<const uint8_t> rgba, uint32_t w, uint32_t h, size_t channels) {
-    Bytes raw;
-    raw.reserve(static_cast<size_t>(h) * (1 + static_cast<size_t>(w) * channels));
+    const size_t row = 1 + static_cast<size_t>(w) * channels;
+    Bytes raw(static_cast<size_t>(h) * row);   // byte 0 of each row = filter 0
     for (uint32_t y = 0; y < h; ++y) {
-        raw.push_back(0);
-        for (uint32_t x = 0; x < w; ++x) {
-            const auto s = rgba.subspan((static_cast<size_t>(y) * w + x) * 4, channels);
-            raw.insert(raw.end(), s.begin(), s.end());
-        }
+        const uint8_t* s = rgba.data() + static_cast<size_t>(y) * w * 4;
+        uint8_t* d = raw.data() + static_cast<size_t>(y) * row + 1;
+        for (uint32_t x = 0; x < w; ++x, s += 4, d += channels) std::memcpy(d, s, channels);
     }
     Bytes z{0x78, 0x01};
-    uint32_t a = 1, b = 0;
-    for (size_t i = 0; i < raw.size(); i += 5552) {
-        const size_t n = std::min<size_t>(5552, raw.size() - i);
-        for (size_t k = 0; k < n; ++k) { a += raw[i + k]; b += a; }
-        a %= 65521; b %= 65521;
-    }
+    z.reserve(raw.size() + raw.size() / 65535 * 5 + 16);
     for (size_t i = 0; i < raw.size(); i += 65535) {
         const size_t n = std::min<size_t>(65535, raw.size() - i);
         z.push_back(i + n >= raw.size() ? 1 : 0);
         put16(z, static_cast<uint32_t>(n)); put16(z, static_cast<uint32_t>(~n & 0xffff));
         z.insert(z.end(), raw.begin() + static_cast<ptrdiff_t>(i), raw.begin() + static_cast<ptrdiff_t>(i + n));
     }
-    put32be(z, (b << 16) | a);
+    put32be(z, static_cast<uint32_t>(::adler32_z(1, raw.data(), raw.size())));
     Bytes out{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
     Bytes ihdr;
     put32be(ihdr, w); put32be(ihdr, h);
@@ -139,6 +120,7 @@ std::optional<std::vector<uint8_t>> legacyBytesFromKtx2(const std::vector<uint8_
     const auto px = im.isCompressed ? std::span<const uint8_t>(decoded) : std::span<const uint8_t>(im.pixels);   // mip 0, RGBA
     const auto w = static_cast<uint32_t>(im.width), h = static_cast<uint32_t>(im.height);
     if (marker->kind == "tga") return encodeTga(px, w, h, marker->n, static_cast<uint8_t>(marker->desc));
+    if (marker->n > 4 || px.size() < static_cast<size_t>(w) * h * 4) return std::nullopt;   // both come from the file
     if (marker->kind == "png" || marker->kind == "jpg") return encodePng(px, w, h, marker->n);
     return std::nullopt;
 }
