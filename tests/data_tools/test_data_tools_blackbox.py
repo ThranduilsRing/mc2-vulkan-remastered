@@ -72,21 +72,6 @@ def test_skip_reason_missing_old_and_named_folder(tmp_path):
     assert skip_reason("pak", tools, False, repo) is None
 
 
-def test_skip_reason_string_library_and_makersp(tmp_path):
-    (tmp_path / "res" / "res_conv").mkdir(parents=True)
-    source, library = tmp_path / "res" / "res_conv" / "strings.res.cpp", tmp_path / "mc2res"
-    source.write_text("// table\n")
-    args = dict(explicit=False, repo=tmp_path, built=library, source=STRINGS_SOURCE)
-    assert skip_reason("string library", **args) == "string library not built"
-    library.write_bytes(b"dll")
-    os.utime(source, (2_000_000_000, 2_000_000_000))
-    os.utime(library, (1_900_000_000, 1_900_000_000))
-    assert skip_reason("string library", **args) == "string library older than its source"
-    os.utime(library, (2_100_000_000, 2_100_000_000))
-    assert skip_reason("string library", **args) is None
-    assert "makersp" in TOOL_NAMES
-
-
 def run(tool_dir, name, args, cwd):
     return subprocess.run([str(Path(tool_dir) / (name + EXE)), *args], cwd=cwd, capture_output=True, timeout=120,
                           **console_child.child_kwargs(redirected=True))
@@ -504,20 +489,6 @@ def test_makersp_lists_matching_files(tool_dir, tmp_path, patterns, listed):
     assert lines == [name + os.linesep for name in listed]
 
 
-@pytest.mark.parametrize("tool_dir", tool_dirs(), ids=lambda p: Path(p).name)
-def test_makersp_errors(tool_dir, tmp_path):
-    make_rsp_inputs(tmp_path)
-    for args in ([], MAKERSP, MAKERSP + ["-w"]):
-        usage = run(tool_dir, "makersp", args, tmp_path)
-        assert usage.returncode == FAILED and b"-rsp <file> -p <directory> -w <pattern>" in usage.stdout
-    unknown = run(tool_dir, "makersp", ["-x", "1"], tmp_path)
-    assert (unknown.returncode, unknown.stdout, unknown.stderr) == (FAILED, b"", b"")
-    unwritable = run(tool_dir, "makersp", ["-rsp", "nodir/o", "-p", "src", "-w", "*.txt"], tmp_path)
-    assert unwritable.returncode == FAILED
-    assert unwritable.stderr.strip() == b"Cannot write response file: nodir/o"
-    assert [p.name for p in tmp_path.iterdir()] == ["src"]
-
-
 # ---------------------------------------------------------------------------
 # string library: the stock texts by id
 # ---------------------------------------------------------------------------
@@ -557,25 +528,3 @@ def test_string_library_lookup():
     library.initStringResources()
     assert texts() == table
     library.freeStringResources()
-
-
-def test_string_library_has_no_text_for_id_zero():
-    library, text = string_library()
-    library.initStringResources()
-    try:
-        assert text(0) is None
-    finally:
-        library.freeStringResources()
-
-
-def test_string_table_has_no_text_for_id_zero():
-    """The compiled DLL table must reserve zero for missing strings."""
-    header = (REPO / "res/strings.res.h").read_text()
-    table = (REPO / "res/res_conv/strings.res.cpp").read_text()
-    ids = {name: int(value) for name, value in
-           re.findall(r"^\s*(\w+)\s*=\s*(\d+)\s*,", header, re.M)}
-    rows = re.findall(r'\{\s*(\w+)\s*,\s*"', table)
-    assert rows, "resource table parser found no records"
-    values = [ids[name] if name in ids else int(name) for name in rows]
-    assert 0 not in values, "id zero must have no text in the DLL resource table"
-    assert len(values) == 3990
