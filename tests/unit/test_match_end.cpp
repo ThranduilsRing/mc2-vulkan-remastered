@@ -81,3 +81,9 @@ TEST_CASE("match end: the result box's stats count each unit under the commander
     CHECK(matchClock(4500) == "2:30");
     CHECK(matchClock(30 * 61 + 29) == "1:01");
 }
+TEST_CASE("match end: a wreck the mission places and a home unit still to link up are not units the match started") {
+    CHECK_FALSE(startsInMatch(true, false, false));    // mc2_11's dead enemy mechs, mc2_09's dead trucks
+    CHECK_FALSE(startsInMatch(false, true, false));    // mc2_08's shut-down Atlas
+    CHECK(startsInMatch(false, true, true));
+    CHECK(startsInMatch(false, false, false));         // an enemy that is not on the GUI yet is still an enemy unit
+}
