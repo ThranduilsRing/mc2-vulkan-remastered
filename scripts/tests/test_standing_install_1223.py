@@ -381,6 +381,20 @@ def test_the_lane_whose_claim_is_older_than_the_numbers_stays_the_same_user(tmp_
     assert si.hand_over(install, "", run=lambda argv, **_: subprocess.CompletedProcess(argv, 0))
 
 
+@pytest.mark.parametrize("work_tree, name", [(POOL, "wt-pool-22"), (SLOT, "pc-lane-06")])
+def test_a_lane_from_before_the_numbers_that_comes_back_after_another_is_a_new_user(tmp_path, monkeypatch, work_tree, name):
+    """Review of 58405e28: A and then B got the tree before there were numbers; A came back and worked in B's install. B itself, with A's old claim and a
+    later session beside its own, is still the same user."""
+    install, store = tree(tmp_path / name, {".deployed_manifest.csv": b"m"}), tmp_path / "registry.json"
+    note = "make_wt pool root" if work_tree == POOL else ""
+    lane = lambda n, day, note=note: {"name": n, "worktree": work_tree, "note": note, "branch": n if work_tree == SLOT else "HEAD", "last_touch_utc": f"2026-12-{day}T00:00:00Z"}  # noqa: E731
+    store.write_text(json.dumps({"lanes": {"claude/a": lane("claude/a", 20), "claude/b": lane("claude/b", 21), "session": {**lane("claude/b", 22, "")}}}), encoding="utf-8")
+    si.claim(install, "claude/b", si.hand_out_of(install), {})
+    assert lane_registry.hand_out(ROOT, "claude/b", work_tree) is None and not si.hand_over(install, "claude/b", run=None)
+    assert lane_registry.hand_out(ROOT, "claude/a", work_tree)
+    assert si.hand_over(install, "claude/a", run=lambda argv, **_: subprocess.CompletedProcess(argv, 0))
+
+
 @pytest.mark.parametrize("registry_text", [None, "{", '{"lanes": {}, "hand_outs": {"wt-pool-22": {"name": "x"}}}'])
 def test_without_a_readable_number_nothing_is_changed(tmp_path, monkeypatch, registry_text):
     """Reviews of 50e9c9dc and 50a600ce: a state written while nobody could say whose it was made the lane, or the next one, somebody else."""
