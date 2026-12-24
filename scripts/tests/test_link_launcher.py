@@ -48,4 +48,4 @@ def test_cmake_gives_the_targets_a_launcher_with_output(tmp_path, name):
 
 
 def test_the_steps_a_build_waits_for_are_wired():
-    assert "\nmc2_link_priority(mc2 mclib gameos)\n" in (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
+    assert "\nmc2_link_priority(mc2)\n" in (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")

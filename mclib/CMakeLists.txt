@@ -217,7 +217,9 @@ include_directories(${CMAKE_SOURCE_DIR})
 # mech3d.cpp and mclib/gvactor.cpp, both of which have #if defined(BGR)
 # blocks around the same bgrTorgb swaps.
 #add_definitions(-DBGR)
-add_library(mclib ${SOURCES})
+# OBJECT, not STATIC: every program that links mclib takes its objects directly, so a build writes no 370 MB archive that only copies them.
+# A static library must not link mclib (its archive would take all of these objects); it reads mclib's usage requirements instead.
+add_library(mclib OBJECT ${SOURCES})
 target_sources(mclib PRIVATE pak_zip.cpp pak_zip.h)
 target_include_directories(mclib PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(mclib PUBLIC basisu_transcoder ZLIB::ZLIB mc2_platform_system)
