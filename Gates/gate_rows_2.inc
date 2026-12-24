@@ -111,7 +111,7 @@ G("MC2_RESOLVE_TRACE_FILE", String, "", "code", "", "META-FIX design E tier 3 (m
 // history: docs/gate-history.md#MC2_RES_ASSERT
 G("MC2_RES_ASSERT", String, "", "code", "", "META-FIX design D runtime tier (RenderCore/ResolutionContract.h): audit mode, unset/0 = off, fatal = abort, anything else = log.", passthrough | registry(Trace, "MC2_TRACE_RES_ASSERT", -1, false) | verified),
 L(Presence, "MC2_RES_DIAG", Bool, false, "post", "", "[RES_DIAG v1] One-shot dump of the resolution split: scene FBO size (this object's width_/height_) vs the HUD canvas (Environment.screenWidth) vs the native...", passthrough | verified),
-P("MC2_RIVER_FLOW", Int, 0, "gameos", "", "1093 river look: 0 = off (the wind waves, as before), 1 = rivers flow in one direction with river banks, 2 = quiet, 3 = stronger.", clampRange(0, 3) | verified),
+P("MC2_RIVER_FLOW", Int, 2, "gameos", "", "1093 river look: 0 = off (the wind waves, as before), 1 = rivers flow in one direction with river banks, 2 = quiet, 3 = stronger.", clampRange(0, 3) | verified),
 G("MC2_RNG_SEED", String, "", "mech", "", "DETERMINISTIC-RNG-1: seed text (decimal, 0x hex, leading-0 octal; strtoul base 0 at the reader); empty = the fixed or mission-hash seed.", passthrough | verified),
 // RUNWAY-EDGE-BLEND-1 (MASTER-FAIL #6): feather solid cement pad/runway edges
 // that abut bare terrain on the indirect terrain path (gos_terrain.frag).
