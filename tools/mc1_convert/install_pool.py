@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-from .content import POOL_MAP, STOCK_POOLS, pool_key, used_profiles
+from .content import POOL_MAP, STOCK_POOLS, VARIANT_MAP, pool_key, used_profiles, write_variants
 
 FORBIDDEN = ("a:/games/mc2-opengl", "owner-test", "v0.4")
 POOL_FILES = "data/objects/mc1_pool_files.json"
@@ -217,6 +217,7 @@ def main() -> None:
     ap.add_argument("--mc1", type=Path, default=Path("A:/Games/MechCommander"))  # drive-path: ok owner's read-only MC1 install, PC-only tool
     ap.add_argument("--scenario", action="append", required=True)
     ap.add_argument("--pool", action="append", default=[], help="NAME=ROOT (repeatable; first root wins per file)")
+    ap.add_argument("--stock", type=Path, help="stock install (read only): also give each MC1 mech its own variant with MC1's weapons")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--allow-overwrite", action="store_true", help="let pool files replace differing stock files")
     a = ap.parse_args()
@@ -243,7 +244,15 @@ def main() -> None:
                     print(f"copy {f} -> {a.install / f.rel}")
                     (a.install / f.rel).parent.mkdir(parents=True, exist_ok=True)
                     (a.install / f.rel).write_bytes(f.read())
-        print(f"{POOL_FILES}: {len(write_manifest(a.install, every))} files")
+        write_manifest(a.install, every)
+        if a.stock:
+            texts = {p: fst.read(f"data/missions/profiles/{p.lower()}.fit").decode("latin-1") for p in used if p.startswith("PM")}
+            done = write_variants(texts, stand_ins, a.install, a.stock)
+            print(f"{len(done)} MC1 mech variants in {len({v['csv'] for v in done.values()})} csv files")
+            listed = json.loads((a.install / POOL_FILES).read_text(encoding="utf-8"))
+            listed["files"] = sorted({*listed["files"], VARIANT_MAP, *(f"data/objects/{v['csv']}.csv" for v in done.values())})
+            (a.install / POOL_FILES).write_text(json.dumps(listed, indent=1), encoding="utf-8")
+        print(f"{POOL_FILES}: {len(json.loads((a.install / POOL_FILES).read_text(encoding='utf-8'))['files'])} files")
 
 
 if __name__ == "__main__":
