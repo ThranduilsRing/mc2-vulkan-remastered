@@ -83,12 +83,12 @@ TEST_CASE("NetStop/the options key never holds a match up") {
 TEST_CASE("NetStop/the Leave question: one press of Esc does one thing in every state") {
     net::LeaveQuestion q;
     const auto tap = [&](bool film, bool held) { q.frame(true, film, held, true, false); q.frame(true, film, held, true, false); q.frame(true, film, held, false, false); };
-    SUBCASE("normal play: the mission's key table opens it, the same key closes it") {
+    SUBCASE("normal play: the mission's key table opens it, the same key closes it without the table") {
         tap(false, false); CHECK_FALSE(q.open());                  // nobody but the key table acts here (the order menu may have claimed Esc)
         q.frame(true, false, false, true, false); q.escape(); CHECK(q.open());
         q.escape(); CHECK(q.open());                               // still the same press
         q.frame(true, false, false, false, false);
-        q.frame(true, false, false, true, false); q.escape(); CHECK_FALSE(q.open());
+        tap(false, false); CHECK_FALSE(q.open());                  // the question holds the mission UI, so the table does not run
         CHECK_FALSE(q.takeLeave());
     }
     SUBCASE("a film: the first press skips, the second asks") {

@@ -5,6 +5,7 @@
 #include "imgui.h"
 #include "unit_animation_tick.h"
 #include "unit_stance.h"
+#include "net/match_ui.h"
 #include "net/runtime.h"
 #include "vtol_simulation.h"
 #include "save_archive.h"
@@ -1155,7 +1156,7 @@ bool MissionInterfaceManager::menuContextValid(const mc2::order_menu::Order* cap
     f.classic = !useLeftRightMouseProfile;
     f.movie = eye && eye->inMovieMode;
     f.tutorialAnimation = animationRunning;
-    f.guiFrozen = guiFrozen;
+    f.guiFrozen = guiFrozen || mc2::net::leaveQuestion.open();
     f.hotkeyReference = bDrawHotKeys;
     f.formationLine = TacticalOverview::formationLineEnabled() &&
                       g_tacticalOverview.flState() != TacticalOverview::FL_IDLE;
