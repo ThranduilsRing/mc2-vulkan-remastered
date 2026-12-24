@@ -66,7 +66,7 @@ TEST_CASE("dbg guard: suffixedName keeps a 300-character stem whole (154)") {
 }
 
 TEST_CASE("dbg guard #44: keyboardref checks the layout before indexing rects and buttons") {
-    const auto fn = slice(readSource("code/keyboardref.cpp"), "S_snprintf(fileName, 256, \"mcui_keyref%s\"", "return true;");
+    const auto fn = slice(readSource("code/keyboardref.cpp"), "mc2::fmt::to_buf(pageName, \"mcui_keyref_{}\"", "return true;");
     REQUIRE_FALSE(fn.empty());
     CHECK(before(fn, "layoutHasSlots( rectCount", "rects[2]"));
     CHECK(before(fn, "layoutHasSlots( buttonCount", "buttons[0]"));
