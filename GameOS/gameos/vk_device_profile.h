@@ -143,6 +143,7 @@ struct DeviceCaps {
     bool drawIndirectFirstInstance = false;
     bool drawIndirectCount = false;
     bool shaderDrawParameters = false;   // gl_DrawID: the per-draw packet table index
+    bool memoryPriority = false;   // VK_EXT_memory_priority: render targets stay on the card when it is full
     bool presentModeFifoLatestReady = false;   // tear-free VSync Fast; read only when one of its two extension names is listed
     // Optimal-tiling support for DEPTH_STENCIL_ATTACHMENT and SAMPLED_IMAGE (with linear-filter-free sampling) on the two depth formats the engine hardcodes:
     // D32_SFLOAT (shadow windows) and D32_SFLOAT_S8_UINT (the shared scene depth). Filled by gather().
@@ -199,6 +200,7 @@ inline constexpr std::string_view kExtSynchronization2 = "VK_KHR_synchronization
 inline constexpr std::string_view kExtSwapchain = "VK_KHR_swapchain";
 inline constexpr std::string_view kExtMemoryBudget = "VK_EXT_memory_budget";   // the OS's per-heap budget and usage; the VRAM report reads it
 inline constexpr std::string_view kExtHdrMetadata = "VK_EXT_hdr_metadata";
+inline constexpr std::string_view kExtMemoryPriority = "VK_EXT_memory_priority";
 inline constexpr std::string_view kExtLatestReady = "VK_KHR_present_mode_fifo_latest_ready", kExtLatestReadyExt = "VK_EXT_present_mode_fifo_latest_ready";
 
 namespace detail {
@@ -278,6 +280,10 @@ inline Evaluation evaluate(const DeviceCaps& c, bool wantPresent) {
     const bool budget = c.hasExtension(kExtMemoryBudget);
     add("memory_budget", Need::Wanted, budget, Route::Ext);
     if (budget) e.deviceExtensions.emplace_back(kExtMemoryBudget);
+    if (c.memoryPriority) {
+        e.deviceExtensions.emplace_back(kExtMemoryPriority);
+        e.enabledFeatures.push_back("memoryPriority");
+    }
 
     // Optional present-only metadata; absence leaves presentation usable without mastering metadata.
     if (wantPresent && c.hasExtension(kExtHdrMetadata)) e.deviceExtensions.emplace_back(kExtHdrMetadata);

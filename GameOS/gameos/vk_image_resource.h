@@ -46,6 +46,10 @@ bool vkImageResourceCreate(VkImageResource* r, VkDevice device, VkPhysicalDevice
 
 void vkImageResourceDestroy(VkImageResource* r, VkDevice device);
 
+// Set by the engine context once its device exists: VK_EXT_memory_priority is enabled, so every image made here is allocated at the highest priority and
+// the driver moves textures (default priority) out of a full card before a render target.
+void vkImageResourceUseMemoryPriority(bool enabled);
+
 // How many image resources hold a live image right now. The engine context checks it is zero when it tears the device down: a resource still alive then
 // would release its image on a destroyed device.
 int vkImageResourceLiveCount();

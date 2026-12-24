@@ -140,8 +140,11 @@ DeviceCaps gather(VkPhysicalDevice pd, uint32_t instanceApi) {
     if (hasCsd) chain(csdF);
     if (hasM5) chain(m5F);
     VkPhysicalDevicePresentModeFifoLatestReadyFeaturesKHR latestF{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_MODE_FIFO_LATEST_READY_FEATURES_KHR};
+    VkPhysicalDeviceMemoryPriorityFeaturesEXT prioF{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PRIORITY_FEATURES_EXT};
+    if (c.hasExtension(kExtMemoryPriority)) chain(prioF);
     if (c.hasExtension(kExtLatestReady) || c.hasExtension(kExtLatestReadyExt)) chain(latestF);
     vkGetPhysicalDeviceFeatures2(pd, &f2);
+    c.memoryPriority = prioF.memoryPriority == VK_TRUE;
     c.presentModeFifoLatestReady = latestF.presentModeFifoLatestReady == VK_TRUE;
 
     {
