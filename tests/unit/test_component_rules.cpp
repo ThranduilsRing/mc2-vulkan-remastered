@@ -1,6 +1,7 @@
 // Trigger: component_rules.h and the mech/loadout/projectile component consumers.
 #include "doctest.h"
 #include "component_rules.h"
+#include "compbas_changes.h"
 #include "missile_model_core.h"
 
 // Trigger: mechlabscreen.cpp and component_rules.h (same-grid drag completion).

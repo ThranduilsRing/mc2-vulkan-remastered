@@ -15,6 +15,7 @@
 #include "economy_rules.h"
 #include "game_rules.h"
 #include "campaign_mods.h"
+#include "compbas_changes.h"
 #include "vfs.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "package_chassis.h"
@@ -230,12 +231,14 @@ mc2::prewarm::Sequence LogisticsData::loadComponents()
 
 
 	int counter = 0;
+	auto changes = mc2::components::loadCompbasChanges( componentPath );
 	while(true)
 	{
 		int result = dataFile.readLine( line, 1023 );
 
 		if ( result < 2 || result == READ_PAST_EOF_ERR || result > 1024  )
 			break;
+		mc2::components::applyCompbasChanges( changes, pLine, sizeof(line) );
 
 		components.emplace_back();
 

@@ -16,7 +16,9 @@
 #include "mc2_czstring.h"
 #include <new>
 #include "component_rules.h"
+#include "compbas_changes.h"
 #include "unit_display_name.h"
+#include "../GameOS/gameos/utils/mc2log.h"
 
 #ifndef HEAP_H
 #include"heap.h"
@@ -315,6 +317,27 @@ bool MasterComponent::isDefensiveWeapon (void) {
 
 //---------------------------------------------------------------------------
 
+std::vector<mc2::components::CompbasChange> mc2::components::loadCompbasChanges(std::string_view table) {
+	const std::string path = std::string(table.substr(0, table.find_last_of("/\\") + 1)) + "compbas_changes.csv";
+	File file;
+	if (!fileExists(path.c_str()) || file.open(path.c_str()) != NO_ERR)
+		return {};
+	std::string text(file.getLength(), '\0');
+	file.read(reinterpret_cast<MemoryPtr>(text.data()), static_cast<long>(text.size()));
+	return parseCompbasChanges(text);
+}
+
+void mc2::components::logCompbasChanges(const std::vector<CompbasChange>& changes) {
+	long done = 0;
+	for (const CompbasChange& c : changes) {
+		done += c.done;
+		if (!c.done)
+			MC2_LOG(Io, Warn, "compbas_changes.csv: part {} column {} skipped, the table in use has no such part or column", c.id, c.column);
+	}
+	if (!changes.empty())
+		MC2_LOG(Io, Info, "compbas_changes.csv: {} of {} cells of the parts table changed", done, changes.size());
+}
+
 long MasterComponent::loadMasterList (mc2::czstring fileName, long listSize, float baseSensorRange) {
 
 	freeMasterList();
@@ -348,6 +371,7 @@ long MasterComponent::loadMasterList (mc2::czstring fileName, long listSize, flo
 	
 
 	lineLength = componentFile.readLine(reinterpret_cast<MemoryPtr>(dataLine), 511);
+	auto changes = mc2::components::loadCompbasChanges(fileName);
 
 	for (long componentNum = 0; componentNum < numComponents; componentNum++) {
 		//----------------------------------------
@@ -355,6 +379,7 @@ long MasterComponent::loadMasterList (mc2::czstring fileName, long listSize, flo
 		lineLength = componentFile.readLine(reinterpret_cast<MemoryPtr>(dataLine), 511);
 		if (!lineLength)
 			return(-1);
+		mc2::components::applyCompbasChanges(changes, dataLine, sizeof(dataLine));
 
 		// EQUIP-ADD-FILL-1 landmine fix: initEXCEL early-returns -1 on an
 		// unknown Type token ("undefined" is NOT in ComponentFormString, so the
@@ -370,6 +395,7 @@ long MasterComponent::loadMasterList (mc2::czstring fileName, long listSize, flo
 	}
 
 	componentFile.close();
+	mc2::components::logCompbasChanges(changes);
 
 	return(NO_ERR);
 }
