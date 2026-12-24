@@ -589,6 +589,27 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 		mechJobs.back().package = true;
 	}
 
+	// A campaign mod's own chassis (docs/campaign-shell.md): their CSV and object type are in the mod, buildings.csv has no row for them. A mod
+	// could bring its own buildings.csv, but that would hide the rows of every pack below it.
+	if ( FitIniFile own; fileExists( "data/defs/purchase/chassis.fit" ) && NO_ERR == own.open( "data/defs/purchase/chassis.fit" ) && NO_ERR == own.seekBlock( "Chassis" ) )
+	{
+		for ( int n = 0; n < 255; ++n )
+		{
+			char stem[128] = "";
+			long type = -1;
+			if ( NO_ERR != own.readIdString( std::format( "Unit{}", n ).c_str(), stem, sizeof( stem ) - 1 ) ) break;
+			own.readIdLong( std::format( "FitID{}", n ).c_str(), type );
+			if ( std::ranges::any_of( mechJobs, [&]( const auto& job ) { return mc2purchase::sameStem( std::filesystem::path( job.path ).stem().string(), stem ); } ) ) continue;
+			if ( type < 0 || type >= pakFile.getNumPackets() || std::string_view( stem ).find_first_of( "/\\:" ) != std::string_view::npos )
+			{
+				MC2_LOG(Io, Warn, "logistics: chassis.fit names {} with object type {}, which this install does not have; skipped", stem, type);
+				continue;
+			}
+			mechJobs.push_back( { mc2::str::ascii_lower( std::string( objectPath ) + stem + ".csv" ), type, 1.0f, chassisID++ } );
+			mechJobs.back().compat = true;   // checked to be a chassis file before it is read
+		}
+	}
+
 	// Purchase All with an MC2X/MCO compat kit on a stock campaign: the kit's mech chassis the stock table does not own
 	// (vfs mounts their CSVs beside the kit's art) join as extra chassis. They need no table row: a fitID past the pak is
 	// a CSV-stub object type, and the mission spawns the chosen CSV (mission_movers.cpp). Without Purchase All nothing is added.

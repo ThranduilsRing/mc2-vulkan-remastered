@@ -24,6 +24,9 @@ is gone after the mission it was used in). A purchase file may list vehicle file
 `start.fit` in the same folder gives a new campaign its force: in the block named like the first mission `st Unit0` (chassis file, or `first|second`),
 `l Variant0` (variant number of that chassis), `st Pilot0` (warrior file), up to 11, and `l CBills`. The units stand in the first force groups.
 
+Chassis the stock table does not know: `data/defs/purchase/chassis.fit`, block `[Chassis]`, `st Unit0` (file in data/objects) and `l FitID0` (its type in the
+mod's object2.pak). They can then be sold, owned, salvaged and saved like any other.
+
 `[Item0]`, `[Item1]`, ... without a gap, drawn in this order, each with `st Type` and `l X`, `l Y`, `l W`, `l H`:
 
 | Type | Draws |
