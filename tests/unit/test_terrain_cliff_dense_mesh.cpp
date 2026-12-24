@@ -402,3 +402,8 @@ TEST_CASE("cliff displace/no step at a level change") {
     CHECK(sawOne);
     CHECK(sawZero);
 }
+
+TEST_CASE("cliff relief ramp: no step steeper than 45 degrees at strength 60") {
+    CHECK(mc2terrain::cliffReliefMaxSlope(60.0f, 24.0f) > 1.0f);   // the r5 wall
+    CHECK(mc2terrain::cliffReliefMaxSlope(60.0f, static_cast<float>(mc2terrain::kCliffReliefRampWu)) <= 1.0f);
+}
