@@ -11,7 +11,16 @@ The 'Mech lab is always ours. A page that cannot be read, or that no button leav
 
 `[Shell]`: `l Width`, `l Height` (the size all places are given in; the page keeps its shape in the middle of the window), `st Background` (picture),
 `st Font` (one of our interface fonts), `l Music` (tune number, else the mission's), `st Include` (another page whose items lie under this one's),
-`st Skip` (the screen to go to at once when only one mission can be chosen).
+`st Skip` (the screen to go to at once when only one mission can be chosen), `st Start` (an action done when the page opens, if the rule `st StartShow` holds),
+`st Escape` (the action of the Escape key, else `mainmenu`), `st Edit` (typed letters go into this `var.`), `st Bullet` (stands before each part in `short` ... `other`).
+
+A page that names a picture the mod does not have is not used, our own screen comes instead. A picture named with a `{key}` may be missing; `st Alt` of an `image`
+gives the words for its place.
+
+`letters.fit` in the same folder brings the original's own letters for all pages: `[Letters0]`, ... each with `l Height`, `l Cell`, `st Art` (16 x 16 square cells of
+`Cell` pixels at any scale, white on see-through) and `st Widths0` to `st Widths3` (two hexadecimal digits for each of 64 characters). The nearest height is taken.
+
+Mouse, keys and pad: the arrow keys go from one clickable place to the next, Enter clicks, Escape leaves, the wheel scrolls what lies under the mouse.
 
 `l Salvage = 1` on `result`: the page settles the mission as linear campaigns do. Every enemy 'Mech left standing is yours free of charge, new ranks are
 set, the page also comes after a lost mission and before the closing film, and our salvage and pilot pages stay away.
@@ -35,25 +44,28 @@ mod's object2.pak). They can then be sold, owned, salvaged and saved like any ot
 |---|---|
 | `image` | `st Art`; `st ArtOver` while the mouse is on it |
 | `button` | like `image`, with `st Text` on it |
-| `text` | `st Text`, or the file `st File`. `l Size` (height), `l Align` (0 left, 1 right, 2 centre), `l Color` (RGB). With a `st Name` it scrolls. A line may begin with its own colour: `#ff8000 words`, centred `#ff8000\|words` |
-| `rect` | a filled box in `l Color` |
-| `bar` | `st Text` is the value, of `l Max` or as `40/85`; `st Art` or `l Color` |
-| `map` | the mission's map with numbered objectives (`l Size`, `l Color`) |
+| `text` | `st Text`, or the file `st File`. `l Size` (height), `l Align` (0 left, 1 right, 2 centre), `l Color` (RGB). With a `st Name` it scrolls. A line may begin with its own colour: `#ff8000 words`, centred `#ff8000\|words`, on a band `#ffffff@006000 words`. `l Shadow = 1`: a dark edge. No such file: `st Text` |
+| `rect` | a filled box in `l Color`, `l Alpha` (0 to 255) |
+| `bar` | `st Text` (or `st File`) is the value, of `l Max` or as `40/85`; `st Art` or `l Color`. One higher than wide fills from below |
+| `map` | `st Art` when the mod has it (its markers are drawn in), else the mission's map with numbered objectives (`l Size`, `l Color`) |
+| `movie` | the film of the current operation, once by itself; `replay` starts it again |
+| `thumb` | the moving part of a scroll bar for the list or text `st Source` |
 | `model` | the picked unit, turning |
-| `list` | one cell per entry of `st Source`: `l Cols`, `l RowW`, `l RowH`. The items with `st Row = "<list name>"` are drawn in every cell, placed from its corner |
+| `list` | one cell per entry of `st Source`: `l Cols`, `l RowW`, `l RowH`. The items with `st Row = "<list name>"` are drawn in every cell, placed from its corner. `st Drag` (picture that follows the mouse) lets its entries be dragged, `st Drop = "ready>deploy;own>sell"` says what an entry of another list does when let go here, `st Right` is the action of a right click |
 
-`st Show`: the item is there only when the rule holds: `{pilot}` (not empty, not 0), `!{pilot}`, `{var.tab}=op`.
+`st Show`: the item is there only when the rule holds: `{pilot}` (not empty, not 0), `!{pilot}`, `{var.tab}=op`, or several with `&` between them.
 
 `{key}` in `Text`, `File`, `Art` and `Show` is filled in: `cbills`, `weight`, `limit`, `tons.0|4|8` (a force group), `mission`, `missionname`, `description`,
-`note` (why the last click was refused), `screen`, `canlaunch`, `won`, `reward`, `lost.enemy|enemymechs|enemypilots|own|ownmechs`, `var.<name>`; in a list cell the
+`note` (why the last click was refused), `screen`, `canlaunch`, `won`, `reward`, `lost.enemy|enemymechs|enemypilots|own|ownmechs`, `clock`, `movie`, `newmovie` (not seen yet), `var.<name>`; in a list cell the
 entry's keys; `sel.<key>` = the same of the picked entry.
 
 | Source | Entries | Keys |
 |---|---|---|
 | `missions` | missions to choose | `name`, `file`, `current` |
-| `market`, `market:mechs`, `market:vehicles` | units for sale | `mech`, `chassis`, `mechfile`, `class`, `tons`, `cost`, `armor`, `speed`, `jump`, `payload`, `affordable` |
+| `market`, `market:mechs`, `market:vehicles` | units for sale | `mech`, `chassis`, `mechfile`, `class`, `tons`, `cost`, `armor`, `speed`, `jump`, `load`, `variant` (number in its file), `payload` (parts, one per line), `counted` (the same as `4 Laser`), `short`, `medium`, `long`, `other` (by reach), `affordable` |
 | `units`, `units:mechs`, `units:vehicles`, `bay`, `lance`, `lance:0`, `lance:4`, `lance:8` | all own units, those not deployed, the twelve places, the four of one force group | as `market`, and the pilot's; `closed` on a place the mission does not have |
-| `pilots`, `flown` | pilots to choose, pilots of the last mission | `pilot`, `pilotfile`, `rank`, `gunnery`, `piloting`, `kills`, `mech`, `dead` |
+| `pilots`, `flown` | pilots to choose, pilots of the last mission | `pilot`, `callsign` (capitals), `pilotfile`, `rank`, `gunnery`, `piloting`, `kills`, `mech`, `dead`; `flown` also `mechfile`, `variant` |
+| `saves` | saved games, newest first | `file`, `savetime`; the picked one also `savemission`, `savemissionfile`, `savecbills` |
 | `objectives` | the mission's objectives; on `result` an entry with only `secondary` stands before the first secondary one | `name`, `number`, `primary`, `reward`, `done` |
 | `salvage` | 'Mechs won in the last mission (`Salvage = 1`) | as `market` |
 
@@ -61,5 +73,10 @@ All have `selected`.
 
 `st Action`: `go:<screen>`, `launch`, `next` (only on `result`), `mainmenu`, `mission` (choose the picked one), `buy`, `sell`, `deploy`, `remove`, `refit` (our 'Mech lab), `assign` (picked
 pilot to the unit picked before), `set:<name>=<value>` (a `var.`), `up:<name>`, `down:<name>` (scroll). On a list, `again:<action>` acts on the second click.
+Several actions with `;` between them follow each other. `replay` starts the film again.
+
+`page:<name>` shows another page of the mod in this one's place, as the original's own menu; `go:` leaves it. `menu:new|solo|multiplayer|options|quit` lets our main menu do
+it. `menu:load` loads the picked entry of `saves`; `menu:save` saves under `var.savename`, and sets `var.ask` to `over` first when that name exists; `delete` sets
+`var.ask` to `delete`. The page asks the question then and gives the same action again for yes, `set:ask=` for no.
 
 Pictures: PNG or TGA in `data/ui/shell/`. No file outside that folder is opened.
