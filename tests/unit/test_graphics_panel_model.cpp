@@ -393,6 +393,7 @@ TEST_CASE("graphics panel/rows that cannot work are not offered; the menu style 
         CHECK(gp::rowUnavailable(key, true));
         CHECK(gp::rowUnavailable(key, false));
     }
+    CHECK_FALSE(gp::rowUnavailable("Autosave", false, 1));
     CHECK(gp::rowUnavailable("MenuStyle", false));
     CHECK_FALSE(gp::rowUnavailable("MenuStyle", true));
     int hidden = 0;
