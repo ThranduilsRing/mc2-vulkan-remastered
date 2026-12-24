@@ -43,6 +43,15 @@ bool readScenePixel(int px, int py, PixelProbe& out)
     if (!mc2vk::readScenePixels(px,py,1,1,mc2vk::SceneColor,&pixel,1)) return false;
     std::memcpy(out.rgba,pixel.rgba,4);
     out.inBounds=true;
+    // Separate call: the extent check fails on mixed channels when the id image is missing.
+    int iw=0,ih=0;
+    if (mc2vk::sceneReadbackExtent(iw,ih,mc2vk::SceneObjectId)) {
+        mc2vk::ScenePixel idPixel;
+        if (mc2vk::readScenePixels(px,py,1,1,mc2vk::SceneObjectId,&idPixel,1)) {
+            out.objectId=idPixel.objectId;
+            out.objectIdValid=true;
+        }
+    }
     return true;
 }
 

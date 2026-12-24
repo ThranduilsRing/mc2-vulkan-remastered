@@ -13,6 +13,8 @@ struct PixelProbe {
     bool inBounds = false;
     unsigned char rgba[4] = {};
     unsigned long srcFrameHint = 0;
+    bool objectIdValid = false;  // false when the object-id image is missing (MC2_OBJECT_ID_BUFFER off)
+    uint32_t objectId = 0;
 };
 // Explicit diagnostic read; restores native attachment layouts on return.
 bool readScenePixel(int px,int py,PixelProbe& out);
