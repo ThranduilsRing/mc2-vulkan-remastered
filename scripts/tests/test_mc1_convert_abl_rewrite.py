@@ -213,3 +213,13 @@ endmodule.
     assert "static boolean mc1LRMPaid;" in out   # the declared state stays, only the polls that name the objects go
     declared, _ = abl_rewrite.rewrite_mission(src.replace("1_1MXVR.ABI", "1_1VAR.ABI"), {}, {})
     assert "NOT mc1LRMPaid" in declared and "(LRMStack > 0)" in declared
+
+
+def test_capture_units_are_flagged_capturable_in_the_module_tick():
+    # dm_06: the engine refuses a capture order on a vehicle without the flag, and the converted objective is only a script flag
+    src = "module M : integer;\nvar\n  integer x;\nfunction f;\n  code\n    x = 1;\nendfunction;\ncode\n    x = 2;\nendmodule.\n"
+    out, _ = abl_rewrite.rewrite_mission(src, {}, {}, capture_ids=(728, 729))
+    tick = out[out.rindex("code"):]
+    assert "setCapturable(728, TRUE);" in tick and "setCapturable(729, TRUE);" in tick
+    assert "setCapturable" not in out[:out.rindex("code")]
+    assert "setCapturable" not in abl_rewrite.rewrite_mission(src, {}, {})[0]

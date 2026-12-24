@@ -136,7 +136,10 @@ mc2::player::EngageOrder legEngageOrder(const mc2::player::RouteLeg& leg) {
     std::vector<mc2::player::LegUnit> units;
     const auto add = [&](GameObjectPtr unit) {
         const glm::vec3 at = unit->getPosition();
-        units.push_back({static_cast<long>(unit->getWatchID()), {at.x, at.y}, unit->getExists() && !unit->isDestroyed() && hostile(unit), false});
+        // A capture order on a unit the engine cannot capture (a mech, a vehicle without the flag) ends at once and the squad goes back to attacking;
+        // a disabled unit (an ejected 0502 Clan mech) is no target of the brain, so an attack leg that waits for it never moves on.
+        const bool open = leg.order == mc2::player::LegOrder::CaptureUnit ? unit->isCaptureable(Team::home->getId()) : !unit->isDisabled();
+        units.push_back({static_cast<long>(unit->getWatchID()), {at.x, at.y}, unit->getExists() && !unit->isDestroyed() && hostile(unit) && open, false});
     };
     for (long id : leg.ids) {
         if (auto* unit = ObjectManager->findByPartId(id)) add(unit);
@@ -587,6 +590,10 @@ void Mission::updateMissionTest(bool report) {
     for (long wid : captureTargets)
         if (auto* required = ObjectManager->getByWatchID(wid))
             capturePositions.push_back(required->getPosition());
+    for (const auto& leg : mc2::player::parseRoute(mc2::gate::str<"MC2_PLAY_MISSION_GOTO">()))   // a building a route captures stays standing too: dm_01 fails its objective when both are destroyed (an exploding unit of the lance's fight)
+        for (long i = 0; leg.order == mc2::player::LegOrder::Capture && i < ObjectManager->getNumBuildings(); ++i)
+            if (auto* building = ObjectManager->getBuilding(i); building && !building->isDestroyed() && std::hypot(building->getPosition().x - leg.x, building->getPosition().y - leg.y) <= 64.0f)
+                capturePositions.push_back(building->getPosition());
     const auto captureSafeTarget = [&](GameObjectPtr enemy) {
         if (mc2::player::protectedCaptureTarget(enemy->getWatchID(), captureTargets)) return false;
         float damage = 0, radius = 0;

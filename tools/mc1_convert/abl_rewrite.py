@@ -456,10 +456,20 @@ def _rewrite(src: str, anchors: dict, inject: bool, skip: frozenset = frozenset(
 _TRUNC_RANDOM = re.compile(r"\btrunc\s*\(\s*(random\s*\([^()]*\))\s*\)", re.I)
 
 
+def _flag_capturable(src: str, ids: tuple[int, ...]) -> str:
+    """The module tick flags every unit the script counts as captured: the engine refuses a capture order on a vehicle without the flag
+    (MC2 sets it from a capture objective; the converted objective is a script flag), and a mech or a destroyed part ignores the call."""
+    codes = [t for t in abl_text.tokenize(src) if t.kind == "ident" and t.text.lower() == "code"]
+    if not ids or not codes:
+        return src
+    return _apply(src, [(codes[-1].end, codes[-1].end, "\n" + "".join(f"    setCapturable({i}, TRUE);\n" for i in ids))])
+
+
 def rewrite_mission(src: str, anchors: dict, includes: dict[str, str], allied: bool = False,
-                    vehicle_body: str | None = None, plan: actor_ids.IdPlan | None = None, type_body: str = "") -> tuple[str, RewriteReport]:
+                    vehicle_body: str | None = None, plan: actor_ids.IdPlan | None = None, type_body: str = "",
+                    capture_ids: tuple[int, ...] = ()) -> tuple[str, RewriteReport]:
     """The mission module always gets the helpers: its includes call them."""
-    src = _mis0101_extras(src)
+    src = _flag_capturable(_mis0101_extras(src), capture_ids)
     out, report = _rewrite(src, anchors, True, allied=allied, vehicle_body=vehicle_body, plan=plan, type_body=type_body)
     return _TRUNC_RANDOM.sub(r"\1", out), report
 
