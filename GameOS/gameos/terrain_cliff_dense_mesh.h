@@ -145,13 +145,8 @@ inline int32_t packCliffWord(int D, int nw, int ne, int sw, int se) {
 // Steepest slope of smoothstep(0, ramp, d) * amp is 1.5 * amp / ramp.
 constexpr float cliffReliefMaxSlope(float amp, float rampWu) { return 1.5f * amp / rampWu; }
 constexpr int kCliffReliefRampWu = 126;
-// TRIAL (not committed): MC2_CLIFF_TRIAL_RAMP (wu, default kCliffReliefRampWu; above 63 the stored distance counts 2 wu a step) and MC2_CLIFF_TRIAL_HLIM (percent, 0 = off).
-inline int cliffTrialEnv(const char* name, int dflt) { const char* v = std::getenv(name); return v ? std::atoi(v) : dflt; }
-inline int cliffTrialRamp() { static const int v = std::clamp(cliffTrialEnv("MC2_CLIFF_TRIAL_RAMP", kCliffReliefRampWu), 1, 126); return v; }
-inline int cliffTrialHlim() { static const int v = std::clamp(cliffTrialEnv("MC2_CLIFF_TRIAL_HLIM", 0), 0, 100); return v; }
-inline int cliffTrialFine() { static const int v = cliffTrialEnv("MC2_CLIFF_TRIAL_FINE", 0); return v; }
-inline int cliffTrialStep() { return cliffTrialRamp() > 63 ? 2 : 1; }
-inline int cliffTrialWord() { return cliffTrialRamp() | (cliffTrialHlim() << 8); }
+// The stored foot distance counts 2 wu a step (the ramp is above 63 wu), so the 6 bits reach the whole ramp.
+constexpr int kCliffFootStepWu = 2;
 
 // The y word of a dense vertex: position (1/D fine units, at most 1023) and the foot distance (0-63).
 constexpr int kDenseMaxPos = 1023;
