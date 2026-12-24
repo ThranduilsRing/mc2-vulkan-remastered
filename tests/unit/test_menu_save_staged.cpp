@@ -94,3 +94,14 @@ TEST_CASE("save after a mission: a good save leaves the notice empty") {
     CHECK(notice.empty());
     CHECK(slurp(fx.target) == "NEWDATAFOOTER");
 }
+
+TEST_CASE("menu save: a typed name loses the characters Windows refuses, before the overwrite question (1189 B1)") {
+    const struct { const char* typed; const char* saved; } rows[] = {
+        {"24/12", "2412"},
+        {"Mission 5: night", "Mission 5 night"},
+        {"a\b*c?d\"e<f>g|h\ti", "abcdefghi"},
+        {"Sch\xC3\xB6n", "Sch\xC3\xB6n"},   // UTF-8 stays as it is
+        {"/:*", ""},                          // nothing left: the dialog stays open
+    };
+    for (const auto& row : rows) CHECK(mc2::saveFileName(row.typed) == row.saved);
+}

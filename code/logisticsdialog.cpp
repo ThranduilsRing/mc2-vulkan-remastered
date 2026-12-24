@@ -46,6 +46,7 @@ LogisticsDialog.cpp			: Implementation of the LogisticsDialog component.
 #include"UiDefs.h"
 #include "mc2fmt.h"
 #include "file_pick_state.h"
+#include "menu_save.h"
 
 // "Load from file": the native open dialog answers on its own thread; the Load menu arms it on open and disarms it on close.
 static mc2::ui::FilePickState g_filePick;
@@ -1619,6 +1620,12 @@ int	LogisticsSaveDialog::handleMessage( unsigned long what, unsigned long who )
 		}
 		else
 			str = edits[0].entry();
+		if ( !bLoad && !bCampaign )
+		{
+			str = mc2::saveFileName( std::move( str ) );	// before the overwrite search: the name that is written is the name that is compared
+			if ( str.empty() )
+				return 0;
+		}
 		bool bFound = 0;
 
 		// look and see if you are overwriting anything here...
@@ -2276,7 +2283,7 @@ void LogisticsAcceptVariantDialog::update()
 	}
 
 	std::string text = entryText();
-	if ( !LogisticsData::instance->canReplaceVariant( text.c_str() ) )
+	if ( text.empty() || !LogisticsData::instance->canReplaceVariant( text.c_str() ) )
 	{
 		buttons[1].disable( 1 );	
 	}

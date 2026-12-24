@@ -82,6 +82,27 @@ TEST_CASE("inventory_restore/an unknown chassis is reported, not hidden") {
     CHECK(ir::noticeText(r).find("Ghost (nosuch)") != std::string::npos);
 }
 
+TEST_CASE("inventory_restore/a rules switch keeps the load's notice of a dropped mech (1189 A1)") {
+    ir::Report r;
+    r.dropped.push_back("Ghost (nosuch)");
+    r.inventoryEntries = 2;
+    r.loaded = 1;
+    const std::string restored = ir::noticeText(r);
+    const std::string none = ir::rulesSwitchNotice("Rules changed. Every mech still fits its loadout.", false, restored);
+    CHECK(none.find("Ghost (nosuch)") != std::string::npos);
+    CHECK(none.find("still fits") == std::string::npos);
+    const std::string parts = ir::rulesSwitchNotice("Rules changed. 1 part(s) no longer fit or exist and were removed (PPC).", true, restored);
+    CHECK(parts.find("(PPC).") != std::string::npos);
+    CHECK(parts.find("Ghost (nosuch)") != std::string::npos);
+    CHECK(ir::rulesSwitchNotice("Rules changed. Every mech still fits its loadout.", false, "") == "Rules changed. Every mech still fits its loadout.");
+    std::ifstream in(std::string(MC2_REPO_ROOT) + "/code/logisticsdata_save.cpp", std::ios::binary);
+    std::stringstream ss;
+    ss << in.rdbuf();
+    const std::string src = ss.str(), body = src.substr(src.find("void LogisticsData::noteRulesSwitch()"));
+    CHECK(body.find("std::exchange( loadNotice") < body.find("for ( const LayoutNote&"));   // taken before the parts line overwrites it
+    CHECK(body.find("rulesSwitchNotice(") < body.find("MC2_LOG"));
+}
+
 TEST_CASE("inventory_restore/notice names replaced mechs and flags an empty roster") {
     ir::Report ok;
     ok.inventoryEntries = 11;

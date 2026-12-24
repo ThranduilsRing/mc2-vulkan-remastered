@@ -8,6 +8,13 @@
 
 namespace mc2 {
 
+// A typed save name without the characters Windows refuses in a file name; a UTF-8 name stays as it is.
+inline std::string saveFileName(std::string name)
+{
+    std::erase_if( name, []( char c ) { return std::string_view( "\\/:*?\"<>|" ).find( c ) != std::string_view::npos || static_cast<unsigned char>( c ) < 32; } );
+    return name;
+}
+
 // What the player is told when a save does not complete (the same line as the campaign menu's own save).
 inline constexpr const char* kSaveFailedText = "The game could not be saved. Any earlier save is unchanged.";
 
