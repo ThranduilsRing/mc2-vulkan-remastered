@@ -518,7 +518,7 @@ void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[27]) {
     b[11].descriptorCount = 1; b[11].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     // TERRAIN-CLIFF-DISPLACE S1: 18 (concrete detail, cliff height in layer 2 alpha) is also read by the visualMode-3 vertex displacement.
     b[12].binding = 16; b[12].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    b[12].descriptorCount = 1; b[12].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    b[12].descriptorCount = 1; b[12].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     b[13].binding = 17; b[13].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     b[13].descriptorCount = 1; b[13].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     b[14].binding=24; b[14].descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;

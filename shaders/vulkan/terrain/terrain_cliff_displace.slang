@@ -25,8 +25,7 @@ float cliffDisplaceDistFade(float2 xy) {
     return 1.0 - smoothstep(CLIFF_DISPLACE_R - CLIFF_DISPLACE_FADE, CLIFF_DISPLACE_R, length(xy - cam));
 }
 
-#ifndef CLIFF_DISPLACE_VS
-// Terrain-only MOVE rule (EditorData_save.cpp); object footprints never select rock. Fragment shaders only.
+// Terrain-only MOVE rule (EditorData_save.cpp); object footprints never select rock. Both stages (the vertex push follows the fragment's rock share).
 float crTerrainCliff(float2 xy) {
     float2 q = float2(xy.x + uT.halfMap, uT.halfMap - xy.y) / 128.0 - 0.5;
     q = clamp(q, 0.0, float(uT.mapSide - 2));
@@ -36,7 +35,6 @@ float crTerrainCliff(float2 xy) {
     float4 cliff = u_macroGradient.GatherAlpha((floor(q) + 2.0) / float(uT.mapSide + 2));   // GLSL textureGather(.., 3): Slang's Gather(uv, 3) would be an offset on the RED channel
     return lerp(lerp(cliff.w, cliff.z, f.x), lerp(cliff.x, cliff.y, f.x), f.y);
 }
-#endif
 
 #ifdef CLIFF_DISPLACE_VS
 // Height of the block's own surface at block-local fine lattice point q: stitched to a coarser neighbour's edge and geomorphed as the fine mesh draws it.
@@ -111,7 +109,9 @@ float4 cliffDenseClip(TerrainPatchRec uP, int2 loRaw, out float3 worldPos, out f
     float3 pos = worldPos;
     share = 0.0;
     float amp = cliffDisplaceAmp();
-    float w = smoothstep(0.0, ramp, d) * cliffCornerW(uP, lf / ext) * cliffDisplaceDistFade(worldPos.xy);
+    // The fragment blends rock to ground over a whole cell (crTerrainCliff at the undisplaced position): squared, the push is ~0 where ground shows.
+    float cs = crTerrainCliff(worldPos.xy);
+    float w = smoothstep(0.0, ramp, d) * cliffCornerW(uP, lf / ext) * cliffDisplaceDistFade(worldPos.xy) * cs * cs;
     if (amp > 0.0 && w > 0.0) {
         float3 n = cliffDisplaceNormal(c, uv);
         bool onEdge = lf.x == 0.0 || lf.y == 0.0 || lf.x == ext.x || lf.y == ext.y;   // one height filter on both sides of a block edge, whatever D they use
