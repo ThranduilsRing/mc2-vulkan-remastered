@@ -318,6 +318,14 @@ bool isMc2xCampaign() {
     return isMc2xCampaign(mods, active);
 }
 
+bool layerTextsReplaceStock(std::string_view layerId) {
+    const auto layer = layerId.empty() ? std::vector<ModCampaigns>{} : scanModCampaigns("mods", false, layerId);
+    const auto active = activeModId();
+    const auto campaign = active.empty() ? std::vector<ModCampaigns>{} : scanModCampaigns("mods", false, active);
+    return layerTextsReplaceStock(layer.empty() ? std::string_view{} : std::string_view(layer.front().kind), layerId,
+                                  campaign.empty() ? std::string_view{} : std::string_view(campaign.front().group));
+}
+
 static std::string campaignRefusalText;
 const std::string& campaignRefusal() { return campaignRefusalText; }
 

@@ -539,7 +539,23 @@ namespace
         return record.text;
     }
 
-    void StoreStringRecord(const StringRecord& record)
+    // The catalog already has a real text for the legacy id: an alias or a direct record whose text is neither empty nor the placeholder.
+    bool HasRealLegacyText(const CatalogState& state, long legacyId)
+    {
+        for (const std::map<long, std::string>* ids : {&state.keyByLegacyAlias, &state.keyByLegacyId})
+        {
+            const auto it = ids->find(legacyId);
+            if (it == ids->end())
+                continue;
+            const std::string_view text = KeyText(state, std::get<1>(*it));
+            if (!text.empty() && !IsUndefinedPlaceholder(text))
+                return true;
+        }
+        return false;
+    }
+
+    // addOnly: the record comes from a layer that only adds texts (MC2Strings::SetLayerReplaceQuery).
+    void StoreStringRecord(const StringRecord& record, bool addOnly)
     {
         if (record.key.empty())
             return;
@@ -553,6 +569,12 @@ namespace
         else
         {
             Trace("duplicate String key '%s' from %s; keeping first", record.key.c_str(), record.sourceFile.c_str());
+        }
+
+        if (addOnly && record.legacyId > 0 && HasRealLegacyText(state, record.legacyId))
+        {
+            Trace("legacyId %ld: add-only layer key '%s' keeps the catalog's text", record.legacyId, record.key.c_str());
+            return;
         }
 
         // A mod layer's real text for a legacy id beats the stock alias and the stock "undefined" placeholder behind it
@@ -615,7 +637,7 @@ namespace
         }
     }
 
-    void StoreResourceAlias(std::string_view resourceId, std::string_view textKey)
+    void StoreResourceAlias(std::string_view resourceId, std::string_view textKey, bool addOnly)
     {
         if (resourceId.empty() || textKey.empty())
             return;
@@ -623,16 +645,16 @@ namespace
         if (IsNumeric(resourceId))
         {
             const long id = ToLong(resourceId, -1);
-            if (id >= 0)
+            if (id >= 0 && (!addOnly || !State().keyByResourceId.contains(static_cast<unsigned int>(id))))
                 State().keyByResourceId[static_cast<unsigned int>(id)] = textKey;
         }
-        else
+        else if (!addOnly || !State().keyByResourceSymbol.contains(std::string(resourceId)))
         {
             State().keyByResourceSymbol[std::string(resourceId)] = textKey;
         }
     }
 
-    void StoreLegacyAlias(std::string_view legacyId, std::string_view textKey)
+    void StoreLegacyAlias(std::string_view legacyId, std::string_view textKey, bool addOnly)
     {
         if (legacyId.empty() || textKey.empty())
             return;
@@ -641,8 +663,14 @@ namespace
             return;
 
         const long id = ToLong(legacyId, -1);
-        if (id > 0)
-            State().keyByLegacyAlias[id] = textKey;
+        if (id <= 0)
+            return;
+        if (addOnly && HasRealLegacyText(State(), id))
+        {
+            Trace("legacyId %ld: add-only layer alias to '%s' keeps the catalog's text", id, std::string(textKey).c_str());
+            return;
+        }
+        State().keyByLegacyAlias[id] = textKey;
     }
 
     std::string MenuBindingKey(mc2::czstring menuId, mc2::czstring commandId)
@@ -656,15 +684,37 @@ namespace
         return key;
     }
 
-    void StoreMenuBinding(const std::string& menuId, const std::string& commandId, const std::string& textKey)
+    void StoreMenuBinding(const std::string& menuId, const std::string& commandId, const std::string& textKey, bool addOnly)
     {
         if (menuId.empty() || commandId.empty() || textKey.empty())
             return;
 
-        State().keyByMenuBinding[MenuBindingKey(menuId.c_str(), commandId.c_str())] = textKey;
+        const std::string bindingKey = MenuBindingKey(menuId.c_str(), commandId.c_str());
+        if (addOnly && State().keyByMenuBinding.contains(bindingKey))
+            return;
+        State().keyByMenuBinding[bindingKey] = textKey;
     }
 
-    void LoadFile(const std::string& path)
+    MC2Strings::LayerReplaceQuery& LayerReplace()
+    {
+        static MC2Strings::LayerReplaceQuery query = nullptr;
+        return query;
+    }
+
+    // The mod id of a mod-layer text FIT: the folder above its data/defs/text/ ("" when the path has none).
+    std::string LayerIdOfTextFile(std::string_view path)
+    {
+        std::string normal(path);
+        std::replace(normal.begin(), normal.end(), '\\', '/');
+        const std::string::size_type data = normal.rfind("/data/defs/text/");
+        if (data == std::string::npos || data == 0)
+            return {};
+        const std::string::size_type start = normal.rfind('/', data - 1);
+        return normal.substr(start == std::string::npos ? 0 : start + 1, data - (start == std::string::npos ? 0 : start + 1));
+    }
+
+    // addOnly: the file's layer may not replace a text the catalog already has (MC2Strings::SetLayerReplaceQuery).
+    void LoadFile(const std::string& path, bool addOnly = false)
     {
         std::string fileText;
         if (!ReadWholeFile(path.c_str(), fileText))
@@ -699,7 +749,7 @@ namespace
 
                 if (!record.key.empty())
                 {
-                    StoreStringRecord(record);
+                    StoreStringRecord(record, addOnly);
                     ++stringCount;
                 }
             }
@@ -710,7 +760,7 @@ namespace
 
                 ReadField(blockBody, "resourceId", resourceId);
                 ReadField(blockBody, "textKey", textKey);
-                StoreResourceAlias(resourceId, textKey);
+                StoreResourceAlias(resourceId, textKey, addOnly);
                 ++aliasCount;
             }
             else if (blockType == "LegacyTextAlias")
@@ -720,7 +770,7 @@ namespace
 
                 ReadField(blockBody, "legacyId", legacyId);
                 ReadField(blockBody, "textKey", textKey);
-                StoreLegacyAlias(legacyId, textKey);
+                StoreLegacyAlias(legacyId, textKey, addOnly);
                 ++legacyAliasCount;
             }
             else if (blockType == "MenuTextBinding")
@@ -732,7 +782,7 @@ namespace
                 ReadField(blockBody, "menuId", menuId);
                 ReadField(blockBody, "commandId", commandId);
                 ReadField(blockBody, "textKey", textKey);
-                StoreMenuBinding(menuId, commandId, textKey);
+                StoreMenuBinding(menuId, commandId, textKey, addOnly);
                 ++menuCount;
             }
         }
@@ -742,6 +792,13 @@ namespace
         if (stringCount || aliasCount || legacyAliasCount || menuCount)
             Trace("loaded %ld String, %ld ResourceTextAlias, %ld LegacyTextAlias, %ld MenuTextBinding from %s",
                   stringCount, aliasCount, legacyAliasCount, menuCount, path.c_str());
+    }
+
+    // A mod layer's text FIT, add-only when its layer may not replace the catalog's texts.
+    void LoadLayerFile(const std::string& path)
+    {
+        const MC2Strings::LayerReplaceQuery query = LayerReplace();
+        LoadFile(path, query && !query(LayerIdOfTextFile(path)));
     }
 
     bool TryLoadDirectory(std::string_view rawDirectory)
@@ -882,7 +939,7 @@ namespace MC2Strings
         // EnumerateModFitFiles returns them sorted by filename — last-write-wins for aliases.
         {
             struct Loader { static void cb(mc2::czstring absPath, void* /*ud*/) {
-                LoadFile(absPath);
+                LoadLayerFile(absPath);
             }};
             std::string prefix = std::string("data/defs/text/") + locale + "/";
             EnumerateModFitFiles(prefix.c_str(), Loader::cb, nullptr);
@@ -980,6 +1037,20 @@ namespace MC2Strings
         {
             Load();
             LoadFile(path);
+        }
+    }
+
+    void SetLayerReplaceQuery(LayerReplaceQuery query)
+    {
+        LayerReplace() = query;
+    }
+
+    void LoadModLayerFile(mc2::czstring path)
+    {
+        if (path && path[0])
+        {
+            Load();
+            LoadLayerFile(path);
         }
     }
 
@@ -1100,7 +1171,7 @@ namespace MC2Strings
         const char* locale = ActiveLocale();
         struct Loader {
             static void cb(mc2::czstring absPath, void* /*ud*/) {
-                LoadFile(absPath);
+                LoadLayerFile(absPath);
             }
         };
         std::string prefix = std::string("data/defs/text/") + locale + "/";

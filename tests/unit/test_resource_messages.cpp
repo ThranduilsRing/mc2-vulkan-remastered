@@ -246,6 +246,39 @@ TEST_CASE("a valid late override replaces the cached template, through overlay a
     CHECK(MC2Strings::Revision() == steady);
 }
 
+TEST_CASE("item 1170: a layer that may not replace stock texts only adds the texts stock lacks")
+{
+    useRealCatalog();
+    OverlayDir overlay;
+    const std::string stockType = stockTemplate(IDS_MP_LM_MAP_LIST_TYPE);
+    const std::string stockPlayers = stockTemplate(IDS_MP_LM_MAP_LIST_MAX_PLAYERS);
+    constexpr long kModOnlyId = 987654;   // a name only the mod has (a unit or weapon)
+    REQUIRE(MC2Strings::GetByLegacyId(kModOnlyId) == nullptr);
+
+    const auto layerFile = [&](const char* layerId, const char* name, const std::string& body) {
+        const std::filesystem::path dir = overlay.dir / layerId / "data" / "defs" / "text" / "en_us";
+        std::filesystem::create_directories(dir);
+        std::ofstream(dir / name, std::ios::binary) << body;
+        return (dir / name).string();
+    };
+    const std::string body = overrideFit("test.dep.type", IDS_MP_LM_MAP_LIST_TYPE, "EXIT MC2X %s") +
+        "String {\n    key = \"test.dep.players\"\n    text = \"%ld MC2X PLAYERS\"\n    legacyId = " + std::to_string(IDS_MP_LM_MAP_LIST_MAX_PLAYERS) + "\n}\n" +
+        "String {\n    key = \"test.dep.unit\"\n    text = \"Mod Unit\"\n    legacyId = " + std::to_string(kModOnlyId) + "\n}\n";
+
+    struct Restore { ~Restore() { MC2Strings::SetLayerReplaceQuery(nullptr); MC2Strings::ReloadForModLayers(); } } restore;
+    MC2Strings::SetLayerReplaceQuery([](std::string_view layerId) { return layerId != "dep-compat"; });
+
+    MC2Strings::LoadModLayerFile(layerFile("dep-compat", "y_dep_strings.fit", body).c_str());
+    CHECK(std::string(MC2Strings::GetByLegacyId(IDS_MP_LM_MAP_LIST_TYPE)) == stockType);
+    CHECK(std::string(MC2Strings::GetByLegacyId(IDS_MP_LM_MAP_LIST_MAX_PLAYERS)) == stockPlayers);
+    REQUIRE(MC2Strings::GetByLegacyId(kModOnlyId) != nullptr);
+    CHECK(std::string(MC2Strings::GetByLegacyId(kModOnlyId)) == "Mod Unit");
+
+    // A layer that may replace (a campaign mod, or the base inside its own family) still does.
+    MC2Strings::LoadModLayerFile(layerFile("own-campaign", "y_own_strings.fit", overrideFit("test.own.type", IDS_MP_LM_MAP_LIST_TYPE, "OWN %s")).c_str());
+    CHECK(std::string(MC2Strings::GetByLegacyId(IDS_MP_LM_MAP_LIST_TYPE)) == "OWN %s");
+}
+
 TEST_CASE("UnescapeFitString: the stock backslash break code is a line break, other escapes decode")
 {
     CHECK(MC2Strings::UnescapeFitString(R"(LASER SPECIALIST\\\nAbility)") == "LASER SPECIALIST\nAbility");
