@@ -9,7 +9,6 @@
 #include <string_view>
 #include <vector>
 
-#include "gameos.hpp"
 #include "toolos.hpp"
 #include "mclib.h"
 #include "common.hpp"
@@ -118,33 +117,42 @@ bool slurp(const std::string& path, std::vector<uint8_t>& out) {
 
 int extractAll(const Settings& settings) {
     PacketFile packFile;
-    if (packFile.open(settings.packPath, READ, 50, true) != NO_ERR) {   // true keeps the stored name case
-        PAUSE(("Cannot open packet file\n"));
+    if (packFile.open(settings.packPath, READ, 50, true) != NO_ERR) {
+        PAUSE(("Cannot open pack file %s\n", settings.packPath));
         return -1;
     }
-    if (create_path(settings.destDir) != 0)
+
+    if (create_path(settings.destDir) != 0) {
+        SPEW(("pak", "Cannot create folder %s\n", settings.destDir));
+        packFile.close();
         return -1;
+    }
 
-    std::vector<uint8_t> buffer;
-    for (int id = 0, total = packFile.getNumPackets(); id < total; ++id) {
-        if (packFile.seekPacket(id) != NO_ERR)
-            continue;
-        const size_t length = static_cast<size_t>(packFile.getPacketSize());
-        if (buffer.size() < length)
-            buffer.resize(length);
-        packFile.readPacket(id, buffer.data());
+    std::vector<unsigned char> buffer;
+    const int count = static_cast<int>(packFile.getNumPackets());
+    for (int number = 0; number < count; ++number) {
+        if (packFile.seekPacket(number) != NO_ERR)
+            continue;   // unreadable packet: skipped, its number stays unused
 
-        char outName[1024];
-        S_snprintf(outName, sizeof(outName), "%s" PATH_SEPARATOR "packet_%d", settings.destDir, id);
-        std::FILE* sink = std::fopen(outName, "wb");
-        if (sink == nullptr) {
-            SPEW(("unpack: ", "Failed to open packet_%d file for writing\n", id));
+        const size_t size = static_cast<size_t>(packFile.getPacketSize());
+        buffer.assign(size, 0);
+        if (size > 0)
+            packFile.readPacket(number, buffer.data());
+
+        const std::string outPath = std::string(settings.destDir) + PATH_SEPARATOR + "packet_" + std::to_string(number);
+        std::ofstream out(outPath, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            SPEW(("pak", "Cannot create file %s\n", outPath.c_str()));
             continue;
         }
-        if (std::fwrite(buffer.data(), 1, length, sink) != length)
-            SPEW(("unpack: ", "Failed to write data to packet_%d file\n", id));
-        std::fclose(sink);
+        if (size > 0)
+            out.write(reinterpret_cast<const char*>(buffer.data()), static_cast<std::streamsize>(size));
+        out.close();
+        if (!out)
+            SPEW(("pak", "Cannot write file %s fully\n", outPath.c_str()));
     }
+
+    packFile.close();
     return 0;
 }
 
@@ -207,24 +215,25 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    // Must be off before any file is opened, or the engine goes looking for a CD.
     Environment.checkCDForFiles = false;
 
     Settings settings;
     readArguments(argc, argv, settings);
 
     if (settings.packPath == nullptr) {
-        SPEW(("DBG", "No pack file given\n"));
+        SPEW(("pak", "No pack file given (-f)\n"));
         showUsage(argv[0]);
         return 1;
     }
     if (settings.listPath == nullptr && !settings.extract) {
-        SPEW(("DBG", "No rsp file given\n"));
+        SPEW(("pak", "No rsp file given (-r) and not unpacking (-d)\n"));
         showUsage(argv[0]);
         return 1;
     }
 
     if (settings.extract)
         return extractAll(settings);
-    // Always compressed: the fast-file reader has no raw-packet path.
+    // Always compressed: the fast-file reader cannot read raw packets.
     return buildFromList(settings, true);
 }
