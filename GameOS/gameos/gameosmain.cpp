@@ -29,7 +29,6 @@
 #include "vk_gpu_profile.h"
 #include "../../RenderCore/TextureService.h"
 #include "mc2_diag_verbose.h"  // QUIET-DEFAULT-BUILD-1
-#include "gos_render.h"
 #include "render_host_kind.h"
 #include "present_thread.h"
 #include "render_frame_driver.h"       // RenderFrameDriver_RenderWorld — Slice 6 shared render seam (gated)
@@ -61,11 +60,9 @@
 #include "Platform/Clock.hpp"
 #include "Platform/FileSystem.hpp"
 #include <SDL3/SDL.h>
-#include "gos_input.h"
 #include "gos_gamepad.h"
 
 #include "utils/color_utils.h"
-#include "utils/timing.h"
 #include "gos_postprocess.h"
 #include "gos_validate.h"
 #include "gos_screenshot.h"   // TGA capture of the Vulkan present readback

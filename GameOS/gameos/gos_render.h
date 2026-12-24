@@ -1,5 +1,4 @@
-#ifndef GAMEOS_GRAPHICS_H
-#define GAMEOS_GRAPHICS_H
+#pragma once
 
 #include <SDL3/SDL.h>
 #include <string_view>
@@ -162,11 +161,11 @@ constexpr std::string_view loading_label(std::string_view phase) {
     return "Mission";
 }
 
-struct RenderWindow;
-
+struct RenderWindow;   // opaque; defined in gos_render.cpp
 using RenderWindowHandle = RenderWindow*;
 
-void set_verbose(bool is_verbose);
+// Turns the video-driver report printed at window creation on or off.
+void                set_verbose             (bool verbose);
 
 // ISSUE-49: windowed_hint = the engine's windowed boot state
 // (Environment.fullScreen == 0, i.e. options.cfg FullScreen=FALSE or
@@ -176,7 +175,7 @@ RenderWindowHandle  create_window           (const char* pwinname, int width, in
 // A player boot creates its window hidden; the first presented image calls this to map it (no-op for every other launch).
 void                show_window             (RenderWindowHandle rw_handle);
 bool                resize_window           (RenderWindowHandle rw_handle, int width, int height, bool fullscreenMode = false);
-// may be different than window size (e.g. when switching to fullscreen)
+// Drawing-area size in pixels; may differ from the window size in screen units (e.g. on a scaled display).
 void                get_drawable_size       (RenderWindowHandle rw_handle, int* width, int* height);
 bool                is_window_fullscreen    (RenderWindowHandle rw_handle);   // the real SDL state, not the request
 void                set_mouse_grab          (bool grabbed);
@@ -195,8 +194,8 @@ void                end_frame_phases        (uint64_t frameMs, uint32_t frame, b
 // Independent lazy logistics scope; includes entry and exit gaps.
 void                begin_variant_load      ();
 void                end_variant_load        ();
-void                destroy_window          (RenderWindowHandle rw_handle);
-bool                set_window_fullscreen   (RenderWindowHandle rw_handle, bool fullscreen);
+void                destroy_window          (RenderWindowHandle rw_handle);   // closes the window and frees the handle
+bool                set_window_fullscreen   (RenderWindowHandle rw_handle, bool fullscreen);   // true when the change worked
 // FULLSCREEN-RES: the saved resolution every fullscreen entry applies as its exclusive mode (creation, toggle, deferred entry).
 void                set_saved_fullscreen_size(unsigned w, unsigned h);
 // Called on the window thread when a mode change was refused: (saved w, saved h, drawable w, drawable h actually in effect).
@@ -210,13 +209,11 @@ bool                window_offscreen_requested();
 // unless MC2_WINDOW_OFFSCREEN is set. Synchronous by design: post-hoc POLLING
 // is what let a desktop-sized window flash on screen for seconds.
 void                enforce_window_offscreen(RenderWindowHandle rw_handle);
+// True when the primary display has exactly this fullscreen mode.
 bool                is_mode_supported       (int width, int height, int bpp);
 // get_window_display_index / get_num_display_modes / get_display_mode_by_index moved to Platform/WindowInput (R1-window).
 
 SDL_Window*         getSDLWindow            () noexcept;
 
 };
-
-#endif // GAMEOS_GRAPHICS_H
-
 
