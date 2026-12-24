@@ -118,6 +118,13 @@ def test_force_count_calls_use_group_aware_helpers():
     assert "NumAlive(ALLIED_FORCE)" in brain and "mc1NumAlive" not in brain
 
 
+def test_a_salvaged_mech_counts_as_dead():
+    from tools.mc1_convert import actor_ids
+    salvaged = "if ((objectClass({0}) == 2) AND (objectSide({0}) == PLAYER_FORCE)) then"
+    body = abl_rewrite.MC1_HELPERS.split("function mc1NumDead")[1].split("endfunction;")[0]
+    assert salvaged.format("x") in body and salvaged.format("Unit") in actor_ids._IS_DEAD
+
+
 def test_trunc_of_integer_random_is_dropped():
     src = "function f;\ncode\n  x = trunc(random(35));\n  y = trunc(r);\nendfunction;\ncode\n  f;\nendmodule.\n"
     out, _ = abl_rewrite.rewrite_mission(src, {}, {})
