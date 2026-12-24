@@ -28,12 +28,12 @@ std::vector<float> decode(const StockMap& m) {   // as test_open_water.cpp: 0 un
     return h;
 }
 
-// A river 2 vertices wide along y = 30..31 from x = 10 to 59 on a square map; the land rises to the east when `rise`.
+// A river 2 vertices wide along y = 30..31 across a square map from edge to edge; the land rises to the east when `rise`.
 std::vector<float> straight(int side, bool rise) {
     std::vector<float> h(static_cast<size_t>(side) * side);
     for (int y = 0; y < side; ++y)
         for (int x = 0; x < side; ++x) h[x + y * side] = 1.0f + (rise ? 0.1f * x : 0.0f);
-    for (int x = 10; x < 60; ++x) h[x + 30 * side] = h[x + 31 * side] = 0.0f;
+    for (int x = 0; x < side; ++x) h[x + 30 * side] = h[x + 31 * side] = 0.0f;
     return h;
 }
 
@@ -127,10 +127,10 @@ TEST_CASE("RiverFlow/a river runs down from the higher land, into a lake or the 
     CHECK(ms >= mc2::riverflow::kSlowMs - 1e-4f);
     CHECK(ms <= mc2::riverflow::kFastMs + 1e-4f);
     CHECK(flowOf(h, side, true).ux[mid] > 0.9f);
-    // A lake at the east end, higher land in the west: the lake is downstream whatever the land says, and the flow dies away into it.
-    for (int y = 20; y < 42; ++y) for (int x = 52; x < 63; ++x) h[x + y * side] = 0.0f;
+    // A lake at the east end that reaches the map edge, higher land in the west: the lake is downstream whatever the land says, and the flow dies away into it.
+    for (int y = 20; y < 42; ++y) for (int x = 52; x < side; ++x) h[x + y * side] = 0.0f;
     for (int y = 0; y < side; ++y) for (int x = 0; x < 30; ++x) h[x + y * side] = std::max(h[x + y * side], 2.0f - 0.01f * x);
-    for (int x = 10; x < 52; ++x) h[x + 30 * side] = h[x + 31 * side] = 0.0f;
+    for (int x = 0; x < 10; ++x) h[x + 30 * side] = h[x + 31 * side] = 2.0f;                    // the river rises inside the map
     f = flowOf(h, side, true);
     REQUIRE(f.rivers.size() == 1);
     CHECK(f.rivers[0].intoWater);
@@ -139,7 +139,7 @@ TEST_CASE("RiverFlow/a river runs down from the higher land, into a lake or the 
     checkRivers(f, side);
 }
 
-TEST_CASE("RiverFlow/a bay and a channel round an island stay still, a reach that leads off the map flows (1217)") {
+TEST_CASE("RiverFlow/a bay and a channel round an island and a closed water stay still, a reach that leads off the map flows (1217)") {
     const int side = 64;
     std::vector<float> h(static_cast<size_t>(side) * side, 1.0f);
     for (int y = 14; y < 50; ++y) for (int x = 14; x < 40; ++x) h[x + y * side] = 0.0f;
@@ -150,6 +150,9 @@ TEST_CASE("RiverFlow/a bay and a channel round an island stay still, a reach tha
     CHECK(flowOf(h, side).rivers.size() == 1);
     h = lake;
     for (int y = 20; y < 44; ++y) for (int x = 17; x < 36; ++x) h[x + y * side] = 1.0f;     // the island leaves a channel of 3 at the west side
+    CHECK(flowOf(h, side).rivers.empty());
+    h.assign(h.size(), 1.0f);
+    for (int x = 8; x < 56; ++x) for (int y = 30; y < 32; ++y) h[x + y * side] = 0.0f;      // long and narrow, but closed at both ends (mc1_0103)
     CHECK(flowOf(h, side).rivers.empty());
 }
 

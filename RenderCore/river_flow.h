@@ -19,8 +19,7 @@ constexpr int kNarrowWu = 400;        // water whose widest local distance to la
 constexpr int kGapCells = 3;          // a ford or a bridge of up to this many land vertices joins two pieces of one river
 constexpr int kMinLengthWu = 768;     // a stream is at least 6 vertices from end to end (much longer than wide)
 // Which narrow water is a stream (1217): bays, inlets and channels between a lake and its islands are narrow too, and stay still.
-constexpr float kStreamLong = 8.0f;        // water that reaches the map edge runs in from outside: a stream from 8 times as long as it is wide
-constexpr float kStreamLongInland = 12.0f; // water that lies inside the map has to be this long to be more than an inlet
+constexpr float kStreamLong = 8.0f;        // water that comes in from outside the map is a stream when it is 8 times as long as it is wide
 constexpr float kStreamWidthWu = 900.0f;   // ... or a part of a water body that is this long and, on average, no wider than this
 constexpr int kMaxTerminals = 8;
 constexpr float kWuPerM = 5.0f;       // 1 wu = 0.2 m
@@ -202,7 +201,7 @@ inline Field build(std::span<const float> heights, int side, float waterLevel, c
                 for (int dx = -1; dx <= 1; ++dx)
                     if (inside(x + dx, y + dy) && wet(at(x + dx, y + dy)) && !narrow[at(x + dx, y + dy)]) contact[k] = 1;
         }
-        struct Term { std::vector<size_t> cells; bool wide = false; float land = 0; };
+        struct Term { std::vector<size_t> cells; bool wide = false, lake = false; float land = 0; };   // lake: wide water inside the map, not only the outer ring
         std::vector<Term> terms;
         std::vector<char> taken(cells.size(), 0);
         for (size_t k = 0; k < cells.size(); ++k) {
@@ -211,6 +210,12 @@ inline Field build(std::span<const float> heights, int side, float waterLevel, c
             std::vector<size_t> q{k}; taken[k] = 1;
             for (size_t h = 0; h < q.size(); ++h) {
                 t.cells.push_back(cells[q[h]]);
+                const int cx = xOf(cells[q[h]]), cy = yOf(cells[q[h]]);
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const int ax = cx + dx, ay = cy + dy;
+                        t.lake |= ax > 0 && ay > 0 && ax < side - 1 && ay < side - 1 && wet(at(ax, ay)) && !narrow[at(ax, ay)];
+                    }
                 const int x = xOf(cells[q[h]]), y = yOf(cells[q[h]]);
                 for (int dy = -2; dy <= 2; ++dy)
                     for (int dx = -2; dx <= 2; ++dx)
@@ -266,15 +271,15 @@ inline Field build(std::span<const float> heights, int side, float waterLevel, c
             t.land = static_cast<float>(sum / t.cells.size());
         }
         // Roles: wide-water ends are sinks, tips are sources; with only one kind the highest land is the source.
-        int wideCount = 0;
-        for (const auto& t : terms) wideCount += t.wide;
+        int wideCount = 0, lakes = 0;
+        for (const auto& t : terms) wideCount += t.wide, lakes += t.lake;
         std::vector<char> isSource(terms.size(), 0);
-        if (wideCount > 0 && wideCount < static_cast<int>(terms.size())) {
+        if (wideCount > 0 && wideCount < static_cast<int>(terms.size()) && !(reverse && lakes == 0)) {
             for (size_t k = 0; k < terms.size(); ++k) isSource[k] = !terms[k].wide;
         } else {
             size_t best = 0;
             for (size_t k = 1; k < terms.size(); ++k) {
-                const bool better = reverse && wideCount == 0 ? terms[k].land < terms[best].land : terms[k].land > terms[best].land;
+                const bool better = reverse && lakes == 0 ? terms[k].land < terms[best].land : terms[k].land > terms[best].land;
                 if (better) best = k;
             }
             isSource[best] = 1;
@@ -286,8 +291,9 @@ inline Field build(std::span<const float> heights, int side, float waterLevel, c
         std::vector<size_t> sources, sinks;
         for (size_t k = 0; k < terms.size(); ++k) (isSource[k] ? sources : sinks).insert(isSource[k] ? sources.end() : sinks.end(), terms[k].cells.begin(), terms[k].cells.end());
         const auto dSink = geodesic(sinks), dSource = geodesic(sources);
-        // A stream leads somewhere. Either it links two waters that both reach the map edge (one of them no open sea) and that nothing else joins;
-        // or it is long. A bay, an inlet, a short link of two lakes or a channel round an island is none of these and stays still.
+        // Without an inlet nothing flows: water that lies inside the map is still, however long and narrow. What comes in from the map edge is a stream when
+        // it links two waters that both reach the edge (one of them no open sea) and that nothing else joins,
+        // or when it is long. A bay, an inlet, a short link of two lakes or a channel round an island is none of these and stays still.
         int lengthWu = 0;
         for (int d : dSink) if (d != kFar) lengthWu = std::max(lengthWu, d);
         int fromOutside = 0, inlandSides = 0;
@@ -304,7 +310,7 @@ inline Field build(std::span<const float> heights, int side, float waterLevel, c
                     fromOutside += b.edge; inlandSides += b.edge && !b.sea;
                 }
         fromOutside += atRim && !rimSide;
-        bool stream = (fromOutside >= 2 && inlandSides >= 1) || longFor(lengthWu, cells.size()) >= (fromOutside > 0 ? kStreamLong : kStreamLongInland);
+        bool stream = (fromOutside >= 2 && inlandSides >= 1) || (fromOutside > 0 && longFor(lengthWu, cells.size()) >= kStreamLong);
         if (!stream) {   // a reach of a long, narrow body
             std::fill(done.begin(), done.end(), char(0));
             Body whole = bodyOf(cells[0], nullptr, done);
@@ -315,7 +321,7 @@ inline Field build(std::span<const float> heights, int side, float waterLevel, c
             const auto first = geodesicIn(whole.cells, index, {whole.cells[0]});
             const auto second = geodesicIn(whole.cells, index, {whole.cells[reach(first)]});
             const double span = second[reach(second)];
-            stream = span > 0 && longFor(span, whole.cells.size()) >= (whole.edge ? kStreamLong : kStreamLongInland) && whole.cells.size() * double(kCellWu) * kCellWu / span <= kStreamWidthWu;
+            stream = whole.edge && span > 0 && longFor(span, whole.cells.size()) >= kStreamLong && whole.cells.size() * double(kCellWu) * kCellWu / span <= kStreamWidthWu;
         }
         if (!stream) continue;
         // The potential: 1 at the sources, 0 at the sinks, no flux through the banks (only vertices of the stream count as neighbours).
