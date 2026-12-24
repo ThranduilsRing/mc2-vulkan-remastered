@@ -59,6 +59,18 @@ TEST_CASE("last Vulkan state: fields default to none, a change reports true, an 
                               "device=VK_ERROR_DEVICE_LOST latched\n");
 }
 
+TEST_CASE("system notes: only known fields, empty ones left out, a repeat reports no change") {
+    SystemNotes s;
+    CHECK(formatSystemNotes(s).empty());
+    CHECK(setSystemNote(s, "card", "Card A, driver 1"));
+    CHECK_FALSE(setSystemNote(s, "card", "Card A, driver 1"));
+    CHECK_FALSE(setSystemNote(s, "user", "x"));
+    CHECK(setSystemNote(s, "windows", "10.0.19045"));
+    CHECK(formatSystemNotes(s) == "windows=10.0.19045\ncard=Card A, driver 1\n");
+    CHECK(setSystemNote(s, "mods", "none"));
+    CHECK(formatSystemNotes(s) == "windows=10.0.19045\ncard=Card A, driver 1\nmods=none\n");
+}
+
 TEST_CASE("vk record close: the filter path never waits on a held lock and still removes the file") {
     std::mutex m;
     std::atomic<bool> closed{false};

@@ -12,6 +12,7 @@ void crashbundle_mod(std::string_view, int) {}
 void crashbundle_save_point(std::string_view, std::string_view) {}
 extern "C" void crashbundle_device_lost(void) {}
 void crashbundle_note_vk(std::string_view, std::string_view) {}
+void crashbundle_note_system(std::string_view, std::string_view) {}
 void crashbundle_fatal(std::string_view) {}
 void crashbundle_hang_dump(std::string_view) {}
 void crashbundle_session_open() {}

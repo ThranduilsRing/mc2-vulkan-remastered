@@ -1068,6 +1068,7 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
         if (installedAssets.empty() && mc2::gate::str<"MC2_MOD_DEPS">().empty()) {
             mc2::fmt::print_out("[mod] base game mode (MC2_ACTIVE_MOD not set, MC2_MOD_DEPS not set)\n");
             fflush(stdout);
+            crashbundle_note_system("mods", "none");
             return;
         }
         mc2::fmt::print_out("[mod] stock campaign + add-ons mode (MC2_MOD_DEPS set, no MC2_ACTIVE_MOD)\n");
@@ -1254,6 +1255,11 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
     // such dep-supplied key so the engine falls back to stock's ABL. state.index holds
     // only dep/active entries (base is the fallback, never indexed), so in stock mode
     // every match is a dep override. Runs after both fresh-index and cache-load paths.
+    {
+        std::string mounted = stockMode ? std::string("none") : modId;
+        for (const auto& dep : deps) mounted += " + " + dep;
+        crashbundle_note_system("mods", mounted);
+    }
     modMountCheckpoint();
     if (stockMode) {
         size_t erased = 0;
