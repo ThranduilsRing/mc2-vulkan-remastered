@@ -519,13 +519,9 @@ if(MC2_VULKAN)
     if(MC2_VK_SLANG_STAGES)
         find_program(MC2_SLANGC NAMES slangc HINTS ENV VULKAN_SDK PATH_SUFFIXES Bin bin REQUIRED)
         find_program(MC2_SPIRV_CROSS NAMES spirv-cross HINTS ENV VULKAN_SDK PATH_SUFFIXES Bin bin REQUIRED)
-        # Conservative dependencies keep imports and ABI edits from leaving stale binaries.
-        file(GLOB_RECURSE MC2_SLANG_DEPENDS CONFIGURE_DEPENDS
-            "${CMAKE_SOURCE_DIR}/shaders/*.slang"
-            "${CMAKE_SOURCE_DIR}/shaders/*.h"
-            "${CMAKE_SOURCE_DIR}/shaders/*.glsl"
-            "${CMAKE_SOURCE_DIR}/shaders/*.hglsl"
-            "${CMAKE_SOURCE_DIR}/RenderCore/gpu_abi/*.h")
+        # Each stage names what it imports in a depfile. The ABI headers count for all: the check after the compile compares with them.
+        cmake_policy(SET CMP0116 NEW)
+        file(GLOB_RECURSE MC2_GPU_ABI_HEADERS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/RenderCore/gpu_abi/*.h")
         foreach(_src ${MC2_VK_SLANG_STAGES})
             get_filename_component(_name "${_src}" NAME_WLE)
             set(_spv "${MC2_VK_SPV_OUT_DIR}/${_name}.spv")
@@ -545,8 +541,9 @@ if(MC2_VULKAN)
                 COMMAND "${Python3_EXECUTABLE}"
                     "${CMAKE_SOURCE_DIR}/tools/shader_offline_build/slang_compile.py"
                     "${_src}" -o "${_spv}"
-                    --slangc "${MC2_SLANGC}" --spirv-cross "${MC2_SPIRV_CROSS}" ${_optargs}
-                DEPENDS ${MC2_SLANG_DEPENDS}
+                    --slangc "${MC2_SLANGC}" --spirv-cross "${MC2_SPIRV_CROSS}" --depfile "${_spv}.d" ${_optargs}
+                DEPFILE "${_spv}.d"
+                DEPENDS "${_src}" ${MC2_GPU_ABI_HEADERS}
                     "${MC2_SLANGC}" "${MC2_SPIRV_CROSS}" ${_opt_dep}
                     "${CMAKE_SOURCE_DIR}/scripts/shader_cache.py"
                     "${CMAKE_SOURCE_DIR}/scripts/shader_common.py"
