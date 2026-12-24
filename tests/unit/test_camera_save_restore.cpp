@@ -36,10 +36,10 @@ struct FakeCam {
 }
 
 TEST_CASE("a load restores tilt, rotation and zoom after activate() and the first update keeps them") {
-    const mc2cam::SavedView saved{52.0f, 135.0f, 800.0f};
+    const mc2cam::LoadedCameraPose saved{52.0f, 135.0f, 800.0f};
     FakeCam cam;
     cam.activate();
-    mc2cam::restoreSavedView<FakeCam, V3>(cam, saved);
+    mc2cam::restoreLoadedCameraPose<FakeCam, V3>(cam, saved);
     cam.update();
     cam.update();
     CHECK(cam.pitch == doctest::Approx(52.0f));
