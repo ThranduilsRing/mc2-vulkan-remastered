@@ -43,12 +43,13 @@ constexpr SavedPick effectivePick(long w, long h, bool picked, long desktopW, lo
     if (fullscreen && desktopW > 0 && desktopH > 0) return {desktopW, desktopH};
     return {w > 0 ? w : 0, h > 0 ? h : 0};
 }
-// Options writes the size only for a deliberate change: the selection moved off the entry the screen opened on, or a size was picked before.
-constexpr bool selectionIsPick(bool alreadyPicked, int selected, int shown) { return alreadyPicked || selected != shown; }
+// Options writes the size only for a deliberate change: the selection moved off the entry the screen showed. A saved pick the list cannot show
+// (larger than this display) stays saved when the screen is accepted unchanged.
+constexpr bool selectionIsPick(int selected, int shown) { return selected != shown; }
 // The saved size fields Options owns, and what ACCEPT does with the selected list entry: a pick writes the size and the mark, anything else keeps them.
 struct SizeFields { long x = 0, y = 0; bool picked = false; };
 constexpr SizeFields selectedSize(SizeFields current, int selected, int shown, long selectedW, long selectedH) {
-    return selectionIsPick(current.picked, selected, shown) ? SizeFields{selectedW, selectedH, true} : current;
+    return selectionIsPick(selected, shown) ? SizeFields{selectedW, selectedH, true} : current;
 }
 // A live apply is needed when the size or the mark changed (a fresh install choosing the listed 800x600 changes only the mark).
 constexpr bool optionsApplyNeeded(SizeFields before, SizeFields after) { return before.x != after.x || before.y != after.y || before.picked != after.picked; }

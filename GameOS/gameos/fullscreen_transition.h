@@ -303,4 +303,37 @@ FsResult showBootWindow(Ops& ops, bool createdFullscreen, const FsApply& created
 	return r;
 }
 
+// Everything the renderer keeps for fullscreen, in one object: the saved size every entry applies, the size to give the window when it leaves
+// fullscreen, the failure relay, and the creation-time state of a fullscreen start. gos_render.cpp owns one (g_fs) and every entry point is a call on
+// it; the unit tests own one per simulated run and make the same calls, so the glue is not copied.
+struct FsState {
+	std::atomic<unsigned> savedW{0}, savedH{0};   // gos_SetSavedResolution (0,0 = desktop size)
+	unsigned leaveW = 0, leaveH = 0;
+	bool bootFullscreen = false;                  // the window was created fullscreen: judged once, when it is first shown
+	FsApply bootApply;
+	FailureRelay relay;                           // creation runs before preferences exist: a refusal is held until the hook is set
+
+	void setSavedSize(unsigned w, unsigned h) { savedW = w; savedH = h; }
+	void setModeFailureHook(FailureRelay::Hook h) { relay.setHook(h); }
+	void reportFailure(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH) { relay.report(refusedW, refusedH, drawW, drawH); }
+
+	// create_window: the startup pick is the saved size; a window created fullscreen applies it as the exclusive mode (pending until shown).
+	template <class Ops>
+	void createWindow(Ops& ops, bool createdFullscreen, unsigned startupW, unsigned startupH) {
+		setSavedSize(startupW, startupH);
+		bootFullscreen = createdFullscreen;
+		if (createdFullscreen) bootApply = applyAtCreation(ops, true, savedW, savedH);
+	}
+	// show_window: the first show. `judged` says whether a fullscreen start was verified (and the result is meaningful).
+	template <class Ops>
+	FsResult showWindow(Ops& ops, bool& judged) {
+		judged = bootFullscreen;
+		bootFullscreen = false;
+		return showBootWindow(ops, judged, bootApply, savedW, savedH, relay);
+	}
+	// resize_window, set_window_fullscreen and apply_pending_fullscreen each build the controller from the current state.
+	template <class Ops, class Sink>
+	FsController<Ops, Sink> controller(Ops& ops, Sink& sink) { return FsController<Ops, Sink>{ops, sink, savedW, savedH, leaveW, leaveH}; }
+};
+
 } // namespace mc2::present
