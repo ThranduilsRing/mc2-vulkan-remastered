@@ -34,10 +34,10 @@ void TacMap::worldToTacMap( glm::vec3& world, int xOffset, int yOffset, int xSiz
 
 	if (rotate45)
 	{
-		const float c = tac.x / xSize;
-		const float r = tac.y / ySize;
-		tac.x = (0.5f + c - r) * xSize;
-		tac.y = (c + r - 0.5f) * ySize;
+		float x = tac.x / xSize, y = tac.y / ySize;
+		turn45( x, y );
+		tac.x = x * xSize;
+		tac.y = y * ySize;
 	}
 	tac.x += xOffset;
 	tac.y += yOffset;

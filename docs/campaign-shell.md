@@ -16,7 +16,9 @@ The 'Mech lab is always ours. A page that cannot be read, or that no button leav
 `l Salvage = 1` on `result`: the page settles the mission as linear campaigns do. Every enemy 'Mech left standing is yours free of charge, new ranks are
 set, the page also comes after a lost mission and before the closing film, and our salvage and pilot pages stay away.
 
-A linear campaign's purchase files may say `b OnlyThese = TRUE` in `[Mechs]`: the shop then sells their list and none of our additions.
+A linear campaign's purchase files may say `b OnlyThese = TRUE` in `[Mechs]`: the shop then sells their list and none of our additions,
+also with Purchase All, which then offers everything the campaign's own files list. Block `[Variants]`, `st Variant0`, ...: a listed chassis that has a
+variant named here is sold in the named variants only.
 
 The campaign file of a linear campaign: `l Places` in a mission's block (units it takes, up to 12); block `[Linear]`: `b VehiclesOnce = TRUE` (a vehicle
 is gone after the mission it was used in). A purchase file may list vehicle files in `[Mechs]` too; the campaign then sells them whatever the player's rules say.
@@ -25,7 +27,7 @@ is gone after the mission it was used in). A purchase file may list vehicle file
 `l Variant0` (variant number of that chassis), `st Pilot0` (warrior file), up to 11, and `l CBills`. The units stand in the first force groups.
 
 Chassis the stock table does not know: `data/defs/purchase/chassis.fit`, block `[Chassis]`, `st Unit0` (file in data/objects) and `l FitID0` (its type in the
-mod's object2.pak). They can then be sold, owned, salvaged and saved like any other.
+mod's object2.pak). They can then be sold, owned, salvaged and saved like any other. A type given here wins over the table's.
 
 `[Item0]`, `[Item1]`, ... without a gap, drawn in this order, each with `st Type` and `l X`, `l Y`, `l W`, `l H`:
 

@@ -599,12 +599,14 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 			long type = -1;
 			if ( NO_ERR != own.readIdString( std::format( "Unit{}", n ).c_str(), stem, sizeof( stem ) - 1 ) ) break;
 			own.readIdLong( std::format( "FitID{}", n ).c_str(), type );
-			if ( std::ranges::any_of( mechJobs, [&]( const auto& job ) { return mc2purchase::sameStem( std::filesystem::path( job.path ).stem().string(), stem ); } ) ) continue;
 			if ( type < 0 || type >= pakFile.getNumPackets() || std::string_view( stem ).find_first_of( "/\\:" ) != std::string_view::npos )
 			{
 				MC2_LOG(Io, Warn, "logistics: chassis.fit names {} with object type {}, which this install does not have; skipped", stem, type);
 				continue;
 			}
+			// The mod's number wins over the table's: a pack's buildings.csv counts in another object2.pak.
+			const auto known = std::ranges::find_if( mechJobs, [&]( const auto& job ) { return mc2purchase::sameStem( std::filesystem::path( job.path ).stem().string(), stem ); } );
+			if ( known != mechJobs.end() ) { known->fitID = type; continue; }
 			mechJobs.push_back( { mc2::str::ascii_lower( std::string( objectPath ) + stem + ".csv" ), type, 1.0f, chassisID++ } );
 			mechJobs.back().compat = true;   // checked to be a chassis file before it is read
 		}

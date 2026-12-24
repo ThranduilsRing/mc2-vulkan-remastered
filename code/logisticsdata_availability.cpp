@@ -52,6 +52,25 @@ const mc2purchase::UnitTable& mc2purchase::unitTable()
 	return table;
 }
 
+namespace {
+// [Variants] of a purchase file: a listed chassis that has a name here is sold in the named variants only.
+struct NamedVariants
+{
+	std::vector<std::string> names;
+	explicit NamedVariants( FitIniFile& file )
+	{
+		char name[256];
+		if ( NO_ERR != file.seekBlock( "Variants" ) ) return;
+		for ( int i = 0; NO_ERR == file.readIdString( std::format( "Variant{}", i ).c_str(), name, sizeof( name ) - 1 ); ++i ) names.emplace_back( name );
+	}
+	bool has( const LogisticsVariant& v ) const { return std::ranges::any_of( names, [&]( const std::string& n ) { return mc2::str::iequals( n, v.getName() ); } ); }
+	template <class List> bool sells( const LogisticsVariant& v, const List& all ) const
+	{
+		return names.empty() || has( v ) || std::ranges::none_of( all, [&]( const auto& o ) { return mc2::str::iequals( o->getFileName(), v.getFileName() ) && has( *o ); } );
+	}
+};
+}
+
 long LogisticsData::updateAvailability()
 {
 
@@ -96,6 +115,10 @@ long LogisticsData::updateAvailability()
 	bool available[255];
 	memset( available, 0, sizeof( bool ) * 255 );
 
+	bool onlyThese = false;	// the campaign sells what its files list and nothing beside it
+	if ( NO_ERR == file.seekBlock( "Mechs" ) )
+		file.readIdBoolean( "OnlyThese", onlyThese );
+
 	long result = file.seekBlock( "Components" );
 	if ( result != NO_ERR )
 	{
@@ -107,7 +130,7 @@ long LogisticsData::updateAvailability()
 
 	bool bAll = 0;
 	file.readIdBoolean( "AllComponents", bAll );
-	if ( s_purchaseAll )
+	if ( s_purchaseAll && !onlyThese )
 		bAll = true;   // MC2_PURCHASE_ALL: unlock all components/weapons (mechs stay file-bounded)
 	for ( int i = 0; i < 255; i++ )
 	{
@@ -194,9 +217,8 @@ long LogisticsData::updateAvailability()
 	long componentArray[255];
 	long componentCount;
 
+	const NamedVariants named( file );
 	file.seekBlock( "Mechs" );
-	bool onlyThese = false;	// the campaign sells what its files list and nothing beside it
-	file.readIdBoolean( "OnlyThese", onlyThese );
 	for (int i = 0; i < 255; i++ )
 	{
 		mc2::fmt::to_buf(tmp, "Mech{:d}", mc2::fmt::as_i32(i));
@@ -208,7 +230,7 @@ long LogisticsData::updateAvailability()
 			const std::string& mechName = variant->getFileName();
 			char realName[1024];
 			_splitpath( mechName.c_str(), nullptr, nullptr, realName, nullptr );
-			if ( S_stricmp( realName, chassisFileName ) == 0 )
+			if ( S_stricmp( realName, chassisFileName ) == 0 && named.sells( *variant, variants ) )
 			{
 				componentCount = 255;
 				bool bRight = true;
@@ -240,7 +262,7 @@ long LogisticsData::updateAvailability()
 	{
 		const auto stem = std::filesystem::path(variant->getFileName()).stem().string();
 		variant->authored = variant->isAvailable();
-		if ( variant->isAvailable() || !(s_purchaseAll || !onlyThese && mc2purchase::supplementalAvailable(stem,
+		if ( variant->isAvailable() || onlyThese || !(s_purchaseAll || mc2purchase::supplementalAvailable(stem,
 			!mc2purchase::chassisSource(variant->getFileName()).empty(), purchaseMission, unlocks)) )
 			continue;
 		variant->setAvailable( true );
@@ -506,6 +528,7 @@ void LogisticsData::appendAvailability(mc2::czstring pFileName, bool* availableA
 		}
 	}
 
+	const NamedVariants named( file );
 	file.seekBlock( "Mechs" );
 	int newAvailableCount = 0;
 	char chassisFileName[256];
@@ -520,7 +543,7 @@ void LogisticsData::appendAvailability(mc2::czstring pFileName, bool* availableA
 			const std::string& mechName = variant->getFileName();
 			char realName[255];
 			_splitpath( mechName.c_str(), nullptr, nullptr, realName, nullptr );
-			if ( S_stricmp( realName, chassisFileName ) == 0 )
+			if ( S_stricmp( realName, chassisFileName ) == 0 && named.sells( *variant, variants ) )
 			{
 				long componentCount = 255;
 				long componentArray[256];
@@ -543,7 +566,7 @@ void LogisticsData::appendAvailability(mc2::czstring pFileName, bool* availableA
 					if (observation) { accepted("mech", "available", objectiveObservationQuote(mechName)); }
 				}
 
-				break;
+				if ( !named.has( *variant ) ) break;
 			}
 		}
 	}

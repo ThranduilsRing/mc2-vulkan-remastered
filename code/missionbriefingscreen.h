@@ -64,6 +64,7 @@ class MissionBriefingScreen: public LogisticsScreen
 	std::unique_ptr<aObject>	objectiveButtons[MAX_OBJECTIVES];
 	float			objMarkerFx[MAX_OBJECTIVES];   // objective marker map-fraction (0..1)
 	float			objMarkerFy[MAX_OBJECTIVES];
+	bool			mapTurned = false;             // the mission's map picture stands on its corner ([TacMap] Rotate45)
 	float			dropZoneFx, dropZoneFy;        // drop-zone marker map-fraction (0..1)
 	aObject			dropZoneButton;
 	std::string		objectiveModels[MAX_OBJECTIVES];

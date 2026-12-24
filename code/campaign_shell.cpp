@@ -17,6 +17,7 @@
 #include "multplyr.h"
 #include "objective.h"
 #include "team.h"
+#include "tacmap.h"
 #include "objmgr.h"
 #include "mech.h"
 #include "mech_death_policy.h"
@@ -300,7 +301,7 @@ private:
 		objectives_.clear();
 		won_ = !lost_;
 		reward_ = 0;
-		auto add = [this]( CObjectives& all, float mapW, float mapH, bool result )
+		auto add = [this]( CObjectives& all, float mapW, float mapH, bool result, bool turned )
 		{
 			for ( CObjective* o : all )
 			{
@@ -313,14 +314,18 @@ private:
 				r.value = { { "name", o->LocalizedDescription() }, { "number", std::to_string( objectives_.size() ) }, { "primary", o->Priority() == 1 ? "1" : "" },
 					{ "reward", std::to_string( o->ResourcePoints() ) }, { "done", done ? "1" : "" } };
 				if ( o->DisplayMarker() && mapW > 0 && mapH > 0 )
-					markers_.push_back( { ( o->MarkerX() / mapW + 1 ) / 2, ( 1 - o->MarkerY() / mapH ) / 2, objectives_.size() } );
+				{
+					float x = ( o->MarkerX() / mapW + 1 ) / 2, y = ( 1 - o->MarkerY() / mapH ) / 2;
+					if ( turned ) TacMap::turn45( x, y );
+					markers_.push_back( { x, y, objectives_.size() } );
+				}
 			}
 		};
 		markers_.clear();
 		if ( name_ == "result" )
 		{
 			for ( const char* key : { "enemy", "enemymechs", "enemypilots", "own", "ownmechs" } ) lost_units_[key] = losses( key );
-			if ( Team::home ) add( Team::home->objectives, 0, 0, true );
+			if ( Team::home ) add( Team::home->objectives, 0, 0, true, false );
 			std::ranges::stable_sort( objectives_, {}, []( const Row& r ) { return r.value.at( "primary" ).empty(); } );
 			if ( const auto second = std::ranges::find_if( objectives_, []( const Row& r ) { return r.value.at( "primary" ).empty(); } ); second != objectives_.end() && second != objectives_.begin() )
 			{
@@ -337,10 +342,12 @@ private:
 		if ( mission.empty() || NO_ERR != fit.open( path ) ) return;
 		float w = 0, h = 0;
 		if ( NO_ERR == fit.seekBlock( "Terrain" ) ) { fit.readIdFloat( "TerrainMinX", w ); fit.readIdFloat( "TerrainMinY", h ); }
+		long turned = 0;
+		if ( NO_ERR == fit.seekBlock( "TacMap" ) ) fit.readIdLong( "Rotate45", turned );
 		if ( NO_ERR != fit.seekBlock( "Team0Objectives" ) ) return;
 		CObjectives all( 0 );
 		all.Read( &fit );
-		add( all, w != 0 ? std::fabs( w ) : 120.f * 128, h != 0 ? std::fabs( h ) : 120.f * 128, false );
+		add( all, w != 0 ? std::fabs( w ) : 120.f * 128, h != 0 ? std::fabs( h ) : 120.f * 128, false, turned == 1 );
 	}
 
 	// ---- clicks ----
