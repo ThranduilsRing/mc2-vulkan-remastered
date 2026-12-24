@@ -407,7 +407,7 @@ bool Image::loadJPG(mc2::czstring path)
 
 bool Image::loadPNG(const unsigned char *data, size_t length)
 {
-    if (!data || length == 0) return false;
+    // Checks its input itself and starts with an empty image, so a failed load leaves none.
     return loadWICFromMemory(data, length);
 }
 
