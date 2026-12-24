@@ -19,6 +19,7 @@ namespace mc2::pilot {
 enum class View { Tactical, Chase, Cockpit };
 struct CockpitLens;                   // pilot_drive_core.h
 
+bool requested();                     // the gate or the option asks for pilot mode (a match still blocks it)
 bool enabled();                       // MC2_PILOT_MODE
 void sampleFrameInput();              // once per render frame: held keys + pointer into the pending input
 void simTickBegin();                  // once per sim tick, before the movers update: applies possess/release/view requests
