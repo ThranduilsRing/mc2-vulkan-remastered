@@ -145,6 +145,8 @@ inline int32_t packCliffWord(int D, int nw, int ne, int sw, int se) {
 // Steepest slope of smoothstep(0, ramp, d) * amp is 1.5 * amp / ramp.
 constexpr float cliffReliefMaxSlope(float amp, float rampWu) { return 1.5f * amp / rampWu; }
 constexpr int kCliffReliefRampWu = 126;
+// LOCKSTEP-MIRROR: the push limit of cliffDenseClip (terrain_cliff_displace.slang): the sideways move push * |n.xy| never passes the foot distance d.
+constexpr float cliffPushLimit(float footWu, float nxyLen) { return footWu / (nxyLen > 0.001f ? nxyLen : 0.001f); }
 // LOCKSTEP-MIRROR: the foot weight of cliffDenseClip (terrain_cliff_displace.slang): smoothstep(0, ramp, d) squared, so the foot stays ground.
 constexpr float cliffFootWeight(float d, float rampWu) {
     const float t = d <= 0.0f ? 0.0f : (d >= rampWu ? 1.0f : d / rampWu);

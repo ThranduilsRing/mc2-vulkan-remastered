@@ -117,9 +117,10 @@ float4 cliffDenseClip(TerrainPatchRec uP, int2 loRaw, out float3 worldPos, out f
         float3 n = cliffDisplaceNormal(c, uv);
         bool onEdge = lf.x == 0.0 || lf.y == 0.0 || lf.x == ext.x || lf.y == ext.y;   // one height filter on both sides of a block edge, whatever D they use
         float push = amp * w * cliffDisplaceHeight(worldPos, n, onEdge ? 32.0 : 32.0 / float(D));
-        // Never overhang past the middle of the nearest cell a unit can stand on (21 wu): the push moves a vertex sideways by push * |n.xy|.
+        // Never overhang past the foot (the first cell a unit can stand on): the push moves a vertex sideways by push * |n.xy|, and rock that
+        // reaches over the ground is shaded from its undisplaced position, so it shows as sand-coloured lumps.
         if (hlim > 0.0) push = min(push, hlim * d);
-        push = min(push, (d + 21.0) / max(length(n.xy), 0.001));
+        push = min(push, d / max(length(n.xy), 0.001));
         pos += n * push;
         share = w * min(amp / 12.0, 1.0);   // 12 = MATV_CLIFF_POM_DEPTH
     }
