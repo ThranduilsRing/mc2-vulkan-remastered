@@ -365,3 +365,21 @@ def test_custom_block_flags_make_keep_and_destroy_legs():
     pid = plan.part_id(1, 1, 0)
     t = drive.drive_targets([src], {(133, 214): SimpleNamespace(x=30.0, y=40.0)}, m, 120, plan)
     assert sorted((x["kind"], x["x"], x.get("id")) for x in t if x["objective"] == 0) == [("destroy", 7.0, pid), ("keep", 30.0, None)]
+
+
+def test_object_list_and_force_flag_give_capture_and_destroy_legs():
+    # 0504: the derricks sit in the init include's objectlist, the clan wipe-out is a flag the custom block sets
+    init = "objectlist[0] = getTerrainObjectPartId(283,163); objectlist[1] = getTerrainObjectPartId(238,226);"
+    src = """
+    if (mc1NumAlive(clan_force) <= numinactive(clan_force)) then Flag8 = TRUE; endif;
+    if (checkObjectiveStatus(0) == INCOMPLETE) then
+        if (flag8) then SetObjectiveStatus(0,SUCCESS); endif;
+    endif;
+    if (checkObjectiveStatus(1) == INCOMPLETE) then
+        if (NumObjectListCaptured >= ObjectListSize) then SetObjectiveStatus(1,SUCCESS); endif;
+    endif;
+    """
+    m = _mission(parts=[SimpleNamespace(index=5, x=7.0, y=8.0, exists=True, commander_id=1)])
+    anchors = {(283, 163): SimpleNamespace(x=1.0, y=2.0), (238, 226): SimpleNamespace(x=3.0, y=4.0)}
+    t = drive.drive_targets([src, init], anchors, m, 120, IdPlan(groups=[Mc1Group(1, 1, (5,))]))
+    assert [(x["objective"], x["kind"], x["x"]) for x in t] == [(0, "destroy", 7.0), (1, "capture", 1.0), (1, "capture", 3.0)]
