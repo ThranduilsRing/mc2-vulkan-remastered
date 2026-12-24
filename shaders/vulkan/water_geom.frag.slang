@@ -261,6 +261,11 @@ float2 bakedReflectionUV(float2 p) {
 }
 
 static float gReflHit = 0.0;   // LOOK-FOG-REFL-1: the secant hit distance (wu) of the last bakedReflection, for the reflected-leg haze
+// The ray's clearance above the bilinear baked surface; where nothing stands it never counts as a hit.
+float bakedReflectionGap(float2 uv, float above) {
+    float height = u_waterReflectHeight.SampleLevel(uv, 0).r;
+    return height > 0 ? above - height : max(above, 0.001);
+}
 float4 bakedReflection(float3 origin, float3 ray) {
     if (ray.z <= 0.001) return float4(0);
     // A conservative max over the whole map bounds the finite ray segment.
@@ -268,29 +273,48 @@ float4 bakedReflection(float3 origin, float3 ray) {
     u_waterReflectHeight.GetDimensions(0, width, height, levels);
     int lastMip = int(levels) - 1;
     float maximum = u_waterReflectHeight.Load(int3(0, 0, lastMip)).r;
-    if (maximum <= 0) return float4(0);
-    float reach = min(F.bake.x, maximum / ray.z);
-    float previousT = 0;
-    float previousGap = max(origin.z - F.f7.x, 0.0);
+    float above = origin.z - F.f7.x;
+    if (maximum <= 0 || above >= maximum) return float4(0);
+    float reach = (maximum - above) / ray.z;
+    // 1230: walk the max mips (water_reflect_bake_mips.comp) instead of 4/6/8 fixed steps, which in a flat view lay up to a quarter
+    // of the map apart and skipped narrow woods and banks. A cell of level L is one texel of L shifted by half a texel of level 0 and
+    // is bounded by texels k and k+1 of L: at level 0 that is the bilinear quad, above it the footprint of texel k starts less than
+    // one texel of L early (odd sizes), so k and k+1 still cover every quad the cell touches.
+    float2 uv0 = bakedReflectionUV(origin.xy);
+    float2 duv = float2(ray.x, -ray.y) / F.bake.x;
+    float half0 = 0.5 / float(width);
     int steps = F.debug.z > 0.5 ? int(F.debug.z) : 8;   // reflection quality: Low 4, Medium 6, High 8
-    for (int i = 1; i <= steps; ++i) {
-        // Shorter steps at the receiver retain nearby low banks.
-        float fraction = float(i) / float(steps);
-        float t = reach * fraction * fraction;
-        float3 p = origin + ray * t;
-        float2 uv = bakedReflectionUV(p.xy);
-        if (any(uv < float2(0)) || any(uv >= float2(1))) break;
-        float height = u_waterReflectHeight.SampleLevel(uv, 0).r;
-        float gap = p.z - F.f7.x - height;
-        if (height > 0 && gap <= 0) {
-            // One secant refinement removes the fixed-step silhouette bands.
-            float hit = lerp(previousT, t, clamp(previousGap / max(previousGap - gap, 0.001), 0, 1));
+    int level = min(3, lastMip);
+    float t = 0, gapT = 0;
+    float gap = max(above, 0.001);   // the receiver itself counts as clear
+    for (int i = 0; i < steps * 8; ++i) {   // at most 32, 48 or 64 cells of 4 texels each
+        if (t >= reach) return float4(0);
+        float2 uv = uv0 + duv * t;
+        if (any(uv < float2(0)) || any(uv >= float2(1))) return float4(0);
+        int size = max(1, int(width) >> level);
+        float2 k = floor((uv - half0) * float(size));
+        float2 bound = (k + step(0.0, duv)) / float(size) + half0;
+        float2 exits = float2(duv.x != 0 ? (bound.x - uv0.x) / duv.x : 1e30, duv.y != 0 ? (bound.y - uv0.y) / duv.y : 1e30);
+        float next = max(min(exits.x, exits.y), t) + 0.05;
+        int2 a = clamp(int2(k), int2(0), int2(size - 1)), b = clamp(int2(k) + 1, int2(0), int2(size - 1));
+        float cellMax = max(max(u_waterReflectHeight.Load(int3(a.x, a.y, level)).r, u_waterReflectHeight.Load(int3(b.x, a.y, level)).r),
+                            max(u_waterReflectHeight.Load(int3(a.x, b.y, level)).r, u_waterReflectHeight.Load(int3(b.x, b.y, level)).r));
+        if (above + ray.z * t >= cellMax) { t = next; level = min(level + 1, lastMip); continue; }   // clear of the cell: skip it, go coarser
+        if (level > 0) { --level; continue; }
+        if (gapT != t) { gap = bakedReflectionGap(uv, above + ray.z * t); gapT = t; }
+        float hit = t;
+        float nextGap = gap <= 0 ? gap : bakedReflectionGap(uv0 + duv * next, above + ray.z * next);
+        if (nextGap <= 0) {
+            // One secant refinement inside the quad removes the step silhouette.
+            if (gap > 0) hit = lerp(t, next, clamp(gap / max(gap - nextGap, 0.001), 0, 1));
             gReflHit = hit;
             return u_waterReflection.SampleLevel(bakedReflectionUV((origin + ray * hit).xy), 0);
         }
-        previousT = t; previousGap = gap;
+        t = next; gap = nextGap; gapT = next; level = min(1, lastMip);
     }
-    return float4(0);
+    // Out of reads: no hard edge; fade the colour under the ray towards the sky by how far it got.
+    gReflHit = t;
+    return u_waterReflection.SampleLevel(bakedReflectionUV((origin + ray * t).xy), 0) * (1.0 - saturate(t / reach));
 }
 #include "include/water_shore_edge.slang"
 #include "terrain/water_reactive.slang"
