@@ -11,6 +11,7 @@ How it fits together:
 - One uniform scale puts the MW4 hip joints on the height of the host's. The leg joints keep the
   MW4 mech's own proportions; `foot_slide` measures what that costs.
 """
+import csv
 import io
 import json
 import re
@@ -36,6 +37,8 @@ for _s in "lr":
         _s + "foot": ("joint_%sbelowankle" % _s, "ca_%sfoot" % _s)})
     PARTS.update({_s + t: ("joint_%s%s" % (_s, t), "joint_%s%s" % (_s, t)) for t in ("btoe", "itoe", "otoe")})
 HOST = "catapult"
+TONS = {"argus": 60.0}  # MW4 chassis weight in tons; another chassis shows the host's
+NO_ICON = 9999  # a figure cell no sheet has: the HUD draws its stock silhouette of the weight class, not the host's figure
 PAINT = (150, 148, 134)  # our own neutral grey; the team colours are a later step
 # host node -> MW4 joint whose pivot it takes; a host node that is not listed keeps its offset to its parent
 PIVOTS = {"joint_torso": "joint_torso", "ca_torso": "joint_torso", "ca_hip": "joint_hip"}
@@ -385,7 +388,8 @@ def build(arm, parts, skin_tga, stock, name, display):
     tga = _tga(im.convert("RGBA"))
     files.update({"data/tgl/%s.ini" % stem: ini.encode("latin-1"), "data/tgl/%s.tga" % stem: tga,
                   "data/tgl/128/%s.tga" % stem: tga,
-                  "data/objects/%s.csv" % stem: recipe.make_csv(stock["csv"], display),
+                  "data/objects/%s.csv" % stem: chassis_table(
+                      recipe.make_csv(stock["csv"], display), display, TONS.get(name.lower(), tonnage)),
                   "data/defs/chassis/mw4/%s/chassisdef.fit" % name: fit_text.replace("\n", "\r\n").encode("ascii"),
                   "mod.json": (json.dumps({
                       "schema": "mc2-mod/1", "id": stem, "name": display, "version": "1.0.0", "type": "assets",
@@ -393,6 +397,19 @@ def build(arm, parts, skin_tga, stock, name, display):
                       "description": "Converted on this PC from the player's own files. Do not share."},
                       indent=2) + "\n").encode("ascii")})
     return files, report
+
+
+def chassis_table(raw, display, tons):
+    """The host's chassis table as the converted mech's: it names itself (cell DescIndex 0 makes the game print the
+    MechName, not the host's string-table name), weighs `tons` and has no figure cell of the host's."""
+    out = io.StringIO()
+    rows = list(csv.reader(io.StringIO(raw.decode("latin-1"))))
+    for r, col, value in ((5, 2, "0"), (3, 5, "%g" % tons), (12, 2, str(NO_ICON))):  # the game's row and column numbers
+        if len(rows) < r or len(rows[r - 1]) < col:  # its columns start one right of the list index
+            raise MechError("host table has no cell row %d column %d" % (r, col))
+        rows[r - 1][col - 1] = value
+    csv.writer(out, lineterminator="\r\n").writerows(rows)
+    return out.getvalue().encode("latin-1")
 
 
 def _write_glb(out, doc, blob):
