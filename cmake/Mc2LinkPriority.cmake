@@ -1,5 +1,5 @@
 # mc2_link_priority(<target>...): the link or archive step of these targets runs through scripts/link_launcher.py, which lifts it from the idle
-# class of a lane build to below normal. Only for the steps a whole build waits for: mc2.exe and the two large archives before it.
+# class of a lane build to below normal. Only for the step a whole build waits for: mc2.exe (mclib and gameos are object libraries, no archive step).
 # Same command line, same output. Ninja and Makefile generators only (CMake ignores RULE_LAUNCH_LINK elsewhere).
 function(mc2_link_priority)
     if(NOT WIN32 OR NOT Python3_EXECUTABLE)
