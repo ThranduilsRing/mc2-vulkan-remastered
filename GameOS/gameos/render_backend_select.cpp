@@ -66,9 +66,15 @@ void fatalBackendFailure(const char* reason) {
                            mc2::gate::isSet<"MC2_SMOKE_SEED">() || mc2::gate::isSet<"MC2_HEARTBEAT">() ||
                            mc2::gate::get<"MC2_CRASH_FAST_EXIT">();
     static std::string text;
-    text = "MechCommander 2 could not start the Vulkan renderer:\n\n";
-    text += why;
-    text += "\n\nUpdate your graphics driver and make sure the GPU supports the Vulkan 1.2 device profile.";
+    if (std::strstr(why, "device lost")) {
+        text = "The graphics driver stopped responding. Update the driver and remove any overclock.\n\n";
+        text += why;
+    } else {
+        text = "MechCommander 2 could not start the Vulkan renderer:\n\n";
+        text += why;
+        text += "\n\nUpdate your graphics driver and make sure the GPU supports the Vulkan 1.2 device profile."
+                "\n\nIf you have just installed or updated the game: close it, extract the zip again into the game folder and allow replacement.";
+    }
     // An unattended crash sink can terminate immediately: log the dialog before entering it.
     if (automated) mc2::platform::ShowFatalDialog(text.c_str(), true);
     if (auto* sink = g_fatalSink) { g_fatalSink = nullptr; sink(why); }
