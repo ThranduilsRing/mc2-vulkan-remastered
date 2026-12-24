@@ -152,7 +152,7 @@ extern bool gosExitGameOS();
 extern bool gos_CreateAudio();
 bool gos_CreateAudioOn(std::string_view preferredDevice);   // empty = default device
 void gosAudio_SetBackgroundMute(bool on);
-bool gosAudio_DeviceRemoved(unsigned int id);   // SDL_EVENT_AUDIO_DEVICE_REMOVED
+bool gosAudio_DeviceRemoved(unsigned int id, unsigned int next);   // SDL_EVENT_AUDIO_DEVICE_REMOVED
 void gosAudio_FocusTick(bool unfocused);   // once per frame; gos_WindowUnfocused()
 extern void gos_DestroyAudio();
 extern SDL_Window* g_sdl_window;

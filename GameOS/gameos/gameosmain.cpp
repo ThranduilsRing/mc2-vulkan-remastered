@@ -353,7 +353,7 @@ void process_events( void ) {
         }
 #endif
         // An unplugged headset must be noticed in the background too.
-        if (event.type == SDL_EVENT_AUDIO_DEVICE_REMOVED) gosAudio_DeviceRemoved(event.adevice.which);
+        if (event.type == SDL_EVENT_AUDIO_DEVICE_REMOVED) gosAudio_DeviceRemoved(event.adevice.which, SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK);
         // While unfocused, drop input events but let window events through
         // so FOCUS_GAINED can reach route_event and clear the flag.
         // The prior form compared event.type against a subevent value

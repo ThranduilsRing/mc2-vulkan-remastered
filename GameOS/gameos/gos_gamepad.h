@@ -51,7 +51,7 @@ bool init();
 void shutdown();
 // SDL_EVENT_GAMEPAD_ADDED / REMOVED (other event types are ignored).
 void handleEvent(const SDL_Event& e);
-// Once per frame: drops a pad that went away, reads the pad in use (the last one with a button down) into state().
+// Once per frame: drops a pad that went away, reads the pad in use (the one that was last pressed: button, trigger or stick) into state().
 void poll();
 const State& state();
 int openCount();

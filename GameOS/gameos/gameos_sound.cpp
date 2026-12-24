@@ -118,12 +118,13 @@ public:
     // Set only for a device chosen by name. SDL moves streams of the default device to the next one by itself, but leaves a
     // named one silent when it is unplugged; feeding it here lets the game change over without touching mixer or tracks.
     SDL_AudioStream* namedOutput = nullptr;
+    Uint64 retryOutputAt = 0;   // not 0: the device is gone and no other one opened yet
 
     bool openOutput(SDL_AudioDeviceID device)
     {
         SDL_AudioSpec spec{};
         if (!MIX_GetMixerFormat(mixer, &spec)) return false;
-        namedOutput = SDL_OpenAudioDeviceStream(device, &spec,
+        SDL_AudioStream* const next = SDL_OpenAudioDeviceStream(device, &spec,
             [](void* context, SDL_AudioStream* stream, int wanted, int) {
                 std::array<std::byte, 8192> block;
                 while (wanted > 0) {
@@ -133,20 +134,31 @@ public:
                     wanted -= bytes;
                 }
             }, mixer);
-        return namedOutput && SDL_ResumeAudioStreamDevice(namedOutput);
+        if (!next) return false;   // the old stream stays: SDL goes on pulling the stream of a removed device, in silence
+        closeOutput();             // before the new one, which opens paused, starts: one puller at a time
+        namedOutput = next;
+        return SDL_ResumeAudioStreamDevice(next);
     }
     void closeOutput()
     {
         SDL_DestroyAudioStream(namedOutput);   // closes its device too; null is allowed
         namedOutput = nullptr;
     }
-    bool deviceRemoved(SDL_AudioDeviceID id)
+    // With no other device the old stream keeps the time, so sounds, voices and films still end, and the frame tick tries again.
+    bool deviceRemoved(SDL_AudioDeviceID id, SDL_AudioDeviceID next)
     {
         if (!namedOutput || SDL_GetAudioStreamDevice(namedOutput) != id) return false;
-        closeOutput();
-        const bool moved = openOutput(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK);
-        MC2_LOG(Audio, Warn, "The chosen audio device was removed; {}", moved ? "sound goes on over the default device" : "no other device");
+        const bool moved = openOutput(next);
+        retryOutputAt = moved ? 0 : SDL_GetTicks() + 1000;
+        MC2_LOG(Audio, Warn, "The chosen audio device was removed; {}", moved ? "sound goes on over the default device" : "no other device, silent until one appears");
         return true;
+    }
+    void retryOutput()
+    {
+        if (!retryOutputAt || SDL_GetTicks() < retryOutputAt) return;
+        const bool back = openOutput(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK);
+        retryOutputAt = back ? 0 : SDL_GetTicks() + 1000;
+        if (back) MC2_LOG(Audio, Warn, "An audio device appeared; sound goes on over the default device");
     }
 
     bool init(int frequency, bool stereo, std::string_view preferredDevice);
@@ -182,6 +194,7 @@ public:
     void focusTick(bool unfocused)
     {
         if (!mixer) return;
+        retryOutput();
         const float next = focus_.update(unfocused, MIX_GetMixerGain(mixer));
         if (next >= 0.0f) MIX_SetMixerGain(mixer, next);
     }
@@ -239,7 +252,6 @@ bool SoundEngine::init(int frequency, bool stereo, std::string_view preferredDev
     outChannels_ = got.channels;
     if (named && !openOutput(device)) {
         MC2_LOG(Audio, Warn, "Audio device '{}' did not open, using the default device", preferredDevice);
-        closeOutput();
         if (!openOutput(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK)) return bailOut();
     }
 
@@ -294,10 +306,10 @@ void gosAudio_FocusTick(bool unfocused)
     if (g_sound_engine) g_sound_engine->focusTick(unfocused);
 }
 
-// SDL_EVENT_AUDIO_DEVICE_REMOVED. True when it was the device this game plays on.
-bool gosAudio_DeviceRemoved(SDL_AudioDeviceID id)
+// SDL_EVENT_AUDIO_DEVICE_REMOVED; next = the device to go on with. True when it was the device this game plays on.
+bool gosAudio_DeviceRemoved(SDL_AudioDeviceID id, SDL_AudioDeviceID next)
 {
-    return g_sound_engine && g_sound_engine->deviceRemoved(id);
+    return g_sound_engine && g_sound_engine->deviceRemoved(id, next);
 }
 
 void gosAudio_SetBackgroundMute(bool on)
