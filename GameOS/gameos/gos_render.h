@@ -161,8 +161,8 @@ constexpr std::string_view loading_label(std::string_view phase) {
     return "Mission";
 }
 
-struct RenderWindow;   // opaque; defined in gos_render.cpp
-using RenderWindowHandle = RenderWindow*;
+struct HostWindow;   // opaque; defined in gos_render.cpp
+using RenderWindowHandle = HostWindow*;
 
 // Turns the video-driver report printed at window creation on or off.
 void                set_verbose             (bool verbose);
@@ -175,8 +175,9 @@ RenderWindowHandle  create_window           (const char* pwinname, int width, in
 // A player boot creates its window hidden; the first presented image calls this to map it (no-op for every other launch).
 void                show_window             (RenderWindowHandle rw_handle);
 bool                resize_window           (RenderWindowHandle rw_handle, int width, int height, bool fullscreenMode = false);
-// Drawing-area size in pixels; may differ from the window size in screen units (e.g. on a scaled display).
-void                get_drawable_size       (RenderWindowHandle rw_handle, int* width, int* height);
+// Drawing area in real pixels, not window units; 0 x 0 if SDL cannot tell.
+struct PixelExtent { int width = 0; int height = 0; };
+PixelExtent drawable_extent(RenderWindowHandle window);
 bool                is_window_fullscreen    (RenderWindowHandle rw_handle);   // the real SDL state, not the request
 void                set_mouse_grab          (bool grabbed);
 void                refresh_mouse_grab      ();
@@ -209,8 +210,6 @@ bool                window_offscreen_requested();
 // unless MC2_WINDOW_OFFSCREEN is set. Synchronous by design: post-hoc POLLING
 // is what let a desktop-sized window flash on screen for seconds.
 void                enforce_window_offscreen(RenderWindowHandle rw_handle);
-// True when the primary display has exactly this fullscreen mode.
-bool                is_mode_supported       (int width, int height, int bpp);
 // get_window_display_index / get_num_display_modes / get_display_mode_by_index moved to Platform/WindowInput (R1-window).
 
 SDL_Window*         getSDLWindow            () noexcept;

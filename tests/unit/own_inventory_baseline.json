@@ -1401,6 +1401,25 @@
    "new_array": 0,
    "owners": []
   },
+  "HostWindow": {
+   "delete": 2,
+   "delete_array": 0,
+   "files": {
+    "GameOS/gameos/gos_render.cpp": {
+     "delete": 1,
+     "new": 1
+    },
+    "editor/EditorGosRender.cpp": {
+     "delete": 1,
+     "new": 1
+    }
+   },
+   "new": 2,
+   "new_array": 0,
+   "owners": [
+    ""
+   ]
+  },
   "HotKeyListItem": {
    "delete": 0,
    "delete_array": 0,
@@ -2596,25 +2615,6 @@
    "new": 1,
    "new_array": 0,
    "owners": []
-  },
-  "RenderWindow": {
-   "delete": 2,
-   "delete_array": 0,
-   "files": {
-    "GameOS/gameos/gos_render.cpp": {
-     "delete": 1,
-     "new": 1
-    },
-    "editor/EditorGosRender.cpp": {
-     "delete": 1,
-     "new": 1
-    }
-   },
-   "new": 2,
-   "new_array": 0,
-   "owners": [
-    ""
-   ]
   },
   "SalvageItem": {
    "delete": 0,

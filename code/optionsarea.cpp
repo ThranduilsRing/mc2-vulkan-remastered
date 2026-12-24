@@ -508,26 +508,6 @@ void OptionsGraphics::init(long xOffset, long yOffset)
     numResolutionModes = unique;
     desktopW = deskW; desktopH = deskH;
 
-    /*
-	for ( int i = IDS_RESOLUTION0; i < IDS_RESOLUTION9 + 1; i++ )
-	{
-		if ( 1!=gos_GetMachineInformation( gos_Info_ValidMode, 
-			Environment.FullScreenDevice, 
-			resModes[i-IDS_RESOLUTION0].xRes, 
-			resModes[i-IDS_RESOLUTION0].yRes,
-			resModes[i-IDS_RESOLUTION0].bitDepth) )
-		{
-			availableMode[i-IDS_RESOLUTION0] = false;
-		}
-		else
-		{
-			char cstr[256];
-			cLoadString (i, cstr, 255 );
-			resolutionList.AddItem( cstr, 0xffffffff );
-		}
-	}
-    */
-
 	file.close();
 
 	path.init( artPath, "mcl_options_combobox2", ".fit" );

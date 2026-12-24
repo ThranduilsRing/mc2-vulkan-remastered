@@ -5,6 +5,8 @@
 #include "vulkan_legacy_shape_island.h"
 #include "utils/mc2log.h"
 #include "utils/indexed_tris_check.h"
+#include <algorithm>
+#include <iterator>
 
 
 void gosRenderer::initRenderStates() {
@@ -18,11 +20,10 @@ void gosRenderer::initRenderStates() {
 
     // Everything is 0 now; that already is the right start value for the states not listed here:
     // blend/alpha-test style flags off, the zero-valued enum members, and the Terrain, Water,
-    // Overlay, IsHUD flags. For textures, 0 is INVALID_TEXTURE_ID (no texture bound), but the
-    // slots are still named so the intent is visible.
+    // Overlay, IsHUD flags. For textures, 0 is INVALID_TEXTURE_ID (no texture bound): the third
+    // slot (gos_State_Texture3) keeps it, the first two are named below.
     renderStates_[gos_State_Texture] = INVALID_TEXTURE_ID;
     renderStates_[gos_State_Texture2] = INVALID_TEXTURE_ID;
-    renderStates_[gos_State_Texture3] = INVALID_TEXTURE_ID;
     renderStates_[gos_State_Filter] = gos_FilterNone;
     renderStates_[gos_State_ZCompare] = 1;
     renderStates_[gos_State_ZWrite] = 1;
@@ -56,11 +57,15 @@ void gosRenderer::pushRenderStates()
 
 void gosRenderer::popRenderStates()
 {
-    gosASSERT(renderStatesStackPointer >= 0);
-    if (renderStatesStackPointer < 0)
-        return;  // nothing to restore
-    memcpy(&renderStates_, &statesStack_[renderStatesStackPointer], sizeof(renderStates_));
-    --renderStatesStackPointer;
+	const bool haveSaved = renderStatesStackPointer >= 0;
+	gosASSERT(haveSaved);
+	if (!haveSaved)
+		return;
+
+	// Table only; nothing is sent to the graphics card here.
+	const RenderState& newest = statesStack_[renderStatesStackPointer];
+	std::copy(std::begin(newest), std::end(newest), std::begin(renderStates_));
+	--renderStatesStackPointer;
 }
 
 // RENDER_STATES v1: kill-switch (default-off → short-circuit path runs).
@@ -259,7 +264,7 @@ void gosRenderer::handleEvents()
             Environment.screenWidth = width_;
             Environment.screenHeight = height_;
 
-			{ ZoneScopedN("gosRenderer::handleEvents drawableSize"); graphics::get_drawable_size(win_h_, &Environment.drawableWidth, &Environment.drawableHeight); }
+			{ ZoneScopedN("gosRenderer::handleEvents drawableSize"); const graphics::PixelExtent area = graphics::drawable_extent(win_h_); Environment.drawableWidth = area.width; Environment.drawableHeight = area.height; }
 
 #ifdef MC2_IMGUI
             // Keep ImGui DisplaySize and FramebufferScale in sync with the

@@ -102,8 +102,8 @@ void initVulkanBackend(graphics::RenderWindowHandle win, int w, int h) {
             // shared device. Sized to the GL drawable (backbuffer, incl. pillarbox
             // by construction: source is FBO-0 at swap). Fail-soft: if present init
             // fails, defer and retry from the frame loop (see below).
-            int dw = 0, dh = 0;
-            graphics::get_drawable_size(win, &dw, &dh);
+            const graphics::PixelExtent area = graphics::drawable_extent(win);
+            int dw = area.width, dh = area.height;
             if (dw <= 0) dw = w;
             if (dh <= 0) dh = h;
             mc2vk::EnginePresentVk& vkpres = mc2vk::getOrCreateEnginePresentVk();
@@ -237,8 +237,8 @@ void presentOrSwap(graphics::RenderWindowHandle win, unsigned long frameCounter)
         const bool retryDue = retryNow >= s_nextRetry;
         if (!vkpres.valid() && g_vkPresentInitDeferred && retryDue) {
             s_nextRetry = retryNow + std::chrono::milliseconds(500);
-            int rdw = 0, rdh = 0;
-            graphics::get_drawable_size(win, &rdw, &rdh);
+            const graphics::PixelExtent area = graphics::drawable_extent(win);
+            const int rdw = area.width, rdh = area.height;
             if (rdw > 0 && rdh > 0) {
                 mc2vk::VulkanContext& rctx = mc2vk::getOrCreateEngineVulkanContext();
                 if (rctx.valid() &&
@@ -267,7 +267,7 @@ void presentOrSwap(graphics::RenderWindowHandle win, unsigned long frameCounter)
         }
         if (vkpres.valid()) {
             int pdw = 0, pdh = 0;
-            { ZoneScopedN("Host.PresentDrawableSize"); graphics::get_drawable_size(win, &pdw, &pdh); }
+            { ZoneScopedN("Host.PresentDrawableSize"); const graphics::PixelExtent area = graphics::drawable_extent(win); pdw = area.width; pdh = area.height; }
             // A minimized, hidden or cloaked window (never one that merely lacks focus) gets no acquire/present at all (a zero drawable is the present path's "skip"): the driver
             // may park a present for a window it cannot show. The sim keeps running; the first visible frame presents at once.
             {

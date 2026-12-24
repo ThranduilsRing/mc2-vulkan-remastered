@@ -540,8 +540,6 @@ size_t __stdcall gos_GetMachineInformation( MachineInfo query, int deviceIndex, 
         if (!mc2vk::engineVulkanContextValid())
             return 0;
         return reinterpret_cast<size_t>(mc2vk::getOrCreateEngineVulkanContext().health().deviceName);
-    case gos_Info_ValidMode:
-        return graphics::is_mode_supported(width, height, bitDepth) ? 1 : 0;
     case gos_Info_GetIMECaretStatus:
         return 1;
     default:

@@ -164,7 +164,9 @@ void gosRenderer::init()
                        vec4(0.0f, 0.0f, 1.0f, 0.0f),
                        vec4(0.0f, 0.0f, 0.0f, 1.0f));
 
-    graphics::get_drawable_size(win_h_, &Environment.drawableWidth, &Environment.drawableHeight);
+    const graphics::PixelExtent area = graphics::drawable_extent(win_h_);
+    Environment.drawableWidth = area.width;
+    Environment.drawableHeight = area.height;
     setupViewport(true, 1.0f, true, DWORD{0},
                   0.0f, 0.0f, 1.0f, 1.0f);
     {

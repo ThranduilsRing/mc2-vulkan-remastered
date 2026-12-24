@@ -303,7 +303,7 @@ bool GetDesktopSize(int displayIndex, int* width, int* height)
     return true;
 }
 
-// gos_ProbeDrawableSize body (was renderer probeDrawableSize -> graphics::get_drawable_size): fresh SDL drawable size.
+// gos_ProbeDrawableSize body (was renderer probeDrawableSize -> graphics::drawable_extent): fresh SDL drawable size.
 bool ProbeDrawableSize(int* w, int* h)
 {
     SDL_Window* win = window();
