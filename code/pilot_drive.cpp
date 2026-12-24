@@ -39,6 +39,8 @@
 #include "Gates/render_options.h"
 #include "Gates/pilot_mouse.h"
 #include "../GameOS/gameos/gos_visual_capture.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
+#include "../GuiRuntime/PlayerSettings.h"   // scanModCampaigns: the mounted mod's campaign_group for "Pilot display" = Automatic
 #include <imgui.h>
 #include <algorithm>
 #include <iterator>
@@ -675,6 +677,28 @@ void drawRoster(ImDrawList* dl, const HudLayout& L, const BattleMech* me, float 
 		text(ImVec2(bx + bw + 6.0f * u, y), IM_COL32(255, 120, 100, 235), st);
 		++row;
 	}
+}
+
+// Option "Pilot display": Automatic reads the mounted mod's campaign_group, scanned once per mounted mod (a directory read, never per frame).
+HudStyle hudStyle() {
+	static std::string s_mod = "\n";   // no mod id is a newline: the first call always scans
+	static std::string s_group;
+	static int s_logged = -1;
+	const int opt = std::clamp(mc2::options::current().pilotDisplay, 0, 2);
+	if (opt == 0) {
+		const std::string mod = ::PlayerFrontEnd::activeModId();
+		if (mod != s_mod) {
+			s_mod = mod;
+			s_group.clear();
+			if (!mod.empty())
+				for (const auto& m : ::PlayerFrontEnd::scanModCampaigns("mods", false, mod))
+					if (m.id == mod) s_group = m.group;
+		}
+	}
+	const HudStyle st = resolveHudStyle(opt, opt == 0 ? std::string_view(s_group) : std::string_view());
+	const int key = opt * 2 + (st == HudStyle::Mw4 ? 1 : 0);
+	if (key != s_logged) { s_logged = key; mc2::fmt::print_out("[PILOT v1] event=hud_style option={} style={} group=\"{}\"\n", opt, st == HudStyle::Mw4 ? "mw4" : "standard", s_group); }
+	return st;
 }
 
 }  // namespace
@@ -1648,8 +1672,49 @@ void drawHud(GameTacMap* radarSource) {
 				mc2::fmt::print_out("[PILOT v1] event=reticle_dbg view={} W={:.0f} H={:.0f} ret={:.1f},{:.1f} mouse={:.1f},{:.1f} axis={:.1f},{:.1f} aimValid={} aimM={:.1f}\n", static_cast<int>(g.view), W, H, c.x - vp->Pos.x, c.y - vp->Pos.y, m.x - vp->Pos.x, m.y - vp->Pos.y, ctr.x - vp->Pos.x, ctr.y - vp->Pos.y, g.aimValid ? 1 : 0, g.aimMeters);
 		}
 	}
+	if (hudStyle() == HudStyle::Mw4) {   // option "Pilot display": the MechWarrior 4 display (code/pilot_hud_mw4.cpp) takes the place of every panel below
+		Mw4HudFrame f;
+		f.mech = g.mech;
+		f.orgX = org.x; f.orgY = org.y; f.w = Wv; f.h = Hv;
+		f.retX = c.x; f.retY = c.y;
+		f.aimValid = g.aimValid; f.aimBears = g.aimBears; f.aimMeters = g.aimMeters; f.aimTarget = g.aimTarget;
+		f.lock = g.lockTarget; f.lockMeters = g.lockMeters;
+		if (g.lockTarget) {   // the lock's screen box: the same foot-to-head projection as the standard bracket
+			const glm::vec3 tp = g.lockTarget->getPosition();
+			glm::vec3 hp = tp; hp.z += 2.0f * kMechSphereMeters * worldUnitsPerMeter * 0.85f;
+			ImVec2 foot, head;
+			if (toScreen(tp, foot) && toScreen(hp, head)) {
+				const float hh = std::max(std::fabs(foot.y - head.y), 18.0f * u), top = std::min(foot.y, head.y), hw = hh * 0.55f;
+				f.lockOnScreen = true;
+				f.lockX0 = foot.x - hw; f.lockX1 = foot.x + hw; f.lockY0 = top; f.lockY1 = top + hh;
+			}
+		}
+		f.missileLock = g.mlock.locked;
+		f.lockDwell = g.mlock.locked ? 0.0f : std::clamp(static_cast<float>(g.mlock.dwell) / static_cast<float>(kLockDwellTicks), 0.0f, 1.0f);
+		const glm::vec2 th = torsoHeading(g.mech);
+		f.headingX = th.x; f.headingY = th.y;
+		f.torsoDeg = g.state.torsoDeg; f.torsoLimitDeg = g.torsoLimitDeg;
+		f.pitchDeg = g.state.aimPitchDeg; f.pitchUpDeg = 45.0f; f.pitchDownDeg = g.view == View::Cockpit ? 35.0f : 45.0f;   // the chassis limits driveStep is given
+		f.throttle = g.state.throttle;
+		f.speedKph = mpsToKph(actualMps(g.mech, 1.0f / 30.0f));
+		const float runMps = gestureTopSpeed(g.mech, GestureRun, g.mech->calcMaxSpeed());
+		const float walkMps = gestureTopSpeed(g.mech, GestureWalk, runMps);
+		f.targetKph = mpsToKph(targetSpeedMps(g.state.throttle, g.mech->canRun(), walkMps, runMps));
+		f.maxKph = mpsToKph(runMps);
+		f.blocked = g.blocked;
+		const int heatCap = g.mech->heatState.capacity > 0 ? g.mech->heatState.capacity : mc2::heat::capacityMilli(30, 0);
+		f.heatFrac = static_cast<float>(g.heatMilli) / static_cast<float>(heatCap);
+		f.shutdown = g.shutdown;
+		f.jets = g.mech->canJump(); f.inAir = g.mech->inJump;
+		f.groups = &g.groups;
+		f.firing = g.prevFire;
+		f.noLock = g.tick - g.noLockTick < 20;
+		f.radarMeters = 600.0f;   // the standard radar's range
+		drawHudMw4(f);
+		return;
+	}
 	const float r = 14.0f * u, gap = 5.0f * u, arm = 12.0f * u;
-	auto line2 = [&](ImVec2 a, ImVec2 b, ImU32 cc, float th) { dl->AddLine(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x + 1, b.y + 1), shadow, th + 1.0f); dl->AddLine(a, b, cc, th); };
+	auto line2 =[&](ImVec2 a, ImVec2 b, ImU32 cc, float th) { dl->AddLine(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x + 1, b.y + 1), shadow, th + 1.0f); dl->AddLine(a, b, cc, th); };
 	dl->AddCircle(ImVec2(c.x + 1, c.y + 1), r, shadow, 28, 3.0f * u);
 	dl->AddCircle(c, r, col, 28, 2.0f * u);
 	line2({c.x - r - arm, c.y}, {c.x - r + gap * 0.0f, c.y}, col, 2.0f * u);

@@ -41,6 +41,37 @@ void noteStockMouseDropped();      // the stock GUI was denied a pointer event t
 bool stockMouseReaches();           // false while the pilot view owns the pointer
 bool hidesGui();                   // pilot view owns the screen: the tactical GUI and command bar are hidden
 void drawHud(GameTacMap* radarSource = nullptr);                       // screen-space reticle, target bracket and readouts (call from the mission GUI render)
+// The MechWarrior 4 display (option "Pilot display", code/pilot_hud_mw4.cpp): drawHud fills one frame of the values its standard panels read
+// and hands it over; the drawing reads the mechs and objectives the same way (Main, the tick joined).
+struct GroupSet;                      // pilot_weapon_groups.h
+struct Mw4HudFrame {
+	BattleMech* mech = nullptr;
+	float orgX = 0.0f, orgY = 0.0f, w = 1.0f, h = 1.0f;   // the visible part of the window (screen pixels)
+	float retX = 0.0f, retY = 0.0f;                        // the reticle (the aim ray's impact point on screen)
+	bool aimValid = false, aimBears = true;
+	float aimMeters = 0.0f;
+	GameObject* aimTarget = nullptr;
+	GameObject* lock = nullptr;
+	float lockMeters = 0.0f;
+	bool lockOnScreen = false;
+	float lockX0 = 0.0f, lockY0 = 0.0f, lockX1 = 0.0f, lockY1 = 0.0f;   // the lock's screen box (the standard bracket's corners)
+	bool missileLock = false;
+	float lockDwell = 0.0f;                                // 0..1 of the missile lock dwell
+	float headingX = 0.0f, headingY = 1.0f;                // torso ground heading (+y north)
+	float torsoDeg = 0.0f, torsoLimitDeg = 0.0f;
+	float pitchDeg = 0.0f, pitchUpDeg = 45.0f, pitchDownDeg = 35.0f;
+	float throttle = 0.0f, speedKph = 0.0f, targetKph = 0.0f, maxKph = 0.0f;
+	bool blocked = false;
+	float heatFrac = 0.0f;
+	bool shutdown = false;
+	bool jets = false, inAir = false;
+	const GroupSet* groups = nullptr;
+	unsigned firing = 0;                                   // bit q: group q+1 held this tick
+	bool noLock = false;                                   // a lock-required weapon was just asked to fire without a lock
+	float radarMeters = 600.0f;
+};
+void drawHudMw4(const Mw4HudFrame& f);
+
 void noteSlid(const BattleMech* m, float wantedX, float wantedY);      // the sim bent this tick's step along blocked ground (trace only)
 void noteBlocked(const BattleMech* m, float wantedX, float wantedY);   // the sim refused this tick's step of the possessed mech (impassable cell): it stops and says BLOCKED
 bool suppressCollisionTurn(const BattleMech* m, const GameObject* collider, float turnAround);   // true: the stock tree/terrain-object deflection must not turn the possessed mech (logged)

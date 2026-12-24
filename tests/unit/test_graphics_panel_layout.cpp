@@ -68,7 +68,7 @@ TEST_CASE("graphics layout/the pilot controls live in Section::Pilot on the CONT
         pilotRows += gl::isPilotControlRow(row) ? 1 : 0;
         if (gl::isPilotControlRow(row)) CHECK(row.section == gp::Section::Pilot);
     }
-    CHECK(pilotRows == 4);
+    CHECK(pilotRows == 5);
     for (const gl::Variant v : kAll)
         CHECK(gl::rowsIn(gl::Group::Pilot, v) >= 4);
 }
