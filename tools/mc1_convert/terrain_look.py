@@ -159,6 +159,27 @@ def overlay_paint(side: int, elv, dat, art) -> tuple[np.ndarray, np.ndarray]:
     return rgb, alpha
 
 
+# MC2 has the same 15 road pieces as MC1, in the order below (north = towards row 0); textures.fit gives each set its first handle
+_PIECE = {a: i for i, a in enumerate("NS EW NW SW ES NE NESW NEW NSW ESW NES S E N W".split())}
+_SHAPES = "NS EW NW SW ES NE NESW NEW NSW ESW NES S W N E".split()      # MC1's order, overlay types 1-15 and 16-30
+_DIRT, _PAVED, _TWO_TRACKS, _RUNWAY = 255, 270, 299, 329
+_ROADS = {**{1 + i: (_DIRT, a) for i, a in enumerate(_SHAPES)}, **{16 + i: (_PAVED, a) for i, a in enumerate(_SHAPES)},
+          **{31 + i: (_PAVED, a) for i, a in enumerate(("NES", "ESW", "NSW", "NEW"))}, 37: (_PAVED, "NS"), 39: (_PAVED, "EW"),
+          **{41 + i: (_TWO_TRACKS, a) for i, a in enumerate(_SHAPES[:6] + ["NESW"] * 4 + ["NS", "EW"])},
+          55: (_TWO_TRACKS, "NS"), 57: (_TWO_TRACKS, "EW"), 70: (_PAVED, "NS")}
+
+
+def road_handles(elv, dat, body: list[bool]) -> np.ndarray:
+    """MC2 overlay handle of each vertex's tile, 0xFFFF for none: MC1's roads, rails, bridge decks and runways."""
+    out = np.full(len(dat.vertices), 0xFFFF, np.uint32)
+    for i, (v, d) in enumerate(zip(elv.vertices, dat.vertices)):
+        t = d.overlay_type & 0x3FFF
+        road = _ROADS.get(t) or ((_RUNWAY, "EW" if v.overlay < 3452 else "NS") if t == 66 else None)
+        if road and d.cls and not body[i]:
+            out[i] = road[0] + _PIECE[road[1]]
+    return out
+
+
 def cook_colormap(side, families, body, vheights, look, colours, lighting, cache=polyhaven_fetch.DEFAULT_CACHE, paint=None):
     """(colormap, burnin) as (n, n, 3) uint8. ``look`` is "tinted" or "plain"."""
     sets = polyhaven_fetch.load_sets()
