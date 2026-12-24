@@ -80,4 +80,6 @@ def type_body(mission, sources: list[str]) -> str:
         return ""
     table = type_table(mission, actor_ids.names_loose_movers(*sources))
     return "".join(f"\t\tif (Obj == {i}) then\n\t\t\treturn({typ});\n\t\tendif;\n"
-                   for i, typ in sorted((i, typ) for (typ, _), ids in table.items() for i in ids))
+                   for i, typ in sorted((i, typ) for (typ, _), ids in table.items() for i in ids)) + (
+        # the player's other mechs are nobody the script looks for: a bought Raven must not pass for the one to link up with
+        "\t\tif ((Obj > 511) AND (Obj < 704)) then\n\t\t\treturn(1);\n\t\tendif;\n")
