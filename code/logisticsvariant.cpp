@@ -712,15 +712,15 @@ void LogisticsVariant::assignMovedPlaces(const std::vector<int>& moved) {
 	const auto place = [&](int i) {
 		auto& item = components[i];
 		const auto c = placeOnly(spec(i));
-		const auto take = [&](int loc, int slot) {
+		const auto take = [&](int loc, int slot, unsigned key = 0) {
 			item.bodyLocation = loc;
 			item.bodySlot = slot;
-			item.layoutHardpoint = 0; // normal matching assigns the mount, no stale saved pin
-			placed.push_back({c, loc, slot, 0});
+			item.layoutHardpoint = package ? key : 0; // a pack part keeps the mount found for it, so the lab shows that mount as used
+			placed.push_back({c, loc, slot, item.layoutHardpoint});
 		};
 		for (int loc = 0; loc < 8; ++loc)
 			if (const auto result = mc2pkg::checkPlace(layout, placed, {c, loc, -1, 0}, loc); result.verdict == mc2pkg::PlaceVerdict::Legal)
-				return take(loc, result.slot);
+				return take(loc, result.slot, result.hardpoint);
 		// No free mount: the part stays with the player at a slot nobody uses. The lab names the fault until it is moved.
 		for (int loc = 0; loc < 8; ++loc) if (c.allowed & (1u << loc))
 			for (int slot = 0; slot < 12; ++slot)

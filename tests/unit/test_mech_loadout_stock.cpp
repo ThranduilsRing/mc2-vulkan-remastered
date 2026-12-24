@@ -1119,6 +1119,7 @@ TEST_CASE("974 pack repair keeps pinned body places while relocating a grown wea
     REQUIRE(actual.items.size() == 3);
     samePlace(actual.items[0], saved.items[0]); samePlace(actual.items[2], saved.items[2]);
     CHECK(actual.items[1].id == 5);
+    CHECK(actual.items[1].hardpoint != 0); // the moved weapon holds its mount: the lab must not show it free
     std::set<std::pair<int,int>> places;
     for (const auto& item : actual.items) CHECK(places.emplace(item.location, item.slot).second);
     CHECK(loaded.mechLabSaveRefusal() == nullptr);
