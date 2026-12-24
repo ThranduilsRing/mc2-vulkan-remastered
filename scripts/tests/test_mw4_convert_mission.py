@@ -487,3 +487,20 @@ def test_static_glb_carries_every_part_and_flips_the_frame():
     doc = json.loads(g[20:20 + jlen])
     assert g[:4] == b"glTF" and len(doc["meshes"][0]["primitives"]) == 2 and len(doc["images"]) == 2
     assert doc["accessors"][0]["max"][1] < 0 < doc["accessors"][0]["max"][0]  # y and z negated, x kept
+
+
+@pytest.mark.parametrize("text, level", [(b"x\r\nwaterlevel=24.000000\r\nwatertexture=a", 24.0), (b"terlevel=4.0\r\n", 4.0), (b"level=4.0", None),
+                                        (b"waterlevel=-3.5\r\n", -3.5)])
+def test_water_level_is_read_from_the_map_record_text(text, level):
+    name = "maps" + BS + "m" + BS + "m.data{GameModel}"
+    assert mission.water_level_m(vbd.Vbd(build_vbd([(name, b"\0" * 8 + text, 8 + len(text))])), "m") == level
+    assert mission.water_level_m(vbd.Vbd(build_vbd([("a", b"b", 1)])), "m") is None
+
+
+def test_a_map_with_water_sets_the_level_and_marks_the_vertices_at_or_below_it(tmp_path):
+    r = raster([(20, 42, 100.0), (5, 5, 10 * heights.UNITS_PER_M)])  # the second stands exactly at the level
+    files, pak, rep = mission.build(r, None, None, "mw4_x", "MW4 x", *template(tmp_path), water_m=10.0)
+    assert fit_sections(files["data/missions/mw4_x.fit"])["water"]["elevation"] == pytest.approx(10 * heights.UNITS_PER_M, abs=1e-3)
+    mission.write(tmp_path / "out", "mw4_x", files, pak)
+    v = np.frombuffer(packet((tmp_path / "out/data/missions/mw4_x.pak").read_bytes(), 0), VERTEX).reshape(60, 60)
+    assert v["water"].sum() == 60 * 60 - 1 and v["water"][20, 42] == 0 and rep["water_vertices"] == 60 * 60 - 1

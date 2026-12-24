@@ -22,7 +22,7 @@ from PIL import Image
 from . import heights as hts
 from . import map as mw4map
 from .map import BLOCKED, BORDER, CELL_WU, CELLS, OPEN, cell_flags, cell_world, level_cells, regions  # noqa: F401
-from .terrain_packet import PacketError, terrain_packet, vertex_sample
+from .terrain_packet import WATER_SLACK_WU, PacketError, terrain_packet, vertex_sample
 from .vbd import Encrypted, VbdError
 
 BS = chr(92)
@@ -53,6 +53,17 @@ def _data(vbd, name):
     if isinstance(d, Encrypted):
         raise MissionError("encrypted entry in the map")
     return d
+
+
+def water_level_m(vbd, mapname):
+    """Water level in metres from the map's `{GameModel}` text (`waterlevel=24.000000`), or None: no readable water.
+    Titan's record starts two bytes late (`terlevel=4.000000`): the float at the record's head, 4.0, says the same."""
+    try:
+        raw = vbd.read("maps" + BS + mapname.lower() + BS + mapname.lower() + ".data{GameModel}")
+    except KeyError:
+        return None
+    found = None if isinstance(raw, Encrypted) else re.search(rb"(?:wa)?terlevel=(-?[0-9.]+)", bytes(raw))
+    return float(found.group(1)) if found else None
 
 
 def tile_grid(vbd, mapname):
@@ -309,7 +320,7 @@ def require_files(mods, mech, stock):
         raise MissionError("missing stock pilot/brain file: %s" % ", ".join(gone))
 
 
-def mission_fit(template, stem, title, n, players, foes, chassis=None):
+def mission_fit(template, stem, title, n, players, foes, chassis=None, water_wu=None):
     from tools.mapgen.mission_writer import blocks, set_field
     t = blocks(template)
     missing = [k for k in (*KEEP, "part2", "part6", "team0objective1") if k not in t]
@@ -325,7 +336,7 @@ def mission_fit(template, stem, title, n, players, foes, chassis=None):
     half = n * hts.SPACING / 2
     out = ["FITini\n"]
     edits = {"cameras": {"PositionX": x, "PositionY": y, "StartRotation": 0, "NewScale": 0.6},
-             "terrain": {"TerrainMinX": -half, "TerrainMinY": half}, "water": {"Elevation": -10000},
+             "terrain": {"TerrainMinX": -half, "TerrainMinY": half}, "water": {"Elevation": -10000 if water_wu is None else "%.6f" % water_wu},
              "missionsettings": {"MissionName": '"%s"' % title, "MissionNameUseResourceString": "FALSE",
                                  "BlurbUseResourceString": "FALSE", "Blurb2UseResourceString": "FALSE"}}
     out += [edit(t[k], edits.get(k, {})) for k in KEEP]
@@ -373,11 +384,12 @@ def _tga(rgb):
 
 
 def build(raster, ground, materials, stem, title, template_pak, template_fit, chassis=None, lance=PLAYERS,
-          enemies=3, foe_deg=0.0, placed=None, row=False):
+          enemies=3, foe_deg=0.0, placed=None, row=False, water_m=None):
     """({relative path: bytes}, pak, report) of the whole mod; no file is written.
     `ground`/`materials` None: the map's own images could not be read, the ground is PLAIN_GROUND.
     `chassis`: (converted mech mod, object number), or a list of them: one for each of the first player units.
     `row`: the player units stand in one east-west row, the middle one first.
+    `water_m`: the map's water level in metres (None: no water, the mission's level stays at -10000).
     `placed`: place_props() of the map's buildings and props: their cells are blocked, their records and files join."""
     from tools.mapgen.move_writer import build_move, validate_move
     from tools.mission_codec import encode_objects, packet
@@ -401,6 +413,7 @@ def build(raster, ground, materials, stem, title, template_pak, template_fit, ch
     open_cells = (flags & mw4map.PASSABLE) != 0
     players, foes, _ = pick_spots(open_cells, enemies, lance, level=level_cells(raster.heights), foe_deg=foe_deg, row=row)
     colour = colour_map(ground, n, raster.side_m)
+    water_wu = None if water_m is None else water_m * raster.units_per_m
     movement = build_move(flags)
     move = validate_move(movement, n * CELLS)
     tac = np.asarray(Image.fromarray(colour).resize((128, 128), Image.Resampling.BOX))
@@ -408,9 +421,9 @@ def build(raster, ground, materials, stem, title, template_pak, template_fit, ch
         sample = vertex_sample(template_pak)
     except PacketError as x:
         raise MissionError(str(x)) from None
-    packets = [terrain_packet(raster.heights, types, sample), encode_objects(placed["records"] if placed else []),
+    packets = [terrain_packet(raster.heights, types, sample, water_wu), encode_objects(placed["records"] if placed else []),
                struct.pack("<i", 0), _tga(tac), *movement]
-    files = {**(placed["files"] if placed else {}), "data/missions/%s.fit" % stem: mission_fit(template_fit, stem, title, n, players, foes, chassis),
+    files = {**(placed["files"] if placed else {}), "data/missions/%s.fit" % stem: mission_fit(template_fit, stem, title, n, players, foes, chassis, water_wu),
              "data/missions/%s.abl" % stem:
                  ("module %s : integer;\ncode\n    return(0);\nendmodule.\n" % stem).encode("ascii"),
              "data/textures/%s.tga" % stem: _tga(colour),
@@ -425,7 +438,8 @@ def build(raster, ground, materials, stem, title, template_pak, template_fit, ch
               "err_median_m": raster.err_median_m, "err_p95_m": raster.err_p95_m, "err_max_m": raster.err_max_m,
               "height_min_wu": float(raster.heights.min()), "height_max_wu": float(raster.heights.max()),
               **mw4map.passability(raster.heights, raster.inside, flags), "landmark": mw4map.landmark(raster),
-              "ground": source, "colour_map_side": int(colour.shape[0]), "terrain_type_of_material": table,
+              "ground": source, "water_m": water_m,
+              "water_vertices": 0 if water_m is None else int((raster.heights <= water_wu + WATER_SLACK_WU).sum()), "colour_map_side": int(colour.shape[0]), "terrain_type_of_material": table,
               **({"placed": placed["report"]} if placed else {}), "player_cell": players[0], "player_wu": cell_world(*players[0], n), "players": len(players), "enemies": len(foes), "move": move}
     records = [PacketRecord(i, 4, make_zlib_payload(p)) for i, p in enumerate(packets)]
     return files, (records, packets, packet), report
