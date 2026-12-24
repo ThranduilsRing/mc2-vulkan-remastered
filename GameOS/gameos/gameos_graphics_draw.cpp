@@ -16,64 +16,51 @@ void gosRenderer::initRenderStates() {
     memset(&curStates_, 0, sizeof(curStates_));
     memset(&renderStates_, 0, sizeof(renderStates_));
 
-	renderStates_[gos_State_Texture] = INVALID_TEXTURE_ID;
-	renderStates_[gos_State_Texture2] = INVALID_TEXTURE_ID;
+    // Everything is 0 now; that already is the right start value for the states not listed here:
+    // blend/alpha-test style flags off, the zero-valued enum members, and the Terrain, Water,
+    // Overlay, IsHUD flags. For textures, 0 is INVALID_TEXTURE_ID (no texture bound), but the
+    // slots are still named so the intent is visible.
+    renderStates_[gos_State_Texture] = INVALID_TEXTURE_ID;
+    renderStates_[gos_State_Texture2] = INVALID_TEXTURE_ID;
     renderStates_[gos_State_Texture3] = INVALID_TEXTURE_ID;
-	renderStates_[gos_State_Filter] = gos_FilterNone;
-	renderStates_[gos_State_ZCompare] = 1; 
+    renderStates_[gos_State_Filter] = gos_FilterNone;
+    renderStates_[gos_State_ZCompare] = 1;
     renderStates_[gos_State_ZWrite] = 1;
-	renderStates_[gos_State_AlphaTest] = 0;
-	renderStates_[gos_State_Perspective] = 1;
-	renderStates_[gos_State_Specular] = 0;
-	renderStates_[gos_State_Dither] = 0;
-	renderStates_[gos_State_Clipping] = 0;	
-	renderStates_[gos_State_WireframeMode] = 0;
-	renderStates_[gos_State_AlphaMode] = gos_Alpha_OneZero;
-	renderStates_[gos_State_TextureAddress] = gos_TextureWrap;
-	renderStates_[gos_State_ShadeMode] = gos_ShadeGouraud;
-	renderStates_[gos_State_TextureMapBlend] = gos_BlendModulateAlpha;
-	renderStates_[gos_State_MipMapBias] = 0;
-	renderStates_[gos_State_Fog]= 0;
-	renderStates_[gos_State_MonoEnable] = 0;
-	renderStates_[gos_State_Culling] = gos_Cull_None;
-	renderStates_[gos_State_StencilEnable] = 0;
-	renderStates_[gos_State_StencilFunc] = gos_Cmp_Never;
-	renderStates_[gos_State_StencilRef] = 0;
-	renderStates_[gos_State_StencilMask] = 0xffffffff;
-	renderStates_[gos_State_StencilZFail] = gos_Stencil_Keep;
-	renderStates_[gos_State_StencilFail] = gos_Stencil_Keep;
-	renderStates_[gos_State_StencilPass] = gos_Stencil_Keep;
-	renderStates_[gos_State_Multitexture] = gos_Multitexture_None;
-	renderStates_[gos_State_Ambient] = 0xffffff;
-	renderStates_[gos_State_Lighting] = 0;
-	renderStates_[gos_State_NormalizeNormals] = 0;
-	renderStates_[gos_State_VertexBlend] = 0;
+    renderStates_[gos_State_Perspective] = 1;
+    renderStates_[gos_State_AlphaMode] = gos_Alpha_OneZero;
+    renderStates_[gos_State_TextureAddress] = gos_TextureWrap;
+    renderStates_[gos_State_ShadeMode] = gos_ShadeGouraud;
+    renderStates_[gos_State_TextureMapBlend] = gos_BlendModulateAlpha;
+    renderStates_[gos_State_Culling] = gos_Cull_None;
+    renderStates_[gos_State_StencilFunc] = gos_Cmp_Never;
+    renderStates_[gos_State_StencilMask] = 0xFFFFFFFFu;
+    renderStates_[gos_State_StencilZFail] = gos_Stencil_Keep;
+    renderStates_[gos_State_StencilFail] = gos_Stencil_Keep;
+    renderStates_[gos_State_StencilPass] = gos_Stencil_Keep;
+    renderStates_[gos_State_Multitexture] = gos_Multitexture_None;
+    renderStates_[gos_State_Ambient] = 0xffffff;
 
     applyRenderStates();
-    renderStatesStackPointer = -1;
+
+    renderStatesStackPointer = -1;  // empty stack
 }
 
 void gosRenderer::pushRenderStates()
 {
-    gosASSERT(renderStatesStackPointer>=-1 && renderStatesStackPointer < RENDER_STATES_STACK_SIZE - 1);
-    if(!(renderStatesStackPointer>=-1 && renderStatesStackPointer < RENDER_STATES_STACK_SIZE - 1)) {
-        return;
-    }
-
-    renderStatesStackPointer++;
+    gosASSERT(renderStatesStackPointer + 1 < RENDER_STATES_STACK_SIZE);
+    if (renderStatesStackPointer + 1 >= RENDER_STATES_STACK_SIZE)
+        return;  // full (asserts compiled out): keep what is on the stack
+    ++renderStatesStackPointer;
     memcpy(&statesStack_[renderStatesStackPointer], &renderStates_, sizeof(renderStates_));
 }
 
 void gosRenderer::popRenderStates()
 {
-    gosASSERT(renderStatesStackPointer>=0 && renderStatesStackPointer < RENDER_STATES_STACK_SIZE);
-    
-    if(!(renderStatesStackPointer>=0 && renderStatesStackPointer < RENDER_STATES_STACK_SIZE)) {
-        return;
-    }
-
+    gosASSERT(renderStatesStackPointer >= 0);
+    if (renderStatesStackPointer < 0)
+        return;  // nothing to restore
     memcpy(&renderStates_, &statesStack_[renderStatesStackPointer], sizeof(renderStates_));
-    renderStatesStackPointer--;
+    --renderStatesStackPointer;
 }
 
 // RENDER_STATES v1: kill-switch (default-off → short-circuit path runs).
@@ -238,13 +225,12 @@ void gosRenderer::handleEvents()
         width_ = reqWidth;
         height_ = reqHeight;
 
-        // x = 1/w; x =2*x - 1;
-        // y = 1/h; y= 1- y; y =2*y - 1;
-        // z = z;
-        projection_ = mat4(2.0f / static_cast<float>(width_), 0, 0.0f, -1.0f,
-                0, -2.0f / static_cast<float>(height_), 0.0f, 1.0f,
-                0, 0, 1.0f, 0.0f,
-                0, 0, 0.0f, 1.0f);
+        // Pixel space (x right 0..width_, y down 0..height_) to clip space (x -1..1 left to right,
+        // y 1..-1 top to bottom); z and w pass through.
+        projection_ = mat4(2.0f / static_cast<float>(width_), 0.0f, 0.0f, -1.0f,
+                           0.0f, -2.0f / static_cast<float>(height_), 0.0f, 1.0f,
+                           0.0f, 0.0f, 1.0f, 0.0f,
+                           0.0f, 0.0f, 0.0f, 1.0f);
 
         // WINDOWED-8006-1: only resize the OS window on an EXPLICIT physical
         // request. reqPhysWidth==0 (the HUD-RES-clamped path) keeps the boot
@@ -293,14 +279,17 @@ void gosRenderer::handleEvents()
     }
 }
 
+// Debugging aid. Returns true when the caller must skip this draw call.
 bool gosRenderer::beforeDrawCall()
 {
-    num_draw_calls_++;
-    if(break_draw_call_num_ == num_draw_calls_ && break_on_draw_call_) {
-        PAUSE(("Draw call %d break\n", num_draw_calls_ - 1));
+    ++num_draw_calls_;
+    // Reading: the count after this call is compared; the call itself is numbered from 0.
+    if (break_on_draw_call_ && num_draw_calls_ == break_draw_call_num_) {
+        PAUSE(("Draw call break: call number %d", static_cast<int>(num_draw_calls_) - 1));
     }
-
-    return (num_draw_calls_ > num_draw_calls_to_draw_) && num_draw_calls_to_draw_ != 0;
+    if (num_draw_calls_to_draw_ != 0 && num_draw_calls_ > num_draw_calls_to_draw_)
+        return true;
+    return false;
 }
 
 void gosRenderer::afterDrawCall()

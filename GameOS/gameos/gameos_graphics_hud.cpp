@@ -51,106 +51,85 @@ static int get_next_break(const char* text) {
     return static_cast<int>(std::strcspn(text, " \n"));
 }
 
-int findTextBreak(const char* text, const int count, const gosFont* font, const int region_width, int* out_str_width) {
-
+// How many characters of text go on the first line, and their width. count is unused: the text ends with a zero byte.
+// Words are taken one by one; a word fits while the width so far plus the word stays below region_width.
+int findTextBreak(const char* text, const int count, const gosFont* font, const int region_width, int* out_str_width)
+{
+    (void)count;
+    int taken = 0;
     int width = 0;
-    int pos = 0;
+    bool nothing_taken = true;
 
-    int space_adv = font->getCharAdvance(' ');
+    while(text[taken] != '\0') {
+        const int word_len = get_next_break(text + taken);
+        int word_width = 0;
+        for(int i = 0; i < word_len; ++i)
+            word_width += font->getCharAdvance(text[taken + i]);
 
-    while(text[pos]) {
-
-        int break_pos = get_next_break(text + pos);
-
-        int cur_width = 0;
-        for(int j=0;j<break_pos;++j) {
-            cur_width += font->getCharAdvance(text[pos + j]);
-        }
-
-        if(width + cur_width >= region_width) {
-
-            if(pos == 0) { // handle case when only one word in line and it does not fit it, just return whole line
-                width = cur_width;
-                pos = break_pos;
+        if(width + word_width >= region_width) {
+            if(nothing_taken) {
+                // Too wide even alone: take it whole anyway; the next character starts the next line.
+                taken += word_len;
+                width = word_width;
             }
             break;
-        } else {
-            width += cur_width;
-            pos += break_pos;
+        }
 
-            if(text[pos] == '\n') {
-                pos++;
-                break;
-            }
+        taken += word_len;
+        width += word_width;
+        nothing_taken = false;
 
-            if(text[pos] == ' ') {
-                width += space_adv;
-                pos++;
-            }
+        const char separator = text[taken];
+        if(separator == '\n') {
+            ++taken;   // ends the line, no width
+            break;
+        }
+        if(separator == ' ') {
+            ++taken;
+            width += font->getCharAdvance(' ');
         }
     }
 
-    if(out_str_width)
-        *out_str_width = width;
-    return pos;
+    if(out_str_width) *out_str_width = width;
+    return taken;
 }
+
+// Number of lines the text needs in a region of the given width.
 int calcTextHeight(const char* text, const int count, const gosFont* font, int region_width)
 {
+    int lines = 0;
     int pos = 0;
-    int num_lines = 0;
     while(pos < count) {
-
-        int num_chars = findTextBreak(text + pos, count - pos, font, region_width, nullptr);
-        pos += num_chars;
-        num_lines++;
+        const int n = findTextBreak(text + pos, count - pos, font, region_width, nullptr);
+        if(n <= 0) break;   // cannot make progress
+        pos += n;
+        ++lines;
     }
-    return num_lines;
+    return lines;
 }
 
-void addCharacter(gosMesh* text_, const float u, const float v, const float u2, const float v2, const float x, const float y, const float x2, const float y2) {
-
-    gos_VERTEX tr, tl, br, bl;
-
-    tl.x = x;
-    tl.y = y;
-    tl.z = 0;
-    tl.u = u;
-    tl.v = v;
-    tl.argb = 0xffffffff;
-    tl.frgb = 0xff000000;
-
-    tr.x = x2;
-    tr.y = y;
-    tr.z = 0;
-    tr.u = u2;
-    tr.v = v;
-    tr.argb = 0xffffffff;
-    tr.frgb = 0xff000000;
-
-    bl.x = x;
-    bl.y = y2;
-    bl.z = 0;
-    bl.u = u;
-    bl.v = v2;
-    bl.argb = 0xffffffff;
-    bl.frgb = 0xff000000;
-
-    br.x = x2;
-    br.y = y2;
-    br.z = 0;
-    br.u = u2;
-    br.v = v2;
-    br.argb = 0xffffffff;
-    br.frgb = 0xff000000;
-
-    text_->addVertices(&tl, 1);
-    text_->addVertices(&tr, 1);
-    text_->addVertices(&bl, 1);
-
-    text_->addVertices(&tr, 1);
-    text_->addVertices(&br, 1);
-    text_->addVertices(&bl, 1);
-
+// Appends a textured rectangle as two triangles (six vertices).
+void addCharacter(gosMesh* text_, const float u, const float v, const float u2, const float v2, const float x, const float y, const float x2, const float y2)
+{
+    const auto make = [](float px, float py, float pu, float pv) {
+        gos_VERTEX vtx;
+        std::memset(&vtx, 0, sizeof(vtx));
+        vtx.x = px;
+        vtx.y = py;
+        vtx.z = 0.0f;
+        vtx.u = pu;
+        vtx.v = pv;
+        vtx.argb = 0xffffffff;
+        vtx.frgb = 0xff000000;
+        vtx.rhw = 1.0f;
+        return vtx;
+    };
+    const gos_VERTEX top_left = make(x, y, u, v);
+    const gos_VERTEX top_right = make(x2, y, u2, v);
+    const gos_VERTEX bottom_left = make(x, y2, u, v2);
+    const gos_VERTEX bottom_right = make(x2, y2, u2, v2);
+    gos_VERTEX quad[6] = {top_left, top_right, bottom_left, top_right, bottom_right, bottom_left};
+    text_->addVertices(quad, 6);
 }
 
 void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
@@ -174,20 +153,20 @@ void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
     if(!font) return;   // no font could be loaded (see gos_LoadFont); draw nothing
 
     const DWORD tex_id = font->getTextureId();
-    const gosTexture* tex = getTexture(tex_id);
-    if(!tex) return;   // font texture handle no longer valid (getTexture rejects it): draw nothing
-    gosTextureInfo ti;
-    tex->getTextureInfo(&ti);
-    const float oo_tex_width = 1.0f / static_cast<float>(ti.width_);
-    const float oo_tex_height = 1.0f / static_cast<float>(ti.height_);
-    
+    const gosTexture* const font_tex = getTexture(tex_id);
+    if(!font_tex) return;   // handle no longer valid
+    gosTextureInfo tex_info;
+    font_tex->getTextureInfo(&tex_info);
+    if(tex_info.width_ <= 0 || tex_info.height_ <= 0) return;
+    const float oo_tex_width = 1.0f / static_cast<float>(tex_info.width_);
+    const float oo_tex_height = 1.0f / static_cast<float>(tex_info.height_);
+
     const int font_height = font->getMaxCharHeight();
     const int font_ascent = font->getFontAscent();
-
     const int region_width = getTextRegionWidth();
     const int region_height = getTextRegionHeight();
+    if(region_width <= 0 || region_height <= 0) return;   // nothing to draw into
 
-    if (region_width <= 0 || region_height <= 0) return;
     const auto lineBreak = [&](int pos, int& width) {
         if (!singleLine)
             return findTextBreak(text + pos, count - pos, font, region_width, &width);
@@ -273,30 +252,20 @@ void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
                 continue;
             }
 
-            const gosGlyphMetrics& gm = font->getGlyphMetrics(c);
-            int char_off_x = gm.minx;
-            int char_off_y = font_ascent - gm.maxy;
-            int char_w = gm.maxx - gm.minx;
-            int char_h = gm.maxy - gm.miny;
+            // Glyph box: size in unscaled pixels; u, v already point at the ink, so the
+            // bearing offsets only move the quad, not the texture window.
+            const gosGlyphMetrics& glyph = font->getGlyphMetrics(c);
+            const float glyph_w = static_cast<float>(glyph.maxx - glyph.minx);
+            const float glyph_h = static_cast<float>(glyph.maxy - glyph.miny);
+            const float left = x + static_cast<float>(glyph.minx) * scale;
+            const float top = y + static_cast<float>(font_ascent - glyph.maxy) * scale;
+            const float u0 = static_cast<float>(glyph.u) * oo_tex_width;
+            const float v0 = static_cast<float>(glyph.v) * oo_tex_height;
+            const float u1 = (static_cast<float>(glyph.u) + glyph_w) * oo_tex_width;
+            const float v1 = (static_cast<float>(glyph.v) + glyph_h) * oo_tex_height;
+            addCharacter(text_, u0, v0, u1, v1, left, top, left + glyph_w * scale, top + glyph_h * scale);
 
-            // u/v are the actual atlas sample origin under the post-load
-            // contract — char_off_x/y drive screen quad position only,
-            // not the atlas read. The legacy .glyph loader pre-folds its
-            // metrics so this path stays pixel-identical for that format.
-            uint32_t iu0 = gm.u;
-            uint32_t iv0 = gm.v;
-            uint32_t iu1 = iu0 + char_w;
-            uint32_t iv1 = iv0 + char_h;
-
-            float u0 = static_cast<float>(iu0) * oo_tex_width;
-            float v0 = static_cast<float>(iv0) * oo_tex_height;
-            float u1 = static_cast<float>(iu1) * oo_tex_width;
-            float v1 = static_cast<float>(iv1) * oo_tex_height;
-
-            addCharacter(text_, u0, v0, u1, v1, (x + char_off_x * scale), (y + char_off_y * scale),
-                (x + (char_off_x + char_w) * scale), (y + (char_off_y + char_h) * scale));
-
-            x += font->getCharAdvance(c) * scale;
+            x += static_cast<float>(font->getCharAdvance(c)) * scale;
         }
         y += fit.pitch * scale;
         pos += num_chars;
@@ -964,20 +933,19 @@ void __stdcall gos_TextDrawBackground(int Left, int Top,
         g_gos_renderer->drawQuads(quad, 4);
 }
 
-void __stdcall gos_TextSetAttributes( HGOSFONT3D FontHandle, DWORD Foreground, float Size, bool WordWrap, bool Proportional, bool Bold, bool Italic, DWORD WrapType/*=0*/, bool DisableEmbeddedCodes/*=0*/)
+void __stdcall gos_TextSetAttributes( HGOSFONT3D FontHandle, DWORD Foreground, float Size, bool WordWrap, bool Proportional, bool Bold, bool Italic, DWORD WrapType, bool DisableEmbeddedCodes)
 {
     gosASSERT(g_gos_renderer);
-
-    gosTextAttribs& ta = g_gos_renderer->getTextAttributes();
-    ta.FontHandle = FontHandle;
-    ta.Foreground = Foreground;
-    ta.Size = Size;
-    ta.WordWrap = WordWrap;
-    ta.Proportional = Proportional;
-    ta.Bold = Bold;
-    ta.Italic = Italic;
-    ta.WrapType = WrapType;
-    ta.DisableEmbeddedCodes = DisableEmbeddedCodes;
+    gosTextAttribs& attribs = g_gos_renderer->getTextAttributes();
+    attribs.FontHandle = FontHandle;
+    attribs.Foreground = Foreground;
+    attribs.Size = Size;
+    attribs.WordWrap = WordWrap;
+    attribs.Proportional = Proportional;
+    attribs.Bold = Bold;
+    attribs.Italic = Italic;
+    attribs.WrapType = WrapType;
+    attribs.DisableEmbeddedCodes = DisableEmbeddedCodes;
 }
 
 void __stdcall gos_TextSetPosition( int XPosition, int YPosition )
@@ -1003,32 +971,28 @@ void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, const char *fm
         return;
     }
 
+    // Copy first (longer text is cut), before the renderer is touched.
     char text[4096];
     std::snprintf(text, sizeof(text), "%s", fmt);
 
-    const gosFont* font = g_gos_renderer->getTextAttributes().FontHandle;
+    const gosFont* const font = g_gos_renderer->getTextAttributes().FontHandle;
     if(!font) { *Width = 0; *Height = 0; return; }   // no font could be loaded (see gos_LoadFont)
 
-    int num_newlines = 0;
-    int max_width = 0;
-    int cur_width = 0;
-    const char* txtptr = text;
-
-    while(*txtptr) {
-        if(*txtptr == '\n') {
-            num_newlines++;
-            max_width = max_width > cur_width ? max_width : cur_width;
-            cur_width = 0;
+    int widest = 0, current = 0;   // widest line so far; advance sum of the current line
+    int lines = 1;
+    for(const char* p = text; *p; ++p) {
+        if(*p == '\n') {
+            widest = std::max(widest, current);
+            current = 0;
+            ++lines;
         } else {
-            const int cw = font->getCharAdvance(*txtptr);
-            cur_width += cw;
+            current += font->getCharAdvance(*p);   // signed as in drawText, or measured and drawn widths differ
         }
-        txtptr++;
     }
-    max_width = max_width > cur_width ? max_width : cur_width;
+    widest = std::max(widest, current);
 
-    *Width = max_width;
-    *Height = (num_newlines + 1) * font->getMaxCharHeight();
+    *Width = static_cast<DWORD>(widest);
+    *Height = static_cast<DWORD>(lines * font->getMaxCharHeight());
 }
 
 ////////////////////////////////////////////////////////////////////////////////
