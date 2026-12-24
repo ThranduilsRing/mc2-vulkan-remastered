@@ -3,6 +3,7 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "missiongui_shared_internal.h"
 #include "net/runtime.h"
+#include "match_keys.h"
 #include "render_view.h"
 #include "mc2fmt.h"
 #include "camera_elevation.h"
@@ -1164,6 +1165,8 @@ int MissionInterfaceManager::drawWaterEffects()
 }
 int MissionInterfaceManager::recalcWater()
 {
+	// It draws from the random stream of the simulation, so it is more than a picture key.
+	if (!mc2::match::mayUse(mc2::match::DevKey::RecalcWater)) return 0;
 	#ifndef FINAL
 	Terrain::mapData->recalcWater();
 	#endif

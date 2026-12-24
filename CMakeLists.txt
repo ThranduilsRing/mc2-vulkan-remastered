@@ -576,6 +576,7 @@ set(SOURCES
     code/mission.cpp
     "code/sim_tick_cost.cpp"
     "code/mission_update_audit.cpp"
+    "code/match_keys.cpp"
     "code/mission_movers.cpp"
     "code/mission_init.cpp"
     "code/mission_init_load.cpp"
@@ -1158,6 +1159,7 @@ if(MC2_BUILD_TESTS)
         tests/unit/test_brain_save_policy_seam.cpp
         tests/unit/test_warrior_pilot_codec.cpp
         tests/unit/test_mission_input_guard.cpp
+        tests/unit/test_match_local_switches.cpp
         tests/unit/test_object_texture_tier.cpp
         tests/unit/test_objtype_init_failure.cpp
         tests/unit/test_abl_magic_compat.cpp tests/unit/test_mech_loadout_stock.cpp

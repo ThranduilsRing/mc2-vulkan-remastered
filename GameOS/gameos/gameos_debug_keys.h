@@ -56,4 +56,12 @@ inline ScreenShadowState nextScreenShadow(ScreenShadowState s)
     return {false, 0};
 }
 
+// Alt+D steps the draw calls and so stops the game steps; Alt+Shift+C crashes the game on purpose. Either one ends a match for both
+// players, so a match refuses them. The other Alt keys only change this PC's picture.
+inline bool altKeyAllowed(unsigned key, bool shift, bool match)
+{
+    if (!match) return true;
+    return key != 'd' && !(key == 'c' && shift);
+}
+
 }  // namespace gosdebugkeys

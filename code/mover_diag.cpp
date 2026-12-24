@@ -292,7 +292,10 @@ void Mover::updateDebugWindow (GameDebugWindow* debugWindow) {
 
 	debugWindow->clear();
 	static char s[128];
-	MovePathPtr path = getPilot()->getMovePath();
+	// Pure accessors: the zero-arg getMovePath() swaps and clears the live path pair, which a debug window must not do.
+	MovePathPtr path = getPilot()->getMovePath(0);
+	if (path->numStepsWhenNotPaused == 0)
+		path = getPilot()->getMovePath(1);
 	long distToObj1 = -1;
 	if (DebugGameObject[2])
 		distToObj1 = static_cast<long>(distanceFrom(DebugGameObject[2]->getPosition()));

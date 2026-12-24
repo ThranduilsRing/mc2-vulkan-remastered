@@ -8,6 +8,7 @@
 #include "mission_internal.h"
 #include "command_replay.h"
 #include "net/runtime.h"
+#include "match_keys.h"
 #include "Gates/render_options.h"
 #include "Gates/sim_speed_memory.h"
 #include "Gates/gate.h"
@@ -122,6 +123,8 @@ void Mission::initPrologue(MissionInitFrame& f) {
 
 	neverEndingStory = false;
 	invulnerableON = false;
+	mc2::match::resetLocalSwitches(mc2::net::active());
+	missionLineChanged = 0;   // the steps count from 0 again: a key of the previous mission must not block the keys of this one
 
 	terminationResult = mis_PLAYING; 
 
