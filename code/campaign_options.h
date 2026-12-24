@@ -50,7 +50,7 @@ private:
 	std::size_t focus = 0;	// a row, or rows.size() + 0..2 for BACK, ADVANCED, START
 	long level = 1;
 	int hold = 0;	// frames after opening in which a click still belongs to the page before
-	float scale = 1.0f;
+	float scale = 1.0f, pointerX = 0.0f, pointerY = 0.0f;
 	bool vanillaOn = true, stockCampaign = true, showFocus = false, arrived = false;
 	Pressed pressed = Pressed::None;
 };
