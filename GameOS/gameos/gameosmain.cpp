@@ -361,7 +361,8 @@ void process_events( void ) {
         // which could never match and would have jammed this loop if the
         // FOCUS_LOST handler had ever actually fired.
         // Closing always works: SDL_EVENT_QUIT (WM_CLOSE, taskbar close) is never input.
-        if (g_focus_lost && !(event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST) && event.type != SDL_EVENT_QUIT) {
+        if (g_focus_lost && !(event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST) && event.type != SDL_EVENT_QUIT
+            && event.type != SDL_EVENT_GAMEPAD_ADDED && event.type != SDL_EVENT_GAMEPAD_REMOVED) {
             continue;
         }
 
