@@ -17,7 +17,6 @@
 #include "net/runtime.h"
 #include "net/match_ui.h"
 #include "match_stop.h"
-#include "pausewindow.h"
 #include "logisticsdialog.h"
 #include "tick_commit.h"
 #include <chrono>
@@ -49,12 +48,6 @@ static void drawMatchWindows()
 	const ImVec2 centre(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + viewport->WorkSize.y * 0.5f);
 	constexpr auto flags = ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize |
 		ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoFocusOnAppearing;
-	if (mc2::net::leaveQuestion.open())
-	{
-		userInput->mouseOn();	// an intro film hides the cursor
-		// The pause menu's own confirm box (mcl_dialog look); a click on it reaches no order.
-		PauseWindow::drawConfirm("The match goes on while you decide. If you leave, it ends for both players.", "Stay", "Leave", "Stay", "Leave");
-	}
 	if (s_optionsRefusedAt != std::chrono::steady_clock::time_point{} && std::chrono::steady_clock::now() - s_optionsRefusedAt < std::chrono::seconds(4))
 	{
 		ImGui::SetNextWindowPos(ImVec2(centre.x, viewport->WorkPos.y + 80 * scale), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
@@ -129,6 +122,13 @@ void __stdcall UpdateRenderers()
 
 			gos_SetRenderState( gos_State_IsHUD, 1 );
 			logistics->render();
+			gos_SetRenderState( gos_State_IsHUD, 0 );
+		}
+
+		if (mc2::net::leaveQuestion.open() && LogisticsOKDialog::instance())
+		{
+			gos_SetRenderState( gos_State_IsHUD, 1 );
+			LogisticsOKDialog::instance()->render();
 			gos_SetRenderState( gos_State_IsHUD, 0 );
 		}
 
@@ -378,24 +378,44 @@ float frameNum = 0.0f;
 bool enoughTime = true;
 long enoughCount = 0;
 
-// The Leave question is the mission's confirm box (LogisticsOKDialog, drawn by PauseWindow::drawConfirm): its anims and its YES/NO status
-// run here, once a frame, beside the keys that LeaveQuestion reads itself.
+// The Leave question is the mission's confirm box, the same LogisticsOKDialog the menu's quit question uses. The match goes on behind
+// it; the mission's own UI is frozen while it is up, so a click on it gives no order. Once a frame, beside the keys that LeaveQuestion
+// reads itself (the dialog reads Enter and Esc too, with the same meaning).
 static void syncLeaveDialog()
 {
 	auto& question = mc2::net::leaveQuestion;
 	auto* dialog = LogisticsOKDialog::instance();
-	static bool s_began = false;
+	auto* ui = mission ? mission->missionInterface : nullptr;
+	static bool s_began = false, s_froze = false;
 	if (!question.open() || !dialog)
 	{
-		s_began = false;
+		if (s_froze && ui) ui->freezeGUI(false);
+		s_began = s_froze = false;
 		return;
 	}
 	if (!s_began)
 	{
+		dialog->setText("The match goes on while you decide. If you leave, it ends for both players.", "Stay", "Leave");
 		dialog->begin();
 		s_began = true;
+		if (ui && !ui->isHeldByTutorial())
+		{
+			ui->freezeGUI(true);
+			s_froze = true;
+		}
 	}
-	dialog->updateAnimsOnly();
+	dialog->update();
+	const auto* leave = dialog->getButton(LogisticsScreen::YES);
+	if (leave && mc2::gate::str<"MC2_INPUT_SCRIPT">().size())
+	{
+		float x = leave->globalLeft(), y = leave->globalTop(), w = leave->width(), h = leave->height();
+		float width = Environment.screenWidth, height = Environment.screenHeight;
+		if (dialog->getDefsElementScreenRect("game.mcl_dialog.button.okay_button", x, y, w, h)) GuiRuntime::GetDisplaySize(width, height);
+		coopProofRegion("Leave", x, y, w, h, width, height);
+		float sx = x, sy = y, sw = w, sh = h;
+		if (dialog->getDefsElementScreenRect("game.mcl_dialog.button.cancel_button", sx, sy, sw, sh))
+			coopProofRegion("Stay", sx, sy, sw, sh, width, height);
+	}
 	if (dialog->getStatus() == LogisticsScreen::YES)
 		question.choose(true);
 	else if (dialog->getStatus() == LogisticsScreen::NO)

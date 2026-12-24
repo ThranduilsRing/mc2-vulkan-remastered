@@ -95,6 +95,8 @@ class LogisticsOKDialog : public LogisticsDialog
 
 		void				setText( int textID, int CancelButton, int OKButton );
 		void				setText( mc2::czstring mainText );
+		// A prompt with its own two button labels (the two-player Leave question, 227).
+		void				setText( mc2::czstring mainText, mc2::czstring cancelLabel, mc2::czstring okLabel );
 
 
 
