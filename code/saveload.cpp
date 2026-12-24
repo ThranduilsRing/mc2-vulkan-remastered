@@ -390,7 +390,11 @@ void Mission::save (mc2::czstring saveFileName)
         std::vector<mc2::save::UnitMark> marks;
         for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
             auto* mover = ObjectManager->moverList[i];
-            if (mover && mover->saveMarkBits()) marks.push_back({static_cast<std::uint32_t>(ObjectManager->getHandle(mover)), mover->saveMarkBits()});
+            if (!mover) continue;
+            auto bits = mover->saveMarkBits();
+            // Own units are always shown as models (visual override), so only an other side's unit carries "identified".
+            if (mover->getTeam() && mover->getTeam()->isFriendly(Team::home)) bits &= static_cast<unsigned char>(~mc2::save::markIdentified);
+            if (bits) marks.push_back({static_cast<std::uint32_t>(ObjectManager->getHandle(mover)), bits});
         }
         if (auto bytes = mc2::save::encodeUnitMarks(std::move(marks)); !bytes.empty())
             sections.add(mc2::save::tagUnitMarks, mc2::save::unitMarksVersion, false, std::move(bytes));
@@ -753,8 +757,7 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 		objectDecoded = true;
 	}
 	if (!mc2::save::unitMarksAcceptable(f.sections)) {
-		mc2::fmt::print_err("[SAVE v2] event=reject reason=marks_section file={}
-", mc2::fmt::safe(loadFileName));
+		mc2::fmt::print_err("[SAVE v2] event=reject reason=marks_section file={}\n", mc2::fmt::safe(loadFileName));
 		return true;
 	}
 	const bool homesValid = objectDecoded && mc2_saved_objects::checkHomes(loadFile, objectPacket,
