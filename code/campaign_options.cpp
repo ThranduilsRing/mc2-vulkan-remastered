@@ -209,7 +209,9 @@ CampaignOptions::Pressed CampaignOptions::step()
 		if ( gos_GetKeyStatus( static_cast<gosEnum_KeyIndex>( k ) ) == KEY_RELEASED ) { notice.clear(); moveFocus( k ); }
 	if ( gos_GetKeyStatus( KEY_RETURN ) == KEY_RELEASED || gos_GetKeyStatus( KEY_SPACE ) == KEY_RELEASED )
 	{
-		if ( focus < rows.size() ) press( focus );
+		// Enter starts the campaign, as on the full list, until the arrow keys pick something else.
+		if ( !showFocus && gos_GetKeyStatus( KEY_RETURN ) == KEY_RELEASED ) pressed = Pressed::Start;
+		else if ( focus < rows.size() ) press( focus );
 		else pressed = focus == rows.size() ? Pressed::Back : focus == rows.size() + 1 ? Pressed::Advanced : Pressed::Start;
 	}
 	if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED ) pressed = Pressed::Back;
