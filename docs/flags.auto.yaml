@@ -523,6 +523,14 @@ flags:
     doc: "GH-53 debug: log cursor shape changes, capture-cursor selection and quickload cursor state."
     smoke_passthrough: true
     verified: true
+  - name: MC2_DEBUG_KEYS
+    kind: Bool
+    default: false
+    rule: Exact1
+    owner: gameos
+    doc: "Developer and cheat keys and windows act in a normal run (a player run reads it from its own environment)."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_DEBUG_OVERLAY_PREDICATE_MODE
     kind: Enum
     default: ""

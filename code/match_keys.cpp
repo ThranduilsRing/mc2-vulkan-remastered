@@ -4,6 +4,7 @@
 #include "match_keys.h"
 #include "net/runtime.h"
 #include "mc2fmt.h"
+#include "gameos_debug_keys.h"
 #include <algorithm>
 #include <optional>
 
@@ -63,7 +64,7 @@ std::optional<LocalSwitches> g_beforeMatch;   // the player's own values while m
 
 bool mayUse(DevKey key) {
 	static PressLog presses;
-	const bool ok = allowed(key, mc2::net::active());
+	const bool ok = allowed(key, mc2::net::active(), gosdebugkeys::devKeysOn());
 	if (presses.first(key, gos_GetElapsedTime())) {
 		mc2::fmt::print_out("[DEV_KEY v1] key={} result={} step={}\n", row(key).id, ok ? "used" : "refused", turn);
 		fflush(stdout);

@@ -1,3 +1,4 @@
+L(Exact1, "MC2_DEBUG_KEYS", Bool, false, "gameos", "", "Developer and cheat keys and windows act in a normal run (a player run reads it from its own environment).", passthrough | verified),
 P("MC2_FPS_CAP", Int, 90, "gameos", "", "MC2_FPS_CAP: max FPS override.", passthrough | verified),
 L(Presence, "MC2_FRAMECTX_MISMATCH_FATAL", Bool, false, "gameos", "", "", verified),
 L(Lead1, "MC2_FRAMEGRAPH_DRYRUN", Bool, false, "code", "", "", passthrough | verified),

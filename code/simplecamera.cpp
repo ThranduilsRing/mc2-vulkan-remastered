@@ -41,6 +41,7 @@ SimpleCamera.cpp	: Implementation of the SimpleCamera component.
 #include "preview_choice.h"
 #include "mech_anim_preview.h"
 #include "imgui.h"
+#include "gameos_debug_keys.h"
 
 static SimpleCamera* animationCamera = nullptr;
 static mc2mechanim::PreviewAnimation animationPreview;
@@ -767,7 +768,7 @@ void SimpleCamera::drawAnimationPanel()
 {
     static bool keyHeld = false;
     const auto key = gos_GetKeyStatus(KEY_F9);
-    const bool down = key == KEY_PRESSED || key == KEY_HELD || ImGui::IsKeyDown(ImGuiKey_F9);
+    const bool down = gosdebugkeys::devKeysOn() && (key == KEY_PRESSED || key == KEY_HELD || ImGui::IsKeyDown(ImGuiKey_F9));
     if (down && !keyHeld) {
         animationPreview = {}; animationCamera = animationCamera == this ? nullptr : this;
     }

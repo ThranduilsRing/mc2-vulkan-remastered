@@ -253,12 +253,12 @@ void Mission::updateDevHotkeys() {
 			// Shadow softness (Poisson disk radius) — edge-triggered (single step
 			// per press, not continuous while held) with 0.1 step for fine control.
 			const auto& rh = mc2::sim::g_renderHooks;
-			if (rh.keyPressed && rh.keyPressed(KEY_LBRACKET)) {
+			if (rh.keyPressed && rh.keyPressed(KEY_LBRACKET) && mayUse(DevKey::ShadowSoftness)) {
 				float s = max(rh.getTerrainShadowSoftness() - 0.1f, 0.1f);
 				rh.setTerrainShadowSoftness(s);
 				CB_PRINTF("[SHADOW-KEY] [: softness={:.1f}", s);
 			}
-			if (rh.keyPressed && rh.keyPressed(KEY_RBRACKET)) {
+			if (rh.keyPressed && rh.keyPressed(KEY_RBRACKET) && mayUse(DevKey::ShadowSoftness)) {
 				float s = min(rh.getTerrainShadowSoftness() + 0.1f, 10.0f);
 				rh.setTerrainShadowSoftness(s);
 				CB_PRINTF("[SHADOW-KEY] ]: softness={:.1f}", s);

@@ -169,7 +169,7 @@ static void handle_key_down( const SDL_KeyboardEvent* keysym ) {
     }
     if (!altHeld)
         return;
-    if (!gosdebugkeys::altKeyAllowed(key, (keysym->mod & SDL_KMOD_SHIFT) != 0, mc2::net::active())) {
+    if (!gosdebugkeys::altKeyAllowed(key, (keysym->mod & SDL_KMOD_SHIFT) != 0, mc2::net::active(), gosdebugkeys::devKeysOn())) {
         if (!keysym->repeat)
             mc2::fmt::print_err("[DEV_KEY v1] key=alt_{} result=refused\n", static_cast<char>(key));
         return;
@@ -882,6 +882,7 @@ int gameos_main(int argc, char** argv)
     initPlayerSettings();
 #endif
     mc2::gate::reportEnvPolicy(stdout);
+    if (gosdebugkeys::devKeysOn()) std::printf("[DEV_KEY v1] developer keys on (MC2_DEV, MC2_DEBUG_KEYS or editor)\n");
     if (mc2::gate::envPolicyActive()) {   // player runs only: dev/lane runs (MC2_DEV=1) never delete from the shared user cache
         std::array<char, 1024> userDir{};
         if (gos_GetUserDataDirectory(userDir)) {

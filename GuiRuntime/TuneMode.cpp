@@ -23,6 +23,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include "gameos_debug_keys.h"
 
 namespace TuneMode {
 namespace {
@@ -428,7 +429,7 @@ void drawSide(std::string_view id, std::vector<Panel>& panels, bool withShaders,
 
 void draw() {
     if (tune_mode::active() && ImGui::IsKeyPressed(ImGuiKey_Escape)) tune_mode::setActive(false);
-    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_T)) tune_mode::setActive(!tune_mode::active());
+    if ((gosdebugkeys::devKeysOn() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_T))) tune_mode::setActive(!tune_mode::active());
     static bool s_wasActive = false;
     const bool on = tune_mode::active();
     if (on != s_wasActive) {   // draw counts are collected only while the strip shows them

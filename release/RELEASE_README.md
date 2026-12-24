@@ -93,6 +93,8 @@ open any campaign mission. Treat as preview: save support and asset-import polis
 | RAlt+F5 | Terrain draw killswitch |
 | RAlt+5 | Cycle HUD scale (1.0 → 0.90 → 0.85 → 0.80) |
 
+RAlt+5 works for every player. The other keys in this table, and the developer and cheat keys and windows (Ctrl+R, Ctrl+Shift+T/G/I/F/P and others), do nothing unless you start the game with `MC2_DEBUG_KEYS=1`.
+
 ## Known issues / limitations
 
 - **Some static props pop in and out** — edge-case in the GPU visibility cull

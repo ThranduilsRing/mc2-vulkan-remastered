@@ -68,3 +68,24 @@ TEST_CASE("debug keys: screen shadow cycle")
     s = nextScreenShadow({false, 1});   // stale debug value while off still turns on cleanly
     CHECK(s.enabled); CHECK(s.debug == 0);
 }
+
+TEST_CASE("debug keys: who may use them")
+{
+	CHECK_FALSE(devKeysOn(false, false, false));
+	CHECK(devKeysOn(true, false, false));
+	CHECK(devKeysOn(false, true, false));
+	CHECK(devKeysOn(false, false, true));
+}
+
+TEST_CASE("debug keys: without the switch only Alt+5 acts; with it the match rule stays")
+{
+	for (unsigned key : {'1', '4', '7', '8', '9', 'p', 'd', 'c', 'f'}) {
+		CAPTURE(key);
+		CHECK_FALSE(altKeyAllowed(key, false, false, false));
+		CHECK_FALSE(altKeyAllowed(key, true, false, false));
+	}
+	CHECK(altKeyAllowed('5', false, false, false));
+	CHECK(altKeyAllowed('5', false, true, false));
+	CHECK(altKeyAllowed('p', false, false, true));
+	CHECK_FALSE(altKeyAllowed('d', false, true, true));
+}
