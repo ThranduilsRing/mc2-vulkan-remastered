@@ -234,6 +234,7 @@ TypePtr arraySubscriptList (TypePtr typePtr) {
 
 TypePtr factor (void) {
 
+	const ABLNestingGuard nesting;
 	TypePtr thisType = nullptr;
 	switch (curToken) {
 		case TKN_IDENTIFIER: {
