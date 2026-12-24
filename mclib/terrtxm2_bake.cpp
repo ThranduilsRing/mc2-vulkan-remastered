@@ -135,7 +135,7 @@ void TerrainColorMap::refractalizeBaseMesh (mc2::czstring fileName, long Thresho
 	tgaOutput.x_origin = 0;
 	tgaOutput.y_origin = 0;
 
-	// 1104 r2: replaced as a whole (a temporary file, one rename), never truncated in place: the name may be a hard link to the seed's.
+	// 1104 r2: replaced as a whole (a temporary file, one rename), never truncated in place: another name of the file keeps its bytes.
 	if (!mc2::cache::write(OEMheightName, {{&tgaOutput, sizeof(TGAFileHeader)},
 		{sourceData, static_cast<std::size_t>(Terrain::realVerticesMapSide) * static_cast<std::size_t>(Terrain::realVerticesMapSide)}}))
 	{
