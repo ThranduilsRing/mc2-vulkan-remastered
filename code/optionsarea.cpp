@@ -23,6 +23,7 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 #include "../GameOS/gameos/gos_display_pick.h"   // the display names (Monitor picker)
 #include "Gates/gamepad_bindings.h"
 #include "autosave.h"
+#include "file.h"
 #include"prefs.h"
 #include"inifile.h"
 #include"userinput.h"
@@ -76,6 +77,16 @@ CPrefs originalSettings;
 #include "screen_settle_capture.h"
 
 // "AI: STOCK", "AI: MAGIC ENHANCED", "AI: TECHBRAIN: VETERAN" (upper case like the other option buttons).
+// The Menu style rows need the baked sheets (mclib/texture_assets.cpp menuStyleSheetBytes); a release without them offers no row.
+static bool menuStyleArtPresent()
+{
+	static const bool present = []() {
+		File f;
+		return f.open("data/art/ui/menu_remastered/clean/mcl_mm_1.png") == NO_ERR;
+	}();
+	return present;
+}
+
 static std::string aiButtonText(long ai)
 {
 	std::string text = "AI: ";
@@ -974,6 +985,8 @@ void OptionsGraphics::drawPanel()
 						continue;
 					if (std::string_view(row.key) == "UpdatedTrees" && !ModelOverrideRegistry::instance().hasTreeModels())
 						continue;   // no tree models installed: the option would change nothing
+					if (gp::rowUnavailable(row.key, menuStyleArtPresent()))
+						continue;   // cannot work in this install: not offered, the saved value stays
 					beginRow(gl::shownLabel(row, lv), row.help);
 					// A changed row says when it takes effect (only while it differs from the value the screen opened with).
 					const char* const appliesText = gp::appliesTag(gp::rowApplies(row));
