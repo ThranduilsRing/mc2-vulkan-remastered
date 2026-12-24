@@ -18,10 +18,10 @@
 #include <SDL3/SDL_properties.h>
 #endif
 #include "Platform/Window.hpp"
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <assert.h>
+#include <cassert>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <SDL3/SDL.h>
 #include "utils/mc2log.h"
 #include "Gates/gate.h"
@@ -61,7 +61,7 @@ SDL_Window* getSDLWindow() noexcept { return g_sdl_window; }
 // Only the video-driver banner is still printed; the render and mode dumps it once also gated are gone.
 static bool s_bannerEnabled = true;
 
-// What a RenderWindowHandle points at.
+// What a RenderWindowHandle points at; the SDL window stays null until the window is created.
 struct RenderWindow {
     SDL_Window* sdl = nullptr;
 };
