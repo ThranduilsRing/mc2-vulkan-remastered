@@ -1103,7 +1103,7 @@ void prewarm(int width,int height) {
         // Fail at load, naming the cause (a missing shader file reads "stale or incomplete install"), not at the first present.
         if(!presentReady && present.valid())
             mc2::fatalBackendFailure(("mission load: the present pipelines could not be prepared: "+present.health().fallback_reason
-                +" -- redeploy the install (py -3 scripts/deploy_payload.py <install> --ninja)").c_str());
+                +" -- the install is incomplete: extract the update zip again and allow replacement").c_str());
     }
     { MC2_LOAD_SCOPE("finishLoading"); mc2::load::StatusScope status(mc2::load::Step::Textures); getOrCreateEngineVulkanContext().textures().finishLoading(); }
     warm("shadow_bake",mc2_vk_shadow_island_load_bake);   // F1: after every family, so the bake inputs (prop geometry, alpha array) are resident
