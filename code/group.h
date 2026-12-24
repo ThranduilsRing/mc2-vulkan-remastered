@@ -14,6 +14,8 @@
 //--------------
 // Include Files
 
+#include <span>
+
 #ifndef MCLIB_H
 #include"mclib.h"
 #endif
@@ -148,7 +150,8 @@ class MoverGroup {
 
 		MechWarriorPtr getPointPilot (void);
 
-		void statusCount (int* statusTally);
+		// Adds every member to one counter: 0..5 the unit's own status, 6 pilot withdrawn, 7 not awake, 8 does not exist.
+		void statusCount (std::span<int, 9> statusTally);
 
 		void addToGUI (bool visible = true);
 

@@ -41,52 +41,6 @@ struct CollisionGridNode
 };
 
 //------------------------------------------------------------------------------
-struct CollisionAlertRecord
-{
-	GameObjectPtr			object1;
-	GameObjectPtr			object2;
-	float					currentDistance;
-	float					timeToImpact;
-};
-
-using CollisionAlertRecordPtr = CollisionAlertRecord *;
-//------------------------------------------------------------------------------
-class GlobalCollisionAlert
-{
-	//Data Members
-	//-------------
-	protected:
-		std::vector<CollisionAlertRecord>	alertStore;		//Owns the records collisionAlerts views.
-		CollisionAlertRecordPtr		collisionAlerts;
-		unsigned long				maxAlerts;
-		unsigned long				nextRecord;
-		
-	public:
-		GlobalCollisionAlert (void)
-		{
-			collisionAlerts = nullptr;
-			maxAlerts = 0;
-		}
-
-		long init (unsigned long maxCollisionAlerts);
-		
-		void destroy (void);
-		
-		~GlobalCollisionAlert (void)
-		{
-			destroy();
-		}
-		
-		long addRecord (GameObjectPtr obj1, GameObjectPtr obj2, float distance, float time);
-		
-		CollisionAlertRecordPtr findAlert (GameObjectPtr object, CollisionAlertRecordPtr startRecord = nullptr);
-		
-		void purgeRecords (void);
-};
-
-extern GlobalCollisionAlert *globalCollisionAlert;
-
-//------------------------------------------------------------------------------
 class CollisionGrid
 {
 	//Data Members
@@ -183,9 +137,6 @@ class CollisionSystem
 		static unsigned long	maxObjects;
 		static unsigned long	maxCollisions;
 		static unsigned long	numCollisions;
-		
-		float					warningDist;		//Distance to worry about short term collision avoidance (in World Units!!)
-		float					alertTime;			//Time to worry about short term collision avoidance.
 		
 	
 	//Member Functions

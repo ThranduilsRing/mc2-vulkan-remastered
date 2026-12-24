@@ -1,7 +1,8 @@
 // Static-collision footprint of long thin terrain objects (fences): pure predicates, no engine types.
-// Trigger paths: code/static_footprint.h, code/collsn.cpp, code/terrobj.cpp.
+// Trigger paths: code/static_footprint.h, code/carnage.cpp, code/collsn.cpp, code/terrobj.cpp.
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <span>
@@ -100,6 +101,25 @@ inline std::vector<int32_t> blocksToScan(int ownCol, int ownRow, float offX, flo
 			const int c = ownCol + dx, r = ownRow + dy;
 			if (c < 0 || r < 0 || c >= blocksPerRow || r >= blocksPerRow) continue;
 			out.push_back(r * blocksPerRow + c);
+		}
+	return out;
+}
+
+// The block numbers that exist among `block` and the eight around it, ascending. The left and right map edge is NOT checked:
+// from the first or last column the numbers run on into the neighbouring row. The splash pass depends on that order and reach.
+struct NearbyBlocks {
+	std::array<int, 9> numbers{};
+	std::size_t count = 0;
+	const int* begin() const { return numbers.data(); }
+	const int* end() const { return numbers.data() + count; }
+};
+
+inline NearbyBlocks blocksAround(int block, int blocksPerRow) {
+	NearbyBlocks out;
+	for (int rowStep = -1; rowStep <= 1; ++rowStep)
+		for (int colStep = -1; colStep <= 1; ++colStep) {
+			const int number = block + rowStep * blocksPerRow + colStep;
+			if (number >= 0 && number < blocksPerRow * blocksPerRow) out.numbers[out.count++] = number;
 		}
 	return out;
 }

@@ -199,10 +199,8 @@ static_assert(2 * (MAX_MAP_CELL_WIDTH / SECTOR_DIM) + 2 <= MAX_GLOBAL_PATH);
 
 inline constexpr int NUM_MOVE_LEVELS = 2;
 
-inline constexpr int MAX_WALL_OBJECTS = 2000;
 inline constexpr int MAX_GATES_OBJECT = 1000;
 inline constexpr int MAX_CELL_COORDS = 5000;
-inline constexpr int FILL_STACK_SIZE = 810000;
 
 
 //***************************************************************************

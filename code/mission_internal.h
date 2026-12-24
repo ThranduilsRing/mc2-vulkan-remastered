@@ -300,12 +300,6 @@ extern __int64 MCTimeSensorUpdate;
 extern __int64 MCTimeLOSUpdate;
 extern __int64 MCTimeCollisionUpdate;
 extern __int64 MCTimeMissionScript;
-extern __int64 MCTimeTerrainObjectsUpdate;
-extern __int64 MCTimeMechsUpdate;
-extern __int64 MCTimeVehiclesUpdate;
-extern __int64 MCTimeTurretsUpdate;
-extern __int64 MCTimeAllElseUpdate;
-extern __int64 MCTimeLOSCalc;
 extern __int64 MCTimeAnimationCalc;
 extern float   OneOverProcessorSpeed;
 #endif

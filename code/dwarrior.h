@@ -24,9 +24,6 @@ inline constexpr int WEAPON_STATUS_NOT_LOCKED = -4;
 inline constexpr int WEAPON_STATUS_NO_CHANCE = -5;
 inline constexpr int WEAPON_STATUS_TOO_HOT = -6;
 
-class GoalObject;
-using GoalObjectPtr = GoalObject*;
-
 class MechWarrior;
 using MechWarriorPtr = MechWarrior*;
 

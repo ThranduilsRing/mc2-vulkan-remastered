@@ -1371,33 +1371,6 @@
     ""
    ]
   },
-  "GlobalCollisionAlert": {
-   "delete": 1,
-   "delete_array": 0,
-   "files": {
-    "code/collsn.cpp": {
-     "delete": 1,
-     "new": 1
-    }
-   },
-   "new": 1,
-   "new_array": 0,
-   "owners": [
-    "CollisionSystem"
-   ]
-  },
-  "GoalManager": {
-   "delete": 0,
-   "delete_array": 0,
-   "files": {
-    "code/warrior_state.cpp": {
-     "new": 1
-    }
-   },
-   "new": 1,
-   "new_array": 0,
-   "owners": []
-  },
   "GroundVehicle": {
    "delete": 0,
    "delete_array": 0,

@@ -31,18 +31,22 @@
 #include<gosfx/gosfxheaders.hpp>
 #include <cstdint>
 //***************************************************************************
+// Part of the save record: order, widths and size are the file format (code/save_layout_guard.h).
+struct FireInfo {
+	float			timeToBurn;
+	float			radius;
+	std::int32_t	reallyVisible;		// 0 or 1
+};
+
+struct ExplosionInfo {
+	float			timer;
+	float			radius;
+	float			chunkSize;
+};
+
 union _CarnageInfo {
-	struct {
-		float			timeToBurn;
-		float			radius;
-		int32_t			reallyVisible;
-	} fire;
-	
-	struct {
-		float			timer;
-		float			radius;
-		float			chunkSize;
-	} explosion;
+	FireInfo		fire;
+	ExplosionInfo	explosion;
 };
 using CarnageInfo = _CarnageInfo;
 
@@ -52,8 +56,7 @@ struct _CarnageData : public GameObjectData
 	CarnageEnumType		carnageType;
 	GameObjectWatchID	ownerWID;
 	CarnageInfo			info;
-
-	int32_t				effectId;
+	std::int32_t		effectId;			// Carnage::effectId
 };
 using CarnageData = _CarnageData;
 

@@ -515,15 +515,6 @@ long MechWarrior::calcTacOrder (long goalAction,
 	return(0);
 }
 
-void MechWarrior::initGoalManager (long poolSize) {
-
-	goalManager = new GoalManager;
-	gosASSERT(goalManager != nullptr);
-	goalManager->setup(poolSize);
-	goalManager->build();
-
-}
-
 void MechWarrior::logPilots (GameLogPtr log) {
 
 	for (long i = 0; i < ObjectManager->getNumMovers(); i++) {

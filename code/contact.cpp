@@ -768,18 +768,6 @@ long SensorSystem::scanMover (Mover* mover) {
 	return(0);
 }
 
-//---------------------------------------------------------------------------
-
-long SensorSystem::getTeamContacts (int* contactList, int contactCriteria, int sortType) {
-
-	// A captured vehicle leaves its old team's sensors and is not added to the new one (tacordr.cpp capture, setTeamId setup=false): no master, no contacts.
-	if (!master) {
-		MC2_LOG_ONCE(Sim, Warn, "getTeamContacts: sensor has no team master (captured unit), no contacts returned");
-		return(0);
-	}
-	return(master->getContacts(owner, contactList, contactCriteria, sortType));
-}
-
 //***************************************************************************
 // TEAM SENSOR SYSTEM class
 //***************************************************************************
@@ -901,13 +889,16 @@ void TeamSensorSystem::update (void) {
 
 		//--------------------------------
 		// Now, update current contacts...
-		{ ZoneScopedN("GameLogic.Sensors.Contacts");
-		for (int i = 0; i < numContactUpdatesPerPass; i++) {
-			if (curContactUpdate >= numSensors)
-				curContactUpdate = 0;
-			sensors[curContactUpdate]->updateContacts();
-			curContactUpdate++;
-		} }
+		// A few sensors per tick; the cursor stays where it is until the next one, so all of them get their turn.
+		{
+			ZoneScopedN("GameLogic.Sensors.Contacts");
+			for (long done = 0; done < numContactUpdatesPerPass; done++) {
+				if (curContactUpdate >= numSensors)
+					curContactUpdate = 0;
+				sensors[curContactUpdate]->updateContacts();
+				curContactUpdate++;
+			}
+		}
 	}
 }
 
@@ -1011,7 +1002,8 @@ bool TeamSensorSystem::hasSensorContact (long teamID) {
 
 //---------------------------------------------------------------------------
 
-long TeamSensorSystem::getContacts (GameObjectPtr looker, int* contactList, int contactCriteria, int sortType) {
+auto TeamSensorSystem::getContacts(GameObjectPtr looker, int* contactList,
+	int contactCriteria, int sortType) -> long {
 
 	if ((sortType != CONTACT_SORT_NONE) && !looker)
 		return(0);
@@ -1251,22 +1243,13 @@ long SensorSystemManager::init (bool debug) {
 	for (long i = 0; i < MAX_SENSORS; i++)
 		sensorPool[i] = std::make_unique<SensorSystem>();
 
-	//-----------------------------------------------------
-	// This assumes we have at least 2 sensors in the pool
-	// when initializing the pool...
-	sensorPool[0]->id = 0;
-	sensorPool[0]->prev = nullptr;
-	sensorPool[0]->next = sensorPool[1].get();
-
-	for (int i = 1; i < (MAX_SENSORS - 1); i++) {
-		sensorPool[i]->id = i;
-		sensorPool[i]->prev = sensorPool[i - 1].get();
-		sensorPool[i]->next = sensorPool[i + 1].get();
+	// Number the pool entries and chain them in that order.
+	for (long i = 0; i < MAX_SENSORS; i++) {
+		SensorSystem& sensor = *sensorPool[i];
+		sensor.id = i;
+		sensor.prev = (i > 0) ? sensorPool[i - 1].get() : nullptr;
+		sensor.next = (i < MAX_SENSORS - 1) ? sensorPool[i + 1].get() : nullptr;
 	}
-
-	sensorPool[MAX_SENSORS - 1]->id = MAX_SENSORS - 1;
-	sensorPool[MAX_SENSORS - 1]->prev = sensorPool[MAX_SENSORS - 2].get();
-	sensorPool[MAX_SENSORS - 1]->next = nullptr;
 
 	//------------------------------
 	// All start on the free list...
@@ -1275,9 +1258,9 @@ long SensorSystemManager::init (bool debug) {
 
 	Assert (!debug || (Team::numTeams > 0), 0, " SensorSystemManager.init: 0 teams ");
 
-	for (int i = 0; i < Team::numTeams; i++) {
-		teamSensors[i] = std::make_unique<TeamSensorSystem>();
-		teamSensors[i]->teamId = i;
+	for (long team = 0; team < Team::numTeams; team++) {
+		teamSensors[team] = std::make_unique<TeamSensorSystem>();
+		teamSensors[team]->teamId = team;
 	}
 
 	SensorSystem::numSensors = 0;

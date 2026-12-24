@@ -180,16 +180,46 @@ long AttitudeEffectOnMovePath[NUM_ATTITUDES][3] = {
 };
 
 //***************************************************************************
+
+struct CellRowCol {
+	int row = 0, col = 0;
+};
+
+static CellRowCol cellOf (const glm::vec3& position) {
+
+	CellRowCol cell;
+	land->worldToCell(position, cell.row, cell.col);
+	return cell;
+}
+
+// Row above column, each TACORDERCHUNK_CELLPOS_BITS wide. Nothing here cuts off a position outside the map.
+static long packedCell (const glm::vec3& position) {
+
+	const CellRowCol cell = cellOf(position);
+	return (static_cast<long>(cell.row) << TACORDERCHUNK_CELLPOS_BITS) | cell.col;
+}
+
+// The centre of the cell of a position, or of the cell `further` rows and columns on. Off the map it is (0,0,0).
+static glm::vec3 cellCentre (const glm::vec3& position, int further = 0) {
+
+	const CellRowCol cell = cellOf(position);
+	glm::vec3 centre(0.0f);
+	land->cellToWorld(cell.row + further, cell.col + further, centre);
+	return centre;
+}
+
+// Old multiplayer: repair points travel to the unit or repair bay as a shot with its own marker.
+static void sendRepairPoints (GameObjectPtr receiver, float points, long location, bool refitted = false) {
+
+	constexpr long repairMarker = -5;
+	WeaponShotInfo message;
+	message.init(0, repairMarker, points, location, 0.0f);
+	MPlayer->addWeaponHitChunk(receiver, &message, refitted);
+}
+
+//***************************************************************************
 // TACTICAL ORDER class
 //***************************************************************************
-
-
-
-//---------------------------------------------------------------------------
-
-
-
-//---------------------------------------------------------------------------
 
 void TacticalOrder::init (void) {
 
@@ -371,7 +401,8 @@ void TacticalOrder::setId (MechWarriorPtr pilot) {
 
 //---------------------------------------------------------------------------
 
-long TacticalOrder::getParamData (float* timeOfOrder, int* paramList) {
+// Fills in what this kind of order has and leaves every other entry of paramList alone; the scripts rely on that.
+long TacticalOrder::getParamData (float* timeOfOrder, std::span<int> paramList) {
 
 	if (timeOfOrder)
 		*timeOfOrder = time;
@@ -494,16 +525,8 @@ long TacticalOrder::pack (MoverGroupPtr group, MoverPtr point) {
 				}
 				break;
 			case 3:
-				// Location
-				int worldCell[2] = {0, 0};
-				land->worldToCell(attackParams.targetPoint, worldCell[0], worldCell[1]);
-				tempData |= worldCell[0];
-				tempData <<= TACORDERCHUNK_CELLPOS_BITS;
-
-				tempData |= worldCell[1];
-				//tempData <<= TACORDERCHUNK_TARGETTYPE_BITS;
-
-				//tempData |= 3; // not really nec, but we'll store it anyway...
+				// Location (the type itself is not stored)
+				tempData = packedCell(attackParams.targetPoint);
 				break;
 		}
 		tempData <<= TACORDERCHUNK_RUN_BITS;
@@ -511,14 +534,7 @@ long TacticalOrder::pack (MoverGroupPtr group, MoverPtr point) {
 	else if (saveLocation) {
 		//--------------
 		// Move Location
-		int worldCell[2] = {0, 0};
-		land->worldToCell(getWayPoint(0), worldCell[0], worldCell[1]);
-		tempData |= worldCell[0];
-		tempData <<= TACORDERCHUNK_CELLPOS_BITS;
-
-		tempData |= worldCell[1];
-		tempData <<= TACORDERCHUNK_RUN_BITS;
-
+		tempData = packedCell(getWayPoint(0)) << TACORDERCHUNK_RUN_BITS;
 	}
 
 	// The prefix above is already shifted past the run bit; pack_word1_tail starts with run in the low bit of its 9.
@@ -1106,13 +1122,7 @@ long TacticalOrder::execute (MechWarriorPtr warrior, long& message) {
 
 //					result = warrior->orderMoveToObject(unitOrder, false, origin, target, moveParams.fromArea, selectionIndex, params);
 
-					int cellRow, cellCol;
-					glm::vec3		destination;
-					land->worldToCell(target->getPosition(), cellRow, cellCol);
-//					cellRow++;
-//					cellCol++;
-					land->cellToWorld(cellRow, cellCol, destination);
-
+					const glm::vec3 destination = cellCentre(target->getPosition());
 					result = warrior->orderMoveToPoint(unitOrder, false, origin, destination, selectionIndex, params);
 					time = 0;
 					if (result == TACORDER_FAILURE)
@@ -1229,21 +1239,13 @@ long TacticalOrder::execute (MechWarriorPtr warrior, long& message) {
 							break;
 
 						case GROUNDVEHICLE: 
-						{
-							int cellRow, cellCol;
-							target->getCellPosition(cellRow, cellCol);
 							target->setTeamId(warrior->getTeam()->getId(),false);
 							result = TACORDER_SUCCESS;
 							warrior->radioMessage(RADIO_CAPTURED_VEHICLE, true);
-						}
-						break;
+							break;
 
-						case BATTLEMECH: 
-						{
-							int cellRow, cellCol;
-							target->getCellPosition(cellRow, cellCol);
-						}
-						break;
+						case BATTLEMECH:	// a mech does not change hands
+							break;
 					}
 				}
 
@@ -1502,12 +1504,7 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 							{
 								if (time == 0)
 									time = scenarioTime;
-								int cellRow, cellCol;
-								glm::vec3		destination;
-								land->worldToCell(target->getPosition(), cellRow, cellCol);
-								cellRow++;
-								cellCol++;
-								land->cellToWorld(cellRow, cellCol, destination);
+								const glm::vec3 destination = cellCentre(target->getPosition(), 1);
 								unsigned long params = TACORDER_PARAM_FACE_OBJECT;
 								result = warrior->orderMoveToPoint(unitOrder, false, origin, destination, selectionIndex, params);
 							}
@@ -1545,21 +1542,8 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 
 							if (MPlayer) 
 							{
-								pointsAvailable = std::min(pointsAvailable, 255.0f);
-
-								WeaponShotInfo refitInfo;
-								refitInfo.init(0,
-											   -5,
-											   pointsUsed,
-											   GROUNDVEHICLE_LOCATION_TURRET,
-											   0.0);
-								MPlayer->addWeaponHitChunk(static_cast<GameObjectPtr>(warrior->getVehicle()), &refitInfo);
-								refitInfo.init(0,
-											   -5,
-											   pointsAvailable,
-											   0,
-											   0.0);
-								MPlayer->addWeaponHitChunk(target, &refitInfo, TRUE);
+								sendRepairPoints(warrior->getVehicle(), pointsUsed, GROUNDVEHICLE_LOCATION_TURRET);
+								sendRepairPoints(target, std::min(pointsAvailable, 255.0f), 0, true);
 							}
 							stage += result;
 							if (result == 0)
@@ -1621,21 +1605,8 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 							target->burnRefitPoints(pointsUsed);
 							if (MPlayer) 
 							{
-								pointsAvailable = std::min(pointsAvailable, 255.0f);
-
-								WeaponShotInfo refitInfo;
-								refitInfo.init(0,
-											   -5,
-											   pointsUsed,
-											   -1,
-											   0.0);
-								MPlayer->addWeaponHitChunk(target, &refitInfo);
-								refitInfo.init(0,
-											   -5,
-											   pointsAvailable,
-											   0,
-												0.0);
-								MPlayer->addWeaponHitChunk(warrior->getVehicle(), &refitInfo, true);
+								sendRepairPoints(target, pointsUsed, -1);
+								sendRepairPoints(warrior->getVehicle(), std::min(pointsAvailable, 255.0f), 0, true);
 							}
 
 							stage += result;
@@ -1646,16 +1617,12 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 							else  // power-up (or whatever) and walk off
 							{
 								warrior->getVehicle()->startUp();
-								{
-									BuildingPtr repairBuilding = static_cast<BuildingPtr>(target);
-									int			tileRow, tileCol;
-									glm::vec3		destination;
-									land->worldToTile(repairBuilding->getPosition(), tileRow, tileCol);
-									tileRow++;
-									tileCol++;
-									land->tileCellToWorld(tileRow, tileCol, 2, 2, destination);
-									warrior->orderMoveToPoint(unitOrder, false, ORDER_ORIGIN_SELF, destination, selectionIndex, 0);
-								}
+								// To the last cell of the tile one row and column on; tileCellToWorld leaves the (0,0,0) for a tile off the map.
+								int tileRow = 0, tileCol = 0;
+								land->worldToTile(target->getPosition(), tileRow, tileCol);
+								glm::vec3 destination(0.0f);
+								land->tileCellToWorld(tileRow + 1, tileCol + 1, 2, 2, destination);
+								warrior->orderMoveToPoint(unitOrder, false, ORDER_ORIGIN_SELF, destination, selectionIndex, 0);
 							}
 						}
 						break;
@@ -1851,21 +1818,13 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 							break;
 
 						case GROUNDVEHICLE: 
-						{
-							int cellRow, cellCol;
-							target->getCellPosition(cellRow, cellCol);
 							target->setTeamId(warrior->getTeam()->getId(),false);
 							result = TACORDER_SUCCESS;
 							warrior->radioMessage(RADIO_CAPTURED_VEHICLE, true);
-						}
-						break;
+							break;
 
-						case BATTLEMECH: 
-						{
-							int cellRow, cellCol;
-							target->getCellPosition(cellRow, cellCol);
-						}
-						break;
+						case BATTLEMECH:	// a mech does not change hands
+							break;
 					}
 				}
 			}
@@ -2022,32 +1981,22 @@ void TacticalOrder::debugString (MechWarriorPtr pilot, char* s) {
 			strcpy(s, "wait");
 			break;
 		case TACTICAL_ORDER_MOVETO_POINT: {
-			glm::vec3 curPos;
-			curPos.x = moveParams.wayPath.points[0];
-			curPos.y = moveParams.wayPath.points[1];
-			curPos.z = 0.0;
-			int cell[2];
-			land->worldToCell(curPos, cell[0], cell[1]);
+			const CellRowCol cell = cellOf(getWayPoint(0));
 			mc2::fmt::to_buf_n(s, MAXLEN_PILOT_DEBUG_STRING, "move to pt ({:.0f}, {:.0f}) [{:d}, {:d}]",
 				moveParams.wayPath.points[0],
 				moveParams.wayPath.points[1],
-				cell[0], cell[1]);
+				cell.row, cell.col);
 			}
 			break;
 		case TACTICAL_ORDER_MOVETO_OBJECT:
 			mc2::fmt::to_buf_n(s, MAXLEN_PILOT_DEBUG_STRING, "move to obj ({:d})", mc2::fmt::as_i32(target ? target->getPartId() : 0));
 			break;
 		case TACTICAL_ORDER_JUMPTO_POINT: {
-			glm::vec3 curPos;
-			curPos.x = moveParams.wayPath.points[0];
-			curPos.y = moveParams.wayPath.points[1];
-			curPos.z = 0.0;
-			int cell[2];
-			land->worldToCell(curPos, cell[0], cell[1]);
+			const CellRowCol cell = cellOf(getWayPoint(0));
 			mc2::fmt::to_buf_n(s, MAXLEN_PILOT_DEBUG_STRING, "jump to pt ({:.0f}, {:.0f}), cell:({:d}, {:d})",
 				moveParams.wayPath.points[0],
 				moveParams.wayPath.points[1],
-				cell[0], cell[1]);
+				cell.row, cell.col);
 			}
 			break;
 		case TACTICAL_ORDER_JUMPTO_OBJECT:

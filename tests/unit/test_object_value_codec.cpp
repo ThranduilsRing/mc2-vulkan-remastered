@@ -11,10 +11,14 @@
 #include "object_slot_codec.h"
 #include "combat_sim_hash.h"
 #include "world/actor_pool.h"
+#include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <new>
 #include <vector>
+#include <cstddef>
+#include <cstdint>
+#include <type_traits>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -389,7 +393,26 @@ std::string compactSource(const char* file) {
     std::erase_if(source, [](unsigned char c) { return std::isspace(c); });
     return source;
 }
+
+// How many members the source declares in a save record, one per ';'. It finds a member that hides in old padding, where
+// neither the size of the record nor the places of the other members change.
+std::ptrdiff_t declaredMembers(const char* file, const std::string& record) {
+    const auto source = compactSource(file);
+    const auto begin = source.find("struct" + record + ":publicGameObjectData{");
+    REQUIRE(begin != std::string::npos);
+    const auto end = source.find('}', begin);
+    REQUIRE(end != std::string::npos);
+    return std::count_if(source.begin() + begin, source.begin() + end, [](char c) { return c == ';' || c == ','; });
 }
+}
+
+// Type and place of one member of a save record. The places are those of 64-bit MSVC, as in code/save_layout_guard.h.
+#if defined(_MSC_VER) && defined(_WIN64)
+#define SAVED_MEMBER(T, member, type, place) \
+    static_assert(std::is_same_v<decltype(T::member), type> && offsetof(T, member) == (place), #T "::" #member)
+#else
+#define SAVED_MEMBER(T, member, type, place) static_assert(std::is_same_v<decltype(T::member), type>, #T "::" #member)
+#endif
 
 #define APPEARANCE_MEMBERS &T::frameNum, &T::mechFrameRate, &T::leftArmOff, \
     &T::rightArmOff, &T::fallen, &T::forceStop, &T::atTransitionToNextGesture, \
@@ -1056,16 +1079,47 @@ TEST_CASE("save fields: CarnageData derived visibility and invalid discriminant"
 }
 
 TEST_CASE("save fields: CarnageData inherited declaration census") {
-    // C++ cannot decompose a class with fields in both base and derived class.
-    // Pin the complete leaf/union declarations instead; additions inside old
-    // padding must fail this test as well as omissions from the member list.
-    const auto source = compactSource("code/carnage.h");
-    CHECK(source.find("struct_CarnageData:publicGameObjectData{"
-        "CarnageEnumTypecarnageType;GameObjectWatchIDownerWID;CarnageInfoinfo;"
-        "int32_teffectId;};") != std::string::npos);
-    CHECK(source.find("union_CarnageInfo{struct{floattimeToBurn;floatradius;"
-        "int32_treallyVisible;}fire;struct{floattimer;floatradius;"
-        "floatchunkSize;}explosion;};") != std::string::npos);
+    // C++ cannot decompose a class with fields in both base and derived class, so the members above are a list by hand.
+    // This record has no padding: type and place of each member pin the format, the count catches one that is missing there.
+    using FireInfo = decltype(CarnageInfo::fire);
+    using ExplosionInfo = decltype(CarnageInfo::explosion);
+    SAVED_MEMBER(FireInfo, timeToBurn, float, 0);
+    SAVED_MEMBER(FireInfo, radius, float, 4);
+    SAVED_MEMBER(FireInfo, reallyVisible, std::int32_t, 8);
+    SAVED_MEMBER(ExplosionInfo, timer, float, 0);
+    SAVED_MEMBER(ExplosionInfo, radius, float, 4);
+    SAVED_MEMBER(ExplosionInfo, chunkSize, float, 8);
+    static_assert(sizeof(FireInfo) == 12 && sizeof(ExplosionInfo) == 12 && sizeof(CarnageInfo) == 12);
+    SAVED_MEMBER(CarnageData, carnageType, CarnageEnumType, 372);
+    SAVED_MEMBER(CarnageData, ownerWID, GameObjectWatchID, 376);
+    SAVED_MEMBER(CarnageData, info, CarnageInfo, 380);
+    SAVED_MEMBER(CarnageData, effectId, std::int32_t, 392);
+    CHECK(declaredMembers("code/carnage.h", "_CarnageData") == 4);
+}
+
+TEST_CASE("save fields: fire and bolt numbers keep the whole signed range") {
+    using namespace mc2::save;
+    for (const std::int32_t number : {0, -1, INT32_MIN, INT32_MAX}) {
+        CAPTURE(number);
+        CarnageRecord fire;
+        fire.value.screenPos = Stuff::Vector4D(0, 0, 0, 0);
+        fire.value.carnageType = CARNAGE_FIRE;
+        fire.value.info.fire = {1.5f, 2.5f, number};
+        fire.value.effectId = number;
+        CarnageRecord restored;
+        REQUIRE(decodeTaggedRecord(encodeTaggedRecord(fire, carnageTag), restored, carnageTag));
+        CHECK(restored.value.info.fire.reallyVisible == number);
+        CHECK(restored.value.effectId == number);
+
+        WeaponBoltData bolt{};
+        bolt.screenPos = Stuff::Vector4D(0, 0, 0, 0);
+        bolt.hotSpotNumber = bolt.targetHotSpot = bolt.effectId = number;
+        const auto decoded = decodeWeaponBoltRecord(encodeTaggedRecord(WeaponBoltRecord{bolt}, weaponBoltTag));
+        REQUIRE(decoded.has_value());
+        CHECK(decoded->hotSpotNumber == number);
+        CHECK(decoded->targetHotSpot == number);
+        CHECK(decoded->effectId == number);
+    }
 }
 
 TEST_CASE("save fields: ArtilleryData active slot rejects out-of-range indices") {
@@ -1182,15 +1236,31 @@ TEST_CASE("save fields: WeaponBoltData independent inherited census") {
     sample.retireDeadlineTick = mc2::combat::invalidTick;
     CHECK(mc2::save::encodeTaggedRecord(
         mc2::save::WeaponBoltRecord{sample}, mc2::save::weaponBoltTag).empty());
-    const auto source = compactSource("code/weaponbolt.h");
-    CHECK(source.find("struct_WeaponBoltData:publicGameObjectData{GameObjectWatchIDownerWID;"
-        "int32_thotSpotNumber;GameObjectWatchIDtargetWID;int32_ttargetHotSpot;"
-        "glm::vec3targetPosition;floatdistanceToTarget;floathalfDistanceToTarget;"
-        "WeaponShotInfoweaponShot;glm::vec3laserPosition;glm::vec3laserVertices[4];"
-        "glm::vec3laserSide[4];int32_teffectId;boolhitTarget;floattimeLeft;glm::vec3hsPos;"
-        "floathitLeft;DWORDmcTextureHandle;DWORDgosTextureHandle;floatstartUV;floatgoalHeight;"
-        "std::uint64_tretireDeadlineTick;mc2::combat::SavedDeadlineStateretireDeadlineState;};")
-        != std::string::npos);
+    // Type and place pin the format. Three gaps (after hitTarget, goalHeight and the state) could hide a new member; the
+    // count finds that one.
+    SAVED_MEMBER(T, ownerWID, GameObjectWatchID, 372);
+    SAVED_MEMBER(T, hotSpotNumber, std::int32_t, 376);
+    SAVED_MEMBER(T, targetWID, GameObjectWatchID, 380);
+    SAVED_MEMBER(T, targetHotSpot, std::int32_t, 384);
+    SAVED_MEMBER(T, targetPosition, glm::vec3, 388);
+    SAVED_MEMBER(T, distanceToTarget, float, 400);
+    SAVED_MEMBER(T, halfDistanceToTarget, float, 404);
+    SAVED_MEMBER(T, weaponShot, WeaponShotInfo, 408);
+    SAVED_MEMBER(T, laserPosition, glm::vec3, 428);
+    SAVED_MEMBER(T, laserVertices, glm::vec3[4], 440);
+    SAVED_MEMBER(T, laserSide, glm::vec3[4], 488);
+    SAVED_MEMBER(T, effectId, std::int32_t, 536);
+    SAVED_MEMBER(T, hitTarget, bool, 540);
+    SAVED_MEMBER(T, timeLeft, float, 544);
+    SAVED_MEMBER(T, hsPos, glm::vec3, 548);
+    SAVED_MEMBER(T, hitLeft, float, 560);
+    SAVED_MEMBER(T, mcTextureHandle, DWORD, 564);
+    SAVED_MEMBER(T, gosTextureHandle, DWORD, 568);
+    SAVED_MEMBER(T, startUV, float, 572);
+    SAVED_MEMBER(T, goalHeight, float, 576);
+    SAVED_MEMBER(T, retireDeadlineTick, std::uint64_t, 584);
+    SAVED_MEMBER(T, retireDeadlineState, mc2::combat::SavedDeadlineState, 592);
+    CHECK(declaredMembers("code/weaponbolt.h", "_WeaponBoltData") == 22);
 }
 
 TEST_CASE("mech save decode rejects counts that would index past the fixed arrays") {

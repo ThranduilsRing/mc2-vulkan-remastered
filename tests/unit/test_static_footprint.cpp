@@ -1,4 +1,4 @@
-// Trigger paths: code/static_footprint.h, code/collsn.cpp, code/rubble_cells.h, code/bldng.cpp.
+// Trigger paths: code/static_footprint.h, code/carnage.cpp, code/collsn.cpp, code/rubble_cells.h, code/bldng.cpp.
 #include "static_footprint.h"
 #include "rubble_cells.h"
 #include "doctest.h"
@@ -192,4 +192,16 @@ TEST_CASE("rubble opens only for an ordinary building that fell to this hit") {
 	CHECK_FALSE(rubbleOpens(b));
 	b = hut; b.marksImpassableWhenDestroyed = true;
 	CHECK_FALSE(rubbleOpens(b));
+}
+
+TEST_CASE("blocksAround: the nine numbers in rising order, cut off only at the first and last block") {
+	const auto around = [](int block) {
+		const auto blocks = blocksAround(block, 3);
+		return std::vector<int32_t>(blocks.begin(), blocks.end());
+	};
+	CHECK(around(4) == std::vector<int32_t>{0, 1, 2, 3, 4, 5, 6, 7, 8});
+	CHECK(around(8) == std::vector<int32_t>{4, 5, 6, 7, 8});
+	// Over the left and right map edge the numbers run on into the next row; block 2 even meets block 6 that way.
+	CHECK(around(0) == std::vector<int32_t>{0, 1, 2, 3, 4});
+	CHECK(around(2) == std::vector<int32_t>{0, 1, 2, 3, 4, 5, 6});
 }

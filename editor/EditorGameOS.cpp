@@ -210,17 +210,6 @@ bool gNoDialogs = false;
 // definition from Editor.cpp and keep this comment.)
 
 // ---------------------------------------------------------------------------
-// InitDW  (Watson / crash-reporting stub)
-// ---------------------------------------------------------------------------
-// The original InitDW() registered an Office Watson crash-upload handler.
-// That infrastructure is not present in this open-source build; make it a
-// clean no-op so Editor startup continues normally.
-void InitDW(void)
-{
-    // No-op: Office Watson crash reporter not available in open-source build.
-}
-
-// ---------------------------------------------------------------------------
 // mc2_hzb_dump_camera_view  (HZB occlusion-cull debug capture stub)
 // ---------------------------------------------------------------------------
 // PRE-EXISTING editor-link gap, NOT part of EDITOR-GAME-RUNTIME-PARITY-ARC:

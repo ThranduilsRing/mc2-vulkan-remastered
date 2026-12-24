@@ -12,6 +12,7 @@
 #define TACORDR_H
 
 #include <cstdint>
+#include <span>
 #include <utility>
 #include "tactic_table.h"
 
@@ -334,7 +335,8 @@ class TacticalOrder {
 
 		bool isWayPathOrder (void);
 
-		long getParamData (float* time, int* paramList);
+		// Describes the order to a script and returns its code. paramList needs room for the longest kind: 14 entries.
+		long getParamData (float* timeOfOrder, std::span<int> paramList);
 
 		long pack (MoverGroupPtr unit, MoverPtr point);
 

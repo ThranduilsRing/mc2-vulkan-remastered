@@ -630,9 +630,16 @@ GameObjectPtr Mover::getChallenger (void) {
 
 long Mover::getContacts (int* contactList, int contactCriteria, int sortType) {
 
-	if (sensorSystem)
-		return(sensorSystem->getTeamContacts(contactList, contactCriteria, sortType));
-	return(0);
+	if (!sensorSystem)
+		return(0);
+
+	// The contacts are those of the whole team, seen from the unit that carries the sensor.
+	// A captured vehicle leaves its old team's sensors and joins no new one: no master, no contacts.
+	if (!sensorSystem->master) {
+		MC2_LOG_ONCE(Sim, Warn, "getContacts: sensor has no team master (captured unit), no contacts returned");
+		return(0);
+	}
+	return(sensorSystem->master->getContacts(sensorSystem->owner, contactList, contactCriteria, sortType));
 }
 
 long Mover::getContactStatus (long scanningTeamID, bool includingAllies) {

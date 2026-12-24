@@ -21,7 +21,6 @@
 #include"warrior.h"
 #endif
 
-#include"gameos.hpp"
 #include"gos_profiler.h"
 #include"path_trace.h"  // PATHFINDING-FACTS-1 gated PATH telemetry
 #include "sim_trace.h"

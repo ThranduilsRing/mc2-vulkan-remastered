@@ -457,8 +457,6 @@ class GameObjectManager {
 		// the static-prop geometry is final. Reads the objects; changes nothing in the simulation.
 		void buildStaticShadowCasterSet();
 
-		long getSpecificObjects (long objClass, long objSubType, GameObjectPtr* objects, long maxObjects);
-
 		GameObjectPtr getObjBlockObject (long blockNumber, long objLocalIndex) {
 			return(objList[Terrain::objBlockInfo[blockNumber].firstHandle + objLocalIndex]);
 		}

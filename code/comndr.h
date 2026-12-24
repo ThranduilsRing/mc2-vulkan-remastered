@@ -49,7 +49,7 @@ class Commander {
 
 	public:
 
-		int                     id;
+		int						id = -1;				// position in `commanders`, -1 until setId; saved with the commander
 		TeamPtr					team;
 		std::unique_ptr<MoverGroup>	groups[MAX_MOVERGROUPS];
 
@@ -72,13 +72,12 @@ class Commander {
 			destroy();
 		}
 
-		virtual int getId (void) {
-			return(id);
-		}
+		int getId (void) const { return id; }
 
-		virtual void setId (int _id) {
-			id = _id;
-			commanders[id] = this;
+		// Enters this commander in the table as well. An entry it already has under another number stays.
+		void setId (int newId) {
+			id = newId;
+			commanders[newId] = this;
 		}
 
 		virtual TeamPtr getTeam (void) {
@@ -96,8 +95,6 @@ class Commander {
 		long setGroup (long id, long numMates, MoverPtr* moverList, long point);
 
 		void setLocalMoverId (long localMoverId);
-		
-		void eject (void);
 
 		void addToGUI (bool visible = true);
 

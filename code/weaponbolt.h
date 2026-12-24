@@ -160,10 +160,10 @@ class WeaponBoltType : public ObjectType
 struct _WeaponBoltData : public GameObjectData
 {
 	GameObjectWatchID	ownerWID;
-	int32_t				hotSpotNumber;
+	std::int32_t		hotSpotNumber;		// weapon node on the shooter
 
 	GameObjectWatchID	targetWID;
-	int32_t				targetHotSpot;
+	std::int32_t		targetHotSpot;		// node on the target; -1, 0 and 1 mean something else for some targets
 	glm::vec3		targetPosition;
 	float				distanceToTarget;
 	float				halfDistanceToTarget;
@@ -174,7 +174,7 @@ struct _WeaponBoltData : public GameObjectData
 	glm::vec3		laserVertices[4];
 	glm::vec3		laserSide[4];
 
-	int32_t				effectId;
+	std::int32_t		effectId;
 	bool 				hitTarget;
 
 	float				timeLeft;
@@ -202,11 +202,11 @@ class WeaponBolt : public GameObject
 	//-------------
 		protected:
 
+			// The next four as in _WeaponBoltData; the state hash reads their width.
 			GameObjectWatchID	ownerWID;
-			int32_t				hotSpotNumber;
-		
+			std::int32_t		hotSpotNumber;
 			GameObjectWatchID	targetWID;
-			int32_t				targetHotSpot;
+			std::int32_t		targetHotSpot;
 
 			// Only fireWeapon sets this for successful gated area-effect aimed shots,
 			// preserving the target lost by connect()'s position-bolt conversion.
@@ -225,7 +225,7 @@ class WeaponBolt : public GameObject
 			TG_LightPtr			pointLight;
 			DWORD				lightId;
 			
-			int32_t				effectId;
+			std::int32_t		effectId;
 			bool 				hitTarget;
 			
 			//NEW  GOS FX

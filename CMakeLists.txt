@@ -467,7 +467,6 @@ if(ENABLE_MC2WEAPON_GUI AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/mc2weapon_
 endif()
 
 set(SOURCES
-    code/dw.cpp
     code/mechcmd2.cpp
     "code/mechcmd2_cmdline.cpp"
     "code/mechcmd2_debugwins.cpp"
@@ -485,7 +484,6 @@ set(SOURCES
     # resolve EditRel/data_tools. Listing it here too would double-define it.
     code/gameobj.cpp
     code/gate.cpp
-    code/goal.cpp
     "code/ground_contact_blob.cpp"
     code/group.cpp
     "code/group_goals.cpp"

@@ -60,6 +60,8 @@
 #include"mission.h"
 #endif
 
+#include "static_footprint.h"
+
 #include<gameos.hpp>
 #include "../RenderCore/axis_convert.h"
 
@@ -359,6 +361,16 @@ long ExplosionType::init (FilePtr objFile, unsigned long fileSize) {
 }
 	
 //---------------------------------------------------------------------------
+// One hit of the blast: no attacker, not from a weapon in the component list, damage at location 0 until the caller picks one.
+static WeaponShotInfo splashShot (float damage) {
+
+	constexpr long notAWeapon = -1;
+	WeaponShotInfo shot;
+	shot.init(0, notAWeapon, damage, 0, 0.0f);
+	return shot;
+}
+
+//---------------------------------------------------------------------------
 
 bool ExplosionType::handleCollision (GameObjectPtr collidee, GameObjectPtr collider) {
 	const auto alreadyHit = collidee->getCollisionFreeFromWID();
@@ -379,7 +391,7 @@ bool ExplosionType::handleCollision (GameObjectPtr collidee, GameObjectPtr colli
 		WeaponShotInfo shot;
 
 		if (collider->isMover()) {
-			shot.init(0, -1, assistedHitDamage(weaponAttacker, collider, damageAmount), 0, 0);		 
+			shot = splashShot(assistedHitDamage(weaponAttacker, collider, damageAmount));		 
 			while (pieces.next()) {
 				shot.hitLocation = collider->calcHitLocation(collidee,-1,ATTACKSOURCE_ARTILLERY,0);
 				(static_cast<CarnagePtr>(collidee))->traceCombat("damage", "collision", collider, &shot);
@@ -406,7 +418,7 @@ bool ExplosionType::handleCollision (GameObjectPtr collidee, GameObjectPtr colli
 							return(false);
 					}
 					
-					shot.init(0, -1, assistedHitDamage(weaponAttacker, collider, damageAmount), 0, 0);		 
+					shot = splashShot(assistedHitDamage(weaponAttacker, collider, damageAmount));		 
 					while (pieces.next())
 					{
 						shot.hitLocation = 0;
@@ -433,8 +445,7 @@ bool ExplosionType::handleCollision (GameObjectPtr collidee, GameObjectPtr colli
 							return(FALSE);
 					}
 					
-					WeaponShotInfo shot;
-					shot.init(0, -1, assistedHitDamage(weaponAttacker, collider, damageAmount), 0, 0);		 
+					WeaponShotInfo shot = splashShot(assistedHitDamage(weaponAttacker, collider, damageAmount));		 
 					while (pieces.next())
 					{
 						shot.hitLocation = 0;
@@ -448,8 +459,7 @@ bool ExplosionType::handleCollision (GameObjectPtr collidee, GameObjectPtr colli
 
 				default: 
 				{
-					WeaponShotInfo shot;
-					shot.init(0, -1, assistedHitDamage(weaponAttacker, collider, collidee->getExplDmg()), 0, 0);
+					WeaponShotInfo shot = splashShot(assistedHitDamage(weaponAttacker, collider, collidee->getExplDmg()));
 					(static_cast<CarnagePtr>(collidee))->traceCombat("damage", "collision", collider, &shot);
 					collider->handleWeaponHit(&shot, (MPlayer != nullptr));
 				}
@@ -535,37 +545,18 @@ void Carnage::handleStaticCollision (void)
 	traceCombat("static_collision_pass");
 	if (getTangible()) 
 	{
-		//-----------------------------------------------------
-		// What is our block and vertex number?
-		int blockNumber = 0;
-		int vertexNumber = 0;
-		getBlockAndVertexNumber(blockNumber,vertexNumber);
-			
-		//-------------------------------------------------------------------------
-		// We must now move out into other tiles for the artillery strike to work.
-		// Remember, Its pretty big!
-		// Just grab the nine vertices around this one.  Problems arise when on Block border.  Handle it.
-		int topLeftBlockNumber = blockNumber - Terrain::blocksMapSide - 1;
-		int currentBlockNumber = topLeftBlockNumber;
-		int totalBlocks = Terrain::blocksMapSide * Terrain::blocksMapSide;
-
-		for (int i = 0; i < 3; i++) 
+		// The blast can reach over the edge of our own block, so the blocks around it are tested too.
+		int ownBlock = 0, ownVertex = 0;
+		getBlockAndVertexNumber(ownBlock, ownVertex);
+		for (const int block : mc2::collision::blocksAround(ownBlock, static_cast<int>(Terrain::blocksMapSide)))
 		{
-			for (int j = 0; j < 3; j++) 
+			const long numObjects = ObjectManager->getObjBlockNumObjects(block);
+			for (long index = 0; index < numObjects; index++)
 			{
-				if ((currentBlockNumber >= 0) && (currentBlockNumber < totalBlocks))
-				{
-					int numObjectsInBlock = ObjectManager->getObjBlockNumObjects(currentBlockNumber);
-					for (int objIndex = 0; objIndex < numObjectsInBlock; objIndex++) 
-					{
-						GameObjectPtr obj = ObjectManager->getObjBlockObject(currentBlockNumber, objIndex);
-						if (obj->getExists() && (obj->getObjectClass() != GATE) && (obj->getObjectClass() != TURRET)) 
-							ObjectManager->detectStaticCollision(this, obj);
-					}
-				}
-				currentBlockNumber++;
+				GameObjectPtr obj = ObjectManager->getObjBlockObject(block, index);
+				if (obj->getExists() && (obj->getObjectClass() != GATE) && (obj->getObjectClass() != TURRET))
+					ObjectManager->detectStaticCollision(this, obj);
 			}
-			currentBlockNumber = topLeftBlockNumber + (Terrain::blocksMapSide * (i + 1));
 		}
 
 		//-------------------------------------------------------
@@ -574,43 +565,28 @@ void Carnage::handleStaticCollision (void)
 		// -fs
 		if ((effectId != MINE_EXPLOSION_ID) && (info.explosion.radius > 0.0f))
 		{
-			int CellRow, CellCol;
-			land->worldToCell(getPosition(), CellRow, CellCol);
-	
-			int startCellRow = CellRow - 4;
-			int startCellCol = CellCol - 4;
-				
-			for (int i = startCellRow; i < startCellRow + 9; i++) 
+			int ownRow = 0, ownCol = 0;
+			land->worldToCell(getPosition(), ownRow, ownCol);
+
+			// Mines more than this many cells away stay armed, however large the blast.
+			constexpr int mineReach = 4;
+			for (int row = ownRow - mineReach; row <= ownRow + mineReach; row++)
 			{
-				for (int j = startCellCol; j < startCellCol + 9; j++) 
+				for (int col = ownCol - mineReach; col <= ownCol + mineReach; col++)
 				{
-					if (GameMap->inBounds(i,j)) 
+					if (!GameMap->inBounds(row, col) || (GameMap->getMine(row, col) != 1))
+						continue;
+
+					glm::vec3 minePosition;
+					land->cellToWorld(row, col, minePosition);
+					glm::vec3 distance = getPosition() - minePosition;
+					distance.z = 0.0f;
+					if (glm::length(distance) < info.explosion.radius)
 					{
-						int mineResult = 0;
-						mineResult = GameMap->getMine(i,j);
-						
-						if (mineResult == 1)
-						{
-							glm::vec3 minePosition;
-							land->cellToWorld(i,j,minePosition);
-							glm::vec3 distance;
-							distance = getPosition() - minePosition;
-							distance.z = 0.0f;
-							float dist = glm::length(distance);
-							if (dist < info.explosion.radius)
-							{
-								GameMap->setMine(i,j,2);
-								if (MPlayer) 
-								{
-									MPlayer->addMineChunk(i,
-														  j,
-														  1,
-														  2,
-														  2);
-								}
-								ObjectManager->createExplosion(MINE_EXPLOSION_ID, nullptr, minePosition, MineSplashDamage, MineSplashRange * worldUnitsPerMeter);
-							}
-						}
+						GameMap->setMine(row, col, 2);
+						if (MPlayer)
+							MPlayer->addMineChunk(row, col, 1, 2, 2);
+						ObjectManager->createExplosion(MINE_EXPLOSION_ID, nullptr, minePosition, MineSplashDamage, MineSplashRange * worldUnitsPerMeter);
 					}
 				}
 			}
@@ -946,7 +922,7 @@ void Carnage::CopyTo (CarnageData *data)
 
 	data->effectId = effectId;
 
-	GameObject::CopyTo(data);
+	GameObject::CopyTo(static_cast<GameObjectData*>(data));
 }
 
 //---------------------------------------------------------------------------

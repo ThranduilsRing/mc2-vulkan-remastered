@@ -84,8 +84,6 @@ extern bool forceShadowBurnIn;
 										//Heidi, turn this FALSE to turn Fog of War ON!
 extern unsigned char godMode;			//Can I simply see everything, enemy and friendly?
 
-void InitDW (void);
-
 TimerManagerPtr timerManager = nullptr;
 
 long FilterState = gos_FilterNone;
@@ -724,8 +722,6 @@ else
 	{
 		statisticsInitialized = true;
 	}
-
-	InitDW();
 }
 
 bool alreadyTermed = false;
