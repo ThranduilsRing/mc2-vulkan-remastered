@@ -37,7 +37,25 @@ for _s in "lr":
         _s + "foot": ("joint_%sbelowankle" % _s, "ca_%sfoot" % _s)})
     PARTS.update({_s + t: ("joint_%s%s" % (_s, t), "joint_%s%s" % (_s, t)) for t in ("btoe", "itoe", "otoe")})
 HOST = "catapult"
-TONS = {"argus": 60.0}  # MW4 chassis weight in tons; another chassis shows the host's
+OPTIONAL = ("mleg", "toe")  # many MW4 mechs have a two-piece leg or no toes: the host node stays empty (its pivot follows its parent)
+# `mechs\<m>\<m>.data{GameModel}`: 1652 bytes, little-endian floats at fixed offsets (S7, read over 114 mechs).
+# offset: meaning -> evidence. Only the first two feed the chassis table; the rest stay as they are (host values).
+#  112 and 128: weight in tons -> equal in all 114 records and the published weight of every mech checked
+#      (flea 20, commando 25, urbanmech 30, raven 35, hunchback 50, catapult 65, warhammer 70, marauder 75,
+#      awesome 80, highlander 90, atlas 100; argus 60); the lighter 20 t entries are infantry stand-ins
+#  132: 0.06 * tons and 124: 3 * sqrt(tons) -> derived from the weight, same in every record
+#  852: weight class 1 to 4 (to 35 t 1, to 55 t 2, to 75 t 3, more 4) -> follows the weight in every record
+#  712: top forward speed, m/s -> falls with the weight (flea 30, raven 25, hunchback 22, atlas 12.5), the catapult's
+#      17.2 sits near the host's own run speed of 19; absolute unit ESTIMATE. 708 is the reverse speed
+#      (negative, 0.4 to 0.7 of 712); 700 is a second, higher speed (a boosted or engine-limited figure): unknown
+#  688 and 692: body turn rate rad/s standing (692 about twice 688) -> light mechs 1.2 to 2.1, atlas 0.35 to 0.7,
+#      the MC2 table has no cell for it: unknown, not fed
+#  108: unknown (14.5 argus, 23 atlas, 5 urbanmech: no weight order); 720, 724, 728, 1576, 1608, 1644, 1648: unknown
+#  `...torso{GameModel}` 1588 to 1600: torso twist and pitch limits in rad (atlas 0.87, flea 1.40): the table's
+#      MaxTorsoYaw convention (one side or both) is not shown by any file: unknown, not fed
+GAME_MODEL = "data{GameModel}"
+GAME_MODEL_SIZE = 1652
+GM_TONS, GM_TONS_AGAIN, GM_RUN = 112, 128, 712
 NO_ICON = 9999  # a figure cell no sheet has: the HUD draws its stock silhouette of the weight class, not the host's figure
 PAINT = (150, 148, 134)  # our own neutral grey; the team colours are a later step
 # host node -> MW4 joint whose pivot it takes; a host node that is not listed keeps its offset to its parent
@@ -164,7 +182,7 @@ def read_parts(vbd, mech):
         if isinstance(d, Encrypted):
             raise MechError("mech part is encrypted: skipped")
         out[name] = parse_mech_part(d)
-    missing = sorted(set(PARTS) - set(out))
+    missing = sorted(set(PARTS) - set(out) - {k for k in PARTS if k.endswith(OPTIONAL)})
     if missing:
         raise MechError("mech lacks parts for this skeleton: %s" % ", ".join(missing))
     return out
@@ -334,8 +352,23 @@ def _tga(im):
     return s.getvalue()
 
 
-def build(arm, parts, skin_tga, stock, name, display):
-    """({relative path: bytes}, report). `stock`: bytes of the host's .tgl, .ini, .csv and clips by extension."""
+def game_model(core, name):
+    """{"tons", "run"} of a mech from its `{GameModel}` record in core.mw4 (fields: see GAME_MODEL above)."""
+    try:
+        raw = core.read("mechs" + BS + name + BS + name + "." + GAME_MODEL)
+    except KeyError:
+        raise MechError("mech has no %s record" % GAME_MODEL)
+    if isinstance(raw, Encrypted) or len(raw) != GAME_MODEL_SIZE:
+        raise MechError("mech record is encrypted or not %d bytes" % GAME_MODEL_SIZE)
+    tons, again, run = (struct.unpack_from("<f", raw, o)[0] for o in (GM_TONS, GM_TONS_AGAIN, GM_RUN))
+    if tons != again or not 20 <= tons <= 100 or not 1 <= run <= 60:
+        raise MechError("mech record weighs %g/%g t and runs %g m/s: not a mech" % (tons, again, run))
+    return {"tons": float(tons), "run": float(run)}
+
+
+def build(arm, parts, skin_tga, stock, name, display, model):
+    """({relative path: bytes}, report). `stock`: bytes of the host's .tgl, .ini, .csv and clips by extension.
+    `model`: game_model() of the mech."""
     for p in ("tools/mech_import", "docs/howto/examples/add-a-mech/chassis"):
         sys.path.insert(0, str(ROOT / p))
     import gltf_to_agl
@@ -379,7 +412,9 @@ def build(arm, parts, skin_tga, stock, name, display):
     if not all(found):
         raise MechError("host table lacks Tonnage or Load Index")
     tonnage, payload = (float(m[1]) for m in found)
-    tonnage = TONS.get(name.lower(), tonnage)  # the table and the chassisdef weigh the same; the host's payload stays
+    tonnage = model["tons"]  # the table and the chassisdef weigh the same; the host's payload stays
+    report["tons"], report["run_mps"] = tonnage, model["run"]
+    report["not_fed"] = "host values kept: turn rate, torso twist, jump, walk gait, fields 108/700/720-728"
     ini = recipe.make_ini(stock["ini"].decode("latin-1"), HOST).replace(recipe.MESH, stem)
     fit_text = (recipe.CHASSISDEF.replace("howto:boxwalker", "mw4:" + name).replace(recipe.STEM, stem)
                 .replace(" (docs/howto/add-a-mech.md)", "").replace("f Tonnage = 30.0", "f Tonnage = %.1f" % tonnage)
@@ -390,7 +425,7 @@ def build(arm, parts, skin_tga, stock, name, display):
     files.update({"data/tgl/%s.ini" % stem: ini.encode("latin-1"), "data/tgl/%s.tga" % stem: tga,
                   "data/tgl/128/%s.tga" % stem: tga,
                   "data/objects/%s.csv" % stem: chassis_table(
-                      recipe.make_csv(stock["csv"], display), display, tonnage),
+                      recipe.make_csv(stock["csv"], display), display, tonnage, model["run"]),
                   "data/defs/chassis/mw4/%s/chassisdef.fit" % name: fit_text.replace("\n", "\r\n").encode("ascii"),
                   "mod.json": (json.dumps({
                       "schema": "mc2-mod/1", "id": stem, "name": display, "version": "1.0.0", "type": "assets",
@@ -400,12 +435,14 @@ def build(arm, parts, skin_tga, stock, name, display):
     return files, report
 
 
-def chassis_table(raw, display, tons):
+def chassis_table(raw, display, tons, run):
     """The host's chassis table as the converted mech's: it names itself (cell DescIndex 0 makes the game print the
-    MechName, not the host's string-table name), weighs `tons` and has no figure cell of the host's."""
+    MechName, not the host's string-table name), weighs `tons`, runs `run` m/s (a whole number) and has no figure
+    cell of the host's."""
     out = io.StringIO()
     rows = list(csv.reader(io.StringIO(raw.decode("latin-1"))))
-    for r, col, value in ((5, 2, "0"), (3, 5, "%g" % tons), (12, 2, str(NO_ICON))):  # the game's row and column numbers
+    for r, col, value in ((5, 2, "0"), (3, 5, "%g" % tons), (7, 5, str(int(round(run)))),
+                          (12, 2, str(NO_ICON))):  # the game's row and column numbers
         if len(rows) < r or len(rows[r - 1]) < col:  # its columns start one right of the list index
             raise MechError("host table has no cell row %d column %d" % (r, col))
         rows[r - 1][col - 1] = value
