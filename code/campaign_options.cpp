@@ -40,6 +40,7 @@ void CampaignOptions::open( mc2::rules::GameRules& target, mc2::choices::Campaig
 	boxes = mc2::choices::unitBoxes( campaign );
 	stockCampaign = stock;
 	if ( newCampaign ) mc2::choices::nameAutoPacks( campaign, target );
+	mc2::choices::keepUnits( campaign, target );
 	custom = target;
 	vanillaOn = newCampaign || mc2::choices::isVanilla( campaign, target );
 	if ( newCampaign ) target = mc2::choices::vanilla( campaign );
@@ -82,7 +83,7 @@ void CampaignOptions::refresh()
 	for ( ; shown < boxes.size() && shown < kUnitRows; ++shown )
 	{
 		const auto& box = boxes[shown];
-		const bool need = ch::needed( campaign, box ), fixed = ch::fixedByStart( campaign, box );
+		const bool need = ch::needed( campaign, box ), fixed = ch::fixedByStart( campaign, *rules, box );
 		rows.push_back( { Kind::Units, shown, 0, static_cast<int>( shown ), box.name, need ? "NEEDED BY THIS CAMPAIGN" : fixed ? "FIXED SINCE THE START" : "",
 			need ? "This campaign uses these units and cannot run without them." : fixed ? "Chosen when this campaign was started. Your company can own these mechs, so it stays as it is." : box.help,
 			ch::unitTick( campaign, *rules, box ), !vanillaOn && !need && !fixed } );
@@ -97,7 +98,8 @@ void CampaignOptions::refresh()
 		: "Enemies use the Magic mod's AI in campaigns built for it.", ch::aiTick( rules->ai ), !vanillaOn && magic );
 	if ( vanillaOn && rules->ai == 1 ) rows.back().note = "SET BY THIS CAMPAIGN";
 	if ( std::ranges::any_of( ch::kMagicPacks, [&]( auto id ) { return campaign.installed( id ); } ) )
-		add( Kind::Weapons, "REBALANCED WEAPONS", "The Magic mod's weapon sizes, ranges, sensors and extra parts instead of the original ones.", ch::weaponsTick( campaign, *rules ), !vanillaOn );
+		add( Kind::Weapons, "REBALANCED WEAPONS", std::string( "The Magic mod's weapon sizes, ranges, sensors and extra parts instead of the original ones." ) +
+			( campaign.running ? " APPLY removes and refunds parts that no longer exist or fit." : "" ), ch::weaponsTick( campaign, *rules ), !vanillaOn );
 	add( Kind::Vehicles, "BUY GROUND VEHICLES", "Ground vehicles are for sale in the vehicle bay.", rules->purchaseVehicles ? Tick::On : Tick::Off, !vanillaOn );
 	if ( const auto* pilot = pilotRule() )
 		add( Kind::Pilot, "PILOT ONLY", mc2::rules::ruleDescription( *pilot, 1 ), mc2::rules::getLong( *rules, *pilot ) ? Tick::On : Tick::Off, !vanillaOn );
