@@ -24,6 +24,9 @@ def cell_flags(dat: DatMap, water: WaterPlan, table: dict) -> list[int]:
     cls0 = table["class0"]["flags"]
     ring = table["class0"].get("border_ring_extra", 0)
     water_flags = sub_flags[2]
+    forest = table.get("forest_overlay_62", {})
+    forest_flags = forest.get("flags", 0)
+    forest_overlay = forest.get("overlay", -1)
     for r in range(h):
         for c in range(w):
             i = r * w + c
@@ -36,6 +39,8 @@ def cell_flags(dat: DatMap, water: WaterPlan, table: dict) -> list[int]:
                         f = cls0 | (ring if on_ring else 0)
                     elif water.painted[i]:
                         f = water_flags
+                    elif s == 0 and v.overlay_type == forest_overlay:
+                        f = forest_flags   # MC1 forest overlay: walkable although the sub-cell reads off-map
                     else:
                         f = sub_flags[s]
                     out[(3 * r + sr) * cw + 3 * c + sc] = f

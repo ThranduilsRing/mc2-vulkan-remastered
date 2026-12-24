@@ -74,6 +74,16 @@ def test_move_flags_synthetic():
     assert flags[(3 * 2 + 1) * 18 + 3 * 2 + 1] == 0x402
 
 
+def test_move_forest_overlay_62():
+    dat = _grid([1] * 36, [False] * 36)
+    dat.vertices[7] = DatVertex(0, 0, 1, 0, (0,) * 9, 62, False)
+    dat.vertices[8] = DatVertex(0, 0, 1, 0, (0,) * 9, 0, False)
+    dat.vertices[9] = DatVertex(0, 0, 0, 0, (0,) * 9, 62, False)
+    flags = move.cell_flags(dat, water.plan_water(dat), move.load_table())
+    cell = lambda i: flags[(3 * (i // 6) + 1) * 18 + 3 * (i % 6) + 1]
+    assert cell(7) == 1026 and cell(8) == 2 and cell(9) == 2
+
+
 @pytest.fixture(scope="module")
 def m0101():
     from tools.mc1_convert.dat import read_dat

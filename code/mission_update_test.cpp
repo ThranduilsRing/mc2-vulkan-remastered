@@ -117,13 +117,15 @@ bool lanceCentre(glm::vec2& centre) {
     centre = {};
     for (int mi = 0; mi < ObjectManager->numMechs; ++mi) {
         BattleMech* pM = ObjectManager->getMech(mi);
-        if (!pM || pM->isDisabled() || pM->isDestroyed() || pM->getTeamId() != Team::home->id) continue;
+        if (!pM || pM->isDisabled() || pM->isDestroyed() || pM->getStatus() == OBJECT_STATUS_SHUTDOWN || pM->getTeamId() != Team::home->id) continue;   // a sleeping unit does not pull the centre
         centre += glm::vec2(pM->getPosition().x, pM->getPosition().y);
         ++count;
     }
     if (count) centre /= static_cast<float>(count);
     return count > 0;
 }
+// How close a mech must be to count as arrived: inside an area's radius of 60, else within 60.
+float legReach(const mc2::player::RouteLeg& leg) { return leg.order == mc2::player::LegOrder::Area ? 20.0f : 60.0f; }
 // The units a route leg of tag e names (its part ids, else any hostile mover near the leg point), nearest to the lance first.
 mc2::player::EngageOrder legEngageOrder(const mc2::player::RouteLeg& leg) {
     const auto hostile = [](GameObjectPtr unit) { return unit->getTeam() && !Team::home->isFriendly(unit->getTeam()); };
@@ -369,7 +371,7 @@ void Mission::updateMissionTest(bool report) {
                 if (!pM || pM->isDisabled() || pM->isDestroyed() || pM->getTeamId() != Team::home->id) continue;
                 const glm::vec3 mechPos = pM->getPosition();
                 const auto& leg = route[routeIndex];
-                if (routeIndex < last && !mc2::player::unitLeg(leg) && std::hypot(mechPos.x - leg.x, mechPos.y - leg.y) < 60.0f) {
+                if (routeIndex < last && !mc2::player::unitLeg(leg) && std::hypot(mechPos.x - leg.x, mechPos.y - leg.y) < legReach(leg)) {
                     if (legArrived < 0.0f) legArrived = scenarioTime;
                     const float hold = leg.order == mc2::player::LegOrder::Area ? 300.0f : leg.dwell;   // an area is held until its objective resolves, at most 300 s
                     if (scenarioTime - legArrived >= hold) {
@@ -431,7 +433,7 @@ void Mission::updateMissionTest(bool report) {
                 glm::vec3 goal(gx, gy, 0.0f);
                 goal.z = land->getTerrainElevation(goal);
                 const glm::vec3 pos = pM->getPosition();
-                if (std::hypot(pos.x - gx, pos.y - gy) < (engaged ? 250.0f : 60.0f)) continue;   // within reach of its unit the brain's attack order takes over
+                if (std::hypot(pos.x - gx, pos.y - gy) < (engaged ? 250.0f : legReach(route[routeIndex]))) continue;   // within reach of its unit the brain's attack order takes over
                 pilot->orderMoveToPoint(false, true, ORDER_ORIGIN_COMMANDER, goal, -1, TACORDER_PARAM_RUN);
                 if (mc2_diag::tagRequested("MISSION_GOTO")) mc2::fmt::print_err("[MISSION_GOTO v1] mech={} leg={}/{} from={:.0f},{:.0f} to={:.0f},{:.0f}\n",
                     mi, routeIndex + 1, route.size(), pos.x, pos.y, gx, gy);
