@@ -187,8 +187,13 @@ CampaignOptions::Pressed CampaignOptions::step()
 	if ( hold > 0 ) { --hold; return Pressed::None; }
 	pressed = Pressed::None;
 	LogisticsScreen::update();
-	const auto mouse = ImGui::GetIO().MousePos;
-	const auto delta = ImGui::GetIO().MouseDelta;
+	// The game's pointer, as the buttons use it: a game pad moves that one, ImGui's follows the mouse only.
+	const auto screen = ImGui::GetIO().DisplaySize;
+	const ImVec2 mouse( static_cast<float>( userInput->getMouseX() ) * screen.x / static_cast<float>( std::max( 1, static_cast<int>( Environment.screenWidth ) ) ),
+		static_cast<float>( userInput->getMouseY() ) * screen.y / static_cast<float>( std::max( 1, static_cast<int>( Environment.screenHeight ) ) ) );
+	const bool moved = mouse.x != pointerX || mouse.y != pointerY;
+	pointerX = mouse.x;
+	pointerY = mouse.y;
 	const bool first = std::exchange( arrived, false );	// the page opened under the pointer: that one thing is lit, not the one from before
 	const bool click = userInput->isLeftClick() || userInput->isLeftDoubleClick();	// quick clicks on two boxes arrive as a double click
 	for ( std::size_t i = 0; i < rows.size() + 3; ++i )
@@ -196,7 +201,7 @@ CampaignOptions::Pressed CampaignOptions::step()
 		Place at{};
 		if ( !( i < rows.size() ? place( rows[i], at ) : footer( i - rows.size(), at ) ) ) continue;
 		if ( mouse.x < at.x || mouse.x > at.x + at.w || mouse.y < at.y || mouse.y > at.y + at.h ) continue;
-		if ( first || delta.x != 0 || delta.y != 0 || click )
+		if ( first || moved || click )
 		{
 			if ( focus != i ) notice.clear();
 			focus = i;
