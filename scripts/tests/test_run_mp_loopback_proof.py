@@ -591,11 +591,11 @@ def test_a_headless_match_end_fails_when_the_end_is_not_the_agreed_one(tmp_path,
 CAMPAIGN = "cbills=75000 rp=0 force=4 inventory=1:100, tables=7:9, last=mc2_00"
 
 
-def _lobby_log(slot, *, cbills_after="75000", step=101):
+def _lobby_log(slot, *, cbills_after="75000", step=101, ready=1):
     rows = ["[COOP_UI] Multiplayer 100 100", f"[COOP_UI] {'Host' if slot == 0 else 'Join'} 200 200", "[COOP_UI] Ready 300 300"]
     rows += ["[COOP_UI] Start 400 400", "[COOP_UI] Listening 0 0"] if slot == 0 else []
-    rows += [f"[MP_CAMPAIGN] stage=lobby {CAMPAIGN}", f"[MP_RESULT] tick={step} outcome=Won", "[COOP_UI] Continue 400 350",
-             f"[MP_MENU] tick={step}", f"[MP_CAMPAIGN] stage=menu {CAMPAIGN.replace('75000', cbills_after)}"]
+    rows += [f"[MP_CAMPAIGN] stage=lobby ready={ready} {CAMPAIGN}", f"[MP_RESULT] tick={step} outcome=Won", "[COOP_UI] Continue 400 350",
+             f"[MP_MENU] tick={step}", f"[MP_CAMPAIGN] stage=menu ready=1 {CAMPAIGN.replace('75000', cbills_after)}"]
     return rows
 
 
@@ -603,6 +603,7 @@ def _lobby_log(slot, *, cbills_after="75000", step=101):
     ("live", "PASS"),
     ("exit-0", "before both games were back at the menu"),   # the game closed itself at the result (the bug of 219)
     ("money", "changed the loaded campaign"),
+    ("tables-late", "tables were not complete when the lobby opened"),   # the host's files would have built them
     ("saved", "changed the save folder"),
 ])
 def test_a_lobby_match_end_needs_two_living_games_at_the_menu(tmp_path, monkeypatch, case, want):
@@ -612,7 +613,7 @@ def test_a_lobby_match_end_needs_two_living_games_at_the_menu(tmp_path, monkeypa
     def peer_start(install, directory, slot, *a, **k):
         root = Path(directory)
         _write(root, _end_trace(slot))
-        _write(root, _lobby_log(slot, cbills_after="80000" if case == "money" and slot else "75000"), "stderr.log")
+        _write(root, _lobby_log(slot, cbills_after="80000" if case == "money" and slot else "75000", ready=0 if case == "tables-late" and slot else 1), "stderr.log")
         (root / "lobby.script").write_text("wait 180\n", encoding="utf-8")
         if case == "saved" and slot == 0:
             (root / "saves").mkdir()

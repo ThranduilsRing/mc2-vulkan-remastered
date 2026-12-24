@@ -2263,7 +2263,7 @@
    "keys": [
     "name"
    ],
-   "count": 2
+   "count": 3
   },
   {
    "tag": "BURNIN_JPG",
@@ -2763,6 +2763,23 @@
    "keys": [
     "samples",
     "maxDispMag"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "COLOUR_GRADE",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "value",
+    "weight",
+    "pitch",
+    "sky",
+    "night_sky",
+    "biome",
+    "tint",
+    "encode",
+    "gain"
    ],
    "count": 1
   },
@@ -8502,6 +8519,41 @@
    "count": 1
   },
   {
+   "tag": "MP_CAMPAIGN",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "stage",
+    "ready",
+    "cbills",
+    "rp",
+    "force",
+    "inventory",
+    "tables",
+    "last"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MP_MENU",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "tick"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MP_RESULT",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "tick",
+    "outcome"
+   ],
+   "count": 1
+  },
+  {
    "tag": "MP_ROSTER",
    "ver": 1,
    "stream": "stderr",
@@ -8728,6 +8780,15 @@
    "ver": -1,
    "stream": "buffer",
    "keys": [],
+   "count": 1
+  },
+  {
+   "tag": "OPEN_WATER",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "level"
+   ],
    "count": 1
   },
   {
@@ -11740,6 +11801,30 @@
     "imgui_vk_ready",
     "frames",
     "settled"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "SCRIPT_VOICE",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "t",
+    "src",
+    "name",
+    "speech_ends",
+    "pending"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "SCRIPT_VOICE",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "t",
+    "src",
+    "playing"
    ],
    "count": 1
   },
@@ -17562,6 +17647,8 @@
   "MOVER_COHERENCE",
   "MOVER_FIXTURE",
   "MP_DESYNC",
+  "MP_MENU",
+  "MP_RESULT",
   "MP_WATCH_HOOK",
   "ORDER_INGRESS",
   "ORDER_LIVENESS_SUMMARY",
