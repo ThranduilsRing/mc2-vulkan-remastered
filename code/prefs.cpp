@@ -34,14 +34,14 @@ extern long GameVisibleVertices;
 namespace {
 // FULLSCREEN-RES: the display refused a resolution (or the fullscreen entry): forget the unapplied size and keep the one really in effect.
 void saveSizeInRenderer(unsigned w, unsigned h) { gos_SetSavedResolution(static_cast<DWORD>(w), static_cast<DWORD>(h)); }
-void onModeFailure(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH) {
+void modeFailureHook(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH) {
 	prefs.onModeFailure(refusedW, refusedH, drawW, drawH, saveSizeInRenderer);
 }
 }
 
 int CPrefs::applyPrefs(bool applyRes) {
 	ZoneScopedN("CPrefs::applyPrefs");
-	gos_SetModeFailureHook(onModeFailure);
+	gos_SetModeFailureHook(modeFailureHook);
 	if (soundSystem) {
 		ZoneScopedN("CPrefs::applyPrefs soundSystem");
 
