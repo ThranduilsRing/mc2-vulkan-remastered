@@ -124,7 +124,10 @@
 #include "mc2fmt.h"
 #include "../../mclib/sim_overlap.h"
 
-static constexpr const char* kReleaseName = "MechCommander 2 Vulkan 0.1";
+#ifndef MC2_RELEASE_VERSION
+#define MC2_RELEASE_VERSION "0.1"
+#endif
+static constexpr const char* kReleaseName = "MechCommander 2 Vulkan " MC2_RELEASE_VERSION;   // project(mc2 VERSION) in CMakeLists.txt
 
 // Tier-1 instrumentation (stability spec §5.1): single source of truth for
 // the frame=... field used by TGL_POOL, DESTROY, and GL_ERROR log lines.
@@ -922,16 +925,19 @@ int gameos_main(int argc, char** argv)
     }
     initPlayerSettings();
 
+#endif
+
     // First-run check: the engine runs on a stock install; without its core files startup used to
-    // crash later in Mission::initTeamsAndCommanders. Stderr is still live here (redirected below).
+    // crash later in Mission::initTeamsAndCommanders or in the first FitIniFile read. Runs before any game file is read, on every
+    // host and mode (headless, editor, player); an unattended run gets the box's answer instead of waiting.
     if (const auto missing = mc2::platform::MissingStockFiles("."); !missing.empty()) {
         const std::string message = mc2::platform::StockMissingMessage(".", missing);
-        std::fprintf(stderr, "%s\n", message.c_str());
+        std::fprintf(stderr, "%s
+", message.c_str());
         std::fflush(stderr);
         mc2MessageBox(message.c_str(), "MechCommander 2", 0x10, 1);
         return 2;
     }
-#endif
 
     // The saved content choice was just applied: forget every gate a static initialiser cached.
     mc2::gate::invalidateAll();
@@ -1021,8 +1027,18 @@ int gameos_main(int argc, char** argv)
     graphics::RenderWindowHandle win = headless ? graphics::RenderWindowHandle{} : graphics::create_window(kReleaseName, w, h,
         Environment.fullScreen == 0);
     g_loadingWindow = win;
-    if (!headless && !win)
-        return 1;   // create_window has already written the reason, and nothing exists yet that needs undoing
+    if(!win && !headless) {
+        const std::string text = std::string("MechCommander 2 cannot open its window: the graphics driver is missing or too old. "
+            "A Vulkan 1.2 capable driver is required; update the graphics driver and start the game again.
+
+SDL reports: ") +
+            mc2::fmt::safe(SDL_GetError());
+        std::fprintf(stderr, "%s
+", text.c_str());
+        std::fflush(stderr);
+        mc2MessageBox(text.c_str(), "MechCommander 2", 0x10, 1);
+        return 1;
+    }
 
     // [HUD-RES-CLAMP v1] (IN-MISSION-DETACH-1 restore): the WINDOW above is
     // created at the real options.cfg resolution (crisp ImGui/defs UI wants a

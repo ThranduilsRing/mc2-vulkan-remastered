@@ -142,7 +142,7 @@ std::vector<std::string> MissingStockFiles(const fs::path& root)
 
 std::string StockMissingMessage(const fs::path& root, const std::vector<std::string>& missing)
 {
-    std::string text = "MechCommander 2 cannot start: required game files were not found.\n\nGame folder: ";
+    std::string text = "MechCommander 2 cannot start: required game files were not found.\n\nFolder searched (the working folder): ";
     std::error_code ec;
     const fs::path absolute = fs::absolute(root, ec);
     text += (ec ? root : absolute).lexically_normal().string();
@@ -150,6 +150,8 @@ std::string StockMissingMessage(const fs::path& root, const std::vector<std::str
     for (const std::string& name : missing) text += "  " + name + "\n";
     text += "\nThe game data is incomplete. Extract every game data zip of the release (mc2-base-pt1.zip and mc2-base-pt2.zip, "
             "on top of the engine files) into the folder above, or run the game from a folder that already contains them. "
+            "mc2-update-*.zip alone is not the game: it only goes on top of the base zips. "
+            "If you start the game from a shortcut, set its Start in folder to the game folder. "
             "File names are matched without regard to upper/lower case.";
     return text;
 }

@@ -807,7 +807,7 @@ endif()
 # gameos's public definitions. Keep their layouts consistent across the link.
 
 # Startup and GUI runtime access the engine device and need these headers directly.
-target_compile_definitions(gameos_main PRIVATE MC2_VULKAN)
+target_compile_definitions(gameos_main PRIVATE MC2_VULKAN MC2_RELEASE_VERSION="${PROJECT_VERSION}")
 target_compile_definitions(gui_runtime PRIVATE MC2_VULKAN)
 target_include_directories(gameos_main PRIVATE
     "${CMAKE_SOURCE_DIR}/3rdparty/volk"
