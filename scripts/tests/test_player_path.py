@@ -24,7 +24,7 @@ def test_stock_scenarios_parse_and_end_with_mark_done():
         assert sc["steps"][-1] == "mark done", n
         assert sc["expect"], f"{n}: a scenario without an expected log line proves nothing"
         assert not any(s.startswith("MC2_BOOT_TO") for s in sc["steps"]), "no boot shortcuts: the menu must be clicked"
-        shortcuts = sorted(set(sc["env"]) & set(pp.STRIP_ENV))
+        shortcuts = sorted(set(sc["env"]) & (set(pp.STRIP_ENV) | {"MC2_BOOT_TO_MECHLAB", "MC2_SOAK_AUTO_PURCHASE", "MC2_PURCHASE_ALL"}))
         # A boot shortcut set through `#! env` is the same shortcut: only these scenarios may use one, each for a state the menu clicks cannot reach.
         assert not shortcuts or n in BOOT_SHORTCUT_SCENARIOS, f"{n}: boot shortcut env {shortcuts}: the menu must be clicked"
     for n in BOOT_SHORTCUT_SCENARIOS:
