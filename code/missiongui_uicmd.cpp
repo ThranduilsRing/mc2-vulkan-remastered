@@ -60,7 +60,7 @@ struct ExplosionProbe {
 //   select <partId|all|lance|class <NAME>|name <substr>>
 //   order move <x> <y> [run|walk]  - MOVETO order via handleOrders (doMove path)
 //   order jump <x> <y>            - jump mode, validation and doJump as in the UI
-//   order attack <targetPartId>    - ATTACK_OBJECT via handleTacticalOrder
+//   order attack <targetPartId> [short|medium|long] - ATTACK_OBJECT via handleTacticalOrder
 //   order stop|hold_fire|free_fire - the corresponding TACTICAL_ORDER_* code
 //   camera <x> <y> [rot] [zoomAlt] - eye->setPosition (swoopy goal-seek) + rot/zoom
 //   camera_follow <partId|off>     - Camera::setCameraTargetId (frame one unit)
@@ -682,8 +682,10 @@ bool MissionInterfaceManager::uiCmdWorld(UiCmdCtx& c)
 		const std::string arg = line.substr(13);
 		char* end = nullptr;
 		const long tid = strtol(arg.c_str(), &end, 10);
-		if (arg.empty() || !end || *end != '\0') {
-			note = "order attack <targetPartId>";
+		const std::string_view word = end;
+		const long range = word.empty() ? FIRERANGE_OPTIMAL : word == " short" ? FIRERANGE_SHORT : word == " medium" ? FIRERANGE_MEDIUM : word == " long" ? FIRERANGE_LONG : FIRERANGE_CURRENT;
+		if (arg.empty() || end == arg.c_str() || range == FIRERANGE_CURRENT) {
+			note = "order attack <targetPartId> [short|medium|long]";
 		} else {
 			GameObjectPtr tobj = ObjectManager->findByPartId(tid);
 			if (!tobj) { result = "blocked"; note = "no such target"; }
@@ -700,7 +702,7 @@ bool MissionInterfaceManager::uiCmdWorld(UiCmdCtx& c)
 					tacOrder.targetWID = tobj->getWatchID();
 					tacOrder.attackParams.type = ATTACK_TO_DESTROY;
 					tacOrder.attackParams.method = ATTACKMETHOD_RANGED;
-					tacOrder.attackParams.range = FIRERANGE_OPTIMAL;
+					tacOrder.attackParams.range = static_cast<FireRangeType>(range);
 					tacOrder.attackParams.pursue = true;
 					tacOrder.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
 					tacOrder.pack(nullptr, nullptr);
@@ -1027,6 +1029,14 @@ bool MissionInterfaceManager::uiCmdReadback(UiCmdCtx& c)
 					extra += b;
 					mc2::fmt::to_buf(b, "  mover: team={:d} cmdr={:d} gui={:d} selected={:d} typeHandle={:d} pilot={}\n", mc2::fmt::as_i32(m->getTeamId()), mc2::fmt::as_i32(m->getCommanderId()), mc2::fmt::as_i32(m->isOnGUI() ? 1 : 0), mc2::fmt::as_i32(m->isSelected() ? 1 : 0), mc2::fmt::as_i32(m->getTypeHandle()), mc2::fmt::safe((pilot && pilot->getName()) ? pilot->getName() : "<none>"));
 					extra += b;
+					if (pilot) {
+						long order[3] = {FIRERANGE_SHORT, FIRERANGE_MEDIUM, FIRERANGE_LONG};
+						mc2::fmt::to_buf(b, "  range_m: reach={:.0f}..{:.0f} preferred={:.0f} short={:.1f} medium={:.1f} long={:.1f} sensor={:.0f} sight={:.0f} onSensor={} seen={}\n", m->getMinFireRange(),
+							m->getMaxFireRange(), m->getOptimalFireRange(), m->getOrderedFireRange(&order[0]), m->getOrderedFireRange(&order[1]), m->getOrderedFireRange(&order[2]),
+							m->getSensorSystem() ? m->getSensorSystem()->getRange() : 0.0f, m->lineOfSightRange() * metersPerWorldUnit,
+							bool(m->contactView.blip), bool(m->contactView.model));
+						extra += b;
+					}
 				}
 
 				// --- draw-path readback -------------------------------------
