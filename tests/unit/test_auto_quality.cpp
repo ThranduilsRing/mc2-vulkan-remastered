@@ -18,15 +18,16 @@ mo::DeviceInfo dev(const char* name, int type, unsigned long long mib, bool rt, 
 TEST_CASE("auto quality/tier table over device descriptions") {
     struct Row { mo::DeviceInfo d; aq::Tier tier; gp::Preset preset; bool textureAuto; };
     const std::vector<Row> rows = {
-        {dev("Intel HD 630", 1, 8192, false, true),   aq::Tier::Standard, gp::Preset::High, false},
+        {dev("Intel HD 630", 1, 8192, false, true),   aq::Tier::SmallMemory, gp::Preset::Low, false},
+        {dev("Radeon 780M, 32 GB RAM", 1, 16384, true, true), aq::Tier::Standard, gp::Preset::High, false},
         {dev("GTX 1050 Ti", 2, 4096, false),           aq::Tier::UltraAutoTextures, gp::Preset::Ultra, true},
         {dev("RTX 2070 SUPER", 2, 8192, true),         aq::Tier::Ultra, gp::Preset::Ultra, false},
         {dev("RX 7900 XTX", 2, 24576, true),           aq::Tier::Ultra, gp::Preset::Ultra, false},
         {dev("RTX 4060", 2, 8188, true),               aq::Tier::Ultra, gp::Preset::Ultra, false},
         {dev("Apple M1", 1, 10922, false, true, true), aq::Tier::Apple, gp::Preset::High, false},
-        {dev("Apple M1 (not flagged)", 1, 10922, false, true), aq::Tier::Standard, gp::Preset::High, false},
-        {dev("2 GB discrete", 2, 2048, false),         aq::Tier::Standard, gp::Preset::High, false},
-        {dev("1 GB discrete", 2, 1024, false),         aq::Tier::Minimum, gp::Preset::Medium, false},
+        {dev("Apple M1, 8 GB", 1, 5461, false, true, true), aq::Tier::Apple, gp::Preset::Low, false},
+        {dev("2 GB discrete", 2, 2048, false),         aq::Tier::SmallMemory, gp::Preset::Low, false},
+        {dev("1 GB discrete", 2, 1024, false),         aq::Tier::SmallMemory, gp::Preset::Low, false},
         {dev("llvmpipe", 4, 16000, false, true),       aq::Tier::Software, gp::Preset::Low, false},
         {dev("GTX 1060 6 GB", 2, 6069, false),         aq::Tier::Ultra, gp::Preset::Ultra, false},
         {dev("GTX 1060 3 GB", 2, 3072, false),         aq::Tier::UltraAutoTextures, gp::Preset::Ultra, true},
@@ -41,14 +42,15 @@ TEST_CASE("auto quality/tier table over device descriptions") {
     CHECK(aq::pickPreset(mo::DeviceInfo{}).preset == gp::Preset::High);   // unknown device: the shipped default
 }
 
-TEST_CASE("auto quality/only the software tier lowers the render scale; ray tracing stays on in every tier") {
+TEST_CASE("auto quality/only a Low pick lowers the render scale; ray tracing stays on in every tier") {
     for (const auto& d : {dev("a", 1, 4096, true), dev("b", 2, 4096, true), dev("c", 2, 8192, true), dev("d", 2, 1024, true), dev("e", 4, 100, true)}) {
         mo::RenderOptions r; gp::Toggles t;
         const aq::Pick p = aq::pickPreset(d);
         aq::applyPick(p, r, t);
         CHECK(r.rtSunShadows);
         CHECK(r.rtTreeShadows);
-        CHECK((r.renderScale < 1.f) == (p.tier == aq::Tier::Software));
+        CHECK((r.renderScale < 1.f) == (p.preset == gp::Preset::Low));
+        CHECK(aq::shownPreset(r, t, d).preset == p.preset);   // the options screen names the pick, not Custom
         CHECK(r.terrainLadder == mo::RenderOptions{}.terrainLadder);
     }
 }
@@ -150,7 +152,7 @@ TEST_CASE("auto quality/an Apple GPU starts at 70 percent render scale with the 
     CHECK(aq::shownPreset(r, t, m1).preset == gp::Preset::High);   // scale 1 with the full ladder is the plain preset
     r.renderScale = 0.9f;
     CHECK(aq::shownPreset(r, t, m1).preset == gp::Preset::Custom);   // any other scale is Custom
-    for (const auto& d : {dev("RTX 4060", 2, 8188, true), dev("GTX 1050 Ti", 2, 4096, false), dev("Intel HD 630", 1, 8192, false, true), dev("RX 7900 XTX", 2, 24576, true)}) {
+    for (const auto& d : {dev("RTX 4060", 2, 8188, true), dev("GTX 1050 Ti", 2, 4096, false), dev("Radeon 780M", 1, 16384, true, true), dev("RX 7900 XTX", 2, 24576, true)}) {
         mo::RenderOptions o; gp::Toggles tt;
         aq::applyPick(aq::pickPreset(d), o, tt);
         CHECK(o.renderScale == 1.f);   // Windows and Linux cards keep full scale
