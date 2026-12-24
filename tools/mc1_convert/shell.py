@@ -14,6 +14,13 @@ W, CYAN, YELLOW, GREEN, GREY = 0xFFFFFF, 0x8CC8F0, 0xF8F08C, 0x18C08C, 0x909090
 CODES = {"1": 0xF02020, "2": YELLOW, "4": CYAN, "5": 0x8090A0, "6": W}
 MENU = (("mainmenu", "mainmenu"), ("briefing", "go:briefing"), ("purchase", "go:purchase"), ("mechbay", "go:mechbay"))
 ROW = 112
+RATE = 10   # C-Bills for one MC1 resource point: our chassis cost about ten times MC1's price
+
+# A new campaign of MC1 (what its first save holds): money, then unit (MC1 profile, our chassis when that variant is missing) and pilot by pilot.
+START = {"mc1_0101": (5000, (("PM100100", "commando|firemoth", "pmw00051"), ("PM100400", "commando|firemoth", "pmw00065"), ("PM101400", "firestarter", "pmw00066"),
+                             ("", "", "pmw00052"))),
+         "mc1dm_01": (10000, (("PM100300", "commando|firemoth", "pmw00087"), ("PM102300", "raven", "pmw00103"), ("PM105400", "centurion", "pmw00102"),
+                              ("PM111400", "bushwacker|centurion", "pmw00096"), ("PM107100", "jaegermech", "pmw00097"), ("", "", "pmw00086")))}
 
 
 def item(kind, x, y, w, h, **more) -> dict:
@@ -77,7 +84,7 @@ def card(row: str) -> list[dict]:
 
 
 def briefing() -> list[dict]:
-    out = [hint("Click a unit twice to deploy it."),
+    out = [hint("Click a unit in the Ready Area twice to deploy it."),
            item("image", 196, 101, 13, 231, Art="lsbdw01.png", Show="!{var.tab}=op"), item("image", 196, 101, 13, 231, Art="lsbdw00.png", Show="{var.tab}=op"),
            item("button", 196, 101, 13, 115, Action="set:tab=op"), item("button", 196, 217, 13, 115, Action="set:tab=mission"),
            item("text", 8, 106, 168, 220, Name="brief", File="brf_{mission}.txt", Size=8, Color=CYAN, Show="!{var.tab}=op"),
@@ -147,14 +154,19 @@ def purchase() -> list[dict]:
 
 def result() -> list[dict]:
     stats = [item("text", 205, y, 45, 11, Text="{lost.%s}" % k, Size=10, Align=1) for k, y in (("enemy", 65), ("enemymechs", 78), ("own", 104), ("ownmechs", 117))]
-    goal = [item("text", 0, 0, 200, 11, Text="{name}", Size=9, Color=GREEN, Row="goal", Show="{done}"), item("text", 0, 0, 200, 11, Text="{name}", Size=9, Color=GREY, Row="goal", Show="!{done}"),
-            item("text", 12, 11, 180, 10, Text="{reward} C-Bills", Size=8, Color=W, Row="goal", Show="{done}")]
-    pilot = [item("text", 3, 1, 90, 9, Text="{rank}", Size=8), item("text", 140, 1, 18, 9, Text="{kills}", Size=8, Color=YELLOW),
-             item("image", 16, 17, 32, 42, Art="pilot_{pilotfile}.png"), item("text", 40, 1, 70, 9, Text="{pilot}", Size=8, Color=GREEN),
-             item("bar", 98, 23, 54, 3, Text="{gunnery}", Color=0x30B8F0), item("bar", 98, 32, 54, 3, Text="{piloting}", Color=0x30B8F0)]
+    goal = [item("rect", 2, 2, 7, 7, Color=GREEN, Show="{done}"), item("rect", 2, 2, 7, 7, Color=GREY, Show="{done}={secondary}"), item("rect", 3, 3, 5, 5, Color=0x101010, Show="{done}={secondary}"),
+            item("text", 14, 0, 186, 11, Text="{name}", Size=9, Color=GREEN, Show="{done}"), item("text", 14, 0, 186, 11, Text="{name}", Size=9, Color=GREY, Show="!{done}"),
+            item("text", 6, 8, 190, 12, Text="Secondary Objectives", Size=10, Color=CYAN, Show="{secondary}"),
+            item("text", 20, 11, 180, 10, Text="{reward} RP", Size=8, Color=W, Show="{done}")]
+    pilot = [item("text", 3, 1, 50, 9, Text="Active", Size=8, Show="!{dead}"), item("text", 3, 1, 50, 9, Text="Killed", Size=8, Color=0xF02020, Show="{dead}"), item("text", 58, 1, 60, 9, Text="{rank}", Size=8),
+             item("text", 142, 1, 18, 9, Text="{kills}", Size=8, Color=YELLOW),
+             item("rect", 4, 16, 49, 10, Color=0xA00818), item("text", 5, 16, 47, 10, Text="{pilot}", Size=8, Color=W), item("text", 5, 28, 25, 28, Text="{chassis}", Size=6, Color=CYAN),
+             item("image", 30, 27, 23, 31, Art="pilot_{pilotfile}.png"), item("bar", 98, 23, 54, 3, Text="{gunnery}", Color=0x30B8F0), item("bar", 98, 32, 54, 3, Text="{piloting}", Color=0x30B8F0)]
     return [item("image", 40, 15, 560, 444, Art="mr_bkgd.png"), item("image", 44, 19, 552, 22, Art="mr_ms00.png", Show="{won}"), item("image", 44, 19, 552, 22, Art="mr_mf00.png", Show="!{won}"),
-            item("text", 370, 25, 58, 11, Text="{reward}", Size=10, Show="{won}"), item("button", 484, 21, 107, 18, Art="mr_ms01.png", ArtOver="mr_ms02.png", Action="next"),
-            *stats, item("list", 50, 157, 206, 180, Name="goal", Source="objectives", RowH=24), *goal,
+            item("text", 370, 25, 58, 11, Text="{reward}", Size=10, Show="{won}"), item("button", 484, 21, 107, 18, Art="mr_ms01.png", ArtOver="mr_ms02.png", Action="next", Show="{won}"),
+            item("button", 484, 21, 107, 18, Art="mr_mf01.png", ArtOver="mr_mf02.png", Action="next", Show="!{won}"),
+            *stats, item("list", 50, 157, 206, 180, Name="goal", Source="objectives", RowH=24), *[{**i, "Row": "goal"} for i in goal],
+            item("list", 50, 362, 190, 90, Name="salvage", Source="salvage", RowH=15), item("text", 2, 1, 186, 12, Text="{mech}   {tons} Ton", Size=9, Color=GREEN, Row="salvage"), *scroll("salvage", 246, 360, 92),
             item("list", 272, 58, 326, 396, Name="flown", Source="flown", Cols=2, RowW=163, RowH=66), *[{**i, "Row": "flown"} for i in pilot]]
 
 
@@ -190,13 +202,28 @@ def picture(raw: bytes):
     return im
 
 
-def write(read_art, pilots: dict[str, str], briefings: dict[str, tuple[str, int]], out: Path) -> int:
+def start_text(variants: dict) -> str:
+    """start.fit: the force a new campaign begins with. variants: MC1 profile -> {csv, variant} of this mod."""
+    out = ["FITini", ""]
+    for mission, (points, force) in START.items():
+        out += [f"[{mission}]", f"l CBills = {points * RATE}"]
+        for i, (profile, unit, pilot) in enumerate(force):
+            own = variants.get(profile)
+            if unit:
+                out += [f'st Unit{i} = "{own["csv"] if own else unit}"', f"l Variant{i} = {own['variant'] if own else 0}"]
+            out.append(f'st Pilot{i} = "mc1_{pilot}"')
+        out.append("")
+    return "\r\n".join(out) + "FITend\r\n"
+
+
+def write(read_art, pilots: dict[str, str], briefings: dict[str, tuple[str, int]], out: Path, variants: dict) -> int:
     """read_art(name) -> bytes or None; pilots: our file stem -> MC1 portrait stem; briefings: mission stem -> (text, operation)."""
     out.mkdir(parents=True, exist_ok=True)
     pages = {"common": ({"Width": 640, "Height": 480}, common())}
-    pages |= {name: ({"Width": 640, "Height": 480, "Background": back, "Font": "agency", **({} if name == "result" else {"Include": "common.fit"})}, make())
+    pages |= {name: ({"Width": 640, "Height": 480, "Background": back, "Font": "agency", "Rate": RATE, **({"Salvage": 1} if name == "result" else {"Include": "common.fit"})}, make())
               for name, (make, back) in SCREENS.items()}
     pages["selection"] = ({"Width": 640, "Height": 480, "Background": "lsbbk00.png", "Include": "common.fit", "Skip": "briefing"}, [hint("Choose a mission.")])
+    (out / "start.fit").write_bytes(start_text(variants).encode("latin-1"))
     wanted = set()
     for name, (head, items) in pages.items():
         (out / f"{name}.fit").write_bytes(fit_text(head, items).encode("latin-1"))
