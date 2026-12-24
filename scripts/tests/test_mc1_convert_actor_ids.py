@@ -262,6 +262,7 @@ class World:
             if i in self.u and self.u[i]["exists"]:
                 t[self.u[i]["status"]] += 1
         return dict(objectSide=side, isCaptured=lambda i: int(i in self.u and self.u[i]["flag"]),
+                    wasEverCapturable=lambda i: i in self.u and self.u[i]["exists"] and self.u[i].get("cap", True),
                     objectExists=lambda i: int(i in self.u and self.u[i]["exists"]), objectStatusCount=tally,
                     isDead=lambda i: int(i in self.u and self.u[i]["status"] >= 6), isAlive=lambda i: 0,
                     distanceToPosition=lambda i, p: -1)
@@ -298,7 +299,8 @@ def test_iscaptured_counts_by_side_for_building_vehicle_group_and_force():
     assert cap(167) == 1 and cap(501) == 5
 
 
-def test_numcapturedeadorfled_counts_each_unit_once():
+def test_numcapturedeadorfled_counts_only_capturable_units_that_are_gone():
+    # 0303, dm_06: "7 - NumCaptureDeadorFled(CLAN_FORCE) < 4" loses the mission; captured trucks and dead escorts are not lost trucks
     plan = _plan916()
     w = World()
     w.add(704, 0)                                  # captured
@@ -308,15 +310,18 @@ def test_numcapturedeadorfled_counts_each_unit_once():
     w.add(717, 0, status=_STATUS["OBJECT_STATUS_DESTROYED"])      # captured AND dead: once
     w.add(728, 1)                                  # live
     w.add(729, 1, exists=False)                    # deferred, not created yet
-    w.add(512, 0, status=_STATUS["OBJECT_STATUS_DESTROYED"])      # a dead player unit is not an enemy kill
+    w.add(512, 0, status=_STATUS["OBJECT_STATUS_DESTROYED"])      # a dead player unit: never made capturable
+    w.u[512]["cap"] = False
     a = _abl916(plan, w)
     n = a["mc1numcaptureddeadorfled"]
-    assert n(165) == 3 and n(166) == 1 and n(167) == 0
-    assert n(501) == 4 and n(500) == 0
+    assert n(165) == 2 and n(166) == 1 and n(167) == 0
+    assert n(501) == 3 and n(500) == 0
     w.u[729].update(exists=True, status=_STATUS["OBJECT_STATUS_DESTROYED"])
-    assert n(167) == 1 and n(501) == 5
+    assert n(167) == 1 and n(501) == 4
     w.u[706]["flag"] = True                         # fled and flagged: still once
-    assert n(501) == 5
+    assert n(501) == 4
+    w.u[705]["cap"] = False                         # a dead escort the script never made capturable
+    assert n(165) == 1 and n(501) == 3
 
 
 def test_unit_vehicle_id_matches_the_fit_member_for_both_start_modes():

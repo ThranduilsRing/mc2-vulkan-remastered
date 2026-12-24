@@ -355,14 +355,11 @@ function mc1GoneOne(integer Id) : boolean;
 	code
 
 		// Dead or fled, for a unit that exists: a mover placed with Exists = 0 is not gone before its objectCreate.
-		// Player and allied movers are never capture targets (stock counts only wasEverCapturable units).
+		// Only a unit the script made capturable counts (MC1's NumCaptureDeadorFled): a dead escort is no lost truck.
 		if (objectExists(Id) == 0) then
 			return(FALSE);
 		endif;
-		if ((Id > 511) AND (Id < 704)) then
-			return(FALSE);
-		endif;
-		if ((Id > 895) AND (Id < 1088)) then
+		if (NOT wasEverCapturable(Id)) then
 			return(FALSE);
 		endif;
 		tallyList[OBJECT_STATUS_NORMAL] = 0;
@@ -415,15 +412,12 @@ function mc1NumCapturedDeadOrFled(integer Unit) : integer;
 
 	code
 
+		// As in MC1, a captured unit is not counted: the scripts want the units that can still be captured or are.
 		mc1UnitRange(Unit, First, Size);
 		N = 0;
 		for i = 0 to (Size - 1) do
-			if (mc1CapturedOne(First + i)) then
+			if (mc1GoneOne(First + i)) then
 				N = N + 1;
-			else
-				if (mc1GoneOne(First + i)) then
-					N = N + 1;
-				endif;
 			endif;
 		endfor;
 		return(N);
