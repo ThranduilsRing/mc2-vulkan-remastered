@@ -1325,6 +1325,11 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/repair_sensor_remove.inc" CONT
 mc2_height_slice(repair_sensor_pool code/contact.cpp
     "SensorSystemPtr SensorSystemManager::newSensor (void)" "void SensorSystemManager::destroy (void)")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/repair_sensor_pool.inc" CONTENT "${repair_sensor_pool}")
+mc2_height_slice(sensor_team_contacts code/contact.cpp
+    "long SensorSystem::getTeamContacts (" "//***************************************************************************
+// TEAM SENSOR SYSTEM class")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/sensor_team_contacts.inc" CONTENT "${sensor_team_contacts}")
+set_source_files_properties(test_contact_transitions.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 target_sources(mc2_tests PRIVATE test_repair_deploy.cpp)
 set_source_files_properties(test_repair_deploy.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(radio_playback code/gamesound.cpp
