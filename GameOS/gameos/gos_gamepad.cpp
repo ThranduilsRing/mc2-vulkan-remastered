@@ -173,7 +173,8 @@ void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out,
         mouse(2, down(kFire2));
         mouse(1, down(kFire3));
         key(SDL_SCANCODE_F7, down(kChangeView));
-        key(SDL_SCANCODE_F8, down(kTakeMech));
+        key(SDL_SCANCODE_SPACE, down(kJump));
+        key(SDL_SCANCODE_T, down(kTargetLock));
     } else {
         key(SDL_SCANCODE_UP, s.ly > kStickKey);
         key(SDL_SCANCODE_DOWN, s.ly < -kStickKey);
@@ -190,6 +191,7 @@ void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out,
         out->wheel = (s.rt - s.lt) * kZoomRate * dt;
         if (out->wheel != 0.0f) out->any = true;
     }
+    key(SDL_SCANCODE_F8, down(kTakeMech));
     key(SDL_SCANCODE_ESCAPE, down(kMenu));
     if (out->cursorDx != 0.0f || out->cursorDy != 0.0f || out->aimDx != 0.0f || out->aimDy != 0.0f) out->any = true;
 }

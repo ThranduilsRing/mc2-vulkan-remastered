@@ -17,14 +17,15 @@ inline constexpr const char* kSourceNames[kSourceCount] = {"A", "B", "X", "Y", "
 // The name printed on the connected pad's own button (Cross, Circle, ...), else kSourceNames. Defined in gos_gamepad.cpp.
 const char* sourceLabel(int source);
 
-enum Action : int { kFire1, kFire2, kFire3, kChangeView, kTakeMech, kSelect, kCommand, kRotateLeft, kRotateRight, kMenu, kActionCount };
+enum Action : int { kFire1, kFire2, kFire3, kChangeView, kTakeMech, kSelect, kCommand, kRotateLeft, kRotateRight, kJump, kTargetLock, kMenu, kActionCount };
 // Token in the saved string, and the label of the options row.
-inline constexpr const char* kActionTokens[kActionCount] = {"FIRE1", "FIRE2", "FIRE3", "VIEW", "TAKE", "SELECT", "COMMAND", "ROTL", "ROTR", "MENU"};
+inline constexpr const char* kActionTokens[kActionCount] = {"FIRE1", "FIRE2", "FIRE3", "VIEW", "TAKE", "SELECT", "COMMAND", "ROTL", "ROTR", "JUMP", "LOCK", "MENU"};
 inline constexpr const char* kActionNames[kActionCount] = {"Pilot: fire 1", "Pilot: fire 2", "Pilot: fire 3", "Pilot: change view", "Pilot: take / release mech",
-                                                           "Tactical: select", "Tactical: command", "Tactical: rotate left", "Tactical: rotate right", "Menu / pause"};
+                                                           "Tactical: select", "Tactical: command", "Tactical: rotate left", "Tactical: rotate right",
+                                                           "Pilot: jump jets", "Pilot: target lock", "Menu / pause"};
 
 struct Bindings {
-    std::array<int, kActionCount> src{kSrcRT, kSrcLT, kSrcRB, kSrcY, kSrcA, kSrcA, kSrcB, kSrcLB, kSrcRB, kSrcStart};   // the shipped defaults
+    std::array<int, kActionCount> src{kSrcRT, kSrcLT, kSrcRB, kSrcY, kSrcBack, kSrcA, kSrcB, kSrcLB, kSrcRB, kSrcDUp, kSrcDRight, kSrcStart};   // the shipped defaults
     bool operator==(const Bindings&) const = default;
 };
 inline constexpr Bindings kDefaultBindings{};
