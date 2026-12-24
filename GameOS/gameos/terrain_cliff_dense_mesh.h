@@ -141,9 +141,13 @@ inline int32_t packCliffWord(int D, int nw, int ne, int sw, int se) {
                                 | (static_cast<uint32_t>(sw & 63) << 20) | (static_cast<uint32_t>(se & 63) << 26));
 }
 
-// TRIAL (not committed): MC2_CLIFF_TRIAL_RAMP (wu, default 24; above 63 the stored distance counts 2 wu a step) and MC2_CLIFF_TRIAL_HLIM (percent, 0 = off).
+// The relief ramp (wu of foot distance over which the relief rises; owner look r6 picked 126 over 24/63: no straight wall).
+// Steepest slope of smoothstep(0, ramp, d) * amp is 1.5 * amp / ramp.
+constexpr float cliffReliefMaxSlope(float amp, float rampWu) { return 1.5f * amp / rampWu; }
+constexpr int kCliffReliefRampWu = 126;
+// TRIAL (not committed): MC2_CLIFF_TRIAL_RAMP (wu, default kCliffReliefRampWu; above 63 the stored distance counts 2 wu a step) and MC2_CLIFF_TRIAL_HLIM (percent, 0 = off).
 inline int cliffTrialEnv(const char* name, int dflt) { const char* v = std::getenv(name); return v ? std::atoi(v) : dflt; }
-inline int cliffTrialRamp() { static const int v = std::clamp(cliffTrialEnv("MC2_CLIFF_TRIAL_RAMP", 24), 1, 126); return v; }
+inline int cliffTrialRamp() { static const int v = std::clamp(cliffTrialEnv("MC2_CLIFF_TRIAL_RAMP", kCliffReliefRampWu), 1, 126); return v; }
 inline int cliffTrialHlim() { static const int v = std::clamp(cliffTrialEnv("MC2_CLIFF_TRIAL_HLIM", 0), 0, 100); return v; }
 inline int cliffTrialFine() { static const int v = cliffTrialEnv("MC2_CLIFF_TRIAL_FINE", 0); return v; }
 inline int cliffTrialStep() { return cliffTrialRamp() > 63 ? 2 : 1; }
