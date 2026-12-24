@@ -21,6 +21,7 @@ constexpr uint32_t kPerTile = 32;
 constexpr float kTileWidth = 256.0f;
 constexpr float kReach = 224.0f;
 constexpr float kLifetime = 3.0f;
+constexpr float kClockSlack = 0.25f;     // a clock that steps back by less than this is the frame order of the passes, not a reset
 constexpr float kStepLifetime = 1.25f;   // 1087: a step's rings are gone then (wr_stepRing), so a foot plant leaves the tiles
 
 // std430, binding 13 of the water material. XY is MC2 east/north (Z up).
@@ -152,9 +153,12 @@ public:
     Stats takeStats() { Stats s{submits_, wetVisible_, emitted_, wet_, vis_, firstX_, firstY_, firstVx_, firstVy_}; submits_ = wetVisible_ = emitted_ = wet_ = vis_ = 0; return s; }
     void advance(float now) {
         if (!std::isfinite(now)) return;
-        if (time_ >= 0 && (now < time_ || now - time_ > 5.0f)) clear();
-        const float dt = time_ < 0 ? 0 : now - time_;
-        time_ = now;
+        // 1167: the movers submit with the frame's clock and the water pass with a later one, so the time steps back by a frame or two
+        // again and again. That is no reset: clearing here wiped every wake and ring every few frames (they flickered). Only a real
+        // reset (the mission or replay clock back by more than kClockSlack) discards the history; a small step back changes nothing.
+        if (time_ >= 0 && (now < time_ - kClockSlack || now - time_ > 5.0f)) clear();
+        const float dt = time_ < 0 ? 0 : std::max(now - time_, 0.0f);
+        time_ = time_ < 0 ? now : std::max(time_, now);
         uint32_t live = 0;
         for (uint32_t i = 0; i < count_; ++i) {
             auto& stamp = events_[i].stamp;

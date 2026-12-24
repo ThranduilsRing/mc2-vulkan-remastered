@@ -794,3 +794,17 @@ TEST_CASE("WaterRocks/change: the foam of a prop that falls goes in small steps,
     shown.set(std::span<const Circle>(fallen).first(2), false); shown.advance(50.75f);
     CHECK(shown.items()[2].keep == 0.5f);
 }
+
+TEST_CASE("WaterReactive/1167 a clock a frame back is no reset, a mission clock reset is") {
+    Buffer b;
+    b.submit(1, 1.0f, 0, 0, 20, true, true, true);
+    b.submit(1, 1.3f, 5, 0, 20, true, true, true);   // a trail stamp each 0.25 s
+    const uint32_t before = b.size();
+    REQUIRE(before >= 1);
+    b.advance(1.3f - 1.0f / 30.0f);                  // the movers' clock: a frame behind the water pass
+    CHECK(b.size() == before);
+    b.advance(1.3f - 0.2f);
+    CHECK(b.size() == before);
+    b.advance(0.2f);                                 // a mission restart
+    CHECK(b.size() == 0);
+}
