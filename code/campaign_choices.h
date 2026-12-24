@@ -16,6 +16,7 @@ struct Campaign {
     std::set<std::string> needs;            // every pack the campaign's own mod.json asks for
     mc2::rules::GameRules base;             // the campaign as its makers shipped it
     bool running = false;                   // a campaign in progress: the packs its mechs may come from stay
+    std::set<std::string> kept;             // running: the other unit packs that were on when the screen opened (keepUnits)
     bool installed(std::string_view id) const {
         return std::ranges::find(autoPacks, id) != autoPacks.end() || std::ranges::any_of(addons, [&](const auto& a) { return a.id == id; });
     }
@@ -61,15 +62,24 @@ inline std::vector<UnitBox> unitBoxes(const Campaign& c) {
 }
 inline bool compatBox(const UnitBox& box) { return box.packs.front() == "compat-core" || mc2::mods::compatBase(box.packs.front()); }
 inline bool needed(const Campaign& c, const UnitBox& box) { return std::ranges::any_of(box.packs, [&](const auto& id) { return c.needs.contains(id); }); }
-// Mechs of these packs can be in the company of a running campaign, and the full list never let a player switch them there either.
-inline bool fixedByStart(const Campaign& c, const UnitBox& box) { return c.running && mc2::mods::autoPack(box.packs.front()); }
+// The company of a running campaign can own mechs of every unit pack that is on. Without the pack a reload drops them, so this screen never
+// takes one away: not with its box, not with VANILLA ONLY, not with RESET ALL.
+inline void keepUnits(Campaign& c, const mc2::rules::GameRules& g) {
+    c.kept.clear();
+    if (!c.running) return;
+    for (const auto& box : unitBoxes(c)) for (const auto& id : box.packs) if (!c.needs.contains(id) && packOn(c, g, id)) c.kept.insert(id);
+}
+inline bool keepsAny(const Campaign& c, const mc2::rules::GameRules& g) { return std::ranges::any_of(c.kept, [&](const auto& id) { return packOn(c, g, id); }); }
+inline bool fixedByStart(const Campaign& c, const mc2::rules::GameRules& g, const UnitBox& box) {
+    return c.running && (mc2::mods::autoPack(box.packs.front()) || std::ranges::any_of(box.packs, [&](const auto& id) { return c.kept.contains(id) && packOn(c, g, id); }));
+}
 inline Tick unitTick(const Campaign& c, const mc2::rules::GameRules& g, const UnitBox& box) {
     const auto on = std::ranges::count_if(box.packs, [&](const auto& id) { return packOn(c, g, id); });
     if (on == 0) return Tick::Off;
     return compatBox(box) || on == static_cast<long>(box.packs.size()) ? Tick::On : Tick::Mixed;
 }
 inline void setUnits(const Campaign& c, mc2::rules::GameRules& g, const UnitBox& box, bool on) {
-    if (needed(c, box) || fixedByStart(c, box)) return;
+    if (needed(c, box) || fixedByStart(c, g, box)) return;
     if (mc2::mods::autoPack(box.packs.front())) nameAutoPacks(c, g);
     for (const auto& id : box.packs) setPack(g, id, on && (!compatBox(box) || id == box.packs.front()));
 }
@@ -110,16 +120,17 @@ inline bool isVanilla(const Campaign& c, const mc2::rules::GameRules& g) {
     for (const auto& id : mc2::mods::split(g.mods)) if (id != mc2::mods::kChosenPacks && !c.needs.contains(id) && (id.starts_with('@') || c.installed(id))) return false;
     return std::ranges::none_of(c.autoPacks, [&](const auto& id) { return !c.needs.contains(id) && packOn(c, g, id); });
 }
-// A running campaign that has BT2018 or MW5 mechs cannot give them back.
-inline bool canBeVanilla(const Campaign& c, const mc2::rules::GameRules& g) {
-    return !c.running || std::ranges::none_of(c.autoPacks, [&](const auto& id) { return !c.needs.contains(id) && packOn(c, g, id); });
-}
+// A running campaign cannot give back the packs its mechs may come from.
+inline bool canBeVanilla(const Campaign& c, const mc2::rules::GameRules& g) { return !c.running || !keepsAny(c, g); }
 // As shipped, except for the packs a running campaign cannot give back.
 inline void reset(const Campaign& c, mc2::rules::GameRules& g) {
     auto clean = vanilla(c);
     if (!canBeVanilla(c, g)) {
-        if (!mc2::mods::selected(g.mods, mc2::mods::kChosenPacks)) clean.mods = "-";
-        else for (const auto& id : c.autoPacks) setPack(clean, id, packOn(c, g, id));
+        // A list from before kChosenPacks stays one: its BT2018 and MW5 go on mounting by themselves.
+        const bool chosen = mc2::mods::selected(g.mods, mc2::mods::kChosenPacks);
+        if (!chosen) clean.mods.clear();
+        for (const auto& id : c.kept) if (chosen || !mc2::mods::autoPack(id)) setPack(clean, id, packOn(c, g, id));
+        if (clean.mods.empty()) clean.mods = "-";
     }
     g = clean;
 }

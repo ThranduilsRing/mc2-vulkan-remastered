@@ -1587,8 +1587,23 @@ TEST_CASE("game rules: the campaign options screen: vanilla means no packs, one 
     // A running campaign from an old save: its BT2018 mechs stay, whatever is reset.
     c.running = true;
     g = newCampaignDefaults();
+    ch::keepUnits(c, g);
     CHECK_FALSE(ch::canBeVanilla(c, g));
     ch::reset(c, g);
     CHECK(ch::unitTick(c, g, boxes[1]) == ch::Tick::On);
-    CHECK(ch::unitTick(c, g, boxes[0]) == ch::Tick::Off);
+    // The same with MC2X mechs only: the box, VANILLA ONLY and RESET ALL leave the pack in, with and without the kChosenPacks mark.
+    c.autoPacks.clear();
+    c.needs.clear();
+    for (const char* mods : {"compat-core", "compat-core,@chosen-packs"}) {
+        g = {};
+        g.mods = mods;
+        ch::keepUnits(c, g);
+        CHECK_FALSE(ch::canBeVanilla(c, g));
+        const auto running = ch::unitBoxes(c);
+        ch::setUnits(c, g, running[0], false);
+        ch::reset(c, g);
+        CHECK(ch::unitTick(c, g, running[0]) == ch::Tick::On);
+        ch::setUnits(c, g, running[1], true);   // a pack that was off can still be added
+        CHECK(ch::unitTick(c, g, running[1]) == ch::Tick::On);
+    }
 }
