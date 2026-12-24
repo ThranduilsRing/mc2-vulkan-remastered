@@ -178,7 +178,7 @@ FilePtr tglLogFile = static_cast<FilePtr>(nullptr);
 //It sets up a pointer to the multi-shape so that animation data for each
 //Node in the Multi-Shape can be loaded.
 //It mallocs memory.
-long TG_AnimateShape::LoadTGMultiShapeAnimationFromASE (mc2::czstring fileName, TG_TypeMultiShapePtr shape, bool skipIfBinary, bool forceMakeBinary)
+long TG_AnimateShape::LoadTGMultiShapeAnimationFromASE (mc2::czstring fileName, TG_TypeMultiShapePtr shape, bool skipIfBinary, bool forceMakeBinary, bool saveBinary)
 {
 	bindingId_ = nextAnimationBindingId();
 	//------------------------------------------------------
@@ -548,7 +548,8 @@ long TG_AnimateShape::LoadTGMultiShapeAnimationFromASE (mc2::czstring fileName, 
 		free(aseContents);
 		aseContents = nullptr;
 		
-		if (!mc2::vfs::matchDataActive()) SaveBinaryCopy(binaryFileName);
+		// 1177: a mod clip (anims.json) must not leave a binary copy in the base data/tgl.
+		if (saveBinary && !mc2::vfs::matchDataActive()) SaveBinaryCopy(binaryFileName);
 	}
 
 	return(0);
