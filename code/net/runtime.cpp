@@ -1427,6 +1427,7 @@ void testUserDirectoryLifecycle() {
             CHECK(lobby.error.starts_with("CpuPhongRetire was changed"));
             CHECK_FALSE(lobbyReading);
             closeLobby(); restored();
+            phongTainted = false;   // only the solo mission below may set the mark again
             beginMission("mc2_01", 1); endMission();   // a solo mission with the changed value, then the option back
             choose(false);
             openLobby(true, "invalid", "mc2_01");
