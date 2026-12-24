@@ -633,7 +633,7 @@ union RouteMissionStorage {
     RouteMissionStorage() : owner() {}
     ~RouteMissionStorage() { owner.release(); }
 };
-struct RouteTeam : Team { RouteTeam() { id = 0; } };
+struct RouteTeam : Team { RouteTeam(long teamId = 0) { id = teamId; } };
 TEST_CASE("StatusRatingProduction/pilotless mechs are safe to inspect") {
     MovementWorld world;
     world.mech->detachPilot();
@@ -1056,6 +1056,8 @@ struct Contact : StandingRouteWorld {
         glm::vec3 origin(0.0f, 0.0f, 0.0f);
         mech.setPosition(origin);
         vehicle.attach(vehiclePilot, 2, vehicleX, 0.0f);
+        saved.keep(Team::relations[1][0]);
+        Team::relations[1][0] = RELATION_ENEMY;   // the vehicle (team 1) is the mech's enemy unless a test says otherwise
         vehiclePilot.setVehicle(&vehicle);
         objects->entries[1] = &mech;
         objects->entries[2] = &vehicle;
@@ -1112,7 +1114,7 @@ TEST_CASE("VehicleContact/a heavy hovercraft blocks a ground mech, an airborne o
 TEST_CASE("VehicleContact/a crush that the vehicle's team refuses (no pain) leaves it alive and blocking, with no crush flag") {
     using namespace vehicle_contact_test;
     Contact world(10.0f);
-    RouteTeam vehicleTeam;
+    RouteTeam vehicleTeam(1);   // the vehicle's own team
     world.saved.keep(Team::noPain[1]);
     Team::teams[1] = &vehicleTeam;
     Team::noPain[1] = true;
@@ -1162,7 +1164,7 @@ TEST_CASE("VehicleContact/a vehicle withdrawn from the map (not tangible) is pas
 TEST_CASE("VehicleContact/a ram order against a vehicle that blocks hits it at the boundary and does not pass through") {
     using namespace vehicle_contact_test;
     Contact world(10.0f);
-    RouteTeam vehicleTeam;
+    RouteTeam vehicleTeam(1);   // the vehicle's own team
     world.saved.keep(Team::teams);
     Team::teams[1] = &vehicleTeam;
     world.vehicle.tons = 60.0f;   // heavier than half the mech: blocks
@@ -1212,7 +1214,7 @@ TEST_CASE("VehicleContact/the same blocked mech without a ram order stops and de
 TEST_CASE("VehicleContact/the cell-based net crushes a light vehicle the mech overlaps") {
     using namespace vehicle_contact_test;
     Contact world(10.0f);   // inside the 32 wu radius sum
-    RouteTeam vehicleTeam;
+    RouteTeam vehicleTeam(1);   // the vehicle's own team
     world.saved.keep(Team::teams);
     Team::teams[1] = &vehicleTeam;
     world.vehicle.type.handleCollision(&world.vehicle, &world.mech);
@@ -1222,12 +1224,59 @@ TEST_CASE("VehicleContact/the cell-based net crushes a light vehicle the mech ov
 TEST_CASE("VehicleContact/the cell-based net spares a light vehicle in the mech's cell that the mech does not overlap") {
     using namespace vehicle_contact_test;
     Contact world(45.0f);   // the same map cell, past the radius sum: not touched, so it lives
-    RouteTeam vehicleTeam;
+    RouteTeam vehicleTeam(1);   // the vehicle's own team
     world.saved.keep(Team::teams);
     Team::teams[1] = &vehicleTeam;
     world.vehicle.type.handleCollision(&world.vehicle, &world.mech);
     CHECK_FALSE(world.vehicle.isDestroyed());
     CHECK_FALSE(world.vehicle.deadByCrushed);
+}
+
+namespace vehicle_contact_test {
+// The vehicle's team 1 becomes an ally of the mech's team 0 (an unset team 1 is an enemy to everyone).
+struct AllyTeam {
+    RouteTeam team{1};
+    AllyTeam(Contact& world) {
+        world.saved.keep(Team::teams);
+        world.saved.keep(Team::relations[1][0]);
+        Team::teams[1] = &team;
+        Team::relations[1][0] = RELATION_FRIENDLY;
+    }
+};
+}
+
+TEST_CASE("VehicleContact/an ordered mech passes its own side's vehicle: no stop and no damage, light or heavy") {
+    using namespace vehicle_contact_test;
+    Contact world(10.0f);
+    AllyTeam ally(world);
+    CHECK_FALSE(world.step(false));
+    CHECK_FALSE(world.vehicle.isDestroyed());
+    world.vehicle.tons = 60.0f;
+    CHECK_FALSE(world.step(false));
+    CHECK_FALSE(world.vehicle.isDestroyed());
+}
+
+TEST_CASE("VehicleContact/an ordered mech still crushes an enemy light vehicle in its way") {
+    using namespace vehicle_contact_test;
+    Contact world(10.0f);
+    CHECK_FALSE(world.step(false));
+    CHECK(world.vehicle.isDestroyed());
+}
+
+TEST_CASE("VehicleContact/the piloted mech still crushes its own side's light vehicle") {
+    using namespace vehicle_contact_test;
+    Contact world(10.0f);
+    AllyTeam ally(world);
+    CHECK_FALSE(world.step(true));
+    CHECK(world.vehicle.isDestroyed());
+}
+
+TEST_CASE("VehicleContact/the cell-based net spares the vehicle of an unpiloted mech's own side") {
+    using namespace vehicle_contact_test;
+    Contact world(10.0f);
+    AllyTeam ally(world);
+    world.vehicle.type.handleCollision(&world.vehicle, &world.mech);
+    CHECK_FALSE(world.vehicle.isDestroyed());
 }
 
 TEST_CASE("TorsoLimit/updateDynamics clamps a mech whose saved limit is garbage to the default limit") {

@@ -47,6 +47,7 @@ void BattleMech::resolveVehicleContacts (glm::vec3& newPosition, glm::vec3& vel,
 			step.fromX = position.x; step.fromY = position.y; step.toX = newPosition.x; step.toY = newPosition.y;
 			step.toVehicleCell = (newCellRow == vehCellRow) && (newCellCol == vehCellCol);
 			mc2::collision::VehicleFacts veh;
+			veh.friendly = other->isFriendly(getTeam());
 			veh.exists = other->getExists(); veh.tangible = other->getTangible(); veh.destroyed = other->isDestroyed(); veh.disabled = other->isDisabled();
 			veh.tons = other->getTonnage(); veh.extent = other->getExtentRadius(); veh.level = other->getMoveLevel(); veh.x = op.x; veh.y = op.y;
 			const mc2::collision::StepResult result = mc2::collision::mechStepVsVehicle(step, veh);
