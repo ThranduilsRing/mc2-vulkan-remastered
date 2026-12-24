@@ -34,6 +34,9 @@ _CLAN_DEAD_FLAG = re.compile(r"\bClanForceDead\b", re.IGNORECASE)
 _FAILS = re.compile(r"^[^;]*?\bthen\s*SetObjectiveStatus\s*\(\s*\d+\s*,\s*FAILED\b", re.IGNORECASE)
 _FAILS_AFTER_ASSIGN = re.compile(r"^[^;]*;\s*if\s*\(+\s*\w*isdead\w*\s*\(\s*\w+\s*\)\s*\)+\s*then\s*SetObjectiveStatus\s*\(\s*\d+\s*,\s*FAILED\b", re.IGNORECASE)
 _CAPTURE_CALLS = ("iscaptured", "mc1iscaptured", "numcapturedeadorfled", "mc1numcapturedeadorfled")
+_ONLY_FAILS = re.compile(r"\s*==\s*INCOMPLETE\s*\)\s*then\s*SetObjectiveStatus\s*\(\s*\d+\s*,\s*FAILED\s*\)\s*;\s*endif", re.IGNORECASE)
+_CAPTURE_BEFORE = re.compile(r"\biscaptured\s*\(\s*$", re.IGNORECASE)
+_ACTIVATE_BEFORE = re.compile(r"\bsetobjectactive\s*\(\s*$", re.IGNORECASE)
 _FORCE_CALLS = ("isdead", "isdeadorfled", "numdead", "numdeadorfled", "mc1isdead", "mc1numdead", "mc1isdeadorfled",
                 "iscaptured", "numcapturedeadorfled")
 
@@ -49,9 +52,19 @@ def _segments(src: str) -> list[tuple[int, int, int]]:
     marks = []
     for c in abl_text.find_calls(src, "checkobjectivestatus"):
         m = _INT.match(c.args[0]) if len(c.args) == 1 else None
-        if m and _INCOMPLETE.match(src, c.close_paren + 1):
+        if m and _INCOMPLETE.match(src, c.close_paren + 1) and not _ONLY_FAILS.match(src, c.close_paren + 1):   # a one-line "fail what is undecided" block opens no objective
             marks.append((int(m.group(1)), c.name_start))
     return [(n, s, marks[i + 1][1] if i + 1 < len(marks) else len(src)) for i, (n, s) in enumerate(marks)]
+
+
+def _building_kind(seg: str, at: int, until: int) -> str | None:
+    """capture when a capture call names this building (wraps the call, or follows it before the next building call), None for an activation (SetObjectActive), else destroy."""
+    before = seg[max(0, at - 40):at]
+    if _ACTIVATE_BEFORE.search(before):
+        return None
+    if _CAPTURE_BEFORE.search(before) or re.search(r"\biscaptured\s*\(", seg[at:min(until, at + 400)], re.IGNORECASE):
+        return "capture"
+    return "destroy"
 
 
 def _protects(seg: str, at: int) -> bool:
@@ -109,7 +122,7 @@ def drive_targets(sources: list[str], anchors: dict, mission: Mc1Mission, side: 
         calls = abl_text.find_calls(src)
         for obj, start, end in _segments(src):
             seg = src[start:end]
-            captured = re.search(r"\biscaptured\s*\(", seg, re.IGNORECASE) is not None
+            building_calls = [o.name_start - start for o in calls if start <= o.name_start < end and o.name.lower() == "getterrainobjectpartid"]
             items: list[tuple[int, dict]] = []
             for c in calls:
                 if not start <= c.name_start < end:
@@ -118,8 +131,10 @@ def drive_targets(sources: list[str], anchors: dict, mission: Mc1Mission, side: 
                 if low == "getterrainobjectpartid" and len(c.args) == 2:
                     m = [_INT.match(a) for a in c.args]
                     a = anchors.get((int(m[0].group(1)), int(m[1].group(1)))) if all(m) else None
-                    if a is not None and not _protects(seg, c.name_start - start):
-                        items.append((c.name_start, {"kind": "capture" if captured else "destroy", "x": a.x, "y": a.y,
+                    off = c.name_start - start
+                    kind = _building_kind(seg, off, min([b for b in building_calls if b > off], default=len(seg)))
+                    if a is not None and kind and not _protects(seg, off):
+                        items.append((c.name_start, {"kind": kind, "x": a.x, "y": a.y,
                                                      "ref": f"building {m[0].group(1)},{m[1].group(1)}"}))
                 elif low in ("isdead", "mc1isdead", "getobjectposition") and c.args and _INT.match(c.args[0])                         and 0 <= int(c.args[0]) - MC1_LOOSE_BASE < len(loose):
                     p = loose[int(c.args[0]) - MC1_LOOSE_BASE]   # an ungrouped mover named 512000 + k (0205 train cars)
@@ -129,11 +144,13 @@ def drive_targets(sources: list[str], anchors: dict, mission: Mc1Mission, side: 
                                          for o in calls if start <= o.name_start < end)   # only a capture call on this very force makes its units capture targets
                     for k, u in enumerate([] if _protects(seg, c.name_start - start) else _force_units(mission, 1)):
                         items.append((c.name_start + k * 1e-6, unit(u, f"CLAN_FORCE unit {u.index}", "capture" if named_captured else "destroy")))
-                elif low in ("isdead", "isdeadorfled", "numdead", "mc1isdead", "mc1numdead", "mc1isdeadorfled") and c.args:
+                elif low in ("isdead", "isdeadorfled", "numdead", "mc1isdead", "mc1numdead", "mc1isdeadorfled") + _CAPTURE_CALLS and c.args:
                     g = _GROUP.match(c.args[0])
+                    group_captured = any(o.name.lower() in _CAPTURE_CALLS and o.args and o.args[0].strip().lower() == c.args[0].strip().lower()
+                                         for o in calls if start <= o.name_start < end)
                     units = _group_units(mission, _GROUP_COMMANDER[g.group(1).lower()], int(g.group(2))) if g and not _protects(seg, c.name_start - start) else []
                     for k, u in enumerate(units):
-                        items.append((c.name_start + k * 1e-6, unit(u, f"{g.group(1)}({g.group(2)}) unit {u.index}", "group")))
+                        items.append((c.name_start + k * 1e-6, unit(u, f"{g.group(1)}({g.group(2)}) unit {u.index}", "capture" if group_captured else "group")))
             if not any("CLAN_FORCE" in t["ref"] for _, t in items) and _CLAN_DEAD_FLAG.search(seg):
                 for k, u in enumerate(_force_units(mission, 1)):   # 0305: success is ClanForceDead, the protected buildings only fail
                     items.append((end - 1 + k * 1e-6, unit(u, f"CLAN_FORCE unit {u.index}", "destroy")))

@@ -272,3 +272,32 @@ def test_only_a_capture_call_on_the_same_force_makes_its_units_capture_targets()
     """
     t = drive.drive_targets([src], {(1, 2): SimpleNamespace(x=30.0, y=40.0)}, _force_mission(), 120)
     assert [(x["objective"], x["kind"]) for x in t if "CLAN_FORCE" in x["ref"]] == [(0, "destroy"), (0, "destroy"), (1, "capture"), (1, "capture")]
+
+
+def test_0403_shape_activation_calls_and_other_buildings_are_no_capture_legs():
+    # 0403: the objective block holds alarm SetObjectActive(building) calls and one captured building; only the captured one is a leg
+    src = """
+    if (checkObjectiveStatus(2) == INCOMPLETE) then setObjectiveStatus(2, FAILED); endif;
+    if (checkObjectiveStatus(1) == INCOMPLETE) then
+        SetObjectActive(getTerrainObjectPartID(5,6), TRUE);
+        x = getterrainobjectpartid(1,2);
+        if (isDead(x)) then a = 1; endif;
+        y = getterrainobjectpartid(3,4);
+        if (IsCaptured(y) == 1) then a = 2; endif;
+    endif;
+    """
+    anchors = {(5, 6): SimpleNamespace(x=1.0, y=1.0), (1, 2): SimpleNamespace(x=30.0, y=40.0), (3, 4): SimpleNamespace(x=70.0, y=80.0)}
+    t = drive.drive_targets([src], anchors, _mission(), 120)
+    assert [(x["objective"], x["kind"], x["x"]) for x in t] == [(1, "destroy", 30.0), (1, "capture", 70.0)]
+
+
+def test_a_group_named_by_a_capture_call_gets_capture_legs():
+    src = """
+    if (checkObjectiveStatus(0) == INCOMPLETE) then
+        if (mc1IsCaptured(ClanStar(1)) >= 2) then a = 1; endif;
+        if (NumDeadorFled(ClanStar(1)) >= 4) then SetObjectiveStatus(0,FAILED); endif;
+    endif;
+    """
+    m = _mission(parts=[SimpleNamespace(index=5, x=300.0, y=400.0, exists=True, commander_id=1)], groups=[Mc1Group(1, 1, (5,))])
+    t = drive.drive_targets([src], {}, m, 120)
+    assert t and {x["kind"] for x in t} == {"capture"}
