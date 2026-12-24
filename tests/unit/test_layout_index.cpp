@@ -70,7 +70,7 @@ TEST_CASE("broken mod list assignments validate the real three list paths") {
     LogisticsPilotListBoxItem::s_templateItem = &pilot;
     MechListBoxItem::s_templateItem = &mech;
     for (const char* value : std::array<const char*, 4>{nullptr, "Animation3", "Animation4", "Animation9"}) {
-        INFO(value ? value : "missing key");
+        INFO(std::string(value ? value : "missing key"));
         FitIniFile file{value};
         const long parsed = value ? value[9] - '0' : -1;
         const long expected4 = parsed >= 0 && parsed < 4 ? parsed : -1;
