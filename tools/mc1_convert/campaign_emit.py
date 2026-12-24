@@ -152,36 +152,34 @@ def convert_campaign(mc1_root: Path, keys: list[str], template_root: Path, out_m
 _LANCE_IDS = ([512 + g * 12 + k for g in range(3) for k in range(4)] + [540 + g * 12 + k for g in range(1, 3) for k in range(4)])
 
 
-def _campaign_fit(text: str, sample: bool = False) -> tuple[str, list[tuple[int, int]]]:
-    """The mission FIT for a launch from the mech bay, and [(part, id its scripts use)] of the units the mission hands to the player.
-    A campaign launch drops every part of commander 0 (code/mission_init_load.cpp initSpawnActors), so inactive ones and vehicles move to
-    commander 3, team 0. Object numbers over 1188 become hex: the menu reads a decimal one as "needs the MC2X pack"."""
+def _campaign_fit(text: str, sample: bool = False) -> tuple[str, list[tuple[int, bool]]]:
+    """The mission FIT for a launch from the mech bay, and [(id its scripts use, already active)] of the units the mission gives the player.
+    A campaign launch drops every part of commander 0 but the link-up units, which the FIT calls "destroyed" (code/mission_init_load.cpp
+    initSpawnActors). Those stand shut down, off the unit bar and the minimap, and join when a script wakes them: MC1's inactive units,
+    and its active vehicles too, which mc1CampaignForce wakes at once.
+    Object numbers over 1188 become hex: the menu reads a decimal one as "needs the MC2X pack"."""
     text = re.sub(r"(?im)^(\s*ul\s+ObjectNumber\s*=\s*)(\d+)",
                   lambda m: m[0] if int(m[2]) <= 1188 else f"{m[1]}0x{int(m[2]):X}", text)
     parts = {int(m[1]): (m.start(2), m.end(2), dict(re.findall(r"(?m)^\w+\s+(\w+)\s*=\s*(\S+)", m[2])))
              for m in re.finditer(r"(?ms)^\[Part(\d+)\]\n(.*?)(?=^\[)", text)}
     given = [(p, 512 + int(m[1]) * 12 + k) for m in re.finditer(r"(?m)^\[Commander0Group:(\d+)\]\s*^l\[12\] Mates = (\S+)", text)
              for k, p in enumerate(map(int, m[2].split(","))) if p and (parts[p][2]["Active"] == "0" or parts[p][2]["ControlDataType"] == "2" and not sample)]
-    if not given:
-        return text, []
-    if "[Commander3Group" in text or any(d["CommanderID"] == "3" for _, _, d in parts.values()):
-        raise ConvertError("commander 3 is already used")
     for p, _ in sorted(given, reverse=True):
         a, b, _fields = parts[p]
-        text = text[:a] + re.sub(r"(?m)^c CommanderID = 0$", "c CommanderID = 3", text[a:b]) + text[b:]
-    mates = ",".join(map(str, [p for p, _ in given] + [0] * (12 - len(given))))
-    at = text.index("[Commander1Group:0]")
-    return text[:at] + f"[Commander3Group:0]\nl[12] Mates = {mates}\n\n" + text[at:], given
+        body, n = re.subn(r"(?m)^(l Active = )\d+$|^(f Damage = )\S+$", lambda m: m[1] + "0" if m[1] else m[2] + "1.000000", text[a:b])
+        if n != 2:
+            raise ConvertError(f"part {p}: {n} Active and Damage lines")
+        text = text[:a] + body + text[b:]
+    return text, [(i, parts[p][2]["Active"] != "0") for p, i in given]
 
 
-def _campaign_abl(text: str, given: list[tuple[int, int]]) -> str:
-    """Give the mech bay's lance (ids from 2050 on) and the handed-over units the ids the MC1 scripts look for, first thing in init."""
+def _campaign_abl(text: str, given: list[tuple[int, bool]]) -> str:
+    """Give the mech bay's lance (ids from 2050 on) the ids the MC1 scripts look for and wake the mission's own units, first thing in init."""
     body = ["function mc1CampaignForce;", "", "\tcode", "",
             "\t\t// The mech bay's lance gets ids from 2050 on; the MC1 scripts look for it at the player's own ids.",
-            "\t\t// Units the mission itself hands to the player stand under commander 3, team 0, and are handed over here."]
-    for j, (_, i) in enumerate(given):   # 1088 = commander 3, group 0, slot 0 (code/objmgr_misc.cpp calcPartId)
-        body += [f"\t\tremovemoverfromplayer({1088 + j}, 0, 0);", f"\t\taddmovertoplayer({1088 + j}, 0, 0);", f"\t\tsetpartid({1088 + j}, {i});"]
-    used = {i for _, i in given}
+            "\t\t// Units the mission itself gives the player join when they are woken: these from the start."]
+    body += [f"\t\tsetobjectactive({i}, TRUE);" for i, active in given if active]
+    used = {i for i, _ in given}
     for j, i in enumerate([x for x in _LANCE_IDS if x not in used][:12]):
         body += [f"\t\tif (objectcommander({2050 + j}) == 0) then", f"\t\t\tsetpartid({2050 + j}, {i});", "\t\tendif;"]
     body += ["", "endfunction;", "", ""]
