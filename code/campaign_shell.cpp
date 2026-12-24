@@ -110,6 +110,7 @@ public:
 				(void)ld->setCurrentMission( missions[0] );
 			if ( !page_.skip.empty() && count == 1 ) go( page_.skip );
 		}
+		if ( name_ != "result" ) note_ = ld->takeLoadNotice();   // what a loaded game lost, once
 		readMission();
 		if ( page_.music >= 0 ) soundSystem->playDigitalMusic( page_.music );
 		else if ( name_ != "result" ) soundSystem->playDigitalMusic( ld->getCurrentMissionTune().value_or( -1 ) );
@@ -328,8 +329,8 @@ private:
 		const std::string_view verb = what.substr( 0, colon ), arg = colon == what.npos ? std::string_view() : what.substr( colon + 1 );
 		note_.clear();
 		soundSystem->playDigitalSample( LOG_SELECT );
-		if ( verb == "go" ) go( arg );
-		else if ( verb == "next" ) status = NEXT;
+		if ( verb == "go" && arg != "loadout" ) go( arg );   // our 'Mech lab opens only for a picked 'Mech, by refit
+		else if ( verb == "next" && name_ == "result" ) status = NEXT;
 		else if ( verb == "mainmenu" ) status = MAINMENU;
 		else if ( verb == "set" ) { if ( const auto eq = arg.find( '=' ); eq != arg.npos ) vars_[std::string( arg.substr( 0, eq ) )] = arg.substr( eq + 1 ); }
 		else if ( verb == "up" ) --scroll_[std::string( arg )];
@@ -363,8 +364,8 @@ private:
 			(void)ld->addMechToForceGroup( m, slot );
 			if ( !m->getPilot() && ld->isVehicleUnit( m ) ) m->setPilot( ld->getVehiclePilot() );
 			else if ( !m->getPilot() )
-				if ( const auto best = ld->getBestPilot( static_cast<long>( m->getMaxWeight() ) ) )
-					if ( const auto p = ld->getPilot( best->get().c_str() ) ) m->setPilot( &p->get() );
+				for ( const Row& r : rows( "pilots" ) )
+					if ( r.pilot && !r.value.contains( "mech" ) ) { m->setPilot( r.pilot ); break; }   // the first one without a 'Mech
 			addPilot( selected_, m->getPilot() );
 		}
 		else if ( verb == "remove" && selected_.mech && selected_.mech->getForceGroup() )
@@ -438,7 +439,7 @@ private:
 
 	void image( const std::string& art, const Rect& r, float part = 1 )
 	{
-		if ( art.empty() ) return;
+		if ( art.empty() || !inFolder( art ) ) return;
 		auto [it, isNew] = textures_.try_emplace( art, 0 );
 		if ( isNew )
 		{
@@ -452,7 +453,9 @@ private:
 	std::string textOf( const Item& it, const Row* row )
 	{
 		if ( it.file.empty() ) return expand( it.text, look( row ) );
-		const std::string path = std::string( kDir ) + expand( it.file, look( row ) );
+		const std::string name = expand( it.file, look( row ) );
+		if ( !inFolder( name ) ) return {};
+		const std::string path = std::string( kDir ) + name;
 		auto [found, isNew] = files_.try_emplace( path );
 		if ( File f; isNew && fileExists( path.c_str() ) && NO_ERR == f.open( path.c_str() ) )
 		{
@@ -592,7 +595,7 @@ private:
 std::string_view nameOfCell( int x, int y )
 {
 	for ( const auto& c : kCells )
-		if ( c.cell.x == x && c.cell.y == y ) return c.name;
+		if ( c.cell.x == x && c.cell.y == y && c.name != "loadout" ) return c.name;   // the 'Mech lab is always ours
 	return {};
 }
 
@@ -607,12 +610,17 @@ std::unique_ptr<LogisticsScreen> open( std::string_view name )
 	Page page, part;
 	std::string why = "cannot be opened";
 	const auto read = [&why]( const std::string& file, Page& out ) { FitReader r; return fileExists( file.c_str() ) && NO_ERR == r.fit.open( file.c_str() ) && readPage( r, out, why ); };
-	if ( !read( path, page ) || ( !page.include.empty() && !read( std::string( kDir ) + page.include, part ) ) )
+	if ( !read( path, page ) || ( !page.include.empty() && ( !inFolder( page.include ) || !read( std::string( kDir ) + page.include, part ) ) ) )
 	{
 		mc2::fmt::print_err( "[CAMPAIGN_SHELL] {} is not used: {}\n", path, why );
 		return nullptr;
 	}
 	include( page, std::move( part ) );
+	if ( !hasWayOut( page, name == "result" ) )
+	{
+		mc2::fmt::print_err( "[CAMPAIGN_SHELL] {} is not used: no button leaves the page\n", path );
+		return nullptr;
+	}
 	mc2::fmt::print_out( "[CAMPAIGN_SHELL] screen={} items={}\n", name, page.items.size() );
 	return std::make_unique<Screen>( std::string( name ), std::move( page ) );
 }

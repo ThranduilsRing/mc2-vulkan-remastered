@@ -31,6 +31,10 @@ TEST_CASE( "campaign shell: a page file is read, a bad one is refused with its r
 	mc2::shell::include( page, part );
 	REQUIRE( page.items.size() == 3 );
 	CHECK( page.items[0].name == "menu" );
+	CHECK( mc2::shell::hasWayOut( page, false ) );
+	CHECK_FALSE( mc2::shell::hasWayOut( page, true ) );   // `launch` does not close a result page
+	CHECK( mc2::shell::inFolder( "pilot_a.png" ) );
+	for ( const char* out : { "../a.png", "b/..\\a.png", "/a.png", "\\a.png", "C:a.png" } ) CHECK_FALSE( mc2::shell::inFolder( out ) );
 	f.blocks["Item1"]["Type"] = "window";
 	CHECK_FALSE( mc2::shell::readPage( f, page, why ) );
 	CHECK( why == "Item1: unknown Type" );

@@ -1837,6 +1837,8 @@ void MissionBegin::updateScreenAdvance(LogisticsScreen* pCurScreen, bool& soakFo
 		else if ( pCurScreen->getStatus() == LogisticsScreen::JUMP )
 		{
 			const mc2::shell::Cell to = mc2::shell::takeJump();
+			// No slide goes on: render() would take its neighbour screen from beside the new cell.
+			for ( auto* slide : { &leftAnim, &rightAnim, &upAnim, &downAnim } ) slide->end();
 			pCurScreen->end();
 			if ( to.x >= 0 )
 			{
