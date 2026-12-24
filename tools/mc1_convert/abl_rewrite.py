@@ -456,9 +456,23 @@ def _rewrite(src: str, anchors: dict, inject: bool, skip: frozenset = frozenset(
 _TRUNC_RANDOM = re.compile(r"\btrunc\s*\(\s*(random\s*\([^()]*\))\s*\)", re.I)
 
 
+_VEHICLE_ID = re.compile(r"^getvehicleid\s*\(\s*(\w+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$", re.I)
+
+
+def capture_ids(srcs: list[str], plan: actor_ids.IdPlan) -> tuple[int, ...]:
+    """Runtime ids of the vehicles the original scripts make capturable (setCaptureable(getVehicleID(force, group, member), TRUE))."""
+    ids = set()
+    for src in srcs:
+        for call in abl_text.find_calls(src):
+            m = _VEHICLE_ID.match(call.args[0].strip()) if call.name.lower() == "setcaptureable" and call.args else None
+            if m and call.args[1].strip().lower() == "true":
+                ids.add(plan.part_id(actor_ids.FORCE_COMMANDER[m.group(1).upper()], int(m.group(2)), int(m.group(3))))
+    return tuple(sorted(ids))
+
+
 def _flag_capturable(src: str, ids: tuple[int, ...]) -> str:
-    """The module tick flags every unit the script counts as captured: the engine refuses a capture order on a vehicle without the flag
-    (MC2 sets it from a capture objective; the converted objective is a script flag), and a mech or a destroyed part ignores the call."""
+    """The module tick repeats the script's own capture calls for vehicles (capture_ids): init runs them once, and the engine's
+    setCapturable finds no unit that is placed with Exists = 0 (the trucks of 0303 and dm_06 come with objectCreate later)."""
     codes = [t for t in abl_text.tokenize(src) if t.kind == "ident" and t.text.lower() == "code"]
     if not ids or not codes:
         return src
