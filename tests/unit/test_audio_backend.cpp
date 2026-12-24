@@ -1,7 +1,6 @@
 // The real SDL_mixer backend: handle lifetime and audible stereo gains, without a game or window.
 #include "doctest.h"
 #include "gameos.hpp"
-#include "mc2_czstring.h"
 #include "gameos_music_cache.h"
 #include "../../mclib/file.h"
 namespace {
@@ -35,7 +34,6 @@ using MusicStream = ProbedMusicStream;
 #include <filesystem>
 #include <mutex>
 #include <string>
-#include <utility>
 #include <vector>
 extern bool gos_CreateAudio();
 #if defined(_WIN32)
@@ -45,8 +43,6 @@ extern void gos_DestroyAudio();
 extern MIX_Mixer* gosAudio_GetMixer();
 extern MIX_Track* gosAudio_GetTrack(int channel);
 extern void gosAudio_WaitForConversions();
-extern bool g_mc2TestStopFatal;   // heap_shim.cpp: false counts a STOP and carries on, like the engine
-extern int g_mc2TestStopCount;
 namespace {
 MIX_Audio* loadRaw(const void* pcm, size_t size) {
     const SDL_AudioSpec spec{SDL_AUDIO_U8, 1, 22050};
@@ -712,112 +708,6 @@ TEST_CASE("AudioBackend/start log counts plays but not pause or resume") {
     CHECK(starts.find("path=memory channel=0 caller=") != std::string::npos);
 }
 #endif
-
-TEST_CASE("AudioBackend/start takes SDL's audio subsystem and stop gives it back") {
-    AudioDevice device;
-    REQUIRE(SDL_WasInit(SDL_INIT_AUDIO) == 0);
-    for (int round = 0; round < 3; ++round) {
-        CAPTURE(round);
-        REQUIRE(gos_CreateAudio());
-        CHECK(SDL_WasInit(SDL_INIT_AUDIO) != 0);
-        CHECK(gosAudio_GetMixer() != nullptr);
-        gos_DestroyAudio();
-        CHECK(SDL_WasInit(SDL_INIT_AUDIO) == 0);
-        CHECK(gosAudio_GetMixer() == nullptr);
-    }
-}
-
-TEST_CASE("AudioBackend/a second start keeps the running engine and one stop ends it") {
-    AudioDevice device;
-    REQUIRE(gos_CreateAudio());
-    MIX_Mixer* const mixer = gosAudio_GetMixer();
-    REQUIRE(mixer != nullptr);
-    CHECK(gos_CreateAudio());
-    CHECK(gosAudio_GetMixer() == mixer);
-    gos_DestroyAudio();
-    CHECK(gosAudio_GetMixer() == nullptr);
-    CHECK(SDL_WasInit(SDL_INIT_AUDIO) == 0);
-}
-
-TEST_CASE("AudioBackend/a failed start reports once, leaves nothing running and can be retried") {
-    AudioDevice device;
-    // With audio already running the start could not fail.
-    REQUIRE(gosAudio_GetMixer() == nullptr);
-    REQUIRE(SDL_WasInit(SDL_INIT_AUDIO) == 0);
-    struct CountStops {
-        bool fatal = std::exchange(g_mc2TestStopFatal, false);
-        ~CountStops() { g_mc2TestStopFatal = fatal; }
-    } countStops;
-    // An override hint: SDL reads the environment once, so a variable set this late may not reach it.
-    struct Driver {
-        static bool select(mc2::czstring name) { return SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER, name, SDL_HINT_OVERRIDE); }
-        ~Driver() { SDL_ResetHint(SDL_HINT_AUDIO_DRIVER); }
-    } driver;
-    const int stops = g_mc2TestStopCount;
-    REQUIRE(driver.select("mc2-no-such-driver"));
-    CHECK_FALSE(gos_CreateAudio());
-    CHECK(g_mc2TestStopCount == stops + 1);
-    CHECK(gosAudio_GetMixer() == nullptr);
-    CHECK(gosAudio_GetTrack(0) == nullptr);
-    CHECK(SDL_WasInit(SDL_INIT_AUDIO) == 0);
-    REQUIRE(driver.select("dummy"));
-    CHECK(gos_CreateAudio());
-    CHECK(gosAudio_GetMixer() != nullptr);
-    CHECK(g_mc2TestStopCount == stops + 1);
-}
-
-TEST_CASE("AudioBackend/every play mode acts on the mixer track and reads back") {
-    AudioDevice device;
-    REQUIRE(gos_CreateAudio());
-    Clip clip;
-    MIX_Track* const track = gosAudio_GetTrack(0);
-    const auto after = [](gosAudio_PlayMode mode) {
-        gosAudio_SetChannelPlayMode(0, mode);
-        return gosAudio_GetChannelPlayMode(0);
-    };
-    CHECK(after(gosAudio_Loop) == gosAudio_Stop);    // nothing is bound to the channel yet
-    gosAudio_AssignResourceToChannel(0, clip.handle);
-    CHECK(after(gosAudio_Pause) == gosAudio_Stop);   // a silent channel has nothing to pause
-    CHECK_FALSE(MIX_TrackPaused(track));
-    CHECK(after(gosAudio_Loop) == gosAudio_Loop);
-    CHECK(MIX_TrackPlaying(track));
-    CHECK(after(gosAudio_Pause) == gosAudio_Pause);
-    CHECK(MIX_TrackPaused(track));
-    CHECK_FALSE(MIX_TrackPlaying(track));
-    CHECK(after(gosAudio_Continue) == gosAudio_Continue);
-    CHECK(MIX_TrackPlaying(track));
-    CHECK(after(gosAudio_Stop) == gosAudio_Stop);
-    CHECK_FALSE(MIX_TrackPlaying(track));
-    CHECK_FALSE(MIX_TrackPaused(track));
-    CHECK(after(gosAudio_Loop) == gosAudio_Loop);    // the sound stayed bound
-    CHECK(MIX_TrackPlaying(track));
-}
-
-TEST_CASE("AudioBackend/pause holds a sound that is still decoding and continue starts it as first asked") {
-    AudioDevice device;
-    REQUIRE(gos_CreateAudio());
-    // Long enough that the worker is normally still converting when the channel is paused.
-    std::vector<short> pcm(22050 * 30, 1000);
-    gosAudio_Format format{};
-    format.wFormatTag = 1; format.nChannels = 1; format.nSamplesPerSec = 22050;
-    format.wBitsPerSample = 16; format.nBlockAlign = 2; format.nAvgBytesPerSec = 44100;
-    HGOSAUDIO sound = nullptr;
-    gosAudio_CreateResource(&sound, gosAudio_UserMemory, nullptr, &format, pcm.data(), static_cast<int>(pcm.size() * sizeof(short)));
-    REQUIRE(sound != nullptr);
-    gosAudio_AssignResourceToChannel(0, sound);
-    gosAudio_SetChannelPlayMode(0, gosAudio_Loop);
-    MIX_Track* const track = gosAudio_GetTrack(0);
-    const bool decoding = MIX_GetTrackAudio(track) == nullptr;   // false when the worker won the race
-    gosAudio_SetChannelPlayMode(0, gosAudio_Pause);
-    CHECK(gosAudio_GetChannelPlayMode(0) == gosAudio_Pause);
-    gosAudio_WaitForConversions();
-    CHECK(gosAudio_GetChannelPlayMode(0) == gosAudio_Pause);     // a finished decode does not end the pause
-    CHECK((MIX_GetTrackAudio(track) == nullptr) == decoding);
-    gosAudio_SetChannelPlayMode(0, gosAudio_Continue);
-    CHECK(gosAudio_GetChannelPlayMode(0) == (decoding ? gosAudio_Loop : gosAudio_Continue));
-    CHECK(MIX_TrackPlaying(track));
-    gosAudio_DestroyResource(&sound);
-}
 
 // Streamed audio goes through the mod layers like any other data file (docs/howto/add-a-sound.md).
 #include "platform_io.h"

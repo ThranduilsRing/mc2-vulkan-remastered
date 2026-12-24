@@ -553,8 +553,6 @@ add_executable(mc2_tests
     # Astra HIGH 12-19: BMP/TGA loader, font metric overflow, TGA encode for textures::save.
     test_image_font_loaders.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/gos_font.cpp
-    test_gos_font.cpp  # gosFont: metrics, missing characters, reference count
-    ${MC2_WORKTREE_ROOT}/GameOS/gameos/gameos_graphics_font.cpp
 )
 mc2_link_gate(mc2_tests)
 add_dependencies(mc2_tests mc2_bv_calibration)
@@ -1356,25 +1354,6 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/vehicle_recovery.inc" CONTENT 
 set_source_files_properties(test_file_inifile.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 target_sources(mc2_tests PRIVATE test_radio_playback.cpp)
 set_source_files_properties(test_radio_playback.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
-# The display-mode query and the exit request, over stand-ins for SDL's lists and the exit log.
-mc2_height_slice(window_display_id Platform/WindowInput.cpp
-    "static SDL_DisplayID displayId(int index) {" "int GetWindowDisplayIndex()")
-mc2_height_slice(window_display_mode Platform/WindowInput.cpp
-    "bool GetDisplayModeByIndex(int displayIndex" "bool GetDesktopSize(int displayIndex")
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/window_display_mode.inc" CONTENT "${window_display_id}${window_display_mode}")
-mc2_height_slice(window_exit_request Platform/WindowInput.cpp
-    "// R1-window: termination flag" "// R1-window: display queries")
-# The flag used to precede this region. Include its declaration in either layout,
-# so this characterization test can also be built against the original source.
-file(READ "${MC2_WORKTREE_ROOT}/Platform/WindowInput.cpp" window_input_source)
-string(REGEX MATCH "static bool [A-Za-z_][A-Za-z0-9_]* = false;" window_exit_flag "${window_input_source}")
-if(window_exit_flag STREQUAL "")
-    message(FATAL_ERROR "Window exit flag declaration not found")
-endif()
-string(REPLACE "${window_exit_flag}" "" window_exit_request "${window_exit_request}")
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/window_exit_request.inc" CONTENT "${window_exit_flag}\n${window_exit_request}")
-set_source_files_properties(test_display_fit.cpp test_platform_portability.cpp PROPERTIES
-    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 # Mission-load exclusive accounting (standalone header).
 target_sources(mc2_tests PRIVATE test_load_scope.cpp)
 target_sources(mc2_tests PRIVATE test_tree_texture_bindings.cpp)

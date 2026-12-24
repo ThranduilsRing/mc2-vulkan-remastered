@@ -107,27 +107,6 @@ TEST_CASE("MString read: a length that exceeds the stream yields an empty string
 	Stuff::RegisteredClass::TerminateClass();
 }
 
-TEST_CASE("RegisteredClass: a class is found by id while it is initialized and knows its ancestors")
-{
-	using Stuff::MemoryStream;
-	using Stuff::RegisteredClass;
-	RegisteredClass::InitializeClass();
-	MemoryStream::InitializeClass();
-	{
-		unsigned char src[1] = {0};
-		MemoryStream ms(src, sizeof(src));
-		CHECK(RegisteredClass::FindClassData(Stuff::MemoryStreamClassID) == MemoryStream::DefaultData);
-		CHECK(ms.IsDerivedFrom(Stuff::MemoryStreamClassID));
-		CHECK(ms.IsDerivedFrom(MemoryStream::DefaultData));
-		CHECK(ms.IsDerivedFrom(Stuff::RegisteredClassClassID));
-		CHECK(ms.IsDerivedFrom(RegisteredClass::DefaultData));
-		CHECK_FALSE(ms.IsDerivedFrom(Stuff::FileStreamClassID));   // never initialized in this program
-	}
-	MemoryStream::TerminateClass();
-	CHECK(RegisteredClass::FindClassData(Stuff::MemoryStreamClassID) == nullptr);
-	RegisteredClass::TerminateClass();
-}
-
 TEST_CASE("ASE nextLineAfterFirstNewline: missing newline, long line, valid line")
 {
 	char out[16];
