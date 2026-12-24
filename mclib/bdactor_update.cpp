@@ -831,9 +831,9 @@ long BldgAppearance::update (bool animate)
 			
 			if (activity1)
 			{
-				if (activityNodeId == -1)
-					activityNodeId = bldgShape->GetNodeNameId("activity_node");
-				glm::vec3 dustPos = getNodeIdPosition(activityNodeId);
+				if (activityNode1Id == -1)
+					activityNode1Id = bldgShape->GetNodeNameId("activity_node1");
+				glm::vec3 dustPos = getNodeIdPosition(activityNode1Id);
 	
 				if (rotationalNodeId == -1)
 				{
