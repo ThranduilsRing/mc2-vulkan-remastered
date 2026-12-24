@@ -5,6 +5,7 @@
 
 #include "objective.h"
 #include "team.h"
+#include "multplyr.h"
 
 namespace objective_script_bridge {
 
@@ -36,7 +37,7 @@ bool allScriptHeld(const CObjectives& objectives)
 
 bool missionIsScriptHeld()
 {
-	return Team::home && allScriptHeld(Team::home->objectives);
+	return !MPlayer && Team::home && allScriptHeld(Team::home->objectives);
 }
 
 bool applyScriptStatus(CObjectives& objectives, long objectiveNum, unsigned long ablStatus)
