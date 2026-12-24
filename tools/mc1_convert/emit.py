@@ -171,7 +171,14 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     (out_missions / "warriors").mkdir(exist_ok=True)
     report_abl = {"mission": None, "includes": {}, "brains": {}}
     id_plan = actor_ids.build_plan(mission, loose=actor_ids.names_loose_movers(mission_src, *inc.values()))
-    new_mission, rep = abl_rewrite.rewrite_mission(mission_src, anchors, {}, allied=any(p.commander_id == 2 for p in mission.parts), plan=id_plan,
+    srcs = [mission_src, *inc.values()]
+    drive_t = drive.drive_targets(srcs, anchors, mission, side, id_plan)
+    drive_t += drive.marker_fallback(srcs, {t["objective"] for t in drive_t})
+    drive_t = drive.find_fallback(srcs, {t["objective"] for t in drive_t}, mission) + drive_t
+    drive.write_drive(out_missions, stem, drive_t)
+    print(f"drive {stem}: {drive.hint_source(drive_t)}", file=sys.stderr)
+    capture_ids = tuple(sorted({t["id"] for t in drive_t if t["kind"] == "capture" and "id" in t}))   # the units the script counts as captured
+    new_mission, rep = abl_rewrite.rewrite_mission(mission_src, anchors, {}, allied=any(p.commander_id == 2 for p in mission.parts), plan=id_plan, capture_ids=capture_ids,
                                                    vehicle_body=vehicle_types.helper_body(mission, [mission_src, *inc.values()], mfst),
                                                    type_body=vehicle_types.type_body(mission, [mission_src, *inc.values()]))
     report_abl["mission"] = rep
@@ -227,12 +234,6 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     obj_blocks = objectives.objective_blocks(mission.objectives,
                                              objectives.static_markers([mission_src, *inc.values()], anchors))
     obj_blocks = timers.add_objective_limits(obj_blocks, mission)
-    srcs = [mission_src, *inc.values()]
-    drive_t = drive.drive_targets(srcs, anchors, mission, side, id_plan)
-    drive_t += drive.marker_fallback(srcs, {t["objective"] for t in drive_t})
-    drive_t = drive.find_fallback(srcs, {t["objective"] for t in drive_t}, mission) + drive_t
-    drive.write_drive(out_missions, stem, drive_t)
-    print(f"drive {stem}: {drive.hint_source(drive_t)}", file=sys.stderr)
     extra = settings.extra_marker_objectives(overrides, len(mission.objectives))
     if extra:
         obj_blocks[1] = ("Team0Objectives", [("ul", "NumObjectives", len(mission.objectives) + len(extra) // 2)])
