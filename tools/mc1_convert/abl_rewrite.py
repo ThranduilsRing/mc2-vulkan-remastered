@@ -450,10 +450,15 @@ def _inject_helpers(src: str, helpers: str = MC1_HELPERS, allied: bool = False, 
     raise ValueError("no function or code section to inject helpers before")
 
 
+# A scripted air strike names MC1's object type; our engine takes 0 small, 1 large, 2 sensor and ignores any other number.
+_STRIKES = {"507": "1", "508": "0", "509": "2"}
+_STRIKE = re.compile(r"\b(callstrike(?:ex)?\s*\(\s*)(50[789])\b", re.I)
+
+
 def _rewrite(src: str, anchors: dict, inject: bool, skip: frozenset = frozenset(), allied: bool = False,
              vehicle_body: str | None = None, plan: actor_ids.IdPlan | None = None, type_body: str = "") -> tuple[str, RewriteReport]:
     report = RewriteReport()
-    out = _apply(src, _edits(src, anchors, report, skip, plan))
+    out = _STRIKE.sub(lambda m: m[1] + _STRIKES[m[2]], _apply(src, _edits(src, anchors, report, skip, plan)))
     if inject:
         out = _inject_helpers(out, allied=allied, vehicle_body=vehicle_body, type_body=type_body,
                               extra=actor_ids.helpers(plan, True) if plan is not None else "")

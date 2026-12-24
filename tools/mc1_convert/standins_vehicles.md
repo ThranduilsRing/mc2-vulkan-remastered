@@ -24,7 +24,7 @@ Unknown movement remains unknown; no chassis-number guesses. Harasser (118) is a
 | Shrek | PV21300 | 594 / 552 | (0.0, 0.0, 25.0) / (0.0, 8.0, 0.0) | True | unknown / unknown | AeroSpotter (524) |
 | Saracen | PV21400 | 263 / 250 | (0.0, 0.0, 10.0) / (0.0, 0.0, 15.8) | True | unknown / unknown | ClanLRMC (548) |
 | Towed Turret | PV21500 | 375 / 279 | (0.0, 24.0, 0.0) / (20.4, 0.0, 0.0) | True | unknown / unknown | Hetzer (225) |
-| AeroSpace Spotter | PV21600 | 224 / 224 | (0.0, 0.0, 0.0) / (0.0, 0.0, 0.0) | False | unknown / unknown | MobileHQ (147) |
+| AeroSpace Spotter | PV21600 | 224 / 552 | (0.0, 0.0, 0.0) / (0.0, 8.0, 0.0) | True | unknown / unknown | AeroSpotter (524), same name and job |
 | Striker | PV21700 | 483 / 492 | (0.0, 0.0, 25.0) / (0.0, 0.0, 21.0) | True | unknown / unknown | ArtilleryPiece (415) |
 | Pegasus | PV21800 | 215 / 216 | (7.5, 0.0, 0.0) / (0.0, 0.0, 9.5) | True | unknown / unknown | Hunter (146) |
 | J. Edgar | PV21900 | 237 / 221 | (11.4, 0.0, 0.0) / (12.1, 0.0, 0.0) | True | hover / hover | Monsoon (143) |

@@ -131,6 +131,12 @@ def test_trunc_of_integer_random_is_dropped():
     assert "x = random(35);" in out and "y = trunc(r);" in out
 
 
+def test_scripted_strikes_use_our_numbers():
+    src = "module b : integer;\ncode\n  CallStrikeEx(507,-1,1.0,2.0,-1.0,TRUE,4.0);\n  callstrike (508,-1,507.0,2.0,0.0,true);\nendmodule.\n"
+    out, _ = abl_rewrite.rewrite_brain(src, {})
+    assert "CallStrikeEx(1,-1,1.0" in out and "callstrike (0,-1,507.0" in out
+
+
 def test_no_allied_commander_counts_zero_without_group_walk():
     src = "function f;\ncode\n  x = NumAlive(ALLIED_FORCE);\nendfunction;\ncode\n  f;\nendmodule.\n"
     out, _ = abl_rewrite.rewrite_mission(src, {}, {})
