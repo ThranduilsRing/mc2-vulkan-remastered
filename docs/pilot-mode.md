@@ -48,6 +48,23 @@ a walk scales with the throttle percent, above half throttle the mech runs at it
 C (held) swings the torso back to the legs' heading at the twist rate. The dial at the bottom centre shows the legs heading (blue, up), the
 torso needle and the chassis twist limits (amber ticks); `TORSO +n` is the twist in degrees. The heat bar prints `HEAT WARNING` above 80 percent.
 
+## Pilot display
+Option `PilotDisplay` ("Pilot display", Pilot section; applies at once): `0` Automatic (default: the MechWarrior 4 display in missions of a mod whose `mod.json` `campaign_group` is `MechWarrior 4`, the standard HUD everywhere else), `1` Standard, `2` MechWarrior 4. The choice in force logs `[PILOT v1] event=hud_style`. The standard HUD is the one described above, unchanged.
+The MechWarrior 4 display (code/pilot_hud_mw4.cpp, layout `makeMw4HudLayout` in code/pilot_hud_layout.h: authored at 1080p, scaled with the height, the 2.5 % side inset, no overlap at 4:3, 16:9 and 21:9) is drawn with our own lines and shapes, bright green on see-through dark green, from the same values the standard HUD reads:
+| Place | Part |
+|---|---|
+| top centre | heading strip, numbers every 10 degrees, own heading boxed; enemy marks red, the objective mark blue |
+| under the strip | arrow toward the current objective marker (first shown, unresolved primary objective), its name and distance |
+| top left | lance: pilot and mech per line, the possessed one marked, coloured by health |
+| top right | weapon table: group cells 1-4, ready light, weapon, ammunition; the firing group lit, a reloading weapon yellow with a filling bar, a destroyed one struck out |
+| centre | reticle at the aim point, range above it; torso twist scale under it, tilt scale beside it; red corners and the name at the locked target; missile lock ring |
+| bottom centre | round radar, heading up, 600 m with rings at 200 / 400 / 600 m, view cone; enemies red, friends green, objectives blue |
+| left of the radar | heat (percent of capacity in a box), jump jet bar |
+| right of the radar | throttle bar (reverse below the zero mark, target speed tick), speed in km/h |
+| bottom left | target box: distance, name, doll coloured by damage, its weapons (destroyed ones struck out) |
+| bottom right | own mech by parts: doll, front and rear armour bars per location |
+Not drawn, the game has none: zoom window, nav point list, comms log, heat sink / coolant readouts, jump fuel as a quantity (the jump bar is full when the jets are ready, empty in flight), weapon groups 5-6. The lance order confirmation and the control hint list are standard-display only. No MechWarrior 4 art, font, picture or sound is used.
+
 ## Targeting
 | Key | Action |
 |---|---|

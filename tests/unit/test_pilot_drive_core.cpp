@@ -1,9 +1,14 @@
-// Trigger paths: code/pilot_drive_core.h, code/pilot_journal.h.
+// Trigger paths: code/pilot_drive_core.h, code/pilot_journal.h, code/pilot_hud_layout.h.
 #include "pilot_drive_core.h"
 #include "pilot_journal.h"
+#include "pilot_hud_layout.h"
 #include "vehicle_crush.h"
+#include "../../GuiRuntime/GraphicsPanelModel.h"
+#include "Gates/render_options_cfg.h"
 #include "doctest.h"
+#include <iterator>
 #include <limits>
+#include <string_view>
 
 using namespace mc2::pilot;
 static constexpr float kDt = 1.0f / 30.0f;
@@ -810,4 +815,61 @@ TEST_CASE("F8 routing: plain F8 possesses only with pilot mode in force (900 r8)
 	CHECK_FALSE(f8Possesses(true, true));
 	CHECK(f8Possesses(false, true));
 	CHECK_FALSE(f8Possesses(false, false));
+}
+
+TEST_CASE("Pilot display: Automatic is MW4 only in a MechWarrior 4 campaign_group mod, Standard and MechWarrior 4 everywhere (1171)") {
+	CHECK(resolveHudStyle(0, "") == HudStyle::Standard);              // stock missions keep today's HUD
+	CHECK(resolveHudStyle(0, "MC2X") == HudStyle::Standard);
+	CHECK(resolveHudStyle(0, "MechWarrior 4") == HudStyle::Mw4);
+	CHECK(resolveHudStyle(1, "MechWarrior 4") == HudStyle::Standard);
+	CHECK(resolveHudStyle(2, "") == HudStyle::Mw4);
+	CHECK(resolveHudStyle(7, "") == HudStyle::Standard);              // unknown values act as Automatic
+	const mc2::options::RenderOptions d;
+	CHECK(d.pilotDisplay == 0);                                       // Automatic: Standard stays the look of every stock mission
+	mc2::options::RenderOptions loaded;
+	CHECK(mc2::options::cfg::loadFromText(loaded, "[MechCommander2]\nl PilotDisplay = 2\n") == 1);
+	CHECK(loaded.pilotDisplay == 2);
+	const mc2::options::gfxpanel::Row* row = nullptr;
+	for (const auto& r : mc2::options::gfxpanel::kRows) if (std::string_view(r.key) == "PilotDisplay") row = &r;
+	REQUIRE(row != nullptr);
+	CHECK(row->section == mc2::options::gfxpanel::Section::Pilot);
+	CHECK(row->ri == &mc2::options::RenderOptions::pilotDisplay);
+	CHECK(row->count == 3);
+	CHECK(std::string_view(row->choices[2]) == "MechWarrior 4");
+}
+
+TEST_CASE("MW4 pilot display layout: eleven panels inside the window, clear of each other at 4:3, 16:9 and 21:9, scaled by the height (1171)") {
+	const float shapes[][2] = {{1440.0f, 1080.0f}, {1920.0f, 1080.0f}, {2520.0f, 1080.0f}, {3840.0f, 2160.0f}, {1024.0f, 768.0f}};
+	for (const auto& s : shapes) {
+		const float W = s[0], H = s[1];
+		CAPTURE(W); CAPTURE(H);
+		const Mw4HudLayout l = makeMw4HudLayout(W, H);
+		const HudRect parts[] = {l.heading, l.objective, l.lance, l.weapons, l.reticle, l.radar, l.heat, l.jump, l.throttle, l.target, l.ownMech};
+		const int n = static_cast<int>(std::size(parts));
+		CHECK(n == 11);
+		for (int i = 0; i < n; ++i) {
+			CAPTURE(i);
+			CHECK(parts[i].w > 0.0f);
+			CHECK(parts[i].h > 0.0f);
+			CHECK(parts[i].x >= 0.025f * W - 0.01f);                       // the title-safe side inset
+			CHECK(parts[i].x + parts[i].w <= W - 0.025f * W + 0.01f);
+			CHECK(parts[i].y >= 0.0f);
+			CHECK(parts[i].y + parts[i].h <= H);
+			for (int j = i + 1; j < n; ++j) { CAPTURE(j); CHECK_FALSE(hudRectsOverlap(parts[i], parts[j])); }
+		}
+		CHECK(l.radar.x + l.radar.w * 0.5f == doctest::Approx(W * 0.5f));     // radar and heading strip centred
+		CHECK(l.heading.x + l.heading.w * 0.5f == doctest::Approx(W * 0.5f));
+		CHECK(l.heat.x + l.heat.w <= l.radar.x);                              // heat and jump left of the radar, throttle right of it
+		CHECK(l.throttle.x >= l.radar.x + l.radar.w);
+		CHECK(l.lance.x < l.heading.x);  CHECK(l.weapons.x > l.heading.x + l.heading.w);   // lance top left, weapons top right
+		CHECK(l.target.x < l.radar.x);   CHECK(l.ownMech.x > l.radar.x + l.radar.w);       // target bottom left, own mech bottom right
+		CHECK(l.target.y > l.reticle.y + l.reticle.h);
+		CHECK(l.weapons.y + l.weapons.h < l.reticle.y);
+	}
+	const Mw4HudLayout a = makeMw4HudLayout(1920.0f, 1080.0f), b = makeMw4HudLayout(3840.0f, 2160.0f);
+	CHECK(b.u == doctest::Approx(2.0f * a.u));
+	CHECK(b.radar.w == doctest::Approx(2.0f * a.radar.w));
+	CHECK(b.weapons.h == doctest::Approx(2.0f * a.weapons.h));
+	CHECK_FALSE(hudRectsOverlap({0, 0, 10, 10}, {10, 0, 10, 10}));           // touching edges are not an overlap
+	CHECK(hudRectsOverlap({0, 0, 10, 10}, {9, 9, 10, 10}));
 }

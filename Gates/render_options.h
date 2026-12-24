@@ -39,6 +39,7 @@ struct RenderOptions {
     int pilotAimAssist = 0; // piloted fire: 0 Off (pure manual aim, default), 1 Lock assist (a shot whose ray strikes nothing goes at the locked target); 2 reserved (widen this range and the panel row to add it)
     int pilotCamera = 1; // piloted view on taking a mech: 0 Centered chase, 1 Over the shoulder (default), 2 Cockpit
     int pilotSteering = 0; // piloted leg steering: 0 Mouse (default: the legs turn toward the reticle under throttle), 1 Keys (A/D turn the legs)
+    int pilotDisplay = 0; // pilot HUD: 0 Automatic (MechWarrior 4 display in missions of a "MechWarrior 4" campaign_group mod, else Standard), 1 Standard, 2 MechWarrior 4 (code/pilot_hud_mw4.cpp)
     float pilotMouseSens = 1.0f; // pilot-mode mouse sensitivity multiplier (0.25..4); 1 = the shipped gains (Gates/pilot_mouse.h)
     bool pilotInvertY = false; // pilot-mode aim pitch: false = mouse up looks up (shipped), true = inverted
     float rotateSpeedMult = 1.0f; // camera rotate speed multiplier (0.5..4); 1 = shipped; read at mission load
@@ -227,6 +228,7 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("MissileTrail",                  &RenderOptions::missileTrail, 0, 2),
     detail::longOpt ("MissileArc",                    &RenderOptions::missileArc, 0, 1),
     detail::longOpt ("PilotSteering",                 &RenderOptions::pilotSteering, 0, 1),
+    detail::longOpt ("PilotDisplay",                  &RenderOptions::pilotDisplay, 0, 2),
     detail::floatOpt("PilotMouseSens",                &RenderOptions::pilotMouseSens, 0.25, 4.0),
     detail::boolOpt ("PilotInvertY",                  &RenderOptions::pilotInvertY),
     detail::longOpt ("Autosave",                      &RenderOptions::autosave, 0, 3),
