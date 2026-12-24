@@ -71,6 +71,7 @@ void addPilot( Row& r, LogisticsPilot* p )
 	cLoadString( p->getRank() != 4 ? IDS_GREEN + p->getRank() : IDS_ACE, rank, 63 );
 	r.pilot = p;
 	r.value["pilot"] = p->getName();
+	std::ranges::transform( std::string( r.value["pilot"] ), std::back_inserter( r.value["callsign"] ), []( unsigned char c ) { return static_cast<char>( std::toupper( c ) ); } );
 	r.value["pilotfile"] = mc2::str::file_stem( p->getFileName() );
 	r.value["rank"] = rank;
 	if ( p->isDead() ) r.value["dead"] = "1";
@@ -443,6 +444,7 @@ private:
 					if ( m->getPilot() == p[i] )
 					{
 						out.back().value["mech"] = m->getName();
+						if ( source != "flown" ) continue;
 						out.back().value["mechfile"] = mc2::str::file_stem( m->getVariant()->getFileName() );
 						out.back().value["variant"] = std::to_string( m->getVariant()->getFileID() );
 					}
@@ -868,7 +870,8 @@ private:
 			const auto slash = v.find( '/' );
 			const double full = slash == v.npos ? static_cast<double>( it.max ) : std::atof( v.c_str() + slash + 1 );
 			const float part = full > 0 ? static_cast<float>( std::clamp( std::atof( v.c_str() ) / full, 0., 1. ) ) : 0.f;
-			if ( art.empty() ) GuiRuntime::DrawUiRect( r.x, r.y, r.w * part, r.h, it.color, true );
+			if ( it.h > it.w ) GuiRuntime::DrawUiRect( r.x, r.y + r.h * ( 1 - part ), r.w, r.h * part, it.color, true );   // an upright one fills from below
+			else if ( art.empty() ) GuiRuntime::DrawUiRect( r.x, r.y, r.w * part, r.h, it.color, true );
 			else image( art, { r.x, r.y, r.w * part, r.h }, part );
 			break;
 		}
