@@ -282,6 +282,15 @@ TEST_CASE("AudioBackend/a device chosen by name plays on over the default device
     }
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
 }
+TEST_CASE("AudioBackend/a channel number below the list is refused, not read or written outside it") {
+    AudioDevice device;
+    REQUIRE(gos_CreateAudio());
+    gosAudio_SetChannelSlider(-1, gosAudio_Volume, 0.5f);   // wrote before slots_[0]
+    float volume = 12345.0f;
+    gosAudio_GetChannelSlider(-1, gosAudio_Volume, &volume);
+    CHECK(volume == 12345.0f);
+}
+
 TEST_CASE("AudioBackend/mixed PCM preserves center volume and pans independently") {
     AudioDevice device;
     REQUIRE(gos_CreateAudio());
