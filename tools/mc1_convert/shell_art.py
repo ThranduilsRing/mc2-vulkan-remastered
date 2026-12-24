@@ -108,22 +108,28 @@ def units(read_art, art, misc, missions, variants: dict, describe, out: Path) ->
             continue
         text, key = missions.read(name).decode("latin-1"), f"{own['csv'].lower()}_{own['variant']}"
         n, kind = number(text, "NameIndex"), min(2, number(text, "NameVariant"))
-        if n not in done:
-            done[n] = (enlarge(shape(art.read(f"data/art/mi{n:02d}.shp"), palette, range(8), (25, 30))),
-                       enlarge(shape(art.read(f"data/art/mechrep{n:02d}.shp"), palette, [20, 19, *range(11, 19), *range(11)], (76, 101))))
-        done[n][0].save(out / f"unit_{key}.png")
-        done[n][1].save(out / f"rep_{key}.png")
-        for ours, theirs in (("plate", f"lscflm{'awj'[kind]}{n:02d}"), ("shop", f"lspflm{'awj'[kind]}{n:02d}"), ("tall", f"lscdsm{n:02d}")):
+        car = own.get("car", False)
+        if (car, n) not in done:
+            small, drawing, parts = (f"vi1{n:02d}", f"vr1{n:02d}", [6, *range(6)]) if car else (f"mi{n:02d}", f"mechrep{n:02d}", [20, 19, *range(11, 19), *range(11)])
+            done[car, n] = (enlarge(shape(art.read(f"data/art/{small}.shp"), palette, range(8), (25, 30))), enlarge(shape(art.read(f"data/art/{drawing}.shp"), palette, parts, (76, 101))))
+        done[car, n][0].save(out / f"unit_{key}.png")
+        done[car, n][1].save(out / f"rep_{key}.png")
+        family = "v" if car else "m" + "awj"[kind]
+        for ours, theirs, width in (("plate", f"lscfl{family}{n:02d}", 106), ("shop", f"lspfl{family}{n:02d}", 200), *(() if car else (("tall", f"lscdsm{n:02d}", 14),))):
             if raw := read_art(theirs):
-                enlarge(picture(raw)).save(out / f"{ours}_{key}.png")
+                plate = Image.new("RGBA", (width, picture(raw).height))   # a vehicle's name is longer than a 'Mech's
+                plate.paste(picture(raw), (0, 0))
+                enlarge(plate).save(out / f"{ours}_{key}.png")
             else:
                 missing += 1
+        (out / f"info_{key}.txt").write_bytes(describe(descriptions.get(str(number(text, "DescIndex")), "")).encode("latin-1", "replace"))
+        if car:
+            continue
         tabs = Image.new("RGBA", (57, 18))
         for i in range(3):
             tabs.paste(picture(read_art(f"lspbim0{(4 if i == kind else 7) + i}")), (19 * i, 0))
         enlarge(tabs).save(out / f"tabs_{key}.png")
         (out / f"name_{key}.txt").write_text(re.search(r'(?m)^st MechType\s*=\s*"([^"]*)"', text)[1])
-        (out / f"info_{key}.txt").write_bytes(describe(descriptions.get(str(number(text, "DescIndex")), "")).encode("latin-1", "replace"))
     return missing
 
 
