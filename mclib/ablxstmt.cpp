@@ -484,11 +484,13 @@ static bool execStatementsUntil (TokenCodeType endToken) {
 
 //***************************************************************************
 
-// Counts one finished pass of a loop. The error is raised once, on reaching the limit: if the handler returns, the loop goes on.
-static void countLoopPass (int32_t& passes) {
+// Counts one finished pass of a loop. True at the limit: the error is raised and the loop must end, the script goes on after it.
+static bool countLoopPass (int32_t& passes) {
 
-	if (++passes == MaxLoopIterations)
-		runtimeError(ABL_ERR_RUNTIME_INFINITE_LOOP);
+	if (++passes < MaxLoopIterations)
+		return(false);
+	runtimeError(ABL_ERR_RUNTIME_INFINITE_LOOP);
+	return(true);
 }
 
 //***************************************************************************
@@ -599,7 +601,8 @@ void execForStatement (void) {
 		if (!execStatementsUntil(TKN_END_FOR))
 			return;
 
-		countLoopPass(passes);
+		if (countLoopPass(passes))
+			break;
 		g_ablExec->codeSegmentPtr = loopStartLocation;
 	}
 
@@ -700,13 +703,13 @@ void execRepeatStatement (void) {
 		if (!execStatementsUntil(TKN_UNTIL))
 			return;
 
-		countLoopPass(passes);
+		const bool stop = countLoopPass(passes);
 
 		//-------------------------------
 		// Eval the boolean expression...
 		getCodeToken();
 		execExpression();
-		if (g_ablExec->tos->integer == 0)
+		if (g_ablExec->tos->integer == 0 && !stop)
 			g_ablExec->codeSegmentPtr = loopStartLocation;
 
 		//--------------------------
@@ -740,8 +743,9 @@ void execWhileStatement (void) {
 		if (!execStatementsUntil(TKN_END_WHILE))
 			return;
 
+		if (countLoopPass(passes))
+			break;
 		g_ablExec->codeSegmentPtr = testLocation;
-		countLoopPass(passes);
 	}
 
 	g_ablExec->codeSegmentPtr = loopEndLocation;
