@@ -135,6 +135,21 @@ TEST_CASE("ABL builtin stack balance: a well-formed builtin keeps its result")
 	CHECK(fixture.fatal.empty());
 }
 
+// Debug builds reject function handles before evaluating their arguments.
+#ifdef NDEBUG
+// callfunction is a stub and setstate does nothing outside a state machine; both still have to consume their one argument.
+TEST_CASE("ABL builtin stack balance: callfunction and setstate consume their argument in a plain module")
+{
+	Fixture fixture;
+	ABLi_addFunction("probe", false, nullptr, "i", probe);
+	ABLi_addFunction("tbok", false, nullptr, "i", wellFormed);
+	CHECK(run(fixture, "callfunction(3);\nsetstate(1);\nresult = tbok;") == 5);
+	CHECK(probeDepth == kFrameDepth);
+	CHECK(fixture.fatal.empty());
+}
+
+#endif
+
 // isgateopen contract (HUNT-021-05): the REAL binding (registered "i" -> "b") must pop the id and push the gate state; an absent gate
 // reads false. Id -1 names CurObject, null here, so the lookup misses without needing an object manager.
 TEST_CASE("ABL gate query: the real isgateopen consumes its id; compound expressions and later statements stay correct")

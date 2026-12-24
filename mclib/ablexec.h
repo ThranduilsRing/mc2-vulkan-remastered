@@ -58,7 +58,7 @@ enum class ABLStackItemType : long {
 
 struct ABLParam {
 	char		type;
-	int         integer;
+	int32_t		integer;	// by-reference integer parameters point at it
 	float		real;
 };
 
@@ -68,7 +68,7 @@ using ABLParamPtr = ABLParam*;
 // RUN-TIME STACK
 
 union StackItem {
-	int             integer;
+	int32_t			integer;	// first member; a write leaves the upper half of the slot alone
 	float			real;
 	unsigned char	byte;
 	Address			address;
@@ -90,11 +90,11 @@ inline void ablStoreFloat(void* p, float v) noexcept {
 struct ABLStackItem {
 	long			type;	// an ABLStackItemType value
 	union {
-		int         integer;
+		int32_t		integer;
 		float		real;
 		bool		boolean;
 		char		character;
-		int*		integerPtr;
+		int32_t*	integerPtr;	// first element of a script integer array
 		float*		realPtr;
 		bool*		booleanPtr;
 		char*		characterPtr;
@@ -137,6 +137,8 @@ extern char*			codeBufferPtr;
 extern StackItem*		stack;	// environment-owned root stack; eternal variables live in [0, eternalOffset)
 extern size_t			stackCount;	// items in the root stack's backing storage (set where it is allocated)
 extern long				eternalOffset;
+// Source position stored in markers, and the process-wide execution counter.
+extern int32_t lineNumber, FileNumber, NumExecutions;
 
 // The one place the root stack's limit comes from: one past the last item the storage really holds.
 inline StackItem* ablRootStackLimit () { return stack ? stack + stackCount : nullptr; }
@@ -231,14 +233,14 @@ void crunchStatementMarker (void);
 void uncrunchStatementMarker (void);
 char* crunchAddressMarker (Address address);
 char* fixupAddressMarker (Address address);
-void crunchInteger (int value);
+void crunchInteger (int32_t value);
 void crunchByte (unsigned char value);
 void crunchOffset (Address address);
 char* createCodeSegment (long& codeSegmentSize);
 SymTableNodePtr getCodeSymTableNodePtr (void);
-int getCodeStatementMarker (void);
+int32_t getCodeStatementMarker ();	// the script line, -1 if the code holds none here
 char* getCodeAddressMarker (void);
-int getCodeInteger (void);
+int32_t getCodeInteger ();
 unsigned char getCodeByte (void);
 char* getCodeAddress (void);
 
@@ -250,7 +252,7 @@ void pop (void);
 void getCodeToken (void);
 void initializeEntryFrame ();
 bool pushEntryValueParameter (TypePtr formalTypePtr, const ABLParam& param);
-void pushInteger (int value);
+void pushInteger (int32_t value);
 void pushReal (float value);
 void pushByte (char value);
 void pushAddress (Address address);

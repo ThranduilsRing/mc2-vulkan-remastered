@@ -17,6 +17,7 @@
 #include "abl_environment_archive.h"
 #include "abl_module_archive.h"
 
+#include <climits>
 #include <cstdlib>
 #include <cstdio>
 #include <algorithm>
@@ -28,6 +29,7 @@
 #include <memory>
 #include <regex>
 #include <set>
+#include <utility>
 #include "abl.h"
 #include "logistics.h"
 #include "missionbegin.h"
@@ -867,6 +869,417 @@ TEST_CASE("ABLExec/two contexts interleaved through a host call match the serial
     CHECK(nested.alpha == serial.alpha);
     CHECK(nested.alphaResult == serial.alphaResult);
     CHECK(serial.alpha[0] == 84);  // work(7) = 3 * (0 + ... + 7)
+}
+
+extern int32_t NumModulesRegistered, NumExecutions, lineNumber, FileNumber;
+extern long MaxLoopIterations;
+extern long MaxCodeBufferSize;
+extern bool Crunch;
+extern bool IncludeDebugInfo;
+extern bool s_ablArgGuard;
+extern bool s_ablRuntimeSoftfail;
+
+namespace {
+// Compiles `source` as `file` and makes `module` an instance of it.
+void loadScript(CompileFixture& fixture, ABLModule& module, const char* file, const std::string& source) {
+    fixture.sources[file] = source;
+    const int handle = ABLi_preProcess(file);
+    REQUIRE(handle >= 0);
+    REQUIRE(module.init(handle) == ABL_NO_ERR);
+}
+
+// The lookups by name take a mutable string.
+int staticOf(ABLModule& module, std::string name) { return module.getStaticInteger(name.data()); }
+int setStatic(ABLModule& module, std::string name, int value) { return module.setStaticInteger(name.data(), value); }
+
+// Runtime errors reach the fatal callback only while both softfail flags are off.
+struct HardRuntimeErrors {
+    bool argGuard = std::exchange(s_ablArgGuard, false);
+    bool softfail = std::exchange(s_ablRuntimeSoftfail, false);
+    ~HardRuntimeErrors() {
+        s_ablArgGuard = argGuard;
+        s_ablRuntimeSoftfail = softfail;
+    }
+};
+}
+
+TEST_CASE("ABLBytecode/integers survive an odd address and stop 100 bytes before the end of the buffer") {
+    CompileFixture fixture;
+    AblExecContext ctx;
+    AblExecScope scope(ctx);
+    for (const int value : {0, 1, -1, INT_MIN, INT_MAX}) {
+        CAPTURE(value);
+        codeBufferPtr = codeBuffer + 1;
+        crunchInteger(value);
+        CHECK(codeBufferPtr - codeBuffer == 5);
+        ctx.codeSegmentPtr = codeBuffer + 1;
+        CHECK(getCodeInteger() == value);
+        CHECK(ctx.codeSegmentPtr - codeBuffer == 5);
+    }
+
+    char* const firstReserved = codeBuffer + MaxCodeBufferSize - 100;
+    const std::string untouched(firstReserved, 8);
+    Crunch = false;
+    codeBufferPtr = firstReserved;
+    crunchInteger(7);
+    Crunch = true;
+    CHECK(codeBufferPtr - firstReserved == 0);
+    {
+        CompileLog log;
+        CHECK_THROWS_AS(crunchInteger(7), ABLSyntaxFailure);
+        CHECK(log.text().find("Code segment overflow") != std::string::npos);
+    }
+    CHECK(codeBufferPtr - firstReserved == 0);
+    CHECK(std::string(firstReserved, 8) == untouched);
+    codeBufferPtr = firstReserved - 1;
+    crunchInteger(7);
+    CHECK(codeBufferPtr - firstReserved == 3);
+}
+
+TEST_CASE("ABLBytecode/a statement marker displaces the last token and gives back file and line") {
+    CompileFixture fixture;
+    AblExecContext ctx;
+    AblExecScope scope(ctx);
+    for (const bool debugInfo : {false, true}) {
+        CAPTURE(debugInfo);
+        IncludeDebugInfo = debugInfo;
+        codeBuffer[0] = 0x11;
+        codeBuffer[1] = 0x5a;  // the token crunched last
+        codeBufferPtr = codeBuffer + 2;
+        FileNumber = 300;  // stored in one byte
+        lineNumber = 70000;
+        crunchStatementMarker();
+        CHECK(codeBufferPtr - codeBuffer == (debugInfo ? 8 : 3));
+        CHECK(codeBuffer[0] == 0x11);
+        CHECK(codeBufferPtr[-1] == 0x5a);
+
+        FileNumber = 5;
+        ctx.codeSegmentPtr = codeBuffer + 1;
+        getCodeToken();
+        CHECK((ctx.codeToken == TKN_STATEMENT_MARKER));
+        CHECK(getCodeStatementMarker() == (debugInfo ? 70000 : -1));
+        CHECK(FileNumber == (debugInfo ? 44 : 5));
+        CHECK(ctx.codeSegmentPtr - codeBuffer == (debugInfo ? 7 : 2));
+        ctx.codeToken = TKN_IDENTIFIER;
+        CHECK(getCodeStatementMarker() == -1);
+        CHECK(ctx.codeSegmentPtr - codeBuffer == (debugInfo ? 7 : 2));
+
+        uncrunchStatementMarker();
+        CHECK(codeBufferPtr - codeBuffer == 1);
+    }
+}
+
+TEST_CASE("ABLBytecode/branch offsets reach targets before and behind their slot") {
+    CompileFixture fixture;
+    AblExecContext ctx;
+    AblExecScope scope(ctx);
+    constexpr std::ptrdiff_t slot = 101;
+    constexpr std::ptrdiff_t behindSlot = slot + static_cast<std::ptrdiff_t>(sizeof(size_t));
+    for (const std::ptrdiff_t target : {std::ptrdiff_t{3}, std::ptrdiff_t{200}}) {
+        CAPTURE(target);
+        codeBufferPtr = codeBuffer + slot;
+        crunchOffset(codeBuffer + target);
+        CHECK(codeBufferPtr - codeBuffer == behindSlot);
+        ctx.codeSegmentPtr = codeBuffer + slot;
+        CHECK(getCodeAddress() - codeBuffer == target - 1);
+        CHECK(ctx.codeSegmentPtr - codeBuffer == behindSlot);
+    }
+}
+
+TEST_CASE("ABLExec/a for loop evaluates its range once and keeps its own running value") {
+    CompileFixture fixture;
+    ABLModule module;
+    loadScript(fixture, module, "loops.abl",
+        "module loops;\nvar\nstatic integer i;\nstatic boolean flag;\nstatic integer total;\nstatic integer skipped;\n"
+        "static integer finalvalue;\nstatic integer overwritten;\nstatic integer asked;\nstatic integer flags;\nstatic integer negatives;\n"
+        "function ask (integer value) : integer;\ncode\nasked = asked * 10 + value;\nreturn(value);\nendfunction;\n"
+        "code\n"
+        "i = 77;\nfor i = 3 to 1 do\ntotal = total + 100;\nendfor;\nskipped = i;\n"
+        "for i = 1 to 3 do\ntotal = total + i;\nendfor;\nfinalvalue = i;\n"
+        "for i = ask(1) to ask(3) do\ni = 100;\noverwritten = overwritten + 1;\nendfor;\n"
+        "for flag = false to true do\nflags = flags + 1;\nendfor;\n"
+        "for i = -2 to 2 do\nnegatives = negatives + 1;\nendfor;\n"
+        "endmodule.\n");
+    module.execute();
+    CHECK(staticOf(module, "skipped") == 77);  // an empty range runs nothing and does not write the variable
+    CHECK(staticOf(module, "total") == 6);
+    CHECK(staticOf(module, "finalvalue") == 3);
+    CHECK(staticOf(module, "overwritten") == 3);
+    CHECK(staticOf(module, "asked") == 13);  // start, then end, once each
+    CHECK(staticOf(module, "flags") == 2);
+    CHECK(staticOf(module, "negatives") == 5);
+}
+
+TEST_CASE("ABLExec/return leaves the module from inside every loop and a switch") {
+    const char* const bodies[] = {
+        "for i = 1 to 9 do\nif i == 4 then\nreturn(i);\nendif;\nendfor;\n",
+        "while i < 9 do\ni = i + 1;\nif i == 4 then\nreturn(i);\nendif;\nendwhile;\n",
+        "repeat\ni = i + 1;\nif i == 4 then\nreturn(i);\nendif;\nuntil i == 9;\n",
+        "i = 4;\nswitch i\ncase 4:\nreturn(i);\nendcase;\nendswitch;\n",
+    };
+    for (const char* body : bodies) {
+        CAPTURE(body);
+        CompileFixture fixture;
+        ABLModule module;
+        loadScript(fixture, module, "leave.abl", std::string("module leave : integer;\nvar\nstatic integer i;\nstatic integer later;\ncode\n") +
+            body + "later = 1;\nreturn(0);\nendmodule.\n");
+        module.execute();
+        CHECK(module.getInteger() == 4);
+        CHECK(staticOf(module, "i") == 4);
+        CHECK(staticOf(module, "later") == 0);
+    }
+}
+
+TEST_CASE("ABLExec/the loop limit reports once and lets the loop finish") {
+    const char* const bodies[] = {
+        "for i = 1 to limit do\nruns = runs + 1;\nendfor;\n",
+        "while runs < limit do\nruns = runs + 1;\nendwhile;\n",
+        "repeat\nruns = runs + 1;\nuntil runs >= limit;\n",
+    };
+    const struct { const char* setup; int silent; } limits[] = {{"", 100000}, {"setmaxloops(5);\n", 5}};
+    static int reports;
+    const HardRuntimeErrors hardErrors;
+    struct RestoreLimit {
+        long saved = MaxLoopIterations;
+        ~RestoreLimit() { MaxLoopIterations = saved; }
+    } restoreLimit;
+    for (const char* body : bodies) for (const auto& limit : limits) for (const int extra : {0, 1, 3}) {
+        CAPTURE(body);
+        CAPTURE(limit.silent);
+        CAPTURE(extra);
+        CompileFixture fixture(true);  // ABLi_init also restores the default limit
+        ABLFatalCallback = [](long, const char* message) { ++reports; CompileFixture::current->fatalMessage = message; };
+        reports = 0;
+        ABLModule module;
+        loadScript(fixture, module, "spin.abl",
+            std::string("module spin;\nvar\nstatic integer i;\nstatic integer runs;\nstatic integer limit;\ncode\n") + limit.setup + body +
+            "endmodule.\n");
+        REQUIRE(setStatic(module, "limit", limit.silent + extra) == 0);
+        module.execute();
+        CHECK(staticOf(module, "runs") == limit.silent + extra);
+        CHECK(reports == (extra ? 1 : 0));
+        CHECK((fixture.fatalMessage.find("Infinite Loop") != std::string::npos) == (extra != 0));
+    }
+}
+
+TEST_CASE("ABLExec/switch takes the first equal label and falls through to the next statement without one") {
+    CompileFixture fixture;
+    ABLModule module;
+    loadScript(fixture, module, "branches.abl",
+        "module branches;\ntype\ncolour = (red, green, blue);\nvar\nstatic integer selector;\nstatic integer result;\nstatic integer passed;\n"
+        "static colour shade;\nstatic boolean flag;\nstatic integer shaderesult;\nstatic integer flagresult;\ncode\n"
+        "result = 0;\nswitch selector\ncase 1:\nresult = 10;\nendcase;\ncase 4, -2:\nresult = 20;\nendcase;\ncase 7:\nresult = 30;\nendcase;\n"
+        "endswitch;\npassed = passed + 1;\n"
+        "shade = blue;\nswitch shade\ncase red:\nshaderesult = 1;\nendcase;\ncase green, blue:\nshaderesult = 2;\nendcase;\nendswitch;\n"
+        "flag = true;\nswitch flag\ncase false:\nflagresult = 1;\nendcase;\ncase true:\nflagresult = 2;\nendcase;\nendswitch;\n"
+        "endmodule.\n");
+    int runs = 0;
+    const struct { int selector, result; } cases[] = {{1, 10}, {4, 20}, {-2, 20}, {7, 30}, {2, 0}};
+    for (const auto& expected : cases) {
+        CAPTURE(expected.selector);
+        REQUIRE(setStatic(module, "selector", expected.selector) == 0);
+        module.execute();
+        CHECK(staticOf(module, "result") == expected.result);
+        CHECK(staticOf(module, "passed") == ++runs);
+        CHECK(staticOf(module, "shaderesult") == 2);
+        CHECK(staticOf(module, "flagresult") == 2);
+    }
+}
+
+TEST_CASE("ABLExec/setstate switches to a valid handle only") {
+    const char* const script = "fsm gears;\nvar\nstatic integer target;\nstatic integer reached;\n"
+        "state start;\ncode\nsetstate(target);\nendstate;\n"
+        "state second;\ncode\nreached = 1;\nendstate;\nendfsm.\n";
+    for (const int target : {0, -1, 99, 2}) {
+        CAPTURE(target);
+        CompileFixture fixture;
+        ABLModule module;
+        loadScript(fixture, module, "gears.abl", script);
+        REQUIRE(setStatic(module, "target", target) == 0);
+        module.execute();
+        const bool switched = target == 2;
+        CHECK(module.getStateHandle() == (switched ? 2 : 1));
+        CHECK(module.getPrevStateHandle() == (switched ? 1 : 0));
+        CHECK(staticOf(module, "reached") == (switched ? 1 : 0));
+    }
+    CompileFixture fixture;
+    ABLModule plain;
+    loadScript(fixture, plain, "plain.abl", "module plain;\ncode\nsetstate(1);\nendmodule.\n");
+    plain.execute();
+    CHECK(plain.getStateHandle() == 0);
+    CHECK(plain.getPrevStateHandle() == 0);
+}
+
+TEST_CASE("ABLCompile/a file is compiled once however its name is spelled") {
+    extern ModuleEntryPtr ModuleRegistry;
+    CompileFixture fixture;
+    fixture.sources["dir/mixed.abl"] = "module mixed;\ncode\nendmodule.\n";
+    fixture.sources["broken.abl"] = "module broken;\ncode\nundefined = ;\nendmodule.\n";
+    std::string spelled = "Dir/Mixed.ABL";
+    long errors = -1, lines = -1, files = -1;
+    const int handle = ABLi_preProcess(spelled.c_str(), &errors, &lines, &files);
+    REQUIRE(handle >= 0);
+    CHECK(errors == 0);
+    CHECK(lines > 0);
+    CHECK(spelled == "Dir/Mixed.ABL");
+    CHECK(std::string(ModuleRegistry[handle].fileName) == "dir/mixed.abl");
+    CHECK(ABLi_preProcess("dir/mixed.abl", &errors, &lines, &files) == handle);
+    CHECK(errors == 0);
+    CHECK(lines == 0);
+    CHECK(files == 0);
+    CHECK(NumModulesRegistered == 1);
+
+    CHECK(ABLi_preProcess("missing.abl", &errors) == -3);
+    CHECK(errors == 0);
+    CHECK(ABLi_loadLibrary("missing.abl") == nullptr);
+    {
+        CompileLog log;
+        CHECK(ABLi_preProcess("broken.abl", &errors) == -1);
+        CHECK(errors == 1);
+    }
+    CHECK(NumModulesRegistered == 1);
+    CHECK(fixture.openFiles == 0);
+}
+
+TEST_CASE("ABLModule/statics are read and written by name with a code for each refusal") {
+    CompileFixture fixture;
+    ABLModule module;
+    CHECK(module.init(-1) == -1);
+    CHECK(module.getId() == -1);
+    CHECK(module.getHandle() == -1);
+    loadScript(fixture, module, "named.abl",
+        "module named;\nvar\nstatic integer amount;\nstatic real ratio;\nstatic integer[3] numbers;\nstatic real[2] gains;\n"
+        "integer looseinteger;\nreal loosereal;\ncode\nendmodule.\n");
+
+    CHECK(setStatic(module, "amount", 42) == 0);
+    CHECK(staticOf(module, "amount") == 42);
+    CHECK(staticOf(module, "Amount") == 42);
+    CHECK(setStatic(module, "missing", 1) == 1);
+    CHECK(setStatic(module, "ratio", 1) == 2);
+    CHECK(setStatic(module, "looseinteger", 1) == 3);
+    for (const char* name : {"missing", "ratio", "looseinteger"}) {
+        CAPTURE(name);
+        CHECK(staticOf(module, name) == -1);
+    }
+
+    char missing[] = "missing", amount[] = "amount", ratio[] = "ratio", looseReal[] = "loosereal", numbers[] = "numbers", gains[] = "gains";
+    CHECK(module.setStaticReal(ratio, 2.5f) == 0);
+    CHECK(module.getStaticReal(ratio) == 2.5f);
+    CHECK(module.setStaticReal(missing, 1.0f) == 1);
+    CHECK(module.setStaticReal(amount, 1.0f) == 2);
+    CHECK(module.setStaticReal(looseReal, 1.0f) == 3);
+
+    int integers[] = {7, -8, 9, 10};
+    CHECK(module.setStaticIntegerArray(numbers, 3, integers) == 0);
+    CHECK(std::memcmp(module.getStaticData()[2].address, integers, 3 * sizeof(int)) == 0);
+    CHECK(module.setStaticIntegerArray(numbers, 0, nullptr) == 0);
+    CHECK(module.setStaticIntegerArray(missing, 1, integers) == 1);
+    CHECK(module.setStaticIntegerArray(looseReal, 1, integers) == 3);
+    CHECK(module.setStaticIntegerArray(amount, 1, integers) == 4);
+    CHECK(module.setStaticIntegerArray(numbers, 4, integers) == 4);
+    CHECK(module.setStaticIntegerArray(numbers, -1, integers) == 4);
+    CHECK(module.setStaticIntegerArray(numbers, 1, nullptr) == 4);
+
+    float reals[] = {1.5f, -2.5f, 3.5f};
+    CHECK(module.setStaticRealArray(gains, 2, reals) == 0);
+    CHECK(std::memcmp(module.getStaticData()[3].address, reals, 2 * sizeof(float)) == 0);
+    CHECK(module.setStaticRealArray(gains, 0, nullptr) == 0);
+    CHECK(module.setStaticRealArray(missing, 1, reals) == 1);
+    CHECK(module.setStaticRealArray(looseReal, 1, reals) == 3);
+    CHECK(module.setStaticRealArray(ratio, 1, reals) == 4);
+    CHECK(module.setStaticRealArray(gains, 3, reals) == 4);
+    CHECK(module.setStaticRealArray(gains, -1, reals) == 4);
+    CHECK(module.setStaticRealArray(gains, 1, nullptr) == 4);
+}
+
+TEST_CASE("ABLModule/an instance past the registry size is refused") {
+    CompileFixture fixture(true);  // room for 20 instances
+    fixture.sources["many.abl"] = "module many;\ncode\nendmodule.\n";
+    const int handle = ABLi_preProcess("many.abl");
+    REQUIRE(handle >= 0);
+    std::array<ABLModule, 20> modules;
+    for (auto& module : modules) REQUIRE(module.init(handle) == ABL_NO_ERR);
+    CHECK(fixture.fatalMessage.empty());
+    ABLModule oneTooMany;
+    CHECK(oneTooMany.init(handle) == -1);
+    CHECK_FALSE(fixture.fatalMessage.empty());
+    CHECK(ABLi_getNumModuleInstances() == 20);
+}
+
+TEST_CASE("ABLModule/getInfo reports the size of the statics") {
+    CompileFixture fixture;
+    ABLModule sized, bare;
+    loadScript(fixture, sized, "sized.abl", "module sized;\nvar\nstatic integer one;\nstatic integer[3] three;\ncode\nendmodule.\n");
+    loadScript(fixture, bare, "bare.abl", "module bare;\ncode\nendmodule.\n");
+    auto info = std::make_unique<ModuleInfo>();
+    sized.getInfo(info.get());
+    CHECK(info->numStaticVars == 2);
+    CHECK(info->totalSizeStaticVars == static_cast<int>(2 * sizeof(long) + 3 * sizeof(int)));
+    CHECK(info->largestStaticVar.size == static_cast<int>(3 * sizeof(int)));
+    bare.getInfo(info.get());
+    CHECK(info->numStaticVars == 0);
+    CHECK(info->totalSizeStaticVars == 0);
+    CHECK(info->largestStaticVar.size == 0);
+}
+
+TEST_CASE("ABLExec/module executions are counted over every environment") {
+    const int before = NumExecutions;
+    {
+        CompileFixture fixture;
+        ABLModule module;
+        loadScript(fixture, module, "counted.abl", "module counted;\ncode\nendmodule.\n");
+        module.execute();
+        module.execute();
+        CHECK(NumExecutions == before + 2);
+    }
+    CompileFixture again;
+    CHECK(NumExecutions == before + 2);
+}
+
+TEST_CASE("ABLInit/the integer callbacks are parameters 10 and 16") {
+    ABLi_init(65536, 20480, 20, 100, nullptr, nullptr, nullptr, nullptr, nullptr,
+        [](void*) -> int32_t { return 7; }, nullptr, nullptr, nullptr, nullptr, nullptr,
+        [](void*, int32_t value) -> long { return value + 1; }, nullptr, nullptr, nullptr, nullptr);
+    REQUIRE((ABLFile::readIntCB && ABLFile::writeIntCB));
+    CHECK(ABLFile::readIntCB(nullptr) == 7);
+    CHECK(ABLFile::writeIntCB(nullptr, 8) == 9);
+    ABLi_close();
+}
+
+TEST_CASE("ABLExec/an array parameter is a copy unless it is passed by reference") {
+    CompileFixture fixture;
+    ABLModule module;
+    loadScript(fixture, module, "copies.abl",
+        "module copies;\ntype\nints = integer[3];\nvar\nstatic ints source;\nstatic integer neighbour;\n"
+        "static integer copied;\nstatic integer kept;\nstatic integer changed;\nstatic integer seen;\nstatic integer element;\n"
+        "function byvalue (ints numbers) : integer;\ncode\nnumbers[1] = 50;\nreturn(numbers[1]);\nendfunction;\n"
+        "function byreference (@ints numbers) : integer;\ncode\nnumbers[1] = 60;\nreturn(numbers[1]);\nendfunction;\n"
+        "code\nsource[0] = 1;\nsource[1] = 2;\nsource[2] = 3;\nneighbour = 9;\n"
+        "copied = byvalue(source);\nkept = source[1];\nchanged = byreference(source);\nseen = source[1];\nelement = source[2];\nendmodule.\n");
+    module.execute();
+    CHECK(staticOf(module, "copied") == 50);
+    CHECK(staticOf(module, "kept") == 2);
+    CHECK(staticOf(module, "changed") == 60);
+    CHECK(staticOf(module, "seen") == 60);
+    CHECK(staticOf(module, "element") == 3);
+    CHECK(staticOf(module, "neighbour") == 9);
+}
+
+TEST_CASE("ABLUserFile/the footer counts every line since the file was opened") {
+    CompileFixture fixture;
+    SaveSink sink;
+    UserFile& userFile = *UserFile::files[0];
+    for (const int lines : {0, 1, 50, 51, 120}) {  // the buffer holds 50
+        CAPTURE(lines);
+        REQUIRE(userFile.open("user.log") == 0);
+        std::string expected;
+        for (int i = 0; i < lines; ++i) {
+            userFile.write("line");
+            expected += "line\n";
+        }
+        userFile.close();
+        CHECK(SaveSink::saved.at("user.log") == expected + "\nNum Total Lines = " + std::to_string(lines) + "\n");
+    }
 }
 
 namespace {

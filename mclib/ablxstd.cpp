@@ -9,6 +9,7 @@
 
 #include "ablxstd_internal.h"
 #include <utility>
+#include <cassert>
 #include "mc2fmt.h"
 #include "sim_trace.h"
 #include "abl_callback_address.h"
@@ -50,7 +51,8 @@ extern char	SetStateDebugStr[256];
 
 void execStdSetState (void) {
 
-	unsigned int stateHandle = ABLi_popInteger();
+	// Unsigned, so that a negative handle is out of range like one past the last state.
+	const auto stateHandle = static_cast<uint32_t>(ABLi_popInteger());
 
 	if (g_ablExec->CurFSM && stateHandle > 0 &&
 		stateHandle < static_cast<unsigned int>(ModuleRegistry[g_ablExec->CurFSM->getHandle()].numStateHandles)) {
@@ -66,8 +68,7 @@ void execStdSetState (void) {
 
 void execStdGetFunctionHandle (void) {
 
-    assert(0 && "function handle is pointer cannot pass through int");
-
+	assert(false && "ABL function handles are unavailable in debug builds");
 	char* name = ABLi_popCharPtr();
 
 	SymTableNodePtr function = g_ablExec->CurModule->findFunction(name, false);
@@ -108,13 +109,9 @@ void execStdGetFlag (void) {
 
 void execStdCallFunction (void) {
 
-    assert(0 && "function handle is pointer cannot pass through int, pass as address?");
-
-	unsigned int address = ABLi_popInteger();
-
-	if (address) {
-//GLENN: Not functional, yet...
-	}
+	assert(false && "ABL function handles are unavailable in debug builds");
+	// Not implemented. The argument still has to be evaluated and dropped, or the stack and the code cursor run out of step.
+	ABLi_popInteger();
 }
 
 //***************************************************************************
@@ -258,7 +255,6 @@ TypePtr execStandardRoutineCall (SymTableNodePtr routineIdPtr, bool skipOrder) {
 					return(RealTypePtr);
 				case RETURN_TYPE_BOOLEAN:
 					return(BooleanTypePtr);
-                default:;
 			}
 		}
 	}

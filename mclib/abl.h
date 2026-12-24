@@ -63,9 +63,7 @@ void ABLi_init (unsigned long runtimeStackSize, // = 20480,
 
 ABLParamPtr ABLi_createParamList (long numParameters);
 
-void ABLi_setIntegerParam (ABLParamPtr paramList, int index, int value);
 
-void ABLi_setRealParam (ABLParamPtr paramList, int index, float value);
 
 void ABLi_deleteParamList (ABLParamPtr paramList);
 
@@ -86,10 +84,6 @@ ABLModulePtr ABLi_loadLibrary (mc2::czstring sourceFileName,
 					   bool printLines = false,
 					   bool createInstance = true);
 
-long ABLi_execute (SymTableNodePtr moduleIdPtr,
-				   SymTableNodePtr functionIdPtr = nullptr,
-				   ABLParamPtr paramList = nullptr,
-				   StackItemPtr returnVal = nullptr);
 
 long ABLi_deleteModule (SymTableNodePtr moduleIdPtr);
 
@@ -158,8 +152,6 @@ void ABLi_pokeInteger (int val);
 void ABLi_pokeReal (float val);
 void ABLi_pokeBoolean (bool val);
 
-int ABLi_registerInteger (char* name, int* address, int numElements = 0);
-int ABLi_registerReal (char* name, float* address, int numElements = 0);
 
 bool ABLi_getSkipOrder (void);
 void ABLi_resetOrders (void);
