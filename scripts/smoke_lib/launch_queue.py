@@ -127,10 +127,10 @@ def game_started(log=None) -> None:
     _game_logs.append((time.time(), name if isinstance(name, str) and os.path.isfile(name) else None))
 
 
-def _game_start() -> dict:
+def _game_start(games: list) -> dict:
     """{'game_start': when the first game with a log line began}; 0 when every log stayed empty: such a run is not counted (run_budget.py)."""
-    seen = [t for t, log in _game_logs if not log or not os.path.isfile(log) or os.path.getsize(log)]
-    return {"game_start": seen[0] if seen else 0} if _game_logs else {}
+    seen = [t for t, log in games if not log or not os.path.isfile(log) or os.path.getsize(log)]
+    return {"game_start": seen[0] if seen else 0} if games else {}
 
 
 def refuse_extra(rows=None, start: bool = False, root: str = "") -> None:
@@ -250,6 +250,7 @@ class Launch:
                     "queued": round(time.time(), 1), **known, "tool": tool}   # wait_s and waited_behind: null until a wait was measured
         self.row.setdefault("id", f"{self.row['queued']:.0f}-{os.getpid()}")
         self.open = True
+        self._games = len(_game_logs)     # the games that start from here on are this row's
         self._since = None                # this run itself holds the card since then
         close_dead()
         self.note()
@@ -290,7 +291,7 @@ class Launch:
         """The card is given back. A run that had it twice (a busy install folder) counts both times."""
         if self._since is not None:
             now, since, self._since = time.time(), self._since, None
-            self.note(released=now, card_s=float(self.row.get("card_s") or 0) + now - since, **_game_start())
+            self.note(released=now, card_s=float(self.row.get("card_s") or 0) + now - since, **({} if self.row.get("game_start") else _game_start(_game_logs[self._games:])))
 
     def end(self, outcome, reason: str = "") -> None:
         if self.open:

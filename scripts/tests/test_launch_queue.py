@@ -902,16 +902,18 @@ def test_a_broken_counter_never_stops_a_game(lease, budget, answer):
     assert _granted()
 
 
-@pytest.mark.parametrize("text, started", [("", False), ("frame 1", True)])
-def test_a_game_that_wrote_no_line_is_marked_as_never_started(lease, monkeypatch, tmp_path, text, started):
-    monkeypatch.setattr(launch_queue, "_game_logs", [])
-    with open(tmp_path / "game.log", "w") as log:
-        launch_queue.game_started(log)
-        log.write(text)
-    row = launch_queue.Launch(at_exit=False)
-    row.granted()
-    row.end("FAIL")
-    assert bool(_rows(lease)[-1]["game_start"]) is started and _rows(lease)[-1]["game_start"] is not None
+def test_a_row_knows_the_start_of_its_own_game_and_a_game_without_a_line_is_0(lease, tmp_path):
+    for n, (text, noted) in enumerate([("frame 1", None), ("", None), ("frame 1", 7.0)]):
+        row = launch_queue.Launch(at_exit=False)
+        row.granted()
+        with open(tmp_path / f"{n}.log", "w") as log:
+            launch_queue.game_started(log)
+            log.write(text)
+        if noted:
+            row.note(game_start=noted)
+        row.end("FAIL")
+    first, *others = [r["game_start"] for r in _rows(lease)]
+    assert first > 7 and others == [0, 7.0]
 
 
 def test_no_live_bundle_no_question(lease, budget, monkeypatch, tmp_path):
