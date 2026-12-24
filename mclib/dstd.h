@@ -32,23 +32,19 @@ inline constexpr int NO_ERR = 0;  // shared success code; every legacy header th
 inline constexpr float RADS_TO_DEGREES = 57.2957795132f;		// Used to convert results in Rad to Deg
 inline constexpr float DEGREES_TO_RADS = 0.0174532925199f; 	// Used to convert results in Deg to Rad
 inline constexpr float COS_SIN_45 = 0.70710678f;		 	// Used to convert results in Deg to Rad
-#ifndef PI
+#if !defined(PI)  // GameOS/gameos/utils/vec.h has a float PI of its own; whichever header comes first decides
 #define PI				3.1415926535897932384626433832795
-#endif
+#endif  // PI
 
-// !NB sebi
-#ifndef PLATFORM_WINDOWS
+using UINT = unsigned int;
+using BYTE = unsigned char;
+using PVOID = void*;
+// Four bytes everywhere, and exactly the type the platform's own headers declare: the Windows SDK or platform_windef.h.
+#if defined(PLATFORM_WINDOWS)
+using DWORD = unsigned long;
+#else  // not PLATFORM_WINDOWS
 using DWORD = unsigned int;
-using UINT = unsigned int;
-using BYTE = unsigned char;
-using PVOID = void*;
-#else
-using DWORD = unsigned long; // sizeof(long) is 32bit on both 32bit and 64 bit Visual C++ compilers
-using UINT = unsigned int;
-using BYTE = unsigned char;
-using PVOID = void*;
-#endif
-
+#endif  // PLATFORM_WINDOWS
 //--------------------------------------------------------------------------
 // Macro Definitions
 inline constexpr int NONE = -1;

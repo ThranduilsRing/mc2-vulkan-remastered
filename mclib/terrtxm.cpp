@@ -46,7 +46,6 @@
 #include"terrain.h"
 #endif
 
-#include"platform_windows.h"
 #include "Gates/gate.h"
 #include "Gates/render_options.h"
 #include "mc2_diag_verbose.h"
@@ -94,7 +93,7 @@ long tileCacheReqs = 0;
 long tileCacheHits = 0;
 long tileCacheMiss = 0;
 
-int TERRAIN_TXM_SIZE = 64;
+int TERRAIN_TXM_SIZE {64};		//The prefs replace it, and init() when a mod has its tiles in another size only
 
 //---------------------------------------------------------------------------
 // OVERLAY-TILE-HIRES-1 (gate MC2_OVERLAY_TILE_HIRES, default ON).
@@ -244,7 +243,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 	//-----------------------------------
 	// Read in the Base Terrain Textures.
 	{ ZoneScopedN("TerrainTextures::metadata");
-	for (int i=0;i<numTypes;i++)
+	for (long i = 0; i < numTypes; ++i)		//Ascending: a type without a block copies type 0
 	{
 		char blockName[512];
 		mc2::fmt::to_buf(blockName,"TerrainType{:d}",mc2::fmt::as_i32(i));
@@ -678,52 +677,18 @@ long TerrainTextures::loadDetailMemory (mc2::czstring textureName, long mipSize)
 long TerrainTextures::initDetail (long typeNum, long detailNum)
 {
 	//-----------------------------------------------------------------------
-	// This function loads the TGA pointed to by name and number into sysRAM
-	// It then copies the raw TGA texture to GOS Texture Memory.
-	// We now control the MIP levels.  Load all MIP levels here!
-	long txmResult = -1;
-	for (int j=0;j<MC_MAX_MIP_LEVELS;j++)
-	{
-		//---------------------------------------------
-		// Change Texture Path to reflect texture size
-		char mipPath[512];
-		long mipSize = 0;
-		switch (j)
-		{
-			case 0:
-				mc2::fmt::to_buf(mipPath,"{}{:d}" PATH_SEPARATOR "",mc2::fmt::safe(texturePath),mc2::fmt::as_i32(TERRAIN_TXM_SIZE));
-				mipSize = TERRAIN_TXM_SIZE;
-				break;	
+	static_assert(MC_MAX_MIP_LEVELS == 1);
+	char sizePath[512];
+	mc2::fmt::to_buf(sizePath,"{}{:d}" PATH_SEPARATOR "",mc2::fmt::safe(texturePath),mc2::fmt::as_i32(TERRAIN_TXM_SIZE));
 
-			case 1:
-				mc2::fmt::to_buf(mipPath,"{}{:d}" PATH_SEPARATOR "",mc2::fmt::safe(texturePath),mc2::fmt::as_i32((TERRAIN_TXM_SIZE>>1)));
-				mipSize = (TERRAIN_TXM_SIZE>>1);
-				break;
+	char frameName[512];
+	mc2::fmt::to_buf(frameName,"{}{:04d}",mc2::fmt::safe(details[typeNum].detailName),mc2::fmt::as_i32(detailNum));
 
-			case 2:
-				mc2::fmt::to_buf(mipPath,"{}{:d}" PATH_SEPARATOR "",mc2::fmt::safe(texturePath),mc2::fmt::as_i32((TERRAIN_TXM_SIZE>>2)));
-				mipSize = (TERRAIN_TXM_SIZE>>2);
-				break;
+	FullPathFileName fileName;
+	fileName.init(sizePath,frameName,".tga");
 
-			case 3:
-				mc2::fmt::to_buf(mipPath,"{}{:d}" PATH_SEPARATOR "",mc2::fmt::safe(texturePath),mc2::fmt::as_i32((TERRAIN_TXM_SIZE>>3)));
-				mipSize = (TERRAIN_TXM_SIZE>>3);
-				break;
-		}
-
-		char tmpy[512];
-		mc2::fmt::to_buf(tmpy,"{}{:04d}",mc2::fmt::safe(details[typeNum].detailName),mc2::fmt::as_i32(detailNum));
-
-		FullPathFileName fileName;
-		fileName.init(mipPath,tmpy,".tga");
-
-		long result = loadDetailMemory(fileName,mipSize);
-		if (j==0)
-			txmResult = result;
-	}
-
-	return(txmResult);
-}	
+	return(loadDetailMemory(fileName,TERRAIN_TXM_SIZE));
+}
 
 //---------------------------------------------------------------------------
 long TerrainTextures::initTexture (long typeNum)
@@ -1101,19 +1066,21 @@ long TerrainTextures::getOverlayHandle( Overlays id, int Offset )
 
 }
 
-void TerrainTextures::getOverlayInfoFromHandle( long handle, Overlays& id, DWORD& Offset )
+//---------------------------------------------------------------------------
+// The way back from getOverlayHandle.  A handle of no overlay gives INVALID_OVERLAY and offset 0xffffffff.
+void TerrainTextures::getOverlayInfoFromHandle (long handle, Overlays& kind, DWORD& tileOffset)
 {
-	id = INVALID_OVERLAY;
-	Offset = -1;
+	kind = INVALID_OVERLAY;
+	tileOffset = -1;
 
+	const long slot = handle >> 16;
 	for ( int i = 0; i < numOverlays; ++i )
 	{
-		if ( (handle >> 16) >= overlays[i].baseTXMIndex 
-			 && (handle >> 16) < overlays[i].baseTXMIndex + overlays[i].numTextures * MC_MAX_MIP_LEVELS )
+		const long firstSlot = overlays[i].baseTXMIndex;
+		if ( slot >= firstSlot && slot < firstSlot + overlays[i].numTextures * MC_MAX_MIP_LEVELS )
 		{
-			id = static_cast<Overlays>(i);
-			long tmp = (handle >> 16) - overlays[i].baseTXMIndex;
-			Offset = tmp/MC_MAX_MIP_LEVELS;			
+			kind = static_cast<Overlays>(i);
+			tileOffset = (slot - firstSlot) / MC_MAX_MIP_LEVELS;
 		}
 	}
 }
@@ -1763,20 +1730,13 @@ long TerrainTextures::setTexture (DWORD typeInfo, DWORD overlayInfo)
 	gosASSERT(v2Type < numTypes);
 	gosASSERT(v3Type < numTypes);
 
+	const int cementCorners = isCementType(v0Type) + isCementType(v1Type) + isCementType(v2Type) + isCementType(v3Type);
+
 	if ((v0Type == v1Type) && (v2Type == v3Type) && (v1Type == v3Type) && (overlayInfo == 0xffff))
 	{
 		long txmHandle = types[v0Type].baseTXMIndex;
-		
-		if (
-			((v0Type == BASE_CEMENT_TYPE) ||
-			((v0Type >= START_CEMENT_TYPE) && (v0Type <= END_CEMENT_TYPE))) ||
-			((v1Type == BASE_CEMENT_TYPE) ||
-			((v1Type >= START_CEMENT_TYPE) && (v1Type <= END_CEMENT_TYPE))) ||
-			((v2Type == BASE_CEMENT_TYPE) ||
-			((v2Type >= START_CEMENT_TYPE) && (v2Type <= END_CEMENT_TYPE))) ||
-			((v3Type == BASE_CEMENT_TYPE) ||
-			((v3Type >= START_CEMENT_TYPE) && (v3Type <= END_CEMENT_TYPE)))
-			)
+
+		if (cementCorners > 0)
 			textures[txmHandle].flags = MC2_TERRAIN_CEMENT_FLAG;		//No ALPHA.  Its a Solid cement texture.
 		else
 			textures[txmHandle].flags = 0;
@@ -1791,16 +1751,7 @@ long TerrainTextures::setTexture (DWORD typeInfo, DWORD overlayInfo)
 		// BUT NOW we only create them for CEMENT!!
 		// New Terrain you know!!
 		long txmHandle = 0xffffffff;
-		if ( (overlayInfo != 0xffff) ||
-			((v0Type == BASE_CEMENT_TYPE) ||
-			((v0Type >= START_CEMENT_TYPE) && (v0Type <= END_CEMENT_TYPE))) ||
-			((v1Type == BASE_CEMENT_TYPE) ||
-			((v1Type >= START_CEMENT_TYPE) && (v1Type <= END_CEMENT_TYPE))) ||
-			((v2Type == BASE_CEMENT_TYPE) ||
-			((v2Type >= START_CEMENT_TYPE) && (v2Type <= END_CEMENT_TYPE))) ||
-			((v3Type == BASE_CEMENT_TYPE) ||
-			((v3Type >= START_CEMENT_TYPE) && (v3Type <= END_CEMENT_TYPE)))
-			)
+		if ( (overlayInfo != 0xffff) || (cementCorners > 0) )
 		{
 			txmHandle = createTransition(typeInfo,overlayInfo);
 			if (firstTransition == -1)
@@ -1818,32 +1769,8 @@ long TerrainTextures::setTexture (DWORD typeInfo, DWORD overlayInfo)
 		// If we are a road and ANY other vxType was NOT cement, ALPHA is TRUE,
 		// Otherwise, its false.  Thus, simply mark it true for any non-solid cement!!
 		// We simply won't use anything that's not cement or road or runway, etc.
-		if ((textures[txmHandle].flags & MC2_TERRAIN_CEMENT_FLAG) == MC2_TERRAIN_CEMENT_FLAG)
-		{
-			if (
-				(((v0Type != BASE_CEMENT_TYPE) &&
-				(v0Type < START_CEMENT_TYPE)) || (v0Type > END_CEMENT_TYPE))
-				)
-				textures[txmHandle].flags |= MC2_TERRAIN_ALPHA_FLAG;
-				
-			if (
-				(((v1Type != BASE_CEMENT_TYPE) &&
-				(v1Type < START_CEMENT_TYPE)) || (v1Type > END_CEMENT_TYPE))
-				)
-				textures[txmHandle].flags |= MC2_TERRAIN_ALPHA_FLAG;
-	 
-			if (
-				(((v2Type != BASE_CEMENT_TYPE) &&
-				(v2Type < START_CEMENT_TYPE)) || (v2Type > END_CEMENT_TYPE))
-				)
-				textures[txmHandle].flags |= MC2_TERRAIN_ALPHA_FLAG;
-	 
-			if (
-				(((v3Type != BASE_CEMENT_TYPE) &&
-				(v3Type < START_CEMENT_TYPE)) || (v3Type > END_CEMENT_TYPE))
-				)
-				textures[txmHandle].flags |= MC2_TERRAIN_ALPHA_FLAG;
-		}
+		if ((textures[txmHandle].flags & MC2_TERRAIN_CEMENT_FLAG) && (cementCorners < 4))
+			textures[txmHandle].flags |= MC2_TERRAIN_ALPHA_FLAG;
     		
 #else
 		long txmHandle = types[v0Type].baseTXMIndex;

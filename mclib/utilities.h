@@ -63,7 +63,8 @@ void drawEmptyRect( const GUI_RECT& rect, unsigned long leftBorderColor = 0xffff
 	 unsigned long rightBorderColor = 0xff000000 );
 
 
-void drawRect( const GUI_RECT& rect, DWORD color );
+// Fills the rectangle with an ARGB colour; alpha 0 draws nothing.
+void drawRect (const GUI_RECT& area, DWORD color);
 
 // DEFS-METER-BRIDGE-1: optional redirect for drawRect/drawEmptyRect installed by
 // the gui layer (aObject GUI bridge). When set and it returns true, the legacy

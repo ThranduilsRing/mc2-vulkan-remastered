@@ -207,8 +207,8 @@ class MapData
 		long getOverlayTile (long block, long vertex);
 
 		// new overlay stuff
-		void setOverlay( long tileR, long tileC, Overlays type, DWORD Offset );
-		void getOverlay( long tileR, long tileC, Overlays& type, DWORD& Offset );
+		void setOverlay (long row, long col, Overlays kind, DWORD tileOffset);
+		void getOverlay (long row, long col, Overlays& kind, DWORD& tileOffset);
 		void setTerrain( long tileR, long tileC, int terrainType );
 		long getTerrain( long tileR, long tileC );
 

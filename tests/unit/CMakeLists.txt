@@ -1264,6 +1264,36 @@ mc2_height_slice(overlay_road_inputs GameOS/gameos/gos_terrain_indirect_cement.c
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/overlay_road_inputs.inc" CONTENT "${overlay_road_inputs}")
 target_sources(mc2_tests PRIVATE test_overlay_prestage.cpp)
 set_source_files_properties(test_overlay_prestage.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+# Terrain overlay handles and cement flags: the production bodies in terrtxm.cpp and mapdata.cpp.
+mc2_height_slice(terrain_cement_constants mclib/terrtxm.h
+    "inline constexpr int MC_MAX_MIP_LEVELS" "// OVERLAY-TILE-HIRES-1: opt-in high-resolution overlay tiles.")
+mc2_height_slice(terrain_texture_flags mclib/terrtxm.h
+    "inline constexpr int MC2_TERRAIN_CEMENT_FLAG" "struct MC_TerrainType")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_texture_constants.inc"
+    CONTENT "${terrain_cement_constants}${terrain_texture_flags}")
+mc2_height_slice(terrain_overlay_handles mclib/terrtxm.cpp
+    "long TerrainTextures::getOverlayHandle(" "void TerrainTextures::combineTxm (")
+mc2_height_slice(terrain_cement_type mclib/terrtxm.cpp
+    "inline bool isCementType (DWORD type)" "// Legacy content-blind .txm files")
+mc2_height_slice(terrain_set_texture mclib/terrtxm.cpp
+    "long TerrainTextures::setTexture (" "long TerrainTextures::setDetail (")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_texture_handles.inc"
+    CONTENT "${terrain_overlay_handles}${terrain_cement_type}${terrain_set_texture}")
+mc2_height_slice(vertex_overlay_set mclib/mapdata.cpp
+    "void MapData::setOverlayTile (" "unsigned long MapData::getTexture(")
+mc2_height_slice(vertex_overlay_get mclib/mapdata.cpp
+    "long MapData::getTerrain(" "long MapData::getOverlayTile (")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/vertex_overlay.inc" CONTENT "${vertex_overlay_set}${vertex_overlay_get}")
+target_sources(mc2_tests PRIVATE test_terrain_overlay_handles.cpp)
+set_source_files_properties(test_terrain_overlay_handles.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+# FloatHelp::getTextStringLength is the last function of its file, so its slice runs to the end.
+file(READ "${MC2_WORKTREE_ROOT}/mclib/floathelp.cpp" floathelp_source)
+string(FIND "${floathelp_source}" "void FloatHelp::getTextStringLength (" floathelp_first)
+string(SUBSTRING "${floathelp_source}" ${floathelp_first} -1 floathelp_text_size)
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/floathelp_text_size.inc" CONTENT "${floathelp_text_size}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MC2_WORKTREE_ROOT}/mclib/floathelp.cpp")
+target_sources(mc2_tests PRIVATE test_floathelp_text_size.cpp test_dstd_types.cpp)
+set_source_files_properties(test_floathelp_text_size.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(light_lists_stage GameOS/gameos/vk_light_lists.h
     "    bool stage(" "    // The frame's one dispatch, split")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/light_lists_stage.inc" CONTENT "${light_lists_stage}")

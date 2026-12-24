@@ -23,6 +23,8 @@
 #include "afont.h"
 #include "inifile.h"
 #include "timing.h"
+#include "packet.h"
+#include "tacmap.h"
 #include "Gates/gate_cold.h"
 #include "GameOS/gameos/diagnostic_trace.h"
 #include "gamesound.h"
@@ -1860,6 +1862,79 @@ struct Gate972 : Gate {
 };
 }
 
+// Trigger paths: mclib/terrain.h, mclib/move.*, mclib/tacmap.cpp, mclib/msl.h.
+namespace {
+// Read before any mission code can change it.
+const int32_t forestCostAtStart = MoveMap::forestCost;
+
+struct GridPosition {
+    int row = 0, col = 0;
+    bool operator==(const GridPosition&) const = default;
+};
+GridPosition cellAt(float x, float y) {
+    GridPosition cell;
+    land->worldToCell(glm::vec3(x, y, 0.0f), cell.row, cell.col);
+    return cell;
+}
+GridPosition tileAt(float x, float y) {
+    GridPosition tile;
+    land->worldToTile(glm::vec3(x, y, 0.0f), tile.row, tile.col);
+    return tile;
+}
+glm::vec3 cellCentre(int row, int col) {
+    glm::vec3 centre(7.0f, 8.0f, 9.0f);
+    land->cellToWorld(row, col, centre);
+    return centre;
+}
+bool closeTo(const glm::vec3& a, const glm::vec3& b, float tolerance) {
+    return std::abs(a.x - b.x) <= tolerance && std::abs(a.y - b.y) <= tolerance && std::abs(a.z - b.z) <= tolerance;
+}
+constexpr float kLeft = -3840.0f, kTop = 3840.0f; // corner of cell (0,0) in MovementWorld
+
+// A multi-shape whose records are plain nodes; the centre of node i is (i+1, i+1, i+1).
+struct ShapeList : TG_MultiShape {
+    std::vector<std::unique_ptr<TG_TypeNode>> types;
+    TG_Animation animation;
+
+    explicit ShapeList(const std::vector<const char*>& names) {
+        std::vector<TG_ShapeRec>(names.size()).swap(shapeRecStore);
+        listOfShapes = shapeRecStore.data();
+        numTG_Shapes = static_cast<int>(names.size());
+        for (int i = 0; i < numTG_Shapes; ++i) {
+            auto& type = *types.emplace_back(std::make_unique<TG_TypeNode>());
+            type.InitContentNode(names[i], "", glm::vec3(i + 1.0f), glm::vec3(0.0f));
+            listOfShapes[i].node = type.CreateFrom();
+            listOfShapes[i].parentNode = nullptr;
+            listOfShapes[i].currentAnimation = &animation;
+        }
+    }
+    ~ShapeList() { destroy(); } // the nodes go before the types they point to
+    void setParent(int child, int parent) { listOfShapes[child].parentNode = &listOfShapes[parent]; }
+    TG_Shape& node(int i) const { return *GetShapeRec(i)->node; }
+};
+
+struct RecordingNode : TG_TypeNode {
+    bool alphaTest = false, filter = true;
+    std::array<DWORD, 3> lights{};
+    void SetAlphaTest(bool flag) override { alphaTest = flag; }
+    void SetFilter(bool flag) override { filter = flag; }
+    void SetLightRGBs(DWORD pink, DWORD green, DWORD yellow) override { lights = {pink, green, yellow}; }
+};
+struct TypeList : TG_TypeMultiShape {
+    std::vector<RecordingNode*> nodes;
+    explicit TypeList(int count) {
+        bindTypeNodes(count);
+        numTG_TypeShapes = count;
+        for (int i = 0; i < count; ++i) {
+            auto node = std::make_unique<RecordingNode>();
+            node->init();
+            nodes.push_back(node.get());
+            adoptTypeNode(i, std::move(node));
+        }
+    }
+};
+}
+
 TEST_CASE("State972/gate keeps the nearest living grounded collider in every order") {
     MovementWorld world;
     Gate972 gate;
@@ -2106,4 +2181,260 @@ TEST_CASE("g10 special building classification uses both alarm settings") {
     object.type.lookoutTowerRange = 0;
     object.type.sensorRange = 1;
     CHECK(object.isSpecialBuilding());
+}
+
+TEST_CASE("TerrainGrid/world positions map to cells and tiles, truncated toward zero and without a limit") {
+    MovementWorld world;
+    CHECK(cellAt(kLeft, kTop) == GridPosition{0, 0});
+    CHECK(cellAt(kLeft + 42, kTop - 42) == GridPosition{0, 0});
+    CHECK(cellAt(kLeft + 43, kTop - 43) == GridPosition{1, 1});
+    CHECK(cellAt(kLeft + 43, kTop) == GridPosition{0, 1});
+    CHECK(cellAt(kLeft - 42, kTop + 42) == GridPosition{0, 0});
+    CHECK(cellAt(kLeft - 43, kTop + 43) == GridPosition{-1, -1});
+    CHECK(cellAt(0, 0) == GridPosition{90, 90});
+    CHECK(cellAt(kLeft + 7679, kTop - 7679) == GridPosition{179, 179});
+    CHECK(cellAt(kLeft + 7680, kTop - 7680) == GridPosition{180, 180});
+
+    CHECK(tileAt(kLeft + 127, kTop - 127) == GridPosition{0, 0});
+    CHECK(tileAt(kLeft + 128, kTop - 128) == GridPosition{1, 1});
+    CHECK(tileAt(kLeft + 128, kTop) == GridPosition{0, 1});
+    CHECK(tileAt(kLeft - 127, kTop + 127) == GridPosition{0, 0});
+    CHECK(tileAt(kLeft - 128, kTop + 128) == GridPosition{-1, -1});
+    CHECK(tileAt(0, 0) == GridPosition{30, 30});
+    CHECK(tileAt(kLeft + 7680, kTop - 7680) == GridPosition{60, 60});
+}
+
+TEST_CASE("TerrainGrid/cells map to the world position of their centre") {
+    MovementWorld world;
+    CHECK(closeTo(cellCentre(0, 0), {-3818.667f, 3818.667f, 0.0f}, 0.01f));
+    CHECK(closeTo(cellCentre(90, 90), {21.333f, -21.333f, 0.0f}, 0.01f));
+    for (const auto& [row, col] : {std::pair{-1, 0}, std::pair{0, -1}, std::pair{180, 0}, std::pair{0, 180}})
+        CHECK(cellCentre(row, col) == glm::vec3(0.0f));
+    int wrong = 0;
+    for (int row = 0; row < 180; ++row)
+        for (int col = 0; col < 180; ++col) {
+            const auto centre = cellCentre(row, col);
+            wrong += !(cellAt(centre.x, centre.y) == GridPosition{row, col});
+        }
+    CHECK(wrong == 0);
+
+    glm::vec3 position(7.0f, 8.0f, 9.0f);
+    land->tileCellToWorld(30, 30, 2, 2, position);
+    CHECK(closeTo(position, {106.667f, -106.667f, 0.0f}, 0.01f));
+#ifndef _DEBUG // a debug build stops at a bad index
+    for (const auto& bad : {std::array{-1, 0, 0, 0}, std::array{0, 60, 0, 0}, std::array{0, 0, -1, 0}, std::array{0, 0, 0, 3}}) {
+        position = glm::vec3(7.0f, 8.0f, 9.0f);
+        land->tileCellToWorld(bad[0], bad[1], bad[2], bad[3], position);
+        CHECK(position == glm::vec3(7.0f, 8.0f, 9.0f));
+    }
+#endif
+}
+
+TEST_CASE("TerrainGrid/tactical map positions stay inside the map rectangle") {
+    MovementWorld world;
+    auto mapped = [](float x, float y) {
+        glm::vec3 position(x, y, 0.0f);
+        gos_VERTEX vertex{};
+        TacMap::worldToTacMap(position, 10, 20, 200, 100, vertex);
+        return glm::vec3(vertex.x, vertex.y, 0.0f);
+    };
+    CHECK(closeTo(mapped(kLeft, kTop), {10.0f, 20.0f, 0.0f}, 0.001f));
+    CHECK(closeTo(mapped(0, 0), {110.0f, 70.0f, 0.0f}, 0.001f));
+    CHECK(closeTo(mapped(-20000, 20000), {10.0f, 20.0f, 0.0f}, 0.001f));
+    CHECK(closeTo(mapped(20000, -20000), {210.0f, 120.0f, 0.0f}, 0.001f));
+}
+
+TEST_CASE("MissionMapCells/passability by position, false off the map") {
+    MovementWorld world;
+    CHECK(GameMap->getPassable(cellCentre(90, 90)));
+    CHECK_FALSE(GameMap->getPassable(cellCentre(91, 90)));
+    CHECK_FALSE(GameMap->getPassable(glm::vec3(kLeft - 10000, 0.0f, 0.0f)));
+    CHECK_FALSE(GameMap->getPassable(glm::vec3(0.0f, kTop + 10000, 0.0f)));
+}
+
+TEST_CASE("MissionMapCells/placeObject blocks a box that grows with the radius") {
+    MovementWorld world;
+    auto blockedBy = [](const glm::vec3& position, float radius) {
+        MissionMap map;
+        map.init(20, 20);
+        for (long row = 0; row < 20; ++row)
+            for (long col = 0; col < 20; ++col) map.setPassable(row, col, true);
+        CHECK(map.placeObject(position, radius) == NO_ERR);
+        int blocked = 0;
+        for (long row = 0; row < 20; ++row)
+            for (long col = 0; col < 20; ++col) blocked += !map.getPassable(row, col);
+        return blocked;
+    };
+    const auto middle = cellCentre(10, 10);
+    CHECK(blockedBy(middle, 4.0f) == 0); // less than half a cell
+    CHECK(blockedBy(middle, 5.0f) == 1);
+    CHECK(blockedBy(middle, 8.6f) == 1);
+    CHECK(blockedBy(middle, 17.1f) == 9);
+    CHECK(blockedBy(cellCentre(0, 0), 17.1f) == 4);
+    CHECK(blockedBy(glm::vec3(10000.0f, 10000.0f, 0.0f), 17.1f) == 0);
+}
+
+TEST_CASE("RelativePosition/the ray stops at the first cell of the other kind") {
+    MovementWorld world;
+    const auto start = cellCentre(90, 90);
+    auto from = [&](float angle, float metres, unsigned long flags) {
+        const auto result = relativePositionToPoint(start, angle, metres, flags);
+        CHECK(result.z == land->getTerrainElevation(glm::vec3(result.x, result.y, 0.0f)));
+        return result;
+    };
+    auto distance = [&](const glm::vec3& point) { return std::hypot(point.x - start.x, point.y - start.y); };
+
+    // Row 90 is the passable strip: along it the ray gets as far as the last step before the target.
+    const auto oneWay = from(90.0f, 20.0f, RELPOS_FLAG_PASSABLE_START);
+    const auto otherWay = from(-90.0f, 20.0f, RELPOS_FLAG_PASSABLE_START);
+    for (const auto& result : {oneWay, otherWay}) {
+        CHECK(cellAt(result.x, result.y).row == 90);
+        CHECK(distance(result) > 78.0f);
+        CHECK(distance(result) < 101.0f);
+    }
+    CHECK((oneWay.x - start.x) * (otherWay.x - start.x) < 0.0f);
+    CHECK(distance(from(0.0f, 20.0f, RELPOS_FLAG_PASSABLE_START)) <= 21.4f);
+
+    // Without the flag the ray comes back from the target: a passable target is the answer itself.
+    CHECK(distance(from(90.0f, 20.0f, 0)) == doctest::Approx(100.2f).epsilon(0.0001));
+    // A blocked one gives the last blocked sample before the strip.
+    const auto blocked = from(0.0f, 40.0f, 0);
+    CHECK(distance(blocked) == doctest::Approx(29.73f).epsilon(0.005));
+    CHECK(cellAt(blocked.x, blocked.y) == GridPosition{91, 90});
+
+    for (const unsigned long flags : {0ul, static_cast<unsigned long>(RELPOS_FLAG_PASSABLE_START)}) {
+        const auto same = from(45.0f, 0.0f, flags);
+        CHECK(same.x == start.x);
+        CHECK(same.y == start.y);
+    }
+}
+
+TEST_CASE("RelativePosition/a result at the border moves one tile into the map") {
+    MovementWorld world;
+    GameMap->setPassable(0, 90, true);
+    GameMap->setPassable(1, 90, true);
+    const auto border = relativePositionToPoint(cellCentre(1, 90), 180.0f, 100.0f, RELPOS_FLAG_PASSABLE_START);
+    CHECK(border.y == 3712.0f);
+    const auto outside = relativePositionToPoint(cellCentre(90, 90), 90.0f, 2000.0f, 0);
+    CHECK(std::abs(outside.x) <= 3712.0f);
+    CHECK(std::abs(outside.y) <= 3712.0f);
+}
+
+TEST_CASE("MoveMapForestCost/starts at 50 and is shared by all maps") {
+    CHECK(forestCostAtStart == 50);
+    SavedGlobals saved;
+    saved.keep(MoveMap::forestCost);
+    const auto first = std::make_unique<MoveMap>(), second = std::make_unique<MoveMap>();
+    first->forestCost = 77;
+    CHECK(second->forestCost == 77);
+}
+
+TEST_CASE("MissionMapPackets/three 4-byte values and the cells, read back by init") {
+    MovementWorld world;
+    MissionMap map;
+    CHECK(map.write(nullptr) == 4);
+    map.init(5, 7);
+    map.planet = 3;
+    map.setPassable(0, 0, true);
+    map.setPassable(4, 6, true);
+    map.setLocalHeight(2, 3, 5);
+    bool tagged = false;
+    SUBCASE("raw cells") {}
+    SUBCASE("tagged cells") { tagged = true; }
+
+    struct Scratch {
+        std::string path = (std::filesystem::temp_directory_path() / "mc2_missionmap_packets_scratch.pak").string();
+        ~Scratch() { std::remove(path.c_str()); }
+    } scratch;
+    {
+        PacketFile out;
+        REQUIRE(out.create(scratch.path.c_str()) == NO_ERR);
+        out.reserve(6);
+        unsigned char unrelated[4]{};
+        for (int packet = 0; packet < 2; ++packet) REQUIRE(out.writePacket(packet, unrelated, sizeof(unrelated)) > 0);
+        CHECK(map.write(&out, 2, tagged) == 4);
+        out.close();
+    }
+    PacketFile in;
+    REQUIRE(in.open(scratch.path.c_str()) == NO_ERR);
+    auto packetBytes = [&](int packet) {
+        REQUIRE(in.seekPacket(packet) == NO_ERR);
+        std::vector<unsigned char> bytes(in.getPacketSize());
+        in.readPacket(packet, bytes.data());
+        return bytes;
+    };
+    CHECK(packetBytes(2) == std::vector<unsigned char>{5, 0, 0, 0});
+    CHECK(packetBytes(3) == std::vector<unsigned char>{7, 0, 0, 0});
+    CHECK(packetBytes(4) == std::vector<unsigned char>{3, 0, 0, 0});
+    CHECK(packetBytes(5).size() == (tagged ? 12u : 0u) + 4u * 35u);
+
+    MissionMap loaded;
+    REQUIRE(loaded.init(&in, 2, tagged) == 4);
+    CHECK(loaded.height == 5);
+    CHECK(loaded.width == 7);
+    CHECK(loaded.planet == 3);
+    for (long row = 0; row < 5; ++row)
+        for (long col = 0; col < 7; ++col) CHECK(loaded.getCell(row, col)->data == map.getCell(row, col)->data);
+}
+
+TEST_CASE("ShapeLoops/an empty multi-shape accepts every call") {
+    ShapeList none(std::vector<const char*>{});
+    none.ScaleShape(2.0f);
+    none.ClearAnimation();
+    none.SetARGBHighLight(0xff112233);
+    none.SetLightsOut(true);
+    CHECK(none.GetRootNodeCenter() == glm::vec3(0.0f));
+    CHECK(none.GetNodeNameId("Hip") == -1);
+    TypeList noTypes(0);
+    noTypes.SetAlphaTest(true);
+    noTypes.SetFilter(false);
+    noTypes.SetLightRGBs(1, 2, 3);
+    CHECK(noTypes.GetNumShapes() == 0);
+}
+
+TEST_CASE("ShapeLoops/setters reach every node") {
+    ShapeList shapes(std::vector<const char*>{"Hip", "hitnode", "HITNODE"});
+    auto scales = [&] {
+        return std::array{shapes.node(0).GetShapeScalarValue(), shapes.node(1).GetShapeScalarValue(),
+                          shapes.node(2).GetShapeScalarValue()};
+    };
+    shapes.ScaleShape(2.0f);
+    CHECK(scales() == std::array{2.0f, 2.0f, 2.0f});
+    shapes.ScaleShape(-1.0f);
+    shapes.ScaleShape(std::nanf(""));
+    CHECK(scales() == std::array{2.0f, 2.0f, 2.0f});
+    shapes.ScaleShape(0.0f);
+    CHECK(scales() == std::array{0.0f, 0.0f, 0.0f});
+
+    shapes.SetARGBHighLight(0xff112233);
+    shapes.SetLightsOut(true);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(shapes.node(i).GetARGBHighlight() == 0xff112233);
+        CHECK(shapes.node(i).GetLightsOut());
+        CHECK(shapes.GetShapeRec(i)->currentAnimation == &shapes.animation);
+    }
+    shapes.ClearAnimation();
+    for (int i = 0; i < 3; ++i) CHECK(shapes.GetShapeRec(i)->currentAnimation == nullptr);
+
+    TypeList types(3);
+    types.SetAlphaTest(true);
+    types.SetFilter(false);
+    types.SetLightRGBs(1, 2, 3);
+    for (const auto* node : types.nodes) {
+        CHECK(node->alphaTest);
+        CHECK_FALSE(node->filter);
+        CHECK(node->lights == std::array<DWORD, 3>{1, 2, 3});
+    }
+}
+
+TEST_CASE("ShapeLoops/the last root gives the centre and the first name match gives the index") {
+    ShapeList shapes(std::vector<const char*>{"Hip", "hitnode", "HITNODE"});
+    shapes.setParent(1, 0);
+    CHECK(shapes.GetRootNodeCenter() == glm::vec3(3.0f));
+    shapes.setParent(2, 0);
+    CHECK(shapes.GetRootNodeCenter() == glm::vec3(1.0f));
+    CHECK(shapes.GetNodeNameId("HitNode") == 1);
+    CHECK(shapes.GetNodeNameId("Hip") == 0);
+    CHECK(shapes.GetNodeNameId("torso") == -1);
+    CHECK(shapes.GetNodeNameId("") == -1);
 }

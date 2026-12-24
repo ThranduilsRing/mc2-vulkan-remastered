@@ -152,13 +152,4 @@ inline float mc2_atan2 (float f1, float f2)
 	return result;
 }
 
-
-//---------------------------------------------------------------------------
-inline float sign2 (float f1)
-{
-	if (f1 < 0.0f)
-		return -1.0f;
-		
-	return 0.0f;
-}
 #endif

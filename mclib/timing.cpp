@@ -11,10 +11,6 @@
 #include"timing.h"
 #endif
 
-#include"platform_windows.h"
-
-#include<math.h>
-
 //----------------------------------------------------------------------------------
 long	turn = 0;
 thread_local float	frameLength = 0.05f;

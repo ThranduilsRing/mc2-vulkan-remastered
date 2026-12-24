@@ -1352,10 +1352,8 @@ class GlobalMap {
 		// pointer members sit outside the file-loaded struct because pointer width varies by platform
 		short** areas_cellsCovered;
 		DoorInfoPtr* areas_doors;
-
 		GlobalMapDoorPtr			doors;
 		DoorInfoLinksPtr* doors_links;
-
 		DoorInfoPtr					doorInfos;
 		DoorLinkPtr					doorLinks;
 		GlobalMapDoorPtr			doorBuildList;
@@ -1696,8 +1694,6 @@ struct _MoveMapNode {
 
 using MoveMapNodePtr = MoveMapNode*;
 
-inline constexpr int DISTANCE_TABLE_DIM = 80;
-
 class MoveMap {
 
 	public:
@@ -1752,8 +1748,6 @@ class MoveMap {
 		MoveLayerRevisions inputRevisions;
 		bool inputRevisionsValid (void) const;
 
-		static float		distanceFloat[DISTANCE_TABLE_DIM][DISTANCE_TABLE_DIM];
-		static int32_t distanceInt[DISTANCE_TABLE_DIM][DISTANCE_TABLE_DIM];
 		static int32_t forestCost;
 
 	protected:
@@ -1920,14 +1914,6 @@ class MoveMap {
 		long calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverScratch& scratch, MovePathPtr path, glm::vec3* goalWorldPos, int* goalCell);
 
 		long calcEscapePath (const mc2_move::PathQuery& query, mc2_move::SolverScratch& scratch, MovePathPtr path, glm::vec3* goalWorldPos, long* goalCell);
-
-		float getDistanceFloat (long rowDelta, long colDelta) {
-			return(distanceFloat[rowDelta][colDelta]);
-		}
-
-		float getDistanceLong (long rowDelta, long colDelta) {
-			return distanceInt[rowDelta][colDelta];
-		}
 
 		void writeDebug (File* debugFile);
 

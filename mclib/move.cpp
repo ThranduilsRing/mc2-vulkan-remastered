@@ -15,12 +15,11 @@
 #include "special_area_packets.h"
 #include <vector>
 #include <memory>
+#include <utility>
 
-
-int GlobalMap::minRow = 0;
-int GlobalMap::maxRow = 0;
-int GlobalMap::minCol = 0;
-int GlobalMap::maxCol = 0;
+// The cells of the sector being processed: the minimum belongs to it, the maximum does not.
+int32_t GlobalMap::minRow = 0, GlobalMap::maxRow = 0;
+int32_t GlobalMap::minCol = 0, GlobalMap::maxCol = 0;
 GameLogPtr GlobalMap::log = nullptr;
 bool GlobalMap::logEnabled = false;
 // GLOBAL vars
@@ -295,9 +294,7 @@ bool PreserveMapTiles = false;
 
 thread_local MoveMapPtr PathFindMap[2] = {nullptr, nullptr};
 
-float MoveMap::distanceFloat[DISTANCE_TABLE_DIM][DISTANCE_TABLE_DIM];
-int MoveMap::distanceInt[DISTANCE_TABLE_DIM][DISTANCE_TABLE_DIM];
-int MoveMap::forestCost = 50;
+int32_t MoveMap::forestCost {50};	// added to the cost of a forest cell on every map; mission init sets it
 
 glm::vec3 relativePositionToPoint (glm::vec3 point, float angle, float distance, unsigned long flags) {
 
@@ -351,44 +348,17 @@ glm::vec3 relativePositionToPoint (glm::vec3 point, float angle, float distance,
 	// toward our start location, looking for the first valid/open
 	// cell...
 	glm::vec3 curPoint = start2d;
-	glm::vec3 curRay;
-	curRay = glm::vec3(0.0f);
 	float rayLength = 0.0;
 
-	int cellR, cellC;
-	glm::vec3 curPoint3d(curPoint.x, curPoint.y, 0.0);
-	land->worldToCell(curPoint3d, cellR, cellC);
-	unsigned int cellClear = GameMap->getPassable(cellR, cellC);
-
+	// With the flag the ray runs while it is over passable cells, without it while it is over
+	// blocked ones.  Off the map counts as blocked.
+	const bool crossesPassable = (flags & RELPOS_FLAG_PASSABLE_START) != 0;
 	glm::vec3 lastGoodPoint = curPoint;
-	if (flags & RELPOS_FLAG_PASSABLE_START)
-		while (cellClear && (rayLength < maxLength)) {
-			lastGoodPoint = curPoint;
-			curPoint += deltaVector;
-			curRay = curPoint - start2d;
-			rayLength = glm::length(curRay);
-
-			curPoint3d.x = curPoint.x;
-			curPoint3d.y = curPoint.y;
-			curPoint3d.z = 0.0;
-
-			land->worldToCell(curPoint3d, cellR, cellC);
-			cellClear = GameMap->getPassable(cellR, cellC);
-		}
-	else
-		while (!cellClear && (rayLength < maxLength)) {
-			lastGoodPoint = curPoint;
-			curPoint += deltaVector;
-			curRay = curPoint - start2d;
-			rayLength = glm::length(curRay);
-
-			curPoint3d.x = curPoint.x;
-			curPoint3d.y = curPoint.y;
-			curPoint3d.z = 0.0;
-
-			land->worldToCell(curPoint3d, cellR, cellC);
-			cellClear = GameMap->getPassable(cellR, cellC);
-		}
+	while ((GameMap->getPassable(curPoint) == crossesPassable) && (rayLength < maxLength)) {
+		lastGoodPoint = curPoint;
+		curPoint += deltaVector;
+		rayLength = glm::length(curPoint - start2d);
+	}
 
 	// lastGoodPoint MUST be on Map or BOOM!!
 	// back on map if necessary
@@ -420,12 +390,9 @@ glm::vec3 relativePositionToPoint (glm::vec3 point, float angle, float distance,
 		offMap = true;
 	}
 	
-	curPoint3d.x = lastGoodPoint.x;
-	curPoint3d.y = lastGoodPoint.y;
-	curPoint3d.z = 0.0;
-
-	curPoint3d.z = land->getTerrainElevation(curPoint3d);
-	return(curPoint3d);
+	lastGoodPoint.z = 0.0;
+	lastGoodPoint.z = land->getTerrainElevation(lastGoodPoint);
+	return(lastGoodPoint);
 }
 
 // MISSION MAP class (new Game Map class)
@@ -822,15 +789,16 @@ long MissionMap::write (PacketFile* packetFile, long whichPacket, bool taggedCel
 	if (!packetFile)
 		return(NUM_MISSIONMAP_PACKETS);
 
-	long result = packetFile->writePacket(whichPacket++, height);
-	if (result <= 0)
-		Fatal(result, " MissionMap.write: Unable to write height packet ");
-	result = packetFile->writePacket(whichPacket++, width);
-	if (result <= 0)
-		Fatal(result, " MissionMap.write: Unable to write width packet ");
-	result = packetFile->writePacket(whichPacket++, planet);
-	if (result <= 0)
-		Fatal(result, " MissionMap.write: Unable to write planet packet ");
+	// One packet per value, in the order MissionMap::init reads them. Each is 4 bytes in the save, so never a long.
+	static_assert(sizeof(height) == 4 && sizeof(width) == 4 && sizeof(planet) == 4);
+	long result = 0;
+	for (auto [value, failure] : {std::pair{height, " MissionMap.write: Unable to write height packet "},
+			std::pair{width, " MissionMap.write: Unable to write width packet "},
+			std::pair{planet, " MissionMap.write: Unable to write planet packet "}}) {
+		result = packetFile->writePacket(whichPacket++, value);
+		if (result <= 0)
+			Fatal(result, failure);
+	}
 	if (taggedCells) {
 		auto bytes = mc2::save::encodeNavigationRecord(std::span(map), mc2::save::tagMapCells);
 		result = packetFile->writePacket(whichPacket++, bytes.data(), static_cast<unsigned int>(bytes.size()));
@@ -844,7 +812,7 @@ long MissionMap::write (PacketFile* packetFile, long whichPacket, bool taggedCel
 
 bool MissionMap::getPassable (glm::vec3 cellPosition) {
 
-	int row, col;
+	int row {}, col {};
 	land->worldToCell(cellPosition, row, col);
 	return(getPassable(row, col));
 }
@@ -977,7 +945,7 @@ void MissionMap::spreadState (long cellRow, long cellCol, long radius) {
 
 long MissionMap::placeObject (glm::vec3 position, float radius) {
 
-	int cellRow, cellCol;
+	int cellRow {}, cellCol {};
 	land->worldToCell(position, cellRow, cellCol);
 
 	// Now, set the cell states based upon the object's size...
@@ -1073,7 +1041,6 @@ long MovePath::init (long numberOfSteps) {
 		stepElem.destination.z = 0.0;
 		stepElem.direction = 0;
 		stepElem.area = 0; // sebi: init var
-		// should we set cells[] to something as well?
 		stepElem.cell[0] = 0; 
 		stepElem.cell[1] = 0; 
 	}

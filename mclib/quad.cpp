@@ -14,6 +14,7 @@
 
 #include "quad_internal.h"
 #include "texture_assets.h"
+#include <string>
 
 
 // [DEPTH_TRANSITION v1] cross-TU CPU-water REAL screen-z sample (env-gated
@@ -126,6 +127,14 @@ DWORD BaseVertexColor = 0x00000000;
 bool useOverlayTexture = true;
 long numTerrainFaces = 0;
 
+// Loads <texturePath>defaults/<name>.tga.
+static DWORD loadDefaultTexture (const std::string& name)
+{
+	FullPathFileName file;
+	file.init(texturePath,("defaults" PATH_SEPARATOR + name).c_str(),".tga");
+	return mc2::textures::load(file,gos_Texture_Alpha,gosHint_DisableMipmap | gosHint_DontShrink, 0, 0x1);
+}
+
 void TerrainQuad::initMineTextureHandles (void)
 {
 	// A5 / R7: ensure the mine + scorch texture handles are loaded at mission-prime
@@ -134,16 +143,8 @@ void TerrainQuad::initMineTextureHandles (void)
 	// would leave the handles at 0xffffffff -> BuildMineTextureArray bails -> mine
 	// tiles render black forever). The 0xffffffff guards make this idempotent.
 	if (mineTextureHandle == 0xffffffff)
-	{
-		FullPathFileName mineTextureName;
-		mineTextureName.init(texturePath,"defaults" PATH_SEPARATOR "mine_00",".tga");
-		mineTextureHandle = mc2::textures::load(mineTextureName,gos_Texture_Alpha,gosHint_DisableMipmap | gosHint_DontShrink, 0, 0x1);
-	}
+		mineTextureHandle = loadDefaultTexture("mine_00");
 
 	if (blownTextureHandle == 0xffffffff)
-	{
-		FullPathFileName mineTextureName;
-		mineTextureName.init(texturePath,"defaults" PATH_SEPARATOR "minescorch_00",".tga");
-		blownTextureHandle = mc2::textures::load(mineTextureName,gos_Texture_Alpha,gosHint_DisableMipmap | gosHint_DontShrink, 0, 0x1);
-	}
+		blownTextureHandle = loadDefaultTexture("minescorch_00");
 }

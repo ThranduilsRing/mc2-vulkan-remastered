@@ -30,11 +30,8 @@
 #include"render_submissions.h"
 #endif
 
-#ifdef LINUX_BUILD
-#include "platform_windows.h"
-#include "platform_str.h"
-#include "platform_stdlib.h"
-#endif
+#include "platform_str.h"  // S_stricmp
+#include "platform_stdlib.h"  // for the files that take _splitpath from here
 
 // ARM
 namespace Microsoft
@@ -62,11 +59,8 @@ namespace mc2 { struct DrawnBox; }
 // TG_TypeMultiShape
 class TG_TypeMultiShape
 {
-	friend class TG_MultiShape;
-	friend class TG_TypeShape;
-	friend class TG_Shape;
-	friend class TG_AnimateShape;
-	
+	friend class TG_MultiShape;  // an instance reads its type's node and texture lists (msl_shape.cpp)
+
 	//---------------------------------------------------------
 	// This class runs a multi-shape appearance.  Anything
 	// with an ASE file of more then one shape should use this
@@ -81,8 +75,8 @@ class TG_TypeMultiShape
 		long DecodeStockBinary(std::string_view fileName);
 		long DecodeStockASE(std::string_view fileName, bool forceMakeBinary, Microsoft::Xna::Arm::IProviderEngine* armProvider);
 		mc2::content::Asset ExtractContentIR();
-		int                 numTG_TypeShapes;		//Number of TG_Shapes
-		int                 numTextures;			//Total Textures for all shapes.
+		int					numTG_TypeShapes;		//Number of nodes in listOfTypeShapes
+		int					numTextures;			//Number of entries in listOfTextures
 		TG_TypeNodePtr		*listOfTypeShapes;		//Memory holding all TG_TypeNodes and TypeShapes
 		TG_TexturePtr		listOfTextures;			//List of texture Structures for all shapes.
 
@@ -236,39 +230,25 @@ class TG_TypeMultiShape
 			return result;
 		}
 
-		glm::vec3 GetNodeCenter (char * nodeId)
-		{
-			glm::vec3 result;
-			result.x = result.y = result.z = 0.0f;
-
-			for (int i=0;i<numTG_TypeShapes;i++)
-			{
-				if (S_stricmp(listOfTypeShapes[i]->getNodeId(),nodeId) == 0)
-					result = listOfTypeShapes[i]->GetNodeCenter();
-			}
-			
-			return result;
-		}
-
 		//This function creates an instance of the TG_MultiShape from the Type
 		TG_MultiShape *CreateFrom (void);
 
 		void SetAlphaTest (bool flag)
 		{
-			for (int i=0;i<numTG_TypeShapes;i++)
-				listOfTypeShapes[i]->SetAlphaTest(flag);
+			for (int nodeIndex = 0; nodeIndex < numTG_TypeShapes; ++nodeIndex)
+				listOfTypeShapes[nodeIndex]->SetAlphaTest(flag);
 		}
 
 		void SetFilter (bool flag)
 		{
-			for (int i=0;i<numTG_TypeShapes;i++)
-				listOfTypeShapes[i]->SetFilter(flag);
+			for (int nodeIndex = 0; nodeIndex < numTG_TypeShapes; ++nodeIndex)
+				listOfTypeShapes[nodeIndex]->SetFilter(flag);
 		}
 		
 		void SetLightRGBs (DWORD hPink, DWORD hGreen, DWORD hYellow)
 		{
-			for (int i=0;i<numTG_TypeShapes;i++)
-				listOfTypeShapes[i]->SetLightRGBs(hPink,hGreen,hYellow);
+			for (int nodeIndex = 0; nodeIndex < numTG_TypeShapes; ++nodeIndex)
+				listOfTypeShapes[nodeIndex]->SetLightRGBs(hPink,hGreen,hYellow);
 		}
 
 		long LoadBinaryCopy (mc2::czstring fileName);
@@ -327,10 +307,7 @@ class TG_MultiShape
 	// Shape is transformed, rendered etc. in TG_Shape.
 	// This will store animation information and use it, too!
 
-	friend class TG_TypeMultiShape;
-	friend class TG_Shape;
-	friend class TG_TypeShape;
-	friend class TG_AnimateShape;
+	friend class TG_TypeMultiShape;  // CreateFrom fills a new instance (msl.cpp)
 	friend class GpuStaticPropBatcher;
 	friend class GpuMechBatcher;
 	
@@ -342,7 +319,7 @@ class TG_MultiShape
         RenderCore::MaterialSetRef materialSet_;
         void initMaterialSlots();
 		TG_TypeMultiShapePtr	myMultiType;			//Pointer to the type
-		int                     numTG_Shapes;			//Number of TG_Shapes
+		int						numTG_Shapes;			//Number of records in listOfShapes
 		TG_ShapeRecPtr			listOfShapes;			//Memory holding all TG_ShapeRecs; a view of shapeRecStore
 		std::vector<TG_ShapeRec>	shapeRecStore;		//Owns the records; parent pointers point into it, so it is sized once per list
 		float					frameNum;				//Frame number of animation
@@ -480,7 +457,6 @@ class TG_MultiShape
 
 		//This function sets the fog values for the shape.  Straight fog right now.
 		void SetFogRGB (DWORD fRGB);
-
 		// Track B (widen registry): recipe-build-only variant.
 		// Runs the hierarchy traversal to populate listOfShapes[i].shapeToWorld
 		// per leaf without allocating from TGL vertex/face/color pools and without
@@ -546,8 +522,8 @@ class TG_MultiShape
 		{
 			if (scaleFactor >= 0.0f)
 			{
-				for (int i=0;i<numTG_Shapes;i++)
-					listOfShapes[i].node->shapeScalar = scaleFactor;
+				for (int nodeIndex = 0; nodeIndex < numTG_Shapes; ++nodeIndex)
+					listOfShapes[nodeIndex].node->shapeScalar = scaleFactor;
 			}
 		}
 		
@@ -625,26 +601,12 @@ class TG_MultiShape
 		{
 			glm::vec3 result;
 			result.x = result.y = result.z = 0.0f;
-			for (int i=0;i<numTG_Shapes;i++)
+			// No early exit: with several roots the last one counts.
+			for (int nodeIndex = 0; nodeIndex < numTG_Shapes; ++nodeIndex)
 			{
-				if (listOfShapes[i].parentNode == nullptr)
+				if (listOfShapes[nodeIndex].parentNode == nullptr)
 				{
-					result = listOfShapes[i].node->myType->GetNodeCenter();
-				}
-			}
-			
-			return result;
-		}
-
-		glm::vec3 GetRootRelativeNodeCenter (void)
-		{
-			glm::vec3 result;
-			result.x = result.y = result.z = 0.0f;
-			for (int i=0;i<numTG_Shapes;i++)
-			{
-				if (listOfShapes[i].parentNode == nullptr)
-				{
-					result = listOfShapes[i].node->myType->GetRelativeNodeCenter();
+					result = listOfShapes[nodeIndex].node->myType->GetNodeCenter();
 				}
 			}
 			
@@ -662,16 +624,16 @@ class TG_MultiShape
 		void ClearAnimation (void)
 		{
 			animationBinding_.invalidate();
-			for (int i=0;i<numTG_Shapes;i++)
-				listOfShapes[i].currentAnimation = nullptr;
+			for (int nodeIndex = 0; nodeIndex < numTG_Shapes; ++nodeIndex)
+				listOfShapes[nodeIndex].currentAnimation = nullptr;
 		}
 
 		AnimBindingCache animationBinding_;
 
 		void SetARGBHighLight (DWORD argb)
 		{
-			for (int i=0;i<numTG_Shapes;i++)
-				listOfShapes[i].node->SetARGBHighLight(argb);
+			for (int nodeIndex = 0; nodeIndex < numTG_Shapes; ++nodeIndex)
+				listOfShapes[nodeIndex].node->SetARGBHighLight(argb);
 		}
 
 		// Team paint (0x??RRGGBB x3: red, green, blue slots of the stock paint scheme). The static-prop batcher
@@ -682,8 +644,8 @@ class TG_MultiShape
 		
 		void SetLightsOut (bool lightFlag)
 		{
-			for (int i=0;i<numTG_Shapes;i++)
-				listOfShapes[i].node->SetLightsOut(lightFlag);
+			for (int nodeIndex = 0; nodeIndex < numTG_Shapes; ++nodeIndex)
+				listOfShapes[nodeIndex].node->SetLightsOut(lightFlag);
 		}
 		
 		glm::vec3 GetTransformedNodePosition (glm::vec3 *pos, glm::quat *rot, mc2::czstring nodeId);
@@ -716,14 +678,14 @@ class TG_MultiShape
 		
 		long GetNodeNameId (mc2::czstring nodeId)
 		{
-			for (int  i=0;i<numTG_Shapes;i++)
+			for (int nodeIndex = 0; nodeIndex < numTG_Shapes; ++nodeIndex)
 			{
 				//-----------------------------------------------------------------
 				// Scan through the list of shapes and dig out the number needed.
 				// DO NOT UPDATE THE HEIRARCHY!!!!
 				// This thing may not have updated itself this turn yet!!!
-				if (S_stricmp(listOfShapes[i].node->myType->getNodeId(),nodeId) == 0)
-					return i;
+				if (S_stricmp(nodeId, listOfShapes[nodeIndex].node->getNodeName()) == 0)
+					return nodeIndex;
 			}
 
 			return -1;
@@ -758,8 +720,6 @@ using TG_MultiShapePtr = TG_MultiShape*;
 // TG_AnimShape
 class TG_AnimateShape
 {
-	friend class TG_TypeMultiShape;
-	friend class TG_MultiShape;
 	//--------------------------------------------------------------------
 	//This class stores a single gesture worth of animation data.
 	//Works by loading the animation data for each NODE in the multiShape
@@ -769,8 +729,7 @@ class TG_AnimateShape
 	protected:
 		std::vector<TG_Animation>	animationStore;	//Owns the animations; listOfAnimation is a view, never resized after it is taken.
 		TG_AnimationPtr		listOfAnimation;
-		int                 count;
-		int                 actualCount;
+		int					count;			//Number of animation tracks, one per node of the shape
 		bool				shapeIdsSet;
 		std::uint64_t bindingId_ = nextAnimationBindingId();
 
@@ -778,7 +737,7 @@ class TG_AnimateShape
 		void init (void)
 		{
 			listOfAnimation = nullptr;
-			count = actualCount = 0;
+			count = 0;
 			shapeIdsSet = false;
 		}
 
