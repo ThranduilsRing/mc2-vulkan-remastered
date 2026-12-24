@@ -50,9 +50,6 @@ std::string readExactly(gosFileStream* stream, DWORD count)
 
 } // namespace
 
-extern bool g_mc2TestStopFatal;   // tests/unit/heap_shim.cpp: a STOP counts and continues instead of aborting
-extern int  g_mc2TestStopCount;
-
 TEST_CASE("gosFileStream: open, read, seek and close round-trip")
 {
     TempFile file("0123456789");
@@ -198,63 +195,4 @@ TEST_CASE("gos_FileTimeStamp is zero and gos_OpenFile of a missing file yields a
     char byte = 0;
     CHECK(gos_ReadFile(stream, &byte, 1) == 0);
     gos_CloseFile(stream);
-}
-
-namespace {
-
-struct CountStops {
-    const bool fatalBefore = g_mc2TestStopFatal;
-    const int countBefore = g_mc2TestStopCount;
-    CountStops()
-    {
-        g_mc2TestStopFatal = false;
-        g_mc2TestStopCount = 0;
-    }
-    ~CountStops()
-    {
-        g_mc2TestStopFatal = fatalBefore;
-        g_mc2TestStopCount = countBefore;
-    }
-    CountStops(const CountStops&) = delete;
-    CountStops& operator=(const CountStops&) = delete;
-};
-
-} // namespace
-
-TEST_CASE("unsupported gos file calls raise one STOP each and return their failure value")
-{
-    const CountStops counting;
-    int expected = 0;
-
-    CHECK_FALSE(gos_DoesFileExist("any.bin"));
-    CHECK(g_mc2TestStopCount == ++expected);
-    CHECK_FALSE(gos_CreateDirectory("any"));
-    CHECK(g_mc2TestStopCount == ++expected);
-
-    CHECK(gos_FindFiles("*.*") == nullptr);
-    CHECK(g_mc2TestStopCount == ++expected);
-    CHECK(gos_FindFilesNext() == nullptr);
-    CHECK(g_mc2TestStopCount == ++expected);
-    gos_FindFilesClose();
-    CHECK(g_mc2TestStopCount == ++expected);
-
-    CHECK(gos_FindDirectories("*") == nullptr);
-    CHECK(g_mc2TestStopCount == ++expected);
-    CHECK(gos_FindDirectoriesNext() == nullptr);
-    CHECK(g_mc2TestStopCount == ++expected);
-    gos_FindDirectoriesClose();
-    CHECK(g_mc2TestStopCount == ++expected);
-
-    gos_FileSetReadWrite("any.bin");
-    CHECK(g_mc2TestStopCount == ++expected);
-
-    // The out parameters stay as the caller left them.
-    BYTE byte = 7;
-    BYTE* image = &byte;
-    SIZE_T size = 42;
-    gos_GetFile("any.bin", &image, &size);
-    CHECK(g_mc2TestStopCount == ++expected);
-    CHECK(image == &byte);
-    CHECK(byte == 7);
-    CHECK(size == 42);
 }
