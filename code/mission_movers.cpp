@@ -60,8 +60,14 @@ bool Mission::createPartObject (long partIndex, MoverPtr mover) {
 		// Must also load Ground Vehicles the OLDen WAY until further notice.
 		switch (mover->getObjectClass()) 
 		{
-			case BATTLEMECH: 
-				mover->init(parts[partIndex].variantNum);		
+			case BATTLEMECH:
+				// A chassis .csv that does not open left a mech with no name, armor or weapons on the map.
+				if (mover->init(parts[partIndex].variantNum) != NO_ERR) {
+					mc2::content::error(mc2::content::Kind::MissionData, std::to_string(parts[partIndex].objNumber).c_str(), refusal("cannot open mech csv; skipped"));
+					MC2_DESTROY(mover, "invalid_content_csv");
+					parts[partIndex].objectWID = 0;
+					return(false);
+				}
 				break;
 
 			case GROUNDVEHICLE:
