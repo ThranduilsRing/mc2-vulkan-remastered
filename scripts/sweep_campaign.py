@@ -266,10 +266,11 @@ def capture_screens(exe, campaign, mission, out_root, screens=("logistics", "pur
 
 def chain_main(args):
     """One-command chain driver (MC1 port): sweep_campaign.py --chain <campaign> --exe <install>/mc2.exe --out DIR
-         [--forced-win-sec N] [--start-mission STEM] [--reload SAVE_TICK LOAD_TICK] [--stop-after N] [--capture-screens STEM]
+         [--forced-win-sec N] [--start-mission STEM] [--reload SAVE_TICK LOAD_TICK] [--stop-after N] [--chassis TEXT] [--capture-screens STEM]
     --forced-win-sec: debug/test-only forced win per mission (rows say FORCED); omit for real player-brain wins.
     --start-mission: MC2_BOOT_TO_MISSION (jump the chain to that mission's logistics).
     --reload: MC2_BOOT_QUICKSAVE_AT / MC2_BOOT_QUICKLOAD_AT (sim ticks, one-shot per process) for the mid-mission save/reload proof.
+    --chassis TEXT: the soak buys the variant whose name holds TEXT (MECH_PREVIEW_CHASSIS) instead of the heaviest within the first mission's drop limit.
     --stop-after N: end the run once N missions have a result row (a row lands when the NEXT mission launches).
     --capture-screens STEM: instead of playing, photograph STEM's logistics (briefing), purchase and pilots screens.
     Host fence: MC2_CAMPAIGN_TEST_HOST (default DESKTOP-Q11RABS, the port laptop) must equal this host's name."""
@@ -283,13 +284,15 @@ def chain_main(args):
     campaign = opt("--chain")
     exe, out = opt("--exe"), opt("--out")
     forced, start, reload_ticks, shots = opt("--forced-win-sec"), opt("--start-mission"), opt("--reload", 2), opt("--capture-screens")
-    stop = opt("--stop-after")
+    stop, chassis = opt("--stop-after"), opt("--chassis")
     if not (campaign and exe and out):
         sys.exit(chain_main.__doc__)
     if forced:
         os.environ["MC2_CAMPAIGN_FORCED_WIN_SEC"] = forced
     if stop:
         os.environ["MC2_CAMPAIGN_STOP_AFTER"] = stop
+    if chassis:
+        os.environ["MECH_PREVIEW_CHASSIS"] = chassis   # the soak buys one mech once; the heaviest-in-cap pick of 0101 (90 t) is over 0102's limit (80 t) and never drops
     if start:
         os.environ["MC2_BOOT_TO_MISSION"] = start
     if reload_ticks:
