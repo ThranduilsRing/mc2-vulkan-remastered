@@ -392,8 +392,8 @@ void Mission::save (mc2::czstring saveFileName)
             auto* mover = ObjectManager->moverList[i];
             if (!mover) continue;
             auto bits = mover->saveMarkBits();
-            // Own units are always shown as models (visual override), so only an other side's unit carries "identified".
-            if (mover->getTeam() && mover->getTeam()->isFriendly(Team::home)) bits &= static_cast<unsigned char>(~mc2::save::markIdentified);
+            // Own units are always shown as models (visual override), so only a unit of another team carries "identified".
+            if (mover->getTeamId() == Team::home->getId()) bits &= static_cast<unsigned char>(~mc2::save::markIdentified);
             if (bits) marks.push_back({static_cast<std::uint32_t>(ObjectManager->getHandle(mover)), bits});
         }
         if (auto bytes = mc2::save::encodeUnitMarks(std::move(marks)); !bytes.empty())
