@@ -19,10 +19,13 @@ USAGE:
 Then build with: py -3 scripts/ninja_build.py
 """
 import argparse
+import hashlib
+import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bootstrap_worktree_build import cache_args, find_cmake  # noqa: E402
@@ -248,10 +251,54 @@ def tree_uses_cache(root, tree):
         return False
 
 
+def _toolchain_id():
+    """Everything vcvars64.bat chooses from: itself, the default compiler version, the installed compilers and SDKs. A change makes a new file name."""
+    seen = ["1", VCVARS]
+    for path in (VCVARS, os.path.dirname(VCVARS) + "/Microsoft.VCToolsVersion.default.txt"):
+        st = os.stat(path)
+        seen.append(f"{st.st_mtime_ns} {st.st_size}")
+    for folder in (VS + "/VC/Tools/MSVC", "C:/Program Files (x86)/Windows Kits/10/Include"):
+        seen += [folder, *sorted(os.listdir(folder))]
+    return hashlib.sha256("\n".join(seen).encode()).hexdigest()[:16]
+
+
+def vcvars_env():
+    """What vcvars64.bat sets, as {name: value} for this process, or None: then the caller runs the bat itself.
+    The bat takes 3 s, so its answer is kept: only the variables it changes, and of a list like PATH only what it puts around the old value.
+    MC2_VCVARS_CACHE=0 turns this off."""
+    if os.name != "nt" or os.environ.get("MC2_VCVARS_CACHE") == "0" or "VSCMD_VER" in os.environ:
+        return None
+    try:
+        store = os.path.join(tempfile.gettempdir(), f"mc2-vcvars-{_toolchain_id()}.json")
+        try:
+            with open(store, encoding="utf-8") as f:
+                rows = json.load(f)
+        except (OSError, ValueError):
+            shown = subprocess.run(f'call "{VCVARS}" >nul 2>&1 && set', shell=True, capture_output=True, text=True,
+                                   **console_child.child_kwargs(redirected=True))
+            after = {k.upper(): v for k, _, v in (ln.partition("=") for ln in shown.stdout.splitlines())}
+            if shown.returncode or "VSCMD_VER" not in after:
+                return None
+            rows = {}
+            for name, value in after.items():
+                old = os.environ.get(name, "")
+                if value != old and name != "PROMPT" and not name.startswith("__VSCMD"):
+                    rows[name] = value.split(old, 1) if old and old in value else [value]
+            if len(rows.get("PATH", ())) != 2:
+                return None
+            with open(f"{store}.{os.getpid()}", "w", encoding="utf-8") as f:
+                json.dump(rows, f)
+            os.replace(f"{store}.{os.getpid()}", store)
+        return {name: os.environ.get(name, "").join(parts) if len(parts) == 2 else parts[0] for name, parts in rows.items()}
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def under_vcvars(cmdline, env_extra=None, stop_when=None):
     """Run a command line inside the MSVC x64 environment (cl/link on PATH)."""
-    env = dict(os.environ, **env_extra) if env_extra else None
-    command = f'call "{VCVARS}" >nul 2>&1 && {cmdline}'
+    known = vcvars_env()
+    env = {**os.environ, **(known or {}), **(env_extra or {})}
+    command = cmdline if known else f'call "{VCVARS}" >nul 2>&1 && {cmdline}'
     if stop_when is None:
         return subprocess.run(command, shell=True, env=env, **console_child.child_kwargs()).returncode
     # This child and its compiler/linker descendants belong to this warm build.
