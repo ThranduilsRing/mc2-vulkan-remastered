@@ -632,6 +632,24 @@ long MechWarrior::mainDecisionTree (void) {
 	//Assert(moveOrders.path != NULL, 0, " bad warrior path ");
 	Assert(moveOrders.path[0] != nullptr, 0, " bad warrior path ");
 
+	// A repair partner (truck or mech) that is gone or dead never runs its half of the repair again:
+	// free the link, and wake a mech that the truck had shut down. A repair bay ends its own order.
+	MoverPtr self = getVehicle();
+	if (self && self->refitBuddyWID) {
+		GameObjectPtr buddy = ObjectManager->getByWatchID(self->refitBuddyWID);
+		if (!buddy || (buddy->getObjectClass() != BUILDING && buddy->isDisabled())) {
+			if (self->getObjectClass() == GROUNDVEHICLE) {
+				self->refitBuddyWID = 0;
+				static_cast<GroundVehiclePtr>(self)->refitting = false;
+			}
+			else if (getVehicleStatus() != OBJECT_STATUS_SHUTTING_DOWN) {	// orderPowerUp only wakes a mech that is fully down
+				self->refitBuddyWID = 0;
+				if (getVehicleStatus() == OBJECT_STATUS_SHUTDOWN)
+					orderPowerUp(false, ORDER_ORIGIN_SELF);
+			}
+		}
+	}
+
 	if ((teamId == -1) || !brainsEnabled[teamId]) {
 		clearCurTacOrder(false);
 		tacOrder[ORDERSTATE_GENERAL].init();

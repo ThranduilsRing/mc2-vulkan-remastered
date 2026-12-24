@@ -1063,7 +1063,7 @@ long Turret::clearWeaponFireChunks (long which) {
 
 long Turret::addWeaponFireChunk (long which, WeaponFireChunkPtr chunk) {
 
-	if (numWeaponFireChunks[which] == MAX_WEAPONFIRE_CHUNKS)
+	if (numWeaponFireChunks[which] == MAX_TURRET_WEAPONFIRE_CHUNKS)
 		Fatal(0, " Turret::addWeaponFireChunk--Too many weaponfire chunks ");
 
 	chunk->pack(this);
@@ -1075,7 +1075,7 @@ long Turret::addWeaponFireChunk (long which, WeaponFireChunkPtr chunk) {
 
 long Turret::addWeaponFireChunks (long which, unsigned long* packedChunkBuffer, long numChunks) {
 
-	if ((numWeaponFireChunks[which] + numChunks) >= MAX_WEAPONFIRE_CHUNKS)
+	if ((numWeaponFireChunks[which] + numChunks) >= MAX_TURRET_WEAPONFIRE_CHUNKS)
 		Fatal(0, " Turret::addWeaponFireChunks--Too many weaponfire chunks ");
 
 #if 0

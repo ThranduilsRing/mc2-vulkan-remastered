@@ -1489,9 +1489,20 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 							if (warrior->getVehicle()->distanceFrom(target->getPosition()) < Mover::refitRange)
 							{
 								stage++;
+								time = 0;	// stage 1 kept the time of its first empty path; stage 2 starts its own
+							}
+							else if (time != 0 && scenarioTime > time + 5)
+							{
+								// No path to the mech for 5 s: give up with a word, as handleNoMovePath does for a repair bay.
+								(static_cast<MoverPtr>(target))->refitBuddyWID = 0;
+								warrior->getVehicle()->refitBuddyWID = 0;
+								warrior->radioMessage(RADIO_MOVE_BLOCKED);
+								result = TACORDER_SUCCESS;
 							}
 							else
 							{
+								if (time == 0)
+									time = scenarioTime;
 								int cellRow, cellCol;
 								glm::vec3		destination;
 								land->worldToCell(target->getPosition(), cellRow, cellCol);
@@ -1502,6 +1513,8 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 								result = warrior->orderMoveToPoint(unitOrder, false, origin, destination, selectionIndex, params);
 							}
 						}
+						else if (warrior->getMovePath()->numStepsWhenNotPaused > 0)
+							time = 0;	// a path came: the 5 s count starts again at the next empty one
 						break;
 					case 2: // power-down (or other cool animation...)
 						if (time == 0)
@@ -1763,7 +1776,8 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 			break;
 
 		case TACTICAL_ORDER_CAPTURE:
-			if (stage != -1) 
+			// A target removed by script is gone: the order ends.
+			if (stage != -1 && target)
 			{
 				float distanceToGoal = warrior->getVehicle()->distanceFrom(target->getPosition());
 				result = TACORDER_FAILURE;

@@ -3,6 +3,9 @@
 // legacy drawScrollingStuff dedupe loop contract exactly.
 #include "doctest.h"
 #include "infowindowmodel.h"
+#include <fstream>
+#include <iterator>
+#include <string>
 
 using namespace InfoWindowModel;
 
@@ -100,5 +103,24 @@ TEST_SUITE( "InfoWindowModel" )
 		CHECK( skillBarCount( -3, 5 ) == 0 );
 		CHECK( skillBarCount( 50, 0 ) == 0 );
 		CHECK( skillBarCount( 50, -1 ) == 0 );
+	}
+
+	// A scroll button held while the Leave question opens must not scroll the panel behind it, in the legacy update and in the
+	// ImGui caps. The window needs the mission HUD to run: read from the source.
+	TEST_CASE( "the info panel takes no scroll input while the Leave question is open" )
+	{
+		std::ifstream in( std::string( MC2_REPO_ROOT ) + "/code/infowindow.cpp", std::ios::binary );
+		REQUIRE( in.good() );
+		const std::string text{ std::istreambuf_iterator<char>( in ), {} };
+		const auto update = text.find( "void InfoWindow::update()" );
+		REQUIRE( update != std::string::npos );
+		const auto leave = text.find( "if ( mc2::net::leaveQuestion.open() )", update );
+		REQUIRE( leave != std::string::npos );
+		CHECK( leave < text.find( "userInput->getMouseHudX()", update ) );
+		CHECK( text.find( "return;", leave ) < text.find( "userInput->getMouseHudX()", update ) );
+		const auto caps = text.find( "s_capScrollDelta += " );
+		REQUIRE( caps != std::string::npos );
+		const auto guardLine = text.rfind( '\n', text.rfind( '\n', caps ) - 1 );   // the if on the line above the step
+		CHECK( text.substr( guardLine, caps - guardLine ).find( "!mc2::net::leaveQuestion.open()" ) != std::string::npos );
 	}
 }

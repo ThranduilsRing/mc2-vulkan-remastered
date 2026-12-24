@@ -1443,12 +1443,38 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/radio_admission.inc" CONTENT "
 mc2_height_slice(voiceover_playback mclib/soundsys.cpp
     "bool SoundSystem::isPlayingVoiceOver (void)" "bool SoundSystem::isDigitalMusicPlaying (void)")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/voiceover_playback.inc" CONTENT "${voiceover_playback}")
+mc2_height_slice(music_volume mclib/soundsys.cpp
+    "void SoundSystem::setMusicVolume(unsigned char volume)" "unsigned char SoundSystem::getMusicVolume(void)")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/music_volume.inc" CONTENT "${music_volume}")
 mc2_height_slice(vehicle_recovery code/logisticsdata_save.cpp
     "void LogisticsData::recoverDeployedVehicle(" "// A pilot already flying a live mech")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/vehicle_recovery.inc" CONTENT "${vehicle_recovery}")
 set_source_files_properties(test_file_inifile.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 target_sources(mc2_tests PRIVATE test_radio_playback.cpp)
 set_source_files_properties(test_radio_playback.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+# Mission-play batch 1 (12-24): verbatim slices of the fixed blocks, compiled against fakes in the named test files.
+mc2_height_slice(load_teardown code/saveload.cpp
+    "// Tear down the running mission and reset the mech and static-prop batchers." "resetOrderIngress();")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/load_teardown.inc" CONTENT "${load_teardown}")
+mc2_height_slice(sample_fade mclib/soundsys.cpp
+    "// Check all samples to see if one should end." "if (!gamePaused)")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/sample_fade.inc" CONTENT "${sample_fade}")
+mc2_height_slice(move_order_goals code/missiongui_orders.cpp
+    "int MissionInterfaceManager::handleOrders( TacticalOrder& order)" "int MissionInterfaceManager::scrollUp()")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/move_order_goals.inc" CONTENT "${move_order_goals}")
+mc2_height_slice(damaged_bar code/missiongui_update.cpp
+    "if ( !m || !m->getExists() || m->isDestroyed() ) { s_autoBar[i] = 0; continue; }" "if ( want ) { m->setDrawBars(true); s_autoBar[i] = 1; }")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/damaged_bar.inc" CONTENT "${damaged_bar}")
+mc2_height_slice(rotate_deg_per_sec code/missiongui.cpp
+    "result = loader->readIdFloat(\"RotationDegPerSec\",degPerSecRot);" "float missionDragThreshold;")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/rotate_deg_per_sec.inc" CONTENT "${rotate_deg_per_sec}")
+set_source_files_properties(test_order_feedback.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+mc2_height_slice(bay_refit_guest code/bldng.cpp
+    "if (refitBuddyWID" "//We can call update multiple times now since a special building will be updated")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/bay_refit_guest.inc" CONTENT "${bay_refit_guest}")
+mc2_height_slice(turret_fire_chunks code/turret.cpp
+    "long Turret::addWeaponFireChunk (long which, WeaponFireChunkPtr chunk) {" "long Turret::grabWeaponFireChunks (long which, unsigned long* packedChunkBuffer) {")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/turret_fire_chunks.inc" CONTENT "${turret_fire_chunks}")
 # Mission-load exclusive accounting (standalone header).
 target_sources(mc2_tests PRIVATE test_load_scope.cpp)
 target_sources(mc2_tests PRIVATE test_tree_texture_bindings.cpp)
@@ -1493,6 +1519,18 @@ mc2_height_slice(objective_deadorfled code/objective.cpp "objective_status_type 
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objective_deadorfled.inc" CONTENT "${objective_deadorfled}")
 mc2_height_slice(objective_capnum code/objective.cpp "objective_status_type CCaptureOrDestroyNumberOfEnemyUnits::Status()" "bool CCaptureOrDestroySpecificEnemyUnit::Read")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objective_capnum.inc" CONTENT "${objective_capnum}")
+mc2_height_slice(objective_destroynum code/objective.cpp "objective_status_type CDestroyNumberOfEnemyUnits::Status()" "bool CSpecificEnemyUnitObjectiveCondition::Read")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objective_destroynum.inc" CONTENT "${objective_destroynum}")
+mc2_height_slice(objective_capspecific code/objective.cpp "objective_status_type CCaptureOrDestroySpecificEnemyUnit::Status()" "bool CCaptureOrDestroySpecificStructure::Read")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objective_capspecific.inc" CONTENT "${objective_capspecific}")
+mc2_height_slice(objective_fledspecific code/objective.cpp "objective_status_type CDeadOrFledSpecificEnemyUnit::Status()" "bool CCaptureUnit::Read")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objective_fledspecific.inc" CONTENT "${objective_fledspecific}")
+mc2_height_slice(objective_guardspecific code/objective.cpp "objective_status_type CGuardSpecificUnit::Status()" "objective_status_type CGuardSpecificStructure::Status()")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objective_guardspecific.inc" CONTENT "${objective_guardspecific}")
+mc2_height_slice(objective_extract code/objective.cpp "objective_status_type CMoveAllSurvivingMechsToArea::Status()" "bool CBooleanFlagIsSet::Read")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objective_extract.inc" CONTENT "${objective_extract}")
+mc2_height_slice(objective_unitsave code/objective.cpp "bool CSpecificUnitObjectiveCondition::Save" "bool C_RemoveStructure::Save")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objective_unitsave.inc" CONTENT "${objective_unitsave}")
 mc2_height_slice(objective_mover_marks code/mover.h "unsigned char saveMarkBits (void) const {" "// MC2_DIAG_TAGS=CONTACT_VIS")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objective_mover_marks.inc" CONTENT "${objective_mover_marks}")
 target_sources(mc2_tests PRIVATE test_warrior_ai_rules.cpp test_brain_abl_objective_guards.cpp)

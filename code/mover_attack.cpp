@@ -395,6 +395,7 @@ void Mover::tradeRefresh (void) {
 	engineBlowTime = -1.0;
 	ejectOrderGiven = false;
 	statusChunk.ejectOrderGiven = false;
+	refitBuddyWID = 0;	// the old link of the wreck: its first order would free a bay or truck that serves another unit now
 }
 
 bool Mover::isWithdrawing (void) {

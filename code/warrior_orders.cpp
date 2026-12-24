@@ -979,6 +979,15 @@ long MechWarrior::handlePlayerOrder (void) {
 long MechWarrior::handleNoMovePath (void) {
 	if (getCurTacOrder()->code == TACTICAL_ORDER_GETFIXED)
 	{
+		// The order ends here: free the bay and the mech, or the bay stays reserved until the mech's next order.
+		MoverPtr me = getVehicle();
+		if (me && me->refitBuddyWID)
+		{
+			GameObjectPtr bay = ObjectManager->getByWatchID(me->refitBuddyWID);
+			if (bay && (bay->getObjectClass() == BUILDING))
+				static_cast<BuildingPtr>(bay)->refitBuddyWID = 0;
+			me->refitBuddyWID = 0;
+		}
 		clearCurTacOrder();
 		radioMessage(RADIO_MOVE_BLOCKED);
 	}

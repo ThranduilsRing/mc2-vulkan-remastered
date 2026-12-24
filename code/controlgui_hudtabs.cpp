@@ -29,6 +29,15 @@ void prewarmHudSheets()
 	gos_GetUiTextureId(mc2::textures::sourceId(simSpeedFrameSource()));
 }
 
+// The ImGui parts of the HUD (speed button, tab chrome, captions) draw over the whole legacy batch, black frames included: show
+// them only while the command bar itself is on screen. Not with the GUI off (F-key, pilot view), not on a clean screenshot,
+// not in a film or its fade (drawGUIOn keeps the last mission's true until the first update of the next one sees the film),
+// and not once the results run: their grey-down and fade to black cover the bar but not ImGui.
+static bool hudImGuiShown(bool resultsShown)
+{
+	return drawGUIOn && !(eye && eye->inMovieMode) && !resultsShown && !gos::visual_capture::cleanFrame();
+}
+
 bool ControlGui::hudTabsGateOn() const
 {
 	return mc2::gate::get<"MC2_HUD_IMGUI_TABS">() && !HudImGui::pinnedToLegacy();
@@ -114,7 +123,7 @@ void ControlGui::renderCaptions()
 		return;
 	}
 	const auto* line = queue.current();
-	if (!line || !drawGUIOn || gos::visual_capture::cleanFrame()) return;
+	if (!line || !hudImGuiShown(renderStatusInfo)) return;
 	const std::string text = mc2::captions::label(*line);
 	ImFont* font = ImGui::GetFont();
 	const float px = ImGui::GetFontSize() * 1.25f;
@@ -128,8 +137,8 @@ void ControlGui::renderCaptions()
 
 void ControlGui::renderSimSpeedButton()
 {
-	// Clean screenshots suppress the legacy HUD batch, not ImGui windows.
-	if (!drawGUIOn || gos::visual_capture::cleanFrame()) return;
+	// Clean screenshots and the results fade hide the legacy HUD batch, not ImGui windows.
+	if (!hudImGuiShown(renderStatusInfo)) return;
 	// This square belongs to specialist orders while such a unit is selected.
 	for (int id : {LAYMINES, REPAIR, SALVAGE, GUARDTOWER})
 		if (getButton(id)->state != ControlButton::HIDDEN) return;
@@ -209,6 +218,8 @@ void ControlGui::renderSimSpeedButton()
 // authored HUD space, through shrink + canvas transform.
 void ControlGui::renderHudTabChromeImGui()
 {
+	if ( !hudImGuiShown( renderStatusInfo ) )
+		return;
 	int lastLegacy = -1;
 	for ( int i = 0; i < hudTabRegistry.count(); ++i )
 		if ( hudTabRegistry.at( i )->buttonCommand >= 0 )

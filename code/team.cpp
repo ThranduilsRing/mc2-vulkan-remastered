@@ -348,56 +348,6 @@ bool Team::isCapturing (GameObjectWatchID targetWID, GameObjectWatchID exceptWID
 
 //---------------------------------------------------------------------------
 
-glm::vec3 Team::calcEscapeVector (MoverPtr mover, float threatRange) {
-
-	static float distance[100];
-	static std::array<glm::vec3, 100> delta;
-
-	glm::vec3 escapeVector;
-	escapeVector = glm::vec3(0.0f);
-
-	//------------------------------
-	// Get the initial delta info...
-	long shortest = 0;
-	long longest = 0;
-	for (long i = 0; i < rosterSize; i++) {
-		GameObjectPtr obj = ObjectManager->getByWatchID(roster[i]);
-		if (obj) {
-			float distanceToObj = mover->distanceFrom(obj->getPosition());
-			if (distanceToObj <= threatRange) {
-				delta[i] = mover->getPosition() - obj->getPosition();
-				distance[i] = distanceToObj;
-				if (distance[i] > longest)
-					longest = i;
-				if (distance[i] < shortest)
-					shortest = i;
-				}
-			else
-				distance[i] = -999.0;
-			}
-		else
-			distance[i] = -999.0;
-	}
-
-	//-----------------------------------------------------------------
-	// Now, find the furthest enemy and scale the deltas accordingly...
-	for (int i = 0; i < rosterSize; i++)
-		if (distance[i] >= 0.0) {
-			float scale = distance[longest] / distance[i];
-			delta[i] *= scale;
-			escapeVector += delta[i];
-		}
-
-	//--------------------------------------------------------------------------------
-	// We don't care about the length, just the direction (we assume you want to go as
-	// FAR as necessary)...
-	escapeVector = glm::normalize(escapeVector);
-
-	return(escapeVector);
-}
-
-//---------------------------------------------------------------------------
-
 void Team::statusCount (int* statusTally) {
 
 	//----------------------------------------------------------

@@ -37,6 +37,7 @@ InfoWindow.cpp			: Implementation of the InfoWindow component.
 #include "unit_display_name.h"
 #include "cmponent.h"
 #include "RenderCore/HudCanvasRemap.h"
+#include "net/match_ui.h"
 
 // HUD component text: the abbreviation slot, or the master list's name when a mod left the slot a placeholder.
 static void loadComponentAbbr( long masterID, char* buf, int cap )
@@ -942,7 +943,7 @@ void InfoWindow::renderImGui()
 				ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav );
 			ImGui::InvisibleButton( "##cap",
 				ImVec2( capMax.x - capMin.x, capMax.y - capMin.y ) );
-			if ( ImGui::IsItemActive() && ImGui::IsItemHovered() )
+			if ( ImGui::IsItemActive() && ImGui::IsItemHovered() && !mc2::net::leaveQuestion.open() )
 				s_capScrollDelta += ( i == 0 ) ? -stepDev : stepDev;
 			ImGui::End();
 		}
@@ -1107,6 +1108,10 @@ void InfoWindow::update()
 		setUnit( nullptr );
 		return;
 	}
+
+	// The Leave question holds the mission UI: a held scroll button must not scroll the panel behind it.
+	if ( mc2::net::leaveQuestion.open() )
+		return;
 
 	// HUD-corrected: the unit-info panel + scroll bar draw shrunk by s_hud_scale,
 	// so hit-test in HUD-inverse space to match the drawn (shrunk) widgets. No-op
