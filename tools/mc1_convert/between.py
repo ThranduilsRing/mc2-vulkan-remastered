@@ -292,7 +292,8 @@ def prices(mc1_root: Path, mfst: Mc1Fst, objects: Path, variants: dict, stock_ro
     from tools.mc2x_import.fst import decompress_entry, fst_entries
     part = _mc1_part_prices(mc1_root)
     ours = {our: part[i] for i, our in (PARTS | CLAN_PARTS).items() if i in part} | {10: part[11]}   # one jet of ours for its three
-    table = next(decompress_entry(o, c, r, z, d) for o, c, r, n, z, d in fst_entries(Path(stock_root) / "misc.fst") if n.lower() == "data/objects/compbas.csv")
+    mine = objects / "compbas.csv"   # the converter's own table (rounds per weapon) stays, only prices change
+    table = mine.read_bytes() if mine.is_file() else next(decompress_entry(o, c, r, z, d) for o, c, r, n, z, d in fst_entries(Path(stock_root) / "misc.fst") if n.lower() == "data/objects/compbas.csv")
     lines, cost, kind = table.decode("latin-1").splitlines(), {}, {}
     # In both games a weapon brings its own rounds, there is no ammunition to buy or place. MC1: column 34 = the weapon's ammunition, whose column 23
     # holds the rounds. MC2: column 22, and column 4.
