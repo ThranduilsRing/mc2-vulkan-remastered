@@ -203,7 +203,9 @@ def lobby_end_errors(peers, endings) -> list[str]:
         if stages != ["lobby", "menu"] * len(endings):
             errors.append(f"{peer.name}: campaign rows {stages}, need lobby then menu for every match")
         for before, after in zip(campaign[::2], campaign[1::2]):
-            if {k: v for k, v in before.items() if k != "stage"} != {k: v for k, v in after.items() if k != "stage"}:
+            if before.get("ready") != "1":
+                errors.append(f"{peer.name}: the mech and price tables were not complete when the lobby opened (the host's files would build them): {before}")
+            if {k: v for k, v in before.items() if k not in ("stage", "ready")} != {k: v for k, v in after.items() if k not in ("stage", "ready")}:
                 errors.append(f"{peer.name}: the match changed the loaded campaign: {before} -> {after}")
     return errors
 

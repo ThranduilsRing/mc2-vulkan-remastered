@@ -153,6 +153,11 @@ void LogisticsData::ensureMechBayDataLoaded( mc2::czstring trigger )
 		std::printf("[PREWARM_LOGISTICS v1] trigger=%s max_step_ms=%.3f\n", trigger ? trigger : "?", m_phaseBJob->maxStepMs);
 }
 
+bool LogisticsData::mechBayDataReady() const
+{
+	return !s_smartLoad || m_phaseBComplete;
+}
+
 void LogisticsData::startPhaseB()
 {
 	if (m_phaseBComplete || m_phaseBJob) return;

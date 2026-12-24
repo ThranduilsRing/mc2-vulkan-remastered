@@ -74,9 +74,10 @@ bool& coopOpen = mc2::net::lobbyVisible();
 struct CoopWidgetSeen { std::string position, printed; int stable = 0; };
 std::map<std::string, CoopWidgetSeen> coopWidgets;
 // 219 proof row (mouse-script runs only): the loaded campaign at the lobby and back at the menu after a match must be equal.
-void campaignProofRow(const char* stage) {
-    if (mc2::gate::str<"MC2_INPUT_SCRIPT">().empty() || !LogisticsData::instance || !LogisticsData::instance->hasCampaignRules()) return;
+void campaignProofRow(std::string_view stage) {
+    if (mc2::gate::str<"MC2_INPUT_SCRIPT">().empty() || !mc2_diag::tagRequested("COOP_UI") || !LogisticsData::instance || !LogisticsData::instance->hasCampaignRules()) return;
     auto& data = *LogisticsData::instance;
+    const bool ready = data.mechBayDataReady();   // read first: the accessors below build the tables
     std::string inventory, tables;
     for (const auto* mech : data.getInventory())
         inventory += std::to_string(mech->getID()) + ":" + std::to_string(mech->getCost()) + ",";
@@ -92,7 +93,7 @@ void campaignProofRow(const char* stage) {
     data.getAllComponents(components.data(), count);
     for (const auto* component : components)
         tables += std::to_string(component->getID()) + ":" + std::to_string(component->getCost()) + ",";
-    std::fprintf(stderr, "[MP_CAMPAIGN] stage=%s cbills=%d rp=%d force=%zu inventory=%s tables=%s last=%s\n", stage,
+    std::fprintf(stderr, "[MP_CAMPAIGN] stage=%.*s ready=%d cbills=%d rp=%d force=%zu inventory=%s tables=%s last=%s\n", static_cast<int>(stage.size()), stage.data(), ready ? 1 : 0,
         data.getCBills(), data.getResourcePoints(), data.getForceGroup().size(), inventory.c_str(), tables.c_str(),
         data.getLastMission().c_str());
 }
@@ -289,7 +290,7 @@ void mc2::net::drawResultPage() {
     coopProofItem("Continue");
     if (!page.announced) {
         page.announced = true;
-        std::fprintf(stderr, "[MP_RESULT] tick=%llu outcome=%s\n", static_cast<unsigned long long>(page.tick), outcomeText(page.outcome));
+        if (mc2_diag::tagRequested("COOP_UI")) std::fprintf(stderr, "[MP_RESULT] tick=%llu outcome=%s\n", static_cast<unsigned long long>(page.tick), outcomeText(page.outcome));
     }
     ImGui::End();
 }
@@ -1702,7 +1703,7 @@ void MainMenu::render()
     // 219 proof: the main menu is up again after a match (the lane's driver waits for this row; [VIA_MENU] prints once a process).
     if (mc2::net::resultPage.menuPending && !introMovie && bDrawBackground && (intro.allAnimObjectsDone() || introOver)) {
         mc2::net::resultPage.menuPending = false;
-        if (!mc2::gate::str<"MC2_INPUT_SCRIPT">().empty())
+        if (!mc2::gate::str<"MC2_INPUT_SCRIPT">().empty() && mc2_diag::tagRequested("COOP_UI"))
             std::fprintf(stderr, "[MP_MENU] tick=%llu\n", static_cast<unsigned long long>(mc2::net::resultPage.tick));
         campaignProofRow("menu");
     }
