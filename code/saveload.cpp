@@ -385,6 +385,16 @@ void Mission::save (mc2::czstring saveFileName)
         sections.add(mc2::save::tagStance, mc2::stance::kSectionVersion, false, std::move(stances));
     if (auto triggers = Mover::triggerAreaMgr ? Mover::triggerAreaMgr->saveSection() : mc2::save::Bytes{}; !triggers.empty())
         sections.add(mc2::save::tagTriggerAreas, TriggerAreaManager::kSectionVersion, false, std::move(triggers));
+    {
+        static_assert(mc2::save::markIdentified == 1 && mc2::save::markSalvaged == 2, "Mover::saveMarkBits uses these bit values");
+        std::vector<mc2::save::UnitMark> marks;
+        for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
+            auto* mover = ObjectManager->moverList[i];
+            if (mover && mover->saveMarkBits()) marks.push_back({static_cast<std::uint32_t>(ObjectManager->getHandle(mover)), mover->saveMarkBits()});
+        }
+        if (auto bytes = mc2::save::encodeUnitMarks(std::move(marks)); !bytes.empty())
+            sections.add(mc2::save::tagUnitMarks, mc2::save::unitMarksVersion, false, std::move(bytes));
+    }
     if (auto fix = captureFixSection(); !fix.empty())
         sections.add(mc2::save::tagFix, mc2::save::fixSectionVersion, false, std::move(fix));
     mc2::save::Bytes container;
@@ -741,6 +751,11 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 	else if (objectRead && objectBytes.size() == sizeof(objects)) {
 		memcpy(&objects, objectBytes.data(), sizeof(objects));
 		objectDecoded = true;
+	}
+	if (!mc2::save::unitMarksAcceptable(f.sections)) {
+		mc2::fmt::print_err("[SAVE v2] event=reject reason=marks_section file={}
+", mc2::fmt::safe(loadFileName));
+		return true;
 	}
 	const bool homesValid = objectDecoded && mc2_saved_objects::checkHomes(loadFile, objectPacket,
 		objectPacket + objects.maxObjects + 3,

@@ -12,6 +12,7 @@
 #ifndef MCLIB_H
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include"mclib.h"
+#include "artillery_bomber_rule.h"
 #endif
 
 #ifndef ARTLRY_H
@@ -680,6 +681,7 @@ void Artillery::init (bool create)
 	rightContrail = nullptr;
 			
 	bomber = nullptr;
+	bombRunStarted = false;	// a sensor round never assigns it, and CopyTo saves it (756 #3)
 	// A fresh round owns no appearance yet; destroy() frees it (the heap that used to sweep it up is gone).
 	adoptAppearance(nullptr);
 
@@ -904,6 +906,8 @@ void Artillery::updatePresentation()
 	auto* type = static_cast<ArtilleryTypePtr>(getObjectType());
 	recalcBounds(eye);
 	if (inView) windowsVisible = turn;
+	// A bomb run restored from a save has bombRunStarted set but no bomber gesture or contrails in this process (756 #4).
+	const bool presentationStart = !presentationInitialized;
 	if (!presentationInitialized) {
 		presentationInitialized = true;
 		appearance->presentAnimation(*appearance->simulationAnimation());
@@ -959,7 +963,7 @@ void Artillery::updatePresentation()
 		useShadows = oldShadows;
 	}
 	
-	if (bomber && (info.strike.timeToImpact <= 2.5f) && !bombRunStarted)
+	if (bomber && mc2::bomberRunShouldStart(bombRunStarted, presentationStart, info.strike.timeToImpact))
 	{
 		bomber->setObjectParameters(position,0.0f,false,getTeamId(),Team::getRelation(getTeamId(), Team::home->getId()));
 		bomber->setMoverParameters(0.0f);

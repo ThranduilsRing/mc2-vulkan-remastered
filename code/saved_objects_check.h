@@ -87,10 +87,11 @@ bool checkHomes(File& file, long objectPacket, long commanderPacket, bool teamVa
     return homeCommander;
 }
 
-// A gate control building is appended to a fixed array: refuse the append when it is full (Astra #131).
-inline bool canAppendGateControl(long numGateControls, long capacity) {
-    return numGateControls >= 0 && numGateControls < capacity;
+// A building list is a fixed array: refuse an append when it is full (Astra #131; gate controls, special buildings, power generators).
+inline bool listHasRoom(long count, long capacity) {
+    return count >= 0 && count < capacity;
 }
+inline bool canAppendGateControl(long numGateControls, long capacity) { return listHasRoom(numGateControls, capacity); }
 
 // Number of watch-list slots a load restores: the ids 0..maxObjects, the same range Save writes (Astra #130).
 inline long watchRestoreCount(long maxObjects) { return maxObjects + 1; }
@@ -107,20 +108,6 @@ long readCurrentMissionNum(File& file, long packet) {
     int32_t value = 0;
     std::memcpy(&value, buffer.data(), sizeof(value));
     return value;
-}
-
-// Copy one packet into a scratch file; false when any step failed or came up short (Astra #151).
-template<class Source, class Scratch>
-bool copyPacketToScratch(Source& source, long packet, Scratch& scratch, const char* name) {
-    if (source.seekPacket(packet) != 0) return false;
-    const auto size = source.getPacketSize();
-    if (size <= 0) return false;
-    if (scratch.create(name) != 0) return false;
-    std::vector<unsigned char> buffer(static_cast<size_t>(size));
-    bool ok = source.readPacket(packet, buffer.data()) == size;
-    ok = ok && scratch.write(buffer.data(), buffer.size()) == static_cast<long>(buffer.size());
-    scratch.close();
-    return ok && !scratch.writeFailed();
 }
 
 // Order matters: the loader tests the sizes in this order and the first match wins.

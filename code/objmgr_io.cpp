@@ -326,6 +326,8 @@ void GameObjectManager::loadTerrainObjects (PacketFile* terrainFile,
 				controlBuilding->listID = numGateControls;
 				gateControls[numGateControls++] = controlBuilding;
 			}
+			else if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING))
+				std::fprintf(stderr, "[OBJ_LIST v1] list=gateControls full=%d, building skipped\n", MAX_GATE_CONTROLS);
 	   		else if (!controlBuilding)
 	   		{
 	   			PAUSE(("Gate tried to link to building at Row %d, Col %d.  No Bldg there!",(gates[i]->parentId>>16),(gates[i]->parentId & 0x0000ffff)));
@@ -345,7 +347,10 @@ void GameObjectManager::loadTerrainObjects (PacketFile* terrainFile,
 	{
 		if (buildings[i]->isSpecialBuilding())
 		{
-			specialBuildings[numSpecialBuildings++] = buildings[i];
+			if (mc2_saved_objects::listHasRoom(numSpecialBuildings, MAX_SPECIAL_BUILDINGS))
+				specialBuildings[numSpecialBuildings++] = buildings[i];
+			else
+				std::fprintf(stderr, "[OBJ_LIST v1] list=specialBuildings full=%d, building skipped\n", MAX_SPECIAL_BUILDINGS);
 		}
 	}
 	}
@@ -357,7 +362,10 @@ void GameObjectManager::loadTerrainObjects (PacketFile* terrainFile,
 	{
 		if (buildings[i]->isPowerSource())
 		{
-			powerGenerators[numPowerGenerators++] = buildings[i];
+			if (mc2_saved_objects::listHasRoom(numPowerGenerators, MAX_POWER_GENERATORS))
+				powerGenerators[numPowerGenerators++] = buildings[i];
+			else
+				std::fprintf(stderr, "[OBJ_LIST v1] list=powerGenerators full=%d, building skipped\n", MAX_POWER_GENERATORS);
 		}
 	}
 	}
@@ -1404,6 +1412,8 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 				controlBuilding->listID = numGateControls;
 				gateControls[numGateControls++] = controlBuilding;
 			}
+			else if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING))
+				std::fprintf(stderr, "[OBJ_LIST v1] list=gateControls full=%d, building skipped\n", MAX_GATE_CONTROLS);
 	   		else if (!controlBuilding)
 	   		{
 	   			PAUSE(("Gate tried to link to building at Row %d, Col %d.  No Bldg there!",(gates[i]->parentId>>16),(gates[i]->parentId & 0x0000ffff)));
@@ -1421,7 +1431,10 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 	{
 		if (buildings[i]->isSpecialBuilding())
 		{
-			specialBuildings[numSpecialBuildings++] = buildings[i];
+			if (mc2_saved_objects::listHasRoom(numSpecialBuildings, MAX_SPECIAL_BUILDINGS))
+				specialBuildings[numSpecialBuildings++] = buildings[i];
+			else
+				std::fprintf(stderr, "[OBJ_LIST v1] list=specialBuildings full=%d, building skipped\n", MAX_SPECIAL_BUILDINGS);
 		}
 	}
 	
@@ -1431,7 +1444,10 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 	{
 		if (buildings[i]->isPowerSource())
 		{
-			powerGenerators[numPowerGenerators++] = buildings[i];
+			if (mc2_saved_objects::listHasRoom(numPowerGenerators, MAX_POWER_GENERATORS))
+				powerGenerators[numPowerGenerators++] = buildings[i];
+			else
+				std::fprintf(stderr, "[OBJ_LIST v1] list=powerGenerators full=%d, building skipped\n", MAX_POWER_GENERATORS);
 		}
 	}
 	
