@@ -85,12 +85,26 @@ def chassis_parts(roots: list[Path], mechs: list[str]) -> set[int]:
     return {p for p in out - FIXED_PARTS if p < 200 or p in (197, 198)}
 
 
-def purchase_text(mechs: list[str], parts, pilots: list[str]) -> str:
+def purchase_variants(text: str, objects: Path, variants: dict) -> list[str]:
+    """The variant names one MC1 purchase file sells: TypeA, TypeW and TypeJ of a chassis are the profiles ..100, ..400 and ..300."""
+    doc, out = parse_fit(text), []
+    for i in range(64):
+        name = str(doc.get(f"Mech{i}", "TypeAFile", "") or "").upper()
+        for kind, number in (("A", "100"), ("W", "400"), ("J", "300")):
+            own = variants.get(name[:5] + number)
+            if own and int(doc.get(f"Mech{i}", f"Type{kind}Available", 0) or 0):
+                names = [ln.split(",")[1] for ln in (objects / f"{own['csv']}.csv").read_text(encoding="latin-1").splitlines() if ln.startswith("VariantName,")]
+                out.append(names[own["variant"]])
+    return out
+
+
+def purchase_text(mechs: list[str], parts, pilots: list[str], variants=()) -> str:
     def block(name, key, vals):
         return [f"[{name}]", ""] + {"Components": ["b AllComponents = FALSE"], "Mechs": ["b OnlyThese = TRUE"]}.get(name, []) + \
             [f"{key[0]} {key[1]}{i} = {v}" for i, v in enumerate(vals)] + [""]
     return "\r\n".join(["FITini", ""] + block("Components", ("l", "Component"), sorted(set(parts))) +
                        block("Mechs", ("st", "Mech"), [f'"{m}"' for m in mechs]) +
+                       block("Variants", ("st", "Variant"), [f'"{v}"' for v in variants]) +
                        block("Pilots", ("st", "Pilot"), [f'"{p}"' for p in pilots])) + "FITend\r\n"
 
 
@@ -280,7 +294,7 @@ def vehicles(mfst: Mc1Fst, objects: Path, stock_root: Path, part: dict[int, int]
     return out | {f"missing {n}": "" for n in wanted}
 
 
-def own_chassis(objects: Path, variants: dict) -> list[str]:
+def own_chassis(objects: Path, variants: dict, stock_root: Path) -> list[str]:
     """The mod's 'Mech files with their type in its object2.pak, for the game's catalog (stock's table knows only MC2's own chassis)."""
     import zlib
 
@@ -297,7 +311,53 @@ def own_chassis(objects: Path, variants: dict) -> list[str]:
     rows = [(stem, types[stem.lower()]) for stem in sorted(want) if stem.lower() in types]
     _put(objects.parent / "defs" / "purchase" / "chassis.fit", "\r\n".join(
         ["FITini", "", "[Chassis]", *[x for i, (stem, n) in enumerate(rows) for x in (f'st Unit{i} = "{stem}"', f"l FitID{i} = {n}")], "", "FITend", ""]).encode("latin-1"))
+    # The game's own table too: compat-core's numbers belong to its own object2.pak and would name another pack's 'Mech in ours.
+    from tools.mission_codec import Install
+    left, table = {stem.lower(): (stem, n) for stem, n in rows}, []
+    for line in Install(Path(stock_root)).read("data/art/buildings.csv")[0].decode("latin-1").splitlines():
+        cell = line.split(",")
+        if len(cell) > 4 and cell[3] == "MECH" and cell[0].lower() in left:
+            cell[4] = str(left.pop(cell[0].lower())[1])
+        table.append(",".join(cell))
+    while table and not table[-1].strip(", "):
+        table.pop()
+    named = lambda stem: re.search(r"(?m)^MechName,([^,]+)", (objects / f"{stem}.csv").read_text(encoding="latin-1"))[1]
+    table += [f"{stem},4,{named(stem)},MECH,{n},,1,1,0,0,,1" for stem, n in left.values()]
+    _put(objects.parent / "art" / "buildings.csv", ("\r\n".join(table) + "\r\n").encode("latin-1"))
     return sorted(want - {stem for stem, _ in rows})
+
+
+def lock_packs(data: Path, mods: Path) -> int:
+    """MC1 sells nothing of the installed packs: each of their chassis opens at a mission no campaign has. An unlisted one is always for sale."""
+    stems = sorted({m[1] for f in mods.glob("*/data/defs/chassis/*/*/chassisdef.fit")
+                    if (m := re.search(r'(?m)^st Stem\s*=\s*"([^"]+)"', f.read_text(encoding="latin-1")))})
+    _put(data / "defs" / "purchase" / "unlocks.fit", "\r\n".join(
+        ["FITini", "", "[Unlocks]", *[x for i, s in enumerate(stems) for x in (f'st Unit{i} = "{s}"', f"l Mission{i} = 9999")], "", "FITend", ""]).encode("latin-1"))
+    return len(stems)
+
+
+def portraits(data: Path, read_art, faces: dict[str, str]) -> None:
+    """MC1's own faces: a small one per warrior file, and the large one of the pilot page by the pilot's name."""
+    from PIL import Image
+    done = {}
+    for who, face in faces.items():
+        raw = read_art(face)
+        if raw is None:
+            continue
+        img = Image.open(io.BytesIO(raw)).convert("RGB")
+        if face not in done:
+            done[face] = f"data/art/pilots/mc1_campaign/{face}.png"
+            path = data.parent / done[face]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            img.resize((90, 90), Image.LANCZOS).save(path)
+        fit = data / "missions" / "warriors" / f"{who}.fit"
+        name = re.search(r'(?m)^st Name\s*=\s*"([^"]+)"', fit.read_text(encoding="latin-1")) if fit.is_file() else None
+        if name:
+            sheet = Image.new("RGB", (128, 128))
+            sheet.paste(img.resize((92, 92), Image.LANCZOS), (0, 18))
+            _put(data / "art" / f"mcl_pr_{name[1].lower()}.tga", tga(sheet))
+    _put(data / "art" / "pilots" / "manifest.mc1_campaign.json", json.dumps(
+        {"pilots": {who: done[face] for who, face in faces.items() if face in done}}, indent=1).encode())
 
 
 def _mc1_part_prices(mc1_root: Path) -> dict[int, int]:
@@ -383,7 +443,9 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path) -> dict
     from . import shell
     mc1_root, data, roots = Path(mc1_root), Path(data), [Path(data).parent, Path(stock_root)]
     mfst, tfst = Mc1Fst.open(mc1_root / "MISSION.FST"), Mc1Fst.open(mc1_root / "TERRAIN.FST")
-    warriors: list[str] = []
+    team = {"dm" if k.startswith("mc1dm") else "base": [p for *_, p in force] for k, (_, force) in shell.START.items()}
+    warriors = [p for force in team.values() for p in force]   # first in the roster: the pilots a new campaign starts with
+    known = data / "objects" / "mc1_variants.json"
     briefings: dict[str, tuple[str, int]] = {}
     report = {}
     for key in keys:
@@ -394,17 +456,21 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path) -> dict
             name = f"data/terrain/{info[e.stem].map_file.lower()}"
             hit = next((n for n in (f"{name}.log.tga", f"{name}.tga") if mfst is not None and tfst.has(n)), None)
             pics[e.stem] = Image.open(io.BytesIO(tfst.read(hit))).convert("RGB") if hit else Image.new("RGB", (64, 64), (20, 30, 30))
-        rows, seen_mechs, seen_parts = [], [], set(ALWAYS)
+        rows, seen_mechs, seen_parts, seen_variants = [], [], set(ALWAYS), []
+        own = json.loads(known.read_text(encoding="utf-8")) if known.is_file() else {}
         prefix = "x" if key == "dm" else ""
         for i, e in enumerate(chain):
-            mechs, parts, pilots = purchase_entry(mfst.read(f"data/missions/{prefix}purchase{i:02d}.fit").decode("latin-1"))
+            text = mfst.read(f"data/missions/{prefix}purchase{i:02d}.fit").decode("latin-1")
+            mechs, parts, pilots = purchase_entry(text)
+            seen_variants += [v for v in purchase_variants(text, data / "objects", own) if v not in seen_variants]
+            pilots = team[key] + [p for p in pilots if p not in team[key]]   # the start save's pilots are on no list
             seen_mechs += [m for m in mechs if m not in seen_mechs]
             seen_parts |= set(parts)
             offered = seen_parts | chassis_parts(roots, seen_mechs)
             warriors += [p for p in pilots if p not in warriors]
             buy = f"{ce.KEYS[key]}_purchase{i + 1:02d}"
             _put(data / "missions" / f"{buy}.fit",
-                 purchase_text(seen_mechs, offered, [f"mc1_{p}" for p in pilots]).encode("latin-1"))
+                 purchase_text(seen_mechs, offered, [f"mc1_{p}" for p in pilots], seen_variants).encode("latin-1"))
             op = [x for x in chain if x.operation == e.operation]
             here = op.index(e)
             opname = f"mcl_cm_{e.stem}"
@@ -422,12 +488,9 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path) -> dict
         _put(data / "campaign" / f"{ce.KEYS[key]}.fit",
              campaign_text(ce.DISPLAY[key], f"{final}.bik" if final else "", shell.START[rows[0]["stem"]][0], rows).encode("latin-1"))
         report[key] = len(rows)
-    # last, so the roster keeps its order: the pilots a new campaign starts with, on no purchase list
-    warriors += [p for _, force in shell.START.values() for *_, p in force if p not in warriors]
     _pilots(data, roots, mfst, warriors)
-    known = data / "objects" / "mc1_variants.json"
     if known.is_file():
-        report["chassis_missing"] = own_chassis(data / "objects", json.loads(known.read_text(encoding="utf-8")))
+        report["chassis_missing"] = own_chassis(data / "objects", json.loads(known.read_text(encoding="utf-8")), stock_root)
         report["prices"] = prices(mc1_root, mfst, data / "objects", json.loads(known.read_text(encoding="utf-8")), stock_root)
     art = Mc1Fst.open(mc1_root / "ART.FST")
 
@@ -436,6 +499,8 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path) -> dict
     # every warrior of MC1: pilots placed in a mission are on no purchase list
     everyone = sorted({Path(e.name).stem.lower() for e in mfst.entries if e.name.lower().startswith("data/missions/warriors/pmw") and e.name.lower().endswith(".fit")})
     faces = {f"mc1_{p}": _face(mfst.read(f"data/missions/warriors/{p}.fit").decode("latin-1")) for p in everyone}
+    portraits(data, read_art, faces)
+    report["packs_locked"] = lock_packs(data, Path(stock_root) / "mods")
     report["shell_missing"] = shell.write(read_art, faces, briefings, data / "ui" / "shell",
                                          json.loads(known.read_text(encoding="utf-8")) if known.is_file() else {})
     return report
