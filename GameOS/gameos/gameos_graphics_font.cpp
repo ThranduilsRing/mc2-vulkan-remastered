@@ -67,8 +67,9 @@ gosFont* gosFont::load(const char* fontFile) {
     if (!mc2SplitFontRequest(fontFile, requestedPath, requestedPointSize))
         return nullptr;
 
-    char fname[256];
-    char dir[256];
+    // Folder (with its last separator) and name without extension; the other parts are not needed.
+    char dir[256] = {};
+    char fname[256] = {};
     _splitpath(requestedPath.c_str(), nullptr, dir, fname, nullptr);
 
     // Retail .d3f wins when present. .bmp + .glyph stays as the
@@ -169,13 +170,13 @@ gosFont* gosFont::load(const char* fontFile) {
 
 }
 
-uint32_t gosFont::destroy(gosFont* font) {
-    uint32_t rc = font->decRef();
-    if(0 == rc) {
+// Gives up one use of the font; the last user deletes it. Returns the uses left.
+uint32_t gosFont::destroy(gosFont* font)
+{
+    const uint32_t remaining = font->decRef();
+    if (remaining == 0)
         delete font;
-    }
-
-    return rc;
+    return remaining;
 }
 
 int gosFont::getCharAdvance(int c) const
