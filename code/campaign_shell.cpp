@@ -727,9 +727,15 @@ private:
 	{
 		float w = 0, h = 0;
 		if ( !GuiRuntime::GetDisplaySize( w, h ) || w <= 0 || h <= 0 ) return false;
-		fit_ = fitPage( page_.width, page_.height, w, h );
-		mouseX_ = userInput->normMouseX() * w;
-		mouseY_ = userInput->normMouseY() * h;
+		// The menus' area of the window: all drawing is cut to it, and the mouse counts from its corner.
+		int bx = 0, by = 0, bw = 0, bh = 0;
+		gos_ComputeUiCanvasBox( static_cast<int>( w ), static_cast<int>( h ), &bx, &by, &bw, &bh );
+		const float ox = static_cast<float>( bx ), oy = static_cast<float>( by ), cw = static_cast<float>( bw ), ch = static_cast<float>( bh );
+		fit_ = fitPage( page_.width, page_.height, cw, ch );
+		fit_.ox += ox;
+		fit_.oy += oy;
+		mouseX_ = ox + userInput->normMouseX() * cw;
+		mouseY_ = oy + userInput->normMouseY() * ch;
 		return true;
 	}
 	bool over( long w, long h, long x, long y ) const { return at( x, y, w, h ).has( mouseX_, mouseY_ ); }
