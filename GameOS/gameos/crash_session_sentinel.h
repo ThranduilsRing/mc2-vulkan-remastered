@@ -85,7 +85,7 @@ inline bool setSystemNote(SystemNotes& s, std::string_view key, std::string_view
 
 inline std::string formatSystemNotes(const SystemNotes& s) {
     std::string out;
-    const auto line = [&](const char* name, const std::string& v) { if (!v.empty()) out += std::string(name) + "=" + v + "\n"; };
+    const auto line = [&](std::string_view name, std::string_view v) { if (!v.empty()) out += std::string(name) + "=" + std::string(v) + "\n"; };
     line("windows", s.windows);
     line("card", s.card);
     line("mods", s.mods);

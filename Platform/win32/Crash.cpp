@@ -647,7 +647,7 @@ static void show_crash_dialog(mc2::czstring crash_txt_path,
     // --- Static text --- (SS_EDITCONTROL: a long path without spaces wraps)
     align_dword(&p);
     DLGITEMTEMPLATE it;
-    it.style = WS_CHILD | WS_VISIBLE | SS_LEFT | SS_EDITCONTROL;
+    it.style = WS_CHILD | WS_VISIBLE | SS_LEFT | SS_EDITCONTROL | SS_NOPREFIX;
     it.dwExtendedStyle = 0;
     it.x = 8; it.y = 8; it.cx = 244; it.cy = 94;
     it.id = IDC_BODY_TEXT;
@@ -954,9 +954,9 @@ static void archive_hang_symbols()
 static void hang_dump_body(std::string_view why)
 {
     build_crash_folder();
-    char reason[512];
-    const int bytes = mc2::fmt::to_buf(reason, "Reason: main-thread hang watchdog: {}\nFingerprint: {}\n",
-                                       why, mc2::fmt::safe(MC2_BUILD_FP_LITERAL));
+    char reason[3072];
+    const int bytes = mc2::fmt::to_buf(reason, "Reason: main-thread hang watchdog: {}\nFingerprint: {}\nLast Vulkan state:\n{}\nSystem:\n{}",
+                                       why, mc2::fmt::safe(MC2_BUILD_FP_LITERAL), mc2::fmt::safe(g_vkStateText), mc2::fmt::safe(g_systemText));
     if (bytes > 0) write_file_all(g_crash_txtA, reason, DWORD(bytes));
     write_ring_snapshot();
     const auto path = (std::filesystem::path(g_crash_folderA) / "frame_phases.txt").string();

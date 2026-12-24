@@ -1212,6 +1212,7 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
     }
     modMountCheckpoint();
     const auto mechAssets = compatMechAssetsCached(compatFiles, compatKey, state.compatTextures);
+    std::string mountedDeps;
     for (size_t i = 0; i < deps.size(); i++) {
         const std::string& dep = deps[i];
         modMountCheckpoint();
@@ -1244,6 +1245,7 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
                 IndexModDataCached(state.index, state.shadowedBy, absRoot, dep.c_str(), depDataDir, "data/");
         }
         crashbundle_mod(dep.c_str(), static_cast<int>(i + 1));
+        mountedDeps += " + " + dep;
         mc2::fmt::print_out("[mod] [{:d}/{:d}] dep '{}': {:d} new files\n",
                mc2::fmt::as_size(i+2), mc2::fmt::as_size(deps.size()+1), dep.c_str(), mc2::fmt::as_size(state.index.size() - before));
     }
@@ -1257,7 +1259,7 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
     // every match is a dep override. Runs after both fresh-index and cache-load paths.
     {
         std::string mounted = stockMode ? std::string("none") : modId;
-        for (const auto& dep : deps) mounted += " + " + dep;
+        mounted += mountedDeps;
         crashbundle_note_system("mods", mounted);
     }
     modMountCheckpoint();
