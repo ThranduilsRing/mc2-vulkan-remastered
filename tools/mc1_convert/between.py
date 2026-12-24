@@ -20,6 +20,7 @@ from pathlib import Path
 from .fst import Mc1Fst
 from .fit import parse_fit
 from .mission_src import read_mission
+from .pilots import voices
 
 # MC1 purchase list chassis -> the chassis files of this mod.
 MECHS = {"100": ("commando",), "101": ("firestarter",), "102": ("raven",), "103": ("hollander",), "104": ("hunchback",), "105": ("centurion",),
@@ -506,6 +507,7 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path, mods: P
              campaign_text(ce.DISPLAY[key], f"{final}.bik" if final else "", shell.START[rows[0]["stem"]][0], rows).encode("latin-1"))
         report[key] = len(rows)
     _pilots(data, roots, mfst, warriors)
+    report["voices"] = voices(data, mc1_root, mfst)
     if known.is_file():
         sell_own_variants(data / "objects", json.loads(known.read_text(encoding="utf-8")))
         report["chassis_missing"] = own_chassis(data / "objects", json.loads(known.read_text(encoding="utf-8")), stock_root)
