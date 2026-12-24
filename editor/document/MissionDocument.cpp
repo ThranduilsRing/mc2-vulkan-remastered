@@ -704,13 +704,8 @@ std::string MissionDocument::fitBytes() const
     }
     // Before the FitEnd marker, where the game reads it (the same place the entity edits insert).
     std::size_t at = syntax_.endMarker > last && syntax_.endMarker <= syntax_.originalBytes.size() ? syntax_.endMarker : syntax_.originalBytes.size();
-    result.append(syntax_.originalBytes, last, at - last);
-    if (!colorMapStem_.empty() && !find("ColorMap", "ColorMapName")) {
-        const char* nl = syntax_.originalBytes.find('\r') == std::string::npos ? "\n" : "\r\n";
-        if (!result.empty() && result.back() != '\n') result += nl;
-        result += std::string("[ColorMap]") + nl + "st ColorMapName = \"" + colorMapStem_ + "\"" + nl;
-    }
-    result.append(syntax_.originalBytes, at, std::string::npos);
+    result.append(syntax_.originalBytes, last, std::string::npos);
+    if (!colorMapStem_.empty() && !find("ColorMap", "ColorMapName")) insertColorMapName(result, result.size() - (syntax_.originalBytes.size() - at), colorMapStem_);
     return result;
 }
 bool MissionDocument::modified() const
@@ -799,19 +794,6 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
     for (std::size_t i = 0; i < sidecars.size(); ++i)
         pending += "sidecar=" + pathText(sidecars[i]) + "\nsidecar_previous=" + pathText(sidecarBackups[i]) +
             "\nsidecar_stage=" + pathText(sidecarStages[i]) + "\nsidecar_present=" + (brainSidecars_[i] ? "1\n" : "0\n");
-    // A single exclusive journal reserves this destination against another publisher.
-    if (!writeBytes(journal, std::as_bytes(std::span(pending)), true)) return reject("journal_write_failed");
-    const auto output = fitBytes();
-    if (!writeBytes(fitStage, std::as_bytes(std::span(output)), true) || !writeBytes(pakStage, pakBytes(), true)) return reject("staging_write_failed");
-    auto verified = read(fitStage, pakStage, {}, markerObjects_);
-    if (!verified || verified->fitBytes() != output || !std::ranges::equal(verified->pakBytes(), pakBytes())) return reject("staging_verification_failed");
-    for (std::size_t i = 0; i < sidecars.size(); ++i) if (brainSidecars_[i]) {
-        const auto& source = *brainSidecars_[i];
-        if (!writeBytes(sidecarStages[i], std::as_bytes(std::span(source)), true)) return reject("staging_write_failed");
-        const auto bytes = readBytes(sidecarStages[i], fitByteLimit, true);
-        if (!bytes || bytes->size() != source.size() ||
-            !std::ranges::equal(*bytes, std::as_bytes(std::span(source)))) return reject("staging_verification_failed");
-    }
     bool oldFit{}, oldPak{}, newFit{}, newPak{};
     auto rollback = [&] {
         bool ok = true;
@@ -831,6 +813,19 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
         }
         return ok;
     };
+    // A single exclusive journal reserves this destination against another publisher.
+    if (!writeBytes(journal, std::as_bytes(std::span(pending)), true)) return reject(rollback() ? "journal_write_failed" : "rollback_failed");
+    const auto output = fitBytes();
+    if (!writeBytes(fitStage, std::as_bytes(std::span(output)), true) || !writeBytes(pakStage, pakBytes(), true)) return reject(rollback() ? "staging_write_failed" : "rollback_failed");
+    auto verified = read(fitStage, pakStage, {}, markerObjects_);
+    if (!verified || verified->fitBytes() != output || !std::ranges::equal(verified->pakBytes(), pakBytes())) return reject(rollback() ? "staging_verification_failed" : "rollback_failed");
+    for (std::size_t i = 0; i < sidecars.size(); ++i) if (brainSidecars_[i]) {
+        const auto& source = *brainSidecars_[i];
+        if (!writeBytes(sidecarStages[i], std::as_bytes(std::span(source)), true)) return reject(rollback() ? "staging_write_failed" : "rollback_failed");
+        const auto bytes = readBytes(sidecarStages[i], fitByteLimit, true);
+        if (!bytes || bytes->size() != source.size() ||
+            !std::ranges::equal(*bytes, std::as_bytes(std::span(source)))) return reject(rollback() ? "staging_verification_failed" : "rollback_failed");
+    }
     if (hadFit) { std::filesystem::rename(fit, fitBackup, ec); if (ec) return reject(rollback() ? "backup_failed" : "rollback_failed"); oldFit = true; }
     if (hadPak) { std::filesystem::rename(pak, pakBackup, ec); if (ec) return reject(rollback() ? "backup_failed" : "rollback_failed"); oldPak = true; }
     for (std::size_t i = 0; i < sidecars.size(); ++i) if (hadSidecars[i]) {

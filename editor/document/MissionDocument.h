@@ -288,6 +288,16 @@ std::string formatValue(const Field& field, const Value& value);
 
 class CommandHistory;
 
+// Puts a [ColorMap] block naming `stem` into `text` at `at` (the FitEnd marker), in the line ending the text uses.
+inline void insertColorMapName(std::string& text, std::size_t at, std::string_view stem)
+{
+    const char* nl = text.find('\r') == std::string::npos ? "\n" : "\r\n";
+    std::string block = std::string("[ColorMap]") + nl + "st ColorMapName = \"" + std::string(stem) + "\"" + nl;
+    if (at > text.size()) at = text.size();
+    if (at && text[at - 1] != '\n') block.insert(0, nl);
+    text.insert(at, block);
+}
+
 // The document owns imported syntax and semantics; views use stable IDs, never engine objects.
 class MissionDocument {
 public:
