@@ -182,6 +182,14 @@ class VariantTest(unittest.TestCase):
                 content.write_variants({"PM100100": self.PROFILE}, STAND, Path(d), Path(d))
 
 
+class PartTest(unittest.TestCase):
+    def test_every_heavy_autocannon_gets_the_ammo_it_fires(self):
+        from tools.mc1_convert.content import MC2_PART
+        fires = {109: 212, 112: 209}   # compbas.csv of MC2
+        for weapon in (109, 112, 118):
+            self.assertEqual(fires[MC2_PART[weapon]], MC2_PART.get(weapon + 100, weapon + 100))
+
+
 class VehicleTest(unittest.TestCase):
     def test_stand_in_takes_mc1_armor_and_weapons(self):
         from tools.mc1_convert.install_pool import vehicle_fit
