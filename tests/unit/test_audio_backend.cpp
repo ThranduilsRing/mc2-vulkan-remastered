@@ -39,7 +39,8 @@ using MusicStream = ProbedMusicStream;
 extern bool gos_CreateAudio();
 extern bool gos_CreateAudioOn(std::string_view preferredDevice);
 extern std::vector<std::string> gosAudio_PlaybackDeviceNames();
-extern bool gosAudio_DeviceRemoved(SDL_AudioDeviceID id);
+extern bool gosAudio_DeviceRemoved(SDL_AudioDeviceID id, SDL_AudioDeviceID next);
+extern void gosAudio_FocusTick(bool unfocused);
 #if defined(_WIN32)
 #include <io.h>
 #endif
@@ -257,9 +258,23 @@ TEST_CASE("AudioBackend/a device chosen by name plays on over the default device
         gosAudio_AssignResourceToChannel(0, clip.handle);
         gosAudio_SetChannelPlayMode(0, gosAudio_Loop);
         { Capture before; REQUIRE(before.record()); CHECK(before.mean(0) > 1000); }
-        bool ours = false;   // SDL reports the unplugged device under the id of our own opening of it
-        for (SDL_AudioDeviceID id = 1; id < 100000 && !ours; ++id) ours = gosAudio_DeviceRemoved(id);
-        CHECK(ours);
+        // SDL reports the unplugged device under the id of our own opening of it. First no other device is left (none has this id).
+        constexpr SDL_AudioDeviceID none = 0x7ffffff0;
+        SDL_AudioDeviceID ours = 1;
+        while (ours < 100000 && !gosAudio_DeviceRemoved(ours, none)) ++ours;
+        REQUIRE(ours < 100000);
+        const auto until = [](auto done) {
+            for (int i = 0; i < 500 && !done(); ++i) SDL_Delay(10);
+            return done();
+        };
+        gosAudio_SetChannelPlayMode(0, gosAudio_Stop);
+        gosAudio_SetChannelPlayMode(0, gosAudio_PlayOnce);
+        CHECK(gosAudio_GetChannelPlayMode(0) == gosAudio_PlayOnce);
+        CHECK(until([] { return gosAudio_GetChannelPlayMode(0) == gosAudio_Stop; }));   // whoever waits for the sound goes on
+        // A device appears: the frame tick opens it, and the old id is ours no more.
+        for (int i = 0; i < 150; ++i) { gosAudio_FocusTick(false); SDL_Delay(10); }
+        CHECK_FALSE(gosAudio_DeviceRemoved(ours, none));
+        gosAudio_SetChannelPlayMode(0, gosAudio_Loop);
         Capture after;
         REQUIRE(after.record());
         CHECK(after.mean(0) > 1000);

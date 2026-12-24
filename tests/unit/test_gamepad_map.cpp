@@ -102,7 +102,7 @@ TEST_CASE("virtual pad: hotplug, poll, detach") {
     poll();
     CHECK(state().ly == 0.0f);
 
-    // A second pad (a PlayStation one) takes over when a button on it goes down, and names its own buttons.
+    // A second pad (a PlayStation one) with a stuck button never takes over by it.
     SDL_SetJoystickVirtualButton(js, SDL_GAMEPAD_BUTTON_SOUTH, false);
     desc.vendor_id = 0x054c; desc.product_id = 0x0ce6; desc.name = "mc2-test-ps5";
     const SDL_JoystickID second = SDL_AttachVirtualJoystick(&desc);
@@ -110,10 +110,18 @@ TEST_CASE("virtual pad: hotplug, poll, detach") {
     SDL_Joystick* ps = SDL_OpenJoystick(second);
     REQUIRE(ps != nullptr);
     SDL_SetJoystickVirtualButton(ps, SDL_GAMEPAD_BUTTON_EAST, true);
+    for (int i = 0; i < 2; ++i) { poll(); CHECK(state().buttons == 0); }
+    // It does when something on it is pressed, and names its own buttons. The first pad gets back the same way, also by a trigger.
+    SDL_SetJoystickVirtualButton(ps, SDL_GAMEPAD_BUTTON_NORTH, true);
     poll();
-    CHECK(state().buttons == BTN_B);
+    CHECK(state().buttons == (BTN_B | BTN_Y));
     CHECK(std::string_view(sourceLabel(kSrcB)) == "Circle");
     CHECK(std::string_view(sourceLabel(kSrcLB)) == "LB");
+    SDL_SetJoystickVirtualAxis(js, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 32767);
+    poll();
+    CHECK(state().buttons == 0);
+    CHECK(state().lt > 0.9f);
+    CHECK(std::string_view(sourceLabel(kSrcB)) != "Circle");
     SDL_CloseJoystick(ps);
     SDL_DetachVirtualJoystick(second);
 

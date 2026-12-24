@@ -7,7 +7,11 @@
 namespace gos::gamepad {
 
 namespace {
-std::vector<SDL_Gamepad*> s_pads;
+struct Pad {
+    SDL_Gamepad* g;
+    uint32_t held = ~0u;   // what was held at the last poll; at first everything, so what is already down never counts as pressed
+};
+std::vector<Pad> s_pads;   // the one in use first
 State s_state;
 bool s_inited = false;
 const Tuning kTuning;
@@ -18,20 +22,27 @@ float axis(SDL_Gamepad* g, SDL_GamepadAxis a) {
 }
 
 void openPad(SDL_JoystickID id) {
-    for (SDL_Gamepad* g : s_pads)
-        if (SDL_GetGamepadID(g) == id) return;
-    if (SDL_Gamepad* g = SDL_OpenGamepad(id)) s_pads.push_back(g);
+    for (const Pad& p : s_pads)
+        if (SDL_GetGamepadID(p.g) == id) return;
+    if (SDL_Gamepad* g = SDL_OpenGamepad(id)) s_pads.push_back({g});
 }
 
-bool anyButton(SDL_Gamepad* g) {
+// True when something on this pad went down since the last poll. A stuck button is held, not pressed.
+bool pressed(Pad& p) {
+    static_assert(SDL_GAMEPAD_BUTTON_COUNT + SDL_GAMEPAD_AXIS_COUNT <= 32);
+    uint32_t now = 0;
     for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; ++b)
-        if (SDL_GetGamepadButton(g, static_cast<SDL_GamepadButton>(b))) return true;
-    return false;
+        if (SDL_GetGamepadButton(p.g, static_cast<SDL_GamepadButton>(b))) now |= 1u << b;
+    for (int a = 0; a < SDL_GAMEPAD_AXIS_COUNT; ++a)
+        if (std::fabs(axis(p.g, static_cast<SDL_GamepadAxis>(a))) > 0.6f) now |= 1u << (SDL_GAMEPAD_BUTTON_COUNT + a);
+    const bool any = (now & ~p.held) != 0;
+    p.held = now;
+    return any;
 }
 
 void closePad(SDL_JoystickID id) {
     for (auto it = s_pads.begin(); it != s_pads.end(); ++it)
-        if (SDL_GetGamepadID(*it) == id) { SDL_CloseGamepad(*it); s_pads.erase(it); return; }
+        if (SDL_GetGamepadID(it->g) == id) { SDL_CloseGamepad(it->g); s_pads.erase(it); return; }
 }
 }
 
@@ -63,7 +74,7 @@ bool init() {
 }
 
 void shutdown() {
-    for (SDL_Gamepad* g : s_pads) SDL_CloseGamepad(g);
+    for (const Pad& p : s_pads) SDL_CloseGamepad(p.g);
     s_pads.clear();
     s_state = State{};
     if (s_inited) SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
@@ -79,17 +90,17 @@ void handleEvent(const SDL_Event& e) {
 void poll() {
     if (!s_inited && !init()) return;
     for (size_t i = 0; i < s_pads.size();) {   // a removal can arrive while input events are filtered (unfocused)
-        if (!SDL_GamepadConnected(s_pads[i])) { SDL_CloseGamepad(s_pads[i]); s_pads.erase(s_pads.begin() + i); }
+        if (!SDL_GamepadConnected(s_pads[i].g)) { SDL_CloseGamepad(s_pads[i].g); s_pads.erase(s_pads.begin() + i); }
         else ++i;
     }
     SDL_UpdateGamepads();
     s_state = State{};
     if (s_pads.empty()) return;
-    if (!anyButton(s_pads.front())) {   // a wheel adapter or virtual pad may have been found before the pad in the player's hands
-        const auto used = std::find_if(s_pads.begin(), s_pads.end(), anyButton);
-        if (used != s_pads.end()) std::iter_swap(s_pads.begin(), used);
-    }
-    SDL_Gamepad* g = s_pads.front();
+    size_t used = s_pads.size();   // a wheel adapter or virtual pad may have been found before the pad in the player's hands
+    for (size_t i = 0; i < s_pads.size(); ++i)   // every pad, each keeps its own held state
+        if (pressed(s_pads[i])) used = std::min(used, i);
+    if (used < s_pads.size()) std::swap(s_pads.front(), s_pads[used]);
+    SDL_Gamepad* g = s_pads.front().g;
     s_state.connected = true;
     // SDL stick Y is +down; the state is +up.
     radialDeadzone(axis(g, SDL_GAMEPAD_AXIS_LEFTX), -axis(g, SDL_GAMEPAD_AXIS_LEFTY), kTuning, &s_state.lx, &s_state.ly);
@@ -114,7 +125,7 @@ const State& state() { return s_state; }
 const char* sourceLabel(int source) {
     if (source <= kSrcY && !s_pads.empty()) {
         constexpr SDL_GamepadButton face[] = {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH};
-        switch (SDL_GetGamepadButtonLabel(s_pads.front(), face[source])) {
+        switch (SDL_GetGamepadButtonLabel(s_pads.front().g, face[source])) {
             case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
             case SDL_GAMEPAD_BUTTON_LABEL_B: return "B";
             case SDL_GAMEPAD_BUTTON_LABEL_X: return "X";
