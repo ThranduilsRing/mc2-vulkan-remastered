@@ -932,8 +932,7 @@ int gameos_main(int argc, char** argv)
     // host and mode (headless, editor, player); an unattended run gets the box's answer instead of waiting.
     if (const auto missing = mc2::platform::MissingStockFiles("."); !missing.empty()) {
         const std::string message = mc2::platform::StockMissingMessage(".", missing);
-        std::fprintf(stderr, "%s
-", message.c_str());
+        std::fprintf(stderr, "%s\n", message.c_str());
         std::fflush(stderr);
         mc2MessageBox(message.c_str(), "MechCommander 2", 0x10, 1);
         return 2;
@@ -1029,12 +1028,9 @@ int gameos_main(int argc, char** argv)
     g_loadingWindow = win;
     if(!win && !headless) {
         const std::string text = std::string("MechCommander 2 cannot open its window: the graphics driver is missing or too old. "
-            "A Vulkan 1.2 capable driver is required; update the graphics driver and start the game again.
-
-SDL reports: ") +
+            "A Vulkan 1.2 capable driver is required; update the graphics driver and start the game again.\n\nSDL reports: ") +
             mc2::fmt::safe(SDL_GetError());
-        std::fprintf(stderr, "%s
-", text.c_str());
+        std::fprintf(stderr, "%s\n", text.c_str());
         std::fflush(stderr);
         mc2MessageBox(text.c_str(), "MechCommander 2", 0x10, 1);
         return 1;
