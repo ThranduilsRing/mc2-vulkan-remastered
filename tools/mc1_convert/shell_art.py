@@ -110,7 +110,7 @@ def units(read_art, art, misc, missions, variants: dict, describe, out: Path) ->
         n, kind = number(text, "NameIndex"), min(2, number(text, "NameVariant"))
         car = own.get("car", False)
         if (car, n) not in done:
-            small, drawing, parts = (f"vi1{n:02d}", f"vr1{n:02d}", [6, *range(6)]) if car else (f"mi{n:02d}", f"mechrep{n:02d}", [20, 19, *range(11, 19), *range(11)])
+            small, drawing, parts = (f"vi1{n:02d}", f"vr1{n:02d}", [5, 6, *range(5)]) if car else (f"mi{n:02d}", f"mechrep{n:02d}", [20, 19, *range(11, 19), *range(11)])
             done[car, n] = (enlarge(shape(art.read(f"data/art/{small}.shp"), palette, range(8), (25, 30))), enlarge(shape(art.read(f"data/art/{drawing}.shp"), palette, parts, (76, 101))))
         done[car, n][0].save(out / f"unit_{key}.png")
         done[car, n][1].save(out / f"rep_{key}.png")
@@ -124,6 +124,7 @@ def units(read_art, art, misc, missions, variants: dict, describe, out: Path) ->
                 missing += 1
         (out / f"info_{key}.txt").write_bytes(describe(descriptions.get(str(number(text, "DescIndex")), "")).encode("latin-1", "replace"))
         if car:
+            (out / f"name_{key}.txt").write_text(re.search(r'(?m)^st Name\s*=\s*"([^"]*)"', text)[1])
             continue
         tabs = Image.new("RGBA", (57, 18))
         for i in range(3):
