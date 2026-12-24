@@ -27,6 +27,13 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual((got["DropWeightLimit"], got["MissionName"]), ("85.000000", '"mc1_0102"'))
         self.assertNotIn("Blurb2", got)
 
+    def test_support_is_mc1s_counted_strikes(self):
+        fields = lambda *n: dict(settings.settings_fields(types.SimpleNamespace(max_tonnage=85, support=n), {}, "x", None))
+        some, none = fields(6, 1), fields(0, 0)
+        self.assertEqual((some["ResourcePoints"], some["AirStrikesEnabledDefault"], some["SensorProbesEnabledDefault"]), (44000, "TRUE", "TRUE"))
+        self.assertEqual((some["RepairVehicleEnabledDefault"], some["SalvageCraftEnabledDefault"]), ("FALSE", "FALSE"))
+        self.assertEqual((none["ResourcePoints"], none["AirStrikesEnabledDefault"], none["SensorProbesEnabledDefault"]), (0, "FALSE", "FALSE"))
+
     def test_extra_marker_is_an_unresolved_secondary_objective(self):
         blocks = dict(settings.extra_marker_objectives({"extra_markers": [{"title": "4", "x": -1230, "y": -5990}]}, 3))
         f = {k: v for _t, k, v in blocks["Team0Objective3"]}
