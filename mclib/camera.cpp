@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include "camera_internal.h"
-#include "camera_save_restore.h"
 #include "../GameOS/gameos/gos_cull_freeze.h"
 #include "Gates/gate.h"
 #include "Gates/camera_smooth.h"
@@ -434,12 +433,10 @@ long Camera::init (FitIniFilePtr cameraFile )
 		lightDirection.z = sin(lightPitch * DEGREES_TO_RADS);
 	}
 
-	bool cameraFromSave = false;
 	{
 		// A save's camera block already carries the scaled colours (Camera::save marks it).
 		bool profileApplied = false;
 		const bool fromSave = cameraFile->readIdBoolean("NightProfileApplied", profileApplied) == NO_ERR;
-		cameraFromSave = fromSave;
 		if (!fromSave)
 			profileApplied = false;
 		applyMissionLightProfile(*this, profileApplied);
@@ -517,7 +514,6 @@ long Camera::init (FitIniFilePtr cameraFile )
 
 	result = cameraFile->readIdFloat("NewScale",newScaleFactor);
 	gosASSERT(result == NO_ERR);
-	const float fileNewScale = newScaleFactor;
 
 	float startRotation = 0.0;
 	result = cameraFile->readIdFloat("StartRotation",startRotation);
@@ -643,13 +639,6 @@ long Camera::init (FitIniFilePtr cameraFile )
 	float testMax = Camera::AltitudeMaximumLo + ((Camera::AltitudeMaximumHi - Camera::AltitudeMaximumLo) * anglePercent);
 
 	newScaleFactor = 1.0f - ((cameraAltitude - AltitudeMinimum) / testMax);
-	if (cameraFromSave)
-	{
-		// A save holds the zoom as NewScale only; rebuild the altitude that produced it so the resumed camera re-saves the same bytes.
-		cameraAltitude = mc2cam::altitudeFromNewScale(fileNewScale, AltitudeMinimum, testMax);
-		cameraAltitudeDesired = cameraAltitude;
-		newScaleFactor = fileNewScale;
-	}
 
 	terrainLightNight = false;
 	terrainLightCalc = true;
