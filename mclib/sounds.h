@@ -7,8 +7,8 @@
 // Copyright (C) Microsoft Corporation. All rights reserved.                 //
 //===========================================================================//
 
-#ifndef SOUNDS_H
-#define SOUNDS_H
+#pragma once
+
 //---------------------------------------------------------------------------
 // Macro Definitions
 
@@ -240,4 +240,3 @@ inline constexpr int MAX_SUPPORT_SAMPLES = 7;
 inline constexpr int ACKNOWLEDGE = 2;
 inline constexpr int CALLSIGN = 10;
 //---------------------------------------------------------------------------
-#endif

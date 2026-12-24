@@ -7,7 +7,6 @@ add_library(windows
     platform_winuser.cpp
     platform_stdlib.cpp
     platform_io.cpp
-    platform_mmsystem.cpp
     platform_str.cpp
 )
 target_include_directories(windows PRIVATE "../include")

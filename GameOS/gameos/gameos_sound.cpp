@@ -23,7 +23,6 @@
 #include <vector>
 #include <algorithm>
 #include <cmath>
-#include "utils/vec.h"
 #include "mc2fmt.h"
 #include "audio_resample.h"
 #include "utils/mc2log.h"
@@ -36,6 +35,7 @@
 
 namespace {
 
+constexpr SDL_InitFlags kOwnedSubsystem = SDL_INIT_AUDIO;   // video, events and gamepad belong to other files
 constexpr int kChannelCount = 32;
 constexpr int kSilenceCarrierBytes = 4096;
 constexpr float kStartTrackGain = 50.0f / 128.0f;
@@ -90,6 +90,13 @@ const void* callerAddress()
 #else
     return __builtin_return_address(0);
 #endif
+}
+
+// Undoes the two library starts of a successful SoundEngine::init, the mixer first.
+void closeAudioLibraries()
+{
+    MIX_Quit();
+    SDL_QuitSubSystem(kOwnedSubsystem);
 }
 
 }  // namespace
@@ -157,17 +164,16 @@ private:
 
 bool SoundEngine::init(int frequency, bool stereo, std::string_view preferredDevice)
 {
-    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
-        STOP(("Failed to initialize SoundEngine: MSDL_InitSubSystem: %s\n", SDL_GetError()));
+    if (!SDL_InitSubSystem(kOwnedSubsystem)) {
+        STOP(("SDL audio did not start (%s), no sound. Failed to initialize SoundEngine.\n", SDL_GetError()));
     }
     if (!MIX_Init()) {
-        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        SDL_QuitSubSystem(kOwnedSubsystem);
         return false;
     }
     const auto bailOut = [&]() {
         if (mixer) { MIX_DestroyMixer(mixer); mixer = nullptr; }
-        MIX_Quit();
-        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        closeAudioLibraries();
         return false;
     };
 
@@ -222,8 +228,7 @@ void SoundEngine::destroy()
 
     MIX_DestroyMixer(mixer);
     mixer = nullptr;
-    MIX_Quit();
-    SDL_QuitSubSystem(SDL_INIT_AUDIO);
+    closeAudioLibraries();
 }
 
 SoundEngine* g_sound_engine = nullptr;
@@ -232,11 +237,11 @@ MIX_Track* gosAudio_GetTrack(int channel) { return g_sound_engine ? g_sound_engi
 
 bool gos_CreateAudioOn(std::string_view preferredDevice)
 {
-    if (g_sound_engine) return true;
-    auto fresh = std::make_unique<SoundEngine>();
-    if (!fresh->init(48000, true, preferredDevice)) return false;
-    g_sound_engine = fresh.release();
-    return true;
+    if (!g_sound_engine) {
+        auto fresh = std::make_unique<SoundEngine>();
+        if (fresh->init(48000, true, preferredDevice)) g_sound_engine = fresh.release();
+    }
+    return g_sound_engine != nullptr;
 }
 
 bool gos_CreateAudio() { return gos_CreateAudioOn({}); }
@@ -520,21 +525,15 @@ void __stdcall gosAudio_SetChannelPlayMode(int channel, enum gosAudio_PlayMode m
     slot->ePlayMode = mode;
     if (mode == gosAudio_Stop) eng.waiting[channel] = false;
 
-    switch (mode) {
-        case gosAudio_PlayOnce:
-        case gosAudio_Loop:
-            startPlayback(eng, channel, *slot, mode);
-            break;
-        case gosAudio_Pause:
-            MIX_PauseTrack(eng.tracks[channel]);
-            break;
-        case gosAudio_Continue:
-            MIX_ResumeTrack(eng.tracks[channel]);
-            break;
-        case gosAudio_Stop:
-            silenceTrack(eng, channel);
-            eng.channelStreams[channel].reset();
-            break;
+    if (mode == gosAudio_PlayOnce || mode == gosAudio_Loop) {
+        startPlayback(eng, channel, *slot, mode);   // reads the stored mode to decide about looping
+    } else if (mode == gosAudio_Pause) {
+        MIX_PauseTrack(eng.tracks[channel]);
+    } else if (mode == gosAudio_Continue) {
+        MIX_ResumeTrack(eng.tracks[channel]);
+    } else if (mode == gosAudio_Stop) {
+        silenceTrack(eng, channel);   // detaches the mixer callback before its stream is freed
+        eng.channelStreams[channel].reset();
     }
 }
 

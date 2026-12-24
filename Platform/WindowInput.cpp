@@ -22,8 +22,6 @@
 // window() below and never stores a copy.
 extern SDL_Window* g_sdl_window;
 
-static bool g_gos_exit_game_os = false;
-
 // sebi 2026-04-22: when ExitGameOS/gos_TerminateApplication fires, the game
 // quietly stops at the top of the next frame with no visible error. This
 // shim logs the caller's stack so silent exits are debuggable. Gated on
@@ -362,16 +360,18 @@ int GetKeyStatus(int keyIndex)
 
 ////////////////////////////////////////////////////////////////////////////////
 // R1-window: termination flag (was the static in gameos.cpp shared by ExitGameOS / gos_TerminateApplication /
-// gosExitGameOS).
+// gosExitGameOS). Once set it stays set; the main loop reads it at the end of every frame.
+static bool s_exitRequested = false;
+
 void RequestExit(const char* caller)
 {
-    g_gos_exit_game_os = true;
+    s_exitRequested = true;
     TraceExitCaller(caller);
 }
 
 bool ExitRequested()
 {
-    return g_gos_exit_game_os;
+    return s_exitRequested;
 }
 
 void TerminateApplication()
@@ -416,13 +416,16 @@ bool GetDisplayModeByIndex(int displayIndex, int modeIndex, int* width, int* hei
 
     int count = 0;
     SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(displayId(displayIndex), &count);
-    if (!modes || modeIndex < 0 || modeIndex >= count) { SDL_free(modes); return false; }
-    const SDL_DisplayMode dm = *modes[modeIndex];
+    const bool found = modes && modeIndex >= 0 && modeIndex < count;
+    SDL_DisplayMode selected{};
+    if (found) selected = *modes[modeIndex];
     SDL_free(modes);
-    *width = dm.w;
-    *height = dm.h;
-    *bpp = SDL_BITSPERPIXEL(dm.format);
-    return true;
+    if (found) {
+        *width = selected.w;
+        *height = selected.h;
+        *bpp = SDL_BITSPERPIXEL(selected.format);   // colour bits (XRGB8888 is 24), not the storage size
+    }
+    return found;
 }
 
 bool GetDesktopSize(int displayIndex, int* width, int* height)

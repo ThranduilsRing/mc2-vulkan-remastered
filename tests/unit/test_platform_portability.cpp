@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "Gates/gate_cold.h"
 #include "platform_windows.h"
+#include "mc2_czstring.h"
 #include <array>
 #include <cstdlib>
 #include <filesystem>
@@ -354,4 +355,30 @@ TEST_CASE("platform/services background process exit and launch failure") {
     CHECK(missing.process == nullptr);
     mc2::platform::CancelProcess(missing);
     std::filesystem::remove(log);
+}
+
+// The exit request of Platform/WindowInput.cpp; only the log line behind it is a stand-in.
+#include <vector>
+namespace {
+namespace exit_request {
+bool ExitRequested();
+std::vector<std::string> callers;
+bool markedFirst = true;
+void TraceExitCaller(mc2::czstring caller) {
+    callers.emplace_back(caller);
+    markedFirst = markedFirst && ExitRequested();
+}
+#include "window_exit_request.inc"
+}
+}
+TEST_CASE("platform/an exit request is marked before it is logged and stays set") {
+    CHECK_FALSE(exit_request::ExitRequested());
+    exit_request::RequestExit("a");
+    CHECK(exit_request::ExitRequested());
+    CHECK(exit_request::callers == std::vector<std::string>{"a"});
+    exit_request::TerminateApplication();
+    CHECK(exit_request::ExitRequested());
+    // scripts/screen_shot.py and tools/sim_determinism.py look for this name in the log.
+    CHECK(exit_request::callers == std::vector<std::string>{"a", "gos_TerminateApplication"});
+    CHECK(exit_request::markedFirst);
 }
