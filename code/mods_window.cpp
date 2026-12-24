@@ -3,6 +3,7 @@
 #include "Platform/Process.hpp"
 #include "net/user_paths.h"
 #include "../GuiRuntime/ModsModel.h"
+#include <algorithm>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -44,13 +45,14 @@ void drawWindow() {
     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) { windowOpen = false; return; }
     windowDrawn = true;
     if (!loaded) reload();
-    ImGui::SetNextWindowSize(ImVec2(520, 380), ImGuiCond_FirstUseEver);
+    const float uiScale = std::max(1.0f, viewport->WorkSize.y / 1080.0f);
+    ImGui::SetNextWindowSize(ImVec2(520 * uiScale, 380 * uiScale), ImGuiCond_FirstUseEver);
     ImGui::Begin("Mods", &windowOpen, ImGuiWindowFlags_NoSavedSettings);
     ImGui::TextWrapped("Choices apply the next time the game starts.");
     ImGui::SeparatorText("Installed packs");
     if (rows.empty()) ImGui::TextUnformatted("No packs found in the mods folder.");
     for (const auto& row : rows) {
-        ImGui::Text("%s [%s]%s", row.id.c_str(), row.kind.c_str(), row.enabled ? " (on)" : "");
+        ImGui::Text("%s%s", row.name.c_str(), row.enabled ? " (on)" : "");
         ImGui::Indent();
         if (row.status.empty()) ImGui::TextUnformatted("Ready");
         else ImGui::TextWrapped("Problem: %s", row.status.c_str());
@@ -61,7 +63,7 @@ void drawWindow() {
     if (ImGui::BeginCombo("Texture pack", pack.empty() ? "None" : pack.c_str())) {
         std::optional<std::string> picked;
         if (ImGui::Selectable("None", pack.empty())) picked = std::string();
-        for (const auto& row : rows) if (row.selectableTexture() && ImGui::Selectable(row.id.c_str(), row.id == pack)) picked = row.id;
+        for (const auto& row : rows) if (row.selectableTexture() && ImGui::Selectable(row.name.c_str(), row.id == pack)) picked = row.id;
         ImGui::EndCombo();
         if (picked && *picked != pack) {
             if (modsmodel::saveTexturePack(saveContentSettings, rows, saved.activeMod, saved.deps, *picked)) { error.clear(); loaded = false; }
@@ -69,7 +71,7 @@ void drawWindow() {
         }
     }
     bool generated = saved.generated;
-    if (ImGui::Checkbox("Generated unit/equipment definitions", &generated)) {
+    if (ImGui::Checkbox("Use unit and equipment stats from mods", &generated)) {
         if (modsmodel::saveGeneratedDefinitions(saveContentSettings, generated)) { error.clear(); loaded = false; }
         else error = "Could not save options.cfg.";
     }
