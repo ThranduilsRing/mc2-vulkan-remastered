@@ -97,7 +97,7 @@ def cmd_mech(a):
         raise SystemExit("the skin is encrypted: skipped")
     with zipfile.ZipFile(Path(a.mc2) / "paks" / "stock.mc2pak") as z:
         files, report = mech.build(arm, parts, skin, mech.host_files(z), mod_name, name.capitalize() + " (MW4)",
-                                  model)
+                                  model, mech.own_anims(open_vbd(res / "props.mw4"), name))
     out = Path(a.mods) / report["stem"]
     mission.write_files(out, files)
     report["sha256"] = _sha256(out)
