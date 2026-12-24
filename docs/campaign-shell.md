@@ -11,11 +11,10 @@ The 'Mech lab is always ours. A page that cannot be read, or that no button leav
 
 `[Shell]`: `l Width`, `l Height` (the size all places are given in; the page keeps its shape in the middle of the window), `st Background` (picture),
 `st Font` (one of our interface fonts), `l Music` (tune number, else the mission's), `st Include` (another page whose items lie under this one's),
-`st Skip` (the screen to go to at once when only one mission can be chosen), `l Rate` (C-Bills that make one unit of the original's money: `cbills` and
-`cost` are shown divided by it, and with `Salvage` the objectives pay their points times it).
+`st Skip` (the screen to go to at once when only one mission can be chosen).
 
 `l Salvage = 1` on `result`: the page settles the mission as linear campaigns do. Every enemy 'Mech left standing is yours free of charge, new ranks are
-set, a lost mission shows the page too, and our salvage and pilot pages stay away.
+set, the page also comes after a lost mission and before the closing film, and our salvage and pilot pages stay away.
 
 `start.fit` in the same folder gives a new campaign its force: in the block named like the first mission `st Unit0` (chassis file, or `first|second`),
 `l Variant0` (variant number of that chassis), `st Pilot0` (warrior file), up to 11, and `l CBills`. The units stand in the first force groups.

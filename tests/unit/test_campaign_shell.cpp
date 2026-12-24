@@ -23,7 +23,6 @@ TEST_CASE( "campaign shell: a page file is read, a bad one is refused with its r
 	REQUIRE( mc2::shell::readPage( f, page, why ) );
 	CHECK( page.width == 800 );
 	CHECK( page.skip == "briefing" );
-	CHECK( page.rate == 1 );
 	CHECK_FALSE( page.salvage );
 	REQUIRE( page.items.size() == 2 );
 	CHECK( page.items[0].rowW == 100 );
