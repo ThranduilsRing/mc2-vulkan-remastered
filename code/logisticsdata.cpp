@@ -8,6 +8,8 @@ LogisticsData.cpp			: Implementation of the LogisticsData component.
 
 #include "Platform/FileSystem.hpp"
 #include "logisticsdata_internal.h"
+
+void resetCampaignGlobalVars();   // ablmc2_roster.cpp (mission.h)
 #include "icon_registry.h"
 #include "campaign_shell.h"
 #include "mc2fmt.h"
@@ -167,6 +169,7 @@ bool				LogisticsData::startNewCampaign( mc2::czstring fileName, bool ownStart )
 #endif
 
 	resetCampaignRoster();
+	resetCampaignGlobalVars();   // a new campaign does not see the script variables of the last one
 	campaignChosen = false;
 	career = {};   // a new campaign is a new save: no company or kept career block carries over
 	careerTrip.reset();   // its company stays in its save, the contract still ready

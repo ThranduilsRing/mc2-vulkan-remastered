@@ -308,6 +308,9 @@ float simSpeedGetMultiplier();
 void  simSpeedSetMultiplier( float v );
 void  simSpeedResetToSeed();
 
+// ablmc2_roster.cpp: clears the ABL campaign variables (new campaign, network match); never between missions of one campaign.
+void  resetCampaignGlobalVars();
+
 //----------------------------------------------------------------------------------
 // To operate, simply call init with the filename of the mission.
 // that's all she wrote.  update and render return the mission completion status.

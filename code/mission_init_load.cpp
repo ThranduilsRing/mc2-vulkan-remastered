@@ -936,7 +936,7 @@ void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 
 	LastTimeGetTime = 0xffffffff;
 	scenarioTime = 0.0;
-	if (mc2::net::active()) resetMatchScriptSounds();
+	if (mc2::net::active()) { resetMatchScriptSounds(); resetCampaignGlobalVars(); }
 	MissionStartTime = 0;
 	runningTime = 0.0;
 	actualTime = 0.0;
