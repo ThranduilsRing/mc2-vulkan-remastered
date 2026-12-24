@@ -4,6 +4,7 @@
 #include "career_catalog.h"
 #include "career_home.h"
 #include "career_trip.h"
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <set>
@@ -88,5 +89,6 @@ TEST_CASE("Career trip: the first end of the contract's own map counts, and it i
 TEST_CASE("Career home: the install rule still holds the career's own campaign file") {
     std::ifstream in(std::string(MC2_REPO_ROOT) + "/CMakeLists.txt", std::ios::binary);
     const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-    CHECK(text.find("data/campaign data/biomes") != std::string::npos);   // without it validateCampaignSave refuses the company's save
+    CHECK(text.find("data/campaign data/biomes") != std::string::npos);
+    CHECK(std::filesystem::exists(std::filesystem::path(MC2_REPO_ROOT) / "data/campaign/mc2career.fit"));   // without it validateCampaignSave refuses the company's save
 }

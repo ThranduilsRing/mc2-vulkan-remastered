@@ -173,7 +173,9 @@ World& world() {
     static bool tried = false;
     if (tried) return w;
     tried = true;
-    if (!std::getenv("CAREER_SCENARIO_INSTALL") && !std::filesystem::exists(installTool())) {
+    // A tree with none of the maintainers' tools (a clean clone) skips with a message; a tree that has them but lost this one fails.
+    const bool cleanClone = !std::filesystem::exists(installTool().parent_path().parent_path() / "scripts" / "deploy_payload.py");
+    if (!std::getenv("CAREER_SCENARIO_INSTALL") && !std::filesystem::exists(installTool()) && cleanClone) {
         w.skipped = true;
         w.why = "skipped: no career scenario install (set CAREER_SCENARIO_INSTALL; the tool that builds one is not in this tree)";
         return w;
