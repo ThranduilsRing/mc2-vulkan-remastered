@@ -1,6 +1,7 @@
 // Trigger paths: code/inventory_restore.h, code/logisticsdata_save.cpp, code/mechbayscreen.cpp.
 // A saved inventory mech comes back on the current catalog or is reported; it is never lost silently (Gulag 0.5.1 save, 11 mechs).
 #include "doctest.h"
+#include "career_home.h"
 #include "inventory_restore.h"
 #include "test_repo_root.h"
 #include <fstream>
@@ -218,6 +219,7 @@ bool sameStem(std::string_view a, std::string_view b) { return ir::sameChassis(a
 namespace mc2 {
 namespace logistics_save = ::mc2::logistics_save;
 namespace inventory_restore = ::mc2::inventory_restore;
+namespace career = ::mc2::career;
 namespace rules_switch {
 struct State { std::string pendingSave; };
 State& state() { static State value; return value; }
@@ -285,7 +287,9 @@ struct Campaign {
 };
 struct LogisticsMissionInfo {
     int loads = 0;   // the live object counts the loads it ran; a refused file must never reach it
-    std::expected<void, long> load(FitIniFile& file) {
+    std::string contract;   // the map the loaded file left in the home slot
+    bool contractIs(const std::string& mission) const { return contract == mission; }
+    std::expected<void, long> load(FitIniFile& file, const mc2::career::HomeSlot& = {}) {
         ++loads;
         if (file.missionFails) return std::unexpected(INVALID_FILE_NAME);
         return {};
@@ -301,6 +305,8 @@ struct LogisticsData {
     std::vector<std::string> savedChassisWanted{"oldchassis"};
     std::string campaignSoldKey; std::set<std::string> campaignSoldStems;   // the campaign-sells cache load() clears
     std::unique_ptr<LogisticsMissionInfo> missionInfo = std::make_unique<LogisticsMissionInfo>();
+    bool campaignChosen = false;
+    std::optional<int> careerTrip;   // only reset() is read: the real one holds the company's trip
     bool m_phaseBComplete = true, pendingCatalog = false;
     int rebuilds = 0, commits = 0, currentRules = 1, writtenRules = 0;
     LogisticsData() { instance = this; addVariant("stock"); }
@@ -376,6 +382,7 @@ std::expected<void, long> LogisticsData::validateCampaignSave(FitIniFile& file) 
 #include "refused_reader.inc"
 #include "refused_preflight.inc"
 std::expected<void, long> LogisticsData::load(FitIniFile& file) {
+    mc2::career::State restoredCareer;
 #include "refused_load.inc"
     ++commits;
     return {};
@@ -477,9 +484,12 @@ TEST_CASE("refused campaign: eager catalog also rebuilds for a valid compat save
     Fixture f;
     f.live.m_phaseBComplete = false; // MC2_SMART_LOAD=0
     auto file = saved("kitmech");
+    f.live.careerTrip = 1;
     REQUIRE(f.live.load(file).has_value());
     CHECK(f.live.rebuilds == 1);
     CHECK(LogisticsData::probes == 1);
+    CHECK(f.live.campaignChosen);   // the file's own campaign is the chosen one, and the trip of the company that was running is gone
+    CHECK_FALSE(f.live.careerTrip.has_value());
 }
 
 TEST_CASE("refused campaign: unchanged catalog and mission refusals restore saved names") {
@@ -487,12 +497,15 @@ TEST_CASE("refused campaign: unchanged catalog and mission refusals restore save
     auto file = saved("stock");
     SUBCASE("variant refusal") { file.blocks["Variant0"]["Component"] = "9999"; }
     SUBCASE("mission refusal") { file.missionFails = true; }
+    f.live.careerTrip = 1;
     const auto before = f.live.campaign;
     CHECK_FALSE(f.live.load(file).has_value());
     CHECK(f.live.savedChassisWanted == std::vector<std::string>{"oldchassis"});
     CHECK(f.live.campaign == before);
     CHECK(f.live.rebuilds == 0);
     CHECK(LogisticsData::probes == 0);
+    CHECK_FALSE(f.live.campaignChosen);   // a refused load leaves the running company, its chosen campaign and its trip as they are
+    CHECK(f.live.careerTrip.has_value());
 }
 
 // A save of a removed mod's campaign: its campaign file is gone, so LogisticsMissionInfo::load refuses it. That refusal must come
