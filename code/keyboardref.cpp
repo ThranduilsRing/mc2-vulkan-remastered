@@ -94,10 +94,18 @@ int KeyboardRef::init()
 		return false;
 	}
 
-	// The rows go where the defs page draws their frame; the legacy rect is in layout units (1280x1024 for _1280).
-	float lx, ly, lw, lh;
-	if ( getDefsElementScreenRect( std::string( "game." ) + fileName + ".rect.keyref_scroll_box_outline", lx, ly, lw, lh ) )
-		listBox.init( std::lround( lx ), std::lround( ly ), std::lround( lw ), std::lround( lh ) );
+	// The rows go where the defs page draws their frame: its page rect (localWidth x localHeight of that .fit)
+	// scaled to screen units, which the GUI bridge maps onto the same canvas the page fills.
+	static const int pageW[] = { 800, 1024, 1280, 1600, 0 };
+	static const int pageH[] = { 600,  768, 1024, 1200, 0 };
+	long px = 0, py = 0, pw = 0, ph = 0;
+	if ( pageW[suitable_res] > 0 && getDefsElementPageRect( std::string( "game." ) + fileName + ".rect.keyref_scroll_box_outline", px, py, pw, ph ) )
+	{
+		const double kx = (double)Environment.screenWidth / pageW[suitable_res];
+		const double ky = (double)Environment.screenHeight / pageH[suitable_res];
+		listBox.init( std::lround( px * kx ), std::lround( py * ky ), std::lround( pw * kx ), std::lround( ph * ky ) );
+		MC2_LOG(Io, Info, "[KEYREF] list box {} {} {} {} (page {}x{}, screen {}x{})", listBox.left(), listBox.top(), listBox.width(), listBox.height(), pageW[suitable_res], pageH[suitable_res], Environment.screenWidth, Environment.screenHeight);
+	}
 	else
 		listBox.init( rects[2].left(), rects[2].top(), rects[2].width(), rects[2].height() );
 
