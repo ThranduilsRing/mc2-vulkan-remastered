@@ -36,6 +36,7 @@
 // Verbatim production blocks; template instances isolate their first-use static caches.
 #include "../../code/called_shot_floor.h"
 #include "Gates/own/MC2_WATER_SHORE_MODE.h"
+#include "Gates/own/MC2_RIVER_FLOW.h"
 enum MechBodyLocationType : int { MECH_BODY_LOCATION_ANY = -1, MECH_BODY_LOCATION_HEAD, MECH_BODY_LOCATION_CTORSO, MECH_BODY_LOCATION_LTORSO,
     MECH_BODY_LOCATION_RTORSO, MECH_BODY_LOCATION_LARM, MECH_BODY_LOCATION_RARM, MECH_BODY_LOCATION_LLEG, MECH_BODY_LOCATION_RLEG };
 // The slice runs from the modifier floor block through the aimed-chance floor block (up to the Sharpshooter bonus): modifiers and final chance.
@@ -1139,6 +1140,22 @@ TEST_CASE("MC2_WATER_SHORE_MODE tokens 0..3 resolve, anything else is the first 
     }
     env.set(nullptr);
     gate::invalidate("MC2_WATER_SHORE_MODE");
+}
+
+// 1181: the approved quiet river flow (2) is the default; a set value still wins, clampRange(0, 3).
+TEST_CASE("MC2_RIVER_FLOW unset reads 2, a set value wins and is clamped") {
+    EnvVar env("MC2_RIVER_FLOW");
+    env.set(nullptr);
+    gate::invalidate("MC2_RIVER_FLOW");
+    CHECK(gate::get<"MC2_RIVER_FLOW">() == 2);
+    env.set("0");
+    gate::invalidate("MC2_RIVER_FLOW");
+    CHECK(gate::get<"MC2_RIVER_FLOW">() == 0);
+    env.set("9");
+    gate::invalidate("MC2_RIVER_FLOW");
+    CHECK(gate::get<"MC2_RIVER_FLOW">() == 3);
+    env.set(nullptr);
+    gate::invalidate("MC2_RIVER_FLOW");
 }
 
 TEST_CASE("the table rules reject a Tri row without a parent, an inherits on a non-Tri row, and a bad parent") {

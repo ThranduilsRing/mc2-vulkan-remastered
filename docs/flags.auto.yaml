@@ -2142,7 +2142,7 @@ flags:
     verified: true
   - name: MC2_RIVER_FLOW
     kind: Int
-    default: 0
+    default: 2
     rule: Prefix
     owner: gameos
     doc: "1093 river look: 0 = off (the wind waves, as before), 1 = rivers flow in one direction with river banks, 2 = quiet, 3 = stronger."
