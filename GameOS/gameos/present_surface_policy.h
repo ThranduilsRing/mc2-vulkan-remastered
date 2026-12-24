@@ -2,6 +2,7 @@
 // the swapchain; every other out-of-date/resize case rebuilds. Pure so a unit test pins it without a device.
 #pragma once
 #include <cstdint>
+#include <vector>
 
 namespace mc2::present {
 
@@ -103,5 +104,19 @@ constexpr ModeOutcome modeOutcome(bool applied) { return applied ? ModeOutcome::
 
 // Mode-list enumeration reads the same display it counts. A failed read drops the entry instead of listing an uninitialised size.
 constexpr int modeListCount(int countOnActiveDisplay) { return countOnActiveDisplay > 0 ? countOnActiveDisplay : 0; }
+
+struct ListedMode { int w = 0, h = 0, bpp = 0; };
+// Src: int count(int display); bool read(int display, int index, int* w, int* h, int* bpp). The count and every read name the same display.
+template <class Src>
+std::vector<ListedMode> listDisplayModes(Src& src, int display) {
+	std::vector<ListedMode> modes;
+	const int count = modeListCount(src.count(display));
+	modes.reserve(static_cast<size_t>(count));
+	for (int i = 0; i < count; ++i) {
+		ListedMode m;
+		if (src.read(display, i, &m.w, &m.h, &m.bpp)) modes.push_back(m);   // a failed read is dropped, never listed uninitialised
+	}
+	return modes;
+}
 
 } // namespace mc2::present

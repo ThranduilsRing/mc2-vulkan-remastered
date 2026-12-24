@@ -77,6 +77,10 @@ struct FakeSdl {
 		*w = visibleW(); *h = visibleH();
 	}
 	void sync() {}
+	bool leaveFullscreen() { ++leaveCalls; if (refuseLeave) return false; full = false; return true; }
+	void setWindowSize(unsigned w, unsigned h) { if (full) return; winW = w; winH = h; ++sizeCalls; }   // SDL drops a size set while fullscreen
+	bool refuseLeave = false;
+	int leaveCalls = 0, sizeCalls = 0;
 };
 
 }  // namespace mc2::present::model

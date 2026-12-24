@@ -11,6 +11,7 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 #include"optionsarea.h"
 #include "RenderCore/DisplayFit.h"
 #include "../GameOS/gameos/present_surface_policy.h"   // modeListCount
+#include "../GameOS/gameos/early_cfg.h"   // effectivePick
 #include <vector>
 #include "Gates/gate.h"
 #include "model_override_registry.h"
@@ -321,6 +322,7 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 			{
 				int oldResX = prefs.resolutionX;
 				int oldResY = prefs.resolutionY;
+				const bool oldPicked = prefs.resolutionPicked;
 				int oldDepth = prefs.bitDepth;
 				for (const auto & tabArea : tabAreas)
 					tabArea->end();
@@ -328,7 +330,7 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 				prefs.save();
 				prefs.applyPrefs(0);
 				LoadScreenWrapper::changeRes();
-				if (prefs.resolutionX != oldResX || prefs.resolutionY != oldResY)
+				if (prefs.resolutionX != oldResX || prefs.resolutionY != oldResY || prefs.resolutionPicked != oldPicked)
 					gos_ApplyOptionsResolution(prefs.resolutionX, prefs.resolutionY);
 
 				int newDepth = prefs.bitDepth;
@@ -459,7 +461,12 @@ void OptionsGraphics::init(long xOffset, long yOffset)
 
     // Count and read the same (active) display: a second monitor can offer a different number of modes than display 0.
     const int displayIndex = gos_GetWindowDisplayIndex();
-    const int num_modes = mc2::present::modeListCount(gos_GetNumDisplayModes(displayIndex));
+    struct Displays {
+        int count(int display) { return gos_GetNumDisplayModes(display); }
+        bool read(int display, int index, int* w, int* h, int* bpp) { return gos_GetDisplayModeByIndex(display, index, w, h, bpp); }
+    } displays;
+    const std::vector<mc2::present::ListedMode> listed = mc2::present::listDisplayModes(displays, displayIndex);
+    const int num_modes = static_cast<int>(listed.size());
     gosASSERT(!resolutionModes && !resolutionModesStr);
     resolutionModes = std::make_unique_for_overwrite<ResModes[]>(num_modes);
     resolutionModesStr = std::make_unique_for_overwrite<std::unique_ptr<char[]>[]>(num_modes);
@@ -474,7 +481,7 @@ void OptionsGraphics::init(long xOffset, long yOffset)
     int unique = 0;
     for ( int i = 0; i < num_modes; i++ ) {
         ResModes m;
-        if ( !gos_GetDisplayModeByIndex(displayIndex, i, &m.xRes, &m.yRes, &m.bitDepth) ) continue;   // a failed read must not list an uninitialised size
+        m.xRes = listed[i].w; m.yRes = listed[i].h; m.bitDepth = listed[i].bpp;
         if ( !mc2::displayfit::fits(m.xRes, m.yRes, deskW, deskH) ) continue;
         bool dup = false;
         for ( int j = 0; j < unique; j++ ) {
@@ -1196,7 +1203,9 @@ void OptionsGraphics::end()
 		long actualSel = -1;
         gosASSERT(numResolutionModes > sel);
         // A size the player changes here is a deliberate pick: it carries the mark, so a chosen 800x600 stays and is not read as the old default.
-        if ( prefs.resolutionX != resolutionModes[sel].xRes || prefs.resolutionY != resolutionModes[sel].yRes )
+        // Compared with the size in effect (no saved pick runs at desktop size), so choosing the listed 800x600 of a fresh install is a pick too.
+        const auto inEffect = mc2::earlycfg::effectivePick(prefs.resolutionX, prefs.resolutionY, prefs.resolutionPicked, desktopW, desktopH);
+        if ( inEffect.w != resolutionModes[sel].xRes || inEffect.h != resolutionModes[sel].yRes )
             prefs.resolutionPicked = true;
         prefs.resolutionX = resolutionModes[sel].xRes;
         prefs.resolutionY = resolutionModes[sel].yRes;
@@ -1277,9 +1286,10 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
 
     // find index of mode
     int index = -1;
+    const auto shown = mc2::earlycfg::effectivePick(newPrefs.resolutionX, newPrefs.resolutionY, newPrefs.resolutionPicked, desktopW, desktopH);
     for(int i=0;i<numResolutionModes;++i) {
-        if( resolutionModes[i].xRes == newPrefs.resolutionX && 
-            resolutionModes[i].yRes == newPrefs.resolutionY && 
+        if( resolutionModes[i].xRes == shown.w && 
+            resolutionModes[i].yRes == shown.h && 
             resolutionModes[i].bitDepth == newPrefs.bitDepth) {
             index = i;
             break;
@@ -1290,7 +1300,7 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
         // The saved size is not offered here (bigger than the display): show the size the game actually runs at.
         std::vector<mc2::displayfit::Mode> offered;
         for(int i=0;i<numResolutionModes;++i) offered.push_back({resolutionModes[i].xRes, resolutionModes[i].yRes, resolutionModes[i].bitDepth});
-        const auto pick = mc2::displayfit::chooseStartup(newPrefs.resolutionX, newPrefs.resolutionY, offered, desktopW, desktopH);
+        const auto pick = mc2::displayfit::chooseStartup(shown.w, shown.h, offered, desktopW, desktopH);
         for(int i=0;i<numResolutionModes;++i)
             if(resolutionModes[i].xRes == pick.w && resolutionModes[i].yRes == pick.h && resolutionModes[i].bitDepth == newPrefs.bitDepth) { index = i; break; }
         if(index==-1)

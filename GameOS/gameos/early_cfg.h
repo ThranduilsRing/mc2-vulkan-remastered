@@ -34,6 +34,12 @@ constexpr SavedPick savedPick(long w, long h, bool picked) {
     return {w, h};
 }
 
+// The size the game really runs at for a saved setting: the pick, or the desktop size when none is saved. Options shows and compares this one.
+constexpr SavedPick effectivePick(long w, long h, bool picked, long desktopW, long desktopH) {
+    const SavedPick p = savedPick(w, h, picked);
+    return (p.w == 0 && desktopW > 0 && desktopH > 0) ? SavedPick{desktopW, desktopH} : p;
+}
+
 // The saved pick the window is created with (initResolutionFromConfig); 0,0 = desktop size.
 inline int g_startupSavedW = 0, g_startupSavedH = 0;
 

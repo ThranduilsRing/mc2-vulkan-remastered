@@ -225,5 +225,29 @@ TEST_CASE("mode list count comes from the active display and never goes negative
 	CHECK(modeListCount(0) == 0);
 	CHECK(modeListCount(-1) == 0);       // a failed enumeration
 	CHECK(modeListCount(37) == 37);      // the active display, not display 0's count
-	CHECK(modeListCount(12) != modeListCount(37));   // unequal monitors
+}
+
+namespace {
+// Two monitors that offer different lists; display 1 has one mode whose read fails.
+struct TwoDisplays {
+	int countCalls[2] = {0, 0};
+	int count(int d) { ++countCalls[d]; return d == 0 ? 2 : 4; }
+	bool read(int d, int i, int* w, int* h, int* bpp) {
+		if (d == 0) { *w = 800; *h = 600; *bpp = 32; return i < 2; }
+		if (i == 2) return false;
+		*w = 1000 + i; *h = 500; *bpp = 32; return true;
+	}
+};
+}
+
+TEST_CASE("the mode list of the active display is counted and read on that display, and a failed read is dropped")
+{
+	TwoDisplays d;
+	const auto onSecond = listDisplayModes(d, 1);
+	REQUIRE(onSecond.size() == 3);                       // 4 counted on display 1, one failed read dropped
+	CHECK(onSecond[0].w == 1000); CHECK(onSecond[1].w == 1001); CHECK(onSecond[2].w == 1003);
+	CHECK(d.countCalls[0] == 0);                         // display 0 was never asked
+	const auto onFirst = listDisplayModes(d, 0);
+	CHECK(onFirst.size() == 2);
+	CHECK(onFirst[0].w == 800);
 }

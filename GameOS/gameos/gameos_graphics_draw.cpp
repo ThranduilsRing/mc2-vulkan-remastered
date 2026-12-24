@@ -249,13 +249,12 @@ void gosRenderer::handleEvents()
         // WINDOWED-8006-1: only resize the OS window on an EXPLICIT physical
         // request. reqPhysWidth==0 (the HUD-RES-clamped path) keeps the boot
         // window size — logical canvas lives in width_/height_/projection_.
-        // FULLSCREEN-RES: a refused mode change is a failure the caller restores its saved setting from (the hook), never a silent success.
+        // FULLSCREEN-RES: a refused mode change is reported to the saved-setting hook by resize_window itself, never a silent success.
         // The rest of the request (canvas, Environment, ImGui) still applies to the window as it really is.
-        bool windowOk = true;
         if (reqPhysWidth > 0 && reqPhysHeight > 0)
         {
             ZoneScopedN("gosRenderer::handleEvents resizeWindow");
-            windowOk = graphics::resize_window(win_h_, static_cast<int>(reqPhysWidth), static_cast<int>(reqPhysHeight), reqPhysFullscreenMode);
+            graphics::resize_window(win_h_, static_cast<int>(reqPhysWidth), static_cast<int>(reqPhysHeight), reqPhysFullscreenMode);
         }
         {
 		{
@@ -263,11 +262,6 @@ void gosRenderer::handleEvents()
             { ZoneScopedN("gosRenderer::handleEvents fullscreen"); fullscreenOk = graphics::set_window_fullscreen(win_h_, reqGotoFullscreen); }
             // Environment.fullScreen was set to the request optimistically; a refusal reconciles it with the real window state.
             if (!fullscreenOk) Environment.fullScreen = graphics::is_window_fullscreen(win_h_) ? 1 : 0;
-            if (!windowOk) {
-                int dw = 0, dh = 0;
-                graphics::get_drawable_size(win_h_, &dw, &dh);
-                graphics::report_mode_failure(reqPhysWidth, reqPhysHeight, static_cast<unsigned>(dw), static_cast<unsigned>(dh));
-            }
 
             // NOFOCUS-HARDEN-1: this is the SetScreenMode re-issue path
             // (prefs.applyPrefs() replays options.cfg during boot). Under
