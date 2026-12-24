@@ -39,8 +39,7 @@ void Mission::createPartObject (long partIndex, MoverPtr mover) {
 		// mission provided a CSVFile, back-fill it so BattleMech::init can
 		// open the chassis .csv. Without this, stub-only mechs crash at
 		// strlen(NULL) inside FullPathFileName::init(csvName).
-		const bool namedByMission = objType && !objType->getAppearanceTypeName() && parts[partIndex].csvFile[0];
-		if (namedByMission) {
+		if (objType && !objType->getAppearanceTypeName() && parts[partIndex].csvFile[0]) {
 			objType->setAppearanceTypeName(parts[partIndex].csvFile);
 		}
 		parts[partIndex].objectWID = mover->getWatchID();
@@ -56,8 +55,6 @@ void Mission::createPartObject (long partIndex, MoverPtr mover) {
 		{
 			case BATTLEMECH: 
 				mover->init(parts[partIndex].variantNum);		
-				// The type only has this name because of the line above; a quickload rebuilds the type table nameless, so the mech keeps the chassis itself.	
-				if (namedByMission) static_cast<BattleMech*>(mover)->chassisStem = std::filesystem::path(parts[partIndex].csvFile).stem().string();
 				break;
 
 			case GROUNDVEHICLE:
