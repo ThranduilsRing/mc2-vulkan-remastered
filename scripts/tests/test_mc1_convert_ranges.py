@@ -18,6 +18,12 @@ class Ranges(unittest.TestCase):
             "20.0, 45.0, 100.0, 100.0, 160.0", "25.0, 65.0, 100.0, 140.0, 200.0\r\nf[3] OrderRanges = 60.0, 140.0, 200.0")
         self.assertEqual(out, want)
 
+    def test_sensor_reach_is_base_times_factor(self):
+        rows = "".join(f"{i},n,s,Sensors" + ",x" * 19 + f",{f}\n" for i, f in ((13, 1), (14, 1.25), (15, 1.5), (16, 1.1)))
+        self.assertEqual(ranges.sensor_cells(rows, "f BaseSensorRange = 350.0\n"), {13: 350, 14: 437.5, 15: 525, 17: 385})
+        sheet = "Item12MasterId,68,-1,-1,16,C Standard Sensors,1\r\nItem13MasterId,94,-1,-1,16,Standard Optics,1\r\n"
+        self.assertEqual(ranges.clan_sensor(sheet), sheet.replace("16,C", "17,C"))
+
     def test_the_legs_speed_up_as_much_as_the_run(self):
         ini = "".join(f"[Gestures{g}]\nf StartVel={a}\nf EndVel={b}\n" for g, a, b in ((4, 12.0, 12.0), (6, 12.0, 27.0), (7, 27.0, 27.0), (8, 27.0, 12.0)))
         out, factor = speeds.run_ini(ini, 36.0)

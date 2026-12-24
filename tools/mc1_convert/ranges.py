@@ -4,6 +4,8 @@ Both games count in the same meters (5.01 world units each, a tile is 25.6 m) an
 both, but MC1 shoots farther (75/150/225 m against 60/120/180) and its Short/Medium/Long orders stand much farther out
 (gamesys.fit [General] WeaponRange 60/140/200 against half the width of the band: 30/45/60). The file counts only while the
 campaign is mounted; there it hides a gamesys.fit of a rule pack such as Magic Gamesys Tweaks.
+
+The sensors too: MC2's standard sensor reaches 1 m (its 'Mechs only see), MC1's 350 m. They go as single cells into compbas_changes.csv.
 """
 
 from __future__ import annotations
@@ -41,6 +43,20 @@ def order_distances(gamesys: str) -> list[float]:
     return [float(x) for x in m.groups()]
 
 
+def sensor_cells(compbas: str, gamesys: str) -> dict[int, float]:
+    """MC2 part id -> reach in meters (column 7 of MC2's parts table). MC1: BaseSensorRange times the sensor's factor (column 23)."""
+    base = float(re.search(r"(?m)^f\s*BaseSensorRange\s*=\s*([\d.]+)", gamesys)[1])
+    factor = {int(r[0]): float(r[23]) for r in csv.reader(io.StringIO(compbas)) if len(r) > 23 and r[0].isdigit() and r[3] == "Sensors"}
+    mc1_id = {13: 13, 14: 14, 15: 15, 17: 16}   # MC2's Clan sensor is 17 (its 16 is a camera), MC1's basic Clan sensor 16
+    return {ours: round(base * factor[theirs], 1) for ours, theirs in mc1_id.items()}
+
+
+def clan_sensor(sheet: str) -> str:
+    """A 'Mech's file with MC2's Clan sensor. The Clan 'Mechs come from packs whose parts table has a Clan sensor at 16; in MC2's
+    table that is a camera, so such a 'Mech had no sensor at all."""
+    return re.sub(r"(?m)^(Item\d+MasterId,[^,\r\n]*,[^,\r\n]*,[^,\r\n]*,)16(?=,C Standard Sensors,)", r"\g<1>17", sheet)
+
+
 def gamesys_text(stock: str, spans: list[tuple[float, float]], orders: list[float]) -> str:
     """The stock file; only the values of [WeaponRanges] change, and OrderRanges is added (an exe that does not know it skips it)."""
     (_, short), (medium_min, medium), (_, long) = spans
@@ -64,8 +80,19 @@ def write(mc1_root: Path, data: Path, stock_root: Path) -> list[tuple[float, flo
 
     stock = next(decompress_entry(o, c, r, z, d) for o, c, r, n, z, d in fst_entries(Path(stock_root) / "mission.fst")
                  if n.lower().replace("\\", "/") == NAME)
-    spans = bands(Mc1Fst.open(Path(mc1_root) / "MISC.FST").read("data/objects/compbas.csv").decode("latin-1"))
-    orders = order_distances(Mc1Fst.open(Path(mc1_root) / "MISSION.FST").read(NAME).decode("latin-1"))
+    compbas = Mc1Fst.open(Path(mc1_root) / "MISC.FST").read("data/objects/compbas.csv").decode("latin-1")
+    gamesys = Mc1Fst.open(Path(mc1_root) / "MISSION.FST").read(NAME).decode("latin-1")
+    spans, orders = bands(compbas), order_distances(gamesys)
+    cells = Path(data) / "objects/compbas_changes.csv"
+    sensors = {f"{part},7": reach for part, reach in sensor_cells(compbas, gamesys).items()}
+    old = cells.read_text("latin-1").splitlines() if cells.is_file() else ["id,column,value"]
+    lines = [x for x in old if x.rpartition(",")[0] not in sensors] + [f"{k},{v:.2f}" for k, v in sensors.items()]
+    cells.parent.mkdir(parents=True, exist_ok=True)
+    for sheet in cells.parent.glob("*.csv"):
+        text = sheet.read_bytes().decode("latin-1")
+        if clan_sensor(text) != text:
+            sheet.write_bytes(clan_sensor(text).encode("latin-1"))
+    cells.write_bytes(("\r\n".join(lines) + "\r\n").encode("latin-1"))
     path = Path(data) / "missions/gamesys.fit"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(gamesys_text(stock.decode("latin-1"), spans, orders).encode("latin-1"))
