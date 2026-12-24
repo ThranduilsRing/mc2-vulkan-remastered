@@ -54,7 +54,7 @@ inline constexpr Row kRows[] = {
     {Section::Display, "HDR output", "Auto uses the display's HDR when it has it. Off forces standard output.", Ctl::Choice, "HdrOutput", nullptr, &RenderOptions::hdrOutput, nullptr, nullptr, 0, 2, {"Auto", "Off"}},
     {Section::Display, "HDR paper white", "Brightness of white UI and text on an HDR display, in nits.", Ctl::Slider, "HdrPaperWhiteNits", nullptr, nullptr, &RenderOptions::hdrPaperWhiteNits, nullptr, 0, 0, {}, 80.f, 500.f},
     {Section::Display, "HDR peak", "Peak brightness of your HDR display in nits, for tone mapping the bright end. Auto asks the display (1000 nits when it does not say). Applies at once.", Ctl::Slider, "HdrPeakNits", nullptr, nullptr, &RenderOptions::hdrPeakNits, nullptr, 0, 0, {}, 0.f, 10000.f},
-    {Section::Display, "Brightness", "Overall scene brightness in stops. 0 is the original look. HUD and text are not changed. Applies at once.", Ctl::Slider, "ScreenBrightness", nullptr, nullptr, &RenderOptions::screenBrightness, nullptr, 0, 0, {}, -2.f, 2.f},
+    {Section::Display, "Brightness", "Overall scene brightness. 0 is the original look. HUD and text are not changed. Applies at once.", Ctl::Slider, "ScreenBrightness", nullptr, nullptr, &RenderOptions::screenBrightness, nullptr, 0, 0, {}, -2.f, 2.f},
     {Section::Display, "Gamma", "Lifts or deepens midtones and shadows without clipping highlights. 1.00 is the original look; raise it if trees and shadows read too dark. Applies at once.", Ctl::Slider, "ScreenGamma", nullptr, nullptr, &RenderOptions::screenGamma, nullptr, 0, 0, {}, 0.6f, 1.6f},
     {Section::Display, "UI scale", "Size of the bottom HUD, objectives and info window in a mission. Applies at once. Large and Largest are as big as fits the screen (up to 125% and 150%); the percent each gives on this screen is shown beside it.", Ctl::Choice, "UiScale", nullptr, &RenderOptions::uiScale, nullptr, nullptr, 0, 4, {"75%", "100%", "Large", "Largest"}},
     {Section::Display, "Cursor size", "Size of the mouse cursor. Applies at once.", Ctl::Choice, "CursorSize", nullptr, &RenderOptions::cursorSize, nullptr, nullptr, 0, 4, {"1x", "1.5x", "2x", "3x"}},
@@ -143,8 +143,8 @@ inline constexpr Row kRows[] = {
 // Rows the screen does not draw because they cannot work in this build. Their saved values stay in options.cfg untouched.
 // The menu planet is switched off in the menu code; the Autosave files are not in the load menu; the menu styles need
 // art under data/art/ui/menu_remastered/ that a release may not carry.
-inline constexpr bool rowUnavailable(std::string_view key, bool menuStyleArtPresent) {
-    return key == "AnimatedMenuPlanet" || key == "Autosave" || (key == "MenuStyle" && !menuStyleArtPresent);
+inline constexpr bool rowUnavailable(std::string_view key, bool menuStyleArtPresent, int autosave = 0) {
+    return key == "AnimatedMenuPlanet" || (key == "Autosave" && autosave == 0) || (key == "MenuStyle" && !menuStyleArtPresent);
 }
 
 inline constexpr int kRowCount = static_cast<int>(sizeof(kRows) / sizeof(kRows[0]));
