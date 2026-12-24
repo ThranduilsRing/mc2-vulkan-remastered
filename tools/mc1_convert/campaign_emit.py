@@ -169,6 +169,19 @@ def _campaign_abl(text: str, given: list[tuple[int, int]]) -> str:
     return text[:k] + "\n".join(body) + text[k:]
 
 
+# The first mech of 0203 would drop on a blocked cliff-edge cell: 45 units south is open ground. stem -> x, old y, new y
+_START_MOVE = {"mc1_0203": ("-7200", "-1200", "-1245")}
+
+
+def _move_start(stem: str, text: str) -> str:
+    if stem in _START_MOVE:
+        x, y, new = _START_MOVE[stem]
+        text, n = re.subn(rf"(?m)^(f PositionX = {x}\.0+\nf PositionY = ){y}(\.0+)$", rf"\g<1>{new}\g<2>", text)
+        if n != 2:   # the drop camera and the first mech
+            raise ConvertError(f"{stem}: {n} start positions")
+    return text
+
+
 def make_mod_missions(missions: Path) -> int:
     """Make every converted mission in the folder playable with a lance from the mech bay; returns how many. Run once per conversion."""
     n = 0
@@ -180,34 +193,24 @@ def make_mod_missions(missions: Path) -> int:
             out.append((path, "\r\n" if "\r\n" in raw else "\n", raw.replace("\r\n", "\n")))
         if "mc1CampaignForce" in out[1][2]:
             continue
-        text, given = _campaign_fit(out[0][2])
+        text, given = _campaign_fit(_move_start(fit.stem, out[0][2]))
         for (path, eol, _), new in zip(out, (text, _campaign_abl(out[1][2], given))):
             path.write_bytes(new.replace("\n", eol).encode("latin-1"))
         n += 1
     return n
 
 
-def ship_vehicle_csvs(data: Path, stand_ins: dict, stock, roots: list[Path]) -> list[str]:
-    """Put the vehicle files the missions name into the mod: those stock lacks, and those that drive at MC1's own speed
-    (stand_ins.json "vehicle_speeds"; both games count MaxRunSpeed alike). stock = tools.mission_codec.Install."""
+def ship_vehicle_csvs(data: Path, stock, roots: list[Path]) -> list[str]:
+    """Put the vehicle files the missions name and stock lacks into the mod. stock = tools.mission_codec.Install."""
     named = set()
     for fit in (data / "missions").glob("mc1*_*.fit"):
         named |= {n.lower() for n in re.findall(r'(?m)^st CSVFile = "([^"]+)"', fit.read_bytes().decode("latin-1"))}
-    speeds, done = stand_ins.get("vehicle_speeds", {}), []
+    done = []
     for n in sorted(named):
         rel = f"objects/{n}.csv"
-        if (data / rel).is_file() or (stock.has("data/" + rel) and n not in speeds):
-            continue
-        raw = stock.read("data/" + rel)[0] if stock.has("data/" + rel) else next(
-            ((r / "data" / rel).read_bytes() for r in roots if (r / "data" / rel).is_file()), None)
-        if raw is None:
-            print(f"no vehicle file {n}.csv in stock or the given folders")
-            continue
-        if n in speeds:
-            raw, k = re.subn(rb"(MaxRunSpeed,)[^,]*", b"\\g<1>%d" % speeds[n], raw)
-            if k != 1:
-                raise ConvertError(f"{n}.csv: {k} MaxRunSpeed cells")
-        (data / rel).parent.mkdir(parents=True, exist_ok=True)
-        (data / rel).write_bytes(raw)
-        done.append(n)
+        src = next((r / "data" / rel for r in roots if (r / "data" / rel).is_file()), None)
+        if src and not (data / rel).is_file() and not stock.has("data/" + rel):
+            (data / rel).parent.mkdir(parents=True, exist_ok=True)
+            (data / rel).write_bytes(src.read_bytes())
+            done.append(n)
     return done

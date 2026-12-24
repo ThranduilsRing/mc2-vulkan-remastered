@@ -4435,10 +4435,21 @@
   "428": 13,
   "432": 22
  },
- "vehicle_speeds": {
-  "bulldog": 12,
-  "condor": 15,
-  "harasser": 18,
-  "saracen": 18
+ "object_values": {
+  "151": {
+   "ResourcePoints": 0
+  },
+  "118": {
+   "MaxVelocity": 18
+  },
+  "mco:220": {
+   "MaxVelocity": 15
+  },
+  "mco:642": {
+   "MaxVelocity": 12
+  },
+  "mco:2070": {
+   "MaxVelocity": 18
+  }
  }
 }

@@ -164,24 +164,28 @@ def apply(jobs: list[dict], install: Path, pool_map: dict[str, int], dry_run: bo
     return out_map
 
 
-def set_damage_levels(pak: Path, levels: dict[str, int]) -> dict[str, tuple[int, int]]:
-    """Give the building types of stand_ins.json "damage_levels" MC1's own strength in this object2.pak; returns type -> (old, new)."""
+def set_object_values(pak: Path, stand_ins: dict, pool_map: dict[str, int]) -> dict[str, list]:
+    """Write MC1's values into this object2.pak: "damage_levels" (building strength) and "object_values" (tank speed; the
+    ordnance truck has no resource points, or a click captures what the mission wants destroyed). Keys: a type number or a pool key."""
     import re
     import zlib
 
-    from tools.pak_append import make_zlib_payload, read_packets, write_pak
+    from tools.pak_append import ST_RAW, ST_ZLIB, make_zlib_payload, read_packets, write_pak
     packets, done = read_packets(pak), {}
-    for k, new in levels.items():
-        p = packets[int(k)]
-        raw = zlib.decompress(p.payload[4:])
-        old = re.findall(rb"DmgLevel=(\d+)", raw)
-        if len(old) != 1:
-            raise SystemExit(f"object type {k}: {len(old)} DmgLevel lines")
-        if int(old[0]) != new:
-            p.payload = make_zlib_payload(re.sub(rb"DmgLevel=\d+", b"DmgLevel=%d" % new, raw))
-            done[k] = (int(old[0]), new)
-    if done:
-        write_pak(packets, pak)
+    want = {k: {"DmgLevel": v} for k, v in stand_ins.get("damage_levels", {}).items()} | stand_ins.get("object_values", {})
+    for k, fields in want.items():
+        p = packets[pool_map[k] if ":" in k else int(k)]
+        if p.storage_type not in (ST_RAW, ST_ZLIB):
+            raise SystemExit(f"object type {k}: storage type {p.storage_type}")
+        raw = p.payload if p.storage_type == ST_RAW else zlib.decompress(p.payload[4:])
+        for name, new in fields.items():
+            raw, n = re.subn(rb"(?m)^(\w+\s+%s\s*=\s*)[\d.]+" % name.encode(),
+                             lambda m, new=new: m[1] + (b"%d.000000" % new if m[1][:1] == b"f" else b"%d" % new), raw)
+            if n != 1:
+                raise SystemExit(f"object type {k}: {n} {name} lines")
+            done.setdefault(k, []).append((name, new))
+        p.payload = raw if p.storage_type == ST_RAW else make_zlib_payload(raw)
+    write_pak(packets, pak)
     return done
 
 
@@ -230,7 +234,7 @@ def main() -> None:
     apply(jobs, a.install, pool_map, a.dry_run, a.allow_overwrite)
     print(f"{len(jobs)} stand-ins added; {len(pool_map)} were already present")
     if not a.dry_run:
-        print("DmgLevel", set_damage_levels(a.install / "data/objects/object2.pak", stand_ins.get("damage_levels", {})))
+        print("values", set_object_values(a.install / "data/objects/object2.pak", stand_ins, load_pool_map(a.install)))
     if not a.dry_run:
         every = plan(used, roots, {})
         for j in every:   # stand-ins mapped by an earlier run: copy chain files that run missed (never replace one)
