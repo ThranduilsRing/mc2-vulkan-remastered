@@ -190,6 +190,8 @@ public:
     bool renderNativeCsmShadowDebugOverlay(void* csmArrayView, int layer);
     // Debug inset of the camera motion-vector target (docs/plans/2026-11-06-temporal-aa.md).
     void setMotionVectorsDebug(bool on);
+    // False in menus: there is only the clear colour under the HUD, so spatial AA is skipped.
+    void setSceneHasWorld(bool on);
 
     // P13b: the visible GL game window we present onto (borrowed, not owned).
     SDL_Window* window() const { return window_; }
