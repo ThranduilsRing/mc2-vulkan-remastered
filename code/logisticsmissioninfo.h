@@ -159,6 +159,8 @@ class LogisticsMissionInfo
 		// (campaign-wide, deduped). Used by MC2_PURCHASE_ALL to unlock the union
 		// of all mechs the campaign ever offers, not just the current mission's.
 		long				getAllPurchaseFiles( const char** list, long& maxCount );
+		std::vector<std::string>	purchaseFilesOf( long stage ) const;	// each file once
+		long				stage() const { return groups ? std::min( currentStage, groupCount - 1 ) : -1; }
 		// A null filename is ignored.
 		void				addBonusPurchaseFile( mc2::czstring fileName ); // extra bonus
 

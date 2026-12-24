@@ -35,7 +35,7 @@ With `b SaveExtra = TRUE` it may also say `b Damage`, `b Wounds`, `b Stock` = TR
 - Damage: what a 'Mech lost stays until it is repaired; `l RepairArmor`, `l RepairStructure`, `l RepairEngine` = the price of one point or hit. Actions
   `repair`, `repairall`; keys `damaged`, `repaircost`, `cond.armor`, `cond.internal`, `cond.engine` (percent left) of a unit, `repairallcost`. It lowers the price of a sale.
 - Wounds: a pilot keeps them; `l HealUsed`, `l HealRested` = points healed after each won mission. Keys `wounds`, `health` (6 = well).
-- Stock: the shop sells only the pieces of the block `[Stock]` of the purchase files (`st Unit0` = variant name, `l Count0`), each file added once; key `avail`.
+- Stock: the shop sells only the pieces of the block `[Stock]` of the purchase files (`st Unit0` = variant name, `l Count0`); a stage of the campaign adds those of its missions once; key `avail`.
 
 Only `SaveExtra` changes the save: one block `[CampaignExtra]` (code/campaign_extra.h). Without it the save is what it always was. A missing or damaged block
 never refuses a load. A game older than this drops the block when it saves again: then units are whole and pilots well. Say so in the mod's own text.

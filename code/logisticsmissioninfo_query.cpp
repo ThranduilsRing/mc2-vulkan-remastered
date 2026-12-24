@@ -22,6 +22,16 @@ const std::string& LogisticsMissionInfo::getCurrentPurchaseFile() const
 	return pGroup->mission(currentMission)->purchaseFileName;
 }
 
+std::vector<std::string> LogisticsMissionInfo::purchaseFilesOf( long stage ) const
+{
+	std::vector<std::string> out;
+	if ( !groups || stage < 0 || stage >= groupCount ) return out;
+	for ( const auto& info : groups[stage].infos )
+		if ( !info->purchaseFileName.empty() && std::ranges::none_of( out, [&]( const std::string& o ) { return mc2::str::iequals( o, info->purchaseFileName ); } ) )
+			out.push_back( info->purchaseFileName );
+	return out;
+}
+
 long LogisticsMissionInfo::getAllPurchaseFiles( const char** list, long& maxCount )
 {
 	long count = 0;

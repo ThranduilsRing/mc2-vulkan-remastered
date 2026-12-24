@@ -254,7 +254,7 @@ public:
 	bool				repair( LogisticsMech& mech );	// false = too expensive
 	bool				saveExtra( FitIniFile& file );
 	void				loadExtra( FitIniFile& file, const std::vector<LogisticsMech*>& entries );	// entries = the units by their number in the save
-	void				addStock( FitIniFile& purchase, const std::string& name );
+	void				addStock();
 	const LogisticsMissionInfo&	campaignInfo() const { return *missionInfo; }
 	std::expected<void, int> purchaseMech( LogisticsVariant* pVar );
 	std::expected<void, int> sellMech( LogisticsMech* pVar );

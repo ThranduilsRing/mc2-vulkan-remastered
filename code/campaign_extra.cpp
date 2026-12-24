@@ -86,18 +86,25 @@ bool LogisticsData::inStock( const LogisticsVariant* v ) const
 	return f != extra.stock.end() && f->second > 0;
 }
 
-void LogisticsData::addStock( FitIniFile& purchase, const std::string& name )
+// Each stage adds the pieces of its missions' purchase files once, whichever of them the player picks and however often. A save without the
+// block (stockStages 0) catches up on the stages behind it.
+void LogisticsData::addStock()
 {
-	if ( !missionInfo->linear().stock || mc2::str::iequals( extra.addedFor, name ) || NO_ERR != purchase.seekBlock( "Stock" ) ) return;
-	extra.addedFor = name;
-	for ( int i = 0; i < 255; ++i )
-	{
-		char unit[256] = "";
-		long count = 1;
-		if ( NO_ERR != purchase.readIdString( std::format( "Unit{}", i ).c_str(), unit, 255 ) ) break;
-		purchase.readIdLong( std::format( "Count{}", i ).c_str(), count );
-		extra.stock[unit] += std::clamp( count, 0L, 999L );
-	}
+	if ( !missionInfo->linear().stock ) return;
+	for ( ; extra.stockStages <= missionInfo->stage(); ++extra.stockStages )
+		for ( const std::string& name : missionInfo->purchaseFilesOf( extra.stockStages ) )
+		{
+			FitIniFile purchase;
+			if ( NO_ERR != purchase.open( name.c_str() ) || NO_ERR != purchase.seekBlock( "Stock" ) ) continue;
+			for ( int i = 0; i < 255; ++i )
+			{
+				char unit[256] = "";
+				long count = 1;
+				if ( NO_ERR != purchase.readIdString( std::format( "Unit{}", i ).c_str(), unit, 255 ) ) break;
+				purchase.readIdLong( std::format( "Count{}", i ).c_str(), count );
+				extra.stock[unit] += std::clamp( count, 0L, 999L );
+			}
+		}
 }
 
 bool LogisticsData::saveExtra( FitIniFile& file )
