@@ -24,6 +24,7 @@
 #include "render_view.h"
 #include "render_resource_owners.h"
 #include "mc2fmt.h"
+#include "terrain_runtime.h"   // 1233: OBJECT_GROUND count
 #include "command_replay.h"
 #include "net/runtime.h"
 #include "net/user_paths.h"
@@ -1156,6 +1157,38 @@ void Mission::start (void)
 		}
 	}
 	// APPEAR-AUDIT-END
+	// 1233 (MC2_DIAG_TAGS=OBJECT_GROUND): objects more than a quarter of their height under the drawn ground,
+	// on the plain bake (before) and on TerrainRuntime::objectGroundHeight (after). Mechs still draw on the bake.
+	if (mc2_diag::tagRequested("OBJECT_GROUND") && ObjectManager)
+	{
+		long scanned[3] = {}, before[3] = {}, after[3] = {};
+		const long maxObjs = ObjectManager->getMaxObjects();
+		for (long h = 1; h <= maxObjs; h++)
+		{
+			GameObjectPtr obj = ObjectManager->get(h);
+			AppearancePtr appear = obj && obj->getExists() ? obj->getAppearance() : nullptr;
+			if (!appear)
+				continue;
+			const unsigned long kind = appear->getAppearanceClass();
+			const int k = kind == BUILDING_APPR_TYPE ? 0 : kind == VEHICLE_APPR_TYPE ? 1 : kind == MECH_APPR_TYPE ? 2 : -1;
+			if (k < 0)
+				continue;
+			const float height = appear->getTopZ() > 0.0f ? appear->getTopZ() : appear->getRadius();
+			const auto sink = TerrainRuntime::objectSink(obj->getPosition(), height);
+			scanned[k]++;
+			before[k] += sink.before;
+			after[k] += k == 2 ? sink.before : sink.after;
+			if (sink.before && before[k] <= 32)
+				mc2AuditLinef("[OBJECT_GROUND v1] event=sunk part={:d} class={:d} height={:.1f} bake={:.1f} drawn={:.1f} after={:d}",
+					mc2::fmt::as_i32(obj->getPartId()), k, height, TerrainRuntime::sampleVisualHeight(obj->getPosition()),
+					TerrainRuntime::sampleVisibleGroundHeight(obj->getPosition()), (k == 2 ? sink.before : sink.after) ? 1 : 0);
+		}
+		mc2AuditLinef("[OBJECT_GROUND v1] summary mission={} buildings={:d}/{:d}/{:d} vehicles={:d}/{:d}/{:d} mechs={:d}/{:d}/{:d}",
+			mc2::fmt::safe(missionFileName),
+			mc2::fmt::as_i32(scanned[0]), mc2::fmt::as_i32(before[0]), mc2::fmt::as_i32(after[0]),
+			mc2::fmt::as_i32(scanned[1]), mc2::fmt::as_i32(before[1]), mc2::fmt::as_i32(after[1]),
+			mc2::fmt::as_i32(scanned[2]), mc2::fmt::as_i32(before[2]), mc2::fmt::as_i32(after[2]));
+	}
 	// MISSION-START-HOVER-TARGET-LIFETIME-1: mission world is now fully live (objects loaded,
 	// active set). Re-enable hover picking that was suppressed since invalidateHoverTarget().
 	if (missionInterface)

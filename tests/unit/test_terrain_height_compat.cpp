@@ -18,6 +18,8 @@
 #include <fstream>
 #include <functional>
 #include <limits>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #undef gosASSERT
@@ -236,6 +238,89 @@ TEST_CASE("contact pick: visual sampler uses accepted 4x bake and clears on unlo
     CHECK(TerrainRuntime::sampleVisualHeight(middle) == 17);
     land = nullptr;
     CHECK(TerrainRuntime::sampleVisualHeight(middle) == 0);
+}
+
+TEST_CASE("1233: objects stand on the drawn ground at the foot of a slope, not under it") {
+    using namespace height_compat;
+    Terrain terrain;
+    terrain.height = [](const glm::vec3&) { return 0.0f; };
+    land = &terrain;
+    // A 100 wu step between bake columns 3 and 4: the cliff filter lifts the foot (x = 3) to 25
+    // and lowers the crest (x = 4) to 75; the plain bake keeps 0 and 100.
+    std::vector<float> bake(64);
+    for (int y = 0; y < 8; ++y) for (int x = 0; x < 8; ++x) bake[y * 8 + x] = x >= 4 ? 100.0f : 0.0f;
+    const auto at = [](int x, int y) { return Terrain::mapTopLeft3d + glm::vec3(x * 32.0f, -y * 32.0f, 0); };
+    TerrainRuntime::setCpuVisualHeight(nullptr, 0);
+    CHECK(TerrainRuntime::objectHeightDelta(at(3, 3)) == 0.0f);
+    TerrainRuntime::setCpuVisualHeight(bake.data(), 8);
+    const auto foot = at(3, 3), crest = at(4, 3), pad = at(1, 3);
+    REQUIRE(TerrainRuntime::sampleVisualHeight(foot) == 0.0f);
+    REQUIRE(TerrainRuntime::sampleVisibleGroundHeight(foot) == 25.0f);
+    CHECK(TerrainRuntime::objectGroundHeight(foot) == 25.0f);
+    CHECK(TerrainRuntime::objectHeightDelta(foot) == 25.0f);
+    // Where the drawn ground is below the foot the bake height stays: nothing floats or sinks.
+    REQUIRE(TerrainRuntime::sampleVisibleGroundHeight(crest) == 75.0f);
+    CHECK(TerrainRuntime::objectGroundHeight(crest) == 100.0f);
+    CHECK(TerrainRuntime::objectGroundHeight(pad) == TerrainRuntime::sampleVisualHeight(pad));
+    CHECK(TerrainRuntime::objectHeightDelta(pad) == 0.0f);
+    CHECK(TerrainRuntime::sampleGameplayHeight(foot) == 0.0f);
+    TerrainRuntime::setCpuVisualHeight(nullptr, 0);
+    land = nullptr;
+}
+
+TEST_CASE("1233: the count marks an object sunk when the drawn ground covers a quarter of its height") {
+    using namespace height_compat;
+    Terrain terrain;
+    terrain.height = [](const glm::vec3&) { return 0.0f; };
+    land = &terrain;
+    std::vector<float> bake(64);
+    for (int y = 0; y < 8; ++y) for (int x = 0; x < 8; ++x) bake[y * 8 + x] = x >= 4 ? 100.0f : 0.0f;
+    const auto at = [](int x, int y) { return Terrain::mapTopLeft3d + glm::vec3(x * 32.0f, -y * 32.0f, 0); };
+    TerrainRuntime::setCpuVisualHeight(nullptr, 0);
+    CHECK_FALSE(TerrainRuntime::objectSink(at(3, 3), 40.0f).before);
+    TerrainRuntime::setCpuVisualHeight(bake.data(), 8);
+    // Foot of the step: the drawn ground is 25 above the bake. A 40 wu turret was sunk (25 > 10) and is not after.
+    CHECK(TerrainRuntime::objectSink(at(3, 3), 40.0f).before);
+    CHECK_FALSE(TerrainRuntime::objectSink(at(3, 3), 40.0f).after);
+    CHECK_FALSE(TerrainRuntime::objectSink(at(3, 3), 200.0f).before);   // 25 is under a quarter of 200
+    CHECK_FALSE(TerrainRuntime::objectSink(at(4, 3), 40.0f).before);     // crest: drawn ground below the foot
+    CHECK_FALSE(TerrainRuntime::objectSink(at(1, 3), 40.0f).before);     // flat pad
+    CHECK_FALSE(TerrainRuntime::objectSink(at(3, 3), 0.0f).before);      // no height, no count
+    TerrainRuntime::setCpuVisualHeight(nullptr, 0);
+    land = nullptr;
+}
+
+TEST_CASE("1233: update, static registration, bounds and vehicles place on the object height") {
+    // Read at run time: these sites disagreeing with each other or with the drawn ground hid the mw4_hallor02 turrets.
+    const std::pair<const char*, size_t> sites[] = {
+        {"mclib/bdactor.cpp", 2},          // recalcBounds cull sphere and swept-shadow sphere
+        {"mclib/bdactor_update.cpp", 1},   // BldgAppearance::update
+        {"mclib/bdactor_static.cpp", 2},   // registerStatic and prewarmStaticLightBake
+        {"mclib/gvactor_update.cpp", 1},   // GVAppearance visualDelta_
+    };
+    const auto count = [](const std::string& text, std::string_view word) {
+        size_t n = 0;
+        for (size_t at = text.find(word); at != std::string::npos; at = text.find(word, at + 1)) ++n;
+        return n;
+    };
+    for (const auto& [path, uses] : sites) {
+        std::ifstream input(std::string(MC2_REPO_ROOT) + "/" + path);
+        REQUIRE(input.good());
+        std::ostringstream text;
+        text << input.rdbuf();
+        const std::string source = text.str();
+        INFO(path);
+        CHECK(count(source, "TerrainRuntime::objectGroundHeight(") + count(source, "TerrainRuntime::objectHeightDelta(") == uses);
+        CHECK(count(source, "TerrainRuntime::sampleVisualHeight(") == 0);
+        CHECK(count(source, "TerrainRuntime::visualHeightDelta(") == 0);
+    }
+    // The before/after count at mission start (MC2_DIAG_TAGS=OBJECT_GROUND).
+    std::ifstream mission(std::string(MC2_REPO_ROOT) + "/code/mission.cpp");
+    REQUIRE(mission.good());
+    std::ostringstream missionText;
+    missionText << mission.rdbuf();
+    CHECK(count(missionText.str(), "TerrainRuntime::objectSink(") == 1);
+    CHECK(count(missionText.str(), "tagRequested(\"OBJECT_GROUND\")") == 1);
 }
 
 TEST_CASE("TerrainHeightCompat/production query corpus stays bit identical") {

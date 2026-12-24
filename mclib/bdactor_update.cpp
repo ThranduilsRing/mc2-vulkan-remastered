@@ -597,7 +597,7 @@ long BldgAppearance::update (bool animate)
 
 		mc2ToRender(xlatPosition, position);
 		xlatPosition.y += mc2WorldMarkerAppearance(appearType->name) ? TerrainRuntime::markerElevation(position) - position.z
-			: TerrainRuntime::sampleVisualHeight(position) - TerrainRuntime::sampleGameplayHeight(position);
+			: TerrainRuntime::objectHeightDelta(position);
 
 		if (inView) {   // the light and fog latch stays on the visible body; a ShadowOnly caster only needs its pose
 		if (!fogLightSet)

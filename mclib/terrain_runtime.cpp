@@ -100,6 +100,28 @@ float visualHeightDelta(const glm::vec3& worldPos)
 	return sampleVisualHeight(worldPos) - sampleGameplayHeight(worldPos);
 }
 
+// 1233: the drawn ground (cliff-filtered) rises above the plain bake at the foot of a slope and hid turrets there.
+// Raise only where it is above the foot, so an object on a flat pad keeps the bake height and does not float.
+float objectGroundHeight(const glm::vec3& worldPos)
+{
+	return std::max(sampleVisualHeight(worldPos), sampleVisibleGroundHeight(worldPos));
+}
+
+float objectHeightDelta(const glm::vec3& worldPos)
+{
+	if (!land || s_cpuVisualV < 2) return 0.0f;
+	return objectGroundHeight(worldPos) - sampleGameplayHeight(worldPos);
+}
+
+// 1233 count: an object is sunk when the drawn ground covers more than a quarter of its height at its foot.
+// before = the foot on the plain bake (the old draw height), after = the foot on objectGroundHeight.
+ObjectSink objectSink(const glm::vec3& worldPos, float objectHeight)
+{
+	if (!land || s_cpuVisualV < 2 || !(objectHeight > 0.0f)) return {};
+	const float drawn = sampleVisibleGroundHeight(worldPos), limit = 0.25f * objectHeight;
+	return {drawn - sampleVisualHeight(worldPos) > limit, drawn - objectGroundHeight(worldPos) > limit};
+}
+
 float decalElevation(const glm::vec3& worldPos)
 {
 	return sampleVisualHeight(worldPos);

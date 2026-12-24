@@ -58,6 +58,13 @@ namespace TerrainRuntime
 	// Filtered TL-BR visual ground shared with terrain LOD0 and vegetation placement.
 	float sampleVisibleGroundHeight(const glm::vec3& worldPos);
 	bool visibleGroundSupports(const glm::vec3& worldPos, float radius);
+	// Render only: where buildings, turrets and vehicles are drawn. The higher of the bake and the drawn
+	// ground, so nothing sinks under a cliff-filtered foot of slope; the delta is 0 without a bake.
+	float objectGroundHeight(const glm::vec3& worldPos);
+	float objectHeightDelta(const glm::vec3& worldPos);
+	// More than a quarter of objectHeight under the drawn ground: on the plain bake (before) and on objectGroundHeight (after).
+	struct ObjectSink { bool before = false; bool after = false; };
+	ObjectSink objectSink(const glm::vec3& worldPos, float objectHeight);
 
 	// Footprints/contact blobs follow the same visual surface as the terrain.
 	float decalElevation(const glm::vec3& worldPos);
