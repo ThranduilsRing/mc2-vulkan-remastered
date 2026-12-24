@@ -1,606 +1,471 @@
+// CPU image container plus the TGA and BMP decoders. PNG and JPG are decoded
+// by the platform files (loadWIC / loadWICFromMemory).
+//
+// Every decoder builds its result in a private buffer and only hands it to the
+// Image once it is complete, so a failed load never leaves a half filled image.
+// All input is untrusted: sizes come from the headers, so every size is checked
+// before it is used for an allocation or a read.
+#include "utils/Image.h"
+
 #include "Platform/DataPath.hpp"
 #include "mc2_czstring.h"
-#include "utils/Image.h"
 #include "utils/image_limits.h"
-#include <memory>
 
-#include <stdio.h>
-#include <cstring>
-#include <stdlib.h>
-#include <cassert>
 #include <SDL3/SDL_stdinc.h>
 
-//#include "math/vec.h"
-//#include "system/types.h"
-//#include "system/defines.h"
+#include <algorithm>
+#include <climits>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <new>
+#include <vector>
 
+namespace {
 
-
-
-void Image::clear(){
-	pixels = nullptr;
-	width = height = 0;
-	format = FORMAT_NONE;
+unsigned readLE16(const unsigned char *p)
+{
+    return static_cast<unsigned>(p[0]) | (static_cast<unsigned>(p[1]) << 8);
 }
 
-// Pack header tightly
-#pragma pack (push, 1)
-
-struct TGAHeader {
-	unsigned char  descLen;
-	unsigned char  cmapType;
-	unsigned char  imageType;
-	unsigned short cmapStart;
-	unsigned short cmapEntries;
-	unsigned char  cmapBits;
-	unsigned short xOffset;
-	unsigned short yOffset;
-	unsigned short width;
-	unsigned short height;
-	unsigned char  bpp;
-	unsigned char  attrib;
-};
-
-struct BMPHeader {
-	unsigned short bfType;
-	unsigned int   bfSize;
-	unsigned short bfReserved1;
-	unsigned short bfReserved2;
-	unsigned int   bfOffBits;
-	unsigned int   biSize;
-	unsigned int   biWidth;
-	unsigned int   biHeight;
-	unsigned short biPlanes;
-	unsigned short biBitCount;
-	unsigned int   biCompression;
-	unsigned int   biSizeImage;
-	unsigned int   biXPelsPerMeter;
-	unsigned int   biYPelsPerMeter;
-	unsigned int   biClrUsed;
-	unsigned int   biClrImportant;
-};
-#pragma pack(pop)
-
-enum class TGADataType {
-	kNoImageData = 0,
-	kUncompressedColorMapped = 1,
-	kUncompressedRGB = 2,
-	kUncompressedBlackAndWhite = 3,
-	kRLEColorMapped = 9,
-	kRLERGB = 10,
-	kCompressedBlackAndWhite = 11,
-	kCompressedColorMappedHuffman = 32,
-	kCompressedColorMappedHuffman4PassQuadTree = 33,
-};
-
-template <typename DATA_TYPE>
-inline void swapChannels(DATA_TYPE *pixels, int nPixels, const int channels, const int ch0, const int ch1){
-	do {
-		DATA_TYPE tmp = pixels[ch1];
-		pixels[ch1] = pixels[ch0];
-		pixels[ch0] = tmp;
-		pixels += channels;
-	} while (--nPixels);
+std::uint32_t readLE32(const unsigned char *p)
+{
+    return static_cast<std::uint32_t>(p[0])
+         | (static_cast<std::uint32_t>(p[1]) << 8)
+         | (static_cast<std::uint32_t>(p[2]) << 16)
+         | (static_cast<std::uint32_t>(p[3]) << 24);
 }
 
+// Closes the file on every way out of a loader.
+struct FileCloser
+{
+    FILE *file;
+    explicit FileCloser(FILE *f) : file(f) {}
+    ~FileCloser() { if (file) std::fclose(file); }
+    FileCloser(const FileCloser &) = delete;
+    FileCloser &operator=(const FileCloser &) = delete;
+};
 
-static FORMAT getFormatFromBpp(const unsigned int bpp) {
-	switch (bpp) {
-	case 8:
-		return FORMAT_I8;
-		break;
-	case 16:
-		return FORMAT_RGBA8;
-		break;
-	case 24:
-		return FORMAT_RGB8;
-		break;
-	case 32:
-		return FORMAT_RGBA8;
-		break;
+// A finished decode, waiting to be moved into an Image.
+struct Decoded
+{
+    std::unique_ptr<unsigned char[]> pixels;
+    long width = 0;
+    long height = 0;
+    FORMAT format = FORMAT_NONE;
+};
+
+std::unique_ptr<unsigned char[]> allocateBytes(size_t count)
+{
+    return std::unique_ptr<unsigned char[]>(new (std::nothrow) unsigned char[count]);
+}
+
+// Reads up to limit bytes (less at the end of the file) in modest steps, so a
+// header that claims a huge image cannot force a huge allocation up front.
+std::vector<unsigned char> readUpTo(FILE *file, size_t limit)
+{
+    constexpr size_t kStep = size_t{1} << 16;
+    std::vector<unsigned char> data;
+    while (data.size() < limit) {
+        const size_t want = std::min(kStep, limit - data.size());
+        const size_t old = data.size();
+        data.resize(old + want);
+        const size_t got = std::fread(data.data() + old, 1, want, file);
+        data.resize(old + got);
+        if (got < want) break;
+    }
+    return data;
+}
+
+// ---------------------------------------------------------------------------
+// TGA
+constexpr size_t kTgaHeaderSize = 18;
+constexpr unsigned kTgaTopRowFirst = 0x20;
+
+struct TgaInfo
+{
+    unsigned idLength = 0;
+    unsigned width = 0;
+    unsigned height = 0;
+    unsigned bpp = 0;
+    unsigned flags = 0;
+    bool packed = false;
+    FORMAT format = FORMAT_NONE;
+    size_t outBytes = 0;
+};
+
+bool parseTgaHeader(const unsigned char *h, TgaInfo &info)
+{
+    const unsigned kind = h[2];
+    const unsigned bpp = h[16];
+    const bool anyDepth = bpp == 8 || bpp == 16 || bpp == 24 || bpp == 32;
+    switch (kind) {
+    case 2:
+    case 10:
+        if (!anyDepth) return false;
+        break;
+    case 11:
+        if (bpp != 8) return false;
+        break;
     default:
-        assert(0 && "bad bpp");
-        return FORMAT_RGBA8;
-	}
+        return false;
+    }
+    const unsigned w = readLE16(h + 12);
+    const unsigned ht = readLE16(h + 14);
+    size_t bytes = 0;
+    if (!mc2::image::tgaDecodedBytes(w, ht, bpp, bytes)) return false;
+
+    info.idLength = h[0];
+    info.width = w;
+    info.height = ht;
+    info.bpp = bpp;
+    info.flags = h[17];
+    info.packed = kind != 2;
+    info.format = bpp == 8 ? FORMAT_I8 : (bpp == 24 ? FORMAT_RGB8 : FORMAT_RGBA8);
+    info.outBytes = bytes;
+    return true;
 }
 
-Image::Image(void)
+// One stored pixel to its output form (at most four bytes).
+void convertTgaPixel(unsigned bpp, const unsigned char *s, unsigned char *d)
 {
-	pixels = nullptr;
-	width = height = 0;
-	format = FORMAT_NONE;
+    switch (bpp) {
+    case 8:
+        d[0] = s[0];
+        break;
+    case 16: {
+        const unsigned v = readLE16(s);
+        d[0] = static_cast<unsigned char>(((v >> 10) & 0x1F) << 3);
+        d[1] = static_cast<unsigned char>(((v >> 5) & 0x1F) << 3);
+        d[2] = static_cast<unsigned char>((v & 0x1F) << 3);
+        d[3] = (v & 0x8000u) ? 255 : 0;
+        break;
+    }
+    case 24:
+        d[0] = s[2];
+        d[1] = s[1];
+        d[2] = s[0];
+        break;
+    default:  // 32
+        d[0] = s[2];
+        d[1] = s[1];
+        d[2] = s[0];
+        d[3] = s[3];
+        break;
+    }
 }
 
-Image::~Image(void)
+// Upper bound of payload bytes a packed image can use (every pixel its own packet).
+size_t tgaPayloadLimit(const TgaInfo &info)
 {
+    const size_t pixels = static_cast<size_t>(info.width) * info.height;
+    const size_t perPixel = info.bpp / 8;
+    return info.packed ? pixels * (perPixel + 1) : pixels * perPixel;
 }
 
-unsigned char *Image::create(const FORMAT fmt, const int w, const int h){
-	format = fmt;
-	width  = w;
-	height = h;
-
-	const size_t size = static_cast<size_t>(w) * h * getBytesPerPixel(fmt);
-	pixels = std::make_unique_for_overwrite<unsigned char[]>(size);
-
-	return pixels.get();
-}
-
-bool Image::loadFromFile(mc2::czstring fileName){
-	const char *ext = strrchr(fileName, '.');
-	if (ext == nullptr) return false;
-
-	ext++;
-	if (SDL_strcasecmp(ext, "tga") == 0)
-	{
-		return loadTGA(fileName);
-	}
-	else if (SDL_strcasecmp(ext, "bmp") == 0)
-	{
-		return loadBMP(fileName);
-	}
-	else if (SDL_strcasecmp(ext, "jpg") == 0 || SDL_strcasecmp(ext, "jpeg") == 0)
-	{
-		return loadJPG(fileName);
-	}
-	else if (SDL_strcasecmp(ext, "png") == 0)
-	{
-		return loadPNG(fileName);
-	}
-	return false;
-}
-
-bool Image::loadJPG(mc2::czstring fileName)
+// src is the data after the header and id text. Null when it is too short.
+std::unique_ptr<unsigned char[]> decodeTga(const TgaInfo &info, const unsigned char *src, size_t srcLen)
 {
-	return loadWIC(fileName);
-}
+    const size_t pixelCount = static_cast<size_t>(info.width) * info.height;
+    const size_t srcBpp = info.bpp / 8;
+    const size_t dstBpp = static_cast<size_t>(getBytesPerPixel(info.format));
 
-bool Image::loadPNG(mc2::czstring fileName)
-{
-	return loadWIC(fileName);
-}
+    auto out = allocateBytes(info.outBytes);
+    if (!out) return nullptr;
+    unsigned char *dst = out.get();
 
-// Memory-based PNG decode.  The MC2 texture cache (mc2::textures::ready()) stores
-// raw file bytes and creates GPU textures later via gos_NewTextureFromMemory;
-// that path historically assumed TGA bytes.  The data/defs UI Editor pages
-// reference .png art, so the from-memory path needs a PNG decoder too.
-bool Image::loadPNG(const unsigned char* mem, size_t len)
-{
-	return loadWICFromMemory(mem, len);
-}
-
-// RLE: type 10 at any supported depth, type 11 (grayscale) only at 8 bpp.
-static bool isRleTga(const TGAHeader& header)
-{
-	if (header.imageType == static_cast<unsigned char>(TGADataType::kRLERGB)) return true;
-	return header.imageType == static_cast<unsigned char>(TGADataType::kCompressedBlackAndWhite) && header.bpp == 8;
-}
-
-// Pixel bytes a TGA header claims; false for a header the loaders cannot decode safely
-// (zero dimension, unsupported depth, or a decoded image over the 1 GiB allocation cap).
-static bool tgaPixelBytes(const TGAHeader& header, size_t& bytes)
-{
-	if (header.width == 0 || header.height == 0) return false;
-	if (header.bpp != 8 && header.bpp != 16 && header.bpp != 24 && header.bpp != 32) return false;
-	return mc2::image::tgaDecodedBytes(header.width, header.height, header.bpp, bytes);
-}
-
-bool Image::loadTGA(mc2::czstring fileName){
-	clear();
-
-	FILE *file;
-
-	if ((file = mc2::platform::OpenData(fileName, "rb")) == nullptr) return false;
-	return loadTGA(file);
-}
-
-bool Image::loadTGA(FILE* file)
-{
-	TGAHeader header;
-
-	size_t claimedBytes = 0;
-	if (fread(&header, sizeof(header), 1, file) != 1 || !tgaPixelBytes(header, claimedBytes)) {
-		fclose(file);
-		return false;
-	}
-	// Skip past the description if there's any
-	if (header.descLen && fseek(file, header.descLen, SEEK_CUR) != 0) {
-		fclose(file);
-		return false;
-	}
-
-	bool rv = false;
-	std::unique_ptr<unsigned char[]> readPixelsOwner;
-	unsigned char *readPixels = nullptr;
-
-	if (header.imageType == static_cast<unsigned char>(TGADataType::kUncompressedRGB)) {
-
-		const size_t encodedBytes = static_cast<size_t>(header.width) * header.height * (header.bpp / 8);
-		readPixelsOwner = std::make_unique_for_overwrite<unsigned char[]>(encodedBytes);
-		readPixels = readPixelsOwner.get();
-		if (fread(readPixels, encodedBytes, 1, file) == 1)
-			rv = loadTGA(&header, readPixels);
-	}
-	else if(isRleTga(header)) {
-
-		// A description length past EOF leaves no payload: refuse before the size subtraction can wrap.
-		const long fpos = ftell(file);
-		long fend = -1;
-		if (fpos >= 0 && fseek(file, 0, SEEK_END) == 0) fend = ftell(file);
-		if (fend < fpos || fseek(file, fpos, SEEK_SET) != 0) {
-			fclose(file);
-			return false;
-		}
-		const size_t fsize = static_cast<size_t>(fend - fpos);
-
-		readPixelsOwner = std::make_unique_for_overwrite<unsigned char[]>(fsize);
-		readPixels = readPixelsOwner.get();
-		if (fread(readPixels, fsize, 1, file) == 1)
-			rv = loadCompressedTGA(&header, readPixels, fsize);
-	}
-
-	fclose(file);
-	readPixelsOwner.reset();
-
-    return rv;
-}
-
-bool Image::loadTGA(const unsigned char* mem, size_t len)
-{
-    if (!mem || len <= sizeof(TGAHeader)) return false;
-
-	TGAHeader header;
-
-	memcpy(&header, mem, sizeof(header));
-    mem += sizeof(header);
-    len -= sizeof(header);
-
-	// Skip past the description if there's any
-	if (header.descLen) {
-        if (len < header.descLen) return false;
-        mem += header.descLen;
-        len -= header.descLen;
+    if (!info.packed) {
+        if (srcLen / srcBpp < pixelCount) return nullptr;
+        for (size_t i = 0; i < pixelCount; ++i)
+            convertTgaPixel(info.bpp, src + i * srcBpp, dst + i * dstBpp);
+    } else {
+        size_t pos = 0;
+        size_t done = 0;
+        while (done < pixelCount) {
+            if (pos >= srcLen) return nullptr;  // data ended before the image was full
+            const unsigned head = src[pos++];
+            size_t count = static_cast<size_t>(head & 0x7F) + 1;
+            if (head & 0x80) {
+                if (srcLen - pos < srcBpp) return nullptr;
+                unsigned char px[4];
+                convertTgaPixel(info.bpp, src + pos, px);
+                pos += srcBpp;
+                count = std::min(count, pixelCount - done);  // surplus pixels are dropped
+                for (; count > 0; --count, ++done)
+                    std::memcpy(dst + done * dstBpp, px, dstBpp);
+            } else {
+                for (; count > 0 && done < pixelCount; --count, ++done) {
+                    if (srcLen - pos < srcBpp) return nullptr;
+                    convertTgaPixel(info.bpp, src + pos, dst + done * dstBpp);
+                    pos += srcBpp;
+                }
+            }
+        }
     }
 
-	size_t size = 0;
-	if (!tgaPixelBytes(header, size)) return false;
-
-	std::unique_ptr<unsigned char[]> readPixelsOwner;
-	unsigned char *readPixels = nullptr;
-	bool rv = false;
-
-
-	if (header.imageType == static_cast<unsigned char>(TGADataType::kUncompressedRGB)) {
-		const size_t encodedBytes = static_cast<size_t>(header.width) * header.height * (header.bpp / 8);
-		if (len < encodedBytes) return false;
-		readPixelsOwner = std::make_unique_for_overwrite<unsigned char[]>(encodedBytes);
-		readPixels = readPixelsOwner.get();
-		memcpy(readPixels, mem, encodedBytes);
-		rv = loadTGA(&header, readPixels);
-		readPixelsOwner.reset();
-	}
-	else if(isRleTga(header)) {
-		rv = loadCompressedTGA(&header, mem, len);
-	}
-
-    return rv;
+    if (!(info.flags & kTgaTopRowFirst)) {
+        // Stored bottom row first: turn it so the top row comes first.
+        const size_t rowBytes = static_cast<size_t>(info.width) * dstBpp;
+        for (size_t r = 0; r < info.height / 2; ++r) {
+            unsigned char *upper = dst + r * rowBytes;
+            unsigned char *lower = dst + (info.height - 1 - r) * rowBytes;
+            std::swap_ranges(upper, upper + rowBytes, lower);
+        }
+    }
+    return out;
 }
 
-bool Image::loadTGA(const TGAHeader* header, unsigned char* readPixels)
+// ---------------------------------------------------------------------------
+// BMP
+constexpr size_t kBmpHeaderSize = 54;
+constexpr std::uint32_t kBmpMaxSide = 65536;
+constexpr std::uint64_t kBmpMaxBytes = std::uint64_t{1} << 30;
+
+// Moves to an absolute offset counted from where the BMP started.
+bool seekFromStart(FILE *file, long base, std::uint32_t offset)
 {
-	width  = header->width;
-	height = header->height;
-
-	format = getFormatFromBpp(header->bpp);
-
-	const size_t w = static_cast<size_t>(width), h = static_cast<size_t>(height);
-	const size_t pixelSize = header->bpp / 8;
-
-	unsigned char *dest, *src = readPixels + w * (h - 1) * pixelSize;
-
-	int x, y;
-	switch (header->bpp) {
-		case 8:
-			pixels = std::make_unique_for_overwrite<unsigned char[]>(w * h);
-			dest = pixels.get();
-			for (y = 0; y < height; y++){
-				memcpy(dest, src, width);
-				dest += width;
-				src -= width;
-			}
-			break;
-		case 16:
-			pixels = std::make_unique_for_overwrite<unsigned char[]>(w * h * 4);
-			dest = pixels.get();
-			for (y = 0; y < height; y++){
-				for (x = 0; x < width; x++){
-					unsigned short tempPixel = *(reinterpret_cast<unsigned short *>(src));
-
-					dest[0] = ((tempPixel >> 10) & 0x1F) << 3;
-					dest[1] = ((tempPixel >>  5) & 0x1F) << 3;
-					dest[2] = ((tempPixel      ) & 0x1F) << 3;
-					dest[3] = ((tempPixel >> 15) ? 0xFF : 0);
-					dest += 4;
-					src += 2;
-				}
-				src -= 4 * width;
-			}
-			break;
-		case 24:
-			pixels = std::make_unique_for_overwrite<unsigned char[]>(w * h * 3);
-			dest = pixels.get();
-			for (y = 0; y < height; y++){
-				for (x = 0; x < width; x++){
-					*dest++ = src[2];
-					*dest++ = src[1];
-					*dest++ = src[0];
-					src += 3;
-				}
-				src -= 6 * width;
-			}
-			break;
-		case 32:
-			pixels = std::make_unique_for_overwrite<unsigned char[]>(w * h * 4);
-			dest = pixels.get();
-			for (y = 0; y < height; y++){
-				for (x = 0; x < width; x++){
-					*dest++ = src[2];
-					*dest++ = src[1];
-					*dest++ = src[0];
-					*dest++ = src[3];
-					src += 4;
-				}
-				src -= 8 * width;
-			}
-			break;
-	}
-
-	if (header->attrib & 0x20) flip();
-
-	return true;
+    const std::uint64_t target = static_cast<std::uint64_t>(base) + offset;
+    if (target > static_cast<std::uint64_t>(LONG_MAX)) return false;
+    return std::fseek(file, static_cast<long>(target), SEEK_SET) == 0;
 }
 
-
-static void mergeBytes(unsigned char *dest, unsigned char *src, int pixelSize)
+bool decodeBmp(FILE *file, Decoded &result)
 {
-	if (pixelSize == 4) {
-		*dest++ = src[2];
-		*dest++ = src[1];
-		*dest++ = src[0];
-		*dest++ = src[3];
-	}
-	else if (pixelSize == 3) {
-		*dest++ = src[2];
-		*dest++ = src[1];
-		*dest++ = src[0];
-	}
-	else if (pixelSize == 1) {
-		dest[0] = src[0];
-	}
-	else if (pixelSize == 2) {
-		unsigned short tempPixel = *(reinterpret_cast<unsigned short *>(src));
-		dest[0] = ((tempPixel >> 10) & 0x1F) << 3;
-		dest[1] = ((tempPixel >> 5) & 0x1F) << 3;
-		dest[2] = ((tempPixel) & 0x1F) << 3;
-		dest[3] = ((tempPixel >> 15) ? 0xFF : 0);
-	}
-	else {
-		assert(0 && "Unsupported pixelSize");
-	}
+    long base = std::ftell(file);
+    if (base < 0) base = 0;
+
+    unsigned char head[kBmpHeaderSize];
+    if (std::fread(head, 1, sizeof(head), file) != sizeof(head)) return false;
+    if (head[0] != 'B' || head[1] != 'M') return false;
+
+    const std::uint32_t pixelOffset = readLE32(head + 10);
+    const std::uint32_t infoSize = readLE32(head + 14);
+    const std::uint32_t w = readLE32(head + 18);
+    const std::uint32_t h = readLE32(head + 22);
+    const unsigned bits = readLE16(head + 28);
+    const std::uint32_t compression = readLE32(head + 30);
+    const std::uint32_t colorsUsed = readLE32(head + 46);
+
+    if (w == 0 || w > kBmpMaxSide || h == 0 || h > kBmpMaxSide) return false;
+    if (static_cast<std::uint64_t>(w) * h * 4 > kBmpMaxBytes) return false;
+
+    FORMAT outFormat;
+    size_t srcBpp;
+    unsigned char palette[256 * 4];
+    std::uint32_t paletteCount = 0;
+    if (bits == 24) {
+        outFormat = FORMAT_RGB8;
+        srcBpp = 3;
+    } else if (bits == 32) {
+        outFormat = FORMAT_RGBA8;
+        srcBpp = 4;
+    } else if (bits == 8) {
+        if (compression != 0 || infoSize < 40) return false;
+        paletteCount = colorsUsed == 0 ? 256 : colorsUsed;
+        if (paletteCount > 256) return false;
+        if (!seekFromStart(file, base, 14 + infoSize)) return false;
+        const size_t paletteBytes = static_cast<size_t>(paletteCount) * 4;
+        if (std::fread(palette, 1, paletteBytes, file) != paletteBytes) return false;
+        outFormat = FORMAT_RGB8;
+        srcBpp = 1;
+    } else {
+        return false;
+    }
+
+    if (!seekFromStart(file, base, pixelOffset)) return false;
+
+    const size_t width = w;
+    const size_t height = h;
+    const size_t dstBpp = static_cast<size_t>(getBytesPerPixel(outFormat));
+    const size_t rowData = width * srcBpp;
+    const size_t rowStride = (rowData + 3) & ~size_t{3};
+
+    auto out = allocateBytes(width * height * dstBpp);
+    if (!out) return false;
+    std::vector<unsigned char> row(rowStride);
+
+    // Rows are stored bottom up; the padding after the last stored row may be missing.
+    for (size_t i = 0; i < height; ++i) {
+        const size_t want = (i + 1 == height) ? rowData : rowStride;
+        if (std::fread(row.data(), 1, want, file) != want) return false;
+        unsigned char *d = out.get() + (height - 1 - i) * width * dstBpp;
+        for (size_t x = 0; x < width; ++x) {
+            const unsigned char *s = row.data() + x * srcBpp;
+            unsigned char *o = d + x * dstBpp;
+            if (srcBpp == 1) {
+                if (s[0] >= paletteCount) return false;  // index without a palette entry
+                const unsigned char *entry = palette + static_cast<size_t>(s[0]) * 4;
+                o[0] = entry[2];
+                o[1] = entry[1];
+                o[2] = entry[0];
+            } else {
+                o[0] = s[2];
+                o[1] = s[1];
+                o[2] = s[0];
+                if (srcBpp == 4) o[3] = s[3];
+            }
+        }
+    }
+
+    result.pixels = std::move(out);
+    result.width = static_cast<long>(w);
+    result.height = static_cast<long>(h);
+    result.format = outFormat;
+    return true;
 }
 
-bool Image::loadCompressedTGA(const TGAHeader* header, const unsigned char* mem, size_t len) {
-
-	width  = header->width;
-	height = header->height;
-
-	format = getFormatFromBpp(header->bpp);
-
-	// pixelSize is the FILE's bytes per pixel (packet stride); outSize is the decoded format's (buffer stride).
-	// They differ for 16-bit files, which expand to RGBA8.
-	const int pixelSize = header->bpp / 8;
-	const size_t outSize = getBytesPerPixel(format);
-	unsigned char p[5];
-	size_t num_read_pixels = 0;
-	size_t offset = 0;
-	const size_t num_pixels = static_cast<size_t>(width) * height;
-
-	if (pixelSize < 1 || pixelSize > 4 || num_pixels == 0 || num_pixels * outSize > (size_t{1} << 30)) {
-		clear();
-		return false;
-	}
-	pixels = std::make_unique_for_overwrite<unsigned char[]>(num_pixels * outSize);
-
-	while (num_read_pixels < num_pixels) {
-
-		if (len < pixelSize + 1) {
-			clear();
-			return false;
-		}
-
-		memcpy(p, mem + offset, pixelSize + 1);
-
-		len -= pixelSize + 1;
-		offset += pixelSize + 1;
-
-		mergeBytes(&(pixels[num_read_pixels * outSize]), &(p[1]), pixelSize);
-		num_read_pixels++;
-
-		unsigned int  j = p[0] & 0x7f;
-		bool is_rle = p[0] & 0x80;
-		if (is_rle) {
-			for (unsigned int i = 0; i < j && num_read_pixels < num_pixels; i++) {
-				mergeBytes(&(pixels[num_read_pixels * outSize]), &(p[1]), pixelSize);
-				num_read_pixels++;
-			}
-		}
-		else {
-			for (unsigned int i = 0; i < j && num_read_pixels < num_pixels; i++) {
-
-				if (len < pixelSize) {
-					clear();
-					return false;
-				}
-				memcpy(p, mem + offset, pixelSize);
-				len -= pixelSize;
-				offset += pixelSize;
-
-				mergeBytes(&(pixels[num_read_pixels * outSize]), p, pixelSize);
-				num_read_pixels++;
-			}
-		}
-	}
-
-	// RLE packets are decoded in file order; normalize bottom-origin files to top-down.
-	if (!(header->attrib & 0x20)) flip();
-
-	return true;
-}
-
-bool Image::loadBMP(mc2::czstring fileName){
-	clear();
-
-	FILE *file = mc2::platform::OpenData(fileName, "rb");
-	if (file == nullptr) return false;
-
-	return loadBMP(file);
-}
-
-bool Image::loadBMP(FILE* file)
+// Text after the last dot of the last path component, or null.
+const char *fileExtension(const char *path)
 {
-	// Read the header
-	BMPHeader header;
-	if (fread(&header, sizeof(header), 1, file) != 1 || header.bfType != 0x4D42){
-		fclose(file);
-		return false;
-	}
-
-	// Degenerate dimensions make the row loops run off the buffer (swapChannels
-	// and the palette expand are do/while on a zero count). The fields are
-	// unsigned, so a negative (top-down) height also lands in the reject range.
-	if (header.biWidth == 0 || header.biHeight == 0 || header.biWidth > 65536 || header.biHeight > 65536){
-		fclose(file);
-		return false;
-	}
-
-	// width * height * channels must stay inside the 1 GiB cap (and out of int overflow).
-	if (static_cast<unsigned long long>(header.biWidth) * header.biHeight * 4 > (1ull << 30)){
-		fclose(file);
-		return false;
-	}
-
-	width    = header.biWidth;
-	height   = header.biHeight;
-	const size_t w = static_cast<size_t>(header.biWidth);
-	const size_t h = static_cast<size_t>(header.biHeight);
-
-	switch (header.biBitCount){
-		case 8: {
-			// No support for RLE compressed bitmaps
-			if (header.biCompression){
-				fclose(file);
-				return false;
-			}
-			format = FORMAT_RGB8;
-
-			// The palette sits between the DIB header and the pixel data, biSize bytes after the file header.
-			size_t entries = header.biClrUsed ? header.biClrUsed : 256;
-			if (header.biSize < 40 || entries > 256 ||
-				fseek(file, 14 + static_cast<long>(header.biSize), SEEK_SET) != 0){
-				clear();
-				fclose(file);
-				return false;
-			}
-			unsigned char palette[1024] = {};
-			if (fread(palette, 4, entries, file) != entries){
-				clear();
-				fclose(file);
-				return false;
-			}
-			pixels = std::make_unique_for_overwrite<unsigned char[]>(w * h * 3);
-
-			// 8-bit paletted bitmap; rows are padded to four bytes
-			const size_t stride = (w + 3) & ~size_t{3};
-			if (fseek(file, static_cast<long>(header.bfOffBits), SEEK_SET) != 0){
-				clear();
-				fclose(file);
-				return false;
-			}
-			auto tmpOwner = std::make_unique_for_overwrite<unsigned char[]>(w);
-			unsigned char *tmp = tmpOwner.get();
-			for (size_t i = h; i-- > 0;){
-				unsigned char *dest = pixels.get() + i * w * 3;
-				// the last row may omit its padding
-				if (fread(tmp, w, 1, file) != 1 || (i != 0 && stride != w && fseek(file, static_cast<long>(stride - w), SEEK_CUR) != 0)){
-					clear();
-					fclose(file);
-					return false;
-				}
-				for (size_t x = 0; x < w; x++){
-					if (tmp[x] >= entries){
-						clear();
-						fclose(file);
-						return false;
-					}
-					const unsigned char *src = palette + (static_cast<size_t>(tmp[x]) << 2);
-					*dest++ = src[2];
-					*dest++ = src[1];
-					*dest++ = src[0];
-				}
-			}
-			tmpOwner.reset();
-			break;
-		}
-		case 24:
-		case 32: {
-			const size_t nChannels = header.biBitCount == 24 ? 3 : 4;
-			format = header.biBitCount == 24 ? FORMAT_RGB8 : FORMAT_RGBA8;
-			if (fseek(file, static_cast<long>(header.bfOffBits), SEEK_SET) != 0){
-				clear();
-				fclose(file);
-				return false;
-			}
-			pixels = std::make_unique_for_overwrite<unsigned char[]>(w * h * nChannels);
-			const size_t rowBytes = w * nChannels;
-			const size_t pad = ((rowBytes + 3) & ~size_t{3}) - rowBytes;
-			for (size_t i = h; i-- > 0;){
-				unsigned char *dest = pixels.get() + i * rowBytes;
-				if (fread(dest, rowBytes, 1, file) != 1){
-					clear();
-					fclose(file);
-					return false;
-				}
-				swapChannels(dest, static_cast<int>(w), static_cast<int>(nChannels), 0, 2);
-				// the last row may omit its padding
-				if (pad && i != 0 && fseek(file, static_cast<long>(pad), SEEK_CUR) != 0){
-					clear();
-					fclose(file);
-					return false;
-				}
-			}
-			break;
-		}
-		default:
-			fclose(file);
-			return false;
-	}
-
-	fclose(file);
-
-	return true;
+    const char *dot = nullptr;
+    for (const char *p = path; *p; ++p) {
+        if (*p == '/' || *p == '\\') dot = nullptr;
+        else if (*p == '.') dot = p;
+    }
+    return dot ? dot + 1 : nullptr;
 }
 
+}  // namespace
 
-bool Image::flip(){
+// ---------------------------------------------------------------------------
+void Image::clear()
+{
+    pixels.reset();
+    width = 0;
+    height = 0;
+    format = FORMAT_NONE;
+}
 
-	int lineWidth = getBytesPerPixel(format) * width;
-	auto newPixels = std::make_unique_for_overwrite<unsigned char[]>(lineWidth * height);
+unsigned char *Image::create(FORMAT newFormat, int w, int h)
+{
+    const size_t bpp = static_cast<size_t>(getBytesPerPixel(newFormat));
+    if (bpp == 0 || w <= 0 || h <= 0) {
+        clear();
+        return nullptr;
+    }
+    const size_t count = static_cast<size_t>(w) * static_cast<size_t>(h);
+    if (count > SIZE_MAX / bpp) {
+        clear();
+        return nullptr;
+    }
+    auto buffer = allocateBytes(count * bpp);
+    if (!buffer) {
+        clear();
+        return nullptr;
+    }
+    pixels = std::move(buffer);
+    width = w;
+    height = h;
+    format = newFormat;
+    return pixels.get();
+}
 
-	for (int i = 0; i < height; i++){
-		memcpy(newPixels.get() + i * lineWidth, pixels.get() + (height - 1 - i) * lineWidth, lineWidth);
-	}
+bool Image::loadFromFile(mc2::czstring path)
+{
+    clear();
+    if (!path) return false;
+    const char *ext = fileExtension(path);
+    if (!ext) return false;
+    if (SDL_strcasecmp(ext, "tga") == 0) return loadTGA(path);
+    if (SDL_strcasecmp(ext, "bmp") == 0) return loadBMP(path);
+    if (SDL_strcasecmp(ext, "png") == 0) return loadPNG(path);
+    if (SDL_strcasecmp(ext, "jpg") == 0 || SDL_strcasecmp(ext, "jpeg") == 0) return loadJPG(path);
+    return false;
+}
 
-	pixels = std::move(newPixels);
+bool Image::loadTGA(mc2::czstring path)
+{
+    clear();
+    if (!path) return false;
+    FILE *file = mc2::platform::OpenData(path, "rb");
+    if (!file) return false;
+    return loadTGA(file);
+}
 
-	return true;
+bool Image::loadBMP(mc2::czstring path)
+{
+    clear();
+    if (!path) return false;
+    FILE *file = mc2::platform::OpenData(path, "rb");
+    if (!file) return false;
+    return loadBMP(file);
+}
+
+bool Image::loadPNG(mc2::czstring path)
+{
+    clear();
+    if (!path) return false;
+    return loadWIC(path);
+}
+
+bool Image::loadJPG(mc2::czstring path)
+{
+    clear();
+    if (!path) return false;
+    return loadWIC(path);
+}
+
+bool Image::loadPNG(const unsigned char *data, size_t length)
+{
+    if (!data || length == 0) return false;
+    return loadWICFromMemory(data, length);
+}
+
+bool Image::loadTGA(FILE *file)
+{
+    if (!file) return false;
+    FileCloser closer(file);
+
+    unsigned char head[kTgaHeaderSize];
+    if (std::fread(head, 1, sizeof(head), file) != sizeof(head)) return false;
+    TgaInfo info;
+    if (!parseTgaHeader(head, info)) return false;
+
+    // Skip the id text; seeking past the end just leaves nothing to read.
+    if (info.idLength != 0 && std::fseek(file, static_cast<long>(info.idLength), SEEK_CUR) != 0)
+        return false;
+
+    const std::vector<unsigned char> payload = readUpTo(file, tgaPayloadLimit(info));
+    if (payload.empty()) return false;
+    auto decoded = decodeTga(info, payload.data(), payload.size());
+    if (!decoded) return false;
+
+    pixels = std::move(decoded);
+    width = static_cast<long>(info.width);
+    height = static_cast<long>(info.height);
+    format = info.format;
+    return true;
+}
+
+bool Image::loadTGA(const unsigned char *data, size_t length)
+{
+    if (!data || length <= kTgaHeaderSize) return false;
+    TgaInfo info;
+    if (!parseTgaHeader(data, info)) return false;
+
+    const size_t skip = kTgaHeaderSize + info.idLength;
+    if (skip >= length) return false;  // no pixel data at all
+    auto decoded = decodeTga(info, data + skip, length - skip);
+    if (!decoded) return false;
+
+    pixels = std::move(decoded);
+    width = static_cast<long>(info.width);
+    height = static_cast<long>(info.height);
+    format = info.format;
+    return true;
+}
+
+bool Image::loadBMP(FILE *file)
+{
+    if (!file) return false;
+    FileCloser closer(file);
+
+    Decoded decoded;
+    if (!decodeBmp(file, decoded)) return false;
+
+    pixels = std::move(decoded.pixels);
+    width = decoded.width;
+    height = decoded.height;
+    format = decoded.format;
+    return true;
 }
