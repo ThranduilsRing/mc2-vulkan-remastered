@@ -6,6 +6,7 @@
 #include "platform_str.h"
 #include <cstring>
 #include "prefs.h"
+#include "../GameOS/gameos/fullscreen_transition.h"
 #include "atomic_text_write.h"
 #include "../mclib/vfs.h"
 #include "utils/mc2log.h"
@@ -191,6 +192,16 @@ std::expected<void, int> CPrefs::save() {
     loadedKeyboard_ = preferenceHotKeysFingerprint();
 #endif
     return {};
+}
+
+bool CPrefs::dropRefusedSize(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH) {
+    const mc2::present::SavedSize keep = mc2::present::reconcileSavedSize(resolutionX, resolutionY, refusedW, refusedH, drawW, drawH);
+    if (!keep.changed) return false;
+    const long previousX = resolutionX, previousY = resolutionY;
+    resolutionX = keep.w;
+    resolutionY = keep.h;
+    if (!save()) { resolutionX = previousX; resolutionY = previousY; return false; }
+    return true;
 }
 
 std::expected<void, int> CPrefs::saveStrings(const std::vector<std::pair<std::string, std::string>>& values) {

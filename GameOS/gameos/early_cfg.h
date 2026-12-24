@@ -20,8 +20,22 @@ inline std::string stringValue(std::string_view afterEq)
 struct StartupCfg {
     int width = 0, height = 0;
     bool fullscreenSet = false, fullscreen = false;
+    bool picked = false;   // ResolutionPicked: the player chose the size in the options screen
     std::string monitor, gpuUuid, audioDevice;
 };
+
+// The size a fullscreen entry applies as the exclusive mode: what the player picked, else 0,0 (the desktop size). No stored size, and the built-in
+// 800x600 default that v0.4-beta wrote on every save, are not picks; a size picked in the options screen carries the ResolutionPicked mark, and any other
+// stored size (harness installs) is kept. The one rule for the early reader (before the window exists) and for CPrefs.
+struct SavedPick { long w = 0, h = 0; };
+constexpr SavedPick savedPick(long w, long h, bool picked) {
+    if (w <= 0 || h <= 0) return {};
+    if (w == 800 && h == 600 && !picked) return {};
+    return {w, h};
+}
+
+// The saved pick the window is created with (initResolutionFromConfig); 0,0 = desktop size.
+inline int g_startupSavedW = 0, g_startupSavedH = 0;
 
 // Scans the cfg text for the [MechCommander2] block. Lines look like "lg ResolutionX = 1920"; the key is the last word before '='.
 inline StartupCfg parseStartup(std::string_view text)
@@ -52,12 +66,12 @@ inline StartupCfg parseStartup(std::string_view text)
         const int val = std::atoi(rest.c_str());
         if (key == "ResolutionX" && val > 0) cfg.width = val;
         else if (key == "ResolutionY" && val > 0) cfg.height = val;
-        else if (key == "FullScreen") {
-            cfg.fullscreenSet = true;
+        else if (key == "FullScreen" || key == "ResolutionPicked") {
             bool sawTrue = false;   // the game writes "b FullScreen = TRUE"
             for (size_t i = 0; i + 4 <= rest.size() && !sawTrue; ++i)
                 sawTrue = (rest[i] | 32) == 't' && (rest[i + 1] | 32) == 'r' && (rest[i + 2] | 32) == 'u' && (rest[i + 3] | 32) == 'e';
-            cfg.fullscreen = val != 0 || sawTrue;
+            if (key == "FullScreen") { cfg.fullscreenSet = true; cfg.fullscreen = val != 0 || sawTrue; }
+            else cfg.picked = val != 0 || sawTrue;
         }
     }
     return cfg;

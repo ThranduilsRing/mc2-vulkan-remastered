@@ -75,7 +75,25 @@ enum class FullscreenEntry { Desktop, Exclusive, Unsupported };
 
 constexpr FullscreenEntry planFullscreenEntry(uint32_t savedW, uint32_t savedH, uint32_t desktopW, uint32_t desktopH, bool displayOffersSaved) {
     if (savedW == 0 || savedH == 0 || (savedW == desktopW && savedH == desktopH)) return FullscreenEntry::Desktop;
+    if (savedW > desktopW || savedH > desktopH) return FullscreenEntry::Desktop;   // larger than the display: it runs at the desktop size, nothing to report
     return displayOffersSaved ? FullscreenEntry::Exclusive : FullscreenEntry::Unsupported;
+}
+
+// Whether the plan needs the display's mode list at all (the list of a 4K display costs about 1.9 s): only a saved size that is
+// neither absent, nor the desktop, nor larger than it.
+constexpr bool entryNeedsModeList(uint32_t savedW, uint32_t savedH, uint32_t desktopW, uint32_t desktopH) {
+    return planFullscreenEntry(savedW, savedH, desktopW, desktopH, true) == FullscreenEntry::Exclusive;
+}
+
+// The mode SDL still holds from an earlier fullscreen is reused (it keeps its refresh rate and format) only when it belongs to the display
+// the window is on: a mode carries its display, and SDL lets that display win over the window's.
+constexpr bool reuseKeptMode(uint32_t keptW, uint32_t keptH, uint32_t keptDisplay, uint32_t w, uint32_t h, uint32_t display) {
+    return keptW == w && keptH == h && keptDisplay == display;
+}
+
+// The drawable is in pixels, the desktop mode in points (Wayland, macOS): the desktop target is scaled by the mode's pixel density.
+constexpr uint32_t desktopPixels(uint32_t points, float density) {
+    return density > 1.0f ? static_cast<uint32_t>(static_cast<float>(points) * density + 0.5f) : points;
 }
 
 // A mode change is reported as success only when SDL took it. The unapplied size must not stay saved: Rollback restores the size that is

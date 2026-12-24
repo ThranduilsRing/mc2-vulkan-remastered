@@ -226,6 +226,13 @@ void initResolutionFromConfig() {
                 }
             }
         }
+        // The size a fullscreen entry applies as the exclusive mode: the player's pick (fitted to the display like the window size), else 0,0 = the
+        // desktop size. A stored 800x600 without the pick mark is the v0.4-beta default and a fresh install has no size: both start at desktop size.
+        {
+            const auto pick = mc2::earlycfg::savedPick(cfg.width, cfg.height, cfg.picked);
+            mc2::earlycfg::g_startupSavedW = (!envSize && pick.w > 0) ? Environment.screenWidth : 0;
+            mc2::earlycfg::g_startupSavedH = (!envSize && pick.w > 0) ? Environment.screenHeight : 0;
+        }
         if (envSize)
             mc2::fmt::print_out("[RESOLUTION] Pre-window: {:d}x{:d} (from MC2_WIDTH/MC2_HEIGHT env)\n",mc2::fmt::as_i32(Environment.screenWidth), mc2::fmt::as_i32(Environment.screenHeight));
         else if (haveCfg)

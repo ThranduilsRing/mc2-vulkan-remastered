@@ -15,6 +15,7 @@ struct Preferences {
     long renderer = 0;
     long resolutionX = 800;
     long resolutionY = 600;
+    bool resolutionPicked = false;   // the player chose the size in the options screen; without it an 800x600 means the desktop size (options.cfg ResolutionPicked)
     bool fullScreen = false;
     long gammaLevel = 0;
     bool useLeftRightMouseProfile = true;
