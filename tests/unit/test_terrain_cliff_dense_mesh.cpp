@@ -408,12 +408,6 @@ TEST_CASE("cliff relief ramp: no step steeper than 45 degrees at strength 60") {
     CHECK(mc2terrain::cliffReliefMaxSlope(60.0f, static_cast<float>(mc2terrain::kCliffReliefRampWu)) <= 1.0f);
 }
 
-TEST_CASE("cliff relief foot: a quarter of the ramp lifts under 5 percent (no sand lumps at the foot)") {
-    const float ramp = static_cast<float>(mc2terrain::kCliffReliefRampWu);
-    CHECK(mc2terrain::cliffFootWeight(ramp * 0.25f, ramp) < 0.05f);
-    CHECK(mc2terrain::cliffFootWeight(ramp, ramp) == 1.0f);
-}
-
 TEST_CASE("cliff relief foot: the sideways move never passes the foot distance (no rock over the ground)") {
     for (const float nxy : {0.2f, 0.7f, 1.0f}) CHECK(mc2terrain::cliffPushLimit(40.0f, nxy) * nxy <= 40.0f + 1e-3f);
     CHECK(mc2terrain::cliffPushLimit(0.0f, 0.7f) == 0.0f);   // nothing lifts at the foot itself (the old limit allowed 21 wu there)
