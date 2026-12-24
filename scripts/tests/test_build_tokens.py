@@ -138,7 +138,7 @@ def _background(directory, want, out, **kw):
     return thread
 
 
-def test_backfill_passes_a_blocked_head_until_the_head_is_old(tmp_path):
+def test_backfill_passes_a_blocked_head_however_old_it_is(tmp_path):
     d = str(tmp_path)
     blocker = build_tokens.acquire(4, total=6, directory=d)
     head = []
@@ -146,14 +146,38 @@ def test_backfill_passes_a_blocked_head_until_the_head_is_old(tmp_path):
     try:
         with build_tokens.acquire(2, total=6, directory=d, timeout_s=50, poll_s=0.02) as small:
             assert len(small) == 2   # backfilled behind the blocked head
-        # An aged head blocks every backfill: it cannot starve.
-        late = build_tokens.acquire(2, total=6, directory=d, timeout_s=0.2, poll_s=0.02, backfill_age_s=0)
-        assert len(late) == 0
+        with build_tokens.acquire(2, total=6, directory=d, timeout_s=50, poll_s=0.02, backfill_age_s=0) as late:
+            assert len(late) == 2   # 12-23 18:18: a head that cannot start held up everybody behind it
     finally:
         blocker.close()
         thread.join(30)
     assert len(head[0]) == 6
     head[0].close()
+
+
+def test_lanes_pass_a_head_that_has_no_room_beside_the_merge_reserve(tmp_path, monkeypatch):
+    """12-23 18:18, pool `24 8 12`: the head wanted 8, 6 of the lanes' 12 were free and the 12 of the merge. Those 12 made the head look able to start."""
+    pool = tmp_path / "pool"
+    pool.write_text("24 8 12", encoding="utf-8")
+    monkeypatch.setenv("MC2_BUILD_POOL_FILE", str(pool))
+    monkeypatch.delenv("MC2_BOX_MERGE", raising=False)
+    d = str(tmp_path / "t")
+    now = dict(total=24, directory=d, poll_s=0)
+    with build_tokens.acquire(6, **now):
+        with build_tokens._queue_lock(d):
+            _, head = build_tokens._new_ticket(d, build_tokens._base_record(state="waiter", requested=8, owner=False, edges=400, tree="big",
+                                                                          created=time.time() - build_tokens.BACKFILL_AGE_S - 60))
+        with head, build_tokens.acquire(4, timeout_s=0, **now) as behind:
+            assert len(behind) == 4
+
+
+def test_an_old_head_starts_with_less_than_the_floor(tmp_path):
+    d = str(tmp_path)
+    with build_tokens.acquire(4, total=6, directory=d):
+        look = dict(total=6, directory=d, timeout_s=0, poll_s=0, full_wait_s=0, minimum=4)
+        assert len(build_tokens.acquire(6, **look)) == 0
+        with build_tokens.acquire(6, backfill_age_s=0, **look) as aged:
+            assert len(aged) == build_tokens.AGED_FLOOR == 2
 
 
 def test_warm_waiters_queue_behind_foreground_and_never_backfill(tmp_path, monkeypatch):
@@ -203,8 +227,9 @@ def test_old_and_new_clients_share_one_pool(tmp_path):
         snap = build_tokens.status(d, total=6)
         assert [w["pid"] for w in snap["waiters"]] == [4242]
         held = build_tokens._take(d, 6, 4)   # an old-format holder's four slot locks
-        # the old head wants 3, only 2 are free and it is older than the backfill cap: a new client must not pass it
-        assert len(build_tokens.acquire(2, total=6, directory=d, timeout_s=0.2, poll_s=0.02)) == 0
+        # the old head wants 3, only 2 are free and it is old: a new client passes it
+        with build_tokens.acquire(2, total=6, directory=d, timeout_s=0.2, poll_s=0.02) as passed:
+            assert len(passed) == 2
     finally:
         old_ticket.close()
     with build_tokens.acquire(2, total=6, directory=d, timeout_s=2, poll_s=0.02) as mine:

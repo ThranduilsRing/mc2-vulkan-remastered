@@ -7,8 +7,9 @@ A:/Games/mc2-ops/JOBS is the per-agent -j number and never sizes the pool.
 A build reserves tokens for the work it really has: its -jN width, capped by the `ninja -n` edge count (a no-op build takes none).
 Owner builds queue ahead of lane builds, with FIFO within each class; warm (pre-warm) builds queue behind everyone and never backfill.
 The head waits up to FULL_WAIT_S for its full width, then starts with what is free (at least the floor: BUILD_POOL's optional second
-number, default 3, never above the request). A request behind a head that cannot start with what is free may backfill at its full
-width until that head is BACKFILL_AGE_S old; after that nobody passes it, so it cannot starve.
+number, default 3, never above the request). A request behind a head that cannot start with what is free may always backfill at its full
+width (12-23 18:18: a head that wanted 8 while 6 were free held up everybody, 12 of 24 places idle). A head older than BACKFILL_AGE_S
+starts with AGED_FLOOR tokens, so those that pass it cannot starve it.
 A build of EXPRESS_EDGES edges or fewer that cannot start from the pool takes an express place (express<i>.lock) beside it and leaves the line: 44 such
 builds waited 132 min for 43 min of work in 3 h (12-23). It holds no token, so the head and older clients see the pool as before.
 `status --lanes` maps each ticket to worktree, branch, lane claim and .ninja_log age; `reap` lists orphaned holders (orchestrator
@@ -32,7 +33,8 @@ OPS = "A:/Games/mc2-ops"
 OWNER_WORKTREE = Path("A:/Games/mc2-main")  # drive-path: ok canonical PC worktree identity
 OWNER_TOKENS = 6
 FULL_WAIT_S = 60.0       # the head waits this long for its full width, then starts with what is free
-BACKFILL_AGE_S = 300.0   # a head older than this blocks every backfill
+BACKFILL_AGE_S = 300.0   # a head older than this starts with AGED_FLOOR tokens
+AGED_FLOOR = 2
 EXPRESS_EDGES = 15       # a build this small may start in an express place
 EXPRESS_WIDTH = 3        # its -j; the first place may come on top of a full pool, the second only where the pool has that many tokens unused
 EXPRESS_PLACES = 2
@@ -379,7 +381,7 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
             full_wait_s: float | None = None, backfill_age_s: float | None = None, quiet_wait: bool = True, elastic: bool = False,
             on_still_waiting=None, heartbeat_s: float = HEARTBEAT_S, borrow=None) -> Tokens:
     """Admit this ticket when tokens are free. The head of the queue takes its full width, or after full_wait_s whatever is free (at
-    least the floor). A ticket behind the head may take its full width at once while the head is younger than backfill_age_s.
+    least the floor). A ticket behind the head may take its full width at once while the head cannot start; a head older than backfill_age_s starts with AGED_FLOOR.
     A timeout returns an empty set and abandons the ticket. quiet_wait=False skips the quiet-XTX lease wait (the ssh pool: an ssh call is not an XTX build).
     elastic=True: a lane build that is ALONE in the pool (no other holder or waiter) also takes free tokens up to elastic_width(total, want, edges),
     so an idle host is not left at -j4 of 12 while one cold build runs; any later arrival still finds at least half the pool free.
@@ -431,15 +433,17 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
                 if position == 0:
                     head_since = clock() if head_since is None else head_since
                     held = _take(directory, total, min(want, room)) if room else []
-                    ok = len(held) >= want or (clock() - head_since >= full_wait_s and len(held) >= floor)
+                    least = min(floor, AGED_FLOOR) if time.time() - waiters[0][1]["created"] >= backfill_age_s else floor
+                    ok = len(held) >= want or (clock() - head_since >= full_wait_s and len(held) >= least)
                     burst = min(room, elastic_width(lane_cap, want, edges)) if elastic and not warm and not owner and not is_merge else want
                     if ok and burst > len(held) and not any(p != path and rec["state"] in ("holder", "waiter") and not rec.get("express") for p, rec in live):
                         held += _take(directory, total, burst - len(held))
-                elif position is not None and not warm and time.time() - waiters[0][1]["created"] < backfill_age_s:
+                elif position is not None and not warm:
                     # Backfill only while the head cannot start with what is free right now; never jump a head that could.
                     head_since = None
                     held = _take(directory, total, total)
-                    ok = len(held) >= want and want <= room and waiters[0][1].get("requested", 1) > len(held)
+                    free = len(held) if waiters[0][1].get("merge") else min(len(held), room)   # the merge reserve is no room for a lane at the head
+                    ok = len(held) >= want and want <= room and waiters[0][1].get("requested", 1) > free
                     for fh in held[want:]:
                         fh.close()
                     held = held[:want]
