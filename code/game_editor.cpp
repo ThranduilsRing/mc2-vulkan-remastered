@@ -1164,7 +1164,9 @@ void draw() {
                 visualTuning_getActiveMission());
         ImGui::TextUnformatted("Save it?");
         if (ImGui::Button("Yes")) {
-            if (save(saveMission) && stockThenExit) leaving = exitConfirmation.accept();
+            const bool saved = save(saveMission);
+            if (saved && stockThenExit) leaving = exitConfirmation.accept();
+            else if (!saved && stockThenExit) exitConfirmation.cancel();
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
