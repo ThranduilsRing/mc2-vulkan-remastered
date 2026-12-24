@@ -58,6 +58,12 @@ private:
     void sendFrame(sim::Tick tick, std::vector<sim::OrderEnvelope> orders, bool skip = false);
     void compare(sim::Tick tick);
 };
+// Units a network match adds so both players have one: the larger of --mp-roster N and 2 (a mission with one authored unit gives
+// the second player none). Nothing to copy adds nothing; solo play never calls it. Not rosterTarget(): that also splits lances.
+constexpr std::uint32_t coopTopUp(bool network, std::uint32_t rosterOption, std::uint32_t units, bool canCopy) {
+    const std::uint32_t target = rosterOption > 2 ? rosterOption : 2u;
+    return network && canCopy && target > units ? target - units : 0u;
+}
 // Initial Team 0 roster (GAMEPLAY-05.3 co-op): the host (slot 0) commands the first half, the client (slot 1) the second
 // half, so a two-lance drop gives each player a lance (8 -> 4 + 4; an odd count gives the client the extra unit). Up to
 // three units this is the 05.1 rule (host unit 0, client the rest: stock mc2_01 and its MP fixtures are unchanged).

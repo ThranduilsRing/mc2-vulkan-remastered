@@ -141,6 +141,17 @@ TEST_CASE("net lockstep rejects forged source, duplicate batches, future markers
     packet[24] = 101; // OrderEnvelope.sourceId, after kind/tick/count/applyTick
     receiver.receive(packet); CHECK(receiver.error() == "MP forged order source, tick or sequence");
 }
+// 240: mc2_14 has one authored unit; the second player got none.
+TEST_CASE("net coop top-up: a network match has two units at least, solo and an empty roster add nothing") {
+    CHECK(net::rosterTarget() == 0);   // the floor is not in rosterTarget(): it also switches the lance split
+    for (std::uint32_t units : {0u, 1u, 2u, 8u}) {
+        CHECK(net::coopTopUp(true, 0, units, units > 0) == (units == 1 ? 1u : 0u));
+        CHECK(net::coopTopUp(true, 8, units, units > 0) == (units == 0 ? 0u : units < 8 ? 8 - units : 0u));
+        CHECK(net::coopTopUp(false, 8, units, true) == 0);   // solo play never grows
+    }
+    CHECK(net::coopTopUp(true, 1, 1, true) == 1);   // --mp-roster 1 still gives the second player a unit
+    CHECK(net::coopTopUp(true, 0, 1, false) == 0);  // only a vehicle: nothing to copy
+}
 TEST_CASE("net lockstep partitions stock and larger rosters, additions stay with host") {
     // Stock mc2_01 (3 units) and smaller rosters keep the 05.1 rule: host unit 0, client the rest.
     CHECK(net::moverOwner(0, 1) == 0);

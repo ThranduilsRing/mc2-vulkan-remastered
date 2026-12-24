@@ -239,9 +239,16 @@ void Mission::bindOrderRecipients() {
 // Co-op proof roster (--mp-roster N): clone the first Team 0 commander-0 mech's Part N-count times so the 4+4 split
 // shows in a real pair run. Runs after initInterface (addMover feeds the force-group bar), binding each clone as an order recipient, in a fixed order and
 // position, so the spawn is identical on host and client.
+std::vector<MoverPtr> Mission::playerUnits() {
+    std::vector<MoverPtr> units;
+    for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
+        auto* mover = ObjectManager->getMover(i);
+        if (mover->getTeamId() == 0 && mover->getCommanderId() == 0) units.push_back(mover);
+    }
+    return units;
+}
 void Mission::topUpCoopRoster() {
-    const long target = static_cast<long>(mc2::net::rosterTarget());
-    if (!mc2::net::active() || target <= 0 || !parts) return;
+    if (!mc2::net::active() || !parts) return;
     long count = 0, templatePart = 0;
     for (long partId = 1; partId <= numParts; ++partId) {
         auto* object = ObjectManager->getByWatchID(parts[partId].objectWID);
@@ -251,7 +258,8 @@ void Mission::topUpCoopRoster() {
         if (!templatePart && mover->getObjectClass() == BATTLEMECH) templatePart = partId;
         ++count;
     }
-    if (!templatePart) return;
+    const long target = count + static_cast<long>(mc2::net::coopTopUp(true, mc2::net::rosterTarget(), static_cast<std::uint32_t>(count), templatePart != 0));
+    if (!templatePart || target <= count) return;
     const Part base = parts[templatePart];
     const auto origin = static_cast<MoverPtr>(ObjectManager->getByWatchID(base.objectWID))->getPosition();
     for (long n = count; n < target; ++n) {
@@ -1031,9 +1039,7 @@ void Mission::start (void)
 	if (mc2::net::active()) {
         std::vector<mc2::sim::ObjectRef> roster;
         std::vector<std::uint32_t> watchIds;
-        for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
-            auto* mover = ObjectManager->getMover(i);
-            if (mover->getTeamId() != 0 || mover->getCommanderId() != 0) continue;
+        for (auto* mover : playerUnits()) {
             const auto binding = std::ranges::find(orderRecipients, mover, &OrderRecipientBinding::mover);
             if (binding != orderRecipients.end() && resolveOrderRecipient(binding->ref)) {
                 roster.push_back(binding->ref);
@@ -1042,6 +1048,23 @@ void Mission::start (void)
         }
         const auto rosterRefs = roster;
         mc2::net::setRoster(std::move(roster), std::move(watchIds));
+        // initMechs selected every home unit before the roster existed (and before a top-up copy): each PC selects only its own.
+        for (const auto& ref : rosterRefs)
+            if (auto* mover = resolveOrderRecipient(ref)) mover->setSelected(mc2::net::owns(ref, mc2::net::localSlot()) && mover->isOnGUI());
+        mc2::net::setUnitLookup([this, rosterRefs] {
+            std::vector<mc2::net::UnitInfo> units;
+            for (const auto& ref : rosterRefs) {
+                mc2::net::UnitInfo info;
+                if (auto* mover = resolveOrderRecipient(ref)) {
+                    const auto position = mover->getPosition();
+                    info = {static_cast<std::uint32_t>(mover->getPartId()), mover->getObjectClass() == BATTLEMECH,
+                        mover->getExists() && !mover->isDestroyed() && mover->getAwake() && mover->isOnGUI() && !mover->isDisabled() && mover->canMove(),
+                        mover->isSelected(), position.x, position.y};
+                }
+                units.push_back(info);
+            }
+            return units;
+        });
         std::vector<MoverPtr> lances[2];
         if (mc2::net::rosterTarget() > 0 && Commander::home)
             for (const auto& ref : rosterRefs) {

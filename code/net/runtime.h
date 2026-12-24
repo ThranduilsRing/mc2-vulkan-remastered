@@ -30,6 +30,11 @@ void beginMission(std::string_view mission, std::uint32_t seed);
 std::uint32_t rosterTarget(); // --mp-roster N: co-op proof tops the Team 0 roster up to N movers (0 = mission as authored)
 using GroupLookup = std::function<std::vector<sim::ObjectRef>(std::uint32_t group)>; // commander group -> its movers' order recipients
 void setGroupLookup(GroupLookup lookup);
+// One row per roster index, read from the game when a trace row or an own-order script row needs it. usable = exists, not destroyed,
+// awake, on the GUI, not disabled, can move: only usable units get a test order (a hidden unit would wake up).
+struct UnitInfo { std::uint32_t part = 0; bool mech = true, usable = false, selected = false; float x = 0, y = 0; };
+using UnitLookup = std::function<std::vector<UnitInfo>()>;
+void setUnitLookup(UnitLookup lookup);
 void setRoster(std::vector<sim::ObjectRef> roster, std::vector<std::uint32_t> watchIds);
 void combatEvent(std::string_view event, std::uint32_t attacker, std::uint32_t target, float damage);
 bool owns(sim::ObjectRef ref, std::uint32_t slot);

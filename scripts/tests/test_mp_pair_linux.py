@@ -842,8 +842,18 @@ CLEAN_BUILD = "[BUILD_FINGERPRINT v1] sha=abc123 dirty=0 branch=b\n"
 MISSION_HEAD = "IDENTITY executable=abc content=def mission={mission} seed=1|NETWORK rtt_ms=0|"
 
 
+def own_rows(*skip, host_unit="usable=1", sources=(100, 101)):
+    """The trace rows of a good --mission run without order files, as one head text; `skip` names rows to leave out."""
+    rows = {"unit0": "UNIT 1 0 part=5 kind=mech owner=0 %s pos=1.0,2.0" % host_unit, "unit1": "UNIT 1 1 part=6 kind=vehicle owner=1 usable=1 pos=3.0,4.0",
+            "sel0": "SELECTED slot=0 units=0", "sel1": "SELECTED slot=1 units=1",
+            "rej0": "OWNERSHIP slot=0 mover=1 rejected", "rej1": "OWNERSHIP slot=1 mover=0 rejected"}
+    rows.update({f"c{n}": f"C {n - 99} " + "00" * 8 + f"{n:02x}000000" for n in sources})
+    return MISSION_HEAD + "|".join(v for k, v in rows.items() if k not in skip) + "|"
+
+
 @pytest.mark.parametrize("case,head,stdout,files,verdict", [
-    ("no orders", MISSION_HEAD, CLEAN_BUILD, False, "PASS"),
+    ("own orders on each side", own_rows(), CLEAN_BUILD, False, "PASS"),
+    ("no unit rows at all", MISSION_HEAD + "C 1 00|", CLEAN_BUILD, False, "no usable unit owned by slot 0 (no UNIT rows)"),
     ("files, none applied", MISSION_HEAD, CLEAN_BUILD, True, "no scripted orders were applied"),
     ("files, all refused", MISSION_HEAD + "C 1 00|R 4 100 1 Permission(2)|", CLEAN_BUILD, True, "refused order"),
     ("files, applied", MISSION_HEAD + "C 1 00|", CLEAN_BUILD, True, "PASS"),
@@ -861,11 +871,48 @@ def test_mission_run_through_run_pair(tmp_path, monkeypatch, fake_peer, case, he
             orders[name].write_bytes(b"5 %d move 1 2\n0 0 delay 1\n" % slot)
     args = options(tmp_path, mission="mc2_05", host_orders=orders.get("host"), client_orders=orders.get("client"))
     result = pair.run_pair(args)
-    assert result["orders"] == ("file" if files else "none") and result["mission"] == "mc2_05"
+    assert result["orders"] == ("file" if files else "own") and result["mission"] == "mc2_05"
     assert result["result"] == "PASS" if verdict == "PASS" else any(verdict in e for e in result["errors"])
     for name in ("host", "client"):
         sent = (args.out / "session" / name / "orders.txt").read_bytes()
-        assert sent == (orders[name].read_bytes() if files else b"")
+        assert sent.decode().splitlines() == (orders[name].read_bytes() if files else pair.own_orders(name == "client", 64).encode()).decode().splitlines()
+
+
+@pytest.mark.parametrize("case,rows,fault", [
+    ("good", own_rows(), None),
+    ("no usable unit on the host", own_rows(host_unit="usable=0"), "no usable unit owned by slot 0"),
+    ("no order from the second player", own_rows(sources=(100,)), "no order from source 101"),
+    ("no order from the host", own_rows(sources=(101,)), "no order from source 100"),
+    ("own order refused", own_rows() + "R 4 101 1 Permission(2)|", "an own order was refused"),
+    ("no refused foreign order", own_rows("rej1"), "no refused foreign order"),
+    ("no foreign unit", own_rows("rej1") + "REJECTOTHER slot=1 no such unit|", "no foreign unit to refuse"),
+    ("second player selects the host's unit", own_rows("sel1") + "SELECTED slot=1 units=0|", "selected units [0]"),
+    ("second player selects nothing", own_rows("sel1") + "SELECTED slot=1 units=none|", "selected units []"),
+])
+def test_own_order_verdict_needs_each_side(tmp_path, case, rows, fault):
+    peers = [tmp_path / "host", tmp_path / "client"]
+    for peer in peers:
+        peer.mkdir()
+        (peer / "session.trace").write_text(rows.replace("|", "\n"), encoding="utf-8")
+    errors = pair.own_order_errors(peers, 64)
+    assert (not errors) if fault is None else any(fault in e for e in errors)
+
+
+@pytest.mark.parametrize("case,later,ticks,fault", [
+    ("a unit that came 170 away", "UNIT 600 0 part=5 kind=mech owner=0 usable=1 pos=100.0,100.0|UNIT 600 1 part=6 kind=vehicle owner=1 usable=1 pos=3.0,174.0", 600, None),
+    ("stuck copy", "UNIT 600 0 part=5 kind=mech owner=0 usable=1 pos=100.0,100.0|UNIT 600 1 part=6 kind=vehicle owner=1 usable=1 pos=3.0,5.0", 600, "no unit moved"),
+    ("no later row", "", 600, "moved: unknown"),
+    ("too short to move", "", 64, None),
+])
+def test_own_order_verdict_judges_the_farthest_distance(tmp_path, case, later, ticks, fault):
+    peers = [tmp_path / "host", tmp_path / "client"]
+    for peer in peers:
+        peer.mkdir()
+        (peer / "session.trace").write_text((own_rows() + later).replace("|", "\n"), encoding="utf-8")
+    errors = pair.own_order_errors(peers, ticks)
+    assert (not errors) if fault is None else any(fault in e for e in errors)
+    (peers[1] / "session.trace").write_text(own_rows().replace("pos=3.0,4.0", "pos=3.0,9.0").replace("|", "\n"), encoding="utf-8")
+    assert "unit rows differ between the sides" in pair.own_order_errors(peers, ticks)
 
 
 def test_run_without_mission_keeps_the_mc2_01_fixture(tmp_path, fake_peer):
@@ -947,7 +994,7 @@ def test_mission_peers_get_no_mod_and_no_launcher_json(tmp_path, monkeypatch, mi
 
 def ok_result(args):
     return dict(result="PASS", equal_ticks=1800, ticks_reached=[1800, 1800], first_divergent_tick=None, first_divergent_field=None,
-                peer_exit_codes=[0, 0], first_failing_line=None, orders="none", build=[["abc123", False]] * 2)
+                peer_exit_codes=[0, 0], first_failing_line=None, orders="own", build=[["abc123", False]] * 2)
 
 
 def sweep_args(tmp_path, **changes):
@@ -974,7 +1021,7 @@ def test_sweep_runs_24_without_orders_and_goes_on(tmp_path, monkeypatch):
     assert seen[0] == ("mc2_01", 1800, 780, None, 0)
     assert rows[1]["result"] == "NOT RUN" and "runner error, no verdict" in rows[1]["first_error"]
     assert rows[3]["result"] == "FAIL" and "64 equal steps" in rows[3]["first_error"] and rows[2]["result"] == "PASS"
-    assert "| mc2_01 | PASS | none | abc123 |" in (tmp_path / "proof" / "sweep.md").read_text()
+    assert "| mc2_01 | PASS | own | abc123 |" in (tmp_path / "proof" / "sweep.md").read_text()
     monkeypatch.setattr(pair, "ports_free", lambda port: False)
     again = pair.run_sweep(sweep_args(tmp_path, out=tmp_path / "again"))
     assert {r["result"] for r in again} == {"NOT RUN"} and "taken" in again[0]["first_error"]
