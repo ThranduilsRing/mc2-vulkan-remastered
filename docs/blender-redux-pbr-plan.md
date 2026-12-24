@@ -146,7 +146,7 @@ Bake node transforms into vertices for override delivery.
    a mod bundle with `mod.json`, engine-schema `models.json`, baked-transform
    GLBs, private albedo TGAs, linear normal/ORM TGAs and a reproducibility report
    with source hashes. Copy every used source into `G:/mc2-assets/pbr/` first;
-   `C:/Users/Joe/Downloads/GameAsset` stays read-only. Omit PBR diffuse by design.
+   `<downloads>/GameAsset` stays read-only. Omit PBR diffuse by design.
    Copy stock albedo pixels/alpha exactly initially; allow only bounded
    luminance detail after a viewed comparison. Keep stock geometry for the first
    quonset proof. Private names prevent shared-texture changes outside the mod.

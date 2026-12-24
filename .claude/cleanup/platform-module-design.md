@@ -14,7 +14,7 @@ Owner ruling overrides that document's arm deletion: preserve portability arms, 
 X1 follows S2 heap removal and R1 Vulkan ownership/parity; E1 editor conversion is also required before claiming complete product portability.
 Canonical sim firewall: `.claude/cleanup/sim-kernel-design.md:208`; wall clock belongs to Platform, never Sim or the VM host.
 
-Census command actually run: `py -3 C:/Users/Joe/AppData/Local/Temp/mc2_platform_inventory.py` (temporary research script, not a delivery dependency).
+Census command actually run: `py -3 <temp>/mc2_platform_inventory.py` (temporary research script, not a delivery dependency).
 Its method: `git ls-files`; inspect tracked C/C++ headers/sources and CMake files, strip line/block comments while retaining newlines;
 match case-insensitive direct include directives for windows.h, and preprocessor conditionals containing LINUX_BUILD; count distinct files, including inactive arms.
 Header census: `py -3 -c "from pathlib import Path; import re; s=Path('GameOS/include/gameos.hpp').read_text(encoding='utf-8'); c=re.sub(r'//[^\n]*|/\*[\s\S]*?\*/','',s); a=re.findall(r'\b(gos_\w+)\s*\(',c); b=re.findall(r'\b(gosAudio_\w+)\s*\(',c); print(len(s.splitlines()),len(a),len(set(a)),len(b),len(set(b)))"`.

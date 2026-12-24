@@ -64,6 +64,6 @@ lines receive priority within a 60,000-tree map budget. The snapshot arena
 reserves 65,536 actual prop rows plus 1 MiB of packet/mech headroom per slot.
 
 Material cook source: owner's `farm_furrows_2k/textures/` in
-`C:/Users/Joe/Downloads/GameAsset/Materials/Ground/`; bundled 512-square JPEGs
+`<downloads>/GameAsset/Materials/Ground/`; bundled 512-square JPEGs
 are Lanczos reductions of the supplied diffuse, GL normal and ARM maps.
 These are terrain-cook inputs, not a global terrain detail replacement.

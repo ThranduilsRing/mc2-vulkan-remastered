@@ -1,7 +1,7 @@
 <!-- doc-status: current | reviewed:2026-10-13 -->
 # H1: clang-cl first-build census
 
-Diagnostic preparation on `claude/clangcl-preset`, baseline `78d63070cde040bda8e4d4da569e62bbc09ba676`, Windows host DESKTOP-P1N69B5, 2026-10-13 CDT.
+Diagnostic preparation on `claude/clangcl-preset`, baseline `78d63070cde040bda8e4d4da569e62bbc09ba676`, Windows host <host>, 2026-10-13 CDT.
 Design read with `git show d4895e56d:.claude/cleanup/platform-module-design.md`; the design is intentionally absent from this branch.
 **Partial: no source fixes, no X1 batch closed, no compiler/runtime parity claim.** The sandbox MSVC attempt was blocked as recorded below; the orchestrator ran the unchanged default `py -3 tools/build_all_targets.py` outside the sandbox with this diff applied (worktree mc2-s1, base 3445d656f-era nifty, 2026-10-13 ~20:00): every stage built, 16/16 harnesses (log: scratchpad H1-msvc.txt).
 
@@ -298,7 +298,7 @@ Portable evidence archive (logs, census/parser, compiler caches/evidence and thi
 | `mc2_tests` | `A:/Games/mc2-s1/build-clangcl-nmake-tests` | `A:/Games/mc2-s1/build-h1-logs/clangcl-nmake/mc2_tests.configure.log` | `A:/Games/mc2-s1/build-h1-logs/clangcl-nmake/mc2_tests.build.log` |
 
 Other retained scratch: `build-clangcl-alltargets/` (interrupted Ninja configure), `build-alltargets/`, `build64-tgdump/`, `build64-gate-dump/`, `build64-harness/`, the former per-contract MSVC trees, `build64-tests/`, `.ninja_lock`, `build-h1-*.log`, and all `build-h1-logs/` sources/logs/JSON/probe artifacts. The default proof is `build-h1-logs/msvc-default.log`; unit proof is `build-h1-logs/msvc-unit.run.log`; versions are `build-h1-logs/versions-0.probe.log` through `versions-6.probe.log`.
-Pip scratch retained under `C:/Users/Joe/AppData/Local/Temp/`: `pip-build-tracker-g8ayjtxg`, `pip-target-ab6p4khy`, `pip-ephem-wheel-cache-c4i_gkup`, `pip-install-n45e_d5j`.
+Pip scratch retained under `<temp>/`: `pip-build-tracker-g8ayjtxg`, `pip-target-ab6p4khy`, `pip-ephem-wheel-cache-c4i_gkup`, `pip-install-n45e_d5j`.
 
 ## Remaining gate work
 

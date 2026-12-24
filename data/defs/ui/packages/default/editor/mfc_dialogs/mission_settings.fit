@@ -323,7 +323,7 @@ GuiMfcControl {
     sourceStyle = "BS_AUTOCHECKBOX | WS_TABSTOP"
     rect = "265,202,42,10"
     rectUnits = "mfc_dialog_units"
-    visibleText = "Air Srike"
+    visibleText = "Airstrike"
     proposedTextKey = "editor.mfc.dialog.mission_settings.idc_air_strike_check"
     sourceLine = "CONTROL         \"Air Srike\",IDC_AIR_STRIKE_CHECK,\"Button\", BS_AUTOCHECKBOX | WS_TABSTOP,265,202,42,10"
 }

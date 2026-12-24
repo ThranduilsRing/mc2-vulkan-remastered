@@ -14,7 +14,7 @@ Sets (all CC0, sources and licences in tools/mc2texcook/cliff_rock_provenance.js
   moon      Poly Haven rocks_ground_06 (2k: diff, nor_gl exr, rough, disp), cooked at 2048 (SET_SIZE): the moon biome's crater rock
   sandstone procedural layered strata (no source files, nothing to license): the desert biome's cliff face
 
-Usage: py -3 tools/mc2texcook/cook_cliff_rock.py --src C:/Users/Joe/Downloads/GameAsset/Terrain --out data/terrain_layers --select marble
+Usage: py -3 tools/mc2texcook/cook_cliff_rock.py --src <downloads>/GameAsset/Terrain --out data/terrain_layers --select marble
 """
 import argparse
 import os

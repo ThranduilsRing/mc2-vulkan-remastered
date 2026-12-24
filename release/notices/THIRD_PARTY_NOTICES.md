@@ -63,6 +63,12 @@ Full licence texts, copied from the vendored sources under `3rdparty/`, are in `
 | SMAA | licenses/SMAA.txt |
 | CMAA2 | licenses/CMAA2.txt |
 | ImGuizmo | licenses/ImGuizmo.txt |
+| Dear ImGui 1.91.8 | licenses/imgui.txt |
+| sentry-native 0.17.5 (crash reports, no upload) | licenses/sentry-native.txt |
+| jsmn and MPack (parts of sentry-native) | licenses/jsmn.txt, licenses/mpack.txt |
+| Crashpad (in the game and in crashpad_handler.exe) | licenses/crashpad.txt |
+| mini_chromium and its ICU part (used by Crashpad) | licenses/mini_chromium.txt, licenses/mini_chromium-ICU.txt |
+| RenderDoc in-application API header | licenses/renderdoc_app.txt |
 
 ## ENet v1.3.18
 MIT License, copyright (c) 2002-2024 Lee Salzman.
@@ -117,13 +123,13 @@ Not vendored: NuGet-restored with exact pins and packages.lock.json by the optio
 
 ## shader-skills (coastal-water, ocean gallery shaders)
 MIT License, copyright (c) 2026 gokayfem. Source: https://github.com/gokayfem/shader-skills
-Not vendored: the FoamFirst shoreline look in shaders/vulkan/water_geom.frag and terrain_tier1.frag adapts techniques from its
+Not vendored: the FoamFirst shoreline look in shaders/vulkan/water_geom.frag.slang and terrain_tier1.frag.slang adapts techniques from its
 coastal-water.glsl and ocean.glsl (golden-angle ripple trains with footprint filtering, exact dielectric Fresnel, RGB Beer-Lambert
 seabed attenuation with in-scatter, artistic caustic web, crest translucency). The MIT notice applies to those adapted portions.
 
 ## glsl-studies (shoreline swash, shore break, Kelvin wake)
 MIT License, copyright (c) 2026 Gokay Aydogan. Source: https://github.com/gokayfem/glsl-studies (liquids/lib 01, 02, 04, 07, 08, 12, 13, 15 and volumes/lib 09). Not vendored: the water shaders
-shaders/vulkan/water_geom.frag, shaders/vulkan/terrain_tier1.frag and shaders/include/water_reactive.hglsl port their swash, shore-break foam and Kelvin wake maths.
+shaders/vulkan/water_geom.frag.slang, shaders/vulkan/terrain_tier1.frag.slang and shaders/include/water_reactive.hglsl port their swash, shore-break foam and Kelvin wake maths.
 GameOS/gameos/terrain_deform_stamp.h ports the crater height profile of terrain/lib/11_impact_crater (MODDING-11.3 toy prototype; its hash is David Hoskins' "Hash without Sine", MIT).
 
 ```text

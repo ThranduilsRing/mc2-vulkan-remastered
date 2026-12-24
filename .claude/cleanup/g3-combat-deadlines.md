@@ -271,11 +271,11 @@ claims is edited. Deadline tests and runtime acceptance remain G3-b/c obligation
 ## G3-a offline proof checkpoint
 
 Review fixes rechecked with
-`py -3 -B -c "import tempfile,pytest; tempfile.tempdir='C:/Users/Joe/AppData/Local/Temp'; raise SystemExit(pytest.main(['tools/vfx_oracle/test_compare_combat_traces.py','--capture=sys','-p','no:tmpdir','-p','no:cacheprovider','-q']))"`:
+`py -3 -B -c "import tempfile,pytest; tempfile.tempdir='<temp>'; raise SystemExit(pytest.main(['tools/vfx_oracle/test_compare_combat_traces.py','--capture=sys','-p','no:tmpdir','-p','no:cacheprovider','-q']))"`:
 **17 passed**. The explicit tempfile root permits conftest initialization in this
 sandbox; no pytest cache or temporary-directory fixtures are enabled.
 
-`py -3 -B C:/Users/Joe/AppData/Local/Temp/g3_fix_probe.py`: MSVC compile/run
+`py -3 -B <temp>/g3_fix_probe.py`: MSVC compile/run
 passed, with 60 s compile and 10 s run bounds and a unique PDB endpoint. Extracted
 production `updateOtherFx`, `Load`, trace and retirement method bodies run against
 stubbed surrounding services. Disabled tracing across 32 bolts and 32 Carnage
@@ -297,12 +297,12 @@ whitespace in the existing CRLF files, so the explicit CR-at-EOL setting is need
 The helper formatting pass's accidental Windows-default decoding was corrected;
 untouched UTF-8 comment bytes were restored before final verification.
 
-`py -3 -B C:/Users/Joe/AppData/Local/Temp/g3_syntax.py`: four MSVC `/Zs`
+`py -3 -B <temp>/g3_syntax.py`: four MSVC `/Zs`
 translation units passed (weaponbolt.cpp, weaponbolt_update.cpp, carnage.cpp,
 objmgr_update.cpp), 60 s timeout per compiler invocation, RelWithDebInfo defines,
 unique PDB endpoint, no timeout or compiler error. This is syntax proof, not a build.
 
-`py -3 -B C:/Users/Joe/AppData/Local/Temp/g3_emitter_probe.py`: passed. It extracts
+`py -3 -B <temp>/g3_emitter_probe.py`: passed. It extracts
 the actual traceCombat/traceCombatRetire definitions into a standalone class/sink
 fixture, compiles and runs them, then feeds all eight emitted events to the real
 comparator parser. It pins exact position/damage bits, birth omissions, disabled
@@ -321,7 +321,7 @@ test module. `py -3 -B tools/log_tag_census.py --check` passed (1,422 emitters,
 a stale inventory: its current tracked-only delta is 47 `reference` path changes
 in 31 script entries, replacing A:/Games/mc2-main with A:/Games/mc2-s3, with no caller
 count/line/text changes. The in-memory delta is retained in
-`C:/Users/Joe/AppData/Local/Temp/g3-caller-delta.json`; the tracked inventory was not
+`<temp>/g3-caller-delta.json`; the tracked inventory was not
 rewritten. After commit, add the two new Python entries and their import/discovery
 evidence at the orchestrator regeneration checkpoint.
 Scratch helpers/logs/probe binaries remain in the permitted Temp root;

@@ -22,7 +22,7 @@ I started this as a remaster but really would like it to be the start of an "ope
 
 ![MechCommander 2 Remastered](docs/images/hero.png)
 
-**[Download the latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest)**: a self-contained install. Run `mc2.exe`.
+**Download (Windows):** new players need the two base zips from the [0.1.4 page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.1.4) first, then the update from the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest), extracted last into the same folder. Run `mc2.exe`.
 
 
 As of now (11/14/26) I am updating in real time. I will cut a release when I feel like the majority of the issues with the vulkan transition are worked out. If you build from source, you are getting latest cuts that may not be wholly stable. I am not a professional dev and have a day job. However, I care deeply about the game and will address any and all issues as they arise, though I request patience. 
@@ -64,7 +64,7 @@ Playing:
 
 - Windows 10 or 11, 64-bit
 - A GPU and current driver supporting Vulkan 1.2 with descriptor indexing, timeline semaphores, buffer device address, dynamic rendering and synchronization2. Unsupported devices fail at startup.
-- About 7 GB of downloads with the campaigns and about 9.3 GB once extracted, so about 17 GB free while unpacking. See [RELEASE_README.md](release/RELEASE_README.md) for the release zip list and install steps.
+- About 7 GB of downloads with the campaigns and about 9.3 GB once extracted, so about 17 GB free while unpacking. The zip list and install steps are on the [release page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest).
 
 Building:
 

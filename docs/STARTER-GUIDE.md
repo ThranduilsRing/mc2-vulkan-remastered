@@ -9,10 +9,11 @@ playing, and is honest about what works and what isn't fully verified yet.
 
 ## 1. Get the build
 
-- Download the release zips and extract them into one empty folder, as described in
-  [RELEASE_README.md](../release/RELEASE_README.md). The result contains `mc2.exe`, `data/`,
+- Download `mc2-base-pt1.zip` and `mc2-base-pt2.zip` from the [0.1.4 page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.1.4)
+  and the update from the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest).
+  Extract the base zips into one empty folder, then the update last. The result contains `mc2.exe`, `data/`,
   `mods/`, and `shaders/`.
-- Windows 64-bit. A GPU and current driver supporting **Vulkan 1.2** with the required
+- Windows 64-bit only for 0.2.0; Linux and macOS stay on 0.1.4. A GPU and current driver supporting **Vulkan 1.2** with the required
   features (see the Requirements section of RELEASE_README.md) are needed; there is no
   OpenGL fallback.
 - Unzip somewhere with a real path (avoid OneDrive/temp). The folder is self-contained.
@@ -26,7 +27,7 @@ playing, and is honest about what works and what isn't fully verified yet.
 
 - Run **`mc2.exe`**; it opens the main menu. **New Campaign** lists the stock and
   installed campaigns; its Game Rules screen picks add-ons and cheats. Starting a
-  campaign from another mod restarts the game into it.
+  campaign from another mod switches to it without a restart.
 - Open **Options** for graphics and display settings.
 
 ---
@@ -55,7 +56,7 @@ playing, and is honest about what works and what isn't fully verified yet.
 4. Start the game: the new campaign appears under **New Campaign**.
    Legacy installer EXEs must first be extracted/installed into a separate source folder.
 
-After importing, press **Refresh** in the campaign picker and start the campaign. Black terrain means a mission is
+After importing, open **New Campaign** again and start the campaign. Black terrain means a mission is
 missing its colormap; import that campaign again from its original install.
 
 ---
@@ -65,6 +66,7 @@ missing its colormap; import that campaign again from its original install.
 1. Main menu -> **New Campaign**, pick a campaign.
 2. (Optional) toggle add-ons and cheats on the Game Rules screen.
 3. Click **Launch**.
+   Before you start a second campaign, save the first one under your own name.
 4. In the Mech Bay: buy/assemble your lance, assign pilots, and **Launch Mission**. Support
    vehicles and copters auto-receive a vehicle pilot (they don't consume a roster
    mech-pilot), so they don't block launch.
@@ -73,7 +75,7 @@ missing its colormap; import that campaign again from its original install.
 
 ## 6. What to expect
 
-- **19 campaigns, ~398 missions** total (stock + MC2X + MCO). All boot and play.
+- The stock campaign; with both campaign archives also 33 community campaigns (MC2X and MCO).
 - Modernized rendering: tessellated PBR terrain, dynamic shadows, post-processing, HDRI
   skies. Original gameplay/missions intact.
 

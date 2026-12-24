@@ -8,7 +8,7 @@
       "licence_url": "https://polyhaven.com/license",
       "source_url": "https://polyhaven.com/a/marble_cliff_01",
       "files": ["marble_cliff_01_2k.gltf.zip (diff, nor_gl, arm)", "marble_cliff_01_disp_4k.png"],
-      "local": "C:/Users/Joe/Downloads/GameAsset/Terrain"
+      "local": "<downloads>/GameAsset/Terrain"
     },
     "riverbed": {
       "asset": "Dry Riverbed Rock (dry_riverbed_rock)",
@@ -17,7 +17,7 @@
       "licence_url": "https://polyhaven.com/license",
       "source_url": "https://polyhaven.com/a/dry_riverbed_rock",
       "files": ["dry_riverbed_rock_2k.blend.zip (diff, nor_gl exr, rough exr, disp)"],
-      "local": "C:/Users/Joe/Downloads/GameAsset/Terrain"
+      "local": "<downloads>/GameAsset/Terrain"
     },
     "moon": {
       "asset": "Rocks Ground 06 (rocks_ground_06)",
@@ -26,7 +26,7 @@
       "licence_url": "https://polyhaven.com/license",
       "source_url": "https://polyhaven.com/a/rocks_ground_06",
       "files": ["rocks_ground_06_2k.blend.zip (diff, nor_gl exr, rough, disp)"],
-      "local": "C:/Users/Joe/Downloads/GameAsset/Terrain"
+      "local": "<downloads>/GameAsset/Terrain"
     },
     "rocks05": {
       "asset": "Rocks Ground 05 (rocks_ground_05)",
@@ -35,7 +35,7 @@
       "licence_url": "https://polyhaven.com/license",
       "source_url": "https://polyhaven.com/a/rocks_ground_05",
       "files": ["rocks_ground_05_4k.blend.zip (diff, nor_gl exr, rough, disp)"],
-      "local": "C:/Users/Joe/Downloads/GameAsset/Terrain"
+      "local": "<downloads>/GameAsset/Terrain"
     }
   }
 }

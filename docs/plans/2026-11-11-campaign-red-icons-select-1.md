@@ -5,7 +5,7 @@ cannot be clicked to choose between missions. Keep markers red.
 
 ## Fixture and reproduction
 
-Existing save: `C:/Users/Joe/.mechcommander2/savegame/after_mission_mc2_06.fit`.
+Existing save: `<home>/.mechcommander2/savegame/after_mission_mc2_06.fit`.
 Its General block identifies `data/campaign/campaign.fit`, Carver V Campaign,
 group 5, one completed mission (`Mission0 = 0`, meaning `mc2_06`), current
 mission `mc2_07` (Sector Occupation: Garrison), CBills 829060.

@@ -145,7 +145,7 @@ only, check before shipping; PolyHaven is CC0 and safe); (4) whether old mc2_01 
 | marble cliff | `marble_cliff_01_2k.gltf.zip`, `marble_cliff_01_disp_4k.png` | PolyHaven-style, CC0, already used for the mat5 cliff slot |
 | shoreline | `sandshoreline.glb` | candidate for the beach strip |
 | PolyHaven-style packs | aerial_beach_01, aerial_grass_rock, rocks_ground_02/03/05/06, dirt_aerial_03, forest_ground_04, dry_riverbed_rock, rocky_trail, gravel_road, concrete_*, snow_field, moon_macro, Grass001, Road004 | .blend or .gltf zips; material sets for terrain classes |
-| Gaea | `C:/Users/Joe/Documents/Gaea/` (Builds/MC2_test, Builds/test, Projects, Presets); Gaea 2 under Program Files/QuadSpinner; installer in Downloads | terrain generator; import path exists |
+| Gaea | `<home>/Documents/Gaea/` (Builds/MC2_test, Builds/test, Projects, Presets); Gaea 2 under Program Files/QuadSpinner; installer in Downloads | terrain generator; import path exists |
 | Epic | `G:/Epic Games/UE_5.7/Engine/Plugins/Bridge`, `MegascansPlugin` | plugins only, no Quixel library on disc |
 | Not found | Quixel library folders, `G:/Gaea`, `G:/Terrain` | |
 

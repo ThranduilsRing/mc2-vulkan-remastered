@@ -32,7 +32,7 @@ answered, the question is deleted below and the ruling applied.
 | arch 2.8 table | AMD RGP + RGD "agent-run" | no Radeon Developer Panel on the host (`C:/Program Files/AMD` has no RDP; `where` empty) | owner installs RDP; until then "not available" |
 | arch 2.8 table | RenderDoc python API | `renderdoccmd.exe` + `renderdoc.dll` + bundled python36 present; no `pymodules/`; `import renderdoc` [unverified] | first step of any RenderDoc task is a 5-line import probe |
 | arch 2.8 table | GFXReconstruct | VulkanSDK 1.4.350: layer, `gfxrecon-capture.py`, `-convert`, `-replay`, `-info` all present | runs autonomously; VK only (fine) |
-| arch 2.8 table | Tracy `tracy-csvexport` | present in `C:/Users/Joe/Downloads/TracyProfiler/` (capture, csvexport, profiler), not on PATH | the capture script takes the path |
+| arch 2.8 table | Tracy `tracy-csvexport` | present in `<downloads>/TracyProfiler/` (capture, csvexport, profiler), not on PATH | the capture script takes the path |
 | arch 2.8 table | jscpd / cppcheck | neither installed; node + npm present (`npx jscpd` needs one network fetch); `clang-tidy` (LLVM) and `appverif` present | jscpd = owner-approved install; cppcheck = Linux arc |
 | arch 2.8 | validation layer "not graded" | true: `vulkan_context.cpp:68` counts `validationErrors` into health; no script reads it (grep scripts/ tools/ = 0) | one smoke row (lane 2, 2 h) |
 | arch 2.9 / 7.8 | `LINUX_BUILD` deleted, `#else` arms dead | ruling 4 (2026-10-11): keep portability seams, do not delete the Linux arm, rename the misnomer later | reword: rename, keep |

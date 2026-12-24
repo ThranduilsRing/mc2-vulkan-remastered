@@ -77,7 +77,7 @@ Step 4 decision points ANSWERED 2026-10-11: no external modder tools on the C++ 
 ## Pointers
 - Log: `.claude/cleanup/HANDOFF-LOG.md`. Reviews: `meta-review-2026-10-11.md` (ordering, proof gaps, step 4/5 bar), `opus-modernization-review.md` + `opus-consistency-review.md` (roadmap S1–S5, D1–D11), `cxx23-step3-review.md`, `legacy-deletions-review.md`, `legacy-subsystem-audit.md`, `split-batch-review-2026-10-10.md`, `typed-gate-registry-g*-review.md`, `tier1-flake-log.md`.
 - Plans (all `.claude/cleanup/`): `giant-file-split-plan.md`, `cxx17-strangler-plan.md`, `seam2-gpu-structs-plan.md`, `logging-facade-plan.md`, `offline-checks-plan.md`, `checks-and-lanes-plan.md`, `from-scratch-review.md`, `hires-heightmap-plan.md`.
-- Memory: `C:/Users/Joe/.claude/projects/A--Games-mc2-opengl-src/memory/MEMORY.md` (its RESUME line must point at this file); rule files `project-session-rules-2026-10-09`, `project-gate-deletion-decisions-2026-10-09`.
+- Memory: `<home>/.claude/projects/A--Games-mc2-opengl-src/memory/MEMORY.md` (its RESUME line must point at this file); rule files `project-session-rules-2026-10-09`, `project-gate-deletion-decisions-2026-10-09`.
 - Pre-restructure handoff (full prose): `git show 204898a0b:.claude/cleanup/ORCHESTRATOR-HANDOFF.md`.
 
 ## Session exit bar
