@@ -12,6 +12,7 @@
 #include "Gates/gate_cold.h"   // str<>()
 #include "brain_execution_policy.h"
 #include "game_rules.h"
+#include "warrior_ai_rules.h"
 #include "mc2fmt.h"
 #include "brain_value_count.h"
 #include <iterator>
@@ -263,7 +264,10 @@ long MechWarrior::runBrain (void) {
 				if (tacOrder.code != TACTICAL_ORDER_NONE) {
 					if (getCommander() == Commander::home)
 						setPlayerTacOrder(tacOrder);
-					else
+					// With the TechBrain option the goal plan's repeat of the order it already follows is no new order: written every step it kept
+					// techBrainThink (which returns while a new order waits) from ever acting.
+					else if (mc2::warrior_ai::goalPlanWritesOrder(mc2::brainpolicy::techBrain() && mc2::rules::current().ai >= 2, tacOrder.code == curTacOrder.code,
+							 tacOrder.targetWID == curTacOrder.targetWID, tacOrder.getWayPoint(0) == curTacOrder.getWayPoint(0)))
 						setGeneralTacOrder(tacOrder);
 				}
 				}

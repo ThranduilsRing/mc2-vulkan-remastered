@@ -33,4 +33,10 @@ constexpr bool techBrainEngaged(bool authoredPursuit, bool withdrawing, bool own
 constexpr bool techBrainCountsContacts(bool authoredPursuit, bool withdrawing) { return authoredPursuit || withdrawing; }
 constexpr bool techBrainMoraleStepRuns(int candidates, bool withdrawing) { return candidates > 0 || withdrawing; }
 
+// Goal plan (runBrain): with the TechBrain option the plan's repeat of the order the unit already follows is not written again. A
+// written order is a new order and keeps techBrainThink from acting that step; stock AI keeps writing it (its steps stay as they are).
+constexpr bool goalPlanWritesOrder(bool techBrain, bool sameCode, bool sameTarget, bool sameWayPoint) {
+	return !(techBrain && sameCode && sameTarget && sameWayPoint);
+}
+
 }  // namespace mc2::warrior_ai
