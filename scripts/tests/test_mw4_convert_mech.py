@@ -195,3 +195,21 @@ def test_gesture_velocities_scale_so_the_run_gesture_reaches_the_mw4_speed():
     out = mech.scale_gestures(ini, 2.0).splitlines()
     assert out[1:7] == ["f StartVel=24.000000", "f EndVel=24.000000", "[Gestures9]", "f StartVel=-24.000000", "[Gestures1]", "f StartVel=0.000000"]
     assert out[-1] == "st X=1"
+
+
+def test_play_rate_fits_the_planted_foot_to_the_body_and_retimed_scales_every_track():
+    nodes = [{"id": "l", "parent": "None", "pivot": [0, 0, 0], "relative_pivot": [0, 0, 0]}]
+    pivots = {"l": np.zeros(3)}
+    clip = {"l": {"frames": 11, "quats": None, "pos": [(0, 0, 12.0 * 5.01 / 30 * f) for f in range(11)]}}  # foot goes 12 m/s
+    feet = {"l": {"l": np.array([(0, 0, 0), (0, 1, 2)], float)}}
+    assert mech.fitted_rate(clip, nodes, pivots, feet, 6.0) == pytest.approx(0.5)
+    agl = struct.pack("<Ii", 0x100, 2)
+    for name in (b"a", b"b"):
+        agl += name.ljust(8, b"\0") + struct.pack("<iiffii", -1, 1, 30.0, 160.0, 16, 0) + bytes(16)
+    out = mech.retimed(agl, 2.0, 8)
+    assert [struct.unpack_from("<f", out, o)[0] for o in (8 + 8 + 8, 8 + 8 + 24 + 16 + 8 + 8)] == [60.0, 60.0]
+    assert len(out) == len(agl) and out[:16] == agl[:16]
+
+
+def test_light_mechs_carry_less_than_half_their_weight_so_empty_mass_stays_above_zero():
+    assert [mech.payload_for(t, 32.0) for t in (20.0, 35.0, 100.0)] == [10.0, 17.0, 32.0]

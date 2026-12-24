@@ -328,21 +328,45 @@ def posed(clip, nodes, pivots, verts, frame):
     return np.concatenate(out)
 
 
-def foot_slide(clip, nodes, pivots, feet, speed_mps, units_per_m=5.01):
-    """(rms slide in m/s, planted share of the frames, mean foot height span in world units).
-    A foot is planted while its mean height is within 0.2 m of its lowest; its slide is its mean backward
-    speed minus the body speed. `feet` is {"l": {node: verts}, "r": {...}}."""
+def _planted(clip, nodes, pivots, feet, units_per_m):
+    """([planted foot speeds in m/s], planted share of the frames, mean foot height span in world units)."""
     frames = next(iter(clip.values()))["frames"]
     if frames < 3 or any(not v for v in feet.values()):
         raise MechError("empty foot audit")
-    err, planted, spans = [], np.zeros(frames - 1, bool), []
+    speeds, planted, spans = [], np.zeros(frames - 1, bool), []
     for v in feet.values():
         p = np.array([posed(clip, nodes, pivots, v, f).mean(0) for f in range(frames)])
         down = p[:-1, 1] <= p[:, 1].min() + 0.2 * units_per_m
         planted |= down
         spans.append(float(np.ptp(p[:-1, 1][down])))
-        err += list((np.diff(p[:, 2]) * 30.0 / units_per_m - speed_mps)[down])
-    return float(np.sqrt(np.mean(np.square(err)))), float(planted.mean()), max(spans)
+        speeds += list((np.diff(p[:, 2]) * 30.0 / units_per_m)[down])
+    return speeds, float(planted.mean()), max(spans)
+
+
+def foot_slide(clip, nodes, pivots, feet, speed_mps, units_per_m=5.01):
+    """(rms slide in m/s, planted share of the frames, mean foot height span in world units).
+    A foot is planted while its mean height is within 0.2 m of its lowest; its slide is its mean backward
+    speed minus the body speed. `feet` is {"l": {node: verts}, "r": {...}}."""
+    speeds, share, span = _planted(clip, nodes, pivots, feet, units_per_m)
+    return float(np.sqrt(np.mean(np.square(np.array(speeds) - speed_mps)))), share, span
+
+
+def fitted_rate(clip, nodes, pivots, feet, body_mps, units_per_m=5.01):
+    """The play rate (times the clip's 30 frames a second) at which the planted feet slide least from `body_mps`:
+    the least squares fit of rate * foot speed to the body speed."""
+    v = np.array(_planted(clip, nodes, pivots, feet, units_per_m)[0])
+    return float(body_mps * v.sum() / np.square(v).sum())
+
+
+def retimed(agl, factor, name_size):
+    """The clip `agl` with every track's frame rate times `factor`: the same steps, played faster."""
+    out, o = bytearray(agl), 8
+    for _ in range(struct.unpack_from("<i", agl, 4)[0]):
+        o += name_size
+        _shape, _frames, fr, _tick, qb, pb = struct.unpack_from("<iiffii", agl, o)
+        struct.pack_into("<f", out, o + 8, fr * factor)
+        o += 24 + qb + pb
+    return bytes(out)
 
 
 def painted(rgba, paint=PAINT):
@@ -414,6 +438,16 @@ def build(arm, parts, skin_tga, stock, name, display, model):
                 c = clips[clip]
                 a = foot_slide(c, rig, at, feet, speed)
                 b = foot_slide(c, nodes, stock_pivots, stock["feet"], speed)
+                # the body goes `speed` times the speed scale: the clip plays at the rate where its planted feet keep up best
+                body = speed * speed_scale(model["run"], stock["run_mps"])
+                rate = fitted_rate(c, rig, at, feet, body)
+                if not 0.2 <= rate <= 5:
+                    raise MechError("the %s clip needs a play rate of %.2f times: not a walk" % (clip, rate))
+                files["data/tgl/%s_%s.agl" % (stem, clip)] = retimed(stock[clip], rate, gltf_to_agl.NODE_ID)
+                report["play_rate_" + clip] = round(rate, 3)
+                report["slide_%s_before_after_mps" % clip] = [round(foot_slide(c, rig, at, feet, body)[0], 2),
+                                                              round(foot_slide(c, rig, at, feet, body / rate)[0] * rate, 2)]
+                report["body_%s_mps" % clip] = round(body, 2)
                 report["foot_slide_" + clip] = dict(zip(
                     ("body_mps", "mw4_mps", "mw4_planted", "mw4_span_wu", "stock_mps", "stock_planted", "stock_span_wu"),
                     (round(x, 2) for x in (speed, *a, *b))))
@@ -422,11 +456,12 @@ def build(arm, parts, skin_tga, stock, name, display, model):
     if not all(found):
         raise MechError("host table lacks Tonnage or Load Index")
     tonnage, payload = (float(m[1]) for m in found)
-    tonnage = model["tons"]  # the table and the chassisdef weigh the same; the host's payload stays
+    tonnage = model["tons"]  # the table and the chassisdef weigh the same
+    payload = payload_for(tonnage, payload)
     report["tons"], report["run_mps"] = tonnage, model["run"]
     report["speed_scale"] = round(speed_scale(model["run"], stock["run_mps"]), 4)
     report["not_fed"] = "host values kept: turn rate, torso twist, jump, walk gait, fields 108/700/720-728"
-    ini = scale_gestures(recipe.make_ini(stock["ini"].decode("latin-1"), HOST).replace(recipe.MESH, stem),
+    ini = scale_gestures(recipe.make_ini(stock["ini"].decode("latin-1"), HOST, stem + "_walk").replace(recipe.MESH, stem),
                          speed_scale(model["run"], stock["run_mps"]))
     fit_text = (recipe.CHASSISDEF.replace("howto:boxwalker", "mw4:" + name).replace(recipe.STEM, stem)
                 .replace(" (docs/howto/add-a-mech.md)", "").replace("f Tonnage = 30.0", "f Tonnage = %.1f" % tonnage)
@@ -436,6 +471,10 @@ def build(arm, parts, skin_tga, stock, name, display, model):
     tga = _tga(im.convert("RGBA"))
     files.update({"data/tgl/%s.ini" % stem: ini.encode("latin-1"), "data/tgl/%s.tga" % stem: tga,
                   "data/tgl/128/%s.tga" % stem: tga,
+                  "data/anim_overrides/%s_run.agl" % stem: files["data/tgl/%s_run.agl" % stem],
+                  "data/anim_overrides/anims.json": json.dumps({"overrides": [{
+                      "type": "anim", "replaces": "mech:" + stem, "gesture": "Run", "source": stem + "_run.agl",
+                      "fallback": "stock"}]}, indent=2).encode("ascii"),
                   "data/objects/%s.csv" % stem: chassis_table(
                       recipe.make_csv(stock["csv"], display), display, tonnage, model["run"]),
                   "data/defs/chassis/mw4/%s/chassisdef.fit" % name: fit_text.replace("\n", "\r\n").encode("ascii"),
@@ -445,6 +484,11 @@ def build(arm, parts, skin_tga, stock, name, display, model):
                       "description": "Converted on this PC from the player's own files. Do not share."},
                       indent=2) + "\n").encode("ascii")})
     return files, report
+
+
+def payload_for(tons, host_payload):
+    """The host's loadout comes along: its weight, at most half the tonnage, so EmptyMass stays above 0."""
+    return min(host_payload, float(int(tons / 2)))
 
 
 def speed_scale(run, host_run):

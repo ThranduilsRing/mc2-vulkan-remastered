@@ -504,3 +504,14 @@ def test_a_map_with_water_sets_the_level_and_marks_the_vertices_at_or_below_it(t
     mission.write(tmp_path / "out", "mw4_x", files, pak)
     v = np.frombuffer(packet((tmp_path / "out/data/missions/mw4_x.pak").read_bytes(), 0), VERTEX).reshape(60, 60)
     assert v["water"].sum() == 60 * 60 - 1 and v["water"][20, 42] == 0 and rep["water_vertices"] == 60 * 60 - 1
+
+
+def test_run_clips_of_the_mechs_go_into_the_mission_with_one_manifest_entry_each(tmp_path):
+    for m in ("argus", "flea"):
+        (tmp_path / ("mw4_" + m) / "data" / "tgl").mkdir(parents=True)
+        (tmp_path / ("mw4_" + m) / "data" / "tgl" / ("mw4_%s_run.agl" % m)).write_bytes(m.encode())
+    files = mission.run_overrides(tmp_path, ["argus", "flea"])
+    entries = json.loads(files["data/anim_overrides/anims.json"])["overrides"]
+    assert [(e["replaces"], e["gesture"], e["source"]) for e in entries] == [
+        ("mech:mw4_argus", "Run", "mw4_argus_run.agl"), ("mech:mw4_flea", "Run", "mw4_flea_run.agl")]
+    assert files["data/tgl/mw4_flea_run.agl"] == files["data/anim_overrides/mw4_flea_run.agl"] == b"flea"
