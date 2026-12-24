@@ -394,6 +394,7 @@ void MechWarrior::init (bool create) {
 	lastFailedJumpGoalCellR = -1;
 	lastFailedJumpGoalCellC = -1;
 	lastJumpFailFrame = kNoJumpFailFrame;
+	scriptFight = {};	// a reused pilot slot starts with the stock fight
 
 	if (create)
 	{
@@ -908,6 +909,7 @@ void MechWarrior::clear (void) {
 	lastFailedJumpGoalCellR = -1;
 	lastFailedJumpGoalCellC = -1;
 	lastJumpFailFrame = kNoJumpFailFrame;
+	scriptFight = {};
 	clearMoveOrders();
 	//for (i = 0; i < 2; i++) {
 	//	moveOrders.path[i] = new MovePath;

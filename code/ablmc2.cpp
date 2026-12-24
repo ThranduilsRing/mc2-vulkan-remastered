@@ -251,6 +251,19 @@ static void logAblFunctionTableCapacity (void)
 	fflush(stdout);
 }
 
+// 1173 unit fight bindings (ablmc2_state.cpp, ablmc2_orders.cpp). Declared here: ablmc2_internal.h is a CRLF file that
+// any edit would rewrite whole.
+void execGetUnitDamage (void);
+void execGetUnitDmgPts (void);
+void execSetUnitAttackRate (void);
+void execSetUnitGunnery (void);
+void execSetUnitAutoTarget (void);
+void execSetUnitAttackRadius (void);
+void execSetUnitPreferredTarget (void);
+void execSetUnitSensorVisible (void);
+void execOrderUnitTurnTo (void);
+void execOrderUnitShootAt (void);
+
 void initABL (void) {
 
 	abl::resetEventBudgets();
@@ -587,6 +600,18 @@ void initABL (void) {
 	ABLi_addFunction("iscurtacordermoveorder", false, nullptr, "b", execIsCurTacOrderMoveOrder);
 	ABLi_addFunction("getcurtacordertime",   false, nullptr,  "r",  execGetCurTacOrderTime);
 	ABLi_addFunction("clearmoveorders",      false, nullptr,  nullptr, execClearMoveOrdersOmni);
+
+	// 1173: one unit's damage, fight settings and two orders (code/script_fight.h). Defaults are the stock fight.
+	ABLi_addFunction("getunitdamage",        false, "i",   "i",  execGetUnitDamage);
+	ABLi_addFunction("getunitdmgpts",        false, "i",   "i",  execGetUnitDmgPts);
+	ABLi_addFunction("setunitattackrate",    false, "ii",  "i",  execSetUnitAttackRate);
+	ABLi_addFunction("setunitgunnery",       false, "ii",  "i",  execSetUnitGunnery);
+	ABLi_addFunction("setunitautotarget",    false, "ib",  "b",  execSetUnitAutoTarget);
+	ABLi_addFunction("setunitattackradius",  false, "ir",  "r",  execSetUnitAttackRadius);
+	ABLi_addFunction("setunitpreferredtarget", false, "iii", "i", execSetUnitPreferredTarget);
+	ABLi_addFunction("setunitsensorvisible", false, "ib",  "b",  execSetUnitSensorVisible);
+	ABLi_addFunction("orderunitturnto",      false, "ir",  "i",  execOrderUnitTurnTo);
+	ABLi_addFunction("orderunitshootat",     false, "iR",  "i",  execOrderUnitShootAt);
 
 
 	logAblFunctionTableCapacity();

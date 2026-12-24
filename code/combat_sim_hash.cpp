@@ -2,6 +2,8 @@
 #include "objmgr_internal.h"
 #include "save_archive.h"
 #include "mech_value_codec.h"
+#include "warrior.h"
+#include "script_fight.h"
 
 std::uint64_t combatSimulationHash(GameObjectManager& manager)
 {
@@ -18,7 +20,12 @@ std::uint64_t combatSimulationHash(GameObjectManager& manager)
         auto tangible = object->getTangible();
         auto falling = object->getFlag(OBJECT_FLAG_FALLING);
         state(i, id, kind, status, position.x, position.y, position.z, rotation, damage, tangible, falling);
-        if (auto* mover = dynamic_cast<Mover*>(object)) combatMoverFields(state, *mover);
+        if (auto* mover = dynamic_cast<Mover*>(object)) {
+            combatMoverFields(state, *mover);
+            // mission-script fight settings: nothing for a default unit, so a stock hash keeps its bytes
+            auto* pilot = mover->getPilot();
+            if (pilot) mc2::scriptfight::hashFields(state, pilot->scriptFightRef());
+        }
         if (auto* mech = dynamic_cast<BattleMech*>(object)) {
             mc2::save::heatFields(state, mech->heatState);
             state(mech->heatState.capacity, mech->chassisHeatPoints, mech->heatSinkAdjustmentPoints);

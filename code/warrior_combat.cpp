@@ -201,6 +201,9 @@ long MechWarrior::combatDecisionTree (void) {
 					myVehicle->suppressionFire = true;
 				}
 			}
+			// orderunitturnto: an attack-point order of type none that only turns the unit.
+			if (scriptFight.faceOnly && (curTacOrder.attackParams.type == ATTACK_NONE))
+				return(result);
 		}
 	}
 	else
@@ -340,7 +343,9 @@ long MechWarrior::combatDecisionTree (void) {
 			{
 				if (!target || (target && (damageDoneToTarget < target->getDestructLevel())))
 				{
-					if ( attackType != ATTACK_CONSERVING_AMMO || myVehicle->getWeaponIsEnergy(weaponIndex))
+					// setunitattackrate: a rate below 100 skips shots evenly; the full rate takes every shot (stock).
+					if (( attackType != ATTACK_CONSERVING_AMMO || myVehicle->getWeaponIsEnergy(weaponIndex)) &&
+						mc2::scriptfight::takeShot(scriptFight.attackRate, scriptFight.shotCredit))
 					{
 						float dmgDone = 0.0f;
 						if ( NO_ERR == myVehicle->fireWeapon(target, targetTime, myVehicle->numOther + curWeapon, attackType, aimLocation, targetPoint, dmgDone) ) {
@@ -576,11 +581,90 @@ void MechWarrior::updateActions (void) {
 		}
 	}
 
-	if (combatUpdate <= scenarioTime)
+	if (combatUpdate <= scenarioTime) {
+		applyScriptFightTarget();
 		combatDecisionTree();
+	}
 
 	movementDecisionTree();
 }
+
+void MechWarrior::applyScriptFightTarget (void) {
+
+	// Default settings (every stock unit) return here and change nothing.
+	if (!scriptFight.steersTarget() || curTacOrder.isCombatOrder())
+		return;
+
+	GameObjectPtr current = getLastTarget();
+	if (!current)
+		return;	// the settings choose among the fights the unit is in; they start none
+
+	if (!scriptFight.autoTarget) {
+		setLastTarget(nullptr);
+		return;
+	}
+
+	MoverPtr myVehicle = getVehicle();
+	const auto usable = [&](GameObjectPtr object) {
+		return object && (object != current) && !object->isDestroyed() && !object->isDisabled() &&
+			object->isEnemy(myVehicle->getTeam()) && (myVehicle->distanceFrom(object->getPosition()) <= attackRadius);
+	};
+
+	GameObjectPtr pick = nullptr;
+	if (scriptFight.preferredWID != 0) {
+		GameObjectPtr preferred = ObjectManager->getByWatchID(static_cast<unsigned long>(scriptFight.preferredWID));
+		if (usable(preferred))
+			pick = preferred;
+	}
+	if (!pick && (scriptFight.preferredClass >= 0) && (static_cast<long>(current->getObjectClass()) != scriptFight.preferredClass)) {
+		// the unit's attackers in their array order (deterministic): the first of the preferred class within reach
+		for (long i = 0; i < numAttackers; i++) {
+			GameObjectPtr attacker = ObjectManager->getByWatchID(static_cast<unsigned long>(attackers[i].WID));
+			if (attacker && (static_cast<long>(attacker->getObjectClass()) == scriptFight.preferredClass) && usable(attacker)) {
+				pick = attacker;
+				break;
+			}
+		}
+	}
+	if (!pick)
+		return;
+
+	setLastTarget(pick);
+	weaponsStatusResult = calcWeaponsStatus(pick, weaponsStatus);
+}
+
+// SFIT save section: the fight settings of every pilot whose settings are not default. Absent = every unit default.
+namespace mc2::save {
+
+Bytes saveScriptFightSection() {
+	std::vector<scriptfight::Entry> entries;
+	for (std::uint32_t i = 0; i < MAX_WARRIORS; ++i) {
+		MechWarrior* w = MechWarrior::warriorList[i];
+		if (w && w->isUsed() && !w->scriptFightRef().isDefault())
+			entries.push_back({i, w->scriptFightRef()});
+	}
+	return scriptfight::encodeSection(entries);
+}
+
+bool restoreScriptFightSection(std::span<const std::uint8_t> payload, std::uint32_t version) {
+	std::vector<scriptfight::Entry> staged;
+	if (!scriptfight::decodeSection(version, payload, MAX_WARRIORS, staged))
+		return false;
+	for (const auto& e : staged)
+		if (!MechWarrior::warriorList[e.index] || !MechWarrior::warriorList[e.index]->isUsed())
+			return false;
+	for (const auto& e : staged)
+		MechWarrior::warriorList[e.index]->scriptFightRef() = e.settings;
+	return true;
+}
+
+void clearScriptFight() {
+	for (std::uint32_t i = 0; i < MAX_WARRIORS; ++i)
+		if (MechWarrior::warriorList[i])
+			MechWarrior::warriorList[i]->scriptFightRef() = {};
+}
+
+}  // namespace mc2::save
 
 //extern L_INTEGER startCk;
 //extern L_INTEGER endCk;

@@ -71,6 +71,23 @@ The source repository has two more:
 - `mods/my-explosions/`: the effect worked example. One file, `data/effects/defs/Fireball.fxdef.json`, retunes the stock `Fireball` explosion. See [modding-effects.md](modding-effects.md).
 - `mods/modern-tree-pack-v1/`: source only, not usable. It is the recipe for modern tree models cooked through the asset pipeline; its cooked meshes and third-party source models are not in the repository.
 
+## Script functions for one unit's fight
+
+A mission script (`.abl`) can call these. Each one names its unit by part id. A unit that does nothing with them fights as in the stock game. In a multiplayer match they act only on the host, and a client gets the "nothing changed" answer. `setunitsensorvisible` does nothing in multiplayer. A building or turret has no pilot, so only the two damage functions answer for it.
+
+| Function | What it does |
+|---|---|
+| `getunitdamage(unit) : integer` | Damage in percent for a mech, vehicle, building or turret. For a mech or vehicle it is the armour and structure lost. `getobjectdamage` keeps its stock answer, which is 0 for a mech. |
+| `getunitdmgpts(unit) : integer` | The same damage in points. |
+| `setunitattackrate(unit, percent) : integer` | The unit takes this share of its shots, 0 to 100, spread evenly. 100 is stock. Returns the old value, or -1. |
+| `setunitgunnery(unit, skill) : integer` | Gunnery for this mission only, 0 to 100. The career skill stays the same. Returns the old value, or -1. |
+| `setunitautotarget(unit, on) : boolean` | FALSE: the unit fires only under an attack order, never at a target it picked itself. Returns the old setting. |
+| `setunitattackradius(unit, radius) : real` | The range at which the unit breaks off from a target it was not ordered to attack (`setattackradius` for a named unit). Returns the old radius, or -1.0. |
+| `setunitpreferredtarget(unit, target, class) : integer` | With no attack order, the unit switches to `target` (part id, 0 = none) when it is an enemy in reach. Otherwise it switches to its first attacker of object class `class` (the `objectclass` value, -1 = none). Returns 0, or -1. |
+| `setunitsensorvisible(unit, on) : boolean` | FALSE: no sensor shows the unit, only sight does. Single player only. Returns the old setting. |
+| `orderunitturnto(unit, heading) : integer` | The unit turns on the spot to face `heading` degrees, measured the way the engine measures a unit's facing. It holds fire until its next order. A mech stops turning once the heading is inside its fire arc. |
+| `orderunitshootat(unit, point) : integer` | The unit fires at the ground point `point` (real[3]) from where it stands. |
+
 ## Debug keys
 
 The player panels (Graphics Options, Renderer Features, Object Inspector, Frame Inspector, Tune Mode) open with Ctrl+Shift chords; see [howto/editors/debug-tools.md](howto/editors/debug-tools.md).

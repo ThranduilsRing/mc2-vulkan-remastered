@@ -2,6 +2,7 @@
 // Declared in ablmc2_internal.h; registered, in order, by initABL in ablmc2.cpp.
 #include "ablmc2_internal.h"
 #include "abl_script_events.h"
+#include "script_fight.h"
 #include "mc2fmt.h"
 #include <algorithm>
 #include <iterator>
@@ -554,5 +555,197 @@ void execCoreEject (void) {
 	if (CurWarrior)
 		result = CurWarrior->coreEject();
 
+	ABLi_pushInteger(result);
+}
+
+//---------------------------------------------------------------------------
+// Unit fight settings and orders (1173, code/script_fight.h). Each names its unit by part id and acts on that unit's pilot
+// only, whoever's brain runs. A unit without a pilot (building, turret), an unknown id, or a multiplayer client gets the
+// failure answer and nothing changes. The defaults are the stock fight.
+
+static MechWarriorPtr unitPilot (long partId) {
+
+	GameObjectPtr obj = getObject(partId);
+	if (!obj || !obj->isMover())
+		return nullptr;
+	return static_cast<MoverPtr>(obj)->getPilot();
+}
+
+static bool unitFightAllowed (void) {
+
+	return mc2::scriptfight::allowed(MPlayer != nullptr, MPlayer && MPlayer->isServer());
+}
+
+void execSetUnitAttackRate (void) {
+
+	//	setunitattackrate(unit, percent): the share of its shots the unit takes, 0..100 (100 = stock).
+	//		RETURN: integer		previous percent, -1 if nothing changed
+
+	long partId = ABLi_popInteger();
+	long rate = ABLi_popInteger();
+
+	long result = -1;
+	MechWarriorPtr pilot = unitPilot(partId);
+	if (pilot && unitFightAllowed()) {
+		auto& fight = pilot->scriptFightRef();
+		result = fight.attackRate;
+		fight.attackRate = mc2::scriptfight::clampRate(rate);
+		if (fight.attackRate == 100)
+			fight.shotCredit = 0;	// back to the stock fight
+	}
+	ABLi_pushInteger(result);
+}
+
+void execSetUnitGunnery (void) {
+
+	//	setunitgunnery(unit, skill): the pilot's gunnery for this mission, 0..100. The career skill (skillRank) is untouched.
+	//		RETURN: integer		previous gunnery, -1 if nothing changed
+
+	long partId = ABLi_popInteger();
+	long skill = ABLi_popInteger();
+
+	long result = -1;
+	MechWarriorPtr pilot = unitPilot(partId);
+	if (pilot && unitFightAllowed()) {
+		result = pilot->getSkill(MWS_GUNNERY);
+		pilot->setSkill(MWS_GUNNERY, mc2::scriptfight::clampGunnery(skill));
+	}
+	ABLi_pushInteger(result);
+}
+
+void execSetUnitAutoTarget (void) {
+
+	//	setunitautotarget(unit, on): false = the unit fires only under an attack order, never at a target it picked itself.
+	//		RETURN: boolean		previous setting (TRUE when nothing changed)
+
+	long partId = ABLi_popInteger();
+	bool on = ABLi_popBoolean();
+
+	bool result = true;
+	MechWarriorPtr pilot = unitPilot(partId);
+	if (pilot && unitFightAllowed()) {
+		auto& fight = pilot->scriptFightRef();
+		result = fight.autoTarget;
+		fight.autoTarget = on;
+	}
+	ABLi_pushBoolean(result);
+}
+
+void execSetUnitAttackRadius (void) {
+
+	//	setunitattackradius(unit, radius): the range at which the unit breaks off from a target it was not ordered to attack
+	//	(setattackradius, for one named unit).
+	//		RETURN: real		previous radius, -1.0 if nothing changed
+
+	long partId = ABLi_popInteger();
+	float radius = ABLi_popReal();
+
+	float result = -1.0f;
+	MechWarriorPtr pilot = unitPilot(partId);
+	if (pilot && unitFightAllowed() && (radius >= 0.0f)) {
+		result = pilot->getAttackRadius();
+		pilot->setAttackRadius(radius);
+	}
+	ABLi_pushReal(result);
+}
+
+void execSetUnitPreferredTarget (void) {
+
+	//	setunitpreferredtarget(unit, target, class): without an attack order the unit switches to `target` (part id, 0 = none)
+	//	when it is an enemy in reach, else to its first attacker of object class `class` (as objectclass returns, -1 = none).
+	//		RETURN: integer		0, or -1 if nothing changed (also for an unknown target id)
+
+	long partId = ABLi_popInteger();
+	long targetId = ABLi_popInteger();
+	long objectClass = ABLi_popInteger();
+
+	long result = -1;
+	MechWarriorPtr pilot = unitPilot(partId);
+	GameObjectPtr target = (targetId != 0) ? getObject(targetId) : nullptr;
+	if (pilot && unitFightAllowed() && ((targetId == 0) || target) && (objectClass >= -1)) {
+		auto& fight = pilot->scriptFightRef();
+		fight.preferredWID = target ? static_cast<std::int32_t>(target->getWatchID()) : 0;
+		fight.preferredClass = static_cast<std::int32_t>(objectClass);
+		result = 0;
+	}
+	ABLi_pushInteger(result);
+}
+
+void execSetUnitSensorVisible (void) {
+
+	//	setunitsensorvisible(unit, on): false = no sensor shows the unit (only sight does). Single player only.
+	//		RETURN: boolean		previous setting (TRUE when nothing changed)
+
+	long partId = ABLi_popInteger();
+	bool on = ABLi_popBoolean();
+
+	bool result = true;
+	GameObjectPtr obj = getObject(partId);
+	MechWarriorPtr pilot = unitPilot(partId);
+	if (pilot && mc2::scriptfight::sensorAllowed(MPlayer != nullptr)) {
+		result = obj->getFlag(OBJECT_FLAG_SENSOR);
+		obj->setFlag(OBJECT_FLAG_SENSOR, on);
+		pilot->scriptFightRef().sensorHidden = !on;
+	}
+	ABLi_pushBoolean(result);
+}
+
+void execOrderUnitTurnTo (void) {
+
+	//	orderunitturnto(unit, heading): the unit turns on the spot to face `heading` degrees (the getRotation convention)
+	//	and fires nothing until its next order. A mech stops turning once the heading is inside its fire arc.
+	//		RETURN: integer		tacorder result, TACORDER_FAILURE if nothing changed
+
+	long partId = ABLi_popInteger();
+	float heading = ABLi_popReal();
+
+	if (ABLi_getSkipOrder()) {
+		ABLi_pushInteger(1);
+		return;
+	}
+
+	long result = TACORDER_FAILURE;
+	GameObjectPtr obj = getObject(partId);
+	MechWarriorPtr pilot = unitPilot(partId);
+	if (pilot && unitFightAllowed()) {
+		glm::vec3 facing(0.0f, -1.0f, 0.0f);	// GameObject::getRotationVector's rule
+		Rotate(facing, -heading);
+		glm::vec3 point = obj->getPosition() + facing * mc2::scriptfight::kTurnPointDistance;
+		result = pilot->orderAttackPoint(false, ORDER_ORIGIN_COMMANDER, point, std::to_underlying(ATTACK_NONE),
+			std::to_underlying(ATTACKMETHOD_RANGED), std::to_underlying(FIRERANGE_CURRENT), TACORDER_PARAM_NONE);
+		pilot->scriptFightRef().faceOnly = true;
+	}
+	ABLi_pushInteger(result);
+}
+
+void execOrderUnitShootAt (void) {
+
+	//	orderunitshootat(unit, point): the unit fires at the ground point from where it stands (no pursuit).
+	//		PARAMS:	integer		unit part id
+	//				real[3]		point
+	//		RETURN: integer		tacorder result, TACORDER_FAILURE if nothing changed
+
+	long partId = ABLi_popInteger();
+	float* coordList = ABLi_popRealPtr();
+
+	if (s_ablArgGuard && !coordList) {
+		abl_arg_guard_log("execOrderUnitShootAt", "coordList");
+		ABLi_pushInteger(TACORDER_FAILURE);
+		return;
+	}
+
+	if (ABLi_getSkipOrder()) {
+		ABLi_pushInteger(1);
+		return;
+	}
+
+	long result = TACORDER_FAILURE;
+	MechWarriorPtr pilot = unitPilot(partId);
+	if (pilot && coordList && unitFightAllowed()) {
+		glm::vec3 point(coordList[0], coordList[1], coordList[2]);
+		pilot->scriptFightRef().faceOnly = false;
+		result = pilot->orderAttackPoint(false, ORDER_ORIGIN_COMMANDER, point, std::to_underlying(ATTACK_TO_DESTROY),
+			std::to_underlying(ATTACKMETHOD_RANGED), std::to_underlying(FIRERANGE_CURRENT), TACORDER_PARAM_NONE);
+	}
 	ABLi_pushInteger(result);
 }

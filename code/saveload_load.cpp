@@ -6,6 +6,7 @@
 #include "save_archive.h"
 #include "save_sections.h"
 #include "unit_stance.h"
+#include "script_fight.h"
 #include "save_brain_section.h"
 #include "brain_execution_policy.h"
 #include "save_fix_section.h"
@@ -816,6 +817,10 @@ static void applySaveSections(std::string_view fileName, const mc2::save::Sectio
     if (const auto* stances = sections.find(mc2::save::tagStance)) {
         if (!mc2::stance::restoreSection(stances->payload)) reject("stance_section");
     } // default: every unit Default (a save from before stances)
+    mc2::save::clearScriptFight();
+    if (const auto* fight = sections.find(mc2::save::tagScriptFight)) {
+        if (!mc2::save::restoreScriptFightSection(fight->payload, fight->version)) reject("scriptfight_section");
+    } // default: every unit fights as stock (no script set a fight setting, or an older save)
     if (const auto* triggers = sections.find(mc2::save::tagTriggerAreas)) {
         if (!Mover::triggerAreaMgr || !Mover::triggerAreaMgr->restoreSection(triggers->payload, triggers->version)) reject("trigger_section");
     } else { // default: the fresh manager loadAblAndManagers built
