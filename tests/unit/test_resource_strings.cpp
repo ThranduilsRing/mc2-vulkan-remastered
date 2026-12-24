@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "utilities.h"
 #include "gameos_resource.hpp"
+#include "resource_string_shims.h"
 #include "../../code/unit_name_slot.h"
 #include "../../code/unit_display_name.h"
 #include "utils/mc2log.h"
@@ -11,26 +12,6 @@
 #include <cstring>
 #include <string>
 #include <vector>
-
-// A scripted provider boundary; both public loaders link from the production TU.
-struct gos_StringRes {
-    const char* text = "";
-    unsigned int calls = 0;
-    DWORD lastId = 0;
-    bool present = true;
-};
-
-std::optional<std::size_t> gos_ResourceStringLength(HSTRRES handle, DWORD)
-{
-    return handle->present ? std::optional<std::size_t>(handle->text ? std::strlen(handle->text) : 0) : std::nullopt;
-}
-
-const char* __stdcall gos_GetResourceString(HSTRRES handle, DWORD id)
-{
-    ++handle->calls;
-    handle->lastId = id;
-    return handle->text;
-}
 
 namespace {
 

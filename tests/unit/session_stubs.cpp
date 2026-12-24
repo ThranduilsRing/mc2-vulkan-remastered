@@ -3,7 +3,10 @@
 #include "mission_init_frame.h"
 #include "objtype.h"
 #include "terrain.h"
+#include "resource_string_shims.h"
 #include <cstdlib>
+#include <cstring>
+#include <optional>
 
 // The FIT/heap spine is real; these are the surrounding session services used by the init phase.
 MultiPlayer* MPlayer = nullptr;
@@ -84,3 +87,16 @@ class FitIniFile;
 int loadPreferenceHotKeys(FitIniFile&) { return 0; }
 int savePreferenceHotKeys(std::string&) { return 0; }
 unsigned long long preferenceHotKeysFingerprint() { return 0; }
+
+// The scripted resource provider the production resource_strings.cpp links against (any selection of unit tests).
+std::optional<std::size_t> gos_ResourceStringLength(HSTRRES handle, DWORD)
+{
+    return handle->present ? std::optional<std::size_t>(handle->text ? std::strlen(handle->text) : 0) : std::nullopt;
+}
+
+const char* __stdcall gos_GetResourceString(HSTRRES handle, DWORD id)
+{
+    ++handle->calls;
+    handle->lastId = id;
+    return handle->text;
+}
