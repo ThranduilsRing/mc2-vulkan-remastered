@@ -4,6 +4,8 @@
 #include "pilot_journal.h"
 #include "pilot_weapon_groups.h"
 #include "pilot_targeting.h"
+#include "game_rules.h"
+#include "mission.h"
 #include "pilot_hud_layout.h"
 #include "pilot_camera.h"
 #include "command_replay.h"
@@ -148,6 +150,7 @@ struct Session {
 	glm::vec3 lanceSentPos{0.0f};
 	long orderMsgTick = -1000;                  // the tick of the last lance order the pilot gave: the HUD confirms it for a few seconds
 	LanceOrder orderMsgOrder = LanceOrder::None;
+	bool onlyNone = false;                      // pilot only: the force has no mech to drive (vehicles only), so the mission plays as usual
 	int orderMsgSent = 0;                       // mechs that took it; -1 = refused (no reticle point / no lock)
 };
 Session g;
@@ -178,6 +181,21 @@ BattleMech* pickLanceMech() {
 	const auto id = pickInitialMech({c, static_cast<std::size_t>(n)});
 	const auto found = std::find_if(c, c + n, [id](const MechCand& k) { return id && k.id == *id; });
 	return found == c + n ? nullptr : mechs[found - c];
+}
+
+// Pilot only: always the first own mech of the force, whatever is selected and also when it is down, so a lost mech never passes the seat on.
+BattleMech* pickOnlyMech() {
+	MechCand c[128]; BattleMech* mechs[128];
+	const int n = gatherCands(c, 128, mechs);
+	const auto found = std::find_if(c, c + n, [](const MechCand& k) { return k.own; });
+	return found == c + n ? nullptr : mechs[found - c];
+}
+
+// Pilot only: the player's mech is gone, so the mission is lost, as in MechWarrior 4. A mission already decided keeps its result.
+void loseMission() {
+	if (!mission || Mission::terminationCounterStarted) return;
+	mc2::fmt::print_out("[PILOT v1] tick={} event=pilot_only_lost\n", g.tick);
+	mission->forceTerminate(mis_PLAYER_LOST_BIG);
 }
 
 // Proof line: the tac-order codes of every own mech but the piloted one, so a swap script can check the lance orders survive.
@@ -484,12 +502,38 @@ void issueLanceOrder(LanceOrder o, const Aim& aim, bool repeat) {
 		tgt = g.lockTarget ? g.lockTarget : aim.target;
 		if (!tgt || tgt->isDestroyed()) { mc2::fmt::print_out("[PILOT v1] tick={} event=lance order=attack refused (no lock)\n", g.tick); g.orderMsgTick = g.tick; g.orderMsgOrder = o; g.orderMsgSent = -1; return; }
 	}
+	const auto attack = [](BattleMech* m, GameObjectPtr what) {
+		TacticalOrder t;
+		t.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_ATTACK_OBJECT);
+		t.targetWID = what->getWatchID();
+		t.attackParams.type = ATTACK_TO_DESTROY;
+		t.attackParams.method = ATTACKMETHOD_RANGED;
+		t.attackParams.range = FIRERANGE_OPTIMAL;
+		t.attackParams.pursue = true;
+		t.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
+		t.pack(nullptr, nullptr);
+		m->handleTacticalOrder(t);
+	};
 	int sent = 0;
 	for (int i = 0; i < n; ++i) {
 		BattleMech* m = mechs[i];
 		if (m == g.mech || !c[i].own || !c[i].alive || c[i].disabled || !m->getPilot()) continue;
 		MechWarriorPtr pl = m->getPilot();
-		if (o == LanceOrder::Follow || o == LanceOrder::Move) {
+		bool regroup = false;
+		if (o == LanceOrder::Free) {   // keeps the enemy it is on while that one lives, else takes the nearest detected one, else comes back to the pilot
+			const TacticalOrder* cur = pl->getCurTacOrder();
+			const GameObjectPtr on = repeat && cur->code == TACTICAL_ORDER_ATTACK_OBJECT ? ObjectManager->getByWatchID(cur->targetWID) : nullptr;
+			if (on && !on->isDestroyed() && !on->isDisabled()) { ++sent; continue; }
+			const auto metres = [m](const glm::vec3& p) { return glm::length(glm::vec2(p.x - m->getPosition().x, p.y - m->getPosition().y)) / worldUnitsPerMeter; };
+			MoverPtr nearest = nullptr;
+			for (long k = 0, nm = ObjectManager->getNumMovers(); k < nm; ++k) {
+				MoverPtr e = ObjectManager->getMover(k);
+				if (e && liveContact(e->isDestroyed(), e->isDisabled()) && detectedEnemy(e, m) && (!nearest || metres(e->getPosition()) < metres(nearest->getPosition()))) nearest = e;
+			}
+			if (nearest) { attack(m, nearest); ++sent; continue; }
+			regroup = metres(pp) > kFreeRegroupMeters;
+		}
+		if (o == LanceOrder::Follow || o == LanceOrder::Move || regroup) {
 			glm::vec3 d = centre;
 			const float side = (sent % 2 == 0) ? 1.0f : -1.0f;
 			d.x += side * (10.0f + 8.0f * static_cast<float>(sent / 2)) * wupm;   // each mech its own slot beside the point
@@ -497,17 +541,8 @@ void issueLanceOrder(LanceOrder o, const Aim& aim, bool repeat) {
 			d.z = land->getTerrainElevation(d);
 			pl->orderMoveToPoint(false, true, ORDER_ORIGIN_COMMANDER, d, -1, TACORDER_PARAM_RUN);
 		} else if (o == LanceOrder::Attack) {
-			TacticalOrder t;
-			t.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_ATTACK_OBJECT);
-			t.targetWID = tgt->getWatchID();
-			t.attackParams.type = ATTACK_TO_DESTROY;
-			t.attackParams.method = ATTACKMETHOD_RANGED;
-			t.attackParams.range = FIRERANGE_OPTIMAL;
-			t.attackParams.pursue = true;
-			t.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
-			t.pack(nullptr, nullptr);
-			m->handleTacticalOrder(t);
-		} else {
+			attack(m, tgt);
+		} else if (o == LanceOrder::Hold) {
 			pl->orderStop(false, true);
 		}
 		++sent;
@@ -684,7 +719,9 @@ void drawRoster(ImDrawList* dl, const HudLayout& L, const BattleMech* me, float 
 float actualMps(BattleMech* m, float dt);
 
 int forcedSection() { return g.section; }
-bool requested() { return mc2::gate::get<"MC2_PILOT_MODE">() || mc2::options::current().pilotMode; }
+bool pilotOnly() { return mc2::rules::current().pilotOnly && !mc2::net::active(); }
+bool ordersLocked() { return pilotOnly() && !g.onlyNone; }
+bool requested() { return mc2::gate::get<"MC2_PILOT_MODE">() || mc2::options::current().pilotMode || pilotOnly(); }
 bool enabled() { return pilotAvailable(requested(), mc2::net::active()); }
 
 // F8 in a network match: pilot mode is off there, so say so for a few seconds and change nothing.
@@ -709,7 +746,7 @@ void noteMenuPointer(std::string_view what, float mx, float my, int hit, float x
 	s_lastHit = hit; s_lastBx = bx; s_lastBy = by;
 	mc2::fmt::print_out("[PILOT v1] tick={} event=menu_pointer what={} x={:.0f} y={:.0f} hit={} rect={:.0f},{:.0f},{:.0f},{:.0f}\n", g.tick, what, mx, my, hit, x0, y0, x1, y1);
 }
-bool commandKeyPasses(bool isEscape) { return commandKeyPassesInPilotView(g.view == View::Tactical || !g.mech, s_menuOpen, isEscape); }
+bool commandKeyPasses(bool isEscape) { return ordersLocked() ? isEscape : commandKeyPassesInPilotView(g.view == View::Tactical || !g.mech, s_menuOpen, isEscape); }
 bool hidesGui() { return pilotOwnsScreen(g.mech != nullptr, g.view != View::Tactical && enabled(), s_menuOpen); }
 static bool g_foliageFadeOn = true;
 void setFoliageFade(bool on) { g_foliageFadeOn = on; }
@@ -822,12 +859,16 @@ void sampleFrameInput() {
 	}
 	const bool toggleKey = userInput->getKeyDown(KEY_F8);
 	const bool viewKey = userInput->getKeyDown(KEY_F7);
-	if (toggleKey && !g.prevToggleKey && f8Possesses(userInput->shift(), true)) g.wantToggle = true;   // Shift+F8 is the weapon range rings (mechcmd2_frame.cpp); prevToggleKey stays the raw key so letting go of Shift first does not possess
+	if (toggleKey && !g.prevToggleKey && f8Possesses(userInput->shift(), true) && !ordersLocked()) g.wantToggle = true;   // Shift+F8 is the weapon range rings (mechcmd2_frame.cpp); prevToggleKey stays the raw key so letting go of Shift first does not possess
 	if (viewKey && !g.prevViewKey) g.wantView = true;
+	if (pilotOnly() && !g.mech && eye && !eye->inMovieMode && !Mission::terminationCounterStarted) {   // at the start (after the opening film) and after a load: take the seat
+		g.onlyNone = !pickOnlyMech();
+		if (!g.onlyNone) g.wantToggle = true;
+	}
 	{   // Tab / Shift+Tab: the next / previous own mech, only while a pilot view owns the keyboard
 		static bool s_tabPrev = false;
 		const bool tabNow = userInput->getKeyDown(KEY_TAB);
-		if (tabNow && !s_tabPrev && g.mech && g.view != View::Tactical) g.wantSwitch = userInput->shift() ? -1 : 1;
+		if (tabNow && !s_tabPrev && !ordersLocked() && g.mech && g.view != View::Tactical) g.wantSwitch = userInput->shift() ? -1 : 1;
 		s_tabPrev = tabNow;
 	}
 	g.prevToggleKey = toggleKey;
@@ -892,11 +933,11 @@ void sampleFrameInput() {
 		for (int i = 0; i < 4; ++i) s_prevT[i] = nowT[i];
 	}
 	in.jump = userInput->getKeyDown(KEY_J) || userInput->getKeyDown(KEY_SPACE);   // Space is the jump key, J stays as an alias
-	{   // Lance orders (edge-triggered, journaled with the weapon ops): F1 follow me, F2 move to the reticle point, F3 attack the lock, F4 hold.
-		static bool s_prevF[4] = {};
-		const bool nowF[4] = {userInput->getKeyDown(KEY_F1), userInput->getKeyDown(KEY_F2), userInput->getKeyDown(KEY_F3), userInput->getKeyDown(KEY_F4)};
-		static const std::uint32_t kF[4] = {kOpLanceFollow, kOpLanceMove, kOpLanceAttack, kOpLanceHold};
-		for (int i = 0; i < 4; ++i) {
+	{   // Lance orders (edge-triggered, journaled with the weapon ops): F1 follow me, F2 move to the reticle point, F3 attack the lock, F4 hold, F5 free fire (pilot only).
+		static bool s_prevF[5] = {};
+		const bool nowF[5] = {userInput->getKeyDown(KEY_F1), userInput->getKeyDown(KEY_F2), userInput->getKeyDown(KEY_F3), userInput->getKeyDown(KEY_F4), pilotOnly() && userInput->getKeyDown(KEY_F5)};
+		static const std::uint32_t kF[5] = {kOpLanceFollow, kOpLanceMove, kOpLanceAttack, kOpLanceHold, kOpLanceFree};
+		for (int i = 0; i < 5; ++i) {
 			if (nowF[i] && !s_prevF[i] && g.mech && g.view != View::Tactical) g.pendingOps |= kF[i];
 			s_prevF[i] = nowF[i];
 		}
@@ -959,6 +1000,7 @@ void simTickBegin() {
 		TickInput t;
 		t.held = g.held; t.mouseAccX = g.mouseAccX; t.mouseAccY = g.mouseAccY; t.toggle = g.wantToggle; t.view = g.wantView; t.sw = g.wantSwitch;
 		t.wops = (g.mech && g.view != View::Tactical) ? g.pendingOps : 0u;   // weapon edits only count while a pilot view is up
+		if (pilotOnly() && g.mech && g.tick == g.possessTick + 1) t.wops |= kOpLanceFollow;   // the lance follows from the start; journaled like the key
 		g.pendingOps = 0;
 		g.mouseAccX = g.mouseAccY = 0.0f; g.wantToggle = g.wantView = false; g.wantSwitch = 0;
 		if (!mc2::replay::playing()) {
@@ -993,6 +1035,7 @@ void simTickBegin() {
 		saveGroups(g.mech);
 		g.mech = nullptr;
 		g.view = View::Tactical;
+		if (pilotOnly()) loseMission();
 	}
 	if (g.cur.toggle) {
 		if (g.mech) {
@@ -1004,8 +1047,9 @@ void simTickBegin() {
 			g.relMech = g.mech; g.relTicks = 200; g.recenter = true; g.recenterPos = g.mech->getPosition();
 			g.mech = nullptr;
 			g.view = View::Tactical;
-		} else if (BattleMech* m = pickLanceMech()) {
-			possess(m);
+		} else if (BattleMech* m = pilotOnly() ? pickOnlyMech() : pickLanceMech()) {
+			if (m->isDestroyed() || m->isDisabled()) loseMission();   // pilot only: a save made after the loss
+			else possess(m);
 		} else {
 			g.noMechUntil = g.tick + 150;
 			mc2::fmt::print_out("[PILOT v1] tick={} event=nomech\n", g.tick);
@@ -1026,7 +1070,7 @@ void simTickBegin() {
 		mc2::fmt::print_out("[PILOT v1] tick={} event=after_release pos={:.1f},{:.1f} speed={:.2f}\n", g.tick, g.relMech->getPosition().x, g.relMech->getPosition().y, g.relMech->getSpeed());
 	if (g.relMech && g.relTicks <= 0) g.relMech = nullptr;   // tracking over: the early kick must come back (hudReadsLiveSim reads relMech)
 	if (g.cur.view) {
-		if (g.mech) if (g.view == View::Chase && g.shoulder) g.shoulder = false; else if (g.view == View::Tactical) { g.view = View::Chase; g.shoulder = true; } else g.view = (g.view == View::Chase) ? View::Cockpit : View::Tactical;
+		if (g.mech) if (g.view == View::Chase && g.shoulder) g.shoulder = false; else if (g.view == View::Tactical) { g.view = View::Chase; g.shoulder = true; } else if (g.view == View::Cockpit && ordersLocked()) { g.view = View::Chase; g.shoulder = true; } else g.view = (g.view == View::Chase) ? View::Cockpit : View::Tactical;
 		if (g.mech && g.view == View::Tactical) { g.recenter = true; g.recenterPos = g.mech->getPosition(); }
 		g.camValid = false; g.armEased = -1.0f;
 		mc2::fmt::print_out("[PILOT v1] tick={} event=view view={}\n", g.tick, g.view == View::Chase ? "chase" : g.view == View::Cockpit ? "cockpit" : "tactical");
@@ -1054,6 +1098,8 @@ void simTickBegin() {
 		} else if (g.lanceMode == LanceOrder::Follow &&
 				   followDue(g.tick - g.lanceSentTick, glm::length(glm::vec2(g.mech->getPosition().x - g.lanceSentPos.x, g.mech->getPosition().y - g.lanceSentPos.y)) / worldUnitsPerMeter)) {
 			issueLanceOrder(LanceOrder::Follow, aim, true);
+		} else if (g.lanceMode == LanceOrder::Free && g.tick - g.lanceSentTick >= kFollowReissueTicks) {
+			issueLanceOrder(LanceOrder::Free, aim, true);
 		}
 		if (g.lanceMode != LanceOrder::None && g.tick % 60 == 0) {   // where the lance is, for the box proofs
 			MechCand c[128]; BattleMech* mechs[128];
@@ -1683,7 +1729,7 @@ static void drawMw4Display(ImDrawList* dl, ImVec2 org, float Wv, float Hv, ImVec
 	f.missileLock = g.mlock.locked; f.noLock = g.tick - g.noLockTick < 20; f.blocked = g.blocked;
 	drawMw4Hud(dl, org.x, org.y, Wv, Hv, f);
 	if (g.tick - g.orderMsgTick < 90 && g.orderMsgOrder != LanceOrder::None) {   // the lance order just given, confirmed under the heading strip
-		const char* what = g.orderMsgOrder == LanceOrder::Follow ? "FOLLOW ME" : g.orderMsgOrder == LanceOrder::Move ? "MOVE TO RETICLE" : g.orderMsgOrder == LanceOrder::Attack ? "ATTACK MY LOCK" : "HOLD POSITION";
+		const char* what = g.orderMsgOrder == LanceOrder::Follow ? "FOLLOW ME" : g.orderMsgOrder == LanceOrder::Move ? "MOVE TO RETICLE" : g.orderMsgOrder == LanceOrder::Attack ? "ATTACK MY LOCK" : g.orderMsgOrder == LanceOrder::Free ? "FREE FIRE" : "HOLD POSITION";
 		const Mw4Layout L = makeMw4Layout(Wv, Hv, f.nWeapons);
 		const float fz = 16.0f * L.u;
 		const ImVec2 sz = ImGui::GetFont()->CalcTextSizeA(fz, 1e9f, 0.0f, what);
@@ -1878,7 +1924,7 @@ void drawHud(GameTacMap* radarSource) {
 		drawTargetPanel(dl, Lp, shown, g.lockTarget ? g.lockMeters : g.aimMeters, g.lockTarget != nullptr, fs, shadow);
 		if (g.tick - g.orderMsgTick < 90 && g.orderMsgOrder != LanceOrder::None) {   // the lance order just given, confirmed for 3 s under the compass
 			char msg[96];
-			const char* what = g.orderMsgOrder == LanceOrder::Follow ? "FOLLOW ME" : g.orderMsgOrder == LanceOrder::Move ? "MOVE TO RETICLE" : g.orderMsgOrder == LanceOrder::Attack ? "ATTACK MY LOCK" : "HOLD POSITION";
+			const char* what = g.orderMsgOrder == LanceOrder::Follow ? "FOLLOW ME" : g.orderMsgOrder == LanceOrder::Move ? "MOVE TO RETICLE" : g.orderMsgOrder == LanceOrder::Attack ? "ATTACK MY LOCK" : g.orderMsgOrder == LanceOrder::Free ? "FREE FIRE" : "HOLD POSITION";
 			if (g.orderMsgSent < 0) std::snprintf(msg, sizeof msg, "LANCE: %s - REFUSED (%s)", what, g.orderMsgOrder == LanceOrder::Attack ? "no lock" : "no reticle point");
 			else std::snprintf(msg, sizeof msg, "LANCE: %s  (%d mech%s)", what, g.orderMsgSent, g.orderMsgSent == 1 ? "" : "s");
 			const float mfs = fs * 1.15f;
@@ -2003,7 +2049,8 @@ void drawHud(GameTacMap* radarSource) {
 		lines[n++] = "Num 0-9   set throttle"; lines[n++] = "T R Y U   lock target";  lines[n++] = "LMB RMB MMB G   groups";
 		lines[n++] = "[ ]   pick weapon";      lines[n++] = "1-4   in/out of group"; lines[n++] = "F   alpha strike";
 		lines[n++] = "F1-F4   follow move atk hold";
-		lines[n++] = "Tab   next mech";        lines[n++] = "F7   view";   lines[n++] = "Z   swap shoulder";              lines[n++] = "F8   release";
+		if (ordersLocked()) lines[n++] = "F5   lance free fire"; else lines[n++] = "Tab   next mech";
+		lines[n++] = "F7   view";   lines[n++] = "Z   swap shoulder";              if (!ordersLocked()) lines[n++] = "F8   release";
 		if (jets) lines[n++] = "Space   jump jets";
 		lines[n++] = "P   hide hints";
 		const float maxW = std::max(40.0f * u, Wv * 0.22f - 20.0f * u);

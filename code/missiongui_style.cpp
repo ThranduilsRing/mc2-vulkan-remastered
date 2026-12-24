@@ -1442,7 +1442,7 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 	setTarget( pTarget );
 
 
-	if ( !bRetVal )
+	if ( !bRetVal && !mc2::pilot::ordersLocked() )
 	{
 		for ( int j = KEY_0; j < KEY_9 + 1; j++ )
 		{

@@ -47,6 +47,7 @@ struct GameRules {
     long salvage              = kSalvageMC2;
     long cbillMultiplier      = 100;            // percent of the mission-objective C-Bill payout, 50..200 (salvage is a cost, not income; the additionalCBills stipend is unscaled)
     long combatMovement       = 1;
+    bool pilotOnly            = false;          // the player drives one mech for the whole mission, no commander view (code/pilot_drive.cpp pilotOnly)
     // ADVANCED (the Advanced panel of the Game Rules dialog; kAdvancedRules below): numbers the simulation already reads, as percents of
     // stock. Every default is the stock value, so a game that never touches them plays, saves and hashes exactly as before.
     RangeValues weaponRange{};                      // per weapon class Short/Medium/Long maximum reach in meters (weapon_range_rules.h); 0 = the gamesys.fit value
@@ -167,6 +168,7 @@ inline constexpr Rule kRules[] = {
     detail::enumRule("AI",                 &GameRules::ai,               5,              detail::kAiLabels),
     detail::enumRule("WeaponSupply",       &GameRules::weaponSupply,     3,              detail::kSupplyLabels),
     detail::enumRule("CombatMovement",     &GameRules::combatMovement,   1,              detail::kCombatMovementLabels),
+    detail::boolRule("PilotOnly",          &GameRules::pilotOnly),
 };
 
 // The Advanced panel's knobs. Same descriptor type as kRules, but they are not rows of the page and not options.cfg keys: they are saved with
@@ -255,6 +257,7 @@ inline std::string ruleDescription(const Rule& r, long v) {
     if (k == "AI") return v <= 1 ? std::string(aiBehaviourHelp(v, true)) : std::string(aiLevelHelp(v - 2));
     if (k == "WeaponSupply") return v == 0 ? "Buy unlimited copies of available weapons." : "Buy at most " + std::to_string(v == 1 ? 2 : v == 2 ? 1 : 3) + " new copies of each weapon per mission; spare inventory is usable first.";
     if (k == "CombatMovement") return v ? "Pilots reposition and use cover while engaging enemies." : "Use the original combat movement.";
+    if (k == "PilotOnly") return v ? "You drive the first mech of your force from start to end; the others follow your orders (F1-F5). If your mech is lost, so is the mission." : "Command the whole force; F8 takes over a mech at any time.";
     return {};
 }
 
@@ -281,9 +284,9 @@ inline constexpr std::size_t kRuleCount = sizeof(kRules) / sizeof(kRules[0]);
 // level, kept right under AI (player 12-06: "Stock" the behaviour and "Stock Enhanced" the level read as one control), and the UnlimitedAmmo
 // player preference (the AMMUNITION row). PurchaseVehicles lives on the MODS panel. Row count and order are pinned by tests/unit.
 inline constexpr int kDifficultyRow = -1, kAmmoRow = -2;   // kRuleOfRow entries of the two rows that are not a stored rule
-inline constexpr int kRuleOfRow[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 10, kDifficultyRow, 11, 12, kAmmoRow};
+inline constexpr int kRuleOfRow[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 10, kDifficultyRow, 11, 12, 13, kAmmoRow};
 inline constexpr std::size_t kRowCount = sizeof(kRuleOfRow) / sizeof(kRuleOfRow[0]);
-inline constexpr std::size_t kDifficultySlot = 10, kAmmoSlot = 13;   // indices into kRuleOfRow
+inline constexpr std::size_t kDifficultySlot = 10, kAmmoSlot = 14;   // indices into kRuleOfRow
 static_assert(kRuleOfRow[kAmmoSlot] == kAmmoRow && kRuleOfRow[kDifficultySlot] == kDifficultyRow, "the difficulty and ammunition slots name their rows");
 // The kRules index a page row shows, kRuleCount when it is the difficulty or the ammunition row; rowOfRule is its inverse (kRowCount: none).
 constexpr std::size_t ruleOfRow(std::size_t row) { return kRuleOfRow[row] < 0 ? kRuleCount : static_cast<std::size_t>(kRuleOfRow[row]); }
@@ -464,6 +467,7 @@ struct CfgEntry { std::string key, text; char type; };
 inline std::vector<CfgEntry> cfgEntries(const GameRules& g) {
     std::vector<CfgEntry> out;
     for (const Rule& r : kRules) {
+        if (r.key == "PilotOnly") continue;   // chosen per campaign, never remembered: a remembered value would outrank the campaign's own game_rules.cfg
         std::string key = "GameRules";
         key += r.key;
         if (r.kind == Kind::Bool) out.push_back({key, g.*(r.b) ? "TRUE" : "FALSE", 'b'});
@@ -556,6 +560,7 @@ void writeFit(File& file, const GameRules& g, bool force = false) {
     file.writeBlock(kFitBlock);
     if (!g.mods.empty()) file.writeIdString("Mods", g.mods.c_str());   // "-" is written as stored: an explicit empty selection is never migrated
     for (const Rule& r : kRules) {
+        if (r.key == "PilotOnly" && !g.pilotOnly) continue;   // only when on: every other save stays byte-identical
         if (r.kind == Kind::Bool) file.writeIdBoolean(r.key, g.*(r.b));
         else file.writeIdLong(r.key, g.*(r.l));
     }

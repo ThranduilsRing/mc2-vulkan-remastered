@@ -1035,7 +1035,7 @@ GuiButton {
     legacyAnimateText = false
 }
 
-// Rows 12 and 13 (defs-only additions, player 12-06): row 12 is the last descriptor rule (Combat Movement), row 13 the AMMUNITION row
+// Rows 12 to 14 (defs-only additions, player 12-06): rows 12 and 13 are descriptor rules (Combat Movement, Pilot Only), row 14 the AMMUNITION row
 // that edits the UnlimitedAmmo preference. Neither is ever a slider, so they have no slider / value element.
 GuiText {
     key = "game.mcl_gamerules.text.row12"
@@ -1113,6 +1113,52 @@ GuiButton {
     textRect = "440,468,230,32"
     visibleText = "-"
     legacyId = 113
+    font = "Agency Regular"
+    fontSize = 17
+    textAlign = "center"
+    textAnchor = "center"
+    wrapText = false
+    normalTextColorArgb = "0xff5C96C2"
+    colorArgb = "0xff5C96C2"
+    pressedTextColorArgb = "0xffffffff"
+    highlightTextColorArgb = "0xffffffff"
+    disabledTextColorArgb = "0xff373737"
+    fillColorArgb = "0xff101c28"
+    borderColorArgb = "0xff005392"
+    legacyAnimateBmp = false
+    legacyAnimateText = false
+}
+
+GuiText {
+    key = "game.mcl_gamerules.text.row14"
+    pageKey = "game.mcl_gamerules"
+    role = "text"
+    layer = "text"
+    rect = "130,504,290,32"
+    controlRect = "130,504,290,32"
+    textRect = "130,511,290,25"
+    visibleText = "RULE 14"
+    font = "Agency Regular"
+    fontSize = 17
+    textAlign = "left"
+    textAnchor = "left"
+    wrapText = false
+    colorArgb = "0xffc66600"
+    legacyColor = 0
+    outline = "FALSE"
+}
+
+GuiButton {
+    key = "game.mcl_gamerules.button.row14"
+    pageKey = "game.mcl_gamerules"
+    role = "button"
+    layer = "control"
+    rect = "440,504,230,32"
+    controlRect = "440,504,230,32"
+    hitRect = "440,504,230,32"
+    textRect = "440,504,230,32"
+    visibleText = "-"
+    legacyId = 114
     font = "Agency Regular"
     fontSize = 17
     textAlign = "center"

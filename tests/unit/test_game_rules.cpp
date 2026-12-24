@@ -232,7 +232,7 @@ TEST_CASE("game rules: options.cfg keys round trip garbage and out-of-range valu
     bool sawKey = false;
     for (const auto& v : snapshot) sawKey |= v.key == "GameRulesHeat" && v.text == "2" && v.type == 'l';
     CHECK(sawKey);
-    CHECK(snapshot.size() == base + kRuleCount + kRangeSlots + 1);
+    CHECK(snapshot.size() == base + kRuleCount - 1 + kRangeSlots + 1);   // all but PilotOnly, which is chosen per campaign
     const std::string text = rewritePreferences("", {}, snapshot);
     GameRules reloaded;
     loadCfgText(reloaded, text);
@@ -907,7 +907,7 @@ TEST_CASE("game rules: an open drop-down owns the pointer over the controls it c
 
 TEST_CASE("game rules: the page gives every rule one row, the AI level its own row under AI, and ammunition the last row") {
     using namespace mc2::rules;
-    CHECK(kRowCount == 14);
+    CHECK(kRowCount == 15);
     std::set<std::size_t> shown;
     for (std::size_t row = 0; row < kRowCount; ++row) {
         const std::size_t rule = ruleOfRow(row);
@@ -1002,6 +1002,35 @@ TEST_CASE("game rules: AMMUNITION is the UnlimitedAmmo preference, and options.c
         CHECK(back.useUnlimitedAmmo == unlimited);
     }
     CHECK(Preferences{}.useUnlimitedAmmo);   // the original game's default: unlimited
+}
+
+TEST_CASE("game rules: PilotOnly is off, set by a campaign's own rules, saved only when on, never in a networked game") {
+    GameRules g;
+    CHECK_FALSE(g.pilotOnly);
+    std::vector<std::string> changed, problems;
+    applyModRulesText(g, "PilotOnly = TRUE\n", changed, problems);
+    CHECK(g.pilotOnly);
+    CHECK(problems.empty());
+    for (const auto& e : cfgEntries(g)) CHECK(e.key != "GameRulesPilotOnly");
+    CHECK_FALSE(rulesToPublish(true, g).pilotOnly);
+    for (const bool on : {true, false}) {
+        GameRules saved;
+        saved.salvage = kSalvageScarce;
+        saved.pilotOnly = on;
+        const std::string path = "pilot_only_rule_test.fit";
+        FitIniFile out;
+        REQUIRE(out.create(path.c_str()) == NO_ERR);
+        writeFit(out, saved);
+        out.close();
+        std::ifstream raw(path);
+        CHECK((std::string(std::istreambuf_iterator<char>(raw), {}).find("PilotOnly") != std::string::npos) == on);
+        raw.close();
+        FitIniFile in;
+        REQUIRE(in.open(path.c_str()) == NO_ERR);
+        CHECK(readFit(in) == saved);
+        in.close();
+        std::remove(path.c_str());
+    }
 }
 
 // A mod's data/config/game_rules.cfg: stock < mods in load order < the player's own options.cfg keys; bad lines are reported and skipped.

@@ -21,6 +21,8 @@ struct CockpitLens;                   // pilot_drive_core.h
 
 bool requested();                     // the gate or the option asks for pilot mode (a match still blocks it)
 bool enabled();                       // MC2_PILOT_MODE
+bool pilotOnly();                     // the "Pilot only" game rule is in force: one mech from start to end, no commander view (never in a match)
+bool ordersLocked();                  // pilotOnly() and the force has a mech to drive: the tactical selection, orders and hotkeys (all but Esc) are off
 void sampleFrameInput();              // once per render frame: held keys + pointer into the pending input
 void simTickBegin();                  // once per sim tick, before the movers update: applies possess/release/view requests
 bool isPossessed(const BattleMech* m);

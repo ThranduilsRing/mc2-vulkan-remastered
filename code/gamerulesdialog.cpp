@@ -81,7 +81,7 @@ std::string valueText( const mc2::rules::GameRules& g, const mc2::rules::Rule& r
 
 using mc2::rules::ruleActive;
 constexpr long kMountX = 169, kMountY = 200, kModsX = 640;   // the mods column sits kModsX right of the rules column
-constexpr std::size_t kModRows = GameRulesDialog::kPageRows;   // as many mod rows as the rules column shows (owner 12-05: a 10-row cap scrolled needlessly)
+constexpr std::size_t kModRows = GameRulesDialog::kPageRows - 1;   // all rows above the help text (owner 12-05: a 10-row cap scrolled needlessly); the last row is only free where hidden rules move it up
 const auto& addons() { static const auto value = mc2::mods::catalogue("mods"); return value; }
 struct ModText { const char* id; const char* name; const char* description; };
 constexpr ModText builtins[] = {
@@ -438,6 +438,7 @@ std::string GameRulesDialog::rowHelp() const
 
 int GameRulesDialog::ModsPanel::handleMessage(unsigned long message, unsigned long who)
 {
+	if (who >= kRowBase + kModRows && who < kRowBase + kPageRows) return 0;	// a hidden row still hit-tests
 	if (who >= kRowBase && who < kRowBase + kModRows) {
 		const auto i = who - kRowBase + owner->modOffset;
 		if (i >= addons().size() + kBuiltins || lockedBase(i) || lockedOwned(i, owner->working.mods)) return 0;

@@ -28,10 +28,12 @@ inline constexpr std::uint32_t kOpLanceFollow = 1u << 22;
 inline constexpr std::uint32_t kOpLanceMove = 1u << 23;
 inline constexpr std::uint32_t kOpLanceAttack = 1u << 24;
 inline constexpr std::uint32_t kOpLanceHold = 1u << 25;
-inline constexpr std::uint32_t kLanceOpsMask = 0xFu << 22;
-enum class LanceOrder : std::uint8_t { None, Follow, Move, Attack, Hold };
+inline constexpr std::uint32_t kOpLanceFree = 1u << 26;   // F5, pilot-only missions: every mate attacks the enemy nearest to it
+inline constexpr std::uint32_t kLanceOpsMask = 0x1Fu << 22;
+enum class LanceOrder : std::uint8_t { None, Follow, Move, Attack, Hold, Free };
 // The order the tick's ops ask for; with two keys in one tick the later key (F4 over F1) wins.
 inline LanceOrder lanceOrderOf(std::uint32_t ops) {
+	if (ops & kOpLanceFree) return LanceOrder::Free;
 	if (ops & kOpLanceHold) return LanceOrder::Hold;
 	if (ops & kOpLanceAttack) return LanceOrder::Attack;
 	if (ops & kOpLanceMove) return LanceOrder::Move;
@@ -39,11 +41,12 @@ inline LanceOrder lanceOrderOf(std::uint32_t ops) {
 	return LanceOrder::None;
 }
 inline const char* lanceOrderTag(LanceOrder o) {
-	switch (o) { case LanceOrder::Follow: return "FOLLOW"; case LanceOrder::Move: return "MOVING"; case LanceOrder::Attack: return "ATTACK"; case LanceOrder::Hold: return "HOLD"; default: return ""; }
+	switch (o) { case LanceOrder::Follow: return "FOLLOW"; case LanceOrder::Move: return "MOVING"; case LanceOrder::Attack: return "ATTACK"; case LanceOrder::Hold: return "HOLD"; case LanceOrder::Free: return "FREE"; default: return ""; }
 }
 // Follow: the lance is re-sent to the pilot's position when kFollowReissueTicks have passed since the last send and the pilot has moved kFollowReissueMeters.
 inline constexpr int kFollowReissueTicks = 60;
 inline constexpr float kFollowReissueMeters = 15.0f;
+inline constexpr float kFreeRegroupMeters = 60.0f;   // free fire with no enemy in sight: a mate farther than this from the pilot comes back
 inline bool followDue(long ticksSince, float movedMeters) { return ticksSince >= kFollowReissueTicks && movedMeters >= kFollowReissueMeters; }
 
 // Piloted-fire aim assist (the "Pilot aim assist" option; the values are journaled as mode+1 in the tick row's flag bits 6-7, so a third
