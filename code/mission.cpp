@@ -1056,6 +1056,20 @@ void Mission::start (void)
         // initMechs selected every home unit before the roster existed (and before a top-up copy): each PC selects only its own.
         for (const auto& ref : rosterRefs)
             if (auto* mover = resolveOrderRecipient(ref)) mover->setSelected(mc2::net::owns(ref, mc2::net::localSlot()) && mover->isOnGUI());
+        // The result box counts the units the match started with (mc2::net::startsInMatch), by the commander that owns each.
+        std::vector<mc2::net::StartUnit> startUnits;
+        for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
+            auto* mover = ObjectManager->getMover(i);
+            if (!mover) continue;
+            const auto cls = mover->getObjectClass();
+            if (cls != BATTLEMECH && !(cls == GROUNDVEHICLE && mover->pathLocks)) continue;
+            const bool home = mover->getTeamId() == 0 && mover->getCommanderId() == 0;
+            const auto watch = static_cast<std::uint32_t>(mover->getWatchID(false));
+            if (!mc2::net::startsInMatch(mover->startDisabled, home, mover->isOnGUI())) continue;
+            if (home) startUnits.push_back({watch, static_cast<int>(mc2::net::unitSlot(watch))});
+            else if (Team::home && !Team::home->isFriendly(mover->getTeam())) startUnits.push_back({watch, 2});
+        }
+        mc2::net::setStartUnits(std::move(startUnits));
         mc2::net::setUnitLookup([this, rosterRefs] {
             std::vector<mc2::net::UnitInfo> units;
             for (const auto& ref : rosterRefs) {

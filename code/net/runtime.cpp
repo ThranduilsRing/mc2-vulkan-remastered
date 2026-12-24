@@ -126,6 +126,7 @@ std::chrono::steady_clock::time_point lobbyBegan;
 std::unique_ptr<Lockstep> gate;
 std::vector<sim::ObjectRef> roster;
 std::vector<std::uint32_t> rosterWatchIds;
+std::vector<StartUnit> startingUnits;
 std::ofstream trace;
 sim::TacticalOrderQueue* orderQueue = nullptr;
 std::unique_ptr<sim::OrderAdmissionValidator> admission;
@@ -547,6 +548,7 @@ void endMission() {
     targetLookup = {};
     roster.clear();
     rosterWatchIds.clear();
+    startingUnits.clear();
     missionIdentity = lobbyIdentity = {};
     missionHandshakePending = fromLobby = false;
     closeLobby();
@@ -860,6 +862,8 @@ bool owns(sim::ObjectRef ref, std::uint32_t slot) {
     const auto found = std::ranges::find(roster, ref);
     return moverOwner(static_cast<std::uint32_t>(found - roster.begin()), static_cast<std::uint32_t>(roster.size()), found != roster.end()) == slot;
 }
+void setStartUnits(std::vector<StartUnit> units) { startingUnits = std::move(units); }
+const std::vector<StartUnit>& startUnits() { return startingUnits; }
 std::uint32_t unitSlot(std::uint32_t watchId) {
     const auto found = std::ranges::find(rosterWatchIds, watchId);
     return moverOwner(static_cast<std::uint32_t>(found - rosterWatchIds.begin()), static_cast<std::uint32_t>(rosterWatchIds.size()), found != rosterWatchIds.end());

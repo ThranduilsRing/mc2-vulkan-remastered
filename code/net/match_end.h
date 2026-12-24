@@ -68,6 +68,10 @@ struct MatchStats {
     std::array<SideTally, 3> side{};
     bool operator==(const MatchStats&) const = default;
 };
+// Which movers the match started with: not one the mission places already disabled, and not a home unit that is still to link up
+// (shut down and off the GUI). Only these are counted, so a wreck on the map is no loss.
+constexpr bool startsInMatch(bool startDisabled, bool home, bool onGui) { return !startDisabled && (!home || onGui); }
+struct StartUnit { std::uint32_t watchId = 0; int side = -1; };   // taken at the mission start; side as in MatchStats
 struct UnitRow { int side = -1; bool down = false; int kills = 0; };   // side -1: not counted (allied or neutral)
 inline MatchStats tallyMatch(std::span<const UnitRow> units, std::uint64_t ticks) {
     MatchStats stats;

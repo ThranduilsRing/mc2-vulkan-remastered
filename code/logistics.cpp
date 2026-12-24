@@ -96,26 +96,19 @@ void Logistics::buildScreensForModLayers (void)
 }
 
 //----------------------------------------------------------------------------------
-// The result box's numbers (brief 1134): every mech and vehicle of the match, by the commander that owns it (Team 0 commander 0 is
-// the two players, split by roster slot; a hostile team is the enemy), read once at the agreed last step.
+// The result box's numbers (brief 1134): the units the match started with (Mission::start took them, by the commander that owns each),
+// read once at the agreed last step. One that is gone, destroyed or disabled by now is lost; its pilot's kill list is its kills.
 static mc2::net::MatchStats collectMatchStats (std::uint64_t ticks)
 {
 	std::vector<mc2::net::UnitRow> rows;
-	for ( long i = 0; i < ObjectManager->getNumMovers(); ++i )
+	for ( const auto& unit : mc2::net::startUnits() )
 	{
-		MoverPtr mover = ObjectManager->getMover( i );
-		if ( !mover )
-			continue;
-		const auto cls = mover->getObjectClass();
-		if ( cls != BATTLEMECH && !( cls == GROUNDVEHICLE && mover->pathLocks ) )
-			continue;
 		mc2::net::UnitRow row;
-		if ( mover->getTeamId() == 0 && mover->getCommanderId() == 0 )
-			row.side = static_cast<int>( mc2::net::unitSlot( static_cast<std::uint32_t>( mover->getWatchID( false ) ) ) );
-		else if ( Team::home && !Team::home->isFriendly( mover->getTeam() ) )
-			row.side = 2;
-		row.down = !mover->getExists() || mover->isDestroyed() || mover->isDisabled();
-		row.kills = mover->getPilot() ? mover->getPilot()->numKilled : 0;
+		row.side = unit.side;
+		auto* object = ObjectManager->getByWatchID( unit.watchId );
+		auto* mover = object && object->isMover() ? static_cast<MoverPtr>( object ) : nullptr;
+		row.down = !mover || !mover->getExists() || mover->isDestroyed() || mover->isDisabled();
+		row.kills = mover && mover->getPilot() ? mover->getPilot()->numKilled : 0;
 		rows.push_back( row );
 	}
 	return mc2::net::tallyMatch( rows, ticks );
