@@ -976,7 +976,7 @@ def test_runner_cutoff_is_not_run_only_while_the_pair_progressed(tmp_path, case,
     (peers[0] / "stdout.log").write_text(stdout if "MISSION" in stdout else "", encoding="utf-8")
     result = dict(result="FAIL", runner_error=error, first_divergent_tick=diff, first_divergent_field="H[2]" if diff else None,
                   equal_ticks=513, ticks_reached=[513, 513], peer_exit_codes=[1, 1], last_tick_wall=last_wall, cleanup_kill=cleanup,
-                  rendezvous_seconds=161.0 if last_wall[0] else None, requested_ticks=1800, first_failing_line="x")
+                  rendezvous_seconds=161.0 if last_wall[0] else None, requested_ticks=1800, first_failing_line="x", build=[["abc", False]] * 2)
     result["first_failure"] = pair.first_failure(result, peers)
     cut = pair.runner_cutoff(result, peers, 780)
     assert (cut is None) if expected is None else expected in cut
@@ -1214,6 +1214,22 @@ def test_compare_only_reads_mission_and_orders_from_the_verdict(tmp_path, monkey
     with pytest.raises(SystemExit) as exc:
         pair.main(argv)
     assert exc.value.code == 2
+    verdict.update(orders="none", peer_exit_codes=[0, 3])   # an end race stays an end race when the folder is judged again (exit 4)
+    (out / "verdict.json").write_text(json.dumps(verdict))
+    with (out / "session" / "client" / "session.trace").open("a") as trace_file:
+        trace_file.write("STOP MP peer disconnected\n")
+    assert pair.main(argv) == 4
+
+
+def test_runner_cutoff_stays_fail_for_a_dirty_build_or_a_finished_run(tmp_path):
+    peers = peer_dirs(tmp_path, "", "")
+    (peers[0] / "stdout.log").write_text(PHASES)
+    load = dict(runner_error="LoadLimit: loading exceeded 600 s", cleanup_kill=[True, True], build=[["abc", False]] * 2)
+    assert "last phase" in pair.runner_cutoff(load, peers, 0)
+    assert pair.runner_cutoff(dict(load, build=[["abc", True]] * 2), peers, 0) is None
+    play = dict(runner_error="PlayLimit: x", first_failure="runner: PlayLimit: x", last_tick_wall=[99.0, 99.0], ticks_reached=[1800, 1800], requested_ticks=1800)
+    assert pair.runner_cutoff(play, peers, 100) is None   # every step done: a hang at exit is a FAIL
+    assert pair.runner_cutoff(dict(play, ticks_reached=[900, 900]), peers, 100)
 
 
 @pytest.mark.parametrize("case", ["green", "not-acted", "win-after-sec"])
