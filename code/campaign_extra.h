@@ -19,7 +19,7 @@
 namespace mc2::extra {
 inline constexpr long blockVersion = 1;
 inline constexpr std::size_t maxUnread = 64 * 1024;
-inline constexpr std::size_t maxLine = 240, maxNote = 4096;
+inline constexpr std::size_t maxLine = 240, maxNote = 4096, maxNotes = 64 * 1024;   // the last one = all notes together
 inline constexpr int maxWounds = 5;   // the sixth kills
 
 struct Rates { long armor = 0, structure = 0, engine = 0; };   // C-Bills for one point, one hit
@@ -66,6 +66,9 @@ struct State
 		if ( name.empty() || name.size() > 48 || value.size() > maxNote ) return false;
 		if ( value.empty() ) { if ( const auto f = values.find( name ); f != values.end() ) values.erase( f ); return true; }
 		if ( values.size() >= 256 && !values.contains( name ) ) return false;
+		std::size_t all = name.size() + value.size();
+		for ( const auto& [n, v] : values ) if ( n != name ) all += n.size() + v.size();
+		if ( all > maxNotes ) return false;
 		values[std::string( name )] = value;
 		return true;
 	}
