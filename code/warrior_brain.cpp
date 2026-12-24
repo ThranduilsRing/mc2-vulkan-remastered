@@ -632,6 +632,22 @@ long MechWarrior::mainDecisionTree (void) {
 	//Assert(moveOrders.path != NULL, 0, " bad warrior path ");
 	Assert(moveOrders.path[0] != nullptr, 0, " bad warrior path ");
 
+	MoverPtr self = getVehicle();
+	if (self && self->refitBuddyWID) {
+		GameObjectPtr buddy = ObjectManager->getByWatchID(self->refitBuddyWID);
+		if (!buddy || (buddy->getObjectClass() != BUILDING && buddy->isDisabled())) {
+			if (self->getObjectClass() == GROUNDVEHICLE) {
+				self->refitBuddyWID = 0;
+				static_cast<GroundVehiclePtr>(self)->refitting = false;
+			}
+			else if (getVehicleStatus() != OBJECT_STATUS_SHUTTING_DOWN) {
+				self->refitBuddyWID = 0;
+				if (getVehicleStatus() == OBJECT_STATUS_SHUTDOWN)
+					orderPowerUp(false, ORDER_ORIGIN_SELF);
+			}
+		}
+	}
+
 	if ((teamId == -1) || !brainsEnabled[teamId]) {
 		clearCurTacOrder(false);
 		tacOrder[ORDERSTATE_GENERAL].init();
