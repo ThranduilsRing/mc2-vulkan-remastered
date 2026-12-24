@@ -55,6 +55,7 @@ private:
 	} modsPanel;
 	bool modsDrag = false;	// the mods scroll thumb is held
 	bool modsTrack(float& x, float& y, float& w, float& h);
+	bool modsLit = false;	// the pointer was last over a mods row: that column shows the page's one frame
 	int modOffset = 0, highlightedMod = 0;
 	std::string modNotice;	// confirm line after enabling compatibility models
 	void refreshMods();

@@ -16,7 +16,7 @@ public:
 	// `rules` stays the dialog's; `opened` = a new campaign (always starts on VANILLA ONLY, `rules` are what OFF brings back).
 	void open( mc2::rules::GameRules& rules, mc2::choices::Campaign campaign, bool newCampaign, bool stock );
 	void returned();	// back from the full list
-	void reset() { mc2::choices::reset( campaign, *rules ); }	// the full list's RESET ALL
+	void reset();		// the full list's RESET ALL: back to VANILLA ONLY
 	Pressed step();
 	void draw();
 	bool vanilla() const { return vanillaOn; }
@@ -51,7 +51,7 @@ private:
 	long level = 1;
 	int hold = 0;	// frames after opening in which a click still belongs to the page before
 	float scale = 1.0f;
-	bool vanillaOn = true, stockCampaign = true, showFocus = false;
+	bool vanillaOn = true, stockCampaign = true, showFocus = false, arrived = false;
 	Pressed pressed = Pressed::None;
 };
 #endif

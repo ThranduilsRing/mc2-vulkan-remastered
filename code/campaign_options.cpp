@@ -8,6 +8,7 @@
 #include "sounds.h"
 #include "../GuiRuntime/GuiRuntime.h"
 #include <algorithm>
+#include <utility>
 
 extern CPrefs prefs;
 using mc2::choices::Tick;
@@ -15,7 +16,7 @@ using mc2::choices::Tick;
 namespace {
 constexpr long kMountX = 169, kMountY = 200;   // as the Game Rules dialog
 constexpr unsigned long kStart = 90, kBack = 93, kAdvanced = 94;
-constexpr unsigned int kOrange = 0xffc66600, kBlue = 0xff5C96C2, kGrey = 0xff6b6b6b, kWhite = 0xffffffff, kHelp = 0xffe4bc91, kFill = 0xff101c28;
+constexpr unsigned int kOrange = 0xffc66600, kBlue = 0xff5C96C2, kGrey = 0xff858585, kDimOrange = 0xffa05a14, kBar = 0xffa85200, kWhite = 0xffffffff, kHelp = 0xffe4bc91, kFill = 0xff101c28;
 constexpr std::size_t kUnitRows = 6;
 const char* const kLevels[] = { "GREEN", "REGULAR", "VETERAN", "ELITE" };
 std::string key( const char* name ) { return std::string( "game.mcl_campaign_options." ) + name; }
@@ -51,12 +52,20 @@ void CampaignOptions::open( mc2::rules::GameRules& target, mc2::choices::Campaig
 	returned();
 }
 
+void CampaignOptions::reset()
+{
+	mc2::choices::reset( campaign, *rules );
+	custom = *rules;
+	vanillaOn = mc2::choices::isVanilla( campaign, *rules );
+}
+
 void CampaignOptions::returned()
 {
 	if ( !mc2::choices::isVanilla( campaign, *rules ) ) vanillaOn = false;
 	notice.clear();
 	pressed = Pressed::None;
 	hold = 8;
+	arrived = true;
 	refresh();
 }
 
@@ -86,6 +95,7 @@ void CampaignOptions::refresh()
 	const bool magic = mc2::brainpolicy::profileInstalled();
 	add( Kind::Ai, "SMARTER ENEMIES", !magic ? "The Magic AI is not installed." : rules->ai > 1 ? "Another enemy AI is chosen under ADVANCED. A click picks the Magic AI instead."
 		: "Enemies use the Magic mod's AI in campaigns built for it.", ch::aiTick( rules->ai ), !vanillaOn && magic );
+	if ( vanillaOn && rules->ai == 1 ) rows.back().note = "SET BY THIS CAMPAIGN";
 	if ( std::ranges::any_of( ch::kMagicPacks, [&]( auto id ) { return campaign.installed( id ); } ) )
 		add( Kind::Weapons, "REBALANCED WEAPONS", "The Magic mod's weapon sizes, ranges, sensors and extra parts instead of the original ones.", ch::weaponsTick( campaign, *rules ), !vanillaOn );
 	add( Kind::Vehicles, "BUY GROUND VEHICLES", "Ground vehicles are for sale in the vehicle bay.", rules->purchaseVehicles ? Tick::On : Tick::Off, !vanillaOn );
@@ -179,13 +189,14 @@ CampaignOptions::Pressed CampaignOptions::step()
 	LogisticsScreen::update();
 	const auto mouse = ImGui::GetIO().MousePos;
 	const auto delta = ImGui::GetIO().MouseDelta;
+	const bool first = std::exchange( arrived, false );	// the page opened under the pointer: that one thing is lit, not the one from before
 	const bool click = userInput->isLeftClick() || userInput->isLeftDoubleClick();	// quick clicks on two boxes arrive as a double click
 	for ( std::size_t i = 0; i < rows.size() + 3; ++i )
 	{
 		Place at{};
 		if ( !( i < rows.size() ? place( rows[i], at ) : footer( i - rows.size(), at ) ) ) continue;
 		if ( mouse.x < at.x || mouse.x > at.x + at.w || mouse.y < at.y || mouse.y > at.y + at.h ) continue;
-		if ( delta.x != 0 || delta.y != 0 || click )
+		if ( first || delta.x != 0 || delta.y != 0 || click )
 		{
 			if ( focus != i ) notice.clear();
 			focus = i;
@@ -236,12 +247,16 @@ void CampaignOptions::draw()
 		if ( lit && showFocus ) drawDefsRect( at.x, at.y, at.w, at.h, kWhite, false );
 		if ( row.kind == Kind::Vanilla )
 		{
-			drawDefsRect( at.x, at.y, at.w, at.h, row.enabled ? kOrange : kGrey, false );
+			// On = a filled bar with white text, off = a dim outline: the two must differ at one glance.
+			const bool on = row.tick == Tick::On;
+			const unsigned int ink = on ? kWhite : row.enabled ? kDimOrange : kGrey;
+			if ( on ) drawDefsRect( at.x, at.y, at.w, at.h, kBar, true );
+			drawDefsRect( at.x, at.y, at.w, at.h, lit && showFocus ? kWhite : on ? kOrange : ink, false );
 			const float size = 48 * s;
-			box( at.x + 18 * s, at.y + ( at.h - size ) * 0.5f, size, row.tick, row.enabled ? kOrange : kGrey );
-			text( at.x + 88 * s, at.y + 6 * s, at.w * 0.7f, 42 * s, row.label, row.enabled ? kOrange : kGrey, 36, 0, "Agency Bold" );
-			text( at.x + 88 * s, at.y + 48 * s, at.w * 0.8f, 28 * s, stockCampaign ? "The game as Microsoft shipped it." : "This campaign as its makers shipped it.", row.enabled ? kHelp : kGrey, 20 );
-			text( at.x, at.y, at.w - 24 * s, at.h, row.tick == Tick::On ? "ON" : "OFF", row.enabled ? kBlue : kGrey, 30, 1, "Agency Bold" );
+			box( at.x + 18 * s, at.y + ( at.h - size ) * 0.5f, size, row.tick, ink );
+			text( at.x + 88 * s, at.y + 6 * s, at.w * 0.7f, 42 * s, row.label, ink, 36, 0, "Agency Bold" );
+			text( at.x + 88 * s, at.y + 48 * s, at.w * 0.8f, 28 * s, !on ? "Your own mix, chosen below." : stockCampaign ? "The game as Microsoft shipped it." : "This campaign as its makers shipped it.", on ? kWhite : kGrey, 20 );
+			text( at.x, at.y, at.w - 24 * s, at.h, on ? "ON" : "OFF", ink, 30, 1, "Agency Bold" );
 			continue;
 		}
 		const unsigned int color = row.enabled ? kOrange : kGrey;
@@ -264,7 +279,7 @@ void CampaignOptions::draw()
 	const auto lines = static_cast<float>( std::min( boxes.size(), kUnitRows ) );
 	if ( !quiet.empty() ) text( top.x + 8 * s, top.y + ( 154 + 46 * lines ) * s, 546 * s, 34 * s, quiet, kGrey, 17 );
 	std::string help = !notice.empty() ? notice : focus < rows.size() ? rows[focus].help
-		: focus == rows.size() + 1 ? "Every rule and mod in one long list." : "";
+		: focus == rows.size() + 1 ? "More rules and mods." : "";
 	if ( vanillaOn && focus < rows.size() && !rows[focus].enabled && rows[focus].note.empty() && rows[focus].kind != Kind::Vanilla ) help = "Switch VANILLA ONLY off to change this. " + help;
 	drawDefsRect( top.x, top.y + 494 * s, top.w, 1, kGrey, true );
 	if ( !help.empty() ) GuiRuntime::DrawUiText( top.x + 8 * s, top.y + 506 * s, top.w - 16 * s, 64 * s, help.c_str(), kHelp, std::max( 8, static_cast<int>( 21 * s + 0.5f ) ), 0, "Agency Regular" );
