@@ -203,7 +203,7 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 	moveTo( kMountX, kMountY );
 	modsPanel.moveTo(kMountX + kModsX, kMountY);
 	modOffset = highlightedMod = 0;
-	modsDrag = false;
+	modsDrag = modsLit = false;
 	aiOpen = false;
 	aiHold = 0;
 	ammoUnlimited = prefs.useUnlimitedAmmo;
@@ -269,7 +269,7 @@ void GameRulesDialog::refreshRows()
 		if ( i == aiSlot() ) aiShift = shift;
 		for ( const char* kind : { "text", "button", "slider" } )
 			setDefsElementShiftY( rowKey( kind, i ), shift );
-		setDefsElementShiftY( valueKey( i ), shift );
+		setDefsElementShiftY( valueKey( i ), shift + 7 );	// on one line with the row's label, whose text box starts 7 units into the row
 		if ( hidden )
 		{
 			for ( const char* kind : { "text", "button", "slider" } )
@@ -660,6 +660,8 @@ void GameRulesDialog::update()
 		if (modsPanel.getDefsElementScreenRect(rowKey("text", row), x, y, w, h) && mouse.x >= x && mouse.x <= x + 540 * w / 290 && mouse.y >= y && mouse.y <= y + h) {
 			if (highlightedMod != static_cast<int>(row) + modOffset) modNotice.clear();   // the toggle confirm line lasts until the pointer moves on
 			highlightedMod = static_cast<int>(row) + modOffset;
+			modsLit = true;
+			if (ImGui::GetIO().MouseDelta.x != 0 || ImGui::GetIO().MouseDelta.y != 0) showFocus = false;
 			refreshMods();
 		}
 	}
@@ -678,7 +680,7 @@ void GameRulesDialog::update()
         if ((ri >= mc2::rules::kRuleCount && slot != kAmmoSlot) || (ri < mc2::rules::kRuleCount && !ruleActive(mc2::rules::kRules[ri].key)) || !getDefsElementScreenRect(rowKey("text", slot), x, y, w, h)) continue;
         const Area band{x, y, 540 * w / 290, h};
         if (listUp && mc2::dropdown::covers(true, listArea, band)) continue;   // under the open list: no highlight, no help switch
-        if (mc2::dropdown::contains(band, mouse.x, mouse.y)) { highlightedRow = static_cast<int>(slot); showFocus = false; }
+        if (mc2::dropdown::contains(band, mouse.x, mouse.y)) { highlightedRow = static_cast<int>(slot); showFocus = modsLit = false; }
     }
     // The AI option under the pointer, if any: the help line describes that option instead of the row's current choice.
     hoverOption = -1;
@@ -729,7 +731,7 @@ void GameRulesDialog::render()
 	{
 		const mc2::rules::Rule& r = mc2::rules::kRules[i];
 		float x, y, w, h;
-		if ( !mc2::rules::isSlider( r ) || !getDefsElementScreenRect( sliderKey( i ), x, y, w, h ) ) continue;
+		if ( !mc2::rules::isSlider( r ) || !ruleActive( r.key ) || !getDefsElementScreenRect( sliderKey( i ), x, y, w, h ) ) continue;
 		const float thumbW = h * 0.55f > 8.0f ? h * 0.55f : 8.0f;
 		const float frac = static_cast<float>( mc2::rules::sliderFromValue( r, mc2::rules::getLong( mc2::rules::GameRules{}, r ) ) ) / mc2::rules::kSliderRes;
 		const float tickW = h * 0.12f > 2.0f ? h * 0.12f : 2.0f;
@@ -752,13 +754,14 @@ void GameRulesDialog::render()
 		if ( aiOpen && listRect( x, y, w, h ) ) drawDefsRect( x, y, w, h, kActiveColor, false );
 	}
     float hx = 0, hy = 0, hw = 0, hh = 0;
-    if (highlightedRow >= 0 && highlightedRow < static_cast<int>(kPageRows) && getDefsElementScreenRect(rowKey("text", static_cast<std::size_t>(highlightedRow)), hx, hy, hw, hh))
-        drawDefsRect(hx - 2, hy, 540 * hw / 290, hh, kActiveValueColor, false);
+    // One frame on the page: in the mods column while the pointer was there last, else in the rules column.
+    if (highlightedRow >= 0 && highlightedRow < static_cast<int>(kPageRows) && (!modsLit || showFocus) && getDefsElementScreenRect(rowKey("text", static_cast<std::size_t>(highlightedRow)), hx, hy, hw, hh))
+        drawDefsRect(hx - 8, hy, 540 * hw / 290 + 10, hh, kActiveValueColor, false);
 	gos_SetHudScaleExempt( false );
 	modsPanel.render(0, 0);
 	drawAdvanced();
-    if (highlightedMod >= modOffset && highlightedMod < modOffset + static_cast<int>(kModRows) && modsPanel.getDefsElementScreenRect(rowKey("text", highlightedMod - modOffset), hx, hy, hw, hh))
-        drawDefsRect(hx - 2, hy, 540 * hw / 290, hh, kActiveValueColor, false);
+    if (modsLit && !showFocus && highlightedMod >= modOffset && highlightedMod < modOffset + static_cast<int>(kModRows) && modsPanel.getDefsElementScreenRect(rowKey("text", highlightedMod - modOffset), hx, hy, hw, hh))
+        drawDefsRect(hx - 8, hy, 540 * hw / 290 + 10, hh, kActiveValueColor, false);
 	float x, y, w, h;
 	if (const int total = static_cast<int>(addons().size() + kBuiltins); total > static_cast<int>(kModRows) && modsTrack(x, y, w, h)) {
 		const float thumbH = std::max(w, h * kModRows / total);
