@@ -2235,6 +2235,7 @@ void LogisticsAcceptVariantDialog::update()
 		{
 			status = YES;
 			bPromptOverwrite = 0;
+			end();
 		}
 		else if ( NO == LogisticsOKDialog::instance()->getStatus() )
 		{
@@ -2383,6 +2384,19 @@ int LogisticsAcceptVariantDialog::init( FitIniFile& file )
 
 int LogisticsAcceptVariantDialog::handleMessage( unsigned long p1, unsigned long p2)
 {
+	if ( YES == p2 )
+	{
+		selectedName = entryText();
+		if ( !selectedName.empty() && LogisticsData::instance->getVariant( selectedName.c_str() ) )
+		{
+			const std::string promptString = mc2msg::message<IDS_DIALOG_OVERWRITE_PROMPT>( selectedName );
+			LogisticsOKDialog::instance()->setText( IDS_DIALOG_QUIT_PROMPT, IDS_DIALOG_NO, IDS_DIALOG_YES );
+			LogisticsOKDialog::instance()->setText( promptString.c_str() );
+			LogisticsOKDialog::instance()->begin();
+			bPromptOverwrite = true;
+			return 0;
+		}
+	}
 	return LogisticsVariantDialog::handleMessage( p1, p2); 
 }
 //-------------------------------------------------------------------------------------------------
