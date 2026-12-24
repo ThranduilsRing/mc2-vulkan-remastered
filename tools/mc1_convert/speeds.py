@@ -43,19 +43,14 @@ def faster_agl(raw: bytes, factor: float) -> bytes:
     return bytes(out)
 
 
-def write(data: Path, stock_root: Path) -> None:
-    from tools.mc2x_import.fst import decompress_entry, fst_entries
+def write(data: Path, stock_root: Path, models: list[Path]) -> None:
+    from .sizes import model_files, read
 
     folder = Path(data) / "tgl"
     folder.mkdir(parents=True, exist_ok=True)
-    stock = {n.lower().replace("\\", "/"): (o, c, r, z, d) for o, c, r, n, z, d in fst_entries(Path(stock_root) / "tgl.fst")}
-
-    def source(name: str) -> bytes:
-        mine = folder / name
-        return mine.read_bytes() if mine.is_file() else decompress_entry(*stock[f"data/tgl/{name}"])
-
+    files = model_files(folder, stock_root, models)
     for name, speed in RUN.items():
-        text, factor = run_ini(source(f"{name}.ini").decode("latin-1"), speed)
-        legs = faster_agl(source(f"{name}run.agl"), factor)
+        text, factor = run_ini(read(files[f"{name}.ini"]).decode("latin-1"), speed)
+        legs = faster_agl(read(files[f"{name}run.agl"]), factor)
         (folder / f"{name}.ini").write_bytes(text.encode("latin-1"))
         (folder / f"{name}run.agl").write_bytes(legs)

@@ -234,14 +234,16 @@ def ship_vehicle_csvs(data: Path, stock, roots: list[Path]) -> list[str]:
     return done
 
 
-def build_mod(mc1_root: Path, converted: list[Path], pool: Path, stock_root: Path, csv_roots: list[Path], out: Path, mods: Path | None = None) -> dict:
+def build_mod(mc1_root: Path, converted: list[Path], pool: Path, stock_root: Path, csv_roots: list[Path], out: Path, mods: Path | None = None,
+              models: list[Path] = ()) -> dict:
     """The whole campaign mod in `out`. converted = folders that convert_mission wrote (each with data/); pool = the port install
-    install_pool filled; stock_root = an install with misc.fst and mission.fst; csv_roots = mod folders with vehicle files."""
+    install_pool filled; stock_root = an install with misc.fst and mission.fst; csv_roots = mod folders with vehicle files;
+    models = folders whose data/tgl goes before stock's (compat-core, plain files)."""
     import json
 
     from tools.mission_codec import Install
 
-    from . import between, install_pool, ranges, speeds
+    from . import between, install_pool, ranges, sizes, speeds
     from .content import load_pool_map
     from .emit import load_stand_ins
     if out.exists():
@@ -266,7 +268,8 @@ def build_mod(mc1_root: Path, converted: list[Path], pool: Path, stock_root: Pat
     install_pool.set_strike_values(out / "data/objects/object2.pak", Path(mc1_root) / "DATA/OBJECTS/OBJECT2.PAK")
     install_pool.set_rounds(out / "data/objects", mc1_root, stock_root)
     ranges.write(mc1_root, out / "data", stock_root)
-    speeds.write(out / "data", stock_root)
+    speeds.write(out / "data", stock_root, models)
+    sizes.write(out / "data", stock_root, models)
     report = {"values": install_pool.set_object_values(out / "data/objects/object2.pak", stand_ins, load_pool_map(pool)),
               "loadouts": install_pool.set_vehicle_loadouts(out / "data/objects/object2.pak", profiles, stand_ins, load_pool_map(pool)),
               "missions": make_mod_missions(out / "data/missions"),

@@ -1,11 +1,11 @@
-"""MC1's weapon ranges in the campaign's gamesys.fit, and its running speeds."""
+"""MC1's weapon ranges in the campaign's gamesys.fit, its running speeds and the sizes."""
 import struct
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from tools.mc1_convert import ranges, speeds  # noqa: E402
+from tools.mc1_convert import ranges, sizes, speeds  # noqa: E402
 
 STOCK = ("[General]\r\nf[3] WeaponRange = 60, 140, 200\r\n[WeaponRanges]\r\nf[2] Short = 0.0, 60.0\r\nf[2] Medium = 30.0, 120.0\r\n"
          "f[2] Long = 60.0, 180.0\r\nf[5] OptimalRangePoints = 20.0, 45.0, 100.0, 100.0, 160.0\r\n\r\n[Multiplayer]\r\nf WarpFactor = 360.0\r\n")
@@ -40,6 +40,15 @@ class Ranges(unittest.TestCase):
         joint = b"hip".ljust(29, b"\0") + struct.pack("<IffII", 31, 30.0, 160.0, 4, 0) + b"turn"
         raw = struct.pack("<II", 0, 2) + joint * 2
         self.assertEqual(speeds.faster_agl(raw, factor), raw.replace(struct.pack("<f", 30.0), struct.pack("<f", 40.0)))
+
+    def test_a_larger_model_steps_slower_not_faster(self):
+        clip = struct.pack("<II25siIffII3f", 0xBADDECAF, 1, b"hip", 0, 1, 30.0, 4800.0, 0, 12, 1.0, 2.0, 3.0)
+        self.assertEqual(struct.unpack("<II25siIffII3f", sizes.scale_animation(clip, 1.5, True))[5:], (20.0, 4800.0, 0, 12, 1.5, 3.0, 4.5))
+        self.assertEqual(struct.unpack_from("<f", sizes.scale_animation(clip, 1.5, False), 41)[0], 30.0)
+        shape = struct.pack("<IIIII6f", 0xBAFDECAF, 1, 0, 1, 1, 1, 2, 3, 0.5, 0.5, 0.5) + bytes(4) + struct.pack("<II6f50x", 0, 0, 4, 5, 6, 7, 8, 9)
+        new = sizes.scale_shape(shape, 2.0)
+        self.assertEqual(struct.unpack_from("<6f", new, 20), (2, 4, 6, 0.5, 0.5, 0.5))   # the normal stays
+        self.assertEqual(struct.unpack_from("<6f", new, 56), (8, 10, 12, 14, 16, 18))
 
 
 if __name__ == "__main__":
