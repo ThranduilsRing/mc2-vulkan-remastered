@@ -436,11 +436,9 @@ extern "C" int mc2_vk_overlay_run(int w, int h) {
     if (!uboSpan || !stage_light_pool(s, feed, vkPoolLights, vkGridDim, lpSpans) || (dynBytes != 0 && !(vtxSpan = rctx.frameAlloc(dynBytes, 16)))) {
         return 0;
     }
-    {
-        TerrainFrameUBO u{};
-        fill_frame_ubo(s, feed, feed.patches[0], vkPoolLights, vkGridDim, u);
-        std::memcpy(uboSpan.ptr, &u, sizeof(u));
-    }
+    TerrainFrameUBO u{};
+    fill_frame_ubo(s, feed, feed.patches[0], vkPoolLights, vkGridDim, u);
+    std::memcpy(uboSpan.ptr, &u, sizeof(u));
     for (const auto& [pending, firstVertex] : dynRuns)
         std::memcpy(static_cast<uint8_t*>(vtxSpan.ptr) + static_cast<size_t>(firstVertex) * kOvlVertStride, pending->verts.data(), static_cast<size_t>(pending->vertCount) * kOvlVertStride);
 
@@ -509,7 +507,7 @@ extern "C" int mc2_vk_overlay_run(int w, int h) {
             return 0;
         }
     }
-    sync_ring_bindings(s, par, uboSpan, lpSpans);
+    sync_ring_bindings(s, par, uboSpan, u, lpSpans);
 
     VkCommandBuffer cb = o->cbuf[par];
     vkResetCommandPool(s->device, o->cpool[par].get(), 0);

@@ -514,7 +514,7 @@ static void terrain_begin_scene_pass(TerrainIsland* s, mc2vk::VulkanContext& ctx
 }
 
 // Zeroes the object-id image (0 = invalid handle = background) and returns it to the attachment layout the later LOAD passes expect. Pure vkCmd, outside
-// a render pass: runs on a worker from the recording plan or in the scene clear. Exactly one of the two runs per frame.
+// a render pass: runs on a worker from the recording plan or in the scene clear. One of the two runs per frame (the scene-clear marker orders them).
 static void record_object_id_clear(VkCommandBuffer cb, VkImage image) {
     VkImageMemoryBarrier ib{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
     ib.srcQueueFamilyIndex = ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -637,7 +637,8 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
     plan.cacheBake = std::move(cacheBake);
     { mc2_hitch2::Scope c("terrain.rt.lightLists"); plan.lightLists = s->lightLists.claim(rctx, par); }
     if (!reflected) { plan.timerCount = s->gpuTimer.count; plan.timerPool = s->gpuTimer.claim(); }
-    if (!reflected) {
+    // A scene clear that already ran this frame (first ground frame after one without ground) zeroed the image: not twice.
+    if (!reflected && g_sceneClearedRenderFrame != g_mc2RenderFrame + 1u) {
         const VkImageResource* idRes = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_OBJECT_ID);   // absent with MC2_OBJECT_ID_BUFFER off
         if (idRes && idRes->image) plan.objectIdImage = idRes->image.get();
     }
@@ -1024,7 +1025,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
 
     specScope.end();
     { mc2_hitch2::Scope syncScope("terrain.syncRing");
-    sync_ring_bindings(s, par, uboSpan, lpSpans); }
+    sync_ring_bindings(s, par, uboSpan, common, lpSpans); }
     if (mc2_terrain_feed_observation_enabled()) {
         // Preserve the observation boundary's expanded legacy feed for exact A/B.
         std::vector<TerrainFrameUBO> expanded(patchCount, common);
@@ -1102,11 +1103,11 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     }
     const uint32_t dynOffs[4] = {static_cast<uint32_t>(uboSpan.offset), static_cast<uint32_t>(lpSpans[0].offset),
                                  static_cast<uint32_t>(lpSpans[1].offset), static_cast<uint32_t>(lpSpans[2].offset)};
-    if (!target) g_sceneClearedRenderFrame = g_mc2RenderFrame + 1u;   // main-view clear only
     unsigned long drawn = 0, skirtDrawn = 0;
     mc2vk::VulkanContext::RecordFn record;
     { mc2_hitch2::Scope recordScope("terrain.recordTerrain");
     if (!record_terrain(s, rctx, par, w, h, dynOffs, rec, drawn, skirtDrawn, record, target, std::move(cacheBake))) { setFallback("record_failed"); s->disabled = true; return 0; } }
+    if (!target) g_sceneClearedRenderFrame = g_mc2RenderFrame + 1u;   // main-view clear only; set after record_terrain, which reads it
     if (target) {
         target->ground = s->groundFrame;
         *reflectedRecord = std::move(record);

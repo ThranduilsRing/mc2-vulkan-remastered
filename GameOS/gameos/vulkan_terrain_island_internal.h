@@ -451,7 +451,8 @@ const SkirtMesh* getOrBuildSkirtMesh(TerrainIsland* s, int qcX, int qcY, int lod
 void write_descriptors(TerrainIsland* s, int parity = -1);
 bool ensure_height_capacity(TerrainIsland* s, VkDeviceSize bytes);
 // Re-points set[par]'s ring bindings (0 UBO, 11-13 light pool) at the buffers this frame's spans live in.
-void sync_ring_bindings(TerrainIsland* s, uint32_t par, const mc2vk::FrameAlloc& ubo, const mc2vk::FrameAlloc (&lp)[3]);
+// `frame` is the CPU copy of the UBO written to `ubo` (the ring memory is write-combined: never read back); the ground-frame flags derive from it.
+void sync_ring_bindings(TerrainIsland* s, uint32_t par, const mc2vk::FrameAlloc& ubo, const TerrainFrameUBO& frame, const mc2vk::FrameAlloc (&lp)[3]);
 // Binding 26 (EnvironmentUBO): fills one ring slice from the mission environment producer and re-points set[par] at it.
 bool bind_environment(TerrainIsland* s, uint32_t par);
 bool init_island(TerrainIsland* s, int w, int h);
