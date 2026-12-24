@@ -6,6 +6,7 @@
 // forwarder (gameos_res.cpp is not linkable here; its catalog branch is exactly this forward).
 #include "doctest.h"
 #include "resource_messages.h"
+#include "resource_string_shims.h"
 
 #include <cstdio>
 #include <cstdlib>
