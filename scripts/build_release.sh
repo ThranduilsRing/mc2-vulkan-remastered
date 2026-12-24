@@ -494,6 +494,17 @@ git -C "$REPO" archive HEAD $(grep -v '^#' "$REPO/scripts/release_importer_files
 # The modkit (how-to pages, example scripts and the pure-Python modding tools they call) rides in the base zip's engine files, so a
 # zip-only player can follow every page. Tracked files only, from one list, so build output and local junk cannot enter.
 git -C "$REPO" archive --prefix=modkit/ HEAD $(grep -v '^#' "$REPO/scripts/release_modkit_files.txt") | tar -x --exclude='.git*' -C "$STAGE/engine"
+# The campaign converters come from the tools repo: one commit, named in the list with every file it may bring.
+MODKIT_TOOLS="$REPO/scripts/release_modkit_tools.txt"
+MODKIT_TOOLS_COMMIT="$(sed -n 's/^commit \([0-9a-f]\{40\}\)$/\1/p' "$MODKIT_TOOLS")"
+MODKIT_TOOLS_TMP="$(mktemp -d "$STAGE/modkit-tools.XXXXXX")"
+git --git-dir "${MC2_TOOLKIT_GIT:-E:/mc2-live/git/mc2-tools.git}" -c core.autocrlf=false archive "$MODKIT_TOOLS_COMMIT" modkit | tar -x -C "$MODKIT_TOOLS_TMP"
+diff <(cd "$MODKIT_TOOLS_TMP/modkit" && find . -type f | sed 's|^\./||' | LC_ALL=C sort) <(grep -v -e '^#' -e '^commit ' "$MODKIT_TOOLS" | LC_ALL=C sort) \
+    || { echo "[modkit] FAIL: tools commit $MODKIT_TOOLS_COMMIT does not hold exactly the files of $MODKIT_TOOLS"; exit 1; }
+cp -r "$MODKIT_TOOLS_TMP/modkit/." "$STAGE/engine/modkit/"
+rm -rf "$MODKIT_TOOLS_TMP"
+printf 'Campaign converters: tools commit %s\n' "$MODKIT_TOOLS_COMMIT" > "$STAGE/engine/modkit/CONVERTERS.txt"
+echo "[modkit] campaign converters from tools commit $MODKIT_TOOLS_COMMIT"
 cp "$REPO/scripts/release_modkit_start_here.txt" "$STAGE/engine/modkit/START-HERE.txt"
 cp "$REPO/release/notices/CREDITS.txt" "$STAGE/engine/"
 if [ -d "$DEPLOY/assets" ]; then
