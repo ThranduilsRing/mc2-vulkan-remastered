@@ -1,0 +1,52 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_24",
+ "_note": "909 r4: the impassable cliff with the most objects (trees, buildings, roads) within 400 wu of its foot (mission data scan, rise > 90.5 wu a quad), at 12 deg, 25 deg and pulled back. Cliff relief check: cracks, buried or floating objects; the first view also seeds the 12-frame LOD seq.",
+ "bookmarks": [
+  {
+   "name": "cliff_foot_12",
+   "pos": [
+    -1216,
+    5568,
+    588.2
+   ],
+   "rot": -61,
+   "proj": 12.0,
+   "alt": 2000.0,
+   "covers": [
+    "terrain_cliff",
+    "cliff_displace"
+   ]
+  },
+  {
+   "name": "cliff_foot_25",
+   "pos": [
+    -1216,
+    5568,
+    588.2
+   ],
+   "rot": -61,
+   "proj": 25.0,
+   "alt": 2000.0,
+   "covers": [
+    "terrain_cliff",
+    "cliff_displace"
+   ]
+  },
+  {
+   "name": "cliff_foot_far",
+   "pos": [
+    -1216,
+    5568,
+    588.2
+   ],
+   "rot": -61,
+   "proj": 12.0,
+   "alt": 3800.0,
+   "covers": [
+    "terrain_cliff",
+    "cliff_displace"
+   ]
+  }
+ ]
+}

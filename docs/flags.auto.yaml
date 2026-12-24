@@ -2660,6 +2660,22 @@ flags:
     range: {lo: 12, hi: 400, style: clamp}
     smoke_passthrough: true
     verified: true
+  - name: MC2_TERRAIN_CLIFF_DISPLACE
+    kind: Bool
+    default: true
+    rule: Lead0Kill
+    owner: terrain
+    doc: "TERRAIN-CLIFF-DISPLACE S1: vertex relief on impassable cliffs within 2500 wu (dense LOD0 mesh, 8 wu a vertex). Main view only."
+    verified: true
+  - name: MC2_TERRAIN_CLIFF_DISPLACE_AMP
+    kind: Float
+    default: 60
+    rule: Prefix
+    owner: terrain
+    doc: "TERRAIN-CLIFF-DISPLACE S1: outward cliff relief amplitude, world units (0 = off)."
+    range: {lo: 0, hi: 64, style: clamp}
+    smoke_passthrough: true
+    verified: true
   - name: MC2_TERRAIN_CONTROLMAP
     kind: Bool
     default: false

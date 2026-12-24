@@ -30,6 +30,7 @@
 #include "../GameOS/gameos/gos_render.h"
 #include "../GameOS/gameos/gos_mech_batcher.h"
 #include "../GameOS/gameos/gos_terrain_lod_chunk.h"
+#include "../GameOS/gameos/terrain_cliff_dense_mesh.h"
 
 extern "C" void mission_load_pump();
 
@@ -425,6 +426,45 @@ void GameObjectManager::primeTerrainObjectsForMissionLoad (volatile float& progr
 // MC2_STATIC_PROP_MISSION_LOAD_REG defaults on; disabling it leaves first-render registration.
 void GameObjectManager::registerStaticPropsForMissionLoad() {
 	ZoneScopedN("GameObjectManager::registerStaticPropsForMissionLoad"); MC2_LOAD_SCOPE("GameObjectManager::registerStaticPropsForMissionLoad");
+	// Cliff relief keep-out (render only): the cells with something to stand on take no relief. Read once per map load (a tree that falls later
+	// causes no jump); the move map, terrain and overlays are all in place here, and the overlays are purged at the first mission update.
+	if (land && Terrain::mapData && Terrain::realVerticesMapSide > 1) {
+		const int quads = static_cast<int>(Terrain::realVerticesMapSide) - 1, side = quads * 4;
+		std::vector<uint8_t> keep(static_cast<size_t>(side) * side, 0);
+		const auto tileOf = [&](GameObjectPtr obj, int& r, int& c) {
+			if (!obj) return false;
+			const glm::vec3 p = obj->getPosition();
+			land->worldToTile(p, r, c);
+			return r >= 0 && c >= 0 && r < quads && c < quads;
+		};
+		for (long i = 0; i < numTerrainObjects; ++i) {
+			TerrainObjectPtr obj = terrainObjects[i];
+			int r, c;
+			if (!tileOf(obj, r, c)) continue;
+			if (obj->getSubType() == TERROBJ_TREE) {
+				const glm::vec3 p = obj->getPosition();
+				mc2terrain::keepOutTree(keep, side, p.x - land->mapTopLeft3d.x, land->mapTopLeft3d.y - p.y);
+			} else mc2terrain::keepOutQuad(keep, side, c, r);
+		}
+		for (long i = 0; i < numBuildings; ++i) { int r, c; if (tileOf(buildings[i], r, c)) mc2terrain::keepOutQuad(keep, side, c, r); }
+		for (long i = 0; i < numTurrets; ++i) { int r, c; if (tileOf(turrets[i], r, c)) mc2terrain::keepOutQuad(keep, side, c, r); }
+		for (long i = 0; i < numGates; ++i) { int r, c; if (tileOf(gates[i], r, c)) mc2terrain::keepOutQuad(keep, side, c, r); }
+		for (int r = 0; r < quads; ++r)
+			for (int c = 0; c < quads; ++c) {
+				Overlays type = INVALID_OVERLAY;
+				DWORD offset = 0;
+				land->getOverlay(r, c, type, offset);
+				bool block = type != INVALID_OVERLAY;
+				// Cement is a texture, not an overlay.
+				if (!block && Terrain::terrainTextures) block = Terrain::terrainTextures->isCement(Terrain::mapData->getTexture(r, c) & 0xFFFF);
+				for (int k = 0; GameMap && !block && k < 9; ++k) {
+					const long row = r * 3 + k / 3, col = c * 3 + k % 3;
+					block = GameMap->getPassable(row, col) || GameMap->getWall(row, col) || GameMap->getGate(row, col);
+				}
+				if (block) mc2terrain::keepOutQuad(keep, side, c, r);
+			}
+		gos_TerrainLodChunk_UploadReliefKeepOut(keep, side);
+	}
 	if (!GpuStaticPropRegistry::isMissionLoadRegEnabled()) return;
 	const bool laps = mc2_diag::tagRequested("LOAD_LAPS");
 	const auto lapStart = std::chrono::steady_clock::now();   // also feeds the default LOAD_TRACE event

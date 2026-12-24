@@ -1,0 +1,39 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_01",
+  "_note": "TERRAIN-CLIFF-DISPLACE S1 (gate MC2_TERRAIN_CLIFF_DISPLACE): the mc2_01 cliff of the owner-authored cliff_wall_sideon pose (mc2_01.json) at the brief's three poses (proj 12 / alt 2000, proj 25 / alt 2000, proj 12 / alt 3800) plus a low pilot-height pose. Capture gate on and off.",
+  "bookmarks": [
+    {
+      "name": "cliff_disp_12",
+      "pos": [-365.7485, 43.045, 359.8353],
+      "rot": -28.25,
+      "proj": 12.0,
+      "alt": 2000.0,
+      "covers": ["terrain_cliff", "cliff_displace"]
+    },
+    {
+      "name": "cliff_disp_25",
+      "pos": [-365.7485, 43.045, 359.8353],
+      "rot": -28.25,
+      "proj": 25.0,
+      "alt": 2000.0,
+      "covers": ["terrain_cliff", "cliff_displace"]
+    },
+    {
+      "name": "cliff_disp_12_far",
+      "pos": [-365.7485, 43.045, 359.8353],
+      "rot": -28.25,
+      "proj": 12.0,
+      "alt": 3800.0,
+      "covers": ["terrain_cliff", "cliff_displace"]
+    },
+    {
+      "name": "cliff_disp_pilot",
+      "pos": [-365.7485, 43.045, 359.8353],
+      "rot": -28.25,
+      "proj": 8.0,
+      "alt": 900.0,
+      "covers": ["terrain_cliff", "cliff_displace"]
+    }
+  ]
+}

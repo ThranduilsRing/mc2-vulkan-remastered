@@ -10,6 +10,7 @@
 #include "terrain_forest_mask.h"
 #include "cement_layers.h"
 #include "terrain_fine_height_bake.h"
+#include "terrain_cliff_dense_mesh.h"
 #include "gameos.hpp"
 #include "gos_render.h"
 #include <algorithm>
@@ -84,14 +85,7 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
         packed[i] = {gradients->texels[i][0], gradients->texels[i][1], gradients->ao.empty() ? 1.0f : gradients->ao[i], 1.0f};
     for (uint32_t y = 0; y + 1 < side; ++y) {
         for (uint32_t x = 0; x + 1 < side; ++x) {
-            const size_t i = static_cast<size_t>(y) * side + x;
-            const float a = heights[i], b = heights[i + side];
-            const float c = heights[i + side + 1], d = heights[i + 1];
-            const float rise = ((x + y) & 1) == 0
-                ? std::max({std::abs(a - c), std::abs(a - b), std::abs(a - d)})
-                : std::max({std::abs(a - b), std::abs(a - d), std::abs(b - d)});
-            // 128 * sin(default CliffTerrainAngle = 45 degrees).
-            packed[static_cast<size_t>(y + 1) * gradients->side + x + 1][3] = rise > 90.509668f ? 1.0f : 0.0f;
+            packed[static_cast<size_t>(y + 1) * gradients->side + x + 1][3] = mc2terrain::cliffQuadFlag(heights.data(), side, x, y) ? 1.0f : 0.0f;
         }
     }
     // 1091: the open-sea field (0 still water .. 1 open sea, one float per map vertex) follows the heights in the same buffer, which the
@@ -976,6 +970,15 @@ void import_grass_albedo(TerrainIsland* s) {
                                              {w, h, w, h}, 1, true);
 }
 
+// TERRAIN-CLIFF-DISPLACE S1: does layer 2 alpha (the cliff rock height the vertex shader reads) of the stacked array vary? The mip whose longer side is 64
+// (level 0 when the image is that small); a constant alpha (a mod rock without a height) would swell every cliff evenly.
+static bool rock_array_height_varies(const RenderCore::KtxImage& array) {
+    int level = 0;
+    while (level + 1 < array.mipCount && std::max(array.width >> level, array.height >> level) > 64) ++level;
+    std::vector<uint8_t> rgba;
+    return RenderCore::ktxDecodeBlocksToRgba8(array, level, rgba, nullptr, nullptr, 2) && mc2terrain::rockHeightVaries(rgba);
+}
+
 void import_concrete_detail(TerrainIsland* s) {
     if (!mc2::options::terrainImages()) return; // No unused 2K detail residency on shared DDR4.
     if (s->concreteDetailPending) {                      // the upload is asynchronous: until it lands the residency service hands out a placeholder view
@@ -985,6 +988,7 @@ void import_concrete_detail(TerrainIsland* s) {
         s->concreteDetailReady = true;
         s->concreteDetailRockKey = std::move(s->concreteDetailPendingRockKey);   // the rock flags follow the bound array, not the upload
         s->cliffRockPresent = s->concreteDetailPendingCliffRock;
+        s->cliffRockHasHeight = s->concreteDetailPendingRockHeight;
         write_descriptors(s);
         vlog("CONCRETE-DETAIL: the pad + road detail array is resident and bound.");
         return;
@@ -1018,6 +1022,7 @@ void import_concrete_detail(TerrainIsland* s) {
         if (!array) { files.resize(2); array = concrete_bc7_array(files); }
         if (array) {
             const bool rock = files.size() == 4;
+            const bool rockHeight = rock && rock_array_height_varies(*array);
             RenderCore::TextureKey key;
             key.source = RenderCore::makeTextureSourceId("terrain-concrete-detail", rock ? "bc7-array-rock" : "bc7-array",
                                                          RenderCore::textureContentHash(array->pixels.data(), array->pixels.size()));
@@ -1027,7 +1032,9 @@ void import_concrete_detail(TerrainIsland* s) {
             if (auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquire(key, std::move(array), {w, w, w, w}, n, true)) {
                 s->concreteDetailPending = std::move(tex);
                 s->concreteDetailPendingCliffRock = rock;
+                s->concreteDetailPendingRockHeight = rockHeight;
                 s->concreteDetailPendingRockKey = rock ? loadedRockKey : std::string();
+                if (rock && !rockHeight) vlog("CLIFF-ROCK: rock layer has no height; cliffs keep the flat mesh and full parallax.");
                 vlog("CONCRETE-DETAIL: imported pad + road%s BC7 detail array %ux%u x%u layers, %d authored mips.", rock ? " + cliff rock" : "", w, w, n, mips);
                 if (!rock) vlog("CLIFF-ROCK: rock set absent or unusable; steep faces keep the base look.");
                 return;
@@ -1063,10 +1070,14 @@ void import_concrete_detail(TerrainIsland* s) {
         vlog("CLIFF-ROCK: rock set absent or unusable; steep faces keep the base look.");
     }
     const uint32_t layers = rock ? 4u : 2u;
+    const bool rockHeight = rock && px.size() >= concreteBytes + static_cast<size_t>(w) * h * 4 &&
+        mc2terrain::rockHeightVaries(std::span<const uint8_t>(px.data() + concreteBytes, static_cast<size_t>(w) * h * 4));   // layer 2 of the array
+    if (rock && !rockHeight) vlog("CLIFF-ROCK: rock layer has no height; cliffs keep the flat mesh and full parallax.");
     auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquirePixels(static_cast<uint32_t>(w), static_cast<uint32_t>(h), VK_FORMAT_R8G8B8A8_UNORM, px.data(), px.size(), true, layers, true);
     if (tex) {
         s->concreteDetailPending = std::move(tex);
         s->concreteDetailPendingCliffRock = rock;
+        s->concreteDetailPendingRockHeight = rockHeight;
         s->concreteDetailPendingRockKey = rock ? loadedRockKey : std::string();
         vlog("CONCRETE-DETAIL: imported pad + road%s detail array %dx%d x%u layers.", rock ? " + cliff rock" : "", w, h, layers);
     }

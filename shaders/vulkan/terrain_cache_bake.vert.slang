@@ -14,6 +14,7 @@ struct BakeTile {
 
 struct VSOut {
     [[vk::location(0)]] float3 worldPos : WORLDPOS;
+    [[vk::location(1)]] float cliffShare : CLIFFSHARE;   // the terrain fragment reads location 1 (0: the cache tile has no dense relief)
     float4 pos : SV_Position;
 };
 
@@ -42,6 +43,7 @@ VSOut main(uint vid : SV_VertexID) {
     const float2 wp = float2(flipped.x, -flipped.y);
     VSOut o;
     o.worldPos = float3(wp, gridHeight(wp));
+    o.cliffShare = 0.0;
     o.pos = float4(t * 2.0 - 1.0, 0.5, 1.0);   // texel x grows with world x, texel y with world -y
     return o;
 }

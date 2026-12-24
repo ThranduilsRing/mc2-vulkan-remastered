@@ -6,6 +6,7 @@
 #include "../GameOS/gameos/static_caster_set.h"   // the shadow bake's caster set
 #include "vfs.h"   // flushContentDigests
 #include "../GameOS/gameos/gos_terrain_lod_chunk.h"   // forest-floor tree positions
+#include "../GameOS/gameos/terrain_cliff_dense_mesh.h"   // cliff relief keep-out cells
 
 
 // --------------------------------------------------------------------------
@@ -425,6 +426,15 @@ void EditorObjectMgr::registerStaticPropsForMissionLoad()
 			treeXY.push_back(obj->getPosition().y);
 		}
 		gos_TerrainLodChunk_UploadTreePositions(treeXY);
+	}
+	// Cliff relief keep-out: the editor edits terrain, roads, cement and objects live and nothing re-uploads a snapshot, so every cell is kept out
+	// and the editor draws the flat cliffs (no relief over a placed object, a road or a deleted tree). The game reads the real cells (objmgr_io.cpp).
+	if (Terrain::realVerticesMapSide > 1)
+	{
+		const int side = (static_cast<int>(Terrain::realVerticesMapSide) - 1) * 4;
+		std::vector<uint8_t> keep(static_cast<size_t>(side) * side, 0);
+		mc2terrain::keepOutAll(keep);
+		gos_TerrainLodChunk_UploadReliefKeepOut(keep, side);
 	}
 	if (!EditorBridge::staticPropMissionLoadRegEnabled())
 		return;

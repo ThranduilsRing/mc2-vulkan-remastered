@@ -7,6 +7,7 @@ static const float TERRAIN_DEPTH_FUDGE = 0.0;  // LOCKSTEP-MIRROR: terrain_depth
 TerrainVertex main([[vk::location(0)]] int2 localOffset,
                    [[vk::location(1)]] int isSkirtFlag) {
     TerrainVertex result;
+    result.v_cliffShare = 0.0;
     TerrainPatchRec uP = currentPatch();
     // TERRAIN-HIRES-NEAR-1: LOD0 skirt strip on the 4x bake mesh (see terrain_tier1.vert).
     if (uP.visualMode == 1) {

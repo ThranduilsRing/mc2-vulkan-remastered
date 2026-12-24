@@ -1,0 +1,52 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_04",
+ "_note": "TERRAIN-CLIFF-DISPLACE S1 r3: the mc2_04 rock cliff of mc2_04_cliff_coverage at 12 deg, 25 deg and pilot height (alt 300). Capture gate off and MC2_TERRAIN_CLIFF_DISPLACE_AMP sweep.",
+ "bookmarks": [
+  {
+   "name": "cliff_disp_12",
+   "pos": [
+    -256.0,
+    -6528.0,
+    0.0
+   ],
+   "rot": 180.0,
+   "proj": 12.0,
+   "alt": 700.0,
+   "covers": [
+    "terrain_cliff",
+    "cliff_displace"
+   ]
+  },
+  {
+   "name": "cliff_disp_25",
+   "pos": [
+    -256.0,
+    -6528.0,
+    0.0
+   ],
+   "rot": 180.0,
+   "proj": 25.0,
+   "alt": 700.0,
+   "covers": [
+    "terrain_cliff",
+    "cliff_displace"
+   ]
+  },
+  {
+   "name": "cliff_disp_pilot",
+   "pos": [
+    -256.0,
+    -6528.0,
+    0.0
+   ],
+   "rot": 180.0,
+   "proj": 12.0,
+   "alt": 300.0,
+   "covers": [
+    "terrain_cliff",
+    "cliff_displace"
+   ]
+  }
+ ]
+}

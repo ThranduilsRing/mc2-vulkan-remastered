@@ -35,6 +35,7 @@ TerrainPatchRec currentPatch() {
 struct TerrainVertex {
     float4 position : SV_Position;
     [[vk::location(0)]] float3 v_worldPos;
+    [[vk::location(1)]] float v_cliffShare;   // the share of the cliff parallax depth the vertex relief carries (0 off the dense cliff meshes)
 };
 
 float sampleH(int mx, int my) {

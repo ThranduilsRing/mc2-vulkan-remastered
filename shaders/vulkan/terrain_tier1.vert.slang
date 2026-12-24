@@ -2,12 +2,27 @@
 
 static const float TERRAIN_DEPTH_FUDGE = 0.0;  // LOCKSTEP-MIRROR: terrain_depth_bias.hglsl
 #include "include/terrain_hires_near_vs.slang"
+// TERRAIN-CLIFF-DISPLACE S1: visualMode 3 (dense cliff blocks) reads the cliff scan height (VERTEX_BIT on the concrete detail array).
+[[vk::binding(18, 0)]] Sampler2DArray<float4> u_concreteDetail;
+#include "terrain/axis.slang"
+#include "terrain/terrain_hex_tiling.slang"
+#define CLIFF_DISPLACE_VS
+#include "terrain/terrain_cliff_displace.slang"
 
 [shader("vertex")]
 TerrainVertex main([[vk::location(0)]] int2 localOffset) {
     TerrainVertex result;
+    result.v_cliffShare = 0.0;
     TerrainPatchRec uP = currentPatch();
     // TERRAIN-HIRES-NEAR-1: LOD0 chunk at the 4x bake density (fine-unit local offsets).
+    if ((uP.visualMode & 15) == 3) {   // TERRAIN-CLIFF-DISPLACE S1
+        float3 wp;
+        float share;
+        result.position = cliffDenseClip(uP, localOffset, wp, share);
+        result.v_worldPos = wp;
+        result.v_cliffShare = share;
+        return result;
+    }
     if (uP.visualMode == 1) {
         float3 wp;
         result.position = hiresNearClip(uP, localOffset, true, 0.0, wp);

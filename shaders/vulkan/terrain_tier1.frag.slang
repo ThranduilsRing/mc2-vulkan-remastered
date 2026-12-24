@@ -265,6 +265,7 @@ static float mv_cliffRefLuma = 0.0;
 float cliffToneReferenceLuma() { return mv_cliffRefLuma; }
 
 static float3 v_worldPos;
+static float v_cliffShare;   // the vertex relief's share of the cliff parallax depth (terrain_cliff_material.slang)
 #include "terrain/terrain_cliff_material.slang"   // MATV_CLIFF_*, mv_cliffMaterial, crApply
 
 // --- GL detail-normal accumulation (terrain_lod_chunk.frag chunkDetailNormal,
@@ -310,12 +311,14 @@ float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod) {
 
 [shader("fragment")]
 void main([[vk::location(0)]] float3 worldPos,
+          [[vk::location(1)]] float cliffShare,
           out float4 fragColor : SV_Target0, out float4 GBuffer1 : SV_Target1) {
     // Keep the unused GLSL descriptors visible without reading their contents.
     uint count, stride;
     uH_heights.GetDimensions(count, stride);
     if (count != count) worldPos = 0.0;
     v_worldPos = worldPos;
+    v_cliffShare = cliffShare;
     if (dvHidden(DV_TERRAIN)) discard;   // scene debug view: terrain hidden
     // 1083: only the bake (eye above the water) drops the faces it sees from below. The live mirror's eye lies under the water, and there the
     // water's smear and ripple taps reach past the shoreline: the hill's foot must answer them instead of an empty (sky) texel.

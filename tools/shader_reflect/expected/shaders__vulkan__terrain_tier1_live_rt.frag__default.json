@@ -335,7 +335,7 @@
           "name": "sunRows",
           "offset": 0,
           "row_major": false,
-          "type": "_12399"
+          "type": "_12407"
         }
       ],
       "name": "SunMaterialRows",

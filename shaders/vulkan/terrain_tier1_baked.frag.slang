@@ -85,6 +85,7 @@ float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod);
 #include "terrain/edge_haze.slang"   // edgeHazeAmount + EDGE_HAZE_SKY, shared with GL
 
 layout(location = 0) in float3 v_worldPos;
+layout(location = 1) in float v_cliffShare;   // the vertex relief's share of the cliff parallax depth
 [[vk::constant_id(0)]] const int kCsmDebugMode = 0;   // vk-present-instance 8: spec constant from MC2_SHADOW_DEBUG_MODE; mode 0 compiles the debug chain out
 layout(location = 0) out float4 fragColor;   // MRT0 color
 layout(location = 1) out float4 GBuffer1;    // MRT1 normal + shadow class
