@@ -139,7 +139,10 @@ mc2::player::EngageOrder legEngageOrder(const mc2::player::RouteLeg& leg) {
         // A capture order on a unit the engine cannot capture (a mech, a vehicle without the flag) ends at once and the squad goes back to attacking;
         // a disabled unit (an ejected 0502 Clan mech) is no target of the brain, so an attack leg that waits for it never moves on.
         const bool open = leg.order == mc2::player::LegOrder::CaptureUnit ? unit->isCaptureable(Team::home->getId()) : !unit->isDisabled();
-        units.push_back({static_cast<long>(unit->getWatchID()), {at.x, at.y}, unit->getExists() && !unit->isDestroyed() && hostile(unit) && open, false});
+        // The script flags its capture targets in its first update (0303: setCapturable on the supply trucks): at tick 0 a hostile unit that is not
+        // capturable yet is still to come, else the route's first pass drops every capture leg as done.
+        const bool alive = unit->getExists() && !unit->isDestroyed() && hostile(unit);
+        units.push_back({static_cast<long>(unit->getWatchID()), {at.x, at.y}, alive && open, alive && !open && leg.order == mc2::player::LegOrder::CaptureUnit && scenarioTime < 5.0f});
     };
     for (long id : leg.ids) {
         if (auto* unit = ObjectManager->findByPartId(id)) add(unit);

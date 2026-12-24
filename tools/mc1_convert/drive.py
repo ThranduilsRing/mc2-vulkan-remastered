@@ -31,6 +31,9 @@ ROUTE_MERGE = 200.0   # world units: a leg this close to the previous one of the
 _GROUP_COMMANDER = {"clanstar": 1, "alliedlance": 2}
 _FORCE = re.compile(r"^\s*CLAN_FORCE\s*$", re.IGNORECASE)   # the whole enemy force: 0303, 0405, 0502, dm_06 name nothing else
 _CLAN_DEAD_FLAG = re.compile(r"\bClanForceDead\b", re.IGNORECASE)
+_FORCE_FLAG_SET = re.compile(r"\bif\s*\([^;]*?\bCLAN_FORCE\b[^;]*?\)\s*then\s*(flag\d+)\s*=\s*true\s*;", re.IGNORECASE)   # 0504: `if (mc1NumAlive(clan_force) <= numinactive(clan_force)) then Flag8 = TRUE;`
+_LIST_CAPTURED = re.compile(r"\bNumObjectListCaptured\b", re.IGNORECASE)
+_LIST_ENTRY = re.compile(r"\bobjectlist\s*\[\s*\d+\s*\]\s*=\s*getTerrainObjectPartId\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)", re.IGNORECASE)
 _FAILS = re.compile(r"^[^;]*?\bthen\s*SetObjectiveStatus\s*\(\s*\d+\s*,\s*FAILED\b", re.IGNORECASE)
 _FAILS_AFTER_ASSIGN = re.compile(r"^[^;]*;\s*if\s*\(+\s*\w*isdead\w*\s*\(\s*\w+\s*\)\s*\)+\s*then\s*SetObjectiveStatus\s*\(\s*\d+\s*,\s*FAILED\b", re.IGNORECASE)
 _CAPTURE_CALLS = ("iscaptured", "mc1iscaptured", "numcapturedeadorfled", "mc1numcapturedeadorfled")
@@ -155,6 +158,8 @@ def drive_targets(sources: list[str], anchors: dict, mission: Mc1Mission, side: 
         return t
 
     placed = {m for g in mission.groups for m in g.mates if m}
+    listed = [(int(m.group(1)), int(m.group(2))) for src in sources for m in _LIST_ENTRY.finditer(src)]   # 0504: the four derricks sit in the init include's object list
+    force_flags = {m.group(1).lower() for src in sources for m in _FORCE_FLAG_SET.finditer(src)}
     loose = [p for p in mission.parts if p.index not in placed and p.exists and p.commander_id in (0, 1, 2)]
     for src in sources:
         calls = abl_text.find_calls(src)
@@ -191,7 +196,12 @@ def drive_targets(sources: list[str], anchors: dict, mission: Mc1Mission, side: 
                     units = _group_units(mission, _GROUP_COMMANDER[g.group(1).lower()], int(g.group(2))) if g and not (keep and group_captured) else []
                     for k, u in enumerate(units):
                         items.append((c.name_start + k * 1e-6, unit(u, f"{g.group(1)}({g.group(2)}) unit {u.index}", "keep" if keep else "capture" if group_captured else "group")))
-            if not any("CLAN_FORCE" in t["ref"] and t["kind"] != "keep" for _, t in items) and _CLAN_DEAD_FLAG.search(seg):
+            if _LIST_CAPTURED.search(seg):
+                for k, (b, v) in enumerate(listed):
+                    if (b, v) in anchors:
+                        items.append((end - 1 + k * 1e-6, {"kind": "capture", "x": anchors[(b, v)].x, "y": anchors[(b, v)].y, "ref": f"building {b},{v}"}))
+            reads_force_flag = any(re.search(r"\bif\s*\(+\s*" + f + r"\b", seg, re.IGNORECASE) for f in force_flags)
+            if not any("CLAN_FORCE" in t["ref"] and t["kind"] != "keep" for _, t in items) and (_CLAN_DEAD_FLAG.search(seg) or reads_force_flag):
                 for k, u in enumerate(_force_units(mission, 1)):   # 0305: success is ClanForceDead, the protected buildings only fail
                     items.append((end - 1 + k * 1e-6, unit(u, f"CLAN_FORCE unit {u.index}", "destroy")))
             if re.search(r"iswithinarea\s*\(", seg, re.IGNORECASE):
