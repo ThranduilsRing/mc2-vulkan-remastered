@@ -93,3 +93,12 @@ TEST_CASE("debug keys: without the switch only Alt+5 acts; with it the match rul
 	CHECK(altKeyAllowed('p', false, false, true));
 	CHECK_FALSE(altKeyAllowed('d', false, true, true));
 }
+
+TEST_CASE("debug keys: the camera's Ctrl+Alt+[ and Ctrl+Alt+V act only with the switch")
+{
+	CHECK_FALSE(cameraDevKeyActs(true, true, false, false));
+	CHECK(cameraDevKeyActs(true, true, false, true));
+	CHECK_FALSE(cameraDevKeyActs(true, true, true, true));
+	CHECK_FALSE(cameraDevKeyActs(true, false, false, true));
+	CHECK_FALSE(cameraDevKeyActs(false, true, false, true));
+}

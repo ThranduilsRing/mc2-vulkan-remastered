@@ -58,6 +58,7 @@ namespace mc2::pilot { void updateCamera(GameCamera& cam); std::optional<Cockpit
 
 #include "ground_contact_blob.h"  // GROUND-CONTACT-BLOB-1
 #include "anim_freeze.h"
+#include "../GameOS/gameos/gameos_debug_keys.h"
 #include "mc2_diag_verbose.h"  // QUIET-DEFAULT-BUILD-1
 #include "../GameOS/gameos/gos_visual_capture.h"  // VISUAL-CAPTURE-CLEAN-1
 
@@ -1369,14 +1370,14 @@ long GameCamera::update (void)
 		if (s_cockpitFov.step(lens ? &*lens : nullptr, fov)) setFieldOfView(fov);
 	}
 	
-	if (userInput->getKeyDown(KEY_LBRACKET) && userInput->ctrl() && userInput->alt() && !userInput->shift())
+	if (userInput->getKeyDown(KEY_LBRACKET) && gosdebugkeys::cameraDevKeyActs(userInput->ctrl(), userInput->alt(), userInput->shift(), gosdebugkeys::devKeysOn()))
 	{
 		useLOSAngle ^= true;
 	}
 
 	// Ctrl+Alt+V: dump current camera viewpoint to saved_view.txt for deterministic replay.
 	// Use MC2_HZB_VIEW_FILE=A:/Games/mc2-hzb-cull/saved_view.txt to replay it.
-	if (userInput->getKeyDown(KEY_V) && userInput->ctrl() && userInput->alt() && !userInput->shift())
+	if (userInput->getKeyDown(KEY_V) && gosdebugkeys::cameraDevKeyActs(userInput->ctrl(), userInput->alt(), userInput->shift(), gosdebugkeys::devKeysOn()))
 	{
 		const char* dumpPath = "A:/Games/mc2-hzb-cull/saved_view.txt";
 		FILE* df = fopen(dumpPath, "w");

@@ -79,6 +79,9 @@ constexpr bool devKeysOn(bool dev, bool debugKeys, bool editor) { return dev || 
 constexpr bool isDeveloperRow(bool hasDescription, bool altRow, bool lightRow) { return !hasDescription && (altRow || lightRow); }
 constexpr bool hotkeyRowAllowed(bool developerRow, bool devKeys) { return !developerRow || devKeys; }
 
+// The camera's Ctrl+Alt+[ (line-of-sight angle) and Ctrl+Alt+V (view dump to a fixed A: path) are developer keys: they act only with the switch.
+constexpr bool cameraDevKeyActs(bool ctrl, bool alt, bool shift, bool devKeys) { return devKeys && ctrl && alt && !shift; }
+
 inline bool devKeysOn()
 {
     return devKeysOn(mc2::gate::get<"MC2_DEV">(), mc2::gate::get<"MC2_DEBUG_KEYS">(), GuiRuntime::IsEditorMode());
