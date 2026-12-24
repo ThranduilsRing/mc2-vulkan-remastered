@@ -54,5 +54,7 @@ TEST_CASE("#759 TechBrain: the goal plan writes no repeat of the followed order,
 	CHECK(goalPlanWritesOrder(true, false, true, true, false));        // another kind of order
 	CHECK_FALSE(goalPlanWritesOrder(true, false, false, false, true)); // at the post (no order) its move to the post is not written
 	CHECK(goalPlanWritesOrder(false, true, true, true, true));         // stock AI writes it every step, as before
-	CHECK(techBrainEngaged(false, true, false, true));                 // arrived at the post: the layer goes on thinking
+	CHECK(dropsWithdrawMark(true, false, false));                      // rallied, then another order replaced the retreat: mark dropped
+	CHECK_FALSE(dropsWithdrawMark(true, true, false));                 // still withdrawing under its own order: kept
+	CHECK_FALSE(dropsWithdrawMark(true, false, true));                 // still broken: kept
 }
