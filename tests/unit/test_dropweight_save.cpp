@@ -32,10 +32,11 @@ struct Campaign {
                              "[Group0]\r\nl NumberToComplete = 2\r\nl MissionCount = 2\r\n"
                              "[Group0Mission0]\r\nst FileName = \"dwA\"\r\n[Group0Mission1]\r\nst FileName = \"dwB\"\r\n");
         for (const char* m : {"dwA.fit", "dwB.fit"}) writeText(m, "[MissionSettings]\r\nst MissionName = \"dw\"\r\nst Blurb2 = \"dw\"\r\nl AdditionalCBills = 0\r\n");
+        for (const char* m : {"dwA.pak", "dwB.pak"}) std::ofstream(m, std::ios::binary).write("\xCE\xFA\xED\xFE\x08\0\0\0", 8);   // empty terrain packet file
     }
     ~Campaign() {
         std::strcpy(missionPath, oldMissionPath.c_str());
-        for (const char* f : {kCampaign, kSave, "dwA.fit", "dwB.fit"}) std::remove(f);
+        for (const char* f : {kCampaign, kSave, "dwA.fit", "dwB.fit", "dwA.pak", "dwB.pak"}) std::remove(f);
     }
     static void init(LogisticsMissionInfo& info) {
         FitIniFile file;

@@ -31,6 +31,9 @@ void writeText(const char* path, const std::string& body) {
     out << "FITini\r\n" << body << "FITend\r\n";
 }
 
+// The campaign loader refuses a mission without its terrain .pak: an empty packet file (version word, no packets).
+void writePak(const std::string& name) { std::ofstream(name + ".pak", std::ios::binary).write("\xCE\xFA\xED\xFE\x08\0\0\0", 8); }
+
 std::string missionFit(long additionalCBills) {
     return "[MissionSettings]\r\nst MissionName = \"cls\"\r\nst Blurb2 = \"cls\"\r\nl AdditionalCBills = " + std::to_string(additionalCBills) +
            "\r\nl ResourcePoints = 0\r\n";
@@ -42,6 +45,7 @@ struct Campaign {
     std::string oldMissionPath = missionPath;
     explicit Campaign(bool stockNames = false) {
         missionPath[0] = 0;
+        for (const char* m : {"m0", "m1", "m2", "m3", "mc2_11", "mc2_12"}) writePak(m);
         if (stockNames) {
             writeText(kCampaign, "[Campaign]\r\nst CampaignName = \"cls\"\r\nl GroupCount = 1\r\nl CBills = 1000\r\n"
                                  "[Group0]\r\nl NumberToComplete = 2\r\nl MissionCount = 2\r\n"
@@ -65,7 +69,8 @@ struct Campaign {
     }
     ~Campaign() {
         std::strcpy(missionPath, oldMissionPath.c_str());
-        for (const char* f : {kCampaign, kSave, "m0.fit", "m1.fit", "m2.fit", "m3.fit", "mc2_11.fit", "mc2_12.fit", "PurBonus11.fit"}) std::remove(f);
+        for (const char* f : {kCampaign, kSave, "m0.fit", "m1.fit", "m2.fit", "m3.fit", "mc2_11.fit", "mc2_12.fit", "PurBonus11.fit",
+                              "m0.pak", "m1.pak", "m2.pak", "m3.pak", "mc2_11.pak", "mc2_12.pak"}) std::remove(f);
     }
     static void init(LogisticsMissionInfo& info) {
         FitIniFile file;

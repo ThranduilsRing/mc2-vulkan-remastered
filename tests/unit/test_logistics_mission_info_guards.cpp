@@ -21,6 +21,9 @@ std::string writeFit(const char* name, const char* body) {
     return path;
 }
 
+// An empty terrain packet file (version word, no packets): the campaign loader refuses a mission without one.
+void writePak(const std::string& name) { std::ofstream(name + ".pak", std::ios::binary).write("\xCE\xFA\xED\xFE\x08\0\0\0", 8); }
+
 bool initFrom(LogisticsMissionInfo& info, const char* name, const char* body) {
     const std::string path = writeFit(name, body);
     FitIniFile file;
@@ -56,6 +59,21 @@ TEST_CASE("campaign init: GroupCount is bounded (1 loads, 2000000000 and cap+1 a
     LogisticsMissionInfo atCap;   // readIdLong misses a block's last line, hence the filler keys; the cap itself passes the count check (its missing group blocks are skipped)
     initFrom(atCap, "lmi_guard_cap", "[Campaign]\r\nst CampaignName = \"x\"\r\nl GroupCount = 4096\r\nl CBills = 0\r\n");
     CHECK(atCap.groupCount == 4096);
+}
+
+TEST_CASE("campaign init: a mission with its .fit but without its terrain .pak is refused") {
+    std::string oldMissionPath = missionPath;
+    missionPath[0] = 0;
+    writeFit("lmi_nopak", "[MissionSettings]\r\nst MissionName = \"m\"\r\nst Blurb2 = \"go\"\r\nl Pad = 0\r\nFITend\r\n");
+    const char* campaign = "[Campaign]\r\nst CampaignName = \"x\"\r\nl GroupCount = 1\r\n[Group0]\r\nl MissionCount = 1\r\nl Tune = 0\r\n"
+                           "[Group0Mission0]\r\nst FileName = \"lmi_nopak\"\r\nl Pad = 0\r\n";
+    LogisticsMissionInfo missing;
+    CHECK_FALSE(initFrom(missing, "lmi_guard_nopak", campaign));   // was accepted: the mission later built a map of side 0
+    writePak("lmi_nopak");
+    LogisticsMissionInfo present;
+    CHECK(initFrom(present, "lmi_guard_pak", campaign));
+    for (const char* f : {"lmi_nopak.fit", "lmi_nopak.pak"}) std::remove(f);
+    std::snprintf(missionPath, 80, "%s", oldMissionPath.c_str());
 }
 
 TEST_CASE("campaign init: a MissionCount beyond the cap is rejected") {
@@ -140,7 +158,7 @@ struct HomeCampaign {
         REQUIRE(in.good());
         std::ofstream("mc2career.fit", std::ios::binary) << in.rdbuf();
         for (const char* map : {"e3demo", "tut_01", "hc_a", "hc_b", "mc2_08"})
-            writeFit(map, "[MissionSettings]\r\nst MissionName = \"map\"\r\nst Blurb2 = \"go\"\r\nl ResourcePoints = 1200\r\n"
+            writePak(map), writeFit(map,"[MissionSettings]\r\nst MissionName = \"map\"\r\nst Blurb2 = \"go\"\r\nl ResourcePoints = 1200\r\n"
                           "l AdditionalCBills = 350000\r\nf DropWeightLimit = 180\r\nl Pad = 0\r\nFITend\r\n");
         writeFit("PurBonus08", "[Bonus]\r\nl Count = 0\r\nFITend\r\n");
         FitIniFile file;
@@ -150,7 +168,8 @@ struct HomeCampaign {
     }
     ~HomeCampaign() {
         std::snprintf(missionPath, 80, "%s", oldMissionPath.c_str());
-        for (const char* f : {"mc2career.fit", "e3demo.fit", "tut_01.fit", "hc_a.fit", "hc_b.fit", "mc2_08.fit", "PurBonus08.fit", "hc_save.fit"}) std::remove(f);
+        for (const char* f : {"mc2career.fit", "e3demo.fit", "tut_01.fit", "hc_a.fit", "hc_b.fit", "mc2_08.fit", "PurBonus08.fit", "hc_save.fit",
+                              "e3demo.pak", "tut_01.pak", "hc_a.pak", "hc_b.pak", "mc2_08.pak"}) std::remove(f);
     }
     void buyDropWeight() {
         info.decrementCBills(5000);

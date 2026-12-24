@@ -242,6 +242,13 @@ std::expected<void, long> LogisticsMissionInfo::init( FitIniFile& file )
 					MC2_LOG(Io, Error, "campaign: {} lists mission file {} which cannot be opened", campaignName, path);
 					return std::unexpected(-1L);
 				}
+				// Without its terrain .pak the mission builds a map of side 0 and crashes at load: refuse it here, by name.
+				const std::string pakPath = std::string( missionPath ) + *fileName + ".pak";
+				if ( PacketFile pak; NO_ERR != pak.open( pakPath.c_str() ) )
+				{
+					MC2_LOG(Io, Error, "campaign: {} lists mission {} whose terrain file {} is missing or unreadable", campaignName, *fileName, pakPath);
+					return std::unexpected(-1L);
+				}
 
 				readMissionInfo( missionFile, pInfo );
 
@@ -296,6 +303,8 @@ bool LogisticsMissionInfo::missionReadable( const std::string& missionFileName )
 	const std::string path = std::string( missionPath ) + missionFileName + ".fit";
 	FitIniFile file;
 	if ( missionFileName.empty() || NO_ERR != file.open( path.c_str() ) || NO_ERR != file.seekBlock( "MissionSettings" ) )
+		return false;
+	if ( PacketFile pak; NO_ERR != pak.open( ( std::string( missionPath ) + missionFileName + ".pak" ).c_str() ) )
 		return false;
 	bool useResource = false;
 	if ( NO_ERR == file.readIdBoolean( "MissionNameUseResourceString", useResource ) && useResource )
