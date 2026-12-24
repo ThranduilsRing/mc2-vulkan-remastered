@@ -54,6 +54,15 @@ def scroll(name: str, x: int, y: int, h: int, **more) -> list[dict]:
             item("button", x, y, 13, 13, Action=f"up:{name}", **more), item("button", x, y + h - 13, 13, 13, Action=f"down:{name}", **more)]
 
 
+CAR = "{%sclass}=VEHICLE"
+
+
+def weight(x: int, y: int, w: int, color: int, sel: str = "") -> list[dict]:
+    """"25 Ton Light 'Mech", "5 Ton Vehicle"."""
+    return [item("text", x, y, w, 9, Text=text % ((sel,) * text.count("%s")), Size=8, Color=color, Show="{%stons}&" % sel + rule % sel)
+            for text, rule in (("{%stons} Ton {%sclass} 'Mech", "!" + CAR), ("{%stons} Ton Vehicle", CAR))]
+
+
 def unit_panel(sel: str) -> list[dict]:
     """The 413x112 unit panel, places from its own corner; sel = '' in a list row, 'sel.' for the unit picked."""
     key, live = SEL if sel else KEY, "!{%scond.%%s}=" % sel
@@ -62,8 +71,8 @@ def unit_panel(sel: str) -> list[dict]:
     parts = "".join(f"#ffffff@{c} {t}\\n{{{sel}{k}}}" for c, t, k in (("006400", "Short", "short"), ("003888", "Medium", "medium"), ("a80000", "Long", "long"), ("404040", "Equipment", "other")))
     name = "pay" + sel[:3]
     return [item("image", 0, 0, 413, ROW, Art="lsrupm00.png"),
-            item("rect", 5, 4, 100, 12, Color=0x0C306C), item("image", 5, 4, 100, 12, Art=f"plate_{key}.png", Alt="{%smech}" % sel, Size=10, Color=YELLOW),
-            item("text", 5, 17, 108, 9, Text="{%stons} Ton {%sclass} 'Mech" % (sel, sel), Size=8, Color=CYAN),
+            item("rect", 5, 4, 100, 12, Color=0x0C306C), item("image", 5, 4, 106, 12, Art=f"plate_{key}.png", Alt="{%smech}" % sel, Size=10, Color=YELLOW),
+            *weight(5, 17, 108, CYAN, sel),
             item("image", 6, 37, 30, 30, Art="pilot_{%spilotfile}.png" % sel, Show="{%spilot}" % sel),
             item("text", 44, 42, 62, 9, Text="{%scallsign}" % sel, Size=8, Color=YELLOW, Shadow=1),
             item("text", 44, 60, 62, 9, Text="{%srank}" % sel, Size=8, Color=YELLOW, Shadow=1),
@@ -132,7 +141,7 @@ def inventory(rows: str, drop: str = "") -> list[dict]:
     """The left listing with its 'Mech, pilot, component and vehicle tabs, and the box with the picked entry below it. rows: list name -> action when an entry is picked twice."""
     tab, cars, parts = "{var.list}=pilots", "{var.list}=vehicles", "{var.list}=parts"
     line = [item("image", 0, 0, 171, 43, Art="invblock.png"), item("image", 6, 1, 25, 30, Art=DRAG), item("text", 40, 5, 128, 9, Text="{mech}", File=f"name_{KEY}.txt", Size=8, Color=CYAN),
-            item("text", 40, 18, 128, 9, Text="{tons} Ton {class} 'Mech", Size=8, Color=GREEN), *frame(171, 34)]
+            *weight(40, 18, 128, GREEN), *frame(171, 34)]
     who = [item("image", 0, 0, 171, 43, Art="invblock.png"), item("image", 3, 2, 30, 30, Art="pilot_{pilotfile}.png"), item("text", 40, 5, 90, 9, Text="{callsign}", Size=8, Color=CYAN),
            item("text", 40, 18, 128, 9, Text="{rank}", Size=8, Color=GREEN), item("text", 120, 5, 48, 9, Text="Injured", Size=8, Color=0xF04040, Align=1, Show="{wounds}"), *frame(171, 34)]
     unit, value = "{sel.variant}&!" + tab, {"Size": 8, "Color": YELLOW, "Shadow": 1}
@@ -163,7 +172,8 @@ def ask(kind: str, title: list[dict], words: str, action: str) -> list[dict]:
     """MC1's small window over the page: the picked unit, a sentence, ACCEPT and CANCEL."""
     show = "{var.ask}=" + kind
     inside = [item("rect", 2, 2, 174, 149, Color=0x202020), item("image", 0, 0, 178, 153, Art="lspcb00.png"), *title,
-              item("image", 13, 28, 25, 30, Art=f"unit_{SEL}.png"), item("image", 48, 28, 100, 12, Art=f"shop_{SEL}.png", Alt="{sel.mech}", Size=10, Color=YELLOW),
+              item("image", 13, 28, 25, 30, Art=f"unit_{SEL}.png"), item("image", 48, 28, 200, 12, Art=f"shop_{SEL}.png", Show="!" + CAR % "sel."),
+              item("text", 48, 28, 124, 12, Text="{sel.mech}", Size=10, Color=YELLOW, Show=CAR % "sel."),
               item("text", 48, 44, 120, 9, Text="{sel.tons} Ton {sel.class}", Size=8, Color=CYAN), item("rect", 122, 79, 36, 20, Color=0x202020),
               item("text", 16, 68, 146, 50, Text=words, Size=8, Color=W),
               item("image", 62, 129, 49, 14, Art="lspcb01.png", ArtOver="lspcb03.png", Action=f"set:ask=;{action}"), item("image", 117, 129, 49, 14, Art="lspcb02.png", ArtOver="lspcb04.png", Action="set:ask=")]
@@ -179,7 +189,7 @@ def mechbay() -> list[dict]:
 
 def purchase() -> list[dict]:
     value = {"Size": 8, "Color": YELLOW, "Shadow": 1}
-    cell = [item("image", 0, 0, 413, ROW, Art="lspbim00.png"), item("rect", 5, 4, 100, 12, Color=0x005C50), item("image", 5, 4, 100, 12, Art=f"shop_{KEY}.png", Alt="{mech}", Size=10, Color=YELLOW),
+    cell = [item("image", 0, 0, 413, ROW, Art="lspbim00.png"), item("rect", 5, 4, 100, 12, Color=0x005C50), item("image", 5, 4, 200, 12, Art=f"shop_{KEY}.png", Alt="{mech}", Size=10, Color=YELLOW),
             item("text", 34, 17, 20, 9, Text="{avail}", **value), item("rect", 5, 17, 48, 8, Color=0x005C50, Show="{avail}="), item("text", 81, 17, 60, 9, Text="{cost}", Show="{affordable}", **value),
             item("text", 81, 17, 60, 9, Text="{cost}", Size=8, Color=0xF04040, Shadow=1, Show="!{affordable}"), item("image", 154, 4, 57, 18, Art=f"tabs_{KEY}.png"),
             item("image", 9, 34, 25, 30, Art=DRAG), item("text", 82, 35, 48, 9, Text="{tons} Tons", **value), item("text", 82, 44, 48, 9, Text="{class}", **value), item("text", 82, 53, 48, 9, Text="{speed} m/s", **value),
