@@ -46,6 +46,7 @@ bool crashpad_start()
         sentry_options_t* o = sentry_options_new();
         if (!o) return false;
         // No DSN and the null transport: nothing is ever sent. Crashpad is also given an empty upload URL.
+        sentry_options_set_dsn(o, nullptr);   // sentry_options_new takes SENTRY_DSN from the environment
         sentry_options_set_auto_session_tracking(o, 0);
         sentry_options_set_system_crash_reporter_enabled(o, 1);  // keep WER/OS reporting as before
         mc2::platform::ConfigureCrashpad(o, handler, db);
