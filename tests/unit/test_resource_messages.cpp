@@ -260,23 +260,21 @@ TEST_CASE("a dependency layer adds new texts and keeps the catalog's own, unless
     OverlayDir overlay;
     std::filesystem::create_directories(overlay.dir / "data" / "defs" / "text" / "en_us");
     std::ofstream(overlay.dir / "mod.json") << R"({"id":"dep-test","type":"dependency"})";
-    const std::string fit = "String {
- key = \"dep.test.stock\"
- text = \"Exit MC2X\"
+    const std::string fit = R"(String {
+ key = "dep.test.stock"
+ text = "Exit MC2X"
  legacyId = 27025
 }
-"
-                            "String {
- key = \"dep.test.new\"
- text = \"Only here\"
+String {
+ key = "dep.test.new"
+ text = "Only here"
  legacyId = 99991
 }
-"
-                            "LegacyTextAlias {
+LegacyTextAlias {
  legacyId = 27026
- textKey = \"dep.test.stock\"
+ textKey = "dep.test.stock"
 }
-";
+)";
     const std::string path = (overlay.dir / "data" / "defs" / "text" / "en_us" / "y_dep.fit").string();
     std::ofstream(path, std::ios::binary) << fit;
 
