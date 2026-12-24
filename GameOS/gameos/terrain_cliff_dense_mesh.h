@@ -13,6 +13,7 @@
 #define MC2_TERRAIN_CLIFF_DENSE_MESH_H
 
 #include <algorithm>
+#include <cstdlib>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -82,11 +83,12 @@ inline std::vector<uint8_t> reliefCells(std::span<const uint8_t> flags, std::spa
 
 // Distance in wu from (x, y) (wu from the map's NW corner, +y south) to the nearest cell without relief among the 3x3 cells around the point's
 // cell (off the map counts as without relief), at most 63: 0 on a cell without relief and on its border. Global, so both sides of a block edge agree.
-inline int cliffFootDistance(std::span<const uint8_t> cells, int side, float x, float y) {
+inline int cliffFootDistance(std::span<const uint8_t> cells, int side, float x, float y, int reach = 63) {
     const int cx = static_cast<int>(std::floor(x / 32.0f)), cy = static_cast<int>(std::floor(y / 32.0f));
-    float best = 63.0f;
-    for (int ny = cy - 1; ny <= cy + 1; ++ny)
-        for (int nx = cx - 1; nx <= cx + 1; ++nx) {
+    const int rad = std::max(1, (reach + 31) / 32);
+    float best = static_cast<float>(reach);
+    for (int ny = cy - rad; ny <= cy + rad; ++ny)
+        for (int nx = cx - rad; nx <= cx + rad; ++nx) {
             const bool relief = nx >= 0 && ny >= 0 && nx < side && ny < side && cells[static_cast<size_t>(ny) * side + nx] != 0;
             if (relief) continue;
             const float dx = std::abs(x - std::clamp(x, 32.0f * nx, 32.0f * (nx + 1))), dy = std::abs(y - std::clamp(y, 32.0f * ny, 32.0f * (ny + 1)));
@@ -138,6 +140,13 @@ inline int32_t packCliffWord(int D, int nw, int ne, int sw, int se) {
     return static_cast<int32_t>(3u | (static_cast<uint32_t>(D & 15) << 4) | (static_cast<uint32_t>(nw & 63) << 8) | (static_cast<uint32_t>(ne & 63) << 14)
                                 | (static_cast<uint32_t>(sw & 63) << 20) | (static_cast<uint32_t>(se & 63) << 26));
 }
+
+// TRIAL (not committed): MC2_CLIFF_TRIAL_RAMP (wu, default 24; above 63 the stored distance counts 2 wu a step) and MC2_CLIFF_TRIAL_HLIM (percent, 0 = off).
+inline int cliffTrialEnv(const char* name, int dflt) { const char* v = std::getenv(name); return v ? std::atoi(v) : dflt; }
+inline int cliffTrialRamp() { static const int v = std::clamp(cliffTrialEnv("MC2_CLIFF_TRIAL_RAMP", 24), 1, 126); return v; }
+inline int cliffTrialHlim() { static const int v = std::clamp(cliffTrialEnv("MC2_CLIFF_TRIAL_HLIM", 0), 0, 100); return v; }
+inline int cliffTrialStep() { return cliffTrialRamp() > 63 ? 2 : 1; }
+inline int cliffTrialWord() { return cliffTrialRamp() | (cliffTrialHlim() << 8); }
 
 // The y word of a dense vertex: position (1/D fine units, at most 1023) and the foot distance (0-63).
 constexpr int kDenseMaxPos = 1023;

@@ -1068,6 +1068,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     // 0 also when the rock height is not bound (fallback, pending upload, Low preset) or no dense mesh can draw (the POM share would drop).
     const float cliffAmp = target ? 0.0f : cliffDisplaceAmp(s, feed, common.concreteDetail);
     common._csmPad0 = std::bit_cast<int32_t>(cliffAmp);
+    common._csmPad1 = mc2terrain::cliffTrialWord();
     std::memcpy(uboSpan.ptr, &common, sizeof(common));
     // Resolve on the render owner, before record_terrain copies a deferred plan.
     // A miss uses generic immediately, even when readiness changes mid-compile.

@@ -97,7 +97,10 @@ float4 cliffDenseClip(TerrainPatchRec uP, int2 loRaw, out float3 worldPos, out f
     int D = max((uP.visualMode >> 4) & 15, 1);
     bool trbl = (loRaw.x & 0x4000) != 0;
     int2 lo = int2(loRaw.x & 0x3FFF, loRaw.y & 1023);
-    float d = float((loRaw.y >> 10) & 63);
+    int trial = uT._csmPad1;
+    float ramp = max(float(trial & 255), 1.0);
+    float hlim = float((trial >> 8) & 127) / 100.0;
+    float d = float((loRaw.y >> 10) & 63) * (ramp > 63.0 ? 2.0 : 1.0);
     float2 lf = float2(lo) / float(D);
     float2 ext = float2(uP.quadCountX, uP.quadCountY) * 4.0;
     int maxF = (uT.mapSide - 1) * 4;
@@ -108,12 +111,13 @@ float4 cliffDenseClip(TerrainPatchRec uP, int2 loRaw, out float3 worldPos, out f
     float3 pos = worldPos;
     share = 0.0;
     float amp = cliffDisplaceAmp();
-    float w = smoothstep(0.0, 24.0, d) * cliffCornerW(uP, lf / ext) * cliffDisplaceDistFade(worldPos.xy);
+    float w = smoothstep(0.0, ramp, d) * cliffCornerW(uP, lf / ext) * cliffDisplaceDistFade(worldPos.xy);
     if (amp > 0.0 && w > 0.0) {
         float3 n = cliffDisplaceNormal(c, uv);
         bool onEdge = lf.x == 0.0 || lf.y == 0.0 || lf.x == ext.x || lf.y == ext.y;   // one height filter on both sides of a block edge, whatever D they use
         float push = amp * w * cliffDisplaceHeight(worldPos, n, onEdge ? 32.0 : 32.0 / float(D));
         // Never overhang past the middle of the nearest cell a unit can stand on (21 wu): the push moves a vertex sideways by push * |n.xy|.
+        if (hlim > 0.0) push = min(push, hlim * d);
         push = min(push, (d + 21.0) / max(length(n.xy), 0.001));
         pos += n * push;
         share = w * min(amp / 12.0, 1.0);   // 12 = MATV_CLIFF_POM_DEPTH
