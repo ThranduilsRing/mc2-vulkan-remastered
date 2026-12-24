@@ -117,13 +117,23 @@ You can also drop an extracted campaign folder straight into `mods\`. When the g
 **Don't**
 - Don't install an old campaign over this game's folder or over another campaign.
 - Don't delete a compatibility base while an imported campaign still uses it.
-- Don't import a lone mission, a story outline or a patch without its full campaign; it is not a complete download.
+- Don't import a story outline or a patch without its full campaign; it is not a complete download. A lone mission from the Single Missions list is installed by hand, as described above.
 
 **Debugging**
 - `Import failed: ...` names the missing file and the download it should come from. Download or extract that file again. If the missing file is compatibility content, import the full `MCOsetup628.exe` (Omnitech) or `MC2X-CVE-G` (Wolfman) first.
 - `Expected a ZIP or campaign folder ...` on an `.exe`: innoextract is not on PATH or beside `mc2.exe`.
 - `Refusing to replace unmanaged mod: ...`: a folder with the same name exists without a receipt. Move it out of `mods\`.
 - A campaign dropped into `mods\` did not appear: read `campaign-auto.log` in the game folder.
+
+## Install a single mission from the Single Missions list
+
+The Single Missions list also shows missions from the mc2x.net catalogue that are **not installed** (the row says `not installed, opens the web page`). **OK** on such a row only opens the download page; the download is a Windows installer that the importer cannot open, and you must not run it. Install the mission by hand:
+
+1. Download the installer from the page into a new, empty folder. Do not run it.
+2. Open it with cicdec (https://github.com/Bioruebe/cicdec/releases), the way [release-campaigns.md](../release-campaigns.md) does: `cicdec.exe "<installer>.exe" "<new empty folder>"`. Add `-v 24` if cicdec cannot find the version.
+3. Copy the mission folder from the result into `mods\` in the game folder. **Name it as the list does, not as the installer does.** The list's name is the `mod_id` of that row in `data\defs\ui\mc2x_catalogue.json`: the installer's name with spaces changed to `_` (`1 Hour 2 Fame` becomes `1_Hour_2_Fame`). 42 of the 61 listed names differ from the installer's name this way.
+4. Import the MC2X compatibility base first (step 2 above); every listed mission needs `mc2x-compat`.
+5. Start the game. A row whose `mods\<name>` folder exists is shown as installed and loads like any other mission.
 
 ## Limits
 
