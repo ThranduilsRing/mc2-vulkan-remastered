@@ -1,4 +1,5 @@
 #include "doctest.h"
+#include <type_traits>
 #include "mission.h"
 #include "weaponbolt.h"
 
@@ -999,4 +1000,16 @@ TEST_CASE("CombatRetirementProduction/blast loops bound chunks including restore
     type.handleCollision(&blast, &gate); CHECK(gate.hits == 2);
     gate.setPosition(glm::vec3(70,0,0), false); gate.hits = 0;
     type.handleCollision(&blast, &gate); CHECK(gate.hits == 0);
+}
+
+TEST_CASE("g10 fire chunk initializes all fields and uses a 32 bit unsigned wire word") {
+    WeaponFireChunk chunk;
+    static_assert(sizeof(chunk.data) == 4);
+    static_assert(std::is_unsigned_v<decltype(chunk.data)>);
+    CHECK(chunk.targetType == 0); CHECK(chunk.targetId == 0);
+    CHECK(chunk.targetCell[0] == 0); CHECK(chunk.targetCell[1] == 0);
+    CHECK(chunk.specialType == static_cast<char>(-1)); CHECK(chunk.specialId == -1);
+    CHECK(chunk.weaponIndex == 0); CHECK_FALSE(chunk.hit);
+    CHECK(chunk.entryAngle == 0); CHECK(chunk.numMissiles == 0);
+    CHECK(chunk.hitLocation == static_cast<char>(-1)); CHECK(chunk.data == 0);
 }

@@ -92,6 +92,7 @@ MC2_ENUM_FIELD(GameObjectData, objectClass, ObjectClass, 4);
 MC2_ENUM_FIELD(CarnageData, carnageType, CarnageEnumType, 372);
 #undef MC2_ENUM_FIELD
 static_assert(offsetof(MechWarriorData, radioLog) == 224);
+static_assert(offsetof(GameObjectData, windowsVisible) == 340);	// tools/save_noise_mask.json names these four bytes
 static_assert(offsetof(MoverData, control) == 2952);
 static_assert(offsetof(MoverData, dynamics) == 3000);
 

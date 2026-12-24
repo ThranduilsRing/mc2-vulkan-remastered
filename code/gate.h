@@ -235,12 +235,6 @@ class Gate : public TerrainObject
 			return (TRUE);
 		}
 
-		virtual void getBlockAndVertexNumber (int &blockNum, int &vertexNum)
-		{
-			blockNum = blockNumber;
-			vertexNum = vertexNumber;
-		}
-		
 		void openGate (void);
 		
 		void setLockedOpen()
@@ -265,8 +259,6 @@ class Gate : public TerrainObject
 
 		void destroyGate(void);
 		
-		virtual bool isLinked (void);
-
 		virtual GameObjectPtr getParent (void);
 
 		virtual void setParentId (DWORD pId);

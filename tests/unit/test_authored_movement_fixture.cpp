@@ -12,6 +12,8 @@
 #include "gate.h"
 #include "weaponfx.h"
 #include <algorithm>
+#include "bldng.h"
+#include "turret.h"
 #include "quad.h"
 #include "move_internal.h"
 #include "mover_internal.h"
@@ -2002,4 +2004,106 @@ TEST_CASE("TriggerAreaSave/the hit log line hands out no watch ID") {
         world.objects->narrow();
     }
     CHECK(bindings() == previous);
+}
+
+TEST_CASE("g10 cell outputs, distances and position calculation") {
+    MovementWorld world;
+    GameObject object, other;
+    object.cellPositionRow = 90;
+    object.cellPositionCol = 90;
+    int row = -1, col = -1;
+    object.getCellPosition(row, col);
+    CHECK(row == 90); CHECK(col == 90);
+    for (auto offset : std::array<std::array<int, 2>, 5>{{{0,0}, {3,5}, {5,3}, {-3,-5}, {-5,-3}}}) {
+        glm::vec3 point;
+        land->cellToWorld(90 + offset[0], 90 + offset[1], point);
+        other.setPosition(point);
+        const long expected = offset[0] == 0 ? 0 : 5;
+        CHECK(object.cellDistanceFrom(point) == expected);
+        CHECK(object.cellDistanceFrom(&other) == expected);
+        point.z += 400;
+        CHECK(object.cellDistanceFrom(point) == expected);
+    }
+    for (int column : {60, 100}) {
+        auto point = world.point(column);
+        object.setPosition(point);
+        land->worldToCell(point, row, col);
+        CHECK(object.cellPositionRow == row); CHECK(object.cellPositionCol == col);
+        int tr, tc, cr, cc;
+        land->worldToTileCell(point, tr, tc, cr, cc);
+        CHECK(object.d_vertexNum == tr * Terrain::realVerticesMapSide + tc);
+    }
+    const auto vertex = object.d_vertexNum;
+    object.setPosition(world.point(40), false);
+    CHECK(object.cellPositionRow == row); CHECK(object.cellPositionCol == col);
+    CHECK(object.d_vertexNum == vertex);
+    CHECK(object.getPosition().x == world.point(40).x);
+    object.cellPositionRow = 7; object.cellPositionCol = 11;
+    object.getCellPosition(row, col);
+    CHECK(row == 7); CHECK(col == 11);
+}
+
+TEST_CASE("g10 base block coordinates and empty contacts") {
+    MovementWorld world;
+    GameObject object;
+    struct Sample { float x, y; int block, vertex; };
+    for (auto s : {Sample{0,0,4,190}, Sample{-0.5f,-0.5f,4,190},
+                   Sample{-128,128,4,169}, Sample{1280,0,5,180}}) {
+        object.setPosition(glm::vec3(s.x, s.y, 0), false);
+        int block = -1, vertex = -1;
+        object.getBlockAndVertexNumber(block, vertex);
+        CHECK(block == s.block); CHECK(vertex == s.vertex);
+    }
+    int contacts[] = {37, 37, 37};
+    CHECK(object.getContacts(contacts, 0, 0) == 0);
+    for (int contact : contacts) CHECK(contact == 37);
+}
+
+TEST_CASE("g10 vehicle inherits GUI state and exposes its interface name") {
+    MovementWorld world;
+    GroundVehicle vehicle;
+    GameObject* object = &vehicle;
+    object->setOnGUI(true); CHECK(object->isOnGUI());
+    object->setOnGUI(false); CHECK_FALSE(object->isOnGUI());
+    std::strcpy(vehicle.longName, "g10 vehicle");
+    Mover* mover = &vehicle;
+    CHECK(std::strcmp(mover->getIfaceName(), "g10 vehicle") == 0);
+}
+TEST_CASE("g10 terrain subclasses dispatch to stored block and vertex") {
+    MovementWorld world;
+    TerrainObject terrain;
+    Building building;
+    Gate gate;
+    auto turret = std::make_unique<Turret>(); // match the engine's zero-filled allocation (lightId is not set by init)
+    for (TerrainObject* object : std::array<TerrainObject*, 4>{&terrain, &building, &gate, turret.get()}) {
+        object->blockNumber = 4; object->vertexNumber = 9;
+        object->setPosition(glm::vec3(0, 0, 0), false);
+        GameObject* base = object;
+        int block = -1, vertex = -1;
+        base->getBlockAndVertexNumber(block, vertex);
+        CHECK(block == 4); CHECK(vertex == 9);
+    }
+}
+
+TEST_CASE("g10 special building classification uses both alarm settings") {
+    MovementWorld world;
+    struct TestBuilding : Building {
+        BuildingType type;
+        ObjectTypePtr getObjectType() override { return &type; }
+    } object;
+    object.type.perimeterAlarmRange = object.type.perimeterAlarmTimer = 0;
+    object.type.lookoutTowerRange = object.type.sensorRange = 0;
+    CHECK_FALSE(object.isSpecialBuilding());
+    object.type.perimeterAlarmRange = 1;
+    CHECK_FALSE(object.isSpecialBuilding());
+    object.type.perimeterAlarmTimer = 1;
+    CHECK(object.isSpecialBuilding());
+    object.type.perimeterAlarmRange = 0;
+    CHECK_FALSE(object.isSpecialBuilding());
+    object.type.perimeterAlarmTimer = 0;
+    object.type.lookoutTowerRange = 1;
+    CHECK(object.isSpecialBuilding());
+    object.type.lookoutTowerRange = 0;
+    object.type.sensorRange = 1;
+    CHECK(object.isSpecialBuilding());
 }

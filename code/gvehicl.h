@@ -197,16 +197,16 @@ struct _GroundVehicleData : public MoverData
 	bool				recovering;
 	bool				mineSweeper;
 	float				sweepTime;						
-	int32_t				mineLayer;
+	int32_t				mineLayer;						// mines still on board
 	bool				aerospaceSpotter;
-	int32_t				cellColToMine;
-	int32_t				cellRowToMine;
+	int32_t				cellColToMine;					// column before row
+	int32_t cellRowToMine; // row of the pending mine placement
 
 	bool				notMineYet;
 
-	int32_t				battleRating;					
+	int32_t				battleRating;					// -1 = not set by the profile
 
-	int32_t				descID;							
+	int32_t				descID;							// string ID of the name, -1 = none
 
 	float				timeInCurrent;					
 
@@ -248,16 +248,16 @@ class GroundVehicle : public Mover {
 		bool				recovering;
 		bool				mineSweeper;
 		float				sweepTime;						// time since we last swept a mine
-		int32_t             mineLayer;
+		int32_t				mineLayer = 0;					// mines still on board, 0 = not a mine layer (any more)
 		bool				aerospaceSpotter;
-		int32_t             cellColToMine;
-		int32_t             cellRowToMine;
+		int32_t				cellColToMine = 0;				// cell of the next mine to lay, -1 = none
+		int32_t				cellRowToMine = 0;
 		
 		bool				notMineYet;
 		
-		int32_t             battleRating;					// Override of BattleRating
+		int32_t				battleRating = 0;				// from the profile, -1 = calcCV works it out
 
-		int32_t             descID;							//Used by Logistics to Desc.		
+		int32_t				descID = 0;						// string ID of the name, -1 = none
 
 		float				timeInCurrent;					//Used by MineLayers to lay mines better
 
@@ -468,7 +468,7 @@ class GroundVehicle : public Mover {
 		
 		virtual void handleStaticCollision (void);
 
-		virtual const char* getIfaceName(void) {
+		const char* getIfaceName (void) override {
 			return(longName);
 		}
 		
@@ -553,11 +553,6 @@ class GroundVehicle : public Mover {
 		void CopyTo (GroundVehicleData *data);
 
 		void Load (GroundVehicleData *data);
-
-		virtual void setOnGUI (bool onGui)
-		{
-			isOnGui = onGui;
-		}
 };
 
 //******************************************************************************************

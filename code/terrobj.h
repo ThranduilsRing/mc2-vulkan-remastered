@@ -109,8 +109,8 @@ class TerrainObjectType : public ObjectType {
 struct _TerrainObjectData : public GameObjectData
 {
 	float						damage;
-	int32_t						vertexNumber;
-	int32_t						blockNumber;
+	int32_t						vertexNumber;		// vertex inside the block
+	int32_t						blockNumber;		// terrain block
 	float						pitchAngle;
 	float						fallRate;
 	GameObjectWatchID			powerSupply;
@@ -134,8 +134,8 @@ class TerrainObject : public GameObject {
 	public:
 
 		float						damage;
-		int32_t						vertexNumber;
-		int32_t						blockNumber;
+		int32_t						vertexNumber = 0;	// vertex inside the block, from the mission file
+		int32_t						blockNumber = 0;	// terrain block, from the mission file
 		float						pitchAngle;
 		float						fallRate;
 		GameObjectWatchID			powerSupply;
@@ -257,7 +257,7 @@ class TerrainObject : public GameObject {
 			return(true);
 		}
 
-		virtual void getBlockAndVertexNumber (int& blockNum, int& vertexNum) {
+		void getBlockAndVertexNumber (int& blockNum, int& vertexNum) override {	// the stored numbers, not the position
 			blockNum = blockNumber;
 			vertexNum = vertexNumber;
 		}

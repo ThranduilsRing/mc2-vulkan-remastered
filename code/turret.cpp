@@ -9,7 +9,6 @@
 //---------------------------------------------------------------------------//
 // Copyright (C) Microsoft Corporation. All rights reserved.                 //
 //===========================================================================//
-
 #ifndef MCLIB_H
 #include <algorithm>
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
@@ -18,35 +17,27 @@
 #include "warrior.h"
 #include "component_rules.h"
 #include "pilot_targeting.h"
-
 #ifndef TURRET_H
 #include"turret.h"
 #endif
-
 static inline bool validWeaponMasterId (long id) {
 	return id >= 0 && id < MasterComponent::numComponents;
 }
-
 #ifndef GAMESOUND_H
 #include"gamesound.h"
 #endif
-
 #ifndef SOUNDS_H
 #include"sounds.h"
 #endif
-
 #ifndef MOVE_H
 #include"move.h"
 #endif
-
 #ifndef COLLSN_H
 #include"collsn.h"
 #endif
-
 #ifndef MECH_H
 #include"mech.h"
 #endif
-
 #ifndef GVEHICL_H
 #include"gvehicl.h"
 #endif
@@ -327,8 +318,7 @@ bool TurretType::handleCollision (GameObjectPtr collidee, GameObjectPtr collider
 			break;
 		}
 	}
-	
-	
+
 	return(true);
 }
 
@@ -581,7 +571,6 @@ long Turret::update (void)
 		calcFireRanges();
 	}
 
-		
 	//--------------------------------------
 	// Turret is Dead.  React Appropriately
 	// Just do not call any of the fire routines
@@ -1219,24 +1208,24 @@ glm::vec3 Turret::getLOSPosition (void)
 
 //---------------------------------------------------------------------------
 
+// Combat log names of the hit locations, by MECH_ARMOR_LOCATION_ index.
+constexpr const char* HitLocationNames[NUM_MECH_ARMOR_LOCATIONS] = {
+	"head", "center torso", "left torso", "right torso", "left arm", "right arm", "left leg", "right leg",
+	"rear center torso", "rear left torso", "rear right torso"
+};
+static_assert(HitLocationNames[NUM_MECH_ARMOR_LOCATIONS - 1] != nullptr, "every hit location needs a name");
+
+static const char* hitLocationName (long location) {
+
+	return((location > -1) ? HitLocationNames[location] : "none");
+}
+
+//---------------------------------------------------------------------------
+
 void Turret::printFireWeaponDebugInfo (GameObjectPtr target, glm::vec3* targetPoint, long chance, long roll, WeaponShotInfo* shotInfo) {
 
 	if (!CombatLog)
 		return;
-
-	static const char* locationStrings [] = {
-		"head",
-		"center torso",
-		"left torso",
-		"right torso",
-		"left arm",
-		"right arm",
-		"left leg",
-		"right leg",
-		"rear center torso",
-		"rear left torso",
-		"rear right torso"
-	};
 
 	if (roll < chance) {
 		if (target) {
@@ -1248,7 +1237,7 @@ void Turret::printFireWeaponDebugInfo (GameObjectPtr target, glm::vec3* targetPo
 			CombatLog->write(s);
 			(*std::format_to_n(s, sizeof(s) - 1, "     weapon = ({:03d}){}, hitLocation = ({:d}){}, damage = {:.2f}, angle = {:.2f}",
 				mc2::fmt::as_i32(shotInfo->masterId), mc2::fmt::safe(MasterComponent::masterList[shotInfo->masterId].getName()),
-				mc2::fmt::as_i32(shotInfo->hitLocation), mc2::fmt::safe((shotInfo->hitLocation > -1) ? locationStrings[shotInfo->hitLocation] : "none"),
+				mc2::fmt::as_i32(shotInfo->hitLocation), mc2::fmt::safe(hitLocationName(shotInfo->hitLocation)),
 				shotInfo->damage,
 				shotInfo->entryAngle).out = '\0');
 			CombatLog->write(s);
@@ -1267,7 +1256,7 @@ void Turret::printFireWeaponDebugInfo (GameObjectPtr target, glm::vec3* targetPo
 			CombatLog->write(s);
 			(*std::format_to_n(s, sizeof(s) - 1, "     weapon = ({:03d}){}, hitLocation = ({:d}){}, damage = {:.2f}, angle = {:.2f}",
 				mc2::fmt::as_i32(shotInfo->masterId), mc2::fmt::safe(MasterComponent::masterList[shotInfo->masterId].getName()),
-				mc2::fmt::as_i32(shotInfo->hitLocation), mc2::fmt::safe((shotInfo->hitLocation > -1) ? locationStrings[shotInfo->hitLocation] : "none"),
+				mc2::fmt::as_i32(shotInfo->hitLocation), mc2::fmt::safe(hitLocationName(shotInfo->hitLocation)),
 				shotInfo->damage,
 				shotInfo->entryAngle).out = '\0');
 			CombatLog->write(s);
@@ -1284,20 +1273,6 @@ void Turret::printHandleWeaponHitDebugInfo (WeaponShotInfo* shotInfo) {
 
 	if (!CombatLog)
 		return;
-
-	static const char* locationStrings [] = {
-		"head",
-		"center torso",
-		"left torso",
-		"right torso",
-		"left arm",
-		"right arm",
-		"left leg",
-		"right leg",
-		"rear center torso",
-		"rear left torso",
-		"rear right torso"
-	};
 
 	char s[1024];
 	char statusStr[50];
@@ -1317,7 +1292,7 @@ void Turret::printHandleWeaponHitDebugInfo (WeaponShotInfo* shotInfo) {
 	CombatLog->write(s);
 	(*std::format_to_n(s, sizeof(s) - 1, "     weapon = ({:03d}){}, hitLocation = ({:d}){}, damage = {:.2f}, angle = {:.2f}",
 		mc2::fmt::as_i32(shotInfo->masterId), mc2::fmt::safe(MasterComponent::masterList[shotInfo->masterId].getName()),
-		mc2::fmt::as_i32(shotInfo->hitLocation), mc2::fmt::safe((shotInfo->hitLocation > -1) ? locationStrings[shotInfo->hitLocation] : "none"),
+		mc2::fmt::as_i32(shotInfo->hitLocation), mc2::fmt::safe(hitLocationName(shotInfo->hitLocation)),
 		shotInfo->damage,
 		shotInfo->entryAngle).out = '\0');
 	CombatLog->write(s);
@@ -1353,8 +1328,7 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 				break;
 			}
 		}
-			
-		
+
 		bool LOS = false;
 		LOS = lineOfSight(target,getAppearRadius());
 		if (!LOS && indirectFireWeapon)
@@ -1439,7 +1413,6 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 				//-------------------------------------------------------------------
 				// This code will mess up if the object is not a BULLET!!!!!!!!!!!
 				WeaponBoltPtr weaponFX = ObjectManager->createWeaponBolt(effectType);
-
 
 				if (target) {
 					if (aimLocation == -1)
@@ -1836,7 +1809,6 @@ long Turret::handleWeaponFire (long weaponIndex,
 				// This code will mess up if the object is not a BULLET!!!!!!!!!!!
 				weaponFX = ObjectManager->createWeaponBolt(effectType);
 
-	
 				Assert(hitLocation != -2, 0, " Turret.handleWeaponFire: Bad Hit Location ");
 				unsigned long targetHotSpot = 0;
 				if (target && (target->getObjectClass() == BATTLEMECH) && hitLocation >= 0 && hitLocation < MAX_MOVER_BODY_LOCATIONS)
@@ -2056,7 +2028,6 @@ void Turret::extractRenderView (mc2::render_view::RenderView& view)
 
 		view.nameId = mc2::names::objectNameSlot((static_cast<TurretTypePtr>(getObjectType()))->turretTypeName, getObjectType()->getAppearanceTypeName() ? getObjectType()->getAppearanceTypeName() : "", "Turret");
 
-
 		windowsVisible = turn;
 	}
 
@@ -2160,7 +2131,6 @@ void Turret::init (bool create, ObjectTypePtr _type) {
 
 	if (type->getExtentRadius() > 0.0)
 		setFlag(OBJECT_FLAG_TANGIBLE, true);
-	
 
 	tonnage = type->baseTonnage;
 	explDamage = type->explDmg;
@@ -2234,13 +2204,6 @@ long Turret::calcFireRanges (void) {
 }
 
 //---------------------------------------------------------------------------
-
-bool Turret::isLinked (void)
-{
-	return (parent != 0);
-}
-
-//---------------------------------------------------------------------------
 GameObjectPtr Turret::getParent (void)
 {
 	return (ObjectManager->getByWatchID(parent));
@@ -2310,13 +2273,13 @@ void Turret::CopyTo (TurretData *data)
 	data->parent = parent;
 	data->currentWeaponNode = currentWeaponNode;
 
-	TerrainObject::CopyTo(data);
+	TerrainObject::CopyTo(data);	// position, damage, cells: everything below the turret's own fields
 }
 
 //---------------------------------------------------------------------------
 void Turret::Load (TurretData *data)
 {
-	TerrainObject::Load(data);
+	TerrainObject::Load(data);	// first: it restores the object and allocates its cells
 
 	teamId = data->teamId;
 	turretRotation = data->turretRotation;
@@ -2340,7 +2303,6 @@ void Turret::Load (TurretData *data)
 }
 
 //***************************************************************************
-
 
 void Turret::updatePresentationLighting()
 {
