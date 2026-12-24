@@ -888,13 +888,15 @@ def runner_cutoff(result, peers, cut_wall):
     error = result.get("runner_error") or ""
     if error.startswith("LoadLimit:"):
         phases = [load_phase(peer) for peer in peers]
-        if not all(result.get("cleanup_kill") or [False]) or stop_lines(peers) or set(phases) == {"mission_ready"}:
+        # A wrong build is a FAIL even at the limit; the mission IDENTITY line may not exist yet, so only the build is judged here.
+        if (not all(result.get("cleanup_kill") or [False]) or stop_lines(peers) or set(phases) == {"mission_ready"}
+                or build_errors(result.get("build") or [None, None])):
             return None
         return f"loading limit reached, last phase host {phases[0]} client {phases[1]}"
     if not error.startswith("PlayLimit:") or result.get("first_failure") != f"runner: {error}" or result.get("run_errors"):
         return None
     walls = [w for w in result.get("last_tick_wall") or [] if w is not None]
-    if not walls or max(walls) < cut_wall - 10:
+    if not walls or max(walls) < cut_wall - 10 or min(result.get("ticks_reached") or [0]) >= result.get("requested_ticks", 0):   # all steps done and a hang at exit is a FAIL
         return None
     load = result.get("rendezvous_seconds")
     return (f"play limit reached at {result.get('equal_ticks', 0)} equal steps, still stepping"
@@ -1134,7 +1136,7 @@ def mission_options(argv):
     ap.add_argument("--sweep", action="store_true", help="every stock mission without orders, one pair at a time, 1800 steps, "
                                                          "--load-seconds and --play-seconds each (--ticks and --timeout are not used)")
     ap.add_argument("--play", action="store_true", help="with --mission: both sides fight, 3600 steps; the row says PLAYED or IN STEP ONLY")
-    ap.add_argument("--load-seconds", type=int, default=LOAD_SECONDS, help="limit for loading, until both games wrote NETWORK; over it is NOT RUN")
+    ap.add_argument("--load-seconds", type=int, default=LOAD_SECONDS, help="limit for loading, until both games wrote NETWORK; over it is NOT RUN (with --mission, --sweep and --play the two limits replace --timeout)")
     ap.add_argument("--play-seconds", type=int, default=PLAY_SECONDS, help="limit for play after loading; over it while stepping is NOT RUN")
     own, rest = ap.parse_known_args(sys.argv[1:] if argv is None else argv)
     return own, rest
@@ -1229,7 +1231,7 @@ def main(argv=None):
                       kill_peer=args.kill_peer, kill_tick=args.kill_tick)
         for key in ("events", "cleanup_kill", "exit_wall_seconds", "faults"):
             result[key] = original[key]
-        result.update(result="FAIL" if result["errors"] else "PASS",
+        result.update(result="FAIL" if result["errors"] else result["result"],   # evaluate_run's END RACE stays
                       first_failing_line=next(iter(result["errors"]), None))
         (args.out / "verdict.reeval.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     elif args.sweep:
