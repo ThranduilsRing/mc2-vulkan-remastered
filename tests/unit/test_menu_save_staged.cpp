@@ -99,7 +99,7 @@ TEST_CASE("menu save: a typed name loses the characters Windows refuses, before 
     const struct { const char* typed; const char* saved; } rows[] = {
         {"24/12", "2412"},
         {"Mission 5: night", "Mission 5 night"},
-        {"a\b*c?d\"e<f>g|h\ti", "abcdefghi"},
+        {"a\\b*c?d\"e<f>g|h\ti", "abcdefghi"},
         {"Sch\xC3\xB6n", "Sch\xC3\xB6n"},   // UTF-8 stays as it is
         {"/:*", ""},                          // nothing left: the dialog stays open
     };
