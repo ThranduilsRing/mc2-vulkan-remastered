@@ -18,6 +18,7 @@ LogisticsMissionInfo.cpp			: Implementation of the LogisticsMissionInfo componen
 #include <memory>
 #include <utility>
 #include <optional>
+#include <string_view>
 
 
 
@@ -84,6 +85,9 @@ void LogisticsMissionInfo::clear()
 	rulesHaveAi = false;
 	finishedAtLoad = false;
 	weaponSupply = {};
+	skippedMissions.clear();
+	purchaseFilesAtMissionStart = -1;
+	missionAddedFor.clear();
 	soloStart = false;
 
 }
@@ -375,6 +379,9 @@ int LogisticsMissionInfo::getPlaces() const
 std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc2::career::HomeSlot& home )
 {
 	finishedAtLoad = false;	// a save that names no campaign must not inherit the last load's mark
+	skippedMissions.clear();	// nor the last load's skipped missions (the skirmish path below returns before init() clears)
+	purchaseFilesAtMissionStart = -1;
+	missionAddedFor.clear();
 	// read the campaign file name
 	long result = file.seekBlock( "General" );
 	if ( result != NO_ERR )
@@ -441,6 +448,18 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 	file.readIdLong( "CompletedMissions", count );
 
 	char header[32];
+
+	// The missions skipped after a loss (item 1196): only a save that has any lists them, so every other save has neither key.
+	long skippedCount = 0;
+	if ( NO_ERR == file.readIdLong( "SkippedMissions", skippedCount ) )
+		for ( long i = 0; i < mc2::logistics_save::clampSavedCount( skippedCount ).value; i++ )
+		{
+			mc2::fmt::to_buf(header, "Skipped{:d}", mc2::fmt::as_i32(i));
+			const std::optional<std::string> skipped = objective_text::readPlain( file, header, 1023 );
+			if ( !skipped || skipped->empty() )
+				break;	// the writer leaves no hole: the list ends at its first missing entry
+			skippedMissions.push_back( *skipped );
+		}
 
 	MissionGroup* pGroup = &groups[currentStage];
 
@@ -560,11 +579,16 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 	}
 
 	// Bonus tech of the stock missions this save has already passed: an older save, or one that jumped stages, may not hold it.
+	// A mission skipped after a loss (item 1196) passed nothing: its bonus file is not handed out.
 	{
+		const auto skipped = [this]( std::string_view fileName ) {
+			const std::string name = mc2::str::erase_first( fileName, ".fit" );
+			return std::ranges::any_of( skippedMissions, [&]( const auto& s ) { return mc2::str::iequals( s, name ); } );
+		};
 		std::vector<std::string> passed, held;
 		for ( long g = 0; g < groupCount; g++ )
 			for ( const auto& info : groups[g].infos )
-				if ( g < currentStage || ( g == currentStage && info->completed ) )
+				if ( ( g < currentStage || ( g == currentStage && info->completed ) ) && !skipped( info->fileName ) )
 					passed.push_back( info->fileName );
 		for ( const auto& f : additionalPurchaseFiles )
 			held.emplace_back( f.get() );
@@ -640,6 +664,17 @@ void LogisticsMissionInfo::save( FitIniFile& file, const std::optional<mc2::care
 	}
 
 	file.writeIdLong( "CompletedMissions", count );
+
+	// The missions skipped after a loss (item 1196). Only a save that has any lists them: every other save keeps its bytes.
+	if ( !skippedMissions.empty() )
+	{
+		file.writeIdLong( "SkippedMissions", static_cast<long>( std::ssize( skippedMissions ) ) );
+		for ( long i = 0; i < std::ssize( skippedMissions ); i++ )
+		{
+			mc2::fmt::to_buf(header, "Skipped{:d}", mc2::fmt::as_i32(i));
+			file.writeIdString( header, skippedMissions[static_cast<size_t>( i )].c_str() );
+		}
+	}
 
 
 	file.writeBlock( "AdditionalPurchaseFiles" );
