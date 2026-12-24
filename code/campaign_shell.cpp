@@ -205,7 +205,7 @@ private:
 		if ( key == "description" ) return ld->getCurrentMissionDescription();
 		if ( key == "note" ) return note_;
 		if ( key == "screen" ) return name_;
-		if ( key.starts_with( "lost." ) ) return std::to_string( losses( key.substr( 5 ) ) );
+		if ( key.starts_with( "lost." ) ) { const auto f = lost_units_.find( key.substr( 5 ) ); return std::to_string( f == lost_units_.end() ? 0 : f->second ); }
 		if ( key == "canlaunch" ) return launchRefusal().empty() ? "1" : "";
 		if ( key == "won" ) return won_ ? "1" : "";
 		if ( key == "reward" ) return std::to_string( reward_ );
@@ -213,12 +213,19 @@ private:
 	}
 
 	// Units out of action after the mission: lost.enemy, lost.enemymechs, lost.own, lost.ownmechs.
+	// Counted when the page opens: the mission's units are gone while it is up.
 	static long losses( std::string_view which )
 	{
 		long n = 0;
 		if ( !ObjectManager || !Team::home ) return 0;
 		const bool own = which.starts_with( "own" );
 		const auto count = [&]( Mover* m ) { if ( m && ( m->isDisabled() || m->isDestroyed() ) && ( own ? m->getTeam() == Team::home : m->getTeam() && Team::home->isEnemy( m->getTeam() ) ) ) ++n; };
+		if ( which == "enemypilots" )
+		{
+			for ( int i = 0; i < ObjectManager->numMechs; ++i )
+				if ( BattleMech* m = ObjectManager->getMech( i ); m && m->getTeam() && Team::home->isEnemy( m->getTeam() ) && m->getPilot() && m->getPilot()->getStatus() == WARRIOR_STATUS_DEAD ) ++n;
+			return n;
+		}
 		for ( int i = 0; i < ObjectManager->numMechs; ++i ) count( ObjectManager->getMech( i ) );
 		if ( !which.ends_with( "mechs" ) )
 			for ( int i = 0; i < ObjectManager->numVehicles; ++i ) count( ObjectManager->getVehicle( i ) );
@@ -238,7 +245,7 @@ private:
 				out.emplace_back().value = { { "file", names[i] }, { "name", ld->getMissionFriendlyName( names[i] ) },
 					{ "current", mc2::str::iequals( ld->getCurrentMission(), std::string_view( names[i] ) ) ? "1" : "" } };
 		}
-		else if ( source == "market" )
+		else if ( source.starts_with( "market" ) )
 		{
 			std::vector<LogisticsVariant*> pool( 2048 );
 			int count = static_cast<int>( pool.size() );
@@ -249,12 +256,14 @@ private:
 				out.back().value["affordable"] = ld->canPurchaseMech( pool[i] ) ? "1" : "";
 			}
 		}
-		else if ( source == "units" || source == "bay" || source.starts_with( "lance" ) )
+		else if ( source.starts_with( "units" ) || source == "bay" || source.starts_with( "lance" ) )
 		{
 			// lance = all twelve places, lance:4 = the four places of the second force group, and so on.
 			const bool lance = source.starts_with( "lance" );
 			const int first = source.size() > 6 ? std::atoi( std::string( source.substr( 6 ) ).c_str() ) : 0;
 			if ( lance ) out.resize( source.size() > 6 ? 4 : kLanceSlots );
+			if ( lance )
+				for ( int i = std::max( 0, ld->getPlaces() - first ); i < static_cast<int>( out.size() ); ++i ) out[i].value["closed"] = "1";
 			for ( LogisticsMech* m : ld->getInventory() )
 			{
 				const int group = m->getForceGroup(), place = group - 1 - first;
@@ -280,6 +289,8 @@ private:
 		}
 		else if ( source == "objectives" ) return objectives_;
 		else if ( source == "salvage" ) return salvage_;
+		if ( const bool cars = source.ends_with( ":vehicles" ); cars || source.ends_with( ":mechs" ) )
+			std::erase_if( out, [cars]( const Row& r ) { return !r.variant || r.variant->getChassis()->isVehicle() != cars; } );
 		return out;
 	}
 
@@ -294,8 +305,6 @@ private:
 			{
 				if ( o->IsHiddenTrigger() || !o->IsActive() ) continue;
 				if ( result && o->Priority() != 1 && o->ResourcePoints() == 0 ) continue;   // only a map marker
-				if ( result && o->Priority() != 1 && !objectives_.empty() && !objectives_.back().value["primary"].empty() )
-					objectives_.emplace_back().value["secondary"] = "1";   // a heading of its own
 				const bool done = result && o->ReportedStatus() == OS_SUCCESSFUL;
 				if ( done ) reward_ += o->ResourcePoints();
 				if ( result && !done && o->Priority() == 1 ) won_ = false;
@@ -309,7 +318,15 @@ private:
 		markers_.clear();
 		if ( name_ == "result" )
 		{
+			for ( const char* key : { "enemy", "enemymechs", "enemypilots", "own", "ownmechs" } ) lost_units_[key] = losses( key );
 			if ( Team::home ) add( Team::home->objectives, 0, 0, true );
+			std::ranges::stable_sort( objectives_, {}, []( const Row& r ) { return r.value.at( "primary" ).empty(); } );
+			if ( const auto second = std::ranges::find_if( objectives_, []( const Row& r ) { return r.value.at( "primary" ).empty(); } ); second != objectives_.end() && second != objectives_.begin() )
+			{
+				Row heading;
+				heading.value["secondary"] = "1";
+				objectives_.insert( second, std::move( heading ) );
+			}
 			return;
 		}
 		const std::string mission = LogisticsData::instance->getCurrentMission();
@@ -389,7 +406,7 @@ private:
 		{
 			LogisticsMech* m = selected_.mech;
 			const int slot = static_cast<int>( ld->getForceGroup().size() ) + 1;
-			if ( slot > kLanceSlots || !ld->canAddMechToForceGroup( m ) ) { note_ = "The drop weight limit does not allow this unit."; return; }
+			if ( slot > kLanceSlots || !ld->canAddMechToForceGroup( m ) ) { note_ = static_cast<int>( ld->getForceGroup().size() ) >= ld->getPlaces() ? "No place is free in this mission." : "The drop weight limit does not allow this unit."; return; }
 			(void)ld->addMechToForceGroup( m, slot );
 			if ( !m->getPilot() && ld->isVehicleUnit( m ) ) m->setPilot( ld->getVehiclePilot() );
 			else if ( !m->getPilot() )
@@ -612,6 +629,7 @@ private:
 	std::map<std::string, std::string, std::less<>> vars_, files_;
 	std::map<std::string, DWORD, std::less<>> textures_;
 	std::vector<Row> objectives_, salvage_;
+	std::map<std::string, long, std::less<>> lost_units_;
 	std::vector<Marker> markers_;
 	bool won_ = true, lost_ = false;
 	long reward_ = 0;

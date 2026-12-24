@@ -185,12 +185,14 @@ int LogisticsData::getCurrentDropWeight() const
 
 }
 
+int LogisticsData::getPlaces() const { return missionInfo ? missionInfo->getPlaces() : 12; }
+
 bool	LogisticsData::canAddMechToForceGroup( LogisticsMech* pMech )
 {
 	if ( !pMech )
 		return 0;
 
-	int maxUnits = 12;
+	int maxUnits = getPlaces();
 
 #ifndef VIEWER
 	if ( MPlayer )

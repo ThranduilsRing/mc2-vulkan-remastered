@@ -106,6 +106,10 @@ class LogisticsMissionInfo
 
 		const std::string& 	getCampaignName( ) const { return campaignName; }
 		const std::string&	getCampaignDisplayName() const { return campaignDisplayName; }
+		// [Linear] of the campaign file (docs/campaign-shell.md): rules of an original that MC2 does not have. All off without the block.
+		struct Linear { bool vehiclesOnce = false; };
+		const Linear&		linear() const { return linearRules; }
+		int					getPlaces() const;		// drop places of the current mission, at most 12
 
 		// The game rules this campaign / skirmish plays under (code/game_rules.h). clear() resets them to today's behaviour; load() restores
 		// them from the optional [GameRules] block; LogisticsData seeds them from options.cfg at campaign / skirmish start.
@@ -202,6 +206,7 @@ class LogisticsMissionInfo
 			bool enableAirStrike = false;
 			bool enableSensorStrike = false;
 			bool enableMineLayer = false;
+			long places = 0;	// 0 = all twelve
 		};	
 
 		// Both lists are filled while a campaign loads (and additionalPurchaseFiles when a purchase file is added) and never erased from; the pointees are
@@ -247,6 +252,7 @@ class LogisticsMissionInfo
 		std::string				playerName;
 		std::string				currentMissionName;
 		std::string				finalVideoName;
+		Linear					linearRules;
 		long					currentStage;
 		long					currentMission;
 
