@@ -188,7 +188,7 @@ GuiText {
     textRectMode = "control_rect_fallback"
     textLegacyId = 26008
     textKey = "legacy.mc2res.26008"
-    visibleText = "This connection type will close MechCommander 2 and point your Internet browser to the MechComnder 2 lobby on the MSN Gaming Zone. You must have a valid Zone account (free) to play MechCommander 2 on the Zone."
+    visibleText = "This connection type will close MechCommander 2 and point your Internet browser to the MechCommander 2 lobby on the MSN Gaming Zone. You must have a valid Zone account (free) to play MechCommander 2 on the Zone."
     textLegacySymbol = "IDS_STRING26008"
     textSource = "mc2res"
     textMissing = false

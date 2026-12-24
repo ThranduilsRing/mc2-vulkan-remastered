@@ -2177,7 +2177,7 @@ GuiRect {
     controlRect = "82,373,218,31"
     helpDescLegacyId = 29078
     helpDescKey = "legacy.mc2res.29078"
-    helpDescText = "GUNNERY SKILL     The compentence level of the selected pilot's weapons control."
+    helpDescText = "GUNNERY SKILL     The competence level of the selected pilot's weapons control."
     helpDescLegacySymbol = "IDS_HELP_PR_GUNNERY_SKILL"
     helpDescSource = "mc2res"
     helpDescMissing = false

@@ -23,6 +23,9 @@ plus bundled MC2X and MCO community campaigns. See the
 
 ## Install
 
+Version 0.2.0 is an update for Windows. New players also need the two base zips from the [0.1.4 page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.1.4).
+Finish your mission or save the campaign before you update: quick saves made in 0.1.4 may be refused.
+
 Download all @BASE_COUNT@ base archives (required), the campaign archives if you want the community campaigns
 (optional), and `SHA256SUMS.txt`. The base game needs about @BASE_FREE_GB@ GB free while unpacking
 (@BASE_DOWNLOAD_GB@ GB of downloads and @BASE_INSTALLED_GB@ GB installed); with every archive, about @FREE_GB@ GB
@@ -58,7 +61,7 @@ py -3 tools/import_campaign.py "SOURCE" --deploy .
 
 `tools/mc2_import/import_tool.py auto` imports the base game only and skips the MCO
 mech roster. On Linux use `python3` instead of `py -3`. Ctrl+C cancels; check warnings/missing-file counts,
-then press **Refresh** in the picker. Extract legacy installer EXEs into a separate
+then open **New Campaign** again. Extract legacy installer EXEs into a separate
 source folder first. The game migrates legacy launcher options into `options.cfg`
 on startup and logs invalid/unknown entries with `MC2_LOG=1`.
 
@@ -70,7 +73,7 @@ To capture a bug report log, open Command Prompt in the game folder, run
 
 On first launch `hiprefs.cfg` seeds `options.cfg`; the initial resolution comes
 from the desktop. `MC2_VK_DEVICE` selects a GPU by name substring. Crash dumps
-are written to `crashes/minidump.dmp` beside the executable; user data lives in
+are written below `crashes/` beside the executable; user data lives in
 `%USERPROFILE%/.mechcommander2`. Saves use version 10004, or 10005 when the save holds a revised chassis; older saves are filtered
 out and compatibility may change until the final release. Add-ons are
 activated from the picker's Game Rules screen, not by sitting in `mods/`.
@@ -99,6 +102,9 @@ RAlt+5 works for every player. The other keys in this table, and the developer a
 - **Some static props pop in and out** — edge-case in the GPU visibility cull
   for small props near tile boundaries.
 - **Multiplayer is experimental.** Both players need the same version; expect rough edges and report them.
+  The host sends its mission files to the other PC. Play with people you know.
+- **Second campaign:** autosaves are named after the mission, so a second campaign can replace those of the first.
+  Before you start a second campaign, save the first one under your own name.
 - **Widescreen**: the 3D scene renders at the window's native aspect ratio
   (set `MC2_CAMERA_ASPECT_NATIVE=0` for the old stretched 4:3 look).
 - Imported-campaign cosmetic edge cases (deploy-screen skill/rank icon
@@ -141,7 +147,8 @@ third-party mods that predate this release. Some icon atlas files are
 resolution-sensitive and must stay at their original sizes.
 
 **No sound:** SDL3_mixer requires audio to be available at startup. Check that
-your default audio device is active before launching.
+your default audio device is active before launching. If you unplug the sound device you picked in Options, the game
+stays silent until you restart it.
 
 **Editor won't launch:** `Mission Editor.exe` only starts `mc2.exe --editor` from its own folder; keep it beside `mc2.exe`.
 If nothing happens, run `run-editor.bat` and attach `editor-stderr.log`.
