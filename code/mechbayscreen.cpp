@@ -420,7 +420,11 @@ void MechBayScreen::render(int xOffset, int yOffset)
 	mc2::logistics_blank::drawStyleToggle( mc2::logistics_blank::kBayToggle, !classicStyle, tbSx, tbSy, tbOx, tbOy, xOffset, yOffset );
 
 	if ( pDragMech )
+	{
+		aObject::beginGuiBridge( tbSx, tbSy, tbOx, tbOy );
 		dragIcon.render();
+		aObject::endGuiBridge();
+	}
 
 
 	if ( noticeOpen )
