@@ -1049,7 +1049,13 @@ def ab_turn(folder, wait_s: int):
     from smoke_lib import host_os  # noqa: PLC0415
     Path(folder).parent.mkdir(parents=True, exist_ok=True)
     with open(f"{folder}.ab-lock", "ab+") as fh, host_os.file_lock(fh, f"an ab row's turn in {folder}", wait_s):
-        yield
+        fh.truncate(1)   # behind the locked byte: who holds it, for main_build's refusal
+        fh.write(f"pid {os.getpid()}, {Path(sys.argv[0]).name} in {Path.cwd().as_posix()}, since {time.strftime('%H:%M')}".encode())
+        fh.flush()
+        try:
+            yield
+        finally:
+            fh.truncate(1)
 
 
 def prep_ab(step: Step, ctx: Ctx, log) -> int:
