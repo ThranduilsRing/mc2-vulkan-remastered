@@ -1,7 +1,9 @@
 #pragma once
 #include "math/glm_config.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 namespace mc2 {
@@ -50,6 +52,27 @@ inline std::vector<glm::dvec3> tacmapFootprint(const glm::mat4& worldToClip,
         }
         polygon = std::move(clipped);
     }
+    return polygon;
+}
+
+// The part of a polygon inside a rectangle: the minimap's frame. A map drawn turned by 45 degrees sticks out of it, so this comes after the turn.
+inline std::vector<glm::vec2> clipToRect(std::vector<glm::vec2> polygon, glm::vec2 low, glm::vec2 high)
+{
+    for (int edge = 0; edge < 4 && !polygon.empty(); ++edge) {
+        const int axis = edge & 1;
+        const auto inside = [&](const glm::vec2& p) { return edge < 2 ? p[axis] - low[axis] : high[axis] - p[axis]; };
+        std::vector<glm::vec2> clipped;
+        glm::vec2 previous = polygon.back();
+        for (const glm::vec2& current : polygon) {
+            const float before = inside(previous), after = inside(current);
+            if ((before >= 0) != (after >= 0))
+                clipped.push_back(previous + (current - previous) * (before / (before - after)));
+            if (after >= 0) clipped.push_back(current);
+            previous = current;
+        }
+        polygon = std::move(clipped);
+    }
+    for (glm::vec2& p : polygon) p = glm::clamp(p, low, high);   // the crossing of a slanted edge may round past the frame
     return polygon;
 }
 } // namespace mc2
