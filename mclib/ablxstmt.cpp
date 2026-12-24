@@ -54,8 +54,6 @@ void mc2AblNotePeakDepth(int level);
 //----------
 // EXTERNALS
 
-extern int32_t          NumExecutions;
-
 extern StackItem*		stack;
 
 extern TypePtr			IntegerTypePtr;
@@ -426,49 +424,71 @@ void execActualParams (SymTableNodePtr routineIdPtr) {
 		TypePtr formalTypePtr = formalIdPtr->typePtr;
 		getCodeToken();
 
-		if (formalIdPtr->defn.key == DFN_VALPARAM) {
-			//-------------------
-			// pass by value parameter...
-			TypePtr actualTypePtr = execExpression();
-
-			if ((formalTypePtr == RealTypePtr) && (actualTypePtr == IntegerTypePtr)) {
-				//---------------------------------------------
-				// Real formal parameter, but integer actual...
-				g_ablExec->tos->real = static_cast<float>((g_ablExec->tos->integer));
-			}
-
-			//----------------------------------------------------------
-			// Formal parameter is an array or record, so make a copy...
-			if (formalTypePtr->form == FRM_ARRAY/* || (formalTypePtr->form == FRM_RECORD)*/) {
-				long size = formalTypePtr->size;
-				char* src = g_ablExec->tos->address;
-				char* dest = static_cast<char*>(ABL_alloc(ABLPool::Stack, static_cast<size_t>(size)));
-				if (!dest) {
-					char err[255];
-					mc2::fmt::to_buf(err, " ABL: Unable to AblStackHeap->malloc actual array param in module {})", mc2::fmt::safe(g_ablExec->CurModule->getName()));
-					ABL_Fatal(0, err);
-				}
-				// The compile check accepts any char array no larger than the formal as the actual, so copy what the actual declares and zero the
-				// rest: the formal must not read past the actual's block. An actual larger than the formal is cut and terminated.
-				const long actualSize = (actualTypePtr && actualTypePtr->form == FRM_ARRAY) ? actualTypePtr->size : 0;
-				const long copySize = (actualSize < size) ? actualSize : size;
-				memcpy(dest, src, static_cast<size_t>(copySize));
-				memset(dest + copySize, 0, static_cast<size_t>(size - copySize));
-				if (size > 0 && actualSize > size) {
-					dest[size - 1] = '\0';
-					abl::reportTruncated("array_param_truncated", static_cast<size_t>(size), static_cast<size_t>(actualSize - size));
-				}
-				char* savePtr = dest;
-				g_ablExec->tos->address = savePtr;
-			}
-			}
-		else {
+		if (formalIdPtr->defn.key != DFN_VALPARAM) {
 			//-------------------------------
 			// pass by reference parameter...
 			SymTableNodePtr idPtr = getCodeSymTableNodePtr();
 			execVariable(idPtr, USE_REFPARAM);
+			continue;
 		}
+
+		//-------------------
+		// pass by value parameter...
+		TypePtr actualTypePtr = execExpression();
+
+		if ((formalTypePtr == RealTypePtr) && (actualTypePtr == IntegerTypePtr)) {
+			//---------------------------------------------
+			// Real formal parameter, but integer actual...
+			g_ablExec->tos->real = static_cast<float>((g_ablExec->tos->integer));
+		}
+
+		if (formalTypePtr->form != FRM_ARRAY)
+			continue;
+
+		//----------------------------------------------------------
+		// The callee owns its array: put a copy on the stack in place of the caller's block...
+		long size = formalTypePtr->size;
+		char* src = g_ablExec->tos->address;
+		char* dest = static_cast<char*>(ABL_alloc(ABLPool::Stack, static_cast<size_t>(size)));
+		if (!dest) {
+			char err[255];
+			mc2::fmt::to_buf(err, " ABL: Unable to AblStackHeap->malloc actual array param in module {})", mc2::fmt::safe(g_ablExec->CurModule->getName()));
+			ABL_Fatal(0, err);
+		}
+		// The compile check accepts any char array no larger than the formal as the actual, so copy what the actual declares and zero the
+		// rest: the formal must not read past the actual's block. An actual larger than the formal is cut and terminated.
+		const long actualSize = (actualTypePtr && actualTypePtr->form == FRM_ARRAY) ? actualTypePtr->size : 0;
+		const long copySize = (actualSize < size) ? actualSize : size;
+		memcpy(dest, src, static_cast<size_t>(copySize));
+		memset(dest + copySize, 0, static_cast<size_t>(size - copySize));
+		if (size > 0 && actualSize > size) {
+			dest[size - 1] = '\0';
+			abl::reportTruncated("array_param_truncated", static_cast<size_t>(size), static_cast<size_t>(actualSize - size));
+		}
+		g_ablExec->tos->address = dest;
 	}
+}
+
+//***************************************************************************
+
+// Runs statements up to endToken. False: a return ended the routine, and the caller has to leave at once too.
+static bool execStatementsUntil (TokenCodeType endToken) {
+
+	while (g_ablExec->codeToken != endToken) {
+		execStatement();
+		if (g_ablExec->ExitWithReturn)
+			return(false);
+	}
+	return(true);
+}
+
+//***************************************************************************
+
+// Counts one finished pass of a loop. The error is raised once, on reaching the limit: if the handler returns, the loop goes on.
+static void countLoopPass (int32_t& passes) {
+
+	if (++passes == MaxLoopIterations)
+		runtimeError(ABL_ERR_RUNTIME_INFINITE_LOOP);
 }
 
 //***************************************************************************
@@ -482,39 +502,30 @@ void execSwitchStatement (void) {
 	getCodeToken();
 	TypePtr switchExpressionTypePtr = execExpression();
 
-	int switchExpressionValue;
-	if ((switchExpressionTypePtr == IntegerTypePtr) || (switchExpressionTypePtr->form == FRM_ENUM))
-		switchExpressionValue = g_ablExec->tos->integer;
-	else
-		switchExpressionValue = g_ablExec->tos->byte;
+	const bool wholeInteger = (switchExpressionTypePtr == IntegerTypePtr) || (switchExpressionTypePtr->form == FRM_ENUM);
+	const int32_t switchValue = wholeInteger ? g_ablExec->tos->integer : g_ablExec->tos->byte;
 	pop();
 
 	//---------------------------------------------------------
-	// Now, search the branch table for the expression value...
+	// Now, search the branch table for the expression value: the
+	// number of labels, then a value and a branch address for each...
 	g_ablExec->codeSegmentPtr = branchTableLocation;
 	getCodeToken();
-	int caseLabelCount = getCodeInteger();
-	bool done = false;
-	char* caseBranchLocation = nullptr;
-	while (!done && caseLabelCount--) {
-		int caseLabelValue = getCodeInteger();
-		caseBranchLocation = getCodeAddress();
-		done = (caseLabelValue == switchExpressionValue);
+	char* branchLocation = nullptr;
+	for (int32_t labelsLeft = getCodeInteger(); labelsLeft > 0 && !branchLocation; labelsLeft--) {
+		const int32_t label = getCodeInteger();
+		char* labelBranch = getCodeAddress();
+		if (label == switchValue)
+			branchLocation = labelBranch;
 	}
 
 	//-----------------------------------------------
 	// If found, go to the aprropriate branch code...
-	if (caseLabelCount >= 0) {
-		g_ablExec->codeSegmentPtr = caseBranchLocation;
+	if (branchLocation) {
+		g_ablExec->codeSegmentPtr = branchLocation;
 		getCodeToken();
-
-		if (g_ablExec->codeToken != TKN_END_CASE)
-			do {
-				execStatement();
-				if (g_ablExec->ExitWithReturn)
-					return;
-			} while (g_ablExec->codeToken != TKN_END_CASE);
-		
+		if (!execStatementsUntil(TKN_END_CASE))
+			return;
 
 		//----------------------------------
 		// Grab the end case and semi-colon...
@@ -532,6 +543,18 @@ void execSwitchStatement (void) {
 		getCodeToken();
 		getCodeToken();
 	}
+}
+
+//***************************************************************************
+
+// Evaluates the start or end value of a for loop: the low byte only, unless the control variable is an integer.
+static int32_t execLoopBound (TypePtr controlTypePtr) {
+
+	getCodeToken();
+	execExpression();
+	const int32_t bound = (controlTypePtr == IntegerTypePtr) ? g_ablExec->tos->integer : g_ablExec->tos->byte;
+	pop();
+	return(bound);
 }
 
 //***************************************************************************
@@ -555,95 +578,30 @@ void execForStatement (void) {
 	// Control variable address...
 	pop();
 
-	//-------------------------------
-	// Eval the initial expression...
-	getCodeToken();
-	execExpression();
-	int initialValue;
-	if (controlTypePtr == IntegerTypePtr)
-		initialValue = g_ablExec->tos->integer;
-	else
-		initialValue = g_ablExec->tos->byte;
-	//---------------------
-	// The initial value...
-	pop();
-
-	int deltaValue;
-	if (g_ablExec->codeToken == TKN_TO)
-		deltaValue = 1;
-	else
-		deltaValue = -1;
-
-	//----------------------------------
-	// Now, eval the final expression...
-	getCodeToken();
-	execExpression();
-	int finalValue;
-	if (controlTypePtr == IntegerTypePtr)
-		finalValue = g_ablExec->tos->integer;
-	else
-		finalValue = g_ablExec->tos->byte;
-	//-------------------
-	// The final value...
-	pop();
+	const int32_t firstValue = execLoopBound(controlTypePtr);
+	const int32_t lastValue = execLoopBound(controlTypePtr);
 
 	//----------------------------
 	// Address of start of loop...
 	char* loopStartLocation = g_ablExec->codeSegmentPtr;
 
-	int controlValue = initialValue;
-
 	//-----------------------------
-	// Now, execute the FOR loop...
-	int iterations = 0;
-	if (deltaValue == 1)
-		while (controlValue <= finalValue) {
-			if (controlTypePtr == IntegerTypePtr)
-				targetPtr->integer = controlValue;
-			else
-				targetPtr->byte = static_cast<unsigned char>(controlValue);
+	// Now, execute the FOR loop. The script sees a copy of the running
+	// value: a body that changes the control variable still gets every pass...
+	int32_t passes = 0;
+	for (int32_t runningValue = firstValue; runningValue <= lastValue; runningValue++) {
+		if (controlTypePtr == IntegerTypePtr)
+			targetPtr->integer = runningValue;
+		else
+			targetPtr->byte = static_cast<unsigned char>(runningValue);
 
-			getCodeToken();
+		getCodeToken();
+		if (!execStatementsUntil(TKN_END_FOR))
+			return;
 
-			if (g_ablExec->codeToken != TKN_END_FOR)
-				do {
-					execStatement();
-					if (g_ablExec->ExitWithReturn)
-						return;
-				} while (g_ablExec->codeToken != TKN_END_FOR);
-
-			//---------------------------
-			// Check for infinite loop...
-			if (++iterations == MaxLoopIterations)
-				runtimeError(ABL_ERR_RUNTIME_INFINITE_LOOP);
-
-			controlValue++;
-			g_ablExec->codeSegmentPtr = loopStartLocation;
-		}
-	else
-		while (controlValue >= finalValue) {
-			if (controlTypePtr == IntegerTypePtr)
-				targetPtr->integer = controlValue;
-			else
-				targetPtr->byte = static_cast<unsigned char>(controlValue);
-
-			getCodeToken();
-
-			if (g_ablExec->codeToken != TKN_END_FOR)
-				do {
-					execStatement();
-					if (g_ablExec->ExitWithReturn)
-						return;
-				} while (g_ablExec->codeToken != TKN_END_FOR);
-
-			//---------------------------
-			// Check for infinite loop...
-			if (++iterations == MaxLoopIterations)
-				runtimeError(ABL_ERR_RUNTIME_INFINITE_LOOP);
-			
-			controlValue--;
-			g_ablExec->codeSegmentPtr = loopStartLocation;
-		}
+		countLoopPass(passes);
+		g_ablExec->codeSegmentPtr = loopStartLocation;
+	}
 
 	g_ablExec->codeSegmentPtr = loopEndLocation;
 	getCodeToken();
@@ -736,22 +694,13 @@ void execRepeatStatement (void) {
 
 	char* loopStartLocation = g_ablExec->codeSegmentPtr;
 
-	int iterations = 0;
+	int32_t passes = 0;
 	do {
 		getCodeToken();
+		if (!execStatementsUntil(TKN_UNTIL))
+			return;
 
-		if (g_ablExec->codeToken != TKN_UNTIL)
-			do {
-				execStatement();
-				if (g_ablExec->ExitWithReturn)
-					return;
-			} while (g_ablExec->codeToken != TKN_UNTIL);
-
-		//---------------------------
-		// Check for infinite loop...
-		iterations++;
-		if (iterations == MaxLoopIterations)
-			runtimeError(ABL_ERR_RUNTIME_INFINITE_LOOP);
+		countLoopPass(passes);
 
 		//-------------------------------
 		// Eval the boolean expression...
@@ -774,44 +723,28 @@ void execWhileStatement (void) {
 	char* loopEndLocation = getCodeAddressMarker();
 	char* testLocation = g_ablExec->codeSegmentPtr;
 
-	bool loopDone = false;
-	int iterations = 0;
-	do {
+	int32_t passes = 0;
+	while (true) {
 		//-------------------------------
 		// Eval the boolean expression...
 		getCodeToken();
 		execExpression();
-		if (g_ablExec->tos->integer == 0) {
-			g_ablExec->codeSegmentPtr = loopEndLocation;
-			loopDone = true;
-		}
-		
-		//-------------------------
-		// Get the boolean value...
+		const bool loopDone = (g_ablExec->tos->integer == 0);
 		pop();
+		if (loopDone)
+			break;
 
 		//----------------------------------
 		// If TRUE, execute the statement...
-		if (!loopDone) {
-			getCodeToken();
+		getCodeToken();
+		if (!execStatementsUntil(TKN_END_WHILE))
+			return;
 
-			if (g_ablExec->codeToken != TKN_END_WHILE)
-				do {
-					execStatement();
-					if (g_ablExec->ExitWithReturn)
-						return;
-				} while (g_ablExec->codeToken != TKN_END_WHILE);
+		g_ablExec->codeSegmentPtr = testLocation;
+		countLoopPass(passes);
+	}
 
-			g_ablExec->codeSegmentPtr = testLocation;
-
-			//---------------------------
-			// Check for infinite loop...
-			iterations++;
-			if (iterations == MaxLoopIterations)
-				runtimeError(ABL_ERR_RUNTIME_INFINITE_LOOP);
-		}
-	} while (!loopDone);
-
+	g_ablExec->codeSegmentPtr = loopEndLocation;
 	getCodeToken();
 }
 

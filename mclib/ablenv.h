@@ -64,7 +64,7 @@ class UserFile {
 		// close flushes buffered lines before the file member releases its handle.
 		ABLFile filePtr;
 		long					numLines;
-		int                     totalLines;
+		int32_t				totalLines;	// written since the file was opened; dump() resets numLines only
 		char					lines[MAX_USER_FILE_LINES][MAX_USER_FILE_LINELEN];
 
 		static UserFilePtr		files[MAX_USER_FILES];
@@ -124,7 +124,7 @@ inline constexpr int MAX_STATE_HANDLES_PER_MODULE = 10;
 
 struct VariableInfo {
 	char					name[128];
-	int                     size;
+	int32_t					size;	// bytes
 };
 
 struct RoutineInfo {
@@ -135,8 +135,8 @@ struct RoutineInfo {
 struct ModuleInfo {
 	char					name[128];
 	char					fileName[128];
-	int                     numStaticVars;
-	int                     totalSizeStaticVars;
+	int32_t					numStaticVars;
+	int32_t					totalSizeStaticVars;	// bytes: one long per variable plus the array blocks
 	VariableInfo			largestStaticVar;
 	long					totalCodeSegmentSize;
 	long					numRoutines;
@@ -150,7 +150,7 @@ struct ModuleEntry {
 	char**					sourceFiles;
 	long					numLibrariesUsed;
 	ABLModulePtr*			librariesUsed;
-	int                     numStaticVars;
+	int32_t					numStaticVars;	// sizes every instance's static block; a save with another count is refused
 	long					numOrderCalls;
 	long					numStateHandles;
 	StateHandleInfoPtr		stateHandles;
@@ -166,9 +166,9 @@ class ABLModule {
 
 	private:
 
-		int                     id;
+		int32_t				id;		// running number of the instance, -1 before init or read
 		char					name[MAX_ABLMODULE_NAME];
-		int32_t                 handle;
+		std::int32_t			handle;	// index into ModuleRegistry, -1 for none
 		StackItemPtr			staticData;
 		unsigned long*			orderCallFlags;
 		StackItem				returnVal;
@@ -216,19 +216,20 @@ class ABLModule {
 		ABLModule (const ABLModule&) = delete;
 		ABLModule& operator= (const ABLModule&) = delete;
 
-		long init (int moduleHandle);
+		// Makes this an instance of a registered module: 0, or -1 for handle -1 or a full instance table.
+		long init (int32_t moduleHandle);
 		
 		void write (ABLFile* moduleFile, bool values = false);
 		
 		void read (ABLFile* moduleFile, bool values = false);
 
-		int getId (void) {
+		int32_t getId () const {
 			return(id);
 		}
 
 		long getRealId (void);
 
-		int getHandle (void) {
+		int32_t getHandle () const {
 			return(handle);
 		}
 
@@ -267,7 +268,8 @@ class ABLModule {
 			return(prevState);
 		}
 
-		int getPrevStateHandle (void);
+		// Index of the state in the module's state table; 0 when there is none.
+		int32_t getPrevStateHandle ();
 
 		void setState (SymTableNodePtr stateSym) {
 			state = stateSym;
@@ -277,7 +279,7 @@ class ABLModule {
 			return(state);
 		}
 
-		int getStateHandle (void);
+		int32_t getStateHandle ();
 
 		bool isLibrary (void);
 
@@ -328,9 +330,8 @@ class ABLModule {
 
 		int findStateHandle (mc2::czstring stateName);
 
-		char* getSourceFile (int fileNumber);
-
-		char* getSourceDirectory (int fileNumber, char* directory);
+		// 0 is the module's own file, higher numbers are its includes. The number is not checked.
+		char* getSourceFile (int32_t sourceFileNumber);
 
 		void getInfo (ModuleInfo* moduleInfo);
 
@@ -338,25 +339,24 @@ class ABLModule {
 			return(returnVal.real);
 		}
 		
-		int getInteger (void) {
+		int32_t getInteger () const {
 			return(returnVal.integer);
 		}
 
-		int setStaticInteger (char* name, int value);
+		// This module's static variables by name, in any case. The setters return 0, or 1 for an unknown name, 2 for another
+		// type, 3 for a variable that is not static and 4 for a target that is no array or a count that does not fit it.
+		// getStaticInteger returns -1 on failure. The array setters do not check the element type.
+		int32_t setStaticInteger (char* name, int32_t value);
 
-		int getStaticInteger (char* name);
+		int32_t getStaticInteger (char* name);
 
-		int setStaticReal (char* name, float value);
+		int32_t setStaticReal (char* name, float value);
 		
 		float getStaticReal (char* name);
 
-		int setStaticIntegerArray (char* name, int size, int* values);
+		int32_t setStaticIntegerArray (char* name, int32_t numValues, int* values);
 
-		int getStaticIntegerArray (char* name, int size, int* values);
-		
-		int setStaticRealArray (char* name, int size, float* values);
-
-		int getStaticRealArray (char* name, int size, float* values);
+		int32_t setStaticRealArray (char* name, int32_t numValues, float* values);
 
 		void destroy (void);
 
@@ -365,6 +365,10 @@ class ABLModule {
 };
 
 //*************************************************************************
+
+// Instance count, compiled-module count, and occupied instance-registry slots.
+extern int32_t NumModules, NumModulesRegistered, NumModuleInstances;
+extern int32_t			numLibrariesLoaded;		// entries in LibraryInstanceRegistry
 
 void initModuleRegistry (long maxModules);
 void destroyModuleRegistry (void);

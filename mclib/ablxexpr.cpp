@@ -128,7 +128,6 @@ TypePtr execVariable (SymTableNodePtr idPtr, UseType use) {
 	// level is less than the current scope level, follow the static links
 	// to the proper stack frame base...
 	StackItemPtr dataPtr = nullptr;
-	StackItem tempStackItem;
 	switch (idPtr->defn.info.data.varType) {
 		case VAR_TYPE_NORMAL: {
 			StackFrameHeaderPtr headerPtr = reinterpret_cast<StackFrameHeaderPtr>(g_ablExec->stackFrameBasePtr);
@@ -151,10 +150,6 @@ TypePtr execVariable (SymTableNodePtr idPtr, UseType use) {
 			if (idPtr->library && (idPtr->library != g_ablExec->CurModule))
 				g_ablExec->StaticDataPtr = g_ablExec->CurModule->getStaticData();
 			break;
-		case VAR_TYPE_REGISTERED:
-			tempStackItem.address = reinterpret_cast<char*>(idPtr->defn.info.data.registeredData);
-			dataPtr = &tempStackItem;
-			break;
 	}
 
 	//---------------------------------------------------------------
@@ -167,15 +162,9 @@ TypePtr execVariable (SymTableNodePtr idPtr, UseType use) {
 	ABL_Assert(dataPtr != nullptr, 0, " ABL.execVariable(): dataPtr is NULL ");
 
 	//-----------------------------------------------------
-	// Now, push the address of the variable's data area...
-	if (typePtr->form == FRM_ARRAY /*|| (typePtr->form == FRM_RECORD)*/) {
-		//pushInteger(typePtr->size);
-		pushAddress(dataPtr->address);
-		}
-	else if (idPtr->defn.info.data.varType == VAR_TYPE_REGISTERED)
-		pushAddress(dataPtr->address);
-	else
-		pushAddress(reinterpret_cast<Address>(dataPtr));
+	// Now, push the address of the variable's data area: the slot of
+	// a scalar, the block that the slot of an array points to...
+	pushAddress(typePtr->form == FRM_ARRAY ? dataPtr->address : reinterpret_cast<Address>(dataPtr));
 
 	//-----------------------------------------------------------------------------------
 	// If there is a subscript (or field identifier, if records are being used in ABL)

@@ -13,16 +13,16 @@
 #include<string.h>
 #include <vector>
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <memory>
 #include <memory_resource>
 #include <ankerl/unordered_dense.h>
+#include <string>
 #include <utility>
-#include"platform_str.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
 #include "mc2fmt.h"
-#include "abl_script_events.h"
 
 #ifndef ABLGEN_H
 #include"ablgen.h"
@@ -66,16 +66,10 @@
 extern long				MaxBreaks;
 extern long				MaxWatches;
 extern DebuggerPtr		debugger;
-extern int32_t          NumModules;
+extern int32_t MaxModules, MaxLibraries, MaxWatchesPerModule, MaxBreakPointsPerModule;
 extern ModuleEntryPtr	ModuleRegistry;
 extern ABLModulePtr*	ModuleInstanceRegistry;
 extern ABLModulePtr*	LibraryInstanceRegistry;
-extern int32_t          MaxLibraries;
-extern int32_t          MaxModules;
-extern int32_t          NumModulesRegistered;
-extern int32_t          NumModuleInstances;
-extern int32_t          MaxWatchesPerModule;
-extern int32_t          MaxBreakPointsPerModule;
 extern long				MaxCodeBufferSize;
 extern ABLModulePtr		CurLibrary;
 extern char*			codeBuffer;
@@ -96,9 +90,8 @@ extern bool				IncludeDebugInfo;
 extern bool				ProfileABL;
 extern bool				Crunch;
 extern bool				EnterStateSymbol;
-extern int32_t          level;
-extern int32_t		    lineNumber;
-extern int32_t		    FileNumber;
+// Compiler scope depth and source-listing position.
+extern int32_t level, pageNumber, lineCount;
 extern ABLFile*		sourceFile;
 extern bool				printFlag;
 extern bool				blockFlag;
@@ -115,8 +108,6 @@ extern char*			bufferp;
 extern char*			tokenp;
 extern long				digitCount;
 extern bool				countError;
-extern int				pageNumber;
-extern int				lineCount;
 
 extern long				CurAlarm;
 
@@ -166,9 +157,6 @@ extern TypePtr			BooleanTypePtr;
 
 
 extern ModuleEntryPtr	ModuleRegistry;
-extern long		        MaxStaticVariables;
-extern long		        NumStaticVariables;
-extern long		        NumSourceFiles;
 
 extern bool				IncludeDebugInfo;
 extern bool				AssertEnabled;
@@ -185,8 +173,8 @@ extern bool				SkipOrder;
 
 extern void transState (SymTableNodePtr newState);
 
-int32_t                 numLibrariesLoaded = 0;
-int32_t                 NumExecutions = 0;
+int32_t numLibrariesLoaded{}; // occupied library-registry slots
+int32_t NumExecutions{}; // retained across environment reinitialization
 
 // The runtime stack: `stack` is the view the interpreter indexes, this vector owns it (ABLi_init to ABLi_close).
 static std::vector<StackItem> stackStore;
@@ -327,13 +315,13 @@ void ABLi_init (unsigned long runtimeStackSize,
 				long (*fileCloseCB) (void** file),
 				bool (*fileEofCB) (void* file),
 				long (*fileReadCB) (void* file, unsigned char* buffer, long length),
-				int32_t (*fileReadIntCB) (void* file),
+				int32_t (*fileReadInt32CB) (void* file),
 				long (*fileReadLongCB) (void* file),
 				long (*fileReadStringCB) (void* file, unsigned char* buffer),
 				long (*fileReadLineExCB) (void* file, unsigned char* buffer, long maxLength),
 				long (*fileWriteCB) (void* file, unsigned char* buffer, long length),
 				long (*fileWriteByteCB) (void* file, unsigned char byte),
-				long (*fileWriteIntCB) (void* file, int32_t byte),
+				long (*fileWriteInt32CB) (void* file, int32_t value),
 				long (*fileWriteLongCB) (void* file, long value),
 				long (*fileWriteStringCB) (void* file, mc2::czstring buffer),
 				void (*debuggerPrintCallback) (mc2::czstring s),
@@ -365,13 +353,13 @@ profile = true;
 	ABLFile::closeCB = fileCloseCB;
 	ABLFile::eofCB = fileEofCB;
 	ABLFile::readCB = fileReadCB;
-	ABLFile::readIntCB = fileReadIntCB;
+	ABLFile::readIntCB = fileReadInt32CB;
 	ABLFile::readLongCB = fileReadLongCB;
 	ABLFile::readStringCB = fileReadStringCB;
 	ABLFile::readLineExCB = fileReadLineExCB;
 	ABLFile::writeCB = fileWriteCB;
 	ABLFile::writeByteCB = fileWriteByteCB;
-	ABLFile::writeIntCB = fileWriteIntCB;
+	ABLFile::writeIntCB = fileWriteInt32CB;
 	ABLFile::writeLongCB = fileWriteLongCB;
 	ABLFile::writeStringCB = fileWriteStringCB;
 
@@ -385,12 +373,10 @@ profile = true;
 	ModuleRegistry = nullptr;
 	ModuleInstanceRegistry = nullptr;
 	LibraryInstanceRegistry = nullptr;
-	MaxModules = 0;
-	MaxLibraries = 0;
+	MaxModules = MaxLibraries = 0;
 	NumModulesRegistered = 0;
 	NumModuleInstances = 0;
-	MaxWatchesPerModule = 20;
-	MaxBreakPointsPerModule = 20;
+	MaxWatchesPerModule = MaxBreakPointsPerModule = 20;
 	g_ablExec->CurModule = nullptr;
 	errorCount = 0;
 	codeBuffer = nullptr;
@@ -730,16 +716,14 @@ int32_t ABLi_preProcess (mc2::czstring sourceFileName, long* numErrors, long* nu
 	if (numErrors) *numErrors = 0;
 	if (numLinesProcessed) *numLinesProcessed = 0;
 	if (numFilesProcessed) *numFilesProcessed = 0;
-    char* source_fn = strdup(sourceFileName);
-    source_fn = S_strlwr(source_fn);
-	for (int i = 0; i < NumModulesRegistered; i++)
-    {
-		if (strcmp(source_fn, ModuleRegistry[i].fileName) == 0)
-        {
-            free(source_fn);
+
+	// The registry holds lower-case names, so one file has one entry however the caller spells it.
+	std::string moduleName(sourceFileName);
+	std::transform(moduleName.begin(), moduleName.end(), moduleName.begin(),
+		[](unsigned char letter) { return static_cast<char>(std::tolower(letter)); });
+	for (int32_t i = 0; i < NumModulesRegistered; i++)
+		if (moduleName == ModuleRegistry[i].fileName)
 			return(i);
-        }
-    }
 
 	ABLSourceFiles sourceFiles;
 	CompileTransaction transaction;
@@ -776,12 +760,8 @@ int32_t ABLi_preProcess (mc2::czstring sourceFileName, long* numErrors, long* nu
 		StateHandleElem.state = nullptr;
 	}
 
-	long openErr = ABL_NO_ERR;
-	if ((openErr = openSourceFile(source_fn)) != ABL_NO_ERR)
-	{
-		free(source_fn);
+	if (const long openErr = openSourceFile(moduleName.c_str()); openErr != ABL_NO_ERR)
 		return(openErr);
-	}
 
 	codeBufferPtr = codeBuffer;
 
@@ -848,10 +828,10 @@ int32_t ABLi_preProcess (mc2::czstring sourceFileName, long* numErrors, long* nu
 
 	closeSourceFile();
 
-	ModuleRegistry[NumModulesRegistered].fileName = static_cast<char*>(ABL_alloc(ABLPool::Stack, static_cast<unsigned long>(strlen(source_fn) + 1)));
+	ModuleRegistry[NumModulesRegistered].fileName = static_cast<char*>(ABL_alloc(ABLPool::Stack, moduleName.size() + 1));
 	if (!ModuleRegistry[NumModulesRegistered].fileName)
 		ABL_Fatal(0, " ABL: Unable to AblStackHeap->malloc module filename ");
-	strcpy(ModuleRegistry[NumModulesRegistered].fileName, source_fn);
+	strcpy(ModuleRegistry[NumModulesRegistered].fileName, moduleName.c_str());
 	ModuleRegistry[NumModulesRegistered].moduleIdPtr = moduleIdPtr;
 
 	ModuleRegistry[NumModulesRegistered].numSourceFiles = NumSourceFiles;
@@ -908,14 +888,12 @@ int32_t ABLi_preProcess (mc2::czstring sourceFileName, long* numErrors, long* nu
 	if (numErrors)
 		*numErrors = errorCount;
 
-	free(source_fn);
 	transaction.committed = true;
 	return(NumModulesRegistered - 1);
 	} catch (const ABLSyntaxFailure&) {
 		if (numErrors) *numErrors = errorCount;
 		if (numLinesProcessed) *numLinesProcessed = lineNumber;
 		if (numFilesProcessed) *numFilesProcessed = NumSourceFiles;
-		free(source_fn);
 		return -1;
 	}
 }
@@ -950,60 +928,6 @@ bool pushEntryValueParameter (TypePtr formalTypePtr, const ABLParam& param) {
 	}
 	return true;
 }
-
-long ABLi_execute (SymTableNodePtr moduleIdPtr, SymTableNodePtr functionIdPtr, ABLParamPtr paramList, StackItemPtr returnVal) {
-
-	CurModuleIdPtr = nullptr;
-	CurRoutineIdPtr = nullptr;
-	g_ablExec->CurRoutineIdPtr = nullptr;
-	initializeEntryFrame();
-
-	if (paramList) {
-		long curParam = 0;
-		for (SymTableNodePtr formalIdPtr = moduleIdPtr->defn.info.routine.params;
-			 formalIdPtr != nullptr;
-			 formalIdPtr = formalIdPtr->next) {
-
-			TypePtr formalTypePtr = formalIdPtr->typePtr;
-
-			if (formalIdPtr->defn.key == DFN_VALPARAM) {
-
-				if (!pushEntryValueParameter(formalTypePtr, paramList[curParam]))
-					return 0;
-
-				if (formalTypePtr->form == FRM_ARRAY/* || (formalTypePtr->form == FRM_RECORD)*/) {
-					long size = formalTypePtr->size;
-					char* dest = static_cast<char*>(ABL_alloc(ABLPool::Stack, static_cast<size_t>(size)));
-					if (!dest)
-						ABL_Fatal(0, " ABL: Unable to AblStackHeap->malloc module formal array param ");
-					// The entry parameter list holds only integers and reals, so there is no actual array to copy from (the stack top is another
-					// frame cell): the formal starts zeroed and the script is told, instead of reading through that cell.
-					memset(dest, 0, static_cast<size_t>(size));
-					abl::reportBadArgument("ABLi_execute", "array_parameter");
-					pushAddress(dest);
-				}
-				}
-			else {
-				if (formalTypePtr == RealTypePtr)
-					pushAddress(reinterpret_cast<Address>(&(paramList[curParam].real)));
-				else if (formalTypePtr == IntegerTypePtr)
-					pushAddress(reinterpret_cast<Address>(&(paramList[curParam].integer)));
-				else
-					return(0);
-			}
-			curParam++;
-		}
-	}
-
-	execute(moduleIdPtr);
-
-	if (returnVal)
-		memcpy(returnVal, &g_ablExec->returnValue, sizeof(StackItem));
-
-	return(g_ablExec->execStatementCount);
-}
-
-//***************************************************************************
 
 long ABLi_deleteModule (SymTableNodePtr moduleIdPtr) {
 
@@ -1065,24 +989,21 @@ ABLModulePtr ABLi_loadLibrary (mc2::czstring sourceFileName, long* numErrors, lo
 		ABL_Fatal(0, "ABL: no RAM for library");
 
 	CurLibrary = library;
+	const int32_t libraryHandle = ABLi_preProcess(sourceFileName, numErrors, numLinesProcessed, numFilesProcessed, printLines);
 
-	int libraryHandle = ABLi_preProcess(sourceFileName, numErrors, numLinesProcessed, numFilesProcessed, printLines);
+	// The compile failed, or the file was compiled earlier and its library is loaded already.
 	if (libraryHandle < 0 || libraryHandle < (NumModulesRegistered - 1)) {
 		delete library;
-		library = nullptr;
 		CurLibrary = nullptr;
 		return(nullptr);
 	}
 
 	CurLibrary = nullptr;
-
 	LibraryInstanceRegistry[numLibrariesLoaded] = library;
 	numLibrariesLoaded++;
 
-	if (!createInstance) {
-		CurLibrary = nullptr;
+	if (!createInstance)
 		return(library);
-	}
 
 	long err = library->init(libraryHandle);
 	ABL_Assert(err == ABL_NO_ERR, err, " Error Loading ABL Library ");
@@ -1104,26 +1025,6 @@ ABLParamPtr ABLi_createParamList (long numParameters) {
 		return(paramList);
 	}
 	return(nullptr);
-}
-
-//***************************************************************************
-
-void ABLi_setIntegerParam (ABLParamPtr paramList, int index, int value) {
-
-	if (paramList) {
-		paramList[index].type = ABL_PARAM_INTEGER;
-		paramList[index].integer = value;
-	}
-}
-
-//***************************************************************************
-
-void ABLi_setRealParam (ABLParamPtr paramList, int index, float value) {
-
-	if (paramList) {
-		paramList[index].type = ABL_PARAM_REAL;
-		paramList[index].real = value;
-	}
 }
 
 //***************************************************************************
@@ -1154,55 +1055,11 @@ bool ABLi_enabled (void) {
 
 void ABLi_addFunction (mc2::czstring name,
 					   bool isOrder,
-					   const char* paramList,
-					   const char* returnType,
+					   mc2::czstring paramCodes,	// one letter per parameter, null for none
+					   mc2::czstring returnCode,	// null for no result
 					   void (*codeCallback)(void)) {
 
-	enterStandardRoutine(name, -1, isOrder, paramList, returnType, codeCallback);
-}
-
-//***************************************************************************
-
-int ABLi_registerInteger (char* name, int* address, int numElements) {
-
-	if (strlen(name) >= MAXLEN_TOKENSTRING)
-		ABL_Fatal(0, " ABLi_registerInteger: variable name too long ");
-
-	level = 0;
-	strcpy(wordString, name);
-	SymTableNodePtr idPtr = nullptr;
-	searchAndEnterThisTable (idPtr, SymTableDisplay[0]);
-
-	if (numElements == 1) {
-		idPtr->library = nullptr;
-		idPtr->defn.key = DFN_VAR;
-		idPtr->labelIndex = 0;
-		idPtr->typePtr = setType(IntegerTypePtr);
-		idPtr->defn.info.data.varType = VAR_TYPE_REGISTERED;
-		idPtr->defn.info.data.registeredData = address;
-	}
-	return(ABL_NO_ERR);
-}
-
-//***************************************************************************
-
-int ABLi_registerReal (char* name, float* address, int numElements) {
-
-	if (strlen(name) >= MAXLEN_TOKENSTRING)
-		ABL_Fatal(0, " ABLi_registerInteger: variable name too long ");
-
-	level = 0;
-	strcpy(wordString, name);
-	SymTableNodePtr idPtr = nullptr;
-	searchAndEnterThisTable (idPtr, SymTableDisplay[0]);
-
-	idPtr->library = nullptr;
-	idPtr->defn.key = DFN_VAR;
-	idPtr->labelIndex = 0;
-	idPtr->typePtr = setType(RealTypePtr);
-	idPtr->defn.info.data.varType = VAR_TYPE_REGISTERED;
-	idPtr->defn.info.data.registeredData = address;
-	return(ABL_NO_ERR);
+	enterStandardRoutine(name, -1, isOrder, paramCodes, returnCode, codeCallback);
 }
 
 //***************************************************************************

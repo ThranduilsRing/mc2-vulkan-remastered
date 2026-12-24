@@ -76,21 +76,8 @@ TEST_CASE("#64 static array count is checked without a signed multiply") {
     }
 }
 
-TEST_CASE("#65 static array getters require an array and a count inside it") {
-    const std::string source = readRepoFile("mclib/ablenv.cpp");
-    for (const char* getter : {"int ABLModule::getStaticIntegerArray", "int ABLModule::getStaticRealArray"}) {
-        CAPTURE(getter);
-        const std::string body = functionBody(source, getter);
-        const size_t copy = body.find("memcpy(");
-        REQUIRE(copy != std::string::npos);
-        const size_t form = body.find("symbol->typePtr->form != FRM_ARRAY");
-        const size_t count = body.find("abl::arrayCountFits(symbol->typePtr->size, numValues");
-        const size_t dest = body.find("numValues > 0 && !values");
-        CHECK(form < copy);
-        CHECK(count < copy);
-        CHECK(dest < copy);
-    }
-    // A one-element array cannot hand out two; a negative count never becomes a huge copy.
+TEST_CASE("#65 a one-element array takes neither two values nor a negative count") {
+    // A negative count never becomes a huge copy.
     CHECK_FALSE(abl::arrayCountFits(4, 2, sizeof(float)));
     CHECK_FALSE(abl::arrayCountFits(4, -1, sizeof(float)));
 }

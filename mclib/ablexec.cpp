@@ -79,8 +79,6 @@ extern ABLModulePtr*	ModuleInstanceRegistry;
 extern ABLModulePtr		CurLibrary;
 
 extern TokenCodeType	curToken;
-extern int32_t          lineNumber;
-extern int32_t          FileNumber;
 extern TypePtr			IntegerTypePtr;
 extern TypePtr			CharTypePtr;
 extern TypePtr			RealTypePtr;
@@ -107,17 +105,36 @@ template <class T> static T peekCode (const void* at) {
 	return(value);
 }
 
+// Every writer asks here first. False: the compiler emits no code now. The last 100 bytes of the buffer stay free; reaching
+// them is a syntax error, which throws.
+static bool canCrunch (void) {
+
+	if (Crunch && codeBufferPtr >= codeBuffer + MaxCodeBufferSize - 100) {
+		syntaxError(ABL_ERR_SYNTAX_CODE_SEGMENT_OVERFLOW);
+		return(false);
+	}
+	return(Crunch);
+}
+
+template <class T> static void emitCode (T value) {
+	putCode(codeBufferPtr, value);
+	codeBufferPtr += sizeof(T);
+}
+
+template <class T> static T fetchCode (void) {
+	const T value = peekCode<T>(g_ablExec->codeSegmentPtr);
+	g_ablExec->codeSegmentPtr += sizeof(T);
+	return(value);
+}
+
+static void emitToken (TokenCodeType token) {
+	emitCode(static_cast<char>(std::to_underlying(token)));
+}
+
 void crunchToken (void) {
 
-	if (!Crunch)
-		return;
-
-	if (codeBufferPtr >= (codeBuffer + MaxCodeBufferSize - 100))
-		syntaxError(ABL_ERR_SYNTAX_CODE_SEGMENT_OVERFLOW);
-	else {
-		*codeBufferPtr = static_cast<char>(std::to_underlying(curToken));
-		codeBufferPtr++;
-	}
+	if (canCrunch())
+		emitToken(curToken);
 }
 
 //***************************************************************************
@@ -138,81 +155,51 @@ void patchCrunchedNode (char* slot, SymTableNodePtr nodePtr) {
 
 void crunchSymTableNodePtr (SymTableNodePtr nodePtr) {
 
-	if (!Crunch)
+	if (!canCrunch())
 		return;
-
-	if (codeBufferPtr >= (codeBuffer + MaxCodeBufferSize - 100))
-		syntaxError(ABL_ERR_SYNTAX_CODE_SEGMENT_OVERFLOW);
-	else {
-		LastNodeCrunchSlot = codeBufferPtr;
-		putCode(codeBufferPtr, nodePtr);
-		codeBufferPtr += sizeof(SymTableNodePtr);
-	}
+	LastNodeCrunchSlot = codeBufferPtr;
+	emitCode(nodePtr);
 }
 
 //***************************************************************************
+// A marker goes in front of the token crunched last: that token is taken back and written again behind the marker.
+
+// The file number and line behind a statement marker (IncludeDebugInfo only).
+static constexpr int STATEMENT_DEBUG_SIZE = sizeof(unsigned char) + sizeof(lineNumber);
 
 void crunchStatementMarker (void) {
 
-	if (!Crunch)
+	if (!canCrunch())
 		return;
-
-	if (codeBufferPtr >= (codeBuffer + MaxCodeBufferSize - 100))
-		syntaxError(ABL_ERR_SYNTAX_CODE_SEGMENT_OVERFLOW);
-	else {
-		char saveCode = *(--codeBufferPtr);
-		*codeBufferPtr = static_cast<char>(std::to_underlying(TKN_STATEMENT_MARKER));
-		codeBufferPtr++;
-		if (IncludeDebugInfo) {
-			*(reinterpret_cast<unsigned char*>(codeBufferPtr)) = static_cast<unsigned char>(FileNumber);
-			codeBufferPtr += sizeof(unsigned char);
-			putCode(codeBufferPtr, static_cast<int>(lineNumber));
-			codeBufferPtr += sizeof(int);
-		}
-		*codeBufferPtr = saveCode;
-		codeBufferPtr++;
+	const char lastToken = *--codeBufferPtr;
+	emitToken(TKN_STATEMENT_MARKER);
+	if (IncludeDebugInfo) {
+		emitCode(static_cast<unsigned char>(FileNumber));
+		emitCode(lineNumber);
 	}
+	emitCode(lastToken);
 }
 
 //***************************************************************************
 
 void uncrunchStatementMarker (void) {
 
-	//-------------------------
-	// Pull code off the buffer
-	codeBufferPtr--;
-	//-------------------------------
-	// Pull debug info off the buffer
-	if (IncludeDebugInfo)
-		codeBufferPtr -= (sizeof(unsigned char) + sizeof(int));
-	//-------------------------------------
-	// Pull statement marker off the buffer
-	codeBufferPtr--;
+	// The token behind the marker, the marker itself and its debug info.
+	codeBufferPtr -= 2 + (IncludeDebugInfo ? STATEMENT_DEBUG_SIZE : 0);
 }
 
 //***************************************************************************
 
 char* crunchAddressMarker (Address address) {
 
-	if (!Crunch)
+	if (!canCrunch())
 		return(nullptr);
-
-	char* saveCodeBufferPtr = nullptr;
-
-	if (codeBufferPtr >= (codeBuffer + MaxCodeBufferSize - 100))
-		syntaxError(ABL_ERR_SYNTAX_CODE_SEGMENT_OVERFLOW);
-	else {
-		char saveCode = *(--codeBufferPtr);
-		*codeBufferPtr = static_cast<char>(std::to_underlying(TKN_ADDRESS_MARKER));
-		codeBufferPtr++;
-		saveCodeBufferPtr = codeBufferPtr;
-		putCode(codeBufferPtr, address);
-		codeBufferPtr += sizeof(Address);
-		*codeBufferPtr = saveCode;
-		codeBufferPtr++;
-	}
-
-	return(saveCodeBufferPtr);
+	const char lastToken = *--codeBufferPtr;
+	emitToken(TKN_ADDRESS_MARKER);
+	char* addressSlot = codeBufferPtr;
+	emitCode(address);
+	emitCode(lastToken);
+	return(addressSlot);
 }
 
 //***************************************************************************
@@ -230,47 +217,27 @@ char* fixupAddressMarker (Address address) {
 
 //***************************************************************************
 
-void crunchInteger (int value) {
+void crunchInteger (int32_t value) {
 
-	if (!Crunch)
-		return;
-
-	if (codeBufferPtr >= (codeBuffer + MaxCodeBufferSize - 100))
-		syntaxError(ABL_ERR_SYNTAX_CODE_SEGMENT_OVERFLOW);
-	else {
-		putCode(codeBufferPtr, value);
-		codeBufferPtr += sizeof(int);
-	}
+	if (canCrunch())
+		emitCode(value);
 }
 
 //***************************************************************************
 
 void crunchByte (unsigned char value) {
 
-	if (!Crunch)
-		return;
-
-	if (codeBufferPtr >= (codeBuffer + MaxCodeBufferSize - 100))
-		syntaxError(ABL_ERR_SYNTAX_CODE_SEGMENT_OVERFLOW);
-	else {
-		*(reinterpret_cast<unsigned char*>(codeBufferPtr)) = value;
-		codeBufferPtr += sizeof(unsigned char);
-	}
+	if (canCrunch())
+		emitCode(value);
 }
 
 //***************************************************************************
 
 void crunchOffset (Address address) {
 
-	if (!Crunch)
-		return;
-
-	if (codeBufferPtr >= (codeBuffer + MaxCodeBufferSize - 100))
-		syntaxError(ABL_ERR_SYNTAX_CODE_SEGMENT_OVERFLOW);
-	else {
-		putCode(codeBufferPtr, static_cast<size_t>(address - codeBufferPtr));
-		codeBufferPtr += sizeof(size_t);
-	}
+	// The distance from this slot; getCodeAddress adds it back. A target behind the slot wraps around.
+	if (canCrunch())
+		emitCode(static_cast<size_t>(address - codeBufferPtr));
 }
 
 //***************************************************************************
@@ -304,28 +271,17 @@ char* createCodeSegment (long& codeSegmentSize) {
 
 SymTableNodePtr getCodeSymTableNodePtr (void) {
 
-	SymTableNodePtr nodePtr = peekCode<SymTableNodePtr>(g_ablExec->codeSegmentPtr);
-	g_ablExec->codeSegmentPtr += sizeof(SymTableNodePtr);
-	return(nodePtr);
+	return(fetchCode<SymTableNodePtr>());
 }
 
 //***************************************************************************
 
-int getCodeStatementMarker (void) {
+int32_t getCodeStatementMarker () {
 
-	//------------------------------------------
-	// NOTE: If there's a problem, we return -1.
-
-	int lineNum = -1;
-	if (g_ablExec->codeToken == TKN_STATEMENT_MARKER) {
-		if (IncludeDebugInfo) {
-			FileNumber = *(reinterpret_cast<unsigned char*>(g_ablExec->codeSegmentPtr));
-			g_ablExec->codeSegmentPtr += sizeof(unsigned char);
-			lineNum = peekCode<int>(g_ablExec->codeSegmentPtr);
-			g_ablExec->codeSegmentPtr += sizeof(int);
-		}
-	}
-	return(lineNum);
+	if (g_ablExec->codeToken != TKN_STATEMENT_MARKER || !IncludeDebugInfo)
+		return(-1);
+	FileNumber = fetchCode<unsigned char>();
+	return(fetchCode<int32_t>());
 }
 
 //***************************************************************************
@@ -343,20 +299,16 @@ char* getCodeAddressMarker (void) {
 
 //***************************************************************************
 
-int getCodeInteger (void) {
+int32_t getCodeInteger () {
 
-	int value = peekCode<int>(g_ablExec->codeSegmentPtr);
-	g_ablExec->codeSegmentPtr += sizeof(int);
-	return(value);
+	return(fetchCode<int32_t>());
 }
 
 //***************************************************************************
 
 unsigned char getCodeByte (void) {
 
-	unsigned char value = *(reinterpret_cast<unsigned char*>(g_ablExec->codeSegmentPtr));
-	g_ablExec->codeSegmentPtr += sizeof(unsigned char);
-	return(value);
+	return(fetchCode<unsigned char>());
 }
 
 //***************************************************************************
@@ -387,53 +339,47 @@ void getCodeToken (void) {
 
 //***************************************************************************
 
-void pushInteger (int value) {
+// The next slot, now the top of the stack. The overflow error does not return.
+static StackItem& pushSlot (void) {
 
 	if (g_ablExec->tos + 1 >= g_ablExec->stackLimit)
 		runtimeError(ABL_ERR_RUNTIME_STACK_OVERFLOW);
-	StackItemPtr valuePtr = ++g_ablExec->tos;
-	valuePtr->integer = value;
+	return(*++g_ablExec->tos);
+}
+
+void pushInteger (int32_t value) {
+
+	pushSlot().integer = value;
 }
 
 //***************************************************************************
 
 void pushReal (float value) {
 
-	if (g_ablExec->tos + 1 >= g_ablExec->stackLimit)
-		runtimeError(ABL_ERR_RUNTIME_STACK_OVERFLOW);
-	StackItemPtr valuePtr = ++g_ablExec->tos;
-	valuePtr->real = value;
+	pushSlot().real = value;
 }
 
 //***************************************************************************
 
 void pushByte (char value) {
 
-	if (g_ablExec->tos + 1 >= g_ablExec->stackLimit)
-		runtimeError(ABL_ERR_RUNTIME_STACK_OVERFLOW);
-	StackItemPtr valuePtr = ++g_ablExec->tos;
-	valuePtr->address = nullptr;  // clear the upper bytes: Boolean/Char items are also read through .integer
-	valuePtr->byte = value;
+	StackItem& slot = pushSlot();
+	slot.address = nullptr;  // clear the upper bytes: Boolean/Char items are also read through .integer
+	slot.byte = value;
 }
 
 //***************************************************************************
 
 void pushAddress (Address address) {
 
-	if (g_ablExec->tos + 1 >= g_ablExec->stackLimit)
-		runtimeError(ABL_ERR_RUNTIME_STACK_OVERFLOW);
-	StackItemPtr valuePtr = ++g_ablExec->tos;
-	valuePtr->address = address;
+	pushSlot().address = address;
 }
 
 //***************************************************************************
 
 void pushBoolean (bool value) {
 
-	if (g_ablExec->tos + 1 >= g_ablExec->stackLimit)
-		runtimeError(ABL_ERR_RUNTIME_STACK_OVERFLOW);
-	StackItemPtr valuePtr = ++g_ablExec->tos;
-	valuePtr->integer = (value ? 1 : 0);
+	pushSlot().integer = (value ? 1 : 0);
 }
 
 //***************************************************************************

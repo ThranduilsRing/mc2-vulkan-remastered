@@ -14,7 +14,6 @@
 #include <cassert>
 #include<new>
 #include<set>
-#include<string_view>
 #include<vector>
 #include "platform_str.h"
 #include "Gates/gate.h"
@@ -160,8 +159,6 @@ ABLModulePtr ABLi_loadLibrary (mc2::czstring sourceFileName,
 //-------------------
 // EXTERNAL variables
 extern int32_t level;
-extern int32_t lineNumber;
-extern int32_t FileNumber;
 extern long				errorCount;
 
 extern TokenCodeType	curToken;
@@ -226,9 +223,6 @@ ABLModulePtr		CurLibrary = nullptr;
 ABLModulePtr*		LibraryInstanceRegistry = nullptr;
 int32_t NumStateTransitions = 0;
 int32_t MaxLibraries = 0;
-extern int32_t numLibrariesLoaded;
-
-extern int32_t NumExecutions;
 
 constexpr int MAX_PROFILE_LINELEN = 128;
 constexpr int MAX_PROFILE_LINES = 256;
@@ -1588,36 +1582,6 @@ int ABLModule::setStaticIntegerArray(char* name, int numValues, int* values)
 
 //---------------------------------------------------------------------------
 
-int ABLModule::getStaticIntegerArray(char* name, int numValues, int* values)
-{
-
-	SymTableNodePtr symbol = findSymbol(name);
-	if (!symbol)
-		return(0);
-	
-	//--------------------------------------------------------------------------
-	// NOTE: This function is not dummy-proof. Essentially, this routine copies
-	// the values data into the array's data space WITHOUT checking to make sure
-	// the array really is an array (single or mult-dimensional) of reals. User
-	// beware!
-
-	if (symbol->defn.info.data.varType != VAR_TYPE_STATIC)
-		return(0);
-
-	//-----------------------------------------------------------------
-	// Copy only from a real array, and never past its declared extent.
-	if (!symbol->typePtr || symbol->typePtr->form != FRM_ARRAY)
-		return(0);
-	if (!abl::arrayCountFits(symbol->typePtr->size, numValues, sizeof(values[0])) || (numValues > 0 && !values))
-		return(0);
-
-	StackItemPtr dataPtr = staticData + symbol->defn.info.data.offset;
-	memcpy(values, dataPtr->address, static_cast<size_t>(numValues) * sizeof(*values));
-	return(1);
-}
-
-//---------------------------------------------------------------------------
-
 int ABLModule::setStaticRealArray(char* name, int numValues, float* values)
 {
 
@@ -1649,55 +1613,10 @@ int ABLModule::setStaticRealArray(char* name, int numValues, float* values)
 
 //---------------------------------------------------------------------------
 
-int ABLModule::getStaticRealArray(char* name, int numValues, float* values)
-{
-
-	SymTableNodePtr symbol = findSymbol(name);
-	if (!symbol)
-		return(0);
-
-	//--------------------------------------------------------------------------
-	// NOTE: This function is not dummy-proof. Essentially, this routine copies
-	// the values data into the array's data space WITHOUT checking to make sure
-	// the array really is an array (single or mult-dimensional) of reals. User
-	// beware!
-
-	if (symbol->defn.info.data.varType != VAR_TYPE_STATIC)
-		return(0);
-
-	//-----------------------------------------------------------------
-	// Copy only from a real array, and never past its declared extent.
-	if (!symbol->typePtr || symbol->typePtr->form != FRM_ARRAY)
-		return(0);
-	if (!abl::arrayCountFits(symbol->typePtr->size, numValues, sizeof(values[0])) || (numValues > 0 && !values))
-		return(0);
-
-	StackItemPtr dataPtr = staticData + symbol->defn.info.data.offset;
-	memcpy(values, dataPtr->address, static_cast<size_t>(numValues) * sizeof(*values));
-
-	return(1);
-}
-
-//---------------------------------------------------------------------------
-
 char* ABLModule::getSourceFile(int fileNumber)
 {
 
 	return(ModuleRegistry[handle].sourceFiles[fileNumber]);
-}
-
-//---------------------------------------------------------------------------
-
-char* ABLModule::getSourceDirectory(int fileNumber, char* directory)
-{
-
-	char* fileName = ModuleRegistry[handle].sourceFiles[fileNumber];
-	const size_t lastSeparator = std::string_view(fileName).find_last_of("/\\");
-	if (lastSeparator == std::string_view::npos)
-		return(nullptr);
-	strcpy(directory, fileName);
-	directory[lastSeparator + 1] = '\0';
-	return(directory);
 }
 
 //---------------------------------------------------------------------------
@@ -1914,7 +1833,6 @@ void ABLi_loadEnvironment (ABLFile* ablFile, bool malloc, bool values) {
 			mc2::fmt::as_i32(ABL_ENV_MARK), mc2::fmt::as_i32(foundMark));
 		ABL_Fatal(0, msg);
 	}
-
 	for (int i = 0; i < eternalOffset; i++) {
 		StackItemPtr dataPtr = reinterpret_cast<StackItemPtr>(stack) + i;
 		if (values)
