@@ -152,7 +152,7 @@ inline State read( std::string_view body )
 		const auto eol = body.find( '\n' );
 		std::string_view line = body.substr( 0, eol );
 		body.remove_prefix( eol == body.npos ? body.size() : eol + 1 );
-		if ( line.ends_with( '\r' ) ) line.remove_suffix( 1 );
+		while ( line.ends_with( '\r' ) ) line.remove_suffix( 1 );   // the save writer leaves two before each line feed
 		if ( line.empty() ) continue;
 		const auto space = line.find( ' ' ), equals = line.find( " = " );
 		const std::string_view key = space < equals && equals != line.npos ? line.substr( space + 1, equals - space - 1 ) : std::string_view();

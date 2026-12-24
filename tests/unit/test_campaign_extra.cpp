@@ -45,6 +45,11 @@ TEST_CASE( "campaign extra: damage, wounds and stock come back; a newer build's 
 	CHECK( back.get( "two words" ) == wild );
 	CHECK( back.bad == 0 );
 	CHECK( write( back ) == text + "st Part0 = \"4 Laser\"\r\n" );
+	std::string onDisk;   // as the game's text files have it
+	for ( const char c : text ) onDisk += c == '\n' ? "\r\n" : std::string( 1, c );
+	const State fromDisk = read( onDisk );
+	CHECK( fromDisk.bad == 0 );
+	CHECK( write( fromDisk ) == text );
 }
 
 TEST_CASE( "campaign extra: a damaged or oversized block gives defaults, never a refusal" )

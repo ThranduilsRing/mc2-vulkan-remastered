@@ -1043,8 +1043,10 @@ void	LogisticsData::setMissionCompleted( )
 
 	if ( pTeam )
 	{
-		for ( int i = pTeam->getRosterSize() - 1; i > -1; i-- )
+		const int roster = pTeam->getRosterSize();
+		for ( int left = roster; left > 0; left-- )
 		{
+			const int i = missionInfo->linear().saveExtra ? roster - left : left - 1;   // MC2 turns the lance round after each mission
 			Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
 			if (pMover->isOnGUI() && pMover->getObjectType()->getObjectTypeClass() == VEHICLE_TYPE &&
 				pMover->getCommanderId() == Commander::home->getId() && pMover->getMoveType() != MOVETYPE_AIR)
