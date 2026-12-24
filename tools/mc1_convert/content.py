@@ -167,6 +167,7 @@ def apply_pool_map(stand_ins: dict, pool_map: dict[str, int]) -> dict:
         return stand_ins
     out = dict(stand_ins)
     out["profiles"] = {}
+    out["strengths"] = {k.partition(":")[2]: v for k, v in pool_map.items() if k.startswith("strength:")}
     for k, si in stand_ins["profiles"].items():
         hit = pool_map.get(pool_key(si))
         out["profiles"][k] = dict(si, object_number=hit) if hit is not None and si.get("pool") not in STOCK_POOLS else si

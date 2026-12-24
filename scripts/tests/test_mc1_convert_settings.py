@@ -35,6 +35,22 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual((some["RepairVehicleEnabledDefault"], some["SalvageCraftEnabledDefault"]), ("FALSE", "FALSE"))
         self.assertEqual((none["ResourcePoints"], none["AirStrikesEnabledDefault"], none["SensorProbesEnabledDefault"]), (0, "FALSE", "FALSE"))
 
+    def test_each_mc1_building_gets_a_stand_in_of_its_own_strength(self):
+        import tempfile
+        from pathlib import Path
+
+        from tools.mc1_convert.install_pool import add_strengths
+        from tools.pak_append import ST_RAW, PacketRecord, read_packets, write_pak
+        def pak(name, *levels):
+            write_pak([PacketRecord(i, ST_RAW, b"[ObjectType]\r\nf DmgLevel = %f\r\n" % v) for i, v in enumerate(levels)], tmp / name)
+            return tmp / name
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            ours, mc1 = pak("ours", 0, 5, 20), pak("mc1", 0, 13, 13, 5, 7, 7)
+            table = {"objects": {"1": 1, "2": 1, "3": 1, "4": 2, "5": 2}, "object_names": {"1": ["a", 1], "2": ["b", 18], "3": ["c", 1], "4": ["d", 21], "5": ["tree", 0]}}
+            self.assertEqual(add_strengths(ours, mc1, table), {"strength:1": 3, "strength:2": 3, "strength:4": 4})
+            self.assertEqual([float(p.payload.split()[-1]) for p in read_packets(ours)], [0, 5, 20, 13, 7])
+
     def test_extra_marker_is_an_unresolved_secondary_objective(self):
         blocks = dict(settings.extra_marker_objectives({"extra_markers": [{"title": "4", "x": -1230, "y": -5990}]}, 3))
         f = {k: v for _t, k, v in blocks["Team0Objective3"]}
