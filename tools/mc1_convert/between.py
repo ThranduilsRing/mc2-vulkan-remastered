@@ -245,6 +245,17 @@ def prices(mc1_root: Path, mfst: Mc1Fst, objects: Path, variants: dict, stock_ro
     ours = {our: part[i] for i, our in (PARTS | CLAN_PARTS).items() if i in part} | {10: part[11]}   # one jet of ours for its three
     table = next(decompress_entry(o, c, r, z, d) for o, c, r, n, z, d in fst_entries(Path(stock_root) / "misc.fst") if n.lower() == "data/objects/compbas.csv")
     lines, cost, kind = table.decode("latin-1").splitlines(), {}, {}
+    # In both games a weapon brings its own rounds, there is no ammunition to buy or place. MC1: column 34 = the weapon's ammunition, whose column 23
+    # holds the rounds. MC2: column 22, and column 4.
+    mc1 = {int(c[0]): c for c in csv.reader(io.StringIO(raw)) if len(c) > 23 and c[0].isdigit()}
+    mc2 = {int(c[0]): c for c in (line.split(",") for line in lines) if len(c) > 22 and c[0].isdigit()}
+    shots = {int(mc2[our][22]): mc1[int(mc1[i][34])][23] for i, our in (PARTS | CLAN_PARTS).items()
+             if len(mc1.get(i, ())) > 34 and our in mc2 and int(float(mc1[i][34] or 0)) in mc1 and mc2[our][22].isdigit() and int(mc2[our][22])
+             and mc2.get(int(mc2[our][22]), ["", ""])[1] == "Ammo"}
+    for ammo, rounds in shots.items():
+        k = next(k for k, line in enumerate(lines) if line.startswith(f"{ammo},"))
+        c = lines[k].split(",")
+        lines[k] = ",".join([*c[:4], f"{float(rounds):.2f}", *c[5:]])
     for i, line in enumerate(lines):
         c = line.split(",")
         if len(c) > 9 and c[0].isdigit():
