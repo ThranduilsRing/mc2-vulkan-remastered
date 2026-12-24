@@ -19,11 +19,6 @@ LoadScreen.h			: Interface for the LoadScreen component.
 struct TGAFileHeader;
 class FitIniFile;
 
-struct tagRECT;
-struct _DDSURFACEDESC2;
-struct DDSURFACEDESC2;
-
-
 //*************************************************************************************************
 class LoadScreen;
 /**************************************************************************************************
@@ -55,7 +50,6 @@ public:
 
 class LoadScreen: public LogisticsScreen
 {
-    friend void ProgressTimer(	RECT& WinRect, DDSURFACEDESC2& mouseSurfaceDesc );
 	public:
 
 		LoadScreen();
@@ -93,7 +87,6 @@ class LoadScreen: public LogisticsScreen
 		static long xWaitLoc;
 		static long yWaitLoc;
 
-		friend void ProgressTimer( tagRECT& WinRect, _DDSURFACEDESC2&  );
 		friend class Mission;
 
 		//Must needs be static cause we create a new one when the res changes!!

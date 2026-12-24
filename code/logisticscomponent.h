@@ -117,9 +117,6 @@ class LogisticsComponent
 		std::unique_ptr<char[]> name;
 		char* flavorText;
 
-		bool	bHead;
-		bool	bTorso;
-		bool	bLegs;
 		bool	bAvailable;
 
 		static	char* s_typeString[];

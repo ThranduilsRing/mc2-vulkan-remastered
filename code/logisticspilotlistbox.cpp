@@ -16,8 +16,9 @@ LogisticsPilotListBox.cpp			: Implementation of the LogisticsPilotListBox compon
 #include "../res/resource.h"
 #include"pilotreadyscreen.h"
 #include"mc2str.h"
-#include "memfunc.h"
 #include "../GameOS/gameos/input_capture_policy.h"
+#include <algorithm>
+#include <string_view>
 
 std::unique_ptr<LogisticsPilotListBoxItem> LogisticsPilotListBoxItem::s_templateItem = nullptr;
 
@@ -78,13 +79,8 @@ LogisticsPilotListBoxItem::LogisticsPilotListBoxItem( LogisticsPilot* pNewPilot 
 	rankIcon = s_templateItem->rankIcon;
 	icon = s_templateItem->icon;
 
-	for ( int i= 0; i < PILOT_LIST_BOX_CHILD_COUNT; i++ )
-	{
-		pChildAnimations[i] = s_templateItem->pChildAnimations[i];
-	}
-
-	for (int i = 0; i < 3; i++ )
-		animations[i] = s_templateItem->animations[i];
+	pChildAnimations = s_templateItem->pChildAnimations;
+	std::ranges::copy( s_templateItem->animations, animations );
 
 	addChild( &nameText );
 	addChild( &rankText );
@@ -124,12 +120,10 @@ LogisticsPilotListBoxItem::LogisticsPilotListBoxItem( LogisticsPilot* pNewPilot 
 	
 	
 }
-int LogisticsPilotListBoxItem::init( FitIniFile* file )
+void LogisticsPilotListBoxItem::init( FitIniFile* file )
 {
 	if ( !s_templateItem )
 		s_templateItem = std::make_unique<LogisticsPilotListBoxItem>( nullptr );
-
-	MemSet(s_templateItem->pChildAnimations, 0);
 
 	s_templateItem->nameText.init( file, "Text0" );
 	setAnimation( *file, 0 );
@@ -155,36 +149,28 @@ int LogisticsPilotListBoxItem::init( FitIniFile* file )
 
 	s_templateItem->pilotOutline.init( file, "Rect1" );
 	setAnimation( *file, 5 );
-
-
-	return 0;
 }
 
 void LogisticsPilotListBoxItem::setAnimation( FitIniFile& file, int whichOne )
 {
+	int& animation = s_templateItem->pChildAnimations[whichOne];
+	animation = -1;
+
 	char animationText[64];
-	if ( NO_ERR == file.readIdString( "Animation", animationText, 63 ) )
+	if ( NO_ERR != file.readIdString( "Animation", animationText, 63 ) )
+		return;
+
+	// only the first digit counts
+	const std::string_view text = animationText;
+	if ( const auto digit = text.find_first_of( "0123456789" ); digit != text.npos )
 	{
-		for ( int i = 0; i < strlen( animationText ); i++ )
-		{
-			if ( isdigit( animationText[i] ) )
-			{
-				animationText[i+1] = '\0';
-				const long parsed = atoi( &animationText[i] );
-				const long count = sizeof(s_templateItem->animations) / sizeof(s_templateItem->animations[0]);
-				s_templateItem->pChildAnimations[whichOne] = mc2::layout::animIndexOrNone(parsed, count);
-				if (s_templateItem->pChildAnimations[whichOne] == -1)
-					mc2::fmt::print_err("[LAYOUT_ANIMATION] file={} Animation{} outside count={}\n",
-						mc2::fmt::safe(file.getFilename()), parsed, count);
-				return;
-			}
-				
-		}
+		const long parsed = text[digit] - '0';
+		const long count = sizeof(s_templateItem->animations) / sizeof(s_templateItem->animations[0]);
+		animation = mc2::layout::animIndexOrNone(parsed, count);
+		if (animation == -1)
+			mc2::fmt::print_err("[LAYOUT_ANIMATION] file={} Animation{} outside count={}\n",
+				mc2::fmt::safe(file.getFilename()), parsed, count);
 	}
-
-	s_templateItem->pChildAnimations[whichOne] = -1;
-
-
 }
 
 void LogisticsPilotListBoxItem::render()
@@ -192,10 +178,9 @@ void LogisticsPilotListBoxItem::render()
 
 	for ( int i = 0; i < this->pNumberOfChildren; i++ )
 	{
-		uint32_t newColor = 0xffffffff;
-		if ( pChildAnimations[i] != -1 )
-			newColor = animations[pChildAnimations[i]].getCurrentColor((aAnimGroup::STATE)state );
-		pChildren[i]->setColor( newColor, 1 );
+		const int group = pChildAnimations[i];
+		const uint32_t color = group == -1 ? 0xffffffff : animations[group].getCurrentColor( static_cast<aAnimGroup::STATE>(state) );
+		pChildren[i]->setColor( color, true );
 		pChildren[i]->render();
 	}
 		

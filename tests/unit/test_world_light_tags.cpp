@@ -63,6 +63,7 @@ struct SimpleCamera : CameraSlots {
 SimpleCamera* animationCamera = nullptr;
 struct PreviewAnimationStub {} animationPreview;
 #include "camera_release_object.inc"
+#include "camera_eye_scope.inc"
 int someShape = 0;
 struct Mech3DAppearance : PreviewAppearance {
     int* shape = nullptr;
@@ -286,5 +287,23 @@ TEST_CASE("WorldLightTags/preview teardown uses its owner camera and restores th
     CHECK(slot_owner(&mainCamera, 0) == &missionLamp);
     reset(&preview);
     CHECK(slot_owner(&mainCamera, 0) == &missionLamp);
+    eye = nullptr;
+}
+
+TEST_CASE("WorldLightTags/a preview camera is the active one only until its setup returns") {
+    CameraSlots mission, preview;
+    const auto setUp = [&](bool leaveEarly) {
+        const EyeScope scope(&preview);
+        CHECK(eye == &preview);
+        if (leaveEarly) return;
+        CHECK(eye == &preview);
+    };
+    for (CameraPtr before : {&mission, static_cast<CameraPtr>(nullptr)}) {
+        for (bool leaveEarly : {false, true}) {
+            eye = before;
+            setUp(leaveEarly);
+            CHECK(eye == before);
+        }
+    }
     eye = nullptr;
 }

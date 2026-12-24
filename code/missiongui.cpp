@@ -338,7 +338,7 @@ bool MissionInterfaceManager::startAnimation(long buttonId,bool isButton,bool is
 
 		if (buttonId < 0)		//It means flash TacMap Objective using the ABS of this objective number
 		{
-			controlGui.animateTacMap(buttonId,timeToScroll,numFlashes);
+			controlGui.animateTacMap(buttonId,numFlashes);
 
 			animationRunning = true;
 			timeLeftToScroll = timeToScroll;

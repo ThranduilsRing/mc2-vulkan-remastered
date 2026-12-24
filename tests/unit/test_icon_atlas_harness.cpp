@@ -270,3 +270,21 @@ TEST_CASE("icon_atlas_harness/pilot_portrait_manifest_lookup") {
     CHECK(PortraitManifest::iconKey(manifest.defaultFile) == "pilot/26");
     CHECK(PortraitManifest::iconKey(manifest.find("_dead")) == "pilot/27");
 }
+
+namespace mech_icon_color_test {
+using DWORD = uint32_t;
+#include "mech_icon_colors.inc"
+}
+
+// The recolouring searches the icon pixels for the exact damage shades: a changed digit leaves an old colour on the icon.
+TEST_CASE("icon_atlas_harness/damage_and_force_group_colors") {
+    using namespace mech_icon_color_test;
+    const DWORD damage[4][3] = {{0xffC2E5FF, 0xff5C96C2, 0xff005392}, {0xffF8F1C1, 0xffF8CE1F, 0xff8B7200},
+                                {0xffF8C1C1, 0xffF81F1F, 0xff8B0000}, {0xff5E6565, 0xff384040, 0xff1A2121}};
+    for (int state = 0; state < 4; ++state)
+        for (int shade = 0; shade < 3; ++shade) CHECK(damageColors[state][shade] == damage[state][shade]);
+    const DWORD groups[] = {0xff005392, 0xffC66600, 0xff6E7C00, 0xffB70000, 0xff620053, 0xffD8AD00,
+                            0xff8B00BE, 0xffFF0000, 0xffFF8A00, 0xff0091FF, 0xff505050};
+    REQUIRE(std::size(ForceGroupColors) == std::size(groups));
+    for (size_t i = 0; i < std::size(groups); ++i) CHECK(ForceGroupColors[i] == groups[i]);
+}

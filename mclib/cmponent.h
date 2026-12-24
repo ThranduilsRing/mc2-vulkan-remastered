@@ -64,6 +64,10 @@ enum ComponentFormType {
 	NUM_COMPONENT_FORMS
 };
 
+// Component form names are defined in cmponent.cpp.
+extern const char*
+    ComponentFormString[];
+
 enum class WeaponAmmoType : int32_t {
 	WEAPON_AMMO_NONE,		// unlimited ammo (energy weapons)
 	WEAPON_AMMO_SRM,

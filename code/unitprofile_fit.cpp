@@ -338,10 +338,9 @@ extern "C" int mc2_unitprofile_collect_witness(UnitProfileWitnessRow* out, int m
 
 // WEAPON-SHADOW-COMPARE-1 (equipment arc, slice 5): fill the equipment witness
 // from MasterComponent::masterList. READ-ONLY; no component-loading behavior
-// change. ComponentFormString / WeaponRangeString are file-scope tables in
-// cmponent.cpp with no header decl — reference them extern here (the collector
-// is the only cross-TU consumer).
-extern const char* ComponentFormString[];   // cmponent.cpp: form-index -> token
+// change. WeaponRangeString is a file-scope table in cmponent.cpp with no
+// header decl — reference it extern here (the collector is the only cross-TU
+// consumer).
 extern const char* WeaponRangeString[];      // cmponent.cpp: WEAPON_RANGE_* -> token
 
 namespace {

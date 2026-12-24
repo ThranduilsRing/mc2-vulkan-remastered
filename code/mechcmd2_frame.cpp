@@ -357,11 +357,7 @@ void __stdcall TerminateGameEngine()
 
 		//
 		//
-		if (ForceGroupIcon::jumpJetIcon)
-		{
-			ForceGroupIcon::jumpJetIcon.reset();
-			ForceGroupIcon::jumpJetIcon = nullptr;
-		}
+		ForceGroupIcon::freeJumpJetIcon();
 
         unit_icons::shutdown();
 

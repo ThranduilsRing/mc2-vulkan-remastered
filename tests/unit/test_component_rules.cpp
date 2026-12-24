@@ -2,9 +2,11 @@
 #include "doctest.h"
 #include "component_rules.h"
 #include "compbas_changes.h"
+#include "platform_str.h"
 #include "missile_model_core.h"
 #include <map>
 #include <string>
+#include <expected>
 
 // Trigger: mechlabscreen.cpp and component_rules.h (same-grid drag completion).
 TEST_CASE("components/drag cancellation restores origin and inventory drop removes") {
@@ -363,4 +365,25 @@ TEST_CASE("components/a mod changes single cells of the mounted parts table") {
     applyCompbasChanges(changes, shorter, sizeof(shorter));
     CHECK(std::string(shorter) == "202,Ammo,Heavy,1,38");
     CHECK((changes[0].done && !changes[1].done && !changes[2].done && !changes[3].done));
+}
+
+namespace component_form_test {
+constexpr int NUM_COMPONENT_FORMS = 20;
+const char* ComponentFormString[] = {
+    "Simple", "Cockpit", "Sensors", "Actuator", "Engine", "HeatSink", "Weapon", "EnergyWeapon", "BallisticWeapon", "MissileWeapon",
+    "Ammo", "JumpJet", "Case", "LifeSupport", "Gyroscope", "PowerAmplifier", "ECM", "Probe", "Jammer", "Bulk", nullptr};
+std::expected<int, int> formOf(const char* pBuffer) {
+    int Type = -1;
+#include "component_form_lookup.inc"
+    return Type;
+}
+}
+
+// Trigger: LogisticsComponent::init type column.
+TEST_CASE("components/the type column finds its form in any case, an unknown word fails") {
+    using component_form_test::formOf;
+    for (const char* text : {"EnergyWeapon", "energyweapon", "ENERGYWEAPON"}) CHECK(formOf(text).value_or(-1) == 7);
+    CHECK(formOf("Simple").value_or(-1) == 0);
+    CHECK(formOf("bulk").value_or(-1) == 19);
+    for (const char* text : {"undefined", "Energy", ""}) CHECK_FALSE(formOf(text).has_value());
 }

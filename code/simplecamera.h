@@ -1,5 +1,5 @@
-#ifndef SIMPLECAMERA_H
-#define SIMPLECAMERA_H
+#pragma once
+#define SIMPLECAMERA_H 1
 /*************************************************************************************************\
 SimpleCamera.h		: Interface for the camera that renders a single object
 //---------------------------------------------------------------------------//
@@ -32,6 +32,7 @@ public:
 	void init( float left, float right, float top, float bottom );
 
 	void setObject( mc2::czstring fileName, long type, long base = 0xffff7e00, long highlight = 0xffff7e00, long h2 = 0xffbcbcbc );
+	void setColors( long base, long highlight, long h2 );	// repaints the shown object; there must be one
 
 	void render() override;
 	virtual void render(long xOffset, long yOffset);
@@ -76,21 +77,6 @@ public:
 		bIsInMission = true;
 	}
 
-	void setColors( long base = 0xffff7e00, long highlight = 0xffff7e00, long h2 = 0xffbcbcbc );
-
-    void pushContext() {
-		gosASSERT(bContextNotSet);
-        oldCam = eye;
-        eye = this;
-        bContextNotSet = false;
-    }
-    void popContext() {
-		gosASSERT(false == bContextNotSet);
-        eye = oldCam;
-        oldCam = nullptr;
-        bContextNotSet = true;
-    }
-
 	float		bounds[4];
 
 
@@ -128,8 +114,6 @@ private:
 	bool				haveGround_ = false;
 	float				floorY_ = 0.f;	// backdrop floor row (panel logical px): predicted during the fit, latched at the reveal
 
-    bool                bContextNotSet;
-
 	// Orthographic preview framing: fitScale_ is the ortho size (newScaleFactor)
 	// converged each frame to fill the panel from the real projected vertex
 	// bounds; fitFrames_ counts down the convergence window after a setXxx.
@@ -142,6 +126,3 @@ private:
 		fitFrames_ = 30;
 	}
 };
-
-
-#endif

@@ -168,9 +168,6 @@ extern void (*AsynFunc)(RECT& WinRect,DDSURFACEDESC2& mouseSurfaceDesc );
 extern CPrefs prefs;
 
 void ProgressTimer(	RECT& WinRect,DDSURFACEDESC2& mouseSurfaceDesc );
-//
-// Returns the number of bits in a given mask.  Used to determine if we are in 555 mode vs 565 mode.
-WORD GetNumberOfBits( DWORD dwMask );
 
 void MouseTimerInit();
 void MouseTimerKill();
@@ -212,147 +209,50 @@ void LoadScreenWrapper::init( FitIniFile& file )
 
 void LoadScreenWrapper::changeRes()
 {
-	const char* Appendix = nullptr;
-
-    /*
-	switch( prefs.resolution )
+	constexpr int widths[] = {640, 1024, 1280, 1600, 1920};
+	int choice = 4;
+	for (int candidate = 0; candidate < 5; ++candidate)
 	{
-	case 0:
-		Appendix = "_640";
-		break;
-
-	case 1:
-		break;
-
-	case 2:
-		Appendix = "_1024";
-
-		break;
-
-	case 3:
-		Appendix = "_1280";
-
-		break;
-
-	case 4:
-		Appendix = "_1600";
-
-		break;
-
-	default:
-		Assert( 0, 0, "Unexpected resolution found in prefs" );
-		break;
-	}
-    */
-
-    //sebi:
-    const int resolutions[] = {     640,    1024,       1280,       1600,       1920};
-    const char* const str_resolutions[] = { "_640", "_1024",    "_1280",    "_1600",    "_1920"};
-    bool b_search_for_best_resolution = true;
-    int suitable_res = 0;
-    int legacyRes = -1;   // what the picker chose before the wider-than-every-layout fix, for the log line
-
-    for(int i=0;i<sizeof(resolutions)/sizeof(resolutions[0]);++i) {
-        if(prefs.resolutionX == resolutions[i]) {
-            suitable_res = i;
-            b_search_for_best_resolution = false;
-            break;
-        }
-    }
-
-    if(b_search_for_best_resolution) {
-        int min_pos_dist = 10000;
-        MC2_LOG(Render, Debug, "Not native resolution, selecting closest matching resolution for loading screens");
-        for(int i=0;i<sizeof(resolutions)/sizeof(resolutions[0]);++i) {
-            int dst = resolutions[i] - prefs.resolutionX;
-            if(dst >=0 && dst < min_pos_dist) {
-                min_pos_dist = dst;
-                suitable_res = i;
-            }
-        }
-        // A screen wider than every layout (2560, 3440, 3840...) matches nothing above: it takes the largest layout, not
-        // index 0 (the 640 one, stretched 4-6x).
-        if(min_pos_dist == 10000) {
-            legacyRes = suitable_res;
-            suitable_res = static_cast<int>(sizeof(resolutions)/sizeof(resolutions[0])) - 1;
-        }
-    }
-    Appendix = str_resolutions[suitable_res];
-    if(legacyRes < 0) legacyRes = suitable_res;
-    mc2::fmt::print_out("[LOADSCREEN] prefs={} screen={}x{} native={} layout={} (pre-fix picker: {})\n", prefs.resolutionX,
-        Environment.screenWidth, Environment.screenHeight, !b_search_for_best_resolution, Appendix, str_resolutions[legacyRes]);
-    //
-
-	char fileName[256];
-	mc2::fmt::to_buf(fileName, "mcl_loadingscreen");
-
-	if ( Appendix )
-		strcat( fileName, Appendix );
-
-	FullPathFileName path;
-
-	path.init( artPath, fileName, ".fit" );
-
-	FitIniFile outFile;
-
-	// Tracks the resolved loadscreen name for debug-state asset dump.
-	const char* resolvedLoadScreen = fileName;
-
-	if ( NO_ERR != outFile.open( path ) )
-	{
-		// Old MC2X campaigns (pre-1920 era) may lack high-res loading screens.
-		// Walk DOWN the resolution table and use the best fit that opens.
-		bool opened = false;
-		for ( int fi = suitable_res - 1; fi >= 0; fi-- )
+		const long long distance = static_cast<long long>(widths[candidate]) - prefs.resolutionX;
+		if (distance >= 0 && distance < 10000)
 		{
-			char fbName[256];
-			mc2::fmt::to_buf(fbName, "mcl_loadingscreen{}", mc2::fmt::safe(str_resolutions[fi]));
-			FullPathFileName fbPath;
-			fbPath.init( artPath, fbName, ".fit" );
-			if ( NO_ERR == outFile.open( static_cast<const char*>(fbPath) ) )
-			{
-				MC2_LOG(Render, Debug, "loadscreen: {} missing, fell back to {}.fit",
-				       mc2::fmt::safe(fileName), mc2::fmt::safe(fbName));
-				// fbName is stack-local; copy into fileName so resolvedLoadScreen stays valid.
-				strncpy( fileName, fbName, sizeof(fileName) - 1 );
-				fileName[sizeof(fileName) - 1] = '\0';
-				opened = true;
-				break;
-			}
-		}
-		if ( !opened )
-		{
-			char error[256];
-			mc2::fmt::to_buf(error, "couldn't open file {} (no fallback found)", mc2::fmt::safe(static_cast<const char*>(path)));
-			Assert( 0, 0, error );
-			return;
+			choice = candidate;
+			break;
 		}
 	}
+	mc2::fmt::print_out("[LOADSCREEN] preference={} canvas={}x{} selected={}\n",
+		prefs.resolutionX, Environment.screenWidth, Environment.screenHeight, widths[choice]);
 
-	// DEBUG-STATE-ASSETS: record resolved loadscreen filename for per-mission JSON dump.
+	FitIniFile layout;
+	char name[64];
+	bool loaded = false;
+	for (; choice >= 0; --choice)
 	{
-		extern char g_dbgLoadScreen[64];
-		strncpy( g_dbgLoadScreen, resolvedLoadScreen, sizeof(g_dbgLoadScreen) - 1 );
-		g_dbgLoadScreen[sizeof(g_dbgLoadScreen) - 1] = '\0';
+		mc2::fmt::to_buf(name, "mcl_loadingscreen_{}", widths[choice]);
+		FullPathFileName candidate;
+		candidate.init(artPath, name, ".fit");
+		if (layout.open(candidate) == NO_ERR)
+		{
+			loaded = true;
+			break;
+		}
+	}
+	if (!loaded)
+	{
+		Assert(0, 0, "No loading screen layout could be opened");
+		return;
 	}
 
-	//The 0x2 means that we do NOT want to flush this texture when we toss
-	// the texture cache before a mission.  BUT we DO want the texture to cache out
-	// to make more room for stuff.
-	exitScreen->init( outFile, 0x2 );
-
+	extern char g_dbgLoadScreen[64];
+	strncpy(g_dbgLoadScreen, name, sizeof(g_dbgLoadScreen) - 1);
+	g_dbgLoadScreen[sizeof(g_dbgLoadScreen) - 1] = '\0';
+	// Keep these textures across the pre-mission texture flush.
+	exitScreen->init(layout, 0x2);
 	exitScreen->setupOutAnims();
-
-	{	// "mcl_loadingscreen_1600" -> 1600x900 art; owner 4K: it was drawn 1:1 top-left with black margins
-		const char* us = strrchr( fileName, '_' );
-		const long layoutW = us ? atol( us + 1 ) : 0;
-		if ( layoutW > 0 )
-			exitScreen->fitToWindow( layoutW, layoutW == 1600 ? 900 : layoutW * 3 / 4 );
-	}
-
-	LoadScreen::changeRes( outFile );
+	const long width = widths[choice];
+	exitScreen->fitToWindow(width, width == 1600 ? 900 : width * 3 / 4);
+	LoadScreen::changeRes(layout);
 }
-
 void LoadScreen::fitToWindow( long layoutW, long layoutH )
 {
 	const float sx = static_cast<float>(Environment.screenWidth) / static_cast<float>(layoutW);
@@ -796,203 +696,10 @@ void LoadScreen::render( int x, int y )
 	text.move( -x - curX, -y - curY);
 }
 
-void ProgressTimer(	RECT& WinRect,DDSURFACEDESC2& mouseSurfaceDesc )
+// The load screen draws its own progress bar; the mouse code still wants a function to call.
+void ProgressTimer( RECT&, DDSURFACEDESC2& )
 {
-
-	// LOAD-BANNER-RESIDUE-1: this async mouse-thread blit is a DDraw-era
-	// remnant. On the GL port the load screen renders its own progress bar
-	// every pump, while this overlay composited the progress art over
-	// WHATEVER was on screen whenever loadProgress sat in (0,100) — the
-	// world-floating blue banner at mission start, and the same art flashing
-	// behind the pilot-ready screen during campaign save/load ops
-	// (Mission::save/load arm it around near-instant file IO). Retired by
-	// default; MC2_LEGACY_LOAD_BANNER=1 restores the old overlay if some
-	// genuinely blocking path turns out to need it.
-	{
-		static const bool s_legacyBanner = false;
-		if ( !s_legacyBanner )
-			return;
-	}
-
-	if ( !LoadScreen::progressBackground )
-		return;
-
-	// LOAD-BANNER-RESIDUE-1 probe (MC2_LOG_PREVIEW): whenever this async blit
-	// is about to composite the progress art, log the progress value — pins
-	// down WHICH lingering state draws the world-floating banner at mission
-	// start. Throttled; file-based per probe discipline.
-	if ( mc2::gate::get<"MC2_LOG_PREVIEW">() && ( (loadProgress > 0 && loadProgress < 100) || loadProgress == 1000 ) )
-	{
-		static int s_bannerTick = 0;
-		if ( (s_bannerTick++ % 30) == 0 )
-		{
-			if ( bool f = mc2::log::enabled(mc2::log::Cat::Ui, mc2::log::Level::Info) )
-			{
-				MC2_LOG(Ui, Info, "[LOAD-BANNER] ProgressTimer draw loadProgress={:.1f}", loadProgress);
-
-			}
-		}
-	}
-
-	long destX = 0;
-	long destY = 0;
-
-	BYTE* pMem = reinterpret_cast<BYTE*>((LoadScreen::mergedTexture + 1));
-	long destRight = 0;
-	long destBottom = 0;
-
-	long srcWidth = 0;
-	long srcDepth = 0;
-
-
-	if ( loadProgress > 0 && loadProgress < 100 )
-	{
-		destX = 0;
-		destY = 0;
-
-		long destWidth = LoadScreen::progressBackground->width;
-		long destHeight = LoadScreen::progressBackground->height;
-
-		float widthIncPerProgress = static_cast<float>(destWidth) * 0.01f;
-
-		long* pLSrc =  reinterpret_cast<long*>((LoadScreen::progressBackground+1));
-		long* pLDest = reinterpret_cast<long*>((LoadScreen::mergedTexture+1));
-
-		// merge background and current progress together...
-		for ( int i = 0; i < 2; i++ )
-		{
-			for ( int y = 0; y < destHeight; y++ )
-			{
-
-				for ( long x = 0; x < LoadScreen::progressBackground->width; x++ )
-				{
-					if ( x < destWidth )
-						*pLDest++ = *pLSrc++;
-					else
-					{
-						pLDest++;
-						pLSrc++;
-					}
-				}
-			}
-			pLSrc = reinterpret_cast<long*>(( LoadScreen::progressTextureMemory + 1 ));
-			pLDest = reinterpret_cast<long*>((LoadScreen::mergedTexture+1));
-
-			destWidth = loadProgress * widthIncPerProgress;
-		}
-
-		destX = WinRect.left + (LoadScreen::xProgressLoc);
-		destY = WinRect.top + (LoadScreen::yProgressLoc);
-
-		pMem = reinterpret_cast<BYTE*>((LoadScreen::mergedTexture + 1));
-		destRight = destX + LoadScreen::progressBackground->width;
-		destBottom = (destY + LoadScreen::progressBackground->height);
-
-		srcWidth = LoadScreen::progressBackground->width;
-		srcDepth = LoadScreen::progressBackground->pixel_depth/8;
-	}
-	else if ( loadProgress == 1000 )
-	{
-		destX = WinRect.left + LoadScreen::xWaitLoc;
-		destY = WinRect.top + LoadScreen::yWaitLoc;
-
-		pMem = reinterpret_cast<BYTE*>((LoadScreen::waitingForPlayersMemory + 1));
-		destRight = destX + LoadScreen::waitingForPlayersMemory->width;
-		destBottom = (destY + LoadScreen::waitingForPlayersMemory->height);
-		destRight = destRight > WinRect.right ? WinRect.right : destRight;
-		destBottom = destBottom > WinRect.bottom ? WinRect.top : destBottom;
-
-
-		srcWidth = LoadScreen::waitingForPlayersMemory->width;
-		srcDepth = LoadScreen::waitingForPlayersMemory->pixel_depth/8;
-
-	}
-	else
-    {
-		return;
-    }
-
-#ifndef LINUX_BUILD
-    // now put it on the screen...
-
-    long destWidth = destRight - destX;
-    long destHeight = destBottom - destY;
-
-
-    for ( int y = 0; y < destHeight; y++ )
-    {
-        BYTE* pSrc = pMem + y * srcWidth * srcDepth;
-        BYTE* pDest = reinterpret_cast<MemoryPtr>(mouseSurfaceDesc.lpSurface) + destX * mouseSurfaceDesc.ddpfPixelFormat.dwRGBBitCount/8 +
-            ((destY + y) * mouseSurfaceDesc.lPitch);
-
-        for ( long x = 0; x < destWidth; x++ )
-        {
-
-            DWORD mColor = *reinterpret_cast<long*>(pSrc);
-            BYTE baseAlpha 		= 0;
-            BYTE baseColorRed	= (mColor & 0x00ff0000)>>16;
-            BYTE baseColorGreen	= (mColor & 0x0000ff00)>>8;
-            BYTE baseColorBlue 	= (mColor & 0x000000ff);
-            pSrc += 4;
-
-            if ( mouseSurfaceDesc.ddpfPixelFormat.dwRGBBitCount == 32 )
-            {
-                (*reinterpret_cast<long*>(pDest)) = mColor;
-                pDest += 4;
-            }
-            else if ( mouseSurfaceDesc.ddpfPixelFormat.dwRGBBitCount == 24 )
-            {
-
-                if ( !baseAlpha )
-                {
-                    pDest++;
-                    pDest++;
-                    pDest++; 
-                }
-
-                *pDest++ = baseColorRed;
-                *pDest++ = baseColorGreen;
-                *pDest++ = baseColorBlue;
-
-            }
-            else if ( mouseSurfaceDesc.ddpfPixelFormat.dwRGBBitCount == 16 )
-            {
-                bool in555Mode = false;
-                if (GetNumberOfBits(mouseSurfaceDesc.ddpfPixelFormat.dwGBitMask) == 5)
-                    in555Mode = true;
-
-                if ( !baseAlpha )
-                {
-                    long clr;
-                    if (in555Mode)
-                    {
-                        clr = (baseColorRed >> 3) << 10;
-                        clr += (baseColorGreen >> 3) << 5;
-                        clr += (baseColorBlue >> 3);
-                    }
-                    else
-                    {
-                        clr = (baseColorRed >> 3) << 11;
-                        clr += (baseColorGreen >> 2) << 5;
-                        clr += (baseColorBlue >> 3);
-                    }
-
-                    *pDest++ = clr & 0xff;
-                    *pDest++ = clr >> 8;
-                }
-                else
-                {
-                    pDest++;
-                    pDest++;
-                }
-            }
-
-
-        }
-    }
-#endif
 }
-
 
 void LoadScreen::setupOutAnims()
 {

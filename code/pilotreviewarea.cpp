@@ -18,10 +18,12 @@ SalvageMechArea.cpp			: Implementation of the SalvageMechArea component.
 #include "warrior.h"
 #include "Platform/StackAllocation.hpp"
 #include"mechicon.h"
-#include"platform_windows.h"
 #include"gamesound.h"
 #include "Gates/gate.h"
 #include "mc2fmt.h"
+#include <gameos.hpp>	// CharUpper
+#include <ranges>
+#include <span>
 
 
 // One owner per template set: value members, no new/delete pairs. Children copy from these,
@@ -192,9 +194,10 @@ void PilotReviewScreen::init(FitIniFile* file)
 	bool bLiveTextAdded = 0;
 	bool bJustPromoted = 0;
 
-	for (int i = 0; i < count; i++ )
+	for ( long pilotIndex{}; pilotIndex < count; ++pilotIndex )
 	{
-		if ( !pPilots[i]->isDead() && pPilots[i]->isUsed() )
+		LogisticsPilot* pPilot = pPilots[pilotIndex];
+		if ( !pPilot->isDead() && pPilot->isUsed() )
 		{
 			if ( !bLiveTextAdded )
 			{
@@ -209,9 +212,9 @@ void PilotReviewScreen::init(FitIniFile* file)
 				bLiveTextAdded = true;
 			}
 
-			auto pItem = std::make_unique<ActivePilotListItem>( pPilots[i] );
+			auto pItem = std::make_unique<ActivePilotListItem>( pPilot );
 			pilotListBox.AddItem( std::move(pItem) );
-			if ( pPilots[i]->promotePilot() )
+			if ( pPilot->promotePilot() )
 				bJustPromoted = true;
 		}
 	}
@@ -570,18 +573,11 @@ long PilotListBox::AddItem( std::unique_ptr<aListItem> ownedItem )
 
 		if ( scrollBar  && !(itemCount % 2))
 		{
-			int itemsTotalHeight = 0;
-            // sebi: WTF? this will always be true
-            // put assert on itemCount>0 because otherwise we'll read outside of items array
-            gosASSERT(itemCount>0);
-			if ( itemCount )
-				itemsTotalHeight = items[itemCount-1]->bottom() - items[0]->top();
-
-				if ( itemsTotalHeight > scrollBar->height() )
-					scrollBar->SetScrollMax( itemsTotalHeight - scrollBar->height() );
-				else
-					scrollBar->SetScrollMax( 0 );
-				
+			const int itemsTotalHeight = items[itemCount-1]->bottom() - items[0]->top();
+			if ( itemsTotalHeight > scrollBar->height() )
+				scrollBar->SetScrollMax( itemsTotalHeight - scrollBar->height() );
+			else
+				scrollBar->SetScrollMax( 0 );
 		}		
 	}
 	else
@@ -961,39 +957,32 @@ void	ActivePilotListItem::init( FitIniFile* file )
 	s_tpl->medalText.init( file, "MedalDescriptionText" );
 	s_tpl->medalAwardedText.init( file, "MedalAwardedHeader" );
 
-	char name[64];
-	
-	// last three are missing, remove this
-	for (int i = 0; i < MAX_MEDAL; i++ )
+	// Each part reads its own block: the name with the part's number behind it.
+	const auto initNumbered = [file]( auto&& parts, mc2::czstring blockName )
 	{
-		mc2::fmt::to_buf( name, "MedalIcon{:d}", mc2::fmt::as_i32(i) );
-		s_tpl->medals[i].init( file, name );
-	}
+		char numbered[64];
+		for ( int number = 0; auto& part : parts )
+		{
+			mc2::fmt::to_buf( numbered, "{}{:d}", blockName, number++ );
+			part.init( file, numbered );
+		}
+	};
+	const std::span iconSlots( s_tpl->icons );	// gunnery, piloting, one unused, then the five ranks
 
-
-	char buffer[256];
-	for (int i = 0; i < 5; i++ )
+	initNumbered( s_tpl->medals, "MedalIcon" );	// the last three have no block and stay empty
+	initNumbered( s_tpl->outline, "ActiveDutyBoxRect" );
+	for ( size_t skill{}; skill < std::size(s_tpl->attributeMeters); ++skill )
 	{
-		mc2::fmt::to_buf( buffer, "ActiveDutyBoxRect{:d}", mc2::fmt::as_i32(i) );
-		s_tpl->outline[i].init( file, buffer );
+		char skillBlock[64];
+		mc2::fmt::to_buf(skillBlock, "ActiveDutyBoxSkill{}", skill);
+		s_tpl->icons[skill].init(file, skillBlock);
+		mc2::fmt::to_buf(skillBlock, "ActiveDutyBoxSkillMeter{}", skill);
+		auto& meter = s_tpl->attributeMeters[skill];
+		meter.init(file, skillBlock);
+		meter.setAddedColorMax(0xffffffff);
+		meter.setAddedColorMin(0xffffffff);
 	}
-
-	for (int i = 0; i < 2; i++ )
-	{
-		mc2::fmt::to_buf( buffer, "ActiveDutyBoxSkill{:d}", mc2::fmt::as_i32(i) );
-		s_tpl->icons[i].init( file, buffer );
-
-		mc2::fmt::to_buf( buffer, "ActiveDutyBoxSkillMeter{:d}", mc2::fmt::as_i32(i) );
-		s_tpl->attributeMeters[i].init( file, buffer );
-		s_tpl->attributeMeters[i].setAddedColorMax( 0xffffffff );
-		s_tpl->attributeMeters[i].setAddedColorMin( 0xffffffff );
-	}
-
-	for (int i = 0; i < 5; i++ )
-	{
-		mc2::fmt::to_buf( buffer, "ActiveDutyBoxRankIcon{:d}", mc2::fmt::as_i32(i) );
-		s_tpl->icons[i+3].init( file, buffer );
-	}
+	initNumbered( iconSlots.subspan( 3 ), "ActiveDutyBoxRankIcon" );
 
 	s_tpl->area.init( file, "ActiveDutyBox" );
 	s_tpl->iconRect.init( file, "ActiveDutyBoxPilotIconRect" );
@@ -1130,7 +1119,7 @@ ActivePilotListItem::ActivePilotListItem( LogisticsPilot* pPilot )
 	mc2::fmt::to_buf( buffer, "{:d}", mc2::fmt::as_i32(static_cast<long>(pPilot->getPiloting())) );
 	pilotingText.setText( buffer );
 
-	for (int i = 0; i < 2; i++ )
+	for ( size_t i = 0; i < std::size( attributeMeters ); ++i )
 	{
 		icons[i] = s_tpl->icons[i];
 		addChild( &icons[i] );
@@ -1437,7 +1426,7 @@ void PilotPromotionArea::setPilot( LogisticsPilot* pPilot, PilotIcon* pIcon )
 		soundSystem->playBettySample( BETTY_PROMOREG );
 	}
 
-	for (int i = 0; i < maxSkill; i++ )
+	for ( const int i : std::views::iota( 0, maxSkill ) )
 	{
 		auto pItem = std::make_unique<SpecialtyListItem>( i );
 		std::unique_ptr<aTextListItem> tmpItem;

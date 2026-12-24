@@ -20,6 +20,7 @@ ComponentListBox.cpp			: Implementation of the ComponentListBox component.
 #include"gamesound.h"
 #include"logisticserrors.h"
 #include "mc2fmt.h"
+#include "platform_str.h"
 #include "../GameOS/gameos/input_capture_policy.h"
 #include "vfs.h"
 #include "logistics_ui_guards.h"
@@ -200,7 +201,8 @@ void ComponentListItem::assignAnimation( FitIniFile& file, int whichChild, char 
   		file.readIdString("Animation", tmpAnimName, 31);
 		for ( int i = 0; i < COMP_ANIMATION_COUNT; i++ )
 		{
-			if ( S_stricmp( animNames[i], tmpAnimName ) == 0 )
+			const bool matches = S_stricmp( tmpAnimName, animNames[i] ) == 0;
+			if ( matches )
 			{
 				s_templateItem->pChildAnims[whichChild] = &s_templateItem->animations[i];
 				break;
@@ -556,8 +558,9 @@ void ComponentIconListBox::addSortedItem( ComponentListItem* pItem )
 			InsertItem( pItem, i );
 			return;
 		}
-		else if ( size == tmpSize && 
-			S_stricmp( pItem->getComponent()->getName(), pTmp->getName() ) < 0 )
+		// Same size: by name, ignoring case; a new item goes after the ones with an equal name.
+		else if ( size == tmpSize &&
+			S_stricmp( pTmp->getName(), pItem->getComponent()->getName() ) > 0 )
 		{
 			InsertItem( pItem, i );
 			return;

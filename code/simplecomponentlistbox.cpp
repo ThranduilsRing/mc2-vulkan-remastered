@@ -1,5 +1,7 @@
-#include <memory>
+#include <algorithm>
 #include <array>
+#include <memory>
+#include <vector>
 #define SIMPLECOMPONENTLISTBOX_CPP
 /*************************************************************************************************\
 SimpleComponentListBox.cpp			: Implementation of the SimpleComponentListBox component.
@@ -16,7 +18,6 @@ SimpleComponentListBox.cpp			: Implementation of the SimpleComponentListBox comp
 #include"cmponent.h"
 #include"unitprofile.h"	// EQUIP-ADD-UI-NAME-1 (S3): equipmentAddUiTextForStringId
 #include "mc2fmt.h"
-#include "memfunc.h"
 #include "logisticsscreen.h"
 #include "loadout_list_lines.h"
 
@@ -128,76 +129,41 @@ void ComponentListBox::setVehicle( LogisticsVehicle* pVeh )
 
 void ComponentListBox::setComponents( long componentCount, LogisticsComponent** components )
 {
-		LogisticsComponent* finalList[64];
+	struct Row
+	{
+		LogisticsComponent* component;
+		uint32_t count;
+	};
+	static constexpr std::array<uint32_t, 4> rangeColors = { 0xff6E7C00, 0xff005392, 0xffA21600, 0xffC29B00 };	// short, medium, long, no range
 
-
-		uint32_t finalListCount[64];
-//		long stringIDs[4] = { IDS_SHORT, IDS_MEDIUM, IDS_LONG, IDS_COMPONENT};
-		std::array<uint32_t, 4> colors = { 0xff6E7C00, 0xff005392, 0xffA21600, 0xffc29b00};
-//		long headerColors[4] = { 0xFFC8E100, 0xff0091FF, 0xFFFF0000, 0xffFF8A00 };
-
-		for ( int i = 0; i < 4; i++ ) // do short, medium long
+	for ( int range = 0; range < std::ssize( rangeColors ); ++range )
+	{
+		// equal components share a row, in the order they first appear
+		std::vector<Row> rows;
+		for ( long c = 0; c < componentCount; ++c )
 		{
-			MemSet(finalList, 0);
-			MemSet(finalListCount, 0);
-			for ( int j = 0; j < componentCount; j++ )
-			{
-				if ( components[j]->getRangeType() == static_cast<LogisticsComponent::WEAPON_RANGE>(i) ) // short, med, long
-				{
-					bool bFound = 0;
-                    int k = 0;
-					for ( ; k < 64; k++ )
-					{
-						if ( finalList[k] == components[j])
-						{
-							finalListCount[k]++;
-							bFound = true;
-							break;
-						}
-						else if ( !finalList[k] )
-							break;
-					}
-
-					if ( !bFound )
-					{
-						finalList[k] = components[j];
-						finalListCount[k]++;
-					}
-				}
-			}
-
-			if ( finalList[0] )
-			{
-				// add the header
-				// no more headers, keeping code just in case
-//				aTextListItem* textItem = new aTextListItem( IDS_SALVAGE_AREA_COMPONENTS );
-//				textItem->setText( stringIDs[i] );
-//				textItem->setColor( headerColors[i] );
-//				AddItem( textItem );
-
-				// add each componet
-				for( int j = 0; j < 64; j++ )
-				{
-					if ( !finalList[j] )
-						break;
-
-					auto textItem = std::make_unique<aTextListItem>( IDS_SALVAGE_AREA_COMPONENTS );
-					if ( mc2::loadout_list::lineShowsCount( finalList[j]->getType() == COMPONENT_FORM_JUMPJET,
-						finalList[j]->getType() == COMPONENT_FORM_SENSOR, finalList[j]->getType() == COMPONENT_FORM_ECM ) )
-					{
-						textItem->setText( std::format( "{:d}/{:d} {}", mc2::fmt::as_i32( finalListCount[j] ), mc2::fmt::as_i32( finalListCount[j] ), mc2::fmt::safe( finalList[j]->getName() ) ) );
-					}
-					else
-						textItem->setText( finalList[j]->getName()  );
-					textItem->setColor( colors[i] );
-					textItem->setHelpID( IDS_HELP_COMP0 + finalList[j]->getID() );
-					AddItem( textItem.release() );
-				
-				}
-
-			}
+			if ( components[c]->getRangeType() != static_cast<LogisticsComponent::WEAPON_RANGE>(range) )
+				continue;
+			const auto row = std::ranges::find( rows, components[c], &Row::component );
+			if ( row == rows.end() )
+				rows.push_back( { components[c], 1 } );
+			else
+				++row->count;
 		}
 
+		for ( const auto& [component, count] : rows )
+		{
+			auto textItem = std::make_unique<aTextListItem>( IDS_SALVAGE_AREA_COMPONENTS );
+			if ( !mc2::loadout_list::lineShowsCount( component->getType() == COMPONENT_FORM_JUMPJET,
+				component->getType() == COMPONENT_FORM_SENSOR, component->getType() == COMPONENT_FORM_ECM ) )
+				textItem->setText( component->getName() );
+			else
+				textItem->setText( std::format( "{0:d}/{0:d} {1}", mc2::fmt::as_i32(count), mc2::fmt::safe( component->getName() ) ) );
+			textItem->setColor( rangeColors[range] );
+			textItem->setHelpID( IDS_HELP_COMP0 + component->getID() );
+			AddItem( textItem.release() );
+		}
+	}
 }
 
 

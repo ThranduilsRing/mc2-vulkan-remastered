@@ -80,27 +80,26 @@ float			ForceGroupIcon::unitIconY = 38;
 long			ForceGroupIcon::pilotTextTop[17] = {0};
 
 
-DWORD ForceGroupIcon::damageColors[4][3] = 
-		{ 194u << 16 | 229u << 8 | 255u | 0xff << 24,	92u << 16 | 150u << 8 | 194u | 0xff << 24, 0u << 16 | 83u << 8 | 146u | 0xff << 24,
-		  248u << 16 | 241u << 8 | 193u | 0xff << 24,	248u << 16 | 206u << 8 | 31u | 0xff << 24, 139u << 16 | 114u << 8 | 0u | 0xff << 24,
-		  248u << 16 | 193u << 8 | 193u | 0xff << 24,	248u << 16 | 31u << 8 | 31u | 0xff << 24, 139u << 16 | 0u << 8 | 0u | 0xff << 24,
-		  94u << 16 | 101u << 8 | 101u | 0xff << 24,	56u << 16 | 64u << 8 | 64u | 0xff << 24, 26u << 16 | 33u << 8 | 33u | 0xff << 24
-		};
+namespace {
 
-DWORD ForceGroupIcon::ForceGroupColors[11] = {
-		0xff005392,
-		0xffC66600,
-		0xff6E7C00,
-		0xffB70000,
-		0xff620053,
-		0xffD8AD00,
-		0xff8B00BE,
-		0xffFF0000,
-		0xffFF8A00,
-		0xff0091FF,
-		0xff505050
+// Light, middle and dark shade of each damage state. The recolouring looks for these exact values in the icon pixels.
+constexpr DWORD damageColors[4][3] =
+{
+	{ 0xffC2E5FF, 0xff5C96C2, 0xff005392 },
+	{ 0xffF8F1C1, 0xffF8CE1F, 0xff8B7200 },
+	{ 0xffF8C1C1, 0xffF81F1F, 0xff8B0000 },
+	{ 0xff5E6565, 0xff384040, 0xff1A2121 },
+};
 
- };
+// Force groups 1 to 10, then "no group".
+constexpr DWORD ForceGroupColors[11] =
+{
+	0xff005392, 0xffC66600, 0xff6E7C00, 0xffB70000, 0xff620053,
+	0xffD8AD00, 0xff8B00BE, 0xffFF0000, 0xffFF8A00, 0xff0091FF,
+	0xff505050,
+};
+
+}  // namespace
 
 // The sheet paints each body location in one shade family with the location number added to the red channel (the damage
 // recolour matches on it). Where two different locations touch, clear the pixel so the segments read as separate pieces.
@@ -240,6 +239,11 @@ void ForceGroupIcon::resetResolution(bool bForce)
 	}
 
 	curScreenWidth = Environment.screenWidth;
+}
+
+void ForceGroupIcon::freeJumpJetIcon()
+{
+	jumpJetIcon.reset();
 }
 
 void ForceGroupIcon::swapResolutions( bool bForce )

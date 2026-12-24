@@ -142,7 +142,6 @@ SimpleCamera::SimpleCamera()
 
 	bIsInMission = false;
 
-    bContextNotSet = true;
 }
 
 // The appearance destructor reads appearanceTypeList: with no list (outside a mission) the object is left unfreed, as before B7o.5.
@@ -801,6 +800,21 @@ void SimpleCamera::drawAnimationPanel()
     if (!open) animationCamera = nullptr;
 }
 
+namespace {
+// The appearance code reads the global `eye`: a camera takes its place and hands it back on every way out.
+class EyeScope
+{
+public:
+	explicit EyeScope( CameraPtr camera ) : previous( eye ) { eye = camera; }
+	~EyeScope() { eye = previous; }
+	EyeScope( const EyeScope& ) = delete;
+	EyeScope& operator=( const EyeScope& ) = delete;
+
+private:
+	const CameraPtr previous;
+};
+}  // namespace
+
 // File name without directory or extension (the _splitpath fname part).
 static std::string stemOfPath(mc2::czstring fileName)
 {
@@ -824,7 +838,7 @@ void SimpleCamera::reportMissingModel()
 void SimpleCamera::setMech(mc2::czstring fileName, long baseColor, long highlight1, long highlight2 )
 {
 	ZoneScopedN("SimpleCamera::setMech");
-	this->pushContext();
+	const EyeScope eyeScope( this );
 
 	shapeScale = 0.0f;
 
@@ -850,7 +864,6 @@ void SimpleCamera::setMech(mc2::czstring fileName, long baseColor, long highligh
 	if ( !fileName )
 	{
 //		allNormal();
-		this->popContext();
 		return;
 	}
 
@@ -884,7 +897,6 @@ void SimpleCamera::setMech(mc2::czstring fileName, long baseColor, long highligh
 		if ( appearanceType )
 			appearanceTypeList->removeAppearance( appearanceType );
 		reportMissingModel();
-		this->popContext();
 
 		return;
 	}
@@ -909,7 +921,6 @@ void SimpleCamera::setMech(mc2::czstring fileName, long baseColor, long highligh
 		// An INI without a usable shape block opens but draws nothing, so a fit would never count down: say so, show the wall.
 		releaseObject();
 		reportMissingModel();
-		this->popContext();
 		return;
 	}
 	{
@@ -925,13 +936,11 @@ void SimpleCamera::setMech(mc2::czstring fileName, long baseColor, long highligh
 		
 	setPosition(position, 0);
 	ZoomTight();
-
-	this->popContext();
 }
 
 void SimpleCamera::setVehicle(mc2::czstring fileName,long base, long highlight, long h2)
 {
-    this->pushContext();
+	const EyeScope eyeScope( this );
 
 	shapeScale = 0.0f;
 
@@ -954,7 +963,6 @@ void SimpleCamera::setVehicle(mc2::czstring fileName,long base, long highlight, 
 
 	if ( !fileName )
 	{
-		this->popContext();
 		return;
 	}
 
@@ -984,7 +992,6 @@ void SimpleCamera::setVehicle(mc2::czstring fileName,long base, long highlight, 
 	{
 		if (appearanceType) appearanceTypeList->removeAppearance(appearanceType);
 		reportMissingModel();
-		this->popContext();
 		return;
 	}
 
@@ -998,7 +1005,6 @@ void SimpleCamera::setVehicle(mc2::czstring fileName,long base, long highlight, 
 		// A vehicle INI that opens but has no shape draws nothing: say so, show the wall.
 		releaseObject();
 		reportMissingModel();
-		this->popContext();
 		return;
 	}
 
@@ -1006,14 +1012,12 @@ void SimpleCamera::setVehicle(mc2::czstring fileName,long base, long highlight, 
 		
 	setPosition(position);
 	ZoomTight();
-
-	this->popContext();
 }
 
 
 void SimpleCamera::setComponent(mc2::czstring fileName )
 {
-	this->pushContext();
+	const EyeScope eyeScope( this );
 
 	shapeScale = 0.0f;
 
@@ -1036,7 +1040,6 @@ void SimpleCamera::setComponent(mc2::czstring fileName )
 
 	if ( !fileName )
 	{
-		this->popContext();
 		return;
 	}
 
@@ -1069,8 +1072,6 @@ void SimpleCamera::setComponent(mc2::czstring fileName )
 		
 	setPosition(position);
 	ZoomTight();
-
-	this->popContext();
 }
 void SimpleCamera::setScale( float newAltitude )
 {
