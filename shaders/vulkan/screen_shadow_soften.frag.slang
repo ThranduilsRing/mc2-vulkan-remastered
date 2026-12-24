@@ -87,7 +87,7 @@ float4 main([[vk::location(0)]] float2 TexCoord, float4 fragCoord : SV_Position)
     // the caster. Penumbra width grows with that distance (contact-hard, softer away from the caster), in screen pixels so it shrinks with view depth.
     float3 wd = worldAt(dark);
     float3 w0 = worldAt(c0);
-    float pxW = length(worldAt(c0 + int2(1, 0)) - w0);
+    float pxW = length(worldAt(c0 + int2(c0.x + 1 < int(gSize.x) ? 1 : -1, 0)) - w0);   // the last column looks left
     float stepW = max(pxW, 1e-3) * kRayStepPx;
     float blockerW = stepW * float(kRayN) * 0.5;          // no caster seen on screen: one at a middling distance
     for (int i = 1; i <= kRayN; ++i) {
