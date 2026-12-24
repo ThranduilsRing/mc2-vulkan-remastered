@@ -1104,7 +1104,7 @@ void SoundSystem::setMusicVolume(unsigned char volume)
 			for (int slot = 0; slot < 2; ++slot)
 			{
 				if (musicSlots[slot].fade.active && musicSlots[slot].handle)
-					gosAudio_SetChannelSlider( musicSlotChannel(slot),gosAudio_Volume, (digitalMasterVolume * musicVolume) );
+					gosAudio_SetChannelSlider( musicSlotChannel(slot),gosAudio_Volume, (digitalMasterVolume * musicVolume * digitalMusic[musicSlots[slot].id].volume) );
 			}
 		}
 	}
