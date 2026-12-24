@@ -18,7 +18,12 @@
 
 
 
-void Mission::createPartObject (long partIndex, MoverPtr mover) {
+bool Mission::createPartObject (long partIndex, MoverPtr mover) {
+
+	// Names the unit and the mission, whatever the reason is.
+	auto refusal = [&](const char* why) {
+		return std::string(why) + " (part " + std::to_string(partIndex) + ", mission " + missionFileName + ")";
+	};
 
 	//-----------------------------------
 	// All parts are movers in this game!
@@ -36,7 +41,7 @@ void Mission::createPartObject (long partIndex, MoverPtr mover) {
 		ObjectTypePtr objType = ObjectManager->getObjectType(parts[partIndex].objNumber);
 		Assert(objType != nullptr, partIndex, " Mission.createPartObject: unable to get objType ");
 		if (!objType)
-			return;
+			return(false);
 		// Mod-tolerance: if objType is a stub (no appearance name) but the
 		// mission provided a CSVFile, back-fill it so BattleMech::init can
 		// open the chassis .csv. Without this, stub-only mechs crash at
@@ -68,20 +73,20 @@ void Mission::createPartObject (long partIndex, MoverPtr mover) {
 					FitIniFile profileFile;
 					long result = package ? profileFile.open(package->fitPath.c_str()) : profileFile.open(ObjectTypeManager::objectFile,ObjectTypeManager::objectFile->getPacketSize());
 					if (result != NO_ERR) {
-						mc2::content::error(mc2::content::Kind::MissionData, std::to_string(parts[partIndex].objNumber).c_str(), "cannot open mover profile; skipped");
+						mc2::content::error(mc2::content::Kind::MissionData, std::to_string(parts[partIndex].objNumber).c_str(), refusal("cannot open mover profile; skipped"));
 						MC2_DESTROY(mover, "invalid_content_profile");
 						parts[partIndex].objectWID = 0;
-						return;
+						return(false);
 					}
 
 					if (result == NO_ERR) 
 					{
 						result = mover->init(&profileFile);
 						if (result != NO_ERR) {
-							mc2::content::error(mc2::content::Kind::MissionData, std::to_string(parts[partIndex].objNumber).c_str(), "bad mover profile; skipped");
+							mc2::content::error(mc2::content::Kind::MissionData, std::to_string(parts[partIndex].objNumber).c_str(), refusal("bad mover profile; skipped"));
 							MC2_DESTROY(mover, "invalid_content_profile");
 							parts[partIndex].objectWID = 0;
-							return;
+							return(false);
 						}
 					}
 					
@@ -95,11 +100,11 @@ void Mission::createPartObject (long partIndex, MoverPtr mover) {
 			const long pilotId = parts[partIndex].pilot;
 			if (!mc2::mission_input::pilotHandleUsable(pilotId, MAX_WARRIORS,
 					pilotId > 0 && pilotId < MAX_WARRIORS && mc2::caps::warriorSlotInUse(MechWarrior::warriorList[pilotId]))) {
-				mc2::content::error(mc2::content::Kind::MissionData, std::to_string(pilotId).c_str(), "pilot id out of range or unallocated; mover skipped");
+				mc2::content::error(mc2::content::Kind::MissionData, std::to_string(pilotId).c_str(), refusal("pilot id out of range or unallocated; mover skipped"));
 				MC2_DESTROY(mover, "invalid_content_pilot");
 				parts[partIndex].pilot = 0;
 				parts[partIndex].objectWID = 0;
-				return;
+				return(false);
 			}
 		}
 		mover->setPilotHandle(parts[partIndex].pilot);
@@ -202,6 +207,7 @@ void Mission::createPartObject (long partIndex, MoverPtr mover) {
 			mover->setOnGUI(true);		//Even for non-player Team Parts.  It only FALSE if we link up with it later!!!!!
 		}
 	}
+	return(true);
 }
 
 long Mission::addMover (MoverInitData* moverSpec) {
@@ -377,8 +383,8 @@ typedef struct _MoverInitData {
 						FitIniFile profileFile;
 						long result = package ? profileFile.open(package->fitPath.c_str()) : profileFile.open(ObjectTypeManager::objectFile,ObjectTypeManager::objectFile->getPacketSize());
 						if (result != NO_ERR) {
-							mc2::content::error(mc2::content::Kind::MissionData, std::to_string(moverSpec->objNumber).c_str(), "cannot open mover profile; skipped");
-							MC2_DESTROY(mover, "invalid_content_profile");
+							mc2::content::error(mc2::content::Kind::MissionData, std::to_string(moverSpec->objNumber).c_str(), std::string("cannot open mover profile; skipped (mission ") + missionFileName + ")");
+							ObjectManager->freeMover(mover);
 							return 0;
 						}
 	
@@ -386,8 +392,8 @@ typedef struct _MoverInitData {
 						{
 							{ ZoneScopedN("Mission.AddMover.Profile"); result = mover->init(&profileFile); }
 							if (result != NO_ERR) {
-								mc2::content::error(mc2::content::Kind::MissionData, std::to_string(moverSpec->objNumber).c_str(), "bad mover profile; skipped");
-								MC2_DESTROY(mover, "invalid_content_profile");
+								mc2::content::error(mc2::content::Kind::MissionData, std::to_string(moverSpec->objNumber).c_str(), std::string("bad mover profile; skipped (mission ") + missionFileName + ")");
+								ObjectManager->freeMover(mover);
 								return 0;
 							}
 						}

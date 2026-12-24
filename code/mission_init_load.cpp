@@ -690,6 +690,7 @@ void Mission::initGpuAndLighting() {
 void Mission::initSpawnActors(MissionLoadType loadType) {
 	long curMech = 0;
 	long curVehicle = 0;
+	std::vector<MoverPtr> refused;
 	for (long t = 0; t < 8; t++)
 		for (long i = 1; i < (numParts + 1); i++) 
 		{
@@ -712,7 +713,7 @@ void Mission::initSpawnActors(MissionLoadType loadType) {
 							if (parts[i].teamId == t) 
 							{
 								BattleMechPtr mech = ObjectManager->getMech(curMech++);
-								createPartObject(i, mech);
+								if (!createPartObject(i, mech)) refused.push_back(mech);
 								float increment = 10.0f/(numParts + 1);
 								loadProgress += increment;
 							}
@@ -721,7 +722,7 @@ void Mission::initSpawnActors(MissionLoadType loadType) {
 							if (parts[i].teamId == t) 
 							{
 								GroundVehiclePtr vehicle = ObjectManager->getVehicle(curVehicle++);
-								createPartObject(i, vehicle);
+								if (!createPartObject(i, vehicle)) refused.push_back(vehicle);
 								float increment = 10.0f/(numParts + 1);
 								loadProgress += increment;
 							}
@@ -733,6 +734,9 @@ void Mission::initSpawnActors(MissionLoadType loadType) {
 				MechWarrior::freeWarrior(MechWarrior::warriorList[parts[i].pilot]);
 			}
 		}
+	// Only now: freeMover closes the gap in the array the loop above counts through. No mover list, team or watch number keeps a refused unit.
+	for (MoverPtr mover : refused)
+		ObjectManager->freeMover(mover);
 
 #ifdef LAB_ONLY
 	x1=GetCycles();
@@ -806,7 +810,8 @@ void Mission::initDisableAndObjectives(MissionInitFrame& f) {
 
 	if (NumDisableAtStart) {
 		for (long i = 0; i < NumDisableAtStart; i++)
-			ObjectManager->getByWatchID(parts[DisableAtStart[i]].objectWID)->setDebugFlag(OBJECT_DFLAG_DISABLE, true);
+			if (auto* unit = ObjectManager->getByWatchID(parts[DisableAtStart[i]].objectWID))
+				unit->setDebugFlag(OBJECT_DFLAG_DISABLE, true);
 	}
 
 	for (int i = 0; i <= maxTeamID; i++)

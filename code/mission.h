@@ -691,7 +691,7 @@ private:
 
 		void tradeMover (MoverPtr mover, long newTeamID, long newCommanderID, char* pilotFileName, mc2::czstring brainFileName);
 
-		void createPartObject (long objectId, MoverPtr mover);
+		bool createPartObject (long objectId, MoverPtr mover);	// false: part refused, the caller takes the mover off the object lists
 		
 		void createMissionObject (long partId);		//Moves object from holding area to real world.
 		
