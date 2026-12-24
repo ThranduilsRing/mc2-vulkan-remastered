@@ -55,6 +55,7 @@ void setUnitLookup(UnitLookup lookup);
 void setRoster(std::vector<sim::ObjectRef> roster, std::vector<std::uint32_t> watchIds);
 void combatEvent(std::string_view event, std::uint32_t attacker, std::uint32_t target, float damage);
 bool owns(sim::ObjectRef ref, std::uint32_t slot);
+std::uint32_t unitSlot(std::uint32_t watchId);   // the roster slot that commands this unit (a unit added after the start: slot 0)
 bool selectable(std::uint32_t watchId); // false only for a co-op roster mover the local slot does not own (selection UI)
 bool submitLocal(sim::OrderEnvelope envelope);
 using PlayerSubmit = std::function<bool(sim::OrderEnvelope)>;
