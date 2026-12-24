@@ -1763,7 +1763,7 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 			break;
 
 		case TACTICAL_ORDER_CAPTURE:
-			if (stage != -1) 
+			if (stage != -1 && target) 
 			{
 				float distanceToGoal = warrior->getVehicle()->distanceFrom(target->getPosition());
 				result = TACORDER_FAILURE;
