@@ -131,8 +131,9 @@ def test_encrypted_and_missing_parts_refused():
     name = "mechs" + BS + "m" + BS + "m3_hip.erf"
     with pytest.raises(mech.MechError, match="encrypted"):
         mech.read_parts(vbd.Vbd(build_vbd([(name, b"mektek" + bytes(20), 26)])), "m")
-    with pytest.raises(mech.MechError, match="lacks parts"):
+    with pytest.raises(mech.MechError, match="lacks parts") as x:
         mech.read_parts(vbd.Vbd(build_vbd([("x", b"y", 1)])), "m")
+    assert "lmleg" not in str(x.value) and "ritoe" not in str(x.value) and "lfoot" in str(x.value)  # legs of two pieces, no toes
 
 
 def test_foot_slide_is_the_speed_difference_of_the_planted_foot():
@@ -159,3 +160,26 @@ def test_shape_vertices_reads_the_stock_layout():
     helper = struct.pack("<i", 0) + bytes(24) + cstr("joint_root") + cstr("None")
     out = mech.shape_vertices(struct.pack("<iii", 7, 2, 0) + helper + node)
     assert list(out) == ["ca_hip"] and out["ca_hip"].tolist() == [[1, 2, 3]]
+
+
+def record(tons, run, again=None):
+    d = bytearray(mech.GAME_MODEL_SIZE)
+    for off, v in ((mech.GM_TONS, tons), (mech.GM_TONS_AGAIN, tons if again is None else again), (mech.GM_RUN, run)):
+        struct.pack_into("<f", d, off, v)
+    name = "mechs" + BS + "m" + BS + "m." + mech.GAME_MODEL
+    return vbd.Vbd(build_vbd([(name, bytes(d), len(d))]))
+
+
+def test_game_model_reads_weight_and_speed_and_refuses_what_is_no_mech():
+    assert mech.game_model(record(100, 12.5), "m") == {"tons": 100.0, "run": 12.5}
+    for bad in (record(100, 12.5, again=60), record(0, 12.5), record(60, 0)):
+        with pytest.raises(mech.MechError, match="not a mech"):
+            mech.game_model(bad, "m")
+    with pytest.raises(mech.MechError, match="no .*record"):
+        mech.game_model(vbd.Vbd(build_vbd([("x", b"y", 1)])), "m")
+
+
+def test_chassis_table_takes_the_weight_and_whole_run_speed():
+    lines = ["a", "b", "MechName,Host,,Tonnage,65", "d", "DescIndex,1", "f", "g,-1,,MaxRunSpeed,19"] + ["x,y"] * 4 + ["BigIcon,5"]
+    out = mech.chassis_table(chr(10).join(lines).encode(), "Atlas (MW4)", 100.0, 12.5).decode().splitlines()
+    assert (out[2], out[6]) == ("MechName,Host,,Tonnage,100", "g,-1,,MaxRunSpeed,12")

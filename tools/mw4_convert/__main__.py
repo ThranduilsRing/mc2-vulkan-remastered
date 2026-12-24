@@ -82,15 +82,21 @@ def cmd_mech(a):
     mod_name = mission.stem_of(name).removeprefix("mw4_")
     res = Path(a.install) / "RESOURCE"
     textures = open_vbd(res / "textures.mw4")
-    arm = read_armature(open_vbd(res / "core.mw4"), name)
+    core = open_vbd(res / "core.mw4")
+    arm = read_armature(core, name)
     if mission.chirality(arm) != 1:
         raise SystemExit("refused: the mech's left side is not at +X")
     parts = mech.read_parts(textures, name)
+    try:
+        model = mech.game_model(core, name)
+    except mech.MechError as x:
+        raise SystemExit("refused: %s" % x)
     skin = textures.read("textures" + chr(92) + mech.skin_of(parts) + ".tga")
     if isinstance(skin, Encrypted):
         raise SystemExit("the skin is encrypted: skipped")
     with zipfile.ZipFile(Path(a.mc2) / "paks" / "stock.mc2pak") as z:
-        files, report = mech.build(arm, parts, skin, mech.host_files(z), mod_name, name.capitalize() + " (MW4)")
+        files, report = mech.build(arm, parts, skin, mech.host_files(z), mod_name, name.capitalize() + " (MW4)",
+                                  model)
     out = Path(a.mods) / report["stem"]
     mission.write_files(out, files)
     report["sha256"] = _sha256(out)
