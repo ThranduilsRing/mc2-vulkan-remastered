@@ -159,7 +159,7 @@ TEST_CASE("ui ub #61 rangeTextColor: a part without a range gets the fallback co
 
 TEST_CASE("1043 isShippingCampaign: only the stock campaign file with no mod mounted earns the house medals") {
     CHECK(isShippingCampaign("data/campaign/campaign.fit", ""));
-    CHECK(isShippingCampaign("Data\Campaign\Campaign.fit", ""));
+    CHECK(isShippingCampaign("Data\\Campaign\\Campaign.fit", ""));
     CHECK_FALSE(isShippingCampaign("data/campaign/campaign.fit", "mco"));   // a mod may ship a file of that name
     CHECK_FALSE(isShippingCampaign("data/campaign/mycamp.fit", ""));
     CHECK_FALSE(isShippingCampaign("data/mycampaign/campaign.fit", ""));
