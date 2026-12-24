@@ -61,6 +61,13 @@ constexpr uint32_t vegetationStride(uint64_t instances, uint64_t regions, uint64
     }
     return 0;
 }
+// The optional terrain material cache (two arrays, 514 MiB) against the game's whole limit, not only what is free: a mission still loads most of
+// its data after it. High needs about 2 GiB with it; the Low preset peaked at 1172 MiB with it (mc2_24, 1080p). Without it the terrain shades live.
+// Low is what the renderer runs (the applied shadow quality: a change to or from Low applies after a restart) and the texture tier, not the request.
+constexpr bool terrainCacheMemoryEligible(int appliedShadowQuality, int textureTier, uint64_t limit, uint64_t headroom, uint64_t deviceFree) {
+    const bool lowPreset = appliedShadowQuality == 0 && textureTier == 0;
+    return limit >= (lowPreset ? 1536 : 2048) * gpuMiB && headroom >= 514 * gpuMiB && deviceFree >= 512 * gpuMiB;
+}
 constexpr bool gpuFits(uint64_t limit, uint64_t live, uint64_t pending, uint64_t bytes) {
     return live <= limit && pending <= limit - live && bytes <= limit - live - pending;
 }

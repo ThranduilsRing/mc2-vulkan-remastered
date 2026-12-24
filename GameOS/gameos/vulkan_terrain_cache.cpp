@@ -12,6 +12,9 @@
 #include "vk_dynamic_rendering.h"
 #include "vk_gpu_profile.h"
 #include "vk_pipeline_warm.h"
+#include "vk_render_infra.h"
+#include "RenderCore/GpuResidencyPolicy.h"
+#include "Gates/render_options.h"
 #include "terrain_field_store.h"
 
 #include <algorithm>
@@ -192,9 +195,9 @@ bool terrainCacheDeviceEligible(VkPhysicalDevice phys) {
 bool terrainCacheSupported(VkPhysicalDevice phys) {
     if (!terrainCacheDeviceEligible(phys)) return false;
     uint64_t budget, usage, allocated;
-    constexpr uint64_t reserve = 512ull << 20;   // two 4096-square RGBA8 arrays with five mips
     return mc2vk::getOrCreateEngineVulkanContext().deviceLocalMemory(budget, usage, allocated) &&
-           budget > usage && budget - usage >= reserve;
+           budget > usage && RenderCore::terrainCacheMemoryEligible(mc2::options::costShadowQuality(), mc2::options::textureTier(),
+                                 mc2vk::infra::budget(), mc2vk::infra::headroom(), budget - usage);
 }
 
 bool terrainCacheInit(TerrainIsland* s) {

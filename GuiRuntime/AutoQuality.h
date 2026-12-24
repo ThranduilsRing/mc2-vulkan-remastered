@@ -11,11 +11,13 @@ namespace mc2::options::autoquality {
 
 namespace gp = mc2::options::gfxpanel;
 
-enum class Tier { Unknown, Software, Minimum, Standard, UltraAutoTextures, Ultra, Apple };
+enum class Tier { Unknown, Software, SmallMemory, Standard, UltraAutoTextures, Ultra, Apple };
 
 inline constexpr unsigned long long kMiB = 1024ull * 1024ull;
 // Cards report a little under their marketing size; the slack keeps a "6 GB" and a "3 GB" card in their class.
-inline constexpr unsigned long long kUltraTexturesMiB = 5900, kUltraMiB = 2900, kStandardMiB = 1400;
+inline constexpr unsigned long long kUltraTexturesMiB = 5900, kUltraMiB = 2900;
+// Under this an Apple GPU's share does not hold High (an 8 GB Mac: about 1.3 GiB).
+inline constexpr unsigned long long kAppleHighMiB = 2048;
 
 struct Pick {
     Tier tier = Tier::Unknown;
@@ -35,18 +37,18 @@ inline constexpr float kAppleRenderScale = 0.7f;
 inline constexpr int kAppleTerrainLadder = 61;
 
 // Data behind the thresholds: Intel HD 630 ran mc2_01 at 42 fps and Apple M1 at 30-43 fps on High; a GTX 1050 Ti (4 GB) ran 120-146 fps on High.
-// Integrated and unified-memory GPUs therefore stay on High (Ultra adds texture tier 3, soft + lit particles and sharpening on top of it);
-// only a CPU/software device lowers the render scale (the Low preset's 0.75), because it cannot hold a frame rate at 1.0.
+// Integrated and unified-memory GPUs with enough memory therefore stay on High (Ultra adds texture tier 3, soft + lit particles and sharpening).
+// Under 2.9 GiB High does not fit (a mission takes about 2 GiB) and the game would end at mission load: those start on Low. The game may use a
+// quarter of shared memory (RenderCore::gpuHeapAvailable), so that quarter is the size of an integrated GPU.
 inline Pick pickPreset(const DeviceInfo& d) {
     if (!d.known) return {Tier::Unknown, gp::Preset::High, false, "device unknown"};
     if (d.type == 4) return {Tier::Software, gp::Preset::Low, false, "software device"};
-    if (d.apple) return {Tier::Apple, gp::Preset::High, false, "Apple GPU: 70% render scale, lean terrain shading", kAppleRenderScale, kAppleTerrainLadder};
+    const unsigned long long mib = (d.unifiedMemory ? d.vramBytes / 4 : d.vramBytes) / kMiB;
+    if (d.apple) return {Tier::Apple, mib < kAppleHighMiB ? gp::Preset::Low : gp::Preset::High, false, "Apple GPU: 70% render scale, lean terrain shading", kAppleRenderScale, kAppleTerrainLadder};
+    if (mib < kUltraMiB) return {Tier::SmallMemory, gp::Preset::Low, false, "under 3 GiB of video memory for the game"};
     if (d.type != 2 && d.type != 3) return {Tier::Standard, gp::Preset::High, false, "integrated or unified memory"};
-    const unsigned long long mib = d.vramBytes / kMiB;
     if (mib >= kUltraTexturesMiB) return {Tier::Ultra, gp::Preset::Ultra, false, "discrete, 6 GiB or more"};
-    if (mib >= kUltraMiB) return {Tier::UltraAutoTextures, gp::Preset::Ultra, true, "discrete, 3 to 6 GiB"};
-    if (mib >= kStandardMiB) return {Tier::Standard, gp::Preset::High, false, "discrete, 1.5 to 3 GiB"};
-    return {Tier::Minimum, gp::Preset::Medium, false, "discrete, under 1.5 GiB"};
+    return {Tier::UltraAutoTextures, gp::Preset::Ultra, true, "discrete, 3 to 6 GiB"};
 }
 
 inline void applyTierCuts(const Pick& p, RenderOptions& r) {
@@ -83,6 +85,8 @@ inline Shown shownPreset(const RenderOptions& r, const gp::Toggles& t, const Dev
         if (static_cast<gp::Preset>(i) == pickPreset(d).preset) {   // the preset as the card's tier tunes it
             RenderOptions r3 = r2;
             applyTierCuts(pickPreset(d), r3);
+            r3.rtSunShadows = r3.rtTreeShadows = true;   // as applyPick leaves it: Low alone turns it off
+            clampToDevice(r3, d);
             if (r3 == r && t2 == t) return {static_cast<gp::Preset>(i), false};
         }
         if (i == 3 && r.textureQuality == -1) {

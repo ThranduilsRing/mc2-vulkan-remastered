@@ -726,6 +726,10 @@ bool VulkanContext::init(bool wantPresent) {
             mc2::options::DeviceInfo info;
             info.name = dp.deviceName; info.type = static_cast<int>(dp.deviceType); info.vramBytes = pick->vram; info.rayQuery = rtSel_.rayQuery;
             info.unifiedMemory = dp.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU || dp.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU || dm.memoryHeapCount == 1;
+            // The diagnostic limit counts as the card's size, so a run with it and AutoQuality=1 gets the pick a small card gets. The pick takes a
+            // quarter of a unified heap and the limit applies after that quarter (vk_render_infra.cpp), so a unified heap is capped at four times it.
+            if (const int cap = mc2::gate::get<"MC2_GPU_BUDGET_MB">(); cap > 0)
+                info.vramBytes = (std::min)(info.vramBytes, static_cast<unsigned long long>(cap) << (info.unifiedMemory ? 22 : 20));
             info.apple = dp.vendorID == 0x106B || std::strncmp(dp.deviceName, "Apple", 5) == 0;   // 0x106B is Apple's PCI vendor id
             mc2::options::setDevice(std::move(info));
         }

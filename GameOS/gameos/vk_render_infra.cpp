@@ -469,6 +469,7 @@ uint64_t deferredBytes() {
     auto& s=state(); std::lock_guard lock(s.mutex);
     return s.deferredBytes;
 }
+uint64_t budget() { auto& s=state(); std::lock_guard lock(s.mutex); return s.budget; }
 uint64_t headroom() {
     auto& s=state(); std::lock_guard lock(s.mutex);
     const uint64_t used=s.live+s.pending;

@@ -135,7 +135,9 @@ inline IslandInitAction onIslandInitFailure(IslandKind kind, bool reachedBuild, 
     std::fflush(stderr);
     if (action == IslandInitAction::Fatal) {
         const std::string message = std::string("the ") + islandKindName(kind) + " renderer failed to initialise (" + vkResultName(vkResult) +
-                                    ", " + why + ")";
+                                    ", " + why + ")" +
+                                    (vkResult == kVkAdmissionDenied ? "\n\nThere is not enough video memory. Pick the Low preset in Options, then start the "
+                                                                      "game again (Low applies after a restart)." : "");
         mc2::fatalBackendFailure(message.c_str());
     }
     return action;
