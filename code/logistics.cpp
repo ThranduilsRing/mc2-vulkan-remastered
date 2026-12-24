@@ -28,6 +28,8 @@
 #include "net/runtime.h"
 #include <optional>
 #include "../GuiRuntime/PlayerFrontEnd.h"
+#include "gos_render.h"   // gos_NoUserPresentRequested: the question after a lost mission needs a person at the PC
+#include "Gates/own/MC2_SOAK_SCRIPTED_RESULTS.h"
 
 void DEBUGWINS_print (mc2::czstring s, long window = 0);
 
@@ -468,6 +470,31 @@ long Logistics::update (void)
 			closeCampaign();
 		else if ( missionResults && missionResults->isDone() )
 		{
+			// 1196: after a lost mission (or an abort) of a mod's campaign, Try again or Go on. Asked before end(): the autosave end() writes
+			// must hold the skip. Never without a person at the PC; a scripted soak run counts as one.
+			if ( lastMissionResult == mis_PLAYER_LOST_BIG && !justStartMission && !MPlayer && LogisticsOKDialog::instance() &&
+				 ( !gos_NoUserPresentRequested() || mc2::gate::get<"MC2_SOAK_SCRIPTED_RESULTS">() ) &&
+				 LogisticsData::instance->maySkipLostMission() )
+			{
+				auto* ask = LogisticsOKDialog::instance();
+				if ( !skipAskOpen )
+				{
+					ask->setText( "Mission lost. Try it again, or go on to the next mission without winning? You get no reward, and the campaign save notes it.",
+						"TRY AGAIN", "GO ON" );
+					ask->begin();
+					skipAskOpen = true;
+				}
+				userInput->mouseOn();
+				ask->update();
+				if ( !ask->isDone() )
+					return logisticsState;	// the question stays over the results until it is answered
+				skipAskOpen = false;
+				if ( ask->getStatus() == LogisticsScreen::YES && LogisticsData::instance->skipLostMission() )
+				{
+					lastMissionResult = mis_PLAYER_DRAW;	// not a loss any more: the branch below shows the next group's film, then the logistics of the next mission
+					missionResults->afterWin = true;		// 1189: the autosave of a win's name, not <name>_retry
+				}
+			}
 			missionResults->end();
 			if ( !justStartMission && !MPlayer )
 			{
@@ -596,5 +623,7 @@ void Logistics::render (void)
 			mc2::net::drawResultPage();
 		if ( saveNoticeOpen )
 			LogisticsOneButtonDialog::instance()->render();
+		if ( skipAskOpen )
+			LogisticsOKDialog::instance()->render();
 	}
 }
