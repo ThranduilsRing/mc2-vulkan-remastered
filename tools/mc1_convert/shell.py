@@ -13,7 +13,7 @@ from . import shell_art as pic
 
 W, CYAN, YELLOW, GREEN, GREY = 0xFFFFFF, 0x7CD4EC, 0xFCFCB8, 0x00CC98, 0x909090
 CODES = {"1": 0xF02020, "2": 0xFCFC00, "4": CYAN, "5": 0x8090A0, "6": W}
-MENU = (("mainmenu", "mainmenu"), ("briefing", "go:briefing"), ("purchase", "go:purchase"), ("mechbay", "go:mechbay"))
+MENU = (("menu", "page:menu"), ("briefing", "go:briefing"), ("purchase", "go:purchase"), ("mechbay", "go:mechbay"))
 ROW, FRAME, BLUE = 112, 0xFCFC00, 0x30B8F0
 KEY, SEL = "{mechfile}_{variant}", "{sel.mechfile}_{sel.variant}"
 DRAG = f"unit_{KEY}.png"
@@ -218,7 +218,36 @@ def result() -> list[dict]:
             item("list", 272, 58, 326, 396, Name="flown", Source="flown", Cols=2, RowW=163, RowH=66), *[{**i, "Row": "flown"} for i in pilot]]
 
 
-SCREENS = {"briefing": (briefing, "lsbbk00.png"), "purchase": (purchase, "lspbk00.png"), "mechbay": (mechbay, "lsrbk00.png"), "result": (result, "")}
+def menu_window(art: str) -> list[dict]:
+    return [item("image", 335, 93, 290, 339, Art=art), item("text", 347, 374, 250, 9, Text="{note}", Size=8, Color=YELLOW)]
+
+
+def menu() -> list[dict]:
+    """MC1's main menu, reached from its first tab; what it starts is our own (docs/campaign-shell.md, `menu:`)."""
+    actions = ("menu:new", "page:save", "page:load", "menu:options", "menu:multiplayer", "", "go:briefing", "menu:quit")
+    return [*menu_window("mm_wn00.png"), *[item("image", 393, 126 + 34 * i, 173, 26, Art=f"mm_ss{'h' if a else 'n'}{i:02d}.png", **({"ArtOver": f"mm_ssg{i:02d}.png", "Action": a} if a else {})) for i, a in enumerate(actions)]]
+
+
+def saves(kind: str) -> list[dict]:
+    """MC1's LOAD MISSION and SAVE MISSION windows."""
+    save, over, gone = kind == "save", "{var.ask}=over", "{var.ask}=delete"
+    top = 18 if save else 0
+    line = [item("rect", 0, 0, 226, 12, Color=0x0C306C, Show="{selected}"), item("text", 3, 2, 140, 9, Text="{file}", Size=8, Color=CYAN), item("text", 143, 2, 81, 9, Text="{savetime}", Size=8, Color=GREEN, Align=1)]
+    small = lambda x, y, n, a: item("image", x, y, 63, 14, Art=f"mm_bh{n:02d}.png", ArtOver=f"mm_bg{n:02d}.png", Action=a)
+    name = [item("rect", 359, 172, 226, 13, Color=0x202020), item("text", 362, 174, 220, 9, Text="Name: {var.savename}_", Size=8, Color=YELLOW)] if save else []
+    window = [item("rect", 0, 0, 640, 480, Color=0, Alpha=120, Action="set:ask="), item("rect", 380, 210, 200, 90, Color=0xA8A8A8), item("rect", 382, 212, 196, 86, Color=0x202020)]
+    answer = lambda show, words, act: [{**i, "Show": show} for i in (*window, item("text", 392, 222, 176, 40, Text=words, Size=8, Color=W),
+        item("image", 465, 278, 49, 14, Art="lspcb01.png", ArtOver="lspcb03.png", Action=act), item("image", 520, 278, 49, 14, Art="lspcb02.png", ArtOver="lspcb04.png", Action="set:ask="))]
+    return [*menu_window("mm_wn02.png" if save else "mm_wn01.png"), *name, item("list", 359, 172 + top, 226, 144 - top, Name="saves", Source="saves", RowH=12, **({} if save else {"Action": "again:menu:load"})),
+            *[{**i, "Row": "saves"} for i in line], *scroll("saves", 586, 170, 146), item("text", 360, 338, 50, 9, File="opno_{sel.savemissionfile}.txt", Size=8, Color=W),
+            item("text", 433, 338, 50, 9, File="mno_{sel.savemissionfile}.txt", Size=8, Color=W), item("text", 504, 338, 90, 9, Text="{sel.savecbills}", Size=8, Color=W),
+            item("text", 359, 356, 236, 9, Text="{sel.savemission}", Size=8, Color=CYAN), small(538, 391, 3 if save else 2, f"menu:{kind}"), small(467, 391, 1, "delete"), small(538, 110, 0, "page:menu"),
+            *answer(over, "There is a saved game with this name. Replace it?", "menu:save"), *answer(gone, "Delete the saved game\\n{sel.file}?", "delete")]
+
+
+SCREENS = {"briefing": (briefing, "lsbbk00.png"), "purchase": (purchase, "lspbk00.png"), "mechbay": (mechbay, "lsrbk00.png"), "result": (result, ""),
+           "menu": (menu, "mm_bkgd.png"), "save": (lambda: saves("save"), "mm_bkgd.png"), "load": (lambda: saves("load"), "mm_bkgd.png")}
+MENU_PAGES = {"menu": {"Escape": "go:briefing"}, "save": {"Escape": "page:menu", "Edit": "savename"}, "load": {"Escape": "page:menu"}}
 
 
 def briefing_text(src: str) -> str:
@@ -259,7 +288,7 @@ def write(read_art, pilots: dict[str, str], briefings: dict[str, tuple[str, int]
     art, misc, missions: the opened ART.FST, MISC.FST and MISSION.FST (letters, drawings and descriptions of the units)."""
     out.mkdir(parents=True, exist_ok=True)
     pages = {"common": ({}, common())}
-    pages |= {name: ({"Background": back, "Font": "agency", "Bullet": f" {chr(pic.BULLET)} ", **({"Salvage": 1, "Escape": "next"} if name == "result" else {"Include": "common.fit"}),
+    pages |= {name: ({"Background": back, "Font": "agency", "Bullet": f" {chr(pic.BULLET)} ", **({"Salvage": 1, "Escape": "next"} if name == "result" else MENU_PAGES.get(name) or {"Include": "common.fit", "Escape": "page:menu"}),
                       **({"Start": "set:tab=op", "StartShow": "{newmovie}"} if name == "briefing" else {})}, make()) for name, (make, back) in SCREENS.items()}
     pages["selection"] = ({"Background": "lsbbk00.png", "Include": "common.fit", "Skip": "briefing"}, [hint("Choose a mission.")])
     (out / "start.fit").write_bytes(start_text(variants).encode("latin-1"))
@@ -284,7 +313,11 @@ def write(read_art, pilots: dict[str, str], briefings: dict[str, tuple[str, int]
         if missions and missions.has(f"data/missions/warriors/{ours[4:]}.fit"):
             for skill in ("Jumping", "Sensors"):   # shown as in the original; our pilots do not use them
                 (out / f"{skill.lower()}_{ours}.txt").write_text(str(pic.number(missions.read(f"data/missions/warriors/{ours[4:]}.fit").decode("latin-1"), skill)))
+    numbers: dict = {}
     for stem, (text, op) in briefings.items():
+        numbers[stem[:-2] if len(stem) > 8 else stem[:5], op] = no = numbers.get((stem[:-2] if len(stem) > 8 else stem[:5], op), 0) + 1
+        (out / f"opno_{stem}.txt").write_text(str(op))
+        (out / f"mno_{stem}.txt").write_text(str(no))
         (out / f"brf_{stem}.txt").write_bytes(briefing_text(text).encode("latin-1", "replace"))
         if raw := read_art(f"lsb_op{op}"):
             pic.enlarge(pic.picture(raw)).save(out / f"op_{stem}.png")
