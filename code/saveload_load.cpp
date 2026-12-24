@@ -27,7 +27,6 @@
 #include "mc2fmt.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "tex_resolve_table.h"
-#include "../mclib/camera_save_restore.h"
 #include "../mclib/texture_assets.h"
 #include "../GameOS/gameos/vk_render_infra.h"
 #include "frame_jobs.h"
@@ -853,11 +852,7 @@ void Mission::loadActivateAndFinalize() {
 	ObjectManager->extractRenderSnapshots();
 	// activate() re-centres on the first mover; a resumed game keeps the camera it was saved with.
 	const glm::vec3 savedCameraPosition = eye->getPosition();
-	// activate() also resets tilt, zoom and rotation to the preset; Camera::init rebuilt them from the save.
-	const glm::vec3 savedRotation = eye->getRotation();
-	const mc2cam::LoadedCameraPose savedCameraView{savedRotation.x, savedRotation.y, eye->getCameraAltitude()};
 	eye->activate();
-	mc2cam::restoreLoadedCameraPose<GameCamera, glm::vec3>(*eye, savedCameraView);
 	eye->setPosition(savedCameraPosition,false);
 	eye->update();
 	loadProgress = 100.f;

@@ -108,7 +108,6 @@ add_executable(mc2_tests
     test_path_work.cpp
     test_contact_pick.cpp
     test_contact_transitions.cpp
-    test_camera_save_restore.cpp
     test_radar_filter.cpp
     test_iff_palette.cpp  # ACCESS-14: Default IFF palette equals the stock tactical-map colours (offline, header-only code/iff_palette.h)
     test_building_static_eligibility.cpp
