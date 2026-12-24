@@ -37,6 +37,17 @@ enum {
 	NUM_ARTILLERY_TYPES
 };
 
+// A script's strike: ours, or MechCommander 1's object number (its missions and the stock orders library use them; they did nothing).
+constexpr long scriptStrikeType(long type) {
+	switch (type) {
+		case 248: case 507: return ARTILLERY_LARGE;
+		case 249: case 508: return ARTILLERY_SMALL;
+		case 250: case 509: return ARTILLERY_SENSOR;
+		default: return type;
+	}
+}
+static_assert(scriptStrikeType(507) == ARTILLERY_LARGE && scriptStrikeType(508) == ARTILLERY_SMALL && scriptStrikeType(1) == ARTILLERY_LARGE);
+
 //***************************************************************************
 
 #endif

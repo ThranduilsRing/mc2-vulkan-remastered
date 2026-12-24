@@ -903,7 +903,7 @@ void execCallStrike (void) {
 	if (MPlayer)
 		Fatal(0, " ABL: Calling ArtilleryStrike in Multiplayer game ");
 
-	long strikeType = ABLi_popInteger();
+	long strikeType = scriptStrikeType(ABLi_popInteger());
 	long targetId = ABLi_popInteger();
 	glm::vec3 strikeLoc;
 	strikeLoc.x = ABLi_popReal();
@@ -944,7 +944,7 @@ void execCallStrikeEx (void) {
 	if (MPlayer)
 		Fatal(0, " ABL: Calling ArtilleryStrike in Multiplayer game ");
 
-	long strikeType = ABLi_popInteger();
+	long strikeType = scriptStrikeType(ABLi_popInteger());
 	long targetId = ABLi_popInteger();
 	glm::vec3 strikeLoc;
 	strikeLoc.x = ABLi_popReal();
