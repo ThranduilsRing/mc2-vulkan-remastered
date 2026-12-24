@@ -271,6 +271,18 @@ String {
  text = "Only here"
  legacyId = 99991
 }
+String {
+ key = "dep.test.archer"
+ text = "Archer"
+ legacyId = 30442
+ source = "cveg_dll"
+}
+String {
+ key = "dep.test.rack"
+ text = "LRM10 Rack"
+ legacyId = 32121
+ source = "cveg_dll"
+}
 LegacyTextAlias {
  legacyId = 27026
  textKey = "dep.test.stock"
@@ -287,6 +299,8 @@ LegacyTextAlias {
     CHECK(std::string(MC2Strings::GetByLegacyId(27026)) == stockAlias);
     REQUIRE(MC2Strings::GetByLegacyId(99991) != nullptr);
     CHECK(std::string(MC2Strings::GetByLegacyId(99991)) == "Only here");
+    CHECK(std::string(MC2Strings::GetByLegacyId(30442)) == "Archer");      // unit and component names stay with the layer
+    CHECK(std::string(MC2Strings::GetByLegacyId(32121)) == "LRM10 Rack");
 
     MC2Strings::SetCampaignFamilyProbe([] { return true; });
     MC2Strings::LoadOverlayFile(path.c_str());
