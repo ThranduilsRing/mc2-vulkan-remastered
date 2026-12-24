@@ -247,16 +247,16 @@ def validate_abi(raw, root=ROOT, check_bindings=False):
         info = abi.parse_source(path.read_text(encoding='utf-8'), header)
         for type_id, reflected in types.items():
             # Also validate the native mech pilot's physical Slang buffer types.
-            name = reflected.get('name') or ''
-            if info['cpp'] in ('GpuMechInstance', 'GpuObjectLights', 'MechFrameUBO'):
-                name = re.sub(r'_std(?:140|430)$', '', name)
+            name = re.sub(r'_std(?:140|430)$', '', reflected.get('name') or '')
+            # The other structs live in several sets, or in modules with row-major storage on purpose: offsets, types and strides only.
+            strict = info['cpp'] in ('GpuMechInstance', 'GpuObjectLights', 'MechFrameUBO')
             if name not in (info['glsl'], info['cpp']):
                 continue
             # SPIR-V also contains undecorated function-local copies of structs.
             if (physical and type_id not in physical) or (not physical and
                     not any('offset' in m for m in reflected.get('members', []))):
                 continue
-            if info['block'] and check_bindings:
+            if strict and info['block'] and check_bindings:
                 for block in raw.get('ubos', []):
                     if block.get('type') == type_id and (
                             block.get('set'), block.get('binding')) != (
@@ -291,7 +291,7 @@ def validate_abi(raw, root=ROOT, check_bindings=False):
                     if m.get('array_stride') != stride:
                         errors.append(f"gpu_abi: {m['name']} array stride drift")
                 if (typ == 'mat4' or isinstance(typ, tuple) and typ[1] == 'mat4') and (
-                        m.get('matrix_stride') != 16 or m.get('row_major', False)):
+                        m.get('matrix_stride') != 16 or strict and m.get('row_major', False)):
                     errors.append(f"gpu_abi: {m['name']} matrix layout drift")
     return errors
 
