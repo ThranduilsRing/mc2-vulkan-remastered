@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import struct
 import sys
 from pathlib import Path
 
@@ -403,3 +404,68 @@ def test_the_figure_table_names_the_argus_with_its_weight_and_no_host_figure():
     assert rows[2][1] == "Argus (MW4)" and rows[2][3] == "Tonnage" and rows[4][3] == "Load Index"  # nothing else moved
     with pytest.raises(mech.MechError):
         mech.chassis_table(b"MechName,x\r\n", "x", 60.0)
+
+
+def table_bytes(*sections):
+    out = b"\0\0\0\0"
+    for k, names in enumerate(sections):
+        out += struct.pack("<I", len(names))
+        for i, n in enumerate(names):
+            out += struct.pack("<I", len(n)) + n.encode() + b"\0" + struct.pack("<HH", i, 256 * k)
+    return out
+
+
+def contents_rec(cls, ident, tag, x=0.0, z=0.0, size=100):
+    b = bytearray(size)
+    struct.pack_into("<I", b, 2, size)
+    struct.pack_into("<I", b, 18, cls)
+    struct.pack_into("<12f", b, 30, 1, 0, 0, x, 0, 1, 0, 5, 0, 0, 1, z)
+    struct.pack_into("<HH", b, 94, ident, tag)
+    return bytes(b)
+
+
+def test_name_table_reads_sections_and_refuses_a_wrong_id():
+    assert mission.name_table(table_bytes(["a", "bb"], ["c"])) == [["a", "bb"], ["c"]]
+    bad = bytearray(table_bytes(["a", "bb"]))
+    bad[-4] = 5
+    with pytest.raises(mission.MissionError):
+        mission.name_table(bytes(bad))
+
+
+def test_contents_walk_names_buildings_and_props_skips_units_and_refuses_a_double_name():
+    table = [["b0"]] + [[]] * 11 + [["p0", "p1"]]
+    raw = contents_rec(mission.BUILDING, 0, 0) + contents_rec(0x1D5, 0, 0) + contents_rec(mission.PROP, 1, 0xC00, x=9) + b"\0\0"
+    got = mission.placements(raw, table)
+    assert [(g[0], g[3]) for g in got] == [("b0", mission.BUILDING), ("p1", mission.PROP)] and got[1][2][0, 3] == 9
+    with pytest.raises(mission.MissionError):  # an entry named twice
+        mission.placements(raw[:-2] + contents_rec(mission.BUILDING, 0, 0) + b"\0\0", table)
+    with pytest.raises(mission.MissionError):  # the walk ends exactly 2 bytes before the file's end
+        mission.contents_records(raw + b"\0")
+
+
+@pytest.mark.parametrize("r00, r20, deg", [(1, 0, 0.0), (0, -1, 90.0), (0, 1, -90.0)])
+def test_yaw_turns_the_game_way(r00, r20, deg):
+    mat = np.zeros((3, 4))
+    mat[0, 0], mat[2, 0] = r00, r20
+    assert abs(mission.yaw_deg(mat) - deg) < 1e-6
+
+
+def test_footprint_blocks_the_cells_under_a_tall_wall_and_not_a_floor():
+    n, m = 60, np.hstack([np.eye(3), np.array([[40.0], [0], [30.0]])])
+    wall = (np.array([[0, 0, 0], [20, 0, 0], [0, 10, 0.0]]), np.zeros((3, 3)), np.zeros((3, 2)), np.array([[0, 1, 2]]))
+    floor = (np.array([[0, 0, 0], [20, 0, 0], [0, 0, 20.0]]), *wall[1:])
+    hit = mission.footprint([("t", *wall)], m, n)
+    rows, cols = np.nonzero(hit)
+    assert len(cols) and cols.min() < cols.max() and rows.min() == rows.max()
+    assert not mission.footprint([("t", *floor)], m, n).any()
+
+
+def test_static_glb_carries_every_part_and_flips_the_frame():
+    from tools.mw4_convert import mech
+    v = np.array([[1.0, 2, 3], [4, 5, 6], [7, 8, 9]])
+    prim = ("tex_a", v, np.tile([0.0, 1, 0], (3, 1)), np.zeros((3, 2)), np.array([[0, 1, 2]]))
+    g = mech.static_glb("b", [prim, ("tex_b", *prim[1:])])
+    jlen, = struct.unpack_from("<I", g, 12)
+    doc = json.loads(g[20:20 + jlen])
+    assert g[:4] == b"glTF" and len(doc["meshes"][0]["primitives"]) == 2 and len(doc["images"]) == 2
+    assert doc["accessors"][0]["max"][1] < 0 < doc["accessors"][0]["max"][0]  # y and z negated, x kept
