@@ -6,6 +6,7 @@
 #pragma once
 #include "GraphicsPanelModel.h"
 #include "../Gates/render_options_cfg.h"
+#include "../RenderCore/GpuResidencyPolicy.h"
 
 namespace mc2::options::autoquality {
 
@@ -15,7 +16,7 @@ enum class Tier { Unknown, Software, Minimum, Standard, UltraAutoTextures, Ultra
 
 inline constexpr unsigned long long kMiB = 1024ull * 1024ull;
 // Cards report a little under their marketing size; the slack keeps a "6 GB" and a "3 GB" card in their class.
-inline constexpr unsigned long long kUltraTexturesMiB = 5900, kUltraMiB = 2900, kStandardMiB = 1400;
+inline constexpr unsigned long long kUltraTexturesMiB = 5900, kUltraMiB = 2900;
 
 struct Pick {
     Tier tier = Tier::Unknown;
@@ -34,19 +35,27 @@ struct Pick {
 inline constexpr float kAppleRenderScale = 0.7f;
 inline constexpr int kAppleTerrainLadder = 61;
 
+// The bytes the game's residency ledger may plan against on this device (vk_render_infra.cpp init: the shared-heap share of a unified-memory
+// device, less the margin), independent of what other programs hold at launch.
+inline unsigned long long gameLimitMiB(const DeviceInfo& d) {
+    return RenderCore::gpuBudget(RenderCore::gpuHeapAvailable(d.vramBytes, d.vramBytes, 0, true, d.unifiedMemory), UINT64_MAX) / kMiB;
+}
+
 // Data behind the thresholds: Intel HD 630 ran mc2_01 at 42 fps and Apple M1 at 30-43 fps on High; a GTX 1050 Ti (4 GB) ran 120-146 fps on High.
-// Integrated and unified-memory GPUs therefore stay on High (Ultra adds texture tier 3, soft + lit particles and sharpening on top of it);
-// only a CPU/software device lowers the render scale (the Low preset's 0.75), because it cannot hold a frame rate at 1.0.
+// Memory, not frame rate, sets the floor: a mission on High needs 1.9 to 2.1 GB, and a required resource refused twice ends the game. An integrated
+// GPU whose game limit is under 2.9 GiB (an 8 GB laptop) and a discrete card under 2.9 GiB start on Low; a larger integrated GPU stays on High (1185).
 inline Pick pickPreset(const DeviceInfo& d) {
     if (!d.known) return {Tier::Unknown, gp::Preset::High, false, "device unknown"};
     if (d.type == 4) return {Tier::Software, gp::Preset::Low, false, "software device"};
     if (d.apple) return {Tier::Apple, gp::Preset::High, false, "Apple GPU: 70% render scale, lean terrain shading", kAppleRenderScale, kAppleTerrainLadder};
-    if (d.type != 2 && d.type != 3) return {Tier::Standard, gp::Preset::High, false, "integrated or unified memory"};
+    if (d.type != 2 && d.type != 3) {
+        if (gameLimitMiB(d) < kUltraMiB) return {Tier::Minimum, gp::Preset::Low, false, "integrated or unified memory, game limit under 2.9 GiB"};
+        return {Tier::Standard, gp::Preset::High, false, "integrated or unified memory"};
+    }
     const unsigned long long mib = d.vramBytes / kMiB;
     if (mib >= kUltraTexturesMiB) return {Tier::Ultra, gp::Preset::Ultra, false, "discrete, 6 GiB or more"};
     if (mib >= kUltraMiB) return {Tier::UltraAutoTextures, gp::Preset::Ultra, true, "discrete, 3 to 6 GiB"};
-    if (mib >= kStandardMiB) return {Tier::Standard, gp::Preset::High, false, "discrete, 1.5 to 3 GiB"};
-    return {Tier::Minimum, gp::Preset::Medium, false, "discrete, under 1.5 GiB"};
+    return {Tier::Minimum, gp::Preset::Low, false, "discrete, under 3 GiB"};
 }
 
 inline void applyTierCuts(const Pick& p, RenderOptions& r) {
@@ -80,9 +89,11 @@ inline Shown shownPreset(const RenderOptions& r, const gp::Toggles& t, const Dev
         gp::applyPreset(static_cast<gp::Preset>(i), r2, t2);
         clampToDevice(r2, d);
         if (r2 == r && t2 == t) return {static_cast<gp::Preset>(i), false};
-        if (static_cast<gp::Preset>(i) == pickPreset(d).preset) {   // the preset as the card's tier tunes it
+        if (static_cast<gp::Preset>(i) == pickPreset(d).preset) {   // the preset as the card's tier tunes it (RT on, as applyPick leaves it)
             RenderOptions r3 = r2;
             applyTierCuts(pickPreset(d), r3);
+            r3.rtSunShadows = r3.rtTreeShadows = true;
+            clampToDevice(r3, d);
             if (r3 == r && t2 == t) return {static_cast<gp::Preset>(i), false};
         }
         if (i == 3 && r.textureQuality == -1) {

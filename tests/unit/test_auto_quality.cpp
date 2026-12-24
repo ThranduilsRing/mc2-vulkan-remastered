@@ -1,5 +1,6 @@
 #include "doctest.h"
 #include "../../GuiRuntime/AutoQuality.h"
+#include "RenderCore/GpuResidencyPolicy.h"
 #include <string>
 #include <vector>
 
@@ -19,14 +20,16 @@ TEST_CASE("auto quality/tier table over device descriptions") {
     struct Row { mo::DeviceInfo d; aq::Tier tier; gp::Preset preset; bool textureAuto; };
     const std::vector<Row> rows = {
         {dev("Intel HD 630", 1, 8192, false, true),   aq::Tier::Standard, gp::Preset::High, false},
+        {dev("Intel UHD 620, 8 GB RAM", 1, 4096, false, true), aq::Tier::Minimum, gp::Preset::Low, false},
         {dev("GTX 1050 Ti", 2, 4096, false),           aq::Tier::UltraAutoTextures, gp::Preset::Ultra, true},
         {dev("RTX 2070 SUPER", 2, 8192, true),         aq::Tier::Ultra, gp::Preset::Ultra, false},
         {dev("RX 7900 XTX", 2, 24576, true),           aq::Tier::Ultra, gp::Preset::Ultra, false},
         {dev("RTX 4060", 2, 8188, true),               aq::Tier::Ultra, gp::Preset::Ultra, false},
         {dev("Apple M1", 1, 10922, false, true, true), aq::Tier::Apple, gp::Preset::High, false},
         {dev("Apple M1 (not flagged)", 1, 10922, false, true), aq::Tier::Standard, gp::Preset::High, false},
-        {dev("2 GB discrete", 2, 2048, false),         aq::Tier::Standard, gp::Preset::High, false},
-        {dev("1 GB discrete", 2, 1024, false),         aq::Tier::Minimum, gp::Preset::Medium, false},
+        {dev("2.8 GB discrete", 2, 2899, false),       aq::Tier::Minimum, gp::Preset::Low, false},
+        {dev("2 GB discrete", 2, 2048, false),         aq::Tier::Minimum, gp::Preset::Low, false},
+        {dev("1 GB discrete", 2, 1024, false),         aq::Tier::Minimum, gp::Preset::Low, false},
         {dev("llvmpipe", 4, 16000, false, true),       aq::Tier::Software, gp::Preset::Low, false},
         {dev("GTX 1060 6 GB", 2, 6069, false),         aq::Tier::Ultra, gp::Preset::Ultra, false},
         {dev("GTX 1060 3 GB", 2, 3072, false),         aq::Tier::UltraAutoTextures, gp::Preset::Ultra, true},
@@ -41,14 +44,14 @@ TEST_CASE("auto quality/tier table over device descriptions") {
     CHECK(aq::pickPreset(mo::DeviceInfo{}).preset == gp::Preset::High);   // unknown device: the shipped default
 }
 
-TEST_CASE("auto quality/only the software tier lowers the render scale; ray tracing stays on in every tier") {
+TEST_CASE("auto quality/only a Low pick lowers the render scale; ray tracing stays on in every tier") {
     for (const auto& d : {dev("a", 1, 4096, true), dev("b", 2, 4096, true), dev("c", 2, 8192, true), dev("d", 2, 1024, true), dev("e", 4, 100, true)}) {
         mo::RenderOptions r; gp::Toggles t;
         const aq::Pick p = aq::pickPreset(d);
         aq::applyPick(p, r, t);
         CHECK(r.rtSunShadows);
         CHECK(r.rtTreeShadows);
-        CHECK((r.renderScale < 1.f) == (p.tier == aq::Tier::Software));
+        CHECK((r.renderScale < 1.f) == (p.preset == gp::Preset::Low));
         CHECK(r.terrainLadder == mo::RenderOptions{}.terrainLadder);
     }
 }
@@ -156,4 +159,66 @@ TEST_CASE("auto quality/an Apple GPU starts at 70 percent render scale with the 
         CHECK(o.renderScale == 1.f);   // Windows and Linux cards keep full scale
         CHECK(o.terrainLadder == mo::RenderOptions{}.terrainLadder);
     }
+}
+
+TEST_CASE("auto quality/integrated graphics with a game limit under 2.9 GiB and cards under 2.9 GiB start on Low; the rest as before; a saved choice stays (1185)") {
+    for (const auto& d : {dev("Intel UHD 620, 8 GB RAM", 1, 4096, false, true), dev("Radeon 680M, 8 GB RAM", 1, 4096, true, true), dev("GTX 1050 2 GB", 2, 2048, false),
+                          dev("2.8 GB discrete", 2, 2899, false), dev("1 GB discrete", 2, 1024, false)}) {
+        INFO(d.name);
+        mo::RenderOptions r; gp::Toggles t;
+        aq::applyPick(aq::pickPreset(d), r, t);
+        CHECK(aq::pickPreset(d).preset == gp::Preset::Low);
+        CHECK(r.shadowQuality == 0);   // the residency policy's quality 0: the smallest preset ceilings
+        mo::clampToDevice(r, d);
+        CHECK(aq::shownPreset(r, t, d).preset == gp::Preset::Low);
+    }
+    CHECK(aq::pickPreset(dev("3 GB discrete", 2, 2900, false)).preset == gp::Preset::Ultra);
+    CHECK(aq::pickPreset(dev("4 GB discrete", 2, 4096, false)).preset == gp::Preset::Ultra);
+    CHECK(aq::pickPreset(dev("8 GB discrete", 2, 8192, true)).preset == gp::Preset::Ultra);
+    CHECK(aq::pickPreset(dev("24 GB discrete", 2, 24576, true)).preset == gp::Preset::Ultra);
+    // Not every integrated GPU: the game limit decides (half the shared heap less the margin). 16 GB and 32 GB of RAM stay on High.
+    CHECK(aq::gameLimitMiB(dev("Intel UHD 620, 8 GB RAM", 1, 4096, false, true)) == 1792);
+    CHECK(aq::gameLimitMiB(dev("Intel HD 630, 16 GB RAM", 1, 8192, false, true)) >= aq::kUltraMiB);
+    CHECK(aq::pickPreset(dev("Intel HD 630, 16 GB RAM", 1, 8192, false, true)).preset == gp::Preset::High);
+    CHECK(aq::pickPreset(dev("Radeon 780M, 32 GB RAM", 1, 16384, true, true)).preset == gp::Preset::High);
+    // A player who saved High on an integrated GPU keeps High: CPrefs::autoPickGraphics picks only when nothing is saved.
+    const std::string savedHigh = "FITini\r\n[MechCommander2]\r\nl ShadowQuality = 2\r\nFITend\r\n";
+    CHECK(aq::hasSavedGraphics(savedHigh));
+    mo::RenderOptions o;
+    mo::cfg::loadFromText(o, savedHigh);
+    if (!aq::hasSavedGraphics(savedHigh)) { gp::Toggles t; aq::applyPick(aq::pickPreset(dev("Intel UHD 620", 1, 4096, false, true)), o, t); }
+    CHECK(o.shadowQuality == 2);
+}
+
+TEST_CASE("auto quality/the terrain cache is built only when the driver and the game's own ledger both keep 2 GiB free, on every preset (1185)") {
+    namespace rc = RenderCore;
+    const uint64_t big = 24 * 1024 * rc::gpuMiB;
+    CHECK_FALSE(rc::terrainCacheMemoryEligible(big, 1792 * rc::gpuMiB));   // MC2_GPU_BUDGET_MB=1792 on a 24 GB card: the game's limit decides
+    CHECK_FALSE(rc::terrainCacheMemoryEligible(big, 768 * rc::gpuMiB));    // MC2_GPU_BUDGET_MB=768
+    CHECK_FALSE(rc::terrainCacheMemoryEligible(2048 * rc::gpuMiB - 1, 8192 * rc::gpuMiB));   // the driver has less free
+    CHECK_FALSE(rc::terrainCacheMemoryEligible(0, 0));
+    CHECK(rc::terrainCacheMemoryEligible(2048 * rc::gpuMiB, 2048 * rc::gpuMiB));
+    CHECK(rc::terrainCacheMemoryEligible(big, 8192 * rc::gpuMiB));   // a large card keeps the cache
+}
+
+TEST_CASE("auto quality/a limit under what a Low mission holds ends before the mission with a plain message; 768 MiB and more load (1185)") {
+    namespace rc = RenderCore;
+    CHECK(rc::missionFits(768 * rc::gpuMiB));    // MC2_GPU_BUDGET_MB=768 must load and play
+    CHECK(rc::missionFits(1792 * rc::gpuMiB));
+    CHECK_FALSE(rc::missionFits(768 * rc::gpuMiB - 1));
+    CHECK_FALSE(rc::missionFits(0));
+    // A 4 GB laptop (a ~2 GiB shared heap): the old quarter share gave 384 MiB (refused inside the mission); half gives 768 MiB.
+    const uint64_t heap = 2048 * rc::gpuMiB;
+    CHECK(rc::missionFits(rc::gpuBudget(rc::gpuHeapAvailable(heap, heap, 0, true, true), UINT64_MAX)));
+}
+
+TEST_CASE("auto quality/an integrated GPU on an 8 GB laptop gets more than the 768 MiB limit a Low mission did not fit (1185)") {
+    namespace rc = RenderCore;
+    const uint64_t heap = 4096 * rc::gpuMiB;   // the shared heap an iGPU reports with 8 GB of system RAM
+    const uint64_t limit = rc::gpuBudget(rc::gpuHeapAvailable(heap, heap, 0, true, true), UINT64_MAX);
+    CHECK(limit > 768 * rc::gpuMiB);   // a quarter of the heap less the 256 MiB margin was 768 MiB
+    CHECK(limit == 1792 * rc::gpuMiB);
+    CHECK_FALSE(rc::terrainCacheMemoryEligible(limit, limit));   // still too small to add the terrain cache on top of a mission
+    CHECK(aq::pickPreset(dev("Intel UHD 620, 8 GB RAM", 1, 4096, false, true)).preset == gp::Preset::Low);   // and it starts on Low
+    CHECK(rc::gpuBudget(rc::gpuHeapAvailable(heap, heap / 4, 0, true, true), UINT64_MAX) <= heap / 4);   // the driver's budget still bounds it
 }

@@ -13,6 +13,8 @@
 #include "vk_gpu_profile.h"
 #include "vk_pipeline_warm.h"
 #include "terrain_field_store.h"
+#include "vk_render_infra.h"
+#include "RenderCore/GpuResidencyPolicy.h"
 
 #include <algorithm>
 #include <cmath>
@@ -189,12 +191,13 @@ bool terrainCacheDeviceEligible(VkPhysicalDevice phys) {
     return true;
 }
 
+// The game's own residency limit decides as well as the driver's free memory: on a small card or a low MC2_GPU_BUDGET_MB the cache's
+// 514 MiB would be taken from what the mission must hold. When it does not fit the terrain shades live.
 bool terrainCacheSupported(VkPhysicalDevice phys) {
     if (!terrainCacheDeviceEligible(phys)) return false;
     uint64_t budget, usage, allocated;
-    constexpr uint64_t reserve = 512ull << 20;   // two 4096-square RGBA8 arrays with five mips
     return mc2vk::getOrCreateEngineVulkanContext().deviceLocalMemory(budget, usage, allocated) &&
-           budget > usage && budget - usage >= reserve;
+           budget > usage && RenderCore::terrainCacheMemoryEligible(budget - usage, mc2vk::infra::headroom());
 }
 
 bool terrainCacheInit(TerrainIsland* s) {

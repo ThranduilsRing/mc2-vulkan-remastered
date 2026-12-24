@@ -1070,6 +1070,17 @@ void prewarm(int width,int height) {
     if(width<=0 || height<=0 || !getOrCreateEngineVulkanContext().valid()) return;
     auto& s=state(); const auto begin=std::chrono::steady_clock::now(); const uint64_t before=s.creations;
     const double pipelineMsBefore=s.creationMs;
+    // Before any of the mission is loaded: a limit too small for a mission on Low ends here with a plain message, not inside the mission (1185).
+    if(const uint64_t budget=[&]{ std::lock_guard lock(s.mutex); return s.budget; }(); !RenderCore::missionFits(budget)) {
+        char reason[160], message[512];
+        std::snprintf(reason,sizeof(reason),"mission load: video memory limit %llu MiB is under the %llu MiB a mission needs",
+            static_cast<unsigned long long>(budget>>20),static_cast<unsigned long long>(RenderCore::missionMinimumBudget>>20));
+        std::snprintf(message,sizeof(message),"MechCommander 2 cannot load a mission on this graphics card:\n\n"
+            "the game can use %llu MiB of video memory, and a mission needs at least %llu MiB.\n\n"
+            "Close other programs that use the graphics card, or on a laptop give the integrated graphics more shared memory, and start the game again.",
+            static_cast<unsigned long long>(budget>>20),static_cast<unsigned long long>(RenderCore::missionMinimumBudget>>20));
+        mc2::fatalPlainFailure(reason,message);
+    }
     const auto warm = [&](std::string_view family, int (*prepare)(int,int)) {
         ZoneScopedN("Mission::prewarmResource");
         ZoneName(family.data(), family.size());
