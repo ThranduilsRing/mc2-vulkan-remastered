@@ -951,6 +951,16 @@ std::unique_ptr<LogisticsScreen> open( std::string_view name, bool lost )
 	include( page, std::move( part ) );
 	const std::string letters = std::string( kDir ) + "letters.fit";
 	if ( FitReader r; fileExists( letters.c_str() ) && NO_ERR == r.fit.open( letters.c_str() ) ) page.letters = readLetters( r );
+	// A page with holes is worse than ours: every picture it names outright must be there. One with a {key} may be missing for a single entry.
+	std::vector<std::string> pictures{ page.background };
+	for ( const Letters& l : page.letters ) pictures.push_back( l.art );
+	for ( const Item& it : page.items ) { pictures.push_back( it.art ); pictures.push_back( it.artOver ); }
+	for ( const std::string& art : pictures )
+		if ( !art.empty() && art.find( '{' ) == art.npos && ( !inFolder( art ) || !fileExists( ( std::string( kDir ) + art ).c_str() ) ) )
+		{
+			mc2::fmt::print_err( "[CAMPAIGN_SHELL] {} is not used: no picture {}\n", path, art );
+			return nullptr;
+		}
 	if ( !hasWayOut( page, name == "result" ) )
 	{
 		mc2::fmt::print_err( "[CAMPAIGN_SHELL] {} is not used: no button leaves the page\n", path );
