@@ -141,3 +141,16 @@ def test_a_run_passes_on_the_fix_and_fails_on_main(tmp_path, monkeypatch):
         proc.returncode = 3
     bad = _run(tmp_path / "main", monkeypatch, main_closes)
     assert bad["result"] == "FAIL" and "code 3" in bad["error"]
+
+
+def test_a_rematch_counts_the_steps_of_the_trace_of_its_own_match(tmp_path):
+    used, fresh = tmp_path / "host", tmp_path / "client-2"
+    for peer in (used, fresh):
+        peer.mkdir()
+    (used / "session.trace").write_text("H 900 a b c d e\n")        # match 1 of the used game
+    (used / lp.trace_name(2)).write_text("H 40 a b c d e\n")        # its match 2
+    (fresh / "session.trace").write_text("H 40 a b c d e\n")
+    assert stop.steps_of(used) == 900
+    assert stop.steps_of(used, lp.trace_name(2)) == 40 == stop.steps_of(fresh)
+    (used / lp.trace_name(2)).write_text("H 600 a b c d e\n")
+    assert stop.steps_of(used, lp.trace_name(2)) == 600
