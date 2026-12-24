@@ -71,6 +71,27 @@ inline bool setVkState(VkLastState& v, std::string_view key, std::string_view va
     return true;
 }
 
+// What a report must say about the PC: Windows, the graphics card with its driver, the mounted mods. Empty fields are left out.
+struct SystemNotes {
+    std::string windows, card, mods;
+};
+
+inline bool setSystemNote(SystemNotes& s, std::string_view key, std::string_view value) {
+    std::string* field = key == "windows" ? &s.windows : key == "card" ? &s.card : key == "mods" ? &s.mods : nullptr;
+    if (!field || *field == value) return false;
+    field->assign(value);
+    return true;
+}
+
+inline std::string formatSystemNotes(const SystemNotes& s) {
+    std::string out;
+    const auto line = [&](const char* name, const std::string& v) { if (!v.empty()) out += std::string(name) + "=" + v + "\n"; };
+    line("windows", s.windows);
+    line("card", s.card);
+    line("mods", s.mods);
+    return out;
+}
+
 // Ends the .vk record when the session is over. The crash filter must neither wait on a lock a faulting thread may hold nor allocate:
 // on that path (mayBlock=false) the closed flag is set without the lock and the file is removed whether or not the lock was won.
 template <typename RemoveFile>
