@@ -71,9 +71,10 @@ TEST_CASE("debug keys: screen shadow cycle")
 
 TEST_CASE("debug keys: who may use them")
 {
-    CHECK_FALSE(hotkeyRowAllowed(true, false));   // Alt rows of the mission table (damage, teleport, debug windows)
-    CHECK(hotkeyRowAllowed(true, true));
-    CHECK(hotkeyRowAllowed(false, false));
+    CHECK_FALSE(hotkeyRowAllowed(isDeveloperRow(false, true, false), false));   // Alt rows of the mission table (damage, teleport, debug windows)
+    CHECK_FALSE(hotkeyRowAllowed(isDeveloperRow(false, false, true), false));   // Ctrl+arrows turn the sun
+    CHECK(hotkeyRowAllowed(isDeveloperRow(true, true, false), false));          // a player row rebound to Alt+S stays
+    CHECK(hotkeyRowAllowed(isDeveloperRow(false, true, false), true));
 	CHECK_FALSE(devKeysOn(false, false, false));
 	CHECK(devKeysOn(true, false, false));
 	CHECK(devKeysOn(false, true, false));
