@@ -34,7 +34,8 @@ private:
 inline constexpr float kGridParkedLimit = 1.0e5f;
 inline bool GridLightParked(const GpuTerrainLight& l) {
     return !(std::fabs(l.position[0]) <= kGridParkedLimit && std::fabs(l.position[1]) <= kGridParkedLimit &&
-             std::fabs(l.position[2]) <= kGridParkedLimit);   // NaN-safe: NaN is parked too
+             std::fabs(l.position[2]) <= kGridParkedLimit &&
+             l.farDistance <= (std::numeric_limits<float>::max)());   // NaN-safe: NaN is parked too, and so is an endless radius
 }
 struct GridBounds { float minX, minY, maxX, maxY; uint32_t live; };
 // XY bounds of the lights' influence circles; same live rules as the grid stamp passes.

@@ -184,4 +184,6 @@ TEST_CASE("Parked mover lights do not stretch the light grid bounds") {
     CHECK(with.maxX - with.minX < 1000.0f);
     CHECK(GridLightParked(lights.back()));
     CHECK_FALSE(GridLightParked(lights.front()));
+    lights.front().farDistance = std::numeric_limits<float>::infinity();
+    CHECK(GridLightParked(lights.front()));
 }
