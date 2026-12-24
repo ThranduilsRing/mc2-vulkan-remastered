@@ -326,7 +326,7 @@ extern ABLModulePtr	CurLibrary;
 
 inline CharCodeType calcCharCode (long ch) {
 
-	return(charTable[ch]);
+	return(charTable[static_cast<unsigned char>(ch)]);	// char is signed: a letter above 127 must not read before the table
 }
 
 //***************************************************************************
