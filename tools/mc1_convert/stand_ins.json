@@ -1248,9 +1248,9 @@
    "csv": "FuelTruck"
   },
   "PV22700": {
-   "object_number": 148,
+   "object_number": 219,
    "profile": "pv20500",
-   "csv": "FuelTruck"
+   "csv": "Ambulance"
   },
   "PV22701": {
    "object_number": 145,
