@@ -91,3 +91,11 @@ def test_concrete_tile_off_the_paving_class_is_not_paving():
     elv = NS(vertices=[NS(tile=1), NS(tile=2), NS(tile=1)])
     dat = NS(vertices=[NS(cls=1), NS(cls=58), NS(cls=9)])
     assert tl.vertex_families(elv, dat, [False] * 3, doc) == ["grass", "concrete", "dirt"]
+
+
+def test_roads_become_road_pieces():
+    kinds = [16, 2, 13, 41, 66, 62, 16, 0x4000 | 22, 22]
+    dat = NS(vertices=[NS(cls=1, overlay_type=t) for t in kinds])
+    elv = NS(vertices=[NS(overlay=3455)] * 9)
+    got = tl.road_handles(elv, dat, [False] * 6 + [True] + [False] * 2)
+    assert got.tolist() == [270, 256, 269, 299, 329, 0xFFFF, 0xFFFF, 276, 276]      # NS paved, EW dirt, dirt end W, rail, runway

@@ -43,7 +43,7 @@ def _template_pak_vertex(template_pak: bytes) -> np.void:
 
 
 def terrain_packet(side: int, vertex_heights: list[float], body: list[bool], sample: np.void,
-                   types: np.ndarray | None = None) -> bytes:
+                   types: np.ndarray | None = None, roads: np.ndarray | None = None) -> bytes:
     from tools.mapgen.extract import VERTEX
     v = np.empty((side, side), VERTEX)
     v[:] = sample
@@ -56,6 +56,8 @@ def terrain_packet(side: int, vertex_heights: list[float], body: list[bool], sam
     v["water"] = np.asarray(body, dtype=np.uint8).reshape(side, side)
     if types is not None:
         v["type"] = np.asarray(types, dtype="<u4").reshape(side, side)
+    if roads is not None:
+        v["texture"] = (v["texture"] & 0xFFFF) | (np.asarray(roads, dtype="<u4").reshape(side, side) << 16)
     return v.tobytes()
 
 
@@ -65,9 +67,9 @@ def tacmap_position(row: float, col: float, side: int) -> tuple[float, float]:
 
 
 def tacmap_cover(dat) -> list:
-    """The minimap colour of each MC1 overlay tile: forest, road, wall; None elsewhere."""
+    """The minimap colour of each MC1 overlay tile: forest, road, rail, wall; None elsewhere."""
     of = lambda t: ((54, 78, 38) if t in (62, 63) else (128, 122, 104) if 1 <= t <= 40 or t in (55, 57, 66, 68, 70)
-                    else (150, 150, 145) if t in (60, 64) else None)
+                    else (96, 72, 48) if 41 <= t <= 52 else (150, 150, 145) if t in (60, 64) else None)
     return [of(v.overlay_type & 0x3FFF) if v.cls else None for v in dat.vertices]
 
 
@@ -247,7 +249,8 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     if terrain_look != "template":
         fams = terrain_look_mod.vertex_families(elv, dat, plan.body)
         look = (fams, terrain_look_mod.vertex_types(fams))
-    packets = [terrain_packet(side, vh, plan.body, _template_pak_vertex(template_pak), look and look[1]),
+    packets = [terrain_packet(side, vh, plan.body, _template_pak_vertex(template_pak), look and look[1],
+                              terrain_look_mod.road_handles(elv, dat, plan.body)),
                encode_objects(obj_records), struct.pack("<i", 0),
                tacmap_packet(side, plan.body, [p for p in placements if p.cell in structures], tacmap_cover(dat)), *movement]
     from tools.pak_append import PacketRecord, make_zlib_payload, write_pak
