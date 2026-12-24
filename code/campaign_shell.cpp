@@ -193,6 +193,9 @@ public:
 		userInput->setMouseCursor( mState_NORMAL );
 		userInput->mouseOn();
 		if ( status != RUNNING || !place() ) return;
+		hover_.clear();
+		for ( const Item& it : page_.items )
+			if ( !it.help.empty() && it.row.empty() && over( it, 0, 0 ) && shown( it.show, look() ) ) hover_ = it.help;   // the topmost one
 		if ( const long wheel = userInput->getMouseWheelDelta() ) turnWheel( wheel > 0 ? -1 : 1 );
 		if ( !shownModel_.empty() ) camera_.update();
 		if ( film_ ) film_->update();
@@ -249,7 +252,7 @@ private:
 		for ( auto i = page_.items.rbegin(); i != page_.items.rend(); ++i )
 		{
 			if ( i->kind != Kind::List || !i->row.empty() || !shown( i->show, look() ) ) continue;
-			const auto all = rows( i->source );
+			const auto all = entries( *i );
 			for ( std::size_t n = 0; n < all.size(); ++n )
 				if ( long x = 0, y = 0; cell( *i, n, all.size(), x, y ) && to( *i, all[n], n, x, y ) ) return true;
 		}
@@ -416,6 +419,8 @@ private:
 	std::string value( std::string_view key, const Row* row ) const
 	{
 		const auto in = []( const Row& r, std::string_view k ) { const auto f = r.value.find( k ); return f == r.value.end() ? std::string() : f->second; };
+		if ( key.starts_with( '#' ) ) return grouped( value( key.substr( 1 ), row ) );   // {#cbills} = 250,000
+		if ( key.starts_with( "keep." ) ) return LogisticsData::instance->extra.get( key.substr( 5 ) );
 		if ( key.starts_with( "sel." ) ) return in( selected_, key.substr( 4 ) );
 		if ( key.starts_with( "var." ) ) { const auto f = vars_.find( key.substr( 4 ) ); return f == vars_.end() ? std::string() : f->second; }
 		if ( row )
@@ -453,6 +458,7 @@ private:
 			return !pool.empty() && std::ranges::all_of( pool, []( const LogisticsVariant* v ) { return v->getChassis()->isVehicle(); } ) ? "vehicles" : "";
 		}
 		if ( key == "note" ) return note_;
+		if ( key == "hover" ) return hover_;
 		if ( key == "screen" ) return name_;
 		if ( key.starts_with( "lost." ) ) { const auto f = lost_units_.find( key.substr( 5 ) ); return std::to_string( f == lost_units_.end() ? 0 : f->second ); }
 		if ( key == "canlaunch" ) return launchRefusal().empty() ? "1" : "";
@@ -488,6 +494,36 @@ private:
 		return n;
 	}
 
+	// The rows of a mod's table file, read once; those of `missions.fit` also add their keys to the campaign's missions (key `file`).
+	const std::vector<Entry>& table( std::string_view name )
+	{
+		const auto [found, isNew] = tables_.try_emplace( std::string( name ) );
+		const std::string path = std::string( kDir ) + std::string( name ) + ".fit";
+		if ( FitReader r; isNew && inFolder( name ) && fileExists( path.c_str() ) && NO_ERR == r.fit.open( path.c_str() ) ) found->second = readTable( r );
+		return found->second;
+	}
+
+	// What a list shows: the entries of its source that its Where lets through.
+	std::vector<Row> entries( const Item& list )
+	{
+		std::vector<Row> out;
+		if ( list.source.starts_with( "table:" ) )
+		{
+			Row r;
+			for ( const Entry& e : table( std::string_view( list.source ).substr( 6 ) ) )
+			{
+				const auto own = [&]( std::string_view key ) { const auto f = e.find( key ); return f == e.end() ? value( key, nullptr ) : f->second; };
+				if ( !shown( list.where, own ) ) continue;
+				r.value = e;
+				out.push_back( r );
+			}
+			return out;
+		}
+		out = rows( list.source );
+		if ( !list.where.empty() ) std::erase_if( out, [&]( const Row& r ) { return !shown( list.where, look( &r ) ); } );
+		return out;
+	}
+
 	std::vector<Row> rows( std::string_view source )
 	{
 		auto* ld = LogisticsData::instance;
@@ -498,8 +534,12 @@ private:
 			long count = 64;
 			if ( 0 != ld->getAvailableMissions( names, count ) ) count = 0;
 			for ( long i = 0; i < count; ++i )
+			{
 				out.emplace_back().value = { { "file", names[i] }, { "name", ld->getMissionFriendlyName( names[i] ) },
 					{ "current", mc2::str::iequals( ld->getCurrentMission(), std::string_view( names[i] ) ) ? "1" : "" } };
+				for ( const Entry& e : table( "missions" ) )
+					if ( const auto f = e.find( "file" ); f != e.end() && mc2::str::iequals( f->second, std::string_view( names[i] ) ) ) out.back().value.insert( e.begin(), e.end() );
+			}
 		}
 		else if ( source.starts_with( "market" ) )
 		{
@@ -651,9 +691,13 @@ private:
 		if ( const auto next = what.find( ';' ); next != what.npos )   // "set:ask=;buy": one after the other
 		{
 			const std::string all( what );
+			refused_ = false;
 			act( std::string_view( all ).substr( 0, next ) );
+			if ( refused_ ) return;   // `pay` without the money: nothing behind it happens
 			return act( std::string_view( all ).substr( next + 1 ) );
 		}
+		const std::string filled = expand( what, look() );   // "pay:{sel.cost}"
+		what = filled;
 		auto* ld = LogisticsData::instance;
 		const auto colon = what.find( ':' );
 		const std::string_view verb = what.substr( 0, colon ), arg = colon == what.npos ? std::string_view() : what.substr( colon + 1 );
@@ -662,39 +706,24 @@ private:
 		if ( verb == "go" && arg != "loadout" ) go( arg );   // our 'Mech lab opens only for a picked 'Mech, by refit
 		else if ( verb == "next" && name_ == "result" ) status = NEXT;
 		else if ( verb == "mainmenu" ) status = MAINMENU;
-		else if ( verb == "set" ) { if ( const auto eq = arg.find( '=' ); eq != arg.npos ) vars_[std::string( arg.substr( 0, eq ) )] = arg.substr( eq + 1 ); }
-		else if ( verb == "page" )   // another page in this one's place, as the original's own menu
+		else if ( verb == "set" || verb == "init" || verb == "add" )
 		{
-			const std::string name( arg );   // `what` lies in the page that goes
-			if ( auto next = readWhole( name ) )
-			{
-				page_ = std::move( *next );
-				vars_["ask"].clear();
-				if ( !page_.edit.empty() ) vars_[page_.edit].clear();
-				selected_ = {};
-				focus_.reset();
-				readSaves();
-			}
-			else status = MAINMENU;
+			const auto eq = arg.find( '=' );
+			if ( eq == arg.npos ) return;
+			const std::string_view name = arg.substr( 0, eq );
+			std::string now( arg.substr( eq + 1 ) );
+			const bool keep = name.starts_with( "keep." );   // stays with the campaign and its saves; the others with the page
+			const std::string before = value( keep ? std::string( name ) : "var." + std::string( name ), nullptr );
+			if ( verb == "init" && !before.empty() ) return;
+			if ( verb == "add" ) now = std::to_string( std::atol( before.c_str() ) + std::atol( now.c_str() ) );
+			if ( !keep ) vars_[std::string( name )] = now;
+			else if ( !ld->extra.set( name.substr( 5 ), now ) ) MC2_LOG(Core, Warn, "campaign page: {} cannot be kept", name);
 		}
-		else if ( verb == "menu" )   // our main menu does it: it has the checks and the messages
+		else if ( verb == "pay" )
 		{
-			std::string name = arg == "load" ? selected_.value["file"] : arg == "save" ? vars_["savename"] : std::string();
-			while ( name.ends_with( ' ' ) ) name.pop_back();
-			if ( ( arg == "load" || arg == "save" ) && name.empty() ) { note_ = arg == "load" ? "Pick a saved game." : "Type a name."; return; }
-			if ( arg == "save" && vars_["ask"] != "over" && !savedAs( name ).empty() ) { vars_["ask"] = "over"; return; }
-			vars_["ask"].clear();
-			g_menu = { std::string( arg ), std::move( name ) };
-			status = MAINMENU;
-		}
-		else if ( verb == "delete" )
-		{
-			const std::string name = savedAs( selected_.value["file"] );
-			if ( vars_["ask"] != "delete" ) { if ( !name.empty() ) vars_["ask"] = "delete"; return; }
-			vars_["ask"].clear();
-			if ( !name.empty() ) mc2::platform::RemovePath( savePathOf( name ).c_str() );
-			selected_ = {};
-			readSaves();
+			const long price = std::max( 0L, std::atol( std::string( arg ).c_str() ) );
+			if ( price > ld->getCBills() ) { note_ = "You do not have " + grouped( std::to_string( price ) ) + " C-Bills."; refused_ = true; }
+			else ld->addCBills( -static_cast<int>( price ) );
 		}
 		else if ( verb == "replay" ) { if ( film_ ) film_->restart(); }
 		else if ( verb == "up" ) --scroll_[std::string( arg )];
@@ -771,7 +800,7 @@ private:
 
 	bool clickList( const Item& list )
 	{
-		const auto all = rows( list.source );
+		const auto all = entries( list );
 		for ( std::size_t i = 0; i < all.size(); ++i )
 		{
 			long x = 0, y = 0;
@@ -926,7 +955,7 @@ private:
 	void text( const Item& it, const Rect& r, const std::string& words, const Row* row )
 	{
 		if ( words.empty() ) return;
-		const Letters* font = page_.face( it.size );
+		const Letters* font = page_.face( it.font.empty() ? it.size : std::lround( static_cast<float>( it.size ) * fit_.scale ), it.font );   // named letters come in the sizes a screen needs
 		const float k = font ? fit_.scale * static_cast<float>( it.size ) / static_cast<float>( font->height ) : 1.f;
 		const int px = std::max( 6, static_cast<int>( std::lround( static_cast<float>( it.size ) * fit_.scale ) ) );
 		const float line = font ? static_cast<float>( font->height + 1 ) * k : static_cast<float>( px ) * 1.15f;
@@ -1044,7 +1073,7 @@ private:
 		case Kind::Model: model( r ); break;
 		case Kind::List:
 		{
-			auto all = rows( it.source );
+			auto all = entries( it );
 			for ( std::size_t i = 0; i < all.size(); ++i )
 			{
 				long x = 0, y = 0;
@@ -1083,7 +1112,9 @@ private:
 	bool won_ = true, lost_ = false;
 	long reward_ = 0;
 	mc2::TextureRef map_;
-	std::string mapMission_, note_, shownModel_;
+	std::string mapMission_, note_, shownModel_, hover_;
+	std::map<std::string, std::vector<Entry>, std::less<>> tables_;
+	bool refused_ = false;
 	SimpleCamera camera_;
 };
 
