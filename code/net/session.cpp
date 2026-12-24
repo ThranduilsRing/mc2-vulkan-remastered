@@ -552,7 +552,8 @@ void LobbyState::receive(std::span<const std::uint8_t> packet) {
         a.sequence(name, 32);
         const std::string selected(name.begin(), name.end());
         if (selected.size() != 6 || selected.substr(0, 4) != "mc2_" ||
-            selected.substr(4) < "01" || selected.substr(4) > "24") a.reject("stock mission required");
+            selected.substr(4) < "01" || selected.substr(4) > "24" ||
+            selected.find_first_not_of("0123456789", 4) != selected.npos) a.reject("stock mission required");
         if (a.finish()) { mission = selected; offered = true; return; }
     } else if (kind == 0x4c4f4201 && offered) {
         bool value = false;
@@ -570,14 +571,14 @@ void LinkSetup::stop(std::string_view reason) {
 std::optional<LinkSetup::Control> LinkSetup::begin(std::uint32_t now) {
     if (phase != Phase::Identity) { stop("MP duplicate identity"); return {}; }
     phase = Phase::Settling;
-    lastFrame = now;
+    lastFrame = settleBegan = now;
     return {};
 }
 std::optional<LinkSetup::Control> LinkSetup::frame(std::uint32_t now) {
     if (phase != Phase::Settling) return {};
     settledFrames = now - lastFrame < 50 ? settledFrames + 1 : 0;
     lastFrame = now;
-    if (!localSettled && settledFrames >= 30) {
+    if (!localSettled && (settledFrames >= 30 || now - settleBegan >= 6000)) {   // a slow menu still settles
         localSettled = true;
         return Control{7, 0};
     }

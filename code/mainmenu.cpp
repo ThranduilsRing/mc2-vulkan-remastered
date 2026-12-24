@@ -251,6 +251,15 @@ void logCoopLobby(const mc2::net::LobbyState& state) {
     opened = state.opened;
     error = state.error;
 }
+// A plain sentence for the common lobby faults; state.error keeps its text for the logs and the proof tools.
+std::string lobbyErrorText(const mc2::net::LobbyState& s) {
+    if (s.error == "MP peer disconnected") return s.hosting ? "The other player left or the connection was lost. Press Host game to wait again."
+        : "No answer from the host, or the host closed the lobby. Check the address, that the host pressed Host game, and that the host's firewall lets the game through (UDP, the port in the address).";
+    if (s.error == "ENet host creation failed") return "This port is in use, perhaps by a second copy of the game. Close it or type another port.";
+    if (s.error.starts_with("invalid MP endpoint")) return "Type the host's address as numbers, for example 192.168.1.5:23460.";
+    if (s.error.starts_with("MP loading timeout")) return "The other player did not finish connecting within 10 minutes. Try again.";
+    return s.error;
+}
 void drawCoopLobby() {
     if (!ImGui::GetCurrentContext()) return;
     const auto* viewport = ImGui::GetMainViewport();
@@ -295,6 +304,8 @@ void drawCoopLobby() {
         coopProofItem("Join");
         ImGui::TextWrapped("Waiting for a peer after Host or Join. Both players need the same version of the game.");
     }
+    if (!state.offered && state.opened && state.error.empty())
+        ImGui::TextUnformatted(state.hosting ? "Waiting for the other player..." : "Connecting...");
     if (state.offered && state.error.empty()) {
         ImGui::Text("Mission: %s", state.mission.c_str());
         ImGui::Text("Host: %s", (state.hosting ? state.localReady : state.peerReady) ? "READY" : "not ready");
@@ -310,7 +321,7 @@ void drawCoopLobby() {
         } else ImGui::TextUnformatted("The host starts when both players are ready.");
     }
     ImGui::PushTextWrapPos();
-    if (!state.error.empty()) ImGui::TextUnformatted(state.error.c_str());
+    if (!state.error.empty()) ImGui::TextUnformatted(lobbyErrorText(state).c_str());
     if (!state.notice.empty()) ImGui::TextUnformatted(state.notice.c_str());
     ImGui::PopTextWrapPos();
     logCoopLobby(state);
@@ -866,7 +877,7 @@ int	MainMenu::handleMessage( unsigned long what, unsigned long who )
 				char lawyerBabble[2048];
 				DWORD pIDLen = 64;
 				char pID[64];
-				(*std::format_to_n( pID, sizeof(pID) - 1, "INVALID ID" ).out = '\0');
+				(*std::format_to_n( pID, sizeof(pID) - 1, "none (not needed)" ).out = '\0');
 				gos_LoadDataFromRegistry("PID", pID, &pIDLen);
 				sprintf( lawyerBabble, realText, pID );
 				LogisticsLegalDialog::instance()->setText( lawyerBabble );

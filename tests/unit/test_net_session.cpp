@@ -45,6 +45,7 @@ TEST_CASE("NetStop/every stop has one id and one plain sentence, an unknown one 
         {"MP peer disconnected", 7, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
         {"MP peer disconnected", Session::closeDesync, StopReason::Desync, "desync", "The two games no longer matched", true},
         {"MP_DESYNC tick=600", Session::closeLost, StopReason::Desync, "desync", "The two games no longer matched", true},
+        {"MP terminal step or outcome mismatch", Session::closeLost, StopReason::Desync, "desync", "The two games no longer matched", true},
         {"protocol version mismatch", 0, StopReason::Version, "version", "The two players have different versions", false},
         {"simulation code version mismatch; install a compatible simulation build", 0, StopReason::Version, "version", "The two players have different versions", false},
         {"MP content load errors; see [CONTENT] filenames in the log", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
@@ -1037,6 +1038,10 @@ TEST_CASE("net lobby releases only two ready players and validates host mission 
     host.mission = "../mod";
     invalid.receive(host.offer());
     CHECK_FALSE(invalid.error.empty());
+    net::LobbyState notDigits;
+    host.mission = "mc2_1a";
+    notDigits.receive(host.offer());
+    CHECK_FALSE(notDigits.error.empty());
 }
 
 TEST_CASE("net timing waits for thirty consecutive sub-50ms frames on both peers") {
@@ -1051,6 +1056,17 @@ TEST_CASE("net timing waits for thirty consecutive sub-50ms frames on both peers
     CHECK_FALSE(host.receive({7, 0}, 9000));
     auto probe = host.frame(9001);
     REQUIRE(probe); CHECK(probe->kind == 3); CHECK(probe->value == 9001);
+    net::LinkSetup slow;   // a menu drawn at 10 fps settles at the 6000 ms limit
+    CHECK_FALSE(slow.begin(0));
+    for (unsigned i = 1; i < 60; ++i) CHECK_FALSE(slow.frame(i * 100));
+    ready = slow.frame(6000);
+    REQUIRE(ready); CHECK(ready->kind == 7);
+}
+
+TEST_CASE("net order points no map reaches are refused, a map corner passes") {
+    CHECK(net::absurdPoint({1.0e18f, 0.0f, 0.0f}));
+    CHECK(net::absurdPoint({0.0f, 0.0f, -1.0e18f}));
+    CHECK_FALSE(net::absurdPoint({-7680.0f, 7680.0f, 1200.0f}));
 }
 
 TEST_CASE("net simulation refuses untrusted legacy decoder inputs before requesting chunks") {
