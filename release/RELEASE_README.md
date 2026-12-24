@@ -82,7 +82,7 @@ activated from the picker's Game Rules screen, not by sitting in `mods/`.
 
 The editor is built into the game. `Mission Editor.exe` (and `run-editor.bat`) in the install folder start it by running
 `mc2.exe --editor`; both must stay beside `mc2.exe`. The editor runs on the same GPU-driven rendering pipeline as the game and can
-open any campaign mission. Treat as preview: save support and asset-import polish are still in progress.
+open any campaign mission. Save and Save As are in the editor menu; treat it as a preview, because asset-import polish is still in progress.
 
 ## Toggles (in-game)
 
@@ -99,6 +99,7 @@ RAlt+5 works for every player. The other keys in this table, and the developer a
 
 - **Some static props pop in and out** — edge-case in the GPU visibility cull
   for small props near tile boundaries.
+- **Multiplayer is experimental.** Both players need the same version; expect rough edges and report them.
 - **Widescreen**: the 3D scene renders at the window's native aspect ratio
   (set `MC2_CAMERA_ASPECT_NATIVE=0` for the old stretched 4:3 look).
 - Imported-campaign cosmetic edge cases (deploy-screen skill/rank icon
@@ -107,15 +108,16 @@ RAlt+5 works for every player. The other keys in this table, and the developer a
 
 ### Tracked GitHub issues
 
-Reports open on GitHub on 2026-12-22; the [issue list](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues) has the current state.
+Reports on GitHub as of 2026-12-24; the [issue list](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues) has the current state.
 
 | # | Title | Status |
 |---|-------|--------|
-| [#60](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/60) | Mad Cats and Vulture mechs are not taken into missions | Open |
+| [#61](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/61) | Armor/JJ Tab in Mechlab Causes Immediate Crash | Fixed in 0.2.0 |
+| [#60](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/60) | Mad Cats and Vulture mechs are not taken into missions | Fixed in 0.2.0 |
 | [#59](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/59) | Missing mech preview on team weight limit selection screen | Open |
-| [#58](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/58) | Removing and re-adding Jump Jets causes an instant crash | Open |
-| [#57](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/57) | Attempting to equip ECM Suite or Clan Sensors instantly crashes MC2 | Open |
-| [#56](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/56) | Autocannons appear to have wrong grid size | Open |
+| [#58](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/58) | Removing and re-adding Jump Jets causes an instant crash | Fixed in 0.2.0 |
+| [#57](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/57) | Attempting to equip ECM Suite or Clan Sensors instantly crashes MC2 | Fixed in 0.2.0 |
+| [#56](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/56) | Autocannons appear to have wrong grid size | Fixed in 0.2.0 |
 | [#55](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/55) | Title: Recurring MechLab access violation when modifying BattleMechs – build dc3f1f195278 | Open |
 | [#53](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/53) | Missing graphical elements | Open |
 | [#51](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/51) | I'm making a MacOS Port from your baseline! | Open |

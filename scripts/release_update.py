@@ -59,6 +59,94 @@ PACK_EXT = {".ktx2", ".glb", ".gltf", ".tga", ".ase"}
 NOT_PACKED = ("data/missions/", "data/model_overrides/")
 # Notice files every zip carries; never a difference between releases.
 NOTICES = {"license.txt", "eula.txt", "licenses.md", "third_party_notices.md", "third_party_notices.txt"}
+# Files the 0.1.4 update put on a player's disk that this release no longer ships, and that nothing reads any more. A zip cannot delete,
+# so each stays on disk: only these exact names (casefolded, no pattern) may, every other left-over file still fails verify.
+# Proof of "no reader" (12-24): the engine loads shaders/vulkan/<name>.spv only (loadSpv / spv_dir() call sites in GameOS/gameos);
+# no code under code/, mclib/ or GameOS/ opens a shader source, shaders/include or shaders/spv at run time (the #include lines of
+# mclib/*.h and mclib/terrain_runtime.cpp read the files at build time); the full cut's shaders/ holds the build's shaders/vulkan
+# .spv files and no source or json.
+# shaders/vulkan sources and includes (.slang .frag .vert .comp .glsl) and shaders/include/*.hglsl: compiled into the .spv files, not read at run time
+DROPPED_SHADER_SOURCES = (
+    "shaders/include/fog_policy.hglsl",
+    "shaders/include/light_pool_attenuation.hglsl",
+    "shaders/vulkan/atmosphere_luts.comp",
+    "shaders/vulkan/atmosphere_luts.frag",
+    "shaders/vulkan/cloud_shadow.frag",
+    "shaders/vulkan/color_prop_tier1.frag",
+    "shaders/vulkan/color_prop_tier1.vert",
+    "shaders/vulkan/fog_oob.frag",
+    "shaders/vulkan/fullscreen_tri.vert",
+    "shaders/vulkan/hud_tex.frag",
+    "shaders/vulkan/hzb_reduce.comp",
+    "shaders/vulkan/include/atmosphere.glsl",
+    "shaders/vulkan/include/cloud_field.glsl",
+    "shaders/vulkan/include/fog_froxel.glsl",
+    "shaders/vulkan/include/rock_ellipsoid.glsl",
+    "shaders/vulkan/include/rt_sun_shadow.glsl",
+    "shaders/vulkan/include/rt_terrain_sun_cache.glsl",
+    "shaders/vulkan/include/terrain_cliff_material.glsl",
+    "shaders/vulkan/include/terrain_frame_ubo_vk.glsl",
+    "shaders/vulkan/include/terrain_frame_ubo_vk.slang",
+    "shaders/vulkan/include/terrain_hires_near_vs.glsl",
+    "shaders/vulkan/include/terrain_visual_surface.glsl",
+    "shaders/vulkan/include/vegetation_vk.glsl",
+    "shaders/vulkan/mech_tier1.frag",
+    "shaders/vulkan/output_transform.glsl",
+    "shaders/vulkan/postprocess_visual.frag",
+    "shaders/vulkan/rt_terrain_sun_bake.comp",
+    "shaders/vulkan/screen_shadow_csm.frag",
+    "shaders/vulkan/screen_shadow_soften.frag",
+    "shaders/vulkan/terrain/axis.slang",
+    "shaders/vulkan/terrain/concrete_detail.slang",
+    "shaders/vulkan/terrain/debug_view.slang",
+    "shaders/vulkan/terrain/edge_haze.slang",
+    "shaders/vulkan/terrain/fog_policy.slang",
+    "shaders/vulkan/terrain/glsl_compat.slang",
+    "shaders/vulkan/terrain/ground_lighting.slang",
+    "shaders/vulkan/terrain/ground_shadow.slang",
+    "shaders/vulkan/terrain/light_pool_attenuation.slang",
+    "shaders/vulkan/terrain/lighting.slang",
+    "shaders/vulkan/terrain/mover_shadow.slang",
+    "shaders/vulkan/terrain/noise.slang",
+    "shaders/vulkan/terrain/terrain_cement_art.slang",
+    "shaders/vulkan/terrain/terrain_cliff_material.slang",
+    "shaders/vulkan/terrain/terrain_cliff_math.slang",
+    "shaders/vulkan/terrain/terrain_cliff_surface.slang",
+    "shaders/vulkan/terrain/terrain_detail_clamp.slang",
+    "shaders/vulkan/terrain/terrain_detail_normal.slang",
+    "shaders/vulkan/terrain/terrain_frame.slang",
+    "shaders/vulkan/terrain/terrain_hex_tiling.slang",
+    "shaders/vulkan/terrain/terrain_light_pool.slang",
+    "shaders/vulkan/terrain/water_reactive.slang",
+    "shaders/vulkan/terrain/world_patch_noise.slang",
+    "shaders/vulkan/terrain_baked_detail.slang",
+    "shaders/vulkan/terrain_decal_tier1.frag",
+    "shaders/vulkan/terrain_overlay_tier1.frag",
+    "shaders/vulkan/terrain_sun_vbo.slang",
+    "shaders/vulkan/terrain_tier1.frag",
+    "shaders/vulkan/terrain_tier1_baked.frag.slang",
+    "shaders/vulkan/terrain_tier1_baked_rt.frag.slang",
+    "shaders/vulkan/vfx_particle.frag",
+    "shaders/vulkan/vfx_particle.vert",
+    "shaders/vulkan/vfx_vegetation.frag",
+    "shaders/vulkan/volumetric_fog.frag",
+    "shaders/vulkan/water_geom.frag",
+)
+
+# shaders/spv: the GL-era SPIR-V pilot package (tools/shader_offline_build, scripts/check_shader_interface.py only; its gate is off and the GL backend is gone)
+DROPPED_SPV_PACKAGE = (
+    "shaders/spv/mech.frag.default.dbbae7d3.spv",
+    "shaders/spv/mech.frag.default.json",
+    "shaders/spv/mech.vert.default.json",
+    "shaders/spv/spirv_index.json",
+    "shaders/spv/spirv_package.json",
+)
+
+# data/tree_maker/SHA256SUMS: written by tools/blender_pipeline/tree_maker, read by no engine code (the engine reads models.json and mapping.json only; release_asset_guard checks manifest.json)
+DROPPED_TREE_SUMS = (
+    "data/tree_maker/SHA256SUMS",
+)
+DROPPED_UNREAD = {name.casefold() for name in (*DROPPED_SHADER_SOURCES, *DROPPED_SPV_PACKAGE, *DROPPED_TREE_SUMS)}
 PREVIOUS_NAME = re.compile(r"mc2-(?:base|campaigns)-pt\d+\.zip")
 PUBLISHED_UPDATE = re.compile(rf"{UPDATE_STEM}-\d+\.\d+\.\d+\.zip")
 
@@ -521,7 +609,7 @@ def leftover_allowed(key: str, member: Member, prior: dict[str, Member], head: d
     if base is not None and (base.size, base.crc) == (member.size, member.crc):
         return True
     # modkit/ is not exempt as a whole: the update ships only the modkit files still at HEAD (the head clause).
-    return key in NOTICES or key.startswith("licenses/") or key == EXTRAS_PAK \
+    return key in NOTICES or key.startswith("licenses/") or key == EXTRAS_PAK or key in DROPPED_UNREAD \
         or key in {name.casefold() for name in (*GUIDES, *ENGINE_FILES, "CREDITS.txt", *head)}
 
 

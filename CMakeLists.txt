@@ -7,7 +7,7 @@ if(CMAKE_VERSION VERSION_LESS 3.25)
 endif()
 cmake_policy(SET CMP0079 NEW)
 include(cmake/Mc2Vcpkg.cmake)
-project(mc2 VERSION 0.1.4)
+project(mc2 VERSION 0.2.0)
 include(cmake/Mc2WinResources.cmake)  # enable_language(RC) on Windows + mc2_add_win32_resources()
 include(cmake/Mc2PdbSlim.cmake)       # mc2_slim_pdb(): fresh PDB per link + stripped PDB for installs and releases
 include(cmake/Mc2LinkPriority.cmake)  # mc2_link_priority(): the link a whole build waits for is not idle
