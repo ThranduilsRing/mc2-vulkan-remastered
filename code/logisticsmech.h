@@ -9,6 +9,7 @@
 class LogisticsPilot;
 
 #include"logisticsvariant.h"
+#include "campaign_extra.h"
 
 class LogisticsMech
 {
@@ -83,6 +84,7 @@ class LogisticsMech
 
 		LogisticsVariant* getVariant() { return pVariant; }
 		const LogisticsVariant* getVariant() const { return pVariant; }
+		mc2::extra::Damage damage;	// what earlier missions left on it; always whole unless the campaign says Damage
 
 	
 

@@ -1,4 +1,5 @@
 #include "../mclib/campaign_mod_catalogue.h"
+#include "campaign_extra_game.h"
 // LogisticsData: removeMechsInForceGroup, pilot ranking, save / load, setMissionCompleted and the mech / pilot / variant lookups.
 // Declared in the class headers; shared names in logisticsdata_internal.h.
 #include "pilot_pick.h"
@@ -296,6 +297,7 @@ long	LogisticsData::save( FitIniFile& file )
 			(*mIter)->save( file, mechCount++ );
 		}
 
+	if ( !saveExtra( file ) ) return BAD_WRITE_ERR;
 	if ( file.writeFailed() ) return BAD_WRITE_ERR;   // a refused or short write above (the sub-saves' results are not returned)
 
 	switch (mc2::career::save(file, career, careerRaw, careerRawLost))
@@ -317,6 +319,7 @@ long	LogisticsData::save( FitIniFile& file )
 void LogisticsData::resetCampaignRoster()
 {
 	clearInventory();
+	extra = {};
 	vehicleStock.held.clear();
 	deployedMechSnapshot.clear();
 	layoutNotes.clear();
@@ -581,6 +584,7 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 
 	// load inventory: a mech that cannot come back as saved is reported, never dropped silently
 	int count = 0;
+	std::vector<LogisticsMech*> byEntry( static_cast<std::size_t>( inventoryCount ) );
 	for (int i = 0; i < inventoryCount; i++ )
 	{
 		mc2::fmt::to_buf(tmp, "Inventory{:d}", mc2::fmt::as_i32(i)) ;
@@ -591,8 +595,11 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 			continue;
 		}
 
+		const auto had = inventory.size();
 		(void)loadMech( file, count );   // the outcome is recorded in restoreReport
+		if ( inventory.size() > had ) byEntry[i] = inventory.back().get();
 	}
+	loadExtra( file, byEntry );
 	restoreReport.inventoryEntries = inventoryCount;
 	restoreReport.loaded = static_cast<long>( std::ssize( inventory ) );
 	MC2_LOG(Core, Info, "logistics: save inventory restored entries={} loaded={}", inventoryCount, restoreReport.loaded);
@@ -976,12 +983,15 @@ void	LogisticsData::setMissionCompleted( )
 #ifndef VIEWER
 	const auto observation = objectiveObservation();
 	const int beforeMission = observation ? getCBills() : 0;
+	extra.lastBonus = dropBonus();	// before the next mission's limit counts
+	const bool keepDamage = missionInfo->linear().damage, keepWounds = missionInfo->linear().wounds;
 	missionInfo->setMissionComplete();
 	if (observation) {
 		observation->Emit("resolve", 0, std::format("{{\"scope\":\"cbills\",\"stage\":\"mission\",\"old\":{},\"new\":{}}}", beforeMission, getCBills()));
 	}
 
 	rpJustAdded = 0;
+	if ( extra.lastBonus ) addCBills( static_cast<int>( extra.lastBonus ) );
 
 	for ( auto iter = pilots.begin(); iter != pilots.end(); ++iter )
 		{
@@ -1098,6 +1108,7 @@ void	LogisticsData::setMissionCompleted( )
 						removeMechFromInventory( pMech->getName().c_str(), pMover->getPilot()->getName() );
 						LogisticsVariant* pVar = getVariant( (static_cast<BattleMech*>(pMover))->variantName ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
 						addMechToInventory( pVar, ForceGroupCount++, pPilot, base, highlight1, highlight2 );
+						if ( keepDamage && pVar ) inventory.back()->damage = mc2::extra::damageOf( *static_cast<BattleMech*>( pMover ) );
 						if ( pPilot && !footHidden( pVar ) )   // a hidden foot unit takes no pilot
 							pPilot->setUsed( true );
 
@@ -1132,6 +1143,7 @@ void	LogisticsData::setMissionCompleted( )
 						if ( pVariant )
 						{
 							addMechToInventory( pVariant, ForceGroupCount++, pPilot, base, highlight1, highlight2 );
+							if ( keepDamage ) inventory.back()->damage = mc2::extra::damageOf( *static_cast<BattleMech*>( pMover ) );
 							if ( pPilot && !footHidden( pVariant ) )   // a hidden foot unit takes no pilot
 								pPilot->setUsed( true );
 
@@ -1142,11 +1154,15 @@ void	LogisticsData::setMissionCompleted( )
   				if ( pPilot )
 				{
 					pPilot->update( pMover->getPilot() );
+					if ( keepWounds ) pPilot->wounds = std::clamp( static_cast<int>( pMover->getPilot()->getWounds() ), 0, mc2::extra::maxWounds );
 
 				}
 			}
 		}
 	}
+	if ( keepWounds )
+		for ( LogisticsPilot& p : pilots )
+			p.wounds = std::max( 0, p.wounds - static_cast<int>( p.isUsed() ? missionInfo->linear().healUsed : missionInfo->linear().healRested ) );
 
 #endif
 }

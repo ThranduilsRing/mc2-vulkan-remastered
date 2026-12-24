@@ -101,7 +101,25 @@ std::expected<void, long> LogisticsMissionInfo::init( FitIniFile& file )
 	bMultiplayer = 0;
 	campaignName = mc2::str::from_c( file.getFilename() );
 	linearRules = {};
-	if ( NO_ERR == file.seekBlock( "Linear" ) ) file.readIdBoolean( "VehiclesOnce", linearRules.vehiclesOnce );
+	if ( NO_ERR == file.seekBlock( "Linear" ) )
+	{
+		Linear& l = linearRules;
+		file.readIdBoolean( "VehiclesOnce", l.vehiclesOnce );
+		file.readIdLong( "BonusPer5Tons", l.bonusPer5Tons );
+		file.readIdBoolean( "SaveExtra", l.saveExtra );
+		if ( l.saveExtra )
+		{
+			file.readIdBoolean( "Damage", l.damage );
+			file.readIdBoolean( "Wounds", l.wounds );
+			file.readIdBoolean( "Stock", l.stock );
+			file.readIdLong( "HealRested", l.healRested );
+			file.readIdLong( "HealUsed", l.healUsed );
+			file.readIdLong( "RepairArmor", l.repair.armor );
+			file.readIdLong( "RepairStructure", l.repair.structure );
+			file.readIdLong( "RepairEngine", l.repair.engine );
+		}
+		for ( long* n : { &l.bonusPer5Tons, &l.healRested, &l.healUsed, &l.repair.armor, &l.repair.structure, &l.repair.engine } ) *n = std::clamp( *n, 0L, 100'000L );
+	}
 	// read the number of mission groups
 	file.seekBlock("Campaign" );
 

@@ -30,7 +30,17 @@ also with Purchase All, which then offers everything the campaign's own files li
 variant named here is sold in the named variants only, also one that its chassis file marks `hidden`.
 
 The campaign file of a linear campaign: `l Places` in a mission's block (units it takes, up to 12); block `[Linear]`: `b VehiclesOnce = TRUE` (a vehicle
-is gone after the mission it was used in). A purchase file may list vehicle files in `[Mechs]` too; the campaign then sells them whatever the player's rules say.
+is gone after the mission it was used in), `l BonusPer5Tons` (paid after a won mission for every 5 tons under the drop limit; key `bonus` on the result page).
+With `b SaveExtra = TRUE` it may also say `b Damage`, `b Wounds`, `b Stock` = TRUE:
+- Damage: what a 'Mech lost stays until it is repaired; `l RepairArmor`, `l RepairStructure`, `l RepairEngine` = the price of one point or hit. Actions
+  `repair`, `repairall`; keys `damaged`, `repaircost`, `cond.armor`, `cond.internal`, `cond.engine` (percent left) of a unit, `repairallcost`. It lowers the price of a sale.
+- Wounds: a pilot keeps them; `l HealUsed`, `l HealRested` = points healed after each won mission. Keys `wounds`, `health` (6 = well).
+- Stock: the shop sells only the pieces of the block `[Stock]` of the purchase files (`st Unit0` = variant name, `l Count0`), each file added once; key `avail`.
+
+Only `SaveExtra` changes the save: one block `[CampaignExtra]` (code/campaign_extra.h). Without it the save is what it always was. A missing or damaged block
+never refuses a load. A game older than this drops the block when it saves again: then units are whole and pilots well. Say so in the mod's own text.
+
+More on vehicles: A purchase file may list vehicle files in `[Mechs]` too; the campaign then sells them whatever the player's rules say.
 
 `start.fit` in the same folder gives a new campaign its force: in the block named like the first mission `st Unit0` (chassis file, or `first|second`),
 `l Variant0` (variant number of that chassis), `st Pilot0` (warrior file), up to 11, and `l CBills`. The units stand in the first force groups.

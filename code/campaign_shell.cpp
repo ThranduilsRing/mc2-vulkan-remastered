@@ -2,6 +2,8 @@
 // Every price, limit and refusal comes from LogisticsData; this file decides nothing about the game.
 #include "campaign_shell.h"
 #include <chrono>
+#include "campaign_extra_game.h"
+#include "logisticsmissioninfo.h"
 #include <cmath>
 #include <ctime>
 #include <filesystem>
@@ -84,6 +86,8 @@ void addPilot( Row& r, LogisticsPilot* p )
 	r.value["pilotfile"] = mc2::str::file_stem( p->getFileName() );
 	r.value["rank"] = rank;
 	if ( p->isDead() ) r.value["dead"] = "1";
+	if ( p->wounds ) r.value["wounds"] = std::to_string( p->wounds );
+	r.value["health"] = std::to_string( mc2::extra::maxWounds + 1 - p->wounds );
 	r.value["gunnery"] = whole( p->getGunnery() );
 	r.value["piloting"] = whole( p->getPiloting() );
 	r.value["kills"] = std::to_string( p->getMechKills() + p->getVehicleKills() + p->getInfantryKills() );
@@ -400,6 +404,7 @@ private:
 			LogisticsVariant* v = ld->getVariant( m->variantName ).transform( []( auto ref ) { return &ref.get(); } ).value_or( nullptr );
 			if ( !v || ld->footHidden( v ) ) continue;
 			ld->addMechToInventory( v, static_cast<LogisticsPilot*>( nullptr ), 0 );
+			if ( ld->campaignInfo().linear().damage && !ld->getInventory().empty() ) ld->getInventory().back()->damage = mc2::extra::damageOf( *m );
 			addVariant( salvage_.emplace_back(), v, page_.bullet );
 		}
 		mc2::fmt::print_out( "[CAMPAIGN_SHELL] salvage={} reward={} cbills={}\n", salvage_.size(), reward_, ld->getCBills() );
@@ -452,6 +457,13 @@ private:
 		if ( key.starts_with( "lost." ) ) { const auto f = lost_units_.find( key.substr( 5 ) ); return std::to_string( f == lost_units_.end() ? 0 : f->second ); }
 		if ( key == "canlaunch" ) return launchRefusal().empty() ? "1" : "";
 		if ( key == "won" ) return won_ ? "1" : "";
+		if ( key == "bonus" ) return ld->extra.lastBonus ? std::to_string( ld->extra.lastBonus ) : "";
+		if ( key == "repairallcost" )
+		{
+			long sum = 0;
+			for ( LogisticsMech* m : ld->getInventory() ) sum += ld->repairCost( *m );
+			return sum ? std::to_string( sum ) : "";
+		}
 		if ( key == "reward" ) return std::to_string( reward_ );
 		return {};
 	}
@@ -497,6 +509,7 @@ private:
 			for ( int i = 0; i < count && i < static_cast<int>( pool.size() ); ++i )
 			{
 				addVariant( out.emplace_back(), pool[i], page_.bullet );
+				if ( const auto left = ld->extra.stock.find( pool[i]->getName() ); left != ld->extra.stock.end() ) out.back().value["avail"] = std::to_string( left->second );
 				out.back().value["affordable"] = ld->canPurchaseMech( pool[i] ) ? "1" : "";
 			}
 		}
@@ -516,6 +529,11 @@ private:
 				r.mech = m;
 				addVariant( r, m->getVariant(), page_.bullet );
 				addPilot( r, m->getPilot() );
+				if ( m->damage.any() ) r.value.insert( { { "damaged", "1" }, { "repaircost", std::to_string( ld->repairCost( *m ) ) } } );
+				const auto part = []( int lost, int full ) { return std::to_string( full > 0 ? std::max( 0, 100 - 100 * lost / full ) : 100 ); };
+				r.value["cond.armor"] = part( m->damage.armorLost(), m->damage.armorFull );
+				r.value["cond.internal"] = part( m->damage.structureLost(), m->damage.structureFull );
+				r.value["cond.engine"] = part( m->damage.engine, 3 );
 			}
 		}
 		else if ( source == "pilots" || source == "flown" )
@@ -607,7 +625,10 @@ private:
 		if ( lance.empty() ) return "Deploy at least one unit.";
 		if ( ld->isOverDropLimit() ) return "The drop weight is over the limit.";
 		for ( LogisticsMech* m : lance )
+		{
 			if ( !m->getPilot() && !ld->isVehicleUnit( m ) ) return "Every 'Mech needs a pilot.";
+			if ( m->damage.wreck ) return m->getName() + " must be repaired first.";
+		}
 		return {};
 	}
 
@@ -695,6 +716,16 @@ private:
 		{
 			if ( !ld->purchaseMech( selected_.variant ) ) note_ = "You cannot pay for this unit.";
 		}
+		else if ( verb == "repair" && selected_.mech && selected_.mech->damage.any() )
+		{
+			if ( ld->repair( *selected_.mech ) ) reselect(); else note_ = "You cannot pay for this repair.";
+		}
+		else if ( verb == "repairall" )
+		{
+			for ( LogisticsMech* m : ld->getInventory() )
+				if ( m->damage.any() && !ld->repair( *m ) ) note_ = "The money is not enough for every repair.";
+			reselect();
+		}
 		else if ( verb == "sell" && selected_.mech && !selected_.mech->getForceGroup() )
 		{
 			if ( ld->sellMech( selected_.mech ) ) { selected_ = {}; lastMech_ = nullptr; }   // another copy of the variant may be the one that went
@@ -722,6 +753,12 @@ private:
 				if ( m->getPilot() == selected_.pilot ) m->setPilot( nullptr );
 			lastMech_->setPilot( selected_.pilot );
 		}
+	}
+
+	void reselect()   // the selected unit's values changed
+	{
+		for ( Row& r : rows( "units" ) )
+			if ( r.mech && r.mech == selected_.mech ) { selected_ = std::move( r ); return; }
 	}
 
 	bool same( const Row& a ) const

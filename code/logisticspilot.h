@@ -88,6 +88,7 @@ class LogisticsPilot
 		void		setAvailable( bool available ) { bAvailable = available; }
 		bool		isDead() const { return bDead; }
 		bool		justDied() const { return bJustDied; }
+		int			wounds = 0;	// left from earlier missions; always 0 unless the campaign says Wounds
 		void		setJustDied( bool bdied){ bJustDied = bdied; }
 		long		getPhotoIndex() const { return photoIndex; }
 

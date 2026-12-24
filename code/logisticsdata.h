@@ -51,6 +51,7 @@ public:
     std::optional<std::size_t> starterFailedSig; // roster facts of the last starter grant that found nothing to seat (never saved)
     std::string careerRaw;     // A [Career] block this build could not read, kept verbatim so the next save does not destroy it.
     bool campaignChosen = false; // chosenCampaign()
+    mc2::extra::State extra;   // [CampaignExtra] of the save: stock, last bonus (campaign_extra.h)
     bool careerRawLost = false; // The loaded save had one too large to keep: saves are refused rather than drop it (career_archive.h).
 
 	struct Building;
@@ -246,6 +247,15 @@ public:
 
 	int					getPurchasableMechs( LogisticsVariant**, int& count );
 	std::expected<void, int> canPurchaseMech( LogisticsVariant* pVar );
+	// Rules of an original that MC2 does not have (campaign_extra.cpp); without the campaign's switches they change nothing.
+	bool				inStock( const LogisticsVariant* v ) const;
+	long				dropBonus() const;
+	long				repairCost( const LogisticsMech& mech ) const;
+	bool				repair( LogisticsMech& mech );	// false = too expensive
+	bool				saveExtra( FitIniFile& file );
+	void				loadExtra( FitIniFile& file, const std::vector<LogisticsMech*>& entries );	// entries = the units by their number in the save
+	void				addStock( FitIniFile& purchase, const std::string& name );
+	const LogisticsMissionInfo&	campaignInfo() const { return *missionInfo; }
 	std::expected<void, int> purchaseMech( LogisticsVariant* pVar );
 	std::expected<void, int> sellMech( LogisticsMech* pVar );
 	int					getEncyclopediaMechs( const LogisticsVariant**, int& count );

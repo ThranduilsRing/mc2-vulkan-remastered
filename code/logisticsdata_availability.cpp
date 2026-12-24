@@ -265,6 +265,7 @@ long LogisticsData::updateAvailability()
 			newMechAvailableCount++;
 	}
 
+	addStock( file, std::filesystem::path( purchaseFileName ).stem().string() );
 	if ( newMechAvailableCount != oldMechAvailableCount )
 		bNewMechs = true;
 	else

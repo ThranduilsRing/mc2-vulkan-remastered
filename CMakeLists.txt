@@ -688,6 +688,7 @@ set(SOURCES
     code/mechlopedia.cpp
     code/mechpurchasescreen.cpp
     code/campaign_shell.cpp
+    code/campaign_extra.cpp
     code/missionbegin.cpp
     code/missionbriefingscreen.cpp
     "code/autosave.cpp"
