@@ -423,7 +423,7 @@ std::vector<std::string> modelOverrideMountOrder(std::string_view activeMod, std
         size_t j = all.find_first_of(",;", i);
         if (j == std::string::npos) j = all.size();
         std::string d = trimSource(std::string_view(all).substr(i, j - i));
-        if (!d.empty() && std::find(deps.begin(), deps.end(), d) == deps.end()) deps.push_back(d);
+        if (!d.empty() && d != mc2::mods::kChosenPacks && std::find(deps.begin(), deps.end(), d) == deps.end()) deps.push_back(d);
         i = j + 1;
     }
     std::vector<std::string> out;

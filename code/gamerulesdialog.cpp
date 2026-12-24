@@ -185,6 +185,7 @@ bool GameRulesDialog::init()
 	// A hidden button still hit-tests: the mods column's copies of the AI boxes sit over its mod rows and forwarded their clicks to the rules
 	// column (a mod-row click switched AI BEHAVIOUR to TECHBRAIN and opened the level list). Nothing in refreshMods re-enables them.
 	for ( const char* k : kAiKeys ) d->modsPanel.setDefsElementDisabled( aiKey( k ), true );
+	if ( !d->options.init() ) MC2_LOG( Ui, Warn, "[GAME_RULES] mcl_campaign_options defs page not available; campaigns open the full list" );
 	s_instance = std::move( d );
 	return true;
 }
@@ -215,6 +216,35 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 	bDone = false;
 	advancedOpen = false;
 	advancedNotice.clear();
+	fromOptions = optionsOpen = ( campaignStart || runningCampaign ) && options.hasDefsUiPage();
+	if ( fromOptions )
+	{
+		const std::string mod = stagedMod.value_or( PlayerFrontEnd::activeModId() );
+		mc2::choices::Campaign campaign;
+		campaign.addons = addons();
+		campaign.running = runningCampaign;
+		campaign.base.ai = mc2::rules::newCampaignDefaults( stockCampaign ).ai;
+		for ( const char* id : { "bt2018_mechs", "mw5-vehicles", "mw5_mechs" } )
+			if ( std::error_code ec; std::filesystem::exists( std::filesystem::path( "mods" ) / id / "mod.json", ec ) ) campaign.autoPacks.emplace_back( id );
+		if ( !mod.empty() )
+		{
+			mc2::mods::needs( "mods", mod, campaign.needs );
+			if ( !campaignBase.empty() ) { campaign.needs.insert( campaignBase ); mc2::mods::needs( "mods", campaignBase, campaign.needs ); }
+			std::ifstream own( std::filesystem::path( "mods" ) / mod / "data" / "config" / "game_rules.cfg", std::ios::binary ); // data-path-seam: the picked campaign's own rules, not mounted yet // path-audit: loose-only
+			std::stringstream text;
+			text << own.rdbuf();
+			std::vector<std::string> changed, problems;
+			mc2::rules::applyModRulesText( campaign.base, text.str(), changed, problems );
+		}
+		options.open( working, std::move( campaign ), campaignStart, stockCampaign );
+	}
+	// As the ADVANCED list of the campaign options screen this page has BACK, one RESET and the BattleTech preset; that screen has the START button.
+	setDefsElementVisible( "game.mcl_gamerules.button.accept", !fromOptions );
+	setDefsElementDisabled( "game.mcl_gamerules.button.accept", fromOptions );
+	modsPanel.setDefsElementVisible( "game.mcl_gamerules.button.defaults", !fromOptions );
+	modsPanel.setDefsElementDisabled( "game.mcl_gamerules.button.defaults", fromOptions );
+	setDefsElementText( "game.mcl_gamerules.button.defaults", fromOptions ? "RESET ALL" : "DEFAULTS" );
+	setDefsElementText( "game.mcl_gamerules.button.advanced", fromOptions ? "FINE TUNING" : "ADVANCED" );
 	refreshRows();
 	soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
 	gos_KeyboardFlush();
@@ -472,6 +502,13 @@ void GameRulesDialog::cycleRow( std::size_t row )
 int GameRulesDialog::handleMessage( unsigned long, unsigned long who )
 {
 	if ( bDone ) return 0;
+	if ( fromOptions && !optionsOpen && ( who == kLaunch || who == YES || who == kBack || who == NO ) )
+	{
+		optionsOpen = true;	// the ADVANCED list goes back to the options screen with its changes
+		aiOpen = false;
+		options.returned();
+		return 0;
+	}
 	const bool header = who == kRowBase + kDifficultySlot;	// the AI DIFFICULTY list's own header: opens or closes it
 	if ( who >= kAiStock && who < kAiOption + mc2::rules::kTechBrainLevels || header )
 	{
@@ -507,6 +544,7 @@ int GameRulesDialog::handleMessage( unsigned long, unsigned long who )
 		auto mods = working.mods;
 		working = mc2::rules::newCampaignDefaults( stockCampaign );
 		working.mods = std::move(mods);
+		if ( fromOptions ) options.reset();
 	}
 	else if ( who == kAdvanced )
 	{
@@ -528,6 +566,7 @@ int GameRulesDialog::handleMessage( unsigned long, unsigned long who )
 		if ( working.mods.empty() ) working.mods = "-";
 		// AMMUNITION is a preference, not a rule: it applies on ACCEPT only, like the rows, and is saved with the options.
 		if ( ammoUnlimited != prefs.useUnlimitedAmmo ) { prefs.useUnlimitedAmmo = ammoUnlimited; (void)prefs.save(); }
+		if ( fromOptions && options.difficulty() != prefs.GameDifficulty ) { prefs.GameDifficulty = options.difficulty(); (void)prefs.save(); }
 		status = YES;
 		bDone = true;
 	}
@@ -577,6 +616,15 @@ void GameRulesDialog::update()
 {
 	if ( bDone ) return;
 	menuBackground.update();
+	if ( optionsOpen )
+	{
+		const auto pressed = options.step();
+		if ( pressed == CampaignOptions::Pressed::None ) return;
+		soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
+		if ( pressed == CampaignOptions::Pressed::Advanced ) { optionsOpen = false; aiHold = 8; refreshRows(); }
+		else handleMessage( 0, pressed == CampaignOptions::Pressed::Start ? kLaunch : kBack );
+		return;
+	}
 	if ( advancedOpen )
 	{
 		// Modal: the panel (drawAdvanced) owns the pointer; the page behind neither highlights nor clicks. Esc closes the panel, not the dialog.
@@ -669,6 +717,12 @@ void GameRulesDialog::render()
 	gos_SetHudScaleExempt( true );
 	GUI_RECT rect = { 0, 0, Environment.screenWidth, Environment.screenHeight };
 	drawRect( rect, 0xaf000000 );
+	if ( optionsOpen )
+	{
+		options.draw();
+		gos_SetHudScaleExempt( false );
+		return;
+	}
 	LogisticsScreen::render( 0, 0 );
 	// Default mark (orange tick above the groove) and the keyboard focus outline, per slider row.
 	for ( std::size_t i = 0; i < mc2::rules::kRuleCount; ++i )

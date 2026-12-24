@@ -38,6 +38,7 @@ struct Addon {
     std::set<std::string> files;
     std::vector<std::string> layers;
     bool base = false; // type=dependency compat base (MC2X/MCO): mounts below every other add-on
+    bool units = false; // adds or changes mechs or vehicles: a box of its own on the campaign options screen
 };
 inline std::string conflict(const Addon& candidate, const std::vector<Addon>& addons, std::string_view selection) {
     for (const auto& other : addons) {
@@ -48,11 +49,15 @@ inline std::string conflict(const Addon& candidate, const std::vector<Addon>& ad
     }
     return {};
 }
-// True when two selections mount different layers: only catalogue add-ons count, the "@" built-ins are live rules that need no remount.
+// Packs that mount in every game when installed; the add-on list hides them. kChosenPacks in a selection turns that off: they mount only when the
+// selection names them (VANILLA ONLY and the campaign options screen). A save from before it has no such entry and keeps its packs.
+inline constexpr std::string_view kChosenPacks = "@chosen-packs";
+inline bool autoPack(std::string_view id) { return id == "bt2018_mechs" || id == "mw5_mechs" || id == "mw5-vehicles"; }
+// True when two selections mount different layers: only add-ons and kChosenPacks count, the "@" built-ins are live rules that need no remount.
 inline bool layerSelectionDiffers(std::string_view a, std::string_view b) {
     auto layers = [](std::string_view ids) {
         std::set<std::string> out;
-        for (auto& id : split(ids)) if (!id.starts_with('@')) out.insert(std::move(id));
+        for (auto& id : split(ids)) if (!id.starts_with('@') || id == kChosenPacks) out.insert(std::move(id));
         return out;
     };
     return layers(a) != layers(b);
@@ -115,13 +120,15 @@ inline std::string dependencies(std::string_view mounted, std::string_view selec
     auto isBase = [&](std::string_view id) { return std::any_of(addons.begin(), addons.end(), [&](const auto& a) { return a.id == id && a.base; }); };
     // Priority is highest-first: add-ons ahead of the compat bases, so e.g. magic weapons override the base's compbas/effects.
     for (const bool basePass : {false, true})
-    for (const auto& id : split(selection)) if (!id.starts_with('@') && isBase(id) == basePass) {
+    for (const auto& id : split(selection)) if (!id.starts_with('@') && !autoPack(id) && isBase(id) == basePass) {
         if (!selected(result, id)) append(id);
         for (const auto& addon : addons) if (addon.id == id)
             for (const auto& layer : addon.layers) if (!selected(result, layer)) append(layer);
     }
     for (const auto& id : split(mounted))
-        if (!selected(result, id) && std::none_of(addons.begin(), addons.end(), [&](const auto& a) { return a.id == id; })) append(id);
+        if (id != kChosenPacks && !autoPack(id) && !selected(result, id) && std::none_of(addons.begin(), addons.end(), [&](const auto& a) { return a.id == id; })) append(id);
+    // Lowest, where these packs also mount by themselves.
+    for (const auto& id : split(selection)) if ((autoPack(id) || id == kChosenPacks) && !selected(result, id)) append(id);
     return result;
 }
 } // namespace mc2::mods

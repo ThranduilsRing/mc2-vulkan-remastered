@@ -1311,7 +1311,7 @@ void MainMenu::update()
 			else if ( dlg->getStatus() == LogisticsScreen::YES )
 			{
 				mc2::rules::GameRules chosen = dlg->rules();
-				prefs.gameRules = chosen;	// remembered as the next new campaign's starting point
+				prefs.gameRules = dlg->remembered();	// what the next new campaign's options start from
 				(void)prefs.save();
 				const PlayerFrontEnd::ModLayers mounted{ PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps() };
 				const ModSwitchLoad load( "campaign_start.mount" );

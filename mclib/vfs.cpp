@@ -1065,7 +1065,8 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
     if (stockMode) {
         // Stock campaign: no active mod. Add-on layers (MC2_MOD_DEPS) may still mount
         // (e.g. "stock + Omnitech mechs"). With NO deps either, this is pure base game.
-        if (installedAssets.empty() && mc2::gate::str<"MC2_MOD_DEPS">().empty()) {
+        const std::string named = mc2::gate::str<"MC2_MOD_DEPS">();
+        if (installedAssets.empty() && (named.empty() || named == mc2::mods::kChosenPacks)) {
             mc2::fmt::print_out("[mod] base game mode (MC2_ACTIVE_MOD not set, MC2_MOD_DEPS not set)\n");
             fflush(stdout);
             crashbundle_note_system("mods", "none");
@@ -1133,7 +1134,7 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
             size_t b = d.find_last_not_of(" \t");
             if (a != std::string::npos) {
                 d = d.substr(a, b - a + 1);
-                if (!d.empty() && std::find(deps.begin(), deps.end(), d) == deps.end())
+                if (!d.empty() && d != mc2::mods::kChosenPacks && std::find(deps.begin(), deps.end(), d) == deps.end())
                     deps.push_back(d);
             }
             i = j + 1;
