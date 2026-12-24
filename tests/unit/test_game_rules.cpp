@@ -1607,7 +1607,9 @@ TEST_CASE("game rules: the campaign options screen: vanilla means no packs, one 
         CHECK(ch::unitTick(c, g, running[1]) == ch::Tick::On);
     }
     // An MC1 or MW4 campaign: the MC2 mech pack is always off and cannot be ticked.
-    CHECK(ch::otherGameCampaign("mw4-campaign", "") && ch::otherGameCampaign("x", "MechCommander 1") && !ch::otherGameCampaign("MC2X-a", "MC2X"));
+    CHECK(ch::otherGameCampaign("mw4-campaign", ""));
+    CHECK(ch::otherGameCampaign("x", "MechCommander 1"));
+    CHECK_FALSE(ch::otherGameCampaign("MC2X-a", "MC2X"));
     c.otherGame = true;
     g = {};
     g.mods = "compat-core,@chosen-packs";
