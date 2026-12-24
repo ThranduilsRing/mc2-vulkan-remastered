@@ -11,6 +11,7 @@
 #include "EditorInterface_internal.h"
 #include "../RenderCore/axis_convert.h"
 #include "Gates/gate.h"
+#include "tga_scratch.h"
 
 
 // ---------------------------------------------------------------------------
@@ -531,38 +532,32 @@ int EditorInterface::SaveAs()
 		FullPathFileName newBaseFile;
 		newBaseFile.init(terrainPath,name2,".tga");
 		
-		SetFileAttributes(newBaseFile,FILE_ATTRIBUTE_NORMAL);
-		CopyFile(oldBaseFile,newBaseFile,false);
+		mc2::cache::copyFile(oldBaseFile,newBaseFile);   // 1104 r2: replaces the name, never writes through a link to the seed's file
 		
 		oldBaseFile.init(terrainPath,name,".height.tga");
 		newBaseFile.init(terrainPath,name2,".height.tga");
 		
-		SetFileAttributes(newBaseFile,FILE_ATTRIBUTE_NORMAL);
-		CopyFile(oldBaseFile,newBaseFile,false);
+		mc2::cache::copyFile(oldBaseFile,newBaseFile);
 		
 		oldBaseFile.init(texturePath,name,".tga");
 		newBaseFile.init(texturePath,name2,".tga");
 		
-		SetFileAttributes(newBaseFile,FILE_ATTRIBUTE_NORMAL);
-		CopyFile(oldBaseFile,newBaseFile,false);
+		mc2::cache::copyFile(oldBaseFile,newBaseFile);
 		
 		oldBaseFile.init(texturePath,name,".burnin.tga");
 		newBaseFile.init(texturePath,name2,".burnin.tga");
 		
-		SetFileAttributes(newBaseFile,FILE_ATTRIBUTE_NORMAL);
-		CopyFile(oldBaseFile,newBaseFile,false);
+		mc2::cache::copyFile(oldBaseFile,newBaseFile);
 		
 		oldBaseFile.init(texturePath,name,".detail.tga");
 		newBaseFile.init(texturePath,name2,".detail.tga");
 		
-		SetFileAttributes(newBaseFile,FILE_ATTRIBUTE_NORMAL);
-		CopyFile(oldBaseFile,newBaseFile,false);
+		mc2::cache::copyFile(oldBaseFile,newBaseFile);
 		
 		oldBaseFile.init(texturePath,name,".water.tga");
 		newBaseFile.init(texturePath,name2,".water.tga");
 		
-		SetFileAttributes(newBaseFile,FILE_ATTRIBUTE_NORMAL);
-		CopyFile(oldBaseFile,newBaseFile,false);
+		mc2::cache::copyFile(oldBaseFile,newBaseFile);
 
 		for (long i=0;i<MAX_WATER_DETAIL_TEXTURES;i++)
 		{
@@ -571,8 +566,7 @@ int EditorInterface::SaveAs()
 			oldBaseFile.init(texturePath,name,detailExt);
 			newBaseFile.init(texturePath,name2,detailExt);
 			
-			SetFileAttributes(newBaseFile,FILE_ATTRIBUTE_NORMAL);
-			CopyFile(oldBaseFile,newBaseFile,false);
+			mc2::cache::copyFile(oldBaseFile,newBaseFile);
 		}
 
      	EditorData::instance->save( pFile );

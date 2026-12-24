@@ -121,8 +121,6 @@ void TerrainColorMap::refractalizeBaseMesh (mc2::czstring fileName, long Thresho
 	FullPathFileName OEMheightName;
 	OEMheightName.init(terrainPath,fileName,".tga");
 	
-	mc2::platform::ResetFileAttributes(OEMheightName);
- 	
 	TGAFileHeader tgaOutput;
 	tgaOutput.cm_entry_size = 0;
 	tgaOutput.cm_first_entry = 0;
@@ -137,18 +135,13 @@ void TerrainColorMap::refractalizeBaseMesh (mc2::czstring fileName, long Thresho
 	tgaOutput.x_origin = 0;
 	tgaOutput.y_origin = 0;
 
-	File OEMtgaFile;
-	long result = OEMtgaFile.create(OEMheightName);
-	if (result != NO_ERR)
+	// 1104 r2: replaced as a whole (a temporary file, one rename), never truncated in place: the name may be a hard link to the seed's.
+	if (!mc2::cache::write(OEMheightName, {{&tgaOutput, sizeof(TGAFileHeader)},
+		{sourceData, static_cast<std::size_t>(Terrain::realVerticesMapSide) * static_cast<std::size_t>(Terrain::realVerticesMapSide)}}))
 	{
 		mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(OEMheightName), "cannot regenerate height map");
 		return;
 	}
-	
-	OEMtgaFile.write(reinterpret_cast<MemoryPtr>(&tgaOutput),sizeof(TGAFileHeader));
-	OEMtgaFile.write(sourceData,Terrain::realVerticesMapSide * Terrain::realVerticesMapSide);
-	
-	OEMtgaFile.close();
  	
 	long edgeSize = (numTexturesAcross * COLOR_MAP_RES);
 	std::vector<float> dstStore(static_cast<size_t>(edgeSize) * static_cast<size_t>(edgeSize));
@@ -166,8 +159,6 @@ void TerrainColorMap::refractalizeBaseMesh (mc2::czstring fileName, long Thresho
 		
 	FullPathFileName heightName;
 	heightName.init(terrainPath,newName,".tga");
-	
-	mc2::platform::ResetFileAttributes(heightName);
 	
 	std::vector<unsigned char> outputStore(static_cast<size_t>(edgeSize) * static_cast<size_t>(edgeSize));
 	MemoryPtr outputData = outputStore.data();
@@ -196,16 +187,6 @@ void TerrainColorMap::refractalizeBaseMesh (mc2::czstring fileName, long Thresho
 
 	//flipTopToBottom(outputData,8,edgeSize,edgeSize);
 	
-	File tgaFile;
-	result = tgaFile.create(heightName);
-	if (result != NO_ERR)
-	{
-		mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(heightName), "cannot regenerate height map");
-		return;
-	}
-	
-	tgaFile.write(reinterpret_cast<MemoryPtr>(&tgaOutput),sizeof(TGAFileHeader));
-
 	MemoryPtr outputByte = outputData;
 	std::vector<unsigned char> output24Store(static_cast<size_t>(edgeSize) * static_cast<size_t>(edgeSize) * 3);
 	MemoryPtr output24Bit = output24Store.data();
@@ -222,8 +203,12 @@ void TerrainColorMap::refractalizeBaseMesh (mc2::czstring fileName, long Thresho
 		outputByte++;
 	}
 	
-	tgaFile.write(output24Bit,edgeSize * edgeSize * 3);
-	tgaFile.close();
+	if (!mc2::cache::write(heightName, {{&tgaOutput, sizeof(TGAFileHeader)},
+		{output24Bit, static_cast<std::size_t>(edgeSize) * static_cast<std::size_t>(edgeSize) * 3}}))
+	{
+		mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(heightName), "cannot regenerate height map");
+		return;
+	}
 	
 		
 	//ReBurn the shadows.

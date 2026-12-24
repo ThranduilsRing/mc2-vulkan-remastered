@@ -20,6 +20,8 @@
 #include"tgainfo.h"
 #endif
 
+#include "tga_scratch.h"
+
 #ifndef CIDENT_H
 #include"cident.h"
 #endif
@@ -212,14 +214,11 @@ inline void saveTGAFile(MemoryPtr ColorMap, mc2::czstring fileName, long pixelWi
 	FullPathFileName outputName;
 	outputName.init(texturePath,newName,".tga");
 	
-	mc2::platform::MakeLooseFileWritable(outputName, true);
-	
-	File outputFile;
-	outputFile.create(outputName);
-	
-	outputFile.write(reinterpret_cast<MemoryPtr>((&colorMapInfo)),sizeof(TGAFileHeader));
-	outputFile.write(ColorMap,pixelWidth*pixelWidth*sizeof(DWORD));
-	outputFile.close();
+	// 1104 r2: replaced as a whole, never truncated in place. Lane installs link this file to the seed's, and the game reaches this at
+	// mission load whenever a color map is not burned in yet. A file that cannot be replaced is not saved (one log line).
+	if (pixelWidth > 0)
+		mc2::cache::write(outputName, {{&colorMapInfo, sizeof(TGAFileHeader)},
+			{ColorMap, static_cast<std::size_t>(pixelWidth) * static_cast<std::size_t>(pixelWidth) * sizeof(DWORD)}});
 }
 
 #endif // TERRTXM2_INTERNAL_H
