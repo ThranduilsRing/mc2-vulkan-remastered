@@ -59,6 +59,7 @@
 #include "vulkan_mover_shadow.h"
 #include "vulkan_shadow_island_live.h"
 #include "vulkan_terrain_island.h"
+#include "Gates/own/MC2_SHADOW_MOVER_SOFT.h"
 
 namespace mc2vk::rt::scene {
 
@@ -298,7 +299,7 @@ public:
     TerrainGrid terrainGrid;                        // MC2_VK_RT_SELFTEST only
     uint32_t propStride = 0;
     struct SunParamsSlice {
-        std::array<uint32_t, 9> params;
+        std::array<uint32_t, 10> params;
         FrameAlloc slice;
     };
     uint64_t sunParamsFrame = ~0ull;
@@ -1276,8 +1277,9 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     const float sway = mc2::animationsFrozen() ? 0.0f : std::max(0.0f, clock.scenarioTime - (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
     const uint32_t treesPresent = s.tlas && s.treesPresent && mc2::options::current().rtTreeShadows &&
         !mc2_static_prop_has_gpu_tree_lods() ? 1u : 0u;
-    const std::array<uint32_t, 9> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
-        std::bit_cast<uint32_t>(sway), treesPresent, lampShadows ? 1u : 0u, lampMoverMask, std::bit_cast<uint32_t>(treeTopZ(s))};
+    const std::array<uint32_t, 10> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
+        std::bit_cast<uint32_t>(sway), treesPresent, lampShadows ? 1u : 0u, lampMoverMask, std::bit_cast<uint32_t>(treeTopZ(s)),
+        std::bit_cast<uint32_t>(mc2::gate::get<"MC2_SHADOW_MOVER_SOFT">())};
     const auto existing = std::find_if(s.sunParams.begin(), s.sunParams.end(),
         [&](const State::SunParamsSlice& entry) { return entry.params == params; });
     FrameAlloc slice;

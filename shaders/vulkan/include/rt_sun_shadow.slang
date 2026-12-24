@@ -11,6 +11,7 @@ struct SunVboParams {
     uint sunLampShadows;     // night and the player's ray-traced lamp shadow option (lpa_rtLampVisibility)
     uint sunLampMoverMask;   // movers a lamp ray traces (mechs included at night), 0 without a mover TLAS
     float sunMaxTreeTopZ;    // world z above which no tree geometry exists (static tree AABB tops incl. sway padding); 1e9 = unbounded
+    float sunMoverSoft;      // mover sun-disk size as a multiple of moverFrame.sun.w (MC2_SHADOW_MOVER_SOFT); 0 = one hard ray
     uint sunWaterOcc[];      // water-only runtime occupancy tail, empty for other receivers
 };
 [[vk::binding(0, MC2_SUN_TLAS_SET)]] RaytracingAccelerationStructure sunPropTlas;
@@ -290,14 +291,25 @@ float rtSunTreeShadow(float3 worldPos, float3 N, float rayEnd) {
 }
 
 float rtSunMoverHardVisibility(SunRing g) { return rtSunMoverRayBlocked(g.origin, g.L) ? 0.0 : 1.0; }
-// The surface mover term: ONE hard ray along the true sun direction against whatever the movers TLAS holds, mechs (0x02) and live rigid props
-// (turrets, 0x20) alike (owner 12-05: "one hard ray looks the same as soft to me"; the 16-ray ring cost +1.6-1.9 ms on terrain). Only the kinds
-// present are asked, so an absent set costs no traversal. Keeps the mover floor (a moon shadow at night).
-float rtSunMoverVisibility(SunRing g) {
+// The surface mover term against whatever the movers TLAS holds, mechs (0x02) and live rigid props (turrets, 0x20) alike; only the kinds present
+// are asked, so an absent set costs no traversal. Keeps the mover floor (a moon shadow at night). A mover's shadow blurs with the distance from the
+// caster (owner 12-23, superseding the 11-28 one-hard-ray rule): rays on the fixed 16-ray sun disk, widened by sunMoverSoft over the sun cone's own
+// size, so the edge is as wide as caster-distance * disk and sharp at the feet. Four rays decide fully lit or fully dark; only an edge pixel pays for
+// the other twelve. selfHard (a mech receiving its own shadow, owner 12-08) and sunMoverSoft = 0 keep the one hard ray along the true sun direction.
+float rtSunMoverVisibilityEx(SunRing g, bool selfHard) {
     uint mask = ((sunParams.sunMoversPresent & 1u) != 0u ? 0x02u : 0u) | ((sunParams.sunMoversPresent & 2u) != 0u ? 0x20u : 0u);
     RT_CENSUS_IF(mask != 0u, RT_CENSUS_MOVER_RAY);
-    return (mask != 0u && rtSunMoverRayBlockedMask(g.origin, g.L, mask)) ? 0.0 : 1.0;
+    if (mask == 0u) return 1.0;
+    if (selfHard || sunParams.sunMoverSoft <= 0.0) return rtSunMoverRayBlockedMask(g.origin, g.L, mask) ? 0.0 : 1.0;
+    g.tanT *= sunParams.sunMoverSoft;
+    float blocked = 0.0;
+    for (int k = 0; k < kSunRays; ++k) {
+        blocked += rtSunMoverRayBlockedMask(g.origin, rtSunRayDir(g, kSunRayOrder[k]), mask) ? 1.0 : 0.0;
+        if (k == 3 && (blocked == 0.0 || blocked == 4.0)) return blocked == 0.0 ? 1.0 : 0.0;
+    }
+    return 1.0 - blocked / float(kSunRays);
 }
+float rtSunMoverVisibility(SunRing g) { return rtSunMoverVisibilityEx(g, false); }
 float rtSunVisibilityMasked(float3 worldPos, float3 N, float3 sun, uint rayMask, bool objectAnchored) {
     if (dot(N, sun) <= 0.0) return 1.0;
     SunRing g = rtSunRing(worldPos, N, sun, 0.0, moverFrame.sun.w);
@@ -345,15 +357,16 @@ float rtTreeSunVisibility(float3 worldPos, float3 N, float3 sun, int mode) {
 // the mover ray leaves along Nf and its shadow fades in with the facet. A hard ray from the smooth shading normal hit the body's own neighbouring
 // facets, so low-poly facets near the terminator flipped dark/lit whole as the mech turned (self-shadow pop, owner 12-08). Nf = N, moverWeight = 1
 // is the plain factor.
+// selfHard: the receiver is a mech, whose own shadow on itself stays one hard ray.
 // singleRay: the static-prop term is one hard ray along the sun (screen_soften's penumbra replaces the 16-ray ring; sun and moon alike).
-float rtSunShadowFactorCeilMover(float3 worldPos, float3 N, float3 Nf, float moverWeight, float3 sun, bool objectAnchored, float ceiling, bool singleRay) {
+float rtSunShadowFactorCeilMover(float3 worldPos, float3 N, float3 Nf, float moverWeight, float3 sun, bool objectAnchored, float ceiling, bool singleRay, bool selfHard) {
     float sf = sunShadowFloor(0.4), mf = moverShadowFloor(0.4);
     bool needS = sf < ceiling && sf < 0.999 && RT_SUN_PROP_MASK != 0 && dot(N, sun) > 0.0;
     bool needM = mf < ceiling && mf < 0.999 && moverWeight > 0.0 && dot(Nf, sun) > 0.0;
     RT_CENSUS_IF(sf < ceiling && sf < 0.999 && RT_SUN_PROP_MASK != 0 && !(dot(N, sun) > 0.0), RT_CENSUS_NDOTL_SKIP);
     RT_CENSUS_IF(!(sf < ceiling) && sf < 0.999 && RT_SUN_PROP_MASK != 0, RT_CENSUS_CEIL_SKIP);
     float f = ceiling;
-    if (needM) f = min(f, lerp(mf, 1.0, lerp(1.0, rtSunMoverVisibility(rtSunRing(worldPos, Nf, sun, 0.0, moverFrame.sun.w)), moverWeight)));
+    if (needM) f = min(f, lerp(mf, 1.0, lerp(1.0, rtSunMoverVisibilityEx(rtSunRing(worldPos, Nf, sun, 0.0, moverFrame.sun.w), selfHard), moverWeight)));
     RT_CENSUS_IF(needS && !(sf < f), RT_CENSUS_CEIL_SKIP);   // the mover term already pulled f down to the static floor
     if (needS && sf < f) {
         SunRing g = rtSunRing(worldPos, N, sun, 0.0, moverFrame.sun.w);
