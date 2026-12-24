@@ -186,6 +186,7 @@ public:
     gosAudio_ChannelInfo* channel(int index)
     {
         gosASSERT(index < NUM_CHANNELS);
+        if (index < 0 || index >= NUM_CHANNELS) return nullptr;   // the callers skip a null slot; -1 wrote outside the list
         return &slots_[index];
     }
     gosAudio_ChannelInfo* allChannels() { return slots_; }
