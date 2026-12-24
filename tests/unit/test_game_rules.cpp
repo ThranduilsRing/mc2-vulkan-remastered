@@ -613,6 +613,18 @@ TEST_CASE("game rules: the legacy save migration never auto-mounts Remastered Bu
     fs::remove_all(root);
 }
 
+TEST_CASE("game rules: a mod.json key of another type falls back to its default instead of closing the game") {
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / "mc2_mod_json_wrong_types";
+    fs::remove_all(root);
+    fs::create_directories(root / "odd-types");
+    std::ofstream(root / "odd-types/mod.json") << "{\"name\":null,\"hidden\":1,\"description\":5,\"type\":[1]}";
+    const auto addons = mc2::mods::catalogue(root);   // threw nlohmann::json::type_error
+    REQUIRE(addons.size() == 1);
+    CHECK(addons[0].name == "odd-types");
+    fs::remove_all(root);
+}
+
 TEST_CASE("game rules: an MCO campaign session with MC2X selected mounts only mco-compat") {
     CHECK(mc2::mods::withCampaignBase("magic-ballistic-weapons,mc2x-compat", "mco-compat") == "magic-ballistic-weapons,mco-compat");
     CHECK(mc2::mods::withCampaignBase("mc2x-compat,mco-compat", "mco-compat") == "mco-compat");

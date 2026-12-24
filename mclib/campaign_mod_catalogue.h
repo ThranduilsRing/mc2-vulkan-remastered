@@ -61,18 +61,23 @@ inline std::vector<Addon> catalogue(const std::filesystem::path& root) {
         std::ifstream stream(it->path() / "mod.json");
         const auto json = nlohmann::json::parse(stream, nullptr, false);
         if (!json.is_object()) continue;
-        const auto type = json.value("type", std::string{});
-        if (type == "campaign" || !json.value("campaign", std::string{}).empty()) continue;
+        // A key of another type falls back to its default: json.value() throws and closed the game at start.
+        const auto text = [&](const char* key, std::string fallback = {}) {
+            const auto found = json.find(key);
+            return found != json.end() && found->is_string() ? found->get<std::string>() : fallback;
+        };
+        const auto type = text("type");
+        if (type == "campaign" || !text("campaign").empty()) continue;
         // Per-campaign extras (mc2x-compat/mco-compat over compat-core) mount with their campaign, never as a pick.
-        if (json.value("hidden", false)) continue;
+        if (const auto hidden = json.find("hidden"); hidden != json.end() && hidden->is_boolean() && hidden->get<bool>()) continue;
         // Texture packs belong to Graphics Options and bundled art stays automatic. Other art add-ons (models, effects) and the
         // MC2X/MCO compatibility bases are player choices here and mount through the same selected-layers path.
         if (id == "mc2-industrial-kit" || id == "mc2-vehicle-kit" || type == "textures" || type == "texture" ||
-            json.value("radioGroup", std::string{}) == "texture-quality") continue;
+            text("radioGroup") == "texture-quality") continue;
         std::set<std::string> visited;
         auto keys = files(root, id, visited);
         const bool units = addsUnits(json, keys);
-        out.push_back({id, json.value("name", id), json.value("description", std::string{}), std::move(keys), std::vector<std::string>(visited.begin(), visited.end()), type == "dependency", units});
+        out.push_back({id, text("name", id), text("description"), std::move(keys), std::vector<std::string>(visited.begin(), visited.end()), type == "dependency", units});
     }
     std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
     return out;
