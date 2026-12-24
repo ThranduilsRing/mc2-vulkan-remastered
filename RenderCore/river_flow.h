@@ -18,6 +18,10 @@ constexpr int kCellWu = openwater::kCellWu;
 constexpr int kNarrowWu = 400;        // water whose widest local distance to land (within 3 vertices) is up to this is a river: up to ~770 wu (150 m) across the stock rivers, which are 4 to 6 vertices wide
 constexpr int kGapCells = 3;          // a ford or a bridge of up to this many land vertices joins two pieces of one river
 constexpr int kMinLengthWu = 768;     // a stream is at least 6 vertices from end to end (much longer than wide)
+// Which narrow water is a stream (1217): bays, inlets and channels between a lake and its islands are narrow too, and stay still.
+constexpr float kStreamLong = 8.0f;        // water that reaches the map edge runs in from outside: a stream from 8 times as long as it is wide
+constexpr float kStreamLongInland = 12.0f; // water that lies inside the map has to be this long to be more than an inlet
+constexpr float kStreamWidthWu = 900.0f;   // ... or a part of a water body that is this long and, on average, no wider than this
 constexpr int kMaxTerminals = 8;
 constexpr float kWuPerM = 5.0f;       // 1 wu = 0.2 m
 constexpr float kSlowMs = 1.0f, kFastMs = 2.0f, kRefWidthWu = 600.0f;   // 1 to 2 m/s in the middle, faster where narrow (the stock rivers, 500 to 770 wu across, sat on the old 0.5 floor: too slow to see)
@@ -125,6 +129,47 @@ inline Field build(std::span<const float> heights, int side, float waterLevel, c
         return cnt ? static_cast<float>(sum / cnt) : -1e30f;
     };
 
+    // Shortest way through a set of vertices (index = the place in the set, -1 outside) from some of them.
+    auto geodesicIn = [&](const std::vector<size_t>& set, const std::vector<int>& index, const std::vector<size_t>& from) {
+        std::vector<int> d(set.size(), kFar);
+        for (size_t f : from) d[index[f]] = 0;
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (int pass = 0; pass < 2; ++pass)
+                for (size_t k = 0; k < set.size(); ++k) {
+                    const size_t kk = pass == 0 ? k : set.size() - 1 - k;
+                    const int x = xOf(set[kk]), y = yOf(set[kk]);
+                    for (int dy = -1; dy <= 1; ++dy)
+                        for (int dx = -1; dx <= 1; ++dx) {
+                            if ((dx | dy) == 0 || !inside(x + dx, y + dy) || index[at(x + dx, y + dy)] < 0) continue;
+                            const int dj = d[index[at(x + dx, y + dy)]];
+                            if (dj != kFar && dj + step(dx, dy) < d[kk]) { d[kk] = dj + step(dx, dy); changed = true; }
+                        }
+                }
+        }
+        return d;
+    };
+    // The water that hangs together with a vertex, without the vertices of `without` (-1 = none of them), over fords of up to 2 vertices.
+    struct Body { std::vector<size_t> cells; bool edge = false, sea = false; };
+    auto bodyOf = [&](size_t from, const std::vector<int>* without, std::vector<char>& done) {
+        Body b;
+        b.cells.push_back(from); done[from] = 1;
+        for (size_t q = 0; q < b.cells.size(); ++q) {
+            const size_t c = b.cells[q];
+            const int x = xOf(c), y = yOf(c);
+            b.edge |= x == 0 || y == 0 || x == side - 1 || y == side - 1;
+            b.sea |= sea(c) && open.value[c] >= 1.0f;
+            for (int dy = -3; dy <= 3; ++dy)
+                for (int dx = -3; dx <= 3; ++dx) {
+                    if (!inside(x + dx, y + dy)) continue;
+                    const size_t j = at(x + dx, y + dy);
+                    if (!done[j] && wet(j) && (without == nullptr || (*without)[j] < 0)) { done[j] = 1; b.cells.push_back(j); }
+                }
+        }
+        return b;
+    };
+    auto longFor = [](double lengthWu, size_t cells) { return static_cast<float>(lengthWu * lengthWu / (double(cells) * kCellWu * kCellWu)); };   // length / mean width
+
     std::vector<char> seen(n, 0);
     for (size_t s0 = 0; s0 < n; ++s0) {
         if (!mask[s0] || seen[s0]) continue;
@@ -142,25 +187,7 @@ inline Field build(std::span<const float> heights, int side, float waterLevel, c
         std::sort(cells.begin(), cells.end());
         std::vector<int> local(n, -1);   // index in cells
         for (size_t k = 0; k < cells.size(); ++k) local[cells[k]] = static_cast<int>(k);
-        auto geodesic = [&](const std::vector<size_t>& from) {
-            std::vector<int> d(cells.size(), kFar);
-            for (size_t f : from) d[local[f]] = 0;
-            for (bool changed = true; changed;) {
-                changed = false;
-                for (int pass = 0; pass < 2; ++pass)
-                    for (size_t k = 0; k < cells.size(); ++k) {
-                        const size_t kk = pass == 0 ? k : cells.size() - 1 - k;
-                        const int x = xOf(cells[kk]), y = yOf(cells[kk]);
-                        for (int dy = -1; dy <= 1; ++dy)
-                            for (int dx = -1; dx <= 1; ++dx) {
-                                if ((dx | dy) == 0 || !inside(x + dx, y + dy) || local[at(x + dx, y + dy)] < 0) continue;
-                                const int dj = d[local[at(x + dx, y + dy)]];
-                                if (dj != kFar && dj + step(dx, dy) < d[kk]) { d[kk] = dj + step(dx, dy); changed = true; }
-                            }
-                    }
-            }
-            return d;
-        };
+        auto geodesic = [&](const std::vector<size_t>& from) { return geodesicIn(cells, local, from); };
         auto farthest = [&](const std::vector<int>& d) {
             size_t best = 0;
             for (size_t k = 1; k < d.size(); ++k) if (d[k] != kFar && d[k] > d[best]) best = k;
@@ -259,6 +286,38 @@ inline Field build(std::span<const float> heights, int side, float waterLevel, c
         std::vector<size_t> sources, sinks;
         for (size_t k = 0; k < terms.size(); ++k) (isSource[k] ? sources : sinks).insert(isSource[k] ? sources.end() : sinks.end(), terms[k].cells.begin(), terms[k].cells.end());
         const auto dSink = geodesic(sinks), dSource = geodesic(sources);
+        // A stream leads somewhere. Either it links two waters that both reach the map edge (one of them no open sea) and that nothing else joins;
+        // or it is long. A bay, an inlet, a short link of two lakes or a channel round an island is none of these and stays still.
+        int lengthWu = 0;
+        for (int d : dSink) if (d != kFar) lengthWu = std::max(lengthWu, d);
+        int fromOutside = 0, inlandSides = 0;
+        bool atRim = false, rimSide = false;
+        std::vector<char> done(n, 0);
+        for (size_t k = 0; k < cells.size(); ++k)
+            for (int dy = -3; dy <= 3; ++dy)
+                for (int dx = -3; dx <= 3; ++dx) {
+                    const int x = xOf(cells[k]) + dx, y = yOf(cells[k]) + dy;
+                    if (!inside(x, y)) atRim = true;   // it runs off the map itself, also where the outermost vertices are dry
+                    if (!inside(x, y) || !wet(at(x, y)) || local[at(x, y)] >= 0 || done[at(x, y)]) continue;
+                    const Body b = bodyOf(at(x, y), &local, done);
+                    rimSide |= b.edge && std::all_of(b.cells.begin(), b.cells.end(), [&](size_t c) { return xOf(c) == 0 || yOf(c) == 0 || xOf(c) == side - 1 || yOf(c) == side - 1; });
+                    fromOutside += b.edge; inlandSides += b.edge && !b.sea;
+                }
+        fromOutside += atRim && !rimSide;
+        bool stream = (fromOutside >= 2 && inlandSides >= 1) || longFor(lengthWu, cells.size()) >= (fromOutside > 0 ? kStreamLong : kStreamLongInland);
+        if (!stream) {   // a reach of a long, narrow body
+            std::fill(done.begin(), done.end(), char(0));
+            Body whole = bodyOf(cells[0], nullptr, done);
+            std::sort(whole.cells.begin(), whole.cells.end());
+            std::vector<int> index(n, -1);
+            for (size_t k = 0; k < whole.cells.size(); ++k) index[whole.cells[k]] = static_cast<int>(k);
+            auto reach = [&](const std::vector<int>& d) { size_t best = 0; for (size_t k = 0; k < d.size(); ++k) if (d[k] != kFar && (d[best] == kFar || d[k] > d[best])) best = k; return best; };
+            const auto first = geodesicIn(whole.cells, index, {whole.cells[0]});
+            const auto second = geodesicIn(whole.cells, index, {whole.cells[reach(first)]});
+            const double span = second[reach(second)];
+            stream = span > 0 && longFor(span, whole.cells.size()) >= (whole.edge ? kStreamLong : kStreamLongInland) && whole.cells.size() * double(kCellWu) * kCellWu / span <= kStreamWidthWu;
+        }
+        if (!stream) continue;
         // The potential: 1 at the sources, 0 at the sinks, no flux through the banks (only vertices of the stream count as neighbours).
         std::vector<float> phi(cells.size());
         std::vector<char> fixedV(cells.size(), 0);
@@ -337,7 +396,7 @@ inline Field build(std::span<const float> heights, int side, float waterLevel, c
         r.source = static_cast<int>(sources.front());
         r.sink = static_cast<int>(sinks.front());
         r.intoWater = wideCount > 0;
-        for (size_t k = 0; k < cells.size(); ++k) if (dSink[k] != kFar) r.lengthWu = std::max(r.lengthWu, static_cast<float>(dSink[k]));
+        r.lengthWu = static_cast<float>(lengthWu);
         out.rivers.push_back(r);
         for (size_t k = 0; k < cells.size(); ++k) {
             const size_t i = cells[k];
