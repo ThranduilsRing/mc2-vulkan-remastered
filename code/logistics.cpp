@@ -18,6 +18,8 @@
 #include "../GameOS/gameos/utils/mc2log.h"
 #include <string>
 #include "save_staged.h"
+#include "menu_save.h"
+#include "logisticsdialog.h"
 #include "Platform/FileSystem.hpp"
 #include "Platform/NativeFile.hpp"
 #include <string_view>
@@ -31,6 +33,8 @@ void DEBUGWINS_print (mc2::czstring s, long window = 0);
 
 // The campaign's ledger at the start of a lobby match; put back by returnToMenuFromMatch.
 static std::optional<mc2::net::CampaignLedger> matchCampaign;
+static std::string saveNotice;		// the last mission's save failed: this line stands in a one-button dialog over the menu
+static bool saveNoticeOpen = false;
 
 // GAMEPLAY-18.6: a career contract is settled only in the main menu's career window (CareerPreview) or by the MC2_BOOT_CAREER hook.
 // With neither, the debrief and the return to the menu are skipped: the contract stays as saved and the campaign flow is the stock one,
@@ -245,12 +249,16 @@ void Logistics::start (long startMode)
 						FullPathFileName path;
 						path.init( savePath, tmp, ".fit" );
 						FitIniFile file;
-						mc2::saveStaged( std::string( path ),
-							[&]( const auto& scratch ) { return NO_ERR == file.createWithCase( scratch.c_str() ); },
-							[&]() { return LogisticsData::instance->save( file ); },
-							[&]() { file.close(); return !file.writeFailed(); },
-							[]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
-							[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); } );
+						if ( !mc2::saveAfterMission( std::string( path ), file,
+								[]( FitIniFile& f ) { return LogisticsData::instance->save( f ); },
+								[]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
+								[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); }, saveNotice ) )
+						{
+							LogisticsOneButtonDialog::instance()->setText( IDS_DIALOG_OK, IDS_DIALOG_OK, IDS_DIALOG_OK );
+							LogisticsOneButtonDialog::instance()->setText( saveNotice.c_str() );
+							LogisticsOneButtonDialog::instance()->begin();
+							saveNoticeOpen = true;	// the menu under the splash is the next screen: this dialog stands over it until OK
+						}
 					}
 					active = true;
 				}
@@ -370,6 +378,14 @@ long Logistics::update (void)
 {
 	mc2::prewarm::pumpMain(4.0, bMovie ? mc2::prewarm::Screen::CampaignVideo : mc2::prewarm::Screen::Other, mission->isActive());
 	//MUST do this every frame.  The movie movies will play wrong, otherwise!!
+
+	if ( saveNoticeOpen )
+	{
+		LogisticsOneButtonDialog::instance()->update();
+		if ( LogisticsOneButtonDialog::instance()->isDone() )
+			saveNoticeOpen = false;
+		return 0;
+	}
 
 	if ( bMovie )
 	{
@@ -558,7 +574,11 @@ void Logistics::render (void)
 			missionResults->render();
 		}
 		else if ( logisticsState == log_SPLASH && missionBegin )
+		{
 			missionBegin->render();
+			if ( saveNoticeOpen )
+				LogisticsOneButtonDialog::instance()->render();
+		}
 		else if ( logisticsState == log_STARTMISSIONFROMCMDLINE && mc2::net::resultPage.visible )
 			mc2::net::drawResultPage();
 	}

@@ -70,6 +70,7 @@ LogisticsPilotListBoxItem::LogisticsPilotListBoxItem( LogisticsPilot* pNewPilot 
 
 	outline = s_templateItem->outline;
 	line = s_templateItem->line;
+	pilotOutline = s_templateItem->pilotOutline;
 	nameText = s_templateItem->nameText;
 	rankText = s_templateItem->rankText;
 	rankIcon = s_templateItem->rankIcon;

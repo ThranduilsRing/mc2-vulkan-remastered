@@ -23,6 +23,7 @@ LogisticsMechIcon* LogisticsMechIcon::s_pTemplateIcon = nullptr;
 
 LogisticsMechIcon::LogisticsMechIcon( )
 {
+	helpID = 0;	// the template itself is built with nothing to copy
 	if( s_pTemplateIcon )
 		*this = *s_pTemplateIcon;
 

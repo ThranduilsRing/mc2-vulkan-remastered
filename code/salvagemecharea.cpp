@@ -791,8 +791,12 @@ void SalvageMechArea::update()
 }
 void SalvageMechArea::setMech( LogisticsVariant* pMech, long red, long green, long blue, ForceGroupIcon* vehicleIcon )
 {
-	if ( pMech == unit )
+	// Two wrecks of one variant can differ in paint scheme or icon: the same variant alone is not the same selection.
+	if ( pMech == unit && red == paintRed && green == paintGreen && blue == paintBlue && vehicleIcon == unitIcon )
 		return;
+	paintRed = red;
+	paintGreen = green;
+	paintBlue = blue;
 	loadoutListBox.setMech( pMech );
 	unitIcon = vehicleIcon;
 	if ( pMech )

@@ -21,6 +21,8 @@
 #include "objective_text.h"
 #include "campaign_economy.h"
 #include "pilot_kill_result.h"
+#include "logistics_ui_guards.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
 
 #include <optional>
 #include <utility>
@@ -369,6 +371,7 @@ long LogisticsPilot::update( MechWarrior* pWarrior )
 
 	//Check for the campaign ribbons and medals.
 	// NOTE: NONE of these should be awarded UNLESS we are playing the shipping campaign.
+	const bool shippingCampaign = mc2::logistics_ui::isShippingCampaign( LogisticsData::instance->getCampaignName(), PlayerFrontEnd::activeModId() );
 	long anySteinerPlayed = missionsPlayed[0] + 
 							missionsPlayed[1] +  
 							missionsPlayed[2] +  
@@ -395,6 +398,9 @@ long LogisticsPilot::update( MechWarrior* pWarrior )
 							missionsPlayed[21] +  
 							missionsPlayed[22] +  
 							missionsPlayed[23];
+
+	if ( !shippingCampaign )
+		anySteinerPlayed = anyLiaoPlayed = anyDavionPlayed = 0;
 
 	bool allSteinerPlayed = (anySteinerPlayed == 9);
 	bool allLiaoPlayed = (anyLiaoPlayed == 8);
@@ -448,7 +454,7 @@ long LogisticsPilot::update( MechWarrior* pWarrior )
 		medals[CAMPAIGN_FULLRIBBON3] = true;
 	}
 
-	if (missionsPlayed[8])
+	if (shippingCampaign && missionsPlayed[8])
 	{
 		if (!medals[STEINER_MEDAL])
 			medalsLastMission[STEINER_MEDAL] = true;
@@ -456,7 +462,7 @@ long LogisticsPilot::update( MechWarrior* pWarrior )
 		medals[STEINER_MEDAL] = true;
 	}
 
-	if (missionsPlayed[12])
+	if (shippingCampaign && missionsPlayed[12])
 	{
 		if (!medals[LIAO_MEDAL])
 			medalsLastMission[LIAO_MEDAL] = true;
@@ -464,7 +470,7 @@ long LogisticsPilot::update( MechWarrior* pWarrior )
 		medals[LIAO_MEDAL] = true;
 	}
 
-	if (missionsPlayed[21])
+	if (shippingCampaign && missionsPlayed[21])
 	{
 		if (!medals[DAVION_MEDAL])
 			medalsLastMission[DAVION_MEDAL] = true;

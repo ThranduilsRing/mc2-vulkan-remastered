@@ -30,6 +30,7 @@ MissionResults.cpp			: Implementation of the MissionResults component.
 #include "mc2fmt.h"
 #include "mission_shot.h"
 #include "save_staged.h"
+#include "menu_save.h"
 #include "Platform/FileSystem.hpp"
 #include "Platform/NativeFile.hpp"
 #include "Gates/own/MC2_SOAK_SCRIPTED_RESULTS.h"
@@ -161,12 +162,14 @@ void MissionResults::end()
 		FullPathFileName path;
 		path.init( savePath, fullName, ".fit" );
 		mc2::platform::CreateSaveDirectory( savePath );
-		mc2::saveStaged( std::string( path ),
-			[&]( const auto& scratch ) { return NO_ERR == file.createWithCase( scratch.c_str() ); },
-			[&]() { return LogisticsData::instance->save( file ); },
-			[&]() { file.close(); return !file.writeFailed(); },
+		std::string notice;
+		mc2::saveAfterMission( std::string( path ), file,
+			[]( FitIniFile& f ) { return LogisticsData::instance->save( f ); },
 			[]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
-			[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); } );
+			[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); }, notice );
+		// the mech bay is the next screen and shows this once (a failed save must not pass in silence)
+		if ( !notice.empty() )
+			LogisticsData::instance->setLoadNotice( notice );
 	}
 }
 

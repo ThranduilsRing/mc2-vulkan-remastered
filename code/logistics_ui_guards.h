@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <string>
+#include <string_view>
 
 namespace mc2::logistics_ui {
 
@@ -39,6 +41,19 @@ inline std::uint32_t rangeTextColor(int rangeType, std::uint32_t fallback)
     if (rangeType < 0 || rangeType >= static_cast<int>(kRangeColors.size()))
         return fallback;
     return kRangeColors[static_cast<std::size_t>(rangeType)];
+}
+
+// The campaign ribbons/medals are tied to the shipping campaign's mission numbers (0..8 Steiner, 9..16 Liao, 17..23
+// Davion). A mod campaign reusing those positions, or shipping its own campaign.fit, must not earn them: only the
+// stock campaign file with no mod mounted qualifies (mountedModId empty = stock, as game_rules.h stockCampaignFor).
+inline bool isShippingCampaign(std::string_view campaignFile, std::string_view mountedModId)
+{
+    if (!mountedModId.empty()) return false;
+    std::string n(campaignFile);
+    for (char& c : n) c = (c == '\') ? '/' : static_cast<char>((c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c);
+    constexpr std::string_view tail = "campaign/campaign.fit";
+    if (n.size() < tail.size() || n.compare(n.size() - tail.size(), tail.size(), tail) != 0) return false;
+    return n.size() == tail.size() || n[n.size() - tail.size() - 1] == '/';
 }
 
 } // namespace mc2::logistics_ui

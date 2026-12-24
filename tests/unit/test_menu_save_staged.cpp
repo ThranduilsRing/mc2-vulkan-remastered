@@ -70,3 +70,27 @@ TEST_CASE("menu save: a failure latched at close keeps the previous save") {
     CHECK(slurp(fx.target) == "PREVIOUS");
     CHECK_FALSE(fx.scratchExists());
 }
+
+TEST_CASE("save after a mission: a failed replace gives the menu's message and keeps the previous save") {
+    Fixture fx;
+    FakeFile file;
+    std::string notice;
+    const bool ok = mc2::saveAfterMission(fx.target, file, [](FakeFile& f) { f.out << "NEWDATA"; return 0L; },
+        [&](const std::string&, const std::string&) { ++fx.replaceCalls; return false; },
+        [](const std::string& s) { std::error_code ec; fs::remove(s, ec); }, notice);
+    CHECK_FALSE(ok);
+    CHECK(notice == "The game could not be saved. Any earlier save is unchanged.");
+    CHECK(slurp(fx.target) == "PREVIOUS");
+    CHECK_FALSE(fx.scratchExists());
+}
+
+TEST_CASE("save after a mission: a good save leaves the notice empty") {
+    Fixture fx;
+    FakeFile file;
+    std::string notice;
+    CHECK(mc2::saveAfterMission(fx.target, file, [](FakeFile& f) { f.out << "NEWDATA"; return 0L; },
+        [](const std::string& from, const std::string& to) { std::error_code ec; fs::rename(from, to, ec); return !ec; },
+        [](const std::string& s) { std::error_code ec; fs::remove(s, ec); }, notice));
+    CHECK(notice.empty());
+    CHECK(slurp(fx.target) == "NEWDATAFOOTER");
+}
