@@ -28,6 +28,9 @@ constexpr bool techBrainEngaged(bool authoredPursuit, bool withdrawing, bool own
 	return authoredPursuit || (withdrawing && (ownMoveOrder || noOrder));
 }
 
+// TechBrain layer: the retreat mark is dropped once another order replaced the layer's retreat order and morale has recovered.
+constexpr bool dropsWithdrawMark(bool withdrawing, bool engaged, bool moraleBroken) { return withdrawing && !engaged && !moraleBroken; }
+
 // TechBrain layer: contacts count for a unit that is not on the authored pursuit order only while it withdraws, and the morale step
 // runs for a withdrawing unit even with no enemy in sight (that is how it steadies); an idle unit with nothing in sight sleeps.
 constexpr bool techBrainCountsContacts(bool authoredPursuit, bool withdrawing) { return authoredPursuit || withdrawing; }

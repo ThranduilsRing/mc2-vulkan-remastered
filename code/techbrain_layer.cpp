@@ -68,7 +68,11 @@ void MechWarrior::techBrainThink() {
 	const bool withdrawing = st.ordered == tb::MoraleState::Retreating || st.ordered == tb::MoraleState::Routed;
 	const bool ownMoveOrder = curTacOrder.code == TACTICAL_ORDER_MOVETO_POINT && curTacOrder.origin == ORDER_ORIGIN_SELF;
 	// ABL and the stock alarms release guards, patrols and scripted holds. A new order takes precedence.
-	if (!me->getExistsAndAwake() || !mc2::warrior_ai::techBrainEngaged(authoredPursuit, withdrawing, ownMoveOrder, curTacOrder.code == TACTICAL_ORDER_NONE)) {
+	const bool engaged = mc2::warrior_ai::techBrainEngaged(authoredPursuit, withdrawing, ownMoveOrder, curTacOrder.code == TACTICAL_ORDER_NONE);
+	if (!me->getExistsAndAwake() || !engaged) {
+		// Another order replaced the layer's retreat and the unit has recovered: the mark must not keep the goal plan quiet.
+		if (mc2::warrior_ai::dropsWithdrawMark(withdrawing, engaged, st.morale.state == tb::MoraleState::Retreating || st.morale.state == tb::MoraleState::Routed))
+			st.ordered = tb::MoraleState::Steady;
 		st.seenAt = -1.0f;
 		st.target = 0;
 		st.lastThink = -1.0f;
