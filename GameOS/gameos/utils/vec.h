@@ -295,9 +295,8 @@ inline T max(T a, T b) { return (a > b) ? a : b; }
 template <typename T>
 inline T clamp(T x, float low, float high)
 {
-    if (x > high) x = static_cast<T>(high);
-    if (x < low) x = static_cast<T>(low);
-    return x;
+    const T capped = min(x, static_cast<T>(high));   // a NaN becomes high, never an undefined integer later
+    return max(capped, static_cast<T>(low));
 }
 
 // Vectors have no ordering, so they are limited per component.

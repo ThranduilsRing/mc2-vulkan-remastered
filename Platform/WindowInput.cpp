@@ -190,7 +190,8 @@ int GetKeyStatus(int key)
         if (button >= static_cast<int>(input::MouseInfo::NUM_BUTTONS)) return KEY_FREE;
         return static_cast<int>(mouse->button_state_[button]);
     }
-    if ((static_cast<unsigned>(key) & static_cast<unsigned>(KEYDEV_MASK)) != 0) return KEY_FREE;
+    // Bindings carry Ctrl and waypoint flags in the other high bits; only the joystick bit means "not a keyboard key".
+    if ((static_cast<unsigned>(key) & static_cast<unsigned>(KEYDEV_JOYSTICK)) != 0) return KEY_FREE;
 
     SDL_Scancode scancode = SDL_SCANCODE_UNKNOWN;
     if (!findScancode(key & 0xFF, scancode)) return KEY_FREE;
