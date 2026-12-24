@@ -1,12 +1,17 @@
 // Draws the campaign mod's own between-mission screens (campaign_shell.h, docs/campaign-shell.md) and turns clicks into calls of LogisticsData.
 // Every price, limit and refusal comes from LogisticsData; this file decides nothing about the game.
 #include "campaign_shell.h"
+#include <chrono>
 #include <cmath>
 #include <ctime>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <utility>
+#include "Platform/FileSystem.hpp"
 #include "logisticsscreen.h"
+#include "logisticsdialog.h"
+#include "save_delete_target.h"
 #include "logisticsdata.h"
 #include "logisticsmech.h"
 #include "logisticspilot.h"
@@ -53,6 +58,9 @@ struct FitReader
 	std::string str( std::string_view key ) { char v[2048] = ""; return NO_ERR == fit.readIdString( key, v, sizeof( v ) - 1 ) ? v : ""; }
 	long num( std::string_view key, long fallback ) { long v = 0; return NO_ERR == fit.readIdLong( key, v ) ? v : fallback; }
 };
+
+MenuChoice g_menu;
+std::optional<Page> readWhole( std::string_view name );
 
 std::string whole( float v ) { return std::to_string( std::lround( v ) ); }
 
@@ -116,12 +124,14 @@ void addVariant( Row& r, LogisticsVariant* v, const std::string& bullet )
 class Screen final : public LogisticsScreen
 {
 public:
-	Screen( std::string name, Page page, bool lost ) : name_( std::move( name ) ), page_( std::move( page ) ), lost_( lost ) {}
+	Screen( std::string name, Page page, bool lost ) : name_( std::move( name ) ), page_( std::move( page ) ), home_( page_ ), lost_( lost ) {}
 	bool settles() const { return page_.salvage; }
 
 	void begin() override
 	{
 		status = RUNNING;
+		page_ = home_;
+		vars_["ask"].clear();
 		selected_ = {};
 		lastMech_ = nullptr;
 		scroll_.clear();
@@ -270,6 +280,13 @@ private:
 		const auto hit = []( gosEnum_KeyIndex k ) { return gos_GetKeyStatus( k ) == KEY_PRESSED; };
 		if ( std::hypot( mouseX_ - restX_, mouseY_ - restY_ ) > 2 ) { focus_.reset(); restX_ = mouseX_; restY_ = mouseY_; }
 		if ( hit( KEY_ESCAPE ) ) { act( page_.escape ); return true; }
+		if ( !page_.edit.empty() )
+		{
+			std::string& words = vars_[page_.edit];
+			const char c = static_cast<char>( gos_GetKey() & 0xff );
+			if ( c == '\b' ) { if ( !words.empty() ) words.pop_back(); }
+			else if ( words.size() < 20 && ( std::isalnum( static_cast<unsigned char>( c ) ) || c == ' ' || c == '-' || c == '_' ) ) words += c;   // it becomes a file name
+		}
 		if ( focus_ && hit( KEY_RETURN ) )
 		{
 			mouseX_ = focus_->x + focus_->w / 2;
@@ -303,6 +320,41 @@ private:
 	{
 		selected_ = r;
 		if ( r.mech ) lastMech_ = r.mech;
+		if ( !r.value.contains( "savetime" ) ) return;
+		// A saved game: what is in it is read only now, not for every line of the list.
+		if ( !page_.edit.empty() ) vars_[page_.edit] = selected_.value["file"];
+		FitReader f;
+		if ( NO_ERR != f.fit.open( savePathOf( selected_.value["file"] ).c_str(), READ, 50, true ) || !f.seekBlock( "General" ) ) return;
+		selected_.value["savemission"] = f.str( "MissionName" );
+		selected_.value["savemissionfile"] = f.str( "MissionFileName" );
+		selected_.value["savecbills"] = std::to_string( f.num( "CBills", 0 ) );
+	}
+
+	static std::string savePathOf( const std::string& name ) { return std::string( savePath ) + name + ".fit"; }
+
+	void readSaves()
+	{
+		saves_.clear();
+		for ( const std::string& leaf : mc2::platform::GlobLooseFiles( savePath, "*.fit" ) )
+		{
+			const std::string name = mc2::str::file_stem( leaf ), path = savePathOf( name );
+			if ( !isCorrectVersionCampaignSave( path ) ) continue;
+			std::error_code none;
+			const auto when = std::chrono::clock_cast<std::chrono::system_clock>( std::filesystem::last_write_time( std::filesystem::u8path( path ), none ) );
+			const std::time_t t = std::chrono::system_clock::to_time_t( std::chrono::time_point_cast<std::chrono::system_clock::duration>( when ) );
+			char date[32] = "";
+			if ( const std::tm* local = std::localtime( &t ); local && !none ) std::strftime( date, sizeof( date ), "%Y-%m-%d %H:%M", local );
+			saves_.emplace_back().value = { { "file", name }, { "savetime", date } };
+		}
+		std::ranges::sort( saves_, std::greater{}, []( const Row& r ) { return r.value.at( "savetime" ); } );
+	}
+
+	// The save with this name in the list, as it is written on disk; empty = there is none.
+	std::string savedAs( const std::string& name ) const
+	{
+		std::vector<std::string> listed;
+		for ( const Row& r : saves_ ) listed.push_back( r.value.at( "file" ) );
+		return mc2::save_delete::resolve( name, listed ).value_or( std::string() );
 	}
 
 	// As in the original: every enemy 'Mech left standing is yours, free of charge, and a pilot's new rank needs no page of its own.
@@ -450,6 +502,7 @@ private:
 					}
 			}
 		}
+		else if ( source == "saves" ) return saves_;
 		else if ( source == "objectives" ) return objectives_;
 		else if ( source == "salvage" ) return salvage_;
 		if ( const bool cars = source.ends_with( ":vehicles" ); cars || source.ends_with( ":mechs" ) )
@@ -554,6 +607,37 @@ private:
 		else if ( verb == "next" && name_ == "result" ) status = NEXT;
 		else if ( verb == "mainmenu" ) status = MAINMENU;
 		else if ( verb == "set" ) { if ( const auto eq = arg.find( '=' ); eq != arg.npos ) vars_[std::string( arg.substr( 0, eq ) )] = arg.substr( eq + 1 ); }
+		else if ( verb == "page" )   // another page in this one's place, as the original's own menu
+		{
+			const std::string name( arg );   // `what` lies in the page that goes
+			if ( auto next = readWhole( name ) )
+			{
+				page_ = std::move( *next );
+				selected_ = {};
+				focus_.reset();
+				readSaves();
+			}
+			else status = MAINMENU;
+		}
+		else if ( verb == "menu" )   // our main menu does it: it has the checks and the messages
+		{
+			std::string name = arg == "load" ? selected_.value["file"] : arg == "save" ? vars_["savename"] : std::string();
+			while ( name.ends_with( ' ' ) ) name.pop_back();
+			if ( ( arg == "load" || arg == "save" ) && name.empty() ) { note_ = arg == "load" ? "Pick a saved game." : "Type a name."; return; }
+			if ( arg == "save" && vars_["ask"] != "over" && !savedAs( name ).empty() ) { vars_["ask"] = "over"; return; }
+			vars_["ask"].clear();
+			g_menu = { std::string( arg ), std::move( name ) };
+			status = MAINMENU;
+		}
+		else if ( verb == "delete" )
+		{
+			const std::string name = savedAs( selected_.value["file"] );
+			if ( vars_["ask"] != "delete" ) { if ( !name.empty() ) vars_["ask"] = "delete"; return; }
+			vars_["ask"].clear();
+			if ( !name.empty() ) mc2::platform::RemovePath( savePathOf( name ).c_str() );
+			selected_ = {};
+			readSaves();
+		}
 		else if ( verb == "replay" ) { if ( film_ ) film_->restart(); }
 		else if ( verb == "up" ) --scroll_[std::string( arg )];
 		else if ( verb == "down" ) ++scroll_[std::string( arg )];
@@ -898,7 +982,7 @@ private:
 
 	struct Marker { float x, y; std::size_t number; };
 	std::string name_;
-	Page page_;
+	Page page_, home_;                      // home_: the page this screen opens with
 	Fit fit_;
 	float mouseX_ = 0, mouseY_ = 0;
 	Row selected_;
@@ -913,7 +997,7 @@ private:
 	std::map<std::string, long, std::less<>> scroll_;
 	std::map<std::string, std::string, std::less<>> vars_, files_;
 	std::map<std::string, mc2::TextureRef, std::less<>> textures_;
-	std::vector<Row> objectives_, salvage_;
+	std::vector<Row> objectives_, salvage_, saves_;
 	std::map<std::string, long, std::less<>> lost_units_;
 	std::vector<Marker> markers_;
 	bool won_ = true, lost_ = false;
@@ -923,30 +1007,18 @@ private:
 	SimpleCamera camera_;
 };
 
-}  // namespace
-
-std::string_view nameOfCell( int x, int y )
+// The page `name` with what it includes and the letters; nothing (and a line in the log) when it cannot be used.
+std::optional<Page> readWhole( std::string_view name )
 {
-	for ( const auto& c : kCells )
-		if ( c.cell.x == x && c.cell.y == y && c.name != "loadout" ) return c.name;   // the 'Mech lab is always ours
-	return {};
-}
-
-Cell takeJump() { return std::exchange( g_jump, Cell{} ); }
-
-std::unique_ptr<LogisticsScreen> open( std::string_view name, bool lost )
-{
-	auto* ld = LogisticsData::instance;
-	if ( name.empty() || MPlayer || !ld || !ld->hasCampaignRules() || ld->isSingleMission() || ld->career.active() ) return nullptr;
 	const std::string path = std::string( kDir ) + std::string( name ) + ".fit";
-	if ( !fileExists( path.c_str() ) ) return nullptr;
+	if ( !fileExists( path.c_str() ) ) return std::nullopt;
 	Page page, part;
 	std::string why = "cannot be opened";
 	const auto read = [&why]( const std::string& file, Page& out ) { FitReader r; return fileExists( file.c_str() ) && NO_ERR == r.fit.open( file.c_str() ) && readPage( r, out, why ); };
 	if ( !read( path, page ) || ( !page.include.empty() && ( !inFolder( page.include ) || !read( std::string( kDir ) + page.include, part ) ) ) )
 	{
 		mc2::fmt::print_err( "[CAMPAIGN_SHELL] {} is not used: {}\n", path, why );
-		return nullptr;
+		return std::nullopt;
 	}
 	include( page, std::move( part ) );
 	const std::string letters = std::string( kDir ) + "letters.fit";
@@ -959,15 +1031,37 @@ std::unique_ptr<LogisticsScreen> open( std::string_view name, bool lost )
 		if ( !art.empty() && art.find( '{' ) == art.npos && ( !inFolder( art ) || !fileExists( ( std::string( kDir ) + art ).c_str() ) ) )
 		{
 			mc2::fmt::print_err( "[CAMPAIGN_SHELL] {} is not used: no picture {}\n", path, art );
-			return nullptr;
+			return std::nullopt;
 		}
 	if ( !hasWayOut( page, name == "result" ) )
 	{
 		mc2::fmt::print_err( "[CAMPAIGN_SHELL] {} is not used: no button leaves the page\n", path );
-		return nullptr;
+		return std::nullopt;
 	}
-	mc2::fmt::print_out( "[CAMPAIGN_SHELL] screen={} items={}\n", name, page.items.size() );
-	return std::make_unique<Screen>( std::string( name ), std::move( page ), lost );
+	return page;
+}
+
+}  // namespace
+
+std::string_view nameOfCell( int x, int y )
+{
+	for ( const auto& c : kCells )
+		if ( c.cell.x == x && c.cell.y == y && c.name != "loadout" ) return c.name;   // the 'Mech lab is always ours
+	return {};
+}
+
+Cell takeJump() { return std::exchange( g_jump, Cell{} ); }
+
+MenuChoice takeMenuChoice() { return std::exchange( g_menu, MenuChoice{} ); }
+
+std::unique_ptr<LogisticsScreen> open( std::string_view name, bool lost )
+{
+	auto* ld = LogisticsData::instance;
+	if ( name.empty() || MPlayer || !ld || !ld->hasCampaignRules() || ld->isSingleMission() || ld->career.active() ) return nullptr;
+	auto page = readWhole( name );
+	if ( !page ) return nullptr;
+	mc2::fmt::print_out( "[CAMPAIGN_SHELL] screen={} items={}\n", name, page->items.size() );
+	return std::make_unique<Screen>( std::string( name ), std::move( *page ), lost );
 }
 
 bool settles( const LogisticsScreen* page ) { return page && static_cast<const Screen*>( page )->settles(); }
