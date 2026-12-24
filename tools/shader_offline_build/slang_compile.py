@@ -518,9 +518,13 @@ if __name__ == '__main__':
     ap.add_argument('--spirv-opt')
     ap.add_argument('--define', action='append', default=[], metavar='NAME[=VALUE]',
                     help='preprocessor define passed to slangc as -D (PERF-52 census builds: MC2_RT_RAY_CENSUS=1)')
+    ap.add_argument('--depfile', type=Path, help='write the files the shader reads here, for the build')
     args = ap.parse_args()
     ok, diagnostic = bake(args.source, args.o, defines=tuple(args.define), exe=args.slangc, cross=args.spirv_cross,
                           spirv_opt=args.spirv_opt)
     if diagnostic:
         print(diagnostic)
+    if ok and args.depfile:   # after the bake, also when it came from the cache: the cache key is made from the same list
+        names = [path.as_posix().replace(' ', '\\ ') for path in (args.o, *dependencies(args.source))]
+        args.depfile.write_text(f"{names[0]}: {' '.join(names[1:])}\n", encoding='utf-8')
     sys.exit(0 if ok else 1)
