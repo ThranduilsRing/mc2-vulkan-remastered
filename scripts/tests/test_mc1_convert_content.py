@@ -154,5 +154,29 @@ def write_fst(path: Path, members: dict[str, bytes]):
     path.write_bytes(struct.pack("<II", 0xFADDECAF, len(members)) + table + body)
 
 
+class VariantTest(unittest.TestCase):
+    PROFILE = ('[General]\nst Name = "COM-J"\n[LeftArm]\nuc[2] Component:0 = 1,0\n[RightTorso]\nuc[2] Component:0 = 2,0\n'
+               '[Item:0]\nuc MasterID = 12\n[Item:1]\nuc MasterID = 143\n[Item:2]\nuc MasterID = 223\n')
+
+    def test_mc1_weapons_become_an_own_variant(self):
+        with tempfile.TemporaryDirectory() as d:
+            objects = Path(d) / "data" / "objects"
+            objects.mkdir(parents=True)
+            (objects / "compbas.csv").write_text("156,EnergyWeapon,Laser\n223,Ammo,SRM2 Pack Ammo\n", encoding="ascii")
+            block = [""] * 97
+            block[3] = "VariantName,Commando Prime"
+            base = ["", "", "MechName,Commando"] + [""] * 16 + block
+            (objects / "commando.csv").write_text("\n".join(base), encoding="ascii")
+            for _again in range(2):
+                got = content.write_variants({"PM100100": self.PROFILE}, STAND, Path(d), Path(d))
+                self.assertEqual(got, {"PM100100": {"csv": "commando", "variant": 1}})
+            lines = (objects / "commando.csv").read_text(encoding="ascii").splitlines()
+            self.assertEqual(lines[:113], base[:113])
+            own = lines[19 + 97:]
+            self.assertEqual((len(own), own[3]), (97, "VariantName,Commando COM-J"))
+            self.assertEqual([own[6 + i].split(",")[4] for i in (16, 22, 23, 50)], ["10", "156", "255", "223"])
+            self.assertEqual(content.apply_variant_map(STAND, Path(d))["profiles"]["PM100100"]["variant"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
