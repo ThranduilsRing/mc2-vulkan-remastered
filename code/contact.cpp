@@ -768,6 +768,18 @@ long SensorSystem::scanMover (Mover* mover) {
 	return(0);
 }
 
+//---------------------------------------------------------------------------
+
+long SensorSystem::getTeamContacts (int* contactList, int contactCriteria, int sortType) {
+
+	// A captured vehicle leaves its old team's sensors and is not added to the new one (tacordr.cpp capture, setTeamId setup=false): no master, no contacts.
+	if (!master) {
+		MC2_LOG_ONCE(Sim, Warn, "getTeamContacts: sensor has no team master (captured unit), no contacts returned");
+		return(0);
+	}
+	return(master->getContacts(owner, contactList, contactCriteria, sortType));
+}
+
 //***************************************************************************
 // TEAM SENSOR SYSTEM class
 //***************************************************************************

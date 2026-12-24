@@ -242,6 +242,8 @@ class SensorSystem {
 
 		void updateScan (bool forceUpdate = false);
 
+		long getTeamContacts (int* contactList, int contactCriteria, int ortType);
+
 		void setLOSCapability (bool flag)
 		{
 			hasLOSCapability = flag;
