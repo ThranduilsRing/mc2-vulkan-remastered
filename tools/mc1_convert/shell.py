@@ -39,8 +39,8 @@ def fit_text(head: dict, items: list[dict]) -> str:
 
 
 def moved(items: list[dict], x: int, y: int, show: str) -> list[dict]:
-    """The items at another place, all under the rule `show`; those with a rule of their own keep it."""
-    return [{**i, "X": i["X"] + x, "Y": i["Y"] + y, "Show": i.get("Show", show)} for i in items]
+    """The items at another place, all under the rule `show` beside their own."""
+    return [{**i, "X": i["X"] + x, "Y": i["Y"] + y, "Show": "&".join(s for s in (show, i.get("Show")) if s)} for i in items]
 
 
 def frame(w: int, h: int, **more) -> list[dict]:
@@ -142,7 +142,7 @@ def inventory(rows: str, drop: str = "") -> list[dict]:
             item("list", 8, 107, 171, 258, Name="own", Source="units:mechs", RowH=43, Action=rows, Drag=DRAG, Drop=drop, Show="{var.list}="), *[{**i, "Row": "own"} for i in line],
             item("list", 8, 107, 171, 258, Name="cars", Source="units:vehicles", RowH=43, Action=rows, Drag=DRAG, Drop=drop, Show=cars), *[{**i, "Row": "cars"} for i in line],
             item("list", 8, 107, 171, 258, Name="who", Source="pilots", RowH=43, Action="again:assign", Drag="pilot_{pilotfile}.png", Show=tab), *[{**i, "Row": "who"} for i in who],
-            item("text", 9, 109, 168, 9, Text="Pick a 'Mech to see what it carries.", Size=8, Color=GREY, Show="{sel.counted}="),
+            item("text", 9, 109, 168, 9, Text="Pick a 'Mech to see what it carries.", Size=8, Color=GREY, Show=parts + "&{sel.counted}="),
             item("text", 9, 109, 168, 250, Text="{sel.counted}", Size=8, Color=CYAN, Show=parts),
             *[t for name, show in (("own", "{var.list}="), ("cars", cars), ("who", tab)) for t in scroll(name, 181, 105, 273, Show=show)],
             item("image", 1, 394, 207, 84, Art="lsciim.png", Show="!" + tab), item("image", 1, 394, 207, 84, Art="lsciip.png", Show=tab),
