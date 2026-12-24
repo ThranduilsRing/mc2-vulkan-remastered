@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "../../code/preview_choice.h"
 #include "../../code/layout_index.h"
+#include "../../code/loadout_list_lines.h"
 #include "mc2fmt.h"
 #include "platform_str.h"
 #include "memfunc.h" // also lets the characterization harness compile the old grouping implementation
@@ -240,7 +241,7 @@ int animationOf(const char* text) {
 }
 
 namespace component_rows_test {
-constexpr int IDS_SALVAGE_AREA_COMPONENTS = 1, IDS_HELP_COMP0 = 5000, COMPONENT_FORM_JUMPJET = 11;
+constexpr int IDS_SALVAGE_AREA_COMPONENTS = 1, IDS_HELP_COMP0 = 5000, COMPONENT_FORM_JUMPJET = 11, COMPONENT_FORM_SENSOR = 12, COMPONENT_FORM_ECM = 13;
 struct LogisticsComponent {
     enum WEAPON_RANGE { SHORT, MEDIUM, LONG, NO_RANGE };
     std::string name;
