@@ -382,4 +382,22 @@ def test_object_list_and_force_flag_give_capture_and_destroy_legs():
     m = _mission(parts=[SimpleNamespace(index=5, x=7.0, y=8.0, exists=True, commander_id=1)])
     anchors = {(283, 163): SimpleNamespace(x=1.0, y=2.0), (238, 226): SimpleNamespace(x=3.0, y=4.0)}
     t = drive.drive_targets([src, init], anchors, m, 120, IdPlan(groups=[Mc1Group(1, 1, (5,))]))
-    assert [(x["objective"], x["kind"], x["x"]) for x in t] == [(0, "destroy", 7.0), (1, "capture", 1.0), (1, "capture", 3.0)]
+    assert [(x["objective"], x["kind"], x["x"]) for x in t] == [(1, "capture", 1.0), (1, "capture", 3.0), (0, "destroy", 7.0)]   # the kill-all leg goes last
+
+
+def test_a_secondary_goal_after_the_extraction_area_is_walked_before_it():
+    # 0306: objective 1 (primary) is the extraction, objective 2 (secondary) a capture: the extraction ends the mission, so the capture goes first
+    src = """
+    if (checkObjectiveStatus(1) == INCOMPLETE) then
+        aPoint[0] = 5; aPoint[1] = 6; aPoint[2] = 0.0;
+        if (mc1IsWithinArea(PLAYER_FORCE,aPoint,50)) then a = 1; endif;
+    endif;
+    if (checkObjectiveStatus(2) == INCOMPLETE) then
+        x = getterrainobjectpartid(1,2);
+        if (IsCaptured(x) == 1) then a = 1; endif;
+    endif;
+    """
+    m = _mission()
+    m.objectives.extend(SimpleNamespace(index=i, type=ty) for i, ty in ((1, 0), (2, 1)))
+    t = drive.drive_targets([src], {(1, 2): SimpleNamespace(x=30.0, y=40.0)}, m, 120)
+    assert [(x["objective"], x["kind"]) for x in t] == [(2, "capture"), (1, "area")]
