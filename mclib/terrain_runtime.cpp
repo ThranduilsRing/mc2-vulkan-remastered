@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <cstring>
+#include <cstdio>
 
 // terrain.h pulls in Stuff::Vector3D (used throughout its method signatures).
 
@@ -64,7 +65,16 @@ static float sampleSurface(const glm::vec3& worldPos, const std::vector<float>& 
 	float fx = (worldPos.x - Terrain::mapTopLeft3d.x) * inv;
 	float fy = (Terrain::mapTopLeft3d.y - worldPos.y) * inv;
 	const float hi = static_cast<float>(s_cpuVisualV - 1);
-	if (fx < 0.0f || fy < 0.0f || fx > hi || fy > hi) return sampleGameplayHeight(worldPos);
+	// Positive form so a NaN position falls back too: int(NaN) is INT_MIN, an index far outside the bake (lane 602,
+	// six MC1 missions faulted here from Mech3DAppearance::updateGeometry).
+	if (!(fx >= 0.0f && fy >= 0.0f && fx <= hi && fy <= hi)) {
+		static bool s_loggedNonFinite = false;
+		if (!s_loggedNonFinite && !(std::isfinite(worldPos.x) && std::isfinite(worldPos.y))) {
+			s_loggedNonFinite = true;
+			std::fprintf(stderr, "[TERRAIN_RUNTIME] event=non_finite_sample x=%f y=%f (gameplay fallback)\n", worldPos.x, worldPos.y);
+		}
+		return sampleGameplayHeight(worldPos);
+	}
 	int x0 = static_cast<int>(fx), y0 = static_cast<int>(fy);
 	if (x0 >= s_cpuVisualV - 1) x0 = s_cpuVisualV - 2;
 	if (y0 >= s_cpuVisualV - 1) y0 = s_cpuVisualV - 2;
