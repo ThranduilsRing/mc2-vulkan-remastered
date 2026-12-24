@@ -301,6 +301,8 @@ float4 bakedReflection(float3 origin, float3 ray) {
 #define SS_SHORE_HALF uT.halfMap
 #define SS_SHORE_ON (uT.visualMode != 0 && uT.visualSide > 1)
 #include "include/shore_surf.slang"   // value 5: the waves the beach shares
+#define RF_PLANE uH_heights   // 1093: the river flow follows the open-sea field in the height buffer
+#include "include/river_flow.slang"
 #include "include/water_shallow.slang"
 #include "include/water_atoll.slang"    // the atoll sea of a map (value 5 with F.hazeHorizon.w > 0)
 
@@ -960,6 +962,16 @@ void main([[vk::location(0)]] float4 Color,
     // 1091: breakers, foam and the bore only on the open sea; lakes and rivers keep their ripples, mirror image and wakes.
     const float  openSea = wv == 5 ? ssOpenSea(WorldPos.xy, uT.mapSide, uT.halfMap) : 1.0;
     // With the baked coast ssWave knows where the land is, also over a flat bed; sw.expo then says where there is no surf.
+    // 1093: the solved flow of a river (F.fog_color.x = MC2_RIVER_FLOW look: 0 off, 1 default, 2 quiet, 3 stronger). mask 0 off the rivers.
+    const float  riverLook = F.fog_color.x;
+    RiverLook river = rfLook(float2(0.0));
+    river.mask = 0.0;
+    if (wv == 5 && riverLook > 0.5 && openSea < 1.0 && kLowWater == 0) {
+        river = rfLook(rfFlow(WorldPos.xy, uT.mapSide, uT.halfMap));
+        river.mask *= 1.0 - openSea;
+    }
+    const float  riverStrength = riverLook > 2.5 ? 1.6 : riverLook > 1.5 ? 0.6 : 1.0;
+    const float  riverBank = river.mask * (1.0 - smoothstep(0.0, 40.0, shoreDistance));   // the damp edge and the bank ripples
     const bool   inSurf = wv == 5 && openSea > 0.0 && (realCoast > 0.0 || SS_SHORE_ON) && sandy > 0.0 && shoreDepth < 16.0 && shoreDistance < SS_REACH_WU;
     SurfWave sw; sw.n = 0.0; sw.u = 0.0; sw.dir = float2(0.0, 1.0); sw.expo = 0.0; sw.climb = 0.0;
     if (inSurf) sw = ssWave(WorldPos.xy, toShore, realCoast, time);
@@ -1030,6 +1042,12 @@ void main([[vk::location(0)]] float4 Color,
             if (F.fog_color.w > 0.5) wind = waterWindWaves(WorldPos.xy, shoreDx, shoreDy);
             else { wind.slope = waterRippleSlope(WorldPos.xy, time, shoreDx, shoreDy); wind.seen = 0.006; }
             waveSlope = wind.slope;
+            if (river.mask > 0.0) {   // the river's own ripples, carried along by the flow, replace the wind waves; a little of them stays
+                float2 bankDir = float2(-toShore.y, toShore.x);
+                bankDir = dot(bankDir, river.dir) < 0.0 ? -bankDir : bankDir;   // the way along the bank is the flow's, never the shore's guess
+                waveSlope = lerp(waveSlope, rfRippleSlope(WorldPos.xy, river, bankDir, riverBank, riverStrength, time, footprint) + 0.3 * wind.slope, river.mask);
+                riverFlow = river.dir; riverAmt = river.mask;
+            }
         }
         if (atoll) {
             const float gain = lerp(0.55, 1.0, smoothstep(6.0, 60.0, shoreDepth)) * atGust(WorldPos.xy);   // calmer over the sand
@@ -1068,7 +1086,8 @@ void main([[vk::location(0)]] float4 Color,
         }
         float4 rocks = waterRocks(WorldPos.xy, footprint, toShore, realCoast, time);
         waveSlope += rocks.xy;
-        rocks.z *= openSea;   // no white water round the stones of a lake; the stone's veil and ring ripple stay
+        rocks.z *= max(openSea, smoothstep(0.3, 0.8, river.speedMs) * river.mask);   // no white water round the stones of a lake; a river parts at its stones
+        if (river.mask > 0.0) surfFoam = max(surfFoam, rfBankFoam(WorldPos.xy, river, riverBank, shoreDistance, riverLook > 1.5 ? (riverLook > 2.5 ? 1.0 : 0.0) : 0.6, time));
         rockVeil = rocks.w;
         if (rocks.z > 0.01) {
             if (!inSurf) sw = ssWave(WorldPos.xy, toShore, realCoast, time);   // the foam of a rock past the surf rocks to the same waves
@@ -1129,6 +1148,7 @@ void main([[vk::location(0)]] float4 Color,
                  * (1.0 - exp(-float3(0.07, 0.022, 0.024) * tintThick * (1.0 + 1.0 / max(vdir.z, 0.25))))
                  * (1.0 - 0.4 * coastNight);
     if (shorelineLook == 1) waterCol = lerp(waterCol, dot(waterCol, float3(0.2126, 0.7152, 0.0722)) * float3(0.6, 0.9, 1.4), 0.6 * coastNight);
+    waterCol *= 1.0 - 0.32 * riverBank * riverBank * (riverLook > 1.5 && riverLook < 2.5 ? 0.7 : 1.0);   // 1093: the damp dark edge of a river bank
     if (wvB && shorelineLook == 1 && kLowWater == 0) {   // B: large-scale body colour / in-scatter drift (2-4 km patches), a slight navy-teal hue shift
         float vm = 0.75 * (2.0 * vnoise(WorldPos.xy / 3000.0 + float2(5.3, 8.9)) - 1.0) + 0.25 * (2.0 * vnoise(WorldPos.xy / 1100.0 + float2(17.1, 2.3)) - 1.0);
         waterCol *= float3(1.0 - 0.08 * vm, 1.0 + 0.14 * vm, 1.0 + 0.22 * vm);

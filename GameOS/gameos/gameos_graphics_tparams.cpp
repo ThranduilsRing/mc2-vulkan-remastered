@@ -245,6 +245,9 @@ static unsigned g_waterOpenSeaLoads = 0;
 void gos_SetWaterOpenSea(int openSea) { g_waterOpenSea = openSea < 0 ? -1 : openSea != 0 ? 1 : 0; ++g_waterOpenSeaLoads; }
 int gos_GetWaterOpenSea() { return g_waterOpenSea; }
 unsigned gos_GetWaterOpenSeaLoads() { return g_waterOpenSeaLoads; }
+static int g_waterRiverReverse = 0;
+void gos_SetWaterRiverReverse(int reverse) { g_waterRiverReverse = reverse != 0 ? 1 : 0; }
+int gos_GetWaterRiverReverse() { return g_waterRiverReverse; }
 
 
 

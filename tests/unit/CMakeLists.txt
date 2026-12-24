@@ -95,6 +95,7 @@ add_executable(mc2_tests
     test_water_atoll_bake.cpp  # a map whose water lies at height 0 or below can have the atoll sea
     test_water_wave_field.cpp  # compiles shaders/vulkan/include/water_wave_tile.slang: seams, speeds and strength of the wind waves
     test_open_water.cpp  # 1091: open sea or still water, per body of every stock mission
+    test_river_flow.cpp  # 1093: one flow per river, solved for the whole stream
     test_fx_native.cpp
     test_window_mode.cpp
     ${MC2_WORKTREE_ROOT}/mclib/fx/fx_render.cpp
