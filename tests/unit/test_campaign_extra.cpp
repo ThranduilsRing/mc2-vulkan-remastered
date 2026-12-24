@@ -23,6 +23,11 @@ TEST_CASE( "campaign extra: damage, wounds and stock come back; a newer build's 
 	while ( longNote.size() < 1000 ) longNote += "\r\n[Block] ";
 	CHECK( s.set( "two words", wild ) );
 	CHECK( s.set( "system", longNote ) );
+	State full;
+	int notes = 0;
+	while ( full.set( std::to_string( notes ), std::string( maxNote, '[' ) ) ) ++notes;
+	CHECK( notes == 15 );
+	CHECK( write( full ).size() < 1024 * 1024 );
 	CHECK_FALSE( s.set( "big", std::string( maxNote + 1, 'x' ) ) );
 	const std::string text = write( s );
 	CHECK( text.find( '[' ) == text.npos );
