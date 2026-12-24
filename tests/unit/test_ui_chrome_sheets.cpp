@@ -540,7 +540,7 @@ TEST_CASE("ui_chrome malformed fields discard the whole manifest") {
 TEST_CASE("ui_chrome manifest keeps main's tolerance for odd but readable fields") {
     const std::vector<std::string> okSheets = {
         R"({"size":[4,4],"widgets":[]})", R"({"size":[4,4],"widgets":"x"})", R"({"size":[4,4],"mode":"x"})",
-        R"({"size":[4.0,4]})", R"({"size":[4,4],"pad":2.0,"scale":1.0,"hires":1.0})",
+        R"({"size":[4.0,4]})", R"({"size":[4,4],"pad":true,"hires":true})", R"({"size":[4,4],"pad":2.0,"scale":1.0,"hires":1.0})",
         R"({"size":[4,4],"widgets":{"w":{"rect":[0,0,4,4],"nine":"x"}}})",
         R"({"size":[4,4],"widgets":{"w":{"rect":[0,0,4,4],"nine":[0,0]}}})",
         R"({"size":[4,4],"widgets":{"w":{"rect":[0,0,4,4],"nine":[9,0,9,0]}}})"
