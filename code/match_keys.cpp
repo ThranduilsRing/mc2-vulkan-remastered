@@ -10,6 +10,7 @@
 extern bool CalcValidAreaTable;   // mover.cpp
 extern bool ZeroHPrime;           // mclib/move.cpp
 extern bool CullPathAreas;
+extern long MaxMoveGoalChecks;    // code/mover.cpp
 
 namespace mc2::match {
 namespace {
@@ -28,13 +29,15 @@ struct LocalSwitches {
 	bool zeroHPrime = false;
 	bool cullPathAreas = false;
 	bool validAreaTable = true;
+	long maxMoveGoalChecks = 60;
+	long numDisableAtStart = 0;   // -disable start option: the units named there are disabled at the start of the mission
 	PerTeam brains = everyTeam(true);
 	PerTeam turrets = everyTeam(true);
 	PerTeam noPain = everyTeam(false);
 };
 
 LocalSwitches readSwitches() {
-	LocalSwitches now{useSensors, useCollisions, ZeroHPrime, CullPathAreas, CalcValidAreaTable};
+	LocalSwitches now{useSensors, useCollisions, ZeroHPrime, CullPathAreas, CalcValidAreaTable, MaxMoveGoalChecks, NumDisableAtStart};
 	std::ranges::copy(MechWarrior::brainsEnabled, now.brains.begin());
 	std::ranges::copy(Turret::turretsEnabled, now.turrets.begin());
 	std::ranges::copy(Team::noPain, now.noPain.begin());
@@ -47,6 +50,8 @@ void writeSwitches(const LocalSwitches& to) {
 	ZeroHPrime = to.zeroHPrime;
 	CullPathAreas = to.cullPathAreas;
 	CalcValidAreaTable = to.validAreaTable;
+	MaxMoveGoalChecks = to.maxMoveGoalChecks;
+	NumDisableAtStart = to.numDisableAtStart;
 	std::ranges::copy(to.brains, MechWarrior::brainsEnabled);
 	std::ranges::copy(to.turrets, Turret::turretsEnabled);
 	std::ranges::copy(to.noPain, Team::noPain);
