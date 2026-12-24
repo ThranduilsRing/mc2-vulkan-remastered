@@ -19,6 +19,11 @@ struct Toggles {
     float scrollSpeed = 2.0f;     // ScrollSpeedMult (read once at mission load)
     float zoomSpeed = 2.0f;       // ZoomSpeedMult (read once at mission load)
     bool captions = false;        // Captions (ACCESSIBILITY page)
+    bool alertPings = false;      // AlertPings
+    bool slowSpeeds = false;      // SlowSpeeds
+    bool autoPauseUnderAttack = false; // AutoPauseUnderAttack
+    bool autoPauseObjective = false;   // AutoPauseObjective
+    bool waypointToggle = false;  // WaypointToggle
     bool operator==(const Toggles&) const = default;
 };
 
@@ -139,6 +144,11 @@ inline constexpr Row kRows[] = {
     {Section::AccessVisual, "High-contrast cursor", "Draws a white and black outline around the mouse pointer so it stands out on bright and dark ground. Applies at once.", Ctl::Check, "CursorOutline", &RenderOptions::cursorOutline},
     {Section::AccessVisual, "Thick selection", "Draws the brackets around selected units three pixels wide with longer corners. Applies at once.", Ctl::Check, "ThickSelection", &RenderOptions::thickSelection},
     {Section::AccessVisual, "Health bar size", "Size of the health bars over units. Applies at once.", Ctl::Choice, "HealthBarSize", nullptr, &RenderOptions::healthBarSize, nullptr, nullptr, 0, 3, {"100%", "150%", "200%"}},
+    {Section::AccessControls, "Map alert pings", "A unit under attack pings the tactical map. Applied when you press ACCEPT.", Ctl::Check, "AlertPings", nullptr, nullptr, nullptr, &Toggles::alertPings},
+    {Section::AccessControls, "Pause under attack", "Pauses the mission when a pilot reports under attack, so you can give orders; single-player only. Applied when you press ACCEPT.", Ctl::Check, "AutoPauseUnderAttack", nullptr, nullptr, nullptr, &Toggles::autoPauseUnderAttack},
+    {Section::AccessControls, "Pause on objective", "Pauses the mission when an objective is completed or failed, so you can give orders; single-player only. Applied when you press ACCEPT.", Ctl::Check, "AutoPauseObjective", nullptr, nullptr, nullptr, &Toggles::autoPauseObjective},
+    {Section::AccessControls, "Quarter speed", "The game speed controls also step down to 0.25x. Applied when you press ACCEPT.", Ctl::Check, "SlowSpeeds", nullptr, nullptr, nullptr, &Toggles::slowSpeeds},
+    {Section::AccessControls, "Tap for waypoints", "Tap the waypoint key to latch waypoint mode until the next tap instead of holding the key. Applied when you press ACCEPT.", Ctl::Check, "WaypointToggle", nullptr, nullptr, nullptr, &Toggles::waypointToggle},
 };
 // Rows the screen does not draw because they cannot work in this build. Their saved values stay in options.cfg untouched.
 // The menu planet is switched off in the menu code; the Autosave files are not in the load menu; the menu styles need

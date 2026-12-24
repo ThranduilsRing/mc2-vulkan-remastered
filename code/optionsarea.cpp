@@ -1212,6 +1212,11 @@ void OptionsGraphics::end()
 	prefs.useNonWeaponEffects = toggles.nonWeaponFx;
 	prefs.asyncMouse = toggles.hardwareMouse;
 	prefs.captions = toggles.captions;
+	prefs.alertPings = toggles.alertPings;
+	prefs.autoPauseUnderAttack = toggles.autoPauseUnderAttack;
+	prefs.autoPauseObjective = toggles.autoPauseObjective;
+	prefs.slowSpeeds = toggles.slowSpeeds;
+	prefs.waypointToggle = toggles.waypointToggle;
 	prefs.scrollSpeedMult = toggles.scrollSpeed;
 	prefs.zoomSpeedMult = toggles.zoomSpeed;
 	prefs.fullScreen = fullScreenSel;
@@ -1297,6 +1302,11 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
 	toggles.nonWeaponFx = newPrefs.useNonWeaponEffects;
 	toggles.hardwareMouse = newPrefs.asyncMouse;
 	toggles.captions = newPrefs.captions;
+	toggles.alertPings = newPrefs.alertPings;
+	toggles.autoPauseUnderAttack = newPrefs.autoPauseUnderAttack;
+	toggles.autoPauseObjective = newPrefs.autoPauseObjective;
+	toggles.slowSpeeds = newPrefs.slowSpeeds;
+	toggles.waypointToggle = newPrefs.waypointToggle;
 	toggles.scrollSpeed = newPrefs.scrollSpeedMult;
 	toggles.zoomSpeed = newPrefs.zoomSpeedMult;
 	fullScreenSel = newPrefs.fullScreen;
