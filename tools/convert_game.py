@@ -170,7 +170,7 @@ def make_mc1(old: Path, game: Path, work: Path, say) -> None:
     campaign_emit.convert_campaign(old, ["base", "dm"], stock / "data", work / "conv/data/missions", port, stock_root=stock,
                                    workers=max(1, min(4, (os.cpu_count() or 2) // 2)), say=say, terrain_look="tinted")
     say("campaign, shop, pilots and screens")
-    campaign_emit.build_mod(old, [work / "conv"], port, stock, [mods / "mco-compat", mods / "mc2x-compat"], work / "out/mc1_campaign", mods)
+    campaign_emit.build_mod(old, [work / "conv"], port, stock, [mods / "mco-compat", mods / "mc2x-compat", mods / "compat-core"], work / "out/mc1_campaign", mods)
 
 
 def make_mw4(old: Path, game: Path, work: Path, say) -> None:
@@ -214,7 +214,7 @@ class Tee:
         self.log.close()
 
 
-def run(kind: str, old: Path, game: Path) -> None:
+def run(kind: str, old: Path, game: Path, keep: bool = False) -> None:
     mods, g, start = game / "mods", GAMES[kind], time.monotonic()
     work, log = mods / f"{WORK}_{kind}", mods / f"convert_{kind}.log"
     if work.exists() and not (work / MARK).is_file():
@@ -244,7 +244,8 @@ def run(kind: str, old: Path, game: Path) -> None:
                 raise Stop(f"The conversion stopped: {type(e).__name__}: {str(e)[:300]}\nNothing in the game was changed. The whole story: {log}") from e
     finally:
         mark.close()
-        clean(work)
+        if not keep:
+            clean(work)
     print(f"\nDone in {int(time.monotonic() - start) // 60} minutes. New in {mods}: {', '.join(g['mods'])}.\n"
           "Start the game, New Campaign, and choose it there. It is made from your own copy: do not share these folders.")
 
@@ -255,6 +256,7 @@ def main(argv=None) -> int:
     ap.add_argument("folder", nargs="?", help="the old game's folder (without it I look for it and ask)")
     ap.add_argument("--game", help="the folder with mc2.exe (default: the one above modkit)")
     ap.add_argument("--yes", action="store_true", help="do not ask before starting")
+    ap.add_argument("--keep-work", action="store_true", help="leave the work folder in mods, for a bug report")
     a = ap.parse_args(argv)
     g = GAMES[a.which]
     try:
@@ -268,7 +270,7 @@ def main(argv=None) -> int:
         print(f"\n  old game:  {old}\n  this game: {game}\n  makes:     mods/{', mods/'.join(g['mods'])}")
         if not a.yes and ask("\nClose the game first. Start now? (y/n) ").lower() not in ("y", "yes"):
             raise Stop("Nothing was done.")
-        run(a.which, old, game)
+        run(a.which, old, game, a.keep_work)
     except Stop as e:
         print(f"\n{e}")
         return 1

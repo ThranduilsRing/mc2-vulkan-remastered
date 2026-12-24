@@ -101,10 +101,9 @@ def gamesys_text(stock: str, spans: list[tuple[float, float]], orders: list[floa
 
 
 def write(mc1_root: Path, data: Path, stock_root: Path) -> list[tuple[float, float]]:
-    from tools.mc2x_import.fst import decompress_entry, fst_entries
+    from tools.mission_codec import Install
 
-    stock = next(decompress_entry(o, c, r, z, d) for o, c, r, n, z, d in fst_entries(Path(stock_root) / "mission.fst")
-                 if n.lower().replace("\\", "/") == NAME)
+    stock = Install(Path(stock_root)).read(NAME)[0]
     compbas = Mc1Fst.open(Path(mc1_root) / "MISC.FST").read("data/objects/compbas.csv").decode("latin-1")
     gamesys = Mc1Fst.open(Path(mc1_root) / "MISSION.FST").read(NAME).decode("latin-1")
     spans, orders = bands(compbas), order_distances(gamesys)
