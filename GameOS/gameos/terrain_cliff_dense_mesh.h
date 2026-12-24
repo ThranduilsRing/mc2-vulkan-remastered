@@ -145,15 +145,6 @@ inline int32_t packCliffWord(int D, int nw, int ne, int sw, int se) {
 // Steepest slope of smoothstep(0, ramp, d) * amp is 1.5 * amp / ramp.
 constexpr float cliffReliefMaxSlope(float amp, float rampWu) { return 1.5f * amp / rampWu; }
 constexpr int kCliffReliefRampWu = 126;
-// LOCKSTEP-MIRROR: the push limit of cliffDenseClip (terrain_cliff_displace.slang): the sideways move push * |n.xy| never passes the foot distance d.
-constexpr float cliffPushLimit(float footWu, float nxyLen) { return footWu / (nxyLen > 0.001f ? nxyLen : 0.001f); }
-// LOCKSTEP-MIRROR: crTerrainCliff (terrain_cliff_displace.slang) at one vertex: the four cell flags (0/1) mixed by smoothstep(frac) weights; the push weight is its square.
-constexpr float cliffRockShare(float nw, float ne, float sw, float se, float fx, float fy) {
-    const float sx = fx * fx * (3.0f - 2.0f * fx), sy = fy * fy * (3.0f - 2.0f * fy);
-    const float top = nw + (ne - nw) * sx, bottom = sw + (se - sw) * sx;
-    const float c = top + (bottom - top) * sy;
-    return c * c;
-}
 // TRIAL (not committed): MC2_CLIFF_TRIAL_RAMP (wu, default kCliffReliefRampWu; above 63 the stored distance counts 2 wu a step) and MC2_CLIFF_TRIAL_HLIM (percent, 0 = off).
 inline int cliffTrialEnv(const char* name, int dflt) { const char* v = std::getenv(name); return v ? std::atoi(v) : dflt; }
 inline int cliffTrialRamp() { static const int v = std::clamp(cliffTrialEnv("MC2_CLIFF_TRIAL_RAMP", kCliffReliefRampWu), 1, 126); return v; }

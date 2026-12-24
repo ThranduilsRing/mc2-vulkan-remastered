@@ -3,7 +3,7 @@
 // cell of a quad with a relief cell is split D x D (D = 4: 8 wu a vertex; D = 2 past the UINT16 vertex limit). The vertex shader places each vertex
 // on the block's own fine surface (stitched and geomorphed as the fine mesh is, the fine mesh's diagonal) and pushes it OUT along the macro normal by
 // amp * w * h, h = the cliff scan height crApply shades (layer 2 alpha, hex-tiled triplanar), w = smoothstep(0, 24, foot distance) * corner mix *
-// distance fade. The foot distance (wu to the nearest cell without relief: walkable ground, road, cement, building, tree) rides in the vertex; the
+// distance fade * crApply's rock slope weight. The foot distance (wu to the nearest cell without relief: walkable ground, road, cement, building, tree) rides in the vertex; the
 // corner mix is the block's four 6-bit weights in the visualMode word (they fall to 0 with the block's own detail level and at a neighbour's).
 // v_worldPos stays undisplaced, so shadows, fog and material lookups are unchanged; the vertex shader hands the used weight on (v_cliffShare) and the
 // fragment shader scales the cliff POM depth by 1 - share so the relief is not counted twice. The amplitude rides in the frame UBO's unused
@@ -12,6 +12,7 @@
 // which also read crTerrainCliff and need u_macroGradient). Needs mc2ToRender.
 #ifndef MC2_TERRAIN_CLIFF_DISPLACE_SLANG
 #define MC2_TERRAIN_CLIFF_DISPLACE_SLANG
+#include "terrain_cliff_math.slang"   // cliffRockWeight
 
 #define CR_TS uT.normalCliffPeriod
 static const float CLIFF_DISPLACE_R = 2500.0;      // LOCKSTEP-MIRROR: kCliffDisplaceRadius (GameOS/gameos/vulkan_terrain_island_run.cpp)
@@ -25,7 +26,8 @@ float cliffDisplaceDistFade(float2 xy) {
     return 1.0 - smoothstep(CLIFF_DISPLACE_R - CLIFF_DISPLACE_FADE, CLIFF_DISPLACE_R, length(xy - cam));
 }
 
-// Terrain-only MOVE rule (EditorData_save.cpp); object footprints never select rock. Both stages (the vertex push follows the fragment's rock share).
+#ifndef CLIFF_DISPLACE_VS
+// Terrain-only MOVE rule (EditorData_save.cpp); object footprints never select rock. Fragment shaders only.
 float crTerrainCliff(float2 xy) {
     float2 q = float2(xy.x + uT.halfMap, uT.halfMap - xy.y) / 128.0 - 0.5;
     q = clamp(q, 0.0, float(uT.mapSide - 2));
@@ -35,6 +37,7 @@ float crTerrainCliff(float2 xy) {
     float4 cliff = u_macroGradient.GatherAlpha((floor(q) + 2.0) / float(uT.mapSide + 2));   // GLSL textureGather(.., 3): Slang's Gather(uv, 3) would be an offset on the RED channel
     return lerp(lerp(cliff.w, cliff.z, f.x), lerp(cliff.x, cliff.y, f.x), f.y);
 }
+#endif
 
 #ifdef CLIFF_DISPLACE_VS
 // Height of the block's own surface at block-local fine lattice point q: stitched to a coarser neighbour's edge and geomorphed as the fine mesh draws it.
@@ -109,17 +112,17 @@ float4 cliffDenseClip(TerrainPatchRec uP, int2 loRaw, out float3 worldPos, out f
     float3 pos = worldPos;
     share = 0.0;
     float amp = cliffDisplaceAmp();
-    // The fragment blends rock to ground over a whole cell (crTerrainCliff at the undisplaced position): squared, the push is ~0 where ground shows.
-    float cs = crTerrainCliff(worldPos.xy);
-    float w = smoothstep(0.0, ramp, d) * cliffCornerW(uP, lf / ext) * cliffDisplaceDistFade(worldPos.xy) * cs * cs;
+    float w = smoothstep(0.0, ramp, d) * cliffCornerW(uP, lf / ext) * cliffDisplaceDistFade(worldPos.xy);
     if (amp > 0.0 && w > 0.0) {
         float3 n = cliffDisplaceNormal(c, uv);
+        // A flagged quad (128 wu) also holds the flat ground at the cliff's foot and top. crApply paints rock by slope, so only what it paints as
+        // rock is pushed; the flat part would rise straight up and stand before the cliff as sand-coloured peaks.
+        w *= cliffRockWeight(n.z);
         bool onEdge = lf.x == 0.0 || lf.y == 0.0 || lf.x == ext.x || lf.y == ext.y;   // one height filter on both sides of a block edge, whatever D they use
         float push = amp * w * cliffDisplaceHeight(worldPos, n, onEdge ? 32.0 : 32.0 / float(D));
-        // Never overhang past the foot (the first cell a unit can stand on): the push moves a vertex sideways by push * |n.xy|, and rock that
-        // reaches over the ground is shaded from its undisplaced position, so it shows as sand-coloured lumps.
+        // Never overhang past the middle of the nearest cell a unit can stand on (21 wu): the push moves a vertex sideways by push * |n.xy|.
         if (hlim > 0.0) push = min(push, hlim * d);
-        push = min(push, d / max(length(n.xy), 0.001));
+        push = min(push, (d + 21.0) / max(length(n.xy), 0.001));
         pos += n * push;
         share = w * min(amp / 12.0, 1.0);   // 12 = MATV_CLIFF_POM_DEPTH
     }

@@ -4,7 +4,6 @@ static const float TERRAIN_DEPTH_FUDGE = 0.0;  // LOCKSTEP-MIRROR: terrain_depth
 #include "include/terrain_hires_near_vs.slang"
 // TERRAIN-CLIFF-DISPLACE S1: visualMode 3 (dense cliff blocks) reads the cliff scan height (VERTEX_BIT on the concrete detail array).
 [[vk::binding(18, 0)]] Sampler2DArray<float4> u_concreteDetail;
-[[vk::binding(16, 0)]] Sampler2D<float4> u_macroGradient;   // the push follows crTerrainCliff, the fragment's rock share
 #include "terrain/axis.slang"
 #include "terrain/terrain_hex_tiling.slang"
 #define CLIFF_DISPLACE_VS

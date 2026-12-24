@@ -4,6 +4,7 @@
 #include "doctest.h"
 #include "terrain_cliff_dense_mesh.h"
 #include "terrain_lod_rules.h"
+#include "../../shaders/include/terrain_cliff_math.hglsl"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
 
@@ -408,15 +409,7 @@ TEST_CASE("cliff relief ramp: no step steeper than 45 degrees at strength 60") {
     CHECK(mc2terrain::cliffReliefMaxSlope(60.0f, static_cast<float>(mc2terrain::kCliffReliefRampWu)) <= 1.0f);
 }
 
-TEST_CASE("cliff relief foot: the sideways move never passes the foot distance (no rock over the ground)") {
-    for (const float nxy : {0.2f, 0.7f, 1.0f}) CHECK(mc2terrain::cliffPushLimit(40.0f, nxy) * nxy <= 40.0f + 1e-3f);
-    CHECK(mc2terrain::cliffPushLimit(0.0f, 0.7f) == 0.0f);   // nothing lifts at the foot itself (the old limit allowed 21 wu there)
-}
-
-TEST_CASE("cliff relief share: the push weight is 0 on the ground side of a cell edge and the old push inside the cliff") {
-    CHECK(mc2terrain::cliffRockShare(0, 0, 0, 0, 0.0f, 0.0f) == 0.0f);      // all four flags 0: ground
-    CHECK(mc2terrain::cliffRockShare(0, 0, 0, 0, 0.5f, 0.5f) == 0.0f);
-    CHECK(mc2terrain::cliffRockShare(1, 1, 1, 1, 0.3f, 0.7f) == 1.0f);      // cell fully inside the cliff: unchanged
-    CHECK(mc2terrain::cliffRockShare(1, 0, 1, 0, 1.0f, 0.5f) == 0.0f);      // cliff edge vertex on the ground column
-    CHECK(mc2terrain::cliffRockShare(1, 0, 1, 0, 0.5f, 0.5f) == doctest::Approx(0.25f));   // halfway: a quarter
+TEST_CASE("cliff relief slope weight: flat ground in a flagged quad is not pushed, a 45 degree face fully") {
+    CHECK(cliffRockWeight(1.0f) == 0.0f);
+    CHECK(cliffRockWeight(0.7071f) == 1.0f);
 }
