@@ -327,6 +327,21 @@ def own_chassis(objects: Path, variants: dict, stock_root: Path) -> list[str]:
     return sorted(want - {stem for stem, _ in rows})
 
 
+def sell_own_variants(objects: Path, variants: dict) -> None:
+    """The shop shows no hidden variant: MC1's own are open, those of MC2 and MC2X that share the chassis file are hidden (they stay for saves)."""
+    for stem in sorted({v["csv"] for v in variants.values()}):
+        path = objects / f"{stem}.csv"
+        lines = path.read_bytes().decode("latin-1").split("\n")
+        for i in range(len(lines) - 1):
+            if lines[i].startswith("Identification") and lines[i + 1].startswith("VariantID"):
+                cell = lines[i].rstrip("\r").split(",")
+                cell += [""] * (4 - len(cell))
+                cell[2:4] = ["", ""] if lines[i + 1].rstrip("\r").split(",")[2:3] == ["mc1"] else ["hidden", "1"]
+                lines[i] = ",".join(cell) + "\r" * lines[i].endswith("\r")
+        path.unlink()
+        path.write_bytes("\n".join(lines).encode("latin-1"))
+
+
 def lock_packs(data: Path, mods: Path) -> int:
     """Only the mission's own list sells: every chassis of a mod, MC1's own too, opens at a mission no campaign has. The engine offers an
     unlisted one at once, whatever the mission's list says."""
@@ -492,6 +507,7 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path) -> dict
         report[key] = len(rows)
     _pilots(data, roots, mfst, warriors)
     if known.is_file():
+        sell_own_variants(data / "objects", json.loads(known.read_text(encoding="utf-8")))
         report["chassis_missing"] = own_chassis(data / "objects", json.loads(known.read_text(encoding="utf-8")), stock_root)
         report["prices"] = prices(mc1_root, mfst, data / "objects", json.loads(known.read_text(encoding="utf-8")), stock_root)
     art = Mc1Fst.open(mc1_root / "ART.FST")
