@@ -61,6 +61,7 @@ float4 main([[vk::location(0)]] float4 vColor, [[vk::location(1)]] float2 vUv,
             [[vk::location(2)]] noperspective float2 vSceneUv,
             [[vk::location(3)]] noperspective float vSceneDepth) : SV_Target0
 {
+    float2 dx = ddx(vUv) * float(pc.texW), dy = ddy(vUv) * float(pc.texH);   // before the discard: undefined after it
     float4 sampleColor;
     if (pc.textMode == 3u) {
         // Reverse-Z depth rejects foreground solids; terrain, water and grass stay below the flat compass.
@@ -73,7 +74,6 @@ float4 main([[vk::location(0)]] float4 vColor, [[vk::location(1)]] float2 vUv,
         if (!underlay && sceneDepth.Load(int3(pixel, 0)).r > vSceneDepth + 0.00005) discard;
     }
     if (pc.textMode >= 2u) {
-        float2 dx = ddx(vUv) * float(pc.texW), dy = ddy(vUv) * float(pc.texH);
         float lod = clamp(log2(max(max(length(dx), length(dy)), 1.0)), 0.0, 11.0);
         uint level = uint(lod);
         sampleColor = lerp(mipSample(vUv, level), mipSample(vUv, min(level + 1u, 11u)), frac(lod));
