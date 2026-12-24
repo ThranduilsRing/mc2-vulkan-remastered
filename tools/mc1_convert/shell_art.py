@@ -122,24 +122,21 @@ def units(read_art, art, misc, missions, variants: dict, describe, out: Path) ->
         for i in range(3):
             tabs.paste(picture(read_art(f"lspbim0{(4 if i == kind else 7) + i}")), (19 * i, 0))
         enlarge(tabs).save(out / f"tabs_{key}.png")
+        (out / f"name_{key}.txt").write_text(re.search(r'(?m)^st MechType\s*=\s*"([^"]*)"', text)[1])
         (out / f"info_{key}.txt").write_bytes(describe(descriptions.get(str(number(text, "DescIndex")), "")).encode("latin-1", "replace"))
     return missing
 
 
-# Rows of MC1's panels that say what our pilots and units do not have (jumping, sensors, structure): the panel's own stone over them,
+# A row of MC1's panels that says what our units do not have (structure): the panel's own stone over them,
 # (picture, box to cover, corner of a clean piece in the picture named last).
-COVER = (("lsrupm00", (4, 89, 103, 108), (20, 80), "lspbim00"), ("lspbim00", (128, 43, 168, 52), (128, 62), "lspbim00"),
-         ("lsciim", (128, 17, 168, 26), (128, 50), "lsciim"), ("lsciip", (42, 24, 142, 41), (42, 55), "lsciip"), ("lsbbkm00", (4, 89, 103, 108), (20, 80), "lspbim00"))
+COVER = (("lspbim00", (128, 43, 168, 52), (128, 62), "lspbim00"),
+         ("lsciim", (128, 17, 168, 26), (128, 50), "lsciim"))
 
 
 def covered(stem: str, im, read_art):
     for name, (x0, y0, x1, y1), (sx, sy), source in COVER:
         if name == stem and (raw := read_art(source)):
             im.paste(picture(raw).crop((sx, sy, sx + x1 - x0, sy + y1 - y0)), (x0, y0))
-    if stem == "mr_bkgd":      # twelve pilot boxes, black ground
-        for i in range(12):
-            for y in (83, 92):
-                im.paste((0, 0, 0, 255), (288 + 162 * (i % 2), y + 66 * (i // 2), 387 + 162 * (i % 2), y + 7 + 66 * (i // 2)))
     return im
 
 

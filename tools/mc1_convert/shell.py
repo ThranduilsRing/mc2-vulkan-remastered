@@ -62,13 +62,14 @@ def unit_panel(sel: str) -> list[dict]:
     parts = "".join(f"#ffffff@{c} {t}\\n{{{sel}{k}}}" for c, t, k in (("006400", "Short", "short"), ("003888", "Medium", "medium"), ("a80000", "Long", "long"), ("404040", "Equipment", "other")))
     name = "pay" + sel[:3]
     return [item("image", 0, 0, 413, ROW, Art="lsrupm00.png"),
-            item("rect", 5, 3, 100, 12, Color=0x0C306C), item("image", 5, 3, 100, 12, Art=f"plate_{key}.png", Alt="{%smech}" % sel, Size=10, Color=YELLOW),
-            item("text", 5, 17, 108, 9, Text="{%stons} Ton {%sclass}" % (sel, sel), Size=8, Color=CYAN),
+            item("rect", 5, 4, 100, 12, Color=0x0C306C), item("image", 5, 4, 100, 12, Art=f"plate_{key}.png", Alt="{%smech}" % sel, Size=10, Color=YELLOW),
+            item("text", 5, 17, 108, 9, Text="{%stons} Ton {%sclass} 'Mech" % (sel, sel), Size=8, Color=CYAN),
             item("image", 6, 37, 30, 30, Art="pilot_{%spilotfile}.png" % sel, Show="{%spilot}" % sel),
-            item("text", 44, 42, 62, 9, Text="{%spilot}" % sel, Size=8, Color=YELLOW, Shadow=1),
+            item("text", 44, 42, 62, 9, Text="{%scallsign}" % sel, Size=8, Color=YELLOW, Shadow=1),
             item("text", 44, 60, 62, 9, Text="{%srank}" % sel, Size=8, Color=YELLOW, Shadow=1),
-            item("text", 5, 92, 98, 9, Text="Injured: {%swounds}" % sel, Size=8, Color=0xF04040, Shadow=1, Show="{%swounds}" % sel),
-            *[item("bar", 46, y, 54, 3, Text="{%s%s}" % (sel, v), Max=100, Color=BLUE, Show="{%spilot}" % sel) for v, y in skills],
+            item("text", 78, 60, 28, 9, Text="Hurt", Size=8, Color=0xF04040, Shadow=1, Align=1, Show="{%swounds}" % sel),
+            *[item("bar", 46, y, 54, 3, Text="{%s%s}" % (sel, v), Color=BLUE, Show="{%spilot}" % sel) for v, y in skills],
+            *[item("bar", 46, y, 54, 3, File="%s_{%spilotfile}.txt" % (v, sel), Color=BLUE, Show="{%spilot}" % sel) for v, y in (("jumping", 93), ("sensors", 102))],
             item("bar", 116, 7, 5, 81, Text="{%scost}" % sel, Max=240000, Color=BLUE),
             item("image", 140, 7, 76, 101, Art=f"rep_{key}.png", Alt="{%schassis}" % sel, Size=8, Color=GREEN), item("image", 216, 8, 14, 100, Art=f"tall_{key}.png"),
             item("image", 234, 3, 66, 16, Art="lsrupm01.png", ArtOver="lsrupm03.png", Action="refit"),
@@ -99,7 +100,7 @@ def card(row: str) -> list[dict]:
     f = "{mech}"
     return [item("image", 0, 0, 50, 43, Row=row, Art="lsbdf06.png", Show="{closed}"),
             item("rect", 1, 1, 50, 44, Row=row, Color=0x00303C, Show=f), item("image", 0, 0, 52, 46, Row=row, Art="lscupm00.png", Show=f),
-            item("text", 2, 2, 48, 8, Row=row, Text="{pilot}", Size=8, Color=GREEN, Align=2, Show=f),
+            item("text", 2, 2, 48, 8, Row=row, Text="{callsign}", Size=8, Color=GREEN, Align=2, Show=f),
             item("image", 28, 14, 22, 30, Row=row, Art="face_{pilotfile}.png", Show="{pilot}"),
             item("image", 2, 14, 25, 30, Row=row, Art=f"unit_{KEY}.png", Alt="{chassis}", Size=8, Color=CYAN, Show=f), *frame(52, 46, Row=row)]
 
@@ -111,7 +112,6 @@ def briefing() -> list[dict]:
            item("button", 196, 101, 13, 115, Action="set:tab=op"), item("button", 196, 217, 13, 115, Action="set:tab=mission"),
            item("text", 9, 107, 168, 218, Name="brief", File="brf_{mission}.txt", Size=8, Color=CYAN, Show="!" + op), *scroll("brief", 179, 105, 224, Show="!" + op),
            item("image", 7, 107, 176, 132, Art="op_{mission}.png", Show=op), item("movie", 7, 107, 176, 132, Show=op, Action="replay"),
-           item("text", 9, 243, 180, 9, Text="Click the picture to see the film again.", Size=8, Color=GREY, Show="{movie}" ),
            item("list", 10, 353, 168, 100, Name="ready", Source="bay", Cols=3, RowW=56, RowH=50, Action="again:deploy", Right="deploy", Drag=DRAG,
                 Drop="group0>remove;group1>remove;group2>remove"), *card("ready"), *scroll("ready", 189, 350, 122)]
     for g in range(3):
@@ -131,11 +131,11 @@ def briefing() -> list[dict]:
 def inventory(rows: str, drop: str = "") -> list[dict]:
     """The left listing with its 'Mech, pilot, component and vehicle tabs, and the box with the picked entry below it. rows: list name -> action when an entry is picked twice."""
     tab, cars, parts = "{var.list}=pilots", "{var.list}=vehicles", "{var.list}=parts"
-    line = [item("image", 0, 0, 171, 43, Art="invblock.png"), item("image", 6, 1, 25, 30, Art=DRAG), item("text", 40, 5, 128, 9, Text="{mech}", Size=8, Color=CYAN),
-            item("text", 40, 18, 128, 9, Text="{tons} Ton {class}", Size=8, Color=GREEN), *frame(171, 34)]
-    who = [item("image", 0, 0, 171, 43, Art="invblock.png"), item("image", 3, 2, 30, 30, Art="pilot_{pilotfile}.png"), item("text", 40, 5, 90, 9, Text="{pilot}", Size=8, Color=CYAN),
-           item("text", 40, 18, 128, 9, Text="{rank}   {mech}", Size=8, Color=GREEN), item("text", 120, 5, 48, 9, Text="Injured", Size=8, Color=0xF04040, Align=1, Show="{wounds}"), *frame(171, 34)]
-    unit, value = "{sel.variant}", {"Size": 8, "Color": YELLOW, "Shadow": 1}
+    line = [item("image", 0, 0, 171, 43, Art="invblock.png"), item("image", 6, 1, 25, 30, Art=DRAG), item("text", 40, 5, 128, 9, Text="{mech}", File=f"name_{KEY}.txt", Size=8, Color=CYAN),
+            item("text", 40, 18, 128, 9, Text="{tons} Ton {class} 'Mech", Size=8, Color=GREEN), *frame(171, 34)]
+    who = [item("image", 0, 0, 171, 43, Art="invblock.png"), item("image", 3, 2, 30, 30, Art="pilot_{pilotfile}.png"), item("text", 40, 5, 90, 9, Text="{callsign}", Size=8, Color=CYAN),
+           item("text", 40, 18, 128, 9, Text="{rank}", Size=8, Color=GREEN), item("text", 120, 5, 48, 9, Text="Injured", Size=8, Color=0xF04040, Align=1, Show="{wounds}"), *frame(171, 34)]
+    unit, value = "{sel.variant}&!" + tab, {"Size": 8, "Color": YELLOW, "Shadow": 1}
     tabs = [("lscdwm", "{var.list}="), ("lscdwp", tab), ("lscdwc", parts), ("lscdwv", cars)]
     return [*[item("image", 196, 101, 13, 281, Art=f"{art}.png", Show=show) for art, show in tabs],
             *[item("button", 196, y, 13, h, Action=f"set:list={to}") for y, h, to in ((101, 48, ""), (149, 93, "pilots"), (242, 76, "parts"), (318, 64, "vehicles"))],
@@ -143,13 +143,14 @@ def inventory(rows: str, drop: str = "") -> list[dict]:
             item("list", 8, 107, 171, 258, Name="cars", Source="units:vehicles", RowH=43, Action=rows, Drag=DRAG, Drop=drop, Show=cars), *[{**i, "Row": "cars"} for i in line],
             item("list", 8, 107, 171, 258, Name="who", Source="pilots", RowH=43, Action="again:assign", Drag="pilot_{pilotfile}.png", Show=tab), *[{**i, "Row": "who"} for i in who],
             item("text", 9, 109, 168, 9, Text="Pick a 'Mech to see what it carries.", Size=8, Color=GREY, Show="{sel.counted}="),
-            item("text", 9, 109, 168, 250, Text="#FCFCB8 {sel.mech}\\n{sel.counted}", Size=8, Color=CYAN, Show=parts),
+            item("text", 9, 109, 168, 250, Text="{sel.counted}", Size=8, Color=CYAN, Show=parts),
             *[t for name, show in (("own", "{var.list}="), ("cars", cars), ("who", tab)) for t in scroll(name, 181, 105, 273, Show=show)],
             item("image", 1, 394, 207, 84, Art="lsciim.png", Show="!" + tab), item("image", 1, 394, 207, 84, Art="lsciip.png", Show=tab),
             *moved([item("image", 9, 7, 25, 30, Art=f"unit_{SEL}.png"), item("text", 82, 9, 48, 9, Text="{sel.tons} Tons", **value), item("text", 82, 18, 48, 9, Text="{sel.class}", **value),
                     item("text", 82, 27, 48, 9, Text="{sel.speed}", **value), item("text", 168, 9, 38, 9, Text="{sel.armor}", **value), item("text", 168, 27, 38, 9, Text="{sel.jump}", **value),
                     item("text", 6, 41, 196, 40, Name="about", File=f"info_{SEL}.txt", Size=8, Color=CYAN, Shadow=1)], 1, 394, unit),
             *[item("bar", 85, y, 54, 3, Text="{sel.%s}" % v, Color=BLUE, Show=tab) for v, y in (("gunnery", 401), ("piloting", 410))],
+            *[item("bar", 85, y, 54, 3, File="%s_{sel.pilotfile}.txt" % v, Color=BLUE, Show=tab) for v, y in (("jumping", 419), ("sensors", 428))],
             item("text", 178, 400, 30, 9, Text="{sel.rank}", Show=tab, **value), item("image", 7, 405, 30, 30, Art="pilot_{sel.pilotfile}.png", Show=tab)]
 
 
@@ -173,12 +174,12 @@ def mechbay() -> list[dict]:
     rows = [*unit_panel(""), item("rect", 0, 0, 306, 111, Color=0, Alpha=130, Show="!{selected}"), *frame(413, ROW)]
     return [hint("Outfit and repair units."), item("image", 213, 17, 412, 462, Art="lsrbk01.png"), *inventory(""),
             *button(385, 1, 108, "REPAIR ALL  {repairallcost} RP", "repairall", Show="{repairallcost}"),
-            item("list", 212, 16, 413, 448, Name="force", Source="units", RowH=ROW, Drag=DRAG, Drop="who>assign"), *[{**i, "Row": "force"} for i in rows], *scroll("force", 625, 17, 461)]
+            item("list", 212, 16, 413, 448, Name="force", Source="units", RowH=ROW, Drag=DRAG, Drop="who>assign"), *[{**i, "Row": "force"} for i in rows], *scroll("force", 625, 18, 456)]
 
 
 def purchase() -> list[dict]:
     value = {"Size": 8, "Color": YELLOW, "Shadow": 1}
-    cell = [item("image", 0, 0, 413, ROW, Art="lspbim00.png"), item("rect", 5, 3, 100, 12, Color=0x005C50), item("image", 5, 3, 100, 12, Art=f"shop_{KEY}.png", Alt="{mech}", Size=10, Color=YELLOW),
+    cell = [item("image", 0, 0, 413, ROW, Art="lspbim00.png"), item("rect", 5, 4, 100, 12, Color=0x005C50), item("image", 5, 4, 100, 12, Art=f"shop_{KEY}.png", Alt="{mech}", Size=10, Color=YELLOW),
             item("text", 34, 17, 20, 9, Text="{avail}", **value), item("rect", 5, 17, 48, 8, Color=0x005C50, Show="{avail}="), item("text", 81, 17, 60, 9, Text="{cost}", Show="{affordable}", **value),
             item("text", 81, 17, 60, 9, Text="{cost}", Size=8, Color=0xF04040, Shadow=1, Show="!{affordable}"), item("image", 154, 4, 57, 18, Art=f"tabs_{KEY}.png"),
             item("image", 9, 34, 25, 30, Art=DRAG), item("text", 82, 35, 48, 9, Text="{tons} Tons", **value), item("text", 82, 44, 48, 9, Text="{class}", **value), item("text", 82, 53, 48, 9, Text="{speed} m/s", **value),
@@ -191,7 +192,7 @@ def purchase() -> list[dict]:
     sell = [item("rect", 3, 3, 172, 15, Color=0xA8A8A8), item("text", 8, 6, 160, 11, Text="SELL UNIT", Size=10, Color=0x303030)]
     return [hint("Purchase from Battalion Inventory."), item("image", 213, 17, 412, 462, Art="lspbk01.png"), *inventory("again:set:ask=sell", "market>set:ask=buy;cars_for_sale>set:ask=buy"),
             *[i for name, source, show in lists for i in (item("list", 212, 16, 413, 448, Name=name, Source=source, RowH=ROW, Show=show, Action="again:set:ask=buy", Drag=DRAG, Drop="own>set:ask=sell;cars>set:ask=sell"),
-                                                         *[{**c, "Row": name} for c in cell], *scroll(name, 625, 17, 461, Show=show))],
+                                                         *[{**c, "Row": name} for c in cell], *scroll(name, 625, 18, 456, Show=show))],
             *button(158, 462, 44, "SELL", "set:ask=sell", Show="{sel.tons}"),
             *ask("buy", title, "Cost: {sel.cost} RP\\nYou have {cbills} RP.", "buy"), *ask("sell", sell, "Sell this unit? Its pilot stays with you.", "sell")]
 
@@ -203,17 +204,17 @@ def result() -> list[dict]:
             item("text", 14, 1, 186, 18, Text="{name}", Size=8, Color=GREEN, Show="{done}"), item("text", 14, 1, 186, 18, Text="{name}", Size=8, Color=GREY, Show=second),
             item("text", 6, 8, 190, 12, Text="Secondary Objectives", Size=10, Color=CYAN, Show="{secondary}"),
             item("text", 20, 19, 180, 9, Text="{reward} RP", Size=8, Color=W, Show="{done}")]
-    pilot = [item("text", 3, 1, 50, 9, Text="Active", Size=8, Show="!{dead}"), item("text", 3, 1, 50, 9, Text="Killed", Size=8, Color=0xF02020, Show="{dead}"), item("text", 58, 1, 60, 9, Text="{rank}", Size=8),
-             item("text", 142, 1, 18, 9, Text="{kills}", Size=8, Color=YELLOW), item("rect", 4, 16, 49, 10, Color=0xA00818), item("text", 5, 17, 47, 9, Text="{pilot}", Size=8, Color=W),
+    pilot = [item("text", 3, 4, 50, 9, Text="Active", Size=8, Show="{dead}{wounds}="), item("text", 3, 4, 50, 9, Text="Killed", Size=8, Color=0xF02020, Show="{dead}"), item("text", 3, 4, 50, 9, Text="Injured", Size=8, Color=0xF04040, Show="{wounds}"), item("text", 58, 4, 60, 9, Text="{rank}", Size=8),
+             item("text", 142, 4, 18, 9, Text="{kills}", Size=8, Color=YELLOW), item("rect", 4, 16, 49, 10, Color=0xA00818), item("text", 5, 17, 47, 9, Text="{callsign}", Size=8, Color=W),
              item("image", 4, 28, 25, 30, Art=f"unit_{KEY}.png", Alt="{mech}", Size=8, Color=CYAN), item("image", 31, 28, 22, 30, Art="face_{pilotfile}.png"),
-             item("text", 60, 43, 98, 9, Text="Injured: {wounds}", Size=8, Color=0xF04040, Show="{wounds}"),
-             item("bar", 98, 23, 54, 3, Text="{gunnery}", Color=BLUE), item("bar", 98, 32, 54, 3, Text="{piloting}", Color=BLUE)]
+             item("bar", 98, 23, 54, 3, Text="{gunnery}", Color=BLUE), item("bar", 98, 32, 54, 3, Text="{piloting}", Color=BLUE),
+             *[item("bar", 98, y, 54, 3, File="%s_{pilotfile}.txt" % v, Color=BLUE) for v, y in (("jumping", 41), ("sensors", 50))]]
     return [item("image", 40, 15, 560, 444, Art="mr_bkgd.png"), item("image", 44, 19, 552, 22, Art="mr_ms00.png", Show="{won}"), item("image", 44, 19, 552, 22, Art="mr_mf00.png", Show="!{won}"),
             item("text", 370, 25, 58, 11, Text="{reward}", Size=10, Show="{won}"), item("button", 484, 21, 107, 18, Art="mr_ms01.png", ArtOver="mr_ms02.png", Action="next", Show="{won}"),
             item("button", 484, 21, 107, 18, Art="mr_mf01.png", ArtOver="mr_mf02.png", Action="next", Show="!{won}"),
             *stats, item("text", 52, 132, 196, 9, Text="Bonus: {bonus} RP", Size=8, Color=YELLOW, Show="{bonus}"),
             item("list", 50, 157, 194, 180, Name="goal", Source="objectives", RowH=30), *[{**i, "Row": "goal"} for i in goal], *scroll("goal", 246, 155, 184),
-            item("list", 50, 362, 190, 90, Name="salvage", Source="salvage", RowH=15), item("text", 2, 2, 186, 12, Text="{mech}   {tons} Ton", Size=8, Color=GREEN, Row="salvage"), *scroll("salvage", 246, 360, 92),
+            item("list", 50, 362, 190, 90, Name="salvage", Source="salvage", RowH=15), item("text", 2, 2, 130, 12, Text="{mech}", File=f"name_{KEY}.txt", Size=8, Color=GREEN, Row="salvage"), item("text", 130, 2, 50, 12, Text="{tons} Ton", Size=8, Align=1, Color=GREEN, Row="salvage"), *scroll("salvage", 246, 360, 92),
             item("list", 272, 58, 326, 396, Name="flown", Source="flown", Cols=2, RowW=163, RowH=66), *[{**i, "Row": "flown"} for i in pilot]]
 
 
@@ -280,6 +281,9 @@ def write(read_art, pilots: dict[str, str], briefings: dict[str, tuple[str, int]
             face = pic.picture(raw)
             pic.enlarge(face).save(out / f"pilot_{ours}.png")
             pic.enlarge(face.crop(((face.width - 22) // 2, 0, (face.width - 22) // 2 + 22, 30))).save(out / f"face_{ours}.png")
+        if missions and missions.has(f"data/missions/warriors/{ours[4:]}.fit"):
+            for skill in ("Jumping", "Sensors"):   # shown as in the original; our pilots do not use them
+                (out / f"{skill.lower()}_{ours}.txt").write_text(str(pic.number(missions.read(f"data/missions/warriors/{ours[4:]}.fit").decode("latin-1"), skill)))
     for stem, (text, op) in briefings.items():
         (out / f"brf_{stem}.txt").write_bytes(briefing_text(text).encode("latin-1", "replace"))
         if raw := read_art(f"lsb_op{op}"):
