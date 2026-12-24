@@ -405,6 +405,12 @@ void OptionsXScreen::update()
 		return;
 	}
 
+	if ( curTab != 3 && gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED )
+	{
+		handleMessage( aMSG_LEFTMOUSEDOWN, NO );
+		return;
+	}
+
 	LogisticsScreen::update();
 	// CANCEL restored prefs this frame: the tab must not copy its sliders back over them.
 	if ( bShowWarning || bDone )

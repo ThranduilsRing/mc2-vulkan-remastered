@@ -41,6 +41,7 @@ void drawWindow() {
     if (ImGui::Button("MODS") && !windowOpen) { windowOpen = true; loaded = false; }
     ImGui::End();
     if (!windowOpen) return;
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape)) { windowOpen = false; return; }
     windowDrawn = true;
     if (!loaded) reload();
     ImGui::SetNextWindowSize(ImVec2(520, 380), ImGuiCond_FirstUseEver);
