@@ -74,6 +74,7 @@ std::optional<mc2pkg::PackageChassis> parse(std::string_view path) {
     }
     if (out.chassisId.empty() || !mc2id::isModAuthorable(out.chassisId)) { finding(path, "ChassisId must be a non-core qualified id"); return std::nullopt; }
     if (out.stem.empty()) { finding(path, "no Stem"); return std::nullopt; }
+    if (out.stem.size() > 49) { finding(path, "Stem is longer than 49 characters"); return std::nullopt; }   // MoverInitData::csvFileName[50]
     if (out.payload <= 0.0f) { finding(path, "no Payload"); return std::nullopt; }
 
     char block[32];

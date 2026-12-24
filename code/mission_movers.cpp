@@ -540,7 +540,7 @@ long Mission::addMover (MoverInitData* moveSpec, LogisticsMech* mechData)
 	
 	strncpy(mData.pilotFileName,mechData->getPilot()->getFileName().c_str(),49);
 	strcpy(mData.brainFileName,"pbrain");
-	strncpy(mData.csvFileName,mechData->getFileName().c_str(),50);
+	mc2::fmt::to_buf(mData.csvFileName, "{}", std::filesystem::path(mechData->getFileName()).stem().string());	// a cut copy had no end mark
 	
 	mData.rosterIndex = 255;
 	mData.objNumber = mechData->getFitID();
