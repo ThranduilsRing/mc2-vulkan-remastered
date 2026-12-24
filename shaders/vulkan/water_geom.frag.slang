@@ -661,7 +661,7 @@ float waterGgxSpec(float3 N, float3 V, float3 L, float alpha2){
     float D     = alpha2 / (3.14159265 * d * d);
     float vis   = 0.5 / (NdotL * sqrt(NdotV * NdotV * (1.0 - alpha2) + alpha2)
                        + NdotV * sqrt(NdotL * NdotL * (1.0 - alpha2) + alpha2));
-    float Fr    = REFL_F0 + (1.0 - REFL_F0) * pow(1.0 - VdotH, 5.0);
+    float Fr    = REFL_F0 + (1.0 - REFL_F0) * pow(saturate(1.0 - VdotH), 5.0);   // VdotH can round above 1
     return D * vis * Fr * NdotL;
 }
 
@@ -962,7 +962,7 @@ void main([[vk::location(0)]] float4 Color,
     // 1091: breakers, foam and the bore only on the open sea; lakes and rivers keep their ripples, mirror image and wakes.
     const float  openSea = wv == 5 ? ssOpenSea(WorldPos.xy, uT.mapSide, uT.halfMap) : 1.0;
     // With the baked coast ssWave knows where the land is, also over a flat bed; sw.expo then says where there is no surf.
-    // 1093: the solved flow of a river (F.fog_color.x = MC2_RIVER_FLOW look: 0 off, 1 default, 2 quiet, 3 stronger). mask 0 off the rivers.
+    // 1093: the solved flow of a river (F.fog_color.x = MC2_RIVER_FLOW look: 0 off, 1 full, 2 quiet (the default), 3 stronger). mask 0 off the rivers.
     const float  riverLook = F.fog_color.x;
     RiverLook river = rfLook(float2(0.0));
     river.mask = 0.0;
@@ -1312,7 +1312,7 @@ void main([[vk::location(0)]] float4 Color,
             skyReflCol = clamp(waterEvalSkySh(skyDir) * (1.0 / 3.14159265), 0.0, 2.0);
         }
         // WATER-GRAZE-REFL-1: bias toward the authored sky/horizon tint at grazing angles.
-        float grazeW = pow(1.0 - max(vdir.z, 0.0), GRAZE_SKY_EXP);
+        float grazeW = pow(saturate(1.0 - vdir.z), GRAZE_SKY_EXP);
         skyReflCol = lerp(skyReflCol, F.f9.xyz, GRAZE_SKY_PULL * grazeW) * nightSky;
         skyReflCol *= 1.0 + NEAR_SKY_LIFT * nearGloss;   // WATER-GLOSS-NEAR: nearGloss is 0 at night
         if (wvB) skyReflCol *= 1.0 + 0.12 * slick;   // B: slicks mirror a brighter sky
@@ -1389,7 +1389,7 @@ void main([[vk::location(0)]] float4 Color,
             geometry.rgb = lerp(geometry.rgb, hz.rgb, hz.a);
         }
         //PORT-BEGIN:waterReflMix
-        float fres = REFL_F0 + (1.0 - REFL_F0) * pow(1.0 - max(dot(waveN, vdir), 0.0), 5.0);
+        float fres = REFL_F0 + (1.0 - REFL_F0) * pow(saturate(1.0 - dot(waveN, vdir)), 5.0);
         if (shorelineLook == 1) {   // coastal look: exact unpolarised air-to-water Fresnel (IOR 1.333)
             float ci = clamp(dot(waveN, vdir), 0.0, 1.0), ct = sqrt(1.0 - (1.0 - ci * ci) / 1.776889);
             float rs = (ci - 1.333 * ct) / (ci + 1.333 * ct), rp = (1.333 * ci - ct) / (1.333 * ci + ct);
