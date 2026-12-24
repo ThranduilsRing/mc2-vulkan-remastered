@@ -112,7 +112,7 @@ def cmd_mission(a):
             if number is None:
                 number = mission.object_number(
                     mission.object2_count(stock.read("data/objects/object2.pak")[0]),
-                    mission.chassis_ids(a.mods), "mw4:" + a.mech.lower())
+                    mission.chassis_ids(a.mods, (mission.stem_of(a.mech.lower()),)), "mw4:" + a.mech.lower())
         except (mission.MissionError, FileNotFoundError) as x:
             raise SystemExit("refused: %s" % x)
         chassis = (mission.stem_of(a.mech.lower()), number)

@@ -200,13 +200,45 @@ def object2_count(raw):
     return first // 4 - 2
 
 
-def chassis_ids(mods):
-    """Every ChassisId the game will register from the mods folder (the registry sorts them)."""
+# Mods the game lists as add-on picks and mounts only when the launch names them (mclib/campaign_mod_catalogue.h).
+NOT_PICKS = ("sample_", "mw5_mechs", "mw5-vehicles", "bt2018_mechs", "mc2-industrial-kit", "mc2-vehicle-kit")
+
+
+def _manifest(folder):
+    try:
+        data = json.loads((folder / "mod.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _is_pick(name, manifest):
+    """True for a mod the add-on catalogue lists (mounted only when named)."""
+    if name.startswith(NOT_PICKS) or name.startswith(".") or "," in name or ";" in name:
+        return False
+    if manifest.get("type") == "campaign" or manifest.get("campaign") or manifest.get("hidden"):
+        return False
+    return manifest.get("type") not in ("textures", "texture") and manifest.get("radioGroup") != "texture-quality"
+
+
+def chassis_ids(mods, deps=()):
+    """Every ChassisId the game registers when it mounts the mods folder with `deps` named (MC2_MOD_DEPS): a pick
+    mounts only when named, other mods always; a mod needs a mod.json that declares package_chassis
+    (code/package_chassis_registry.cpp, mclib/vfs.cpp). The registry sorts the ids."""
     ids = []
-    for f in Path(mods).glob("*/data/defs/chassis/**/chassisdef.fit"):
-        m = re.search(r'(?im)^\s*st\s+ChassisId\s*=\s*"([^"]+)"', f.read_text("latin-1"))
-        if m:
-            ids.append(m[1])
+    for folder in sorted(Path(mods).iterdir()):
+        manifest = _manifest(folder) if folder.is_dir() else None
+        if manifest is None or "package_chassis" not in (manifest.get("capabilities") or []):
+            continue
+        if manifest.get("type") == "campaign" or manifest.get("campaign") or any(
+                (folder / "data" / d).exists() for d in ("campaign", "campaigns")):
+            continue
+        if _is_pick(folder.name, manifest) and folder.name not in deps:
+            continue
+        for f in sorted(folder.glob("data/defs/chassis/**/chassisdef.fit")):
+            m = re.search(r'(?im)^\s*st\s+ChassisId\s*=\s*"([^"]+)"', f.read_text("latin-1"))
+            if m and m[1] not in ids:
+                ids.append(m[1])
     return ids
 
 

@@ -43,6 +43,7 @@
     "tools/tracy_capture_compare.py": "engine launcher through nofocus.spawn/run (vetted by exe_guard); launch-site audit 2026-10-10"
   },
   "direct_spawn": {
+    "tools/mw4_convert/play.py": "The player's own play command (start), typed in their shell: runs mc2.exe with the converted MW4 mods on their desktop. No agent runs it; agent runs of the same mission go through scripts/run_pilot_sequence.py and nofocus.spawn.",
     "scripts/run_mp_two_machines.py": "Runs Python only (tools/farm/host.py, whose_mc2.py, run_mp_loopback_proof.py) with console_child.child_kwargs at BelowNormal; the game is launched headless by run_mp_loopback_proof.py through nofocus.spawn.",
     "tests/data_tools/test_data_tools_blackbox.py": "Test only: runs the offline pak and aseconv data tools to completion with captured stdio and console_child kwargs; never launches the game.",
     "tests/data_tools/test_text_tool_blackbox.py": "Test only: runs the offline text_tool font baker to completion with captured stdio and console_child kwargs; never launches the game.",
