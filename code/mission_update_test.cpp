@@ -111,13 +111,17 @@ struct MissionRoute {
     size_t progressLeg = static_cast<size_t>(-1); long progressTarget = 0; mc2::player::LegProgress progress;
 };
 MissionRoute missionRoute;
+// A unit of the home lance the route walks: a mech or a vehicle that is awake (an Active=0 part waits for its script and does not pull the centre), not out of action.
+bool homeRouteUnit(Mover* unit) {
+    return unit && unit->getAwake() && !unit->isDisabled() && !unit->isDestroyed() && unit->getStatus() != OBJECT_STATUS_SHUTDOWN && unit->getTeamId() == Team::home->id;
+}
 // The home lance's centre, false when no unit of it is left.
 bool lanceCentre(glm::vec2& centre) {
     int count = 0;
     centre = {};
-    for (int mi = 0; mi < ObjectManager->numMechs; ++mi) {
-        BattleMech* pM = ObjectManager->getMech(mi);
-        if (!pM || pM->isDisabled() || pM->isDestroyed() || pM->getStatus() == OBJECT_STATUS_SHUTDOWN || pM->getTeamId() != Team::home->id) continue;   // a sleeping unit does not pull the centre
+    for (long mi = 0; mi < ObjectManager->getNumMovers(); ++mi) {
+        auto* pM = ObjectManager->getMover(mi);
+        if (!homeRouteUnit(pM)) continue;
         centre += glm::vec2(pM->getPosition().x, pM->getPosition().y);
         ++count;
     }
@@ -366,9 +370,9 @@ void Mission::updateMissionTest(bool report) {
                 ++routeIndex;
                 legArrived = -1.0f;
             }
-            for (int mi = 0; mi < ObjectManager->numMechs; ++mi) {
-                BattleMech* pM = ObjectManager->getMech(mi);
-                if (!pM || pM->isDisabled() || pM->isDestroyed() || pM->getTeamId() != Team::home->id) continue;
+            for (long mi = 0; mi < ObjectManager->getNumMovers(); ++mi) {
+                auto* pM = ObjectManager->getMover(mi);
+                if (!homeRouteUnit(pM)) continue;
                 const glm::vec3 mechPos = pM->getPosition();
                 const auto& leg = route[routeIndex];
                 if (routeIndex < last && !mc2::player::unitLeg(leg) && std::hypot(mechPos.x - leg.x, mechPos.y - leg.y) < legReach(leg)) {
@@ -425,9 +429,9 @@ void Mission::updateMissionTest(bool report) {
             }
             const auto [gx, gy] = engaged ? std::pair{engaged->getPosition().x, engaged->getPosition().y}
                                           : std::pair{route[routeIndex].x, route[routeIndex].y};
-            for (int mi = 0; mi < ObjectManager->numMechs; ++mi) {
-                BattleMech* pM = ObjectManager->getMech(mi);
-                if (!pM || pM->isDisabled() || pM->isDestroyed() || pM->getTeamId() != Team::home->id) continue;
+            for (long mi = 0; mi < ObjectManager->getNumMovers(); ++mi) {
+                auto* pM = ObjectManager->getMover(mi);
+                if (!homeRouteUnit(pM)) continue;
                 MechWarriorPtr pilot = pM->getPilot();
                 if (!pilot) continue;
                 glm::vec3 goal(gx, gy, 0.0f);
@@ -453,6 +457,14 @@ void Mission::updateMissionTest(bool report) {
                 missionTestStatus(state), objective->Priority() == 1,
                 objective->IsHiddenTrigger(), objective->MarkerX(), objective->MarkerY());
             test.objectives[id] = state;
+            if (state == OS_FAILED)   // what the failure saw: every building a route leg names
+                for (const auto& leg : mc2::player::parseRoute(mc2::gate::str<"MC2_PLAY_MISSION_GOTO">()))
+                    for (long i = 0; leg.order == mc2::player::LegOrder::Capture && i < ObjectManager->getNumBuildings(); ++i) {
+                        auto* building = ObjectManager->getBuilding(i);
+                        if (building && std::hypot(building->getPosition().x - leg.x, building->getPosition().y - leg.y) <= 64.0f)
+                            mc2::fmt::print_err("[MISSION_OBJECTIVES v1] id={} fail_building wid={} exists={} destroyed={} team={} damage={:.0f}\n", id,
+                                static_cast<long>(building->getWatchID()), building->getExists(), building->isDestroyed(), building->getTeamId(), building->getDamage());
+                    }
         }
         // Hidden triggers are mission scripting machinery, not player objectives.
         if (!objective->IsHiddenTrigger()) {
