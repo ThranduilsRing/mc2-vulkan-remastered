@@ -31,6 +31,9 @@ void noteBackendEnv();
 // message box unless the run is automated (smoke / crash-fast-exit), and ends the
 // process with exit code 3. Does not return.
 [[noreturn]] void fatalBackendFailure(const char* reason);
+// The same exit with the caller's own plain message in the box instead of the Vulkan-start text: logs "[RENDER_BACKEND] FATAL: <reason>"
+// (a device that starts Vulkan but cannot hold a mission). Does not return.
+[[noreturn]] void fatalPlainFailure(const char* reason, const char* message);
 
 // The crash bundle registers here at init so a fatal backend exit (a plain _Exit: no SEH, no WER entry) still leaves crash.txt,
 // the instrumentation ring and a minidump. Called once from fatalBackendFailure, before the message box.

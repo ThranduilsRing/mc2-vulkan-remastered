@@ -39,11 +39,13 @@ constexpr uint64_t gpuBudget(uint64_t available, uint64_t ceiling) {
 }
 // Bytes of the device-local heap the ledger may plan against. With VK_EXT_memory_budget the driver's live budget/usage is
 // authoritative. Without it nothing says what other apps hold, so assume half the heap. A unified-memory device (iGPU: the
-// "device" heap is system RAM) is further capped to a quarter of that heap.
+// "device" heap is system RAM) is further capped to half of that heap. A quarter gave an 8 GB laptop (a ~4 GiB shared heap) a
+// 768 MiB limit, under what a Low mission holds; half is ~1.8 GiB and the driver's live budget still bounds it (1185).
+inline constexpr uint64_t umaHeapShareDivisor = 2;
 constexpr uint64_t gpuHeapAvailable(uint64_t size, uint64_t budget, uint64_t usage, bool haveBudgetExt, bool uma) {
     const uint64_t cap = haveBudgetExt ? (std::min)(size, budget) : size / 2;
     uint64_t avail = cap > usage ? cap - usage : 0;
-    if (uma) avail = (std::min)(avail, size / 4);
+    if (uma) avail = (std::min)(avail, size / umaHeapShareDivisor);
     return avail;
 }
 // Device-resident bytes of a vegetation population (the model above). The upload also holds a transient staging copy of the
@@ -61,6 +63,16 @@ constexpr uint32_t vegetationStride(uint64_t instances, uint64_t regions, uint64
     }
     return 0;
 }
+// The optional terrain arrays (two 4096-square RGBA8 images with five mips, 514 MiB by the ledger): without them the terrain shades live.
+// They are built only when both the device-local heap and the game's own ledger keep 2 GiB free, so a small card or a 1792 / 768 MiB
+// limit keeps the scene itself (a mission needs 1.9 to 2.1 GB; 1185, the rule of 5c5a13541f on every preset).
+constexpr bool terrainCacheMemoryEligible(uint64_t deviceFree, uint64_t rendererFree) {
+    return deviceFree >= 2048 * gpuMiB && rendererFree >= 2048 * gpuMiB;
+}
+// The smallest residency limit a mission on Low is taken to hold (1185: the 768 MiB an 8 GB laptop had under the old quarter share). Under it
+// the game ends with a plain message before the mission loads, not inside it when a required resource is refused a second time.
+inline constexpr uint64_t missionMinimumBudget = 768 * gpuMiB;
+constexpr bool missionFits(uint64_t budget) { return budget >= missionMinimumBudget; }
 constexpr bool gpuFits(uint64_t limit, uint64_t live, uint64_t pending, uint64_t bytes) {
     return live <= limit && pending <= limit - live && bytes <= limit - live - pending;
 }
