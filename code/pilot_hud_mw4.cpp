@@ -64,9 +64,10 @@ void headingStrip(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
 	const float ay = ty + 6.0f * L.u, s = 7.0f * L.u;
 	if (off) d.dl->AddTriangleFilled(d.p(ax + dir * s, ay + s), d.p(ax - dir * s, ay), d.p(ax - dir * s, ay + 2.0f * s), kGreen);
 	else d.dl->AddTriangleFilled(d.p(ax - s, ay), d.p(ax + s, ay), d.p(ax, ay + 1.6f * s), kGreen);
-	d.text(ax, ay + 14.0f * L.u, 15.0f, kGreen, f.objName, 1);
+	const float nx = mw4KeepInside(ax, d.size(15.0f, f.objName).x * 0.5f, r.x, r.x + r.w);
+	d.text(nx, ay + 14.0f * L.u, 15.0f, kGreen, f.objName, 1);
 	std::snprintf(b, sizeof b, "%.0f", f.objMeters);
-	d.text(ax, ay + 29.0f * L.u, 14.0f, kDim, b, 1);
+	d.text(mw4KeepInside(ax, d.size(14.0f, b).x * 0.5f, r.x, r.x + r.w), ay + 29.0f * L.u, 14.0f, kDim, b, 1);
 }
 
 void radar(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
