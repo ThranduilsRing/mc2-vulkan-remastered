@@ -79,6 +79,8 @@ public:
             if (!drwav_init_memory(&wav, bytes.data(), bytes.size(), nullptr)) return fail("not a readable wave file");
             struct Uninit { drwav* w; ~Uninit() { drwav_uninit(w); } } uninit{&wav};
             if (wav.channels < 1 || wav.channels > 8 || wav.sampleRate < 1000 || wav.sampleRate > 384000 || !wav.totalPCMFrameCount) return chunk;
+            // The header's claim sizes the buffer: "unknown length" written as 0x7FFFFFFF asked for 8-16 GB and threw on the main thread.
+            if (wav.totalPCMFrameCount > bytes.size() * 2) return fail("length is larger than the file");   // ADPCM: at most 2 samples a byte
             std::vector<float> source(static_cast<size_t>(wav.totalPCMFrameCount) * wav.channels);
             const auto frames = drwav_read_pcm_frames_f32(&wav, wav.totalPCMFrameCount, source.data());
             if (!frames) return chunk;
