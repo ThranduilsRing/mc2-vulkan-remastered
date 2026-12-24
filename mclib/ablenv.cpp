@@ -757,7 +757,7 @@ long ABLModule::init(int moduleHandle)
 		SymTableNodePtr startState = searchSymTable("start", ModuleRegistry[handle].moduleIdPtr->defn.info.routine.localSymTable);
 		if (!startState) {
 			char err[255];
-			mc2::fmt::to_buf(err, "ABL: FSM has no Start state [{}]", mc2::fmt::safe(g_ablExec->CurModule->getName()));
+			mc2::fmt::to_buf(err, "ABL: FSM has no Start state [{}]", mc2::fmt::safe(ModuleRegistry[handle].fileName));
 			ABL_Fatal(0, err);
 		}
 		prevState = nullptr;
@@ -1151,8 +1151,14 @@ long ABLModule::stopAfterRuntimeError(mc2::czstring message) {
 	return 0;
 }
 
+// A state machine without a state "start": init has named the file, and there is nothing to run.
+static bool stateMissing (int32_t handle, SymTableNodePtr state) {
+	const SymTableNodePtr module = ModuleRegistry[handle].moduleIdPtr;
+	return module && (module->defn.info.routine.flags & ROUTINE_FLAG_FSM) && !state;
+}
+
 long ABLModule::execute (ABLParamPtr paramList) try {
-	if (quarantine.failed) return 0;
+	if (quarantine.failed || stateMissing(handle, state)) return 0;
 	AblFrameScope frame(ModuleRegistry[handle].fileName);
 
 	// Errored modules may contain malformed bytecode that underflows the VM stack.
@@ -1243,7 +1249,7 @@ long ABLModule::execute (ABLParamPtr paramList) try {
 //---------------------------------------------------------------------------
 
 long ABLModule::execute (ABLParamPtr moduleParamList, SymTableNodePtr functionIdPtr) try {
-	if (quarantine.failed) return 0;
+	if (quarantine.failed || stateMissing(handle, state)) return 0;
 	AblFrameScope frame(ModuleRegistry[handle].fileName);
 
 	// OMNITECH-ABL-EXECEXPRESSION-RECON-1: skip errored-compile modules (see overload above).
