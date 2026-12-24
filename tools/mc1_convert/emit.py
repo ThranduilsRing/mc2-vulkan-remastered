@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import abl_rewrite, abl_text, actor_ids, content, deploy, drive, heights, move, naming, objectives, obj_teams, parts, pilots, settings, tiles, timers, vehicle_types, water
+from . import abl_rewrite, abl_text, actor_ids, bridges, content, deploy, drive, heights, move, naming, objectives, obj_teams, parts, pilots, settings, tiles, timers, vehicle_types, water
 from . import terrain_look as terrain_look_mod
 from .dat import read_dat
 from .elv import read_elv
@@ -201,6 +201,10 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     starts = [world_to_cell(p.x, p.y, side) for p in mission.parts]
     named = {anchors[k].cell for k in refs if k in anchors}
     taken = {p.cell for p in placements if p.mc2_type != TENT or p.cell in named}
+    spans = bridges.find(dat)
+    decks = bridges.place(spans, side, taken)
+    if len(decks) < len(spans):
+        warnings.append(f"{len(spans) - len(decks)} bridge tiles have another object on them and stay ordinary road")
     wall_pieces = walls(elv, dat, art, taken)
     placements = off_the_walls(placements, wall_pieces, taken, named, side)
     built = [p.cell for p in placements if stand_ins.get("object_names", {}).get(str(p.mc1_id), [None, -1])[1] in ANCHOR_CLASSES]
@@ -208,7 +212,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     built += [p.cell for p in wall_pieces]
     under = taken | {(r + dr, c + dc) for r, c in built for dr in range(-1, 2) for dc in range(-1, 2)}
     trees = forest(elv, dat, art, under, starts)
-    placements = placements + wall_pieces + trees
+    placements = placements + wall_pieces + trees + list(decks.values())
 
     out_missions.mkdir(parents=True, exist_ok=True)
     (out_missions / "warriors").mkdir(exist_ok=True)
@@ -242,6 +246,8 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     if hp.below_after:
         raise ConvertError(f"{stem}: {hp.below_after} dry vertices still under the water plane")
     vh, wblock = hp.heights, hp.wblock
+    bridges.level(vh, side, spans, wblock and wblock["Elevation"])
+    deck_z = {p.cell: bridges.deck_height(vh, side, s) for s, p in decks.items()}
     cell_w = 3 * side
     flags = np.asarray(move.cell_flags(dat, plan, move.load_table()), dtype="<u4").reshape(cell_w, cell_w)
     for p in placements:
@@ -252,13 +258,13 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     if low and not move.block_walls(flags, low, starts + points):
         warnings.append("low walls stay open ground: they would cut off a start or a path point")
     from tools.mapgen.move_writer import build_move, validate_move
-    movement = build_move(flags)
+    movement = build_move(flags, bridges.special_areas(flags, decks))
     move_summary = validate_move(movement, cell_w)
     from tools.mission_codec import encode_objects, packet
     obj_records = []
     enemy = obj_teams.enemy_team(mission)
     for p in placements:
-        z = vh[(p.cell[0] // 3) * side + p.cell[1] // 3]
+        z = deck_z[p.cell] if p.mc2_type == bridges.BRIDGE else vh[(p.cell[0] // 3) * side + p.cell[1] // 3]
         team = obj_teams.object_team(p.mc1_id, stand_ins, enemy, overrides)
         obj_records.append((stand_ins.get("strengths", {}).get(str(p.mc1_id), p.mc2_type), p.x, p.y, z, p.rotation, p.damage, team, -1, 0, 0))
     template_pak = (template_root / "missions" / "mc2_01.pak").read_bytes()
@@ -268,7 +274,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
         fams = terrain_look_mod.vertex_families(elv, dat, plan.body)
         look = (fams, terrain_look_mod.vertex_types(fams))
     packets = [terrain_packet(side, vh, plan.body, _template_pak_vertex(template_pak), look and look[1],
-                              terrain_look_mod.road_handles(elv, dat, plan.body)),
+                              terrain_look_mod.road_handles(elv, dat, plan.body, spans)),
                encode_objects(obj_records), struct.pack("<i", 0),
                tacmap_packet(side, plan.body, [p for p in placements if p.cell in structures], tacmap_cover(dat)), *movement]
     from tools.pak_append import PacketRecord, make_zlib_payload, write_pak

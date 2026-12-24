@@ -169,14 +169,16 @@ _ROADS = {**{1 + i: (_DIRT, a) for i, a in enumerate(_SHAPES)}, **{16 + i: (_PAV
           55: (_TWO_TRACKS, "NS"), 57: (_TWO_TRACKS, "EW"), 70: (_PAVED, "NS")}
 
 
-def road_handles(elv, dat, body: list[bool]) -> np.ndarray:
-    """MC2 overlay handle of each vertex's tile, 0xFFFF for none: MC1's roads, rails, bridge decks and runways."""
+def road_handles(elv, dat, body: list[bool], spans=()) -> np.ndarray:
+    """MC2 overlay handle of each vertex's tile, 0xFFFF for none: MC1's roads, rails, runways and its bridges (``spans``)."""
     out = np.full(len(dat.vertices), 0xFFFF, np.uint32)
     for i, (v, d) in enumerate(zip(elv.vertices, dat.vertices)):
         t = d.overlay_type & 0x3FFF
         road = _ROADS.get(t) or ((_RUNWAY, "EW" if v.overlay < 3452 else "NS") if t == 66 else None)
         if road and d.cls and not body[i]:
             out[i] = road[0] + _PIECE[road[1]]
+    for s in spans:
+        out[s.row * dat.width + s.col] = s.handle
     return out
 
 
