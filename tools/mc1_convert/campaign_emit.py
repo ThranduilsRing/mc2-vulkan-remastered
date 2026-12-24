@@ -149,13 +149,15 @@ def _campaign_fit(text: str, mech_bay: bool = True) -> tuple[str, list[tuple[int
     return text[:at] + f"[Commander3Group:0]\nl[12] Mates = {mates}\n\n" + text[at:], given
 
 
-def _campaign_abl(text: str, given: list[tuple[int, int]]) -> str:
-    """Give the mech bay's lance (ids from 2050 on) and the handed-over units the ids the MC1 scripts look for, first thing in init."""
-    body = ["function mc1CampaignForce;", "", "\tcode", "",
+def _campaign_abl(text: str, given: list[tuple[int, int]], view: tuple[str, str] | None = None) -> str:
+    """view = where the camera starts. Give the mech bay's lance (ids from 2050 on) and the handed-over units the ids the MC1 scripts look for, first thing in init."""
+    body = ["function mc1CampaignForce;", "", *(["\tvar", "", "\t\treal[3] View;", ""] if view else []), "\tcode", "",
             "\t\t// The mech bay's lance gets ids from 2050 on; the MC1 scripts look for it at the player's own ids.",
             "\t\t// Units the mission itself hands to the player stand under commander 3, team 0, and are handed over here."]
     for j, (_, i) in enumerate(given):   # 1088 = commander 3, group 0, slot 0 (code/objmgr_misc.cpp calcPartId)
         body += [f"\t\tremovemoverfromplayer({1088 + j}, 0, 0);", f"\t\taddmovertoplayer({1088 + j}, 0, 0);", f"\t\tsetpartid({1088 + j}, {i});"]
+    if view:   # the engine starts on the player's first mech, awake or not (code/camera_start_pick.h)
+        body += [f"\t\tView[0] = {view[0]};", f"\t\tView[1] = {view[1]};", "\t\tView[2] = 0.0;", "\t\tsetcameraposition(View);"]
     used = {i for _, i in given}
     for j, i in enumerate([x for x in _LANCE_IDS if x not in used][:12]):
         body += [f"\t\tif (objectcommander({2050 + j}) == 0) then", f"\t\t\tsetpartid({2050 + j}, {i});", "\t\tendif;"]
@@ -194,7 +196,9 @@ def make_mod_missions(missions: Path) -> int:
         if "mc1CampaignForce" in out[1][2]:
             continue
         text, given = _campaign_fit(_move_start(fit.stem, out[0][2]), fit.stem not in NO_MECH_BAY)
-        for (path, eol, _), new in zip(out, (text, _campaign_abl(out[1][2], given))):
+        # 0401's one mech sleeps far away until the APC reaches it: start on MC1's own drop camera, where the trucks and the APC stand
+        view = re.search(r"\[Cameras\][^\[]*?PositionX = (\S+)\nf PositionY = (\S+)", text).groups() if fit.stem in NO_MECH_BAY else None
+        for (path, eol, _), new in zip(out, (text, _campaign_abl(out[1][2], given, view))):
             path.write_bytes(new.replace("\n", eol).encode("latin-1"))
         n += 1
     return n
