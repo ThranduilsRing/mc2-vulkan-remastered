@@ -465,7 +465,8 @@ objective_status_type CDestroyNumberOfEnemyUnits::Status() {
 	for (i = 0; i < numMovers; i+= 1) {
 		MoverPtr pMover = ObjectManager->getMover(i);
 		assert(pMover);
-		if (pMover->getTeamId() != Alignment() && MoverCanBeObjectiveTarget(pMover))
+		// A salvaged enemy is on your team now: the mark `salvaged` says it changed sides, so it still counts.
+		if ((pMover->getTeamId() != Alignment() || pMover->salvaged) && MoverCanBeObjectiveTarget(pMover))
 			if (MoverIsDeadOrDisabled(pMover) || MoverIsCaptured(pMover, Alignment())) {
 				numDestroyed += 1;
 			}
@@ -646,8 +647,8 @@ bool CCaptureOrDestroySpecificEnemyUnit::Read( FitIniFile* missionFile )
 objective_status_type CCaptureOrDestroySpecificEnemyUnit::Status() 
 {
 	MoverPtr m_pUnit = static_cast<MoverPtr>(ObjectManager->getByWatchID(m_pUnitWID));
-	assert(m_pUnit);
-	if (MoverIsDeadOrDisabled(m_pUnit)|| MoverIsCaptured(m_pUnit, Alignment())/*redundant?*/) {
+	// A unit removed by script (freeMover) has no watch entry left: nothing to read.
+	if (m_pUnit && (MoverIsDeadOrDisabled(m_pUnit)|| MoverIsCaptured(m_pUnit, Alignment())/*redundant?*/)) {
 		return OS_SUCCESSFUL;
 	} else {
 		return OS_UNDETERMINED;
@@ -740,8 +741,8 @@ objective_status_type CDeadOrFledNumberOfEnemyUnits::Status() {
 objective_status_type CDeadOrFledSpecificEnemyUnit::Status() 
 {
 	MoverPtr m_pUnit = static_cast<MoverPtr>(ObjectManager->getByWatchID(m_pUnitWID));
-	assert(m_pUnit);
-	if (MoverIsDeadOrDisabledOrFled(m_pUnit)) {
+	// A unit removed by script (freeMover) has no watch entry left: nothing to read.
+	if (m_pUnit && MoverIsDeadOrDisabledOrFled(m_pUnit)) {
 		return OS_SUCCESSFUL;
 	} else {
 		return OS_UNDETERMINED;
@@ -890,7 +891,10 @@ objective_status_type CGuardSpecificUnit::Status()
 {
 	Mover *m_pUnit = static_cast<Mover *>(ObjectManager->getByWatchID(m_pUnitWID));
 
-	if (m_pUnit->isDestroyed()) {
+	// A unit removed by script (freeMover) has no watch entry left: nothing to read.
+	if (!m_pUnit) {
+		return OS_UNDETERMINED;
+	} else if (m_pUnit->isDestroyed()) {
 		return OS_FAILED;
 	} else if (  m_pUnit->getTeamId() != Alignment() ) {
 		return OS_FAILED;
@@ -1136,8 +1140,8 @@ objective_status_type CMoveAllSurvivingMechsToArea::Status()
 			MoverPtr pMover = ObjectManager->getMover(i);
 			assert(pMover);
 
-			//Seems like any allied or unlinked up unit would keep this from being true?
-			if (pMover->getCommanderId() != Commander::home->getId())
+			// Only a real enemy holds the extraction up: a neutral or allied unit near the area does not.
+			if (pMover->getCommanderId() != Commander::home->getId() && pMover->isEnemy(Team::home))
 			{
 				if (!MoverIsDeadOrDisabledOrFled(pMover)) 
 				{
@@ -2260,9 +2264,7 @@ bool CNumberOfUnitsObjectiveCondition::Save( FitIniFile* file )
 
 bool CSpecificUnitObjectiveCondition::Save( FitIniFile* file )
 {
-	if (ObjectManager->getByWatchID(m_pUnitWID) == nullptr)
-		STOP(("Tried to save specific unit objective with NULL unit"));
-
+	// A unit removed by script has no watch entry left; its ID is still written and Read accepts it.
 	file->writeIdLong( "MoverWID", m_pUnitWID );
 
 	return true;

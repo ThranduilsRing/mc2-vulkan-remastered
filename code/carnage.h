@@ -85,7 +85,7 @@ class Carnage : public GameObject
 			// Presentation only; never changes splash damage or damage ownership.
 			float lightSourceRadius = 0.0f;
 			// The weapon's attacker for a weapon's area-effect blast, read only by the ACCESS-12 DamageTaken assist on each victim (the blast's
-			// shots keep attacker 0, as stock). In memory only: a blast is tangible for one collision pass.
+			// shots keep attacker 0, as stock). Saved with a blast that waits in a save (CarnageRecord v2) and part of the combat sim hash.
 			GameObjectWatchID hitAttackerWID = 0;
 
 	//-----------------

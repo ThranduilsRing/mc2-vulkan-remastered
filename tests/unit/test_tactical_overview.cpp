@@ -4,6 +4,9 @@
 // snapshot, and UI-gate in isolation. Engine glue is validated by smoke.
 #include "doctest.h"
 #include "../../code/tacticaloverview_state.h"
+#include <fstream>
+#include <iterator>
+#include <string>
 
 using TO = TacticalOverviewState;
 
@@ -66,4 +69,21 @@ TEST_CASE("UI-gate blocks wheel feed") {
     s.update(10.0f);
     CHECK(s.setpoint() == doctest::Approx(0.0f));
     CHECK(s.t() == doctest::Approx(0.0f));
+}
+
+// The overview icons and squad cards are placed by the GL projection, in viewport pixels: canvas mode 1 (exempt), or the
+// canvas remap moves them a second time off their units at a non-16:9 window. Engine glue: read from the source.
+TEST_CASE("overview icons and squad cards draw canvas-exempt at their projected pixels") {
+    std::ifstream in(std::string(MC2_REPO_ROOT) + "/code/forcegroupbar.cpp", std::ios::binary);
+    REQUIRE(in.good());
+    const std::string text{std::istreambuf_iterator<char>(in), {}};
+    for (const char* name : {"void ForceGroupBar::renderOverviewIcons( Camera* eye, float alpha )",
+                             "int ForceGroupBar::renderOverviewSquadCards( Camera* eye, float alpha,"}) {
+        INFO(name);
+        const auto body = text.find(name);
+        REQUIRE(body != std::string::npos);
+        const auto set = text.find("gos_SetHudCanvasExemptMode( ", body);
+        REQUIRE(set != std::string::npos);
+        CHECK(text.compare(set, 30, "gos_SetHudCanvasExemptMode( 1 ") == 0);
+    }
 }

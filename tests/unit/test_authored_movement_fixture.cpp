@@ -2052,3 +2052,67 @@ TEST_CASE("TriggerAreaSave/the hit log line hands out no watch ID") {
     }
     CHECK(bindings() == previous);
 }
+
+TEST_CASE("Capture/an order on a unit removed by script ends without reading it") {
+    MovementWorld world;
+    TacticalOrder order;
+    order.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_CAPTURE, false);
+    order.targetWID = 3;   // freeMover cleared the watch entry
+    order.stage = 1;
+    CHECK(order.status(world.pilot.get()) == TACORDER_SUCCESS);
+}
+
+TEST_CASE("Refit/a failed bay path and a salvage free the repair link") {
+    MovementWorld world;
+    TacticalOrder order;
+    order.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_GETFIXED, false);
+    world.pilot->setCurTacOrder(order);
+    world.mech->refitBuddyWID = 3;   // the bay it was sent to
+    world.pilot->handleNoMovePath();
+    CHECK(world.mech->refitBuddyWID == 0);
+    world.mech->refitBuddyWID = 3;   // a wreck's old link
+    world.mech->tradeRefresh();
+    CHECK(world.mech->refitBuddyWID == 0);
+}
+
+TEST_CASE("Refit/a mech whose repair truck is gone is freed and woken") {
+    StandingRouteWorld world;
+    world.mech->setStatus(OBJECT_STATUS_SHUTDOWN);   // the truck had powered it down
+    world.mech->refitBuddyWID = 3;                   // the truck's watch entry is empty now
+    world.pilot->mainDecisionTree();
+    CHECK(world.mech->refitBuddyWID == 0);
+    CHECK(world.mech->getStatus() != OBJECT_STATUS_SHUTDOWN);
+}
+
+namespace {
+struct RefitPatient : MovingMech { void place(GameObjectWatchID wid) { watchID = wid; } };
+}
+TEST_CASE("Refit/a repair truck with no path to its mech gives up after 5 s") {
+    const auto previous = bindings();
+    {
+        MovementWorld world;
+        world.provisionPaths();
+        MovingPilot patientPilot;
+        RefitPatient patient;
+        patient.attach(patientPilot);
+        patient.place(2);
+        auto far = world.point(140);
+        patient.setPosition(far);
+        world.objects->entries[2] = &patient;
+        world.mech->refitBuddyWID = 2;
+        patient.refitBuddyWID = 1;
+        TacticalOrder order;
+        order.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_REFIT, false);
+        order.targetWID = 2;
+        order.stage = 1;
+        order.time = 0;
+        order.status(world.pilot.get());              // asks for a path
+        world.queue->remove(world.pilot.get());       // the request found none
+        scenarioTime += 6.0f;
+        CHECK(order.status(world.pilot.get()) == TACORDER_SUCCESS);
+        CHECK(world.mech->refitBuddyWID == 0);
+        CHECK(patient.refitBuddyWID == 0);
+        world.objects->entries[2] = nullptr;
+    }
+    CHECK(bindings() == previous);
+}

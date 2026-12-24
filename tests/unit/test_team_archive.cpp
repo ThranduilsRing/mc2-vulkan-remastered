@@ -1,5 +1,8 @@
 #include "save_field_probe.h"
 #include "team_save_data.h"
+#include <fstream>
+#include <iterator>
+#include <string>
 
 TEST_CASE("save fields: TeamData independent census") {
     using T = TeamData;
@@ -28,4 +31,15 @@ TEST_CASE("save fields: TeamStaticData independent census") {
     bytes.back() = 2;
     T decoded{};
     CHECK_FALSE(mc2::save::decodeTaggedRecord(bytes, decoded, mc2::save::teamStaticTag));
+}
+
+// Team::calcEscapeVector had no caller and indexed fixed 100-slot tables by roster position: deleted, not kept as a trap.
+TEST_CASE("team: calcEscapeVector is gone from Team") {
+    for (const char* file : {"/code/team.h", "/code/team.cpp"}) {
+        INFO(file);
+        std::ifstream in(std::string(MC2_REPO_ROOT) + file, std::ios::binary);
+        REQUIRE(in.good());
+        const std::string text{std::istreambuf_iterator<char>(in), {}};
+        CHECK(text.find("calcEscapeVector") == std::string::npos);
+    }
 }

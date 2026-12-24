@@ -516,7 +516,8 @@ void SoundSystem::update (void)
 		for (long i=0;i<MAX_DIGITAL_SAMPLES;i++)
 		{
 			gosAudio_PlayMode sampleStatus = gosAudio_GetChannelPlayMode(i);
-			if (sampleStatus == gosAudio_PlayOnce)
+			// A looping sample (rain) fades out too once it is told to.
+			if (sampleStatus == gosAudio_PlayOnce || (sampleStatus == gosAudio_Loop && fadeDown[i]))
 			{
 				if (fadeDown[i])
 				{
@@ -1104,7 +1105,7 @@ void SoundSystem::setMusicVolume(unsigned char volume)
 			for (int slot = 0; slot < 2; ++slot)
 			{
 				if (musicSlots[slot].fade.active && musicSlots[slot].handle)
-					gosAudio_SetChannelSlider( musicSlotChannel(slot),gosAudio_Volume, (digitalMasterVolume * musicVolume) );
+					gosAudio_SetChannelSlider( musicSlotChannel(slot),gosAudio_Volume, (digitalMasterVolume * musicVolume * digitalMusic[musicSlots[slot].id].volume) );	// the track's own volume, as updateMusicSlot
 			}
 		}
 	}

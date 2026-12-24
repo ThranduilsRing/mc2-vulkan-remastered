@@ -83,6 +83,42 @@ struct GameObjectManager {
 #include "repair_vehicle_acquire.inc"
 }
 
+// Building::update, the bay's guest check sliced from code/bldng.cpp; the watch list is the seam.
+namespace bay_refit_fake {
+struct GameObject {
+    bool disabled = false;
+    bool isDisabled() { return disabled; }
+};
+using GameObjectPtr = GameObject*;
+struct ObjectList {
+    GameObject* guest = nullptr;
+    GameObjectPtr getByWatchID(unsigned long wid) { return wid == 42 ? guest : nullptr; }
+} objects;
+ObjectList* ObjectManager = &objects;
+struct Building {
+    unsigned long refitBuddyWID = 0;
+    void update() {
+#include "bay_refit_guest.inc"
+    }
+};
+}
+
+TEST_CASE("a repair bay frees itself when its guest is gone, dead or disabled") {
+    namespace f = bay_refit_fake;
+    f::GameObject mech;
+    f::objects.guest = &mech;
+    f::Building bay;
+    bay.refitBuddyWID = 42;
+    bay.update();
+    CHECK(bay.refitBuddyWID == 42);   // a live guest keeps its bay
+    mech.disabled = true;             // a wreck keeps its watch ID
+    bay.update();
+    CHECK(bay.refitBuddyWID == 0);
+    bay.refitBuddyWID = 7;            // no watch entry left
+    bay.update();
+    CHECK(bay.refitBuddyWID == 0);
+}
+
 TEST_CASE("repair deployment detaches legacy campaign slot before replacing its sensor") {
     SensorSystem oldSensor, otherSensor;
     TeamSensorSystem team;

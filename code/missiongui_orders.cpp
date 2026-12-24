@@ -857,7 +857,14 @@ int MissionInterfaceManager::handleOrders( TacticalOrder& order)
 			if (pMover->isSelected() && commanderIsHome(pMover->getCommander()))
 				numMovers++;
 		}
-		MoverGroup::calcMoveGoals(order.getWayPoint(0), numMovers, moveGoals);
+		const long found = MoverGroup::calcMoveGoals(order.getWayPoint(0), numMovers, moveGoals);
+		if (found <= 0 && !selectionIsHelicopters()) {
+			soundSystem->playDigitalSample( INVALID_GUI );
+			return 0;
+		}
+		// Units without a cell of their own go to the clicked point, never to the unset (0,0,0).
+		for (long i = std::max(found, 0L); i < numMovers; i++)
+			moveGoals[i] = order.getWayPoint(0);
 		isMoveOrder = true;
 	}
 
@@ -1225,8 +1232,9 @@ void MissionInterfaceManager::doMove(const glm::vec3& pos)
 	tacOrder.pack(nullptr, nullptr);
 
 
-	handleOrders(tacOrder);
-	
+	if ( !handleOrders(tacOrder) )
+		return;	// refused (no cell to go to): handleOrders played the refusal, no order sound or marker
+
 	soundSystem->playDigitalSample(BUTTON5);
 	showMoveOrderFeedback(pos);
 

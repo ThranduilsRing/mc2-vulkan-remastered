@@ -1,5 +1,6 @@
 // Production radio state machine; only the device and queue endpoints are seams.
 #include "doctest.h"
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <vector>
@@ -76,6 +77,63 @@ using byte = unsigned char;
 #define VIEWER
 #include "radio_playback.inc"
 #undef VIEWER
+}
+
+// SoundSystem::setMusicVolume, sliced from mclib/soundsys.cpp; the channel slider is the seam.
+namespace music_volume_fake {
+bool useSound = true, useMusic = true;
+float digitalMasterVolume = 1.0f;
+enum { gosAudio_Volume };
+float sliders[4] = {};
+void gosAudio_SetChannelSlider(int channel, int, float value) { sliders[channel] = value; }
+struct Fade { bool active = false; };
+struct MusicSlot { Fade fade; void* handle = nullptr; long id = -1; };
+struct MusicTrack { float volume = 1.0f; };
+struct SoundSystem {
+    unsigned char MusicVolume = 0;
+    float musicVolume = 0.0f;
+    MusicSlot musicSlots[2];
+    MusicTrack* digitalMusic = nullptr;
+    static int musicSlotChannel(int slot) { return 1 + slot; }
+    void setMusicVolume(unsigned char volume);
+};
+#include "music_volume.inc"
+}
+
+// Mission::loadDestroyAndRestore, its first lines sliced from code/saveload.cpp; the sound system and destroy() are the seams.
+namespace load_teardown_fake {
+std::vector<std::string> calls;
+struct SoundSystem { void stopSupportSample() { calls.emplace_back("stopSupportSample"); } } sound;
+SoundSystem* soundSystem = &sound;
+struct Mission {
+    void destroy() { calls.emplace_back("destroy"); }
+    void loadDestroyAndRestore();
+};
+#include "load_teardown.inc"
+}
+}
+
+// SoundSystem::update, the end-of-sample check sliced from mclib/soundsys.cpp; the channel play modes and sliders are the seams.
+namespace sample_fade_fake {
+constexpr bool TRUE = true, FALSE = false;
+constexpr int MAX_DIGITAL_SAMPLES = 16;
+enum gosAudio_PlayMode { gosAudio_Stop, gosAudio_PlayOnce, gosAudio_Loop };
+enum { gosAudio_Volume };
+gosAudio_PlayMode modes[MAX_DIGITAL_SAMPLES] = {};
+float volumes[MAX_DIGITAL_SAMPLES] = {};
+gosAudio_PlayMode gosAudio_GetChannelPlayMode(long i) { return modes[i]; }
+void gosAudio_SetChannelPlayMode(long i, gosAudio_PlayMode mode) { modes[i] = mode; }
+void gosAudio_GetChannelSlider(long i, int, float* value) { *value = volumes[i]; }
+void gosAudio_SetChannelSlider(long i, int, float value) { volumes[i] = value < 0.0f ? 0.0f : value; }
+struct SoundSystem {
+    bool channelInUse[MAX_DIGITAL_SAMPLES] = {};
+    long channelSampleId[MAX_DIGITAL_SAMPLES] = {};
+    bool fadeDown[MAX_DIGITAL_SAMPLES] = {};
+    void checkSamples() {
+        {
+#include "sample_fade.inc"
+    }
+};
 }
 
 TEST_CASE("MissionAudio/repeated pilot request is refused while queued or spoken") {
@@ -217,4 +275,47 @@ TEST_CASE("MissionAudio/campaign briefing and mc2_01 voices start once without o
     }
     CHECK(starts == std::array<int, 4>{1, 1, 1, 1});
     CHECK_FALSE(sound.isPlayingVoiceOver());
+}
+
+TEST_CASE("MissionAudio/the music volume slider keeps the track's own volume") {
+    using namespace music_volume_fake;
+    MusicTrack tracks[2];
+    tracks[1].volume = 0.5f;            // a quiet track (its sound.snd volume)
+    SoundSystem sound;
+    sound.digitalMusic = tracks;
+    sound.musicSlots[0].fade.active = true;
+    sound.musicSlots[0].handle = &sound;
+    sound.musicSlots[0].id = 1;
+    sound.setMusicVolume(128);          // 0.5
+    CHECK(sliders[SoundSystem::musicSlotChannel(0)] == doctest::Approx(0.25f));
+}
+
+TEST_CASE("MissionAudio/loading a save stops the support voice before the mission is torn down") {
+    load_teardown_fake::calls.clear();
+    load_teardown_fake::Mission mission;
+    mission.loadDestroyAndRestore();
+    CHECK(load_teardown_fake::calls == std::vector<std::string>{"stopSupportSample", "destroy"});
+}
+
+TEST_CASE("MissionAudio/a looping sample told to fade (rain) fades out and stops") {
+    namespace f = sample_fade_fake;   // qualified: the radio fakes above have their own gosAudio_Stop and TRUE
+    f::SoundSystem sound;
+    const int rain = 4, shot = 5;
+    f::modes[rain] = f::gosAudio_Loop;
+    f::volumes[rain] = 1.0f;
+    sound.fadeDown[rain] = true;
+    sound.channelInUse[rain] = true;
+    f::modes[shot] = f::gosAudio_Loop;   // a loop nobody told to fade keeps playing as before
+    f::volumes[shot] = 1.0f;
+    sound.channelInUse[shot] = true;
+    sound.checkSamples();
+    CHECK(f::volumes[rain] == doctest::Approx(0.9f));
+    CHECK(f::modes[rain] == f::gosAudio_Loop);
+    for (int tick = 0; tick < 20 && f::modes[rain] != f::gosAudio_Stop; tick++)
+        sound.checkSamples();
+    CHECK(f::modes[rain] == f::gosAudio_Stop);
+    CHECK(f::volumes[rain] == 0.0f);
+    CHECK_FALSE(sound.fadeDown[rain]);
+    CHECK(f::modes[shot] == f::gosAudio_Loop);
+    CHECK(f::volumes[shot] == 1.0f);
 }

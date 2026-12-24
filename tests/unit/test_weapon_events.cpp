@@ -275,3 +275,40 @@ TEST_CASE("camera projection: headless viewport falls back while editor keeps sc
         CHECK(calls == 4);
     }
 }
+
+// Turret::addWeaponFireChunk(s), sliced from code/turret.cpp: a turret's chunk rows hold MAX_TURRET_WEAPONFIRE_CHUNKS, not the
+// mover limit. Fatal is the seam; the fake rows are mover-sized so the old check's overrun stays inside them.
+namespace turret_chunk_test {
+constexpr int MAX_WEAPONFIRE_CHUNKS = 128;
+constexpr int MAX_TURRET_WEAPONFIRE_CHUNKS = 32;
+struct FatalStop {};
+[[noreturn]] void Fatal(long, const char*) { throw FatalStop{}; }
+struct Turret;
+struct WeaponFireChunk {
+    unsigned long data = 0;
+    void init() { data = 0; }
+    void pack(Turret*) {}
+    void unpack(Turret*) {}
+};
+using WeaponFireChunkPtr = WeaponFireChunk*;
+struct Turret {
+    long numWeaponFireChunks[2] = {};
+    unsigned long weaponFireChunks[2][MAX_WEAPONFIRE_CHUNKS] = {};
+    long addWeaponFireChunk(long which, WeaponFireChunkPtr chunk);
+    long addWeaponFireChunks(long which, unsigned long* packedChunkBuffer, long numChunks);
+};
+#include "turret_fire_chunks.inc"
+}
+TEST_CASE("turret: weapon-fire chunks stop at the turret's own row size") {
+    using namespace turret_chunk_test;
+    Turret turret;
+    WeaponFireChunk chunk;
+    for (int i = 0; i < MAX_TURRET_WEAPONFIRE_CHUNKS; i++)
+        CHECK(turret.addWeaponFireChunk(0, &chunk) == i + 1);
+    CHECK_THROWS_AS(turret.addWeaponFireChunk(0, &chunk), FatalStop);
+    CHECK(turret.numWeaponFireChunks[0] == MAX_TURRET_WEAPONFIRE_CHUNKS);
+    unsigned long packed[40] = {};
+    CHECK_THROWS_AS(turret.addWeaponFireChunks(1, packed, 40), FatalStop);
+    CHECK(turret.numWeaponFireChunks[1] == 0);
+    CHECK(turret.addWeaponFireChunks(1, packed, 20) == 20);
+}

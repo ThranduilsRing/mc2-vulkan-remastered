@@ -11,8 +11,12 @@
 
 #include "hudtabregistry.h"
 #include "../../code/hud_join.h"
+#include <algorithm>
 #include <array>
+#include <fstream>
+#include <iterator>
 #include <random>
+#include <string>
 #include <vector>
 
 TEST_CASE("HUDJoinDifferential")
@@ -204,6 +208,32 @@ TEST_CASE( "bounds, capacity, clear" )
 	CHECK( r.count() == 0 );
 	CHECK( r.activeIndex() == 0 );
 	CHECK( r.activeTab() == nullptr );
+}
+
+// Owner 12-24 13:55: the 1x button stayed alone on the black results fade. The ImGui parts of the HUD draw over the whole legacy
+// batch, so they need the bar's own condition: read from the source (ControlGui needs the mission and ImGui to run).
+TEST_CASE( "the speed button, tab chrome and captions share one condition that hides them in films and on the results" )
+{
+	std::ifstream in( std::string( MC2_REPO_ROOT ) + "/code/controlgui_hudtabs.cpp", std::ios::binary );
+	REQUIRE( in.good() );
+	const std::string text{ std::istreambuf_iterator<char>( in ), {} };
+	const auto shown = text.find( "static bool hudImGuiShown(bool resultsShown)" );
+	REQUIRE( shown != std::string::npos );
+	const std::string rule = text.substr( shown, text.find( '}', shown ) - shown );
+	CHECK( rule.find( "drawGUIOn" ) != std::string::npos );
+	CHECK( rule.find( "!resultsShown" ) != std::string::npos );
+	CHECK( rule.find( "inMovieMode" ) != std::string::npos );
+	CHECK( rule.find( "cleanFrame()" ) != std::string::npos );
+	for ( const char* name : { "void ControlGui::renderSimSpeedButton()", "void ControlGui::renderHudTabChromeImGui()",
+	                           "void ControlGui::renderCaptions()" } )
+	{
+		INFO( name );
+		const auto body = text.find( name );
+		REQUIRE( body != std::string::npos );
+		const auto gate = std::min( text.find( "hudImGuiShown( renderStatusInfo )", body ), text.find( "hudImGuiShown(renderStatusInfo)", body ) );
+		CHECK( gate < text.find( "ImGui::", body ) );   // before the first ImGui call of the function
+		CHECK( gate < text.find( "\nvoid ", body + 1 ) );   // inside this function
+	}
 }
 
 } // TEST_SUITE
