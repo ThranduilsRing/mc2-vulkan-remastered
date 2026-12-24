@@ -35,8 +35,9 @@ constexpr bool techBrainMoraleStepRuns(int candidates, bool withdrawing) { retur
 
 // Goal plan (runBrain): with the TechBrain option the plan's repeat of the order the unit already follows is not written again. A
 // written order is a new order and keeps techBrainThink from acting that step; stock AI keeps writing it (its steps stay as they are).
-constexpr bool goalPlanWritesOrder(bool techBrain, bool sameCode, bool sameTarget, bool sameWayPoint) {
-	return !(techBrain && sameCode && sameTarget && sameWayPoint);
+// While the layer withdraws the unit (its retreat order, or at the post) the plan writes nothing, so the retreat order is not replaced.
+constexpr bool goalPlanWritesOrder(bool techBrain, bool sameCode, bool sameTarget, bool sameWayPoint, bool layerWithdraws) {
+	return !(techBrain && (layerWithdraws || (sameCode && sameTarget && sameWayPoint)));
 }
 
 }  // namespace mc2::warrior_ai

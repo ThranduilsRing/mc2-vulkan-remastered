@@ -48,10 +48,11 @@ TEST_CASE("#156 TechBrain: a real retreat, then a rally with no enemy in sight")
 	CHECK(m.state == MoraleState::Steady);
 }
 
-TEST_CASE("#759 TechBrain: the goal plan repeating the order the unit follows is no new order") {
-	CHECK_FALSE(goalPlanWritesOrder(true, true, true, true));   // the same attack on the same target: left alone
-	CHECK(goalPlanWritesOrder(true, true, false, true));        // a new target
-	CHECK(goalPlanWritesOrder(true, false, true, true));        // another kind of order
-	CHECK(goalPlanWritesOrder(true, true, true, false));        // a move to another point
-	CHECK(goalPlanWritesOrder(false, true, true, true));        // stock AI writes it every step, as before
+TEST_CASE("#759 TechBrain: the goal plan writes no repeat of the followed order, nor anything while the layer withdraws the unit") {
+	CHECK_FALSE(goalPlanWritesOrder(true, true, true, true, false));   // the same attack on the same target: left alone
+	CHECK(goalPlanWritesOrder(true, true, false, true, false));        // a new target
+	CHECK(goalPlanWritesOrder(true, false, true, true, false));        // another kind of order
+	CHECK_FALSE(goalPlanWritesOrder(true, false, false, false, true)); // at the post (no order) its move to the post is not written
+	CHECK(goalPlanWritesOrder(false, true, true, true, true));         // stock AI writes it every step, as before
+	CHECK(techBrainEngaged(false, true, false, true));                 // arrived at the post: the layer goes on thinking
 }
