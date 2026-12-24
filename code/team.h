@@ -118,8 +118,6 @@ class Team {
 
 		void addToGUI (void);
 
-		glm::vec3 calcEscapeVector (MoverPtr mover, float threatRange);
-
 		void statusCount (int* statusTally);
 
 		void eject (void);
