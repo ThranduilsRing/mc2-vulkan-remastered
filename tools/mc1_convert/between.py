@@ -388,8 +388,13 @@ def prices(mc1_root: Path, mfst: Mc1Fst, objects: Path, variants: dict, stock_ro
             cost[pid], kind[pid] = int(float(c[9])) if c[9].replace(".", "").isdigit() else 0, c[1]
     # Only the changed cells ("id,column,value"): a whole table would hide the parts of every pack the player has on. Lines of others stay.
     changes = objects / "compbas_changes.csv"
-    kept = [ln for ln in (changes.read_text(encoding="latin-1").splitlines() if changes.is_file() else []) if ln.strip() and ln.split(",")[1:2] != ["9"]]
-    _put(changes, ("\r\n".join(kept + [f"{pid},9,{ours[pid]}" for pid in sorted(ours) if pid in cost]) + "\r\n").encode("latin-1"))
+    kept = [ln for ln in (changes.read_text(encoding="latin-1").splitlines() if changes.is_file() else []) if ln.strip() and ln.split(",")[1:2] not in (["9"], ["23"], ["24"])]
+    # The game leaves a part without a picture out of every 'Mech: MC2's own table has none for the SRM2, though the picture is there.
+    bare = {int(c[0]) for c in (ln.split(",") for ln in lines) if len(c) > 24 and c[0].isdigit() and int(c[0]) in ours and not c[23].strip()}
+    if bare - {124}:
+        raise SystemExit(f"parts {sorted(bare - {124})} have no picture in compbas.csv: the 'Mechs would lose them")
+    drawn = [line for pid in sorted(bare) for line in (f"{pid},23,MCL_MC_SRMPack.tga", f"{pid},24,MCL_MC_SRMPack")]
+    _put(changes, ("\r\n".join(kept + [f"{pid},9,{ours[pid]}" for pid in sorted(ours) if pid in cost] + drawn) + "\r\n").encode("latin-1"))
 
     def worth(text: str) -> list[int]:
         """The parts of each variant as the game adds them up (LogisticsVariant::getCost): fixed electronics belong to the chassis."""
