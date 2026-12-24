@@ -548,16 +548,14 @@ struct FsInstall {
 
 std::string cfgWith(const char* body) { return std::string("FITini\r\n[MechCommander2]\r\n") + body + "FITend\r\n"; }
 
-// One process lifetime over FakeSdl: the production FsController (what resize_window, set_window_fullscreen and apply_pending_fullscreen run),
-// FailureRelay and showBootWindow (the hook and the first show), CPrefs::modeFailed / savedFullscreenSize (the hook's body and the saved size) and
-// early_cfg.h's setStartupPick. What the unit binary cannot run (the SDL ops, the calls from gos_render.cpp, prefs.cpp and gameosmain_init.cpp
-// into the pieces above) is pinned by the source-text cases at the end.
+// One process lifetime over FakeSdl. The renderer's whole fullscreen state is the production FsState (what gos_render.cpp's g_fs is): create, show,
+// resize, toggle, deferred entry, hook and saved size are calls on it, as in the renderer. CPrefs::modeFailed / savedFullscreenSize are the hook's
+// body and the saved size, early_cfg.h's setStartupPick the startup pick. What the unit binary cannot run (the SDL ops, and the one-line calls from
+// gos_render.cpp, gameos_graphics_capi.cpp, prefs.cpp and gameosmain_init.cpp into the pieces above) is pinned by the source-text cases at the end.
 struct FsRun {
     FakeSdl sdl;
-    unsigned gosW = 0, gosH = 0;       // the renderer's saved size (gos_SetSavedResolution)
-    unsigned leaveW = 0, leaveH = 0;   // g_windowedSizeAfterLeave
+    fsm::FsState fs;
     bool envFull = false;
-    fsm::FailureRelay relay;
     int reports = 0;
     int previousStartupW = mc2::earlycfg::g_startupSavedW, previousStartupH = mc2::earlycfg::g_startupSavedH;
     static inline FsRun* current = nullptr;
@@ -566,35 +564,35 @@ struct FsRun {
     ~FsRun() { current = nullptr; mc2::earlycfg::g_startupSavedW = previousStartupW; mc2::earlycfg::g_startupSavedH = previousStartupH; }
     struct Sink {
         FsRun& run;
-        void report(unsigned rw, unsigned rh, unsigned dw, unsigned dh) { run.relay.report(rw, rh, dw, dh); }
+        void report(unsigned rw, unsigned rh, unsigned dw, unsigned dh) { run.fs.reportFailure(rw, rh, dw, dh); }
         void setEnvironmentFullscreen(bool on) { run.envFull = on; }
         void log(const char*, unsigned, unsigned, const fsm::FsResult&) {}
     };
     static void hook(unsigned rw, unsigned rh, unsigned dw, unsigned dh) {   // prefs.cpp onModeFailure
         ++current->reports;
         const auto pick = prefs.modeFailed(rw, rh, dw, dh);
-        current->gosW = pick.first; current->gosH = pick.second;
+        current->fs.setSavedSize(pick.first, pick.second);                    // gos_SetSavedResolution
     }
-    template <class F> auto controlled(F&& f) { Sink sink{*this}; fsm::FsController<FakeSdl, Sink> c{sdl, sink, gosW, gosH, leaveW, leaveH}; return f(c); }
+    template <class F> auto controlled(F&& f) { Sink sink{*this}; auto c = fs.controller(sdl, sink); return f(c); }
 
     // create_window + show_window: the options.cfg text exactly as initResolutionFromConfig reads it, then the first show
     void boot(bool windowedHint = false) {
         const auto cfg = mc2::earlycfg::parseStartup(FsInstall::readText());
         mc2::earlycfg::setStartupPick(cfg, false, static_cast<int>(cfg.width), static_cast<int>(cfg.height));
         const auto startup = mc2::earlycfg::startupSavedSize();
-        gosW = startup.first; gosH = startup.second;
         const bool createdFullscreen = cfg.fullscreen && !windowedHint;
         sdl.full = createdFullscreen; sdl.shown = false;
         sdl.createW = cfg.width > 0 ? static_cast<unsigned>(cfg.width) : 800; sdl.createH = cfg.height > 0 ? static_cast<unsigned>(cfg.height) : 600;
-        const fsm::FsApply created = fsm::applyAtCreation(sdl, createdFullscreen, gosW, gosH);
-        fsm::showBootWindow(sdl, createdFullscreen, created, gosW, gosH, relay);
+        fs.createWindow(sdl, createdFullscreen, startup.first, startup.second);
+        bool judged = false;
+        fs.showWindow(sdl, judged);
         envFull = createdFullscreen;
     }
     // CPrefs::applyPrefs: the hook is set first (the held startup failure is delivered), then the saved size is handed to the renderer
     void installHook() {
-        relay.setHook(&FsRun::hook);
+        fs.setModeFailureHook(&FsRun::hook);
         const auto pick = prefs.savedFullscreenSize();
-        gosW = pick.first; gosH = pick.second;
+        fs.setSavedSize(pick.first, pick.second);
     }
     // ... and set_window_fullscreen replays FullScreen
     void applyPrefs() { installHook(); if (prefs.fullScreen) toggle(true); }
@@ -602,7 +600,7 @@ struct FsRun {
     bool optionsApply(unsigned w, unsigned h, bool fullScreen) {
         prefs.resolutionPicked = true; prefs.resolutionX = static_cast<long>(w); prefs.resolutionY = static_cast<long>(h); prefs.fullScreen = fullScreen;
         REQUIRE(prefs.save().has_value());
-        gosW = w; gosH = h;   // gos_ApplyOptionsResolution
+        fs.setSavedSize(w, h);   // gos_ApplyOptionsResolution
         const bool applied = controlled([&](auto& c) { return c.resize(w, h, true); });
         toggle(fullScreen);
         return applied;
@@ -702,9 +700,9 @@ TEST_CASE("FullscreenRes/BH-2c: re-entering fullscreen does not use the previous
 TEST_CASE("FullscreenRes/a saved size missing from the mode list: the boot shows desktop size and options.cfg stops holding the refused size") {
     FsInstall in(cfgWith("l ResolutionX = 1600\r\nl ResolutionY = 900\r\nb FullScreen = TRUE\r\n"));
     FsRun run; run.boot();
-    CHECK(run.relay.startup.pending);        // the hidden window reported 1600x900; the verify after the show read the real desktop size
+    CHECK(run.fs.relay.startup.pending);        // the hidden window reported 1600x900; the verify after the show read the real desktop size
     run.applyPrefs();                        // the replay finds the window already fullscreen and skips the entry; the hook delivers the held failure
-    CHECK_FALSE(run.relay.startup.pending);
+    CHECK_FALSE(run.fs.relay.startup.pending);
     CHECK(run.reports == 1);
     CHECK(prefs.resolutionX == 3840); CHECK(prefs.resolutionY == 2160);
     const CPrefs onDisk = FsInstall::reload();
@@ -806,7 +804,7 @@ TEST_CASE("FullscreenRes/an options apply the driver rejects, whose rollback can
     CHECK_FALSE(run.sdl.full);
     CHECK(prefs.resolutionX == 2560); CHECK(prefs.resolutionY == 1440);               // the pick stays (no size is known); never the window's 1412x803
     CHECK(FsInstall::reload().resolutionX == 2560);
-    CHECK(run.leaveW == 0); CHECK(run.leaveH == 0);                                    // the refused size is not kept for the next leave
+    CHECK(run.fs.leaveW == 0); CHECK(run.fs.leaveH == 0);                                    // the refused size is not kept for the next leave
     run.sdl.refuseFullscreen = false; run.sdl.rejectsWidth = 0;
     run.toggle(true); run.toggle(false);
     CHECK(run.sdl.winW != 2560u);
@@ -817,10 +815,10 @@ TEST_CASE("FullscreenRes/a size picked while fullscreen reaches the window when 
     FsRun run; run.boot(); run.applyPrefs();
     run.sdl.winW = 1000; run.sdl.winH = 500;
     CHECK(run.optionsApply(1280, 720, true));
-    CHECK(run.leaveW == 1280u); CHECK(run.sdl.winW != 1280u);        // still fullscreen: SDL would drop a size set now
+    CHECK(run.fs.leaveW == 1280u); CHECK(run.sdl.winW != 1280u);        // still fullscreen: SDL would drop a size set now
     run.toggle(false);
     CHECK(run.sdl.winW == 1280u); CHECK(run.sdl.winH == 720u);
-    CHECK(run.leaveW == 0u);
+    CHECK(run.fs.leaveW == 0u);
 }
 
 TEST_CASE("FullscreenRes/a display size the mode list lacks is reported to the saved-setting hook by the controller's own request") {
@@ -856,15 +854,21 @@ TEST_CASE("FullscreenRes/the game wires the tested controller and hook: the rend
     CHECK(has(bodyOf(render, "bool resize_window("), ".resize("));
     CHECK(has(bodyOf(render, "bool set_window_fullscreen("), ".setFullscreen("));
     CHECK(has(bodyOf(render, "void apply_pending_fullscreen("), ".applyPending("));
-    CHECK(has(bodyOf(render, "void report_mode_failure("), "g_failures.report("));
-    CHECK(has(bodyOf(render, "void set_mode_failure_hook("), "g_failures.setHook("));   // the held creation-time refusal is delivered by setHook
+    CHECK(has(bodyOf(render, "void report_mode_failure("), "g_fs.reportFailure(refusedW, refusedH, drawW, drawH);"));
+    CHECK(has(bodyOf(render, "void set_mode_failure_hook("), "g_fs.setModeFailureHook(hook);"));   // setHook delivers the held creation-time refusal
     CHECK(has(bodyOf(render, "void show_window("), "show_and_verify_boot("));
     CHECK(has(bodyOf(render, "RenderWindow* create_window("), "show_and_verify_boot("));
-    const std::string createBody = bodyOf(render, "RenderWindow* create_window(");
-    CHECK(has(createBody, "set_saved_fullscreen_size(startupSize.first, startupSize.second)"));
-    CHECK(has(createBody, "if (g_bootFullscreen) apply_saved_fullscreen_mode_at_creation(sdlWin);"));
-    CHECK(has(bodyOf(render, "static void apply_saved_fullscreen_mode_at_creation(SDL_Window* win)\n{"), "applyAtCreation(ops, true, g_savedFsW, g_savedFsH)"));
-    CHECK(has(bodyOf(render, "static void show_and_verify_boot(SDL_Window* win)\n{"), "showBootWindow("));
+    CHECK(has(bodyOf(render, "RenderWindow* create_window("), "begin_fullscreen_state(sdlWin, (flags & SDL_WINDOW_FULLSCREEN) != 0, startupSize.first, startupSize.second);"));
+    CHECK(has(bodyOf(render, "static void begin_fullscreen_state(SDL_Window* win, bool createdFullscreen, unsigned startupW, unsigned startupH)\n{"),
+              "g_fs.createWindow(ops, createdFullscreen, startupW, startupH);"));
+    CHECK(has(bodyOf(render, "void set_saved_fullscreen_size("), "g_fs.setSavedSize(w, h);"));
+    CHECK(has(bodyOf(render, "static void show_and_verify_boot(SDL_Window* win)\n{"), "g_fs.showWindow(ops, createdFullscreen);"));
+    // every entry point builds its controller from the one state
+    CHECK(has(bodyOf(render, "bool resize_window("), "auto ctl = g_fs.controller(ops, sink);"));
+    CHECK(has(bodyOf(render, "bool set_window_fullscreen("), "auto ctl = g_fs.controller(ops, sink);"));
+    CHECK(has(bodyOf(render, "void apply_pending_fullscreen("), "auto ctl = g_fs.controller(ops, sink);"));
+    // and no second copy of the state exists
+    CHECK_FALSE(has(render, "g_savedFsW")); CHECK_FALSE(has(render, "g_windowedSizeAfterLeave")); CHECK_FALSE(has(render, "g_failures"));
     const size_t sink = render.find("struct RenderSink");
     REQUIRE(sink != std::string::npos);
     const std::string sinkText = render.substr(sink, 700);
@@ -878,7 +882,10 @@ TEST_CASE("FullscreenRes/the game wires the tested controller and hook: the rend
     CHECK(has(hook, "gos_SetSavedResolution("));
     CHECK(has(apply, "savedFullscreenSize()"));
     CHECK(has(apply, "gos_SetSavedResolution("));   // the size every later entry applies
-    CHECK(has(bodyOf(sourceOf("GameOS/gameos/gameos_graphics_capi.cpp"), "gos_ApplyOptionsResolution("), "gos_SetSavedResolution(Width, Height)"));
+    const std::string capi = sourceOf("GameOS/gameos/gameos_graphics_capi.cpp");
+    CHECK(has(bodyOf(capi, "gos_ApplyOptionsResolution("), "gos_SetSavedResolution(Width, Height)"));
+    CHECK(has(bodyOf(capi, "void __stdcall gos_SetSavedResolution("), "graphics::set_saved_fullscreen_size(Width, Height);"));
+    CHECK(has(bodyOf(capi, "void __stdcall gos_SetModeFailureHook("), "graphics::set_mode_failure_hook(hook);"));
     CHECK(has(sourceOf("GameOS/gameos/gameosmain_init.cpp"), "mc2::earlycfg::setStartupPick(cfg, envSize,"));
 }
 
@@ -935,13 +942,25 @@ TEST_CASE("FullscreenRes/Options shows and compares the size in effect: desktop 
     CHECK(effectivePick(800, 600, true, 3840, 2160, true).w == 800);
     CHECK(effectivePick(1920, 1080, false, 3840, 2160, true).w == 1920);
     CHECK(effectivePick(0, 0, false, 0, 0, true).w == 0);                 // the display is unknown: nothing to show
-    CHECK_FALSE(selectionIsPick(false, 4, 4));
-    CHECK(selectionIsPick(false, 5, 4));
-    CHECK(selectionIsPick(true, 4, 4));
+    CHECK_FALSE(selectionIsPick(4, 4));
+    CHECK(selectionIsPick(5, 4));
     const std::string options = sourceOf("code/optionsarea.cpp");
     CHECK(has(bodyOf(options, "void OptionsGraphics::reset("), "effectivePick(newPrefs.resolutionX, newPrefs.resolutionY, newPrefs.resolutionPicked, desktopW, desktopH, newPrefs.fullScreen)"));
     CHECK(has(bodyOf(options, "void OptionsGraphics::reset("), "shownIndex ="));
     CHECK(has(bodyOf(options, "void OptionsGraphics::end("), "selectedSize({prefs.resolutionX, prefs.resolutionY, prefs.resolutionPicked}, sel, shownIndex,"));
     CHECK(has(bodyOf(options, "void OptionsGraphics::end("), "prefs.resolutionPicked = size.picked;"));
     CHECK(has(bodyOf(options, "OptionsXScreen::handleMessage("), "optionsApplyNeeded({oldResX, oldResY, oldPicked}, {prefs.resolutionX, prefs.resolutionY, prefs.resolutionPicked})"));
+}
+
+TEST_CASE("FullscreenRes/Options ACCEPT with nothing changed keeps a saved pick the list cannot show (2560x1440 picked, 1920x1080 display)") {
+    const std::string picked = cfgWith("l ResolutionX = 2560\r\nl ResolutionY = 1440\r\nb ResolutionPicked = TRUE\r\nb FullScreen = TRUE\r\n");
+    FsInstall in(picked);
+    FsRun run; run.sdl.dW = 1920; run.sdl.dH = 1080; run.boot(); run.applyPrefs();
+    CHECK(run.drawW() == 1920u);                       // larger than the display: desktop fullscreen, the pick is not applied or dropped
+    CHECK(run.reports == 0); CHECK(prefs.resolutionX == 2560);
+    const int modeCalls = run.sdl.setModeCalls;
+    CHECK(run.optionsAccept(/*selected*/ 4, /*shown: the 1920x1080 entry reset() fell back to*/ 4, 1920, 1080));
+    CHECK(run.sdl.setModeCalls == modeCalls);
+    CHECK(prefs.resolutionX == 2560); CHECK(prefs.resolutionY == 1440);
+    CHECK(FsInstall::reload().resolutionX == 2560);
 }
