@@ -250,8 +250,9 @@ TEST_CASE("water planar: fast bounded dilation composes to the whole lookup reac
             CHECK(flags[p]==expected);
         }
         CHECK(steps==(radius+7)/8);
-        const int initialPlane=steps&1;
-        CHECK((initialPlane^(steps&1))==0); // legacy depth must still read plane zero
+        int plane=(steps&1) ? 1 : 0; // the host's start plane (vulkan_water_island_run.cpp blockPlane): odd step counts start in plane 1
+        for (int step=0; step<steps; ++step) plane^=1; // every step swaps
+        CHECK(plane==0); // legacy depth must still read plane zero
     }
     const auto host=planarSource("GameOS/gameos/vulkan_water_island_run.cpp");
     CHECK(host.find("radiusX <= 8 && radiusY <= 8")==std::string::npos);
