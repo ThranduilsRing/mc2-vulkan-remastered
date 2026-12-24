@@ -851,9 +851,11 @@ bool has(const std::string& text, const char* needle) { return text.find(needle)
 
 TEST_CASE("FullscreenRes/the game wires the tested controller and hook: the renderer's three entry points run it, the hook is installed first, the sink reports") {
     const std::string render = sourceOf("GameOS/gameos/gos_render.cpp");
-    CHECK(has(bodyOf(render, "bool resize_window("), ".resize("));
-    CHECK(has(bodyOf(render, "bool set_window_fullscreen("), ".setFullscreen("));
-    CHECK(has(bodyOf(render, "void apply_pending_fullscreen("), ".applyPending("));
+    CHECK(has(bodyOf(render, "bool resize_window("), "const bool applied = ctl.resize(static_cast<unsigned>(width), static_cast<unsigned>(height), fullscreenMode);"));
+    CHECK(has(bodyOf(render, "bool set_window_fullscreen("), "const bool ok = ctl.setFullscreen(wantFullscreen);"));
+    CHECK(has(bodyOf(render, "void apply_pending_fullscreen("), "ctl.applyPending();"));
+    CHECK(has(bodyOf(render, "RenderWindow* create_window("), "if (!g_show_deferred) show_and_verify_boot(sdlWin);"));
+    CHECK(has(sourceOf("GameOS/gameos/gameos_graphics_draw.cpp"), "fullscreenOk = graphics::set_window_fullscreen(win_h_, reqGotoFullscreen);"));
     CHECK(has(bodyOf(render, "void report_mode_failure("), "g_fs.reportFailure(refusedW, refusedH, drawW, drawH);"));
     CHECK(has(bodyOf(render, "void set_mode_failure_hook("), "g_fs.setModeFailureHook(hook);"));   // setHook delivers the held creation-time refusal
     CHECK(has(bodyOf(render, "void show_window("), "show_and_verify_boot("));
@@ -887,7 +889,7 @@ TEST_CASE("FullscreenRes/the game wires the tested controller and hook: the rend
     CHECK(has(bodyOf(capi, "gos_ApplyOptionsResolution("), "gos_SetSavedResolution(Width, Height)"));
     CHECK(has(bodyOf(capi, "void __stdcall gos_SetSavedResolution("), "graphics::set_saved_fullscreen_size(Width, Height);"));
     CHECK(has(bodyOf(capi, "void __stdcall gos_SetModeFailureHook("), "graphics::set_mode_failure_hook(hook);"));
-    CHECK(has(sourceOf("GameOS/gameos/gameosmain_init.cpp"), "mc2::earlycfg::setStartupPick(cfg, envSize,"));
+    CHECK(has(sourceOf("GameOS/gameos/gameosmain_init.cpp"), "mc2::earlycfg::setStartupPick(cfg, envSize, Environment.screenWidth, Environment.screenHeight);"));
 }
 
 TEST_CASE("FullscreenRes/alt-tab hands the desktop its own mode back: the minimize hint is auto, not off") {

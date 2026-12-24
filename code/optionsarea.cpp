@@ -870,12 +870,12 @@ void OptionsGraphics::drawPanel()
 					beginRow("Resolution", "Screen resolution. Applies when you press ACCEPT, windowed or fullscreen; a size the display refuses is not kept.");
 					if (numResolutionModes > 0)
 					{
-						int sel = resolutionList.GetSelectedItem();
-						if (sel < 0 || sel >= numResolutionModes) sel = 0;
-						if (comboOpen("##v", resolutionModesStr[sel].get()))
+						const int sel = resolutionList.GetSelectedItem();
+						const bool none = sel < 0 || sel >= numResolutionModes;   // no entry is the size in effect: none is shown as current
+						if (comboOpen("##v", none ? "" : resolutionModesStr[sel].get()))
 						{
 														for (int i = 0; i < numResolutionModes; ++i)
-								if (ImGui::Selectable(resolutionModesStr[i].get(), i == sel)) resolutionList.SelectItem(i);
+								if (ImGui::Selectable(resolutionModesStr[i].get(), !none && i == sel)) resolutionList.SelectItem(i);
 							comboClose();
 						}
 					}
