@@ -2255,11 +2255,11 @@ flags:
     verified: true
   - name: MC2_SHADOW_MOVER_SOFT
     kind: Float
-    default: 2
+    default: 0.5
     rule: Prefix
     owner: post
-    doc: "Mech shadow softness: sun-disk size as a multiple of the mover cone (1, 2, 4; 0 = hard)."
-    range: {lo: 0, hi: 8, style: clamp}
+    doc: "Mech shadow softness: the half-angle of the sun disk in degrees (0 = hard ray, 0.5 default, 1.5 max)."
+    range: {lo: 0, hi: 1.5, style: clamp}
     verified: true
   - name: MC2_SHOT_RESULTS
     kind: Bool
