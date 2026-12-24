@@ -30,10 +30,6 @@ struct MouseInfo
 
 struct KeyboardInfo
 {
-    bool key_pressed_ = false;
-    bool key_released_ = false;
-    SDL_KeyboardEvent pressed_keysym_{};
-    SDL_KeyboardEvent released_keysym_{};
     std::uint32_t first_pressed_ = UINT32_MAX;
     std::uint8_t last_state_[512]{};
 };  // KeyboardInfo

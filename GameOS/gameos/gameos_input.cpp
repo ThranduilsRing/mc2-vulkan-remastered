@@ -15,8 +15,6 @@
 #include "mc2fmt.h"
 #include "tune_mode_state.h"
 
-extern SDL_Window* g_sdl_window;
-
 // SMOKE-NO-CURSOR-STEAL-1 -----------------------------------------------------
 // Automated launches (smoke / visual_verify / capture harness) used to steal the
 // user's mouse: the window-creation mouse-grab clamps the pointer into the game
@@ -206,12 +204,12 @@ static mc2::CursorMap mouseCanvasMap(int winW, int winH)
 void gos_GetEdgePanInsets(float* left, float* right, float* top, float* bottom)
 {
     float in[4] = {0, 0, 0, 0};
-    if (g_sdl_window) {
+    if (SDL_Window* const window = graphics::getSDLWindow()) {
         int wx = 0, wy = 0, ww = 0, wh = 0;
         SDL_Rect d{};
-        SDL_GetWindowPosition(g_sdl_window, &wx, &wy);
-        SDL_GetWindowSize(g_sdl_window, &ww, &wh);
-        if (ww > 0 && wh > 0 && SDL_GetDisplayBounds(SDL_GetDisplayForWindow(g_sdl_window), &d)) {
+        SDL_GetWindowPosition(window, &wx, &wy);
+        SDL_GetWindowSize(window, &ww, &wh);
+        if (ww > 0 && wh > 0 && SDL_GetDisplayBounds(SDL_GetDisplayForWindow(window), &d)) {
             const auto e = mc2::edgePanInsets(wx, wy, ww, wh, d.x, d.y, d.w, d.h);
             // Fractions of the window, so this layer never reads the logical canvas size (res-aspect contract RULE B).
             in[0] = e.left / ww; in[1] = e.right / ww; in[2] = e.top / wh; in[3] = e.bottom / wh;
@@ -232,12 +230,12 @@ void gos_GetVisibleRectFractions(float* left, float* top, float* right, float* b
 {
     if (s_visibleStale) {
         s_visible[0] = 0; s_visible[1] = 0; s_visible[2] = 1; s_visible[3] = 1;
-        if (g_sdl_window) {
+        if (SDL_Window* const window = graphics::getSDLWindow()) {
             int wx = 0, wy = 0, ww = 0, wh = 0;
             SDL_Rect d{};
-            SDL_GetWindowPosition(g_sdl_window, &wx, &wy);
-            SDL_GetWindowSize(g_sdl_window, &ww, &wh);
-            if (ww > 0 && wh > 0 && SDL_GetDisplayBounds(SDL_GetDisplayForWindow(g_sdl_window), &d)) {
+            SDL_GetWindowPosition(window, &wx, &wy);
+            SDL_GetWindowSize(window, &ww, &wh);
+            if (ww > 0 && wh > 0 && SDL_GetDisplayBounds(SDL_GetDisplayForWindow(window), &d)) {
                 const auto v = mc2::visibleWindowFractions(wx, wy, ww, wh, d.x, d.y, d.w, d.h);
                 s_visible[0] = v.left; s_visible[1] = v.top; s_visible[2] = v.right; s_visible[3] = v.bottom;
             }
@@ -282,7 +280,7 @@ void __stdcall gos_GetMouseInfo( float* pXPosition, float* pYPosition, int* pXDe
     // pick is DPI/resolution independent. When window==drawable (scale 1.0, the
     // old fullscreen/1920 config) this reduces to the previous behaviour exactly.
     int winW = Environment.drawableWidth, winH = Environment.drawableHeight;
-    if (g_sdl_window) SDL_GetWindowSize(g_sdl_window, &winW, &winH);
+    if (SDL_Window* const window = graphics::getSDLWindow()) SDL_GetWindowSize(window, &winW, &winH);
     if (winW <= 0) winW = Environment.drawableWidth;
     if (winH <= 0) winH = Environment.drawableHeight;
     const float w = static_cast<float>(winW);
@@ -335,9 +333,10 @@ void __stdcall gos_SetMousePosition(float XPosition, float YPosition) {
     // same theft as a clip -- the tutorial guiFrozen path recenters the pointer
     // EVERY FRAME -- and the old gos_CursorControlSuppressed()-only test let it
     // through for an MC2_WINDOW_OFFSCREEN run.
-    if(gos_CursorCaptureForbidden(g_sdl_window, nullptr))
+    SDL_Window* const window = graphics::getSDLWindow();
+    if (gos_CursorCaptureForbidden(window, nullptr))
         return;
-    if (g_sdl_window) {
+    if (window) {
         // XPosition/YPosition arrive as normalized 0..1 coordinates — the
         // write side of the contract established by gos_GetMouseInfo. Must use
         // the SAME denominator as the read side: the SDL WINDOW (points) size,
@@ -346,11 +345,11 @@ void __stdcall gos_SetMousePosition(float XPosition, float YPosition) {
         // gos_GetMouseInfo). Under HiDPI the drawable is larger than the window;
         // using the drawable here would warp off-window by the DPI factor.
         int winW = Environment.drawableWidth, winH = Environment.drawableHeight;
-        SDL_GetWindowSize(g_sdl_window, &winW, &winH);
+        SDL_GetWindowSize(window, &winW, &winH);
         if (winW <= 0) winW = Environment.drawableWidth;
         if (winH <= 0) winH = Environment.drawableHeight;
         const auto canvas = mouseCanvasMap(winW, winH);
-        mc2::platform::WarpCursor(g_sdl_window, canvas.x(XPosition), canvas.y(YPosition));
+        mc2::platform::WarpCursor(window, canvas.x(XPosition), canvas.y(YPosition));
     }
 }
 
@@ -362,7 +361,6 @@ const char* __stdcall gos_DescribeKey(DWORD code) {
 
 void __stdcall gos_KeyboardFlush() { mc2::platform::KeyboardFlush(); }
 
-////////////////////////////////////////////////////////////////////////////////
 void gos_TestSetLeftButton(int gosKeyStatus) { s_testLeftButton = gosKeyStatus; }
 
 gosEnum_KeyStatus __stdcall gos_GetKeyStatus(gosEnum_KeyIndex index)

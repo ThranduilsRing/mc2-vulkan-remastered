@@ -246,10 +246,7 @@ const KeyboardInfo* getKeyboardInfo() {
 }
 
 void resetKeypress() {
-    KeyboardInfo& ki = g_keyboard_info;
-    ki.key_pressed_ = false;
-    ki.key_released_ = false;
-    ki.first_pressed_ = UINT32_MAX;
+    g_keyboard_info.first_pressed_ = UINT32_MAX;
 }
 
 void setInputFocus(bool focused) {
@@ -401,13 +398,6 @@ void handleKeyEvent(const SDL_Event* event) {
     const int scancode = static_cast<int>(event->key.scancode);
     if (!g_script.active && !event->key.repeat && scancode > 0 && scancode < 512)
         s_keyEdges.events.push_back({static_cast<std::size_t>(scancode), event->key.down});
-    if (!isDialogKey(scancode) && (s_imguiWantsKeyboard || (scancode >= 0 && scancode < 512 && s_blockedKeys[scancode]))) return;
-    if (event->key.down) {
-        g_keyboard_info.key_pressed_ = true;
-    } else {
-        g_keyboard_info.key_released_ = true;
-    }
-    g_keyboard_info.pressed_keysym_ = event->key;
 }
 void updateKeyboardState() {
     KeyboardInfo* ki = &g_keyboard_info;

@@ -319,6 +319,8 @@ void GameSoundSystem::playNoiseClip (void)
 
 	if (currentMessage->pilot)
 		currentMessage->pilot->setMessagePlaying();
+
+	playingNoise = 1;	// heard or not, the next update goes on to this fragment's speech
 }
 
 //---------------------------------------------------------------------------
@@ -385,7 +387,6 @@ void GameSoundSystem::update (void)
 				if (currentMessage->noise[currentFragment].requested)
 				{
 					playNoiseClip();
-					playingNoise = TRUE;
 				}
 				else
 				{
@@ -441,7 +442,6 @@ void GameSoundSystem::update (void)
 		if (currentMessage->noise[currentFragment].requested)
 		{
 			playNoiseClip();
-			playingNoise = TRUE;
 		}
 		else
 		{
