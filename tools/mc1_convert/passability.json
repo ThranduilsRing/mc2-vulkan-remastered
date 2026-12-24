@@ -6,6 +6,7 @@
   "3": {"flags": 1026, "why": "open ground: 32657 sub-cells, all dry classes 1-40. flags = 0x402."}
  },
  "class0": {"flags": 2, "border_ring_extra": 512, "why": "7320 vertices, 476 on the outer ring and 6844 interior: interior class 0 is void (impassable); the outer ring also gets 0x200 (MC2 border bit)."},
+ "forest_overlay_62": {"overlay": 62, "flags": 1026, "why": "sub 0 cells under overlay 62 (forest) are open ground in MC1: the 0502 maze at 4055,-4461 was blocked and the lance found no way. Class 0 void and the edge ring stay blocked."},
  "flag24": "ignore",
  "flag24_why": "74 vertices, no consistent class (14,10,42,1,30,40,3) and overlay types 0/59/64; no passability signal found.",
  "roads": "not decided (overlay types 59/62 are the frequent non-zero overlays; cosmetic speed bit 0x02000000 deferred).",
