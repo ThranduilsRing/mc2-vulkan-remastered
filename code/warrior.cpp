@@ -20,7 +20,6 @@
 
 BldgAppearance*		MechWarrior::wayPointMarkers[3] = 
 {	nullptr,nullptr,nullptr };
-GoalManager* MechWarrior::goalManager = nullptr;
 #ifdef USE_SCENARIO
 extern turn;
 #endif

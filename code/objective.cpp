@@ -249,8 +249,8 @@ unsigned long CObjective::s_blinkColor = SB_YELLOW;
 std::unique_ptr<aFont> CObjective::s_markerFont = nullptr;
 float MaxExtractUnitDistance = 0.0f;
 
-
-const char *g_conditionSpeciesStringArray[] = {
+// The names mission files and saves use, in the order of condition_species_type.
+static constexpr const char* g_conditionSpeciesStringArray[] = {
 	"DestroyAllEnemyUnits",
 		"DestroyNumberOfEnemyUnits",
 		"DestroyEnemyUnitGroup",
@@ -282,8 +282,7 @@ const char *g_conditionSpeciesStringArray[] = {
 		"BooleanFlagIsSet",
 		"ElapsedMissionTime",
 };
-
-
+static_assert(std::size(g_conditionSpeciesStringArray) == NUM_CONDITION_SPECIES, "one name for every condition");
 static bool MoverIsDeadOrDisabled(const long pMoverWID) 
 {
 	bool retval = false;
@@ -479,41 +478,44 @@ objective_status_type CDestroyNumberOfEnemyUnits::Status() {
 	}
 }
 
+enum class WantedTeam { Any, Own, Other };
+
+// The first mover in list order that stands at this place (height does not count) and is of the wanted team.
+static MoverPtr moverAt(float x, float y, WantedTeam wanted, int alignment)
+{
+	const long numMovers = ObjectManager->getNumMovers();
+	for (long i = 0; i < numMovers; i++) {
+		MoverPtr mover = ObjectManager->getMover(i);
+		if (!mover) { continue; }
+		const bool own = mover->getTeamId() == alignment;
+		if (wanted != WantedTeam::Any && own != (wanted == WantedTeam::Own)) { continue; }
+		if (areCloseEnough(mover->getPosition().x, x) && areCloseEnough(mover->getPosition().y, y)) { return mover; }
+	}
+	return nullptr;
+}
+
+// The unit a condition is about: a save names its watch id, a mission file the place where it stands at the start.
+static bool readUnit(FitIniFile* file, GameObjectWatchID& unitWID, WantedTeam wanted, int alignment, bool makeCapturable)
+{
+	if (file->readIdInt("MoverWID", unitWID) == NO_ERR) { return true; }
+
+	float x = 0.0f, y = 0.0f;
+	if (sReadIdFloat(file, "PositionX", x) != NO_ERR || sReadIdFloat(file, "PositionY", y) != NO_ERR) { return false; }
+
+	unitWID = 0;
+	if (!ObjectManager) { return true; }
+	MoverPtr mover = moverAt(x, y, wanted, alignment);
+	if (!mover) { assert(false); return false; }
+	if (makeCapturable) { mover->setFlag(OBJECT_FLAG_CAPTURABLE, true); }
+	unitWID = mover->getWatchID();
+	return true;
+}
+
 bool CSpecificEnemyUnitObjectiveCondition::Read( FitIniFile* missionFile )
 {
-	long result = 0;
-
-	result = missionFile->readIdInt("MoverWID", m_pUnitWID);
-	if (result != NO_ERR)
-	{
-		float positionX, positionY;
-		result = sReadIdFloat(missionFile, "PositionX", positionX);
-		if (NO_ERR != result) { return false; }
-		result = sReadIdFloat(missionFile, "PositionY", positionY);
-		if (NO_ERR != result) { return false; }
-		MoverPtr pMover = nullptr;
-		if (ObjectManager) {
-			long numMovers = ObjectManager->getNumMovers();
-			long i;
-			for (i = 0; i < numMovers; i+= 1) {
-				pMover = ObjectManager->getMover(i);
-				bool close_x = areCloseEnough(pMover->getPosition().x, positionX);
-				bool close_y = areCloseEnough(pMover->getPosition().y, positionY);
-				// FIXME: sebi: one of the missions has bad data and so this condition never worked which led to assert(false)
-				// I could ont change it in data, so had to disable this check in the code ;-(
-				if (pMover && /*(pMover->getTeamId() != Alignment()) &&*/ close_x && close_y) {
-					break;
-				}
-			}
-			if (!(i < numMovers)) { assert(false); return false; }
-		}
-		if (pMover)
-			m_pUnitWID = pMover->getWatchID();
-		else
-			m_pUnitWID = 0;
-	}
-
-	return true;
+	// No team condition, whatever the class name says: a stock mission points at a unit that one would rule out, and its
+	// objective would then fail to load.
+	return readUnit(missionFile, m_pUnitWID, WantedTeam::Any, Alignment(), false);
 }
 
 objective_status_type CDestroySpecificEnemyUnit::Status() {
@@ -612,36 +614,7 @@ objective_status_type CCaptureOrDestroyNumberOfEnemyUnits::Status() {
 
 bool CCaptureOrDestroySpecificEnemyUnit::Read( FitIniFile* missionFile )
 {
-	long result = 0;
-
-	result = missionFile->readIdInt("MoverWID", m_pUnitWID);
-	if (result != NO_ERR)
-	{
-		float positionX, positionY;
-		result = sReadIdFloat(missionFile, "PositionX", positionX);
-		if (NO_ERR != result) { return false; }
-		result = sReadIdFloat(missionFile, "PositionY", positionY);
-		if (NO_ERR != result) { return false; }
-		MoverPtr pMover = nullptr;
-		if (ObjectManager) {
-			long numMovers = ObjectManager->getNumMovers();
-			long i;
-			for (i = 0; i < numMovers; i+= 1) {
-				pMover = ObjectManager->getMover(i);
-				if (pMover && (pMover->getTeamId() != Alignment()) && areCloseEnough(pMover->getPosition().x, positionX)  && areCloseEnough(pMover->getPosition().y, positionY)) {
-					break;
-				}
-			}
-			if (!(i < numMovers)) { assert(false); return false; }
-			pMover->setFlag(OBJECT_FLAG_CAPTURABLE, true);
-		}
-		if (pMover)
-			m_pUnitWID = pMover->getWatchID();
-		else
-			m_pUnitWID = 0;
-	}
-
-	return true;
+	return readUnit(missionFile, m_pUnitWID, WantedTeam::Other, Alignment(), true);
 }
 
 objective_status_type CCaptureOrDestroySpecificEnemyUnit::Status() 
@@ -749,36 +722,7 @@ objective_status_type CDeadOrFledSpecificEnemyUnit::Status()
 
 bool CCaptureUnit::Read( FitIniFile* missionFile )
 {
-	long result = 0;
-
-	result = missionFile->readIdInt("MoverWID", m_pUnitWID);
-	if (result != NO_ERR)
-	{
-		float positionX, positionY;
-		result = sReadIdFloat(missionFile, "PositionX", positionX);
-		if (NO_ERR != result) { return false; }
-		result = sReadIdFloat(missionFile, "PositionY", positionY);
-		if (NO_ERR != result) { return false; }
-		MoverPtr pMover = nullptr;
-		if (ObjectManager) {
-			long numMovers = ObjectManager->getNumMovers();
-			long i;
-			for (i = 0; i < numMovers; i+= 1) {
-				pMover = ObjectManager->getMover(i);
-				if (pMover && (pMover->getTeamId() != Alignment()) && areCloseEnough(pMover->getPosition().x, positionX)  && areCloseEnough(pMover->getPosition().y, positionY)) {
-					break;
-				}
-			}
-			if (!(i < numMovers)) { assert(false); return false; }
-			pMover->setFlag(OBJECT_FLAG_CAPTURABLE, true);
-		}
-		if (pMover)
-			m_pUnitWID = pMover->getWatchID();
-		else
-			m_pUnitWID = 0;
-	}
-
-	return true;
+	return readUnit(missionFile, m_pUnitWID, WantedTeam::Other, Alignment(), true);
 }
 
 objective_status_type CCaptureUnit::Status() 
@@ -854,35 +798,7 @@ objective_status_type CCaptureStructure::Status()
 
 bool CGuardSpecificUnit::Read( FitIniFile* missionFile )
 {
-	long result = 0;
-
-	result = missionFile->readIdInt("MoverWID", m_pUnitWID);
-	if (result != NO_ERR)
-	{
-		float positionX, positionY;
-		result = sReadIdFloat(missionFile, "PositionX", positionX);
-		if (NO_ERR != result) { return false; }
-		result = sReadIdFloat(missionFile, "PositionY", positionY);
-		if (NO_ERR != result) { return false; }
-		MoverPtr pMover = nullptr;
-		if (ObjectManager) {
-			long numMovers = ObjectManager->getNumMovers();
-			long i;
-			for (i = 0; i < numMovers; i+= 1) {
-				pMover = ObjectManager->getMover(i);
-				if (pMover && (pMover->getTeamId() == Alignment()) && areCloseEnough(pMover->getPosition().x, positionX)  && areCloseEnough(pMover->getPosition().y, positionY)) {
-					break;
-				}
-			}
-			if (!(i < numMovers)) { assert(false); return false; }
-		}
-		if (pMover)
-			m_pUnitWID = pMover->getWatchID();
-		else
-			m_pUnitWID = 0;
-	}
-
-	return true;
+	return readUnit(missionFile, m_pUnitWID, WantedTeam::Own, Alignment(), false);
 }
 
 objective_status_type CGuardSpecificUnit::Status() 

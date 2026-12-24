@@ -242,8 +242,6 @@ class SensorSystem {
 
 		void updateScan (bool forceUpdate = false);
 
-		long getTeamContacts (int* contactList, int contactCriteria, int ortType);
-		
 		void setLOSCapability (bool flag)
 		{
 			hasLOSCapability = flag;
@@ -323,7 +321,8 @@ class TeamSensorSystem {
 		// Fills contactList with the valid contacts of the team and returns how many: in scan order for CONTACT_SORT_NONE, else nearest first (distance) or strongest
 		// first (value). Contacts with an equal key keep scan order (mc2::sort_scored), and every valid contact is sorted, so element 0 is the best one for the
 		// consumers that take it as such (tickEngageNearest, warrior_target.cpp, the ABL GetContacts builtin). contactList must hold MAX_CONTACTS_PER_TEAM entries.
-		long getContacts (GameObjectPtr looker, int* contactList, int contactCriteria, int sortType);
+		// looker is the observer that distances and criteria are measured from; it may be null only for CONTACT_SORT_NONE.
+		auto getContacts(GameObjectPtr observer, int* handles, int criteria, int ordering) -> long;
 
 		long getContactStatus (MoverPtr mover, bool includingAllies);
 

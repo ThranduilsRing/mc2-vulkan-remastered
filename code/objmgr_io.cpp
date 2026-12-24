@@ -192,22 +192,6 @@ void GameObjectManager::countObject( ObjDataLoader *data)
 
 //---------------------------------------------------------------------------
 
-long GameObjectManager::getSpecificObjects (long objClass, long objSubType, GameObjectPtr* objects, long maxObjects) {
-
-	long numValidObjects = 0;
-	for (long i = 0; i < getNumObjects(); i++) {
-		GameObjectPtr obj = objList[i];
-		if (obj && (obj->getObjectClass() == objClass) && (obj->getObjectType()->getSubType() == objSubType)) {
-			if (numValidObjects == maxObjects)
-				Fatal(objClass, " GameObjectManager.getSpecificObjects: too many ");
-			objects[numValidObjects++] = obj;
-		}
-	}
-	return(numValidObjects);
-}
-
-//---------------------------------------------------------------------------
-
 void GameObjectManager::loadTerrainObjects (PacketFile* terrainFile,
 											volatile float& progress, float progressRange ) 
 {

@@ -1251,7 +1251,6 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 		ObjectManager->beginMoverLosEpoch();
 
 #ifdef LAB_ONLY
-		MCTimeLOSCalc = 0;
 		MCTimeAnimationCalc = 0;
 #endif
 		simLength();
@@ -1396,12 +1395,7 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 								MCTimeSensorUpdate +
 								MCTimeLOSUpdate +
 								MCTimeCollisionUpdate +
-								MCTimeMissionScript+
-								MCTimeTerrainObjectsUpdate +
-								MCTimeMechsUpdate +
-								MCTimeVehiclesUpdate +
-								MCTimeTurretsUpdate +
-								MCTimeAllElseUpdate;
+								MCTimeMissionScript;
 #endif
 	return false;
 }

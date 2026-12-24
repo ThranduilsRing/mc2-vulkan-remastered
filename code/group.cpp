@@ -199,7 +199,7 @@ MechWarriorPtr MoverGroup::getPointPilot (void) {
 
 //---------------------------------------------------------------------------
 
-void MoverGroup::statusCount (int* statusTally) {
+void MoverGroup::statusCount (std::span<int, 9> statusTally) {
 
 	for (long i = 0; i < numMovers; i++) {
 		MoverPtr mover = getMover(i);

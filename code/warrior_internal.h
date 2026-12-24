@@ -87,10 +87,6 @@
 #include"multplyr.h"
 #endif
 
-#ifndef GOAL_H
-#include"goal.h"
-#endif
-
 #ifndef TURRET_H
 #include"turret.h"
 #endif

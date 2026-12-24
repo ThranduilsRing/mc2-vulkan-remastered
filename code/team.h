@@ -33,6 +33,7 @@
 #include"objective.h"
 #endif
 #include "los_kernel.h"
+#include <span>
 
 
 //***************************************************************************
@@ -101,26 +102,18 @@ class Team {
 
 		virtual long getRoster (GameObjectPtr* objList, bool existsOnly = false);
 
-
-		void disableTargets (void);
-
-		void destroyTargets (void);
-
 		bool isTargeting (GameObjectWatchID targetWID, GameObjectWatchID exceptWID);
 
 		bool isCapturing (GameObjectWatchID targetWID, GameObjectWatchID exceptWID);
 
 		bool isContact (GameObjectPtr looker, MoverPtr mover, long contactCriteria);
 
-		virtual long getContacts (GameObjectPtr looker, int* contactList, int contactCriteria, int sortType);
-
 		bool hasSensorContact (long teamID);
 
 		void addToGUI (void);
 
-		void statusCount (int* statusTally);
-
-		void eject (void);
+		// Adds every unit of the roster to one counter, numbered as in MoverGroup::statusCount. A unit that is gone or has another status stops the game.
+		void statusCount (std::span<int, 9> statusTally);
 
 		virtual long init (FitIniFile* unitFile) {
 			return(NO_ERR);

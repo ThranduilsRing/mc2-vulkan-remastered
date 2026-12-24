@@ -43,7 +43,6 @@ namespace mc2_collision_trace { Counters g_counters = {false,0,0,0,0,0,0}; }
 //------------------------------------------------------------------------------
 // Static globals
 //CollisionSystem *collisionSystem = NULL;
-GlobalCollisionAlert *globalCollisionAlert = nullptr;
 unsigned long CollisionSystem::maxObjects = 0;
 unsigned long CollisionSystem::gridRadius = 0;
 unsigned long CollisionSystem::xGridSize = 0;
@@ -52,100 +51,7 @@ unsigned long CollisionSystem::maxCollisions = 0;
 
 
 //------------------------------------------------------------------------------
-// class CollisionGrid 
-//------------------------------------------------------------------------------
-long GlobalCollisionAlert::init (unsigned long maxCollisionAlerts)
-{
-	maxAlerts = maxCollisionAlerts;
-	
-	alertStore.assign(maxAlerts ? maxAlerts : 1, CollisionAlertRecord{});
-	collisionAlerts = alertStore.data();
-
-	purgeRecords();
-	
-	return(NO_ERR);
-}
-
-//------------------------------------------------------------------------------
-void GlobalCollisionAlert::destroy (void)
-{
-	collisionAlerts = nullptr;
-	std::vector<CollisionAlertRecord>().swap(alertStore);
-	maxAlerts = nextRecord = 0;
-}
-
-//------------------------------------------------------------------------------
-long GlobalCollisionAlert::addRecord (GameObjectPtr obj1, GameObjectPtr obj2, float distance, float time)
-{
-	if (nextRecord < maxAlerts)
-	{
-		collisionAlerts[nextRecord].object1 = obj1;
-		collisionAlerts[nextRecord].object2 = obj2;
-
-		collisionAlerts[nextRecord].currentDistance = distance;
-		collisionAlerts[nextRecord].timeToImpact = time;
-		nextRecord++;	
-		
-		return(NO_ERR);
-	}
-	
-	return(-1);
-}
-		
-//------------------------------------------------------------------------------
-CollisionAlertRecordPtr GlobalCollisionAlert::findAlert (GameObjectPtr object, CollisionAlertRecordPtr startRecord)
-{
-	unsigned long startIndex = 0;
-	if (startRecord)
-	{
-        int i = startIndex;
-		for (;i<static_cast<long>(nextRecord);i++)
-		{
-			if (&(collisionAlerts[i]) == startRecord)
-			{
-				break;
-			}
-		}
-		
-		startIndex = i+1;
-	}
-	
-	if (startIndex < nextRecord)
-	{
-		for (unsigned long i=startIndex;i<nextRecord;i++)
-		{
-			if (( (collisionAlerts[i].object1) == object) ||
-				( (collisionAlerts[i].object2) == object))
-			{
-				return(&(collisionAlerts[i]));
-			}
-		}
-	}
-		
-	return(nullptr);
-}
-
-//------------------------------------------------------------------------------
-void GlobalCollisionAlert::purgeRecords (void)
-{
-	nextRecord = 0;
-	
-	for (long i=0;i<static_cast<long>(maxAlerts);i++)
-	{
-		collisionAlerts[i].object1 = nullptr;
-		collisionAlerts[i].object2 = nullptr;
-
-		collisionAlerts[i].currentDistance = 0.0;
-		collisionAlerts[i].timeToImpact = 0.0;
-	}
-}
-
-//------------------------------------------------------------------------------
-// class CollisionGrid 
-
-
-//------------------------------------------------------------------------------
-
+// class CollisionGrid
 
 //------------------------------------------------------------------------------
 long CollisionGrid::init (glm::vec3 &newOrigin)
@@ -353,22 +259,10 @@ long CollisionSystem::init (FitIniFile *scenarioFile)
 	gridRadius = 200;
 	maxObjects = 300 + (MAX_MOVERS - 255);	// 45 non-mover slots of headroom over the legacy 255 movers
 	maxCollisions = 100;
-	warningDist = 250.0;                       //This is in world Units!!!
-	alertTime = 2.5;                                     //This is in seconds
-		
-		
-	long result = NO_ERR;
-	gosASSERT(result == NO_ERR);
-	
+
 	collisionGrid = std::make_unique<CollisionGrid>();
 	gosASSERT(collisionGrid != nullptr);
 
-	globalCollisionAlert = new GlobalCollisionAlert;
-	gosASSERT(globalCollisionAlert);
-	
-	result = globalCollisionAlert->init(20);
-	gosASSERT(result == NO_ERR);
-	
 	return(NO_ERR);
 }
 
@@ -382,10 +276,6 @@ void CollisionSystem::checkObjects (void)
 
 	collisionGrid->init(gridCenter);
 
-	//-----------------------------------------------------------
-	// Reset the Collision Alerts
-	globalCollisionAlert->purgeRecords();
-	
 #if 1
 
 	GameObjectPtr* objList = nullptr;
@@ -459,6 +349,18 @@ void CollisionSystem::checkObjects (void)
 }
 
 //------------------------------------------------------------------------------
+// Where an object stands on the map: its terrain block, the vertex in that block, and its cell.
+namespace {
+struct MapPlace
+{
+	int block = 0, vertex = 0;
+	int row = 0, col = 0;
+
+	bool operator== (const MapPlace&) const = default;
+};
+}
+
+//------------------------------------------------------------------------------
 
 void CollisionSystem::detectCollision (GameObjectPtr obj1, GameObjectPtr obj2)
 {
@@ -469,29 +371,14 @@ void CollisionSystem::detectCollision (GameObjectPtr obj1, GameObjectPtr obj2)
 	// Need some way to know this is a MOVER/Collider!
 	if ((obj1->getObjectClass() < EXPLOSION) && (obj2->getObjectClass() < EXPLOSION))
 	{
-		//---------------------------------------------------------------
-		// Objects have to be in the same move plane in order to collide.
-		// Thus, a copter can't collide with a tree...
-		int obj1Pos[2] = {0, 0};
-		int obj2Pos[2] = {0, 0};
-		obj1->getCellPosition(obj1Pos[0], obj1Pos[1]);
-		obj2->getCellPosition(obj2Pos[0], obj2Pos[1]);
-
-		//-------------------------------------------
-		// Do a cell based collision.  Ignore Radii.
-		int obj1Block, obj2Block;
-		int obj1Vertex, obj2Vertex;
-		obj1->getBlockAndVertexNumber(obj1Block,obj1Vertex);
-		obj2->getBlockAndVertexNumber(obj2Block,obj2Vertex);
-		
-		if ((obj1Block == obj2Block) && (obj1Vertex == obj2Vertex))
-			if ((obj1Pos[0] == obj2Pos[0]) && (obj1Pos[1] == obj2Pos[1])) {
-	   			//------------------------------------------------
-	   			// OK, we now need to check extents to determine
-		   		// If collision happened.  May not need to go any
-		   		// further for Honor Bound.
-		   		checkExtents(obj1,obj2,timeOfClosest);
-			}
+		// These two meet by place, not by distance: only when they stand on the same map cell.
+		MapPlace first, second;
+		obj1->getCellPosition(first.row, first.col);
+		obj2->getCellPosition(second.row, second.col);
+		obj1->getBlockAndVertexNumber(first.block, first.vertex);
+		obj2->getBlockAndVertexNumber(second.block, second.vertex);
+		if (first == second)
+			checkExtents(obj1,obj2,timeOfClosest);
 	}
 	else
 	{
@@ -571,9 +458,9 @@ void CollisionSystem::detectStaticCollision (GameObjectPtr obj1, GameObjectPtr o
 		{
 			if (!(obj2->isSpecialBuilding()) && (obj2->getObjectClass() != BRIDGE))
 			{
-				int obj1Pos[2] = {0, 0};
-				obj1->getCellPosition(obj1Pos[0], obj1Pos[1]);
-				if (GameMap->getPassable(obj1Pos[0], obj1Pos[1]))
+				int row = 0, col = 0;
+				obj1->getCellPosition(row, col);
+				if (GameMap->getPassable(row, col))
 					return;
 			}
 		}
@@ -757,10 +644,6 @@ float CollisionSystem::timeToImpact (GameObjectPtr obj1, GameObjectPtr obj2)
 void CollisionSystem::destroy (void)
 {
 	collisionGrid.reset();
-
-	
-	delete globalCollisionAlert;
-	globalCollisionAlert = nullptr;
 }
 
 //------------------------------------------------------------------------------

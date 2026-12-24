@@ -79,10 +79,6 @@ namespace mc2::render_view { struct HudMover; }
 #include"mech3d.h"
 #endif
 
-#ifndef DGOAL_H
-#include"dgoal.h"
-#endif
-
 #ifdef USE_MOVERGROUPS
 #ifndef DGROUP_H
 #include"dgroup.h"
@@ -716,7 +712,6 @@ class MechWarrior {
 		static int32_t curEventTrigger;
 
 		static MechWarrior*		warriorList[MAX_WARRIORS];
-		static GoalManager*		goalManager;
 
 		static BldgAppearance*		wayPointMarkers[3];
 
@@ -1923,8 +1918,6 @@ class MechWarrior {
 						   float turretRange,
 						   long turretThreat,
 						   TacticalOrder& tacOrder);
-
-		static void initGoalManager (long poolSize);
 
 		static void logPilots (GameLogPtr log);
 		

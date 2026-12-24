@@ -9,7 +9,6 @@
 //===========================================================================//*
 
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
-#include <array>
 #include "team_internal.h"
 #include <algorithm>
 #include "save_archive.h"
@@ -173,13 +172,6 @@ bool Team::isContact (GameObjectPtr looker, MoverPtr mover, long contactCriteria
 
 //---------------------------------------------------------------------------
 
-long Team::getContacts (GameObjectPtr looker, int* contactList, int contactCriteria, int sortType) {
-
-	return(SensorManager->getTeamSensor(id)->getContacts(looker, contactList, contactCriteria, sortType));
-}
-
-//---------------------------------------------------------------------------
-
 bool Team::hasSensorContact (long teamID) {
 
 	return(SensorManager->getTeamSensor(id)->hasSensorContact(teamID));
@@ -208,74 +200,6 @@ long Team::getRoster (GameObjectPtr* objList, bool existsOnly) {
 }
 
 ///////////////////////////////////
-
-//---------------------------------------------------------------------------
-
-void Team::disableTargets (void) {
-
-	for (long i = 0; i < rosterSize; i++) {
-		GameObjectPtr object = ObjectManager->getByWatchID(roster[i]);
-		if (object) {
-			GameObjectPtr target = nullptr;
-			if (object->isMover())
-				target = (static_cast<MoverPtr>(object))->getPilot()->getCurrentTarget();
-			if (target && target->isMover())
-				(static_cast<MoverPtr>(target))->disable(66);
-		}
-	}
-}
-
-//---------------------------------------------------------------------------
-
-void Team::eject (void) {
-
-	for (long i = 0; i < rosterSize; i++) {
-		MoverPtr mover = static_cast<MoverPtr>(ObjectManager->getByWatchID(roster[i]));
-		if (mover) {
-			if (mover->getObjectClass() == BATTLEMECH)
-				mover->getPilot()->orderEject(false, true, ORDER_ORIGIN_COMMANDER);
-			else {
-				WeaponShotInfo shot;
-				shot.init(0, -3, 254.0, 0, 0);
-				mover->handleWeaponHit(&shot, (MPlayer != nullptr));
-			}
-		}
-	}
-}
-
-//---------------------------------------------------------------------------
-
-void Team::destroyTargets (void) {
-
-	for (long i = 0; i < rosterSize; i++) {
-		GameObjectPtr object = ObjectManager->getByWatchID(roster[i]);
-		if (object) {
-			GameObjectPtr target = nullptr;
-			if (object->isMover())
-				target = (static_cast<MoverPtr>(object))->getPilot()->getCurrentTarget();
-			if (target && target->isMover()) 
-			{
-				//-----------------------------------------
-				//-- Need to pound these guys to death.
-				WeaponShotInfo shot;
-				shot.init(0, -3, 5, 0, 0);
-
-				for (long i=0;i<100;i++)
-				{
-					if (RollDice(30))
-						shot.hitLocation = target->calcHitLocation(nullptr,-1,ATTACKSOURCE_DFA,0);
-					else
-						shot.hitLocation = target->calcHitLocation(nullptr,-1,ATTACKSOURCE_ARTILLERY,0);
-					if (MPlayer) {
-						target->handleWeaponHit(&shot, true);
-						}
-					else
-						target->handleWeaponHit(&shot);
-				}
-			}
-		}
-	}
-}
 
 //---------------------------------------------------------------------------
 
@@ -345,7 +269,7 @@ bool Team::isCapturing (GameObjectWatchID targetWID, GameObjectWatchID exceptWID
 
 //---------------------------------------------------------------------------
 
-void Team::statusCount (int* statusTally) {
+void Team::statusCount (std::span<int, 9> statusTally) {
 
 	//----------------------------------------------------------
 	// statusTally counts the number of objects in the team with
@@ -376,20 +300,6 @@ void Team::statusCount (int* statusTally) {
 void Team::destroy (void) {
 	objectives.Clear();
 
-}
-
-//***************************************************************************
-
-void disableHomeTeamTargets (void) {
-
-	Team::home->disableTargets();
-}
-
-//---------------------------------------------------------------------------
-
-void killHomeTeamTargets (void) {
-
-	Team::home->destroyTargets();
 }
 
 //---------------------------------------------------------------------------

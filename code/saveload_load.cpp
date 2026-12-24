@@ -20,6 +20,7 @@
 // the warriors, parts, teams and objects, the commanders, the HUD and the geometry finalize. The first half and the
 // orchestrator are in saveload.cpp.
 #include "saveload_internal.h"
+#include "bldng.h"
 #include "missiongui.h"
 #include "mission_load_frame.h"
 #include "static_prop_prewarm.h"
@@ -632,8 +633,15 @@ void Mission::loadInterface(MissionLoadFrame& f) {
 	userInput->setMouseCursor(mState_NORMAL);
 
 	loadProgress = 98.0;
-	
-	MechWarrior::initGoalManager(200);
+
+	// Preserve the former goal setup limit without allocating its unused graph.
+	int wallCount = 0;
+	for (long slot = 0; slot < ObjectManager->getNumObjects(); ++slot) {
+		const auto object = ObjectManager->objList[slot];
+		if (object && object->getObjectClass() == BUILDING &&
+			object->getObjectType()->getSubType() == BUILDING_SUBTYPE_WALL && ++wallCount > 2000)
+			Fatal(BUILDING, "Saved mission exceeds the wall object limit");
+	}
 
 	if (tempSpecialAreaFootPrints) 
 	{

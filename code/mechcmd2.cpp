@@ -107,8 +107,6 @@ bool initLRMoveLog = false;
 
 bool KillAmbientLight = false;
 
-void InitDW (void);
-
 // sebi:? num graphics cards?
 //extern DWORD					NumDevices;
 DWORD					NumDevices = 1;
@@ -252,8 +250,6 @@ void __stdcall InitializeGameEngine()
 
 	mc2PrintBuildFingerprint();
 	MC2_LOG(Io, Info, "zlib runtime={} headers={}", zlibVersion(), ZLIB_VERSION);
-    // sebi WTF? do we ned to do it for InitDW?
-	//__asm push esi;
 
 	// gotta have this no matter what
 	{ ZoneScopedN("InitializeGameEngine resourceDLL");
@@ -1226,10 +1222,4 @@ void __stdcall InitializeGameEngine()
 		if (!mc2::platform::EnsureDirectoryUtf8(nativePath, error))
 			MC2_LOG(Io, Debug, "Could not create directory {}: {}", mc2::fmt::safe(nativePath.c_str()), mc2::fmt::safe(error.message().c_str()));
 	}
-
-	//Startup the Office Watson Handler.
-	InitDW();
-
-    // sebi WTF? do we ned to do it for InitDW?
-	//__asm pop esi;
 }

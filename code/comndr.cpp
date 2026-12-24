@@ -138,26 +138,6 @@ void Commander::setLocalMoverId (long localMoverId)
 
 //---------------------------------------------------------------------------
 
-void Commander::eject (void) {
-
-	for (long i = 0; i < ObjectManager->getNumMovers(); i++) {
-		MoverPtr mover = ObjectManager->getMover(i);
-		if (mover && (mover->getCommanderId() == id)) {
-			if (mover->getObjectClass() == BATTLEMECH) {
-				if (mover->getPilot())
-					mover->getPilot()->orderEject(false, true, ORDER_ORIGIN_COMMANDER);
-				}
-			else {
-				WeaponShotInfo shot;
-				shot.init(0, -3, 254.0, 0, 0);
-				mover->handleWeaponHit(&shot, (MPlayer != nullptr));
-			}
-		}
-	}
-}
-
-//---------------------------------------------------------------------------
-
 void Commander::addToGUI (bool visible) {
 
 	//----------------------------------

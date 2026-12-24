@@ -52,18 +52,6 @@ __int64 MCTimeMissionScript 	= 0;
 __int64 MCTimeInterfaceUpdate 	= 0; 
 __int64 MCTimeMissionTotal 		= 0; 
 
-__int64 MCTimeLOSCalc				= 0;
-__int64 MCTimeTerrainObjectsUpdate	= 0;
-__int64 MCTimeMechsUpdate			= 0;
-__int64 MCTimeVehiclesUpdate		= 0;
-__int64 MCTimeTurretsUpdate			= 0;
-__int64 MCTimeAllElseUpdate			= 0;
-
-__int64 MCTimeTerrainObjectsTL		= 0;
-__int64 MCTimeMechsTL				= 0;
-__int64 MCTimeVehiclesTL			= 0;
-__int64 MCTimeTurretsTL				= 0;
-
 __int64 x                       = 0;
 __int64 MCTimeAnimationCalc     = 0;
 __int64 MCTimeRunBrainUpdate    = 0;
@@ -93,8 +81,6 @@ extern __int64 MCTimeCollisionUpdate 	;
 extern __int64 MCTimeMissionScript 	; 
 extern __int64 MCTimeInterfaceUpdate 	; 
 extern __int64 MCTimeMissionTotal; 
-
-extern __int64 MCTimeLOSCalc;
 
 extern float OneOverProcessorSpeed;
 #endif
@@ -185,8 +171,6 @@ void Mission::initializeStatistics()
 	AddStatistic( "Multiplayer Update",				"%", gos_timedata, static_cast<void*>(&MCTimeMultiplayerUpdate)  ,       0 );
 	StatisticFormat( "=========================" );
 	AddStatistic( "Total Mission Time", 			"%", gos_timedata, static_cast<void*>(&MCTimeMissionTotal)		,       0 );
-	StatisticFormat( "=========================" );
-	AddStatistic( "Total LOS Calc Time", 			"%", gos_timedata, static_cast<void*>(&MCTimeLOSCalc)    		,       0 );
 
 	statisticsInitialized = true;
 

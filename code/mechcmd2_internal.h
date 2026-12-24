@@ -125,7 +125,6 @@ extern bool initBugLog;
 extern GameLog* BugLog;
 extern bool initLRMoveLog;
 extern bool KillAmbientLight;
-extern void InitDW (void);
 extern DWORD NumDevices;
 extern unsigned long elementHeapSize;
 extern unsigned long maxElements;
