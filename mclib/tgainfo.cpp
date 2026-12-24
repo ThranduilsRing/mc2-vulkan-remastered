@@ -190,13 +190,27 @@ void loadTGATexture (FilePtr tgaFile, MemoryPtr ourRAM, long width, long height)
 
 void loadTGAMask (FilePtr tgaFile, MemoryPtr ourRAM, long width, long height)
 {
-	MemoryPtr tgaBuffer = static_cast<MemoryPtr>(malloc(tgaFile->fileSize()));
-
-	tgaFile->read(tgaBuffer,tgaFile->fileSize());
+	if (!tgaFile || !ourRAM || width <= 0 || height <= 0) return;
+	const std::size_t pixels = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+	memset(ourRAM, 0, pixels);	// a refused mask is empty, never uninitialised memory
+	std::vector<unsigned char> bytes;
+	TGAFileHeader info{};
+	if (!mc2::tga::loadTga(*tgaFile, bytes, info, "loadTGAMask")) return;
+	// The checks were gosASSERTs (nothing in release): a mod mask of another size, depth or kind read past the file or
+	// flipped 2-4 times the buffer (heap damage).
+	const std::size_t skip = sizeof(TGAFileHeader) +
+		(info.color_map ? static_cast<std::size_t>(static_cast<unsigned short>(info.cm_length)) * (info.cm_entry_size >> 3) : 0);
+	if (info.width != width || info.height != height || info.pixel_depth != 8 ||
+	    (info.image_type != UNC_PAL && info.image_type != UNC_GRAY) || skip > bytes.size() || bytes.size() - skip < pixels) {
+		const char* filename = tgaFile->getFilename();
+		mc2::content::error(mc2::content::Kind::Texture, filename && filename[0] ? filename : "loadTGAMask", "terrain mask is not an 8-bit image of the mask size; not loaded");
+		return;
+	}
+	MemoryPtr tgaBuffer = bytes.data();
 
 	//---------------------------------------
 	// Parse out TGAHeader.
-	TGAFileHeader *header = reinterpret_cast<TGAFileHeader *>(tgaBuffer);
+	TGAFileHeader *header = &info;
 
 	gosASSERT(header->width == width);
 	gosASSERT(header->height == height);
@@ -245,8 +259,6 @@ void loadTGAMask (FilePtr tgaFile, MemoryPtr ourRAM, long width, long height)
 		}
 		break;
 	}
-
-	free(tgaBuffer);
-}	
+}
 
 //---------------------------------------------------------------------------
