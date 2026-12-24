@@ -280,9 +280,10 @@ inline void setRowValue(const Row& row, RenderOptions& r, Toggles& t, int v) {
 // When a changed row takes effect: Now (live), Accept (written on ACCEPT), NextMission (read at mission load), Restart. Derived from the row,
 // matching its help text; the panel shows the tag only while the value differs from the one the screen opened with.
 enum class Applies { Now, Accept, NextMission, Restart };
-inline constexpr Applies rowApplies(const Row& row) {
+inline constexpr Applies rowApplies(const Row& row, int from, int to) {
     const std::string_view k = row.key;
-    if (k == "ShadowQuality" || k == "StockOverlayConcrete" || k == "RemasteredBuildings" || k == "MenuStyle") return Applies::Restart;   // (the Video card and Monitor pickers are drawn by the screen and tag themselves Restart)
+    if (k == "ShadowQuality") return (from == 0 || to == 0) ? Applies::Restart : Applies::Now;
+    if (k == "StockOverlayConcrete" || k == "RemasteredBuildings" || k == "MenuStyle") return Applies::Restart;   // (the Video card and Monitor pickers are drawn by the screen and tag themselves Restart)
     if (k == "TextureQuality" || k == "UpdatedTrees" || k == "CameraView") return Applies::NextMission;
     if (k == "ScrollSpeedMult" || k == "ZoomSpeedMult" || k == "RotateSpeedMult" || k == "Grass" || k == "MaxZoomOut" || k == "ColourGrade") return Applies::NextMission;
     if (row.tb) return Applies::Accept;

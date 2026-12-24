@@ -996,7 +996,7 @@ void OptionsGraphics::drawPanel()
 						continue;   // cannot work in this install: not offered, the saved value stays
 					beginRow(gl::shownLabel(row, lv), row.help);
 					// A changed row says when it takes effect (only while it differs from the value the screen opened with).
-					const char* const appliesText = gp::appliesTag(gp::rowApplies(row));
+					const char* const appliesText = gp::appliesTag(gp::rowApplies(row, gp::rowValue(row, openOpts, openToggles), gp::rowValue(row, opts, toggles)));
 					const bool showApplies = appliesText && gp::rowDiffers(row, opts, toggles, openOpts, openToggles);
 					const float appliesW = showApplies ? ImGui::CalcTextSize(appliesText).x + 6.f * kx : 0.f;
 					if (showApplies)

@@ -211,24 +211,32 @@ TEST_CASE("graphics panel/Day colours row: four grades, ships Painted ground, a 
     CHECK(std::string_view(found->choices[1]) == "Painted ground");
     CHECK(std::string_view(found->choices[2]) == "Warm afternoon");
     CHECK(std::string_view(found->choices[3]) == "Fully painted");
-    CHECK(gp::rowApplies(*found) == gp::Applies::NextMission);   // latched at mission load
+    CHECK(gp::rowApplies(*found, 0, 1) == gp::Applies::NextMission);   // latched at mission load
     CHECK(mo::RenderOptions{}.colourGrade == 1);   // owner 12-22 "Yeah 1 is fine"
     mo::RenderOptions loaded{};
     CHECK(mo::cfg::loadFromText(loaded, "[MechCommander2]\nl ColourGrade = 0\n") == 1);
     CHECK(loaded.colourGrade == 0);   // a player who saved Original tint keeps it
 }
 
-TEST_CASE("graphics panel/every row says when it applies; four rows need a restart") {
+TEST_CASE("graphics panel/every row says when it applies; three rows need a restart and Shadow quality only with Low") {
     int restart = 0;
+    const gp::Row* shadow = nullptr;
     for (const auto& row : gp::kRows) {
-        const gp::Applies a = gp::rowApplies(row);
+        const int now = gp::rowValue(row, mo::RenderOptions{}, gp::Toggles{});
+        const gp::Applies a = gp::rowApplies(row, now, now);
         CHECK((a == gp::Applies::Now) == (gp::appliesTag(a) == nullptr));
         if (row.tb) CHECK(a == gp::Applies::Accept);
         if (row.tf) CHECK(a == gp::Applies::NextMission);
         const std::string_view k = row.key;   // concrete is cached in static locals; buildings and menu art load at start
-        if (a == gp::Applies::Restart) { ++restart; CHECK((k == "ShadowQuality" || k == "StockOverlayConcrete" || k == "RemasteredBuildings" || k == "MenuStyle")); }
+        if (a == gp::Applies::Restart) { ++restart; CHECK((k == "StockOverlayConcrete" || k == "RemasteredBuildings" || k == "MenuStyle")); }
+        if (k == "ShadowQuality") shadow = &row;
     }
-    CHECK(restart == 4);
+    CHECK(restart == 3);
+    REQUIRE(shadow != nullptr);
+    CHECK(gp::rowApplies(*shadow, 1, 2) == gp::Applies::Now);
+    CHECK(gp::rowApplies(*shadow, 2, 1) == gp::Applies::Now);
+    CHECK(gp::rowApplies(*shadow, 0, 1) == gp::Applies::Restart);
+    CHECK(gp::rowApplies(*shadow, 1, 0) == gp::Applies::Restart);
     CHECK(std::string_view(gp::appliesTag(gp::Applies::Restart)) == "restart");
     CHECK(std::string_view(gp::appliesTag(gp::Applies::NextMission)) == "next mission");
     CHECK(std::string_view(gp::appliesTag(gp::Applies::Accept)) == "on accept");
