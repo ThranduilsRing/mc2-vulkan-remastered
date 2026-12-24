@@ -98,7 +98,13 @@ public:
 		{
 			return numFiles;
 		}
-		const FILE_HANDLE* getFilesInfo() const { return files; }
+
+		// The in-memory entry table: getNumFiles() rows owned by this object, null while there is none (before open or reserve, after close).
+		const FILE_HANDLE* getFilesInfo (void) const
+		{
+			return files;
+		}
+
 		const char* getFileName() { return fileName.get(); }
 
 		long openFast (DWORD hash, mc2::czstring fName);
@@ -115,7 +121,8 @@ public:
 		{
 			return useLZCompress;
 		}
-
+		//-------------------------------------------
+		// Writing an archive: create, reserve all rows, writeFast once per member, close
 		long create(mc2::czstring fName, bool compressed);
 		long reserve(int count);
 		long writeFast (mc2::czstring fastFileName, void* buffer, int nbytes);

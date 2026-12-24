@@ -745,13 +745,6 @@ long FitIniFile::writeIdLong (std::string_view varName, long value)
 }
 
 //---------------------------------------------------------------------------
-long FitIniFile::writeIdShort(std::string_view name, short value) {
-	char row[255];
-	mc2::fmt::to_buf(row, "s {} = {:d}\r\n", name, static_cast<int>(value));
-	const auto bytes = strlen(row);
-	return write(reinterpret_cast<MemoryPtr>(row), bytes);
-}
-//---------------------------------------------------------------------------
 long FitIniFile::writeIdChar (std::string_view varName, char value)
 {
 	char thisLine[255];

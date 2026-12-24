@@ -786,14 +786,6 @@ long CSVFile::readFloat (DWORD row, DWORD col, float &value)
 	return(NO_ERR);
 }
 
-
-long CSVFile::readInt(DWORD row, DWORD column, int& value)
-{
-    long number = 0;
-    const auto status = readLong(row, column, number);
-    value = static_cast<int>(number);
-    return status;
-}
 //---------------------------------------------------------------------------
 long CSVFile::readLong (DWORD row, DWORD col, long &value)
 {

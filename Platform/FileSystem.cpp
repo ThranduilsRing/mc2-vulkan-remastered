@@ -1,7 +1,7 @@
 // Platform R1 (design: .claude/cleanup/platform-module-design.md): the shared-library primitives, registry stubs and
-// user data directory moved out of GameOS/gameos/gameos_res.cpp and gameos.cpp unchanged. The bodies below are the
-// former gos_OpenResourceDLL/gos_CloseResourceDLL loader helpers (DL_*), gos_LoadDataFromRegistry,
-// gos_SaveDataToRegistry and gos_GetUserDataDirectory; the gos_* entry points forward here. No behaviour change.
+// user data directory behind gos_OpenResourceDLL/gos_CloseResourceDLL (the DL_* loader helpers), gos_LoadDataFromRegistry,
+// gos_SaveDataToRegistry and gos_GetUserDataDirectory; the gos_* entry points forward here.
+// The registry is an interface only: no value is ever stored, so every look-up reports size 0.
 #include "FileSystem.hpp"
 #include "Memory.hpp"
 #include "SaveDir.hpp"
@@ -12,24 +12,15 @@
 #include "mc2fmt.h"
 #include "utils/mc2log.h"
 
-#include <memory>
 #include <stdlib.h> // getenv
 #include <string.h>
 #include <SDL3/SDL_loadso.h>
-
-// fstat
-#include <sys/types.h>
-#include <sys/stat.h>
-#ifndef PLATFORM_WINDOWS
-#include <dlfcn.h>
-#include <filesystem>
-#include <unistd.h>
-#else
+#ifdef PLATFORM_WINDOWS
 #include <Shlobj.h> // SHGetKnownFolderPath
-#include "win32/ProfilePath.hpp"
 #include <Objbase.h> // CoTaskMemFree
-#include <direct.h>
-#define S_ISDIR(x) ((_S_IFDIR & (x))!=0)
+#include "win32/ProfilePath.hpp"
+#else // Linux and macOS
+#include <dlfcn.h>
 #endif
 
 namespace mc2::platform {
@@ -46,14 +37,7 @@ void ProbeStartupMemory()
 #endif
 }
 
-namespace {
-
-static const char* g_user_reg_file = ".registry";
-static const char* g_user_base_config_dir = ".config";
-static const char* g_user_config_dir = ".mechcommander2";
-
-} // namespace
-
+// Shared libraries: SDL's loader on Windows, the system's dynamic linker elsewhere.
 #ifdef PLATFORM_WINDOWS
 void* OpenSharedLibrary(const char* name) {
 	return SDL_LoadObject(name);
@@ -64,13 +48,13 @@ void CloseSharedLibrary(void* handle) {
 void* LoadSharedFunction(void* handle, const char* name) {
 	return reinterpret_cast<void*>(SDL_LoadFunction(static_cast<SDL_SharedObject*>(handle), name));
 }
-// mimic dlerror
+// dlerror semantics for SDL's per-thread error text: reported once, then forgotten. Callers print the text after SDL's
+// state was cleared, so it is copied; the copy lasts until this thread asks again.
 const char* SharedLibraryError() {
-	const char* err = SDL_GetError();
-	SDL_ClearError();
-	return strlen(err)==0 ? nullptr : err;
-}
-#else
+	thread_local std::string reported;
+	reported.assign(SDL_GetError()); SDL_ClearError();
+	return reported.empty() ? nullptr : reported.c_str(); }
+#else // Linux and macOS
 void* OpenSharedLibrary(const char* name) {
     return dlopen(name, RTLD_LAZY);
 }
@@ -86,83 +70,9 @@ const char* SharedLibraryError() {
 }
 #endif
 
-// TODO: use inifile.h functionality for this
-void LoadDataFromRegistry(const char* keyName, void* pData, std::uint32_t* szData, bool HKLM)
-{
-    // this code can be useful to get registry file location
-
-    const char* home_dir = getenv("HOME");
-    if(home_dir == nullptr)
-    {
-        MC2_LOG(Io, Debug, "gos_Registry: home directory is not set");
-        *szData = 0;
-        return;
-    }
-
-    const int cfg_dir_size = 1024;
-    char cfg_dir[cfg_dir_size] = {0};
-
-    const char* config_dir = getenv("XDG_CONFIG_HOME");
-    if(config_dir == nullptr) {
-        mc2::fmt::to_buf(cfg_dir, "{}/{}", mc2::fmt::safe(home_dir), mc2::fmt::safe(g_user_base_config_dir));
-    } else {
-        strncpy(cfg_dir, config_dir, 1023);
-        cfg_dir[cfg_dir_size-1] = '\0';
-    }
-
-    struct stat st;
-    if(-1 == stat(cfg_dir, &st)) {
-        MC2_LOG(Core, Debug, "stat: {}", mc2::fmt::safe(strerror(errno)));
-        *szData = 0;
-        return;
-    }
-    if(!S_ISDIR(st.st_mode)) {
-        MC2_LOG(Core, Debug, "gos_LoadDataFromRegistry: {} is not directory", mc2::fmt::safe(cfg_dir));
-        *szData = 0;
-        return;
-    }
-
-    // 1 + 1 =  for \0 and /
-    const size_t confDirBytes = strlen(cfg_dir) + strlen(g_user_config_dir) + 1 + 1;
-    auto mc2ConfDir = std::make_unique<char[]>(confDirBytes);
-    char* mc2_conf_dir = mc2ConfDir.get();
-    mc2::fmt::to_buf_n(mc2_conf_dir, confDirBytes, "{}/{}", cfg_dir, g_user_config_dir);
-
-    // if directory does not exist create it
-#ifndef PLATFORM_WINDOWS
-    int permissions = S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;
-#endif
-	if(-1 == stat(mc2_conf_dir, &st)) {
-#ifdef PLATFORM_WINDOWS
-        if(-1 == _mkdir(mc2_conf_dir)) {
-#else
-        if(-1 == mkdir(mc2_conf_dir, permissions)) {
-#endif
-            MC2_LOG(Core, Debug, "stat: {}", mc2::fmt::safe(strerror(errno)));
-            *szData = 0;
-            return;
-        }
-    }
-
-    const size_t regFileBytes = strlen(mc2_conf_dir) + 1 + strlen(g_user_reg_file) + 1;
-    auto regFile = std::make_unique<char[]>(regFileBytes);
-    char* reg_file = regFile.get();
-    mc2::fmt::to_buf_n(reg_file, regFileBytes, "{}/{}", mc2_conf_dir, g_user_reg_file);
-
-    // check if reg file exists
-    if(-1 == stat(reg_file, &st)) {
-        *szData = 0;
-        return;
-    } else {
-        *szData = 0;
-        // open file and read value
-    }
-}
-
-void SaveDataToRegistry(const char* keyName, void* pData, std::uint32_t szData)
-{
-    // TODO:
-}
+// SaveDataToRegistry keeps nothing, so there is never a value to load: the size is 0 and the data stays as it was.
+void LoadDataFromRegistry(const char*, void*, std::uint32_t* size, bool) { *size = 0; }
+void SaveDataToRegistry(const char*, void*, std::uint32_t) {}
 
 static std::string g_userDataFailure;
 const char* UserDataDirectoryFailure() { return g_userDataFailure.c_str(); }
@@ -220,52 +130,30 @@ bool GetUserDataDirectory(std::span<char> user_dir)
     memcpy(user_dir.data(), path.c_str(), path.size() + 1);
     return true;
 #else
-    const size_t len = user_dir.size();
-	const int cfg_dir_size = 1024;
-    char cfg_dir[cfg_dir_size] = {0};
-#ifndef PLATFORM_WINDOWS
-    struct stat st;
-#endif
-
-	PWSTR homeDir = nullptr;
-	const HRESULT result = SHGetKnownFolderPath(FOLDERID_Profile, 0, nullptr, &homeDir);
-	const bool converted = SUCCEEDED(result) && homeDir &&
-		mc2::platform::ProfilePathToUtf8(homeDir, cfg_dir);
-	CoTaskMemFree(homeDir);
-	if (!converted) {
-		g_userDataFailure = "Your Windows profile folder path could not be read or is too long for MechCommander 2 (limit 1023 bytes).";
-		return false;
-	}
-
-    // 1 + 1 =  for \0 and /
-    const size_t confDirBytes = strlen(cfg_dir) + strlen(g_user_config_dir) + 1 + 1;
-    auto mc2_conf_dirOwner = std::make_unique_for_overwrite<char[]>(confDirBytes);
-    char* mc2_conf_dir = mc2_conf_dirOwner.get();
-    mc2::fmt::to_buf_n(mc2_conf_dir, confDirBytes, "{}/{}", cfg_dir, g_user_config_dir);
-
-    // if directory does not exist create it
-    // Wide filesystem calls: a narrow _mkdir/stat turns UTF-8 into mojibake on Windows 10 before 1903.
-    {
-        std::error_code createError;
-        if (!EnsureDirectoryUtf8(mc2_conf_dir, createError)) {
-            MC2_LOG(Core, Debug, "user data directory {}: {}", mc2::fmt::safe(mc2_conf_dir), mc2::fmt::safe(createError.message().c_str()));
-            g_userDataFailure = std::string("The folder for your saves and settings could not be created:\n\n") + mc2_conf_dir +
-                "\n\n" + createError.message();
-            mc2_conf_dirOwner.reset();
-            return false;
-        }
-    }
-
-    size_t conf_len = strlen(mc2_conf_dir);
-    if (conf_len >= len) {
-        g_userDataFailure = std::string("The folder for your saves and settings has a path that is too long:\n\n") + mc2_conf_dir;
+    char profile[1024] = {};
+    PWSTR homeDir = nullptr;
+    const HRESULT result = SHGetKnownFolderPath(FOLDERID_Profile, 0, nullptr, &homeDir);
+    const bool converted = SUCCEEDED(result) && homeDir && ProfilePathToUtf8(homeDir, profile);
+    CoTaskMemFree(homeDir);
+    if (!converted) {
+        g_userDataFailure = "Your Windows profile folder path could not be read or is too long for MechCommander 2 (limit 1023 bytes).";
         return false;
     }
-
-    strncpy(user_dir.data(), mc2_conf_dir, conf_len);
-    user_dir[conf_len] = '\0';
-    mc2_conf_dirOwner.reset();
-    return true;
+    // Every installed copy keeps its saves, settings, caches and crash data under this name, and the launcher and scripts
+    // build the same path: it must never change.
+    const std::string dir = std::string(profile) + "/.mechcommander2";
+    // Wide filesystem calls: a narrow _mkdir/stat turns UTF-8 into mojibake on Windows 10 before 1903.
+    std::error_code error;
+    if (!EnsureDirectoryUtf8(dir, error)) {
+        MC2_LOG(Core, Debug, "user data directory {}: {}", mc2::fmt::safe(dir.c_str()), mc2::fmt::safe(error.message().c_str()));
+        g_userDataFailure = "The folder for your saves and settings could not be created:\n\n" + dir + "\n\n" + error.message();
+        return false;
+    }
+    if (dir.size() >= user_dir.size()) {
+        g_userDataFailure = "The folder for your saves and settings has a path that is too long:\n\n" + dir;
+        return false;
+    }
+    memcpy(user_dir.data(), dir.c_str(), dir.size() + 1); return true;
 #endif
 }
 

@@ -105,7 +105,16 @@ class CSVFile : public File
 		long readFloat (DWORD row, DWORD col, float &value);
 		
 		long readBoolean (DWORD row, DWORD col, bool &value);
-		long readInt (DWORD row, DWORD col, int &value);
+
+		// The cell as readLong reads it, narrowed to int; 0 when it is missing or not a number.
+		long readInt (DWORD row, DWORD column, int& value)
+		{
+			long number = 0;
+			const long result = readLong(row, column, number);
+			value = static_cast<int>(number);
+			return result;
+		}
+
 		long readLong (DWORD row, DWORD col, long &value);
 		long readULong (DWORD row, DWORD col, unsigned long &value);
 		

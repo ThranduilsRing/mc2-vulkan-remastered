@@ -5,19 +5,17 @@
 // Copyright (C) Microsoft Corporation. All rights reserved.                 //
 //===========================================================================//
 
-#include <climits>
-#include <zlib.h>
+#include <utility>
+#include <zlib.h> // compress, compressBound
 
 #include "lz.h"
 
-size_t LZCompress(MemoryPtr output, MemoryPtr input, size_t inputSize)
+// The name is historical: the output is a zlib stream at the default level.
+size_t LZCompress(MemoryPtr dest, MemoryPtr src, size_t srcLen)
 {
-    if (inputSize > ULONG_MAX)
-        return 0;
-
-    const auto bytes = static_cast<uLong>(inputSize);
-    uLongf stored = compressBound(bytes);
-    if (stored < bytes || compress(output, &stored, input, bytes) != Z_OK)
-        return 0;
-    return stored;
+    // zlib counts in uLong, which has 32 bits on Windows; close to its limit the size bound wraps around.
+    const auto srcBytes = static_cast<uLong>(srcLen);
+    uLongf packedBytes = compressBound(srcBytes);
+    const bool countable = std::in_range<uLong>(srcLen) && packedBytes >= srcBytes;
+    return countable && compress(dest, &packedBytes, src, srcBytes) == Z_OK ? packedBytes : 0;
 }

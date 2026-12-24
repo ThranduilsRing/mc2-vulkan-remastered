@@ -71,7 +71,7 @@ using enum FileClass;
 inline constexpr int FILE_NOT_FOUND = 0;
 inline constexpr int FILE_ON_DISK = 1;
 inline constexpr int FILE_ON_FST = 2;
-
+//---------------------------------------------------------------------------
 // Function Declarations
 long fileExists(mc2::czstring fName, long destination_mask = FILE_ON_DISK|FILE_ON_FST);
 long fileExistsOnCD(mc2::czstring fName);
@@ -242,7 +242,8 @@ class File
 			short readShort (void);
 			long readLong (void);
 			float readFloat( void );
-			int readInt( void );
+			// Always 4 bytes in machine order, the width in every shape, animation, packet and save file; 0 when fewer are left.
+			int readInt();
 
 			long readString (MemoryPtr buffer);
 			long readLine (MemoryPtr buffer, long maxLength);
@@ -254,7 +255,8 @@ class File
 			long writeByte (unsigned char value);
 			long writeWord (short value);
 			long writeShort (short value);
-			long writeInt(int value);
+			// readInt's counterpart: NO_ERR when all 4 bytes were written, not a byte count.
+			long writeInt (int value);
 			long writeLong (long value);
 			long writeFloat (float value);
 

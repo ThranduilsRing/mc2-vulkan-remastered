@@ -27,6 +27,7 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <limits>
 #include <vector>
 #include <cstring>
 #include <string>
@@ -688,4 +689,61 @@ TEST_CASE("MPJoin/editor empty sparse and out-of-order packet tables remain read
         }
         packet.close(); ram.close(); std::remove(path.c_str());
     }
+}
+
+// Trigger paths: mclib/file.h, mclib/file.cpp. Shape, animation, packet and save files all rely on this width and byte order.
+TEST_CASE("File::writeInt and readInt move exactly four bytes in machine order")
+{
+	const std::string path = scratchPath("ints.bin");
+	const int values[] = {0x01020304, -1, std::numeric_limits<int>::min()};
+	{
+		File out;
+		REQUIRE(out.create(path.c_str()) == NO_ERR);
+		for (const int value : values)
+			CHECK(out.writeInt(value) == NO_ERR);
+		out.close();
+		CHECK_FALSE(out.writeFailed());
+	}
+	CHECK(std::filesystem::file_size(path) == 12);
+	{
+		File in;
+		REQUIRE(in.open(path.c_str()) == NO_ERR);
+		unsigned char start[4] = {};
+		REQUIRE(in.read(start, 4) == 4);
+		const unsigned char littleEndian[4] = {4, 3, 2, 1};
+		CHECK(std::memcmp(start, littleEndian, 4) == 0);
+		REQUIRE(in.seek(0) == NO_ERR);
+		for (const int value : values)
+			CHECK(in.readInt() == value);
+		in.close();
+	}
+	remove(path.c_str());
+}
+
+TEST_CASE("File::readInt and writeInt on a closed file report it through the error state")
+{
+	File reader, writer;
+	CHECK(reader.readInt() == 0);
+	CHECK(reader.getLastError() == FILE_NOT_OPEN);
+	CHECK(writer.writeInt(7) == 0);
+	CHECK(writer.writeFailed());
+}
+
+TEST_CASE("File::writeInt stays inside a writable image and never touches a read-only one")
+{
+	unsigned char room[4] = {};
+	File full;
+	REQUIRE(full.openWritable(room) == NO_ERR);
+	CHECK(full.writeInt(0x01020304) == NO_ERR);
+	CHECK_FALSE(full.writeFailed());
+	CHECK(full.writeInt(5) == BAD_WRITE_ERR);
+	CHECK(full.writeFailed());
+	CHECK(room[0] == 4);
+
+	const unsigned char fixed[4] = {1, 2, 3, 4};
+	File readOnly;
+	REQUIRE(readOnly.openReadOnly(fixed) == NO_ERR);
+	CHECK(readOnly.writeInt(0) == BAD_WRITE_ERR);
+	const unsigned char before[4] = {1, 2, 3, 4};
+	CHECK(std::memcmp(fixed, before, 4) == 0);
 }

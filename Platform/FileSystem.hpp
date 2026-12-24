@@ -3,7 +3,7 @@
 //
 // R1 moved (implementation lives in Platform/FileSystem.cpp, gos_* wrappers forward here):
 //   shared library primitives under gos_OpenResourceDLL / gos_CloseResourceDLL
-//   registry:  gos_LoadDataFromRegistry, gos_SaveDataToRegistry
+//   registry:  gos_LoadDataFromRegistry, gos_SaveDataToRegistry (stubs: no value is ever stored)
 //   user data: gos_GetUserDataDirectory
 #pragma once
 
@@ -57,9 +57,9 @@ void* LoadSharedFunction(void* handle, const char* name);
 // Pending loader error text (dlerror semantics: reading it clears it), nullptr when none.
 const char* SharedLibraryError();
 
-// gos_LoadDataFromRegistry: *size is set to the byte count written to data (0 when no stored value).
+// gos_LoadDataFromRegistry: no value is ever stored, so *size is always set to 0 and data is left untouched.
 void LoadDataFromRegistry(const char* keyName, void* data, std::uint32_t* size, bool localMachine);
-// gos_SaveDataToRegistry: not implemented upstream; kept as the same no-op.
+// gos_SaveDataToRegistry: a no-op; nothing is stored.
 void SaveDataToRegistry(const char* keyName, void* data, std::uint32_t size);
 // gos_GetUserDataDirectory: per-user config directory (created when missing) into userDir; false on failure.
 bool GetUserDataDirectory(std::span<char> userDir);
