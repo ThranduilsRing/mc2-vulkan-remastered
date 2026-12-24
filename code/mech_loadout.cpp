@@ -10,6 +10,7 @@
 #include "component_rules.h"
 #include "mech_location_table.h"
 #include "unit_display_name.h"
+#include <cstring>
 #include "unit_name_slot.h"
 #include <optional>
 #include <tracy/Tracy.hpp>
@@ -57,8 +58,8 @@ static std::optional<int> resolveOptionalEquipmentIdColumn(CSVFile* mechFile, lo
 	// Out-of-band column: stock rows have no data here -> readString != NO_ERR.
 	if (mechFile->readString(row, kEquipmentIdCsvColumn, refBuf, sizeof(refBuf) - 1) != NO_ERR)
 		return std::nullopt;           // no token -> legacy path
-	if (refBuf[0] == '\0')
-		return std::nullopt;
+	if (refBuf[0] == '\0' || std::strchr(refBuf, ' '))
+		return std::nullopt;           // empty, or comment text (MC2X-CVE-G kraken.csv row 379): an id has no space
 
 	// MODDER-FIRST-ERROR-SURFACE-1: context for both warnings — WHICH csv file,
 	// WHICH row, WHICH field, and the fallback taken. getFilename() is the loadout
