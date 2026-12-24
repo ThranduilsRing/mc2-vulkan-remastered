@@ -2,7 +2,9 @@
 // Between-mission screens a campaign mod brings itself (docs/campaign-shell.md): data/ui/shell/<screen>.fit names the picture, places, texts and
 // clicks of the original's screen; code/campaign_shell.cpp draws it and calls the logistics code we already have. No file = our own screen.
 #include <algorithm>
+#include <array>
 #include <charconv>
+#include <cstdlib>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -14,24 +16,79 @@ class LogisticsScreen;
 
 namespace mc2::shell {
 
-enum class Kind { Bad, Image, Text, Button, List, Bar, Map, Model, Rect };
+enum class Kind { Bad, Image, Text, Button, List, Bar, Map, Model, Rect, Movie };
 
 struct Item
 {
 	Kind kind = Kind::Bad;
 	std::string name, row, source, text, file, art, artOver, action, show;
+	std::string alt;                        // Image: words in its place when the picture is missing
+	std::string drag, drop, right;          // List: picture that follows the mouse while an entry is dragged; "list>action;list>action" for what is let go here; action of a right click
 	long x = 0, y = 0, w = 0, h = 0;
 	long rowW = 0, rowH = 0, cols = 1;      // List: size of one cell, cells per line
 	long size = 10, align = 0, max = 100;   // text height in page pixels; 0 left, 1 right, 2 centre; Bar: value that fills it
 	std::uint32_t color = 0xffffffff;
+	bool shadow = false;
 };
+
+// The original's own letters: a picture of 16 x 16 square cells, one per character, and the width of each.
+struct Letters
+{
+	long height = 0, cell = 0;
+	std::string art;
+	std::array<std::uint8_t, 256> width{};
+	long wide( std::string_view words ) const { long n = 0; for ( const char c : words ) n += width[static_cast<std::uint8_t>( c )]; return n; }
+};
+
+// Lines of at most `room`, broken at blanks; a word longer than a line is cut.
+inline std::vector<std::string> wrapWords( std::string_view words, float room, const Letters& font )
+{
+	std::vector<std::string> out;
+	do
+	{
+		std::size_t end = 0, blank = 0;
+		for ( long n = 0; end < words.size(); ++end )
+		{
+			if ( words[end] == ' ' && end > 0 && words[end - 1] != ' ' ) blank = end;
+			n += font.width[static_cast<std::uint8_t>( words[end] )];
+			if ( end > 0 && words[end] != ' ' && static_cast<float>( n ) > room ) break;
+		}
+		if ( end < words.size() && blank > 0 && words[end] != ' ' ) end = blank;
+		out.emplace_back( words.substr( 0, end ) );
+		words.remove_prefix( end );
+		if ( const auto next = words.find_first_not_of( ' ' ); next != words.npos ) words.remove_prefix( next );
+		else words = {};
+	} while ( !words.empty() );
+	return out;
+}
+
+// What letting go of an entry of list `from` does: "ready>deploy;own>sell" and from = "own" give "sell".
+inline std::string_view dropAction( std::string_view rules, std::string_view from )
+{
+	while ( !rules.empty() )
+	{
+		const auto end = std::min( rules.find( ';' ), rules.size() );
+		const std::string_view rule = rules.substr( 0, end );
+		if ( const auto to = rule.find( '>' ); to != rule.npos && rule.substr( 0, to ) == from ) return rule.substr( to + 1 );
+		rules.remove_prefix( std::min( end + 1, rules.size() ) );
+	}
+	return {};
+}
 
 struct Page
 {
 	long width = 640, height = 480, music = -1;
 	bool salvage = false;                   // result: the page settles the mission itself, our salvage and pilot pages stay away
-	std::string background, skip, include, font = "roboto";
+	std::string background, skip, include, font = "roboto", escape = "mainmenu";
+	std::vector<Letters> letters;           // the original's letters in every size it has; none = `font`
 	std::vector<Item> items;
+	const Letters* face( long size ) const  // the size nearest to the one asked for
+	{
+		const Letters* best = nullptr;
+		for ( const Letters& l : letters )
+			if ( !best || std::abs( l.height - size ) < std::abs( best->height - size ) ) best = &l;
+		return best;
+	}
 };
 
 struct Rect { float x = 0, y = 0, w = 0, h = 0; bool has( float px, float py ) const { return px >= x && py >= y && px < x + w && py < y + h; } };
@@ -43,14 +100,17 @@ inline void include( Page& page, Page part )
 	page.items = std::move( part.items );
 }
 
-// A line of a text may begin with its own colour, "#ff8000 words", or colour and centring, "#ff8000|words".
-struct Paragraph { std::string_view text; std::uint32_t color; int align; };
+// A line of a text may begin with its own colour, "#ff8000 words", or colour and centring, "#ff8000|words", or colour and a band behind the line, "#ffffff@006000 words".
+struct Paragraph { std::string_view text; std::uint32_t color; int align; std::uint32_t band = 0; };
 inline Paragraph paragraph( std::string_view line, std::uint32_t color, int align )
 {
-	if ( line.size() < 8 || line[0] != '#' || ( line[7] != ' ' && line[7] != '|' ) ) return { line, color, align };
-	std::uint32_t rgb = 0;
-	if ( const auto r = std::from_chars( line.data() + 1, line.data() + 7, rgb, 16 ); r.ec != std::errc() || r.ptr != line.data() + 7 ) return { line, color, align };
-	return { line.substr( 8 ), 0xff000000u | rgb, line[7] == '|' ? 2 : align };
+	const Paragraph plain{ line, color, align };
+	const auto rgb = [&line]( std::size_t at, std::uint32_t& out ) { const char* p = line.data() + at; const auto r = std::from_chars( p, p + 6, out, 16 ); return r.ec == std::errc() && r.ptr == p + 6; };
+	std::uint32_t words = 0, band = 0;
+	if ( line.size() < 8 || line[0] != '#' || !rgb( 1, words ) ) return plain;
+	if ( line[7] == '@' ) return line.size() >= 15 && line[14] == ' ' && rgb( 8, band ) ? Paragraph{ line.substr( 15 ), 0xff000000u | words, align, 0xff000000u | band } : plain;
+	if ( line[7] != ' ' && line[7] != '|' ) return plain;
+	return { line.substr( 8 ), 0xff000000u | words, line[7] == '|' ? 2 : align };
 }
 
 // The page keeps its own shape in the middle of the window.
@@ -68,7 +128,7 @@ inline Fit fitPage( long width, long height, float windowW, float windowH )
 
 inline Kind kindOf( std::string_view t )
 {
-	constexpr std::string_view names[] = { "", "image", "text", "button", "list", "bar", "map", "model", "rect" };
+	constexpr std::string_view names[] = { "", "image", "text", "button", "list", "bar", "map", "model", "rect", "movie" };
 	for ( int i = 1; i < static_cast<int>( std::size( names ) ); ++i )
 		if ( t == names[i] ) return static_cast<Kind>( i );
 	return Kind::Bad;
@@ -118,6 +178,7 @@ template <class File> bool readPage( File& f, Page& page, std::string& why )
 	page.skip = f.str( "Skip" );
 	page.include = f.str( "Include" );
 	if ( const std::string font = f.str( "Font" ); !font.empty() ) page.font = font;
+	if ( const std::string escape = f.str( "Escape" ); !escape.empty() ) page.escape = escape;
 	if ( page.width < 1 || page.height < 1 || page.width > 8192 || page.height > 8192 ) { why = "bad Width or Height"; return false; }
 	for ( int i = 0; i < 1024 && f.seekBlock( "Item" + std::to_string( i ) ); ++i )
 	{
@@ -127,6 +188,8 @@ template <class File> bool readPage( File& f, Page& page, std::string& why )
 		it.name = f.str( "Name" );     it.row = f.str( "Row" );         it.source = f.str( "Source" );
 		it.text = f.str( "Text" );     it.file = f.str( "File" );       it.show = f.str( "Show" );
 		it.art = f.str( "Art" );       it.artOver = f.str( "ArtOver" ); it.action = f.str( "Action" );
+		it.alt = f.str( "Alt" );       it.drag = f.str( "Drag" );       it.drop = f.str( "Drop" );     it.right = f.str( "Right" );
+		it.shadow = f.num( "Shadow", 0 ) != 0;
 		it.x = f.num( "X", 0 );        it.y = f.num( "Y", 0 );          it.w = f.num( "W", 0 );   it.h = f.num( "H", 0 );
 		it.cols = std::max( 1L, f.num( "Cols", 1 ) );
 		it.rowW = f.num( "RowW", it.w / it.cols );
@@ -138,6 +201,28 @@ template <class File> bool readPage( File& f, Page& page, std::string& why )
 	}
 	if ( page.items.empty() ) { why = "no [Item0]"; return false; }
 	return true;
+}
+
+// letters.fit: [Letters0], ... with `l Height`, `l Cell`, `st Art` and `st Widths`, two hexadecimal digits per character.
+template <class File> std::vector<Letters> readLetters( File& f )
+{
+	std::vector<Letters> out;
+	for ( int i = 0; i < 16 && f.seekBlock( "Letters" + std::to_string( i ) ); ++i )
+	{
+		Letters l;
+		l.height = f.num( "Height", 0 );
+		l.cell = f.num( "Cell", 0 );
+		l.art = f.str( "Art" );
+		const std::string widths = f.str( "Widths" );
+		for ( std::size_t c = 0; c < 256 && 2 * c + 2 <= widths.size(); ++c )
+		{
+			unsigned v = 0;
+			std::from_chars( widths.data() + 2 * c, widths.data() + 2 * c + 2, v, 16 );
+			l.width[c] = static_cast<std::uint8_t>( std::min<long>( v, l.cell ) );
+		}
+		if ( l.height > 0 && l.cell >= l.height && !l.art.empty() ) out.push_back( std::move( l ) );
+	}
+	return out;
 }
 
 // The screen `name` of the running solo campaign's mod; null when the mod brings none (then ours is used) or its file is bad (logged).
