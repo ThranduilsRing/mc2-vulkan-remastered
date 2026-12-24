@@ -455,7 +455,11 @@ _IS_DEAD = NL.join([
     "function mc1IsDead(integer Unit) : boolean;", "", TAB + "code", "",
     TAB * 2 + "// A mover placed with Exists = 0 waits for the script's objectCreate: MC1 does not count it dead yet.",
     TAB * 2 + "if (Unit > {first}) then", TAB * 3 + "if (objectExists(Unit) == 0) then", "{checks}", TAB * 3 + "endif;",
-    TAB * 2 + "endif;", TAB * 2 + "return(isDead(Unit));", "", "endfunction;", "", ""])
+    TAB * 2 + "endif;",
+    TAB * 2 + "// A clan mech that fights for the player was killed and salvaged.",
+    TAB * 2 + "if ((Unit > 703) AND (Unit < 896)) then",
+    TAB * 3 + "if ((objectClass(Unit) == 2) AND (objectSide(Unit) == PLAYER_FORCE)) then", TAB * 4 + "return(TRUE);",
+    TAB * 3 + "endif;", TAB * 2 + "endif;", TAB * 2 + "return(isDead(Unit));", "", "endfunction;", "", ""])
 
 
 def names_loose_movers(*sources: str) -> bool:

@@ -82,6 +82,14 @@ function mc1NumDead(integer Unit) : integer;
 			objectStatusCount(x, tallyList);
 			NDead = NDead + tallyList[OBJECT_STATUS_DISABLED] + tallyList[OBJECT_STATUS_DESTROYED];
 		endfor;
+		// A salvaged mech (class 2) left its star for the player's team: it is out of the fight. A captured vehicle is not dead.
+		if ((Unit > 164) AND (Unit < 181)) then
+			for x = (704 + ((Unit - 165) * 12)) to (715 + ((Unit - 165) * 12)) do
+				if ((objectClass(x) == 2) AND (objectSide(x) == PLAYER_FORCE)) then
+					NDead = NDead + 1;
+				endif;
+			endfor;
+		endif;
 
 		return(NDead);
 
