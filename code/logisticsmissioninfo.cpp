@@ -95,6 +95,8 @@ std::expected<void, long> LogisticsMissionInfo::init( FitIniFile& file )
 
 	bMultiplayer = 0;
 	campaignName = mc2::str::from_c( file.getFilename() );
+	linearRules = {};
+	if ( NO_ERR == file.seekBlock( "Linear" ) ) file.readIdBoolean( "VehiclesOnce", linearRules.vehiclesOnce );
 	// read the number of mission groups
 	file.seekBlock("Campaign" );
 
@@ -233,6 +235,7 @@ std::expected<void, long> LogisticsMissionInfo::init( FitIniFile& file )
 				}
 
 				file.readIdBoolean( "Hidden", pInfo->hidden );
+				file.readIdLong( "Places", pInfo->places );
 
 				if ( NO_ERR != file.readIdBoolean( "PlayLogistics", pInfo->playLogistics ) )
 					pInfo->playLogistics = true;
@@ -358,6 +361,14 @@ void LogisticsMissionInfo::readMissionInfo( FitIniFile& file, LogisticsMissionIn
 
 	if ( NO_ERR != file.readIdBoolean("ArtilleryPieceEnabledDefault", pInfo->enableArtilleryPiece) )
 		pInfo->enableArtilleryPiece = 0;
+}
+
+int LogisticsMissionInfo::getPlaces() const
+{
+	for ( int g = 0; g < groupCount; ++g )
+		for ( const auto& info : groups[g].infos )
+			if ( info->places > 0 && mc2::str::iequals( info->fileName, currentMissionName ) ) return static_cast<int>( std::min( info->places, 12L ) );
+	return 12;
 }
 
 std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc2::career::HomeSlot& home )

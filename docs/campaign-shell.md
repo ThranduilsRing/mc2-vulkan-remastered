@@ -18,6 +18,9 @@ set, the page also comes after a lost mission and before the closing film, and o
 
 A linear campaign's purchase files may say `b OnlyThese = TRUE` in `[Mechs]`: the shop then sells their list and none of our additions.
 
+The campaign file of a linear campaign: `l Places` in a mission's block (units it takes, up to 12); block `[Linear]`: `b VehiclesOnce = TRUE` (a vehicle
+is gone after the mission it was used in). A purchase file may list vehicle files in `[Mechs]` too; the campaign then sells them whatever the player's rules say.
+
 `start.fit` in the same folder gives a new campaign its force: in the block named like the first mission `st Unit0` (chassis file, or `first|second`),
 `l Variant0` (variant number of that chassis), `st Pilot0` (warrior file), up to 11, and `l CBills`. The units stand in the first force groups.
 
@@ -37,14 +40,14 @@ A linear campaign's purchase files may say `b OnlyThese = TRUE` in `[Mechs]`: th
 `st Show`: the item is there only when the rule holds: `{pilot}` (not empty, not 0), `!{pilot}`, `{var.tab}=op`.
 
 `{key}` in `Text`, `File`, `Art` and `Show` is filled in: `cbills`, `weight`, `limit`, `tons.0|4|8` (a force group), `mission`, `missionname`, `description`,
-`note` (why the last click was refused), `screen`, `canlaunch`, `won`, `reward`, `lost.enemy|enemymechs|own|ownmechs`, `var.<name>`; in a list cell the
+`note` (why the last click was refused), `screen`, `canlaunch`, `won`, `reward`, `lost.enemy|enemymechs|enemypilots|own|ownmechs`, `var.<name>`; in a list cell the
 entry's keys; `sel.<key>` = the same of the picked entry.
 
 | Source | Entries | Keys |
 |---|---|---|
 | `missions` | missions to choose | `name`, `file`, `current` |
-| `market` | units for sale | `mech`, `chassis`, `mechfile`, `class`, `tons`, `cost`, `armor`, `speed`, `jump`, `payload`, `affordable` |
-| `units`, `bay`, `lance`, `lance:0`, `lance:4`, `lance:8` | all own units, those not deployed, the twelve places, the four of one force group | as `market`, and the pilot's |
+| `market`, `market:mechs`, `market:vehicles` | units for sale | `mech`, `chassis`, `mechfile`, `class`, `tons`, `cost`, `armor`, `speed`, `jump`, `payload`, `affordable` |
+| `units`, `units:mechs`, `units:vehicles`, `bay`, `lance`, `lance:0`, `lance:4`, `lance:8` | all own units, those not deployed, the twelve places, the four of one force group | as `market`, and the pilot's; `closed` on a place the mission does not have |
 | `pilots`, `flown` | pilots to choose, pilots of the last mission | `pilot`, `pilotfile`, `rank`, `gunnery`, `piloting`, `kills`, `mech`, `dead` |
 | `objectives` | the mission's objectives; on `result` an entry with only `secondary` stands before the first secondary one | `name`, `number`, `primary`, `reward`, `done` |
 | `salvage` | 'Mechs won in the last mission (`Salvage = 1`) | as `market` |

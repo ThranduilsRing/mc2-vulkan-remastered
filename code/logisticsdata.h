@@ -181,6 +181,7 @@ public:
 	int					comparePilots( LogisticsPilot* p1, LogisticsPilot* p2, long weight );
 	int					getCurrentDropWeight() const;
 	int					getMaxDropWeight() const;
+	int					getPlaces() const;	// units the current mission takes
 	bool				isOverDropLimit() const;
 	int					getDropWeightPurchases() const;
 	long				getDropWeightPrice() const;		// C-Bills for the next +5 t
