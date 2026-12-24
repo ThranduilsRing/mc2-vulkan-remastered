@@ -80,6 +80,7 @@ bool UiDefs::GameOSPage::useSoloMissionFrame(int mountX, int mountY, bool modsPa
         UiElement styled = *stock;
         styled.key = e.key;
         styled.text = e.text;
+        styled.fontSize = std::max(styled.fontSize, e.fontSize);
         styled.textKey.clear();
         styled.legacyId = e.legacyId;
         styled.legacyButtonIndex = -1;
@@ -322,6 +323,7 @@ bool UiDefs::GameOSPage::setElementTextColor(const std::string& elementKey, unsi
     for (UiElement& e : impl->elements) {
         if (e.key == elementKey) {
             e.textColor = e.pressedTextColor = e.highlightTextColor = argb;
+            e.legacyAnimateText = false;  // a colour set by the screen wins over the art's text animation
             return true;
         }
     }

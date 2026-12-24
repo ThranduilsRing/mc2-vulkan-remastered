@@ -22,7 +22,7 @@ TODO(screenshot): the Game Rules dialog of a New Campaign started with `MC2_ACTI
 
 ## The rules
 
-The Game Rules dialog opens when you start a New Campaign. In a file each rule is written as its key and a NUMBER (or `TRUE`/`FALSE` for the on/off rules); the names in the dialog are not accepted there.
+New Campaign first opens a short screen: VANILLA ONLY, one box per kind of mech pack, and a few gameplay choices. With VANILLA ONLY on, a campaign mod plays with the rules from its own `game_rules.cfg`. ADVANCED on that screen opens the Game Rules dialog with every rule below. In a file each rule is written as its key and a NUMBER (or `TRUE`/`FALSE` for the on/off rules); the names in the dialog are not accepted there.
 
 | Rule (dialog) | Key | Values in a file | Default |
 |---|---|---|---|
@@ -40,7 +40,7 @@ The Game Rules dialog opens when you start a New Campaign. In a file each rule i
 | Weapon supply | `WeaponSupply` | 0 unlimited, 1 limited (2 copies per mission), 2 limited (1), 3 limited (3) | 0 |
 | Combat movement | `CombatMovement` | 0 stock-like, 1 MC2 default (maneuvering) | 1 |
 
-A value outside its range is reset to the default when the file is read. Unlimited ammunition is a player preference, not a rule; the dialog shows it as its AMMUNITION row. The dialog's DEFAULTS button returns to the new-campaign defaults (the Magic gameplay add-ons off; the original AI for the stock campaign, Magic Enhanced for a community campaign); its BattleTech button loads a preset. Old saves and network games play the plain defaults.
+A value outside its range is reset to the default when the file is read. Unlimited ammunition is a player preference, not a rule; the dialog shows it as its AMMUNITION row. Opened from New Campaign, the dialog's RESET ALL button goes back to VANILLA ONLY; opened from Solo Missions, its DEFAULTS button returns to the defaults (the Magic gameplay add-ons off; the original AI for the stock campaign, Magic Enhanced for a community campaign). The BattleTech button loads a preset. Old saves and network games play the plain defaults.
 
 ## Walkthrough
 

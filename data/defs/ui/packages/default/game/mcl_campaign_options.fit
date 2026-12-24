@@ -67,7 +67,7 @@ GuiButton {
     visibleText = "START"
     legacyId = 90
     font = "Agency Regular"
-    fontSize = 16
+    fontSize = 25
     textAlign = "center"
     textAnchor = "center"
     wrapText = false
@@ -94,7 +94,7 @@ GuiButton {
     visibleText = "ADVANCED"
     legacyId = 94
     font = "Agency Regular"
-    fontSize = 16
+    fontSize = 25
     textAlign = "center"
     textAnchor = "center"
     wrapText = false
@@ -121,7 +121,7 @@ GuiButton {
     visibleText = "BACK"
     legacyId = 93
     font = "Agency Regular"
-    fontSize = 16
+    fontSize = 25
     textAlign = "center"
     textAnchor = "center"
     wrapText = false
