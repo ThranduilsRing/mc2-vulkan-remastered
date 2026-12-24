@@ -110,3 +110,20 @@ TEST_CASE("production TGA destination bounds and failure clearing")
     bytes[2] = RLE_TRUE; bytes.resize(sizeof(header) + 1); bytes.back() = 131; run(bytes);
     mc2::content::resetMission();
 }
+TEST_CASE("terrain mask TGA of the wrong depth or a cut body is refused, the mask left zero")
+{
+    unsigned char out[6]; File file; TGAFileHeader header{}; header.width = header.height = 2; header.pixel_depth = 8; header.image_type = UNC_GRAY;
+    auto mask = [&](const std::vector<unsigned char>& bytes) {
+        REQUIRE(file.open(reinterpret_cast<const char*>(bytes.data()), static_cast<int>(bytes.size())) == NO_ERR);
+        memset(out, 0xa5, sizeof(out)); loadTGAMask(&file, out + 1, 2, 2); file.close();
+        return std::vector<unsigned char>(out, out + 6);
+    };
+    std::vector<unsigned char> bytes(sizeof(header) + 4, 7); memcpy(bytes.data(), &header, sizeof(header));
+    CHECK(mask(bytes) == std::vector<unsigned char>{0xa5, 7, 7, 7, 7, 0xa5});
+    const auto before = mc2::content::count(mc2::content::Kind::Texture);
+    CHECK(mask(std::vector<unsigned char>(bytes.begin(), bytes.end() - 1)) == std::vector<unsigned char>{0xa5, 0, 0, 0, 0, 0xa5});   // read past the file
+    bytes[16] = 24;   // a truecolour depth: the flip handled 3 times the buffer
+    CHECK(mask(bytes) == std::vector<unsigned char>{0xa5, 0, 0, 0, 0, 0xa5});
+    CHECK(mc2::content::count(mc2::content::Kind::Texture) > before);   // named (once per file and message)
+    mc2::content::resetMission();
+}
