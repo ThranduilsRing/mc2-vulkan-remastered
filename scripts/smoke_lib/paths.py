@@ -11,6 +11,7 @@ refuses a hand-written one. 12-21: it moved to A:/mc2-tmp because Windows Defend
 D:/mc2-tmp (owner 13:21 "Just move the folders"): drive A: was 98 % busy at the median (every slot, build and game), D: 0.1 %."""
 import os
 import re
+import sys
 from pathlib import Path
 
 WRITE_DRIVE = (os.environ.get("MC2_WRITE_DRIVE") or "D:").rstrip("/\\")  # drive-path: ok PC FAST root (12-21: the F: SSD's volume came back as D:)
@@ -145,6 +146,19 @@ def place_of_tree(tree) -> str:
     return leaf if re.fullmatch(r"wt-pool-\d{2}", leaf) else ""
 
 
+def place_in_use(tree) -> str:
+    """place_of_tree(), but only when the tree was handed out with a number (tools/repo_intel/lane_registry.py hand_out): the number says when the
+    install is another lane's. A tree without one, from before 12-23, works as before: with an install named after its branch. Raises when the
+    registry cannot be read."""
+    if not place_of_tree(tree):
+        return ""
+    repo = Path(__file__).resolve().parents[2]
+    if (folder := str(repo / "tools/repo_intel")) not in sys.path:
+        sys.path.insert(0, folder)
+    import lane_registry  # noqa: PLC0415
+    return place_of_tree(tree) if lane_registry.hand_out_of(repo, str(tree)) else ""
+
+
 def tree_of_place(install) -> str:
     """The work tree that a standing install belongs to, or ''. The folder name is right; the drive is today's, and a pool tree from before a move is elsewhere."""
     m = _PLACE.fullmatch(str(install).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1])
@@ -171,6 +185,10 @@ def tree_install_names(tree) -> set:
     return {n.lower() for n in (folder, branch.rsplit("/", 1)[-1] if branch.startswith("ref: refs/heads/") else "") if n}
 
 
+NO_NUMBER = ("{tree} was handed out before the standing installs had numbers, so nobody can say whose files stand there. Use an install named {names}, "
+             "as pc_run does by itself, until the tree is handed out again")
+
+
 def new_install_refusal(install, trees=(), roots=None):
     """Why no NEW install may be made at `install`, else None. Only folders of lane installs are judged, and there only two names per place are lane
     installs. `trees`: the work trees the caller stands in; one that is a lane place may use its own two names only, any other (maintools, a clone) the
@@ -181,7 +199,11 @@ def new_install_refusal(install, trees=(), roots=None):
     here = {os.path.normcase(os.path.abspath(r)) for r in (LANE_INSTALL_ROOTS if roots is None else roots)}
     if os.path.normcase(parent) not in here or is_protected_install(name) or name.lower().endswith("-abbefore"):
         return None
-    own = next((p for p in map(place_of_tree, trees) if p), "")
+    own = next((p for p in map(place_in_use, trees) if p), "")
+    if not own and is_place_install(name) and (t := next((t for t in trees if place_of_tree(t)), None)) is not None:
+        names = tree_install_names(t)
+        if names != {name.lower()}:   # detached: its folder's name, as before 12-23
+            return f"no new install {name}: {NO_NUMBER.format(tree=t, names=' or '.join(sorted(n for n in names if not is_place_install(n))) or 'the name of your branch')}"
     if is_place_install(name) and (not own or name.lower() in (own, own + "-b")):
         return None
     if not own and any(name.lower() in tree_install_names(t) for t in trees):

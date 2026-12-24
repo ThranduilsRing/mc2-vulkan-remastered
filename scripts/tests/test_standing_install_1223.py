@@ -47,8 +47,9 @@ def registry(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def place(iso, homes, monkeypatch, tmp_path):  # noqa: F811
+def place(iso, homes, monkeypatch, tmp_path, registry):  # noqa: F811
     """A standing install that lane-1 got, new, and the seed beside it."""
+    registry(SLOT, "lane-1")
     a, d = homes
     monkeypatch.setattr(deploy_lease, "LEASE_REGISTRY_PATH", tmp_path / "leases.json")
     monkeypatch.setattr(si, "CRASH_ROOT", str(tmp_path / "crashes"))
@@ -97,9 +98,10 @@ def test_the_next_lane_finds_the_seeds_state_whatever_the_last_one_left(place):
 
 
 @nt_only
-def test_a_place_that_changes_hands_unused_writes_no_file_of_the_game(place, monkeypatch):
+def test_a_place_that_changes_hands_unused_writes_no_file_of_the_game(place, monkeypatch, registry):
     wrote = []
     monkeypatch.setattr(si, "_swap_in", lambda make, target: wrote.append(target))
+    registry(SLOT, "lane-2")
     place("lane-2")
     assert wrote == [] and si.read_state(place.path)["for"] == "lane-2"
 
@@ -211,9 +213,10 @@ def judged(monkeypatch, tmp_path):
     return lambda name, *trees: paths.new_install_refusal(tmp_path / "mc2-seed" / name, trees, roots), alarms
 
 
-def test_only_the_two_names_of_a_place_are_new_lane_installs(judged, tmp_path):
+def test_only_the_two_names_of_a_place_are_new_lane_installs(judged, tmp_path, registry):
     refusal, _ = judged
     slot, pool = "A:/Games/mc2-slot06", "D:/mc2-tmp/wt-pool-22"
+    registry(slot, "one"), registry(pool, "two")
     for name, tree_ in (("pc-lane-06", slot), ("pc-lane-06-b", slot), ("wt-pool-22", pool), ("wt-pool-22-b", pool), ("pc-lane-03", "A:/Games/mc2-maintools")):
         assert refusal(name, tree_) is None, name
     for name in ("surf-foam-moves-1222", "pc-lane-06-c", "pc-lane-07", "wt-pool-22", "mc2-slot06"):
@@ -225,7 +228,7 @@ def test_only_the_two_names_of_a_place_are_new_lane_installs(judged, tmp_path):
     assert refusal("my-item", clone) is None and refusal("other-item", clone)
 
 
-def test_an_ab_row_puts_the_before_build_into_the_second_install_of_the_place(tmp_path, monkeypatch):
+def test_an_ab_row_puts_the_before_build_into_the_second_install_of_the_place(tmp_path, monkeypatch, registry):
     """An own install from before 12-23 too: its -abbefore was a new name. In the -b install itself both arms would be one build."""
     import io
     from types import SimpleNamespace
@@ -235,10 +238,13 @@ def test_an_ab_row_puts_the_before_build_into_the_second_install_of_the_place(tm
     monkeypatch.setattr(pc_run, "_ab_cleanup", lambda *a: None)
     monkeypatch.setattr(pc_run, "ab_turn", lambda *a: contextlib.nullcontext())
     step = SimpleNamespace(row="ab:main", cmds=[])
+    assert pc_run._prep_ab(step, SimpleNamespace(repo="A:/Games/mc2-slot06", install=tmp_path / "my-old-item", lock_wait=1), io.BytesIO()) == 1
+    assert seen == ["my-old-item-abbefore"]                                                    # no number: as before 12-23
+    registry(SLOT, "one")
     for install in ("pc-lane-06", "my-old-item", "pc-lane-06-b"):
         rc = pc_run._prep_ab(step, SimpleNamespace(repo="A:/Games/mc2-slot06", install=tmp_path / install, lock_wait=1), io.BytesIO())
         assert rc == (pc_run.RC_INFRA if install.endswith("-b") else 1)
-    assert seen == ["pc-lane-06-b", "pc-lane-06-b"]
+    assert seen[1:] == ["pc-lane-06-b", "pc-lane-06-b"]
 
 
 def test_the_clean_up_spares_both_installs_of_a_held_place(monkeypatch):
@@ -256,7 +262,7 @@ def test_another_folder_is_not_judged(tmp_path):
 
 
 @nt_only
-def test_the_tool_refuses_a_lane_install_with_an_alarm_and_takes_a_named_exception(iso, homes, judged, monkeypatch):  # noqa: F811
+def test_the_tool_refuses_a_lane_install_with_an_alarm_and_takes_a_named_exception(iso, homes, judged, monkeypatch, registry):  # noqa: F811
     a, d = homes
     iso.main(["--copy-seed", "--from", str(a), "--to", str(d)])
     monkeypatch.setattr(paths, "LANE_INSTALL_ROOTS", (str(d.parent),))
@@ -334,6 +340,10 @@ def test_only_a_new_hand_out_refreshes_in_every_order_of_events(tmp_path, monkey
 
     def deploy(branch):
         nonlocal ready
+        if user == 0 and (branch or work_tree == SLOT):                                       # no number yet: the lane has another install
+            with pytest.raises(SystemExit, match="handed out again"):
+                si.hand_over(install, branch, say=lambda m: None, run=None)
+            return
         before = len(asked)
         si.hand_over(install, branch, say=lambda m: None, run=refreshed)
         assert (len(asked) > before) == (ready != user), order
@@ -372,29 +382,6 @@ def test_a_pool_tree_on_an_old_drive_has_its_hand_outs_too(tmp_path, registry, o
     assert si.hand_over(install, "", run=lambda argv, **_: subprocess.CompletedProcess(argv, 0))
 
 
-def test_the_lane_whose_claim_is_older_than_the_numbers_stays_the_same_user(tmp_path, registry):
-    install = tree(tmp_path / "wt-pool-22", {".deployed_manifest.csv": b"m"})
-    lane_registry.register_lane(ROOT, "old", worktree=POOL, note="make_wt pool root")
-    assert not si.hand_over(install, "", run=None)
-    assert registry(POOL, "old") is None and not si.hand_over(install, "", run=None)
-    assert registry(POOL, "next")
-    assert si.hand_over(install, "", run=lambda argv, **_: subprocess.CompletedProcess(argv, 0))
-
-
-@pytest.mark.parametrize("work_tree, name", [(POOL, "wt-pool-22"), (SLOT, "pc-lane-06")])
-def test_a_lane_from_before_the_numbers_that_comes_back_after_another_is_a_new_user(tmp_path, monkeypatch, work_tree, name):
-    """Review of 58405e28: A and then B got the tree before there were numbers; A came back and worked in B's install. B itself, with A's old claim and a
-    later session beside its own, is still the same user."""
-    install, store = tree(tmp_path / name, {".deployed_manifest.csv": b"m"}), tmp_path / "registry.json"
-    note = "make_wt pool root" if work_tree == POOL else ""
-    lane = lambda n, day, note=note: {"name": n, "worktree": work_tree, "note": note, "branch": n if work_tree == SLOT else "HEAD", "last_touch_utc": f"2026-12-{day}T00:00:00Z"}  # noqa: E731
-    store.write_text(json.dumps({"lanes": {"claude/a": lane("claude/a", 20), "claude/b": lane("claude/b", 21), "session": {**lane("claude/b", 22, "")}}}), encoding="utf-8")
-    si.claim(install, "claude/b", si.hand_out_of(install), {})
-    assert lane_registry.hand_out(ROOT, "claude/b", work_tree) is None and not si.hand_over(install, "claude/b", run=None)
-    assert lane_registry.hand_out(ROOT, "claude/a", work_tree)
-    assert si.hand_over(install, "claude/a", run=lambda argv, **_: subprocess.CompletedProcess(argv, 0))
-
-
 @pytest.mark.parametrize("registry_text", [None, "{", '{"lanes": {}, "hand_outs": {"wt-pool-22": {"name": "x"}}}'])
 def test_without_a_readable_number_nothing_is_changed(tmp_path, monkeypatch, registry_text):
     """Reviews of 50e9c9dc and 50a600ce: a state written while nobody could say whose it was made the lane, or the next one, somebody else."""
@@ -405,7 +392,7 @@ def test_without_a_readable_number_nothing_is_changed(tmp_path, monkeypatch, reg
     with pytest.raises(SystemExit, match="whose it is"):
         si.hand_over(install, "claude/x", run=None, pause=waits.append)
     assert content(install) == before and waits == [si.REGISTRY_WAIT_S] * (si.REGISTRY_TRIES - 1)
-    assert not si.hand_over(install, "claude/x", run=None, pause=lambda s: store.write_text('{"lanes": {}}'))      # back after a moment
+    assert not si.hand_over(install, "", run=None, pause=lambda s: store.write_text('{"lanes": {}}'))      # back after a moment
     (install / si.STATE).write_text("{", encoding="utf-8")
     with pytest.raises(SystemExit, match="cannot be read"):
         si.hand_over(install, "claude/x", run=None)
@@ -500,9 +487,9 @@ def test_make_isolated_names_the_owner_itself(iso, homes, monkeypatch, tmp_path,
     monkeypatch.setattr(deploy_lease, "LEASE_REGISTRY_PATH", tmp_path / "leases.json")
     iso.main(["--copy-seed", "--from", str(a), "--to", str(d)])
     registry(SLOT, "claude/claimed")
-    for name, who in (("pc-lane-06", "claude/claimed"), ("pc-lane-07", dp.branch_of(Path.cwd()) or "detached")):
+    for name, who in (("pc-lane-06", "claude/claimed"), ("pc-lane-07", None)):
         assert iso.main(["--from", str(d), "--to", str(d.parent / name)]) == 0
-        assert si.read_state(d.parent / name)["for"] == who
+        assert si.read_state(d.parent / name).get("for") == who
 
 
 def test_an_old_pack_that_cannot_be_removed_stops_the_deploy(tmp_path, monkeypatch):
@@ -590,7 +577,29 @@ def test_a_before_and_an_after_exe_stand_in_one_install(tmp_path):
         si.keep_exe(install, "../x")
 
 
-def test_rows_run_in_the_install_of_the_place(tmp_path, monkeypatch):
+def test_a_tree_without_a_number_works_as_before_the_standing_installs(tmp_path, monkeypatch, judged):
+    """Reviews of b9f3aa45, 58405e28 and 0f483a50: three ways in which a lane without a number got the install of the last one. It never gets it now."""
+    monkeypatch.setattr(pc_run, "lane_install_root", lambda *a: tmp_path)
+    monkeypatch.setattr(pc_run, "LANE_INSTALL_ROOTS", (str(tmp_path),))
+    for work_tree, name in ((SLOT, "pc-lane-06"), (POOL, "wt-pool-22")):
+        lane_registry.register_lane(ROOT, "claude/b", worktree=work_tree)
+        lane_registry.register_lane(ROOT, "claude/a", worktree=work_tree)
+        assert lane_registry.hand_out(ROOT, "claude/a", work_tree) is None and lane_registry.hand_out(ROOT, "claude/b", work_tree) is None      # both from before
+        assert pc_run.lane_install("a", work_tree) == tmp_path / "a"
+        install = tree(tmp_path / name, {".deployed_manifest.csv": b"m"})
+        with pytest.raises(SystemExit, match="handed out again"):
+            si.hand_over(install, "claude/a", run=None)
+        si.finish(install, "claude/a", {}, si.hand_out_of(install))
+        assert si.read_state(install) == {}                                                   # so the first lane with a number refreshes it
+    assert pc_run.lane_install("wt-pool-22", POOL) == tmp_path / "wt-pool-22" and not si.hand_over(install, "", run=None)      # detached: its folder's, as on main
+    branch = tree(tmp_path / "wt-pool-22", {".git/HEAD": b"ref: refs/heads/claude/my-item\n"})
+    detached = tree(tmp_path / "x/wt-pool-22", {".git/HEAD": b"a" * 40})
+    assert judged[0]("my-item", branch) is None and "or" not in judged[0]("wt-pool-22", branch).split("named ")[1].split(",")[0]
+    assert judged[0]("wt-pool-22", detached) is None and "my-item" in judged[0]("wt-pool-22", branch)
+
+
+def test_rows_run_in_the_install_of_the_place(tmp_path, monkeypatch, registry):
+    registry("A:/Games/mc2-slot03", "one"), registry("D:/mc2-tmp/wt-pool-22", "two")
     monkeypatch.setattr(pc_run, "lane_install_root", lambda *a: tmp_path)
     monkeypatch.setattr(pc_run, "LANE_INSTALL_ROOTS", (str(tmp_path),))
     assert pc_run.lane_install("my-item", "A:/Games/mc2-slot03") == tmp_path / "pc-lane-03"
