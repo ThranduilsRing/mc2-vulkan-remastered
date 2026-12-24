@@ -1905,15 +1905,17 @@ void MainMenu::render()
 	if ( bHostLeftDlg )
 	{
 		LogisticsOneButtonDialog::instance()->render();
-		const auto* ok = LogisticsOneButtonDialog::instance()->getButton( 0 );
-		if ( stopDialogShown && ok )
+		if ( stopDialogShown )
 		{
-			float x = ok->globalLeft(), y = ok->globalTop(), w = ok->width(), h = ok->height();
+			auto* dialog = LogisticsOneButtonDialog::instance();
+			const auto* ok = dialog->getButton( 0 );
+			float x = ok ? ok->globalLeft() : 0, y = ok ? ok->globalTop() : 0, w = ok ? ok->width() : 0, h = ok ? ok->height() : 0;
 			float width = Environment.screenWidth, height = Environment.screenHeight;
 			// Defs rectangles use the actual display, which can differ from the legacy screen mode.
-			if ( LogisticsOneButtonDialog::instance()->getDefsElementScreenRect( "game.mcl_dialog_onebutton.button.cancel_okay_whatever_button", x, y, w, h ) )
+			if ( dialog->getDefsElementScreenRect( "game.mcl_dialog_onebutton.button.cancel_okay_whatever_button", x, y, w, h ) )
 				GuiRuntime::GetDisplaySize( width, height );
-			coopProofWidget( "StopOK", x, y, x + w, y + h, width, height );
+			if ( w > 0 && h > 0 )
+				coopProofWidget( "StopOK", x, y, x + w, y + h, width, height );
 		}
 	}
 	else
