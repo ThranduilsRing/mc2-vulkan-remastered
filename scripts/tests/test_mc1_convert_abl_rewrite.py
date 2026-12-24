@@ -138,8 +138,10 @@ def test_scripted_strikes_use_our_numbers():
 
 
 def test_a_spotter_calls_strikes_unless_its_brain_says_otherwise():
-    out = abl_rewrite.spotter('function Init;\n  code\n    #include_ "ubinit.abi"\n    SetEngageRadius(275);\nendfunction;\n')
-    assert out.index("ubinit") < out.index("TACTIC_CALL_STRIKE") < out.index("SetEngageRadius(275)")
+    brain = 'function Init;\n  code\n    #include_ "ubinit.abi"\n    SetEngageRadius(275);\nendfunction;\ncode\n  initOrders;\n'
+    out = abl_rewrite.spotter(brain, [4] * 8 + [8] * 25)
+    assert "if (here[2] > 154.5) then\n\t\t\tsight = 200.0;" in out and "initOrders;\n  if (mc1SpotterCalls) then" in out
+    assert out.index("ubinit") < out.rindex("TACTIC_CALL_STRIKE") < out.index("SetEngageRadius(275)")
 
 
 def test_no_allied_commander_counts_zero_without_group_walk():

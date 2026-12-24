@@ -61,16 +61,18 @@ def clan_sensor(sheet: str) -> str:
     return re.sub(r"(?m)^(Item\d+MasterId,[^,\r\n]*,[^,\r\n]*,[^,\r\n]*,)16(?=,C Standard Sensors,)", r"\g<1>17", sheet)
 
 
-def sight_table(gamesys: str) -> list[int]:
+def sight_table(gamesys: str, steps: int | None = 256) -> list[int]:
     """MC1's VisualRangeTable (tiles by ground level) in our steps: GameObject::lineOfSightRange counts 256 steps from the water to
-    UserMax 500. The water is taken at level 1, as in all missions but 0303 and one more, whose hills then see less than in MC1."""
+    UserMax 500 (steps=None: MC1's own table by level). The water is taken at level 1, as in all missions but 0303 and one more, whose hills then see less than in MC1."""
     block = re.search(r"(?ms)^l\[256\] VisualRangeTable\s*=(.*?)^\s*$", gamesys)
     tiles = [int(x) for x in re.findall(r"\d+", re.sub(r"//.*", "", block[1]))] if block else []
     if len(tiles) != 256:
         raise ConvertError(f"MC1 gamesys.fit: VisualRangeTable has {len(tiles)} values")
+    if steps is None:
+        return tiles
     water = LEVEL_WU - PLANE_BELOW_LEVEL_WU
     # a step belongs to the higher of its two levels, as MC1 takes a tile's highest corner; 0.01 = rounding
-    return [tiles[ceil((i * (500 - water) / 256 + water) / LEVEL_WU - 0.01)] for i in range(256)]
+    return [tiles[ceil((i * (500 - water) / 256 + water) / LEVEL_WU - 0.01)] for i in range(steps)]
 
 
 def with_sight(text: str, table: list[int]) -> str:
