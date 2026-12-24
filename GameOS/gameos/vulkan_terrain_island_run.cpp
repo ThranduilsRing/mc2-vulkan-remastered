@@ -114,24 +114,6 @@ static void refresh_cliff_dense(TerrainIsland* s, const Mc2TerrainTier1Feed& fee
     if (store && store->reliefKeepOutSide() == static_cast<int>(quads) * 4) keepOut = std::span<const uint8_t>(store->reliefKeepOut());
     std::vector<uint8_t> relief = mc2terrain::reliefCells(flags, keepOut, static_cast<int>(quads));
     const int cellSide = static_cast<int>(quads) * 4;
-    if (!keepOut.empty()) {   // TRIAL stats: what a relief cell borders where the relief stops (edges of 32 wu)
-        long off = 0, flat = 0, obj = 0, road = 0, walk = 0, nrel = 0;
-        for (int y = 0; y < cellSide; ++y)
-            for (int x = 0; x < cellSide; ++x) {
-                if (!relief[static_cast<size_t>(y) * cellSide + x]) continue;
-                ++nrel;
-                const int dx[4] = {1, -1, 0, 0}, dy[4] = {0, 0, 1, -1};
-                for (int k = 0; k < 4; ++k) {
-                    const int nx = x + dx[k], ny = y + dy[k];
-                    if (nx < 0 || ny < 0 || nx >= cellSide || ny >= cellSide) { ++off; continue; }
-                    const size_t ni = static_cast<size_t>(ny) * cellSide + nx;
-                    if (relief[ni]) continue;
-                    const uint8_t kc = keepOut[ni];
-                    if (kc & 8) ++walk; else if (kc & 4) ++road; else if (kc & 2) ++obj; else ++flat;
-                }
-            }
-        vlog("CLIFF-STOP: relief cells %ld; relief edges ending at: walkable %ld, road/cement %ld, object %ld, only flat (unflagged, nothing there) %ld, map edge %ld.", nrel, walk, road, obj, flat, off);
-    }
     std::vector<uint8_t> dense(static_cast<size_t>(quads) * quads, 0);
     for (int y = 0; y < cellSide; ++y)
         for (int x = 0; x < cellSide; ++x)
@@ -1086,7 +1068,6 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     // 0 also when the rock height is not bound (fallback, pending upload, Low preset) or no dense mesh can draw (the POM share would drop).
     const float cliffAmp = target ? 0.0f : cliffDisplaceAmp(s, feed, common.concreteDetail);
     common._csmPad0 = std::bit_cast<int32_t>(cliffAmp);
-    common._csmPad1 = mc2terrain::cliffTrialWord();
     std::memcpy(uboSpan.ptr, &common, sizeof(common));
     // Resolve on the render owner, before record_terrain copies a deferred plan.
     // A miss uses generic immediately, even when readiness changes mid-compile.
