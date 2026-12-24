@@ -169,6 +169,7 @@ long LogisticsData::updateAvailability()
 		if ( variant->isAvailable()  && !(variant->getID() >> 16 ))
 			oldMechAvailableCount++;
 		variant->setAvailable(0);
+		variant->named = false;
 	}
 
 	for (int i = 0; i < count; i++ )
@@ -246,6 +247,7 @@ long LogisticsData::updateAvailability()
 
 				if ( bRight )
 				{
+					variant->named = named.has( *variant );
 					variant->setAvailable( true );
 
 					if (  !(variant->getID() >> 16 ) )
@@ -561,6 +563,7 @@ void LogisticsData::appendAvailability(mc2::czstring pFileName, bool* availableA
 
 				if ( bRight )
 				{
+					variant->named = variant->named || named.has( *variant );
 					variant->setAvailable( true );
 					newAvailableCount++;
 					if (observation) { accepted("mech", "available", objectiveObservationQuote(mechName)); }
