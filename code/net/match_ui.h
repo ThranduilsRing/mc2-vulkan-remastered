@@ -17,8 +17,8 @@ constexpr OptionsDecision optionsDecision(const OptionsRequest& r) {
 class LeaveQuestion {
 public:
     bool open() const { return open_; }
-    // Once a frame, before the mission UI reads its keys. During an intro film and while a tutorial holds the UI the mission's key
-    // table does not run, so this reads Esc itself: in a film the first press skips (the film code sends the request), the next asks.
+    // Once a frame, before the mission UI reads its keys. During an intro film, while a tutorial holds the UI and while the question is up the
+    // mission's key table does not run, so this reads Esc itself: in a film the first press skips (the film code sends the request), the next asks.
     void frame(bool lobbyMatch, bool film, bool uiHeld, bool escDown, bool enterDown) {
         const bool esc = escDown && !escWas_, enter = enterDown && !enterWas_;
         escWas_ = escDown; enterWas_ = enterDown;
@@ -29,7 +29,7 @@ public:
         if (!esc) return;
         pressUsed_ = false;
         if (film && !open_ && !skipAsked_) { skipAsked_ = pressUsed_ = true; return; }
-        if (film || uiHeld) escape();
+        if (film || uiHeld || open_) escape();
     }
     // Esc out of the mission's key table (the order menu has had its own Esc by then).
     void escape() {

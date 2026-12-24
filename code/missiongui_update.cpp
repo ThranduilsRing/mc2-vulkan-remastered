@@ -357,6 +357,12 @@ void MissionInterfaceManager::update (void)
 			userInput->mouseOn();
 	}
 	
+	// The Leave question holds this UI on its own and never through guiFrozen, which belongs to the mission's scripts. A tutorial animation
+	// runs on (scripts wait for its end) but leaves the pointer to the question.
+	// The click that answers it is held back too, until its button is up again: it must not reach the map.
+	static bool questionUp = false;
+	questionUp = mc2::net::leaveQuestion.open() || (questionUp && (userInput->isLeftClick() || userInput->leftMouseReleased()
+		|| userInput->getMouseLeftButtonState() == MC2_MOUSE_DOWN));
 	if (animationRunning)
 	{
 		if (targetIsButton)
@@ -387,13 +393,13 @@ void MissionInterfaceManager::update (void)
 				float xDistThisFrame = xDistLeft / timeLeftToScroll * frameLength;
 				float yDistThisFrame = yDistLeft / timeLeftToScroll * frameLength;
 
-				userInput->setMousePos(realMouseX + xDistThisFrame, realMouseY+yDistThisFrame);
+				if (!questionUp) userInput->setMousePos(realMouseX + xDistThisFrame, realMouseY+yDistThisFrame);
 
 				timeLeftToScroll -= frameLength;
 			}
 			else
 			{
-				userInput->setMousePos(buttonPosX,buttonPosY);
+				if (!questionUp) userInput->setMousePos(buttonPosX,buttonPosY);
 
 				if (buttonNumFlashes)
 				{
@@ -444,13 +450,13 @@ void MissionInterfaceManager::update (void)
 				float xDistThisFrame = xDistLeft / timeLeftToScroll * frameLength;
 				float yDistThisFrame = yDistLeft / timeLeftToScroll * frameLength;
 
-				userInput->setMousePos(realMouseX + xDistThisFrame, realMouseY+yDistThisFrame);
+				if (!questionUp) userInput->setMousePos(realMouseX + xDistThisFrame, realMouseY+yDistThisFrame);
 
 				timeLeftToScroll -= frameLength;
 			}
 			else
 			{
-				userInput->setMousePos(buttonPosX,buttonPosY);
+				if (!questionUp) userInput->setMousePos(buttonPosX,buttonPosY);
 
 				if (buttonNumFlashes)
 				{
@@ -477,12 +483,18 @@ void MissionInterfaceManager::update (void)
 		return;		//Don't let anything else in the GUI run!!
 	}
 	
+	if (questionUp)
+	{
+		userInput->setMouseCursor(mState_NORMAL);
+		controlGui.update( isPaused() && !isPausedWithoutMenu(), false );
+		return;
+	}
+
 	//Tutorial has locked out the gui.  Move mouse to screen center and do nothing else!!
 	if (guiFrozen)
 	{
 		userInput->setMouseCursor(mState_TUTORIALS);
-		if (!mc2::net::leaveQuestion.open())	// the player must reach its buttons
-			userInput->setMousePos(Environment.screenWidth * 0.5f,Environment.screenHeight * 0.5f);
+		userInput->setMousePos(Environment.screenWidth * 0.5f,Environment.screenHeight * 0.5f);
 		controlGui.update( isPaused() && !isPausedWithoutMenu(), false );
 		return;
 	}

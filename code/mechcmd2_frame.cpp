@@ -379,18 +379,16 @@ bool enoughTime = true;
 long enoughCount = 0;
 
 // The Leave question is the mission's confirm box, the same LogisticsOKDialog the menu's quit question uses. The match goes on behind
-// it; the mission's own UI is frozen while it is up, so a click on it gives no order. Once a frame, beside the keys that LeaveQuestion
+// it; MissionInterfaceManager::update holds the mission's own UI while it is up, so a click on it gives no order. Once a frame, beside the keys that LeaveQuestion
 // reads itself (the dialog reads Enter and Esc too, with the same meaning).
 static void syncLeaveDialog()
 {
 	auto& question = mc2::net::leaveQuestion;
 	auto* dialog = LogisticsOKDialog::instance();
-	auto* ui = mission ? mission->missionInterface : nullptr;
-	static bool s_began = false, s_froze = false, s_escHeld = false, s_quiet = false;
+	static bool s_began = false, s_escHeld = false, s_quiet = false;
 	if (!question.open() || !dialog)
 	{
-		if (s_froze && ui) ui->freezeGUI(false);
-		s_began = s_froze = s_escHeld = s_quiet = false;
+		s_began = s_escHeld = s_quiet = false;
 		return;
 	}
 	if (!s_began)
@@ -399,11 +397,6 @@ static void syncLeaveDialog()
 		dialog->begin();
 		s_began = true;
 		s_escHeld = true;	// the Esc that opened the question is still down
-		if (ui && !ui->isHeldByTutorial())
-		{
-			ui->freezeGUI(true);
-			s_froze = true;
-		}
 	}
 	// The dialog also takes Esc (NO) on its release: the release of the press that opened the question must not close it again.
 	const bool escDown = userInput->getKeyDown(KEY_ESCAPE);
