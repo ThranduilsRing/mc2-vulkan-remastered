@@ -218,7 +218,7 @@ TEST_CASE("broken mod shared padding keeps authored elements and tail alignment"
         CHECK(screen.textCount == std::max(2L, count));
         CHECK(screen.editCount == std::max(2L, count));
         CHECK(screen.children.size() == static_cast<size_t>(std::max(0L, count)));
-        CHECK(diagnostics.size() == (count < 3 ? 1 : 0));
+        CHECK(diagnostics.size() == (count >= 1 && count < 3 ? 1 : 0));   // a block with count 0 is stock-exempt
         for (long i = 0; i < count; ++i) {
             const long shift = tail ? screen.staticCount - count : 0;
             CHECK(screen.statics[shift + i].initializedFrom == "CMStatic" + std::to_string(i));
