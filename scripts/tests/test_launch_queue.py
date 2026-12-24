@@ -902,6 +902,18 @@ def test_a_broken_counter_never_stops_a_game(lease, budget, answer):
     assert _granted()
 
 
+@pytest.mark.parametrize("text, started", [("", False), ("frame 1", True)])
+def test_a_game_that_wrote_no_line_is_marked_as_never_started(lease, monkeypatch, tmp_path, text, started):
+    monkeypatch.setattr(launch_queue, "_game_logs", [])
+    with open(tmp_path / "game.log", "w") as log:
+        launch_queue.game_started(log)
+        log.write(text)
+    row = launch_queue.Launch(at_exit=False)
+    row.granted()
+    row.end("FAIL")
+    assert bool(_rows(lease)[-1]["game_start"]) is started and _rows(lease)[-1]["game_start"] is not None
+
+
 def test_no_live_bundle_no_question(lease, budget, monkeypatch, tmp_path):
     budget("3 RUN REFUSED")
     with monkeypatch.context() as gate:
@@ -914,5 +926,5 @@ def test_no_live_bundle_no_question(lease, budget, monkeypatch, tmp_path):
 def test_pc_run_asks_for_whole_programs_without_taking_the_game_run(lease, budget):
     asked = budget("3 RUN REFUSED (pc_run unit)")
     with pytest.raises(launch_queue.RunRefused):
-        launch_queue.refuse_extra(rows=["build", "unit"])
-    assert "--rows build unit" in asked.read_text() and launch_queue.refuse_extra(rows=[]) is None and len(asked.read_text().splitlines()) == 1 and not launch_queue._counted["yes"] and _rows(lease) == []
+        launch_queue.refuse_extra(rows=["build", "unit"], root="E:/out/abc")
+    assert "--root E:/out/abc --rows build unit" in asked.read_text() and launch_queue.refuse_extra(rows=[]) is None and len(asked.read_text().splitlines()) == 1 and not launch_queue._counted["yes"] and _rows(lease) == []
