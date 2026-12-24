@@ -8,7 +8,7 @@ long (*ABLFile::closeCB) (void** file) = nullptr;
 bool (*ABLFile::eofCB) (void* file) = nullptr;
 long (*ABLFile::remainingCB) (void* file) = nullptr;
 long (*ABLFile::readCB) (void* file, unsigned char* buffer, long length) = nullptr;
-int32_t (*ABLFile::readIntCB) (void* file) = nullptr;
+ABLFile::IntegerReader ABLFile::readIntCB = nullptr;
 long (*ABLFile::readLongCB) (void* file) = nullptr;
 long (*ABLFile::readStringCB) (void* file, unsigned char* buffer) = nullptr;
 long (*ABLFile::readLineExCB) (void* file, unsigned char* buffer, long maxLength) = nullptr;
@@ -190,15 +190,11 @@ long ABLFile::writeByte (unsigned char val) {
 		return(writeByteCB(file, val));
 	return(0);
 }
-
-//-----------------------------------------------------------------------------
-
-long ABLFile::writeInt (int32_t val) {
-
-	if (file)
-		return(writeIntCB(file, val));
-	return(0);
-}
+auto ABLFile::writeInt(int32_t value) -> long
+{
+	// Preserve the host status, including a successful zero.
+	return file == nullptr ? 0L : writeIntCB(file, value);
+} // integer output
 
 //-----------------------------------------------------------------------------
 

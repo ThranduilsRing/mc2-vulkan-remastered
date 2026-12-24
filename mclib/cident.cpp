@@ -16,19 +16,9 @@
 #include "mc2_czstring.h"
 #include"heap.h"
 #include<ctype.h>
-
-#include"platform_windows.h"
-
-// sebi
-//#ifndef _MBCS
-#include<gameos.hpp>
-//#else
-//#include<assert.h>
-//#define gosASSERT assert
-//#define gos_Malloc malloc
-//#define gos_Free free
-//#endif
-#include "platform_str.h"
+#include<string.h>
+#include<gameos.hpp>	// gosASSERT, CharLower
+#include "platform_str.h" // path suffix comparison
 
 //---------------------------------------------------------------------------
 
@@ -73,8 +63,9 @@ void FullPathFileName::init (mc2::czstring dir_path, mc2::czstring name, mc2::cz
 		S_stricmp(fullName + strlen(fullName) - strlen(ext), ext) != 0))
 		strcat(fullName,ext);
 
-    if(!do_not_make_lower)
-	    CharLower(fullName);
+	if (do_not_make_lower)
+		return;
+	CharLower(fullName);
 }
 
 void FullPathFileName::changeExt (mc2::czstring from, mc2::czstring to)

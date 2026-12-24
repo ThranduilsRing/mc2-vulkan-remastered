@@ -120,7 +120,6 @@
 // ABL-OPCODE-BOUNDS-HARDEN gates and the ABL exec context (defined in mclib/ablxstd.cpp / ablexec.cpp).
 extern bool s_ablArgGuard;
 extern bool s_ablRuntimeSoftfail;
-extern int32_t     FileNumber;
 
 // Globals defined in ablmc2.cpp.
 extern MoverGroupPtr	CurGroup;

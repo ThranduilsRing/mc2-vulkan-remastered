@@ -1277,3 +1277,20 @@ TEST_CASE("mech loadout/1001 the type's own chassis keeps no name, a saved name 
     CHECK(BattleMech::savedChassisStem(*data, nullptr).empty());
     CHECK(BattleMech::savedChassisStem(*data, "other-test").empty());
 }
+
+#include <string>
+TEST_CASE("g06 component range and critical location boundaries") {
+    const char* ranges[] = {"Short", "MEDIUM", "long", "0"};
+    const long expected[] = {0, 1, 2, 255};
+    for (int i = 0; i < 4; ++i) {
+        MasterComponent component;
+        std::string row = std::string("1,EnergyWeapon,Test,1,1,1,1,1,1,1,") + ranges[i] +
+            ",No,Yes,3,No,Yes,6,No,Yes,0,0,0,0";
+        REQUIRE(component.initEXCEL(row.data(), 1.0f) == NO_ERR);
+        CHECK(component.getWeaponRange() == expected[i]);
+        const int spaces[] = {-1, 0, 3, -1, 0, 6, -1, 0};
+        for (int location = 0; location < 8; ++location)
+            CHECK(component.getCriticalSpacesReq(location) == spaces[location]);
+        for (int location : {-1, 8, 9}) CHECK(component.getCriticalSpacesReq(location) == -1);
+    }
+}

@@ -50,8 +50,11 @@ struct Fixture {
 	decltype(ABLFile::remainingCB) savedRemaining = ABLFile::remainingCB;
 	Fixture() {
 		current = this;
-		ABLi_init(65536, 20480, 20, 100, nullptr, open, close, eof, read, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
-			nullptr, nullptr, nullptr, [](long, const char* message) { current->fatal += message; });
+		ABLi_init(65536, 20480, 20, 100,
+			nullptr, open, close, eof, read,
+			nullptr, nullptr, nullptr, nullptr, // read integer, long, string, line
+			nullptr, nullptr, nullptr, nullptr, nullptr, // write callbacks
+			nullptr, [](long, const char* message) { current->fatal += message; });
 		ABLFile::remainingCB = remaining;
 	}
 	~Fixture() {
@@ -531,4 +534,73 @@ TEST_CASE("ABL script logs: the script-logs link of a save removed right after t
 	std::ifstream in(directory.root / "script-logs/campaign.sav", std::ios::binary);
 	CHECK(std::string(std::istreambuf_iterator<char>(in), {}) == "overwritten\n");
 #endif
+}
+
+namespace {
+void g06Arguments() {
+    ++calls;
+    CHECK(ABLi_popInteger() == -1);
+    CHECK(ABLi_popInteger() == INT32_MAX);
+    CHECK(ABLi_popInteger() == INT32_MIN);
+}
+void g06Peek() {
+    ++calls;
+    CHECK(ABLi_peekInteger() == -23);
+    const auto top = g_ablExec->tos;
+    ABLi_pokeInteger(71);
+    CHECK(g_ablExec->tos == top);
+}
+}
+TEST_CASE("g06 host integer argument ordering and extremes") {
+    Fixture fixture;
+    ABLi_addFunction("probe", false, nullptr, "i", probe);
+    ABLi_addFunction("arguments", false, "iii", nullptr, g06Arguments);
+    // The scanner accumulates literals in float; form exact extremes with integer arithmetic.
+    CHECK(run(fixture, "arguments(-1, 32767 * 65536 + 65535, -32767 * 65536 - 65536);") == 5);
+    CHECK(fixture.fatal.empty());
+}
+TEST_CASE("g06 peek and poke keep the slot and return the replacement") {
+    Fixture fixture;
+    ABLi_addFunction("replace", false, "i", "i", g06Peek);
+    fixture.sources["m.abl"] = "module m : integer;\nvar static integer result;\ncode\nresult = replace(-23);\nreturn(result);\nendmodule.\n";
+    const auto handle = ABLi_preProcess("m.abl");
+    REQUIRE(handle >= 0);
+    ABLModule m;
+    REQUIRE(m.init(handle) == ABL_NO_ERR);
+    calls = 0;
+    m.execute();
+    CHECK(calls == 1);
+    CHECK(m.getStaticData()[0].integer == 71);
+}
+TEST_CASE("g06 registration accepts null and twenty parameter codes and rejects unknown codes") {
+    Fixture fixture;
+    ABLi_addFunction("empty", false, nullptr, nullptr, pushesNothing);
+    ABLi_addFunction("twenty", false, "iiiiiiiiiiiiiiiiiiii", nullptr, pushesNothing);
+    CHECK(fixture.fatal.empty());
+    ABLi_addFunction("badparam", false, "z", nullptr, pushesNothing);
+    CHECK_FALSE(fixture.fatal.empty());
+    fixture.fatal.clear();
+    ABLi_addFunction("badreturn", false, nullptr, "z", pushesNothing);
+    CHECK_FALSE(fixture.fatal.empty());
+}
+
+namespace {
+void g06PopReference() { ++calls; *ABLi_popIntegerPtr() = -31; }
+void g06PeekReference() { ++calls; *ABLi_peekIntegerPtr() = 92; ABLi_pokeInteger(0); }
+}
+TEST_CASE("g06 integer pointers modify script storage") {
+    Fixture fixture;
+    ABLi_addFunction("popref", false, "I", nullptr, g06PopReference);
+    ABLi_addFunction("peekref", false, "I", "i", g06PeekReference);
+    fixture.sources["m.abl"] = "module m;\nvar static integer[1] a;\nstatic integer first;\nstatic integer second;\ncode\n"
+        "popref(a);\nfirst = a[0];\npeekref(a);\nsecond = a[0];\nendmodule.\n";
+    const auto handle = ABLi_preProcess("m.abl");
+    REQUIRE(handle >= 0);
+    ABLModule m;
+    REQUIRE(m.init(handle) == ABL_NO_ERR);
+    calls = 0;
+    m.execute();
+    CHECK(calls == 2);
+    CHECK(m.getStaticData()[1].integer == -31);
+    CHECK(m.getStaticData()[2].integer == 92);
 }

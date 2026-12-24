@@ -20,7 +20,6 @@
 #endif
 
 // Globals defined in ablxstd.cpp (or elsewhere in the engine) that the split pieces share.
-extern int32_t          FileNumber;
 extern StackItem*		stack;
 extern TypePtr			IntegerTypePtr;
 extern TypePtr			RealTypePtr;

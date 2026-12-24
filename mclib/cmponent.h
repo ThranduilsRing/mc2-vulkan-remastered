@@ -23,15 +23,7 @@
 #include "mc2_czstring.h"
 #include<string.h>
 
-// sebi: uncommented on Windows as well, not sure why it is commented, probabaly has something to do with mutibyte stuff
-//#ifndef _MBCS
 #include<gameos.hpp>
-//#else
-//#include<assert.h>
-//#define gosASSERT assert
-//#define gos_Malloc malloc
-//#define gos_Free free
-//#endif
 
 //***************************************************************************
 
@@ -205,8 +197,6 @@ class MasterComponent {
 
 		long initEXCEL (char* dataLine, float baseSensorRange);
 
-		long saveEXCEL (FilePtr file, unsigned char masterId,float baseSensorRange);
-
 		char* getName (void) {
 			return(&name[0]);
 		}
@@ -236,22 +226,11 @@ class MasterComponent {
 			return(health);
 		}
 
-		char getCriticalSpacesReq (long location) 
-		{
-			// sebi: ORIG BUG FIX
-			if ((location < 0) || (location > NUM_BODY_LOCATIONS))
-				return -1;
-
+		// -1: cannot be mounted there; 0: can; above 0: the number from the table.
+		char getCriticalSpacesReq (long location) {
+			if (location < 0 || location >= NUM_BODY_LOCATIONS)
+				return(-1);
 			return(criticalSpacesReq[location]);
-		}
-
-		void setCriticalSpacesReq (long location, char value) 
-		{
-			// sebi: ORIG BUG FIX
-			if ((location < 0) || (location > NUM_BODY_LOCATIONS))
-				return;
-
-			criticalSpacesReq[location] = value;
 		}
 
 		char getDisableLevel (void) {
@@ -572,7 +551,6 @@ class MasterComponent {
 		void multiplyWeaponRanges (float factor);
 
 		static long loadMasterList (mc2::czstring fileName, long numComponents, float baseSensorRange);
-		static long saveMasterList (mc2::czstring fileName, long numComponents,float baseSensorRange);
 
 		static long freeMasterList (void);
 
