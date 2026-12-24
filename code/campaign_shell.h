@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "mc2str.h"
 
 class LogisticsScreen;
 
@@ -150,6 +151,18 @@ inline bool hasWayOut( const Page& page, bool result )
 		return result ? it.action == "next" : it.action == "launch" || it.action == "mainmenu" || it.action.starts_with( "go:" );
 	} );
 }
+
+// [Variants] of a purchase file: a listed chassis that has a name here is sold in the named variants only.
+struct NamedVariants
+{
+	std::vector<std::string> names;
+	bool has( const auto& v ) const { return std::ranges::any_of( names, [&]( const std::string& n ) { return mc2::str::iequals( n, v.getName() ); } ); }
+	bool sells( const auto& v, const auto& all ) const
+	{
+		return names.empty() || has( v ) || std::ranges::none_of( all, [&]( const auto& o ) { return mc2::str::iequals( o->getFileName(), v.getFileName() ) && has( *o ); } );
+	}
+	void mark( auto& v ) const { v.named = v.named || has( v ); }   // several files may be on sale at once: a name in one of them counts
+};
 
 // Pictures, texts and included pages stay in the mod's data/ui/shell.
 inline bool inFolder( std::string_view file )

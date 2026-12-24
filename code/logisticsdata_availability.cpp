@@ -3,6 +3,7 @@
 // LogisticsData: updateAvailability, the front-end state dump and the availability append.
 // Declared in the class headers; shared names in logisticsdata_internal.h.
 #include "logisticsdata_internal.h"
+#include "campaign_shell.h"
 #include "mc2fmt.h"
 #include "mc2str.h"
 #include "package_chassis.h"
@@ -53,22 +54,14 @@ const mc2purchase::UnitTable& mc2purchase::unitTable()
 }
 
 namespace {
-// [Variants] of a purchase file: a listed chassis that has a name here is sold in the named variants only.
-struct NamedVariants
+mc2::shell::NamedVariants namedVariants( FitIniFile& file )
 {
-	std::vector<std::string> names;
-	explicit NamedVariants( FitIniFile& file )
-	{
-		char name[256];
-		if ( NO_ERR != file.seekBlock( "Variants" ) ) return;
-		for ( int i = 0; NO_ERR == file.readIdString( std::format( "Variant{}", i ).c_str(), name, sizeof( name ) - 1 ); ++i ) names.emplace_back( name );
-	}
-	bool has( const LogisticsVariant& v ) const { return std::ranges::any_of( names, [&]( const std::string& n ) { return mc2::str::iequals( n, v.getName() ); } ); }
-	template <class List> bool sells( const LogisticsVariant& v, const List& all ) const
-	{
-		return names.empty() || has( v ) || std::ranges::none_of( all, [&]( const auto& o ) { return mc2::str::iequals( o->getFileName(), v.getFileName() ) && has( *o ); } );
-	}
-};
+	mc2::shell::NamedVariants named;
+	char name[256];
+	if ( NO_ERR != file.seekBlock( "Variants" ) ) return named;
+	for ( int i = 0; NO_ERR == file.readIdString( std::format( "Variant{}", i ).c_str(), name, sizeof( name ) - 1 ); ++i ) named.names.emplace_back( name );
+	return named;
+}
 }
 
 long LogisticsData::updateAvailability()
@@ -218,7 +211,7 @@ long LogisticsData::updateAvailability()
 	long componentArray[255];
 	long componentCount;
 
-	const NamedVariants named( file );
+	const auto named = namedVariants( file );
 	file.seekBlock( "Mechs" );
 	for (int i = 0; i < 255; i++ )
 	{
@@ -247,7 +240,7 @@ long LogisticsData::updateAvailability()
 
 				if ( bRight )
 				{
-					variant->named = named.has( *variant );
+					named.mark( *variant );
 					variant->setAvailable( true );
 
 					if (  !(variant->getID() >> 16 ) )
@@ -530,7 +523,7 @@ void LogisticsData::appendAvailability(mc2::czstring pFileName, bool* availableA
 		}
 	}
 
-	const NamedVariants named( file );
+	const auto named = namedVariants( file );
 	file.seekBlock( "Mechs" );
 	int newAvailableCount = 0;
 	char chassisFileName[256];
@@ -563,7 +556,7 @@ void LogisticsData::appendAvailability(mc2::czstring pFileName, bool* availableA
 
 				if ( bRight )
 				{
-					variant->named = variant->named || named.has( *variant );
+					named.mark( *variant );
 					variant->setAvailable( true );
 					newAvailableCount++;
 					if (observation) { accepted("mech", "available", objectiveObservationQuote(mechName)); }

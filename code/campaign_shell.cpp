@@ -309,7 +309,7 @@ private:
 				if ( result && o->Priority() != 1 && o->ResourcePoints() == 0 ) continue;   // only a map marker
 				const bool done = result && o->ReportedStatus() == OS_SUCCESSFUL;
 				if ( done ) reward_ += o->ResourcePoints();
-				if ( result && !done && o->Priority() == 1 ) won_ = false;
+				if ( result && !done && o->Priority() == 1 && !page_.salvage ) won_ = false;   // a page that settles is told: lost_
 				Row& r = objectives_.emplace_back();
 				r.value = { { "name", o->LocalizedDescription() }, { "number", std::to_string( objectives_.size() ) }, { "primary", o->Priority() == 1 ? "1" : "" },
 					{ "reward", std::to_string( o->ResourcePoints() ) }, { "done", done ? "1" : "" } };
@@ -494,14 +494,14 @@ private:
 	void image( const std::string& art, const Rect& r, float part = 1 )
 	{
 		if ( art.empty() || !inFolder( art ) ) return;
-		auto [it, isNew] = textures_.try_emplace( art, 0 );
+		auto [it, isNew] = textures_.try_emplace( art );
 		if ( isNew )
 		{
 			const std::string path = std::string( kDir ) + art;
-			if ( fileExists( path.c_str() ) ) it->second = mc2::textures::load( path.c_str(), gos_Texture_Alpha, 0, 0, 0x2 );
+			if ( const DWORD node = fileExists( path.c_str() ) ? mc2::textures::load( path.c_str(), gos_Texture_Alpha, 0, 0, 0x2 ) : 0 ) it->second.reset( node );
 		}
 		if ( !it->second ) return;
-		if ( const auto id = mc2::textures::uiId( it->second ) ) GuiRuntime::DrawUiImage( id, r.x, r.y, r.w, r.h, 0, 0, part, 1, 0xffffffff );
+		if ( const auto id = mc2::textures::uiId( it->second.get() ) ) GuiRuntime::DrawUiImage( id, r.x, r.y, r.w, r.h, 0, 0, part, 1, 0xffffffff );
 	}
 
 	std::string textOf( const Item& it, const Row* row )
@@ -635,7 +635,7 @@ private:
 	LogisticsMech* lastMech_ = nullptr;
 	std::map<std::string, long, std::less<>> scroll_;
 	std::map<std::string, std::string, std::less<>> vars_, files_;
-	std::map<std::string, DWORD, std::less<>> textures_;
+	std::map<std::string, mc2::TextureRef, std::less<>> textures_;
 	std::vector<Row> objectives_, salvage_;
 	std::map<std::string, long, std::less<>> lost_units_;
 	std::vector<Marker> markers_;
@@ -712,8 +712,11 @@ void grantStart()
 			wanted = bar == wanted.npos ? std::string() : wanted.substr( bar + 1 );
 		}
 		if ( !v ) continue;
+		const auto before = ld->getInventory().size();
 		ld->addMechToInventory( v, pilot, 0 );
-		LogisticsMech* m = ld->getInventory().back();
+		const auto now = ld->getInventory();   // without foot infantry the campaign does not sell
+		if ( now.size() == before ) continue;
+		LogisticsMech* m = now.back();
 		if ( ld->canAddMechToForceGroup( m ) ) (void)ld->addMechToForceGroup( m, ++units );
 	}
 	// Without its units the campaign needs the money its own file gives.
