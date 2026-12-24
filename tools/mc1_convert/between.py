@@ -68,17 +68,11 @@ def purchase_entry(text: str) -> tuple[list[str], list[int], list[str]]:
 def chassis_parts(roots: list[Path], mechs: list[str]) -> set[int]:
     """Component ids the chassis carry: the game offers a chassis only when every part of it is on the list."""
     out: set[int] = set()
-    fst = {}
-    for root in roots:
-        if (root / "misc.fst").is_file():
-            from tools.mc2x_import.fst import decompress_entry, fst_entries
-            fst.update({n.lower().replace("\\", "/"): (o, c, r, z, d) for o, c, r, n, z, d in fst_entries(root / "misc.fst")})
+    from tools.mission_codec import Install
+    installs = [Install(r) for r in roots]
     for m in mechs:
         rel = f"data/objects/{m}.csv"
-        raw = next(((r / rel).read_bytes() for r in roots if (r / rel).is_file()), None)
-        if raw is None and rel in fst:
-            from tools.mc2x_import.fst import decompress_entry
-            raw = decompress_entry(*fst[rel])
+        raw = next((i.read(rel)[0] for i in installs if i.has(rel)), None)
         for row in csv.reader(io.StringIO((raw or b"").decode("latin-1"))):
             if row and re.match(r"Item\d+MasterId", row[0]) and len(row) > 4 and row[4].strip().isdigit():
                 out.add(int(row[4]))
@@ -234,16 +228,10 @@ def _film(mc1_root: Path, data: Path, name: str) -> str:
 
 def _pilots(data: Path, roots: list[Path], mfst: Mc1Fst, wanted: list[str]) -> None:
     """Every purchase-list warrior as a mc1_ warrior file and a pilots.csv that adds them to the stock roster."""
-    from tools.mc2x_import.fst import decompress_entry, fst_entries
+    from tools.mission_codec import Install
 
     from . import pilots
-    stock = {}
-    for root in roots:
-        for fst_name in ("misc.fst", "mission.fst"):
-            if (root / fst_name).is_file():
-                for o, c, r, n, z, d in fst_entries(root / fst_name):
-                    if n.lower() in ("data/objects/pilots.csv", "data/missions/warriors/pmwregular.fit"):
-                        stock.setdefault(n.lower(), decompress_entry(o, c, r, z, d).decode("latin-1"))
+    stock = {n: Install(roots[-1]).read(n)[0].decode("latin-1") for n in ("data/objects/pilots.csv", "data/missions/warriors/pmwregular.fit")}
     names = [ln.strip() for ln in stock["data/objects/pilots.csv"].splitlines() if ln.strip()]
     for who in wanted:
         src = mfst.read(f"data/missions/warriors/{who}.fit").decode("latin-1")
@@ -386,10 +374,10 @@ def prices(mc1_root: Path, mfst: Mc1Fst, objects: Path, variants: dict, stock_ro
     """MC1's part prices as lines of the mod's compbas_changes.csv, and in each 'Mech file the chassis price that gives MC1's shop price.
 
     Returns variant -> our price minus MC1's. The armour differs between A, W and J and our chassis has one price: the middle of what they ask for."""
-    from tools.mc2x_import.fst import decompress_entry, fst_entries
+    from tools.mission_codec import Install
     part = _mc1_part_prices(mc1_root)
     ours = {our: part[i] for i, our in (PARTS | CLAN_PARTS).items() if i in part} | {10: part[11]}   # one jet of ours for its three
-    table = next(decompress_entry(o, c, r, z, d) for o, c, r, n, z, d in fst_entries(Path(stock_root) / "misc.fst") if n.lower() == "data/objects/compbas.csv")
+    table = Install(Path(stock_root)).read("data/objects/compbas.csv")[0]
     lines, cost, kind = table.decode("latin-1").splitlines(), {}, {}
     for line in lines:
         c = line.split(",")
@@ -452,7 +440,7 @@ def set_title(fit: Path, stem: str, name: str) -> None:
             fit.write_bytes(new)
 
 
-def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path) -> dict:
+def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path, mods: Path | None = None) -> dict:
     """Everything between the missions for the campaign keys ('base', 'dm') into the mod folder's data directory."""
     from PIL import Image
 
@@ -518,7 +506,7 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path) -> dict
     everyone = sorted({Path(e.name).stem.lower() for e in mfst.entries if e.name.lower().startswith("data/missions/warriors/pmw") and e.name.lower().endswith(".fit")})
     faces = {f"mc1_{p}": _face(mfst.read(f"data/missions/warriors/{p}.fit").decode("latin-1")) for p in everyone}
     portraits(data, read_art, faces)
-    report["packs_locked"] = lock_packs(data, Path(stock_root) / "mods")
+    report["packs_locked"] = lock_packs(data, mods or Path(stock_root) / "mods")
     report["shell_missing"] = shell.write(read_art, faces, briefings, data / "ui" / "shell",
                                          json.loads(known.read_text(encoding="utf-8")) if known.is_file() else {})
     return report

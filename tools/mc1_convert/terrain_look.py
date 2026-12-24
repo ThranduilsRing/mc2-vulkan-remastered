@@ -180,8 +180,9 @@ def road_handles(elv, dat, body: list[bool]) -> np.ndarray:
     return out
 
 
-def cook_colormap(side, families, body, vheights, look, colours, lighting, cache=polyhaven_fetch.DEFAULT_CACHE, paint=None):
+def cook_colormap(side, families, body, vheights, look, colours, lighting, cache=None, paint=None):
     """(colormap, burnin) as (n, n, 3) uint8. ``look`` is "tinted" or "plain"."""
+    cache = cache or polyhaven_fetch.DEFAULT_CACHE
     sets = polyhaven_fetch.load_sets()
     used = sorted(set(families))
     polyhaven_fetch.require_cached(sets, cache, {sets["families"][f].get("alias_of", f) for f in used})
@@ -234,7 +235,7 @@ def _burnin(rgb: np.ndarray, vheights, side: int, n: int, lt: dict) -> np.ndarra
 
 
 def write_look(out_root: Path, stem: str, side, families, body, vheights, look, colours, lighting, with_control_map=False,
-               cache=polyhaven_fetch.DEFAULT_CACHE, paint=None) -> dict:
+               cache=None, paint=None) -> dict:
     """Write data/textures/<stem>.tga + .burnin.tga (and the control map) under ``out_root`` (the install data root)."""
     rgb, burnin = cook_colormap(side, families, body, vheights, look, colours, lighting, cache, paint)
     tex = out_root / "textures"

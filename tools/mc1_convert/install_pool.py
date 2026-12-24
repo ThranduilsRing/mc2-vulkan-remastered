@@ -1,7 +1,7 @@
 """Bring the non-stock stand-ins one MC1 mission uses into an MC2 install (queue lane 161).
 
 py -3 -m tools.mc1_convert.install_pool --install <port install> --scenario mis0101 \
-    --pool mco=E:/mc2-ref/campaign-mods/mco-compat --pool mco=E:/mc2-ref/campaign-mods/MechCommanderOmnitech [--dry-run]
+    --pool mco=<mco-compat> [--dry-run]
 
 For each stand-in row whose pool is not stock: append the pool's object2.pak packet to the install's loose
 data/objects/object2.pak at the next free id (the pool catalog is not a superset of the stock one, so the
@@ -273,12 +273,12 @@ def set_rounds(objects: Path, mc1_root: Path, stock_root: Path) -> dict[int, flo
     import csv
     import io
 
-    from tools.mc2x_import.fst import decompress_entry, fst_entries
+    from tools.mission_codec import Install
 
     from .between import CLAN_PARTS, PARTS
     from .fst import Mc1Fst
     mine, name = objects / "compbas_changes.csv", "data/objects/compbas.csv"
-    table = next(decompress_entry(o, c, r, z, d) for o, c, r, n, z, d in fst_entries(Path(stock_root) / "misc.fst") if n.lower() == name)
+    table = Install(Path(stock_root)).read(name)[0]
     lines = table.decode("latin-1").splitlines()
     text = Mc1Fst.open(Path(mc1_root) / "MISC.FST").read(name).decode("latin-1")
     mc1 = {int(c[0]): c for c in csv.reader(io.StringIO(text)) if len(c) > 23 and c[0].isdigit()}
@@ -333,25 +333,25 @@ def all_scenarios(mc1: Path) -> list[str]:
     return list(dict.fromkeys(e.scenario for k in ("base", "dm") for e in campaign_entries(mc1, k)))
 
 
-def main() -> None:
-    from .emit import STAND_INS_PATH
+def main(argv=None) -> None:
+    from .emit import load_stand_ins
     from .fit import parse_fit
     from .fst import Mc1Fst
     from .mission_src import read_mission
     from .content import load_pool_map
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--install", type=Path, required=True)
-    ap.add_argument("--mc1", type=Path, default=Path("A:/Games/MechCommander"))  # drive-path: ok owner's read-only MC1 install, PC-only tool
+    ap.add_argument("--mc1", type=Path, required=True)
     ap.add_argument("--scenario", action="append", required=True)
     ap.add_argument("--pool", action="append", default=[], help="NAME=ROOT (repeatable; first root wins per file)")
     ap.add_argument("--variant-base", type=Path, help="the pack loaded under the campaign (mc2x-compat): its csv rows stay in front of MC1's variants")
     ap.add_argument("--stock", type=Path, help="stock install (read only): also give each MC1 mech its own variant with MC1's weapons")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--allow-overwrite", action="store_true", help="let pool files replace differing stock files")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     if any(f in a.install.as_posix().lower() for f in FORBIDDEN):
         raise SystemExit(f"refusing {a.install}: port install only")
-    stand_ins = json.loads(STAND_INS_PATH.read_text(encoding="utf-8"))
+    stand_ins = load_stand_ins(a.mc1)
     fst = Mc1Fst.open(a.mc1 / "MISSION.FST")
     used = {}
     for sc in (all_scenarios(a.mc1) if "all" in a.scenario else a.scenario):

@@ -20,7 +20,7 @@ def test_reference_marker(cell, reference):
     assert max(abs(a - b) for a, b in zip(pos, reference)) <= 0.04
     raw = tacmap_packet(120, [False] * 14400,
                         [SimpleNamespace(cell=cell, anchored=True)])
-    pixels = np.asarray(Image.open(io.BytesIO(raw)))
+    pixels = np.asarray(Image.open(io.BytesIO(raw)).convert("RGB"))
     ys, xs = np.where(np.all(pixels == (165, 165, 160), axis=2))
     assert len(xs) == 9
     assert abs((xs.mean() + 0.5) / 128 - pos[0]) <= 1 / 128
@@ -30,7 +30,7 @@ def test_reference_marker(cell, reference):
 def test_inverse_sampling_and_void_markers():
     water = [r < 60 for r in range(120) for c in range(120)]
     raw = tacmap_packet(120, water, [SimpleNamespace(cell=(0, 0), anchored=True)])
-    pixels = np.asarray(Image.open(io.BytesIO(raw)))
+    pixels = np.asarray(Image.open(io.BytesIO(raw)).convert("RGB"))
     assert tuple(pixels[20, 100]) == (45, 80, 130)
     assert tuple(pixels[100, 20]) == (85, 105, 58)
     assert not np.any(np.all(pixels == (165, 165, 160), axis=2))
