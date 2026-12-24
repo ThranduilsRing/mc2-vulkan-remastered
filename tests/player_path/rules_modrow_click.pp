@@ -16,6 +16,11 @@ click 229 248
 wait 30
 click 554 435
 wait 200
+# VANILLA ONLY off, then ADVANCED: the full list
+click 400 145
+wait 30
+click 365 565
+wait 60
 shot {out}/rules_before.tga
 wait 20
 click 613 324
