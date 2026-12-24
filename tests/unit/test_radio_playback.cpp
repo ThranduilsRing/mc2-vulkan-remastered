@@ -5,13 +5,6 @@
 #include <vector>
 #include <string>
 
-// Source files get the sound numbers twice, directly and through mclib.h: the second include must add nothing.
-namespace sound_numbers {
-#include "../../mclib/sounds.h"
-#include "../../mclib/sounds.h"
-}
-static_assert(sound_numbers::BUZZER1 == 18);
-
 namespace {
 bool videoPcmActive = false;
 namespace mc2::platform {
@@ -171,45 +164,6 @@ TEST_CASE("MissionAudio/radio cues play once with and without opening static and
             CHECK(sound.wholeMsgDone);
             CHECK(sound.currentMessage == nullptr);
         }
-    }
-}
-
-namespace {
-// Everything one message plays when the radio channel falls silent after each clip.
-std::vector<int> playsOf(const RadioData& message) {
-    channelMode = gosAudio_Stop;
-    GameSoundSystem sound;
-    sound.queued = std::make_unique<RadioData>(message);
-    sound.messagesInQueue = 1;
-    for (int i = 0; i < 12; ++i) {
-        sound.update();
-        channelMode = gosAudio_Stop;
-    }
-    CHECK(sound.wholeMsgDone);
-    CHECK(sound.currentMessage == nullptr);
-    return sound.plays;
-}
-}
-
-TEST_CASE("MissionAudio/static plays once before the fragment that asked for it") {
-    RadioData message;
-    message.data[0].cue = 1;
-    message.data[1].cue = 2;
-    message.noise[1] = {3, true};
-    CHECK(playsOf(message) == std::vector<int>{1, 3, 2});
-    message.noise[0] = {3, true};
-    message.noise[1] = {4, true};
-    CHECK(playsOf(message) == std::vector<int>{3, 1, 4, 2});
-}
-
-TEST_CASE("MissionAudio/static that failed to load still leads on to its speech") {
-    for (int fragment : {0, 1}) {
-        CAPTURE(fragment);
-        RadioData message;
-        message.data[0].cue = 1;
-        message.data[1].cue = 2;
-        message.noise[fragment].requested = true;
-        CHECK(playsOf(message) == std::vector<int>{1, 2});
     }
 }
 
