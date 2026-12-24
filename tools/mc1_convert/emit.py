@@ -1,6 +1,6 @@
 """Assemble one converted MC1 scenario as an MC2 mission (T21): pak, fit, abl, includes, brains.
 
-The template tree (a stock MC2 data root such as A:/Games/mc2-srcdata, never v0.4) supplies the
+The template tree (a stock MC2 data root) supplies the
 terrain vertex sample and the camera, sky, weather and music FIT blocks.
 """
 
