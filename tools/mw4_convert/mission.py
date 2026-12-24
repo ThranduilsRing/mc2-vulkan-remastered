@@ -166,6 +166,9 @@ def terrain_types(materials, ground, n, side_m):
 ROW_STEP = 2  # cells between two units of a row (S9)
 
 
+MIN_FOE_WU = 800.0  # no enemy starts nearer than this to the first player unit (S12)
+
+
 def pick_spots(open_cells, enemies=3, lance=PLAYERS, near_wu=1500.0, far_wu=3000.0, level=None, foe_deg=0.0, row=False):
     """Player cells near the map centre and enemy cells 300 to 600 m away, all in the largest region
     and, where the map has room for it, on `level` ground. The first enemy lies `foe_deg` degrees south of
@@ -220,6 +223,8 @@ def pick_spots(open_cells, enemies=3, lance=PLAYERS, near_wu=1500.0, far_wu=3000
         raise MissionError("no room for the player units")
     if not foes:
         raise MissionError("no open ground 300 to 600 m from the player start for an enemy")
+    if min(np.hypot(*(np.array(f) - start)) * CELL_WU for f in foes) < MIN_FOE_WU:
+        raise MissionError("an enemy would start nearer than %d world units" % MIN_FOE_WU)
     as_int = lambda ps: [(int(r), int(c)) for r, c in ps]  # noqa: E731
     return as_int(players), as_int(foes), sizes
 
@@ -334,7 +339,7 @@ def run_overrides(mods, mechs):
     return files
 
 
-def mission_fit(template, stem, title, n, players, foes, chassis=None, water_wu=None):
+def mission_fit(template, stem, title, n, players, foes, chassis=None, water_wu=None, foe_chassis=None):
     from tools.mapgen.mission_writer import blocks, set_field
     t = blocks(template)
     missing = [k for k in (*KEEP, "part2", "part6", "team0objective1") if k not in t]
@@ -367,8 +372,10 @@ def mission_fit(template, stem, title, n, players, foes, chassis=None, water_wu=
             i, profile, brain))
         part = re.sub(r"^\[Part\d+\]", "[Part%d]" % i, t["part2" if mine else "part6"])
         values = {"Pilot": i, "PositionX": px, "PositionY": py, "SquadNum": i, "AlternativeStartIndex": 0}
-        if chassis and i <= len(chassis):
-            values.update(ObjectNumber=chassis[i - 1][1], CSVFile='"%s"' % chassis[i - 1][0], VariantNumber=VARIANT)
+        own = chassis[i - 1] if mine and chassis and i <= len(chassis) else None
+        own = own or (foe_chassis[i - len(players) - 1] if not mine and foe_chassis and i - len(players) <= len(foe_chassis) else None)
+        if own:
+            values.update(ObjectNumber=own[1], CSVFile='"%s"' % own[0], VariantNumber=VARIANT)
         out.append(edit(part, values))
     fx, fy = cell_world(*foes[0], n)
     goal = edit(t["team0objective1"], {
@@ -398,11 +405,12 @@ def _tga(rgb):
 
 
 def build(raster, ground, materials, stem, title, template_pak, template_fit, chassis=None, lance=PLAYERS,
-          enemies=3, foe_deg=0.0, placed=None, row=False, water_m=None):
+          enemies=3, foe_deg=0.0, placed=None, row=False, water_m=None, foe_chassis=None):
     """({relative path: bytes}, pak, report) of the whole mod; no file is written.
     `ground`/`materials` None: the map's own images could not be read, the ground is PLAIN_GROUND.
     `chassis`: (converted mech mod, object number), or a list of them: one for each of the first player units.
     `row`: the player units stand in one east-west row, the middle one first.
+    `foe_chassis`: the same for the enemy units, in order: a named enemy is a converted mech, the others stay stock (S12).
     `water_m`: the map's water level in metres (None: no water, the mission's level stays at -10000).
     `placed`: place_props() of the map's buildings and props: their cells are blocked, their records and files join."""
     from tools.mapgen.move_writer import build_move, validate_move
@@ -437,7 +445,7 @@ def build(raster, ground, materials, stem, title, template_pak, template_fit, ch
         raise MissionError(str(x)) from None
     packets = [terrain_packet(raster.heights, types, sample, water_wu), encode_objects(placed["records"] if placed else []),
                struct.pack("<i", 0), _tga(tac), *movement]
-    files = {**(placed["files"] if placed else {}), "data/missions/%s.fit" % stem: mission_fit(template_fit, stem, title, n, players, foes, chassis, water_wu),
+    files = {**(placed["files"] if placed else {}), "data/missions/%s.fit" % stem: mission_fit(template_fit, stem, title, n, players, foes, chassis, water_wu, foe_chassis),
              "data/missions/%s.abl" % stem:
                  ("module %s : integer;\ncode\n    return(0);\nendmodule.\n" % stem).encode("ascii"),
              "data/textures/%s.tga" % stem: _tga(colour),
@@ -445,7 +453,7 @@ def build(raster, ground, materials, stem, title, template_pak, template_fit, ch
              "data/campaign/%s.fit" % stem: campaign_fit(stem).encode("ascii"),
              "mod.json": (json.dumps({
                  "schema": "mc2-mod/1", "id": stem, "name": title, "version": "1.0.0", "type": "campaign",
-                 "dependencies": [c[0] for c in chassis] if chassis else [],
+                 "dependencies": list(dict.fromkeys(c[0] for c in [*(chassis or ()), *(foe_chassis or ())])),
                  "description": "Converted on this PC from the player's own files. Do not share."},
                  indent=2) + "\n").encode("ascii")}
     report = {"stem": stem, "n": n, "side_m": raster.side_m, "holes": raster.holes,

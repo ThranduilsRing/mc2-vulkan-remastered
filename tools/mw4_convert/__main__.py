@@ -1,5 +1,5 @@
 """py -3 -m tools.mw4_convert info <install> | heights <install> <map> --out <npz> | survey <install>
-   | mission <install> <map> --mc2 <MC2 install> --mods <mods folder> [--mech <mech>] [--mechs a,b,..] [--row] [--lance 1] [--enemies 1]
+   | mission <install> <map> --mc2 <MC2 install> --mods <mods folder> [--mech <mech>] [--mechs a,b,..] [--row] [--lance 1] [--enemies 1] [--foes a,b,..] [--convert]
    | mech <install> <mech> --mc2 <MC2 install> --mods <mods folder>
    | table <install> --mc2 <MC2 install> --out <TABLE.md>
 
@@ -112,11 +112,19 @@ def cmd_mission(a):
     stem = mission.stem_of(name)
     stock = Install(a.mc2)
     chassis = None
+    foe_chassis = None
     mechs = [m.lower() for m in ([a.mech] if a.mech else []) + (a.mechs.split(",") if a.mechs else [])]
-    if mechs:
+    foes = [m.lower() for m in (a.foes.split(",") if a.foes else [])]
+    if len(foes) > 8:
+        raise SystemExit("refused: at most 8 named enemies")
+    if mechs or foes:
         try:
             deps = tuple(mission.stem_of(m) for m in mechs)
-            for m in mechs:
+            deps += tuple(mission.stem_of(m) for m in foes)
+            for m in dict.fromkeys(mechs + foes) if a.convert else ():  # one command: a mech not yet converted is converted now (S12)
+                if not (Path(a.mods) / mission.stem_of(m) / "mod.json").is_file():
+                    cmd_mech(argparse.Namespace(install=a.install, mech=m, mc2=a.mc2, mods=a.mods))
+            for m in mechs + foes:
                 mission.require_files(a.mods, m, stock)
             ids = mission.chassis_ids(a.mods, deps)
             count = mission.object2_count(stock.read("data/objects/object2.pak")[0])
@@ -125,6 +133,7 @@ def cmd_mission(a):
                 number = a.mech_object if a.mech_object is not None and len(mechs) == 1 else mission.object_number(
                     count, ids, "mw4:" + m)
                 chassis.append((mission.stem_of(m), number))
+            foe_chassis = [(mission.stem_of(m), mission.object_number(count, ids, "mw4:" + m)) for m in foes]
         except (mission.MissionError, FileNotFoundError) as x:
             raise SystemExit("refused: %s" % x)
     core = open_vbd(Path(a.install) / "RESOURCE" / "core.mw4")
@@ -149,10 +158,10 @@ def cmd_mission(a):
     files, pak, report = mission.build(
         raster, ground, materials, stem, "MW4 " + name,
         stock.read("data/missions/mc2_01.pak")[0], stock.read("data/missions/mc2_01.fit")[0],
-        chassis, max(a.lance, len(mechs)) if a.row else a.lance, a.enemies, a.foe_bearing, placed, a.row,
-        mission.water_level_m(v, name))
-    if mechs:
-        files.update(mission.run_overrides(a.mods, mechs))
+        chassis or None, max(a.lance, len(mechs)) if a.row else a.lance, max(a.enemies, len(foes)), a.foe_bearing, placed, a.row,
+        mission.water_level_m(v, name), foe_chassis)
+    if mechs or foes:
+        files.update(mission.run_overrides(a.mods, list(dict.fromkeys(mechs + foes))))
     out = Path(a.mods) / stem
     mission.write(out, stem, files, pak)
     report["sha256"] = _sha256(out)
@@ -307,7 +316,9 @@ def main(argv=None):
     p.add_argument("--mechs", help="comma list of converted mechs: one for each of the first player units (S9)")
     p.add_argument("--row", action="store_true", help="the player units stand in one east-west row (up to 10), the camera at its middle")
     p.add_argument("--lance", type=int, default=1, choices=range(1, 11), help="player mechs (up to %d unless --row)" % mission.PLAYERS)
-    p.add_argument("--enemies", type=int, default=1, choices=range(1, 4), help="stock enemy mechs")
+    p.add_argument("--enemies", type=int, default=1, choices=range(1, 9), help="enemy mechs (stock unless named by --foes)")
+    p.add_argument("--convert", action="store_true", help="convert the named mechs that have no mod folder yet, in this command")
+    p.add_argument("--foes", help="comma list of converted mechs (from the mech command), up to 8: the enemies, in order (S12)")
     p.add_argument("--foe-bearing", type=float, default=0.0,
                    help="degrees south of east where the first enemy stands (a scripted run aims along it)")
     p.set_defaults(fn=cmd_mission)
