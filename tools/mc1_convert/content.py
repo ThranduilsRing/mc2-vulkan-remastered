@@ -39,7 +39,8 @@ def load_pool_map(install_root: Path) -> dict[str, int]:
 
 
 # MC1 component -> MC2 component, where MC2 removed the part or gave its number to another one; all others keep their number
-MC2_PART = {98: 113, 198: 213, 107: 103, 207: 203, 116: 110, 216: 210, 117: 111, 217: 211, 118: 112, 218: 212, 123: 124,
+# MC2 swapped the two Heavy Ultra AC20: 109 is the Clan one (ammo 212), 112 the Inner Sphere one (ammo 209).
+MC2_PART = {98: 113, 198: 213, 107: 103, 207: 203, 116: 110, 216: 210, 117: 111, 217: 211, 109: 112, 112: 109, 118: 109, 218: 212, 123: 124,
             126: 130, 226: 230, 133: 135, 233: 235, 139: 151, 143: 156, 147: 155}
 # first item row and number of rows of each body part in a mech csv (LA, RA, LT, RT, CT), and the csv's fixed placement table
 _ROWS = {"LeftArm": (22, 8), "RightArm": (30, 8), "LeftTorso": (38, 12), "RightTorso": (50, 12), "CenterTorso": (62, 10)}
