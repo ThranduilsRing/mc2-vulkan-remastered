@@ -7,6 +7,7 @@
 
 static const float RF_WU_PER_M = 5.0;      // 1 wu = 0.2 m
 static const float RF_CYCLE = 3.2;         // seconds a ripple lives: two phases of it, half a cycle apart, share the pixel
+static const float RF_DIR_STEP = 6.2831853 / 24.0;   // the directions a ripple pattern can lie in
 
 // xy = the flow (wu per second, bilinear: it fades toward the bank, where the land vertices are 0), 0 when the buffer has no such plane.
 float2 rfFlow(float2 wp, int side, float halfMap) {
@@ -51,24 +52,35 @@ RiverLook rfLook(float2 flow) {
 // Slope of the ripples the flow carries. Two phases half a cycle apart, each a noise field moved downstream by the flow and faded in and out
 // by a triangle, so the weights always add to 1 and nothing jumps or stretches. Streaks are longer where the water is fast. bank 0..1: near the
 // bank the ripples turn to run along it, stand closer together and a little steeper. strength: the variant (B quiet, C stronger).
+// One pattern has one direction and one size (1217): the noise is measured from the middle of the map, thousands of wu away, so a direction or a
+// size that changes from pixel to pixel winds it up into swirls. The pixel takes the nearest pattern; a short cross-fade joins it to the next.
 float2 rfRippleSlope(float2 wp, RiverLook r, float2 bankDir, float bank, float strength, float time, float footprint) {
     float2 dir = normalize(lerp(r.dir, bankDir, 0.6 * bank));
-    float2 side = float2(-dir.y, dir.x);
-    float Lu = lerp(24.0, 48.0, smoothstep(1.0, 2.0, r.speedMs)), Lw = lerp(12.0, 7.0, bank);   // a few metres, stretched along the river
-    float keep = smoothstep(1.5, 4.0, Lw / max(footprint, 1e-3));   // finer than the pixel: no sparkle, the water just gets its roughness
+    float turn = atan2(dir.y, dir.x) / RF_DIR_STEP;
+    float3 next = smoothstep(0.35, 0.65, float3(frac(turn), saturate(r.speedMs - 1.0), bank));   // direction, length, width
     float2 slope = float2(0.0);
-    for (int k = 0; k < 2; ++k) {
-        float ph = frac(time / RF_CYCLE + 0.5 * float(k));
-        float w = 1.0 - abs(2.0 * ph - 1.0);
-        float2 s = wp - r.dir * (r.speedMs * RF_WU_PER_M * RF_CYCLE * ph);
-        float2 q = float2(dot(s, dir) / Lu, dot(s, side) / Lw);
-        float seed = 17.3 * float(k);
-        const float e = 0.15;
-        float gu = (rfHeight(q + float2(e, 0.0), seed) - rfHeight(q - float2(e, 0.0), seed)) / (2.0 * e);
-        float gw = (rfHeight(q + float2(0.0, e), seed) - rfHeight(q - float2(0.0, e), seed)) / (2.0 * e);
-        slope += w * (dir * (gu / Lu) + side * (gw / Lw));
+    for (int j = 0; j < 8; ++j) {
+        const bool3 up = bool3((j & 1) != 0, (j & 2) != 0, (j & 4) != 0);
+        float part = (up.x ? next.x : 1.0 - next.x) * (up.y ? next.y : 1.0 - next.y) * (up.z ? next.z : 1.0 - next.z);
+        if (part <= 0.0) continue;   // most pixels take one pattern
+        float angle = (floor(turn) + (up.x ? 1.0 : 0.0)) * RF_DIR_STEP;
+        dir = float2(cos(angle), sin(angle));
+        float2 side = float2(-dir.y, dir.x);
+        float Lu = up.y ? 48.0 : 24.0, Lw = up.z ? 7.0 : 12.0;   // a few metres, stretched along the river
+        part *= smoothstep(1.5, 4.0, Lw / max(footprint, 1e-3));   // finer than the pixel: no sparkle, the water just gets its roughness
+        for (int k = 0; k < 2; ++k) {
+            float ph = frac(time / RF_CYCLE + 0.5 * float(k));
+            float w = part * (1.0 - abs(2.0 * ph - 1.0));
+            float2 s = wp - r.dir * (r.speedMs * RF_WU_PER_M * RF_CYCLE * ph);
+            float2 q = float2(dot(s, dir) / Lu, dot(s, side) / Lw);
+            float seed = 17.3 * float(k);
+            const float e = 0.15;
+            float gu = (rfHeight(q + float2(e, 0.0), seed) - rfHeight(q - float2(e, 0.0), seed)) / (2.0 * e);
+            float gw = (rfHeight(q + float2(0.0, e), seed) - rfHeight(q - float2(0.0, e), seed)) / (2.0 * e);
+            slope += w * (dir * (gu / Lu) + side * (gw / Lw));
+        }
     }
-    return slope * (4.0 * strength * keep * (1.0 + 0.6 * bank));
+    return slope * (4.0 * strength * (1.0 + 0.6 * bank));
 }
 
 // Broken foam: only where the water is fast, along the bank, in short torn streaks that run downstream. 0..1.

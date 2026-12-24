@@ -139,6 +139,20 @@ TEST_CASE("RiverFlow/a river runs down from the higher land, into a lake or the 
     checkRivers(f, side);
 }
 
+TEST_CASE("RiverFlow/a bay and a channel round an island stay still, a reach that leads off the map flows (1217)") {
+    const int side = 64;
+    std::vector<float> h(static_cast<size_t>(side) * side, 1.0f);
+    for (int y = 14; y < 50; ++y) for (int x = 14; x < 40; ++x) h[x + y * side] = 0.0f;
+    const auto lake = h;
+    for (int x = 40; x < 52; ++x) for (int y = 30; y < 32; ++y) h[x + y * side] = 0.0f;   // a bay 12 long, 2 wide
+    CHECK(flowOf(h, side).rivers.empty());
+    for (int x = 52; x < side; ++x) for (int y = 30; y < 32; ++y) h[x + y * side] = 0.0f;   // it goes on to the map edge
+    CHECK(flowOf(h, side).rivers.size() == 1);
+    h = lake;
+    for (int y = 20; y < 44; ++y) for (int x = 17; x < 36; ++x) h[x + y * side] = 1.0f;     // the island leaves a channel of 3 at the west side
+    CHECK(flowOf(h, side).rivers.empty());
+}
+
 TEST_CASE("RiverFlow/a ford of up to 3 vertices does not cut the river; a wide lake is no river") {
     const int side = 64;
     auto h = straight(side, true);
@@ -147,6 +161,7 @@ TEST_CASE("RiverFlow/a ford of up to 3 vertices does not cut the river; a wide l
     CHECK(f.rivers.size() == 1);
     checkRivers(f, side);
     for (int x = 33; x <= 36; ++x) h[x + 30 * side] = h[x + 31 * side] = 1.0f;   // 4: two rivers
+    for (int x = 0; x < side; ++x) h[x + 31 * side] = 1.0f;                      // (one vertex wide, so that each half is long enough to be a stream)
     CHECK(flowOf(h, side).rivers.size() == 2);
     std::vector<float> lake(static_cast<size_t>(side) * side, 1.0f);
     for (int y = 10; y < 50; ++y) for (int x = 10; x < 50; ++x) lake[x + y * side] = 0.0f;
