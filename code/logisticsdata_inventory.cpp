@@ -230,6 +230,8 @@ std::expected<void, int> LogisticsData::sellMech( LogisticsMech* pVar )
 		{
 			if ( instance->currentlyModifiedMech == iter->get() )
 				instance->cancelMechModfications();
+			// Copies differ only in their damage: the one the player picked gives its own to the copy that goes, and the pages' pointers stay good.
+			if ( iter->get() != pVar && !pVar->getForceGroup() ) std::swap( (*iter)->damage, pVar->damage );
 			int cost = static_cast<int>( std::max( 0L, (*iter)->getCost() - repairCost( **iter ) ) );	// a damaged unit is worth its repair less
 			(*iter)->setPilot( nullptr );
 			instance->inventory.erase( std::next( iter ).base() );

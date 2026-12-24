@@ -728,7 +728,7 @@ private:
 		}
 		else if ( verb == "sell" && selected_.mech && !selected_.mech->getForceGroup() )
 		{
-			if ( ld->sellMech( selected_.mech ) ) { selected_ = {}; lastMech_ = nullptr; }   // another copy of the variant may be the one that went
+			if ( ld->sellMech( selected_.mech ) ) { selected_ = {}; lastMech_ = nullptr; }
 		}
 		else if ( verb == "deploy" && selected_.mech && !selected_.mech->getForceGroup() )
 		{

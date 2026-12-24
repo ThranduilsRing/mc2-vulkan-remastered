@@ -311,6 +311,7 @@ void MechPurchaseScreen::begin()
 
 	oldCBillsAmount = LogisticsData::instance->getCBills();
 	openingCBills = LogisticsData::instance->getCBills();
+	openingStock = LogisticsData::instance->extra.stock;
 
 
 	for (auto & mechElem : mechList)
@@ -392,8 +393,12 @@ void MechPurchaseScreen::end()
 			// The overload above never sets colors: carry the snapshot colors onto the mech it just appended.
 			auto restored = LogisticsData::instance->getInventory();
 			if ( !restored.empty() )
+			{
 				restored.back()->setColors( base, color1, color2 );
+				restored.back()->damage = prevInventoryElem.damage;
+			}
 		}
+		LogisticsData::instance->extra.stock = openingStock;
 		// Cancel returns the opening balance exactly; selling a purchase that was free (infinite money) must not pay out.
 		if ( openingCBills )
 			LogisticsData::instance->addCBills( *openingCBills - LogisticsData::instance->getCBills() );

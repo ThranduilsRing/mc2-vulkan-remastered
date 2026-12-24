@@ -13,10 +13,13 @@
 // It rides as one block [CampaignExtra] in the campaign save, and only when the campaign file says SaveExtra in [Linear]. Policy:
 //  * A campaign without that line writes nothing: its save is byte-identical to one from a build without this file.
 //  * A missing or damaged block never refuses a load: what cannot be read has its default.
+//  * A line never grows new fields (an older build would misread it): new data gets a new key. No line is longer than maxLine, the file
+//    reader cuts longer ones and could then take the rest for a block header.
 //  * Lines this build does not know (a newer build's) are written back as they are, up to maxUnread bytes; more is dropped with a log line.
 namespace mc2::extra {
 inline constexpr long blockVersion = 1;
 inline constexpr std::size_t maxUnread = 64 * 1024;
+inline constexpr std::size_t maxLine = 240, maxNote = 4096;
 inline constexpr int maxWounds = 5;   // the sixth kills
 
 struct Rates { long armor = 0, structure = 0, engine = 0; };   // C-Bills for one point, one hit
@@ -33,7 +36,11 @@ struct Damage
 	int armorLost() const { return sum( armor ); }
 	int structureLost() const { return sum( structure ); }
 	bool any() const { return armorLost() || structureLost() || engine || wreck; }
-	long cost( const Rates& r ) const { return armorLost() * r.armor + structureLost() * r.structure + engine * r.engine; }
+	long cost( const Rates& r ) const
+	{
+		const long long c = static_cast<long long>( armorLost() ) * r.armor + static_cast<long long>( structureLost() ) * r.structure + static_cast<long long>( engine ) * r.engine;
+		return static_cast<long>( std::clamp( c, 0LL, 2'000'000'000LL ) );
+	}
 	bool operator==( const Damage& ) const = default;
 };
 
@@ -46,17 +53,17 @@ struct State
 	std::map<std::string, long, std::less<>> wounds;  // pilot file -> points, only hurt ones; as mechs
 	std::map<std::string, long, std::less<>> stock;   // variant name -> pieces left in the shop
 	std::map<std::string, std::string, std::less<>> values;   // the campaign's own notes, such as week = 3 (set())
-	std::string addedFor;                             // the purchase file whose pieces were added last
+	long stockStages = 0;                             // so many stages of the campaign have added their pieces to the stock
 	long lastBonus = 0;
 	std::string unread;                               // lines of a newer build
 	int bad = 0;                                      // lines that could not be used (not saved)
 	bool dropped = false;                             // unread was larger than maxUnread (not saved)
 
 	std::string get( std::string_view name ) const { const auto f = values.find( name ); return f == values.end() ? std::string() : f->second; }
-	// An empty value removes the note. False = a name with a space, a quote or a line end, too long, or too many notes.
+	// An empty value removes the note; any character is allowed. False = the name or value is too long, or there are too many notes.
 	bool set( std::string_view name, std::string_view value )
 	{
-		if ( name.empty() || name.size() > 64 || value.size() > 256 || name.find_first_of( " \"\r\n" ) != name.npos || value.find_first_of( "\"\r\n" ) != value.npos ) return false;
+		if ( name.empty() || name.size() > 48 || value.size() > maxNote ) return false;
 		if ( value.empty() ) { if ( const auto f = values.find( name ); f != values.end() ) values.erase( f ); return true; }
 		if ( values.size() >= 256 && !values.contains( name ) ) return false;
 		values[std::string( name )] = value;
@@ -64,23 +71,57 @@ struct State
 	}
 };
 
+namespace detail {
+// Notes are written as plain letters; everything the file format could trip over is %XX.
+inline std::string escaped( unsigned char c )
+{
+	const bool plain = c > ' ' && c < 0x7f && c != '%' && c != '[' && c != ']' && c != '"' && c != '=';
+	return plain ? std::string( 1, static_cast<char>( c ) ) : std::format( "%{:02X}", c );
+}
+inline bool unescape( std::string_view text, std::string& out )
+{
+	for ( std::size_t i = 0; i < text.size(); ++i )
+	{
+		if ( text[i] != '%' ) { out += text[i]; continue; }
+		unsigned c = 0;
+		if ( i + 2 >= text.size() ) return false;
+		if ( const auto r = std::from_chars( text.data() + i + 1, text.data() + i + 3, c, 16 ); r.ec != std::errc() || r.ptr != text.data() + i + 3 ) return false;
+		out += static_cast<char>( c );
+		i += 2;
+	}
+	return true;
+}
+}
+
 inline std::string write( const State& s )
 {
-	std::string out = std::format( "l Version = {}\r\nst AddedFor = \"{}\"\r\nl LastBonus = {}\r\n", std::max( s.version, blockVersion ), s.addedFor, s.lastBonus );
+	std::string out = std::format( "l Version = {}\r\nl StockStages = {}\r\nl LastBonus = {}\r\n", std::max( s.version, blockVersion ), s.stockStages, s.lastBonus );
+	const auto add = [&out]( const std::string& line ) { if ( line.size() <= maxLine ) out += line; };
 	int n = 0;
 	for ( const MechRow& m : s.mechs )
 	{
-		out += std::format( "st Mech{} = \"{}", n++, m.entry );
-		for ( const int p : m.damage.armor ) out += std::format( " {}", p );
-		for ( const int p : m.damage.structure ) out += std::format( " {}", p );
-		out += std::format( " {} {} {} {} {}\"\r\n", m.damage.engine, m.damage.wreck, m.damage.armorFull, m.damage.structureFull, m.variant );
+		std::string line = std::format( "st Mech{} = \"{}", n++, m.entry );
+		for ( const int p : m.damage.armor ) line += std::format( " {}", p );
+		for ( const int p : m.damage.structure ) line += std::format( " {}", p );
+		add( line + std::format( " {} {} {} {} {}\"\r\n", m.damage.engine, m.damage.wreck, m.damage.armorFull, m.damage.structureFull, m.variant ) );
 	}
 	n = 0;
-	for ( const auto& [name, points] : s.wounds ) out += std::format( "st Pilot{} = \"{} {}\"\r\n", n++, points, name );
+	for ( const auto& [name, points] : s.wounds ) add( std::format( "st Pilot{} = \"{} {}\"\r\n", n++, points, name ) );
 	n = 0;
-	for ( const auto& [name, count] : s.stock ) out += std::format( "st Shop{} = \"{} {}\"\r\n", n++, count, name );
+	for ( const auto& [name, count] : s.stock ) add( std::format( "st Shop{} = \"{} {}\"\r\n", n++, count, name ) );
 	n = 0;
-	for ( const auto& [name, value] : s.values ) out += std::format( "st Value{} = \"{} {}\"\r\n", n++, name, value );
+	for ( const auto& [name, value] : s.values )   // a long note takes several lines of the same name
+	{
+		std::string key, piece;
+		for ( const unsigned char c : name ) key += detail::escaped( c );
+		for ( std::size_t i = 0; i < value.size(); ++i )
+		{
+			piece += detail::escaped( static_cast<unsigned char>( value[i] ) );
+			if ( i + 1 < value.size() && key.size() + piece.size() < 210 ) continue;
+			add( std::format( "st Value{} = \"{} {}\"\r\n", n++, key, piece ) );
+			piece.clear();
+		}
+	}
 	return out + s.unread;
 }
 
@@ -124,7 +165,7 @@ inline State read( std::string_view body )
 		};
 		if ( key == "Version" ) number( blockVersion, 1'000'000, s.version );
 		else if ( key == "LastBonus" ) number( 0, 100'000'000, s.lastBonus );
-		else if ( key == "AddedFor" ) { if ( text ) s.addedFor = value; else ++s.bad; }
+		else if ( key == "StockStages" ) number( 0, 9999, s.stockStages );
 		else if ( detail::numbered( key, "Mech" ) )
 		{
 			MechRow m;
@@ -141,7 +182,9 @@ inline State read( std::string_view body )
 		else if ( detail::numbered( key, "Value" ) )
 		{
 			const auto gap = value.find( ' ' );
-			if ( !text || gap == value.npos || gap + 1 == value.size() || !s.set( value.substr( 0, gap ), value.substr( gap + 1 ) ) ) ++s.bad;
+			std::string name, note;
+			if ( !text || gap == value.npos || gap + 1 == value.size() || !detail::unescape( value.substr( 0, gap ), name ) || !detail::unescape( value.substr( gap + 1 ), note )
+				|| !s.set( name, s.get( name ) + note ) ) ++s.bad;
 		}
 		else if ( detail::numbered( key, "Pilot" ) || detail::numbered( key, "Shop" ) )
 		{
