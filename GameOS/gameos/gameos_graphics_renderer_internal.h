@@ -81,9 +81,6 @@ class gosRenderer {
         void getTextPos(int& x, int& y) { x = textCursor_.x; y = textCursor_.y; }
         void setTextRegion(int Left, int Top, int Right, int Bottom) { textRegion_ = {Left, Top, Right, Bottom}; }
 
-        int getTextRegionWidth() { return textRegion_.right - textRegion_.left; }
-        int getTextRegionHeight() { return textRegion_.bottom - textRegion_.top; }
-
         void setupViewport(bool FillZ, float ZBuffer, bool FillBG, DWORD BGColor, float top, float left, float bottom, float right,
                            bool ClearStencil = 0, DWORD StencilValue = 0) {
             clearRequest_ = {FillZ, ZBuffer, FillBG, BGColor, ClearStencil, StencilValue};
@@ -366,7 +363,9 @@ class gosRenderer {
         bool probeDrawableSize(int* w, int* h) {
             if (!win_h_)
                 return false;
-            graphics::get_drawable_size(win_h_, w, h);
+            const graphics::PixelExtent area = graphics::drawable_extent(win_h_);
+            *w = area.width;
+            *h = area.height;
             return true;
         }
 
@@ -454,6 +453,15 @@ class gosRenderer {
         gosTextAttribs textAttribs_;
         TextCursor textCursor_;
         TextRegion textRegion_;
+        // Whole pixels. A region size may be 0 or negative; the caller checks.
+        struct TextLayoutPx
+        {
+            int lineHeight;
+            int baseline; // from the top of the line
+            int regionWidth;
+            int regionHeight;
+        };
+        TextLayoutPx measureTextLayout(const gosFont& font) const;
 
         // what setupViewport last asked for: which buffers to clear, and the 0..1 target rectangle
         struct ClearRequest {

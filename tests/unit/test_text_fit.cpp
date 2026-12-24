@@ -1,6 +1,7 @@
 // gosRenderer::drawText bounded-region fit math (GameOS/gameos/text_fit.h).
 #include "doctest.h"
 #include "text_fit.h"
+#include "text_line_count.h"
 
 using mc2::textfit::fitLines;
 
@@ -132,4 +133,32 @@ TEST_CASE("wrapped font follows the supplied multibyte character steps")
     };
     const auto lead = [](unsigned char byte) { return byte == 0x81; };
     CHECK(mc2::gui::wrappedLineCount(text, 10, width, next, lead) == 4);
+}
+
+TEST_CASE("wrapped line count follows the break finder")
+{
+	int calls = 0;
+	// Stand-in: a line ends after '\n', or where the text ends.
+	auto afterNewline = [&calls](const char* text, int count) {
+		++calls;
+		int used = 0;
+		while (used < count)
+		{
+			if (text[used++] == '\n')
+				break;
+		}
+		return used;
+	};
+
+	CHECK(countLinesWith("", 0, afterNewline) == 0);
+	CHECK(calls == 0);
+	CHECK(countLinesWith("one", 3, afterNewline) == 1);
+	CHECK(countLinesWith("one\ntwo\nsix", 11, afterNewline) == 3);
+	CHECK(countLinesWith("one\ntwo", 4, afterNewline) == 1); // stops at the given length
+
+	// The second break returns 0: the first line still counts and the loop ends.
+	calls = 0;
+	auto stuckAfterFirst = [&calls](const char*, int) { return ++calls == 1 ? 2 : 0; };
+	CHECK(countLinesWith("abcdef", 6, stuckAfterFirst) == 1);
+	CHECK(calls == 2);
 }

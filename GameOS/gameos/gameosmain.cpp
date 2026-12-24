@@ -388,7 +388,7 @@ extern bool g_disable_quads;   // owned by the quad renderer
 //       `Environment.screenWidth = width_` rewrite un-clamps on the first
 //       mode change if the gos_SetScreenMode clamp is lost).
 //   (b) drawable validity + freshness — the cached Environment.drawable* is
-//       positive and matches a fresh graphics::get_drawable_size probe.
+//       positive and matches a fresh graphics::drawable_extent probe.
 //       3-frame grace: the cache refreshes only in handleEvents, so a
 //       WM-initiated resize between events must not false-fatal.
 //   (c) #49 windowed oracle — an MC2_WINDOWED boot with MC2_WIDTH/MC2_HEIGHT
@@ -672,9 +672,8 @@ void graphics::redraw_loading_screen()
     // Match the scene targets to the drawable as draw_screen does. A load can run before the first draw_screen (--mission), with targets still at the
     // window's point size; on a HiDPI drawable the composite then declines every loading present and the 240-frame budget ends the session.
     if (pp) {
-        int drawW = 0, drawH = 0;
-        graphics::get_drawable_size(g_loadingWindow, &drawW, &drawH);
-        pp->resize(drawW, drawH);
+        const graphics::PixelExtent area = graphics::drawable_extent(g_loadingWindow);
+        pp->resize(area.width, area.height);
     }
     // The startup splash stays off the scene begin: it would decode the 4K menu sky before the first image, a multi-second wait.
     const bool splash = (g_loadingDraw == startupSplashDraw);
@@ -1072,9 +1071,8 @@ int gameos_main(int argc, char** argv)
     // Set it explicitly here as well so the very first frame is correct even before
     // the first NewFrame call, and FramebufferScale is initialised for HiDPI paths.
     {
-        int fbW = 0, fbH = 0;
-        graphics::get_drawable_size(win, &fbW, &fbH);
-        GuiRuntime::NotifyResize(fbW, fbH, Environment.screenWidth, Environment.screenHeight);
+        const graphics::PixelExtent area = graphics::drawable_extent(win);
+        GuiRuntime::NotifyResize(area.width, area.height, Environment.screenWidth, Environment.screenHeight);
     }
     }
 #endif

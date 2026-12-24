@@ -62,14 +62,15 @@ SDL_Window* getSDLWindow() noexcept { return g_sdl_window; }
 static bool s_bannerEnabled = true;
 
 // What a RenderWindowHandle points at; the SDL window stays null until the window is created.
-struct RenderWindow {
-    SDL_Window* sdl = nullptr;
+struct HostWindow
+{
+	SDL_Window* sdlWindow = nullptr;
 };
 
 static SDL_Window* sdl_of(RenderWindowHandle handle)
 {
     assert(handle);
-    return handle->sdl;
+    return handle->sdlWindow;
 }
 
 // Logs the current SDL error under a caller label; returns false so a failing path can return it directly.
@@ -168,8 +169,8 @@ void show_window(RenderWindowHandle rw_handle)
 {
     if (!g_show_deferred) return;
     g_show_deferred = false;
-    if (auto* rw = static_cast<RenderWindow*>(rw_handle)) {
-        show_and_verify_boot(rw->sdl);   // only after the show is the fullscreen size real; before it the drawable is the creation size
+    if (auto* rw = static_cast<HostWindow*>(rw_handle)) {
+        show_and_verify_boot(rw->sdlWindow);   // only after the show is the fullscreen size real; before it the drawable is the creation size
     }
 }
 
@@ -471,9 +472,9 @@ void enforce_window_offscreen(RenderWindowHandle rw_handle)
 {
     if (!window_offscreen_requested())
         return;
-    RenderWindow* rw = static_cast<RenderWindow*>(rw_handle);
+    HostWindow* rw = static_cast<HostWindow*>(rw_handle);
     if (rw)
-        apply_offscreen_position(rw->sdl);
+        apply_offscreen_position(rw->sdlWindow);
 }
 
 void window_checkpoint(std::string_view why, bool restore)
@@ -554,7 +555,7 @@ static void apply_window_icon(SDL_Window* window)
 
 static void begin_fullscreen_state(SDL_Window* win, bool createdFullscreen, unsigned startupW, unsigned startupH);   // below: the saved size as the exclusive mode
 
-RenderWindow* create_window(const char* title, int width, int height, bool windowed_hint)
+HostWindow* create_window(const char* title, int width, int height, bool windowed_hint)
 {
     // DPI awareness is declared first thing in main() (gameosmain.cpp), before the swapchain probe's hidden window locks the
     // per-process DPI context; MC2_DPI_UNAWARE=1 restores the legacy behaviour.
@@ -635,7 +636,7 @@ RenderWindow* create_window(const char* title, int width, int height, bool windo
         fflush(stdout);
     }
 
-    RenderWindow* created = new RenderWindow{sdlWin};
+    HostWindow* created = new HostWindow{sdlWin};
     g_sdl_window = sdlWin;
     g_window_thread = SDL_GetCurrentThreadID();
     note_window_pumped();
@@ -819,16 +820,6 @@ void apply_pending_fullscreen(SDL_Window* window)
     ctl.applyPending();   // the same entry and failure handling as the immediate toggle
 }
 
-// True when the primary display offers exactly width x height in the pixel format the bpp selects.
-bool is_mode_supported(int width, int height, int bpp)
-{
-    const SDL_PixelFormat wanted = bpp == 16 ? SDL_PIXELFORMAT_RGB565 : SDL_PIXELFORMAT_XRGB8888;
-    SDL_DisplayMode nearest;
-    if (!SDL_GetClosestFullscreenDisplayMode(SDL_GetPrimaryDisplay(), width, height, 0.0f, false, &nearest))
-        return report_sdl_failure("resize_window");
-    return nearest.w == width && nearest.h == height && nearest.format == wanted;
-}
-
 // get_window_display_index / get_num_display_modes / get_display_mode_by_index moved to Platform/WindowInput.cpp (R1-window).
 }  // namespace graphics
 
@@ -850,13 +841,16 @@ bool is_window_fullscreen(RenderWindowHandle handle) {
     return (SDL_GetWindowFlags(sdl_of(handle)) & SDL_WINDOW_FULLSCREEN) != 0;
 }
 
-void get_drawable_size(RenderWindowHandle handle, int* width, int* height) {
-    assert(handle && width && height);
-    SDL_GetWindowSizeInPixels(handle->sdl, width, height);
+PixelExtent drawable_extent(RenderWindowHandle window)
+{
+	PixelExtent extent;
+	if (!SDL_GetWindowSizeInPixels(sdl_of(window), &extent.width, &extent.height))
+		return {};
+	return extent;
 }
 
 void destroy_window(RenderWindowHandle handle) {
-    SDL_Window* const win = handle->sdl;
+    SDL_Window* const win = handle->sdlWindow;
     if (win == g_sdl_window)
         set_mouse_grab(false);
     mc2::platform::ShowCursor(true);

@@ -580,10 +580,9 @@ void frameCameraPark(graphics::RenderWindowHandle win) {
             // so we resolve the FBO lazily only when one of them is active.
             if (gos::visual_capture::active()) {
                 // The shown image is the VK present: capture_to() queues a present readback (the GL scene FBO is not read any more).
-                int vkW = 0, vkH = 0;
-                graphics::get_drawable_size(win, &vkW, &vkH);
-                if (vkW > 0 && vkH > 0)
-                    gos::visual_capture::onPostRenderFrame(g_mc2RenderFrame, vkW, vkH);
+                const graphics::PixelExtent area = graphics::drawable_extent(win);
+                if (area.width > 0 && area.height > 0)
+                    gos::visual_capture::onPostRenderFrame(g_mc2RenderFrame, area.width, area.height);
             }
         }
 }

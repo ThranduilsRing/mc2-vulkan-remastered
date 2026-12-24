@@ -6,7 +6,7 @@
 #include <string>
 #include <utility>
 #include "text_fit.h"
-#include "ui_chrome_sheets.h"
+#include "text_line_count.h"
 #include "tune_mode_state.h"
 #include "mc2fmt.h"
 #include "mc2_diag_verbose.h"
@@ -96,17 +96,11 @@ int findTextBreak(const char* text, const int count, const gosFont* font, const 
 }
 
 // Number of lines the text needs in a region of the given width.
-int calcTextHeight(const char* text, const int count, const gosFont* font, int region_width)
+static int countWrappedLines(const char* text, int length, const gosFont* font, int regionWidth)
 {
-    int lines = 0;
-    int pos = 0;
-    while(pos < count) {
-        const int n = findTextBreak(text + pos, count - pos, font, region_width, nullptr);
-        if(n <= 0) break;   // cannot make progress
-        pos += n;
-        ++lines;
-    }
-    return lines;
+	return countLinesWith(text, length, [font, regionWidth](const char* rest, int bytesLeft) {
+		return findTextBreak(rest, bytesLeft, font, regionWidth, nullptr);
+	});
 }
 
 // Appends a textured rectangle as two triangles (six vertices).
@@ -131,6 +125,16 @@ void addCharacter(gosMesh* text_, const float u, const float v, const float u2, 
     const gos_VERTEX bottom_right = make(x2, y2, u2, v2);
     gos_VERTEX quad[6] = {top_left, top_right, bottom_left, top_right, bottom_right, bottom_left};
     text_->addVertices(quad, 6);
+}
+
+gosRenderer::TextLayoutPx gosRenderer::measureTextLayout(const gosFont& font) const
+{
+	TextLayoutPx layout{};
+	layout.lineHeight = static_cast<int>(font.getMaxCharHeight());
+	layout.baseline = static_cast<int>(font.getFontAscent());
+	layout.regionWidth = static_cast<int>(textRegion_.right - textRegion_.left);
+	layout.regionHeight = static_cast<int>(textRegion_.bottom - textRegion_.top);
+	return layout;
 }
 
 void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
@@ -162,15 +166,12 @@ void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
     const float oo_tex_width = 1.0f / static_cast<float>(tex_info.width_);
     const float oo_tex_height = 1.0f / static_cast<float>(tex_info.height_);
 
-    const int font_height = font->getMaxCharHeight();
-    const int font_ascent = font->getFontAscent();
-    const int region_width = getTextRegionWidth();
-    const int region_height = getTextRegionHeight();
-    if(region_width <= 0 || region_height <= 0) return;   // nothing to draw into
+    const TextLayoutPx layout = measureTextLayout(*font);
+    if(layout.regionWidth <= 0 || layout.regionHeight <= 0) return;   // nothing to draw into
 
     const auto lineBreak = [&](int pos, int& width) {
         if (!singleLine)
-            return findTextBreak(text + pos, count - pos, font, region_width, &width);
+            return findTextBreak(text + pos, count - pos, font, layout.regionWidth, &width);
         width = 0;
         for (int i = pos; i < count; ++i)
             width += font->getCharAdvance(text[i]);
@@ -183,14 +184,14 @@ void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
         widest_line = std::max(widest_line, width);
         p += n;
     }
-    const float scale = mc2::textfit::fitWidth(region_width, widest_line);
-    const int num_lines = singleLine ? 1 : calcTextHeight(text, count, font, region_width);
+    const float scale = mc2::textfit::fitWidth(layout.regionWidth, widest_line);
+    const int num_lines = singleLine ? 1 : countWrappedLines(text, count, font, layout.regionWidth);
     // A bounded region that the wrapped block overflows: tighten the line pitch (floor 85%), then clip the last visible
     // line with an ellipsis. Text that fits, and an unusable region, draw exactly as before.
-    const mc2::textfit::Fit fit = mc2::textfit::fitLines(num_lines, font_height, region_height);
+    const mc2::textfit::Fit fit = mc2::textfit::fitLines(num_lines, layout.lineHeight, layout.regionHeight);
     if(ta.WrapType == 3) { // center in Y direction as well
-        const int block_height = fit.visibleLines > 0 ? (fit.visibleLines - 1) * fit.pitch + font_height : 0;
-        y += (region_height - block_height * scale) / 2;
+        const int block_height = fit.visibleLines > 0 ? (fit.visibleLines - 1) * fit.pitch + layout.lineHeight : 0;
+        y += (layout.regionHeight - block_height * scale) / 2;
     }
 
     int pos = 0;
@@ -213,7 +214,7 @@ void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
                 const char c = text[pos + i];
                 if(static_cast<unsigned char>(c) < 0x20) continue;
                 const int adv = font->getCharAdvance(c);
-                if(w + adv + dots_w > region_width) break;
+                if(w + adv + dots_w > layout.regionWidth) break;
                 clipped.push_back(c);
                 w += adv;
             }
@@ -231,10 +232,10 @@ void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
         // WrapType		- 0=Left aligned, 1=Right aligned, 2=Centered, 3=Centered in region (X and Y)
         switch(ta.WrapType) {
             case 0: break;
-            case 1: x += region_width - str_width * scale; break;
-            case 2: x += (region_width - str_width * scale) / 2; break;
+            case 1: x += layout.regionWidth - str_width * scale; break;
+            case 2: x += (layout.regionWidth - str_width * scale) / 2; break;
             case 3: // see vertical centering above
-                    x += (region_width - str_width * scale) / 2;
+                    x += (layout.regionWidth - str_width * scale) / 2;
                     break;
         }
 
@@ -244,7 +245,7 @@ void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
 
             // Skip non-printable control chars. findTextBreak still
             // includes the trailing '\n' in num_chars to drive line
-            // advance via `y += font_height` below; we just must not
+            // advance below; we just must not
             // emit a quad for it. Legacy .glyph files had a zero-width
             // entry at index 10, so the old path drew nothing visible;
             // D3F atlases ship a placeholder glyph there that would
@@ -259,7 +260,7 @@ void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
             const float glyph_w = static_cast<float>(glyph.maxx - glyph.minx);
             const float glyph_h = static_cast<float>(glyph.maxy - glyph.miny);
             const float left = x + static_cast<float>(glyph.minx) * scale;
-            const float top = y + static_cast<float>(font_ascent - glyph.maxy) * scale;
+            const float top = y + static_cast<float>(layout.baseline - glyph.maxy) * scale;
             const float u0 = static_cast<float>(glyph.u) * oo_tex_width;
             const float v0 = static_cast<float>(glyph.v) * oo_tex_height;
             const float u1 = (static_cast<float>(glyph.u) + glyph_w) * oo_tex_width;

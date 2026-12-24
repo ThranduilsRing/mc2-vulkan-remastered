@@ -311,8 +311,9 @@ static bool VERBOSE_RENDER = false; // mode/driver/extensions dump silenced; GPU
 static bool VERBOSE_MODES = false;  // display-mode enumeration silenced
 static bool ENABLE_VSYNC = false;  // default off; overridden by MC2_VSYNC env var in init_render_context
 
-struct RenderWindow {
-    SDL_Window* window_;
+struct HostWindow
+{
+	SDL_Window* sdlWindow = nullptr;
 };
 
 
@@ -344,7 +345,7 @@ void set_verbose(bool is_verbose)
     VERBOSE_MODES = is_verbose;
 }
 
-RenderWindow* create_window(const char* pwinname, int width, int height, bool windowed_hint)
+HostWindow* create_window(const char* pwinname, int width, int height, bool windowed_hint)
 {
     // windowed_hint is a game-side SDL resizable-border hint; the
     // editor renders into a Win32 child HWND, so it does not apply here.
@@ -484,8 +485,8 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
     }
 #endif
 
-    RenderWindow* rw = new RenderWindow();
-    rw->window_ = window;
+    HostWindow* rw = new HostWindow();
+    rw->sdlWindow = window;
 
     g_sdl_window = window;
     SDL_ShowCursor();
@@ -541,7 +542,7 @@ void limit_editor_frame()
 //==============================================================================
 bool resize_window(RenderWindowHandle rw_handle, int width, int height, bool /*fullscreenMode*/)
 {
-    RenderWindow* rw = (RenderWindow*)rw_handle;
+    HostWindow* rw = (HostWindow*)rw_handle;
     assert(rw);
 
 #ifdef PLATFORM_WINDOWS
@@ -553,7 +554,7 @@ bool resize_window(RenderWindowHandle rw_handle, int width, int height, bool /*f
     else
 #endif
     {
-        SDL_SetWindowSize(rw->window_, width, height);
+        SDL_SetWindowSize(rw->sdlWindow, width, height);
     }
 
     return true;
@@ -562,12 +563,12 @@ bool resize_window(RenderWindowHandle rw_handle, int width, int height, bool /*f
 //==============================================================================
 bool set_window_fullscreen(RenderWindowHandle rw_handle, bool fullscreen)
 {
-    RenderWindow* rw = (RenderWindow*)rw_handle;
+    HostWindow* rw = (HostWindow*)rw_handle;
     assert(rw);
 
     Uint32 flags = fullscreen ? /*SDL_WINDOW_FULLSCREEN*/ SDL_WINDOW_FULLSCREEN : 0;
     
-    if(!SDL_SetWindowFullscreen(rw->window_, flags != 0)) {
+    if(!SDL_SetWindowFullscreen(rw->sdlWindow, flags != 0)) {
         MC2_LOG(Editor, Error, "SDL_SetWindowFullscreen: {}", mc2::fmt::safe(SDL_GetError()));
         return false;
     }
@@ -576,37 +577,11 @@ bool set_window_fullscreen(RenderWindowHandle rw_handle, bool fullscreen)
 }
 
 //==============================================================================
-bool is_mode_supported(int width, int height, int bpp) {
-
-    const SDL_DisplayID displayIndex = SDL_GetPrimaryDisplay();
-
-    SDL_DisplayMode desired;
-	desired.format = bpp==16 ? SDL_PIXELFORMAT_RGB565 : SDL_PIXELFORMAT_XRGB8888;
-	desired.w = width;
-	desired.h = height;
-	desired.refresh_rate = 0;
-	desired.internal = nullptr;
-
-    SDL_DisplayMode returned;
-    
-    if(!SDL_GetClosestFullscreenDisplayMode(displayIndex, width, height, 0, false, &returned)) {
-        MC2_LOG(Editor, Error, "resize_window: {}", mc2::fmt::safe(SDL_GetError()));
-        return false;
-    }
-
-
-    if(returned.w == desired.w && returned.h == desired.h && returned.format == desired.format)
-        return true;
-
-    return false;
-}
-
-//==============================================================================
 int get_window_display_index(RenderWindowHandle window)
 {
-    RenderWindow* rw = window;
-    assert(rw && rw->window_);
-    return SDL_GetDisplayForWindow(rw->window_);
+    HostWindow* rw = window;
+    assert(rw && rw->sdlWindow);
+    return SDL_GetDisplayForWindow(rw->sdlWindow);
 }
 
 //==============================================================================
@@ -652,19 +627,20 @@ bool get_display_mode_by_index(int display_index, int mode_index, int* width, in
 }
 
 //==============================================================================
-void get_drawable_size(RenderWindowHandle rw_handle, int* width, int* height)
+PixelExtent drawable_extent(RenderWindowHandle window)
 {
-    RenderWindow* rw = (RenderWindow*)rw_handle;
-    assert(rw && width && height);
-	SDL_GetWindowSizeInPixels(rw->window_, width, height);
+	PixelExtent extent;
+	if (!SDL_GetWindowSizeInPixels(window->sdlWindow, &extent.width, &extent.height))
+		return {};
+	return extent;
 }
 
 //==============================================================================
 void destroy_window(RenderWindowHandle rw_handle)
 {
-    RenderWindow* rw = (RenderWindow*)rw_handle;
+    HostWindow* rw = (HostWindow*)rw_handle;
     SDL_ShowCursor();
-    SDL_DestroyWindow(rw->window_);
+    SDL_DestroyWindow(rw->sdlWindow);
     delete rw;
 
     g_sdl_window = nullptr;

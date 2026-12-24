@@ -854,13 +854,13 @@ TEST_CASE("FullscreenRes/the game wires the tested controller and hook: the rend
     CHECK(has(bodyOf(render, "bool resize_window("), "const bool applied = ctl.resize(static_cast<unsigned>(width), static_cast<unsigned>(height), fullscreenMode);"));
     CHECK(has(bodyOf(render, "bool set_window_fullscreen("), "const bool ok = ctl.setFullscreen(wantFullscreen);"));
     CHECK(has(bodyOf(render, "void apply_pending_fullscreen("), "ctl.applyPending();"));
-    CHECK(has(bodyOf(render, "RenderWindow* create_window("), "if (!g_show_deferred) show_and_verify_boot(sdlWin);"));
+    CHECK(has(bodyOf(render, "HostWindow* create_window("), "if (!g_show_deferred) show_and_verify_boot(sdlWin);"));
     CHECK(has(sourceOf("GameOS/gameos/gameos_graphics_draw.cpp"), "fullscreenOk = graphics::set_window_fullscreen(win_h_, reqGotoFullscreen);"));
     CHECK(has(bodyOf(render, "void report_mode_failure("), "g_fs.reportFailure(refusedW, refusedH, drawW, drawH);"));
     CHECK(has(bodyOf(render, "void set_mode_failure_hook("), "g_fs.setModeFailureHook(hook);"));   // setHook delivers the held creation-time refusal
     CHECK(has(bodyOf(render, "void show_window("), "show_and_verify_boot("));
-    CHECK(has(bodyOf(render, "RenderWindow* create_window("), "show_and_verify_boot("));
-    CHECK(has(bodyOf(render, "RenderWindow* create_window("), "begin_fullscreen_state(sdlWin, (flags & SDL_WINDOW_FULLSCREEN) != 0, startupSize.first, startupSize.second);"));
+    CHECK(has(bodyOf(render, "HostWindow* create_window("), "show_and_verify_boot("));
+    CHECK(has(bodyOf(render, "HostWindow* create_window("), "begin_fullscreen_state(sdlWin, (flags & SDL_WINDOW_FULLSCREEN) != 0, startupSize.first, startupSize.second);"));
     CHECK(has(bodyOf(render, "static void begin_fullscreen_state(SDL_Window* win, bool createdFullscreen, unsigned startupW, unsigned startupH)\n{"),
               "g_fs.createWindow(ops, createdFullscreen, startupW, startupH);"));
     CHECK(has(bodyOf(render, "void set_saved_fullscreen_size("), "g_fs.setSavedSize(w, h);"));
@@ -893,7 +893,7 @@ TEST_CASE("FullscreenRes/the game wires the tested controller and hook: the rend
 }
 
 TEST_CASE("FullscreenRes/alt-tab hands the desktop its own mode back: the minimize hint is auto, not off") {
-    const std::string create = bodyOf(sourceOf("GameOS/gameos/gos_render.cpp"), "RenderWindow* create_window(");
+    const std::string create = bodyOf(sourceOf("GameOS/gameos/gos_render.cpp"), "HostWindow* create_window(");
     CHECK(has(create, "SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, \"auto\")"));
     CHECK_FALSE(has(create, "SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, \"0\")"));
 }
