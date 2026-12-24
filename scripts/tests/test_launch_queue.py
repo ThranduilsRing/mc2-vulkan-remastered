@@ -840,3 +840,76 @@ def test_a_wrong_last_game_only_costs_the_place_in_the_line(lease, other, monkey
     assert host_lease.game_over(Ended(), log=lambda m: None)
     host_lease.ensure_held("nofocus x.py", log=lambda m: None)
     assert host_lease._read(host_lease.slot_path(0))["pid"] == os.getpid()
+
+
+# ---------------------------------------------------------------- one game run is the proof (owner 12-23 21:43)
+
+@pytest.fixture()
+def budget(lease, monkeypatch, tmp_path):
+    """The counter of the live bundle, faked: it writes down what it is asked and answers with the exit code and text in answer.txt."""
+    tool = tmp_path / "orch" / "b1" / "tools" / "ops" / "run_budget.py"
+    tool.parent.mkdir(parents=True)
+    (tmp_path / "orch" / "CURRENT").write_text("b1\n")
+    tool.write_text("import sys, pathlib\nd = pathlib.Path(__file__).parent\nwith (d / 'asked.txt').open('a') as f:\n    f.write(' '.join(sys.argv[1:]) + '\\n')\n"
+                    "code, _, text = (d / 'answer.txt').read_text().partition(' ')\nprint(text)\nsys.exit(int(code))\n")
+    monkeypatch.setenv(launch_queue.ORCH_ENV, str(tmp_path / "orch"))
+    monkeypatch.setenv(launch_queue.COUNTED_ENV, "")
+    monkeypatch.setattr(launch_queue, "_counted", {"yes": False, "starts": 0})
+
+    def answer(text):
+        (tool.parent / "answer.txt").write_text(text)
+        return tool.parent / "asked.txt"
+    return answer
+
+
+def test_a_refused_run_gets_no_card_and_joins_no_line(lease, budget):
+    asked = budget("3 RUN REFUSED: it had its game run")
+    with pytest.raises(launch_queue.RunRefused, match="RUN REFUSED") as refused:
+        host_lease.acquire("run_visual_capture x", wait=False, **QUIET)
+    assert refused.value.rc == host_lease.QUIET_RC and not host_lease.holds() and not (host_lease._read(host_lease.queue_path()) or {}).get("tickets")
+    assert [(r["outcome"], r["granted"]) for r in _rows(lease)] == [("NOT-RUN", None)]
+    assert f"--pid {os.getpid()}" in asked.read_text()
+
+
+def test_a_tool_asks_once_and_a_batch_or_its_child_never(lease, budget, monkeypatch):
+    asked = budget("0 ")
+    assert _granted(label="batch lane-x")
+    host_lease.release()
+    assert not asked.exists()
+    assert _granted() and _granted()
+    host_lease.release()
+    assert len(asked.read_text().splitlines()) == 1
+    monkeypatch.setitem(launch_queue._counted, "yes", False)          # the child of a counted tool
+    monkeypatch.setenv(launch_queue.COUNTED_ENV, str(os.getppid()))
+    launch_queue.refuse_extra()
+    assert len(asked.read_text().splitlines()) == 1
+    monkeypatch.setenv(launch_queue.COUNTED_ENV, "4")                 # a number that is no parent of this process
+    launch_queue.refuse_extra()
+    assert len(asked.read_text().splitlines()) == 2
+
+
+def test_a_headless_game_asks_too_and_a_long_series_in_one_tool_asks_again(lease, budget):
+    from scripts.smoke_lib import nofocus
+    asked = budget("0 ")
+    for _ in range(launch_queue.STARTS_PER_RUN + 1):
+        nofocus._hold_host_lease(["D:/x/mc2.exe", "--headless"], {})
+    assert len(asked.read_text().splitlines()) == 2
+
+
+@pytest.mark.parametrize("answer", ["1 Traceback", "9 ", "3 "])
+def test_a_broken_counter_never_stops_a_game(lease, budget, answer):
+    budget(answer)
+    assert _granted()
+
+
+def test_no_live_bundle_no_question(lease, budget, monkeypatch, tmp_path):
+    budget("3 RUN REFUSED")
+    monkeypatch.setenv(launch_queue.ORCH_ENV, str(tmp_path / "nothing"))
+    assert _granted()
+
+
+def test_pc_run_asks_for_whole_programs_without_taking_the_game_run(lease, budget):
+    asked = budget("3 RUN REFUSED (pc_run unit)")
+    with pytest.raises(launch_queue.RunRefused):
+        launch_queue.refuse_extra(rows=["build", "unit"])
+    assert "--rows build unit" in asked.read_text() and not launch_queue._counted["yes"] and _rows(lease) == []

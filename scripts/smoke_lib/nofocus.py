@@ -422,6 +422,8 @@ def _hold_host_lease(argv: Sequence[str], env: "Optional[dict]" = None) -> None:
         from . import exe_guard, host_lease
     except ImportError:
         from smoke_lib import exe_guard, host_lease
+    if any(exe_guard.engine_kind(a) is not None for a in argv or ()):
+        host_lease._launch_queue().refuse_extra(start=True)
     if "--headless" in (argv or ()):
         return
     if any(exe_guard.engine_kind(a) is not None for a in argv or ()):

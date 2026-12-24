@@ -1752,6 +1752,8 @@ def acquire(label: str, *, own_row: bool = False, **kwargs) -> None:
     Every grant has a row in the launch history. `own_row`: the caller writes it (run_smoke knows the outcome)."""
     global _last_wait
     _launch_queue().refuse_timing()       # <ops>/NO_TIMING: a timing run gets no card, and so holds up nobody
+    if not label.startswith("batch "):    # a batch plays nothing itself; its members ask
+        _launch_queue().refuse_extra()
     if _my_hold() and not holds():
         _close_hold(lost_lease())         # taken away between two launches: said once, then this process queues like any other
     _last_wait = (0.0, {})

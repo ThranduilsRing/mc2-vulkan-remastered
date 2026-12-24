@@ -18,6 +18,7 @@ import json
 import os
 import re
 import socket
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -36,6 +37,11 @@ CLASSES = {"run_visual_capture": "look", "capture": "look", "run_frame_sequence"
            "profile_4k": "timing", "measure": "timing", "tracy_capture_compare": "timing", "run_battle_bench": "timing"}
 NO_TIMING_LINE = "timing: not run, owner 12-23 15:20"
 _warned = False
+
+
+class RunRefused(host_lease.HostLeaseBusy):
+    """The lane has had its game runs (orchestration repo, tools/ops/run_budget.py). Not a busy card: the text says what to do instead of asking again."""
+    rc = host_lease.QUIET_RC
 
 
 class TimingRefused(host_lease.HostLeaseBusy):
@@ -93,6 +99,58 @@ def refuse_timing(tool: str | None = None) -> None:
            f"Write the line `{NO_TIMING_LINE}` in its report and do not ask again")
     Launch(at_exit=False, tool=tool, lane=Path.cwd().name).end("NOT-RUN", why)
     raise TimingRefused(why)
+
+
+ORCH_ENV = "MC2_ORCH_ROOT"                # tests: a folder of bundles of their own
+COUNTED_ENV = "MC2_RUN_COUNTED"           # the pid of the tool whose run this is: what it starts belongs to the same run
+STARTS_PER_RUN = 8                        # so many games of one tool are one run
+_counted = {"yes": False, "starts": 0}
+
+
+def _budget_tool() -> Path | None:
+    """run_budget.py of the live bundle; None on a host without one, with a bundle from before it, and for a test that names no bundles of its own."""
+    root = os.environ.get(ORCH_ENV)
+    if not root and (os.environ.get(host_lease.PATH_ENV) or "pytest" in sys.modules):
+        return None
+    root = Path(root or "A:/Games/mc2-orch")   # drive-path: ok the orchestration bundles; CURRENT names the live one
+    try:
+        path = root / (root / "CURRENT").read_text(encoding="utf-8").strip() / "tools" / "ops" / "run_budget.py"
+        return path if path.is_file() else None
+    except OSError:
+        return None
+
+
+def refuse_extra(rows=(), start: bool = False) -> None:
+    """Raise RunRefused when a lane has had its game runs and gave no reason for one more (owner 12-23 21:43). Asked once per tool, before it queues for the
+    card or, headless, before the game starts. `rows`: pc_run's rows, for the whole programs that start no game. `start`: a game starts now.
+    The rule and its ledger live in the orchestration repo. No bundle, no answer or an error there: the run goes on, with a line on stderr."""
+    if start:
+        _counted["starts"] += 1
+        if _counted["starts"] > STARTS_PER_RUN:
+            _counted.update(yes=False, starts=1)
+    parent = os.environ.get(COUNTED_ENV, "")
+    mine = not parent.isdigit() or int(parent) == os.getpid() or int(parent) not in host_lease._ancestor_pids()
+    if _no_history() or not mine or (_counted["yes"] and not rows) or not (tool := _budget_tool()):
+        return
+    name = tool_name(sys.argv[0])
+    try:
+        # background-launch: allow the counter of the live bundle, windowless
+        said = subprocess.run([sys.executable, str(tool), "--ops-dir", str(ops_dir()), "ask", "--pid", str(os.getpid()), "--cwd", os.getcwd(), "--tool", name,
+                               "--root", os.environ.get("MC2_SMOKE_ARTIFACT_ROOT", ""), "--rows", *rows], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", stdin=subprocess.DEVNULL, timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"[run-budget] WARN: not counted ({exc}); the run goes on", file=sys.stderr, flush=True)
+        return
+    text = said.stdout.strip()
+    if said.returncode == 3 and text:
+        if not rows:
+            Launch(at_exit=False, tool=name, lane=Path.cwd().name).end("NOT-RUN", text)
+        raise RunRefused(text)
+    if said.returncode or text:
+        print(text or f"[run-budget] WARN: not counted (exit {said.returncode}); the run goes on", file=sys.stderr, flush=True)
+    if not rows:
+        _counted["yes"] = True
+        os.environ[COUNTED_ENV] = str(os.getpid())
 
 
 def _warn(exc: OSError) -> None:
