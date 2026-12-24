@@ -81,9 +81,9 @@ public:
                            quote(name), quote(source), h, size, mtime));
     }
     void image(std::string_view name, const void* data, size_t size) {
+        const auto h = hash(data, size < 65536 ? size : 65536);   // the prefix the schema line names; outside the lock
         std::lock_guard lock(mutex_);
-        const auto h = hash(data, size);
-        const auto key = std::string(name) + ':' + std::to_string(h);
+        const auto key = std::string(name) + ':' + std::to_string(h) + ':' + std::to_string(size);
         if (auto [it, fresh] = seen_.insert(key); fresh) identity(name, "fst-member", h, size);
     }
     // File::open records names only: no diagnostic handle queries, reads or journal writes.
