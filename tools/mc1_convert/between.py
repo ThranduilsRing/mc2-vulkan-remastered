@@ -301,7 +301,9 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path) -> dict
 
     def read_art(stem: str):
         return next((art.read(n) for n in (f"data/art/logart/{stem}.tga", f"data/art/{stem}.tga") if art.has(n)), None)
-    faces = {f"mc1_{p}": _face(mfst.read(f"data/missions/warriors/{p}.fit").decode("latin-1")) for p in warriors}
+    # every warrior of MC1: pilots placed in a mission are on no purchase list
+    everyone = sorted({Path(e.name).stem.lower() for e in mfst.entries if e.name.lower().startswith("data/missions/warriors/pmw") and e.name.lower().endswith(".fit")})
+    faces = {f"mc1_{p}": _face(mfst.read(f"data/missions/warriors/{p}.fit").decode("latin-1")) for p in everyone}
     report["shell_missing"] = shell.write(read_art, faces, briefings, data / "ui" / "shell")
     return report
 
