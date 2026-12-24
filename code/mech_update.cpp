@@ -850,7 +850,7 @@ void BattleMech::extractRenderView (mc2::render_view::RenderView& view)
 			view.nameId = mc2::hoverNameId(cStat, tonnage, displayDescID);
 		}
 	}
-	else if (isOnGui)
+	else if (isOnGui || (!getAwake() && Team::home->teamLineOfSight(position, getAppearRadius())))   // one that still waits stands there shut down, in plain sight
 	{
 		DWORD color = 0x0000ff00;
 		if (getTeamId() == Team::home->getId())
