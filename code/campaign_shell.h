@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -25,6 +26,8 @@ struct Item
 	Kind kind = Kind::Bad;
 	std::string name, row, source, text, file, art, artOver, action, show;
 	std::string alt;                        // Image: words in its place when the picture is missing
+	std::string font, help;                 // letters of this name (letters.fit) instead of the page's; what `{hover}` says while the mouse is on it
+	std::string where;                      // List: only entries this rule holds for
 	std::string drag, drop, right;          // List: picture that follows the mouse while an entry is dragged; "list>action;list>action" for what is let go here; action of a right click
 	long x = 0, y = 0, w = 0, h = 0;
 	long rowW = 0, rowH = 0, cols = 1;      // List: size of one cell, cells per line
@@ -37,7 +40,7 @@ struct Item
 struct Letters
 {
 	long height = 0, cell = 0;
-	std::string art;
+	std::string art, name;                  // with a name: only for items whose Font says so
 	std::array<std::uint8_t, 256> width{};
 	long wide( std::string_view words ) const { long n = 0; for ( const char c : words ) n += width[static_cast<std::uint8_t>( c )]; return n; }
 };
@@ -86,11 +89,11 @@ struct Page
 	std::string start, startShow, bullet = "- ";   // action done when the page opens (if startShow holds); stands before each part in the keys `short` ... `other`
 	std::vector<Letters> letters;           // the original's letters in every size it has; none = `font`
 	std::vector<Item> items;
-	const Letters* face( long size ) const  // the size nearest to the one asked for
+	const Letters* face( long size, std::string_view named = {} ) const  // the size nearest to the one asked for
 	{
 		const Letters* best = nullptr;
 		for ( const Letters& l : letters )
-			if ( !best || std::abs( l.height - size ) < std::abs( best->height - size ) ) best = &l;
+			if ( l.name == named && ( !best || std::abs( l.height - size ) < std::abs( best->height - size ) ) ) best = &l;
 		return best;
 	}
 };
@@ -168,7 +171,40 @@ template <class Look> std::string expand( std::string_view in, Look&& look )
 	return out;
 }
 
-// Show="{tab}=mechs", "!{pilot}" or "{pilot}", or several with & between them; empty = always.
+// "250000" -> "250,000"; anything else stays as it is.
+inline std::string grouped( std::string number )
+{
+	const std::size_t sign = number.starts_with( '-' ) ? 1 : 0;
+	if ( number.size() == sign || number.find_first_not_of( "0123456789", sign ) != number.npos ) return number;
+	for ( std::size_t at = number.size(); at > sign + 3; ) number.insert( at -= 3, "," );
+	return number;
+}
+
+using Entry = std::map<std::string, std::string, std::less<>>;
+
+// A table of the mod: [Table] `st Keys = "id,name"`, then [Row0], [Row1], ... with a text for each key. The rows end at the first missing number.
+template <class File> std::vector<Entry> readTable( File& f )
+{
+	std::vector<Entry> out;
+	if ( !f.seekBlock( "Table" ) ) return out;
+	std::vector<std::string> keys;
+	const std::string all = f.str( "Keys" );
+	for ( std::size_t at = 0; at < all.size(); )
+	{
+		const std::size_t end = std::min( all.find( ',', at ), all.size() );
+		if ( end > at ) keys.push_back( all.substr( at, end - at ) );
+		at = end + 1;
+	}
+	for ( int i = 0; i < 4096 && f.seekBlock( "Row" + std::to_string( i ) ); ++i )
+	{
+		Entry& row = out.emplace_back();
+		for ( const std::string& key : keys )
+			if ( std::string v = f.str( key ); !v.empty() ) row[key] = std::move( v );
+	}
+	return out;
+}
+
+// Show="{tab}=mechs", "!{pilot}", "{pilot}" or "{week}<=5" (numbers), or several with & between them; empty = always.
 template <class Look> bool shown( std::string_view rule, Look&& look )
 {
 	if ( rule.empty() ) return true;
@@ -176,7 +212,9 @@ template <class Look> bool shown( std::string_view rule, Look&& look )
 	const bool no = rule.front() == '!';
 	if ( no ) rule.remove_prefix( 1 );
 	bool yes;
-	if ( const auto eq = rule.find( '=' ); eq != rule.npos )
+	if ( const auto le = rule.find( "<=" ); le != rule.npos )
+		yes = std::atol( expand( rule.substr( 0, le ), look ).c_str() ) <= std::atol( expand( rule.substr( le + 2 ), look ).c_str() );
+	else if ( const auto eq = rule.find( '=' ); eq != rule.npos )
 		yes = expand( rule.substr( 0, eq ), look ) == expand( rule.substr( eq + 1 ), look );
 	else
 	{
@@ -214,6 +252,7 @@ template <class File> bool readPage( File& f, Page& page, std::string& why )
 		it.text = f.str( "Text" );     it.file = f.str( "File" );       it.show = f.str( "Show" );
 		it.art = f.str( "Art" );       it.artOver = f.str( "ArtOver" ); it.action = f.str( "Action" );
 		it.alt = f.str( "Alt" );       it.drag = f.str( "Drag" );       it.drop = f.str( "Drop" );     it.right = f.str( "Right" );
+		it.font = f.str( "Font" );     it.help = f.str( "Help" );       it.where = f.str( "Where" );
 		it.shadow = f.num( "Shadow", 0 ) != 0;
 		it.x = f.num( "X", 0 );        it.y = f.num( "Y", 0 );          it.w = f.num( "W", 0 );   it.h = f.num( "H", 0 );
 		it.cols = std::max( 1L, f.num( "Cols", 1 ) );
@@ -238,6 +277,7 @@ template <class File> std::vector<Letters> readLetters( File& f )
 		l.height = f.num( "Height", 0 );
 		l.cell = f.num( "Cell", 0 );
 		l.art = f.str( "Art" );
+		l.name = f.str( "Name" );
 		std::string widths;   // in four parts: a line of a FIT file holds 254 characters
 		for ( const char* part : { "Widths0", "Widths1", "Widths2", "Widths3" } ) widths += f.str( part );
 		for ( std::size_t c = 0; c < 256 && 2 * c + 2 <= widths.size(); ++c )
@@ -259,7 +299,7 @@ void grantStart();                             // units, pilots and money of dat
 inline bool hasWayOut( const Page& page, bool result )
 {
 	return std::ranges::any_of( page.items, [result]( const Item& it ) {
-		return result ? it.action == "next" : it.action == "launch" || it.action == "mainmenu" || it.action.starts_with( "go:" ) || it.action.starts_with( "page:" );
+		return result ? it.action == "next" || it.action.ends_with( ";next" ) : it.action == "launch" || it.action == "mainmenu" || it.action.starts_with( "go:" );
 	} );
 }
 
