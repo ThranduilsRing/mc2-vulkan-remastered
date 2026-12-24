@@ -52,11 +52,12 @@ struct DrawnPlacement { float scale = 1, reach = 0; };
 inline constexpr float kPlacementLayerGrow = 1.006f;
 // The vertex shader moves a tree's crown by at most (1.5, 0.9) world units (tree_sway.slang).
 inline constexpr float kLeafSwayReach = 1.75f;
+// A scale works on each part about the part's own node; the node stays where it is. So a vertex moves out by (scale - 1) times its distance
+// from that node, at most partReach (DrawnBox::part). The cliff wall scales about the foot, and there its parts stand on the foot.
 // A scale of 0 or less means unscaled, as in the draw. A smaller scale keeps the full bound: only the preview draw applies it.
-inline AngularBound placedBound(const AngularBound& type, const DrawnPlacement& at)
+inline AngularBound placedBound(const AngularBound& type, float partReach, const DrawnPlacement& at)
 {
-    const float scale = std::max(1.0f, at.scale);
-    return {type.lift * scale, type.radius * scale * kPlacementLayerGrow + at.reach};
+    return {type.lift, type.radius + (std::max(1.0f, at.scale) * kPlacementLayerGrow - 1.0f) * partReach + at.reach};
 }
 
 // One out-of-line instantiation for both the prefilter and appearance visits.

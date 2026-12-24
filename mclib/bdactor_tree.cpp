@@ -311,7 +311,7 @@ bool TreeAppearance::recalcBounds (void)
 		if (eye->usePerspective)
 		{
 			const auto bound = mc2::placedBound(
-				mc2::angularBoundOfBox(appearType->drawnBox.mn, appearType->drawnBox.mx, treeShape->GetExtentRadius(), true),
+				mc2::angularBoundOfBox(appearType->drawnBox.mn, appearType->drawnBox.mx, treeShape->GetExtentRadius(), true), appearType->drawnBox.part,
 				{drawScale_, drawnReach_ + mc2::kLeafSwayReach});
 			if (mc2::angularSphereOutside(position,
                 TerrainRuntime::sampleVisibleGroundHeight(position) - TerrainRuntime::sampleGameplayHeight(position) + bound.lift,
