@@ -11,6 +11,7 @@
 #include "mod_clip_fields.h"
 #include "mech_nodes.h"
 #include <format>
+#include <set>
 #include <vector>
 #include "arm_node_remap.h"
 
@@ -328,6 +329,8 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 			FullPathFileName stockAnimPath;
 			FullPathFileName stockOtherPath;
 			const std::string* modClipCandidate = nullptr;
+			const AnimOverrideRecord* animOvCandidate = nullptr;
+			std::string animOvBase;
 
 			// ANIM-OVERRIDE-MVP: declarative gesture remap. If the active mod's
 			// data/anim_overrides/anims.json remaps this (mech,gesture), load the
@@ -338,8 +341,30 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 				AnimOverrideRegistry::instance().resolve(fileName, MechAnimationNames[i]);
 			if (animOv)
 			{
-				animPath.init(animOv->manifestDir.c_str(), animOv->sourceBase.c_str(), ".ase");
-				otherPath.init(animOv->manifestDir.c_str(), animOv->sourceBase.c_str(), ".agl");
+				// 1177: join with one '/' (manifestDir has none at its end); a missing clip keeps the
+				// stock clip (every entry is fallback:"stock") and is reported once per path.
+				animOvBase = animOverrideJoin(animOv->manifestDir, animOv->sourceBase);
+				FullPathFileName ovAse, ovAgl;
+				ovAse.init("", animOvBase.c_str(), ".ase");
+				ovAgl.init("", animOvBase.c_str(), ".agl");
+				stockAnimPath.init(tglPath, animName, ".ase");
+				stockOtherPath.init(tglPath, animName, ".agl");
+				if (fileExists(ovAse) || fileExists(ovAgl))
+				{
+					animOvCandidate = animOv;
+					animPath.init("", animOvBase.c_str(), ".ase");
+					otherPath.init("", animOvBase.c_str(), ".agl");
+				}
+				else
+				{
+					static std::set<std::string> reportedMissing;
+					if (reportedMissing.insert(animOvBase).second)
+						mc2::content::error(mc2::content::Kind::Shape, fileName, std::format(
+							"[ANIMOVERRIDE] mod '{}' mech '{}' {} clip '{}' not found (.ase/.agl); keeping the stock clip",
+							animOverrideModId(animOv->manifestDir), fileName, MechAnimationNames[i], animOvBase));
+					animPath.init(tglPath, animName, ".ase");
+					otherPath.init(tglPath, animName, ".agl");
+				}
 			}
 			else
 			{
@@ -379,7 +404,7 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 
 			if (fileExists(animPath) || fileExists(otherPath))
 			{
-				if (modClipCandidate)
+				if (modClipCandidate || animOvCandidate)
 				{
 					// Load into a temporary and commit the override only on success; a failed override reports [MODCLIP] and
 					// loads the stock clip instead (an empty animation would replace a working one).
@@ -387,14 +412,24 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 					const auto clipLoad = mc2::mech_nodes::loadOverrideOrStock(true, [&](bool useOverride) -> long {
 						const bool missing = !useOverride && !fileExists(stockAnimPath) && !fileExists(stockOtherPath);
 						auto anim = std::make_unique<TG_AnimateShape>();
-						const long rc = missing ? static_cast<long>(-1) : anim->LoadTGMultiShapeAnimationFromASE(useOverride ? animPath : stockAnimPath, mechShape[0].get());
+						const long rc = missing ? static_cast<long>(-1) : anim->LoadTGMultiShapeAnimationFromASE(useOverride ? animPath : stockAnimPath, mechShape[0].get(), false, false, !(useOverride && animOvCandidate));
 						if (rc == 0)
 							loaded = std::move(anim);
 						return rc;
 					});
 					const bool overrideCommitted = clipLoad.overrideCommitted;
 					const bool stockLoaded = clipLoad.stockLoaded;
-					if (!overrideCommitted)
+					if (!overrideCommitted && animOvCandidate)
+					{
+						// 1177: the file is there but did not load (an .agl-only clip is read from data/tgl/<name>.agl).
+						static std::set<std::string> reportedFailed;
+						if (reportedFailed.insert(animOvBase).second)
+							mc2::content::error(mc2::content::Kind::Shape, fileName, std::format(
+								"[ANIMOVERRIDE] mod '{}' mech '{}' {} clip '{}' failed to load; {}",
+								animOverrideModId(animOvCandidate->manifestDir), fileName, MechAnimationNames[i], animOvBase,
+								stockLoaded ? "keeping the stock clip" : "the stock clip is missing too, no animation"));
+					}
+					else if (!overrideCommitted)
 					{
 						const bool isWalk = (modClipCandidate == &modClips.walk);
 						bool& warned = isWalk ? warnedWalk : warnedIdle;

@@ -763,7 +763,7 @@ class TG_AnimateShape
 		//It sets up a pointer to the multi-shape so that animation data for each
 		//Node in the Multi-Shape can be loaded.
 		//It mallocs memory.
-		long LoadTGMultiShapeAnimationFromASE (mc2::czstring filename, TG_TypeMultiShapePtr shape, bool skipIfBinary = false, bool forceMakeBinary = false);
+		long LoadTGMultiShapeAnimationFromASE (mc2::czstring filename, TG_TypeMultiShapePtr shape, bool skipIfBinary = false, bool forceMakeBinary = false, bool saveBinary = true);
 
 		//This function copies the pointers to the animation data in this class to the
 		//TG_MultiShape being drawn.  Nothing else happens.
