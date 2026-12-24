@@ -18,7 +18,7 @@ class LogisticsScreen;
 
 namespace mc2::shell {
 
-enum class Kind { Bad, Image, Text, Button, List, Bar, Map, Model, Rect, Movie };
+enum class Kind { Bad, Image, Text, Button, List, Bar, Map, Model, Rect, Movie, Thumb };   // Thumb: the moving part of a scroll bar, for the list or text named by Source
 
 struct Item
 {
@@ -147,7 +147,7 @@ inline Fit fitPage( long width, long height, float windowW, float windowH )
 
 inline Kind kindOf( std::string_view t )
 {
-	constexpr std::string_view names[] = { "", "image", "text", "button", "list", "bar", "map", "model", "rect", "movie" };
+	constexpr std::string_view names[] = { "", "image", "text", "button", "list", "bar", "map", "model", "rect", "movie", "thumb" };
 	for ( int i = 1; i < static_cast<int>( std::size( names ) ); ++i )
 		if ( t == names[i] ) return static_cast<Kind>( i );
 	return Kind::Bad;
@@ -225,7 +225,7 @@ template <class File> bool readPage( File& f, Page& page, std::string& why )
 	return true;
 }
 
-// letters.fit: [Letters0], ... with `l Height`, `l Cell`, `st Art` and `st Widths`, two hexadecimal digits per character.
+// letters.fit: [Letters0], ... with `l Height`, `l Cell`, `st Art` and `st Widths0` ... `Widths3`, two hexadecimal digits for each of 64 characters.
 template <class File> std::vector<Letters> readLetters( File& f )
 {
 	std::vector<Letters> out;
@@ -235,7 +235,8 @@ template <class File> std::vector<Letters> readLetters( File& f )
 		l.height = f.num( "Height", 0 );
 		l.cell = f.num( "Cell", 0 );
 		l.art = f.str( "Art" );
-		const std::string widths = f.str( "Widths" );
+		std::string widths;   // in four parts: a line of a FIT file holds 254 characters
+		for ( const char* part : { "Widths0", "Widths1", "Widths2", "Widths3" } ) widths += f.str( part );
 		for ( std::size_t c = 0; c < 256 && 2 * c + 2 <= widths.size(); ++c )
 		{
 			unsigned v = 0;

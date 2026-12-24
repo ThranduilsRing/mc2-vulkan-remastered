@@ -92,6 +92,7 @@ void addVariant( Row& r, LogisticsVariant* v, const std::string& bullet )
 	r.value["jump"] = std::to_string( v->getJumpRange() );
 	r.value["class"] = v->getMechClass();
 	r.value["variant"] = std::to_string( v->getFileID() );
+	r.value["load"] = std::to_string( v->getWeight() ) + "/" + whole( v->getMaxWeight() );
 	LogisticsComponent* parts[256];
 	long count = 256;
 	std::string& payload = r.value["payload"];
@@ -188,6 +189,13 @@ private:
 			if ( i->kind == Kind::List )
 			{
 				if ( clickList( *i ) ) return;
+			}
+			else if ( i->kind == Kind::Thumb && over( *i, 0, 0 ) )   // above or below the thumb: one page on
+			{
+				const Rect t = thumb( *i, at( i->x, i->y, i->w, i->h ), i->source );
+				if ( mouseY_ < t.y ) scroll_[i->source] -= seen_[i->source];
+				else if ( mouseY_ >= t.y + t.h ) scroll_[i->source] += seen_[i->source];
+				return;
 			}
 			else if ( !i->action.empty() && over( *i, 0, 0 ) ) { act( i->action ); return; }
 		}
@@ -432,7 +440,12 @@ private:
 				if ( source == "flown" ? !p[i]->isUsed() || ( p[i]->isDead() && !p[i]->justDied() ) : !p[i]->isAvailable() ) continue;
 				addPilot( out.emplace_back(), p[i] );
 				for ( LogisticsMech* m : ld->getInventory() )
-					if ( m->getPilot() == p[i] ) out.back().value["mech"] = m->getName();
+					if ( m->getPilot() == p[i] )
+					{
+						out.back().value["mech"] = m->getName();
+						out.back().value["mechfile"] = mc2::str::file_stem( m->getVariant()->getFileName() );
+						out.back().value["variant"] = std::to_string( m->getVariant()->getFileID() );
+					}
 			}
 		}
 		else if ( source == "objectives" ) return objectives_;
@@ -606,7 +619,11 @@ private:
 			const bool again = same( all[i] );
 			pick( all[i] );
 			for ( const Item& it : page_.items )
-				if ( it.row == list.name && !it.action.empty() && over( it, x, y ) && shown( it.show, look( &all[i] ) ) ) { act( it.action ); return true; }
+				if ( it.row == list.name && !it.action.empty() && over( it, x, y ) && shown( it.show, look( &all[i] ) ) )
+				{
+					act( it.action.starts_with( "up:" ) || it.action.starts_with( "down:" ) ? it.action + "#" + std::to_string( i ) : it.action );   // the text of this entry
+					return true;
+				}
 			// "again:deploy": the first click shows the entry, the second acts.
 			std::string_view what = list.action;
 			if ( what.starts_with( "again:" ) ) what = again ? what.substr( 6 ) : std::string_view();
@@ -638,6 +655,8 @@ private:
 		const long lines = ( static_cast<long>( count ) + list.cols - 1 ) / list.cols, seen = std::max( 1L, list.h / list.rowH );
 		long& top = scroll_[list.name];
 		top = std::clamp( top, 0L, std::max( 0L, lines - seen ) );
+		lastLine_[list.name] = std::max( 0L, lines - seen );
+		seen_[list.name] = seen;
 		const long line = static_cast<long>( i ) / list.cols - top;
 		x = list.x + static_cast<long>( i ) % list.cols * list.rowW;
 		y = list.y + line * list.rowH;
@@ -708,6 +727,14 @@ private:
 			if ( const auto id = gos_GetUiTextureId( frame ) ) GuiRuntime::DrawUiImage( id, r.x, r.y, r.w, r.h, 0, 0, 1, 1, 0xffffffff );
 	}
 
+	// The part of the track that shows which lines are in sight; nothing when all of them are.
+	Rect thumb( const Item& it, const Rect& track, const std::string& key )
+	{
+		const float seen = static_cast<float>( seen_[key] ), all = seen + static_cast<float>( lastLine_[key] );
+		if ( lastLine_[key] < 1 || all <= 0 ) return {};
+		return { track.x, track.y + track.h * static_cast<float>( scroll_[key] ) / all, track.w, track.h * seen / all };
+	}
+
 	std::string textOf( const Item& it, const Row* row )
 	{
 		if ( it.file.empty() )
@@ -756,6 +783,7 @@ private:
 			const std::string key = row ? it.name + "#" + std::to_string( entry_ ) : it.name;
 			long& s = scroll_[key];
 			lastLine_[key] = std::max( 0L, static_cast<long>( lines.size() ) - seen );
+			seen_[key] = seen;
 			top = s = std::clamp( s, 0L, lastLine_[key] );
 		}
 		// The words of a button stand in its middle.
@@ -824,6 +852,15 @@ private:
 		case Kind::Text: text( it, r, textOf( it, row ), row ); break;
 		case Kind::Movie: movie( r ); break;
 		case Kind::Rect: GuiRuntime::DrawUiRect( r.x, r.y, r.w, r.h, it.color, true ); break;
+		case Kind::Thumb:
+			if ( const Rect t = thumb( it, r, row ? it.source + "#" + std::to_string( entry_ ) : it.source ); t.h > 0 )
+			{
+				const float edge = std::max( 1.f, fit_.scale );
+				GuiRuntime::DrawUiRect( t.x, t.y, t.w, t.h, 0xff505050, true );
+				GuiRuntime::DrawUiRect( t.x, t.y, t.w - edge, t.h - edge, 0xffc8c8c8, true );
+				GuiRuntime::DrawUiRect( t.x + edge, t.y + edge, t.w - 2 * edge, t.h - 2 * edge, it.color, true );
+			}
+			break;
 		case Kind::Bar:
 		{
 			// "40" of Max, or "40/85".
@@ -865,7 +902,7 @@ private:
 	std::optional<Rect> focus_;             // what the arrow keys stand on; a moved mouse takes over
 	float restX_ = 0, restY_ = 0;
 	std::size_t entry_ = 0;                 // the list entry being drawn
-	std::map<std::string, long, std::less<>> lastLine_;
+	std::map<std::string, long, std::less<>> lastLine_, seen_;   // of every list and text with a name: the last line that can be on top, lines in sight
 	std::unique_ptr<MC2Movie> film_;
 	inline static std::string seenFilm_;    // it starts by itself only once
 	LogisticsMech* lastMech_ = nullptr;
