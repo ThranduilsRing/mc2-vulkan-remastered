@@ -720,6 +720,8 @@ using TG_MultiShapePtr = TG_MultiShape*;
 // TG_AnimShape
 class TG_AnimateShape
 {
+	friend class TG_TypeMultiShape;  // growDrawnBox walks the tracks (msl.cpp)
+	friend class TG_MultiShape;  // an instance binds the tracks to its nodes (msl_shape.cpp)
 	//--------------------------------------------------------------------
 	//This class stores a single gesture worth of animation data.
 	//Works by loading the animation data for each NODE in the multiShape
