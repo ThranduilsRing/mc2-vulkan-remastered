@@ -28,6 +28,7 @@ MECHS = {"100": ("mw5_commando",), "101": ("firestarter", "mw5_firestarter"), "1
 # MC1 component id -> MC2 component id, by name (the two tables share most numbers, not all).
 PARTS = {123: 124, 143: 156, 144: 144, 125: 125, 147: 155, 102: 102, 101: 101, 140: 140, 142: 142, 145: 145, 100: 100,
          120: 120, 103: 103, 141: 141, 146: 146, 104: 104, 13: 13, 14: 14, 15: 15, 37: 43, 38: 38}
+CLAN_PARTS = {112: 109} | {i: i for i in (110, 111, 113, 130, 135, 150, 151, 152, 153, 154)}   # salvage only: a price, never on a list
 ALWAYS = (7, 10, 13, 25)      # heat sink, jump jets, standard sensors, armour: never an item of its own in MC1
 ELECTRONICS = ("Sensors", "Optics", "ECM", "Probe")
 FIXED_PARTS = {1, 4, 5, 6, 22, 33, 34, 35, 255}
@@ -237,11 +238,11 @@ def _pilots(data: Path, roots: list[Path], mfst: Mc1Fst, wanted: list[str]) -> N
 def prices(mc1_root: Path, mfst: Mc1Fst, objects: Path, variants: dict, stock_root: Path) -> dict[str, int]:
     """MC1's part prices as the mod's compbas.csv, and in each 'Mech file the chassis price that gives MC1's shop price.
 
-    Returns variant -> our price minus MC1's. The armour differs between A, W and J and our chassis has one price: the first is exact."""
+    Returns variant -> our price minus MC1's. The armour differs between A, W and J and our chassis has one price: the middle of what they ask for."""
     from tools.mc2x_import.fst import decompress_entry, fst_entries
     raw = Mc1Fst.open(mc1_root / "MISC.FST").read("data/objects/compbas.csv").decode("latin-1")
     part = {int(c[0]): int(float(c[7] or 0)) for c in csv.reader(io.StringIO(raw)) if len(c) > 7 and c[0].isdigit()}
-    ours = {our: part[i] for i, our in PARTS.items() if i in part}
+    ours = {our: part[i] for i, our in (PARTS | CLAN_PARTS).items() if i in part} | {10: part[11]}   # one jet of ours for its three
     table = next(decompress_entry(o, c, r, z, d) for o, c, r, n, z, d in fst_entries(Path(stock_root) / "misc.fst") if n.lower() == "data/objects/compbas.csv")
     lines, cost, kind = table.decode("latin-1").splitlines(), {}, {}
     for i, line in enumerate(lines):
@@ -274,8 +275,8 @@ def prices(mc1_root: Path, mfst: Mc1Fst, objects: Path, variants: dict, stock_ro
                                       + sum(part.get(int(i), 0) for i in re.findall(r"MasterID\s*=\s*(\d+)", t))
                                       + ARMOR_POINT * sum(map(int, re.findall(r"=\s*(\d+)", armor)))
                                       + STRUCTURE_POINT * sum(map(int, re.findall(r"CurInternalStructure\s*=\s*(\d+)", t))))
-        first = min(want)
-        base = max(0, want[first] - sums[first])
+        gaps = sorted(w - sums[k] for k, w in want.items())
+        base = max(0, gaps[len(gaps) // 2])
         path.write_bytes(re.sub(r"(ChassisC-Bills,)\s*\d+", lambda m: m[1] + str(base), text, count=1).encode("latin-1"))
         off |= {f"{name}#{k} {w}": base + sums[k] - w for k, w in want.items()}
     return off
@@ -319,8 +320,6 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path) -> dict
         prefix = "x" if key == "dm" else ""
         for i, e in enumerate(chain):
             mechs, parts, pilots = purchase_entry(mfst.read(f"data/missions/{prefix}purchase{i:02d}.fit").decode("latin-1"))
-            if key == "base" and not pilots:      # purchase00 lists none: MC1 deals the first warriors out itself
-                pilots = purchase_entry(mfst.read("data/missions/purchase01.fit").decode("latin-1"))[2]
             seen_mechs += [m for m in mechs if m not in seen_mechs]
             seen_parts |= set(parts)
             offered = seen_parts | chassis_parts(roots, seen_mechs)
