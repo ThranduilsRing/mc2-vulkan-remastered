@@ -1,6 +1,7 @@
 #ifndef MECHICON_H
 #define MECHICON_H
 #include <memory>
+#include <cstdint>
 /*************************************************************************************************\
 MechIcon.h			: Interface for the MechIcon component.
 //---------------------------------------------------------------------------//
@@ -106,6 +107,7 @@ public:
 		static void init( FitIniFile& file, int which );
 		void swapResolutions(bool bForce);
 		static void resetResolution(bool bForce);
+		static void freeJumpJetIcon();	// at engine shutdown; the next mission load makes a new one
 
 		void setLocationIndex( int i );
 		void beginDeathAnimation( ){ deathAnimationTime = .0001f; } 
@@ -114,8 +116,6 @@ public:
 		void updateDeathAnimation();   // frame part only: deselect, advance, drop from the group when over
 
 protected:
-
-		static DWORD            damageColors[4][3];
 
 		static bool				s_slotUsed[240];
 	public:
@@ -142,14 +142,11 @@ protected:
 		static float	pilotLocation[17][4];
 		Mover*		unit;
 
-		static DWORD ForceGroupColors[11];
-
 		void drawPilotPips( float pilotWounds, float healthFraction );   // the roster strip: mech bar + pilot pips
 		static void setIconVariables();
 
 
 		friend class ForceGroupBar;
-		friend void __stdcall TerminateGameEngine(void);
 
 		bool	bDrawBack;
 
@@ -162,7 +159,8 @@ protected:
 		struct AnimationInfo
 		{
 			float	time;
-			uint32_t color;
+			std::uint32_t
+				color; // packed ARGB, following the timestamp
 		};
 
 		static AnimationInfo animationInfos[NUM_DEATH_INFOS];

@@ -5,6 +5,7 @@
 #include "alert_pings.h"
 #include "pilot_targeting.h"
 #include <algorithm>
+#include <ranges>
 #include "Gates/preferences_legacy.h"
 #include "../GameOS/gameos/ui_texture.h"
 #include "../mclib/texture_assets.h"
@@ -23,7 +24,6 @@ gameTacMap.cpp			: Implementation of the gameTacMap component.
 #include"gamecam.h"
 #include"objective.h"
 #include"mission.h"
-#include"platform_windows.h"
 #include "../res/resource.h"
 
 // ---- IN-MISSION-HUD-IMGUI-SCOPE-1 slice E (MC2_HUD_IMGUI_TACMAP, default OFF) ----
@@ -211,8 +211,8 @@ void GameTacMap::render()
 
 	gos_SetRenderState( gos_State_AlphaMode, gos_Alpha_OneZero );
 
-	gos_SetRenderState( gos_State_Specular,FALSE );
-	gos_SetRenderState( gos_State_AlphaTest, FALSE );
+	gos_SetRenderState( gos_State_Specular, false );
+	gos_SetRenderState( gos_State_AlphaTest, false );
 			
 	gos_SetRenderState( gos_State_Filter, gos_FilterNone );
 	gos_SetRenderState( gos_State_ZWrite, 0 );
@@ -353,7 +353,7 @@ void GameTacMap::render()
 	count = collectBlips( colors, ringColors, positions, ranges, selected, relations );
 	const bool cues = mc2::options::current().iffShapes;
 
-	for (int i = 0; i < count; i++ )
+	for ( const auto i : std::views::iota( 0, count ) )	// all rings first, the blips lie on top
 	{
 		drawSensor( positions[i], ranges[i], ringColors[i] );
 	}
@@ -412,7 +412,7 @@ int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 	//------------------------------------------------------------
 	// draw non-movers, must do separate check for vehicles, I'm not sure they
 	// have sensors
-	for (int i = 0; i < MAX_TEAMS; ++i )
+	for ( const int i : std::views::iota( 0, MAX_TEAMS ) )
 	{
 		TeamSensorSystem* pSys = SensorManager->getTeamSensor( i );
 		
@@ -492,7 +492,7 @@ int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 
 	//-----------------------------------------------------	
 	// draw the movers
-	for (int i=0;i<(ObjectManager->numMovers);i++)
+	for ( long i{}; i < ObjectManager->getNumMovers(); ++i )
 	{
 		MoverPtr mover = ObjectManager->getMover(i);
 		if (mover && mover->getExists() && !(mover->isDestroyed() || mover->isDisabled()))

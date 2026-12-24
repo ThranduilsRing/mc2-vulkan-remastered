@@ -1,5 +1,7 @@
 #include "save_field_probe.h"
 #include "warrior_pilot_codec.h"
+#include <iterator>
+#include <string>
 
 namespace {
 // Independent declaration census. Structured binding arity catches additions
@@ -330,4 +332,18 @@ TEST_CASE("save fields: alarm trigger counts outside trigger[] fail canonicalize
         h.alarmHistory[1].numTriggers = static_cast<unsigned char>(n);
         CHECK_FALSE(mc2::save::canonicalizeWarrior(h));
     }
+}
+
+namespace skill_key_test {
+#include "specialty_skill_table.inc"
+}
+// The names are keys in pilot and save files, the misspelled one included.
+TEST_CASE("pilot files: specialty skill key names and their order are fixed") {
+    const char* const names[] = {
+        "LightMechSpecialist", "LaserSpecialist", "LightACSpecialist", "MediumACSpecialist", "SRMSpecialist", "SmallArmsSpecialist",
+        "SensorProfileSpecialist", "ToughnessSpecialist", "MediumMechSpecialist", "PulseLaserSpecialist", "ERLaserSpecialist",
+        "LRMSpecialist", "Scout", "LongJump", "HevayMechSpecialist", "PPCSpecialist", "HeavyACSpecialist", "ShortRangeSpecialist",
+        "MediumRangeSpecialist", "LongRangeSpecialist", "AssaultMechSpecialist", "GaussSpecialist", "SharpShooter"};
+    REQUIRE(std::size(names) == std::size(skill_key_test::SpecialtySkillsTable));
+    for (size_t i = 0; i < std::size(names); ++i) CHECK(std::string(skill_key_test::SpecialtySkillsTable[i]) == names[i]);
 }

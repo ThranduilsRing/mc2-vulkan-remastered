@@ -824,7 +824,7 @@ bool MissionInterfaceManager::isPausedWithoutMenu()
 
 void	MissionInterfaceManager::swapResolutions()
 {
-	controlGui.swapResolutions( Environment.screenWidth, Environment.screenHeight );
+	controlGui.swapResolutions();
 	resolution = Environment.screenWidth;
 	keyboardRef->init();
 }

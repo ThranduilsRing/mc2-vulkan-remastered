@@ -95,6 +95,21 @@ TEST_CASE("logistics_csv_harness/no_trailing_delimiter") {
     return;
 }
 
+// LogisticsComponent::init throws the seven placement columns after the range column away.
+TEST_CASE("logistics_csv_harness/seven_columns_skipped_after_range") {
+    for (std::string row : {"long,1,1,0,0,0,0,1,,ST,1", "long,,,,,,,,,ST,1"}) {
+        char* cur = row.data();
+        char field[16];
+        lc::extractField(cur, field, 16);
+        CHECK((std::string(field) == "long"));
+        for (int i = 0; i < 7; ++i) lc::extractField(cur, field, 16);
+        CHECK((lc::extractField(cur, field, 16) == 0));   // column 18
+        lc::extractField(cur, field, 16);
+        CHECK((std::string(field) == "ST"));              // column 19, the streak marker
+        CHECK((lc::extractInt(cur) == 1));
+    }
+}
+
 TEST_CASE("logistics_csv_harness/overlong_field_clamped_no_overrun") {
     std::string big(300, 'X');
     big += ",tail";

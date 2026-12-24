@@ -12,9 +12,11 @@ KeyboardRef.cpp			: Implementation of the KeyboardRef component.
 #include "../res/resource.h"
 #include"missiongui.h"
 #include"utilities.h"
-#include "../GameOS/gameos/utils/mc2log.h"
-#include "mc2fmt.h"
 #include "wasd_layout.h"
+#include <algorithm>
+#include <iterator>
+#include "mc2fmt.h"
+#include "../GameOS/gameos/utils/mc2log.h"
 #include "Gates/render_options.h"
 #include <cmath>
 #include <string>
@@ -43,42 +45,19 @@ int KeyboardRef::init()
 	// clear out old stuff first
 	clear();
 
-
-    //sebi:
-    const int resolutions[] = {     640,    1024,       1280,       1600,       1920};
-    const char* const str_resolutions[] = { "_640", "_1024",    "_1280",    "_1600",    "_1920"};
-    bool b_search_for_best_resolution = true;
-    int suitable_res = 0;
-
-    for(int i=0;i<sizeof(resolutions)/sizeof(resolutions[0]);++i) {
-        if(Environment.screenWidth == resolutions[i]) {
-            suitable_res = i;
-            b_search_for_best_resolution = false;
-            break;
-        }
-    }
-
-    if(b_search_for_best_resolution) {
-        int min_pos_dist = 10000;
-        MC2_LOG(Render, Debug, "Not native resolution, selecting closest matching resolution for loading screens");
-        for(int i=0;i<sizeof(resolutions)/sizeof(resolutions[0]);++i) {
-            int dst = resolutions[i] - Environment.screenWidth;
-            if(dst >=0 && dst < min_pos_dist) {
-                min_pos_dist = dst;
-                suitable_res = i;
-            }
-        }
-        // Wider than every layout (2560, 3440, 3840...): the largest one with a defs page, not the 640 one stretched 4-6x.
-        if(min_pos_dist == 10000) suitable_res = 3;
-    }
-    const char* Appendix = str_resolutions[suitable_res];
-    //
-
+	// The first layout at least as wide as the canvas wins; a wider canvas gets the 1600 page, the largest one with a defs page.
+	constexpr int pageWidths[] = {640, 1024, 1280, 1600, 1920};
+	const int canvasWidth = Environment.screenWidth;
+	const auto page = std::ranges::find_if(pageWidths,
+		[canvasWidth](int width) { return width >= canvasWidth; });
+	const auto slot = page == std::end(pageWidths) ? 3 : page - std::begin(pageWidths);
+	const int pageWidth = pageWidths[slot];
+	if (canvasWidth != pageWidth)
+		MC2_LOG(Render, Debug, "Key reference canvas {} selects layout {}", canvasWidth, pageWidth);
+	char pageName[32];
+	mc2::fmt::to_buf(pageName, "mcui_keyref_{}", pageWidth);
 	FullPathFileName path;
-
-	char fileName[256];
-	S_snprintf(fileName, 256, "mcui_keyref%s", Appendix);
-    path.init( artPath, fileName, ".fit" );
+	path.init(artPath, pageName, ".fit");
 
 	FitIniFile file;
 	file.open( path );
@@ -88,7 +67,7 @@ int KeyboardRef::init()
 	// A missing or short layout leaves rects null; the code below needs Rect2 and Button0.
 	if ( !mc2::dbg_guard::layoutHasSlots( rectCount, 3 ) || !mc2::dbg_guard::layoutHasSlots( buttonCount, 1 ) )
 	{
-		MC2_LOG(Io, Warn, "[KEYREF] layout {} has {} rect(s) and {} button(s), needs 3 and 1; key reference page disabled", mc2::fmt::safe(fileName), rectCount, buttonCount);
+		MC2_LOG(Io, Warn, "[KEYREF] layout {} has {} rect(s) and {} button(s), needs 3 and 1; key reference page disabled", mc2::fmt::safe(pageName), rectCount, buttonCount);
 		file.close();
 		ready_ = false;
 		return false;
@@ -99,12 +78,12 @@ int KeyboardRef::init()
 	static const int pageW[] = { 800, 1024, 1280, 1600, 0 };
 	static const int pageH[] = { 600,  768, 1024, 1200, 0 };
 	long px = 0, py = 0, pw = 0, ph = 0;
-	if ( pageW[suitable_res] > 0 && getDefsElementPageRect( std::string( "game." ) + fileName + ".rect.keyref_scroll_box_outline", px, py, pw, ph ) )
+	if ( pageW[slot] > 0 && getDefsElementPageRect( std::string( "game." ) + pageName + ".rect.keyref_scroll_box_outline", px, py, pw, ph ) )
 	{
-		const double kx = (double)Environment.screenWidth / pageW[suitable_res];
-		const double ky = (double)Environment.screenHeight / pageH[suitable_res];
+		const double kx = (double)Environment.screenWidth / pageW[slot];
+		const double ky = (double)Environment.screenHeight / pageH[slot];
 		listBox.init( std::lround( px * kx ), std::lround( py * ky ), std::lround( pw * kx ), std::lround( ph * ky ) );
-		MC2_LOG(Io, Info, "[KEYREF] list box {} {} {} {} (page {}x{}, screen {}x{})", listBox.left(), listBox.top(), listBox.width(), listBox.height(), pageW[suitable_res], pageH[suitable_res], Environment.screenWidth, Environment.screenHeight);
+		MC2_LOG(Io, Info, "[KEYREF] list box {} {} {} {} (page {}x{}, screen {}x{})", listBox.left(), listBox.top(), listBox.width(), listBox.height(), pageW[slot], pageH[slot], Environment.screenWidth, Environment.screenHeight);
 	}
 	else
 		listBox.init( rects[2].left(), rects[2].top(), rects[2].width(), rects[2].height() );

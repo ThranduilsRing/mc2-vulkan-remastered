@@ -11,6 +11,8 @@ controlGui.cpp			: Implementation of the controlGui component.
 #include "../mclib/texture_assets.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "mc2fmt.h"
+#include <algorithm>
+#include <span>
 #include <string_view>
 
 
@@ -126,7 +128,6 @@ ControlGui::ControlGui()
 	helpTextID = 0;
 
 	rectInfos = nullptr;
-	rectCount = 0;	
 	staticInfos = nullptr;
 	staticCount = 0;
 	buttons = nullptr;
@@ -160,7 +161,7 @@ ControlGui::ControlGui()
 
 	objectiveInfos = nullptr;
 
-	swapResolutions( Environment.screenWidth, Environment.screenHeight );
+	swapResolutions();	// fills the arrays above and places the info window and the tactical map
 	resultsTime = 0;
 
 	twoMinWarningPlayed = false;
@@ -271,7 +272,8 @@ bool ControlGui::flashRPTotal (long numFlashes)
 	return true;
 }
 
-bool ControlGui::animateTacMap (int buttonId,float timeToScroll,long numFlashes)
+// A negative id means "flash this objective on the map".
+bool ControlGui::animateTacMap (int buttonId, long numFlashes)
 {
 	return tacMap.animate(abs(buttonId), numFlashes);
 }
@@ -313,13 +315,13 @@ bool ControlGui::inRegion( int mouseX, int mouseY, bool bPaused )
 			 return true;
 	}
 	
-	for (int i = 0; i < staticCount; i++ )
+	for ( decltype(staticCount) i{}; i < staticCount; ++i )
 	{
 		if ( staticInfos[i].isInside( mouseX, mouseY ) )
 			return true;
 	}
 
-	for (int i = 0; i < rectCount; i++ )
+	for ( decltype(rectCount) i{}; i < rectCount; ++i )
 	{
 		if ( (rectInfos[i].rect.left)  <= mouseX && 
 			 rectInfos[i].rect.right >= mouseX && 
@@ -601,14 +603,9 @@ ControlButton*		ControlGui::getButton( int ID )
 			return &buttons[i];
 	}
 
-	for (int i = 0; i < LAST_VEHICLE; i++ )
-	{
-		if ( vehicleButtons[i].ID == ID )
-			return &vehicleButtons[i];
-	}
-
-
-	return nullptr;
+	const std::span<ControlButton> support( vehicleButtons.get(), LAST_VEHICLE );
+	const auto found = std::ranges::find( support, ID, &ControlButton::ID );
+	return found == support.end() ? nullptr : &*found;
 }
 
 void ControlButton::makeUVs( gos_VERTEX* vertices, int State, ButtonData& data )

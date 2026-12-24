@@ -14,18 +14,13 @@ LogisticsComponent.cpp			: Implementation of the LogisticsComponent component.
 
 #include"../res/resource.h"
 #include"utilities.h"
-
-#include "platform_str.h"
-
+#include "../GameOS/include/platform_str.h"
 #include <utility>
 #include <string>
 #include <cctype>
 #include <algorithm>
 #include "component_rules.h"
 #include "unit_display_name.h"
-
-
-extern const char* ComponentFormString[];
 
 bool LogisticsComponent::isElectronics() const
 {
@@ -95,7 +90,6 @@ LogisticsComponent::LogisticsComponent()
 	name = nullptr;
 	ID = -1;
 	flavorText = nullptr;		
-	bHead = bTorso = bLegs = 0;
 	iconFileName = nullptr;
 	pictureFileName = nullptr;
 	iconX = iconY = 0;
@@ -133,7 +127,8 @@ std::expected<int, int> LogisticsComponent::init( char* dataLine )
     int i = 0;
 	for ( ; i < NUM_COMPONENT_FORMS; ++i )
 	{
-		if ( 0 == S_stricmp( ComponentFormString[i], pBuffer ) )
+		const int ordering = S_stricmp( pBuffer, ComponentFormString[i] );
+		if ( ordering == 0 )
 		{
 			Type = i;
 			break;
@@ -171,20 +166,10 @@ std::expected<int, int> LogisticsComponent::init( char* dataLine )
 	else
 		rangeType = SHORT;
 
-	// we need to figure out where things can go
-	extractString( pLine, pBuffer, 1024 );
-	bHead = S_stricmp( pBuffer, "Yes" ) ? false : true;
-	
-	extractString( pLine, pBuffer, 1024 );
-	bTorso = S_stricmp( pBuffer, "Yes" ) ? false : true;
-	
-	// ignore the next 4 columns
-	for ( i = 0; i < 4; ++i )
+	// skip the seven columns that say where the component may go
+	for ( i = 0; i < 7; ++i )
 		extractString( pLine, pBuffer, 1024 );
-	
-	extractString( pLine, pBuffer, 1024 );
-	bLegs = S_stricmp( pBuffer, "Yes" ) ? false : true;
-	
+
 	// Columns 18-21: only the streak marker (19) and the weapon flag bits (20) matter, to the missile volley.
 	char streakMark[16] = "";
 	int weaponFlags = 0;

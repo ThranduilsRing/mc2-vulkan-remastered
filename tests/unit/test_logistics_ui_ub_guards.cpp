@@ -4,8 +4,11 @@
 // the call sites are pinned by reading the source slice they live in (each guard is red on the pre-fix source).
 #include "doctest.h"
 #include "logistics_ui_guards.h"
+#include "platform_str.h"
 
+#include <cstring>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <string>
 
@@ -68,6 +71,51 @@ TEST_CASE("ui ub #23: componentlistbox assignAnimation initialises tmpAnimName")
     const auto fn = slice(src, "void ComponentListItem::assignAnimation(", "void ComponentListItem::render(");
     REQUIRE_FALSE(fn.empty());
     CHECK(declInitialized(fn, "tmpAnimName[32]"));
+}
+
+namespace {
+namespace assign_animation_test {
+constexpr int COMP_ANIMATION_COUNT = 5;
+struct aObject {};
+struct aAnimGroup { int unused = 0; };
+struct FitIniFile {
+    const char* animation;   // null: the block has no such key
+    long readIdString(const char*, char* out, unsigned long) {
+        if (!animation) return -1;
+        std::strcpy(out, animation);
+        return 0;
+    }
+};
+struct ComponentListItem {
+    aAnimGroup animations[COMP_ANIMATION_COUNT];
+    aAnimGroup* pChildAnims[2] = {};
+    int children = 0;
+    void addChild(aObject*) { ++children; }
+    static std::unique_ptr<ComponentListItem> s_templateItem;
+    static void assignAnimation(FitIniFile& file, int whichChild, char animNames[COMP_ANIMATION_COUNT][32], aObject* object);
+};
+std::unique_ptr<ComponentListItem> ComponentListItem::s_templateItem;
+#include "component_assign_animation.inc"
+}
+}
+
+TEST_CASE("ui ub #23: componentlistbox assignAnimation matches the group name without case, else none") {
+    using namespace assign_animation_test;
+    char names[COMP_ANIMATION_COUNT][32] = {"Animation0", "Animation1", "Animation2", "Animation3", "Animation4"};
+    ComponentListItem::s_templateItem = std::make_unique<ComponentListItem>();
+    auto& item = *ComponentListItem::s_templateItem;
+    aObject child;
+    const auto assigned = [&](const char* animation) {
+        item.pChildAnims[1] = &item.animations[0];
+        FitIniFile file{animation};
+        ComponentListItem::assignAnimation(file, 1, names, &child);
+        return item.pChildAnims[1];
+    };
+    CHECK(assigned("ANIMATION2") == &item.animations[2]);
+    CHECK(assigned("Animation9") == nullptr);
+    CHECK(assigned("") == nullptr);
+    CHECK(assigned(nullptr) == nullptr);
+    CHECK(item.children == 4);
 }
 
 TEST_CASE("ui ub #22: componentlistbox clamps the component count to the 256 pointers written") {

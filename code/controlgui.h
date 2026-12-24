@@ -194,7 +194,7 @@ class ControlGui
 		bool isChatting() { return bChatting; }
 		
 		//TUTORIAL
-		bool animateTacMap (int buttonId,float timeToScroll,long numFlashes);
+		bool animateTacMap (int buttonId, long numFlashes);
 		bool pushButton (long buttonId);
 		bool flashRPTotal (long numFlashes);
 
@@ -204,7 +204,7 @@ class ControlGui
 			return command >= LARGE_AIRSTRIKE && command < STOP_VEHICLE
 				? vehicleCosts[command - LARGE_AIRSTRIKE] : -1;
 		}
-		void swapResolutions( int newResolutionX, int resolutionY );
+		void swapResolutions();	// loads the HUD layout for the logical canvas
 
 		GameTacMap						tacMap;
 		ForceGroupBar					forceGroupBar;
@@ -360,7 +360,7 @@ class ControlGui
 		ChatInfo		chatInfos[MAX_CHAT_COUNT]; // max five lines -- could change
 
 		std::unique_ptr<RectInfo[]>		rectInfos;
-		long			rectCount;
+		long			rectCount = 0;
 		
 		//static	ButtonFile		vehicleFileData[LAST_VEHICLE];
 		static unsigned long RUN;

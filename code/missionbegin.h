@@ -18,6 +18,7 @@ MissionBegin:
 #include"alistbox.h"
 #include"aanim.h"
 #include"abl.h"
+#include <array>
 #include <memory>
 #include "deferred_steps.h"
 #include <string>
@@ -31,7 +32,6 @@ class MissionBegin
 
 		static constexpr int DIM_SCREEN_X = 5;
 		static constexpr int DIM_SCREEN_Y = 3;
-
 		//Tutorial - SAVE with savegame, please!!
 		static bool 				FirstTimePurchase;
 		static bool					FirstTimeMechLab;
@@ -107,7 +107,7 @@ class MissionBegin
 
 		// Raw on purpose: beginMPlayer() re-runs from restartMPlayer() while an old MP screen may still be
 		// on the call stack; the old screens leak instead of being deleted under it.
-		LogisticsScreen*			multiplayerScreens[DIM_SCREEN_X][DIM_SCREEN_Y];
+		std::array<std::array<LogisticsScreen*, DIM_SCREEN_Y>, DIM_SCREEN_X>	multiplayerScreens{};
 		std::unique_ptr<LogisticsScreen>	singlePlayerScreens[DIM_SCREEN_X][DIM_SCREEN_Y];	// owned; built once by begin()
 		std::unique_ptr<LogisticsScreen>	shellScreens[DIM_SCREEN_X][DIM_SCREEN_Y];	// owned; the running campaign's own screens (campaign_shell.h)
 		void						fillSoloGrid();	// screens[][] = the campaign's own screen where it brings one, else ours

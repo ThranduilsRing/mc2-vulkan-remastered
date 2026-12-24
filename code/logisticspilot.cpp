@@ -28,9 +28,6 @@
 #include <utility>
 
 char	LogisticsPilot::skillTexts[NUM_SPECIALTY_SKILLS][255] = {0};
-extern const char* SpecialtySkillsTable[NUM_SPECIALTY_SKILLS];
-
-
 
 LogisticsPilot::LogisticsPilot()
 {

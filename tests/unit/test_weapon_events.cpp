@@ -11,8 +11,11 @@
 // only -- header-only, drags no engine/GL/IO. NEVER hardwire SFX/VFX into firing.
 #include "doctest.h"
 #include "weapon_definition.h"
+#include <algorithm>
 #include <string>
 #include <functional>
+#include <memory>
+#include <span>
 #include <vector>
 
 // Lock the event/kind counts against enum drift (mirrors action_anim_tag.h's
@@ -233,7 +236,10 @@ struct Rect { int left=0, right=10, top=0, bottom=10; };
 struct ControlGui {
     struct Point { int x=0,y=0; };
     struct Button { Point location[4]; };
-    struct Static { bool isInside(int,int) { return true; } };
+    struct Static {
+        Rect area;
+        bool isInside(int x,int y) { return x >= area.left && x <= area.right && y >= area.top && y <= area.bottom; }
+    };
     struct Rectangle { Rect rect; };
     struct Pause { bool inRect(int,int) { return true; } };
     Button* buttons=nullptr; Static* staticInfos=nullptr; Rectangle* rectInfos=nullptr;
@@ -256,6 +262,52 @@ TEST_CASE("control gui: uninitialized and torn down HUD regions are safe") {
     gui.pauseWnd=&pause;
     CHECK(gui.inRegion(5,5,true));
     CHECK(gui.inRegion(0,0,false));
+}
+TEST_CASE("control gui: every static piece and every layout rectangle, edges included, is HUD") {
+    using namespace control_gui_region_test;
+    ControlGui gui;
+    ControlGui::Button button;
+    gui.buttons=&button;
+    ControlGui::Static statics[3]={{{100,110,100,110}},{{120,130,100,110}},{{140,150,100,110}}};
+    gui.staticInfos=statics; gui.staticCount=3;
+    CHECK(gui.inRegion(145,105,false));
+    CHECK(gui.inRegion(105,105,false));
+    CHECK_FALSE(gui.inRegion(135,105,false));
+    ControlGui::Rectangle rects[2]={{{200,210,200,220}},{{300,310,300,320}}};
+    gui.rectInfos=rects; gui.rectCount=2;
+    for (const auto& r : rects) {
+        const auto [left,right,top,bottom]=r.rect;
+        CHECK(gui.inRegion(left,top+5,false));
+        CHECK(gui.inRegion(right,top+5,false));
+        CHECK(gui.inRegion(left+5,top,false));
+        CHECK(gui.inRegion(left+5,bottom,false));
+        CHECK_FALSE(gui.inRegion(left-1,top+5,false));
+        CHECK_FALSE(gui.inRegion(right+1,top+5,false));
+        CHECK_FALSE(gui.inRegion(left+5,top-1,false));
+        CHECK_FALSE(gui.inRegion(left+5,bottom+1,false));
+    }
+}
+
+namespace control_gui_button_test {
+struct ControlButton { long ID=0; };
+struct ControlGui {
+    static constexpr int LAST_COMMAND=20, LAST_VEHICLE=8;
+    std::unique_ptr<ControlButton[]> buttons=std::make_unique<ControlButton[]>(LAST_COMMAND);
+    std::unique_ptr<ControlButton[]> vehicleButtons=std::make_unique<ControlButton[]>(LAST_VEHICLE);
+    ControlButton* getButton(int ID);
+};
+#include "control_gui_button.inc"
+}
+TEST_CASE("control gui: a button id finds its command or support button") {
+    using namespace control_gui_button_test;
+    ControlGui gui;
+    for (int i=0;i<ControlGui::LAST_COMMAND;++i) gui.buttons[i].ID=i;
+    for (int i=0;i<ControlGui::LAST_VEHICLE;++i) gui.vehicleButtons[i].ID=100+i;
+    CHECK(gui.getButton(0) == &gui.buttons[0]);
+    CHECK(gui.getButton(19) == &gui.buttons[19]);
+    CHECK(gui.getButton(100) == &gui.vehicleButtons[0]);
+    CHECK(gui.getButton(107) == &gui.vehicleButtons[7]);
+    for (int id : {20,99,108,-1}) CHECK(gui.getButton(id) == nullptr);
 }
 
 namespace camera_viewport_test {

@@ -12,6 +12,7 @@
 #include "../GuiRuntime/GuiRuntime.h"
 #include "mc2fmt.h"
 #include <algorithm>
+#include <ranges>
 
 extern long helpTextID;
 extern long helpTextHeaderID;
@@ -128,10 +129,10 @@ void AttributeMeter::render( long xOffset, long yOffset )
 		tmpRect.right = tmpRect.left + unitWidth;
 	}
 
-	for (int i = 0; i < nAddedCount; i++ )
+	for ( const int added : std::views::iota( 0, std::max( nAddedCount, 0 ) ) )
 	{
 		fillRect( tmpRect, color );
-		color = interpolateColor( addedColorMin, addedColorMax, (static_cast<float>(i))/static_cast<float>(numBars) );
+		color = interpolateColor( addedColorMin, addedColorMax, static_cast<float>(added)/static_cast<float>(numBars) );
 		
 		tmpRect.left += unitWidth + skipWidth;
 		tmpRect.right = tmpRect.left + unitWidth;
@@ -139,7 +140,7 @@ void AttributeMeter::render( long xOffset, long yOffset )
 
 	tmpRect.bottom -= skipWidth;
 	tmpRect.right -= 1;
-	for (int i = nBarCount + nAddedCount; i < numBars; i++ )
+	for ( long emptyBars = numBars - nBarCount - nAddedCount; emptyBars > 0; --emptyBars )
 	{
 		outlineRect( tmpRect, rectColor );
 		

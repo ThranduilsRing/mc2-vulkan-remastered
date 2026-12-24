@@ -86,7 +86,6 @@ MissionBegin::MissionBegin()
 {
 	s_devShellMissionBegin = this;
 	memset( screens, 0, sizeof( screens));
-	memset( multiplayerScreens, 0, sizeof( multiplayerScreens));
 
 	curScreenX = -1;
 	curScreenY = 1;
@@ -2298,9 +2297,9 @@ void MissionBegin::beginMPlayer()
 	
 
 	{
-		for ( int i = 0; i < 4; i++ )
+		for ( int i = 0; i < DIM_SCREEN_X; i++ )
 		{
-			for ( int j = 0; j < 4; j++ )
+			for ( int j = 0; j < DIM_SCREEN_Y; j++ )
 			{
 				if ( multiplayerScreens[i][j] )
 				{

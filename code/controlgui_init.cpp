@@ -7,6 +7,8 @@
 #include "mc2fmt.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
+#include <algorithm>
+#include <iterator>
 
 
 namespace {
@@ -569,63 +571,39 @@ void ControlGui::initRects( FitIniFile& file )
 	}
 }
 
-void ControlGui::swapResolutions( int resolutionX, int resolutionY )
+// Loads the HUD layout for the logical canvas: buttons, statics, rectangles, texts, info window and tactical map.
+void ControlGui::swapResolutions()
 {
-	FitIniFile buttonFile;
+	const int resolutionX = Environment.screenWidth;
+	const int resolutionY = Environment.screenHeight;
+	int x_correction = 0;
+	int y_correction = 0;
+
 	char path[256];
-	strcpy( path, artPath );
-	
-	char fileName[32];
-
-    int y_correction = 0;
-    int x_correction = 0;
-
-	if ( resolutionX == 1920) {
-		strcpy( fileName, "buttonlayout1920.fit" );
-    } else if ( resolutionX == 1600) {
-		strcpy( fileName, "buttonlayout1600.fit" );
-    } else if ( resolutionX == 1280) {
-		strcpy( fileName, "buttonlayout1280.fit" );
-    } else if ( resolutionX == 1024) {
-		strcpy( fileName, "buttonlayout1024.fit" );
-    } else if ( resolutionX == 800 ) {
-		strcpy( fileName, "buttonlayout800.fit" );
-    } else if ( resolutionX == 640 ) {
-		strcpy( fileName, "buttonlayout640.fit" );
-    } else {
-		strcpy( fileName, "buttonlayout1920.fit" );
-    }
-
-	strcat( path, fileName );
-	if ( NO_ERR != buttonFile.open( path ) )
+	FitIniFile buttonFile;
+	const auto openLayout = [&]( int layoutWidth )
 	{
-		// Old MC2X campaigns (pre-1920 era) may lack high-res layouts.
-		// Walk DOWN the resolution ladder and use the best fit that exists.
-		static const int fallbackWidths[] = { 1920, 1680, 1600, 1440, 1366, 1280, 1024, 800, 640 };
-		bool opened = false;
-		for (const auto fallbackWidth : fallbackWidths)
+		mc2::fmt::to_buf(path, "{}buttonlayout{:d}.fit", mc2::fmt::safe(artPath), layoutWidth);
+		return NO_ERR == buttonFile.open( path );
+	};
+
+	// The layout of this canvas width, 1920 for a width that has none.
+	static constexpr int layoutWidths[] = { 640, 800, 1024, 1280, 1600, 1920 };
+	const bool hasOwnLayout = std::ranges::find( layoutWidths, resolutionX ) != std::end( layoutWidths );
+	if ( !openLayout( hasOwnLayout ? resolutionX : 1920 ) )
+	{
+		// The file is missing: take the largest smaller layout there is.
+		static constexpr int fallbackWidths[] = { 1920, 1680, 1600, 1440, 1366, 1280, 1024, 800, 640 };
+		const auto fallback = std::ranges::find_if( fallbackWidths,
+			[&]( int layoutWidth ) { return layoutWidth < resolutionX && openLayout( layoutWidth ); } );
+		if ( fallback != std::end( fallbackWidths ) )
 		{
-			if ( fallbackWidth >= resolutionX )
-				continue; // only try LOWER (or equal-lower) candidates
-			char fallbackName[32];
-			mc2::fmt::to_buf(fallbackName, "buttonlayout{:d}.fit", mc2::fmt::as_i32(fallbackWidth));
-			char fallbackPath[256];
-			strcpy( fallbackPath, artPath );
-			strcat( fallbackPath, fallbackName );
-			if ( NO_ERR == buttonFile.open( fallbackPath ) )
-			{
-				MC2_LOG(Core, Debug, "controlgui: buttonlayout{:d}.fit missing, fell back to {}",
-				       mc2::fmt::as_i32(resolutionX), mc2::fmt::safe(fallbackName));
-				strcpy( path, fallbackPath );
-				strcpy( fileName, fallbackName );
-				opened = true;
-				break;
-			}
+			MC2_LOG(Core, Debug, "controlgui: buttonlayout{:d}.fit missing, fell back to buttonlayout{:d}.fit", resolutionX, *fallback);
 		}
-		if ( !opened )
+		else
 		{
 			char error[256];
-			mc2::fmt::to_buf(error, "couldn't find the file {} (no fallback found)", mc2::fmt::safe(path));
+			mc2::fmt::to_buf(error, "couldn't find the file buttonlayout{:d}.fit (no fallback found)", resolutionX);
 			Assert( 0, 0, error );
 		}
 	}

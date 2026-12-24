@@ -261,8 +261,6 @@ void MultiPlayer::initStartupParameters (bool fresh) {
 //---------------------------------------------------------------------------
 extern char* GetTime();
 
-extern const char *SpecialtySkillsTable[NUM_SPECIALTY_SKILLS];
-
 long MultiPlayer::saveTranscript (mc2::czstring fileName, bool debugging) {
 
 	return(MPLAYER_NO_ERR);

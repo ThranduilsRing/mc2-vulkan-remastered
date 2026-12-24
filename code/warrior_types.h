@@ -155,6 +155,9 @@ enum SpecialtySkill {
 	NUM_SPECIALTY_SKILLS
 };
 
+// Key names of the skills in pilot and save files, indexed by SpecialtySkill (warrior.cpp).
+extern const char*
+    SpecialtySkillsTable[NUM_SPECIALTY_SKILLS];
 
 enum class SpecialtySkillType : int32_t
 {
