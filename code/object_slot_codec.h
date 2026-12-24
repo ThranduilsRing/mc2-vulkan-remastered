@@ -20,7 +20,7 @@ inline std::optional<int> objectSlotClass(std::span<const std::uint8_t> bytes) {
     Archive a(bytes);
     std::uint32_t tag = 0, version = 0;
     a(tag, version);
-    if (!a.good() || (version != 1 && !((tag == weaponBoltTag || tag == mechTag) && version == 2)
+    if (!a.good() || (version != 1 && !((tag == weaponBoltTag || tag == mechTag || tag == carnageTag) && version == 2)
         && !(tag == mechTag && version == 3))) return std::nullopt;
     for (int c = 0; c < mc2_saved_objects::kClassCount; ++c)
         if (tag == objectSlotTags[c]) return c;
@@ -28,7 +28,20 @@ inline std::optional<int> objectSlotClass(std::span<const std::uint8_t> bytes) {
 }
 
 template<class Record, class Data>
-bool decodeObjectSlot(std::span<const std::uint8_t> bytes, Data& data, int c) {
+bool decodeObjectSlot(std::span<const std::uint8_t> bytes, Data& data, int c, GameObjectWatchID* hitAttacker = nullptr) {
+    if constexpr (std::same_as<Record, CarnageRecord>) {
+        Archive a(bytes);
+        std::uint32_t tag = 0, version = 0;
+        a(tag, version);
+        if (!a.good() || c != mc2_saved_objects::kCarnage || tag != carnageTag || (version != 1 && version != 2)) return false;
+        CarnageRecord record;
+        record.version = version;
+        a(record);
+        if (!a.finish()) return false;
+        data = record.value;
+        if (hitAttacker) *hitAttacker = record.hitAttackerWID;
+        return true;
+    }
     if constexpr (std::same_as<Record, MechRecord>) {
         MechRecord record;
         if (c != mc2_saved_objects::kMech || !decodeTaggedRecord(bytes, record, mechTag)) return false;

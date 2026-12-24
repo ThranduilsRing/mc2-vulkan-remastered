@@ -313,7 +313,11 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 			// This code will mess up if the object is not a BULLET!!!!!!!!!!!
 			weaponFX = ObjectManager->createWeaponBolt(effectType);
 			if (!weaponFX) {
-				if (targetPoint) 
+				// No projectile to carry the salvo: the target takes the damage of the missiles that hit.
+				curShotInfo.damage = dmgDone;
+				if (target)
+					target->handleWeaponHit(&curShotInfo, MPlayer != nullptr);
+				else if (targetPoint) 
 				{
 					int cellRow, cellCol;
 					land->worldToCell(*targetPoint, cellRow, cellCol);

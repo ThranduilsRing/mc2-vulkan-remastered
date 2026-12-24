@@ -16,6 +16,7 @@
 #include "missile_light_policy.h"
 #include "fx_packet_derive.h"
 #include "pilot_drive.h"
+#include "carnage.h"
 
 //---------------------------------------------------------------------------
 // PPC de-curve + direct-fire speed (env-gated, default-off). "Direct-fire" =
@@ -317,11 +318,13 @@ long WeaponBolt::update (void)
 					{
 
 						// The explosion owns area damage for both hits and misses.
-						ObjectManager->createExplosion((static_cast<WeaponBoltTypePtr>(getObjectType()))->hitEffectObjNum,
+						auto* blast = ObjectManager->createExplosion((static_cast<WeaponBoltTypePtr>(getObjectType()))->hitEffectObjNum,
 														nullptr,*targetPosition,
 														isMissileMaster()
 														? weaponShot.damage : (static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectDmg,
 														(static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectRad);
+						if (blast) blast->hitAttackerWID = weaponShot.attackerWID;	// ACCESS-12 DamageTaken: neighbours are this weapon's hit
+						deliverAimedAreaHit(blast);	// a called shot keeps its chosen part when the missile keeps its target too
 					}
 					else
 					{
@@ -357,6 +360,7 @@ long WeaponBolt::update (void)
 														nullptr,*targetPosition,
 														areaDmg,
 														(static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectRad);
+						if (explosion) explosion->hitAttackerWID = weaponShot.attackerWID;	// ACCESS-12 DamageTaken: neighbours are this weapon's hit
 						deliverAimedAreaHit(explosion);
 					}
 					applySoftSplash(*targetPosition, 0);
@@ -437,11 +441,12 @@ long WeaponBolt::update (void)
 					{
 
 						// The explosion owns area damage for both hits and misses.
-						ObjectManager->createExplosion((static_cast<WeaponBoltTypePtr>(getObjectType()))->hitEffectObjNum,
+						auto* blast = ObjectManager->createExplosion((static_cast<WeaponBoltTypePtr>(getObjectType()))->hitEffectObjNum,
 														nullptr,*targetPosition,
 														isMissileMaster()
 														? weaponShot.damage : (static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectDmg,
 														(static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectRad);
+						if (blast) blast->hitAttackerWID = weaponShot.attackerWID;	// ACCESS-12 DamageTaken: neighbours are this weapon's hit
 					}
 					else
 					{
@@ -468,11 +473,12 @@ long WeaponBolt::update (void)
 					{
 
 						// The explosion owns area damage for both hits and misses.
-						ObjectManager->createExplosion((static_cast<WeaponBoltTypePtr>(getObjectType()))->hitEffectObjNum,
+						auto* blast = ObjectManager->createExplosion((static_cast<WeaponBoltTypePtr>(getObjectType()))->hitEffectObjNum,
 														nullptr,*targetPosition,
 														isMissileMaster()
 														? weaponShot.damage : (static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectDmg,
 														(static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectRad);
+						if (blast) blast->hitAttackerWID = weaponShot.attackerWID;	// ACCESS-12 DamageTaken: neighbours are this weapon's hit
 					}
 				}
 				armRetireDeadline();

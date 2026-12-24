@@ -29,7 +29,7 @@ std::uint64_t combatSimulationHash(GameObjectManager& manager)
             auto carnageKind = static_cast<std::uint32_t>(explosion->carnageType);
             state(i, carnageKind, explosion->ownerWID,
                   explosion->info.explosion.timer, explosion->info.explosion.radius,
-                  explosion->info.explosion.chunkSize, tangible);
+                  explosion->info.explosion.chunkSize, tangible, explosion->hitAttackerWID);
         } else if (auto* artillery = dynamic_cast<Artillery*>(object)) {
             auto boom = artillery->getFlag(OBJECT_FLAG_BOOM);
             state(i, artillery->artilleryType, artillery->teamId, artillery->commanderId,

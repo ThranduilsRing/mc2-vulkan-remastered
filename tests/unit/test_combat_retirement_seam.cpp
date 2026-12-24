@@ -13,6 +13,8 @@ TEST_CASE("weapon bolt master id is bounded above and below before indexing the 
     CHECK_FALSE(weaponBoltMasterIdInRange(0, 0)); // offline decoders: empty master list
 }
 #include "carnage.h"
+#include "game_rules.h"
+#include "test_repo_root.h"
 #include "collsn.h"
 #include "weaponfx.h"
 #include "heap.h"
@@ -600,6 +602,229 @@ TEST_CASE("CombatRetirementProduction/finishNow does not redamage an impacted mi
     flying.aimAt(1, false);
     flying.finishNow();
     CHECK(target.damage == 10);
+}
+
+// ACCESS-12 DamageTaken: the assist lands once per delivered hit, and only on a hit by a unit hostile to the player on the player's or an ally's
+// unit: direct hits, the located target of an area weapon and that weapon's blast neighbours. Stock (100) changes nothing, bit for bit.
+namespace {
+struct AssistWorld : World {
+    enum { Player, Ally, Enemy, Neutral };
+    struct Unit : GameObject {
+        struct Passive : ObjectType { bool handleCollision(GameObjectPtr, GameObjectPtr) override { return false; } } type;
+        Team* team = nullptr;
+        float damage = 0;
+        bool transfer = false;   // re-enters with a copy of the hit, as BattleMech's damage transfer does
+        ObjectTypePtr getObjectType() override { return &type; }
+        float getExtentRadius() override { return 0; }
+        TeamPtr getTeam() override { return team; }
+        long handleWeaponHit(WeaponShotInfoPtr shot, bool = false) override {
+            IncomingHitAssist assist(this, shot);   // what every damage-taking production override opens first
+            damage += shot->damage;
+            if (transfer) { transfer = false; WeaponShotInfo moved = *shot; handleWeaponHit(&moved); }
+            return NO_ERR;
+        }
+        void place(GameObjectWatchID wid, Team* owner) { watchID = wid; team = owner; setExists(true); setPosition(glm::vec3(0), false); }
+    };
+    struct AssistBolt : Bolt {
+        using Bolt::Bolt;
+        void shoot(GameObjectWatchID attacker, float dmg) { weaponShot.init(attacker, -1, dmg, 0, 0); }
+        const WeaponShotInfo& shot() const { return weaponShot; }
+    };
+    Team teams[4];
+    Commander commander;
+    Unit enemyGun, playerGun, located;
+    GameObject* watches[4]{};
+    Team* oldHome = Team::home;
+    Commander* oldCommander = Commander::home;
+    mc2::rules::GameRules oldRules = mc2::rules::g_current;
+    bool oldPublished = mc2::rules::g_published;
+    explicit AssistWorld(long damageTaken) {
+        for (int i = 0; i < 4; ++i) {
+            teams[i].init(i);
+            for (int j = 0; j < 4; ++j) Team::relations[i][j] = RELATION_NEUTRAL;
+        }
+        const auto relate = [](int a, int b, char r) { Team::relations[a][b] = Team::relations[b][a] = r; };
+        relate(Player, Player, RELATION_FRIENDLY); relate(Ally, Ally, RELATION_FRIENDLY); relate(Enemy, Enemy, RELATION_FRIENDLY);
+        relate(Player, Ally, RELATION_FRIENDLY); relate(Player, Enemy, RELATION_ENEMY); relate(Ally, Enemy, RELATION_ENEMY);
+        Team::home = &teams[Player];
+        commander.id = 7;   // no test unit is the player's commander: init applies no difficulty
+        Commander::home = &commander;
+        auto rules = mc2::rules::GameRules{};
+        rules.damageTaken = damageTaken;
+        mc2::rules::publish(rules);
+        objects->watchList = watches; objects->nextWatchID = 4;
+        enemyGun.place(1, &teams[Enemy]); playerGun.place(2, &teams[Player]); located.place(3, &teams[Player]);
+        watches[1] = &enemyGun; watches[2] = &playerGun; watches[3] = &located;
+    }
+    ~AssistWorld() {
+        objects->watchList = objects->entries; objects->nextWatchID = 2;
+        Team::home = oldHome; Commander::home = oldCommander;
+        mc2::rules::g_current = oldRules; mc2::rules::g_published = oldPublished;
+    }
+    // One direct hit of 10 from the attacker on a fresh unit of the given team (nullptr: no team).
+    float directHit(GameObjectWatchID attacker, Team* recipientTeam, bool transfer = false) {
+        Unit unit; unit.place(0, recipientTeam); unit.transfer = transfer;
+        WeaponShotInfo shot; shot.init(attacker, -1, 10, 0, 0);
+        unit.handleWeaponHit(&shot);
+        CHECK(shot.damage == 10);   // the caller's shot is never rescaled
+        return unit.damage;
+    }
+};
+using AssistUnit = AssistWorld::Unit;
+
+// An area weapon by the attacker: its located target takes the bolt's hit, and a blast of 10 (one chunk) hits the neighbours, as finishNow wires it.
+std::array<float, 5> areaHit(AssistWorld& world, GameObjectWatchID attacker) {
+    std::array<AssistUnit, 4> neighbours;
+    Team* const owners[4] = {&world.teams[AssistWorld::Player], &world.teams[AssistWorld::Ally], &world.teams[AssistWorld::Enemy], &world.teams[AssistWorld::Neutral]};
+    for (int i = 0; i < 4; ++i) neighbours[i].place(10 + i, owners[i]);
+    world.located.damage = 0;
+    ExplosionType type;
+    struct Blast : Carnage {
+        ExplosionType* type;
+        ObjectTypePtr getObjectType() override { return type; }
+    } blast;
+    blast.type = &type; blast.effectId = 0;
+    blast.init(CARNAGE_EXPLOSION);
+    blast.objectClass = EXPLOSION; blast.setExists(true); blast.setPosition(glm::vec3(0), false);
+    blast.setExtentRadius(20); blast.setExplDmg(10); blast.info.explosion.chunkSize = 10;
+    blast.hitAttackerWID = attacker;   // what every weapon bolt area blast records (source check below)
+    WeaponBoltType boltType;
+    AssistWorld::AssistBolt bolt(boltType);
+    bolt.shoot(attacker, 10);
+    bolt.setAimedTarget(world.located.getWatchID(false));
+    REQUIRE(bolt.deliverAimedAreaHit(&blast));
+    CHECK(bolt.shot().damage == 10);
+    CollisionSystem::detectCollision(&blast, &world.located);   // excluded: the located target is hit once, by the bolt
+    for (auto& unit : neighbours) CollisionSystem::detectCollision(&blast, &unit);
+    return {world.located.damage, neighbours[0].damage, neighbours[1].damage, neighbours[2].damage, neighbours[3].damage};
+}
+
+std::string assistSource(const char* file) {
+    std::ifstream in(std::filesystem::path(MC2_REPO_ROOT) / file);
+    REQUIRE(in.good());
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::erase_if(text, [](unsigned char c) { return std::isspace(c); });
+    return text;
+}
+}
+
+TEST_CASE("DamageTaken assist/direct hits scale only a hostile attacker's hit on the player's or an ally's unit") {
+    AssistWorld world(50);
+    CHECK(world.directHit(1, &world.teams[AssistWorld::Player]) == 5);
+    CHECK(world.directHit(1, &world.teams[AssistWorld::Ally]) == 5);
+    CHECK(world.directHit(1, &world.teams[AssistWorld::Enemy]) == 10);     // enemy-on-enemy: stock
+    CHECK(world.directHit(1, &world.teams[AssistWorld::Neutral]) == 10);   // neutral objective: stock
+    CHECK(world.directHit(1, nullptr) == 10);
+    CHECK(world.directHit(2, &world.teams[AssistWorld::Enemy]) == 10);    // the player's own fire: stock
+    CHECK(world.directHit(0, &world.teams[AssistWorld::Player]) == 10);   // no attacker
+    CHECK(world.directHit(1, &world.teams[AssistWorld::Player], true) == 10);   // 5, then the transferred 5: scaled once, not again
+    WeaponShotInfo shot; shot.init(1, -1, 10, 0, 0);
+    CHECK(shot.damage == 10);   // fire time does not know the recipient: no assist in init
+}
+
+TEST_CASE("DamageTaken assist/area weapon: located target and blast neighbours each take the assist exactly once") {
+    AssistWorld world(50);
+    // located (player), neighbours: player, ally, enemy, neutral
+    CHECK(areaHit(world, 1) == std::array<float, 5>{5, 5, 5, 10, 10});
+    CHECK(areaHit(world, 2) == std::array<float, 5>{10, 10, 10, 10, 10});   // the player's own blast
+    CHECK(areaHit(world, 0) == std::array<float, 5>{10, 10, 10, 10, 10});   // a blast with no attacker (mines, deaths)
+}
+
+TEST_CASE("DamageTaken assist/stock 100 leaves every hit bit-identical") {
+    AssistWorld world(100);
+    for (const GameObjectWatchID attacker : {0u, 1u, 2u})
+        for (Team* team : {&world.teams[0], &world.teams[1], &world.teams[2], &world.teams[3], static_cast<Team*>(nullptr)}) {
+            CHECK(std::bit_cast<std::uint32_t>(world.directHit(attacker, team)) == std::bit_cast<std::uint32_t>(10.0f));
+            CHECK(std::bit_cast<std::uint32_t>(world.directHit(attacker, team, true)) == std::bit_cast<std::uint32_t>(20.0f));
+        }
+    for (const GameObjectWatchID attacker : {0u, 1u, 2u})
+        for (const float d : areaHit(world, attacker)) CHECK(std::bit_cast<std::uint32_t>(d) == std::bit_cast<std::uint32_t>(10.0f));
+    CHECK(assistedHitDamage(1, &world.located, 7.3f) == 7.3f);
+}
+
+TEST_CASE("DamageTaken assist/every damage-taking hit handler and every bolt area blast is wired") {
+    for (const char* file : {"code/mech_damage.cpp", "code/gvehicl_weapons.cpp", "code/turret.cpp", "code/bldng.cpp", "code/gate.cpp"}) {
+        CAPTURE(file);
+        const auto source = assistSource(file);
+        const auto handler = source.find("::handleWeaponHit(WeaponShotInfoPtrshotInfo,booladdMultiplayChunk){");
+        REQUIRE(handler != std::string::npos);
+        const auto hook = source.find("if(!shotInfo)return(NO_ERR);IncomingHitAssistassist(this,shotInfo);", handler);
+        CHECK(hook != std::string::npos);
+        CHECK(hook - handler < 400);
+    }
+    const auto count = [](const std::string& s, std::string_view what) {
+        std::size_t n = 0;
+        for (auto at = s.find(what); at != std::string::npos; at = s.find(what, at + 1)) ++n;
+        return n;
+    };
+    std::size_t blasts = 0, attributed = 0;
+    for (const char* file : {"code/weaponbolt.cpp", "code/weaponbolt_update.cpp"}) {
+        const auto source = assistSource(file);
+        blasts += count(source, "createExplosion((static_cast<WeaponBoltTypePtr>(getObjectType()))->hitEffectObjNum,");
+        attributed += count(source, "->hitAttackerWID=weaponShot.attackerWID;");
+    }
+    CHECK(blasts == 5);
+    CHECK(attributed == blasts);
+}
+// A called LRM that keeps its target: the real arrival (update) puts the aimed hit on the chosen part.
+TEST_CASE("CombatRetirementProduction/a called missile that keeps its target delivers the aimed hit on arrival") {
+    World world;
+    auto& objects = *world.objects;
+    objects.objTypeManager = world.ownedTypes = new ObjectTypeManager;
+    ExplosionType explosion;
+    explosion.init();
+    objects.objTypeManager->numObjectTypes = 2; objects.objTypeManager->table = static_cast<ObjectTypePtr*>(std::calloc(2, sizeof(ObjectTypePtr)));
+    objects.objTypeManager->table[1] = &explosion;
+    objects.carnageStore = {new Carnage, new Carnage};
+    objects.carnage = objects.carnageStore.data(); objects.numCarnage = 2;
+    struct Effects : WeaponEffects {
+        WeaponEffects* previous = weaponEffects; EffectData entry{};
+        Effects() { effects = &entry; numEffects = 1; std::strcpy(entry.effectName, "NONE"); entry.effectObjNum = 1; weaponEffects = this; }
+        ~Effects() { weaponEffects = previous; effects = nullptr; }
+    } effects;
+    struct Target : GameObject {
+        struct Passive : ObjectType { bool handleCollision(GameObjectPtr, GameObjectPtr) override { return false; } } type;
+        ObjectTypePtr getObjectType() override { return &type; }  float getExtentRadius() override { return 0; }
+        long hits = 0, part = -9;
+        long handleWeaponHit(WeaponShotInfoPtr shot, bool = false) override { ++hits; part = shot->hitLocation; return NO_ERR; }
+    } target;
+    target.watchID = 1; target.objectClass = BUILDING; target.setExists(true); world.objects->entries[1] = &target;
+    WeaponBoltType boltType;
+    boltType.hitEffectObjNum = 1; boltType.areaEffectDmg = 10; boltType.areaEffectRad = 20;
+    struct Arriving : Bolt {
+        using Bolt::Bolt;
+        void arriveAtOrigin() { setFlag(OBJECT_FLAG_JUSTCREATED, false); setTargetPosition(glm::vec3(0)); laserPosition = glm::vec3(0); distanceToTarget = 0; }
+    } bolt(boltType);
+    bolt.splashShot(); bolt.savedShot().hitLocation = 3; bolt.setAimedTarget(1);
+    bolt.aimAt(1, false); bolt.arriveAtOrigin(); bolt.update();
+    CHECK((target.hits == 1 && target.part == 3));
+}
+
+TEST_CASE("DamageTaken assist/a waiting blast keeps its attacker through a save") {
+    AssistWorld world(50);
+    struct Blast : Carnage {
+        ExplosionType type;
+        ObjectTypePtr getObjectType() override { return &type; }
+    } blast;
+    blast.effectId = 0; blast.init(CARNAGE_EXPLOSION); blast.objectClass = EXPLOSION; blast.setExists(true); blast.setPosition(glm::vec3(0), false);
+    blast.setExtentRadius(20); blast.setExplDmg(10); blast.info.explosion.chunkSize = 10;
+    for (const GameObjectWatchID attacker : {1u, 0u}) {
+        blast.hitAttackerWID = attacker;
+        CarnageData data{}; blast.CopyTo(&data);
+        const auto bytes = mc2::save::encodeTaggedRecord(mc2::save::CarnageRecord{data, attacker}, mc2::save::carnageTag);
+        CarnageData loaded{}; GameObjectWatchID restored = 99;
+        REQUIRE(mc2::save::decodeObjectSlot<mc2::save::CarnageRecord>(bytes, loaded, *mc2::save::objectSlotClass(bytes), &restored));
+        blast.hitAttackerWID = 0; blast.Load(&loaded, restored);
+        AssistUnit unit; unit.place(10, &world.teams[AssistWorld::Player]);
+        CollisionSystem::detectCollision(&blast, &unit);
+        CHECK((restored == attacker && bytes[4] == (attacker ? 2 : 1) && unit.damage == (attacker ? 5 : 10)));
+    }
+}
+
+// Without a projectile a rack does hits / rack of its damage, from vehicle, turret and mech (a blast waiting in a save keeps its attacker: above).
+TEST_CASE("DamageTaken assist/no-projectile rack damage is the hits' share for vehicle, turret and mech") {
+    for (const char* file : {"code/gvehicl_weapons.cpp", "code/mech_weapons.cpp"}) CHECK(assistSource(file).find("if(!weaponFX){//Noprojectiletocarrythesalvo:thetargettakesthedamageofthemissilesthathit.curShotInfo.damage=dmgDone;") != std::string::npos);
+    CHECK(assistSource("code/turret.cpp").find("if(salvo)curShotInfo.damage=curShotInfo.damage*static_cast<float>(salvo->hits)/static_cast<float>(salvo->rack);if(target&&") != std::string::npos);
 }
 TEST_CASE("CombatRetirementProduction/rejected explosion types leave the carnage pool untouched") {
     World world;

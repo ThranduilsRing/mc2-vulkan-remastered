@@ -369,6 +369,8 @@ bool ExplosionType::handleCollision (GameObjectPtr collidee, GameObjectPtr colli
 		return(false);
 
 	const float damageLeft = collidee->getExplDmg();
+	// ACCESS-12: a weapon blast's victims take the DamageTaken assist for the weapon's attacker (the shots below keep attacker 0).
+	const GameObjectWatchID weaponAttacker = (static_cast<CarnagePtr>(collidee))->hitAttackerWID;
 	if (!std::isfinite(damageLeft)) return false;
 	mc2::explosion::Pieces pieces(damageLeft,
 		static_cast<CarnagePtr>(collidee)->info.explosion.chunkSize);
@@ -377,7 +379,7 @@ bool ExplosionType::handleCollision (GameObjectPtr collidee, GameObjectPtr colli
 		WeaponShotInfo shot;
 
 		if (collider->isMover()) {
-			shot.init(0, -1, damageAmount, 0, 0);		 
+			shot.init(0, -1, assistedHitDamage(weaponAttacker, collider, damageAmount), 0, 0);		 
 			while (pieces.next()) {
 				shot.hitLocation = collider->calcHitLocation(collidee,-1,ATTACKSOURCE_ARTILLERY,0);
 				(static_cast<CarnagePtr>(collidee))->traceCombat("damage", "collision", collider, &shot);
@@ -404,7 +406,7 @@ bool ExplosionType::handleCollision (GameObjectPtr collidee, GameObjectPtr colli
 							return(false);
 					}
 					
-					shot.init(0, -1, damageAmount, 0, 0);		 
+					shot.init(0, -1, assistedHitDamage(weaponAttacker, collider, damageAmount), 0, 0);		 
 					while (pieces.next())
 					{
 						shot.hitLocation = 0;
@@ -432,7 +434,7 @@ bool ExplosionType::handleCollision (GameObjectPtr collidee, GameObjectPtr colli
 					}
 					
 					WeaponShotInfo shot;
-					shot.init(0, -1, damageAmount, 0, 0);		 
+					shot.init(0, -1, assistedHitDamage(weaponAttacker, collider, damageAmount), 0, 0);		 
 					while (pieces.next())
 					{
 						shot.hitLocation = 0;
@@ -447,7 +449,7 @@ bool ExplosionType::handleCollision (GameObjectPtr collidee, GameObjectPtr colli
 				default: 
 				{
 					WeaponShotInfo shot;
-					shot.init(0, -1, collidee->getExplDmg(), 0, 0);
+					shot.init(0, -1, assistedHitDamage(weaponAttacker, collider, collidee->getExplDmg()), 0, 0);
 					(static_cast<CarnagePtr>(collidee))->traceCombat("damage", "collision", collider, &shot);
 					collider->handleWeaponHit(&shot, (MPlayer != nullptr));
 				}
@@ -477,6 +479,7 @@ void Carnage::init (bool create)
 {
 	carnageType = CARNAGE_NONE;
 	ownerWID = 0;
+	hitAttackerWID = 0;
 	info.fire.timeToBurn = 0.0;
 	info.fire.radius = 0.0;
 	info.fire.reallyVisible = 0;
@@ -929,7 +932,7 @@ void Carnage::Save (PacketFilePtr file, long packetNum)
 	CopyTo(&data);
 
 	//PacketNum incremented in ObjectManager!!
-	auto bytes = mc2::save::encodeTaggedRecord(mc2::save::CarnageRecord{data}, mc2::save::carnageTag);
+	auto bytes = mc2::save::encodeTaggedRecord(mc2::save::CarnageRecord{data, hitAttackerWID}, mc2::save::carnageTag);
 	if (bytes.empty()) Fatal(0, "Invalid carnage ObjectSlot");
 	file->writePacket(packetNum, bytes.data(), static_cast<unsigned int>(bytes.size()), STORAGE_TYPE_ZLIB);
 }
@@ -947,9 +950,10 @@ void Carnage::CopyTo (CarnageData *data)
 }
 
 //---------------------------------------------------------------------------
-void Carnage::Load (CarnageData *data)
+void Carnage::Load (CarnageData *data, GameObjectWatchID savedAttacker)
 {
 	GameObject::Load(data); 
+	hitAttackerWID = savedAttacker;
 	lightSourceRadius = 0.0f; // old save records have no presentation geometry
 
 	carnageType = data->carnageType;

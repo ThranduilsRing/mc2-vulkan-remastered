@@ -95,8 +95,8 @@ struct _WeaponShotInfo {
 	int32_t				hitLocation;		// hit location on target
 	float				entryAngle;			// angle from which target was hit
 
-	// assists=false: the copy below re-runs init on damage already scaled once, so the ACCESS-12 DamageTaken assist must not apply again.
-	void init (GameObjectWatchID _attackerWID, long _masterId, float _damage, long _hitLocation, float _entryAngle, bool assists = true);
+	// The ACCESS-12 DamageTaken assist is not applied here (the recipient is unknown at fire time): see IncomingHitAssist.
+	void init (GameObjectWatchID _attackerWID, long _masterId, float _damage, long _hitLocation, float _entryAngle);
 	
 	void setDamage (float _damage);
 
@@ -112,7 +112,7 @@ struct _WeaponShotInfo {
 	}
 
 	void operator = (_WeaponShotInfo copy) {
-		init(copy.attackerWID, copy.masterId, copy.damage, copy.hitLocation, copy.entryAngle, false);
+		init(copy.attackerWID, copy.masterId, copy.damage, copy.hitLocation, copy.entryAngle);
 	}
 	
 }; using WeaponShotInfo = _WeaponShotInfo;
@@ -1273,6 +1273,24 @@ class GameObject {
 const char* getObjectClassName (ObjectClass kind);
 
 //---------------------------------------------------------------------------
+// ACCESS-12 DamageTaken assist, applied once where a hit lands: every damage-taking handleWeaponHit opens one at entry. When the shot's attacker
+// is hostile to the player and the recipient is the player's or an ally's, shot points at a scaled copy for the rest of the call (the caller's
+// shot is untouched); a nested hit on the same recipient (a mech's damage transfer) keeps the already scaled damage. Stock (100), multiplayer
+// and every other attacker/recipient pair leave shot as it is.
+class IncomingHitAssist {
+	public:
+		IncomingHitAssist (GameObjectPtr recipient, WeaponShotInfoPtr& shot);
+		~IncomingHitAssist (void);
+		IncomingHitAssist (const IncomingHitAssist&) = delete;
+		IncomingHitAssist& operator= (const IncomingHitAssist&) = delete;
+	private:
+		WeaponShotInfo scaled{};
+		GameObjectPtr outer = nullptr;
+		bool active = false;
+};
+
+// The same rule for a deliverer whose shot carries no attacker (an explosion's chunks): damage as attackerWID's hit on recipient would land.
+float assistedHitDamage (GameObjectWatchID attackerWID, GameObjectPtr recipient, float damage);
 
 #endif
 

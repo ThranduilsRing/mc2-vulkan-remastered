@@ -8,6 +8,8 @@ namespace mc2::save {
 inline constexpr auto carnageTag = fourcc('C', 'A', 'R', 'N');
 struct CarnageRecord {
     CarnageData value{};
+    GameObjectWatchID hitAttackerWID = 0;   // v2: the weapon's attacker of a blast that waits in a save
+    std::uint32_t version = 1;
     void serialize(Archive& a) {
         auto& v = value;
         gameObjectFields(a, v);
@@ -29,8 +31,15 @@ struct CarnageRecord {
             // init() initializes the explosion view even for inactive NONE slots.
             a(v.info.explosion.timer, v.info.explosion.radius, v.info.explosion.chunkSize);
         a(v.effectId);
+        if (version >= 2) a(hitAttackerWID);
     }
 };
+inline Bytes encodeTaggedRecord(CarnageRecord record, std::uint32_t tag) {
+    Archive a;
+    record.version = record.hitAttackerWID ? 2 : 1;   // old files and blasts without an attacker stay v1, byte for byte
+    a(tag, record.version, record);
+    return a.good() ? a.bytes() : Bytes{};
+}
 // No CarnageData class fields are derived. Runtime presentation owners
 // (gosEffect, pointLight/lightId, intensity/radii/duration) remain outside
 // the record, as in legacy saves: init() clears them; presentation rebuilds

@@ -256,7 +256,7 @@ constexpr int WEAPONFIRECHUNK_SPECIAL_CAMERADRONE = 0;
 
 //---------------------------------------------------------------------------
 
-void WeaponShotInfo::init (GameObjectWatchID _attackerWID, long _masterId, float _damage, long _hitLocation, float _entryAngle, bool assists) {
+void WeaponShotInfo::init (GameObjectWatchID _attackerWID, long _masterId, float _damage, long _hitLocation, float _entryAngle) {
 
 	attackerWID = _attackerWID;
 	masterId = _masterId;
@@ -287,14 +287,6 @@ void WeaponShotInfo::init (GameObjectWatchID _attackerWID, long _masterId, float
 			{
 				damage = applyDifficultyWeapon(_damage,isPlayer);
 			}
-
-			// ACCESS-12 assist: a hit by a unit hostile to the player, scaled by DamageTaken once (the operator= copy passes assists=false). Stock (100) runs none of this.
-			if (const long taken = mc2::rules::current().damageTaken; assists && taken != 100)
-			{
-				const TeamPtr team = _attacker->getTeam();
-				if (Team::home && team && team->isEnemy(Team::home))
-					damage = mc2::rules::assistDamageTaken(damage, taken);
-			}
 		}
 	}
 
@@ -310,6 +302,54 @@ void WeaponShotInfo::init (GameObjectWatchID _attackerWID, long _masterId, float
 		else
 			entryAngle = 180.0; //MECH_HIT_ARC_REAR;
 	}
+}
+
+//---------------------------------------------------------------------------
+// ACCESS-12 DamageTaken assist at delivery (gameobj.h). Single player only, like the difficulty scaling in init; stock (100) runs none of it.
+
+namespace {
+GameObjectPtr assistedRecipient = nullptr;	// the recipient whose hit is being delivered scaled (sim thread)
+
+// A hit by a unit hostile to the player on the player's or an ally's unit (enemy-on-enemy, neutral and own fire keep stock damage).
+bool takesDamageAssist (GameObjectWatchID attackerWID, GameObjectPtr recipient, long& pct)
+{
+	pct = mc2::rules::current().damageTaken;
+	if (pct == 100 || MPlayer || !attackerWID || !recipient || !Team::home || !ObjectManager)
+		return false;
+	const GameObjectPtr attacker = ObjectManager->getByWatchID(attackerWID);
+	const TeamPtr from = attacker ? attacker->getTeam() : nullptr;
+	const TeamPtr to = recipient->getTeam();
+	return from && from->isEnemy(Team::home) && to && (to == Team::home || Team::home->isFriendly(to));
+}
+}
+
+float assistedHitDamage (GameObjectWatchID attackerWID, GameObjectPtr recipient, float damage)
+{
+	long pct = 100;
+	return takesDamageAssist(attackerWID, recipient, pct) ? mc2::rules::assistDamageTaken(damage, pct) : damage;
+}
+
+IncomingHitAssist::IncomingHitAssist (GameObjectPtr recipient, WeaponShotInfoPtr& shot)
+{
+	long pct = 100;
+	if (!shot || recipient == assistedRecipient || !takesDamageAssist(shot->attackerWID, recipient, pct))
+		return;
+	// Field copy: WeaponShotInfo's operator= re-runs init (and the difficulty scaling).
+	scaled.attackerWID = shot->attackerWID;
+	scaled.masterId = shot->masterId;
+	scaled.damage = mc2::rules::assistDamageTaken(shot->damage, pct);
+	scaled.hitLocation = shot->hitLocation;
+	scaled.entryAngle = shot->entryAngle;
+	shot = &scaled;
+	outer = assistedRecipient;
+	assistedRecipient = recipient;
+	active = true;
+}
+
+IncomingHitAssist::~IncomingHitAssist (void)
+{
+	if (active)
+		assistedRecipient = outer;
 }
 
 //---------------------------------------------------------------------------

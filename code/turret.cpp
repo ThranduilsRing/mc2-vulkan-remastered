@@ -1432,6 +1432,8 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 								 hitLocation,
 								 entryAngle);
 				if (!weaponFX) {
+					// No projectile to carry the salvo: the target takes the damage of the missiles that hit.
+					if (salvo) curShotInfo.damage = curShotInfo.damage * static_cast<float>(salvo->hits) / static_cast<float>(salvo->rack);
 					if (target && (!MPlayer || MPlayer->isServer()))
 						target->handleWeaponHit(&curShotInfo, MPlayer != nullptr);
 					return;
@@ -2147,6 +2149,7 @@ long Turret::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultiplayChunk
 
 	if (!shotInfo)
 		return(NO_ERR);
+	IncomingHitAssist assist(this, shotInfo);	// ACCESS-12 DamageTaken, once per delivered hit
 
 	if (addMultiplayChunk)
 		MPlayer->addWeaponHitChunk(this, shotInfo);

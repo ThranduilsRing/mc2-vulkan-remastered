@@ -1229,7 +1229,11 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 		{
 			//We have a Carnage.
 			CarnageData data{};
-			readData.operator()<mc2::save::CarnageRecord>(data, mc2_saved_objects::kCarnage);
+			GameObjectWatchID hitAttacker = 0;
+			if (objectValues) {
+				if (!mc2::save::decodeObjectSlot<mc2::save::CarnageRecord>(slotBytes, data, mc2_saved_objects::kCarnage, &hitAttacker))
+					Fatal(0, "Invalid ObjectSlot payload");
+			} else file->readPacket(packetNum, reinterpret_cast<MemoryPtr>(&data));
 			packetNum++;
 
 			CarnagePtr obj = new Carnage; 
@@ -1242,7 +1246,7 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 
 				obj->init(true, objType);
 				obj->setExists(true);
-				obj->Load(&data);
+				obj->Load(&data, hitAttacker);
 			}
 			else
 			{

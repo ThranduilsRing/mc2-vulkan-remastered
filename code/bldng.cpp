@@ -1563,6 +1563,7 @@ long Building::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultiplayChu
 {
 	if (!shotInfo)
 		return(NO_ERR);
+	IncomingHitAssist assist(this, shotInfo);	// ACCESS-12 DamageTaken, once per delivered hit
 
 	if (addMultiplayChunk) {
 		//----------------------------------
