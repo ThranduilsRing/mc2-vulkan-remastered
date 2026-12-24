@@ -817,9 +817,9 @@ void checkNextContractLaunches(LogisticsData& data) {
     REQUIRE_FALSE(offers.empty());
     CHECK(std::none_of(offers.begin(), offers.end(), [](const cr::Contract& c) { return c.source.mission == cr::openingMission; }));
     CHECK(refreshWindow().primary == "PICK");
-    CHECK(cr::previewPrimary(rules) == cr::Action::none);   // PICK freezes the contract
+    CHECK(cr::previewPrimary() == cr::Action::none);   // PICK freezes the contract
     REQUIRE(data.career.phase == cr::Phase::ready);
-    CHECK(cr::previewPrimary(rules) == cr::Action::launch);  // LAUNCH is not refused for want of mechs
+    CHECK(cr::previewPrimary() == cr::Action::launch);  // LAUNCH is not refused for want of mechs
     CHECK_FALSE(data.skipLogistics());                        // the mission opens the logistics screens, where a lance is bought
 }
 }
