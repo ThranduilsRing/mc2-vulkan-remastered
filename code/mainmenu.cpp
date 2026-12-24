@@ -1434,6 +1434,7 @@ void MainMenu::update()
 					beginAnim.begin();
 					LogisticsSaveDialog::instance()->end();
 					bSave = bLoad = 0;
+					showCampaignRefusal( bHostLeftDlg, "This saved game could not be opened: the file is missing or cannot be read." );
 				}
 				// A save made under other mod layers loads after they are mounted in this session.
 				else if (!loadCampaignSave(file, mechlopedia))
@@ -1444,7 +1445,7 @@ void MainMenu::update()
 					LogisticsSaveDialog::instance()->end();
 					bSave = bLoad = 0;
 					file.close();
-					showCampaignRefusal( bHostLeftDlg, "This saved game could not be loaded: its campaign file is missing or damaged." );
+					showCampaignRefusal( bHostLeftDlg, "This saved game could not be loaded. A mod that it needs may be missing, or the file is damaged. The save was not changed." );
 				}
 				else if ( mc2::career::loadReachesHub() && openCareerHub() )
 				{
