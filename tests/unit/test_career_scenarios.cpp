@@ -1235,3 +1235,14 @@ TEST_CASE("S43 the chosen campaign: the one the player started or loaded, until 
     data.setSingleMission("acb_carver_02");
     CHECK(data.chosenCampaign().empty());
 }
+
+TEST_CASE("S44 no mod, ALL MAPS: a company that lost every mech is offered nothing until the board entry grants a lance, then three maps") {
+    SCENARIO_WORLD_NO_MOD();
+    REQUIRE(startCompany(data, cr::Order::allMaps, "Broke Company").empty());
+    H::emptyInventory();
+    REQUIRE_FALSE(cr::rosterDeployable(data.careerRoster()));
+    CHECK(data.careerOffers().empty());      // the read offers nothing it cannot deploy
+    CHECK(boardEntry(data));                 // the board entry is where the lance is granted
+    CHECK(cr::rosterDeployable(data.careerRoster()));
+    CHECK_FALSE(data.careerOffers().empty());
+}
