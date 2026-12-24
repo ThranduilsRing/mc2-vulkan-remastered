@@ -111,7 +111,8 @@ float4 cliffDenseClip(TerrainPatchRec uP, int2 loRaw, out float3 worldPos, out f
     float3 pos = worldPos;
     share = 0.0;
     float amp = cliffDisplaceAmp();
-    float w = smoothstep(0.0, ramp, d) * cliffCornerW(uP, lf / ext) * cliffDisplaceDistFade(worldPos.xy);
+    float foot = smoothstep(0.0, ramp, d);   // squared: the ground material still shows at the foot (the shading blends over 128 wu), so no relief there
+    float w = foot * foot * cliffCornerW(uP, lf / ext) * cliffDisplaceDistFade(worldPos.xy);
     if (amp > 0.0 && w > 0.0) {
         float3 n = cliffDisplaceNormal(c, uv);
         bool onEdge = lf.x == 0.0 || lf.y == 0.0 || lf.x == ext.x || lf.y == ext.y;   // one height filter on both sides of a block edge, whatever D they use

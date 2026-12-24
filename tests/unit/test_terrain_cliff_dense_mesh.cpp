@@ -407,3 +407,9 @@ TEST_CASE("cliff relief ramp: no step steeper than 45 degrees at strength 60") {
     CHECK(mc2terrain::cliffReliefMaxSlope(60.0f, 24.0f) > 1.0f);   // the r5 wall
     CHECK(mc2terrain::cliffReliefMaxSlope(60.0f, static_cast<float>(mc2terrain::kCliffReliefRampWu)) <= 1.0f);
 }
+
+TEST_CASE("cliff relief foot: a quarter of the ramp lifts under 5 percent (no sand lumps at the foot)") {
+    const float ramp = static_cast<float>(mc2terrain::kCliffReliefRampWu);
+    CHECK(mc2terrain::cliffFootWeight(ramp * 0.25f, ramp) < 0.05f);
+    CHECK(mc2terrain::cliffFootWeight(ramp, ramp) == 1.0f);
+}
