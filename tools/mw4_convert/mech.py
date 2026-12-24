@@ -49,11 +49,14 @@ ALIAS = {"hips": "hip"}  # a few mechs name the hip part with an s
 #  712: top forward speed, m/s -> falls with the weight (flea 30, raven 25, hunchback 22, atlas 12.5), the catapult's
 #      17.2 sits near the host's own run speed of 19; absolute unit ESTIMATE. 708 is the reverse speed
 #      (negative, 0.4 to 0.7 of 712); 700 is a second, higher speed (a boosted or engine-limited figure): unknown
-#  688 and 692: body turn rate rad/s standing (692 about twice 688) -> light mechs 1.2 to 2.1, atlas 0.35 to 0.7,
-#      the MC2 table has no cell for it: unknown, not fed
+#  688 and 692: body turn rate rad/s standing (692 about 1.6 to 3 times 688), over 99 readable mechs: both fall with the
+#      weight (rank correlation -0.91 and -0.89; flea 1.22, atlas 0.35). UNPROVEN, host's value kept: nothing in the
+#      install or the MC2 table states a turn rate for even one mech, so no field fits a known value of 8 mechs
+#  `...torso{GameModel}` (1612 bytes, 99 mechs) 1588 to 1600: twist and pitch limits in rad (1588 0.52 to 1.92, falls
+#      with weight, -0.67): UNPROVEN, host's TorsoYawRate and MaxTorsoYaw kept: the unit and the one-side or both-sides
+#      convention of the table's 120 degrees are shown by no file. Jump jets: no float found (a variant item in the
+#      table, not in this record): host's `Jump Jets` cell kept
 #  108: unknown (14.5 argus, 23 atlas, 5 urbanmech: no weight order); 720, 724, 728, 1576, 1608, 1644, 1648: unknown
-#  `...torso{GameModel}` 1588 to 1600: torso twist and pitch limits in rad (atlas 0.87, flea 1.40): the table's
-#      MaxTorsoYaw convention (one side or both) is not shown by any file: unknown, not fed
 GAME_MODEL = "data{GameModel}"
 GAME_MODEL_SIZE = 1652
 GM_TONS, GM_TONS_AGAIN, GM_RUN = 112, 128, 712

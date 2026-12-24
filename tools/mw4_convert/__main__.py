@@ -149,7 +149,8 @@ def cmd_mission(a):
     files, pak, report = mission.build(
         raster, ground, materials, stem, "MW4 " + name,
         stock.read("data/missions/mc2_01.pak")[0], stock.read("data/missions/mc2_01.fit")[0],
-        chassis, max(a.lance, len(mechs)) if a.row else a.lance, a.enemies, a.foe_bearing, placed, a.row)
+        chassis, max(a.lance, len(mechs)) if a.row else a.lance, a.enemies, a.foe_bearing, placed, a.row,
+        mission.water_level_m(v, name))
     out = Path(a.mods) / stem
     mission.write(out, stem, files, pak)
     report["sha256"] = _sha256(out)
