@@ -5,6 +5,7 @@
 #include <cmath>
 #include <ctime>
 #include <filesystem>
+#include <limits>
 #include <map>
 #include <optional>
 #include <utility>
@@ -112,6 +113,27 @@ void addVariant( Row& r, LogisticsVariant* v, const std::string& bullet )
 		if ( const auto same = std::ranges::find( kinds, std::string( parts[i]->getName() ), &std::pair<std::string, int>::first ); same != kinds.end() ) ++same->second;
 		else kinds.emplace_back( parts[i]->getName(), 1 );
 	for ( const auto& [name, many] : kinds ) r.value["counted"].append( std::to_string( many ) ).append( " " ).append( name ).append( "\n" );
+	if ( !v->isDesignerMech() )
+	{
+		// A unit the player rebuilt in the lab (and every one a save brings back) has no number in the chassis file: its pictures and
+		// name are those of the variant of its chassis that shares most parts with it.
+		LogisticsVariant* same[64];
+		int found = 64;
+		(void)LogisticsData::instance->getChassisVariants( v->getChassis(), same, found );
+		int fewest = std::numeric_limits<int>::max();   // parts that are in one list and not in the other
+		for ( int s = 0; s < std::min( found, 64 ); ++s )
+		{
+			LogisticsComponent* other[256];
+			long n = 256;
+			if ( !same[s]->isDesignerMech() || 0 != same[s]->getComponents( n, other ) ) continue;
+			std::vector<std::string_view> left;
+			for ( long i = 0; i < count; ++i ) left.emplace_back( parts[i]->getName() );
+			int shared = 0;
+			for ( long i = 0; i < n; ++i )
+				if ( const auto hit = std::ranges::find( left, std::string_view( other[i]->getName() ) ); hit != left.end() ) { left.erase( hit ); ++shared; }
+			if ( const int apart = static_cast<int>( count ) + static_cast<int>( n ) - 2 * shared; apart < fewest ) { fewest = apart; r.value["variant"] = std::to_string( same[s]->getFileID() ); }
+		}
+	}
 	// The same by reach, weakest first, as the original lists them: short, medium, long, and what is no weapon.
 	std::ranges::stable_sort( parts, parts + count, {}, &LogisticsComponent::getDamage );
 	for ( long i = 0; i < count; ++i )
