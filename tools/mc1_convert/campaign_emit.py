@@ -127,7 +127,7 @@ def convert_campaign(mc1_root: Path, keys: list[str], template_root: Path, out_m
 _LANCE_IDS = ([512 + g * 12 + k for g in range(3) for k in range(4)] + [540 + g * 12 + k for g in range(1, 3) for k in range(4)])
 
 
-def _campaign_fit(text: str) -> tuple[str, list[tuple[int, int]]]:
+def _campaign_fit(text: str, mech_bay: bool = True) -> tuple[str, list[tuple[int, int]]]:
     """The mission FIT for a launch from the mech bay, and [(part, id its scripts use)] of the units the mission hands to the player.
     A campaign launch drops every part of commander 0 (code/mission_init_load.cpp initSpawnActors), so inactive ones and vehicles move to
     commander 3, team 0. Object numbers over 1188 become hex: the menu reads a decimal one as "needs the MC2X pack"."""
@@ -137,8 +137,8 @@ def _campaign_fit(text: str) -> tuple[str, list[tuple[int, int]]]:
              for m in re.finditer(r"(?ms)^\[Part(\d+)\]\n(.*?)(?=^\[)", text)}
     given = [(p, 512 + int(m[1]) * 12 + k) for m in re.finditer(r"(?m)^\[Commander0Group:(\d+)\]\s*^l\[12\] Mates = (\S+)", text)
              for k, p in enumerate(map(int, m[2].split(","))) if p and (parts[p][2]["Active"] == "0" or parts[p][2]["ControlDataType"] == "2")]
-    if not given:
-        return text, given
+    if not given or not mech_bay:   # without the mech bay the engine keeps commander 0's own units, icons included
+        return text, []
     if "[Commander3Group" in text or any(d["CommanderID"] == "3" for _, _, d in parts.values()):
         raise ConvertError("commander 3 is already used")
     for p, _ in sorted(given, reverse=True):
@@ -193,7 +193,7 @@ def make_mod_missions(missions: Path) -> int:
             out.append((path, "\r\n" if "\r\n" in raw else "\n", raw.replace("\r\n", "\n")))
         if "mc1CampaignForce" in out[1][2]:
             continue
-        text, given = _campaign_fit(_move_start(fit.stem, out[0][2]))
+        text, given = _campaign_fit(_move_start(fit.stem, out[0][2]), fit.stem not in NO_MECH_BAY)
         for (path, eol, _), new in zip(out, (text, _campaign_abl(out[1][2], given))):
             path.write_bytes(new.replace("\n", eol).encode("latin-1"))
         n += 1
