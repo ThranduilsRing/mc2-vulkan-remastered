@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import json
 import sys
 from pathlib import Path
 
@@ -165,9 +166,10 @@ def test_output_inside_the_mw4_install_refused(tmp_path):
         mission.stem_of("..%sx" % BS)
 
 
-def chassis_mod(mods, name="argus", ident=None):
-    stem = "mw4_" + name
-    for rel, text in (("mod.json", "{}"), ("data/defs/chassis/mw4/%s/chassisdef.fit" % name,
+def chassis_mod(mods, name="argus", ident=None, stem=None, manifest=None):
+    stem = stem or "mw4_" + name
+    manifest = {"id": stem, "type": "assets", "capabilities": ["package_chassis"]} if manifest is None else manifest
+    for rel, text in (("mod.json", json.dumps(manifest)), ("data/defs/chassis/mw4/%s/chassisdef.fit" % name,
                                            'FITini\nst ChassisId = "%s"\n' % (ident or "mw4:" + name)),
                       ("data/objects/%s.csv" % stem, "x"), ("data/tgl/%s.glb" % stem, "x")):
         f = mods / stem / rel
@@ -198,14 +200,45 @@ def test_objective_can_complete_the_fit_has_its_version_block_and_counts(tmp_pat
 
 def test_object_number_follows_the_sorted_chassis_ids(tmp_path):
     chassis_mod(tmp_path, "argus")
-    chassis_mod(tmp_path, "zeta", "howto:boxwalker")  # sorts before mw4:argus
-    chassis_mod(tmp_path, "yak", "zzz:yak")
-    ids = mission.chassis_ids(tmp_path)
-    assert sorted(ids) == ["howto:boxwalker", "mw4:argus", "zzz:yak"]
+    chassis_mod(tmp_path, "zeta", "howto:boxwalker", stem="mw4_zeta")  # a pick, never named: not mounted
+    chassis_mod(tmp_path, "yak", "zzz:yak", stem="mw5_mechs")  # not an add-on pick: always mounted
+    chassis_mod(tmp_path, "abc", "aaa:abc", stem="always_on", manifest={"type": "assets", "hidden": True, "capabilities": ["package_chassis"]})  # hidden: not a pick
+    ids = mission.chassis_ids(tmp_path, ("mw4_argus",))
+    assert sorted(ids) == ["aaa:abc", "mw4:argus", "zzz:yak"]
     assert mission.object_number(1188, ids, "mw4:argus") == 1189
     assert mission.object_number(1188, ["mw4:argus"], "mw4:argus") == 1188
+    assert mission.object_number(1188, ["aaa:abc", "mw4:argus"], "mw4:argus") == 1189
     with pytest.raises(mission.MissionError):
         mission.object_number(1188, ids, "mw4:nope")
+
+
+def test_an_unnamed_chassis_pick_does_not_move_the_number(tmp_path):
+    """The howto's own chassis mod is an add-on pick: the game mounts it only when named, so it cannot move mw4:argus."""
+    chassis_mod(tmp_path, "argus")
+    chassis_mod(tmp_path, "boxwalker", "howto:boxwalker", stem="howto-chassis")
+    ids = mission.chassis_ids(tmp_path, ("mw4_argus",))
+    assert ids == ["mw4:argus"]
+    assert mission.object_number(1188, ids, "mw4:argus") == 1188
+    named = mission.chassis_ids(tmp_path, ("mw4_argus", "howto-chassis"))
+    assert mission.object_number(1188, named, "mw4:argus") == 1189
+
+
+@pytest.mark.parametrize("manifest", [
+    {"type": "assets", "capabilities": []},                                      # no package_chassis capability
+    {"type": "campaign", "capabilities": ["package_chassis"]},                   # a campaign never registers as an add-on
+    {"type": "assets", "capabilities": ["package_chassis"], "campaign": "x"},
+])
+def test_a_mod_the_game_does_not_mount_for_chassis_adds_no_id(tmp_path, manifest):
+    chassis_mod(tmp_path, "argus")
+    chassis_mod(tmp_path, "aaa", "aaa:first", stem="always_on", manifest=manifest)
+    assert mission.chassis_ids(tmp_path, ("mw4_argus",)) == ["mw4:argus"]
+
+
+def test_a_folder_without_a_readable_mod_json_adds_no_id(tmp_path):
+    chassis_mod(tmp_path, "argus")
+    chassis_mod(tmp_path, "aaa", "aaa:first", stem="always_on")
+    (tmp_path / "always_on" / "mod.json").write_text("not json")
+    assert mission.chassis_ids(tmp_path, ("mw4_argus",)) == ["mw4:argus"]
 
 
 def test_object2_packet_count():
@@ -247,6 +280,7 @@ def play_pack(mods, number=1188):
         f = mods / rel
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(b"x")
+    chassis_mod(mods)  # the real mod.json and chassis id over the placeholders
     fit = mods / "mw4_m/data/missions/mw4_m.fit"
     fit.write_bytes(b"[Part1]\r\nul ObjectNumber = %d\r\n[Part2]\r\nul ObjectNumber = 1\r\n" % number)
 
@@ -262,6 +296,42 @@ def test_play_pack_check_names_wrong_and_missing_files(tmp_path):
     assert "game registered 1189" in play.check(tmp_path, "m", "argus", log)[0]
     (tmp_path / "mw4_argus/data/tgl/mw4_argus.glb").unlink()
     assert play.check(tmp_path, "m", "argus") == ["missing: mw4_argus/data/tgl/mw4_argus.glb"]
+
+
+def test_play_check_recomputes_the_number_from_the_mounted_chassis(tmp_path):
+    play_pack(tmp_path, 1189)
+    chassis_mod(tmp_path, "boxwalker", "howto:boxwalker", stem="howto-chassis")  # a pick that start never names
+    bad = play.check(tmp_path, "m", "argus", count=1188)
+    assert bad and "ObjectNumber 1189, the mounted chassis mods give 1188" in bad[0]
+    play_pack(tmp_path, 1188)
+    assert play.check(tmp_path, "m", "argus", count=1188) == []
+
+
+def test_play_check_names_a_fit_without_part1(tmp_path):
+    play_pack(tmp_path)
+    (tmp_path / "mw4_m/data/missions/mw4_m.fit").write_bytes(b"[Part2]\r\nul ObjectNumber = 1\r\n")
+    assert play.check(tmp_path, "m", "argus") == ["wrong: Part1 has no ObjectNumber"]
+
+
+def test_play_start_runs_the_game_without_smoke_arguments(tmp_path, monkeypatch):
+    """--mission needs MC2_SMOKE_MODE (GameOS/gameos/gos_smoke.cpp): the player's start must not pass it."""
+    play_pack(tmp_path / "mods")
+    seen = {}
+    monkeypatch.setattr(play, "object2_count", lambda mc2: 1188)
+    monkeypatch.setattr(play.subprocess, "call", lambda argv, cwd, env: seen.update(argv=argv, env=env) or 0)
+    with pytest.raises(SystemExit) as stop:
+        play.main(["start", "--mc2", str(tmp_path), "--map", "m"])
+    assert stop.value.code == 0
+    assert len(seen["argv"]) == 1 and "--mission" not in seen["argv"]
+    assert (seen["env"]["MC2_ACTIVE_MOD"], seen["env"]["MC2_MOD_DEPS"]) == ("mw4_m", "mw4_argus")
+
+
+def test_play_start_refuses_a_number_the_mounted_chassis_do_not_give(tmp_path, monkeypatch):
+    play_pack(tmp_path / "mods", 1189)
+    monkeypatch.setattr(play, "object2_count", lambda mc2: 1188)
+    monkeypatch.setattr(play.subprocess, "call", lambda *a, **k: pytest.fail("the game must not start"))
+    with pytest.raises(SystemExit, match="refused: wrong: Part1 ObjectNumber 1189"):
+        play.main(["start", "--mc2", str(tmp_path), "--map", "m"])
 
 
 def test_first_enemy_lies_on_the_asked_bearing():
