@@ -54,7 +54,7 @@ RiverLook rfLook(float2 flow) {
 float2 rfRippleSlope(float2 wp, RiverLook r, float2 bankDir, float bank, float strength, float time, float footprint) {
     float2 dir = normalize(lerp(r.dir, bankDir, 0.6 * bank));
     float2 side = float2(-dir.y, dir.x);
-    float Lu = lerp(12.0, 34.0, smoothstep(0.4, 1.5, r.speedMs)), Lw = lerp(9.0, 5.5, bank);
+    float Lu = lerp(24.0, 48.0, smoothstep(1.0, 2.0, r.speedMs)), Lw = lerp(12.0, 7.0, bank);   // a few metres, stretched along the river
     float keep = smoothstep(1.5, 4.0, Lw / max(footprint, 1e-3));   // finer than the pixel: no sparkle, the water just gets its roughness
     float2 slope = float2(0.0);
     for (int k = 0; k < 2; ++k) {
@@ -68,7 +68,7 @@ float2 rfRippleSlope(float2 wp, RiverLook r, float2 bankDir, float bank, float s
         float gw = (rfHeight(q + float2(0.0, e), seed) - rfHeight(q - float2(0.0, e), seed)) / (2.0 * e);
         slope += w * (dir * (gu / Lu) + side * (gw / Lw));
     }
-    return slope * (0.55 * strength * keep * (1.0 + 0.6 * bank));
+    return slope * (1.6 * strength * keep * (1.0 + 0.6 * bank));
 }
 
 // Broken foam: only where the water is fast, along the bank, in short torn streaks that run downstream. 0..1.

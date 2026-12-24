@@ -20,7 +20,7 @@ constexpr int kGapCells = 3;          // a ford or a bridge of up to this many l
 constexpr int kMinLengthWu = 768;     // a stream is at least 6 vertices from end to end (much longer than wide)
 constexpr int kMaxTerminals = 8;
 constexpr float kWuPerM = 5.0f;       // 1 wu = 0.2 m
-constexpr float kSlowMs = 0.5f, kFastMs = 1.5f, kRefWidthWu = 300.0f;   // 0.5 to 1.5 m/s, faster where narrow
+constexpr float kSlowMs = 1.0f, kFastMs = 2.0f, kRefWidthWu = 600.0f;   // 1 to 2 m/s in the middle, faster where narrow (the stock rivers, 500 to 770 wu across, sat on the old 0.5 floor: too slow to see)
 constexpr int kFadeWu = 512;          // the flow dies away over this run into a lake or the sea
 
 struct River {
