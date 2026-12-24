@@ -40,8 +40,8 @@ def headline(raw: bytes) -> str:
 def summary(raw: bytes, room: int = 330) -> str:
     """The campaign screen's text (Blurb2): its box holds five short lines, so the first whole sentences of the briefing's story."""
     parts = re.split(r"(?m)^-{5,}\s*$", blurb(raw))   # banner, title with the tasks, story, warnings
-    story = parts[min(2, len(parts) - 1)]
-    story = " ".join(re.split(r"\*{2,}|<{3,}", story)[0].split())
+    plain = [" ".join(re.split(r"\*{2,}|<{3,}", p)[0].split()) for p in parts[min(2, len(parts) - 1):]]
+    story = next(filter(None, plain), "")   # a time limit may stand in a part of its own before the story
     out = ""
     for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z'`])", story):
         if out and len(out) + len(sentence) + 1 > room:
