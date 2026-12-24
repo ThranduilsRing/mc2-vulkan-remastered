@@ -12,11 +12,9 @@
   "tools/mc2_launcher/mc2_launcher.cpp",
   "tools/repo_intel/mission_facts.py",
   "tools/repo_intel/test_anti_churn.py",
-  "tools/terrain_beautify/control_map_tool.py",
   "tools/terrain_beautify/cook_shoreline.py",
   "tools/terrain_beautify/density_policy_sim.py",
   "tools/terrain_beautify/mission_terrain_analyzer.py",
-  "tools/terrain_beautify/overlay_extract.py",
   "tools/terrain_beautify/test_visual_heightfield_clipmap_bridge.py",
   "tools/terrain_beautify/test_visual_heightfield_mips.py",
   "tools/terrain_beautify/visual_heightfield.py"

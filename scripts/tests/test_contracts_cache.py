@@ -23,18 +23,17 @@ def test_merge_triggers_use_the_existing_table():
     assert merge_gate.laptop_sim_rows(["docs/mc2_10-notes.md"]) == []
     assert len(merge_gate.laptop_sim_rows(["code/mission_update.cpp"])) == 2
     modules = ["tools/terrain_beautify/test_cook.py", "tests/terrain_gen/test_generate.py",
-               "tests/assets/test_replace.py", "tests/smoke/test_runner.py",
+               "tests/smoke/test_runner.py",
                "editor/tests/test_placement_proofs.py", "tools/blender_pipeline/test_kit.py",
                "scripts/tests/test_board_selftests.py", "scripts/tests/test_contract_coverage.py"]
     assert rtt.scoped_modules(modules, ["docs/merge-queue-v2.md"]) == []
     assert rtt.scoped_modules(modules + ["scripts/tests/test_contracts_cache.py"], [".gitignore"]) == ["scripts/tests/test_contracts_cache.py"]
     for source, module in [("tools/terrain_beautify/cook.py", modules[0]),
                            ("tools/terrain_gen/generate.py", modules[1]),
-                           ("tools/assets/replace.py", modules[2]),
-                           ("scripts/smoke_lib/runner.py", modules[3]),
-                           ("editor/placement.cpp", modules[4]),
-                           ("tools/blender_pipeline/cook.py", modules[5]),
-                           ("scripts/check-contracts.sh", modules[6])]:
+                           ("scripts/smoke_lib/runner.py", modules[2]),
+                           ("editor/placement.cpp", modules[3]),
+                           ("tools/blender_pipeline/cook.py", modules[4]),
+                           ("scripts/check-contracts.sh", modules[5])]:
         assert module in rtt.scoped_modules(modules, [source])
     assert rtt.scoped_modules(modules, [modules[2]]) == [modules[2]]
 

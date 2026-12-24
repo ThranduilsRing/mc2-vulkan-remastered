@@ -9,8 +9,7 @@
   "tools/mc2texcook/burnin_jpeg.py",
   "tools/mc2texcook/burnin_zcompress.py",
   "tools/mc2texcook/cook_pbr_maps.py",
-  "tools/mc2texcook/terrain_layer_manifest.json",
-  "tools/terrain_beautify/cook_cliff_material.py"
+  "tools/mc2texcook/terrain_layer_manifest.json"
  ],
  "_scripts_reason": "Reviewed: these harnesses, cook scripts and manifests cite terrtxm2.cpp in comments and notes only; tools/gate_codemod.py and tools/mc2_launcher (lane 1) are not edited here.",
  "split_commit": "e880b7520"

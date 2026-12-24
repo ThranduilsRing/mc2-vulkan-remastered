@@ -18,8 +18,6 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `scripts/mech_shot.py` | 87 | `nofocus.spawn` | offscreen |
 | `scripts/mechbay_preview_harness.py` | 191 | `nofocus.spawn` | offscreen |
 | `scripts/mechbay_preview_harness.py` | 205 | `nofocus.spawn` | offscreen |
-| `scripts/renderdoc_capture.py` | 252 | `nofocus.run` | offscreen |
-| `scripts/renderdoc_capture.py` | 280 | `subprocess.run` **raw, allowed:** renderdoccmd convert is a console file converter, not the game; windowless via hidden_kwargs | offscreen |
 | `scripts/run_battle_bench.py` | 797 | `subprocess.call` **raw, allowed:** re-runs this same bench script (python child); it launches the game through its own offscreen path | offscreen |
 | `scripts/run_editor_capture.py` | 52 | `nofocus.spawn` | offscreen |
 | `scripts/run_editor_playtest_smoke.py` | 219 | `nofocus.spawn` | offscreen |
@@ -32,7 +30,6 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `scripts/run_player_path.py` | 231 | `nofocus.spawn` | offscreen |
 | `scripts/run_smoke.py` | 430 | `nofocus.spawn` | offscreen |
 | `scripts/run_smoke.py` | 1264 | `nofocus.spawn` | offscreen |
-| `scripts/run_tool_capture.py` | 108 | `nofocus.spawn` | offscreen |
 | `scripts/run_visual_capture.py` | 655 | `nofocus.spawn` | offscreen |
 | `scripts/run_visual_capture.py` | 1046 | `nofocus.spawn` | offscreen |
 | `scripts/screen_shot.py` | 132 | `nofocus.spawn` | offscreen |
@@ -71,11 +68,6 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `tools/local_syncval.py` | 179 | `nofocus.spawn` | offscreen |
 | `tools/menu_oracle.py` | 110 | `nofocus.spawn` | desktop-composite |
 | `tools/mod_smoke.py` | 1078 | `nofocus.run` | offscreen |
-| `tools/perf/mission_cpu_profile.py` | 226 | `subprocess.Popen` **raw, allowed:** Tracy console recorder, never an engine. | offscreen |
-| `tools/perf/mission_cpu_profile.py` | 262 | `subprocess.Popen` **raw, allowed:** Tracy CSV console exporter, never an engine. | offscreen |
-| `tools/perf/rgp_capture.py` | 68 | `subprocess.Popen` **raw, allowed:** RDS console service, never an engine. | offscreen |
-| `tools/perf/rgp_capture.py` | 72 | `subprocess.Popen` **raw, allowed:** minimized no-activate profiler panel, never an engine. | offscreen |
-| `tools/renderdoc/capture.py` | 144 | `nofocus.run` | offscreen |
 | `tools/tracy_capture_compare.py` | 437 | `subprocess.run` **raw, allowed:** windowless Tracy csvexport console tool. | offscreen |
 | `tools/tracy_capture_compare.py` | 506 | `subprocess.Popen` **raw, allowed:** Tracy console recorder, never an engine. | offscreen |
 | `tools/tracy_capture_compare.py` | 551 | `nofocus.spawn` | offscreen |
@@ -86,7 +78,7 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `tools/tracy_capture_compare.py` | 853 | `subprocess.run` **raw, allowed:** Tracy csvexport console tool, not the game; windowless via hidden_kwargs | offscreen |
 | `tools/window_cycle.py` | 123 | `nofocus.spawn` | offscreen |
 
-Total engine launch sites: 76
+Total engine launch sites: 68
 
 ## Shell launchers (RULE 9)
 

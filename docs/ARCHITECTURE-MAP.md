@@ -92,7 +92,7 @@ Islands share color/depth/GBuffer via `vulkan_shared_scene_color.cpp`, `vulkan_s
 | Offline checks | `scripts/check-contracts.sh`, `tools/build_contract_harnesses.py --run --unit`, `scripts/tests/` |
 | Visual captures / A-B | `tools/visual_verify/ab.py`, `tools/visual_verify/capture.py`, `GameOS/gameos/gos_visual_capture.cpp`, `docs/visual-verify.md` |
 | Perf | `tools/tracy_capture_compare.py`, `docs/tracy-harness.md` |
-| GPU debugging | `tools/renderdoc/`, `docs/renderdoc-automation.md`, `MC2_DEBUG_VIEW=N` |
+| GPU debugging | RenderDoc in-app capture (`GameOS/gameos/gos_rdoc_capture.h`), `MC2_DEBUG_VIEW=N` |
 | Repo intel (use before grepping) | `tools/repo_intel/repo_query.py` (`preflight`, `env`, `binding`), `tools/repo_intel/grep_tool.py`, `gate_status.py` |
 | Mods / data | `docs/modding-guide.md`, `mclib/anim_override_registry.cpp`, `docs/asset-pipeline.md` |
 | Dev loop without relaunch | `docs/dev-shell.md`, `Platform/win32/DevShell.cpp` |

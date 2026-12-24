@@ -1547,17 +1547,13 @@ run_nightly "object_mvp_currency"        "py -3 scripts/check-object-mvp-currenc
 # up by the words "Modeled on scripts/check-new-gates.py Mode A" in an unrelated
 # checker's docstring, and was exiting 1. Arm (b) is now invocation-shaped, and
 # these are the ones that turned out to be cheap, deterministic and source-only.
-run_nightly "asset_manifests"            "py -3 scripts/check-asset-manifests.py --quiet"
 run_nightly "asset_scale_callers"        "sh scripts/check-asset-scale-callers.sh"
-run_nightly "smoke_matrices"             "py -3 scripts/check-smoke-matrices.py --quiet"
 # --strict is REQUIRED, not decoration: bare mode returns 0 unconditionally, so
 # wiring it without --strict would register a row that cannot ever go red. Its
 # two --strict failures were a classify() bug, not stale fixtures -- it keyed on
 # the basename alone, so an asset manifest and a brain-fixture corpus manifest
 # were both graded as run/release manifests and told to grow an identity block.
 run_nightly "manifest_schema"            "py -3 scripts/check-manifest-schema.py --strict"
-run_nightly "perf_budget_schema"         "py -3 tools/perf/budget_check.py --validate-schema"
-run_nightly "visual_regression_schema"   "py -3 scripts/run_visual.py --validate-schema"
 # new_gates (scripts/check-new-gates.py --base HEAD~1) is retired: a new MC2_* gate in a diff must be a row of the gate
 # table or it does not compile, and a raw getenv is a ratchet failure. Last revision of the script: a0cf5620d.
 
@@ -1602,7 +1598,6 @@ run_nightly "gate_receipts"              "py -3 -B -m pytest scripts/tests/test_
 # scripts/build_release.sh, scripts/tests/test_release_{payload,asset_guard}.py,
 # docs/testing/mech_glb_external_pack.json, scripts/test_ownership.json.
 run_nightly "release_payload"            "py -3 -B -m pytest scripts/tests/test_release_payload.py scripts/tests/test_release_asset_guard.py -q -p no:cacheprovider"
-run_nightly "mission_cpu_profile"        "py -3 -B -m pytest scripts/tests/test_mission_cpu_profile.py scripts/tests/test_paired_cpu.py scripts/tests/test_host_lease.py -q -p no:cacheprovider"
 run_nightly "runtime_bridge"             "py -3 -B -m pytest scripts/tests/test_runtime_bridge.py scripts/tests/test_runtime_bridge_socket.py -q -p no:cacheprovider"
 # Trigger: tools/import_campaign.py, tools/mc2x_import, scripts/tests/test_import_campaign.py, scripts/launch/import-campaign.bat.
 run_check "campaign_import"            "py -3 -B -m pytest scripts/tests/test_import_campaign.py -q -p no:cacheprovider"

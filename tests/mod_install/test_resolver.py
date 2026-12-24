@@ -425,41 +425,5 @@ class TestResolveModOverlay(unittest.TestCase):
             self.assertEqual(rec["layer"], "base-loose")
 
 
-class TestParitySmoke(unittest.TestCase):
-    """Basic parity_smoke.py logic via direct import."""
-
-    def test_no_mismatches_base_game(self):
-        """Parity smoke on a synthetic base-game trace: all records should match."""
-        import importlib.util, types, sys as _sys
-
-        # Import parity_smoke without running main
-        spec = importlib.util.spec_from_file_location(
-            "parity_smoke",
-            os.path.join(_TOOLS, "parity_smoke.py"),
-        )
-        ps = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(ps)
-
-        with _TempDeploy() as td:
-            td.write_file("data/missions/mc2_01.fit")
-            td.write_file("data/tgl/foo.ini")
-            cfg = ResolverConfig(game_dir=td.root)
-
-            # Synthetic engine trace
-            trace = [
-                {"v": 1, "key": "data/missions/mc2_01.fit", "req": "data/missions/mc2_01.fit",
-                 "layer": "base-loose", "path": f"{td.root}/data/missions/mc2_01.fit"},
-                {"v": 1, "key": "data/tgl/missing.ini", "req": "data/tgl/missing.ini",
-                 "layer": "MISS", "path": ""},
-            ]
-
-            import io
-            from contextlib import redirect_stdout
-            with redirect_stdout(io.StringIO()):
-                mismatches = ps.run_parity(trace, cfg, fst_set_empty=True, verbose=False)
-
-            self.assertEqual(mismatches, 0)
-
-
 if __name__ == "__main__":
     unittest.main()
