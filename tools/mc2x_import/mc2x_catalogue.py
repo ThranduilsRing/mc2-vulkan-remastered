@@ -6,8 +6,8 @@
             extracted folder, download/readme/screenshot links and Wolfman's remark (adapted = tested on
             MC2X R20+, wip = known issues). Metadata only: no installer bytes are fetched or committed.
   download  fetch named installers (title or stem) into a NEW empty directory and print their sha256.
-            Installers are untrusted: never run them; extract with clickteam_extract.py and import the
-            extracted folder with tools/mc2_import/import_tool.py (the folder name = the catalogue mod_id).
+            Installers are untrusted: never run them; extract with cicdec (as docs/release-campaigns.md does) and copy the
+            mission folder into mods/ under the catalogue mod_id (docs/modding/IMPORT-CAMPAIGNS.md).
 
   py -3 -I tools/mc2x_import/mc2x_catalogue.py fetch --out data/defs/ui/mc2x_catalogue.json
   py -3 -I tools/mc2x_import/mc2x_catalogue.py download Amber "Lone Pine" --dir D:/mc2-tmp/<lane>/mc2x-dl

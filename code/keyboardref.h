@@ -39,6 +39,7 @@ class KeyboardRef: public LogisticsScreen
 		virtual void render();
 
 		void reseed(MissionInterfaceManager::Command* );
+		bool isReady() const { return ready_; }
 
 		virtual int			handleMessage( unsigned long, unsigned long );
 
@@ -51,6 +52,7 @@ class KeyboardRef: public LogisticsScreen
 		aListBox		listBox;
 		aTextListItem	listItemTemplate;
 		aTextListItem	listItemTemplate2;
+		bool			ready_ = false;	// set only when init() found the layout slots it indexes
 
 };
 

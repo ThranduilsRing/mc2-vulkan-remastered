@@ -1,6 +1,7 @@
 // Mover: diagnostic dumps: chunk dump helpers, updateDebugWindow and the combat-log weapon fire/hit printers.
 // Declared in mover.h; shared names in mover_internal.h.
 #include <algorithm>
+#include "debug_layout_guards.h"
 
 #include "mover_internal.h"
 #include "mc2fmt.h"
@@ -418,10 +419,10 @@ void Mover::updateDebugWindow (GameDebugWindow* debugWindow) {
 					mc2::fmt::to_buf(ss, " [{:d}]", mc2::fmt::as_i32(moveOrders->globalPath[i].thruArea));
 				else
 					mc2::fmt::to_buf(ss, " {:d}", mc2::fmt::as_i32(moveOrders->globalPath[i].thruArea));
-				strcat(s, ss);
+				mc2::dbg_guard::boundedAppend(s, sizeof(s), ss);
 			}
 			if (lastIndex < moveOrders->numGlobalSteps)
-				strcat(s, " +");
+				mc2::dbg_guard::boundedAppend(s, sizeof(s), " +");
 			debugWindow->print(s);
 		}
 		static const char* moveStateStr[NUM_MOVESTATES] = {

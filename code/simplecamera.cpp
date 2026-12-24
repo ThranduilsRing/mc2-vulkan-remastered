@@ -1,4 +1,5 @@
 #include "mc2_czstring.h"
+#include "debug_layout_guards.h"
 #include "vk_scene_renderer.h"
 #include <tracy/Tracy.hpp>
 #include "utils/mc2log.h"
@@ -857,10 +858,9 @@ void SimpleCamera::setMech(mc2::czstring fileName, long baseColor, long highligh
 	if (const auto* chassis = std::getenv("MECH_PREVIEW_CAPTURE"); chassis && *chassis && std::strcmp(chassis, "1") != 0)
 		NoPathFileName = stemOfPath(chassis);
 
-	char testName[256];
 	fitChassis_ = NoPathFileName;
-	strcpy( testName, NoPathFileName.c_str() );
-	strcat( testName, "enc" );
+	const std::string testNameStr = mc2::dbg_guard::suffixedName( NoPathFileName.c_str(), "enc" );
+	const char* testName = testNameStr.c_str();
 
 	FullPathFileName path;
 	path.init( tglPath, testName, ".ini" );

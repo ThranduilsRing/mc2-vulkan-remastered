@@ -9,6 +9,7 @@
 #include "texture_assets.h"
 #include "vfs.h"
 #include "mod_clip_fields.h"
+#include "mech_nodes.h"
 #include <format>
 #include <vector>
 #include "arm_node_remap.h"
@@ -324,6 +325,9 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 
 			FullPathFileName animPath;
 			FullPathFileName otherPath;
+			FullPathFileName stockAnimPath;
+			FullPathFileName stockOtherPath;
+			const std::string* modClipCandidate = nullptr;
 
 			// ANIM-OVERRIDE-MVP: declarative gesture remap. If the active mod's
 			// data/anim_overrides/anims.json remaps this (mech,gesture), load the
@@ -356,6 +360,10 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 					}
 					if (why.empty() && (fileExists(modAse) || fileExists(modAgl)))
 					{
+						// HIGH-1219 [110]: the override is only a candidate here; the stock clip stays the fallback until it loads.
+						stockAnimPath.init(tglPath, animName, ".ase");
+						stockOtherPath.init(tglPath, animName, ".agl");
+						modClipCandidate = modClip;
 						animPath.init(tglPath, modClip->c_str(), ".ase");
 						otherPath.init(tglPath, modClip->c_str(), ".agl");
 					}
@@ -371,14 +379,46 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 
 			if (fileExists(animPath) || fileExists(otherPath))
 			{
-				mechAnim[i] = std::make_unique<TG_AnimateShape>();
-				gosASSERT(mechAnim[i] != nullptr);
+				if (modClipCandidate)
+				{
+					// Load into a temporary and commit the override only on success; a failed override reports [MODCLIP] and
+					// loads the stock clip instead (an empty animation would replace a working one).
+					std::unique_ptr<TG_AnimateShape> loaded;
+					const auto clipLoad = mc2::mech_nodes::loadOverrideOrStock(true, [&](bool useOverride) -> long {
+						const bool missing = !useOverride && !fileExists(stockAnimPath) && !fileExists(stockOtherPath);
+						auto anim = std::make_unique<TG_AnimateShape>();
+						const long rc = missing ? static_cast<long>(-1) : anim->LoadTGMultiShapeAnimationFromASE(useOverride ? animPath : stockAnimPath, mechShape[0].get());
+						if (rc == 0)
+							loaded = std::move(anim);
+						return rc;
+					});
+					const bool overrideCommitted = clipLoad.overrideCommitted;
+					const bool stockLoaded = clipLoad.stockLoaded;
+					if (!overrideCommitted)
+					{
+						const bool isWalk = (modClipCandidate == &modClips.walk);
+						bool& warned = isWalk ? warnedWalk : warnedIdle;
+						if (!warned)
+						{
+							warned = true;
+							mc2::content::error(mc2::content::Kind::Shape, fileName, std::format(
+								"[MODCLIP] {} '{}' failed to load; {}", isWalk ? "WalkClip" : "IdleClip", *modClipCandidate,
+								stockLoaded ? "keeping the stock clip" : "the stock clip is missing too, no animation"));
+						}
+					}
+					mechAnim[i] = std::move(loaded);
+				}
+				else
+				{
+					mechAnim[i] = std::make_unique<TG_AnimateShape>();
+					gosASSERT(mechAnim[i] != nullptr);
 
-				// If this animation does not exist, it is not a problem!
-				// Mech will simply freeze until animation is "over" and then move to next animation in chain.
-				mechAnim[i]->LoadTGMultiShapeAnimationFromASE(animPath,mechShape[0].get());
+					// If this animation does not exist, it is not a problem!
+					// Mech will simply freeze until animation is "over" and then move to next animation in chain.
+					mechAnim[i]->LoadTGMultiShapeAnimationFromASE(animPath,mechShape[0].get());
+				}
 
-				if (gestures[i].reverse)
+				if (mechAnim[i] && gestures[i].reverse)
 					mechAnim[i]->ReverseFrameRate();
 			}
 			else
@@ -432,78 +472,36 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 	if (result != NO_ERR)
 		numFootNodes = 0;
 
-	if (numJumpNodes+numWeaponNodes+numSmokeNodes+numFootNodes)
 	{
-		nodeDataStore = std::make_unique<NodeData[]>(numJumpNodes+numWeaponNodes+numSmokeNodes+numFootNodes);
-		nodeData = nodeDataStore.get();
-		
-		for (int i=0;i<numSmokeNodes;i++)
+		// HIGH-1219 [108][109]: counts are range-checked before they size or index the table, and a declared node that lacks
+		// its block, name or WeaponType rejects the whole table (no node data) instead of consuming uninitialised values.
+		struct IniReader {
+			FitIniFile& f;
+			bool seekBlock(std::string_view b) { return f.seekBlock(std::string(b).c_str()) == NO_ERR; }
+			bool readString(std::string_view id, char* buf, size_t cap) { return f.readIdString(id, buf, static_cast<long>(cap)) == NO_ERR; }
+			std::optional<long> readLong(std::string_view id) { long v = 0; if (f.readIdLong(id, v) != NO_ERR) return std::nullopt; return v; }
+		} reader{mechFile};
+		std::optional<std::vector<mc2::mech_nodes::Node>> parsedNodes;
+		const std::optional<long> checked = mc2::mech_nodes::checkedTotal({numSmokeNodes, numWeaponNodes, numJumpNodes, numFootNodes});
+		const long total = checked.value_or(0);
+		if (!checked)
 		{
-			char blockId[512];
-			auto blockIdEnd = std::format_to_n(blockId, sizeof(blockId) - 1, "SmokeNode{}", i).out;
-			*blockIdEnd = '\0';
-			result = mechFile.seekBlock(blockId);
-			gosASSERT(result == NO_ERR);
-			
-			char smokeName[512];
-			result = mechFile.readIdString("SmokeNodeName",smokeName,511);
-			gosASSERT(result == NO_ERR);
-			
-			nodeData[i].setNodeId(smokeName);
-			nodeData[i].weaponType = MECH3D_WEAPONTYPE_NONE;
+			mc2::content::error(mc2::content::Kind::Shape, fileName, std::format("[NODES] node counts smoke={} weapon={} jumpjet={} feet={} are outside 0..{}; no nodes loaded", numSmokeNodes, numWeaponNodes, numJumpNodes, numFootNodes, mc2::mech_nodes::kMaxNodesPerKind));
+			numSmokeNodes = numWeaponNodes = numJumpNodes = numFootNodes = 0;
 		}
-		
-		for (int i=0;i<numWeaponNodes;i++)
+		else if (total && !(parsedNodes = mc2::mech_nodes::readNodes(reader, {numSmokeNodes, numWeaponNodes, numJumpNodes, numFootNodes}, MECH3D_WEAPONTYPE_NONE, MECH3D_WEAPONTYPE_ANY)))
+			numSmokeNodes = numWeaponNodes = numJumpNodes = numFootNodes = 0;
+		else if (total)
 		{
-			char blockId[512];
-			auto blockIdEnd = std::format_to_n(blockId, sizeof(blockId) - 1, "WeaponNode{}", i).out;
-			*blockIdEnd = '\0';
-			result = mechFile.seekBlock(blockId);
-			gosASSERT(result == NO_ERR);
-			
-			char weaponName[512];
-			result = mechFile.readIdString("WeaponNodeName",weaponName,511);
-			gosASSERT(result == NO_ERR);
-			
-			long weaponType;
-			result = mechFile.readIdLong("WeaponType",weaponType);
-			gosASSERT(result == NO_ERR);
-			
-			nodeData[i+numSmokeNodes].setNodeId(weaponName);
-			nodeData[i+numSmokeNodes].weaponType = weaponType;
-			
- 		}
-		
-		for (int i=0;i<numJumpNodes;i++)
-		{
-			char blockId[512];
-			auto blockIdEnd = std::format_to_n(blockId, sizeof(blockId) - 1, "JumpJetNode{}", i).out;
-			*blockIdEnd = '\0';
-			result = mechFile.seekBlock(blockId);
-			gosASSERT(result == NO_ERR);
-			
-			char jumpName[512];
-			result = mechFile.readIdString("JumpNodeName",jumpName,511);
-			gosASSERT(result == NO_ERR);
-			
-			nodeData[i+numSmokeNodes+numWeaponNodes].setNodeId(jumpName);
-			nodeData[i+numSmokeNodes+numWeaponNodes].weaponType = MECH3D_WEAPONTYPE_NONE;
-		}
-		
-		for (int i=0;i<numFootNodes;i++)
-		{
-			char blockId[512];
-			auto blockIdEnd = std::format_to_n(blockId, sizeof(blockId) - 1, "FootNode{}", i).out;
-			*blockIdEnd = '\0';
-			result = mechFile.seekBlock(blockId);
-			gosASSERT(result == NO_ERR);
-			
-			char footName[512];
-			result = mechFile.readIdString("FootNodeName",footName,511);
-			gosASSERT(result == NO_ERR);
-			
-			nodeData[i+numSmokeNodes+numWeaponNodes+numJumpNodes].setNodeId(footName);
-			nodeData[i+numSmokeNodes+numWeaponNodes+numJumpNodes].weaponType = MECH3D_WEAPONTYPE_NONE;
+			nodeDataStore = std::make_unique<NodeData[]>(static_cast<size_t>(total));
+			nodeData = nodeDataStore.get();
+			for (size_t i = 0; i < parsedNodes->size(); i++)
+			{
+				nodeData[i].setNodeId((*parsedNodes)[i].name.c_str());
+				nodeData[i].weaponType = (*parsedNodes)[i].weaponType;
+			}
+			if (std::any_of(parsedNodes->begin(), parsedNodes->end(), [](const auto& n) { return n.repaired; }))
+				mc2::content::error(mc2::content::Kind::Shape, fileName, "[NODES] a declared smoke/weapon/jumpjet/foot node is missing its block, name or WeaponType; the slot is kept without a name or as any-type");
 		}
 	}
 	

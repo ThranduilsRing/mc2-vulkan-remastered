@@ -7,6 +7,7 @@ KeyboardRef.cpp			: Implementation of the KeyboardRef component.
 \*************************************************************************************************/
 
 #include"keyboardref.h"
+#include "debug_layout_guards.h"
 #include"mclib.h"
 #include "../res/resource.h"
 #include"missiongui.h"
@@ -80,6 +81,15 @@ int KeyboardRef::init()
 
 	LogisticsScreen::init( file, "Static", "Text", "Rect", "Button" );
 
+	// A missing or short layout leaves rects null; the code below needs Rect2 and Button0.
+	if ( !mc2::dbg_guard::layoutHasSlots( rectCount, 3 ) || !mc2::dbg_guard::layoutHasSlots( buttonCount, 1 ) )
+	{
+		MC2_LOG(Io, Warn, "[KEYREF] layout {} has {} rect(s) and {} button(s), needs 3 and 1; key reference page disabled", mc2::fmt::safe(fileName), rectCount, buttonCount);
+		file.close();
+		ready_ = false;
+		return false;
+	}
+
 	listBox.init( rects[2].left(), rects[2].top(), rects[2].width(), rects[2].height() );
 
 	file.close();
@@ -92,18 +102,22 @@ int KeyboardRef::init()
 
 	buttons[0].setMessageOnRelease( );
 
-
+	ready_ = true;
 	return true;
 }
 
 void KeyboardRef::update()
 {
+	if ( !ready_ )
+		return;
 	listBox.update();
 	LogisticsScreen::update();
 }
 
 void KeyboardRef::render()
 {
+	if ( !ready_ )
+		return;
 	GUI_RECT rect = { 0, 0, Environment.screenWidth, Environment.screenHeight };
 	drawRect( rect, 0xff000000 );
 
@@ -117,6 +131,8 @@ void KeyboardRef::render()
 
 void KeyboardRef::reseed( MissionInterfaceManager::Command* commands )
 {
+	if ( !ready_ )
+		return;
 	listBox.removeAllItems( true );
 
 	char shift[32];

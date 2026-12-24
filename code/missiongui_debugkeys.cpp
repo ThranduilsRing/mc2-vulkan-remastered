@@ -715,6 +715,8 @@ void testKeyStuff()
 
 int MissionInterfaceManager::toggleHotKeys()
 {
+	if ( !bDrawHotKeys && !keyboardRef->isReady() )
+		return 1;	// the key-help layout was refused: nothing to open, so do not pause; an open page can always be closed
 	bDrawHotKeys ^= 1;
 	if ( bDrawHotKeys )
 	{

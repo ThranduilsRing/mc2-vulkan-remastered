@@ -1,4 +1,5 @@
 #include "tick_commit.h"
+#include "debug_layout_guards.h"
 #include "../GameOS/gameos/load_scope.h"
 #include "sim_overlap.h"
 #include "Gates/preferences_legacy.h"
@@ -591,13 +592,13 @@ void TerrainObject::updateDebugWindow (GameDebugWindow* debugWindow) {
 		for (long i = 0; i < numSubAreas0; i++) {
 			char tempStr[15];
 			(*std::format_to_n(tempStr, sizeof(tempStr) - 1, " {:d}", mc2::fmt::as_i32(subAreas0[i])).out = '\0');
-			strcat(s, tempStr);
+			mc2::dbg_guard::boundedAppend(s, sizeof(s), tempStr);
 		}
-		strcat(s, " *");
+		mc2::dbg_guard::boundedAppend(s, sizeof(s), " *");
 		for (int i = 0; i < numSubAreas1; i++) {
 			char tempStr[15];
 			(*std::format_to_n(tempStr, sizeof(tempStr) - 1, " {:d}", mc2::fmt::as_i32(subAreas1[i])).out = '\0');
-			strcat(s, tempStr);
+			mc2::dbg_guard::boundedAppend(s, sizeof(s), tempStr);
 		}
 		debugWindow->print(s);
 	}

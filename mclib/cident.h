@@ -71,6 +71,10 @@ class FullPathFileName
 			init(folder, leaf, suffix, preserveCase);
 		}
 
+		// Owns a malloc'ed buffer: a copy would free it twice.
+		FullPathFileName(const FullPathFileName&) = delete;
+		FullPathFileName& operator=(const FullPathFileName&) = delete;
+
 		inline operator const char * (void) const 
 		{
 			return fullName;
