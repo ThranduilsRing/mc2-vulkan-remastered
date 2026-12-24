@@ -882,7 +882,7 @@ install(DIRECTORY shaders/ DESTINATION shaders COMPONENT Game PATTERN fixtures E
 install(DIRECTORY "${CMAKE_BINARY_DIR}/shaders/vulkan/" DESTINATION shaders/vulkan COMPONENT Game FILES_MATCHING PATTERN "*.spv")
 install(DIRECTORY data/defs DESTINATION data COMPONENT Game)
 # tree-wide, not the raw .png and .tga (the ones the game reads loose are listed below): the release has them packed, and loose copies would win over the packed ones
-install(DIRECTORY data/art DESTINATION data COMPONENT Game FILES_MATCHING PATTERN "*.ktx2" PATTERN "*.fit" PATTERN "*.json")
+install(DIRECTORY data/art DESTINATION data COMPONENT Game FILES_MATCHING PATTERN "*.ktx2" PATTERN "*.fit" PATTERN "*.json" PATTERN "mcl_menu_planet_anim_*.ktx2" EXCLUDE)
 # the tracked runtime data the game reads at start (the same set scripts/deploy_payload.py puts in a development install)
 install(DIRECTORY data/campaign data/biomes data/vegetation data/missions DESTINATION data COMPONENT Game)
 install(DIRECTORY data/fonts/ui DESTINATION data/fonts COMPONENT Game)
