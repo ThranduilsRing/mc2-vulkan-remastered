@@ -395,6 +395,7 @@ void Mover::tradeRefresh (void) {
 	engineBlowTime = -1.0;
 	ejectOrderGiven = false;
 	statusChunk.ejectOrderGiven = false;
+	refitBuddyWID = 0;
 }
 
 bool Mover::isWithdrawing (void) {
