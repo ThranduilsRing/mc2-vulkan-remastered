@@ -850,7 +850,7 @@ void BattleMech::extractRenderView (mc2::render_view::RenderView& view)
 			view.nameId = mc2::hoverNameId(cStat, tonnage, displayDescID);
 		}
 	}
-	else if (isOnGui || waitsInSight())
+	else if (isOnGui || alphaValue == 0xff)	// update() shows one that waits from the moment it is seen
 	{
 		DWORD color = 0x0000ff00;
 		if (getTeamId() == Team::home->getId())
