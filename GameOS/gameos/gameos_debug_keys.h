@@ -74,8 +74,10 @@ inline bool altKeyAllowed(unsigned key, bool shift, bool match, bool devKeys = t
 // Alt+5 (the size of the bottom display) is the one key every player keeps; it does not ask.
 constexpr bool devKeysOn(bool dev, bool debugKeys, bool editor) { return dev || debugKeys || editor; }
 
-// The mission hotkey table: every row with Alt is a developer key; only the switch lets it act.
-constexpr bool hotkeyRowAllowed(bool altRow, bool devKeys) { return !altRow || devKeys; }
+// The mission hotkey table: a row the Options screen cannot rebind (no description text) that has Alt, or that moves the sun light,
+// is a developer key and acts only with the switch. A rebindable player row stays whatever chord the player gave it, Alt included.
+constexpr bool isDeveloperRow(bool hasDescription, bool altRow, bool lightRow) { return !hasDescription && (altRow || lightRow); }
+constexpr bool hotkeyRowAllowed(bool developerRow, bool devKeys) { return !developerRow || devKeys; }
 
 inline bool devKeysOn()
 {
