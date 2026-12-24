@@ -112,6 +112,7 @@ std::chrono::steady_clock::time_point lastProgress;
 struct ScriptOrder { sim::Tick tick; std::uint32_t mover; std::string verb; float x = 0, y = 0; std::uint32_t target = 0; };
 std::vector<ScriptOrder> scripted;
 GroupLookup groupLookup;
+UnitLookup unitLookup;
 std::size_t nextScript = 0;
 std::uint64_t forcedDesyncTick = 0;
 std::uint64_t lastHashTick = 0;
@@ -325,6 +326,38 @@ void scriptOrders(bool runEnd) {
             trace << "GROUP slot=" << localSlot() << " group=" << row.mover << " move\n" << std::flush;
             continue;
         }
+        if (row.verb == "ownmove" || row.verb == "rejectother") {   // orders that need no unit list: the units come from the game
+            if (!unitLookup) fail("script unit lookup unavailable");
+            const auto units = unitLookup();
+            std::size_t sent = 0;
+            for (std::size_t i = 0; i < roster.size(); ++i) {
+                const bool mine = owns(roster[i], localSlot());
+                if (row.verb == "ownmove" ? !(mine && i < units.size() && units[i].usable) : mine) continue;
+                sim::OrderEnvelope o;
+                o.recipients = {roster[i]};
+                o.payload.origin = sim::OrderOrigin::Player;
+                if (row.verb == "ownmove") {
+                    o.payload.kind = sim::OrderKind::MoveToPoint;
+                    auto& move = o.payload.move.emplace();
+                    move.wayPath.points = {{units[i].x + row.x, units[i].y + row.y, 0}};
+                    move.wayPath.mode = {sim::TravelMode::Slow};
+                    if (!submitScriptOrder(std::move(o), playerSubmit)) fail("script own move could not enter mission order path");
+                    ++sent;
+                    continue;
+                }
+                o.payload.kind = sim::OrderKind::Stop;
+                if (submitScriptOrder(std::move(o), playerSubmit)) fail("ownership rejection fixture failed");
+                trace << "OWNERSHIP slot=" << localSlot() << " mover=" << i << " rejected
+" << std::flush;
+                sent = 1;
+                break;
+            }
+            if (row.verb == "ownmove") trace << "OWNMOVE slot=" << localSlot() << " after=" << gate->completed() << " units=" << sent << '
+' << std::flush;
+            else if (!sent) trace << "REJECTOTHER slot=" << localSlot() << " no such unit
+" << std::flush;
+            continue;
+        }
         if (row.mover >= roster.size()) fail("script mover index out of range");
         sim::OrderEnvelope e;
         e.recipients = {roster[row.mover]};
@@ -396,10 +429,10 @@ void readOrders() {
                 throw std::runtime_error("invalid MP script end (tick 0 end win|loss|draw)");
             row.target = static_cast<std::uint32_t>(outcome == "win" ? Outcome::Won : outcome == "loss" ? Outcome::Lost : Outcome::Draw);
         }
-        if ((row.verb != "end" && row.verb != "move" && row.verb != "skip" && row.verb != "stop" && row.verb != "reject" && row.verb != "attack" && row.verb != "hunt" && row.verb != "gmove") ||
-            ((row.verb == "move" || row.verb == "gmove") && !(input >> row.x >> row.y)) ||
+        if ((row.verb != "end" && row.verb != "move" && row.verb != "skip" && row.verb != "stop" && row.verb != "reject" && row.verb != "attack" && row.verb != "hunt" && row.verb != "gmove" && row.verb != "ownmove" && row.verb != "rejectother") ||
+            ((row.verb == "move" || row.verb == "gmove" || row.verb == "ownmove") && !(input >> row.x >> row.y)) ||
             ((row.verb == "attack" || row.verb == "hunt") && !(input >> row.target)) || (!scripted.empty() && row.tick < scripted.back().tick))
-            throw std::runtime_error("invalid MP script (tick mover move x y | skip | stop | attack target-part | hunt target-part | end win|loss|draw)");
+            throw std::runtime_error("invalid MP script (tick mover move x y | skip | stop | ownmove dx dy | rejectother | attack target-part | hunt target-part | end win|loss|draw)");
         scripted.push_back(row);
     }
     // Delay rows keep their own order (a fixture may write them anywhere); they apply from their step on.
@@ -470,7 +503,7 @@ void endMission() {
     missionHandshakePending = fromLobby = false;
     closeLobby();
     lobbyBegan = began = lastProgress = {};
-    scripted.clear(); groupLookup = nullptr;
+    scripted.clear(); groupLookup = nullptr; unitLookup = nullptr;
     nextScript = forcedDesyncTick = delayMs = 0;
     delaySteps.clear(); nextDelay = 0;
     lastHashTick = 0; terminalWritten = false; lastObjectiveRow.clear();
@@ -696,6 +729,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
 }
 std::uint32_t rosterTarget() { return rosterTargetCount; }
 void setGroupLookup(GroupLookup lookup) { groupLookup = std::move(lookup); }
+void setUnitLookup(UnitLookup lookup) { unitLookup = std::move(lookup); }
 void setRoster(std::vector<sim::ObjectRef> initial, std::vector<std::uint32_t> watchIds) {
     if (initial.size() != watchIds.size()) fail("MP roster identity mismatch");
     roster = std::move(initial); rosterWatchIds = std::move(watchIds);
@@ -854,6 +888,20 @@ void stateHashes(std::uint64_t tick, const StateHash& values) {
     for (auto h : wireHash) trace << ' ' << std::hex << h;
     trace << std::dec << '\n' << std::flush;
     lastHashTick = tick;
+    if (unitLookup && (tick == 1 || tick % 300 == 0)) {   // one row per unit at the start and every 300 steps: both games write the same rows
+        const auto units = unitLookup();
+        std::string selected;
+        for (std::size_t i = 0; i < units.size() && i < roster.size(); ++i) {
+            trace << "UNIT " << tick << ' ' << i << " part=" << units[i].part << " kind=" << (units[i].mech ? "mech" : "vehicle")
+                << " owner=" << (owns(roster[i], 1) ? 1 : 0) << " usable=" << (units[i].usable ? 1 : 0)
+                << " pos=" << std::fixed << std::setprecision(1) << units[i].x << ',' << units[i].y << std::defaultfloat << '
+';
+            if (units[i].selected) selected += (selected.empty() ? "" : ",") + std::to_string(i);
+        }
+        if (tick == 1) trace << "SELECTED slot=" << localSlot() << " units=" << (selected.empty() ? "none" : selected) << '
+';
+        trace << std::flush;
+    }
     gate->finishTick(wireHash);
     lastProgress = std::chrono::steady_clock::now();
     if (tick % 300 == 0) trace << "NETWORK tick=" << tick << " rtt_ms=" << session->rtt()
@@ -1054,6 +1102,58 @@ TEST_CASE("NetRuntime/a delay row starts at its step and an end row ends the mis
     CHECK_THROWS_AS(readOrders(), std::runtime_error);
     std::ofstream(userFile("orders.txt")) << "5 0 end tie\n";
     CHECK_THROWS_AS(readOrders(), std::runtime_error);
+}
+// 240: test orders that need no unit list; the game says which units exist and which can take an order.
+TEST_CASE("NetRuntime/ownmove sends every usable own unit to its own target, rejectother needs one foreign unit refused") {
+    const auto previous = userDirectory;
+    userDirectory = std::filesystem::current_path() / testScratch("net-own-script");
+    std::filesystem::create_directories(userDirectory);
+    struct Cleanup {
+        std::filesystem::path previous;
+        ~Cleanup() { endMission(); std::filesystem::remove_all(userDirectory); userDirectory = previous; }
+    } cleanup{previous};
+    std::ofstream(userFile("orders.txt")) << "0 0 ownmove 40 40
+0 0 rejectother
+";
+    readOrders();
+    CHECK(scripted.size() == 2);
+    std::ofstream(userFile("orders.txt")) << "0 0 ownmove 40
+";
+    CHECK_THROWS_AS(readOrders(), std::runtime_error);
+    std::vector<save::Bytes> sent;
+    enabled = hosting = true;
+    origin = MissionOrigin::CommandLine;
+    session = std::make_unique<RecordedSession>(sent);
+    gate = std::make_unique<Lockstep>(0);
+    sim::TacticalOrderQueue queue;
+    std::vector<sim::OrderEnvelope> accepted;
+    unsigned refused = 0;
+    bindQueue(queue, std::make_unique<RuntimeAdmission>(), [&](sim::OrderEnvelope order) {   // the game's own check: owner only
+        if (!owns(order.recipients.front(), localSlot())) { ++refused; return false; }
+        accepted.push_back(std::move(order));
+        return true;
+    }, {});
+    auto run = [&](std::vector<UnitInfo> units, std::string_view verb) {
+        roster.clear(); accepted.clear(); refused = 0; nextScript = 0;
+        for (std::uint32_t i = 0; i < units.size(); ++i) roster.push_back({i + 1, 1});
+        unitLookup = [units] { return units; };
+        scripted = {{0, 0, std::string(verb), 120.0f, -60.0f}};
+        scriptOrders(true);
+    };
+    // Six units: the host owns the first three (a mech, a vehicle, an inactive part), the second player the rest.
+    const std::vector<UnitInfo> six{{1, true, true, false, 10, 20}, {2, false, true, false, 30, 40}, {3, true, false, false, 50, 60},
+        {4, true, true, false, 70, 80}, {5, true, true, false, 90, 100}, {6, false, true, false, 110, 120}};
+    run(six, "ownmove");
+    REQUIRE(accepted.size() == 2);   // the inactive part is never ordered: an order would wake it
+    CHECK(accepted[0].recipients.front() == sim::ObjectRef{1, 1}); CHECK(accepted[0].payload.move->wayPath.points[0].x == 130.0f);
+    CHECK(accepted[1].recipients.front() == sim::ObjectRef{2, 1}); CHECK(accepted[1].payload.move->wayPath.points[0].y == -20.0f);
+    CHECK(refused == 0);
+    run(six, "rejectother");
+    CHECK(accepted.empty()); CHECK(refused == 1);   // one foreign unit, refused by the owner check
+    run({{1, true, true, false, 10, 20}}, "ownmove");
+    CHECK(accepted.size() == 1);
+    run({{1, true, true, false, 10, 20}}, "rejectother");   // one unit only: nothing foreign to try
+    CHECK(accepted.empty()); CHECK(refused == 0);
 }
 void testContentLoadFailure() {
     for (auto kind : {content::Kind::ObjectType, content::Kind::MissionData}) {
@@ -1372,7 +1472,7 @@ void testMissionLifecycle() {
         CHECK(lobbyPending.empty()); CHECK_FALSE(lobbyTransport); CHECK_FALSE(coopOpen);
         CHECK_FALSE(trace.is_open()); CHECK(missionOrigin() == MissionOrigin::None);
         CHECK(scripted.empty()); CHECK(nextScript == 0); CHECK(delayMs == 0); CHECK(forcedDesyncTick == 0);
-        CHECK(delaySteps.empty()); CHECK(nextDelay == 0); CHECK_FALSE(endCallback);
+        CHECK(delaySteps.empty()); CHECK(nextDelay == 0); CHECK_FALSE(endCallback); CHECK_FALSE(unitLookup);
     };
     launch(firstSent);
     bindQueue(queue, std::make_unique<RuntimeAdmission>(), [&](sim::OrderEnvelope) { ++callbacks; return true; },
@@ -1383,6 +1483,7 @@ void testMissionLifecycle() {
     lobbyPending.push_back(stale);
     gate = std::make_unique<Lockstep>(0);
     scripted.push_back({0, 0, "reject"});
+    unitLookup = [] { return std::vector<UnitInfo>{}; };
     delayMs = 250; forcedDesyncTick = 42;
     REQUIRE(missionHandshakePending); REQUIRE(admission); REQUIRE(playerSubmit); REQUIRE(targetLookup);
     REQUIRE_FALSE(delayed.empty()); REQUIRE_FALSE(lobbyPending.empty());

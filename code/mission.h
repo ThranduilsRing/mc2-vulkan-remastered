@@ -510,6 +510,7 @@ private:
 			std::string_view status, std::string_view reason);
 		void bindOrderRecipients();
 		void topUpCoopRoster();
+		static std::vector<MoverPtr> playerUnits();   // Team 0 commander 0, in the object manager's mover order (mechs first)
 		void beginOrderSimulationTick();
 		void completeOrderSimulationTick();
 		MoverPtr resolveOrderRecipient(mc2::sim::ObjectRef ref);

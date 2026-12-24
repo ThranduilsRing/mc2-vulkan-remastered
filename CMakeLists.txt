@@ -1146,7 +1146,8 @@ if(MC2_BUILD_TESTS)
         tests/unit/test_object_texture_tier.cpp
         tests/unit/test_objtype_init_failure.cpp
         tests/unit/test_abl_magic_compat.cpp tests/unit/test_mech_loadout_stock.cpp
-        tests/unit/test_abl_builtin_stack_balance.cpp tests/unit/test_career_scenarios.cpp)
+        tests/unit/test_abl_builtin_stack_balance.cpp tests/unit/test_career_scenarios.cpp
+        tests/unit/test_coop_roster_seam.cpp)
     target_compile_definitions(mc2_authored_order_seam PRIVATE $<TARGET_PROPERTY:mc2,COMPILE_DEFINITIONS>)
     target_include_directories(mc2_authored_order_seam PRIVATE
         $<TARGET_PROPERTY:mc2,INCLUDE_DIRECTORIES> "${CMAKE_SOURCE_DIR}/tests/unit")
