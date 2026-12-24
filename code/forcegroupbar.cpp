@@ -172,11 +172,9 @@ void ForceGroupBar::renderOverviewIcons( Camera* eye, float alpha )
 	// boundary the cursor/dialogs are exempted from).
 	const bool prevHudExempt = gos_GetHudScaleExempt();
 	gos_SetHudScaleExempt( true );
-	// UI-ASPECT-ANCHOR-1: shrink-exempt but CANVAS-REMAPPED — this bar hit-tests
-	// via getMouseHudX, so it must live on the 16:9 canvas with the rest of the
-	// HUD chrome.
+	// The positions are already viewport pixels (GL projection): canvas-exempt, a remap (mode 0) would move them again.
 	int prevCanvasMode = gos_GetHudCanvasExemptMode();
-	gos_SetHudCanvasExemptMode( 0 );
+	gos_SetHudCanvasExemptMode( 1 );
 
 	// Leader lines from the true unit position to displaced chips.
 	gos_SetRenderState( gos_State_Texture, 0 );
@@ -333,11 +331,9 @@ int ForceGroupBar::renderOverviewSquadCards( Camera* eye, float alpha,
 
 	bool prevExempt = gos_GetHudScaleExempt();
 	gos_SetHudScaleExempt( true );
-	// UI-ASPECT-ANCHOR-1: shrink-exempt but CANVAS-REMAPPED — this bar hit-tests
-	// via getMouseHudX, so it must live on the 16:9 canvas with the rest of the
-	// HUD chrome.
+	// The card positions come from the GL projection (viewport pixels): canvas-exempt, a remap (mode 0) would move them again.
 	int prevCanvasMode = gos_GetHudCanvasExemptMode();
-	gos_SetHudCanvasExemptMode( 0 );
+	gos_SetHudCanvasExemptMode( 1 );
 
 	int nHits = 0;
 	for ( int i = 0; i < nCards; i++ )
