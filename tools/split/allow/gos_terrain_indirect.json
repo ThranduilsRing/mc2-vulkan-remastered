@@ -22,9 +22,7 @@
   "scripts/counter-honesty-allowlist.txt",
   "scripts/delivery-fixes.json",
   "scripts/gl_shader_variants.json",
-  "tests/unit/test_terrain_material.cpp",
-  "tools/terrain_beautify/control_map_tool.py",
-  "tools/terrain_beautify/overlay_extract.py"
+  "tests/unit/test_terrain_material.cpp"
  ],
  "_scripts_reason": "Reviewed: check-buffer-lifetime-ownership requires GL_COMMAND_BARRIER_BIT in the dispatch piece (ComputeDispatch owns the indirect command buffer barrier); check-cpu-gpu-cogating reads the MC2_COLORMAP_CPU_RETIRE reader from the cement piece; check-object-mvp-currency allows the pack piece (defines the snapshot) and the dispatch piece (defines the getter); the fbobind allowlist names the dispatch piece (the water reflection pass is the only raw bind); counter-honesty keys the mine/decal probe limiter to its piece; gl_shader_variants.json is regenerated; delivery-fixes.json and predict_cement_adopt.py cite old line numbers in notes and comments only; tools/gate_codemod.py and its test (lane 1) list the file they already migrated; the remaining hits are comments."
 }

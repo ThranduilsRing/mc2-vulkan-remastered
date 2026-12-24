@@ -17,7 +17,6 @@
   "tools/asset_viewer/AppearanceRoster.cpp",
   "tools/asset_viewer/AppearanceRoster.h",
   "tools/asset_viewer/asset_viewer_game_stubs.cpp",
-  "tools/blender_pipeline/recipes/decimate_lods.py",
   "tools/class_light_band_harness/class_light_band_harness.cpp",
   "tools/object_light_row_harness/object_light_row_harness.cpp",
   "tools/repo_intel/test_anti_churn.py"

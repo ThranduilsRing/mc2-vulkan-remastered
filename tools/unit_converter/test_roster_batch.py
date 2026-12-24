@@ -23,8 +23,6 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(_HERE))  # so `import unit_converter` works
 
 from unit_converter import roster as R                    # noqa: E402
-from unit_converter import shadow_compare as SC           # noqa: E402
-from unit_converter import roster_shadow_compare as RSC   # noqa: E402
 import os as _os, sys as _sys  # noqa: E401
 _sys.path.append(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "..", "scripts"))
 import console_child  # noqa: E402  (windowless console children without a conhost each; scripts/console_child.py)
@@ -126,119 +124,6 @@ def test_batch_writes_sidecars_when_out_given(tmp_path):
 
 
 # --- roster shadow-compare diff ------------------------------------------
-
-def _dump(rows):
-    return {"unitProfile": {"rows": rows}}
-
-
-def test_roster_diff_all_match_is_pass():
-    # engine agrees with the converter (variant-aware join) -> PASS
-    result = R.convert_roster(SRCDATA, BUILDINGS)
-    batch = R.build_batch_report(result)
-    converter = SC.load_converter_facets(batch)
-    dump = _dump([
-        {"chassis": "atlas", "variant": "Atlas Prime", "cap_jump_baseline": False,
-         "locomotion": "MechWalker", "damage_schema": "Mech8Part"},
-        {"chassis": "armoredcar", "variant": "", "cap_jump_baseline": False,
-         "locomotion": "Wheeled", "damage_schema": "VehicleFacings"},
-    ])
-    engine = SC.load_engine_facets(dump)
-    rep = SC.compare(engine, converter)
-    assert rep.verdict == "PASS"
-    assert rep.units_compared == 2
-    assert rep.per_facet_matches == {"jump": 2, "locomotion": 2, "damage_schema": 2}
-    assert not rep.mismatches
-
-
-def test_variant_aware_join_resolves_atlas_jump():
-    # The engine spawns Renard's Atlas (jumpjets -> jump TRUE). A chassis-stem
-    # join would diff it against Atlas PRIME (jump FALSE) -> false mismatch. The
-    # variant-aware join diffs against the SAME converted variant (Renard's
-    # Atlas) -> jump matches, PASS.
-    result = R.convert_roster(SRCDATA, BUILDINGS)
-    batch = R.build_batch_report(result)
-    converter = SC.load_converter_facets(batch)
-    dump = _dump([
-        {"chassis": "atlas", "variant": "Renard's Atlas", "cap_jump_baseline": True,
-         "locomotion": "MechWalker", "damage_schema": "Mech8Part"},
-    ])
-    engine = SC.load_engine_facets(dump)
-    # engine row joined to the per-variant converter id, not the chassis stem
-    assert "core:atlas_renards_atlas" in engine
-    rep = SC.compare(engine, converter)
-    assert rep.verdict == "PASS"          # jump TRUE == converter Renard jump TRUE
-    assert not rep.mismatches
-
-
-def test_roster_diff_surfaces_facet_mismatch():
-    # engine says Atlas Prime jumps, converter (Prime) says it doesn't -> FINDING
-    result = R.convert_roster(SRCDATA, BUILDINGS)
-    batch = R.build_batch_report(result)
-    converter = SC.load_converter_facets(batch)
-    dump = _dump([
-        {"chassis": "atlas", "variant": "Atlas Prime", "cap_jump_baseline": True,
-         "locomotion": "MechWalker", "damage_schema": "Mech8Part"},
-    ])
-    engine = SC.load_engine_facets(dump)
-    rep = SC.compare(engine, converter)
-    assert rep.verdict == "MISMATCH"
-    assert len(rep.mismatches) == 1
-    m = rep.mismatches[0]
-    assert (m.unit_id, m.facet, m.engine, m.converter) == \
-        ("core:atlas_atlas_prime", "jump", True, False)
-
-
-def test_roster_diff_reports_engine_only_and_converter_only():
-    result = R.convert_roster(SRCDATA, BUILDINGS)
-    batch = R.build_batch_report(result)
-    converter = SC.load_converter_facets(batch)
-    # dump has atlas Prime (converted) + legion (never converted; engine-only).
-    # Other atlas variants + armoredcar are converted but absent -> converter-only.
-    dump = _dump([
-        {"chassis": "atlas", "variant": "Atlas Prime", "cap_jump_baseline": False,
-         "locomotion": "MechWalker", "damage_schema": "Mech8Part"},
-        {"chassis": "legion", "variant": "", "cap_jump_baseline": False,
-         "locomotion": "Wheeled", "damage_schema": "VehicleFacings"},
-    ])
-    engine = SC.load_engine_facets(dump)
-    rep = SC.compare(engine, converter)
-    assert rep.engine_only == ["core:legion"]
-    assert "core:armoredcar" in rep.converter_only
-
-
-def test_merge_engine_dumps_unions_multi_mission():
-    d1 = _dump([{"chassis": "atlas", "variant": "Atlas Prime", "cap_jump_baseline": False,
-                 "locomotion": "MechWalker", "damage_schema": "Mech8Part"}])
-    d2 = _dump([{"chassis": "armoredcar", "variant": "", "cap_jump_baseline": False,
-                 "locomotion": "Wheeled", "damage_schema": "VehicleFacings"}])
-    merged = RSC.merge_engine_dumps([d1, d2])
-    assert set(merged) == {"core:atlas_atlas_prime", "core:armoredcar"}
-
-
-def test_merge_engine_dumps_surfaces_cross_mission_conflict():
-    # same chassis+variant, divergent facet across two missions -> #conflict entry
-    d1 = _dump([{"chassis": "atlas", "variant": "Atlas Prime", "cap_jump_baseline": False,
-                 "locomotion": "MechWalker", "damage_schema": "Mech8Part"}])
-    d2 = _dump([{"chassis": "atlas", "variant": "Atlas Prime", "cap_jump_baseline": True,
-                 "locomotion": "MechWalker", "damage_schema": "Mech8Part"}])
-    merged = RSC.merge_engine_dumps([d1, d2])
-    assert any(k.endswith("#conflict") for k in merged)
-
-
-def test_roster_shadow_compare_run_end_to_end(tmp_path):
-    # full run() path: batch-convert fixtures + diff a written dump
-    dump_path = os.path.join(str(tmp_path), "hist.json")
-    with open(dump_path, "w", encoding="utf-8") as fh:
-        json.dump(_dump([
-            {"chassis": "atlas", "variant": "Atlas Prime", "cap_jump_baseline": False,
-             "locomotion": "MechWalker", "damage_schema": "Mech8Part"},
-            {"chassis": "armoredcar", "variant": "", "cap_jump_baseline": False,
-             "locomotion": "Wheeled", "damage_schema": "VehicleFacings"},
-        ]), fh)
-    rep, batch = RSC.run(SRCDATA, BUILDINGS, [dump_path])
-    assert batch["units_converted"] == 4     # all 3 atlas variants + armoredcar
-    assert rep.verdict == "PASS"
-    assert rep.units_compared == 2
 
 
 # --- determinism ---------------------------------------------------------

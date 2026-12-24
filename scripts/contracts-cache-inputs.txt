@@ -24,7 +24,6 @@ cxx17_ratchet: @CPP tools/cxx17_ratchet
 split_map: @CPP tools/split
 doc_links: docs release CLAUDE.md AGENTS.md README.md scripts/check-doc-links.py
 packed_assets_gate: tools/assets/pack_assets.py tools/assets/apply_pack.py
-asset_manifests: .
 stock_mission_data: glob:tools/*.py glob:scripts/*.py
 scripts_tests: .
 tools_tests: .
@@ -68,7 +67,6 @@ runner: scripts/run_smoke.py scripts/smoke_lib tests/smoke
 saveload_linux_baselines: tests/saveload/baselines tools/saveload_roundtrip.py
 # 12-23: vulkan_water_wave_field.cpp merged without this module and turned main red
 pipeline_definition_sources: GameOS/gameos cmake/pipeline_definition_sources.txt
-replace: tools/assets tests/assets
 placement_proofs: editor tools/editor tests/editor
 editor_smoke: editor scripts/editor_smoke.py scripts/tests/test_editor_smoke.py
 board_selftests: scripts/check-contracts.sh scripts/contracts_cache.py scripts/contracts-cache-inputs.txt

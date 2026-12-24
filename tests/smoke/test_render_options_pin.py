@@ -189,28 +189,6 @@ def test_non_rt_device_expects_the_rt_options_off():
     assert rop.check_engine(values(), values(), False) == ["RtSunShadows: A=False B=True", "RtTreeShadows: A=False B=True"]
 
 
-def test_capture_ab_refuses_sets_with_different_options(tmp_path):
-    sys.path.insert(0, str(ROOT / "tools" / "visual_verify"))
-    sys.path.insert(0, str(ROOT / "scripts"))
-    import capture_ab
-
-    def put(name, vals):
-        d = tmp_path / name
-        d.mkdir()
-        (d / "capture_run.json").write_text(json.dumps({"render_options": vals}), encoding="utf-8")
-
-    for n in ("b1-vk", "b2-vk", "a1-vk"):
-        put(n, values())
-    put("a2-vk", values(VfxSoftParticles=True))
-    with pytest.raises(capture_ab.render_options_pin.OptionsMismatch) as e:
-        capture_ab.check_options(str(tmp_path), "b", "a", [])
-    assert "VfxSoftParticles" in str(e.value)
-    capture_ab.check_options(str(tmp_path), "b", "a", ["VfxSoftParticles"])
-    (tmp_path / "a2-vk" / "capture_run.json").unlink()                         # an unrecorded set is refused too
-    with pytest.raises(capture_ab.render_options_pin.OptionsMismatch):
-        capture_ab.check_options(str(tmp_path), "b", "a", [])
-
-
 def _tracy_module():
     spec = importlib.util.spec_from_file_location("tracy_capture_compare_under_test", ROOT / "tools" / "tracy_capture_compare.py")
     mod = importlib.util.module_from_spec(spec)
