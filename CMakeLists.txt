@@ -392,6 +392,8 @@ endif()
 # subdirectories above are unaffected, and imgui is bracketed out where it is added.
 if(MSVC)
     add_compile_definitions("$<$<CONFIG:RelWithDebInfo>:_MSVC_STL_HARDENING=1>")
+    # The trap goes through abort(), so onSigAbort (sim_overlap.cpp) writes a crash report; the STL default is a bare __fastfail that no handler sees.
+    add_compile_definitions("$<$<CONFIG:RelWithDebInfo>:_MSVC_STL_USE_ABORT_AS_DOOM_FUNCTION>")
 endif()
 
 # Sim-math numerical contract (/fp:precise, no FMA contraction) on every first-party TU from here on.
