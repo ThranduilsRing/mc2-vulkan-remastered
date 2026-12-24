@@ -1118,7 +1118,7 @@ bool MechWarrior::movementDecisionTree (void) {
 	if (getVehicle()->attackRange == FIRERANGE_CURRENT)
 		if (!curTacOrder.isMoveOrder() && (curTacOrder.code != TACTICAL_ORDER_CAPTURE)) {
 			GameObjectPtr target = getLastTarget();
-			if (target)
+			if (target || isTurnOrder(curTacOrder))
 				setMoveStateGoal(MOVESTATE_PIVOT_TARGET);
 			return(true);
 		}

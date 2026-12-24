@@ -3,6 +3,7 @@
 #include "objective_script_bridge.h"
 #include "ablmc2_internal.h"
 #include "abl_script_events.h"
+#include "net/runtime.h"
 #include <algorithm>
 #include <iterator>
 #include <span>
@@ -1093,7 +1094,67 @@ void execReleaseGateLock (void) {
 #endif
 }
 
+// Armor plus structure a unit has lost and its undamaged total. A destroyed location counts as lost, with the armor left on it.
+static void sumUnitDamage (MoverPtr mover, float& lost, float& total) {
+
+	const auto add = [&](long location, float cur, float max) {
+		const bool gone = mover->body[location].damageState == IS_DAMAGE_DESTROYED;
+		total += max;
+		lost += gone ? max : std::clamp(max - cur, 0.0f, max);
+	};
+	for (long i = 0; i < mover->numBodyLocations; i++)
+		add(i, mover->body[i].curInternalStructure, mover->body[i].maxInternalStructure);
+	// Armor past the body locations is rear torso armor: it belongs to the torso in front of it.
+	for (long i = 0; i < mover->numArmorLocations; i++)
+		add(i < mover->numBodyLocations ? i : i - mover->numBodyLocations + 1, mover->armor[i].curArmor, mover->armor[i].maxArmor);
+}
+
+void execGetUnitDamage (void) {
+
+	//Damage of a mech or vehicle in percent of its armor and structure; other objects answer as getObjectDamage
+	//		PARAMS:	integer
+	//		Returns: integer (0 to 100)
+
+	GameObjectPtr obj = getObject(ABLi_popInteger());
+	float lost = 0.0f, total = 0.0f;
+	if (obj && obj->isMover())
+		sumUnitDamage(static_cast<MoverPtr>(obj), lost, total);
+	else if (obj && obj->isTerrainObject()) {
+		lost = obj->getDamage();
+		total = obj->getDamageLevel();
+		if (total <= 0.0f)
+			lost = total = 1.0f;	// as getObjectDamage: no hit points reads as 100
+	}
+	ABLi_pushInteger(total > 0.0f ? static_cast<long>(floor(lost * 100.0f / total)) : 0);
+}
+
+void execGetUnitDmgPts (void) {
+
+	//Damage points a mech or vehicle has taken; other objects answer as getObjectDmgPts
+	//		PARAMS:	integer
+	//		Returns: integer
+
+	GameObjectPtr obj = getObject(ABLi_popInteger());
+	float lost = 0.0f, total = 0.0f;
+	if (obj && obj->isMover())
+		sumUnitDamage(static_cast<MoverPtr>(obj), lost, total);
+	else if (obj && obj->isTerrainObject())
+		lost = obj->getDamage();
+	ABLi_pushInteger(static_cast<long>(lost));
+}
+
 // The setters below return 0, or -1 when nothing was set (no such unit, no pilot, bad value, multiplayer client).
+
+void execSetUnitAttackRate (void) {
+
+	//		PARAMS:	integer unit, integer percent of its normal rate of fire (0 = holds fire, 100 = normal)
+
+	MechWarriorPtr pilot = getSteerablePilot(ABLi_popInteger());
+	const long rate = ABLi_popInteger();
+	if (pilot)
+		pilot->setSituationFireOdds(static_cast<float>(std::clamp(rate, 0L, 100L)));
+	ABLi_pushInteger(pilot ? 0 : -1);
+}
 
 void execSetUnitGunnery (void) {
 
@@ -1104,4 +1165,53 @@ void execSetUnitGunnery (void) {
 	if (pilot)
 		pilot->setSkill(MWS_GUNNERY, std::clamp(skill, 0L, 100L));
 	ABLi_pushInteger(pilot ? 0 : -1);
+}
+
+void execSetUnitAutoTarget (void) {
+
+	//		PARAMS:	integer unit, boolean (false = picks no target itself; a script or player order still gives it one)
+
+	MechWarriorPtr pilot = getSteerablePilot(ABLi_popInteger());
+	const bool on = ABLi_popBoolean();
+	if (pilot)
+		pilot->setSituationUponFireOnly(!on);
+	ABLi_pushInteger(pilot ? 0 : -1);
+}
+
+void execSetUnitAttackRadius (void) {
+
+	//		PARAMS:	integer unit, real metres (as setAttackRadius, which acts on the script's own pilot)
+
+	MechWarriorPtr pilot = getSteerablePilot(ABLi_popInteger());
+	const float radius = ABLi_popReal();
+	const bool set = pilot && radius >= 0.0f;
+	if (set)
+		pilot->setAttackRadius(radius);
+	ABLi_pushInteger(set ? 0 : -1);
+}
+
+void execSetUnitTargetPriority (void) {
+
+	//		PARAMS:	integer unit, then the five of setTargetPriority: index, type, param1, param2, param3
+
+	MechWarriorPtr pilot = getSteerablePilot(ABLi_popInteger());
+	const long index = ABLi_popInteger();
+	const long type = ABLi_popInteger();
+	const long param1 = ABLi_popInteger();
+	const long param2 = ABLi_popInteger();
+	const long param3 = ABLi_popInteger();
+	ABLi_pushInteger(pilot ? pilot->setTargetPriority(index, type, param1, param2, param3) : -1);
+}
+
+void execSetUnitSensorVisible (void) {
+
+	//		PARAMS:	integer unit, boolean (false = no sensor shows it, the player's included; it is still seen by eye)
+	//		Not in any multiplayer match: "the player" is another team on each PC.
+
+	GameObjectPtr obj = getObject(ABLi_popInteger());
+	const bool visible = ABLi_popBoolean();
+	const bool set = obj && obj->isMover() && !MPlayer && !mc2::net::active();
+	if (set)
+		obj->setFlag(OBJECT_FLAG_SENSOR, visible);	// every mover starts with it (mover_init.cpp); saved with the object flags
+	ABLi_pushInteger(set ? 0 : -1);
 }

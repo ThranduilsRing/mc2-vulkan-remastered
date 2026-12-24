@@ -23,6 +23,7 @@
 #include <iterator>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -650,4 +651,102 @@ TEST_CASE("faulty ABL scripts end cleanly") {
     CHECK(play(body("a = " + std::string(200, '(') + "9" + std::string(200, ')') + ";")) == 9);
     CHECK(play(body("a = " + std::string(300, '(') + "9" + std::string(300, ')') + ";")) == -1);
     CHECK(play("module m;\nvar static integer a;\nstatic integer[10000000] list;\ncode\na = 1;\nendmodule.\n") == -1);
+}
+
+TEST_CASE("ABL builtin stack balance: the unit steering functions push what their signatures say and refuse an unknown unit")
+{
+	Fixture fixture;
+	ABLi_addFunction("probe", false, nullptr, "i", probe);
+	ABLi_addFunction("tbok", false, nullptr, "i", wellFormed);
+	addUnitSteeringFunctions();
+	GameObjectPtr savedObject = CurObject;
+	CurObject = nullptr;
+	// No unit: the damage reads 0, the six setters refuse (-1) and the two orders fail (0).
+	std::string calls = "tbok;\nrefused = getunitdamage(-1) + getunitdmgpts(-1) + setunitattackrate(-1, 0) + setunitgunnery(-1, 5)"
+		" + setunitautotarget(-1, true) + setunitattackradius(-1, 1.0) + setunittargetpriority(-1, 0, 0, 0, 0, 0)"
+		" + setunitsensorvisible(-1, true) + orderunitturnto(-1, 1.0) + orderunitshootpoint(-1, spot);";
+	fixture.sources["m.abl"] = module(calls.c_str());
+	fixture.sources["m.abl"].replace(fixture.sources["m.abl"].find("integer[3] local"), 16, "real[3] spot");
+	fixture.sources["m.abl"].replace(fixture.sources["m.abl"].find("static boolean again"), 20, "static integer refused");
+	const int handle = ABLi_preProcess("m.abl");
+	REQUIRE(handle >= 0);
+	ABLModule m;
+	REQUIRE(m.init(handle) == ABL_NO_ERR);
+	probeDepth = -1;
+	m.execute();
+	CHECK(m.getStaticData()[0].integer == 5);
+	CHECK(m.getStaticData()[1].integer == -6);
+	CHECK(probeDepth == kFrameDepth);
+	CHECK(fixture.fatal.empty());
+	CurObject = savedObject;
+}
+
+namespace {
+struct SteeredMech : BattleMech {
+	void attach(MechWarrior& warrior) { pilot = &warrior; watchID = 1; setExists(true); }
+};
+// The pilot finds its vehicle by watch id (MechWarrior::getVehicle).
+struct Watches : GameObjectManager {
+	GameObject* entries[2]{};
+	Watches() { watchList = entries; nextWatchID = 2; collisionSystem = nullptr; moverLineOfSightTable = nullptr; }
+};
+}
+
+TEST_CASE("ABL builtin stack balance: the unit steering functions read and set one mech and its pilot")
+{
+	Fixture fixture;
+	ABLi_addFunction("probe", false, nullptr, "i", probe);
+	addUnitSteeringFunctions();
+	const bool previousInitialize = std::exchange(GameObject::initialize, true);
+	const unsigned long previousIcon = std::exchange(Mover::holdFireIconHandle, 1ul);	// no texture load in the mover's init
+	Watches objects;
+	GameObjectManager* const previousObjects = std::exchange(ObjectManager, &objects);
+	MechWarrior pilot;
+	SteeredMech mech;
+	objects.entries[1] = &mech;
+	mech.attach(pilot);
+	pilot.setVehicle(&mech);
+	// one body location of 10 structure, intact, under 10 armor of which none is left: half its armor and structure is lost
+	mech.numBodyLocations = mech.numArmorLocations = 1;
+	mech.body[0].damageState = IS_DAMAGE_NONE;
+	mech.body[0].maxInternalStructure = mech.body[0].curInternalStructure = 10;
+	mech.armor[0].maxArmor = 10;
+	mech.armor[0].curArmor = 0;
+	mech.setFlag(OBJECT_FLAG_SENSOR, true);
+	mech.setRotation(90.0f);
+	CHECK(pilot.getSituationFireOdds() == -1.0f);	// the defaults every stock unit keeps
+	CHECK_FALSE(pilot.getSituationUponFireOnly());
+	GameObjectPtr savedObject = CurObject;
+	CurObject = &mech;
+	fixture.sources["m.abl"] = "module m : integer;\nvar\nstatic integer damage;\nstatic integer points;\nstatic integer set;\n"
+		"static integer turned;\nreal[3] spot;\ncode\ndamage = getunitdamage(-1);\npoints = getunitdmgpts(-1);\n"
+		"set = setunitattackrate(-1, 25) + setunitgunnery(-1, 140) + setunitautotarget(-1, false) + setunitattackradius(-1, 250.0)"
+		" + setunittargetpriority(-1, 0, 2, 7, 500, 0) + setunitsensorvisible(-1, false);\nturned = orderunitturnto(-1, 90.0);\n"
+		"probe;\nreturn (0);\nendmodule.\n";
+	const int handle = ABLi_preProcess("m.abl");
+	REQUIRE(handle >= 0);
+	ABLModule m;
+	REQUIRE(m.init(handle) == ABL_NO_ERR);
+	m.execute();
+	CurObject = savedObject;
+	CHECK(m.getStaticData()[0].integer == 50);
+	CHECK(m.getStaticData()[1].integer == 10);
+	CHECK(m.getStaticData()[2].integer == 0);
+	CHECK(m.getStaticData()[3].integer == TACORDER_SUCCESS);	// a unit at rotation 90 already faces heading 90: the turn is done
+	CHECK(pilot.getSituationFireOdds() == 25.0f);
+	CHECK(pilot.getSkill(MWS_GUNNERY) == 100);
+	CHECK(pilot.getSituationUponFireOnly());
+	CHECK(pilot.getAttackRadius() == 250.0f);
+	CHECK_FALSE(mech.getFlag(OBJECT_FLAG_SENSOR));
+	CHECK(fixture.fatal.empty());
+
+	TacticalOrder order;
+	order.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_ATTACK_POINT);
+	CHECK_FALSE(isTurnOrder(order));	// every stock attack-point order starts as ATTACK_TO_DESTROY
+	order.attackParams.type = ATTACK_NONE;
+	CHECK(isTurnOrder(order));
+	objects.entries[1] = nullptr;
+	ObjectManager = previousObjects;
+	Mover::holdFireIconHandle = previousIcon;
+	GameObject::initialize = previousInitialize;
 }

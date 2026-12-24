@@ -81,7 +81,7 @@ int32_t TargetPriorityList::calcAction (MechWarriorPtr pilot, GameObjectPtr targ
 
 int32_t TargetPriorityList::calcTarget (MechWarriorPtr pilot, glm::vec3 location, int32_t contactCriteria, int32_t& action) {
 
-	if (!pilot->getTeam())
+	if (!pilot->getTeam() || pilot->getSituationUponFireOnly())
 		return(0);
 
 	for (long i = 0; i < size; i++) {

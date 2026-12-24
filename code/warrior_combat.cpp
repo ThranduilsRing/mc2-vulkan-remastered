@@ -171,6 +171,12 @@ long MechWarrior::combatDecisionTree (void) {
 			break;
 		}
 
+	if (isTurnOrder(curTacOrder)) {
+		if (!getLastTarget())
+			return(result);
+		clearCurTacOrder();	// something to fight ends the turn
+	}
+
 	GameObjectPtr target = getLastTarget(); //getAttackTarget(ORDER_CURRENT);
 
 	// Our target is our last target, if we had one (and we weren't explicitly
@@ -320,7 +326,8 @@ long MechWarrior::combatDecisionTree (void) {
 
 	bool firedWeapon = false;
 	bool shotLeft = false;
-	if (myVehicle->canFireWeapons() && (weaponsStatusResult > 0)) {
+	const float fireRate = getSituationFireOdds();	// -1 = never set by a script
+	if (myVehicle->canFireWeapons() && (weaponsStatusResult > 0) && fireRate != 0.0f) {
 		// First, a taunt...
 		// Only Taunt Moving things!!
 		if (target && target->isMover() && RollDice(1))
@@ -346,6 +353,10 @@ long MechWarrior::combatDecisionTree (void) {
 						if ( NO_ERR == myVehicle->fireWeapon(target, targetTime, myVehicle->numOther + curWeapon, attackType, aimLocation, targetPoint, dmgDone) ) {
 							cantConserve = FALSE;
 							shotLeft = true;
+							if (fireRate > 0.0f && fireRate < 100.0f) {
+								float& readyTime = myVehicle->inventory[weaponIndex].readyTime;
+								readyTime = scenarioTime + (readyTime - scenarioTime) * 100.0f / fireRate;
+							}
 						}
 						// A fire ATTEMPT still counts for STOP_AND_FIRE below (stock behaviour,
 						// pinned by the sim determinism baselines); only the trace wants success.

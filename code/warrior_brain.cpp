@@ -667,7 +667,10 @@ long MechWarrior::mainDecisionTree (void) {
 	}
 
 	// Is the current tac order accomplished?
-	if ((curTacOrder.code != TACTICAL_ORDER_NONE) && (curTacOrder.status(this) == TACORDER_SUCCESS)) {
+	// A turn order (script orderUnitTurnTo) is accomplished once the unit faces its point.
+	const bool turnDone = isTurnOrder(curTacOrder) && getVehicle() &&
+		(fabs(getVehicle()->relFacingTo(curTacOrder.attackParams.targetPoint)) <= TURN_ORDER_ARC);
+	if ((curTacOrder.code != TACTICAL_ORDER_NONE) && (turnDone || (curTacOrder.status(this) == TACORDER_SUCCESS))) {
 		bool playerOrderQueued = false;
 		if ((orderState == ORDERSTATE_PLAYER) && tacOrderQueueExecuting) {
 			executeTacOrderQueue();
@@ -686,7 +689,7 @@ long MechWarrior::mainDecisionTree (void) {
 		GameObjectPtr target = getCurrentTarget(); //getAttackTarget(ORDER_CURRENT);
 		if (target)
 			weaponsStatusResult = calcWeaponsStatus(target, weaponsStatus);
-		else if (curTacOrder.code == TACTICAL_ORDER_ATTACK_POINT) {
+		else if (curTacOrder.code == TACTICAL_ORDER_ATTACK_POINT && !isTurnOrder(curTacOrder)) {
 			glm::vec3 pos = getAttackTargetPoint();
 			weaponsStatusResult = calcWeaponsStatus(target, weaponsStatus, &pos);
 		}

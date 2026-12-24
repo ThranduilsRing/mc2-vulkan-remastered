@@ -526,6 +526,15 @@ void execSetGoalPlanning (void);
 void execSetEject (void);
 void execSetKeepMoving (void);
 void addUnitSteeringFunctions (void);
+void execGetUnitDamage (void);
+void execGetUnitDmgPts (void);
+void execSetUnitAttackRate (void);
 void execSetUnitGunnery (void);
+void execSetUnitAutoTarget (void);
+void execSetUnitAttackRadius (void);
+void execSetUnitTargetPriority (void);
+void execSetUnitSensorVisible (void);
+void execOrderUnitTurnTo (void);
+void execOrderUnitShootPoint (void);
 
 #endif // ABLMC2_INTERNAL_H
