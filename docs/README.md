@@ -7,6 +7,7 @@
 - [../README.md](../README.md) — project overview
 - [BUILD-WIN.md](BUILD-WIN.md) — build, deploy, first smoke test (Windows)
 - [linux-build.md](linux-build.md) — native Linux build and test ratchet
+- [macos-build.md](macos-build.md) — native macOS build (Apple Silicon only)
 - [../README.md](../README.md) "Dependencies" table — the one place dependency versions are listed
 
 ## For modders

@@ -60,7 +60,7 @@ py -3 tools/import_campaign.py "SOURCE" --deploy .
 ```
 
 `tools/mc2_import/import_tool.py auto` imports the base game only and skips the MCO
-mech roster. On Linux use `python3` instead of `py -3`. Ctrl+C cancels; check warnings/missing-file counts,
+mech roster. On Linux and macOS use `python3` instead of `py -3`. Ctrl+C cancels; check warnings/missing-file counts,
 then open **New Campaign** again. Extract legacy installer EXEs into a separate
 source folder first. The game migrates legacy launcher options into `options.cfg`
 on startup and logs invalid/unknown entries with `MC2_LOG=1`.
