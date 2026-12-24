@@ -113,6 +113,8 @@ def inventory() -> list[dict]:
             item("text", 82, 402, 50, 9, Text="{sel.tons}", Size=8, Color=YELLOW, Show="!" + tab), item("text", 82, 411, 50, 9, Text="{sel.class}", Size=8, Color=YELLOW, Show="!" + tab),
             item("text", 82, 420, 50, 9, Text="{sel.speed}", Size=8, Color=YELLOW, Show="!" + tab), item("text", 168, 402, 38, 9, Text="{sel.armor}", Size=8, Color=YELLOW, Show="!" + tab),
             item("text", 168, 420, 38, 9, Text="{sel.jump}", Size=8, Color=YELLOW, Show="!" + tab),
+            *[item("bar", 85, y, 54, 3, Text="{sel.%s}" % v, Color=0x30B8F0, Show=tab) for v, y in (("gunnery", 403), ("piloting", 412))],
+            item("text", 176, 400, 30, 9, Text="{sel.rank}", Size=8, Color=YELLOW, Show=tab),
             item("image", 9, 402, 30, 34, Art="pilot_{sel.pilotfile}.png", Show="{sel.pilot}")]
 
 
@@ -184,7 +186,7 @@ def picture(raw: bytes):
     im = Image.open(io.BytesIO(raw)).convert("RGBA")
     r, g, b, _ = im.split()
     key = ImageChops.multiply(ImageChops.multiply(r.point(lambda v: 255 * (v > 240)), b.point(lambda v: 255 * (v > 240))), g.point(lambda v: 255 * (v < 20)))
-    im.putalpha(ImageChops.invert(key))
+    im.paste((0, 0, 0, 0), (0, 0), key)  # black below the see-through pixels: a scaled picture mixes them into its edges
     return im
 
 
