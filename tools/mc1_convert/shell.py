@@ -75,7 +75,8 @@ def scroll(name: str, x: int, y: int, h: int) -> list[dict]:
 def card(row: str) -> list[dict]:
     """A unit's small card: pilot above, the unit's name left, the portrait right."""
     f = "{mech}"
-    return [item("rect", 2, 12, 48, 32, Row=row, Color=0x062822, Show=f), item("image", 0, 0, 52, 46, Row=row, Art="lscupm00.png", Show=f),
+    return [item("rect", 0, 0, 52, 46, Row=row, Color=0x101418, Show="{closed}"),
+            item("rect", 2, 12, 48, 32, Row=row, Color=0x062822, Show=f), item("image", 0, 0, 52, 46, Row=row, Art="lscupm00.png", Show=f),
             item("text", 1, 1, 50, 9, Row=row, Text="{pilot}", Size=8, Color=GREEN, Align=2, Show=f),
             item("image", 27, 13, 22, 30, Row=row, Art="pilot_{pilotfile}.png", Show="{pilot}"),
             item("text", 3, 18, 24, 24, Row=row, Text="{chassis}", Size=6, Color=CYAN, Show=f),
@@ -104,15 +105,16 @@ def briefing() -> list[dict]:
 
 
 def inventory() -> list[dict]:
-    """The left listing with its 'Mech and pilot tabs, and the box with the picked entry below it."""
-    tab = "{var.list}=pilots"
+    """The left listing with its 'Mech, pilot and vehicle tabs, and the box with the picked entry below it."""
+    tab, cars = "{var.list}=pilots", "{var.list}=vehicles"
     line = [item("text", 2, 2, 150, 10, Text="{chassis}", Size=9, Color=CYAN, Row="own"), item("text", 2, 12, 150, 9, Text="{tons} Ton   {pilot}", Size=8, Color=GREEN, Row="own"),
             item("rect", 0, 23, 160, 1, Color=YELLOW, Row="own", Show="{selected}")]
     who = [item("image", 1, 1, 16, 21, Art="pilot_{pilotfile}.png", Row="who"), item("text", 22, 2, 130, 10, Text="{pilot}", Size=9, Color=CYAN, Row="who"),
            item("text", 22, 12, 130, 9, Text="{rank}   {mech}", Size=8, Color=GREEN, Row="who"), item("rect", 0, 23, 160, 1, Color=YELLOW, Row="who", Show="{selected}")]
-    return [item("image", 196, 101, 13, 281, Art="lscdwm.png", Show="!" + tab), item("image", 196, 101, 13, 281, Art="lscdwp.png", Show=tab),
-            item("button", 196, 101, 13, 48, Action="set:list=mechs"), item("button", 196, 149, 13, 93, Action="set:list=pilots"),
-            item("list", 9, 107, 168, 264, Name="own", Source="units", RowH=24, Show="!" + tab), *line,
+    return [item("image", 196, 101, 13, 281, Art="lscdwm.png", Show="!" + tab), item("image", 196, 101, 13, 281, Art="lscdwp.png", Show=tab), item("image", 196, 101, 13, 281, Art="lscdwv.png", Show=cars),
+            item("button", 196, 318, 13, 64, Action="set:list=vehicles"), item("list", 9, 107, 168, 264, Name="cars", Source="units:vehicles", RowH=24, Show=cars), *[{**i, "Row": "cars"} for i in line],
+            item("button", 196, 101, 13, 48, Action="set:list="), item("button", 196, 149, 13, 93, Action="set:list=pilots"),
+            item("list", 9, 107, 168, 264, Name="own", Source="units:mechs", RowH=24, Show="{var.list}=" + "{var.mechs}"), *line,
             item("list", 9, 107, 168, 264, Name="who", Source="pilots", RowH=24, Action="again:assign", Show=tab), *who,
             *scroll("own", 179, 104, 272),
             item("image", 1, 394, 207, 84, Art="lsciim.png", Show="!" + tab), item("image", 1, 394, 207, 84, Art="lsciip.png", Show=tab),
@@ -148,11 +150,13 @@ def purchase() -> list[dict]:
             *button(154, 5, 55, "BUY", "buy", Show="{affordable}"),
             item("rect", 0, 0, 413, 1, Color=YELLOW, Show="{selected}"), item("rect", 0, 111, 413, 1, Color=YELLOW, Show="{selected}")]
     return [hint("Purchase from Battalion Inventory."), *inventory(),
-            item("list", 212, 16, 413, 448, Name="market", Source="market", RowH=ROW), *[{**i, "Row": "market"} for i in cell], *scroll("market", 625, 16, 460)]
+            item("list", 212, 16, 413, 448, Name="market", Source="market:mechs", RowH=ROW, Show="!{var.list}=vehicles"), *[{**i, "Row": "market"} for i in cell],
+            item("list", 212, 16, 413, 448, Name="cars_for_sale", Source="market:vehicles", RowH=ROW, Show="{var.list}=vehicles"), *[{**i, "Row": "cars_for_sale"} for i in cell],
+            *scroll("market", 625, 16, 460)]
 
 
 def result() -> list[dict]:
-    stats = [item("text", 205, y, 45, 11, Text="{lost.%s}" % k, Size=10, Align=1) for k, y in (("enemy", 65), ("enemymechs", 78), ("own", 104), ("ownmechs", 117))]
+    stats = [item("text", 205, y, 45, 11, Text="{lost.%s}" % k, Size=10, Align=1) for k, y in (("enemy", 65), ("enemymechs", 78), ("enemypilots", 91), ("own", 104), ("ownmechs", 117))]
     goal = [item("rect", 2, 2, 7, 7, Color=GREEN, Show="{done}"), item("rect", 2, 2, 7, 7, Color=GREY, Show="{done}={secondary}"), item("rect", 3, 3, 5, 5, Color=0x101010, Show="{done}={secondary}"),
             item("text", 14, 0, 186, 11, Text="{name}", Size=9, Color=GREEN, Show="{done}"), item("text", 14, 0, 186, 11, Text="{name}", Size=9, Color=GREY, Show="!{done}"),
             item("text", 6, 8, 190, 12, Text="Secondary Objectives", Size=10, Color=CYAN, Show="{secondary}"),
