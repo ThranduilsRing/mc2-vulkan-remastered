@@ -1369,6 +1369,9 @@ TEST_CASE("game rules: New Campaign opens vanilla for the stock campaign and on 
     CHECK(mc2::mods::selected(newCampaignStart(chosen, true).mods, "magic-ballistic-weapons"));
     chosen.ai = 0;
     CHECK(newCampaignStart(chosen, false).ai == 1);
+    chosen.pilotOnly = true;
+    CHECK_FALSE(newCampaignStart(chosen, false).pilotOnly);
+    CHECK(newCampaignStart(never, false, chosen).pilotOnly);
 }
 
 // The screen objects require a window. Pin the actual input guards, as in

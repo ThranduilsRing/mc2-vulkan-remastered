@@ -476,7 +476,7 @@ void ControlGui::update( bool bPaused, bool bLOS )
 	else
 		getButton( OBJECTIVES_COMMAND )->press( false );
 
-	{ ZoneScopedN("CGui.ForceGroupBar"); CgScope _c(CG_FGBAR); if ( !mc2::pilot::ordersLocked() ) forceGroupBar.update(); }
+	{ ZoneScopedN("CGui.ForceGroupBar"); CgScope _c(CG_FGBAR); forceGroupBar.update( !mc2::pilot::ordersLocked() ); }
 
 	getButton( DEFAULT_RANGE )->hide(true);
 	getButton( SHORT_RANGE )->hide(true);
