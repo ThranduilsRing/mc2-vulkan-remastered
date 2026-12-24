@@ -54,6 +54,8 @@ inline bool initPreferences(const std::filesystem::path& dir)
 	}
 	if (!fs::exists(dir / "orgprefs.cfg", ec))
 		copyPref(dir / "minprefs.cfg", dir / "orgprefs.cfg", true);
+	if (!fs::exists(dir / "prefs.cfg", ec))
+		std::ofstream(dir / "prefs.cfg", std::ios::binary).close();
 	return created;
 }
 
