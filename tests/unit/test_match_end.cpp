@@ -54,6 +54,7 @@ TEST_CASE("match end: the campaign's C-Bills and resource points come back; inve
     struct Data {
         int cbills = 75000, rp = 123;
         bool rpJustAdded = true;
+        struct { std::int64_t pending = 900; } rpLedger;
         std::vector<int> inventory{4, 8}, forceGroup{4}, tables{77, 99};
         int getCBills() { return cbills; }
         int getResourcePoints() { return rp; }
@@ -64,9 +65,9 @@ TEST_CASE("match end: the campaign's C-Bills and resource points come back; inve
     const auto* inventory = data.inventory.data();
     const auto* tables = data.tables.data();
     // The match's mission sets its own resource points (mission_init.cpp) and kills add to them.
-    data.rp = 5000; data.rpJustAdded = false; data.cbills = 70000;
+    data.rp = 5000; data.rpJustAdded = false; data.cbills = 70000; data.rpLedger.pending = 0;
     ledger.restore(data);
-    CHECK(data.cbills == 75000); CHECK(data.rp == 123); CHECK(data.rpJustAdded);
+    CHECK(data.cbills == 75000); CHECK(data.rp == 123); CHECK(data.rpJustAdded); CHECK(data.rpLedger.pending == 900);
     CHECK(data.inventory.size() == 2); CHECK(data.forceGroup.size() == 1);
     CHECK(data.inventory.data() == inventory); CHECK(data.tables.data() == tables);
 }

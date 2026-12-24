@@ -46,13 +46,15 @@ struct CampaignLedger {
     int cbills = 0;
     long resourcePoints = 0;
     bool rpJustAdded = false;
+    std::int64_t rpPending = 0;   // the in-mission RP exchange (a saved field; the match start discards it)
     template <class Data> static CampaignLedger capture(Data& data) {
-        return {data.getCBills(), data.getResourcePoints(), data.rpJustAdded};
+        return {data.getCBills(), data.getResourcePoints(), data.rpJustAdded, data.rpLedger.pending};
     }
     template <class Data> void restore(Data& data) const {
         data.addCBills(cbills - data.getCBills());
         data.setResourcePoints(resourcePoints);
         data.rpJustAdded = rpJustAdded;
+        data.rpLedger.pending = rpPending;
     }
 };
 // The result page, copied before Mission::destroy (which deletes Team::home and the objectives): no pointer into the match.

@@ -191,7 +191,7 @@ void Logistics::start (long startMode)
 			// 219: a network match takes no part of the campaign's result flow below: no LogisticsData init, no career debrief or
 			// its save, no force group, completion, salvage or autosave. A lobby match shows its own page, then the main menu
 			// (returnToMenuFromMatch); --host/--join ends the process as before.
-			if ( const auto route = mc2::net::resultRoute( mc2::net::missionOrigin() ); route.page || route.quit )
+			if ( const auto route = mc2::net::resultRoute( mc2::net::missionOrigin() ); !route.career && !route.campaign && !route.autosave )
 			{
 				if ( route.page )
 					mc2::net::resultPage = { true, false, false, false, mc2::net::matchOutcome( scenarioResult ),
