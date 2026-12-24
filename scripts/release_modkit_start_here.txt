@@ -11,6 +11,8 @@ This folder mirrors the project's source layout, so the paths the pages print wo
   tools/blender_pipeline/tree_maker/   the tree maker (Blender 5.1 needed)
   tools/import_mechs.py        turn mechs from your own BattleTech or MechWarrior 5 into packs for your game only
                                (docs/howto/import-your-own-mechs.md; start with --install .. --check)
+  tools/convert_mc1.bat        your own MechCommander 1 (Gold) as a campaign (tools/README-CONVERT.md)
+  tools/convert_mw4.bat        your own MechWarrior 4: Mercenaries as a campaign (the same page)
 
 Open a Command Prompt IN THIS FOLDER and run the page's commands from here, for example:
   py -3 docs/howto/examples/replace-a-texture/make_texture.py ...
