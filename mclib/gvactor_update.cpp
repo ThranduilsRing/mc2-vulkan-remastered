@@ -122,7 +122,7 @@ void GVAppearance::updateGeometry (void)
 	
 		glm::vec3 xlatPosition;
 		mc2ToRender(xlatPosition, position);
-		visualDelta_ = TerrainRuntime::visualHeightDelta(position);
+		visualDelta_ = TerrainRuntime::objectHeightDelta(position);
 		xlatPosition.y += visualDelta_;   // UNIT-VISUAL-SNAP-1: draw only
 	
 		fogRGB = static_cast<DWORD>(mc2FogHeightAlpha(xlatPosition.y, fogStart, fogFull)) << 24;

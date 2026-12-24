@@ -909,7 +909,7 @@ bool BldgAppearance::recalcBounds (void)
 				mc2::angularBoundOfBox(appearType->drawnBox.mn, appearType->drawnBox.mx, bldgShape->GetExtentRadius(), cliff), appearType->drawnBox.part,
 				cliff ? CliffDecalTuning::drawnPlacement(CliffDecalTuning::knobs()) : mc2::DrawnPlacement{drawScale_});
 			// The height update() draws at: a world marker floats on the water, a spinning one is raised to it.
-			float drawnHeight = TerrainRuntime::sampleVisualHeight(position) - TerrainRuntime::sampleGameplayHeight(position);
+			float drawnHeight = TerrainRuntime::objectHeightDelta(position);
 			if (appearType->worldMarker) drawnHeight = TerrainRuntime::markerElevation(position) - position.z;
 			else if (appearType->spinMe && land) drawnHeight += std::max(0.0f, Terrain::waterElevation - position.z);
 			if (mc2::angularSphereOutside(position, drawnHeight + bound.lift,
@@ -950,7 +950,7 @@ bool BldgAppearance::recalcBounds (void)
 		std::memcpy(rows, &camera, sizeof(rows));
 		const float ground = mc2BuildingShadowGround();
 		const mc2shadow::MoverSphere sphere{{position.x, position.y,
-			position.z + TerrainRuntime::sampleVisualHeight(position) - TerrainRuntime::sampleGameplayHeight(position)},
+			position.z + TerrainRuntime::objectHeightDelta(position)},
 			bldgShape->GetExtentRadius()};
 		shadowInView = mc2shadow::sweptShadowInView(sphere, {sun[0], sun[1], sun[2]}, ground, rows);
 	}
