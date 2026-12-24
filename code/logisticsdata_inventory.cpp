@@ -130,7 +130,7 @@ int LogisticsData::getPurchasableMechs( LogisticsVariant** array, int& count )
 	for (auto & variant : instance->variants)
 	{
 		if ( mc2purchase::listed( variant->isAvailable(), mc2purchase::neverSold( mc2purchase::unitTable(), std::filesystem::path(variant->getFileName()).stem().string() ),
-				variant->getChassis()->isVehicle(), rules().purchaseVehicles, variant->authored ) && !footHidden( variant.get() ) )
+				variant->getChassis()->isVehicle(), rules().purchaseVehicles, variant->authored ) && !footHidden( variant.get() ) && inStock( variant.get() ) )
 		{
 			if ( count >= arraySize )
 			{
@@ -163,7 +163,7 @@ std::expected<void, int> LogisticsData::purchaseMech( LogisticsVariant* pVariant
 {
 	if ( !pVariant )
 		return std::unexpected(-1);
-	if ( !mc2purchase::purchasable(pVariant->getChassis()->isVehicle(), rules().purchaseVehicles, pVariant->authored) || footHidden( pVariant ) )
+	if ( !mc2purchase::purchasable(pVariant->getChassis()->isVehicle(), rules().purchaseVehicles, pVariant->authored) || footHidden( pVariant ) || !inStock( pVariant ) )
 		return std::unexpected(INVALID_ID);
 
 	int RP = pVariant->getCost();
@@ -174,6 +174,7 @@ std::expected<void, int> LogisticsData::purchaseMech( LogisticsVariant* pVariant
 		instance->inventory.push_back( std::make_unique<LogisticsMech>( pVariant, count ) );
 		if ( !cheatInfiniteMoney() )
 			missionInfo->decrementCBills( pVariant->getCost() );
+		if ( missionInfo->linear().stock ) --extra.stock[pVariant->getName()];
 		return {};
 	}
 
@@ -184,7 +185,7 @@ std::expected<void, int> LogisticsData::canPurchaseMech( LogisticsVariant* pVar 
 {
 	if ( !pVar )
 		return std::unexpected(INVALID_ID);
-	if ( !mc2purchase::purchasable(pVar->getChassis()->isVehicle(), rules().purchaseVehicles, pVar->authored) || footHidden( pVar ) )
+	if ( !mc2purchase::purchasable(pVar->getChassis()->isVehicle(), rules().purchaseVehicles, pVar->authored) || footHidden( pVar ) || !inStock( pVar ) )
 		return std::unexpected(INVALID_ID);
 
 	if ( cheatInfiniteMoney() )
@@ -203,6 +204,18 @@ std::expected<void, int> LogisticsData::canPurchaseMech( LogisticsVariant* pVar 
 
 
 
+bool LogisticsData::repair( LogisticsMech& m )
+{
+	const long cost = repairCost( m );
+	if ( !cheatInfiniteMoney() )
+	{
+		if ( cost > getCBills() ) return false;
+		decrementCBills( static_cast<int>( cost ) );
+	}
+	m.damage = {};
+	return true;
+}
+
 std::expected<void, int> LogisticsData::sellMech( LogisticsMech* pVar )
 {
 	if ( !pVar )
@@ -217,7 +230,7 @@ std::expected<void, int> LogisticsData::sellMech( LogisticsMech* pVar )
 		{
 			if ( instance->currentlyModifiedMech == iter->get() )
 				instance->cancelMechModfications();
-			int cost = ((*iter))->getCost();
+			int cost = static_cast<int>( std::max( 0L, (*iter)->getCost() - repairCost( **iter ) ) );	// a damaged unit is worth its repair less
 			(*iter)->setPilot( nullptr );
 			instance->inventory.erase( std::next( iter ).base() );
 

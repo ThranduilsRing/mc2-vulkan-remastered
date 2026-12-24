@@ -1,6 +1,7 @@
 // Logistics: beginMission, DoBeginMission, initializeLogData, the full-screen video player and the results host-left dialog.
 // Declared in the class headers; shared names in logistics_internal.h.
 #include "logistics_internal.h"
+#include "campaign_extra_game.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include <format>
 #include <string_view>
@@ -327,6 +328,12 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 			// No mover carries it into the mission, so the victory clear-out of the force group would delete it: it stays in the inventory, pilot freed.
 			LogisticsData::instance->removeMechFromForceGroup( mech, true );
 		};
+		// With the damage and the wounds of earlier missions (none unless the campaign keeps them).
+		const auto startAsLeft = [](LogisticsMech& mech, long handle) {
+			mc2::extra::apply( mech.damage, handle );
+			if ( mech.getPilot()->wounds )
+				if ( auto* mover = static_cast<Mover*>( ObjectManager->get( handle ) ); mover && mover->getPilot() ) mover->getPilot()->setWounds( static_cast<float>( mech.getPilot()->wounds ) );
+		};
 		for (auto & iter : list) {
 			scaled = vector;
 			scaled *= 128.;
@@ -348,14 +355,16 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 			if ( !iter->getVariant()->isDesignerMech())
 			{		
 				data.variant = 0;
-				if ( mission->addMover( &data, iter) <= 0 )
+				if ( const long mover = mission->addMover( &data, iter); mover <= 0 )
 					noteNotDeployed( iter, "the loadout does not fit the mech" );
+				else startAsLeft( *iter, mover );
 			}
 			else
 			{
 				data.variant = iter->getVariant()->getFileID();
-				if ( mission->addMover( &data ) <= 0 )
+				if ( const long mover = mission->addMover( &data ); mover <= 0 )
 					noteNotDeployed( iter, "the mech could not be created" );
+				else startAsLeft( *iter, mover );
 			}
 			Rotate( vector, rotation );
 		}

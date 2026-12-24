@@ -115,8 +115,8 @@ template<class File> Read read(File& file, State& state) {
 // The body of the [Career] block as it sits in the file (header line excluded), for write-back when it cannot be read. Only the block
 // itself is bounded (whatever follows it may be any size); nullopt = the block is there but could not be kept (past maxRawBytes, or a
 // short read). Absent block = empty body.
-template<class File> std::optional<std::string> captureRaw(File& file) {
-    if (file.seekBlock("Career") != 0) return std::string{};
+template<class File> std::optional<std::string> captureRaw(File& file, const char* block = "Career") {
+    if (file.seekBlock(block) != 0) return std::string{};
     constexpr unsigned long chunk = 64 * 1024;
     const unsigned long end = file.getLength();
     unsigned long at = file.getLogicalPosition();

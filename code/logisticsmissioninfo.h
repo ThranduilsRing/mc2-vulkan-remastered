@@ -21,6 +21,7 @@ LogisticsMissionInfo.h			: Interface for the LogisticsMissionInfo component.
 #include "economy_rules.h"
 #include "dropweight_rules.h"
 #include "career_home.h"
+#include "campaign_extra.h"
 
 inline constexpr int MAX_PLAYER_NAME_LENGTH = 64;
 
@@ -120,7 +121,13 @@ class LogisticsMissionInfo
 		const std::string& 	getCampaignName( ) const { return campaignName; }
 		const std::string&	getCampaignDisplayName() const { return campaignDisplayName; }
 		// [Linear] of the campaign file (docs/campaign-shell.md): rules of an original that MC2 does not have. All off without the block.
-		struct Linear { bool vehiclesOnce = false; };
+		// SaveExtra allows the save block of campaign_extra.h; damage, wounds and stock need it and are off without it.
+		struct Linear
+		{
+			bool vehiclesOnce = false, saveExtra = false, damage = false, wounds = false, stock = false;
+			long bonusPer5Tons = 0, healRested = 0, healUsed = 0;
+			mc2::extra::Rates repair;
+		};
 		const Linear&		linear() const { return linearRules; }
 		int					getPlaces() const;		// drop places of the current mission, at most 12
 

@@ -172,6 +172,7 @@ bool				LogisticsData::startNewCampaign( mc2::czstring fileName, bool ownStart )
 	careerTrip.reset();   // its company stays in its save, the contract still ready
 	careerRaw.clear();
 	careerRawLost = false;
+	extra = {};
 	resourcePoints = 0;
 
 	if ( !missionInfo->init( file ) )
