@@ -1489,9 +1489,19 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 							if (warrior->getVehicle()->distanceFrom(target->getPosition()) < Mover::refitRange)
 							{
 								stage++;
+								time = 0;
+							}
+							else if (time != 0 && scenarioTime > time + 5)
+							{
+								(static_cast<MoverPtr>(target))->refitBuddyWID = 0;
+								warrior->getVehicle()->refitBuddyWID = 0;
+								warrior->radioMessage(RADIO_MOVE_BLOCKED);
+								result = TACORDER_SUCCESS;
 							}
 							else
 							{
+								if (time == 0)
+									time = scenarioTime;
 								int cellRow, cellCol;
 								glm::vec3		destination;
 								land->worldToCell(target->getPosition(), cellRow, cellCol);
@@ -1502,6 +1512,8 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 								result = warrior->orderMoveToPoint(unitOrder, false, origin, destination, selectionIndex, params);
 							}
 						}
+						else if (warrior->getMovePath()->numStepsWhenNotPaused > 0)
+							time = 0;
 						break;
 					case 2: // power-down (or other cool animation...)
 						if (time == 0)
