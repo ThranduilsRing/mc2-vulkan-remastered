@@ -20,7 +20,7 @@
   "max_tonnage": 90,
   "extra_markers": [
    {
-    "title": "Objective 4 (reference marker)",
+    "title": "Marked Position 4",
     "x": -1230,
     "y": -5990,
     "_estimate": "pixel-mapped from the reference screenshot (fable review 2.4) [ESTIMATE]; no MC1 data defines it"

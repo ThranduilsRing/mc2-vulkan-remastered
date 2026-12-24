@@ -22,12 +22,12 @@ def need_mc1():
 
 
 class FileTextTest(unittest.TestCase):
-    def test_groups_follow_operations_and_carry_text(self):
+    def test_one_group_per_mission_carries_text(self):
         E = campaign_emit.Entry
         entries = [E("mc1_0101", "mis0101", 1), E("mc1_0102", "mis0102", 1), E("mc1_0201", "mis0201", 2),
                    E("mc1_0506", "mis0506", None, False)]
         text = campaign_emit.campaign_file_text("base", entries, {"mc1_0101": ("Drop at dawn.", "Kill all | Hold")})
-        self.assertIn("l GroupCount = 2", text)
+        self.assertIn("l GroupCount = 3", text)
         self.assertIn('st FileName = "mc1_0102"', text)
         self.assertIn('st Briefing = "Drop at dawn."', text)
         self.assertIn('st Objectives = "Kill all | Hold"', text)

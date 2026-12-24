@@ -111,9 +111,9 @@ def plan(used: dict[str, dict], roots: dict[str, list[Path]], pool_map: dict[str
         fit = packet(raw, si["object_number"])
         app = str(fit_sections(fit).get("objecttype", {}).get("appearancename", si["csv"])).strip().lower()
         csv = _find(roots[pool], f"data/objects/{si['csv']}.csv")
-        if csv is None:
+        if csv is None and not profile.startswith("PV"):   # a vehicle is described by its packet alone
             raise SystemExit(f"{profile}: {si['csv']}.csv not found in pool {pool}")
-        files = [PoolFile(f"data/objects/{csv.name}", csv)] + _chain(roots[pool], app)
+        files = ([PoolFile(f"data/objects/{csv.name}", csv)] if csv else []) + _chain(roots[pool], app)
         if profile.startswith("PM") and not any(f.rel.lower() == f"data/tgl/{app}.tgl" for f in files):
             raise SystemExit(f"{profile}: data/tgl/{app}.tgl not in pool {pool} (loose or .fst)")
         jobs.append({"key": key, "profile": profile, "csv": si["csv"], "appearance": app,
@@ -164,6 +164,27 @@ def apply(jobs: list[dict], install: Path, pool_map: dict[str, int], dry_run: bo
     return out_map
 
 
+def set_damage_levels(pak: Path, levels: dict[str, int]) -> dict[str, tuple[int, int]]:
+    """Give the building types of stand_ins.json "damage_levels" MC1's own strength in this object2.pak; returns type -> (old, new)."""
+    import re
+    import zlib
+
+    from tools.pak_append import make_zlib_payload, read_packets, write_pak
+    packets, done = read_packets(pak), {}
+    for k, new in levels.items():
+        p = packets[int(k)]
+        raw = zlib.decompress(p.payload[4:])
+        old = re.findall(rb"DmgLevel=(\d+)", raw)
+        if len(old) != 1:
+            raise SystemExit(f"object type {k}: {len(old)} DmgLevel lines")
+        if int(old[0]) != new:
+            p.payload = make_zlib_payload(re.sub(rb"DmgLevel=\d+", b"DmgLevel=%d" % new, raw))
+            done[k] = (int(old[0]), new)
+    if done:
+        write_pak(packets, pak)
+    return done
+
+
 def write_manifest(install: Path, jobs: list[dict]) -> list[str]:
     """Merge into POOL_FILES the install-relative files these jobs need (object2.pak, the map, csvs, tgl chains) that the
     install holds; returns the sorted list. Plan the jobs with an empty pool map so stand-ins added earlier are listed too."""
@@ -208,6 +229,8 @@ def main() -> None:
     jobs = plan(used, roots, pool_map)
     apply(jobs, a.install, pool_map, a.dry_run, a.allow_overwrite)
     print(f"{len(jobs)} stand-ins added; {len(pool_map)} were already present")
+    if not a.dry_run:
+        print("DmgLevel", set_damage_levels(a.install / "data/objects/object2.pak", stand_ins.get("damage_levels", {})))
     if not a.dry_run:
         every = plan(used, roots, {})
         for j in every:   # stand-ins mapped by an earlier run: copy chain files that run missed (never replace one)

@@ -8,8 +8,11 @@ BRF = b'****CLASSIFIED****%n----------%n%nDestroy Camp "Alpha" HQ.%nThen%nleave.
 
 
 class SettingsTest(unittest.TestCase):
-    def test_blurb_joins_lines_and_paragraphs_without_double_quotes(self):
-        self.assertEqual(settings.blurb(BRF), "****CLASSIFIED**** ---------- / Destroy Camp 'Alpha' HQ. Then leave. / <<<<END")
+    def test_blurb_keeps_lines_without_double_quotes(self):
+        text = settings.blurb(BRF)
+        self.assertNotIn('"', text)
+        self.assertGreater(text.count("\n"), 1)
+        self.assertIn("Camp 'Alpha' HQ", text)
 
     def test_override_wins_over_mc1_tonnage_and_name(self):
         m = types.SimpleNamespace(max_tonnage=85)

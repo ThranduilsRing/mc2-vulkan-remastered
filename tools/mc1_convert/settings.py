@@ -7,6 +7,8 @@ mission_overrides.json wins where the owner's reference differs from the install
 
 from __future__ import annotations
 
+import re
+
 from .briefing import briefing_lines
 from .fit import FitBlock
 
@@ -14,23 +16,30 @@ BLURB_MAX = 4095          # objective_text::readPlain(file, "Blurb2", 4095) in l
 
 
 def blurb(raw: bytes) -> str:
-    """MC1 briefing markup -> one FIT string. FIT strings carry no escapes: double quotes become single quotes;
-    lines are joined with spaces and paragraphs (blank lines) with ' / ' until a literal line break is proven to
-    survive the FIT reader [NOT RUN]."""
-    paras, cur = [], []
+    """MC1 briefing markup -> one FIT string with its own line breaks: the FIT reader keeps them inside a quoted value that spans
+    lines (mclib/inifile_read.cpp readIdString). FIT strings carry no escapes: double quotes become single quotes. A line may not
+    start with '[' (it would read as a block head)."""
+    lines = [" " + s if s.startswith("[") else s for s in (x.rstrip().replace('"', "'") for x in briefing_lines(raw))]
+    return "\n".join(lines)[:BLURB_MAX].rstrip()
+
+
+def headline(raw: bytes) -> str:
+    """The briefing's ***MISSION TITLE*** in title case, "" when it has none. A title over two lines is joined; **** marks a second one.
+    ****CLASSIFIED**** is the banner."""
+    out = ""
     for line in briefing_lines(raw):
-        if line.strip():
-            cur.append(line.strip())
-        elif cur:
-            paras.append(" ".join(cur)); cur = []
-    if cur:
-        paras.append(" ".join(cur))
-    return " / ".join(paras).replace('"', "'")[:BLURB_MAX]
+        m = re.fullmatch(r"(\*{2,4})\s*([^*]+?)\s*\*{2,4}", line.strip())
+        if m and m[2].upper() not in ("CLASSIFIED",) and not m[2].upper().startswith("TACTICAL"):
+            words = " ".join(w[:1] + w[1:].lower() for w in m[2].replace('"', "'").split())
+            out += (", " if m[1] == "****" else " ") + words if out else words
+        elif out:
+            break
+    return out
 
 
 def settings_fields(mission, overrides: dict, stem: str, briefing: bytes | None) -> list[tuple[str, object]]:
     """(key, value) pairs for set_field on the template's [MissionSettings] block."""
-    name = overrides.get("mission_name", stem)
+    name = overrides.get("mission_name") or (headline(briefing) if briefing is not None else "") or stem
     tonnage = overrides.get("max_tonnage", mission.max_tonnage)
     out: list[tuple[str, object]] = [
         ("MissionName", f'"{name}"'), ("MissionNameUseResourceString", "FALSE"),

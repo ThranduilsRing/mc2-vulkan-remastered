@@ -25,14 +25,9 @@ def mission_limit(mission) -> float | None:
 
 
 def countdown(mission) -> float | None:
-    """The [MissionSettings] TimeLimit: the mission limit, else the longest objective limit."""
-    t = mission_limit(mission)
-    if t is not None:
-        return t
-    # no [Objectives] TimeLeft: the longest objective limit is the countdown the player sees (mis0304: 900 s)
-    # and the scripts' time-up branch (gettimeleft == 0.0) must run when it ends
-    limits = [float(o.time_left) for o in getattr(mission, "objectives", ()) if o.time_left and o.time_left > 0]
-    return max(limits) if limits else None
+    """The [MissionSettings] TimeLimit: only the mission's own limit. An objective's limit is a failure condition of that objective
+    (add_objective_limits); as the mission limit it would lose the goals MC1 leaves open (mis0206, mis0304)."""
+    return mission_limit(mission)
 
 
 def settings_fields(mission) -> list[tuple[str, object]]:
