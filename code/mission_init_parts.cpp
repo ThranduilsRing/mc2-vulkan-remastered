@@ -146,7 +146,7 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 				mc2::fmt::to_buf(s, "Squad{:d}", mc2::fmt::as_i32(i));
 				unsigned long alternate = -1;
 				result = missionFile->readIdULong(s, alternate);
-				if (result == NO_ERR)
+				if (result == NO_ERR && mc2::caps::squadOverrideUsable(alternate, MAX_ALTERNATIVES))
 					randomAlternative[i] = alternate;
 			}
 #else

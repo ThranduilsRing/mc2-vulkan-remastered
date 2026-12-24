@@ -290,7 +290,8 @@ void MissionBriefingScreen::update()
 		float csx = 1.f, csy = 1.f, cox = 0.f, coy = 0.f;
 		aObject::getCanvasTransform( csx, csy, cox, coy );
 		// The mouse is in the 800x600 logical canvas; the hit rects are screen pixels.
-		const float mx = cox + static_cast<float>( userInput->getMouseX() ) * csx, my = coy + static_cast<float>( userInput->getMouseY() ) * csy;
+		const auto screenMouse = mc2::caps::canvasMouseToScreen( userInput->getMouseX(), userInput->getMouseY(), csx, csy, cox, coy );
+		const float mx = screenMouse.x, my = screenMouse.y;
 		for ( int t = 0; t < tabHitCount; t++ )
 		{
 			const TabHit& h = tabHits[t];
@@ -305,11 +306,15 @@ void MissionBriefingScreen::update()
 
 	if ( userInput->isLeftClick() )
 	{
+		float csx = 1.f, csy = 1.f, cox = 0.f, coy = 0.f;
+		aObject::getCanvasTransform( csx, csy, cox, coy );
+		// The objective buttons stand in screen pixels, like the tabs above: scale the mouse the same way.
+		const auto screenMouse = mc2::caps::canvasMouseToScreen( userInput->getMouseX(), userInput->getMouseY(), csx, csy, cox, coy );
 		bClicked = true;
 		for ( int i = 0; i < MAX_OBJECTIVES; i++ )
 		{
 			if ( objectiveButtons[i] &&
-				objectiveButtons[i]->pointInside( userInput->getMouseX(), userInput->getMouseY () ) )
+				objectiveButtons[i]->pointInside( static_cast<long>( screenMouse.x ), static_cast<long>( screenMouse.y ) ) )
 			{
 				// find the item that has this objective
 				for ( int j = 0; j < missionListBox.GetItemCount(); j++ )
@@ -606,7 +611,7 @@ static long pakThumbnail( std::string_view pakFile, std::string_view missionName
 				return 0;
 			}
 
-			if ( !mc2::caps::pixelsFit( size - static_cast<long>( sizeof( TGAFileHeader ) ), bmpWidth, bmpHeight, pHeader->pixel_depth ) )
+			if ( !mc2::caps::thumbnailFits( size - static_cast<long>( sizeof( TGAFileHeader ) ), bmpWidth, bmpHeight, pHeader->pixel_depth ) )
 			{
 				{
 					char _cbbuf[256];

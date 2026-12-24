@@ -16,6 +16,7 @@
 #include "unit_stance.h"
 #include "mission_init_frame.h"
 #include "mission_commander_team.h"
+#include "mission_init_caps.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include <algorithm>
 #include <new>
@@ -215,21 +216,19 @@ void Mission::initGameSystemRanges(MissionInitFrame& f) {
 	result = gameSystemFile->seekBlock("WeaponRanges");
 	MC2_VERIFY(result == NO_ERR, "Mission::init: gamesys.fit missing [WeaponRanges] block");
 
+	// The array reader succeeds on a short "f[1]" line and leaves the tail untouched: pre-set the sentinel. A band that
+	// does not load goes back to the compiled-in values (mover.cpp), not the previous mission's.
+	static constexpr float kBuiltIn[3][2] = {{0, 100}, {50, 150}, {100, 225}};
 	float span[2];
-	result = gameSystemFile->readIdFloatArray("Short", span, 2);
-	MC2_VERIFY(result == NO_ERR, "Mission::init: [WeaponRanges] missing Short");
-	WeaponRanges[WEAPON_RANGE_SHORT][0] = span[0];
-	WeaponRanges[WEAPON_RANGE_SHORT][1] = span[1];
-
-	result = gameSystemFile->readIdFloatArray("Medium", span, 2);
-	MC2_VERIFY(result == NO_ERR, "Mission::init: [WeaponRanges] missing Medium");
-	WeaponRanges[WEAPON_RANGE_MEDIUM][0] = span[0];
-	WeaponRanges[WEAPON_RANGE_MEDIUM][1] = span[1];
-
-	result = gameSystemFile->readIdFloatArray("Long", span, 2);
-	MC2_VERIFY(result == NO_ERR, "Mission::init: [WeaponRanges] missing Long");
-	WeaponRanges[WEAPON_RANGE_LONG][0] = span[0];
-	WeaponRanges[WEAPON_RANGE_LONG][1] = span[1];
+	auto loadSpan = [&](std::string_view name, int band) {
+		span[0] = span[1] = mc2::caps::kUnsetSpan;
+		result = gameSystemFile->readIdFloatArray(name, span, 2);
+		const bool loaded = mc2::caps::applyWeaponSpan(WeaponRanges[band], kBuiltIn[band], result == NO_ERR, span);
+		MC2_VERIFY(loaded, "Mission::init: [WeaponRanges] missing or short %.*s", static_cast<int>(name.size()), name.data());
+	};
+	loadSpan("Short", WEAPON_RANGE_SHORT);
+	loadSpan("Medium", WEAPON_RANGE_MEDIUM);
+	loadSpan("Long", WEAPON_RANGE_LONG);
 
 	result = gameSystemFile->readIdFloatArray("OptimalRangePoints", OptimalRangePoints, 5);
 	MC2_VERIFY(result == NO_ERR, "Mission::init: [WeaponRanges] missing OptimalRangePoints");

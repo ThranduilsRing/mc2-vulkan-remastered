@@ -2,6 +2,8 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <cmath>
+#include <limits>
 
 namespace mc2::caps {
 
@@ -15,6 +17,60 @@ inline constexpr bool pixelsFit(long payloadBytes, long width, long height, long
 		return false;
 	const std::int64_t bytes = static_cast<std::int64_t>(width) * height * ((depthBits + 7) / 8);
 	return bytes <= payloadBytes;
+}
+
+// The consumer (mc2::textures::fromPixels) copies width x width x 4 bytes whatever the header's height and depth say.
+inline constexpr bool thumbnailFits(long payloadBytes, long width, long height, long depthBits)
+{
+	return pixelsFit(payloadBytes, width, height, depthBits) && pixelsFit(payloadBytes, width, width, 32);
+}
+
+// "f[2] Short" style arrays: the reader reports success even when fewer than the requested elements were present,
+// so the buffer is pre-set to this sentinel and both elements must have been overwritten.
+inline constexpr float kUnsetSpan = std::numeric_limits<float>::quiet_NaN();
+inline bool weaponSpanLoaded(bool readOk, const float (&span)[2])
+{
+	return readOk && std::isfinite(span[0]) && std::isfinite(span[1]);
+}
+
+// Writes the band: the file's span when both elements loaded, else the built-in one (never the previous mission's).
+inline bool applyWeaponSpan(float (&band)[2], const float (&builtIn)[2], bool readOk, const float (&span)[2])
+{
+	const bool loaded = weaponSpanLoaded(readOk, span);
+	band[0] = loaded ? span[0] : builtIn[0];
+	band[1] = loaded ? span[1] : builtIn[1];
+	return loaded;
+}
+
+// [Squads] SquadN= overrides index alternatives[override - 1]; 0 (none) .. maxAlternatives are the only usable values.
+inline constexpr bool squadOverrideUsable(unsigned long value, long maxAlternatives)
+{
+	return maxAlternatives >= 0 && value <= static_cast<unsigned long>(maxAlternatives);
+}
+
+// A warrior-table slot may be handed to a mover only when newWarrior() reserved it (setup() allocates every entry).
+template <class Warrior>
+inline constexpr bool warriorSlotInUse(const Warrior* slot) { return slot != nullptr && slot->isUsed(); }
+
+// Reserved pilot slot: released on scope exit unless the mover took ownership.
+template <class T, class Free>
+class SlotLease {
+public:
+	SlotLease(T* slot, Free release) : slot_(slot), release_(release) {}
+	SlotLease(const SlotLease&) = delete;
+	SlotLease& operator=(const SlotLease&) = delete;
+	~SlotLease() { if (slot_) release_(slot_); }
+	void commit() { slot_ = nullptr; }
+private:
+	T* slot_;
+	Free release_;
+};
+
+// The mouse is in the 800x600 logical canvas; button and tab hit rects are screen pixels: screen = origin + mouse * scale.
+struct ScreenPoint { float x; float y; };
+inline constexpr ScreenPoint canvasMouseToScreen(long mouseX, long mouseY, float scaleX, float scaleY, float originX, float originY)
+{
+	return { originX + static_cast<float>(mouseX) * scaleX, originY + static_cast<float>(mouseY) * scaleY };
 }
 
 } // namespace mc2::caps
