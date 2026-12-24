@@ -42,6 +42,12 @@ GameObjectManager* ObjectManager = nullptr;
 // code/gameplay_pick.cpp:202 -> void RunGameplayPickSelfTest()
 void RunGameplayPickSelfTest() {}
 
+// mclib calls these three; they are defined in code/warrior_brain.cpp and code/objective.cpp, which need the whole game.
+// The tools run no script and watch no objective.
+void mc2AblNotePeakDepth(int) {}
+bool objectiveObservationEnabled() { return false; }
+void objectiveObservationWav(const char*, const char*, int, const char*, bool) {}
+
 // No gameplay camera runs in offline data tools (code/gamecam.cpp).
 unsigned mc2CameraLightChangedCount() { return 0; }
 

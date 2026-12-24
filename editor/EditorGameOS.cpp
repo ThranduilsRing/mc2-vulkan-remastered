@@ -241,6 +241,12 @@ extern "C" void mc2_hzb_dump_camera_view(void)
 // The gameplay camera's diagnostic counter is likewise absent in the editor.
 unsigned mc2CameraLightChangedCount() { return 0; }
 
+// mclib calls these three; they are defined in code/warrior_brain.cpp and code/objective.cpp, which need the whole game.
+// The editor counts no script depth and watches no objective.
+void mc2AblNotePeakDepth(int) {}
+bool objectiveObservationEnabled() { return false; }
+void objectiveObservationWav(const char*, const char*, int, const char*, bool) {}
+
 extern "C" void mc2_save_camera_bookmark(char* outPath, int outPathLen)
 {
     if (outPath && outPathLen > 0)
