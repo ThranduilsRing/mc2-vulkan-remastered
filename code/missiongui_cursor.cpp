@@ -523,8 +523,9 @@ long MissionInterfaceManager::makeTargetCursor( bool lineOfSight, long moverCoun
 		}
 		if (mc2::gate::get<"MC2_CURSOR_LOG">())
 		{
+			size_t candN = 0;
 			for (const auto& cand : candidates)
-				MC2_LOG(Ui, Info, "cursor-log: capture candidate groundMech={} blocked={}", cand.groundMech, cand.blocked);
+				MC2_LOG(Ui, Info, "cursor-log: capture candidate groundMech={} blocked={} n={}", cand.groundMech, cand.blocked, candN++);
 		}
 		// GH-53: the verdict must not depend on roster order (see cursor_selection_policy.h).
 		switch (mc2cursor::captureVerdict(candidates.begin(), candidates.end()))
