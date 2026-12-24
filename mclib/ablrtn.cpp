@@ -1280,10 +1280,8 @@ void routine (void) {
 	if (routineIdPtr->defn.info.routine.flags & ROUTINE_FLAG_STATE) {
 		//-----------------------------------
 		// Add it to the state handle list...
-		if (NumStateHandles == MAX_STATE_HANDLES_PER_MODULE)
-			ABL_Fatal(0, "ABL: too many states in fsm [19 max]");
-		if (strlen(routineIdPtr->name) >= sizeof(StateHandleList[0].name))
-			ABL_Fatal(0, "ABL: state name too long [127 max]");
+		if (NumStateHandles >= MAX_STATE_HANDLES_PER_MODULE || strlen(routineIdPtr->name) >= sizeof(StateHandleList[0].name))
+			syntaxError(ABL_ERR_SYNTAX_TOO_MANY_STATES);
 		strcpy(StateHandleList[NumStateHandles].name, routineIdPtr->name);
 		StateHandleList[NumStateHandles].state = routineIdPtr;
 		NumStateHandles++;
