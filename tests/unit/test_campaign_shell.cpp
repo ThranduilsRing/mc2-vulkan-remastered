@@ -68,3 +68,19 @@ TEST_CASE( "campaign shell: text keys and show rules" )
 	CHECK_FALSE( mc2::shell::shown( "!{tab}=mechs", look ) );
 	CHECK_FALSE( mc2::shell::shown( "{none}", look ) );
 }
+
+TEST_CASE( "campaign shop: a hidden variant that one purchase file names stays on sale after a file that does not" )
+{
+	struct Unit
+	{
+		std::string name; bool named = false;
+		const std::string& getName() const { return name; }
+		std::string getFileName() const { return "commando.csv"; }
+	} hidden{ "COM-A" };
+	const mc2::shell::NamedVariants extra{ { "com-a" } }, bare;
+	const std::vector<const Unit*> all{ &hidden };
+	extra.mark( hidden );
+	REQUIRE( bare.sells( hidden, all ) );
+	bare.mark( hidden );
+	CHECK( hidden.named );
+}
