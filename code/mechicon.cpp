@@ -141,7 +141,12 @@ static void carveDamageGaps( DWORD* dest, long pitch, int w, int h, const DWORD 
 }
 
 // One part map per icon slot, made when the slot's icon is blitted; damage states are painted from it.
-static std::map<unsigned long, unit_icon_map::PartMap> s_partMaps;
+// Never destroyed: the pilot-mode icons are statics of another file and free their slot at exit, after a static map would be gone.
+static std::map<unsigned long, unit_icon_map::PartMap>& partMaps()
+{
+	static auto* const maps = new std::map<unsigned long, unit_icon_map::PartMap>;
+	return *maps;
+}
 
 static const uint32_t (*mapColors( const DWORD (*colors)[3] ))[3]
 {
@@ -160,8 +165,8 @@ static const unit_icon_map::Source* sourceView( const unit_icons::Icon& icon )
 // damage[first..last] on its whole figure.
 static void paintDamagePart( unsigned long index, DWORD* dest, long pitch, int part, const char* damage, int first, int last, const DWORD (*colors)[3] )
 {
-	const auto it = s_partMaps.find( index );
-	if ( it == s_partMaps.end() )
+	const auto it = partMaps().find( index );
+	if ( it == partMaps().end() )
 		return;
 	const auto& map = it->second;
 	int state = damage[part];
@@ -257,12 +262,12 @@ ForceGroupIcon::~ForceGroupIcon()
 		pilotVideoPilot = nullptr;
 	}
 	s_slotUsed[damageIconIndex] = 0;
-	s_partMaps.erase( damageIconIndex );
+	partMaps().erase( damageIconIndex );
 
 	if ( backDamageIndex != -1 )
 	{
 		s_slotUsed[ backDamageIndex ] = 0;
-		s_partMaps.erase( backDamageIndex );
+		partMaps().erase( backDamageIndex );
 	}
 }
 
@@ -411,7 +416,7 @@ void MechIcon::setDrawBack(bool bSet)
             if (!draw) pixel = 0;
         }
     unit_icon_map::recapture(rearMap, reinterpret_cast<const uint32_t*>(dest), page.Width);
-    s_partMaps[backDamageIndex] = std::move(rearMap);
+    partMaps()[backDamageIndex] = std::move(rearMap);
     gos_UnLockTexture(handle);
 }
 
@@ -478,7 +483,7 @@ bool MechIcon::init( long whichIndex )
         unit_icons::blit(hudSheet(false), whichIndex, false, reinterpret_cast<uint32_t*>(dest),
                          page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), iconAppearanceName(unit), &source);
     carveDamageGaps(dest, page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), damageColors);
-    s_partMaps[damageIconIndex] = unit_icon_map::build(reinterpret_cast<const uint32_t*>(dest), page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), mapColors(damageColors), sourceView(source));
+    partMaps()[damageIconIndex] = unit_icon_map::build(reinterpret_cast<const uint32_t*>(dest), page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), mapColors(damageColors), sourceView(source));
     gos_UnLockTexture(handle);
 
 	for ( int i = 0; i < 5; ++i )
@@ -1040,7 +1045,7 @@ bool VehicleIcon::init( Mover* pMover )
     if (!mechicon_package_hud::blit(pMover, unitIconX, unitIconY, false, dest, textureData.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY)))
         unit_icons::blit(hudSheet(true), pMover->getIconPictureIndex(), false, reinterpret_cast<uint32_t*>(dest),
                      textureData.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), iconAppearanceName(pMover), &source);
-    s_partMaps[damageIconIndex] = unit_icon_map::build(reinterpret_cast<const uint32_t*>(dest), textureData.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), mapColors(damageColors), sourceView(source));
+    partMaps()[damageIconIndex] = unit_icon_map::build(reinterpret_cast<const uint32_t*>(dest), textureData.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), mapColors(damageColors), sourceView(source));
     gos_UnLockTexture(textureHandle);
 	unit = pMover;
 
