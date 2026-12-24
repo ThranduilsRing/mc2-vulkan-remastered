@@ -97,7 +97,7 @@ std::string LogisticsData::startCareer( std::string company, const mc2::rules::G
 	std::string saveName = newSaveName( company );
 	if ( saveName.empty() ) return "no save name is free for this company; delete an old career save";
 	// startNewCampaign clears career + careerRaw (a new campaign is a new save) and sets the campaign's opening roster and C-bills.
-	if ( !startNewCampaign( ground->campaign.c_str() ) ) return "the campaign " + ground->campaign + " could not be started";
+	if ( !startNewCampaign( ground->campaign.c_str(), false ) ) return "the campaign " + ground->campaign + " could not be started";
 	setRules( rules );
 	if ( !career.start( std::move( company ), getCBills(), order ) ) return "the company could not be started";
 	career.saveName = std::move( saveName );

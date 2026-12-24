@@ -19,6 +19,7 @@
 #include "team.h"
 #include "objmgr.h"
 #include "mech.h"
+#include "mech_death_policy.h"
 #include "gvehicl.h"
 #include "prefs.h"
 #include "mc2str.h"
@@ -65,6 +66,7 @@ void addPilot( Row& r, LogisticsPilot* p )
 	r.value["pilot"] = p->getName();
 	r.value["pilotfile"] = mc2::str::file_stem( p->getFileName() );
 	r.value["rank"] = rank;
+	if ( p->isDead() ) r.value["dead"] = "1";
 	r.value["gunnery"] = whole( p->getGunnery() );
 	r.value["piloting"] = whole( p->getPiloting() );
 	r.value["kills"] = std::to_string( p->getMechKills() + p->getVehicleKills() + p->getInfantryKills() );
@@ -92,7 +94,8 @@ void addVariant( Row& r, LogisticsVariant* v )
 class Screen final : public LogisticsScreen
 {
 public:
-	Screen( std::string name, Page page ) : name_( std::move( name ) ), page_( std::move( page ) ) {}
+	Screen( std::string name, Page page, bool lost ) : name_( std::move( name ) ), page_( std::move( page ) ), lost_( lost ) {}
+	bool settles() const { return page_.salvage; }
 
 	void begin() override
 	{
@@ -112,6 +115,7 @@ public:
 		}
 		if ( name_ != "result" ) note_ = ld->takeLoadNotice();   // what a loaded game lost, once
 		readMission();
+		if ( name_ == "result" && page_.salvage ) settle();
 		if ( page_.music >= 0 ) soundSystem->playDigitalMusic( page_.music );
 		else if ( name_ != "result" ) soundSystem->playDigitalMusic( ld->getCurrentMissionTune().value_or( -1 ) );
 	}
@@ -153,18 +157,42 @@ public:
 	}
 
 private:
+	// As in the original: every enemy 'Mech left standing is yours, free of charge, and a pilot's new rank needs no page of its own.
+	void settle()
+	{
+		if ( lost_ ) return;   // the same mission comes again, with the force and money it had
+		auto* ld = LogisticsData::instance;
+		for ( const Row& r : rows( "flown" ) )
+			if ( r.pilot && !r.pilot->isDead() ) (void)r.pilot->promotePilot();
+		// The objectives pay in the original's money; the mission end has paid them 1:1.
+		if ( reward_ > 0 ) ld->addCBills( static_cast<int>( reward_ * ( page_.rate - 1 ) ) );
+		if ( ld->skipSalvageScreen() || !ObjectManager ) return;
+		for ( int i = 0; i < ObjectManager->numMechs; ++i )
+		{
+			BattleMech* m = ObjectManager->getMech( i );
+			if ( !m || m->moveLevel == 2 || !Team::home || !m->getTeam() || !Team::home->isEnemy( m->getTeam() ) ||
+				!mc2wreck::salvageable( m->isDisabled(), m->isDestroyed(), m->causeOfDeath, false ) ) continue;
+			LogisticsVariant* v = ld->getVariant( m->variantName ).transform( []( auto ref ) { return &ref.get(); } ).value_or( nullptr );
+			if ( !v || ld->footHidden( v ) ) continue;
+			ld->addMechToInventory( v, static_cast<LogisticsPilot*>( nullptr ), 0 );
+			addVariant( salvage_.emplace_back(), v );
+		}
+		mc2::fmt::print_out( "[CAMPAIGN_SHELL] salvage={} reward={} cbills={}\n", salvage_.size(), reward_, ld->getCBills() );
+	}
+
 	// ---- values ----
+	std::string money( long cbills ) const { return std::to_string( cbills / page_.rate ); }
 	auto look( const Row* row = nullptr ) { return [this, row]( std::string_view key ) { return value( key, row ); }; }
 
 	std::string value( std::string_view key, const Row* row ) const
 	{
-		const auto in = []( const Row& r, std::string_view k ) { const auto f = r.value.find( k ); return f == r.value.end() ? std::string() : f->second; };
+		const auto in = []( const Row& r, std::string_view k ) { const auto f = r.value.find( k ); return f == r.value.end() ? std::string() : k == "cost" ? money( std::atol( f->second.c_str() ) ) : f->second; };
 		if ( key.starts_with( "sel." ) ) return in( selected_, key.substr( 4 ) );
 		if ( key.starts_with( "var." ) ) { const auto f = vars_.find( key.substr( 4 ) ); return f == vars_.end() ? std::string() : f->second; }
 		if ( row )
-			if ( const auto f = row->value.find( key ); f != row->value.end() ) return f->second;
+			if ( row->value.contains( key ) ) return in( *row, key );
 		auto* ld = LogisticsData::instance;
-		if ( key == "cbills" ) return std::to_string( ld->getCBills() );
+		if ( key == "cbills" ) return money( ld->getCBills() );
 		if ( key == "weight" ) return std::to_string( ld->getCurrentDropWeight() );
 		if ( key.starts_with( "tons." ) )   // tons.4 = the weight of force group 2 (its first place is 4)
 		{
@@ -254,19 +282,23 @@ private:
 			}
 		}
 		else if ( source == "objectives" ) return objectives_;
+		else if ( source == "salvage" ) return salvage_;
 		return out;
 	}
 
 	void readMission()
 	{
 		objectives_.clear();
-		won_ = true;
+		won_ = !lost_;
 		reward_ = 0;
 		auto add = [this]( CObjectives& all, float mapW, float mapH, bool result )
 		{
 			for ( CObjective* o : all )
 			{
 				if ( o->IsHiddenTrigger() || !o->IsActive() ) continue;
+				if ( result && o->Priority() != 1 && o->ResourcePoints() == 0 ) continue;   // only a map marker
+				if ( result && o->Priority() != 1 && !objectives_.empty() && !objectives_.back().value["primary"].empty() )
+					objectives_.emplace_back().value["secondary"] = "1";   // a heading of its own
 				const bool done = result && o->ReportedStatus() == OS_SUCCESSFUL;
 				if ( done ) reward_ += o->ResourcePoints();
 				if ( result && !done && o->Priority() == 1 ) won_ = false;
@@ -350,7 +382,7 @@ private:
 		}
 		else if ( verb == "buy" && selected_.variant && !selected_.mech )
 		{
-			if ( !ld->purchaseMech( selected_.variant ) ) note_ = "Not enough C-Bills.";
+			if ( !ld->purchaseMech( selected_.variant ) ) note_ = "You cannot pay for this unit.";
 		}
 		else if ( verb == "sell" && selected_.mech && !selected_.mech->getForceGroup() )
 		{
@@ -582,9 +614,9 @@ private:
 	std::map<std::string, long, std::less<>> scroll_;
 	std::map<std::string, std::string, std::less<>> vars_, files_;
 	std::map<std::string, DWORD, std::less<>> textures_;
-	std::vector<Row> objectives_;
+	std::vector<Row> objectives_, salvage_;
 	std::vector<Marker> markers_;
-	bool won_ = true;
+	bool won_ = true, lost_ = false;
 	long reward_ = 0;
 	mc2::TextureRef map_;
 	std::string mapMission_, note_, shownModel_;
@@ -602,7 +634,7 @@ std::string_view nameOfCell( int x, int y )
 
 Cell takeJump() { return std::exchange( g_jump, Cell{} ); }
 
-std::unique_ptr<LogisticsScreen> open( std::string_view name )
+std::unique_ptr<LogisticsScreen> open( std::string_view name, bool lost )
 {
 	auto* ld = LogisticsData::instance;
 	if ( name.empty() || MPlayer || !ld || !ld->hasCampaignRules() || ld->isSingleMission() || ld->career.active() ) return nullptr;
@@ -623,7 +655,48 @@ std::unique_ptr<LogisticsScreen> open( std::string_view name )
 		return nullptr;
 	}
 	mc2::fmt::print_out( "[CAMPAIGN_SHELL] screen={} items={}\n", name, page.items.size() );
-	return std::make_unique<Screen>( std::string( name ), std::move( page ) );
+	return std::make_unique<Screen>( std::string( name ), std::move( page ), lost );
+}
+
+bool settles( const LogisticsScreen* page ) { return page && static_cast<const Screen*>( page )->settles(); }
+
+void grantStart()
+{
+	auto* ld = LogisticsData::instance;
+	const std::string path = std::string( kDir ) + "start.fit";
+	FitReader f;
+	if ( MPlayer || !ld || !fileExists( path.c_str() ) || NO_ERR != f.fit.open( path.c_str() ) || !f.seekBlock( ld->getCurrentMission() ) ) return;
+	int units = 0;
+	for ( int i = 0; i < kLanceSlots; ++i )
+	{
+		LogisticsPilot* pilot = nullptr;
+		if ( const std::string who = f.str( "Pilot" + std::to_string( i ) ); !who.empty() )
+		{
+			LogisticsPilot* all[256];
+			long count = 256;
+			if ( 0 != ld->getPilots( all, count ) ) count = 0;
+			for ( long p = 0; p < count; ++p )
+				if ( mc2::str::iequals( mc2::str::file_stem( all[p]->getFileName() ), who ) ) { pilot = all[p]; pilot->setAvailable( true ); ld->hiredPilots.insert( pilot->getFileName() ); }   // stays when no shop list names them
+		}
+		// "commando|firemoth": the first chassis this install has.
+		std::string wanted = f.str( "Unit" + std::to_string( i ) );
+		LogisticsVariant* v = nullptr;
+		while ( !v && !wanted.empty() )
+		{
+			const auto bar = wanted.find( '|' );
+			const std::string file = "/" + wanted.substr( 0, bar ) + ".csv";
+			v = ld->getVariant( file.c_str(), static_cast<int>( f.num( "Variant" + std::to_string( i ), 0 ) ) ).transform( []( auto ref ) { return &ref.get(); } ).value_or( nullptr );
+			if ( !v ) v = ld->getVariant( file.c_str(), 0 ).transform( []( auto ref ) { return &ref.get(); } ).value_or( nullptr );
+			wanted = bar == wanted.npos ? std::string() : wanted.substr( bar + 1 );
+		}
+		if ( !v ) continue;
+		ld->addMechToInventory( v, pilot, 0 );
+		LogisticsMech* m = ld->getInventory().back();
+		if ( ld->canAddMechToForceGroup( m ) ) (void)ld->addMechToForceGroup( m, ++units );
+	}
+	// Without its units the campaign needs the money its own file gives.
+	if ( units > 0 ) ld->addCBills( static_cast<int>( f.num( "CBills", ld->getCBills() ) ) - ld->getCBills() );
+	mc2::fmt::print_out( "[CAMPAIGN_SHELL] start units={} cbills={}\n", units, ld->getCBills() );
 }
 
 }  // namespace mc2::shell

@@ -419,7 +419,7 @@ std::optional<std::reference_wrapper<LogisticsPilot>> LogisticsData::getFirstAva
 				break;
 			}
 		 }
-		 if ( !bIsUsed )
+		 if ( !bIsUsed && (*iter).isAvailable() )
 		 {
 			 return *iter;
 		 }
