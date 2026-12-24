@@ -677,12 +677,13 @@ struct SdlFsOps {
         if (!desk) return false;
         *w = static_cast<unsigned>(desk->w); *h = static_cast<unsigned>(desk->h);
         density_ = desk->pixel_density;
+        refresh_ = desk->refresh_rate;
         return true;
     }
     float pixelDensity() { return density_; }
     bool exactMode(unsigned w, unsigned h) {
         SDL_DisplayMode m{};
-        return SDL_GetClosestFullscreenDisplayMode(display(), static_cast<int>(w), static_cast<int>(h), 0.0f, false, &m)
+        return SDL_GetClosestFullscreenDisplayMode(display(), static_cast<int>(w), static_cast<int>(h), refresh_, false, &m)
                && m.w == static_cast<int>(w) && m.h == static_cast<int>(h);
     }
     std::optional<mc2::present::FsMode> getMode() {
@@ -694,7 +695,8 @@ struct SdlFsOps {
     bool setMode(const mc2::present::FsMode* m) {
         if (!m) return SDL_SetWindowFullscreenMode(win, nullptr);
         SDL_DisplayMode mode{};
-        if (!SDL_GetClosestFullscreenDisplayMode(display(), static_cast<int>(m->w), static_cast<int>(m->h), 0.0f, false, &mode)) return false;
+        // The desktop's own refresh rate: the driver takes it with the smaller size, where "any rate" can pick one the link cannot carry.
+        if (!SDL_GetClosestFullscreenDisplayMode(display(), static_cast<int>(m->w), static_cast<int>(m->h), refresh_, false, &mode)) return false;
         // Restoring the mode getMode() returned keeps its refresh rate and format, but only on the display the window is on now.
         if (mc2::present::reuseKeptMode(static_cast<uint32_t>(prev_.w), static_cast<uint32_t>(prev_.h), static_cast<uint32_t>(prev_.displayID),
                                         m->w, m->h, static_cast<uint32_t>(display())))
@@ -715,6 +717,7 @@ struct SdlFsOps {
     void sync() { SDL_SyncWindow(win); }
     SDL_DisplayMode prev_{};
     float density_ = 1.0f;
+    float refresh_ = 0.0f;
 };
 
 }
