@@ -1,4 +1,6 @@
 #include "../../mclib/camera.h"  // LightingState before the terrain headers introduce Windows min/max macros.
+#include "Gates/own/MC2_TERRAIN_CLIFF_DISPLACE.h"
+#include "Gates/own/MC2_TERRAIN_CLIFF_DISPLACE_AMP.h"
 namespace graphics { void pump_loading_events(); }
 extern bool g_terrainAuthoredMaterialsOnly;
 extern bool g_terrainAuthoredDetailNormal;
@@ -14,6 +16,7 @@ extern bool g_terrainBiomeArid;   // mclib/terrain_init.cpp: the mission biome a
 #include "../../RenderCore/TemporalInputs.h"
 #include "hitch_stats.h"
 #include "terrain_record_cache.h"
+#include "terrain_cliff_dense_mesh.h"
 #include "gos_visual_capture.h"
 #include "vk_render_pass_timer.h"
 #include "vk_gpu_profile.h"   // VK-GPU-ZONES: MC2_VK_GPU_SCOPE
@@ -21,7 +24,9 @@ extern bool g_terrainBiomeArid;   // mclib/terrain_init.cpp: the mission biome a
 #include "gos_vegetation.h"
 #include "Gates/render_options.h"
 #include <algorithm>
+#include <bit>
 #include <numeric>
+#include <unordered_map>
 #include "../../mclib/battle_bench_wait.h"
 #include "../../mclib/battle_bench_sink.h"
 #include "vk_island_fail_policy.h"
@@ -74,6 +79,110 @@ static int32_t resolveVisualMode(const Mc2TerrainTier1Patch& pr, bool bakeLive) 
     int32_t mode = bakeLive ? pr.visualMode : 0;
     if (mode == 1 && (pr.lodStep != 1 || pr.quadCountX * 4 + 1 > 255 || pr.quadCountY * 4 + 1 > 255)) mode = 2;
     return mode;
+}
+
+// TERRAIN-CLIFF-DISPLACE S1 (gate MC2_TERRAIN_CLIFF_DISPLACE, default on, amplitude 60): LOD0 blocks near the camera that hold impassable cliff quads draw
+// a dense mesh (visualMode 3, terrain_cliff_dense_mesh.h) that terrain_cliff_displace.slang pushes out along the macro normal. Render-only.
+// The main view only: the reflection island keeps the fine mesh and amplitude 0.
+constexpr float kCliffDisplaceRadius = 2500.0f;   // LOCKSTEP-MIRROR: CLIFF_DISPLACE_R (shaders/vulkan/terrain/terrain_cliff_displace.slang)
+// The diagonal-fitted mode-1 meshes (and the dense cliff meshes built beside them) need the CPU visual-height bake and the shore cells.
+static bool diag_meshes_live(const TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
+    return feed.visualHeightCpu && feed.visualSide > 1 && s->visualHeightReady
+        && feed.waterShoreCellsCpu
+        && static_cast<uint64_t>(feed.visualHeightBytes) >= static_cast<uint64_t>(feed.visualSide) * feed.visualSide * sizeof(float);
+}
+// concreteDetail: the frame UBO word fill_frame_ubo wrote (bit 2 = the cliff rock height is bound); cliffRockHasHeight: layer 2 alpha of that rock varies.
+static float cliffDisplaceAmp(const TerrainIsland* s, const Mc2TerrainTier1Feed& feed, int32_t concreteDetail) {
+    if (s->planar || !mc2::gate::get<"MC2_TERRAIN_CLIFF_DISPLACE">()) return 0.0f;
+    return mc2terrain::cliffDisplaceFrameAmp(static_cast<float>(mc2::gate::get<"MC2_TERRAIN_CLIFF_DISPLACE_AMP">()),
+                                             static_cast<uint32_t>(concreteDetail), s->cliffRockHasHeight, diag_meshes_live(s, feed));
+}
+
+// s->cliffRelief and s->cliffDense from the height snapshot and the keep-out upload: relief cells are the 32 wu cells of flagged cliff quads with
+// nothing to stand on; a quad is dense when any of its 16 cells has relief. A change drops the dense meshes (device idle; rare: mission load or a crater).
+static void refresh_cliff_dense(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
+    const auto* store = gos_TerrainFieldStore();
+    const uint64_t keepVersion = store ? store->reliefKeepOutVersion() : 0;
+    if ((s->cliffDenseHeightVersion == feed.heightVersion && s->cliffDenseKeepVersion == keepVersion) || !feed.heightCpu || feed.mapSide < 2) return;
+    const auto side = static_cast<uint32_t>(feed.mapSide), quads = side - 1;
+    if (feed.heightBytes < static_cast<uint64_t>(side) * side * sizeof(float)) return;
+    std::vector<uint8_t> flags(static_cast<size_t>(quads) * quads, 0);
+    for (uint32_t y = 0; y < quads; ++y)
+        for (uint32_t x = 0; x < quads; ++x) flags[static_cast<size_t>(y) * quads + x] = mc2terrain::cliffQuadFlag(feed.heightCpu, side, x, y) ? 1 : 0;
+    // No upload, or one of another map size: every flagged quad takes relief.
+    std::span<const uint8_t> keepOut;
+    if (store && store->reliefKeepOutSide() == static_cast<int>(quads) * 4) keepOut = std::span<const uint8_t>(store->reliefKeepOut());
+    std::vector<uint8_t> relief = mc2terrain::reliefCells(flags, keepOut, static_cast<int>(quads));
+    const int cellSide = static_cast<int>(quads) * 4;
+    std::vector<uint8_t> dense(static_cast<size_t>(quads) * quads, 0);
+    for (int y = 0; y < cellSide; ++y)
+        for (int x = 0; x < cellSide; ++x)
+            if (relief[static_cast<size_t>(y) * cellSide + x]) dense[static_cast<size_t>(y / 4) * quads + x / 4] = 1;
+    if (dense != s->cliffDense || relief != s->cliffRelief) {
+        if (!s->densePatchCache.empty()) { mc2vk::getOrCreateEngineVulkanContext().waitIdle("terrain_cliff_dense_rebuild"); s->densePatchCache.clear(); }
+        s->cliffDense = std::move(dense);
+        s->cliffRelief = std::move(relief);
+        s->cliffReliefSide = cellSide;
+    }
+    s->cliffDenseHeightVersion = feed.heightVersion;
+    s->cliffDenseKeepVersion = keepVersion;
+}
+
+// Per feed patch: 0, or the visualMode-3 word (mc2terrain::packCliffWord: 3 | D << 4 | four 6-bit corner weights of the relief) and its mesh. A block stays
+// dense whatever its stitch, skirt or geomorph; its own detail level only fades the relief (the corner weights), so nothing flips at a level change.
+// Returns a key of the whole selection for the record cache (0 when nothing is dense). Fills the log state: smallest corner weight of the dense blocks.
+struct CliffDenseFrame {
+    std::vector<int32_t> words; std::vector<const PatchMesh*> meshes; uint32_t blocks = 0; uint64_t tris = 0, fineTris = 0;
+    uint64_t shape = 0; int minWeight = 63;
+};
+static uint64_t select_cliff_dense(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, bool visualReady, CliffDenseFrame& out) {
+    const uint32_t n = feed.patchCount;
+    out.words.assign(n, 0); out.meshes.assign(n, nullptr); out.blocks = 0; out.tris = 0; out.fineTris = 0; out.shape = 0; out.minWeight = 63;
+    const int quads = feed.mapSide - 1;
+    if (quads <= 0 || s->cliffDense.size() != static_cast<size_t>(quads) * quads) return 0;
+    const float camX = -feed.cameraPosMC2[0], camY = feed.cameraPosMC2[2];
+    const float reach = kCliffDisplaceRadius + 128.0f;   // every point of a dense quad lies within 91 wu of its centre
+    std::vector<mc2terrain::CliffBlock> blocks(n);
+    std::vector<uint8_t> candidate(n, 0);
+    for (uint32_t i = 0; i < n; ++i) {
+        const Mc2TerrainTier1Patch& pr = feed.patches[i];
+        const bool mode1 = resolveVisualMode(pr, visualReady) == 1;
+        bool hasRelief = false, inReach = false;
+        for (int qy = 0; qy < pr.quadCountY; ++qy)
+            for (int qx = 0; qx < pr.quadCountX; ++qx) {
+                const int x = pr.blockOriginX + qx, y = pr.blockOriginY + qy;
+                if (x < 0 || y < 0 || x >= quads || y >= quads || !s->cliffDense[static_cast<size_t>(y) * quads + x]) continue;
+                hasRelief = true;
+                const float dx = (static_cast<float>(x) + 0.5f) * 128.0f - feed.halfMap - camX;
+                const float dy = feed.halfMap - (static_cast<float>(y) + 0.5f) * 128.0f - camY;
+                inReach = inReach || dx * dx + dy * dy < reach * reach;
+            }
+        // Reach does not enter f: it only decides which block builds a dense mesh (a far block keeps f = 1, its relief is out of range anyway).
+        blocks[i] = {pr.blockOriginX, pr.blockOriginY, pr.quadCountX, pr.quadCountY, hasRelief,
+                     mode1 ? mc2terrain::cliffOwnFraction(pr.ownMorph) : 0.0f};
+        if (!mode1 || !inReach) continue;
+        const PatchMesh* pm = getOrBuildDensePatch(s, pr.quadCountX, pr.quadCountY, pr.blockOriginX, pr.blockOriginY, feed.mapSide,
+                                                   feed.visualHeightCpu, feed.visualSide);
+        if (!pm) { blocks[i].f = 0.0f; continue; }   // no mesh could be made: the fine mesh draws, the shared corners go to 0
+        out.meshes[i] = pm;
+        candidate[i] = 1;
+    }
+    const std::vector<std::array<uint8_t, 4>> corners = mc2terrain::cliffCornerWeights(blocks);
+    uint64_t h = 14695981039346656037ull ^ s->cliffDenseHeightVersion ^ (s->cliffDenseKeepVersion * 0x100000001B3ull);
+    for (uint32_t i = 0; i < n; ++i) {
+        if (!candidate[i]) continue;
+        const Mc2TerrainTier1Patch& p = feed.patches[i];
+        const auto& c = corners[i];
+        if (c[0] == 0 && c[1] == 0 && c[2] == 0 && c[3] == 0) { out.meshes[i] = nullptr; continue; }   // no relief anywhere on it: the fine mesh
+        const PatchMesh* pm = out.meshes[i];
+        out.words[i] = mc2terrain::packCliffWord(pm->denseD, c[0], c[1], c[2], c[3]);
+        ++out.blocks; out.tris += pm->indexCount / 3; out.fineTris += static_cast<uint64_t>(p.quadCountX) * p.quadCountY * 32u;
+        for (int k = 0; k < 4; ++k) out.minWeight = std::min<int>(out.minWeight, c[k]);
+        out.shape = (out.shape ^ ((static_cast<uint64_t>(i) << 8) | static_cast<uint64_t>(pm->denseD))) * 1099511628211ull;
+        h = (h ^ ((static_cast<uint64_t>(i) << 32) | static_cast<uint32_t>(out.words[i]))) * 1099511628211ull;
+    }
+    if (out.blocks == 0) return 0;
+    return h | 1u;
 }
 
 extern "C" int mc2_vk_terrain_island_enabled() {
@@ -148,9 +257,7 @@ extern "C" int mc2_vk_terrain_island_prepare(int w, int h) {
 static void warm_patch_meshes(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     if (!feed.patches || feed.patchCount == 0) return;
     const bool visualReady = s->visualHeightReady && feed.visualSide > 1;
-    const bool diagLive = feed.visualHeightCpu && feed.visualSide > 1 && s->visualHeightReady
-        && feed.waterShoreCellsCpu
-        && static_cast<uint64_t>(feed.visualHeightBytes) >= static_cast<uint64_t>(feed.visualSide) * feed.visualSide * sizeof(float);
+    const bool diagLive = diag_meshes_live(s, feed);
     if (diagLive && s->diagPatchVersion != feed.visualHeightVersion) {
         if (!s->diagPatchCache.empty()) return;   // a rebake mid-load: leave the idle-wait rebuild to the draw path
         s->diagPatchVersion = feed.visualHeightVersion;
@@ -686,7 +793,9 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
             if (!d.sm) continue;
             for (int e = 0; e < 4; ++e) {
                 if (((d.skirtMask >> e) & 1u) == 0u || d.sm->edgeCount[e] == 0) continue;
-                st.recs.push_back(d.patch); st.cmds.push_back({d.sm->edgeCount[e], 1, d.sm->edgeOffset[e], 0, 0});
+                TerrainPatchConstants skirtRec = d.patch;
+                if ((skirtRec.visualMode & 15) == 3) skirtRec.visualMode = 1;   // a dense block's skirt strips are fine-mesh strips (mode 1)
+                st.recs.push_back(skirtRec); st.cmds.push_back({d.sm->edgeCount[e], 1, d.sm->edgeOffset[e], 0, 0});
                 skirtMeshOf.push_back(d.sm);
             }
         }
@@ -782,6 +891,7 @@ static bool borrow_terrain_images(TerrainIsland* s) {
     s->matNormalLayers = main->matNormalLayers;
     s->concreteDetailReady = main->concreteDetailReady;
     s->cliffRockPresent = main->cliffRockPresent;
+    s->cliffRockHasHeight = main->cliffRockHasHeight;
     return true;
 }
 
@@ -954,6 +1064,10 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     // Common frame data is staged once; only vertex patch constants vary per draw.
     TerrainFrameUBO common{};
     fill_frame_ubo(s, feed, Mc2TerrainTier1Patch{}, vkPoolLights, vkGridDim, common);
+    // TERRAIN-CLIFF-DISPLACE S1: the amplitude rides in the unused _csmPad0 word (float bits; 0 = off: the fine mesh and POM unchanged).
+    // 0 also when the rock height is not bound (fallback, pending upload, Low preset) or no dense mesh can draw (the POM share would drop).
+    const float cliffAmp = target ? 0.0f : cliffDisplaceAmp(s, feed, common.concreteDetail);
+    common._csmPad0 = std::bit_cast<int32_t>(cliffAmp);
     std::memcpy(uboSpan.ptr, &common, sizeof(common));
     // Resolve on the render owner, before record_terrain copies a deferred plan.
     // A miss uses generic immediately, even when readiness changes mid-compile.
@@ -1058,11 +1172,12 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     const clk::time_point tRender0 = clk::now();
     ZoneNamedN(zTerrRec, "VK-terrain-record-submit", true);   // VK-FLIP-FIELD-REPORT-1: CPU record+queue-submit (to fn return)
     // TERRAIN-HIRES-NEAR-DIAG: diagonal-fitted mode-1 meshes are keyed to one bake; a rebake (rare) drops them.
-    const bool diagLive = feed.visualHeightCpu && feed.visualSide > 1 && s->visualHeightReady
-        && feed.waterShoreCellsCpu
-        && static_cast<uint64_t>(feed.visualHeightBytes) >= static_cast<uint64_t>(feed.visualSide) * feed.visualSide * sizeof(float);
+    const bool diagLive = diag_meshes_live(s, feed);
     if (diagLive && s->diagPatchVersion != feed.visualHeightVersion) {
-        if (!s->diagPatchCache.empty()) { mc2vk::getOrCreateEngineVulkanContext().waitIdle("terrain_diag_patch_rebake"); s->diagPatchCache.clear(); }
+        if (!s->diagPatchCache.empty() || !s->densePatchCache.empty()) {
+            mc2vk::getOrCreateEngineVulkanContext().waitIdle("terrain_diag_patch_rebake");
+            s->diagPatchCache.clear(); s->densePatchCache.clear();
+        }
         s->diagPatchVersion = feed.visualHeightVersion;
     }
     // H8: cached per-patch records. A patch is re-resolved only when its feed record changed or the external key below changed
@@ -1071,8 +1186,25 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     if (!s->recordCache) s->recordCache = std::make_shared<TerrainRecordState>();
     TerrainRecordState& rec = *static_cast<TerrainRecordState*>(s->recordCache.get());
     const bool visualReady = s->visualHeightReady && feed.visualSide > 1;
-    const uint64_t cacheKey = (visualReady ? 1ull : 0ull) | (diagLive ? 2ull : 0ull)
+    uint64_t cacheKey = (visualReady ? 1ull : 0ull) | (diagLive ? 2ull : 0ull)
         | (diagLive ? (static_cast<uint64_t>(feed.visualHeightVersion) << 2) : 0ull);
+    // TERRAIN-CLIFF-DISPLACE S1: the dense selection moves with the camera; its key re-resolves the patches when it changes.
+    static thread_local CliffDenseFrame cliff;
+    cliff.words.clear();
+    if (cliffAmp > 0.0f && diagLive) {
+        mc2_hitch2::Scope cliffScope("terrain.cliffDense");
+        refresh_cliff_dense(s, feed);
+        if (const uint64_t cliffKey = select_cliff_dense(s, feed, visualReady, cliff)) {
+            cacheKey ^= cliffKey * 0x9E3779B97F4A7C15ull;
+            // The log has its own key: which blocks are dense and whether the smallest corner weight is 0, between, or 63 (the corner weights move every frame).
+            const uint64_t logKey = (cliff.shape * 4 + (cliff.minWeight == 0 ? 0u : cliff.minWeight >= 63 ? 2u : 1u)) | 1u;
+            if (logKey != s->cliffDenseLoggedKey) {
+                s->cliffDenseLoggedKey = logKey;
+                vlog("TERRAIN-CLIFF-DISPLACE: %u dense LOD0 blocks, %llu triangles (the fine mesh draws %llu there), amp %.1f wu, smallest corner weight %d of 63.", cliff.blocks,
+                     static_cast<unsigned long long>(cliff.tris), static_cast<unsigned long long>(cliff.fineTris), cliffAmp, cliff.minWeight);
+            }
+        }
+    }
     {
         ZoneScopedN("VKIsl.Terrain.RecordCache");
         mc2_hitch2::Scope recCacheScope("terrain.recordCache");
@@ -1081,6 +1213,15 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
                 // TERRAIN-HIRES-NEAR-1: mode 1 (LOD0) draws a 4x-density mesh whose local offsets are
                 // in bake (fine) units; uint16 indices cap it at 255x255 verts, else fall back to mode 2.
                 mc2_hitch2::Scope patchScope("terrain.patchMesh");
+                const size_t idx = static_cast<size_t>(&pr - feed.patches);
+                if (idx < cliff.words.size() && cliff.words[idx] != 0) {   // TERRAIN-CLIFF-DISPLACE S1: the dense mesh, with the block's own stitch, morph and skirt
+                    d = TerrainDraw{};
+                    d.patch = TerrainPatchConstants{pr.blockOriginX, pr.blockOriginY, pr.quadCountX, pr.quadCountY,
+                        static_cast<int32_t>(pr.edgeStitch), cliff.words[idx], pr.skirtDepth, static_cast<int32_t>(pr.morph)};
+                    d.pm = cliff.meshes[idx];
+                    if (pr.skirtDepth > 0.0f && pr.skirtEdgeMask != 0u) { d.sm = getOrBuildSkirtMesh(s, pr.quadCountX * 4, pr.quadCountY * 4, pr.lodStep); d.skirtMask = pr.skirtEdgeMask; }
+                    return true;
+                }
                 const int32_t mode = resolveVisualMode(pr, visualReady);
                 const int32_t meshQX = mode == 1 ? pr.quadCountX * 4 : pr.quadCountX;
                 const int32_t meshQY = mode == 1 ? pr.quadCountY * 4 : pr.quadCountY;

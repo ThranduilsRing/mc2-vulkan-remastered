@@ -530,7 +530,7 @@ long Terrain::update (void)
 				s_drawCmds[s_cmdCount].blockOriginX     = bm.originX;
 				s_drawCmds[s_cmdCount].blockOriginY     = bm.originY;
 				s_drawCmds[s_cmdCount].lodStep          = LOD_STEPS[bm.lodLevel];
-				s_drawCmds[s_cmdCount].quadCountsPacked = (bm.quadCountX & 0xFF) | ((bm.quadCountY & 0xFF) << 8);
+				s_drawCmds[s_cmdCount].quadCountsPacked = (bm.quadCountX & 0xFF) | ((bm.quadCountY & 0xFF) << 8) | (static_cast<int>(bm.morph) << 16);
 				// Phase 10.2: production skirt rule. A skirt only seals a real seam —
 				// an LOD-mismatch crack or a cull-boundary drop. The Phase 6 debug
 				// behavior (skirt on every edge, full depth) makes interior same-LOD

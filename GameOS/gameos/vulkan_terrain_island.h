@@ -59,6 +59,9 @@ struct Mc2TerrainTier1Patch {
     uint32_t edgeStitch;
     // terrain-sse-lod-2: geomorph word toward the next coarser level (mc2lod::packMorph). 0 = none.
     uint32_t morph;
+    // The block's own geomorph 0-255 (mclib TerrainBlockMeta::morph: 0 below 1 px of error, 255 from 2 px up or forced by a neighbour); unlike `morph`
+    // it is not the minimum over the neighbours. The cliff relief weight falls with it.
+    uint32_t ownMorph;
 };
 
 // Per-frame terrain feed (mirrors Mc2ColorPropFeed). Populated by the GL LOD-chunk

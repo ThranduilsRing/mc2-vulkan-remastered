@@ -221,6 +221,12 @@ void TerrainFieldStore::setTreePositions(std::vector<float> xy) {
     treeVersion_ = nextVersion();
 }
 
+void TerrainFieldStore::setReliefKeepOut(std::vector<uint8_t> cells, int side) {
+    reliefKeepOut_ = std::move(cells);
+    reliefKeepOutSide_ = side;
+    reliefKeepOutVersion_ = nextVersion();
+}
+
 void TerrainFieldStore::clearShoreFields() {
     shorelineMask_.texels.clear();
     shorelineMask_.width = 0;

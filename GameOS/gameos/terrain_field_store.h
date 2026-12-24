@@ -118,6 +118,13 @@ public:
     const std::vector<float>& treePositions() const { return treeXY_; }
     uint64_t treeVersion() const { return treeVersion_; }
 
+    // Cliff relief keep-out of the loaded mission: one byte per 32 wu cell (side = 4 * quads), 1 = no relief there (something to stand on: passable
+    // ground, road, cement, building, tree). Uploaded once per map load; a new version on every set.
+    void setReliefKeepOut(std::vector<uint8_t> cells, int side);
+    const std::vector<uint8_t>& reliefKeepOut() const { return reliefKeepOut_; }
+    int reliefKeepOutSide() const { return reliefKeepOutSide_; }
+    uint64_t reliefKeepOutVersion() const { return reliefKeepOutVersion_; }
+
     // The cement / road overlay atlas of the loaded mission (RGBA8, R first), as the GL atlas was uploaded. Rejected (with a log
     // line, previous image kept) on a null or out-of-range size.
     bool setCementAtlas(const uint8_t* rgba, int width, int height);
@@ -171,6 +178,9 @@ private:
     FieldImage<uint8_t> cementAtlas_;
     std::vector<float> treeXY_;
     uint64_t treeVersion_ = 0;
+    std::vector<uint8_t> reliefKeepOut_;
+    int reliefKeepOutSide_ = 0;
+    uint64_t reliefKeepOutVersion_ = 0;
     ColormapAtlas colormapAtlas_;
     MaterialNormalArray materialNormals_;
     MaterialNormalArray bakedDetail_;

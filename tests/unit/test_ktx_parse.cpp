@@ -353,6 +353,23 @@ TEST_CASE("ktxStackBc7Layers: level-major layout, authored chain kept, mismatche
     CHECK_FALSE(RenderCore::ktxStackBc7Layers({}));
 }
 
+// The cliff rock height guard (import_concrete_detail) decodes layer 2 of the stacked array: that is the rock layer, not layer 0 or 1.
+TEST_CASE("ktxDecodeBlocksToRgba8: layer 2 of a stacked array decodes to layer 2") {
+    const RenderCore::KtxImage layers[3] = {bc7Layer(16, 0x10), bc7Layer(16, 0x20), bc7Layer(16, 0x30)};
+    const auto array = RenderCore::ktxStackBc7Layers(layers);
+    REQUIRE(array);
+    for (int level : {0, 2}) {
+        std::vector<uint8_t> alone[3], stacked[3];
+        for (uint32_t layer = 0; layer < 3; ++layer) {
+            REQUIRE(RenderCore::ktxDecodeBc7ToRgba8(layers[layer], level, alone[layer]));
+            REQUIRE(RenderCore::ktxDecodeBlocksToRgba8(*array, level, stacked[layer], nullptr, nullptr, layer));
+            CHECK(stacked[layer] == alone[layer]);
+        }
+        CHECK(stacked[2] != stacked[0]);
+        CHECK(stacked[2] != stacked[1]);
+    }
+}
+
 // The packed-asset format (tools/assets/pack_assets.py): lossless RGBA8, Zstd supercompression, one frame per level.
 TEST_CASE("ktx2: a Zstd-supercompressed RGBA8 chain decodes to exactly its source texels") {
     // Zstd frames holding one raw block: magic, single-segment descriptor, content size, block header (last, raw, size).

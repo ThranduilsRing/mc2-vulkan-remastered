@@ -1,6 +1,15 @@
 {
   "defines": [],
-  "descriptors": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 18,
+      "class": "textures",
+      "name": "u_concreteDetail",
+      "set": 0,
+      "type": "sampler2DArray"
+    }
+  ],
   "outputs": [],
   "shader": "shaders/vulkan/terrain_tier1.vert",
   "ssbos": [

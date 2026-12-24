@@ -1361,6 +1361,8 @@ TERRAIN-CLIFF-DEBUG: bounded debug-viz for the LOD-chunk terrain cliff material 
 
 SLICE 3: near-field cliff tessellation on the LOD-chunk terrain path. 3a = plumbing (GL_PATCHES + pass-through TCS/TES, NO displacement, output-preserving). Default-OFF stays GL_TRIANGLES, byte-identical.
 
+Vulkan reuse (TERRAIN-CLIFF-DISPLACE S1, 2026-12): the name now gates the dense LOD0 cliff mesh displaced along the macro normal (terrain_cliff_displace.slang); MC2_TERRAIN_CLIFF_DISPLACE_AMP sets the relief in world units. Turned on by default at amplitude 60 on 2026-12-22 (owner approved the look); MC2_TERRAIN_CLIFF_DISPLACE=0 restores the flat cliffs. The GL tess knob MC2_TERRAIN_CLIFF_DISPLACE_MAXTESS stays retired.
+
 ## MC2_TERRAIN_CLIFF_DISPLACE_MAXTESS
 
 > historical registry text; defaults here are NOT current (see `Gates/gate_table.cpp`)

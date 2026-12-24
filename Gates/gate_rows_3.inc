@@ -131,6 +131,10 @@ P("MC2_TERRAIN_CACHE_DETAIL", Int, 2, "terrain", "", "TERRAIN-CACHE-PROTO: near 
 P("MC2_TERRAIN_CACHE_L1_MUL", Int, 4, "terrain", "", "TERRAIN-CACHE-PROTO: level 1 texel as a multiple of the finest texel (4 = prior; lower = finer ground detail beyond the near window).", clampRange(1, 8) | passthrough | verified),
 P("MC2_TERRAIN_CACHE_LIVE_REACH", Int, 2, "terrain", "", "TERRAIN-CACHE-PROTO: live detail reach: 0 finest texel only, 1 to level 1 (LOD1 chunks), 2 to level 2 (LOD2 too, default); fades at the edge.", clampRange(0, 2) | passthrough | verified),
 P("MC2_TERRAIN_CACHE_TEXEL", Int, 50, "terrain", "", "TERRAIN-CACHE-PROTO: finest cache texel in 1/100 world unit.", clampRange(12, 400) | passthrough | verified),
+// TERRAIN-CLIFF-DISPLACE S1: dense LOD0 cliff blocks (visualMode 3) displaced along the macro normal in terrain_cliff_displace.slang.
+// Render-only; on by default at amplitude 60 (owner 12-22); =0 restores the flat cliffs. history: docs/gate-history.md#MC2_TERRAIN_CLIFF_DISPLACE (the old GL tess spike reused the name).
+L(Lead0Kill, "MC2_TERRAIN_CLIFF_DISPLACE", Bool, true, "terrain", "", "TERRAIN-CLIFF-DISPLACE S1: vertex relief on impassable cliffs within 2500 wu (dense LOD0 mesh, 8 wu a vertex). Main view only.", verified),
+P("MC2_TERRAIN_CLIFF_DISPLACE_AMP", Float, 60.0, "terrain", "", "TERRAIN-CLIFF-DISPLACE S1: outward cliff relief amplitude, world units (0 = off).", passthrough | clampRange(0.0, 64.0) | verified),
 // GATE-REGISTRATION-BACKFILL-1 (terrain-V2 catch-up): register terrain-V2
 // arc gates flagged UNREGISTERED by check-new-gates / check-env-registry.
 // TERRAIN-CONTROLMAP-SAMPLE-1: authored RGBA control-map override replacing

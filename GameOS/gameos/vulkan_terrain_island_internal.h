@@ -78,6 +78,7 @@ struct PatchMesh {
     mc2vk::OwnedBuffer vbo;
     mc2vk::OwnedBuffer ibo;
     uint32_t      indexCount = 0;
+    int           denseD = 0;   // TERRAIN-CLIFF-DISPLACE S1: visualMode-3 subdivision (0 = not a dense mesh)
 };
 
 // VK-TERRAIN-SKIRT (rung 4): a cached skirt-strip mesh (VK-owned VBO/IBO), keyed by
@@ -331,6 +332,8 @@ struct TerrainIsland : mc2vk::IslandState {
     std::string   concreteDetailPendingRockKey; // the pending array's rock pair; becomes concreteDetailRockKey at the swap
     bool          concreteDetailPendingCliffRock = false;   // the pending array's cliffRockPresent; applied at the swap
     bool          cliffRockPresent = false;     // TERRAIN-CLIFF-ROCK: layers 2/3 of the bound concrete detail array hold the rock set
+    bool          concreteDetailPendingRockHeight = false;   // the pending array's cliffRockHasHeight; applied at the swap
+    bool          cliffRockHasHeight = false;   // layer 2 alpha of the rock really varies (a flat height would swell every cliff evenly)
     mc2vk::ResidentTextureRef concreteDetailPending;   // uploading; swapped in (and bound) only once the residency service reports it ready
 
     // Per-patch dynamic UBO (one 512B slot per LOD0 patch this frame; 512 is a multiple
@@ -364,6 +367,17 @@ struct TerrainIsland : mc2vk::IslandState {
     // valid for one bake version; cleared (device idle) when the bake changes.
     std::unordered_map<uint64_t, PatchMesh> diagPatchCache;
     uint64_t      diagPatchVersion = UINT64_MAX;
+    // TERRAIN-CLIFF-DISPLACE S1 (gate MC2_TERRAIN_CLIFF_DISPLACE, default on): visualMode-3 cliff meshes (key: span + block origin; D is
+    // derived), dropped with diagPatchCache and when the relief cells change. cliffRelief = per 32 wu cell (cliffReliefSide wide), 1 when
+    // the cell takes relief (a flagged cliff quad with nothing to stand on); cliffDense = per coarse quad, 1 when any of its 16 cells does;
+    // cliffDenseHeightVersion / cliffDenseKeepVersion = the height snapshot and keep-out upload they were built from.
+    std::unordered_map<uint64_t, PatchMesh> densePatchCache;
+    std::vector<uint8_t> cliffDense;
+    std::vector<uint8_t> cliffRelief;
+    int           cliffReliefSide = 0;
+    uint64_t      cliffDenseHeightVersion = UINT64_MAX;
+    uint64_t      cliffDenseKeepVersion = UINT64_MAX;
+    uint64_t      cliffDenseLoggedKey = 0;
     std::unordered_map<uint32_t, SkirtMesh> skirtCache;  // VK-TERRAIN-SKIRT (rung 4)
 
     mc2vk::OwnedCommandPool     cpool;   // one-shot command buffers only (allocated and freed per use)
@@ -449,6 +463,10 @@ bool replace_host_buffer(TerrainIsland* s, mc2vk::OwnedBuffer& buf, VkDeviceSize
 const PatchMesh* getOrBuildPatch(TerrainIsland* s, int qcX, int qcY, int lodStep,
                                  const float* fine = nullptr, int fineSide = 0, int originX = 0, int originY = 0);
 const SkirtMesh* getOrBuildSkirtMesh(TerrainIsland* s, int qcX, int qcY, int lodStep);
+// TERRAIN-CLIFF-DISPLACE S1: the visualMode-3 mesh of an LOD0 block (terrain_cliff_dense_mesh.h), D in *outD; nullptr when the block has no
+// dense quad or does not fit UINT16 at D = 2. `fine` (may be null) picks the fine mesh's quad diagonals, as getOrBuildPatch does.
+const PatchMesh* getOrBuildDensePatch(TerrainIsland* s, int qcX, int qcY, int originX, int originY, int mapSide,
+                                      const float* fine, int fineSide);
 void write_descriptors(TerrainIsland* s, int parity = -1);
 bool ensure_height_capacity(TerrainIsland* s, VkDeviceSize bytes);
 // Re-points set[par]'s ring bindings (0 UBO, 11-13 light pool) at the buffers this frame's spans live in.

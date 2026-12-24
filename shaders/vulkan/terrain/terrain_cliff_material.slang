@@ -8,6 +8,7 @@
 // TERRAIN-READS-3: cliff displacement constant 1 (UBO concreteDetail bit 32; spec 37 in specialized pipelines).
 [[vk::constant_id(37)]] const int kSp_cliffFlat = -1;
 #define TS_cliffFlat (kSp_cliffFlat < 0 ? (uT.concreteDetail & 32) != 0 : kSp_cliffFlat != 0)
+#include "terrain_cliff_displace.slang"   // CR_TS, crTerrainCliff
 // Cliff material (triplanar POM + CC0 rock layer) split out of terrain_tier1.frag to keep it under the shader line ratchet.
 // Included mid-file: depends on mv_sampleAntiTileArr, the set-0 resources and uT from terrain_frame_vk.glsl.
 // Cliff faces: triplanar parallax-occlusion march of ONE world plane (GL terrain_lod_chunk.frag cliffParallaxPlane). viewPlane is the view
@@ -69,7 +70,7 @@ void mv_cliffMaterial(float3 macroN, float3 planeLod, float blocked, inout float
     float3  camW = mc2ToRender(uT.cameraPosMC2.xyz);
     float3  Vw   = normalize(camW - wp);   // fragment -> eye, MC2 world
     float relief = 1.0 - smoothstep(0.0, 4.0, dot(planeLod, wn));
-    float depth = MATV_CLIFF_POM_DEPTH / ts * relief;
+    float depth = MATV_CLIFF_POM_DEPTH / ts * relief * (1.0 - v_cliffShare);   // TERRAIN-CLIFF-DISPLACE: the vertex relief carries share v_cliffShare
     float steps = MATV_CLIFF_POM_STEPS;
     float2 vpX = Vw.yz / max(abs(Vw.x), 0.30);
     float2 vpY = Vw.xz / max(abs(Vw.y), 0.30);
@@ -108,17 +109,7 @@ void mv_cliffMaterial(float3 macroN, float3 planeLod, float blocked, inout float
 // tools/mc2texcook/cook_cliff_rock.py) on steep macro faces. The colormap smears vertically there, so the face colour becomes a
 // palette tone (colormap taps around the face, pulled toward the mission's rock tint) times the scan's albedo ratio: MC2's colours,
 // real rock structure. Height-blended into the slope transition. `wpDx`/`wpDy` = screen derivatives of the world position (uniform flow).
-#define CR_TS uT.normalCliffPeriod
-// Terrain-only MOVE rule (EditorData_save.cpp); object footprints never select rock.
-float crTerrainCliff(float2 xy) {
-    float2 q = float2(xy.x + uT.halfMap, uT.halfMap - xy.y) / 128.0 - 0.5;
-    q = clamp(q, 0.0, float(uT.mapSide - 2));
-    float2 f = smoothstep(float2(0.0), float2(1.0), frac(q));
-    // The gradient texture has a one-vertex border. Gather the four raw
-    // flags so the transition retains its smoothstep weights.
-    float4 cliff = u_macroGradient.GatherAlpha((floor(q) + 2.0) / float(uT.mapSide + 2));   // GLSL textureGather(.., 3): Slang's Gather(uv, 3) would be an offset on the RED channel
-    return lerp(lerp(cliff.w, cliff.z, f.x), lerp(cliff.x, cliff.y, f.x), f.y);
-}
+// CR_TS and crTerrainCliff (the terrain-only MOVE rule): terrain_cliff_displace.slang.
 #define CN_TS uT.normalSlopePeriod
 #ifndef TERRAIN_COMPATIBILITY
 // GroundRockLook bit 4: parallax of the ground rock from its layer height (alpha), the cliff march's loop on the flat plane. The shift

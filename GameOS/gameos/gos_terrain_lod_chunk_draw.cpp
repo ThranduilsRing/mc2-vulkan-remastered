@@ -51,6 +51,7 @@ void gos_TerrainLodChunk_SubmitDrawCommands(
         p.quadCountX = qcX;
         p.quadCountY = qcY;
         p.lodStep = cmd.lodStep;
+        p.ownMorph = static_cast<uint32_t>(cmd.quadCountsPacked >> 16) & 0xFFu;
         p.skirtDepth = skirts && skirtDepths ? skirtDepths[i] : 0.0f;
         p.skirtEdgeMask = skirts && skirtEdgeMasks ? skirtEdgeMasks[i] : 0u;
         // TERRAIN-HIRES-NEAR-1: LOD0 draws the bake at 4x vertex density (mode 1), coarser

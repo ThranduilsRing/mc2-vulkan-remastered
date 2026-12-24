@@ -10,7 +10,7 @@ struct TerrainDrawCommand {
     int blockOriginX;      // vertex-grid X origin = blockX * 20
     int blockOriginY;      // vertex-grid Y origin = blockY * 20
     int lodStep;           // one of {1, 2, 4, 5, 10, 20}
-    int quadCountsPacked;  // (quadCountX & 0xFF) | ((quadCountY & 0xFF) << 8)
+    int quadCountsPacked;  // (quadCountX & 0xFF) | ((quadCountY & 0xFF) << 8) | (the block's own geomorph 0-255 << 16)
 };
 static_assert(sizeof(TerrainDrawCommand) == 16, "TerrainDrawCommand must be 16 bytes");
 
@@ -134,6 +134,10 @@ void gos_TerrainLodChunk_UploadControlMap(const unsigned char* rgba, int side);
 
 // Tree placements of the loaded mission (count world (x,y) float pairs): the terrain forest-floor layer is driven from them.
 void gos_TerrainLodChunk_UploadTreePositions(std::span<const float> xy);
+
+// Cliff relief keep-out of the loaded mission: side x side bytes (side = 4 * the map's quads, one per 32 wu cell), 1 = a cell with something to
+// stand on (walkable ground, road, cement, building, tree) that takes no cliff relief. Once per map load.
+void gos_TerrainLodChunk_UploadReliefKeepOut(std::span<const uint8_t> cells, int side);
 
 // TERRAIN-OVERLAY-V2-PARITY-1: upload the authored cement/pad/runway overlay
 // sidecar as a GL_RGBA8 2D texture (arbitrary WxH, NOT tied to vertex grid)

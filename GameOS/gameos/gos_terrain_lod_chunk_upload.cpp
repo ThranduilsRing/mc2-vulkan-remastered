@@ -111,6 +111,11 @@ void gos_TerrainLodChunk_UploadTreePositions(std::span<const float> xy)
     if (auto* store = gos_TerrainFieldStore()) store->setTreePositions(std::vector<float>(xy.begin(), xy.end()));
 }
 
+void gos_TerrainLodChunk_UploadReliefKeepOut(std::span<const uint8_t> cells, int side)
+{
+    if (auto* store = gos_TerrainFieldStore()) store->setReliefKeepOut(std::vector<uint8_t>(cells.begin(), cells.end()), side);
+}
+
 void gos_TerrainLodChunk_UploadControlMap(const unsigned char* rgba, int side)
 {
     if (auto* store = gos_TerrainFieldStore()) (void)store->setControlMap(rgba, side);

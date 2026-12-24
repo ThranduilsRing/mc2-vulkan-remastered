@@ -8,6 +8,7 @@
 #include "Gates/gate_cold.h"
 #include "Gates/render_options.h"
 #include "terrain_diagonal.h"
+#include "terrain_cliff_dense_mesh.h"
 #include "vk_dynamic_rendering.h"
 #include <cstdlib>
 #include "hitch_stats.h"
@@ -133,6 +134,65 @@ const PatchMesh* getOrBuildPatch(TerrainIsland* s, int qcX, int qcY, int lodStep
 
     if (fine) return &(s->diagPatchCache[dkey] = std::move(pm));
     return &(cache[key] = std::move(pm));
+}
+
+// TERRAIN-CLIFF-DISPLACE S1: dense quads from s->cliffDense ((mapSide-1)^2 coarse quads), diagonals as getOrBuildPatch's `fine` path.
+const PatchMesh* getOrBuildDensePatch(TerrainIsland* s, int qcX, int qcY, int originX, int originY, int mapSide,
+                                      const float* fine, int fineSide) {
+    const PatchMesh* result = nullptr;
+    const int quads = mapSide - 1;
+    const bool valid = qcX > 0 && qcY > 0 && quads > 0 && s->cliffDense.size() == static_cast<size_t>(quads) * quads;
+    const uint64_t key = static_cast<uint64_t>(qcX & 0xFFFF) | (static_cast<uint64_t>(qcY & 0xFFFF) << 16)
+                       | (static_cast<uint64_t>(originX & 0xFFFF) << 32) | (static_cast<uint64_t>(originY & 0xFFFF) << 48);
+    const auto cached = valid ? s->densePatchCache.find(key) : s->densePatchCache.end();
+    if (valid && cached != s->densePatchCache.end()) {
+        const auto& [cacheKey, mesh] = *cached;
+        result = mesh.indexCount != 0 ? &mesh : nullptr;
+    } else if (valid) {
+    const auto denseQuad = [&](int qx, int qy) {
+        const int x = originX + qx, y = originY + qy;
+        return x >= 0 && y >= 0 && x < quads && y < quads && s->cliffDense[static_cast<size_t>(y) * quads + x] != 0;
+    };
+    bool any = false;
+    for (int qy = 0; qy < qcY && !any; ++qy)
+        for (int qx = 0; qx < qcX && !any; ++qx) any = denseQuad(qx, qy);
+    const auto fineH = [&](int lx, int ly) {
+        const int fx = std::clamp(originX * 4 + lx, 0, fineSide - 1), fy = std::clamp(originY * 4 + ly, 0, fineSide - 1);
+        return fine[static_cast<size_t>(fx) + static_cast<size_t>(fy) * static_cast<size_t>(fineSide)];
+    };
+    const auto splitTrBl = [&](int fx, int fy) {
+        return fine && mc2terrain::quadSplitsTrBl(fineH(fx, fy), fineH(fx + 1, fy), fineH(fx, fy + 1), fineH(fx + 1, fy + 1));
+    };
+    // Foot distance of a lattice vertex (1/D fine units from the block origin), from the global relief cells: both sides of a block edge agree.
+    const auto foot = [&](int lx, int ly, int D) {
+        return mc2terrain::cliffFootDistance(s->cliffRelief, s->cliffReliefSide, (static_cast<float>(originX) * 4.0f + static_cast<float>(lx) / static_cast<float>(D)) * 32.0f,
+                                             (static_cast<float>(originY) * 4.0f + static_cast<float>(ly) / static_cast<float>(D)) * 32.0f);
+    };
+    const std::optional<mc2terrain::DenseMesh> built = any ? mc2terrain::buildCliffDenseMeshFallback(qcX, qcY, denseQuad, splitTrBl, foot) : std::nullopt;
+    PatchMesh& pm = s->densePatchCache[key];   // a miss (no dense quad, or over UINT16 at D = 2) is cached as indexCount 0
+    if (built) {
+    const mc2terrain::DenseMesh& dm = *built;
+    mc2_hitch2::Scope hitchAlloc("patch.alloc");
+    const VkDeviceSize vboBytes = dm.verts.size() * sizeof(LocalVertex);
+    const VkDeviceSize iboBytes = dm.indices.size() * sizeof(uint16_t);
+    static_assert(sizeof(mc2terrain::DenseVertex) == sizeof(LocalVertex));
+    if (!make_buffer(s, pm.vbo, vboBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true, "terrain.densePatch.vbo") ||
+        !make_buffer(s, pm.ibo, iboBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, true, "terrain.densePatch.ibo")) {
+        s->densePatchCache.erase(key);
+    } else {
+    { void* p = nullptr;
+      if (vmaMapMemory(s->allocator, pm.vbo.allocation(), &p) == VK_SUCCESS) {
+          std::memcpy(p, dm.verts.data(), static_cast<size_t>(vboBytes)); vmaUnmapMemory(s->allocator, pm.vbo.allocation()); } }
+    { void* p = nullptr;
+      if (vmaMapMemory(s->allocator, pm.ibo.allocation(), &p) == VK_SUCCESS) {
+          std::memcpy(p, dm.indices.data(), static_cast<size_t>(iboBytes)); vmaUnmapMemory(s->allocator, pm.ibo.allocation()); } }
+    pm.indexCount = static_cast<uint32_t>(dm.indices.size());
+    pm.denseD = dm.D;
+    result = &pm;
+    }
+    }
+    }
+    return result;
 }
 
 // VK-TERRAIN-SKIRT (rung 4): build (or fetch cached) a skirt-strip mesh for
@@ -454,6 +514,7 @@ void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[27]) {
     // Material weights, sampled with the macro atlas coordinates (FS).
     b[11].binding = 15; b[11].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     b[11].descriptorCount = 1; b[11].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    // TERRAIN-CLIFF-DISPLACE S1: 18 (concrete detail, cliff height in layer 2 alpha) is also read by the visualMode-3 vertex displacement.
     b[12].binding = 16; b[12].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     b[12].descriptorCount = 1; b[12].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     b[13].binding = 17; b[13].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -463,7 +524,7 @@ void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[27]) {
     b[15].binding=25; b[15].descriptorType=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     b[15].descriptorCount=1; b[15].stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT;
     b[16].binding = 18; b[16].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    b[16].descriptorCount = 1; b[16].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    b[16].descriptorCount = 1; b[16].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     // LOCAL-LIGHTS-2: binding 19 = local-light shadow atlas (D16, plain sampler2D + gather; FS).
     b[17].binding = 19; b[17].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     b[17].descriptorCount = 1; b[17].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
