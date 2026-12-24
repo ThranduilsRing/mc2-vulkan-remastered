@@ -251,6 +251,12 @@ static void logAblFunctionTableCapacity (void)
 	fflush(stdout);
 }
 
+// Item 1173: a script steers how ONE unit fights (docs/modding/abl-script-functions.md). Registration order is state: append only.
+void addUnitSteeringFunctions (void) {
+
+	ABLi_addFunction("setunitgunnery",        false, "ii",     "i", execSetUnitGunnery);
+}
+
 void initABL (void) {
 
 	abl::resetEventBudgets();
@@ -587,7 +593,7 @@ void initABL (void) {
 	ABLi_addFunction("iscurtacordermoveorder", false, nullptr, "b", execIsCurTacOrderMoveOrder);
 	ABLi_addFunction("getcurtacordertime",   false, nullptr,  "r",  execGetCurTacOrderTime);
 	ABLi_addFunction("clearmoveorders",      false, nullptr,  nullptr, execClearMoveOrdersOmni);
-
+	addUnitSteeringFunctions();
 
 	logAblFunctionTableCapacity();
 }
