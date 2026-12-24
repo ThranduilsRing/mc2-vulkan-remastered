@@ -372,7 +372,7 @@ bool ensure_height_capacity(TerrainIsland* s, VkDeviceSize bytes) {
     return true;
 }
 
-void sync_ring_bindings(TerrainIsland* s, uint32_t par, const mc2vk::FrameAlloc& ubo, const mc2vk::FrameAlloc (&lp)[3]) {
+void sync_ring_bindings(TerrainIsland* s, uint32_t par, const mc2vk::FrameAlloc& ubo, const TerrainFrameUBO& frame, const mc2vk::FrameAlloc (&lp)[3]) {
     if (s->ringBound[par][0] != ubo.buffer) {
         mc2vk::writeDynamicBinding(s->device, s->set[par], 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, ubo.buffer, sizeof(TerrainFrameUBO));
         s->ringBound[par][0] = ubo.buffer;
@@ -387,11 +387,9 @@ void sync_ring_bindings(TerrainIsland* s, uint32_t par, const mc2vk::FrameAlloc&
     // Published after the ring writes so the revision covers them (consumers copy this set's bindings by revision).
     s->groundFrame = {s->set[par], {static_cast<uint32_t>(ubo.offset), static_cast<uint32_t>(lp[0].offset), static_cast<uint32_t>(lp[1].offset), static_cast<uint32_t>(lp[2].offset)}, s->setRev[par]};
     // Derived from the UBO being bound (the overlay stages its own copy), so no caller can leave them at their defaults.
-    TerrainFrameUBO bound;
-    std::memcpy(&bound, ubo.ptr, sizeof bound);
-    s->groundFrame.visualWaterEligible = bound.visualMode != 0 && bound.visualSide > 1;
+    s->groundFrame.visualWaterEligible = frame.visualMode != 0 && frame.visualSide > 1;
     const auto [fogWidth, fogHeight] = s->fogHeightTexture.extent();
-    const auto mapSide = static_cast<uint32_t>(bound.mapSide);
+    const auto mapSide = static_cast<uint32_t>(frame.mapSide);
     if (mapSide > 0 && fogWidth == mapSide && fogHeight == mapSide) {
         s->groundFrame.fogHeightView = s->fogHeightTexture.view();
         s->groundFrame.fogHeightVersion = s->heightVersionCopied;
