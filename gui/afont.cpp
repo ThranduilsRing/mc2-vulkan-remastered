@@ -4,13 +4,32 @@
 
 #include"afont.h"
 #include"mclib.h"
-#include"platform_mbstring.h"
+#include "mc2str.h"
+#include "text_wrap.h"
+#include "platform_mbstring.h"
 #include "Gates/gate.h"
+
+namespace {
+
+struct TextExtent
+{
+	DWORD width = 0;
+	DWORD height = 0;
+};
+
+// Measure using the attributes already selected by the caller.
+TextExtent measureText( mc2::czstring text )
+{
+	TextExtent extent;
+	gos_TextStringLength( &extent.width, &extent.height, text );
+	return extent;
+}
+
+} // namespace
 
 aFont::aFont()
 {
 	gosFont = 0;
-	fontName[0] = 0;
 	resID = 0;
 	size = 1;
 }
@@ -57,33 +76,6 @@ static const char* mc2HudReadabilityFontOverride(long resourceID)
 	}
 }
 
-long aFont::init( const char* newFontName )
-{
-	destroy();
-	gosFont = 0;
-
-	strcpy( fontName, newFontName );
-	char path[256];
-
-	char* pStr = strstr( fontName, "," );
-	if ( pStr )
-	{
-		size = atoi( pStr + 1 );
-	}
-
-
-	strcpy( path, "assets" PATH_SEPARATOR "graphics" PATH_SEPARATOR );
-	strcat( path, fontName );
-	S_strlwr( path );
-	gosFont = gos_LoadFont( path );
-
-	if ( gosFont )
-		return 0;
-
-	return FONT_NOT_LOADED;
-
-}
-
 long aFont::init( long resourceID )
 {
 	destroy();
@@ -107,173 +99,38 @@ aFont::~aFont()
 
 unsigned long aFont::height( ) const
 {
-	DWORD width, height;
-	gos_TextSetAttributes (gosFont, 0, size, false, true, false, false);
-	gos_TextStringLength(&width,&height,"ABCDE");
-	return height;
-}
-
-void	aFont::getSize( DWORD& width, DWORD& height, const char* pText )
-{
-	gos_TextSetAttributes (gosFont, 0, size, false, true, false, false);
-	gos_TextStringLength(&width,&height,pText);
-
-}
-
-
-unsigned long aFont::height( const char* st, int areaWidth ) const
-{
-	DWORD width, height;
-	gos_TextSetAttributes (gosFont, 0, size, false, true, false, false);
-	gos_TextSetRegion( 0, 0, areaWidth, Environment.screenHeight );
-	gos_TextStringLength(&width,&height,st);
-
-	DWORD lineCount = 1;
-
-	if ( width > areaWidth - 1 )
-	{
-		DWORD curLineWidth = 0;
-
-		gosASSERT( strlen( st) < 2048 );
-
-		
-		char pLine[2048]; // should be more than adequate
-
-		char* pLastWord = (char*)st;
-		char* pTmp = (char*)st;
-		char* pTmpLine = (char*)pLine;
-
-		int lineStart = 0;
-		int numberOfWordsPerLine = 0;
-
-
-		bool bHasSpaces = true;
-		if (  !strstr( st, " " ) )
-		{
-			if ( !strstr( st, "\n" ) )
-				bHasSpaces = false;
-		}
-
-		// stop before pLine can overflow (strlen < 2048 is only asserted in debug builds)
-		while( *pTmp != '\0' && pTmpLine < pLine + sizeof( pLine ) - 2 )
-		{
-			if ( *pTmp == '\n' )
-			{
-				lineCount++;
-				numberOfWordsPerLine = 0;
-				curLineWidth = 0;	
-				pTmpLine = pLine;
-				pLastWord = pTmp+1;
-				lineStart = pLastWord - st;
-			}
-			else if ( !bHasSpaces )
-			{
-				if ( pTmp > st )
-				{
-					char tmp = *(pTmp-1);
-					if ( !isleadbyte( tmp ) )
-					{
-						*(pTmpLine) = '\0';
-						gos_TextStringLength( &curLineWidth, &height, pLine );
-						if ( curLineWidth > areaWidth )
-						{
-							lineCount++;
-							// a single glyph wider than the area: keep it, else the same glyph is re-measured forever
-							if ( pTmpLine > pLine + 1 )
-								pTmp--;
-							lineStart = pTmpLine - pLine;
-							pTmpLine = pLine;
-							curLineWidth = 0;
-							numberOfWordsPerLine = 0;
-						}
-
-					}
-					
-				
-				}
-			}
-
-			else if ( isspace( *pTmp ) )
-			{
-				*(pTmpLine) = '\0';
-				gos_TextStringLength( &curLineWidth, &height, pLine );
-				if ( curLineWidth > areaWidth )
-				{
-					int last_word_offset = pLastWord - st - lineStart;
-					pLine[last_word_offset] = '\0';
-					//gos_TextStringLength( &curLineWidth, &height, pLastWord );
-					gos_TextStringLength( &curLineWidth, &height, pLine);
-					if ( numberOfWordsPerLine == 0 || curLineWidth > areaWidth )
-					{
-						static bool firstTime = true;
-						if (firstTime)
-						{
-							Assert( true, 0, "this list box item contains a word of greater "
-									" area than the list box, giving up" );
-							firstTime = false;
-						}
-						/*There are times when you just can't guarantee that this won't occur,
-						so we have to just continue and deal with it.*/
-						//return height;
-
-						pLastWord = pTmp;
-					} else {
-						//SPEW(("DBG", "line: %s\n", pLine));
-					}
-					lineCount++;
-					pTmpLine = pLine;
-					pTmp = pLastWord;
-					curLineWidth = 0;
-					numberOfWordsPerLine = 0;
-					lineStart = pLastWord - st;
-
-				}
-		
-				pLastWord = pTmp;
-				numberOfWordsPerLine++;
-			}
-
-
-			*pTmpLine = *pTmp;
-			if ( isleadbyte( *pTmpLine ) )
-			{
-				*(pTmpLine+1) = *(pTmp+1);
-			}
-
-			pTmpLine = (char*)_mbsinc( (unsigned char*)pTmpLine );
-			pTmp = (char*)_mbsinc( (unsigned char*)pTmp );
-		}
-
-		// one last check
-		*pTmpLine = '\0';
-		gos_TextStringLength( &curLineWidth, &height, pLine );
-		if ( curLineWidth > areaWidth )
-		{
-			lineCount++;
-		}
-
-		if ( *pTmp == '\0')
-			lineCount++;	
-	}
-
-	gos_TextStringLength( &width, &height, "A" );
-
-	return (height) * lineCount ;
+	gos_TextSetAttributes(gosFont, 0, size, false, true, false, false);
+	return measureText( "ABCDE" ).height;
 }
 
 unsigned long aFont::width( const char* st ) const
 {
-	DWORD width, height;
-	gos_TextSetAttributes (gosFont, 0, size, false, true, false, false);
-	gos_TextStringLength(&width,&height,st);
-	return width;
+	gos_TextSetAttributes(gosFont, 0, size, false, true, false, false);
+	return measureText( st ).width;
 }
 
-long aFont::load( const char* fontName )
+void aFont::getSize( DWORD& textWidth, DWORD& textHeight, const char* text )
 {
-	destroy();
+	gos_TextSetAttributes(gosFont, 0, size, false, true, false, false);
+	const TextExtent extent = measureText( text );
+	textWidth = extent.width;
+	textHeight = extent.height;
+}
 
-	return init( fontName );
+unsigned long aFont::height( const char* st, int areaWidth ) const
+{
+	gos_TextSetAttributes(gosFont, 0, size, false, true, false, false);
+	const auto widthOf = []( std::string_view piece ) {
+		return measureText( std::string( piece ).c_str() ).width;
+	};
+	gos_TextSetRegion( 0, 0, areaWidth, Environment.screenHeight );
+	const auto step = [st](std::size_t at) {
+        const auto* byte = reinterpret_cast<const unsigned char*>(st) + at;
+        return at + static_cast<std::size_t>(_mbsinc(byte) - byte);
+    };
+    const auto lead = [](unsigned char byte) { return isleadbyte(byte) != 0; };
+    const auto lines = mc2::gui::wrappedLineCount(mc2::str::from_c(st), areaWidth, widthOf, step, lead);
+    return lines * measureText("A").height;
 }
 
 void aFont::destroy()
@@ -283,23 +140,20 @@ void aFont::destroy()
 
 	gosFont = 0;
 	resID = 0;
-	fontName[0] = 0;
-
 }
 
-void aFont::render( const char* text, int xPos, int yPos, int areaWidth, int areaHeight, 
-				   DWORD color, bool bBold, int alignment )
+void aFont::render( const char* text, int xPos, int yPos,
+	int areaWidth, int areaHeight,
+	DWORD foreground, bool boldText, int alignment )
 {
-	gos_TextSetAttributes( gosFont, color, size, true, true, bBold, false, alignment );
-	
+	gos_TextSetAttributes( gosFont, foreground, size, true, true, boldText, false, alignment );
 	if ( areaWidth < 1 )
 	{
-		if ( alignment == 1 )
+		if ( alignment == 1 ) // right: xPos is the right edge
 		{
-			DWORD width, height;
-			gos_TextStringLength( &width, &height, text );
-			xPos -= width;
-			areaWidth = width + 1;
+			const auto textWidth = measureText( text ).width;
+			xPos -= textWidth;
+			areaWidth = textWidth + 1;
 		}
 		else
 			areaWidth = Environment.screenWidth;
@@ -307,14 +161,12 @@ void aFont::render( const char* text, int xPos, int yPos, int areaWidth, int are
 
 	if ( areaHeight < 1 )
 	{
-		if ( alignment == 3  ) // bottom
+		if ( alignment == 3 ) // bottom: yPos is the bottom edge
 		{
-			DWORD width, height;
-			gos_TextStringLength( &width, &height, text );
-			yPos -= height;
-			areaHeight = height + 1;
+			const auto textHeight = measureText( text ).height;
+			yPos -= textHeight;
+			areaHeight = textHeight + 1;
 		}
-		
 		else
 			areaHeight = Environment.screenHeight;
 	}
@@ -347,13 +199,9 @@ HGOSFONT3D aFont::loadFont( long resourceID, long& size )
 			strcpy( buffer, repl );
 	}
 
-	char path[256];
-	strcpy( path, "assets" PATH_SEPARATOR "graphics" PATH_SEPARATOR );
-	strcat( path, buffer );
-	S_strlwr( path );
-	HGOSFONT3D retFont = gos_LoadFont( path );
-
-	return retFont;
+	// The font cache is keyed by this text, so its spelling is fixed: lower case throughout.
+	const std::string path = mc2::str::ascii_lower( std::string( "assets" PATH_SEPARATOR "graphics" PATH_SEPARATOR ) + buffer );
+	return gos_LoadFont( path.c_str() );
 }
 
 aFont::aFont( const aFont& src )
@@ -374,10 +222,6 @@ void aFont::copyData( const aFont& src )
 		if (src.resID )
 		{
 			init( src.resID );
-		}
-		else if ( src.fontName[0] != 0 )
-		{
-			init( src.fontName );
 		}
 
 		size = src.size;

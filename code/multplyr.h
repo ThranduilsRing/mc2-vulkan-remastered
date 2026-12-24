@@ -1,3 +1,5 @@
+#include <array>
+#include <cstdint>
 //***************************************************************************
 //
 //	Multplyr.h -- Defs for Multiplayer routines
@@ -67,7 +69,6 @@
 //#include<sessionmanager.h>
 //#endif
 
-#include"platform_windows.h"
 //#include<stdio.h>
 
 //***************************************************************************
@@ -267,9 +268,7 @@ struct _MC2Player {
 	long			resourcePoints;
 	long			rank;
 	bool			ready;
-	int             score;
-	int             kills;
-	int             losses;
+	std::int32_t score = 0, kills = 0, losses = 0;
 	bool			winner;
 	bool			leftSession;
 	bool			booted;
@@ -848,9 +847,6 @@ class MCMSG_EndMission {
 	public:
 
 		unsigned char	type;
-		int             teamScore[MAX_MC_PLAYERS];
-		int             playerScore[MAX_MC_PLAYERS];
-		int             result;
 
 	public:
 
@@ -860,7 +856,6 @@ class MCMSG_EndMission {
 
 		void init (void) {
 			type = MCMSG_END_MISSION;
-			result = -1;
 		}
 };
 
@@ -1005,8 +1000,7 @@ class MCMSG_MoverUpdate {
 	public:
 
 		unsigned char		type;
-		int                 teamScore[MAX_MC_PLAYERS];
-		int                 playerScore[MAX_MC_PLAYERS];
+
 		//long				resourcePoints[MAX_MC_PLAYERS];
 		unsigned short		updateId;
 		unsigned char		numRLEs;
@@ -1332,7 +1326,7 @@ class MultiPlayer {
 		long				numSalvageCraftUsed[MAX_MC_PLAYERS];
 
 		long				numTeams;
-		int                 teamScore[MAX_TEAMS];
+		std::array<std::int32_t, MAX_TEAMS> teamScore{};
 		long				winningTeam;
 		BuildingPtr			mainHqBuildings[MAX_TEAMS];
 		long				numHqBuildings;
@@ -1538,7 +1532,7 @@ class MultiPlayer {
 			return(inProgress);
 		}
 
-		void addTeamScore (int teamID, int score);
+		void addTeamScore(int, int) {}
 
 		long closeSession (void);
 

@@ -142,3 +142,30 @@ TEST_CASE("mp start #228 a network game loads the smoke mission it was asked for
 	const auto session = source("code/net/session.cpp");
 	CHECK(has(session, "remote.mission != local.mission) return \"mission mismatch\"")); // different missions are refused
 }
+
+TEST_CASE("rewritten address validation preserves empty middle octets")
+{
+    for (const char* value : {"1.2.3.4", "0.0.0.0", "255.255.255.255", "10.0.0.001", "1..2.3"})
+        CHECK(validAddress(value));
+    for (const char* value : {"", "256.1.1.1", "1.1.1.256", "1.2.3.999", "1.2.3", "1234",
+        "1.2.3.", "1.2.3.4.", "1...", ".1.2.3", "...1", "1.2.3.4.5"})
+        CHECK_FALSE(validAddress(value));
+}
+TEST_CASE("session insertion is stable and compares ASCII text")
+{
+    CHECK_FALSE(insertSessionBefore("alpha", "ALPHA", true));
+    CHECK_FALSE(insertSessionBefore("alpha", "ALPHA", false));
+    CHECK(insertSessionBefore("2/8", "10/8", true));
+    CHECK(insertSessionBefore("10/8", "2/8", false));
+}
+TEST_CASE("map stem keeps extension matching quirks")
+{
+    const char* input[] = {"mc2_01", "mc2_01.fit", "MC2_01.FIT", "mc2_01.Fit", "a.fit.fit", "a.fitted", "A.FIT.fit", ".fit"};
+    const char* output[] = {"mc2_01", "mc2_01", "MC2_01", "mc2_01.Fit", "a", "a", "A.FIT", ""};
+    for (int i = 0; i < 8; ++i) CHECK(mapStem(input[i]) == output[i]);
+}
+TEST_CASE("multiplayer directories include their trailing separator")
+{
+    CHECK(multiplayerFolder("transcripts", "/") == "data/multiplayer/transcripts/");
+    CHECK(multiplayerFolder("insignia", "\\") == "data\\multiplayer\\insignia\\");
+}

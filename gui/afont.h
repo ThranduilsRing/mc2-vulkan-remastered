@@ -19,17 +19,18 @@ public:
 	aFont( const aFont& src );
 	aFont& operator=( const aFont& src );
 
-	long init( const char* fontName);
 	long init( long resourceID );
 	void destroy();
-	void render( const char* text, int XPos, int YPos, int areaWidth, 
-		int areaHeight, DWORD color, bool bBold, int alignment );
+	// alignment: 0 left, 1 right, 2 centre, 3 bottom. An area side below 1 takes the text's own size (right, bottom) or the screen's.
+	void render( const char* text, int xPos, int yPos,
+		int areaWidth, int areaHeight,
+		DWORD foreground, bool boldText, int alignment );
 
-	long load( const char* fontName);
 	unsigned long height() const;
 	unsigned long width( const char* st) const;
 	unsigned long height( const char* st, int areaWidth ) const;
-	void		  getSize( DWORD& width, DWORD& height, const char* pText );
+	// The size of the unwrapped text in this font.
+	void getSize( DWORD& textWidth, DWORD& textHeight, const char* text );
 	
 	static HGOSFONT3D loadFont( long resourceID, long& size );
 	long	getSize() { return size; }
@@ -39,7 +40,6 @@ public:
 private:
 	HGOSFONT3D		gosFont;
 	int				resID;
-	char			fontName[64]; // so we can copy fonts
 	long			size;
 	void copyData( const aFont& src );
 	

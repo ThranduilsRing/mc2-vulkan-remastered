@@ -112,7 +112,7 @@ int CPrefs::applyPrefs(bool applyRes) {
 		gos::gamepad::g_bindings = gos::gamepad::parseBindings(gamepadBindings);
 	}
 
-	int bitDepth = this->bitDepth;
+
 
 	// Override: full visibility, no distance culling
 	Camera::MaxClipDistance = 50000.0f;
@@ -151,8 +151,6 @@ int CPrefs::applyPrefs(bool applyRes) {
             else
                 gos_SetScreenMode(this->resolutionX, this->resolutionY, bitDepth,renderer,0,0,0,localFullScreen,0,localWindow,0,localRenderer);
         }
-
-
 	}
 
 	return 0;

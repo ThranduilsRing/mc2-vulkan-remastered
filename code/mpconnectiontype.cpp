@@ -11,10 +11,6 @@ MPConnectionType.cpp			: Implementation of the MPConnectionType component.
 #include "mp_ui_guards.h"
 #include"prefs.h"
 #include"inifile.h"
-// sebi
-//#include"../userinput.h"
-#include"userinput.h"
-
 #include "../res/resource.h"
 #include"multplyr.h"
 #include"mechbayscreen.h"
@@ -753,68 +749,7 @@ void aTcpipPanel::update()
 
 	// grey out button if inavlid...
 	std::string str = comboBox.EditBox().entry();
-	bool bValid = 1;
-
-	if ( !str.empty() )
-	{
-		// now look for 3 periods
-		int dotIndex[5];
-		for (auto & dotIndexElem : dotIndex)
-			dotIndexElem = -1;
-
-		dotIndex[4] = static_cast<int>(str.size());
-
-		int tmp = -1;
-		while ( tmp )
-		{
-			const auto next = str.find('.', tmp + 1);
-			tmp = next == std::string::npos ? -1 : static_cast<int>(next);
-			if ( tmp == -1 )
-			{
-				break;
-			}
-			else
-			{
-                int i = 0;
-				for (; i < 3; i++ )
-				{
-					if ( dotIndex[i+1] == -1 )
-					{
-						dotIndex[i+1] = tmp;
-						break;
-					}
-				}
-				if ( i == 3 ) // to many decimals
-				{
-					bValid = 0;
-					break;
-				}
-			}
-		}
-		if ( dotIndex[3] == -1 || !bValid )
-			bValid = 0;
-		else if ( dotIndex[3] < static_cast<int>(str.size()) - 1 )
-		{
-			bValid = 1;
-			char tmp[256];
-			strcpy( tmp, str.c_str() );
-			for ( int i = 0; i < 4; i++ )
-			{
-				long num = getNum( tmp, dotIndex[i]+1, dotIndex[i+1] );
-				if ( num < 0 || num > 255 )
-				{
-					bValid = 0;
-				}
-			}
-
-			
-		}
-		else
-			bValid = 0;
-	}
-	else
-		bValid = 0;
-
+	const bool bValid = mc2::mpui::validAddress(str);
 	if ( bValid )
 	{
 		button0.disable( 0 );

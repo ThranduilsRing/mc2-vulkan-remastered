@@ -7,6 +7,7 @@
 
 #include"chatwindow.h"
 #include"mclib.h"
+#include <algorithm>
 #include"multplyr.h"
 #include "mp_ui_guards.h"
 #include <iterator>
@@ -33,7 +34,7 @@ ChatWindow::~ChatWindow()
 }
 
 //-------------------------------------------------------------------------------------------------
-void ChatWindow::static_destroy()
+auto ChatWindow::static_destroy() -> void
 {
 	if (s_instance)
 	{
@@ -268,12 +269,13 @@ void ChatWindow::refillListBox( aListBox& listBox, char** chatTexts, long* playe
 
 	}
 
-	int curLinesInListBox = 0;
-	for (int i = 0; i < listBox.GetItemCount(); i++ )
-	{
-		ChatMessageItem* pItem = static_cast<ChatMessageItem*>(listBox.GetItem( i ));
-		curLinesInListBox += pItem->getLineCount();
-	}
+	const auto countLines = [](aListBox& rows) {
+        int total = 0;
+        for (int row = rows.GetItemCount(); row > 0;)
+            total += static_cast<ChatMessageItem*>(rows.GetItem(--row))->getLineCount();
+        return total;
+    };
+    int curLinesInListBox = countLines(listBox);
 	if ( curLinesInListBox + linesToAdd > maxCount )
 	{
 		for ( int i = 0; i < maxCount; i++ )
@@ -290,7 +292,7 @@ void ChatWindow::refillListBox( aListBox& listBox, char** chatTexts, long* playe
 		}
 	}
 
-	for (int i = 0; i < itemCount && i < maxCount; i++ )
+	for (long remaining = std::min(itemCount, maxCount); remaining > 0; --remaining)
 	{
 		int item = (curItem)%maxCount;
 		listBox.AddItem( &pItems[item] );

@@ -14,9 +14,7 @@ MPLoadMap.cpp			: Implementation of the MPLoadMap component.
 #include"UiDefs.h"
 #include"prefs.h"
 #include"inifile.h"
-#include"userinput.h"
 #include "../res/resource.h"
-#include"platform_windows.h"
 #include"missionbriefingscreen.h"
 #include "mc2fmt.h"
 #include "vfs.h"
@@ -248,26 +246,20 @@ void MPLoadMap::addFile( mc2::czstring pFileName, bool bSeedSingle )
 			if ( (result == NO_ERR) && (bSingleResult == bSeedSingle) )
 			{
 
-				char* pExt = const_cast<char*>(strstr( pFileName, ".fit" ));
-				if ( !pExt  )
-				{
-					pExt = const_cast<char*>((strstr( pFileName, ".FIT" ) ));
-				}
-				if ( pExt )
-					*pExt = '\0';
+				const std::string mapKey = mc2::mpui::mapStem(pFileName);
 
 								
 				
 				aLocalizedListItem* pEntry = new aLocalizedListItem();
 				*pEntry = templateItem;
 				pEntry->resize( mapList.width() - mapList.getScrollBarWidth() - 30, pEntry->height());
-				pEntry->setHiddenText( pFileName );
+				pEntry->setHiddenText( mapKey.c_str() );
 				char missionDisplayName[256];
 				strcpy(missionDisplayName, "");
-				getMapNameFromFile(pFileName, std::span(missionDisplayName).first(255) );
+				getMapNameFromFile(mapKey.c_str(), std::span(missionDisplayName).first(255) );
 				if (0 == strcmp("", missionDisplayName))
 				{
-					strcpy(missionDisplayName, pFileName);
+					strcpy(missionDisplayName, mapKey.c_str());
 				}
 				pEntry->setText( missionDisplayName );
 				pEntry->sizeToText();

@@ -221,3 +221,14 @@ TEST_CASE("videoAudioClaim: the mixer's one video PCM stream goes to the movie t
     // the owner is mid-clip and cannot be resynchronised: it finishes on the wall clock
     CHECK(videoAudioClaim(false, true, true, true) == TakeOverStall);
 }
+
+#include <type_traits>
+#include <utility>
+static_assert(std::is_trivially_copyable_v<_MC2Player>);
+static_assert(std::is_signed_v<decltype(_MC2Player::score)> && sizeof(_MC2Player::score) >= 4);
+static_assert(std::is_signed_v<decltype(_MC2Player::kills)> && sizeof(_MC2Player::kills) >= 4);
+static_assert(std::is_signed_v<decltype(_MC2Player::losses)> && sizeof(_MC2Player::losses) >= 4);
+using TeamScores = decltype(MultiPlayer::teamScore);
+using TeamScore = std::remove_reference_t<decltype(std::declval<TeamScores&>()[0])>;
+static_assert(sizeof(TeamScores) / sizeof(TeamScore) == 8);
+static_assert(std::is_signed_v<TeamScore> && sizeof(TeamScore) >= 4);
