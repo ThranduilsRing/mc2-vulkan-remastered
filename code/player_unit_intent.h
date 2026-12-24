@@ -45,9 +45,11 @@ inline std::optional<unsigned> flagProducer(const std::vector<FlagRequirement>& 
 }
 // MC2_PLAY_MISSION_GOTO route: "x,y[@N[tag]];..." (tools/mc1_convert/drive.py). Tags: u dwell 30 s, k dwell 90 s,
 // b a building to destroy (30 s), c a building to capture (90 s), e units to kill ("e704+705": the part ids, nearest living one first;
-// held until all are dead), a an area to stand in (held until objective N resolves), none advance on arrival.
-enum class LegOrder { None, Destroy, Capture, Engage, Area };
+// held until all are dead), p units to capture (same ids, the capture order instead of the attack), a an area to stand in (held until
+// objective N resolves), none advance on arrival.
+enum class LegOrder { None, Destroy, Capture, Engage, CaptureUnit, Area };
 struct RouteLeg { float x = 0, y = 0; int objective = -1; float dwell = 0; LegOrder order = LegOrder::None; std::vector<long> ids; };
+inline bool unitLeg(const RouteLeg& leg) { return leg.order == LegOrder::Engage || leg.order == LegOrder::CaptureUnit; }
 inline std::vector<RouteLeg> parseRoute(std::string_view spec) {
     std::vector<RouteLeg> route;
     for (size_t at = 0; at < spec.size();) {
@@ -59,8 +61,8 @@ inline std::vector<RouteLeg> parseRoute(std::string_view spec) {
         if (std::sscanf(text.c_str(), "%f,%f@%d%c%n", &leg.x, &leg.y, &leg.objective, &tag, &used) >= 2) {
             leg.dwell = tag == 'k' || tag == 'c' ? 90.0f : tag == 'u' || tag == 'b' ? 30.0f : 0.0f;
             leg.order = tag == 'b' ? LegOrder::Destroy : tag == 'c' ? LegOrder::Capture
-                : tag == 'e' ? LegOrder::Engage : tag == 'a' ? LegOrder::Area : LegOrder::None;
-            for (size_t id = used; leg.order == LegOrder::Engage && id < text.size();) {
+                : tag == 'e' ? LegOrder::Engage : tag == 'p' ? LegOrder::CaptureUnit : tag == 'a' ? LegOrder::Area : LegOrder::None;
+            for (size_t id = used; unitLeg(leg) && id < text.size();) {
                 char* stop = nullptr;
                 const long value = std::strtol(text.c_str() + id, &stop, 10);
                 if (stop == text.c_str() + id) break;

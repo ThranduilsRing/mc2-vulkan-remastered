@@ -146,9 +146,9 @@ mc2::player::EngageOrder legEngageOrder(const mc2::player::RouteLeg& leg) {
 }
 // The building a route leg names (tag b or c), or the unit it names (tag e), as the game sees it now.
 mc2::player::BuildingOrder legBuildingOrder(const mc2::player::RouteLeg& leg) {
-    if (leg.order == mc2::player::LegOrder::Engage) {
+    if (mc2::player::unitLeg(leg)) {
         const auto order = legEngageOrder(leg);
-        return {order.target, false, order.done};
+        return {order.target, leg.order == mc2::player::LegOrder::CaptureUnit, order.done};
     }
     std::vector<mc2::player::LegBuilding> nearby;
     for (long i = 0; (leg.order == mc2::player::LegOrder::Destroy || leg.order == mc2::player::LegOrder::Capture)
@@ -369,7 +369,7 @@ void Mission::updateMissionTest(bool report) {
                 if (!pM || pM->isDisabled() || pM->isDestroyed() || pM->getTeamId() != Team::home->id) continue;
                 const glm::vec3 mechPos = pM->getPosition();
                 const auto& leg = route[routeIndex];
-                if (routeIndex < last && leg.order != mc2::player::LegOrder::Engage && std::hypot(mechPos.x - leg.x, mechPos.y - leg.y) < 60.0f) {
+                if (routeIndex < last && !mc2::player::unitLeg(leg) && std::hypot(mechPos.x - leg.x, mechPos.y - leg.y) < 60.0f) {
                     if (legArrived < 0.0f) legArrived = scenarioTime;
                     const float hold = leg.order == mc2::player::LegOrder::Area ? 300.0f : leg.dwell;   // an area is held until its objective resolves, at most 300 s
                     if (scenarioTime - legArrived >= hold) {
@@ -384,7 +384,7 @@ void Mission::updateMissionTest(bool report) {
             }
             // The unit a tag e leg attacks now: the lance walks to it, the player brain aims at it.
             GameObjectPtr engaged = nullptr;
-            if (route[routeIndex].order == mc2::player::LegOrder::Engage) {
+            if (mc2::player::unitLeg(route[routeIndex])) {
                 if (const auto order = legEngageOrder(route[routeIndex]); order.target) engaged = ObjectManager->getByWatchID(order.target);
                 const long engagedId = engaged ? static_cast<long>(engaged->getWatchID()) : 0;
                 if (engagedId != missionRoute.progressTarget && engaged)
@@ -646,8 +646,8 @@ void Mission::updateMissionTest(bool report) {
                 captureObjective = order.capture;
                 location = building->getPosition();
             }
-            else if (route[missionRoute.index].order == mc2::player::LegOrder::Area)
-                location = glm::vec3(route[missionRoute.index].x, route[missionRoute.index].y, 0.0f);   // the squads walk into the area, not to the objective's marker (0,0)
+            else
+                location = glm::vec3(route[missionRoute.index].x, route[missionRoute.index].y, 0.0f);   // the squads walk to the leg (an area, a dwell point), not to the objective's marker (0,0)
         }
     }
     // Stable four-unit squads survive casualties; support units follow the nearest squad.

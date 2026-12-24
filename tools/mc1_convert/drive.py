@@ -33,6 +33,7 @@ _FORCE = re.compile(r"^\s*CLAN_FORCE\s*$", re.IGNORECASE)   # the whole enemy fo
 _CLAN_DEAD_FLAG = re.compile(r"\bClanForceDead\b", re.IGNORECASE)
 _FAILS = re.compile(r"^[^;]*?\bthen\s*SetObjectiveStatus\s*\(\s*\d+\s*,\s*FAILED\b", re.IGNORECASE)
 _FAILS_AFTER_ASSIGN = re.compile(r"^[^;]*;\s*if\s*\(+\s*\w*isdead\w*\s*\(\s*\w+\s*\)\s*\)+\s*then\s*SetObjectiveStatus\s*\(\s*\d+\s*,\s*FAILED\b", re.IGNORECASE)
+_CAPTURE_CALLS = ("iscaptured", "mc1iscaptured", "numcapturedeadorfled", "mc1numcapturedeadorfled")
 _FORCE_CALLS = ("isdead", "isdeadorfled", "numdead", "numdeadorfled", "mc1isdead", "mc1numdead", "mc1isdeadorfled",
                 "iscaptured", "numcapturedeadorfled")
 
@@ -124,8 +125,10 @@ def drive_targets(sources: list[str], anchors: dict, mission: Mc1Mission, side: 
                     p = loose[int(c.args[0]) - MC1_LOOSE_BASE]   # an ungrouped mover named 512000 + k (0205 train cars)
                     items.append((c.name_start, {"kind": "part", "x": p.x, "y": p.y, "ref": f"part {p.index} (loose {int(c.args[0])})"}))
                 elif low in _FORCE_CALLS and c.args and _FORCE.match(c.args[0]):
+                    named_captured = any(o.name.lower() in _CAPTURE_CALLS and o.args and o.args[0].strip().lower() == c.args[0].strip().lower()
+                                         for o in calls if start <= o.name_start < end)   # only a capture call on this very force makes its units capture targets
                     for k, u in enumerate([] if _protects(seg, c.name_start - start) else _force_units(mission, 1)):
-                        items.append((c.name_start + k * 1e-6, unit(u, f"CLAN_FORCE unit {u.index}", "capture" if captured else "destroy")))
+                        items.append((c.name_start + k * 1e-6, unit(u, f"CLAN_FORCE unit {u.index}", "capture" if named_captured else "destroy")))
                 elif low in ("isdead", "isdeadorfled", "numdead", "mc1isdead", "mc1numdead", "mc1isdeadorfled") and c.args:
                     g = _GROUP.match(c.args[0])
                     units = _group_units(mission, _GROUP_COMMANDER[g.group(1).lower()], int(g.group(2))) if g and not _protects(seg, c.name_start - start) else []
@@ -192,15 +195,19 @@ def _building(t: dict) -> bool:
 
 
 def _unit_leg(t: dict) -> bool:
-    """Units the robot attacks. Not the ones the script wants captured (dm_06: four dead or fled fail the objective)."""
-    return t["kind"] != "capture" and t["ref"].startswith(("CLAN_FORCE unit", "ClanStar(", "AlliedLance("))
+    return t["ref"].startswith(("CLAN_FORCE unit", "ClanStar(", "AlliedLance("))
+
+
+def _unit_tag(t: dict) -> str:
+    """e = attack until dead, p = capture (dm_06: four dead or fled fail the objective, so the robot never shoots at those)."""
+    return "p" if t["kind"] == "capture" else "e"
 
 
 def leg_tag(t: dict) -> str:
     """Route tag after "@<objective>": a building to destroy or capture carries its order, units their part ids (the player brain attacks them
     until dead), every other kind its dwell."""
     if _unit_leg(t):
-        return "e" + "+".join(str(i) for i in t.get("ids", []))
+        return _unit_tag(t) + "+".join(str(i) for i in t.get("ids", []))
     return BUILDING_TAG[t["kind"]] if _building(t) else DWELL_TAG.get(t["kind"], "k")
 
 
@@ -220,7 +227,7 @@ def write_drive(out_missions: Path, stem: str, targets: list[dict]) -> Path | No
             parted.add(t["objective"])
         if _unit_leg(t) and "id" in t:
             t = {**t, "ids": [t["id"]]}
-        if legs and legs[-1]["objective"] == t["objective"] and _unit_leg(legs[-1]) == _unit_leg(t) and (_unit_leg(t) or legs[-1]["kind"] == t["kind"]) \
+        if legs and legs[-1]["objective"] == t["objective"] and _unit_leg(legs[-1]) == _unit_leg(t) and legs[-1]["kind"] == t["kind"] \
                 and not _building(t) and (legs[-1]["x"] - t["x"]) ** 2 + (legs[-1]["y"] - t["y"]) ** 2 < ROUTE_MERGE ** 2:
             if _unit_leg(t):
                 legs[-1] = {**legs[-1], "ids": legs[-1].get("ids", []) + [i for i in t.get("ids", []) if i not in legs[-1].get("ids", [])]}
