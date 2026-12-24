@@ -18,7 +18,7 @@ set, the page also comes after a lost mission and before the closing film, and o
 
 A linear campaign's purchase files may say `b OnlyThese = TRUE` in `[Mechs]`: the shop then sells their list and none of our additions,
 also with Purchase All, which then offers everything the campaign's own files list. Block `[Variants]`, `st Variant0`, ...: a listed chassis that has a
-variant named here is sold in the named variants only.
+variant named here is sold in the named variants only, also one that its chassis file marks `hidden`.
 
 The campaign file of a linear campaign: `l Places` in a mission's block (units it takes, up to 12); block `[Linear]`: `b VehiclesOnce = TRUE` (a vehicle
 is gone after the mission it was used in). A purchase file may list vehicle files in `[Mechs]` too; the campaign then sells them whatever the player's rules say.
