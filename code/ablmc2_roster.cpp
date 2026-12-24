@@ -31,6 +31,9 @@ static bool  gAblArtilleryPieceEnabled  = true;
 static bool  gAblRepairTruckEnabled     = true;
 static bool  gAblSalvageCraftEnabled    = true;
 
+// Campaign variables outlive the missions of one campaign; a new campaign or a network match starts at zero.
+void resetCampaignGlobalVars() { for (int& v : gCampaignGlobalVars) v = 0; }
+
 static inline void omniTrace (mc2::czstring tag) {
 	char s[128];
 	mc2::fmt::to_buf(s, "[OMNI] {}", mc2::fmt::safe(tag));
