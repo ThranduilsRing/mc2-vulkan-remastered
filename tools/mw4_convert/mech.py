@@ -37,6 +37,7 @@ for _s in "lr":
         _s + "mleg": ("joint_%smleg" % _s, "ca_%slleg" % _s), _s + "dleg": ("joint_%sdleg" % _s, "ca_%sankle" % _s),
         _s + "foot": ("joint_%sbelowankle" % _s, "ca_%sfoot" % _s)})
     PARTS.update({_s + t: ("joint_%s%s" % (_s, t), "joint_%s%s" % (_s, t)) for t in ("btoe", "itoe", "otoe")})
+FOOT_JOINTS = ("joint_%sfoot", "joint_%sbelowankle")  # the joints a foot shell may hang on: the contact one is the one that puts its sole on the ground
 HOST = "catapult"
 OPTIONAL = ("mleg", "toe", "uarm")  # many MW4 mechs have a two-piece leg, no toes, or no arm shell (gun pods): the host node stays empty (its pivot follows its parent)
 ALIAS = {"hips": "hip"}  # a few mechs name the hip part with an s
@@ -76,7 +77,7 @@ for _s in "lr":
                    "ca_%slleg" % _s: "joint_%smleg" % _s, "joint_%slleg" % _s: "joint_%sdleg" % _s,
                    "ca_%sankle" % _s: "joint_%sdleg" % _s, "joint_%sankle" % _s: "joint_%sankle" % _s,
                    "ca_%sfoot" % _s: "joint_%sankle" % _s})
-    PIVOTS.update({"joint_%s%s" % (_s, t): "joint_%s%s" % (_s, t) for t in ("btoe", "itoe", "otoe")})
+    PIVOTS.update({"joint_%s%s" % (_s, t): "joint_%s%s" % (_s, t) for t in ("btoe", "itoe", "otoe", "foot")})
 # host node -> MW4 sites, first one present wins
 SITES = {"weapon_rightarm": ("site_rugunport", "site_rdgunport", "site_rgunport", "site_rmissileport"),
          "weapon_leftarm": ("site_lmissileport", "site_lgunport", "site_ldgunport"),
@@ -212,12 +213,53 @@ def _gltf(p):
     return np.asarray(p, float) * (-1.0, -1.0, 1.0)
 
 
-def place(parts, arm, fit, pivots, level, skin):
+def alias_toes(arm, anims, parts):
+    """A mech with a back toe piece and one toe joint (hunchback: joint_ltoe) gives that joint to the host's back toe node."""
+    for s in "lr":
+        one, back = "joint_%stoe" % s, "joint_%sbtoe" % s
+        if one in arm.joints and back not in arm.joints and s + "btoe" in parts:
+            arm.joints[back] = arm.joints[one]
+            for a in anims.values():
+                if not isinstance(a, str) and one in a.channels:
+                    a.channels[back] = a.channels[one]
+
+
+def routes(parts, arm, skin):
+    """{part: (MW4 joint, host node)} for the foot shells that do not hang on the joint_?belowankle of PARTS: a shell whose sole
+    meets the ground on the joint_?foot below it (hellspawn: the clip turns that joint) goes there, the host node of the same name."""
+    world, out = joint_world(arm), {}
+    for s in "lr":
+        mesh = part_mesh(parts[s + "foot"], 0, skin) if s + "foot" in parts else None
+        found = [j % s for j in FOOT_JOINTS if j % s in world]
+        if mesh is not None and len(found) == 2:
+            best = min(found, key=lambda j: abs(world[j][1, 3] + mesh[0][:, 1].min()))
+            if best != found[1]:
+                out[s + "foot"] = (best, best)
+    return out
+
+
+def sole_points(parts, arm, route, skin):
+    """{host dust node: MW4 point} at the middle of the sole of each foot shell: where the planted foot rests."""
+    world, out = joint_world(arm), {}
+    for q in "lr":
+        if q + "foot" not in parts:
+            continue
+        joint = route.get(q + "foot", PARTS[q + "foot"])[0]
+        mesh = part_mesh(parts[q + "foot"], 0, skin)
+        if mesh is None or joint not in world:
+            continue
+        v = mesh[0] @ world[joint][:3, :3].T + world[joint][:3, 3]
+        low = v[v[:, 1] <= v[:, 1].min() + 0.15]
+        out["dust_%sfoot" % q] = low.mean(0)
+    return out
+
+
+def place(parts, arm, fit, pivots, level, skin, route=None):
     """{host shape node: (verts relative to its pivot, normals, uvs, tris)} in the MC2 shape frame."""
     world = joint_world(arm)
     out = {}
     for name, shape in parts.items():
-        joint, node = PARTS[name]
+        joint, node = (route or {}).get(name, PARTS[name])
         mesh = part_mesh(shape, level, skin)
         if mesh is None:
             continue
@@ -540,15 +582,28 @@ def game_model(core, name):
 def build(arm, parts, skin_tga, stock, name, display, model, anims=None):
     """({relative path: bytes}, report). `stock`: bytes of the host's .tgl, .ini, .csv and clips by extension.
     `model`: game_model() of the mech. `anims`: own_anims() of the mech; a clip it holds as an Anim replaces the host's, one it holds
-    as a reason stays the host's (the report says which)."""
+    as a reason stays the host's (the report says which). The foot sites go where the feet slide less: at the MW4 site or at the
+    middle of the sole (the MW4 site on a tie)."""
+    tries = [_build(arm, parts, skin_tga, stock, name, display, model, anims, False)]
+    alias_toes(arm, anims or {}, parts)
+    if sole_points(parts, arm, routes(parts, arm, skin_of(parts)), skin_of(parts)):
+        tries.append(_build(arm, parts, skin_tga, stock, name, display, model, anims, True))
+    return min(tries, key=lambda t: max(t[1]["slide_%s_pct_of_body" % c][1] for c in ("walk", "run")))
+
+
+def _build(arm, parts, skin_tga, stock, name, display, model, anims, sole_site):
     for p in ("tools/mech_import", "docs/howto/examples/add-a-mech/chassis"):
         sys.path.insert(0, str(ROOT / p))
     import gltf_to_agl
     import make_chassis_mod as recipe
     import tgl_nodes
     nodes = tgl_nodes.parse_tgl(stock["tgl"])["nodes"]
+    alias_toes(arm, anims or {}, parts)
     pivots, fit = new_pivots(nodes, arm)
     skin = skin_of(parts)
+    route = routes(parts, arm, skin)
+    for k, v in (sole_points(parts, arm, route, skin) if sole_site else {}).items():
+        pivots[k] = fit(v)
     stem = "mw4_" + name
     im = Image.open(io.BytesIO(skin_tga), formats=["TGA"])
     if max(im.size) > 2048:
@@ -556,11 +611,20 @@ def build(arm, parts, skin_tga, stock, name, display, model, anims=None):
     im = Image.fromarray(painted(np.asarray(im.convert("RGBA"))))
     s = io.BytesIO()
     im.save(s, format="PNG")
-    files, report = {}, {"stem": stem, "host": HOST, "units_per_m": round(fit.k, 4)}
+    files, report = {}, {"stem": stem, "host": HOST, "units_per_m": round(fit.k, 4), "foot_site": "sole" if sole_site else "mw4"}
     clips = {c: gltf_to_agl.read_agl(stock[c]) for c in ("walk", "run")}
     driven = {k for c in clips.values() for k, t in c.items() if t["quats"] or t["pos"]}
+    extra = {n for _, n in route.values()}  # a foot shell on joint_?foot makes that node one the clips turn
+    # the dust and footprints follow the node that carries the foot's sole: the shell's own node, else the toe the mech turns
+    sole = {}
+    for q in "lr":
+        node = next((n for k, (_, n) in route.items() if k[0] == q), "joint_%sbtoe" % q if "joint_%sbtoe" % q in arm.joints and
+                    arm.joints["joint_%sbtoe" % q] is arm.joints.get("joint_%stoe" % q) else None)
+        if node:
+            sole["dust_%sfoot" % q] = node
+    rignodes = [dict(n, parent=sole.get(n["id"], n["parent"])) for n in nodes]
     for lod, level in ((0, 0), (1, 2)):
-        rig, at, meshes = seat(nodes, pivots, place(parts, arm, fit, pivots, level, skin), driven)
+        rig, at, meshes = seat(rignodes, pivots, place(parts, arm, fit, pivots, level, skin, route), driven | extra)
         doc, blob = glb(rig, at, meshes, stem, s.getvalue())
         out = io.BytesIO()
         _write_glb(out, doc, blob)
@@ -570,7 +634,7 @@ def build(arm, parts, skin_tga, stock, name, display, model, anims=None):
             ys = np.concatenate([m[0][:, 1] + at[k][1] for k, m in meshes.items()])
             report["height_wu"], report["sole_wu"] = round(float(ys.max()), 2), round(float(ys.min()), 2)
             feet = {q: {k: m[0] for k, m in meshes.items() if k == "ca_%sfoot" % q or
-                        (k.startswith("mw4_" + q) and k.endswith("toe"))} for q in "lr"}
+                        (k.startswith("mw4_" + q) and k.endswith(("toe", "foot")))} for q in "lr"}
             stock_pivots = {n["id"]: np.array(n["pivot"], float) for n in nodes}
             sites = {q: {"dust_%sfoot" % q: np.zeros((1, 3))} for q in "lr"}
             for clip, speed in (("walk", stock["walk_mps"]), ("run", stock["run_mps"])):
@@ -580,7 +644,7 @@ def build(arm, parts, skin_tga, stock, name, display, model, anims=None):
                     report["clip_" + clip] = "host: " + own
                 else:
                     try:
-                        agl = pack_agl(own_tracks(arm, own, sorted(c), fit, at["joint_root"], next(iter(c.values()))["frames"],
+                        agl = pack_agl(own_tracks(arm, own, sorted(set(c) | extra), fit, at["joint_root"], next(iter(c.values()))["frames"],
                                                   stock.get(clip + "_down", 0)), gltf_to_agl)
                         report["clip_" + clip] = "own: " + own.entry
                     except MechError as x:

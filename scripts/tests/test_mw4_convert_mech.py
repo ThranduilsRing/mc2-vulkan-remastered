@@ -299,3 +299,36 @@ def test_own_clip_turns_the_host_nodes_from_the_mw4_keys_and_starts_where_the_ri
     arm.joints["joint_ruleg"] = armature.Joint("joint_ruleg", "joint_root", tuple(np.c_[[[0, 0, 1], [0, 1, 0], [-1, 0, 0]], (0, 0, 0)].ravel()))
     with pytest.raises(mech.MechError, match="rests rotated"):
         mech.own_tracks(arm, anim, ["joint_ruleg"], None, at_root, 31, 10)
+
+
+def foot_rig(foot_y):
+    """Ankle 1.3 m up, a foot joint `foot_y` up and one toe joint, all unrotated."""
+    a = armature.Armature("m", "joint_world")
+    for name, parent, t in (("joint_world", "", (0, 0, 0)), ("joint_lbelowankle", "joint_world", (1, 1.3, 0)),
+                            ("joint_lfoot", "joint_lbelowankle", (0, foot_y - 1.3, 0.2)), ("joint_ltoe", "joint_lbelowankle", (0, foot_y - 1.3, 0.5))):
+        a.joints[name] = armature.Joint(name, parent, tuple(np.c_[np.eye(3), t].ravel()))
+    return a
+
+
+def sole_shape(low, front):
+    """A foot shell: three vertices at `low` below its joint, the last at the joint."""
+    v = np.array([(-0.2, low, -0.3), (0.2, low, -0.3), (0.0, low, front), (0.0, 0.0, 0.0)], float)
+    p = erf.Prim(erf.CLS_MECH, tuple(v.ravel()), tuple(np.zeros(8)), "@skin", bytes(F.ravel().tolist()), (), tuple(np.tile((0, 1, 0), 4)))
+    return erf.Shape(levels=[(0.0, 1.0, [p])])
+
+
+def test_a_foot_shell_goes_to_the_joint_that_puts_its_sole_on_the_ground():
+    parts, foot = {"lfoot": sole_shape(-0.8, 0.4)}, ("joint_lfoot", "joint_lfoot")
+    assert mech.routes(parts, foot_rig(0.8), "@skin") == {"lfoot": foot}  # sole at 0 on the foot joint, 0.5 on the ankle
+    assert mech.routes(parts, foot_rig(0.0), "@skin") == {}  # the foot joint would sink it: the ankle's PARTS entry stays
+    assert mech.routes({"lfoot": sole_shape(-1.3, 0.4)}, foot_rig(0.8), "@skin") == {}  # the ankle puts it on the ground
+    assert mech.sole_points(parts, foot_rig(0.8), {"lfoot": foot}, "@skin")["dust_lfoot"] == pytest.approx((1.0, 0.0, 0.2 - 0.2 / 3))
+
+
+def test_one_toe_joint_serves_the_back_toe_piece_and_its_clip_channel():
+    arm, anim = foot_rig(0.8), type("A", (), {"channels": {"joint_ltoe": "keys"}})()
+    mech.alias_toes(arm, {"walk": anim, "run": "no clip: why"}, {"lbtoe": 1})
+    assert arm.joints["joint_lbtoe"] is arm.joints["joint_ltoe"] and anim.channels["joint_lbtoe"] == "keys"
+    arm = foot_rig(0.8)
+    mech.alias_toes(arm, {}, {"lfoot": 1})  # no toe piece: the toe joint stays the clip's alone
+    assert "joint_lbtoe" not in arm.joints
