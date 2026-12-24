@@ -259,7 +259,11 @@ void MechPurchaseScreen::render( int xOffset, int yOffset )
 	renderPurchaseGroups(xOffset, yOffset);
 
 	if ( pDragMech )
+	{
+		aObject::beginGuiBridge( tbSx, tbSy, tbOx, tbOy );
 		dragIcon.render();
+		aObject::endGuiBridge();
+	}
 
 	
 	if ( MPlayer && ChatWindow::instance() )

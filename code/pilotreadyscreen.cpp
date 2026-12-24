@@ -423,7 +423,11 @@ void PilotReadyScreen::render(int xOffset, int yOffset )
 		ChatWindow::instance()->render(xOffset, yOffset);
 
 	if ( pDragPilot )
+	{
+		aObject::beginGuiBridge( tbSx, tbSy, tbOx, tbOy );
 		dragIcon.render();
+		aObject::endGuiBridge();
+	}
 
 	if ( !xOffset && !yOffset )
 		drawHirePanel();
