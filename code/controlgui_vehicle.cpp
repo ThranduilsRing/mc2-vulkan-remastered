@@ -51,12 +51,13 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 
 	for ( int i = LAST_VEHICLE - 1; i > -1 ; i-- )
 	{
-		if ( page1Showing )
+		if ( page1Showing && strikes.shows( i ) )
 		{
 			if ( vehicleButtons[i].state & ControlButton::PRESSED )
 			{
-				setRolloverHelpText( IDS_AIRSTRIKE_HELP_NO_LOS + 2 * (i) );
-				if ( i == 0 && bLOS )
+				const int help = strikes.on && i == 1 ? 0 : i;   // the small strike is placed like the large one
+				setRolloverHelpText( IDS_AIRSTRIKE_HELP_NO_LOS + 2 * help );
+				if ( help == 0 && bLOS )
 				{
 					setRolloverHelpText( IDS_AIRSTRIKE_HELP );
 				}
@@ -131,7 +132,8 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 		getButton( PEGASUS_SCOUT )->disable( true );
 		getButton( RECOVERY_TEAM )->disable( true );
 		getButton( MINELAYER )->disable( true );
-		getButton( GUARD_TOWER )->disable( true );
+		if ( !strikes.on )   // with counts it is the small strike, which adds no unit
+			getButton( GUARD_TOWER )->disable( true );
 	}
 
 	if ( noPilots )
@@ -179,7 +181,7 @@ void ControlGui::renderVehicleTab()
 	const mc2::StrikeCounts& strikes = LogisticsData::instance->strikes;
 	for ( int i = 0; i < LAST_VEHICLE && !page2Showing; i++ )
 	{
-		if ( strikes.on && i != LAST_VEHICLE - 1 && !strikes.label( i ) )
+		if ( !strikes.shows( i ) )
 			continue;
 		vehicleButtons[i].render();
 

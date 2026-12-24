@@ -3,6 +3,8 @@
 #include "component_rules.h"
 #include "compbas_changes.h"
 #include "missile_model_core.h"
+#include <map>
+#include <string>
 
 // Trigger: mechlabscreen.cpp and component_rules.h (same-grid drag completion).
 TEST_CASE("components/drag cancellation restores origin and inventory drop removes") {
@@ -298,6 +300,22 @@ TEST_CASE("components/strike counts: a mission without them pays with RP, with t
     CHECK(s.affords(1, 8000, 0));
     --s.left[1];
     CHECK_FALSE(s.affords(1, 8000, 0));
+    CHECK((s.shows(1) && s.shows(7) && !s.shows(3)));
+
+    // The mission quick save: a used kind and a kind at 0 come back as they were; without counts nothing is written.
+    std::map<std::string, long> file;
+    const auto write = [&](const char* key, long n) { file[key] = n; };
+    const auto read = [&](const char* key, long& n) { return file.contains(key) && (n = file[key], true); };
+    mc2::StrikeCounts used, back;
+    used.save(write);
+    CHECK(file.empty());
+    used.load([](const char* key, long& n) { n = std::string(key) == "StrikesCamera" ? 0 : 4; return true; });
+    --used.left[1];
+    used.save(write);
+    back.load(read);
+    CHECK(back.on);
+    for (int i = 0; i < 8; ++i) CHECK(back.left[i] == used.left[i]);
+    CHECK((back.left[0] == 4 && back.left[1] == 3 && back.left[4] == 0));
 }
 TEST_CASE("components/call-in select-cancel refunds once; select-place spends once") {
     const long costs[] = {100, 250};

@@ -29,6 +29,10 @@ struct StrikeCounts {
             if (read(k.key, n)) { on = true; left[k.button] = n > 0 ? n : 0; }
         }
     }
+    template<class Write> void save(Write write) const {
+        if (on) for (const Kind& k : kinds) write(k.key, left[k.button]);
+    }
+    bool shows(int button) const { return !on || button == 7 || label(button); }   // 7 = the stop button
     static const char* label(int button) {
         for (const Kind& k : kinds) if (k.button == button) return k.label;
         return nullptr;
