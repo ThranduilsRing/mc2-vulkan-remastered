@@ -413,6 +413,7 @@ void MissionInterfaceManager::init (FitIniFilePtr loader)
 	
 	result = loader->readIdFloat("RotationDegPerSec",degPerSecRot);
 	gosASSERT(result == NO_ERR);
+	degPerSecRot *= mc2::options::current().rotateSpeedMult;
 	
 	float missionDragThreshold;
 	result = loader->readIdFloat("MouseDragThreshold",missionDragThreshold);
