@@ -22,8 +22,8 @@ from .mission_src import read_mission
 
 __all__ = ["Entry", "campaign_entries", "campaign_file_text", "build_mod", "convert_campaign", "make_mod_missions", "precheck"]
 
-# Missions played with the units they bring: 0401 allows 15 t and the lightest MC2 mech has 30 t, so LAUNCH would never light up.
-NO_MECH_BAY = frozenset({"mc1_0401"})
+# Missions whose own active vehicles are only MC1's sample of a force: the player brings others (0401: up to 15 t of vehicles from the shop).
+SAMPLE_VEHICLES = frozenset({"mc1_0401"})
 EXTRAS = {"base": ["mis0506"]}
 DISPLAY = {"base": "MechCommander 1", "dm": "MechCommander 1: Desperate Measures"}
 KEYS = {"base": "mc1_base", "dm": "mc1_dm"}
@@ -89,8 +89,8 @@ def campaign_file_text(key: str, entries: list[Entry], texts: dict[str, tuple[st
         for m, e in enumerate(grp):
             brief, objs = texts.get(e.stem, ("", ""))
             lines += [f"[Group{g}Mission{m}]", f'st FileName = "{e.stem}"', "b Mandatory = TRUE",
-                      'st PurchaseFile = "purchase"', f"b PlayLogistics = {int(e.stem not in NO_MECH_BAY)}", "b PlaySalvage = 1",
-                      "b PlayPilotPromotion = 1", f"b PlayPurchasing = {int(e.stem not in NO_MECH_BAY)}",
+                      'st PurchaseFile = "purchase"', "b PlayLogistics = 1", "b PlaySalvage = 1",
+                      "b PlayPilotPromotion = 1", "b PlayPurchasing = 1",
                       f'st Briefing = "{brief}"', f'st Objectives = "{objs}"', ""]
     return "\r\n".join(lines) + "FITend\r\n"
 
@@ -127,7 +127,7 @@ def convert_campaign(mc1_root: Path, keys: list[str], template_root: Path, out_m
 _LANCE_IDS = ([512 + g * 12 + k for g in range(3) for k in range(4)] + [540 + g * 12 + k for g in range(1, 3) for k in range(4)])
 
 
-def _campaign_fit(text: str, mech_bay: bool = True) -> tuple[str, list[tuple[int, int]]]:
+def _campaign_fit(text: str, sample: bool = False) -> tuple[str, list[tuple[int, int]]]:
     """The mission FIT for a launch from the mech bay, and [(part, id its scripts use)] of the units the mission hands to the player.
     A campaign launch drops every part of commander 0 (code/mission_init_load.cpp initSpawnActors), so inactive ones and vehicles move to
     commander 3, team 0. Object numbers over 1188 become hex: the menu reads a decimal one as "needs the MC2X pack"."""
@@ -136,8 +136,8 @@ def _campaign_fit(text: str, mech_bay: bool = True) -> tuple[str, list[tuple[int
     parts = {int(m[1]): (m.start(2), m.end(2), dict(re.findall(r"(?m)^\w+\s+(\w+)\s*=\s*(\S+)", m[2])))
              for m in re.finditer(r"(?ms)^\[Part(\d+)\]\n(.*?)(?=^\[)", text)}
     given = [(p, 512 + int(m[1]) * 12 + k) for m in re.finditer(r"(?m)^\[Commander0Group:(\d+)\]\s*^l\[12\] Mates = (\S+)", text)
-             for k, p in enumerate(map(int, m[2].split(","))) if p and (parts[p][2]["Active"] == "0" or parts[p][2]["ControlDataType"] == "2")]
-    if not given or not mech_bay:   # without the mech bay the engine keeps commander 0's own units, icons included
+             for k, p in enumerate(map(int, m[2].split(","))) if p and (parts[p][2]["Active"] == "0" or parts[p][2]["ControlDataType"] == "2" and not sample)]
+    if not given:
         return text, []
     if "[Commander3Group" in text or any(d["CommanderID"] == "3" for _, _, d in parts.values()):
         raise ConvertError("commander 3 is already used")
@@ -149,15 +149,13 @@ def _campaign_fit(text: str, mech_bay: bool = True) -> tuple[str, list[tuple[int
     return text[:at] + f"[Commander3Group:0]\nl[12] Mates = {mates}\n\n" + text[at:], given
 
 
-def _campaign_abl(text: str, given: list[tuple[int, int]], view: tuple[str, str] | None = None) -> str:
-    """view = where the camera starts. Give the mech bay's lance (ids from 2050 on) and the handed-over units the ids the MC1 scripts look for, first thing in init."""
-    body = ["function mc1CampaignForce;", "", *(["\tvar", "", "\t\treal[3] View;", ""] if view else []), "\tcode", "",
+def _campaign_abl(text: str, given: list[tuple[int, int]]) -> str:
+    """Give the mech bay's lance (ids from 2050 on) and the handed-over units the ids the MC1 scripts look for, first thing in init."""
+    body = ["function mc1CampaignForce;", "", "\tcode", "",
             "\t\t// The mech bay's lance gets ids from 2050 on; the MC1 scripts look for it at the player's own ids.",
             "\t\t// Units the mission itself hands to the player stand under commander 3, team 0, and are handed over here."]
     for j, (_, i) in enumerate(given):   # 1088 = commander 3, group 0, slot 0 (code/objmgr_misc.cpp calcPartId)
         body += [f"\t\tremovemoverfromplayer({1088 + j}, 0, 0);", f"\t\taddmovertoplayer({1088 + j}, 0, 0);", f"\t\tsetpartid({1088 + j}, {i});"]
-    if view:   # the engine starts on the player's first mech, awake or not (code/camera_start_pick.h)
-        body += [f"\t\tView[0] = {view[0]};", f"\t\tView[1] = {view[1]};", "\t\tView[2] = 0.0;", "\t\tsetcameraposition(View);"]
     used = {i for _, i in given}
     for j, i in enumerate([x for x in _LANCE_IDS if x not in used][:12]):
         body += [f"\t\tif (objectcommander({2050 + j}) == 0) then", f"\t\t\tsetpartid({2050 + j}, {i});", "\t\tendif;"]
@@ -195,10 +193,8 @@ def make_mod_missions(missions: Path) -> int:
             out.append((path, "\r\n" if "\r\n" in raw else "\n", raw.replace("\r\n", "\n")))
         if "mc1CampaignForce" in out[1][2]:
             continue
-        text, given = _campaign_fit(_move_start(fit.stem, out[0][2]), fit.stem not in NO_MECH_BAY)
-        # 0401's one mech sleeps far away until the APC reaches it: start on MC1's own drop camera, where the trucks and the APC stand
-        view = re.search(r"\[Cameras\][^\[]*?PositionX = (\S+)\nf PositionY = (\S+)", text).groups() if fit.stem in NO_MECH_BAY else None
-        for (path, eol, _), new in zip(out, (text, _campaign_abl(out[1][2], given, view))):
+        text, given = _campaign_fit(_move_start(fit.stem, out[0][2]), fit.stem in SAMPLE_VEHICLES)
+        for (path, eol, _), new in zip(out, (text, _campaign_abl(out[1][2], given))):
             path.write_bytes(new.replace("\n", eol).encode("latin-1"))
         n += 1
     return n
