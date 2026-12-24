@@ -772,7 +772,11 @@ long SensorSystem::scanMover (Mover* mover) {
 
 long SensorSystem::getTeamContacts (int* contactList, int contactCriteria, int sortType) {
 
-	Assert(master != nullptr, 0, " SensorSystem.getTeamContacts: null master ");
+	// A captured vehicle leaves its old team's sensors and is not added to the new one (tacordr.cpp capture, setTeamId setup=false): no master, no contacts.
+	if (!master) {
+		MC2_LOG_ONCE(Sim, Warn, "getTeamContacts: sensor has no team master (captured unit), no contacts returned");
+		return(0);
+	}
 	return(master->getContacts(owner, contactList, contactCriteria, sortType));
 }
 

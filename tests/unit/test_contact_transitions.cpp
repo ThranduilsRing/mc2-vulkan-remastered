@@ -7,6 +7,26 @@
 #include <functional>
 #include <vector>
 
+// Production SensorSystem::getTeamContacts (sliced from code/contact.cpp) against stub types.
+namespace ctc_test {
+int warns = 0;
+#define MC2_LOG_ONCE(...) (++warns)
+#define Assert(c, ...) ((void)0)
+struct GameObject {};
+struct TeamSensorSystem {
+    int calls = 0;
+    long getContacts(GameObject*, int*, int, int) { ++calls; return 5; }
+};
+struct SensorSystem {
+    TeamSensorSystem* master = nullptr;
+    GameObject* owner = nullptr;
+    long getTeamContacts(int* contactList, int contactCriteria, int sortType);
+};
+#include "sensor_team_contacts.inc"
+#undef Assert
+#undef MC2_LOG_ONCE
+} // namespace ctc_test
+
 namespace {
 constexpr float kDt = 1.0f / 60.0f;
 constexpr int kTicks = 60 * 60;
@@ -196,4 +216,16 @@ TEST_CASE("contact transitions: CONTACT_VIS trace fires once per raw or shown le
     CHECK(rows <= 1 + rawChanges + shownChanges);
     CHECK(shownChanges <= 3);                  // icon, model, gone: the hold keeps the flicker off screen
     CHECK(rawChanges > 60);                    // ...while raw flips on every LOS gap (the rows show both)
+}
+
+TEST_CASE("sensor without a team master (captured vehicle) returns no contacts and does not dereference it (1146)")
+{
+    ctc_test::SensorSystem sensor;
+    int list[4] = {};
+    CHECK(sensor.getTeamContacts(list, 0, 0) == 0);
+    CHECK(ctc_test::warns == 1);
+    ctc_test::TeamSensorSystem team;
+    sensor.master = &team;
+    CHECK(sensor.getTeamContacts(list, 0, 0) == 5);
+    CHECK(team.calls == 1);
 }
