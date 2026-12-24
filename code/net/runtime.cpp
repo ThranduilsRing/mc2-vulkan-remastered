@@ -64,7 +64,12 @@ void enforceSettings() {
 // from it, no copy can be trusted, so this PC refuses to host or join until the game restarts. Main thread only.
 std::optional<bool> simPhongRetire;
 bool phongRetireInUse() { return simPhongRetire ? *simPhongRetire : mc2::options::current().cpuPhongRetire; }
-bool phongChangedSinceStart() { return simPhongRetire && *simPhongRetire != mc2::options::current().cpuPhongRetire; }
+// Sticky: a solo mission run while the option differed may have let mapdata latch the other value, so changing it back does not help.
+bool phongTainted = false;
+bool phongChangedSinceStart() {
+    if (simPhongRetire && *simPhongRetire != mc2::options::current().cpuPhongRetire) phongTainted = true;
+    return phongTainted;
+}
 constexpr const char* phongChangedText = "CpuPhongRetire was changed while the game was running; restart the game";
 // Everything this PC says about itself, for both ways of joining.
 Identity localIdentity(const save::Digest& code, std::string_view mission) {
@@ -757,6 +762,7 @@ std::expected<sim::OrderReceipt, sim::OrderError> admitAgreedOrder(sim::Tactical
 std::uint32_t localSlot() { return hosting ? 0u : 1u; }
 void beginMission(std::string_view mission, std::uint32_t seed) {
     simPhongRetire = phongRetireInUse();   // solo too: the first mission decides for the whole process
+    phongChangedSinceStart();              // solo too: mapdata may latch the changed value in this mission
     // A solo mission after a match does not inherit the headless end latch.
     if (!enabled) { origin = MissionOrigin::SinglePlayer; missionRunning = true; endRowWritten = false; return; }
     if (missionRunning) fail("MP mission already active");
@@ -1411,21 +1417,26 @@ void testUserDirectoryLifecycle() {
         executable = root / "fixture.exe";
         std::ofstream(executable) << "fixture";
         {   // 963: the option changed after the first mission: no copy of it can be trusted, so no lobby opens
-            const auto savedLatch = simPhongRetire; const auto savedOptions = mc2::options::g_current;
+            const auto savedLatch = simPhongRetire; const bool savedTaint = phongTainted; const auto savedOptions = mc2::options::g_current;
             const bool savedPublished = mc2::options::g_published, savedChanged = mc2::options::g_publishChanged;
             const auto choose = [](bool value) { auto o = mc2::options::g_current; o.cpuPhongRetire = value; mc2::options::publish(o); };
-            simPhongRetire.reset(); choose(false);
+            simPhongRetire.reset(); phongTainted = false; choose(false);
             beginMission("mc2_01", 1); endMission();
             choose(true);
             openLobby(true, "invalid", "mc2_01");
             CHECK(lobby.error.starts_with("CpuPhongRetire was changed"));
             CHECK_FALSE(lobbyReading);
             closeLobby(); restored();
+            beginMission("mc2_01", 1); endMission();   // a solo mission with the changed value, then the option back
             choose(false);
+            openLobby(true, "invalid", "mc2_01");
+            CHECK(lobby.error.starts_with("CpuPhongRetire was changed"));
+            closeLobby(); restored();
+            phongTainted = false;
             openLobby(true, "invalid", "mc2_01");
             CHECK(lobby.error.empty());
             closeLobby(); restored();
-            simPhongRetire = savedLatch; mc2::options::g_current = savedOptions;
+            simPhongRetire = savedLatch; phongTainted = savedTaint; mc2::options::g_current = savedOptions;
             mc2::options::g_published = savedPublished; mc2::options::g_publishChanged = savedChanged;
         }
         openLobby(true, "invalid", "mc2_01");
@@ -1727,13 +1738,13 @@ TEST_CASE("NetLobby/963 a refused visitor is a notice and the lobby stays open; 
 }
 TEST_CASE("NetRuntime/963 both ways of joining say the CpuPhongRetire value that the simulation uses") {
     const auto savedOptions = mc2::options::g_current;
-    const auto savedLatch = simPhongRetire;
+    const auto savedLatch = simPhongRetire; const bool savedTaint = phongTainted;
     const bool savedPublished = mc2::options::g_published, savedChanged = mc2::options::g_publishChanged;
     struct Restore {
         std::function<void()> run;
         ~Restore() { run(); }
     } restore{[&] {
-        simPhongRetire = savedLatch;
+        simPhongRetire = savedLatch; phongTainted = savedTaint;
         mc2::options::g_current = savedOptions;
         mc2::options::g_published = savedPublished; mc2::options::g_publishChanged = savedChanged;
     }};
