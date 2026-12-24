@@ -79,6 +79,11 @@ def chassis_parts(roots: list[Path], mechs: list[str]) -> set[int]:
     return {p for p in out - FIXED_PARTS if p < 200 or p in (197, 198)}
 
 
+def cars() -> dict:
+    """The vehicles for sale beside the 'Mech variants, for their pictures."""
+    return {f"pv{number}": {"csv": name, "variant": 0, "car": True} for number, name in VEHICLES.items()}
+
+
 def purchase_variants(text: str, objects: Path, variants: dict) -> list[str]:
     """The variant names one MC1 purchase file sells: TypeA, TypeW and TypeJ of a chassis are the profiles ..100, ..400 and ..300."""
     doc, out = parse_fit(text), []
@@ -515,7 +520,7 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path, mods: P
     portraits(data, read_art, faces)
     report["packs_locked"] = lock_packs(data, mods or Path(stock_root) / "mods")
     report["shell_missing"] = shell.write(read_art, faces, briefings, data / "ui" / "shell",
-                                         json.loads(known.read_text(encoding="utf-8")) if known.is_file() else {},
+                                         (json.loads(known.read_text(encoding="utf-8")) if known.is_file() else {}) | cars(),
                                          maps=maps, art=art, misc=Mc1Fst.open(mc1_root / "MISC.FST"), missions=mfst)
     return report
 
