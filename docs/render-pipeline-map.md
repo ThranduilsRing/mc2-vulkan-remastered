@@ -1,10 +1,14 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
+<!-- doc-status: stale | reviewed:2026-12-24 -->
 # Render Pipeline Map
+
+> **Partly stale.** This page was traced while the OpenGL renderer still existed. The game now draws with Vulkan
+> only: read every `gl*` call and `renderLists()` line as the old design, not as live code
+> (`mclib/txmmgr_lights.cpp` is gone). The Vulkan scene code is in `mclib/vk_scene_renderer*.cpp` and
+> `GameOS/gameos/vulkan_*.cpp`.
 
 > **Branch:** `claude/nifty-mendeleev` · **Verified:** 2026-06-04 (full re-trace, file:line grep-confirmed)
 >
-> How each object type travels from asset-on-disk to pixels on screen. This is the **living** map —
-> refresh it in place (see Maintenance). The prior `render-pipeline-matrix.md` is now a frozen
+> How each object type travels from asset-on-disk to pixels on screen. The prior `render-pipeline-matrix.md` is now a frozen
 > snapshot at `observations/2026-05-14-render-pipeline-matrix.md` (removed from the repo)
 > (its cross-cutting-concerns and pattern-family sections are still worth reading); the
 > `observations/2026-05-25-pipeline-master-index.md` (removed from the repo)

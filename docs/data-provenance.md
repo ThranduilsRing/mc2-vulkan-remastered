@@ -153,7 +153,7 @@ members). So the bytes always come from `mission.fst`.
 [`tools/mc2data/stock_missions.md5`](../tools/mc2data/stock_missions.md5) — a
 committed md5 of every `data/missions/*` member of the shipped FST, generated
 by `scripts/check-stock-mission-data.py --write`.
-`tools/mc2data/stock_missions.py` (maintainers' tools, not in this repository) is the
+`tools/mc2data/stock_missions.py` (both are maintainers' tools, not in this repository) is the
 resolver every offline tool uses; it refuses to return data it cannot verify.
 
 Measured 2026-07-30, whole-archive (not a sampled subset):

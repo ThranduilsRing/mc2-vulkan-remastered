@@ -102,6 +102,8 @@ RAlt+5 works for every player. The other keys in this table, and the developer a
 - **Some static props pop in and out** — edge-case in the GPU visibility cull
   for small props near tile boundaries.
 - **Multiplayer is experimental.** Both players need the same version; expect rough edges and report them.
+  While a campaign is open, Multiplayer in the main menu is grey; it opens again when the campaign or a
+  single mission has ended, or when you restart the game.
   The host sends its mission files to the other PC. Play with people you know.
 - **Second campaign:** autosaves are named after the mission, so a second campaign can replace those of the first.
   Before you start a second campaign, save the first one under your own name.

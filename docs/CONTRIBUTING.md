@@ -39,24 +39,18 @@ Visual Studio generator: [BUILD-WIN.md](BUILD-WIN.md). Native Linux:
 
 ## Before you merge
 
-Done = SLIM PROOF at the final tip (one build + the one cheapest check that
-shows the change, `proved at <sha>`) plus `py -3 tools/lane_merge.py --lint HEAD`.
-The merge runs the slim box gate (build, unit, lint, smoke-lite; determinism
-for sim paths) on the merged HEAD. Full contracts, full pytest and every-target
-builds run nightly on origin/main.
+Build your change and run the one cheapest check that shows it works, at the
+final commit with a clean tree. Say in the pull request what you ran.
 
-### 1. What the merge runs and what you run
+The maintainers' merge, smoke and contract tools are not in this repository
+(see [tools/TOOLKIT](../tools/TOOLKIT)); you do not need them.
 
-- Lanes: one build + the cheapest covering check + lint, at the final commit
-  with a clean tree.
-- Merge: the slim box gate on the merged HEAD.
-- Nightly on origin/main: every target (`tools/build_all_targets.py`), full
-  `scripts/tests`, full `scripts/check-contracts.sh`.
+### 1. What you run and what the merge runs
 
-`scripts/lane_finish_check.py` is an optional local tool (no receipt is
-required): `py -3 scripts/lane_finish_check.py` runs all targets, the full
-pytest suite and the contract board. A failure that is equally red at the
-merge base is reported as INHERITED and does not block.
+- You: one build, plus the unit tests that cover your change. The command is
+  under "Offline checks" in [README.md](../README.md).
+- Merge (maintainers): one build of the merged changes, one start of the game
+  and the tests of each change.
 
 **Stale tests are yours.** If your change makes an existing test wrong,
 update that test in the same change and say why in the commit message. Never
@@ -66,14 +60,9 @@ the test is right and your change is wrong.
 
 ### 2. Runtime check (changes that affect the running game)
 
-Deploy your build to your own install, never the owner's play install, and run
-one smoke-lite. It covers a night and a day mission, Vulkan validation and
-device errors, shader failures, and a deploy-fingerprint check that the exe
-matches your commit:
-
-```bash
-py -3 scripts/run_smoke.py --lite --keep-logs --exe <install-dir>/mc2.exe
-```
+Copy your build into an install of your own that you can throw away. Start the
+game, play the part you changed and read the log for errors. Say in the pull
+request which mission you played. Maintainers run their own smoke test on it.
 
 Docs-, tests-, tools- and scripts-only changes skip this step. A change that
 alters pixels also needs the visual proof its area requires (see
@@ -81,19 +70,8 @@ alters pixels also needs the visual proof its area requires (see
 
 ### 3. Merge gate (maintainers, before a build is published)
 
-Merged work reaches the owner's install only through the merge gate:
-
-```bash
-py -3 scripts/merge_gate.py --base <play tip> --keep-going --install <gate install>
-```
-
-It runs, among others, the contracts, harnesses, deploy, mission-load, tier1,
-playpath, determinism and save/load stages. It writes
-`build64-ninja/gate-verdict.json`. `scripts/deploy_payload.py --target game`
-refuses to publish unless that verdict is PASS for the exact exe being
-deployed. Commits after the verdict may only touch tests. The full stage list
-and the nightly and weekly tiers are in
-[docs/merge-queue-v2.md](merge-queue-v2.md).
+Maintainers check the merged build before a release is published. Those tools
+are not in this repository, and contributors do not run them.
 
 ## Coding rules (read before touching engine code)
 
@@ -108,8 +86,8 @@ and the nightly and weekly tiers are in
 
 Any new `MC2_*` environment variable (a temporary kill-switch, see above) is a row in the typed gate table
 (`Gates/gate_table.cpp`) and is read through `gate::get<"MC2_X">()`; a name that
-is not in the table does not compile. After adding a row run
-`py -3 tools/gate_gen.py --sync-verified`, then `py -3 tools/gate_gen.py --check`. See
+is not in the table does not compile. Maintainers then update the generated lists
+with their own tool. See
 [Gates/README.md](../Gates/README.md) and the checklist at the top of
 [docs/tier1_env_vars.md](tier1_env_vars.md).
 
