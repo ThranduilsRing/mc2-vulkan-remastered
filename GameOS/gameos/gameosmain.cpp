@@ -155,8 +155,8 @@ static mc2::focus::RegainMeter s_focusMeter;   // [FOCUS v1]: alt-tab back -> fi
 
 // RAlt+<key> developer toggles. Each reports its new state on the diagnostic stream.
 static void handle_key_down( const SDL_KeyboardEvent* keysym ) {
-    const bool altHeld = (keysym->mod & SDL_KMOD_ALT) != 0;
     const SDL_Keycode key = SDL_GetKeyFromScancode(keysym->scancode, SDL_KMOD_NONE, false);
+    const bool altHeld = (keysym->mod & SDL_KMOD_ALT) != 0 || key == SDLK_LALT || key == SDLK_RALT;
 
     if (key == SDLK_ESCAPE) {
         // The documented quit chord is RAlt+Escape (docs/modding-guide.md); LAlt+Esc belongs to Windows window cycling.
