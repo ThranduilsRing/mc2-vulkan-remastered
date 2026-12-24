@@ -1136,8 +1136,8 @@ objective_status_type CMoveAllSurvivingMechsToArea::Status()
 			MoverPtr pMover = ObjectManager->getMover(i);
 			assert(pMover);
 
-			//Seems like any allied or unlinked up unit would keep this from being true?
-			if (pMover->getCommanderId() != Commander::home->getId())
+			// Only a real enemy holds the extraction up: a neutral or allied unit near the area does not.
+			if (pMover->getCommanderId() != Commander::home->getId() && pMover->isEnemy(Team::home))
 			{
 				if (!MoverIsDeadOrDisabledOrFled(pMover)) 
 				{
