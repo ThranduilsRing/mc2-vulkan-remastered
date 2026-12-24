@@ -323,6 +323,13 @@ public:
     bool hasMarkerReference(EntityId id) const;
     std::expected<std::optional<NodeId>, LoadError> markerReference(EntityId id) const;
     std::string fitBytes() const;
+    // The stem of the map this one was made from: written as [ColorMap] ColorMapName when the FIT names none,
+    // so a copy keeps the ground that the game finds by file stem.
+    void setColorMapStem(std::string stem) {
+        const bool clean = !modified();
+        colorMapStem_ = std::move(stem);
+        if (clean) savedFit_ = fitBytes();   // the added name is not an edit the player made
+    }
     std::span<const std::byte> pakBytes() const { return encodedPak_.empty() ? pak_.originalBytes : encodedPak_; }
     bool modified() const;
     std::uint64_t revision() const { return revision_; }
@@ -332,6 +339,7 @@ public:
 private:
     friend class CommandHistory;
     Syntax syntax_;
+    std::string colorMapStem_;
     PacketArchive pak_;
     std::vector<TerrainTile> terrain_;
     std::vector<Entity> entities_;

@@ -185,7 +185,7 @@ void MPLoadMap::seedDialog( bool bSeedSingle )
 	// is listed. Enumerated at menu time only; sorted by key, one entry per name.
 	for ( const auto& mapEntry : mc2::vfs::enumerate( missionPath, ".fit" ) )
 	{
-		if ( mapEntry.key.ends_with("/gaea_peaks_01.fit") )
+		if ( mapEntry.key.ends_with("/gaea_peaks_01.fit") || mapEntry.key.ends_with("/mc2_editor_working.fit") )
 			continue;
 		if ( bSeedSingle && (group > 1 || mapEntry.provider == mc2::vfs::Provider::Mod ||
 		     (mapEntry.provider == mc2::vfs::Provider::Loose) != (group == 1)) )

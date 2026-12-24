@@ -2,6 +2,7 @@
 // The corpus exercises the same decoder used by CObjective::Read on original bytes.
 #include "doctest.h"
 #include "../../editor/AuthoredMissionState.h"
+#include "career_catalog.h"
 #include <bit>
 #include <filesystem>
 #include <fstream>
@@ -82,6 +83,13 @@ TEST_CASE("editor mission input enforces its byte budget and rejects a short rea
     REQUIRE(input.getLength() > 0);
     { std::ofstream output(truncated, std::ios::binary | std::ios::trunc); REQUIRE(output.good()); }
     CHECK_FALSE(EditorFit::readMissionSource(input, truncated));
+}
+
+TEST_CASE("editor working copy is never offered as a map")
+{
+    const mc2::career::MapFacts facts{true, true, true, true, "", 0, 300};
+    CHECK(mc2::career::mapRefusal("mc2_editor_working", facts, true) == "editor working copy");
+    CHECK(mc2::career::mapRefusal("test_a", facts, true).empty());
 }
 
 TEST_CASE("editor objective model corpus" * doctest::skip())
