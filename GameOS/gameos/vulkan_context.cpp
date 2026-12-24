@@ -855,6 +855,8 @@ bool VulkanContext::init(bool wantPresent) {
     enableFeatures.features.depthClamp = optionalWaterFeatures.depthClamp;
     enableFeatures.features.pipelineStatisticsQuery = optionalWaterFeatures.pipelineStatisticsQuery;
     enableFeatures.features.occlusionQueryPrecise = optionalWaterFeatures.occlusionQueryPrecise;
+    enableFeatures.features.shaderStorageImageExtendedFormats = optionalWaterFeatures.shaderStorageImageExtendedFormats;   // r16f: water_reflect_bake_mips
+    enableFeatures.features.textureCompressionBC = optionalWaterFeatures.textureCompressionBC;
     VkPhysicalDeviceVulkan11Features en11{};
     en11.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
     VkPhysicalDeviceVulkan12Features en12{};

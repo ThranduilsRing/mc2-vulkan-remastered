@@ -355,7 +355,7 @@ const char* validate(const Entry& e) {
         const SpvReq rq = scanSpv(*code);
         if (!rq.ok) return "spv_malformed";
         for (const uint32_t cap : rq.caps) switch (cap) {
-            case 1: case 49: case 50: break;   // Shader, ImageQuery, DerivativeControl
+            case 1: case 49: case 50: break;   // Shader, StorageImageExtendedFormats, ImageQuery
             case 61: if (!(d.subgroupOps & VK_SUBGROUP_FEATURE_BASIC_BIT) || !(d.subgroupStages & st.stage)) return "spv_subgroup"; break;
             case 63: if (!(d.subgroupOps & VK_SUBGROUP_FEATURE_ARITHMETIC_BIT) || !(d.subgroupStages & st.stage)) return "spv_subgroup"; break;
             case 64: if (!(d.subgroupOps & VK_SUBGROUP_FEATURE_BALLOT_BIT) || !(d.subgroupStages & st.stage)) return "spv_subgroup"; break;
