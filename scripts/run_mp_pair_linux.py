@@ -158,6 +158,8 @@ def own_orders(slot, ticks):
 def peer_orders(args, slot):
     """Orders for one peer: the --complete-mission order files or --orders-plan, else the movement/combat fixture.
     --mission: the given order file byte for byte, or the own-order script (no units are predicted from mission data)."""
+    if getattr(args, "orders", None) == "none":
+        return ""
     if getattr(args, "play_orders", None):
         return args.play_orders[slot]
     if getattr(args, "mission", None) and not getattr(args, "complete_mission", False):
@@ -477,6 +479,9 @@ def run_pair(args):
     for slot, peer in enumerate(peers):
         peer.mkdir(parents=True)
         (peer / "saves").mkdir()
+        # A fresh user dir has no options.cfg and the game crashes at startup reading it (code/mechcmd2.cpp:694-717 ignores the failed open;
+        # reported in the hand-in): the stock empty block lets the pair start.
+        (peer / "options.cfg").write_text("FITini \n\n[MechCommander2]\n", encoding="utf-8")
         orders = peer_orders(args, slot)
         if isinstance(orders, bytes):
             (peer / "orders.txt").write_bytes(orders)
@@ -1017,10 +1022,10 @@ def run_play(args):
     """--play: a 64-step probe pair without orders gives the units and enemies, then the real pair gets orders and cameras from them.
     A probe that is not PASS is returned as it is, and no unit rows or no enemy is NOT RUN: no second pair starts."""
     probe = copy.copy(args)
-    probe.play, probe.ticks, probe.detail, probe.out = False, 64, True, args.out / "probe"
+    probe.play, probe.ticks, probe.detail, probe.out, probe.orders = False, 64, True, args.out / "probe", "none"   # no orders: the probe only reads rows
     args.out.mkdir(parents=True, exist_ok=True)
     found = run_pair(probe)
-    if found["result"] != "PASS":
+    if found["result"] not in ("PASS", "END RACE"):   # 64 steps can end in the end race of brief 219
         return found
     host = probe.out / "session" / "host"
     plan = play_plan(text(host / "session.trace"), text(host / "stdout.log"), args.ticks)

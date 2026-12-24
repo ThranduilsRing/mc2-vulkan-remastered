@@ -873,6 +873,7 @@ def test_mission_run_through_run_pair(tmp_path, monkeypatch, fake_peer, case, he
     args = options(tmp_path, mission="mc2_05", host_orders=orders.get("host"), client_orders=orders.get("client"))
     result = pair.run_pair(args)
     assert result["orders"] == ("file" if files else "own") and result["mission"] == "mc2_05"
+    assert all((args.out / "session" / n / "options.cfg").read_text().startswith("FITini") for n in ("host", "client"))
     assert result["result"] == "PASS" if verdict == "PASS" else any(verdict in e for e in result["errors"])
     for name in ("host", "client"):
         sent = (args.out / "session" / name / "orders.txt").read_bytes()
@@ -1059,6 +1060,7 @@ def test_play_orders_and_cameras_follow_the_rows_of_the_game():
 def test_limits_apply_only_to_mission_sweep_and_play(tmp_path, monkeypatch):
     assert [pair.uses_limits(argparse.Namespace(mission=m, complete_mission=c)) for m, c in
             [(None, False), ("mc2_01", False), ("mc2_01", True)]] == [False, True, False]
+    assert pair.peer_orders(argparse.Namespace(orders="none", mission="mc2_01", ticks=64), 1) == ""   # the --play probe sends nothing
     seen = []
     monkeypatch.setattr(pair, "run_play", lambda a: seen.append((a.ticks, a.load_seconds, a.play_seconds)) or dict(result="NOT RUN"))
     assert pair.main(["--install", str(tmp_path), "--out", str(tmp_path / "o"), "--mission", "mc2_01", "--play", "--ticks", "100"]) == 4
