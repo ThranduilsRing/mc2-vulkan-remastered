@@ -117,3 +117,38 @@ def test_remove_takes_only_the_before_install_of_this_lane(tree, tmp_path, monke
         (tmp_path / "i" / name).mkdir(parents=True)
     assert mb.remove(tree) == 0
     assert sorted(p.name for p in (tmp_path / "i").iterdir() if p.is_dir()) == ["my-lane", "other-main-before"]
+
+
+@pytest.mark.parametrize("changed, exact", [("scripts/tests/test_x.py", False), ("mods/magic-a/data/x.csv", True), ("scripts/deploy_payload.py", True)])
+def test_a_lane_place_gets_the_main_build_into_its_own_second_install(tree, tmp_path, monkeypatch, capsys, changed, exact):
+    """1094: a third install is refused, so `install` fills `<place>-b`, and never while somebody uses it."""
+    import standing_install
+    from smoke_lib import deploy_lease
+    head, _ = merge(tree, 1)
+    (tree / changed).parent.mkdir(parents=True)
+    (tree / changed).write_text("x")
+    git(tree, "add", changed)
+    git(tree, "commit", "-qm", "no build input")
+    later, root, filled, busy = git(tree, "rev-parse", "HEAD"), tmp_path / "i", [], []
+    import exe_fingerprint
+    monkeypatch.setattr(exe_fingerprint, "build_current", lambda *a, **k: True)
+    monkeypatch.setattr(pc_run, "lane_install_root", lambda: root)
+    monkeypatch.setattr(pc_run, "place_in_use", lambda repo: "pc-lane-03")
+    monkeypatch.setattr(pc_run, "AB_TREE", str(tmp_path / "ab"))
+    monkeypatch.setattr(pc_run, "_ab_before", lambda ctx, log, wt, ainst, sha: filled.append((ainst, sha)) or 0)
+    monkeypatch.setattr(deploy_lease, "wait_free", lambda folder, s: None)
+
+    def running(install):
+        if busy:
+            raise standing_install.Busy(busy[0])
+    monkeypatch.setattr(standing_install, "refuse_if_running", running)
+    assert mb.install(tree, later) == 0 and filled == [(root / "pc-lane-03-b", later if exact else head)]   # the kept build's commit only when nothing shipped changed
+    assert (f"holds {head[:12]}, the same build and data as {later[:12]}" in capsys.readouterr().out) is not exact
+    with pc_run.ab_turn(root / "pc-lane-03-b", 0):
+        assert mb.install(tree, later) == 75
+    busy.append("mc2.exe is running")
+    assert mb.install(tree, later) == 75 and len(filled) == 1
+    first, second = capsys.readouterr().out.splitlines()
+    assert f"pid {os.getpid()}" in first and second.endswith("pc-lane-03-b is in use: mc2.exe is running")
+    (root / "pc-lane-03-b").mkdir()
+    assert mb.remove(tree) == 0 and (root / "pc-lane-03-b").is_dir()
