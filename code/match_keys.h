@@ -11,7 +11,7 @@ namespace mc2::match {
 enum class DevKey {
 	Collisions, Sensors, MissionSave, MissionLoad, Resources, NeverEnd, KillEnemies, CheatWin, CheatLose,
 	StopSteps, RepairTarget, DisableTarget, DamageSelected, RecalcWater,
-	CameraAngle, FrameRate,
+	CameraAngle, FrameRate, ShadowSoftness,
 	Count
 };
 
@@ -38,10 +38,12 @@ inline constexpr std::array<DevKeyRow, static_cast<std::size_t>(DevKey::Count)> 
 	{DevKey::RecalcWater, "recalc_water", false},        // Ctrl+Alt+W: draws from the simulation's random stream
 	{DevKey::CameraAngle, "camera_angle", true},         // Ctrl+Y
 	{DevKey::FrameRate, "frame_rate", true},             // Alt+F
+	{DevKey::ShadowSoftness, "shadow_softness", true},   // [ and ]
 }};
 
 constexpr const DevKeyRow& row(DevKey key) { return devKeys[static_cast<std::size_t>(key)]; }
-constexpr bool allowed(DevKey key, bool match) { return !match || row(key).inMatch; }
+// devKeys: may developer keys act at all (gosdebugkeys::devKeysOn); a match then narrows it to the keys that only change the picture.
+constexpr bool allowed(DevKey key, bool match, bool devKeys = true) { return devKeys && (!match || row(key).inMatch); }
 
 // One log row per press: a held key asks again within this many seconds and stays quiet.
 class PressLog {

@@ -13,7 +13,7 @@ TODO(screenshot): the Object Inspector after Ctrl+Shift+click on a building in m
 
 ## Concepts
 
-- **Chords.** Each panel opens with a Ctrl+Shift chord while a mission is on screen.
+- **Chords.** Each panel opens with a Ctrl+Shift chord while a mission is on screen. The chords work only when the game starts with `MC2_DEBUG_KEYS=1` (or `MC2_DEV=1`); otherwise they do nothing.
 - **Picking.** Ctrl+Shift+click selects the object under the cursor; the Object Inspector then shows its fields.
 - **Camera bookmark.** A small JSON file with the mission name and the camera's position, rotation, projection and altitude, so someone else can look from the same place.
 

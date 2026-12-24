@@ -2,6 +2,7 @@
 #include "PlayerFrontEnd.h"
 #include "Gates/render_options.h"
 #include "../GameOS/gameos/vk_render_infra.h"
+#include "gameos_debug_keys.h"
 
 namespace GraphicsOptionsWindow {
 
@@ -11,7 +12,7 @@ void setOpen(bool open) { s_open = open; }
 bool isOpen()           { return s_open; }
 
 void draw() {
-    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_G))
+    if ((gosdebugkeys::devKeysOn() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_G)))
         s_open = !s_open;
 
     if (!s_open) return;

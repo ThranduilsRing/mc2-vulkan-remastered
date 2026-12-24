@@ -2,6 +2,7 @@
 #include <cstring>
 #include "../GameOS/gameos/vk_gpu_profile.h"
 #include "../GameOS/gameos/gos_cull_freeze.h"
+#include "gameos_debug_keys.h"
 
 namespace EditorInspector {
 EditorInspector::InspectorSelection     s_selection;
@@ -43,7 +44,7 @@ static bool s_freezeCull         = false;
 // "GPU Passes" window (Ctrl+Shift+G): rolling per-pass GPU ms from the always-on timestamp scopes
 // (vk_gpu_profile) plus the "Freeze culling camera" debug toggle (gos_cull_freeze.h).
 static void drawGpuPassesWindow() {
-    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_G))
+    if ((gosdebugkeys::devKeysOn() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_G)))
         s_gpuPassesOpen = !s_gpuPassesOpen;
     if (!s_gpuPassesOpen) return;
     ImGui::SetNextWindowSize(ImVec2(420, 460), ImGuiCond_FirstUseEver);
@@ -79,7 +80,7 @@ static void drawGpuPassesWindow() {
 // (env unset, tab never opened) keeps collection off = zero cost. Toggle:
 // Ctrl+Shift+P. Mirrors the "Renderer Features" window pattern below.
 static void drawFrameInspectorWindow() {
-    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_P))
+    if ((gosdebugkeys::devKeysOn() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_P)))
         s_frameInspectorOpen = !s_frameInspectorOpen;
 
     // Drive the collector's runtime collect flag from window visibility.
@@ -251,12 +252,12 @@ void EditorInspector::drawImGui() {
     if (!isEnabled()) return;
 
     // Ctrl+Shift+I toggles the panel regardless of current open state.
-    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_I))
+    if ((gosdebugkeys::devKeysOn() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_I)))
         s_open = !s_open;
 
     // Renderer Features — standalone window. Runs independent of Object Inspector.
     // Ctrl+Shift+F to toggle. Placed BEFORE if (!s_open) return.
-    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_F))
+    if ((gosdebugkeys::devKeysOn() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_F)))
         s_featuresOpen = !s_featuresOpen;
 
     drawFeaturesWindow();

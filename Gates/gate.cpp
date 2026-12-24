@@ -198,6 +198,7 @@ std::atomic<bool> g_envPolicy{false};
 // rows are the Options screen's. Sorted for the binary search.
 constexpr std::string_view kPlayerEnv[] = {
     "MC2_ACTIVE_MOD",
+    "MC2_DEBUG_KEYS",   // a player turns the developer keys on without MC2_DEV (gosdebugkeys::devKeysOn)
     "MC2_DEV",
     "MC2_DIRECT_FIRE_STRAIGHT",
     "MC2_EQUIPMENT_DEFINITION_SOURCE",

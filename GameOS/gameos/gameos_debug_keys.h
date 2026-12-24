@@ -1,5 +1,7 @@
 // Pure decisions behind the RAlt+digit debug keys: which value a key press moves to, and the line it logs.
 #pragma once
+#include "Gates/gate.h"
+#include "Gates/own/MC2_DEBUG_KEYS.h"
 
 namespace gosdebugkeys {
 
@@ -58,10 +60,21 @@ inline ScreenShadowState nextScreenShadow(ScreenShadowState s)
 
 // Alt+D steps the draw calls and so stops the game steps; Alt+Shift+C crashes the game on purpose. Either one ends a match for both
 // players, so a match refuses them. The other Alt keys only change this PC's picture.
-inline bool altKeyAllowed(unsigned key, bool shift, bool match)
+inline bool altKeyAllowed(unsigned key, bool shift, bool match, bool devKeys = true)
 {
+    if (key == '5') return true;
+    if (!devKeys) return false;
     if (!match) return true;
     return key != 'd' && !(key == 'c' && shift);
+}
+
+// May developer keys and windows act now? Yes with MC2_DEV=1 (our runs), with MC2_DEBUG_KEYS=1 (also in a player's run), or in the editor.
+// Alt+5 (the size of the bottom display) is the one key every player keeps; it does not ask.
+constexpr bool devKeysOn(bool dev, bool debugKeys, bool editor) { return dev || debugKeys || editor; }
+
+inline bool devKeysOn()
+{
+    return devKeysOn(mc2::gate::get<"MC2_DEV">(), mc2::gate::get<"MC2_DEBUG_KEYS">(), mc2::gate::get<"MC2_EDITOR_MODE">());
 }
 
 }  // namespace gosdebugkeys
