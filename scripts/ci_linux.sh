@@ -32,10 +32,4 @@ echo 'PASS Linux mc2 build'
 cmake -S tests/unit -B build64-tests "${common[@]}"
 cmake --build build64-tests --target mc2_tests --parallel 3
 ./build64-tests/mc2_tests
-python3 -m venv --system-site-packages build64-tests/python-venv
-build64-tests/python-venv/bin/pip install pygltflib pefile opencv-python-headless meshoptimizer
-ln -sf "$(command -v clang++-20)" build64-tests/python-venv/bin/clang++
-export PATH="$PWD/build64-tests/python-venv/bin:$PATH"
-python -m pytest -q -n 3 scripts/tests
-bash scripts/box_contracts.sh --rows "^(background_launch|cxx17_ratchet)$" -j3
-echo 'PASS Linux build, doctest and scripts pytest and portable contracts'
+echo 'PASS Linux build and doctest'

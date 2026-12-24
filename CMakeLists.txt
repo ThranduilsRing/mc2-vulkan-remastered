@@ -879,6 +879,18 @@ install(DIRECTORY "${CMAKE_BINARY_DIR}/shaders/vulkan/" DESTINATION shaders/vulk
 install(DIRECTORY data/defs DESTINATION data COMPONENT Game)
 # not the raw .png and .tga: the release has them packed, and loose copies would win over the packed ones
 install(DIRECTORY data/art DESTINATION data COMPONENT Game FILES_MATCHING PATTERN "*.ktx2" PATTERN "*.fit" PATTERN "*.json")
+# the tracked runtime data the game reads at start (the same set scripts/deploy_payload.py puts in a development install)
+install(DIRECTORY data/campaign data/biomes data/fonts/ui data/vegetation data/missions DESTINATION data COMPONENT Game)
+install(FILES data/terrain_materials.json data/visual_tuning.json DESTINATION data COMPONENT Game)
+install(FILES data/textures/moon_detail_normal.ktx2 DESTINATION data/textures COMPONENT Game)
+install(FILES data/tgl/spotlight.ini data/tgl/marblecliff.ini data/tgl/MarbleCliffGLB.glb DESTINATION data/tgl COMPONENT Game)
+# loose pictures the game reads: the logistics overrides, the pilot portraits, the widget chrome (data/art/ui) and the menu art
+install(DIRECTORY data/art/ui data/art/mechicons data/art/missionmaps data/art/pilots DESTINATION data/art COMPONENT Game
+        FILES_MATCHING PATTERN "*.png" PATTERN "*.json")
+install(DIRECTORY data/art/gui DESTINATION data/art COMPONENT Game FILES_MATCHING PATTERN "mcl_cm_*" PATTERN "mcl_mn_4.*")
+file(GLOB _game_loose_art "${CMAKE_CURRENT_SOURCE_DIR}/data/art/mc2_component_*.tga" "${CMAKE_CURRENT_SOURCE_DIR}/data/art/mcl_menu_*.tga"
+     "${CMAKE_CURRENT_SOURCE_DIR}/data/art/asset_sizes.csv")
+install(FILES ${_game_loose_art} DESTINATION data/art COMPONENT Game)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(PROGRAMS scripts/run-mc2-linux.sh DESTINATION "." RENAME run-mc2 COMPONENT LinuxBeta)
     install(FILES release/notices/EULA.txt license.txt release/notices/LICENSES.md release/notices/THIRD_PARTY_NOTICES.md DESTINATION "." COMPONENT LinuxBeta)
