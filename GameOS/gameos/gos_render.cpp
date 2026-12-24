@@ -562,8 +562,9 @@ RenderWindow* create_window(const char* title, int width, int height, bool windo
 {
     // DPI awareness is declared first thing in main() (gameosmain.cpp), before the swapchain probe's hidden window locks the
     // per-process DPI context; MC2_DPI_UNAWARE=1 restores the legacy behaviour.
-    // Alt-tab must retain the desktop-sized surface without staying above other apps.
-    SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
+    // Alt-tab must retain the desktop-sized surface without staying above other apps. "auto" minimizes only an exclusive-mode window, which is how
+    // SDL gives the desktop its own mode back; a desktop-fullscreen window is kept.
+    SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "auto");
     SDL_SetHint(SDL_HINT_WINDOW_ALLOW_TOPMOST, "0");
 
     if (s_bannerEnabled)
@@ -713,18 +714,19 @@ struct SdlFsOps {
         *w = static_cast<unsigned>(pw); *h = static_cast<unsigned>(ph);
     }
     void sync() { SDL_SyncWindow(win); }
+    void setWindowSize(unsigned w, unsigned h) {
+        mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::Size);
+        SDL_SetWindowSize(win, static_cast<int>(w), static_cast<int>(h));
+    }
+    bool leaveFullscreen() {
+        if (mc2::platform::SetWindowFullscreen(win, false)) return true;
+        report_sdl_failure("SDL_SetWindowFullscreen");
+        return false;
+    }
     SDL_DisplayMode prev_{};
     float density_ = 1.0f;
 };
 
-}
-
-// Completion shared by the immediate toggle, the deferred entry and the boot replay: report the failure, reconcile Environment.fullScreen.
-static void complete_fullscreen_request(bool wantFullscreen, const mc2::present::FsResult& r)
-{
-    const mc2::present::FsCompletion c = mc2::present::completeFullscreenRequest(wantFullscreen, r);
-    if (c.reconcileEnvironment) Environment.fullScreen = c.fullscreen ? 1 : 0;
-    if (c.report) report_mode_failure(g_savedFsW, g_savedFsH, c.drawW, c.drawH);
 }
 
 static void log_fullscreen_entry(std::string_view what, const mc2::present::FsResult& r, unsigned savedW, unsigned savedH)
@@ -735,6 +737,14 @@ static void log_fullscreen_entry(std::string_view what, const mc2::present::FsRe
             std::to_string(r.beforeW) + "x" + std::to_string(r.beforeH) + (r.beforeFullscreen ? "/fullscreen" : "/windowed"));
 }
 
+// The owner of the saved setting and of Environment.fullScreen, as the controller sees it.
+namespace {
+struct RenderSink {
+    void report(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH) { report_mode_failure(refusedW, refusedH, drawW, drawH); }
+    void setEnvironmentFullscreen(bool on) { Environment.fullScreen = on ? 1 : 0; }
+    void log(const char* what, unsigned w, unsigned h, const mc2::present::FsResult& r) { log_fullscreen_entry(what, r, w, h); }
+};
+}
 // Applies the saved size as the exclusive mode when the window is created fullscreen. SDL keeps it (and the fullscreen flag) pending until the
 // window is shown; verify_boot_fullscreen judges the result then.
 static mc2::present::FsApply g_bootApply;
@@ -763,65 +773,15 @@ static void verify_boot_fullscreen(SDL_Window* win)
     }
 }
 
-// Enter fullscreen at the saved size; one completion path for the failure.
-static bool enter_fullscreen(SDL_Window* win)
-{
-    SdlFsOps ops{win};
-    const unsigned w = g_savedFsW, h = g_savedFsH;
-    const mc2::present::FsResult r = mc2::present::enterFullscreen(ops, w, h);
-    log_fullscreen_entry("entered", r, w, h);
-    complete_fullscreen_request(true, r);
-    return r.ok;
-}
-
 // PERF-09: a fullscreen window changes its display mode for an options apply (fullscreenMode); the drawable then follows and the
 // present path rebuilds the swapchain through decideResize. A logical/video canvas change never resizes the fullscreen surface.
-// False when the change did not take (verified from the window; the previous mode is restored).
-static bool apply_fullscreen_display_mode(SDL_Window* win, mc2::present::PhysResizeAction action, int width, int height)
-{
-    SdlFsOps ops{win};
-    const mc2::present::FsMode want{static_cast<unsigned>(width), static_cast<unsigned>(height)};
-    const mc2::present::FsResult r = mc2::present::changeFullscreenMode(ops, action == mc2::present::PhysResizeAction::DesktopMode ? nullptr : &want);
-    if (mc2_diag::tagRequested("FULLSCREEN_MODE"))
-        MC2_LOG(Render, Info, "[FULLSCREEN_MODE v1] request={}x{} mode={} applied={} drawable={}x{}{}", width, height,
-            action == mc2::present::PhysResizeAction::DesktopMode ? "desktop" : "display", r.ok ? 1 : 0, r.drawW, r.drawH,
-            r.ok ? std::string() : std::string(" error=") + mc2::fmt::safe(SDL_GetError()));
-    return r.ok;
-}
-
+// False when the change did not take (verified from the window; the previous mode is restored, the failure is reported to the hook).
 bool resize_window(RenderWindowHandle handle, int width, int height, bool fullscreenMode) {
     SDL_Window* const win = sdl_of(handle);
-
-    const bool fullscreen = (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN) != 0;
-    uint32_t desktopW = 0, desktopH = 0;
-    SDL_DisplayMode mode{};
-    bool offered = false;
-    if (fullscreen && fullscreenMode) {
-        const SDL_DisplayID display = SDL_GetDisplayForWindow(win);
-        if (const SDL_DisplayMode* desk = SDL_GetDesktopDisplayMode(display)) {
-            desktopW = static_cast<uint32_t>(desk->w);
-            desktopH = static_cast<uint32_t>(desk->h);
-        }
-        offered = SDL_GetClosestFullscreenDisplayMode(display, width, height, 0.0f, false, &mode) && mode.w == width && mode.h == height;
-    }
-    bool applied = true;
-    const mc2::present::PhysResizeAction action = mc2::present::planPhysicalResize(fullscreen, fullscreenMode,
-        static_cast<uint32_t>(width), static_cast<uint32_t>(height), desktopW, desktopH, offered);
-    if (fullscreen && fullscreenMode) {
-        g_windowedSizeAfterLeaveW = static_cast<unsigned>(width);
-        g_windowedSizeAfterLeaveH = static_cast<unsigned>(height);
-    }
-    if (action == mc2::present::PhysResizeAction::SetWindowSize) {
-        mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::Size);
-        SDL_SetWindowSize(win, width, height);
-        g_windowedSizeAfterLeaveW = g_windowedSizeAfterLeaveH = 0;
-    } else if (action != mc2::present::PhysResizeAction::Keep) {
-        applied = apply_fullscreen_display_mode(win, action, width, height);
-    } else if (fullscreenMode) {
-        applied = false;   // fullscreen options apply of a size the display does not offer
-        if (mc2_diag::tagRequested("FULLSCREEN_MODE"))
-            MC2_LOG(Render, Info, "[FULLSCREEN_MODE v1] request={}x{} kept: the display does not offer it", width, height);
-    }
+    SdlFsOps ops{win};
+    RenderSink sink;
+    mc2::present::FsController<SdlFsOps, RenderSink> ctl{ops, sink, g_savedFsW, g_savedFsH, g_windowedSizeAfterLeaveW, g_windowedSizeAfterLeaveH};
+    const bool applied = ctl.resize(static_cast<unsigned>(width), static_cast<unsigned>(height), fullscreenMode);
     handle->canvasW = width;
     handle->canvasH = height;
     // NOFOCUS-HARDEN-1: SDL re-centres on resize, so re-assert the offscreen origin synchronously (the boot path
@@ -847,20 +807,10 @@ bool set_window_fullscreen(RenderWindowHandle handle, bool wantFullscreen) {
     if (g_fullscreen_pending)
         return true;
 
-    const bool isFullscreen = (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN) != 0;
-    bool entered = true;
-    if (needs_fullscreen_change(isFullscreen, wantFullscreen)) {
-        if (wantFullscreen) entered = enter_fullscreen(win);
-        else {
-            if (!mc2::platform::SetWindowFullscreen(win, false)) return report_sdl_failure("SDL_SetWindowFullscreen");
-            // The picked size reaches a window that comes back from fullscreen (Windowed and 1280x720 picked together).
-            if (g_windowedSizeAfterLeaveW && g_windowedSizeAfterLeaveH) {
-                mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::Size);
-                SDL_SetWindowSize(win, static_cast<int>(g_windowedSizeAfterLeaveW), static_cast<int>(g_windowedSizeAfterLeaveH));
-                g_windowedSizeAfterLeaveW = g_windowedSizeAfterLeaveH = 0;
-            }
-        }
-    }
+    SdlFsOps ops{win};
+    RenderSink sink;
+    mc2::present::FsController<SdlFsOps, RenderSink> ctl{ops, sink, g_savedFsW, g_savedFsH, g_windowedSizeAfterLeaveW, g_windowedSizeAfterLeaveH};
+    const bool ok = ctl.setFullscreen(wantFullscreen);
 
     // Leaving fullscreen restores the pre-fullscreen (visible) origin; re-assert.
     apply_offscreen_position(win);
@@ -870,15 +820,17 @@ bool set_window_fullscreen(RenderWindowHandle handle, bool wantFullscreen) {
         refresh_mouse_grab();
         apply_os_cursor_policy("window_mode", (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS) != 0);
     }
-    return entered;
+    return ok;
 }
 
 void apply_pending_fullscreen(SDL_Window* window)
 {
     if (!g_fullscreen_pending || !mc2::platform::WindowOwnsForeground(window)) return;
     g_fullscreen_pending = false;
-    if (!needs_fullscreen_change((SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0, true)) return;
-    enter_fullscreen(window);   // deferred entry takes the same saved-size path and failure handling as the immediate toggle
+    SdlFsOps ops{window};
+    RenderSink sink;
+    mc2::present::FsController<SdlFsOps, RenderSink> ctl{ops, sink, g_savedFsW, g_savedFsH, g_windowedSizeAfterLeaveW, g_windowedSizeAfterLeaveH};
+    ctl.applyPending();   // the same entry and failure handling as the immediate toggle
 }
 
 // True when the primary display offers exactly width x height in the pixel format the bpp selects.

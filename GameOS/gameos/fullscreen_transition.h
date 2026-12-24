@@ -23,6 +23,7 @@
 //   * On X11 SDL_SyncWindow gives up after a short wait and may return false on a slow desktop: a mismatch is read once more.
 #pragma once
 #include "present_surface_policy.h"
+#include "window_mode.h"
 #include <cstdint>
 #include <optional>
 
@@ -177,6 +178,87 @@ struct StartupFailure {
 	void hold(unsigned rw, unsigned rh, const FsResult& r) { hold(rw, rh, r.fullscreen ? r.drawW : 0, r.fullscreen ? r.drawH : 0); }
 	template <class Hook>
 	void deliver(Hook&& hook) { if (!pending) return; pending = false; hook(refusedW, refusedH, drawW, drawH); }
+};
+
+// What the renderer does for a fullscreen request, over Ops (SDL, or the model of it) and a Sink (the owner of the saved setting). gos_render.cpp's
+// resize_window / set_window_fullscreen / apply_pending_fullscreen are thin wrappers around these three, so the unit tests run the same decisions.
+//   Ops (more):  void setWindowSize(w, h)   a windowed window takes the size;   bool leaveFullscreen()
+//   Sink:        void report(refusedW, refusedH, drawW, drawH)   the saved-setting owner restores what is really in effect
+//                void setEnvironmentFullscreen(bool)             Environment.fullScreen, set optimistically by the request, is reconciled
+//                void log(const char* what, w, h, const FsResult&)   the [FULLSCREEN_MODE v1] line
+template <class Ops, class Sink>
+struct FsController {
+	Ops& ops;
+	Sink& sink;
+	unsigned savedW, savedH;          // the saved pick (0,0 = desktop size)
+	unsigned& leaveW; unsigned& leaveH;   // a size picked while fullscreen: SDL drops a size set then, so the window takes it on leaving
+
+	void complete(bool wantFullscreen, const FsResult& r) {
+		const FsCompletion c = completeFullscreenRequest(wantFullscreen, r);
+		if (c.reconcileEnvironment) sink.setEnvironmentFullscreen(c.fullscreen);
+		if (c.report) sink.report(savedW, savedH, c.drawW, c.drawH);
+	}
+	// enter_fullscreen: toggle, deferred entry and the boot replay all come here.
+	bool enter() {
+		const FsResult r = enterFullscreen(ops, savedW, savedH);
+		sink.log("entered", savedW, savedH, r);
+		complete(true, r);
+		return r.ok;
+	}
+	// resize_window: a windowed window takes the size, a fullscreen one changes its display mode for an options apply. False when the change
+	// did not take; the failure is reported with what the window really is (a window that is not fullscreen reports no size), and a size that
+	// did not take is not kept for the next leave.
+	bool resize(unsigned w, unsigned h, bool fullscreenMode) {
+		const bool fullscreen = ops.isFullscreen();
+		unsigned deskW = 0, deskH = 0;
+		bool offered = false;
+		if (fullscreen && fullscreenMode) {
+			ops.desktopSize(&deskW, &deskH);
+			offered = ops.exactMode(w, h);
+			leaveW = w; leaveH = h;
+		}
+		bool applied = true;
+		const PhysResizeAction action = planPhysicalResize(fullscreen, fullscreenMode, w, h, deskW, deskH, offered);
+		switch (action) {
+			case PhysResizeAction::SetWindowSize:
+				ops.setWindowSize(w, h);
+				leaveW = leaveH = 0;
+				break;
+			case PhysResizeAction::DesktopMode:
+			case PhysResizeAction::DisplayMode: {
+				const FsMode want{w, h};
+				const FsResult r = changeFullscreenMode(ops, action == PhysResizeAction::DesktopMode ? nullptr : &want);
+				sink.log("request", w, h, r);
+				applied = r.ok;
+				if (!r.ok) {
+					leaveW = leaveH = 0;
+					if (!r.fullscreen) sink.setEnvironmentFullscreen(false);
+					sink.report(w, h, r.fullscreen ? r.drawW : 0, r.fullscreen ? r.drawH : 0);
+				}
+				break;
+			}
+			case PhysResizeAction::Keep:
+				if (fullscreenMode) {   // an options apply of a size the display does not offer
+					applied = false;
+					leaveW = leaveH = 0;
+					unsigned dw = 0, dh = 0;
+					ops.drawable(&dw, &dh);
+					sink.report(w, h, fullscreen ? dw : 0, fullscreen ? dh : 0);
+				}
+				break;
+		}
+		return applied;
+	}
+	// set_window_fullscreen after the offscreen and deferral decisions: the state change itself. False when it failed.
+	bool setFullscreen(bool want) {
+		if (!graphics::needs_fullscreen_change(ops.isFullscreen(), want)) return true;
+		if (want) return enter();
+		if (!ops.leaveFullscreen()) return false;
+		if (leaveW && leaveH) { ops.setWindowSize(leaveW, leaveH); leaveW = leaveH = 0; }
+		return true;
+	}
+	// apply_pending_fullscreen once the window owns the foreground: the same entry as the immediate toggle.
+	bool applyPending() { return graphics::needs_fullscreen_change(ops.isFullscreen(), true) ? enter() : true; }
 };
 
 // Window creation: only a window created fullscreen applies the saved size (a windowed start sets no mode and reads no mode list).

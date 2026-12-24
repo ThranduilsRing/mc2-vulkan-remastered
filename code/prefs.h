@@ -33,6 +33,9 @@ public:
 	// FULLSCREEN-RES: the display refused the saved size (or the fullscreen entry): when the setting still holds the refused size, the size
 	// really in effect replaces it and options.cfg is written. A window that is not fullscreen never replaces it. True when it changed.
 	bool dropRefusedSize(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH);
+	// The mode-failure hook's body: dropRefusedSize, then the size the renderer keeps for its next fullscreen entry (w,h of 0 = desktop size).
+	// Also when nothing changed: a script's set_option resolution never touched the preferences, and the renderer's copy goes back to them.
+	std::pair<unsigned, unsigned> modeFailed(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH);
 
 	void setNewName( mc2::czstring pNewName );
 	void setNewUnit( mc2::czstring pNewUnit );

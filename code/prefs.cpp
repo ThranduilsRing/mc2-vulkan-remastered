@@ -34,10 +34,8 @@ extern long GameVisibleVertices;
 namespace {
 // FULLSCREEN-RES: the display refused a resolution (or the fullscreen entry): forget the unapplied size and keep the one really in effect.
 void onModeFailure(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH) {
-	prefs.dropRefusedSize(refusedW, refusedH, drawW, drawH);
-	// Also when nothing changed (a script's set_option resolution never touched prefs): the renderer's saved size goes back to the setting.
-	const auto pick = mc2::earlycfg::savedPick(prefs.resolutionX, prefs.resolutionY, prefs.resolutionPicked);
-	gos_SetSavedResolution(static_cast<DWORD>(pick.w), static_cast<DWORD>(pick.h));
+	const auto pick = prefs.modeFailed(refusedW, refusedH, drawW, drawH);
+	gos_SetSavedResolution(static_cast<DWORD>(pick.first), static_cast<DWORD>(pick.second));
 }
 }
 

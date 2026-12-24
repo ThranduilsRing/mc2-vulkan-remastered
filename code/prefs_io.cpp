@@ -7,6 +7,7 @@
 #include <cstring>
 #include "prefs.h"
 #include "../GameOS/gameos/fullscreen_transition.h"
+#include "../GameOS/gameos/early_cfg.h"
 #include "atomic_text_write.h"
 #include "../mclib/vfs.h"
 #include "utils/mc2log.h"
@@ -202,6 +203,12 @@ bool CPrefs::dropRefusedSize(unsigned refusedW, unsigned refusedH, unsigned draw
     resolutionY = keep.h;
     if (!save()) { resolutionX = previousX; resolutionY = previousY; return false; }
     return true;
+}
+
+std::pair<unsigned, unsigned> CPrefs::modeFailed(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH) {
+    dropRefusedSize(refusedW, refusedH, drawW, drawH);
+    const auto pick = mc2::earlycfg::savedPick(resolutionX, resolutionY, resolutionPicked);
+    return {static_cast<unsigned>(pick.w), static_cast<unsigned>(pick.h)};
 }
 
 std::expected<void, int> CPrefs::saveStrings(const std::vector<std::pair<std::string, std::string>>& values) {
