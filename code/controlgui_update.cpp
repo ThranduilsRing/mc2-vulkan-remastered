@@ -1,6 +1,7 @@
 // ControlGui: ControlGui::update with its MIF cost scopes, and the button click / stop handlers.
 // Declared in the class headers; shared names in controlgui_internal.h.
 #include "net/runtime.h"
+#include "pilot_drive.h"
 #include <atomic>
 #include "controlgui_internal.h"
 #include "mc2fmt.h"
@@ -475,7 +476,7 @@ void ControlGui::update( bool bPaused, bool bLOS )
 	else
 		getButton( OBJECTIVES_COMMAND )->press( false );
 
-	{ ZoneScopedN("CGui.ForceGroupBar"); CgScope _c(CG_FGBAR); forceGroupBar.update(); }
+	{ ZoneScopedN("CGui.ForceGroupBar"); CgScope _c(CG_FGBAR); if ( !mc2::pilot::ordersLocked() ) forceGroupBar.update(); }
 
 	getButton( DEFAULT_RANGE )->hide(true);
 	getButton( SHORT_RANGE )->hide(true);
@@ -486,6 +487,8 @@ void ControlGui::update( bool bPaused, bool bLOS )
 
 void ControlGui::handleClick( int ID )
 {
+	if ( mc2::pilot::ordersLocked() && ID != OBJECTIVES_COMMAND && ID != TACMAP_TAB && ID != INFO_TAB && ID != SAVE_COMMAND )
+		return;	// pilot only: no command bar orders and no support behind the pause menu
 	if ( getButton( ID )->state & ControlButton::HIDDEN )
 		return;
 

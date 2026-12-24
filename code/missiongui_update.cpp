@@ -1034,6 +1034,7 @@ void MissionInterfaceManager::update (void)
 		ZoneScopedN("MIF.ControlGui"); MifScope _mCG(MifPhase::MF_CTRLGUI);
 		controlGui.update( isPaused() && !isPausedWithoutMenu(), lineOfSight );
 	}
+	if ( mc2::pilot::ordersLocked() ) userInput->dropPointerEvents();	// pilot only: the menu had its clicks, nothing behind it is selected or ordered
 
 	bool leftClicked = (!userInput->isLeftDrag() && !userInput->isRightDrag() && userInput->isLeftClick());
 	bool rightClicked = (!userInput->isLeftDrag() && !userInput->wasRightDrag() && userInput->rightMouseReleased());

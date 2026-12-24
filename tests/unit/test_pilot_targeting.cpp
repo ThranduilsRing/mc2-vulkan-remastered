@@ -42,6 +42,7 @@ TEST_CASE("pilot lance orders from journaled ops") {
 	CHECK(lanceOrderOf(kOpLanceFollow) == LanceOrder::Follow);
 	CHECK(lanceOrderOf(kOpLanceMove) == LanceOrder::Move);
 	CHECK(lanceOrderOf(kOpLanceAttack) == LanceOrder::Attack);
+	CHECK(lanceOrderOf(kOpLanceFree) == LanceOrder::Free);
 	CHECK(lanceOrderOf(kOpLanceFollow | kOpLanceHold) == LanceOrder::Hold);   // the later key wins
 	CHECK(lanceOrderOf(opToggleMember(1) | kOpTargetNext | kOpShoulderSwap) == LanceOrder::None);   // other ops never read as an order
 	CHECK((kLanceOpsMask & (kTargetOpsMask | kOpShoulderSwap)) == 0);

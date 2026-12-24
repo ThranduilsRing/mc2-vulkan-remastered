@@ -544,7 +544,7 @@ void __stdcall DoGameLogic()
 			{
 				static bool s_tacOvF6Was = false;
 				bool f6Down = userInput->getKeyDown(KEY_F6);
-				if (f6Down && !s_tacOvF6Was)
+				if (f6Down && !s_tacOvF6Was && !mc2::pilot::ordersLocked())
 					g_tacticalOverview.onHotkey();
 				s_tacOvF6Was = f6Down;
 			}

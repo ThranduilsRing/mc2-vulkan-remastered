@@ -25,6 +25,13 @@ Only the possessed mech is driven; it uses the same mover control interface and 
 | Space (J alias) | jump jets (mechs that have them) |
 | F1 / F2 / F3 / F4 | lance orders: follow me / move to the reticle point / attack the locked target (else the one under the reticle) / hold. The roster tags the lance FOLLOW, MOVING, ATTACK or HOLD. Orders are journaled with the weapon ops. |
 
+## Pilot only (game rule `PilotOnly`, off by default)
+Row PILOT ONLY in Game Rules, for every single-player campaign and mission; a campaign can switch it on for its players with `PilotOnly = TRUE` in its `data/config/game_rules.cfg`. Never in a network match (it plays stock rules). It works with the option "Pilot mode" off.
+- You drive the first mech of your force from the end of the opening film to the end of the mission, also after loading a save. F8, Tab, F6, selection, command bar and support are off; F7 changes between the chase and cockpit views. Only Esc (pause menu: objectives, map, save, abort) leaves the view.
+- Your mech lost = mission lost, as in MechWarrior 4, even while lance mates still fight.
+- The lance follows you from the start. F1-F4 as above; F5 free fire: each mate attacks the detected enemy nearest to it, then the next one, and comes back to you when there is none.
+- A force without a mech (vehicles only) plays as usual.
+
 ## Weapon groups
 Missile lock (LRM family, Streak SRM; plain SRM dumb-fires): keep the reticle on a detected enemy in range for half a second to lock. A target within 6 degrees of the reticle ray starts the dwell, the lock holds while it stays within 16 degrees, and survives 1.25 s outside that cone (owner 12-07: "the LRMs take a lot of effort to fire"; the cones were 3 / 10 degrees and the grace 0.75 s; the half-second dwell is the owner's number and is unchanged). Constants: code/pilot_targeting.h.
 

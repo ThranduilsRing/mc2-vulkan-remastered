@@ -39,6 +39,7 @@ New Campaign first opens a short screen: VANILLA ONLY, one box per kind of mech 
 | AI behaviour | `AI` | 0 Original, 1 Magic Enhanced, 2 to 5 TechBrain at Stock Enhanced, Veteran, Elite, Legend | 0 (a new community campaign: 1) |
 | Weapon supply | `WeaponSupply` | 0 unlimited, 1 limited (2 copies per mission), 2 limited (1), 3 limited (3) | 0 |
 | Combat movement | `CombatMovement` | 0 stock-like, 1 MC2 default (maneuvering) | 1 |
+| Pilot only | `PilotOnly` | TRUE or FALSE: drive one mech from start to end, no commander view (`docs/pilot-mode.md`). Chosen per campaign: the game does not write it to `options.cfg` | FALSE |
 
 A value outside its range is reset to the default when the file is read. Unlimited ammunition is a player preference, not a rule; the dialog shows it as its AMMUNITION row. Opened from New Campaign, the dialog's RESET ALL button goes back to VANILLA ONLY; opened from Solo Missions, its DEFAULTS button returns to the defaults (the Magic gameplay add-ons off; the original AI for the stock campaign, Magic Enhanced for a community campaign). The BattleTech button loads a preset. Old saves and network games play the plain defaults.
 
