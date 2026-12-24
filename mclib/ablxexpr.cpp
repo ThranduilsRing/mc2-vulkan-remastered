@@ -80,8 +80,10 @@ TypePtr execSubscripts (TypePtr typePtr) {
 
 			//-------------------------
 			// Range check the index...
-			if ((subscriptValue < 0) || (subscriptValue >= typePtr->info.array.elementCount))
+			if ((subscriptValue < 0) || (subscriptValue >= typePtr->info.array.elementCount)) {
 				runtimeError(ABL_ERR_RUNTIME_VALUE_OUT_OF_RANGE);
+				subscriptValue = 0;	// never outside the variable
+			}
 
 			g_ablExec->tos->address += (subscriptValue * typePtr->info.array.elementTypePtr->size);
 
