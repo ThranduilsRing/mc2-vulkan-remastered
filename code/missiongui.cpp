@@ -569,7 +569,7 @@ void MissionInterfaceManager::drawVTOL (void)
 void MissionInterfaceManager::render (void)
 {
 	// The tactical HUD reads hud()/clock()/Main state only. The opt-in pilot HUD still reads the possessed mech and the movers live.
-	if (mc2::pilot::enabled()) mc2::overlap::assertSimQuiescent("draw:MissionInterfaceManager::render pilot HUD");
+	if (mc2::pilot::hudLatchedLive()) mc2::overlap::assertSimQuiescent("draw:MissionInterfaceManager::render pilot HUD");
 	mc2::pilot::drawHud(&controlGui.tacMap);
 	if (drawGUIOn)
 	{

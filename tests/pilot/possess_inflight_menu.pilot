@@ -1,0 +1,23 @@
+# ENGINE-ARCH-02.6 r5: drives the real latch/HUD path under MC2_SIM_OVERLAP_AUDIT. Esc opens and closes the in-mission menu during UNPOSSESSED play
+# (early kick on), F8 then possesses while a tick may be in flight, the menu is toggled again while possessed, then F8 releases. Not --headless-both (it skips draw).
+# Read the run log for: hud_hidden menu=1 then menu=0 BEFORE event=possess (unpossessed pair), possess early=1, hud_hidden menu=1/0 after it, event=release, no [SIM_OVERLAP v1] VIOLATION.
+# Run with MC2_SIM_OVERLAP_AUDIT=2, default options (no MC2_PILOT_MODE). The intro movie ends by turn ~545 without Esc (Esc in it only ends the movie), so the first Esc waits past it.
+wait 620
+key Escape
+wait 6
+move 400 400
+wait 5
+key Escape
+wait 30
+keydown F8
+wait 1
+keyup F8
+wait 40
+key Escape
+wait 6
+key Escape
+wait 30
+keydown F8
+wait 1
+keyup F8
+wait 60

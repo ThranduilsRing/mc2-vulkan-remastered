@@ -53,7 +53,7 @@ struct RenderOptions {
     int upscaler = 0; // below-native scene resolve: 0 Spatial (default: the render scale is resolved by the spatial path), 1 FSR Quality (scale 0.67), 2 FSR Balanced (scale 0.59); temporal for the world, never for mechs
     bool edgeScroll = true; // moving the mouse to the screen edge pans the camera (shipped behaviour)
     bool wasdLayout = true; // tactical WASD layout: W/A/S/D pan the camera; short-range attack, energy weapons, default attack and conserve ammo move to Z, X, R, K (code/wasd_layout.h)
-    bool pilotMode = false; // MW-style pilot mode (F8 possesses a lance mech); default OFF until the owner ships it; env MC2_PILOT_MODE=1 still forces it on
+    bool pilotMode = true; // MW-style pilot mode (F8 possesses a lance mech, F7 cycles chase/cockpit/tactical); ON by default (ENGINE-ARCH-02.6, owner pick); env MC2_PILOT_MODE=1 still forces it on
     bool stockOverlayConcrete = false; // concrete look: false = new detail layers + terrain-matched overlay cement (default), true = stock overlay splotches
     // Post-process look.
     bool  postCas          = false;   // contrast-adaptive sharpening on the final image

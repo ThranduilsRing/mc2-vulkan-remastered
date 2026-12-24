@@ -1,6 +1,6 @@
 # Pilot mode (direct piloting of a player mech)
 
-Enable: option `PilotMode` (Display tab row) or dev env `MC2_PILOT_MODE=1`. With it off nothing below exists and replays are unchanged.
+Enable: option `PilotMode` (Display tab row), ON by default (ENGINE-ARCH-02.6); dev env `MC2_PILOT_MODE=1` forces it on. Swap at will: F8 takes the selected (else first) lance mech and gives it back, F7 cycles chase, cockpit and tactical. With the option off nothing below exists and replays are unchanged; with it on and no mech taken the sim is unchanged and the early kick stays on (pilot::drawReadsLiveSim).
 Only the possessed mech is driven; it uses the same mover control interface and the same weapon fire path as an AI mech
 (range, recycle, heat, ammo rules are the sim's own). All pilot input is journaled per sim tick (`P <tick> <payload>` rows).
 
@@ -11,7 +11,7 @@ Only the possessed mech is driven; it uses the same mover control interface and 
 | S | throttle down, then (a second press past zero) reverse |
 | A / D | option "Pilot steering" = Keys: turn the legs left / right (pivots in place when standing). = Mouse (default): while moving, lean the legs' heading 45 degrees off the aim, so that A always goes to the left of the screen and D to the right, also in reverse; released, they swing back under the aim; no effect standing |
 | Mouse | aim (torso twist + reticle). Pilot steering = Mouse (default): under throttle (forward or reverse) the legs turn toward the aim at the chassis turn rate and the torso twist shrinks to zero; standing, the legs turn only when the aim leaves the torso twist range, in place. Pilot steering = Keys: the legs ignore the mouse. X full stop; C centre torso |
-| F8 | possess the first lance mech / hand it back to the AI |
+| F8 | possess the first lance mech / hand it back to the AI (Shift+F8 always toggles the weapon range rings) |
 | F7 | cycle chase, cockpit, tactical view |
 | (cockpit view) | the possessed mech's own body and attached geometry are not drawn from its eye (sim and RT shadow untouched). The cockpit uses a 90-degree horizontal FOV and a 10 cm near plane. Leaving the cockpit restores the FOV that was active on entry |
 | Z | swap the over-the-shoulder side (option "Pilot camera" picks Centered, Over shoulder or Cockpit on taking a mech) |

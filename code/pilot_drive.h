@@ -31,6 +31,8 @@ bool hidesOwnBody(const BattleMech* m);   // the possessed mech seen from its ow
 std::optional<CockpitLens> cockpitLens();   // the cockpit view is up: its lens (pilot_drive_core.h cockpitLensFor); none in every other view
 unsigned long maskDrawFlags(const BattleMech* m, unsigned long drawFlags);   // the possessed mech wears no tactical bar, brackets or name in pilot views (hover and selection set them every frame)
 bool possessing();                    // a mech is under pilot control right now (the option on and a mech taken)
+bool hudLatchedLive();                // this frame's latched decision: pilot mode on and the HUD reads live sim (true without a hook call: serial draw)
+bool drawReadsLiveSim();              // Main, once per frame before the early kick: this frame's HUD reads live sim (latched for drawHud)
 void setMenuOpen(bool open);       // the in-mission menu (pause) is open: the pilot yields keys, mouse and screen
 bool menuOpen();
 void noteMenuPointer(std::string_view what, float mx, float my, int hit, float x0, float y0, float x1, float y1);   // trace only: pointer position and hit button inside the menu / confirm dialog

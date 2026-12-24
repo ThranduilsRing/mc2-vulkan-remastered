@@ -78,7 +78,7 @@ struct Session {
 	int wantSwitch = 0;         // Tab +1 / Shift+Tab -1 pending for the next tick
 	long noMechUntil = 0;       // F8 found no own mech: say so until this tick
 	int sentGoal = -2;          // last gesture goal handed to the mech (-2 = none yet)
-	bool prevJump = false, jumpPending = false;
+	JumpEdge jump;
 	bool collided = false;      // the sim stopped the mech at an impassable cell this tick
 	bool blocked = false;       // stopped by something: throttle dropped, legs stand, HUD says BLOCKED until the pilot lets go of W or turns
 	int stalled = 0;            // consecutive ticks wanting to move without translating
@@ -116,6 +116,7 @@ struct Session {
 	// sampled since the last sim tick, and the group buttons held last tick (a chain group fires on a fresh press).
 	GroupSet groups;
 	std::unordered_map<int, GroupSet> savedGroups;
+	std::unordered_map<int, HeatSlot> savedHeat;   // heat and shutdown stay with the mech (keyed by part id like savedGroups)
 	std::uint32_t pendingOps = 0;
 	float shoulderSide = 1.0f;                  // +1 right shoulder, -1 left (Z swaps)
 	int assistMode = 0;       // aim assist in force this tick: the option live, the journal row under replay
@@ -388,7 +389,12 @@ void loadGroups(BattleMech* m) {
 	}
 	g.prevFire = 0;
 }
-void saveGroups(const BattleMech* m) { if (m) g.savedGroups[const_cast<BattleMech*>(m)->getPartId()] = g.groups; }
+void saveGroups(const BattleMech* m) {
+	if (!m) return;
+	const int id = const_cast<BattleMech*>(m)->getPartId();
+	g.savedGroups[id] = g.groups;
+	g.savedHeat[id] = HeatSlot{g.heatMilli, g.shutdown, g.tick};
+}
 
 // The target a lock-required weapon flies at: HUD target lock when in 3D reach, else the reticle-dwell lock. One distance (3D) for choosing and checking.
 struct MissileSel { MissileAim src = MissileAim::None; GameObjectPtr target = nullptr; float meters = 0.0f; };
@@ -717,8 +723,27 @@ void noteBolt(const GameObject* owner, float mx, float my, float mz, float tx, f
 void noteStockMouseDropped() { static long s_n = 0; mc2::fmt::print_out("[PILOT v1] event=stock_mouse_dropped n={} tick={}\n", ++s_n, g.tick); }
 bool stockMouseReaches() { return stockMouseReachesGui(hidesGui()); }
 bool possessing() { return g.mech && enabled(); }
+// The frame's live-read decision, taken by the overlap hook on Main before the kick (no tick in flight) and honoured by drawHud:
+// a tick that possesses a mech while this frame records cannot make this frame's HUD read it (the HUD comes one frame later).
+static bool s_hudLive = true;            // true until the first hook call: a frame without the hook draws serially
+static bool s_noMechBanner = false;      // presentation copy of noMechUntil > tick, taken in sampleFrameInput (Main, tick joined)
+static long s_hudTick = 0;               // g.tick snapshot taken with the latch (Main, no tick in flight): the HUD side never reads g.tick itself
+// The one per-frame snapshot of worker-owned pilot state that draw reads (Main, before the kick, no tick in flight): the HUD and renderView never read
+// g.mech / g.view / g.tick / g.relMech themselves, so a tick that possesses, releases or cycles the view mid-draw cannot reach them.
+static bool s_snapTaken = false;
+static const BattleMech* s_hudMech = nullptr;          // g.mech at the snapshot
+static const BattleMech* s_cockpitBodyMech = nullptr;  // the mech whose own body the cockpit view culls (null in every other view)
+bool drawReadsLiveSim() {
+	s_snapTaken = true;
+	s_hudTick = g.tick;
+	s_hudMech = g.mech;
+	s_cockpitBodyMech = (enabled() && g.mech && g.view == View::Cockpit) ? g.mech : nullptr;
+	s_hudLive = hudReadsLiveSim(enabled(), g.mech != nullptr, releaseTracked(g.relMech != nullptr, g.relTicks));
+	return s_hudLive;
+}
+bool hudLatchedLive() { return hudAssertsQuiescent(enabled(), s_hudLive); }
 View view() { return g.view; }
-bool hidesOwnBody(const BattleMech* m) { return isPossessed(m) && possessing() && g.view == View::Cockpit; }
+bool hidesOwnBody(const BattleMech* m) { return ownBodyHiddenFromSnapshot(s_snapTaken, s_cockpitBodyMech, m, !s_snapTaken && isPossessed(m) && possessing() && g.view == View::Cockpit); }   // render side (renderView): the snapshot, not g.mech / g.view
 std::optional<CockpitLens> cockpitLens() {
 	if (!possessing() || g.view != View::Cockpit) return std::nullopt;
 	constexpr float nearCm = 10.0f;
@@ -765,6 +790,7 @@ void sampleFrameInput() {
 		if (f8 && !s_netNoticePrevKey) s_netNoticeUntil = std::chrono::steady_clock::now() + std::chrono::seconds(4);
 		s_netNoticePrevKey = f8;
 	} else s_netNoticePrevKey = false;
+	s_noMechBanner = g.noMechUntil > g.tick;
 	if (!enabled() || !userInput) return;
 	if (s_menuOpen) { g.mouseAccX = g.mouseAccY = 0.0f; return; }   // the in-mission menu owns keys and mouse: no steering, no fire
 	{   // frame cost per view: wall time between render frames, averaged over 120-frame windows
@@ -794,7 +820,7 @@ void sampleFrameInput() {
 	}
 	const bool toggleKey = userInput->getKeyDown(KEY_F8);
 	const bool viewKey = userInput->getKeyDown(KEY_F7);
-	if (toggleKey && !g.prevToggleKey) g.wantToggle = true;
+	if (toggleKey && !g.prevToggleKey && f8Possesses(userInput->shift(), true)) g.wantToggle = true;   // Shift+F8 is the weapon range rings (mechcmd2_frame.cpp); prevToggleKey stays the raw key so letting go of Shift first does not possess
 	if (viewKey && !g.prevViewKey) g.wantView = true;
 	{   // Tab / Shift+Tab: the next / previous own mech, only while a pilot view owns the keyboard
 		static bool s_tabPrev = false;
@@ -879,16 +905,25 @@ void sampleFrameInput() {
 
 void possess(BattleMech* m) {
 	g.mech = m;
+	g.jump.possess();   // clears only the pending press: a key still held through F8/Tab is not a new press (record and playback both end the possess tick with prev = held)
 	g.possessTick = g.tick; g.hintsUntil = g.tick + 600;   // 20 s of hints
 	g.sentGoal = -2;
 	g.state = State{};
 	g.lockId = 0; g.lockTarget = nullptr; g.mlock = MissileLock{}; g.mlockTarget = nullptr; g.lanceMode = LanceOrder::None;
 	loadGroups(m);
+	g.blocked = false; g.stalled = 0; g.collided = false; g.pitchNorm = 0.0f;   // per-mech: the last mech's block and aim pitch must not carry over
+	{   // heat and shutdown stay with the mech: a fresh mech runs cool, a mech come back to has cooled for the ticks away
+		const int cap = m->heatState.capacity > 0 ? m->heatState.capacity : mc2::heat::capacityMilli(30, 0);
+		const auto it = g.savedHeat.find(m->getPartId());
+		HeatSlot h;
+		if (it != g.savedHeat.end()) h = heatAfterAway(it->second, g.tick, cap - mc2::heat::dissipate(cap, cap, 20), cap);
+		g.heatMilli = h.heatMilli; g.shutdown = h.shutdown;
+	}
 	g.camValid = false; g.armEased = -1.0f;
 	{ const int pc = std::clamp(mc2::options::current().pilotCamera, 0, 2); g.view = pc == 2 ? View::Cockpit : View::Chase; g.shoulder = pc == 1; g.shoulderSide = 1.0f; }   // the option picks the first view
 	logHuts();
 	logLanceOrders("possess", m);
-	mc2::fmt::print_out("[PILOT v1] tick={} event=possess part={} jets={} canRun={} maxMps={:.2f} walkMps={:.2f} runMps={:.2f} wupm={:.2f}\n", g.tick, m->getPartId(), m->canJump() ? 1 : 0, m->canRun() ? 1 : 0, m->calcMaxSpeed(),
+	mc2::fmt::print_out("[PILOT v1] tick={} event=possess early={} part={} jets={} canRun={} maxMps={:.2f} walkMps={:.2f} runMps={:.2f} wupm={:.2f}\n", g.tick, (mc2::overlap::onSimWorker() && !s_hudLive) ? 1 : 0, m->getPartId(), m->canJump() ? 1 : 0, m->canRun() ? 1 : 0, m->calcMaxSpeed(),
 		m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureWalk) : -1.0f, m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureRun) : -1.0f, worldUnitsPerMeter);
 	for (long i = 0; i < m->numWeapons; ++i) {   // ammo trace: what the weapon table shows against what the sim holds
 		const long w = m->numOther + i;
@@ -916,6 +951,9 @@ void simTickBegin() {
 	validateSessionSim();
 	++g.tick;
 	{   // The tick's whole pilot input in one value: live (journaled while a replay records) or read back from the journal.
+		const int prevAssistJ = g.assistJournaled, prevSteerJ = g.steerJournaled;
+		const float prevSensJ = g.sensJournaled;
+		const bool prevMouseJ = g.mouseJournaled, prevInvertJ = g.invertJournaled;
 		TickInput t;
 		t.held = g.held; t.mouseAccX = g.mouseAccX; t.mouseAccY = g.mouseAccY; t.toggle = g.wantToggle; t.view = g.wantView; t.sw = g.wantSwitch;
 		t.wops = (g.mech && g.view != View::Tactical) ? g.pendingOps : 0u;   // weapon edits only count while a pilot view is up
@@ -938,13 +976,15 @@ void simTickBegin() {
 		if (mc2::replay::playing()) {
 			const auto row = mc2::replay::pilotPlayback(static_cast<std::uint64_t>(g.tick));
 			t = (row ? decodeTick(*row) : std::optional<TickInput>(TickInput{})).value_or(TickInput{});
-		} else if (mc2::replay::active() && !isIdle(t)) mc2::replay::journalPilot(static_cast<std::uint64_t>(g.tick), encodeTick(t));
+		} else if (mc2::replay::active()) {
+			if (journalWorthy(t, g.mech != nullptr)) mc2::replay::journalPilot(static_cast<std::uint64_t>(g.tick), encodeTick(t));
+			else { g.assistJournaled = prevAssistJ; g.steerJournaled = prevSteerJ; g.sensJournaled = prevSensJ; g.mouseJournaled = prevMouseJ; g.invertJournaled = prevInvertJ; }   // settings-only: no row; the settings ride the first gameplay row
+		}
 		g.cur = t;
 		if (t.steer) { g.steerMode = std::clamp(t.steer - 1, 0, 1); mc2::fmt::print_out("[PILOT v1] tick={} event=steer mode={}\n", g.tick, g.steerMode); }
 		if (t.mouseSet && mc2::replay::playing()) { g.mouseSens = t.mouseSens; g.invertY = t.invertY; g.mouseFromJournal = true; }
 		if (t.assist) { g.assistMode = clampAimAssist(t.assist - 1); mc2::fmt::print_out("[PILOT v1] tick={} event=assist mode={}\n", g.tick, g.assistMode); }
-		g.jumpPending = t.held.jump && !g.prevJump;   // a press, not a hold: one hop per press
-		g.prevJump = t.held.jump;
+		g.jump.tick(t.held.jump);   // a press, not a hold: one hop per press
 	}
 	if (g.mech && (g.mech->isDestroyed() || g.mech->isDisabled())) {
 		mc2::fmt::print_out("[PILOT v1] tick={} event=lost reason=mech_down\n", g.tick);
@@ -982,6 +1022,7 @@ void simTickBegin() {
 	}
 	if (g.relMech && g.relTicks > 0 && (--g.relTicks % 25) == 0)
 		mc2::fmt::print_out("[PILOT v1] tick={} event=after_release pos={:.1f},{:.1f} speed={:.2f}\n", g.tick, g.relMech->getPosition().x, g.relMech->getPosition().y, g.relMech->getSpeed());
+	if (g.relMech && g.relTicks <= 0) g.relMech = nullptr;   // tracking over: the early kick must come back (hudReadsLiveSim reads relMech)
 	if (g.cur.view) {
 		if (g.mech) if (g.view == View::Chase && g.shoulder) g.shoulder = false; else if (g.view == View::Tactical) { g.view = View::Chase; g.shoulder = true; } else g.view = (g.view == View::Chase) ? View::Cockpit : View::Tactical;
 		if (g.mech && g.view == View::Tactical) { g.recenter = true; g.recenterPos = g.mech->getPosition(); }
@@ -1216,8 +1257,8 @@ void noteBlocked(const BattleMech* m, float wantedX, float wantedY) {
 }
 
 bool takeJumpRequest(const BattleMech* m) {
-	if (!isPossessed(m) || !g.jumpPending) return false;
-	g.jumpPending = false;
+	if (!isPossessed(m) || !g.jump.pending) return false;
+	g.jump.pending = false;
 	return true;
 }
 
@@ -1524,13 +1565,13 @@ void updateCamera(GameCamera& cam) {
 
 // Screen-space pilot HUD (ImGui foreground list): reticle with a cannot-bear state, target bracket + range, speed/throttle, heat, armour.
 void drawHud(GameTacMap* radarSource) {
-	validateSessionPresentation();
+	if (s_hudLive) validateSessionPresentation();   // without a mech the tick may be in flight (early kick): the session is the tick's
 	// The pilot HUD lives in ImGui's foreground draw list, which is drawn after every ImGui window: over the in-mission menu and its
 	// ABORT / EXIT confirm dialog (owner 2026-12-07: "the reticle draws over the exit menu yes/no"). While any of them is up the pilot
 	// yields the screen whole (reticle, lock ring, range text, panels); the menu path already hands keys and pointer back.
 	static bool s_hidden = false;
 	const bool hide = s_menuOpen || (ImGui::GetCurrentContext() && ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
-	if (hide != s_hidden) { s_hidden = hide; mc2::fmt::print_out("[PILOT v1] tick={} event=hud_hidden menu={} popup={}\n", g.tick, s_menuOpen ? 1 : 0, (!s_menuOpen && hide) ? 1 : 0); }
+	if (hide != s_hidden) { s_hidden = hide; mc2::fmt::print_out("[PILOT v1] tick={} event=hud_hidden menu={} popup={}\n", s_hudTick, s_menuOpen ? 1 : 0, (!s_menuOpen && hide) ? 1 : 0); }
 	if (hide) return;
 	if (mc2::net::active() && requested() && std::chrono::steady_clock::now() < s_netNoticeUntil && ImGui::GetCurrentContext()) {
 		const ImGuiViewport* v = ImGui::GetMainViewport();
@@ -1542,13 +1583,13 @@ void drawHud(GameTacMap* radarSource) {
 		nd->AddText(ImGui::GetFont(), fz, ImVec2(p.x + 1, p.y + 1), IM_COL32(0, 0, 0, 200), msg);
 		nd->AddText(ImGui::GetFont(), fz, p, IM_COL32(120, 255, 140, 240), msg);
 	}
-	if (enabled() && !g.mech && ImGui::GetCurrentContext()) {   // pilot mode took: say so for 10 s of wall time (owner 2026-12-09: it never went away)
+	if (enabled() && (!s_hudLive || !s_hudMech) && ImGui::GetCurrentContext()) {   // pilot mode took: say so for 10 s of wall time (owner 2026-12-09: it never went away)
 		static const auto s_first = std::chrono::steady_clock::now();
 		const bool fresh = std::chrono::steady_clock::now() - s_first < std::chrono::seconds(10);
-		if (fresh || g.noMechUntil > g.tick) {
+		if (fresh || s_noMechBanner) {
 			const ImGuiViewport* v = ImGui::GetMainViewport();
 			const float fz = 18.0f * v->Size.y / 1080.0f;
-			const char* msg = (g.noMechUntil > g.tick) ? "No mech to pilot" : "Pilot mode on: select a mech and press F8";
+			const char* msg = s_noMechBanner ? "No mech to pilot" : "Pilot mode on: select a mech and press F8";
 			const ImVec2 sz = ImGui::GetFont()->CalcTextSizeA(fz, 1e9f, 0.0f, msg);
 			const ImVec2 p(v->Pos.x + (v->Size.x - sz.x) * 0.5f, v->Pos.y + v->Size.y * 0.08f);
 			ImDrawList* nd = ImGui::GetForegroundDrawList();
@@ -1556,7 +1597,9 @@ void drawHud(GameTacMap* radarSource) {
 			nd->AddText(ImGui::GetFont(), fz, p, IM_COL32(120, 255, 140, 240), msg);
 		}
 	}
-	if (!enabled() || !g.mech || g.view == View::Tactical || !ImGui::GetCurrentContext() || !eye) return;
+	if (!s_hudLive) return;
+	mc2::overlap::assertSimQuiescent("pilot::drawHud live");   // before any read of g.mech: the live HUD may never overlap a tick (MC2_SIM_OVERLAP_AUDIT=2 fences kick to join)
+	if (!enabled() || !s_hudMech || !g.mech || g.view == View::Tactical || !ImGui::GetCurrentContext() || !eye || mc2::render_view::hud().ended) return;   // the mission has ended: the results screen owns the picture
 	ImDrawList* dl = ImGui::GetForegroundDrawList();
 	const ImGuiViewport* vp = ImGui::GetMainViewport();
 	const float W = vp->Size.x, H = vp->Size.y;

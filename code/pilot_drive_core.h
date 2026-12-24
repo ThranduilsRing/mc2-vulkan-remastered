@@ -79,10 +79,26 @@ inline Input inputFromMoveKeys(const MoveKeys& k) {
 // Pilot mode is on only outside a network match: keys of a pilot are not sent, so a driven mech would drift the two games apart.
 inline bool pilotAvailable(bool gateOrOption, bool netMatch) { return gateOrOption && !netMatch; }
 // F8 belongs to the weapon view only when pilot mode is not asked for; in a match with pilot mode asked for it does nothing.
-inline bool f8TogglesWeaponView(bool pilotRequested) { return !pilotRequested; }
+inline bool f8TogglesWeaponView(bool shift, bool pilotRequested) { return shift || !pilotRequested; }   // Shift+F8 is always the weapon range rings
 inline bool pilotOwnsScreen(bool hasMech, bool pilotViewActive, bool menuOpen) { return hasMech && pilotViewActive && !menuOpen; }
 // The stock mission GUI (orders, selection, drag box, double click, right click) sees the mouse only when the pilot view does not own the screen; the pilot reads the raw button states for weapon groups.
 inline bool stockMouseReachesGui(bool pilotOwnsScreenNow) { return !pilotOwnsScreenNow; }
+// WHAT: whether this frame's pilot HUD reads live sim objects inside draw_screen (so the early kick must wait for the draw).
+// WHY: with pilot mode merely ON (no mech taken, none just handed back) the HUD reads nothing live; deferring the kick on the
+// option alone would switch the early kick off for every tactical frame once pilot mode ships ON (ENGINE-ARCH-02.6 vs 01.8).
+inline bool hudReadsLiveSim(bool optionOn, bool haveMech, bool haveRelMech) { return optionOn && (haveMech || haveRelMech); }
+// WHAT: a handed-back mech stays tracked (and defers the early kick) only while its tracking ticks remain; at 0 the session drops it.
+inline bool releaseTracked(bool haveRelMech, int relTicks) { return haveRelMech && relTicks > 0; }
+// WHAT: the render-side quiescence assert for the pilot HUD follows the frame's latched decision, never the bare option
+// (the early kick runs a tick through an ordinary tactical frame's draw; asserting there aborts under MC2_SIM_OVERLAP_AUDIT=1).
+inline bool hudAssertsQuiescent(bool optionOn, bool latchedLive) { return optionOn && latchedLive; }
+// WHAT: whether the own-body cull applies to mech `m` during draw: from the per-frame snapshot taken before the early kick (Main, no tick in flight),
+// never from the live possession fields a tick in flight may write (possess / release / view cycle). Without a snapshot (no hook call: serial draw) the live answer stands.
+inline bool ownBodyHiddenFromSnapshot(bool snapTaken, const void* snapCockpitMech, const void* m, bool liveAnswer) { return snapTaken ? (m != nullptr && m == snapCockpitMech) : liveAnswer; }
+// WHAT: the tactical GUI block is drawn (it advances the results timers) unless a pilot view hides it; once the mission has ended the results always show.
+inline bool tacticalGuiDrawn(bool toggledGui, bool pilotHides, bool missionEnded) { return toggledGui && (!pilotHides || missionEnded); }
+// WHAT: F8 edge routing. Shift+F8 is the weapon range rings (f8TogglesWeaponView); plain F8 takes or hands back a mech when pilot mode is in force.
+inline bool f8Possesses(bool shift, bool pilotInForce) { return !shift && pilotInForce; }
 inline bool commandKeyPassesInPilotView(bool tacticalView, bool menuOpen, bool isEscape) { return tacticalView || menuOpen || isEscape; }
 
 inline float clampf(float v, float lo, float hi) { return std::clamp(v, lo, hi); }
