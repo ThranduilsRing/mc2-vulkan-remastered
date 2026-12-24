@@ -189,6 +189,9 @@ int			Mechlopedia::handleMessage( unsigned long, unsigned long who)
 
 void Mechlopedia::update()
 {
+	if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED )
+		handleMessage( 0, ENCYCLO_MM );
+
 	LogisticsScreen::update();
 
 	if ( subScreens[currentScreen] )
