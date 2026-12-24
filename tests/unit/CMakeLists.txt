@@ -392,6 +392,7 @@ add_executable(mc2_tests
     test_dropdown_rect_count.cpp # drop list / combo box Rectcount clamp (gui/rect_count_clamp.h)
     test_gui_bridge.cpp     # widget text bridge: setText / setEntry overload resolution (compile-time, step 4 B1)
     test_ui_script.cpp
+    test_campaign_shell.cpp     # a campaign mod's own between-mission screens: file format, page fit, text keys
     test_game_editor_input.cpp  # in-exe editor viewport wheel guard + exit-confirm rule
     test_mc2str.cpp         # mc2::str helpers (from_c, ASCII-fold equality/order, ascii_lower/upper) + the stock-identifier corpus against the old compare
     test_resource_strings.cpp

@@ -8,6 +8,7 @@ MissionBegin.cpp			: Implementation of the MissionBegin component.
 \*************************************************************************************************/
 
 #include"missionbegin.h"
+#include "campaign_shell.h"
 #include"mclib.h"
 #include"objmgr.h"
 #include"mech.h"
@@ -542,9 +543,7 @@ void MissionBegin::begin()
 		// screen and pilots could never be assigned. Restore the grid to the canonical
 		// singlePlayerScreens before routing. Idempotent no-op for stock (PlayLogistics
 		// =TRUE / PlaySelection=FALSE -> never clobbered), so byte-identical there.
-		for (int ri = 0; ri < 5; ri += 1)
-			for (int rj = 0; rj < 3; rj += 1)
-				screens[ri][rj] = singlePlayerScreens[ri][rj].get();
+		fillSoloGrid();
 
 		if ( LogisticsData::instance->skipLogistics() )
 		{
@@ -748,6 +747,16 @@ void MissionBegin::finishScreens()
 			screens[i][j] = singlePlayerScreens[i][j].get();
 }
 
+void MissionBegin::fillSoloGrid()
+{
+	for ( int i = 0; i < DIM_SCREEN_X; i++ )
+		for ( int j = 0; j < DIM_SCREEN_Y; j++ )
+		{
+			shellScreens[i][j] = mc2::shell::open( mc2::shell::nameOfCell( i, j ) );
+			screens[i][j] = shellScreens[i][j] ? shellScreens[i][j].get() : singlePlayerScreens[i][j].get();
+		}
+}
+
 void MissionBegin::ensureScreens()
 {
 	if ( !screenBuild.pending() )
@@ -773,6 +782,7 @@ void MissionBegin::dropScreens()
 		{
 			screens[i][j] = nullptr;
 			singlePlayerScreens[i][j].reset();
+			shellScreens[i][j].reset();
 		}
 	std::unique_ptr<LogisticsMechIcon>( std::exchange( LogisticsMechIcon::s_pTemplateIcon, nullptr ) ).reset();
 }
@@ -896,15 +906,7 @@ bool MissionBegin::updateSplash() {
 				LogisticsScreen*		pCurScreen = screens[curScreenX][curScreenY];
 				if ( pCurScreen )
 					pCurScreen->end();
-				int i;
-				for (i = 0; i < 5/*dim screen X*/; i+=1)
-				{
-					int j;
-					for (j = 0; j < 3/*dim screen Y*/; j += 1)
-					{
-						screens[i][j] = singlePlayerScreens[i][j].get();
-					}
-				}
+				fillSoloGrid();
 				if ( LogisticsData::instance->skipLogistics() )
 				{
 					if ( LogisticsData::instance->showChooseMission() )
@@ -974,15 +976,7 @@ bool MissionBegin::updateSplash() {
 				if ( pCurScreen )
 					pCurScreen->end();
 
-				int i;
-				for (i = 0; i < 5/*dim screen X*/; i+=1)
-				{
-					int j;
-					for (j = 0; j < 3/*dim screen Y*/; j += 1)
-					{
-						screens[i][j] = singlePlayerScreens[i][j].get();
-					}
-				}
+				fillSoloGrid();
 				curScreenX = 1;
 				curScreenY = 1;
 				screens[curScreenX][curScreenY]->beginFadeIn( 1.0 );
@@ -1838,6 +1832,18 @@ void MissionBegin::updateScreenAdvance(LogisticsScreen* pCurScreen, bool& soakFo
 			downAnim.begin();
 			curScreenY--;
 			soundSystem->playDigitalSample( LOG_NEXTBACKBUTTONS );
+			animJustBegun = true;
+		}
+		else if ( pCurScreen->getStatus() == LogisticsScreen::JUMP )
+		{
+			const mc2::shell::Cell to = mc2::shell::takeJump();
+			pCurScreen->end();
+			if ( to.x >= 0 )
+			{
+				curScreenX = to.x;
+				curScreenY = to.y;
+			}
+			screens[curScreenX][curScreenY]->begin();
 			animJustBegun = true;
 		}
 		else if ( pCurScreen->getStatus() == LogisticsScreen::MAINMENU )
