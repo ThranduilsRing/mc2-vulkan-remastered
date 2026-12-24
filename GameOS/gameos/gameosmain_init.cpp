@@ -4,6 +4,7 @@
 #include "../../code/net/user_paths.h"
 #include "mc2fmt.h"
 #include "../../GuiRuntime/PlayerFrontEnd.h"
+#include "MC2Strings.h"
 #include "Gates/gate_cold.h"   // str<>()
 #include "Gates/render_options_publish.h"
 #include "RenderCore/DisplayFit.h"
@@ -24,8 +25,11 @@ void initDpiAwareness() {
 #endif
 }
 
-// Load the player settings before any renderer or campaign data.
-void initPlayerSettings() { PlayerFrontEnd::loadSettings(); }
+// Load the player settings before any renderer or campaign data. Mod text loads from here on ask which layers may replace stock texts.
+void initPlayerSettings() {
+    PlayerFrontEnd::loadSettings();
+    MC2Strings::SetLayerReplaceQuery(&PlayerFrontEnd::layerTextsReplaceStock);
+}
 
 
 // Read the instrumentation gates, initialise the object recon and emit the [INSTR v1] banner.

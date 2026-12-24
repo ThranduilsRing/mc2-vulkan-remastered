@@ -228,6 +228,18 @@ inline bool isMc2xCampaign(const std::vector<ModCampaigns>& mods, std::string_vi
         return mod.id == activePack && mod.group == "MC2X";
     });
 }
+// Item 1170: a compatibility base ("dependency" layer) brings units for many campaigns; its texts replace the stock ones only in the
+// campaigns of its own family (mc2x-compat: the MC2X group isMc2xCampaign reads). Elsewhere it only adds the texts stock lacks.
+inline std::string_view dependencyFamily(std::string_view layerId) {
+    if (layerId == "mc2x-compat") return "MC2X";
+    if (layerId == "mco-compat") return "MechCommander Omnitech";
+    return {};
+}
+inline bool layerTextsReplaceStock(std::string_view layerKind, std::string_view layerId, std::string_view activeGroup) {
+    if (layerKind != "dependency") return true;
+    const auto family = dependencyFamily(layerId);
+    return !family.empty() && family == activeGroup;
+}
 
 inline std::string loadingLogoPath(bool mc2x, bool wolfmanArt, std::string_view packLogo) {
     if (mc2x && wolfmanArt) return "data/art/mc2x_loadlogo.tga";

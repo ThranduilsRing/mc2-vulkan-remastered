@@ -282,6 +282,33 @@ TEST_CASE("campaign menu/Solo groups, call-in gate and art share the campaign id
     fs::remove_all(root.parent_path());
 }
 
+TEST_CASE("campaign menu/item 1170: a compatibility base replaces stock texts only in its own family's campaigns") {
+    using namespace PlayerFrontEnd;
+    const fs::path root = fs::temp_directory_path() / "mc2_layer_text_fixture" / "mods";
+    fs::remove_all(root.parent_path());
+    campaignMod(root, "MC2X-Test", "Wolfman Campaign");
+    campaignMod(root, "mw4_battles", "MW4 Battles");
+    put(root / "mc2x-compat/mod.json", R"({"id":"mc2x-compat","type":"dependency"})");
+    put(root / "mc2x-compat/data/defs/text/en_us/y_mc2x_strings.fit", "String {\n}\n");
+    const auto group = [&](std::string_view id) {
+        const auto mods = scanModCampaigns(root, false, id);
+        return mods.empty() ? std::string() : mods.front().group;
+    };
+    const auto kind = [&](std::string_view id) {
+        const auto mods = scanModCampaigns(root, false, id);
+        return mods.empty() ? std::string() : mods.front().kind;
+    };
+    REQUIRE(kind("mc2x-compat") == "dependency");
+    REQUIRE(group("MC2X-Test") == "MC2X");
+    CHECK_FALSE(layerTextsReplaceStock(kind("mc2x-compat"), "mc2x-compat", group("mw4_battles")));   // "Exit MC2X" in another campaign
+    CHECK_FALSE(layerTextsReplaceStock(kind("mc2x-compat"), "mc2x-compat", ""));                     // the stock campaign
+    CHECK(layerTextsReplaceStock(kind("mc2x-compat"), "mc2x-compat", group("MC2X-Test")));           // an MC2X campaign keeps its texts
+    CHECK(layerTextsReplaceStock(kind("mw4_battles"), "mw4_battles", group("mw4_battles")));         // a campaign mod's own texts
+    CHECK_FALSE(layerTextsReplaceStock("dependency", "compat-core", "MC2X"));                         // a base of no family only adds
+    CHECK(layerTextsReplaceStock("dependency", "mco-compat", "MechCommander Omnitech"));
+    fs::remove_all(root.parent_path());
+}
+
 TEST_CASE("campaign menu/a save reloads under the mod it was made under") {
     using namespace PlayerFrontEnd;
     // The record survives the FIT text round trip ("-" stands for none) ...

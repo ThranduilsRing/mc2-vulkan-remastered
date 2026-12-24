@@ -352,8 +352,9 @@ void PauseWindow::update()
 	const std::string& campaignName = LogisticsData::instance->getCampaignName();
 	char campName[1024];
 	_splitpath(campaignName.c_str(),nullptr,nullptr,campName,nullptr);
-	if ( MPlayer || 
-		LogisticsData::instance->isSingleMission() ||
+	// A solo start has no campaign to save; a campaign of one mission (isSingleMission) has one.
+	if ( MPlayer ||
+		LogisticsData::instance->startedAsSoloMission() ||
 		(S_stricmp("tutorial",campName) == 0))
 	{
 		if (auto* b = buttonById(SAVE)) b->disable( true );
@@ -972,13 +973,13 @@ void PauseWindow::handleClick( int id )
 		}
 		break;
 	case SAVE:
-		if (!MPlayer && !LogisticsData::instance->isSingleMission())
+		if (!MPlayer && !LogisticsData::instance->startedAsSoloMission())
 			saveInMissionSave = true;
 		else
 			sound = INVALID_GUI;
 		break;
 	case LOAD:
-		if (!MPlayer && !LogisticsData::instance->isSingleMission())
+		if (!MPlayer && !LogisticsData::instance->startedAsSoloMission())
 			loadInMissionSave = true;
 		else
 			sound = INVALID_GUI;

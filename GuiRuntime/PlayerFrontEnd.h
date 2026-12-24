@@ -47,6 +47,7 @@ inline std::string saveLoadMod(bool recorded, std::string_view modField, std::st
 }
 std::string activeModId();                           // the mounted campaign mod ("" = stock)
 bool isMc2xCampaign();
+bool layerTextsReplaceStock(std::string_view layerId);   // MC2Strings::SetLayerReplaceQuery: a dependency layer only outside its family adds texts
 std::string activeModDeps();                           // the mounted add-on layers (MC2_MOD_DEPS)
 std::string activeBase();                              // the mounted compatibility base ("" = none), shown read-only in Game Rules
 // The mod layers a game runs under: the campaign mod (MC2_ACTIVE_MOD, "" = stock) and the add-ons over it (MC2_MOD_DEPS).

@@ -125,6 +125,31 @@ TEST_CASE("solo mission loads the player's lance: logistics is played, not quick
     std::remove(path.c_str());
 }
 
+TEST_CASE("item 1170: a campaign of one mission is not a solo start, so the pause menu keeps quick save and load") {
+    // pausewindow.cpp greyed QUICK SAVE / QUICK LOAD on isSingleMission(), which is true for every campaign of one group of one mission.
+    const std::string path = writeFit("lmi_solo_1170",
+        "[MissionSettings]\r\nst MissionName = \"Lakes\"\r\nst Blurb2 = \"b\"\r\nf DropWeightLimit = 200\r\n");
+    char saved[80];
+    std::snprintf(saved, sizeof saved, "%s", missionPath);
+    missionPath[0] = '\0';
+
+    LogisticsMissionInfo info;
+    CHECK_FALSE(info.startedAsSoloMission());
+    info.setSingleMission("lmi_solo_1170");
+    CHECK(info.startedAsSoloMission());
+
+    // The campaign start after the solo mission clears it; the one-mission campaign still reads as a single mission for its other callers.
+    REQUIRE(initFrom(info, "lmi_one_mission_1170",
+        "[Campaign]\r\nst CampaignName = \"Lakes\"\r\nl GroupCount = 1\r\nl CBills = 0\r\n"
+        "[Group0]\r\nl MissionCount = 1\r\nl NumberToComplete = 1\r\nl Tune = 0\r\n"
+        "[Group0Mission0]\r\nst FileName = \"lmi_solo_1170\"\r\nb Mandatory = TRUE\r\nl Pad = 0\r\n"));
+    CHECK(info.isSingleMission());
+    CHECK_FALSE(info.startedAsSoloMission());
+
+    std::snprintf(missionPath, sizeof saved, "%s", saved);
+    std::remove(path.c_str());
+}
+
 // Item 1060: the career's home campaign (the shipped data/campaign/mc2career.fit): its first slot takes one map after the other.
 namespace {
 struct HomeCampaign {

@@ -55,6 +55,9 @@ class LogisticsMissionInfo
 
 		bool isMissionComplete( mc2::czstring missionName );
 		bool isSingleMission() const;
+		// What setSingleMission() started (Solo Missions, a career trip, a fixture): a campaign of one group of one mission is not one. A campaign start
+		// or load (init) and a multiplayer start (setMultiplayer) clear it. isSingleMission() keeps answering by the shape of the mission list.
+		bool startedAsSoloMission() const { return startedSolo; }
 
 		std::expected<void, long> setNextMission( mc2::czstring missionName );
 		// Like setNextMission but searches ALL groups/stages (setNextMission only
@@ -260,6 +263,7 @@ class LogisticsMissionInfo
 		mc2::rules::GameRules	rules;
 		bool					finishedAtLoad = false;	// load() saw a Group at or past groupCount
 		bool					rulesHaveAi = false;	// the loaded save recorded the AI mode
+		bool					startedSolo = false;	// setSingleMission() made the mission list; clear() resets it
 		dropweight::Ledger		dropWeight;	// bought +5 t steps for one mission; saved only when > 0
 
 		void					clear();

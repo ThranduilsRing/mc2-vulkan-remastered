@@ -227,6 +227,7 @@ void LogisticsMissionInfo::setSingleMission( mc2::czstring missionFileName )
 	clear();
 	campaignName.clear();   // a skirmish save must not carry the last campaign's file name
 	bMultiplayer = true;
+	startedSolo = true;
 	groups = std::make_unique_for_overwrite<MissionGroup[]>(1);
 
 	currentStage = 0;

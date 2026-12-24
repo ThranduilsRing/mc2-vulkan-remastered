@@ -82,6 +82,7 @@ void LogisticsMissionInfo::clear()
 	rules = mc2::rules::GameRules{};
 	rulesHaveAi = false;
 	finishedAtLoad = false;
+	startedSolo = false;
 	weaponSupply = {};
 
 }

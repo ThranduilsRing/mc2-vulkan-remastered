@@ -319,6 +319,8 @@ std::optional<std::reference_wrapper<LogisticsMissionInfo::MissionInfo>> Logisti
 	return std::nullopt;
 }
 
+// True for a solo start AND for every campaign of one group of one mission: the end of mission, the purchase, mech lab, pilot and
+// briefing screens read it that way. Whether saving makes sense asks startedAsSoloMission().
 bool LogisticsMissionInfo::isSingleMission() const
 {
 	if ( groupCount == 1 )

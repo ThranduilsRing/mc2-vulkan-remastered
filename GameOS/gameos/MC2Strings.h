@@ -82,6 +82,14 @@ namespace MC2Strings
     // Load one overlay FIT into the live catalog (the mod path and tests).
     void LoadOverlayFile(mc2::czstring path);
 
+    // Whether the mod layer `modId` may replace a text the catalog already has (a legacy id, resource or menu binding). A layer
+    // that may not only adds texts for what the catalog lacks, and fills an "undefined" placeholder. Unset: every layer may.
+    using LayerReplaceQuery = bool (*)(std::string_view modId);
+    void SetLayerReplaceQuery(LayerReplaceQuery query);
+    // One mod-layer text FIT (<mods root>/<id>/data/defs/text/<locale>/*.fit) into the live catalog under its layer's rule; the
+    // mod index loads go through here.
+    void LoadModLayerFile(mc2::czstring path);
+
     // The catalog message for a legacy id, compiled once per catalog revision. A malformed or
     // type-mismatched override falls back to the stock template with one log line.
     std::string FormatLegacyMessage(long legacyId, std::span<const ArgKind> signature, std::span<const MessageArg> args);
