@@ -507,6 +507,26 @@ TEST_CASE("mod.json not found or without an id: the folder name becomes the id")
 		CHECK(std::string(owner) == kJsonFolder);
 	}
 
+	SUBCASE("mod.json with an id that is a path: refused, the folder name is the id (the index cache stays in its folder)")
+	{
+		writeFile(jsonBase() + "/mod.json", "{ \"id\": \"../../escaped\" }\n");
+		setActiveMod(kJsonFolder);
+		InitModSearchPaths(kJsonModsRoot);
+		const char *owner = LookupModOwner(kModRelPath);
+		REQUIRE(owner != nullptr);
+		CHECK(std::string(owner) == kJsonFolder);
+	}
+
+	SUBCASE("mod.json over 4095 bytes: the id after a long description is still read")
+	{
+		writeFile(jsonBase() + "/mod.json", ("{ \"description\": \"" + std::string(5000, 'x') + "\", \"id\": \"" + kJsonModId + "\" }\n").c_str());
+		setActiveMod(kJsonFolder);
+		InitModSearchPaths(kJsonModsRoot);
+		const char *owner = LookupModOwner(kModRelPath);
+		REQUIRE(owner != nullptr);
+		CHECK(std::string(owner) == kJsonModId);   // was cut at 4095 bytes: no id, the folder name
+	}
+
 	setActiveMod(nullptr);
 	InitModSearchPaths(kJsonModsRoot);
 	_putenv_s(kEnvModDeps, "");
