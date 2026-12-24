@@ -1367,7 +1367,7 @@ int gameos_main(int argc, char** argv)
             mc2vk::gpuprof::PassStat unusedRow[1];
             float gpuSpan = 0.f;
             mc2vk::gpuprof::snapshot(unusedRow, 0, &gpuSpan);
-            mc2::perfreadout::frameTick(frameMsD, cpuMsD, gpuSpan > 0.f ? static_cast<double>(gpuSpan) : -1.0);
+            mc2::perfreadout::frameTick(frameMsD, cpuMsD, gpuSpan > 0.f ? static_cast<double>(gpuSpan) : -1.0, !g_mc2HitchEnabled);
         }
         mc2_hitch::EndFrame(s_hitchFrame, static_cast<double>(dt));
         if (g_mc2HitchEnabled && g_missionReadyTrace) {
