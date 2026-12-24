@@ -20,6 +20,7 @@ namespace {
 
 // Resources whose image is alive; see vkImageResourceLiveCount().
 std::atomic<int> g_liveImages{0};
+std::atomic<bool> g_memoryPriority{false};
 
 void ilog(const char* fmt, ...) {
     char buf[512];
@@ -52,6 +53,8 @@ VkImageAspectFlags aspectFor(VkFormat fmt) {
 }
 
 } // namespace
+
+void vkImageResourceUseMemoryPriority(bool enabled) { g_memoryPriority.store(enabled, std::memory_order_relaxed); }
 
 bool vkImageResourceCreate(VkImageResource* r, VkDevice device, VkPhysicalDevice phys,
                            uint32_t w, uint32_t h, VkFormat format,
@@ -95,6 +98,9 @@ bool vkImageResourceCreate(VkImageResource* r, VkDevice device, VkPhysicalDevice
     // dedicated allocation (spike 421-433). VK 1.1 core (VkMemoryDedicatedAllocateInfo).
     VkMemoryDedicatedAllocateInfo ded{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO};
     ded.image = r->image.get();
+    VkMemoryPriorityAllocateInfoEXT prio{VK_STRUCTURE_TYPE_MEMORY_PRIORITY_ALLOCATE_INFO_EXT};
+    prio.priority = 1.0f;
+    if (g_memoryPriority.load(std::memory_order_relaxed)) ded.pNext = &prio;
 
     VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     mai.pNext = &ded;

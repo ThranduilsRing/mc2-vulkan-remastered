@@ -1900,6 +1900,8 @@ TEST_CASE("vk profile: HDR metadata is optional and present-only") {
     CHECK(present.accepted);
     CHECK(hasId(present.deviceExtensions, vkp::kExtHdrMetadata));
     CHECK_FALSE(hasId(vkp::evaluate(c, false).deviceExtensions, vkp::kExtHdrMetadata));
+    c.memoryPriority = true;
+    CHECK(hasId(vkp::evaluate(c, false).deviceExtensions, vkp::kExtMemoryPriority));
     c.presentModeFifoLatestReady = true;
     c.extensions.emplace_back(vkp::kExtLatestReadyExt);
     CHECK(hasId(vkp::evaluate(c, true).deviceExtensions, vkp::kExtLatestReadyExt));

@@ -899,6 +899,8 @@ bool VulkanContext::init(bool wantPresent) {
     enDr.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR;
     VkPhysicalDeviceSynchronization2FeaturesKHR enS2{};
     enS2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES_KHR;
+    VkPhysicalDeviceMemoryPriorityFeaturesEXT enPrio{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PRIORITY_FEATURES_EXT};
+    enPrio.memoryPriority = VK_TRUE;
     VkPhysicalDevicePresentModeFifoLatestReadyFeaturesKHR enLatest{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_MODE_FIFO_LATEST_READY_FEATURES_KHR};
     enLatest.presentModeFifoLatestReady = VK_TRUE;
     {
@@ -930,6 +932,7 @@ bool VulkanContext::init(bool wantPresent) {
         if (featureEnabled("dynamicRendering") && !drCore) chain(enDr);
         if (featureEnabled("synchronization2") && !s2Core) chain(enS2);
         if (featureEnabled("presentModeFifoLatestReady")) chain(enLatest);
+        if (featureEnabled("memoryPriority")) chain(enPrio);
     }
 
     VkPhysicalDeviceAccelerationStructureFeaturesKHR enAs{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
@@ -1016,6 +1019,7 @@ bool VulkanContext::init(bool wantPresent) {
     // island is active in the same session, so this device is the sole owner of
     // the global table -- no clobber.
     volkLoadDevice(device_);
+    vkImageResourceUseMemoryPriority(featureEnabled("memoryPriority"));
     {   // What the device really runs: the background pipeline warm-up replays only recipes whose requirements hold here.
         mc2vk::warm::DeviceCaps dc;
         dc.drawParameters = en11.shaderDrawParameters; dc.rayQuery = enRq.rayQuery; dc.runtimeDescriptorArray = en12.runtimeDescriptorArray;
