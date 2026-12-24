@@ -203,7 +203,7 @@ def drive_targets(sources: list[str], anchors: dict, mission: Mc1Mission, side: 
             reads_force_flag = any(re.search(r"\bif\s*\(+\s*" + f + r"\b", seg, re.IGNORECASE) for f in force_flags)
             if not any("CLAN_FORCE" in t["ref"] and t["kind"] != "keep" for _, t in items) and (_CLAN_DEAD_FLAG.search(seg) or reads_force_flag):
                 for k, u in enumerate(_force_units(mission, 1)):   # 0305: success is ClanForceDead, the protected buildings only fail
-                    items.append((end - 1 + k * 1e-6, unit(u, f"CLAN_FORCE unit {u.index}", "destroy")))
+                    items.append((end - 1 + k * 1e-6, unit(u, f"CLAN_FORCE unit {u.index}", "destroy") | ({"late": True} if reads_force_flag and not _CLAN_DEAD_FLAG.search(seg) else {})))
             if re.search(r"iswithinarea\s*\(", seg, re.IGNORECASE):
                 xy = {m.group(1): float(m.group(2)) for m in _APOINT.finditer(seg)}
                 if "0" in xy and "1" in xy:
@@ -213,11 +213,17 @@ def drive_targets(sources: list[str], anchors: dict, mission: Mc1Mission, side: 
         found.extend({**t} for _, t in _flag_items(src, anchors, mission, plan, calls, _segments(src)))
     out: list[dict] = []
     seen = set()
-    for t in sorted(found, key=lambda t: t["objective"]):   # stable: script order inside an objective
+    for t in sorted(found, key=lambda t: (t.get("late", False), t["objective"])):   # 0504: the kill-all leg goes last, its fire would destroy the derricks and the HQ the later objectives capture   # stable: script order inside an objective
         key = (t["objective"], t["kind"], round(t["x"]), round(t["y"]), t.get("id"))   # units stacked on one spawn point are still each a target
         if key not in seen:
             seen.add(key)
             out.append(t)
+    secondary = {o.index for o in mission.objectives if o.type != 0}
+    for area in [t for t in out if t["kind"] == "area" and t["objective"] not in secondary]:   # 0306: the extraction ends the mission, so a secondary goal that comes later is done first
+        later = [i for i, t in enumerate(out) if t["objective"] in secondary and t["objective"] > area["objective"]]
+        if later:
+            out.remove(area)
+            out.insert(later[-1], area)
     kept = {t["id"] for t in out if t["kind"] == "keep" and "id" in t}
     return [t for t in out if not (t["kind"] == "capture" and t.get("id") in kept)]   # dm_06: a captured minelayer leaves its force, which is "dead or fled" for the objectives that need ClanStar(1) alive
 
