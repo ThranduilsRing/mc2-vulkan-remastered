@@ -16,6 +16,20 @@ TEST_CASE("pilot handle from a FIT part must be 0 or a populated in-range warrio
     CHECK_FALSE(pilotHandleUsable(-3, 1025, true));
 }
 
+TEST_CASE("a placed object outside the map goes to the edge block, one inside keeps its block")
+{
+    // Side 130: 6 blocks a side, the last 10 columns and rows are the strip past the last whole block.
+    CHECK(objectBlock(-1, -1, 130, 6).block == 0);
+    CHECK_FALSE(objectBlock(-1, -1, 130, 6).inside);
+    CHECK(objectBlock(129, 129, 130, 6).block == 35);   // was 6 * 6 + 6 = 42, past the table of 36
+    CHECK(objectBlock(129, 129, 130, 6).vertex == 399);
+    CHECK(objectBlock(130, 5, 130, 6).block == 30);
+    CHECK_FALSE(objectBlock(130, 5, 130, 6).inside);
+    CHECK(objectBlock(45, 67, 120, 6).block == 2 * 6 + 3);   // inside: the old sum
+    CHECK(objectBlock(45, 67, 120, 6).vertex == 5 * 20 + 7);
+    CHECK(objectBlock(45, 67, 120, 6).inside);
+}
+
 TEST_CASE("fixture amounts and team ids reject NaN, inf and out-of-range input")
 {
     CHECK(fixtureAmountOk(12.0f, 1000.0f));
