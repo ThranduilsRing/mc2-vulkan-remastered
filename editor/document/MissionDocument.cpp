@@ -705,7 +705,7 @@ std::string MissionDocument::fitBytes() const
     // Before the FitEnd marker, where the game reads it (the same place the entity edits insert).
     std::size_t at = syntax_.endMarker > last && syntax_.endMarker <= syntax_.originalBytes.size() ? syntax_.endMarker : syntax_.originalBytes.size();
     result.append(syntax_.originalBytes, last, std::string::npos);
-    if (!colorMapStem_.empty() && !find("ColorMap", "ColorMapName")) insertColorMapName(result, result.size() - (syntax_.originalBytes.size() - at), colorMapStem_);
+    if (!colorMapStem_.empty() && std::none_of(syntax_.sections.begin(), syntax_.sections.end(), [](const Section& section) { return identifier(section.name) == identifier("ColorMap"); })) insertColorMapName(result, result.size() - (syntax_.originalBytes.size() - at), colorMapStem_);
     return result;
 }
 bool MissionDocument::modified() const
@@ -814,7 +814,9 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
         return ok;
     };
     // A single exclusive journal reserves this destination against another publisher.
-    if (!writeBytes(journal, std::as_bytes(std::span(pending)), true)) return reject(rollback() ? "journal_write_failed" : "rollback_failed");
+    const bool journalHeld = std::filesystem::exists(journal, ec);   // another save's journal stays as it is; a partial one of ours is rolled back
+    if (!writeBytes(journal, std::as_bytes(std::span(pending)), true))
+        return reject(journalHeld || ec ? "journal_write_failed" : (rollback() ? "journal_write_failed" : "rollback_failed"));
     const auto output = fitBytes();
     if (!writeBytes(fitStage, std::as_bytes(std::span(output)), true) || !writeBytes(pakStage, pakBytes(), true)) return reject(rollback() ? "staging_write_failed" : "rollback_failed");
     auto verified = read(fitStage, pakStage, {}, markerObjects_);
