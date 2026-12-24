@@ -79,6 +79,7 @@ class Mc1Mission:
     parts: list[Mc1Part]
     groups: list[Mc1Group]
     drop_zones: list[dict]
+    support: tuple[int, int] = (0, 0)   # [Artillery]: large + small strikes, sensor + camera strikes
     time_left: float = -1.0    # [Objectives] TimeLeft: the mission limit in seconds, -1 = none
 
 
@@ -648,6 +649,8 @@ def read_mission(doc: FitDoc) -> Mc1Mission:
     max_tonnage = _opt_int(
         doc, "Campaign", "MaxTonnage", 0, raw=campaign_block
     )
+    counts = [str(_value(doc, "Artillery", f"Num{k}Strikes", default=0)).strip() for k in ("Large", "Small", "Sensor", "Camera")]
+    large, small, sensor, camera = (int(c) if c.isdigit() else 0 for c in counts)   # 0106 and two others write Null
     num_drop_zones = _opt_int(
         doc, "Campaign", "NumDropZones", 0, raw=campaign_block
     )
@@ -798,6 +801,7 @@ def read_mission(doc: FitDoc) -> Mc1Mission:
         briefing_file=briefing_file,
         terrain_file=terrain_file,
         max_tonnage=max_tonnage,
+        support=(large + small, sensor + camera),
         allied_team=allied_team,
         objectives=objectives,
         warriors=warriors,

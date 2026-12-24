@@ -12,6 +12,7 @@ import re
 from .briefing import briefing_lines
 from .fit import FitBlock
 
+STRIKE_POINTS, PROBE_POINTS = 7000, 2000   # ControlGui::vehicleCosts: MC1's counted strikes as MC2's points
 BLURB_MAX = 4095          # objective_text::readPlain(file, "Blurb2", 4095) in logisticsmissioninfo.cpp
 
 
@@ -50,8 +51,12 @@ def settings_fields(mission, overrides: dict, stem: str, briefing: bytes | None)
         out += [("Blurb", f'"{text}"'), ("Blurb2", f'"{text}"')]
     if tonnage:
         out.append(("DropWeightLimit", f"{float(tonnage):.6f}"))
-    if "resource_points" in overrides:
-        out.append(("ResourcePoints", int(overrides["resource_points"])))
+    strikes, probes = getattr(mission, "support", (0, 0))
+    points = strikes * STRIKE_POINTS + probes * PROBE_POINTS
+    out.append(("ResourcePoints", int(overrides.get("resource_points", points))))
+    out += [(f"{k}EnabledDefault", "TRUE" if n else "FALSE") for k, n in (
+        ("AirStrikes", strikes), ("SensorProbes", probes), ("MineLayers", 0), ("ScoutCopters", 0), ("RepairVehicle", 0),
+        ("SalvageCraft", 0), ("ArtilleryPiece", 0))]
     return out
 
 
