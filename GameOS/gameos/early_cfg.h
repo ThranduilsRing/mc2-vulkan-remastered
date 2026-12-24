@@ -4,6 +4,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace mc2::earlycfg {
 
@@ -35,13 +36,25 @@ constexpr SavedPick savedPick(long w, long h, bool picked) {
 }
 
 // The size the game really runs at for a saved setting: the pick, or the desktop size when none is saved. Options shows and compares this one.
-constexpr SavedPick effectivePick(long w, long h, bool picked, long desktopW, long desktopH) {
+// Only a fullscreen start runs at desktop size without a pick; a windowed start keeps the window's own (stored) size.
+constexpr SavedPick effectivePick(long w, long h, bool picked, long desktopW, long desktopH, bool fullscreen) {
     const SavedPick p = savedPick(w, h, picked);
-    return (p.w == 0 && desktopW > 0 && desktopH > 0) ? SavedPick{desktopW, desktopH} : p;
+    if (p.w != 0) return p;
+    if (fullscreen && desktopW > 0 && desktopH > 0) return {desktopW, desktopH};
+    return {w > 0 ? w : 0, h > 0 ? h : 0};
 }
+// Options writes the size only for a deliberate change: the selection moved off the entry the screen opened on, or a size was picked before.
+constexpr bool selectionIsPick(bool alreadyPicked, int selected, int shown) { return alreadyPicked || selected != shown; }
 
 // The saved pick the window is created with (initResolutionFromConfig); 0,0 = desktop size.
 inline int g_startupSavedW = 0, g_startupSavedH = 0;
+// fittedW/H: the pick fitted to the display (the window size). An MC2_WIDTH/MC2_HEIGHT override is not a pick.
+inline void setStartupPick(const StartupCfg& cfg, bool envSize, int fittedW, int fittedH) {
+    const SavedPick pick = savedPick(cfg.width, cfg.height, cfg.picked);
+    g_startupSavedW = (!envSize && pick.w > 0) ? fittedW : 0;
+    g_startupSavedH = (!envSize && pick.w > 0) ? fittedH : 0;
+}
+inline std::pair<unsigned, unsigned> startupSavedSize() { return {static_cast<unsigned>(g_startupSavedW), static_cast<unsigned>(g_startupSavedH)}; }
 
 // Scans the cfg text for the [MechCommander2] block. Lines look like "lg ResolutionX = 1920"; the key is the last word before '='.
 inline StartupCfg parseStartup(std::string_view text)

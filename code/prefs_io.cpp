@@ -207,6 +207,10 @@ bool CPrefs::dropRefusedSize(unsigned refusedW, unsigned refusedH, unsigned draw
 
 std::pair<unsigned, unsigned> CPrefs::modeFailed(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH) {
     dropRefusedSize(refusedW, refusedH, drawW, drawH);
+    return savedFullscreenSize();
+}
+
+std::pair<unsigned, unsigned> CPrefs::savedFullscreenSize() const {
     const auto pick = mc2::earlycfg::savedPick(resolutionX, resolutionY, resolutionPicked);
     return {static_cast<unsigned>(pick.w), static_cast<unsigned>(pick.h)};
 }

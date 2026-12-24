@@ -107,6 +107,7 @@ public:
     	int bitDepth;
     };
 
+    int shownIndex = 0;   // the list entry reset() selected: a selection that stays on it is not a pick
     int desktopW = 0, desktopH = 0;   // desktop size of the window's display when the list was built (0 = unknown)
 
     OptionsGraphics();
