@@ -36,6 +36,7 @@ bool parseManifest(std::string_view json, Manifest& out, std::string* err) {
     // Main read numbers with get<int>(): whole or fractional floats are accepted. Text and values that
     // do not fit an int are the faults (get<int>() threw on the first, narrowed the second).
     auto integer = [](const nlohmann::json& value) {
+        if (value.is_boolean()) return value.get<bool>() ? 1 : 0;   // get<int>() took booleans on main
         if (!value.is_number()) throw std::runtime_error("expected number");
         const double d = value.get<double>();
         if (!(d >= std::numeric_limits<int>::min() && d <= std::numeric_limits<int>::max()))
