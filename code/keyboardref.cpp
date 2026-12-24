@@ -16,6 +16,8 @@ KeyboardRef.cpp			: Implementation of the KeyboardRef component.
 #include "mc2fmt.h"
 #include "wasd_layout.h"
 #include "Gates/render_options.h"
+#include <cmath>
+#include <string>
 
 constexpr auto CTRL = 0x10000000;
 constexpr auto SHIFT = 0x01000000;
@@ -66,6 +68,8 @@ int KeyboardRef::init()
                 suitable_res = i;
             }
         }
+        // Wider than every layout (2560, 3440, 3840...): the largest one with a defs page, not the 640 one stretched 4-6x.
+        if(min_pos_dist == 10000) suitable_res = 3;
     }
     const char* Appendix = str_resolutions[suitable_res];
     //
@@ -90,7 +94,12 @@ int KeyboardRef::init()
 		return false;
 	}
 
-	listBox.init( rects[2].left(), rects[2].top(), rects[2].width(), rects[2].height() );
+	// The rows go where the defs page draws their frame; the legacy rect is in layout units (1280x1024 for _1280).
+	float lx, ly, lw, lh;
+	if ( getDefsElementScreenRect( std::string( "game." ) + fileName + ".rect.keyref_scroll_box_outline", lx, ly, lw, lh ) )
+		listBox.init( std::lround( lx ), std::lround( ly ), std::lround( lw ), std::lround( lh ) );
+	else
+		listBox.init( rects[2].left(), rects[2].top(), rects[2].width(), rects[2].height() );
 
 	file.close();
 

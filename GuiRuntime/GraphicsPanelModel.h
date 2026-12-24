@@ -278,7 +278,7 @@ inline void setRowValue(const Row& row, RenderOptions& r, Toggles& t, int v) {
 enum class Applies { Now, Accept, NextMission, Restart };
 inline constexpr Applies rowApplies(const Row& row) {
     const std::string_view k = row.key;
-    if (k == "ShadowQuality") return Applies::Restart;   // (the Video card and Monitor pickers are drawn by the screen and tag themselves Restart)
+    if (k == "ShadowQuality" || k == "StockOverlayConcrete" || k == "RemasteredBuildings" || k == "MenuStyle") return Applies::Restart;   // (the Video card and Monitor pickers are drawn by the screen and tag themselves Restart)
     if (k == "TextureQuality" || k == "UpdatedTrees" || k == "CameraView") return Applies::NextMission;
     if (k == "ScrollSpeedMult" || k == "ZoomSpeedMult" || k == "RotateSpeedMult" || k == "Grass" || k == "MaxZoomOut" || k == "ColourGrade") return Applies::NextMission;
     if (row.tb) return Applies::Accept;

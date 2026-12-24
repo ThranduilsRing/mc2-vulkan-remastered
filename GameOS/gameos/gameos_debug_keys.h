@@ -76,7 +76,8 @@ constexpr bool devKeysOn(bool dev, bool debugKeys, bool editor) { return dev || 
 
 // The mission hotkey table: a row the Options screen cannot rebind (no description text) that has Alt, or that moves the sun light,
 // is a developer key and acts only with the switch. A rebindable player row stays whatever chord the player gave it, Alt included.
-constexpr bool isDeveloperRow(bool hasDescription, bool altRow, bool lightRow) { return !hasDescription && (altRow || lightRow); }
+// Ctrl+Alt+Z (hide the interface, for screenshots) has no description but is a player key (playerRow).
+constexpr bool isDeveloperRow(bool hasDescription, bool altRow, bool lightRow, bool playerRow = false) { return !playerRow && !hasDescription && (altRow || lightRow); }
 constexpr bool hotkeyRowAllowed(bool developerRow, bool devKeys) { return !developerRow || devKeys; }
 
 // The camera's Ctrl+Alt+[ (line-of-sight angle) and Ctrl+Alt+V (view dump to a fixed A: path) are developer keys: they act only with the switch.

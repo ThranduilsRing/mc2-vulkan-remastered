@@ -1475,7 +1475,8 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 			|| commands[i].function == &MissionInterfaceManager::rotateLightRight
 			|| commands[i].function == &MissionInterfaceManager::rotateLightUp
 			|| commands[i].function == &MissionInterfaceManager::rotateLightDown;
-		if ( !gosdebugkeys::hotkeyRowAllowed(gosdebugkeys::isDeveloperRow(commands[i].hotKeyDescriptionText != -1, (key & ALT) != 0, lightRow),
+		const bool playerAltRow = commands[i].function == &MissionInterfaceManager::toggleGUI;   // the same key shows the interface again
+		if ( !gosdebugkeys::hotkeyRowAllowed(gosdebugkeys::isDeveloperRow(commands[i].hotKeyDescriptionText != -1, (key & ALT) != 0, lightRow, playerAltRow),
 				gosdebugkeys::devKeysOn()) )
 			continue;
 		if ( userInput->getKeyDown( gosEnum_KeyIndex(key & 0x0000000ff) ) )
