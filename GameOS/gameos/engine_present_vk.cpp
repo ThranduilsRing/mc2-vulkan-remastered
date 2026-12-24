@@ -588,6 +588,12 @@ bool ensureCompositeObjects(EnginePresentVk::Impl& s) {
         VkRenderPassCreateInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
         rp.attachmentCount = 1; rp.pAttachments = &color;
         rp.subpassCount = 1; rp.pSubpasses = &sub;
+        // The shared image is one for all frames in flight: wait for the last frame's draws into it and its copy to the swapchain.
+        VkSubpassDependency dep{VK_SUBPASS_EXTERNAL, 0,
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+            VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, 0};
+        rp.dependencyCount = 1; rp.pDependencies = &dep;
         if (!mc2vk::create(s.compositeRenderPass, s.dev, [&](auto* h) { return vkCreateRenderPass(s.dev, &rp, nullptr, h); })) {
             s.compositeVkFailed = true; return false;
         }
