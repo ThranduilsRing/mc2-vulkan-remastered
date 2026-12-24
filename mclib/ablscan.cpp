@@ -672,11 +672,20 @@ void getToken(void) {
 
 //***************************************************************************
 
+// Adds curChar to the token. A token that does not fit (an open quote, usually) ends the compile.
+static void appendTokenChar (void) {
+
+	if (tokenp >= tokenString + MAXLEN_TOKENSTRING - 2)
+		syntaxError(ABL_ERR_SYNTAX_UNEXPECTED_EOF);
+	*tokenp++ = curChar;
+}
+
+//***************************************************************************
+
 void getWord (void) {
 
 	while ((calcCharCode(curChar) == CHR_LETTER) || (calcCharCode(curChar) == CHR_DIGIT) || (curChar == '_')) {
-		*tokenp = curChar;
-		tokenp++;
+		appendTokenChar();
 		getChar();
 	}
 
@@ -696,8 +705,7 @@ void getWord (void) {
 			tokenp++;
 			getChar();
 			while ((calcCharCode(curChar) == CHR_LETTER) || (calcCharCode(curChar) == CHR_DIGIT) || (curChar == '_')) {
-				*tokenp = curChar;
-				tokenp++;
+				appendTokenChar();
 				getChar();
 			}
 			*tokenp = '\0';
@@ -725,8 +733,7 @@ void accumulateValue (float* valuePtr, SyntaxErrorType errCode) {
 	}
 
 	do {
-		*tokenp = curChar;
-		tokenp++;
+		appendTokenChar();
 		if (++digitCount <= MAX_DIGIT_COUNT)
 			value = 10 * value + (curChar - '0');
 		else
@@ -848,8 +855,7 @@ void getString (void) {
 	while (curChar != CHAR_EOF) {
 		if (curChar == '\"')
 			break;
-		*tokenp = curChar;
-		tokenp++;
+		appendTokenChar();
 		*stringPtr = curChar;
 		stringPtr++;
 		getChar();
