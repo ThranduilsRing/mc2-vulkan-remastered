@@ -24,6 +24,7 @@ class SalvageMechScreen;
 class MechIcon;
 class BattleMech;
 class PilotReviewScreen;
+class LogisticsScreen;
 
 class MissionResults
 {
@@ -52,6 +53,8 @@ class MissionResults
 
 		std::unique_ptr<SalvageMechScreen>		pSalvageScreen;
 		std::unique_ptr<PilotReviewScreen>		pPilotScreen;
+		std::unique_ptr<LogisticsScreen>		pShellScreen;	// the campaign's own result page, shown before ours (campaign_shell.h)
+		int						shellFrames = 0;	// soak: frames the result page has been up
 		MPStats					mpStats;
 		bool					bDone;
 		bool					bPilotStarted;

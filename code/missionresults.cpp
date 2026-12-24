@@ -7,6 +7,7 @@ MissionResults.cpp			: Implementation of the MissionResults component.
 \*************************************************************************************************/
 
 #include"missionresults.h"
+#include "campaign_shell.h"
 #include"mclib.h"
 #include"objmgr.h"
 #include"mech.h"
@@ -71,6 +72,9 @@ void MissionResults::begin()
 
 	if ( !MPlayer )
 	{
+		pShellScreen = mc2::shell::open( "result" );
+		shellFrames = 0;
+		if ( pShellScreen ) pShellScreen->begin();
 		char path[256];
 		FitIniFile file;
 
@@ -219,6 +223,13 @@ void MissionResults::update()
 		}
 	}
 
+	if ( pShellScreen )
+	{
+		pShellScreen->update();
+		if ( pShellScreen->getStatus() == LogisticsScreen::RUNNING && !( s_soakAutoWin && !scriptedPlayer && ++shellFrames > 60 ) ) return;
+		pShellScreen.reset();
+	}
+
 	if ( MPlayer )
 	{
 		mpStats.update();
@@ -288,6 +299,14 @@ void MissionResults::render()
 	if ( MPlayer )
 	{
 		mpStats.render(0, 0);
+	}
+
+	else if ( pShellScreen )
+	{
+		pShellScreen->render();
+		static int s_shellShots = 0;   // RESULTS-CAPTURE-1, as below
+		if ( shellFrames == 30 && mc2::gate::get<"MC2_SHOT_RESULTS">() )
+			gos_dev_shell::scheduleScreenshot( ("results_shell_" + std::to_string( ++s_shellShots )).c_str() );
 	}
 
 	else if ( pSalvageScreen )

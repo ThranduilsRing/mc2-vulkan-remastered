@@ -55,7 +55,8 @@ class LogisticsScreen : public aObject
 		FADEDOWN,
 		FADEUP,
 		READYTOLOAD,
-		GOTOSPLASH
+		GOTOSPLASH,
+		JUMP	// a campaign's own screen names the next grid cell (mc2::shell::takeJump)
 	};
 
 	LogisticsScreen();
