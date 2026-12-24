@@ -29,7 +29,7 @@ from release_asset_guard import release_junk
 
 GITHUB_ASSET_LIMIT = 2 * 1024**3
 PART_CAP = int(1.95 * 1024**3)
-LEVEL = 1
+LEVEL = 6   # not 1: zlib-ng (Python 3.14 on Windows) makes already packed files 5 % larger at level 1
 FIRST_PART_RESERVE = 1 << 20   # the generated player guides are appended to part 1 after the cut
 BASE_STEM = "mc2-base"
 # Planning room kept free in the last base part for everything the engine build still changes (exes, DLLs, shaders,
