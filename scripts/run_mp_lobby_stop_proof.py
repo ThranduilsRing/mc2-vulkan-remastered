@@ -75,8 +75,8 @@ def read(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
 
 
-def steps_of(peer: Path) -> int:
-    rows = [line for line in read(peer / "session.trace").splitlines(keepends=True) if line.startswith("H ") and line.endswith("\n")]
+def steps_of(peer: Path, trace: str = "session.trace") -> int:
+    rows = [line for line in read(peer / trace).splitlines(keepends=True) if line.startswith("H ") and line.endswith("\n")]
     return int(rows[-1].split()[1]) if rows else 0
 
 
@@ -135,10 +135,10 @@ class Pair:
         self.watch.beat(base.log_bytes(self.peers))
         time.sleep(0.1)
 
-    def play(self, driver, until_step: int, samples=None) -> None:
-        """Menu to match, then until both games have made `until_step` steps."""
+    def play(self, driver, until_step: int, samples=None, traces=("session.trace", "session.trace")) -> None:
+        """Menu to match, then until both games have made `until_step` steps (traces: each game's trace of this match)."""
         began = time.monotonic()
-        while min(steps_of(peer) for peer in self.peers) < until_step or not driver.menu_done():
+        while min(steps_of(peer, trace) for peer, trace in zip(self.peers, traces)) < until_step or not driver.menu_done():
             driver.pump()
             for peer, proc in zip(self.peers, self.procs):
                 if proc.poll() is not None:
@@ -257,19 +257,20 @@ def rematch(pair: Pair, args, used: int) -> dict:
     earlier = steps_of(pair.peers[used])
     began = time.monotonic()
     driver = base.LobbyDriver(pair.peers, dismiss=() if left else (used,))
-    # The used game keeps match 1 as session.1.trace once match 2 opens its own.
-    while not (pair.peers[used] / "session.1.trace").exists():
+    # The used game writes match 2 to its own trace (session-2.trace) once it opens it; the fresh game's first match is session.trace.
+    traces = [base.trace_name(2) if slot == used else base.trace_name(1) for slot in (0, 1)]
+    while not (pair.peers[used] / traces[used]).exists():
         driver.pump()
         if pair.procs[used].poll() is not None or pair.procs[fresh].poll() is not None or time.monotonic() - began > SETUP_LIMIT_S:
             raise ValueError(f"the second match did not start; menu steps {driver.steps}, first match had {earlier} steps")
         pair.pump()
-    pair.play(driver, args.rematch)
+    pair.play(driver, args.rematch, traces=traces)
     # Both games still play: compare a copy that ends at a whole row.
     copies = []
-    for peer in pair.peers:
+    for peer, trace in zip(pair.peers, traces):
         copy = pair.out / f"{peer.name}-match2"
         copy.mkdir()
-        text = read(peer / "session.trace")
+        text = read(peer / trace)
         (copy / "session.trace").write_text(text[:text.rfind("\n") + 1], encoding="utf-8")
         copies.append(copy)
     return base.compare_traces(*copies, args.rematch, max_extra=TICK_CAP)
