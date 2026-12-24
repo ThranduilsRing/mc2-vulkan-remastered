@@ -89,4 +89,18 @@ Several actions with `;` between them follow each other. `replay` starts the fil
 it. `menu:load` loads the picked entry of `saves`; `menu:save` saves under `var.savename`, and sets `var.ask` to `over` first when that name exists; `delete` sets
 `var.ask` to `delete`. The page asks the question then and gives the same action again for yes, `set:ask=` for no.
 
+## Tables and values that stay
+
+A list may have `st Where`, a rule as in `Show` with the entry's keys: only entries it holds for are listed. `{week}<={keep.week}` compares numbers.
+
+`st Source = "table:<name>"` lists the rows of `data/ui/shell/<name>.fit`: `[Table]` with `st Keys = "id,cost"`, then `[Row0]`, `[Row1]`, ... with a text for each
+key. The rows of `missions.fit` add their keys to the entries of `missions` with the same `file`.
+
+`{keep.<name>}` is a value the campaign keeps, also in its saves when the campaign file says `b SaveExtra = TRUE` in `[Linear]`. An older game drops it when it
+saves again. Actions: `set:keep.week=3`, `init:keep.week=0` (only when it has no value), `add:keep.week=1`; the same for a page's own `var.` values, without `var.`.
+`pay:<n>` takes money; when there is not enough, `{note}` says so and the rest of the chain is not done. `{key}` in an action is filled in.
+
+`{#cbills}` is any number with commas. `st Help` on an item is the text of `{hover}` while the mouse is on it. `st Font` names letters of `letters.fit`
+(`st Name` there, several sizes of one name are allowed) for one item.
+
 Pictures: PNG or TGA in `data/ui/shell/`. No file outside that folder is opened.

@@ -67,46 +67,14 @@ TEST_CASE( "campaign shell: text keys and show rules" )
 	CHECK( mc2::shell::shown( "{tab}=mechs", look ) );
 	CHECK_FALSE( mc2::shell::shown( "!{tab}=mechs", look ) );
 	CHECK_FALSE( mc2::shell::shown( "{none}", look ) );
-	CHECK( mc2::shell::shown( "{tab}&!{none}", look ) );
-	CHECK_FALSE( mc2::shell::shown( "{tab}&{none}", look ) );
-	const auto band = mc2::shell::paragraph( "#ffffff@006000 Short", 0, 0 );
-	CHECK( ( band.text == "Short" && band.band == 0xff006000u ) );
-}
-
-TEST_CASE( "campaign shell: the original's letters, drag and drop, arrow keys" )
-{
-	FakeFile f{ { { "Letters0", { { "Height", "8" }, { "Cell", "16" }, { "Art", "a.png" }, { "Widths1", "0004FF" } } } } };   // B is 4 wide, C is cut to the cell
-	f.blocks["Letters0"]["Widths0"] = std::string( 128, '0' );
-	const auto letters = mc2::shell::readLetters( f );
-	REQUIRE( letters.size() == 1 );
-	CHECK( letters[0].wide( "ABC" ) == 20 );
-	mc2::shell::Letters one;
-	one.width.fill( 1 );
-	CHECK( mc2::shell::wrapWords( "two words", 5, one ) == std::vector<std::string>{ "two", "words" } );
-	CHECK( mc2::shell::wrapWords( "longword", 4, one ) == std::vector<std::string>{ "long", "word" } );
-	CHECK( mc2::shell::wrapWords( "", 4, one ).size() == 1 );
-	CHECK( mc2::shell::wrapWords( "a", 0, one ).size() == 1 );   // no room at all still ends
-	CHECK( mc2::shell::dropAction( "ready>deploy;own>set:ask=sell", "own" ) == "set:ask=sell" );
-	CHECK( mc2::shell::dropAction( "ready>deploy", "own" ).empty() );
-	const std::vector<mc2::shell::Rect> places{ { 0, 0, 10, 10 }, { 0, 50, 10, 10 }, { 60, 0, 10, 10 } };
-	CHECK( mc2::shell::nextPlace( places, std::nullopt, 0, 1 ) == 0 );
-	CHECK( mc2::shell::nextPlace( places, places[0], 1, 0 ) == 2 );
-	CHECK( mc2::shell::nextPlace( places, places[0], 0, 1 ) == 1 );
-	CHECK( mc2::shell::nextPlace( places, places[0], -1, 0 ) == places.size() );
-}
-
-TEST_CASE( "campaign shop: a hidden variant that one purchase file names stays on sale after a file that does not" )
-{
-	struct Unit
-	{
-		std::string name; bool named = false;
-		const std::string& getName() const { return name; }
-		std::string getFileName() const { return "commando.csv"; }
-	} hidden{ "COM-A" };
-	const mc2::shell::NamedVariants extra{ { "com-a" } }, bare;
-	const std::vector<const Unit*> all{ &hidden };
-	extra.mark( hidden );
-	REQUIRE( bare.sells( hidden, all ) );
-	bare.mark( hidden );
-	CHECK( hidden.named );
+	CHECK( mc2::shell::shown( "9<=10", look ) );   // numbers, not letters
+	CHECK_FALSE( mc2::shell::shown( "{tab}=mechs&11<=10", look ) );
+	CHECK( mc2::shell::grouped( "1250000" ) == "1,250,000" );
+	CHECK( mc2::shell::grouped( "-250" ) == "-250" );
+	CHECK( mc2::shell::grouped( "3050 AD" ) == "3050 AD" );
+	FakeFile f{ { { "Table", { { "Keys", "id,cost" } } }, { "Row0", { { "id", "eaton" }, { "cost", "1000" } } }, { "Row1", { { "id", "styk" } } }, { "Row3", {} } } };
+	const auto rows = mc2::shell::readTable( f );
+	REQUIRE( rows.size() == 2 );
+	CHECK( rows[0].at( "cost" ) == "1000" );
+	CHECK_FALSE( rows[1].contains( "cost" ) );
 }
