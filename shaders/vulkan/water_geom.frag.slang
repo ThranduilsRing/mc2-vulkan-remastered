@@ -1045,7 +1045,7 @@ void main([[vk::location(0)]] float4 Color,
             if (river.mask > 0.0) {   // the river's own ripples, carried along by the flow, replace the wind waves; a little of them stays
                 float2 bankDir = float2(-toShore.y, toShore.x);
                 bankDir = dot(bankDir, river.dir) < 0.0 ? -bankDir : bankDir;   // the way along the bank is the flow's, never the shore's guess
-                waveSlope = lerp(waveSlope, rfRippleSlope(WorldPos.xy, river, bankDir, riverBank, riverStrength, time, footprint) + 0.3 * wind.slope, river.mask);
+                waveSlope = lerp(waveSlope, rfRippleSlope(WorldPos.xy, river, bankDir, riverBank, riverStrength, time, footprint) + 0.15 * wind.slope, river.mask);
                 riverFlow = river.dir; riverAmt = river.mask;
             }
         }

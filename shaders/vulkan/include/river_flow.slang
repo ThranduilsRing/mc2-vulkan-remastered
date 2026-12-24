@@ -68,7 +68,7 @@ float2 rfRippleSlope(float2 wp, RiverLook r, float2 bankDir, float bank, float s
         float gw = (rfHeight(q + float2(0.0, e), seed) - rfHeight(q - float2(0.0, e), seed)) / (2.0 * e);
         slope += w * (dir * (gu / Lu) + side * (gw / Lw));
     }
-    return slope * (1.6 * strength * keep * (1.0 + 0.6 * bank));
+    return slope * (4.0 * strength * keep * (1.0 + 0.6 * bank));
 }
 
 // Broken foam: only where the water is fast, along the bank, in short torn streaks that run downstream. 0..1.
