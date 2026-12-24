@@ -528,11 +528,19 @@ function mc1SpotterCalls : boolean;
 		real	sight;
 		real[3]	here;
 		real[3]	there;
+		static real[3]	away;
+		static integer[19]	params;
 
 	code
 		if ((objectTypeId(CUR_OBJECT_ID) <> %d) OR (getIntegerMemory(I_PERMIT_FIGHTING) <> YES) OR
-			(getIntegerMemory(I_TACTIC) <> TACTIC_CALL_STRIKE) OR (getIntegerMemory(I_INTEGER_A) == 2)) then
+			(getIntegerMemory(I_TACTIC) <> TACTIC_CALL_STRIKE)) then
 			return(FALSE);
+		endif;
+		if (getIntegerMemory(I_INTEGER_A) == 2) then
+			if ((getTacOrder(-1, range, params) == 2) AND (distanceToPosition(CUR_OBJECT_ID, away) > 15.0)) then
+				return(TRUE);
+			endif;
+			setIntegerMemory(I_INTEGER_A, 0);
 		endif;
 		count = getContacts(seen, CT_ENEMY + CT_LOS, CS_DISTANCE);
 		if (count <= 0) then
@@ -547,14 +555,15 @@ function mc1SpotterCalls : boolean;
 		getObjectPosition(seen[0], there);
 		orderWait(0.0, FALSE);
 		setTarget(CUR_OBJECT_ID, seen[0]);
-		callStrikeEx(0, -1, there[0], there[1], -1.0, TRUE, 6.0);
-		if (angle > 0.0) then
-			angle = angle - 180.0;
-		else
-			angle = angle + 180.0;
+		callStrikeEx(0, seen[0], there[0], there[1], -1.0, TRUE, 6.0);
+		if (range < 1.0) then
+			range = 1.0;
 		endif;
-		getRelativePositionToObject(CUR_OBJECT_ID, angle, 100.0, 2, there);
-		orderMoveTo(there, RUN);
+		range = 100.0 / range;
+		away[0] = here[0] + (here[0] - there[0]) * range;
+		away[1] = here[1] + (here[1] - there[1]) * range;
+		away[2] = here[2];
+		orderMoveTo(away, RUN);
 		setIntegerMemory(I_INTEGER_A, 2);
 		return(TRUE);
 
