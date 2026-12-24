@@ -20,3 +20,36 @@ TEST_CASE("a zoomed-in save does not come back at the preset altitude") {
     CHECK(mc2cam::altitudeFromNewScale(zoomedIn, altMin, testMax) == doctest::Approx(700.0f));
     CHECK(mc2cam::altitudeFromNewScale(zoomedIn, altMin, testMax) != doctest::Approx(presetAlt));
 }
+
+namespace {
+struct V3 { float x = 0, y = 0, z = 0; };
+// Mirrors what the real camera does: setRotation sets pitch, rotation and altitude, update() eases the altitude toward the goal,
+// activate() resets to the preset (allNormal).
+struct FakeCam {
+    float pitch = 0, rotation = 0, altitude = 0, desired = 0;
+    void activate() { pitch = 35.0f; rotation = 0.0f; altitude = 1200.0f; desired = 1200.0f; }
+    void setRotation(V3 r) { pitch = r.x; rotation = r.y; altitude = r.z; }
+    void setCameraAltitudeDesired(float a) { desired = a; }
+    void tiltValue(float p) { pitch = p; }
+    void update() { altitude += (desired - altitude) * 0.5f; }
+};
+}
+
+TEST_CASE("a load restores tilt, rotation and zoom after activate() and the first update keeps them") {
+    const mc2cam::SavedView saved{52.0f, 135.0f, 800.0f};
+    FakeCam cam;
+    cam.activate();
+    mc2cam::restoreSavedView<FakeCam, V3>(cam, saved);
+    cam.update();
+    cam.update();
+    CHECK(cam.pitch == doctest::Approx(52.0f));
+    CHECK(cam.rotation == doctest::Approx(135.0f));
+    CHECK(cam.altitude == doctest::Approx(800.0f));
+}
+
+TEST_CASE("without the restore the preset wins") {
+    FakeCam cam;
+    cam.activate();
+    CHECK(cam.pitch != doctest::Approx(52.0f));
+    CHECK(cam.altitude != doctest::Approx(800.0f));
+}
