@@ -954,7 +954,7 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 						if (!MPlayer && data.commanderID == static_cast<char>(homeCmdr))
 							nm->setLocalMoverId(0);
 						result = "ok";
-						char b[192];
+						char b[512];   // the weapon id list must not push the WARNING text off the end
 						// GAMEPLAY-DRIVER-2 HONESTY: report the spawned unit's
 						// ACTUAL status rating in the ack. The 2026-07-23 run
 						// acked five `spawn clone` as ok while all five were
