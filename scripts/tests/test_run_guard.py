@@ -265,6 +265,19 @@ def test_any_other_lane_game_is_waited_for_with_a_bound_and_never_ended(lease, m
     assert _ask() == "" and alarms.read_text().count("GUARD STRAY_GAME mc2.exe pid 4242") == 1      # said once per game
 
 
+@pytest.mark.parametrize("places, held, size, kw, waits", [
+    (3, 0, "854x480", {}, False), (2, 0, "854x480", {}, False), (2, 1, "854x480", {}, True), (3, 1, "854x480", {}, False),
+    (3, 0, "4096x2160", {}, True), (3, 0, "854x480", {"exclusive": True}, True)])
+def test_a_small_one_takes_one_place(lease, other, monkeypatch, places, held, size, kw, waits):
+    """12-24 02:00: the lease-less game of lane 1060 stopped four runs for 13 min."""
+    monkeypatch.setattr(host_lease, "slot_count", lambda: places)
+    monkeypatch.setattr(host_lease, "_plays_big_now", lambda pid: host_lease.plays_big({"MC2_CAPTURE_RES": size}))
+    if held:
+        host_lease._write_record(lease, {**other, "label": "run_smoke other", "since": time.time(), "slot": 0})
+    game = Stray(monkeypatch, None)
+    assert ("no lease record" in _ask(**kw)) is waits and game.ended == 0
+
+
 def test_a_timing_run_waits_for_it_without_a_bound(lease, monkeypatch):
     now = [1000.0]
     monkeypatch.setattr(host_lease, "_boot", lambda: now[0])

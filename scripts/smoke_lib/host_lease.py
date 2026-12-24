@@ -1451,6 +1451,8 @@ def headless_lane_engines() -> List[Tuple[int, str]]:
 #   * its runner lives but has no lease (a batch past its limit, a lease a merge took), or there is no record (somebody started a lane's exe by hand):
 #     it is waited for, STRAY_S at most, then an alarm; a merge waits HOG_S at most, and not at all for a game whose lease a merge has just taken;
 #   * any other game is the owner's: foreign_engines, waited for as before.
+# A small one takes one of the places and no more (12-24 02:00: one of lane 1060 stopped four runs for 13 min); a run waits only when no place is left.
+# An exclusive run waits for every one, and every run for a 4K one.
 STRAY_S = 600.0
 
 
@@ -1473,6 +1475,15 @@ def _taken_by_merge(pid: int) -> bool:
     notes = (_read(taken_path()) or {}).get("taken")
     return any(isinstance(n, dict) and n.get("hog") and n.get("pid") == holder.get("pid") and holder.get("created") in (None, n.get("created"))
                for n in (notes if isinstance(notes, list) else []))
+
+
+def _plays_big_now(pid: int) -> bool:
+    """Does this running game have the card alone by its size? What cannot be read is small, as in plays_big."""
+    try:
+        import psutil
+        return plays_big(psutil.Process(pid).environ())
+    except Exception:  # noqa: BLE001 it has just ended, or it is closed to us
+        return False
 
 
 def _in_the_way(strays: List[Tuple[int, str]], merge: bool, exclusive: bool, log: Callable[[str], None]) -> List[Tuple[int, str]]:
@@ -1931,12 +1942,15 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
                 if order and reservation and not reservation.get("merge"):
                     reservation = None                           # a lane's reservation holds up nobody
                 guard = _launch_queue().part_on("guard")
-                unleased = unleased_lane_engines([r for _, r in live]) if (exclusive or guard) and head and not live and not reservation else []
-                if guard and head and not live and not reservation:
+                unleased = unleased_lane_engines([r for _, r in live]) if (not live if exclusive else guard) and head and not reservation else []
+                if guard and unleased:
                     unleased = _in_the_way(unleased, merge, exclusive, later)
+                beside = len(unleased)
+                if guard and not exclusive and (not free or len(free) > beside and not any(_plays_big_now(pid) for pid, _ in unleased)):
+                    unleased = []                                # each takes a place, and one is left (or none was free without them)
                 eligible = head and not reservation and not unleased and not (foreign and (not pc_adapter or exclusive)) and not legacy and not window and not kept and (not live if exclusive else
                             bool(free) and not any(r.get("exclusive") for _, r in live))
-                if eligible and live and not _may_share(later):
+                if eligible and (live or beside) and not _may_share(later):
                     eligible = False
                 if eligible:
                     allocated = []
