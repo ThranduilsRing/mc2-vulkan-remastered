@@ -478,14 +478,15 @@ static long pakThumbnail( std::string_view pakFile, std::string_view missionName
 
 // A preview texture from an image file (VFS or disk), upside down and opaque like the pak thumbnails. Authored previews must be square
 // 128..2048; a generated one (a terrain colour map) may be any size and is box-sampled to 256, once per file.
+// The pixels are kept, not the texture: every caller owns the texture it gets and frees it.
 static long previewTextureFromImage( std::string_view imagePath, bool generated )
 {
-	static std::unordered_map<std::string, long> generatedCache;
+	static std::unordered_map<std::string, std::vector<DWORD>> generatedCache;
 	const std::string path( imagePath );
 	if ( generated )
 	{
 		if ( generatedCache.contains( path ) )
-			return generatedCache.at( path );
+			return mc2::textures::fromPixels( generatedCache.at( path ).data(), gos_Texture_Solid, 0, 256 );
 	}
 	File imageFile;
 	if ( imageFile.open( path.c_str() ) != NO_ERR || imageFile.getLength() <= 0 || imageFile.getLength() > 64 * 1024 * 1024 )
@@ -512,7 +513,7 @@ static long previewTextureFromImage( std::string_view imagePath, bool generated 
 		}
 	const long handle = mc2::textures::fromPixels( pixels.data(), gos_Texture_Solid, 0, side );
 	if ( generated )
-		generatedCache[path] = handle;
+		generatedCache[path] = std::move( pixels );
 	return handle;
 }
 

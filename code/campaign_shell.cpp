@@ -101,7 +101,6 @@ public:
 		lastMech_ = nullptr;
 		scroll_.clear();
 		note_.clear();
-		mapMission_.clear();   // the load window shows the same map and frees it when it closes
 		auto* ld = LogisticsData::instance;
 		if ( name_ != "result" )
 		{
@@ -501,9 +500,9 @@ private:
 	void map( const Item& it, const Rect& r )
 	{
 		const std::string mission = value( "mission", nullptr );
-		if ( mission != mapMission_ ) { mapMission_ = mission; mapNode_ = MissionBriefingScreen::getMissionTGA( mission.c_str(), true ); }
-		if ( mapNode_ )
-			if ( const auto id = mc2::textures::uiId( static_cast<DWORD>( mapNode_ ) ) ) GuiRuntime::DrawUiImage( id, r.x, r.y, r.w, r.h, 0, 1, 1, 0, 0xffffffff );
+		if ( mission != mapMission_ ) { mapMission_ = mission; map_.reset( static_cast<DWORD>( MissionBriefingScreen::getMissionTGA( mission.c_str(), true ) ) ); }
+		if ( map_ )
+			if ( const auto id = mc2::textures::uiId( map_.get() ) ) GuiRuntime::DrawUiImage( id, r.x, r.y, r.w, r.h, 0, 1, 1, 0, 0xffffffff );
 		for ( const Marker& m : markers_ )
 		{
 			const float size = static_cast<float>( it.size ) * fit_.scale, x = r.x + m.x * r.w, y = r.y + m.y * r.h;
@@ -586,7 +585,8 @@ private:
 	std::vector<Row> objectives_;
 	std::vector<Marker> markers_;
 	bool won_ = true;
-	long reward_ = 0, mapNode_ = 0;
+	long reward_ = 0;
+	mc2::TextureRef map_;
 	std::string mapMission_, note_, shownModel_;
 	SimpleCamera camera_;
 };
