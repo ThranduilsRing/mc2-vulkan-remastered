@@ -507,14 +507,18 @@ void BattleMech::pilotingCheck (unsigned long situation, float modifier) {
 		pilotRoll += 100.0;
 
 	// Is gyro damaged?
-	if (gyro >= (numOther+numWeapons+numAmmos))
+	// A mod mech csv without a usable gyro leaves gyro at 255: inventory[255] is past the table (STOP does nothing in release).
+	const bool hasGyro = gyro < (numOther+numWeapons+numAmmos);
+	if (!hasGyro)
 		STOP(("Gyro Was not loaded correctly and would have crashed here %d",gyro));
 
-	long gyroHealth = inventory[gyro].health;
-	if (gyroHealth == 0)
-		pilotRoll += 100.0;
-	else if (gyroHealth < getInventoryMax(gyro))
-		pilotRoll += 30.0;
+	if (hasGyro) {
+		long gyroHealth = inventory[gyro].health;
+		if (gyroHealth == 0)
+			pilotRoll += 100.0;
+		else if (gyroHealth < getInventoryMax(gyro))
+			pilotRoll += 30.0;
+	}
 
 	// Leg actuator(s) destroyed?
 	//sebi: to not read uninitialized memory
