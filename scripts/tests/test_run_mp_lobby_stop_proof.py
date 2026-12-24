@@ -79,7 +79,7 @@ def test_the_driver_sees_only_rows_after_the_stop(tmp_path):
     (peers[0] / "stderr.log").write_text("[COOP_UI] Multiplayer 1 1\n[COOP_UI] Host 2 2\n[COOP_UI] Listening 0 0\n")
     for _ in range(4):
         driver.pump()
-    assert "click 6.0 6.0" in (peers[1] / "lobby.script").read_text() and not driver.done()
+    assert "click 6.0 6.0" in (peers[1] / "lobby.script").read_text() and not driver.menu_done()
 
 
 @pytest.mark.parametrize("fault", [["--kill-peer", "host"], ["--force-desync", "600"]])
@@ -115,7 +115,7 @@ def _run(tmp_path, monkeypatch, survivor):
     for name in ("host_lease", "deploy_lease"):
         for call in ("acquire", "release", "heartbeat", "acquire_lease", "release_lease", "lost_lease"):
             monkeypatch.setattr(getattr(stop, name), call, lambda *a, **k: None, raising=False)
-    monkeypatch.setattr(lp.LobbyDriver, "done", lambda self: True)
+    monkeypatch.setattr(lp.LobbyDriver, "menu_done", lambda self: True)
 
     def peer_start(install, directory, *a, **k):
         peer, proc = Path(directory), _Proc()
