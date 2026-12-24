@@ -604,7 +604,7 @@ float Mover::getVisualRange (void) {
 
 void Mover::setChallenger (GameObjectPtr challenger) {
 
-	challengerWID = challenger->getWatchID();
+	challengerWID = challenger ? challenger->getWatchID() : 0;
 }
 
 GameObjectPtr Mover::getChallenger (void) {
