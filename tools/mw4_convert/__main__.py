@@ -131,16 +131,30 @@ def cmd_mission(a):
     ground, materials, why = mission.read_ground(v, name, side)
     if why:
         print("ground images not readable (%s): plain ground" % why, file=sys.stderr)
+    placed = None
+    if (Path(a.install) / "RESOURCE" / "MISSIONS" / (name + ".mw4")).is_file():
+        from tools.mission_codec import catalog
+        try:
+            contents, table = mission.mission_files(open_vbd(Path(a.install) / "RESOURCE" / "MISSIONS" / (name + ".mw4")))
+            placed = mission.place_props(
+                contents, mission.name_table(table), open_vbd(Path(a.install) / "RESOURCE" / "props.mw4"),
+                open_vbd(Path(a.install) / "RESOURCE" / "textures.mw4"), mission.prop_pool(catalog(stock)[0]), raster)
+        except mission.MissionError as x:
+            print("no buildings or props: %s" % x, file=sys.stderr)
     files, pak, report = mission.build(
         raster, ground, materials, stem, "MW4 " + name,
         stock.read("data/missions/mc2_01.pak")[0], stock.read("data/missions/mc2_01.fit")[0],
-        chassis, a.lance, a.enemies, a.foe_bearing)
+        chassis, a.lance, a.enemies, a.foe_bearing, placed)
     out = Path(a.mods) / stem
     mission.write(out, stem, files, pak)
     report["sha256"] = _sha256(out)
     print(json.dumps(report, indent=1))
     if chassis:
         print("mech=%s object_number=%d variant=%d" % (a.mech.lower(), chassis[1], mission.VARIANT))
+    if placed:
+        r = placed["report"]
+        print("placed=%d table=%d difference=%d models=%d blocked_cells=%d missing=%s" % (
+            r["placed"], r["table_objects"], r["difference"], r["models"], r["blocked_cells"], r["missing"]))
     print("map=%s N=%d holes=%d err_median_m=%.3f ground=%s passable=%.4f largest_area=%.4f regions=%d "
           "slope_blocked=%.4f cut_off=%.4f trapped_by=%s" % (
               name, report["n"], report["holes"], report["err_median_m"], report["ground"], report["passable_share"],

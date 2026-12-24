@@ -352,10 +352,11 @@ def _tga(rgb):
 
 
 def build(raster, ground, materials, stem, title, template_pak, template_fit, chassis=None, lance=PLAYERS,
-          enemies=3, foe_deg=0.0):
+          enemies=3, foe_deg=0.0, placed=None):
     """({relative path: bytes}, pak, report) of the whole mod; no file is written.
     `ground`/`materials` None: the map's own images could not be read, the ground is PLAIN_GROUND.
-    `chassis`: (converted mech mod, object number) for the first player unit."""
+    `chassis`: (converted mech mod, object number) for the first player unit.
+    `placed`: place_props() of the map's buildings and props: their cells are blocked, their records and files join."""
     from tools.mapgen.move_writer import build_move, validate_move
     from tools.mission_codec import encode_objects, packet
     from tools.pak_append import PacketRecord, make_zlib_payload
@@ -371,6 +372,8 @@ def build(raster, ground, materials, stem, title, template_pak, template_fit, ch
         materials = np.zeros((16, 16), np.uint8)
     types, table = terrain_types(materials, ground, n, raster.side_m)
     flags = cell_flags(raster.heights, raster.inside)
+    if placed:
+        flags[placed["blocked"] & ((flags & mw4map.PASSABLE) != 0)] = BLOCKED
     open_cells = (flags & mw4map.PASSABLE) != 0
     players, foes, _ = pick_spots(open_cells, enemies, lance, level=level_cells(raster.heights), foe_deg=foe_deg)
     colour = colour_map(ground, n, raster.side_m)
@@ -381,9 +384,9 @@ def build(raster, ground, materials, stem, title, template_pak, template_fit, ch
         sample = vertex_sample(template_pak)
     except PacketError as x:
         raise MissionError(str(x)) from None
-    packets = [terrain_packet(raster.heights, types, sample), encode_objects([]),
+    packets = [terrain_packet(raster.heights, types, sample), encode_objects(placed["records"] if placed else []),
                struct.pack("<i", 0), _tga(tac), *movement]
-    files = {"data/missions/%s.fit" % stem: mission_fit(template_fit, stem, title, n, players, foes, chassis),
+    files = {**(placed["files"] if placed else {}), "data/missions/%s.fit" % stem: mission_fit(template_fit, stem, title, n, players, foes, chassis),
              "data/missions/%s.abl" % stem:
                  ("module %s : integer;\ncode\n    return(0);\nendmodule.\n" % stem).encode("ascii"),
              "data/textures/%s.tga" % stem: _tga(colour),
@@ -399,7 +402,7 @@ def build(raster, ground, materials, stem, title, template_pak, template_fit, ch
               "height_min_wu": float(raster.heights.min()), "height_max_wu": float(raster.heights.max()),
               **mw4map.passability(raster.heights, raster.inside, flags), "landmark": mw4map.landmark(raster),
               "ground": source, "colour_map_side": int(colour.shape[0]), "terrain_type_of_material": table,
-              "player_cell": players[0], "player_wu": cell_world(*players[0], n), "players": len(players), "enemies": len(foes), "move": move}
+              **({"placed": placed["report"]} if placed else {}), "player_cell": players[0], "player_wu": cell_world(*players[0], n), "players": len(players), "enemies": len(foes), "move": move}
     records = [PacketRecord(i, 4, make_zlib_payload(p)) for i, p in enumerate(packets)]
     return files, (records, packets, packet), report
 
@@ -428,6 +431,220 @@ def write_files(out, files):
         tmp = p.with_name(p.name + ".tmp")
         tmp.write_bytes(data)
         tmp.replace(p)
+
+
+# S6: the buildings and props of a mission's `.contents`. The file is a u16 and then records that each start with
+# u32 size (the walk ends 2 bytes short of the file). Offsets are from the record's first byte, the u16 before the size:
+#   +18 u32 class: 0x42d building, 0x491 prop (0x1d5 drop zones, 0x4c7 nav points, the rest units; not placed here)
+#   +30 12 f32: three rows of [R | T], T in metres (T.y is the height), a point p lies at R p + T
+#   +88 u32 model key: the records of one model share it (1335 is urban_lg_01 and its `urban_lg_NNNN` copies)
+#   +94 u16 id, +96 u16 tag: the record's entry in the mission's `{NameTable}` (section tag / 256, index id)
+BUILDING, PROP = 0x42D, 0x491
+NAMED = {BUILDING: 0, PROP: 12}  # the name-table section each class is listed in
+CONTENTS_MIN, PLACED_MIN = 22, 98  # a record holds its class; a building or prop holds the fields down to +98
+SAMPLE_M = 2.0  # footprint samples lie at most this far apart: a quarter of a movement cell
+SOLID_M = 1.5  # a triangle that never rises this high above the object's origin (a floor, a decal) blocks nothing
+
+
+def mission_files(vbd):
+    """(`.contents`, `{NameTable}`) bytes of a mission archive: its one `.contents` outside DropZones and its one name table."""
+    found = {}
+    for e in vbd.entries:
+        low = e.name.lower()
+        kind = "contents" if low.endswith(".contents") and BS + "dropzones" + BS not in low else             "table" if low.endswith("{nametable}") else None
+        if kind:
+            found.setdefault(kind, []).append(e.name)
+    if {k: len(v) for k, v in found.items()} != {"contents": 1, "table": 1}:
+        raise MissionError("mission archive has %s, not one `.contents` and one name table" % {k: len(v) for k, v in found.items()})
+    raws = [vbd.read(found[k][0]) for k in ("contents", "table")]
+    if any(isinstance(r, Encrypted) for r in raws):
+        raise MissionError("mission placement is encrypted")
+    return raws
+
+
+def name_table(raw):
+    """[[name per entry] per section]; section k has tag 256 * k and entry i has id i, or MissionError."""
+    sections, p = [], 4
+    try:
+        while p < len(raw):
+            count, = struct.unpack_from("<I", raw, p)
+            p += 4
+            names = []
+            for i in range(count):
+                n, = struct.unpack_from("<I", raw, p)
+                ident, tag = struct.unpack_from("<HH", raw, p + 5 + n)
+                if raw[p + 4 + n:p + 5 + n] != b"\0" or (ident, tag) != (i, 256 * len(sections)):
+                    raise MissionError("name table entry %d of section %d is not as expected" % (i, len(sections)))
+                names.append(raw[p + 4:p + 4 + n].decode("latin-1"))
+                p += n + 9
+            sections.append(names)
+    except struct.error:
+        raise MissionError("name table ends inside an entry") from None
+    return sections
+
+
+def contents_records(raw):
+    """[(offset, size)] of every record; the walk must end exactly 2 bytes before the end of the file."""
+    p, out = 0, []
+    while len(raw) - p > 6:
+        size, = struct.unpack_from("<I", raw, p + 2)
+        if size < CONTENTS_MIN or p + size > len(raw):
+            raise MissionError("contents record at %d has size %d" % (p, size))
+        out.append((p, size))
+        p += size
+    if len(raw) - p != 2:
+        raise MissionError("contents walk ends %d bytes before the end of the file, not 2" % (len(raw) - p))
+    return out
+
+
+def placements(raw, table):
+    """[(name, model key, matrix [3, 4], class)] of every building and prop record, named through the table."""
+    seen, out = set(), []
+    for p, size in contents_records(raw):
+        cls, = struct.unpack_from("<I", raw, p + 18)
+        if cls not in NAMED:
+            continue
+        if size < PLACED_MIN:
+            raise MissionError("building record at %d has size %d" % (p, size))
+        key, = struct.unpack_from("<I", raw, p + 88)
+        ident, tag = struct.unpack_from("<HH", raw, p + 94)
+        names = table[NAMED[cls]] if NAMED[cls] < len(table) else []
+        m = np.array(struct.unpack_from("<12f", raw, p + 30), float).reshape(3, 4)
+        if tag != 256 * NAMED[cls] or ident >= len(names) or (tag, ident) in seen or not np.isfinite(m).all():
+            raise MissionError("record at %d does not name one table entry once (tag %d id %d)" % (p, tag, ident))
+        seen.add((tag, ident))
+        out.append((names[ident], key, m, cls))
+    return out
+
+
+def model_dir(have, name):
+    """The folder of one model in props.mw4 (`buildings` or `culturals`) or None; `have` is the set of lowercase entry
+    names. The name is tried as it is and without its `_NNNN` copy number."""
+    for n in (name.lower(), re.sub(r"_\d{4}$", "", name.lower())):
+        for folder in ("buildings", "culturals"):
+            if folder + BS + n + BS + n + ".erf" in have:
+                return folder + BS + n + BS + n
+    return None
+
+
+def static_mesh(props, textures, path):
+    """[(texture, verts, normals, uvs, tris)] of the highest detail level, or MissionError naming why not."""
+    from .erf import ErfError, parse_mech_part
+    try:
+        data = props.read(path + ".erf")
+        if isinstance(data, Encrypted):
+            raise MissionError("model is encrypted")
+        prims = parse_mech_part(data).levels[0][2]
+    except (ErfError, VbdError, struct.error) as x:
+        raise MissionError("model not readable: %s" % str(x).split(" at ")[0]) from None
+    out = []
+    for p in prims:
+        if not p.indices or not p.uvs or not p.normals:
+            raise MissionError("a part has no faces, uvs or normals")
+        v, n, t = (np.array(a, float).reshape(-1, k) for a, k in ((p.verts, 3), (p.normals, 3), (p.uvs, 2)))
+        out.append((p.texture.lower(), v, n, t, np.frombuffer(p.indices, np.uint8).reshape(-1, 3).astype(int)))
+    if not out:
+        raise MissionError("model has no parts")
+    for tex in {o[0] for o in out}:
+        try:
+            if isinstance(textures.read("textures" + BS + tex + ".tga"), Encrypted):
+                raise MissionError("texture %s is encrypted" % tex)
+        except KeyError:
+            raise MissionError("texture %s is not in textures.mw4" % tex) from None
+    return out
+
+
+def yaw_deg(m):
+    """The `rotation` of an MC2 object for an MW4 matrix: MW4 turns clockwise seen from above by atan2(R20, R00)
+    (R sends local +X to world (R00, R20) and MC2 north is -Z), and the game's positive yaw is anticlockwise."""
+    return -float(np.degrees(np.arctan2(m[2, 0], m[0, 0])))
+
+
+def footprint(prims, m, n):
+    """bool [3n, 3n]: movement cells under the model's solid triangles, placed by the matrix m (MW4 metres)."""
+    cells = np.zeros((n * CELLS, n * CELLS), bool)
+    k = hts.UNITS_PER_M
+    for _, v, _, _, f in prims:
+        tri = (v @ m[:, :3].T + m[:, 3])[f]  # [t, 3, 3]
+        for t, rise in zip(tri, v[f][:, :, 1].max(1)):
+            if rise < SOLID_M:
+                continue
+            q = max(int(np.ceil(np.linalg.norm(t[[1, 2, 0]][:, [0, 2]] - t[:, [0, 2]], axis=1).max() / SAMPLE_M)), 1)
+            a, b = np.meshgrid(np.arange(q + 1) / q, np.arange(q + 1) / q)
+            ok = a + b <= 1 + 1e-9
+            pts = t[0] + np.outer(a[ok], t[1] - t[0]) + np.outer(b[ok], t[2] - t[0])
+            col = np.floor(pts[:, 0] * k / CELL_WU + n * CELLS / 2).astype(int)
+            row = np.floor(n * CELLS / 2 + pts[:, 2] * k / CELL_WU).astype(int)
+            fit = (col >= 0) & (col < n * CELLS) & (row >= 0) & (row < n * CELLS)
+            cells[row[fit], col[fit]] = True
+    return cells
+
+
+def prop_pool(cat):
+    """[(object number, lowercase appearance)] of stock props that carry nothing else (no light, flag or vehicle)."""
+    seen, out = set(), []
+    for i, v in sorted(cat.items()):
+        a = v["appearance"].lower()
+        if v["class"] == "prop" and a not in seen and not re.search(r"light|beacon|flag|sign|prop$", a):
+            seen.add(a)
+            out.append((i, a))
+    return out
+
+
+def place_props(raw, table, props, textures, pool, raster):
+    """The map's buildings and props as {"records", "files", "blocked", "report"}; no file is written. A model that
+    cannot be read or has no stock slot is a listed gap (its objects are named in `missing`), never a box."""
+    from .mech import static_glb
+    plan = placements(raw, table)
+    named = sum(len(table[i]) for i in set(NAMED.values()) if i < len(table))
+    have = {e.name.lower() for e in props.entries}
+    by_key = {}
+    for name, key, _, _ in plan:
+        by_key.setdefault(key, []).append(name)
+    models, missing = {}, []
+    for key, names in by_key.items():
+        path = next((d for d in (model_dir(have, n) for n in names) if d), None)
+        try:
+            if not path:
+                raise MissionError("no model folder in props.mw4")
+            models[key] = (path.split(BS)[-1], static_mesh(props, textures, path))
+        except MissionError as x:
+            missing += [(name, str(x)) for name in names]
+    slots = dict(zip(sorted({v[0] for v in models.values()}), pool))
+    files, overrides, done = {}, [], set()
+    for stem, prims in sorted({v[0]: v[1] for v in models.values() if v[0] in slots}.items()):
+        files["data/model_overrides/%s/%s.glb" % (stem, stem)] = static_glb(stem, prims)
+        overrides.append({"type": "model", "class": "staticProp", "replaces": "staticProp:" + slots[stem][1],
+                          "source": "%s/%s.glb" % (stem, stem), "renderOnly": True, "scale": 1.0, "fallback": "stock"})
+        for tex in {p[0] for p in prims} - done:
+            done.add(tex)
+            im = Image.open(io.BytesIO(textures.read("textures" + BS + tex + ".tga")), formats=["TGA"])
+            out = io.BytesIO()
+            im.convert("RGBA" if "A" in im.getbands() else "RGB").save(out, format="TGA")
+            files["data/tgl/128/%s.tga" % tex] = out.getvalue()
+    n = raster.n
+    blocked = np.zeros((n * CELLS, n * CELLS), bool)
+    records = []
+    for name, key, m, _ in plan:
+        model = models.get(key)
+        if model is None:
+            continue
+        if model[0] not in slots:
+            missing.append((name, "no free stock prop slot for %s" % model[0]))
+            continue
+        x, z = m[0, 3] * hts.UNITS_PER_M, m[2, 3] * hts.UNITS_PER_M
+        fz, fx = z / hts.SPACING + n // 2, x / hts.SPACING + n // 2
+        iz, ix = min(max(int(fz), 0), n - 2), min(max(int(fx), 0), n - 2)
+        wz, wx = min(max(fz - iz, 0), 1), min(max(fx - ix, 0), 1)
+        h = raster.heights[iz:iz + 2, ix:ix + 2].astype(float)
+        height = (h[0, 0] * (1 - wz) + h[1, 0] * wz) * (1 - wx) + (h[0, 1] * (1 - wz) + h[1, 1] * wz) * wx
+        records.append((slots[model[0]][0], x, -z, float(height), yaw_deg(m), 0, -1, -1, 0, 0))
+        blocked |= footprint(model[1], m, n)
+    files["data/model_overrides/models.json"] = (json.dumps({"overrides": overrides}, indent=1) + "\n").encode("ascii")
+    report = {"table_objects": named, "placed": len(records), "difference": named - len(records),
+              "missing": sorted(missing), "models": len(slots), "stock_slot_of_model": {m: s[1] for m, s in slots.items()},
+              "blocked_cells": int(blocked.sum()), "contents_records": len(contents_records(raw))}
+    return {"records": records, "files": files, "blocked": blocked, "report": report}
 
 
 def chirality(arm):

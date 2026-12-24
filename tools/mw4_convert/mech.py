@@ -458,6 +458,43 @@ def _write_glb(out, doc, blob):
     out.write(struct.pack("<I4s", len(js), b"JSON") + js + struct.pack("<I4s", len(blob), b"BIN\0") + blob)
 
 
+def static_glb(name, prims):
+    """GLB bytes of one building or prop; prims = [(texture, verts, normals, uvs, tris)] in MW4 metres.
+    The object's MC2 shape frame is (-X, Y, -Z) of MW4 (x west, z north, so a placed copy turns about Y alone) and the
+    game reads a mod mesh with x and y negated: glTF = (X, -Y, -Z) * 5.01, which keeps the winding (a half turn)."""
+    from .heights import UNITS_PER_M
+    flip = np.array((1.0, -1.0, -1.0))
+    textures = sorted({p[0] for p in prims})
+    doc = {"asset": {"version": "2.0", "generator": "mw4_convert"}, "scene": 0, "scenes": [{"nodes": [0]}],
+           "nodes": [{"mesh": 0, "name": name}], "meshes": [{"name": name, "primitives": []}], "accessors": [],
+           "bufferViews": [], "images": [{"uri": t + ".png"} for t in textures],
+           "textures": [{"source": i} for i in range(len(textures))],
+           "materials": [{"name": t, "doubleSided": True, "pbrMetallicRoughness": {
+               "baseColorTexture": {"index": i}, "metallicFactor": 0.0, "roughnessFactor": 1.0}}
+               for i, t in enumerate(textures)]}
+    blob = bytearray()
+
+    def accessor(a, kind, ctype, target, **kw):
+        blob.extend(b"\0" * (-len(blob) % 4))
+        doc["bufferViews"].append({"buffer": 0, "byteOffset": len(blob), "byteLength": a.nbytes, "target": target})
+        blob.extend(a.tobytes())
+        doc["accessors"].append({"bufferView": len(doc["bufferViews"]) - 1, "componentType": ctype,
+                                 "count": len(a), "type": kind, **kw})
+        return len(doc["accessors"]) - 1
+    for tex, v, n, uv, f in prims:
+        pos = (v * flip * UNITS_PER_M).astype("<f4")
+        at = {"POSITION": accessor(pos, "VEC3", 5126, 34962, min=[float(x) for x in pos.min(0)],
+                                   max=[float(x) for x in pos.max(0)]),
+              "NORMAL": accessor((n * flip).astype("<f4"), "VEC3", 5126, 34962),
+              "TEXCOORD_0": accessor(uv.astype("<f4"), "VEC2", 5126, 34962)}
+        doc["meshes"][0]["primitives"].append({"attributes": at, "mode": 4, "material": textures.index(tex),
+                                               "indices": accessor(f.astype("<u2").ravel(), "SCALAR", 5123, 34963)})
+    doc["buffers"] = [{"byteLength": len(blob)}]
+    out = io.BytesIO()
+    _write_glb(out, doc, bytes(blob))
+    return out.getvalue()
+
+
 def shape_vertices(tgl):
     """{shape node: [n, 3] vertices relative to its pivot} of a stock binary shape (layout: tgl_nodes.py)."""
     sys.path.insert(0, str(ROOT / "tools/mech_import"))
