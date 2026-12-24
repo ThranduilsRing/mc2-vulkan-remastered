@@ -182,5 +182,15 @@ class VariantTest(unittest.TestCase):
                 content.write_variants({"PM100100": self.PROFILE}, STAND, Path(d), Path(d))
 
 
+class VehicleTest(unittest.TestCase):
+    def test_stand_in_takes_mc1_armor_and_weapons(self):
+        from tools.mc1_convert.install_pool import vehicle_fit
+        sides = lambda n: "".join(f"[{s}]\nuc MaxArmorPoints = {n}\nuc CurArmorPoints = {n}\n" for s in ("Front", "Left", "Right", "Rear", "Turret"))
+        items = lambda ids: "".join(f"[Item:{i}]\nuc MasterID = {m}\n" for i, m in enumerate(ids))
+        head = "[InventoryInfo]\nuc NumOther = {}\nuc NumWeapons = {}\nuc NumAmmo = {}\n".format
+        got = vehicle_fit(sides(22) + head(2, 3, 0) + items([1, 6, 125, 125, 124]) + "FITend\n", sides(10) + head(1, 1, 1) + items([1, 123, 223]))
+        self.assertEqual(got, sides(10) + head(2, 1, 1) + items([1, 6, 124, 223]) + "FITend\n")
+
+
 if __name__ == "__main__":
     unittest.main()
