@@ -101,8 +101,9 @@ inline StartupCfg parseStartup(std::string_view text)
             else cfg.picked = val != 0 || sawTrue;
         }
     }
-    // The writer leaves out a value equal to its default, so a picked 800x600 is stored as the mark alone: the mark makes the defaults a size.
-    if (cfg.picked) { if (cfg.width <= 0) cfg.width = 800; if (cfg.height <= 0) cfg.height = 600; }
+    // The writer leaves out a value equal to its default (a picked 800x600 is the mark alone, a pick of 1024x600 has only ResolutionX): a size key or
+    // the mark makes the missing one its default, as CPrefs reads it.
+    if (cfg.picked || cfg.width > 0 || cfg.height > 0) { if (cfg.width <= 0) cfg.width = 800; if (cfg.height <= 0) cfg.height = 600; }
     return cfg;
 }
 

@@ -638,6 +638,8 @@ TEST_CASE("FullscreenRes/the pick rule through the real load and save: absent, 8
         {"l ResolutionX = 800\r\nl ResolutionY = 600\r\nb FullScreen = TRUE\r\n", 800, 600, false, 0, 0},     // what v0.4-beta wrote on every save
         {"l ResolutionX = 800\r\nl ResolutionY = 600\r\nb ResolutionPicked = TRUE\r\nb FullScreen = TRUE\r\n", 800, 600, true, 800, 600},
         {"l ResolutionX = 1920\r\nl ResolutionY = 1080\r\nb FullScreen = TRUE\r\n", 1920, 1080, false, 1920, 1080},   // harness installs store sizes without the mark
+        {"l ResolutionX = 1024\r\nb FullScreen = TRUE\r\n", 1024, 600, false, 1024, 600},                            // the writer omits the value equal to its default
+        {"l ResolutionY = 480\r\nb FullScreen = TRUE\r\n", 800, 480, false, 800, 480},
     };
     for (const Row& row : rows) {
         INFO(row.body);
@@ -951,6 +953,7 @@ TEST_CASE("FullscreenRes/Options shows and compares the size in effect: desktop 
     CHECK(has(yes, "const auto sizeBefore = prefs.sizeFields();"));
     CHECK(has(yes, "if (mc2::earlycfg::optionsApplyNeeded(sizeBefore, prefs.sizeFields()))\n\t\t\t\t\tgos_ApplyOptionsResolution(prefs.resolutionX, prefs.resolutionY);"));
     CHECK(has(bodyOf(options, "void OptionsGraphics::reset("), "shownIndex = index;"));
+    CHECK(has(bodyOf(options, "void OptionsGraphics::reset("), "resolutionList.SelectItem(index);"));
 }
 
 TEST_CASE("FullscreenRes/Options ACCEPT with nothing changed keeps a saved pick the list cannot show (2560x1440 picked, 1920x1080 display)") {
@@ -972,7 +975,10 @@ TEST_CASE("FullscreenRes/Options: when no list entry is the size in effect, any 
     CHECK_FALSE(selectionIsPick(0, 0));
     FsInstall in(cfgWith("l ResolutionX = 1000\r\nl ResolutionY = 700\r\nb FullScreen = FALSE\r\n"));   // a stored window size the display's list lacks
     FsRun run; run.boot(); run.applyPrefs();
-    CHECK(run.optionsAccept(/*selected*/ 0, /*shown*/ -1, 800, 600));
+    const std::string text = FsInstall::readText();
+    CHECK(run.optionsAccept(/*selected: nothing is highlighted*/ -1, /*shown*/ -1, 0, 0));   // an unchanged ACCEPT saves and applies nothing
+    CHECK(FsInstall::readText() == text); CHECK_FALSE(prefs.resolutionPicked);
+    CHECK(run.optionsAccept(/*the player clicks entry 0*/ 0, /*shown*/ -1, 800, 600));
     CHECK(prefs.resolutionX == 800); CHECK(prefs.resolutionPicked);
     CHECK(FsInstall::reload().resolutionPicked);
 }
