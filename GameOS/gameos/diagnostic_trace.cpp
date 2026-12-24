@@ -60,6 +60,7 @@ const std::unordered_set<std::string>& knownTags() {
         "WATCHID_FREE", // [WATCHID_FREE v1]: how many watch numbers stay free after load, and the object cap (mission_init.cpp). Opt-in; always printed in a net match.
         "GRAVEYARD", // [GRAVEYARD v1]: graveyard drain/command counter every 10th non-empty drain (tick_commit.cpp). Opt-in; the video_decode graveyard row sets it.
         "HITCHSLOW", // [HITCH v2] frames over 15 ms only (gos_smoke.cpp), no sampler thread. Opt-in.
+        "FULLSCREEN_MODE",   // [FULLSCREEN_MODE v1] every fullscreen entry, boot and options apply: asked size, real state, drawable (gos_render.cpp). Opt-in.
         "LOAD_GAP",   // [LOAD_GAP v1] a >=1 s loading-screen present gap and its longest scope (gos_render.cpp). Opt-in.
         "LOAD_SCOPES", // [LOAD_SCOPES v1] per-scope own-time totals of a mission load (gameosmain.cpp). Opt-in.
         "LOAD_TOP",   // [LOAD_TOP v1] the heaviest load scopes (gameosmain.cpp). Opt-in.
