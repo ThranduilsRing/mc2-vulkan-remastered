@@ -209,9 +209,17 @@ long Mech3DAppearance::update (bool animate)
 		glm::vec3 targetPosition = unitAnim().jumpDestination;
 		unitAnim().jumpVelocity = targetPosition - ownerPosition;
 					
-		float velMag = glm::length(unitAnim().jumpVelocity) / ((landingFrame - takeoffFrame) / 30.0f);
-		unitAnim().jumpVelocity = glm::normalize(unitAnim().jumpVelocity);
-		unitAnim().jumpVelocity *= velMag;
+		// A zero-length jump (destination == position) or a gesture with no air frames made NaN here and walked the mech
+		// to a NaN position (lane 602: MC1 0202/0203/0303/0505/0506 player lances); such a jump stays in place.
+		const float jumpDistance = glm::length(unitAnim().jumpVelocity);
+		if (jumpDistance > 0.0f && landingFrame > takeoffFrame)
+		{
+			float velMag = jumpDistance / ((landingFrame - takeoffFrame) / 30.0f);
+			unitAnim().jumpVelocity = glm::normalize(unitAnim().jumpVelocity);
+			unitAnim().jumpVelocity *= velMag;
+		}
+		else
+			unitAnim().jumpVelocity = glm::vec3(0.0f);
 		
 		// Jump Velocity is now a velocity vector which 
 		// will move the mech WITHOUT turning to the landing point.

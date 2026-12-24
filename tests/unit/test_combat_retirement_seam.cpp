@@ -1013,3 +1013,15 @@ TEST_CASE("g10 fire chunk initializes all fields and uses a 32 bit unsigned wire
     CHECK(chunk.entryAngle == 0); CHECK(chunk.numMissiles == 0);
     CHECK(chunk.hitLocation == static_cast<char>(-1)); CHECK(chunk.data == 0);
 }
+
+TEST_CASE("setChallenger with no unit stores challenger 0 instead of dereferencing null") {
+    struct Mech : BattleMech { GameObjectWatchID wid() const { return challengerWID; } };
+    const bool oldInitialize = GameObject::initialize;
+    GameObject::initialize = true;
+    {
+        Mech mech;
+        mech.setChallenger(nullptr);
+        CHECK(mech.wid() == 0);
+    }
+    GameObject::initialize = oldInitialize;
+}
