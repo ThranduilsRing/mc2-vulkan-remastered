@@ -5,13 +5,12 @@ struct SunMaterialRow { int albedoLayer; uint flags; float alphaCut; int materia
 struct SunVboParams {
     uint2 sunVbo;
     uint sunVboStride;
-    uint sunMoversPresent;
+    uint sunMoversPresent;   // bits 0-1: the kinds present; bits 8-15: the mover sun-disk factor in 1/16 (MC2_SHADOW_MOVER_SOFT)
     float sunTreeSwayTime;
     uint sunTreesPresent;
     uint sunLampShadows;     // night and the player's ray-traced lamp shadow option (lpa_rtLampVisibility)
     uint sunLampMoverMask;   // movers a lamp ray traces (mechs included at night), 0 without a mover TLAS
     float sunMaxTreeTopZ;    // world z above which no tree geometry exists (static tree AABB tops incl. sway padding); 1e9 = unbounded
-    float sunMoverSoft;      // mover sun-disk size as a multiple of moverFrame.sun.w (MC2_SHADOW_MOVER_SOFT); 0 = one hard ray
     uint sunWaterOcc[];      // water-only runtime occupancy tail, empty for other receivers
 };
 #ifdef MC2_TERRAIN_RT_TREE_RECEIVER
@@ -261,7 +260,7 @@ bool rtSunMoverRayBlockedMask(float3 origin, float3 dir, uint mask) {
 }
 // One hard ray against everything in the movers TLAS (mechs and live props): the valley fog's beam samples.
 bool rtSunMoverRayBlocked(float3 origin, float3 dir) {
-    if (sunParams.sunMoversPresent == 0u) return false;   // no mover in the movers TLAS: no traversal
+    if ((sunParams.sunMoversPresent & 3u) == 0u) return false;   // no mover in the movers TLAS: no traversal
     return rtSunMoverRayBlockedMask(origin, dir, 0x22u);
 }
 // Soft sun shadow: rays spread over the sun disk (half-angle tan = moverFrame.sun.w, the raster mover penumbra's own value) on one
@@ -397,14 +396,14 @@ float rtSunTerrainTreeShadow(float3 worldPos, float3 N, float baked, float weigh
 float rtSunMoverHardVisibility(SunRing g) { return rtSunMoverRayBlocked(g.origin, g.L) ? 0.0 : 1.0; }
 // The surface mover term against whatever the movers TLAS holds, mechs (0x02) and live rigid props (turrets, 0x20) alike; only the kinds present
 // are asked, so an absent set costs no traversal. Keeps the mover floor (a moon shadow at night). A mover's shadow blurs with the distance from the
-// caster (owner 12-23, superseding the 11-28 one-hard-ray rule): rays on the fixed 16-ray sun disk, widened by sunMoverSoft over the sun cone's own
+// caster (owner 12-23, superseding the 11-28 one-hard-ray rule): rays on the fixed 16-ray sun disk, widened by MC2_SHADOW_MOVER_SOFT over the sun cone's own
 // size, so the edge is as wide as caster-distance * disk and sharp at the feet. Four rays decide fully lit or fully dark; only an edge pixel pays for
-// the other twelve. selfHard (a mech receiving its own shadow, owner 12-08) and sunMoverSoft = 0 keep the one hard ray along the true sun direction.
+// the other twelve. selfHard (a mech receiving its own shadow, owner 12-08) and a gate of 0 keep the one hard ray along the true sun direction.
 float rtSunMoverVisibilityEx(SunRing g, bool selfHard) {
     uint mask = ((sunParams.sunMoversPresent & 1u) != 0u ? 0x02u : 0u) | ((sunParams.sunMoversPresent & 2u) != 0u ? 0x20u : 0u);
     if (mask == 0u) return 1.0;
-    if (selfHard || sunParams.sunMoverSoft <= 0.0) return rtSunMoverRayBlockedMask(g.origin, g.L, mask) ? 0.0 : 1.0;
-    g.tanT *= sunParams.sunMoverSoft;
+    if (selfHard || (sunParams.sunMoversPresent >> 8) == 0u) return rtSunMoverRayBlockedMask(g.origin, g.L, mask) ? 0.0 : 1.0;
+    g.tanT *= float(sunParams.sunMoversPresent >> 8) * (1.0 / 16.0);
     float blocked = 0.0;
     for (int k = 0; k < kSunRays; ++k) {
         blocked += rtSunMoverRayBlockedMask(g.origin, rtSunRayDir(g, kSunRayOrder[k]), mask) ? 1.0 : 0.0;

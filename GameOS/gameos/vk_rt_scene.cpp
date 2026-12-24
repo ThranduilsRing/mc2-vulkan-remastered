@@ -299,7 +299,7 @@ public:
     TerrainGrid terrainGrid;                        // MC2_VK_RT_SELFTEST only
     uint32_t propStride = 0;
     struct SunParamsSlice {
-        std::array<uint32_t, 10> params;
+        std::array<uint32_t, 9> params;
         FrameAlloc slice;
     };
     uint64_t sunParamsFrame = ~0ull;
@@ -1267,7 +1267,8 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
 #endif
     }
     const bool night = visualTuning_environment().lighting.night;
-    const uint32_t moversPresent = sunMoversPresentBits(static_cast<bool>(s.moverTlas), s.moverTlasDirty, s.moverLive - s.moverLiveProps, s.moverLiveProps);
+    const uint32_t moversPresent = sunMoversPresentBits(static_cast<bool>(s.moverTlas), s.moverTlasDirty, s.moverLive - s.moverLiveProps, s.moverLiveProps) |
+        (static_cast<uint32_t>(std::lround(std::clamp(mc2::gate::get<"MC2_SHADOW_MOVER_SOFT">(), 0.0f, 15.0f) * 16.0f)) << 8);   // the mover sun-disk factor rides above the kind bits
     const bool moversLive = s.moverTlas && (s.moverTlasDirty || s.moverLive != 0);
     // LOCAL-LIGHTS-RT (rt_sun_shadow.glsl lpa_rtLampVisibility): at night the lamps without an atlas tile trace the
     // props and every mover.
@@ -1277,9 +1278,8 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     const float sway = mc2::animationsFrozen() ? 0.0f : std::max(0.0f, clock.scenarioTime - (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
     const uint32_t treesPresent = s.tlas && s.treesPresent && mc2::options::current().rtTreeShadows &&
         !mc2_static_prop_has_gpu_tree_lods() ? 1u : 0u;
-    const std::array<uint32_t, 10> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
-        std::bit_cast<uint32_t>(sway), treesPresent, lampShadows ? 1u : 0u, lampMoverMask, std::bit_cast<uint32_t>(treeTopZ(s)),
-        std::bit_cast<uint32_t>(mc2::gate::get<"MC2_SHADOW_MOVER_SOFT">())};
+    const std::array<uint32_t, 9> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
+        std::bit_cast<uint32_t>(sway), treesPresent, lampShadows ? 1u : 0u, lampMoverMask, std::bit_cast<uint32_t>(treeTopZ(s))};
     const auto existing = std::find_if(s.sunParams.begin(), s.sunParams.end(),
         [&](const State::SunParamsSlice& entry) { return entry.params == params; });
     FrameAlloc slice;
