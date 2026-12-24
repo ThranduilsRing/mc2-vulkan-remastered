@@ -3,6 +3,7 @@
 #define CODE_MISSION_INIT_FRAME_H
 
 #include "mission_internal.h"
+#include "tactical_order_queue.h"
 #include <memory>
 
 // The mission-file handles, parse results and counters the Mission::init phases share.
@@ -34,5 +35,16 @@ struct MissionInitFrame {
 	long soakBrainsLoaded;
 	long soakBrainsFailed;
 };
+
+// A player order target is named by its part ID plus watch incarnation. Placed objects
+// in one map cell share a part ID, so the watch ID picks the object and the part ID
+// only confirms it.
+template <class ByWatchId>
+auto resolvePlayerOrderTarget(mc2::sim::ObjectRef ref, ByWatchId&& byWatchId) -> decltype(byWatchId(ref.generation)) {
+	auto* target = byWatchId(ref.generation);
+	return target && target->getPartId() == static_cast<long>(ref.slot) &&
+		target->getWatchID(false) == ref.generation && target->getExists() &&
+		!target->isDestroyed() ? target : nullptr;
+}
 
 #endif  // CODE_MISSION_INIT_FRAME_H

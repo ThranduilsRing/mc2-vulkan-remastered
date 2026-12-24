@@ -287,6 +287,31 @@ TEST_CASE("production binding retires stale mappings even when an actor address 
     CHECK(differentPart.adapter.validateRecipient(differentPart.order(), ref, 0) != 0);
     CHECK(differentPart.binding.retired);
 }
+TEST_CASE("player order target sharing a map cell part id resolves by its watch id") {
+    struct PlacedObject {
+        long partId; std::uint32_t watchId; bool destroyed = false;
+        bool getExists() const { return true; }
+        bool isDestroyed() const { return destroyed; }
+        long getPartId() const { return partId; }
+        std::uint32_t getWatchID(bool) const { return watchId; }
+    };
+    // A tree and a building placed in one map cell: one part ID, two watch IDs.
+    PlacedObject objects[] = {{5000123, 1}, {5000123, 2}};
+    const ObjectRef building{5000123u, 2u};
+    const auto byWatch = [&](std::uint32_t watchId) -> PlacedObject* {
+        for (auto& object : objects)
+            if (object.watchId == watchId) return &object;
+        return nullptr;
+    };
+    CHECK(resolvePlayerOrderTarget(building, byWatch) == &objects[1]);
+    CHECK(resolvePlayerOrderTarget(ObjectRef{5000123u, 1u}, byWatch) == &objects[0]);
+    CHECK(resolvePlayerOrderTarget(ObjectRef{5000124u, 2u}, byWatch) == nullptr);
+    CHECK(resolvePlayerOrderTarget(ObjectRef{5000123u, 3u}, byWatch) == nullptr);
+    const auto stale = [&](std::uint32_t) -> PlacedObject* { return &objects[0]; };
+    CHECK(resolvePlayerOrderTarget(building, stale) == nullptr);
+    objects[1].destroyed = true;
+    CHECK(resolvePlayerOrderTarget(building, byWatch) == nullptr);
+}
 }
 #include "contact.h"
 #include "warrior.h"
