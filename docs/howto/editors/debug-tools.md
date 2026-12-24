@@ -43,7 +43,7 @@ TODO(screenshot): the Object Inspector after Ctrl+Shift+click on a building in m
 
 ## How it works
 
-The Object Inspector reads the picked object from the renderer's own records, so its text names the mesh, material, level of detail and draw path the game actually used. The bookmark goes to `saved_bookmarks\` in the game folder, or to the folder named by the environment variable `MC2_BOOKMARK_SAVE_DIR`. The game writes two identical entries in each file, because a bookmark file with only one entry is skipped by the tools that replay it.
+The Object Inspector reads the picked object from the renderer's own records, so its text names the mesh, material, level of detail and draw path the game actually used. The bookmark goes to `saved_bookmarks\` in the game folder, or to the folder named by the environment variable `MC2_BOOKMARK_SAVE_DIR` (read only with `MC2_DEV=1`). The game writes two identical entries in each file, because a bookmark file with only one entry is skipped by the tools that replay it.
 
 ## Check it worked
 

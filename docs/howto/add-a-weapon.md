@@ -101,6 +101,7 @@ The game reads `compbas.csv` once per load (`MasterComponent::initEXCEL` in `mcl
 The weapons are read when something uses them. Build the mech and mission from [add-a-mech.md](add-a-mech.md) and [add-a-mission.md](add-a-mission.md), then start the mission with the file log on, from the game folder:
 
 ```
+set MC2_DEV=1
 set MC2_LOG_FILE_RESOLVE=1
 set MC2_ACTIVE_MOD=howto-campaign
 mc2.exe -mission howto_01 >stderr.log 2>&1
@@ -124,8 +125,8 @@ mc2.exe -mission howto_01 >stderr.log 2>&1
 - Switch this mod on together with another mod that ships `compbas.csv`, such as the bundled **Magic Ballistic Weapons**. Only one table can win; the **MODS** column refuses the pair.
 
 **Debugging**
-- No change after editing the mod's table: the game remembers mod files. Start once with `set MC2_REBUILD_MOD_CACHE=1`.
-- An empty slot on a mech: the loadout names a row that is still `undefined` in the table the game read. Check with `MC2_LOG_FILE_RESOLVE=1` that `compbas.csv` comes from your mod.
+- No change after editing the mod's table: the game remembers mod files. Start once with `set MC2_DEV=1` and `set MC2_REBUILD_MOD_CACHE=1`.
+- An empty slot on a mech: the loadout names a row that is still `undefined` in the table the game read. Check with `MC2_DEV=1` and `MC2_LOG_FILE_RESOLVE=1` that `compbas.csv` comes from your mod.
 
 ## Limits
 

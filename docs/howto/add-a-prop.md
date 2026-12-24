@@ -26,6 +26,7 @@ This example shows your own mesh and texture in place of a stock building or pro
 Start the game with the trace on and load the mission:
 
 ```
+set MC2_DEV=1
 set MC2_MODOVERRIDE_TRACE=1
 mc2.exe >stderr.log 2>&1
 ```
@@ -91,6 +92,7 @@ In a Command Prompt in the game folder:
 
 ```
 set MC2_ACTIVE_MOD=howto-prop
+set MC2_DEV=1
 set MC2_MODOVERRIDE_TRACE=1
 mc2.exe >stderr.log 2>&1
 ```
@@ -129,7 +131,7 @@ The tower beside the water is blue with a red roof on four thin legs, upright at
 - Prop upside down or in the ground: the mesh was authored with Y from `0` to `height`.
 - Prop black or untextured: the log has `[MODOVERRIDE_TEX] ERROR model '...howto_tower.glb' texture 'howto_tower.tga' (or its .ktx2) not found; searched: ...` with the folders it tried.
 - Record ignored: look for a `[MODOVERRIDE] dropped` line at start-up. It names the reason.
-- After adding files to a mod that was loaded before, start once with `set MC2_REBUILD_MOD_CACHE=1`.
+- After adding files to a mod that was loaded before, start once with `set MC2_DEV=1` and `set MC2_REBUILD_MOD_CACHE=1`.
 
 ## Limits
 

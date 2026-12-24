@@ -97,6 +97,7 @@ To go back to the stock game in the same window, run `set MC2_ACTIVE_MOD=` and s
 ```
 set MC2_ACTIVE_MOD=hello-texture-sound
 set MC2_LOG=1
+set MC2_DEV=1
 set MC2_LOG_FILE_RESOLVE=1
 mc2.exe >stderr.log 2>&1
 ```
@@ -123,7 +124,7 @@ and, once the track plays, a `[mod-hit]` line for `data/sound/music27.wav`.
 **Debugging**
 - No `[mod-hit]` line: check the folder name, the path under `data/`, and `MC2_ACTIVE_MOD`.
 - A mod saved as `ActiveMod` in `options.cfg` is used when `MC2_ACTIVE_MOD` is not set. The `[mod] [1/<n>] active` line names the mod that is mounted.
-- After adding or renaming files in a mod that was loaded before, start once with `set MC2_REBUILD_MOD_CACHE=1` ([the index cache](../getting-started.md#the-index-cache)).
+- After adding or renaming files in a mod that was loaded before, start once with `set MC2_DEV=1` and `set MC2_REBUILD_MOD_CACHE=1` ([the index cache](../getting-started.md#the-index-cache)).
 
 ## Limits
 

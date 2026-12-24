@@ -29,6 +29,8 @@ Start with [package-a-mod.md](package-a-mod.md): every other page builds on it.
    ```
 
    The log lines the pages quote (`[mod]`, `[MODOVERRIDE]`, `[FXDEF]` and so on) are then in `stderr.log`. Without `MC2_LOG` the game throws its log away.
+
+   Some pages also say `set MC2_DEV=1`. Without it the game ignores most `MC2_*` switches, such as `MC2_REBUILD_MOD_CACHE`, `MC2_LOG_FILE_RESOLVE`, `MC2_MODOVERRIDE_TRACE` and `MC2_FX_FORCE_SPAWN`. `MC2_LOG`, `MC2_ACTIVE_MOD`, `MC2_MOD_DEPS` and `MC2_UNIT_PROFILE_DATA` work without it. `MC2_DEV=1` also turns on the developer and cheat keys, so use it to test a mod, not to play. A mod you ship must not need it.
 3. Working from a source checkout instead? Run the same commands from the repository folder. The repository also has the developer test harness (`scripts/run_smoke.py`), which some pages mention as an optional check; the modkit does not include it.
 
 **Turn a mod on.** There are two ways, and they are not the same:
@@ -36,7 +38,7 @@ Start with [package-a-mod.md](package-a-mod.md): every other page builds on it.
 - `set MC2_ACTIVE_MOD=<folder name>` before `mc2.exe` makes the mod the active mod. Every kind of file in it is used. The pages use this way because it is exact.
 - In the game: **New Campaign**, pick a campaign, then switch the mod **ON** in the **MODS** column of the **Game Rules** screen and press **LAUNCH**. This mounts the mod as an add-on to the stock campaign. Two kinds of file are not used this way: replaced textures and models of stock props and buildings (the stock look is kept), and effect definitions. Mods can be changed only there, when you start a campaign.
 
-**If a change does not show.** The game remembers which files a mod holds. After you add or edit files in a mod that was loaded before, start once with `set MC2_REBUILD_MOD_CACHE=1`, then check the log lines the page names.
+**If a change does not show.** The game remembers which files a mod holds. After you add or edit files in a mod that was loaded before, start once with `set MC2_DEV=1` and `set MC2_REBUILD_MOD_CACHE=1`, then check the log lines the page names.
 
 ## Concepts
 

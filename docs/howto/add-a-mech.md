@@ -190,7 +190,7 @@ st WalkClip = "howto_walk"
 
 ## Check it worked
 
-- **Variant**: with `set MC2_LOG_FILE_RESOLVE=1`, the run of the example mission prints `[mod-hit] [howto-werewolf] data/objects/werewolf.csv -> ...` and the test harness report says `Content errors: howto_01=0`.
+- **Variant**: with `set MC2_DEV=1` and `set MC2_LOG_FILE_RESOLVE=1`, the run of the example mission prints `[mod-hit] [howto-werewolf] data/objects/werewolf.csv -> ...` and the test harness report says `Content errors: howto_01=0`.
 - **Chassis**: `stderr.log` prints `[PACKAGE_CHASSIS] registered howto:boxwalker stem=howto_boxwalker objType=1188 ...` and the Box Walker stands and walks in the mission, as in the picture above.
 - **Own clip**: `stderr.log` has no `[MODCLIP]` line.
 
@@ -209,7 +209,7 @@ st WalkClip = "howto_walk"
 - Base an example on an add-on mech such as the Jenner: its mesh is not in the stock game and the mission loads with content errors (`data/tgl/jenner.ase` missing).
 
 **Debugging**
-- No change after editing a mod: start once with `set MC2_REBUILD_MOD_CACHE=1`.
+- No change after editing a mod: start once with `set MC2_DEV=1` and `set MC2_REBUILD_MOD_CACHE=1`.
 - A stock Werewolf where the Box Walker should be: the mission's `ObjectNumber` is not the `objType` in your log.
 - `lint_rig.py` errors: compare against the host's node list from `tgl_nodes.py`.
 

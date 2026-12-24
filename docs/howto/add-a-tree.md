@@ -109,6 +109,7 @@ In a Command Prompt in the game folder:
 
 ```
 set MC2_ACTIVE_MOD=howto-autumn-tree
+set MC2_DEV=1
 set MC2_MODOVERRIDE_TRACE=1
 mc2.exe >stderr.log 2>&1
 ```
@@ -166,7 +167,7 @@ The palms on the beach are now orange oaks. They stand upright, have leaves and 
 - `cook.py` stops with `texconv not found at ... (set MC2_TEXCONV ...)`: set `MC2_TEXCONV` to the full path of `texconv.exe`.
 - Trees dark red with no leaves: the colour textures are missing. The log has `[MODOVERRIDE_TEX] ERROR model '...' texture '...' (or its .ktx2) not found; searched: ...` with every folder it tried.
 - Brown flat panels in the distance: a level has no `materials` of its own and borrows level 0's.
-- Nothing changed: check the `[MODOVERRIDE] dropped` lines, that `mod.json` and `models.json` are valid JSON, and the species name after `tree:`. After adding files to a mod that was loaded before, start once with `set MC2_REBUILD_MOD_CACHE=1`.
+- Nothing changed: check the `[MODOVERRIDE] dropped` lines, that `mod.json` and `models.json` are valid JSON, and the species name after `tree:`. After adding files to a mod that was loaded before, start once with `set MC2_DEV=1` and `set MC2_REBUILD_MOD_CACHE=1`.
 
 ## Limits
 

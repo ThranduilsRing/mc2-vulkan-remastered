@@ -72,7 +72,7 @@ To capture a bug report log, open Command Prompt in the game folder, run
 `set MC2_LOG=1`, then run `mc2.exe >stderr.log 2>&1`.
 
 On first launch `hiprefs.cfg` seeds `options.cfg`; the initial resolution comes
-from the desktop. `MC2_VK_DEVICE` selects a GPU by name substring. Crash dumps
+from the desktop. Pick the graphics card in Options. Crash dumps
 are written below `crashes/` beside the executable; user data lives in
 `%USERPROFILE%/.mechcommander2`. Saves use version 10004, or 10005 when the save holds a revised chassis; older saves are filtered
 out and compatibility may change until the final release. Add-ons are
@@ -107,8 +107,7 @@ RAlt+5 works for every player. The other keys in this table, and the developer a
   The host sends its mission files to the other PC. Play with people you know.
 - **Second campaign:** autosaves are named after the mission, so a second campaign can replace those of the first.
   Before you start a second campaign, save the first one under your own name.
-- **Widescreen**: the 3D scene renders at the window's native aspect ratio
-  (set `MC2_CAMERA_ASPECT_NATIVE=0` for the old stretched 4:3 look).
+- **Widescreen**: the 3D scene renders at the window's native aspect ratio.
 - Imported-campaign cosmetic edge cases (deploy-screen skill/rank icon
   scale on some campaigns, `<missing-string>` labels on a few MC2X
   campaigns).

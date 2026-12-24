@@ -25,7 +25,7 @@ The task pages in [docs/howto](../../howto/README.md) cover several of the same 
 | 8 | [mech-import](mech-import/README.md) | `mech-import-example` | The Warhammer drawn as a glTF placeholder | Part 2 of [add-a-mech.md](../../howto/add-a-mech.md) |
 | 9 | [imgui-editing](imgui-editing/README.md) | `imgui-tuning-demo` | Tuned exposure and shadows for mission 1, saved from the in-game panels | [visual-tuning-profiles.md](../../visual-tuning-profiles.md) |
 
-Examples 6 to 8 need extra variables only for their logs (`MC2_MODOVERRIDE_TRACE`, `MC2_DIAG_TAGS`); example 8 also needs `MC2_ASSIMP_MECH_IMPORT=1`, because its `mod.json` does not declare `imported_mechs`.
+Examples 6 to 8 need extra variables only for their logs (`MC2_MODOVERRIDE_TRACE`, `MC2_DIAG_TAGS`, both with `MC2_DEV=1`); example 8 also needs `MC2_DEV=1` and `MC2_ASSIMP_MECH_IMPORT=1`, because its `mod.json` does not declare `imported_mechs`.
 
 ## Verification
 

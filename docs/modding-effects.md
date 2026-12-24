@@ -148,11 +148,12 @@ To make it yourself, create `mods\my-explosions\data\effects\defs\Fireball.fxdef
 ```
 set MC2_ACTIVE_MOD=my-explosions
 set MC2_LOG=1
+set MC2_DEV=1
 set MC2_FX_FORCE_SPAWN=loop
 mc2.exe -mission mc2_01 >stderr.log 2>&1
 ```
 
-`MC2_FX_FORCE_SPAWN=loop` is a test fixture: one mech fires its whole weapon bank again and again at a ground point in the middle of each weapon's range, so pull the camera back to see where the shots land. A shot at the ground plays the weapon's miss effect; the hit effect only plays on a real target. Then look in `stderr.log` for the `[FXDEF]` lines. Edits need a restart of the game; there is no live reload. After adding files to a mod that was already loaded once, start once with `set MC2_REBUILD_MOD_CACHE=1`.
+`MC2_FX_FORCE_SPAWN=loop` is a test fixture: one mech fires its whole weapon bank again and again at a ground point in the middle of each weapon's range, so pull the camera back to see where the shots land. A shot at the ground plays the weapon's miss effect; the hit effect only plays on a real target. Then look in `stderr.log` for the `[FXDEF]` lines. Edits need a restart of the game; there is no live reload. After adding files to a mod that was already loaded once, start once with `set MC2_DEV=1` and `set MC2_REBUILD_MOD_CACHE=1`.
 
 TODO(screenshot): the stock `Fireball` next to the `my-explosions` retune, same view.
 

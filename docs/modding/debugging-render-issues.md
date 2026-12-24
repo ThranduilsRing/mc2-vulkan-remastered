@@ -3,6 +3,8 @@
 
 How to use the built-in ImGui panels to diagnose rendering problems at runtime.
 
+The game reads the `MC2_*` switches on this page only when `MC2_DEV=1` is set too.
+
 ## Opening the overlay
 
 The panels exist only in builds compiled with the `MC2_IMGUI` CMake option (it is off by default and required for the editor). In such a build the overlay itself is on unless `MC2_IMGUI=0` is set before launch.
@@ -151,6 +153,7 @@ A short list showing `MC2_IMGUI`, `MC2_IMGUI_INSPECTOR` and `MC2_OBJECT_ID_BUFFE
 Set before launching the exe (PowerShell):
 
 ```powershell
+$env:MC2_DEV = "1"
 $env:MC2_IMGUI_INSPECTOR = "1"
 $env:MC2_RENDER_PASS_CONTRACT_ASSERT = "1"   # non-fatal render-pass scope tracker
 .\mc2.exe

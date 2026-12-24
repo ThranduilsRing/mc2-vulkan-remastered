@@ -3,6 +3,8 @@
 
 This page lists, for each kind of data a mod can change, where the game reads it, which variables gate it, the path a mod ships, and its status. It names source files and functions rather than line numbers, so search for the symbol. It assumes you have set up a mod as in [getting-started.md](getting-started.md).
 
+The game reads most `MC2_*` switches named below only when `MC2_DEV=1` is set too. The few that work without it, such as `MC2_ACTIVE_MOD`, `MC2_LOG` and `MC2_UNIT_PROFILE_DATA`, are listed as `kPlayerEnv` in `Gates/gate.cpp`.
+
 ## Concepts
 
 - **Entry point**: the function that reads the data. **Gate / env**: the variable or `mod.json` field that turns it on or changes it. **Drop path**: where the file goes under `mods/<id>/`.

@@ -100,7 +100,7 @@ py -3 tools/mc2mod/mc2mod.py uninstall <id> --deploy <game>
 
 ### The index cache
 
-Each mod gets `mods/<id>/.modindex-cache`, so a later start reads one file instead of walking the folder. The cache stores the number of files under `data/` and the newest modification time; a change to either makes the game walk the folder again. Edits, additions, removals and renames at any depth are caught. To force a fresh walk, for example after a tool restored old file times, start once with `set MC2_REBUILD_MOD_CACHE=1`.
+Each mod gets `mods/<id>/.modindex-cache`, so a later start reads one file instead of walking the folder. The cache stores the number of files under `data/` and the newest modification time; a change to either makes the game walk the folder again. Edits, additions, removals and renames at any depth are caught. To force a fresh walk, for example after a tool restored old file times, start once with `set MC2_DEV=1` and `set MC2_REBUILD_MOD_CACHE=1`.
 
 ## Check it worked
 
@@ -109,6 +109,7 @@ The game discards its log unless `MC2_LOG` is set. In a Command Prompt in `<game
 ```
 set MC2_ACTIVE_MOD=my-cool-mod
 set MC2_LOG=1
+set MC2_DEV=1
 set MC2_LOG_FILE_RESOLVE=1
 mc2.exe >stderr.log 2>&1
 ```
@@ -124,7 +125,7 @@ mc2.exe >stderr.log 2>&1
 
 `<count>` counts the files under `data/`. A `[mod-hit]` line appears the first time the game opens each file a mod supplies. `[mod-cache] hit`, `miss` or `refresh` says whether the index cache was used. `[mod-dup]` lines name files that two mounted mods both ship. With no active mod the log says `[mod] base game mode (MC2_ACTIVE_MOD not set, MC2_MOD_DEPS not set)`.
 
-`MC2_LOG_FILE_RESOLVE=2` with `MC2_RESOLVE_TRACE_FILE=<path>` also writes one JSON line per file the game looks up.
+`MC2_LOG_FILE_RESOLVE=2` (with `MC2_DEV=1`) and `MC2_RESOLVE_TRACE_FILE=<path>` also writes one JSON line per file the game looks up.
 
 ## Best practices
 

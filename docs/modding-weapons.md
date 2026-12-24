@@ -14,16 +14,17 @@ There are two ways to add a weapon. The simple one, which needs no switches, is 
 
 ## Switching it on
 
-Both switches default to off:
+Both switches default to off, and the game reads `MC2_EQUIPMENT_ADD` only with `MC2_DEV=1`:
 
 ```
 set MC2_UNIT_PROFILE_DATA=1
+set MC2_DEV=1
 set MC2_EQUIPMENT_ADD=1
 ```
 
 `MC2_EQUIPMENT_DEFINITION_SOURCE=generated` is not needed; it belongs to a different path that re-stats an existing stock weapon.
 
-A mod can also switch the fill on for its own definitions only, without the two variables: list `"equipment_add"` in the `"capabilities"` array of its `mod.json` (`mclib/vfs.cpp`, `ModCapabilityMounted`). `MC2_EQUIPMENT_ADD=0` still turns it off.
+For a mod you ship, switch the fill on in the mod itself, for its own definitions only and without any variable: list `"equipment_add"` in the `"capabilities"` array of its `mod.json` (`mclib/vfs.cpp`, `ModCapabilityMounted`). `MC2_EQUIPMENT_ADD=0` still turns it off.
 
 ## File location
 
@@ -159,6 +160,7 @@ Two definitions that claim the same row: the first one wins and the second is sk
 ```
 set MC2_ACTIVE_MOD=sample_equipment
 set MC2_UNIT_PROFILE_DATA=1
+set MC2_DEV=1
 set MC2_EQUIPMENT_ADD=1
 set MC2_LOG=1
 mc2.exe >stderr.log 2>&1

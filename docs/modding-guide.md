@@ -48,7 +48,7 @@ All of these are off by default. With them off, stock data plays as shipped.
 |---|---|---|
 | Add a weapon by replacing the whole component table | none | [howto/add-a-weapon.md](howto/add-a-weapon.md) |
 | Add a new spawnable mech variant by replacing a chassis `.csv` | none | `sample_new_variant` in [examples/mods](../mods/examples/README.md) |
-| Add a new weapon as an equipment definition on a free row | `MC2_UNIT_PROFILE_DATA=1` and `MC2_EQUIPMENT_ADD=1` | `sample_equipment` |
+| Add a new weapon as an equipment definition on a free row | `MC2_DEV=1`, `MC2_UNIT_PROFILE_DATA=1` and `MC2_EQUIPMENT_ADD=1` | `sample_equipment` |
 | Make a dormant stock weapon purchasable | `MC2_UNIT_PROFILE_DATA=1` | `core_unlocks` |
 | Change the stats of an existing stock weapon from a definition | `MC2_UNIT_PROFILE_DATA=1` and `MC2_EQUIPMENT_DEFINITION_SOURCE=generated` | none |
 

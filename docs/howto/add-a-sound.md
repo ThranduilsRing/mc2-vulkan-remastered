@@ -109,6 +109,7 @@ From a Command Prompt in the game folder:
 
 ```
 set MC2_ACTIVE_MOD=howto-sound
+set MC2_DEV=1
 set MC2_REBUILD_MOD_CACHE=1
 set MC2_LOG=1
 set MC2_LOG_FILE_RESOLVE=1
@@ -124,7 +125,7 @@ py -3 scripts/run_smoke.py --exe <game>/mc2.exe --mission howto_01 --allow-any-m
 ## How it works
 
 - Every streamed sound is opened through the same mod lookup as other data files: the active mod, then its dependencies, then the game.
-- `MC2_LOG_FILE_RESOLVE=1` prints a `[mod-hit]` line for each file a mod supplies: the mod id, the game path, then the file that was opened.
+- `MC2_LOG_FILE_RESOLVE=1` (with `MC2_DEV=1`) prints a `[mod-hit]` line for each file a mod supplies: the mod id, the game path, then the file that was opened.
 - The wave is decoded and resampled to the mixer's format off the main thread (`GameOS/gameos/wav_worker.h`). A file that cannot be decoded is skipped with a log line, and the game carries on with that one sound silent.
 
 ## Check it worked
@@ -158,7 +159,7 @@ The second line appears when the mission starts, followed by an `[AUDIO_START] .
 | `[MOD] streamed audio 'data/sound/howto_chime.wav': not a readable wave file; it is not played` | the file is not a wave file the game can decode |
 | `[MOD] streamed audio 'data\sound\howto_nosuch.wav' not found (looked for data/sound/<name>.wav in the mods and the game); it is not played` | a script names a file no mod and no game layer holds; printed once per name |
 | `[MOD] streamed audio '...' could not be opened or is not a readable wave; it is not played` | the same for a music slot |
-| no `[mod-hit]` line | the mod is not on, `MC2_LOG` or `MC2_LOG_FILE_RESOLVE` is not set, or the mod was loaded before you added the file: start once with `MC2_REBUILD_MOD_CACHE=1` |
+| no `[mod-hit]` line | the mod is not on, `MC2_LOG`, `MC2_DEV` or `MC2_LOG_FILE_RESOLVE` is not set, or the mod was loaded before you added the file: start once with `MC2_DEV=1` and `MC2_REBUILD_MOD_CACHE=1` |
 
 ## Limits
 

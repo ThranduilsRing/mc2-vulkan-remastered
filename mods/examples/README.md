@@ -23,7 +23,7 @@ TODO(screenshot): the mech lab component list with the Hot Medium Laser from `sa
 
 | Mod | What it shows | Set before `mc2.exe` |
 |---|---|---|
-| `sample_equipment` | A new weapon, `sample:hot_medium_laser`, filled into the free component row 40. It appears in the mech lab and can be bought. | `MC2_UNIT_PROFILE_DATA=1` and `MC2_EQUIPMENT_ADD=1` |
+| `sample_equipment` | A new weapon, `sample:hot_medium_laser`, filled into the free component row 40. It appears in the mech lab and can be bought. | `MC2_DEV=1`, `MC2_UNIT_PROFILE_DATA=1` and `MC2_EQUIPMENT_ADD=1` |
 | `core_unlocks` | Two stock weapons that early missions never offer, the Clan Gauss Rifle (row 113) and the ER PPC (row 146), made purchasable in every mission. | `MC2_UNIT_PROFILE_DATA=1` |
 | `sample_new_variant` | A fourth Atlas variant, `Atlas AS7-X Sampler`, with its own loadout, added by replacing `data/objects/atlas.csv` with a copy that has one more variant block. It appears in the mech bay and drops in missions. | nothing |
 | `sample_variant` | A variant, `sample:atlas_laserboat`, written as a generated `unit.fit` definition. It needs `sample_equipment`. It does not spawn (see [Limits](#limits)). | `MC2_UNIT_PROFILE_DATA=1` and `MC2_UNIT_DEFINITION_SOURCE=generated` |
@@ -77,6 +77,7 @@ Set the switches from the table, make the mod active, and keep the output in a f
 
 ```bat
 set MC2_UNIT_PROFILE_DATA=1
+set MC2_DEV=1
 set MC2_EQUIPMENT_ADD=1
 set MC2_ACTIVE_MOD=sample_equipment
 set MC2_LOG=1
@@ -92,6 +93,7 @@ A `set` lasts only for that Command Prompt window. Close it, or clear the variab
 ```bat
 set MC2_ACTIVE_MOD=
 set MC2_EQUIPMENT_ADD=
+set MC2_DEV=
 set MC2_UNIT_PROFILE_DATA=
 ```
 

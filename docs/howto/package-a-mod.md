@@ -119,7 +119,7 @@ At start-up the game reads the active mod's `mod.json`, adds the folders named i
 // Index is first-wins, so scan highest priority first.
 ```
 
-The game remembers which files each mod holds. After you add or remove files in a mod that was loaded before, start once with `set MC2_REBUILD_MOD_CACHE=1`.
+The game remembers which files each mod holds. After you add or remove files in a mod that was loaded before, start once with `set MC2_DEV=1` and `set MC2_REBUILD_MOD_CACHE=1`.
 
 The MODS column mounts the chosen mods as add-ons to the stock campaign (the log says `[mod] stock campaign + add-ons mode`). In that mode:
 
@@ -154,7 +154,7 @@ The name on the right wins. If the game mounts other packs by itself, they appea
 - `[mod] dep '<name>' not found at ..., skipping`: a dependency names a folder that is not in `mods\`.
 - `[mod] conflict: ...`: a report of files that more than one mounted mod holds, and which one wins.
 - No `[mod]` lines at all: `MC2_LOG` was not set, or the output was not redirected to a file.
-- A change does not show after you edited the mod: start once with `set MC2_REBUILD_MOD_CACHE=1`.
+- A change does not show after you edited the mod: start once with `set MC2_DEV=1` and `set MC2_REBUILD_MOD_CACHE=1`.
 
 ## Limits
 

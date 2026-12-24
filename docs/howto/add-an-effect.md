@@ -111,6 +111,7 @@ Effect definitions are read only from the mod named by `MC2_ACTIVE_MOD` (see "Li
 
 ```
 set MC2_ACTIVE_MOD=howto-plasma
+set MC2_DEV=1
 set MC2_REBUILD_MOD_CACHE=1
 set MC2_LOG=1
 mc2.exe >stderr.log 2>&1
@@ -119,6 +120,7 @@ mc2.exe >stderr.log 2>&1
 Play the Howto Ridge mission (see [add-a-campaign.md](add-a-campaign.md) for starting it from New Campaign) and fire the Werewolf Burst's Burst Laser. From a source checkout the test harness starts the mission directly, with every weapon firing on a loop:
 
 ```
+set MC2_DEV=1
 set MC2_FX_FORCE_SPAWN=loop
 py -3 scripts/run_smoke.py --exe <game>/mc2.exe --mission howto_01 --allow-any-mission --duration 20
 ```
@@ -179,7 +181,7 @@ Use a colour-capable class (`Fireball` here); `Lrg_ER_hit` ignores colour. Defin
 | `[FXDEF] curve field 'red' unsupported for this effect's class: ...` | the effect's class ignores that field. `Lrg_ER_hit` does this for all four colours: try the overlay `docs/howto/examples/add-an-effect/Lrg_ER_hit.fxdef.json`, which `fxlint` passes but which changes no colour in the game |
 | no `[FXDEF] mod '...'` line at all | the mod was switched on in the MODS column instead of with `MC2_ACTIVE_MOD`, or `MC2_LOG` was not set |
 
-Any of these leaves the game running on the stock effects. After adding a file to a mod that was already loaded once, start with `MC2_REBUILD_MOD_CACHE=1`.
+Any of these leaves the game running on the stock effects. After adding a file to a mod that was already loaded once, start with `MC2_DEV=1` and `MC2_REBUILD_MOD_CACHE=1`.
 
 ## Limits
 
