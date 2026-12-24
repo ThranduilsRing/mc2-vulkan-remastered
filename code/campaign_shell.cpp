@@ -4,6 +4,7 @@
 #include <chrono>
 #include "campaign_extra_game.h"
 #include "logisticsmissioninfo.h"
+#include <chrono>
 #include <cmath>
 #include <ctime>
 #include <filesystem>
@@ -438,7 +439,7 @@ private:
 		}
 		if ( key == "limit" ) return std::to_string( ld->getMaxDropWeight() );
 		if ( key == "mission" ) return name_ == "result" ? ld->getLastMission() : ld->getCurrentMission();
-		if ( key == "missionname" ) return ld->getCurrentMissionFriendlyName();
+		if ( key == "missionname" ) return name_ == "result" ? ld->getMissionFriendlyName( ld->getLastMission().c_str() ) : ld->getCurrentMissionFriendlyName();
 		if ( key == "description" ) return ld->getCurrentMissionDescription();
 		if ( key == "clock" )
 		{
@@ -606,7 +607,7 @@ private:
 	void readMission()
 	{
 		objectives_.clear();
-		won_ = !lost_;
+		won_ = !lost_;   // the mission's own verdict: a script may end a contract as won with a goal still open
 		reward_ = 0;
 		auto add = [this]( CObjectives& all, float mapW, float mapH, bool result, bool turned )
 		{
@@ -616,7 +617,6 @@ private:
 				if ( result && o->Priority() != 1 && o->ResourcePoints() == 0 ) continue;   // only a map marker
 				const bool done = result && o->ReportedStatus() == OS_SUCCESSFUL;
 				if ( done ) reward_ += o->ResourcePoints();
-				if ( result && !done && o->Priority() == 1 && !page_.salvage ) won_ = false;   // a page that settles is told: lost_
 				Row& r = objectives_.emplace_back();
 				r.value = { { "name", o->LocalizedDescription() }, { "number", std::to_string( objectives_.size() ) }, { "primary", o->Priority() == 1 ? "1" : "" },
 					{ "reward", std::to_string( o->ResourcePoints() ) }, { "done", done ? "1" : "" } };
@@ -724,6 +724,39 @@ private:
 			const long price = std::max( 0L, std::atol( std::string( arg ).c_str() ) );
 			if ( price > ld->getCBills() ) { note_ = "You do not have " + grouped( std::to_string( price ) ) + " C-Bills."; refused_ = true; }
 			else ld->addCBills( -static_cast<int>( price ) );
+		}
+		else if ( verb == "page" )   // another page in this one's place, as the original's own menu
+		{
+			const std::string name( arg );   // `what` lies in the page that goes
+			if ( auto next = readWhole( name ) )
+			{
+				page_ = std::move( *next );
+				vars_["ask"].clear();
+				if ( !page_.edit.empty() ) vars_[page_.edit].clear();
+				selected_ = {};
+				focus_.reset();
+				readSaves();
+			}
+			else status = MAINMENU;
+		}
+		else if ( verb == "menu" )   // our main menu does it: it has the checks and the messages
+		{
+			std::string name = arg == "load" ? selected_.value["file"] : arg == "save" ? vars_["savename"] : std::string();
+			while ( name.ends_with( ' ' ) ) name.pop_back();
+			if ( ( arg == "load" || arg == "save" ) && name.empty() ) { note_ = arg == "load" ? "Pick a saved game." : "Type a name."; return; }
+			if ( arg == "save" && vars_["ask"] != "over" && !savedAs( name ).empty() ) { vars_["ask"] = "over"; return; }
+			vars_["ask"].clear();
+			g_menu = { std::string( arg ), std::move( name ) };
+			status = MAINMENU;
+		}
+		else if ( verb == "delete" )
+		{
+			const std::string name = savedAs( selected_.value["file"] );
+			if ( vars_["ask"] != "delete" ) { if ( !name.empty() ) vars_["ask"] = "delete"; return; }
+			vars_["ask"].clear();
+			if ( !name.empty() ) mc2::platform::RemovePath( savePathOf( name ).c_str() );
+			selected_ = {};
+			readSaves();
 		}
 		else if ( verb == "replay" ) { if ( film_ ) film_->restart(); }
 		else if ( verb == "up" ) --scroll_[std::string( arg )];
