@@ -3,14 +3,24 @@
 // and still leaves the window in the wrong state.
 //
 // Ops requirements:
-//   bool desktopSize(unsigned* w, unsigned* h)          the display's desktop mode
-//   bool exactMode(unsigned w, unsigned h)              the display lists exactly w x h
+//   bool desktopSize(unsigned* w, unsigned* h)          the display's desktop mode (points)
+//   float pixelDensity()                                drawable pixels per desktop point (1 on Windows)
+//   bool exactMode(unsigned w, unsigned h)              the display lists exactly w x h (reads the whole mode list: ask only when needed)
 //   std::optional<FsMode> getMode()                     the explicit fullscreen mode in effect (nullopt: desktop mode)
 //   bool setMode(const Mode* m)                         nullptr = desktop mode; the return value is what SDL reports
 //   bool setFullscreen(bool on)
 //   bool isFullscreen()
 //   void drawable(unsigned* w, unsigned* h)             the drawable in pixels after the change settled
 //   void sync()
+//
+// How the pinned SDL 3.4.20 behaves, and what these templates rely on:
+//   * A window created hidden and fullscreen keeps the flag in pending_flags; SDL_GetWindowFlags returns flags | pending_flags, so the flag
+//     reads true while the client size is still the creation size. Only after SDL_ShowWindow + SDL_SyncWindow is the size real.
+//   * SDL_SetWindowFullscreenMode discards the failure of SDL_UpdateFullscreenMode and returns true. A failed update can leave the
+//     window windowed, so a restored mode alone does not restore the state: every result is read from the window itself.
+//   * An exact mode that SDL does not list is never taken; a mode carries its display and that display wins over the window's.
+//   * The desktop mode is in points on Wayland and macOS; the drawable is in pixels.
+//   * On X11 SDL_SyncWindow gives up after a short wait and may return false on a slow desktop: a mismatch is read once more.
 #pragma once
 #include "present_surface_policy.h"
 #include <cstdint>
@@ -26,12 +36,13 @@ struct FsApply {
 	bool setReturned = false;        // what SDL_SetWindowFullscreenMode reported
 };
 
-// Sets the exclusive mode for an entry (or the creation of a fullscreen window). Restores the previous mode when SDL refuses.
+// Sets the exclusive mode for an entry (or the creation of a fullscreen window). Restores the previous mode when SDL refuses. The mode list
+// is read only when the saved size is neither absent, nor the desktop, nor larger than it.
 template <class Ops>
 FsApply applySavedFullscreenMode(Ops& ops, unsigned savedW, unsigned savedH) {
 	unsigned deskW = 0, deskH = 0;
 	ops.desktopSize(&deskW, &deskH);
-	const bool offered = savedW && savedH && ops.exactMode(savedW, savedH);
+	const bool offered = entryNeedsModeList(savedW, savedH, deskW, deskH) && ops.exactMode(savedW, savedH);
 	FsApply r;
 	r.plan = planFullscreenEntry(savedW, savedH, deskW, deskH, offered);
 	const std::optional<FsMode> prev = ops.getMode();
@@ -48,59 +59,76 @@ struct FsResult {
 	unsigned drawW = 0, drawH = 0;   // the drawable really in effect
 };
 
-// The size the drawable must have after a successful change to `target` (nullptr: the desktop mode).
-inline bool drawableMatches(const FsMode* target, unsigned deskW, unsigned deskH, unsigned dw, unsigned dh) {
-	return target ? (dw == target->w && dh == target->h) : (dw == deskW && dh == deskH);
+// The size the drawable must have after a successful change to `target` (nullptr: the desktop mode, scaled to pixels).
+inline bool drawableMatches(const FsMode* target, unsigned deskW, unsigned deskH, float density, unsigned dw, unsigned dh) {
+	return target ? (dw == target->w && dh == target->h) : (dw == desktopPixels(deskW, density) && dh == desktopPixels(deskH, density));
+}
+
+template <class Ops>
+void readWindow(Ops& ops, FsResult& r) {
+	ops.sync();
+	ops.drawable(&r.drawW, &r.drawH);
+	r.fullscreen = ops.isFullscreen();
+}
+
+// Put the window back in desktop fullscreen after a refused or failed exclusive attempt: desktop mode, and fullscreen again when the failed
+// update left the window windowed. The state is read from the window.
+template <class Ops>
+void fallBackToDesktopFullscreen(Ops& ops, FsResult& r) {
+	ops.setMode(nullptr);
+	if (!ops.isFullscreen()) ops.setFullscreen(true);
+	readWindow(ops, r);
 }
 
 // A change to an already-fullscreen window (options apply). SDL 3.4 discards the driver failure of SDL_UpdateFullscreenMode and
 // returns true, so the result is verified from the window itself: still fullscreen, drawable equals the target. On a mismatch the
-// previous mode is restored and re-verified, and the failure is reported.
+// previous mode and the fullscreen state are restored and re-verified, and the failure is reported.
 template <class Ops>
 FsResult changeFullscreenMode(Ops& ops, const FsMode* target) {
 	unsigned deskW = 0, deskH = 0;
 	ops.desktopSize(&deskW, &deskH);
+	const float density = ops.pixelDensity();
 	const std::optional<FsMode> prev = ops.getMode();
 	FsResult r;
 	const bool reported = ops.setMode(target);
-	ops.sync();
-	ops.drawable(&r.drawW, &r.drawH);
-	r.fullscreen = ops.isFullscreen();
-	r.ok = reported && r.fullscreen && drawableMatches(target, deskW, deskH, r.drawW, r.drawH);
+	readWindow(ops, r);
+	if (!(r.fullscreen && drawableMatches(target, deskW, deskH, density, r.drawW, r.drawH))) readWindow(ops, r);   // a slow desktop: look once more
+	r.ok = reported && r.fullscreen && drawableMatches(target, deskW, deskH, density, r.drawW, r.drawH);
 	if (!r.ok) {
 		ops.setMode(prev ? &*prev : nullptr);
-		ops.sync();
-		ops.drawable(&r.drawW, &r.drawH);
-		r.fullscreen = ops.isFullscreen();
+		if (!ops.isFullscreen()) ops.setFullscreen(true);   // the failed update can leave the window windowed: the mode alone does not bring it back
+		readWindow(ops, r);
 	}
 	return r;
 }
 
-// Enter fullscreen from a window at the saved size. ok only when the window is fullscreen at the saved size (exclusive) or the
-// desktop size (a Desktop plan). A refused mode, an unoffered size, a failed SetWindowFullscreen, or a drawable that is not the
-// planned size are failures; the previous mode is restored.
+// The state after an entry (a toggle, a deferred entry, or the window shown at boot) is read from the window and judged. ok only when the window is
+// fullscreen at the saved size (Exclusive plan) or the desktop size (Desktop plan, nothing refused). A refused mode, an unoffered size, a failed
+// SetWindowFullscreen or a drawable that is not the planned size fall back to desktop fullscreen, and ok stays false.
 template <class Ops>
-FsResult enterFullscreen(Ops& ops, unsigned savedW, unsigned savedH) {
+FsResult settleEntry(Ops& ops, const FsApply& a, bool entered, unsigned savedW, unsigned savedH) {
 	unsigned deskW = 0, deskH = 0;
 	ops.desktopSize(&deskW, &deskH);
-	const FsApply a = applySavedFullscreenMode(ops, savedW, savedH);
-	FsResult r;
-	const bool entered = ops.setFullscreen(true);
-	ops.sync();
-	ops.drawable(&r.drawW, &r.drawH);
-	r.fullscreen = ops.isFullscreen();
+	const float density = ops.pixelDensity();
 	const FsMode want{savedW, savedH};
-	const bool sizeOk = a.plan == FullscreenEntry::Exclusive ? drawableMatches(&want, deskW, deskH, r.drawW, r.drawH)
-	                                                        : drawableMatches(nullptr, deskW, deskH, r.drawW, r.drawH);
-	r.ok = a.ok && entered && r.fullscreen && sizeOk;
-	if (!r.ok && a.plan == FullscreenEntry::Exclusive && a.setReturned) {
-		// The exclusive mode was accepted by SDL but not shown: do not leave it set for the next entry to retry.
-		ops.setMode(nullptr);
-		ops.sync();
-		ops.drawable(&r.drawW, &r.drawH);
-		r.fullscreen = ops.isFullscreen();
-	}
+	const FsMode* target = a.plan == FullscreenEntry::Exclusive ? &want : nullptr;
+	FsResult r;
+	readWindow(ops, r);
+	if (!(r.fullscreen && drawableMatches(target, deskW, deskH, density, r.drawW, r.drawH))) readWindow(ops, r);   // a slow desktop: look once more
+	const bool sizeOk = r.fullscreen && drawableMatches(target, deskW, deskH, density, r.drawW, r.drawH);
+	r.ok = a.ok && entered && sizeOk;
+	// Not in the state the plan named: the exclusive mode was refused or never shown. Desktop fullscreen is the state a player expects (main
+	// gave it); the mode is not left set for the next entry to retry.
+	if (!r.ok && (a.plan == FullscreenEntry::Exclusive || !sizeOk)) fallBackToDesktopFullscreen(ops, r);
 	return r;
+}
+
+// Enter fullscreen from a window at the saved size.
+template <class Ops>
+FsResult enterFullscreen(Ops& ops, unsigned savedW, unsigned savedH) {
+	const FsApply a = applySavedFullscreenMode(ops, savedW, savedH);
+	const bool entered = ops.setFullscreen(true);
+	return settleEntry(ops, a, entered, savedW, savedH);
 }
 
 // Completion of any fullscreen request (immediate toggle, deferred entry, boot replay): a failure reports what is really in
@@ -114,7 +142,8 @@ struct FsCompletion {
 constexpr FsCompletion completeFullscreenRequest(bool wantFullscreen, const FsResult& r) {
 	FsCompletion c;
 	c.fullscreen = r.fullscreen;
-	c.drawW = r.drawW; c.drawH = r.drawH;
+	// A window that is not fullscreen reports no size: its client size is not a resolution the player picked.
+	c.drawW = r.fullscreen ? r.drawW : 0; c.drawH = r.fullscreen ? r.drawH : 0;
 	if (modeOutcome(r.ok) == ModeOutcome::Rollback) {
 		c.report = true;
 		c.reconcileEnvironment = (r.fullscreen != wantFullscreen);
@@ -139,8 +168,24 @@ struct StartupFailure {
 	bool pending = false;
 	unsigned refusedW = 0, refusedH = 0, drawW = 0, drawH = 0;
 	void hold(unsigned rw, unsigned rh, unsigned dw, unsigned dh) { pending = true; refusedW = rw; refusedH = rh; drawW = dw; drawH = dh; }
+	void hold(unsigned rw, unsigned rh, const FsResult& r) { hold(rw, rh, r.fullscreen ? r.drawW : 0, r.fullscreen ? r.drawH : 0); }
 	template <class Hook>
 	void deliver(Hook&& hook) { if (!pending) return; pending = false; hook(refusedW, refusedH, drawW, drawH); }
 };
+
+// Window creation: only a window created fullscreen applies the saved size (a windowed start sets no mode and reads no mode list).
+template <class Ops>
+FsApply applyAtCreation(Ops& ops, bool createdFullscreen, unsigned savedW, unsigned savedH) {
+	return createdFullscreen ? applySavedFullscreenMode(ops, savedW, savedH) : FsApply{};
+}
+
+// The window of a fullscreen start, judged after it is shown (before that the drawable is only the creation size). `created` is what
+// applyAtCreation returned. A failure is held (creation runs before preferences and the hook exist).
+template <class Ops>
+FsResult verifyBootFullscreen(Ops& ops, const FsApply& created, unsigned savedW, unsigned savedH, StartupFailure& startup) {
+	const FsResult r = settleEntry(ops, created, true, savedW, savedH);
+	if (!r.ok) startup.hold(savedW, savedH, r);
+	return r;
+}
 
 } // namespace mc2::present

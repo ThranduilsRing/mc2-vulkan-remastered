@@ -30,6 +30,9 @@ public:
 	// Options screen CANCEL: these settings become `opened` again, and options.cfg its text, when anything saved since.
 	std::expected<void, int> restore(const CPrefs& opened);
 	int applyPrefs(bool bApplyResolution = 1);
+	// FULLSCREEN-RES: the display refused the saved size (or the fullscreen entry): when the setting still holds the refused size, the size
+	// really in effect replaces it and options.cfg is written. A window that is not fullscreen never replaces it. True when it changed.
+	bool dropRefusedSize(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH);
 
 	void setNewName( mc2::czstring pNewName );
 	void setNewUnit( mc2::czstring pNewUnit );

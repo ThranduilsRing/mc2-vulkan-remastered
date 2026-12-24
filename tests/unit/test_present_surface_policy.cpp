@@ -1,7 +1,7 @@
 // Zero-extent / out-of-date decisions: a minimized window skips the frame and keeps the swapchain, everything else rebuilds.
 #include "doctest.h"
 #include "present_surface_policy.h"
-#include "fullscreen_transition.h"
+#include "fullscreen_model.h"
 
 using namespace mc2::present;
 
@@ -83,179 +83,104 @@ TEST_CASE("every swapchain rebuild under HDR (or a shared image of another forma
 	CHECK_FALSE(swapchainRebuildNeedsPresentStack(false, false));   // plain SDR: nothing to rebuild
 }
 
-// FULLSCREEN-RES: the production transitions (fullscreen_transition.h, the same templates gos_render.cpp instantiates over SDL) driven over
-// a model of SDL and of the options.cfg owner. The model only answers SDL's questions; the decisions are production code.
+// FULLSCREEN-RES: the production transitions (fullscreen_transition.h, the same templates gos_render.cpp instantiates over SDL) over a model of SDL
+// (fullscreen_model.h). The preferences side of these paths (options.cfg save and reload) is in test_preferences.cpp.
 namespace {
-struct FakeSdl {
-	static constexpr unsigned dW = 3840, dH = 2160;
-	bool full = false;
-	unsigned winW = 1280, winH = 720;        // windowed client size
-	bool hasMode = false; FsMode mode;       // the explicit exclusive mode SDL holds
-	bool refuseSet = false;                  // SDL_SetWindowFullscreenMode returns false
-	bool driverRejects = false;              // SDL 3.4: returns true, the update failed and the mode is not shown
-	bool refuseFullscreen = false;           // SDL_SetWindowFullscreen fails
-	bool has1440 = true;
-	bool lastRejected = false;
-	unsigned shownW = 0, shownH = 0;         // what the display really shows while fullscreen
-	bool offers(unsigned w, unsigned h) const { return w == 1920 || w == 3840 || w == 1280 || (w == 2560 && h == 1440 && has1440); }
-	void refresh() { shownW = hasMode && !lastRejected ? mode.w : dW; shownH = hasMode && !lastRejected ? mode.h : dH; }
-	bool desktopSize(unsigned* w, unsigned* h) { *w = dW; *h = dH; return true; }
-	bool exactMode(unsigned w, unsigned h) { return offers(w, h); }
-	std::optional<FsMode> getMode() { if (!hasMode) return std::nullopt; return mode; }
-	bool setMode(const FsMode* m) {
-		if (refuseSet) return false;
-		hasMode = m != nullptr; if (m) mode = *m;
-		lastRejected = m && driverRejects;   // the failed update leaves the old display mode in place
-		if (!lastRejected && full) refresh();
-		return true;
-	}
-	bool setFullscreen(bool on) {
-		if (on && refuseFullscreen) return false;
-		if (on && !full) { full = true; refresh(); }
-		else if (!on) full = false;
-		return true;
-	}
-	bool isFullscreen() { return full; }
-	void drawable(unsigned* w, unsigned* h) { *w = full ? shownW : winW; *h = full ? shownH : winH; }
-	void sync() {}
-};
+using mc2::present::model::FakeSdl;
 
-// The options.cfg owner: prefs, the gos saved size, Environment.fullScreen, the persisted text, the creation-time hold.
-struct Game {
-	FakeSdl sdl;
-	long prefW = 0, prefH = 0; bool prefFull = false;
-	long cfgW = 0, cfgH = 0;                 // options.cfg as last saved
-	unsigned savedW = 0, savedH = 0;
-	bool envFull = false;
-	StartupFailure startup;
-	void save() { cfgW = prefW; cfgH = prefH; }
-	void hook(unsigned rw, unsigned rh, unsigned dw, unsigned dh) {
-		const SavedSize k = reconcileSavedSize(prefW, prefH, rw, rh, dw, dh);
-		if (!k.changed) return;
-		prefW = k.w; prefH = k.h; save(); savedW = unsigned(k.w); savedH = unsigned(k.h);
-	}
-	void setHook() { startup.deliver([this](unsigned a, unsigned b, unsigned c, unsigned d) { hook(a, b, c, d); }); }
-	void complete(bool want, const FsResult& r) {
-		const FsCompletion c = completeFullscreenRequest(want, r);
-		if (c.reconcileEnvironment) envFull = c.fullscreen;
-		if (c.report) hook(savedW, savedH, c.drawW, c.drawH);
-	}
-	bool enter() { const FsResult r = enterFullscreen(sdl, savedW, savedH); complete(true, r); return r.ok; }
-	// create_window: created fullscreen when prefs say so; the saved size is the creation size
-	void boot(bool createdFullscreen) {
-		savedW = unsigned(prefW); savedH = unsigned(prefH); sdl.full = createdFullscreen;
-		const FsApply a = applySavedFullscreenMode(sdl, savedW, savedH);
-		if (createdFullscreen) sdl.refresh();
-		if (!a.ok && createdFullscreen) { unsigned w, h; sdl.drawable(&w, &h); startup.hold(savedW, savedH, w, h); }
-		envFull = prefFull;
-	}
-	void applyPrefsReplay() {                // set_window_fullscreen(prefs.fullScreen): entry only when the window is not fullscreen
-		setHook(); savedW = unsigned(prefW); savedH = unsigned(prefH);
-		if (prefFull && !sdl.full) enter();
-	}
-	// gos_ApplyOptionsResolution + the mode apply of resize_window
-	bool optionsApply(unsigned w, unsigned h) {
-		savedW = w; savedH = h; prefW = long(w); prefH = long(h); save();
-		bool applied = true;
-		switch (planPhysicalResize(sdl.full, true, w, h, FakeSdl::dW, FakeSdl::dH, sdl.offers(w, h))) {
-			case PhysResizeAction::SetWindowSize: sdl.winW = w; sdl.winH = h; break;
-			case PhysResizeAction::DesktopMode: { const FsResult r = changeFullscreenMode(sdl, nullptr); applied = r.ok; if (!r.ok) hook(w, h, r.drawW, r.drawH); break; }
-			case PhysResizeAction::DisplayMode: { const FsMode m{w, h}; const FsResult r = changeFullscreenMode(sdl, &m); applied = r.ok; if (!r.ok) hook(w, h, r.drawW, r.drawH); break; }
-			case PhysResizeAction::Keep: { applied = false; unsigned dw, dh; sdl.drawable(&dw, &dh); hook(w, h, dw, dh); break; }
-		}
-		return applied;
-	}
-	void toggle(bool want) {
-		envFull = want; prefFull = want;
-		if (want && !sdl.full) enter();
-		else if (!want) sdl.full = false;
-	}
-	unsigned drawW() { unsigned w, h; sdl.drawable(&w, &h); return w; }
-	unsigned drawH() { unsigned w, h; sdl.drawable(&w, &h); return h; }
-};
+FsResult bootWindow(FakeSdl& sdl, unsigned savedW, unsigned savedH, StartupFailure* startup = nullptr, bool createdFullscreen = true) {
+	sdl.full = createdFullscreen; sdl.shown = false; sdl.createW = savedW ? savedW : 800; sdl.createH = savedH ? savedH : 600;
+	StartupFailure local;
+	const FsApply created = applyAtCreation(sdl, createdFullscreen, savedW, savedH);
+	sdl.show();
+	return createdFullscreen ? verifyBootFullscreen(sdl, created, savedW, savedH, startup ? *startup : local) : FsResult{};
+}
 }
 
-TEST_CASE("BH-2a: a saved fullscreen resolution survives a restart (window created fullscreen)")
+TEST_CASE("boot: a saved size in the mode list is the exclusive mode once the window is shown")
 {
-	Game g; g.prefW = 1920; g.prefH = 1080; g.prefFull = true;
-	g.boot(true); g.applyPrefsReplay();      // the window already is fullscreen: the replay is not where the mode gets applied
-	CHECK(g.drawW() == 1920u); CHECK(g.drawH() == 1080u); CHECK(g.sdl.full); CHECK(g.envFull);
+	FakeSdl sdl; const FsResult r = bootWindow(sdl, 1920, 1080);
+	CHECK(r.ok); CHECK(r.fullscreen); CHECK(r.drawW == 1920u); CHECK(r.drawH == 1080u);
 }
 
-TEST_CASE("BH-2b: resolution and FULLSCREEN picked together reach the display")
+TEST_CASE("boot: a size not in the mode list is held with the real desktop size (the hidden window reported the refused size)")
 {
-	Game g;
-	g.optionsApply(1920, 1080);              // windowed: the window takes the size
-	g.toggle(true);
-	CHECK(g.drawW() == 1920u); CHECK(g.drawH() == 1080u); CHECK(g.sdl.full); CHECK(g.envFull);
+	FakeSdl sdl; StartupFailure startup;
+	const FsResult r = bootWindow(sdl, 1600, 900, &startup);
+	CHECK_FALSE(r.ok); CHECK(r.fullscreen); CHECK(r.drawW == 3840u);
+	REQUIRE(startup.pending);
+	CHECK(startup.refusedW == 1600u); CHECK(startup.drawW == 3840u); CHECK(startup.drawH == 2160u);
 }
 
-TEST_CASE("BH-2c: re-entering fullscreen does not use the previous exclusive size")
+TEST_CASE("boot: a listed size the driver refuses when the window is shown falls back to desktop fullscreen once and is held")
 {
-	Game g;
-	g.optionsApply(1920, 1080); g.toggle(true);
-	CHECK(g.drawW() == 1920u);
-	g.toggle(false);
-	g.optionsApply(2560, 1440); g.toggle(true);
-	CHECK(g.drawW() == 2560u); CHECK(g.drawH() == 1440u); CHECK(g.sdl.full);
+	FakeSdl sdl; sdl.refuseExclusiveOnShow = true; StartupFailure startup;
+	const FsResult r = bootWindow(sdl, 1920, 1080, &startup);
+	CHECK_FALSE(r.ok); CHECK(r.fullscreen); CHECK(r.drawW == 3840u); CHECK(r.drawH == 2160u);
+	CHECK(startup.pending);
+	CHECK_FALSE(sdl.hasMode);                // the refused mode is not left for the next entry to retry
 }
 
-TEST_CASE("a mode SDL refuses is not kept: the saved size falls back to the size in effect, also after a restart")
+TEST_CASE("an exclusive entry the driver refuses leaves desktop fullscreen, not a window, and reports once")
 {
-	Game g; g.prefW = 1920; g.prefH = 1080; g.prefFull = true;
-	g.boot(true); g.applyPrefsReplay();
-	g.sdl.refuseSet = true;
-	CHECK_FALSE(g.optionsApply(2560, 1440));
-	CHECK(g.drawW() == 1920u); CHECK(g.prefW == 1920); CHECK(g.cfgW == 1920); CHECK(g.cfgH == 1080);   // options.cfg restored
-	Game restart; restart.prefW = g.cfgW; restart.prefH = g.cfgH; restart.prefFull = true;
-	restart.boot(true); restart.applyPrefsReplay();
-	CHECK(restart.drawW() == 1920u);
+	FakeSdl sdl; sdl.refuseExclusiveOnShow = true;
+	const FsResult r = enterFullscreen(sdl, 1920, 1080);
+	CHECK_FALSE(r.ok); CHECK(r.fullscreen); CHECK(r.drawW == 3840u); CHECK(r.drawH == 2160u);
+	const FsCompletion c = completeFullscreenRequest(true, r);
+	CHECK(c.report); CHECK_FALSE(c.reconcileEnvironment); CHECK(c.drawW == 3840u);
 }
 
-TEST_CASE("an advertised mode the driver rejects: SDL reports success, the window is verified, the working mode comes back")
+TEST_CASE("a refused fullscreen entry reports no size and reconciles the flag: a window's client size is not a resolution")
 {
-	Game g; g.prefW = 1920; g.prefH = 1080; g.prefFull = true;
-	g.boot(true); g.applyPrefsReplay();
-	g.sdl.driverRejects = true;
-	CHECK_FALSE(g.optionsApply(2560, 1440));
-	CHECK(g.sdl.full); CHECK(g.drawW() == 1920u); CHECK(g.drawH() == 1080u);
-	CHECK(g.prefW == 1920); CHECK(g.cfgW == 1920);
-	g.sdl.driverRejects = false;
-	g.toggle(false); g.toggle(true);         // the next entry retries the saved (working) size, not the rejected one
-	CHECK(g.drawW() == 1920u); CHECK(g.sdl.full);
+	FakeSdl sdl; sdl.refuseFullscreen = true; sdl.winW = 1412; sdl.winH = 803;
+	const FsResult r = enterFullscreen(sdl, 1920, 1080);
+	CHECK_FALSE(r.ok); CHECK_FALSE(r.fullscreen);
+	const FsCompletion c = completeFullscreenRequest(true, r);
+	CHECK(c.report); CHECK(c.reconcileEnvironment); CHECK_FALSE(c.fullscreen);
+	CHECK(c.drawW == 0u); CHECK(c.drawH == 0u);
+	CHECK_FALSE(reconcileSavedSize(1920, 1080, 1920, 1080, c.drawW, c.drawH).changed);   // the saved size stays
 }
 
-TEST_CASE("startup: a saved size that fits the desktop but is not in the mode list is reconciled once the hook exists")
+TEST_CASE("an advertised mode the driver rejects on a fullscreen window: the previous mode AND fullscreen come back")
 {
-	Game g; g.prefW = 1600; g.prefH = 900; g.prefFull = true; g.save();   // not offered by the display
-	g.boot(true);
-	CHECK(g.startup.pending);                // held: no preferences or hook exist at creation
-	g.applyPrefsReplay();                    // the replay finds the window already fullscreen and skips the entry
-	CHECK_FALSE(g.startup.pending);
-	CHECK(g.prefW == 3840); CHECK(g.prefH == 2160);
-	CHECK(g.cfgW == 3840); CHECK(g.cfgH == 2160);                         // options.cfg no longer holds the rejected size
-	CHECK(g.drawW() == 3840u);
+	FakeSdl sdl; bootWindow(sdl, 1920, 1080);
+	sdl.rejectsWidth = 2560;
+	const FsMode want{2560, 1440};
+	const FsResult r = changeFullscreenMode(sdl, &want);
+	CHECK_FALSE(r.ok); CHECK(r.fullscreen); CHECK(sdl.full); CHECK(r.drawW == 1920u); CHECK(r.drawH == 1080u);
 }
 
-TEST_CASE("deferred entry that fails reconciles Environment.fullScreen and the saved size, like the immediate toggle")
+TEST_CASE("fullscreen entry reads the mode list only when the saved size needs it")
 {
-	Game g; g.prefW = 1920; g.prefH = 1080; g.save();
-	g.envFull = true; g.prefFull = true;     // requested without foreground ownership: nothing entered yet
-	g.sdl.refuseFullscreen = true;           // focus regained, the exclusive transition fails
-	g.setHook(); g.savedW = 1920; g.savedH = 1080;
-	CHECK_FALSE(g.enter());                  // apply_pending_fullscreen runs the same enter + completion
-	CHECK_FALSE(g.sdl.full);
-	CHECK_FALSE(g.envFull);                  // reconciled with the real window state
-	CHECK(g.prefW == 1280); CHECK(g.cfgW == 1280);
+	{ FakeSdl sdl; bootWindow(sdl, 1920, 1080, nullptr, false); CHECK(sdl.exactCalls == 0); CHECK(sdl.setModeCalls == 0); CHECK(sdl.setFullscreenCalls == 0); }   // windowed start
+	{ FakeSdl sdl; bootWindow(sdl, 0, 0); CHECK(sdl.exactCalls == 0); }                // no saved size
+	{ FakeSdl sdl; bootWindow(sdl, 3840, 2160); CHECK(sdl.exactCalls == 0); }          // the desktop size
+	{ FakeSdl sdl; const FsResult r = bootWindow(sdl, 4096, 2160); CHECK(sdl.exactCalls == 0); CHECK(r.ok); CHECK(r.drawW == 3840u); }   // larger than the display: desktop, nothing reported
+	{ FakeSdl sdl; bootWindow(sdl, 1920, 1080); CHECK(sdl.exactCalls == 1); }          // a start at another size pays once
 }
 
-TEST_CASE("a size the display does not offer enters at the desktop size and is not kept")
+TEST_CASE("desktop entry on a scaled display: the desktop mode is in points, the drawable in pixels")
 {
-	Game g; g.sdl.has1440 = false;
-	g.optionsApply(2560, 1440);
-	g.toggle(true);
-	CHECK(g.drawW() == 3840u);
-	CHECK(g.prefW == 3840); CHECK(g.cfgW == 3840); CHECK(g.cfgH == 2160);
+	FakeSdl sdl; sdl.dW = 2560; sdl.dH = 1440; sdl.density = 1.5f;
+	const FsResult r = enterFullscreen(sdl, 2560, 1440);
+	CHECK(r.ok); CHECK(r.drawW == 3840u); CHECK(r.drawH == 2160u);
+	CHECK_FALSE(completeFullscreenRequest(true, r).report);
+}
+
+TEST_CASE("a slow desktop that answers the first read with the old size is not judged failed")
+{
+	FakeSdl sdl; sdl.slowDesktop = true;
+	const FsResult r = enterFullscreen(sdl, 1920, 1080);
+	CHECK(r.ok); CHECK(r.drawW == 1920u);
+}
+
+TEST_CASE("a mode SDL refuses is restored and not kept")
+{
+	FakeSdl sdl; bootWindow(sdl, 1920, 1080);
+	sdl.refuseSet = true;
+	const FsMode want{2560, 1440};
+	const FsResult r = changeFullscreenMode(sdl, &want);
+	CHECK_FALSE(r.ok); CHECK(r.fullscreen); CHECK(r.drawW == 1920u);
 }
 
 TEST_CASE("the failure report never overwrites a later pick")
@@ -265,28 +190,40 @@ TEST_CASE("the failure report never overwrites a later pick")
 	CHECK(reconcileSavedSize(2560, 1440, 2560, 1440, 1920, 1080).changed);
 }
 
-TEST_CASE("fullscreen entry plan: desktop, exclusive, unsupported")
+TEST_CASE("fullscreen entry plan: desktop, exclusive, unsupported, larger than the display")
 {
 	CHECK(planFullscreenEntry(0, 0, 3840, 2160, false) == FullscreenEntry::Desktop);
 	CHECK(planFullscreenEntry(3840, 2160, 3840, 2160, true) == FullscreenEntry::Desktop);
 	CHECK(planFullscreenEntry(1920, 1080, 3840, 2160, true) == FullscreenEntry::Exclusive);
 	CHECK(planFullscreenEntry(1920, 1080, 3840, 2160, false) == FullscreenEntry::Unsupported);
+	CHECK(planFullscreenEntry(4096, 2160, 3840, 2160, true) == FullscreenEntry::Desktop);
+	CHECK(planFullscreenEntry(3840, 2400, 3840, 2160, true) == FullscreenEntry::Desktop);
 }
 
 TEST_CASE("a logical or video canvas change never resizes the fullscreen surface")
 {
-	Game g; g.prefW = 1920; g.prefH = 1080; g.prefFull = true;
-	g.boot(true); g.applyPrefsReplay();
-	// legacy canvas request: the clamp pins the logical size, physical 0,0: no mode change is planned at all
-	const ScreenModePlan p = planScreenMode(true, false, 1024, 768, 800, 600);
-	CHECK(p.physW == 0); CHECK(p.physH == 0);
-	CHECK(g.drawW() == 1920u); CHECK(g.drawH() == 1080u); CHECK(g.sdl.full);
-	CHECK(planPhysicalResize(true, false, 1024, 768, 3840, 2160, true) == PhysResizeAction::Keep);
+	FakeSdl sdl; bootWindow(sdl, 1920, 1080);
+	const int modeCalls = sdl.setModeCalls, fsCalls = sdl.setFullscreenCalls;
+	// an 800x600 canvas request: the clamp pins the logical size and sends no physical size, so no mode change is planned at all
+	const ScreenModePlan p = planScreenMode(true, false, 800, 600, 800, 600);
+	CHECK(p.physW == 0); CHECK(p.physH == 0); CHECK_FALSE(p.fullscreenMode);
+	CHECK(planPhysicalResize(true, p.fullscreenMode, 800, 600, 3840, 2160, true) == PhysResizeAction::Keep);
+	CHECK(sdl.setModeCalls == modeCalls); CHECK(sdl.setFullscreenCalls == fsCalls);
+	unsigned w, h; sdl.drawable(&w, &h);
+	CHECK(w == 1920u); CHECK(h == 1080u); CHECK(sdl.full);
+}
+
+TEST_CASE("a kept mode is reused only on the display the window is on")
+{
+	CHECK(reuseKeptMode(1920, 1080, 1, 1920, 1080, 1));
+	CHECK_FALSE(reuseKeptMode(1920, 1080, 1, 1920, 1080, 2));   // both monitors list 1920x1080: the old display's mode must not win
+	CHECK_FALSE(reuseKeptMode(1920, 1080, 1, 2560, 1440, 1));
 }
 
 TEST_CASE("mode list count comes from the active display and never goes negative")
 {
 	CHECK(modeListCount(0) == 0);
 	CHECK(modeListCount(-1) == 0);       // a failed enumeration
-	CHECK(modeListCount(37) == 37);      // active display, not display 0's count
+	CHECK(modeListCount(37) == 37);      // the active display, not display 0's count
+	CHECK(modeListCount(12) != modeListCount(37));   // unequal monitors
 }

@@ -100,6 +100,12 @@ namespace graphics {
     // The editor never runs the off-screen harness window mode: no-ops.
     bool window_offscreen_requested() { return false; }
     void enforce_window_offscreen(RenderWindowHandle /*rw*/) {}
+
+    // The editor has no fullscreen window and no saved-resolution owner: the shared graphics code's fullscreen hooks are no-ops here.
+    bool is_window_fullscreen(RenderWindowHandle /*rw*/) { return false; }
+    void set_saved_fullscreen_size(unsigned /*w*/, unsigned /*h*/) {}
+    void set_mode_failure_hook(void (*/*hook*/)(unsigned, unsigned, unsigned, unsigned)) {}
+    void report_mode_failure(unsigned /*refusedW*/, unsigned /*refusedH*/, unsigned /*drawW*/, unsigned /*drawH*/) {}
 }
 
 

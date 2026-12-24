@@ -331,11 +331,10 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 				if (prefs.resolutionX != oldResX || prefs.resolutionY != oldResY)
 					gos_ApplyOptionsResolution(prefs.resolutionX, prefs.resolutionY);
 
-				int newResX = prefs.resolutionX;
-				int newResY = prefs.resolutionY;
 				int newDepth = prefs.bitDepth;
 
-				if ( newResX != oldResX || newResY != oldResY || newDepth != oldDepth )
+				// A size change applies at once (the display mode or the window), so it needs no "next mission" notice.
+				if ( newDepth != oldDepth )
 				{
 					LogisticsOneButtonDialog::instance()->setText( IDS_SWAP_RESOLUTION_WARNING, IDS_DIALOG_OK, IDS_DIALOG_OK );
 					LogisticsOneButtonDialog::instance()->begin();
@@ -1196,6 +1195,9 @@ void OptionsGraphics::end()
 	{
 		long actualSel = -1;
         gosASSERT(numResolutionModes > sel);
+        // A size the player changes here is a deliberate pick: it carries the mark, so a chosen 800x600 stays and is not read as the old default.
+        if ( prefs.resolutionX != resolutionModes[sel].xRes || prefs.resolutionY != resolutionModes[sel].yRes )
+            prefs.resolutionPicked = true;
         prefs.resolutionX = resolutionModes[sel].xRes;
         prefs.resolutionY = resolutionModes[sel].yRes;
         prefs.bitDepth = resolutionModes[sel].bitDepth;

@@ -28,17 +28,16 @@ namespace mc2vk { void setFsrBelowNative(bool on); }   // GameOS/gameos/vk_upsca
 
 #include "Gates/preferences_legacy.h"
 #include "../GameOS/gameos/fullscreen_transition.h"
+#include "../GameOS/gameos/early_cfg.h"
 extern long GameVisibleVertices;
 
 namespace {
 // FULLSCREEN-RES: the display refused a resolution (or the fullscreen entry): forget the unapplied size and keep the one really in effect.
 void onModeFailure(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH) {
-	const mc2::present::SavedSize keep = mc2::present::reconcileSavedSize(prefs.resolutionX, prefs.resolutionY, refusedW, refusedH, drawW, drawH);
-	if (!keep.changed) return;
-	prefs.resolutionX = keep.w;
-	prefs.resolutionY = keep.h;
-	prefs.save();
-	gos_SetSavedResolution(static_cast<DWORD>(keep.w), static_cast<DWORD>(keep.h));
+	prefs.dropRefusedSize(refusedW, refusedH, drawW, drawH);
+	// Also when nothing changed (a script's set_option resolution never touched prefs): the renderer's saved size goes back to the setting.
+	const auto pick = mc2::earlycfg::savedPick(prefs.resolutionX, prefs.resolutionY, prefs.resolutionPicked);
+	gos_SetSavedResolution(static_cast<DWORD>(pick.w), static_cast<DWORD>(pick.h));
 }
 }
 
@@ -140,7 +139,9 @@ int CPrefs::applyPrefs(bool applyRes) {
 		if ((renderer != 0) && (renderer != 3))
 			localRenderer = 0;
 
-		gos_SetSavedResolution(this->resolutionX, this->resolutionY);   // the size every fullscreen entry applies, boot included
+		// The size every fullscreen entry applies, boot included: the player's pick, else 0,0 (desktop size); the rule of the early reader.
+		const auto pick = mc2::earlycfg::savedPick(this->resolutionX, this->resolutionY, this->resolutionPicked);
+		gos_SetSavedResolution(static_cast<DWORD>(pick.w), static_cast<DWORD>(pick.h));
 		bool localFullScreen = fullScreen;
 		bool localWindow = !fullScreen;
 		if (Environment.fullScreen && fullScreen)

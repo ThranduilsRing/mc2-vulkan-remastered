@@ -517,3 +517,267 @@ TEST_CASE("Preferences/engine-row keys round-trip and a default file is left byt
     const auto oldSnap = preferenceSnapshot(o, oldRender);
     CHECK(rewritePreferences(old, oldSnap, oldSnap) == old);
 }
+
+// FULLSCREEN-RES: the saved resolution through the real CPrefs load, save and reload, and the production fullscreen transitions over a model of SDL.
+#include "fullscreen_model.h"
+#include "early_cfg.h"
+namespace {
+namespace fsm = mc2::present;
+using mc2::present::model::FakeSdl;
+
+// A scratch install: options.cfg in a temporary directory and the real global prefs, restored on exit.
+struct FsInstall {
+    std::filesystem::path original, scratch;
+    mc2::options::Preferences runtime;
+    CPrefs previous;
+    explicit FsInstall(const std::string& cfgText)
+        : original(std::filesystem::current_path()), runtime(mc2::options::runtimePreferences()), previous(prefs) {
+        scratch = std::filesystem::temp_directory_path() / ("mc2-fsres-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        std::filesystem::create_directory(scratch);
+        std::filesystem::current_path(scratch);
+        write(cfgText);
+        prefs = CPrefs{};
+        REQUIRE(prefs.load() == 0);
+    }
+    ~FsInstall() { prefs = previous; mc2::options::runtimePreferences() = runtime; std::filesystem::current_path(original); std::filesystem::remove_all(scratch); }
+    static void write(const std::string& text) { std::ofstream file("options.cfg", std::ios::binary); file << text; }
+    static std::string readText() { return mc2::options::cfg::readTextFile("options.cfg"); }
+    static CPrefs reload() { CPrefs p; REQUIRE(p.load() == 0); return p; }
+};
+
+std::string cfgWith(const char* body) { return std::string("FITini\r\n[MechCommander2]\r\n") + body + "FITend\r\n"; }
+
+// One process lifetime: the glue of gos_render.cpp (create, show, verify, replay, toggle, options apply) and prefs.cpp (hook), over FakeSdl.
+struct FsRun {
+    FakeSdl sdl;
+    unsigned gosW = 0, gosH = 0;       // the renderer's saved size (gos_SetSavedResolution)
+    bool envFull = false, hookSet = false;
+    fsm::StartupFailure startup;
+    int reports = 0;
+
+    void hook(unsigned rw, unsigned rh, unsigned dw, unsigned dh) {   // prefs.cpp onModeFailure
+        ++reports;
+        prefs.dropRefusedSize(rw, rh, dw, dh);
+        const auto pick = mc2::earlycfg::savedPick(prefs.resolutionX, prefs.resolutionY, prefs.resolutionPicked);
+        gosW = static_cast<unsigned>(pick.w); gosH = static_cast<unsigned>(pick.h);
+    }
+    void report(unsigned rw, unsigned rh, unsigned dw, unsigned dh) { if (hookSet) hook(rw, rh, dw, dh); }
+    void complete(bool want, const fsm::FsResult& r) {   // complete_fullscreen_request
+        const fsm::FsCompletion c = fsm::completeFullscreenRequest(want, r);
+        if (c.reconcileEnvironment) envFull = c.fullscreen;
+        if (c.report) report(gosW, gosH, c.drawW, c.drawH);
+    }
+    bool enter() { const fsm::FsResult r = fsm::enterFullscreen(sdl, gosW, gosH); complete(true, r); return r.ok; }
+
+    // create_window + show_window + the verify, from the options.cfg text exactly as initResolutionFromConfig reads it
+    void boot(bool windowedHint = false) {
+        const auto cfg = mc2::earlycfg::parseStartup(FsInstall::readText());
+        const auto pick = mc2::earlycfg::savedPick(cfg.width, cfg.height, cfg.picked);
+        gosW = static_cast<unsigned>(pick.w); gosH = static_cast<unsigned>(pick.h);
+        const bool createdFullscreen = cfg.fullscreen && !windowedHint;
+        sdl.full = createdFullscreen; sdl.shown = false;
+        sdl.createW = cfg.width > 0 ? static_cast<unsigned>(cfg.width) : 800; sdl.createH = cfg.height > 0 ? static_cast<unsigned>(cfg.height) : 600;
+        const fsm::FsApply created = fsm::applyAtCreation(sdl, createdFullscreen, gosW, gosH);
+        sdl.show();
+        if (createdFullscreen) fsm::verifyBootFullscreen(sdl, created, gosW, gosH, startup);
+        envFull = createdFullscreen;
+    }
+    // CPrefs::applyPrefs: the hook is set (the held startup failure is delivered), then set_window_fullscreen replays FullScreen
+    void applyPrefs() {
+        hookSet = true;
+        startup.deliver([this](unsigned a, unsigned b, unsigned c, unsigned d) { hook(a, b, c, d); });
+        const auto pick = mc2::earlycfg::savedPick(prefs.resolutionX, prefs.resolutionY, prefs.resolutionPicked);
+        gosW = static_cast<unsigned>(pick.w); gosH = static_cast<unsigned>(pick.h);
+        if (prefs.fullScreen && !sdl.full) enter();
+    }
+    // OptionsXScreen YES: the pick is saved first, then the live apply (gos_ApplyOptionsResolution + resize_window)
+    bool optionsApply(unsigned w, unsigned h, bool fullScreen) {
+        prefs.resolutionPicked = true; prefs.resolutionX = static_cast<long>(w); prefs.resolutionY = static_cast<long>(h); prefs.fullScreen = fullScreen;
+        REQUIRE(prefs.save().has_value());
+        gosW = w; gosH = h;
+        bool applied = true;
+        switch (fsm::planPhysicalResize(sdl.full, true, w, h, sdl.dW, sdl.dH, sdl.offers(w, h))) {
+            case fsm::PhysResizeAction::SetWindowSize: sdl.winW = w; sdl.winH = h; break;
+            case fsm::PhysResizeAction::DesktopMode: { const auto r = fsm::changeFullscreenMode(sdl, nullptr); applied = r.ok; if (!r.ok) report(w, h, r.drawW, r.drawH); break; }
+            case fsm::PhysResizeAction::DisplayMode: { const fsm::FsMode m{w, h}; const auto r = fsm::changeFullscreenMode(sdl, &m); applied = r.ok; if (!r.ok) report(w, h, r.drawW, r.drawH); break; }
+            case fsm::PhysResizeAction::Keep: { applied = false; unsigned dw, dh; sdl.drawable(&dw, &dh); report(w, h, dw, dh); break; }
+        }
+        toggle(fullScreen);
+        return applied;
+    }
+    void toggle(bool want) {
+        envFull = want;
+        if (want && !sdl.full) enter();
+        else if (!want) sdl.full = false;
+    }
+    unsigned drawW() { unsigned w, h; sdl.drawable(&w, &h); return w; }
+    unsigned drawH() { unsigned w, h; sdl.drawable(&w, &h); return h; }
+};
+}
+
+TEST_CASE("FullscreenRes/a fresh install's file (FullScreen, no size) starts at desktop size, in no exclusive mode, and writes no size") {
+    const std::string hiprefs = cfgWith("b FullScreen = TRUE\r\n");
+    FsInstall in(hiprefs);
+    const auto cfg = mc2::earlycfg::parseStartup(hiprefs);
+    CHECK(cfg.fullscreen); CHECK(cfg.width == 0); CHECK(cfg.height == 0);
+    FsRun run; run.boot(); run.applyPrefs();
+    CHECK(run.sdl.exactCalls == 0);
+    CHECK_FALSE(run.sdl.hasMode);
+    CHECK(run.drawW() == 3840u); CHECK(run.drawH() == 2160u); CHECK(run.sdl.full);
+    CHECK(run.reports == 0);
+    CHECK(FsInstall::readText() == hiprefs);   // nothing written: the desktop size is not a pick
+}
+
+TEST_CASE("FullscreenRes/the pick rule through the real load and save: absent, 800x600 without the mark, 800x600 marked, 1920x1080 unmarked") {
+    struct Row { const char* body; long x, y; bool picked; long wantW, wantH; };
+    const Row rows[] = {
+        {"b FullScreen = TRUE\r\n", 800, 600, false, 0, 0},                                                   // no key: the built-in default
+        {"l ResolutionX = 800\r\nl ResolutionY = 600\r\nb FullScreen = TRUE\r\n", 800, 600, false, 0, 0},     // what v0.4-beta wrote on every save
+        {"l ResolutionX = 800\r\nl ResolutionY = 600\r\nb ResolutionPicked = TRUE\r\nb FullScreen = TRUE\r\n", 800, 600, true, 800, 600},
+        {"l ResolutionX = 1920\r\nl ResolutionY = 1080\r\nb FullScreen = TRUE\r\n", 1920, 1080, false, 1920, 1080},   // harness installs store sizes without the mark
+    };
+    for (const Row& row : rows) {
+        INFO(row.body);
+        const std::string text = cfgWith(row.body);
+        FsInstall in(text);
+        CHECK(prefs.resolutionX == row.x); CHECK(prefs.resolutionY == row.y); CHECK(prefs.resolutionPicked == row.picked);
+        const auto early = mc2::earlycfg::parseStartup(text);                 // the reader before the window exists
+        const auto a = mc2::earlycfg::savedPick(early.width, early.height, early.picked);
+        const auto b = mc2::earlycfg::savedPick(prefs.resolutionX, prefs.resolutionY, prefs.resolutionPicked);   // the reader in CPrefs::applyPrefs
+        CHECK(a.w == row.wantW); CHECK(a.h == row.wantH); CHECK(b.w == a.w); CHECK(b.h == a.h);
+        REQUIRE(prefs.save().has_value());                                     // load, save, load again: the same size and the same file
+        CHECK(FsInstall::readText() == text);
+        const CPrefs again = FsInstall::reload();
+        const auto c = mc2::earlycfg::savedPick(again.resolutionX, again.resolutionY, again.resolutionPicked);
+        CHECK(c.w == a.w); CHECK(c.h == a.h);
+    }
+}
+
+TEST_CASE("FullscreenRes/a stored 800x600 starts at desktop size and a picked 800x600 starts at 800x600") {
+    {
+        FsInstall in(cfgWith("l ResolutionX = 800\r\nl ResolutionY = 600\r\nb FullScreen = TRUE\r\n"));
+        FsRun run; run.boot(); run.applyPrefs();
+        CHECK(run.drawW() == 3840u); CHECK(run.reports == 0);
+    }
+    {
+        FsInstall in(cfgWith("l ResolutionX = 800\r\nl ResolutionY = 600\r\nb ResolutionPicked = TRUE\r\nb FullScreen = TRUE\r\n"));
+        FsRun run; run.boot(); run.applyPrefs();
+        CHECK(run.drawW() == 800u); CHECK(run.drawH() == 600u); CHECK(run.reports == 0);
+    }
+}
+
+TEST_CASE("FullscreenRes/BH-2a: a picked fullscreen resolution survives a restart") {
+    FsInstall in(cfgWith("l ResolutionX = 1920\r\nl ResolutionY = 1080\r\nb ResolutionPicked = TRUE\r\nb FullScreen = TRUE\r\n"));
+    FsRun run; run.boot(); run.applyPrefs();      // the window is created fullscreen: the replay is not where the mode gets applied
+    CHECK(run.drawW() == 1920u); CHECK(run.drawH() == 1080u); CHECK(run.sdl.full); CHECK(run.envFull);
+}
+
+TEST_CASE("FullscreenRes/BH-2b: resolution and FULLSCREEN picked together reach the display, and survive the restart") {
+    FsInstall in(cfgWith("b FullScreen = FALSE\r\n"));
+    FsRun run; run.boot(); run.applyPrefs();
+    run.optionsApply(1920, 1080, true);
+    CHECK(run.drawW() == 1920u); CHECK(run.drawH() == 1080u); CHECK(run.sdl.full); CHECK(run.envFull);
+    prefs = CPrefs{}; REQUIRE(prefs.load() == 0);   // restart
+    FsRun again; again.boot(); again.applyPrefs();
+    CHECK(again.drawW() == 1920u); CHECK(again.drawH() == 1080u); CHECK(again.sdl.full);
+}
+
+TEST_CASE("FullscreenRes/BH-2c: re-entering fullscreen does not use the previous exclusive size") {
+    FsInstall in(cfgWith("b FullScreen = FALSE\r\n"));
+    FsRun run; run.boot(); run.applyPrefs();
+    run.optionsApply(1920, 1080, true);
+    CHECK(run.drawW() == 1920u);
+    run.optionsApply(1920, 1080, false);
+    run.optionsApply(2560, 1440, true);
+    CHECK(run.drawW() == 2560u); CHECK(run.drawH() == 1440u); CHECK(run.sdl.full);
+}
+
+TEST_CASE("FullscreenRes/a saved size missing from the mode list: the boot shows desktop size and options.cfg stops holding the refused size") {
+    FsInstall in(cfgWith("l ResolutionX = 1600\r\nl ResolutionY = 900\r\nb FullScreen = TRUE\r\n"));
+    FsRun run; run.boot();
+    CHECK(run.startup.pending);              // the hidden window reported 1600x900; the verify after the show read the real desktop size
+    run.applyPrefs();                        // the replay finds the window already fullscreen and skips the entry; the hook delivers the held failure
+    CHECK_FALSE(run.startup.pending);
+    CHECK(run.reports == 1);
+    CHECK(prefs.resolutionX == 3840); CHECK(prefs.resolutionY == 2160);
+    const CPrefs onDisk = FsInstall::reload();
+    CHECK(onDisk.resolutionX == 3840); CHECK(onDisk.resolutionY == 2160);   // the saved file no longer holds the refused size
+    CHECK(run.drawW() == 3840u);
+}
+
+TEST_CASE("FullscreenRes/a listed size the driver refuses when the window is shown: desktop fullscreen, the refused size is not kept") {
+    FsInstall in(cfgWith("l ResolutionX = 1920\r\nl ResolutionY = 1080\r\nb FullScreen = TRUE\r\n"));
+    FsRun run; run.sdl.refuseExclusiveOnShow = true; run.boot(); run.applyPrefs();
+    CHECK(run.sdl.full); CHECK(run.drawW() == 3840u);
+    CHECK(FsInstall::reload().resolutionX == 3840);
+}
+
+TEST_CASE("FullscreenRes/a mode SDL refuses is restored in preferences and in options.cfg, also after a restart") {
+    FsInstall in(cfgWith("l ResolutionX = 1920\r\nl ResolutionY = 1080\r\nb ResolutionPicked = TRUE\r\nb FullScreen = TRUE\r\n"));
+    FsRun run; run.boot(); run.applyPrefs();
+    run.sdl.refuseSet = true;
+    CHECK_FALSE(run.optionsApply(2560, 1440, true));
+    CHECK(run.drawW() == 1920u); CHECK(prefs.resolutionX == 1920);
+    CHECK(FsInstall::reload().resolutionX == 1920); CHECK(FsInstall::reload().resolutionY == 1080);
+    prefs = CPrefs{}; REQUIRE(prefs.load() == 0);
+    FsRun restart; restart.boot(); restart.applyPrefs();
+    CHECK(restart.drawW() == 1920u);
+}
+
+TEST_CASE("FullscreenRes/an advertised mode the driver rejects: still fullscreen at the working size, and the next entry retries the working size") {
+    FsInstall in(cfgWith("l ResolutionX = 1920\r\nl ResolutionY = 1080\r\nb ResolutionPicked = TRUE\r\nb FullScreen = TRUE\r\n"));
+    FsRun run; run.boot(); run.applyPrefs();
+    run.sdl.rejectsWidth = 2560;
+    CHECK_FALSE(run.optionsApply(2560, 1440, true));
+    CHECK(run.sdl.full); CHECK(run.drawW() == 1920u); CHECK(run.drawH() == 1080u);
+    CHECK(prefs.resolutionX == 1920); CHECK(FsInstall::reload().resolutionX == 1920);
+    run.sdl.rejectsWidth = 0;
+    run.toggle(false); run.toggle(true);
+    CHECK(run.drawW() == 1920u); CHECK(run.sdl.full);
+}
+
+TEST_CASE("FullscreenRes/a failed entry never saves the window's size as the resolution, and the saved FullScreen setting stays") {
+    FsInstall in(cfgWith("l ResolutionX = 1920\r\nl ResolutionY = 1080\r\nb ResolutionPicked = TRUE\r\nb FullScreen = TRUE\r\n"));
+    FsRun run; run.sdl.refuseFullscreen = true; run.sdl.winW = 1412; run.sdl.winH = 803;
+    run.boot(true); run.applyPrefs();        // windowed start, the replay asks for fullscreen and the display refuses
+    CHECK_FALSE(run.sdl.full); CHECK_FALSE(run.envFull);
+    CHECK(prefs.resolutionX == 1920); CHECK(prefs.resolutionY == 1080);
+    const CPrefs onDisk = FsInstall::reload();
+    CHECK(onDisk.resolutionX == 1920); CHECK(onDisk.resolutionY == 1080); CHECK(onDisk.fullScreen);
+}
+
+TEST_CASE("FullscreenRes/a deferred entry that fails reconciles Environment.fullScreen like the immediate toggle") {
+    FsInstall in(cfgWith("l ResolutionX = 1920\r\nl ResolutionY = 1080\r\nb ResolutionPicked = TRUE\r\nb FullScreen = TRUE\r\n"));
+    FsRun run; run.sdl.refuseFullscreen = true;
+    run.boot(true); run.envFull = true; run.applyPrefs();   // requested without foreground ownership
+    CHECK_FALSE(run.envFull);
+    CHECK(prefs.resolutionX == 1920);
+}
+
+TEST_CASE("FullscreenRes/a size the display does not offer enters at the desktop size and is not kept") {
+    FsInstall in(cfgWith("b FullScreen = FALSE\r\n"));
+    FsRun run; run.sdl.has1440 = false; run.boot(); run.applyPrefs();
+    run.optionsApply(2560, 1440, true);
+    CHECK(run.drawW() == 3840u);
+    CHECK(prefs.resolutionX == 3840); CHECK(FsInstall::reload().resolutionX == 3840);
+}
+
+TEST_CASE("FullscreenRes/a canvas request never reaches the fullscreen surface or the saved size") {
+    FsInstall in(cfgWith("l ResolutionX = 1920\r\nl ResolutionY = 1080\r\nb ResolutionPicked = TRUE\r\nb FullScreen = TRUE\r\n"));
+    FsRun run; run.boot(); run.applyPrefs();
+    const int modeCalls = run.sdl.setModeCalls, fsCalls = run.sdl.setFullscreenCalls;
+    const fsm::ScreenModePlan p = fsm::planScreenMode(true, false, 800, 600, 800, 600);   // the 800x600 canvas the menus send
+    CHECK(p.physW == 0);
+    CHECK(run.sdl.setModeCalls == modeCalls); CHECK(run.sdl.setFullscreenCalls == fsCalls);
+    CHECK(run.drawW() == 1920u); CHECK(prefs.resolutionX == 1920);
+}
+
+TEST_CASE("FullscreenRes/a refused size is dropped only while the setting still holds it") {
+    FsInstall in(cfgWith("l ResolutionX = 2560\r\nl ResolutionY = 1440\r\nb ResolutionPicked = TRUE\r\n"));
+    CHECK_FALSE(prefs.dropRefusedSize(1920, 1080, 3840, 2160));   // a later pick is not overwritten
+    CHECK(prefs.resolutionX == 2560);
+    CHECK_FALSE(prefs.dropRefusedSize(2560, 1440, 0, 0));         // a window that is not fullscreen reports no size
+    CHECK(FsInstall::reload().resolutionX == 2560);
+    CHECK(prefs.dropRefusedSize(2560, 1440, 1920, 1080));
+    CHECK(FsInstall::reload().resolutionX == 1920);
+}

@@ -19,6 +19,7 @@ template<class P, class F> void forEachPreference(P& p, F&& f) {
     f("Rasterizer", p.renderer, 'l');
     f("ResolutionX", p.resolutionX, 'l');
     f("ResolutionY", p.resolutionY, 'l');
+    f("ResolutionPicked", p.resolutionPicked, 'b');
     f("FullScreen", p.fullScreen, 'b');
     f("useLeftRightMouseProfile", p.useLeftRightMouseProfile, 'b');
     f("WaypointToggle", p.waypointToggle, 'b');

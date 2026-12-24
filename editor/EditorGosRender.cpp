@@ -546,7 +546,7 @@ void limit_editor_frame()
 
 
 //==============================================================================
-bool resize_window(RenderWindowHandle rw_handle, int width, int height)
+bool resize_window(RenderWindowHandle rw_handle, int width, int height, bool /*fullscreenMode*/)
 {
     RenderWindow* rw = (RenderWindow*)rw_handle;
     assert(rw);
