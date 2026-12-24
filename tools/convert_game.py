@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT))
 
 PACKAGES = {"numpy": "numpy", "PIL": "Pillow"}
 WORK = "_converting"          # in mods/: no mod.json in it, so the game does not see it
+TEXTURES = "_converting_textures"   # kept between runs, so that a second one downloads nothing
 MARK = "made-by-convert_game.txt"
 KINDS = (".fit", ".pak", ".csv", ".ini", ".tgl", ".agl", ".ase", ".tga", ".abl", ".abi", ".glb")
 GAMES = {
@@ -147,15 +148,15 @@ def stock_view(game: Path, out: Path) -> Path:
 
 
 def make_mc1(old: Path, game: Path, work: Path, say) -> None:
+    os.environ["MC2_POLYHAVEN_CACHE"] = str(game / "mods" / TEXTURES)   # read by the helper processes too
     from tools.mc1_convert import campaign_emit, install_pool, polyhaven_fetch
     mods, stock, port = game / "mods", work / "stock", work / "port"
     say("reading this game's own data")
     stock_view(game, stock)
     unpack(mods / "compat-core/mod.mc2pak", work / "models", ("data/tgl/",))
     say("ten ground textures from polyhaven.com (free, CC0), about 40 MB, once")
-    polyhaven_fetch.DEFAULT_CACHE = mods / MARK_CACHE
     try:
-        polyhaven_fetch.fetch_used(mods / MARK_CACHE, lambda s: print(s, flush=True))
+        polyhaven_fetch.fetch_used(mods / TEXTURES, lambda s: print(s, flush=True))
     except OSError as e:
         raise Stop(f"The download from polyhaven.com failed ({e}). Is this PC online? Start me again later: what is already here stays.") from e
     say("'Mechs, vehicles and their weapons")
@@ -166,7 +167,8 @@ def make_mc1(old: Path, game: Path, work: Path, say) -> None:
     install_pool.main(["--install", str(port), "--mc1", str(old), "--scenario", "all", *pools, "--stock", str(stock),
                        "--variant-base", str(mods / "mc2x-compat")])
     say("the 43 missions (this takes longest)")
-    campaign_emit.convert_campaign(old, ["base", "dm"], stock / "data", work / "conv/data/missions", port, stock_root=stock, terrain_look="tinted")
+    campaign_emit.convert_campaign(old, ["base", "dm"], stock / "data", work / "conv/data/missions", port, stock_root=stock,
+                                   workers=max(1, min(4, (os.cpu_count() or 2) // 2)), say=say, terrain_look="tinted")
     say("campaign, shop, pilots and screens")
     campaign_emit.build_mod(old, [work / "conv"], port, stock, [mods / "mco-compat", mods / "mc2x-compat"], work / "out/mc1_campaign", mods)
 
@@ -179,9 +181,6 @@ def make_mw4(old: Path, game: Path, work: Path, say) -> None:
     for only, text in (("mechs", "'Mechs"), ("objects", "buildings and trees"), ("vehicles", "vehicles"), ("campaign", "the campaign's missions")):
         say(text)
         pack.main([*base, only])
-
-
-MARK_CACHE = "_converting_textures"   # kept between runs, so that a second one downloads nothing
 
 
 def put_in_place(work: Path, mods: Path, names) -> None:
@@ -217,12 +216,19 @@ class Tee:
 
 def run(kind: str, old: Path, game: Path) -> None:
     mods, g, start = game / "mods", GAMES[kind], time.monotonic()
-    work, log = mods / WORK, mods / f"convert_{kind}.log"
+    work, log = mods / f"{WORK}_{kind}", mods / f"convert_{kind}.log"
     if work.exists() and not (work / MARK).is_file():
         raise Stop(f"{work} is in my way and not mine. Move it away, then start me again.")
+    if work.exists():
+        try:
+            work.rename(work)   # Windows refuses this while another run holds its mark open
+        except OSError as e:
+            raise Stop("Another window is making this campaign already. Wait for it, or close it and start me again.") from e
     clean(work)
     work.mkdir(parents=True)
-    (work / MARK).write_text("Work folder of tools/convert_game.py. It can be deleted when the tool is not running.\n", encoding="utf-8")
+    mark = open(work / MARK, "w", encoding="utf-8")
+    mark.write("Work folder of tools/convert_game.py. It can be deleted when the tool is not running.\n")
+    mark.flush()
 
     def say(text: str) -> None:
         print(f"[{int(time.monotonic() - start) // 60:3d} min] {text}", file=sys.__stdout__, flush=True)
@@ -237,6 +243,7 @@ def run(kind: str, old: Path, game: Path) -> None:
                 traceback.print_exc(file=out)
                 raise Stop(f"The conversion stopped: {type(e).__name__}: {str(e)[:300]}\nNothing in the game was changed. The whole story: {log}") from e
     finally:
+        mark.close()
         clean(work)
     print(f"\nDone in {int(time.monotonic() - start) // 60} minutes. New in {mods}: {', '.join(g['mods'])}.\n"
           "Start the game, New Campaign, and choose it there. It is made from your own copy: do not share these folders.")

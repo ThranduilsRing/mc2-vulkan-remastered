@@ -8,7 +8,10 @@ mis0506 is off the chain: it is converted as a standalone extra and left out of 
 
 from __future__ import annotations
 
+import contextlib
 import re
+import shutil
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -97,9 +100,10 @@ def campaign_file_text(key: str, entries: list[Entry], texts: dict[str, tuple[st
 
 def convert_campaign(mc1_root: Path, keys: list[str], template_root: Path, out_missions: Path,
                      install_root: Path | None, stand_ins: dict | None = None, stock_root: Path | None = None,
-                     **look) -> list[dict]:
+                     workers: int = 1, say=lambda text: None, **look) -> list[dict]:
     """Convert every mission of the keys and write data/campaign/<key>.fit next to out_missions.
-    Refuses before converting anything when any mission lacks content in the install."""
+    Refuses before converting anything when any mission lacks content in the install. With `workers` over 1 that many missions are
+    converted at a time, each into a folder of its own; `say` gets a line for each one that is done."""
     import json
     from .emit import load_stand_ins
     stand_ins = stand_ins or load_stand_ins(mc1_root)
@@ -110,13 +114,27 @@ def convert_campaign(mc1_root: Path, keys: list[str], template_root: Path, out_m
     if problems:
         raise ConvertError(f"{len(problems)} mission(s) lack content in the target install:\n  " + "\n  ".join(problems))
     mfst = Mc1Fst.open(Path(mc1_root) / "MISSION.FST")
+    todo = [e for entries in plan.values() for e in entries]
+    apart = out_missions.parent.parent / "one_by_one"
+    outs = [apart / e.stem / "missions" if workers > 1 else out_missions for e in todo]
+    jobs = [((mc1_root, e.scenario, template_root, out),
+             dict(look, stand_ins=stand_ins, stem=e.stem, install_root=install_root, stock_root=stock_root)) for e, out in zip(todo, outs)]
     results = []
+    with ProcessPoolExecutor(workers) if workers > 1 else contextlib.nullcontext() as pool:
+        futures = [pool.submit(convert_mission, *a, **kw) for a, kw in jobs] if pool else []
+        try:
+            for i, (e, out) in enumerate(zip(todo, outs)):
+                results.append(futures[i].result() if pool else convert_mission(*jobs[i][0], **jobs[i][1]))
+                if pool:   # in the campaign's order, so a file that several missions write is the same as with one worker
+                    shutil.copytree(out.parent, out_missions.parent, dirs_exist_ok=True)
+                    shutil.rmtree(out.parent)
+                say(f"mission {i + 1} of {len(todo)}")
+        except BaseException:
+            if pool:
+                pool.shutdown(cancel_futures=True)
+            raise
     for k, entries in plan.items():
-        texts = {}
-        for e in entries:
-            results.append(convert_mission(mc1_root, e.scenario, template_root, out_missions, stand_ins=stand_ins,
-                                           stem=e.stem, install_root=install_root, stock_root=stock_root, **look))
-            texts[e.stem] = _mission_texts(mfst, e.scenario)
+        texts = {e.stem: _mission_texts(mfst, e.scenario) for e in entries}
         camp_dir = out_missions.parent / "campaign"
         camp_dir.mkdir(parents=True, exist_ok=True)
         (camp_dir / f"{KEYS[k]}.fit").write_bytes(campaign_file_text(k, entries, texts).encode("latin-1", "replace"))
