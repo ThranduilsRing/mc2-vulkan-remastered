@@ -681,7 +681,7 @@ void grantStart()
 		while ( !v && !wanted.empty() )
 		{
 			const auto bar = wanted.find( '|' );
-			const std::string file = "/" + wanted.substr( 0, bar ) + ".csv";
+			const std::string file = PATH_SEPARATOR + wanted.substr( 0, bar ) + ".csv";
 			v = ld->getVariant( file.c_str(), static_cast<int>( f.num( "Variant" + std::to_string( i ), 0 ) ) ).transform( []( auto ref ) { return &ref.get(); } ).value_or( nullptr );
 			if ( !v ) v = ld->getVariant( file.c_str(), 0 ).transform( []( auto ref ) { return &ref.get(); } ).value_or( nullptr );
 			wanted = bar == wanted.npos ? std::string() : wanted.substr( bar + 1 );
