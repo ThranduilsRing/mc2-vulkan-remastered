@@ -1462,8 +1462,8 @@ void Building::createBuildingMarines (void) {
 //---------------------------------------------------------------------------
 
 // The cells the INTACT stock collision shape of bldg covers at its position and rotation: the vertex rule of
-// BldgAppearance::calcCellsCovered (mclib/bdactor_terrain.cpp) without its LOD swap, status or animation, so the answer
-// is the same on both PCs of a match whatever the camera drew.
+// BldgAppearance::calcCellsCovered (mclib/bdactor_terrain.cpp) without its LOD swap or status, posed by the simulation
+// animation state as that rule is, so the answer is the same on both PCs of a match whatever the camera drew.
 static long intactCellsCovered (Building* bldg, short* cellList)
 {
 	AppearanceTypePtr appearType = bldg->appearance ? bldg->appearance->getAppearanceType() : nullptr;
@@ -1474,6 +1474,10 @@ static long intactCellsCovered (Building* bldg, short* cellList)
 	if (!source)
 		return 0;
 	std::unique_ptr<TG_MultiShape> shape(source->CreateFrom());
+	struct ClearOnExit { TG_MultiShape* s; ~ClearOnExit() { s->ClearAnimation(); } } clearOnExit{shape.get()};
+	const long animState = static_cast<const Appearance&>(*bldg->appearance).unitAnim().bdAnimationState;
+	if (animState != -1)
+		bldgType->setAnimation(shape.get(), animState);
 	const glm::vec3 pos = bldg->getPosition();
 	const long cellsPerSide = Terrain::realVerticesMapSide * MAPCELL_DIM;
 	long numCoords = 0;
