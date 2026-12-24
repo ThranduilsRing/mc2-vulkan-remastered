@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include "camera_internal.h"
+#include "camera_save_restore.h"
 #include "../GameOS/gameos/gos_cull_freeze.h"
 #include "Gates/gate.h"
 #include "Gates/camera_smooth.h"
@@ -645,7 +646,7 @@ long Camera::init (FitIniFilePtr cameraFile )
 	if (cameraFromSave)
 	{
 		// A save holds the zoom as NewScale only; rebuild the altitude that produced it so the resumed camera re-saves the same bytes.
-		cameraAltitude = AltitudeMinimum + (1.0f - fileNewScale) * testMax;
+		cameraAltitude = mc2cam::altitudeFromNewScale(fileNewScale, AltitudeMinimum, testMax);
 		cameraAltitudeDesired = cameraAltitude;
 		newScaleFactor = fileNewScale;
 	}
