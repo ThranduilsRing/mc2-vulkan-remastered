@@ -2,8 +2,8 @@
 
 Normal areas are four-connected components within 30-cell sectors. Doors are
 contiguous shared sector edges; links use actual within-area shortest paths.
-No stock object's path graph is inherited. Special/destructible areas are not
-supported yet: obstacles remain blocked after destruction.
+No stock object's path graph is inherited. A special area (a bridge) gets areas
+of its own, so the engine can close them when its object falls.
 """
 from collections import deque
 import heapq
@@ -48,10 +48,13 @@ def distances(area_map, start, area):
     return found
 
 
-def global_packets(passable):
+def global_packets(passable, group=None):
+    """``group``: cells of different numbers never share an area (0 = ordinary ground)."""
     h, w = passable.shape
     if h != w or h % 30 or not 0 < h <= 3072:
         raise ValueError('MOVE requires square dimensions <= 3072 divisible by 30')
+    if group is None:
+        group = np.zeros((h, w), dtype=np.int32)
     amap = np.full((h, w), -1, dtype='<i2')
     sectors = []
     for sr in range(h//30):
@@ -71,19 +74,24 @@ def global_packets(passable):
                         for dr, dc in DIRS:
                             nr, nc = rr+dr, cc+dc
                             if (sr*30 <= nr < (sr+1)*30 and sc*30 <= nc < (sc+1)*30
-                                    and passable[nr, nc] and amap[nr, nc] == -1):
+                                    and passable[nr, nc] and amap[nr, nc] == -1
+                                    and group[nr, nc] == group[r, c]):
                                 amap[nr, nc] = area
                                 queue.append((nr, nc))
     doors = []
     # Same east/south orientation and midpoint convention as calcGlobalDoors.
     for direction in (1, 2):
-        for boundary in range(29, w-1, 30):
+        for boundary in range(w-1):
+            a, b = ((amap[:, boundary], amap[:, boundary+1]) if direction == 1
+                    else (amap[boundary], amap[boundary+1]))
+            if not np.any((a != b) & (a >= 0) & (b >= 0)):
+                continue    # inside a sector only a special area has a border
             k = 0
             while k < h:
                 r, c = (k, boundary) if direction == 1 else (boundary, k)
                 dr, dc = DIRS[direction]
                 pair = int(amap[r, c]), int(amap[r+dr, c+dc])
-                if min(pair) < 0:
+                if min(pair) < 0 or pair[0] == pair[1]:
                     k += 1
                     continue
                 start = k
@@ -137,12 +145,25 @@ def global_packets(passable):
     return packets
 
 
-def build_move(cells):
+FOOTPRINT = struct.Struct('<4h128h')      # GameObjectFootPrint, move.h
+
+
+def build_move(cells, special=()):
+    """``special``: [(the object's cell, the cells it carries)], at most 64 cells each."""
     passable = (cells & PASSABLE) != 0
-    normal = global_packets(passable)
+    group = np.zeros(cells.shape, dtype=np.int32)
+    footprints = b''
+    for i, ((r, c), covered) in enumerate(special, 1):
+        if not 0 < len(covered) <= 64 or any(group[q] or not passable[q] for q in covered):
+            raise ValueError(f'MOVE special area at {(r, c)}')
+        for q in covered:
+            group[q] = i
+        flat = [v for q in covered for v in q]
+        footprints += FOOTPRINT.pack(r, c, 0, len(covered), *flat, *[0]*(128-len(flat)))
+    normal = global_packets(passable, group)
     flying = global_packets(np.ones_like(passable))
     return (encode_move(cells)
-            + normal + normal + flying + [scalar(0), scalar(0)])
+            + normal + normal + flying + [scalar(len(special)), footprints or scalar(0)])
 
 
 def validate_move(packets, side):
@@ -203,6 +224,13 @@ def validate_move(packets, side):
         if total != nl:
             raise ValueError('MOVE link pool mismatch')
         summaries.append({'areas': na, 'doors': nd, 'links': nl})
-    if [integer(cursor), integer(cursor+1)] != [0, 0] or cursor+2 != len(packets):
+    count = integer(cursor)
+    if cursor+2 != len(packets) or len(packets[cursor+1]) != (count*FOOTPRINT.size or 4):
         raise ValueError('MOVE special-area tail mismatch')
+    ground = np.frombuffer(packets[14], '<i2').reshape(side, side)
+    for rec in FOOTPRINT.iter_unpack(packets[cursor+1]) if count else ():
+        covered = list(zip(rec[4:4+2*rec[3]:2], rec[5:5+2*rec[3]:2]))
+        own = {int(ground[q]) for q in covered}
+        if min(own) < 0 or sum(int((ground == a).sum()) for a in own) != len(covered):
+            raise ValueError('MOVE special area shares its area with other ground')
     return summaries
