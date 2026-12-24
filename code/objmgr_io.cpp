@@ -1,6 +1,7 @@
 #include "mc2_czstring.h"
 #include "save_archive.h"
 #include "content_error.h"
+#include "mission_input_guard.h"
 #include <string>
 #include "combat_clock_archive.h"
 #include "save_exactness.h"
@@ -117,14 +118,11 @@ void GameObjectManager::countTerrainObjects (PacketFile* terrainFile, long first
 
 		land->worldToTile( data->vector, tileRow, tileCol );
 
-		int blockI = tileCol/20;
-		int blockJ = tileRow/20;
-		
-		data->blockNumber = blockJ * land->blocksMapSide + blockI;
-		tileCol -= blockI * 20;
-		tileRow -= blockJ * 20;
-		
-		data->vertexNumber = tileRow * 20 + tileCol;
+		const auto block = mc2::mission_input::objectBlock(tileRow, tileCol, Terrain::realVerticesMapSide, land->blocksMapSide);
+		if (!block.inside || data->vector.x != data->vector.x || data->vector.y != data->vector.y)
+			mc2::content::error(mc2::content::Kind::MissionData, std::to_string(i).c_str(), "placed object outside the map; moved to the edge block");
+		data->blockNumber = block.block;
+		data->vertexNumber = block.vertex;
 		countObject(data);
 		
 		data++;
