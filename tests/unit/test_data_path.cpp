@@ -145,3 +145,24 @@ TEST_CASE("data_path/stock check: paks present, FSTs present, or neither")
     partial.File("data/tgl/128/a.tga");
     CHECK(mc2::platform::MissingStockFiles(partial.root).size() == 1);
 }
+
+TEST_CASE("data_path/stock message: an update zip alone or base part 1 alone names the base zips and the folder searched")
+{
+    TempTree update("stockupdate"); // what mc2-update-*.zip carries: exes, shaders, no stock content
+    for (const char* name : {"mc2.exe", "crashpad_handler.exe", "INSTALL.txt", "paks/extras.mc2pak"}) update.File(name);
+    TempTree part1("stockpart1"); // base part 1 alone: the engine config, no second part
+    part1.File("system.cfg");
+    part1.File("paks/stock.mc2pak");
+    for (const TempTree* t : {&update, &part1}) {
+        const auto missing = mc2::platform::MissingStockFiles(t->root);
+        REQUIRE(!missing.empty());
+        const std::string message = mc2::platform::StockMissingMessage(t->root, missing);
+        CHECK(message.find("mc2-base-pt1.zip") != std::string::npos);
+        CHECK(message.find("mc2-base-pt2.zip") != std::string::npos);
+        CHECK(message.find("Folder searched") != std::string::npos);
+        CHECK(message.find("Start in") != std::string::npos);
+        CHECK(message.find(t->root.string()) != std::string::npos);
+    }
+    CHECK(mc2::platform::MissingStockFiles(update.root).size() == 3);
+    CHECK(mc2::platform::MissingStockFiles(part1.root).size() == 1); // data/tgl/128 or loose.mc2pak: the part-2 content
+}
