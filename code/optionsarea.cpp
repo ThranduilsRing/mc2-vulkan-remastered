@@ -1303,7 +1303,7 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
                 if(resolutionModes[i].xRes == pick.w && resolutionModes[i].yRes == pick.h) { index = i; break; }
     }
     shownIndex = index;   // -1: no entry is the size in effect, so any selection (entry 0 too) is a deliberate pick
-    resolutionList.SelectItem(index==-1 ? 0 : index);
+    resolutionList.SelectItem(index);   // -1: nothing highlighted, so an unchanged ACCEPT saves nothing and the player's own click is the pick
 
     /*
 	if (availableMode[1])
