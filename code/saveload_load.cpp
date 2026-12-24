@@ -852,7 +852,13 @@ void Mission::loadActivateAndFinalize() {
 	ObjectManager->extractRenderSnapshots();
 	// activate() re-centres on the first mover; a resumed game keeps the camera it was saved with.
 	const glm::vec3 savedCameraPosition = eye->getPosition();
+	// activate() also resets tilt, zoom and rotation to the preset; Camera::init rebuilt them from the save.
+	glm::vec3 savedCameraView = eye->getRotation();
+	savedCameraView.z = eye->getCameraAltitude();
 	eye->activate();
+	eye->setRotation(savedCameraView);
+	eye->setCameraAltitudeDesired(savedCameraView.z);
+	eye->tiltValue(savedCameraView.x);
 	eye->setPosition(savedCameraPosition,false);
 	eye->update();
 	loadProgress = 100.f;
