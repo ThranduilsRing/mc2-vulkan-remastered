@@ -1237,6 +1237,12 @@ TEST_CASE("mech loadout/1001 a chosen chassis on a type with another name comes 
     const int heatBase = placed.chassisHeatPoints;
     CHECK(heatBase == 12);
     if (placed.sensorSystem) { SensorManager->freeSensor(placed.sensorSystem); placed.sensorSystem = nullptr; }
+    StandIn same;   // the type names this chassis, only in other capitals: no other name to keep
+    same.type.setAppearanceTypeName("MadCat-Test");
+    same.typeHandle = 1;
+    REQUIRE(same.initFromChassis(0, "madcat-test") == NO_ERR);
+    CHECK(same.chassisStem.empty());
+    if (same.sensorSystem) { SensorManager->freeSensor(same.sensorSystem); same.sensorSystem = nullptr; }
 
     auto data = std::make_unique<MechData>(mc2::save::MechRecord{}.value);
     placed.CopyTo(data.get());
