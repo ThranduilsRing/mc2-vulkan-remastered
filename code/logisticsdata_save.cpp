@@ -825,8 +825,10 @@ std::expected<void, long> LogisticsData::readSavedVariant(
 				return getComponent(item.id)->get().getType() == COMPONENT_FORM_SENSOR;
 			})) {
 			const int sensor = pChassis->getSensorID().value_or(13);
-			if (auto component = getComponent(sensor); component && component->get().getType() == COMPONENT_FORM_SENSOR)
-				saved.push_back({sensor, -3, -3 - sensor, 0, 2, 0});
+			if (auto component = getComponent(sensor); component && component->get().getType() == COMPONENT_FORM_SENSOR) {
+				const bool restore = layoutAction == mc2::mechlab_loc::SavedLayoutAction::Restore;   // else the regions give the sensor its place
+				saved.push_back({sensor, -3, -3 - sensor, restore ? 0 : -1, restore ? 2 : -1, 0});
+			}
 		}
 		auto dropped = std::move(report.dropped);   // the parts that no longer exist, found above
 		pVariant->setLoadout(saved, &report);
