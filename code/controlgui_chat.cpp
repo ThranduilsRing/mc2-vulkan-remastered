@@ -142,6 +142,8 @@ void ControlGui::latchResults()
 	const float needTime = mc2::gate::get<"MC2_SOAK_AUTOWIN_COUNTDOWN">() ? 1.5f
 		: static_cast<float>((Team::home ? Team::home->objectives.Count() : 0) + 4);
 	resultsLatch.ready = renderStatusInfo && objectiveTime > needTime;
+	const bool filmBlack = Mission::terminationCounterStarted && eye && eye->filmIsBlack();
+	resultsLatch.black = blackSeconds(resultsLatch.black, resultsLatch.ready || filmBlack, mc2::render_view::clock().dt);
 }
 
 bool ControlGui::resultsDone()

@@ -44,11 +44,11 @@ TEST_CASE("match keys: a held key writes one row, a second press writes another"
 	CHECK(log.first(DevKey::Sensors, 1.0));      // the clock started again
 }
 
-TEST_CASE("match keys: with developer keys off every key does nothing, in and out of a match")
+TEST_CASE("match keys: with developer keys off only win and lose act, outside a match")
 {
 	for (const DevKeyRow& r : devKeys) {
 		CAPTURE(r.id);
-		CHECK_FALSE(allowed(r.key, false, false));
+		CHECK(allowed(r.key, false, false) == (r.key == DevKey::CheatWin || r.key == DevKey::CheatLose));
 		CHECK_FALSE(allowed(r.key, true, false));
 		CHECK(allowed(r.key, false, true));
 	}

@@ -43,7 +43,11 @@ inline constexpr std::array<DevKeyRow, static_cast<std::size_t>(DevKey::Count)> 
 
 constexpr const DevKeyRow& row(DevKey key) { return devKeys[static_cast<std::size_t>(key)]; }
 // devKeys: may developer keys act at all (gosdebugkeys::devKeysOn); a match then narrows it to the keys that only change the picture.
-constexpr bool allowed(DevKey key, bool match, bool devKeys = true) { return devKeys && (!match || row(key).inMatch); }
+// Win and lose (three modifiers, so never by accident) end a single-player mission without that switch.
+constexpr bool allowed(DevKey key, bool match, bool devKeys = true) {
+	if (!match && (key == DevKey::CheatWin || key == DevKey::CheatLose)) return true;
+	return devKeys && (!match || row(key).inMatch);
+}
 
 // One log row per press: a held key asks again within this many seconds and stays quiet.
 class PressLog {

@@ -128,6 +128,8 @@ void ControlGui::renderCaptions()
 
 void ControlGui::renderSimSpeedButton()
 {
+	// ImGui is drawn above the results page and its fade to black, so the button leaves with the HUD.
+	if (renderStatusInfo) return;
 	// Clean screenshots suppress the legacy HUD batch, not ImGui windows.
 	if (!drawGUIOn || gos::visual_capture::cleanFrame()) return;
 	// This square belongs to specialist orders while such a unit is selected.
