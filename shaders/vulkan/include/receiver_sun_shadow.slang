@@ -402,7 +402,6 @@ float rtSunMoverHardVisibility(SunRing g) { return rtSunMoverRayBlocked(g.origin
 // the other twelve. selfHard (a mech receiving its own shadow, owner 12-08) and sunMoverSoft = 0 keep the one hard ray along the true sun direction.
 float rtSunMoverVisibilityEx(SunRing g, bool selfHard) {
     uint mask = ((sunParams.sunMoversPresent & 1u) != 0u ? 0x02u : 0u) | ((sunParams.sunMoversPresent & 2u) != 0u ? 0x20u : 0u);
-    RT_CENSUS_IF(mask != 0u, RT_CENSUS_MOVER_RAY);
     if (mask == 0u) return 1.0;
     if (selfHard || sunParams.sunMoverSoft <= 0.0) return rtSunMoverRayBlockedMask(g.origin, g.L, mask) ? 0.0 : 1.0;
     g.tanT *= sunParams.sunMoverSoft;
