@@ -33,9 +33,9 @@ extern long GameVisibleVertices;
 
 namespace {
 // FULLSCREEN-RES: the display refused a resolution (or the fullscreen entry): forget the unapplied size and keep the one really in effect.
+void saveSizeInRenderer(unsigned w, unsigned h) { gos_SetSavedResolution(static_cast<DWORD>(w), static_cast<DWORD>(h)); }
 void onModeFailure(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH) {
-	const auto pick = prefs.modeFailed(refusedW, refusedH, drawW, drawH);
-	gos_SetSavedResolution(static_cast<DWORD>(pick.first), static_cast<DWORD>(pick.second));
+	prefs.onModeFailure(refusedW, refusedH, drawW, drawH, saveSizeInRenderer);
 }
 }
 
@@ -138,8 +138,7 @@ int CPrefs::applyPrefs(bool applyRes) {
 			localRenderer = 0;
 
 		// The size every fullscreen entry applies, boot included: the player's pick, else 0,0 (desktop size); the rule of the early reader.
-		const auto pick = savedFullscreenSize();
-		gos_SetSavedResolution(static_cast<DWORD>(pick.first), static_cast<DWORD>(pick.second));
+		handSavedSize(saveSizeInRenderer);
 		bool localFullScreen = fullScreen;
 		bool localWindow = !fullScreen;
 		if (Environment.fullScreen && fullScreen)
