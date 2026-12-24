@@ -144,17 +144,14 @@ void TG_AnimateShape::SaveBinaryCopy (mc2::czstring fileName)
 	binFile.writeInt(CURRENT_ANIM_VERSION);
 	
 	//ListOfAnimations
-	actualCount = 0;
-	if (count)
+	int namedTracks = 0;	//A node without animation data has a track named NONE.
+	for (long i=0;i<count;i++)
 	{
- 		for (long i=0;i<count;i++)
-		{
-			if (S_stricmp(listOfAnimation[i].nodeId,"NONE") != 0)
-				actualCount++;
-		}
+		if (S_stricmp(listOfAnimation[i].nodeId,"NONE") != 0)
+			namedTracks++;
 	}
 
-	binFile.writeInt(actualCount);
+	binFile.writeInt(namedTracks);
 
 	//ListOfAnimations
 	if (count)
@@ -171,7 +168,7 @@ void TG_AnimateShape::destroy (void)
 	bindingId_ = nextAnimationBindingId();
 	std::vector<TG_Animation>().swap(animationStore);
 	listOfAnimation = nullptr;
-	count = actualCount = 0;
+	count = 0;
 }
 
 FilePtr tglLogFile = static_cast<FilePtr>(nullptr);
@@ -316,7 +313,6 @@ long TG_AnimateShape::LoadTGMultiShapeAnimationFromASE (mc2::czstring fileName, 
 	
 		//----------------------------------------------------------------------------
 		// Scan the Nodes.
-		actualCount = 0;
 		bool countUp = false;
 		for (long i=0;i<count;i++)
 		{
@@ -389,7 +385,6 @@ long TG_AnimateShape::LoadTGMultiShapeAnimationFromASE (mc2::czstring fileName, 
 					if (animScan)
 					{
 						countUp = true;
-						actualCount++;
 						animScan += strlen(ASE_ANIM_POS_HEADER);
 		
 						//-----------------------------------------------------------
@@ -462,7 +457,6 @@ long TG_AnimateShape::LoadTGMultiShapeAnimationFromASE (mc2::czstring fileName, 
 					if (animScan)
 					{
 						countUp = true;
-						actualCount++;
 						animScan += strlen(ASE_ANIM_ROT_HEADER);
 		
 						//-----------------------------------------------------------

@@ -1121,15 +1121,14 @@ void MapData::setOverlayTile (long block, long vertex, long offset)
 }	
 
 //---------------------------------------------------------------------------
-void MapData::setOverlay( long indexY, long indexX, Overlays type, DWORD offset )
+void MapData::setOverlay (long row, long col, Overlays kind, DWORD tileOffset)
 {
-	long index = indexX + indexY * Terrain::realVerticesMapSide;
+	// The high word of textureData is the overlay, the low word the base texture.
+	PostcompVertexPtr vertex = &blocks[col + row * Terrain::realVerticesMapSide];
+	vertex->textureData &= 0x0000ffff;
+	vertex->textureData |= Terrain::terrainTextures->getOverlayHandle( kind, tileOffset );
 
-	PostcompVertexPtr ourBlock = &blocks[index];
-	ourBlock->textureData &= 0x0000ffff;
-	ourBlock->textureData |= Terrain::terrainTextures->getOverlayHandle( type, offset );
-	
-	setTerrain(indexY,indexX,-1);
+	setTerrain(row,col,-1);		// same terrain, but the tile and its neighbours get new textures
 }
 
 //---------------------------------------------------------------------------
@@ -1299,14 +1298,14 @@ long MapData::getTerrain( long tileR, long tileC )
 }
 
 //---------------------------------------------------------------------------
-void MapData::getOverlay( long tileR, long tileC, Overlays& type, DWORD& Offset )
+void MapData::getOverlay (long row, long col, Overlays& kind, DWORD& tileOffset)
 {
-	gosASSERT( tileR < Terrain::realVerticesMapSide && tileR > -1 );
-	gosASSERT( tileC < Terrain::realVerticesMapSide && tileC > -1 );
+	gosASSERT( row < Terrain::realVerticesMapSide && row > -1 );
+	gosASSERT( col < Terrain::realVerticesMapSide && col > -1 );
 
-	long index = tileC + tileR * Terrain::realVerticesMapSide;
+	long index = col + row * Terrain::realVerticesMapSide;
 
-	Terrain::terrainTextures->getOverlayInfoFromHandle( blocks[index].textureData, type, Offset );
+	Terrain::terrainTextures->getOverlayInfoFromHandle( blocks[index].textureData, kind, tileOffset );
 
 }
 //---------------------------------------------------------------------------

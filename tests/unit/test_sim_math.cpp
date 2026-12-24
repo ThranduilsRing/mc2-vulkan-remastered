@@ -8,6 +8,9 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+TEST_CASE("PI rounds to the float nearest to pi, whichever header defined it") {
+    CHECK(std::bit_cast<std::uint32_t>(static_cast<float>(PI)) == 0x40490fdbu);
+}
 TEST_CASE("sim math portable golden bits") {
     namespace sm = mc2::sim::math;
     struct Row { std::uint32_t x, sine, cosine, arcCosine, arcSine, exponential; };

@@ -254,19 +254,7 @@ static void addTerrainTriangles(const TerrainRecipe& r)
 void TerrainQuad::setupTextures (void)
 {
 	CostSplitSetupTotalScope _csSetup; // 1A-alt Slice 0 follow-up — full-function bucket
-	if (mineTextureHandle == 0xffffffff)
-	{
-		FullPathFileName mineTextureName;
-		mineTextureName.init(texturePath,"defaults" PATH_SEPARATOR "mine_00",".tga");
-		mineTextureHandle = mc2::textures::load(mineTextureName,gos_Texture_Alpha,gosHint_DisableMipmap | gosHint_DontShrink, 0, 0x1);
-	}
-
-	if (blownTextureHandle == 0xffffffff)
-	{
-		FullPathFileName mineTextureName;
-		mineTextureName.init(texturePath,"defaults" PATH_SEPARATOR "minescorch_00",".tga");
-		blownTextureHandle = mc2::textures::load(mineTextureName,gos_Texture_Alpha,gosHint_DisableMipmap | gosHint_DontShrink, 0, 0x1);
-	}
+	initMineTextureHandles();	// loads only what is not loaded yet
 
 	// quadList is allocated via Malloc+memset(0), not C++ new, so TerrainQuad's
 	// constructor and init() are never called. Reset render handles to their

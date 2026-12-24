@@ -116,15 +116,12 @@ void FloatHelp::getTextStringLength (char * txt,
 	// must use globalFloat Scale because of true type fonts
 	gos_TextSetAttributes (gosFontHandle, fColor, gosFontScale, wordWrap, proportional, bold, italic);
 
-    // sebi
-	DWORD gHeight = 0, gWidth = 0;
+	// Measure separately: the caller may supply the same storage for both outputs.
+	DWORD measured[2] {};
 	if (txt[0])
-	{
-		gos_TextStringLength(&gWidth,&gHeight,txt);
-	}
-
-	width = gWidth;
-	height = gHeight;
+		gos_TextStringLength(measured, measured + 1, txt);
+	width = measured[0];
+	height = measured[1];
 }
 
 //-----------------------------------------------------------------------------------------

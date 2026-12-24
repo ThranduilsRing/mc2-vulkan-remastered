@@ -14,7 +14,7 @@
 
 namespace camera_frustum_math {
 
-// Replica of mclib/mathfunc.h sign2: -1 for negative, 0 otherwise (NOT +1).
+// -1 for a negative value, 0 for everything else (NOT +1).
 inline float sign2f(float f) { return (f < 0.0f) ? -1.0f : 0.0f; }
 
 // Conservative p-vertex AABB-vs-frustum test. planes[6][4] are world-space

@@ -9,23 +9,11 @@
 
 #include<gameos.hpp>
 #include<stdlib.h>
-//sebi
-#include "platform_windows.h"
 #include "Gates/gate.h"
 #include "sim_trace.h"
 
 void memclear(void *Dest,int Length);
 void memfill(void *Dest,int Length);
-
-
-
-
-
-
-
-#ifndef LINUX_BUILD
-static int64_t fillnum=-1;
-#endif
 
 
 //
@@ -88,9 +76,6 @@ long RandomNumber (long range)
 {
 	++s_simDraws;
 	MC2_SIM_TRACE_STACK("RNGCALL");
-    //sebi
-	//gosASSERT(RAND_MAX==(1<<15)-1 );		// This is always TRUE in VC
-	//return( (gos_rand()*range)>>15 );			// Used to used mod (%) - which costs 40+ cycles (AG)
 
     const auto draw = gos_rand();
     return range != 0 ? draw % range : 0;

@@ -347,8 +347,8 @@ class Terrain
 		long getOverlayTile (long block, long vertex);
 	
 		// new overlay stuff
-		void setOverlay( long tileR, long tileC, Overlays type, DWORD Offset );
-		void getOverlay( long tileR, long tileC, Overlays& type, DWORD& Offset );
+		void setOverlay (long row, long col, Overlays kind, DWORD tileOffset);
+		void getOverlay (long row, long col, Overlays& kind, DWORD& tileOffset);
 		void setTerrain( long tileR, long tileC, int terrainType );
 		int	 getTerrain( long tileR, long tileC );
 		unsigned long getTexture( long tileR, long tileC ); 
@@ -400,16 +400,6 @@ class Terrain
 
 		long getWater (const glm::vec3& worldPos);
 
-		float getClipRange()
-		{
-			return 0.5 * worldUnitsPerVertex * static_cast<float>(visibleVerticesPerSide);
-		}
-
-		void setClipRange(float clipRange)
-		{
-			visibleVerticesPerSide = 2.0 * clipRange / worldUnitsPerVertex;
-		}
-		
 		void purgeTransitions (void);
 		
 		TerrainQuadPtr getQuadList (void)
@@ -489,16 +479,21 @@ inline void Terrain::worldToTile( const glm::vec3& pos, int& tileR, int& tileC )
 	float tmpX = pos.x - land->mapTopLeft3d.x;
 	float tmpY = land->mapTopLeft3d.y - pos.y;
 
-	tileC = static_cast<int>(tmpX * oneOverWorldUnitsPerVertex);
-	tileR =	static_cast<int>(tmpY * oneOverWorldUnitsPerVertex);
+	tileC = static_cast<int>(
+		tmpX * oneOverWorldUnitsPerVertex);
+	tileR = static_cast<int>(
+		tmpY * oneOverWorldUnitsPerVertex);
 }
 
 //---------------------------------------------------------------------------
 
 inline void Terrain::worldToCell( const glm::vec3& pos, int& cellR, int& cellC )
 {
-	cellC = static_cast<int>(( pos.x - land->mapTopLeft3d.x ) * (oneOverWorldUnitsPerVertex*3.0f));
-	cellR = static_cast<int>(( land->mapTopLeft3d.y - pos.y ) * (oneOverWorldUnitsPerVertex*3.0f));
+	// 0.0234375 exactly. Not oneOverWorldUnitsPerCell: that one is rounded, and the cell decides simulation results.
+	const float cellsPerWorldUnit = oneOverWorldUnitsPerVertex * 3.0f;
+
+	cellC = static_cast<int>((pos.x - land->mapTopLeft3d.x) * cellsPerWorldUnit);
+	cellR = static_cast<int>((land->mapTopLeft3d.y - pos.y) * cellsPerWorldUnit);
 }
 
 //---------------------------------------------------------------------------
@@ -556,9 +551,8 @@ inline void Terrain::tileCellToWorld (int tileR, int tileC, int cellR, int cellC
 	}
 	else
 	{
-		worldPos.x = tileColToWorldCoord[tileC] + cellToWorldCoord[cellC] + halfWorldUnitsPerCell;
-		worldPos.y = tileRowToWorldCoord[tileR] - cellToWorldCoord[cellR] - halfWorldUnitsPerCell;
-		worldPos.z = 0.0f;
+		worldPos = glm::vec3(tileColToWorldCoord[tileC] + cellToWorldCoord[cellC] + halfWorldUnitsPerCell,
+							 tileRowToWorldCoord[tileR] - cellToWorldCoord[cellR] - halfWorldUnitsPerCell, 0.0f);
 	}
 }
 
@@ -571,17 +565,11 @@ inline void Terrain::cellToWorld (int cellR, int cellC, glm::vec3& worldPos)
 		(cellR >= (Terrain::realVerticesMapSide * MAPCELL_DIM)) ||
 		(cellC >= (Terrain::realVerticesMapSide * MAPCELL_DIM)))
 	{
-	#ifdef _DEBUG
-		// sebi: !NB temporarily
-		//PAUSE(("called cellToWorld with cell out of bounds. CellR:%d   CellC:%d",cellR,cellC));
-	#endif
 		worldPos.x = worldPos.y = worldPos.z = 0.0f;		
 	}
 	else
 	{
-		worldPos.x = cellColToWorldCoord[cellC] + halfWorldUnitsPerCell;
-		worldPos.y = cellRowToWorldCoord[cellR] - halfWorldUnitsPerCell;
-		worldPos.z = 0.0f;
+		worldPos = glm::vec3(cellColToWorldCoord[cellC] + halfWorldUnitsPerCell, cellRowToWorldCoord[cellR] - halfWorldUnitsPerCell, 0.0f);
 	}
 }
 

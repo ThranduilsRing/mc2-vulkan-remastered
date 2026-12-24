@@ -21,10 +21,9 @@ TacMap::TacMap()
 
 void TacMap::worldToTacMap( glm::vec3& world, int xOffset, int yOffset, int xSize, int ySize, gos_VERTEX& tac )
 {
-	int tacX;
-	int tacY;
+	int tacX {}, tacY {};	// map cell column and row
 
-	land->worldToCell( world, tacY, tacX );	
+	land->worldToCell( world, tacY, tacX );
 	tacX = std::max(tacX, 0);
 	tacY = std::max(tacY, 0);
 	tacX = std::min<long>(tacX, land->realVerticesMapSide * MAPCELL_DIM);

@@ -44,7 +44,7 @@ inline constexpr int BASE_CEMENT_TYPE = 10;
 inline constexpr int START_CEMENT_TYPE = 13;
 inline constexpr int END_CEMENT_TYPE = 20;
 
-extern int TERRAIN_TXM_SIZE;
+extern int TERRAIN_TXM_SIZE;		//Edge of a terrain tile in texels
 
 // OVERLAY-TILE-HIRES-1: opt-in high-resolution overlay tiles.
 // MC2_OVERLAY_TILE_HIRES unset/"0" -> returns 0 (legacy 64px path, byte-identical).
@@ -288,7 +288,7 @@ class TerrainTextures
 
 		long setOverlay (DWORD overlayInfo);
 		long getOverlayHandle( Overlays id, int Offset );
-		void getOverlayInfoFromHandle( long handle, Overlays& id, DWORD& Offset );
+		void getOverlayInfoFromHandle (long handle, Overlays& kind, DWORD& tileOffset);
 
 		void purgeTransitions (void);
 		
