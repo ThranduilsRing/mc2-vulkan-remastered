@@ -860,6 +860,10 @@ bool owns(sim::ObjectRef ref, std::uint32_t slot) {
     const auto found = std::ranges::find(roster, ref);
     return moverOwner(static_cast<std::uint32_t>(found - roster.begin()), static_cast<std::uint32_t>(roster.size()), found != roster.end()) == slot;
 }
+std::uint32_t unitSlot(std::uint32_t watchId) {
+    const auto found = std::ranges::find(rosterWatchIds, watchId);
+    return moverOwner(static_cast<std::uint32_t>(found - rosterWatchIds.begin()), static_cast<std::uint32_t>(rosterWatchIds.size()), found != rosterWatchIds.end());
+}
 bool selectable(std::uint32_t watchId) {
     // Presentation-only: the other player's lance stays visible but never takes this peer's selection (the sim never reads it).
     const auto found = std::ranges::find(rosterWatchIds, watchId);

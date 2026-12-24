@@ -26,6 +26,7 @@
 #include "Gates/preferences_values.h"
 #include "career_preview.h"
 #include "net/runtime.h"
+#include "mploadmap.h"
 #include <optional>
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "gos_render.h"   // gos_NoUserPresentRequested: the question after a lost mission needs a person at the PC
@@ -95,6 +96,39 @@ void Logistics::buildScreensForModLayers (void)
 }
 
 //----------------------------------------------------------------------------------
+// The result box's numbers (brief 1134): every mech and vehicle of the match, by the commander that owns it (Team 0 commander 0 is
+// the two players, split by roster slot; a hostile team is the enemy), read once at the agreed last step.
+static mc2::net::MatchStats collectMatchStats (std::uint64_t ticks)
+{
+	std::vector<mc2::net::UnitRow> rows;
+	for ( long i = 0; i < ObjectManager->getNumMovers(); ++i )
+	{
+		MoverPtr mover = ObjectManager->getMover( i );
+		if ( !mover )
+			continue;
+		const auto cls = mover->getObjectClass();
+		if ( cls != BATTLEMECH && !( cls == GROUNDVEHICLE && mover->pathLocks ) )
+			continue;
+		mc2::net::UnitRow row;
+		if ( mover->getTeamId() == 0 && mover->getCommanderId() == 0 )
+			row.side = static_cast<int>( mc2::net::unitSlot( static_cast<std::uint32_t>( mover->getWatchID( false ) ) ) );
+		else if ( Team::home && !Team::home->isFriendly( mover->getTeam() ) )
+			row.side = 2;
+		row.down = !mover->getExists() || mover->isDestroyed() || mover->isDisabled();
+		row.kills = mover->getPilot() ? mover->getPilot()->numKilled : 0;
+		rows.push_back( row );
+	}
+	return mc2::net::tallyMatch( rows, ticks );
+}
+
+// The title the lobby's map list shows for this mission file (the file name where the mission has none).
+static std::string matchMissionTitle (mc2::czstring fileName)
+{
+	char title[256] = {};
+	MPLoadMap::getMapNameFromFile( fileName, std::span( title ).first( 255 ) );
+	return title[0] ? std::string( title ) : std::string( fileName );
+}
+
 void Logistics::keepCampaignForMatch (void)
 {
 	matchCampaign.reset();
@@ -200,8 +234,11 @@ void Logistics::start (long startMode)
 			if ( const auto route = mc2::net::resultRoute( mc2::net::missionOrigin() ); !route.career && !route.campaign && !route.autosave )
 			{
 				if ( route.page )
+				{
+					const std::uint64_t lastTick = mc2::net::nextTick() - 1;
 					mc2::net::resultPage = { true, false, false, false, mc2::net::matchOutcome( scenarioResult ),
-						mc2::net::nextTick() - 1, mission->getMissionFileName() };
+						lastTick, matchMissionTitle( mission->getMissionFileName() ), collectMatchStats( lastTick ) };
+				}
 				else
 					quitGame = true;
 				break;

@@ -71,3 +71,13 @@ TEST_CASE("match end: the campaign's C-Bills and resource points come back; inve
     CHECK(data.inventory.size() == 2); CHECK(data.forceGroup.size() == 1);
     CHECK(data.inventory.data() == inventory); CHECK(data.tables.data() == tables);
 }
+TEST_CASE("match end: the result box's stats count each unit under the commander that owns it") {
+    const std::vector<UnitRow> units{{0, false, 2}, {0, true, 0}, {1, false, 0}, {2, true, 0}, {2, true, 0}, {2, false, 1}, {-1, true, 5}};
+    const auto stats = tallyMatch(units, 4500);
+    CHECK(stats.side[0] == SideTally{2, 1, 2});
+    CHECK(stats.side[1] == SideTally{1, 0, 0});
+    CHECK(stats.side[2] == SideTally{3, 2, 1});   // the allied unit (-1) is in no row
+    CHECK(tallyMatch(units, 4500) == stats);      // the same units give the same numbers on both games
+    CHECK(matchClock(4500) == "2:30");
+    CHECK(matchClock(30 * 61 + 29) == "1:01");
+}

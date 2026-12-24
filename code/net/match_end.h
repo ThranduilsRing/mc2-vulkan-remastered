@@ -2,7 +2,9 @@
 // The end of a network match as pure rules (tests/unit/test_match_end.cpp): its outcome, how long the two games wait for each
 // other at the last step, and which part of the stock result flow a match may take. A match changes no campaign: no career
 // debrief, no completion, no money, force or autosave change (brief 219). The solo routes stay as they are.
+#include <array>
 #include <cstdint>
+#include <span>
 #include <string>
 
 namespace mc2::net {
@@ -57,13 +59,41 @@ struct CampaignLedger {
         data.rpLedger.pending = rpPending;
     }
 };
+// The mission stats of the result box, counted from the simulation at the agreed last step (the same on both games). Side 0 and 1
+// are the two players (their roster slots), side 2 the enemy. destroyed = the kills the side's pilots hold (the game keeps no other
+// count); a unit is down when it is destroyed or disabled. Units a mission adds later count as started too.
+struct SideTally { int started = 0, lost = 0, destroyed = 0; bool operator==(const SideTally&) const = default; };
+struct MatchStats {
+    std::uint64_t ticks = 0;
+    std::array<SideTally, 3> side{};
+    bool operator==(const MatchStats&) const = default;
+};
+struct UnitRow { int side = -1; bool down = false; int kills = 0; };   // side -1: not counted (allied or neutral)
+inline MatchStats tallyMatch(std::span<const UnitRow> units, std::uint64_t ticks) {
+    MatchStats stats;
+    stats.ticks = ticks;
+    for (const auto& unit : units) {
+        if (unit.side < 0 || unit.side > 2) continue;
+        auto& tally = stats.side[static_cast<std::size_t>(unit.side)];
+        ++tally.started;
+        if (unit.down) ++tally.lost;
+        tally.destroyed += unit.kills;
+    }
+    return stats;
+}
+// The match clock "m:ss" of the steps run (30 steps a second).
+inline std::string matchClock(std::uint64_t ticks) {
+    const auto seconds = ticks / 30;
+    return std::to_string(seconds / 60) + (seconds % 60 < 10 ? ":0" : ":") + std::to_string(seconds % 60);
+}
 // The result page, copied before Mission::destroy (which deletes Team::home and the objectives): no pointer into the match.
 // continued: Continue was pressed (Logistics::update then returns to the menu); menuPending: the menu has not been shown yet.
 struct ResultPage {
     bool visible = false, announced = false, continued = false, menuPending = false;
     Outcome outcome = Outcome::Draw;
     std::uint64_t tick = 0;   // the last step of the match
-    std::string mission;
+    std::string mission;   // the title the lobby's map list shows
+    MatchStats stats;
 };
 inline ResultPage resultPage;
 void drawResultPage();   // code/mainmenu.cpp, inside the ImGui frame (Logistics::render)

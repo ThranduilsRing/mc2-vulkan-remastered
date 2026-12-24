@@ -34,6 +34,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include"multplyr.h"
 
 #include"prefs.h"
@@ -347,33 +348,51 @@ void drawCoopLobby() {
     if (!coopOpen) mc2::net::closeLobby();
 }
 }
-// 219: one page for every outcome of a lobby match (Logistics::render after the result); Continue goes to the main menu.
+// 219: one box for every outcome of a lobby match (Logistics::render after the result); Continue goes to the main menu. 1134: it is the
+// game's own one-button dialog (the art, font and button of the stop notice); the numbers are read from the page, never counted here.
 void mc2::net::drawResultPage() {
     auto& page = resultPage;
-    if (!ImGui::GetCurrentContext()) return;
-    ImGui::GetIO().MouseDrawCursor = true;
-    const auto* viewport = ImGui::GetMainViewport();
-    const float scale = viewport->WorkSize.y / 1080.0f;
-    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
-        viewport->WorkPos.y + viewport->WorkSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(740 * scale, 320 * scale));
-    ImGui::Begin("Co-op result", nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse);
-    ImGui::SetWindowFontScale(scale);
-    ImGui::TextUnformatted("MECHCOMMANDER 2 / CO-OP");
-    ImGui::Separator();
-    ImGui::Text("Mission: %s", page.mission.c_str());
-    ImGui::Text("Result: %s", page.outcome == Outcome::Won ? "Mission won" : page.outcome == Outcome::Lost ? "Mission lost" : "Draw");
-    ImGui::Spacing();
-    if (ImGui::Button("Continue", ImVec2(240 * scale, 48 * scale)) || ImGui::IsKeyPressed(ImGuiKey_Enter)) {
+    static bool began = false;
+    auto* dialog = LogisticsOneButtonDialog::instance();
+    if (!dialog) {
+        page.continued = true;   // no dialog art loaded: nothing to show, the menu comes back
+        return;
+    }
+    userInput->mouseOn();
+    if (!began) {
+        const auto row = [](const char* who, const SideTally& side) {
+            return std::format("{}: {} units, {} lost, {} destroyed", who, side.started, side.lost, side.destroyed);
+        };
+        const char* result = page.outcome == Outcome::Won ? "Mission won" : page.outcome == Outcome::Lost ? "Mission lost" : "Draw";
+        const std::string text = std::format("{}: {}, {}\n{}\n{}\n{}", page.mission, result, matchClock(page.stats.ticks),
+            row("Host", page.stats.side[0]), row("Player 2", page.stats.side[1]), row("Enemy", page.stats.side[2]));
+        dialog->setText(IDS_DIALOG_OK, IDS_DIALOG_OK, IDS_DIALOG_OK);
+        dialog->setText(text.c_str());
+        dialog->begin();
+        began = true;
+    }
+    dialog->update();
+    dialog->render();
+    const auto* ok = dialog->getButton(0);
+    float x = ok ? ok->globalLeft() : 0, y = ok ? ok->globalTop() : 0, w = ok ? ok->width() : 0, h = ok ? ok->height() : 0;
+    float width = Environment.screenWidth, height = Environment.screenHeight;
+    if (dialog->getDefsElementScreenRect("game.mcl_dialog_onebutton.button.cancel_okay_whatever_button", x, y, w, h)) GuiRuntime::GetDisplaySize(width, height);
+    if (w > 0 && h > 0) coopProofWidget("Continue", x, y, x + w, y + h, width, height);
+    if (!page.announced) {
+        page.announced = true;
+        if (mc2_diag::tagRequested("COOP_UI")) {
+            std::fprintf(stderr, "[MP_RESULT] tick=%llu outcome=%s\n", static_cast<unsigned long long>(page.tick), outcomeText(page.outcome));
+            const auto& s = page.stats;
+            std::fprintf(stderr, "[MP_STATS] tick=%llu host=%d/%d/%d client=%d/%d/%d enemy=%d/%d/%d\n", static_cast<unsigned long long>(s.ticks),
+                s.side[0].started, s.side[0].lost, s.side[0].destroyed, s.side[1].started, s.side[1].lost, s.side[1].destroyed,
+                s.side[2].started, s.side[2].lost, s.side[2].destroyed);
+        }
+    }
+    if (dialog->isDone()) {
+        began = false;
         page.continued = true;
         coopWidgets.clear();
     }
-    coopProofItem("Continue");
-    if (!page.announced) {
-        page.announced = true;
-        if (mc2_diag::tagRequested("COOP_UI")) std::fprintf(stderr, "[MP_RESULT] tick=%llu outcome=%s\n", static_cast<unsigned long long>(page.tick), outcomeText(page.outcome));
-    }
-    ImGui::End();
 }
 void coopProofItem(std::string_view name) {
     const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
