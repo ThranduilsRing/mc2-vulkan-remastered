@@ -373,7 +373,7 @@ def _mc1_part_prices(mc1_root: Path) -> dict[int, int]:
 def prices(mc1_root: Path, mfst: Mc1Fst, objects: Path, variants: dict, stock_root: Path) -> dict[str, int]:
     """MC1's part prices as lines of the mod's compbas_changes.csv, and in each 'Mech file the chassis price that gives MC1's shop price.
 
-    Returns variant -> our price minus MC1's. The armour differs between A, W and J and our chassis has one price: the middle of what they ask for."""
+    Returns variant -> our price minus MC1's. The armour differs between A, W and J and our chassis has one price: the one that makes the A right."""
     from tools.mission_codec import Install
     part = _mc1_part_prices(mc1_root)
     ours = {our: part[i] for i, our in (PARTS | CLAN_PARTS).items() if i in part} | {10: part[11]}   # one jet of ours for its three
@@ -414,7 +414,7 @@ def prices(mc1_root: Path, mfst: Mc1Fst, objects: Path, variants: dict, stock_ro
             continue
         text = path.read_bytes().decode("latin-1")
         sums = worth(text)
-        want = {}
+        want, plain = {}, []
         for profile, v in sorted(variants.items()):
             if v["csv"] == name:
                 t = re.sub(r"//[^\r\n]*", "", mfst.read(f"data/missions/profiles/{profile.lower()}.fit").decode("latin-1"))
@@ -423,7 +423,8 @@ def prices(mc1_root: Path, mfst: Mc1Fst, objects: Path, variants: dict, stock_ro
                                       + sum(part.get(int(i), 0) for i in re.findall(r"MasterID\s*=\s*(\d+)", t))
                                       + ARMOR_POINT * sum(map(int, re.findall(r"=\s*(\d+)", armor)))
                                       + STRUCTURE_POINT * sum(map(int, re.findall(r"CurInternalStructure\s*=\s*(\d+)", t))))
-        gaps = sorted(w - sums[k] for k, w in want.items())
+                plain += [v["variant"]] if profile.endswith("100") else []
+        gaps = sorted(want[k] - sums[k] for k in plain[:1] or want)
         base = max(0, gaps[len(gaps) // 2])
         path.write_bytes(re.sub(r"(ChassisC-Bills,)\s*\d+", lambda m: m[1] + str(base), text, count=1).encode("latin-1"))
         off |= {f"{name}#{k} {w}": base + sums[k] - w for k, w in want.items()}
