@@ -1,0 +1,67 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_24",
+ "_note": "scout",
+ "bookmarks": [
+  {
+   "name": "cf_0a_12",
+   "pos": [
+    -1216,
+    5568,
+    588.2
+   ],
+   "rot": -61,
+   "proj": 12.0,
+   "alt": 900.0,
+   "covers": [
+    "terrain_cliff",
+    "cliff_displace"
+   ]
+  },
+  {
+   "name": "cf_0a_25",
+   "pos": [
+    -1216,
+    5568,
+    588.2
+   ],
+   "rot": -61,
+   "proj": 25.0,
+   "alt": 900.0,
+   "covers": [
+    "terrain_cliff",
+    "cliff_displace"
+   ]
+  },
+  {
+   "name": "cf_0b_12",
+   "pos": [
+    -1216,
+    5568,
+    588.2
+   ],
+   "rot": 119,
+   "proj": 12.0,
+   "alt": 900.0,
+   "covers": [
+    "terrain_cliff",
+    "cliff_displace"
+   ]
+  },
+  {
+   "name": "cf_0b_25",
+   "pos": [
+    -1216,
+    5568,
+    588.2
+   ],
+   "rot": 119,
+   "proj": 25.0,
+   "alt": 900.0,
+   "covers": [
+    "terrain_cliff",
+    "cliff_displace"
+   ]
+  }
+ ]
+}

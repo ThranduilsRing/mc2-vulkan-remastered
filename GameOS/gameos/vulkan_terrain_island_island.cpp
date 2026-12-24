@@ -165,8 +165,10 @@ const PatchMesh* getOrBuildDensePatch(TerrainIsland* s, int qcX, int qcY, int or
     };
     // Foot distance of a lattice vertex (1/D fine units from the block origin), from the global relief cells: both sides of a block edge agree.
     const auto foot = [&](int lx, int ly, int D) {
-        return mc2terrain::cliffFootDistance(s->cliffRelief, s->cliffReliefSide, (static_cast<float>(originX) * 4.0f + static_cast<float>(lx) / static_cast<float>(D)) * 32.0f,
-                                             (static_cast<float>(originY) * 4.0f + static_cast<float>(ly) / static_cast<float>(D)) * 32.0f);
+        const int step = mc2terrain::cliffTrialStep();
+        const int d = mc2terrain::cliffFootDistance(s->cliffRelief, s->cliffReliefSide, (static_cast<float>(originX) * 4.0f + static_cast<float>(lx) / static_cast<float>(D)) * 32.0f,
+                                                    (static_cast<float>(originY) * 4.0f + static_cast<float>(ly) / static_cast<float>(D)) * 32.0f, mc2terrain::cliffTrialRamp());
+        return std::min(63, (d + step / 2) / step);
     };
     const std::optional<mc2terrain::DenseMesh> built = any ? mc2terrain::buildCliffDenseMeshFallback(qcX, qcY, denseQuad, splitTrBl, foot) : std::nullopt;
     PatchMesh& pm = s->densePatchCache[key];   // a miss (no dense quad, or over UINT16 at D = 2) is cached as indexCount 0
