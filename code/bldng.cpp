@@ -1517,6 +1517,11 @@ long Building::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultiplayChu
 			if (blowItUp) 
 			{
 				//-----------------------------------------------------
+				{   // who fired the killing shot (the MC1 test robot's objective-failure reading)
+					auto* killer = ObjectManager->getByWatchID(shotInfo->attackerWID);
+					mc2::fmt::print_err("[BUILDING_KILL v1] wid={} part={} attacker={} attacker_team={} attacker_name={}\n", static_cast<long>(getWatchID()), static_cast<long>(getPartId()),
+						static_cast<long>(shotInfo->attackerWID), killer && killer->getTeam() ? killer->getTeam()->getId() : -1, killer && killer->isMover() ? static_cast<MoverPtr>(killer)->getName() : "none");
+				}
 				// Yes we do want to blow it up but using a generic Bldg Explosion
 				// From now until better building destruction
 
