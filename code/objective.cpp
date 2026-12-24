@@ -465,7 +465,8 @@ objective_status_type CDestroyNumberOfEnemyUnits::Status() {
 	for (i = 0; i < numMovers; i+= 1) {
 		MoverPtr pMover = ObjectManager->getMover(i);
 		assert(pMover);
-		if (pMover->getTeamId() != Alignment() && MoverCanBeObjectiveTarget(pMover))
+		// A salvaged enemy is on your team now: the mark `salvaged` says it changed sides, so it still counts.
+		if ((pMover->getTeamId() != Alignment() || pMover->salvaged) && MoverCanBeObjectiveTarget(pMover))
 			if (MoverIsDeadOrDisabled(pMover) || MoverIsCaptured(pMover, Alignment())) {
 				numDestroyed += 1;
 			}
