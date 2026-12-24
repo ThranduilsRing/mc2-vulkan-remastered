@@ -26,6 +26,7 @@
 #include "../mclib/mlr/mlrtexturepool.hpp"
 
 #include "content_error.h"
+#include "mission_input_guard.h"
 #include "../GameOS/gameos/load_scope.h"
 
 using enum MissionLoadType;
@@ -729,7 +730,7 @@ void Mission::initSpawnActors(MissionLoadType loadType) {
 							break;
 					}
 				}
-			else 
+			else if (mc2::mission_input::pilotHandleUsable(parts[i].pilot, MAX_WARRIORS, true))	// a Pilot past the table indexed outside it
 			{
 				MechWarrior::freeWarrior(MechWarrior::warriorList[parts[i].pilot]);
 			}
