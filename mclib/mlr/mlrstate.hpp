@@ -522,16 +522,6 @@ namespace MidLevelRenderer {
 				}
 
 		bool
-			operator>(const MLRState &s) const
-				{
-					Check_Pointer(this);
-					return
-						renderState > s.renderState
-						 || (renderState == s.renderState
-							 && processState > s.processState);
-				}
-
-		bool
 			operator!=(const MLRState &s) const
 				{
 					Check_Pointer(this);

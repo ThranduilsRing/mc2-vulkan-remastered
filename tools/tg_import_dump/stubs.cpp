@@ -107,8 +107,6 @@ void  __stdcall gos_FindDirectoriesClose() {}
 //     the CPU vertex/triangle arrays BEFORE any GPU upload, so the spike's
 //     read-out never needs a real buffer.
 // ===========================================================================
-void __stdcall gos_DestroyBuffer(HGOSBUFFER) {}
-void __stdcall gos_DestroyVertexDeclaration(HGOSVERTEXDECLARATION) {}
 void __stdcall gos_DrawTriangles(gos_VERTEX*, int) {}
 void __stdcall gos_SetRenderState(gos_RenderState, int) {}
 void __stdcall gos_GetViewport(float*, float*, float*, float*) {}

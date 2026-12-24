@@ -248,17 +248,6 @@ void
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 //
-int
-	MLRPrimitiveBase::GetSubprimitiveLength (int i) const
-{ 
-	Check_Object(this); 
-    // sebi: WTF? and btw length is array of UNSIGNED chars
-	//return (lengths.size() > 0 ? abs(lengths[i]) : 1);
-	return (lengths.size() > i ? lengths[i] : 1);
-}
-
-//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-//
 void
 	MLRPrimitiveBase::SetCoordData(
 		const glm::vec3 *data,

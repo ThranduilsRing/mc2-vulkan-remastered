@@ -61,11 +61,9 @@ SDL_Window* getSDLWindow() noexcept { return g_sdl_window; }
 // Only the video-driver banner is still printed; the render and mode dumps it once also gated are gone.
 static bool s_bannerEnabled = true;
 
-// What a RenderWindowHandle points at: the SDL window plus the logical canvas size last requested for it.
+// What a RenderWindowHandle points at.
 struct RenderWindow {
     SDL_Window* sdl = nullptr;
-    int canvasW = 0;
-    int canvasH = 0;
 };
 
 static SDL_Window* sdl_of(RenderWindowHandle handle)
@@ -637,7 +635,7 @@ RenderWindow* create_window(const char* title, int width, int height, bool windo
         fflush(stdout);
     }
 
-    RenderWindow* created = new RenderWindow{sdlWin, width, height};
+    RenderWindow* created = new RenderWindow{sdlWin};
     g_sdl_window = sdlWin;
     g_window_thread = SDL_GetCurrentThreadID();
     note_window_pumped();
@@ -772,8 +770,6 @@ bool resize_window(RenderWindowHandle handle, int width, int height, bool fullsc
     RenderSink sink;
     auto ctl = g_fs.controller(ops, sink);
     const bool applied = ctl.resize(static_cast<unsigned>(width), static_cast<unsigned>(height), fullscreenMode);
-    handle->canvasW = width;
-    handle->canvasH = height;
     // NOFOCUS-HARDEN-1: SDL re-centres on resize, so re-assert the offscreen origin synchronously (the boot path
     // prefs.applyPrefs() -> gos_SetScreenMode lands here and used to undo a one-shot park).
     apply_offscreen_position(win);
@@ -834,12 +830,6 @@ bool is_mode_supported(int width, int height, int bpp)
 }
 
 // get_window_display_index / get_num_display_modes / get_display_mode_by_index moved to Platform/WindowInput.cpp (R1-window).
-void get_window_size(RenderWindowHandle handle, int* width, int* height) {
-    assert(handle && width && height);
-    *width = handle->canvasW;
-    *height = handle->canvasH;
-}
-
 }  // namespace graphics
 
 bool gos_WindowInBackground()

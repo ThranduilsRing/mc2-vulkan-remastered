@@ -4,6 +4,7 @@
 #include "present_thread_wait.h"
 #include "present_thread.h"
 #include "gos_render.h"
+#include "gos_render.h"   // twice on purpose: the header must guard itself
 
 #include <atomic>
 #include <chrono>

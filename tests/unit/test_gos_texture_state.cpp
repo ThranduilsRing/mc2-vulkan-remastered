@@ -160,3 +160,63 @@ TEST_CASE("gosTexture: constructing from memory keeps a private copy of the comp
     src[0] = 99;   // must not be seen by the texture; destruction frees its own copy
     CHECK(std::string(t.sourceName()) == "mem.tga");
 }
+
+TEST_CASE("gosTexture: the lock pitch is the width in pixels and every texel is readable")
+{
+    gosTexture t(gos_Texture_Solid, 0, 5, 3, "oblong");
+    int pitch = 0;
+    const BYTE* p = t.Lock(0, true, &pitch);
+    REQUIRE(p != nullptr);
+    CHECK(pitch == 5);
+    int nonZero = 0;
+    for (int i = 0; i < 5 * 3 * 4; ++i)
+        nonZero += p[i] != 0;
+    CHECK(nonZero == 0);
+    t.Unlock();
+}
+
+TEST_CASE("gosTexture: a texture can be locked again after Unlock, and only writable locks count as a change")
+{
+    gosTexture t(gos_Texture_Solid, 0, 5, 3, "relock");
+    int pitch = 0;
+    for (int round = 0; round < 2; ++round) {
+        t.Lock(0, true, &pitch);
+        t.Unlock();
+        CHECK(t.getContentSerial() == 0);
+    }
+    for (uint32_t round = 1; round <= 2; ++round) {
+        t.Lock(0, false, &pitch);
+        t.Unlock();
+        CHECK(t.getContentSerial() == round);
+    }
+}
+
+TEST_CASE("gosTexture: a const texture reports its info")
+{
+    const gosTexture t(gos_Texture_Alpha, 0, 5, 3, "const");
+    gosTextureInfo info{};
+    t.getTextureInfo(&info);
+    CHECK(info.format_ == gos_Texture_Alpha);
+    CHECK(info.width_ == 5);
+    CHECK(info.height_ == 3);
+}
+
+TEST_CASE("gosTexture: a file texture without name and bytes is valid and changes no texels")
+{
+    const uint64_t generation = gosTexture::texelGeneration;
+    gosTexture t(gos_Texture_Solid, nullptr, 0, nullptr, 0, false);
+    CHECK(t.getContentSerial() == 0);
+    CHECK(gosTexture::texelGeneration == generation);
+    CHECK(std::string(t.sourceName()) == "<unnamed>");
+}
+
+TEST_CASE("gosTexture: both constructors keep the mipmap hint")
+{
+    const struct { DWORD hints; bool mipmaps; } cases[] = {
+        {0, false}, {gosHint_MipmapFilter0, true}, {gosHint_MipmapFilter0 | gosHint_DisableMipmap, false}};
+    for (const auto& c : cases) {
+        CAPTURE(c.hints);
+        CHECK(gosTexture(gos_Texture_Solid, "a.tga", c.hints, nullptr, 0, false).wantsMipmaps() == c.mipmaps);
+        CHECK(gosTexture(gos_Texture_Solid, c.hints, 4, 4, "blank").wantsMipmaps() == c.mipmaps);
+    }
+}

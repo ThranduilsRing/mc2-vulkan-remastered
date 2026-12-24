@@ -176,7 +176,6 @@ RenderWindowHandle  create_window           (const char* pwinname, int width, in
 // A player boot creates its window hidden; the first presented image calls this to map it (no-op for every other launch).
 void                show_window             (RenderWindowHandle rw_handle);
 bool                resize_window           (RenderWindowHandle rw_handle, int width, int height, bool fullscreenMode = false);
-void                get_window_size         (RenderWindowHandle rw_handle, int* width, int* height);
 // may be different than window size (e.g. when switching to fullscreen)
 void                get_drawable_size       (RenderWindowHandle rw_handle, int* width, int* height);
 bool                is_window_fullscreen    (RenderWindowHandle rw_handle);   // the real SDL state, not the request

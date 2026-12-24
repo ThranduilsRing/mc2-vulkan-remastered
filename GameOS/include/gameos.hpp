@@ -164,8 +164,6 @@ using HGOSFILE = struct gosFileStream*;
 using HGOSFONT3D = class gosFont*;
 using HGOSFORCEEFFECT = struct gosForceEffect*;
 using HSTRRES = struct gos_StringRes*; //sebi
-using HGOSBUFFER = class gosBuffer*; //sebi
-using HGOSVERTEXDECLARATION = class gosVertexDeclaration*; //sebi
 using HGOSRENDERMATERIAL = class gosRenderMaterial*; //sebi
 // Application-level settings
 //////////////////////////////////////////////////////////////////////////////////
@@ -2116,8 +2114,6 @@ void __stdcall gos_RenderIndexedArray( gos_VERTEX* pVertexArray, DWORD NumberVer
 void __stdcall gos_RenderIndexedArray( gos_VERTEX_2UV* pVertexArray, DWORD NumberVertices, WORD* lpwIndices, DWORD NumberIndices );
 void __stdcall gos_RenderIndexedArray( gos_VERTEX_3UV* pVertexArray, DWORD NumberVertices, WORD* lpwIndices, DWORD NumberIndices );
 
-// Restrict rendering to a viewport rectangle, in pixels.
-void __stdcall gos_SetRenderViewport(float left, float top, float width, float height);
 void __stdcall gos_InvalidateRenderStateCache();
 
 // Terrain tessellation API
@@ -2564,47 +2560,6 @@ void __stdcall gos_SetupObjectShadows(HGOSRENDERMATERIAL material);
 
 
 
-enum class gosBUFFER_TYPE
-{
-    VERTEX = 0,
-    INDEX,
-    UNIFORM,
-    NUM_BUFFER_TYPES,
-};  // gosBUFFER_TYPE
-
-enum class gosBUFFER_USAGE
-{
-    STREAM_DRAW = 0,
-    STATIC_DRAW,
-    DYNAMIC_DRAW,
-    NUM_BUFFER_USAGE,
-};  // gosBUFFER_USAGE
-
-enum class gosVERTEX_ATTRIB_TYPE
-{
-    BYTE,
-    UNSIGNED_BYTE,
-    SHORT,
-    UNSIGNED_SHORT,
-    INT,
-    UNSIGNED_INT,
-    FLOAT,
-};  // gosVERTEX_ATTRIB_TYPE
-
-struct gosVERTEX_FORMAT_RECORD
-{
-    int index;                   // attribute slot
-    int num_components;          // components per vertex
-    bool normalized;             // integer data mapped to [0,1] / [-1,1]
-    int stride;                  // bytes between consecutive vertices
-    int offset;                  // byte offset inside a vertex
-    gosVERTEX_ATTRIB_TYPE type;  // component type
-};  // gosVERTEX_FORMAT_RECORD
-// Buffers, and the vertex declarations that describe their layout.
-HGOSBUFFER __stdcall gos_CreateBuffer(gosBUFFER_TYPE type, gosBUFFER_USAGE usage, int elementSize, uint32_t count, void* initialData);
-void __stdcall gos_DestroyBuffer(HGOSBUFFER handle);
-HGOSVERTEXDECLARATION __stdcall gos_CreateVertexDeclaration(std::span<gosVERTEX_FORMAT_RECORD> records);
-void __stdcall gos_DestroyVertexDeclaration(HGOSVERTEXDECLARATION handle);
 
 
 //

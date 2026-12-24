@@ -674,10 +674,6 @@ class TG_TypeShape : public TG_TypeNode
 		bool					filterOn;					//Decides if we should filter the shape or not!
 		bool					importedMesh = false;		//Filled by InitFromImportedMesh (GLB/FBX override or load placeholder), not a stock shape
 
-		HGOSBUFFER				vb_;
-		HGOSBUFFER				ib_;
-		HGOSVERTEXDECLARATION	vdecl_;
-
 	//-----------------
 	//Member Functions
 	protected:
@@ -701,9 +697,6 @@ class TG_TypeShape : public TG_TypeNode
 			hotPinkRGB = 0x00cbf0ff;
 			hotYellowRGB = 0x00FEfF91;
 			hotGreenRGB = 0x000081b6;
-
-			vb_ = ib_ = nullptr;
-			vdecl_ = nullptr;
 		}
 		
 		TG_TypeShape (void)
@@ -711,7 +704,7 @@ class TG_TypeShape : public TG_TypeNode
 			init();
 		}
 
-		// Idempotent: stores swapped empty, views and counts zeroed, GPU handles released once and nulled. Inline (B7o.6b) so the
+		// Idempotent: stores swapped empty, views and counts zeroed. Inline (B7o.6b) so the
 		// unit tier exercises this exact body.
 		virtual void destroy (void)
 		{
@@ -726,21 +719,6 @@ class TG_TypeShape : public TG_TypeNode
 			listOfTextures = nullptr;
 
 			numTypeVertices = numTypeTriangles = numTextures = 0;
-
-			if (vb_) {
-				gos_DestroyBuffer(vb_);
-				vb_ = nullptr;
-			}
-
-			if (ib_) {
-				gos_DestroyBuffer(ib_);
-				ib_ = nullptr;
-			}
-
-			if (vdecl_) {
-				gos_DestroyVertexDeclaration(vdecl_);
-				vdecl_ = nullptr;
-			}
 		}
 
 		~TG_TypeShape (void)

@@ -15,6 +15,7 @@
 #include <array>
 #include <cstdlib>
 #include <fstream>
+#include <string>
 #include "GameOS/gameos/gos_vfx_mesh_bridge.h"
 #include "mlr/mlr_i_pmesh.hpp"
 #include "mlr/mlr_i_mt_pmesh.hpp"
@@ -673,6 +674,39 @@ TEST_CASE_FIXTURE(FrozenPlatform, "gos_image_pool/remove, unload and reload keep
         CHECK(pool.GetImage("tex_b") != nullptr);
         CHECK(pool.entries() == 1);
     } // the destructor deletes what is left
+}
+
+// tools/mc2fx/mc2fx_stubs.cpp: what the texture loader stand-in was last asked for.
+extern std::string g_stubTexturePath;
+extern DWORD g_stubTextureHints;
+extern int g_stubTextureLoads;
+
+TEST_CASE_FIXTURE(FrozenPlatform, "gos_image_pool/LoadImage disables mipmaps unless the image name starts with fx")
+{
+    const struct { const char* name; bool effect; } cases[] = {
+        {"fx_a", true}, {"FX1", true}, {"Fxa", true}, {"fXa", true},
+        {"f", false}, {"xf", false}, {"afx", false}, {"b6_base", false}, {"f_x", false},
+    };
+    for (const char* folder : {"art/", "fxart/"}) {   // the folder must not count as part of the name
+        for (int hint : {0, 256}) {
+            CAPTURE(folder);
+            CAPTURE(hint);
+            MidLevelRenderer::TGAFilePool pool(folder);
+            for (const auto& c : cases) {
+                CAPTURE(c.name);
+                auto* image = pool.GetImage(c.name);
+                const int loadsBefore = g_stubTextureLoads;
+                CHECK(pool.LoadImage(image, hint));
+                CHECK(g_stubTextureLoads == loadsBefore + 1);
+                CHECK(g_stubTexturePath == std::string(folder) + c.name + ".tga");
+                CHECK(g_stubTextureHints == static_cast<DWORD>(c.effect ? hint : hint + 1));
+
+                // An image that is loaded already is not asked for again.
+                CHECK(pool.LoadImage(image, hint));
+                CHECK(g_stubTextureLoads == loadsBefore + 1);
+            }
+        }
+    }
 }
 
 TEST_CASE_FIXTURE(FrozenPlatform, "vfx_frozen/CardCloud draw flush and clip leave RNG unchanged")

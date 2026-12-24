@@ -178,20 +178,6 @@ uint32_t gosFont::destroy(gosFont* font) {
     return rc;
 }
 
-void gosFont::getCharUV(int c, uint32_t* u, uint32_t* v) const {
-
-    gosASSERT(u && v);
-
-    int32_t pos = c - gi_.start_glyph_;
-    if(pos < 0 || pos >= static_cast<int>(gi_.num_glyphs_)) {
-        *u = *v = 0;
-        return;
-    }
-
-    *u = gi_.glyphs_[pos].u;
-    *v = gi_.glyphs_[pos].v;
-}
-
 int gosFont::getCharAdvance(int c) const
 {
     int pos = c - gi_.start_glyph_;

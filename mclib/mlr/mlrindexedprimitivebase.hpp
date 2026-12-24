@@ -103,17 +103,6 @@ namespace MidLevelRenderer {
 		void
 			TestInstance() const;
 
-	virtual size_t
-			GetSize()
-		{ 
-			Check_Object(this);
-			size_t ret = MLRPrimitiveBase::GetSize();
-			ret += visibleIndexedVertices.size() * sizeof(unsigned char);
-			ret += index.size() * sizeof(index[0]);
-
-			return ret;
-		}
-
 		bool
 			CheckIndicies();
 

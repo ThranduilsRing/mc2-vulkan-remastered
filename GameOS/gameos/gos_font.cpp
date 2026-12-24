@@ -1,5 +1,4 @@
 #include <gos_font.h>
-
 #include "Platform/DataPath.hpp"
 
 #include "mc2fmt.h"
