@@ -99,10 +99,12 @@ inline GameRules newCampaignDefaults(bool stockCampaign = true) {
     return r;
 }
 // The rules the New Campaign dialog opens with: the player's remembered mods (the defaults when none were ever chosen), and always the AI
-// default of this campaign kind, never the previous campaign's AI (stock vanilla, mod campaign Magic).
-inline GameRules newCampaignStart(const GameRules& remembered, bool stockCampaign) {
+// default of this campaign kind, never the previous campaign's AI (stock vanilla, mod campaign Magic). Pilot only is never remembered either:
+// it starts as the campaign's own mod sets it (`own`), else off.
+inline GameRules newCampaignStart(const GameRules& remembered, bool stockCampaign, const GameRules& own = {}) {
     GameRules start = remembered.mods.empty() ? newCampaignDefaults(stockCampaign) : remembered;
     start.ai = newCampaignDefaults(stockCampaign).ai;
+    start.pilotOnly = own.pilotOnly;
     return start;
 }
 

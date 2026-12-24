@@ -525,7 +525,7 @@ Mover* ForceGroupBar::getIconMover (int index) const {
 	return icons[index]->unit;
 }
 
-void ForceGroupBar::update( )
+void ForceGroupBar::update( bool takesClicks )
 {
 	bool bSelect = userInput->isLeftClick();
 	bool bCommand = useLeftRightMouseProfile ? userInput->isRightClick() : userInput->isLeftClick();
@@ -533,6 +533,8 @@ void ForceGroupBar::update( )
 	bool bCamera = useLeftRightMouseProfile ? (userInput->isLeftDoubleClick()) : (userInput->isRightClick() && !userInput->isRightDrag());
 	bool bForceGroup = useLeftRightMouseProfile ? (userInput->isLeftDoubleClick()) : userInput->isLeftDoubleClick();
 	
+	if ( !takesClicks )
+		bSelect = bCommand = bCamera = bForceGroup = false;	// pilot only: the bar shows the force, it does not select or order
 	if ( bCamera )
 		bSelect = 0;
 

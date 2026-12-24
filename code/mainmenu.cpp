@@ -40,6 +40,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include"prefs.h"
 #include "Gates/gate.h"
 #include "Gates/render_options.h"
+#include "Gates/render_options_cfg.h"
 #include "Gates/gate_cold.h"   // str<>()
 #include "gos_screenshot.h"
 #include "mc2fmt.h"
@@ -218,7 +219,8 @@ std::string takeStoppedMatchText() {
 // Starts a company on the layers its order needs, with the add-ons of the rules. ALL MAPS belongs to no mod, so no campaign mod stays mounted.
 // The other orders play the campaign the player started or loaded in this session; without one, the session's own campaign (a Solo Missions pack
 // mounted since the start does not stay). The window and the boot hook both start here. "" = started, else why not.
-std::string startCareerCompany(const std::string& company, mc2::career::Order order, const mc2::rules::GameRules& rules, Mechlopedia*& mechlopedia) {
+std::string startCareerCompany(const std::string& company, mc2::career::Order order, mc2::rules::GameRules rules, Mechlopedia*& mechlopedia) {
+    rules.pilotOnly = false;   // a campaign's choice, not remembered for a career
     auto& data = *LogisticsData::instance;
     const std::string chosen = data.chosenCampaign();   // before the switch, which forgets it
     PlayerFrontEnd::ModLayers layers = PlayerFrontEnd::careerStart(!chosen.empty(), {PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps()},
@@ -730,7 +732,12 @@ bool MainMenu::beginCampaignRules( std::string_view campaignFile )
 	// The mod ACCEPT will mount decides (rulesFrom: the staged pick or the session layers), not whatever is mounted now.
 	const std::optional<std::string> rulesMod = rulesFrom ? std::optional<std::string>( rulesFrom->mod ) : std::nullopt;
 	const bool stockCampaign = mc2::rules::stockCampaignFor( rulesMod, PlayerFrontEnd::activeModId() );
-	GameRulesDialog::instance()->begin( mc2::rules::newCampaignStart( prefs.gameRules, stockCampaign ), true, false, rulesMod );
+	// The campaign's own rules file, read from its folder: a staged pick is not mounted yet.
+	mc2::rules::GameRules own;
+	std::vector<std::string> changed, problems;
+	if ( const std::string mod = rulesMod.value_or( std::string( PlayerFrontEnd::activeModId() ) ); !mod.empty() )
+		mc2::rules::applyModRulesText( own, mc2::options::cfg::readTextFile( ( "mods/" + mod + "/data/config/game_rules.cfg" ).c_str() ), changed, problems );
+	GameRulesDialog::instance()->begin( mc2::rules::newCampaignStart( prefs.gameRules, stockCampaign, own ), true, false, rulesMod );
 	return true;
 }
 
