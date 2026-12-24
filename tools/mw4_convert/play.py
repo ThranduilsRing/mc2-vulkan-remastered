@@ -103,7 +103,7 @@ def cmd_start(a):
     if bad:
         raise SystemExit("refused: %s (run convert first)" % "; ".join(bad))
     game_cmd, env = start_command(a.mc2, a.map, a.mech)
-    print("starting %s: F8 possesses the Argus, F7 changes the view; the game ends with the mission" % mission.stem_of(a.map))
+    print("starting %s: F8 possesses the Argus, F7 changes the view, R locks the nearest foe, F3 sends the lance to attack it; the game ends with the mission" %mission.stem_of(a.map))
     log = Path(a.mc2) / (mission.stem_of(a.map) + "_play.log")
     print("game log: %s (py -3 -m tools.mw4_convert.play check --mc2 %s --map %s --mech %s --log %s)" % (
         log, a.mc2, a.map, a.mech, log))
