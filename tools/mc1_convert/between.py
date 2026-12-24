@@ -91,7 +91,7 @@ def purchase_variants(text: str, objects: Path, variants: dict) -> list[str]:
     for i in range(64):
         name = str(doc.get(f"Mech{i}", "TypeAFile", "") or "").upper()
         for kind, number in (("A", "100"), ("W", "400"), ("J", "300")):
-            own = variants.get(name[:5] + number)
+            own = variants.get(name[:5] + number) or next((v for k, v in sorted(variants.items()) if name and k.startswith(name[:5])), None)
             if own and int(doc.get(f"Mech{i}", f"Type{kind}Available", 0) or 0):
                 names = [ln.split(",")[1] for ln in (objects / f"{own['csv']}.csv").read_text(encoding="latin-1").splitlines() if ln.startswith("VariantName,")]
                 out.append(names[own["variant"]])
