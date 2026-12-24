@@ -76,6 +76,8 @@ inline Input inputFromMoveKeys(const MoveKeys& k) {
 }
 
 // WHAT: who owns the keyboard, mouse and screen. WHY: the in-mission menu (Esc) must work while piloting; while it is open the pilot keys, mouse and weapon fire go quiet and the tactical GUI (which draws the menu) shows.
+// Pilot mode is on only outside a network match: keys of a pilot are not sent, so a driven mech would drift the two games apart.
+inline bool pilotAvailable(bool gateOrOption, bool netMatch) { return gateOrOption && !netMatch; }
 inline bool pilotOwnsScreen(bool hasMech, bool pilotViewActive, bool menuOpen) { return hasMech && pilotViewActive && !menuOpen; }
 // The stock mission GUI (orders, selection, drag box, double click, right click) sees the mouse only when the pilot view does not own the screen; the pilot reads the raw button states for weapon groups.
 inline bool stockMouseReachesGui(bool pilotOwnsScreenNow) { return !pilotOwnsScreenNow; }

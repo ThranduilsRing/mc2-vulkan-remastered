@@ -7,6 +7,7 @@
 #include "pilot_hud_layout.h"
 #include "pilot_camera.h"
 #include "command_replay.h"
+#include "net/runtime.h"
 
 #include <cmath>
 #include <typeinfo>
@@ -675,7 +676,11 @@ void drawRoster(ImDrawList* dl, const HudLayout& L, const BattleMech* me, float 
 float actualMps(BattleMech* m, float dt);
 
 int forcedSection() { return g.section; }
-bool enabled() { return mc2::gate::get<"MC2_PILOT_MODE">() || mc2::options::current().pilotMode; }
+bool enabled() { return pilotAvailable(mc2::gate::get<"MC2_PILOT_MODE">() || mc2::options::current().pilotMode, mc2::net::active()); }
+
+// F8 in a network match: pilot mode is off there, so say so for a few seconds and change nothing.
+static bool s_netNoticePrevKey = false;
+static std::chrono::steady_clock::time_point s_netNoticeUntil{};
 bool isPossessed(const BattleMech* m) { return m && m == g.mech; }
 // The possessed mech translates along the torso's ground heading (the camera's), not the legs': W goes where the view looks. Same Rotate() the legs vector uses.
 glm::vec3 moveVector(const BattleMech* m) {
@@ -754,6 +759,11 @@ void validateSessionPresentation() { validateSessionAt(mc2::render_view::clock()
 void sampleFrameInput() {
 	mc2::overlap::assertSimQuiescent("pilot::sampleFrameInput");   // Main, logic phase: the input accumulators and the session are the tick's, and no tick may be reading them
 	validateSessionPresentation();
+	if (userInput && mc2::net::active()) {
+		const bool f8 = userInput->getKeyDown(KEY_F8);
+		if (f8 && !s_netNoticePrevKey) s_netNoticeUntil = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+		s_netNoticePrevKey = f8;
+	} else s_netNoticePrevKey = false;
 	if (!enabled() || !userInput) return;
 	if (s_menuOpen) { g.mouseAccX = g.mouseAccY = 0.0f; return; }   // the in-mission menu owns keys and mouse: no steering, no fire
 	{   // frame cost per view: wall time between render frames, averaged over 120-frame windows
@@ -1521,6 +1531,16 @@ void drawHud(GameTacMap* radarSource) {
 	const bool hide = s_menuOpen || (ImGui::GetCurrentContext() && ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
 	if (hide != s_hidden) { s_hidden = hide; mc2::fmt::print_out("[PILOT v1] tick={} event=hud_hidden menu={} popup={}\n", g.tick, s_menuOpen ? 1 : 0, (!s_menuOpen && hide) ? 1 : 0); }
 	if (hide) return;
+	if (mc2::net::active() && std::chrono::steady_clock::now() < s_netNoticeUntil && ImGui::GetCurrentContext()) {
+		const ImGuiViewport* v = ImGui::GetMainViewport();
+		const float fz = 18.0f * v->Size.y / 1080.0f;
+		const char* msg = "Pilot mode is not available in multiplayer";
+		const ImVec2 sz = ImGui::GetFont()->CalcTextSizeA(fz, 1e9f, 0.0f, msg);
+		const ImVec2 p(v->Pos.x + (v->Size.x - sz.x) * 0.5f, v->Pos.y + v->Size.y * 0.08f);
+		ImDrawList* nd = ImGui::GetForegroundDrawList();
+		nd->AddText(ImGui::GetFont(), fz, ImVec2(p.x + 1, p.y + 1), IM_COL32(0, 0, 0, 200), msg);
+		nd->AddText(ImGui::GetFont(), fz, p, IM_COL32(120, 255, 140, 240), msg);
+	}
 	if (enabled() && !g.mech && ImGui::GetCurrentContext()) {   // pilot mode took: say so for 10 s of wall time (owner 2026-12-09: it never went away)
 		static const auto s_first = std::chrono::steady_clock::now();
 		const bool fresh = std::chrono::steady_clock::now() - s_first < std::chrono::seconds(10);
