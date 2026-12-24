@@ -60,6 +60,7 @@ Most graphics settings, the display mode and the graphics card are set in the ga
 |---|---|---|---|
 | `FullScreen` | `b` | `TRUE` or `FALSE` | **Display mode** |
 | `ResolutionX`, `ResolutionY` | `l` | pixels | **Resolution** |
+| `ResolutionPicked` | `b` | `TRUE` or `FALSE` | set when a size was chosen in Options; without it a stored 800x600 (the old default) or no size means desktop size |
 | `Difficulty` | `l` | whole number | game difficulty |
 | `UnlimitedAmmo` | `b` | `TRUE` or `FALSE` | ammo cheat |
 | `ShadowQuality` | `l` | 0 to 2 | shadow detail |

@@ -868,7 +868,7 @@ TEST_CASE("FullscreenRes/Options shows and compares the size in effect: a fresh 
     CHECK(effectivePick(1920, 1080, false, 3840, 2160).w == 1920);
     CHECK(effectivePick(0, 0, false, 0, 0).w == 0);                  // the display is unknown: nothing to show
     const std::string options = sourceOf("code/optionsarea.cpp");
-    CHECK(has(bodyOf(options, "void OptionsGraphics::reset("), "effectivePick("));
-    CHECK(has(bodyOf(options, "void OptionsGraphics::end("), "effectivePick("));
+    CHECK(has(bodyOf(options, "void OptionsGraphics::reset("), "effectivePick(newPrefs.resolutionX, newPrefs.resolutionY, newPrefs.resolutionPicked, desktopW, desktopH)"));
+    CHECK(has(bodyOf(options, "void OptionsGraphics::end("), "effectivePick(prefs.resolutionX, prefs.resolutionY, prefs.resolutionPicked, desktopW, desktopH)"));
     CHECK(has(bodyOf(options, "OptionsXScreen::handleMessage("), "oldPicked"));
 }
