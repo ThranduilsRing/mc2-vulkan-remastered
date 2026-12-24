@@ -317,6 +317,8 @@ TypePtr execDeclaredRoutineCall (SymTableNodePtr routineIdPtr, bool skipOrder) {
 	long newLevel = routineIdPtr->level + 1;	// level of callee
 	g_ablExec->CallStackLevel++;
 	mc2AblNotePeakDepth(g_ablExec->CallStackLevel);  // ABL-VM-FACTS-1 (no-op when OFF)
+	if (g_ablExec->CallStackLevel > 64)
+		runtimeError(ABL_ERR_RUNTIME_STACK_OVERFLOW);	// always throws: endless recursion would end the native stack first
 
 	//-------------------------------------------
 	// First, set up the stack frame of callee...
