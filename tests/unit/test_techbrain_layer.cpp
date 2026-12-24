@@ -457,6 +457,12 @@ TEST_CASE("mc1 route: a unit leg names its part ids, attacks the nearest living 
     CHECK(route[2].order == LegOrder::Engage);
     CHECK(route[2].ids.empty()); // a unit no group holds: the game picks a hostile mover near the leg point
     CHECK(route[3].ids.empty());
+    const auto capture = parseRoute("1,2@0p704+705;3,4@1k");
+    REQUIRE(capture.size() == 2);
+    CHECK(capture[0].order == LegOrder::CaptureUnit); // the units the script wants captured get the capture order, never the attack
+    CHECK(capture[0].ids == std::vector<long>{704, 705});
+    CHECK(unitLeg(capture[0]));
+    CHECK_FALSE(unitLeg(capture[1]));
     CHECK(routeBuildingOrder(route[0], {{7, {10.0f, 20.0f}}}).target == 0); // a unit leg never aims at a building
     CHECK(routeBuildingOrder(route[1], {{7, {30.0f, 40.0f}}}).target == 0);
 
