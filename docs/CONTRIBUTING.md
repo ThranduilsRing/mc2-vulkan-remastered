@@ -35,7 +35,8 @@ py -3 scripts/configure_ninja.py --no-compile-cache --build
 **Always build `RelWithDebInfo`** (the scripts select it); Debug is too slow to
 smoke. Output lands at `build64-ninja/mc2.exe`. Full details, including the
 Visual Studio generator: [BUILD-WIN.md](BUILD-WIN.md). Native Linux:
-[docs/linux-build.md](linux-build.md).
+[docs/linux-build.md](linux-build.md). macOS on Apple Silicon:
+[docs/macos-build.md](macos-build.md).
 
 ## Before you merge
 

@@ -87,7 +87,7 @@ Islands share color/depth/GBuffer via `vulkan_shared_scene_color.cpp`, `vulkan_s
 | AI / brains / ABL | `code/brain_tactic_select.cpp`, `code/ablmc2.cpp`, `mclib/ablexec.cpp` |
 | Gates / env vars | `RenderCore/RendererFeatureRegistry.h`, `docs/tier1_env_vars.md`, `docs/flags.auto.yaml` |
 | GL/VK contracts | `RenderCore/vulkan_contract.h`, `RenderCore/RenderPassContract.h`, `scripts/check-contracts.sh` |
-| Build / deploy | `docs/BUILD-WIN.md`, `docs/linux-build.md`, `scripts/configure_ninja.py` |
+| Build / deploy | `docs/BUILD-WIN.md`, `docs/linux-build.md`, `docs/macos-build.md`, `scripts/configure_ninja.py` |
 | Smoke tests | `GameOS/gameos/gos_smoke.cpp`; the runner is a maintainers' tool, not in this repository |
 | Offline checks | `tests/unit/` (command in `README.md`, "Offline checks") |
 | Visual captures / A-B | `GameOS/gameos/gos_visual_capture.cpp`, `docs/visual-verify.md` |

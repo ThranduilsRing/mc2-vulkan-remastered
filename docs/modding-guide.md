@@ -135,7 +135,7 @@ The prerequisites are in [BUILD-WIN.md](BUILD-WIN.md): Visual Studio 2022 Build 
 py -3 scripts/configure_ninja.py --no-compile-cache --build
 ```
 
-The result is `build64-ninja/mc2.exe`. [BUILD-WIN.md](BUILD-WIN.md) covers the Visual Studio generator and [linux-build.md](linux-build.md) covers Linux.
+The result is `build64-ninja/mc2.exe`. [BUILD-WIN.md](BUILD-WIN.md) covers the Visual Studio generator [linux-build.md](linux-build.md) covers Linux, and [macos-build.md](macos-build.md) covers macOS on Apple Silicon.
 
 ### Deploy
 

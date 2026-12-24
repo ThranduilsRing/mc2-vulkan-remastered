@@ -27,16 +27,13 @@ cmake --preset macos-arm64
 cmake --build --preset macos-arm64 -j 7
 ```
 
-Stage the game and the baked Vulkan shaders in the private stock install. Run smoke from the source root in the same shell so the game inherits the SDK environment. The native game binary is `mc2`.
+Copy the game and the baked Vulkan shaders into the private stock install. Start the game in the same shell, so that it gets the SDK environment. The native game binary is `mc2`.
 
 ```sh
 install_dir="$HOME/mc2/install"
 cp ../build-macos-arm64/mc2 ../build-macos-arm64/crashpad_handler "$install_dir/"
 mkdir -p "$install_dir/shaders/vulkan"
 cp ../build-macos-arm64/shaders/vulkan/*.spv "$install_dir/shaders/vulkan/"
-export SDL_MAC_BACKGROUND_APP=1
-export MC2_SMOKE_ARTIFACT_ROOT="$HOME/mc2/smoke"
-python3.13 -m pip install --target "$HOME/mc2/python" psutil
-export PYTHONPATH="$HOME/mc2/python${PYTHONPATH:+:$PYTHONPATH}"
-python3.13 scripts/run_smoke.py --via-menu --skip-intro --keep-logs --duration 180 --exe "$install_dir/mc2"
+cd "$install_dir"
+./mc2
 ```

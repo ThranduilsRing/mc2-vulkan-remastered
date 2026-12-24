@@ -1,7 +1,7 @@
 <!-- doc-status: current | reviewed:2026-10-25 -->
 # MechCommander 2 Remastered
 
-A fully rebuilt game engine for MechCommander 2 playable on Windows 10, Windows 11, Linux, etc. The missions, campaigns and game rules are the same. I built off of Alariq's openGL port originally, but now have deleted most if not all openGL code, implemented a full Vulkan renderer, a GPU-driven frame, a modern C++23 code base, and a mod pipeline that runs the big community campaigns.
+A fully rebuilt game engine for MechCommander 2 playable on Windows 10, Windows 11, Linux, and macOS on Apple Silicon (experimental, no Intel Macs). The ready download of 0.2.0 is for Windows only; on Linux and macOS you build it yourself. The missions, campaigns and game rules are the same. I built off of Alariq's openGL port originally, but now have deleted most if not all openGL code, implemented a full Vulkan renderer, a GPU-driven frame, a modern C++23 code base, and a mod pipeline that runs the big community campaigns.
 This is a hobby/passion project, free of charge, and I am using it to learn about render engines. I am continually optimizing and building - I have implemented some of the latest Vulkan features.
 right now I am averaging about 1.5 ms CPU frame times, and am targeting under 1ms. GPU is right now around 3-6 ms at 4k on most missions. 
 multiplayer co-op is in the main menu as an experimental feature; matches between two PCs are still being tested (updated on Dec 22, 2026)
@@ -24,6 +24,8 @@ I started this as a remaster but really would like it to be the start of an "ope
 
 **Download (Windows):** new players need the two base zips from the [0.1.4 page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.1.4) first, then the update from the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest), extracted last into the same folder. Run `mc2.exe`.
 
+**macOS (Apple Silicon) and Linux:** there is no ready download of 0.2.0. [Build it yourself](#building), or use the older 0.1.4 files for your system from the [0.1.4 page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.1.4). Do not extract the 0.2.0 update over them.
+
 
 As of now (11/14/26) I am updating in real time. I will cut a release when I feel like the majority of the issues with the vulkan transition are worked out. If you build from source, you are getting latest cuts that may not be wholly stable. I am not a professional dev and have a day job. However, I care deeply about the game and will address any and all issues as they arise, though I request patience. 
 
@@ -35,9 +37,9 @@ As of now (11/14/26) I am updating in real time. I will cut a release when I fee
 | | |
 |---|---|
 | Renderer | Vulkan only. The OpenGL backend and GLEW were removed; there is no GL fallback. |
-| Language | C++23 (MSVC on Windows, Clang 20 with libc++ on Linux) |
+| Language | C++23 (MSVC on Windows, Clang 20 with libc++ on Linux, Apple Clang with libc++ on macOS) |
 | Windowing, input, audio | SDL3, SDL3_mixer, SDL3_ttf (replacing SDL2) |
-| Platforms | Windows 10/11 x64 (full game); native Linux build (engine and tests) |
+| Platforms | Windows 10/11 x64 (full game, ready download); Linux x86-64 (engine and tests, build it yourself); macOS on Apple Silicon (experimental, build it yourself, no Intel Macs) |
 | Content | Stock campaign plus 33 bundled community campaigns (34 campaigns, about 740 missions), plus 22 solo-only missions (in Solo Missions, not part of any campaign) |
 | Art | Classic building art by default; an Options setting or `--remastered-assets` switches to the Remastered building kit |
 | Tests | About 3,000 doctest cases, static contract checks, pytest suites, smoke runs and simulation-determinism checks |
@@ -51,7 +53,7 @@ What is in the code today:
 - **Terrain and water**: chunked terrain LOD with PBR material splatting, and high-resolution water with reflections.
 - **Lighting and post**: cascaded shadow maps, baked terrain shadows, cloud shadows, HDRI sky, image-based ambient on props, SMAA/FXAA, impact decals, and PBR materials. Ray-traced sun shadows are on by default: mechs, vehicles and non-swaying props cast traced shadows near the camera (alpha-cutout parts use their real cutouts), terrain self-shadowing is baked with ray tracing at map load, trees and distant shadows stay on shadow maps, and hardware without ray tracing falls back to raster shadows.
 - **Textures and models**: KTX2 with BC-compressed textures and glTF models, produced by an offline cooker (`tools/content_pipeline`) from glTF, ASE or FBX sources.
-- **Simulation**: a fixed 30 Hz tick independent of frame rate and camera, with determinism checks on Windows and Linux. Save formats are unchanged.
+- **Simulation**: a fixed 30 Hz tick independent of frame rate and camera, with determinism checks on Windows and Linux. On a Mac, two runs of one mission gave the same result; Mac results were not compared with Windows. Save formats are unchanged.
 - **Engine modernization**: the hand-rolled math library was replaced by glm, custom containers and heaps by the standard library and the CRT allocator, ad-hoc logging by a single `std::format`-based facade, and `MC2_*` environment switches by a typed, compile-time-checked gate table. A ratchet (`tools/cxx17_ratchet`) counts legacy idioms per directory and only allows the counts to go down.
 - **Mod filesystem**: a layered resolver (active mod, its dependencies, base data, FST archives) shared by the engine, editor and installer.
 - **Tooling**: Dear ImGui overlays (graphics options, render-pass inspector), an in-game campaign/mod picker and an import tool (`tools/mc2_import`), a Mission Editor and UI Editor, Bink cinematics through FFmpeg, and a crash reporter that writes a report bundle.
@@ -62,18 +64,19 @@ Multiplayer: experimental co-op over ENet (`code/net`), started from the main me
 
 Playing:
 
-- Windows 10 or 11, 64-bit
-- A GPU and current driver supporting Vulkan 1.2 with descriptor indexing, timeline semaphores, buffer device address, dynamic rendering and synchronization2. Unsupported devices fail at startup.
+- Windows 10 or 11, 64-bit. If you build the game yourself: also Linux x86-64, or a Mac with Apple Silicon (M1 or newer; tested only on an M1 MacBook Air; Intel Macs are not supported).
+- A GPU and current driver supporting Vulkan 1.2 with descriptor indexing, timeline semaphores, buffer device address, dynamic rendering and synchronization2. Unsupported devices fail at startup. On a Mac, the KosmicKrisp driver from the Vulkan SDK provides this on top of Metal.
 - About 7 GB of downloads with the campaigns and about 9.3 GB once extracted, so about 17 GB free while unpacking. The zip list and install steps are on the [release page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest).
 
 Building:
 
 - Windows: Visual Studio 2022 Build Tools (MSVC v143), LunarG Vulkan SDK 1.4.350 or later (provides `glslangValidator`, `spirv-cross`, `slangc`), Git with Git LFS, Python 3.10 or later, CMake 3.25 or later with Ninja, and network access on first configure (SDL3 is built through vcpkg).
 - Linux: Clang/libc++ 20, lld, CMake, Ninja, Vulkan headers 1.4.350, DXC 1.9 and Slang 2026.20, glslang-tools, spirv-cross, FFmpeg development packages (avformat, avcodec, avutil, swscale, swresample), zlib, and the system packages vcpkg needs to build SDL3.
+- macOS (Apple Silicon): Xcode Command Line Tools (Apple Clang), Homebrew with `cmake ninja pkgconf sdl3 sdl3_mixer sdl3_ttf ffmpeg python@3.13`, and the LunarG Vulkan SDK 1.4.363.1 (Vulkan loader, KosmicKrisp driver and shader tools).
 
 ## Dependencies
 
-Versions are those pinned in the tree. SDL3 comes from `3rdparty/vcpkg.json`; everything else is vendored under `3rdparty/` or ships with the Vulkan SDK.
+Versions are those pinned in the tree. SDL3 comes from `3rdparty/vcpkg.json` (on macOS, SDL3 and FFmpeg come from Homebrew in its current version); everything else is vendored under `3rdparty/` or ships with the Vulkan SDK.
 
 | Dependency | Version | Used for | How obtained |
 |---|---|---|---|
@@ -83,10 +86,9 @@ Versions are those pinned in the tree. SDL3 comes from `3rdparty/vcpkg.json`; ev
 | Vulkan SDK (LunarG) | 1.4.350 or later | Headers, `glslangValidator`, `spirv-cross`, `slangc`, `find_package(Vulkan)` | System install |
 | volk | header version 343 | Vulkan function loader | Bundled (`3rdparty/volk`) |
 | Vulkan Memory Allocator | 3.3.0 | GPU memory allocation | Bundled (`3rdparty/vma`) |
-| vk-bootstrap | 1.4.350 | Swapchain creation | Bundled (`3rdparty/vk_bootstrap`) |
 | glm | 1.0.1 | Math (replaced the Stuff:: library) | Bundled (`3rdparty/glm`) |
 | zlib | 1.3.1 | Compression | Bundled source (`3rdparty/zlib`) |
-| FFmpeg (LGPL shared build) | 7.1.3 | Bink cinematics | Bundled DLLs on Windows; system packages on Linux |
+| FFmpeg (LGPL shared build) | 7.1.3 | Bink cinematics | Bundled DLLs on Windows; system packages on Linux; Homebrew on macOS |
 | Dear ImGui | 1.91.8 | Debug and options UI | Bundled (`3rdparty/imgui`) |
 | ImGuizmo | pinned commit | Editor gizmos | Bundled (`3rdparty/ImGuizmo`) |
 | Tracy | 0.13.1 | Profiler client (on-demand) | Bundled (`3rdparty/tracy`) |
@@ -103,7 +105,7 @@ Versions are those pinned in the tree. SDL3 comes from `3rdparty/vcpkg.json`; ev
 | OpenLibm (fdlibm kernels) | 0.8.7 | Deterministic simulation math | Bundled (`3rdparty/detmath`) |
 | doctest | 2.5.0 | Unit tests | Bundled (`tests/unit/doctest.h`) |
 | stb_image, bcdec, tinyexr, dr_wav | pinned | Image, BC and EXR decoding, WAV reading | Bundled (`3rdparty/`) |
-| SMAA, CMAA2, FSR 1, AMD FidelityFX API | FidelityFX SDK v1.1.4 | Anti-aliasing and upscaling (FSR 3.1 upscaler DLL loaded at runtime) | Bundled (`3rdparty/`) |
+| SMAA, CMAA2, AMD FidelityFX API | FidelityFX SDK v1.1.4 | Anti-aliasing and upscaling (FSR 3.1 upscaler DLL loaded at runtime) | Bundled (`3rdparty/`) |
 | RenderDoc in-app API header | pinned | Frame captures | Bundled (`3rdparty/renderdoc`) |
 
 Licenses and provenance: [THIRD_PARTY_NOTICES.md](release/notices/THIRD_PARTY_NOTICES.md) and [LICENSES.md](release/notices/LICENSES.md).
@@ -134,11 +136,22 @@ To run what you build you need the game data: the release zips, or an existing i
 
 Build on a Linux filesystem (under WSL, use ext4, not `/mnt/c`). `bash scripts/ci_linux.sh` installs the apt packages and builds `mc2` and the unit tests; [docs/linux-build.md](docs/linux-build.md) lists the shader toolchain versions and the exact `cmake` command, and covers the software-Vulkan (lavapipe) determinism run. The crash dialog and dev shell are Windows-only.
 
+### macOS (Apple Silicon)
+
+[docs/macos-build.md](docs/macos-build.md) has every step: the packages, the Vulkan SDK and the environment variables. After that setup, build in the source folder:
+
+```sh
+cmake --preset macos-arm64
+cmake --build --preset macos-arm64 -j 7
+```
+
+Output: `../build-macos-arm64/mc2`, beside the source folder. The same page shows how to copy it into a folder with the game data and start it. Intel Macs are not supported. The crash dialog and dev shell are Windows-only.
+
 ### Linux and macOS status
 
-- Linux x86-64: native Vulkan build. There is no Linux build of 0.2.0; the last one is 0.1.4. The beta tarball recipe is in [docs/RELEASE-PROCESS.md](docs/RELEASE-PROCESS.md) section 3b. Settings, saves, caches and logs follow the XDG directories (`~/.config`, `~/.local/share`, `~/.cache`, `~/.local/state` under `mechcommander2`).
-- macOS Apple Silicon (arm64): native Vulkan build through Mesa KosmicKrisp (Vulkan on Metal), run on an M1 MacBook Air. Build steps are in [docs/macos-build.md](docs/macos-build.md). The scene render scale defaults to 1.0 like every platform (lower it in the graphics options for an M1). The engine zip is unsigned and not notarized, and Intel Macs are not supported.
-- Saves, replays and multiplayer are same-platform for now: Windows, Linux and macOS simulation chains are pinned separately.
+- Linux x86-64: native Vulkan build. There is no ready Linux download of 0.2.0; the last one is 0.1.4. The code was last built and tested on Linux on December 11, 2026. The beta tarball recipe is in [docs/RELEASE-PROCESS.md](docs/RELEASE-PROCESS.md) section 3b. Settings, saves, caches and logs follow the XDG directories (`~/.config`, `~/.local/share`, `~/.cache`, `~/.local/state` under `mechcommander2`).
+- macOS Apple Silicon (arm64): experimental native Vulkan build through Mesa KosmicKrisp (Vulkan on Metal). There is no ready Mac download of 0.2.0; the last one is 0.1.4, which is not notarized by Apple. The code was last built on an M1 MacBook Air on December 24, 2026, where it also ran a short test of one mission. Other Macs were not tested, and some unit tests still fail on the Mac. On a Mac the game draws the 3D scene at 70% size by default; you can change that in the graphics options. There are no ray-traced shadows on the M1; it uses shadow maps. Intel Macs are not supported.
+- Keep saves, replays and multiplayer on one platform: mixing Windows, Linux and macOS is not tested. Multiplayer needs the same build on both computers.
 
 ### Offline checks
 
@@ -149,7 +162,7 @@ cmake -S tests/unit -B build64-tests -G "Visual Studio 17 2022" -A x64
 cmake --build build64-tests --config RelWithDebInfo --target check   # builds and runs the C++ unit tests
 ```
 
-For Linux see [docs/linux-build.md](docs/linux-build.md).
+For Linux see [docs/linux-build.md](docs/linux-build.md). For macOS there is no written recipe for the unit tests yet.
 
 The maintainers' test and deploy tools are not in this repository ([tools/TOOLKIT](tools/TOOLKIT)).
 
@@ -161,8 +174,11 @@ mc2.exe -mission mc2_01     # skip the menus and load a mission directly
 mc2.exe --classic-assets    # Classic building art for this run only (--remastered-assets is the reverse)
 ```
 
-To capture a bug report log, open Command Prompt in the game folder, run
-`set MC2_LOG=1`, then run `mc2.exe >stderr.log 2>&1`.
+On Linux and macOS the program is `./mc2`, with the same options.
+
+To capture a bug report log on Windows, open Command Prompt in the game folder, run
+`set MC2_LOG=1`, then run `mc2.exe >stderr.log 2>&1`. On Linux and macOS run
+`MC2_LOG=1 ./mc2 >stderr.log 2>&1`.
 
 ## Project layout
 

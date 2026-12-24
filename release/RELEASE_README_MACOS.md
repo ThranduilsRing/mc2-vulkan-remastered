@@ -22,8 +22,8 @@ export SDL_VULKAN_LIBRARY="$VULKAN_SDK/lib/libvulkan.1.dylib"
 The binary is not signed or notarized. If Gatekeeper blocks it, clear the
 quarantine flag with `xattr -dr com.apple.quarantine <install folder>`.
 
-The scene render scale defaults to 1.0 (native); lower it in the graphics
-options for a smoother frame rate on an M1.
+The game draws the 3D scene at 70% size by default on a Mac. You can change the
+scene render scale in the graphics options.
 
 The Windows release, the community campaigns and the full game data are
 described in the main release README.
