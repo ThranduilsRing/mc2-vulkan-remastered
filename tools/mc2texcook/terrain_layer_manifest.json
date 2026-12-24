@@ -1,5 +1,5 @@
 {
-  "_comment": "TERRAIN-MATERIAL-TEXTURE-REMAP-1 prep. Data-driven layer -> source-pack -> cooked-map mapping. Consumed by cook_terrain_layers.py. Source packs live under C:/Users/Joe/Downloads/GameAsset/Terrain (AmbientCG + PolyHaven, alpine-biased picks). Output size is fixed at 2048 (engine requires all mat<N>_normal array layers share one square arrayWidth, terrtxm2.cpp:2491-2492). rough/ao are NOT cooked in this pass (scalars-v2 ruling: data/terrain_materials.json *_roughness / *_ao keys stay authoritative) -- fields are recorded per-entry for provenance/future-ORM only.",
+  "_comment": "TERRAIN-MATERIAL-TEXTURE-REMAP-1 prep. Data-driven layer -> source-pack -> cooked-map mapping. Consumed by cook_terrain_layers.py. Source packs live under <downloads>/GameAsset/Terrain (AmbientCG + PolyHaven, alpine-biased picks). Output size is fixed at 2048 (engine requires all mat<N>_normal array layers share one square arrayWidth, terrtxm2.cpp:2491-2492). rough/ao are NOT cooked in this pass (scalars-v2 ruling: data/terrain_materials.json *_roughness / *_ao keys stay authoritative) -- fields are recorded per-entry for provenance/future-ORM only.",
   "schema_version": 1,
   "output_size": 2048,
   "output_dir": "data/terrain_layers",

@@ -60,7 +60,7 @@
    "vertices": 6848935,
    "glb_bytes": 329331612,
    "source": {
-    "zip": "C:\\Users\\Joe\\Downloads\\pine_tree_01_4k.gltf.zip",
+    "zip": "<downloads>\\pine_tree_01_4k.gltf.zip",
     "sha256": "0c165cc58587a9512fa46a8956186f8dd3bfc9e66a2af0c03d06b5a4c93a5dac",
     "license": "CC0-1.0",
     "url": "https://polyhaven.com/a/pine_tree_01",
@@ -83,7 +83,7 @@
    "vertices": 4156607,
    "glb_bytes": 199884672,
    "source": {
-    "zip": "C:\\Users\\Joe\\Downloads\\pine_tree_01_4k.gltf.zip",
+    "zip": "<downloads>\\pine_tree_01_4k.gltf.zip",
     "sha256": "0c165cc58587a9512fa46a8956186f8dd3bfc9e66a2af0c03d06b5a4c93a5dac",
     "license": "CC0-1.0",
     "url": "https://polyhaven.com/a/pine_tree_01",
@@ -106,7 +106,7 @@
    "vertices": 5919428,
    "glb_bytes": 284651508,
    "source": {
-    "zip": "C:\\Users\\Joe\\Downloads\\pine_tree_01_4k.gltf.zip",
+    "zip": "<downloads>\\pine_tree_01_4k.gltf.zip",
     "sha256": "0c165cc58587a9512fa46a8956186f8dd3bfc9e66a2af0c03d06b5a4c93a5dac",
     "license": "CC0-1.0",
     "url": "https://polyhaven.com/a/pine_tree_01",
@@ -129,7 +129,7 @@
    "vertices": 5428990,
    "glb_bytes": 244919832,
    "source": {
-    "zip": "C:\\Users\\Joe\\Downloads\\fir_tree_01_4k.gltf.zip",
+    "zip": "<downloads>\\fir_tree_01_4k.gltf.zip",
     "sha256": "ee75b9ef329f08ed7a70e24eb663db35b9096bd8619e2bdeec77616094d9bb13",
     "license": "CC0-1.0",
     "url": "https://polyhaven.com/a/fir_tree_01",
@@ -152,7 +152,7 @@
    "vertices": 2951491,
    "glb_bytes": 133313560,
    "source": {
-    "zip": "C:\\Users\\Joe\\Downloads\\fir_tree_01_4k.gltf.zip",
+    "zip": "<downloads>\\fir_tree_01_4k.gltf.zip",
     "sha256": "ee75b9ef329f08ed7a70e24eb663db35b9096bd8619e2bdeec77616094d9bb13",
     "license": "CC0-1.0",
     "url": "https://polyhaven.com/a/fir_tree_01",
@@ -175,7 +175,7 @@
    "vertices": 124796,
    "glb_bytes": 5459784,
    "source": {
-    "zip": "C:\\Users\\Joe\\Downloads\\pine_sapling_small_4k.gltf.zip",
+    "zip": "<downloads>\\pine_sapling_small_4k.gltf.zip",
     "sha256": "9b9f67ba7770ec862a526a9376673c1b5c3110445fe0171208cde117f68a8497",
     "license": "CC0-1.0",
     "url": "https://polyhaven.com/a/pine_sapling_small",
@@ -196,7 +196,7 @@
    "vertices": 145495,
    "glb_bytes": 6365076,
    "source": {
-    "zip": "C:\\Users\\Joe\\Downloads\\pine_sapling_small_4k.gltf.zip",
+    "zip": "<downloads>\\pine_sapling_small_4k.gltf.zip",
     "sha256": "9b9f67ba7770ec862a526a9376673c1b5c3110445fe0171208cde117f68a8497",
     "license": "CC0-1.0",
     "url": "https://polyhaven.com/a/pine_sapling_small",
@@ -217,7 +217,7 @@
    "vertices": 136065,
    "glb_bytes": 5954156,
    "source": {
-    "zip": "C:\\Users\\Joe\\Downloads\\pine_sapling_small_4k.gltf.zip",
+    "zip": "<downloads>\\pine_sapling_small_4k.gltf.zip",
     "sha256": "9b9f67ba7770ec862a526a9376673c1b5c3110445fe0171208cde117f68a8497",
     "license": "CC0-1.0",
     "url": "https://polyhaven.com/a/pine_sapling_small",
@@ -238,7 +238,7 @@
    "vertices": 2637280,
    "glb_bytes": 116273856,
    "source": {
-    "zip": "C:\\Users\\Joe\\Downloads\\pine_sapling_medium_4k.gltf.zip",
+    "zip": "<downloads>\\pine_sapling_medium_4k.gltf.zip",
     "sha256": "c19e65cee00c85776f78bbcef562c8139055c9b7934a03bca179876001c5e12c",
     "license": "CC0-1.0",
     "url": "https://polyhaven.com/a/pine_sapling_medium",
@@ -261,7 +261,7 @@
    "vertices": 1853116,
    "glb_bytes": 81342176,
    "source": {
-    "zip": "C:\\Users\\Joe\\Downloads\\pine_sapling_medium_4k.gltf.zip",
+    "zip": "<downloads>\\pine_sapling_medium_4k.gltf.zip",
     "sha256": "c19e65cee00c85776f78bbcef562c8139055c9b7934a03bca179876001c5e12c",
     "license": "CC0-1.0",
     "url": "https://polyhaven.com/a/pine_sapling_medium",
@@ -284,7 +284,7 @@
    "vertices": 1487934,
    "glb_bytes": 65600320,
    "source": {
-    "zip": "C:\\Users\\Joe\\Downloads\\pine_sapling_medium_4k.gltf.zip",
+    "zip": "<downloads>\\pine_sapling_medium_4k.gltf.zip",
     "sha256": "c19e65cee00c85776f78bbcef562c8139055c9b7934a03bca179876001c5e12c",
     "license": "CC0-1.0",
     "url": "https://polyhaven.com/a/pine_sapling_medium",
@@ -307,7 +307,7 @@
    "vertices": 187306,
    "glb_bytes": 7881684,
    "source": {
-    "zip": "C:\\Users\\Joe\\Downloads\\fir_sapling_4k.gltf.zip",
+    "zip": "<downloads>\\fir_sapling_4k.gltf.zip",
     "sha256": "6513bc833039749a5e32f274b4c3571a0ea5fadbb8305a34d2b6c3260924c6f7",
     "license": "CC0-1.0",
     "url": "https://polyhaven.com/a/fir_sapling",
@@ -328,7 +328,7 @@
    "vertices": 179580,
    "glb_bytes": 7556356,
    "source": {
-    "zip": "C:\\Users\\Joe\\Downloads\\fir_sapling_4k.gltf.zip",
+    "zip": "<downloads>\\fir_sapling_4k.gltf.zip",
     "sha256": "6513bc833039749a5e32f274b4c3571a0ea5fadbb8305a34d2b6c3260924c6f7",
     "license": "CC0-1.0",
     "url": "https://polyhaven.com/a/fir_sapling",
@@ -349,7 +349,7 @@
    "vertices": 148413,
    "glb_bytes": 6246168,
    "source": {
-    "zip": "C:\\Users\\Joe\\Downloads\\fir_sapling_4k.gltf.zip",
+    "zip": "<downloads>\\fir_sapling_4k.gltf.zip",
     "sha256": "6513bc833039749a5e32f274b4c3571a0ea5fadbb8305a34d2b6c3260924c6f7",
     "license": "CC0-1.0",
     "url": "https://polyhaven.com/a/fir_sapling",
@@ -370,7 +370,7 @@
    "vertices": 779719,
    "glb_bytes": 33114700,
    "source": {
-    "zip": "C:\\Users\\Joe\\Downloads\\fir_sapling_medium_4k.gltf.zip",
+    "zip": "<downloads>\\fir_sapling_medium_4k.gltf.zip",
     "sha256": "73d536a1a6a376e92dfffa63e35d4db076e0a7830ef9eda00f387c3b76b7de9f",
     "license": "CC0-1.0",
     "url": "https://polyhaven.com/a/fir_sapling_medium",
@@ -393,7 +393,7 @@
    "vertices": 479826,
    "glb_bytes": 20375264,
    "source": {
-    "zip": "C:\\Users\\Joe\\Downloads\\fir_sapling_medium_4k.gltf.zip",
+    "zip": "<downloads>\\fir_sapling_medium_4k.gltf.zip",
     "sha256": "73d536a1a6a376e92dfffa63e35d4db076e0a7830ef9eda00f387c3b76b7de9f",
     "license": "CC0-1.0",
     "url": "https://polyhaven.com/a/fir_sapling_medium",
@@ -416,7 +416,7 @@
    "vertices": 487587,
    "glb_bytes": 20705076,
    "source": {
-    "zip": "C:\\Users\\Joe\\Downloads\\fir_sapling_medium_4k.gltf.zip",
+    "zip": "<downloads>\\fir_sapling_medium_4k.gltf.zip",
     "sha256": "73d536a1a6a376e92dfffa63e35d4db076e0a7830ef9eda00f387c3b76b7de9f",
     "license": "CC0-1.0",
     "url": "https://polyhaven.com/a/fir_sapling_medium",
