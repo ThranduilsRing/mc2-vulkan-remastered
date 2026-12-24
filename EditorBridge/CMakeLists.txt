@@ -11,7 +11,12 @@ add_library(editorbridge STATIC
 # PUBLIC: rendercore + renderworld symbols appear in EditorRenderBridge.h types.
 # Each executable selects gameos or gameos_editor; a static-library PRIVATE link
 # still propagates gameos and pulls its competing window implementation into EditRel.
-target_link_libraries(editorbridge PUBLIC rendercore renderworld PRIVATE mclib)
+target_link_libraries(editorbridge PUBLIC rendercore renderworld)
+# mclib is an OBJECT library: linking it here would copy all of its objects into this archive. Take only its usage requirements;
+# every program that links editorbridge links mclib itself.
+target_include_directories(editorbridge PRIVATE $<TARGET_PROPERTY:mclib,INTERFACE_INCLUDE_DIRECTORIES>)
+target_compile_definitions(editorbridge PRIVATE $<TARGET_PROPERTY:mclib,INTERFACE_COMPILE_DEFINITIONS>)
+target_compile_options(editorbridge PRIVATE $<TARGET_PROPERTY:mclib,INTERFACE_COMPILE_OPTIONS>)
 
 # Carve-out .cpp reaches game-side and GameOS headers.
 target_include_directories(editorbridge PRIVATE
