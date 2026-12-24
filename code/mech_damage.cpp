@@ -883,7 +883,7 @@ long BattleMech::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultiplayC
 		}
 	}
 
-	if (inventory[gyro].disabled)
+	if (gyro < (numOther+numWeapons+numAmmos) && inventory[gyro].disabled)	// no usable gyro: gyro stays 255, past the table
 	{
 		switch (hitType)
 		{
