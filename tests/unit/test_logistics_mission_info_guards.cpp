@@ -45,6 +45,9 @@ TEST_CASE("campaign init: GroupCount 0 and a missing CampaignName are rejected")
 TEST_CASE("campaign init: GroupCount is bounded (1 loads, 2000000000 and cap+1 are rejected, not allocated)") {
     LogisticsMissionInfo one;
     CHECK(initFrom(one, "lmi_guard_one", "[Campaign]\r\nst CampaignName = \"x\"\r\nl GroupCount = 1\r\n[Group0]\r\nl MissionCount = 0\r\nl Tune = 0\r\n"));
+    one.soloStart = true;   // a campaign start or load clears what a solo start set: a campaign of one mission is not a solo mission
+    CHECK(initFrom(one, "lmi_guard_one2", "[Campaign]\r\nst CampaignName = \"x\"\r\nl GroupCount = 1\r\n[Group0]\r\nl MissionCount = 0\r\nl Tune = 0\r\n"));
+    CHECK_FALSE(one.startedAsSolo());
     LogisticsMissionInfo huge;
     CHECK_FALSE(initFrom(huge, "lmi_guard_huge", "[Campaign]\r\nst CampaignName = \"x\"\r\nl GroupCount = 2000000000\r\nl CBills = 0\r\n"));
     CHECK(huge.groupCount == 0);
