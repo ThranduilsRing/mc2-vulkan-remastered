@@ -173,8 +173,8 @@ def ask(kind: str, title: list[dict], words: str, action: str) -> list[dict]:
     show = "{var.ask}=" + kind
     inside = [item("rect", 2, 2, 174, 149, Color=0x202020), item("image", 0, 0, 178, 153, Art="lspcb00.png"), *title,
               item("image", 13, 28, 25, 30, Art=f"unit_{SEL}.png"), item("image", 48, 28, 200, 12, Art=f"shop_{SEL}.png", Show="!" + CAR % "sel."),
-              item("text", 48, 28, 124, 12, Text="{sel.mech}", Size=10, Color=YELLOW, Show=CAR % "sel."),
-              item("text", 48, 44, 120, 9, Text="{sel.tons} Ton {sel.class}", Size=8, Color=CYAN), item("rect", 122, 79, 36, 20, Color=0x202020),
+              item("text", 48, 28, 124, 12, Text="{sel.mech}", File=f"name_{SEL}.txt", Size=10, Color=YELLOW, Show=CAR % "sel."),
+              *weight(48, 44, 120, CYAN, "sel."), item("rect", 122, 79, 36, 20, Color=0x202020),
               item("text", 16, 68, 146, 50, Text=words, Size=8, Color=W),
               item("image", 62, 129, 49, 14, Art="lspcb01.png", ArtOver="lspcb03.png", Action=f"set:ask=;{action}"), item("image", 117, 129, 49, 14, Art="lspcb02.png", ArtOver="lspcb04.png", Action="set:ask=")]
     return [item("rect", 0, 0, 640, 480, Color=0, Alpha=120, Action="set:ask=", Show=show), *moved(inside, 231, 163, show)]
@@ -189,7 +189,7 @@ def mechbay() -> list[dict]:
 
 def purchase() -> list[dict]:
     value = {"Size": 8, "Color": YELLOW, "Shadow": 1}
-    cell = [item("image", 0, 0, 413, ROW, Art="lspbim00.png"), item("rect", 5, 4, 100, 12, Color=0x005C50), item("image", 5, 4, 200, 12, Art=f"shop_{KEY}.png", Alt="{mech}", Size=10, Color=YELLOW),
+    cell = [item("image", 0, 0, 413, ROW, Art="lspbim00.png"), item("rect", 5, 4, 100, 12, Color=0x005C50), item("rect", 150, 2, 63, 22, Color=0x005C50, Show=CAR % ""), item("image", 5, 4, 200, 12, Art=f"shop_{KEY}.png", Alt="{mech}", Size=10, Color=YELLOW),
             item("text", 34, 17, 20, 9, Text="{avail}", **value), item("rect", 5, 17, 48, 8, Color=0x005C50, Show="{avail}="), item("text", 81, 17, 60, 9, Text="{cost}", Show="{affordable}", **value),
             item("text", 81, 17, 60, 9, Text="{cost}", Size=8, Color=0xF04040, Shadow=1, Show="!{affordable}"), item("image", 154, 4, 57, 18, Art=f"tabs_{KEY}.png"),
             item("image", 9, 34, 25, 30, Art=DRAG), item("text", 82, 35, 48, 9, Text="{tons} Tons", **value), item("text", 82, 44, 48, 9, Text="{class}", **value), item("text", 82, 53, 48, 9, Text="{speed} m/s", **value),
@@ -198,8 +198,7 @@ def purchase() -> list[dict]:
             item("image", 240, 7, 76, 101, Art=f"rep_{KEY}.png", Alt="{chassis}", Size=8, Color=GREEN), item("image", 316, 8, 14, 100, Art=f"tall_{KEY}.png"),
             item("text", 332, 6, 80, 80, Text="{counted}", Size=8, Color=GREEN), *button(350, 95, 56, "PURCHASE", "set:ask=buy", Show="{affordable}"), *frame(413, ROW)]
     lists = [("market", "market:mechs", "!{var.list}=vehicles"), ("cars_for_sale", "market:vehicles", "{var.list}=vehicles")]
-    title = [item("image", 3, 3, 172, 17, Art="lspcbm00.png")]
-    sell = [item("rect", 3, 3, 172, 15, Color=0xA8A8A8), item("text", 8, 6, 160, 11, Text="SELL UNIT", Size=10, Color=0x303030)]
+    title, sell = ([item("image", 3, 3, 172, 17, Art=f"lspcb{family}0{n}.png", Show=no + CAR % "sel.") for family, no in (("m", "!"), ("v", ""))] for n in (0, 1))
     return [hint("Purchase from Battalion Inventory."), item("image", 213, 17, 412, 462, Art="lspbk01.png"), *inventory("again:set:ask=sell", "market>set:ask=buy;cars_for_sale>set:ask=buy"),
             *[i for name, source, show in lists for i in (item("list", 212, 16, 413, 448, Name=name, Source=source, RowH=ROW, Show=show, Action="again:set:ask=buy", Drag=DRAG, Drop="own>set:ask=sell;cars>set:ask=sell"),
                                                          *[{**c, "Row": name} for c in cell], *scroll(name, 625, 18, 456, Show=show))],
@@ -211,7 +210,7 @@ def result() -> list[dict]:
     stats = [item("text", 205, y, 45, 11, Text="{lost.%s}" % k, Size=10, Align=1) for k, y in (("enemy", 65), ("enemymechs", 78), ("enemypilots", 91), ("own", 104), ("ownmechs", 117))]
     second = "{done}={secondary}"
     goal = [item("rect", 2, 1, 7, 7, Color=GREY, Show="!{secondary}"), item("rect", 3, 2, 5, 5, Color=0x101010, Show="!{secondary}"), item("rect", 3, 2, 5, 5, Color=GREEN, Show="{done}"),
-            item("text", 14, 1, 186, 18, Text="{name}", Size=8, Color=GREEN, Show="{done}"), item("text", 14, 1, 186, 18, Text="{name}", Size=8, Color=GREY, Show=second),
+            item("text", 14, 1, 170, 18, Text="{name}", Size=8, Color=GREEN, Show="{done}"), item("text", 14, 1, 170, 18, Text="{name}", Size=8, Color=GREY, Show=second),
             item("text", 6, 8, 190, 12, Text="Secondary Objectives", Size=10, Color=CYAN, Show="{secondary}"),
             item("text", 20, 19, 180, 9, Text="{reward} RP", Size=8, Color=W, Show="{done}")]
     pilot = [item("text", 3, 4, 50, 9, Text="Active", Size=8, Show="{dead}{wounds}="), item("text", 3, 4, 50, 9, Text="Killed", Size=8, Color=0xF02020, Show="{dead}"), item("text", 3, 4, 50, 9, Text="Injured", Size=8, Color=0xF04040, Show="{wounds}"), item("text", 58, 4, 60, 9, Text="{rank}", Size=8),
