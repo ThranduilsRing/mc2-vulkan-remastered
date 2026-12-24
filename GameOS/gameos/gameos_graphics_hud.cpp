@@ -1058,9 +1058,13 @@ void __stdcall gos_TextVisualBounds( DWORD* Width, int* Top, int* Bottom, const 
     char text[4096];
     std::snprintf(text, sizeof(text), "%s", fmt ? fmt : "");
 
-    const gosTextAttribs& ta = g_gos_renderer->getTextAttributes();
-    const gosFont* font = ta.FontHandle;
-    if(!font) { *Width = 0; *Top = 0; *Bottom = 0; return; }   // no font could be loaded (see gos_LoadFont)
+    const gosFont* const font = g_gos_renderer->getTextAttributes().FontHandle;
+    if(!font) {   // no font could be loaded (see gos_LoadFont): nothing to measure
+        *Width = 0;
+        *Top = 0;
+        *Bottom = 0;
+        return;
+    }
 
     const gosGlyphInfo& gi = font->getGlyphInfo();
     const int line_skip = font->getMaxCharHeight();

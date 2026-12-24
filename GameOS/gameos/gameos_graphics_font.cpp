@@ -180,18 +180,17 @@ uint32_t gosFont::destroy(gosFont* font) {
 
 int gosFont::getCharAdvance(int c) const
 {
-    int pos = c - gi_.start_glyph_;
-    if(pos < 0 || pos >= static_cast<int>(gi_.num_glyphs_)) {
+    // Widen before subtracting so negative codes (signed char callers) cannot wrap into the table.
+    const int64_t index = static_cast<int64_t>(c) - static_cast<int64_t>(gi_.start_glyph_);
+    if (index < 0 || index >= static_cast<int64_t>(gi_.num_glyphs_))
         return getMaxCharWidth();
-    }
-
-    return gi_.glyphs_[pos].advance;
+    return gi_.glyphs_[static_cast<size_t>(index)].advance;
 }
 
-const gosGlyphMetrics& gosFont::getGlyphMetrics(int c) const {
-    int pos = c - gi_.start_glyph_;
-    if(pos < 0 || pos >= static_cast<int>(gi_.num_glyphs_))
-        pos = 0;
-
-    return gi_.glyphs_[pos];
+const gosGlyphMetrics& gosFont::getGlyphMetrics(int c) const
+{
+    const int64_t index = static_cast<int64_t>(c) - static_cast<int64_t>(gi_.start_glyph_);
+    if (index < 0 || index >= static_cast<int64_t>(gi_.num_glyphs_))
+        return gi_.glyphs_[0];
+    return gi_.glyphs_[static_cast<size_t>(index)];
 }
