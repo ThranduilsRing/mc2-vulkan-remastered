@@ -231,6 +231,7 @@ struct TerrainIsland : mc2vk::IslandState {
     // 1091: the open-sea field after the heights (RenderCore/open_water.h) was built for this water level and [Water] OpenSea.
     float         openSeaLevel = 0.0f;
     int           openSeaOverride = -2;
+    int           riverReverse = -2;                // 1093: gos_GetWaterRiverReverse() of the last snapshot
     unsigned      openSeaLoads = ~0u;               // gos_GetWaterOpenSeaLoads() of the last snapshot: a new map load logs, a crater patch does not
     float         surfShoreLevel = 0.0f;            // the water level the baked coast (RenderCore/surf_shore.h) was built for
     // Terrain-shape AO bake of the mission's field, reused across height patches (craters) while the sampled field key matches.
