@@ -133,6 +133,10 @@ def test_encrypted_and_missing_parts_refused():
         mech.read_parts(vbd.Vbd(build_vbd([(name, b"mektek" + bytes(20), 26)])), "m")
     with pytest.raises(mech.MechError, match="lacks parts") as x:
         mech.read_parts(vbd.Vbd(build_vbd([("x", b"y", 1)])), "m")
+    assert "luarm" not in str(x.value) and "ruarm" not in str(x.value)  # gun-pod mechs have no arm shells
+    hips = "mechs" + BS + "m" + BS + "m3_hips.erf"  # some mechs spell the hip part with an s
+    with pytest.raises(mech.MechError, match="encrypted"):
+        mech.read_parts(vbd.Vbd(build_vbd([(hips, b"mektek" + bytes(20), 26)])), "m")
     assert "lmleg" not in str(x.value) and "ritoe" not in str(x.value) and "lfoot" in str(x.value)  # legs of two pieces, no toes
 
 

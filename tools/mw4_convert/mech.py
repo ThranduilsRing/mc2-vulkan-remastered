@@ -37,7 +37,8 @@ for _s in "lr":
         _s + "foot": ("joint_%sbelowankle" % _s, "ca_%sfoot" % _s)})
     PARTS.update({_s + t: ("joint_%s%s" % (_s, t), "joint_%s%s" % (_s, t)) for t in ("btoe", "itoe", "otoe")})
 HOST = "catapult"
-OPTIONAL = ("mleg", "toe")  # many MW4 mechs have a two-piece leg or no toes: the host node stays empty (its pivot follows its parent)
+OPTIONAL = ("mleg", "toe", "uarm")  # many MW4 mechs have a two-piece leg, no toes, or no arm shell (gun pods): the host node stays empty (its pivot follows its parent)
+ALIAS = {"hips": "hip"}  # a few mechs name the hip part with an s
 # `mechs\<m>\<m>.data{GameModel}`: 1652 bytes, little-endian floats at fixed offsets (S7, read over 114 mechs).
 # offset: meaning -> evidence. Only the first two feed the chassis table; the rest stay as they are (host values).
 #  112 and 128: weight in tons -> equal in all 114 records and the published weight of every mech checked
@@ -176,6 +177,7 @@ def read_parts(vbd, mech):
         if not (low.startswith(prefix) and low.endswith(".erf")) or low.endswith("_dam.erf"):
             continue
         name = low[len(prefix):-4].split("_", 1)[-1]
+        name = ALIAS.get(name, name)
         if name not in PARTS:
             continue
         d = vbd.read(e)
@@ -211,6 +213,8 @@ def place(parts, arm, fit, pivots, level, skin):
         mesh = part_mesh(shape, level, skin)
         if mesh is None:
             continue
+        if joint not in world and name.endswith(OPTIONAL):
+            continue  # a toe the skeleton has no joint for (hunchback: one toe joint, front and back pieces)
         v, n, uv, f = mesh
         rot = world[joint][:3, :3]
         nn = turn(n @ rot.T)

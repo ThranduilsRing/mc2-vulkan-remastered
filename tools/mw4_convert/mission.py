@@ -59,6 +59,8 @@ def tile_grid(vbd, mapname):
     """(rows, cols) of the AA..DD tiles; first letter = Z row, second = X column."""
     pat = re.compile(re.escape("maps" + BS + mapname.lower() + BS) + "([a-d])([a-d])[.]erf")
     tiles = {(ord(m[1]) - 97, ord(m[2]) - 97) for m in (pat.fullmatch(e.name.lower()) for e in vbd.entries) if m}
+    if not tiles:
+        raise MissionError("the map has no AA..DD terrain tiles")
     rows, cols = max(r for r, _ in tiles) + 1, max(c for _, c in tiles) + 1
     if len(tiles) != rows * cols or rows != cols:
         raise MissionError("tiles do not form a full square")
@@ -186,8 +188,10 @@ def pick_spots(open_cells, enemies=3, lance=PLAYERS, near_wu=1500.0, far_wu=3000
         p = ring[np.argmin(np.abs(np.angle(np.exp(1j * (ang - want)))))]
         if all(np.abs(p - q).max() >= 4 for q in foes):
             foes.append(p)
-    if len(players) < lance or not foes:
-        raise MissionError("no room for the units")
+    if len(players) < lance:
+        raise MissionError("no room for the player units")
+    if not foes:
+        raise MissionError("no open ground 300 to 600 m from the player start for an enemy")
     as_int = lambda ps: [(int(r), int(c)) for r, c in ps]  # noqa: E731
     return as_int(players), as_int(foes), sizes
 

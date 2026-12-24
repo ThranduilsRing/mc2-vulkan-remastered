@@ -1,7 +1,7 @@
 """ERF shape reader: prim classes 0x66 (mech part) and 0x68 (terrain tile).
 
 All counts and offsets are untrusted: every read is bounds-checked and a mismatch
-raises ErfError. Class 0x67 belongs to a later slice and is refused.
+raises ErfError. Class 0x67 reads like 0x68.
 """
 import struct
 from dataclasses import dataclass, field
@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 MAX_COUNT = 1 << 22
 CLS_MECH = 0x66
 CLS_TERRAIN = 0x68
+CLS_PATCH = 0x67  # read like 0x68 (colsm02 aa.erf: 25 vertices, then the same fields)
 SHAPE_LIST = 0x4B
 RLM = b"#RLM"
 NODE_LEVELS = 0x90  # node class whose shape starts with a near/far level header
@@ -92,7 +93,7 @@ class _R:
 
 def _prim(r):
     cls = r.u32()
-    if cls not in (CLS_MECH, CLS_TERRAIN):
+    if cls not in (CLS_MECH, CLS_TERRAIN, CLS_PATCH):
         raise ErfError("unsupported prim class 0x%x at %d" % (cls, r.p - 4))
     nv = r.count()
     verts = r.floats(3 * nv)
@@ -131,7 +132,7 @@ def _prims(r):
     for _ in range(n):
         p, r = _prim(r)
         out.append(p)
-        if p.cls == CLS_TERRAIN:
+        if p.cls in (CLS_TERRAIN, CLS_PATCH):
             break  # terrain tail is skipped by the caller using the shape size
     return out, n
 
@@ -203,8 +204,8 @@ def parse_terrain_tile(data):
         if end > len(data):
             raise ErfError("shape at %d overruns file" % at)
         prims, n = _prims(r)
-        if n != 1 or len(prims) != 1 or prims[0].cls != CLS_TERRAIN:
-            raise ErfError("terrain shape at %d is not one 0x68 prim" % at)
+        if n != 1 or len(prims) != 1 or prims[0].cls not in (CLS_TERRAIN, CLS_PATCH):
+            raise ErfError("terrain shape at %d is not one 0x67 or 0x68 prim" % at)
         if r.p > end:
             raise ErfError("prim at %d overruns its shape size" % at)
         shapes.append(prims[0])

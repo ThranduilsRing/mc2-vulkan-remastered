@@ -143,6 +143,8 @@ def test_missing_tile_and_short_material_refused():
     names = ["maps" + BS + "m" + BS + t + ".erf" for t in ("aa", "ab", "ba")]
     with pytest.raises(mission.MissionError):
         mission.tile_grid(vbd.Vbd(build_vbd([(n, b"x", 1) for n in names])), "m")
+    with pytest.raises(mission.MissionError, match="no AA..DD"):
+        mission.tile_grid(vbd.Vbd(build_vbd([("x", b"y", 1)])), "m")
     short = vbd.Vbd(build_vbd([("maps" + BS + "m" + BS + "aa.material", b"abc", 3)]))
     with pytest.raises(mission.MissionError):
         mission.material_grid(short, "m", 1)
@@ -399,11 +401,11 @@ HOST_TABLE = "\r\n".join((
 def test_the_figure_table_names_the_argus_with_its_weight_and_no_host_figure():
     """The game's cells: (row 5, col 2) is the string slot that names the host, (3, 5) the weight, (12, 2) the figure cell."""
     from tools.mw4_convert import mech
-    rows = [r.split(",") for r in mech.chassis_table(HOST_TABLE, "Argus (MW4)", mech.TONS["argus"]).decode("latin-1").split("\r\n") if r]
+    rows = [r.split(",") for r in mech.chassis_table(HOST_TABLE, "Argus (MW4)", 60.0, 17.0).decode("latin-1").split("\r\n") if r]
     assert (rows[4][1], rows[2][4], rows[11][1]) == ("0", "60", str(mech.NO_ICON))  # no slot of the host's, 60 t, no host figure
     assert rows[2][1] == "Argus (MW4)" and rows[2][3] == "Tonnage" and rows[4][3] == "Load Index"  # nothing else moved
     with pytest.raises(mech.MechError):
-        mech.chassis_table(b"MechName,x\r\n", "x", 60.0)
+        mech.chassis_table(b"MechName,x\r\n", "x", 60.0, 17.0)
 
 
 def table_bytes(*sections):
