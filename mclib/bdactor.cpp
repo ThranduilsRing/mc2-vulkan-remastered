@@ -906,7 +906,7 @@ bool BldgAppearance::recalcBounds (void)
 			// The cliff wall stands on its own frame (registerStatic): turned to the slope, leaned and shifted by the knobs.
 			const bool cliff = appearType->cliffWall;
 			const auto bound = mc2::placedBound(
-				mc2::angularBoundOfBox(appearType->drawnBox.mn, appearType->drawnBox.mx, bldgShape->GetExtentRadius(), cliff),
+				mc2::angularBoundOfBox(appearType->drawnBox.mn, appearType->drawnBox.mx, bldgShape->GetExtentRadius(), cliff), appearType->drawnBox.part,
 				cliff ? CliffDecalTuning::drawnPlacement(CliffDecalTuning::knobs()) : mc2::DrawnPlacement{drawScale_});
 			// The height update() draws at: a world marker floats on the water, a spinning one is raised to it.
 			float drawnHeight = TerrainRuntime::sampleVisualHeight(position) - TerrainRuntime::sampleGameplayHeight(position);

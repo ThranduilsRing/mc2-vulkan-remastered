@@ -11,6 +11,7 @@ namespace mc2 {
 
 struct DrawnBox {
     glm::vec3 mn{100000.0f}, mx{-100000.0f};   // unset: mn > mx
+    float part = 0.0f;                         // the farthest a vertex lies from its own node: what a drawn scale stretches
     void add(const glm::vec3& p, float reach = 0.0f) { mn = glm::min(mn, p - reach); mx = glm::max(mx, p + reach); }
 };
 
@@ -55,6 +56,7 @@ inline void growDrawnBox(DrawnBox& box, std::span<const DrawnNode> nodes, Track&
         // Below a turning joint every angle is possible: the ball round the outermost joint that holds the part.
         int joint = -1;
         float reach = 0.0f, chain = glm::length(glm::max(glm::abs(d.mn), glm::abs(d.mx)));
+        box.part = std::max(box.part, chain);
         for (int a = n, steps = 0; a >= 0 && steps <= static_cast<int>(nodes.size()); a = nodes[a].parent, ++steps) {
             if (nodes[a].turns) { joint = a; reach = chain; }
             chain += step[a];

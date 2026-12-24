@@ -188,18 +188,42 @@ struct SideView {   // camera at the origin looking along +y, 90 degree lens
 }
 
 TEST_CASE("angular_cull: a marker drawn at the player's cursor scale stays while a part of it is on screen") {
-    const glm::vec3 mn{-10, 0, -10}, mx{10, 20, 10};
-    const auto type = mc2::angularBoundOfBox(mn, mx, 1.0f);
+    // As preview_draw.cpp draws it: the vertices scale about their node (pos *= shapeScalar), the node keeps its place. An arrow on a
+    // node above the foot and a bar on a node above the arrow.
+    std::vector<mc2::DrawnNode> nodes(2);
+    nodes[0] = {-1, {0, 8, 0}, {-6, -8, -6}, {6, 9, 6}};
+    nodes[1] = {0, {0, 14, 0}, {-7, -1, -2}, {7, 1, 2}};
+    mc2::DrawnBox box;
+    mc2::growDrawnBox(box, nodes, [](int) { return static_cast<const mc2::sim::PoseNodeInput*>(nullptr); });
+    CHECK(box.part == doctest::Approx(std::sqrt(36.0f + 81.0f + 36.0f)));
+    const auto type = mc2::angularBoundOfBox(box.mn, box.mx, 1.0f);
     const SideView view;
     for (const float scale : {1.5f, 2.0f, 3.0f}) {
-        const glm::vec3 foot{100.0f + 10.0f * scale - 1.0f, 100, 0};   // its left side, 10 x scale away, is 1 unit inside the picture
-        CHECK(view.sees(foot + glm::vec3(mn.x * scale, 0, 5)));
-        CHECK_FALSE(view.outside(foot, mc2::placedBound(type, {scale})));
+        const auto placed = mc2::placedBound(type, box.part, {scale});
+        unsigned seen = 0, dropped = 0, droppedUnscaled = 0, droppedAboutFoot = 0;
+        for (float x = -220; x <= 220; x += 1)
+            for (float z = -220; z <= 220; z += 10) {
+                const glm::vec3 foot{x, 100, z};
+                bool corner = false;
+                for (const auto& [at, node] : {std::pair{glm::vec3(0, 8, 0), nodes[0]}, std::pair{glm::vec3(0, 22, 0), nodes[1]}})
+                    for (int c = 0; c < 8; ++c) {
+                        const glm::vec3 p = at + scale * glm::vec3(c & 1 ? node.mx.x : node.mn.x, c & 2 ? node.mx.y : node.mn.y, c & 4 ? node.mx.z : node.mn.z);
+                        corner |= view.sees(foot + glm::vec3(p.x, p.z, p.y));
+                    }
+                if (!corner) continue;
+                ++seen;
+                if (view.outside(foot, placed)) ++dropped;
+                if (view.outside(foot, type)) ++droppedUnscaled;
+                if (view.outside(foot, {type.lift * scale, type.radius * scale})) ++droppedAboutFoot;
+            }
+        CHECK(seen > 100);
+        CHECK(dropped == 0);
+        CHECK(droppedUnscaled > 0);                   // the type's own bound loses it
+        if (scale == 3.0f) CHECK(droppedAboutFoot > 0);   // and so does a bound scaled about the foot
     }
-    CHECK(view.outside({129, 100, 0}, type));   // the bound of the unscaled type loses the marker at 3x
     // No scale set (0) and a smaller one keep the type's own reach.
-    CHECK(mc2::placedBound(type, {0.0f}).radius >= type.radius);
-    CHECK(mc2::placedBound(type, {0.5f}).radius >= type.radius);
+    CHECK(mc2::placedBound(type, box.part, {0.0f}).radius >= type.radius);
+    CHECK(mc2::placedBound(type, box.part, {0.5f}).radius >= type.radius);
 }
 
 TEST_CASE("angular_cull: a cliff wall stays while a part of it is on screen, on the frame it is drawn with") {
@@ -208,7 +232,8 @@ TEST_CASE("angular_cull: a cliff wall stays while a part of it is on screen, on 
     CliffDecalTuning::Knobs tuned;
     tuned.scale = 1.5f; tuned.lateral = 20; tuned.lift = -9; tuned.yawDeg = 30; tuned.pitchDeg = 40;
     for (const CliffDecalTuning::Knobs& k : {CliffDecalTuning::Knobs{}, tuned}) {
-        const auto placed = mc2::placedBound(mc2::angularBoundOfBox(mn, mx, 1.0f, true), CliffDecalTuning::drawnPlacement(k));
+        const float part = glm::length(glm::max(glm::abs(mn), glm::abs(mx)));
+        const auto placed = mc2::placedBound(mc2::angularBoundOfBox(mn, mx, 1.0f, true), part, CliffDecalTuning::drawnPlacement(k));
         unsigned seen = 0, dropped = 0, lostBefore = 0;
         for (int d = 0; d < 360; d += 15)
             for (float x = 100; x < 180; x += 1) {
@@ -239,7 +264,7 @@ TEST_CASE("angular_cull: a tree's second copy stays in the tree's bound") {
     const glm::vec3 foot{-170, 100, 0}, copy = foot + glm::vec3(90, 60.3f, 12);
     CHECK(view.sees(copy));
     CHECK(view.outside(foot, type));
-    CHECK_FALSE(view.outside(foot, mc2::placedBound(type, {1.0f, glm::length(copy - foot) + mc2::kLeafSwayReach})));
+    CHECK_FALSE(view.outside(foot, mc2::placedBound(type, 32.1f, {1.0f, glm::length(copy - foot) + mc2::kLeafSwayReach})));
     CHECK(mc2::kLeafSwayReach >= glm::length(glm::vec2(1.5f, 0.9f)));
 }
 
