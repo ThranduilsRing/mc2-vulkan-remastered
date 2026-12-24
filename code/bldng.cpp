@@ -750,8 +750,12 @@ long Building::update (void)
 		}
 	}
 
-	if (refitBuddyWID && !ObjectManager->getByWatchID(refitBuddyWID))
-		refitBuddyWID = 0;
+	if (refitBuddyWID)
+	{
+		GameObjectPtr guest = ObjectManager->getByWatchID(refitBuddyWID);
+		if (!guest || guest->isDisabled())
+			refitBuddyWID = 0;
+	}
 
 	//We can call update multiple times now since a special building will be updated
 	//every frame regardless AND it could also be near where the camera is looking!	
