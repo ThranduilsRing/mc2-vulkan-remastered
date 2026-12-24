@@ -19,7 +19,7 @@ TEST_CASE("pixelsFit: a thumbnail header larger than its payload is rejected") {
 }
 
 // ---- Astra HIGH 12-19 (758): mission init bounds ----
-TEST_CASE("#94 thumbnailFits: a 24-bit payload that the 4-byte consumer would overread is rejected") {
+TEST_CASE("94 thumbnailFits: a 24-bit payload that the 4-byte consumer would overread is rejected") {
     CHECK_FALSE(mc2::caps::thumbnailFits(64 * 64 * 3, 64, 64, 24));
     CHECK(mc2::caps::thumbnailFits(64 * 64 * 4, 64, 64, 24));
     CHECK(mc2::caps::thumbnailFits(64 * 64 * 4, 64, 64, 32));
@@ -29,7 +29,7 @@ TEST_CASE("#94 thumbnailFits: a 24-bit payload that the 4-byte consumer would ov
     CHECK(mc2::caps::thumbnailFits(64 * 128 * 4, 64, 128, 32));
 }
 
-TEST_CASE("#92 weaponSpanLoaded: a short f[1] array leaves span[1] unset and is rejected") {
+TEST_CASE("92 weaponSpanLoaded: a short one-element array leaves the second element unset and is rejected") {
     float span[2] = {mc2::caps::kUnsetSpan, mc2::caps::kUnsetSpan};
     CHECK_FALSE(mc2::caps::weaponSpanLoaded(true, span));
     span[0] = 100.0f;
@@ -39,14 +39,14 @@ TEST_CASE("#92 weaponSpanLoaded: a short f[1] array leaves span[1] unset and is 
     CHECK_FALSE(mc2::caps::weaponSpanLoaded(false, span));
 }
 
-TEST_CASE("#95 squadOverrideUsable: Squad0=16 would index alternatives[15] of 15") {
+TEST_CASE("95 squadOverrideUsable: Squad0 16 would index alternatives 15 of 15") {
     CHECK(mc2::caps::squadOverrideUsable(0, 15));
     CHECK(mc2::caps::squadOverrideUsable(15, 15));
     CHECK_FALSE(mc2::caps::squadOverrideUsable(16, 15));
     CHECK_FALSE(mc2::caps::squadOverrideUsable(4294967295ul, 15));
 }
 
-TEST_CASE("#97 warriorSlotInUse: an allocated-but-unreserved warrior slot is not a pilot") {
+TEST_CASE("97 warriorSlotInUse: an allocated-but-unreserved warrior slot is not a pilot") {
     struct W { bool used; bool isUsed() const { return used; } };
     W idle{false}, taken{true};
     CHECK_FALSE(mc2::caps::warriorSlotInUse(&idle));
@@ -54,7 +54,7 @@ TEST_CASE("#97 warriorSlotInUse: an allocated-but-unreserved warrior slot is not
     CHECK_FALSE(mc2::caps::warriorSlotInUse<W>(nullptr));
 }
 
-TEST_CASE("#99 SlotLease: a reserved pilot slot is released unless committed") {
+TEST_CASE("99 SlotLease: a reserved pilot slot is released unless committed") {
     int freed = 0, slot = 0;
     { mc2::caps::SlotLease lease(&slot, [&](int*) { ++freed; }); }
     CHECK(freed == 1);
@@ -62,7 +62,7 @@ TEST_CASE("#99 SlotLease: a reserved pilot slot is released unless committed") {
     CHECK(freed == 1);
 }
 
-TEST_CASE("#92 applyWeaponSpan: a short band after a good load falls back to the built-in values") {
+TEST_CASE("92 applyWeaponSpan: a short band after a good load falls back to the built-in values") {
     const float builtIn[2] = {0.f, 100.f};
     float band[2] = {0.f, 0.f};
     float span[2] = {10.f, 20.f};
@@ -76,7 +76,7 @@ TEST_CASE("#92 applyWeaponSpan: a short band after a good load falls back to the
     CHECK(band[1] == 100.f);
 }
 
-TEST_CASE("#48b canvasMouseToScreen: the same scaled mouse for tabs and objective buttons, scale not 1") {
+TEST_CASE("48b canvasMouseToScreen: the same scaled mouse for tabs and objective buttons, scale not 1") {
     const auto p = mc2::caps::canvasMouseToScreen(400, 300, 2.4f, 1.8f, 0.f, 0.f);
     CHECK(p.x == doctest::Approx(960.f));
     CHECK(p.y == doctest::Approx(540.f));
