@@ -1242,6 +1242,12 @@ def _run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int 
                 reused[id(s)] = rec
 
     find_reuse(steps)   # before the build: an unchanged exe + tree can skip the build when every row that needs it is reused
+    if lane:
+        try:
+            host_lease._launch_queue().refuse_extra(rows=[s.row for s in steps if id(s) not in reused])
+        except host_lease.HostLeaseBusy as exc:
+            print(f"[pc_run] {exc}", flush=True)
+            return RC_UNSUPPORTED
     if any(s.needs_build and id(s) not in reused for s in steps) and not no_build and not any(s.kind == "unsupported" for s in steps if len(steps) == 1):
         rc = ensure_built(ctx, any(s.needs_toy and id(s) not in reused for s in steps), False)
         if rc:

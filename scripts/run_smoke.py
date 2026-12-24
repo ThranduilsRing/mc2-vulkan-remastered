@@ -1457,6 +1457,12 @@ def main():
 
     if args.check_only:   # pc_run asks before it takes the card for a list of games
         sys.exit(0 if _check_before_queue(args, _deploy_lease if _lease_available else None) is not None else 1)
+    if not (args.verify_only or args.resolve_only):
+        try:
+            _launch_queue.refuse_extra()
+        except _launch_queue.RunRefused as _refused:
+            print(f"[runner] {_refused}", file=sys.stderr)
+            sys.exit(_refused.rc)
     if _queue_on:
         if args.deploy and _lease_available and not args.no_lease:
             args.exe = str((Path(dict(_deploy_lease.DEPLOY_FOLDERS)[args.deploy]) / "mc2.exe").resolve())
