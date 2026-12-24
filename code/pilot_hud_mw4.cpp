@@ -3,6 +3,7 @@
 // lance list, reticle with torso twist and tilt marks, locked-target corners. Values arrive in Mw4Frame (pilot_hud_layout.h), read by pilot_drive.cpp.
 // WHY: owner 12-24: the cockpit can be a HUD recreation. No third-party art, fonts or pictures: the doll textures are the game's own mech icons.
 #include "pilot_hud_layout.h"
+#include "../GuiRuntime/GuiRuntime.h"
 #include <imgui.h>
 #include <algorithm>
 #include <cmath>
@@ -11,23 +12,32 @@
 namespace mc2::pilot {
 namespace {
 
-constexpr ImU32 kGreen = IM_COL32(110, 255, 110, 245), kDim = IM_COL32(60, 150, 60, 220), kPanel = IM_COL32(0, 45, 10, 150);
+constexpr ImU32 kGreen = IM_COL32(70, 255, 70, 255), kDim = IM_COL32(50, 190, 50, 240), kPanel = IM_COL32(0, 62, 14, 235), kPlate = IM_COL32(0, 20, 4, 215);
+constexpr float kFont = 1.22f;   // owner 12-24: letters larger; every font size below is multiplied by it
 constexpr ImU32 kRed = IM_COL32(255, 60, 50, 250), kYellow = IM_COL32(255, 230, 60, 250), kBlue = IM_COL32(70, 140, 255, 250), kShadow = IM_COL32(0, 0, 0, 160);
 
 struct Pen {
-	ImDrawList* dl; ImVec2 o; float u;
+	ImDrawList* dl; ImVec2 o; float u; ImFont* font = nullptr;   // font: the shipped plain sans (Roboto), as the weapon names of the original
 	ImVec2 p(float x, float y) const { return ImVec2(o.x + x, o.y + y); }
 	void rect(const HudRect& r, ImU32 fill = kPanel, ImU32 edge = kDim) const {
 		dl->AddRectFilled(p(r.x, r.y), p(r.x + r.w, r.y + r.h), fill);
 		if (edge) dl->AddRect(p(r.x, r.y), p(r.x + r.w, r.y + r.h), edge, 0.0f, 0, 1.5f * u);
 	}
 	void line(float x0, float y0, float x1, float y1, ImU32 c, float th = 1.5f) const { dl->AddLine(p(x0, y0), p(x1, y1), c, th * u); }
-	ImVec2 size(float fs, const char* s) const { return ImGui::GetFont()->CalcTextSizeA(fs * u, 1.0e6f, 0.0f, s); }
+	ImFont* face() const { return font ? font : ImGui::GetFont(); }
+	ImVec2 size(float fs, const char* s) const { return face()->CalcTextSizeA(fs * kFont * u, 1.0e6f, 0.0f, s); }
 	// Text left-aligned (al 0), centred (1) or right-aligned (2) at x.
 	void text(float x, float y, float fs, ImU32 c, const char* s, int al = 0) const {
 		const float w = al ? size(fs, s).x : 0.0f, x0 = al == 1 ? x - w * 0.5f : al == 2 ? x - w : x;
-		dl->AddText(ImGui::GetFont(), fs * u, p(x0 + 1.0f, y + 1.0f), kShadow, s);
-		dl->AddText(ImGui::GetFont(), fs * u, p(x0, y), c, s);
+		dl->AddText(face(), fs * kFont * u, p(x0 + 1.0f, y + 1.0f), kShadow, s);
+		dl->AddText(face(), fs * kFont * u, p(x0, y), c, s);
+	}
+	// Text on a dark plate, so it stays readable over fire and bright ground (target distance and name).
+	void label(float x, float y, float fs, ImU32 c, const char* s, int al = 1) const {
+		const ImVec2 z = size(fs, s);
+		const float x0 = al == 1 ? x - z.x * 0.5f : al == 2 ? x - z.x : x, pad = 3.0f * u;
+		dl->AddRectFilled(p(x0 - pad, y - 1.0f * u), p(x0 + z.x + pad, y + z.y + 1.0f * u), kPlate, 3.0f * u);
+		text(x, y, fs, c, s, al);
 	}
 	// A vertical gauge filled from the bottom.
 	void gauge(const HudRect& r, float frac, ImU32 fill, bool ticks) const {
@@ -67,7 +77,7 @@ void headingStrip(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
 	const float nx = mw4KeepInside(ax, d.size(15.0f, f.objName).x * 0.5f, r.x, r.x + r.w);
 	d.text(nx, ay + 14.0f * L.u, 15.0f, kGreen, f.objName, 1);
 	std::snprintf(b, sizeof b, "%.0f", f.objMeters);
-	d.text(mw4KeepInside(ax, d.size(14.0f, b).x * 0.5f, r.x, r.x + r.w), ay + 29.0f * L.u, 14.0f, kDim, b, 1);
+	d.text(mw4KeepInside(ax, d.size(14.0f, b).x * 0.5f, r.x, r.x + r.w), ay + 34.0f * L.u, 14.0f, kGreen, b, 1);
 }
 
 void radar(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
@@ -102,11 +112,11 @@ void gauges(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
 	d.rect(L.heatBox);
 	std::snprintf(b, sizeof b, f.shutdown ? "SHUT" : "%d", f.heatPct);
 	d.text(L.heatBox.x + L.heatBox.w * 0.5f, L.heatBox.y + 6.0f * L.u, 17.0f, f.heatFrac > 0.8f || f.shutdown ? kRed : kGreen, b, 1);
-	d.text(L.heatBar.x + L.heatBar.w * 0.5f, L.heatBar.y - 18.0f * L.u, 13.0f, kGreen, "HEAT", 1);
+	d.text(L.heatBar.x + L.heatBar.w * 0.5f, L.heatBar.y - 18.0f * L.u, 11.0f, kGreen, "HEAT", 1);
 	d.gauge(L.jumpBar, f.hasJets && !f.inFlight ? 1.0f : 0.0f, kGreen, true);   // the sim has no jump fuel: the bar says whether a hop is ready
-	d.text(L.jumpBar.x + L.jumpBar.w * 0.5f, L.jumpBar.y - 18.0f * L.u, 13.0f, f.hasJets ? kGreen : kDim, "JUMP", 1);
+	d.text(L.jumpBar.x + L.jumpBar.w * 0.5f, L.jumpBar.y - 18.0f * L.u, 11.0f, f.hasJets ? kGreen : kDim, "JUMP", 1);
 	d.gauge(L.throttleBar, f.throttle, f.reverse ? kYellow : kGreen, true);
-	d.text(L.throttleBar.x + L.throttleBar.w * 0.5f, L.throttleBar.y - 18.0f * L.u, 13.0f, kGreen, f.reverse ? "REV" : "THR", 1);
+	d.text(L.throttleBar.x + L.throttleBar.w * 0.5f, L.throttleBar.y - 18.0f * L.u, 11.0f, kGreen, f.reverse ? "REV" : "THR", 1);
 	d.rect(L.speedBox);
 	std::snprintf(b, sizeof b, "%.0f km/h", f.kph);
 	d.text(L.speedBox.x + L.speedBox.w * 0.5f, L.speedBox.y + 7.0f * L.u, 15.0f, kGreen, b, 1);
@@ -160,7 +170,9 @@ void dollImage(const Pen& d, const HudRect& r, const Mw4Doll& k) {
 	if (!k.tex) return;
 	const float aspect = 32.0f / 38.0f, w = std::min(r.w, r.h * aspect), h = w / aspect;
 	const float x = r.x + (r.w - w) * 0.5f, y = r.y + (r.h - h) * 0.5f;
-	d.dl->AddImage(static_cast<ImTextureID>(static_cast<intptr_t>(k.tex)), d.p(x, y), d.p(x + w, y + h), ImVec2(k.u0, k.v0), ImVec2(k.u1, k.v1));
+	// The game's mech icons are blue: tinted to the green channel (drawn twice for brightness) so the picture is green as in the original.
+	for (int pass = 0; pass < 2; ++pass)
+		d.dl->AddImage(static_cast<ImTextureID>(static_cast<intptr_t>(k.tex)), d.p(x, y), d.p(x + w, y + h), ImVec2(k.u0, k.v0), ImVec2(k.u1, k.v1), IM_COL32(40, 255, 40, 255));
 }
 
 void targetBox(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
@@ -189,8 +201,8 @@ void ownMech(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
 	const float u = L.u;
 	d.rect(r);
 	d.text(r.x + 8.0f * u, r.y + 4.0f * u, 15.0f, kGreen, f.ownName);
-	dollImage(d, {r.x + 4.0f * u, r.y + 26.0f * u, r.w * 0.42f, r.h - 30.0f * u}, f.ownFront);
-	const float x0 = r.x + r.w * 0.47f, bw = (r.x + r.w - 6.0f * u - x0 - 22.0f * u) * 0.5f, rowH = (r.h - 50.0f * u) / 8.0f, y0 = r.y + 44.0f * u;
+	dollImage(d, {r.x + 4.0f * u, r.y + 30.0f * u, r.w * 0.5f, r.h - 34.0f * u}, f.ownFront);
+	const float x0 = r.x + r.w * 0.55f, bw = (r.x + r.w - 6.0f * u - x0 - 22.0f * u) * 0.5f, rowH = (r.h - 50.0f * u) / 8.0f, y0 = r.y + 44.0f * u;
 	d.text(x0 + 22.0f * u, r.y + 26.0f * u, 12.0f, kGreen, "Front");
 	d.text(x0 + 22.0f * u + bw + 2.0f * u, r.y + 26.0f * u, 12.0f, kGreen, "Rear");
 	for (int i = 0; i < 8; ++i) {
@@ -214,7 +226,7 @@ void reticle(const Pen& d, float u, const Mw4Frame& f) {
 	if (f.aimValid) {
 		char b[16];
 		std::snprintf(b, sizeof b, "%.0fm", f.aimMeters);
-		d.text(x, y - g - a - 22.0f * u, 15.0f, f.locked ? kRed : kGreen, b, 1);
+		d.label(x, y - g - a - 26.0f * u, 15.0f, f.locked ? kRed : kGreen, b, 1);
 	}
 	const float lim = f.torsoLimitDeg > 1.0f ? f.torsoLimitDeg : 90.0f, tw = std::clamp(f.torsoDeg / lim, -1.0f, 1.0f) * 30.0f * u;
 	const float ty = y + g + a + 14.0f * u;
@@ -226,7 +238,7 @@ void reticle(const Pen& d, float u, const Mw4Frame& f) {
 	d.line(px - 4.0f * u, y, px + 4.0f * u, y, kGreen, 1.5f);
 	d.line(px - 7.0f * u, py, px + 7.0f * u, py, kGreen, 3.0f);
 	float wy = ty + 16.0f * u;   // the stock display's warnings, stacked under the twist mark
-	auto warn = [&](const char* t, ImU32 c) { d.text(x, wy, 15.0f, c, t, 1); wy += 18.0f * u; };
+	auto warn = [&](const char* t, ImU32 c) { d.label(x, wy, 15.0f, c, t, 1); wy += 24.0f * u; };
 	if (f.missileLock) warn("LOCK", kRed);
 	if (f.noLock) warn("NO LOCK", kYellow);
 	if (!f.aimBears) warn(f.shutdown ? "SHUTDOWN" : "CANNOT BEAR", kRed);
@@ -243,14 +255,17 @@ void lockCorners(const Pen& d, float u, const Mw4Frame& f) {
 		d.line(xs[i], ys[j], xs[i] + dx, ys[j], kRed, 2.5f);
 		d.line(xs[i], ys[j], xs[i], ys[j] + dy, kRed, 2.5f);
 	}
-	d.text((f.lockX0 + f.lockX1) * 0.5f, f.lockY1 + 4.0f * u, 15.0f, kRed, f.targetName, 1);
+	char b[48];
+	std::snprintf(b, sizeof b, "%s  %.0fm", f.targetName, f.targetMeters);   // name and distance on a plate: readable over a burning target
+	d.label((f.lockX0 + f.lockX1) * 0.5f, f.lockY1 + 4.0f * u, 15.0f, kRed, b, 1);
 }
 
 }  // namespace
 
 void drawMw4Hud(ImDrawList* dl, float orgX, float orgY, float w, float h, const Mw4Frame& f) {
 	const Mw4Layout L = makeMw4Layout(w, h, f.nWeapons);
-	const Pen d{dl, ImVec2(orgX, orgY), L.u};
+	ImFont* const face = static_cast<ImFont*>(GuiRuntime::FindUiFont("roboto", 24));
+	const Pen d{dl, ImVec2(orgX, orgY), L.u, face};
 	headingStrip(d, L, f);
 	lanceList(d, L, f);
 	weaponTable(d, L, f);
@@ -258,7 +273,7 @@ void drawMw4Hud(ImDrawList* dl, float orgX, float orgY, float w, float h, const 
 	gauges(d, L, f);
 	targetBox(d, L, f);
 	ownMech(d, L, f);
-	const Pen screen{dl, ImVec2(0.0f, 0.0f), L.u};   // reticle and lock corners arrive in screen coordinates
+	const Pen screen{dl, ImVec2(0.0f, 0.0f), L.u, face};   // reticle and lock corners arrive in screen coordinates
 	reticle(screen, L.u, f);
 	lockCorners(screen, L.u, f);
 }

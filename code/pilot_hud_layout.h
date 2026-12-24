@@ -66,7 +66,7 @@ inline Mw4Layout makeMw4Layout(float w, float h, int weaponRows) {
 	const int rows = weaponRows < 1 ? 1 : weaponRows > 16 ? 16 : weaponRows;
 	l.u = u;
 	l.heading = {w * 0.5f - 240.0f * u, 12.0f * u, 480.0f * u, 112.0f * u};   // box, strip, arrow, name, distance
-	l.lance = {ms, 12.0f * u, 290.0f * u, 248.0f * u};   // room for 8 mechs
+	l.lance = {ms, 12.0f * u, 340.0f * u, 290.0f * u};   // room for 8 mechs
 	const float ww = 420.0f * u, wx = w - ms - ww, lim = l.heading.x + l.heading.w + 12.0f * u;
 	l.weapons = {wx > lim ? wx : lim, 12.0f * u, wx > lim ? ww : w - ms - lim, (28.0f + 24.0f * rows) * u};
 	const float rs = 220.0f * u, rx = w * 0.5f - rs * 0.5f, by = h - m;
@@ -76,8 +76,8 @@ inline Mw4Layout makeMw4Layout(float w, float h, int weaponRows) {
 	l.heatBox = {l.jumpBar.x - 8.0f * u - 84.0f * u, by - 30.0f * u, 84.0f * u, 30.0f * u};
 	l.throttleBar = {rx + rs + 18.0f * u, by - 170.0f * u, 26.0f * u, 170.0f * u};
 	l.speedBox = {l.throttleBar.x + 26.0f * u + 8.0f * u, by - 30.0f * u, 96.0f * u, 30.0f * u};
-	l.target = {ms, h - m - 190.0f * u, 300.0f * u, 190.0f * u};
-	l.own = {w - ms - 230.0f * u, h - m - 230.0f * u, 230.0f * u, 230.0f * u};
+	l.target = {ms, h - m - 250.0f * u, 380.0f * u, 250.0f * u};   // as big as in the original pictures
+	l.own = {w - ms - 330.0f * u, h - m - 330.0f * u, 330.0f * u, 330.0f * u};
 	return l;
 }
 
