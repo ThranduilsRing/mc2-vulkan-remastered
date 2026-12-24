@@ -227,67 +227,82 @@ BOOL DeleteFile(LPCSTR file)
     return unlink(file) == 0;
 }
 
+DWORD WINAPI GetLastError()
+{
+    return static_cast<DWORD>(gGetLastError);
+}
+
 namespace {
 
-struct FdCloser {
-    int fd;
-    ~FdCloser() { if (fd >= 0) close(fd); }
+// Closes a descriptor when it goes out of scope, so no early return can leak one.
+struct FdGuard {
+    int fd = -1;
+    FdGuard() = default;
+    explicit FdGuard(int descriptor) : fd(descriptor) {}
+    FdGuard(const FdGuard&) = delete;
+    FdGuard& operator=(const FdGuard&) = delete;
+    ~FdGuard() { close_now(); }
+    // Returns false when close() itself reported an error (a delayed write failure shows up here).
+    bool close_now() {
+        if (fd < 0) return true;
+        const int rc = ::close(fd);
+        fd = -1;
+        return rc == 0;
+    }
 };
-
-bool sameInode(const struct stat& a, const struct stat& b)
-{
-    return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
-}
 
 } // namespace
 
-BOOL CopyFile(LPCTSTR from, LPCTSTR to, BOOL failIfExists)
+BOOL CopyFile(LPCTSTR source, LPCTSTR target, BOOL failIfExists)
 {
-    FdCloser in{open(from, O_RDONLY)};
-    if (in.fd < 0)
-        return FALSE;
+    if (source == nullptr || target == nullptr) return FALSE;
 
-    // The target is opened without O_TRUNC: it may be the source under another
-    // name, and truncating at open time would destroy the bytes about to be read.
-    int outFlags = O_CREAT | O_WRONLY;
-    if (failIfExists)
-        outFlags |= O_EXCL;
-    const mode_t outMode = S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;
-    FdCloser out{open(to, outFlags, outMode)};
-    if (out.fd < 0)
-        return FALSE;
+    // Both paths are used exactly as given: no case-insensitive lookup, no translation (a lookup could
+    // make a new target overwrite an existing file whose name differs only in case).
+    FdGuard in(open(source, O_RDONLY));
+    if (in.fd < 0) return FALSE;
 
-    struct stat inInfo = {};
-    struct stat outInfo = {};
-    if (fstat(in.fd, &inInfo) != 0 || fstat(out.fd, &outInfo) != 0)
-        return FALSE;
-    if (sameInode(inInfo, outInfo))
-        return FALSE;
-    if (ftruncate(out.fd, 0) != 0)
-        return FALSE;
+    // The decision "target already exists" is made by the open itself (O_EXCL), not by a prior check.
+    // No O_TRUNC yet: if both names are one file, truncating here would destroy the source.
+    int outFlags = O_WRONLY | O_CREAT;
+    if (failIfExists) outFlags |= O_EXCL;
+    FdGuard out(open(target, outFlags,S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH));
+    if (out.fd < 0) return FALSE;
 
-    char chunk[1024];
+    struct stat inInfo{}, outInfo{};
+    if (fstat(in.fd, &inInfo) != 0 || fstat(out.fd, &outInfo) != 0) return FALSE;
+    if (inInfo.st_dev == outInfo.st_dev && inInfo.st_ino == outInfo.st_ino) return FALSE;
+
+    // Only now is it safe to drop the old contents of an existing, longer target.
+    if (ftruncate(out.fd, 0) != 0) return FALSE;
+
+    std::vector<char> buffer(64 * 1024);
     for (;;) {
-        const ssize_t got = read(in.fd, chunk, sizeof(chunk));
-        if (got < 0)
+        const ssize_t got = read(in.fd, buffer.data(), buffer.size());
+        if (got < 0) {
+            if (errno == EINTR) continue;
             return FALSE;
-        if (got == 0)
-            break;
-        if (write(out.fd, chunk, got) != got)
-            return FALSE;
+        }
+        if (got == 0) break;
+        ssize_t put;
+        do { put = write(out.fd, buffer.data(), static_cast<size_t>(got)); } while (put < 0 && errno == EINTR);
+        if (put != got) return FALSE;   // error or short write
     }
+    if (!out.close_now()) return FALSE;
+    in.close_now();
 
-    // Re-apply the source's own timestamps (as the engine has always done).
-    struct utimbuf times;
-    times.actime = inInfo.st_atime;
-    times.modtime = inInfo.st_mtime;
-    utime(from, &times);
+    // Put the source's own times (as seen at open) back: reading it moved its access time.
+    // Best effort; the copy already succeeded.
+    timeval times[2];
+#ifdef __APPLE__
+    const timespec accessed = inInfo.st_atimespec, modified = inInfo.st_mtimespec;
+#else
+    const timespec accessed = inInfo.st_atim, modified = inInfo.st_mtim;
+#endif
+    times[0] = {accessed.tv_sec, static_cast<suseconds_t>(accessed.tv_nsec / 1000)};
+    times[1] = {modified.tv_sec, static_cast<suseconds_t>(modified.tv_nsec / 1000)};
+    utimes(source, times);
     return TRUE;
-}
-
-WINBASEAPI DWORD WINAPI GetLastError()
-{
-    return static_cast<DWORD>(gGetLastError);
 }
 
 namespace {
@@ -366,18 +381,21 @@ HANDLE WINAPI FindFirstFileA(LPCSTR filename, LPWIN32_FIND_DATAA result)
 
 BOOL WINAPI FindNextFileA(HANDLE handle, LPWIN32_FIND_DATAA result)
 {
-    const bool badHandle = handle == nullptr || handle == INVALID_HANDLE_VALUE;
-    if (badHandle || result == nullptr) {
-        gGetLastError = (result == nullptr) ? EINVAL : ERROR_NO_MORE_FILES;
+    if (result == nullptr) {
+        gGetLastError = EINVAL;
         return FALSE;
     }
-
-    FileSearch* search = static_cast<FileSearch*>(handle);
+    if (handle == nullptr || handle == INVALID_HANDLE_VALUE) {
+        gGetLastError = ERROR_NO_MORE_FILES;
+        return FALSE;
+    }
+    auto* search = static_cast<FileSearch*>(handle);
     if (search->next >= search->names.size()) {
         gGetLastError = ERROR_NO_MORE_FILES;
         return FALSE;
     }
-    FillFindData(search->folder.c_str(), search->names[search->next++].c_str(), result);
+    FillFindData(search->folder.c_str(), search->names[search->next].c_str(), result);
+    ++search->next;
     return TRUE;
 }
 

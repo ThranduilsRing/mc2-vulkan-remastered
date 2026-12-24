@@ -128,15 +128,16 @@ struct _WIN32_FIND_DATAA {
 using WIN32_FIND_DATAA = _WIN32_FIND_DATAA;
 using PWIN32_FIND_DATAA = _WIN32_FIND_DATAA*;
 using LPWIN32_FIND_DATAA = _WIN32_FIND_DATAA*;
-#define WIN32_FIND_DATA WIN32_FIND_DATAA
+using WIN32_FIND_DATA = WIN32_FIND_DATAA;
 
-WINBASEAPI HANDLE WINAPI FindFirstFileA(LPCSTR pattern, LPWIN32_FIND_DATAA found);
-WINBASEAPI BOOL WINAPI FindNextFileA(HANDLE search, LPWIN32_FIND_DATAA found);
+WINBASEAPI HANDLE WINAPI FindFirstFileA(LPCSTR pattern, LPWIN32_FIND_DATAA result);
+WINBASEAPI BOOL WINAPI FindNextFileA(HANDLE search, LPWIN32_FIND_DATAA result);
 BOOL WINAPI FindClose(HANDLE search);
+WINBASEAPI DWORD WINAPI GetLastError();
+
+// Names without the A ending, as callers written for Windows use them. Macros: no definitions, so no ODR trouble.
 #define FindFirstFile FindFirstFileA
 #define FindNextFile FindNextFileA
-
-WINBASEAPI DWORD WINAPI GetLastError(void);
 
 // ---- memory helpers -------------------------------------------------------------------------------------------
 #define RtlMoveMemory memmove
