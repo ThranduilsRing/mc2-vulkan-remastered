@@ -195,6 +195,8 @@ long LogisticsData::updateAvailability()
 	long componentCount;
 
 	file.seekBlock( "Mechs" );
+	bool onlyThese = false;	// the campaign sells what its files list and nothing beside it
+	file.readIdBoolean( "OnlyThese", onlyThese );
 	for (int i = 0; i < 255; i++ )
 	{
 		mc2::fmt::to_buf(tmp, "Mech{:d}", mc2::fmt::as_i32(i));
@@ -238,7 +240,7 @@ long LogisticsData::updateAvailability()
 	{
 		const auto stem = std::filesystem::path(variant->getFileName()).stem().string();
 		variant->authored = variant->isAvailable();
-		if ( variant->isAvailable() || !(s_purchaseAll || mc2purchase::supplementalAvailable(stem,
+		if ( variant->isAvailable() || !(s_purchaseAll || !onlyThese && mc2purchase::supplementalAvailable(stem,
 			!mc2purchase::chassisSource(variant->getFileName()).empty(), purchaseMission, unlocks)) )
 			continue;
 		variant->setAvailable( true );

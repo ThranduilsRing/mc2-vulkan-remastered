@@ -16,6 +16,8 @@ The 'Mech lab is always ours. A page that cannot be read, or that no button leav
 `l Salvage = 1` on `result`: the page settles the mission as linear campaigns do. Every enemy 'Mech left standing is yours free of charge, new ranks are
 set, the page also comes after a lost mission and before the closing film, and our salvage and pilot pages stay away.
 
+A linear campaign's purchase files may say `b OnlyThese = TRUE` in `[Mechs]`: the shop then sells their list and none of our additions.
+
 `start.fit` in the same folder gives a new campaign its force: in the block named like the first mission `st Unit0` (chassis file, or `first|second`),
 `l Variant0` (variant number of that chassis), `st Pilot0` (warrior file), up to 11, and `l CBills`. The units stand in the first force groups.
 
