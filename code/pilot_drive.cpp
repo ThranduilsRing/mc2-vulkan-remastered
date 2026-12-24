@@ -1625,9 +1625,11 @@ static void drawMw4Display(ImDrawList* dl, ImVec2 org, float Wv, float Hv, ImVec
 	}
 	for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
 		MoverPtr o = ObjectManager->getMover(i);
-		if (!o || o == me || o->isDestroyed()) continue;
+		if (!o || o == me || !liveContact(o->isDestroyed(), o->isDisabled(), o->getExists())) continue;
 		const bool foe = o->isEnemy(me->getTeam());
 		if (foe && !detectedEnemy(o, me)) continue;
+		const float odx = o->getPosition().x - mp.x, ody = o->getPosition().y - mp.y;
+		if (!mw4BlipInRange((odx * rgt.x + ody * rgt.y) / wupm, (odx * hd.x + ody * hd.y) / wupm, f.radarRangeM)) continue;   // out of range: no slot
 		blip(o->getPosition().x - mp.x, o->getPosition().y - mp.y, foe ? 'e' : 'f');
 	}
 	const int cap = me->heatState.capacity > 0 ? me->heatState.capacity : mc2::heat::capacityMilli(30, 0);
@@ -1652,7 +1654,7 @@ static void drawMw4Display(ImDrawList* dl, ImVec2 org, float Wv, float Hv, ImVec
 		MechWarriorPtr pl = m->getPilot();
 		std::snprintf(r.name, sizeof r.name, "%.15s", pl && pl->getName() ? pl->getName() : "");
 		std::snprintf(r.mech, sizeof r.mech, "%.15s", m->getVariantName() ? m->getVariantName() : "MECH");
-		r.me = m == me; r.dead = m->isDestroyed();
+		r.me = m == me; r.dead = m->isDestroyed() || m->isDisabled() || (pl && pl->hasEjected());
 	}
 	GameObjectPtr shown = g.lockTarget ? g.lockTarget : g.aimTarget;
 	f.hasTarget = shown != nullptr; f.targetLocked = g.lockTarget != nullptr;

@@ -65,7 +65,7 @@ inline Mw4Layout makeMw4Layout(float w, float h, int weaponRows) {
 	const float ms = 30.0f * u > 0.025f * w ? 30.0f * u : 0.025f * w;
 	const int rows = weaponRows < 1 ? 1 : weaponRows > 16 ? 16 : weaponRows;
 	l.u = u;
-	l.heading = {w * 0.5f - 240.0f * u, 12.0f * u, 480.0f * u, 92.0f * u};
+	l.heading = {w * 0.5f - 240.0f * u, 12.0f * u, 480.0f * u, 112.0f * u};   // box, strip, arrow, name, distance
 	l.lance = {ms, 12.0f * u, 290.0f * u, 248.0f * u};   // room for 8 mechs
 	const float ww = 420.0f * u, wx = w - ms - ww, lim = l.heading.x + l.heading.w + 12.0f * u;
 	l.weapons = {wx > lim ? wx : lim, 12.0f * u, wx > lim ? ww : w - ms - lim, (28.0f + 24.0f * rows) * u};
@@ -80,6 +80,11 @@ inline Mw4Layout makeMw4Layout(float w, float h, int weaponRows) {
 	l.own = {w - ms - 230.0f * u, h - m - 230.0f * u, 230.0f * u, 230.0f * u};
 	return l;
 }
+
+// Centre of a text of half-width `half` kept inside [lo, hi] (the objective name stays inside the heading strip).
+inline float mw4KeepInside(float centre, float half, float lo, float hi) { return centre < lo + half ? lo + half : centre > hi - half ? hi - half : centre; }
+// A radar slot is only taken by a contact inside the range (metres): the 96 slots then go to what the radar can show.
+inline bool mw4BlipInRange(float rightM, float fwdM, float rangeM) { return rightM * rightM + fwdM * fwdM <= rangeM * rangeM; }
 
 // What the MW4 display shows, read by pilot_drive.cpp from the sim and handed to the drawing as plain numbers (no sim types in the drawing).
 struct Mw4Weapon { char name[16] = {}, ammo[8] = {}; unsigned groupMask = 0; bool dead = false; float fill = 1.0f; };   // fill: 1 ready, <1 recycling

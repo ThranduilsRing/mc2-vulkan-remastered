@@ -814,6 +814,15 @@ TEST_CASE("F8 routing: plain F8 possesses only with pilot mode in force (900 r8)
 	CHECK_FALSE(f8Possesses(false, false));
 }
 
+TEST_CASE("MW4 display: a far contact takes no radar slot, a long objective name stays inside the strip (1171)") {
+	CHECK(mw4BlipInRange(100.0f, 0.0f, 600.0f));
+	CHECK(mw4BlipInRange(-300.0f, 500.0f, 600.0f));
+	CHECK_FALSE(mw4BlipInRange(500.0f, 500.0f, 600.0f));
+	CHECK(mw4KeepInside(948.0f, 93.0f, 480.0f, 960.0f) == 867.0f);
+	CHECK(mw4KeepInside(500.0f, 93.0f, 480.0f, 960.0f) == 573.0f);
+	CHECK(mw4KeepInside(700.0f, 93.0f, 480.0f, 960.0f) == 700.0f);
+}
+
 TEST_CASE("MW4 display layout: no two panels overlap and all stay inside the window at 16:9, 21:9, 4:3 and 4K (1171)") {
 	struct Shape { float w, h; };
 	static const Shape shapes[] = {{1920, 1080}, {2560, 1080}, {1440, 1080}, {3840, 2160}, {1280, 1024}};
