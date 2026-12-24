@@ -92,17 +92,6 @@ namespace MidLevelRenderer {
 		void
 			TestInstance() const;
 
-	virtual size_t
-			GetSize()
-		{ 
-			Check_Object(this);
-			size_t ret = MLR_I_C_TMesh::GetSize();
-			ret += normals.size() * sizeof(normals[0]);
-			ret += litColors.size() * sizeof(litColors[0]);
-
-			return ret;
-		}
-
 	protected:
 		std::vector<glm::vec3> normals;		// Base address of normal list 
 

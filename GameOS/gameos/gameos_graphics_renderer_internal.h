@@ -7,7 +7,7 @@
 
 #include "debug_renderer.h"
 
-// The renderer owns every texture, font and vertex declaration the game creates (handles are indices into those tables),
+// The renderer owns every texture and font the game creates (handles are indices into those tables),
 // the render-state stack, the current text cursor and the per-frame draw queues.
 class gosRenderer {
     using RenderState = uint32_t[gos_MaxState];
@@ -25,7 +25,6 @@ class gosRenderer {
         // The add* calls append and answer the new slot; a slot number is the handle callers keep.
         uint32_t addTexture(gosTexture* texture) { return appendTo(textureList_, texture); }
         uint32_t addFont(gosFont* font) { return appendTo(fontList_, font); }
-        uint32_t addVertexDeclaration(gosVertexDeclaration* declaration) { return appendTo(vertexDeclarationList_, declaration); }
 
         void deleteFont(gosFont* font) {
             auto at = std::find(fontList_.begin(), fontList_.end(), font);
@@ -38,14 +37,6 @@ class gosRenderer {
             // the selected text font must not dangle: drawText / TextStringLength treat null as "no font"
             if (selected)
                 textAttribs_.FontHandle = nullptr;
-        }
-
-        bool deleteVertexDeclaration(gosVertexDeclaration* declaration) {
-            auto at = std::find(vertexDeclarationList_.begin(), vertexDeclarationList_.end(), declaration);
-            if (at == vertexDeclarationList_.end())
-                return false;
-            vertexDeclarationList_.erase(at);
-            return true;
         }
 
         // The font registered under `font_id`, or null.
@@ -109,9 +100,6 @@ class gosRenderer {
             *outAddX = viewport_.left * w;
             *outAddY = viewport_.top * h;
         }
-
-        void setRenderViewport(const vec4& vp) { renderViewport_ = vp; }
-        vec4 getRenderViewport() { return renderViewport_; }
 
         const mat4& getProj2Screen() { return projection_; }
         int getWidth()  const { return width_; }
@@ -426,7 +414,6 @@ class gosRenderer {
         // Handle tables: a handle is an index; a deleted texture leaves a null slot.
         std::vector<gosTexture*> textureList_;  // by handle
         std::vector<gosFont*> fontList_;  // by handle
-        std::vector<gosVertexDeclaration*> vertexDeclarationList_;  // by handle
 
         // The mode the game asked for in setScreenMode, applied by handleEvents while pendingRequest is set.
         DWORD reqWidth = 0;
@@ -480,8 +467,6 @@ class gosRenderer {
         struct ViewportRect { float top = 0.0f, left = 0.0f, bottom = 0.0f, right = 0.0f; };
         ClearRequest clearRequest_;
         ViewportRect viewport_;
-
-        vec4 renderViewport_;
 
         gosMesh* text_ = nullptr;
 

@@ -139,21 +139,9 @@ namespace MidLevelRenderer {
 		void
 			TestInstance() const;
 
-	virtual size_t
-			GetSize()
-		{ 
-			Check_Object(this);
-			size_t ret = MLR_I_PMesh::GetSize();
-
-			return ret;
-		}
-
 	protected:
 		MLRState	state2, referenceState2;
 	};
-
-	MLR_I_DT_PMesh*
-		CreateIndexedCube_NoColor_NoLit_2Tex(Stuff::Scalar, MLRState*, MLRState*);
 
 	MLRShape*
 		CreateIndexedIcosahedron_NoColor_NoLit_2Tex(

@@ -139,15 +139,6 @@ namespace MidLevelRenderer {
 		void
 			TestInstance() const;
 
-	virtual size_t
-			GetSize()
-		{ 
-			Check_Object(this);
-			size_t ret = MLR_I_PMesh::GetSize();
-
-			return ret;
-		}
-
 	protected:
 		void
 			SetTexCoordDataPointer(const Vector2DScalar*);

@@ -85,16 +85,6 @@ namespace MidLevelRenderer {
 		void
 			TestInstance() const;
 
-	virtual size_t
-			GetSize()
-		{ 
-			Check_Object(this);
-			size_t ret = MLR_I_DT_TMesh::GetSize();
-			ret += colors.size() * sizeof(colors[0]);
-
-			return ret;
-		}
-
 	protected:
 		std::vector<Stuff::RGBAColor> colors;	// Base address of color list 
 		std::vector<Stuff::RGBAColor> *actualColors;

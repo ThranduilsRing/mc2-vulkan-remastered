@@ -176,15 +176,6 @@ namespace MidLevelRenderer {
 		void
 			TestInstance() const;
 
-	virtual size_t
-			GetSize()
-		{ 
-			Check_Object(this);
-			size_t ret = MLR_I_TMesh::GetSize();
-
-			return ret;
-		}
-
 	protected:
 		bool	detTextureVisible;
 

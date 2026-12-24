@@ -553,6 +553,8 @@ add_executable(mc2_tests
     # Astra HIGH 12-19: BMP/TGA loader, font metric overflow, TGA encode for textures::save.
     test_image_font_loaders.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/gos_font.cpp
+    test_gos_font.cpp  # gosFont: metrics, missing characters, reference count
+    ${MC2_WORKTREE_ROOT}/GameOS/gameos/gameos_graphics_font.cpp
 )
 mc2_link_gate(mc2_tests)
 add_dependencies(mc2_tests mc2_bv_calibration)

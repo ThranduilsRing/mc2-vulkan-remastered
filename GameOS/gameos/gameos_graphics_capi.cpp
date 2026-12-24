@@ -276,7 +276,7 @@ DWORD gos_NewTerrainNormalTexture(const unsigned char* rgbaData, int width)
     return g_gos_renderer->addTexture(ptex);
 }
 
-DWORD __stdcall gos_NewTextureFromFile( gos_TextureFormat Format, const char* FileName, DWORD Hints/*=0*/, gos_RebuildFunction pFunc/*=0*/, void *pInstance/*=0*/)
+DWORD __stdcall gos_NewTextureFromFile( gos_TextureFormat Format, const char* FileName, DWORD Hints, gos_RebuildFunction, void* )
 {
     mc2::overlap::requireOwner(mc2::overlap::Owner::Render, "gos_NewTextureFromFile");   // GPU resource entry: never from the sim worker
     return registerPreparedTexture(new gosTexture(Format, FileName, Hints, nullptr, 0, false));
@@ -516,33 +516,16 @@ void __stdcall gos_SetupViewport( bool FillZ, float ZBuffer, bool FillBG, DWORD 
     g_gos_renderer->setupViewport(FillZ, ZBuffer, FillBG, BGColor, top, left, bottom, right, ClearStencil, StencilValue);
 }
 
-
-void __stdcall gos_SetRenderViewport(float x, float y, float w, float h)
-{
-    mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_SetRenderViewport");
-    gosASSERT(g_gos_renderer);
-	// IN-MISSION-DETACH-1: store-only, EXACTLY like the nifty base (the
-	// glViewport call has been commented out there since the GL port). The
-	// UI-phase1 merge armed it with a HiDPI-scaled glViewport, which stomps
-	// the GL viewport for every in-mission caller — terrain (own MVP
-	// dispatch) and TGL objects/water (viewport-transformed) desync, so
-	// props/mechs/trees/water visibly slide off the terrain while panning.
-	// The defs/ImGui UI never needed this: it scales via
-	// GuiRuntime::GetDisplaySize, and the preview FBO sets its own viewport.
-	g_gos_renderer->setRenderViewport(vec4(x, y, w, h));
-}
-
-
 // Options screen Video card picker: the accepted devices in enumeration order (name, UUID) and the name of the device in use.
 int gos_AcceptedDeviceCount() { return static_cast<int>(mc2vk::acceptedDevices().size()); }
 const char* gos_AcceptedDeviceName(int i) { return i >= 0 && static_cast<size_t>(i) < mc2vk::acceptedDevices().size() ? mc2vk::acceptedDevices()[static_cast<size_t>(i)].name.c_str() : ""; }
 const char* gos_AcceptedDeviceUuid(int i) { return i >= 0 && static_cast<size_t>(i) < mc2vk::acceptedDevices().size() ? mc2vk::acceptedDevices()[static_cast<size_t>(i)].uuid.c_str() : ""; }
 const char* gos_ActiveDeviceName() { auto* ctx = mc2vk::engineVulkanContextIfValid(); return ctx ? ctx->health().deviceName : ""; }
 
-size_t __stdcall gos_GetMachineInformation( MachineInfo mi, int Param1/*=0*/, int Param2/*=0*/, int Param3/*=0*/, int Param4/*=0*/)
+size_t __stdcall gos_GetMachineInformation( MachineInfo query, int deviceIndex, int width, int height, int bitDepth )
 {
     const auto& devices = mc2vk::acceptedDevices();
-    switch (mi) {
+    switch (query) {
     case gos_Info_GetDeviceLocalMemory:
         return size_t{1} << 30;
     case gos_Info_GetDeviceAGPMemory:
@@ -552,13 +535,13 @@ size_t __stdcall gos_GetMachineInformation( MachineInfo mi, int Param1/*=0*/, in
     case gos_Info_NumberDevices:
         return devices.empty() ? size_t{1} : devices.size();
     case gos_Info_GetDeviceName:
-        if (mc2::deviceenum::fromAcceptedList(Param1, devices.size()))
-            return reinterpret_cast<size_t>(devices[static_cast<size_t>(Param1)].name.c_str());
+        if (mc2::deviceenum::fromAcceptedList(deviceIndex, devices.size()))
+            return reinterpret_cast<size_t>(devices[static_cast<size_t>(deviceIndex)].name.c_str());
         if (!mc2vk::engineVulkanContextValid())
             return 0;
         return reinterpret_cast<size_t>(mc2vk::getOrCreateEngineVulkanContext().health().deviceName);
     case gos_Info_ValidMode:
-        return graphics::is_mode_supported(Param2, Param3, Param4) ? 1 : 0;
+        return graphics::is_mode_supported(width, height, bitDepth) ? 1 : 0;
     case gos_Info_GetIMECaretStatus:
         return 1;
     default:
@@ -588,33 +571,6 @@ bool gos_GetDesktopDisplaySize(int DisplayIndex, int* Width, int* Height)
     if (gos_UnattendedRunRequested() || SmokeMode::state().enabled)
         return false;
     return mc2::platform::GetDesktopSize(DisplayIndex, Width, Height);
-}
-
-
-
-
-
-
-
-
-
-
-
-
-void __stdcall gos_DestroyBuffer(gosBuffer* buffer)
-{
-    mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_DestroyBuffer");
-    // Buffers were dropped along with the heap family, so only a null handle is valid here.
-    gosASSERT(!buffer);
-}
-
-void __stdcall gos_DestroyVertexDeclaration(HGOSVERTEXDECLARATION vdecl)
-{
-    mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_DestroyVertexDeclaration");
-    gosASSERT(vdecl);
-    gosASSERT(g_gos_renderer);
-    [[maybe_unused]] const bool unregistered = g_gos_renderer->deleteVertexDeclaration(vdecl);
-    gosVertexDeclaration::destroy(vdecl);
 }
 
 // RENDER_STATES v1: invalidation hook for fast paths that disturb GL state outside

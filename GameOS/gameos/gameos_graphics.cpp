@@ -59,14 +59,12 @@ static bool isAllConcreteTerrainBatch(const gos_VERTEX* vertices, int count) {
     return std::all_of(vertices, vertices + count,
                        [](const gos_VERTEX& v) { return (v.frgb & 0xffu) == kConcreteTag; });
 }
-
 // TERRAIN-NORMAL-ARRAY: save/restore all GL pixel transfer, PBO, and texture
 // binding state that glGetTexImage / glTexSubImage3D are sensitive to.
 // Construct once, destructor restores. Use in any function that calls
 // glGetTexImage or bulk texture upload to avoid clobbering surrounding state.
 // GAMEOS-GRAPHICS-SPLIT-1 slice 2: GlPixelStoreGuard moved to
 // gameos_graphics_internal.h (used by gosTexture Lock/Unlock inline methods).
-
 // Single-source gate for the sampler2DArray terrain normal path.
 // Used by shader prefix injection AND all bind paths — must agree for the
 // lifetime of compiled programs. Evaluated once at startup via static.
@@ -135,6 +133,12 @@ int mc2WaterBiasLegacy() {
 
 gosRenderer* getGosRenderer() { return g_gos_renderer; }
 
+// For the per-frame entry points below: the hosts call them only between gos_CreateRenderer and gos_DestroyRenderer.
+static gosRenderer& liveRenderer() {
+    gosASSERT(g_gos_renderer != nullptr);
+    return *g_gos_renderer;
+}
+
 const std::string gosRenderer::s_Foreground("Foreground");
 
 // The HUD-scale and UI-canvas state globals live in gameos_graphics_params.cpp and are
@@ -148,10 +152,10 @@ static void reservePlaceholderTexture() {
     gosASSERT(handle == INVALID_TEXTURE_ID);
 }
 
-void gosRenderer::init() {
+void gosRenderer::init()
+{
     ZoneScopedN("gosRenderer::init");
-    initRenderStates();
-
+    this->initRenderStates();
     // Pixel space to clip space: x' = 2x/w - 1, y' = 1 - 2y/h, z unchanged.
     const float invHalfW = 2.0f / static_cast<float>(width_);
     const float invHalfH = -2.0f / static_cast<float>(height_);
@@ -161,14 +165,13 @@ void gosRenderer::init() {
                        vec4(0.0f, 0.0f, 0.0f, 1.0f));
 
     graphics::get_drawable_size(win_h_, &Environment.drawableWidth, &Environment.drawableHeight);
-    setupViewport(true, 1.0f, true, 0, 0.0f, 0.0f, 1.0f, 1.0f);
-
+    setupViewport(true, 1.0f, true, DWORD{0},
+                  0.0f, 0.0f, 1.0f, 1.0f);
     {
         ZoneScopedN("gosRenderer::init meshes");
         text_ = gosMesh::makeMesh(4024 * 6);
         gosASSERT(text_);
     }
-
     break_on_draw_call_ = pendingRequest = false;
     num_draw_calls_ = num_draw_calls_to_draw_ = break_draw_call_num_ = 0;
     reservePlaceholderTexture();
@@ -183,12 +186,13 @@ void gosRenderer::initHeadless() {
     fog_color_ = vec4(1.0f);
 }
 
-void gosRenderer::destroy() {
+void gosRenderer::destroy()
+{
     gos_TerrainLodChunk_Destroy();
 
     gosMesh::destroy(text_);
 
-    // delete fonts before textures, because they refer them
+    // Before the texture table: ~gosFont gives its atlas back through gosRendererDeleteTexture.
     for(auto & fontElem : fontList_) {
         while(gosFont::destroy(fontElem)) {};
     }
@@ -281,7 +285,8 @@ void gos_CreateRendererHeadless(int w, int h) {
     g_gos_renderer->initHeadless();
 }
 
-void gos_DestroyRenderer() {
+void gos_DestroyRenderer()
+{
     // Flush diagnostics first: both calls read render and postprocess state that the
     // teardown below invalidates.
     mc2_debug_state::writeShutdownState();
@@ -297,25 +302,25 @@ void gos_DestroyRenderer() {
     g_gos_renderer = nullptr;
 }
 
-void gos_RendererBeginFrame() {
-    gosASSERT(g_gos_renderer);
+void gos_RendererBeginFrame()
+{
+    gosRenderer& renderer = liveRenderer();
     // Both hosts must let legacy quads through ahead of world and selection overlays.
     g_disable_quads = false;
     mc2::load::g_rendererFrameDepth.fetch_add(1, std::memory_order_relaxed);
-    g_gos_renderer->beginFrame();
+    renderer.beginFrame();
 }
 
-void gos_RendererEndFrame() {
-    gosASSERT(g_gos_renderer);
-    g_gos_renderer->endFrame();
+void gos_RendererEndFrame()
+{
+    liveRenderer().endFrame();
     if (mc2::load::g_rendererFrameDepth.load(std::memory_order_relaxed) > 0) mc2::load::g_rendererFrameDepth.fetch_sub(1, std::memory_order_relaxed);
     // [B1 C16] gosFX heap + child counter tick; env-gated; no-op when OFF.
     ::gosFX::DiagFrameTick();
 }
 
 void gos_RendererFlushHUDBatch() {
-    gosASSERT(g_gos_renderer);
-    g_gos_renderer->flushHUDBatch();
+    liveRenderer().flushHUDBatch();
 }
 
 // Note: endScene() on the postprocess chain leaves no vertex array bound, so draw
@@ -328,8 +333,7 @@ int gosRendererLogicalWidth()  { return g_gos_renderer ? g_gos_renderer->getWidt
 int gosRendererLogicalHeight() { return g_gos_renderer ? g_gos_renderer->getHeight() : 0; }
 
 void gos_RendererHandleEvents() {
-    gosASSERT(g_gos_renderer);
-    g_gos_renderer->handleEvents();
+    liveRenderer().handleEvents();
 }
 
 // ── End world-space overlay batch API ─────────────────────────────────────────

@@ -110,9 +110,6 @@ namespace MidLevelRenderer {
 		void
 			GetSubprimitiveLengths(unsigned char **length_array, int*);
 
-		int
-			GetSubprimitiveLength(int i) const;
-
 	// ==============================================================
 
 		virtual void	SetReferenceState(const MLRState& _state, int=0)
@@ -266,19 +263,6 @@ namespace MidLevelRenderer {
 	public:
 		void
 			TestInstance() const;
-
-		virtual size_t
-			GetSize()
-		{ 
-			Check_Object(this);
-			size_t ret = 0;
-			ret += coords.size() * sizeof(coords[0]);
-			ret += texCoords.size() * sizeof(texCoords[0]);
-			ret += lengths.size() * sizeof(lengths[0]);
-
-			return ret;
-		}
-
 
 	protected:
 		virtual void

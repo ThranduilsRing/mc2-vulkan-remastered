@@ -169,9 +169,8 @@ void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
     getTextPos(ix, iy);
 	float x = static_cast<float>(ix), y = static_cast<float>(iy);
     const float start_x = x;
-
-    const gosTextAttribs& ta = g_gos_renderer->getTextAttributes();
-    const gosFont* font = ta.FontHandle;
+    const gosTextAttribs& ta = textAttribs_;
+    const gosFont* const font = ta.FontHandle;
     if(!font) return;   // no font could be loaded (see gos_LoadFont); draw nothing
 
     const DWORD tex_id = font->getTextureId();
@@ -948,7 +947,8 @@ void gos_TextDrawSingleLine(mc2::czstring text)
     g_gos_renderer->drawText(text, true);
 }
 
-void __stdcall gos_TextDrawBackground( int Left, int Top, int Right, int Bottom, DWORD Color )
+void __stdcall gos_TextDrawBackground(int Left, int Top,
+                                      int Right, int Bottom, DWORD Color)
 {
     // Unverified against the original engine's behaviour.
     gosASSERT(g_gos_renderer);
@@ -1085,8 +1085,7 @@ void __stdcall gos_TextVisualBounds( DWORD* Width, int* Top, int* Bottom, const 
     const gosGlyphInfo& gi = font->getGlyphInfo();
     const int line_skip = font->getMaxCharHeight();
 
-    int max_width = 0;
-    int cur_width = 0;
+    int max_width = 0, cur_width = 0;   // widest line so far; advance sum of the current line
     int line_index = 0;
     int min_top = INT_MAX;
     int max_bot = INT_MIN;

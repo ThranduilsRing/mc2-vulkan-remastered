@@ -177,15 +177,6 @@ namespace MidLevelRenderer {
 		void
 			TestInstance() const;
 
-	size_t
-			GetSize() override
-		{ 
-			Check_Object(this);
-			size_t ret = MLR_I_PMesh::GetSize();
-
-			return ret;
-		}
-
 	protected:
 		bool	detTextureVisible;
 
@@ -196,16 +187,6 @@ namespace MidLevelRenderer {
 		Stuff::Scalar xOffset, yOffset, xScale, yScale;
 	};
 
-	MLR_I_DeT_PMesh*
-		CreateIndexedCube_NoColor_NoLit_DetTex(
-			Stuff::Scalar radius,
-			MLRState*,
-			MLRState*,
-			Stuff::Scalar xOff,
-			Stuff::Scalar yOff,
-			Stuff::Scalar xFac,
-			Stuff::Scalar yFac
-			);
 	MLRShape*
 		CreateIndexedIcosahedron_NoColor_NoLit_DetTex(
 			IcoInfo&,

@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cstdarg>
+#include <string>
 #include <string_view>
 
 #include "platform_windows.h"
@@ -107,7 +108,19 @@ int S_strnicmp(const char* a, const char* b, size_t n) { return _strnicmp(a, b, 
 // ---------------------------------------------------------------------------
 // Offline GOSImage keeps names with an invalid node when no manager exists.
 // The load/save closure never constructs a service, renderer, or game device.
-namespace mc2::textures { DWORD load(const char*, gos_TextureFormat, DWORD, DWORD, DWORD) { return 0; } }
+// The last request is kept for tests/unit/test_vfx_frozen_clouds.cpp.
+std::string g_stubTexturePath;
+DWORD g_stubTextureHints = 0;
+int g_stubTextureLoads = 0;
+namespace mc2::textures {
+DWORD load(const char* path, gos_TextureFormat, DWORD hints, DWORD, DWORD)
+{
+    g_stubTexturePath = path;
+    g_stubTextureHints = hints;
+    ++g_stubTextureLoads;
+    return 0;
+}
+}
 namespace mc2::textures { void release(DWORD) {} }
 namespace mc2::textures { DWORD sourceId(DWORD) { return 0; } }
 

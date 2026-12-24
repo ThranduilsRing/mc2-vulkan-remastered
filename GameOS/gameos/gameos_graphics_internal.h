@@ -39,7 +39,8 @@ class gosTexture {
         static inline uint64_t texelGeneration = 0; // render owner only
 
         // From a file name and/or a compressed byte blob; decoded later by prepareSource().
-        gosTexture(gos_TextureFormat fmt, const char* fname, DWORD hints, BYTE* pdata, DWORD size, bool from_memory)
+        gosTexture(gos_TextureFormat fmt, const char* fname, DWORD hints,
+                   BYTE* pdata, DWORD size, bool from_memory)
             : format_(fmt), filename_(copyName(fname)), hints_(hints), is_from_memory_(from_memory)
         {
             if (size != 0) {
@@ -50,7 +51,8 @@ class gosTexture {
         }
 
         // A blank texture of a given size; its texels arrive through Lock / Unlock or a mirror.
-        gosTexture(gos_TextureFormat fmt, DWORD hints, DWORD w, DWORD h, const char* texname)
+        gosTexture(gos_TextureFormat fmt, DWORD hints,
+                   DWORD w, DWORD h, const char* texname)
             : format_(fmt), texname_(copyName(texname)), hints_(hints), is_from_memory_(true)
         {
             tex_.w = w;
@@ -76,7 +78,7 @@ class gosTexture {
 
         ~gosTexture() {
             ++texelGeneration;
-            gosASSERT(!is_locked_);
+            gosASSERT(!lockActive_);
             delete[] pcompdata_;
             delete[] filename_;
             delete[] texname_;
@@ -167,12 +169,11 @@ class gosTexture {
         }
 
         // Hands out a BGRA copy of the texels (zeroes when there are none); the pitch is in pixels.
-        BYTE* Lock(int mipl_level, bool is_read_only, int* pitch) {
-            (void)mipl_level;
-            gosASSERT(!is_locked_);
+        BYTE* Lock(int /*mip level*/, bool is_read_only, int* pitch) {
+            gosASSERT(!lockActive_);
             gosASSERT(pitch);
             gosASSERT(!plocked_area_);
-            is_locked_ = true;
+            lockActive_ = true;
             *pitch = tex_.w;
             lock_type_read_only_ = is_read_only;
             const uint32_t bytes = tex_.w * tex_.h * getTexFormatPixelSize(TF_RGBA8);
@@ -185,7 +186,7 @@ class gosTexture {
 
         // Ends a Lock. A writable lock turns the edited BGRA back into RGBA and makes it the texture's content.
         void Unlock() {
-            gosASSERT(is_locked_);
+            gosASSERT(lockActive_);
             if (!lock_type_read_only_) {
                 uint32_t* pixels = reinterpret_cast<uint32_t*>(plocked_area_);
                 const size_t count = static_cast<size_t>(tex_.w) * static_cast<size_t>(tex_.h);
@@ -202,12 +203,12 @@ class gosTexture {
             }
             delete[] plocked_area_;
             plocked_area_ = nullptr;
-            is_locked_ = false;
+            lockActive_ = false;
         }
-
-        void getTextureInfo(gosTextureInfo* texinfo) const {
-            gosASSERT(texinfo);
-            *texinfo = gosTextureInfo{format_, tex_.w, tex_.h};
+        void getTextureInfo(gosTextureInfo* destination) const
+        {
+            gosASSERT(destination != nullptr);
+            *destination = gosTextureInfo{format_, tex_.w, tex_.h};
         }
 
     private:
@@ -232,7 +233,7 @@ class gosTexture {
         DWORD size_ = 0;
 
         BYTE* plocked_area_ = nullptr;
-        bool is_locked_ = false;
+        bool lockActive_ = false;
         bool lock_type_read_only_ = false;
 
         uint32_t content_serial_ = 0;
@@ -248,25 +249,25 @@ class gosTexture {
 // A loaded bitmap font: glyph metrics plus the id of the texture page that holds the glyphs.
 class gosFont {
     public:
-        static gosFont* load(const char* fontFile);
-
-        int getMaxCharWidth() const { return gi_.max_advance_; }
-        int getMaxCharHeight() const { return gi_.font_line_skip_; }
-        int getFontAscent() const { return gi_.font_ascent_; }
-
-        int getCharWidth(int c) const;
-        void getCharUV(int c, uint32_t* u, uint32_t* v) const;
-        int getCharAdvance(int c) const;
-        const gosGlyphMetrics& getGlyphMetrics(int c) const;
+        // The font starts with one reference; null when the name is empty or its files do not load.
+        static gosFont* load(const char* requestedName);
+        // Font-wide metrics in pixels.
+        int getMaxCharWidth() const { return static_cast<int>(gi_.max_advance_); }
+        int getMaxCharHeight() const { return static_cast<int>(gi_.font_line_skip_); }
+        int getFontAscent() const { return static_cast<int>(gi_.font_ascent_); }
+        // A character the font lacks advances by the maximum width and has the metrics of slot 0.
+        int getCharAdvance(int codepoint) const;
+        const gosGlyphMetrics& getGlyphMetrics(int codepoint) const;
         const gosGlyphInfo& getGlyphInfo() const { return gi_; }
-
         DWORD getTextureId() const { return tex_id_; }
         const char* getName() const { return font_name_.c_str(); }
         const char* getId() const { return font_id_.c_str(); }
 
         // A font starts with one reference; destroy() frees it once the count reaches zero.
-        uint32_t getRefCount() { return ref_count_; }
-        uint32_t addRef() { return ++ref_count_; }
+        uint32_t addRef()
+        {
+            return ++ref_count_;
+        }
         uint32_t decRef() {
             gosASSERT(ref_count_ > 0);
             return --ref_count_;

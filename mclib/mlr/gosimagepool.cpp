@@ -141,11 +141,11 @@ bool
 	file_name += image->imageName;
 	file_name += ".tga";
 
-	// sebi: ORIG BUG FIX: I really suspect that also fFileName should be changed to image->imageName!
-	// but who cares about correct code in this game... not original developers for sure
-	char *fFileName = image->imageName;
-	if (((fFileName[0] != 'F') && (fFileName[0] != 'f')) ||
-		((fFileName[1] != 'X') && (fFileName[1] != 'x')))
+	// Effect textures (name starts with "fx" in any case) keep the caller's mipmap choice, everything else loads
+	// without mipmaps. gos_fx_native_bridge.cpp applies the same rule. Indexing reads zero past the end of a short name.
+	const MString &name = image->imageName;
+	const char first = name[size_t{0}], second = name[size_t{1}];
+	if ((first != 'f' && first != 'F') || (second != 'x' && second != 'X'))
 		hint |= gosHint_DisableMipmap;
 
 	DWORD nodeIndex = mc2::textures::load(file_name,gos_Texture_Detect, hint);

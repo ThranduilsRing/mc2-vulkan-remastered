@@ -1,7 +1,7 @@
 // Shared surface of the gameos_graphics split pieces (gameos_graphics_{draw,water,bridge,shadow,tparams,hud,capi,overlay}.cpp).
 //
 // gameos_graphics.cpp keeps the renderer lifecycle (init/destroy), the gate readers and the accessors; the rest of the
-// renderer is split by responsibility (see DOC in each piece). This header holds the material, mesh and buffer classes,
+// renderer is split by responsibility (see DOC in each piece). This header holds the glyph mesh and HUD draw types,
 // the constants and declarations every piece needs, and includes the gosRenderer class header.
 // gameos_graphics_internal.h (the earlier extraction shim header) is included below, unchanged.
 #ifndef GAMEOS_GRAPHICS_MATERIAL_INTERNAL_H
@@ -117,50 +117,6 @@ extern const float*     gos_GetTerrainMVPMat4();
 
 static constexpr DWORD INVALID_TEXTURE_ID = 0;
 
-
-// Raw byte store for a buffer object, tagged with its element layout and intended use.
-class gosBuffer
-{
-	friend class gosRenderer;
-
-public:
-	std::vector<uint8_t> bytes_;
-	int                  element_size_;
-	uint32_t             count_;
-	gosBUFFER_TYPE       type_;
-	gosBUFFER_USAGE      usage_;
-};
-
-// Owns a private copy of an array of vertex-format records.
-class gosVertexDeclaration
-{
-	friend class gosRenderer;
-
-	gosVERTEX_FORMAT_RECORD* vf_    = nullptr;
-	uint32_t                 count_ = 0;
-
-	gosVertexDeclaration() = default;
-
-public:
-	static gosVertexDeclaration* create(gosVERTEX_FORMAT_RECORD* records, int recordCount)
-	{
-		auto* decl = new gosVertexDeclaration;
-		decl->vf_ = new gosVERTEX_FORMAT_RECORD[recordCount];
-		std::memcpy(decl->vf_, records, sizeof(gosVERTEX_FORMAT_RECORD) * recordCount);
-		decl->count_ = static_cast<uint32_t>(recordCount);
-		return decl;
-	}
-
-	static void destroy(gosVertexDeclaration* decl)
-	{
-		delete[] decl->vf_;
-		decl->vf_    = nullptr;
-		decl->count_ = static_cast<uint32_t>(-1);
-		delete decl;
-	}
-};
-
-
 // CPU glyph staging for native HUD batches. No GL buffers or draw ownership.
 class gosMesh {
 public:
@@ -275,10 +231,6 @@ extern "C" void gos_vfx_setDebugMode(int mode);             // gos_particle_brid
 // mclib/render_contract.cpp (GL-aware TU; reuses the ambient-probe sample helpers).
 extern "C" void mc2_ui_pass_begin_measure();
 extern "C" void mc2_ui_pass_note_draw(unsigned kind);
-
-
-
-
 extern gosRenderer* g_gos_renderer;
 gosRenderer* getGosRenderer();
 extern bool g_disable_quads;

@@ -117,17 +117,6 @@ namespace MidLevelRenderer {
 		void
 			TestInstance() const;
 
-	virtual size_t
-			GetSize()
-		{ 
-			Check_Object(this);
-			size_t ret = MLRIndexedPrimitiveBase::GetSize();
-			ret += testList.size() * sizeof(testList[0]);
-			ret += facePlanes.size() * sizeof(facePlanes[0]);
-
-			return ret;
-		}
-
 	protected:
 		int numOfTriangles;
 

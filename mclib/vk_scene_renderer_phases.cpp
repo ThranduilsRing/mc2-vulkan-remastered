@@ -80,9 +80,6 @@ void mc2::VkSceneRenderer::renderListsPostObjectsStateRestore (RenderSubmissions
 
 	// restore state as all old-style geometry is culled on CPU and all vertices are already pretransformed
 	gos_SetRenderState(gos_State_Culling, gos_Cull_None);
-
-	// restore viewport
-	gos_SetRenderViewport(0, 0, Environment.drawableWidth, Environment.drawableHeight);
 	} // end RenderLists.PostObjectsStateRestore
 }
 

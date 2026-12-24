@@ -71,12 +71,9 @@ TEST_CASE("TG_TypeNode: a bare helper node deletes through the base without a de
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // B7o.6b: REAL TG_TypeShape cleanup. TG_TypeShape::destroy() is the production body (mclib/tgl_typeshape_destroy.cpp, linked
-// into this binary); the two gos release calls are counted by the stubs below. A probe subclass only fills the protected stores
-// and handles; the node is owned by a unique_ptr<TG_TypeNode> exactly as TG_TypeMultiShape::typeNodeStore owns it.
+// into this binary). A probe subclass only fills the protected stores; the node is owned by a unique_ptr<TG_TypeNode> exactly
+// as TG_TypeMultiShape::typeNodeStore owns it.
 namespace {
-int g_bufferReleases = 0;
-int g_declReleases = 0;
-
 class TypeShapeProbe : public TG_TypeShape
 {
 public:
@@ -93,22 +90,16 @@ public:
 		numTypeVertices = 4;
 		numTypeTriangles = 2;
 		numTextures = 1;
-		vb_ = reinterpret_cast<HGOSBUFFER>(static_cast<uintptr_t>(0x10));
-		ib_ = reinterpret_cast<HGOSBUFFER>(static_cast<uintptr_t>(0x20));
-		vdecl_ = reinterpret_cast<HGOSVERTEXDECLARATION>(static_cast<uintptr_t>(0x30));
 	}
 	bool released() const
 	{
 		return typeVertexStore.empty() && typeVertexStore.capacity() == 0 && typeTriangleStore.capacity() == 0 && tinyTextureStore.capacity() == 0 &&
 			listOfTypeVertices == nullptr && listOfTypeTriangles == nullptr && listOfTextures == nullptr && numTypeVertices == 0 && numTypeTriangles == 0 &&
-			numTextures == 0 && !vb_ && !ib_ && !vdecl_;
+			numTextures == 0;
 	}
 };
 TypeShapeProbe* TypeShapeProbe::last = nullptr;
 }
-
-void __stdcall gos_DestroyBuffer (HGOSBUFFER) { ++g_bufferReleases; }
-void __stdcall gos_DestroyVertexDeclaration (HGOSVERTEXDECLARATION) { ++g_declReleases; }
 
 // The other TG_TypeShape virtuals live in tgl_types.cpp (GL/GameOS dependent); they are never called here.
 long TG_TypeShape::ParseASEFile (BYTE*, const char*) { return 0; }
@@ -121,9 +112,8 @@ std::unique_ptr<TG_Shape> TG_TypeShape::CreateFrom (void) { return nullptr; }
 bool TG_TypeShape::LoadBinaryCopy (File&) { return true; }
 void TG_TypeShape::SaveBinaryCopy (File&) {}
 
-TEST_CASE("TG_TypeShape: the real destroy() releases stores and GPU handles once, through a unique_ptr<TG_TypeNode>")
+TEST_CASE("TG_TypeShape: the real destroy() empties the stores, through a unique_ptr<TG_TypeNode>")
 {
-	g_bufferReleases = g_declReleases = 0;
 	{
 		std::unique_ptr<TG_TypeNode> owner = std::make_unique<TypeShapeProbe>();
 		TypeShapeProbe* probe = TypeShapeProbe::last;
@@ -132,23 +122,15 @@ TEST_CASE("TG_TypeShape: the real destroy() releases stores and GPU handles once
         const auto staleId = probe->stableId();
         CHECK(TglNodeRegistry::get().resolve({staleId.value}) == probe);
 
-		// A second destroy() is a no-op: the stores are already empty and the handles null.
+		// A second destroy() is a no-op: the stores are already empty.
 		owner->destroy();
 		CHECK(probe->released());
         CHECK(TglNodeRegistry::get().resolve({staleId.value}) == nullptr);
         CHECK(probe->stableId() != staleId);
-		CHECK(g_bufferReleases == 2);
-		CHECK(g_declReleases == 1);
 		owner->destroy();
 		CHECK(probe->released());
-		CHECK(g_bufferReleases == 2);
-		CHECK(g_declReleases == 1);
-	}
-	// The owner's destructor ran ~TG_TypeShape -> destroy() a third time: still nothing released twice.
-	CHECK(g_bufferReleases == 2);
-	CHECK(g_declReleases == 1);
+	}   // the owner's destructor runs ~TG_TypeShape -> destroy() a third time
 
-	g_bufferReleases = g_declReleases = 0;
 	{
 		std::vector<std::unique_ptr<TG_TypeNode>> store;
 		store.push_back(std::make_unique<TypeShapeProbe>());
@@ -156,6 +138,4 @@ TEST_CASE("TG_TypeShape: the real destroy() releases stores and GPU handles once
 		store.push_back(nullptr);  // an aborted load leaves empty slots
 		std::vector<std::unique_ptr<TG_TypeNode>>().swap(store);  // TG_TypeMultiShape::destroy releases the owners this way
 	}
-	CHECK(g_bufferReleases == 2);
-	CHECK(g_declReleases == 1);
 }

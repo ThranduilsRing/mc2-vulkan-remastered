@@ -313,8 +313,6 @@ static bool ENABLE_VSYNC = false;  // default off; overridden by MC2_VSYNC env v
 
 struct RenderWindow {
     SDL_Window* window_;
-    int width_;
-    int height_;
 };
 
 
@@ -467,9 +465,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
         }
 
         // SDL_CreateWindowFrom does not call SDL_VideoInit internally; the subsystem
-        // init we already did is sufficient.  Update width/height from the actual child.
-        width  = childW;
-        height = childH;
+        // init we already did is sufficient.
 
         // Do not call SDL_SetWindowGrab / SDL_SetRelativeMouseMode here — the child
         // is already well-behaved (DefWindowProc, no capture) and the MFC frame owns
@@ -485,14 +481,11 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
             fprintf(stderr, "Couldn't create window: %s\n", SDL_GetError());
             return nullptr;
         }
-        SDL_GetWindowSize(window, &width, &height);
     }
 #endif
 
     RenderWindow* rw = new RenderWindow();
     rw->window_ = window;
-    rw->width_ = width;
-    rw->height_ = height;
 
     g_sdl_window = window;
     SDL_ShowCursor();
@@ -562,9 +555,6 @@ bool resize_window(RenderWindowHandle rw_handle, int width, int height, bool /*f
     {
         SDL_SetWindowSize(rw->window_, width, height);
     }
-
-    rw->width_ = width;
-    rw->height_ = height;
 
     return true;
 }
@@ -659,15 +649,6 @@ bool get_display_mode_by_index(int display_index, int mode_index, int* width, in
     *height = dm.h;
     *bpp = SDL_BITSPERPIXEL(dm.format);
     return true;
-}
-
-//==============================================================================
-void get_window_size(RenderWindowHandle rw_handle, int* width, int* height)
-{
-    RenderWindow* rw = (RenderWindow*)rw_handle;
-    assert(rw && width && height);
-    *width = rw->width_;
-    *height = rw->height_;
 }
 
 //==============================================================================
