@@ -28,6 +28,7 @@ from .pak import read_packets
 from .standin_pick import classify_building
 
 STAND_INS_PATH = Path(__file__).with_name("stand_ins.json")
+NAMES_PATH = Path(__file__).with_name("object_names.json")   # MC1's own names, for us only: never shipped
 _VARIANT = re.compile(r"_\d+$")
 
 
@@ -97,16 +98,18 @@ def main() -> None:
     if not args.campaign and not args.rematch:
         ap.error("--campaign or --rematch is required")
     table = json.loads(STAND_INS_PATH.read_text(encoding="utf-8"))
+    table["object_names"] = json.loads(NAMES_PATH.read_text(encoding="utf-8"))
     packets = read_packets((args.mc1 / "DATA/OBJECTS/OBJECT2.PAK").read_bytes())
     if args.rematch:
         print(json.dumps(rematch(table, packets), indent=1, sort_keys=True))
     if not args.campaign:
         table["objects"] = dict(sorted(table["objects"].items(), key=lambda kv: int(kv[0])))
+        del table["object_names"]
         STAND_INS_PATH.write_text(json.dumps(table, indent=1) + "\n", encoding="utf-8")
         return
     added = extend(table, packets, campaign_object_ids(args.mc1, args.campaign))
     table["objects"] = dict(sorted(table["objects"].items(), key=lambda kv: int(kv[0])))
-    table["object_names"] = dict(sorted(table["object_names"].items(), key=lambda kv: int(kv[0])))
+    NAMES_PATH.write_text(json.dumps(dict(sorted(table.pop("object_names").items(), key=lambda kv: int(kv[0]))), indent=0) + "\n", encoding="utf-8")
     STAND_INS_PATH.write_text(json.dumps(table, indent=1) + "\n", encoding="utf-8")
     print(f"added {len(added)} ids")
 

@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT))
 
 from tools.mc1_convert import campaign_emit  # noqa: E402
 from tools.mc1_convert.errors import ConvertError  # noqa: E402
-from tools.mc1_convert.emit import STAND_INS_PATH  # noqa: E402
+from tools.mc1_convert.emit import load_stand_ins  # noqa: E402
 from test_mc1_convert_content import make_install, mech_fit  # noqa: E402
 
 MC1 = Path("A:/Games/MechCommander")
@@ -57,7 +57,7 @@ class RealCampaignTest(unittest.TestCase):
 
     def test_stock_only_install_is_refused_naming_the_mission(self):
         need_mc1()
-        stand_ins = json.loads(STAND_INS_PATH.read_text(encoding="utf-8"))
+        stand_ins = load_stand_ins(MC1)
         with tempfile.TemporaryDirectory() as d:
             make_install(Path(d), [b"FITini\r\nFITend\r\n", mech_fit("Uller", "uller")], csvs=["uller"], tgls=["uller"])
             entries = [e for e in campaign_emit.campaign_entries(MC1, "base") if e.scenario == "mis0101"]

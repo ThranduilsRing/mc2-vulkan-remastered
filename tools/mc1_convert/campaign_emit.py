@@ -101,8 +101,8 @@ def convert_campaign(mc1_root: Path, keys: list[str], template_root: Path, out_m
     """Convert every mission of the keys and write data/campaign/<key>.fit next to out_missions.
     Refuses before converting anything when any mission lacks content in the install."""
     import json
-    from .emit import STAND_INS_PATH
-    stand_ins = stand_ins or json.loads(STAND_INS_PATH.read_text(encoding="utf-8"))
+    from .emit import load_stand_ins
+    stand_ins = stand_ins or load_stand_ins(mc1_root)
     plan = {k: campaign_entries(mc1_root, k) for k in keys}
     problems = []
     for k, entries in plan.items():
@@ -216,7 +216,7 @@ def ship_vehicle_csvs(data: Path, stock, roots: list[Path]) -> list[str]:
     return done
 
 
-def build_mod(mc1_root: Path, converted: list[Path], pool: Path, stock_root: Path, csv_roots: list[Path], out: Path) -> dict:
+def build_mod(mc1_root: Path, converted: list[Path], pool: Path, stock_root: Path, csv_roots: list[Path], out: Path, mods: Path | None = None) -> dict:
     """The whole campaign mod in `out`. converted = folders that convert_mission wrote (each with data/); pool = the port install
     install_pool filled; stock_root = an install with misc.fst and mission.fst; csv_roots = mod folders with vehicle files."""
     import json
@@ -225,7 +225,7 @@ def build_mod(mc1_root: Path, converted: list[Path], pool: Path, stock_root: Pat
 
     from . import between, install_pool
     from .content import load_pool_map
-    from .emit import STAND_INS_PATH
+    from .emit import load_stand_ins
     if out.exists():
         raise ConvertError(f"{out} exists")
     files = {rel: pool / rel for rel in json.loads((pool / install_pool.POOL_FILES).read_text(encoding="utf-8"))["files"]
@@ -240,7 +240,7 @@ def build_mod(mc1_root: Path, converted: list[Path], pool: Path, stock_root: Pat
     for rel, f in files.items():
         (out / rel).parent.mkdir(parents=True, exist_ok=True)
         (out / rel).write_bytes(f.read_bytes())
-    stand_ins = json.loads(STAND_INS_PATH.read_text(encoding="utf-8"))
+    stand_ins = load_stand_ins(mc1_root)
     mfst = Mc1Fst.open(Path(mc1_root) / "MISSION.FST")
     used = {p.profile.upper() for s in install_pool.all_scenarios(mc1_root)
             for p in read_mission(parse_fit(_read_text(mfst, f"data/missions/{s}.fit"))).parts if p.profile.upper().startswith("PV")}
@@ -251,7 +251,7 @@ def build_mod(mc1_root: Path, converted: list[Path], pool: Path, stock_root: Pat
               "loadouts": install_pool.set_vehicle_loadouts(out / "data/objects/object2.pak", profiles, stand_ins, load_pool_map(pool)),
               "missions": make_mod_missions(out / "data/missions"),
               "vehicles": ship_vehicle_csvs(out / "data", Install(stock_root), csv_roots),
-              "between": between.write(mc1_root, out / "data", list(KEYS), stock_root)}
+              "between": between.write(mc1_root, out / "data", list(KEYS), stock_root, mods)}
     (out / "mod.json").write_text(json.dumps({
         "schema": "mc2-mod/1", "id": "mc1_campaign", "name": "MechCommander 1", "version": "1.0.0", "type": "campaign",
         "author": "FASA Interactive / Microsoft", "campaign_group": "MechCommander 1", "dependencies": [],

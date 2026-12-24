@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 import urllib.request
 from pathlib import Path
@@ -23,7 +24,7 @@ __all__ = ["SETS_JSON", "DEFAULT_CACHE", "SET_PICKS", "FAMILY_ALIAS", "file_sha2
            "load_sets", "verify_cached", "fetch_all"]
 
 SETS_JSON = Path(__file__).with_name("polyhaven_sets.json")
-DEFAULT_CACHE = Path("D:/mc2-assets/polyhaven")  # drive-path: ok PC-only texture cache, --cache overrides
+DEFAULT_CACHE = Path(os.environ.get("MC2_POLYHAVEN_CACHE") or "polyhaven")
 API = "https://api.polyhaven.com"
 USER_AGENT = "Mozilla/5.0 (compatible; texture-fetch)"
 LICENCE = "CC0-1.0"
@@ -61,7 +62,7 @@ def load_sets(path: Path = SETS_JSON) -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-def verify_cached(sets: dict, cache: Path = DEFAULT_CACHE, families=None) -> list[str]:
+def verify_cached(sets: dict, cache: Path = DEFAULT_CACHE, families=None, used_only=False) -> list[str]:
     """Return problems (empty = ok): missing files, size or sha256 mismatches."""
     problems = []
     for fam, entry in sets["families"].items():
@@ -70,6 +71,8 @@ def verify_cached(sets: dict, cache: Path = DEFAULT_CACHE, families=None) -> lis
         if "alias_of" in entry:
             continue
         for rec in entry["files"]:
+            if used_only and not used(entry, rec):
+                continue
             p = Path(cache) / rec["file"]
             if not p.is_file():
                 problems.append(f"{fam}: missing {rec['file']}")
@@ -80,9 +83,29 @@ def verify_cached(sets: dict, cache: Path = DEFAULT_CACHE, families=None) -> lis
     return problems
 
 
+def used(entry: dict, rec: dict) -> bool:
+    """The one file of a family that the ground is made of."""
+    return rec["slug"] == entry["primary"] and rec["map"] == "Diffuse"
+
+
+def fetch_used(cache: Path, say=print) -> None:
+    """Download what the ground needs (ten CC0 textures of polyhaven.com, about 40 MB); a file that is there and right stays."""
+    for fam, entry in load_sets()["families"].items():
+        for rec in (r for r in entry.get("files", []) if used(entry, r)):
+            p = Path(cache) / rec["file"]
+            if p.is_file() and file_sha256(p) == rec["sha256"]:
+                continue
+            say(f"  {rec['url']}")
+            data = _get(rec["url"])
+            if hashlib.sha256(data).hexdigest() != rec["sha256"]:
+                raise ConvertError(f"{rec['url']} is not the texture we know: polyhaven.com has a new version, or the download is damaged")
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
+
+
 def require_cached(sets: dict, cache: Path = DEFAULT_CACHE, families=None) -> None:
     """Gate for the cook step: raise ConvertError unless every file matches its record."""
-    problems = verify_cached(sets, cache, families)
+    problems = verify_cached(sets, cache, families, used_only=True)
     if problems:
         raise ConvertError("poly haven cache does not match polyhaven_sets.json: " + "; ".join(problems))
 

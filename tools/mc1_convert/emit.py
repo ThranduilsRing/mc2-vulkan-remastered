@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import struct
 import sys
 from pathlib import Path
@@ -28,6 +29,20 @@ from .obj import read_obj
 from .placement import ANCHOR_CLASSES, TENT, forest, off_the_walls, place, walls
 
 STAND_INS_PATH = Path(__file__).with_name("stand_ins.json")
+
+
+def load_stand_ins(mc1_root: Path) -> dict:
+    """Our table of stand-ins, with each object's name and class as the player's own MC1 gives them."""
+    from .pak import read_packets
+    table = json.loads(STAND_INS_PATH.read_text(encoding="utf-8"))
+    packets = read_packets((Path(mc1_root) / "DATA/OBJECTS/OBJECT2.PAK").read_bytes())
+    table["object_names"] = {}
+    for k in table["objects"]:
+        raw = packets[int(k)].data if int(k) < len(packets) else b""
+        name, cls = re.search(rb'Name\s*=\s*"([^"]+)"', raw), re.search(rb"ObjectTypeNum\s*=\s*(\d+)", raw)
+        if name and cls:
+            table["object_names"][k] = [name[1].decode("latin-1"), int(cls[1])]
+    return table
 KEEP_BLOCKS = ("cameras", "water", "terrain", "artillery", "missionsettings", "weather", "thesky", "music")
 STOCK_INCLUDES = frozenset({"misconst.abi", "oconst.abi", "unitconst.abi", "ubinit.abi"})
 
@@ -150,7 +165,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     ``stock_root``: the stock install the target is deployed over (stock chassis files the gate falls back to).
     ``terrain_look``: "template" keeps the stock sample vertex type and no colormap; "tinted"/"plain" write the
     per-vertex type from the tile families plus data/textures/<stem>.tga (+ .burnin.tga) beside ``out_missions``."""
-    stand_ins = stand_ins or json.loads(STAND_INS_PATH.read_text(encoding="utf-8"))
+    stand_ins = stand_ins or load_stand_ins(mc1_root)
     mfst = Mc1Fst.open(mc1_root / "MISSION.FST")
     tfst = Mc1Fst.open(mc1_root / "TERRAIN.FST")
     stem = stem or naming.mission_stem(scenario)

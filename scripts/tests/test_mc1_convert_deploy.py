@@ -69,7 +69,7 @@ class DeployTest(unittest.TestCase):
 
     def test_mis0101_override_is_the_reference_lance(self):
         o = deploy.load_overrides("MIS0101")
-        self.assertEqual([e["callsign"] for e in o["lance"]], ["Beast", "Hunter", "Lynx"])
+        self.assertEqual([e["pilot"] for e in o["lance"]], ["PMW00051", "PMW00065", "PMW00066"])
 
 
 if __name__ == "__main__":

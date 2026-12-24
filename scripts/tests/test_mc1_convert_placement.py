@@ -11,7 +11,8 @@ from tools.mc1_convert.obj import ObjRecord, read_obj
 from tools.mc1_convert.placement import Placement, forest, off_the_walls, place, walls
 
 SAMPLES = Path(os.environ.get("MC1_SAMPLES", "G:/mc2-tmp/mc1-convert/samples"))
-STAND_INS = json.loads((Path(__file__).parents[2] / "tools/mc1_convert/stand_ins.json").read_text())
+_HERE = Path(__file__).parents[2] / "tools/mc1_convert"
+STAND_INS = json.loads((_HERE / "stand_ins.json").read_text()) | {"object_names": json.loads((_HERE / "object_names.json").read_text())}
 RANK = {int(k): v for k, v in STAND_INS["class_rank"].items()}
 
 

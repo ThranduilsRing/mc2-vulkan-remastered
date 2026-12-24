@@ -16,9 +16,9 @@ class SettingsTest(unittest.TestCase):
 
     def test_override_wins_over_mc1_tonnage_and_name(self):
         m = types.SimpleNamespace(max_tonnage=85)
-        got = dict(settings.settings_fields(m, {"max_tonnage": 90, "mission_name": "In The Beginning"}, "mc1_0101", BRF))
+        got = dict(settings.settings_fields(m, {"max_tonnage": 90, "mission_name": "A Name"}, "mc1_0101", BRF))
         self.assertEqual(got["DropWeightLimit"], "90.000000")
-        self.assertEqual(got["MissionName"], '"In The Beginning"')
+        self.assertEqual(got["MissionName"], '"A Name"')
         self.assertTrue(got["Blurb"].startswith('"****CLASSIFIED'))
         self.assertEqual(got["Blurb2UseResourceString"], "FALSE")
 
@@ -59,7 +59,7 @@ class SettingsTest(unittest.TestCase):
 
     def test_mis0101_reference_values(self):
         o = deploy.load_overrides("mis0101")
-        self.assertEqual((o["max_tonnage"], o["mission_name"], "extra_markers" in o), (90, "In The Beginning", False))
+        self.assertEqual((o["max_tonnage"], "extra_markers" in o), (90, False))
 
 
 if __name__ == "__main__":

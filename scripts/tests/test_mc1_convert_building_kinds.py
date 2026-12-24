@@ -10,6 +10,7 @@ from tools.mc1_convert import extend_stand_ins as ext
 from tools.mc1_convert import standin_pick as sp
 
 TABLE = json.loads(sp.STAND_INS_PATH.read_text(encoding="utf-8"))
+TABLE["object_names"] = json.loads(sp.STAND_INS_PATH.with_name("object_names.json").read_text(encoding="utf-8"))
 
 
 def kind(name, cls=18, dmg=None):
