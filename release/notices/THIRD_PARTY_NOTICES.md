@@ -14,14 +14,14 @@ The game folder ships these libraries as separate DLLs. Each library's full lice
 | libz.dll | zlib | 1.4 | zlib | licenses/zlib.txt |
 | bz2.dll | bzip2 | 1.0.8 | bzip2 License (BSD-style) | licenses/bzip2.txt |
 | brotlicommon.dll, brotlidec.dll | Brotli | 1.2.1 | MIT | licenses/brotli.txt |
-| avcodec-61.dll, avformat-61.dll, avutil-59.dll, swresample-5.dll, swscale-8.dll | FFmpeg | n7.1.3-45-g2d6ee37238 (BtbN lgpl-shared build, tag autobuild-2026-04-23-13-16) | LGPL v3 (dynamically linked; you may replace these DLLs with your own build) | licenses/FFmpeg-LGPL-3.0.txt, licenses/GPL-3.0.txt |
+| avcodec-61.dll, avformat-61.dll, avutil-59.dll, swresample-5.dll, swscale-8.dll | FFmpeg | n7.1.3-45-g2d6ee37238 (BtbN lgpl-shared build of 2026-04-23) | LGPL v3 (dynamically linked; you may replace these DLLs with your own build) | licenses/FFmpeg-LGPL-3.0.txt, licenses/GPL-3.0.txt |
 | amd_fidelityfx_vk.dll | AMD FidelityFX SDK (FSR) | as shipped in 3rdparty/fidelityfx | MIT-style (AMD) | licenses/AMD-FidelityFX.txt |
 | msvcp140*.dll, vcruntime140*.dll | Microsoft Visual C++ Runtime | 14.x | Microsoft Visual Studio redistributable terms | - |
 | mfc140.dll | Microsoft Foundation Classes runtime (Mission Editor) | 14.x | Microsoft Visual Studio redistributable terms | - |
 
 Portions of this software are copyright © 2025 The FreeType Project (https://freetype.org). All rights reserved.
 
-FFmpeg source: https://github.com/FFmpeg/FFmpeg at n7.1.3-45-g2d6ee37238. Build scripts: https://github.com/BtbN/FFmpeg-Builds (tag autobuild-2026-04-23-13-16).
+FFmpeg source offer (Windows DLLs): the source of the bundled FFmpeg is commit 2d6ee37238998d7731f76199891222c6e1e8f89f (n7.1.3-45), https://github.com/FFmpeg/FFmpeg/archive/2d6ee37238998d7731f76199891222c6e1e8f89f.tar.gz. The DLLs were built on 2026-04-23 by the FFmpeg-Builds project (win64, lgpl-shared); its scripts, which also name the source of every library built in, are at https://github.com/FFmpeg-Builds/FFmpeg-Builds, last changed before that build by commit d739ec80b0467b1c58195cf9c8e3251523c1d02f. `avutil_configuration()` in avutil-59.dll returns the exact configure line: `--enable-version3`, no GPL or nonfree option, no x264, x265, xvid or fdk-aac. If an address is unavailable, ask for a copy through the project's issue tracker and it will be provided for at least three years from the release date.
 
 ## macOS (Apple Silicon) tarball: bundled shared libraries
 
