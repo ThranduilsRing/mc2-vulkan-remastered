@@ -98,7 +98,7 @@ TEST_CASE("mechicon_damage/an_exact_pixel_takes_the_state_shade_with_its_part_nu
 // drawn at every size the HUD uses, must take a damage colour on every pixel of every part it has. The fault came back three times,
 // each time cured for one picture source only.
 namespace {
-struct Counts { int files = 0, withParts = 0, partsChecked = 0, bad = 0; };
+struct Counts { int files = 0, withParts = 0, paletteless = 0, partsChecked = 0, bad = 0; };
 
 bool loadPng(const std::filesystem::path& file, unit_icons::Icon& icon) {
     int w = 0, h = 0, n = 0;
@@ -155,7 +155,18 @@ TEST_CASE("mechicon_damage/every_shipped_icon_takes_damage_on_every_pixel_of_eve
             if (!loadPng(entry.path(), icon)) { ++c.bad; continue; }
             ++c.files;
             const auto full = unit_icon_map::build(icon.pixels.data(), icon.width, icon.width, icon.height, kColors);
-            if (std::all_of(full.part.begin(), full.part.end(), [](uint8_t p) { return p == unit_icon_map::kNoPart; })) continue;
+            if (full.whole) {
+                // Art outside the sheet's palette: no parts, so the whole figure is painted by its own brightness.
+                ++c.paletteless;
+                for (int state : {1, 2, 3}) {
+                    auto painted = icon.pixels;
+                    unit_icon_map::paintPart(full, painted.data(), icon.width, 0, state, kColors);
+                    for (size_t i = 0; i < painted.size(); ++i)
+                        if (full.part[i] == 0 && (painted[i] == icon.pixels[i] || blueish(painted[i]))) { ++c.bad; break; }
+                }
+                std::printf("[mechicon_damage] no palette (whole figure painted): %s\n", entry.path().filename().string().c_str());
+                continue;
+            }
             ++c.withParts;
             for (const auto [w, h] : {std::pair{13, 18}, {25, 30}, {32, 38}, {40, 48}, {48, 58}, {64, 76}}) {
                 const auto fail = checkIcon(icon, w, h, c.partsChecked);
@@ -164,8 +175,32 @@ TEST_CASE("mechicon_damage/every_shipped_icon_takes_damage_on_every_pixel_of_eve
         }
     }
     for (const auto& [label, c] : perSource)
-        std::printf("[mechicon_damage] %-10s pictures=%d with parts=%d parts checked=%d failures=%d\n", label.c_str(), c.files, c.withParts, c.partsChecked, c.bad);
+        std::printf("[mechicon_damage] %-10s pictures=%d with parts=%d no palette=%d parts checked=%d failures=%d\n", label.c_str(), c.files, c.withParts, c.paletteless, c.partsChecked, c.bad);
     CHECK(perSource["hud/front"].withParts > 100);
     CHECK(perSource["hud/back"].withParts > 100);
     for (const auto& [label, c] : perSource) { CAPTURE(label); CAPTURE(firstFailure); CHECK(c.bad == 0); }
+}
+
+TEST_CASE("mechicon_damage/a_strip_that_paints_the_rear_torso_as_parts_4_5_6_takes_damage_and_a_paletteless_picture_is_painted_whole") {
+    // a rear view the way the MW4 strips draw it: parts 4, 5 and 6 side by side, no part 7
+    std::vector<uint32_t> rear(18 * 8, 0);
+    for (int y = 1; y < 7; ++y)
+        for (int x = 1; x < 17; ++x) rear[y * 18 + x] = kColors[0][(x - 1) % 3] + (static_cast<uint32_t>(4 + (x - 1) / 6) << 16);
+    const auto map = unit_icon_map::build(rear.data(), 18, 18, 8, kColors);
+    CHECK_FALSE(map.whole);
+    for (int part : {4, 5, 6}) {
+        auto painted = rear;
+        unit_icon_map::paintPart(map, painted.data(), 18, part, 2, kColors);
+        int changed = 0, mine = 0;
+        for (size_t i = 0; i < rear.size(); ++i) { mine += map.part[i] == part; changed += painted[i] != rear[i]; }
+        CHECK(mine > 0);
+        CHECK(changed == mine);
+    }
+    // a picture of a mod with no part colour: every opaque non-outline pixel is part 0, painted by brightness (darker stays darker)
+    std::vector<uint32_t> art(8 * 8, 0xff6080a0u);
+    art[0] = 0xff304050u;
+    const auto whole = unit_icon_map::build(art.data(), 8, 8, 8, kColors);
+    REQUIRE(whole.whole);
+    CHECK(unit_icon_map::luma(unit_icon_map::paint(whole, 0, 3, kColors)) < unit_icon_map::luma(unit_icon_map::paint(whole, 1, 3, kColors)));
+    CHECK(unit_icon_map::paint(whole, 1, 1, kColors) != art[1]);
 }
