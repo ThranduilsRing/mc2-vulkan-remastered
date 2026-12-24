@@ -316,6 +316,7 @@ void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
     VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2}; props.pNext=&driver; vkGetPhysicalDeviceProperties2(physical,&props);
     std::snprintf(s.driver,sizeof(s.driver),"device=%s vendor=%x device_id=%x driver_version=%u driver=%s info=%s",p.deviceName,p.vendorID,p.deviceID,p.driverVersion,driver.driverName,driver.driverInfo);
     breadcrumb("driver",s.driver);
+    { char card[300]; std::snprintf(card,sizeof card,"%s, %s %s (%u)",p.deviceName,driver.driverName,driver.driverInfo,p.driverVersion); crashbundle_note_system("card",card); }
     std::snprintf(s.packages,sizeof(s.packages),"active_mod=%s dependencies=%s",mc2::gate::str<"MC2_ACTIVE_MOD">().c_str(),mc2::gate::str<"MC2_MOD_DEPS">().c_str());
     s.imageEdge=p.limits.maxImageDimension2D;
     uint32_t n=0; vkEnumerateDeviceExtensionProperties(physical,nullptr,&n,nullptr);

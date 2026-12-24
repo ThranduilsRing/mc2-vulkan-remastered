@@ -170,10 +170,14 @@ static void build_crash_folder(void)
 static LPTOP_LEVEL_EXCEPTION_FILTER g_crashpad_filter = nullptr;
 static char g_minidump_path[MAX_PATH];
 
+// crash.txt is the file we ask players for: the dump path is written from the game folder on, so it holds no C:\Users\<name>.
 static void append_minidump_note(void)
 {
     char line[MAX_PATH + 32];
-    const int n = mc2::fmt::to_buf(line, "\nMinidump: {}\n", mc2::fmt::safe(g_minidump_path));
+    const char* shown = g_minidump_path;
+    const size_t root = strlen(g_cfg.exe_dir);
+    if (root && _strnicmp(shown, g_cfg.exe_dir, root) == 0 && shown[root] == '\\') shown += root + 1;
+    const int n = mc2::fmt::to_buf(line, "\nMinidump: {}\n", mc2::fmt::safe(shown));
     if (n <= 0 || n >= static_cast<int>(sizeof line)) return;
     HANDLE h = CreateFileA(g_crash_txtA, FILE_APPEND_DATA, FILE_SHARE_READ, nullptr,
                            OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -298,13 +302,16 @@ static std::filesystem::path vk_state_path()
 }
 
 static mc2::crash::VkLastState g_vkState;
+static mc2::crash::SystemNotes g_system;    // guarded by g_vkStateMutex
+static char g_systemText[1024];             // what the crash filter prints: no lock and no allocation there
 
 // Caller holds g_vkStateMutex. Notes made before the session opens reach the file when it does.
+// The file holds the system notes too, so the next start describes the session that died.
 static void flush_vk_state()
 {
     if (!g_cfg.initialized || g_vkStateClosed || !g_sentinelOpen) return;
     try {
-        const std::string text = mc2::crash::formatVkState(g_vkState);
+        const std::string text = mc2::crash::formatVkState(g_vkState) + mc2::crash::formatSystemNotes(g_system);
         if (FILE* f = _wfopen(vk_state_path().c_str(), L"wb")) { fwrite(text.data(), 1, text.size(), f); fclose(f); }
     } catch (...) {}
 }
@@ -320,6 +327,33 @@ void crashbundle_note_vk(std::string_view key, std::string_view value)
         g_vkStateText[n] = '\0';
         flush_vk_state();
     } catch (...) {}
+}
+
+void crashbundle_note_system(std::string_view key, std::string_view value)
+{
+    std::lock_guard<std::mutex> lock(g_vkStateMutex);
+    try {
+        if (!mc2::crash::setSystemNote(g_system, key, value.substr(0, 300))) return;
+        const std::string text = mc2::crash::formatSystemNotes(g_system);
+        const size_t n = (std::min)(text.size(), sizeof g_systemText - 1);
+        memcpy(g_systemText, text.data(), n);
+        g_systemText[n] = '\0';
+        flush_vk_state();
+    } catch (...) {}
+}
+
+// GetVersionEx answers for the manifest, not for the PC.
+static void note_windows_version()
+{
+    using Fn = LONG (WINAPI*)(OSVERSIONINFOW*);
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    const auto get = ntdll ? reinterpret_cast<Fn>(GetProcAddress(ntdll, "RtlGetVersion")) : nullptr;
+    OSVERSIONINFOW v{};
+    v.dwOSVersionInfoSize = sizeof v;
+    if (!get || get(&v) != 0) return;
+    char text[64];
+    const int n = snprintf(text, sizeof text, "%lu.%lu.%lu", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber);
+    if (n > 0) crashbundle_note_system("windows", text);
 }
 
 // ---------------------------------------------------------------------------
@@ -354,6 +388,7 @@ static size_t format_crash_txt(EXCEPTION_POINTERS* ep, char* out, size_t cap)
     char mn[256];
     safe_copy_mission_name(mn, sizeof(mn));
     sbuff(out, cap, &pos, "Mission: %s\n", mn);
+    if (g_systemText[0]) sbuff(out, cap, &pos, "System:\n%s", g_systemText);
     if (g_vkStateText[0]) sbuff(out, cap, &pos, "Last Vulkan state:\n%s", g_vkStateText);
     sbuff(out, cap, &pos, "\nStack:\n");
 
@@ -438,6 +473,9 @@ inline constexpr int IDC_COPY_BTN   = 1001;
 inline constexpr int IDC_OPEN_BTN   = 1002;
 inline constexpr int IDC_CLOSE_BTN  = IDCANCEL; // let ESC dismiss
 inline constexpr int IDC_BODY_TEXT  = 1004;
+inline constexpr int IDC_REPORT_BTN = 1005;
+// Opened with OpenFolder (ShellExecuteW "open" takes an address too); OpenUrl is SDL_OpenURL and allocates, which the crash path must not.
+static constexpr wchar_t kReportPage[] = L"https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/new/choose";
 
 // The crash.txt path for clipboard-copy from the dialog callback
 static const char* dialog_crash_txt_path = nullptr;
@@ -512,6 +550,9 @@ static INT_PTR CALLBACK dlg_proc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM /*lP
             if (dialog_folder_path)
                 mc2::platform::OpenFolder(dialog_folder_path);
             return TRUE;
+        case IDC_REPORT_BTN:
+            mc2::platform::OpenFolder(kReportPage);
+            return TRUE;
         case IDCANCEL:
         case IDOK:
             EndDialog(hDlg, 0);
@@ -552,7 +593,7 @@ static volatile LONG g_suppress_dialog = 0;
 
 static void show_crash_dialog(mc2::czstring crash_txt_path,
                               const WCHAR* folder_path_w,
-                              const char* folder_path_a)
+                              const char* /*folder_path_a*/)
 {
     // CURSOR-GRAB-FIX-1: a window nobody is watching must not seize the user's
     // attention either. dlg_proc() below forces this dialog HWND_TOPMOST and
@@ -574,7 +615,7 @@ static void show_crash_dialog(mc2::czstring crash_txt_path,
     dialog_folder_path    = folder_path_w;
 
     // Dialog units: 4 DLU horizontal = 1 baseX pt; keep it simple.
-    // Size: 260 x 110 DLU
+    // Size: 260 x 134 DLU
     static BYTE tmpl[2048];
     memset(tmpl, 0, sizeof(tmpl));
     BYTE* p = tmpl;
@@ -584,8 +625,8 @@ static void show_crash_dialog(mc2::czstring crash_txt_path,
     dt.style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME |
                DS_SETFONT | DS_CENTER | WS_VISIBLE;
     dt.dwExtendedStyle = 0;
-    dt.cdit = 4; // static body + 3 buttons
-    dt.x = 0; dt.y = 0; dt.cx = 260; dt.cy = 110;
+    dt.cdit = 5; // static body + 4 buttons
+    dt.x = 0; dt.y = 0; dt.cx = 260; dt.cy = 134;
     memcpy(p, &dt, sizeof(dt)); p += sizeof(dt);
     p = write_word(p, 0); // no menu
     p = write_word(p, 0); // default dialog class
@@ -596,18 +637,19 @@ static void show_crash_dialog(mc2::czstring crash_txt_path,
     p = write_word(p, 8);
     p = write_wstr(p, L"MS Shell Dlg");
 
-    // Body text
+    // Body text: wide, so a folder with other letters stays readable. 512 characters hold a 260-character folder and the text.
     WCHAR body[512];
     _snwprintf_s(body, _countof(body), _TRUNCATE,
-                 L"MC2 Remastered crashed.\n\nReport saved to:\n%hs",
-                 folder_path_a ? folder_path_a : "(unknown)");
+                 L"MC2 Remastered crashed.\n\nReport saved to:\n%ls\n\nTo help us fix it, press Report page and drag crash.txt from the folder into the page. "
+                 L"Nothing is sent by itself.",
+                 folder_path_w ? folder_path_w : L"(unknown)");
 
-    // --- Static text ---
+    // --- Static text --- (SS_EDITCONTROL: a long path without spaces wraps)
     align_dword(&p);
     DLGITEMTEMPLATE it;
-    it.style = WS_CHILD | WS_VISIBLE | SS_LEFT;
+    it.style = WS_CHILD | WS_VISIBLE | SS_LEFT | SS_EDITCONTROL;
     it.dwExtendedStyle = 0;
-    it.x = 8; it.y = 8; it.cx = 244; it.cy = 70;
+    it.x = 8; it.y = 8; it.cx = 244; it.cy = 94;
     it.id = IDC_BODY_TEXT;
     memcpy(p, &it, sizeof(it)); p += sizeof(it);
     p = write_word(p, 0xFFFF); p = write_word(p, 0x0082); // static class atom
@@ -617,7 +659,7 @@ static void show_crash_dialog(mc2::czstring crash_txt_path,
     // --- Copy crash report ---
     align_dword(&p);
     it.style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON;
-    it.x = 8;  it.y = 88; it.cx = 80; it.cy = 16;
+    it.x = 8;  it.y = 112; it.cx = 80; it.cy = 16;
     it.id = IDC_COPY_BTN;
     memcpy(p, &it, sizeof(it)); p += sizeof(it);
     p = write_word(p, 0xFFFF); p = write_word(p, 0x0080); // button class atom
@@ -627,17 +669,27 @@ static void show_crash_dialog(mc2::czstring crash_txt_path,
     // --- Open folder ---
     align_dword(&p);
     it.style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON;
-    it.x = 92; it.y = 88; it.cx = 72; it.cy = 16;
+    it.x = 92; it.y = 112; it.cx = 56; it.cy = 16;
     it.id = IDC_OPEN_BTN;
     memcpy(p, &it, sizeof(it)); p += sizeof(it);
     p = write_word(p, 0xFFFF); p = write_word(p, 0x0080);
     p = write_wstr(p, L"Open folder");
     p = write_word(p, 0);
 
+    // --- Report page (the issue page in the browser; the game sends nothing) ---
+    align_dword(&p);
+    it.style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON;
+    it.x = 152; it.y = 112; it.cx = 56; it.cy = 16;
+    it.id = IDC_REPORT_BTN;
+    memcpy(p, &it, sizeof(it)); p += sizeof(it);
+    p = write_word(p, 0xFFFF); p = write_word(p, 0x0080);
+    p = write_wstr(p, L"Report page");
+    p = write_word(p, 0);
+
     // --- Close (default) ---
     align_dword(&p);
     it.style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON;
-    it.x = 184; it.y = 88; it.cx = 68; it.cy = 16;
+    it.x = 212; it.y = 112; it.cx = 40; it.cy = 16;
     it.id = IDCANCEL;
     memcpy(p, &it, sizeof(it)); p += sizeof(it);
     p = write_word(p, 0xFFFF); p = write_word(p, 0x0080);
@@ -680,6 +732,23 @@ static bool write_exit_record(std::string_view body, EXCEPTION_POINTERS* ep)
     return written;
 }
 
+static std::wstring g_previousReport;   // the report made at this start for a session that ended without closing
+
+// Once per dead session (its record is gone after this start), only with a person in front of the PC.
+static void show_previous_session_notice()
+{
+    if (g_previousReport.empty() || g_cfg.unattended || g_cfg.crash_fast_exit) return;
+    // Harness starts in a visible window: the same list as fatalBackendFailure (render_backend_select.cpp).
+    if (mc2::gate::isSet<"MC2_SMOKE_MODE">() || mc2::gate::isSet<"MC2_NO_LAUNCHER">() ||
+        mc2::gate::isSet<"MC2_SMOKE_SEED">() || mc2::gate::isSet<"MC2_HEARTBEAT">()) return;
+    const std::wstring text = L"The game did not close properly last time: it froze, it was ended from outside, or the PC went off.\n\n"
+        L"A report is in:\n" + g_previousReport +
+        L"\n\nIf it froze or crashed, please send us crash.txt from that folder. Nothing is sent by itself.\n\nOpen the folder and the report page now?";
+    if (MessageBoxW(nullptr, text.c_str(), L"MC2 Remastered", MB_YESNO | MB_DEFBUTTON2 | MB_ICONINFORMATION | MB_SETFOREGROUND) != IDYES) return;
+    mc2::platform::OpenFolder(g_previousReport.c_str());
+    mc2::platform::OpenFolder(kReportPage);
+}
+
 // Previous sessions of this install whose process is gone without closing their sentinel died silently: record each once.
 static void record_orphaned_sessions(const std::filesystem::path& dir)
 {
@@ -714,18 +783,22 @@ static void record_orphaned_sessions(const std::filesystem::path& dir)
                 stopped.assign(buf, fread(buf, 1, sizeof buf, f));
                 fclose(f);
             }
-            std::string vkState;   // the dead session's last Vulkan state (crashbundle_note_vk)
+            std::string vkState;   // the dead session's last Vulkan state and system notes (crashbundle_note_vk / _system)
             if (FILE* f = _wfopen(vkPath.c_str(), L"rb")) {
-                char buf[768];
+                char buf[2048];
                 vkState.assign(buf, fread(buf, 1, sizeof buf, f));
                 fclose(f);
             }
             const std::string body = "Reason: unclean exit: session pid " + std::to_string(s->pid) +
                 " ended with no exit record and no crash bundle (no handler ran: external kill, stack overflow inside the handler, "
-                "or fast-fail)\nSession build: " + s->build + "\nSee debug_state/diagnostic_trace.jsonl for that pid's last events." +
-                (vkState.empty() ? std::string() : "\nLast Vulkan state of that session:\n" + vkState);
-            if (!mc2::crash::retireOrphanedSentinel(*s, mc2::crash::parseSentinel(stopped),
-                    [&] { return write_exit_record(body, nullptr); })) continue;
+                "or fast-fail)\nSession build: " + s->build +
+                "\nLast events: debug_state/diagnostic_trace.jsonl beside the game (GitHub takes it only inside a .zip)" +
+                (vkState.empty() ? std::string() : "\nLast state of that session:\n" + vkState);
+            if (!mc2::crash::retireOrphanedSentinel(*s, mc2::crash::parseSentinel(stopped), [&] {
+                    const bool ok = write_exit_record(body, nullptr);
+                    if (ok) g_previousReport = g_crash_folderW;
+                    return ok;
+                })) continue;
         }
         std::filesystem::remove(path, ec);
         std::filesystem::remove(marker, ec);
@@ -915,9 +988,9 @@ extern "C" void crashbundle_device_lost(void)
 {
     if (InterlockedCompareExchange(&g_in_filter, 1, 0) != 0) return;
     build_crash_folder();
-    char reason[2048];
-    const int bytes = mc2::fmt::to_buf(reason, "Reason: Vulkan device lost\nFingerprint: {}\nLast Vulkan state:\n{}", mc2::fmt::safe(MC2_BUILD_FP_LITERAL),
-                                       mc2::fmt::safe(g_vkStateText));
+    char reason[3072];
+    const int bytes = mc2::fmt::to_buf(reason, "Reason: Vulkan device lost\nFingerprint: {}\nLast Vulkan state:\n{}\nSystem:\n{}", mc2::fmt::safe(MC2_BUILD_FP_LITERAL),
+                                       mc2::fmt::safe(g_vkStateText), mc2::fmt::safe(g_systemText));
     if (bytes > 0) write_file_all(g_crash_txtA, reason, DWORD(bytes));
     session_close(false);
     write_ring_snapshot();
@@ -999,6 +1072,7 @@ extern "C" void crashbundle_init(void)
             const std::string exeDir = std::filesystem::path(exe_path).parent_path().string();
             if (!exeDir.empty() && exeDir.size() < sizeof(g_cfg.exe_dir)) memcpy(g_cfg.exe_dir, exeDir.c_str(), exeDir.size() + 1);
         }
+        note_windows_version();
         const auto journalDir = std::filesystem::path(g_cfg.exe_dir) / "debug_state";
         std::error_code journalEc;
         std::filesystem::create_directories(journalDir, journalEc);
@@ -1023,6 +1097,8 @@ extern "C" void crashbundle_init(void)
         InterlockedExchange(&g_suppress_dialog, 1);
         crashbundle_fatal(std::string_view(line, n > 0 ? std::min<size_t>(static_cast<size_t>(n), sizeof line - 1) : 0));
     });
+    // Last: every handler is installed and no game window exists yet.
+    try { show_previous_session_notice(); } catch (...) {}
 }
 
 extern "C" void crashbundle_trigger_test_crash(void)
