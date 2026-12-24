@@ -5,7 +5,7 @@ struct SunMaterialRow { int albedoLayer; uint flags; float alphaCut; int materia
 struct SunVboParams {
     uint2 sunVbo;
     uint sunVboStride;
-    uint sunMoversPresent;   // bits 0-1: the kinds present; bits 8-15: the mover sun-disk factor in 1/16 (MC2_SHADOW_MOVER_SOFT)
+    uint sunMoversPresent;   // bits 0-1: the kinds present; bits 8-15: the mover sun-disk half-angle in 1/128 degree (MC2_SHADOW_MOVER_SOFT)
     float sunTreeSwayTime;
     uint sunTreesPresent;
     uint sunLampShadows;     // night and the player's ray-traced lamp shadow option (lpa_rtLampVisibility)
@@ -194,6 +194,8 @@ bool rtSunMoverRayBlocked(float3 origin, float3 dir) {
 struct SunRing { float3 L; float3 T; float3 B; float3 origin; float rot; float tanT; };
 static const int kSunRays = 16;
 static const int kSunRayOrder[16] = {0, 6, 9, 15, 1, 2, 3, 4, 5, 7, 8, 10, 11, 12, 13, 14};
+// The four rays that decide a mover's edge: outer rays of the disk about 90 degrees apart (angles 158, 263, 348, 73), then the rest.
+static const int kMoverRayOrder[16] = {9, 15, 13, 11, 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14};
 float rtSunCellRotation(float3 worldPos) {
     int3 c = int3(floor(worldPos * 0.5));
     float2 q = float2(float(c.x + 37 * c.z), float(c.y + 17 * c.z));
@@ -292,18 +294,18 @@ float rtSunTreeShadow(float3 worldPos, float3 N, float rayEnd) {
 float rtSunMoverHardVisibility(SunRing g) { return rtSunMoverRayBlocked(g.origin, g.L) ? 0.0 : 1.0; }
 // The surface mover term against whatever the movers TLAS holds, mechs (0x02) and live rigid props (turrets, 0x20) alike; only the kinds present
 // are asked, so an absent set costs no traversal. Keeps the mover floor (a moon shadow at night). A mover's shadow blurs with the distance from the
-// caster (owner 12-23, superseding the 11-28 one-hard-ray rule): rays on the fixed 16-ray sun disk, widened by MC2_SHADOW_MOVER_SOFT over the sun cone's own
-// size, so the edge is as wide as caster-distance * disk and sharp at the feet. Four rays decide fully lit or fully dark; only an edge pixel pays for
+// caster (owner 12-23, superseding the 11-28 one-hard-ray rule): rays on the fixed 16-ray sun disk, of MC2_SHADOW_MOVER_SOFT degrees half-angle (not a factor on the
+// sun cone), so the edge is as wide as caster-distance * disk and sharp at the feet. Four rays decide fully lit or fully dark; only an edge pixel pays for
 // the other twelve. selfHard (a mech receiving its own shadow, owner 12-08) and a gate of 0 keep the one hard ray along the true sun direction.
 float rtSunMoverVisibilityEx(SunRing g, bool selfHard) {
     uint mask = ((sunParams.sunMoversPresent & 1u) != 0u ? 0x02u : 0u) | ((sunParams.sunMoversPresent & 2u) != 0u ? 0x20u : 0u);
     RT_CENSUS_IF(mask != 0u, RT_CENSUS_MOVER_RAY);
     if (mask == 0u) return 1.0;
     if (selfHard || (sunParams.sunMoversPresent >> 8) == 0u) return rtSunMoverRayBlockedMask(g.origin, g.L, mask) ? 0.0 : 1.0;
-    g.tanT *= float(sunParams.sunMoversPresent >> 8) * (1.0 / 16.0);
+    g.tanT = tan(float(sunParams.sunMoversPresent >> 8) * (0.017453293 / 128.0));   // the half-angle of the mover sun disk, 1/128 degree
     float blocked = 0.0;
     for (int k = 0; k < kSunRays; ++k) {
-        blocked += rtSunMoverRayBlockedMask(g.origin, rtSunRayDir(g, kSunRayOrder[k]), mask) ? 1.0 : 0.0;
+        blocked += rtSunMoverRayBlockedMask(g.origin, rtSunRayDir(g, kMoverRayOrder[k]), mask) ? 1.0 : 0.0;
         if (k == 3 && (blocked == 0.0 || blocked == 4.0)) return blocked == 0.0 ? 1.0 : 0.0;
     }
     return 1.0 - blocked / float(kSunRays);

@@ -1268,7 +1268,7 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     }
     const bool night = visualTuning_environment().lighting.night;
     const uint32_t moversPresent = sunMoversPresentBits(static_cast<bool>(s.moverTlas), s.moverTlasDirty, s.moverLive - s.moverLiveProps, s.moverLiveProps) |
-        (static_cast<uint32_t>(std::lround(std::clamp(mc2::gate::get<"MC2_SHADOW_MOVER_SOFT">(), 0.0f, 15.0f) * 16.0f)) << 8);   // the mover sun-disk factor rides above the kind bits
+        (static_cast<uint32_t>(std::lround(std::clamp(mc2::gate::get<"MC2_SHADOW_MOVER_SOFT">(), 0.0f, 1.5f) * 128.0f)) << 8);   // the mover sun-disk half-angle (1/128 degree) rides above the kind bits
     const bool moversLive = s.moverTlas && (s.moverTlasDirty || s.moverLive != 0);
     // LOCAL-LIGHTS-RT (rt_sun_shadow.glsl lpa_rtLampVisibility): at night the lamps without an atlas tile trace the
     // props and every mover.
