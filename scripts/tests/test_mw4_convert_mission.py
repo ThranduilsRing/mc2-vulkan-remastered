@@ -217,6 +217,21 @@ def test_a_row_of_units_each_with_its_own_mech_the_middle_one_first(tmp_path):
     assert fit["cameras"]["positionx"] == pytest.approx(fit["part1"]["positionx"])
 
 
+def test_named_enemies_carry_their_own_mech_and_start_far_from_the_player(tmp_path):
+    foe_chassis = [("mw4_b", 1189), ("mw4_a", 1188), ("mw4_c", 1190)]
+    files, pak, rep = mission.build(raster(), None, None, "mw4_x", "MW4 x", *template(tmp_path), chassis=("mw4_a", 1188),
+                                    lance=1, enemies=3, foe_chassis=foe_chassis)
+    fit = fit_sections(files["data/missions/mw4_x.fit"])
+    assert [(fit["part%d" % i]["objectnumber"], fit["part%d" % i]["csvfile"]) for i in (1, 2, 3, 4)] == [
+        (1188, "mw4_a"), (1189, "mw4_b"), (1188, "mw4_a"), (1190, "mw4_c")]
+    assert json.loads(files["mod.json"])["dependencies"] == ["mw4_a", "mw4_b", "mw4_c"]
+    me = (fit["part1"]["positionx"], fit["part1"]["positiony"])
+    assert all(np.hypot(fit["part%d" % i]["positionx"] - me[0], fit["part%d" % i]["positiony"] - me[1]) >= mission.MIN_FOE_WU
+               for i in (2, 3, 4))
+    with pytest.raises(mission.MissionError, match="nearer"):
+        mission.pick_spots(np.ones((60, 60), bool), 1, near_wu=100.0, far_wu=300.0)
+
+
 def test_object_number_follows_the_sorted_chassis_ids(tmp_path):
     chassis_mod(tmp_path, "argus")
     chassis_mod(tmp_path, "zeta", "howto:boxwalker", stem="mw4_zeta")  # a pick, never named: not mounted
