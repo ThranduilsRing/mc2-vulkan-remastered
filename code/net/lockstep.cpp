@@ -134,7 +134,9 @@ void Lockstep::finishMission(Outcome outcome) {
 bool Lockstep::endAgreed() const {
     if (!error_.empty() || !localEnd_ || !remoteEnd_) return false;
     const auto found = hashes_.find(completed_);
-    return found != hashes_.end() && found->second[0] && found->second[1] && found->second[0] == found->second[1];
+    if (found == hashes_.end()) return false;
+    const auto& [local, remote] = found->second;
+    return local && remote && local == remote;
 }
 std::vector<save::Bytes> Lockstep::takeOutgoing() { return std::exchange(outgoing_, {}); }
 bool Lockstep::ready() const {
