@@ -547,7 +547,7 @@ void SimpleCamera::drawPreviewToPanel( float panelX, float panelY, float panelW,
 			GuiRuntime::DrawUiRect(panelX, panelY, panelW, panelH, 0xff23262b, true);
 			const int size = std::max(16, static_cast<int>(panelH * 0.06f));
 			GuiRuntime::DrawUiText(panelX + 8.f, panelY + panelH * 0.5f - size, panelW - 16.f, size * 3.f,
-				missingModel_.c_str(), 0xffc8ccd2, size, 1, "");
+				missingModel_.c_str(), 0xffc8ccd2, size, 2, "");
 		}
 #endif
 		return;
