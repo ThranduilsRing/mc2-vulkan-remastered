@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "objective.h"
+#include "team.h"
 
 namespace objective_script_bridge {
 
@@ -23,11 +24,19 @@ bool isScriptHeld(const CObjective& objective)
 
 bool allScriptHeld(const CObjectives& objectives)
 {
-	std::vector<bool> held;
+	bool any = false;
 	for (const CObjective* const objective : objectives) {
-		held.push_back(isScriptHeld(*objective));
+		if (!isScriptHeld(*objective)) {
+			return false;
+		}
+		any = true;
 	}
-	return allHeld(held);
+	return any;
+}
+
+bool missionIsScriptHeld()
+{
+	return Team::home && allScriptHeld(Team::home->objectives);
 }
 
 bool applyScriptStatus(CObjectives& objectives, long objectiveNum, unsigned long ablStatus)

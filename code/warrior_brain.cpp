@@ -4,6 +4,7 @@
 
 //								WARRIOR.CPP
 
+#include "objective_script_bridge.h"
 #include "mc2_czstring.h"
 #include <atomic>
 #include "warrior_internal.h"
@@ -276,7 +277,8 @@ long MechWarrior::runBrain (void) {
 		setUseGoalPlan(!MPlayer && (getCommander() != Commander::home));
 
 		if (useGoalPlan) {
-			adoptScriptOrderAsMainGoal();
+			if (objective_script_bridge::missionIsScriptHeld())   // MC1 port missions only; a stock brain keeps the goal plan
+				adoptScriptOrderAsMainGoal();
 			TacticalOrder tacOrder;
 			long result = calcTacOrder(mainGoalAction, mainGoalObjectWID, mainGoalLocation, mainGoalControlRadius, 0, 1, 150.0, 300, tacOrder);
 			if (result == 0) {

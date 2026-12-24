@@ -64,6 +64,10 @@ template <typename Range>
 // A mission with no objectives, or any stock objective, is false, so stock missions keep the engine's termination.
 [[nodiscard]] bool allScriptHeld(const CObjectives& objectives);
 
+// True while the running mission is an MC1 port mission (every objective script held; read from the mission data, saved with the objectives).
+// The MC1-only engine rules (script move orders as main goal, no-move-path trigger read, waiting part-id slots, setRevealed) act only then.
+[[nodiscard]] bool missionIsScriptHeld();
+
 // Applies an ABL setObjectiveStatus to the objectiveNum-th objective of `objectives` when it is script held.
 // Returns true when applied; false leaves the call to the legacy path.
 [[nodiscard]] bool applyScriptStatus(CObjectives& objectives, long objectiveNum, unsigned long ablStatus);

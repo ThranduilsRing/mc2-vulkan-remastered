@@ -1,5 +1,6 @@
 // ABL native bindings: warrior/contact/weapon queries and setters.
 // Declared in ablmc2_internal.h; registered, in order, by initABL in ablmc2.cpp.
+#include "objective_script_bridge.h"
 #include "ablmc2_internal.h"
 #include "abl_script_events.h"
 #include <algorithm>
@@ -530,7 +531,7 @@ void execGetAlarmTriggers (void) {
 	// The brain update may already have cleared the history, so the no-path alarm is read from the pending triggers.
 	long count = 0;
 	if (CurWarrior && CurAlarm >= 0 && CurAlarm < NUM_PILOT_ALARMS) {
-		if (CurAlarm == PILOT_ALARM_NO_MOVEPATH)
+		if (CurAlarm == PILOT_ALARM_NO_MOVEPATH && objective_script_bridge::missionIsScriptHeld())
 			count = CurWarrior->getAlarmTriggers(CurAlarm, triggers);
 		else
 			count = CurWarrior->getEventHistory(CurAlarm, triggers);

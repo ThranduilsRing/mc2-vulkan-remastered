@@ -1,5 +1,6 @@
 // ABL native bindings: object state get/set, salvage, capture, strikes, prisoners and gates.
 // Declared in ablmc2_internal.h; registered, in order, by initABL in ablmc2.cpp.
+#include "objective_script_bridge.h"
 #include "ablmc2_internal.h"
 #include "abl_script_events.h"
 #include <algorithm>
@@ -673,8 +674,8 @@ void execSetRevealed (void) {
     const long enabled = ABLi_popInteger();
     const float radius = ABLi_popReal();
     const float* point = ABLi_popRealPtr();
-    // Only MC1 scripts call setRevealed with enable==1; any other call keeps the old team scan.
-    if (enabled != 1 || radius <= 0.0f || !point || MPlayer ||
+    // Only an MC1 port mission (script-held objectives) takes the probe; every other mission keeps the old team scan.
+    if (!objective_script_bridge::missionIsScriptHeld() || enabled != 1 || radius <= 0.0f || !point || MPlayer ||
         !Commander::home || !Team::home || !land) {
         for (long i = 0; i < Team::numTeams; i++)
             SensorManager->getTeamSensor(i)->scanBattlefield();
