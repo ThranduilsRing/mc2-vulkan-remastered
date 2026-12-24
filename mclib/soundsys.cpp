@@ -516,7 +516,7 @@ void SoundSystem::update (void)
 		for (long i=0;i<MAX_DIGITAL_SAMPLES;i++)
 		{
 			gosAudio_PlayMode sampleStatus = gosAudio_GetChannelPlayMode(i);
-			if (sampleStatus == gosAudio_PlayOnce)
+			if (sampleStatus == gosAudio_PlayOnce || (sampleStatus == gosAudio_Loop && fadeDown[i]))
 			{
 				if (fadeDown[i])
 				{
