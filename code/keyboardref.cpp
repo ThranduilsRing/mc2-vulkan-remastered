@@ -172,28 +172,6 @@ void KeyboardRef::reseed( MissionInterfaceManager::Command* commands )
 		}
 	}
 
-	const auto addRow = [&]( const char* keys, const char* desc )
-	{
-		aTextListItem* item = new aTextListItem( IDS_KEYBOARD_REF_FONT );
-		*item = listItemTemplate;
-		item->setText( keys );
-		item->setAlignment( 1 );
-
-		listBox.AddItem( item );
-
-		long yVal = item->y();
-
-		item = new aTextListItem( IDS_KEYBOARD_REF_FONT );
-		*item = listItemTemplate2;
-		long xVal = listItemTemplate2.left();
-		item->setText( desc );
-		item->setAlignment( 0 );
-
-		listBox.AddItem( item );
-
-		item->moveTo( xVal + listBox.left(), yVal );
-	};
-
 	// WASD layout: a pan row, plus the two moved commands that have no stock help text, so every moved key is listed.
 	const bool wasdOn = mc2::options::current().wasdLayout;
 	for (int i = 0; i <= (wasdOn ? MAX_COMMAND + 3 : MAX_COMMAND); i++ )
@@ -230,25 +208,29 @@ void KeyboardRef::reseed( MissionInterfaceManager::Command* commands )
 				strcat( keysString, alt );
 			}
 
-			addRow( keysString, descText );
+			aTextListItem* item = new aTextListItem( IDS_KEYBOARD_REF_FONT );
+			*item = listItemTemplate;
+			item->setText( keysString );
+			item->setAlignment( 1 );
+
+			listBox.AddItem( item );
+
+			long yVal = item->y();
+
+			item = new aTextListItem( IDS_KEYBOARD_REF_FONT );
+			*item = listItemTemplate2;
+			long xVal = listItemTemplate2.left();
+			item->setText( descText );
+			item->setAlignment( 0 );
+
+			listBox.AddItem( item );
+
+			item->moveTo( xVal + listBox.left(), yVal );
+
+
+
 		}
 	}
-
-	// Fixed keys that have no command text: the tactical views, order keys without a help string and the options key.
-	const struct { const char* keys; const char* desc; } extras[] = {
-		{ "F6", "Tactical overview" },
-		{ "F7", "Sensor rings" },
-		{ "Shift+F8", "Weapon range rings" },
-		{ "H", "Hold position" },
-		{ "Q", "Alpha strike" },
-		{ "N", "Next nav marker" },
-		{ "Shift+E", "Add visible units to selection" },
-		{ "F2-F5", "Camera views" },
-		{ "Ctrl+F2-F5", "Save camera views" },
-		{ "Ctrl+O", "Options" },
-	};
-	for ( const auto& row : extras )
-		addRow( row.keys, row.desc );
 }
 
 int	KeyboardRef::handleMessage( unsigned long who, unsigned long )
