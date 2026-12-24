@@ -179,16 +179,21 @@ def operation_fit(picture: str, x: int, y: int) -> str:
                         "l Font = 27656", "l TextID = 27654", "l Alignment = 3", ""]) + "FitEnd\r\n"
 
 
+# Drop limit 15 t: no 'Mech is that light, so the mission starts with the units placed in it and no bay or shop before it.
+NO_BAY = {"mc1_0401"}
+
+
 def campaign_text(display: str, final_film: str, rows: list[dict]) -> str:
     """One group per mission; a row is stem, op_file, film, purchase, tune."""
     lines = ["FITini", "", "[Campaign]", "", f"l GroupCount = {len(rows)}", f"l CBills = {START_CBILLS}",
              f'st CampaignName = "{display}"', f'st FinalVideo = "{final_film}"', ""]
     for g, r in enumerate(rows):
+        bay = int(r["stem"] not in NO_BAY)
         lines += [f"[Group{g}]", "", "l NumberToComplete = 1", "l MissionCount = 1", f'st OperationFile = "{r["op_file"]}"',
                   f'st Video = "{r["film"]}"', f"l Tune = {r.get('tune', 22)}", "",
                   f"[Group{g}Mission0]", f'st FileName = "{r["stem"]}"', "b Mandatory = TRUE",
-                  f'st PurchaseFile = "{r["purchase"]}"', "b PlayLogistics = 1", "b PlaySalvage = 1",
-                  "b PlayPilotPromotion = 1", "b PlayPurchasing = 1", ""]
+                  f'st PurchaseFile = "{r["purchase"]}"', f"b PlayLogistics = {bay}", "b PlaySalvage = 1",
+                  "b PlayPilotPromotion = 1", f"b PlayPurchasing = {bay}", ""]
     return "\r\n".join(lines) + "FITend\r\n"
 
 
