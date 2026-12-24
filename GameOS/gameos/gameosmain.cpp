@@ -1275,33 +1275,35 @@ int gameos_main(int argc, char** argv)
     const auto& pacing = mc2::options::current();
     SDL_DisplayMode displayMode{};
     const int displayIndex = g_sdl_window ? SDL_GetDisplayForWindow(g_sdl_window) : 0;
-    if (pacing.frameRateLimit == 6) {
-        if (const auto* mode = SDL_GetDesktopDisplayMode(displayIndex ? displayIndex : SDL_GetPrimaryDisplay())) displayMode = *mode;
-    }
-    const int s_fps_cap_menu = mc2::options::effectiveFrameCap(pacing.frameRateLimit, displayMode.refresh_rate, fpsCapIsSet, fpsCapSet, false);
-    const int s_fps_cap_mission = mc2::options::effectiveFrameCap(pacing.frameRateLimit, displayMode.refresh_rate, fpsCapIsSet, fpsCapSet, true);
     bool s_vsync_active = false;
 #ifdef MC2_VULKAN
     const auto& nativePresent = mc2vk::getOrCreateEnginePresentVk();
     s_vsync_active = nativePresent.valid() && nativePresent.health().present_mode == VK_PRESENT_MODE_FIFO_KHR;
 #endif
+    if (pacing.frameRateLimit == 6 || (s_vsync_active && pacing.frameRateLimit != 0)) {
+        if (const auto* mode = SDL_GetDesktopDisplayMode(displayIndex ? displayIndex : SDL_GetPrimaryDisplay())) displayMode = *mode;
+    }
+    const int displayHz = static_cast<int>(displayMode.refresh_rate + 0.99f);   // 59.94 Hz is 60: truncating capped it one frame low
+    const int s_fps_cap_menu = mc2::options::effectiveFrameCap(pacing.frameRateLimit, displayHz, fpsCapIsSet, fpsCapSet, false);
+    int s_fps_cap_mission = mc2::options::effectiveFrameCap(pacing.frameRateLimit, displayHz, fpsCapIsSet, fpsCapSet, true);
+    if (s_vsync_active) s_fps_cap_mission = mc2::options::vsyncFrameCap(s_fps_cap_mission, displayHz, fpsCapIsSet);
     static int lastMenu = -1, lastMission = -1, lastVsync = -1, lastOption = -1;
     if (lastMenu != s_fps_cap_menu || lastMission != s_fps_cap_mission || lastVsync != s_vsync_active || lastOption != pacing.vsync) {
     mc2::fmt::print_out("[FRAMECAP] MC2_FPS_CAP={} vsync={} -- menu={} FPS mission={} FPS{}\n",
            mc2::fmt::safe(fpsCapIsSet ? mc2::gate::raw<"MC2_FPS_CAP">() : "(unset)"),   // echoed as typed
            s_vsync_active ? "ON" : "OFF",
            s_fps_cap_menu, s_fps_cap_mission,
-           s_vsync_active ? " (cap inactive, vsync owns pacing)" : "");
+           s_vsync_active ? " (vsync paces missions unless the limit is lower)" : "");
     lastMenu = s_fps_cap_menu; lastMission = s_fps_cap_mission; lastVsync = s_vsync_active; lastOption = pacing.vsync;
     }
     const bool asyncPresent = mc2vk::present_thread::enabled();
-    if (asyncPresent) frameFrameCap(s_vsync_active, s_fps_cap_mission, s_fps_cap_menu, start_tick);
+    if (asyncPresent) frameFrameCap(s_fps_cap_mission, s_fps_cap_menu, start_tick);
     graphics::main_phase("swap");
     frameSwapWindow(win);   // the shared host present also ends the Vulkan frame and advances the handle-slot clock
     presentJoinPending = asyncPresent;
     if (benchFrameStart != mc2::battlebench::Clock::time_point{}) mc2::battlebench::endFrame(mc2::battlebench::milliseconds(benchFrameStart));
     if (!asyncPresent) {
-        frameFrameCap(s_vsync_active, s_fps_cap_mission, s_fps_cap_menu, start_tick);
+        frameFrameCap(s_fps_cap_mission, s_fps_cap_menu, start_tick);
         mc2::overlap::joinTail();
     }
         } else {

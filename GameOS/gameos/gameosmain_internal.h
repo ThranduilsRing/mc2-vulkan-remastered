@@ -172,6 +172,6 @@ void frameLoadRaceVerdict();
 void frameLoadRaceProbes();
 void frameCameraPark(graphics::RenderWindowHandle win);
 void frameSwapWindow(graphics::RenderWindowHandle win);
-void frameFrameCap(bool s_vsync_active, int s_fps_cap_mission, int s_fps_cap_menu, uint64_t start_tick);
+void frameFrameCap(int s_fps_cap_mission, int s_fps_cap_menu, uint64_t start_tick);
 
 #endif  // GAMEOS_GAMEOSMAIN_INTERNAL_H
