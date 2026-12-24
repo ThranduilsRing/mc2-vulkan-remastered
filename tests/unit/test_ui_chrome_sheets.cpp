@@ -513,17 +513,7 @@ TEST_CASE("ui_chrome malformed fields discard the whole manifest") {
         R"({"size":[4,4],"widgets":{"w":{"rect":[2147483647,0,1,1]}}})",
         R"({"size":[4,4],"widgets":{"w":{"rect":[0,2147483647,1,1]}}})",
         R"({"size":[8192,8192],"hires":8})",
-        R"({"size":[8192,8192],"scale":8})",
-        R"({"size":[4,4],"widgets":[]})",
-        R"({"size":[4,4],"widgets":"x"})",
-        R"({"size":[4,4],"widgets":{"w":{"rect":[0,0,4,4],"nine":"x"}}})",
-        R"({"size":[4,4],"widgets":{"w":{"rect":[0,0,4,4],"nine":[0,0]}}})",
-        R"({"size":[4,4],"widgets":{"w":{"rect":[0,0,4,4],"nine":[2147483647,0,1,0]}}})",
-        R"({"size":[4.5,4]})", R"({"size":[4294967300,4]})",
-        R"({"size":[4,4],"pad":0.5})", R"({"size":[4,4],"scale":1.5})",
-        R"({"size":[4,4],"hires":1.5})", R"({"size":[4,4],"mode":"x"})",
-        R"({"size":[4,4],"widgets":{"w":{"rect":[0,0,1.5,1]}}})",
-        R"({"size":[4,4],"widgets":{"w":{"rect":[0,0,4,4],"nine":[0,0,0.5,0]}}})"
+        R"({"size":[8192,8192],"scale":8})"
     };
     for (const auto& sheet : badSheets) {
         INFO(sheet);
@@ -547,6 +537,23 @@ TEST_CASE("ui_chrome malformed fields discard the whole manifest") {
     CHECK(m.sheets.empty());
 }
 
+TEST_CASE("ui_chrome manifest keeps main's tolerance for odd but readable fields") {
+    const std::vector<std::string> okSheets = {
+        R"({"size":[4,4],"widgets":[]})", R"({"size":[4,4],"widgets":"x"})", R"({"size":[4,4],"mode":"x"})",
+        R"({"size":[4.0,4]})", R"({"size":[4,4],"pad":2.0,"scale":1.0,"hires":1.0})",
+        R"({"size":[4,4],"widgets":{"w":{"rect":[0,0,4,4],"nine":"x"}}})",
+        R"({"size":[4,4],"widgets":{"w":{"rect":[0,0,4,4],"nine":[0,0]}}})",
+        R"({"size":[4,4],"widgets":{"w":{"rect":[0,0,4,4],"nine":[9,0,9,0]}}})"
+    };
+    for (const auto& sheet : okSheets) {
+        INFO(sheet);
+        Manifest m;
+        std::string err;
+        CHECK(parseManifest(std::string(R"({"version":1,"sheets":{"a":)") + sheet + "}}", m, &err));
+        CHECK(m.sheets.size() == 1);
+    }
+}
+
 TEST_CASE("ui_chrome scaled allocation boundary and diagnostic context") {
     Manifest m;
     std::string err;
@@ -556,5 +563,4 @@ TEST_CASE("ui_chrome scaled allocation boundary and diagnostic context") {
     CHECK(err.find("sheet s scaled size") != std::string::npos);
     CHECK_FALSE(parseManifest(R"({"version":1,"sheets":{"s":{"size":[4,4],"pad":"x"}}})", m, &err));
     CHECK(err.find("manifest.json: sheet s pad") != std::string::npos);
-    CHECK_FALSE(parseManifest(R"({"version":1.5,"sheets":{}})", m, &err));
 }

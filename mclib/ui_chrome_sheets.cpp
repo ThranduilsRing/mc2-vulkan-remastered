@@ -33,17 +33,13 @@ bool parseManifest(std::string_view json, Manifest& out, std::string* err) {
         out.sheets.clear();
         return false;
     };
-    // JSON's get<int>() also accepts floats and narrows large integers. Neither is a layout dimension.
+    // Main read numbers with get<int>(): whole or fractional floats are accepted. Text and values that
+    // do not fit an int are the faults (get<int>() threw on the first, narrowed the second).
     auto integer = [](const nlohmann::json& value) {
-        if (!value.is_number_integer()) throw std::runtime_error("expected integer");
-        if (value.is_number_unsigned()) {
-            if (value.get<uint64_t>() > static_cast<uint64_t>(std::numeric_limits<int>::max()))
-                throw std::runtime_error("integer out of range");
-        } else {
-            const auto n = value.get<int64_t>();
-            if (n < std::numeric_limits<int>::min() || n > std::numeric_limits<int>::max())
-                throw std::runtime_error("integer out of range");
-        }
+        if (!value.is_number()) throw std::runtime_error("expected number");
+        const double d = value.get<double>();
+        if (!(d >= std::numeric_limits<int>::min() && d <= std::numeric_limits<int>::max()))
+            throw std::runtime_error("integer out of range");
         return value.get<int>();
     };
     try {
@@ -67,7 +63,6 @@ bool parseManifest(std::string_view json, Manifest& out, std::string* err) {
             if (s.w <= 0 || s.h <= 0 || s.w > 8192 || s.h > 8192) return fail("bad dimensions");
             context = sheetContext + " mode";
             const auto mode = js.value("mode", std::string("RGB"));
-            if (mode != "RGB" && mode != "RGBA") return fail("expected RGB or RGBA");
             s.rgba = mode == "RGBA";
             context = sheetContext + " pad";
             s.pad = js.contains("pad") ? integer(js["pad"]) : 0;
@@ -84,8 +79,7 @@ bool parseManifest(std::string_view json, Manifest& out, std::string* err) {
                 return fail("exceeds 16384 pixels per side");
             std::set<std::string> names;
             context = sheetContext + " widgets";
-            if (js.contains("widgets")) {
-                if (!js["widgets"].is_object()) return fail("expected object");
+            if (js.contains("widgets") && js["widgets"].is_object()) {
                 for (auto wi = js["widgets"].begin(); wi != js["widgets"].end(); ++wi) {
                     const auto& jw = wi.value();
                     context = sheetContext + " widget " + wi.key() + " rect";
@@ -102,14 +96,12 @@ bool parseManifest(std::string_view json, Manifest& out, std::string* err) {
                     const auto [namePos, fresh] = names.insert(w.name);
                     if (std::ranges::any_of(w.name, [](char c) { return c == kSlash || c == kBackslash; }) || !fresh)
                         return fail("bad or duplicate name");
-                    if (jw.contains("nine")) {
+                    if (jw.contains("nine") && jw["nine"].is_array() && jw["nine"].size() == 4) {
                         context = sheetContext + " widget " + wi.key() + " nine";
-                        if (!jw["nine"].is_array() || jw["nine"].size() != 4) return fail("expected four integers");
                         for (size_t i = 0; i < 4; ++i) w.nine[i] = integer(jw["nine"][i]);
                         w.hasNine = w.nine[0] >= 0 && w.nine[1] >= 0 && w.nine[2] >= 0 && w.nine[3] >= 0 &&
                                     w.nine[0] < w.w && w.nine[2] < w.w - w.nine[0] &&
                                     w.nine[1] < w.h && w.nine[3] < w.h - w.nine[1];
-                        if (!w.hasNine) return fail("borders outside rect");
                     }
                     s.widgets.push_back(std::move(w));
                 }

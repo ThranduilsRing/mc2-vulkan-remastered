@@ -924,7 +924,9 @@ void __stdcall gos_TextDraw( const char *Message )
         return;
     }
 
-	const char* text = Message;
+	// Literal text, cut at 4095 characters as before; drawText's vertex buffer is sized for that.
+	char text[4096];
+	std::snprintf(text, sizeof(text), "%s", Message);
 
     gosASSERT(g_gos_renderer);
     g_gos_renderer->drawText(text);
@@ -1001,7 +1003,8 @@ void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, const char *fm
         return;
     }
 
-    const char* text = fmt;
+    char text[4096];
+    std::snprintf(text, sizeof(text), "%s", fmt);
 
     const gosFont* font = g_gos_renderer->getTextAttributes().FontHandle;
     if(!font) { *Width = 0; *Height = 0; return; }   // no font could be loaded (see gos_LoadFont)
@@ -1052,7 +1055,8 @@ void __stdcall gos_TextVisualBounds( DWORD* Width, int* Top, int* Bottom, const 
 {
     gosASSERT(Width && Top && Bottom);
 
-    const char* text = fmt ? fmt : "";
+    char text[4096];
+    std::snprintf(text, sizeof(text), "%s", fmt ? fmt : "");
 
     const gosTextAttribs& ta = g_gos_renderer->getTextAttributes();
     const gosFont* font = ta.FontHandle;

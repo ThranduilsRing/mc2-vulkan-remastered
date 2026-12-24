@@ -107,6 +107,13 @@ TEST_CASE("broken mod text APIs preserve percent signs literally") {
     CHECK(renderer.drawn == "A%%B");
     CHECK(measured == "A%%B");
     CHECK(bounded == "A%%B");
+    const std::string longText(10000, 'x');   // a mod file may hold any length; main cut at 4095
+    gos_TextDraw(longText.c_str());
+    gos_TextStringLength(&width, &height, longText.c_str());
+    gos_TextVisualBounds(&width, &top, &bottom, longText.c_str());
+    CHECK(renderer.drawn.size() == 4095);
+    CHECK(measured.size() == 4095);
+    CHECK(bounded.size() == 4095);
 }
 }
 
