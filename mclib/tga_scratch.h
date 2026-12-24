@@ -1,14 +1,19 @@
-// WHAT: the scratch-buffer helpers of the terrain texture loaders: reading a whole file into owned bytes, and checking that an
-// uncompressed TGA holds the pixels its header claims.
+// WHAT: the scratch-buffer helpers of the terrain texture loaders: reading a whole file into owned bytes, checking that an
+// uncompressed TGA holds the pixels its header claims, and replacing a terrain cache file as a whole (mc2::cache, below).
 // WHY: terrain textures are mod content. A truncated file must be refused with a log line before a decode loop walks past its
-// buffer; the checks live here, free of the engine, so a malformed-file test can drive them.
+// buffer; the checks live here, free of the engine, so a malformed-file test can drive them. A cache file that has a second name (a hard link) must not be rewritten
+// in place, it would change the other name: the writers replace the name instead (1104 r2).
 #pragma once
 
 #include "mc2_czstring.h"
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <initializer_list>
 #include <optional>
 #include <limits>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -116,4 +121,108 @@ bool loadTga (File& file, std::vector<unsigned char>& bytes, TGAFileHeader& info
 
 // True when the file holds the pixels its header claims; a truncated file is refused with a log line, never walked past its end.
 bool tgaPixelsPresent (const std::vector<unsigned char>& bytes, const TGAFileHeader& info, mc2::czstring what);
+}
+
+// 1104 r2: how a terrain cache file under data/textures reaches the disk: a baked .txm tile, the mission .lst, a burn-in, detail or water .tga.
+// File::create truncates the name, so a file with a second name changed under both names.
+// The bytes go to <name>.<pid>.tmp in the same folder and one rename puts them under the name: a reader holds the old file or the new one, never a
+// part, and the other names of the old file keep their bytes. Nothing here opens the name itself for writing. replace() and copy() are free of the
+// engine (tests/unit/test_replace_file.cpp); write() and copyFile() add what the game needs around them. A failed replace never falls back to
+// writing in place: the caller goes on with what it holds in memory.
+namespace mc2::cache
+{
+// The step that failed; None once the name holds the new bytes. A failure leaves the old file as it was and no .tmp behind.
+enum class Failure { None, Create, Write, Rename };
+
+// One span of what goes under the name; the blocks are written in order.
+struct Block { const void* data; std::size_t size; };
+
+// <name>.<pid>.tmp: the only name a cache write ever opens.
+inline std::filesystem::path temporaryName (const std::filesystem::path& path, long pid)
+{
+	std::filesystem::path temporary = path;
+	temporary += "." + std::to_string(pid) + ".tmp";
+	return temporary;
+}
+
+namespace detail
+{
+// Moves the finished temporary file under the name; whatever went wrong, no .tmp stays behind.
+inline Failure publish (const std::filesystem::path& temporary, const std::filesystem::path& path, bool written)
+{
+	std::error_code ignored;
+	std::error_code renamed;
+	if (written)
+	{
+		std::filesystem::rename(temporary, path, renamed);
+		// A read-only name refuses the rename. Its attribute is cleared only when no other name shares the file: on a link the attribute is the seed's.
+		if (renamed)
+		{
+			std::error_code state;
+			if (std::filesystem::hard_link_count(path, state) == 1 && !state)
+			{
+				std::filesystem::permissions(path, std::filesystem::perms::owner_write, std::filesystem::perm_options::add, state);
+				renamed.clear();
+				std::filesystem::rename(temporary, path, renamed);
+			}
+		}
+	}
+	if (!written || renamed)
+	{
+		std::filesystem::remove(temporary, ignored);
+		return written ? Failure::Rename : Failure::Write;
+	}
+	return Failure::None;
+}
+}
+
+// Puts `blocks` under `path`. A temporary file left by a former process with this pid is removed first and never opened: it may be a link.
+inline Failure replace (const std::filesystem::path& path, long pid, std::initializer_list<Block> blocks)
+{
+	const std::filesystem::path temporary = temporaryName(path, pid);
+	std::error_code ignored;
+	std::filesystem::remove(temporary, ignored);
+#ifdef _WIN32
+	std::FILE* file = _wfopen(temporary.c_str(), L"wbx");   // exclusive: a name that is still taken is refused, never truncated
+#else
+	std::FILE* file = std::fopen(temporary.c_str(), "wbx");
+#endif
+	if (!file) return Failure::Create;
+	bool written = true;
+	for (const Block& block : blocks)
+		if (block.size && (!block.data || std::fwrite(block.data, 1, block.size, file) != block.size))
+		{
+			written = false;
+			break;
+		}
+	if (std::fclose(file) != 0) written = false;
+	return detail::publish(temporary, path, written);
+}
+
+inline Failure replace (const std::filesystem::path& path, const void* data, std::size_t size, long pid)
+{
+	return replace(path, pid, {{data, size}});
+}
+
+// A copy of `from` under `to`, replaced the same way. Create when `from` cannot be read or the temporary name is taken.
+inline Failure copy (const std::filesystem::path& from, const std::filesystem::path& to, long pid)
+{
+	const std::filesystem::path temporary = temporaryName(to, pid);
+	std::error_code ignored;
+	std::filesystem::remove(temporary, ignored);
+	std::error_code copied;
+	std::filesystem::copy_file(from, temporary, std::filesystem::copy_options::none, copied);
+	if (copied) return Failure::Create;
+	return detail::publish(temporary, to, true);
+}
+
+// replace() for a path of the game, under this process's pid: the write guard and the loose-mount note that File::create gave the name, and one
+// log line per process when the file is not replaced.
+bool write (mc2::czstring path, std::initializer_list<Block> blocks);
+bool copyFile (mc2::czstring from, mc2::czstring to);
+
+inline bool write (mc2::czstring path, const void* data, std::size_t size)
+{
+	return write(path, {{data, size}});
+}
 }

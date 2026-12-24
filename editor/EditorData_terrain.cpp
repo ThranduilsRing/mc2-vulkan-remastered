@@ -12,6 +12,7 @@
 #include "../GameOS/gameos/gos_smoke.h"
 #include "../GameAdapters/SkyRenderAdapter.h"
 #include "texture_assets.h"
+#include "tga_scratch.h"
 #include "Gates/gate.h"
 #include <commctrl.h>
 #include <filesystem>
@@ -981,12 +982,12 @@ bool CreateScaledColorMap(long mapWidth, char *localColorMapName, MemoryPtr tmpR
 		}
 	}
 
-	File newFile;
-	newFile.create(localColorMapName);
-	newFile.write((MemoryPtr)output, outputBytes + sizeof(TGAFileHeader));
-	newFile.close();
-
+	// 1104 r2: the color map is replaced as a whole (a temporary file, then one rename), never truncated in place: its name may be a hard link
+	// to the seed's in a lane install.
+	const bool replaced = mc2::cache::write(localColorMapName, tmpImage, static_cast<std::size_t>(outputBytes) + sizeof(TGAFileHeader));
 	free(tmpImage);
+	if (!replaced)
+		EditorDataTrace("CreateScaledColorMap: WARNING the color map %s was not replaced", (const char*)localColorMapName);
 	EditorDataTrace("CreateScaledColorMap: wrote %s bytes=%ld", localColorMapName, outputBytes + (long)sizeof(TGAFileHeader));
 	return true;
 }
@@ -1181,8 +1182,8 @@ bool EditorData::generateFromDialogParams( int mapSizeIndex, const char* biome, 
 	char srcBurnin[512], dstBurnin[512];
 	snprintf( srcBurnin, sizeof(srcBurnin), "%s\\%s.burnin.tga", terrainGenerationScratch().c_str(), mapName );
 	mc2::fmt::to_buf(dstBurnin, "{}{}.burnin.tga", mc2::fmt::safe(texturePath), mc2::fmt::safe(mapName));
-	SetFileAttributes( dstBurnin, FILE_ATTRIBUTE_NORMAL );
-	if ( !CopyFile( srcBurnin, dstBurnin, FALSE ) )
+	// 1104 r2: a copy that replaces the name (a temporary file, then one rename); the name may be a hard link to the seed's.
+	if ( !mc2::cache::copyFile(srcBurnin, dstBurnin) )
 		EditorDataTrace( "generateFromDialogParams: WARNING CopyFile burnin %s -> %s failed", srcBurnin, dstBurnin );
 
 	// Hand off to initTerrainFromTGA: use the burnin colormap + apply the heightmap.
@@ -1269,7 +1270,6 @@ bool EditorData::initTerrainFromTGA( int mapSize, int min, int max, int terrain 
 			FullPathFileName localColorMapName;
 			localColorMapName.init(texturePath,name2,".tga");
 			
-			SetFileAttributes(localColorMapName,FILE_ATTRIBUTE_NORMAL);
 			CreateDirectory(missionPath, nullptr);
 			CreateDirectory(warriorPath, nullptr);
 			CreateDirectory(terrainPath, nullptr);

@@ -126,6 +126,7 @@ set(SOURCES ${SOURCES}
     terrtxm2_bake.cpp
     terrtxm2_load.cpp
     tga_scratch.cpp
+    cache_replace.cpp
     burnin_jpeg_decode.cpp
     control_map_png_decode.cpp
     appear.cpp

@@ -39,6 +39,7 @@
 #include <unordered_set>
 #include "../GameOS/gameos/load_scope.h"
 #include "tga_encode.h"
+#include "tga_scratch.h"
 
 namespace mc2::textures {
 // A root FST that is not the shipped stock archive (standalone mods replace root FSTs without a mod.json owner).
@@ -657,10 +658,8 @@ long save(DWORD asset, mc2::czstring path) {
         if (encoded.empty()) return ~NO_ERR;
         out=&encoded;
     }
-    File file; const auto error=file.create(path);
-    if (error!=NO_ERR) return error;
-    const auto size=static_cast<long>(out->size());
-    return file.write(const_cast<uint8_t*>(out->data()),size)==size ? NO_ERR : ~NO_ERR;
+    // 1104 r2: the editor's .detail/.water .tga are replaced as a whole, never truncated in place (lane installs link them to the seed's).
+    return mc2::cache::write(path,out->data(),out->size()) ? NO_ERR : ~NO_ERR;
 }
 long refresh(mc2::czstring match, long& missing) {
     missing=0; if (!match || !*match || !sourcesIfReady()) return 0;

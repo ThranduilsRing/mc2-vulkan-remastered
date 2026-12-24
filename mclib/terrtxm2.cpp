@@ -370,9 +370,7 @@ long TerrainColorMap::saveWaterDetail(mc2::czstring fileName)
 		{
 			break;
 		}
-		textureFileOpenResult = textureFile.create(waterDetailFile);
-		textureFile.deleteFile(); /*what is this supposed to do?*/
-		textureFile.close();
+		// 1104 r2: the stale frame's name is removed without truncating the file first: the other names of a linked file keep their bytes.
 		{ std::error_code rmEc; std::filesystem::remove(std::filesystem::path(static_cast<const char *>(waterDetailFile)), rmEc); }
 	}
 	return result;
