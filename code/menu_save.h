@@ -8,6 +8,9 @@
 
 namespace mc2 {
 
+// What the player is told when a save does not complete (the same line as the campaign menu's own save).
+inline constexpr const char* kSaveFailedText = "The game could not be saved. Any earlier save is unchanged.";
+
 template <class F, class Save, class Replace, class Remove>
 bool saveLogisticsFile(std::string_view name, F& file, Save&& save, Replace&& replace, Remove&& remove)
 {
@@ -16,6 +19,15 @@ bool saveLogisticsFile(std::string_view name, F& file, Save&& save, Replace&& re
         [&]() { return save( file ); },
         [&]() { file.close(); return !file.writeFailed(); },
         replace, remove );
+}
+
+// The save after a mission: the same staged sequence, and a failure fills `notice` for the screen that comes next.
+template <class F, class Save, class Replace, class Remove>
+bool saveAfterMission(std::string_view name, F& file, Save&& save, Replace&& replace, Remove&& remove, std::string& notice)
+{
+    const bool saved = saveLogisticsFile( name, file, save, replace, remove );
+    if (!saved) notice = kSaveFailedText;
+    return saved;
 }
 
 } // namespace mc2

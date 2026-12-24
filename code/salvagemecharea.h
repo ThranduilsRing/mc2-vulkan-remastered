@@ -47,6 +47,7 @@ class SalvageMechArea : public LogisticsScreen
 
 	LogisticsVariant*		unit;
 	ForceGroupIcon*		unitIcon = nullptr;	// vehicles/infantry: drawn instead of the 3D viewer
+	long				paintRed = 0, paintGreen = 0, paintBlue = 0;	// paint of the shown wreck: part of the selection identity
 
 	AttributeMeter		attributeMeters[3];
 	ComponentListBox	loadoutListBox;

@@ -77,7 +77,8 @@ void ComponentListBox::setMech( LogisticsVariant* pMech )
 		int sensor = extra.sensorId;
 		int ECM = extra.ecmId;
 
-		if ( sensor > 0 )
+		// An installed sensor/ECM is already a counted row from setComponents(): only the implicit chassis one is appended.
+		if ( sensor > 0 && !pMech->hasSensor() )
 		{
 			auto textItem = std::make_unique<aTextListItem>( IDS_SALVAGE_AREA_COMPONENTS );
 			// EQUIP-ADD-UI-NAME-1 (S3): ADD-filled ids have no 32000-block
@@ -92,7 +93,7 @@ void ComponentListBox::setMech( LogisticsVariant* pMech )
 			AddItem( textItem.release() );
 		}
 
-		if ( ECM > 0 )
+		if ( ECM > 0 && !pMech->hasECM() )
 		{
 			auto textItem = std::make_unique<aTextListItem>( IDS_SALVAGE_AREA_COMPONENTS );
 			// EQUIP-ADD-UI-NAME-1 (S3): same DisplayName fallback as above.

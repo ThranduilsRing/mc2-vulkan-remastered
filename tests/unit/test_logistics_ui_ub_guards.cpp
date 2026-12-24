@@ -156,3 +156,17 @@ TEST_CASE("ui ub #61 rangeTextColor: a part without a range gets the fallback co
     CHECK(rangeTextColor(2, kFallback) == 0xffa21600u);        // long
     CHECK(rangeTextColor(kNoRange, 0x12345678u) == 0x12345678u);
 }
+
+TEST_CASE("1043 isShippingCampaign: only the stock campaign file with no mod mounted earns the house medals") {
+    CHECK(isShippingCampaign("data/campaign/campaign.fit", ""));
+    CHECK(isShippingCampaign("Data\Campaign\Campaign.fit", ""));
+    CHECK_FALSE(isShippingCampaign("data/campaign/campaign.fit", "mco"));   // a mod may ship a file of that name
+    CHECK_FALSE(isShippingCampaign("data/campaign/mycamp.fit", ""));
+    CHECK_FALSE(isShippingCampaign("data/mycampaign/campaign.fit", ""));
+    CHECK_FALSE(isShippingCampaign("", ""));
+}
+
+TEST_CASE("1043 the saves after a won mission and after the last mission say when they fail") {
+    CHECK(readSource("code/missionresults.cpp").find("saveAfterMission") != std::string::npos);
+    CHECK(readSource("code/logistics.cpp").find("saveAfterMission") != std::string::npos);
+}
