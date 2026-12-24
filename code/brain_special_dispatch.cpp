@@ -43,8 +43,8 @@
 // DISPATCH-EFFECT-UNITRETREAT-1: Unit.Retreat + coreRetreat alias added (no-arg, pure once-guard).
 // DISPATCH-INTENT-CLEARMOVEORDERS-1: clearMoveOrders() is a movement function and therefore
 // FORBIDDEN in this dispatch function. Unit.ClearMoveOrders emits a CLEAR_MOVE intent ONLY;
-// the single permitted warrior->clearMoveOrders() call lives in commitBrainIntents. The
-// check_brain_relaxed_guard_doc.py checker enforces that clearMoveOrders appears nowhere else.
+// the single permitted warrior->clearMoveOrders() call lives in commitBrainIntents;
+// clearMoveOrders must appear nowhere else.
 // UNITQUERY-SETTARGETPRIORITY-1: same model for warrior->setTargetPriority() — the verb
 // emits a TARGET_POLICY intent ONLY; the single permitted setTargetPriority() call lives in
 // commitBrainIntents; the checker enforces it appears nowhere else in dispatch.
@@ -920,8 +920,6 @@ bool emitBrainTargetPolicyIntent(MechBrainRuntime* runtime, int warriorId,
 //   When gate ON:  the 6 verb handlers call emitBrainIntent() — NO setGeneralTacOrder here.
 //                  commitBrainIntents() (below) is the sole caller of setGeneralTacOrder.
 //   When gate OFF: the 6 verb handlers call warrior->setGeneralTacOrder() directly (unchanged).
-//   The checker (check_brain_relaxed_guard_doc.py) counts call-sites across BOTH this function
-//   AND commitBrainIntents to confirm the verb count matches the doc.
 //   Verified by inspection: exactly six effect-verb branches (gate OFF callsites = 6;
 //   gate ON emitBrainIntent() calls = 6 in commitBrainIntents).
 //

@@ -156,7 +156,7 @@ slice.
 
 **Status (2026-05-20): WIRED.** The asan-mvp worktree's CMake +
 runbook landed on this branch via merge `b3451e1`. This commit adds
-`scripts/run_smoke_asan.py`, the missing thin wrapper that closes the
+`run_smoke_asan.py` (removed 2026-12-23), the missing thin wrapper that closes the
 gate. Tier 4 is now runnable on any clone with no further setup beyond
 the one-time ASan configure + build.
 
@@ -173,7 +173,7 @@ fixes) -- the gate must build the current binary, not a snapshot.
 
 ### What got wired (this commit)
 
-- `scripts/run_smoke_asan.py` (~210 lines):
+- `run_smoke_asan.py` (removed 2026-12-23) (~210 lines):
   * Launches `build64-asan/RelWithDebInfo/mc2.exe` as `mc2-asan.exe`
     sibling of the production binary in `mc2-win64-v0.4/`. The production
     `mc2.exe` is never touched (per asan-mvp-runbook "DO NOT overwrite").
@@ -370,7 +370,7 @@ sanitizer-augmented runtime.
 | 1.3 | (already wired in tree) | clang-tidy via `export_clang_paths.sh` |
 | 2   | `tests/unit/CMakeLists.txt`, `tests/unit/test_main.cpp`, `tests/unit/test_hashing.cpp`, `tests/unit/test_projection.cpp`, `tests/unit/test_argb_pack.cpp` | doctest harness + three example tests |
 | 3   | `GameOS/gameos/gos_visual_diff.{h,cpp}`, `tests/smoke/object_visual_diff.py`, `tests/smoke/baselines/visual-diff/` (pending green variance) | Implemented; Sketch B SUPERSEDED -- see `docs/archive/testing-strategy-engine-hooks.md` |
-| 4   | `scripts/run_smoke_asan.py` (`scripts/asan_suppressions.txt` deferred -- only add if the gate emits a known false-positive) | ASAN build + single-mission smoke wrapper -- WIRED (see "Tier 4" above) |
+| 4   | `run_smoke_asan.py` (removed 2026-12-23) (`scripts/asan_suppressions.txt` deferred -- only add if the gate emits a known false-positive) | ASAN build + single-mission smoke wrapper -- WIRED (see "Tier 4" above) |
 | 5   | `GameOS/gameos/gos_rdoc_capture.{h,cpp}`, `scripts/renderdoc_capture.py`, `3rdparty/renderdoc/renderdoc_app.h` | SHIPPED: in-process RenderDoc capture + XML diff. Sketch C superseded; see Tier 5 section above |
 
 All sketches are structurally complete but not exercised. Each one calls

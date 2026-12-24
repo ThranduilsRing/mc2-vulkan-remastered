@@ -239,9 +239,8 @@ TEST_CASE("opaque and ONE/SRC_ALPHA groups keep their own pipeline on the indexe
     CHECK(draws[2].count == 2);
 }
 
-// Old per-mode blend factors (vulkan_vfx_island.cpp make_pipeline; pinned by check-vfx-blend-distinction.py) against the folded
-// equation: shader outputs (rgb*w, alphaOut), hardware ONE / ONE_MINUS_SRC_ALPHA. Scene alpha is never read after the VFX pass
-// (scripts/tests/test_vfx_scene_alpha_unread.py), so rgb is the contract; the alpha channel is left unequal by design.
+// Old per-mode blend factors (vulkan_vfx_island.cpp make_pipeline) against the folded
+// equation: shader outputs (rgb*w, alphaOut), hardware ONE / ONE_MINUS_SRC_ALPHA. Scene alpha is never read after the VFX pass, so rgb is the contract; the alpha channel is left unequal by design.
 TEST_CASE("folded premultiplied equation matches modes 0/1/2/5 in rgb within 1/255") {
     constexpr std::array<unsigned, 4> modes{0, 1, 2, 5};
     constexpr std::array<float, 8> values{0.0f, 1.0f / 255.0f, 0.2f, 0.5f, 0.8f, 254.0f / 255.0f, 1.0f, 0.37f};

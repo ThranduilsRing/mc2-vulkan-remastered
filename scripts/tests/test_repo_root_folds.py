@@ -81,16 +81,6 @@ def test_deploy_inputs_and_src_constant_agree():
     assert deploy_payload.EXAMPLE_MODS_SRC == "mods/examples" == ab.EXAMPLE_MODS_SRC
 
 
-def test_launcher_ascii_scans_mods_examples(tmp_path):
-    checker = load_script("check-launcher-ascii.py", "check_launcher_ascii")
-    mod = tmp_path / "mods" / "examples" / "demo"
-    mod.mkdir(parents=True)
-    (mod / "mod.json").write_bytes('{"name": "a \u2014 b"}'.encode("utf-8"))
-    assert checker.run([tmp_path], quiet=True) == 1
-    (mod / "mod.json").write_bytes(b'{"name": "a - b"}')
-    assert checker.run([tmp_path], quiet=True) == 0
-
-
 def doc_links(tmp_path, monkeypatch):
     checker = load_script("check-doc-links.py", "check_doc_links_fold")
     monkeypatch.setattr(checker, "REPO_ROOT", str(tmp_path))

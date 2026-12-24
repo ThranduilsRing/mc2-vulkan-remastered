@@ -80,7 +80,7 @@ struct ColorAttachmentMask {
 // left bound (the "draw to SingleColor but assume MRT" latent risk). DESCRIPTIVE: this
 // is NOT emitted by applyPipeline — the recon ruling keeps draw-buffer binding out of
 // applyPipeline, and the gos_postprocess setSceneDrawBuffers() chokepoint stays the
-// single live authority. check-drawbuffer-ownership.py keeps this field in lockstep with
+// single live authority. Keep this field in lockstep with
 // colorAttachments, the live call sites, and the render_pass_attachment.h contract table.
 enum class DrawBufferSet : uint8_t {
     Unspecified = 0,   // not classified, or depth-only with caller-managed color mask

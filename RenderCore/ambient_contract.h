@@ -12,8 +12,7 @@
 // This file declares the per-pass ambient contract as DATA so the two documented
 // landmine handshakes become TESTED invariants (a future edit that drops one fails
 // offline, not as an invisible scene three days later). It is declarative only: NO
-// runtime enforcement, NO scheduling. Static-grep enforcement of the live code lives in
-// scripts/check-colormask-ownership.py / check-drawbuffer-ownership.py; this is the
+// runtime enforcement, NO scheduling. This is the
 // machine-readable model an executor would later diff against. DO NOT build an executor
 // against this until the ledger is complete AND a runtime cross-check exists.
 //

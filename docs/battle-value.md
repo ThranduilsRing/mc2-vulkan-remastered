@@ -152,7 +152,7 @@ coefficients, instead of showing a second, Python-only value. No UI change here.
 The engine computes the same value as `tools/battle_value.py` (`code/battle_value.cpp`, coefficients in
 `data/defs/rules/battle_value.fit`, `BvProfile = 2`). The profile-1 ammo-aware calculator still loads from a mod profile
 that says `BvProfile = 1`. The baked mission table in `code/difficulty_estimate.h` is regenerated with
-`tools/difficulty_table.py` and the engagement share recalibrated (four Mad Cats read Veteran on the hardest stock missions).
+`difficulty_table.py` (removed 2026-12-23) and the engagement share recalibrated (four Mad Cats read Veteran on the hardest stock missions).
 
 Fixes from the fable-bv-check review, in both implementations:
 

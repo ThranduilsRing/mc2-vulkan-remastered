@@ -31,7 +31,7 @@ static const bool s_vehicleLitPath = mc2::gate::get<"MC2_VEHICLE_LIT_PATH">();
 long GVAppearance::render (long depthFixup)
 {
 	// Reads the presented pose only; the tick writes the sim* staging block (simPosition_, simRotation_, simStatus_),
-	// which this function never touches (scripts/tests/test_mover_render_presented_state.py), so it may overlap the tick.
+	// which this function never touches, so it may overlap the tick.
 	if (!eye) return 0;
 	TG_MultiShape* drawShape = renderShape ? renderShape.get() : gvShape;
 	const auto visibility = buildVisState();

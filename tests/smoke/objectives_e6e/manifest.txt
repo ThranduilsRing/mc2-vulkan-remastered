@@ -19,9 +19,9 @@ tier3 e6e_loss duration=30 mod=objectives_e6e reason="primary failure stops late
 # For EACH fresh run directory printed by run_smoke, extract only OBJECTIVES/1
 # lines from e6e_win.log or e6e_loss.log into a NEW file. Example (set RUN explicitly):
 # py -3 -c "from pathlib import Path; import sys; p=Path(sys.argv[1]); p.with_suffix('.objectives').write_text(''.join(x+'\n' for x in p.read_text(encoding='utf-8').splitlines() if x.startswith('OBJECTIVES/1 ')),encoding='utf-8')" "$RUN/e6e_win.log"
-# py -3 tools/objective_outcomes.py "$RUN/e6e_win.objectives" tests/smoke/objectives_e6e/expected.json --mission e6e_win
+# py -3 <mc2-tools repo>/tools/objective_outcomes.py "$RUN/e6e_win.objectives" tests/smoke/objectives_e6e/expected.json --mission e6e_win
 # py -3 -c "from pathlib import Path; import sys; p=Path(sys.argv[1]); p.with_suffix('.objectives').write_text(''.join(x+'\n' for x in p.read_text(encoding='utf-8').splitlines() if x.startswith('OBJECTIVES/1 ')),encoding='utf-8')" "$RUN/e6e_loss.log"
-# py -3 tools/objective_outcomes.py "$RUN/e6e_loss.objectives" tests/smoke/objectives_e6e/expected.json --mission e6e_loss
+# py -3 <mc2-tools repo>/tools/objective_outcomes.py "$RUN/e6e_loss.objectives" tests/smoke/objectives_e6e/expected.json --mission e6e_loss
 # --objective-logistics initializes the fixture campaign before quickstart and
 # settles a win before teardown. Both campaign missions retain purchase.fit.
 # MC2_SOAK_AUTOWIN, MC2_BOOT_TO_BAY and MC2_PURCHASE_ALL must be unset; the

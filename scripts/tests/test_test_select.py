@@ -96,16 +96,6 @@ def test_row_table_maps_a_stem_to_its_inputs(tmp_path):
     assert _sel(tmp_path, ["GameOS/gameos/vk_rt_scene.cpp"], decls) == ["scripts/tests/test_merge_gate.py"]
 
 
-def test_real_tree_dispatch_change_is_scoped():
-    """bfbae3cc6d (tools/ops/dispatch.py + two tests): the selection holds dispatch's importers, not all of scripts/tests."""
-    import run_scripts_tests as rst
-    paths = ["scripts/tests/test_dispatch.py", "scripts/tests/test_merge_lease.py", "tools/ops/dispatch.py"]
-    mods = rtt.discover("tools") + rst.discover()
-    selected = rtt.select_tests(mods, paths)[0]
-    assert {"scripts/tests/test_dispatch.py", "scripts/tests/test_merge_lease.py"} <= set(selected)
-    assert len(selected) < 40, selected
-
-
 def test_real_tree_new_tool_file_selects_the_whole_tree_drive_path_ratchet():
     """merge-1217-173141 pushed main red: tip 208 added tools/toy_scene/toy_cost.py with a hardcoded drive path; the scoped scripts_tests row
     reported it UNMAPPED (nightly) and never ran test_new_drive_paths, whose ratchet walks every scripts/ and tools/ .py (the nightly gate is
@@ -273,21 +263,20 @@ def test_real_tree_orchestration_tests_follow_their_tool_not_the_gate_table():
     import run_scripts_tests as rst
     mods, index = rtt.discover("tools") + rst.discover(), rtt.DepIndex(rtt.ROOT)
     owned = set(rtt.orchestration_tests())
-    assert "tools/ops/test_merge_run.py" in owned
+    assert "tools/test_lane_merge.py" in owned
 
     def sel(path):
         return set(rtt.select_tests(mods, [path], index)[0])
     assert not sel("Gates/gate_table.json") & owned and len(sel("Gates/gate_table.json")) > 20      # the game's own readers still run
     assert not sel("docs/flags.auto.yaml") & owned
-    assert "tools/ops/test_merge_run.py" in sel("tools/ops/merge_run.py")
-    assert {"tools/test_lane_merge.py", "tools/test_lane_merge_sim.py", "scripts/tests/test_lint.py"} <= sel("tools/lane_merge.py")
+    assert {"tools/test_lane_merge.py", "tools/test_lane_merge_sim.py"} <= sel("tools/lane_merge.py")
 
 
 def test_a_file_only_orchestration_tests_name_is_mapped(capsys):
     """Read as UNMAPPED, a data file only those tests name would force every test: more than before."""
     import run_scripts_tests as rst
-    mods, index = rst.discover(), rtt.DepIndex(rtt.ROOT)
-    path, reader = "tools/nowhere/only_orch.json", "tools/test_mkmerge.py"
+    mods, index = rtt.discover("tools"), rtt.DepIndex(rtt.ROOT)
+    path, reader = "tools/nowhere/only_orch.json", "tools/test_lane_merge.py"
     assert reader in rtt.orchestration_tests()
     files, dirs = index.closure(reader)
     index._closure[reader] = (files | {path}, dirs)
@@ -300,7 +289,7 @@ def test_a_stale_orchestration_line_is_refused(monkeypatch, capsys):
     """A line that outlives its test would keep a new test of that name out of the gate."""
     import run_scripts_tests as rst
     listed = rtt.orchestration_tests()
-    assert len(listed) > 50 and rtt.orchestration_problems(listed) == []
+    assert listed and rtt.orchestration_problems(listed) == []
     gone = "scripts/tests/test_no_such_orchestration_test.py"
     assert rtt.orchestration_problems([listed[0], gone, listed[0], "tools/lane_merge.py"]) == [
         f"stale orchestration_tests line: {gone} (no such test; delete the line)",

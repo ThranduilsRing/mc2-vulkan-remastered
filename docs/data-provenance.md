@@ -216,7 +216,7 @@ drift. See the note under "Remaining unknowns".
 The four sites listed above as "adjacent, latent, unfixed" are now closed
 (2026-07-30). They had the same shape — a source tree assumed authoritative,
 never checked — in `tools/blender_pipeline/srcdata.py` (and the retired tex_hd.py),
-`tools/mc2texcook/ase_geo_audit.py`, `tools/terrain_beautify/
+`ase_geo_audit.py` (removed 2026-12-23), `tools/terrain_beautify/
 test_cook_markings.py` and `tools/mc2weapon/mc2weapon.py`.
 
 Authority, per the same `mclib/file.cpp` ladder: `data/tgl/` ← `tgl.fst`,

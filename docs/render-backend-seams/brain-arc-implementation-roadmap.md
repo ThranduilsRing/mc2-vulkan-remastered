@@ -12,7 +12,7 @@ Discipline that's worked: each slice is a default-OFF gate, gate-OFF byte-identi
 | ABL native-binding guards | `MC2_ABL_ARG_GUARD` / `_RUNTIME_SOFTFAIL` | Soft-fail on null script args (full recon-flagged coverage + commander chain) |
 | ABL repro hook | `MC2_ABL_ARG_GUARD_REPRO` | Standing regression proof for the guard |
 | Smoke env guardrails | (always-on harness) | Auto-set `MC2_ACTIVE_MOD` from manifest, clear stale `.modindex-cache`, classify load-phase fastfails as `mission_load_fail` not `crash_silent` |
-| BRAIN-FIT-SCHEMA-1 | (checker only) | `mission_ai.fit` schema + `scripts/check-brain-fit-schema.py` |
+| BRAIN-FIT-SCHEMA-1 | (checker only) | `mission_ai.fit` schema + `check-brain-fit-schema.py` (removed 2026-12-23) |
 | TASK-SCHEDULER-CORE-1 | `MC2_BRAIN_TASKQ` | Deterministic mission-ephemeral queue, key `(tier, sim_frame_ms, stable_seq, warrior_id)` |
 | BRAIN-RUNTIME-1A | `MC2_BRAIN_RUNTIME` | `MechBrainRuntime` struct + mode detect + arbitration **trace only** |
 | BRAIN-RUNTIME-1B | `MC2_BRAIN_RUNTIME_APPLY` | First applied behavior: HOLD_TASK → `setGeneralTacOrder(STOP)`; short-circuit lives **inside** runBrain, housekeeping outside the branch |

@@ -4,7 +4,7 @@
 // NO FBO bind, NO draw reorder. It encodes the per-pass attachment contract recon
 // (docs/render-backend-seams/render-pass-attachment-contract-recon-1.md) as DATA so:
 //   (a) the [FRAME_PLAN] trace can self-report target / draw-buffer set / reads, and
-//   (b) a checker (check-pass-attachment-contract.py) can verify the table stays
+//   (b) a reader can verify the table stays
 //       internally consistent and matches the live colorMask / draw-buffer code.
 //
 // This is the SCAFFOLD: named resources + named draw-buffer sets + a static contract

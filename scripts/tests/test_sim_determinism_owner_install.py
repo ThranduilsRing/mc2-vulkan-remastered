@@ -35,31 +35,7 @@ def test_refusal_rc_is_not_the_starved_rc():
     assert sim.RC_OWNER_INSTALL not in (0, 1, 2)
 
 
-def test_battery_determinism_refuses_owner_install_loudly():
-    import battery
-    assert battery.RC_OWNER_INSTALL == sim.RC_OWNER_INSTALL and battery.OWNER_INSTALL_ROOT == sim.OWNER_INSTALL_ROOT
-    assert battery.install_is_owner_owned(OWNER) and not battery.install_is_owner_owned("D:/mc2-installs/x")
-
-    class Ctx:
-        install = OWNER
-        dry = False
-
-        def stage_dir(self, name):
-            return Path(name)
-
-    res = battery.step_determinism(Ctx())
-    assert res.verdict == battery.FAIL and res.rc == sim.RC_OWNER_INSTALL
-
-
 def test_merge_gate_passes_flag():
     text = (ROOT / "scripts" / "merge_gate.py").read_text(encoding="utf-8")
     line = next(l for l in text.splitlines() if '"tools/sim_determinism.py", "check"' in l)
     assert '"--allow-owner-install"' in line
-
-
-def test_battery_requires_an_explicit_install(capsys):
-    import battery
-    assert not hasattr(battery, "DEFAULT_INSTALL")
-    with pytest.raises(SystemExit) as exc:
-        battery.main(["--dry-run"])
-    assert exc.value.code == 2 and "--install is required" in capsys.readouterr().err

@@ -11,7 +11,6 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 sys.path.insert(0, os.path.join(ROOT, "tools", "ops"))
 from smoke_lib import build_freeze as bf  # noqa: E402
 from smoke_lib import lane_pin as lp  # noqa: E402
-import watchdog as wd  # noqa: E402
 
 LANE = "A:\\Games\\mc2-slot03\\build64"
 OWNER = "A:\\Games\\mc2-opengl-src\\build64"
@@ -322,20 +321,3 @@ def test_msbuild_and_tracker_are_lane_build_tools():
 def test_pin_self_not_in_lane_tree(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     assert lp.pin_self("A:/Games/mc2-opengl-src/scripts/x.py") == 0
-
-
-def test_watchdog_act_throttle_and_report(tmp_path, monkeypatch):
-    p = wd.Paths(tmp_path) if hasattr(wd, "Paths") else None
-    if p is None:
-        pytest.skip("Paths ctor differs")
-    calls = []
-    out = "lane_pin repin: 2 process(es)\n  cmake.exe[1] affinity->4-15 BELOW_NORMAL\n  ninja.exe[2] affinity->4-15\n"
-    runner = lambda argv, t, cwd=None: calls.append(argv) or (0, out)  # noqa: E731
-    p.state.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setattr(wd, "MAIN_ROOT", type(wd.MAIN_ROOT)(ROOT))
-    ok, txt = wd.act_lane_repin(p, now=1000.0, runner=runner)
-    assert ok is True and "2 stray" in txt and "cmake.exe[1]" in txt
-    assert wd.act_lane_repin(p, now=1010.0, runner=runner) == (None, "") and len(calls) == 1   # throttled
-    runner2 = lambda argv, t, cwd=None: (0, "lane_pin repin: 0 process(es)\n")  # noqa: E731
-    assert wd.act_lane_repin(p, now=1100.0, runner=runner2) == (None, "")
-    assert wd.act_lane_repin(p, now=1200.0, runner=lambda a, t, cwd=None: (None, "timed out")) [0] is False

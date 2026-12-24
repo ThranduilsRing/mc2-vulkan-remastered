@@ -98,23 +98,6 @@ def test_macos_bundle_refuses_unmarked_out(tmp_path, monkeypatch):
     assert (out / "precious.txt").exists()
 
 
-def test_reload_leak_refuses_unmarked_stage(tmp_path, monkeypatch):
-    rl = load("reload_leak_t", "tools/reload_leak.py")
-    install = tmp_path / "inst"
-    install.mkdir()
-    (install / rl.EXE_NAME).write_text("a")
-    tree = tmp_path / "tree"
-    tree.mkdir()
-    (tree / rl.EXE_NAME).write_text("b")
-    stage = populated(tmp_path)
-    (stage / rl.EXE_NAME).write_text("c")
-    monkeypatch.setattr(rl.stages, "preflight", lambda *_: None)
-    args = SimpleNamespace(build_tree=str(tree), install=str(install), stage=str(stage), no_build=True, restage=False, jobs=1)
-    stage_dir, rc = rl.stage_if_needed(args)
-    assert stage_dir is None and rc != 0
-    assert (stage / "precious.txt").exists()
-
-
 @pytest.mark.parametrize("header", ["MC2REPLAY ", "MC2REPLAY  \n"])
 def test_header_only_replay_is_a_value_error(tmp_path, header):
     replay = load("command_replay_t", "tools/command_replay.py")

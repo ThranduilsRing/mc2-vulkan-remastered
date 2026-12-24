@@ -48,10 +48,10 @@ cell height writes stay on `TerrainObject`.
 
 ## 3. Hash harness
 
-`tools/tree_hash.py` hashes packet-1 records (40 B: type, position, rotation, damage, team, parentId; file order = handle
+`tree_hash.py` (removed 2026-12-23) hashes packet-1 records (40 B: type, position, rotation, damage, team, parentId; file order = handle
 order) of every tree type (type whose Object2.pak packet has `[TreeData]`) per mission. Baseline
-`tools/tree_hash_baseline.json` covers 33 stock missions (all 24 campaign ones), MechCommanderOmnitech (37) and Exodus (16).
-`py -3 tools/tree_hash.py check tools/tree_hash_baseline.json`; tests `tools/test_tree_hash.py`. Roots that are absent are
+`tree_hash_baseline.json` (removed 2026-12-23) covers 33 stock missions (all 24 campaign ones), MechCommanderOmnitech (37) and Exodus (16).
+`py -3 tools/tree_hash.py check tools/tree_hash_baseline.json`; tests `test_tree_hash.py` (removed 2026-12-23). Roots that are absent are
 skipped. Limit: it guards the INPUT records the island must consume; the runtime check of S1 (live flag/handle parity) is a
 separate S1 task.
 

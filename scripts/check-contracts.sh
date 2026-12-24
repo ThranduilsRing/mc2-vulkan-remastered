@@ -983,10 +983,6 @@ fi
 
 run_check "log_tag_census"                 "py -3 tools/log_tag_census.py --check"
 run_check "campaign_marker"                "py -3 tools/gen_campaign_marker.py --check"   # the checked-in mcl_cm_5 reticle PNGs are what the generator cooks
-run_nightly "abl_writer_census"              "py -3 tools/abl_writer_census.py --check"
-run_nightly "analyze_dangling"              "[ -f \"\${MC2_TOOL_CLANG_CL:-C:/Program Files/LLVM/bin/clang-cl.exe}\" ] || { echo \"HOST_INFRA: clang-cl (LLVM) is not on this host\"; exit 77; }; py -3 tests/analyze/analyze_dangling.py"   # lifetime gate: clang-cl catches the seeded dangling-pointer shapes, the clean twin is silent (notes section 5)
-run_nightly "estring_callsites"          "py -3 tests/analyze/estring_callsites.py --check"   # step 4 B1: every remaining call-site row still names its kind on its line; a converted file leaves the list through --drop
-run_nightly "container_callsites"       "py -3 tests/analyze/container_callsites.py --check"   # step 4 B2: the compiler-derived EList/SortList/PriorityQueue call-site list; an edited file needs --remap BASE, a converted one --drop
 # (the vk_umbrella_readers rule was retired with the umbrella: the Vulkan scene path is unconditional)
 # load-waste: music streams through bounded per-channel queues instead of a PCM predecode. The doctest cases AudioBackend/* pin it
 # (no decode at catalog registration, bounded prebuffer, gapless loop, independent slots). build_contract_harnesses refuses an --only that
@@ -996,7 +992,6 @@ run_nightly "container_callsites"       "py -3 tests/analyze/container_callsites
 # --full-program (owner 12-23): the cases run in the mc2_tests the unit row builds in that tree. A program of its own cost a configure and a
 # link per run and changed the tree's configuration for the unit row (12 s to 16 min). ninja still brings an outdated mc2_tests up to date first.
 run_check "audio_music_stream"          "py -3 -B tools/build_contract_harnesses.py --compile-cache --run --unit-only --full-program -j 6 --only 'AudioBackend/*'"
-run_nightly "boundaries"                      "py -3 scripts/check_boundaries.py --quiet && py -3 -B -m pytest scripts/tests/test_check_boundaries.py -q -p no:cacheprovider"   # one declarative scanner (scripts/boundary_rules.json): include_firewall, sim_no_audio_reads, no_gl_census, json_isolation, particles_no_cpu_projection, unified_projection_retirement, gate_echo_reads
 # GATE-TABLE-G1A (typed-gate-registry G1a, 2026-10-09): the compiled gate table is the truth.
 # gate_gen --check proves Gates/gate_index.gen.h is what Gates/gate_table.json generates, every
 # seed gate is still a row, registered gates agree with the feature registry, and the per-site
@@ -1042,13 +1037,11 @@ run_nightly "render_contract_gbuf1"  "sh scripts/check-render-contract-gbuffer1.
 run_nightly "binding_slots"          "py -3 scripts/check-binding-slots.py --quiet"
 # light_abi_lockstep retired: the per-object light cap and record stride are derived from
 # RenderCore/gpu_abi/GpuObjectLights.h and verified by the gpu_abi row below.
-run_nightly "light_loop_numlights"   "py -3 scripts/check-light-loop-numlights-bound.py --quiet"
 # LIGHTROW-FRESHNESS-1. cachedGpuLightIndex_ names a light slot that is rebased
 # every frame; reading it without its cachedFrame_ stamp draws the actor against
 # another actor's row (pure black, since the shader indexes light[] unchecked).
 # Two of three consumers already guarded; the dynamic static-prop submit path
 # did not. This freezes "every consumer references the stamp".
-run_nightly "light_row_freshness"          "py -3 scripts/check-light-row-freshness.py --quiet"
 # LIGHTING-DIVERGENCE-PIN-1: MC2 has no single shading model -- FIVE scalar
 # ambient floors, FOUR hemisphere-fill colour pairs, two calc_light definitions
 # and two no-lights semantics. Every one of those is deliberate today and
@@ -1060,7 +1053,6 @@ run_nightly "light_row_freshness"          "py -3 scripts/check-light-row-freshn
 run_nightly "lighting_divergence"    "py -3 scripts/check-lighting-divergence.py"
 # GOLDEN-COVERAGE-LEDGER-1 (VERIFY-DEBT-1): committed golden sets must account for
 # every region they could cover, and must contain no un-failable (flat) crops.
-run_nightly "golden_coverage"          "py -3 scripts/check-golden-coverage.py --quiet"
 # THREE-RUN-ALL-PAIRS-1 + DEGENERATE-CROP-REFUSAL-1 (VERIFY-DEBT-1): proves bless.py
 # refuses a two-run set, a duplicated run, a degenerate crop and an unstable region.
 run_nightly "cxx17_ratchet"            "py -3 tools/cxx17_ratchet/cxx17_ratchet.py --check"
@@ -1071,11 +1063,6 @@ run_nightly "cxx17_ratchet"            "py -3 tools/cxx17_ratchet/cxx17_ratchet.
 # Selftest lives in scripts/tests (scripts_tests row).
 # docs/split-map.md (old file -> pieces -> what each holds) is generated from tools/split/allow/*.json and the pieces' header comments.
 run_nightly "split_map"                 "py -3 tools/split/split_map.py --check"
-# Comment de-bloat guard (giant-file-split-plan.md, "Comment de-bloat pass"): proves the lexer, protection rules and
-# exit codes still hold. Fixtures are in-memory; pytest twin is tools/test_comment_guard.py (tools_tests row).
-# Doc cite repair guard (docs/cite-guard.md): proves the cite grammar, SPLIT/DELETED/STALE-LINE classes and the diff-guard still
-# hold on a temp git repo. No repo-wide --check row: the docs are red by design until the triage pass lands. Pytest twin: tools/test_cite_guard.py.
-run_nightly "pipeline_desc"          "py -3 scripts/check-pipeline-desc.py --quiet"
 # DARK-TESTS-RUN-1 (2026-07-31): the sibling rows above arm the COUNT pins the
 # unrun binary cannot. These arm the tier itself. check-contract-coverage.py
 # made an unwired script in scripts/ structurally impossible and its docstring
@@ -1090,21 +1077,8 @@ run_nightly "pipeline_desc"          "py -3 scripts/check-pipeline-desc.py --qui
 # (measured 0.2s). Test EXECUTION deliberately stays in the manual tier with
 # scripts/run-unit-tests.sh; see manual-checks.allowlist for why, and for the
 # measured numbers that would justify promoting it.
-run_nightly "shader_injectors"       "py -3 scripts/check-shader-injectors.py --quiet"
-run_nightly "pipeline_key"           "py -3 scripts/check-pipeline-key.py --quiet"
-run_nightly "vfx_blend_distinction"  "py -3 scripts/check-vfx-blend-distinction.py --quiet && py -3 -B -m pytest scripts/tests/test_check_vfx_blend_distinction.py scripts/tests/test_vfx_scene_alpha_unread.py -q -p no:cacheprovider"
-run_nightly "fx_native_boundary"      "py -3 -B -m pytest tools/mc2fx/native_checks.py -k test_boundary -q -p no:cacheprovider"
-run_nightly "multiply_blend"         "py -3 scripts/check-multiply-blend.py --quiet && py -3 -B -m pytest scripts/tests/test_check_native_post_contracts.py -k multiply -q -p no:cacheprovider"
 run_check "render_no_update"         "py -3 scripts/check-render-no-update.py --quiet && py -3 -B -m pytest scripts/tests/test_check_render_no_update.py -q -p no:cacheprovider"   # R2 item 3: renderView / Appearance::render never call update()
 run_check "render_live_sim_globals"  "py -3 scripts/check-render-live-sim-globals.py --quiet && py -3 -B -m pytest scripts/tests/test_check_render_live_sim_globals.py -q -p no:cacheprovider"   # tsan-overlap-1: draw-side code never reads the live turn / scenarioTime
-run_nightly "colormask_ownership"   "py -3 scripts/check-colormask-ownership.py --quiet && py -3 -B -m pytest scripts/tests/test_check_native_post_contracts.py -k color_mask -q -p no:cacheprovider"
-run_nightly "pass_attachment"        "py -3 scripts/check-pass-attachment-contract.py --quiet"
-run_nightly "native_scene_targets"   "py -3 scripts/check-native-scene-targets.py --quiet && py -3 -B -m pytest scripts/tests/test_native_scene_targets.py -q -p no:cacheprovider"
-run_nightly "drawbuffer_ownership"   "py -3 scripts/check-drawbuffer-ownership.py --quiet"
-run_nightly "static_prop_family"     "py -3 scripts/check-static-prop-family.py --quiet"
-run_nightly "mdi_submission"         "py -3 scripts/check-mdi-submission-ownership.py --quiet && py -3 -B -m pytest scripts/tests/test_check_native_post_contracts.py -k mdi -q -p no:cacheprovider"
-run_nightly "buffer_lifetime"        "py -3 scripts/check-buffer-lifetime-ownership.py --quiet"
-run_nightly "render_resource_ids"    "py -3 scripts/check-render-resource-ids.py"
 run_check "vulkan_bindings"        "py -3 scripts/check-vulkan-bindings.py --strict --quiet && py -3 -B -m pytest scripts/tests/test_native_binding_contracts.py -q -p no:cacheprovider"
 # Reject reintroduced GL runtime, SDK and link dependencies.
 # One shader-interface pass (p30 offline 2): baked SPIR-V artifacts + index, cross-variant reflection, the
@@ -1115,7 +1089,6 @@ run_nightly "shader_interface"       "py -3 scripts/check_shader_interface.py --
 # SLANG-TOOLCHAIN-1: .slang -> SPIR-V through build_variants.py (fixtures only; no shipped Slang yet).
 run_nightly "slang_build"            "py -3 -B -m pytest scripts/tests/test_slang_build.py -q -p no:cacheprovider"
 run_nightly "gpu_abi"                "py -3 tools/gpu_abi_gen.py --check && py -3 -B -m pytest scripts/tests/test_gpu_abi_gen.py -q -p no:cacheprovider"
-run_nightly "vk_pipeline_layout"    "py -3 scripts/check-vk-pipeline-layout.py --quiet && py -3 -B -m pytest scripts/tests/test_check_vk_pipeline_layout.py -q -p no:cacheprovider"
 # Vulkan UBO layout and offline shader compilation remain required.
 run_nightly "vk_ubo_layout"          "py -3 tools/check_ubo_layout.py"
 run_check "vk_shaders_compile"     "py -3 tools/check_vk_shaders.py && py -3 -B -m pytest scripts/tests/test_window_emission.py -q -p no:cacheprovider"
@@ -1130,7 +1103,6 @@ run_check "vk_shaders_compile"     "py -3 tools/check_vk_shaders.py && py -3 -B 
 # literals (GL helper bodies + the VK shader's inlined copy), cross-checks it
 # against the reader bands, and fails when prose in the contract file set names
 # a prop-band value that nothing emits.
-run_nightly "render_contract_alpha_classes"          "py -3 scripts/check-render-contract-alpha-classes.py"
 # VERIFY-INTEGRITY-3: bookmark poses must be able to SHOW what they grade.
 # A pose framing empty terrain does not fail an A/B -- it PASSES both arms and
 # manufactures evidence (mc2_10: byte-identical frames, 4801 logged rejects).
@@ -1164,7 +1136,6 @@ run_nightly "vk_ownership_ledger"    "py -3 tools/vk_ownership_ledger.py --check
 # runs, while the sidecars agreed on frame, pose, seed AND deterministic:true.
 # Grades the newest multi-run capture set on disk; SKIPs (exit 0) when none
 # exists, so it never launches the game from the contract suite.
-run_nightly "capture_determinism"    "py -3 scripts/check-capture-determinism.py --quiet"
 # DETERMINISM-RATCHET-2: the ratchet above shipped BROKEN -- it globbed one flat
 # level, so it was blind to tools/visual_verify's nested crop layout (the
 # pipeline that produces the goldens which grade releases), reported EMPTY as a
@@ -1193,7 +1164,6 @@ run_nightly "smoke_fingerprint_honesty" "py -3 scripts/check-smoke-fingerprint-h
 # both halves of the fix: capture harnesses pin their env through
 # scripts/mc2_env_pin.py, and every capture manifest records the MC2_* set it
 # actually ran under. Offline, no game launch.
-run_nightly "capture_env_declared"   "py -3 scripts/check-capture-env-declared.py"
 # ...and prove it fires, by injecting a contaminated manifest.
 # CAPTURE-RESOLUTION-ASSERT-1 (HARNESS-HYGIENE-3). Golden region rects are
 # normalized fractions and verify.py silently nearest-neighbour-upscales a
@@ -1219,11 +1189,6 @@ run_nightly "env_drive_guard"        "py -3 scripts/check-env-drive-guard.py --q
 # LOUD WARN (it needs a user ruling) while any NEW divergence hard-fails.
 run_nightly "deploy_lane_parity"     "py -3 scripts/check-deploy-lane-parity.py --allow-unresolved"
 # ...and prove it fires, on synthetic diverged registries.
-run_nightly "brain_fit_schema"       "py -3 scripts/check-brain-fit-schema.py --quiet"
-run_nightly "brain_fixture_manifest" "py -3 scripts/check_brain_fixture_manifest.py --quiet"
-run_nightly "brain_fixture_deploy"   "py -3 scripts/check_brain_fixture_deploy_sync.py --quiet"
-run_nightly "brain_relaxed_guard"    "py -3 scripts/check_brain_relaxed_guard_doc.py --quiet"
-run_nightly "deploy_data_parity"     "py -3 scripts/check-deploy-data-parity.py --quiet"
 # DELIVERY-GATE-1: every check above asks "is the fix CORRECT?". None of them
 # asks the only question the user ever experiences -- "is the fix in the binary
 # I run, ON by default, with its required data present?" -- because its four
@@ -1296,9 +1261,6 @@ case "$OSTYPE" in
     msys*|cygwin*|win32*) run_check "delivery_installs" "py -3 scripts/check-delivery.py --quiet" ;;
     *) echo "[HOST-SCOPED] delivery_installs: Windows PC delivery paths and PE payloads" ;;
 esac
-run_nightly "pass_coverage"          "py -3 scripts/check-pass-coverage.py --quiet"
-run_nightly "native_render_hosts"    "py -3 scripts/check-native-render-hosts.py --quiet && py -3 -B -m pytest scripts/tests/test_native_render_hosts.py scripts/tests/test_bootstrap_worktree_build.py -q -p no:cacheprovider"
-run_nightly "editor_pass_parity"     "py -3 scripts/check-editor-pass-contract-parity.py --quiet"
 run_nightly "gated_layout_macros"    "py -3 scripts/check-gated-layout-macros.py --quiet"
 # TERRAIN-AMBIENT-FLOOR-2: terrain_daylight.h duplicates camera.cpp's night-band
 # constants so the harness can build standalone. Pin them, and prove the pin
@@ -1327,7 +1289,6 @@ run_nightly "res_aspect_contract"    "py -3 scripts/check-res-aspect-contract.py
 # mod.json) are ASCII-only — the launcher UI is Win32 ANSI, so UTF-8 typography
 # (em-dash, curly quotes) renders as mojibake. Self-test proves a synthetic
 # em-dash manifest still fails.
-run_nightly "launcher_ascii"         "py -3 scripts/check-launcher-ascii.py --quiet"
 # META-FIX-BATCH-2 (design F): silent-order chokepoint — every fireWeapon
 # pre-delivery early-return is traced (fireGateTrace) or declared
 # (KNOWN_UNCOVERED); comment-stripped scan (four commented return(4)s in
@@ -1527,7 +1488,6 @@ run_check_tri "capture_provenance"      "py -3 scripts/check-capture-provenance.
 # the mutation still points at the same artifact. --self-test proves it FIRES:
 # it re-runs the whole battery under a deliberately positional (DOM-order) id
 # scheme and requires that mis-attachments are detected. Offline, read-only.
-run_nightly "review_anchor_stability"          "py -3 scripts/check-review-anchor-stability.py --quiet"
 
 # The same page's GATE INVENTORY is rebuilt from RenderCore/RendererFeatureRegistry.h
 # at render time. That parse used to warn on stderr and publish anyway: one
@@ -1561,12 +1521,10 @@ run_nightly "review_anchor_stability"          "py -3 scripts/check-review-ancho
 # block above _selftest_rows for what it pins and why it re-executes this script
 # rather than reimplementing run_check. Seconds, three short child runs.
 run_nightly "agents_md"                  "sh scripts/check-agents-md.sh"
-run_nightly "asset_manifest_fixtures"    "py -3 scripts/check-asset-manifest-fixtures.py"
 run_nightly "mod_packaging"             "py -3 -B -m pytest tests/mod_install/test_packaging.py tests/mc2mod -q -p no:cacheprovider"
 run_nightly "asset_pipeline_doc"         "sh scripts/check-asset-pipeline-doc.sh"
 run_nightly "claude_md_pointer"          "sh scripts/check-claude-md-pointer.sh"
 run_nightly "object_mvp_currency"        "py -3 scripts/check-object-mvp-currency.py"
-run_nightly "toolchain_bom"              "py -3 scripts/check-toolchain-bom.py"
 # --allow-missing-artifacts is DELIBERATE and must stay explicit: this check
 # grades the tag registry against BOTH a gate doc and a golden artifact log
 # dir. The log dir is a smoke output that is usually absent in a source
@@ -1574,7 +1532,6 @@ run_nightly "toolchain_bom"              "py -3 scripts/check-toolchain-bom.py"
 # printed "OK: all 8 required tags present" -- a full-credit PASS from a
 # half-run check. It now FAILS on a missing dir unless the reduced scope is
 # declared right here, at the call site, where a reader can see it.
-run_nightly "oracle_registry"            "py -3 scripts/check-oracle-registry.py --allow-missing-artifacts"
 
 # ---------------------------------------------------------------------------
 # UNWIRED-CHECKS-CLOSE-1 (2026-07-30) -- the checks the CENSUS was blind to
@@ -1637,8 +1594,7 @@ run_nightly "visual_regression_schema"   "py -3 scripts/run_visual.py --validate
 # one.
 # One pytest process per module, 2 at a time, through the per-module result cache (scripts/module_test_cache.py):
 # a module that fully passed with unchanged recorded inputs is not re-run. --no-cache / CONTRACTS_NO_CACHE=1 turns it off.
-run_nightly "farm_runner"                "py -3 -B -m pytest scripts/tests/test_farm_runner.py -q -p no:cacheprovider"
-run_check "gate_farm"                  "py -3 -B -m pytest scripts/tests/test_gate_farm.py scripts/tests/test_box_queue.py -q -p no:cacheprovider"
+run_check "gate_farm"                  "py -3 -B -m pytest scripts/tests/test_gate_farm.py -q -p no:cacheprovider"
 run_nightly "gate_inputs"                "py -3 -B -m pytest scripts/tests/test_gate_preflight.py scripts/tests/test_deploy_seed.py scripts/tests/test_kit_payload.py scripts/tests/test_isolated_deploy.py -q -p no:cacheprovider"
 run_nightly "gate_receipts"              "py -3 -B -m pytest scripts/tests/test_gate_state.py -q -p no:cacheprovider"
 # Aggregate Python suites run in tools/lane_merge.py --precheck, before the merge window.
@@ -1680,7 +1636,7 @@ run_check "logistics_art"               "py -3 -B tools/test_cook_logistics_art.
 run_check "scripts_tests"              "py -3 scripts/run_scripts_tests.py --base \"$_ART_BASE\""
 # owner 12-17 12:25: per-module cap stays 900 s (> 1.25x the worst completed tools_tests row, 455.9 s, merge-gate/20261217-021523)
 run_check_tri "tools_tests"            "py -3 scripts/run_tools_tests.py --timeout-s 900 --base \"$_ART_BASE\""
-run_nightly "anim_parity"                 "py -3 -B -m pytest tools/anim_parity/test_audit.py tools/content_pipeline/tests -q -p no:cacheprovider"
+run_nightly "anim_parity"                 "py -3 -B -m pytest tools/content_pipeline/tests -q -p no:cacheprovider"
 run_nightly "ktx2_valid"                  "py -3 -B tools/mc2texcook/check_ktx2_valid.py"
 run_check "terrain_slang_parity"        "py -3 -B -m pytest scripts/tests/test_terrain_slang_parity.py -q -p no:cacheprovider"   # Slang ports must match the shared GLSL includes (a shader-only diff once shipped red)
 run_check "sim_include_firewall"        "py -3 -B scripts/tests/test_sim_include_firewall.py && py -3 scripts/check_sim_include_firewall.py"

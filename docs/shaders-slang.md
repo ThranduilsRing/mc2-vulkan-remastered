@@ -26,7 +26,7 @@ spirv-cross; `shader_common.find_tool`). Minimum version pinned in `tools/slang/
 - Target is SPIR-V 1.5 (`-profile spirv_1_5`, `tools/shader_offline_build/slang_compile.py`),
   matching `glslangValidator -V --target-env vulkan1.2`.
 - Always give explicit `[[vk::binding(binding, set)]]` on every resource. Use set 0 unless the
-  pipeline layout (`scripts/check-vk-pipeline-layout.py`, `docs/render-binding-registry.md`)
+  pipeline layout (`check-vk-pipeline-layout.py` (removed 2026-12-23), `docs/render-binding-registry.md`)
   says otherwise. Do not rely on slangc's inferred bindings.
 - UBO = `ConstantBuffer<T>` (std140); SSBO = `StructuredBuffer` / `RWStructuredBuffer`
   (std430). Keep C++ mirrors in sync through `gpu_abi` (`tools/gpu_abi_gen.py`) like GLSL

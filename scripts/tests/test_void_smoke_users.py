@@ -28,27 +28,3 @@ def test_sim_trace_diff_compares_no_trace_of_a_void_run(tmp_path, monkeypatch, r
     else:
         with pytest.raises(tool.SetupError, match="VOID: the card was taken"):
             tool._run_smoke(tmp_path / "mc2.exe", "mc2_01", 20)
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="suspends a Windows process")
-def test_stall_inject_calls_a_void_run_void(tmp_path, monkeypatch, capsys):
-    tool = load("stall_inject_void", "tools/smoke/stall_inject.py")
-    codes = iter([0, 8, 0])
-    (tmp_path / "tests" / "smoke" / "artifacts").mkdir(parents=True)
-    (tmp_path / "mc2_10.log").write_text("", encoding="utf-8")
-
-    class Smoke:
-        def __init__(self, *a, **k):
-            self.returncode = next(codes)
-
-        def poll(self):
-            return self.returncode
-
-        def communicate(self):
-            return f"[runner] artifacts: {tmp_path}\n", None
-    monkeypatch.setattr(tool, "ROOT", str(tmp_path))
-    monkeypatch.setattr(tool.subprocess, "Popen", Smoke)
-    monkeypatch.setattr(sys, "argv", ["stall_inject.py", "--exe", str(tmp_path / "mc2.exe"), "-n", "3"])
-    assert tool.main() == 8
-    lines = capsys.readouterr().out.splitlines()
-    assert [ln.split()[2] for ln in lines] == ["PASS", "VOID", "PASS"]

@@ -24,19 +24,6 @@ def _assert_pass(result):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_gate_echo_reads_selftest():
-    _assert_pass(subprocess.run([sys.executable, "scripts/check-gate-echo-reads.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
-def test_light_row_freshness_selftest():
-    _assert_pass(subprocess.run([sys.executable, "scripts/check-light-row-freshness.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
-
-def test_golden_coverage_selftest():
-    _assert_pass(subprocess.run([sys.executable, "scripts/check-golden-coverage.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
 def test_bless_selftest():
     _assert_pass(subprocess.run([sys.executable, "tools/visual_verify/bless_selftest.py"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
@@ -45,32 +32,12 @@ def test_cxx17_ratchet_selftest():
     _assert_pass(subprocess.run([sys.executable, "tools/cxx17_ratchet/test_cxx17_ratchet.py"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
 
-def test_comment_guard_selftest():
-    _assert_pass(subprocess.run([sys.executable, "tools/comment_guard.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
-def test_cite_guard_selftest():
-    _assert_pass(subprocess.run([sys.executable, "tools/cite_guard.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
 def test_vulkan_bindings_selftest():
     _assert_pass(subprocess.run([sys.executable, "scripts/check-vulkan-bindings.py", "--self-test"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
 
-def test_render_contract_alpha_classes_selftest():
-    _assert_pass(subprocess.run([sys.executable, "scripts/check-render-contract-alpha-classes.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
-def test_capture_determinism_ratchet():
-    _assert_pass(subprocess.run([sys.executable, "scripts/check-capture-determinism.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
 def test_smoke_fingerprint_ratchet():
     _assert_pass(subprocess.run([sys.executable, "scripts/check-smoke-fingerprint-honesty.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
-def test_capture_env_ratchet():
-    _assert_pass(subprocess.run([sys.executable, "scripts/check-capture-env-declared.py", "--self-test"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
 
 def test_capture_resolution_ratchet():
@@ -97,10 +64,6 @@ def test_split_path_selftest():
 def test_path_norm_selftest():
     # Fork-heavy sh pipeline: 2.7 s idle, 231 s at Idle priority under full CPU load.
     _assert_pass(subprocess.run(["sh", "scripts/check-path-normalization.sh", "--self-test"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
-def test_launcher_ascii_selftest():
-    _assert_pass(subprocess.run([sys.executable, "scripts/check-launcher-ascii.py", "--self-test"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
 
 def test_mover_registry_selftest():
@@ -148,14 +111,6 @@ def test_provenance_gate_selftest():
     _assert_pass(subprocess.run([sys.executable, "scripts/provenance_gate.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
 
-def test_review_anchor_stability_selftest():
-    _assert_pass(subprocess.run([sys.executable, "scripts/check-review-anchor-stability.py", "--self-test"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
-def test_review_pack_registry_guard():
-    _assert_pass(subprocess.run([sys.executable, "scripts/build_review_pack.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
 @pytest.mark.timeout(300)  # fork-heavy sh selftest: 119 s alone on the loaded host, over 120 s inside the full suite
 def test_fail_reason_selftest():
     _assert_pass(subprocess.run([git_bash(), "scripts/check-contracts.sh", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
@@ -176,20 +131,6 @@ def _load_script(path):
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
-
-
-def test_injected_blind_gate_echo_checker_fails(monkeypatch):
-    module = _load_script("scripts/check-gate-echo-reads.py")
-    assert module.selftest() == 0
-    monkeypatch.setattr(module, "check_text", lambda *args: [])
-    assert module.selftest() != 0
-
-
-def test_injected_broken_alpha_comment_stripper_fails(monkeypatch):
-    module = _load_script("scripts/check-render-contract-alpha-classes.py")
-    assert module.selftest() == 0
-    monkeypatch.setattr(module, "split_comments", lambda text: (text, []))
-    assert module.selftest() != 0
 
 
 def test_terrain_prepass_visible_hidden_visible():

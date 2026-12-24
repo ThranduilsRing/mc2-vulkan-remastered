@@ -3,7 +3,7 @@
 
 Ownership ledger for the static-prop draw-path nest. Companion to
 [static-prop-path-ownership-recon-1](static-prop-path-ownership-recon-1.md). Enforced by
-`scripts/check-static-prop-family.py` (registered `static_prop_family` in
+`check-static-prop-family.py` (removed 2026-12-23) (registered `static_prop_family` in
 check-contracts.sh): **every `applyPipeline` in `gos_static_prop_batcher.cpp` must carry a
 dbgName** so every static-prop bind is observable. Source-verified vs nifty `5edb8708`
 (+ STATIC-PROP-COLOR-LABEL-HARDENING-1).

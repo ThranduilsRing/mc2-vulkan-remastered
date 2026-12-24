@@ -6,7 +6,7 @@ JSON**, and hands the file back. This document defines that file and the
 guarantees behind it.
 
 Everything here is generated. Do not hand-edit `INDEX.html` — it is rebuilt from
-`release_assets_src/<ver>/review_pack.json` by `scripts/build_review_pack.py`,
+`release_assets_src/<ver>/review_pack.json` by `build_review_pack.py` (removed 2026-12-23),
 and `release_assets/` is gitignored. The annotation layer lives in
 `release_assets_src/annotate/review_annotate.{css,js}`, inlined at render time.
 
@@ -141,7 +141,7 @@ Editing an image caption, or re-capturing the image under the same filename,
 keeps the id and trips the digest (CHANGED). Neither ever moves his words onto
 content he did not see.
 
-`scripts/check-review-anchor-stability.py` enforces this. It mutates the real
+`check-review-anchor-stability.py` (removed 2026-12-23) enforces this. It mutates the real
 manifest — inserting and deleting sections, figure blocks, images, gate/lane/meta
 rows, plus a pure reorder — and asserts that every id shared across the mutation
 still points at the same artifact. Its `--self-test` re-runs the whole battery

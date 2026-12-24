@@ -2,7 +2,6 @@
 # Measured from one real box run at nifty cde8d76ff (scripts/box_contracts.sh on the Linux box): 120 of 140 rows pass there; these 20 do not,
 # for the reason on each line (Windows tools/paths, no Vulkan SDK on the box, or a mirror without the branch ref). Re-derive after a box toolchain change.
 abl_static_alloc
-analyze_dangling
 background_launch
 delivery_installs
 gate_gen_check
@@ -21,7 +20,6 @@ shadow_bake_init
 sim_fp_contract
 staged_hygiene
 tools_tests
-vk_pipeline_layout
 vk_shaders_compile
 # analyze_dangling, sim_fp_contract: need C:\LLVM\bin\clang-cl.exe (/fp:precise MSVC-ABI probes)
 # gate_gen_check: needs the MSVC generator for tools/gate_dump; the box has Unix Makefiles only

@@ -153,11 +153,11 @@ Run as a ledger, not a cleanup binge: `docs/render-backend-seams/opengl-correctn
 
 | Slice | Status | Notes |
 |-------|--------|-------|
-| P1-A→D: ASE → GLB + sidecar roundtrip tooling | SHIPPED | `tools/ase_to_glb.py`, `tools/validate_glb.py`, `tools/asset_baseline.py`, `.mcasset.json` sidecar spec |
+| P1-A→D: ASE → GLB + sidecar roundtrip tooling | SHIPPED | `tools/ase_to_glb.py`, `validate_glb.py` (removed 2026-12-23), `asset_baseline.py` (removed 2026-12-23), `.mcasset.json` sidecar spec |
 | Phase 2: texture cook (BC7 KTX2, AI-upscaled sources) | SHIPPED | `tools/mc2texcook/cook_pbr_maps.py`; `fireantrgb.ktx2` + `a_hangar.ktx2` deployed rc1 |
 | Phase 3: mech PBR (StandardLit GGX) | ALREADY LIVE | Metal061B+PaintedMetal003 active in mech3d pipeline |
 | P1-E: HangarGLB building GLB load | SHIPPED | Positive load confirmed mc2_01 via ASSIMP_TRACE; `data/tgl/HangarGLB.glb` + sidecar in rc1 |
-| P1-F: material classification + CorrugatedSteel006A cook | SHIPPED | `tools/classify_materials.py`; BC7 KTX2 pack in `gameassets/materials/CorrugatedSteel006A/` |
+| P1-F: material classification + CorrugatedSteel006A cook | SHIPPED | `classify_materials.py` (removed 2026-12-23); BC7 KTX2 pack in `gameassets/materials/CorrugatedSteel006A/` |
 | Runtime `MC2_ASSIMP_IMPORT=0` kill switch | SHIPPED | `mclib/msl.cpp LoadFromFile`; bdactor/genactor/gvactor all probe `[Import] Source=` |
 
 **In flight / next:**
@@ -264,7 +264,7 @@ Default-OFF, zero-visual-change GPU compute infrastructure. Build facts → pari
 | MC2-LIGHTGRID-BUILD-NATIVE-1 | **MERGED** `05600221` | Inert per-tile light-bin grid builder. `MC2LightCullSphere` (sphere-only; cone DEFERRED — no source data) from `ObjectLights@20`. BT-shaped append (LDS stage → one global atomic reserve). Gates `MC2_LIGHTGRID_BUILD`/`_VERIFY`/`_PLANT` (OFF). CPU/GPU parity proven (exact set), PLANT **runtime-captured**. 16-cap unchanged. `INFRA_PARITY_PROVEN`. |
 | POSTPROCESS-COMPUTE-BLUR-1 | **branch** `claude/postprocess-compute-blur-1` | Greenfield INERT GPU compute downsample (2x2 box) + separable 5-tap Gaussian blur (binomial `[1,4,6,4,1]/16`), ping-pong half-res RGBA16F. Vulkan-prep: typed-sync + ping-pong pattern. Gates `MC2_POSTPROCESS_COMPUTE_BLUR`/`_VERIFY`/`_PLANT` (OFF). Typed `gpuSyncBarrier` edges (`ComputeImageWrite→TextureSample`/`→TextureReadback`), no raw glMemoryBarrier. CPU/GPU parity PASS tol 1e-3 (worst 5.3e-4), PLANT runtime-captured FAIL. No consumer (substrate). mc2_24 GL-fatal PASS, gate-OFF byte-identical. `INFRA_PARITY_PROVEN`. Doc `docs/archive/POSTPROCESS-COMPUTE-BLUR-1.md`. |
 | LIGHT-ABI-WIDEN-STAGE0-1 | **MERGED** `2c50c8f1` | Per-object GPU light record widened 16→32 slots (stride 1808→3600, N·112+16). 5-site lockstep, since collapsed into the generated single source `RenderCore/gpu_abi/GpuObjectLights.h` (tripwire script retired). Runtime clamp kept 16. `ABI_WIDENED_PARITY_PROVEN`. |
-| LIGHT-CLAMP-RAISE-STAGE1-1 | **MERGED** `893346cf` | Runtime clamp raised 16→32 (`txmmgr.cpp kRuntimeLightClamp`). Default-OFF `MC2_LIGHT_CLAMP_PROBE` (high-water logger) + `MC2_LIGHT_CLAMP_FIXTURE` (synthetic >16 injector). New checker `scripts/check-light-loop-numlights-bound.py`. stock ≤16: `NO_VISUAL_CHANGE`; fixture >16: `VISUAL_PROVEN`. `RUNTIME_CLAMP_32_PROVEN`. |
+| LIGHT-CLAMP-RAISE-STAGE1-1 | **MERGED** `893346cf` | Runtime clamp raised 16→32 (`txmmgr.cpp kRuntimeLightClamp`). Default-OFF `MC2_LIGHT_CLAMP_PROBE` (high-water logger) + `MC2_LIGHT_CLAMP_FIXTURE` (synthetic >16 injector). New checker `check-light-loop-numlights-bound.py` (removed 2026-12-23). stock ≤16: `NO_VISUAL_CHANGE`; fixture >16: `VISUAL_PROVEN`. `RUNTIME_CLAMP_32_PROVEN`. |
 
 POSTPROCESS-COMPUTE-BLUR-1 ledger (machine-readable):
 

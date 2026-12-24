@@ -80,7 +80,7 @@ VFX_DISTORTION:
 | Grab-absent safety (`MC2_VFX_DISTORTION=1`, grab UNSET, GL-fatal) | PASS — inert, no GL-0 bind, no crash |
 | Gate-ON + grab + `MC2_GL_DEBUG_FATAL=1` mc2_24 | PASS — zero GL errors (unit-2 bind + sampler + feedback-safe) |
 | Distortion + `MC2_VFX_SOFT_PARTICLES` + GL-fatal | PASS — soft-clip scales replace strength, GL-clean |
-| `scripts/check-vfx-blend-distinction.py` | PASS |
+| `check-vfx-blend-distinction.py` (removed 2026-12-23) | PASS |
 
 **Visual confirm: documented-untriggered (deterministic oracle).** The fixture path
 (`MC2_VFX_DISTORT_FIXTURE` + grab + distortion, and `MC2_FX_FORCE_SPAWN` for weapon
