@@ -607,9 +607,10 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 						if ((inventory[spaceData].masterID == MasterComponent::clanAntiMissileSystemID) ||
 							(inventory[spaceData].masterID == MasterComponent::innerSphereAntiMissileSystemID))
 						{
-							if (numAntiMissileSystems == MAX_ANTI_MISSILE_SYSTEMS)
+							if (numAntiMissileSystems >= MAX_ANTI_MISSILE_SYSTEMS)
 								Fatal(0, "Too many Anti-Missile Systems");
-							antiMissileSystem[numAntiMissileSystems++] = spaceData;
+							else	// a 17th anti-missile space wrote past antiMissileSystem[16] (Fatal does nothing in release)
+								antiMissileSystem[numAntiMissileSystems++] = spaceData;
 						}
 						break;
 
@@ -1358,9 +1359,10 @@ bool BattleMech::resetComponents (long totalComponents, long *componentList, boo
 						if ((inventory[spaceData].masterID == MasterComponent::clanAntiMissileSystemID) ||
 							(inventory[spaceData].masterID == MasterComponent::innerSphereAntiMissileSystemID))
 						{
-							if (numAntiMissileSystems == MAX_ANTI_MISSILE_SYSTEMS)
+							if (numAntiMissileSystems >= MAX_ANTI_MISSILE_SYSTEMS)
 								Fatal(0, "Too many Anti-Missile Systems");
-							antiMissileSystem[numAntiMissileSystems++] = spaceData;
+							else	// a 17th anti-missile space wrote past antiMissileSystem[16] (Fatal does nothing in release)
+								antiMissileSystem[numAntiMissileSystems++] = spaceData;
 						}
 						break;
 
