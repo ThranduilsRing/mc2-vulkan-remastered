@@ -171,7 +171,8 @@ def make_mc1(old: Path, game: Path, work: Path, say) -> None:
     campaign_emit.convert_campaign(old, ["base", "dm"], stock / "data", work / "conv/data/missions", port, stock_root=stock,
                                    workers=max(1, min(4, (os.cpu_count() or 2) // 2)), say=say, terrain_look="tinted")
     say("campaign, shop, pilots and screens")
-    campaign_emit.build_mod(old, [work / "conv"], port, stock, [mods / "mco-compat", mods / "mc2x-compat", mods / "compat-core"], work / "out/mc1_campaign", mods)
+    campaign_emit.build_mod(old, [work / "conv"], port, stock, [mods / "mco-compat", mods / "mc2x-compat", mods / "compat-core"], work / "out/mc1_campaign", mods,
+                            [mods / "compat-core", work / "models"])
 
 
 def make_mw4(old: Path, game: Path, work: Path, say) -> None:

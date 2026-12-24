@@ -43,20 +43,14 @@ def faster_agl(raw: bytes, factor: float) -> bytes:
     return bytes(out)
 
 
-def write(data: Path, stock_root: Path) -> None:
-    from tools.mc2x_import.fst import decompress_entry, fst_entries
+def write(data: Path, stock_root: Path, models: list[Path]) -> None:
+    from .sizes import model_files, read
 
     folder = Path(data) / "tgl"
     folder.mkdir(parents=True, exist_ok=True)
-    packed = Path(stock_root) / "tgl.fst"   # an install of a release has none: its files are given as plain ones
-    stock = {n.lower().replace("\\", "/"): (o, c, r, z, d) for o, c, r, n, z, d in fst_entries(packed)} if packed.is_file() else {}
-
-    def source(name: str) -> bytes:
-        loose = next((p for p in (folder / name, Path(stock_root) / "data/tgl" / name) if p.is_file()), None)
-        return loose.read_bytes() if loose else decompress_entry(*stock[f"data/tgl/{name}"])
-
+    files = model_files(folder, stock_root, models)
     for name, speed in RUN.items():
-        text, factor = run_ini(source(f"{name}.ini").decode("latin-1"), speed)
-        legs = faster_agl(source(f"{name}run.agl"), factor)
+        text, factor = run_ini(read(files[f"{name}.ini"]).decode("latin-1"), speed)
+        legs = faster_agl(read(files[f"{name}run.agl"]), factor)
         (folder / f"{name}.ini").write_bytes(text.encode("latin-1"))
         (folder / f"{name}run.agl").write_bytes(legs)
