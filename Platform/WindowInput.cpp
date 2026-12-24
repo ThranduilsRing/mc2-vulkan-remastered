@@ -1,7 +1,7 @@
-// Platform R0 (design: .claude/cleanup/platform-module-design.md): the keyboard/key-status seam moved out of
-// GameOS/gameos/gameos_input.cpp unchanged. The bodies below are byte-for-byte the former gos_GetKey /
-// gos_DescribeKey / gos_KeyboardFlush / gos_GetKeyStatus and their SDL scancode remap tables; only the entry
-// names changed (the gos_* wrappers in gameos_input.cpp forward here). No behaviour change.
+// Platform R0 (design: .claude/cleanup/platform-module-design.md): the keyboard/key-status seam behind
+// gos_GetKey / gos_DescribeKey / gos_KeyboardFlush / gos_GetKeyStatus (the gos_* wrappers in gameos_input.cpp
+// forward here). The bodies and the SDL scancode <-> game key table were rewritten from a description during
+// the clean-room rewrite, so they are no longer a verbatim move of the former code.
 #include "WindowInput.hpp"
 
 #include "gameos.hpp"
@@ -14,6 +14,8 @@
 #include <tracy/Tracy.hpp>
 
 #include <cassert>
+#include <cstdint>
+#include <iterator>
 #include <SDL3/SDL.h>
 #include "gos_input.h"
 #include "../GameOS/gameos/input_capture_policy.h"
@@ -34,328 +36,182 @@ namespace {
 
 SDL_Window* window() { return g_sdl_window; }
 
-// loks like KEY_* enum contains everything, from scancodes to localized keys, e.g. it has GRAVE and APOSTROPHE but those are usually on the same physical button and valuse depends on localization
-// let's keep it like this for now and see later
-gosEnum_KeyIndex remap_sdl_to_gos(const SDL_Scancode scancode) {
+// One table drives both directions between SDL's physical keys and the game's key numbers (mostly Windows virtual
+// key codes). Several game names share a number, so for a number the FIRST row in the table is the key that comes
+// back in the game -> SDL direction: keep the usual US-keyboard key ahead of its aliases. SDL scancodes are unique.
+struct KeyPair {
+    SDL_Scancode scancode;
+    int key;
+};
 
-    if(scancode >= SDL_SCANCODE_1 && scancode <= SDL_SCANCODE_9)
-        return static_cast<gosEnum_KeyIndex>(scancode - SDL_SCANCODE_1 + KEY_1);
-    if(scancode == SDL_SCANCODE_0) return KEY_0;
+constexpr KeyPair kKeyPairs[] = {
+    // letters
+    {SDL_SCANCODE_A, KEY_A}, {SDL_SCANCODE_B, KEY_B}, {SDL_SCANCODE_C, KEY_C}, {SDL_SCANCODE_D, KEY_D},
+    {SDL_SCANCODE_E, KEY_E}, {SDL_SCANCODE_F, KEY_F}, {SDL_SCANCODE_G, KEY_G}, {SDL_SCANCODE_H, KEY_H},
+    {SDL_SCANCODE_I, KEY_I}, {SDL_SCANCODE_J, KEY_J}, {SDL_SCANCODE_K, KEY_K}, {SDL_SCANCODE_L, KEY_L},
+    {SDL_SCANCODE_M, KEY_M}, {SDL_SCANCODE_N, KEY_N}, {SDL_SCANCODE_O, KEY_O}, {SDL_SCANCODE_P, KEY_P},
+    {SDL_SCANCODE_Q, KEY_Q}, {SDL_SCANCODE_R, KEY_R}, {SDL_SCANCODE_S, KEY_S}, {SDL_SCANCODE_T, KEY_T},
+    {SDL_SCANCODE_U, KEY_U}, {SDL_SCANCODE_V, KEY_V}, {SDL_SCANCODE_W, KEY_W}, {SDL_SCANCODE_X, KEY_X},
+    {SDL_SCANCODE_Y, KEY_Y}, {SDL_SCANCODE_Z, KEY_Z},
+    // digit row
+    {SDL_SCANCODE_1, KEY_1}, {SDL_SCANCODE_2, KEY_2}, {SDL_SCANCODE_3, KEY_3}, {SDL_SCANCODE_4, KEY_4},
+    {SDL_SCANCODE_5, KEY_5}, {SDL_SCANCODE_6, KEY_6}, {SDL_SCANCODE_7, KEY_7}, {SDL_SCANCODE_8, KEY_8},
+    {SDL_SCANCODE_9, KEY_9}, {SDL_SCANCODE_0, KEY_0},
+    // editing and whitespace
+    {SDL_SCANCODE_ESCAPE, KEY_ESCAPE}, {SDL_SCANCODE_BACKSPACE, KEY_BACK}, {SDL_SCANCODE_TAB, KEY_TAB},
+    {SDL_SCANCODE_SPACE, KEY_SPACE},
+    {SDL_SCANCODE_RETURN, KEY_RETURN},          // main Enter first, the pad Enter shares the number
+    {SDL_SCANCODE_KP_ENTER, KEY_NUMPADENTER},
+    // punctuation of a US keyboard (the usual key before its look-alikes)
+    {SDL_SCANCODE_MINUS, KEY_MINUS}, {SDL_SCANCODE_EQUALS, KEY_EQUALS},
+    {SDL_SCANCODE_LEFTBRACKET, KEY_LBRACKET}, {SDL_SCANCODE_RIGHTBRACKET, KEY_RBRACKET},
+    {SDL_SCANCODE_SEMICOLON, KEY_SEMICOLON}, {SDL_SCANCODE_KP_COLON, KEY_COLON},
+    {SDL_SCANCODE_APOSTROPHE, KEY_APOSTROPHE},
+    {SDL_SCANCODE_GRAVE, KEY_GRAVE}, {SDL_SCANCODE_KP_AT, KEY_AT},
+    {SDL_SCANCODE_BACKSLASH, KEY_BACKSLASH}, {SDL_SCANCODE_INTERNATIONAL3, KEY_YEN},
+    {SDL_SCANCODE_COMMA, KEY_COMMA}, {SDL_SCANCODE_PERIOD, KEY_PERIOD}, {SDL_SCANCODE_SLASH, KEY_SLASH},
+    // function keys
+    {SDL_SCANCODE_F1, KEY_F1}, {SDL_SCANCODE_F2, KEY_F2}, {SDL_SCANCODE_F3, KEY_F3}, {SDL_SCANCODE_F4, KEY_F4},
+    {SDL_SCANCODE_F5, KEY_F5}, {SDL_SCANCODE_F6, KEY_F6}, {SDL_SCANCODE_F7, KEY_F7}, {SDL_SCANCODE_F8, KEY_F8},
+    {SDL_SCANCODE_F9, KEY_F9}, {SDL_SCANCODE_F10, KEY_F10}, {SDL_SCANCODE_F11, KEY_F11},
+    {SDL_SCANCODE_F12, KEY_F12}, {SDL_SCANCODE_F13, KEY_F13}, {SDL_SCANCODE_F14, KEY_F14},
+    {SDL_SCANCODE_F15, KEY_F15},
+    // modifiers: either side gives the shared Ctrl / Shift number, the left one comes back
+    {SDL_SCANCODE_LCTRL, KEY_LCONTROL}, {SDL_SCANCODE_RCTRL, KEY_RCONTROL},
+    {SDL_SCANCODE_LSHIFT, KEY_LSHIFT}, {SDL_SCANCODE_RSHIFT, KEY_RSHIFT},
+    {SDL_SCANCODE_LALT, KEY_LALT}, {SDL_SCANCODE_RALT, KEY_RALT},
+    {SDL_SCANCODE_MENU, KEY_LMENU},             // the shared Alt number belongs to the menu key
+    {SDL_SCANCODE_LGUI, KEY_LWIN}, {SDL_SCANCODE_RGUI, KEY_RWIN}, {SDL_SCANCODE_APPLICATION, KEY_APPS},
+    // locks, pause
+    {SDL_SCANCODE_CAPSLOCK, KEY_CAPITAL}, {SDL_SCANCODE_NUMLOCKCLEAR, KEY_NUMLOCK},
+    {SDL_SCANCODE_PAUSE, KEY_PAUSE}, {SDL_SCANCODE_STOP, KEY_STOP},
+    {SDL_SCANCODE_SYSREQ, KEY_SYSRQ},
+    // the block above the arrows, and the arrows
+    {SDL_SCANCODE_INSERT, KEY_INSERT}, {SDL_SCANCODE_DELETE, KEY_DELETE},
+    {SDL_SCANCODE_HOME, KEY_HOME}, {SDL_SCANCODE_END, KEY_END},
+    {SDL_SCANCODE_PAGEUP, KEY_PRIOR}, {SDL_SCANCODE_PAGEDOWN, KEY_NEXT},
+    {SDL_SCANCODE_UP, KEY_UP}, {SDL_SCANCODE_DOWN, KEY_DOWN},
+    {SDL_SCANCODE_LEFT, KEY_LEFT}, {SDL_SCANCODE_RIGHT, KEY_RIGHT},
+    // number pad
+    {SDL_SCANCODE_KP_0, KEY_NUMPAD0}, {SDL_SCANCODE_KP_1, KEY_NUMPAD1}, {SDL_SCANCODE_KP_2, KEY_NUMPAD2},
+    {SDL_SCANCODE_KP_3, KEY_NUMPAD3}, {SDL_SCANCODE_KP_4, KEY_NUMPAD4}, {SDL_SCANCODE_KP_5, KEY_NUMPAD5},
+    {SDL_SCANCODE_KP_6, KEY_NUMPAD6}, {SDL_SCANCODE_KP_7, KEY_NUMPAD7}, {SDL_SCANCODE_KP_8, KEY_NUMPAD8},
+    {SDL_SCANCODE_KP_9, KEY_NUMPAD9},
+    {SDL_SCANCODE_KP_PLUS, KEY_ADD}, {SDL_SCANCODE_KP_MINUS, KEY_SUBTRACT},
+    {SDL_SCANCODE_KP_MULTIPLY, KEY_MULTIPLY}, {SDL_SCANCODE_KP_DIVIDE, KEY_DIVIDE},
+    {SDL_SCANCODE_KP_PERIOD, KEY_DECIMAL}, {SDL_SCANCODE_KP_COMMA, KEY_NUMPADCOMMA},
+    {SDL_SCANCODE_KP_EQUALS, KEY_NUMPADEQUALS}, {SDL_SCANCODE_CLEAR, KEY_CENTER},
+    // Japanese keyboards
+    {SDL_SCANCODE_LANG3, KEY_KANA}, {SDL_SCANCODE_LANG2, KEY_KANJI},
+    {SDL_SCANCODE_INTERNATIONAL4, KEY_CONVERT}, {SDL_SCANCODE_INTERNATIONAL5, KEY_NOCONVERT},
+};
 
-    if(scancode >= SDL_SCANCODE_A && scancode <= SDL_SCANCODE_Z)
-        return static_cast<gosEnum_KeyIndex>(scancode - SDL_SCANCODE_A + KEY_A);
-
-    switch(scancode) {
-        case SDL_SCANCODE_ESCAPE: return KEY_ESCAPE;
-        case SDL_SCANCODE_MINUS: return KEY_MINUS;
-        case SDL_SCANCODE_EQUALS: return KEY_EQUALS;
-        case SDL_SCANCODE_BACKSPACE: return KEY_BACK;
-        case SDL_SCANCODE_TAB: return KEY_TAB;
-        case SDL_SCANCODE_LEFTBRACKET: return KEY_LBRACKET;
-        case SDL_SCANCODE_RIGHTBRACKET: return KEY_RBRACKET;
-        case SDL_SCANCODE_RETURN: return KEY_RETURN;
-        case SDL_SCANCODE_SEMICOLON: return KEY_SEMICOLON;
-        case SDL_SCANCODE_APOSTROPHE: return KEY_APOSTROPHE;
-        case SDL_SCANCODE_GRAVE: return KEY_GRAVE;
-        case SDL_SCANCODE_BACKSLASH: return KEY_BACKSLASH;
-        case SDL_SCANCODE_COMMA: return KEY_COMMA;
-        case SDL_SCANCODE_PERIOD: return KEY_PERIOD;
-        case SDL_SCANCODE_SLASH: return KEY_SLASH;
-        case SDL_SCANCODE_KP_MULTIPLY: return KEY_MULTIPLY;
-        case SDL_SCANCODE_MENU: return KEY_LMENU;
-        case SDL_SCANCODE_SPACE: return KEY_SPACE;
-        case SDL_SCANCODE_CAPSLOCK: return KEY_CAPITAL;
-        case SDL_SCANCODE_F1: return KEY_F1;
-        case SDL_SCANCODE_F2: return KEY_F2;
-        case SDL_SCANCODE_F3: return KEY_F3;
-        case SDL_SCANCODE_F4: return KEY_F4;
-        case SDL_SCANCODE_F5: return KEY_F5;
-        case SDL_SCANCODE_F6: return KEY_F6;
-        case SDL_SCANCODE_F7: return KEY_F7;
-        case SDL_SCANCODE_F8: return KEY_F8;
-        case SDL_SCANCODE_F9: return KEY_F9;
-        case SDL_SCANCODE_F10: return KEY_F10;
-        case SDL_SCANCODE_F11: return KEY_F11;
-        case SDL_SCANCODE_F12: return KEY_F12;
-        case SDL_SCANCODE_F13: return KEY_F13;
-        case SDL_SCANCODE_F14: return KEY_F14;
-        case SDL_SCANCODE_F15: return KEY_F15;
-        case SDL_SCANCODE_KP_0: return KEY_NUMPAD0;
-        case SDL_SCANCODE_KP_1: return KEY_NUMPAD1;
-        case SDL_SCANCODE_KP_2: return KEY_NUMPAD2;
-        case SDL_SCANCODE_KP_3: return KEY_NUMPAD3;
-        case SDL_SCANCODE_KP_4: return KEY_NUMPAD4;
-        case SDL_SCANCODE_KP_5: return KEY_NUMPAD5;
-        case SDL_SCANCODE_KP_6: return KEY_NUMPAD6;
-        case SDL_SCANCODE_KP_7: return KEY_NUMPAD7;
-        case SDL_SCANCODE_KP_8: return KEY_NUMPAD8;
-        case SDL_SCANCODE_KP_9: return KEY_NUMPAD9;
-        case SDL_SCANCODE_KP_MINUS: return KEY_SUBTRACT;
-        case SDL_SCANCODE_KP_PLUS: return KEY_ADD;
-        case SDL_SCANCODE_KP_PERIOD: return KEY_DECIMAL;
-        case SDL_SCANCODE_LANG3: return KEY_KANA;
-
-        case SDL_SCANCODE_INTERNATIONAL3: return KEY_YEN;
-        //case SDL_SCANCODE_GRAVE: return KEY_CIRCUMFLEX;
-        case SDL_SCANCODE_KP_AT: return KEY_AT;
-        case SDL_SCANCODE_KP_COLON: return KEY_COLON;
-        case SDL_SCANCODE_STOP: return KEY_STOP;
-        case SDL_SCANCODE_KP_EQUALS: return KEY_NUMPADEQUALS;
-        case SDL_SCANCODE_LANG2: return KEY_KANJI; // is it correct?
-        case SDL_SCANCODE_KP_ENTER: return KEY_NUMPADENTER;
-        case SDL_SCANCODE_KP_COMMA: return KEY_NUMPADCOMMA;
-        case SDL_SCANCODE_KP_DIVIDE: return KEY_DIVIDE;
-        case SDL_SCANCODE_SYSREQ: return KEY_SYSRQ;
-        case SDL_SCANCODE_HOME: return KEY_HOME;
-        case SDL_SCANCODE_UP: return KEY_UP;
-        case SDL_SCANCODE_PAGEUP: return KEY_PRIOR;
-        case SDL_SCANCODE_LEFT: return KEY_LEFT;
-        case SDL_SCANCODE_RIGHT: return KEY_RIGHT;
-        case SDL_SCANCODE_END: return KEY_END;
-        case SDL_SCANCODE_DOWN: return KEY_DOWN;
-        case SDL_SCANCODE_PAGEDOWN: return KEY_NEXT;
-        case SDL_SCANCODE_INSERT: return KEY_INSERT;
-        case SDL_SCANCODE_DELETE: return KEY_DELETE;
-        case SDL_SCANCODE_LGUI: return KEY_LWIN;
-        case SDL_SCANCODE_RGUI: return KEY_RWIN;
-        case SDL_SCANCODE_APPLICATION: return KEY_APPS;
-        case SDL_SCANCODE_NUMLOCKCLEAR: return KEY_NUMLOCK;
-        case SDL_SCANCODE_PAUSE: return KEY_PAUSE;
-
-        case SDL_SCANCODE_LCTRL: return KEY_LCONTROL;
-        case SDL_SCANCODE_RCTRL: return KEY_RCONTROL;
-        case SDL_SCANCODE_LSHIFT: return KEY_LSHIFT;
-        case SDL_SCANCODE_RSHIFT: return KEY_RSHIFT;
-        case SDL_SCANCODE_LALT: return KEY_LALT;
-        case SDL_SCANCODE_RALT: return KEY_RALT;
-        default:
-            PAUSE(("Unsupported scancode: %d\n", scancode));
-    };
-
-    return KEY_ESCAPE;
+// The lookups report absence; the translations below decide how loudly.
+bool findGameKey(SDL_Scancode scancode, int& key)
+{
+    for (const KeyPair& pair : kKeyPairs) {
+        if (pair.scancode == scancode) {
+            key = pair.key;
+            return true;
+        }
+    }
+    return false;
 }
 
-SDL_Scancode remap_gos_to_sdl(const gosEnum_KeyIndex key_index) {
+bool findScancode(int key, SDL_Scancode& scancode)
+{
+    for (const KeyPair& pair : kKeyPairs) {
+        if (pair.key == key) {
+            scancode = pair.scancode;
+            return true;
+        }
+    }
+    return false;
+}
 
-    if(key_index >= KEY_1 && key_index <= KEY_9)
-        return static_cast<SDL_Scancode>((key_index - KEY_1 + SDL_SCANCODE_1));
-    if(key_index == KEY_0) return SDL_SCANCODE_0;
+int gameKeyFromScancode(SDL_Scancode scancode)
+{
+    int key = KEY_ESCAPE;
+    if (!findGameKey(scancode, key)) {
+        PAUSE(("No game key for SDL scancode %d", static_cast<int>(scancode)));
+        return KEY_ESCAPE;
+    }
+    return key;
+}
 
-    if(key_index >= KEY_A && key_index <= KEY_Z)
-        return static_cast<SDL_Scancode>((key_index - KEY_A + SDL_SCANCODE_A));
-
-    switch(key_index) {
-        case KEY_ESCAPE: return SDL_SCANCODE_ESCAPE;
-        case KEY_MINUS: return SDL_SCANCODE_MINUS;
-        case KEY_EQUALS: return SDL_SCANCODE_EQUALS;
-        case KEY_BACK: return SDL_SCANCODE_BACKSPACE;
-        case KEY_TAB: return SDL_SCANCODE_TAB;
-        case KEY_LBRACKET: return SDL_SCANCODE_LEFTBRACKET;
-        case KEY_RBRACKET: return SDL_SCANCODE_RIGHTBRACKET;
-
-        // KEY_COLON: 
-        case KEY_SEMICOLON: return SDL_SCANCODE_SEMICOLON;
-
-        //case KEY_APOSTROPHE: return SDL_SCANCODE_BACKSLASH;
-        // KEY_AT: 
-        case KEY_GRAVE: return SDL_SCANCODE_GRAVE;
-
-        //KEY_YEN: //return SDL_SCANCODE_INTERNATIONAL3;
-        case KEY_BACKSLASH: return SDL_SCANCODE_BACKSLASH;
-
-        case KEY_COMMA: return SDL_SCANCODE_COMMA;
-        case KEY_PERIOD: return SDL_SCANCODE_PERIOD;
-        case KEY_SLASH: return SDL_SCANCODE_SLASH;
-        case KEY_MULTIPLY: return SDL_SCANCODE_KP_MULTIPLY;
-        case KEY_LMENU: return SDL_SCANCODE_MENU;
-        case KEY_SPACE: return SDL_SCANCODE_SPACE;
-        case KEY_CAPITAL: return SDL_SCANCODE_CAPSLOCK;
-        case KEY_F1: return SDL_SCANCODE_F1;
-        case KEY_F2: return SDL_SCANCODE_F2;
-        case KEY_F3: return SDL_SCANCODE_F3;
-        case KEY_F4: return SDL_SCANCODE_F4;
-        case KEY_F5: return SDL_SCANCODE_F5;
-        case KEY_F6: return SDL_SCANCODE_F6;
-        case KEY_F7: return SDL_SCANCODE_F7;
-        case KEY_F8: return SDL_SCANCODE_F8;
-        case KEY_F9: return SDL_SCANCODE_F9;
-        case KEY_F10: return SDL_SCANCODE_F10;
-        case KEY_F11: return SDL_SCANCODE_F11;
-        case KEY_F12: return SDL_SCANCODE_F12;
-        case KEY_F13: return SDL_SCANCODE_F13;
-        case KEY_F14: return SDL_SCANCODE_F14;
-        case KEY_F15: return SDL_SCANCODE_F15;
-        case KEY_NUMPAD0: return SDL_SCANCODE_KP_0;
-        case KEY_NUMPAD1: return SDL_SCANCODE_KP_1;
-        case KEY_NUMPAD2: return SDL_SCANCODE_KP_2;
-        case KEY_NUMPAD3: return SDL_SCANCODE_KP_3;
-        case KEY_NUMPAD4: return SDL_SCANCODE_KP_4;
-        case KEY_NUMPAD5: return SDL_SCANCODE_KP_5;
-        case KEY_NUMPAD6: return SDL_SCANCODE_KP_6;
-        case KEY_NUMPAD7: return SDL_SCANCODE_KP_7;
-        case KEY_NUMPAD8: return SDL_SCANCODE_KP_8;
-        case KEY_NUMPAD9: return SDL_SCANCODE_KP_9;
-        case KEY_SUBTRACT: return SDL_SCANCODE_KP_MINUS;
-        case KEY_ADD: return SDL_SCANCODE_KP_PLUS;
-        case KEY_DECIMAL: return SDL_SCANCODE_KP_PERIOD;
-        case KEY_KANA: return SDL_SCANCODE_LANG3;
-
-        //case KEY_CIRCUMFLEX: return SDL_SCANCODE_GRAVE;
-        case KEY_NUMPADEQUALS: return SDL_SCANCODE_KP_EQUALS;
-        case KEY_KANJI: return SDL_SCANCODE_LANG2;; // is it correct?
-
-        // KEY_NUMPADENTER: 
-        case KEY_RETURN: return SDL_SCANCODE_RETURN;
-
-        case KEY_NUMPADCOMMA: return SDL_SCANCODE_KP_COMMA;
-        case KEY_DIVIDE: return SDL_SCANCODE_KP_DIVIDE;
-        case KEY_SYSRQ: return SDL_SCANCODE_SYSREQ;
-        case KEY_HOME: return SDL_SCANCODE_HOME;
-        case KEY_UP: return SDL_SCANCODE_UP;
-        case KEY_PRIOR: return SDL_SCANCODE_PAGEUP;
-        case KEY_LEFT: return SDL_SCANCODE_LEFT;
-        case KEY_RIGHT: return SDL_SCANCODE_RIGHT;
-        case KEY_END: return SDL_SCANCODE_END;
-        case KEY_DOWN: return SDL_SCANCODE_DOWN;
-        case KEY_NEXT: return SDL_SCANCODE_PAGEDOWN;
-        case KEY_INSERT: return SDL_SCANCODE_INSERT;
-        case KEY_DELETE: return SDL_SCANCODE_DELETE;
-        case KEY_LWIN: return SDL_SCANCODE_LGUI;
-        case KEY_RWIN: return SDL_SCANCODE_RGUI;
-        case KEY_APPS: return SDL_SCANCODE_APPLICATION;
-        case KEY_NUMLOCK: return SDL_SCANCODE_NUMLOCKCLEAR;
-
-        //KEY_PAUSE: 
-        case KEY_STOP:return SDL_SCANCODE_PAUSE;
-
-                        // gos does not differentiate
-        //KEY_LCONTROL: 
-        case KEY_RCONTROL: return SDL_SCANCODE_LCTRL;
-
-        // KEY_LSHIFT
-        case KEY_RSHIFT: return SDL_SCANCODE_LSHIFT;
-
-        case KEY_LALT: return SDL_SCANCODE_LALT;
-        case KEY_RALT: return SDL_SCANCODE_RALT;
-        default:
-            PAUSE(("Unsupported KEY_*: %d\n", key_index));
-    };
-
-    return SDL_SCANCODE_UNKNOWN;
+SDL_Scancode scancodeFromGameKey(int key)
+{
+    SDL_Scancode scancode = SDL_SCANCODE_UNKNOWN;
+    if (!findScancode(key, scancode)) {
+        PAUSE(("No SDL scancode for game key %d", key));
+        return SDL_SCANCODE_UNKNOWN;
+    }
+    return scancode;
 }
 
 } // namespace
 
-////////////////////////////////////////////////////////////////////////////////
-uint32_t GetKey()
+std::uint32_t GetKey()
 {
-    const input::KeyboardInfo* ki = input::getKeyboardInfo();
+    const input::KeyboardInfo* keyboard = input::getKeyboardInfo();
+    const std::uint32_t scancode = keyboard->first_pressed_;
+    if (scancode == UINT32_MAX || scancode >= std::size(keyboard->last_state_)) return 0;
 
-    if(ki->first_pressed_!=-1) {
-        SDL_Scancode sc = static_cast<SDL_Scancode>(ki->first_pressed_);
-        SDL_Keycode kc = SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false);
-        unsigned char c = 0;
-        // check if it represents a character:
-        if(!(kc & SDLK_SCANCODE_MASK) && isascii(kc)) {
-            c = static_cast<unsigned char>(kc);
+    const auto sdlScancode = static_cast<SDL_Scancode>(scancode);
+    const std::uint32_t gameKey = static_cast<std::uint32_t>(gameKeyFromScancode(sdlScancode));
 
-            // this is all hardcodede crap, mayeb will fix it later
+    // The character the key types on the player's own layout; Shift counts, Caps Lock does not.
+    SDL_Keymod modifiers = SDL_KMOD_NONE;
+    if (keyboard->last_state_[SDL_SCANCODE_LSHIFT] != 0 || keyboard->last_state_[SDL_SCANCODE_RSHIFT] != 0)
+        modifiers = SDL_KMOD_SHIFT;
+    const SDL_Keycode keycode = SDL_GetKeyFromScancode(sdlScancode, modifiers, false);
+    const bool isCharacter = (keycode & SDLK_SCANCODE_MASK) == 0 && keycode >= 1 && keycode <= 127;
 
-			// FIXME: it is incorrect to do so because caps lock is not held constantly but either turned on or off
-            //const bool caps_pressed = !!ki->last_state_[SDL_SCANCODE_CAPSLOCK];
-
-            const bool shift_pressed = !!(ki->last_state_[SDL_SCANCODE_LSHIFT] || ki->last_state_[SDL_SCANCODE_RSHIFT]);
-            const bool register_mod = /*caps_pressed ^ */shift_pressed; 
-            if(c >= SDLK_A && c<=SDLK_Z && register_mod)
-            {
-                c-=32;
-            }
-            else if(register_mod)
-            {
-                switch(c)
-                {
-                    case SDLK_0:        c = SDLK_RIGHTPAREN; break;
-                    case SDLK_1:        c = SDLK_EXCLAIM; break;
-                    case SDLK_2:        c = SDLK_AT; break;
-                    case SDLK_3:        c = SDLK_HASH; break;
-                    case SDLK_4:        c = SDLK_DOLLAR; break;
-                    case SDLK_5:        c = 37; break; // %
-                    case SDLK_6:        c = SDLK_COLON; break;
-                    case SDLK_7:        c = SDLK_AMPERSAND; break;
-                    case SDLK_8:        c = SDLK_ASTERISK; break;
-                    case SDLK_9:        c = SDLK_LEFTPAREN; break;
-                    case SDLK_EQUALS:   c = SDLK_PLUS; break;
-                    case SDLK_MINUS:    c = SDLK_UNDERSCORE; break;
-                    case SDLK_COMMA:    c = SDLK_LESS; break;
-                    case SDLK_PERIOD:   c = SDLK_GREATER; break;
-                    case SDLK_SLASH:    c = SDLK_QUESTION; break;
-                    case SDLK_BACKSLASH:c = '|'; break;
-                    default: break;
-                }
-            }
-        }
-
-        gosEnum_KeyIndex ki = remap_sdl_to_gos(sc);
-
-        return (ki<<8) | c;
-    }
-
-    if(Environment.ButtonsAsKeys) {
-        // TODO: check buttons
-    }
-
-    return 0;
+    return (gameKey << 8) | (isCharacter ? static_cast<std::uint32_t>(keycode) : 0u);
 }
 
-////////////////////////////////////////////////////////////////////////////////
-const char* DescribeKey(uint32_t Key)
+const char* DescribeKey(std::uint32_t key)
 {
-    const DWORD k = (Key>>8)&0xFF;
-    DWORD ascii = Key&0xFF; (void)ascii; // may be 0 if extended key
-    bool is_extended = (Key&0x100)!=0; (void)is_extended;
-
-    SDL_Scancode scancode = remap_gos_to_sdl(static_cast<gosEnum_KeyIndex>(k));
-    return SDL_GetScancodeName(scancode);
+    return SDL_GetScancodeName(scancodeFromGameKey(static_cast<int>((key >> 8) & 0xFF)));
 }
 
-////////////////////////////////////////////////////////////////////////////////
 void KeyboardFlush()
 {
     input::resetKeypress();
 }
 
-////////////////////////////////////////////////////////////////////////////////
-int GetKeyStatus(int keyIndex)
+int GetKeyStatus(int key)
 {
-    const gosEnum_KeyIndex index = static_cast<gosEnum_KeyIndex>(keyIndex);
-    const input::MouseInfo* mi = input::getMouseInfo();
-    const input::KeyboardInfo* ki = input::getKeyboardInfo();
+    using input::capture::Edge;
 
-    if(index >= KEY_LMOUSE && index <= KEY_MOUSEX2) {
-        gosASSERT(index > 0 && index <= input::MouseInfo::NUM_BUTTONS);
-        return static_cast<int>(mi->button_state_[index-1]);
+    if (key >= KEY_LMOUSE && key <= KEY_MOUSEX2) {
+        const input::MouseInfo* mouse = input::getMouseInfo();
+        const int button = key - KEY_LMOUSE;
+        if (button >= static_cast<int>(input::MouseInfo::NUM_BUTTONS)) return KEY_FREE;
+        return static_cast<int>(mouse->button_state_[button]);
     }
+    if ((static_cast<unsigned>(key) & static_cast<unsigned>(KEYDEV_MASK)) != 0) return KEY_FREE;
 
-    // if keyboard
-    if((index & 0x01000000) == 0) {
-        if(index > 255)
-        {
-            int asfa=0;
-            (void)asfa;
-        }
-        SDL_Scancode sc = remap_gos_to_sdl(static_cast<gosEnum_KeyIndex>(index & 0xFF));
-        gosASSERT(sc>=0 && sc<sizeof(ki->last_state_)/sizeof(ki->last_state_[0]));
+    SDL_Scancode scancode = SDL_SCANCODE_UNKNOWN;
+    if (!findScancode(key & 0xFF, scancode)) return KEY_FREE;
 
-        using input::capture::Edge;
-        if (sc == SDL_SCANCODE_LCTRL || sc == SDL_SCANCODE_LSHIFT) {
-            const auto right = sc == SDL_SCANCODE_LCTRL ? SDL_SCANCODE_RCTRL : SDL_SCANCODE_RSHIFT;
-            return static_cast<int>(input::capture::combinedModifierEdge(
-                static_cast<Edge>(ki->last_state_[sc]), static_cast<Edge>(ki->last_state_[right])));
-        }
-        return static_cast<int>(ki->last_state_[sc]);
+    const std::uint8_t* state = input::getKeyboardInfo()->last_state_;
+    // The shared Ctrl and Shift numbers stand for both sides.
+    SDL_Scancode left = SDL_SCANCODE_UNKNOWN;
+    SDL_Scancode right = SDL_SCANCODE_UNKNOWN;
+    if ((key & 0xFF) == KEY_LCONTROL) {
+        left = SDL_SCANCODE_LCTRL;
+        right = SDL_SCANCODE_RCTRL;
+    } else if ((key & 0xFF) == KEY_LSHIFT) {
+        left = SDL_SCANCODE_LSHIFT;
+        right = SDL_SCANCODE_RSHIFT;
     }
-
-    return static_cast<int>(KEY_FREE);
+    if (left != SDL_SCANCODE_UNKNOWN) {
+        return static_cast<int>(input::capture::combinedModifierEdge(
+            static_cast<Edge>(static_cast<int>(state[left])),
+            static_cast<Edge>(static_cast<int>(state[right]))));
+    }
+    return static_cast<int>(state[scancode]);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
