@@ -233,7 +233,7 @@ std::string startCareerCompany(const std::string& company, mc2::career::Order or
 long missionEntryStatus() {
     return LogisticsData::instance && LogisticsData::instance->isHomeCampaign() ? LogisticsScreen::SKIPONENEXT : LogisticsScreen::RESTART;
 }
-// What the lobby shows, for scripts/run_mp_refused_join_proof.py: one line when the connection opens and one per message.
+// What the lobby shows: one line when the connection opens and one per message.
 void logCoopLobby(const mc2::net::LobbyState& state) {
     static bool opened = false;
     static std::string error;
