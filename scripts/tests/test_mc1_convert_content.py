@@ -173,9 +173,13 @@ class VariantTest(unittest.TestCase):
             lines = (objects / "commando.csv").read_text(encoding="ascii").splitlines()
             self.assertEqual(lines[:113], base[:113])
             own = lines[19 + 97:]
-            self.assertEqual((len(own), own[3]), (97, "VariantName,Commando COM-J"))
+            self.assertEqual((len(own), own[3]), (97, "VariantName,Commando COM-J MC1"))
             self.assertEqual([own[6 + i].split(",")[4] for i in (16, 22, 23, 50)], ["10", "156", "255", "223"])
             self.assertEqual(content.apply_variant_map(STAND, Path(d))["profiles"]["PM100100"]["variant"], 1)
+            base[19 + 3] = "VariantName,commando com-j mc1"      # an old variant of the same name: refused
+            (objects / "commando.csv").write_text("\n".join(base), encoding="ascii")
+            with self.assertRaises(content.ConvertError):
+                content.write_variants({"PM100100": self.PROFILE}, STAND, Path(d), Path(d))
 
 
 if __name__ == "__main__":
