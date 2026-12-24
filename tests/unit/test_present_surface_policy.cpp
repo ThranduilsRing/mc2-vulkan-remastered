@@ -103,6 +103,48 @@ TEST_CASE("boot: a saved size in the mode list is the exclusive mode once the wi
 	CHECK(r.ok); CHECK(r.fullscreen); CHECK(r.drawW == 1920u); CHECK(r.drawH == 1080u);
 }
 
+namespace {
+int g_delivered = 0; unsigned g_deliveredDrawW = 0;
+void countingHook(unsigned, unsigned, unsigned dw, unsigned) { ++g_delivered; g_deliveredDrawW = dw; }
+}
+
+TEST_CASE("the first show judges a fullscreen start, holds a refusal until a hook exists and delivers at once to one that does")
+{
+	{   // creation and show run before the hook: held, delivered by setHook
+		FakeSdl sdl; sdl.full = true; sdl.shown = false; sdl.createW = 1600; sdl.createH = 900;
+		const FsApply created = applyAtCreation(sdl, true, 1600, 900);
+		FailureRelay relay; g_delivered = 0;
+		const FsResult r = showBootWindow(sdl, true, created, 1600, 900, relay);
+		CHECK_FALSE(r.ok); CHECK(relay.startup.pending); CHECK(g_delivered == 0);
+		relay.setHook(&countingHook);
+		CHECK(g_delivered == 1); CHECK(g_deliveredDrawW == 3840u); CHECK_FALSE(relay.startup.pending);
+	}
+	{   // the hook exists already
+		FakeSdl sdl; sdl.full = true; sdl.shown = false; sdl.createW = 1600; sdl.createH = 900;
+		const FsApply created = applyAtCreation(sdl, true, 1600, 900);
+		FailureRelay relay; relay.setHook(&countingHook); g_delivered = 0;
+		showBootWindow(sdl, true, created, 1600, 900, relay);
+		CHECK(g_delivered == 1);
+	}
+	{   // a windowed start judges nothing
+		FakeSdl sdl; sdl.full = false; sdl.shown = false;
+		FailureRelay relay; relay.setHook(&countingHook); g_delivered = 0;
+		const FsResult r = showBootWindow(sdl, false, FsApply{}, 1600, 900, relay);
+		CHECK(r.ok); CHECK(sdl.shown); CHECK(g_delivered == 0);
+	}
+}
+
+TEST_CASE("a high-density display: an exclusive mode in points is judged by its pixels")
+{
+	FakeSdl sdl; sdl.dW = 1920; sdl.dH = 1080; sdl.density = 2.0f;
+	const FsResult r = enterFullscreen(sdl, 1280, 720);
+	CHECK(r.ok); CHECK(r.fullscreen); CHECK(r.drawW == 2560u); CHECK(r.drawH == 1440u);
+	CHECK(sdl.hasMode);   // the exclusive mode was kept, not replaced by a desktop-size fallback
+	FakeSdl desk; desk.dW = 1920; desk.dH = 1080; desk.density = 2.0f;
+	const FsResult d = enterFullscreen(desk, 0, 0);
+	CHECK(d.ok); CHECK(d.drawW == 3840u);
+}
+
 TEST_CASE("boot: a size not in the mode list is held with the real desktop size (the hidden window reported the refused size)")
 {
 	FakeSdl sdl; StartupFailure startup;

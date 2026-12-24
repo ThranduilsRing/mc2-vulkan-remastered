@@ -165,15 +165,14 @@ void loading_work(const std::function<void()>& work)
     mc2vk::present_thread::detail::workPumping(work, loading_live_tick);
 }
 
-static void verify_boot_fullscreen(SDL_Window* win);   // below: judges a fullscreen start once the window is shown
+static void show_and_verify_boot(SDL_Window* win);   // below: shows the window and judges a fullscreen start
 
 void show_window(RenderWindowHandle rw_handle)
 {
     if (!g_show_deferred) return;
     g_show_deferred = false;
     if (auto* rw = static_cast<RenderWindow*>(rw_handle)) {
-        SDL_ShowWindow(rw->sdl);
-        verify_boot_fullscreen(rw->sdl);   // only now is the fullscreen size real; before it the drawable is the creation size
+        show_and_verify_boot(rw->sdl);   // only after the show is the fullscreen size real; before it the drawable is the creation size
     }
 }
 
@@ -621,7 +620,8 @@ RenderWindow* create_window(const char* title, int width, int height, bool windo
     // FULLSCREEN-RES: the saved pick (options.cfg, one rule in early_cfg.h; 0,0 = desktop size) is the exclusive mode of a fullscreen boot and of every
     // later entry. It is not the size SDL gave the window: a window created fullscreen reports the desktop size on Linux and macOS. A windowed start
     // sets no mode and reads no mode list. A refused or unoffered mode leaves the desktop mode; the result is verified once the window is shown.
-    set_saved_fullscreen_size(static_cast<unsigned>(mc2::earlycfg::g_startupSavedW), static_cast<unsigned>(mc2::earlycfg::g_startupSavedH));
+    const auto startupSize = mc2::earlycfg::startupSavedSize();
+    set_saved_fullscreen_size(startupSize.first, startupSize.second);
     g_bootFullscreen = (flags & SDL_WINDOW_FULLSCREEN) != 0;
     if (g_bootFullscreen) apply_saved_fullscreen_mode_at_creation(sdlWin);
 
@@ -631,7 +631,7 @@ RenderWindow* create_window(const char* title, int width, int height, bool windo
     // CURSOR-GRAB-FIX-1: non-activating styles go on BEFORE the window is ever mapped, so an unattended window can never
     // be Alt-Tabbed to and take the user's keystrokes.
     apply_unattended_window_styles(sdlWin);
-    if (!g_show_deferred) { SDL_ShowWindow(sdlWin); verify_boot_fullscreen(sdlWin); }
+    if (!g_show_deferred) show_and_verify_boot(sdlWin);
     apply_offscreen_position(sdlWin);
     if (offscreen && mc2::gate::get<"MC2_RES_DIAG">()) {
         int px = 0, py = 0;
@@ -651,20 +651,18 @@ RenderWindow* create_window(const char* title, int width, int height, bool windo
 
 // FULLSCREEN-RES: the saved resolution (options.cfg) is the physical size every fullscreen entry applies as its exclusive mode.
 static std::atomic<unsigned> g_savedFsW{0}, g_savedFsH{0};
-static mc2::present::StartupFailure g_startupFailure;   // creation runs before preferences and the hook exist
-static std::atomic<void (*)(unsigned, unsigned, unsigned, unsigned)> g_modeFailureHook{nullptr};
+static mc2::present::FailureRelay g_failures;   // creation runs before preferences and the hook exist: a refusal is held until the hook is set
 
 void set_saved_fullscreen_size(unsigned w, unsigned h) { g_savedFsW = w; g_savedFsH = h; }
 void set_mode_failure_hook(void (*hook)(unsigned, unsigned, unsigned, unsigned))
 {
-    g_modeFailureHook = hook;
-    // A creation-time refusal predates the hook and preferences: deliver it now that the owner of the saved setting exists.
-    if (hook) g_startupFailure.deliver(hook);
+    // A creation-time refusal predates the hook and preferences: setHook delivers it now that the owner of the saved setting exists.
+    g_failures.setHook(hook);
 }
 
 void report_mode_failure(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH)
 {
-    if (auto* hook = g_modeFailureHook.load()) hook(refusedW, refusedH, drawW, drawH);
+    g_failures.report(refusedW, refusedH, drawW, drawH);
 }
 
 // The SDL window behind the transition templates (fullscreen_transition.h).
@@ -714,6 +712,7 @@ struct SdlFsOps {
         *w = static_cast<unsigned>(pw); *h = static_cast<unsigned>(ph);
     }
     void sync() { SDL_SyncWindow(win); }
+    void show() { SDL_ShowWindow(win); }
     void setWindowSize(unsigned w, unsigned h) {
         mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::Size);
         SDL_SetWindowSize(win, static_cast<int>(w), static_cast<int>(h));
@@ -746,7 +745,7 @@ struct RenderSink {
 };
 }
 // Applies the saved size as the exclusive mode when the window is created fullscreen. SDL keeps it (and the fullscreen flag) pending until the
-// window is shown; verify_boot_fullscreen judges the result then.
+// window is shown; show_and_verify_boot judges the result then.
 static mc2::present::FsApply g_bootApply;
 static void apply_saved_fullscreen_mode_at_creation(SDL_Window* win)
 {
@@ -755,22 +754,21 @@ static void apply_saved_fullscreen_mode_at_creation(SDL_Window* win)
     g_bootApply = mc2::present::applyAtCreation(ops, true, g_savedFsW, g_savedFsH);
 }
 
-// After SDL_ShowWindow: the size and state the window really has. A refused exclusive mode falls back once to desktop fullscreen; a failure is held
-// for the hook (creation runs before preferences exist) and delivered when it is set.
-static void verify_boot_fullscreen(SDL_Window* win)
+// The first show of the window. A fullscreen start is judged only now (before it the drawable is the creation size): a refused exclusive mode
+// falls back once to desktop fullscreen, and a failure is held for the hook (creation runs before preferences exist) or delivered when it is set.
+static void show_and_verify_boot(SDL_Window* win)
 {
-    if (!g_bootFullscreen) return;
-    g_bootFullscreen = false;
     SdlFsOps ops{win};
+    const bool createdFullscreen = g_bootFullscreen;
+    g_bootFullscreen = false;
     const unsigned w = g_savedFsW, h = g_savedFsH;
-    const mc2::present::FsResult r = mc2::present::verifyBootFullscreen(ops, g_bootApply, w, h, g_startupFailure);
+    const mc2::present::FsResult r = mc2::present::showBootWindow(ops, createdFullscreen, g_bootApply, w, h, g_failures);
+    if (!createdFullscreen) return;
     log_fullscreen_entry("boot", r, w, h);
-    if (!r.ok) {
+    if (!r.ok)
         MC2_LOG(Render, Warn, "[FULLSCREEN_MODE v1] boot asked={}x{} real={}x{} fullscreen={} before_fallback={}x{}{} plan={} mode_set={}: the saved size is not what the display shows", w, h, r.drawW, r.drawH,
             r.fullscreen ? 1 : 0, r.beforeW, r.beforeH, r.beforeFullscreen ? "/fullscreen" : "/windowed",
             static_cast<int>(g_bootApply.plan), g_bootApply.setReturned ? 1 : 0);
-        if (auto* hook = g_modeFailureHook.load()) g_startupFailure.deliver(hook);
-    }
 }
 
 // PERF-09: a fullscreen window changes its display mode for an options apply (fullscreenMode); the drawable then follows and the

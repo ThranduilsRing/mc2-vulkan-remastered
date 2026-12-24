@@ -1203,12 +1203,14 @@ void OptionsGraphics::end()
 		long actualSel = -1;
         gosASSERT(numResolutionModes > sel);
         // A size the player changes here is a deliberate pick: it carries the mark, so a chosen 800x600 stays and is not read as the old default.
-        // Compared with the size in effect (no saved pick runs at desktop size), so choosing the listed 800x600 of a fresh install is a pick too.
-        const auto inEffect = mc2::earlycfg::effectivePick(prefs.resolutionX, prefs.resolutionY, prefs.resolutionPicked, desktopW, desktopH);
-        if ( inEffect.w != resolutionModes[sel].xRes || inEffect.h != resolutionModes[sel].yRes )
+        // Only a selection that moved off the entry the screen showed is a pick (a fresh install shows desktop size, a v0.4-beta file its 800x600):
+        // accepting the screen as it opened writes no size, and choosing the listed 800x600 of a fresh install is a pick.
+        if ( mc2::earlycfg::selectionIsPick(prefs.resolutionPicked, sel, shownIndex) )
+        {
             prefs.resolutionPicked = true;
-        prefs.resolutionX = resolutionModes[sel].xRes;
-        prefs.resolutionY = resolutionModes[sel].yRes;
+            prefs.resolutionX = resolutionModes[sel].xRes;
+            prefs.resolutionY = resolutionModes[sel].yRes;
+        }
         prefs.bitDepth = resolutionModes[sel].bitDepth;
 
         /*
@@ -1286,7 +1288,7 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
 
     // find index of mode
     int index = -1;
-    const auto shown = mc2::earlycfg::effectivePick(newPrefs.resolutionX, newPrefs.resolutionY, newPrefs.resolutionPicked, desktopW, desktopH);
+    const auto shown = mc2::earlycfg::effectivePick(newPrefs.resolutionX, newPrefs.resolutionY, newPrefs.resolutionPicked, desktopW, desktopH, newPrefs.fullScreen);
     for(int i=0;i<numResolutionModes;++i) {
         if( resolutionModes[i].xRes == shown.w && 
             resolutionModes[i].yRes == shown.h && 
@@ -1307,7 +1309,8 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
             for(int i=0;i<numResolutionModes;++i)
                 if(resolutionModes[i].xRes == pick.w && resolutionModes[i].yRes == pick.h) { index = i; break; }
     }
-    resolutionList.SelectItem(index==-1 ? 0 : index);
+    shownIndex = index==-1 ? 0 : index;
+    resolutionList.SelectItem(shownIndex);
 
     /*
 	if (availableMode[1])

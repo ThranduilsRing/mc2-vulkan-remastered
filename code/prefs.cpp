@@ -138,8 +138,8 @@ int CPrefs::applyPrefs(bool applyRes) {
 			localRenderer = 0;
 
 		// The size every fullscreen entry applies, boot included: the player's pick, else 0,0 (desktop size); the rule of the early reader.
-		const auto pick = mc2::earlycfg::savedPick(this->resolutionX, this->resolutionY, this->resolutionPicked);
-		gos_SetSavedResolution(static_cast<DWORD>(pick.w), static_cast<DWORD>(pick.h));
+		const auto pick = savedFullscreenSize();
+		gos_SetSavedResolution(static_cast<DWORD>(pick.first), static_cast<DWORD>(pick.second));
 		bool localFullScreen = fullScreen;
 		bool localWindow = !fullScreen;
 		if (Environment.fullScreen && fullScreen)

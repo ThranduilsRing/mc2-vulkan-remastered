@@ -12,6 +12,7 @@
 //   bool isFullscreen()
 //   void drawable(unsigned* w, unsigned* h)             the drawable in pixels after the change settled
 //   void sync()
+//   void show()                                         the hidden window is shown (SDL_ShowWindow)
 //
 // How the pinned SDL 3.4.20 behaves, and what these templates rely on:
 //   * A window created hidden and fullscreen keeps the flag in pending_flags; SDL_GetWindowFlags returns flags | pending_flags, so the flag
@@ -24,6 +25,7 @@
 #pragma once
 #include "present_surface_policy.h"
 #include "window_mode.h"
+#include <atomic>
 #include <cstdint>
 #include <optional>
 
@@ -64,7 +66,9 @@ struct FsResult {
 
 // The size the drawable must have after a successful change to `target` (nullptr: the desktop mode, scaled to pixels).
 inline bool drawableMatches(const FsMode* target, unsigned deskW, unsigned deskH, float density, unsigned dw, unsigned dh) {
-	return target ? (dw == target->w && dh == target->h) : (dw == desktopPixels(deskW, density) && dh == desktopPixels(deskH, density));
+	// Both modes are in points on a high-density display and the drawable is in pixels.
+	return target ? (dw == desktopPixels(target->w, density) && dh == desktopPixels(target->h, density))
+	              : (dw == desktopPixels(deskW, density) && dh == desktopPixels(deskH, density));
 }
 
 template <class Ops>
@@ -273,6 +277,30 @@ template <class Ops>
 FsResult verifyBootFullscreen(Ops& ops, const FsApply& created, unsigned savedW, unsigned savedH, StartupFailure& startup) {
 	const FsResult r = settleEntry(ops, created, true, savedW, savedH);
 	if (!r.ok) startup.hold(savedW, savedH, r);
+	return r;
+}
+
+// The failure hook of the saved-setting owner and the failure a creation-time refusal holds for it (creation and the first show run before
+// preferences exist, so the hook is set later and the held failure is delivered then).
+struct FailureRelay {
+	using Hook = void (*)(unsigned, unsigned, unsigned, unsigned);
+	std::atomic<Hook> hook{nullptr};
+	StartupFailure startup;
+	void setHook(Hook h) { hook = h; if (h) startup.deliver(h); }
+	void report(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH) { if (auto h = hook.load()) h(refusedW, refusedH, drawW, drawH); }
+	void deliverHeld() { if (auto h = hook.load()) startup.deliver(h); }
+};
+
+// The first show of the window: only now is a fullscreen start's size real, so it is judged here, and a failure is delivered to the hook when
+// one exists (otherwise it is held for setHook).
+template <class Ops>
+FsResult showBootWindow(Ops& ops, bool createdFullscreen, const FsApply& created, unsigned savedW, unsigned savedH, FailureRelay& relay) {
+	ops.show();
+	FsResult r;
+	r.ok = true;
+	if (!createdFullscreen) return r;
+	r = verifyBootFullscreen(ops, created, savedW, savedH, relay.startup);
+	if (!r.ok) relay.deliverHeld();
 	return r;
 }
 

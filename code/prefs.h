@@ -35,6 +35,8 @@ public:
 	bool dropRefusedSize(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH);
 	// The mode-failure hook's body: dropRefusedSize, then the size the renderer keeps for its next fullscreen entry (w,h of 0 = desktop size).
 	// Also when nothing changed: a script's set_option resolution never touched the preferences, and the renderer's copy goes back to them.
+	// The size every fullscreen entry applies: the saved pick, else 0,0 (desktop size). One rule with the early reader (early_cfg.h).
+	std::pair<unsigned, unsigned> savedFullscreenSize() const;
 	std::pair<unsigned, unsigned> modeFailed(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH);
 
 	void setNewName( mc2::czstring pNewName );
