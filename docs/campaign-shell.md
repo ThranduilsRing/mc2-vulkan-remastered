@@ -56,7 +56,7 @@ mod's object2.pak). They can then be sold, owned, salvaged and saved like any ot
 `st Show`: the item is there only when the rule holds: `{pilot}` (not empty, not 0), `!{pilot}`, `{var.tab}=op`, or several with `&` between them.
 
 `{key}` in `Text`, `File`, `Art` and `Show` is filled in: `cbills`, `weight`, `limit`, `tons.0|4|8` (a force group), `mission`, `missionname`, `description`,
-`note` (why the last click was refused), `screen`, `canlaunch`, `won`, `reward`, `lost.enemy|enemymechs|enemypilots|own|ownmechs`, `clock`, `movie`, `newmovie` (not seen yet), `var.<name>`; in a list cell the
+`note` (why the last click was refused), `onlysale` (`vehicles` when the shop sells vehicles and no 'Mech, else empty; for `st Start`), `screen`, `canlaunch`, `won`, `reward`, `lost.enemy|enemymechs|enemypilots|own|ownmechs`, `clock`, `movie`, `newmovie` (not seen yet), `var.<name>`; in a list cell the
 entry's keys; `sel.<key>` = the same of the picked entry.
 
 | Source | Entries | Keys |
