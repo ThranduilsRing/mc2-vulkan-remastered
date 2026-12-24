@@ -78,7 +78,6 @@
     "terrain_tier1_baked": {"stages": ["shaders/vulkan/terrain_tier1_baked.frag", "shaders/vulkan/terrain_tier1.vert"], "includes": []},
     "terrain_tier1_baked_rt": {"stages": ["shaders/vulkan/terrain_tier1_baked_rt.frag", "shaders/vulkan/terrain_tier1.vert"], "includes": []},
     "terrain_tier1_rt": {"stages": ["shaders/vulkan/terrain_tier1_rt.frag", "shaders/vulkan/terrain_tier1.vert"], "includes": []},
-    "terrain_tier1_skirt": {"stages": ["shaders/vulkan/terrain_tier1_skirt.frag", "shaders/vulkan/terrain_tier1_skirt.vert"], "includes": []},
     "valley_fog_rt": {"stages": ["shaders/vulkan/valley_fog_rt.frag", "shaders/vulkan/fullscreen_tri.vert"], "includes": []},
     "vfx_indexed": {"stages": ["shaders/vulkan/vfx_indexed.frag", "shaders/vulkan/vfx_indexed.vert"], "includes": []},
     "vfx_vegetation_shade": {"stages": ["shaders/vulkan/vfx_vegetation_shade.frag", "shaders/vulkan/vfx_vegetation.vert"], "includes": []},

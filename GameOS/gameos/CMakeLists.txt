@@ -398,11 +398,9 @@ if(MC2_VULKAN)
     # VK-P14 MECH TIER-1: bake mech_tier1.{vert,frag} (skinned mech co-write VS reading
     # the instance + bone-palette SSBOs + 2-output GBuffer FS with a=0.0). SPIR-V loaded
     # at runtime by vulkan_mech_island.cpp via load_spv(spv_dir()+"mech_tier1.*.spv").
-    # VK-TERRAIN-SKIRT (rung 4): bake terrain_tier1_skirt.{vert,frag} (skirt-strip VS
-    # applying the u_skirtDepth pull-down; the frag is baked from terrain_tier1.frag
-    # itself -- see MC2_VK_SHADER_SRC_ALIAS -- since GL uses the same frag program for
-    # skirts as the main patch). SPIR-V loaded at runtime by vulkan_terrain_island.cpp
-    # via load_spv(spv_dir()+"terrain_tier1_skirt.*.spv").
+    # VK-TERRAIN-SKIRT (rung 4): bake terrain_tier1_skirt.vert (skirt-strip VS applying the
+    # u_skirtDepth pull-down; skirts use the main patch's fragment shader). SPIR-V loaded at
+    # runtime by vulkan_terrain_island_island.cpp via load_spv(spv_dir()+"terrain_tier1_skirt.vert.spv").
     # VK-FIELD-VFX-1: bake vfx_particle.{vert,frag} (procedural billboard VS reading the
     # GpuParticle SSBO + untextured colored soft-blob FS). SPIR-V loaded at runtime by
     # vulkan_vfx_island.cpp via load_spv(spv_dir()+"vfx_particle.*.spv").
