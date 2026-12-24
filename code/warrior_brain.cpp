@@ -267,9 +267,10 @@ long MechWarrior::runBrain (void) {
 					// With the TechBrain option the goal plan's repeat of the order it already follows is no new order: written every step it kept
 					// techBrainThink (which returns while a new order waits) from ever acting. The same while the layer withdraws the unit: the
 					// plan's move to the post must not replace the layer's retreat order, nor follow it once the unit stands at the post.
-					else if (const bool layerWithdraws = (techState.ordered == mc2::techbrain::MoraleState::Retreating || techState.ordered == mc2::techbrain::MoraleState::Routed)
-								&& mc2::warrior_ai::techBrainEngaged(false, true, curTacOrder.code == TACTICAL_ORDER_MOVETO_POINT && curTacOrder.origin == ORDER_ORIGIN_SELF,
-									curTacOrder.code == TACTICAL_ORDER_NONE);
+					else if (const bool layerWithdraws = mc2::warrior_ai::layerWithdrawsUnit(
+								techState.ordered == mc2::techbrain::MoraleState::Retreating || techState.ordered == mc2::techbrain::MoraleState::Routed,
+								techState.morale.state == mc2::techbrain::MoraleState::Retreating || techState.morale.state == mc2::techbrain::MoraleState::Routed,
+								curTacOrder.code == TACTICAL_ORDER_MOVETO_POINT && curTacOrder.origin == ORDER_ORIGIN_SELF, curTacOrder.code == TACTICAL_ORDER_NONE);
 							 mc2::warrior_ai::goalPlanWritesOrder(mc2::brainpolicy::techBrain() && mc2::rules::current().ai >= 2, tacOrder.code == curTacOrder.code,
 							 tacOrder.targetWID == curTacOrder.targetWID, tacOrder.getWayPoint(0) == curTacOrder.getWayPoint(0), layerWithdraws))
 						setGeneralTacOrder(tacOrder);
