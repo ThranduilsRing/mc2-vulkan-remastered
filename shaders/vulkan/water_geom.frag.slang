@@ -1310,7 +1310,7 @@ void main([[vk::location(0)]] float4 Color,
             reflLeg = gReflHit;
         } else if (F.DEEP_COLOR.w > 0.5) {
             float2 reflectionUV=fragCoord.xy/u_waterScreenSize;
-            float2 lookupShift = wv >= 3 ? float2(0.0) : reactive.xy*0.015;
+            float2 lookupShift = (wv >= 3 ? float2(0.0) : reactive.xy*0.015);
             bool clamped = false;
             if (all(reflectionUV > float2(0)) && all(reflectionUV < float2(1))) {
                 float2 imageSize = float2(texSize2D(u_waterReflection));
