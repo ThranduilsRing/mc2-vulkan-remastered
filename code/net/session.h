@@ -20,6 +20,8 @@ std::string unsafeSimNamesError(const std::vector<std::string>& keys);
 bool localSimAsset(std::string_view path);
 // Twice the measured BT2018 sim set: 35,927,889 bytes, including model hash records.
 inline constexpr std::size_t maxSimDataBytes = 71855778;
+// A stock install with the MCO and MC2X packs lists 16,000 to 18,000 files (14,368 after one campaign).
+inline constexpr std::size_t maxSimFiles = 24576;
 save::Digest simDataHash(const SimFiles& files);
 // Build-generated identity of the legacy simulation's source trees.
 save::Digest simCodeHash();

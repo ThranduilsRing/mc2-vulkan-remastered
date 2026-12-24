@@ -146,6 +146,8 @@ mc2::sim::ApplicationOutcome MissionOrderAccess::applyPlayer(
         legacy.attackParams.method = static_cast<::AttackMethod>(a.method);
         legacy.attackParams.range = static_cast<::FireRangeType>(a.range);
         legacy.attackParams.tactic = tactic_table::sim_to_legacy<::TacticType>(a.tactic);
+        if (a.aimLocation < MECH_BODY_LOCATION_ANY || a.aimLocation >= NUM_MECH_BODY_LOCATIONS)
+            return {RecipientStatus::Rejected, static_cast<std::uint32_t>(MoverOrderRejection::UnsupportedPayload)};
         legacy.attackParams.aimLocation = a.aimLocation;
         legacy.attackParams.pursue = a.pursue; legacy.attackParams.obliterate = a.obliterate;
         legacy.attackParams.alpha = a.alpha;
