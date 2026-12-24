@@ -1,8 +1,10 @@
 // Trigger paths: code/pilot_drive_core.h, code/pilot_journal.h.
 #include "pilot_drive_core.h"
 #include "pilot_journal.h"
+#include "pilot_hud_layout.h"
 #include "vehicle_crush.h"
 #include "doctest.h"
+#include <iterator>
 #include <limits>
 
 using namespace mc2::pilot;
@@ -810,4 +812,24 @@ TEST_CASE("F8 routing: plain F8 possesses only with pilot mode in force (900 r8)
 	CHECK_FALSE(f8Possesses(true, true));
 	CHECK(f8Possesses(false, true));
 	CHECK_FALSE(f8Possesses(false, false));
+}
+
+TEST_CASE("MW4 display layout: no two panels overlap and all stay inside the window at 16:9, 21:9, 4:3 and 4K (1171)") {
+	struct Shape { float w, h; };
+	static const Shape shapes[] = {{1920, 1080}, {2560, 1080}, {1440, 1080}, {3840, 2160}, {1280, 1024}};
+	for (const Shape& s : shapes) {
+		for (int rows : {1, 6, 16}) {
+			const Mw4Layout L = makeMw4Layout(s.w, s.h, rows);
+			const HudRect* r[] = {&L.heading, &L.lance, &L.weapons, &L.radar, &L.heatBox, &L.heatBar, &L.jumpBar, &L.throttleBar, &L.speedBox, &L.target, &L.own};
+			const int n = static_cast<int>(std::size(r));
+			for (int i = 0; i < n; ++i) {
+				CHECK(r[i]->x >= 0.025f * s.w - 0.5f);
+				CHECK(r[i]->y >= 0.0f);
+				CHECK(r[i]->x + r[i]->w <= s.w - 0.025f * s.w + 0.5f);
+				CHECK(r[i]->y + r[i]->h <= s.h);
+				for (int j = i + 1; j < n; ++j)
+					CHECK_MESSAGE((r[i]->x + r[i]->w <= r[j]->x || r[j]->x + r[j]->w <= r[i]->x || r[i]->y + r[i]->h <= r[j]->y || r[j]->y + r[j]->h <= r[i]->y), "panels ", i, " and ", j, " overlap at ", s.w, "x", s.h, " rows ", rows);
+			}
+		}
+	}
 }

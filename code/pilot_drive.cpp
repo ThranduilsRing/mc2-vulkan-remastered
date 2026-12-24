@@ -36,6 +36,8 @@
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "Gates/gate.h"
+#include "GuiRuntime/PlayerFrontEnd.h"
+#include "GuiRuntime/PlayerSettings.h"
 #include "Gates/render_options.h"
 #include "Gates/pilot_mouse.h"
 #include "../GameOS/gameos/gos_visual_capture.h"
@@ -1564,6 +1566,129 @@ void updateCamera(GameCamera& cam) {
 }
 
 // Screen-space pilot HUD (ImGui foreground list): reticle with a cannot-bear state, target bracket + range, speed/throttle, heat, armour.
+// Pilot display option: Automatic shows the MechWarrior 4 display in a mod whose campaign_group is "MechWarrior 4", ours elsewhere.
+static bool mw4DisplayWanted() {
+	const int opt = mc2::options::current().pilotDisplay;
+	if (opt != 0) return opt == 2;
+	static std::string s_mod;
+	static bool s_known = false, s_mw4 = false;
+	const std::string mod = PlayerFrontEnd::activeModId();
+	if (!s_known || mod != s_mod) {   // the scan reads the mods folder: once per active mod
+		s_known = true; s_mod = mod; s_mw4 = false;
+		if (!mod.empty()) for (const auto& m : PlayerFrontEnd::scanModCampaigns("mods", false, mod)) if (m.id == mod && m.group == "MechWarrior 4") s_mw4 = true;
+	}
+	return s_mw4;
+}
+
+static void fillMw4Weapon(Mw4Weapon& o, BattleMech* m, long w) {
+	MasterComponent& mc = MasterComponent::masterList[m->inventory[w].masterID];
+	std::snprintf(o.name, sizeof o.name, "%.15s", mc.getName());
+	o.dead = m->inventory[w].disabled || !m->inventory[w].health;
+	const float rt = mc.getWeaponRecycleTime() > 0.0f ? mc.getWeaponRecycleTime() : 1.0f;
+	const float left = m->inventory[w].readyTime - mc2::render_view::clock().scenarioTime;
+	o.fill = o.dead ? 0.0f : left <= 0.0f ? 1.0f : std::clamp(1.0f - left / rt, 0.0f, 1.0f);
+	const long shots = m->getWeaponShots(w);
+	if (shots >= 0 && shots < 9999) std::snprintf(o.ammo, sizeof o.ammo, "%ld", shots); else std::snprintf(o.ammo, sizeof o.ammo, "--");
+}
+
+static void fillMw4Doll(Mw4Doll& d, MechIcon* ic, bool rear) {
+	uint64_t tex = 0;
+	float u0, v0, u1, v1;
+	if (ic && (rear ? ic->getUnitIconBackTexUV(tex, u0, v0, u1, v1) : ic->getUnitIconTexUV(tex, u0, v0, u1, v1))) d = {tex, u0, v0, u1, v1};
+}
+
+static float armorFrac(const BattleMech* m, int loc) {
+	const auto& a = m->armor[loc];
+	return a.maxArmor > 0 ? static_cast<float>(a.curArmor) / static_cast<float>(a.maxArmor) : 0.0f;
+}
+
+// The MechWarrior 4 display: reads the same values the standard panels read and hands them to pilot_hud_mw4.cpp as plain numbers.
+static void drawMw4Display(ImDrawList* dl, ImVec2 org, float Wv, float Hv, ImVec2 ret, bool lockOn, ImVec4 lockBox) {
+	BattleMech* me = g.mech;
+	Mw4Frame f;
+	const glm::vec2 hd = torsoHeading(me);
+	const glm::vec3 mp = me->getPosition();
+	const float wupm = worldUnitsPerMeter;
+	f.headingDeg = std::atan2(hd.x, hd.y) * 57.29577951f;
+	const glm::vec2 rgt(hd.y, -hd.x);
+	auto blip = [&](float dx, float dy, char kind) {   // world offsets (units) into the own frame (metres, right / ahead)
+		if (f.nBlips < 96) f.blips[f.nBlips++] = {(dx * rgt.x + dy * rgt.y) / wupm, (dx * hd.x + dy * hd.y) / wupm, kind};
+	};
+	for (const auto& row : mc2::render_view::hud().objectives) {   // the first live, shown objective marker (a primary one first)
+		if (!row.visible || !row.active || row.hidden || (f.hasObjective && !row.primary)) continue;
+		const float dx = row.position.x - mp.x, dy = row.position.y - mp.y;
+		f.hasObjective = true;
+		f.objRelDeg = relBearingDeg(dx, dy, hd.x, hd.y);
+		f.objMeters = std::sqrt(dx * dx + dy * dy) / wupm;
+		std::snprintf(f.objName, sizeof f.objName, "%.23s", !row.description.empty() ? row.description.c_str() : row.markerText.c_str());
+		if (row.primary) { blip(dx, dy, 'o'); break; }
+	}
+	for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
+		MoverPtr o = ObjectManager->getMover(i);
+		if (!o || o == me || o->isDestroyed()) continue;
+		const bool foe = o->isEnemy(me->getTeam());
+		if (foe && !detectedEnemy(o, me)) continue;
+		blip(o->getPosition().x - mp.x, o->getPosition().y - mp.y, foe ? 'e' : 'f');
+	}
+	const int cap = me->heatState.capacity > 0 ? me->heatState.capacity : mc2::heat::capacityMilli(30, 0);
+	f.heatFrac = static_cast<float>(g.heatMilli) / static_cast<float>(cap);
+	f.heatPct = static_cast<int>(f.heatFrac * 100.0f + 0.5f);
+	f.shutdown = g.shutdown;
+	f.hasJets = me->canJump(); f.inFlight = me->inJump;
+	f.throttle = std::fabs(g.state.throttle); f.reverse = g.state.throttle < 0.0f;
+	f.kph = mpsToKph(actualMps(me, 1.0f / 30.0f));
+	f.numGroups = kNumGroups;
+	f.nWeapons = std::min(g.groups.n, 16);
+	for (int i = 0; i < f.nWeapons; ++i) {
+		fillMw4Weapon(f.weapons[i], me, me->numOther + i);
+		f.weapons[i].groupMask = g.groups.mask[i];
+		if (g.tick - g.lastFireTick < 30 && f.firingGroup < 0 && !f.weapons[i].dead && f.weapons[i].fill < 1.0f)   // the group of a weapon still recycling from a recent shot
+			for (int q = 0; q < kNumGroups; ++q) if (g.groups.mask[i] & (1u << q)) { f.firingGroup = q; break; }
+	}
+	for (int i = 0; i < ObjectManager->numMechs && f.nLance < 8; ++i) {
+		BattleMech* m = ObjectManager->getMech(i);
+		if (!m || !Team::home || m->getTeamId() != Team::home->getId()) continue;
+		Mw4Roster& r = f.lance[f.nLance++];
+		MechWarriorPtr pl = m->getPilot();
+		std::snprintf(r.name, sizeof r.name, "%.15s", pl && pl->getName() ? pl->getName() : "");
+		std::snprintf(r.mech, sizeof r.mech, "%.15s", m->getVariantName() ? m->getVariantName() : "MECH");
+		r.me = m == me; r.dead = m->isDestroyed();
+	}
+	GameObjectPtr shown = g.lockTarget ? g.lockTarget : g.aimTarget;
+	f.hasTarget = shown != nullptr; f.targetLocked = g.lockTarget != nullptr;
+	f.targetMeters = g.lockTarget ? g.lockMeters : g.aimMeters;
+	if (shown) {
+		std::snprintf(f.targetName, sizeof f.targetName, "%.31s", shown->getName() ? shown->getName() : "TARGET");
+		if (BattleMech* tm = dynamic_cast<BattleMech*>(shown)) {
+			std::snprintf(f.targetName, sizeof f.targetName, "%.31s", tm->getIfaceName() ? tm->getIfaceName() : "MECH");
+			fillMw4Doll(f.targetDoll, iconFor(s_tgtIcon, tm), false);
+			f.nTargetWeapons = static_cast<int>(std::min<long>(tm->numWeapons, 8));
+			for (int i = 0; i < f.nTargetWeapons; ++i) fillMw4Weapon(f.targetWeapons[i], tm, tm->numOther + i);
+		}
+	}
+	std::snprintf(f.ownName, sizeof f.ownName, "%.31s", me->getIfaceName() ? me->getIfaceName() : "MECH");
+	fillMw4Doll(f.ownFront, iconFor(s_ownIcon, me), false);
+	static const int kFront[8] = {MECH_ARMOR_LOCATION_HEAD, MECH_ARMOR_LOCATION_CTORSO, MECH_ARMOR_LOCATION_LTORSO, MECH_ARMOR_LOCATION_RTORSO, MECH_ARMOR_LOCATION_LARM, MECH_ARMOR_LOCATION_RARM, MECH_ARMOR_LOCATION_LLEG, MECH_ARMOR_LOCATION_RLEG};
+	static const int kRear[8] = {-1, MECH_ARMOR_LOCATION_RCTORSO, MECH_ARMOR_LOCATION_RLTORSO, MECH_ARMOR_LOCATION_RRTORSO, -1, -1, -1, -1};
+	for (int i = 0; i < 8; ++i) {
+		f.armorFront[i] = armorFrac(me, kFront[i]);
+		if (kRear[i] >= 0) f.armorRear[i] = armorFrac(me, kRear[i]);
+	}
+	f.retX = ret.x; f.retY = ret.y;
+	f.torsoDeg = g.state.torsoDeg; f.torsoLimitDeg = g.torsoLimitDeg; f.pitchNorm = g.pitchNorm;
+	f.aimValid = g.aimValid; f.aimMeters = g.aimMeters; f.aimBears = g.aimBears;
+	f.locked = lockOn; f.lockX0 = lockBox.x; f.lockY0 = lockBox.y; f.lockX1 = lockBox.z; f.lockY1 = lockBox.w;
+	f.missileLock = g.mlock.locked; f.noLock = g.tick - g.noLockTick < 20; f.blocked = g.blocked;
+	drawMw4Hud(dl, org.x, org.y, Wv, Hv, f);
+	if (g.tick - g.orderMsgTick < 90 && g.orderMsgOrder != LanceOrder::None) {   // the lance order just given, confirmed under the heading strip
+		const char* what = g.orderMsgOrder == LanceOrder::Follow ? "FOLLOW ME" : g.orderMsgOrder == LanceOrder::Move ? "MOVE TO RETICLE" : g.orderMsgOrder == LanceOrder::Attack ? "ATTACK MY LOCK" : "HOLD POSITION";
+		const Mw4Layout L = makeMw4Layout(Wv, Hv, f.nWeapons);
+		const float fz = 16.0f * L.u;
+		const ImVec2 sz = ImGui::GetFont()->CalcTextSizeA(fz, 1e9f, 0.0f, what);
+		dl->AddText(ImGui::GetFont(), fz, ImVec2(org.x + L.heading.x + (L.heading.w - sz.x) * 0.5f, org.y + L.heading.y + L.heading.h + 4.0f * L.u), g.orderMsgSent < 0 ? IM_COL32(255, 130, 100, 245) : IM_COL32(110, 255, 110, 245), what);
+	}
+}
+
 void drawHud(GameTacMap* radarSource) {
 	if (s_hudLive) validateSessionPresentation();   // without a mech the tick may be in flight (early kick): the session is the tick's
 	// The pilot HUD lives in ImGui's foreground draw list, which is drawn after every ImGui window: over the in-mission menu and its
@@ -1647,6 +1772,21 @@ void drawHud(GameTacMap* radarSource) {
 			if (++s_n % 20 == 0)
 				mc2::fmt::print_out("[PILOT v1] event=reticle_dbg view={} W={:.0f} H={:.0f} ret={:.1f},{:.1f} mouse={:.1f},{:.1f} axis={:.1f},{:.1f} aimValid={} aimM={:.1f}\n", static_cast<int>(g.view), W, H, c.x - vp->Pos.x, c.y - vp->Pos.y, m.x - vp->Pos.x, m.y - vp->Pos.y, ctr.x - vp->Pos.x, ctr.y - vp->Pos.y, g.aimValid ? 1 : 0, g.aimMeters);
 		}
+	}
+	if (mw4DisplayWanted()) {   // the MechWarrior 4 display replaces the standard panels whole (pilot_hud_mw4.cpp)
+		bool lockOn = false;
+		ImVec4 box(0, 0, 0, 0);
+		if (g.lockTarget) {
+			const glm::vec3 tp = g.lockTarget->getPosition();
+			ImVec2 foot, head;
+			glm::vec3 hp = tp; hp.z += 2.0f * kMechSphereMeters * worldUnitsPerMeter * 0.85f;
+			if (toScreen(tp, foot) && toScreen(hp, head)) {
+				const float hh = std::max(std::fabs(foot.y - head.y), 18.0f * u), top = std::min(foot.y, head.y), hw = hh * 0.55f;
+				lockOn = true; box = ImVec4(foot.x - hw, top, foot.x + hw, top + hh);
+			}
+		}
+		drawMw4Display(dl, org, Wv, Hv, c, lockOn, box);
+		return;
 	}
 	const float r = 14.0f * u, gap = 5.0f * u, arm = 12.0f * u;
 	auto line2 = [&](ImVec2 a, ImVec2 b, ImU32 cc, float th) { dl->AddLine(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x + 1, b.y + 1), shadow, th + 1.0f); dl->AddLine(a, b, cc, th); };
