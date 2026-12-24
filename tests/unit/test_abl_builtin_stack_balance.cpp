@@ -607,16 +607,17 @@ TEST_CASE("g06 integer pointers modify script storage") {
 
 // Faulty scripts: each one is stopped or refused, and the game goes on.
 TEST_CASE("faulty ABL scripts end cleanly") {
-    // Runs the script twice; the value of its first static integer, or -1 when the compile refuses it.
-    const auto play = [](std::string text) {
+    // Runs the script (twice); the value of its first static integer, or -1 when the compile refuses it.
+    int result = 0;   // what the module returned
+    const auto play = [&](std::string text, int runs = 2) {
         Fixture fixture;
         fixture.sources["m.abl"] = std::move(text);
         const int handle = ABLi_preProcess("m.abl");
         if (handle < 0) return -1;
         ABLModule m;
         REQUIRE(m.init(handle) == ABL_NO_ERR);
-        m.execute();
-        m.execute();
+        for (int run = 0; run < runs; ++run) m.execute();
+        result = m.getInteger();
         return static_cast<int>(m.getStaticData()[0].integer);
     };
     const auto body = [](const std::string& code) { return "module m;\nvar static integer a;\nstatic integer i;\nstatic integer[4] list;\ncode\n" + code + "\nendmodule.\n"; };
@@ -625,6 +626,10 @@ TEST_CASE("faulty ABL scripts end cleanly") {
     CHECK(play(body("for i = 1 to 2147483000 do a = 1; endfor;\na = 7;")) == 7);
     CHECK(play(body("i = 4;\nlist[i] = 8;\ni = -1;\na = list[0] + list[i];")) == 16);
     CHECK(play("module m;\nvar static integer a;\nfunction f;\ncode\nf;\nendfunction;\ncode\na = 3;\nf;\na = 4;\nendmodule.\n") == 3);
+    CHECK(result == 0);   // 1 from a mission brain would mean "mission lost"
+    // Good first run, then five failing ones: the last good result stays and the script is not switched off.
+    CHECK(play("module m : integer;\nvar static integer a;\nfunction f;\ncode\nf;\nendfunction;\ncode\na = a + 1;\nif (a > 1) then\nf;\nendif;\nreturn (7);\nendmodule.\n", 6) == 6);
+    CHECK(result == 7);
 
     const std::string fsm = "fsm m : integer;\nvar static integer a;\n";
     CHECK(play(fsm + "state start;\ncode\na = a + 1;\ntransback;\nendstate;\nendfsm.\n") == 2);

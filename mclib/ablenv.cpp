@@ -1092,7 +1092,7 @@ static void ablReportSkippedErroredModule (long handle, mc2::czstring fileName, 
 }
 
 // Stock keys the game's file-open callback redirected to the AI-rule profile (ABLi_noteProfileSource). Only a module compiled
-// from the profile is quarantined: a stock mission or warrior script keeps the shipped path, so stock AI behaviour is unchanged.
+// from the profile is quarantined: a stock mission or warrior script that overflows the stack only loses that one run.
 static std::set<std::string>& profileSources (void) {
 	static std::set<std::string> sources;
 	return sources;
@@ -1242,7 +1242,9 @@ long ABLModule::execute (ABLParamPtr paramList) try {
 	quarantine.noteSuccess();
 	return(g_ablExec->execStatementCount);	
 } catch (const ABLRuntimeFailure& error) {
-	// Of a stock script only the stack-overflow throw reaches here: that one script stops, the game goes on.
+	// Of a stock script only the stack-overflow throw reaches here: this run ends. Its last result stays (a mission brain's
+	// result is the mission's: 1 would mean lost) and it runs again next time, as after a load.
+	if (!profileSource(ModuleRegistry[handle].fileName)) return 0;
 	return stopAfterRuntimeError(error.what());
 }
 
@@ -1394,7 +1396,9 @@ long ABLModule::execute (ABLParamPtr moduleParamList, SymTableNodePtr functionId
 	quarantine.noteSuccess();
 	return(g_ablExec->execStatementCount);	
 } catch (const ABLRuntimeFailure& error) {
-	// Of a stock script only the stack-overflow throw reaches here: that one script stops, the game goes on.
+	// Of a stock script only the stack-overflow throw reaches here: this run ends. Its last result stays (a mission brain's
+	// result is the mission's: 1 would mean lost) and it runs again next time, as after a load.
+	if (!profileSource(ModuleRegistry[handle].fileName)) return 0;
 	return stopAfterRuntimeError(error.what());
 }
 
