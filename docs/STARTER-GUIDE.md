@@ -51,19 +51,12 @@ playing, and is honest about what works and what isn't fully verified yet.
    folder that contains `data/` and/or the `.fst` archives).
 2. Install Python 3.14 or newer and Pillow (`py -3 -m pip install Pillow`).
 3. From the game folder run `py -3 tools/import_campaign.py "SOURCE" --deploy .`.
-   Linux: use `python3` in place of `py -3`. `--dry-run` previews, `--force` reimports,
-   Ctrl+C cancels. Read warnings and missing-file counts before playing.
+   Linux: use `python3` in place of `py -3`. Ctrl+C cancels. Read warnings and missing-file counts before playing.
 4. Start the game: the new campaign appears under **New Campaign**.
    Legacy installer EXEs must first be extracted/installed into a separate source folder.
 
-After importing, you can sanity-check assets without launching:
-
-```
-py -3 scripts/verify_campaign_assets.py --all          # uses $MC2_DEPLOY_DIR, or pass --deploy <build folder>
-```
-
-This reports any mission missing its colormap (→ black terrain) or any campaign missing
-its pilot roster. All-OK means it's ready to play.
+After importing, press **Refresh** in the campaign picker and start the campaign. Black terrain means a mission is
+missing its colormap; import that campaign again from its original install.
 
 ---
 
@@ -113,11 +106,10 @@ These are cosmetic or edge-case items — campaigns are playable despite them:
 ## 8. Troubleshooting
 
 - **Black terrain on a campaign** → that campaign is missing its colormaps. Re-import it
-  (section 4) from its original install; run `verify_campaign_assets.py` to confirm.
+  (section 4) from its original install.
 - **Generic/wrong mech icons** → re-import the campaign (its icon atlas wasn't carried in).
 - **A campaign crashes on mission load** → if it's Exodus (or a campaign with known-corrupt
   scripts), set `MC2_ABL_SKIP_ERRORED_MODULES=1`. Otherwise capture the crash and report.
-- **Scripts can't find the build** → set `MC2_DEPLOY_DIR` to your build folder, or pass
-  `--deploy <folder>` (the tools are path-agnostic; nothing is hardcoded to one machine).
+- **The import tool can't find the game** → pass `--deploy <folder>`, the folder that holds `mc2.exe`.
 - **Stale after an update** → close the game fully before re-deploying/importing (a running
   `mc2.exe` can't be overwritten).

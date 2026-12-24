@@ -16,10 +16,10 @@ Source FBX never modified. Atlas reference GLB (raw bind) never modified.
 
 Usage:
   py -3 convert_all_bt2018.py \
-    --fbx2gltf C:/Users/Joe/Downloads/FBX2glTF-windows-x64.exe \
-    --dump     A:/Games/mc2-opengl/BattleTech_2018_Dump \
-    --out      A:/Games/mc2-opengl/MC2Conversions \
-    --deploy   A:/Games/mc2-opengl/releases/mc2-win64-v0.5.0/data/tgl \
+    --fbx2gltf C:/path/to/FBX2glTF-windows-x64.exe \
+    --dump     "C:/path/to/BattleTech export" \
+    --out      C:/path/to/conversions \
+    --deploy   C:/path/to/mc2/data/tgl \
     [--force] [--only marauder,warhammer]
 """
 import argparse

@@ -139,13 +139,7 @@ The result is `build64-ninja/mc2.exe`. [BUILD-WIN.md](BUILD-WIN.md) covers the V
 
 ### Deploy
 
-The game runs from a separate game folder, not the source tree. The exe and the compiled shaders must match, so copy them only with `scripts/deploy_payload.py`. It copies the exe, the shaders and the rest of the payload and checks the result against a manifest. Commit first: the exe records the commit it was built from.
-
-```bat
-py -3 scripts/deploy_payload.py <game folder> --target game --ninja --allow-new-target
-```
-
-Leave out `--ninja` for a Visual Studio build. `--allow-new-target` accepts a folder the script has not seen before. `--shaders-only` redeploys only the shaders.
+The game runs from a separate game folder, not the source tree. The exe and the compiled shaders must match, so copy them together: `mc2.exe` and the whole `shaders/vulkan` folder from the same build into the game folder. Commit first: the exe records the commit it was built from.
 
 ### Run
 
