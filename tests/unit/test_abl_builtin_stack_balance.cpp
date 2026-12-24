@@ -604,3 +604,45 @@ TEST_CASE("g06 integer pointers modify script storage") {
     CHECK(m.getStaticData()[1].integer == -31);
     CHECK(m.getStaticData()[2].integer == 92);
 }
+
+// Faulty scripts: each one is stopped or refused, and the game goes on.
+TEST_CASE("faulty ABL scripts end cleanly") {
+    // Runs the script twice; the value of its first static integer, or -1 when the compile refuses it.
+    const auto play = [](std::string text) {
+        Fixture fixture;
+        fixture.sources["m.abl"] = std::move(text);
+        const int handle = ABLi_preProcess("m.abl");
+        if (handle < 0) return -1;
+        ABLModule m;
+        REQUIRE(m.init(handle) == ABL_NO_ERR);
+        m.execute();
+        m.execute();
+        return static_cast<int>(m.getStaticData()[0].integer);
+    };
+    const auto body = [](const std::string& code) { return "module m;\nvar static integer a;\nstatic integer i;\nstatic integer[4] list;\ncode\n" + code + "\nendmodule.\n"; };
+    CHECK(play(body("while (1 == 1) do i = 1; endwhile;\na = 5;")) == 5);
+    CHECK(play(body("repeat i = 1; until (1 == 2);\na = 6;")) == 6);
+    CHECK(play(body("for i = 1 to 2147483000 do a = 1; endfor;\na = 7;")) == 7);
+    CHECK(play(body("i = 4;\nlist[i] = 8;\ni = -1;\na = list[0] + list[i];")) == 16);
+    CHECK(play("module m;\nvar static integer a;\nfunction f;\ncode\nf;\nendfunction;\ncode\na = 3;\nf;\na = 4;\nendmodule.\n") == 3);
+
+    const std::string fsm = "fsm m : integer;\nvar static integer a;\n";
+    CHECK(play(fsm + "state start;\ncode\na = a + 1;\ntransback;\nendstate;\nendfsm.\n") == 2);
+    CHECK(play(fsm + "state start;\ncode\na = a + 1;\ntrans nowhere;\nendstate;\nendfsm.\n") == 2);
+    CHECK(play(fsm + "state first;\ncode\na = 1;\nendstate;\nendfsm.\n") == 0);
+    const auto states = [&](int count) {
+        std::string text = fsm;
+        for (int s = 1; s < count; ++s) text += "state s" + std::to_string(s) + ";\ncode\na = " + std::to_string(s) + ";\nendstate;\n";
+        return text + "state start;\ncode\ntrans s" + std::to_string(count - 1) + ";\nendstate;\nendfsm.\n";
+    };
+    CHECK(play(states(12)) == 11);
+    CHECK(play(states(127)) == 126);
+    CHECK(play(states(128)) == -1);
+
+    std::string open = "a = \"";
+    for (int line = 0; line < 100; ++line) open += std::string(99, 'x') + '\n';
+    CHECK(play(body(open)) == -1);
+    CHECK(play(body("a = " + std::string(200, '(') + "9" + std::string(200, ')') + ";")) == 9);
+    CHECK(play(body("a = " + std::string(300, '(') + "9" + std::string(300, ')') + ";")) == -1);
+    CHECK(play("module m;\nvar static integer a;\nstatic integer[10000000] list;\ncode\na = 1;\nendmodule.\n") == -1);
+}

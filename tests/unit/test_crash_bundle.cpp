@@ -66,10 +66,13 @@ TEST_CASE("crash-bundle/profile scrub stops at a path separator") {
         REQUIRE(writer.init((dir / "j.jsonl").string()));
         writer.savePoint("a", "C:\\Users\\Joe\\save.fit");
         writer.savePoint("b", "C:\\Users\\Joel\\save.fit");
+        writer.image("big.tga", std::string(70000, 'x').data(), 70000);
     }
     std::ifstream in(dir / "j.jsonl", std::ios::binary);
     const std::string text{std::istreambuf_iterator<char>(in), {}};
     CHECK(text.find("%USERPROFILE%\\\\save.fit") != std::string::npos);
     CHECK(text.find("C:\\\\Users\\\\Joel\\\\save.fit") != std::string::npos);
+    const std::string prefix(65536, 'x');   // the hash covers the first 64 KiB, "bytes" the whole file
+    CHECK(text.find(std::format("\"hash\":\"{:016x}\",\"bytes\":70000", mc2::crash::hash(prefix.data(), prefix.size()))) != std::string::npos);
 }
 #endif

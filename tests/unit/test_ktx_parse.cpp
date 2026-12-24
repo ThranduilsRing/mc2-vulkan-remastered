@@ -427,9 +427,7 @@ TEST_CASE("ktx2: packed textures decode to their source pixels (PACK_ROUNDTRIP_D
 TEST_CASE("ktx2 legacy rebuild: a BC5 / BC7 recook hands legacy readers decoded TGA pixels") {
     // "MC2SRC\0tga 32 8" is the marker the packer keeps from the lossless original: a TGA, 32 bits per pixel,
     // descriptor 8 (tools/assets/pack_assets.py writes f'tga {bpp} {desc}').
-    for (uint32_t fmt : {141u, 145u}) {
-        auto file = makeKtx2(fmt, 4, 4, 16);
-        const std::string kv = std::string("MC2SRC\0tga 32 8", 15) + '\0';
+    const auto addMarker = [](std::vector<uint8_t>& file, const std::string& kv) {
         std::vector<uint8_t> kvd(4 + kv.size());
         putU32(kvd, 0, (uint32_t)kv.size());
         std::memcpy(kvd.data() + 4, kv.data(), kv.size());
@@ -437,6 +435,10 @@ TEST_CASE("ktx2 legacy rebuild: a BC5 / BC7 recook hands legacy readers decoded 
         putU32(file, 56, (uint32_t)file.size());
         putU32(file, 60, (uint32_t)kvd.size());
         file.insert(file.end(), kvd.begin(), kvd.end());
+    };
+    for (uint32_t fmt : {141u, 145u}) {
+        auto file = makeKtx2(fmt, 4, 4, 16);
+        addMarker(file, std::string("MC2SRC\0tga 32 8", 15) + '\0');
         const auto tga = mc2::vfs::legacyBytesFromKtx2(file);
         REQUIRE(tga);
         REQUIRE(tga->size() == 18 + 4 * 4 * 4);
@@ -444,4 +446,12 @@ TEST_CASE("ktx2 legacy rebuild: a BC5 / BC7 recook hands legacy readers decoded 
         CHECK((*tga)[12] == 4);
         CHECK((*tga)[16] == 32);
     }
+    // A 3 x 2 RGB picture becomes a PNG with stored rows; checksums from Python's zlib.
+    auto rgb = makeKtx2(37, 3, 2, 24);
+    addMarker(rgb, std::string("MC2SRC\0jpg 3 0", 14) + '\0');
+    const auto png = mc2::vfs::legacyBytesFromKtx2(rgb);
+    REQUIRE(png);
+    REQUIRE(png->size() == 88);
+    const uint8_t tail[] = {0x3f, 0x5c, 0x06, 0x55, 0xa0, 0x1f, 0xb1, 0x0a, 0, 0, 0, 0, 'I', 'E', 'N', 'D', 0xae, 0x42, 0x60, 0x82};
+    CHECK(std::equal(std::begin(tail), std::end(tail), png->end() - 20));
 }
