@@ -781,6 +781,7 @@ target_sources(mc2_tests PRIVATE
     test_alert_pings.cpp  # ACCESS-06: tactical-map alert pings for calls for help: which calls, life, pulse, bound (header-only code/alert_pings.h)
     test_mech_texname_harness.cpp
     test_icon_atlas_harness.cpp
+    test_mechicon_damage.cpp  # MECHICON-DAMAGE: a damaged part colours its whole body on stock, enlarged and shrunk icons (header-only code/unit_icon_map.h)
     test_timing_math_harness.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/utils/timing.cpp  # the engine clock over the platform counter
     test_job_system_harness.cpp

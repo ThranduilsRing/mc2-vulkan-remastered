@@ -14,6 +14,7 @@ MechIcon.cpp			: Implementation of the MechIcon component.
 #include"mechicon.h"
 #include "icon_registry.h"
 #include "mechicon_package_hud.h"
+#include "unit_icon_map.h"
 #include <mdspan>
 #include <optional>
 #include <vector>
@@ -137,6 +138,21 @@ static void carveDamageGaps( DWORD* dest, long pitch, int w, int h, const DWORD 
 		}
 	for ( const auto& [y, x] : cut )
 		px[y, x] = 0;
+}
+
+// One part map per icon slot, made when the slot's icon is blitted; damage states are painted from it.
+static std::map<unsigned long, unit_icon_map::PartMap> s_partMaps;
+
+static const uint32_t (*mapColors( const DWORD (*colors)[3] ))[3]
+{
+	return reinterpret_cast<const uint32_t (*)[3]>( colors );
+}
+
+static void paintDamagePart( unsigned long index, DWORD* dest, long pitch, int part, int state, const DWORD (*colors)[3] )
+{
+	const auto it = s_partMaps.find( index );
+	if ( it != s_partMaps.end() )
+		unit_icon_map::paintPart( it->second, reinterpret_cast<uint32_t*>( dest ), pitch, part, state, mapColors( colors ) );
 }
 
 ForceGroupIcon::AnimationInfo ForceGroupIcon::animationInfos[NUM_DEATH_INFOS] =
@@ -352,6 +368,7 @@ void MechIcon::setDrawBack(bool bSet)
         unit_icons::blit(hudSheet(false), unit->getIconPictureIndex(), true,
                          reinterpret_cast<uint32_t*>(dest), page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY),
                          iconAppearanceName(unit));
+    auto rearMap = unit_icon_map::build(reinterpret_cast<const uint32_t*>(dest), page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), mapColors(damageColors));
     std::mdspan<DWORD, std::dextents<size_t, 2>> pixels(page.pTexture, page.Height, page.Width);
     // Only the rear torso colours belong in the back paperdoll.
     for (int y = 0; y < unitIconY; ++y)
@@ -363,13 +380,17 @@ void MechIcon::setDrawBack(bool bSet)
             const long pa = static_cast<long>(pixel >> 24), pr = (pixel >> 16) & 0xff, pg = (pixel >> 8) & 0xff, pb = pixel & 0xff;
             const bool grey = pr < 0x70 && std::abs(pr - pg) <= 6 && std::abs(pg - pb) <= 6;
             const bool magenta = pr > 0xc0 && pb > 0xc0 && pg < 0x40;
-            bool draw = pa >= 0x40 && ( grey || magenta );
+            // A blended pixel of the torso (a scaled icon) belongs to it as well: it has a part in the map.
+            const bool torso = rearMap.part[static_cast<size_t>(y) * rearMap.width + x] != unit_icon_map::kNoPart;
+            bool draw = (pa >= 0x40 && ( grey || magenta )) || torso;
             for (int ci = 0; ci < 3; ++ci) {
                 const long first = (damageColors[0][ci] >> 16) + 4;
                 if (static_cast<long>(pixel >> 16) >= first && static_cast<long>(pixel >> 16) <= first + 3) draw = true;
             }
             if (!draw) pixel = 0;
         }
+    unit_icon_map::recapture(rearMap, reinterpret_cast<const uint32_t*>(dest), page.Width);
+    s_partMaps[backDamageIndex] = std::move(rearMap);
     gos_UnLockTexture(handle);
 }
 
@@ -435,6 +456,7 @@ bool MechIcon::init( long whichIndex )
         unit_icons::blit(hudSheet(false), whichIndex, false, reinterpret_cast<uint32_t*>(dest),
                          page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), iconAppearanceName(unit));
     carveDamageGaps(dest, page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), damageColors);
+    s_partMaps[damageIconIndex] = unit_icon_map::build(reinterpret_cast<const uint32_t*>(dest), page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), mapColors(damageColors));
     gos_UnLockTexture(handle);
 
 	for ( int i = 0; i < 5; ++i )
@@ -680,50 +702,8 @@ void MechIcon::doDraw( char* newDamage, char* oldDamage, unsigned long handle, u
             const auto textureHandle = unit_icons::damageTexture(index);
             TEXTUREPTR textureData = lockIconPage(textureHandle);
             if (!textureData.pTexture) continue;
-            DWORD* pLine = textureData.pTexture + rect.y * textureData.Width + rect.x;
-			DWORD* pChange = pLine;
-
-			DWORD oldColors[3];
-			DWORD newColors[3];
-
-			// find the colors we're looking for: those this side (front or back doll) last painted,
-			// not the front array's state
-			for ( int p = 0; p < 3; p++ )
-			{
-				int tmp = damageColors[oldDamage[i]][p];
-				int redVal = (tmp >> 16) & 0x000000ff;
-				redVal += i;
-				oldColors[p] = ( tmp & 0xff00ffff ) | (redVal << 16);
-
-				tmp = damageColors[newDamage[i]][p];
-				redVal = (tmp >> 16) & 0x000000ff;
-				redVal += i;
-				newColors[p] = ( tmp & 0xff00ffff ) | (redVal << 16);
-
-			}
-			
-			// look through the entire bitmap, changing old colors to new colors
-			for ( int k = 0; k < unitIconY; ++k )
-			{
-				pChange = pLine;
-				for ( int j = 0; j < unitIconX; ++j )
-				{
-
-					if ( (*pChange)&0xff000000 ) // not transparent
-					{
-						for (int p = 0; p < 3; p++ )
-						{
-							if ( oldColors[p] == *pChange )		
-							{
-								*pChange = newColors[p];
-							}
-						}
-					}
-					pChange++;
-
-				}
-				pLine += textureData.Width;				
-			}
+            // repaint the part from the icon's part map: every pixel of it, by its own brightness
+            paintDamagePart( index, textureData.pTexture + rect.y * textureData.Width + rect.x, textureData.Width, i, newDamage[i], damageColors );
 
 			gos_UnLockTexture(textureHandle);
 		}
@@ -1035,6 +1015,7 @@ bool VehicleIcon::init( Mover* pMover )
     if (!mechicon_package_hud::blit(pMover, unitIconX, unitIconY, false, dest, textureData.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY)))
         unit_icons::blit(hudSheet(true), pMover->getIconPictureIndex(), false, reinterpret_cast<uint32_t*>(dest),
                      textureData.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), iconAppearanceName(pMover));
+    s_partMaps[damageIconIndex] = unit_icon_map::build(reinterpret_cast<const uint32_t*>(dest), textureData.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), mapColors(damageColors));
     gos_UnLockTexture(textureHandle);
 	unit = pMover;
 
@@ -1117,47 +1098,7 @@ void VehicleIcon::update()
             const auto textureHandle = unit_icons::damageTexture(damageIconIndex);
             TEXTUREPTR textureData = lockIconPage(textureHandle);
             if (!textureData.pTexture) continue;
-            DWORD* pLine = textureData.pTexture + rect.y * textureData.Width + rect.x;
-			DWORD* pChange = pLine;
-
-			DWORD oldColors[3];
-			DWORD newColors[3];
-
-			for ( int p = 0; p < 3; p++ )
-			{
-				int tmp = damageColors[damage[i]][p];
-				int redVal = (tmp >> 16) & 0x000000ff;
-				redVal += i;
-				oldColors[p] = ( tmp & 0xff00ffff ) | (redVal << 16);
-
-				tmp = damageColors[newDamage[i]][p];
-				redVal = (tmp >> 16) & 0x000000ff;
-				redVal += i;
-				newColors[p] = ( tmp & 0xff00ffff ) | (redVal << 16);
-
-			}
-			
-	
-			for ( int k = 0; k < unitIconY; ++k )
-			{
-				pChange = pLine;
-				for ( int j = 0; j < unitIconX; ++j )
-				{
-					if ( (*pChange)&0xff000000 ) // not transparent
-					{
-						for ( int p = 0; p < 3; p++ )
-						{
-							if ( oldColors[p] == *pChange )		
-							{
-								*pChange = newColors[p];
-							}
-						}
-					}
-					pChange++;
-
-				}
-				pLine += textureData.Width;				
-			}
+            paintDamagePart( damageIconIndex, textureData.pTexture + rect.y * textureData.Width + rect.x, textureData.Width, i, newDamage[i], damageColors );
 
 			gos_UnLockTexture(textureHandle);
 		}
