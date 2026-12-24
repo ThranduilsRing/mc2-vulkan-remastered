@@ -542,16 +542,18 @@ namespace
     // The family probe (PlayerFrontEnd::isMc2xCampaign, registered by the front end): null in tools and tests = no family.
     bool (*g_campaignFamilyProbe)() = nullptr;
 
-    // Unit, building, weapon and component names (30000-34999) sit apart from menu and dialog texts.
+    // Names and help of units, buildings, weapons and components, and pilot names, sit apart from menu and dialog texts
+    // (30030-30199 are tooltips and stay with the base).
     bool IsNameId(long legacyId)
     {
-        return legacyId >= 30000 && legacyId < 35000;
+        return (legacyId >= 30200 && legacyId < 35000) || (legacyId >= 42000 && legacyId < 43000) ||
+               (legacyId >= 46000 && legacyId <= 46254);
     }
 
     // The id already has a real menu or dialog text (not the "undefined" placeholder) from the stock files or an earlier layer.
     bool BaseHasText(const CatalogState& state, long legacyId)
     {
-        // Names of units, buildings, weapons and components (30000-34999) belong to whoever has the real name: the stock
+        // Names and help texts of units, buildings, weapons, components and pilots (IsNameId) belong to whoever has the real name: the stock
         // rows there are often "NOT USED" or another game's wording, and the layer's own name must win.
         if (IsNameId(legacyId))
             return false;
@@ -628,6 +630,16 @@ namespace
         if (addOnly && record.legacyId > 0 && IsNameId(record.legacyId) && state.stockTaken && !SourceIsMC2Res(record.source) &&
             !IsUndefinedPlaceholder(record.text))
         {
+            // Only the stock row and alias give way; another mod's own entry stays.
+            const auto isStockOrAbsent = [&](const std::map<long, std::string>& now, const std::map<long, std::string>& stock)
+            {
+                const auto cur = now.find(record.legacyId);
+                const auto was = stock.find(record.legacyId);
+                return cur == now.end() || (was != stock.end() && cur->second == was->second);
+            };
+            if (!isStockOrAbsent(state.keyByLegacyAlias, state.stockAliasByLegacyId) ||
+                !isStockOrAbsent(state.keyByLegacyId, state.stockKeyByLegacyId))
+                return;
             state.keyByLegacyAlias.erase(record.legacyId);
             state.keyByLegacyId[record.legacyId] = record.key;
             state.legacySourceById[record.legacyId] = record.source;
