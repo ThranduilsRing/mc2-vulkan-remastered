@@ -94,6 +94,7 @@ class BldgAppearanceType : public AppearanceType
 		mc2::DrawnBox				drawnBox;			//Every shape, animation frame and joint angle this type can draw; for the view cull
 		bool						worldMarker = false;	//mc2WorldMarkerAppearance: drawn at the water level when that is higher
 		bool						cliffWall = false;	//MarbleCliff: registerStatic draws it on the cliff frame
+		bool						stoneBaseCut = false;	//1161: a stock stone whose flat base was left out (stone_base.h); a shape of only base draws nothing
 
 		long						numWeaponNodes;
 		NodeData					*nodeData;			//View of nodeDataStore
@@ -659,6 +660,7 @@ class TreeAppearanceType : public AppearanceType
 		long						treeRenderShapeLodCount;
 		bool						updatedTrees = false;
 		mc2::DrawnBox				drawnBox;			//Every shape this type can draw; for the view cull
+		bool						stoneBaseCut = false;	//1161: a stock stone loaded as a tree whose flat base was left out (see BldgAppearanceType)
 
 		std::unique_ptr<TG_TypeMultiShape> treeDmgShape;
         std::unique_ptr<TG_TypeMultiShape> treeDmgRenderShape;
