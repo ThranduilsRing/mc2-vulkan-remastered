@@ -723,8 +723,10 @@ void Session::open(bool hosting, std::string_view endpoint, Identity identity, S
         if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size()) port = 0;
     }
     ENetAddress address{};
-    if (!port || port > 65535 || enet_address_set_host_ip(&address, ip.c_str()) != 0 ||
-        (!hosting && address.host == ENET_HOST_ANY)) throw std::runtime_error("invalid MP endpoint (numeric IP:port required)");
+    // A guest may type a PC's name too; 255.255.255.255 asks the local network, and ENet takes the first waiting host that answers.
+    if (!port || port > 65535 ||
+        (enet_address_set_host_ip(&address, ip.c_str()) != 0 && (hosting || enet_address_set_host(&address, ip.c_str()) != 0)) ||
+        (!hosting && address.host == ENET_HOST_ANY)) throw std::runtime_error("invalid MP endpoint (IP:port or PC name:port required)");
     address.port = static_cast<enet_uint16>(port);
     impl_->host = enet_host_create(hosting ? &address : nullptr, 1, 2, 0, 0);
     if (!impl_->host) throw std::runtime_error("ENet host creation failed");
