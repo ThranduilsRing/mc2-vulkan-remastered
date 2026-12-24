@@ -61,3 +61,11 @@ TEST_CASE("#156 TechBrain: a real retreat, then a rally with no enemy in sight")
 	while (m.state != MoraleState::Steady && steps++ < 40) updateMorale(m, quiet, 1.0f);
 	CHECK(m.state == MoraleState::Steady);
 }
+
+TEST_CASE("#759 TechBrain: the goal plan repeating the order the unit follows is no new order") {
+	CHECK_FALSE(goalPlanWritesOrder(true, true, true, true));   // the same attack on the same target: left alone
+	CHECK(goalPlanWritesOrder(true, true, false, true));        // a new target
+	CHECK(goalPlanWritesOrder(true, false, true, true));        // another kind of order
+	CHECK(goalPlanWritesOrder(true, true, true, false));        // a move to another point
+	CHECK(goalPlanWritesOrder(false, true, true, true));        // stock AI writes it every step, as before
+}
