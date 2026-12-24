@@ -857,6 +857,9 @@ void Mission::loadGameSystemRanges(MissionLoadFrame& f) {
 	result = gameSystemFile->readIdFloatArray("OptimalRangePoints", OptimalRangePoints, 5);
 	gosASSERT(result == NO_ERR);
 
+	OrderRanges[0] = OrderRanges[1] = OrderRanges[2] = 0.0f;	// optional, as in Mission::init
+	gameSystemFile->readIdFloatArray("OrderRanges", OrderRanges, 3);
+
 	for (long i = 0; i < 5; i++)
 		for (long j = 0; j < 3; j++) {
 			OptimalRangePointInRange[i][j] = false;

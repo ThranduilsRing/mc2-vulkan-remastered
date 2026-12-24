@@ -76,6 +76,15 @@ TEST_CASE("92 applyWeaponSpan: a short band after a good load falls back to the 
     CHECK(band[1] == 100.f);
 }
 
+TEST_CASE("orderDistance: half the band without the key, the content's distance with it, never past the unit's own reach") {
+    const float medium[2] = {30.f, 120.f};
+    CHECK(mc2::caps::orderDistance(0.f, medium, 180.f) == 45.f);
+    CHECK(mc2::caps::orderDistance(0.f, medium, 10.f) == 45.f);   // MC2's rule does not look at the unit
+    CHECK(mc2::caps::orderDistance(140.f, medium, 216.f) == 140.f);
+    CHECK(mc2::caps::orderDistance(140.f, medium, 66.f) == 66.f);
+    CHECK(mc2::caps::orderDistance(140.f, medium, -8.f) == 140.f);   // no weapons
+}
+
 TEST_CASE("48b canvasMouseToScreen: the same scaled mouse for tabs and objective buttons, scale not 1") {
     const auto p = mc2::caps::canvasMouseToScreen(400, 300, 2.4f, 1.8f, 0.f, 0.f);
     CHECK(p.x == doctest::Approx(960.f));

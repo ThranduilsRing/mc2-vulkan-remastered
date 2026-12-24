@@ -191,6 +191,7 @@ extern long globalEnemySkills[4];
 extern long globalEnemyWeapons[4];
 extern float WeaponRanges[NUM_WEAPON_RANGE_TYPES][2];
 extern float OptimalRangePoints[NUM_WEAPON_RANGE_TYPES];
+extern float OrderRanges[3];
 extern bool OptimalRangePointInRange[NUM_WEAPON_RANGE_TYPES][3];
 extern float globalMissionValues[MAX_GLOBAL_MISSION_VALUES];
 extern glm::vec3 debugMechActorPosition[];

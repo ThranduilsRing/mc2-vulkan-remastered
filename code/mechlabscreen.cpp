@@ -51,11 +51,35 @@ static bool cheatInfiniteMoney() { const bool on = mc2::rules::campaignToggle("@
 
 namespace ml = mc2::mechlab_loc;
 // The weapon's real range as numbers, "min - max" in game units (MC2X shows e.g. "20 - 280"): its range class's span from
-// gamesys.fit [WeaponRanges] (compiled-in defaults until a mission loads them).
+// gamesys.fit [WeaponRanges], read again when other content is mounted: the last mission's bands may be another campaign's.
 #include "weapon_ranges.h"
+#include "mission_init_caps.h"
+#include "paths.h"
+extern float WeaponRanges[NUM_WEAPON_RANGE_TYPES][2];
+static void readMountedWeaponBands()
+{
+	static uint64_t readGen = ~0ull;
+	const uint64_t gen = mc2::vfs::generation();
+	if (readGen == gen) return;
+	readGen = gen;
+	FullPathFileName path;
+	path.init(missionPath, "gamesys", ".fit");
+	FitIniFile file;
+	if (file.open(path) != NO_ERR || file.seekBlock("WeaponRanges") != NO_ERR) return;
+	const std::pair<const char*, int> bands[] = {{"Short", WEAPON_RANGE_SHORT}, {"Medium", WEAPON_RANGE_MEDIUM}, {"Long", WEAPON_RANGE_LONG}};
+	for (const auto& [name, band] : bands)
+	{
+		float span[2] = {mc2::caps::kUnsetSpan, mc2::caps::kUnsetSpan};
+		const bool readOk = file.readIdFloatArray(name, span, 2) == NO_ERR;
+		if (!mc2::caps::weaponSpanLoaded(readOk, span)) continue;
+		WeaponRanges[band][0] = span[0];
+		WeaponRanges[band][1] = span[1];
+	}
+}
 static std::string weaponRangeNumbers(int rangeType, int masterId)
 {
 	if (rangeType < WEAPON_RANGE_SHORT || rangeType > WEAPON_RANGE_LONG) return {};
+	readMountedWeaponBands();
 	float lo = 0.0f, hi = 0.0f;
 	weaponBandWindow(masterId, rangeType, lo, hi);   // the band's window, or the Advanced rules' per-class reach for this weapon
 	return std::format("{:.0f} - {:.0f}", lo, hi);

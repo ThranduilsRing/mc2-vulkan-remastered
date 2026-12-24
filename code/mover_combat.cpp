@@ -11,6 +11,7 @@
 #include "mc2fmt.h"
 #include "score_sort.h"
 #include "component_rules.h"
+#include "mission_init_caps.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include <algorithm>
 #include <cmath>
@@ -995,13 +996,13 @@ float Mover::getOrderedFireRange (long* attackRange) {
 			orderedFireRange = getOptimalFireRange();
 			break;
 		case FIRERANGE_SHORT:
-			orderedFireRange = (WeaponRanges[WEAPON_RANGE_SHORT][1] - WeaponRanges[WEAPON_RANGE_SHORT][0])/2.0;
+			orderedFireRange = mc2::caps::orderDistance(OrderRanges[WEAPON_RANGE_SHORT], WeaponRanges[WEAPON_RANGE_SHORT], getMaxFireRange() - Terrain::metersPerCell);
 			break;
 		case FIRERANGE_MEDIUM:
-			orderedFireRange = (WeaponRanges[WEAPON_RANGE_MEDIUM][1] - WeaponRanges[WEAPON_RANGE_MEDIUM][0])/2.0;
+			orderedFireRange = mc2::caps::orderDistance(OrderRanges[WEAPON_RANGE_MEDIUM], WeaponRanges[WEAPON_RANGE_MEDIUM], getMaxFireRange() - Terrain::metersPerCell);
 			break;
 		case FIRERANGE_LONG:
-			orderedFireRange = (WeaponRanges[WEAPON_RANGE_LONG][1] - WeaponRanges[WEAPON_RANGE_LONG][0])/2.0;
+			orderedFireRange = mc2::caps::orderDistance(OrderRanges[WEAPON_RANGE_LONG], WeaponRanges[WEAPON_RANGE_LONG], getMaxFireRange() - Terrain::metersPerCell);
 			break;
 	}
 	return(orderedFireRange);
