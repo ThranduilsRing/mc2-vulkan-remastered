@@ -232,7 +232,7 @@ def _chassis_of(text):
     if not (ident and stem and pay):
         return None
     ident = ident[1].lower()
-    if ident.count(":") != 1 or ident.startswith("core:") or ident.startswith(":") or ident.endswith(":"):
+    if ident.startswith("core:") or not re.fullmatch(r"[a-z][a-z0-9_]{0,31}:[a-z][a-z0-9_]{0,63}", ident):  # qualified_id.h
         return None
     try:
         if float(pay[1]) <= 0:
