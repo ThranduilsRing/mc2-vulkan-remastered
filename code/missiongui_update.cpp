@@ -486,6 +486,7 @@ void MissionInterfaceManager::update (void)
 	if (questionUp)
 	{
 		userInput->setMouseCursor(mState_NORMAL);
+		userInput->dropPointerEvents();	// the command bar and the tac map read them too; the question has had its own
 		controlGui.update( isPaused() && !isPausedWithoutMenu(), false );
 		return;
 	}
