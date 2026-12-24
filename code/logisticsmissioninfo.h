@@ -63,7 +63,16 @@ class LogisticsMissionInfo
 		// (MC2_BOOT_TO_MISSION) to jump to any mission for logistics/icon capture
 		// without campaign progression. Sets currentStage + currentMission.
 		std::expected<void, long> setMissionAnyStage( mc2::czstring missionName );
-		void setMissionComplete( );
+		// pay = false completes the mission without its own C-Bills: a lost mission that is skipped (skipMission) pays nothing.
+		void setMissionComplete( bool pay = true );
+
+		// A lost mission may be left for the next one (item 1196). False when there is nothing to go on to: the last mission of the last
+		// stage, no current mission, a solo mission, a match, the career's home campaign.
+		bool				canSkipMission() const;
+		// Marks the current mission complete without a win and without pay, and notes it in getSkippedMissions(); false = refused, nothing changed.
+		bool				skipMission();
+		// The missions skipped so far: file names without ".fit", in the order skipped. The save lists them only when there are any.
+		const std::vector<std::string>&	getSkippedMissions() const { return skippedMissions; }
 
 		// The career's home campaign (data/campaign/mc2career.fit): its first slot is replaced in place by the contract's map. Roster, C-Bills and
 		// the second (hidden) slot stay, so the campaign is never a solo mission and never over. Refused, with nothing changed, on any other
@@ -268,6 +277,7 @@ class LogisticsMissionInfo
 		bool					finishedAtLoad = false;	// load() saw a Group at or past groupCount
 		bool					rulesHaveAi = false;	// the loaded save recorded the AI mode
 		dropweight::Ledger		dropWeight;	// bought +5 t steps for one mission; saved only when > 0
+		std::vector<std::string>	skippedMissions;	// file names without ".fit", in the order skipped; saved only when there are any
 
 		void					clear();
 		bool					bMultiplayer;

@@ -4,6 +4,7 @@
 #include "career_content.h"
 #include "mc2fmt.h"
 #include "mc2str.h"
+#include <algorithm>
 
 
 long LogisticsMissionInfo::getAvailableMissions( const char** missions, int& numberOfEm )
@@ -373,7 +374,7 @@ long LogisticsMissionInfo::getCurrentMissionId( )
 	return missionId;
 }
 
-void LogisticsMissionInfo::setMissionComplete( )
+void LogisticsMissionInfo::setMissionComplete( bool pay )
 {
 	if ( currentStage >= groupCount )
 	{
@@ -387,7 +388,7 @@ void LogisticsMissionInfo::setMissionComplete( )
 	dropWeight = {};	// bought drop weight was for the mission just finished
 
 	MissionGroup* pGroup = &groups[currentStage];
-	if ( pGroup && currentMission > -1 )
+	if ( pay && pGroup && currentMission > -1 )	// a skipped mission (skipMission) leaves its C-Bills unpaid
 	{
 		CBills += pGroup->mission(currentMission)->additionalCBills;
 	}
@@ -457,4 +458,42 @@ void LogisticsMissionInfo::setMissionComplete( )
 	{
 		currentMissionName = groups[currentStage].mission(currentMission)->fileName;
 	}
+}
+
+bool LogisticsMissionInfo::canSkipMission() const
+{
+	if ( !groups || bMultiplayer || isHomeCampaign() || currentStage < 0 || currentStage >= groupCount || currentMission < 0 )
+		return false;
+	const MissionGroup& group = groups[currentStage];
+	if ( !group.at( currentMission ) )
+		return false;
+	if ( currentStage + 1 < groupCount )
+		return true;	// the next stage waits
+
+	// The last stage: as after a win, it ends when enough missions are done and no mandatory one is left. A skip must leave something to go on to.
+	long done = 0, index = 0;
+	bool mandatoryLeft = false, openLeft = false;
+	for ( const auto& info : group.infos )
+	{
+		if ( index++ == currentMission || info->completed )
+			done++;
+		else
+		{
+			openLeft = true;
+			if ( info->mandatory )
+				mandatoryLeft = true;
+		}
+	}
+	return openLeft && ( done < group.numberToBeCompleted || mandatoryLeft );
+}
+
+bool LogisticsMissionInfo::skipMission()
+{
+	if ( !canSkipMission() )
+		return false;
+	const std::string name = mc2::str::erase_first( currentMissionName, ".fit" );
+	if ( !name.empty() && std::ranges::find( skippedMissions, name ) == skippedMissions.end() )
+		skippedMissions.push_back( name );
+	setMissionComplete( false );
+	return true;
 }
