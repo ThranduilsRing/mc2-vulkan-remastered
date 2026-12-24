@@ -646,6 +646,8 @@ void Mission::updateMissionTest(bool report) {
                 captureObjective = order.capture;
                 location = building->getPosition();
             }
+            else if (route[missionRoute.index].order == mc2::player::LegOrder::Area)
+                location = glm::vec3(route[missionRoute.index].x, route[missionRoute.index].y, 0.0f);   // the squads walk into the area, not to the objective's marker (0,0)
         }
     }
     // Stable four-unit squads survive casualties; support units follow the nearest squad.
