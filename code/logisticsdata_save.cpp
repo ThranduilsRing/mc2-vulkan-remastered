@@ -1220,6 +1220,19 @@ std::optional<std::reference_wrapper<LogisticsVariant>> LogisticsData::getVarian
 	return std::nullopt;
 }
 
+LogisticsVariant* LogisticsData::variantOfFile( std::string_view stem, int number )
+{
+	LogisticsVariant* first = nullptr;
+	int seen = 0;
+	for ( auto& variant : variants )
+	{
+		if ( !variant->isDesignerMech() || !mc2::str::iequals( mc2::str::file_stem( variant->getFileName() ), stem ) ) continue;
+		if ( seen++ == number ) return variant.get();
+		if ( !first ) first = variant.get();
+	}
+	return first;
+}
+
 LogisticsVariant* LogisticsData::variantByFitID( long fitID, bool vehicle )
 {
 	for (auto& variant : variants)

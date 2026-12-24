@@ -128,6 +128,7 @@ public:
 	bool				canAddMechToForceGroup( LogisticsMech* pMech );
 	// Salvaged ground vehicles and infantry are held in a stockpile, never in the mech inventory (owner 11-27).
 	void stockVehicle( LogisticsVariant* pVar );
+	LogisticsVariant* variantOfFile( std::string_view stem, int number );	// number-th variant of a chassis file, else its first; null = no such file
 	LogisticsVariant* variantByFitID( long fitID, bool vehicle );
 	LogisticsVariant* vehicleVariantByFitID( long fitID ) { return variantByFitID( fitID, true ); }
 	int vehiclesInInventory() const;

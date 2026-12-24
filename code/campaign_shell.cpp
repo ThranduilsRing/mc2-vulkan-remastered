@@ -24,6 +24,7 @@
 #include "prefs.h"
 #include "mc2str.h"
 #include "mc2fmt.h"
+#include "utils/mc2log.h"
 #include "texture_assets.h"
 #include "../GuiRuntime/GuiRuntime.h"
 #include "../res/resource.h"
@@ -699,9 +700,8 @@ void grantStart()
 		while ( !v && !wanted.empty() )
 		{
 			const auto bar = wanted.find( '|' );
-			const std::string file = PATH_SEPARATOR + wanted.substr( 0, bar ) + ".csv";
-			v = ld->getVariant( file.c_str(), static_cast<int>( f.num( "Variant" + std::to_string( i ), 0 ) ) ).transform( []( auto ref ) { return &ref.get(); } ).value_or( nullptr );
-			if ( !v ) v = ld->getVariant( file.c_str(), 0 ).transform( []( auto ref ) { return &ref.get(); } ).value_or( nullptr );
+			v = ld->variantOfFile( std::string_view( wanted ).substr( 0, bar ), static_cast<int>( f.num( "Variant" + std::to_string( i ), 0 ) ) );
+			if ( !v ) MC2_LOG(Core, Warn, "campaign start: no chassis file {}", wanted.substr( 0, bar ));
 			wanted = bar == wanted.npos ? std::string() : wanted.substr( bar + 1 );
 		}
 		if ( !v ) continue;
