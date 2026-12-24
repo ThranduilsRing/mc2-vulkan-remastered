@@ -25,7 +25,7 @@ from .fst import Mc1Fst
 from .geom import world_to_cell
 from .mission_src import read_mission
 from .obj import read_obj
-from .placement import ANCHOR_CLASSES, forest, place, walls
+from .placement import ANCHOR_CLASSES, TENT, forest, off_the_walls, place, walls
 
 STAND_INS_PATH = Path(__file__).with_name("stand_ins.json")
 KEEP_BLOCKS = ("cameras", "water", "terrain", "artillery", "missionsettings", "weather", "thesky", "music")
@@ -184,8 +184,10 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     # MC1 draws forests, walls, roads and bridges as overlays of the ground tiles, not as objects
     art = tiles.OverlayArt(mc1_root, tiles.palette_from_tga(tfst.read("data/terrain/m0101.tga")))
     starts = [world_to_cell(p.x, p.y, side) for p in mission.parts]
-    taken = {p.cell for p in placements}
+    named = {anchors[k].cell for k in refs if k in anchors}
+    taken = {p.cell for p in placements if p.mc2_type != TENT or p.cell in named}
     wall_pieces = walls(elv, dat, art, taken)
+    placements = off_the_walls(placements, wall_pieces, taken, named, side)
     built = [p.cell for p in placements if stand_ins.get("object_names", {}).get(str(p.mc1_id), [None, -1])[1] in ANCHOR_CLASSES]
     structures = set(built)
     built += [p.cell for p in wall_pieces]

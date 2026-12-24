@@ -8,7 +8,7 @@ import pytest
 
 from tools.mc1_convert.errors import ConvertError
 from tools.mc1_convert.obj import ObjRecord, read_obj
-from tools.mc1_convert.placement import forest, place, walls
+from tools.mc1_convert.placement import Placement, forest, off_the_walls, place, walls
 
 SAMPLES = Path(os.environ.get("MC1_SAMPLES", "G:/mc2-tmp/mc1-convert/samples"))
 STAND_INS = json.loads((Path(__file__).parents[2] / "tools/mc1_convert/stand_ins.json").read_text())
@@ -120,3 +120,16 @@ def test_gates_and_blast_walls_face_their_way():
     assert {x.mc1_id: x.rotation for x in p} == {1030: 90.0, 1029: 0.0, 593: 90.0}
     trees = {i for i in range(302, 314)} | {135, 252, 253, 254}
     assert all(STAND_INS["objects"][k] in trees for k, n in STAND_INS["object_names"].items() if n[0].startswith(("xtree", "palm")))
+
+
+def test_craters_and_debris_are_left_out():
+    p, anchors, warns = place([rec(648, 15, 162), rec(269, 15, 162)], 120, STAND_INS, set(), RANK)
+    assert [(x.mc1_id, x.anchored) for x in p] == [(269, True)] and not warns
+
+
+def test_tent_steps_off_the_fence():
+    at = lambda t, r, c: Placement(571, t, (r, c), 0.0, 0.0, 0.0, 0, 0, 0, True)
+    fence = [at(442, 30, c) for c in range(20, 40)]
+    near, far, named = at(228, 30, 30), at(228, 40, 30), at(228, 31, 25)
+    got = off_the_walls([near, far, named], fence, {p.cell for p in fence}, {named.cell}, 40)
+    assert abs(got[0].cell[0] - 30) == 2 and got[0].cell[1] == 30 and got[1:] == [far, named]

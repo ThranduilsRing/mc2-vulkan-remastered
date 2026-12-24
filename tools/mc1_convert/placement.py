@@ -57,7 +57,8 @@ def place(records: list[ObjRecord], side: int, stand_ins: dict, referenced: set[
         row, col = vertex_of(block, vertex, bps)
         ar, ac = anchor_cell(row, col)
         # best rank first; file order breaks ties (sorted is stable)
-        recs = sorted(by_vertex[key], key=lambda r: class_rank.get(_class_of(stand_ins, r.obj_id), 99))
+        # a null stand-in = leave it out (MC1's craters, gas vents and debris: MC2 has no such object)
+        recs = sorted((r for r in by_vertex[key] if objects.get(r.obj_id, 0) is not None), key=lambda r: class_rank.get(_class_of(stand_ins, r.obj_id), 99))
         used = {(1, 1)}
         for i, r in enumerate(recs):
             if r.obj_id not in objects:
@@ -119,6 +120,7 @@ def place(records: list[ObjRecord], side: int, stand_ins: dict, referenced: set[
 # Pieces of the MC2 catalog (object2.pak ids). A wall piece spans three cells: at rotation 0 from its own cell's centre one cell
 # north and two cells south, at 90 one cell west and two cells east. A fence piece spans only the one cell north or west.
 WALL_TYPES = ((tiles.TALL_WALL, 26), (tiles.LOW_WALL, 154), (tiles.FENCE, 442))   # heavy, medium, razor wire
+TENT = 228
 FOREST_TYPES = (302, 303, 311, 302, 313, 303)      # oaks and maples
 BURNT_TYPES = (305, 306, 307)
 MAX_FOREST_TREES = 6000                            # per map; the largest stock map has 4700 objects in all
@@ -150,6 +152,28 @@ def walls(elv, dat, art, taken: set[tuple[int, int]]) -> list[Placement]:
                 if cell not in taken:
                     taken.add(cell)
                     out.append(_piece(elv.vertices[i].overlay, t, cell, side, 90.0 if dc else 0.0))
+    return out
+
+
+def off_the_walls(placements: list[Placement], pieces: list[Placement], taken: set[tuple[int, int]],
+                  keep: set[tuple[int, int]], side: int) -> list[Placement]:
+    """MC1's tents and huts are smaller than MC2's: move those that touch a wall to the nearest cell one clear of it.
+    ``keep``: cells the scripts name."""
+    line, out = {p.cell for p in pieces}, []
+    taken |= {p.cell for p in placements}
+    near = [(dr, dc) for dr in (-1, 0, 1) for dc in (-1, 0, 1)]
+    steps = sorted(((dr, dc) for dr in range(-3, 4) for dc in range(-3, 4)), key=lambda s: (s[0] ** 2 + s[1] ** 2, s))
+    for p in placements:
+        r, c = p.cell
+        if p.mc2_type == TENT and p.cell not in keep and any((r + a, c + b) in line for a, b in near):
+            cell = next(((r + dr, c + dc) for dr, dc in steps
+                         if 0 <= r + dr < 3 * side and 0 <= c + dc < 3 * side and (r + dr, c + dc) not in taken
+                         and not any((r + dr + a, c + dc + b) in line for a, b in near)), None)
+            if cell:
+                taken.add(cell)
+                x, y = cell_center_world(*cell, side)
+                p = replace(p, cell=cell, x=x, y=y, part_id=terrain_part_id(*cell, 3 * side), anchored=False)
+        out.append(p)
     return out
 
 
