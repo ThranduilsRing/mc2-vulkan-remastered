@@ -182,6 +182,8 @@ void Mission::createPartObject (long partIndex, MoverPtr mover) {
 			{
 				mover->setStatus(OBJECT_STATUS_SHUTDOWN);
 				mover->startDisabled = false;
+				if (mover->sensorSystem)
+					mover->sensorSystem->broken = true;	// no sensor picture until it joins (mechs did this in their first update)
 				mover->setOnGUI(false);		//Even for non-player Team Parts.  It only FALSE if we link up with it later!!!!!
 			}
 			else

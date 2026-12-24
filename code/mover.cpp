@@ -8,6 +8,7 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include <optional>
 #include "mover_internal.h"
+#include "missiongui.h"
 #include "game_rules.h"
 #include "weapon_ranges.h"
 #include "terrain_runtime.h"
@@ -472,8 +473,21 @@ void Mover::rotate (float angle, float facingAngle)
 void Mover::setAwake (bool set) {
 
 	GameObject::setAwake(set);
-	if (set && pilot && (getStatus() == OBJECT_STATUS_SHUTDOWN))
+	if (set && pilot && (getStatus() == OBJECT_STATUS_SHUTDOWN)) {
+		if (!isOnGUI() && getCommanderId() == Commander::home->getId())
+			linkUp();	// a script wakes a unit that waited to be found
 		pilot->orderPowerUp(false, ORDER_ORIGIN_SELF);
+	}
+}
+
+void Mover::linkUp (void) {
+
+	mission->missionInterface->addMover(this);
+	setSelected(1);
+	setOnGUI(true);
+	// A mod's substituted chassis can be here without a sensor (no sensor in its inventory and none could be allocated).
+	if (sensorSystem)
+		sensorSystem->broken = false;
 }
 
 float Mover::relFacingDelta (glm::vec3 goalPos, glm::vec3 targetPos) {
