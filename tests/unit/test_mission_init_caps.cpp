@@ -17,3 +17,10 @@ TEST_CASE("pixelsFit: a thumbnail header larger than its payload is rejected") {
     CHECK_FALSE(mc2::caps::pixelsFit(100, 0, 8, 32));
     CHECK_FALSE(mc2::caps::pixelsFit(100, 8, 8, 0));
 }
+
+TEST_CASE("lanceReplacesPart: the lance stands in for an active player part, not for one the mission hands over later") {
+    CHECK(mc2::caps::lanceReplacesPart(0, false, true));
+    CHECK_FALSE(mc2::caps::lanceReplacesPart(0, false, false));   // MC1 0102 APC: Active=0, commander 0
+    CHECK_FALSE(mc2::caps::lanceReplacesPart(0, true, true));
+    CHECK_FALSE(mc2::caps::lanceReplacesPart(1, false, true));
+}

@@ -14,6 +14,7 @@
 #include "mission_internal.h"
 #include "missiongui.h"
 #include "mission_init_frame.h"
+#include "mission_init_caps.h"
 #include "static_prop_prewarm.h"
 #include "spawn_tree_clear.h"
 #include "render_resource_owners.h"
@@ -696,7 +697,7 @@ void Mission::initSpawnActors(MissionLoadType loadType) {
 			if (loadType == MISSION_LOAD_MP_LOGISTICS)
 				loadEm = false;
 			if (loadType == MISSION_LOAD_SP_LOGISTICS)
-				if (parts[i].commanderID == 0 && !parts[i].destroyed)
+				if (mc2::caps::lanceReplacesPart(parts[i].commanderID, parts[i].destroyed, parts[i].active != 0))
 					loadEm = false;
 			if (loadType == MISSION_LOAD_MP_QUICKSTART)
 				if (parts[i].commanderID == -1)
