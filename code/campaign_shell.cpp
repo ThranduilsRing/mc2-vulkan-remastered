@@ -739,12 +739,13 @@ private:
 
 	std::string textOf( const Item& it, const Row* row )
 	{
-		if ( it.file.empty() )
+		const auto fromText = [&]
 		{
 			std::string words = it.text;   // "\n" written out in the page file starts a new line
 			for ( std::size_t at = 0; ( at = words.find( "\\n", at ) ) != words.npos; ++at ) words.replace( at, 2, "\n" );
 			return expand( words, look( row ) );
-		}
+		};
+		if ( it.file.empty() ) return fromText();
 		const std::string name = expand( it.file, look( row ) );
 		if ( !inFolder( name ) ) return {};
 		const std::string path = std::string( kDir ) + name;
@@ -755,7 +756,7 @@ private:
 			f.read( reinterpret_cast<unsigned char*>( found->second.data() ), static_cast<unsigned long>( found->second.size() ) );
 			std::erase( found->second, '\r' );
 		}
-		return found->second;
+		return found->second.empty() ? fromText() : found->second;   // no such file: the item's own words
 	}
 
 	void text( const Item& it, const Rect& r, const std::string& words, const Row* row )

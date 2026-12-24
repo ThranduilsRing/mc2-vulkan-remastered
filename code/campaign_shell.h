@@ -167,10 +167,11 @@ template <class Look> std::string expand( std::string_view in, Look&& look )
 	return out;
 }
 
-// Show="{tab}=mechs", "!{pilot}" or "{pilot}"; empty = always.
+// Show="{tab}=mechs", "!{pilot}" or "{pilot}", or several with & between them; empty = always.
 template <class Look> bool shown( std::string_view rule, Look&& look )
 {
 	if ( rule.empty() ) return true;
+	if ( const auto both = rule.find( '&' ); both != rule.npos ) return shown( rule.substr( 0, both ), look ) && shown( rule.substr( both + 1 ), look );
 	const bool no = rule.front() == '!';
 	if ( no ) rule.remove_prefix( 1 );
 	bool yes;
