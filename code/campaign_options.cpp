@@ -40,6 +40,7 @@ void CampaignOptions::open( mc2::rules::GameRules& target, mc2::choices::Campaig
 	boxes = mc2::choices::unitBoxes( campaign );
 	stockCampaign = stock;
 	if ( newCampaign ) mc2::choices::nameAutoPacks( campaign, target );
+	mc2::choices::dropBarred( campaign, target );
 	mc2::choices::keepUnits( campaign, target );
 	custom = target;
 	vanillaOn = newCampaign || mc2::choices::isVanilla( campaign, target );
@@ -83,10 +84,10 @@ void CampaignOptions::refresh()
 	for ( ; shown < boxes.size() && shown < kUnitRows; ++shown )
 	{
 		const auto& box = boxes[shown];
-		const bool need = ch::needed( campaign, box ), fixed = ch::fixedByStart( campaign, *rules, box );
-		rows.push_back( { Kind::Units, shown, 0, static_cast<int>( shown ), box.name, need ? "NEEDED BY THIS CAMPAIGN" : fixed ? "FIXED SINCE THE START" : "",
-			need ? "This campaign uses these units and cannot run without them." : fixed ? "Chosen when this campaign was started. Your company can own these mechs, so it stays as it is." : box.help,
-			ch::unitTick( campaign, *rules, box ), !vanillaOn && !need && !fixed } );
+		const bool need = ch::needed( campaign, box ), barred = ch::barredBox( campaign, box ), fixed = !barred && ch::fixedByStart( campaign, *rules, box );
+		rows.push_back( { Kind::Units, shown, 0, static_cast<int>( shown ), box.name, need ? "NEEDED BY THIS CAMPAIGN" : barred ? "NOT IN THIS CAMPAIGN" : fixed ? "FIXED SINCE THE START" : "",
+			need ? "This campaign uses these units and cannot run without them." : barred ? "These mechs are from MechCommander 2 and do not belong in a MechCommander 1 or MechWarrior 4 campaign, so they are always off here." : fixed ? "Chosen when this campaign was started. Your company can own these mechs, so it stays as it is." : box.help,
+			ch::unitTick( campaign, *rules, box ), !vanillaOn && !need && !fixed && !barred } );
 	}
 	quiet = boxes.size() > shown ? std::to_string( boxes.size() - shown ) + " more under ADVANCED." : boxes.empty() ? "No extra mechs installed. A mech pack placed in the mods folder shows up here."
 		: shown < kUnitRows ? "Another mech pack placed in the mods folder shows up here." : "";
