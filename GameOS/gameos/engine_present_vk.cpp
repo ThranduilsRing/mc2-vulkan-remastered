@@ -338,15 +338,16 @@ bool buildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
     sci.oldSwapchain     = oldSwapchain;
     // WSI allocations are opaque. Charge a conservative image bound, including tiling/alignment.
     const uint32_t chargedImages=caps.maxImageCount ? std::min(caps.maxImageCount,imgCount+2) : imgCount+2;
-    const uint64_t imageBytes=((static_cast<uint64_t>(extent.width)*extent.height*8+65535)/65536)*65536;
+    const uint64_t pixelBytes=chosen.format==VK_FORMAT_R16G16B16A16_SFLOAT ? 8 : 4;
+    const uint64_t imageBytes=((static_cast<uint64_t>(extent.width)*extent.height*pixelBytes+65535)/65536)*65536;
     mc2vk::infra::Admission admission(imageBytes*chargedImages,"targets.swapchain");
-    if(!admission) { reason="swapchain residency refused; skip present"; return false; }
+    if(!admission) plog("swapchain is over the memory limit; created anyway (required)");   // the driver decides
     const VkResult createResult = mc2vk::createChecked(s.swapchain, s.dev, [&](auto* h) { return vkCreateSwapchainKHR(s.dev, &sci, nullptr, h); });
     if (createResult != VK_SUCCESS) {
         reason = "vkCreateSwapchainKHR failed (VkResult=" + std::to_string(static_cast<int>(createResult)) + ")";
         return false;
     }
-    admission.commit(reinterpret_cast<uint64_t>(s.swapchain.get()),"targets.swapchain",true);
+    if(admission) admission.commit(reinterpret_cast<uint64_t>(s.swapchain.get()),"targets.swapchain",true);
     s.scFormat = chosen.format;
     if (s.hdr && s.ctx->hdrMetadataEnabled()) {
         const auto setMetadata = reinterpret_cast<PFN_vkSetHdrMetadataEXT>(vkGetDeviceProcAddr(s.dev, "vkSetHdrMetadataEXT"));
