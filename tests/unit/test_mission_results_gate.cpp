@@ -14,6 +14,17 @@ TEST_CASE("results countdown: a network peer ends on the same tick whether it is
 	CHECK(resultsCountdownDone(false, false, true));
 }
 
+TEST_CASE("results page: a script-held mission waits for its script, a stock mission for its primary goals") {
+	for (int primary : {0, 1, 2}) {
+		CHECK(resultsStatus(false, false, false, primary) == primary);
+		CHECK(resultsStatus(true, false, false, primary) == 0);
+		CHECK(resultsStatus(true, true, true, primary) == 1);
+		CHECK(resultsStatus(true, true, false, primary) == 2);
+	}
+	CHECK(blackSeconds(blackSeconds(0.0f, true, 1.0f), true, 0.5f) == 1.5f);
+	CHECK(blackSeconds(9.0f, false, 1.0f) == 0.0f);
+}
+
 TEST_CASE("chat overlay: each message sizes its text box from its own line count (Astra HIGH 12-19 #25)") {
 	std::ifstream input(std::filesystem::path(MC2_REPO_ROOT) / "code/controlgui_chat.cpp");
 	REQUIRE(input.good());

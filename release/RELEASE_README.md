@@ -95,7 +95,7 @@ open any campaign mission. Save and Save As are in the editor menu; treat it as 
 | RAlt+F5 | Terrain draw killswitch |
 | RAlt+5 | Cycle HUD scale (1.0 → 0.90 → 0.85 → 0.80) |
 
-RAlt+5 works for every player. The other keys in this table, and the developer and cheat keys and windows (Ctrl+R, Ctrl+Shift+T/G/I/F/P and others), do nothing unless you start the game with `MC2_DEBUG_KEYS=1`.
+RAlt+5 works for every player. The other keys in this table, and the developer and cheat keys and windows (Ctrl+R, Ctrl+Shift+T/G/I/F/P and others), do nothing unless you start the game with `MC2_DEBUG_KEYS=1`. Ctrl+Alt+Shift+W (win) and Ctrl+Alt+Shift+L (lose) always end a single-player mission.
 
 ## Known issues / limitations
 

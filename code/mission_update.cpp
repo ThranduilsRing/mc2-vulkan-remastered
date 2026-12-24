@@ -7,6 +7,7 @@
 #include "pilot_drive.h"
 #include "net/runtime.h"
 #include "match_keys.h"
+#include "mission_results_gate.h"
 // Mission: the per-frame Mission::update with its MC2_MISSION_SPLIT timing, mover bridge, soak hooks and coherence audit.
 #include "runtime_observation_scope.h"
 // Declared in the class headers; shared names in mission_internal.h.
@@ -511,6 +512,13 @@ void Mission::updateTraceHooks() {
 void Mission::updateTermination() {
 	const auto oldTermination = terminationResult;
 	const bool oldStarted = terminationCounterStarted;
+	const bool stuckBlack = !MPlayer && !mc2::net::active() && !neverEndingStory && ControlGui::instance->resultsBlack() > kMaxBlackSeconds;
+	if (stuckBlack && !terminationCounterStarted)
+	{
+		const bool won = Team::home->objectives.Status() == OS_SUCCESSFUL;
+		mc2::fmt::print_err("[MISSION_END v1] event=black_screen_ended won={}\n", won ? 1 : 0);
+		forceTerminate(won ? mis_PLAYER_WIN_BIG : mis_PLAYER_LOST_BIG);
+	}
 	if (!MPlayer && !terminationCounterStarted)
 	{
 		bool playerForceAllDead = true;
@@ -535,7 +543,7 @@ void Mission::updateTermination() {
 	if (!neverEndingStory && terminationCounterStarted) 
 	{
 		if (missionTerminationTime <= actualTime) {
-			if (ControlGui::instance->resultsDone()) {
+			if (ControlGui::instance->resultsDone() || stuckBlack) {
 				scenarioResult = terminationResult;
 
 				if ( !scenarioResult )

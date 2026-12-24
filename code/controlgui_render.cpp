@@ -5,6 +5,8 @@
 #include "sim_overlap.h"
 #include "controlgui_internal.h"
 #include "hud_join.h"
+#include "mission_results_gate.h"
+#include "objective_script_bridge.h"
 #include "order_feedback.h"
 #include "mc2fmt.h"
 #include "terrain_runtime.h"
@@ -597,6 +599,8 @@ void ControlGui::extractHudSnapshot()
         if (status == OS_FAILED) { hud.objectiveStatus = OS_FAILED; break; }
         if (status == OS_UNDETERMINED) hud.objectiveStatus = OS_UNDETERMINED;
     }
+    hud.objectiveStatus = resultsStatus(objective_script_bridge::missionIsScriptHeld(), hud.ended,
+        hud.ended && mission->terminationResult > mis_PLAYER_DRAW, hud.objectiveStatus);
     tacMap.extractHudBlips();
     if (infoWnd) infoWnd->extractHudSnapshot();
 }

@@ -1695,6 +1695,8 @@ class Camera
 			}
 		}
 		
+		bool filmIsBlack (void) const { return inMovieMode && fadeAlpha >= 0xff && (fadeColor & 0xffffff) == 0; }
+
 		void forceMovieToEnd (void)	//ABL Script must handle this going true!!!!
 		{
 			forceMovieEnd = true;

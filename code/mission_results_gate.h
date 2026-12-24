@@ -8,3 +8,14 @@
 inline bool resultsCountdownDone(bool netActive, [[maybe_unused]] bool headless, bool latchReady) {
 	return netActive || latchReady;
 }
+
+// The objective status the results page reads (0 open, 1 successful, 2 failed). A mission whose goals are all held by its script ends when
+// the script says so: done primary goals alone must not start the page and its fade to black while the script waits for something else.
+constexpr int resultsStatus(bool scriptHeld, bool ended, bool won, int primaryStatus) {
+	if (!scriptHeld) return primaryStatus;
+	return !ended ? 0 : won ? 1 : 2;
+}
+
+// Safety net: a single-player screen that the results page or an end film keeps black this long ends the mission.
+inline constexpr float kMaxBlackSeconds = 15.0f;
+constexpr float blackSeconds(float before, bool black, float frame) { return black ? before + frame : 0.0f; }

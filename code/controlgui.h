@@ -171,6 +171,7 @@ class ControlGui
 		void beginPause();
 		void endPause();
 
+		float resultsBlack() const { return resultsLatch.black; }	// seconds the picture has been black at the mission's end
 		bool resultsDone();		// sim worker: reads the latch below, never the draw-written fields
 		void latchResults();	// Main at the HUD extract (no tick in flight, last draw finished)
 
@@ -425,7 +426,7 @@ class ControlGui
 		bool				renderObjectives;
 		float				objectiveTime;
 		// The draw path writes renderStatusInfo/resultsTime/objectiveTime; latchResults copies them on Main for resultsDone.
-		struct ResultsLatch { bool ready = false, statusInfo = false; float objectiveTime = 0, resultsTime = 0; };
+		struct ResultsLatch { bool ready = false, statusInfo = false; float objectiveTime = 0, resultsTime = 0, black = 0; };
 		ResultsLatch		resultsLatch;
 		
 		float				tabFlashTime;
