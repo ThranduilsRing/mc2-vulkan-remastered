@@ -274,6 +274,15 @@ TEST_CASE("water planar: shader clamps complete shifts before mapping to the rim
     CHECK(shader.find("clamp(reflectionUV + rip")==std::string::npos);
 }
 
+TEST_CASE("water planar: the live mirror keeps the terrain seen from below, the bake drops it") {
+    // Taps past the shoreline land on the hill's underside; only an eye above the water (the bake) may drop those faces.
+    for (const char* path : {"shaders/vulkan/terrain_tier1.frag.slang", "shaders/vulkan/terrain_tier1_baked.frag.slang"}) {
+        const auto shader=planarSource(path);
+        CHECK(shader.find("if (kPlanarReflection != 0 && mc2ToRender(uT.cameraPosMC2.xyz).z >= uT.shorelineWaterElev) {")!=std::string::npos);
+        CHECK(shader.find("    if (kPlanarReflection != 0) {\n        float3 n = cross(")==std::string::npos);
+    }
+}
+
 TEST_CASE("water planar: mirror fixes the plane and is an involution") {
     for (float water : {-350.0f, 0.0f, 350.0f}) {
         CHECK(wp::wp_mirror_z(water, water) == water);

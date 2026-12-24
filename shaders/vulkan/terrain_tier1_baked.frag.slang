@@ -400,7 +400,9 @@ float2 terrainCacheNearDetail(float4 w, float macroNz, float2 uv, float2 wpDx, f
 [shader("fragment")]
 void main() {
     if (dvHidden(DV_TERRAIN)) discard;   // scene debug view: terrain hidden
-    if (kPlanarReflection != 0) {
+    // 1083: only the bake (eye above the water) drops the faces it sees from below. The live mirror's eye lies under the water, and there the
+    // water's smear and ripple taps reach past the shoreline: the hill's foot must answer them instead of an empty (sky) texel.
+    if (kPlanarReflection != 0 && mc2ToRender(uT.cameraPosMC2.xyz).z >= uT.shorelineWaterElev) {
         float3 n = cross(ddx(v_worldPos), ddy(v_worldPos));
         if (dot(n * sign(n.z), mc2ToRender(uT.cameraPosMC2.xyz) - v_worldPos) < 0.0) discard;
     }
