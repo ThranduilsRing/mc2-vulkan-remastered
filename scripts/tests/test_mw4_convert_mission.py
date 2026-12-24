@@ -170,7 +170,7 @@ def chassis_mod(mods, name="argus", ident=None, stem=None, manifest=None):
     stem = stem or "mw4_" + name
     manifest = {"id": stem, "type": "assets", "capabilities": ["package_chassis"]} if manifest is None else manifest
     for rel, text in (("mod.json", json.dumps(manifest)), ("data/defs/chassis/mw4/%s/chassisdef.fit" % name,
-                                           'FITini\nst ChassisId = "%s"\n' % (ident or "mw4:" + name)),
+                                           'FITini\n[Chassis]\nst ChassisId = "%s"\nst Stem = "%s"\nf Payload = 10\n' % (ident or "mw4:" + name, stem)),
                       ("data/objects/%s.csv" % stem, "x"), ("data/tgl/%s.glb" % stem, "x")):
         f = mods / stem / rel
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -298,6 +298,46 @@ def test_play_pack_check_names_wrong_and_missing_files(tmp_path):
     assert play.check(tmp_path, "m", "argus") == ["missing: mw4_argus/data/tgl/mw4_argus.glb"]
 
 
+def test_exact_names_are_not_picks_but_a_longer_name_is(tmp_path):
+    chassis_mod(tmp_path, "argus")
+    chassis_mod(tmp_path, "a", "bt:a", stem="bt2018_mechs")
+    chassis_mod(tmp_path, "b", "bt:b", stem="bt2018_mechs_test")  # not the exact name: a pick, so not mounted
+    chassis_mod(tmp_path, "c", "bt:c", stem="sample_x")  # sample_ is a prefix: not a pick
+    assert sorted(mission.chassis_ids(tmp_path, ("mw4_argus",))) == ["bt:a", "bt:c", "mw4:argus"]
+
+
+BROKEN_CHASSISDEFS = (
+    'FITini\nst ChassisId = "aaa:b"\nst Stem = "s"\nf Payload = 1\n',            # no [Chassis] block
+    '[Chassis]\nst ChassisId = "aaa:b"\nst Stem = "s"\n',                         # no Payload
+    '[Chassis]\nst ChassisId = "aaa:b"\nf Payload = 1\n',                         # no Stem
+    '[Chassis]\nst ChassisId = "hunchback"\nst Stem = "s"\nf Payload = 1\n',      # a core id
+    '[Chassis]\nst ChassisId = "aaa:b"\nst Stem = "s"\nf Payload = 0\n',          # no payload
+)
+
+
+@pytest.mark.parametrize("text", BROKEN_CHASSISDEFS)
+def test_a_chassisdef_the_registry_rejects_adds_no_id(tmp_path, text):
+    chassis_mod(tmp_path, "argus")
+    chassis_mod(tmp_path, "q", "aaa:q", stem="mw5_mechs")
+    (tmp_path / "mw5_mechs/data/defs/chassis/mw4/q/chassisdef.fit").write_text(text)
+    assert mission.chassis_ids(tmp_path, ("mw4_argus",)) == ["mw4:argus"]
+
+
+def test_ids_sort_in_lowercase(tmp_path):
+    chassis_mod(tmp_path, "argus")
+    chassis_mod(tmp_path, "z", "Zeta:x", stem="mw5_mechs")
+    ids = mission.chassis_ids(tmp_path, ("mw4_argus",))
+    assert sorted(ids) == ["mw4:argus", "zeta:x"]  # lowercase, as the registry reads it
+    assert mission.object_number(1188, ["Zeta:x", "mw4:argus"], "mw4:argus") == 1188
+
+
+def test_a_second_chassis_with_the_same_stem_is_dropped(tmp_path):
+    chassis_mod(tmp_path, "argus")
+    chassis_mod(tmp_path, "one", "aaa:one", stem="mw5_mechs")
+    chassis_mod(tmp_path, "two", "aaa:two", stem="mw5_mechs")  # both chassisdefs say Stem = "mw5_mechs"
+    assert sorted(mission.chassis_ids(tmp_path, ("mw4_argus",))) == ["aaa:one", "mw4:argus"]  # the first of the pair wins
+
+
 def test_play_check_recomputes_the_number_from_the_mounted_chassis(tmp_path):
     play_pack(tmp_path, 1189)
     chassis_mod(tmp_path, "boxwalker", "howto:boxwalker", stem="howto-chassis")  # a pick that start never names
@@ -313,17 +353,19 @@ def test_play_check_names_a_fit_without_part1(tmp_path):
     assert play.check(tmp_path, "m", "argus") == ["wrong: Part1 has no ObjectNumber"]
 
 
-def test_play_start_runs_the_game_without_smoke_arguments(tmp_path, monkeypatch):
-    """--mission needs MC2_SMOKE_MODE (GameOS/gameos/gos_smoke.cpp): the player's start must not pass it."""
+def test_play_start_is_the_direct_mission_start_the_proofs_use(tmp_path, monkeypatch):
+    """--mission needs MC2_SMOKE_MODE (GameOS/gameos/gos_smoke.cpp); the mounted mods are the mission's and its deps only."""
     play_pack(tmp_path / "mods")
     seen = {}
     monkeypatch.setattr(play, "object2_count", lambda mc2: 1188)
-    monkeypatch.setattr(play.subprocess, "call", lambda argv, cwd, env: seen.update(argv=argv, env=env) or 0)
+    monkeypatch.setattr(play.subprocess, "call", lambda argv, cwd, env, stdout, stderr: seen.update(argv=argv, env=env) or 0)
     with pytest.raises(SystemExit) as stop:
         play.main(["start", "--mc2", str(tmp_path), "--map", "m"])
     assert stop.value.code == 0
-    assert len(seen["argv"]) == 1 and "--mission" not in seen["argv"]
-    assert (seen["env"]["MC2_ACTIVE_MOD"], seen["env"]["MC2_MOD_DEPS"]) == ("mw4_m", "mw4_argus")
+    assert seen["argv"][1:] == ["--profile", "stock", "--mission", "mw4_m", "--duration", "86400"]
+    env = seen["env"]
+    assert (env["MC2_SMOKE_MODE"], env["MC2_ACTIVE_MOD"], env["MC2_MOD_DEPS"], env["MC2_PILOT_MODE"]) == ("1", "mw4_m", "mw4_argus", "1")
+    assert (env["MC2_LOG"], env["MC2_NO_LAUNCHER"], env["MC2_LAUNCHER_ENV_JSON"]) == ("1", "1", "0")  # a log, no launcher, no saved picks
 
 
 def test_play_start_refuses_a_number_the_mounted_chassis_do_not_give(tmp_path, monkeypatch):

@@ -201,7 +201,7 @@ def object2_count(raw):
 
 
 # Mods the game lists as add-on picks and mounts only when the launch names them (mclib/campaign_mod_catalogue.h).
-NOT_PICKS = ("sample_", "mw5_mechs", "mw5-vehicles", "bt2018_mechs", "mc2-industrial-kit", "mc2-vehicle-kit")
+NOT_PICKS = ("mw5_mechs", "mw5-vehicles", "bt2018_mechs", "mc2-industrial-kit", "mc2-vehicle-kit")  # exact names; sample_* is a prefix
 
 
 def _manifest(folder):
@@ -214,18 +214,39 @@ def _manifest(folder):
 
 def _is_pick(name, manifest):
     """True for a mod the add-on catalogue lists (mounted only when named)."""
-    if name.startswith(NOT_PICKS) or name.startswith(".") or "," in name or ";" in name:
+    if name.startswith("sample_") or name in NOT_PICKS or name.startswith(".") or "," in name or ";" in name:
         return False
     if manifest.get("type") == "campaign" or manifest.get("campaign") or manifest.get("hidden"):
         return False
     return manifest.get("type") not in ("textures", "texture") and manifest.get("radioGroup") != "texture-quality"
 
 
+def _chassis_of(text):
+    """(lowercase id, lowercase stem) of a chassisdef the registry accepts, else None: a [Chassis] block, a
+    non-core id with one colon, a Stem and a Payload above zero (parse() in code/package_chassis_registry.cpp)."""
+    if not re.search(r"(?im)^\s*\[Chassis\]", text):
+        return None
+    ident = re.search(r'(?im)^\s*st\s+ChassisId\s*=\s*"([^"]+)"', text)
+    stem = re.search(r'(?im)^\s*st\s+Stem\s*=\s*"([^"]+)"', text)
+    pay = re.search(r"(?im)^\s*f\s+Payload\s*=\s*([-0-9.eE+]+)", text)
+    if not (ident and stem and pay):
+        return None
+    ident = ident[1].lower()
+    if ident.count(":") != 1 or ident.startswith("core:") or ident.startswith(":") or ident.endswith(":"):
+        return None
+    try:
+        if float(pay[1]) <= 0:
+            return None
+    except ValueError:
+        return None
+    return ident, stem[1].lower()
+
+
 def chassis_ids(mods, deps=()):
     """Every ChassisId the game registers when it mounts the mods folder with `deps` named (MC2_MOD_DEPS): a pick
     mounts only when named, other mods always; a mod needs a mod.json that declares package_chassis
     (code/package_chassis_registry.cpp, mclib/vfs.cpp). The registry sorts the ids."""
-    ids = []
+    ids, stems = [], set()
     for folder in sorted(Path(mods).iterdir()):
         manifest = _manifest(folder) if folder.is_dir() else None
         if manifest is None or "package_chassis" not in (manifest.get("capabilities") or []):
@@ -236,16 +257,17 @@ def chassis_ids(mods, deps=()):
         if _is_pick(folder.name, manifest) and folder.name not in deps:
             continue
         for f in sorted(folder.glob("data/defs/chassis/**/chassisdef.fit")):
-            m = re.search(r'(?im)^\s*st\s+ChassisId\s*=\s*"([^"]+)"', f.read_text("latin-1"))
-            if m and m[1] not in ids:
-                ids.append(m[1])
+            got = _chassis_of(f.read_text("latin-1"))
+            if got and got[0] not in ids and got[1] not in stems:  # the registry keeps the first of a duplicate id or stem
+                ids.append(got[0])
+                stems.add(got[1])
     return ids
 
 
 def object_number(count, ids, mine):
     """The object number the registry gives `mine`: after the object2 packets, in sorted ChassisId order
     (code/package_chassis_registry.cpp). Adding another chassis mod later can move it."""
-    ids = sorted(set(ids))
+    ids, mine = sorted({i.lower() for i in ids}), mine.lower()  # the registry lowercases ids before it sorts
     if mine not in ids:
         raise MissionError("chassis %s is not among the mods' chassis ids" % mine)
     return count + ids.index(mine)
