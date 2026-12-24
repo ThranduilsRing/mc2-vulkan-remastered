@@ -231,10 +231,13 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
         out, rep = abl_rewrite.rewrite_include(src, anchors, {}, id_plan)
         report_abl["includes"][low] = rep
         (out_missions / naming.include_name(low)).write_text(out, encoding="latin-1", newline="\n")
+    pilots_of_spotters = {p.pilot for p in mission.parts if p.profile.upper() == abl_rewrite.SPOTTER}
+    spotter_brains = {w.brain.lower() for w in mission.warriors if w.index in pilots_of_spotters}
     for b, src in brain_src.items():   # stock brains (pbrain) are not rewritten
         new = naming.brain_name(b)
         out, rep = abl_rewrite.rewrite_brain(src, {}, anchors, id_plan)
         report_abl["brains"][b] = rep
+        out = abl_rewrite.spotter(out) if b in spotter_brains else out
         (out_missions / "warriors" / f"{new}.abl").write_text(out, encoding="latin-1", newline="\n")
 
     # terrain, objects, movement

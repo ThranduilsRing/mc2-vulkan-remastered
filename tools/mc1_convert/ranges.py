@@ -121,5 +121,9 @@ def write(mc1_root: Path, data: Path, stock_root: Path) -> list[tuple[float, flo
     path = Path(data) / "missions/gamesys.fit"
     path.parent.mkdir(parents=True, exist_ok=True)
     text = with_sight(gamesys_text(stock.decode("latin-1"), spans, orders), sight_table(gamesys))
+    # MC2's AeroSpotter calls a large strike every 10 s by itself. MC1's spotter runs in and calls a small one (abl_rewrite.spotter).
+    text, n = re.subn(r"(?m)^(f StrikeWaitTime\s*=\s*)[\d.]+", r"\g<1>1000000.0", text)
+    if n != 1:
+        raise ConvertError(f"stock gamesys.fit: {n} times StrikeWaitTime")
     path.write_bytes(text.encode("latin-1"))
     return spans

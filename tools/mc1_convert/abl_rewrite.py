@@ -450,8 +450,9 @@ def _inject_helpers(src: str, helpers: str = MC1_HELPERS, allied: bool = False, 
     raise ValueError("no function or code section to inject helpers before")
 
 
-# A scripted air strike names MC1's object type; our engine takes 0 small, 1 large, 2 sensor and ignores any other number.
-_STRIKES = {"507": "1", "508": "0", "509": "2"}
+# A scripted air strike names MC1's object type. Ours are 0 small, 1 large, 2 sensor. MC1's large air strike (507) hits 4 times 5,
+# our small one 3 times 8 and our large one 3 times 20: so it becomes a small one.
+_STRIKES = {"507": "0", "508": "0", "509": "2"}
 _STRIKE = re.compile(r"\b(callstrike(?:ex)?\s*\(\s*)(50[789])\b", re.I)
 
 
@@ -512,6 +513,22 @@ def rewrite_brain(src: str, includes: dict[str, str], anchors: dict | None = Non
     if "patrol" in report.renamed_calls:
         out = _inject_helpers(out, MC1_PATROL)
     return out, report
+
+
+SPOTTER, SPOTTER_TYPE = "PV21600", 524   # MC1's AeroSpace Spotter (its type 420) and MC2's AeroSpotter
+
+
+def spotter(brain: str) -> str:
+    """MC1's default for a spotter (orders.abx, by the type number, which is another one here): run up to 75 m, call one small strike,
+    run away. Before the brain's own settings; other units with the same brain are left alone."""
+    lines = ("if (objectTypeId(CUR_OBJECT_ID) == %d) then" % SPOTTER_TYPE, "    setIntegerMemory(I_TACTIC,TACTIC_CALL_STRIKE);",
+             "    setIntegerMemory(I_IDENTIFY_CONTACTS,YES);", "    setIntegerMemory(I_MOVE_TO_ENGAGE,YES);",
+             "    setRealMemory(R_ENGAGE_RADIUS,700.0);", "    setRealMemory(R_DISENGAGE_RADIUS,700.0);",
+             "    setRealMemory(R_ATTACK_RANGE,150.0);", "endif;")
+    out, n = re.subn(r'(?im)^([ \t]*)#include_\s*"ubinit\.abi"[ \t]*$', lambda m: "\n".join([m[0], *(m[1] + x for x in lines)]), brain.replace("\r\n", "\n"))
+    if n != 1:
+        raise ValueError(f"spotter brain: {n} times ubinit.abi")
+    return out
 
 
 def rewrite_include(src: str, anchors: dict, includes: dict[str, str],
