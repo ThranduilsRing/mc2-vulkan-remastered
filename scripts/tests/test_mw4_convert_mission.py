@@ -386,3 +386,20 @@ def test_first_enemy_lies_on_the_asked_bearing():
         players, foes, _ = mission.pick_spots(open_cells, 1, 1, foe_deg=deg)
         (r0, c0), (r1, c1) = players[0], foes[0]
         assert np.degrees(np.arctan2(r1 - r0, c1 - c0)) == pytest.approx(deg, abs=1.5)
+
+
+HOST_TABLE = "\r\n".join((
+    "BaseChassisInfo,,,,,,,", "Identification,,,ChasisStats,,,AllowComponents,", "MechName,Argus (MW4),,Tonnage,65,,x,",
+    "HouseID,0,,Heat Index,40,,x,", "DescIndex,28925,,Load Index,32,,x,", "AbbrIndex,28959,,Total Armor,80,,x,",
+    "EncyclopediaID,-1,,a,1,,x,", "HelpId,-1,,a,1,,x,", "LittleIcon,I,,a,1,,x,", "Animation,w,,a,1,,x,",
+    "BigIcon,B,,a,1,,x,", "MechParts,4,,a,1,,x,", "LogisticsX,4,,,,,,", "")).encode("latin-1")
+
+
+def test_the_figure_table_names_the_argus_with_its_weight_and_no_host_figure():
+    """The game's cells: (row 5, col 2) is the string slot that names the host, (3, 5) the weight, (12, 2) the figure cell."""
+    from tools.mw4_convert import mech
+    rows = [r.split(",") for r in mech.chassis_table(HOST_TABLE, "Argus (MW4)", mech.TONS["argus"]).decode("latin-1").split("\r\n") if r]
+    assert (rows[4][1], rows[2][4], rows[11][1]) == ("0", "60", str(mech.NO_ICON))  # no slot of the host's, 60 t, no host figure
+    assert rows[2][1] == "Argus (MW4)" and rows[2][3] == "Tonnage" and rows[4][3] == "Load Index"  # nothing else moved
+    with pytest.raises(mech.MechError):
+        mech.chassis_table(b"MechName,x\r\n", "x", 60.0)
