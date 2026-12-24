@@ -205,7 +205,7 @@ TEST_CASE("mech loadout/issue 60: two Clan ER PPC and two Large X Pulse lasers m
             mech.numOther = inv;
             mech.numWeapons = mech.numAmmos = 0;
             const long where[4] = {allowed[code % 5], allowed[code / 5 % 5], allowed[code / 25 % 5], allowed[code / 125 % 5]};
-            CAPTURE(c.name);
+            CAPTURE(std::string(c.name));
             CAPTURE(code);
             const bool fits = mech.load({ENGINE, ER_PPC, ER_PPC, X_PULSE, X_PULSE}, {-1, (int)where[0], (int)where[1], (int)where[2], (int)where[3]});
             ++placements;
