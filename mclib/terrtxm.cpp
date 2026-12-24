@@ -71,8 +71,8 @@ static std::vector<std::vector<OverlayTileSource>> txmOverlayTiles;
 static long txmTilesKeyed = 0, txmTilesLoaded = 0;
 static std::vector<std::string> txmInputNames;
 static bool txmInputsVerified = false;
-// The mission's list of baked transition tiles (1104 r2): kept in memory and put on disk as a whole after each bake, like each tile. The .lst and the
-// .txm files are hard links to the seed's in a lane install, so neither name is ever opened for writing (mc2::cache, tga_scratch.h).
+// The mission's list of baked transition tiles (1104 r2): kept in memory and put on disk as a whole once, when the bake ends. Tiles and the .lst are
+// replaced, never opened for writing under their name, so another name of the file keeps its bytes (mc2::cache, tga_scratch.h).
 static std::string txmTransitionList;
 static std::string txmTransitionListPath;
 static void hashTxmInput(mc2::czstring name, bool verify = false)

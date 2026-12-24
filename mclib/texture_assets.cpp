@@ -658,7 +658,7 @@ long save(DWORD asset, mc2::czstring path) {
         if (encoded.empty()) return ~NO_ERR;
         out=&encoded;
     }
-    // 1104 r2: the editor's .detail/.water .tga are replaced as a whole, never truncated in place (lane installs link them to the seed's).
+    // 1104 r2: the editor's .detail/.water .tga are replaced as a whole, never truncated in place (another name of the file keeps its bytes).
     return mc2::cache::write(path,out->data(),out->size()) ? NO_ERR : ~NO_ERR;
 }
 long refresh(mc2::czstring match, long& missing) {

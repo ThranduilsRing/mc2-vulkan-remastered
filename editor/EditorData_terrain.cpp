@@ -982,8 +982,8 @@ bool CreateScaledColorMap(long mapWidth, char *localColorMapName, MemoryPtr tmpR
 		}
 	}
 
-	// 1104 r2: the color map is replaced as a whole (a temporary file, then one rename), never truncated in place: its name may be a hard link
-	// to the seed's in a lane install.
+	// 1104 r2: the color map is replaced as a whole (a temporary file, then one rename), never truncated in place: another name of the file
+	// keeps its bytes.
 	const bool replaced = mc2::cache::write(localColorMapName, tmpImage, static_cast<std::size_t>(outputBytes) + sizeof(TGAFileHeader));
 	free(tmpImage);
 	if (!replaced)
@@ -1182,7 +1182,7 @@ bool EditorData::generateFromDialogParams( int mapSizeIndex, const char* biome, 
 	char srcBurnin[512], dstBurnin[512];
 	snprintf( srcBurnin, sizeof(srcBurnin), "%s\\%s.burnin.tga", terrainGenerationScratch().c_str(), mapName );
 	mc2::fmt::to_buf(dstBurnin, "{}{}.burnin.tga", mc2::fmt::safe(texturePath), mc2::fmt::safe(mapName));
-	// 1104 r2: a copy that replaces the name (a temporary file, then one rename); the name may be a hard link to the seed's.
+	// 1104 r2: a copy that replaces the name (a temporary file, then one rename); another name of the file keeps its bytes.
 	if ( !mc2::cache::copyFile(srcBurnin, dstBurnin) )
 		EditorDataTrace( "generateFromDialogParams: WARNING CopyFile burnin %s -> %s failed", srcBurnin, dstBurnin );
 
