@@ -245,7 +245,12 @@ def build_mod(mc1_root: Path, converted: list[Path], pool: Path, stock_root: Pat
         (out / rel).parent.mkdir(parents=True, exist_ok=True)
         (out / rel).write_bytes(f.read_bytes())
     stand_ins = json.loads(STAND_INS_PATH.read_text(encoding="utf-8"))
+    mfst = Mc1Fst.open(Path(mc1_root) / "MISSION.FST")
+    used = {p.profile.upper() for s in install_pool.all_scenarios(mc1_root)
+            for p in read_mission(parse_fit(_read_text(mfst, f"data/missions/{s}.fit"))).parts if p.profile.upper().startswith("PV")}
+    profiles = {p: _read_text(mfst, f"data/missions/profiles/{p.lower()}.fit") for p in used}
     report = {"values": install_pool.set_object_values(out / "data/objects/object2.pak", stand_ins, load_pool_map(pool)),
+              "loadouts": install_pool.set_vehicle_loadouts(out / "data/objects/object2.pak", profiles, stand_ins, load_pool_map(pool)),
               "missions": make_mod_missions(out / "data/missions"),
               "vehicles": ship_vehicle_csvs(out / "data", Install(stock_root), csv_roots),
               "between": between.write(mc1_root, out / "data", list(KEYS), stock_root)}

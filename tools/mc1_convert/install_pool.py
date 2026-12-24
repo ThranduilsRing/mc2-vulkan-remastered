@@ -189,6 +189,49 @@ def set_object_values(pak: Path, stand_ins: dict, pool_map: dict[str, int]) -> d
     return done
 
 
+def vehicle_fit(stand_in: str, mc1: str) -> str:
+    """The stand-in's object fit with MC1's own armor (each side) and weapons with their ammunition."""
+    import re
+
+    from .content import MC2_PART
+    side = {s: dict(re.findall(r"(?m)^uc (MaxArmorPoints|CurArmorPoints)\s*=\s*(\d+)", body))
+            for s, body in re.findall(r"(?m)^\[(Front|Left|Right|Rear|Turret)\]([^\[]*)", mc1)}
+    items = [int(i) for i in re.findall(r"(?m)^\[Item:\d+\][^\[]*?MasterID\s*=\s*(\d+)", mc1)]
+    parts = [[MC2_PART.get(i, i) for i in items if lo <= i < lo + 100] for lo in (98, 198)]
+    out = re.sub(r"(?m)^(\[(Front|Left|Right|Rear|Turret)\])([^\[]*)", lambda m: m[1] + re.sub(
+        r"(?m)^(uc (MaxArmorPoints|CurArmorPoints)\s*=\s*)\d+", lambda a: a[1] + side[m[2]][a[2]], m[3]), stand_in)
+    for name, n in zip(("NumWeapons", "NumAmmo"), map(len, parts)):
+        out = re.sub(rf"(?m)^(uc {name}\s*=\s*)\d+", rf"\g<1>{n}", out)
+    others = int(re.search(r"(?m)^uc NumOther\s*=\s*(\d+)", out)[1])
+    if len(side) != 5 or not parts[0] or f"[Item:{others}]" not in out:
+        raise SystemExit("vehicle_fit: a side, the weapons or the items are missing")
+    eol = "\r\n" if "\r\n" in out else "\n"
+    rows = [f"[Item:{others + k}]{eol}uc MasterID = {i}{eol}" for k, i in enumerate(parts[0] + parts[1])]
+    return out[:out.index(f"[Item:{others}]")] + "".join(rows) + "FITend" + eol
+
+
+def set_vehicle_loadouts(pak: Path, profiles: dict[str, str], stand_ins: dict, pool_map: dict[str, int]) -> list[str]:
+    """Give the pool vehicles (types only this campaign has) the armor and weapons of the one MC1 vehicle each stands for."""
+    import zlib
+
+    from tools.pak_append import ST_RAW, make_zlib_payload, read_packets, write_pak
+    packets, done = read_packets(pak), {}
+    for profile, text in sorted(profiles.items()):
+        si = stand_ins["profiles"].get(profile)
+        if not profile.startswith("PV") or not si or pool_key(si) not in pool_map:
+            continue
+        key = pool_key(si)
+        if key in done:
+            raise SystemExit(f"{key} stands for {done[key]} and {profile}")
+        done[key] = profile
+        p = packets[pool_map[key]]
+        raw = p.payload if p.storage_type == ST_RAW else zlib.decompress(p.payload[4:])
+        raw = vehicle_fit(raw.decode("latin-1"), text.replace("\r\n", "\n")).encode("latin-1")
+        p.payload = raw if p.storage_type == ST_RAW else make_zlib_payload(raw)
+    write_pak(packets, pak)
+    return sorted(done.values())
+
+
 def write_manifest(install: Path, jobs: list[dict]) -> list[str]:
     """Merge into POOL_FILES the install-relative files these jobs need (object2.pak, the map, csvs, tgl chains) that the
     install holds; returns the sorted list. Plan the jobs with an empty pool map so stand-ins added earlier are listed too."""
