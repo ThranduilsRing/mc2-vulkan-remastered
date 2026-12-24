@@ -21,7 +21,11 @@ bool saveLogisticsFile(std::string_view name, F& file, Save&& save, Replace&& re
         replace, remove );
 }
 
-// The save after a mission: the same staged sequence, and a failure fills `notice` for the screen that comes next.
+// A failed save after a mission leaves its line here; Logistics::update shows it in a one-button dialog (once, after any
+// video) on the first screen after the save, whichever screen that is.
+inline std::string pendingSaveNotice;
+
+// The save after a mission: the same staged sequence, and a failure fills `notice`.
 template <class F, class Save, class Replace, class Remove>
 bool saveAfterMission(std::string_view name, F& file, Save&& save, Replace&& replace, Remove&& remove, std::string& notice)
 {
