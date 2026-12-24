@@ -22,7 +22,7 @@ char ABLi_popChar (void) {
 
 //---------------------------------------------------------------------------
 
-int ABLi_popInteger (void) {
+int32_t ABLi_popInteger (void) {
 
 	getCodeToken();
 	execExpression();
@@ -102,7 +102,7 @@ std::span<char> ABLi_popCharBuf (void) {
 
 //---------------------------------------------------------------------------
 
-int* ABLi_popIntegerPtr (void) {
+int32_t* ABLi_popIntegerPtr (void) {
 
 	getCodeToken();
 	SymTableNodePtr idPtr = getCodeSymTableNodePtr();
@@ -225,7 +225,7 @@ void ABLi_pushBoolean (bool value) {
 
 //---------------------------------------------------------------------------
 
-void ABLi_pushInteger (int value) {
+void ABLi_pushInteger (int32_t value) {
 
 	StackItemPtr valuePtr = ++g_ablExec->tos;
 
@@ -258,7 +258,7 @@ void ABLi_pushChar (char value) {
 
 //---------------------------------------------------------------------------
 
-int ABLi_peekInteger (void) {
+int32_t ABLi_peekInteger (void) {
 
 	getCodeToken();
 	execExpression();
@@ -294,7 +294,7 @@ char* ABLi_peekCharPtr (void) {
 
 //---------------------------------------------------------------------------
 
-int* ABLi_peekIntegerPtr (void) {
+int32_t* ABLi_peekIntegerPtr (void) {
 
 	getCodeToken();
 	SymTableNodePtr idPtr = getCodeSymTableNodePtr();
@@ -314,14 +314,7 @@ float* ABLi_peekRealPtr (void) {
 
 //---------------------------------------------------------------------------
 
-void ABLi_pokeChar (int val) {
-
-	g_ablExec->tos->integer = val;
-}
-
-//---------------------------------------------------------------------------
-
-void ABLi_pokeInteger (int val) {
+void ABLi_pokeInteger (int32_t val) {
 
 	g_ablExec->tos->integer = val;
 }

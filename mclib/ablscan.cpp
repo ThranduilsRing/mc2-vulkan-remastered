@@ -13,10 +13,11 @@
 #include<stdlib.h>
 #include<math.h>
 #include<string.h>
-#include"platform_str.h"
-#include<time.h>
-#include "abl_include_path.h"
+#include<utility>
+#include "platform_str.h"
+#include <time.h>
 #include "mc2fmt.h"
+#include "abl_include_path.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 
 #ifndef ABLGEN_H
@@ -268,9 +269,7 @@ const char* TokenStrings[std::to_underlying(TokenCodeType::NUM_TOKENS)] = {
 char			curChar;
 TokenCodeType	curToken;
 Literal			curLiteral;
-int32_t         level = 0;
-int32_t         lineNumber = 0;
-int32_t         FileNumber = 0;
+int32_t level{}, lineNumber{}, FileNumber{};
 ABLFile*		sourceFile = nullptr;
 static ABLSourceFiles* sourceFilesOwner = nullptr; // Borrowed for one preprocessing call.
 bool			printFlag = true;
@@ -294,8 +293,8 @@ char*			tokenp = tokenString;
 long			digitCount = 0;
 bool			countError = false;
 
-int             	pageNumber = 0;
-int             	lineCount = MAX_LINES_PER_PAGE;
+int pageNumber{};
+int lineCount{MAX_LINES_PER_PAGE};
 
 char			sourceName[MAXLEN_FILENAME];
 char			date[LEN_DATESTRING];
@@ -406,19 +405,29 @@ void skipBlanks (void) {
 
 //***************************************************************************
 
+constexpr int MAXLEN_DIRECTIVE = 32;
+
+// Reads from curChar up to the next blank or line end. Directives are case-insensitive, so the word comes back in lower case.
+static void getDirective (char (&word)[MAXLEN_DIRECTIVE]) {
+
+	int length = 0;
+	while ((curChar != ' ') && (curChar != '\n') && (curChar != '\r') && (length < MAXLEN_DIRECTIVE - 1)) {
+		word[length++] = curChar;
+		getChar();
+	}
+	word[length] = '\0';
+	S_strlwr(word);
+}
+
+//***************************************************************************
+
 void languageDirective (void) {
 
 	DumbGetCharOn = true;
 	getChar();
 
-	char directive[32];
-	long directiveLength = 0;
-	while ((curChar != ' ') && (curChar != '\n')  && (curChar != '\r') && (directiveLength < 31)) {
-		directive[directiveLength++] = curChar;
-		getChar();
-	}
-	directive[directiveLength] = '\0';
-	S_strlwr(directive);
+	char directive[MAXLEN_DIRECTIVE];
+	getDirective(directive);
 
 	if (strcmp(directive, "include") == 0) {
 		getChar();
@@ -520,14 +529,8 @@ void languageDirective (void) {
 				while ((curChar != '#') && (curChar != CHAR_EOF))
 					getChar();
 				if (curChar == '#') {
-					char directive2[32];
-					long directiveLength = 0;
-					while ((curChar != ' ') && (curChar != '\n')  && (curChar != '\r') && (directiveLength < 31)) {
-						directive2[directiveLength++] = curChar;
-						getChar();
-					}
-					directive2[directiveLength] = '\0';
-					S_strlwr(directive2);
+					char directive2[MAXLEN_DIRECTIVE];
+					getDirective(directive2);
 					if (strcmp(directive2, "#debug_start") == 0)
 						nestedLevel++;
 					else if (strcmp(directive2, "#debug_end") == 0) {

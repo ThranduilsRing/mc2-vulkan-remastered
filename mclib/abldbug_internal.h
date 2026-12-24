@@ -1,7 +1,7 @@
 // Shared surface of the abldbug.cpp translation units (abldbug.cpp, abldbug_print.cpp).
 //
-// abldbug.cpp keeps the watch and breakpoint managers, the Debugger setup and the command loop; the value printing,
-// execution tracing and watch/assign helpers are split out (see DOC in the piece).
+// abldbug.cpp keeps the watch and breakpoint managers, the Debugger setup and debug mode; the value printing and
+// execution tracing are split out (see DOC in the piece).
 #ifndef ABLDBUG_INTERNAL_H
 #define ABLDBUG_INTERNAL_H
 
@@ -33,14 +33,10 @@
 #endif
 
 // Globals defined in abldbug.cpp (or elsewhere in the engine) that the split pieces share.
-extern int32_t          lineNumber;
 extern char*			codeBuffer;
 extern char*			codeBufferPtr;
 extern SymTableNodePtr	symTableDisplay[];
-extern long				errorCount;
 extern char				curChar;
-extern TokenCodeType	curToken;
-extern Literal			curLiteral;
 extern long				bufferOffset;
 extern char				sourceBuffer[MAXLEN_SOURCELINE];
 extern char*			bufferp;
@@ -51,10 +47,8 @@ extern TypePtr			RealTypePtr;
 extern TypePtr			BooleanTypePtr;
 extern Type				DummyType;
 extern ModuleEntryPtr	ModuleRegistry;
-extern ABLModulePtr*	ModuleInstanceRegistry;
 extern int32_t				MaxModules;
 extern int32_t				NumModulesRegistered;
-extern int32_t				NumModuleInstances;
 extern int32_t				MaxWatchesPerModule;
 extern int32_t				MaxBreakPointsPerModule;
 extern const char*			TokenStrings[std::to_underlying(TokenCodeType::NUM_TOKENS)];

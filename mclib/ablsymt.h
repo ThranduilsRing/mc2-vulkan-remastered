@@ -29,7 +29,7 @@
 // DEFINITION structure
 
 union Value {
-	int         integer;
+	int32_t		integer;
 	char		character;
 	float		real;
 	char*		stringPtr;
@@ -200,6 +200,9 @@ using enum FormType;
 //---------------------------------------------------------------------
 // Currently, we are only supporting the basic types: arrays and simple
 // variables.
+
+// Bytes an ABL integer takes. Every enumeration, boolean included, is stored as an integer.
+inline constexpr long ABL_INTEGER_SIZE = sizeof(int32_t);
 
 struct _Type {
 	long							numInstances;

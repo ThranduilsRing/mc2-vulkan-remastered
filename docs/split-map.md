@@ -405,8 +405,8 @@ Split commit: `dd946d83d`.
 
 | Piece | What it holds |
 |---|---|
-| `abldbug.cpp` | keeps the watch and breakpoint managers, the Debugger setup and the command loop |
-| `abldbug_print.cpp` | ABL debugger: the statement / value printers, the execution trace hooks, showValue, assignVariable and the module-instance listing. |
+| `abldbug.cpp` | keeps the watch and breakpoint managers, the Debugger setup and debug mode |
+| `abldbug_print.cpp` | ABL debugger: the statement / value printers and the execution trace hooks. |
 | `abldbug_internal.h` | shared include bundle, extern globals and declarations of the pieces |
 
 ## `mclib/ablxstd.cpp`

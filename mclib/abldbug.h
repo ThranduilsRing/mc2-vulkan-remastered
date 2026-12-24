@@ -22,24 +22,6 @@
 
 //***************************************************************************
 
-enum class DebugCommandCode : int {
-	DEBUG_COMMAND_SET_MODULE,
-	DEBUG_COMMAND_TRACE,
-	DEBUG_COMMAND_STEP,
-	DEBUG_COMMAND_BREAKPOINT_SET,
-	DEBUG_COMMAND_BREAKPOINT_REMOVE,
-	DEBUG_COMMAND_WATCH_SET,
-	DEBUG_COMMAND_WATCH_REMOVE_ALL,
-	DEBUG_COMMAND_PRINT,
-	DEBUG_COMMAND_CONTINUE,
-	DEBUG_COMMAND_HELP,
-	DEBUG_COMMAND_INFO,
-	NUM_DEBUG_COMMANDS
-};
-using enum DebugCommandCode;
-
-//***************************************************************************
-
 struct _Watch {
 	SymTableNodePtr		idPtr;
 	bool				store;
@@ -81,22 +63,6 @@ class WatchManager {
 		~WatchManager (void) {
 			destroy();
 		}
-
-		WatchPtr add (SymTableNodePtr idPtr);
-
-		long remove (SymTableNodePtr idPtr);
-
-		long removeAll (void);
-		
-		long setStore (SymTableNodePtr idPtr, bool state, bool breakToDebug = false);
-		
-		long setFetch (SymTableNodePtr idPtr, bool state, bool breakToDebug = false);
-
-		bool getStore (SymTableNodePtr idPtr);
-
-		bool getFetch (SymTableNodePtr idPtr);
-
-		void print (void);
 };
 
 //---------------------------------------------------------------------------
@@ -133,24 +99,10 @@ class BreakPointManager {
 			destroy();
 		}
 
-		long add (long lineNumber);
-
-		long remove (long lineNumber);
-
-		long removeAll (void);
-
 		bool isBreakPoint (long lineNumber);
-
-		void print (void);
 };
 
 //---------------------------------------------------------------------------
-
-inline constexpr int WATCH_STORE_OFF = 1;
-inline constexpr int WATCH_STORE_ON = 2;
-inline constexpr int WATCH_FETCH_OFF = 4;
-inline constexpr int WATCH_FETCH_ON = 8;
-inline constexpr int WATCH_BREAK = 16;
 
 class Debugger {
 
@@ -223,23 +175,11 @@ class Debugger {
 
 		void setModule (ABLModulePtr _module);
 
-		long setWatch (long states);
-
-		long addBreakPoint (void);
-
-		long removeBreakPoint (void);
-
 		void sprintStatement (char* dest);
 
 		void sprintLineNumber (char* dest);
 
 		void sprintDataValue (char* dest, StackItemPtr data, TypePtr dataType);
-
-		long sprintSimpleValue (char* dest, SymTableNodePtr symbol);
-
-		long sprintArrayValue (char* dest, SymTableNodePtr symbol, char* subscriptString);
-
-		long sprintValue (char* dest, char* exprString);
 
 		long traceStatementExecution (void);
 
@@ -250,14 +190,6 @@ class Debugger {
 		long traceDataStore (SymTableNodePtr id, TypePtr idType, StackItemPtr target, TypePtr targetType);
 
 		long traceDataFetch (SymTableNodePtr id, TypePtr idType, StackItemPtr data);
-
-		void showValue (void);
-
-		void assignVariable (void);
-
-		void displayModuleInstanceRegistry (void);
-
-		void processCommand (long commandId, char* strParam1, int numParam1, ABLModulePtr moduleParam1);
 
 		void debugMode (void);
 

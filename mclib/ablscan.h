@@ -19,11 +19,10 @@
 #endif
 
 #include "mc2_czstring.h"
-#include<cstddef>
+#include <cstddef>
 #include<memory>
 #include<string>
-#include<stdint.h>
-
+#include <stdint.h>
 //***************************************************************************
 
 inline constexpr int TAB_SIZE = 4;
@@ -148,7 +147,7 @@ using enum LiteralType;
 struct Literal {
 	LiteralType		type;
 	struct {
-		int         integer;
+		int32_t		integer;
 		float		real;
 		char		string[MAXLEN_TOKENSTRING];
 	} value;
@@ -179,13 +178,15 @@ class ABLFile {
 		static bool (*eofCB) (void* file);
 		static long (*remainingCB) (void* file);
 		static long (*readCB) (void* file, unsigned char* buffer, long length);
-		static int32_t (*readIntCB) (void* file);
+		using IntegerReader = int32_t (*)(void*);
+		static IntegerReader readIntCB;
 		static long (*readLongCB) (void* file);
 		static long (*readStringCB) (void* file, unsigned char* buffer);
 		static long (*readLineExCB) (void* file, unsigned char* buffer, long maxLength);
 		static long (*writeCB) (void* file, unsigned char* buffer, long length);
 		static long (*writeByteCB) (void* file, unsigned char byte);
-		static long (*writeIntCB) (void* file, int32_t value);
+		using IntegerWriter = long (*)(void*, int32_t);
+		static IntegerWriter writeIntCB;
 		static long (*writeLongCB) (void* file, long value);
 		static long (*writeStringCB) (void* file, mc2::czstring buffer);
 
@@ -209,9 +210,9 @@ class ABLFile {
 		ABLFile& operator=(const ABLFile&) = delete;
 
 		// Adopts the opaque callback handle; close releases it before the name.
-		void set (void* fPtr) {
+		void set (void* handle) {
 			close();
-			file = fPtr;
+			file = handle;
 		}
 
 		void* get (void) {
@@ -233,8 +234,8 @@ class ABLFile {
 
 		long read (unsigned char* buffer, long length);
 
-		int32_t readInt (void);
-
+		// -1 when fewer than four bytes are left.
+		auto readInt() -> int32_t;
 		long readLong (void);
 
 		long readString (unsigned char* buffer, long capacity);
@@ -245,8 +246,8 @@ class ABLFile {
 
 		long writeByte (unsigned char val);
 
-		long writeInt (int32_t val);
-
+		// The host's result; 0 without a file.
+		auto writeInt(int32_t value) -> long;
 		long writeLong (long val);
 
 		long writeString (mc2::czstring buffer);
@@ -286,14 +287,17 @@ void synchronize (TokenCodeType* tokenList1,
 				  TokenCodeType* tokenList2,
 				  TokenCodeType* tokenList3);
 bool getSourceLine (void);
-void printLine (char* line);
-void initPageHeader (char* fileName);
-void printPageHeader (void);
+void printLine(char* line);
+void initPageHeader(char* fileName);
+void printPageHeader();
 
 //----------
 // VARIABLES
 
 extern char			wordString[MAXLEN_TOKENSTRING];
+extern int32_t		level;			// scope being compiled: 0 global, 1 the module, 2 a function
+extern int32_t		lineNumber;		// current line of the current source file; the first is 1
+extern int32_t		FileNumber;		// index of that file in SourceFiles; negative: none
 // The ABL environment owns its memory: one pool resource per kind, alive from ABLi_init to the end of ABLi_close, which hands back
 // every block still live (compiled symbols, types and code are never freed one by one). Blocks come back zero-filled: the eternal
 // and static blocks are written verbatim into every save, so their bytes must be a function of the game state alone. Module

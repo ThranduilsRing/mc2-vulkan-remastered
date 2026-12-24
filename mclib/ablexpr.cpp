@@ -48,7 +48,6 @@ extern char				wordString[];
 extern Literal			curLiteral;
 
 extern SymTableNodePtr	SymTableDisplay[];
-extern long				level;
 
 extern TypePtr			IntegerTypePtr, CharTypePtr, RealTypePtr, BooleanTypePtr;
 extern Type				DummyType;

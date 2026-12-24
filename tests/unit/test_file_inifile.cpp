@@ -747,3 +747,16 @@ TEST_CASE("File::writeInt stays inside a writable image and never touches a read
 	const unsigned char before[4] = {1, 2, 3, 4};
 	CHECK(std::memcmp(fixed, before, 4) == 0);
 }
+
+TEST_CASE("g06 path case, duplicate folder, extension and replacement") {
+    for (bool keep : {false, true}) {
+        FullPathFileName path("Data\\Sub\\", "NaMe", ".FIT", keep);
+        CHECK(std::string(path) == (keep ? "Data\\Sub\\NaMe.FIT" : "data\\sub\\name.fit"));
+        path.init("Data\\Sub\\", "Data\\Sub\\NaMe", ".FIT", keep);
+        CHECK(std::string(path) == (keep ? "Data\\Sub\\NaMe.FIT" : "data\\sub\\name.fit"));
+        path.init("", "a.FIT", ".fit", keep);
+        CHECK(std::string(path) == (keep ? "a.FIT" : "a.fit"));
+        path.init("", "", "", keep);
+        CHECK(std::string(path).empty());
+    }
+}

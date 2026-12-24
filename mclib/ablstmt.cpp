@@ -43,7 +43,6 @@ extern Literal			curLiteral;
 extern TokenCodeType	statementStartList[];
 extern TokenCodeType	statementEndList[];
 extern SymTableNodePtr	symTableDisplay[];
-extern long				level;
 extern char*			codeBuffer;
 extern TypePtr			IntegerTypePtr;
 extern TypePtr			RealTypePtr;
@@ -500,8 +499,10 @@ void statement (void) {
 			//--------------------------------------------------------------
 			// First, do we have an assignment statement or a function call?		
 			searchAndFindAllSymTables(IdPtr);
-		
-			if (IdPtr->defn.key == DFN_FUNCTION/* || (IdPtr->defn.key == DFN_MODULE)*/) {
+
+			if (IdPtr->defn.key != DFN_FUNCTION)
+				assignmentStatement(IdPtr);
+			else {
 				RoutineKey key = IdPtr->defn.info.routine.key;
 				if ((key == RTN_ASSERT) || (key == RTN_PRINT) || (key == RTN_CONCAT)) {
 					bool uncrunch = ((key == RTN_ASSERT) && !AssertEnabled) ||
@@ -525,9 +526,7 @@ void statement (void) {
 				routineCall(IdPtr, 1);
 				CurRoutineIdPtr = thisRoutineIdPtr;
 				Crunch = true;
-				}
-			else
-				assignmentStatement(IdPtr);
+			}
 			}
 			break;
 		case TKN_REPEAT:

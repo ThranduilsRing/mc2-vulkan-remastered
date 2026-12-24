@@ -12,11 +12,6 @@
 // Include files
 
 //---------------------------------------------------------------------------
-inline constexpr int ID_SIZE = 8;	// enough for an old DOS file name
-
-class IDString;
-using IDStringPtr = IDString*;
-
 class FullPathFileName;
 using FullPathFileNamePtr = FullPathFileName*;
 //---------------------------------------------------------------------------

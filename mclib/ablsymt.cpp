@@ -39,11 +39,6 @@
 
 //***************************************************************************
 
-//----------
-// EXTERNALS
-
-extern int32_t      level;		// current nesting/scope level
-
 //--------
 // GLOBALS
 
@@ -696,7 +691,7 @@ void initSymTable (void) {
 	integerIdPtr->defn.key = DFN_TYPE;
 	integerIdPtr->typePtr = IntegerTypePtr;
 	IntegerTypePtr->form = FRM_SCALAR;
-	IntegerTypePtr->size = sizeof(int);
+	IntegerTypePtr->size = ABL_INTEGER_SIZE;
 	IntegerTypePtr->typeIdPtr = integerIdPtr;
 
 	charIdPtr->defn.key = DFN_TYPE;
@@ -714,7 +709,7 @@ void initSymTable (void) {
 	booleanIdPtr->defn.key = DFN_TYPE;
 	booleanIdPtr->typePtr = BooleanTypePtr;
 	BooleanTypePtr->form = FRM_ENUM;
-	BooleanTypePtr->size = sizeof(int);
+	BooleanTypePtr->size = ABL_INTEGER_SIZE;
 	BooleanTypePtr->typeIdPtr = booleanIdPtr;
 
 	//----------------------------------------------------

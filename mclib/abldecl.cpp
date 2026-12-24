@@ -43,7 +43,6 @@ extern char					wordString[];
 extern Literal				curLiteral;
 
 extern SymTableNodePtr		SymTableDisplay[];
-extern int32_t              level;
 
 extern TypePtr				IntegerTypePtr;
 extern TypePtr				CharTypePtr;
@@ -512,7 +511,7 @@ TypePtr enumerationType (void) {
 	long constantValue = -1;
 
 	typePtr->form = FRM_ENUM;
-	typePtr->size = sizeof(int);
+	typePtr->size = ABL_INTEGER_SIZE;
 	typePtr->typeIdPtr = nullptr;
 
 	getToken();
@@ -703,7 +702,6 @@ void varOrFieldDeclarations (SymTableNodePtr routineIdPtr, long offset) {
 						NumStaticVariables++;
 						}
 						break;
-                    default:;
 				}
 				analyzeVarDecl(idPtr);
 				}

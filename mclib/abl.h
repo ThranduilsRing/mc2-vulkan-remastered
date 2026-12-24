@@ -46,13 +46,13 @@ void ABLi_init (unsigned long runtimeStackSize, // = 20480,
 				long (*fileCloseCB) (void** file),
 				bool (*fileEofCB) (void* file),
 				long (*fileReadCB) (void* file, unsigned char* buffer, long length),
-				int32_t (*fileReadIntCB) (void* file),
+				int32_t (*readInteger)(void*),
 				long (*fileReadLongCB) (void* file),
 				long (*fileReadStringCB) (void* file, unsigned char* buffer),
 				long (*fileReadLineExCB) (void* file, unsigned char* buffer, long maxLength),
 				long (*fileWriteCB) (void* file, unsigned char* buffer, long length),
 				long (*fileWriteByteCB) (void* file, unsigned char byte),
-				long (*fileWriteIntCB) (void* file, int32_t value),
+				long (*writeInteger)(void*, int32_t),
 				long (*fileWriteLongCB) (void* file, long value),
 				long (*fileWriteStringCB) (void* file, mc2::czstring buffer),
 				void (*debuggerPrintCallback) (mc2::czstring s),
@@ -62,8 +62,6 @@ void ABLi_init (unsigned long runtimeStackSize, // = 20480,
 				bool profile = false);
 
 ABLParamPtr ABLi_createParamList (long numParameters);
-
-
 
 void ABLi_deleteParamList (ABLParamPtr paramList);
 
@@ -83,7 +81,6 @@ ABLModulePtr ABLi_loadLibrary (mc2::czstring sourceFileName,
 					   long* numFilesProcessed = nullptr,
 					   bool printLines = false,
 					   bool createInstance = true);
-
 
 long ABLi_deleteModule (SymTableNodePtr moduleIdPtr);
 
@@ -107,10 +104,12 @@ void ABLi_close (void);
 
 bool ABLi_enabled (void);
 
+// Makes a host function callable from scripts. `paramCodes` has one letter per parameter: ? anything, c char, i integer, r real,
+// b boolean, * integer or real, C I R B an array of those, v a real by reference. `returnCode` is i, r or b. Null: none.
 void ABLi_addFunction (mc2::czstring name,
 					   bool isOrder,
-					   const char* paramList,
-					   const char* returnType,
+					   mc2::czstring paramCodes,
+					   mc2::czstring returnCode,
 					   void (*codeCallback)(void));
 
 void ABLi_setRandomCallbacks (void (*seedRandomCallback) (unsigned long seed),
@@ -120,8 +119,10 @@ void ABLi_setGetTimeCallback (unsigned long (*ABLGetTimeCallback) (void));
 
 void ABLi_setEndlessStateCallback (void (*endlessStateCallback) (UserFile* log));
 
+// A host function takes its arguments in parameter order, one call each. Pop evaluates the next argument and removes its slot; peek leaves the
+// slot, so that a poke can turn it into the return value. The Ptr forms give the address of the script's own variable.
 char ABLi_popChar (void);
-int ABLi_popInteger (void);
+int32_t ABLi_popInteger (void);
 float ABLi_popReal (void);
 bool ABLi_popBoolean (void);
 float ABLi_popIntegerReal (void);
@@ -131,27 +132,25 @@ char* ABLi_popCharPtr (void);
 // A char[] argument that the routine writes into: the span covers the variable's declared size (a script variable is a heap
 // block of exactly that many bytes). Empty when the argument is not a char array of known size; writers then store nothing.
 std::span<char> ABLi_popCharBuf (void);
-int* ABLi_popIntegerPtr (void);
+int32_t* ABLi_popIntegerPtr (void);
 float* ABLi_popRealPtr (void);
 char* ABLi_popBooleanPtr (void);
 
-void ABLi_pushInteger (int value);
+void ABLi_pushInteger (int32_t value);
 void ABLi_pushReal (float value);
 void ABLi_pushBoolean (bool value);
 
-int ABLi_peekInteger (void);
+int32_t ABLi_peekInteger (void);
 float ABLi_peekReal (void);
 bool ABLi_peekBoolean (void);
 
 char* ABLi_peekCharPtr (void);
-int* ABLi_peekIntegerPtr (void);
+int32_t* ABLi_peekIntegerPtr (void);
 float* ABLi_peekRealPtr (void);
 
-void ABLi_pokeChar (int val);
-void ABLi_pokeInteger (int val);
+void ABLi_pokeInteger (int32_t val);
 void ABLi_pokeReal (float val);
 void ABLi_pokeBoolean (bool val);
-
 
 bool ABLi_getSkipOrder (void);
 void ABLi_resetOrders (void);

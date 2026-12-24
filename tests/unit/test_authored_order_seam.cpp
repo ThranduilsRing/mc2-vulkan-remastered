@@ -38,6 +38,7 @@
 #include "platform_io.h"
 #include <stdexcept>
 #include <cstring>
+#include <utility>
 
 bool missionFitOpordApplies(const MissionFitBrain&, unsigned long, bool);
 extern bool InitWayPath;
@@ -80,8 +81,10 @@ struct CompileFixture {
     }
     explicit CompileFixture(bool returningFatal = false) {
         current = this;
-        ABLi_init(65536, 20480, 20, 100, nullptr, open, close, eof,
-            read, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+        ABLi_init(65536, 20480, 20, 100,
+            nullptr, open, close, eof, read,
+            nullptr, nullptr, nullptr, nullptr, // read integer, long, string, line
+            nullptr, nullptr, nullptr, nullptr, nullptr, // write callbacks
             nullptr, [](long, const char* message) { throw std::runtime_error(message); });
         ABLFile::remainingCB = remaining;
         if (returningFatal) ABLFatalCallback = [](long, const char* message) { current->fatalMessage = message; };
@@ -217,7 +220,6 @@ TEST_CASE("ABLExec/stack overflow stops every push with both softfail flags enab
     CompileFixture fixture;
     extern bool s_ablArgGuard;
     extern bool s_ablRuntimeSoftfail;
-    extern int32_t FileNumber;
     struct RestoreFlags {
         bool argGuard = s_ablArgGuard;
         bool softfail = s_ablRuntimeSoftfail;
@@ -1994,4 +1996,94 @@ TEST_CASE("CommandReplay/queued height is fixed before drawing") {
     actors.pilot.updateDrawWaypointPath();
     REQUIRE(actors.pilot.peekQueuedTacOrder(0, &after) == 0);
     CHECK(before.getWayPoint(0).z == after.getWayPoint(0).z);
+}
+
+TEST_CASE("g06 directives and named statement diagnostics") {
+    struct Case { const char* text; int error; };
+    const Case cases[] = {
+        {"#Include \"part.abl\"\n#PRINT_OFF\nmodule m;\ncode\nendmodule.\n", 0},
+        {"#mystery\n", 61}, {"#Include missing\n", 60},
+        {"#DeBuG_StArT\ninvalid\n#DEBUG_START\ninvalid\n#Debug_End\n#DEBUG_END\nmodule m;\ncode\nendmodule.\n", 0},
+        {"#debug_start\n#DEBUG_START\n#Debug_End\n", 4},
+        {"module m;\ncode\nm;\nendmodule.\n", 28},
+        {"module m;\ncode\ninteger;\nendmodule.\n", 28},
+        {"module m;\nconst n = 1;\ncode\nn;\nendmodule.\n", 28},
+        {"module m;\nvar integer n;\ncode\nn;\nendmodule.\n", 19},
+        {"module m;\ncode\nunknown;\nendmodule.\n", 13},
+        {"module m;\nfunction f;\ncode\nendfunction;\ncode\nf;\nprint(1);\nendmodule.\n", 0}
+    };
+    for (const auto& row : cases) {
+        INFO(row.text);
+        CompileFixture fixture;
+        fixture.sources["m.abl"] = row.text;
+        fixture.sources["part.abl"] = "// included\n";
+        CompileLog log;
+        long errors = 0;
+        const auto handle = ABLi_preProcess("m.abl", &errors);
+        CHECK((handle >= 0) == (row.error == 0));
+        CHECK(errors == (row.error ? 1 : 0));
+        if (row.error) CHECK(log.text().find("(type " + std::to_string(row.error) + ")") != std::string::npos);
+    }
+}
+TEST_CASE("g06 source error lines follow includes and return to parent") {
+    for (int mode = 0; mode < 3; ++mode) {
+        CompileFixture fixture;
+        fixture.sources["part.abl"] = mode == 1 ? "\nunknown;\n" : "// included\n";
+        fixture.sources["m.abl"] = mode == 0 ? "module m;\ncode\nunknown;\nendmodule.\n" :
+            "module m;\ncode\n#Include \"part.abl\"\nunknown;\nendmodule.\n";
+        CompileLog log;
+        CHECK(ABLi_preProcess("m.abl") < 0);
+        const char* location = mode == 0 ? "m.abl [line 3]" : mode == 1 ? "part.abl [line 2]" : "m.abl [line 4]";
+        CHECK(log.text().find(location) != std::string::npos);
+    }
+}
+TEST_CASE("g06 clean compile reports main file line count") {
+    CompileFixture fixture;
+    fixture.sources["m.abl"] = "module m;\ncode\nendmodule.\n";
+    long lines = -1;
+    REQUIRE(ABLi_preProcess("m.abl", nullptr, &lines) >= 0);
+    CHECK(lines == 3);
+}
+
+TEST_CASE("g06 scalar layouts, enumeration arrays and eternal scope") {
+    CompileFixture fixture;
+    extern TypePtr IntegerTypePtr, CharTypePtr, RealTypePtr, BooleanTypePtr;
+    extern SymTableNodePtr SymTableDisplay[MAX_NESTING_LEVEL];
+    extern ModuleEntryPtr ModuleRegistry;
+    CHECK(IntegerTypePtr->size == 4);
+    CHECK(CharTypePtr->size == 1);
+    CHECK(RealTypePtr->size == 4);
+    CHECK(BooleanTypePtr->size == 4);
+    CHECK(BooleanTypePtr->form == FRM_ENUM);
+    CHECK(BooleanTypePtr->info.enumeration.max == 1);
+    for (const auto& pair : {std::pair{"false", 0}, std::pair{"true", 1}}) {
+        auto symbol = searchSymTable(pair.first, SymTableDisplay[0]);
+        REQUIRE(symbol != nullptr);
+        CHECK(symbol->defn.info.constant.value.integer == pair.second);
+    }
+    fixture.sources["m.abl"] = "module m;\ntype color = (red, green, blue);\nvar\n"
+        "eternal integer shared;\nstatic integer[3] ints;\nstatic boolean[3] bools;\n"
+        "static color[3] colors;\ninteger local;\ncode\nendmodule.\n";
+    const auto handle = ABLi_preProcess("m.abl");
+    REQUIRE(handle >= 0);
+    const auto table = ModuleRegistry[handle].moduleIdPtr->defn.info.routine.localSymTable;
+    REQUIRE(searchSymTable("shared", SymTableDisplay[0]) != nullptr);
+    CHECK(searchSymTable("shared", table) == nullptr);
+    REQUIRE(searchSymTable("local", table) != nullptr);
+    for (const char* name : {"ints", "bools", "colors"}) {
+        auto symbol = searchSymTable(name, table);
+        REQUIRE(symbol != nullptr);
+        CHECK(symbol->typePtr->size == 12);
+        CHECK(searchSymTable(name, SymTableDisplay[0]) == nullptr);
+    }
+    auto color = searchSymTable("color", table);
+    REQUIRE(color != nullptr);
+    CHECK(color->typePtr->size == 4);
+    CHECK(color->typePtr->info.enumeration.max == 2);
+    int ordinal = 0;
+    for (const char* name : {"red", "green", "blue"}) {
+        auto symbol = searchSymTable(name, table);
+        REQUIRE(symbol != nullptr);
+        CHECK(symbol->defn.info.constant.value.integer == ordinal++);
+    }
 }

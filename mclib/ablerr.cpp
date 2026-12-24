@@ -41,8 +41,6 @@ extern bool s_ablRuntimeSoftfail;
 //----------
 // EXTERNALS
 extern char*		tokenp;
-extern int32_t      lineNumber;
-extern int32_t      FileNumber;
 extern char			SourceFiles[MAX_SOURCE_FILES][MAXLEN_FILENAME];
 extern char			wordString[];
 
