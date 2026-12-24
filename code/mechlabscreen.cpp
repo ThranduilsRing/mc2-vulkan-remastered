@@ -2842,7 +2842,7 @@ void MechLabScreen::updateLocationInput()
 				setComponent( it.comp );
 				updateDiagram();
 			}
-			else
+			else if ( it.comp )
 				refuseRemoval();
 		}
 	}
