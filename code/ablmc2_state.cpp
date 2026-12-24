@@ -1092,3 +1092,16 @@ void execReleaseGateLock (void) {
 		(static_cast<GatePtr>(obj))->releaseLocks();
 #endif
 }
+
+// The setters below return 0, or -1 when nothing was set (no such unit, no pilot, bad value, multiplayer client).
+
+void execSetUnitGunnery (void) {
+
+	//		PARAMS:	integer unit, integer gunnery skill (0 to 100). This mission only: skillRank, which the campaign keeps, is not touched.
+
+	MechWarriorPtr pilot = getSteerablePilot(ABLi_popInteger());
+	const long skill = ABLi_popInteger();
+	if (pilot)
+		pilot->setSkill(MWS_GUNNERY, std::clamp(skill, 0L, 100L));
+	ABLi_pushInteger(pilot ? 0 : -1);
+}

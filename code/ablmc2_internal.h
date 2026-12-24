@@ -202,6 +202,15 @@ inline MechWarriorPtr getWarrior (long warriorIndex) {
 		return(MechWarrior::warriorList[warriorIndex]);
 }
 
+// The pilot a unit-steering function acts on; null for a non-unit, a unit without a pilot, and on a multiplayer client (the server owns it).
+inline MechWarriorPtr getSteerablePilot (long partId) {
+
+	if (MPlayer && !MPlayer->isServer())
+		return(nullptr);
+	GameObjectPtr obj = getObject(partId);
+	return((obj && obj->isMover()) ? obj->getPilot() : nullptr);
+}
+
 inline long getMovers (long partId, MoverPtr* list, bool existsOnly) {
 
 	// NOTE: It should be safe to assume that all objects here are movers,
@@ -516,5 +525,7 @@ void execIsOffMap (void);
 void execSetGoalPlanning (void);
 void execSetEject (void);
 void execSetKeepMoving (void);
+void addUnitSteeringFunctions (void);
+void execSetUnitGunnery (void);
 
 #endif // ABLMC2_INTERNAL_H
