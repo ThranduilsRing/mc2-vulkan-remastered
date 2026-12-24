@@ -1333,22 +1333,9 @@ target_sources(mc2_tests PRIVATE test_movie_skip_gate.cpp)
 target_sources(mc2_tests PRIVATE test_logistics_ui.cpp)
 # Game UI functions compiled against small stand-ins in the test file named after each group.
 # test_logistics_ui.cpp
-mc2_height_slice(attribute_meter_render code/attributemeter.cpp
-    "void AttributeMeter::render( long xOffset, long yOffset )" "void AttributeMeter::place(")
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/attribute_meter_render.inc" CONTENT "${attribute_meter_render}")
-mc2_height_slice(component_sorted_item code/componentlistbox.cpp
-    "void ComponentIconListBox::addSortedItem(" "// end of file ( ComponentListBox.cpp )")
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/component_sorted_item.inc" CONTENT "${component_sorted_item}\n")
-mc2_height_slice(pilot_set_animation code/logisticspilotlistbox.cpp
-    "void LogisticsPilotListBoxItem::setAnimation(" "void LogisticsPilotListBoxItem::render()")
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/pilot_set_animation.inc" CONTENT "${pilot_set_animation}")
 mc2_height_slice(component_rows code/simplecomponentlistbox.cpp
     "void ComponentListBox::setComponents(" "// end of file ( SimpleComponentListBox.cpp )")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/component_rows.inc" CONTENT "${component_rows}\n")
-# test_logistics_ui_ub_guards.cpp
-mc2_height_slice(component_assign_animation code/componentlistbox.cpp
-    "void ComponentListItem::assignAnimation(" "void ComponentListItem::render(")
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/component_assign_animation.inc" CONTENT "${component_assign_animation}")
 # test_weapon_events.cpp
 mc2_height_slice(control_gui_button code/controlgui.cpp
     "ControlButton*\t\tControlGui::getButton(" "void ControlButton::makeUVs(")
@@ -1372,12 +1359,7 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mech_icon_colors.inc" CONTENT 
 # test_world_light_tags.cpp
 mc2_height_slice(camera_eye_scope code/simplecamera.cpp "class EyeScope" "}  // namespace")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/camera_eye_scope.inc" CONTENT "${camera_eye_scope}")
-# test_astra_purchase_pilot_flows.cpp (the slice ends inside the else branch; the test closes it)
-mc2_height_slice(pilot_list_scroll code/pilotreviewarea.cpp
-    "\t\tif ( scrollBar  && !(itemCount % 2))" "return aListBox::AddItem( std::move(ownedItem) );")
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/pilot_list_scroll.inc" CONTENT "${pilot_list_scroll}\n")
-set_source_files_properties(test_logistics_ui_ub_guards.cpp test_component_rules.cpp test_icon_atlas_harness.cpp
-    test_astra_purchase_pilot_flows.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+set_source_files_properties(test_component_rules.cpp test_icon_atlas_harness.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 set_source_files_properties(test_logistics_ui.cpp "${MC2_WORKTREE_ROOT}/Platform/win32/ImportJobTest.cpp" PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(preview_panel_guard code/simplecamera.cpp
     "void SimpleCamera::drawPreviewToPanel(" "#ifdef MC2_IMGUI\n    const uint64_t tex=")
