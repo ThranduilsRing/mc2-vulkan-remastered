@@ -111,7 +111,9 @@ std::uint32_t MissionOrderAccess::validatePlayer(const mc2::sim::OrderEnvelope& 
     if (e.payload.kind < OrderKind::Wait || e.payload.kind > OrderKind::Recover ||
         e.payload.orderId > 0x7fffffffULL || e.payload.formationOrdinal > MAX_MOVERS + 1u ||
         (e.payload.move && e.payload.move->wayPath.points.size() > static_cast<std::size_t>(MAX_WAYPTS)) ||
-        (e.payload.target && !playerOrderTarget(*e.payload.target)))
+        (e.payload.target && !playerOrderTarget(*e.payload.target)) ||
+        (e.payload.move && std::ranges::any_of(e.payload.move->wayPath.points, mc2::net::absurdPoint)) ||
+        (e.payload.attack && mc2::net::absurdPoint(e.payload.attack->targetPoint)))
         return static_cast<std::uint32_t>(MoverOrderRejection::UnsupportedPayload);
     return 0;
 }

@@ -123,7 +123,7 @@ struct LinkSetup {
     bool hosting = false;
     Phase phase = Phase::Identity;
     std::uint32_t probe = 0, samples = 0, rtt = 0, jitter = 0, previous = 0, delay = 3;
-    std::uint32_t lastFrame = 0, settledFrames = 0;
+    std::uint32_t lastFrame = 0, settledFrames = 0, settleBegan = 0;
     bool localSettled = false, peerSettled = false;
     std::string error;
     std::optional<Control> begin(std::uint32_t now);

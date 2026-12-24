@@ -71,4 +71,10 @@ constexpr std::uint32_t coopTopUp(bool network, std::uint32_t rosterOption, std:
 constexpr std::uint32_t moverOwner(std::uint32_t index, std::uint32_t count, bool initial = true) {
     return initial && count > 1 && index >= count / 2 ? 1u : 0u;
 }
+// An order point from the other PC that no map reaches (the archive passes any finite value); refused on both PCs alike,
+// because a path search toward it never ends.
+constexpr bool absurdPoint(const save::Vec3& p) {
+    constexpr float limit = 1.0e6f;
+    return p.x > limit || p.x < -limit || p.y > limit || p.y < -limit || p.z > limit || p.z < -limit;
+}
 }

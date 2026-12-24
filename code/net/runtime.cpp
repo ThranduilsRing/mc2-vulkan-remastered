@@ -680,6 +680,7 @@ void pumpLobby() {
     lobby.notice = lobby.hosting && refusal ? refusal->text : std::string();
     if (refusal) lobby.notices = refusal->count;
     if (lobbyConnected() && lobby.hosting && !lobby.offered) lobbyTransport->send(lobby.offer());
+    if (lobby.hosting && lobbyTransport->transportClosed()) lobbyBegan = std::chrono::steady_clock::now();   // the limit counts from the guest's arrival
     if (lobby.error.empty() && !lobbyConnected() && std::chrono::steady_clock::now() - lobbyBegan >= std::chrono::seconds(600))
         lobby.error = "MP loading timeout (600 seconds)";
     if (!lobby.error.empty()) {
@@ -715,7 +716,7 @@ std::string takeLobbyStart() {
 }
 int exitStatus() { return status; }
 StopReason stopReason(std::string_view error, std::uint32_t peerCloseCode) {
-    if (error.starts_with("MP_DESYNC")) return StopReason::Desync;
+    if (error.starts_with("MP_DESYNC") || error.starts_with("MP terminal step or outcome")) return StopReason::Desync;
     if (error.starts_with("protocol version mismatch") || error.starts_with("simulation code version mismatch")) return StopReason::Version;
     if (error != "MP peer disconnected") return StopReason::Fault;
     switch (peerCloseCode) {
@@ -1495,6 +1496,14 @@ void testUserDirectoryLifecycle() {
             restored();
             pumpLobby(); restored(); closeLobby();
         }
+        redirect();   // a host with no guest yet keeps waiting
+        lobbyTransport = std::make_unique<RecordedSession>(sent);
+        static_cast<RecordedSession*>(lobbyTransport.get())->ready = false;
+        lobby.hosting = true;
+        lobbyBegan = std::chrono::steady_clock::now() - std::chrono::seconds(601);
+        pumpLobby();
+        CHECK(lobby.error.empty());
+        closeLobby();
     }
     SUBCASE("handoff keeps isolation until actual mission teardown") {
         redirect(); const auto isolated = userDirectory;
