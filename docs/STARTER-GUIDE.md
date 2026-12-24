@@ -34,12 +34,9 @@ playing, and is honest about what works and what isn't fully verified yet.
 
 ## 3. Settings (before you play)
 
-- **Graphics…** — Display resolution, **Enable VSync**, **Limit frame rate** / Frame Rate
-  cap, and **Crisp near shadows**. Pick your monitor resolution; cap the frame rate if you
-  want quieter fans.
-- **Engine Options…** — runtime feature toggles (these are `options.cfg` keys, see `Gates/preferences_cfg.h`; the `MC2_*` environment gates are developer kill-switches).
-  Defaults are safe; leave them unless you know what you're changing.
-- **Cheats** — optional. `Infinite money` and `Salvage all` for a relaxed/sandbox run.
+- **Options > Graphics** — **Resolution**, **VSync**, **Frame rate limit** and **Shadow quality**.
+  Pick your monitor resolution; limit the frame rate if you want quieter fans.
+- **Cheats** — optional, in the **MODS** column of Game Rules: **Infinite money** and **Salvage everything**.
 
 > Tip: the 3D scene renders at your window's own aspect ratio; widescreen reports are
 > tracked in issue #45 (see section 7).

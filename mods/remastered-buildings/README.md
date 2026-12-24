@@ -4,8 +4,8 @@ An opt-in add-on that draws 231 stock MC2 buildings, walls, gates, fences and tu
 geometry, normal and ORM (occlusion/roughness/metallic) maps, window and door light sockets, and three levels of detail
 (`lod0` near, `lod1` at 350 world units, `lod2` at 700). The list is in [buildings.txt](buildings.txt).
 
-* **Off by default.** Stock play never loads it. Switch it on in the **MODS** column of the **Game Rules** screen
-  (New Campaign), or start the game with `MC2_MOD_DEPS=remastered-buildings`.
+* **Off by default.** Stock play never loads it. Switch it on in **Options > Graphics > Remastered buildings** and restart. The **MODS** column of
+  the **Game Rules** screen (New Campaign) works too; to switch it off, clear both. Or start the game with `MC2_MOD_DEPS=remastered-buildings`.
 * **Render-only.** Collision, covered cells, pathing, line of sight, the minimap footprint and damage stay stock.
   The destroyed building is drawn stock (`destroyed=stock`), so a destroyed remastered building swaps to the stock rubble.
 * **Experimental.** The meshes were hand-reviewed one by one in 2026-10, but the pack was retired as a default feature on

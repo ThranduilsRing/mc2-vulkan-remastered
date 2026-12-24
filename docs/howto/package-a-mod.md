@@ -56,7 +56,7 @@ The fields the game and `mc2mod.py` read:
 | `description` | no | One line shown under the name in the MODS column |
 | `version` | no | Used in the `.mc2mod` file name. Defaults to `0.0.0` |
 | `dependencies` | no | Other mod folders to mount under this one, highest priority first |
-| `type` | no | `"campaign"`: a campaign, listed under **New Campaign** (see [add-a-campaign.md](add-a-campaign.md)). `"textures"`: a texture pack, picked in Graphics Options. Left out: an add-on |
+| `type` | no | `"campaign"`: a campaign, listed under **New Campaign** (see [add-a-campaign.md](add-a-campaign.md)). `"textures"`: a texture pack, picked under **Texture pack** in the **MODS** window of the main menu. Left out: an add-on |
 | `hidden` | no | `true` keeps the mod out of the MODS column |
 | `capabilities` | no | Switches on content the game does not load from a mod by default, for example `"imported_mechs"` and `"package_chassis"` for a new chassis (see [add-a-mech.md](add-a-mech.md)) |
 

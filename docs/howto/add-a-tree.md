@@ -22,7 +22,7 @@ This example makes a new tree species with the tree maker and puts it into the g
 - **Species.** Every tree in a map has a species name, such as `palm1`, `palms`, `pine1` or `tc1_1`. The map stores only the name; the mesh and textures come from the species.
 - **Placement lives in the mission.** Where trees stand is stored in the mission's `.pak` file, which only the Mission Editor writes.
 - **Render override.** A record in a mod's `data/model_overrides/models.json` gives a species a new mesh. The map does not change, but every tree of that species in every map does. The tree keeps the stock tree's footprint and collision.
-- **The Trees option.** The game's own updated trees are used only when **Trees** is **Remastered** (Graphics Options, Display section; applies on mission load; saved as `UpdatedTrees` in `options.cfg`). A tree record in a mod applies with either setting.
+- **The Trees option.** The game's own updated trees are used only when **Trees** is **Remastered** (Options > Graphics, Display section; applies on mission load; saved as `UpdatedTrees` in `options.cfg`). A tree record in a mod applies with either setting.
 
 ## Walkthrough
 
