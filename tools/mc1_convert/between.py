@@ -1,0 +1,300 @@
+"""What the player sees between two converted MC1 missions, in our own logistics screens.
+
+``write(mc1_root, data, key, entries, texts, stock_root)`` replaces ``campaign_file_text``'s one-group-per-operation file
+by one group per mission (MC1 plays its missions strictly in order) and adds, all made on the player's PC from the player's
+own MC1 files: an operation map per mission (the operation's battlefields, the current one lit), the operation's film, the
+purchase list (mechs, weapons, MechWarriors) MC1 offered at that point, and mission titles.
+Run alone on a converted mod folder:  py -3 -m tools.mc1_convert.between --mc1 <MC1> --data <mod>/data --stock <install>
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import io
+import re
+import struct
+from pathlib import Path
+
+from .fst import Mc1Fst
+from .fit import parse_fit
+from .mission_src import read_mission
+
+# MC1 purchase list chassis -> our chassis files, best match first; a name the install lacks is ignored by the game.
+MECHS = {"100": ("mw5_commando",), "101": ("firestarter", "mw5_firestarter"), "102": ("raven",),
+         "103": ("hollander", "hollander2"), "104": ("hunchback",), "105": ("centurion", "mw5_centurion"),
+         "106": ("catapult",), "107": ("jaegermech",), "108": ("awesome", "mw5_awesome"), "109": ("atlas",)}
+# MC1 component id -> MC2 component id, by name (the two tables share most numbers, not all).
+PARTS = {123: 124, 143: 156, 144: 144, 125: 125, 147: 155, 102: 102, 101: 101, 140: 140, 142: 142, 145: 145, 100: 100,
+         120: 120, 103: 103, 141: 141, 146: 146, 104: 104, 13: 13, 14: 14, 15: 15, 37: 43, 38: 38}
+ALWAYS = (7, 10, 13, 25)      # heat sink, jump jets, standard sensors, armour: never an item of its own in MC1
+FIRST_MECHS = ("raven", "firestarter", "urbanmech")   # mission 1 with an empty hangar must be playable
+FIXED_PARTS = {1, 4, 5, 6, 22, 33, 34, 35, 255}
+FILMS = {"base": "OPVID{}.SMK", "dm": "MCXVID{}.SMK"}
+FINAL = {"base": "CLOSING.SMK", "dm": "MCXVID4.SMK"}
+START_CBILLS = 120000   # three light mechs, the lance MC1's first briefing allows
+
+
+def title(briefing: str) -> str:
+    """'***RESCUE CAPTURED PILOTS***' -> 'Rescue Captured Pilots' (all starred headline lines before the first rule)."""
+    top = re.split(r"FIRE SUPPORT| 1-", briefing)[0]
+    heads = [h.strip() for h in re.findall(r"(?<!\*)\*{2,3}([^*]+)\*{2,3}(?!\*)", top)]
+    return re.sub(r"[A-Za-z][A-Za-z']*", lambda m: m[0].capitalize(), " ".join(heads)).replace("'mech", "'Mech")
+
+
+def purchase_entry(text: str) -> tuple[list[str], list[int], list[str]]:
+    """(mechs, component ids, warrior profiles) MC1 offers in one purchase file."""
+    doc = parse_fit(text)
+    mechs, parts, pilots = [], [], []
+    for i in range(64):
+        name = doc.get(f"Mech{i}", "TypeAFile", None)
+        if name and any(int(doc.get(f"Mech{i}", f"Type{t}Available", 0) or 0) for t in "AWJ"):
+            mechs += [m for m in MECHS.get(str(name).upper()[2:5], ()) if m not in mechs]
+        cid = doc.get(f"Componant{i}", "ComponantID", None)
+        if cid is not None and int(doc.get(f"Componant{i}", "NumAvailable", 0) or 0) and int(cid) in PARTS:
+            parts.append(PARTS[int(cid)])
+        who = doc.get(f"Warrior{i}", "Profile", None)
+        if who and int(doc.get(f"Warrior{i}", "Status", 4) or 0) == 0:
+            pilots.append(str(who).lower())
+    return mechs, parts, pilots
+
+
+def chassis_parts(roots: list[Path], mechs: list[str]) -> set[int]:
+    """Component ids the chassis carry: the game offers a chassis only when every part of it is on the list."""
+    out: set[int] = set()
+    fst = {}
+    for root in roots:
+        if (root / "misc.fst").is_file():
+            from tools.mc2x_import.fst import decompress_entry, fst_entries
+            fst.update({n.lower().replace("\\", "/"): (o, c, r, z, d) for o, c, r, n, z, d in fst_entries(root / "misc.fst")})
+    for m in mechs:
+        rel = f"data/objects/{m}.csv"
+        raw = next(((r / rel).read_bytes() for r in roots if (r / rel).is_file()), None)
+        if raw is None and rel in fst:
+            from tools.mc2x_import.fst import decompress_entry
+            raw = decompress_entry(*fst[rel])
+        for row in csv.reader(io.StringIO((raw or b"").decode("latin-1"))):
+            if row and re.match(r"Item\d+MasterId", row[0]) and len(row) > 4 and row[4].strip().isdigit():
+                out.add(int(row[4]))
+    return {p for p in out - FIXED_PARTS if p < 200 or p in (197, 198)}
+
+
+def purchase_text(mechs: list[str], parts, pilots: list[str]) -> str:
+    def block(name, key, vals):
+        return [f"[{name}]", ""] + (["b AllComponents = FALSE"] if name == "Components" else []) + \
+            [f"{key[0]} {key[1]}{i} = {v}" for i, v in enumerate(vals)] + [""]
+    return "\r\n".join(["FITini", ""] + block("Components", ("l", "Component"), sorted(set(parts))) +
+                       block("Mechs", ("st", "Mech"), [f'"{m}"' for m in mechs]) +
+                       block("Pilots", ("st", "Pilot"), [f'"{p}"' for p in pilots])) + "FITend\r\n"
+
+
+def tga(img) -> bytes:
+    """32-bit top-left TGA, the form the game's own operation pictures have."""
+    w, h = img.size
+    r, g, b, a = img.convert("RGBA").split()
+    from PIL import Image
+    return struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, w, h, 32, 0x28) + Image.merge("RGBA", (b, g, r, a)).tobytes()
+
+
+def cells(count: int) -> list[tuple[int, int, int, int]]:
+    """Places of an operation's battlefields on its 256x256 map; the bottom 26 rows stay free for the caption."""
+    cols = 2 if count <= 4 else 3
+    rows = -(-count // cols)
+    w, h = 256 // cols, 226 // rows
+    s = min(w, h) - 6
+    return [((i % cols) * w + (w - s) // 2, (i // cols) * h + (h - s) // 2, s, s) for i in range(count)]
+
+
+def operation_map(pictures: list, current: int):
+    """The operation's battlefields as one map, the coming mission lit, those behind it dim, those ahead dark."""
+    from PIL import Image, ImageDraw, ImageEnhance
+    out = Image.new("RGB", (256, 256), (8, 14, 18))
+    draw = ImageDraw.Draw(out)
+    places = cells(len(pictures))
+    mid = [(x + w // 2, y + h // 2) for x, y, w, h in places]
+    draw.line(mid, fill=(70, 110, 120), width=2)
+    for i, (pic, (x, y, w, h)) in enumerate(zip(pictures, places)):
+        view = ImageEnhance.Brightness(pic.convert("RGB").resize((w, h), Image.LANCZOS)).enhance(
+            1.0 if i == current else 0.45 if i < current else 0.18)
+        out.paste(view, (x, y))
+        draw.rectangle((x - 1, y - 1, x + w, y + h), outline=(230, 60, 40) if i == current else (70, 110, 120))
+    return out
+
+
+_BUTTON = """l ID = XXX
+l Width = 51
+l Height = 59
+l HelpCaption = 0
+l HelpDesc = 0
+st FileName = "mcl_cm_5.tga"
+l UWidth = 51
+l VHeight = 59
+l UNormal = 51
+l VNormal = 0
+l UPressed = 0
+l VPressed = 0
+l UHighlight = 51
+l VHighlight = 0
+l UDisabled = 51
+l VDisabled = 0
+b AnimateBmp = 1
+b AnimateText = 1
+l NormalAnimationTimeStamps = 2
+b NormalAnimationLoops = FALSE
+f NormalTime0 = 0.0
+l NormalColor0 = 0xffFF0000
+f NormalTime1 = 7.0
+l NormalColor1 = 0xffFF0000
+l PressedAnimationTimeStamps = 2
+b PressedAnimationLoops = FALSE
+f PressedTime0 = 0.0
+l PressedColor0 = 0x47ff0000
+f PressedTime1 = 0.5
+l PressedColor1 = 0xffFF0000
+l HighlightAnimationTimeStamps = 3
+b HighlightAnimationLoops = TRUE
+f HighlightTime0 = 0.0
+l HighlightColor0 = 0x47ff0000
+f HighlightTime1 = 0.3
+l HighlightColor1 = 0xffFF0000
+f HighlightTime2 = 0.6
+l HighlightColor2 = 0x47ff0000
+l DisabledAnimationTimeStamps = 2
+b DisabledAnimationLoops = FALSE
+f DisabledTime0 = 0.0
+l DisabledColor0 = 0xff546380
+f DisabledTime1 = 0.5
+l DisabledColor1 = 0xff546380"""
+
+
+def operation_fit(picture: str, x: int, y: int) -> str:
+    """The MCL_CM_op file of one mission: the map, its marker at (x, y) = the middle of the battlefield, the caption line."""
+    bx, by = max(0, min(205, x - 25)), max(0, min(171, y - 29))
+    return "\r\n".join(["FITini", "", "b ChildCoordinatesAreRelative = 1", "", "[Buttons]", "l Buttoncount = 1", "",
+                        "[Button0]", f"l XLocation = {bx}", f"l YLocation = {by}", *_BUTTON.split("\n"), "",
+                        "[Statics]", "l Staticcount = 1", "", "[Static0]", "l XLocation = 0", "l YLocation = 0", "l Width = 256",
+                        "l Height = 256", "l UNormal = 0", "l VNormal = 0", "l UWidth = 256", "l VHeight = 256",
+                        f'st FileName = "{picture}"', "", "[Texts]", "l Textcount = 1", "", "[Text0]", "l XLocation = 4",
+                        "l YLocation = 230", "l Width = 248", "l Height = 22", "l Color = 0xffff0000", "b outline = FALSE",
+                        "l Font = 27656", "l TextID = 27654", "l Alignment = 3", ""]) + "FitEnd\r\n"
+
+
+def campaign_text(display: str, final_film: str, rows: list[dict]) -> str:
+    """One group per mission; a row is stem, op_file, film, purchase, tune."""
+    lines = ["FITini", "", "[Campaign]", "", f"l GroupCount = {len(rows)}", f"l CBills = {START_CBILLS}",
+             f'st CampaignName = "{display}"', f'st FinalVideo = "{final_film}"', ""]
+    for g, r in enumerate(rows):
+        lines += [f"[Group{g}]", "", "l NumberToComplete = 1", "l MissionCount = 1", f'st OperationFile = "{r["op_file"]}"',
+                  f'st Video = "{r["film"]}"', f"l Tune = {r.get('tune', 22)}", "",
+                  f"[Group{g}Mission0]", f'st FileName = "{r["stem"]}"', "b Mandatory = TRUE",
+                  f'st PurchaseFile = "{r["purchase"]}"', "b PlayLogistics = 1", "b PlaySalvage = 1",
+                  "b PlayPilotPromotion = 1", "b PlayPurchasing = 1", ""]
+    return "\r\n".join(lines) + "FITend\r\n"
+
+
+def _put(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+def _film(mc1_root: Path, data: Path, name: str) -> str:
+    """Copy an MC1 film under the name our player opens (<stem>.bik; it goes by content, not by name). '' when missing."""
+    src = mc1_root / "DATA" / "MOVIES" / name
+    if not src.is_file():
+        return ""
+    stem = f"mc1_{Path(name).stem.lower()}"
+    _put(data / "movies" / f"{stem}.bik", src.read_bytes())
+    return stem
+
+
+def _pilots(data: Path, roots: list[Path], mfst: Mc1Fst, wanted: list[str]) -> None:
+    """Every purchase-list warrior as a mc1_ warrior file and a pilots.csv that adds them to the stock roster."""
+    from tools.mc2x_import.fst import decompress_entry, fst_entries
+
+    from . import pilots
+    stock = {}
+    for root in roots:
+        for fst_name in ("misc.fst", "mission.fst"):
+            if (root / fst_name).is_file():
+                for o, c, r, n, z, d in fst_entries(root / fst_name):
+                    if n.lower() in ("data/objects/pilots.csv", "data/missions/warriors/pmwregular.fit"):
+                        stock.setdefault(n.lower(), decompress_entry(o, c, r, z, d).decode("latin-1"))
+    names = [ln.strip() for ln in stock["data/objects/pilots.csv"].splitlines() if ln.strip()]
+    for who in wanted:
+        src = mfst.read(f"data/missions/warriors/{who}.fit").decode("latin-1")
+        text = pilots.convert(src, stock["data/missions/warriors/pmwregular.fit"], who)
+        _put(data / "missions" / "warriors" / f"{pilots.profile_name(who)}.fit", text.encode("latin-1", "replace"))
+        names.append(pilots.profile_name(who))
+    _put(data / "objects" / "pilots.csv", ("\r\n".join(names) + "\r\n").encode("latin-1"))
+
+
+def set_title(fit: Path, stem: str, name: str) -> None:
+    """The mission file's name when the converter left the file stem there."""
+    if fit.is_file() and name:
+        raw = fit.read_bytes()
+        new = raw.replace(f'st MissionName = "{stem}"'.encode(), f'st MissionName = "{name}"'.encode("latin-1", "replace"))
+        if new != raw:
+            fit.write_bytes(new)
+
+
+def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path) -> dict:
+    """Everything between the missions for the campaign keys ('base', 'dm') into the mod folder's data directory."""
+    from PIL import Image
+
+    from . import campaign_emit as ce
+    mc1_root, data, roots = Path(mc1_root), Path(data), [Path(data).parent, Path(stock_root)]
+    mfst, tfst = Mc1Fst.open(mc1_root / "MISSION.FST"), Mc1Fst.open(mc1_root / "TERRAIN.FST")
+    warriors: list[str] = []
+    report = {}
+    for key in keys:
+        chain = [e for e in ce.campaign_entries(mc1_root, key) if e.in_campaign]
+        info = {e.stem: read_mission(parse_fit(ce._read_text(mfst, f"data/missions/{e.scenario}.fit"))) for e in chain}
+        pics = {}
+        for e in chain:
+            name = f"data/terrain/{info[e.stem].map_file.lower()}"
+            hit = next((n for n in (f"{name}.log.tga", f"{name}.tga") if mfst is not None and tfst.has(n)), None)
+            pics[e.stem] = Image.open(io.BytesIO(tfst.read(hit))).convert("RGB") if hit else Image.new("RGB", (64, 64), (20, 30, 30))
+        rows, seen_mechs, seen_parts = [], [], set(ALWAYS)
+        prefix = "x" if key == "dm" else ""
+        for i, e in enumerate(chain):
+            mechs, parts, pilots = purchase_entry(mfst.read(f"data/missions/{prefix}purchase{i:02d}.fit").decode("latin-1"))
+            if key == "base" and not pilots:      # purchase00 lists none: MC1 deals the first warriors out itself
+                pilots = purchase_entry(mfst.read("data/missions/purchase01.fit").decode("latin-1"))[2]
+            seen_mechs += [m for m in ((*FIRST_MECHS, *mechs) if i == 0 else mechs) if m not in seen_mechs]
+            seen_parts |= set(parts)
+            offered = seen_parts | chassis_parts(roots, seen_mechs)
+            warriors += [p for p in pilots if p not in warriors]
+            buy = f"{ce.KEYS[key]}_purchase{i + 1:02d}"
+            _put(data / "missions" / f"{buy}.fit",
+                 purchase_text(seen_mechs, offered, [f"mc1_{p}" for p in pilots]).encode("latin-1"))
+            op = [x for x in chain if x.operation == e.operation]
+            here = op.index(e)
+            opname = f"mcl_cm_{e.stem}"
+            _put(data / "art" / f"{opname}.tga", tga(operation_map([pics[x.stem] for x in op], here)))
+            x, y, w, h = cells(len(op))[here]
+            _put(data / "art" / f"{opname}.fit", operation_fit(f"{opname}.tga", x + w // 2, y + h // 2).encode("latin-1"))
+            brief = ce._mission_texts(mfst, e.scenario)[0]
+            set_title(data / "missions" / f"{e.stem}.fit", e.stem, title(brief))
+            film = _film(mc1_root, data, FILMS[key].format(e.operation)) if here == 0 else ""
+            rows.append({"stem": e.stem, "op_file": opname, "film": film, "purchase": buy})
+        final = _film(mc1_root, data, FINAL[key])
+        _put(data / "campaign" / f"{ce.KEYS[key]}.fit",
+             campaign_text(ce.DISPLAY[key], f"{final}.bik" if final else "", rows).encode("latin-1"))
+        report[key] = len(rows)
+    _pilots(data, roots, mfst, warriors)
+    return report
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--mc1", type=Path, required=True)
+    ap.add_argument("--data", type=Path, required=True, help="the converted mod's data folder")
+    ap.add_argument("--stock", type=Path, required=True, help="an install with misc.fst and mission.fst (read only)")
+    ap.add_argument("--keys", default="base,dm")
+    a = ap.parse_args(argv)
+    print(write(a.mc1, a.data, a.keys.split(","), a.stock))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
