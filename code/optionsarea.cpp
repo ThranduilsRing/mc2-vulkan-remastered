@@ -645,7 +645,7 @@ int		OptionsGraphics::handleMessage( unsigned long message, unsigned long fromWh
 		if ( advancedPage )
 			mc2::options::gfxpanel::resetAdvanced( opts );
 		else if ( accessPage )
-			mc2::options::gfxpanel::resetAccessibility( opts );
+			mc2::options::gfxpanel::resetAccessibility( opts, toggles );
 		else if ( controlsPage )
 		{
 			mc2::options::gfxpanel::resetControls( opts );
@@ -1177,6 +1177,7 @@ void OptionsGraphics::begin()
 	legacyHidden = false;
 	advancedPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_advanced";   // front-end screenshot of the ADVANCED page
 	controlsPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_controls";   // ... and of the CONTROLS page
+	accessPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_accessibility";   // ... and of the ACCESSIBILITY page
 	openGpuUuid = prefs.gpuUuid;
 	openMonitor = prefs.monitor;
 	padRebind = -1;
@@ -1194,7 +1195,6 @@ void OptionsGraphics::cancel()
 	toggles = openToggles;
 	if (!(mc2::options::current() == openOpts))
 		publishGraphics(openOpts);
-	accessPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_accessibility";   // ... and of the ACCESSIBILITY page
 }
 void OptionsGraphics::end()
 {
@@ -1205,6 +1205,7 @@ void OptionsGraphics::end()
 	prefs.useShadows = toggles.objectShadows;
 	prefs.useNonWeaponEffects = toggles.nonWeaponFx;
 	prefs.asyncMouse = toggles.hardwareMouse;
+	prefs.captions = toggles.captions;
 	prefs.scrollSpeedMult = toggles.scrollSpeed;
 	prefs.zoomSpeedMult = toggles.zoomSpeed;
 	prefs.fullScreen = fullScreenSel;
@@ -1289,6 +1290,7 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
 	toggles.objectShadows = newPrefs.useShadows;
 	toggles.nonWeaponFx = newPrefs.useNonWeaponEffects;
 	toggles.hardwareMouse = newPrefs.asyncMouse;
+	toggles.captions = newPrefs.captions;
 	toggles.scrollSpeed = newPrefs.scrollSpeedMult;
 	toggles.zoomSpeed = newPrefs.zoomSpeedMult;
 	fullScreenSel = newPrefs.fullScreen;

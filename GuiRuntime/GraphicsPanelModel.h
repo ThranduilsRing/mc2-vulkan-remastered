@@ -18,6 +18,7 @@ struct Toggles {
     bool hardwareMouse = true;    // AsyncMouse
     float scrollSpeed = 2.0f;     // ScrollSpeedMult (read once at mission load)
     float zoomSpeed = 2.0f;       // ZoomSpeedMult (read once at mission load)
+    bool captions = false;        // Captions (ACCESSIBILITY page)
     bool operator==(const Toggles&) const = default;
 };
 
@@ -133,6 +134,7 @@ inline constexpr Row kRows[] = {
     {Section::Shading, "Day colours", "Ground and sky colours on daytime missions. Painted ground is closest to the original game; Original tint is the earlier remaster look. Night missions are unchanged. Applies from the next mission.", Ctl::Choice, "ColourGrade", nullptr, &RenderOptions::colourGrade, nullptr, nullptr, 0, 4, {"Original tint", "Painted ground", "Warm afternoon", "Fully painted"}},
     {Section::Shading, "Brighter daylight", "Daytime missions read brighter: shaded ground and dark tree canopies rise most, sky and bright sand barely change. Daytime missions only; night and dusk unchanged. Applies at once.", Ctl::Check, "DaylightBoost", &RenderOptions::daylightBoost},
     // ACCESSIBILITY page: one block; each accessibility item appends its rows here (VISUAL column, then AUDIO AND CONTROLS column).
+    {Section::AccessVisual, "Radio subtitles", "Shows a short English text for each radio call of your pilots above the bottom HUD during a mission. Films and the computer voice have no subtitles. Applied when you press ACCEPT.", Ctl::Check, "Captions", nullptr, nullptr, nullptr, &Toggles::captions},
     {Section::AccessVisual, "Reduce flashes", "Dims explosion light and the bright flashes of explosions, weapon fire and impacts to about a third, for players sensitive to flashing light. The effects still show. This game has no camera shake. Applies at once.", Ctl::Check, "ReduceFlashes", &RenderOptions::reduceFlashes},
     {Section::AccessVisual, "High-contrast cursor", "Draws a white and black outline around the mouse pointer so it stands out on bright and dark ground. Applies at once.", Ctl::Check, "CursorOutline", &RenderOptions::cursorOutline},
     {Section::AccessVisual, "Thick selection", "Draws the brackets around selected units three pixels wide with longer corners. Applies at once.", Ctl::Check, "ThickSelection", &RenderOptions::thickSelection},
@@ -235,13 +237,15 @@ inline void resetControls(RenderOptions& r) {
 }
 
 // DEFAULT on the ACCESSIBILITY page: every accessibility row back to the shipped default (presets never touch these rows).
-inline void resetAccessibility(RenderOptions& r) {
+inline void resetAccessibility(RenderOptions& r, Toggles& t) {
     const RenderOptions d;
+    const Toggles dt;
     for (const Row& row : kRows) {
         if (!isAccessibilitySection(row.section)) continue;
         if (row.rb) r.*row.rb = d.*row.rb;
         if (row.ri) r.*row.ri = d.*row.ri;
         if (row.rf) r.*row.rf = d.*row.rf;
+        if (row.tb) t.*row.tb = dt.*row.tb;
     }
 }
 

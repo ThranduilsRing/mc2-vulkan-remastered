@@ -407,17 +407,21 @@ TEST_CASE("graphics panel/ACCESSIBILITY page: its rows ship off, DEFAULT resets 
         if (!gp::isAccessibilitySection(row.section)) continue;
         ++accessRows;
         if (row.rb) CHECK_MESSAGE(d.*row.rb == false, row.key);   // every accessibility toggle ships off: the default game is unchanged
+        if (row.tb) CHECK_MESSAGE(gp::Toggles{}.*row.tb == false, row.key);
     }
     CHECK(accessRows >= 1);
     mo::RenderOptions r; gp::Toggles t;
     gp::applyPreset(gp::Preset::Ultra, r, t);
     r.reduceFlashes = true;
+    t.captions = true;
     r.texAnisoTerrain = 1;   // an ADVANCED row: accessibility DEFAULT leaves it
     CHECK(gp::detectPreset(r, t) == gp::Preset::Ultra);   // an accessibility choice is personal: it does not make the preset Custom
-    for (int i = 0; i < 4; ++i) { mo::RenderOptions p = r; gp::Toggles pt = t; gp::applyPreset(static_cast<gp::Preset>(i), p, pt); CHECK(p.reduceFlashes); }
-    gp::resetAccessibility(r);
+    for (int i = 0; i < 4; ++i) { mo::RenderOptions p = r; gp::Toggles pt = t; gp::applyPreset(static_cast<gp::Preset>(i), p, pt); CHECK(p.reduceFlashes); CHECK(pt.captions); }
+    gp::resetAccessibility(r, t);
     CHECK_FALSE(r.reduceFlashes);
+    CHECK_FALSE(t.captions);
     CHECK(r.texAnisoTerrain == 1);
+    CHECK(std::ranges::count_if(gp::kRows, [](const auto& row) { return std::string_view(row.key) == "Captions" && row.section == gp::Section::AccessVisual; }) == 1);
     gp::resetAdvanced(r);
     CHECK(r.texAnisoTerrain == d.texAnisoTerrain);
 }
