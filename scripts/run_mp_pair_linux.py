@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import select
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -68,6 +69,10 @@ def peer_command(args, root, slot):
         env["MC2_LAUNCHER_ENV_JSON"] = "0"
     if args.combat:
         env["MC2_CAMERA_PARK"] = "3000,1900,0,60,1700@30"
+    if getattr(args, "cameras", None):
+        env["MC2_CAMERA_PARK"] = args.cameras[slot]   # --play: one side films its own units, the other the enemy it hunts
+    if getattr(args, "detail", False):
+        env["MC2_SIM_IDENTITY_TRACE_DETAIL"] = "1"   # the --play probe pair only: [SIMID bits] rows name every unit
     argv = [str(peer_exe(args.install)), "--mission", getattr(args, "mission", None) or "mc2_01", "--profile", "tier1",
             "--duration", str(args.timeout), "--ticks", str(args.ticks),
             "--host" if slot == 0 else "--join", f"127.0.0.1:{args.port + slot}",
@@ -136,6 +141,8 @@ def orders_kind(args):
     says it owns, code/net/runtime.cpp ownmove and rejectother) or "fixture" (the mc2_01 fixture)."""
     if getattr(args, "complete_mission", False):
         return "file"
+    if getattr(args, "play_orders", None):
+        return "play"
     if getattr(args, "mission", None):
         return "file" if getattr(args, "host_orders", None) else "own"
     return "fixture"
@@ -151,6 +158,8 @@ def own_orders(slot, ticks):
 def peer_orders(args, slot):
     """Orders for one peer: the --complete-mission order files or --orders-plan, else the movement/combat fixture.
     --mission: the given order file byte for byte, or the own-order script (no units are predicted from mission data)."""
+    if getattr(args, "play_orders", None):
+        return args.play_orders[slot]
     if getattr(args, "mission", None) and not getattr(args, "complete_mission", False):
         path = (getattr(args, "host_orders", None), getattr(args, "client_orders", None))[slot]
         return Path(path).read_bytes() if path else own_orders(slot, args.ticks)
@@ -481,6 +490,7 @@ def run_pair(args):
     killed = None
     transport_exit = None
     last_tick_wall = [None, None]
+    cut_wall = 0.0
     lobby = LobbyDriver(peers) if args.lobby else None
     try:
         with ExitStack() as logs:
@@ -500,8 +510,15 @@ def run_pair(args):
                     lobby.pump()
                 now = time.monotonic()
                 elapsed = now - started
-                if elapsed > args.timeout:
-                    raise TimeoutError("pair exceeded proof timeout")
+                loaded = max(network) if all(n is not None for n in network) else None   # NETWORK follows "LOADED both peers"
+                if not uses_limits(args):
+                    if elapsed > args.timeout:
+                        raise TimeoutError("pair exceeded proof timeout")
+                elif loaded is None and elapsed > getattr(args, "load_seconds", LOAD_SECONDS):
+                    raise LoadLimit(f"loading exceeded {getattr(args, 'load_seconds', LOAD_SECONDS)} s")
+                elif loaded is not None and elapsed - loaded > getattr(args, "play_seconds", PLAY_SECONDS):
+                    cut_wall = loaded + getattr(args, "play_seconds", PLAY_SECONDS)
+                    raise PlayLimit(f"play exceeded {getattr(args, 'play_seconds', PLAY_SECONDS)} s after loading")
                 for slot, (peer, proc) in enumerate(zip(peers, processes)):
                     peak[slot] = max(peak[slot], peak_rss(proc.pid))
                     path = peer / "session.trace"
@@ -588,6 +605,9 @@ def run_pair(args):
                   pids=[proc.pid for proc in processes], requested_ticks=args.ticks, combat=args.combat)
     result.update(receipt)
     result["first_failure"] = first_failure(result, peers)
+    if cutoff := runner_cutoff(result, peers, cut_wall):
+        # The PC was too slow, which is no fault of the game: NOT RUN with the reason, never FAIL.
+        result.update(result="NOT RUN", not_run=cutoff, label=None)
     if result["result"] == "FAIL":
         result["peer_stdio"] = {p.name: {
             "stdout": (text(p / "stdout.log") + text(p / "launcher.log"))[-4096:],
@@ -730,12 +750,17 @@ def evaluate_run(args, peers, codes, ticks, receipt):
     stopped_stall = args.stall_ms and codes == [3, 3]
     expected = codes if killed is not None or stopped_stall else None
     complete = getattr(args, "complete_mission", False)
-    compared = min(ticks) if expected or complete or getattr(args, "win_after_sec", 0) else args.ticks
+    race = not (expected or complete or args.kill_peer or args.stall_ms) and end_race(peers, codes, cleanup)
+    compared = min(ticks) if expected or complete or race or getattr(args, "win_after_sec", 0) else args.ticks
     orders = getattr(args, "orders", None) or orders_kind(args)
     result = evaluate(peers, compared, codes, args.combat, expected, args.ticks if expected else 2,
                       args.loss, args.latency, cleanup, killed, strict=complete,
                       require_commands=None if orders != "none" else False)
     errors = result["errors"]
+    if race:   # one game 0, the other 3 after "MP peer disconnected": the end race of brief 219, judged by the steps below
+        errors[:] = [e for e in errors if not e.startswith("peer exit codes")]
+        if result["equal_ticks"] < args.ticks - 1:
+            errors.append(f"end race after only {result['equal_ticks']} of {args.ticks} equal steps")
     mission = getattr(args, "mission", None)
     result.update(mission=mission or "mc2_01", orders=orders, build=build_fingerprints(peers))
     if orders == "own":
@@ -743,7 +768,8 @@ def evaluate_run(args, peers, codes, ticks, receipt):
         errors.extend(result["own_order_errors"])
     if mission:
         # A wrong mission, a refused order or a wrong build is a FAIL even when the runner limit cut the pair off.
-        result["run_errors"] = (mission_identity_errors(peers, mission) + refused_order_errors(peers)
+        # --play: orders to units that died are refused on both sides alike (play_report compares the rows)
+        result["run_errors"] = (mission_identity_errors(peers, mission) + ([] if getattr(args, "play", False) else refused_order_errors(peers))
                                 + build_errors(result["build"]))
         errors.extend(result["run_errors"])
     if complete:
@@ -787,7 +813,14 @@ def evaluate_run(args, peers, codes, ticks, receipt):
     if spec := hook_spec(peers):
         hook_errors, result["watch_hook"] = hook_receipt_errors(peers, spec)
         errors.extend(hook_errors)
-    result.update(result="FAIL" if errors else "PASS", first_failing_line=errors[0] if errors else None)
+    if getattr(args, "play", False):
+        result["play"] = play_report(peers, compared)
+        errors.extend(result["play"]["errors"])
+    result["end_race"] = bool(race and not errors)
+    result.update(result="FAIL" if errors else "END RACE" if race else "PASS", first_failing_line=errors[0] if errors else None)
+    if "play" in result:
+        result["label"] = play_label(result["play"]) if not errors else None
+    result["columns"] = columns(result, peers, args.ticks, codes)
     return result
 
 
@@ -814,54 +847,221 @@ def machine_busy(limit=95.0, wait=60):
     return False
 
 
-RUNNER_LIMIT = "TimeoutError: pair exceeded proof timeout"
+LOAD_SECONDS, PLAY_SECONDS, PLAY_TICKS = 600, 180, 3600
+PHASE_LINE = re.compile(r"^\[MISSION\]\s+t=\s*[\d.]+s\s+phase=(\w+)", re.M)
 
 
-def runner_cutoff(result, limit):
-    """Why a pair the runner itself stopped at its wall limit is NOT RUN, or None. Only while the pair was still stepping within 10 s
-    of the limit; a differing step, a game STOP line, a hang, a pair that never stepped, a wrong mission, a refused order and a
-    wrong build stay FAIL."""
-    # first_failure ranks a differing step, a game STOP line and an early T row above the runner's error.
-    if result.get("runner_error") != RUNNER_LIMIT or result.get("first_failure") != f"runner: {RUNNER_LIMIT}":
-        return None
-    if result.get("run_errors"):
+class LoadLimit(TimeoutError):
+    """The runner's limit for loading (until both games wrote NETWORK)."""
+
+
+class PlayLimit(TimeoutError):
+    """The runner's limit for play, counted from the end of loading."""
+
+
+def uses_limits(args):
+    """The two limits (loading, play) hold for --mission, --sweep and --play; every other mode keeps --timeout as one limit."""
+    return bool(getattr(args, "mission", None)) and not getattr(args, "complete_mission", False)
+
+
+def load_phase(peer):
+    """The last load phase a game logged ([MISSION] lines only; [TIME] and [LOAD_PUMP v1] lines carry phase= too)."""
+    found = PHASE_LINE.findall(text(peer / "stdout.log"))
+    return found[-1] if found else "none"
+
+
+def stop_lines(peers):
+    return [line.strip() for peer in peers for name in ("session.trace", "stdout.log", "launcher.log")
+            for line in text(peer / name).splitlines() if line.lstrip().startswith("STOP ")]
+
+
+def runner_cutoff(result, peers, cut_wall):
+    """Why a pair the runner itself stopped at its loading or play limit is NOT RUN, or None (then it stays FAIL).
+    Loading: both games still running, no STOP line, and not both at mission_ready (loaded, but never connected).
+    Play: the pair was still stepping within 10 s of the limit and nothing else failed (a differing step, a STOP line, a wrong
+    mission or build, a hang)."""
+    error = result.get("runner_error") or ""
+    if error.startswith("LoadLimit:"):
+        phases = [load_phase(peer) for peer in peers]
+        if not all(result.get("cleanup_kill") or [False]) or stop_lines(peers) or set(phases) == {"mission_ready"}:
+            return None
+        return f"loading limit reached, last phase host {phases[0]} client {phases[1]}"
+    if not error.startswith("PlayLimit:") or result.get("first_failure") != f"runner: {error}" or result.get("run_errors"):
         return None
     walls = [w for w in result.get("last_tick_wall") or [] if w is not None]
-    if not walls or max(walls) < limit - 10:
+    if not walls or max(walls) < cut_wall - 10:
         return None
     load = result.get("rendezvous_seconds")
-    return (f"runner limit {limit} s reached at {result.get('equal_ticks', 0)} equal steps"
+    return (f"play limit reached at {result.get('equal_ticks', 0)} equal steps, still stepping"
             + (f", loading took {load:.0f} s" if load is not None else ""))
 
 
-def sweep_row(mission, result=None, reason=None, seconds=0.0, limit=0):
+def end_race(peers, codes, cleanup):
+    """One game left with 0, the other with 3 after exactly "STOP MP peer disconnected", neither stopped by the runner (brief 219)."""
+    if sorted(-1 if c is None else c for c in codes) != [0, 3] or any(cleanup):
+        return False
+    return any(line.strip() == "STOP MP peer disconnected" for line in text(peers[codes.index(3)] / "session.trace").splitlines())
+
+
+def combat_counts(peer, upto):
+    """Shots and damage per side from the B rows (side = column 2); rows with damage 0 are not counted."""
+    out = [dict(shots=0, damage=0.0), dict(shots=0, damage=0.0)]
+    for row in map(str.split, text(peer / "session.trace").splitlines()):
+        if len(row) > 6 and row[0] == "B" and row[1].isdigit() and int(row[1]) <= upto and row[2] in ("0", "1"):
+            side = out[int(row[2])]
+            if row[3] == "fire":
+                side["shots"] += 1
+            elif row[3] == "damage" and float(row[6]) > 0:
+                side["damage"] += float(row[6])
+    return out
+
+
+def columns(result, peers, asked, codes):
+    """The three separate columns of a row: steps equal, combat seen, clean end."""
+    counts = combat_counts(peers[0], min(result["ticks_reached"] or [0]))
+    end = ("end race (219)" if result.get("end_race") else "clean" if list(codes) == [0, 0]
+           else f"no: exit codes {list(codes)}")
+    return dict(steps_equal=f"{result['equal_ticks']} of {asked}", combat_seen=any(side["shots"] for side in counts),
+                shots=[side["shots"] for side in counts], damage=[round(side["damage"], 1) for side in counts], clean_end=end)
+
+
+PLAY_UNITS, PLAY_FAR, PLAY_REPEAT = 300.0, 1000.0, 900
+UNIT_HEAD = re.compile(r"UNIT (\d+) (\d+) part=(\d+) kind=\w+ owner=(\d) usable=(\d) pos=(-?[\d.]+),(-?[\d.]+)$")
+SIMID_BITS = re.compile(r"\[SIMID bits\] simframe=(\d+) id=(\d+) team=(\d+) px=([0-9a-f]{8}) py=([0-9a-f]{8})")
+
+
+def hex_float(bits):
+    return struct.unpack(">f", bytes.fromhex(bits))[0]
+
+
+def play_plan(trace_text, stdout_text, ticks):
+    """Orders and cameras for --play from what the game itself wrote before the start: the UNIT rows of step 1 (roster index, part,
+    owner, position) and the [SIMID bits] rows of a probe pair (every unit's id, team, position; the floats are hex bits). Each side
+    sends its usable units at enemies (team 1) that stand at least PLAY_FAR units from its centre: a move at step 40, a hunt at step 60
+    and again every PLAY_REPEAT steps at the next enemy; the second side starts at a different enemy. None when a side has no usable
+    unit or no such enemy exists. Rows are sorted by step."""
+    units = [m.groups() for m in map(UNIT_HEAD.match, trace_text.splitlines()) if m and m.group(1) == "1"]
+    own = {int(u[2]) for u in units}
+    first = {}
+    for m in SIMID_BITS.finditer(stdout_text):
+        first.setdefault(int(m.group(2)), (int(m.group(3)), hex_float(m.group(4)), hex_float(m.group(5))))
+    orders, cameras, firsts = [], [], []
+    for side in (0, 1):
+        mine = [(int(u[1]), float(u[5]), float(u[6])) for u in units if int(u[3]) == side and u[4] == "1"]
+        if not mine:
+            return None
+        cx, cy = sum(m[1] for m in mine) / len(mine), sum(m[2] for m in mine) / len(mine)
+        near = sorted((math.dist((x, y), (cx, cy)), pid, x, y) for pid, (team, x, y) in first.items() if team == 1 and pid not in own)
+        near = [e for e in near if e[0] >= PLAY_FAR]
+        if not near:
+            return None
+        shift = 1 if firsts and len(near) > 1 and near[0][1] == firsts[0] else 0   # the two sides never start at one enemy
+        near = near[shift:] + near[:shift]
+        firsts.append(near[0][1])
+        rows = []
+        for j, (index, _, _) in enumerate(mine):
+            rows.append((40 + 2 * j, f"{40 + 2 * j} {index} move {near[0][2]:.1f} {near[0][3]:.1f}"))
+            for k, tick in enumerate(range(60, ticks, PLAY_REPEAT)):
+                rows.append((tick + 2 * j, f"{tick + 2 * j} {index} hunt {near[k % len(near)][1]}"))
+        orders.append("".join(line + "\n" for _, line in sorted(rows, key=lambda r: r[0])))
+        cameras.append(f"{cx:.0f},{cy:.0f},0,60,1200@30" if side == 0 else f"{near[0][2]:.0f},{near[0][3]:.0f},90,50,1200@30")
+    return dict(orders=orders, cameras=cameras, first_targets=firsts)
+
+
+def play_report(peers, upto):
+    """Per side: shots, damage, orders sent / skipped / refused and, for each unit usable at step 1, the farthest distance from its start
+    (UNIT rows) and whether it still lives (usable in its last row). errors: C, R or B rows that differ between the sides."""
+    traces = [text(peer / "session.trace").splitlines() for peer in peers]
+    errors = [f"{name} rows differ between the sides" for name, key in (("combat", "B "), ("refused-order", "R "), ("order", "C "))
+              if [l for l in traces[0] if l.startswith(key) and int(l.split()[1]) <= upto]
+              != [l for l in traces[1] if l.startswith(key) and int(l.split()[1]) <= upto]]
+    rows = [m.groups() for m in map(UNIT_HEAD.match, traces[0]) if m and int(m.group(1)) <= upto]
+    counts = combat_counts(peers[0], upto)
+    sides = []
+    for slot in (0, 1):
+        units = {}
+        for tick, _, part, owner, usable, x, y in rows:
+            if int(owner) != slot:
+                continue
+            unit = units.setdefault(int(part), dict(start=(float(x), float(y)) if tick == "1" and usable == "1" else None, far=0.0, alive=False))
+            if unit["start"]:
+                unit["far"] = max(unit["far"], math.dist(unit["start"], (float(x), float(y))))
+                unit["alive"] = usable == "1"
+        mine = traces[slot]
+        sides.append(dict(shots=counts[slot]["shots"], damage=round(counts[slot]["damage"], 1),
+                          units={p: dict(far=round(u["far"], 1), alive=u["alive"]) for p, u in units.items() if u["start"]},
+                          sent=sum(1 for l in mine if l.startswith("C ") and len(l.split()) > 2
+                                   and int.from_bytes(bytes.fromhex(l.split()[2])[8:12], "little") == 100 + slot),
+                          skipped=sum(1 for l in mine if l.startswith("HUNT_SKIP ")),
+                          refused=sum(1 for l in mine if l.startswith("R ") and l.split()[2] == str(100 + slot))))
+    return dict(sides=sides, errors=errors)
+
+
+def play_label(report):
+    """PLAYED when both sides fired and did damage and every living unit covered PLAY_UNITS (a side without a living unit needs one that
+    did before it died); IN STEP ONLY, with the causes, otherwise. The caller leaves the label empty for a run that lost step."""
+    causes = []
+    for slot, side in enumerate(report["sides"]):
+        if not side["units"]:
+            causes.append(f"side {slot}: not measured, no unit rows")
+            continue
+        if not (side["shots"] and side["damage"]):
+            causes.append(f"side {slot}: shots {side['shots']}, damage {side['damage']}")
+        alive = [u for u in side["units"].values() if u["alive"]]
+        if not any(u["far"] >= PLAY_UNITS for u in side["units"].values()) or any(u["far"] < PLAY_UNITS for u in alive):
+            causes.append(f"side {slot}: farthest " + ",".join(str(u["far"]) for u in side["units"].values()))
+    return dict(label="PLAYED" if not causes else "IN STEP ONLY", causes=causes)
+
+
+def run_play(args):
+    """--play: a 64-step probe pair without orders gives the units and enemies, then the real pair gets orders and cameras from them.
+    A probe that is not PASS is returned as it is, and no unit rows or no enemy is NOT RUN: no second pair starts."""
+    probe = copy.copy(args)
+    probe.play, probe.ticks, probe.detail, probe.out = False, 64, True, args.out / "probe"
+    args.out.mkdir(parents=True, exist_ok=True)
+    found = run_pair(probe)
+    if found["result"] != "PASS":
+        return found
+    host = probe.out / "session" / "host"
+    plan = play_plan(text(host / "session.trace"), text(host / "stdout.log"), args.ticks)
+    if plan is None:
+        return dict(found, result="NOT RUN", not_run="no usable unit on a side, or no enemy 1000 units away, in the probe rows; no pair started")
+    (args.out / "play-plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+    one = copy.copy(args)
+    one.out, one.play_orders, one.cameras = args.out / "play", plan["orders"], plan["cameras"]
+    return dict(run_pair(one), probe=str(probe.out), plan=plan)
+
+
+def sweep_row(mission, result=None, reason=None, seconds=0.0):
     """One table row; a row without a game run, or one the runner cut off, says NOT RUN and why, never PASS or FAIL."""
     row = dict(mission=mission, orders="own", seconds=round(seconds, 1))
-    cutoff = runner_cutoff(result, limit) if result is not None else None
-    if result is None or cutoff:
+    if result is None or result["result"] == "NOT RUN":
         return dict(row, result="NOT RUN", steps_equal=None if result is None else result.get("equal_ticks"), first_diff=None,
-                    exit_codes=None if result is None else result.get("peer_exit_codes"), first_error=reason or cutoff,
-                    build=None if result is None else result.get("build"))
+                    exit_codes=None if result is None else result.get("peer_exit_codes"), first_error=reason or result.get("not_run"),
+                    build=None if result is None else result.get("build"), combat=None, clean_end=None)
     diff = None if result["first_divergent_tick"] is None else f"{result['first_divergent_tick']} {result['first_divergent_field']}"
+    cols = result.get("columns") or {}
     row = dict(row, orders=result.get("orders", "own"), result=result["result"], steps_equal=result["equal_ticks"],
                steps_reached=result["ticks_reached"], first_diff=diff, exit_codes=result["peer_exit_codes"],
-               first_error=result.get("first_failure") if result["result"] != "PASS" else None, build=result.get("build"))
+               first_error=result.get("first_failure") if result["result"] not in ("PASS", "END RACE") else None, build=result.get("build"),
+               combat=cols.get("shots"), clean_end=cols.get("clean_end"))
     if row["result"] == "PASS" and (row["steps_equal"] or 0) < SWEEP_TICKS:
         row.update(result="FAIL", first_error=f"only {row['steps_equal']} equal steps, {SWEEP_TICKS} required")
     return row
 
 
 def sweep_table(rows):
-    lines = ["| mission | result | orders | build | steps equal | first differing step, field | exit codes | first failure | seconds |",
-             "|---|---|---|---|---|---|---|---|---|"]
+    lines = ["| mission | result | orders | build | steps equal | combat seen (shots per side) | clean end | first differing step, field | exit codes | first failure | seconds |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
         build = ",".join(sorted({b[0] + ("+dirty" if b[1] else "") for b in r.get("build") or [] if b})) or "-"
         error = (r["first_error"] or "").replace("|", "/").replace("\n", " ")[:200]
-        lines.append(f"| {r['mission']} | {r['result']} | {r['orders']} | {build} | {r['steps_equal']} | {r['first_diff'] or '-'} | "
+        lines.append(f"| {r['mission']} | {r['result']} | {r['orders']} | {build} | {r['steps_equal']} | {r.get('combat') or '-'} | {r.get('clean_end') or '-'} | {r['first_diff'] or '-'} | "
                      f"{r['exit_codes']} | {error} | {r['seconds']} |")
     lines.append("")
     lines.append(f"PASS: both peers started this mission (IDENTITY rows) and kept {SWEEP_TICKS} equal steps, each side moved a unit of its own and was refused one foreign order. "
-                 "NOT RUN: no game, or the runner's own wall limit ended a pair that was still stepping.")
+                 "NOT RUN: no game, or the runner's loading or play limit ended a pair that was still stepping. "
+                 "END RACE: all asked steps equal, one game left with 0 and the other with 3 after MP peer disconnected (brief 219); not a PASS.")
     return "\n".join(lines) + "\n"
 
 
@@ -876,7 +1076,7 @@ def sweep_out_used(out):
 
 
 def run_sweep(args):
-    """All 24 stock missions without orders, one pair at a time: SWEEP_TICKS steps, args.sweep_seconds wall limit each. Goes on after a
+    """All 24 stock missions without orders, one pair at a time: SWEEP_TICKS steps, the loading and play limits each. Goes on after a
     failure, writes both tables after every row, ends on Ctrl-C; only the peers run_pair started are stopped (it owns its Popen handles)."""
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -891,7 +1091,7 @@ def run_sweep(args):
             rows.append(sweep_row(mission, reason="PC too busy (CPU above 95% for 60 s)"))
         else:
             one = copy.copy(args)
-            one.mission, one.ticks, one.timeout, one.out = mission, SWEEP_TICKS, args.sweep_seconds, out / mission
+            one.mission, one.ticks, one.out = mission, SWEEP_TICKS, out / mission
             one.host_orders = one.client_orders = None
             one.win_after_sec = 0
             try:
@@ -904,7 +1104,7 @@ def run_sweep(args):
                     rows.append(sweep_row(mission, reason="interrupted (Ctrl-C)", seconds=time.monotonic() - started))
                     stop_sweep = True
                 else:
-                    rows.append(sweep_row(mission, result, seconds=time.monotonic() - started, limit=args.sweep_seconds))
+                    rows.append(sweep_row(mission, result, seconds=time.monotonic() - started))
         write_sweep(out, rows)
         print(f"{mission}: {rows[-1]['result']}", flush=True)
         if stop_sweep:
@@ -913,7 +1113,7 @@ def run_sweep(args):
     return rows
 
 
-SWEEP_TICKS, SWEEP_SECONDS = 1800, 780
+SWEEP_TICKS = 1800
 
 
 def refuse(message):
@@ -927,8 +1127,10 @@ def mission_options(argv):
     ap = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     ap.add_argument("--mission", help="stock mission mc2_01..mc2_24 for both peers, no orders unless --host-orders and --client-orders")
     ap.add_argument("--sweep", action="store_true", help="every stock mission without orders, one pair at a time, 1800 steps, "
-                                                         "--sweep-seconds each (--ticks and --timeout are not used)")
-    ap.add_argument("--sweep-seconds", type=int, default=SWEEP_SECONDS)
+                                                         "--load-seconds and --play-seconds each (--ticks and --timeout are not used)")
+    ap.add_argument("--play", action="store_true", help="with --mission: both sides fight, 3600 steps; the row says PLAYED or IN STEP ONLY")
+    ap.add_argument("--load-seconds", type=int, default=LOAD_SECONDS, help="limit for loading, until both games wrote NETWORK; over it is NOT RUN")
+    ap.add_argument("--play-seconds", type=int, default=PLAY_SECONDS, help="limit for play after loading; over it while stepping is NOT RUN")
     own, rest = ap.parse_known_args(sys.argv[1:] if argv is None else argv)
     return own, rest
 
@@ -937,13 +1139,19 @@ def mission_refusal(args):
     """Why this option set is refused for --mission / --sweep, or None."""
     if args.mission is not None and not re.fullmatch(r"mc2_(0[1-9]|1[0-9]|2[0-4])", args.mission):
         return f"--mission must be mc2_01..mc2_24, got {args.mission!r}"
+    if not all(1 <= v <= 86400 for v in (args.load_seconds, args.play_seconds)):
+        return f"--load-seconds and --play-seconds must be 1..86400, got {args.load_seconds} and {args.play_seconds}"
+    if args.play:
+        if not args.mission or args.sweep:
+            return "--play needs one --mission and is not a --sweep"
+        if (args.complete_mission or args.combat or args.lobby or args.kill_peer or args.stall_ms or args.win_after_sec or args.compare_only
+                or args.host_orders or args.client_orders or args.orders_plan or args.mission_fit or args.loss or args.latency or args.jitter):
+            return "--play makes its own orders: no complete-mission, combat, lobby, fault injection, win-after-sec, compare-only, order files or plan"
     if args.lobby and (args.sweep or (args.mission or "mc2_01") != "mc2_01"):
         return "--lobby always starts mc2_01 (main menu code): do not combine with --sweep or another --mission"
     if args.sweep:
         if args.mission:
             return "--sweep runs every mission; do not combine with --mission"
-        if not 1 <= args.sweep_seconds <= 86400:
-            return f"--sweep-seconds must be 1..86400, got {args.sweep_seconds}"
         if args.win_after_sec:
             return "--sweep needs 1800 real steps per mission; do not combine with --win-after-sec"
         if (args.complete_mission or args.lobby or args.kill_peer or args.stall_ms or args.combat or args.compare_only
@@ -977,7 +1185,10 @@ def plan_mission(args):
 def main(argv=None):
     own, rest = mission_options(argv)
     args = arguments(rest, combat_ticks=3600, lobby_ticks=900)
-    args.mission, args.sweep, args.sweep_seconds = own.mission, own.sweep, own.sweep_seconds
+    args.mission, args.sweep, args.play = own.mission, own.sweep, own.play
+    args.load_seconds, args.play_seconds = own.load_seconds, own.play_seconds
+    if args.play:
+        args.ticks = PLAY_TICKS
     reason = mission_refusal(args)
     if reason:
         refuse(reason)
@@ -1018,10 +1229,12 @@ def main(argv=None):
         (args.out / "verdict.reeval.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     elif args.sweep:
         rows = run_sweep(args)
-        return 0 if all(row["result"] == "PASS" for row in rows) else 1
+        return 1 if any(row["result"] == "FAIL" for row in rows) else 0 if all(row["result"] == "PASS" for row in rows) else 4
     else:
-        result = run_pair(args)
-    return 0 if result["result"] == "PASS" else 1
+        result = run_play(args) if args.play else run_pair(args)
+        if args.play:
+            print(f"label={(result.get('play') and result.get('label') or {}).get('label')} columns={result.get('columns')}", flush=True)
+    return {"PASS": 0, "FAIL": 1}.get(result["result"], 4)   # NOT RUN and END RACE are neither a pass nor a failure: exit code 4
 
 
 if __name__ == "__main__":

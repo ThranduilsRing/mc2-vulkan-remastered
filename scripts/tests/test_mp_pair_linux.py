@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import socket
+import struct
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import subprocess
@@ -951,32 +952,117 @@ def test_first_failure_names_the_cause(tmp_path, case, host, client, stdout, run
         result["result"] = "FAIL"
     result["first_failure"] = pair.first_failure(result, peers)
     assert result["first_failure"].startswith(expected)
-    row = pair.sweep_row("mc2_05", result, seconds=12, limit=780)
+    row = pair.sweep_row("mc2_05", result, seconds=12)
     assert row["result"] == "FAIL" and row["first_error"].startswith(expected)
 
 
-@pytest.mark.parametrize("runner,diff,stop,last_wall,expected", [
-    ("TimeoutError: pair exceeded proof timeout", None, None, [779.9, 779.9], "NOT RUN"),
-    ("TimeoutError: pair exceeded proof timeout", None, None, [None, None], "FAIL"),
-    ("TimeoutError: transport shutdown exceeded 20 seconds", None, None, [779.9, 779.9], "FAIL"),
-    ("TimeoutError: pair exceeded proof timeout", 400, None, [779.9, 779.9], "FAIL"),
-    ("TimeoutError: pair exceeded proof timeout", None, "STOP MP content load errors", [779.9, 779.9], "FAIL"),
-    ("TimeoutError: pair exceeded proof timeout", None, None, [500.0, 500.0], "FAIL"),
+PHASES = "[MISSION] t= 24.29s  phase=terrain_ready\n[TIME] t=1.0 phase=bogus\n"
+
+
+@pytest.mark.parametrize("case,error,diff,stdout,cleanup,last_wall,expected", [
+    ("loading cut, both still running", "LoadLimit: loading exceeded 600 s", None, PHASES, [True, True], [None, None], "last phase host terrain_ready"),
+    ("loading cut, a game had exited", "LoadLimit: loading exceeded 600 s", None, PHASES, [True, False], [None, None], None),
+    ("loading cut, a STOP line", "LoadLimit: loading exceeded 600 s", None, PHASES + "STOP MP content load errors\n", [True, True], [None, None], None),
+    ("both loaded, never connected", "LoadLimit: loading exceeded 600 s", None, "[MISSION] t= 9.0s  phase=mission_ready\n", [True, True], [None, None], None),
+    ("play cut, still stepping", "PlayLimit: play exceeded 180 s after loading", None, "", [True, True], [779.9, 779.9], "play limit reached at 513 equal steps"),
+    ("play cut, no step for 120 s", "PlayLimit: play exceeded 180 s after loading", None, "", [True, True], [600.0, 600.0], None),
+    ("play cut, a differing step", "PlayLimit: play exceeded 180 s after loading", 400, "", [True, True], [779.9, 779.9], None),
+    ("play cut, a STOP line", "PlayLimit: play exceeded 180 s after loading", None, "STOP MP content load errors\n", [True, True], [779.9, 779.9], None),
+    ("shutdown cut", "TimeoutError: transport shutdown exceeded 20 seconds", None, "", [True, True], [779.9, 779.9], None),
 ])
-def test_runner_cutoff_is_not_run_only_while_the_pair_progressed(tmp_path, runner, diff, stop, last_wall, expected):
-    peers = peer_dirs(tmp_path, "", "", stop or "")
-    result = dict(result="FAIL", runner_error=runner, first_divergent_tick=diff, first_divergent_field="H[2]" if diff else None,
-                  equal_ticks=513, ticks_reached=[513, 513], peer_exit_codes=[1, 1], last_tick_wall=last_wall,
+def test_runner_cutoff_is_not_run_only_while_the_pair_progressed(tmp_path, case, error, diff, stdout, cleanup, last_wall, expected):
+    peers = peer_dirs(tmp_path, "", "", stdout)
+    (peers[0] / "stdout.log").write_text(stdout if "MISSION" in stdout else "", encoding="utf-8")
+    result = dict(result="FAIL", runner_error=error, first_divergent_tick=diff, first_divergent_field="H[2]" if diff else None,
+                  equal_ticks=513, ticks_reached=[513, 513], peer_exit_codes=[1, 1], last_tick_wall=last_wall, cleanup_kill=cleanup,
                   rendezvous_seconds=161.0 if last_wall[0] else None, requested_ticks=1800, first_failing_line="x")
     result["first_failure"] = pair.first_failure(result, peers)
-    row = pair.sweep_row("mc2_10", result, seconds=781, limit=780)
-    assert row["result"] == expected
-    if expected == "NOT RUN":
-        assert "780 s" in row["first_error"] and "513 equal steps" in row["first_error"]
-        assert "loading took 161 s" in row["first_error"]
-        # A wrong mission, refused order or wrong build is not hidden behind the runner limit.
-        result["run_errors"] = ["client: session.trace names mission mc2_04, not mc2_10"]
-        assert pair.sweep_row("mc2_10", result, seconds=781, limit=780)["result"] == "FAIL"
+    cut = pair.runner_cutoff(result, peers, 780)
+    assert (cut is None) if expected is None else expected in cut
+    if expected and "play" in expected:   # a wrong mission, refused order or wrong build is not hidden behind the limit
+        assert pair.runner_cutoff(dict(result, run_errors=["wrong mission"]), peers, 780) is None
+    assert pair.sweep_row("mc2_10", dict(result, result="NOT RUN", not_run="x"))["result"] == "NOT RUN"
+
+
+@pytest.mark.parametrize("codes,stop,cleanup,loser_steps,end", [
+    ([0, 3], "STOP MP peer disconnected", [False, False], 1800, True), ([3, 0], "STOP MP peer disconnected", [False, False], 1799, True),
+    ([3221225477, 3], "STOP MP peer disconnected", [False, False], 1800, False), ([1, 3], "STOP MP peer disconnected", [False, False], 1800, False),
+    ([3, 3], "STOP MP peer disconnected", [False, False], 1800, False), ([0, 3], "", [False, False], 1800, False),
+    ([0, 3], "STOP MP peer stalled", [False, False], 1800, False), ([0, 3], "STOP MP peer disconnected", [False, True], 1800, False),
+    ([0, 3], "STOP MP peer disconnected", [False, False], 1700, False),
+])
+def test_end_race_is_its_own_label_and_never_hides_a_crash(tmp_path, codes, stop, cleanup, loser_steps, end):
+    peers, ticks = [], []
+    for slot, name in enumerate(("host", "client")):
+        peers.append(tmp_path / name)
+        ticks.append(loser_steps if codes[slot] == 3 else 1800)
+        trace(peers[-1], ticks[-1])
+        if codes[slot] == 3 and stop:
+            with (peers[-1] / "session.trace").open("a") as out:
+                out.write(stop + "\n")
+    args = options(tmp_path, ticks=1800, orders="none")
+    result = pair.evaluate_run(args, peers, codes, ticks, dict(events=[], cleanup_kill=cleanup, exit_wall_seconds=[1, 1]))
+    assert result["result"] == ("END RACE" if end else "FAIL")
+    assert result["columns"]["clean_end"] == ("end race (219)" if end else f"no: exit codes {codes}")
+
+
+def play_peer(tmp_path, name, rows):
+    peer = tmp_path / name
+    peer.mkdir()
+    (peer / "session.trace").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    return peer
+
+
+def play_rows(fire=(1, 1), dmg=(1, 1), far=(400, 400), alive=(1, 1)):
+    rows = ["UNIT 1 0 part=5 kind=mech owner=0 usable=1 pos=0.0,0.0", "UNIT 1 1 part=6 kind=mech owner=1 usable=1 pos=0.0,0.0"]
+    rows += [f"UNIT 600 {i} part={5 + i} kind=mech owner={i} usable={alive[i]} pos={far[i]}.0,0.0" for i in (0, 1)]
+    rows += [f"B 100 {i} fire 5 9 0.0" for i in (0, 1) for _ in range(fire[i])] + [f"B 101 {i} damage 5 9 3.5" for i in (0, 1) for _ in range(dmg[i])]
+    return rows
+
+
+@pytest.mark.parametrize("case,kw,extra,label", [
+    ("both fought and walked", {}, "", "PLAYED"),
+    ("299 is not enough", dict(far=(299, 400)), "", "IN STEP ONLY"), ("300 is", dict(far=(300, 400)), "", "PLAYED"),
+    ("one side never fired", dict(fire=(1, 0)), "", "IN STEP ONLY"), ("no damage", dict(dmg=(1, 0)), "", "IN STEP ONLY"),
+    ("a unit died after walking 300", dict(alive=(0, 1)), "", "PLAYED"), ("a unit died short", dict(far=(100, 400), alive=(0, 1)), "", "IN STEP ONLY"),
+    ("combat rows differ", {}, "B 102 0 fire 5 9 0.0", None),
+])
+def test_play_label_needs_both_sides_to_fire_and_walk(tmp_path, case, kw, extra, label):
+    rows = play_rows(**kw)
+    peers = [play_peer(tmp_path, "host", rows + ([extra] if extra else [])), play_peer(tmp_path, "client", rows)]
+    report = pair.play_report(peers, 600)
+    assert bool(report["errors"]) == (label is None)
+    if label:
+        assert pair.play_label(report)["label"] == label
+    assert pair.play_label(pair.play_report([play_peer(tmp_path, "h2", []), play_peer(tmp_path, "c2", [])], 600))["causes"][0].endswith("no unit rows")
+
+
+def simid(pid, team, x, y):
+    bits = lambda v: struct.pack(">f", v).hex()
+    return f"[SIMID bits] simframe=1 id={pid} team={team} px={bits(x)} py={bits(y)} pz=00000000 rot=00000000 hp=3f800000"
+
+
+def test_play_orders_and_cameras_follow_the_rows_of_the_game():
+    units = "\n".join(["UNIT 1 0 part=5 kind=mech owner=0 usable=1 pos=100.0,100.0", "UNIT 1 1 part=6 kind=vehicle owner=1 usable=1 pos=200.0,100.0"])
+    sim = "\n".join([simid(700, 1, 300, 100), simid(701, 1, 1500, 100), simid(702, 1, 1700, 100), simid(703, 1, 1900, 100), simid(704, 2, 1300, 100),
+                      simid(5, 0, 100, 100)])
+    plan = pair.play_plan(units, sim, 3600)
+    host, client = (o.splitlines() for o in plan["orders"])
+    assert plan["first_targets"] == [701, 702] and not {"hunt 700", "hunt 704"} & {l.split(" ", 2)[2] for l in host + client}
+    assert host[0] == "40 0 move 1500.0 100.0" and client[0] == "40 1 move 1700.0 100.0"
+    assert sum(" hunt " in l for l in host) >= 3 and len({l.split()[3] for l in host if " hunt " in l}) >= 3
+    assert all(int(a.split()[0]) <= int(b.split()[0]) for o in (host, client) for a, b in zip(o, o[1:]))
+    assert plan["cameras"] == ["100,100,0,60,1200@30", "1700,100,90,50,1200@30"]
+    assert pair.play_plan(units, sim.replace("team=", "team=2"), 3600) is None and pair.play_plan("", sim, 3600) is None
+
+
+def test_limits_apply_only_to_mission_sweep_and_play(tmp_path, monkeypatch):
+    assert [pair.uses_limits(argparse.Namespace(mission=m, complete_mission=c)) for m, c in
+            [(None, False), ("mc2_01", False), ("mc2_01", True)]] == [False, True, False]
+    seen = []
+    monkeypatch.setattr(pair, "run_play", lambda a: seen.append((a.ticks, a.load_seconds, a.play_seconds)) or dict(result="NOT RUN"))
+    assert pair.main(["--install", str(tmp_path), "--out", str(tmp_path / "o"), "--mission", "mc2_01", "--play", "--ticks", "100"]) == 4
+    assert seen == [(3600, 600, 180)]
 
 
 @pytest.mark.parametrize("mission", [None, "mc2_05"])
@@ -998,7 +1084,7 @@ def ok_result(args):
 
 
 def sweep_args(tmp_path, **changes):
-    return options(tmp_path, sweep=True, sweep_seconds=780, **changes)
+    return options(tmp_path, sweep=True, **changes)
 
 
 def test_sweep_runs_24_without_orders_and_goes_on(tmp_path, monkeypatch):
@@ -1018,7 +1104,7 @@ def test_sweep_runs_24_without_orders_and_goes_on(tmp_path, monkeypatch):
     monkeypatch.setattr(pair, "run_pair", run)
     rows = pair.run_sweep(sweep_args(tmp_path, win_after_sec=1))
     assert [r["mission"] for r in rows] == [f"mc2_{n:02d}" for n in range(1, 25)] and len(seen) == 24
-    assert seen[0] == ("mc2_01", 1800, 780, None, 0)
+    assert seen[0] == ("mc2_01", 1800, 25, None, 0)
     assert rows[1]["result"] == "NOT RUN" and "runner error, no verdict" in rows[1]["first_error"]
     assert rows[3]["result"] == "FAIL" and "64 equal steps" in rows[3]["first_error"] and rows[2]["result"] == "PASS"
     assert "| mc2_01 | PASS | own | abc123 |" in (tmp_path / "proof" / "sweep.md").read_text()
@@ -1073,7 +1159,7 @@ def test_sweep_refuses_a_used_out_before_any_launch(tmp_path, monkeypatch, used)
     ["--mission", "mc2_05", "--combat"], ["--mission", "mc2_05", "--orders-plan", "p.json"],
     ["--mission", "mc2_05", "--mission-fit", "m.fit"], ["--sweep", "--mission-fit", "m.fit"],
     ["--lobby", "--render", "both", "--mission", "mc2_02"], ["--lobby", "--render", "both", "--sweep"], ["--mission", "mc2_25"],
-    ["--sweep", "--mission", "mc2_02"], ["--sweep", "--sweep-seconds", "0"], ["--sweep", "--loss", "5"], ["--sweep", "--latency", "5"],
+    ["--sweep", "--mission", "mc2_02"], ["--sweep", "--play-seconds", "0"], ["--play"], ["--play", "--mission", "mc2_05", "--combat"], ["--play", "--sweep"], ["--sweep", "--loss", "5"], ["--sweep", "--latency", "5"],
     ["--sweep", "--win-after-sec", "1"],
 ])
 def test_refused_option_sets_exit_2(tmp_path, monkeypatch, extra):
