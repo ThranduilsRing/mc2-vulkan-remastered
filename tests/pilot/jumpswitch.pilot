@@ -1,0 +1,23 @@
+# 900 r8: record/playback proof of the jump edge across possession and Tab. J is held before F8 and through it, let go, then pressed and held again through Tab.
+# Run: py -3 tools/command_replay.py proof <out.replay> --pilot-script tests/pilot/jumpswitch.pilot --sim-speed 2 (record plus playbacks). No Esc during the intro, and no mech selected first.
+wait 165
+keydown J
+wait 20
+keydown F8
+wait 1
+keyup F8
+wait 40
+keyup J
+wait 20
+keydown J
+wait 1
+keydown Tab
+wait 1
+keyup Tab
+wait 40
+keyup J
+wait 20
+keydown F8
+wait 1
+keyup F8
+wait 100

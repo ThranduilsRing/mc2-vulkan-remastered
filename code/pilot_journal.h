@@ -35,6 +35,37 @@ inline bool isIdle(const TickInput& t) {
 		!h.alpha && !h.jump && t.mouseAccX == 0.0f && t.mouseAccY == 0.0f && !t.toggle && !t.view && t.sw == 0 && t.wops == 0 && t.assist == 0 && t.steer == 0 && !t.mouseSet;
 }
 
+// WHAT: whether a tick's input is worth a P row: a gameplay action the sim accepts (settings-only ticks are not: with pilot mode ON by
+// default every recording would otherwise carry P rows and the command_replay non-vacuity check would pass on settings alone).
+// WHY: the settings tokens ride along on the first gameplay row (the journaled-state latches are only advanced when a row is written).
+// While a mech is possessed the settings (steering, aim assist, mouse) change what the sim does with the held keys, so a change there is itself a row.
+inline bool journalWorthy(TickInput t, bool haveMech) {
+	if (haveMech) return !isIdle(t);
+	t.assist = 0; t.steer = 0; t.mouseSet = false;
+	return !isIdle(t) && t.toggle;
+}
+
+// WHAT: the jump press edge (one hop per press, not per hold). prev is the previous tick's held state; possession resets it.
+inline bool jumpPress(bool held, bool prev) { return held && !prev; }
+
+// WHAT: the jump edge state as the tick runs it: tick() first (it sees the live key), then possess() in the same tick when F8/Tab takes a mech.
+// WHY: no row is journaled before possession, so playback sees no held jump there; possess() clears only pending (a held key is not a new press); both end the possess tick with prev = held.
+struct JumpEdge {
+	bool prev = false, pending = false;
+	void tick(bool held) { pending = jumpPress(held, prev); prev = held; }
+	void possess() { pending = false; }
+};
+
+// WHAT: the heat a mech carries when the pilot comes back to it: it cooled while away, at most 600 ticks' worth (a shutdown clears at half capacity).
+// WHY: heat and shutdown belong to the mech, not the pilot session: Tab must not hand mech B the heat of A, and Tab, Tab must not clear a shutdown.
+struct HeatSlot { std::int32_t heatMilli = 0; bool shutdown = false; long leftTick = 0; };
+inline HeatSlot heatAfterAway(HeatSlot s, long nowTick, std::int32_t lossPerTick, std::int32_t capacity) {
+	const long n = std::clamp(nowTick - s.leftTick, 0L, 600L);
+	s.heatMilli = static_cast<std::int32_t>(std::max<long long>(0, static_cast<long long>(s.heatMilli) - static_cast<long long>(n) * lossPerTick));
+	if (s.shutdown && s.heatMilli <= capacity / 2) s.shutdown = false;
+	return s;
+}
+
 // Flag bit 12: the row carries the pilot mouse settings as two more tokens (sensitivity float bits, invert-Y). Rows recorded before it
 // lack the bit and the tokens; a replay of one keeps the live options for the mouse (Astra HIGH 12-19 #140).
 inline constexpr unsigned kTickMouseSettings = 0x1000u;

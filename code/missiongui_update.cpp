@@ -1,4 +1,7 @@
 #include "pilot_drive.h"
+#include "pilot_drive_core.h"
+#include "../GameOS/gameos/diagnostic_trace.h"
+#include "render_view.h"
 #include "../GameOS/gameos/hitch_stats.h"
 // MissionInterfaceManager: the per-frame update() and the hover/target pick (updateTarget).
 // Declared in the class headers; shared names in missiongui_shared_internal.h.
@@ -346,7 +349,8 @@ void MissionInterfaceManager::update (void)
 	else
 	{
 		mc2::pilot::setMenuOpen(isPaused() && !isPausedWithoutMenu());
-		drawGUIOn = toggledGUI && !mc2::pilot::hidesGui();   // pilot view hides the tactical GUI and command bar
+		drawGUIOn = mc2::pilot::tacticalGuiDrawn(toggledGUI, mc2::pilot::hidesGui(), Mission::terminationCounterStarted);   // pilot view hides the tactical GUI and command bar until the mission has ended (the results run in that block; the logic phase reads the end flag directly, as autoPauseTake above does)
+		if (mc2_diag::tagRequested("RESULTS") && Mission::terminationCounterStarted) { static int s_n = 0; if ((s_n++ % 60) == 0) mc2::fmt::print_out("[RESULTS v1] update ended=1 toggled={} hides={} drawGUIOn={}\n", toggledGUI ? 1 : 0, mc2::pilot::hidesGui() ? 1 : 0, drawGUIOn ? 1 : 0); }
 		if (!mc2::pilot::stockMouseReaches())
 		{
 			// The pilot owns the pointer: no stock cursor (the reticle is the pointer) and no click, drag box, double click or wheel reaches the order / selection code below.

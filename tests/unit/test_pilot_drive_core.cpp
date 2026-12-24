@@ -714,6 +714,100 @@ TEST_CASE("pilot mode is not available in a network match, option or gate on or 
 }
 
 TEST_CASE("F8 is the weapon-view key only while pilot mode is not asked for, in a match or not") {
-	CHECK(f8TogglesWeaponView(false));
-	CHECK_FALSE(f8TogglesWeaponView(true));
+	CHECK(f8TogglesWeaponView(false, false));
+	CHECK_FALSE(f8TogglesWeaponView(false, true));
+	CHECK(f8TogglesWeaponView(true, true));       // Shift+F8: the rings, even with pilot mode asked for
+}
+
+TEST_CASE("pilot HUD reads live sim only with a mech taken or just handed back, never for the option alone") {
+	CHECK_FALSE(hudReadsLiveSim(false, false, false));
+	CHECK_FALSE(hudReadsLiveSim(false, true, true));    // option off: nothing of the pilot exists
+	CHECK_FALSE(hudReadsLiveSim(true, false, false));   // pilot mode on in tactical play: the early kick stays on
+	CHECK(hudReadsLiveSim(true, true, false));
+	CHECK(hudReadsLiveSim(true, false, true));          // the released mech's first AI ticks are still validated against the live list
+}
+
+TEST_CASE("released mech defers the early kick only while its tracking ticks last, then the kick returns") {
+	CHECK(releaseTracked(true, 200));
+	CHECK(releaseTracked(true, 1));
+	CHECK_FALSE(releaseTracked(true, 0));               // expired (the session also nulls relMech there)
+	CHECK_FALSE(releaseTracked(false, 200));
+	CHECK(hudReadsLiveSim(true, false, releaseTracked(true, 5)));
+	CHECK_FALSE(hudReadsLiveSim(true, false, releaseTracked(true, 0)));
+}
+
+TEST_CASE("HUD quiescence assert follows the latched live decision: tactical frames with a tick in flight do not assert") {
+	CHECK_FALSE(hudAssertsQuiescent(true, hudReadsLiveSim(true, false, false)));   // early kick on, tick may run through the draw
+	CHECK(hudAssertsQuiescent(true, hudReadsLiveSim(true, true, false)));          // mech taken: the kick was deferred, so the assert holds
+	CHECK_FALSE(hudAssertsQuiescent(false, true));
+}
+
+TEST_CASE("own-body cull reads the pre-kick snapshot: a possess or view change in a tick in flight cannot reach renderView") {
+	int a = 0, b = 0;
+	CHECK_FALSE(ownBodyHiddenFromSnapshot(true, nullptr, &a, true));   // snapshot says no cockpit mech: a live possess mid-draw changes nothing
+	CHECK(ownBodyHiddenFromSnapshot(true, &a, &a, false));             // snapshot says cockpit: a live release mid-draw changes nothing
+	CHECK_FALSE(ownBodyHiddenFromSnapshot(true, &a, &b, true));        // only the snapshotted mech is culled
+	CHECK_FALSE(ownBodyHiddenFromSnapshot(true, nullptr, nullptr, true));
+	CHECK(ownBodyHiddenFromSnapshot(false, nullptr, &a, true));        // no hook call (serial draw): the live answer
+	CHECK_FALSE(ownBodyHiddenFromSnapshot(false, &a, &a, false));
+}
+
+TEST_CASE("replay P rows: a settings-only tick is not journaled, a gameplay action is") {
+	TickInput s;
+	s.assist = 2; s.steer = 1; s.mouseSet = true; s.mouseSens = 1.5f;
+	CHECK_FALSE(isIdle(s));                       // the settings alone still encode
+	CHECK(journalWorthy(s, true));                // possessed: a steering/assist/mouse change alters the sim, so it is a row (r6)
+	TickInput st; st.steer = 1;
+	CHECK(journalWorthy(st, true));
+	CHECK_FALSE(journalWorthy(s, false));
+	TickInput k = s;
+	k.held.throttleKey = 1.0f;
+	CHECK(journalWorthy(k, true));                // keys with a possessed mech: the row carries the settings too
+	CHECK_FALSE(journalWorthy(k, false));         // keys with no mech: nothing accepted
+	TickInput f; f.toggle = true;
+	CHECK(journalWorthy(f, false));               // F8 is the action that takes a mech
+	CHECK_FALSE(journalWorthy(TickInput{}, true));
+}
+
+TEST_CASE("jump edge: possess clears only the pending press; a key held through F8/Tab makes no new hop (900 r8)") {
+	JumpEdge j;
+	j.tick(true); j.tick(true);
+	j.possess();
+	CHECK_FALSE(j.pending);
+	j.tick(true);
+	CHECK_FALSE(j.pending);                       // still held: no press, so the next mech does not hop
+	j.tick(false); j.tick(true);
+	CHECK(j.pending);                             // let go and press again: one hop
+	// record sees the key live before possession, playback only from the possess row: both end the possess tick with pending false, prev = held
+	JumpEdge rec, play;
+	for (int i = 0; i < 6; ++i) {
+		rec.tick(true); play.tick(i < 3 ? false : true);
+		if (i == 3) { rec.possess(); play.possess(); }
+		if (i >= 3) CHECK(rec.pending == play.pending);
+	}
+}
+
+TEST_CASE("heat per mech: a switch hands the next mech no heat, and Tab, Tab does not clear a shutdown (900 r8)") {
+	const HeatSlot hot{10000, true, 100};
+	const HeatSlot fresh{};                                                    // mech B was never possessed: possess() starts it cool and running
+	CHECK(fresh.heatMilli == 0);
+	CHECK_FALSE(fresh.shutdown);
+	const HeatSlot back = heatAfterAway(hot, 110, 5, 10000);                   // back to A after 10 ticks: still hot, still shut down
+	CHECK(back.heatMilli == 9950);
+	CHECK(back.shutdown);
+	CHECK(heatAfterAway(hot, 100000, 5, 10000).heatMilli == 7000);             // the cooling is capped at 600 ticks
+	CHECK_FALSE(heatAfterAway(HeatSlot{6000, true, 0}, 600, 5, 10000).shutdown);   // cooled to half capacity: restarts
+}
+
+TEST_CASE("tactical GUI block: a pilot view hides it until the mission has ended, then the results show (900 r8)") {
+	CHECK_FALSE(tacticalGuiDrawn(true, true, false));
+	CHECK(tacticalGuiDrawn(true, true, true));       // won while in chase or cockpit view: results and the end run now
+	CHECK(tacticalGuiDrawn(true, false, false));
+	CHECK_FALSE(tacticalGuiDrawn(false, true, true));
+}
+
+TEST_CASE("F8 routing: plain F8 possesses only with pilot mode in force (900 r8)") {
+	CHECK_FALSE(f8Possesses(true, true));
+	CHECK(f8Possesses(false, true));
+	CHECK_FALSE(f8Possesses(false, false));
 }
