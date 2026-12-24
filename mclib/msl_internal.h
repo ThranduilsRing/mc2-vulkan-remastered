@@ -73,6 +73,7 @@ inline constexpr unsigned int CURRENT_ANIM_VERSION = 0xBADDECAF;
 
 // Globals defined in msl.cpp (or elsewhere in the engine) that the split pieces share.
 extern void GetNumberData (char *rawData, char *result);
+extern bool GetKeyNumber (char *text, mc2::czstring key, char *result);
 extern void GetNameData (char *rawData, char *result);
 extern void GetWordData (char *rawData, char *result);
 extern int ObjectTextureSize;

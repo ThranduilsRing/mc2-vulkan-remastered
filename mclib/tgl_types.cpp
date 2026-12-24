@@ -52,7 +52,17 @@ void GetNumberData (char *rawData, char *result)
 
 	strncpy(result,&rawData[startIndex],endIndex - startIndex);
 	result[endIndex-startIndex] = 0;
-}	
+}
+
+// Text of the first number after key (result: 512 characters). False when the file has no such key or is cut before a number.
+bool GetKeyNumber (char *text, mc2::czstring key, char *result)
+{
+	char *at = strstr(text,key);
+	if (!at || !strpbrk(at + strlen(key),"+-.0123456789"))
+		return false;
+	GetNumberData(at + strlen(key),result);
+	return true;
+}
 
 void GetWordData (char *rawData, char *result)
 {
