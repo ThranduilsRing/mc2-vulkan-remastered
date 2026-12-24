@@ -400,6 +400,18 @@ def test_remote_port_smoke_round_trips_play(monkeypatch, play):
         assert got["tokens"][got["tokens"].index("--play") + 1] == play[1]
 
 
+def test_remote_port_chain_round_trips_chain_args(monkeypatch):
+    """MC1 lane 1164: --chain and --chain-args are declared options; the '=' form keeps a value that starts with '--' from reading as a flag."""
+    toks = ["claude/mc1-port", "abc123", "--staged", "--chain", "mc1_base", "--chain-args=--stop-after,3"]
+    cmd = laptop_gate.remote_py("port-smoke", "port-1", *toks)
+    got = {}
+    monkeypatch.setattr(laptop_gate, "r_port_smoke", lambda w, tokens: got.update(tokens=tokens))
+    monkeypatch.setattr(sys, "argv", cmd.split()[2:])
+    assert laptop_gate.main() == 0
+    t = got["tokens"]
+    assert t[t.index("--chain") + 1] == "mc1_base" and t[t.index("--chain-args") + 1] == "--stop-after,3"
+
+
 def test_provision_uses_worktree_when_published_cook_is_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(laptop_gate, "__file__", str(tmp_path / "tools/laptop_gate.py"))
     monkeypatch.setattr(laptop_gate, "PC_V04", tmp_path / "published")
