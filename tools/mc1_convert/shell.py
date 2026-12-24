@@ -44,7 +44,7 @@ def unit_panel(sel: str) -> list[dict]:
     bars = [("gunnery", 74), ("piloting", 83)]
     return [item("image", 0, 0, 413, ROW, Art="lsrupm00.png"),
             item("text", 5, 2, 120, 13, Text="{%schassis}" % sel, Size=13, Color=YELLOW, Show="{%schassis}" % sel),
-            item("text", 5, 14, 120, 9, Text="{%stons} Ton 'Mech" % sel, Size=8, Color=CYAN, Show="{%schassis}" % sel),
+            item("text", 5, 14, 120, 9, Text="{%stons} Tons" % sel, Size=8, Color=CYAN, Show="{%schassis}" % sel),
             item("image", 6, 33, 31, 35, Art="pilot_{%spilotfile}.png" % sel, Show="{%spilot}" % sel),
             item("text", 44, 41, 62, 10, Text="{%spilot}" % sel, Size=9, Color=YELLOW),
             item("text", 44, 59, 62, 10, Text="{%srank}" % sel, Size=9, Color=YELLOW),
