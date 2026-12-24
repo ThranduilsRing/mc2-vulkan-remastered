@@ -864,6 +864,10 @@ bool owns(sim::ObjectRef ref, std::uint32_t slot) {
 }
 void setStartUnits(std::vector<StartUnit> units) { startingUnits = std::move(units); }
 const std::vector<StartUnit>& startUnits() { return startingUnits; }
+void startUnitRemoved(std::uint32_t watchId, bool down, int kills) {
+    if (const auto found = std::ranges::find(startingUnits, watchId, &StartUnit::watchId); found != startingUnits.end())
+        found->removed = true, found->removedDown = down, found->removedKills = kills;
+}
 std::uint32_t unitSlot(std::uint32_t watchId) {
     const auto found = std::ranges::find(rosterWatchIds, watchId);
     return moverOwner(static_cast<std::uint32_t>(found - rosterWatchIds.begin()), static_cast<std::uint32_t>(rosterWatchIds.size()), found != rosterWatchIds.end());

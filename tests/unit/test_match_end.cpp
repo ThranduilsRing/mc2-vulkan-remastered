@@ -87,3 +87,9 @@ TEST_CASE("match end: a wreck the mission places and a home unit still to link u
     CHECK(startsInMatch(false, true, true));
     CHECK(startsInMatch(false, false, false));         // an enemy that is not on the GUI yet is still an enemy unit
 }
+TEST_CASE("match end: a unit the mission removed alive is no unit and no loss, but its kills stay") {
+    // mc2_17's camera dummies and the Highlanders that flee off the map; one that was destroyed before it was freed is still a loss.
+    const std::vector<UnitRow> units{{2, false, 1, true}, {2, true, 0, false}, {2, false, 0, false}};
+    const auto stats = tallyMatch(units, 100);
+    CHECK(stats.side[2] == SideTally{2, 1, 1});
+}

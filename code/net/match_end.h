@@ -61,7 +61,7 @@ struct CampaignLedger {
 };
 // The mission stats of the result box, counted from the simulation at the agreed last step (the same on both games). Side 0 and 1
 // are the two players (their roster slots), side 2 the enemy. destroyed = the kills the side's pilots hold (the game keeps no other
-// count); a unit is down when it is destroyed or disabled. Units a mission adds later count as started too.
+// count); a unit is down when it is destroyed or disabled. Only the units the match started with count (Mission::start).
 struct SideTally { int started = 0, lost = 0, destroyed = 0; bool operator==(const SideTally&) const = default; };
 struct MatchStats {
     std::uint64_t ticks = 0;
@@ -71,17 +71,21 @@ struct MatchStats {
 // Which movers the match started with: not one the mission places already disabled, and not a home unit that is still to link up
 // (shut down and off the GUI). Only these are counted, so a wreck on the map is no loss.
 constexpr bool startsInMatch(bool startDisabled, bool home, bool onGui) { return !startDisabled && (!home || onGui); }
-struct StartUnit { std::uint32_t watchId = 0; int side = -1; };   // taken at the mission start; side as in MatchStats
-struct UnitRow { int side = -1; bool down = false; int kills = 0; };   // side -1: not counted (allied or neutral)
+// taken at the mission start; side as in MatchStats. removed: the mission freed it (a script's objectRemove, a flight off the map), with
+// removedDown = it was destroyed or disabled by then and removedKills = its pilot's kills; a freed mover can no longer be looked up.
+struct StartUnit { std::uint32_t watchId = 0; int side = -1; bool removed = false, removedDown = false; int removedKills = 0; };
+// side -1: not counted (allied or neutral). left: it left the game alive, so it is no unit and no loss of the match (its kills stay).
+struct UnitRow { int side = -1; bool down = false; int kills = 0; bool left = false; };
 inline MatchStats tallyMatch(std::span<const UnitRow> units, std::uint64_t ticks) {
     MatchStats stats;
     stats.ticks = ticks;
     for (const auto& unit : units) {
         if (unit.side < 0 || unit.side > 2) continue;
         auto& tally = stats.side[static_cast<std::size_t>(unit.side)];
+        tally.destroyed += unit.kills;
+        if (unit.left) continue;
         ++tally.started;
         if (unit.down) ++tally.lost;
-        tally.destroyed += unit.kills;
     }
     return stats;
 }
