@@ -1031,7 +1031,7 @@ mc2_height_slice(broken_mod_draw GameOS/gameos/gameos_graphics_hud.cpp
 mc2_height_slice(broken_mod_length GameOS/gameos/gameos_graphics_hud.cpp
     "void __stdcall gos_TextStringLength(" "    const gosFont* font = g_gos_renderer->getTextAttributes().FontHandle;")
 mc2_height_slice(broken_mod_bounds GameOS/gameos/gameos_graphics_hud.cpp
-    "void __stdcall gos_TextVisualBounds(" "    const gosTextAttribs& ta = g_gos_renderer->getTextAttributes();\n    const gosFont* font = ta.FontHandle;\n    if(!font) { *Width = 0; *Top = 0; *Bottom = 0; return; }")
+    "void __stdcall gos_TextVisualBounds(" "    const gosFont* const font = g_gos_renderer->getTextAttributes().FontHandle;")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/broken_mod_text.inc"
     CONTENT "${broken_mod_draw}\n${broken_mod_length}measured = text; }\n${broken_mod_bounds}bounded = text; }\n")
 mc2_height_slice(broken_mod_icon code/logisticsmechicon.cpp
