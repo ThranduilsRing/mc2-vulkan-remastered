@@ -34,8 +34,12 @@ using MusicStream = ProbedMusicStream;
 #include <filesystem>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 extern bool gos_CreateAudio();
+extern bool gos_CreateAudioOn(std::string_view preferredDevice);
+extern std::vector<std::string> gosAudio_PlaybackDeviceNames();
+extern bool gosAudio_DeviceRemoved(SDL_AudioDeviceID id);
 #if defined(_WIN32)
 #include <io.h>
 #endif
@@ -241,6 +245,27 @@ TEST_CASE("AudioBackend/resources are freed unbound and detached from every chan
         CHECK(gosAudio_GetChannelPlayMode(1) == gosAudio_Stop);
     }
     CHECK(allocations.delta() == 0);
+}
+TEST_CASE("AudioBackend/a device chosen by name plays on over the default device when it is removed") {
+    AudioDevice device;
+    REQUIRE(SDL_InitSubSystem(SDL_INIT_AUDIO));
+    const auto names = gosAudio_PlaybackDeviceNames();
+    REQUIRE(!names.empty());
+    REQUIRE(gos_CreateAudioOn(names[0]));
+    {
+        Clip clip;
+        gosAudio_AssignResourceToChannel(0, clip.handle);
+        gosAudio_SetChannelPlayMode(0, gosAudio_Loop);
+        { Capture before; REQUIRE(before.record()); CHECK(before.mean(0) > 1000); }
+        bool ours = false;   // SDL reports the unplugged device under the id of our own opening of it
+        for (SDL_AudioDeviceID id = 1; id < 100000 && !ours; ++id) ours = gosAudio_DeviceRemoved(id);
+        CHECK(ours);
+        Capture after;
+        REQUIRE(after.record());
+        CHECK(after.mean(0) > 1000);
+        CHECK(gosAudio_GetChannelPlayMode(0) == gosAudio_Loop);
+    }
+    SDL_QuitSubSystem(SDL_INIT_AUDIO);
 }
 TEST_CASE("AudioBackend/mixed PCM preserves center volume and pans independently") {
     AudioDevice device;

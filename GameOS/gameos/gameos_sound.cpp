@@ -22,6 +22,7 @@
 #include <chrono>
 #include <vector>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include "mc2fmt.h"
 #include "audio_resample.h"
@@ -114,6 +115,39 @@ public:
     std::array<MIX_Track*, kChannelCount> tracks{};
     std::unique_ptr<WavWorker> wavWorker;
     MIX_Mixer* mixer = nullptr;
+    // Set only for a device chosen by name. SDL moves streams of the default device to the next one by itself, but leaves a
+    // named one silent when it is unplugged; feeding it here lets the game change over without touching mixer or tracks.
+    SDL_AudioStream* namedOutput = nullptr;
+
+    bool openOutput(SDL_AudioDeviceID device)
+    {
+        SDL_AudioSpec spec{};
+        if (!MIX_GetMixerFormat(mixer, &spec)) return false;
+        namedOutput = SDL_OpenAudioDeviceStream(device, &spec,
+            [](void* context, SDL_AudioStream* stream, int wanted, int) {
+                std::array<std::byte, 8192> block;
+                while (wanted > 0) {
+                    const int bytes = (std::min)(wanted, static_cast<int>(sizeof(block)));
+                    if (MIX_Generate(static_cast<MIX_Mixer*>(context), block.data(), bytes) < 0) return;
+                    SDL_PutAudioStreamData(stream, block.data(), bytes);
+                    wanted -= bytes;
+                }
+            }, mixer);
+        return namedOutput && SDL_ResumeAudioStreamDevice(namedOutput);
+    }
+    void closeOutput()
+    {
+        SDL_DestroyAudioStream(namedOutput);   // closes its device too; null is allowed
+        namedOutput = nullptr;
+    }
+    bool deviceRemoved(SDL_AudioDeviceID id)
+    {
+        if (!namedOutput || SDL_GetAudioStreamDevice(namedOutput) != id) return false;
+        closeOutput();
+        const bool moved = openOutput(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK);
+        MC2_LOG(Audio, Warn, "The chosen audio device was removed; {}", moved ? "sound goes on over the default device" : "no other device");
+        return true;
+    }
 
     bool init(int frequency, bool stereo, std::string_view preferredDevice);
     void destroy();
@@ -172,6 +206,7 @@ bool SoundEngine::init(int frequency, bool stereo, std::string_view preferredDev
         return false;
     }
     const auto bailOut = [&]() {
+        closeOutput();
         if (mixer) { MIX_DestroyMixer(mixer); mixer = nullptr; }
         closeAudioLibraries();
         return false;
@@ -187,10 +222,11 @@ bool SoundEngine::init(int frequency, bool stereo, std::string_view preferredDev
     }
 
     SDL_AudioSpec want{SDL_AUDIO_F32, stereo ? 2 : 1, (std::min)(frequency, 48000)};
-    mixer = MIX_CreateMixerDevice(device, &want);
+    const bool named = device != SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+    mixer = named ? MIX_CreateMixer(&want) : MIX_CreateMixerDevice(device, &want);
     if (!mixer) {
         want.format = SDL_AUDIO_S16;
-        mixer = MIX_CreateMixerDevice(device, &want);
+        mixer = named ? MIX_CreateMixer(&want) : MIX_CreateMixerDevice(device, &want);
     }
     if (!mixer) return bailOut();
 
@@ -201,6 +237,11 @@ bool SoundEngine::init(int frequency, bool stereo, std::string_view preferredDev
     outRate_ = got.freq;
     outFormat_ = SDL_AUDIO_F32;   // track callbacks and worker PCM are float32
     outChannels_ = got.channels;
+    if (named && !openOutput(device)) {
+        MC2_LOG(Audio, Warn, "Audio device '{}' did not open, using the default device", preferredDevice);
+        closeOutput();
+        if (!openOutput(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK)) return bailOut();
+    }
 
     for (MIX_Track*& t : tracks) {
         t = MIX_CreateTrack(mixer);
@@ -216,6 +257,7 @@ bool SoundEngine::init(int frequency, bool stereo, std::string_view preferredDev
 void SoundEngine::destroy()
 {
     wavWorker.reset();
+    closeOutput();
     for (int n = 0; n < NUM_CHANNELS; ++n) {
         MIX_StopTrack(tracks[n], 0);
         MIX_DestroyTrack(tracks[n]);
@@ -250,6 +292,12 @@ bool gos_CreateAudio() { return gos_CreateAudioOn({}); }
 void gosAudio_FocusTick(bool unfocused)
 {
     if (g_sound_engine) g_sound_engine->focusTick(unfocused);
+}
+
+// SDL_EVENT_AUDIO_DEVICE_REMOVED. True when it was the device this game plays on.
+bool gosAudio_DeviceRemoved(SDL_AudioDeviceID id)
+{
+    return g_sound_engine && g_sound_engine->deviceRemoved(id);
 }
 
 void gosAudio_SetBackgroundMute(bool on)
