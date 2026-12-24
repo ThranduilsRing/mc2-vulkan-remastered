@@ -1074,7 +1074,7 @@ void OptionsGraphics::drawPanel()
 						beginRow(gpad::kActionNames[a], "Click, then press the pad button for this action. Click again to cancel. Sticks are fixed: left stick moves, right stick aims or moves the cursor.");
 						const bool waiting = padRebind == a;
 						ImGui::PushStyleColor(ImGuiCol_Button, waiting ? ImVec4(0.6f, 0.32f, 0.f, 1.f) : field);
-						const char* const shownButton = waiting ? "press a button..." : gpad::kSourceNames[gpad::g_bindings.src[static_cast<size_t>(a)]];
+						const char* const shownButton = waiting ? "press a button..." : gpad::sourceLabel(gpad::g_bindings.src[static_cast<size_t>(a)]);
 						if (ImGui::Button(shownButton, ImVec2(colW - labelW, 0.f)))
 						{
 							padRebind = waiting ? -1 : a;

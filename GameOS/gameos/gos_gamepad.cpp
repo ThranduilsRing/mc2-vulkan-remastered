@@ -23,6 +23,12 @@ void openPad(SDL_JoystickID id) {
     if (SDL_Gamepad* g = SDL_OpenGamepad(id)) s_pads.push_back(g);
 }
 
+bool anyButton(SDL_Gamepad* g) {
+    for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; ++b)
+        if (SDL_GetGamepadButton(g, static_cast<SDL_GamepadButton>(b))) return true;
+    return false;
+}
+
 void closePad(SDL_JoystickID id) {
     for (auto it = s_pads.begin(); it != s_pads.end(); ++it)
         if (SDL_GetGamepadID(*it) == id) { SDL_CloseGamepad(*it); s_pads.erase(it); return; }
@@ -79,6 +85,10 @@ void poll() {
     SDL_UpdateGamepads();
     s_state = State{};
     if (s_pads.empty()) return;
+    if (!anyButton(s_pads.front())) {   // a wheel adapter or virtual pad may have been found before the pad in the player's hands
+        const auto used = std::find_if(s_pads.begin(), s_pads.end(), anyButton);
+        if (used != s_pads.end()) std::iter_swap(s_pads.begin(), used);
+    }
     SDL_Gamepad* g = s_pads.front();
     s_state.connected = true;
     // SDL stick Y is +down; the state is +up.
@@ -100,6 +110,24 @@ void poll() {
 }
 
 const State& state() { return s_state; }
+
+const char* sourceLabel(int source) {
+    if (source <= kSrcY && !s_pads.empty()) {
+        constexpr SDL_GamepadButton face[] = {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH};
+        switch (SDL_GetGamepadButtonLabel(s_pads.front(), face[source])) {
+            case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
+            case SDL_GAMEPAD_BUTTON_LABEL_B: return "B";
+            case SDL_GAMEPAD_BUTTON_LABEL_X: return "X";
+            case SDL_GAMEPAD_BUTTON_LABEL_Y: return "Y";
+            case SDL_GAMEPAD_BUTTON_LABEL_CROSS: return "Cross";
+            case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: return "Circle";
+            case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: return "Square";
+            case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: return "Triangle";
+            default: break;
+        }
+    }
+    return kSourceNames[source];
+}
 int openCount() { return static_cast<int>(s_pads.size()); }
 
 bool sourceDown(const State& s, int source) {

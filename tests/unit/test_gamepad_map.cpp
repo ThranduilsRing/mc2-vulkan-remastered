@@ -102,6 +102,21 @@ TEST_CASE("virtual pad: hotplug, poll, detach") {
     poll();
     CHECK(state().ly == 0.0f);
 
+    // A second pad (a PlayStation one) takes over when a button on it goes down, and names its own buttons.
+    SDL_SetJoystickVirtualButton(js, SDL_GAMEPAD_BUTTON_SOUTH, false);
+    desc.vendor_id = 0x054c; desc.product_id = 0x0ce6; desc.name = "mc2-test-ps5";
+    const SDL_JoystickID second = SDL_AttachVirtualJoystick(&desc);
+    while (SDL_PollEvent(&e)) handleEvent(e);
+    SDL_Joystick* ps = SDL_OpenJoystick(second);
+    REQUIRE(ps != nullptr);
+    SDL_SetJoystickVirtualButton(ps, SDL_GAMEPAD_BUTTON_EAST, true);
+    poll();
+    CHECK(state().buttons == BTN_B);
+    CHECK(std::string_view(sourceLabel(kSrcB)) == "Circle");
+    CHECK(std::string_view(sourceLabel(kSrcLB)) == "LB");
+    SDL_CloseJoystick(ps);
+    SDL_DetachVirtualJoystick(second);
+
     SDL_CloseJoystick(js);
     SDL_DetachVirtualJoystick(id);
     while (SDL_PollEvent(&e)) handleEvent(e);
