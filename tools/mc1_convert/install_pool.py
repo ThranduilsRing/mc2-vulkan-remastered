@@ -232,6 +232,26 @@ def set_vehicle_loadouts(pak: Path, profiles: dict[str, str], stand_ins: dict, p
     return sorted(done.values())
 
 
+def set_strike_values(pak: Path, mc1_pak: Path) -> None:
+    """The large and the small strike (packets 248, 249 in both games) hit as hard and arrive as late as in MC1."""
+    import re
+    import zlib
+
+    from tools.pak_append import ST_RAW, make_zlib_payload, read_packets, write_pak
+    packets, mc1 = read_packets(pak), read_packets(mc1_pak)
+    for i in (248, 249):
+        p = packets[i]
+        text = (p.payload if p.storage_type == ST_RAW else zlib.decompress(p.payload[4:])).decode("latin-1")
+        for key in ("NominalTimeToImpact", "NominalDamage", "NominalMajorRange", "NominalMajorHits", "NominalMinorRange", "NominalMinorHits"):
+            value = re.search(rf"(?i)\b{key}\s*=\s*([\d.]+)", mc1[i].payload.decode("latin-1"))[1]
+            text, n = re.subn(rf"(?i)(\b{key}\s*=\s*)[\d.]+", lambda m, v=value: m[1] + v, text)
+            if n != 1:
+                raise SystemExit(f"strike packet {i}: {n} times {key}")
+        raw = text.encode("latin-1")
+        p.payload = raw if p.storage_type == ST_RAW else make_zlib_payload(raw)
+    write_pak(packets, pak)
+
+
 def write_manifest(install: Path, jobs: list[dict]) -> list[str]:
     """Merge into POOL_FILES the install-relative files these jobs need (object2.pak, the map, csvs, tgl chains) that the
     install holds; returns the sorted list. Plan the jobs with an empty pool map so stand-ins added earlier are listed too."""

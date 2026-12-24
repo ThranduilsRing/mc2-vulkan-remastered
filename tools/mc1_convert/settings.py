@@ -51,7 +51,9 @@ def settings_fields(mission, overrides: dict, stem: str, briefing: bytes | None)
         out += [("Blurb", f'"{text}"'), ("Blurb2", f'"{text}"')]
     if tonnage:
         out.append(("DropWeightLimit", f"{float(tonnage):.6f}"))
-    strikes, probes = getattr(mission, "support", (0, 0))
+    counts = getattr(mission, "support", (0, 0, 0, 0))
+    out += [(f"Strikes{kind}", n) for kind, n in zip(("Large", "Small", "Sensor", "Camera"), counts)]   # mc2::StrikeCounts
+    strikes, probes = sum(counts[:2]), sum(counts[2:])   # an exe without StrikeCounts pays with points
     points = strikes * STRIKE_POINTS + probes * PROBE_POINTS
     out.append(("ResourcePoints", int(overrides.get("resource_points", points))))
     out += [(f"{k}EnabledDefault", "TRUE" if n else "FALSE") for k, n in (

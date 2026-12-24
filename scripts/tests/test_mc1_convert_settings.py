@@ -29,7 +29,8 @@ class SettingsTest(unittest.TestCase):
 
     def test_support_is_mc1s_counted_strikes(self):
         fields = lambda *n: dict(settings.settings_fields(types.SimpleNamespace(max_tonnage=85, support=n), {}, "x", None))
-        some, none = fields(6, 1), fields(0, 0)
+        some, none = fields(2, 4, 1, 0), fields(0, 0, 0, 0)
+        self.assertEqual([some["Strikes" + k] for k in ("Large", "Small", "Sensor", "Camera")], [2, 4, 1, 0])
         self.assertEqual((some["ResourcePoints"], some["AirStrikesEnabledDefault"], some["SensorProbesEnabledDefault"]), (44000, "TRUE", "TRUE"))
         self.assertEqual((some["RepairVehicleEnabledDefault"], some["SalvageCraftEnabledDefault"]), ("FALSE", "FALSE"))
         self.assertEqual((none["ResourcePoints"], none["AirStrikesEnabledDefault"], none["SensorProbesEnabledDefault"]), (0, "FALSE", "FALSE"))
