@@ -139,7 +139,10 @@ DeviceCaps gather(VkPhysicalDevice pd, uint32_t instanceApi) {
     if (hasHeap) chain(heapF);
     if (hasCsd) chain(csdF);
     if (hasM5) chain(m5F);
+    VkPhysicalDevicePresentModeFifoLatestReadyFeaturesKHR latestF{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_MODE_FIFO_LATEST_READY_FEATURES_KHR};
+    if (c.hasExtension(kExtLatestReady) || c.hasExtension(kExtLatestReadyExt)) chain(latestF);
     vkGetPhysicalDeviceFeatures2(pd, &f2);
+    c.presentModeFifoLatestReady = latestF.presentModeFifoLatestReady == VK_TRUE;
 
     {
         ExtCaps& x = c.ext;
