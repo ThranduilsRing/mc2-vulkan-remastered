@@ -26,7 +26,8 @@ os.environ["PYTHONDONTWRITEBYTECODE"] = "1"   # the helper processes too
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-PACKAGES = {"numpy": "numpy", "PIL": "Pillow"}
+PACKAGES = {"mc1": {"numpy": "numpy", "PIL": "Pillow"},
+            "mw4": {"numpy": "numpy", "PIL": "Pillow", "scipy": "scipy", "pygltflib": "pygltflib"}}
 WORK = "_converting"          # in mods/: no mod.json in it, so the game does not see it
 TEXTURES = "_converting_textures"   # kept between runs, so that a second one downloads nothing
 MARK = "made-by-convert_game.txt"
@@ -54,7 +55,7 @@ def missing(folder: Path, files) -> list[str]:
 def find_old_game(files) -> list[Path]:
     """Folders of the usual places on every drive that hold all the files."""
     hits = []
-    for drive in string.ascii_uppercase[2:]:
+    for drive in string.ascii_uppercase:
         for sub in FOLDERS:
             try:
                 near = [p for p in Path(f"{drive}:/{sub}").iterdir() if p.is_dir()]
@@ -101,7 +102,7 @@ def this_game(given: str | None) -> Path:
 
 
 def check(kind: str, game: Path) -> None:
-    lacking = [pip for module, pip in PACKAGES.items() if importlib.util.find_spec(module) is None]
+    lacking = [pip for module, pip in PACKAGES[kind].items() if importlib.util.find_spec(module) is None]
     if lacking:
         raise Stop(f"Python lacks: {', '.join(lacking)}. Type this, then start me again:\n  py -3 -m pip install {' '.join(lacking)}")
     if kind == "mc1":
