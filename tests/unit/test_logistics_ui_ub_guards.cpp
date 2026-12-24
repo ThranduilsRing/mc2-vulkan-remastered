@@ -166,7 +166,17 @@ TEST_CASE("1043 isShippingCampaign: only the stock campaign file with no mod mou
     CHECK_FALSE(isShippingCampaign("", ""));
 }
 
-TEST_CASE("1043 the saves after a won mission and after the last mission say when they fail") {
-    CHECK(readSource("code/missionresults.cpp").find("saveAfterMission") != std::string::npos);
-    CHECK(readSource("code/logistics.cpp").find("saveAfterMission") != std::string::npos);
+TEST_CASE("1043 a failed save after a mission is shown by Logistics::update on the first screen after it, and the frame loop keeps running") {
+    CHECK(readSource("code/missionresults.cpp").find("mc2::pendingSaveNotice = notice") != std::string::npos);
+    const std::string lg = readSource("code/logistics.cpp");
+    CHECK(lg.find("mc2::pendingSaveNotice = notice") != std::string::npos);   // the save after the last mission
+    // update(): open from the pending line after the video block, and hand back the state (0 = log_DONE would stop the screen)
+    const std::string upd = slice(lg, "if ( !saveNoticeOpen && !mc2::pendingSaveNotice.empty() )", "Don't keep setting the mouse cursor");
+    CHECK(upd.find("LogisticsOneButtonDialog::instance()->begin()") != std::string::npos);
+    CHECK(upd.find("return logisticsState;") != std::string::npos);
+    CHECK(upd.find("return 0;") == std::string::npos);
+    CHECK(lg.find("if ( saveNoticeOpen )
+			LogisticsOneButtonDialog::instance()->render()") != std::string::npos
+          || lg.find("if ( saveNoticeOpen )
+			LogisticsOneButtonDialog::instance()->render()") != std::string::npos);
 }

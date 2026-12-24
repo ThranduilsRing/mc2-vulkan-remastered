@@ -308,8 +308,6 @@ protected:
 		void		setLoadout( const std::vector<SavedComponent>& items, LoadoutReport* report = nullptr );
 
 		int			getFileID() const { return fileID; }
-		bool			hasECM() const;		// an installed (counted) ECM / sensor part, not the implicit chassis one
-		bool			hasSensor() const;
 
 
 
@@ -339,6 +337,8 @@ protected:
 
 		// HELPERS
 		bool				hasJumpJets() const;
+		bool				hasECM() const;
+		bool				hasSensor() const;
 		int					packageCheck( LogisticsComponent* pComponent, long x, long y ) const;
 		bool				packageAutoPlace( LogisticsComponent* pComponent, long& x, long& y ) const;
 		void				assignMovedPlaces( const std::vector<int>& moved );

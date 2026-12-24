@@ -167,9 +167,8 @@ void MissionResults::end()
 			[]( FitIniFile& f ) { return LogisticsData::instance->save( f ); },
 			[]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
 			[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); }, notice );
-		// the mech bay is the next screen and shows this once (a failed save must not pass in silence)
 		if ( !notice.empty() )
-			LogisticsData::instance->setLoadNotice( notice );
+			mc2::pendingSaveNotice = notice;	// shown by Logistics::update on the first screen after the results
 	}
 }
 

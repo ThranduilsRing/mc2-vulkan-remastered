@@ -33,8 +33,7 @@ void DEBUGWINS_print (mc2::czstring s, long window = 0);
 
 // The campaign's ledger at the start of a lobby match; put back by returnToMenuFromMatch.
 static std::optional<mc2::net::CampaignLedger> matchCampaign;
-static std::string saveNotice;		// the last mission's save failed: this line stands in a one-button dialog over the menu
-static bool saveNoticeOpen = false;
+static bool saveNoticeOpen = false;	// the failed-save dialog (mc2::pendingSaveNotice) stands over the current screen until OK
 
 // GAMEPLAY-18.6: a career contract is settled only in the main menu's career window (CareerPreview) or by the MC2_BOOT_CAREER hook.
 // With neither, the debrief and the return to the menu are skipped: the contract stays as saved and the campaign flow is the stock one,
@@ -249,16 +248,12 @@ void Logistics::start (long startMode)
 						FullPathFileName path;
 						path.init( savePath, tmp, ".fit" );
 						FitIniFile file;
+						std::string notice;
 						if ( !mc2::saveAfterMission( std::string( path ), file,
 								[]( FitIniFile& f ) { return LogisticsData::instance->save( f ); },
 								[]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
-								[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); }, saveNotice ) )
-						{
-							LogisticsOneButtonDialog::instance()->setText( IDS_DIALOG_OK, IDS_DIALOG_OK, IDS_DIALOG_OK );
-							LogisticsOneButtonDialog::instance()->setText( saveNotice.c_str() );
-							LogisticsOneButtonDialog::instance()->begin();
-							saveNoticeOpen = true;	// the menu under the splash is the next screen: this dialog stands over it until OK
-						}
+								[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); }, notice ) )
+							mc2::pendingSaveNotice = notice;	// opened below once the final video is over
 					}
 					active = true;
 				}
@@ -379,14 +374,6 @@ long Logistics::update (void)
 	mc2::prewarm::pumpMain(4.0, bMovie ? mc2::prewarm::Screen::CampaignVideo : mc2::prewarm::Screen::Other, mission->isActive());
 	//MUST do this every frame.  The movie movies will play wrong, otherwise!!
 
-	if ( saveNoticeOpen )
-	{
-		LogisticsOneButtonDialog::instance()->update();
-		if ( LogisticsOneButtonDialog::instance()->isDone() )
-			saveNoticeOpen = false;
-		return 0;
-	}
-
 	if ( bMovie )
 	{
 		userInput->mouseOff();
@@ -436,6 +423,24 @@ long Logistics::update (void)
 			}
 		}
 
+		return logisticsState;
+	}
+
+	// A save that failed after the mission: tell the player on the first screen after it (after any video), once.
+	if ( !saveNoticeOpen && !mc2::pendingSaveNotice.empty() )
+	{
+		LogisticsOneButtonDialog::instance()->setText( IDS_DIALOG_OK, IDS_DIALOG_OK, IDS_DIALOG_OK );
+		LogisticsOneButtonDialog::instance()->setText( mc2::pendingSaveNotice.c_str() );
+		LogisticsOneButtonDialog::instance()->begin();
+		mc2::pendingSaveNotice.clear();
+		saveNoticeOpen = true;
+	}
+	if ( saveNoticeOpen )
+	{
+		userInput->mouseOn();
+		LogisticsOneButtonDialog::instance()->update();
+		if ( LogisticsOneButtonDialog::instance()->isDone() )
+			saveNoticeOpen = false;
 		return logisticsState;
 	}
 
@@ -574,12 +579,10 @@ void Logistics::render (void)
 			missionResults->render();
 		}
 		else if ( logisticsState == log_SPLASH && missionBegin )
-		{
 			missionBegin->render();
-			if ( saveNoticeOpen )
-				LogisticsOneButtonDialog::instance()->render();
-		}
 		else if ( logisticsState == log_STARTMISSIONFROMCMDLINE && mc2::net::resultPage.visible )
 			mc2::net::drawResultPage();
+		if ( saveNoticeOpen )
+			LogisticsOneButtonDialog::instance()->render();
 	}
 }
