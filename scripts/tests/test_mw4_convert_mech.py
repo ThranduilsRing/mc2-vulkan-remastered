@@ -213,3 +213,89 @@ def test_play_rate_fits_the_planted_foot_to_the_body_and_retimed_scales_every_tr
 
 def test_light_mechs_carry_less_than_half_their_weight_so_empty_mass_stays_above_zero():
     assert [mech.payload_for(t, 32.0) for t in (20.0, 35.0, 100.0)] == [10.0, 17.0, 32.0]
+
+
+def anim_bytes(duration, chans, streams):
+    """A .mw4anim as armature.parse_anim reads it. streams: [(key size, channel, [(time, floats)])]; 72 key bytes and 12 time bytes come before the first stream."""
+    names = b"".join(c + b"\0" for c in chans)
+    table = b"".join(struct.pack("<II", len(b"".join(c + b"\0" for c in chans[:i])), i) + bytes([2, 0, 0, 0]) for i in range(len(chans)))
+    keys, times, recs = bytes(72), bytes(12), b""
+    for size, chan, ks in streams:
+        recs += struct.pack("<IIIBBBB", size, len(keys), len(times), len(ks), {28: 4, 12: 1, 16: 2, 4: 3}[size], 0, chan)
+        keys += b"".join(struct.pack("<%df" % (size // 4), *f) for _, f in ks)
+        times += struct.pack("<%df" % len(ks), *[t for t, _ in ks])
+    at = [64, 64 + len(table)]
+    at += [at[1] + len(names)]
+    at += [at[2] + len(keys)]
+    at += [at[3] + len(times)]
+    body = bytes(64 - 45) + table + names + keys + times + bytes(16) + recs
+    head = bytes([0, 2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]) + struct.pack("<fII", duration, 45 + len(body) - 1, 0) + struct.pack("<5I", *[a - 1 for a in at])
+    return head + body
+
+
+def swing(theta):
+    return (np.sin(theta / 2), 0, 0, np.cos(theta / 2))
+
+
+def clip_rig():
+    a = armature.Armature("m", "joint_world")
+    for name, parent, t in (("joint_world", "", (0, 0, 0)), ("joint_vel", "joint_world", (0, 3, 0)), ("joint_root", "joint_vel", (0, 0, -0.3)),
+                            ("joint_ruleg", "joint_root", (-0.5, 0, 0)), ("joint_hip", "joint_root", (0, 0, 0)),
+                            ("joint_torso", "joint_hip", (0, 0.5, 0))):
+        a.joints[name] = armature.Joint(name, parent, tuple(np.c_[np.eye(3), t].ravel()))
+    a.sites["joint_ruleg"] = [armature.Site("site_rfoot", (0, 0, 0), (0, -2, 0))]
+    return a
+
+
+def clip_anim():
+    """The foot comes down at 0.3 s of a 1 s cycle (joint ids: ad vel, a3 root, a7 ruleg, 84 hip, aa torso)."""
+    ids = [b"#\xad", b"#\xa3", b"#\xa7", b"#\x84", b"#\xaa"]
+    s = np.sin(np.pi / 4)
+    flat = [(0.0, (0, 0, 0, 1)), (1.0, (0, 0, 0, 1))]
+    return armature.parse_anim(anim_bytes(1.0, ids, [
+        (28, 0, [(0.0, (0,) * 7)]), (12, 1, [(0.0, (0, -0.5, 0.2)), (1.0, (0, -0.5, 0.2))]), (16, 1, flat),
+        (16, 2, [(0.0, swing(1.0)), (0.5, swing(0)), (1.0, swing(1.0))]),
+        (16, 3, [(0.0, (0, 0, s, s)), (1.0, (0, 0, s, s))]), (16, 4, [(0.0, (s, 0, 0, s)), (1.0, (s, 0, 0, s))])]))
+
+
+def test_mw4anim_streams_are_read_by_joint_id_and_must_fill_the_blocks():
+    a = clip_anim()
+    assert list(a.channels) == ["joint_vel", "joint_root", "joint_ruleg", "joint_hip", "joint_torso"]
+    assert a.channels["joint_root"]["pos"][1][0].tolist() == pytest.approx([0, -0.5, 0.2]) and a.duration == 1.0
+    assert a.channels["joint_ruleg"]["rot"][0] == [0.0, 0.5, 1.0]
+    data = anim_bytes(1.0, [b"#\xa3"], [(12, 0, [(0.0, (0, 0, 0))]), (16, 0, [(0.0, swing(0))])])
+    assert list(armature.parse_anim(data).channels) == ["joint_root"]
+    for bad in (data[:-16], data[:-6] + b"\x02" + data[-5:], anim_bytes(1.0, [b"#\xa3"], [(12, 0, [(0.0, (0, float("nan"), 0))])])):
+        with pytest.raises(armature.ArmatureError):
+            armature.parse_anim(bad)
+
+
+def test_the_animscript_names_the_clip_files_even_those_of_another_mech():
+    script = "!MECH=hellspawn\n!MC=hs\n!PATH=content\\mechs\n!Walk=$(PATH)\\$(MECH)\\animation\\$(MC)_walk\n!Run=$(PATH)\\$(MECH)\\animation\\$(MC)_run\n"
+    assert mech.clip_entries(script, "hunchback") == {"walk": BS.join(["mechs", "hellspawn", "animation", "hs_walk.mw4anim"]),
+                                                      "run": BS.join(["mechs", "hellspawn", "animation", "hs_run.mw4anim"])}
+    with pytest.raises(mech.MechError):
+        mech.clip_entries(script.replace("!Run", "!Jog"), "hunchback")
+
+
+def test_own_clip_turns_the_host_nodes_from_the_mw4_keys_and_starts_where_the_right_foot_comes_down():
+    arm, anim = clip_rig(), clip_anim()
+    assert mech.touchdown(arm, anim, "site_rfoot") == pytest.approx(37 / 120)
+    at_root = np.array([0, 25, 5.0])
+    t = mech.own_tracks(arm, anim, ["joint_root", "joint_ruleg", "joint_torso"], type("F", (), {"k": 2.0})(), at_root, 31, 10)
+    assert t["joint_root"]["pos"][5] == pytest.approx(at_root + 2.0 * mech.turn((0, -0.5, 0.2 + 0.3)))  # the key against the rest offset, turned and scaled
+    x, y, z, w = armature.sample_keys(*anim.channels["joint_ruleg"]["rot"], 37 / 120, True)
+    assert t["joint_ruleg"]["quats"][10] == pytest.approx((-x, y, -z, w))  # frame 10 is the touchdown; the half turn about Y flips x and z
+    q = np.array(t["joint_torso"]["quats"][0]) * (-1, 1, -1, 1)  # the hip (90 degrees about z), then the torso (90 degrees about x)
+    rz, rx = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1]]), np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]])
+    got = np.array([[1 - 2 * (q[1] ** 2 + q[2] ** 2), 2 * (q[0] * q[1] - q[2] * q[3]), 2 * (q[0] * q[2] + q[1] * q[3])],
+                    [2 * (q[0] * q[1] + q[2] * q[3]), 1 - 2 * (q[0] ** 2 + q[2] ** 2), 2 * (q[1] * q[2] - q[0] * q[3])],
+                    [2 * (q[0] * q[2] - q[1] * q[3]), 2 * (q[1] * q[2] + q[0] * q[3]), 1 - 2 * (q[0] ** 2 + q[1] ** 2)]])
+    assert got == pytest.approx(rz @ rx, abs=1e-6)
+    sys.path.insert(0, str(ROOT / "tools/mech_import"))
+    import gltf_to_agl
+    back = gltf_to_agl.read_agl(mech.pack_agl(t, gltf_to_agl))
+    assert back["joint_root"]["pos"][5] == pytest.approx(t["joint_root"]["pos"][5]) and back["joint_ruleg"]["frames"] == 31
+    arm.joints["joint_ruleg"] = armature.Joint("joint_ruleg", "joint_root", tuple(np.c_[[[0, 0, 1], [0, 1, 0], [-1, 0, 0]], (0, 0, 0)].ravel()))
+    with pytest.raises(mech.MechError, match="rests rotated"):
+        mech.own_tracks(arm, anim, ["joint_ruleg"], None, at_root, 31, 10)

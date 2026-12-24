@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from .armature import ANIM_JOINTS, ArmatureError, parse_anim, sample_keys
 from .erf import parse_mech_part
 from .vbd import Encrypted
 
@@ -64,6 +65,7 @@ GM_TONS, GM_TONS_AGAIN, GM_RUN = 112, 128, 712
 # velocity, `StartVel` ramping to `EndVel` over the clip (mclib/mech3d.h getVelocityOfGesture), in m/s; the table cell does not set it.
 # With only StartVel scaled, all ten mechs ran at one point (0.48 +- 0.04) of the way from StartVel to the host's EndVel 19.
 NO_ICON = 9999  # a figure cell no sheet has: the HUD draws its stock silhouette of the weight class, not the host's figure
+OWN_SLIDE_PCT = 10.0  # a mech's own clip stays while its feet slide at most this share of the body speed, or less than the host's clip does
 PAINT = (150, 148, 134)  # our own neutral grey; the team colours are a later step
 # host node -> MW4 joint whose pivot it takes; a host node that is not listed keeps its offset to its parent
 PIVOTS = {"joint_torso": "joint_torso", "ca_torso": "joint_torso", "ca_hip": "joint_hip"}
@@ -369,6 +371,141 @@ def retimed(agl, factor, name_size):
     return bytes(out)
 
 
+def clip_entries(script, mech):
+    """{"walk": entry name, "run": entry name} in props.mw4 from the mech's `.animscript` text: its `!Walk=` and `!Run=` lines, with
+    `$(NAME)` taken from the `!NAME=value` lines. Some mechs borrow another mech's clips (hunchback: hellspawn's)."""
+    defs = {}
+    for line in script.splitlines():
+        m = re.match(r"!(\w+)\s*=\s*(.*?)\s*$", line)
+        if m:
+            defs[m[1].lower()] = m[2]
+    out = {}
+    for clip in ("walk", "run"):
+        text = defs.get(clip, "")
+        for _ in range(8):
+            text = re.sub(r"\$\((\w+)\)", lambda k: defs.get(k[1].lower(), k[0]), text)
+        low = text.lower().replace("/", BS)
+        if "$(" in low or not low.startswith("content" + BS + "mechs" + BS):
+            raise MechError("the animscript of %s names no %s clip" % (mech, clip))
+        out[clip] = low[len("content" + BS):] + ".mw4anim"
+    return out
+
+
+def own_anims(props, mech):
+    """{"walk": Anim or reason, "run": Anim or reason} of the mech's own clips from an opened props.mw4. A clip that does not decode
+    or is encrypted comes back as the reason text; the host's clip stays then."""
+    try:
+        script = props.read("mechs" + BS + mech + BS + mech + ".animscript")
+        if isinstance(script, Encrypted):
+            raise MechError("animscript is encrypted")
+        names = clip_entries(script.decode("latin-1"), mech)
+    except (KeyError, MechError) as x:
+        return {c: "no animscript clip: %s" % x for c in ("walk", "run")}
+    out = {}
+    for clip, entry in names.items():
+        try:
+            raw = props.read(entry)
+            if isinstance(raw, Encrypted):
+                raise MechError("encrypted")
+            out[clip] = parse_anim(raw)
+            out[clip].entry = entry
+        except (KeyError, MechError, ArmatureError) as x:
+            out[clip] = "%s: %s" % (entry, x)
+    return out
+
+
+def _quat_mul(a, b):
+    (ax, ay, az, aw), (bx, by, bz, bw) = a, b
+    return np.array([aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+                     aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz])
+
+
+def foot_path(arm, anim, site, times):
+    """[n, 3] MW4-frame position in metres of `site` at the clip seconds `times`: each joint's rest matrix with the clip's position
+    and rotation in place of its own."""
+    chain, j = [], next(j for j, ss in arm.sites.items() if any(s.name == site for s in ss))
+    pos = np.array(next(s for s in arm.sites[j] if s.name == site).position, float)
+    while j:
+        chain.append(j)
+        j = arm.joints[j].parent
+    out = []
+    for t in times:
+        m = np.eye(4)
+        for name in chain[::-1]:
+            local = np.eye(4)
+            local[:3] = np.array(arm.joints[name].matrix, float).reshape(3, 4)
+            ch = anim.channels.get(name, {})
+            if "pos" in ch:
+                local[:3, 3] = sample_keys(*ch["pos"], t, False)
+            if "rot" in ch:
+                x, y, z, w = sample_keys(*ch["rot"], t, True)
+                local[:3, :3] = local[:3, :3] @ np.array([
+                    [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                    [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                    [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+            m = m @ local
+        out.append((m @ np.r_[pos, 1.0])[:3])
+    return np.array(out)
+
+
+def touchdown(arm, anim, site):
+    """Second of the clip at which the foot `site` comes down and stays within 0.15 m of its lowest."""
+    ts = np.arange(120) * anim.duration / 120
+    low = foot_path(arm, anim, site, ts)[:, 1]
+    down = low <= low.min() + 0.15
+    starts = [i for i in range(len(ts)) if down[i] and not down[i - 1]]
+    if len(starts) != 1:
+        raise MechError("%s comes down %d times in a cycle" % (site, len(starts)))
+    return float(ts[starts[0]])
+
+
+def own_tracks(arm, anim, nodes, fit, at_root, frames, foot_down, rate_hint=None):
+    """{host node: {"frames", "quats", "pos"}} of the host's clip nodes, turned by the MW4 clip `anim`.
+    The cycle is cut into `frames` - 1 steps and starts so that the right foot comes down at frame `foot_down` (the host's gesture
+    block says there: footprints and dust follow it). A clip rotation replaces the rest rotation, so every joint it turns must rest
+    unrotated; the hip joint (a node of the host that no clip turns) is folded into the torso, which sits under it in MW4."""
+    for name in {"joint_root", "joint_hip", "joint_torso"} | {PIVOTS[n] for n in nodes if n in PIVOTS}:
+        if name in arm.joints:
+            rot = np.array(arm.joints[name].matrix, float).reshape(3, 4)[:, :3]
+            if not np.allclose(rot, np.eye(3), atol=1e-3):
+                raise MechError("%s rests rotated: its clip rotation is not read against that" % name)
+    if "joint_root" not in anim.channels or "rot" not in anim.channels["joint_root"] or "pos" not in anim.channels["joint_root"]:
+        raise MechError("the clip has no root motion")
+    step = anim.duration / (frames - 1)
+    t0 = touchdown(arm, anim, "site_rfoot") - foot_down * step
+    rest = np.array(arm.joints["joint_root"].matrix, float).reshape(3, 4)[:, 3]
+    ident = np.array([0.0, 0.0, 0.0, 1.0])
+
+    def rot(joint, t):
+        ch = anim.channels.get(joint, {})
+        return sample_keys(*ch["rot"], t, True) if "rot" in ch else ident
+
+    out = {}
+    for node in nodes:
+        quats, pos = [], None
+        for f in range(frames):
+            t = (t0 + f * step) % anim.duration
+            if node == "joint_root":
+                pos = pos or []
+                pos.append(tuple(at_root + fit.k * turn(sample_keys(*anim.channels[node]["pos"], t, False) - rest)))
+            q = (_quat_mul(rot("joint_hip", t), rot("joint_torso", t)) if node == "joint_torso" else
+                 rot(PIVOTS[node], t) if node in PIVOTS else rot(node, t))
+            quats.append((-q[0], q[1], -q[2], q[3]))  # the half turn about Y of `turn`, applied to the rotation axis
+        out[node] = {"frames": frames, "quats": quats, "pos": pos}
+    return out
+
+
+def pack_agl(tracks, gltf_to_agl):
+    """The bytes of a clip file for `tracks` (the layout gltf_to_agl.read_agl reads): 30 frames a second."""
+    out = struct.pack("<Ii", gltf_to_agl.ANIM_VERSION, len(tracks))
+    for name, t in tracks.items():
+        qb = struct.pack("<%df" % (4 * t["frames"]), *[c for q in t["quats"] for c in q])
+        pb = struct.pack("<%df" % (3 * t["frames"]), *[c for p in t["pos"] for c in p]) if t["pos"] else b""
+        out += name.encode("ascii").ljust(gltf_to_agl.NODE_ID, b"\0")
+        out += struct.pack("<iiffii", -1, t["frames"], gltf_to_agl.FRAME_RATE, gltf_to_agl.TICK_RATE, len(qb), len(pb)) + qb + pb
+    return out
+
+
 def painted(rgba, paint=PAINT):
     """[h, w, 3] skin. An MW4 skin is markings and wear in RGB over a paint whose shaded coverage is alpha.
     MC2 repaints every pixel where one channel is 3x both others (mech3d setPaintScheme), so the lower
@@ -400,9 +537,10 @@ def game_model(core, name):
     return {"tons": float(tons), "run": float(run)}
 
 
-def build(arm, parts, skin_tga, stock, name, display, model):
+def build(arm, parts, skin_tga, stock, name, display, model, anims=None):
     """({relative path: bytes}, report). `stock`: bytes of the host's .tgl, .ini, .csv and clips by extension.
-    `model`: game_model() of the mech."""
+    `model`: game_model() of the mech. `anims`: own_anims() of the mech; a clip it holds as an Anim replaces the host's, one it holds
+    as a reason stays the host's (the report says which)."""
     for p in ("tools/mech_import", "docs/howto/examples/add-a-mech/chassis"):
         sys.path.insert(0, str(ROOT / p))
     import gltf_to_agl
@@ -434,20 +572,46 @@ def build(arm, parts, skin_tga, stock, name, display, model):
             feet = {q: {k: m[0] for k, m in meshes.items() if k == "ca_%sfoot" % q or
                         (k.startswith("mw4_" + q) and k.endswith("toe"))} for q in "lr"}
             stock_pivots = {n["id"]: np.array(n["pivot"], float) for n in nodes}
+            sites = {q: {"dust_%sfoot" % q: np.zeros((1, 3))} for q in "lr"}
             for clip, speed in (("walk", stock["walk_mps"]), ("run", stock["run_mps"])):
-                c = clips[clip]
-                a = foot_slide(c, rig, at, feet, speed)
-                b = foot_slide(c, nodes, stock_pivots, stock["feet"], speed)
-                # the body goes `speed` times the speed scale: the clip plays at the rate where its planted feet keep up best
+                c, agl = clips[clip], stock[clip]
+                own = (anims or {}).get(clip, "no own clips asked for")
+                if isinstance(own, str):
+                    report["clip_" + clip] = "host: " + own
+                else:
+                    try:
+                        agl = pack_agl(own_tracks(arm, own, sorted(c), fit, at["joint_root"], next(iter(c.values()))["frames"],
+                                                  stock.get(clip + "_down", 0)), gltf_to_agl)
+                        report["clip_" + clip] = "own: " + own.entry
+                    except MechError as x:
+                        report["clip_" + clip] = "host: %s" % x
+                host_clip = c
+                if agl is not stock[clip]:
+                    c = gltf_to_agl.read_agl(agl)
+                # the body goes `speed` times the speed scale: the clip plays at the rate where the foot sites keep up best
                 body = speed * speed_scale(model["run"], stock["run_mps"])
-                rate = fitted_rate(c, rig, at, feet, body)
+                pct = [100 * foot_slide(h, rig, at, sites, body / r)[0] * r / body
+                       for h, r in ((h, fitted_rate(h, rig, at, sites, body)) for h in (host_clip, c))]
+                if c is not host_clip and pct[1] > max(pct[0], OWN_SLIDE_PCT):
+                    report["clip_" + clip] = "host: the mech's own clip slides %.1f%% of the body speed, the host's %.1f%%" % (pct[1], pct[0])
+                    c, agl = host_clip, stock[clip]
+                a = foot_slide(c, rig, at, feet, speed)
+                b = foot_slide(host_clip, nodes, stock_pivots, stock["feet"], speed)
+                rate = fitted_rate(c, rig, at, sites, body)
                 if not 0.2 <= rate <= 5:
                     raise MechError("the %s clip needs a play rate of %.2f times: not a walk" % (clip, rate))
-                files["data/tgl/%s_%s.agl" % (stem, clip)] = retimed(stock[clip], rate, gltf_to_agl.NODE_ID)
+                files["data/tgl/%s_%s.agl" % (stem, clip)] = retimed(agl, rate, gltf_to_agl.NODE_ID)
                 report["play_rate_" + clip] = round(rate, 3)
-                report["slide_%s_before_after_mps" % clip] = [round(foot_slide(c, rig, at, feet, body)[0], 2),
-                                                              round(foot_slide(c, rig, at, feet, body / rate)[0] * rate, 2)]
+                report["slide_%s_before_after_mps" % clip] = [round(foot_slide(c, rig, at, sites, body)[0], 2),
+                                                              round(foot_slide(c, rig, at, sites, body / rate)[0] * rate, 2)]
                 report["body_%s_mps" % clip] = round(body, 2)
+                # percent of the body speed, the host's clip and then this one, each at its own best rate: at the foot sites
+                # (the nodes where the game puts footprints and dust), and at the mean of the foot meshes
+                for key, spots in (("pct_of_body", sites), ("mesh_pct_of_body", feet)):
+                    report["slide_%s_%s" % (clip, key)] = [
+                        round(100 * foot_slide(h, rig, at, spots, body / r)[0] * r / body, 1)
+                        for h, r in ((host_clip, fitted_rate(host_clip, rig, at, sites, body)), (c, rate))]
+                report["slide_%s_pct_of_body_own_first" % clip] = round(pct[1], 1)
                 report["foot_slide_" + clip] = dict(zip(
                     ("body_mps", "mw4_mps", "mw4_planted", "mw4_span_wu", "stock_mps", "stock_planted", "stock_span_wu"),
                     (round(x, 2) for x in (speed, *a, *b))))
@@ -593,7 +757,15 @@ def host_files(pak):
             for s in "lr"}
     return {"tgl": tgl, "ini": ini, "csv": get("data/objects/%s.csv" % HOST), "feet": feet,
             "walk": get("data/tgl/%swalk.agl" % HOST), "run": get("data/tgl/%srun.agl" % HOST),
-            "walk_mps": _gesture_speed(ini, 4), "run_mps": _gesture_speed(ini, 7)}
+            "walk_mps": _gesture_speed(ini, 4), "run_mps": _gesture_speed(ini, 7),
+            "walk_down": _gesture_frame(ini, 4, "RightFootDown0"), "run_down": _gesture_frame(ini, 7, "RightFootDown0")}
+
+
+def _gesture_frame(ini, n, key):
+    m = re.search(r"(?is)\[Gestures%d\].*?%s\s*=\s*(\d+)" % (n, key), ini.decode("latin-1"))
+    if not m:
+        raise MechError("host has no %s in gesture %d" % (key, n))
+    return int(m[1])
 
 
 def _gesture_speed(ini, n):
