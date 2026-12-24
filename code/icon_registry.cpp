@@ -436,7 +436,7 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
     return fullColor;
 }
 
-void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, int width, int height, std::string chassis) {
+void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, int width, int height, std::string chassis, Icon* source) {
     init();
     const std::string key = legacyKey(canonical(sheet) + (back ? "/back" : ""), index);
     const auto stem = canonical(std::filesystem::path(chassis).stem().string());
@@ -465,6 +465,7 @@ void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, 
     if (!found) found = registry.silhouette(subject, stem, back, unitCellKey(kVehicleStrip, 0, Environment.drawableWidth, Environment.screenWidth));
     const auto& icon = found ? *found : resolve(key);
     resampleIcon(icon, dest, stride, width, height);
+    if (source) *source = icon;
     // The back paperdoll keeps only the rear-torso key colour (MechIcon::setDrawBack): the silhouette's own blues would all be
     // cleared, leaving specks, so its opaque pixels take that colour.
     if (silhouette && back)

@@ -30,8 +30,16 @@ inline bool isOutline(uint32_t px) {
     return grey || magenta;
 }
 
+// The unscaled picture a scaled icon was drawn from: authored, so its shades are exact.
+struct Source {
+    const uint32_t* pixels = nullptr;
+    int width = 0, height = 0;
+};
+
 // colors: the sheet's undamaged shades [3]. Each opaque pixel is exact (a shade, part number in red), outline, or blended.
-inline PartMap build(const uint32_t* pixels, long pitch, int w, int h, const uint32_t (*colors)[3]) {
+// source (when known) decides the part of every blended pixel: the part of the source pixel under it; without one the part is
+// that of the nearest exact pixel of the picture itself.
+inline PartMap build(const uint32_t* pixels, long pitch, int w, int h, const uint32_t (*colors)[3], const Source* source = nullptr) {
     PartMap m;
     m.width = w;
     m.height = h;
@@ -54,6 +62,27 @@ inline PartMap build(const uint32_t* pixels, long pitch, int w, int h, const uin
             }
             if (!exact && !isOutline(px)) pending[i] = 1;
         }
+    PartMap sourceMap;
+    if (source && source->pixels && source->width > 0 && source->height > 0) {
+        sourceMap = build(source->pixels, source->width, source->width, source->height, colors);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const size_t i = static_cast<size_t>(y) * w + x;
+                if (!pending[i]) continue;
+                const int sx = std::min(source->width - 1, (2 * x + 1) * source->width / (2 * w));
+                const int sy = std::min(source->height - 1, (2 * y + 1) * source->height / (2 * h));
+                int votes[8] = {};
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const int nx = sx + dx, ny = sy + dy;
+                        if (nx < 0 || ny < 0 || nx >= source->width || ny >= source->height) continue;
+                        const uint8_t p = sourceMap.part[static_cast<size_t>(ny) * source->width + nx];
+                        if (p < 8) votes[p] += (dx == 0 && dy == 0) ? 4 : (dx == 0 || dy == 0) ? 2 : 1;
+                    }
+                const int best = static_cast<int>(std::max_element(votes, votes + 8) - votes);
+                if (votes[best] > 0) { m.part[i] = static_cast<uint8_t>(best); pending[i] = 0; }
+            }
+    }
     // A blended pixel takes the part of its nearest labelled neighbour, growing outwards one ring at a time.
     for (bool grew = true; grew;) {
         grew = false;
@@ -74,6 +103,31 @@ inline PartMap build(const uint32_t* pixels, long pitch, int w, int h, const uin
                 if (votes[best] > 0) take.emplace_back(i, static_cast<uint8_t>(best));
             }
         for (const auto& [i, p] : take) { m.part[i] = p; pending[i] = 0; grew = true; }
+    }
+    // A part of the source that no pixel of the scaled icon carries (a shrink can swallow a small one) takes the free pixel nearest
+    // to where it sits in the source.
+    for (int part = 0; part < 8 && !sourceMap.part.empty(); ++part) {
+        if (std::find(m.part.begin(), m.part.end(), part) != m.part.end()) continue;
+        long sumX = 0, sumY = 0, n = 0;
+        for (int y = 0; y < sourceMap.height; ++y)
+            for (int x = 0; x < sourceMap.width; ++x)
+                if (sourceMap.part[static_cast<size_t>(y) * sourceMap.width + x] == part) { sumX += x; sumY += y; ++n; }
+        if (!n) continue;
+        const int cx = static_cast<int>(sumX * w / n / sourceMap.width), cy = static_cast<int>(sumY * h / n / sourceMap.height);
+        // A free pixel if there is one in reach, else one of a part that keeps another pixel.
+        for (int pass = 0; pass < 2; ++pass) {
+            bool placed = false;
+            for (int r = 0; r <= 4 && !placed; ++r)
+                for (int y = std::max(0, cy - r); y <= std::min(h - 1, cy + r) && !placed; ++y)
+                    for (int x = std::max(0, cx - r); x <= std::min(w - 1, cx + r) && !placed; ++x) {
+                        const size_t i = static_cast<size_t>(y) * w + x;
+                        if (!(m.original[i] >> 24) || isOutline(m.original[i])) continue;
+                        if (pass == 0 ? m.part[i] != kNoPart : (m.part[i] == kNoPart || std::count(m.part.begin(), m.part.end(), m.part[i]) < 2)) continue;
+                        m.part[i] = static_cast<uint8_t>(part);
+                        placed = true;
+                    }
+            if (placed) break;
+        }
     }
     return m;
 }
