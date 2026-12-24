@@ -81,7 +81,7 @@ Most graphics settings, the display mode and the graphics card are set in the ga
 
 ## How it works
 
-At start the game reads `options.cfg` once. The graphics keys are checked against the ranges above: a value outside its range, or of the wrong type, is refused and the setting keeps its previous value (with `MC2_LOG=1` set, the log says so). The OPTIONS screen and the **Graphics Options** debug panel (Ctrl+Shift+G, see [debug-tools.md](debug-tools.md)) change the same settings and write them back.
+At start the game reads `options.cfg` once. The graphics keys are checked against the ranges above: a value outside its range, or of the wrong type, is refused and the setting keeps its previous value (with `MC2_LOG=1` set, the log says so). The OPTIONS screen and the **Graphics Options** debug panel (Ctrl+Shift+G, which needs `MC2_DEBUG_KEYS=1`; see [debug-tools.md](debug-tools.md)) change the same settings and write them back.
 
 ## Check it worked
 
