@@ -1,5 +1,6 @@
 // ControlGui: ControlGui::update with its MIF cost scopes, and the button click / stop handlers.
 // Declared in the class headers; shared names in controlgui_internal.h.
+#include "net/runtime.h"
 #include <atomic>
 #include "controlgui_internal.h"
 #include "mc2fmt.h"
@@ -587,6 +588,7 @@ void ControlGui::handleClick( int ID )
 		break;
 	case GUARDTOWER:
 	{
+		if (mc2::net::active()) break;	// the button would change this PC only
 		getButton( ID )->toggle();
 		bool bPress = getButton( ID )->state == ControlButton::PRESSED ? 1 : 0;
 		for (long i = 0; i < Team::home->getRosterSize(); i++)

@@ -307,7 +307,7 @@ SimTransfer::SimTransfer(bool host, SimFiles source, std::string cacheBase) : fi
             throw std::runtime_error("invalid or oversized simulation data");
         installedDigests_.emplace(name, save::sha256(bytes));
     }
-    if (files.size() > 8192) throw std::runtime_error("simulation manifest exceeds file limit");
+    if (files.size() > maxSimFiles) throw std::runtime_error("simulation manifest exceeds file limit");
     total_ = 0;
     if (!host_) {
         // A private cache, held alive by the mounted VFS snapshot and removed with it.
@@ -403,7 +403,7 @@ save::Bytes SimTransfer::receive(std::span<const std::uint8_t> packet) {
     }
     if (phase_ == Phase::Entry && kind == simEntry) {
         a.sequence(batch_, 128, entryFields);
-        if (!a.finish() || batch_.empty() || accepted_.size() + batch_.size() > 8192) return bad();
+        if (!a.finish() || batch_.empty() || accepted_.size() + batch_.size() > maxSimFiles) return bad();
         save::Bytes needed;
         for (const auto& entry : batch_) {
             if (!simDataPath(entry.name) || (!batchEnd_.empty() && entry.name <= batchEnd_) ||
@@ -435,7 +435,7 @@ save::Bytes SimTransfer::receive(std::span<const std::uint8_t> packet) {
             // These legacy decoders are not a network trust boundary. Never
             // request their input unless the installed bytes already match.
             if (missing && localSimAsset(entry.name)) {
-                error = "matching local model and animation assets required: " + entry.name;
+                error = "The two PCs have different model or animation mods (\"" + entry.name + "\"). Turn on the same mods on both PCs, or restart the game without a campaign, and try again.";
                 return {};
             }
             needed.push_back(missing ? 1 : 0);

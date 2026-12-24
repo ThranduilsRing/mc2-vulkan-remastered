@@ -1468,3 +1468,19 @@ TEST_CASE("net cached simulation files are re-verified when they are read back")
     }
     CHECK_THROWS(client.readFiles());
 }
+
+TEST_CASE("net 1183 a mount of more than 8192 files fits, one over the new limit does not") {
+    net::SimFiles many;
+    for (std::size_t i = 0; i < net::maxSimFiles; ++i) many.emplace("data/objects/f" + std::to_string(i) + ".csv", save::Bytes{1});
+    CHECK_NOTHROW(net::SimTransfer(true, many));
+    many.emplace("data/objects/z.csv", save::Bytes{1});
+    CHECK_THROWS(net::SimTransfer(true, many));
+}
+
+TEST_CASE("net 1183 different local model mods say so in a sentence, not a raw file name") {
+    const std::string path = "data/tgl/mod.tgl";
+    net::SimTransfer host(true, {{path, {1}}}), client(false, {{path, {2}}});
+    auto packet = host.begin();
+    for (unsigned i = 0; i < 40 && client.error.empty() && !host.ready; ++i) { auto r = client.receive(packet); packet = r.empty() ? host.stream() : host.receive(r); }
+    CHECK(client.error.find("different model or animation mods") != std::string::npos);
+}

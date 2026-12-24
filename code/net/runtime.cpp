@@ -249,7 +249,7 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total) {
     if (localSimAsset(entry.key)) {
         // Local models and clips never travel, only their SHA-256 does: the per-file and total byte caps
         // belong to the bytes that are transferred, so a large model is hashed in chunks instead of loaded whole.
-        if (total > maxSimDataBytes || files.size() >= 8192) fail("simulation data exceeds transfer limit");
+        if (total > maxSimDataBytes || files.size() >= maxSimFiles) fail("simulation data exceeds transfer limit");
         save::Sha256 hash;
         std::vector<std::uint8_t> chunk(1u << 20);
         for (std::size_t offset = 0; offset < size;) {
@@ -265,7 +265,7 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total) {
         return;
     }
     total += size;
-    if (size > save::maxFileBytes || total > maxSimDataBytes || files.size() >= 8192)
+    if (size > save::maxFileBytes || total > maxSimDataBytes || files.size() >= maxSimFiles)
         fail("simulation data exceeds transfer limit");
     save::Bytes bytes(size);
     if (size && file.read(bytes.data(), static_cast<long>(size)) != static_cast<long>(size))
