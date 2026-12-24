@@ -406,7 +406,7 @@ static void syncLeaveDialog()
 	}
 	dialog->update();
 	const auto* leave = dialog->getButton(LogisticsScreen::YES);
-	if (leave && mc2::gate::str<"MC2_INPUT_SCRIPT">().size())
+	if (leave)
 	{
 		float x = leave->globalLeft(), y = leave->globalTop(), w = leave->width(), h = leave->height();
 		float width = Environment.screenWidth, height = Environment.screenHeight;
