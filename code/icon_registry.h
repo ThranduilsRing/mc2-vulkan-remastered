@@ -563,7 +563,7 @@ using SubjectFinder = std::optional<Subject>(*)(std::string_view stem);
 void setSubjectFinder(SubjectFinder finder);
 bool apply(aObject& widget, const aObject& source, long index, const Subject& subject);
 void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, int width, int height,
-          std::string chassis = {});
+          std::string chassis = {}, Icon* source = nullptr);   // source: the unscaled picture drawn, for callers that map its parts
 // Pilot portraits: one image per pilot, chosen by the offline manifest (data/art/pilots/manifest*.json) from the pilot's profile stem.
 // An unmapped pilot draws the manifest default and logs one [PILOT_PORTRAIT] line; there is no atlas or grid lookup.
 // Reserved stems: "_dead" (the dead-pilot skull), "_helmet" (a unit with no pilot record).

@@ -148,6 +148,14 @@ static const uint32_t (*mapColors( const DWORD (*colors)[3] ))[3]
 	return reinterpret_cast<const uint32_t (*)[3]>( colors );
 }
 
+// The unscaled picture the blit drew from (empty for a package strip, which is sampled by nearest pixel already).
+static const unit_icon_map::Source* sourceView( const unit_icons::Icon& icon )
+{
+	static thread_local unit_icon_map::Source view;
+	view = { reinterpret_cast<const uint32_t*>( icon.pixels.data() ), icon.width, icon.height };
+	return icon.pixels.empty() ? nullptr : &view;
+}
+
 static void paintDamagePart( unsigned long index, DWORD* dest, long pitch, int part, int state, const DWORD (*colors)[3] )
 {
 	const auto it = s_partMaps.find( index );
@@ -242,9 +250,13 @@ ForceGroupIcon::~ForceGroupIcon()
 		pilotVideoPilot = nullptr;
 	}
 	s_slotUsed[damageIconIndex] = 0;
+	s_partMaps.erase( damageIconIndex );
 
 	if ( backDamageIndex != -1 )
+	{
 		s_slotUsed[ backDamageIndex ] = 0;
+		s_partMaps.erase( backDamageIndex );
+	}
 }
 
 void ForceGroupIcon::init( FitIniFile& file, int which )
@@ -364,11 +376,12 @@ void MechIcon::setDrawBack(bool bSet)
     TEXTUREPTR page = lockIconPage(handle);
     if (!page.pTexture) return;
     DWORD* dest = page.pTexture + rect.y * page.Width + rect.x;
+    unit_icons::Icon source;
     if (!mechicon_package_hud::blit(unit, unitIconX, unitIconY, true, dest, page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY)))
         unit_icons::blit(hudSheet(false), unit->getIconPictureIndex(), true,
                          reinterpret_cast<uint32_t*>(dest), page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY),
-                         iconAppearanceName(unit));
-    auto rearMap = unit_icon_map::build(reinterpret_cast<const uint32_t*>(dest), page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), mapColors(damageColors));
+                         iconAppearanceName(unit), &source);
+    auto rearMap = unit_icon_map::build(reinterpret_cast<const uint32_t*>(dest), page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), mapColors(damageColors), sourceView(source));
     std::mdspan<DWORD, std::dextents<size_t, 2>> pixels(page.pTexture, page.Height, page.Width);
     // Only the rear torso colours belong in the back paperdoll.
     for (int y = 0; y < unitIconY; ++y)
@@ -452,11 +465,12 @@ bool MechIcon::init( long whichIndex )
     TEXTUREPTR page = lockIconPage(handle);
     if (!page.pTexture) return false;
     DWORD* const dest = page.pTexture + rect.y * page.Width + rect.x;
+    unit_icons::Icon source;
     if (!mechicon_package_hud::blit(unit, unitIconX, unitIconY, false, dest, page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY)))
         unit_icons::blit(hudSheet(false), whichIndex, false, reinterpret_cast<uint32_t*>(dest),
-                         page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), iconAppearanceName(unit));
+                         page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), iconAppearanceName(unit), &source);
     carveDamageGaps(dest, page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), damageColors);
-    s_partMaps[damageIconIndex] = unit_icon_map::build(reinterpret_cast<const uint32_t*>(dest), page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), mapColors(damageColors));
+    s_partMaps[damageIconIndex] = unit_icon_map::build(reinterpret_cast<const uint32_t*>(dest), page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), mapColors(damageColors), sourceView(source));
     gos_UnLockTexture(handle);
 
 	for ( int i = 0; i < 5; ++i )
@@ -1012,10 +1026,11 @@ bool VehicleIcon::init( Mover* pMover )
     TEXTUREPTR textureData = lockIconPage(textureHandle);
     if (!textureData.pTexture) return false;
     DWORD* dest = textureData.pTexture + rect.y * textureData.Width + rect.x;
+    unit_icons::Icon source;
     if (!mechicon_package_hud::blit(pMover, unitIconX, unitIconY, false, dest, textureData.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY)))
         unit_icons::blit(hudSheet(true), pMover->getIconPictureIndex(), false, reinterpret_cast<uint32_t*>(dest),
-                     textureData.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), iconAppearanceName(pMover));
-    s_partMaps[damageIconIndex] = unit_icon_map::build(reinterpret_cast<const uint32_t*>(dest), textureData.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), mapColors(damageColors));
+                     textureData.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), iconAppearanceName(pMover), &source);
+    s_partMaps[damageIconIndex] = unit_icon_map::build(reinterpret_cast<const uint32_t*>(dest), textureData.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), mapColors(damageColors), sourceView(source));
     gos_UnLockTexture(textureHandle);
 	unit = pMover;
 

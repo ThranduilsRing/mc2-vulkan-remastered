@@ -1,6 +1,14 @@
 #include "doctest.h"
 #include "icon_registry.h"
 #include "unit_icon_map.h"
+#include <cstdio>
+#include <filesystem>
+#include <map>
+#include <string>
+#define STB_IMAGE_STATIC
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#include "../../3rdparty/stb/stb_image.h"
 
 // MECHICON-DAMAGE: a damaged part colours its whole body on a stock, an enlarged and a shrunk icon (code/unit_icon_map.h).
 namespace {
@@ -48,7 +56,8 @@ TEST_CASE("mechicon_damage/a_damaged_part_changes_whole_on_stock_enlarged_and_sh
     for (const auto [w, h] : {std::pair{kW, kH}, {30, 42}, {13, 18}}) {
         std::vector<uint32_t> before(w * h, 0);
         unit_icons::resampleIcon(icon, before.data(), w, w, h);
-        const auto map = unit_icon_map::build(before.data(), w, w, h, kColors);
+        const unit_icon_map::Source src{icon.pixels.data(), kW, kH};
+        const auto map = unit_icon_map::build(before.data(), w, w, h, kColors, &src);
         auto after = before;
         unit_icon_map::paintPart(map, after.data(), w, 1, 1, kColors);
         const auto [changed, counted] = changedInside(before, after, w, h, 1);
@@ -83,4 +92,80 @@ TEST_CASE("mechicon_damage/an_exact_pixel_takes_the_state_shade_with_its_part_nu
         for (int c = 0; c < 3; ++c) exact += (px & 0xff00ffff) == (kColors[0][c] & 0xff00ffff) && ((px >> 16 & 0xff) - (kColors[0][c] >> 16 & 0xff)) == 1u;
     }
     CHECK(exact * 100 < opaque * 95);
+}
+
+// MECHICON-DAMAGE sweep: every icon picture the repo ships (hud front and back in every size, the named pictures, the mc2x sheet),
+// drawn at every size the HUD uses, must take a damage colour on every pixel of every part it has. The fault came back three times,
+// each time cured for one picture source only.
+namespace {
+struct Counts { int files = 0, withParts = 0, partsChecked = 0, bad = 0; };
+
+bool loadPng(const std::filesystem::path& file, unit_icons::Icon& icon) {
+    int w = 0, h = 0, n = 0;
+    unsigned char* rgba = stbi_load(file.string().c_str(), &w, &h, &n, 4);
+    if (!rgba) return false;
+    icon.width = w; icon.height = h;
+    icon.pixels.resize(static_cast<size_t>(w) * h);
+    for (size_t i = 0; i < icon.pixels.size(); ++i)
+        icon.pixels[i] = static_cast<uint32_t>(rgba[i * 4 + 3]) << 24 | static_cast<uint32_t>(rgba[i * 4]) << 16 | static_cast<uint32_t>(rgba[i * 4 + 1]) << 8 | rgba[i * 4 + 2];
+    stbi_image_free(rgba);
+    return true;
+}
+
+bool blueish(uint32_t px) { return static_cast<int>(px & 0xff) > static_cast<int>((px >> 16) & 0xff) + 20; }
+
+// One source picture at one size: a failure line, or empty.
+std::string checkIcon(const unit_icons::Icon& icon, int w, int h, int& partsChecked) {
+    const unit_icon_map::Source src{icon.pixels.data(), icon.width, icon.height};
+    const auto full = unit_icon_map::build(icon.pixels.data(), icon.width, icon.width, icon.height, kColors);
+    std::vector<uint32_t> scaled(static_cast<size_t>(w) * h, 0);
+    unit_icons::resampleIcon(icon, scaled.data(), w, w, h);
+    const auto map = unit_icon_map::build(scaled.data(), w, w, h, kColors, &src);
+    for (int part = 0; part < 8; ++part) {
+        if (std::find(full.part.begin(), full.part.end(), part) == full.part.end()) continue;
+        ++partsChecked;
+        if (std::find(map.part.begin(), map.part.end(), part) == map.part.end()) return std::format("part {} has no pixel at {}x{}", part, w, h);
+        for (int state : {1, 2, 3}) {
+            auto painted = scaled;
+            unit_icon_map::paintPart(map, painted.data(), w, part, state, kColors);
+            for (size_t i = 0; i < painted.size(); ++i) {
+                if (map.part[i] == part && (painted[i] == scaled[i] || blueish(painted[i])))
+                    return std::format("part {} state {} keeps an undamaged pixel at {}x{} ({},{})", part, state, w, h, i % w, i / w);
+                if (map.part[i] != part && painted[i] != scaled[i]) return std::format("part {} state {} changed a pixel of another part at {}x{}", part, state, w, h);
+            }
+        }
+    }
+    return {};
+}
+}  // namespace
+
+TEST_CASE("mechicon_damage/every_shipped_icon_takes_damage_on_every_pixel_of_every_part_at_every_size") {
+    const std::filesystem::path root = std::filesystem::path(MC2_REPO_ROOT);
+    std::map<std::string, Counts> perSource;
+    const std::pair<const char*, const char*> sources[] = {{"hud/front", "data/art/mechicons/hud/front"}, {"hud/back", "data/art/mechicons/hud/back"},
+        {"named", "data/art/mechicons"}, {"mc2x sheet", "tools/mc2x_import/shims/cveg/data/art/gui"}};
+    std::string firstFailure;
+    for (const auto& [label, dir] : sources) {
+        Counts& c = perSource[label];
+        const auto path = root / dir;
+        if (!std::filesystem::exists(path)) continue;
+        for (const auto& entry : std::filesystem::directory_iterator(path)) {
+            if (entry.path().extension() != ".png") continue;
+            unit_icons::Icon icon;
+            if (!loadPng(entry.path(), icon)) { ++c.bad; continue; }
+            ++c.files;
+            const auto full = unit_icon_map::build(icon.pixels.data(), icon.width, icon.width, icon.height, kColors);
+            if (std::all_of(full.part.begin(), full.part.end(), [](uint8_t p) { return p == unit_icon_map::kNoPart; })) continue;
+            ++c.withParts;
+            for (const auto [w, h] : {std::pair{13, 18}, {25, 30}, {32, 38}, {40, 48}, {48, 58}, {64, 76}}) {
+                const auto fail = checkIcon(icon, w, h, c.partsChecked);
+                if (!fail.empty()) { ++c.bad; if (firstFailure.empty()) firstFailure = entry.path().filename().string() + ": " + fail; std::printf("[mechicon_damage] %s: %s\n", entry.path().filename().string().c_str(), fail.c_str()); }
+            }
+        }
+    }
+    for (const auto& [label, c] : perSource)
+        std::printf("[mechicon_damage] %-10s pictures=%d with parts=%d parts checked=%d failures=%d\n", label.c_str(), c.files, c.withParts, c.partsChecked, c.bad);
+    CHECK(perSource["hud/front"].withParts > 100);
+    CHECK(perSource["hud/back"].withParts > 100);
+    for (const auto& [label, c] : perSource) { CAPTURE(label); CAPTURE(firstFailure); CHECK(c.bad == 0); }
 }
