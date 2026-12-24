@@ -921,6 +921,13 @@ def test_a_lane_row_waits_as_long_for_the_card_as_it_says_and_a_merge_does_not(t
     assert any("--wait-timeout" in c["argv"] for c in pc_run.plan("mission-load:mc2_01", ctx(tmp_path)).cmds)
 
 
+def test_scripted_moves_row_puts_its_exe_into_the_install_play_mission_drives(tmp_path):
+    cmds = [c if isinstance(c, list) else c["argv"] for c in pc_run.plan("scripted-moves", ctx(tmp_path)).cmds]
+    build, copy, play = (next(i for i, c in enumerate(cmds) if any(marker in str(x) for x in c)) for marker in ("mc2_scripted_moves", "shutil.copy2", "--batch"))
+    assert build < copy < play, "the exe must be built, then copied into the install, before play_mission starts it"
+    assert cmds[copy][-2].endswith("mc2_scripted_moves.exe") and cmds[copy][-1] == str(ctx(tmp_path).install / "mc2_scripted_moves.exe")
+
+
 #: One row of every kind plan() knows, and the arms of `syncval`. A kind that is missing here fails the test below.
 ROW_OF_EACH_KIND = {
     "build": "build", "lint": "lint", "contracts": "contracts", "pytest": "pytest", "pytest:": "pytest:x", "unit": "unit", "unit:": "unit:x", "unit-san": "unit-san",

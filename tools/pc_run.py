@@ -478,8 +478,10 @@ def plan(row: str, ctx: Ctx) -> Step:
                  "env": {"MC2_SMOKE_ARTIFACT_ROOT": str(out / f"load-{m}")}} for m in r.partition(":")[2].split(",")]
         return Step(r, name, "game", cmds, 660 * max(1, len(cmds)))
     if r == "scripted-moves":
-        return Step(r, name, "cpu", [[PY, "scripts/ninja_build.py", "mc2_scripted_moves", j], [PY, "tools/play_mission.py", "--install", inst, "--batch", "issue-10"]], 3600,
-                    note="mc2_scripted_moves is a build target; play_mission drives the lane install")
+        return Step(r, name, "cpu", [[PY, "scripts/ninja_build.py", "mc2_scripted_moves", j],
+                                           [PY, "-c", "import shutil,sys; shutil.copy2(sys.argv[1], sys.argv[2])", str(ctx.repo / "build64-ninja" / "mc2_scripted_moves.exe"), str(ctx.install / "mc2_scripted_moves.exe")],
+                                           [PY, "tools/play_mission.py", "--install", inst, "--batch", "issue-10"]], 3600,
+                    note="mc2_scripted_moves is a build target copied into the lane install (as box_run does); play_mission drives the lane install")
     if r.startswith("perf:"):   # perf:<scene,scene>[+<arm>+<arm>], an arm as profile_4k takes it: perf:battle-day+off:MC2_X=0+on:MC2_X=1
         scenes, *arms = perf_parts(r[5:])
         cmd = [PY, "scripts/profile_4k.py", "run", "--exe", exe, "--scenes", scenes, "--out", str(out / name)]
