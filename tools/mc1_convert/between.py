@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import csv
 import io
+import json
 import re
 import struct
 from pathlib import Path
@@ -27,12 +28,13 @@ MECHS = {"100": ("mw5_commando",), "101": ("firestarter", "mw5_firestarter"), "1
 # MC1 component id -> MC2 component id, by name (the two tables share most numbers, not all).
 PARTS = {123: 124, 143: 156, 144: 144, 125: 125, 147: 155, 102: 102, 101: 101, 140: 140, 142: 142, 145: 145, 100: 100,
          120: 120, 103: 103, 141: 141, 146: 146, 104: 104, 13: 13, 14: 14, 15: 15, 37: 43, 38: 38}
+CLAN_PARTS = {112: 109} | {i: i for i in (110, 111, 113, 130, 135, 150, 151, 152, 153, 154)}   # salvage only: a price, never on a list
 ALWAYS = (7, 10, 13, 25)      # heat sink, jump jets, standard sensors, armour: never an item of its own in MC1
-FIRST_MECHS = ("raven", "firestarter", "urbanmech")   # mission 1 with an empty hangar must be playable
+ELECTRONICS = ("Sensors", "Optics", "ECM", "Probe")
 FIXED_PARTS = {1, 4, 5, 6, 22, 33, 34, 35, 255}
 FILMS = {"base": "OPVID{}.SMK", "dm": "MCXVID{}.SMK"}
 FINAL = {"base": "CLOSING.SMK", "dm": "MCXVID4.SMK"}
-START_CBILLS = 120000   # three light mechs, the lance MC1's first briefing allows
+ARMOR_POINT, STRUCTURE_POINT = 40, 50   # RP; with the chassis and its parts they give the prices MC1's shop shows
 
 
 def title(briefing: str) -> str:
@@ -183,9 +185,9 @@ def operation_fit(picture: str, x: int, y: int) -> str:
 NO_BAY = {"mc1_0401"}
 
 
-def campaign_text(display: str, final_film: str, rows: list[dict]) -> str:
+def campaign_text(display: str, final_film: str, cbills: int, rows: list[dict]) -> str:
     """One group per mission; a row is stem, op_file, film, purchase, tune."""
-    lines = ["FITini", "", "[Campaign]", "", f"l GroupCount = {len(rows)}", f"l CBills = {START_CBILLS}",
+    lines = ["FITini", "", "[Campaign]", "", f"l GroupCount = {len(rows)}", f"l CBills = {cbills}",
              f'st CampaignName = "{display}"', f'st FinalVideo = "{final_film}"', ""]
     for g, r in enumerate(rows):
         bay = int(r["stem"] not in NO_BAY)
@@ -233,6 +235,53 @@ def _pilots(data: Path, roots: list[Path], mfst: Mc1Fst, wanted: list[str]) -> N
     _put(data / "objects" / "pilots.csv", ("\r\n".join(names) + "\r\n").encode("latin-1"))
 
 
+def prices(mc1_root: Path, mfst: Mc1Fst, objects: Path, variants: dict, stock_root: Path) -> dict[str, int]:
+    """MC1's part prices as the mod's compbas.csv, and in each 'Mech file the chassis price that gives MC1's shop price.
+
+    Returns variant -> our price minus MC1's. The armour differs between A, W and J and our chassis has one price: the middle of what they ask for."""
+    from tools.mc2x_import.fst import decompress_entry, fst_entries
+    raw = Mc1Fst.open(mc1_root / "MISC.FST").read("data/objects/compbas.csv").decode("latin-1")
+    part = {int(c[0]): int(float(c[7] or 0)) for c in csv.reader(io.StringIO(raw)) if len(c) > 7 and c[0].isdigit()}
+    ours = {our: part[i] for i, our in (PARTS | CLAN_PARTS).items() if i in part} | {10: part[11]}   # one jet of ours for its three
+    table = next(decompress_entry(o, c, r, z, d) for o, c, r, n, z, d in fst_entries(Path(stock_root) / "misc.fst") if n.lower() == "data/objects/compbas.csv")
+    lines, cost, kind = table.decode("latin-1").splitlines(), {}, {}
+    for i, line in enumerate(lines):
+        c = line.split(",")
+        if len(c) > 9 and c[0].isdigit():
+            pid = int(c[0])
+            if pid in ours:
+                c[9] = str(ours[pid])
+                lines[i] = ",".join(c)
+            cost[pid], kind[pid] = int(float(c[9])) if c[9].replace(".", "").isdigit() else 0, c[1]
+    _put(objects / "compbas.csv", ("\r\n".join(lines) + "\r\n").encode("latin-1"))
+    off: dict[str, int] = {}
+    for name in sorted({v["csv"] for v in variants.values()}):
+        path = objects / f"{name}.csv"
+        if not path.is_file():
+            continue
+        text, sums = path.read_bytes().decode("latin-1"), []
+        for row in csv.reader(io.StringIO(text)):
+            if row and row[0] == "VariantName":
+                sums.append(0)
+            if sums and row and re.match(r"Item\d+MasterId", row[0]) and row[4].strip().isdigit():
+                pid = int(row[4])   # electronics without a place in the bay are part of the chassis price (LogisticsVariant::getCost)
+                sums[-1] += 0 if row[2].strip().startswith("-") and kind.get(pid) in ELECTRONICS else cost.get(pid, 0)
+        want = {}
+        for profile, v in sorted(variants.items()):
+            if v["csv"] == name:
+                t = re.sub(r"//[^\r\n]*", "", mfst.read(f"data/missions/profiles/{profile.lower()}.fit").decode("latin-1"))
+                armor = re.search(r"\[CurArmorPoints\]([^\[]*)", t)[1]
+                want[v["variant"]] = (int(re.search(r"ResourcePoints\s*=\s*(\d+)", t)[1])
+                                      + sum(part.get(int(i), 0) for i in re.findall(r"MasterID\s*=\s*(\d+)", t))
+                                      + ARMOR_POINT * sum(map(int, re.findall(r"=\s*(\d+)", armor)))
+                                      + STRUCTURE_POINT * sum(map(int, re.findall(r"CurInternalStructure\s*=\s*(\d+)", t))))
+        gaps = sorted(w - sums[k] for k, w in want.items())
+        base = max(0, gaps[len(gaps) // 2])
+        path.write_bytes(re.sub(r"(ChassisC-Bills,)\s*\d+", lambda m: m[1] + str(base), text, count=1).encode("latin-1"))
+        off |= {f"{name}#{k} {w}": base + sums[k] - w for k, w in want.items()}
+    return off
+
+
 def _face(profile: str) -> str:
     """The portrait of an MC1 warrior, as its file stem."""
     hit = re.search(r'Picture\s*=\s*"([^"]+)"', profile)
@@ -271,9 +320,7 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path) -> dict
         prefix = "x" if key == "dm" else ""
         for i, e in enumerate(chain):
             mechs, parts, pilots = purchase_entry(mfst.read(f"data/missions/{prefix}purchase{i:02d}.fit").decode("latin-1"))
-            if key == "base" and not pilots:      # purchase00 lists none: MC1 deals the first warriors out itself
-                pilots = purchase_entry(mfst.read("data/missions/purchase01.fit").decode("latin-1"))[2]
-            seen_mechs += [m for m in ((*FIRST_MECHS, *mechs) if i == 0 else mechs) if m not in seen_mechs]
+            seen_mechs += [m for m in mechs if m not in seen_mechs]
             seen_parts |= set(parts)
             offered = seen_parts | chassis_parts(roots, seen_mechs)
             warriors += [p for p in pilots if p not in warriors]
@@ -294,15 +341,23 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path) -> dict
             rows.append({"stem": e.stem, "op_file": opname, "film": film, "purchase": buy})
         final = _film(mc1_root, data, FINAL[key])
         _put(data / "campaign" / f"{ce.KEYS[key]}.fit",
-             campaign_text(ce.DISPLAY[key], f"{final}.bik" if final else "", rows).encode("latin-1"))
+             campaign_text(ce.DISPLAY[key], f"{final}.bik" if final else "", shell.START[rows[0]["stem"]][0], rows).encode("latin-1"))
         report[key] = len(rows)
+    # last, so the roster keeps its order: the pilots a new campaign starts with, on no purchase list
+    warriors += [p for _, force in shell.START.values() for *_, p in force if p not in warriors]
     _pilots(data, roots, mfst, warriors)
+    known = data / "objects" / "mc1_variants.json"
+    if known.is_file():
+        report["prices"] = prices(mc1_root, mfst, data / "objects", json.loads(known.read_text(encoding="utf-8")), stock_root)
     art = Mc1Fst.open(mc1_root / "ART.FST")
 
     def read_art(stem: str):
         return next((art.read(n) for n in (f"data/art/logart/{stem}.tga", f"data/art/{stem}.tga") if art.has(n)), None)
-    faces = {f"mc1_{p}": _face(mfst.read(f"data/missions/warriors/{p}.fit").decode("latin-1")) for p in warriors}
-    report["shell_missing"] = shell.write(read_art, faces, briefings, data / "ui" / "shell")
+    # every warrior of MC1: pilots placed in a mission are on no purchase list
+    everyone = sorted({Path(e.name).stem.lower() for e in mfst.entries if e.name.lower().startswith("data/missions/warriors/pmw") and e.name.lower().endswith(".fit")})
+    faces = {f"mc1_{p}": _face(mfst.read(f"data/missions/warriors/{p}.fit").decode("latin-1")) for p in everyone}
+    report["shell_missing"] = shell.write(read_art, faces, briefings, data / "ui" / "shell",
+                                         json.loads(known.read_text(encoding="utf-8")) if known.is_file() else {})
     return report
 
 
