@@ -231,6 +231,7 @@ std::vector<mc2::career::Contract> LogisticsData::homeOffers()
 	double lightest = std::numeric_limits<double>::max();
 	for ( const auto& mech : inventory )
 		if ( !isVehicleUnit( mech.get() ) ) lightest = std::min( lightest, static_cast<double>( mech->getMaxWeight() ) );
+	if ( lightest == std::numeric_limits<double>::max() ) lightest = 0;   // no mech owned (vehicles only): no weight limit, the board entry grants the lance
 	auto maps = cr::baseMaps().listed;
 	const auto& packs = cr::packMaps().listed;   // empty until the background read is done
 	maps.insert( maps.end(), packs.begin(), packs.end() );
