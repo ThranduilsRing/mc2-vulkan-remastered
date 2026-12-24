@@ -31,16 +31,18 @@
 
 #pragma warning(push,3)
 
-#define NOMINMAX
+#if defined(_WIN32) && !defined(NOMINMAX)
+	#define NOMINMAX	// before gameos.hpp: the Windows SDK's min and max macros would break std::min and std::max
+#endif
 #include<math.h>
 #include<float.h>
 #include<time.h>
 #include<string.h>
-#include"platform_str.h"
+#include "platform_str.h" // shared string portability functions
 #include<memory.h>
 #include<stdio.h>
 #include<stdlib.h>
-#include"platform_stdlib.h"
+#include "platform_stdlib.h" // retain the platform's standard-library compatibility declarations
 #include<limits.h>
 #pragma warning(pop)
 

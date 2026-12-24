@@ -10,7 +10,6 @@ set(SOURCES ${SOURCES}
     mstring.cpp
     registeredclass.cpp
     filestream.cpp
-    filestreammanager.cpp
     memorystream.cpp
     stuff.cpp
     )

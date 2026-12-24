@@ -48,9 +48,6 @@ namespace gosFX
 		void 
 			BuildDefaults();
 
-		bool 
-			IsDataValid(bool fix_data=false);
-
 	//-------------------------------------------------------------------------
 	// FCurves
 	//

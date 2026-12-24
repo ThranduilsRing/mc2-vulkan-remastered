@@ -22,11 +22,6 @@ namespace Stuff {class Vector4D;}
 
 namespace Stuff {
 
-	class Vector4D;
-
-    bool Small_Enough(const Vector4D &v,Scalar e = SMALL);
-    bool Close_Enough(const Vector4D &v1, const Vector4D &v2, Scalar e = SMALL);
-
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~ Vector4D ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 	class Vector4D
@@ -83,27 +78,16 @@ namespace Stuff {
 					return (&x)[index];
 				}
 
-		friend bool
-			Small_Enough(const Vector4D &v,Scalar e/*=SMALL*/);
-		bool
-			operator!() const
-				{return Small_Enough(*this);}
-
 		//
-		// "Close-enough" comparison operators
+		// "Close-enough" comparison operators: the distance over all four
+		// components, squared, is at most SMALL
 		//
-		friend bool
-			Close_Enough(
-				const Vector4D &v1,
-				const Vector4D &v2,
-				Scalar e/*=SMALL*/
-			);
 		bool
 			operator==(const Vector4D& v) const
-				{return Close_Enough(*this,v);}
+				{return Vector4D().Subtract(*this,v).GetLengthSquared() <= SMALL;}
 		bool
 			operator!=(const Vector4D& v) const
-				{return !Close_Enough(*this,v);}
+				{return !(*this == v);}
 
 		//
 		// The following operators all assume that this points to the destination

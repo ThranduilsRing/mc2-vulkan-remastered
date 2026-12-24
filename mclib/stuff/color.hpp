@@ -49,30 +49,6 @@ namespace Stuff {
 	//##############    RGBColor    ############################################
 	//##########################################################################
 
-
-	bool Close_Enough(	const RGBColor &c1,
-				const RGBColor &c2,
-				Scalar e = SMALL
-			);
-
-	bool Close_Enough(
-				const RGBAColor &c1,
-				const RGBAColor &c2,
-				Scalar e = SMALL
-			);
-
-	bool Close_Enough(
-				const HSVColor &c1,
-				const HSVColor &c2,
-				Scalar e = SMALL
-			);
-
-	bool Close_Enough(
-				const HSVAColor &c1,
-				const HSVAColor &c2,
-				Scalar e = SMALL
-			);
-
 	class RGBColor
 	{
 		friend class RGBAColor;
@@ -95,19 +71,6 @@ namespace Stuff {
 			Scalar b
 		)
 			{red = r; green = g; blue = b;}
-
-		friend bool
-			Close_Enough(
-				const RGBColor &c1,
-				const RGBColor &c2,
-				Scalar e/* = SMALL*/
-			);
-		bool
-			operator==(const RGBColor &color) const
-				{Check_Object(this); return Close_Enough(*this, color, SMALL);}
-		bool
-			operator!=(const RGBColor &color) const
-				{Check_Object(this); return !Close_Enough(*this, color, SMALL);}
 
 		RGBColor&
 			operator=(const RGBColor &color)
@@ -201,19 +164,6 @@ namespace Stuff {
 			RGBColor(r, g, b)
 				{alpha = a;}
 
-		friend bool
-			Close_Enough(
-				const RGBAColor &c1,
-				const RGBAColor &c2,
-				Scalar e/* = SMALL*/
-			);
-		bool
-			operator==(const RGBAColor &color) const
-				{return Close_Enough(*this, color, SMALL);}
-		bool
-			operator!=(const RGBAColor &color) const
-				{return !Close_Enough(*this, color, SMALL);}
-
 		RGBAColor&
 			operator=(const RGBAColor &color)
 				{
@@ -300,19 +250,6 @@ namespace Stuff {
 			Scalar v
 		)
 			{hue = h; saturation = s; value = v;}
-
-		friend bool
-			Close_Enough(
-				const HSVColor &c1,
-				const HSVColor &c2,
-				Scalar e/* = SMALL*/
-			);
-		bool
-			operator==(const HSVColor &color) const
-				{Check_Object(this); return Close_Enough(*this, color, SMALL);}
-		bool
-			operator!=(const HSVColor &color) const
-				{Check_Object(this); return !Close_Enough(*this, color, SMALL);}
 
 		HSVColor&
 			operator=(const RGBColor &color);
@@ -403,19 +340,6 @@ namespace Stuff {
 		):
 			HSVColor(h, s, v)
 				{alpha = a;}
-
-		friend bool
-			Close_Enough(
-				const HSVAColor &c1,
-				const HSVAColor &c2,
-				Scalar e/* = SMALL*/
-			);
-		bool
-			operator==(const HSVAColor &color) const
-				{return Close_Enough(*this, color, SMALL);}
-		bool
-			operator!=(const HSVAColor &color) const
-				{return !Close_Enough(*this, color, SMALL);}
 
 		HSVAColor&
 			operator=(const RGBAColor &color)

@@ -54,9 +54,6 @@ namespace gosFX
 		void 
 			BuildDefaults();
 
-		bool 
-			IsDataValid(bool fix_data=false);
-
 		static PointLight__Specification*
 			Make(
 				Stuff::MemoryStream *stream,

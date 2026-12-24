@@ -1071,3 +1071,114 @@ TEST_CASE_FIXTURE(FrozenPlatform, "vfx_bounds/PointLight that was never started 
     light->Kill();
     delete light;
 }
+
+// ---- Stuff and gosFX pieces that the effect files and mission replay depend on ----
+
+TEST_CASE_FIXTURE(FrozenPlatform, "gosfx_file/the header is an 8-byte signature and version")
+{
+    Stuff::DynamicMemoryStream written(16);
+    gosFX::WriteGFXVersion(&written);
+    const std::vector<unsigned char> current{0x23, 0x58, 0x46, 0x47, 17, 0, 0, 0};
+    CHECK(streamBytes(written) == current);
+
+    auto checkRead = [](std::vector<unsigned char> file, int version) {
+        CAPTURE(version);
+        file.resize(12); // the header must not take the bytes that follow it
+        Stuff::MemoryStream reader(file.data(), static_cast<DWORD>(file.size()));
+        CHECK(gosFX::ReadGFXVersion(&reader) == version);
+        CHECK(reader.GetBytesUsed() == 8);
+    };
+    checkRead(current, 17);
+    checkRead({0x23, 0x58, 0x46, 0x47, 1, 0, 0, 0}, 1);
+    checkRead({0x23, 0x58, 0x46, 0x47, 16, 0, 0, 0}, 16);
+#if !defined(_ARMOR)
+    checkRead({0, 0, 0, 0, 17, 0, 0, 0}, 17); // a wrong signature is reported by armored builds only
+#endif
+}
+
+TEST_CASE_FIXTURE(FrozenPlatform, "stuff_random/a fill takes 250 numbers and adjusts 14 of them")
+{
+    const auto built = Stuff::Random::GetState(); // filled by the constructor, from the fixture's own seed
+
+    seed = 1;
+    Stuff::Random::Reseed(5); // this platform's gos_srand leaves the bound state alone
+    CHECK(seed == 0xC7C3DCD3u); // the state after exactly 250 gos_rand calls
+    const auto table = Stuff::Random::GetState();
+    CHECK(table.index == 0);
+    CHECK(table.draws == 0);
+    const int first[] = {7748, 12100, 16523, 23097};
+    for (int i = 0; i < 4; ++i) CHECK(table.numbers[i] == first[i]);
+    CHECK(table.numbers[249] == 25569);
+    const int adjusted[] = {24086, 14983, 7081, 3650, 1082, 739, 369, 251, 116, 54, 30, 8, 5, 3};
+    for (int k = 0; k < 14; ++k) {
+        CAPTURE(k);
+        CHECK(table.numbers[14 + 11 * k] == adjusted[k]);
+    }
+
+    // The constructor and Reseed fill alike.
+    seed = mc2_det_rng::hashMissionName("mc2_03");
+    Stuff::Random::Reseed(5);
+    CHECK(Stuff::Random::GetState() == built);
+}
+
+TEST_CASE_FIXTURE(FrozenPlatform, "stuff_random/the draw sequence is pinned and a refill keeps the draw count")
+{
+    seed = 1;
+    Stuff::Random::Reseed(5);
+    const auto fresh = Stuff::Random::GetState();
+    std::vector<int> drawn;
+    for (unsigned n = 1; n <= 600; ++n) {
+        drawn.push_back(Stuff::Random::GetInt());
+        CHECK(Stuff::Random::GetDrawCount() == n);
+        if (n == 250) { CHECK(Stuff::Random::GetState().index == 0); }
+    }
+    const int first[] = {12983, 31711, 19154, 32640, 7676};
+    for (int i = 0; i < 5; ++i) CHECK(drawn[i] == first[i]);
+    CHECK(drawn[147] == 31401); // the first draw whose partner wraps
+    CHECK(drawn[250] == 21172); // the second round
+    CHECK(drawn[599] == 14291);
+
+    seed = 1;
+    Stuff::Random::Reseed(5);
+    auto refilled = Stuff::Random::GetState();
+    CHECK(refilled.draws == 600);
+    refilled.draws = 0;
+    CHECK(refilled == fresh);
+
+    CHECK(Stuff::Random::GetFraction() == 12983.0f / 32768.0f);
+    CHECK(Stuff::Random::GetDrawCount() == 601);
+    unsigned outside = 0;
+    for (int i = 0; i < 10000; ++i) {
+        const float fraction = Stuff::Random::GetFraction();
+        if (!(fraction >= 0.0f && fraction < 1.0f)) ++outside;
+    }
+    CHECK(outside == 0);
+}
+
+TEST_CASE("stuff_vector/Vector4D equality allows a distance of 0.01 over all four components")
+{
+    auto check = [](const Stuff::Vector4D& a, const Stuff::Vector4D& b, bool equal) {
+        CHECK((a == b) == equal);
+        CHECK((b == a) == equal);
+        CHECK((a != b) == !equal);
+        CHECK((b != a) == !equal);
+    };
+    const Stuff::Vector4D zero(0.0f, 0.0f, 0.0f, 0.0f);
+    const Stuff::Vector4D some(1.0f, -2.0f, 3.0f, -4.0f);
+    check(some, some, true);
+    check(some, zero, false);
+    for (int axis = 0; axis < 4; ++axis) {
+        CAPTURE(axis);
+        auto with = [&](float value) { Stuff::Vector4D v(zero); v[axis] = value; return v; };
+        check(with(0.009f), zero, true);
+        check(with(0.01f), zero, true); // the limit itself
+        check(with(0.0101f), zero, false);
+        const auto broken = with(std::nanf(""));
+        check(broken, zero, false);
+        check(broken, broken, false);
+    }
+    // The sum over the components counts, not each one alone.
+    check({0.009f, 0.0f, 0.009f, 0.0f}, zero, false);
+    check({0.0049f, -0.0049f, 0.0049f, -0.0049f}, zero, true);
+    check({0.0051f, -0.0051f, 0.0051f, -0.0051f}, zero, false);
+}

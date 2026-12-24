@@ -112,29 +112,6 @@ void
 	m_twoSided = false;
 }
 
-
-
-//------------------------------------------------------------------------------
-//
-bool 
-	gosFX::PointLight__Specification::IsDataValid(bool fix_data)
-{
-
-	Check_Object(this);
-return	Effect__Specification::IsDataValid(fix_data);
-/*
-	m_red.SetCurve(1.0f);
-	m_green.SetCurve(1.0f);
-	m_blue.SetCurve(1.0f);
-	m_intensity.SetCurve(1.0f);
-
-	m_innerRadius.SetCurve(0.0f);
-	m_outerRadius.SetCurve(10.0f);
-
-	m_twoSided = false;
-*/
-}
-
 //------------------------------------------------------------------------------
 //
 void

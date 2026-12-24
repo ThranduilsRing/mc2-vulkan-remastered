@@ -2,7 +2,6 @@
 // Copyright (C) Microsoft Corporation. All rights reserved.                 //
 //===========================================================================//
 
-#include <memory>
 #include"stuffheaders.hpp"
 
 #if !defined(TOOLOS_HPP)
@@ -272,106 +271,4 @@ bool
 {
 	Check_Object(this);
 	return isOpen;
-}
-
-//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-//
-bool
-	Stuff::CreateDirectories(mc2::czstring directory_path)
-{
-
-    PAUSE(("")); // sebi
-	
-	if (directory_path == nullptr)
-		return false;
-
-	Check_Pointer(directory_path);
-
-
-	const char *start_position = directory_path;
-	const char *current_position = directory_path;
-
-	if (*current_position != '\\')
-	{
-	
-		if ((current_position + 1) != nullptr)
-		{
-			if((current_position + 2) != nullptr)
-			{
-				if ( *(current_position + 1) == ':' && *(current_position + 2) == '\\')
-				{
-					current_position += 2;
-				}
-			}
-		}
-	}
-
-	if (*current_position != '\\')
-		return false;
-
-
-	while((current_position != nullptr))
-	{
-		//make a substring with the path...
-		const char *next_slash;
-		next_slash = strchr( current_position + 1, '\\' );
-
-		std::unique_ptr<char[]> newStringOwner;
-		char *new_string = nullptr;
-
-		if (next_slash == nullptr)
-		{
-			//copy the whole string
-			size_t length = strlen(start_position)+1;
-			newStringOwner = std::make_unique_for_overwrite<char[]>(length);
-			new_string = newStringOwner.get();
-			Check_Pointer(new_string);
-
-			Str_Copy(new_string, start_position, length);
-		}
-		else
-		{
-
-			if (next_slash - current_position == 0)
-			{
-				return false;
-			}
-			if (next_slash - current_position == 1)
-			{
-				return false;
-			}
-
-			//copy the sub string
-			size_t length = next_slash - start_position;
-			newStringOwner = std::make_unique_for_overwrite<char[]>(length+1);
-			new_string = newStringOwner.get();
-			Check_Pointer(new_string);
-
-			strncpy(new_string, start_position, length);
-
-			new_string[length] = '\0';
-
-		}
-
-		Verify(new_string != nullptr);
-
-		
-		if (!gos_DoesFileExist(new_string))
-		{
-			gos_CreateDirectory(new_string);
-		}
-
-
-
-		Check_Pointer(new_string);
-		newStringOwner.reset();
-
-		current_position = next_slash;
-	}
-
-
-
-
-	return true;
-	
 }

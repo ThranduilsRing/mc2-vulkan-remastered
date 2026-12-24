@@ -204,33 +204,6 @@ bool
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 //
-RegisteredClass__ClassData*
-	RegisteredClass__ClassData::FindClassData(mc2::czstring name)
-{
-	Check_Object(this);
-	if (!S_stricmp(className, name))
-	{
-		return this;
-	}
-
-	RegisteredClass__ClassData *class_data = firstChildClass;
-	RegisteredClass__ClassData *result = nullptr;
-	while (class_data)
-	{
-		Check_Object(class_data);
-		result = class_data->FindClassData(name);
-		if (result)
-		{
-			Check_Object(result);
-			return result;
-		}
-		class_data = class_data->nextSiblingClass;
-	}
-	return result;
-}
-
-//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-//
 void
 	RegisteredClass__ClassData::DeriveClass(RegisteredClass__ClassData* child)
 {

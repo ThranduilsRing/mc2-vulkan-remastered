@@ -195,7 +195,7 @@
    "LG08": 10,
    "LG09": 2,
    "LG10": 7,
-   "LG11": 36,
+   "LG11": 30,
    "LG12a": 35,
    "LG12b": 6,
    "LG13": 15,
@@ -2801,19 +2801,15 @@
   "mclib/gosfx/card.cpp": {
    "LG03": 4
   },
-  "mclib/gosfx/card.hpp": {},
   "mclib/gosfx/cardcloud.cpp": {
    "LG03": 4
   },
-  "mclib/gosfx/cardcloud.hpp": {},
   "mclib/gosfx/debriscloud.cpp": {
    "LG03": 4
   },
-  "mclib/gosfx/debriscloud.hpp": {},
   "mclib/gosfx/effect.cpp": {
    "LG03": 6
   },
-  "mclib/gosfx/effect.hpp": {},
   "mclib/gosfx/effectcloud.cpp": {
    "LG03": 7
   },
@@ -2826,7 +2822,6 @@
    "LG05": 3
   },
   "mclib/gosfx/fcurve.hpp": {},
-  "mclib/gosfx/gosfx.cpp": {},
   "mclib/gosfx/gosfx.hpp": {
    "LG14": 1
   },
@@ -2835,11 +2830,9 @@
   "mclib/gosfx/particlecloud.cpp": {
    "LG03": 2
   },
-  "mclib/gosfx/particlecloud.hpp": {},
   "mclib/gosfx/pertcloud.cpp": {
    "LG03": 4
   },
-  "mclib/gosfx/pertcloud.hpp": {},
   "mclib/gosfx/pointcloud.cpp": {
    "LG03": 4
   },
@@ -2847,7 +2840,6 @@
   "mclib/gosfx/pointlight.cpp": {
    "LG03": 4
   },
-  "mclib/gosfx/pointlight.hpp": {},
   "mclib/gosfx/shape.cpp": {
    "LG03": 4
   },
@@ -2859,21 +2851,17 @@
   "mclib/gosfx/shardcloud.cpp": {
    "LG03": 4
   },
-  "mclib/gosfx/shardcloud.hpp": {},
   "mclib/gosfx/singleton.cpp": {
    "LG03": 2
   },
-  "mclib/gosfx/singleton.hpp": {},
   "mclib/gosfx/spinningcloud.cpp": {
    "LG03": 2
   },
-  "mclib/gosfx/spinningcloud.hpp": {},
   "mclib/gosfx/tube.cpp": {
    "LG03": 4,
    "LG10": 1,
    "LG18": 2
   },
-  "mclib/gosfx/tube.hpp": {},
   "mclib/gvactor.cpp": {
    "LG03": 2,
    "LG05": 2,
@@ -3367,19 +3355,11 @@
   "mclib/static_light_row_guard.h": {},
   "mclib/stock_lamp_definition.h": {},
   "mclib/stuff/angle.hpp": {},
-  "mclib/stuff/armoroff.hpp": {},
   "mclib/stuff/armoron.hpp": {
    "LG12a": 1
   },
-  "mclib/stuff/color.cpp": {},
-  "mclib/stuff/color.hpp": {},
   "mclib/stuff/filestream.cpp": {
-   "LG03": 2,
-   "LG11": 4
-  },
-  "mclib/stuff/filestream.hpp": {},
-  "mclib/stuff/filestreammanager.cpp": {
-   "LG11": 2
+   "LG03": 2
   },
   "mclib/stuff/glmstream.hpp": {},
   "mclib/stuff/marray.hpp": {},
@@ -3398,21 +3378,17 @@
   "mclib/stuff/random.cpp": {
    "LG03": 1
   },
-  "mclib/stuff/random.hpp": {},
   "mclib/stuff/registeredclass.cpp": {
    "LG03": 2
   },
-  "mclib/stuff/registeredclass.hpp": {},
   "mclib/stuff/scalar.cpp": {},
   "mclib/stuff/scalar.hpp": {
    "LG13": 1
   },
-  "mclib/stuff/stuff.cpp": {},
   "mclib/stuff/stuff.hpp": {
    "LG14": 2
   },
   "mclib/stuff/stuffheaders.hpp": {},
-  "mclib/stuff/style.cpp": {},
   "mclib/stuff/style.hpp": {
    "LG10": 1,
    "LG12a": 5
@@ -3423,7 +3399,6 @@
   "mclib/stuff/vector4d.cpp": {
    "LG12a": 1
   },
-  "mclib/stuff/vector4d.hpp": {},
   "mclib/tacmap.cpp": {},
   "mclib/tacmap.h": {},
   "mclib/tacmap_footprint.h": {},

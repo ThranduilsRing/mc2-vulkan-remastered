@@ -15,23 +15,6 @@
 const RGBColor
 	RGBColor::Unassigned(-1.0f, -1.0f, -1.0f);
 
-//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-// (friend)
-bool
-	Stuff::Close_Enough(
-		const RGBColor &c1,
-		const RGBColor &c2,
-		Scalar e	// = SMALL
-	)
-{
-	Check_Object(&c1);
-	Check_Object(&c2);
-	return
-		Close_Enough(c1.red, c2.red, e)
-		 && Close_Enough(c1.green, c2.green, e)
-		 && Close_Enough(c1.blue, c2.blue, e);
-}
-
 //
 //###########################################################################
 //###########################################################################
@@ -156,24 +139,6 @@ void
 const RGBAColor
 	RGBAColor::Unassigned(-1.0f, -1.0f, -1.0f, -1.0f);
 
-//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-// (friend)
-bool
-	Stuff::Close_Enough(
-		const RGBAColor &c1,
-		const RGBAColor &c2,
-		Scalar e	// = SMALL
-	)
-{
-	Check_Object(&c1);
-	Check_Object(&c2);
-	return
-		Close_Enough(c1.red, c2.red, e)
-		 && Close_Enough(c1.green, c2.green, e)
-		 && Close_Enough(c1.blue, c2.blue, e)
-		 && Close_Enough(c1.alpha, c2.alpha, e);
-}
-
 //
 //###########################################################################
 //###########################################################################
@@ -214,23 +179,6 @@ void
 //
 const HSVColor
 	HSVColor::Unassigned(-1.0f, -1.0f, -1.0f);
-
-//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-// (friend)
-bool
-	Stuff::Close_Enough(
-		const HSVColor &c1,
-		const HSVColor &c2,
-		Scalar e	// = SMALL
-	)
-{
-	Check_Object(&c1);
-	Check_Object(&c2);
-	return
-		Close_Enough(c1.hue, c2.hue, e)
-		 && Close_Enough(c1.saturation, c2.saturation, e)
-		 && Close_Enough(c1.value, c2.value, e);
-}
 
 //
 //###########################################################################
@@ -337,24 +285,6 @@ void
 
 const HSVAColor
 	HSVAColor::Unassigned(-1.0f, -1.0f, -1.0f, -1.0f);
-
-//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-// (friend)
-bool
-	Stuff::Close_Enough(
-		const HSVAColor &c1,
-		const HSVAColor &c2,
-		Scalar e	// = SMALL
-	)
-{
-	Check_Object(&c1);
-	Check_Object(&c2);
-	return
-		Close_Enough(c1.hue, c2.hue, e)
-		 && Close_Enough(c1.saturation, c2.saturation, e)
-		 && Close_Enough(c1.value, c2.value, e)
-		 && Close_Enough(c1.alpha, c2.alpha, e);
-}
 
 //
 //###########################################################################

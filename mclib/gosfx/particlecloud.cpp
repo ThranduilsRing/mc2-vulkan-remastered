@@ -179,56 +179,6 @@ void
 
 }
 
-
-//------------------------------------------------------------------------------
-//
-bool 
-	gosFX::ParticleCloud__Specification::IsDataValid(bool fix_data)
-{
-
-	Check_Object(this);
-	Stuff::Scalar min,max;
-	  m_pLifeSpan.ExpensiveComputeRange(&min,&max);
-	  if(min<0.0f) 
-	  {
-		if(fix_data)
-		{
-		m_pLifeSpan.m_ageCurve.SetCurve(1.0f);
-		m_pLifeSpan.m_seeded = false;
-		m_pLifeSpan.m_seedCurve.SetCurve(1.0f);
-		PAUSE(("Warning: Curve \"pLifeSpan\" in Effect \"%s\" Is Out of Range and has been Reset",static_cast<char *>(m_name)));
-
-		}
-		else
-		return false;
-	  }
-	 
-	  m_startingPopulation.ExpensiveComputeRange(&min,&max);
-	  if(min<0.0f) {
-			if(fix_data)
-			{
-				m_startingPopulation.SetCurve(0.0f);
-				PAUSE(("Warning: Curve \"startingPopulation\" in Effect \"%s\" Is Out of Range and has been Reset",static_cast<char *>(m_name)));
-
-			}
-			else
-				return false;
-      }
-	
-	if(m_maxParticleCount<1) {
-		if(fix_data)
-		{
-			m_maxParticleCount=1;
-			PAUSE(("Warning: Value \"maxParticleCount\" in Effect \"%s\" Is Out of Range and has been Reset",static_cast<char *>(m_name)));
-
-		}
-		else
-			return false;
-    }
-	
-	return	Effect__Specification::IsDataValid(fix_data);
-}
-
 //------------------------------------------------------------------------------
 //
 void

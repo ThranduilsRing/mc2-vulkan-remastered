@@ -77,7 +77,6 @@ add_library(mc2_tglloader STATIC
     "${CMAKE_SOURCE_DIR}/mclib/stuff/mstring.cpp"
     "${CMAKE_SOURCE_DIR}/mclib/stuff/registeredclass.cpp"
     "${CMAKE_SOURCE_DIR}/mclib/stuff/filestream.cpp"
-    "${CMAKE_SOURCE_DIR}/mclib/stuff/filestreammanager.cpp"
     "${CMAKE_SOURCE_DIR}/mclib/stuff/memorystream.cpp"
     "${CMAKE_SOURCE_DIR}/mclib/stuff/style.cpp"
     "${CMAKE_SOURCE_DIR}/mclib/stuff/stuff.cpp"
