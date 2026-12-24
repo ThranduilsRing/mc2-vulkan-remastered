@@ -36,6 +36,12 @@ constexpr bool dropsWithdrawMark(bool withdrawing, bool engaged, bool moraleBrok
 constexpr bool techBrainCountsContacts(bool authoredPursuit, bool withdrawing) { return authoredPursuit || withdrawing; }
 constexpr bool techBrainMoraleStepRuns(int candidates, bool withdrawing) { return candidates > 0 || withdrawing; }
 
+// The layer withdraws the unit: its retreat mark is set, morale is still broken (once it recovered the plan resumes its order) and the
+// order is the layer's own move or none (at the post).
+constexpr bool layerWithdrawsUnit(bool marked, bool moraleBroken, bool ownMoveOrder, bool noOrder) {
+	return marked && moraleBroken && techBrainEngaged(false, true, ownMoveOrder, noOrder);
+}
+
 // Goal plan (runBrain): with the TechBrain option the plan's repeat of the order the unit already follows is not written again. A
 // written order is a new order and keeps techBrainThink from acting that step; stock AI keeps writing it (its steps stay as they are).
 // While the layer withdraws the unit (its retreat order, or at the post) the plan writes nothing, so the retreat order is not replaced.
