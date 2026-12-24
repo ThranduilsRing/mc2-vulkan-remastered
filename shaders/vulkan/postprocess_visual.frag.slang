@@ -6,7 +6,7 @@
 // See SLANG-CONVERT batch 02.
 
 [[vk::binding(0, 0)]] Sampler2D<float4> sceneTex;
-[[vk::binding(1, 0)]] Sampler2D<uint4> objectIdTex;
+[[vk::binding(1, 0)]] Sampler2D<uint> objectIdTex;   // one component, as the R32ui id image; <uint4> compiled to Rgba32ui
 
 struct Params
 {
