@@ -1,5 +1,5 @@
 """py -3 -m tools.mw4_convert info <install> | heights <install> <map> --out <npz> | survey <install>
-   | mission <install> <map> --mc2 <MC2 install> --mods <mods folder> [--mech <mech>] [--lance 1] [--enemies 1]
+   | mission <install> <map> --mc2 <MC2 install> --mods <mods folder> [--mech <mech>] [--mechs a,b,..] [--row] [--lance 1] [--enemies 1]
    | mech <install> <mech> --mc2 <MC2 install> --mods <mods folder>
    | table <install> --mc2 <MC2 install> --out <TABLE.md>
 
@@ -112,17 +112,21 @@ def cmd_mission(a):
     stem = mission.stem_of(name)
     stock = Install(a.mc2)
     chassis = None
-    if a.mech:
+    mechs = [m.lower() for m in ([a.mech] if a.mech else []) + (a.mechs.split(",") if a.mechs else [])]
+    if mechs:
         try:
-            mission.require_files(a.mods, a.mech, stock)
-            number = a.mech_object
-            if number is None:
-                number = mission.object_number(
-                    mission.object2_count(stock.read("data/objects/object2.pak")[0]),
-                    mission.chassis_ids(a.mods, (mission.stem_of(a.mech.lower()),)), "mw4:" + a.mech.lower())
+            deps = tuple(mission.stem_of(m) for m in mechs)
+            for m in mechs:
+                mission.require_files(a.mods, m, stock)
+            ids = mission.chassis_ids(a.mods, deps)
+            count = mission.object2_count(stock.read("data/objects/object2.pak")[0])
+            chassis = []
+            for m in mechs:
+                number = a.mech_object if a.mech_object is not None and len(mechs) == 1 else mission.object_number(
+                    count, ids, "mw4:" + m)
+                chassis.append((mission.stem_of(m), number))
         except (mission.MissionError, FileNotFoundError) as x:
             raise SystemExit("refused: %s" % x)
-        chassis = (mission.stem_of(a.mech.lower()), number)
     core = open_vbd(Path(a.install) / "RESOURCE" / "core.mw4")
     if mission.chirality(read_armature(core, "argus")) != 1:
         raise SystemExit("refused: the skeleton does not show a right-handed MW4 world")
@@ -145,13 +149,13 @@ def cmd_mission(a):
     files, pak, report = mission.build(
         raster, ground, materials, stem, "MW4 " + name,
         stock.read("data/missions/mc2_01.pak")[0], stock.read("data/missions/mc2_01.fit")[0],
-        chassis, a.lance, a.enemies, a.foe_bearing, placed)
+        chassis, max(a.lance, len(mechs)) if a.row else a.lance, a.enemies, a.foe_bearing, placed, a.row)
     out = Path(a.mods) / stem
     mission.write(out, stem, files, pak)
     report["sha256"] = _sha256(out)
     print(json.dumps(report, indent=1))
-    if chassis:
-        print("mech=%s object_number=%d variant=%d" % (a.mech.lower(), chassis[1], mission.VARIANT))
+    for m, (_, number) in zip(mechs, chassis or ()):
+        print("mech=%s object_number=%d variant=%d" % (m, number, mission.VARIANT))
     if placed:
         r = placed["report"]
         print("placed=%d table=%d difference=%d models=%d blocked_cells=%d missing=%s" % (
@@ -297,7 +301,9 @@ def main(argv=None):
     p.add_argument("--mech-object", type=int,
                    help="its object number; default: computed from object2.pak and the chassis mods in --mods "
                         "(the game log's [PACKAGE_CHASSIS] line shows the real one)")
-    p.add_argument("--lance", type=int, default=1, choices=range(1, mission.PLAYERS + 1), help="player mechs")
+    p.add_argument("--mechs", help="comma list of converted mechs: one for each of the first player units (S9)")
+    p.add_argument("--row", action="store_true", help="the player units stand in one east-west row (up to 10), the camera at its middle")
+    p.add_argument("--lance", type=int, default=1, choices=range(1, 11), help="player mechs (up to %d unless --row)" % mission.PLAYERS)
     p.add_argument("--enemies", type=int, default=1, choices=range(1, 4), help="stock enemy mechs")
     p.add_argument("--foe-bearing", type=float, default=0.0,
                    help="degrees south of east where the first enemy stands (a scripted run aims along it)")

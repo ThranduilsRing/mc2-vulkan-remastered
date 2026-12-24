@@ -201,6 +201,22 @@ def test_objective_can_complete_the_fit_has_its_version_block_and_counts(tmp_pat
     assert fit["part2"]["objectnumber"] == 1  # the others stay what the template had
 
 
+def test_a_row_of_units_each_with_its_own_mech_the_middle_one_first(tmp_path):
+    open_cells = np.ones((60, 60), bool)
+    players, foes, _ = mission.pick_spots(open_cells, 1, 4, row=True)
+    assert len({r for r, _ in players}) == 1 and sorted(c - min(c for _, c in players) for _, c in players) == [0, 2, 4, 6]
+    assert players[0][1] == sorted(c for _, c in players)[2]  # the middle of four: the camera starts on the first unit
+    chassis = [("mw4_a", 1188), ("mw4_b", 1189), ("mw4_c", 1190)]
+    files, pak, rep = mission.build(raster(), None, None, "mw4_x", "MW4 x", *template(tmp_path), chassis=chassis,
+                                    lance=4, enemies=1, row=True)
+    fit = fit_sections(files["data/missions/mw4_x.fit"])
+    assert [(fit["part%d" % i]["objectnumber"], fit["part%d" % i]["csvfile"]) for i in (1, 2, 3)] == [
+        (1188, "mw4_a"), (1189, "mw4_b"), (1190, "mw4_c")]
+    assert fit["part4"]["objectnumber"] == 1  # the fourth keeps the template's mech
+    assert json.loads(files["mod.json"])["dependencies"] == ["mw4_a", "mw4_b", "mw4_c"]
+    assert fit["cameras"]["positionx"] == pytest.approx(fit["part1"]["positionx"])
+
+
 def test_object_number_follows_the_sorted_chassis_ids(tmp_path):
     chassis_mod(tmp_path, "argus")
     chassis_mod(tmp_path, "zeta", "howto:boxwalker", stem="mw4_zeta")  # a pick, never named: not mounted

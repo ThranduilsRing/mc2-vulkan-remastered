@@ -152,10 +152,14 @@ def terrain_types(materials, ground, n, side_m):
     return lut[materials[np.ix_(k, k)]], table
 
 
-def pick_spots(open_cells, enemies=3, lance=PLAYERS, near_wu=1500.0, far_wu=3000.0, level=None, foe_deg=0.0):
+ROW_STEP = 2  # cells between two units of a row (S9)
+
+
+def pick_spots(open_cells, enemies=3, lance=PLAYERS, near_wu=1500.0, far_wu=3000.0, level=None, foe_deg=0.0, row=False):
     """Player cells near the map centre and enemy cells 300 to 600 m away, all in the largest region
     and, where the map has room for it, on `level` ground. The first enemy lies `foe_deg` degrees south of
-    east (the lattice angle, rows run south), the others evenly round the circle."""
+    east (the lattice angle, rows run south), the others evenly round the circle. `row`: the players stand in
+    one east-west row, ROW_STEP cells apart, the unit in the middle first (the game's camera starts on the first unit)."""
     lab, sizes = regions(open_cells)
     if len(sizes) < 2:
         raise MissionError("no passable cell")
@@ -173,6 +177,19 @@ def pick_spots(open_cells, enemies=3, lance=PLAYERS, near_wu=1500.0, far_wu=3000
     start = cells[np.argmin(((cells - mid) ** 2).sum(1))]
     d = np.hypot(*(cells - start).T)
     players = [start]
+    if row:
+        span = np.arange(lance) * ROW_STEP
+        w = room.shape[1] - span[-1]
+        ok = room[:, :w].copy()
+        for k in span:
+            ok &= room[:, k:k + w]
+        found = np.argwhere(ok)
+        if not len(found):
+            raise MissionError("no open row of %d units" % lance)
+        start = found[np.argmin(((found - mid) ** 2).sum(1))]
+        d = np.hypot(*(cells - start).T)
+        players = [start + (0, int(k)) for k in span]
+        players = [players[lance // 2], *players[:lance // 2], *players[lance // 2 + 1:]]
     for p in cells[np.argsort(d, kind="stable")]:
         if len(players) == lance:
             break
@@ -325,8 +342,8 @@ def mission_fit(template, stem, title, n, players, foes, chassis=None):
             i, profile, brain))
         part = re.sub(r"^\[Part\d+\]", "[Part%d]" % i, t["part2" if mine else "part6"])
         values = {"Pilot": i, "PositionX": px, "PositionY": py, "SquadNum": i, "AlternativeStartIndex": 0}
-        if chassis and i == 1:
-            values.update(ObjectNumber=chassis[1], CSVFile='"%s"' % chassis[0], VariantNumber=VARIANT)
+        if chassis and i <= len(chassis):
+            values.update(ObjectNumber=chassis[i - 1][1], CSVFile='"%s"' % chassis[i - 1][0], VariantNumber=VARIANT)
         out.append(edit(part, values))
     fx, fy = cell_world(*foes[0], n)
     goal = edit(t["team0objective1"], {
@@ -356,15 +373,18 @@ def _tga(rgb):
 
 
 def build(raster, ground, materials, stem, title, template_pak, template_fit, chassis=None, lance=PLAYERS,
-          enemies=3, foe_deg=0.0, placed=None):
+          enemies=3, foe_deg=0.0, placed=None, row=False):
     """({relative path: bytes}, pak, report) of the whole mod; no file is written.
     `ground`/`materials` None: the map's own images could not be read, the ground is PLAIN_GROUND.
-    `chassis`: (converted mech mod, object number) for the first player unit.
+    `chassis`: (converted mech mod, object number), or a list of them: one for each of the first player units.
+    `row`: the player units stand in one east-west row, the middle one first.
     `placed`: place_props() of the map's buildings and props: their cells are blocked, their records and files join."""
     from tools.mapgen.move_writer import build_move, validate_move
     from tools.mission_codec import encode_objects, packet
     from tools.pak_append import PacketRecord, make_zlib_payload
     n = raster.n
+    if chassis and isinstance(chassis[0], str):
+        chassis = [chassis]
     if raster.holes:
         raise MissionError("map has %d holes" % raster.holes)
     if raster.heights.shape != (n, n) or not np.isfinite(raster.heights).all():
@@ -379,7 +399,7 @@ def build(raster, ground, materials, stem, title, template_pak, template_fit, ch
     if placed:
         flags[placed["blocked"] & ((flags & mw4map.PASSABLE) != 0)] = BLOCKED
     open_cells = (flags & mw4map.PASSABLE) != 0
-    players, foes, _ = pick_spots(open_cells, enemies, lance, level=level_cells(raster.heights), foe_deg=foe_deg)
+    players, foes, _ = pick_spots(open_cells, enemies, lance, level=level_cells(raster.heights), foe_deg=foe_deg, row=row)
     colour = colour_map(ground, n, raster.side_m)
     movement = build_move(flags)
     move = validate_move(movement, n * CELLS)
@@ -398,7 +418,7 @@ def build(raster, ground, materials, stem, title, template_pak, template_fit, ch
              "data/campaign/%s.fit" % stem: campaign_fit(stem).encode("ascii"),
              "mod.json": (json.dumps({
                  "schema": "mc2-mod/1", "id": stem, "name": title, "version": "1.0.0", "type": "campaign",
-                 "dependencies": [chassis[0]] if chassis else [],
+                 "dependencies": [c[0] for c in chassis] if chassis else [],
                  "description": "Converted on this PC from the player's own files. Do not share."},
                  indent=2) + "\n").encode("ascii")}
     report = {"stem": stem, "n": n, "side_m": raster.side_m, "holes": raster.holes,
