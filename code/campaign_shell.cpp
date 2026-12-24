@@ -2,7 +2,9 @@
 // Every price, limit and refusal comes from LogisticsData; this file decides nothing about the game.
 #include "campaign_shell.h"
 #include <cmath>
+#include <ctime>
 #include <map>
+#include <optional>
 #include <utility>
 #include "logisticsscreen.h"
 #include "logisticsdata.h"
@@ -27,6 +29,9 @@
 #include "mc2fmt.h"
 #include "utils/mc2log.h"
 #include "texture_assets.h"
+#include "mc2movie.h"
+#include "paths.h"
+#include "../GameOS/gameos/ui_texture.h"
 #include "../GuiRuntime/GuiRuntime.h"
 #include "../res/resource.h"
 
@@ -74,7 +79,7 @@ void addPilot( Row& r, LogisticsPilot* p )
 	r.value["kills"] = std::to_string( p->getMechKills() + p->getVehicleKills() + p->getInfantryKills() );
 }
 
-void addVariant( Row& r, LogisticsVariant* v )
+void addVariant( Row& r, LogisticsVariant* v, const std::string& bullet )
 {
 	r.variant = v;
 	r.value["mech"] = v->getName();
@@ -86,11 +91,24 @@ void addVariant( Row& r, LogisticsVariant* v )
 	r.value["speed"] = std::to_string( v->getSpeed() );
 	r.value["jump"] = std::to_string( v->getJumpRange() );
 	r.value["class"] = v->getMechClass();
+	r.value["variant"] = std::to_string( v->getFileID() );
 	LogisticsComponent* parts[256];
 	long count = 256;
 	std::string& payload = r.value["payload"];
-	if ( 0 == v->getComponents( count, parts ) )
-		for ( long i = 0; i < count; ++i ) payload.append( parts[i]->getName() ).append( "\n" );
+	if ( 0 != v->getComponents( count, parts ) ) return;
+	for ( long i = 0; i < count; ++i ) payload.append( parts[i]->getName() ).append( "\n" );
+	std::vector<std::pair<std::string, int>> kinds;   // "4 SR Missile Pack", as the original's shop writes it
+	for ( long i = 0; i < count; ++i )
+		if ( const auto same = std::ranges::find( kinds, std::string( parts[i]->getName() ), &std::pair<std::string, int>::first ); same != kinds.end() ) ++same->second;
+		else kinds.emplace_back( parts[i]->getName(), 1 );
+	for ( const auto& [name, many] : kinds ) r.value["counted"].append( std::to_string( many ) ).append( " " ).append( name ).append( "\n" );
+	// The same by reach, weakest first, as the original lists them: short, medium, long, and what is no weapon.
+	std::ranges::stable_sort( parts, parts + count, {}, &LogisticsComponent::getDamage );
+	for ( long i = 0; i < count; ++i )
+	{
+		const int reach = parts[i]->isWeapon() ? std::clamp<int>( parts[i]->getRangeType(), 0, 2 ) : 3;
+		r.value[std::array{ "short", "medium", "long", "other" }[reach]].append( bullet ).append( parts[i]->getName() ).append( "\n" );
+	}
 }
 
 class Screen final : public LogisticsScreen
@@ -120,30 +138,25 @@ public:
 		if ( name_ == "result" && page_.salvage ) settle();
 		if ( page_.music >= 0 ) soundSystem->playDigitalMusic( page_.music );
 		else if ( name_ != "result" ) soundSystem->playDigitalMusic( ld->getCurrentMissionTune().value_or( -1 ) );
+		drag_ = {};
+		focus_.reset();
+		film_.reset();
+		if ( !page_.start.empty() && shown( page_.startShow, look() ) ) act( page_.start );
 	}
-	void end() override { status = DONE; camera_.setMech( nullptr ); shownModel_.clear(); }   // a finished page draws nothing behind the next screen
+	void end() override { status = DONE; film_.reset(); camera_.setMech( nullptr ); shownModel_.clear(); }   // a finished page draws nothing behind the next screen
 
 	void update() override
 	{
 		userInput->setMouseCursor( mState_NORMAL );
 		userInput->mouseOn();
 		if ( status != RUNNING || !place() ) return;
-		if ( const long wheel = userInput->getMouseWheelDelta() )
-			for ( const Item& it : page_.items )
-				if ( ( it.kind == Kind::List || it.kind == Kind::Text ) && !it.name.empty() && over( it, 0, 0 ) )
-					scroll_[it.name] += wheel > 0 ? -1 : 1;
+		if ( const long wheel = userInput->getMouseWheelDelta() ) turnWheel( wheel > 0 ? -1 : 1 );
 		if ( !shownModel_.empty() ) camera_.update();
-		if ( !userInput->isLeftClick() ) return;
-		// Topmost first: later items lie over earlier ones.
-		for ( auto i = page_.items.rbegin(); i != page_.items.rend(); ++i )
-		{
-			if ( !i->row.empty() || !shown( i->show, look() ) ) continue;
-			if ( i->kind == Kind::List )
-			{
-				if ( clickList( *i ) ) return;
-			}
-			else if ( !i->action.empty() && over( *i, 0, 0 ) ) { act( i->action ); return; }
-		}
+		if ( film_ ) film_->update();
+		if ( !drag_.from.empty() ) { follow(); return; }
+		if ( keys() ) return;
+		if ( userInput->isRightClick() ) rightClick();
+		else if ( userInput->isLeftClick() ) click();
 	}
 
 	void render() override { render( 0, 0 ); }
@@ -156,9 +169,133 @@ public:
 		if ( !page_.background.empty() ) image( page_.background, fit_.at( 0, 0, static_cast<float>( page_.width ), static_cast<float>( page_.height ) ) );
 		for ( const Item& it : page_.items )
 			if ( it.row.empty() && shown( it.show, look() ) ) draw( it, 0, 0, nullptr );
+		if ( focus_ ) frame( *focus_ );
+		if ( drag_.moving )
+		{
+			const float side = 32 * fit_.scale;
+			image( expand( drag_.art, look( &drag_.row ) ), { mouseX_ - side / 2, mouseY_ - side / 2, side, side } );
+		}
 	}
 
 private:
+	// ---- mouse, keys and pad (the pad arrives as keys and pointer) ----
+	void click()
+	{
+		// Topmost first: later items lie over earlier ones.
+		for ( auto i = page_.items.rbegin(); i != page_.items.rend(); ++i )
+		{
+			if ( !i->row.empty() || !shown( i->show, look() ) ) continue;
+			if ( i->kind == Kind::List )
+			{
+				if ( clickList( *i ) ) return;
+			}
+			else if ( !i->action.empty() && over( *i, 0, 0 ) ) { act( i->action ); return; }
+		}
+	}
+
+	// Calls to( list, entry, its index, x, y ) for every entry in sight, the topmost list first, until one returns true.
+	template <class To> bool eachEntry( To&& to )
+	{
+		for ( auto i = page_.items.rbegin(); i != page_.items.rend(); ++i )
+		{
+			if ( i->kind != Kind::List || !i->row.empty() || !shown( i->show, look() ) ) continue;
+			const auto all = rows( i->source );
+			for ( std::size_t n = 0; n < all.size(); ++n )
+				if ( long x = 0, y = 0; cell( *i, n, all.size(), x, y ) && to( *i, all[n], n, x, y ) ) return true;
+		}
+		return false;
+	}
+
+	// A list or a text scrolls when it has a name; a text inside a list keeps its place per entry.
+	void turnWheel( long by )
+	{
+		const bool inside = eachEntry( [&]( const Item& list, const Row& r, std::size_t n, long x, long y ) {
+			for ( const Item& it : page_.items )
+				if ( it.row == list.name && it.kind == Kind::Text && !it.name.empty() && over( it, x, y ) && shown( it.show, look( &r ) ) )
+				{
+					long& s = scroll_[it.name + "#" + std::to_string( n )];
+					const long before = s;
+					s = std::clamp( s + by, 0L, std::max( 0L, lastLine_[it.name + "#" + std::to_string( n )] ) );
+					return s != before;   // at its end the list itself moves on
+				}
+			return false; } );
+		if ( inside ) return;
+		for ( const Item& it : page_.items )
+			if ( it.row.empty() && ( it.kind == Kind::List || it.kind == Kind::Text ) && !it.name.empty() && over( it, 0, 0 ) && shown( it.show, look() ) ) scroll_[it.name] += by;
+	}
+
+	void rightClick()
+	{
+		eachEntry( [&]( const Item& list, const Row& r, std::size_t, long x, long y ) {
+			if ( list.right.empty() || !over( list.rowW, list.rowH, x, y ) ) return false;
+			pick( r );
+			act( list.right );
+			return true; } );
+	}
+
+	// The button is down on an entry: it follows the mouse, or was only clicked.
+	void follow()
+	{
+		if ( std::hypot( mouseX_ - drag_.x, mouseY_ - drag_.y ) > 4 * fit_.scale ) drag_.moving = true;
+		if ( userInput->getMouseLeftButtonState() == MC2_MOUSE_DOWN ) return;
+		const Drag was = std::exchange( drag_, {} );
+		if ( !was.moving ) { if ( !was.again.empty() ) act( was.again ); return; }
+		for ( auto i = page_.items.rbegin(); i != page_.items.rend(); ++i )
+		{
+			const std::string_view what = dropAction( i->drop, was.from );
+			if ( what.empty() || !i->row.empty() || !over( *i, 0, 0 ) || !shown( i->show, look() ) ) continue;
+			// Let go on a unit, the thing goes to that unit.
+			eachEntry( [&]( const Item& list, const Row& r, std::size_t, long x, long y ) {
+				if ( &list != &*i || !r.mech || !over( list.rowW, list.rowH, x, y ) ) return false;
+				lastMech_ = r.mech;
+				return true; } );
+			selected_ = was.row;
+			act( what );
+			return;
+		}
+	}
+
+	// Arrow keys go to the next thing that can be clicked, Enter clicks it, Escape leaves. True = a key was used.
+	bool keys()
+	{
+		const auto hit = []( gosEnum_KeyIndex k ) { return gos_GetKeyStatus( k ) == KEY_PRESSED; };
+		if ( std::hypot( mouseX_ - restX_, mouseY_ - restY_ ) > 2 ) { focus_.reset(); restX_ = mouseX_; restY_ = mouseY_; }
+		if ( hit( KEY_ESCAPE ) ) { act( page_.escape ); return true; }
+		if ( focus_ && hit( KEY_RETURN ) )
+		{
+			mouseX_ = focus_->x + focus_->w / 2;
+			mouseY_ = focus_->y + focus_->h / 2;
+			click();
+			if ( !drag_.from.empty() ) { const Drag was = std::exchange( drag_, {} ); if ( !was.again.empty() ) act( was.again ); }
+			return true;
+		}
+		const float dx = static_cast<float>( hit( KEY_RIGHT ) - hit( KEY_LEFT ) ), dy = static_cast<float>( hit( KEY_DOWN ) - hit( KEY_UP ) );
+		if ( dx == 0 && dy == 0 ) return false;
+		std::vector<Rect> places;
+		eachEntry( [&]( const Item& list, const Row& r, std::size_t, long x, long y ) {
+			places.push_back( at( x, y, list.rowW, list.rowH ) );
+			for ( const Item& it : page_.items )
+				if ( it.row == list.name && !it.action.empty() && shown( it.show, look( &r ) ) ) places.push_back( at( x + it.x, y + it.y, it.w, it.h ) );
+			return false; } );
+		for ( const Item& it : page_.items )
+			if ( it.row.empty() && it.kind != Kind::List && !it.action.empty() && shown( it.show, look() ) ) places.push_back( at( it.x, it.y, it.w, it.h ) );
+		if ( const auto next = nextPlace( places, focus_, dx, dy ); next < places.size() ) focus_ = places[next];
+		return true;
+	}
+
+	void frame( const Rect& r ) const
+	{
+		const float t = std::max( 1.f, fit_.scale );
+		for ( const Rect& side : { Rect{ r.x, r.y, r.w, t }, Rect{ r.x, r.y + r.h - t, r.w, t }, Rect{ r.x, r.y, t, r.h }, Rect{ r.x + r.w - t, r.y, t, r.h } } )
+			GuiRuntime::DrawUiRect( side.x, side.y, side.w, side.h, 0xffffffff, true );
+	}
+
+	void pick( const Row& r )
+	{
+		selected_ = r;
+		if ( r.mech ) lastMech_ = r.mech;
+	}
+
 	// As in the original: every enemy 'Mech left standing is yours, free of charge, and a pilot's new rank needs no page of its own.
 	void settle()
 	{
@@ -175,7 +312,7 @@ private:
 			LogisticsVariant* v = ld->getVariant( m->variantName ).transform( []( auto ref ) { return &ref.get(); } ).value_or( nullptr );
 			if ( !v || ld->footHidden( v ) ) continue;
 			ld->addMechToInventory( v, static_cast<LogisticsPilot*>( nullptr ), 0 );
-			addVariant( salvage_.emplace_back(), v );
+			addVariant( salvage_.emplace_back(), v, page_.bullet );
 		}
 		mc2::fmt::print_out( "[CAMPAIGN_SHELL] salvage={} reward={} cbills={}\n", salvage_.size(), reward_, ld->getCBills() );
 	}
@@ -205,6 +342,15 @@ private:
 		if ( key == "mission" ) return name_ == "result" ? ld->getLastMission() : ld->getCurrentMission();
 		if ( key == "missionname" ) return ld->getCurrentMissionFriendlyName();
 		if ( key == "description" ) return ld->getCurrentMissionDescription();
+		if ( key == "clock" )
+		{
+			char now[16] = "";
+			const std::time_t t = std::time( nullptr );
+			if ( const std::tm* local = std::localtime( &t ) ) std::strftime( now, sizeof( now ), "%H:%M:%S", local );
+			return now;
+		}
+		if ( key == "movie" ) return filmName();
+		if ( key == "newmovie" ) return filmName() == seenFilm_ ? std::string() : filmName();
 		if ( key == "note" ) return note_;
 		if ( key == "screen" ) return name_;
 		if ( key.starts_with( "lost." ) ) { const auto f = lost_units_.find( key.substr( 5 ) ); return std::to_string( f == lost_units_.end() ? 0 : f->second ); }
@@ -254,7 +400,7 @@ private:
 			ld->getPurchasableMechs( pool.data(), count );
 			for ( int i = 0; i < count && i < static_cast<int>( pool.size() ); ++i )
 			{
-				addVariant( out.emplace_back(), pool[i] );
+				addVariant( out.emplace_back(), pool[i], page_.bullet );
 				out.back().value["affordable"] = ld->canPurchaseMech( pool[i] ) ? "1" : "";
 			}
 		}
@@ -272,7 +418,7 @@ private:
 				if ( lance ? group == 0 || place < 0 || place >= static_cast<int>( out.size() ) : source == "bay" && group != 0 ) continue;
 				Row& r = lance ? out[place] : out.emplace_back();
 				r.mech = m;
-				addVariant( r, m->getVariant() );
+				addVariant( r, m->getVariant(), page_.bullet );
 				addPilot( r, m->getPilot() );
 			}
 		}
@@ -378,6 +524,12 @@ private:
 
 	void act( std::string_view what )
 	{
+		if ( const auto next = what.find( ';' ); next != what.npos )   // "set:ask=;buy": one after the other
+		{
+			const std::string all( what );
+			act( std::string_view( all ).substr( 0, next ) );
+			return act( std::string_view( all ).substr( next + 1 ) );
+		}
 		auto* ld = LogisticsData::instance;
 		const auto colon = what.find( ':' );
 		const std::string_view verb = what.substr( 0, colon ), arg = colon == what.npos ? std::string_view() : what.substr( colon + 1 );
@@ -387,6 +539,7 @@ private:
 		else if ( verb == "next" && name_ == "result" ) status = NEXT;
 		else if ( verb == "mainmenu" ) status = MAINMENU;
 		else if ( verb == "set" ) { if ( const auto eq = arg.find( '=' ); eq != arg.npos ) vars_[std::string( arg.substr( 0, eq ) )] = arg.substr( eq + 1 ); }
+		else if ( verb == "replay" ) { if ( film_ ) film_->restart(); }
 		else if ( verb == "up" ) --scroll_[std::string( arg )];
 		else if ( verb == "down" ) ++scroll_[std::string( arg )];
 		else if ( verb == "launch" )
@@ -451,13 +604,13 @@ private:
 			long x = 0, y = 0;
 			if ( !cell( list, i, all.size(), x, y ) || !over( list.rowW, list.rowH, x, y ) || !over( list, 0, 0 ) ) continue;
 			const bool again = same( all[i] );
-			selected_ = all[i];
-			if ( selected_.mech ) lastMech_ = selected_.mech;
+			pick( all[i] );
 			for ( const Item& it : page_.items )
 				if ( it.row == list.name && !it.action.empty() && over( it, x, y ) && shown( it.show, look( &all[i] ) ) ) { act( it.action ); return true; }
 			// "again:deploy": the first click shows the entry, the second acts.
 			std::string_view what = list.action;
 			if ( what.starts_with( "again:" ) ) what = again ? what.substr( 6 ) : std::string_view();
+			if ( !list.drag.empty() ) { drag_ = { list.name, std::string( what ), list.drag, all[i], mouseX_, mouseY_, false }; what = {}; }   // the action waits: this may become a drag
 			if ( !what.empty() ) act( what );
 			else soundSystem->playDigitalSample( LOG_SELECT );
 			return true;
@@ -491,22 +644,78 @@ private:
 		return line >= 0 && line < seen;
 	}
 
-	void image( const std::string& art, const Rect& r, float part = 1 )
+	// 0 = the mod has no such picture.
+	DWORD texture( const std::string& art )
 	{
-		if ( art.empty() || !inFolder( art ) ) return;
+		if ( art.empty() || !inFolder( art ) ) return 0;
 		auto [it, isNew] = textures_.try_emplace( art );
 		if ( isNew )
 		{
 			const std::string path = std::string( kDir ) + art;
 			if ( const DWORD node = fileExists( path.c_str() ) ? mc2::textures::load( path.c_str(), gos_Texture_Alpha, 0, 0, 0x2 ) : 0 ) it->second.reset( node );
 		}
-		if ( !it->second ) return;
-		if ( const auto id = mc2::textures::uiId( it->second.get() ) ) GuiRuntime::DrawUiImage( id, r.x, r.y, r.w, r.h, 0, 0, part, 1, 0xffffffff );
+		return it->second ? it->second.get() : 0;
+	}
+
+	bool image( const std::string& art, const Rect& r, float part = 1 )
+	{
+		const DWORD t = texture( art );
+		if ( !t ) return false;
+		if ( const auto id = mc2::textures::uiId( t ) ) GuiRuntime::DrawUiImage( id, r.x, r.y, r.w, r.h, 0, 0, part, 1, 0xffffffff );
+		return true;
+	}
+
+	// Words in the original's letters, `k` screen pixels to one of its pixels.
+	void glyphs( const Letters& font, float x, float y, float k, std::string_view words, std::uint32_t color )
+	{
+		const DWORD t = texture( font.art );
+		const auto id = t ? mc2::textures::uiId( t ) : 0;
+		if ( !id ) return;
+		const float cell = 1.f / 16, high = cell * static_cast<float>( font.height ) / static_cast<float>( font.cell );
+		x = std::round( x );
+		y = std::round( y );
+		for ( const char ch : words )
+		{
+			const auto c = static_cast<std::uint8_t>( ch );
+			const float wide = static_cast<float>( font.width[c] ), u = static_cast<float>( c % 16 ) * cell, v = static_cast<float>( c / 16 ) * cell;
+			if ( c != ' ' && wide > 0 ) GuiRuntime::DrawUiImage( id, x, y, wide * k, static_cast<float>( font.height ) * k, u, v, u + cell * wide / static_cast<float>( font.cell ), v + high, color );
+			x += wide * k;
+		}
+	}
+
+	// ---- the film of the operation ----
+	static std::string filmName()
+	{
+		const std::string stem = mc2::str::file_stem( LogisticsData::instance->getCurrentVideoFileName() );
+		FullPathFileName path;
+		path.init( moviePath, stem.c_str(), ".bik" );
+		return !stem.empty() && fileExists( path ) ? stem : std::string();
+	}
+
+	void movie( const Rect& r )
+	{
+		const std::string stem = filmName();
+		if ( stem.empty() ) return;
+		if ( !film_ )
+		{
+			FullPathFileName path;
+			path.init( moviePath, stem.c_str(), ".bik" );
+			film_ = std::make_unique<MC2Movie>();
+			film_->init( path, RECT{ static_cast<LONG>( r.x ), static_cast<LONG>( r.y ), static_cast<LONG>( r.x + r.w ), static_cast<LONG>( r.y + r.h ) }, true );
+			seenFilm_ = stem;
+		}
+		if ( const DWORD frame = film_->getTextureHandle() )
+			if ( const auto id = gos_GetUiTextureId( frame ) ) GuiRuntime::DrawUiImage( id, r.x, r.y, r.w, r.h, 0, 0, 1, 1, 0xffffffff );
 	}
 
 	std::string textOf( const Item& it, const Row* row )
 	{
-		if ( it.file.empty() ) return expand( it.text, look( row ) );
+		if ( it.file.empty() )
+		{
+			std::string words = it.text;   // "\n" written out in the page file starts a new line
+			for ( std::size_t at = 0; ( at = words.find( "\\n", at ) ) != words.npos; ++at ) words.replace( at, 2, "\n" );
+			return expand( words, look( row ) );
+		}
 		const std::string name = expand( it.file, look( row ) );
 		if ( !inFolder( name ) ) return {};
 		const std::string path = std::string( kDir ) + name;
@@ -520,34 +729,52 @@ private:
 		return found->second;
 	}
 
-	void text( const Item& it, const Rect& r, const std::string& words )
+	void text( const Item& it, const Rect& r, const std::string& words, const Row* row )
 	{
 		if ( words.empty() ) return;
+		const Letters* font = page_.face( it.size );
+		const float k = font ? fit_.scale * static_cast<float>( it.size ) / static_cast<float>( font->height ) : 1.f;
 		const int px = std::max( 6, static_cast<int>( std::lround( static_cast<float>( it.size ) * fit_.scale ) ) );
-		const float line = static_cast<float>( px ) * 1.15f;
-		struct Line { std::string text; std::uint32_t color; int align; };
+		const float line = font ? static_cast<float>( font->height + 1 ) * k : static_cast<float>( px ) * 1.15f;
+		struct Line { std::string text; std::uint32_t color; int align; std::uint32_t band; };
 		std::vector<Line> lines;
 		for ( std::size_t at = 0; at <= words.size(); )
 		{
 			const std::size_t end = std::min( words.find( '\n', at ), words.size() );
 			std::vector<std::string> wrapped;
 			const Paragraph p = paragraph( std::string_view( words ).substr( at, end - at ), it.color, static_cast<int>( it.align ) );
-			if ( !GuiRuntime::CalcUiTextWrapLines( std::string( p.text ).c_str(), r.w, px, page_.font.c_str(), wrapped ) ) return;
-			for ( auto& w : wrapped ) lines.push_back( { std::move( w ), p.color, p.align } );
+			if ( font ) wrapped = wrapWords( p.text, r.w / k, *font );
+			else if ( !GuiRuntime::CalcUiTextWrapLines( std::string( p.text ).c_str(), r.w, px, page_.font.c_str(), wrapped ) ) return;
+			for ( auto& w : wrapped ) lines.push_back( { std::move( w ), p.color, p.align, p.band } );
 			at = end + 1;
 		}
+		while ( lines.size() > 1 && lines.back().text.empty() ) lines.pop_back();
 		const long seen = std::max( 1L, static_cast<long>( ( r.h + 1 ) / line ) );
 		long top = 0;
 		if ( !it.name.empty() )
 		{
-			long& s = scroll_[it.name];
-			top = s = std::clamp( s, 0L, std::max( 0L, static_cast<long>( lines.size() ) - seen ) );
+			const std::string key = row ? it.name + "#" + std::to_string( entry_ ) : it.name;
+			long& s = scroll_[key];
+			lastLine_[key] = std::max( 0L, static_cast<long>( lines.size() ) - seen );
+			top = s = std::clamp( s, 0L, lastLine_[key] );
 		}
 		// The words of a button stand in its middle.
 		const float down = it.kind == Kind::Button ? std::max( 0.f, ( r.h - line * static_cast<float>( std::min<long>( seen, static_cast<long>( lines.size() ) ) ) ) / 2 ) : 0.f;
 		const bool clip = GuiRuntime::PushUiClipRect( r.x, r.y, r.w, r.h );
 		for ( long i = 0; i < seen && top + i < static_cast<long>( lines.size() ); ++i )
-			GuiRuntime::DrawUiText( r.x, r.y + down + static_cast<float>( i ) * line, r.w, line * 1.2f, lines[top + i].text.c_str(), lines[top + i].color, px, lines[top + i].align, page_.font.c_str() );
+		{
+			const Line& l = lines[top + i];
+			const float y = r.y + down + static_cast<float>( i ) * line;
+			if ( l.band ) GuiRuntime::DrawUiRect( r.x, y, r.w, line, l.band, true );
+			if ( !font )
+			{
+				GuiRuntime::DrawUiText( r.x, y, r.w, line * 1.2f, l.text.c_str(), l.color, px, l.align, page_.font.c_str() );
+				continue;
+			}
+			const float x = r.x + ( r.w - static_cast<float>( font->wide( l.text ) ) * k ) * ( l.align == 1 ? 1.f : l.align == 2 ? 0.5f : 0.f );
+			if ( it.shadow ) glyphs( *font, x + k, y + k, k, l.text, 0xff000000 );
+			glyphs( *font, x, y, k, l.text, l.color );
+		}
 		if ( clip ) GuiRuntime::PopUiClipRect();
 	}
 
@@ -592,9 +819,10 @@ private:
 		const std::string art = expand( !it.artOver.empty() && r.has( mouseX_, mouseY_ ) ? it.artOver : it.art, look( row ) );
 		switch ( it.kind )
 		{
-		case Kind::Image: image( art, r ); break;
-		case Kind::Button: image( art, r ); text( it, r, textOf( it, row ) ); break;
-		case Kind::Text: text( it, r, textOf( it, row ) ); break;
+		case Kind::Image: if ( !image( art, r ) && !it.alt.empty() ) text( it, r, expand( it.alt, look( row ) ), row ); break;
+		case Kind::Button: image( art, r ); text( it, r, textOf( it, row ), row ); break;
+		case Kind::Text: text( it, r, textOf( it, row ), row ); break;
+		case Kind::Movie: movie( r ); break;
 		case Kind::Rect: GuiRuntime::DrawUiRect( r.x, r.y, r.w, r.h, it.color, true ); break;
 		case Kind::Bar:
 		{
@@ -607,7 +835,7 @@ private:
 			else image( art, { r.x, r.y, r.w * part, r.h }, part );
 			break;
 		}
-		case Kind::Map: map( it, r ); break;
+		case Kind::Map: if ( !image( art, r ) ) map( it, r ); break;   // the original's own map has its markers drawn in
 		case Kind::Model: model( r ); break;
 		case Kind::List:
 		{
@@ -617,6 +845,7 @@ private:
 				long x = 0, y = 0;
 				if ( !cell( it, i, all.size(), x, y ) ) continue;
 				all[i].value["selected"] = same( all[i] ) ? "1" : "";
+				entry_ = i;
 				for ( const Item& part : page_.items )
 					if ( part.row == it.name && !it.name.empty() && shown( part.show, look( &all[i] ) ) ) draw( part, x, y, &all[i] );
 			}
@@ -632,6 +861,13 @@ private:
 	Fit fit_;
 	float mouseX_ = 0, mouseY_ = 0;
 	Row selected_;
+	struct Drag { std::string from, again, art; Row row; float x = 0, y = 0; bool moving = false; } drag_;
+	std::optional<Rect> focus_;             // what the arrow keys stand on; a moved mouse takes over
+	float restX_ = 0, restY_ = 0;
+	std::size_t entry_ = 0;                 // the list entry being drawn
+	std::map<std::string, long, std::less<>> lastLine_;
+	std::unique_ptr<MC2Movie> film_;
+	inline static std::string seenFilm_;    // it starts by itself only once
 	LogisticsMech* lastMech_ = nullptr;
 	std::map<std::string, long, std::less<>> scroll_;
 	std::map<std::string, std::string, std::less<>> vars_, files_;
@@ -672,6 +908,8 @@ std::unique_ptr<LogisticsScreen> open( std::string_view name, bool lost )
 		return nullptr;
 	}
 	include( page, std::move( part ) );
+	const std::string letters = std::string( kDir ) + "letters.fit";
+	if ( FitReader r; fileExists( letters.c_str() ) && NO_ERR == r.fit.open( letters.c_str() ) ) page.letters = readLetters( r );
 	if ( !hasWayOut( page, name == "result" ) )
 	{
 		mc2::fmt::print_err( "[CAMPAIGN_SHELL] {} is not used: no button leaves the page\n", path );

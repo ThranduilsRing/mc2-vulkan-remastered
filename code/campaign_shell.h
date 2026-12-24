@@ -4,9 +4,11 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <cstdlib>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -80,6 +82,7 @@ struct Page
 	long width = 640, height = 480, music = -1;
 	bool salvage = false;                   // result: the page settles the mission itself, our salvage and pilot pages stay away
 	std::string background, skip, include, font = "roboto", escape = "mainmenu";
+	std::string start, startShow, bullet = "- ";   // action done when the page opens (if startShow holds); stands before each part in the keys `short` ... `other`
 	std::vector<Letters> letters;           // the original's letters in every size it has; none = `font`
 	std::vector<Item> items;
 	const Letters* face( long size ) const  // the size nearest to the one asked for
@@ -92,6 +95,22 @@ struct Page
 };
 
 struct Rect { float x = 0, y = 0, w = 0, h = 0; bool has( float px, float py ) const { return px >= x && py >= y && px < x + w && py < y + h; } };
+
+// The place an arrow key goes to from `from` (none = the top left one): the nearest in that direction, sideways steps count double. places.size() = there is none.
+inline std::size_t nextPlace( const std::vector<Rect>& places, const std::optional<Rect>& from, float dx, float dy )
+{
+	std::size_t best = places.size();
+	float least = 0;
+	for ( std::size_t i = 0; i < places.size(); ++i )
+	{
+		const Rect& p = places[i];
+		const float px = p.x + p.w / 2 - ( from ? from->x + from->w / 2 : 0 ), py = p.y + p.h / 2 - ( from ? from->y + from->h / 2 : 0 );
+		const float ahead = from ? px * dx + py * dy : px + py, aside = from ? std::abs( px * dy ) + std::abs( py * dx ) : 0;
+		if ( from && ahead < 1 ) continue;
+		if ( const float far = ahead + 2 * aside; best == places.size() || far < least ) { best = i; least = far; }
+	}
+	return best;
+}
 
 // A part several pages share (the original's menu column) lies under the page's own items.
 inline void include( Page& page, Page part )
@@ -179,6 +198,9 @@ template <class File> bool readPage( File& f, Page& page, std::string& why )
 	page.include = f.str( "Include" );
 	if ( const std::string font = f.str( "Font" ); !font.empty() ) page.font = font;
 	if ( const std::string escape = f.str( "Escape" ); !escape.empty() ) page.escape = escape;
+	if ( const std::string bullet = f.str( "Bullet" ); !bullet.empty() ) page.bullet = bullet;
+	page.start = f.str( "Start" );
+	page.startShow = f.str( "StartShow" );
 	if ( page.width < 1 || page.height < 1 || page.width > 8192 || page.height > 8192 ) { why = "bad Width or Height"; return false; }
 	for ( int i = 0; i < 1024 && f.seekBlock( "Item" + std::to_string( i ) ); ++i )
 	{
@@ -195,7 +217,7 @@ template <class File> bool readPage( File& f, Page& page, std::string& why )
 		it.rowW = f.num( "RowW", it.w / it.cols );
 		it.rowH = f.num( "RowH", 0 );
 		it.size = f.num( "Size", 10 ); it.align = f.num( "Align", 0 );  it.max = std::max( 1L, f.num( "Max", 100 ) );
-		it.color = 0xff000000u | static_cast<std::uint32_t>( f.num( "Color", 0xffffff ) );
+		it.color = static_cast<std::uint32_t>( std::clamp( f.num( "Alpha", 255 ), 0L, 255L ) ) << 24 | static_cast<std::uint32_t>( f.num( "Color", 0xffffff ) & 0xffffff );
 		if ( it.w < 1 || it.h < 1 || ( it.kind == Kind::List && ( it.rowH < 1 || it.rowW < 1 ) ) ) { why = "Item" + std::to_string( i ) + ": no size"; return false; }
 		page.items.push_back( std::move( it ) );
 	}
