@@ -10,6 +10,7 @@
 // Copyright (C) Microsoft Corporation. All rights reserved.                 //
 //===========================================================================//
 
+#include <algorithm>
 #ifndef MCLIB_H
 #include <atomic>
 #include "terrain_part_chunk.h"
@@ -348,9 +349,17 @@ void WeaponShotInfo::setEntryAngle (float _entryAngle) {
 
 //---------------------------------------------------------------------------
 
+// Both chunk reports append to the shared buffer: drop the text of the previous report first.
+static void beginChunkReport (void) {
+
+	*ChunkDebugMsg = '\0';
+}
+
+//---------------------------------------------------------------------------
+
 void DebugWeaponFireChunk (WeaponFireChunkPtr chunk1, WeaponFireChunkPtr chunk2, GameObjectPtr attacker) {
 
-	ChunkDebugMsg[0] = '\0';
+	beginChunkReport();
 
 	char outString[512];
 
@@ -581,7 +590,7 @@ void WeaponFireChunk::buildMoverTarget (GameObjectPtr target,
 	hitLocation = _hitLocation;
 
 	Assert((targetId > -1) && (targetId < MAX_MULTIPLAYER_MOVERS), targetId, " WeaponFireChunk.buildMoverTarget: bad targetId ");
-	Assert((weaponIndex < 32), weaponIndex, " WeaponFireChunk.buildMoverTarget: bad weaponIndex ");
+	Assert(weaponIndex <= WEAPONFIRECHUNK_WEAPON_MASK, weaponIndex, " WeaponFireChunk.buildMoverTarget: weaponIndex does not fit the packed field ");
 	Assert((numMissiles > -1) && (numMissiles < 16), numMissiles, " WeaponFireChunk.buildMoverTarget: bad numMissiles ");
 	Assert((hitLocation > -2) && (hitLocation < 12), hitLocation, " WeaponFireChunk.buildMoverTarget: bad hitLocation ");
 
@@ -1008,7 +1017,7 @@ bool WeaponFireChunk::equalTo (WeaponFireChunkPtr chunk) {
 
 void DebugWeaponHitChunk (WeaponHitChunkPtr chunk1, WeaponHitChunkPtr chunk2) {
 
-	ChunkDebugMsg[0] = '\0';
+	beginChunkReport();
 
 	char outString[512];
 
@@ -1610,7 +1619,7 @@ unsigned long GameObject::getWatchID (bool assign) {
 
 //---------------------------------------------------------------------------
 
-void GameObject::getBlockAndVertexNumber (int &blockNum, int &vertexNum) {
+void GameObject::getBlockAndVertexNumber (int& blockNum, int& vertexNum) {	// from the position; terrain objects return stored numbers
 
 	Assert(Terrain::worldUnitsPerVertex==128,0," Optimizations now broken ");
 
@@ -1784,11 +1793,8 @@ void GameObject::setPosition (const glm::vec3& newPosition, bool calcPositions) 
 	position = newPosition;
 
 	if (calcPositions) {
-		int newCellRow = 0;
-		int newCellCol = 0;
-		int tileRow = 0;
-		int tileCol = 0;
-
+		int tileRow = 0, tileCol = 0;			// tile under the object
+		int newCellRow = 0, newCellCol = 0;		// cell inside that tile
 		land->worldToTileCell(position, tileRow, tileCol, newCellRow, newCellCol);
 		cellPositionRow = newCellRow + tileRow * MAPCELL_DIM;
 		cellPositionCol = newCellCol + tileCol * MAPCELL_DIM;
@@ -1839,40 +1845,26 @@ float GameObject::distanceFrom (glm::vec3 goal) {
 
 //---------------------------------------------------------------------------
 
+// Distance in cells: the larger of the row and the column offset.
+static long cellDistance (int fromRow, int fromCol, int toRow, int toCol) {
+
+	return(std::max(std::abs(toRow - fromRow), std::abs(toCol - fromCol)));
+}
+
+//---------------------------------------------------------------------------
+
 long GameObject::cellDistanceFrom (glm::vec3 goal) {
 
-	int cellRow = 0;
-	int cellCol = 0;
-	land->worldToCell(goal, cellRow, cellCol);
-
-	int rowDelta = 0;
-	if (cellPositionRow > cellRow)
-		rowDelta = cellPositionRow - cellRow;
-	else
-		rowDelta = cellRow - cellPositionRow;
-	int colDelta = 0;
-	if (cellPositionCol > cellCol)
-		colDelta = cellPositionCol - cellCol;
-	else
-		colDelta = cellCol - cellPositionCol;
-	return(rowDelta > colDelta ? rowDelta : colDelta);
+	int goalRow = 0, goalCol = 0;
+	land->worldToCell(goal, goalRow, goalCol);
+	return(cellDistance(cellPositionRow, cellPositionCol, goalRow, goalCol));
 }
 
 //---------------------------------------------------------------------------
 
 long GameObject::cellDistanceFrom (GameObjectPtr obj) {
 
-	long rowDelta = 0;
-	if (cellPositionRow > obj->cellPositionRow)
-		rowDelta = cellPositionRow - obj->cellPositionRow;
-	else
-		rowDelta = obj->cellPositionRow - cellPositionRow;
-	long colDelta = 0;
-	if (cellPositionCol > obj->cellPositionCol)
-		colDelta = cellPositionCol - obj->cellPositionCol;
-	else
-		colDelta = obj->cellPositionCol - cellPositionCol;
-	return(rowDelta > colDelta ? rowDelta : colDelta);
+	return(cellDistance(cellPositionRow, cellPositionCol, obj->cellPositionRow, obj->cellPositionCol));
 }
 
 //---------------------------------------------------------------------------
@@ -2096,41 +2088,38 @@ MechClass GameObject::getMechClass(void) {
 
 //---------------------------------------------------------------------------
 
+// Is this unit able to stop a capture of the target: armed, no marine, awake, not disabled and inside the blocking range?
+static bool canBlockCapture (GameObjectPtr target, MoverPtr unit) {
+
+	return(!unit->isMarine() && (unit->numWeapons > 0) &&
+		(target->distanceFrom(unit->getPosition()) < GameObject::blockCaptureRange) && !unit->isDisabled() && unit->getAwake());
+}
+
+//---------------------------------------------------------------------------
+
 long GameObject::getCaptureBlocker (GameObjectPtr capturingMover, GameObjectPtr* blockerList) {
 
-	long numBlockers = 0;
 	TeamPtr capturingTeam = capturingMover->getTeam();
 	if (!capturingTeam)
 		STOP(("GameObject.getCaptureBlocker: NULL capturingTeam"));
 
-	if (distanceFrom(capturingMover->getPosition()) <= 30.0) {
-		for (long i = 0; i < ObjectManager->getNumMovers(); i++) {
-			MoverPtr mover = ObjectManager->getMover(i);
-			if (capturingTeam->isEnemy(mover->getTeam()))
-				if (!mover->isMarine() && (mover->numWeapons > 0))
-					if ((distanceFrom(mover->getPosition()) < blockCaptureRange) && !mover->isDisabled() && mover->getAwake()) {
-						if (blockerList)
-							blockerList[numBlockers++] = mover;
-						else
-							return(1);
-                    }
-		}
-		}
-	else {
-		for (long i = 0; i < ObjectManager->getNumMovers(); i++) {
-			MoverPtr mover = ObjectManager->getMover(i);
-			if (!mover->getTeam() || capturingTeam->isEnemy(mover->getTeam()))
-				if (!mover->isMarine() && (mover->numWeapons > 0))
-					if ((distanceFrom(mover->getPosition()) < blockCaptureRange) && !mover->isDisabled() && mover->getAwake())
-						if (capturingMover->getTeam()->isContact(capturingMover, mover, CONTACT_CRITERIA_VISUAL_OR_SENSOR + CONTACT_CRITERIA_ENEMY + CONTACT_CRITERIA_NOT_DISABLED)){
-							if (blockerList)
-								blockerList[numBlockers++] = mover;
-							else
-								return(1);
-                        }
-		}			
-	}
+	// Within 30 meters the capturing unit notices every blocker itself; from farther away its team must have the blocker as a contact.
+	const bool capturerIsNear = distanceFrom(capturingMover->getPosition()) <= 30.0;
+	constexpr long contactCriteria = CONTACT_CRITERIA_VISUAL_OR_SENSOR + CONTACT_CRITERIA_ENEMY + CONTACT_CRITERIA_NOT_DISABLED;
 
+	long numBlockers = 0;
+	for (long i = 0; i < ObjectManager->getNumMovers(); i++) {
+		MoverPtr mover = ObjectManager->getMover(i);
+		const bool eligibleTeam = capturerIsNear ? capturingTeam->isEnemy(mover->getTeam()) :
+			(!mover->getTeam() || capturingTeam->isEnemy(mover->getTeam()));
+		if (!eligibleTeam || !canBlockCapture(this, mover))
+			continue;
+		if (!capturerIsNear && !capturingMover->getTeam()->isContact(capturingMover, mover, contactCriteria))
+			continue;
+		if (!blockerList)
+			return(1);
+		blockerList[numBlockers++] = mover;
+	}
 	return(numBlockers);
 }
 

@@ -79,6 +79,10 @@ float DefaultGroundVehicleCrashYieldTime = 2.0;
 
 long NumMarines = 0;
 
+// The hit locations as the type and profile files spell them, by GROUNDVEHICLE_LOCATION_ index.
+constexpr const char* VehicleLocationKeys[NUM_GROUNDVEHICLE_LOCATIONS] = {"Front", "Left", "Right", "Rear", "Turret"};
+static_assert(VehicleLocationKeys[NUM_GROUNDVEHICLE_LOCATIONS - 1] != nullptr, "every vehicle location needs its file key");
+
 //**********************************************************************************
 // GROUNDVEHICLE TYPE class
 //**********************************************************************************
@@ -115,14 +119,6 @@ void GroundVehicleType::destroy (void)
 //----------------------------------------------------------------------------------
 
 long GroundVehicleType::init (FilePtr objFile, unsigned long fileSize) {
-
-	const char* bodyLocationString[NUM_GROUNDVEHICLE_LOCATIONS] = {
-		"Front",
-		"Left",
-		"Right",
-		"Rear",
-		"Turret"
-	};
 
 	long result = 0;
 
@@ -204,7 +200,7 @@ long GroundVehicleType::init (FilePtr objFile, unsigned long fileSize) {
 
 	for (long curLocation = 0; curLocation < NUM_GROUNDVEHICLE_LOCATIONS; curLocation++) 
 	{
-		result = vehicleFile.readIdUChar(bodyLocationString[curLocation], maxInternalStructure[curLocation]);
+		result = vehicleFile.readIdUChar(VehicleLocationKeys[curLocation], maxInternalStructure[curLocation]);
 		if (result != NO_ERR)
 			Fatal(curLocation, " GroundVehicle:Init - Unable to find Internal Structure Piece");
 	}
@@ -575,44 +571,26 @@ long GroundVehicle::loadGameSystem (FitIniFilePtr sysFile) {
 
 void GroundVehicle::handleStaticCollision (void)
 {
-	if (getTangible() && pathLocks) 
-	{
-		//-----------------------------------------------------
-		// What is our block and vertex number?
-		int blockNumber = 0;
-		int vertexNumber = 0;
-		
-		getBlockAndVertexNumber(blockNumber,vertexNumber);
+	if (!getTangible() || !pathLocks)
+		return;
 
-		int numCollidables = ObjectManager->getObjBlockNumCollidables(blockNumber);
-		int terrainObjHandle = ObjectManager->getObjBlockFirstHandle(blockNumber);
-		int colliderBlockNumber = -1;
-		int colliderVertexNumber = -1;
-		for (int i = 0; i < numCollidables; i++) 
-		{
-			GameObjectPtr terrainObj = ObjectManager->get(terrainObjHandle + i);
-			bool isTangible = false;
-			switch (terrainObj->getObjectClass()) 
-			{
-				case TREE:
-				case TREEBUILDING:
-				case TERRAINOBJECT:
-				case BUILDING:
-					terrainObj->getBlockAndVertexNumber(colliderBlockNumber, colliderVertexNumber);
-					isTangible = terrainObj->getTangible();
-					break;
-					
-				case CAMERADRONE:
-				case MINE:
-					break;
-			}
-			
-			if (isTangible)
-				ObjectManager->detectStaticCollision(this, terrainObj);
-		}
-		ObjectManager->detectNeighbourFenceCollisions(this);
+	int block = 0;
+	int vertex = 0;		// not needed here
+	getBlockAndVertexNumber(block, vertex);
+
+	// The collidable objects of a terrain block have consecutive handles.
+	const int count = ObjectManager->getObjBlockNumCollidables(block);
+	const int firstHandle = ObjectManager->getObjBlockFirstHandle(block);
+	for (int offset = 0; offset < count; ++offset)
+	{
+		GameObjectPtr obstacle = ObjectManager->get(firstHandle + offset);
+		const ObjectClass kind = obstacle->getObjectClass();
+		const bool isStatic = (kind == TREE) || (kind == TREEBUILDING) || (kind == TERRAINOBJECT) || (kind == BUILDING);
+		if (isStatic && obstacle->getTangible())
+			ObjectManager->detectStaticCollision(this, obstacle);
 	}
-}	
+	ObjectManager->detectNeighbourFenceCollisions(this);
+}
 
 //---------------------------------------------------------------------------
 
@@ -777,37 +755,26 @@ void GroundVehicle::setControl (ControlType ctrlType) {
 //----------------------------------------------------------------------------------
 long GroundVehicle::init (FitIniFile* vehicleFile) 
 {
-	const char* BodyLocationBlockString[NUM_GROUNDVEHICLE_LOCATIONS] = {
-		"Front",
-		"Left",
-		"Right",
-		"Rear",
-		"Turret"
-	};
-
 	//--------------------------
 	// Read in the vehicle data.
 	long result = vehicleFile->seekBlock("ObjectType");
 	if (result != NO_ERR)
 		return(result);
 
-	name[0] = '\0';
+	*name = '\0';		// a reused pool slot still has the name of its last vehicle
 
 	result = vehicleFile->seekBlock("General");
 	if (result != NO_ERR)
 		return(result);
 
-	result = vehicleFile->readIdInt( "IconIndex", iconPictureIndex);
-	if ( result != NO_ERR )
+	if (vehicleFile->readIdInt("IconIndex", iconPictureIndex) != NO_ERR)
 		iconPictureIndex = 0;
-
 
 	result = vehicleFile->readIdFloat("CurTonnage", tonnage);
 	if (result != NO_ERR)
 		return(result);
 
-	result = vehicleFile->readIdInt("DescIndex", descID);
-	if (result != NO_ERR)
+	if (vehicleFile->readIdInt("DescIndex", descID) != NO_ERR)
 		descID = -1;
 	else
 	{
@@ -828,9 +795,8 @@ long GroundVehicle::init (FitIniFile* vehicleFile)
 		return(result);
 	status = cStatus;
 
-	result = vehicleFile->readIdInt("BattleRating", battleRating);
-	if (result != NO_ERR)
-		battleRating = -1;
+	if (vehicleFile->readIdInt("BattleRating", battleRating) != NO_ERR)
+		battleRating = -1;		// calcCV works it out
 
 	maxMoveSpeed = dynamics.max.groundVehicle.speed;
 
@@ -970,7 +936,7 @@ long GroundVehicle::init (FitIniFile* vehicleFile)
 	for (long curLocation = 0; curLocation < NUM_GROUNDVEHICLE_LOCATIONS; curLocation++) 
 	{
 
-		result = vehicleFile->seekBlock(BodyLocationBlockString[curLocation]);
+		result = vehicleFile->seekBlock(VehicleLocationKeys[curLocation]);
 		if (result != NO_ERR)
 			return(result);
 
@@ -1163,7 +1129,7 @@ void GroundVehicle::mineCheck (void) {
 			if (MPlayer) 
 			{
 				WeaponShotInfo shot;
-				shot.init(0, -2, 1.0, GROUNDVEHICLE_LOCATION_FRONT, 0);
+				shot.init(0, -2, 1.0f, GROUNDVEHICLE_LOCATION_FRONT, 0.0f);	// source -2 = mine; the armor point is already gone here
 				MPlayer->addWeaponHitChunk(this, &shot);
 			}
 			
@@ -1190,7 +1156,7 @@ void GroundVehicle::mineCheck (void) {
 				//					  1);
 			}
 		}
-		else if (mineLayer == 0)
+		else if (!mineLayer)		// with mines on board it drives over a mine unharmed
 		{
 			//---------------------------
 			// Mine here, deal with it...

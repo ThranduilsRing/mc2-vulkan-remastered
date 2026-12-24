@@ -132,17 +132,17 @@ class WeaponFireChunk {
 	public:
 		
 		char				targetType;
-		int                 targetId;
-		int                 targetCell[2];
+		int32_t				targetId;			// mover roster index or part ID, by targetType
+		int					targetCell[2];		// row, column
 		char				specialType;
-		int                 specialId;
+		int32_t				specialId;			// which special target, -1 = none
 		unsigned char		weaponIndex;
 		bool				hit;
 		char				entryAngle;
 		char				numMissiles;
 		char				hitLocation;
 
-		unsigned int        data;
+		uint32_t			data;				// the packed chunk as sent: 32 bits on every platform
 
 	public:
 
@@ -281,18 +281,18 @@ class WeaponHitChunk {
 //------------------------------------------------------------------------------------------
 struct _GameObjectData
 {
-	int32_t						objectTypeNum;
+	int32_t						objectTypeNum;		// 0 = the object has no type
 	ObjectClass					objectClass;		
 	GameObjectHandle			handle;				
-	int32_t						partId;				
-	uint32_t                    watchID;			
+	int32_t						partId;				// mission part number
+	uint32_t					watchID;			// 0 = none given yet
 
 	GameObjectTypeHandle		typeHandle;
 	glm::vec3				position;			
 	unsigned short				cellPositionRow;	
 	unsigned short				cellPositionCol;
-	int32_t						d_vertexNum;		
-	uint32_t                    flags;				
+	int32_t						d_vertexNum;		// terrain vertex under the object
+	uint32_t					flags;				// OBJECT_FLAG_ bits
 	unsigned short				debugFlags;			
 	unsigned char				status;				
 
@@ -302,7 +302,7 @@ struct _GameObjectData
 	GameObjectWatchID			collisionFreeFromWID;
 	float						collisionFreeTime;
 	Stuff::Vector4D				screenPos;			
-	int32_t						windowsVisible;		
+	int32_t						windowsVisible;		// always saved and loaded as 0
 	float						explRadius;			
 	float						explDamage;			
 	short						maxCV;
@@ -312,7 +312,7 @@ struct _GameObjectData
 	unsigned char				blipFrame;
 	unsigned char				numAttackers;
 
-	int32_t						drawFlags;			
+	int32_t						drawFlags;			// selection overlay, rebuilt by every save
 }; using GameObjectData = _GameObjectData;
 
 
@@ -326,16 +326,16 @@ class GameObject {
 
 		ObjectClass					objectClass;		//What kind of object is this.
 		GameObjectHandle			handle = 0;			//Used to reference into master obj table
-		int32_t                     partId;				//What is my unique part number.
-		uint32_t                    watchID;			//Used to reference in the game engine
+		int32_t						partId = 0;			// mission part number
+		uint32_t					watchID = 0;		// 0 until getWatchID assigns one
 		uint32_t                    generation = 0;		// bumped by init(); the render extract stamps it to spot pooled-slot reuse
 
 		GameObjectTypeHandle		typeHandle;			//Who made me?
 		glm::vec3				position;			//Where am I?
 		unsigned short				cellPositionRow;	//Cell RC position
 		unsigned short				cellPositionCol;
-		int32_t                     d_vertexNum;		//Physical Vertex in mapData array that I'm lower right from
-		uint32_t                    flags;				//See GAMEOBJECT_FLAGS_ defines
+		int32_t						d_vertexNum = 0;	// terrain vertex under the object, -1 = not placed
+		uint32_t					flags = 0;			// OBJECT_FLAG_ bits; unsigned, they are cleared with ^ 0xFFFFFFFF
 		unsigned short				debugFlags;			// use ONLY for debugging purposes...
 		unsigned char				status;				//Am I normal, disabled, destroyed, etc..?
 	
@@ -346,7 +346,7 @@ class GameObject {
 		GameObjectWatchID			collisionFreeFromWID;	//Index into GameObject Table
 		float						collisionFreeTime;
 		Stuff::Vector4D				screenPos;			//Actual Screen position
-		int32_t                     windowsVisible;		//Which Windows can see me.
+		int32_t						windowsVisible = 0;	// turn in which the camera last saw the object
 		float						explRadius;			//How big is my explosion.
 		float						explDamage;			//How much damage does it do?
 		short						maxCV;
@@ -356,7 +356,7 @@ class GameObject {
 		unsigned char				blipFrame;
 		unsigned char				numAttackers;
 
-		int32_t                     drawFlags;			// bars, text, brackets, and highlight colors
+		int32_t						drawFlags = 0;		// DRAW_ bits: bars, text, brackets, highlight
 
 		// -- Tier-1 instrumentation: destruction visibility (stability spec §3.3-3.4) --
 		// framesSinceActive: zero if the composite active decision (inView ||
@@ -466,7 +466,7 @@ class GameObject {
 			return 5000.0f;		//If we somehow miss a object class, KEEP SHOOTING!!!!
 		}
 
-		void getCellPosition (int& cellRow, int& cellCol) {
+		void getCellPosition (int& cellRow, int& cellCol) {		// row first
 			cellRow = cellPositionRow;
 			cellCol = cellPositionCol;
 		}
@@ -474,7 +474,7 @@ class GameObject {
 		virtual void handleStaticCollision (void) {
 		}
 		
-		virtual void getBlockAndVertexNumber (int &blockNum, int &vertexNum);
+		virtual void getBlockAndVertexNumber (int& blockNum, int& vertexNum);	// terrain block, then the vertex inside it
 
 		virtual long getTypeHandle (void) {
 			return(typeHandle);
@@ -694,7 +694,7 @@ class GameObject {
 			return(0.0);
 		}
 
-		virtual long getContacts (int* contactList, int contactCriteria, int sortType) {
+		virtual long getContacts (int*, int, int) {		// list, criteria, sort type: only movers have contacts
 			return(0);
 		}
 
@@ -1213,11 +1213,6 @@ class GameObject {
 		virtual bool isEnemy (GameObjectPtr obj);
 
 		virtual bool isNeutral (GameObjectPtr obj);
-
-		virtual bool isLinked (void)
-		{
-			return false;
-		}
 
 		virtual GameObjectPtr getParent (void)
 		{

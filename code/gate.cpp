@@ -392,7 +392,7 @@ void Gate::blowAnyOffendingObject (void)
 			//-------------------------------------------------------------
 			// Put about a million points of damage into the closestObject
 			WeaponShotInfo shot;
-			shot.init(0, -3, 250.00, 0, 0);
+			shot.init(0, -3, 250.0f, 0, 0.0f);	// nobody's shot; source -3 = gate; the loop picks the location
 
 			for (long i=0;i<10;i++)
 			{
@@ -837,12 +837,6 @@ float Gate::getLittleExtent (void)
 }
 
 //---------------------------------------------------------------------------
-bool Gate::isLinked (void)
-{
-	return (parent != 0);
-}
-
-//---------------------------------------------------------------------------
 GameObjectPtr Gate::getParent (void)
 {
 	return (ObjectManager->getByWatchID(parent));
@@ -901,7 +895,7 @@ void Gate::CopyTo (GateData *data)
 
 	data->updatedTurn = updatedTurn;
 
-	TerrainObject::CopyTo(data);
+	TerrainObject::CopyTo(data);	// position, damage, cells: everything below the gate's own fields
 }
 
 //---------------------------------------------------------------------------

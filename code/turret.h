@@ -121,14 +121,14 @@ struct _TurretData : public TerrainObjectData
 	float					lastFireTime[MAX_TURRET_WEAPONS];
 	float					minRange;										// current min attack range
 	float					maxRange;										// current max attack range
-	int32_t                 numFunctionalWeapons;							// takes into account damage, etc.
+	int32_t					numFunctionalWeapons;						// weapons of the turret type
 
 	float					idleWait;
 	glm::vec3			idlePosition;
 	glm::vec3			oldPosition;
 	DWORD					parentId;
 	GameObjectWatchID		parent;
-	int32_t					currentWeaponNode;
+	int32_t					currentWeaponNode;							// model node that fires next, -1 = none
 }; using TurretData = _TurretData;
 
 class Turret : public TerrainObject {
@@ -143,7 +143,7 @@ class Turret : public TerrainObject {
 		float					lastFireTime[MAX_TURRET_WEAPONS];
 		float					minRange;										// current min attack range
 		float					maxRange;										// current max attack range
-		int32_t					numFunctionalWeapons;							// takes into account damage, etc.
+		int32_t					numFunctionalWeapons = 0;						// weapons of the type, counted by calcFireRanges
 		
 		long					netRosterIndex;
 		long					numWeaponFireChunks[2];
@@ -156,7 +156,7 @@ class Turret : public TerrainObject {
 		glm::vec3			oldPosition;
 		DWORD					parentId;
 		GameObjectWatchID		parent;
-		int32_t					currentWeaponNode;
+		int32_t					currentWeaponNode = 0;							// model node that fires next, -1 = none
 
 		static bool				turretsEnabled[MAX_TEAMS];
 
@@ -221,11 +221,6 @@ class Turret : public TerrainObject {
 			return (true);
 		}
 		
-		virtual void getBlockAndVertexNumber (int &blockNum, int &vertexNum) {
-			blockNum = blockNumber;
-			vertexNum = vertexNumber;
-		}
-		
 		bool isWeaponReady (long weaponId);
 
 		bool isWeaponMissile (long weaponId);
@@ -275,8 +270,6 @@ class Turret : public TerrainObject {
 		{
 			return ((static_cast<TurretTypePtr>(getObjectType()))->littleExtent);
 		}
-
-		virtual bool isLinked (void);
 
 		virtual GameObjectPtr getParent (void);
 

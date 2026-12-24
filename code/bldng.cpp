@@ -349,10 +349,10 @@ bool BuildingType::handleCollision (GameObjectPtr collidee, GameObjectPtr collid
 		case TERRN:
 		case EXPLOSION:
 		case FIRE: {
-			WeaponShotInfo shot;
-			shot.init(0, -1, 10, 0, 0);
 			if (collider->getCollisionFreeTime() < scenarioTime)
 				return(true);
+			WeaponShotInfo shot;
+			shot.init(0, -1, 10.0f, 0, 0.0f);	// nobody's shot; source -1 = run into or stepped on
 			collidee->handleWeaponHit(&shot, (MPlayer != nullptr));
 			}
 			break;
@@ -1682,13 +1682,14 @@ long Building::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultiplayChu
 						long c = *curCoord++;
 
 						//Traverse the moverLists and blow anyone standing on these cells which JUST went impassable
-						long numMovers = ObjectManager->getNumMovers();
-						for (int j = 0; j < numMovers; j+= 1) 
+						const long numMovers = ObjectManager->getNumMovers();
+						for (long j = 0; j < numMovers; ++j)	// ascending: every hit draws random numbers
 						{
 							MoverPtr pMover = ObjectManager->getMover(j);
 							if (pMover && pMover->getExists())
 							{
-								int cellRow, cellCol;
+								int cellRow = 0;
+								int cellCol = 0;
 								land->worldToCell(pMover->getPosition(), cellRow, cellCol);
 								if ((cellCol == c) && (cellRow == r))
 								{
@@ -1723,12 +1724,6 @@ float Building::getDamageLevel (void) {
 	if (type)
 		return(type->getDamageLevel());
 	return(0.0);
-}
-
-//---------------------------------------------------------------------------
-bool Building::isLinked (void)
-{
-	return (parent != 0);
 }
 
 //---------------------------------------------------------------------------

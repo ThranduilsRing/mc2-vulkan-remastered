@@ -19,8 +19,7 @@
 #include"dobjclass.h"
 #endif
 
-#include<stdint.h>
-
+#include <cstdint>  // int32_t for the handle and watch ID types
 #include "dstd.h"  // NO_ERR
 
 //#define CANT_MAKE_BASE_FROM_TYPE				0xBEAD0001

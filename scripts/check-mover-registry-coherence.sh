@@ -9,13 +9,13 @@
 #
 # Rules (any hard hit = exit 1; anchors match SYMBOLS + SHAPE, never frozen
 # line numbers):
-#   S1a setOnGUI( call-site allowlist — outside the three definitions
-#       (code/mover.h, code/gameobj.h, code/gvehicl.h) the exhaustive caller
+#   S1a setOnGUI( call-site allowlist — outside the two definitions
+#       (code/mover.h, code/gameobj.h) the exhaustive caller
 #       set is {code/mission.cpp x4, code/mech_update.cpp x1}. A new writer turns
 #       the repo red until consciously allowlisted with a pairing review.
 #   S1b direct isOnGui member writes — pattern excludes the serializer LHS
 #       (data->isOnGui = ...); allowlist {code/mover*.cpp x2 (init + load
-#       restore), code/mover.h x1, code/gvehicl.h x1}.
+#       restore), code/mover.h x1}. GroundVehicle inherits Mover::setOnGUI.
 #   S2  write-pairing windows — mech_update.cpp link-up setOnGUI(true) has
 #       missionInterface->addMover(this) within 10 lines above; mission.cpp
 #       part-spawn setOnGUI(true) has missionInterface->addMover(mover)
@@ -83,7 +83,7 @@ s1a_setongui_sites() {
     hits="$(grep -rn 'setOnGUI[[:space:]]*(' $dirs \
         --include='*.cpp' --include='*.h' 2>/dev/null \
         | strip_comments \
-        | grep -Ev '(code/)?(mover|gameobj|gvehicl)\.h:' || true)"
+        | grep -Ev '(code/)?(mover|gameobj)\.h:' || true)"
     mission_n="$(printf '%s\n' "$hits" | grep -Ec 'mission(_update|_movers|_init)?\.cpp:' || true)"
     mech_n="$(printf '%s\n' "$hits" | grep -c 'mech_update\.cpp:' || true)"
     other="$(printf '%s\n' "$hits" | grep -Ev 'mission(_update|_movers|_init)?\.cpp:|mech_update\.cpp:' | grep -v '^$' || true)"
@@ -116,7 +116,7 @@ s1b_member_writes() {
     other="$(printf '%s\n' "$hits" | grep -Ev 'mover(_[a-z]+)?\.cpp:|mover\.h:|gvehicl\.h:' | grep -v '^$' || true)"
     [ "$movercpp_n" -eq 2 ] || echo "  S1b: mover*.cpp direct isOnGui writes $movercpp_n != 2 (allowlisted: init default + load restore)"
     [ "$moverh_n" -eq 1 ]   || echo "  S1b: mover.h direct isOnGui writes $moverh_n != 1 (allowlisted: setOnGUI body)"
-    [ "$gvh_n" -eq 1 ]      || echo "  S1b: gvehicl.h direct isOnGui writes $gvh_n != 1 (allowlisted: setOnGUI body)"
+    [ "$gvh_n" -eq 0 ]      || echo "  S1b: gvehicl.h direct isOnGui writes $gvh_n != 0 (GroundVehicle inherits Mover::setOnGUI)"
     if [ -n "$other" ]; then
         echo "  S1b: direct isOnGui write outside the allowlist:"
         printf '%s\n' "$other" | sed 's/^/    /'

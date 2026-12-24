@@ -120,7 +120,7 @@ struct _BuildingData : public TerrainObjectData
 	//PerimeterAlarms 		
 	bool					moverInProximity;
 	float					proximityTimer;
-	int32_t					updatedTurn;
+	int32_t					updatedTurn;		// turn of the last update; a load restarts it at 0
 }; using BuildingData = _BuildingData;
 
 class Building : public TerrainObject 
@@ -287,11 +287,6 @@ class Building : public TerrainObject
 
 		virtual float getDamageLevel (void);
 
-		virtual void getBlockAndVertexNumber (int& blockNum, int& vertexNum) {
-			blockNum = blockNumber;
-			vertexNum = vertexNumber;
-		}
-
 		virtual bool isBuilding(void) {
 			return(true);
 		}
@@ -301,8 +296,6 @@ class Building : public TerrainObject
 		}
 		
 		void createBuildingMarines (void);
-
-		virtual bool isLinked (void);
 
 		virtual GameObjectPtr getParent (void);
 
@@ -340,21 +333,10 @@ class Building : public TerrainObject
 		
 		virtual bool isSpecialBuilding(void)
 		{
-			BuildingTypePtr bldgType = (static_cast<BuildingTypePtr>(getObjectType()));
-//			if ((bldgType->getObjTypeNum() == GENERIC_HQ_BUILDING_OBJNUM) ||
-//				(bldgType->getObjTypeNum() == GENERIC_DESTRUCTIBLE_RESOURCE_BUILDING_OBJNUM) ||
-//				(bldgType->getObjTypeNum() == GENERIC_INDESTRUCTIBLE_RESOURCE_BUILDING_OBJNUM))
-//				return(true);
-
-			if (((bldgType->perimeterAlarmRange > 0.0f) &&
-				(bldgType->perimeterAlarmTimer > 0.0f)) ||
-				(bldgType->lookoutTowerRange > 0.0f) ||
-				(bldgType->sensorRange > 0.0f))
-			{
-				return true;
-			}
-				
-			return false;
+			// The save loader decides with the same rule which buildings are collidable (objmgr_io.cpp, twice): keep them equal.
+			const auto* type = static_cast<BuildingTypePtr>(getObjectType());
+			const bool isPerimeterAlarm = (type->perimeterAlarmRange > 0.0f) && (type->perimeterAlarmTimer > 0.0f);
+			return isPerimeterAlarm || (type->lookoutTowerRange > 0.0f) || (type->sensorRange > 0.0f);
 		}
  
 		virtual bool isLookoutTower (void)
