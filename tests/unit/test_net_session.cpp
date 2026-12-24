@@ -1061,7 +1061,7 @@ TEST_CASE("net simulation refuses untrusted legacy decoder inputs before request
         for (const auto& installed : {net::SimFiles{}, net::SimFiles{{name, {9}}}}) {
             net::SimTransfer host(true, source), client(false, installed);
             CHECK(client.receive(host.begin()).empty());
-            CHECK(client.error.find("matching local") != std::string::npos);
+            CHECK(client.error.find("different model or animation mods") != std::string::npos);
             CHECK_FALSE(client.ready);
         }
     }
