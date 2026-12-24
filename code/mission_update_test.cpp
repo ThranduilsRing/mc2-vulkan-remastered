@@ -553,6 +553,23 @@ void Mission::updateMissionTest(bool report) {
     for (const auto& leg : mc2::player::parseRoute(mc2::gate::str<"MC2_PLAY_MISSION_GOTO">()))   // the units a route wants captured stay off the squads' target list
         for (long id : leg.order == mc2::player::LegOrder::CaptureUnit ? leg.ids : std::vector<long>{})
             if (auto* unit = ObjectManager->findByPartId(id)) captureTargets.push_back(unit->getWatchID());
+    for (const auto& keep : mc2::player::keepAlive(mc2::gate::str<"MC2_PLAY_MISSION_GOTO">())) {   // the units and buildings whose death fails an open objective
+        int id = 0;
+        bool open = true;
+        for (auto* objective : Team::home->objectives)
+            if (id++ == keep.objective) open = objective->ReportedStatus() == OS_UNDETERMINED;
+        if (!open) continue;
+        for (long partId : keep.ids)
+            if (auto* unit = ObjectManager->findByPartId(partId)) captureTargets.push_back(unit->getWatchID());
+        GameObjectPtr nearest = nullptr;
+        float nearestDistance = 32.0f;
+        for (long i = 0; keep.ids.empty() && i < ObjectManager->getNumBuildings(); ++i) {
+            auto* building = ObjectManager->getBuilding(i);
+            const float distance = building ? std::hypot(building->getPosition().x - keep.x, building->getPosition().y - keep.y) : nearestDistance + 1.0f;
+            if (distance <= nearestDistance) { nearestDistance = distance; nearest = building; }
+        }
+        if (nearest) captureTargets.push_back(nearest->getWatchID());
+    }
     for (long wid : captureTargets)
         if (auto* required = ObjectManager->getByWatchID(wid))
             capturePositions.push_back(required->getPosition());
