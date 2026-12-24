@@ -218,16 +218,17 @@ TEST_CASE("graphics panel/Day colours row: four grades, ships Painted ground, a 
     CHECK(loaded.colourGrade == 0);   // a player who saved Original tint keeps it
 }
 
-TEST_CASE("graphics panel/every row says when it applies; only Shadow quality needs a restart") {
+TEST_CASE("graphics panel/every row says when it applies; four rows need a restart") {
     int restart = 0;
     for (const auto& row : gp::kRows) {
         const gp::Applies a = gp::rowApplies(row);
         CHECK((a == gp::Applies::Now) == (gp::appliesTag(a) == nullptr));
         if (row.tb) CHECK(a == gp::Applies::Accept);
         if (row.tf) CHECK(a == gp::Applies::NextMission);
-        if (a == gp::Applies::Restart) { ++restart; CHECK(std::string_view(row.key) == "ShadowQuality"); }
+        const std::string_view k = row.key;   // concrete is cached in static locals; buildings and menu art load at start
+        if (a == gp::Applies::Restart) { ++restart; CHECK((k == "ShadowQuality" || k == "StockOverlayConcrete" || k == "RemasteredBuildings" || k == "MenuStyle")); }
     }
-    CHECK(restart == 1);
+    CHECK(restart == 4);
     CHECK(std::string_view(gp::appliesTag(gp::Applies::Restart)) == "restart");
     CHECK(std::string_view(gp::appliesTag(gp::Applies::NextMission)) == "next mission");
     CHECK(std::string_view(gp::appliesTag(gp::Applies::Accept)) == "on accept");

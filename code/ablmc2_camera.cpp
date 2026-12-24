@@ -767,8 +767,10 @@ void execGetLogisticsTime(void)
 {
 	// The script clock, in milliseconds of mission time.
 	// Intro scripts time their camera cuts against it, next to camera goal times that run on mission time. A wall
-	// clock here made the cut land on a different frame every run.
-	ABLi_pushReal(mission ? mission->actualTime * 1000.0 : 0.0);
+	// clock here made the cut land on a different frame every run. Between missions (the logistics tutorial voice) mission
+	// time stands still, so there the wall clock runs the script's waits.
+	const bool running = mission && mission->isActive();	// true from Mission::start to Mission::destroy
+	ABLi_pushReal(running ? mission->actualTime * 1000.0 : gos_GetElapsedTime() * 1000.0);
 }
 
 void execRequestHelp (void) {

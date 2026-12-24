@@ -406,7 +406,8 @@ void OptionsXScreen::update()
 	}
 
 	LogisticsScreen::update();
-	if ( bShowWarning )
+	// CANCEL restored prefs this frame: the tab must not copy its sliders back over them.
+	if ( bShowWarning || bDone )
 		return;
 
 	tabAreas[curTab]->update();
@@ -1505,6 +1506,16 @@ void OptionsAudio::begin()
 }
 void OptionsAudio::end()
 {
+	// The defs page moves its own sliders; the legacy scroll bars keep the opening values.
+	if ( hasDefsUiPage() )
+	{
+		prefs.DigitalMasterVolume = getDefsSliderValue( "game.mcl_optionsaudio.slider.master_digital" );
+		prefs.MusicVolume         = getDefsSliderValue( "game.mcl_optionsaudio.slider.music" );
+		prefs.sfxVolume           = getDefsSliderValue( "game.mcl_optionsaudio.slider.sfx" );
+		prefs.RadioVolume         = getDefsSliderValue( "game.mcl_optionsaudio.slider.radio" );
+		prefs.BettyVolume         = getDefsSliderValue( "game.mcl_optionsaudio.slider.computer_message" );
+		return;
+	}
 	prefs.DigitalMasterVolume = scrollBars[0].GetScrollPos();
 	prefs.MusicVolume = scrollBars[1].GetScrollPos();
 	prefs.sfxVolume = scrollBars[2].GetScrollPos();
@@ -1888,7 +1899,8 @@ void OptionsHotKeys::update()
 				makeKeyString( curHotKey, keysString );
 
 
-				long index = hotKeyList.GetSelectedItem();
+				// With the defs page only the defs list holds the selection (the legacy list is always SelectItem(-1)).
+				long index = hasDefsUiPage() ? getDefsListSelection(kListKey) : hotKeyList.GetSelectedItem();
 				long oldKey = -1;
 
 				if ( index > -1 )
@@ -2062,7 +2074,9 @@ int OptionsHotKeys::makeInputKeyString( long& tmpKey, char* hotKeyString )
 		const char* pText = gos_DescribeKey( tmpKey & 0x0001ff00 );
 
 		long tmp = ( tmpKey >> 8 ) & 0x01ff;
-		if ( tmp == KEY_LSHIFT || tmp == KEY_LMENU || tmp == KEY_LCONTROL )
+		// 0 is a key the game has no name for; Alt arrives as KEY_LALT/KEY_RALT, not KEY_LMENU.
+		if ( tmp == 0 || tmp == KEY_LSHIFT || tmp == KEY_LMENU || tmp == KEY_LCONTROL
+			|| tmp == KEY_LALT || tmp == KEY_RALT || tmp == KEY_LWIN || tmp == KEY_RWIN )
 			return -1;
 
 		long hotKey = tmp;

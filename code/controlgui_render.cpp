@@ -10,6 +10,8 @@
 #include "terrain_runtime.h"
 #include "vis_semantics.h"
 #include "Gates/render_options.h"
+#include "economy_rules.h"
+#include "game_rules.h"
 
 
 // Sensor view: standalone toggle (F7), works at all zooms. Draws sensor coverage
@@ -581,7 +583,8 @@ void ControlGui::extractHudSnapshot()
         row.active = objective->IsActive(); row.hidden = objective->IsHiddenTrigger();
         row.primary = objective->Priority() == 1;
         row.status = objective->observedStatus();
-        row.points = objective->ResourcePoints(); row.description = objective->LocalizedDescription();
+        // The sum the game pays (LogisticsData::endMission scales it by the C-Bill rule), not the script's base.
+        row.points = mc2::rules::payoutScaled(objective->ResourcePoints(), mc2::rules::current().cbillMultiplier); row.description = objective->LocalizedDescription();
         row.color = row.status == OS_FAILED ? 0xffc61c00 : row.status == OS_SUCCESSFUL ? 0xff41c700 : 0xffffc600;
         if (objective->ActivateOnFlag() && mission->actualTime - objective->ActivationTime() < 20
             && static_cast<int>(2 * (mission->actualTime - objective->ActivationTime())) % 2 == 0)

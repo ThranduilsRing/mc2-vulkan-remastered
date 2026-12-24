@@ -74,6 +74,7 @@ TEST_CASE("debug keys: who may use them")
     CHECK_FALSE(hotkeyRowAllowed(isDeveloperRow(false, true, false), false));   // Alt rows of the mission table (damage, teleport, debug windows)
     CHECK_FALSE(hotkeyRowAllowed(isDeveloperRow(false, false, true), false));   // Ctrl+arrows turn the sun
     CHECK(hotkeyRowAllowed(isDeveloperRow(true, true, false), false));          // a player row rebound to Alt+S stays
+    CHECK(hotkeyRowAllowed(isDeveloperRow(false, true, false, true), false));   // Ctrl+Alt+Z hides the interface for every player
     CHECK(hotkeyRowAllowed(isDeveloperRow(false, true, false), true));
 	CHECK_FALSE(devKeysOn(false, false, false));
 	CHECK(devKeysOn(true, false, false));

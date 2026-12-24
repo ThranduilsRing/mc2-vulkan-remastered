@@ -131,10 +131,10 @@ bool findScancode(int key, SDL_Scancode& scancode)
 
 int gameKeyFromScancode(SDL_Scancode scancode)
 {
-    int key = KEY_ESCAPE;
+    int key = 0;
     if (!findGameKey(scancode, key)) {
         PAUSE(("No game key for SDL scancode %d", static_cast<int>(scancode)));
-        return KEY_ESCAPE;
+        return 0;   // No game key (the ISO key beside left Shift, media keys): never Escape.
     }
     return key;
 }

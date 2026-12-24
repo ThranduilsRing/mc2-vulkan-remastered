@@ -795,6 +795,8 @@ void MechLabScreen::update()
 	}
 	if ( !MPlayer || !ChatWindow::instance()->pointInside(userInput->getMouseX(), userInput->getMouseY()) )
 		LogisticsScreen::update();
+	if ( status != RUNNING || !pVariant )
+		return;   // ACCEPT/CANCEL just ended the edit: the working copy is gone
 
 	if (!previewOwnsInput && !variantList.pointInside(userInput->getMouseX(), userInput->getMouseY()) && !pDragComponent && pVariant && userInput->isLeftClick() &&
 		mc2::mechlab_loc::toggleRect().contains(static_cast<float>(userInput->getMouseX()), static_cast<float>(userInput->getMouseY())))
@@ -2454,9 +2456,15 @@ void MechLabScreen::removeComponent( long i, long j )
 	{
 		if ( !pComp->isAvailable() && !LogisticsData::instance->rules().weaponSupply )
 		{
-			LogisticsOneButtonDialog::instance()->setText(IDS_MC_UNAVAILABLE_TECH, IDS_DIALOG_OK, IDS_DIALOG_OK);
-			LogisticsOneButtonDialog::instance()->begin();
-			bErrorDlg = true;
+			// In a drag a dialog would take the button-up, and the release would put the part back.
+			if ( pDragComponent )
+				showDropRefusal( "You cannot buy this part again yet." );
+			else
+			{
+				LogisticsOneButtonDialog::instance()->setText(IDS_MC_UNAVAILABLE_TECH, IDS_DIALOG_OK, IDS_DIALOG_OK);
+				LogisticsOneButtonDialog::instance()->begin();
+				bErrorDlg = true;
+			}
 		}
 	}
 	long tmpHeat = pVariant->getHeat();
