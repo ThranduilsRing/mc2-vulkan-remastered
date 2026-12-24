@@ -26,6 +26,8 @@ TEST_CASE("perf readout/text format per mode, GPU unknown shows --") {
     CHECK(pr::formatLine(pr::FpsMs, a) == "144 FPS  6.9 ms CPU  3.1 ms GPU");
     a.gpuMs = -1;
     CHECK(pr::formatLine(pr::FpsMs, a) == "144 FPS  6.9 ms CPU  -- ms GPU");
+    a.cpuIsWholeFrame = true;
+    CHECK(pr::formatLine(pr::FpsMs, a) == "144 FPS  6.9 ms frame  -- ms GPU");
     pr::Averager none;
     CHECK(pr::formatLine(pr::Fps, none).empty());   // no window completed yet
 }

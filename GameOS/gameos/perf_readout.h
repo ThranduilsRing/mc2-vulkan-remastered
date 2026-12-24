@@ -22,16 +22,18 @@ struct Averager {
     double elapsedMs = 0;
     // The last completed window.
     bool hasSample = false;
+    bool cpuIsWholeFrame = false;
     double fps = 0, cpuMs = 0, gpuMs = -1;   // gpuMs < 0: no GPU span in the window
 
-    // frameMs: the frame interval; cpuMs: the part of it that was CPU work; gpuMs < 0 when unknown. True when a window completed.
-    bool add(double frameMs, double cpu, double gpu) {
+    // frameMs: the frame interval; cpuMs: the part of it that was CPU work (or the whole frame when cpuWholeFrame); gpuMs < 0 when unknown. True when a window completed.
+    bool add(double frameMs, double cpu, double gpu, bool cpuWholeFrame = false) {
         if (!(frameMs > 0.0)) return false;
         sumFrameMs += frameMs; sumCpuMs += cpu; ++frames; elapsedMs += frameMs;
         if (gpu >= 0.0) { sumGpuMs += gpu; ++gpuFrames; }
         if (elapsedMs < kWindowSeconds * 1000.0) return false;
         fps = 1000.0 * frames / sumFrameMs;
         cpuMs = sumCpuMs / frames;
+        cpuIsWholeFrame = cpuWholeFrame;
         gpuMs = gpuFrames > 0 ? sumGpuMs / gpuFrames : -1.0;
         hasSample = true;
         sumFrameMs = sumCpuMs = sumGpuMs = elapsedMs = 0; frames = gpuFrames = 0;
@@ -39,13 +41,14 @@ struct Averager {
     }
 };
 
-// "144 FPS" / "144 FPS  6.9 ms CPU  3.1 ms GPU" ("--" when the GPU span is unknown); empty when Off or before the first window.
+// "144 FPS" / "144 FPS  6.9 ms CPU  3.1 ms GPU" ("ms frame" instead of "ms CPU" when the second value is the whole frame interval; "--" when the GPU span is unknown); empty when Off or before the first window.
 inline std::string formatLine(int mode, const Averager& a) {
     if (mode == Off || !a.hasSample) return {};
     char buf[96];
     if (mode == Fps) { std::snprintf(buf, sizeof(buf), "%.0f FPS", a.fps); return buf; }
-    if (a.gpuMs >= 0.0) std::snprintf(buf, sizeof(buf), "%.0f FPS  %.1f ms CPU  %.1f ms GPU", a.fps, a.cpuMs, a.gpuMs);
-    else std::snprintf(buf, sizeof(buf), "%.0f FPS  %.1f ms CPU  -- ms GPU", a.fps, a.cpuMs);
+    const char* cpuLabel = a.cpuIsWholeFrame ? "frame" : "CPU";
+    if (a.gpuMs >= 0.0) std::snprintf(buf, sizeof(buf), "%.0f FPS  %.1f ms %s  %.1f ms GPU", a.fps, a.cpuMs, cpuLabel, a.gpuMs);
+    else std::snprintf(buf, sizeof(buf), "%.0f FPS  %.1f ms %s  -- ms GPU", a.fps, a.cpuMs, cpuLabel);
     return buf;
 }
 
@@ -63,9 +66,9 @@ inline void setMode(int mode) {
 }
 inline int mode() { return g_mode; }
 // Main loop, once per frame. Returns at once while Off.
-inline void frameTick(double frameMs, double cpuMs, double gpuMs) {
+inline void frameTick(double frameMs, double cpuMs, double gpuMs, bool cpuWholeFrame = false) {
     if (g_mode == Off) return;
-    if (g_avg.add(frameMs, cpuMs, gpuMs)) g_text = formatLine(g_mode, g_avg);
+    if (g_avg.add(frameMs, cpuMs, gpuMs, cpuWholeFrame)) g_text = formatLine(g_mode, g_avg);
 }
 inline const char* text() { return g_mode == Off ? "" : g_text.c_str(); }
 
