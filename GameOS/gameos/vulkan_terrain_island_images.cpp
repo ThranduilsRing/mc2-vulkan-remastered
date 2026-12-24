@@ -30,6 +30,8 @@
 #include "gos_postprocess.h"
 #include "../../3rdparty/glm/glm/gtc/packing.hpp"
 #include "../../RenderCore/open_water.h"
+#include "../../RenderCore/river_flow.h"
+#include "Gates/own/MC2_RIVER_FLOW.h"
 #include "gos_postprocess.h"
 #include "mc2fmt.h"
 
@@ -57,7 +59,7 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     const int openSea = gos_GetWaterOpenSea();
     const unsigned openSeaLoads = gos_GetWaterOpenSeaLoads();
     if (feed.heightVersion == s->heightVersionCopied && waterLevel == s->openSeaLevel && openSea == s->openSeaOverride &&
-        openSeaLoads == s->openSeaLoads) return true; // unchanged
+        openSeaLoads == s->openSeaLoads && gos_GetWaterRiverReverse() == s->riverReverse) return true; // unchanged
     if (!feed.heightCpu || feed.heightBytes == 0) return false;
     // The AO bake is per mission: a strided fingerprint of the field tells a new map from a crater patch on the same one.
     const std::span<const float> heights{feed.heightCpu, static_cast<size_t>(feed.heightBytes) / sizeof(float)};
@@ -100,7 +102,12 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     if (!fullGrid && side >= 2) openField.value.assign(static_cast<size_t>(side) * side, 1.0f);
     const bool hasPlane = !openField.value.empty();
     const VkDeviceSize planeOffset = static_cast<VkDeviceSize>(side) * side * sizeof(float);
-    const VkDeviceSize heightBufBytes = hasPlane ? planeOffset + openField.value.size() * sizeof(float) : static_cast<VkDeviceSize>(feed.heightBytes);
+    // 1093: with MC2_RIVER_FLOW on, the world flow (vx, then vy) follows the open-sea plane; off, the buffer is as before.
+    mc2::riverflow::Field flow;
+    if (hasPlane && fullGrid && mc2::gate::get<"MC2_RIVER_FLOW">() > 0)
+        flow = mc2::riverflow::build(heights, static_cast<int>(side), waterLevel, openField, gos_GetWaterRiverReverse() != 0);
+    const bool hasFlow = flow.vx.size() == openField.value.size() && flow.vy.size() == flow.vx.size() && hasPlane && !flow.vx.empty();
+    const VkDeviceSize heightBufBytes = hasPlane ? planeOffset + (hasFlow ? 3 : 1) * openField.value.size() * sizeof(float) : static_cast<VkDeviceSize>(feed.heightBytes);
     if (fullGrid && !s->planar) {
         if (openSeaLoads != s->openSeaLoads) {   // one line per map load; the editor's water slider rebuilds the field without one
             mc2::fmt::print_err("[OPEN_WATER v1] level={:.1f} {}\n", static_cast<double>(waterLevel),
@@ -121,6 +128,10 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     std::memcpy(p, feed.heightCpu, static_cast<size_t>(feed.heightBytes));
     if (hasPlane)
         std::memcpy(static_cast<char*>(p) + planeOffset, openField.value.data(), openField.value.size() * sizeof(float));
+    if (hasFlow) {
+        std::memcpy(static_cast<char*>(p) + 2 * planeOffset, flow.vx.data(), flow.vx.size() * sizeof(float));
+        std::memcpy(static_cast<char*>(p) + 3 * planeOffset, flow.vy.data(), flow.vy.size() * sizeof(float));
+    }
     vmaUnmapMemory(s->allocator, s->heightBuf.allocation());
     if (!s->planar) {
         // Replace the reference on every snapshot, even if the new upload cannot start.
@@ -132,6 +143,7 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     s->openSeaLevel = waterLevel;
     s->openSeaOverride = openSea;
     s->openSeaLoads = openSeaLoads;
+    s->riverReverse = gos_GetWaterRiverReverse();
     ++g_health.heightSnapshots;
     return true;
 }
