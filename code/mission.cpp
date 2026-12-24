@@ -19,6 +19,7 @@
 //----------------------------------------------------------------------------------
 
 #include "mission_internal.h"
+#include "tacmap.h"
 #include "mission_init_frame.h"
 #include "render_view.h"
 #include "render_resource_owners.h"
@@ -1241,6 +1242,7 @@ void Mission::destroy (bool initLogistics)
     colour_grade::endMission();   // a Warm afternoon gain does not stay on the menus
     extern void gosRendererReleaseHudTextures(uint32_t);
     gosRendererReleaseHudTextures(0);
+    TacMap::rotate45 = false;   // set again from the next mission's data
     orderRecipients.clear();
     authoredRoutes.clear();
     routeExecutions.clear();

@@ -36,6 +36,7 @@
 #include "../GameOS/gameos/terrain_material_lib.h"
 #include "../GameOS/gameos/gpu_memory_report.h"
 #include <new>
+#include "tacmap.h"
 
 static void applySaveSections(std::string_view fileName, const mc2::save::SectionContainer& sections, mc2::sim::TacticalOrderQueue& orderQueue);
 // FIX1 music, held from applySaveSections until loadActivateAndFinalize re-arms the mission tune.
@@ -139,6 +140,16 @@ void Mission::loadTerrain(MissionLoadFrame& f) {
 	loadProgress = 35.0f;
 
 	land->load( &missionFile );
+
+	{	// The save has no TacMap block and Mission::load bypasses initMissionFile: read the flag from the authored mission.
+		FullPathFileName authoredTacName;
+		authoredTacName.init(missionPath, missionFileName, ".fit");
+		FitIniFile authoredTac;
+		long rotate45 = 0;
+		if (authoredTac.open(authoredTacName) == NO_ERR && authoredTac.seekBlock("TacMap") == NO_ERR)
+			authoredTac.readIdLong("Rotate45", rotate45);
+		TacMap::rotate45 = (rotate45 == 1);
+	}
 
 	// Terrain caches depend only on terrain dimensions; actor buffers wait for ObjectManager::Load.
 	loadProgress = 36.0f;
