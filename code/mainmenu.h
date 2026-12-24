@@ -3,6 +3,7 @@
 #include "mc2_czstring.h"
 #include <memory>
 #include <string_view>
+#include "campaign_shell.h"
 /*************************************************************************************************\
 MainMenu.h			: Interface for the MainMenu component.
 //---------------------------------------------------------------------------//
@@ -77,6 +78,7 @@ class MainMenu: public LogisticsScreen
 		bool occludesLogisticsScreens() const;
 
 		virtual int	handleMessage( unsigned long, unsigned long );
+		void choose( const mc2::shell::MenuChoice& choice );	// a campaign's own menu page was used: do what its button says
 		
 
 		static	bool	bDrawMechlopedia;

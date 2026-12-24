@@ -638,6 +638,15 @@ void LogisticsSaveDialog::beginLoad(bool bSkipSaveScan)
 
 }
 
+void LogisticsSaveDialog::choose( bool load, const std::string& name )
+{
+	if ( load ) beginLoad( true );
+	else begin();
+	selectedName = name;
+	status = YES;
+	end();
+}
+
 void LogisticsSaveDialog::beginCampaign()
 {
 	beginLoad(true); // skip save-game scan — overwritten by initDialog(campaignPath, 1) below

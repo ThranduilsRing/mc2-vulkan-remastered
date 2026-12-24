@@ -905,6 +905,24 @@ int	MainMenu::handleMessage( unsigned long what, unsigned long who )
 	return 0;
 }
 
+void MainMenu::choose( const mc2::shell::MenuChoice& choice )
+{
+	const bool load = choice.what == "load";
+	if ( load || choice.what == "save" )
+	{
+		// As if the player had picked the name in our own window: the steps after it are the same.
+		LogisticsSaveDialog::instance()->choose( load, choice.name );
+		endAnim.begin();
+		beginAnim.end();
+		( load ? bLoad : bSave ) = true;
+		return;
+	}
+	constexpr std::pair<std::string_view, int> kButtons[] = { { "new", MM_MSG_NEW_CAMPAIGN }, { "solo", MM_MSG_SINGLE_MISSION }, { "multiplayer", MM_MSG_MULTIPLAYER },
+		{ "options", MM_MSG_OPTIONS }, { "quit", MM_MSG_EXIT } };
+	for ( const auto& [name, id] : kButtons )
+		if ( choice.what == name ) handleMessage( 0, id );
+}
+
 void MainMenu::skipIntro()
 {
 	if ( introMovie )

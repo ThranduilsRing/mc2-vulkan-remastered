@@ -82,6 +82,7 @@ struct Page
 	long width = 640, height = 480, music = -1;
 	bool salvage = false;                   // result: the page settles the mission itself, our salvage and pilot pages stay away
 	std::string background, skip, include, font = "roboto", escape = "mainmenu";
+	std::string edit;                       // typed letters go into this `var.`
 	std::string start, startShow, bullet = "- ";   // action done when the page opens (if startShow holds); stands before each part in the keys `short` ... `other`
 	std::vector<Letters> letters;           // the original's letters in every size it has; none = `font`
 	std::vector<Item> items;
@@ -107,7 +108,7 @@ inline std::size_t nextPlace( const std::vector<Rect>& places, const std::option
 		const float px = p.x + p.w / 2 - ( from ? from->x + from->w / 2 : 0 ), py = p.y + p.h / 2 - ( from ? from->y + from->h / 2 : 0 );
 		const float ahead = from ? px * dx + py * dy : px + py, aside = from ? std::abs( px * dy ) + std::abs( py * dx ) : 0;
 		if ( from && ahead < 1 ) continue;
-		if ( const float far = ahead + 2 * aside; best == places.size() || far < least ) { best = i; least = far; }
+		if ( const float way = ahead + 2 * aside; best == places.size() || way < least ) { best = i; least = way; }
 	}
 	return best;
 }
@@ -200,6 +201,7 @@ template <class File> bool readPage( File& f, Page& page, std::string& why )
 	if ( const std::string font = f.str( "Font" ); !font.empty() ) page.font = font;
 	if ( const std::string escape = f.str( "Escape" ); !escape.empty() ) page.escape = escape;
 	if ( const std::string bullet = f.str( "Bullet" ); !bullet.empty() ) page.bullet = bullet;
+	page.edit = f.str( "Edit" );
 	page.start = f.str( "Start" );
 	page.startShow = f.str( "StartShow" );
 	if ( page.width < 1 || page.height < 1 || page.width > 8192 || page.height > 8192 ) { why = "bad Width or Height"; return false; }
@@ -257,7 +259,7 @@ void grantStart();                             // units, pilots and money of dat
 inline bool hasWayOut( const Page& page, bool result )
 {
 	return std::ranges::any_of( page.items, [result]( const Item& it ) {
-		return result ? it.action == "next" : it.action == "launch" || it.action == "mainmenu" || it.action.starts_with( "go:" );
+		return result ? it.action == "next" : it.action == "launch" || it.action == "mainmenu" || it.action.starts_with( "go:" ) || it.action.starts_with( "page:" );
 	} );
 }
 
@@ -282,5 +284,7 @@ inline bool inFolder( std::string_view file )
 std::string_view nameOfCell( int x, int y );   // logistics grid cell -> screen name, "" = never from a mod
 struct Cell { int x = -1, y = -1; };
 Cell takeJump();                               // where a finished shell screen goes next (LogisticsScreen::JUMP)
+struct MenuChoice { std::string what, name; }; // what the campaign's own menu page asked of our main menu ("save", "load", "options" ...), and the save's name
+MenuChoice takeMenuChoice();
 
 }  // namespace mc2::shell

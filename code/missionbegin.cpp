@@ -1853,6 +1853,7 @@ void MissionBegin::updateScreenAdvance(LogisticsScreen* pCurScreen, bool& soakFo
 			bSplash = true;
 			mainMenu->setDrawBackground( false );
 			mainMenu->begin();
+			mainMenu->choose( mc2::shell::takeMenuChoice() );
 			animJustBegun = true;
 		}
 		else if ( pCurScreen->getStatus() == LogisticsScreen::SKIPONENEXT )

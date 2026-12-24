@@ -182,6 +182,7 @@ class LogisticsSaveDialog : public LogisticsDialog
 		virtual void begin();
 		virtual void beginLoad(bool bSkipSaveScan = false);
 		void		 beginCampaign();
+		void		 choose( bool load, const std::string& name );	// opens and closes with YES for this save
 
 		virtual void end();
 		virtual void update();
