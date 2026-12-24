@@ -22,6 +22,7 @@ LogisticsData.h			: Interface for the LogisticsData component.  This thing holds
 #include <memory>
 #include "prewarm.h"
 #include "economy_rules.h"
+#include "call_in_rp.h"
 #include "campaign_economy.h"
 #include "career_state.h"
 #include "career_content.h"
@@ -439,6 +440,9 @@ private:
 	
 	
 	int												resourcePoints; // C-Bills for buying mechs
+public:
+	mc2::StrikeCounts strikes;
+private:
 
 	std::expected<void, long> loadVariant( FitIniFile& file );
 	std::expected<void, long> readSavedVariants(FitIniFile& file, VARIANT_LIST& destination, std::vector<LayoutNote>& notes);

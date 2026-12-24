@@ -182,7 +182,7 @@ bool MissionInterfaceManager::requestPlayerSupport(int command, glm::vec3 positi
         : command == ControlGui::REPAIR_VEHICLE ? logistics->canHaveRepairTruck()
         : command == ControlGui::RECOVERY_TEAM ? logistics->canHaveSalavageCraft() : false;
     const long cost = controlGui.playerSupportCost(command);
-    if (!allowed || cost < 0 || logistics->getResourcePoints() < cost
+    if (logistics->strikes.on || !allowed || cost < 0 || logistics->getResourcePoints() < cost
         || controlGui.isAddingVehicle() || controlGui.isAddingAirstrike() || controlGui.isAddingSalvage()) return false;
     const bool strike = command == ControlGui::LARGE_AIRSTRIKE;
     const long vehicle = command == ControlGui::REPAIR_VEHICLE ? 182
@@ -217,7 +217,7 @@ void MissionInterfaceManager::addAirstrike()
 {
 	if ( controlGui.isButtonPressed( ControlGui::LARGE_AIRSTRIKE ) )
 		bigAirStrike();
-	else if ( controlGui.isButtonPressed( ControlGui::LARGE_AIRSTRIKE ) )
+	else if ( controlGui.isButtonPressed( ControlGui::GUARD_TOWER ) )   // a mission with strike counts
 		smlAirStrike();
 	else if ( controlGui.isButtonPressed( ControlGui::SENSOR_PROBE ) )
 		snsAirStrike();

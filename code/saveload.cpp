@@ -220,6 +220,8 @@ void Mission::save (mc2::czstring saveFileName)
 	tempFile.writeIdFloat( "TimeLimit"							, m_timeLimit );
 	tempFile.writeIdLong( "ResourcePoints"						, LogisticsData::instance->getResourcePoints() );
 	tempFile.writeIdUChar( "scenarioTuneNum"					, missionTuneNum );
+	if (const auto& strikes = LogisticsData::instance->strikes; strikes.on)
+		for (const auto& k : strikes.kinds) tempFile.writeIdLong(k.key, strikes.left[k.button]);
 
 	tempFile.writeIdLong("OperationId"							, operationId);
 	tempFile.writeIdLong("MissionId"							, missionId);
@@ -1048,6 +1050,7 @@ void Mission::loadMissionSettings(MissionLoadFrame& f) {
 	result = missionFile.readIdLong( "ResourcePoints"					, rps );
 	if (result != NO_ERR)
 		STOP(("Resource Points missing from IN-Mission Save"));
+	LogisticsData::instance->strikes.load([&](const char* key, long& n) { return missionFile.readIdLong(key, n) == NO_ERR; });
 
 	result = missionFile.readIdUChar( "scenarioTuneNum"					, missionTuneNum );
 	if (result != NO_ERR)

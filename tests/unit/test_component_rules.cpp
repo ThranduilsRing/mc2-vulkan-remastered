@@ -286,6 +286,19 @@ TEST_CASE("components/call-in divides entries between two support tabs") {
     CHECK(mc2::callin::firstPageEnd(9) == 5);
     CHECK(mc2::callin::firstPageEnd(0) == 0);
 }
+TEST_CASE("components/strike counts: a mission without them pays with RP, with them each kind runs out alone") {
+    mc2::StrikeCounts s;
+    s.load([](const char*, long&) { return false; });
+    CHECK_FALSE(s.on);
+    CHECK(s.affords(0, 7000, 7000));
+    CHECK_FALSE(s.affords(0, 7000, 6999));
+    s.load([](const char* key, long& n) { n = 1; return std::string(key) == "StrikesSmall"; });
+    CHECK(s.on);
+    CHECK_FALSE(s.affords(0, 0, 99999));
+    CHECK(s.affords(1, 8000, 0));
+    --s.left[1];
+    CHECK_FALSE(s.affords(1, 8000, 0));
+}
 TEST_CASE("components/call-in select-cancel refunds once; select-place spends once") {
     const long costs[] = {100, 250};
     auto costOf = [&](std::size_t i) { return costs[i]; };

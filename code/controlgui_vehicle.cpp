@@ -46,6 +46,8 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 
 	// One lookup per frame, reused for the hover text and the greyout below.
 	const bool noPilots = LogisticsData::instance && !LogisticsData::instance->gotPilotsLeft();
+	const mc2::StrikeCounts& strikes = LogisticsData::instance->strikes;
+	vehicleButtons[1].data = &vehicleData[strikes.on ? 0 : 1];   // the small strike wears the strike picture
 
 	for ( int i = LAST_VEHICLE - 1; i > -1 ; i-- )
 	{
@@ -63,8 +65,8 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 			if ( vehicleButtons[i].location[0].x <= mouseX && mouseX <= vehicleButtons[i].location[2].x
 					&& mouseY >= vehicleButtons[i].location[0].y && mouseY <= vehicleButtons[i].location[1].y  )
 			{
-				helpTextHeaderID = vehicleData[i].helpTextHeader;
-				helpTextID = vehicleData[i].helpTextID;
+				helpTextHeaderID = vehicleButtons[i].data->helpTextHeader;
+				helpTextID = vehicleButtons[i].data->helpTextID;
 				if ( vehicleButtons[i].ID == RECOVERY_TEAM && noPilots )
 				{
 					helpTextHeaderID = 0;
@@ -95,7 +97,7 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 
 		if ( vehicleButtons[i].ID != STOP_VEHICLE )
 		{
-			if ( vehicleCosts[i] > LogisticsData::instance->getResourcePoints()
+			if ( !strikes.affords( i, vehicleCosts[i], LogisticsData::instance->getResourcePoints() )
 				&& (!addingVehicle && !( vehicleButtons[i].state & ControlButton::PRESSED ) ) )
 			{
 				vehicleButtons[i].disable( true );
@@ -148,7 +150,7 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 			getButton( 	MINELAYER )->disable( true );
 			getButton( 	RECOVERY_TEAM )->disable( true );  
 			}
-		else {
+		else if ( !strikes.on ) {
 			if ( !LogisticsData::instance->canHaveAirStrike()   )
 				getButton( 	LARGE_AIRSTRIKE )->disable( true );
 			if ( !LogisticsData::instance->canHaveArtilleryPiece() )
@@ -174,8 +176,11 @@ void ControlGui::renderVehicleTab()
 	LogisticsData::instance->rpJustAdded = 0;
 
 	const bool page2Showing = !supportPage2.empty();   // the cells are drawn by renderSupportPage2
+	const mc2::StrikeCounts& strikes = LogisticsData::instance->strikes;
 	for ( int i = 0; i < LAST_VEHICLE && !page2Showing; i++ )
 	{
+		if ( strikes.on && i != LAST_VEHICLE - 1 && !strikes.label( i ) )
+			continue;
 		vehicleButtons[i].render();
 
 		// MC2_HUD_READABILITY_V1 (default OFF): the stock disabled-label gray
@@ -214,9 +219,14 @@ void ControlGui::renderVehicleTab()
 			char* costText = s_costText.get( static_cast<size_t>(i), vehicleCosts[i], buffer, [&]( char* dst ) {
 				mc2::fmt::to_buf_n(dst, mc2gui::CostTextCache<64>::kTextCap, "{:d}", mc2::fmt::as_i32(vehicleCosts[i]));
 			} );
+			if ( strikes.on )
+				std::snprintf( costText = buffer, sizeof(buffer), "%s %ld", strikes.label( i ), strikes.left[i] );
 			vehicleFont.render( costText, left, top, right - left, bottom - top, color, 0, 2 );
 		}
 	}
+
+	if ( strikes.on )
+		return;   // the counts under the buttons replace the RP readout
 
 	long left = RPLEFT;
 	long top = RPTOP;
@@ -323,7 +333,10 @@ void ControlGui::handleVehicleClick( int ID )
 			vehicleButtons[i].press( 1 );
 			if ( ID != STOP_VEHICLE )
 			{
-				int cost = vehicleCosts[i];
+				auto& strikes = LogisticsData::instance->strikes;
+				int cost = strikes.on ? 0 : vehicleCosts[i];
+				if ( strikes.on )
+					--strikes.left[i];
 				LogisticsData::instance->decrementResourcePoints( cost );
 				if (MPlayer) {
 					glm::vec3 pos;
@@ -351,7 +364,7 @@ void ControlGui::handleVehicleClick( int ID )
 		case PEGASUS_SCOUT:
 		case MINELAYER:
 		case GUARD_TOWER:
-			addingVehicle = true;
+			( ID == GUARD_TOWER && LogisticsData::instance->strikes.on ? addingArtillery : addingVehicle ) = true;
 			getButton( INFO_COMMAND )->press( 0 );
 			break;
 		case RECOVERY_TEAM:
@@ -362,7 +375,8 @@ void ControlGui::handleVehicleClick( int ID )
 			addingArtillery = addingVehicle = addingSalvage = false;
 			for (int i = 0; i < LAST_VEHICLE - 1; i++ )
 			{
-				if ( vehicleCosts[i] <= LogisticsData::instance->getResourcePoints() )
+				if ( LogisticsData::instance->strikes.affords( i, vehicleCosts[i], LogisticsData::instance->getResourcePoints() )
+					|| ( LogisticsData::instance->strikes.on && vehicleButtons[i].ID == oldID ) )
 				{
 					vehicleButtons[i].disable( 0 );
 					vehicleButtons[i].press( 0 );
@@ -372,7 +386,10 @@ void ControlGui::handleVehicleClick( int ID )
 			
 			if ( oldID != -1 )
 			{
-				int cost = vehicleCosts[oldID - LARGE_AIRSTRIKE];
+				auto& strikes = LogisticsData::instance->strikes;
+				if ( strikes.on )
+					++strikes.left[oldID - LARGE_AIRSTRIKE];
+				int cost = strikes.on ? 0 : vehicleCosts[oldID - LARGE_AIRSTRIKE];
 				LogisticsData::instance->addResourcePoints( cost );
 
 				if ( MPlayer )
