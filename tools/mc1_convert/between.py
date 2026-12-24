@@ -452,7 +452,7 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path, mods: P
     warriors = [p for force in team.values() for p in force]   # first in the roster: the pilots a new campaign starts with
     known = data / "objects" / "mc1_variants.json"
     briefings: dict[str, tuple[str, int]] = {}
-    report = {}
+    report, maps = {}, {}
     for key in keys:
         chain = [e for e in ce.campaign_entries(mc1_root, key) if e.in_campaign]
         info = {e.stem: read_mission(parse_fit(ce._read_text(mfst, f"data/missions/{e.scenario}.fit"))) for e in chain}
@@ -461,6 +461,7 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path, mods: P
             name = f"data/terrain/{info[e.stem].map_file.lower()}"
             hit = next((n for n in (f"{name}.log.tga", f"{name}.tga") if mfst is not None and tfst.has(n)), None)
             pics[e.stem] = Image.open(io.BytesIO(tfst.read(hit))).convert("RGB") if hit else Image.new("RGB", (64, 64), (20, 30, 30))
+        maps |= pics
         rows, seen_mechs, seen_parts, seen_variants = [], [], set(ALWAYS), []
         own = json.loads(known.read_text(encoding="utf-8")) if known.is_file() else {}
         prefix = "x" if key == "dm" else ""
@@ -508,7 +509,8 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path, mods: P
     portraits(data, read_art, faces)
     report["packs_locked"] = lock_packs(data, mods or Path(stock_root) / "mods")
     report["shell_missing"] = shell.write(read_art, faces, briefings, data / "ui" / "shell",
-                                         json.loads(known.read_text(encoding="utf-8")) if known.is_file() else {})
+                                         json.loads(known.read_text(encoding="utf-8")) if known.is_file() else {},
+                                         maps=maps, art=art, misc=Mc1Fst.open(mc1_root / "MISC.FST"), missions=mfst)
     return report
 
 
