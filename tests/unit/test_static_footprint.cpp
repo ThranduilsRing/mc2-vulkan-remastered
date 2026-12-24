@@ -162,7 +162,7 @@ TEST_CASE("rubble terrain rule matches the mission bake: map border and 45 degre
 	CHECK(quadIsCliff(0.0f, 0.0f, 0.0f, 91.0f, 128.0f));   // e0-e3, both layouts
 	CHECK(quadIsCliff(0.0f, -46.0f, 46.0f, 0.0f, 128.0f));  // e1-e2 alone, bottom-left layout
 	CHECK(quadIsCliff(0.0f, -46.0f, 0.0f, 46.0f, 128.0f));  // e1-e3 alone, bottom-left layout
-	CHECK_FALSE(quadIsCliff(0.0f, 0.0f, 45.0f, -45.0f, 128.0f)); // e2-e3 alone: neither layout compares it
+	CHECK_FALSE(quadIsCliff(0.0f, 0.0f, 46.0f, -46.0f, 128.0f)); // e2-e3 alone (92 apart): neither layout compares it
 }
 
 TEST_CASE("rubble terrain: a flat tile opens, a cliff tile, a deep water tile and off-map cells stay closed") {
