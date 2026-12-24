@@ -406,12 +406,21 @@ def peer_start(install: str, directory: str, slot: int, port: int, ticks: int,
     return nofocus.spawn(argv, env=env, cwd=install, stdout=log, stderr=subprocess.STDOUT)
 
 
+STOP_ROW = "[MP_STOP v1] "
+
+
+def since_stop(text: str) -> str:
+    """The rows a game printed since it last came back to the menu from a match (all rows when it never did)."""
+    return text[text.rfind(STOP_ROW):] if STOP_ROW in text else text
+
+
 class LobbyDriver:
     """Advance real mouse scripts only as the menu exposes enabled controls.
 
     match_end (219): after the lobby of a match, wait for the result page row, take its picture, click Continue, wait for the
     menu row, take its picture; then the next match from the same processes reads only the rows after that menu row."""
-    def __init__(self, peers, matches: int = 1, match_end: bool = False):
+    def __init__(self, peers, matches: int = 1, match_end: bool = False, dismiss=()):
+        """dismiss: the slots whose game shows why the last match stopped (227); its OK comes first."""
         self.peers = peers
         self.matches, self.match_end, self.round = matches, match_end, 1
         self.offsets = [0, 0]
@@ -421,6 +430,11 @@ class LobbyDriver:
         self.steps = [0, 0]
         self.listening = False
         self.actions = []
+        self.names = [(["StopOK"] if slot in dismiss else []) + ["Multiplayer", "Host" if slot == 0 else "Join", "Ready"]
+                      + (["Start"] if slot == 0 else []) for slot in (0, 1)]
+
+    def menu_done(self) -> bool:
+        return self.steps == [len(names) for names in self.names]
 
     @property
     def done(self) -> bool:
@@ -463,14 +477,13 @@ class LobbyDriver:
         for slot, root in enumerate(self.peers):
             path = root / "stderr.log"
             text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
-            text = text[self.offsets[slot]:]
+            text = since_stop(text[self.offsets[slot]:])
             if self.match_end and self.steps[slot] == (4 if slot == 0 else 3):
                 acted |= self._end(slot, root, text)
                 continue
             self.listening |= slot == 0 and "[COOP_UI] Listening " in text
-            names = ["Multiplayer", "Host" if slot == 0 else "Join", "Ready"] + (["Start"] if slot == 0 else [])
-            step = self.steps[slot]
-            if step == len(names) or (slot == 1 and step == 1 and not self.listening):
+            names, step = self.names[slot], self.steps[slot]
+            if step == len(names) or (names[step] == "Join" and not self.listening):
                 continue
             name = names[step]
             prefix = f"[COOP_UI] {name} "
@@ -617,6 +630,8 @@ def arguments(argv=None, *, combat_ticks=18000, lobby_ticks=18000):
     if args.lobby and (args.loss or args.latency or args.jitter or args.stall_ms):
         # Lobby games connect directly to each other: the relay would see nothing and the run would pass without the fault.
         ap.error("lobby games connect directly: --loss, --latency, --jitter and --stall-ms have no effect there (use --delay-ms)")
+    if args.lobby and (args.kill_peer or args.force_desync):
+        ap.error("a stopped lobby match goes back to the menu and does not end the game: use scripts/run_mp_lobby_stop_proof.py")
     if args.delay_from is None:
         args.delay_from = max(0, args.end_step - 100)
     if args.end_outcome:
@@ -787,6 +802,18 @@ def run_role(args, out):
     return result
 
 
+PEER_LOSS_LIMIT_S = 40.0   # a dead peer is noticed after 15 to 30 s (code/net/session.h Timeouts), then the game shuts down
+
+
+def peer_loss_error(rc: int, trace: str, seconds: float) -> str:
+    """'' or why the surviving --host/--join game did not end as it must after its peer was killed."""
+    if rc != 3 or not any(message in trace for message in ("STOP MP peer disconnected", "STOP MP peer stalled")):
+        return "survivor did not stop cleanly with a peer-loss message"
+    if seconds > PEER_LOSS_LIMIT_S:
+        return f"survivor shutdown exceeded {PEER_LOSS_LIMIT_S:.0f} seconds: {seconds:.2f}"
+    return ""
+
+
 def run_pair(args, out, kill_peer=None):
     out.mkdir(parents=True, exist_ok=False)
     peers = [out / "host", out / "client"]
@@ -923,18 +950,15 @@ def run_pair(args, out, kill_peer=None):
                     raise ValueError("kill tick was never reached")
                 survivor = peers[1-killed]
                 text = (survivor / "session.trace").read_text(encoding="utf-8")
-                if processes[1-killed].returncode != 3 or not any(message in text for message in (
-                        "STOP MP peer disconnected", "STOP MP peer stalled")):
-                    raise ValueError("survivor did not stop cleanly with a peer-loss message")
+                elapsed = time.monotonic() - started - next(e["wall"] for e in events if e["event"] == "kill")
+                if error := peer_loss_error(processes[1-killed].returncode, text, elapsed):
+                    raise ValueError(error)
                 a, _ = read_trace(peers[0] / "session.trace")
                 b, _ = read_trace(peers[1] / "session.trace")
                 common = min(len(a), len(b))
                 if "[MP_DESYNC]" in text or common < args.kill_tick or any(a[t] != b[t] for t in range(1, common + 1)):
                     raise ValueError("kill proof has incomplete or divergent pre-kill hashes")
                 result = dict(equal_ticks=common, stop_message=[line for line in text.splitlines() if line.startswith("STOP ")])
-                elapsed = time.monotonic() - started - next(e["wall"] for e in events if e["event"] == "kill")
-                if elapsed > 20:
-                    raise ValueError(f"survivor shutdown exceeded 20 seconds: {elapsed:.2f}")
                 result["peer_loss_shutdown_seconds"] = round(elapsed, 3)
             else:
                 if any(proc.returncode not in ((0, 3) if args.wall_clock else (3 if args.force_desync else 0,)) for proc in processes):

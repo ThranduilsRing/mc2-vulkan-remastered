@@ -48,6 +48,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include "game_editor.h"
 #include "imgui.h"
 #include "net/runtime.h"
+#include "match_stop.h"
 #include "diagnostic_trace.h"
 #include "utils/mc2log.h"
 #include "menu_save.h"
@@ -55,6 +56,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include <set>
 #include <optional>
 extern CPrefs prefs;
+extern bool justStartMission;
 #include "screen_settle_capture.h"
 #include "file.h"
 #include "Gates/gate_name.h"
@@ -97,6 +99,9 @@ void campaignProofRow(std::string_view stage) {
         data.getCBills(), data.getResourcePoints(), data.getForceGroup().size(), inventory.c_str(), tables.c_str(),
         data.getLastMission().c_str());
 }
+// The stopped match this menu still has to explain. Modal like the lobby: the menu behind it takes no clicks until OK.
+struct StoppedMatch { mc2::net::StopNotice notice; CampaignUnits before; bool printed = false; };
+std::optional<StoppedMatch> stoppedMatch;
 // Report real hit regions to the tailed mouse script; never activate controls here.
 void coopProofWidget(std::string_view name, float left, float top, float right, float bottom, float width, float height) {
     if (mc2::gate::str<"MC2_INPUT_SCRIPT">().empty()) return;
@@ -195,10 +200,35 @@ bool mountCampaign(std::string& campaignFile, Mechlopedia*& mechlopedia) {
     campaignFile = std::move(fit);
     return true;
 }
-void coopProofItem(std::string_view name) {
-    const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-    const auto size = ImGui::GetIO().DisplaySize;
-    coopProofWidget(name, a.x, a.y, b.x, b.y, size.x, size.y);
+void drawStoppedMatch() {
+    if (!stoppedMatch || !ImGui::GetCurrentContext()) return;
+    auto& stop = *stoppedMatch;
+    if (!stop.printed) {
+        // One row per return to the menu, judged by scripts/run_mp_loopback_proof.py; the path is last because it may hold spaces.
+        stop.printed = true;
+        const auto now = campaignUnits();
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - stop.notice.at).count();
+        std::fprintf(stderr, "[MP_STOP v1] at_menu reason=%s ms=%lld flag=%d inventory=%d/%d force=%d/%d log=%s\n",
+            mc2::net::stopReasonId(stop.notice.reason), static_cast<long long>(ms), justStartMission ? 1 : 0,
+            stop.before.inventory, now.inventory, stop.before.forceGroup, now.forceGroup, stop.notice.log.c_str());
+        std::fflush(stderr);
+    }
+    const auto text = mc2::net::stopSentence(stop.notice);
+    if (text.empty()) { stoppedMatch.reset(); return; }   // this player chose Leave
+    const auto* viewport = ImGui::GetMainViewport();
+    const float scale = viewport->WorkSize.y / 1080.0f;
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
+        viewport->WorkPos.y + viewport->WorkSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(740 * scale, 0));   // height follows the text: the log path can take several lines
+    ImGui::Begin("The match has ended", nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize);
+    ImGui::SetWindowFontScale(scale);
+    ImGui::PushTextWrapPos();
+    ImGui::TextUnformatted(text.c_str());
+    ImGui::PopTextWrapPos();
+    const bool ok = ImGui::Button("OK", ImVec2(160 * scale, 0));
+    coopProofItem("StopOK");
+    ImGui::End();
+    if (ok) stoppedMatch.reset();
 }
 void drawCoopLobby() {
     if (!ImGui::GetCurrentContext()) return;
@@ -293,6 +323,19 @@ void mc2::net::drawResultPage() {
         if (mc2_diag::tagRequested("COOP_UI")) std::fprintf(stderr, "[MP_RESULT] tick=%llu outcome=%s\n", static_cast<unsigned long long>(page.tick), outcomeText(page.outcome));
     }
     ImGui::End();
+}
+void coopProofItem(std::string_view name) {
+    const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    const auto size = ImGui::GetIO().DisplaySize;
+    coopProofWidget(name, a.x, a.y, b.x, b.y, size.x, size.y);
+}
+CampaignUnits campaignUnits() {
+    if (!LogisticsData::instance) return {};
+    return {static_cast<int>(LogisticsData::instance->getInventory().size()), static_cast<int>(LogisticsData::instance->getForceGroup().size())};
+}
+void showMatchStopped(mc2::net::StopNotice notice, CampaignUnits before) {
+    stoppedMatch = StoppedMatch{std::move(notice), before};
+    coopWidgets.clear();   // the scripted player waits for rows printed after the stop
 }
 
 
@@ -814,7 +857,7 @@ void MainMenu::update()
         }
         return;
     }
-    if (coopOpen || mc2::modsmenu::suppressMenuUpdate()) return;
+    if (coopOpen || stoppedMatch || mc2::modsmenu::suppressMenuUpdate()) return;
 	{	// via-menu timing marker (scripts/run_smoke.py --via-menu reads its wallclock stamp): the first time the main menu runs
 		static bool s_menuMarked = false;
 		if ( !s_menuMarked ) { s_menuMarked = true; mc2::fmt::print_out("[VIA_MENU v1] event=main_menu\n"); }
@@ -1707,14 +1750,15 @@ void MainMenu::render()
             std::fprintf(stderr, "[MP_MENU] tick=%llu\n", static_cast<unsigned long long>(mc2::net::resultPage.tick));
         campaignProofRow("menu");
     }
-    if (!introMovie && !bOptions && !bDrawMechlopedia && !coopOpen)
+    if (!introMovie && !bOptions && !bDrawMechlopedia && !coopOpen && !stoppedMatch)
         // Owner 11-15: the community/credits panel appears only once the real menu
         // does, i.e. after the splash logo animation (render() returns early until then).
         PlayerFrontEnd::drawMainMenu(bDrawBackground && !bLegal && !bRulesDlg && !mc2::career::previewOpen &&
                                      !bSave && !bLoad && !bLoadSingle && !bLoadCampaign &&
                                      (intro.allAnimObjectsDone() || introOver || bHostLeftDlg));
     if (!introMovie && bDrawBackground && !bOptions && !bDrawMechlopedia)
-        if (coopOpen) drawCoopLobby();
+        if (stoppedMatch) drawStoppedMatch();
+        else if (coopOpen) drawCoopLobby();
 	if (introMovie)
 	{
 		introMovie->render();
@@ -1835,7 +1879,7 @@ void MainMenu::render()
 		mc2::screen_settle::tickFrontEnd(-1, -1);
 	}
  
-	if (!coopOpen && !bOptions && !bDrawMechlopedia && !bLoad && !bSave && !bLoadSingle && !bLoadCampaign &&
+	if (!coopOpen && !stoppedMatch && !bOptions && !bDrawMechlopedia && !bLoad && !bSave && !bLoadSingle && !bLoadCampaign &&
 		!xDelta && !yDelta && !promptToQuit && !promptToDisconnect) {
 		if (bDrawBackground && !bLegal && !bRulesDlg && !bHostLeftDlg && !mc2::career::previewOpen && (intro.allAnimObjectsDone() || introOver))
 		{
