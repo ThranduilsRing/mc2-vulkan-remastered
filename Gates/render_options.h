@@ -7,6 +7,8 @@
 // mclib readers, the editor and the unit tests see the same table with no link dependency; it never logs (the caller owns the log line).
 #pragma once
 
+#include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <cmath>
 #include <cstddef>
@@ -502,8 +504,12 @@ inline bool terrainImages() { return !lowCost() || (current().terrainLowKeep & 6
 inline bool leanSceneFormats() { return lowCost() && (current().terrainLowKeep & 128) == 0; }
 // Shadow maps off on the lean presets, unless TerrainLowKeep bit 256 keeps them.
 inline bool leanShadows() { return lowCost() && (current().terrainLowKeep & 256) == 0; }
-// Effective scene scale: the lower of the MC2_RENDER_SCALE test knob (pass its value) and the player's RenderScale.
-inline double sceneScale(double gateScale) { return gateScale < current().renderScale ? gateScale : static_cast<double>(current().renderScale); }
+// Lowered by gosPostProcess::resize when the scene images would not fit the video memory limit.
+inline std::atomic<float> g_sceneScaleCap{1.0f};
+// Effective scene scale: the lowest of the MC2_RENDER_SCALE test knob (pass its value), the player's RenderScale and the memory cap.
+inline double sceneScale(double gateScale) {
+    return (std::min)({gateScale, static_cast<double>(current().renderScale), static_cast<double>(g_sceneScaleCap.load(std::memory_order_relaxed))});
+}
 inline bool          g_publishChanged = false;
 inline int g_buildingArtCommandLine = -1;
 

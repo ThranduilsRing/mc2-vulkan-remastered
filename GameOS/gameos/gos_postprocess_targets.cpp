@@ -10,7 +10,7 @@
 #include "vulkan_context.h"
 #include "vk_image_resource.h"
 #include "vk_render_infra.h"
-#include <cstdlib>
+#include "render_backend_select.h"   // mc2::fatalBackendFailure
 
 namespace {
 int sceneSide(int pixels) {
@@ -37,7 +37,7 @@ void gosPostProcess::createSceneTargets(int w, int h) {
     auto require = [&](bool ready, mc2::czstring slot) {
         if (ready) return;
         mc2::fmt::print_err("[SCENE_TARGETS] native allocation failed slot={} reason={}\n",slot,reason ? reason : "unknown");
-        std::abort();
+        mc2::fatalBackendFailure("Not enough video memory for this resolution. Choose a lower resolution or render resolution.");
     };
     sharedSceneColor_ = mc2SharedSceneColorCreate(MC2_SHARED_SCENE_COLOR0,width_,height_,&reason);
     require(sharedSceneColor_ != nullptr,"color");
@@ -98,6 +98,15 @@ void gosPostProcess::destroySceneTargets() {
 
 void gosPostProcess::resize(int w,int h) {
     if (w<=0 || h<=0 || (w==outputWidth_ && h==outputHeight_ && sceneSide(w)==width_ && sceneSide(h)==height_)) return; // also rebuild on a render-scale change
+    // The images are required: lower the scene scale (seen by every sceneScale user) until they fit the memory limit, instead of ending the game.
+    constexpr uint64_t kPixelBytes = 32;   // colour 8, normal 8, depth 8, motion 4, object id 4
+    const uint64_t room = static_cast<uint64_t>(width_) * static_cast<uint64_t>(height_) * kPixelBytes + mc2vk::infra::headroom();
+    int cap = 10;
+    for (;; --cap) {
+        mc2::options::g_sceneScaleCap = static_cast<float>(cap) / 10.0f;
+        if (cap <= 5 || static_cast<uint64_t>(sceneSide(w)) * static_cast<uint64_t>(sceneSide(h)) * kPixelBytes <= room) break;
+    }
+    if (cap < 10) mc2::fmt::print_err("[SCENE_TARGETS] memory limit: scene scale capped at {:d}%\n", mc2::fmt::as_i32(cap * 10));
     destroySceneTargets();
     createSceneTargets(w,h);
 }
