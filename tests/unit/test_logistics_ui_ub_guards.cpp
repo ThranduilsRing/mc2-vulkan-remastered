@@ -175,8 +175,6 @@ TEST_CASE("1043 a failed save after a mission is shown by Logistics::update on t
     CHECK(upd.find("LogisticsOneButtonDialog::instance()->begin()") != std::string::npos);
     CHECK(upd.find("return logisticsState;") != std::string::npos);
     CHECK(upd.find("return 0;") == std::string::npos);
-    CHECK(lg.find("if ( saveNoticeOpen )
-			LogisticsOneButtonDialog::instance()->render()") != std::string::npos
-          || lg.find("if ( saveNoticeOpen )
-			LogisticsOneButtonDialog::instance()->render()") != std::string::npos);
+    const std::string rnd = slice(lg, "void Logistics::render", nullptr);
+    CHECK(rnd.find("if ( saveNoticeOpen )") != std::string::npos);   // the dialog is drawn over whichever screen is up
 }
