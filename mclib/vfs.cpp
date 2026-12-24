@@ -699,14 +699,21 @@ struct ModJson { std::string id, name; std::vector<std::string> deps, capabiliti
 
 // Read mod.json at jsonPath. Returns nullopt if file not found or has no id.
 static std::optional<ModJson> ReadModJson(const char* jsonPath) {
-    char buf[4096] = {};
+    // The whole file: a fixed 4 KB cut a long description's following id or dependencies off without a word.
+    std::string buf(4096, '\0');
     size_t read = 0;
-    if (!mc2::platform::ReadLooseFile(jsonPath, buf, sizeof(buf) - 1, read)) return std::nullopt;
-    buf[read] = '\0';
+    for (;;) {
+        if (!mc2::platform::ReadLooseFile(jsonPath, buf.data(), buf.size(), read)) return std::nullopt;
+        if (read < buf.size() || buf.size() >= (size_t{1} << 20)) break;
+        buf.resize(buf.size() * 4);
+    }
+    buf.resize(read);
 
-    ModJson mj{JsonGetString(buf, "id"), JsonGetString(buf, "name"), JsonGetStringArray(buf, "dependencies"),
-               JsonGetStringArray(buf, "capabilities"), JsonGetString(buf, "type"), JsonGetString(buf, "campaign")};
-    if (mj.id.empty()) return std::nullopt;
+    ModJson mj{JsonGetString(buf.c_str(), "id"), JsonGetString(buf.c_str(), "name"), JsonGetStringArray(buf.c_str(), "dependencies"),
+               JsonGetStringArray(buf.c_str(), "capabilities"), JsonGetString(buf.c_str(), "type"), JsonGetString(buf.c_str(), "campaign")};
+    // The id and dependency names become folder names of files the game writes (.modindex-cache): no path may leave the mods folder.
+    if (mc2::mods::split(mj.id).size() != 1) return std::nullopt;
+    std::erase_if(mj.deps, [](const std::string& dep) { return mc2::mods::split(dep).size() != 1; });
     return mj;
 }
 
