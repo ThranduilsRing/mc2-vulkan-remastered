@@ -147,12 +147,17 @@ const char* activeModKey() {   // the typed gate's name: PlayerFrontEnd::activeM
 
 struct World {
     bool ready = false;
+    bool skipped = false;   // the install tool is not in this tree (a clean clone): reported, not failed
     std::string why, root;
 };
 
+std::filesystem::path installTool() {
+    return std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "tools" / "career_scenario_install.py";
+}
+
 std::string provisionInstall() {
     if (const char* root = std::getenv("CAREER_SCENARIO_INSTALL")) return root;
-    const std::string script = (std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "tools" / "career_scenario_install.py").string();
+    const std::string script = installTool().string();
     const std::string out = (std::filesystem::temp_directory_path() / "mc2_career_scenario_install.txt").string();
     if (std::system(("py -3 \"" + script + "\" > \"" + out + "\"").c_str()) != 0) return {};
     FILE* f = std::fopen(out.c_str(), "r");
@@ -168,6 +173,11 @@ World& world() {
     static bool tried = false;
     if (tried) return w;
     tried = true;
+    if (!std::getenv("CAREER_SCENARIO_INSTALL") && !std::filesystem::exists(installTool())) {
+        w.skipped = true;
+        w.why = "skipped: no career scenario install (set CAREER_SCENARIO_INSTALL; the tool that builds one is not in this tree)";
+        return w;
+    }
     const std::string root = provisionInstall();
     if (root.empty() || !std::filesystem::exists(std::filesystem::path(root) / "system.cfg")) {
         w.why = "no career scenario install (set CAREER_SCENARIO_INSTALL or run tools/career_scenario_install.py)";
@@ -251,14 +261,14 @@ struct ScenarioScope {
 // Every case starts here: no install = the row cannot run (reported, never silently green in the scenario table: the table counts rows run).
 #define SCENARIO_WORLD() \
     auto& w = world(); \
-    if (!w.ready) { FAIL(w.why); } \
+    if (!w.ready) { if (w.skipped) { MESSAGE(w.why); return; } FAIL(w.why); } \
     ScenarioScope scope(w.root); \
     LogisticsData& data = H::data(); \
     REQUIRE(data.startNewCampaign(std::string(cr::carverCampaign).c_str()))   /* every row starts from the wiped campaign */
 // Item 1060: the same with no campaign mod mounted.
 #define SCENARIO_WORLD_NO_MOD() \
     auto& w = world(); \
-    if (!w.ready) { FAIL(w.why); } \
+    if (!w.ready) { if (w.skipped) { MESSAGE(w.why); return; } FAIL(w.why); } \
     ScenarioScope scope(w.root, ""); \
     LogisticsData& data = H::data(); \
     REQUIRE(PlayerFrontEnd::activeModId().empty()); \

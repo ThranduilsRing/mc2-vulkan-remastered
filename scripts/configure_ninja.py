@@ -283,6 +283,9 @@ def configure(root, tree=DEFAULT_TREE, compile_cache=True, cache_pch=False):
     compile_cache = wanted and os.path.exists(SCCACHE_EXE)
     if wanted and not compile_cache:
         print(f"[configure_ninja] WARNING: compile cache OFF, sccache.exe not found at {SCCACHE_EXE} (set MC2_SCCACHE); this tree builds uncached and slower")
+    elif compile_cache and not os.path.isfile(LAUNCHER_SCRIPT):
+        compile_cache = False   # a clean clone has sccache on the PATH but not the launcher script (maintainers' tools)
+        print(f"[configure_ninja] WARNING: compile cache OFF, {LAUNCHER_SCRIPT} not found; this tree builds uncached and slower")
     args = [find_cmake(), "-S", source, "-B", f"{root}/{tree}", "-G", "Ninja",
             f"-DCMAKE_MAKE_PROGRAM={NINJA}", "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
             "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
