@@ -3,6 +3,7 @@
 #include "doctest.h"
 #include "../../editor/AuthoredMissionState.h"
 #include "career_catalog.h"
+#include "../../editor/document/MissionDocument.h"
 #include <bit>
 #include <filesystem>
 #include <fstream>
@@ -90,6 +91,43 @@ TEST_CASE("editor working copy is never offered as a map")
     const mc2::career::MapFacts facts{true, true, true, true, "", 0, 300};
     CHECK(mc2::career::mapRefusal("mc2_editor_working", facts, true) == "editor working copy");
     CHECK(mc2::career::mapRefusal("test_a", facts, true).empty());
+}
+
+TEST_CASE("a saved copy names the colour map of its source once, before FitEnd")
+{
+    const std::pair<std::string, std::string> rows[] = {   // text, expected
+        {"FITini
+[A]
+st B = \"c\"
+FitEnd
+", "FITini
+[A]
+st B = \"c\"
+[ColorMap]
+st ColorMapName = \"mc2_01\"
+FitEnd
+"},
+        {"FITini
+[A]
+FitEnd
+", "FITini
+[A]
+[ColorMap]
+st ColorMapName = \"mc2_01\"
+FitEnd
+"},
+        {"FITini
+[A]", "FITini
+[A]
+[ColorMap]
+st ColorMapName = \"mc2_01\"
+"},
+    };
+    for (const auto& [text, expected] : rows) {
+        auto out = text;
+        editor::document::insertColorMapName(out, out.find("FitEnd") == std::string::npos ? out.size() : out.find("FitEnd"), "mc2_01");
+        CHECK(out == expected);
+    }
 }
 
 TEST_CASE("editor objective model corpus" * doctest::skip())

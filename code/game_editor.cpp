@@ -145,9 +145,13 @@ bool replacesShippedMission(const mc2::missions::Mission& target) {
         if (source.provider == mc2::vfs::Provider::Pak || source.provider == mc2::vfs::Provider::Fst) return true;
     return false;
 }
+// The sun and time of day are saved under the active profile (the FIT's ScenarioScript), not the file name: another mission changes too.
+bool sharedLight(const mc2::missions::Mission& target) {
+    return (todEdited || !sunEdits.empty()) && mc2::vfs::key(visualTuning_getActiveMission()) != target.name;
+}
 // Save, but a shipped mission asks first (the Replace Campaign Mission popup); true = saved.
 bool saveAsked(const mc2::missions::Mission& target, bool thenExit) {
-    if (!replacesShippedMission(target)) return save(target);
+    if (!replacesShippedMission(target) && !sharedLight(target)) return save(target);
     confirmStock = true;
     stockThenExit = thenExit;
     return false;
@@ -1127,19 +1131,11 @@ void draw() {
             if (ImGui::Button("Save new mission") && save(target)) ImGui::CloseCurrentPopup();
             ImGui::EndDisabled();
             if (taken) ImGui::TextUnformatted("This mission name is already in use.");
+            if (sharedLight(target))
+                ImGui::TextWrapped("The light is shared with mission %s: that mission changes too. Revert does not undo it.",
+                    visualTuning_getActiveMission());
             ImGui::TextWrapped("%s", status.c_str());
             if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
-            ImGui::EndPopup();
-        }
-        if (confirmStock) { ImGui::OpenPopup("Replace Campaign Mission?"); confirmStock = false; }
-        if (ImGui::BeginPopupModal("Replace Campaign Mission?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::TextUnformatted("This map replaces the campaign mission until \"Revert to shipped\". Save it?");
-            if (ImGui::Button("Yes")) {
-                if (save(saveMission) && stockThenExit) leaving = exitConfirmation.accept();
-                ImGui::CloseCurrentPopup();
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("No")) { if (stockThenExit) exitConfirmation.cancel(); ImGui::CloseCurrentPopup(); }
             ImGui::EndPopup();
         }
         if (ImGui::BeginPopupModal("Revert Mission?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
@@ -1159,6 +1155,22 @@ void draw() {
         if (ImGui::Button("Exit Editor")) requestExit();
     }
     ImGui::End();
+    if (confirmStock) { ImGui::OpenPopup("Replace Campaign Mission?"); confirmStock = false; }
+    if (ImGui::BeginPopupModal("Replace Campaign Mission?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (replacesShippedMission(saveMission))
+            ImGui::TextUnformatted("This map replaces the campaign mission until \"Revert to shipped\".");
+        if (sharedLight(saveMission))
+            ImGui::TextWrapped("The light is shared with mission %s: that mission changes too. Revert does not undo it.",
+                visualTuning_getActiveMission());
+        ImGui::TextUnformatted("Save it?");
+        if (ImGui::Button("Yes")) {
+            if (save(saveMission) && stockThenExit) leaving = exitConfirmation.accept();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("No")) { if (stockThenExit) exitConfirmation.cancel(); ImGui::CloseCurrentPopup(); }
+        ImGui::EndPopup();
+    }
     if (confirmExit) { ImGui::OpenPopup("Exit Editor?"); confirmExit = false; }
     if (ImGui::BeginPopupModal("Exit Editor?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextUnformatted("Save changes before exiting?");
