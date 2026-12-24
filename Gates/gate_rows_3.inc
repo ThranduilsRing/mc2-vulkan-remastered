@@ -12,6 +12,7 @@ L(Lead0Kill, "MC2_SHADOW_ENABLE", Bool, true, "unclassified", "", "Dynamic objec
 // history: docs/gate-history.md#MC2_SHADOW_FRUSTUM_DIAG
 // history: docs/gate-history.md#MC2_SHADOW_GUARD_CLAMPED_SUN
 P("MC2_SHADOW_MECH_SOFT", Float, 1.0, "unclassified", "", "", clampRange(0.0, 4.0) | verified),
+P("MC2_SHADOW_MOVER_SOFT", Float, 2.0, "post", "", "Mech shadow softness: sun-disk size as a multiple of the mover cone (1, 2, 4; 0 = hard).", clampRange(0.0, 8.0) | verified),
 // history: docs/gate-history.md#MC2_SHADOW_MIN_SUN_ALT
 P("MC2_SHADOW_MOVER_SAMPLES", Int, 32, "post", "", "Spatial mover-shadow filter samples; independent of texture residency and static shadow quality.", clampRange(4, 32) | passthrough | verified),
 // ShorelineLegacySuppress (SHORELINE-GLOW-1)
