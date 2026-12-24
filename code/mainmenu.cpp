@@ -208,8 +208,7 @@ std::string takeStoppedMatchText() {
     stoppedMatch.reset();
     const auto now = campaignUnits();
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - stop.notice.at).count();
-    std::fprintf(stderr, "[MP_STOP v1] at_menu reason=%s ms=%lld flag=%d inventory=%d/%d force=%d/%d log=%s
-",
+    std::fprintf(stderr, "[MP_STOP v1] at_menu reason=%s ms=%lld flag=%d inventory=%d/%d force=%d/%d log=%s\n",
         mc2::net::stopReasonId(stop.notice.reason), static_cast<long long>(ms), justStartMission ? 1 : 0,
         stop.before.inventory, now.inventory, stop.before.forceGroup, now.forceGroup, stop.notice.log.c_str());
     std::fflush(stderr);
