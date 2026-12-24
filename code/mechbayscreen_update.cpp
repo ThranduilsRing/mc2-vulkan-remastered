@@ -176,6 +176,9 @@ void MechBayScreen::update()
 					{
 						LogisticsData::instance->setRules( before );   // nothing was switched: keep the campaign as it was
 						MC2_LOG( Io, Error, "rules switch: could not write the scratch save {}; the rules are unchanged", mc2::fmt::safe( static_cast<const char*>( path ) ) );
+						LogisticsOneButtonDialog::instance()->setText( "The rules could not be changed: the game could not write to the save folder." );
+						LogisticsOneButtonDialog::instance()->begin();
+						noticeOpen = true;
 					}
 				}
 			}
