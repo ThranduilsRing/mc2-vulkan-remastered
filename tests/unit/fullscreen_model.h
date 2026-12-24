@@ -37,8 +37,8 @@ struct FakeSdl {
 	void refresh() {
 		staleW = visibleW(); staleH = visibleH();
 		const bool exclusive = hasMode && !lastRejected;
-		shownW = static_cast<unsigned>((exclusive ? mode.w : dW) * density + 0.5f);   // modes and the desktop are in points, the drawable in pixels
-		shownH = static_cast<unsigned>((exclusive ? mode.h : dH) * density + 0.5f);
+		shownW = exclusive ? mode.w : static_cast<unsigned>(dW * density + 0.5f);   // the desktop is in points; an exclusive mode (asked without high-density modes) is its own pixels
+		shownH = exclusive ? mode.h : static_cast<unsigned>(dH * density + 0.5f);
 		if (slowDesktop) stale = 1;
 	}
 	void show() {

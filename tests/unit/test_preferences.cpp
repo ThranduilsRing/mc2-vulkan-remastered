@@ -608,6 +608,15 @@ struct FsRun {
         return applied;
     }
     void toggle(bool want) { envFull = want; controlled([&](auto& c) { return c.setFullscreen(want); }); }
+    // OptionsGraphics::end() and the YES handler for a list entry: the saved fields through selectedSize, the live apply only when optionsApplyNeeded
+    bool optionsAccept(int selected, int shown, unsigned w, unsigned h) {
+        const mc2::earlycfg::SizeFields before{prefs.resolutionX, prefs.resolutionY, prefs.resolutionPicked};
+        const auto size = mc2::earlycfg::selectedSize(before, selected, shown, static_cast<long>(w), static_cast<long>(h));
+        prefs.resolutionX = size.x; prefs.resolutionY = size.y; prefs.resolutionPicked = size.picked;
+        REQUIRE(prefs.save().has_value());
+        if (!mc2::earlycfg::optionsApplyNeeded(before, size)) return true;
+        return optionsApply(w, h, prefs.fullScreen);
+    }
     unsigned drawW() { unsigned w, h; sdl.drawable(&w, &h); return w; }
     unsigned drawH() { unsigned w, h; sdl.drawable(&w, &h); return h; }
 };
@@ -851,7 +860,10 @@ TEST_CASE("FullscreenRes/the game wires the tested controller and hook: the rend
     CHECK(has(bodyOf(render, "void set_mode_failure_hook("), "g_failures.setHook("));   // the held creation-time refusal is delivered by setHook
     CHECK(has(bodyOf(render, "void show_window("), "show_and_verify_boot("));
     CHECK(has(bodyOf(render, "RenderWindow* create_window("), "show_and_verify_boot("));
-    CHECK(has(bodyOf(render, "RenderWindow* create_window("), "startupSavedSize("));
+    const std::string createBody = bodyOf(render, "RenderWindow* create_window(");
+    CHECK(has(createBody, "set_saved_fullscreen_size(startupSize.first, startupSize.second)"));
+    CHECK(has(createBody, "if (g_bootFullscreen) apply_saved_fullscreen_mode_at_creation(sdlWin);"));
+    CHECK(has(bodyOf(render, "static void apply_saved_fullscreen_mode_at_creation(SDL_Window* win)\n{"), "applyAtCreation(ops, true, g_savedFsW, g_savedFsH)"));
     CHECK(has(bodyOf(render, "static void show_and_verify_boot(SDL_Window* win)\n{"), "showBootWindow("));
     const size_t sink = render.find("struct RenderSink");
     REQUIRE(sink != std::string::npos);
@@ -880,9 +892,42 @@ TEST_CASE("FullscreenRes/the draw path does not report a mode failure itself: th
     CHECK_FALSE(has(sourceOf("GameOS/gameos/gameos_graphics_draw.cpp"), "report_mode_failure"));
 }
 
-TEST_CASE("FullscreenRes/Options: a fresh install shows desktop size, a chosen 800x600 is a pick, accepting the screen as it opened writes nothing") {
+TEST_CASE("FullscreenRes/Options ACCEPT: the listed 800x600 chosen on a fresh install is saved with the mark and applied; accepting unchanged writes and applies nothing") {
+    const std::string hiprefs = cfgWith("b FullScreen = TRUE\r\n");
+    {   // the shipped file: nothing saved, the screen shows desktop size, the player picks the listed 800x600 (a different entry)
+        FsInstall in(hiprefs);
+        FsRun run; run.boot(); run.applyPrefs();
+        CHECK(run.drawW() == 3840u);
+        CHECK(run.optionsAccept(/*selected*/ 7, /*shown*/ 3, 800, 600));
+        CHECK(run.drawW() == 800u); CHECK(run.drawH() == 600u);
+        CHECK(prefs.resolutionPicked);
+        const CPrefs onDisk = FsInstall::reload();
+        CHECK(onDisk.resolutionX == 800); CHECK(onDisk.resolutionPicked);
+        const auto early = mc2::earlycfg::parseStartup(FsInstall::readText());   // the writer omits values equal to the default: the mark alone is the size
+        CHECK(early.width == 800); CHECK(early.height == 600);
+        FsRun restart; restart.boot(); restart.applyPrefs();             // the next start honours it
+        CHECK(restart.drawW() == 800u);
+    }
+    {   // ACCEPT with nothing changed
+        FsInstall in(hiprefs);
+        FsRun run; run.boot(); run.applyPrefs();
+        const int modeCalls = run.sdl.setModeCalls;
+        CHECK(run.optionsAccept(3, 3, 3840, 2160));
+        CHECK(run.sdl.setModeCalls == modeCalls);
+        CHECK(FsInstall::readText() == hiprefs);                          // no size, no mark written
+    }
+    {   // a v0.4-beta windowed file: its 800x600 is the window, ACCEPT unchanged leaves the window alone
+        FsInstall in(cfgWith("l ResolutionX = 800\r\nl ResolutionY = 600\r\nb FullScreen = FALSE\r\n"));
+        FsRun run; run.boot(); run.applyPrefs();
+        const std::string text = FsInstall::readText();
+        CHECK(run.optionsAccept(5, 5, 800, 600));
+        CHECK(FsInstall::readText() == text);
+        CHECK_FALSE(prefs.resolutionPicked);
+    }
+}
+
+TEST_CASE("FullscreenRes/Options shows and compares the size in effect: desktop size only in fullscreen") {
     using mc2::earlycfg::effectivePick; using mc2::earlycfg::selectionIsPick;
-    // what reset() shows
     CHECK(effectivePick(0, 0, false, 3840, 2160, true).w == 3840);        // fresh install, fullscreen
     CHECK(effectivePick(800, 600, false, 3840, 2160, true).h == 2160);    // the v0.4-beta default in fullscreen
     CHECK(effectivePick(800, 600, false, 3840, 2160, false).w == 800);    // the same file windowed: the window is 800x600, not desktop size
@@ -890,13 +935,13 @@ TEST_CASE("FullscreenRes/Options: a fresh install shows desktop size, a chosen 8
     CHECK(effectivePick(800, 600, true, 3840, 2160, true).w == 800);
     CHECK(effectivePick(1920, 1080, false, 3840, 2160, true).w == 1920);
     CHECK(effectivePick(0, 0, false, 0, 0, true).w == 0);                 // the display is unknown: nothing to show
-    // what end() writes: only a selection that moved off the shown entry, or any selection once a size was picked
-    CHECK_FALSE(selectionIsPick(false, 4, 4));    // v0.4 windowed file, fresh install, unknown desktop: ACCEPT with nothing changed
-    CHECK(selectionIsPick(false, 5, 4));          // the listed 800x600 chosen on a fresh install
+    CHECK_FALSE(selectionIsPick(false, 4, 4));
+    CHECK(selectionIsPick(false, 5, 4));
     CHECK(selectionIsPick(true, 4, 4));
     const std::string options = sourceOf("code/optionsarea.cpp");
     CHECK(has(bodyOf(options, "void OptionsGraphics::reset("), "effectivePick(newPrefs.resolutionX, newPrefs.resolutionY, newPrefs.resolutionPicked, desktopW, desktopH, newPrefs.fullScreen)"));
     CHECK(has(bodyOf(options, "void OptionsGraphics::reset("), "shownIndex ="));
-    CHECK(has(bodyOf(options, "void OptionsGraphics::end("), "selectionIsPick(prefs.resolutionPicked, sel, shownIndex)"));
-    CHECK(has(bodyOf(options, "OptionsXScreen::handleMessage("), "oldPicked"));
+    CHECK(has(bodyOf(options, "void OptionsGraphics::end("), "selectedSize({prefs.resolutionX, prefs.resolutionY, prefs.resolutionPicked}, sel, shownIndex,"));
+    CHECK(has(bodyOf(options, "void OptionsGraphics::end("), "prefs.resolutionPicked = size.picked;"));
+    CHECK(has(bodyOf(options, "OptionsXScreen::handleMessage("), "optionsApplyNeeded({oldResX, oldResY, oldPicked}, {prefs.resolutionX, prefs.resolutionY, prefs.resolutionPicked})"));
 }

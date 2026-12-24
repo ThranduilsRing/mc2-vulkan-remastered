@@ -330,7 +330,7 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 				prefs.save();
 				prefs.applyPrefs(0);
 				LoadScreenWrapper::changeRes();
-				if (prefs.resolutionX != oldResX || prefs.resolutionY != oldResY || prefs.resolutionPicked != oldPicked)
+				if (mc2::earlycfg::optionsApplyNeeded({oldResX, oldResY, oldPicked}, {prefs.resolutionX, prefs.resolutionY, prefs.resolutionPicked}))
 					gos_ApplyOptionsResolution(prefs.resolutionX, prefs.resolutionY);
 
 				int newDepth = prefs.bitDepth;
@@ -1205,12 +1205,11 @@ void OptionsGraphics::end()
         // A size the player changes here is a deliberate pick: it carries the mark, so a chosen 800x600 stays and is not read as the old default.
         // Only a selection that moved off the entry the screen showed is a pick (a fresh install shows desktop size, a v0.4-beta file its 800x600):
         // accepting the screen as it opened writes no size, and choosing the listed 800x600 of a fresh install is a pick.
-        if ( mc2::earlycfg::selectionIsPick(prefs.resolutionPicked, sel, shownIndex) )
-        {
-            prefs.resolutionPicked = true;
-            prefs.resolutionX = resolutionModes[sel].xRes;
-            prefs.resolutionY = resolutionModes[sel].yRes;
-        }
+        const auto size = mc2::earlycfg::selectedSize({prefs.resolutionX, prefs.resolutionY, prefs.resolutionPicked}, sel, shownIndex,
+                                                      resolutionModes[sel].xRes, resolutionModes[sel].yRes);
+        prefs.resolutionX = size.x;
+        prefs.resolutionY = size.y;
+        prefs.resolutionPicked = size.picked;
         prefs.bitDepth = resolutionModes[sel].bitDepth;
 
         /*
