@@ -48,6 +48,15 @@ a walk scales with the throttle percent, above half throttle the mech runs at it
 C (held) swings the torso back to the legs' heading at the twist rate. The dial at the bottom centre shows the legs heading (blue, up), the
 torso needle and the chassis twist limits (amber ticks); `TORSO +n` is the twist in degrees. The heat bar prints `HEAT WARNING` above 80 percent.
 
+## Pilot display (option "Pilot display", Pilot section; applies at once)
+Automatic (default): the MechWarrior 4 display in the missions of a mod whose `campaign_group` is "MechWarrior 4", ours elsewhere. Standard: ours, unchanged. MechWarrior 4: bright green on see-through dark green, all drawn with ImDrawList lines and shapes (`code/pilot_hud_mw4.cpp`, layout `makeMw4Layout` in `code/pilot_hud_layout.h`, the values are gathered in `drawMw4Display` in `code/pilot_drive.cpp` from what the standard panels read).
+- Top centre: heading strip (numbers every 10 degrees), own heading in a box, arrow with name and distance of the first live primary objective marker (on the strip edge when off to the side).
+- Bottom centre: round radar (range rings with numbers, view cone, enemies red, friends green, objectives blue); heat (number in a box) and jump bars left of it, throttle bar with km/h right of it.
+- Top right: weapon table (group cells, ready light, weapon, ammo; the firing group is yellow, a recycling weapon is yellow with a filling bar, a destroyed one dark red). Top left: the lance (up to 8). Bottom left: target box (distance, name, doll coloured by damage, its weapons, destroyed ones struck out). Bottom right: own mech by parts, front and rear armour bars.
+- Centre: reticle with range above, torso twist mark under it and tilt mark beside it, the stock warnings (LOCK, NO LOCK, CANNOT BEAR / SHUTDOWN, BLOCKED, TWIST LIMIT), red corners and name at the locked target.
+- Left out because the game has no such value: the live target picture (the doll stands in), the zoom window, a jump fuel level (the bar shows whether a hop is ready), group 5 and 6 (the game has 4 groups), time stamp. The hint list, the order text and the standard panels belong to the standard display only (lance orders F1-F4 keep their text under the strip).
+- The MW4 art, fonts and pictures are not in the repo; the doll textures are the game's own mech icons.
+
 ## Targeting
 | Key | Action |
 |---|---|
