@@ -614,6 +614,7 @@ private:
 			{
 				page_ = std::move( *next );
 				vars_["ask"].clear();
+				if ( !page_.edit.empty() ) vars_[page_.edit].clear();
 				selected_ = {};
 				focus_.reset();
 				readSaves();
