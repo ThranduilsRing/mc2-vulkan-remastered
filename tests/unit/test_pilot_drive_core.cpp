@@ -705,3 +705,10 @@ TEST_CASE("pilot steering sweep: at every legs heading and torso angle in range,
 		CHECK(step(s, in, c, kDt).rotate < 0.0f);
 	}
 }
+
+TEST_CASE("pilot mode is not available in a network match, option or gate on or not") {
+	CHECK(pilotAvailable(true, false));
+	CHECK_FALSE(pilotAvailable(true, true));
+	CHECK_FALSE(pilotAvailable(false, false));
+	CHECK_FALSE(pilotAvailable(false, true));
+}

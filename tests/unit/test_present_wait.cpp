@@ -41,7 +41,7 @@ TEST_CASE("loading work: pumps while blocked and joins before returning") {
         CHECK(std::this_thread::get_id() == mainThread);
         if (++pumps == 3) release = true;
     });
-    CHECK(pumps == 3);
+    CHECK(pumps >= 3);   // the main thread may pump again after the release, before the worker has ended
     CHECK(output == 42);
 }
 
