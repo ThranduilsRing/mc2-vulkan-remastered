@@ -266,6 +266,37 @@ def add_strengths(pak: Path, mc1_pak: Path, stand_ins: dict) -> dict[str, int]:
     return out
 
 
+def set_rounds(objects: Path, mc1_root: Path, stock_root: Path) -> dict[int, float]:
+    """The mod's compbas.csv with MC1's rounds. In both games a weapon brings its own rounds, there is no ammunition to buy or place.
+    MC1: column 34 = the weapon's ammunition, whose column 23 holds the rounds. MC2: column 22, and column 4. Run before between.write."""
+    import csv
+    import io
+
+    from tools.mc2x_import.fst import decompress_entry, fst_entries
+
+    from .between import CLAN_PARTS, PARTS
+    from .fst import Mc1Fst
+    mine, name = objects / "compbas.csv", "data/objects/compbas.csv"
+    table = mine.read_bytes() if mine.is_file() else next(
+        decompress_entry(o, c, r, z, d) for o, c, r, n, z, d in fst_entries(Path(stock_root) / "misc.fst") if n.lower() == name)
+    lines = table.decode("latin-1").splitlines()
+    text = Mc1Fst.open(Path(mc1_root) / "MISC.FST").read(name).decode("latin-1")
+    mc1 = {int(c[0]): c for c in csv.reader(io.StringIO(text)) if len(c) > 23 and c[0].isdigit()}
+    row = {int(line.split(",")[0]): k for k, line in enumerate(lines) if line.split(",")[0].isdigit()}
+    done = {}
+    for theirs, ours in (PARTS | CLAN_PARTS).items():
+        a, b = mc1.get(theirs, ()), lines[row[ours]].split(",") if ours in row else ()
+        ammo = int(b[22]) if len(b) > 22 and b[22].isdigit() else 0
+        shots = mc1.get(int(float(a[34] or 0))) if len(a) > 34 else None
+        if not shots or ammo not in row or lines[row[ammo]].split(",")[1] != "Ammo":
+            continue
+        c = lines[row[ammo]].split(",")
+        c[4], done[ammo] = f"{float(shots[23]):.2f}", float(shots[23])
+        lines[row[ammo]] = ",".join(c)
+    mine.write_bytes(("\r\n".join(lines) + "\r\n").encode("latin-1"))
+    return done
+
+
 def set_strike_values(pak: Path, mc1_pak: Path) -> None:
     """The large and the small strike (packets 248, 249 in both games) hit as hard and arrive as late as in MC1."""
     import re
