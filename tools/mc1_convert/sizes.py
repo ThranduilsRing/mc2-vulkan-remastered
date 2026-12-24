@@ -73,8 +73,9 @@ def model_files(folder: Path, stock_root: Path, models: list[Path]) -> dict:
     """name -> where it is: this mod's own file, then the game's model packs (compat-core has its own Raven, Thor ...), then stock."""
     from tools.mc2x_import.fst import fst_entries
 
+    packed = Path(stock_root) / "tgl.fst"   # a release install has none: its files are given as plain ones
     files = {n.lower().replace("\\", "/").removeprefix("data/tgl/"): (o, c, r, z, d)
-             for o, c, r, n, z, d in (fst_entries(fst) if (fst := Path(stock_root) / "tgl.fst").is_file() else ())}
+             for o, c, r, n, z, d in (fst_entries(packed) if packed.is_file() else ())}
     for place in [Path(stock_root) / "data/tgl", *(Path(m) / "data/tgl" for m in reversed(models)), folder]:
         files |= {p.name.lower(): p for p in place.glob("*") if p.is_file()}
     return files
