@@ -64,7 +64,14 @@ def tacmap_position(row: float, col: float, side: int) -> tuple[float, float]:
     return 0.5 + (col - row) / side, (col + row) / side - 0.5
 
 
-def tacmap_packet(side: int, body: list[bool], placements) -> bytes:
+def tacmap_cover(dat) -> list:
+    """The minimap colour of each MC1 overlay tile: forest, road, wall; None elsewhere."""
+    of = lambda t: ((54, 78, 38) if t in (62, 63) else (128, 122, 104) if 1 <= t <= 40 or t in (55, 57, 66, 68, 70)
+                    else (150, 150, 145) if t in (60, 64) else None)
+    return [of(v.overlay_type & 0x3FFF) if v.cls else None for v in dat.vertices]
+
+
+def tacmap_packet(side: int, body: list[bool], placements, cover=None) -> bytes:
     px = np.zeros((128, 128, 3), np.uint8)
     w = np.asarray(body, dtype=bool).reshape(side, side)
     ys, xs = np.mgrid[0:128, 0:128]
@@ -74,12 +81,18 @@ def tacmap_packet(side: int, body: list[bool], placements) -> bytes:
     valid = (abs(c - 0.5) + abs(r - 0.5) <= 0.5)
     px[valid] = (85, 105, 58)
     px[valid & w[(r * side).astype(int), (c * side).astype(int)]] = (45, 80, 130)
+    if cover is not None:
+        has = np.array([v is not None for v in cover]).reshape(side, side)
+        colour = np.array([v or (0, 0, 0) for v in cover], np.uint8).reshape(side, side, 3)
+        rr, cc = (r * side).astype(int).clip(0, side - 1), (c * side).astype(int).clip(0, side - 1)
+        on = valid & has[rr, cc]
+        px[on] = colour[rr, cc][on]
     for p in placements:
         if p.anchored:
             x, y = tacmap_position(*p.cell, side * 3)
             if 0 <= x < 1 and 0 <= y < 1:
                 r, c = int(y * 128), int(x * 128)
-                px[max(r - 1, 0):min(r + 2, 128), max(c - 1, 0):min(c + 2, 128)] = (160, 55, 40)
+                px[max(r - 1, 0):min(r + 2, 128), max(c - 1, 0):min(c + 2, 128)] = (165, 165, 160)      # not red: red is the enemy
     stream = io.BytesIO()
     Image.fromarray(px).save(stream, format="TGA")
     return stream.getvalue()
@@ -172,6 +185,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     taken = {p.cell for p in placements}
     wall_pieces = walls(elv, dat, art, taken)
     built = [p.cell for p in placements if stand_ins.get("object_names", {}).get(str(p.mc1_id), [None, -1])[1] in ANCHOR_CLASSES]
+    structures = set(built)
     built += [p.cell for p in wall_pieces]
     under = taken | {(r + dr, c + dc) for r, c in built for dr in range(-1, 2) for dc in range(-1, 2)}
     trees = forest(elv, dat, art, under, starts)
@@ -235,7 +249,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
         look = (fams, terrain_look_mod.vertex_types(fams))
     packets = [terrain_packet(side, vh, plan.body, _template_pak_vertex(template_pak), look and look[1]),
                encode_objects(obj_records), struct.pack("<i", 0),
-               tacmap_packet(side, plan.body, placements), *movement]
+               tacmap_packet(side, plan.body, [p for p in placements if p.cell in structures], tacmap_cover(dat)), *movement]
     from tools.pak_append import PacketRecord, make_zlib_payload, write_pak
     write_pak([PacketRecord(i, 4, make_zlib_payload(p)) for i, p in enumerate(packets)],
               out_missions / f"{stem}.pak")
