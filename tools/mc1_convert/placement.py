@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from .errors import ConvertError
+from . import tiles
 from .geom import anchor_cell, cell_center_world, terrain_part_id, vertex_of
 from .obj import ObjRecord
 
@@ -113,3 +114,67 @@ def place(records: list[ObjRecord], side: int, stand_ins: dict, referenced: set[
                 if p.mc1_id == a.mc1_id and p.cell == a.cell:
                     placements[i] = replace(p, mc2_type=fallback)
     return placements, anchors, warnings
+
+
+# Pieces of the MC2 catalog (object2.pak ids). A wall piece spans three cells: at rotation 0 from its own cell's centre one cell
+# north and two cells south, at 90 one cell west and two cells east. A fence piece spans only the one cell north or west.
+WALL_TYPES = ((tiles.TALL_WALL, 26), (tiles.LOW_WALL, 154), (tiles.FENCE, 442))   # heavy, medium, razor wire
+FOREST_TYPES = (302, 303, 311, 302, 313, 303)      # oaks and maples
+BURNT_TYPES = (305, 306, 307)
+MAX_FOREST_TREES = 6000                            # per map; the largest stock map has 4700 objects in all
+_TREE_ORDER = ((0, 1), (2, 0), (1, 2), (2, 2), (0, 0), (1, 1), (0, 2), (1, 0), (2, 1))
+
+
+def _piece(mc1_id: int, mc2_type: int, cell: tuple[int, int], side: int, rotation: float) -> Placement:
+    x, y = cell_center_world(*cell, side)
+    return Placement(mc1_id, mc2_type, cell, x, y, rotation, 0, 0, terrain_part_id(*cell, 3 * side), False)
+
+
+def walls(elv, dat, art, taken: set[tuple[int, int]]) -> list[Placement]:
+    """MC1's wall and fence overlays: one MC2 wall piece (three fence pieces) between the centres of two joined tiles."""
+    side, out = dat.width, []
+    kind = [next((t for ids, t in WALL_TYPES if v.overlay in ids), None) if d.cls else None
+            for v, d in zip(elv.vertices, dat.vertices)]
+    arms = {v.overlay: art.arms(v.overlay) for v, k in zip(elv.vertices, kind) if k}
+    for i, k in enumerate(kind):
+        for dr, dc in ((0, 1), (1, 0)):
+            r, c = i // side, i % side
+            j = i + dr * side + dc
+            if not k or r + dr >= side or c + dc >= side or not kind[j]:
+                continue
+            if not (arms[elv.vertices[i].overlay][(dr, dc)] and arms[elv.vertices[j].overlay][(-dr, -dc)]):
+                continue
+            t = k if k == kind[j] or k != 26 else kind[j]
+            for step in ((2,) if t != 442 else (2, 3, 4)):
+                cell = (3 * r + 1 + dr * (step - 1), 3 * c + 1 + dc * (step - 1))
+                if cell not in taken:
+                    taken.add(cell)
+                    out.append(_piece(elv.vertices[i].overlay, t, cell, side, 90.0 if dc else 0.0))
+    return out
+
+
+def forest(elv, dat, art, taken: set[tuple[int, int]], keep_clear: list[tuple[int, int]]) -> list[Placement]:
+    """Trees on MC1's forest overlay (dead trees on the burnt one), only on cells the sprite covers and nothing else stands on.
+    ``keep_clear``: cells of the units' starts."""
+    side, out = dat.width, []
+    clear = {(r + dr, c + dc) for r, c in keep_clear for dr in (-1, 0, 1) for dc in (-1, 0, 1)}
+    wood = [(i, v.overlay) for i, (v, d) in enumerate(zip(elv.vertices, dat.vertices))
+            if d.cls and v.overlay in tiles.FOREST | tiles.BURNT]
+    per_tile = min(3.0, MAX_FOREST_TREES / max(len(wood), 1))
+    cover = {o: art.canopy(o if o in tiles.FOREST else o - 4 if o < 3400 else o - 8) for _i, o in wood}
+    for i, o in wood:
+        r, c = i // side, i % side
+        dice = (r * 73856093 ^ c * 19349663) & 0xFFFF
+        want = int(per_tile * (1 if o in tiles.FOREST else 0.5) * sum(cover[o]) / 9 + (dice % 997) / 997)
+        types = FOREST_TYPES if o in tiles.FOREST else BURNT_TYPES
+        for k in range(9):
+            if want <= 0:
+                break
+            dr, dc = _TREE_ORDER[(k + dice) % 9]
+            cell = (3 * r + dr, 3 * c + dc)
+            if not cover[o][dr * 3 + dc] or cell in taken or cell in clear:
+                continue
+            taken.add(cell)
+            want -= 1
+            out.append(_piece(o, types[(dice // 7 + k) % len(types)], cell, side, float((dice // 11 + 5 * k) % 8 * 45 - 180)))
+    return out

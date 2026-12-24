@@ -28,6 +28,8 @@ __all__ = [
     "FAMILIES",
     "Tile",
     "classify_rgb",
+    "OverlayArt",
+    "decode_overlay",
     "decode_tile",
     "load_tile_packets",
     "palette_from_tga",
@@ -77,6 +79,100 @@ def decode_tile(packet_data: bytes) -> Tile | None:
     if offs[-1] > len(inflated) or any(b < a for a, b in zip(offs, offs[1:])):
         raise ConvertError("tile row offsets are not monotonic / run past the packet")
     return Tile(tuple(bytes(inflated[offs[i]:offs[i + 1]]) for i in range(row_count)))
+
+
+def decode_overlay(packet_data: bytes):
+    """(x, y, pixels) of one overlay sprite, None for any other packet. (x, -y) is the pixel of the tile diamond's top corner.
+
+    Two nested HAND blocks; the inner one holds i16 x, y, rows, width, then u16 row offsets, then the rows as runs:
+    a count below 128 repeats the next byte, 128 + n copies n bytes. Index 255 is transparent."""
+    import numpy as np
+
+    if not packet_data or len(packet_data) < 8:
+        return None
+    (size,) = struct.unpack_from("<I", packet_data, 0)
+    b = lzw_decomp(packet_data[4:], size + 8)[:size]
+    if b[:4] != _HAND:
+        return None
+    b = b[16:]
+    x, y, rows, width = struct.unpack_from("<4h", b, 4)
+    offs = struct.unpack_from(f"<{rows + 1}H", b, 12)
+    out = np.full((rows, width), 255, np.uint8)
+    for r in range(rows):
+        s, k, at = b[offs[r]:offs[r + 1]], 0, 0
+        while k < len(s):
+            c, k = s[k], k + 1
+            run, k = (s[k:k + c - 128], k + c - 128) if c >= 128 else (s[k:k + 1] * c, k + 1)
+            run = run[:width - at]
+            out[r, at:at + len(run)] = np.frombuffer(run, np.uint8)
+            at += len(run)
+    return x, y, out
+
+
+# sprites drawn for sloped ground -> the flat sprite of the same piece; a bridge deck -> its road or rail
+FLAT = {3535: 3534, 3536: 3534, 3538: 3537, 3539: 3537, 3554: 3553, 3555: 3553, 3557: 3556, 3558: 3556,
+        **{i: 3553 for i in range(3576, 3591)}, **{i: 3556 for i in range(3606, 3621)},
+        **{i: 3636 for i in range(3650, 3668)}, **{i: 3637 for i in range(3680, 3698)}}
+STONES = range(3330, 3338)
+FOREST = frozenset((*range(3338, 3342), *range(3430, 3438)))
+BURNT = frozenset((*range(3342, 3346), *range(3438, 3446)))
+LOW_WALL, TALL_WALL, FENCE = range(3390, 3409), range(3496, 3515), range(3458, 3477)
+PAINTED = (range(3330, 3338), range(3446, 3458), range(3534, 3591), range(3606, 3621), range(3636, 3648),
+           range(3650, 3668), range(3680, 3698), range(3356, 3358), range(3710, 3714))
+
+
+class OverlayArt:
+    """MC1's overlay sprites seen from above (elv.overlay -> pixels on the tile's square)."""
+
+    def __init__(self, mc1_root: Path, palette):
+        import numpy as np
+        self._packets = load_tile_packets(Path(mc1_root) / "DATA" / "TILES" / "TILES90.PAK")
+        self._palette = np.array(palette, np.float32)
+        self._sprites: dict[int, tuple] = {}
+
+    def _sample(self, i: int, u, v):
+        """Palette index at tile fractions (u along the columns, v along the rows); 255 outside the sprite."""
+        import numpy as np
+        if i not in self._sprites:
+            self._sprites[i] = decode_overlay(self._packets[i].data) if 0 <= i < len(self._packets) else None
+        s = self._sprites[i]
+        if s is None:
+            return np.full(np.shape(u), 255, np.uint8)
+        x, y, px = s
+        col, row = np.floor((u - v) * 112.5 + x).astype(int), np.floor((u + v) * 65.0 + y).astype(int)
+        ok = (row >= 0) & (row < px.shape[0]) & (col >= 0) & (col < px.shape[1])
+        return np.where(ok, px[np.clip(row, 0, px.shape[0] - 1), np.clip(col, 0, px.shape[1] - 1)], 255)
+
+    def ground(self, i: int, n: int):
+        """(rgb, alpha) of a flat sprite on n x n texels of its tile, row = v, column = u."""
+        import numpy as np
+        m = 4 * n
+        v, u = (np.mgrid[0:m, 0:m] + 0.5) / m
+        p = self._sample(FLAT.get(i, i), u, v)
+        a = (p != 255).astype(np.float32)
+        c = self._palette[p] * a[..., None]
+        box = lambda q: q.reshape(n, 4, n, 4, -1).sum(axis=(1, 3))
+        sa = box(a)
+        return box(c) / np.maximum(sa, 1), sa[..., 0] / 16
+
+    def arms(self, i: int) -> dict[tuple[int, int], bool]:
+        """Which tile edges a wall or fence sprite reaches, by (row step, column step). The three sets have the same
+        order; the low walls hide the least, so they answer for all."""
+        import numpy as np
+        i -= next((s.start - LOW_WALL.start for s in (TALL_WALL, FENCE) if i in s), 0)
+        out = {}
+        for d in ((0, 1), (1, 0), (0, -1), (-1, 0)):
+            f = np.linspace(0.3, 0.42, 5)
+            out[d] = bool((self._sample(i, 0.5 + d[1] * f, 0.5 + d[0] * f) != 255).mean() >= 0.5)
+        return out
+
+    def canopy(self, i: int) -> list[bool]:
+        """The nine cells of the tile (3 x 3, row-major) a forest sprite stands on. The leaves are about 24 px above the ground."""
+        import numpy as np
+        lift = 24 / 130
+        g = (np.arange(6) + 0.5) / 18
+        return [bool((self._sample(i, c / 3 + g[None, :] - lift, r / 3 + g[:, None] - lift) != 255).mean() >= 0.45)
+                for r in range(3) for c in range(3)]
 
 
 def palette_from_tga(tga: bytes) -> list[tuple[int, int, int]]:

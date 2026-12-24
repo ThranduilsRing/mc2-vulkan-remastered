@@ -134,7 +134,32 @@ def _albedo(cache: str, family: str, n: int) -> np.ndarray:
     return np.asarray(img, np.float32)
 
 
-def cook_colormap(side, families, body, vheights, look, colours, lighting, cache=polyhaven_fetch.DEFAULT_CACHE):
+def overlay_paint(side: int, elv, dat, art) -> tuple[np.ndarray, np.ndarray]:
+    """(rgb, alpha) on the colormap's texels: MC1's roads, rails, bridge decks, runways and stones, tile by tile."""
+    n = texture_side(side)
+    at = (np.arange(n) + 0.5) * side / n
+    tile, k = at.astype(int), int(np.ceil(n / side))
+    frac = ((at - tile) * k).astype(int)
+    rgb, alpha = np.zeros((n, n, 3), np.float32), np.zeros((n, n), np.float32)
+    span = [np.flatnonzero(tile == t) for t in range(side)]
+    done: dict[int, tuple] = {}
+    for i, (v, dv) in enumerate(zip(elv.vertices, dat.vertices)):
+        o = v.overlay
+        if dv.cls == 0 or not any(o in p for p in tiles.PAINTED):
+            continue
+        if o not in done:
+            c, a = art.ground(o, k)
+            # MC1 draws asphalt almost black; the game lights this texture again
+            done[o] = (np.clip(c * 0.85 + 38, 0, 255), a * (0.6 if o in tiles.STONES else 1.0))
+        c, a = done[o]
+        rr, cc = span[i // side], span[i % side]
+        at_t = np.ix_(rr, cc)
+        fr = np.ix_(frac[rr], frac[cc])
+        rgb[at_t], alpha[at_t] = c[fr], a[fr]
+    return rgb, alpha
+
+
+def cook_colormap(side, families, body, vheights, look, colours, lighting, cache=polyhaven_fetch.DEFAULT_CACHE, paint=None):
     """(colormap, burnin) as (n, n, 3) uint8. ``look`` is "tinted" or "plain"."""
     sets = polyhaven_fetch.load_sets()
     used = sorted(set(families))
@@ -167,6 +192,9 @@ def cook_colormap(side, families, body, vheights, look, colours, lighting, cache
             mult = np.clip((target / np.maximum(tile.mean(axis=(0, 1)), 1.0)) ** TINT_STRENGTH, 0.5, 2.0)
             col = col * np.where(in_water[..., None], 1.0, mult)
         out += col * w[..., None]
+    if paint is not None:
+        a = np.where(in_water, 0, paint[1])[..., None]
+        out = out * (1 - a) + paint[0] * a
     rgb = np.clip(out, 0, 255).astype(np.uint8)
     return rgb, _burnin(rgb, vheights, side, n, lighting)
 
@@ -185,9 +213,9 @@ def _burnin(rgb: np.ndarray, vheights, side: int, n: int, lt: dict) -> np.ndarra
 
 
 def write_look(out_root: Path, stem: str, side, families, body, vheights, look, colours, lighting, with_control_map=False,
-               cache=polyhaven_fetch.DEFAULT_CACHE) -> dict:
+               cache=polyhaven_fetch.DEFAULT_CACHE, paint=None) -> dict:
     """Write data/textures/<stem>.tga + .burnin.tga (and the control map) under ``out_root`` (the install data root)."""
-    rgb, burnin = cook_colormap(side, families, body, vheights, look, colours, lighting, cache)
+    rgb, burnin = cook_colormap(side, families, body, vheights, look, colours, lighting, cache, paint)
     tex = out_root / "textures"
     tex.mkdir(parents=True, exist_ok=True)
     Image.fromarray(rgb).save(tex / f"{stem}.tga", format="TGA", compression=None)
