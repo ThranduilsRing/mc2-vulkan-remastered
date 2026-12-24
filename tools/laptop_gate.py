@@ -562,6 +562,14 @@ def _r_port_smoke(window, tokens):
             n, why = 0, ex
         if not row("stage", n > 0, f"{n} files into {PORT_INSTALL}/data" if n else why):
             return finish()
+    if "--chain" in tokens:   # port-chain: the campaign chain driver runs here, on the host its fence names (scripts/sweep_campaign.py)
+        chain = tokens[tokens.index("--chain") + 1]
+        extra = tokens[tokens.index("--chain-args") + 1].split(",") if "--chain-args" in tokens else []
+        ce = {k: v for k, v in e.items() if k != "MC2_VULKAN_VALIDATION"}
+        rc, secs = run([sys.executable, "scripts/sweep_campaign.py", "--chain", chain, "--exe", PORT_INSTALL + "/mc2.exe",
+                        "--out", str(out / "chain"), *extra], out / "chain.log", env=ce)
+        row(f"chain:{chain}", rc == 0, f"sweep_campaign rc={rc} {secs}s log={out / 'chain.log'}")
+        return finish()
     # 4. missions (stock control first, then any converted one): mission ready, clean exit; the harness fails the row on validation errors
     for stem in [PORT_CONTROL, *missions]:
         slog = out / f"smoke-{stem}.log"
@@ -1732,14 +1740,16 @@ def port_smoke_main(a):
             stage = ["--staged"]
             a.mission = list(dict.fromkeys([*a.mission, *stems]))
     toks = [branch, head] + stage + [x for m in a.mission for x in ("--mission", m)] + (["--clean-build"] if a.clean_build else [])
+    if a.chain:
+        toks += ["--chain", a.chain] + ([f"--chain-args={a.chain_args.replace(' ', ',')}"] if a.chain_args else [])   # '=' form: the value starts with '--'
     if a.play:
         toks += ["--play", str(a.play)] + (["--play-invulnerable"] if a.play_invulnerable else []) + (["--drive"] if a.drive else [])
     rc, _ = ssh(remote_py("port-smoke", w, *toks), check=False, stream=True)
-    dest = PROOFS.parent / "port-smoke" / head[:8]
+    dest = PROOFS.parent / a.window / head[:8]
     shutil.rmtree(dest, ignore_errors=True)
     dest.mkdir(parents=True, exist_ok=True)
     pulled = pull_one(f"{G}/out/{w}", dest, recursive=True)
-    print(f"port-smoke rc={rc} evidence={dest} pulled={pulled}", flush=True)
+    print(f"{a.window} rc={rc} evidence={dest} pulled={pulled}", flush=True)
     return rc if pulled else INFRA_RC
 
 
@@ -1798,6 +1808,8 @@ def main():
     ap.add_argument("--play", type=float, metavar="MINUTES", help="port-smoke: also play each converted mission to a result (headless player brain, MISSION_VERDICT row)")
     ap.add_argument("--play-invulnerable", action="store_true", help="port-smoke --play: keep the player lance alive (objective completion, not brain skill)")
     ap.add_argument("--drive", action="store_true", help="port-smoke --play: walk the lance along each mission's mc1_<stem>.drive.json route (--goto)")
+    ap.add_argument("--chain", help="port-chain: campaign name for scripts/sweep_campaign.py --chain, run on the laptop (stage the missions with --missions all)")
+    ap.add_argument("--chain-args", default="", help="port-chain: extra sweep_campaign args as one string, e.g. '--stop-after 3 --forced-win-sec 60'")
     ap.add_argument("--no-sim", action="store_true", help="gate only: skip diff-triggered sim rows after a PASS")
     ap.add_argument("--attached", action="store_true", help=argparse.SUPPRESS)   # set on the detached child: run in this process
     ap.add_argument("--base", help="merge_gate --base ref (declared here so its value keeps its place: as an unknown option it went to "
@@ -1820,7 +1832,8 @@ def main():
                 "mods-tree": lambda: r_tree((a.gate_args + rest)[0], MODS_DST, "mods.tree.txt"),
                 "mods-apply": lambda: r_apply((a.gate_args + rest)[0], MODS_DST),
                 "port-smoke": lambda: r_port_smoke(a.window, [x for x in a.gate_args + rest if x != "--"] + [x for m in a.mission for x in ("--mission", m)] + (["--clean-build"] if a.clean_build else [])
-                                                 + (["--play", str(a.play)] if a.play else []) + (["--play-invulnerable"] if a.play_invulnerable else []) + (["--drive"] if a.drive else [])),
+                                                 + (["--play", str(a.play)] if a.play else []) + (["--play-invulnerable"] if a.play_invulnerable else []) + (["--drive"] if a.drive else [])
+                                                 + (["--chain", a.chain] if a.chain else []) + (["--chain-args", a.chain_args] if a.chain_args else [])),
                 "sim": lambda: r_sim(a.window, [x for x in a.gate_args + rest if x != "--"]),"preflight": lambda: r_preflight(a.window, *(a.gate_args + rest)[:1])}[step]() or 0
     if a.reseed and (a.preflight or a.sim or not a.window or a.window == "nightly" or scheduled(a.window)
                      or any(x in a.gate_args + rest for x in ("--nightly", "--weekly"))):
@@ -1833,9 +1846,11 @@ def main():
         provision()
         rc = ssh(remote_py("preflight", a.window or "-", published_sha()), check=False, stream=True)[0]
         return rc or int(bool(stale))
-    if a.window == "port-smoke":
+    if a.window in ("port-smoke", "port-chain"):
         if not a.branch:
-            ap.error("port-smoke needs --branch")
+            ap.error(f"{a.window} needs --branch")
+        if a.window == "port-chain" and not a.chain:
+            ap.error("port-chain needs --chain CAMPAIGN")
         if a.dry_run:   # port_smoke_main pushes, builds, deploys and launches: there is no side-effect-free plan
             ap.error("port-smoke has no --dry-run (it pushes the branch, builds and runs tests on the laptop)")
         return port_smoke_main(a)
