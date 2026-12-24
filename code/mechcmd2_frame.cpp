@@ -386,11 +386,11 @@ static void syncLeaveDialog()
 	auto& question = mc2::net::leaveQuestion;
 	auto* dialog = LogisticsOKDialog::instance();
 	auto* ui = mission ? mission->missionInterface : nullptr;
-	static bool s_began = false, s_froze = false;
+	static bool s_began = false, s_froze = false, s_escHeld = false, s_quiet = false;
 	if (!question.open() || !dialog)
 	{
 		if (s_froze && ui) ui->freezeGUI(false);
-		s_began = s_froze = false;
+		s_began = s_froze = s_escHeld = s_quiet = false;
 		return;
 	}
 	if (!s_began)
@@ -398,13 +398,22 @@ static void syncLeaveDialog()
 		dialog->setText("The match goes on while you decide. If you leave, it ends for both players.", "Stay", "Leave");
 		dialog->begin();
 		s_began = true;
+		s_escHeld = true;	// the Esc that opened the question is still down
 		if (ui && !ui->isHeldByTutorial())
 		{
 			ui->freezeGUI(true);
 			s_froze = true;
 		}
 	}
-	dialog->update();
+	// The dialog also takes Esc (NO) on its release: the release of the press that opened the question must not close it again.
+	const bool escDown = userInput->getKeyDown(KEY_ESCAPE);
+	const bool quiet = s_escHeld || s_quiet;
+	s_quiet = s_escHeld && !escDown;
+	s_escHeld = s_escHeld && escDown;
+	if (quiet)
+		dialog->updateAnimsOnly();
+	else
+		dialog->update();
 	{
 		// The scripted player's hit regions (coopProofWidget prints only with MC2_INPUT_SCRIPT).
 		float x = 0, y = 0, w = 0, h = 0, width = Environment.screenWidth, height = Environment.screenHeight;
@@ -413,8 +422,6 @@ static void syncLeaveDialog()
 			GuiRuntime::GetDisplaySize(width, height);
 			coopProofRegion("Leave", x, y, w, h, width, height);
 		}
-		static int s_dbg = 0;
-		if (s_dbg++ == 30) std::fprintf(stderr, "[LEAVE_DBG] okRect=%.1f %.1f %.1f %.1f status=%d\n", x, y, w, h, static_cast<int>(dialog->getStatus()));
 		if (dialog->getDefsElementScreenRect("game.mcl_dialog.button.cancel_button", x, y, w, h))
 			coopProofRegion("Stay", x, y, w, h, width, height);
 	}
