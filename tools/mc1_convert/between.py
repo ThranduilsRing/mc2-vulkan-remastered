@@ -280,30 +280,51 @@ def vehicles(mfst: Mc1Fst, objects: Path, stock_root: Path, part: dict[int, int]
     return out | {f"missing {n}": "" for n in wanted}
 
 
+def own_chassis(objects: Path, variants: dict) -> list[str]:
+    """The mod's 'Mech files with their type in its object2.pak, for the game's catalog (stock's table knows only MC2's own chassis)."""
+    import zlib
+
+    from tools.pak_append import ST_RAW, read_packets
+    want, types = {v["csv"] for v in variants.values()}, {}
+    for n, p in enumerate(read_packets(objects / "object2.pak")):
+        try:
+            text = (p.payload if p.storage_type == ST_RAW else zlib.decompress(p.payload[4:])).decode("latin-1")
+        except zlib.error:
+            continue
+        name = re.search(r'(?m)^st AppearanceName\s*=\s*"([^"]+)"', text)
+        if name and re.search(r"(?m)^l ObjectTypeNum\s*=\s*2\b|ObjectClass\s*=\s*2\b", text):
+            types.setdefault(name[1].lower(), n)
+    rows = [(stem, types[stem.lower()]) for stem in sorted(want) if stem.lower() in types]
+    _put(objects.parent / "defs" / "purchase" / "chassis.fit", "\r\n".join(
+        ["FITini", "", "[Chassis]", *[x for i, (stem, n) in enumerate(rows) for x in (f'st Unit{i} = "{stem}"', f"l FitID{i} = {n}")], "", "FITend", ""]).encode("latin-1"))
+    return sorted(want - {stem for stem, _ in rows})
+
+
 def _mc1_part_prices(mc1_root: Path) -> dict[int, int]:
     raw = Mc1Fst.open(mc1_root / "MISC.FST").read("data/objects/compbas.csv").decode("latin-1")
     return {int(c[0]): int(float(c[7] or 0)) for c in csv.reader(io.StringIO(raw)) if len(c) > 7 and c[0].isdigit()}
 
 
 def prices(mc1_root: Path, mfst: Mc1Fst, objects: Path, variants: dict, stock_root: Path) -> dict[str, int]:
-    """MC1's part prices as the mod's compbas.csv, and in each 'Mech file the chassis price that gives MC1's shop price.
+    """MC1's part prices as lines of the mod's compbas_changes.csv, and in each 'Mech file the chassis price that gives MC1's shop price.
 
     Returns variant -> our price minus MC1's. The armour differs between A, W and J and our chassis has one price: the middle of what they ask for."""
     from tools.mc2x_import.fst import decompress_entry, fst_entries
     part = _mc1_part_prices(mc1_root)
     ours = {our: part[i] for i, our in (PARTS | CLAN_PARTS).items() if i in part} | {10: part[11]}   # one jet of ours for its three
-    mine = objects / "compbas.csv"   # the converter's own table (rounds per weapon) stays, only prices change
-    table = mine.read_bytes() if mine.is_file() else next(decompress_entry(o, c, r, z, d) for o, c, r, n, z, d in fst_entries(Path(stock_root) / "misc.fst") if n.lower() == "data/objects/compbas.csv")
+    table = next(decompress_entry(o, c, r, z, d) for o, c, r, n, z, d in fst_entries(Path(stock_root) / "misc.fst") if n.lower() == "data/objects/compbas.csv")
     lines, cost, kind = table.decode("latin-1").splitlines(), {}, {}
-    for i, line in enumerate(lines):
+    for line in lines:
         c = line.split(",")
         if len(c) > 9 and c[0].isdigit():
             pid = int(c[0])
             if pid in ours:
                 c[9] = str(ours[pid])
-                lines[i] = ",".join(c)
             cost[pid], kind[pid] = int(float(c[9])) if c[9].replace(".", "").isdigit() else 0, c[1]
-    _put(objects / "compbas.csv", ("\r\n".join(lines) + "\r\n").encode("latin-1"))
+    # Only the changed cells ("id,column,value"): a whole table would hide the parts of every pack the player has on. Lines of others stay.
+    changes = objects / "compbas_changes.csv"
+    kept = [ln for ln in (changes.read_text(encoding="latin-1").splitlines() if changes.is_file() else []) if ln.strip() and ln.split(",")[1:2] != ["9"]]
+    _put(changes, ("\r\n".join(kept + [f"{pid},9,{ours[pid]}" for pid in sorted(ours) if pid in cost]) + "\r\n").encode("latin-1"))
 
     def worth(text: str) -> list[int]:
         """The parts of each variant as the game adds them up (LogisticsVariant::getCost): fixed electronics belong to the chassis."""
@@ -406,6 +427,7 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path) -> dict
     _pilots(data, roots, mfst, warriors)
     known = data / "objects" / "mc1_variants.json"
     if known.is_file():
+        report["chassis_missing"] = own_chassis(data / "objects", json.loads(known.read_text(encoding="utf-8")))
         report["prices"] = prices(mc1_root, mfst, data / "objects", json.loads(known.read_text(encoding="utf-8")), stock_root)
     art = Mc1Fst.open(mc1_root / "ART.FST")
 
