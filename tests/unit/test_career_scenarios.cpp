@@ -80,6 +80,12 @@ struct CareerScenarioHarness {
         REQUIRE(held <= 512);   // more than fit: the list is left unfilled
         return std::any_of(names, names + held, [&](const char* name) { return cr::campaignStem(name) == stem; });
     }
+    static bool onlyAVehicle() {   // the company owns one vehicle and no mech
+        data().inventory.clear();
+        for (auto& v : data().variants)
+            if (v->isAvailable() && v->getChassis() && v->getChassis()->isVehicle()) { data().addMechToInventory(v.get(), nullptr, 0); break; }
+        return data().inventory.size() == 1 && data().isVehicleUnit(data().inventory.front().get());
+    }
     static void addSparePilotMech() {   // a spare mech nobody flies, for the sale scenarios
         for (auto& v : data().variants)
             if (v->isAvailable() && v->getChassis() && !v->getChassis()->isVehicle()) { data().addMechToInventory(v.get(), nullptr, 0); return; }
@@ -1185,4 +1191,12 @@ TEST_CASE("S44 no mod, ALL MAPS: a company that lost every mech is offered nothi
     CHECK(boardEntry(data));                 // the board entry is where the lance is granted
     CHECK(cr::rosterDeployable(data.careerRoster()));
     CHECK_FALSE(data.careerOffers().empty());
+}
+
+TEST_CASE("S45 no mod, ALL MAPS: a company whose only unit is a vehicle is still offered its maps") {
+    SCENARIO_WORLD_NO_MOD();
+    REQUIRE(startCompany(data, cr::Order::allMaps, "Tank Company").empty());
+    REQUIRE(H::onlyAVehicle());
+    const auto offers = data.careerOffers();   // the weight limit has no mech to compare with: a map of the base game is on the board
+    CHECK(std::any_of(offers.begin(), offers.end(), [](const cr::Contract& c) { return c.source.mod.empty(); }));
 }
