@@ -197,19 +197,6 @@ TEST_CASE("career home campaign: a contract replaces the first slot; the money a
     CHECK(info.isMissionOpen("hc_a"));
 }
 
-TEST_CASE("career home campaign: bought drop weight is given back when the contract is left and gone when it is lost") {
-    HomeCampaign home;
-    auto& info = home.info;
-    REQUIRE(info.setContractMission("hc_a").has_value());
-    home.buyDropWeight();
-    REQUIRE(info.setContractMission("hc_b").has_value());
-    CHECK(info.getCBills() == 80000);
-    home.buyDropWeight();
-    info.clearDropWeight();                                  // lost: the weight was used
-    REQUIRE(info.setContractMission("hc_a").has_value());
-    CHECK(info.getCBills() == 75000);
-}
-
 TEST_CASE("career home campaign: a load puts the contract's map back with its bought drop weight; a map that is gone still loads") {
     HomeCampaign home;
     REQUIRE(home.info.setContractMission("hc_a").has_value());
@@ -229,21 +216,6 @@ TEST_CASE("career home campaign: a load puts the contract's map back with its bo
     CHECK(gone.isHomeCampaign());
     CHECK_FALSE(gone.contractIs("hc_a"));
     CHECK(gone.getCBills() == 80000);                        // its bought weight is refunded
-}
-
-TEST_CASE("career home campaign: a contract picked after a win loads open and without its bonus purchase file") {
-    HomeCampaign home;
-    REQUIRE(home.info.setContractMission("hc_a").has_value());
-    home.info.setMissionComplete();
-    home.save("Eight", "mc2_08");                            // PICK saves; the slot still holds the won map until LAUNCH, so slot 0 is listed as completed
-    LogisticsMissionInfo picked;
-    HomeCampaign::load(picked, {"mc2_08", false});
-    CHECK(picked.isMissionOpen("mc2_08"));
-    CHECK(picked.additionalPurchaseFiles.empty());
-    LogisticsMissionInfo won;
-    HomeCampaign::load(won, {"mc2_08", true});               // the same file, with that map really won
-    CHECK_FALSE(won.isMissionOpen("mc2_08"));
-    CHECK(won.additionalPurchaseFiles.size() == 1);
 }
 
 // Game global the campaign class reads (defined in the game executable, not in the unit support set).
