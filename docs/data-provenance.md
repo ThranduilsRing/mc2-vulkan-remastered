@@ -18,8 +18,8 @@ Last researched: 2026-07-16 (issue-fix batch, branch `claude/github-issue-fixes-
   checked against the shipped data and **all read stock/unpatched**.
 - Magic's rebalance content *does* exist in this repo — deliberately, as
   **opt-in mods** (`mods/magic-gamesys-tweaks`, `mods/magic-ballistic-weapons`)
-  that are never applied to the stock data and are not part of the release
-  zips.
+  that are never applied to the stock data. The release zips carry both, switched
+  off for a new campaign.
 - This project's own data changes are **additive** (new files, optional
   upscale overlays, texture caches); no stock gameplay file has been replaced
   in a shipped release. Known local working-tree edits that have NOT shipped
@@ -81,8 +81,8 @@ repo ships it as clearly-labelled **opt-in mods** —
 `mods/magic-gamesys-tweaks/` (Magic's own README: ranges 0-80/50-160/80-240,
 difficulty changes) and `mods/magic-ballistic-weapons/` (MC Gold-style weapon
 stats, new equipment). They live under the explicit mod pathway, are loaded
-only when enabled, and are not part of any release zip
-(`build_release.sh` packages engine/gamedata/movies/burnins/art/tgl only).
+only when enabled. The release zips carry both folders under `mods/`
+(`build_release.sh`).
 
 ## alariq's own deviations from raw retail (all in `mc2srcdata` git history)
 

@@ -5,5 +5,5 @@
   "version": "0.1.0",
   "type": "assets",
   "dependencies": [],
-  "description": "EXPERIMENTAL. 231 stock buildings, walls, gates and turrets redrawn as PBR glTF models with 3 levels of detail. Render-only: collision, pathing and the minimap stay stock. Off by default; switch it on in the MODS column of the Game Rules screen. README.md says where the Blender generator is."
+  "description": "EXPERIMENTAL. 231 stock buildings, walls, gates and turrets redrawn as PBR glTF models with 3 levels of detail. Render-only: collision, pathing and the minimap stay stock. Off by default; switch it on in Options > Graphics > Remastered buildings (or in the MODS column of Game Rules) and restart. README.md says where the Blender generator is."
 }

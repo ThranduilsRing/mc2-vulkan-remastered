@@ -26,21 +26,21 @@ The Game Rules dialog opens when you start a New Campaign. In a file each rule i
 
 | Rule (dialog) | Key | Values in a file | Default |
 |---|---|---|---|
-| Drop limit | `DropLimitMode` | 0 tonnage, 1 battle value, 2 none | 0 |
-| Buy extra drop weight | `DropWeightPurchase` | `FALSE` / `TRUE` | `FALSE` |
+| Drop limit mode | `DropLimitMode` | 0 tonnage, 1 battle value, 2 none | 0 |
+| Drop weight purchase | `DropWeightPurchase` | `FALSE` / `TRUE` | `FALSE` |
 | (with the row above) | `DropWeightStep` | 1 to 50 (tons per purchase) | 5 |
 | Heat | `Heat` | 0 off, 1 MC2 default (on), 2 harsh | 1 |
 | Ammo explosions | `AmmoExplosions` | 0 off, 1 MC2 default (on), 2 lethal | 1 |
 | Called shots | `CalledShots` | 0 off, 1 MC2 default (floors), 2 classic | 1 |
 | Pilot skill weight | `PilotSkillWeight` | 0 to 200 (% of the gunnery skill used for to-hit) | 100 |
 | Salvage | `Salvage` | 0 generous (60 % of the mech price), 1 MC2 default (80 %), 2 scarce (100 %) | 1 |
-| C-Bill multiplier | `CBillMultiplier` | 50 to 200 (% of the mission-objective pay; not the stipend) | 100 |
-| Vehicle purchase | `PurchaseVehicles` | `FALSE` / `TRUE` | `FALSE` |
-| AI | `AI` | 0 Original, 1 Magic Enhanced, 2 to 5 TechBrain at Stock Enhanced, Veteran, Elite, Legend | 0 (a new campaign: 1) |
+| C Bill multiplier | `CBillMultiplier` | 50 to 200 (% of the mission-objective pay; not the stipend) | 100 |
+| Purchase all > Vehicles (MODS column) | `PurchaseVehicles` | `FALSE` / `TRUE` | `FALSE` |
+| AI behaviour | `AI` | 0 Original, 1 Magic Enhanced, 2 to 5 TechBrain at Stock Enhanced, Veteran, Elite, Legend | 0 (a new community campaign: 1) |
 | Weapon supply | `WeaponSupply` | 0 unlimited, 1 limited (2 copies per mission), 2 limited (1), 3 limited (3) | 0 |
 | Combat movement | `CombatMovement` | 0 stock-like, 1 MC2 default (maneuvering) | 1 |
 
-A value outside its range is reset to the default when the file is read. Unlimited ammunition is a player preference, not a rule; the dialog shows it as its AMMUNITION row. The dialog's DEFAULTS button returns to the new-campaign defaults (the Magic gameplay add-ons and the Magic Enhanced AI on); its BattleTech button loads a preset. Old saves and network games play the plain defaults.
+A value outside its range is reset to the default when the file is read. Unlimited ammunition is a player preference, not a rule; the dialog shows it as its AMMUNITION row. The dialog's DEFAULTS button returns to the new-campaign defaults (the Magic gameplay add-ons off; the original AI for the stock campaign, Magic Enhanced for a community campaign); its BattleTech button loads a preset. Old saves and network games play the plain defaults.
 
 ## Walkthrough
 

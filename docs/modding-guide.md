@@ -34,7 +34,7 @@ There are three ways. They can be combined.
 
 | Way | What it does |
 |---|---|
-| In the game: **New Campaign**, pick a campaign, then the **MODS** column of the **Game Rules** screen, then **LAUNCH** | Lists the add-ons in `mods/` and saves your picks as `ModDeps` in `options.cfg`. Folders whose name starts with `sample_`, mods with `"hidden": true`, texture packs (`"type": "textures"`) and campaign mods are not listed here. A new campaign starts with `magic-ballistic-weapons` and `magic-gamesys-tweaks` switched on. |
+| In the game: **New Campaign**, pick a campaign, then the **MODS** column of the **Game Rules** screen, then **LAUNCH** | Lists the add-ons in `mods/` and saves your picks as `ModDeps` in `options.cfg`. Folders whose name starts with `sample_`, mods with `"hidden": true`, texture packs (`"type": "textures"`) and campaign mods are not listed here. A new campaign starts with only `compat-core` (extra mech models) switched on, or with the mods you chose last time. |
 | `set MC2_ACTIVE_MOD=<folder>` before `mc2.exe` | Makes that folder the active mod, the top layer. |
 | `set MC2_MOD_DEPS=<folder>,<folder>` before `mc2.exe` | Adds extra layers by folder name (not a path), separated by commas or semicolons, highest priority first. They go below the active mod's own `dependencies`. |
 
@@ -52,7 +52,7 @@ All of these are off by default. With them off, stock data plays as shipped.
 | Make a dormant stock weapon purchasable | `MC2_UNIT_PROFILE_DATA=1` | `core_unlocks` |
 | Change the stats of an existing stock weapon from a definition | `MC2_UNIT_PROFILE_DATA=1` and `MC2_EQUIPMENT_DEFINITION_SOURCE=generated` | none |
 
-The **Generated unit/equipment definitions** checkbox under **Player settings** in Graphics Options (Ctrl+Shift+G) saves `GeneratedDefinitions=1` in `options.cfg`. At the next start it sets `MC2_UNIT_PROFILE_DATA=1`, `MC2_UNIT_DEFINITION_SOURCE=generated` and `MC2_EQUIPMENT_DEFINITION_SOURCE=generated`. It does not set `MC2_EQUIPMENT_ADD`.
+The **Generated unit/equipment definitions** checkbox in the **MODS** window of the main menu saves `GeneratedDefinitions=1` in `options.cfg`. At the next start it sets `MC2_UNIT_PROFILE_DATA=1`, `MC2_UNIT_DEFINITION_SOURCE=generated` and `MC2_EQUIPMENT_DEFINITION_SOURCE=generated`. It does not set `MC2_EQUIPMENT_ADD`.
 
 The offline checker for these definitions, `mc2_modlint` (`tools/mc2_modlint/`), is not in the release. It is built from source as part of the developer unit-test build. See [examples/mods/README.md](../mods/examples/README.md#check-it-worked).
 
@@ -75,7 +75,7 @@ The source repository has two more:
 
 The player panels (Graphics Options, Renderer Features, Object Inspector, Frame Inspector, Tune Mode) open with Ctrl+Shift chords; see [howto/editors/debug-tools.md](howto/editors/debug-tools.md).
 
-These developer toggles work with either Alt key while a mission runs. Each prints its new state to the log.
+These developer toggles work with either Alt key while a mission runs. Apart from Alt+5 and Right Alt+Escape they need `MC2_DEBUG_KEYS=1`. Each prints its new state to the log.
 
 | Key | Toggles |
 |---|---|
@@ -87,7 +87,7 @@ These developer toggles work with either Alt key while a mission runs. Each prin
 | Alt+5 | HUD scale: 1.0, 0.90, 0.85, 0.80, back to 1.0 |
 | Alt+7 | Shorelines on or off |
 | Alt+8 | Terrain debug views (depth, colour map, blurred colour map, material weights, normal lighting, shadow factor, cloud factor, off) |
-| Alt+9 | Static-prop debug views (address gradient, address hash, white, colour only, texture only, highlight only, texture plus highlight, normal) |
+| Alt+9 | Static-prop debug views (address gradient, address hash, white, colour only, texture only, highlight only, texture plus highlight, level-of-detail probe in magenta, normal) |
 | Alt+D | Debug draw calls |
 | Alt+P | The projection debug overlay |
 | Right Alt+Escape | Quit. Left Alt+Escape is a Windows shortcut and does not quit. |
