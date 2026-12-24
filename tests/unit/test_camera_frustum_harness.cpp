@@ -93,6 +93,20 @@ TEST_CASE("tacmap_footprint/corner_unprojection") {
     CHECK(mc2::tacmapFootprint(glm::mat4(0), 0, 100).empty());
 }
 
+// 1217: the view shape of a map drawn turned by 45 degrees ended above the minimap's frame.
+TEST_CASE("tacmap_footprint/nothing outside the frame") {
+    const glm::vec2 low(10, 20), high(110, 95);
+    const std::vector<glm::vec2> inside = {{20, 30}, {90, 30}, {50, 80}};
+    CHECK(mc2::clipToRect(inside, low, high) == inside);
+    CHECK(mc2::clipToRect({{120, 0}, {150, 0}, {130, 50}}, low, high).empty());
+    for (int heading = 0; heading < 360; heading += 15) {   // a view cone from the middle, longer than the frame
+        const auto ray = [&](float turn) { const float a = glm::radians(heading + turn); return glm::vec2(60, 57) + 300.0f * glm::vec2(std::cos(a), std::sin(a)); };
+        const auto part = mc2::clipToRect({{60, 57}, ray(-25), ray(25)}, low, high);
+        REQUIRE(part.size() >= 3);
+        for (const auto& p : part) CHECK((p.x >= low.x && p.y >= low.y && p.x <= high.x && p.y <= high.y));
+    }
+}
+
 namespace {
 namespace cf = camera_frustum_math;
 

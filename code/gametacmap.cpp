@@ -298,22 +298,32 @@ void GameTacMap::render()
 	const glm::mat4 view = eye->worldToClipGL();
 	const auto footprint = mc2::tacmapFootprint(view, eye->getPosition().z,
 		0.5 * land->worldUnitsMapSide);
-	std::vector<gos_VERTEX> vertices;
+	std::vector<glm::vec2> vertices;
 	for (const auto& point : footprint) {
 		glm::vec3 world(point);
 		gos_VERTEX vertex = {};
 		worldToTacMap(world, vertex);
-		// Sample only the stock fill; perspective UVs stretch its border into bands.
-		vertex.u = vertex.v = 0.5f;
-		vertex.rhw = 1.0f;
-		vertex.argb = 0xffffffff;
-		vertices.push_back(vertex);
+		vertices.push_back({vertex.x, vertex.y});
 	}
 	gos_SetRenderState(gos_State_Texture, mc2::textures::sourceId(viewRectHandle));
-	for (size_t i = 1; i + 1 < vertices.size(); ++i) {
-		gos_VERTEX triangle[3] = {vertices[0], vertices[i], vertices[i + 1]};
-		gos_DrawTriangles(triangle, 3);
-	}
+	// One texel for the whole shape: perspective UVs stretch the stock border into bands. Nothing is drawn over the frame.
+	const auto drawInFrame = [&](const std::vector<glm::vec2>& shape, float u) {
+		const auto part = mc2::clipToRect(shape, {left, top}, {right, bottom});
+		for (size_t i = 1; i + 1 < part.size(); ++i) {
+			gos_VERTEX triangle[3] = {};
+			for (int k = 0; k < 3; ++k) {
+				const glm::vec2& p = part[k == 0 ? 0 : i + k - 1];
+				triangle[k].x = p.x;
+				triangle[k].y = p.y;
+				triangle[k].u = u;
+				triangle[k].v = 0.5f;
+				triangle[k].rhw = 1.0f;
+				triangle[k].argb = 0xffffffff;
+			}
+			gos_DrawTriangles(triangle, 3);
+		}
+	};
+	drawInFrame(vertices, 0.5f);
 	// Stock UV orientation: top is far. Draw each boundary once, including
 	// the light map-boundary cap when the far viewport edge is above the horizon.
 	for (size_t i = 0; i < vertices.size(); ++i) {
@@ -328,16 +338,9 @@ void GameTacMap::render()
 		const float length = std::hypot(dx, dy);
 		if (length < 0.001f) continue;
 		const float halfWidth = (right - left) * (bold ? 0.006f : 0.0015f);
-		const float nx = -dy * halfWidth / length, ny = dx * halfWidth / length;
-		gos_VERTEX edge[4] = {vertices[i], vertices[j], vertices[j], vertices[i]};
-		for (int k = 0; k < 4; ++k) {
-			const float sign = k < 2 ? 1.0f : -1.0f;
-			edge[k].x += sign * nx;
-			edge[k].y += sign * ny;
-			edge[k].u = 15.5f / 16.0f; // stock bright border, no inner shadow band
-			edge[k].v = 0.5f;
-		}
-		gos_DrawQuads(edge, 4);
+		const glm::vec2 across(-dy * halfWidth / length, dx * halfWidth / length);
+		drawInFrame({vertices[i] + across, vertices[j] + across, vertices[j] - across, vertices[i] - across},
+			15.5f / 16.0f); // stock bright border, no inner shadow band
 	}
 
 	unsigned long colors[MAX_MOVERS];
