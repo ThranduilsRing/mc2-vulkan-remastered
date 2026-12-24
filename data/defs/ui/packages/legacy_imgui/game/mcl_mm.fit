@@ -1533,7 +1533,7 @@ GuiButton {
     helpCaptionSource = "strings.res.h"
     helpCaptionMissing = true
     helpCaptionMissingReason = "symbol_only_from_strings_res_h"
-    helpDescLegacyId = 27611
+    helpDescLegacyId = 0
     helpDescKey = "legacy.mc2res.27611"
     helpDescText = "Play a multiplayer game."
     helpDescLegacySymbol = "IDS_MM_MULTIPLAYER_HELP"
