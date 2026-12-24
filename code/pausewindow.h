@@ -59,8 +59,6 @@ class PauseWindow
 		// mcl_dialog look: baked frame + bitmap fonts). Only called from
 		// renderImGui() while bPromptToQuit/bPromptToAbort is up.
 		void renderImGuiConfirm();
-		// The same box with a given prompt and labels (the Leave question of a two-player match, 227); must run inside an ImGui frame.
-		static void drawConfirm( const char* promptText, const char* noLabel, const char* yesLabel, const char* proofNo, const char* proofYes );
 
 		// UI-COMMAND-CHANNEL-1: lets the file command channel (missiongui.cpp)
 		// gate `press dialog.YES/NO` on a confirm dialog actually being up, so

@@ -313,6 +313,9 @@ void coopProofItem(std::string_view name) {
     const auto size = ImGui::GetIO().DisplaySize;
     coopProofWidget(name, a.x, a.y, b.x, b.y, size.x, size.y);
 }
+void coopProofRegion(std::string_view name, float x, float y, float w, float h, float width, float height) {
+    coopProofWidget(name, x, y, x + w, y + h, width, height);
+}
 CampaignUnits campaignUnits() {
     if (!LogisticsData::instance) return {};
     return {static_cast<int>(LogisticsData::instance->getInventory().size()), static_cast<int>(LogisticsData::instance->getForceGroup().size())};

@@ -342,6 +342,13 @@ void				LogisticsOKDialog::setText( mc2::czstring mainText )
 }
 
 
+void				LogisticsOKDialog::setText( mc2::czstring mainText, mc2::czstring cancelLabel, mc2::czstring okLabel )
+{
+	setText( mainText );
+	setDefsElementText( "game.mcl_dialog.button.cancel_button", cancelLabel );
+	setDefsElementText( "game.mcl_dialog.button.okay_button", okLabel );
+}
+
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------

@@ -15,7 +15,6 @@ PauseWindow.cpp			: Implementation of the PauseWindow component.
 #include"userinput.h"
 #include"missiongui.h"
 #include"logisticsdialog.h"
-#include"match_stop.h"   // coopProofItem
 #include"gamesound.h"
 #include"mission.h"
 #include"logisticsdata.h"
@@ -577,17 +576,6 @@ bool PauseWindow::renderImGui()
 // send — update() reads getStatus() and runs the unchanged abort/quit code.
 void PauseWindow::renderImGuiConfirm()
 {
-	char no[64] = {}, yes[64] = {}, prompt[256] = {};
-	cLoadString( IDS_DIALOG_NO, no, sizeof(no) );
-	cLoadString( IDS_DIALOG_YES, yes, sizeof(yes) );
-	cLoadString( bPromptToQuit ? IDS_DIALOG_QUIT_PROMPT : IDS_DIALOG_ABORT_PROMPT, prompt, sizeof(prompt) );
-	drawConfirm( prompt, no, yes, nullptr, nullptr );
-}
-
-// Also the two-player Leave question (227): the same box with its own text and labels. proofNo/proofYes name the buttons' hit
-// regions for the scripted player (MC2_INPUT_SCRIPT only).
-void PauseWindow::drawConfirm( const char* promptText, const char* noLabel, const char* yesLabel, const char* proofNo, const char* proofYes )
-{
 	LogisticsOKDialog* dlg = LogisticsOKDialog::instance();
 	if ( !dlg )
 		return;
@@ -718,10 +706,10 @@ void PauseWindow::drawConfirm( const char* promptText, const char* noLabel, cons
 	// pixel-identical — see note above); live parts = InvisibleButton hit-rect
 	// (full 128x59 bitmap rect), centered label + TextOutline rect at the fit
 	// textRect, legacy text-color ANIMS (POLISH-IMGUI-SLICE-1) below.
-	struct DB { float x; const char* imId; const char* label; const char* proof; long status; };
-	const DB kDlgButtons[2] = {
-		{ 237.f, "##dlgNO",  noLabel,  proofNo,  static_cast<long>(LogisticsScreen::NO)  },
-		{ 435.f, "##dlgYES", yesLabel, proofYes, static_cast<long>(LogisticsScreen::YES) },
+	struct DB { float x; const char* imId; int strID; long status; };
+	static const DB kDlgButtons[2] = {
+		{ 237.f, "##dlgNO",  IDS_DIALOG_NO,  static_cast<long>(LogisticsScreen::NO)  },
+		{ 435.f, "##dlgYES", IDS_DIALOG_YES, static_cast<long>(LogisticsScreen::YES) },
 	};
 	// POLISH-IMGUI-SLICE-1: legacy hover/pressed label-color animation.
 	// mcl_dialog.fit buttons carry AnimateText=1 / AnimateBmp=0 plus per-state
@@ -758,7 +746,6 @@ void PauseWindow::drawConfirm( const char* promptText, const char* noLabel, cons
 		const bool clicked = ImGui::InvisibleButton( b.imId, ImVec2( 128.f * sx, 59.f * sy ) );
 		const bool hovered = ImGui::IsItemHovered();
 		const bool held = ImGui::IsItemActive();   // mouse down on the button
-		if ( b.proof ) coopProofItem( b.proof );
 		if ( enterDone && running && clicked )
 			dlg->handleMessage( aMSG_LEFTMOUSEDOWN, static_cast<unsigned long>(b.status) );
 
@@ -767,7 +754,9 @@ void PauseWindow::drawConfirm( const char* promptText, const char* noLabel, cons
 		s_hoverT[i] = hovered ? ( s_hoverT[i] < 0.f ? 0.f : s_hoverT[i] + frameLength ) : -1.f;
 		s_pressT[i] = held    ? ( s_pressT[i] < 0.f ? 0.f : s_pressT[i] + frameLength ) : -1.f;
 
-		const char* label = b.label;
+		char label[64];
+		label[0] = 0;
+		cLoadString( b.strID, label, 64 );
 		// legacy state precedence (aAnimButton::render): pressed > highlight >
 		// normal (NormalColor is constant 0xff005392)
 		unsigned long argb = 0xff005392;
@@ -799,9 +788,13 @@ void PauseWindow::drawConfirm( const char* promptText, const char* noLabel, cons
 	// Alignment=3 -> block centered in the rect). String IDs are the ones
 	// handleClick() passed to setText().
 	{
+		char prompt[256];
+		prompt[0] = 0;
+		cLoadString( bPromptToQuit ? IDS_DIALOG_QUIT_PROMPT : IDS_DIALOG_ABORT_PROMPT,
+			prompt, 256 );
 		HudFont::DrawWrappedCentered( dl, s_dlgTextFont.getTempHandle(),
 			AX(247.f), AY(266.f), AX(553.f), AY(339.f),
-			ARGB( 0xffc66600 ), promptText, sx, sy );
+			ARGB( 0xffc66600 ), prompt, sx, sy );
 	}
 
 	// Legacy click-outside-cancels (LogisticsDialog::update): a left-release
