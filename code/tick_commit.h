@@ -14,6 +14,12 @@ inline void setCollecting(bool active) { collectingTick = active; }
 bool defer(Queue queue, std::function<void()> command);
 bool deferRetirement(Queue queue, std::function<void()> command);
 void commitTickQueues(); // textures, UI, releases, impacts, sound, then storage
+// A two-player stop throws out of the middle of a tick, past that tick's own commit. The commands it queued hold plain pointers to
+// units, so they have to run before the mission is destroyed; left alone they would run in the next mission or menu frame.
+template<class Destroy> void commitThenDestroy(Destroy destroy) {
+    commitTickQueues();
+    destroy();
+}
 // Main owns packet admission/retirement and destruction. Record completion must
 // be reported back to Main; GPU resources still use their existing ticket queues.
 // These leases protect lifetime only, not mutable RenderView/HUD contents.

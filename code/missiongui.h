@@ -368,6 +368,8 @@ public:
 		{
 			guiFrozen = flag;
 		}
+		// A tutorial holds the UI: update() returns before the key table.
+		bool isHeldByTutorial () const { return guiFrozen || animationRunning; }
 
 		//In-Mission Save
 		void Save (FitIniFilePtr file);

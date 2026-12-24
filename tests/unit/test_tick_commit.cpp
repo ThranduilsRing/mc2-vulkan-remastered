@@ -50,6 +50,30 @@ TEST_CASE("tick commit keeps resources alive until ordered main-thread commit") 
     commits=nullptr;
 }
 
+TEST_CASE("a stop in the middle of a tick runs its queued commands before the mission dies, and none later") {
+    using namespace mc2::tick;
+    struct Stopped {};
+    bool dead=false;
+    int ran=0, ranOnDead=0;
+    auto object=std::make_unique<Object>(dead);
+    const auto tickThatStops=[&] {
+        Scope scope;
+        setCollecting(true);
+        defer(Queue::MoverUi,[&] { ++ran; ranOnDead+=dead; });
+        defer(Queue::Sound,[&] { ++ran; ranOnDead+=dead; });
+        throw Stopped{};
+    };
+    CHECK_THROWS_AS(tickThatStops(),Stopped);
+    CHECK_FALSE(collecting());
+    CHECK(ran==0);
+    commitThenDestroy([&] { object.reset(); });
+    CHECK(dead);
+    CHECK(ran==2);
+    CHECK(ranOnDead==0);
+    commitTickQueues(); // the next mission's or menu frame's commit
+    CHECK(ran==2);
+}
+
 TEST_CASE("typed effect release kills and destroys at commit or inline") {
     bool killed=false, dead=false;
     auto effect=std::make_unique<Effect>(killed,dead);
