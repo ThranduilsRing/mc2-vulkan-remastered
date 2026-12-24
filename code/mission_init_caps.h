@@ -17,4 +17,8 @@ inline constexpr bool pixelsFit(long payloadBytes, long width, long height, long
 	return bytes <= payloadBytes;
 }
 
+// True when a campaign (SP logistics) launch leaves a fit part out because the logistics lance replaces it: a live player part (commander 0)
+// that starts active. An inactive player part is a unit the mission hands the player later (MC1 0102's APC): the lance never stands in for it.
+inline constexpr bool lanceReplacesPart(long commanderID, bool destroyed, bool active) { return commanderID == 0 && !destroyed && active; }
+
 } // namespace mc2::caps
