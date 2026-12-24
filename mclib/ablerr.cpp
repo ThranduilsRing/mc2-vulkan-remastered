@@ -119,7 +119,8 @@ const char* syntaxErrorMessages[] = {
 	"Missing state for transition",
 	"Missing endfsm",
 	"Too many eternal variables",
-	"Too many libraries referenced"
+	"Too many libraries referenced",
+	"Too many states (127 max), or a state name over 127 letters"
 };
 static_assert(std::size(syntaxErrorMessages) == std::to_underlying(SyntaxErrorType::NUM_ABL_SYNTAX_ERRORS));
 

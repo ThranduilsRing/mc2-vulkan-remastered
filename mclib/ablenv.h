@@ -120,7 +120,7 @@ extern void (*ABLi_scriptLogAfterFileOpen)();
 inline constexpr int MAX_ABLMODULE_NAME = 5;
 inline constexpr int MAX_SOURCE_FILES = 256; // per module
 inline constexpr int MAX_LIBRARIES_USED = 25; // per module
-inline constexpr int MAX_STATE_HANDLES_PER_MODULE = 10;
+inline constexpr int MAX_STATE_HANDLES_PER_MODULE = 128; // slot 0 is unused
 
 struct VariableInfo {
 	char					name[128];
