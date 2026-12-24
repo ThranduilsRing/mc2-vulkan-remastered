@@ -165,7 +165,7 @@ def drive_targets(sources: list[str], anchors: dict, mission: Mc1Mission, side: 
     out: list[dict] = []
     seen = set()
     for t in sorted(found, key=lambda t: t["objective"]):   # stable: script order inside an objective
-        key = (t["objective"], t["kind"], round(t["x"]), round(t["y"]))
+        key = (t["objective"], t["kind"], round(t["x"]), round(t["y"]), t.get("id"))   # units stacked on one spawn point are still each a target
         if key not in seen:
             seen.add(key)
             out.append(t)
