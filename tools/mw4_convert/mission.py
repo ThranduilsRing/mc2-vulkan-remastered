@@ -320,6 +320,20 @@ def require_files(mods, mech, stock):
         raise MissionError("missing stock pilot/brain file: %s" % ", ".join(gone))
 
 
+def run_overrides(mods, mechs):
+    """The run clips of the converted mechs for the mission mod: the game reads anims.json from the active mod only,
+    so the mission carries one entry for each mech and the clip twice (data/anim_overrides and data/tgl)."""
+    entries, files = [], {}
+    for m in mechs:
+        stem = stem_of(m)
+        clip = (Path(mods) / stem / "data" / "tgl" / (stem + "_run.agl")).read_bytes()
+        entries.append({"type": "anim", "replaces": "mech:" + stem, "gesture": "Run", "source": stem + "_run.agl",
+                        "fallback": "stock"})
+        files["data/anim_overrides/%s_run.agl" % stem] = files["data/tgl/%s_run.agl" % stem] = clip
+    files["data/anim_overrides/anims.json"] = json.dumps({"overrides": entries}, indent=2).encode("ascii")
+    return files
+
+
 def mission_fit(template, stem, title, n, players, foes, chassis=None, water_wu=None):
     from tools.mapgen.mission_writer import blocks, set_field
     t = blocks(template)
