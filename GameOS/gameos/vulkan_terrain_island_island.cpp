@@ -386,6 +386,16 @@ void sync_ring_bindings(TerrainIsland* s, uint32_t par, const mc2vk::FrameAlloc&
     }
     // Published after the ring writes so the revision covers them (consumers copy this set's bindings by revision).
     s->groundFrame = {s->set[par], {static_cast<uint32_t>(ubo.offset), static_cast<uint32_t>(lp[0].offset), static_cast<uint32_t>(lp[1].offset), static_cast<uint32_t>(lp[2].offset)}, s->setRev[par]};
+    // Derived from the UBO being bound (the overlay stages its own copy), so no caller can leave them at their defaults.
+    TerrainFrameUBO bound;
+    std::memcpy(&bound, ubo.ptr, sizeof bound);
+    s->groundFrame.visualWaterEligible = bound.visualMode != 0 && bound.visualSide > 1;
+    const auto [fogWidth, fogHeight] = s->fogHeightTexture.extent();
+    const auto mapSide = static_cast<uint32_t>(bound.mapSide);
+    if (mapSide > 0 && fogWidth == mapSide && fogHeight == mapSide) {
+        s->groundFrame.fogHeightView = s->fogHeightTexture.view();
+        s->groundFrame.fogHeightVersion = s->heightVersionCopied;
+    }
     s->groundFrameNo = mc2vk::getOrCreateEngineVulkanContext().tracker().frameNo();
 }
 
