@@ -32,6 +32,7 @@
 #include <memory>   // the per-frame pools own their storage
 #include <vector>   // an animation owns its key tracks
 #include "msl_node_walk.h"  // the keyed hierarchy evaluation state each record carries
+#include "stone_base.h"  // 1161: TG_TypeShape::DropTypeTriangles
 #include "../RenderCore/gpu_abi/GpuObjectLights.h"  // single-source per-object light record
 
 // Set by unattended tools: Debug builds then skip the PAUSE dialogs about bad mesh data. Defined in tgl.cpp.
@@ -754,6 +755,16 @@ class TG_TypeShape : public TG_TypeNode
 		long GetNumTypeTriangles (void) const
 		{
 			return static_cast<long>(numTypeTriangles);
+		}
+		// 1161: leaves out the triangles drop marks (one entry per triangle), in author order. Only at type load, before an instance
+		// is made from the shape. The vertices stay, and with them the boxes and extents.
+		void DropTypeTriangles (std::span<const uint8_t> drop)
+		{
+			if (drop.size() != numTypeTriangles || listOfTypeTriangles != typeTriangleStore.data()
+				|| typeTriangleStore.size() != numTypeTriangles) return;
+			const auto kept = static_cast<DWORD>(mc2_stone_base::keepUndropped(typeTriangleStore, drop));
+			listOfTypeTriangles = kept ? typeTriangleStore.data() : nullptr;
+			numTypeTriangles = kept;
 		}
 
 		// MODEL-OVERRIDE auto-ground: shift all type-vertices along the up axis

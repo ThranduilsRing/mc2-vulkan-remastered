@@ -17,6 +17,7 @@
 #include "gos_profiler.h"
 #include "Gates/render_options.h"
 #include "../RenderCore/PropLodState.h"
+#include "stone_base.h"
 
 extern char missionName[];
 
@@ -83,6 +84,49 @@ static bool userBuildingTextures(TG_TypeMultiShape* shape)
 		}
 	}
 	return false;
+}
+
+// 1161: leaves out a stock stone's flat base (stone_base.h), over all the model's nodes at once. Only triangles go: the vertices, boxes
+// and extents stay, so collision, line of sight and what blocks a path are those of stock. Called at the end of init for every ASE shape
+// a stock stone loads (each LOD, the damage shape, and the tree copies); GLB imports, user art and override render shapes are not cut.
+static void dropStoneBase(TG_TypeMultiShape* shape)
+{
+	if (!shape) return;
+	std::vector<mc2_stone_base::Triangle> triangles;
+	std::vector<TG_TypeShape*> meshes;
+	for (long i = 0; i < shape->GetNumShapes(); ++i)
+	{
+		TG_TypeNode* node = shape->GetTypeNode(i);
+		if (!node || node->GetNodeType() != SHAPE_NODE) continue;
+		auto* mesh = static_cast<TG_TypeShape*>(node);
+		const TG_TypeVertex* vertices = mesh->GetTypeVertices();
+		const TG_TypeTriangle* list = mesh->GetTypeTriangles();
+		if (!vertices || !list) continue;
+		const glm::vec3 center = node->GetNodeCenter();   // ASE vertices are relative to their node's centre (movePosRelativeCenterNode)
+		const auto count = static_cast<DWORD>(mesh->GetNumTypeVertices());
+		for (long t = 0; t < mesh->GetNumTypeTriangles(); ++t)
+		{
+			mc2_stone_base::Triangle& out = triangles.emplace_back();
+			for (int k = 0; k < 3; ++k)
+			{
+				const DWORD v = list[t].Vertices[k];
+				if (v >= count) return;
+				const glm::vec3 p = vertices[v].position + center;
+				out.corners[k] = {p.x, p.y, p.z};
+			}
+			out.normal = {list[t].faceNormal.x, list[t].faceNormal.y, list[t].faceNormal.z};
+		}
+		meshes.push_back(mesh);
+	}
+	const std::vector<uint8_t> drop = mc2_stone_base::baseTriangles(triangles);
+	if (std::find(drop.begin(), drop.end(), uint8_t{1}) == drop.end()) return;
+	size_t first = 0;
+	for (TG_TypeShape* mesh : meshes)
+	{
+		const auto count = static_cast<size_t>(mesh->GetNumTypeTriangles());
+		mesh->DropTypeTriangles(std::span<const uint8_t>(drop).subspan(first, count));
+		first += count;
+	}
 }
 
 static void discardBldgRenderOverrides(BldgAppearanceType& type)
@@ -683,6 +727,15 @@ void BldgAppearanceType::init (mc2::czstring fileName)
 		draws(bldgDmgShape.get(), intactJoint);
 		draws(bldgDmgRenderShape.get(), intactJoint);
 	}
+	// 1161: a stock stone's flat base reads as a pale disc on the sea bed; the drawn stone leaves it out (an override draws its own shape,
+	// a GLB import at LOD0 is not stock). After drawnBox, which stays that of the whole model.
+	if (mc2_stone_base::isStockStone(fileName) && !userArt)
+	{
+		stoneBaseCut = true;
+		for (long lod = 0; lod < MAX_LODS; ++lod)
+			if (lod > 0 || !importSourceBase[0]) dropStoneBase(bldgShape[lod].get());
+		dropStoneBase(bldgDmgShape.get());
+	}
 }
 
 void BldgAppearanceType::registerRenderShapes (void)
@@ -763,9 +816,12 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 
 	FullPathFileName iniName;
 	iniName.init(tglPath,fileName,".ini");
+	// 1161: a stock stone loaded as a tree keeps its base when any of its art is a user's (ini, shapes, textures), as BldgAppearanceType::init.
+	const bool stockStone = mc2_stone_base::isStockStone(fileName);
+	bool userArt = stockStone && userBuildingAsset(static_cast<const char*>(iniName));
 
 	FitIniFile iniFile;
-	
+
 	long result = iniFile.open(iniName);
 	if (result != NO_ERR)
 	{
@@ -837,6 +893,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 					// Declared-but-absent higher LODs = stock degradation.
 					treeShape[i]->LoadTGMultiShapeFromASE(treeName); // TGL-LOAD-EXEMPT(declared LOD>0 absent = stock degradation; LOD0 is required)
 				}
+				if (stockStone) userArt |= userBuildingShape(aseFileName);
 
 				// Should only be necessary for trees.  Easy to data drive
 				treeShape[i]->SetAlphaTest(true);
@@ -869,6 +926,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 			tglLoadShapeChecked(treeShape[0].get(), treeName,
 				"bdactor.tree_base", &baseShapeLoadFailed);
 		}
+		if (stockStone) userArt |= userBuildingShape(aseFileName);
 
 		// Should only be necessary for trees.  Easy to data drive
 		treeShape[0]->SetAlphaTest(true);
@@ -990,6 +1048,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 		treeDmgShape = std::make_unique<TG_TypeMultiShape>();
 		gosASSERT(treeDmgShape != nullptr);
 		treeDmgShape->LoadTGMultiShapeFromASE(dmgName); // TGL-LOAD-EXEMPT(optional damage shape; GetNumShapes-checked delete-on-fail)
+		if (stockStone) userArt |= userBuildingShape(aseFileName);
 
 		if (!treeDmgShape->GetNumShapes())
 		{
@@ -1015,6 +1074,20 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 	for (const auto& chain : treeMakerChains) for (const auto& shape : chain.shapes) draws(shape);
 	draws(treeDmgShape);
 	draws(treeDmgRenderShape);
+	// 1161: a stock stone that loads as a tree leaves out its flat base as a building does (BldgAppearanceType::init).
+	if (stockStone)
+	{
+		if (importSourceBase[0]) userArt |= userBuildingShape(importSourceBase);
+		for (const auto& shape : treeShape) userArt |= userBuildingTextures(shape.get());
+		userArt |= userBuildingTextures(treeDmgShape.get());
+	}
+	if (stockStone && !userArt)
+	{
+		stoneBaseCut = true;
+		for (long lod = 0; lod < MAX_LODS; ++lod)
+			if (lod > 0 || !importSourceBase[0]) dropStoneBase(treeShape[lod].get());
+		dropStoneBase(treeDmgShape.get());
+	}
 }
 
 const TreeAppearanceType::TreeMakerChain* TreeAppearanceType::chooseTreeMaker(const glm::vec3& position) const

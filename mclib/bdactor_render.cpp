@@ -44,6 +44,20 @@ uint32_t captureForcedBuildingHighlight()
 	}();
 	return s_forced;
 }
+
+// 1161: a stock stone shape that was nothing but its flat base has no triangle left. It draws nothing, and does not ask the
+// registry for a recipe it never got (that would log InvalidRecipe and re-bake every frame).
+bool drawsNoTriangles(TG_MultiShape* shape)
+{
+	if (!shape) return false;
+	std::vector<long> triangles;
+	for (long i = 0; i < shape->GetNumShapes(); ++i) {
+		const auto* rec = shape->GetShapeRec(static_cast<int>(i));
+		const TG_TypeNodePtr type = rec && rec->node ? rec->node->GetMyType() : nullptr;
+		if (type && type->GetNodeType() == SHAPE_NODE) triangles.push_back(static_cast<const TG_TypeShape*>(type)->GetNumTypeTriangles());
+	}
+	return mc2_stone_base::nothingLeftToDraw(triangles);
+}
 }  // namespace
 
 bool BldgAppearance::drawRecordCurrent() const
@@ -149,7 +163,7 @@ long BldgAppearance::render (long depthFixup)
 	// letting the GPU clipper decide visibility. The legacy angular-cull
 	// recalcBounds has a ~87% false-negative rate at wolfman zoom; under
 	// the GPU path we render every actor and trust the GPU.
-	if (inView)
+	if (inView && !(appearType && appearType->stoneBaseCut && drawsNoTriangles(bldgShape)))
 	{
 		uint32_t color = SD_BLUE;
 		if ((teamId > -1) && (teamId < 8)) {
@@ -645,7 +659,7 @@ long TreeAppearance::render (long depthFixup)
 		for (int i = 0; i < g_pilotHiddenTreeCount; ++i)
 			if (g_pilotHiddenTrees[i] == this) return NO_ERR;
 	}
-	if (inView)
+	if (inView && !(appearType && appearType->stoneBaseCut && drawsNoTriangles(treeShape)))   // 1161, as BldgAppearance::render
 	{
 		long color = SD_BLUE;
 		if ((teamId > -1) && (teamId < 8)) {

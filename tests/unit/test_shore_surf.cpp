@@ -4,11 +4,15 @@
 #include "../../shaders/include/water_reactive.hglsl"   // gs_noise2, gs_hash
 #include "../../RenderCore/water_reactive.h"
 #include "../../RenderCore/surf_shore.h"
+#include "../../mclib/stone_base.h"
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <numeric>
 #include <vector>
@@ -692,4 +696,107 @@ TEST_CASE("ShoreSurf/the open-sea field is read at the vertex the terrain draws 
                 CHECK(g.y == static_cast<float>(j));
             }
     }
+}
+
+TEST_CASE("StoneBase/a shore stone leaves out its flat base and keeps its sides; a stone of only base draws nothing (1161)") {
+    using mc2_stone_base::baseTriangles;
+    using mc2_stone_base::isStockStone;
+    using mc2_stone_base::Triangle;
+    CHECK(isStockStone("rock_island1"));
+    CHECK(isStockStone("Rock_Clump01"));
+    CHECK_FALSE(isStockStone("rock_"));
+    CHECK_FALSE(isStockStone("rocket"));
+    CHECK_FALSE(isStockStone("mystrock"));
+    CHECK_FALSE(isStockStone("2civliving"));
+
+    using P = std::array<float, 3>;   // model space, y up
+    const P up{0, 1, 0};
+    const std::vector<Triangle> stone{
+        // 0, 1: the base, a square 40 wu wide at the lowest height, much wider than the stone (the pale disc under water)
+        {{P{-20, 0, -20}, P{20, 0, -20}, P{20, 0, 20}}, up},
+        {{P{-20, 0, -20}, P{20, 0, 20}, P{-20, 0, 20}}, up},
+        // 2 .. 5: the stone, four steep sides up to its top
+        {{P{-5, 0, -5}, P{5, 0, -5}, P{0, 10, 0}}, P{0, 0.45f, -0.89f}},
+        {{P{5, 0, -5}, P{5, 0, 5}, P{0, 10, 0}}, P{0.89f, 0.45f, 0}},
+        {{P{5, 0, 5}, P{-5, 0, 5}, P{0, 10, 0}}, P{0, 0.45f, 0.89f}},
+        {{P{-5, 0, 5}, P{-5, 0, -5}, P{0, 10, 0}}, P{-0.89f, 0.45f, 0}},
+        // 6: a level ledge well above the ground stays
+        {{P{0, 6, 0}, P{2, 6, 0}, P{0, 6, 2}}, up},
+        // 7: the underside at the lowest height faces down: it is not the disc seen from above
+        {{P{-5, 0, -5}, P{5, 0, 5}, P{5, 0, -5}}, P{0, -1, 0}},
+        // 8: nearly level (normal up 0.96, a length-2 normal) and inside the 0.25 wu band: base too
+        {{P{-20, 0.1f, -20}, P{20, 0.2f, -20}, P{0, 0.25f, 20}}, P{0, 1.92f, 0.56f}},
+        // 9: just too steep (up 0.94) inside the band: the stone's foot, it stays
+        {{P{-20, 0, -20}, P{20, 0.2f, -20}, P{0, 0.1f, 20}}, P{0.34f, 0.94f, 0}},
+        // 10: level but a corner 0.3 wu up, over the band: it stays
+        {{P{-20, 0, -20}, P{20, 0.3f, -20}, P{0, 0, 20}}, up},
+        // 11: no authored normal: it stays
+        {{P{-20, 0, -20}, P{20, 0, -20}, P{0, 0, 20}}, P{0, 0, 0}},
+    };
+    const std::vector<uint8_t> drop = baseTriangles(stone);
+    REQUIRE(drop.size() == stone.size());
+    CHECK(drop == std::vector<uint8_t>{1, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0});
+
+    // The base is found from the lowest corner, wherever the model's origin sits, so every LOD cuts at its own foot.
+    std::vector<Triangle> lifted = stone;
+    for (Triangle& t : lifted)
+        for (P& p : t.corners) p[1] += 37.5f;
+    CHECK(baseTriangles(lifted) == drop);
+
+    // A stone with no flat base keeps every triangle.
+    const std::vector<uint8_t> sides = baseTriangles(std::span<const Triangle>(stone).subspan(2, 5));
+    CHECK(std::count(sides.begin(), sides.end(), uint8_t{1}) == 0);
+    // A stone that is nothing but its base loses all of it: there is nothing to draw.
+    CHECK(baseTriangles(std::span<const Triangle>(stone).first(2)) == std::vector<uint8_t>{1, 1});
+    CHECK(baseTriangles({}).empty());
+}
+
+TEST_CASE("StoneBase/the cut drops only the marked triangles in author order; a stone with none left skips its draw (1161)") {
+    using mc2_stone_base::keepUndropped;
+    using mc2_stone_base::nothingLeftToDraw;
+    // The index list of one mesh (a triangle is its three vertex indices); the vertex list is not passed, so it cannot change.
+    using Tri = std::array<uint32_t, 3>;
+    const std::vector<Tri> authored{{0, 1, 2}, {0, 2, 3}, {4, 5, 6}, {4, 6, 7}, {8, 9, 10}};
+    std::vector<Tri> list = authored;
+    const std::vector<uint8_t> drop{1, 1, 0, 0, 1};
+    CHECK(keepUndropped(list, drop) == 2);
+    CHECK(list == std::vector<Tri>{{4, 5, 6}, {4, 6, 7}});
+
+    // A drop list of the wrong length (a LOD whose triangles were not counted) leaves the mesh as it is.
+    list = authored;
+    CHECK(keepUndropped(list, std::vector<uint8_t>{1, 1}) == authored.size());
+    CHECK(list == authored);
+    // Nothing marked: nothing goes.
+    CHECK(keepUndropped(list, std::vector<uint8_t>(authored.size(), 0)) == authored.size());
+    CHECK(list == authored);
+    // All marked: the mesh is empty.
+    CHECK(keepUndropped(list, std::vector<uint8_t>(authored.size(), 1)) == 0);
+    CHECK(list.empty());
+
+    // The draw skip: only when every mesh of the stone lost all its triangles.
+    CHECK(nothingLeftToDraw(std::vector<long>{0}));
+    CHECK(nothingLeftToDraw(std::vector<long>{0, 0, 0}));
+    CHECK_FALSE(nothingLeftToDraw(std::vector<long>{0, 3, 0}));   // the stone keeps its sides: it draws
+    CHECK_FALSE(nothingLeftToDraw(std::vector<long>{12}));
+    CHECK_FALSE(nothingLeftToDraw(std::vector<long>{}));          // no mesh at all is no cut stone: it draws as before
+}
+
+TEST_CASE("StoneBase/a stone loaded as a tree keeps its base when a mod ships its shape or textures as a building does (1161)") {
+    std::ifstream in(std::filesystem::path(MC2_REPO_ROOT) / "mclib/bdactor_type.cpp");
+    REQUIRE(in.good());
+    const std::string code{std::istreambuf_iterator<char>(in), {}};
+    const auto begin = code.find("void TreeAppearanceType::init");
+    REQUIRE(begin != std::string::npos);
+    const auto end = code.find("TreeAppearanceType::chooseTreeMaker", begin);
+    REQUIRE(end != std::string::npos);
+    const std::string tree = code.substr(begin, end - begin);
+    const auto cut = tree.find("dropStoneBase(");
+    REQUIRE(cut != std::string::npos);
+    const std::string before = tree.substr(0, cut);
+    // Not only the ini: every ASE the tree loads (LODs, damage), the GLB import and the textures count as the user's art.
+    CHECK(before.find("userArt |= userBuildingShape(aseFileName)") != std::string::npos);
+    CHECK(before.find("userArt |= userBuildingShape(importSourceBase)") != std::string::npos);
+    CHECK(before.find("userArt |= userBuildingTextures(") != std::string::npos);
+    CHECK(before.rfind("&& !userArt") != std::string::npos);
+    CHECK(before.find("isStockStone(fileName) && !userBuildingAsset(") == std::string::npos);
 }
