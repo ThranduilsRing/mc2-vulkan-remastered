@@ -158,3 +158,12 @@ def test_class0_is_the_void_outside_the_diamond(terrain):
             else:
                 outside += 1
         assert inside <= 2 * side and outside > 10 * inside, stem
+
+
+def test_overlay_sprites_from_above(palette):
+    art = tiles.OverlayArt(INSTALL, palette)
+    assert [d for d, on in art.arms(3390).items() if on] == [(1, 0), (-1, 0)]      # low wall along the rows
+    assert art.arms(3496) == art.arms(3390) == art.arms(3458)                     # tall wall and fence, same shape
+    assert all(art.canopy(3338)) and art.canopy(3436) == [True] * 3 + [False] * 6
+    rgb, alpha = art.ground(3534, 17)                                              # a straight road
+    assert rgb.shape == (17, 17, 3) and 0.1 <alpha.mean() < 0.9

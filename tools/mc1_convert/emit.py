@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import abl_rewrite, abl_text, actor_ids, content, deploy, drive, heights, move, naming, objectives, obj_teams, parts, pilots, settings, timers, vehicle_types, water
+from . import abl_rewrite, abl_text, actor_ids, content, deploy, drive, heights, move, naming, objectives, obj_teams, parts, pilots, settings, tiles, timers, vehicle_types, water
 from . import terrain_look as terrain_look_mod
 from .dat import read_dat
 from .elv import read_elv
@@ -25,7 +25,7 @@ from .fst import Mc1Fst
 from .geom import world_to_cell
 from .mission_src import read_mission
 from .obj import read_obj
-from .placement import ANCHOR_CLASSES, place
+from .placement import ANCHOR_CLASSES, forest, place, walls
 
 STAND_INS_PATH = Path(__file__).with_name("stand_ins.json")
 KEEP_BLOCKS = ("cameras", "water", "terrain", "artillery", "missionsettings", "weather", "thesky", "music")
@@ -166,6 +166,16 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     plan = water.plan_water(dat)
     rank = {int(k): v for k, v in stand_ins["class_rank"].items()}
     placements, anchors, warnings = place(records, side, stand_ins, refs, rank)
+    # MC1 draws forests, walls, roads and bridges as overlays of the ground tiles, not as objects
+    art = tiles.OverlayArt(mc1_root, tiles.palette_from_tga(tfst.read("data/terrain/m0101.tga")))
+    starts = [world_to_cell(p.x, p.y, side) for p in mission.parts]
+    taken = {p.cell for p in placements}
+    wall_pieces = walls(elv, dat, art, taken)
+    built = [p.cell for p in placements if stand_ins.get("object_names", {}).get(str(p.mc1_id), [None, -1])[1] in ANCHOR_CLASSES]
+    built += [p.cell for p in wall_pieces]
+    under = taken | {(r + dr, c + dc) for r, c in built for dr in range(-1, 2) for dc in range(-1, 2)}
+    trees = forest(elv, dat, art, under, starts)
+    placements = placements + wall_pieces + trees
 
     out_missions.mkdir(parents=True, exist_ok=True)
     (out_missions / "warriors").mkdir(exist_ok=True)
@@ -203,6 +213,10 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     for p in placements:
         if stand_ins.get("object_names", {}).get(str(p.mc1_id), [None, -1])[1] in ANCHOR_CLASSES:
             flags[p.cell] = 2
+    points = [world_to_cell(x, y, side) for x, y in move.path_points([mission_src, *inc.values(), *brain_src.values()])]
+    low = [p.cell for p in wall_pieces if p.mc1_id in tiles.LOW_WALL]
+    if low and not move.block_walls(flags, low, starts + points):
+        warnings.append("low walls stay open ground: they would cut off a start or a path point")
     from tools.mapgen.move_writer import build_move, validate_move
     movement = build_move(flags)
     move_summary = validate_move(movement, cell_w)
@@ -250,7 +264,8 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     if look:
         look_report = terrain_look_mod.write_look(
             out_missions.parent, stem, side, look[0], plan.body, vh, terrain_look, terrain_look_mod.vertex_colours(elv, dat),
-            terrain_look_mod.lighting_from_fit(template_fit.decode("latin-1")), control_map)
+            terrain_look_mod.lighting_from_fit(template_fit.decode("latin-1")), control_map,
+            paint=terrain_look_mod.overlay_paint(side, elv, dat, art))
     fit_blocks = (parts.warrior_part_blocks(mission, stand_ins, converted_pilots)
                   + [("Teams", [])] + parts.group_blocks(mission, id_plan)
                   + obj_blocks + extra
@@ -289,4 +304,5 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
             "move": move_summary, "water_body": sum(plan.body),
             "below_plane": hp.below_after, "below_plane_before": hp.below_before,
             "max_lift_wu": hp.max_lift_wu, "plane_drop_wu": hp.plane_drop_wu, "flood_mode": hp.mode, "player_cell": [pr, pc],
+            "walls": len(wall_pieces), "trees": len(trees),
             "player_flags": int(flags[pr, pc]), "files": sorted(written), "terrain_look": look_report}

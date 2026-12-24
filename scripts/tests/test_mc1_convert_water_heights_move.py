@@ -115,3 +115,12 @@ def test_m0101_move(m0101):
     assert len(flags) == 360 * 360
     n_water = sum(1 for f in flags if f & 0x08000000)
     assert n_water >= 9 * sum(plan.body)
+
+
+def test_low_walls_close_only_when_nothing_is_cut_off():
+    import numpy as np
+    flags = np.full((9, 9), move.OPEN, np.int64)
+    across = [(4, c) for c in range(9)]
+    assert not move.block_walls(flags, across, [(0, 0), (8, 8)]) and (flags == move.OPEN).all()
+    assert move.block_walls(flags, across[:-1], [(0, 0), (8, 8)]) and flags[4, 0] == 2
+    assert move.path_points(["Path1[0,0] = -10.5;\n Path1[0,1] = 20;\n"]) == [(-10.5, 20.0)]

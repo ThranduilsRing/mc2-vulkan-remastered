@@ -8,7 +8,7 @@ import pytest
 
 from tools.mc1_convert.errors import ConvertError
 from tools.mc1_convert.obj import ObjRecord, read_obj
-from tools.mc1_convert.placement import place
+from tools.mc1_convert.placement import forest, place, walls
 
 SAMPLES = Path(os.environ.get("MC1_SAMPLES", "G:/mc2-tmp/mc1-convert/samples"))
 STAND_INS = json.loads((Path(__file__).parents[2] / "tools/mc1_convert/stand_ins.json").read_text())
@@ -85,3 +85,31 @@ def test_m0101_anchors():
 def test_literal_anchors_are_tile_ids_not_world_positions():
     from tools.mc1_convert.abl_rewrite import literal_anchor_refs
     assert literal_anchor_refs('x = getTerrainObjectPartId(15,183); getObjectPosition(x,p);') == {(15, 183)}
+
+
+class _Art:
+    def arms(self, i):
+        return {d: i in (3390, 3496) or d[1] == 0 for d in ((0, 1), (1, 0), (0, -1), (-1, 0))}
+
+    def canopy(self, i):
+        return [False] * 6 + [True] * 3
+
+
+def _overlays(*ids):
+    from types import SimpleNamespace as NS
+    n = int(len(ids) ** 0.5)
+    return NS(vertices=[NS(overlay=i) for i in ids]), NS(width=n, vertices=[NS(cls=1)] * len(ids))
+
+
+def test_wall_pieces_join_two_tiles():
+    elv, dat = _overlays(3496, 3496, 41, 41)
+    p = walls(elv, dat, _Art(), set())
+    assert [(x.mc2_type, x.cell, x.rotation) for x in p] == [(26, (1, 2), 90.0)]
+    assert len(walls(*_overlays(3458, 41, 3458, 41), _Art(), set())) == 3          # three fence pieces north to south
+    assert not walls(elv, dat, _Art(), {(1, 2)})
+
+
+def test_trees_stand_under_the_sprite_and_off_the_starts():
+    elv, dat = _overlays(3434, 41, 41, 41)
+    assert {x.cell[0] for x in forest(elv, dat, _Art(), set(), [])} == {2}
+    assert not forest(elv, dat, _Art(), set(), [(2, 1)])
