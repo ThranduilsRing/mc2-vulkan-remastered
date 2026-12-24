@@ -7,6 +7,7 @@
 #include "pilot_hud_layout.h"
 #include "pilot_camera.h"
 #include "command_replay.h"
+#include "net/runtime.h"
 
 #include <cmath>
 #include <typeinfo>
@@ -942,7 +943,10 @@ void simTickBegin() {
 		g.view = View::Tactical;
 	}
 	if (g.cur.toggle) {
-		if (g.mech) {
+		const bool netMatch = mc2::net::active();
+		BattleMech* take = (g.mech || netMatch) ? nullptr : pickLanceMech();
+		const Toggle what = toggleFor(g.mech != nullptr, take != nullptr, netMatch);
+		if (what == Toggle::Release) {
 			// Hand back: the AI takes the mech again with a stop order (it keeps its own targets and the rest of its brain).
 			g.mech->getPilot()->orderStop(false, true);
 			mc2::fmt::print_out("[PILOT v1] tick={} event=release\n", g.tick);
@@ -951,8 +955,11 @@ void simTickBegin() {
 			g.relMech = g.mech; g.relTicks = 200; g.recenter = true; g.recenterPos = g.mech->getPosition();
 			g.mech = nullptr;
 			g.view = View::Tactical;
-		} else if (BattleMech* m = pickLanceMech()) {
-			possess(m);
+		} else if (what == Toggle::Possess) {
+			possess(take);
+		} else if (what == Toggle::NotInMatch) {   // the option stays as it is: single player after the match works as before
+			g.noMechUntil = g.tick + 150;
+			mc2::fmt::print_out("[PILOT v1] tick={} event=refused reason=net_match\n", g.tick);
 		} else {
 			g.noMechUntil = g.tick + 150;
 			mc2::fmt::print_out("[PILOT v1] tick={} event=nomech\n", g.tick);
@@ -1527,7 +1534,7 @@ void drawHud(GameTacMap* radarSource) {
 		if (fresh || g.noMechUntil > g.tick) {
 			const ImGuiViewport* v = ImGui::GetMainViewport();
 			const float fz = 18.0f * v->Size.y / 1080.0f;
-			const char* msg = (g.noMechUntil > g.tick) ? "No mech to pilot" : "Pilot mode on: select a mech and press F8";
+			const char* msg = pilotNotice(mc2::net::active(), g.noMechUntil > g.tick);
 			const ImVec2 sz = ImGui::GetFont()->CalcTextSizeA(fz, 1e9f, 0.0f, msg);
 			const ImVec2 p(v->Pos.x + (v->Size.x - sz.x) * 0.5f, v->Pos.y + v->Size.y * 0.08f);
 			ImDrawList* nd = ImGui::GetForegroundDrawList();
