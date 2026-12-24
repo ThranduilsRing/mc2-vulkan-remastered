@@ -1,5 +1,6 @@
 #include "../mclib/campaign_mod_catalogue.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
+#include "../GuiRuntime/PlayerSettings.h"
 #include "brain_execution_policy.h"
 #define GAMERULESDIALOG_CPP
 // GameRulesDialog: see gamerulesdialog.h. Rows are generated from mc2::rules::kRules; the page (mcl_gamerules.fit) supplies kPageRows slots.
@@ -146,7 +147,8 @@ struct Area { float x, y, w, h; };
 constexpr unsigned int kActiveColor = 0xffc66600, kGreyColor = 0xff6b6b6b, kActiveValueColor = 0xff5C96C2;
 std::string modsTitle = "MODS";
 std::string campaignBase;   // the running campaign's own compat base: the other compat row is locked off
-bool lockedBase(std::size_t i) { return i >= kBuiltins && !campaignBase.empty() && mc2::mods::compatBase(modId(i)) && modId(i) != campaignBase; }
+bool campaignOtherGame = false;   // an MC1 or MW4 campaign: the MC2 mech packs stay off
+bool lockedBase(std::size_t i) { return i >= kBuiltins && ((!campaignBase.empty() && mc2::mods::compatBase(modId(i)) && modId(i) != campaignBase) || (campaignOtherGame && mc2::choices::mc2MechPack(modId(i)))); }
 // The packs the mechs and vehicles of the running campaign's company come from (begin). Such a pack cannot be switched off: a reload without it drops them.
 std::set<std::string> ownedPacks;
 bool lockedOwned(std::size_t i, std::string_view mods) {
@@ -223,6 +225,7 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 	// The compatibility base is picked from the campaign's manifest; shown read-only (upper case: see the value buttons).
 	std::string base = stagedMod ? PlayerFrontEnd::baseOfCampaign( *stagedMod ) : PlayerFrontEnd::activeBase();
 	campaignBase = stockCampaign ? std::string{} : base;
+	campaignOtherGame = false;
 	for (char& c : base) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
 	modsTitle = "MODS - BASE: " + (base.empty() ? std::string("NONE") : base);
 	status = RUNNING;
@@ -241,6 +244,8 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 			if ( std::error_code ec; std::filesystem::exists( std::filesystem::path( "mods" ) / id / "mod.json", ec ) ) campaign.autoPacks.emplace_back( id );
 		if ( !mod.empty() )
 		{
+			for ( const auto& found : scanModCampaigns( "mods", false, mod ) ) campaign.otherGame = mc2::choices::otherGameCampaign( found.id, found.group );
+			campaignOtherGame = campaign.otherGame;
 			mc2::mods::needs( "mods", mod, campaign.needs );
 			if ( !campaignBase.empty() ) { campaign.needs.insert( campaignBase ); mc2::mods::needs( "mods", campaignBase, campaign.needs ); }
 			std::ifstream own( std::filesystem::path( "mods" ) / mod / "data" / "config" / "game_rules.cfg", std::ios::binary ); // data-path-seam: the picked campaign's own rules, not mounted yet // path-audit: loose-only

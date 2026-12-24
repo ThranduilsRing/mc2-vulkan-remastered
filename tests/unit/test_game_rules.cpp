@@ -1606,4 +1606,16 @@ TEST_CASE("game rules: the campaign options screen: vanilla means no packs, one 
         ch::setUnits(c, g, running[1], true);   // a pack that was off can still be added
         CHECK(ch::unitTick(c, g, running[1]) == ch::Tick::On);
     }
+    // An MC1 or MW4 campaign: the MC2 mech pack is always off and cannot be ticked.
+    CHECK(ch::otherGameCampaign("mw4-campaign", "") && ch::otherGameCampaign("x", "MechCommander 1") && !ch::otherGameCampaign("MC2X-a", "MC2X"));
+    c.otherGame = true;
+    g = {};
+    g.mods = "compat-core,@chosen-packs";
+    ch::dropBarred(c, g);
+    ch::keepUnits(c, g);
+    const auto foreign = ch::unitBoxes(c);
+    CHECK(ch::unitTick(c, g, foreign[0]) == ch::Tick::Off);
+    ch::setUnits(c, g, foreign[0], true);
+    CHECK(ch::unitTick(c, g, foreign[0]) == ch::Tick::Off);
+    CHECK(ch::canBeVanilla(c, g));
 }

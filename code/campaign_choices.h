@@ -16,6 +16,7 @@ struct Campaign {
     std::set<std::string> needs;            // every pack the campaign's own mod.json asks for
     mc2::rules::GameRules base;             // the campaign as its makers shipped it
     bool running = false;                   // a campaign in progress: the packs its mechs may come from stay
+    bool otherGame = false;                 // an MC1 or MW4 campaign: the MC2 mech packs (MCO / MC2X) are always off there
     std::set<std::string> kept;             // running: the other unit packs that were on when the screen opened (keepUnits)
     bool installed(std::string_view id) const {
         return std::ranges::find(autoPacks, id) != autoPacks.end() || std::ranges::any_of(addons, [&](const auto& a) { return a.id == id; });
@@ -23,7 +24,18 @@ struct Campaign {
 };
 struct UnitBox { std::string name, help; std::vector<std::string> packs; };
 
+// A campaign of MechCommander 1 or MechWarrior 4, by its pack id or its campaign_group: no MC2 mech pack belongs in it.
+inline bool otherGameCampaign(std::string_view id, std::string_view group) {
+    auto low = [](std::string_view t) { std::string r(t); for (char& ch : r) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch))); return r; };
+    for (const auto& t : {low(id), low(group)})
+        for (const char* k : {"mc1", "mw4", "mechcommander 1", "mechcommander1", "mechwarrior 4", "mechwarrior4"})
+            if (t.find(k) != std::string::npos) return true;
+    return false;
+}
+inline bool mc2MechPack(std::string_view id) { return id == "compat-core" || mc2::mods::compatBase(id); }
+inline bool barred(const Campaign& c, std::string_view id) { return c.otherGame && mc2MechPack(id) && !c.needs.contains(std::string(id)); }
 inline bool packOn(const Campaign& c, const mc2::rules::GameRules& g, std::string_view id) {
+    if (barred(c, id)) return false;
     if (c.needs.contains(std::string(id)) || mc2::mods::selected(g.mods, id)) return true;
     return mc2::mods::autoPack(id) && !mc2::mods::selected(g.mods, mc2::mods::kChosenPacks);
 }
@@ -61,6 +73,12 @@ inline std::vector<UnitBox> unitBoxes(const Campaign& c) {
     return out;
 }
 inline bool compatBox(const UnitBox& box) { return box.packs.front() == "compat-core" || mc2::mods::compatBase(box.packs.front()); }
+inline bool barredBox(const Campaign& c, const UnitBox& box) { return std::ranges::any_of(box.packs, [&](const auto& id) { return barred(c, id); }); }
+// An MC1 or MW4 campaign takes the MC2 mech packs off, whatever the stored list says.
+inline void dropBarred(const Campaign& c, mc2::rules::GameRules& g) {
+    if (!c.otherGame) return;
+    for (const auto& id : mc2::mods::split(g.mods)) if (barred(c, id)) setPack(g, id, false);
+}
 inline bool needed(const Campaign& c, const UnitBox& box) { return std::ranges::any_of(box.packs, [&](const auto& id) { return c.needs.contains(id); }); }
 // The company of a running campaign can own mechs of every unit pack that is on. Without the pack a reload drops them, so this screen never
 // takes one away: not with its box, not with VANILLA ONLY, not with RESET ALL.
@@ -79,7 +97,7 @@ inline Tick unitTick(const Campaign& c, const mc2::rules::GameRules& g, const Un
     return compatBox(box) || on == static_cast<long>(box.packs.size()) ? Tick::On : Tick::Mixed;
 }
 inline void setUnits(const Campaign& c, mc2::rules::GameRules& g, const UnitBox& box, bool on) {
-    if (needed(c, box) || fixedByStart(c, g, box)) return;
+    if (needed(c, box) || barredBox(c, box) || fixedByStart(c, g, box)) return;
     if (mc2::mods::autoPack(box.packs.front())) nameAutoPacks(c, g);
     for (const auto& id : box.packs) setPack(g, id, on && (!compatBox(box) || id == box.packs.front()));
 }
