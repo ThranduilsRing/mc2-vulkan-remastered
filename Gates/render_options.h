@@ -469,6 +469,11 @@ inline int effectiveFrameCap(int selection, int displayHz, bool overrideSet, int
     if (selection == 6) return displayHz > 0 ? displayHz : 60;
     return selection >= 0 && selection < 6 ? caps[selection] : 0;
 }
+// The mission cap while VSync On paces the loop: a chosen limit below the refresh rate still holds. At or above it the display is the limit (a second pacer
+// at the same rate would only miss refreshes), and MC2_FPS_CAP stays without effect as before.
+inline int vsyncFrameCap(int missionCap, int displayHz, bool overrideSet) {
+    return overrideSet || (displayHz > 0 && missionCap >= displayHz) ? 0 : missionCap;
+}
 
 inline unsigned long long g_deviceVramBytes = 0;
 // Resolved texture tier 0 Low .. 3 Ultra. Auto (-1) picks by VRAM; unknown VRAM or <= 512 MB is Low (the potato floor: stock resolution, no

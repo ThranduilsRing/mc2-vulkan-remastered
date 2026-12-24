@@ -250,6 +250,10 @@ TEST_CASE("frame pacing/options persist and caps resolve") {
         }
     }
     CHECK(effectiveFrameCap(6, 0, false, 0, true) == 60);
+    CHECK(vsyncFrameCap(60, 144, false) == 60);
+    CHECK(vsyncFrameCap(60, 60, false) == 0);
+    CHECK(vsyncFrameCap(0, 144, false) == 0);
+    CHECK(vsyncFrameCap(60, 144, true) == 0);
     CHECK(setFromText(defaults, *find("FrameRateLimit"), "7") != Verdict::Ok);
     CHECK(setFromText(defaults, *find("VSync"), "3") != Verdict::Ok);
 }
