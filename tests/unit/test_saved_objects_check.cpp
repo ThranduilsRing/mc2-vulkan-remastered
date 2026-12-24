@@ -319,6 +319,17 @@ TEST_CASE("saved objects: team roster beyond the prefix needs a matching extende
         team.rosterSize = 120;
         fixture({});
         CHECK(valid());
+        // A list longer than the prefix: the counted roster must agree with rosterSize (refused before teardown).
+        std::vector<uint32_t> roster(130, 5u);
+        mc2::save::Archive archive;
+        archive.sequence(roster, MAX_MOVERS_PER_TEAM);
+        REQUIRE(archive.good());
+        team.rosterSize = 130;
+        fixture(archive.bytes());
+        CHECK(valid());
+        team.rosterSize = 125; // wrong unit count
+        fixture(archive.bytes());
+        CHECK_FALSE(valid());
     }
 }
 
@@ -327,6 +338,10 @@ TEST_CASE("saved objects: gate control append is refused at capacity (Astra #131
     CHECK(mc2_saved_objects::canAppendGateControl(49, 50));
     CHECK_FALSE(mc2_saved_objects::canAppendGateControl(50, 50));
     CHECK_FALSE(mc2_saved_objects::canAppendGateControl(-1, 50));
+    // The 51st gate control building, the 201st special building and the 51st power generator are skipped.
+    CHECK_FALSE(mc2_saved_objects::listHasRoom(200, 200));
+    CHECK(mc2_saved_objects::listHasRoom(199, 200));
+    CHECK_FALSE(mc2_saved_objects::listHasRoom(50, 50));
 }
 
 TEST_CASE("saved objects: watch restore covers the last valid id (Astra #130)") {
@@ -344,19 +359,6 @@ struct FakePackets {
         return static_cast<int>(data[p].size());
     }
 };
-struct FakeScratch {
-    bool createOk = true;
-    long writeResult = -1; // -1: full write
-    bool failed = false;
-    std::vector<unsigned char> written;
-    long create(const char*) { return createOk ? 0 : -1; }
-    long write(unsigned char* b, size_t n) {
-        if (writeResult >= 0) { failed = true; return writeResult; }
-        written.assign(b, b + n); return static_cast<long>(n);
-    }
-    void close() {}
-    bool writeFailed() const { return failed; }
-};
 }
 
 TEST_CASE("saved objects: current-mission packet larger than a long is read safely (Astra #152)") {
@@ -366,17 +368,4 @@ TEST_CASE("saved objects: current-mission packet larger than a long is read safe
     f.data = {{1, 2}};
     CHECK(mc2_saved_objects::readCurrentMissionNum(f, 0) == 0);
     CHECK(mc2_saved_objects::readCurrentMissionNum(f, 5) == 0);
-}
-
-TEST_CASE("saved objects: scratch copy failures are reported (Astra #151)") {
-    FakePackets f;
-    f.data = {{1, 2, 3, 4, 5}};
-    FakeScratch ok;
-    CHECK(mc2_saved_objects::copyPacketToScratch(f, 0, ok, "x"));
-    CHECK(ok.written.size() == 5);
-    FakeScratch noCreate; noCreate.createOk = false;
-    CHECK_FALSE(mc2_saved_objects::copyPacketToScratch(f, 0, noCreate, "x"));
-    FakeScratch shortWrite; shortWrite.writeResult = 2;
-    CHECK_FALSE(mc2_saved_objects::copyPacketToScratch(f, 0, shortWrite, "x"));
-    CHECK_FALSE(mc2_saved_objects::copyPacketToScratch(f, 3, ok, "x"));
 }

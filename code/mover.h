@@ -979,7 +979,15 @@ public:
 
 		int32_t             conStat;						//Contact status stored for this frame, for this machine
 		mc2::ContactVisibility contactView{}; // shared by this frame's draw, hover and minimap
-		mc2::DisplayContactHold displayContactHold; // not serialized or read by simulation
+		mc2::DisplayContactHold displayContactHold; // not read by simulation; its identified mark is saved in the MRKS section
+		// MRKS marks (save_sections.h markIdentified = 1, markSalvaged = 2): bit 1 identified enemy (display memory), bit 2 salvaged. 0 when neither.
+		unsigned char saveMarkBits (void) const {
+			return static_cast<unsigned char>((displayContactHold.modelSeen ? 1 : 0) | (salvaged ? 2 : 0));
+		}
+		void restoreMarkBits (unsigned char bits, float now) {
+			displayContactHold.restoreIdentified((bits & 1) != 0, now);
+			salvaged = (bits & 2) != 0;
+		}
 		// MC2_DIAG_TAGS=CONTACT_VIS: one [CONTACT_VIS v1] row per change of an enemy's detected or shown level (GAMEPLAY-04.1
 		// proof; tools/contact_vis_count.py). Presentation only; call after displayContactHold.update in extractRenderView.
 		void traceDisplayContact (const mc2::ContactVisibility& raw);

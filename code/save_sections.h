@@ -5,7 +5,9 @@
 
 #include "save_archive.h"
 
+#include <algorithm>
 #include <array>
+#include <optional>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -53,6 +55,7 @@ inline constexpr std::uint32_t tagBrain = fourcc('B', 'R', 'N', '1');
 inline constexpr std::uint32_t tagFix = fourcc('F', 'I', 'X', '1');
 inline constexpr std::uint32_t tagTechBrain = fourcc('T', 'B', 'R', '1');  // TechBrain per-unit state + focus board; absent = fresh state
 inline constexpr std::uint32_t tagStance = fourcc('S', 'T', 'N', 'C');      // player unit stances (unit_stance.h); absent = every unit Default
+inline constexpr std::uint32_t tagUnitMarks = fourcc('M', 'R', 'K', 'S');         // per-unit marks (unit_marks): identified enemy, salvaged; absent = no marks
 inline constexpr std::uint32_t tagTriggerAreas = fourcc('T', 'R', 'I', 'G'); // ABL trigger areas and latched hits (trigger_area.h); absent = none
 inline constexpr std::uint32_t tagWorld = fourcc('W', 'R', 'L', 'D');
 inline constexpr std::uint32_t tagPath = fourcc('P', 'A', 'T', 'H');
@@ -78,7 +81,7 @@ inline constexpr std::uint32_t tagWeaponNodes = fourcc('W', 'N', 'O', 'D');
 // Sections this build reads and the newest payload version of each. A newer version, or an unknown section flagged
 // required, rejects the file before the running mission is torn down; an unknown optional section is skipped.
 struct KnownSection { std::uint32_t tag; std::uint32_t maxVersion; };
-inline constexpr std::array<KnownSection, 21> knownSections{{{tagTriggerAreas, 1}, {tagStance, 1}, {tagTechBrain, 1},{tagAnimation, 5}, {tagOrders, 2}, {tagBrain, 2}, {tagWorld, 2}, {tagCommander, 1}, {tagTeam, 1}, {tagObjectManager, 1}, {tagWatchList, 1}, {tagMapCells, 1}, {tagMapAreas, 1}, {tagMapDoors, 1}, {tagDoorLinks, 1}, {tagWarriorStatic, 1}, {tagWarrior, warriorRecordVersion}, {tagAblEnvironment, 1}, {tagObjectSlots, objectSlotsVersion}, {tagWeaponNodes, 1}, {tagFix, 1}}};
+inline constexpr std::array<KnownSection, 22> knownSections{{{tagUnitMarks, 1}, {tagTriggerAreas, 1}, {tagStance, 1}, {tagTechBrain, 1},{tagAnimation, 5}, {tagOrders, 2}, {tagBrain, 2}, {tagWorld, 2}, {tagCommander, 1}, {tagTeam, 1}, {tagObjectManager, 1}, {tagWatchList, 1}, {tagMapCells, 1}, {tagMapAreas, 1}, {tagMapDoors, 1}, {tagDoorLinks, 1}, {tagWarriorStatic, 1}, {tagWarrior, warriorRecordVersion}, {tagAblEnvironment, 1}, {tagObjectSlots, objectSlotsVersion}, {tagWeaponNodes, 1}, {tagFix, 1}}};
 
 // Handles retain the compacted pool prefixes, free-slot order and mover-list order.
 // Object records themselves remain in stable handle order for legacy readers.
@@ -96,6 +99,55 @@ struct SavedMoverLists {
     }
     bool operator==(const SavedMoverLists&) const = default;
 };
+
+// MRKS v1 (optional): one byte of bits per unit that has any, by object handle, strictly ascending. Bit 1: the enemy is
+// identified (display memory, read by no simulation code); bit 2: salvaged. Left out when no unit has a bit.
+inline constexpr std::uint32_t unitMarksVersion = 1;
+inline constexpr std::uint8_t markIdentified = 1, markSalvaged = 2;
+struct UnitMark {
+    std::uint32_t handle = 0;
+    std::uint8_t bits = 0;
+    bool operator==(const UnitMark&) const = default;
+};
+struct UnitMarksSection {
+    std::vector<UnitMark> marks;
+    void serialize(Archive& a) {
+        a.sequence(marks, maxSequenceLength, [](Archive& s, UnitMark& m) { s(m.handle, m.bits); });
+    }
+    // Ascending handles (so none twice), bits 1..3, and every handle a mover of the saved world.
+    bool valid(std::span<const std::uint32_t> movers) const {
+        std::vector<std::uint32_t> sorted(movers.begin(), movers.end());
+        std::sort(sorted.begin(), sorted.end());
+        std::uint32_t last = 0;
+        for (const auto& m : marks) {
+            if (m.handle == 0 || m.handle <= last || m.bits == 0 || (m.bits & ~(markIdentified | markSalvaged)) != 0) return false;
+            if (!std::binary_search(sorted.begin(), sorted.end(), m.handle)) return false;
+            last = m.handle;
+        }
+        return true;
+    }
+    bool operator==(const UnitMarksSection&) const = default;
+};
+// Empty (section left out) when no unit carries a bit; marks are sorted by handle and zero-bit units dropped.
+inline Bytes encodeUnitMarks(std::vector<UnitMark> marks) {
+    std::erase_if(marks, [](const UnitMark& m) { return m.bits == 0; });
+    if (marks.empty()) return {};
+    std::sort(marks.begin(), marks.end(), [](const UnitMark& a, const UnitMark& b) { return a.handle < b.handle; });
+    Archive a;
+    UnitMarksSection section{std::move(marks)};
+    section.serialize(a);
+    return a.good() ? a.bytes() : Bytes{};
+}
+// nullopt: refuse the file (before the running mission is torn down) or ignore the section on a late reject.
+inline std::optional<UnitMarksSection> decodeUnitMarks(std::uint32_t version, std::span<const std::uint8_t> bytes,
+                                                       std::span<const std::uint32_t> movers) {
+    if (version != unitMarksVersion) return std::nullopt;
+    Archive a(bytes);
+    UnitMarksSection staged;
+    staged.serialize(a);
+    if (!a.finish() || !staged.valid(movers)) return std::nullopt;
+    return staged;
+}
 
 struct SavedSection {
     std::uint32_t tag = 0;
@@ -136,6 +188,18 @@ constexpr bool partsAreShiftedLegacy(bool haveFormatTag, bool haveFirstWid, int 
     if (haveFormatTag)
         return false;
     return !haveFirstWid || (firstWid == 0 && firstObjectNumber == 0);
+}
+
+// Pre-teardown check of the MRKS section against the saved world's mover list: false refuses the file.
+inline bool unitMarksAcceptable(const SectionContainer& sections) {
+    const auto* marks = sections.find(tagUnitMarks);
+    if (!marks) return true;
+    const auto* world = sections.find(tagWorld);
+    if (!world) return false;
+    Archive a(world->payload);
+    SavedMoverLists lists;
+    lists.serialize(a, world->version);
+    return a.finish() && decodeUnitMarks(marks->version, marks->payload, lists.movers).has_value();
 }
 
 } // namespace mc2::save

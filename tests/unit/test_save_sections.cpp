@@ -439,3 +439,56 @@ TEST_CASE("save sections: TRIG is an optional known section a container carries"
     REQUIRE(loaded->restoreSection(section->payload, section->version));
     CHECK(loaded->isHit(area));
 }
+
+TEST_CASE("save sections: MRKS is an optional known section; marks are sorted, checked against the saved movers, and left out when empty") {
+    using namespace mc2::save;
+    REQUIRE(std::any_of(knownSections.begin(), knownSections.end(), [](const KnownSection& k) {
+        return k.tag == tagUnitMarks && k.maxVersion == unitMarksVersion;
+    }));
+    CHECK(encodeUnitMarks({}).empty());
+    CHECK(encodeUnitMarks({{5, 0}}).empty());
+    const std::vector<std::uint32_t> movers{3, 5, 9};
+    const auto bytes = encodeUnitMarks({{9, markSalvaged}, {3, markIdentified | markSalvaged}, {5, 0}});
+    REQUIRE_FALSE(bytes.empty());
+    const auto back = decodeUnitMarks(unitMarksVersion, bytes, movers);
+    REQUIRE(back.has_value());
+    REQUIRE(back->marks.size() == 2);
+    CHECK(back->marks[0] == UnitMark{3, 3});
+    CHECK(back->marks[1] == UnitMark{9, 2});
+    // A handle that is no mover, a wrong version, and a damaged payload are refused.
+    CHECK_FALSE(decodeUnitMarks(unitMarksVersion, bytes, std::vector<std::uint32_t>{3, 5}).has_value());
+    CHECK_FALSE(decodeUnitMarks(unitMarksVersion + 1, bytes, movers).has_value());
+    auto cut = bytes;
+    cut.pop_back();
+    CHECK_FALSE(decodeUnitMarks(unitMarksVersion, cut, movers).has_value());
+    // A handle listed twice, out of order, zero, or with an unknown bit is refused.
+    for (const auto& list : {std::vector<UnitMark>{{3, 1}, {3, 1}}, std::vector<UnitMark>{{5, 1}, {3, 1}},
+                             std::vector<UnitMark>{{0, 1}}, std::vector<UnitMark>{{3, 4}}, std::vector<UnitMark>{{3, 0}}}) {
+        Archive a;
+        UnitMarksSection{list}.serialize(a);
+        REQUIRE(a.good());
+        CHECK_FALSE(decodeUnitMarks(unitMarksVersion, a.bytes(), movers).has_value());
+    }
+}
+
+TEST_CASE("save sections: a marks section is checked against the WRLD mover list before teardown") {
+    using namespace mc2::save;
+    SavedMoverLists lists;
+    lists.movers = {4, 7};
+    Archive world;
+    lists.serialize(world);
+    REQUIRE(world.good());
+    SectionContainer none;
+    CHECK(unitMarksAcceptable(none));
+    SectionContainer c;
+    c.add(tagWorld, 2, true, world.bytes());
+    c.add(tagUnitMarks, unitMarksVersion, false, encodeUnitMarks({{7, markIdentified}}));
+    CHECK(unitMarksAcceptable(c));
+    SectionContainer bad;
+    bad.add(tagWorld, 2, true, world.bytes());
+    bad.add(tagUnitMarks, unitMarksVersion, false, encodeUnitMarks({{8, markIdentified}}));
+    CHECK_FALSE(unitMarksAcceptable(bad));
+    SectionContainer noWorld;
+    noWorld.add(tagUnitMarks, unitMarksVersion, false, encodeUnitMarks({{7, markIdentified}}));
+    CHECK_FALSE(unitMarksAcceptable(noWorld));
+}

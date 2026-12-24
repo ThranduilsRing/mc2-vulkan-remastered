@@ -133,6 +133,40 @@ TEST_CASE("contact transitions: a model seen then sensor-only for 20 s never dro
     CHECK(g.finalLevel == 1);
 }
 
+TEST_CASE("contact transitions: a known enemy keeps its model through a 0.1 s sensor gap (785)")
+{
+    // Model, 20 s sensor-only (past the 2 s model hold), a 6-tick sensor gap, sensor-only again: no icon in between.
+    const auto r = run([](int t) {
+        return t < 60 ? int(CONTACT_VISUAL) : (t >= 1260 && t < 1266) ? int(CONTACT_NONE) : int(CONTACT_SENSOR_QUALITY_2);
+    });
+    CHECK(r.downgrades == 0);
+    CHECK(r.finalLevel == 2);
+    // A gap of more than 1 s ends the identification: the model goes.
+    const auto g = run([](int t) { return t < 60 ? int(CONTACT_VISUAL) : t < 1260 ? int(CONTACT_SENSOR_QUALITY_2) : int(CONTACT_NONE); });
+    CHECK(g.finalLevel == 0);
+}
+
+TEST_CASE("contact transitions: an identified mark restored from a save shows the model, then expires after 1 s")
+{
+    mc2::DisplayContactHold hold;
+    const float now = 50.0f;
+    hold.restoreIdentified(true, now);
+    // First update after the load with no sensor at all: still the model.
+    CHECK(hold.update(mc2::contactVisibility(CONTACT_NONE), now).model);
+    CHECK(hold.update(mc2::contactVisibility(CONTACT_NONE), now + 0.5f).model);
+    // Sensor-only contact keeps the model while detected.
+    mc2::DisplayContactHold held;
+    held.restoreIdentified(true, now);
+    CHECK(held.update(mc2::contactVisibility(CONTACT_SENSOR_QUALITY_2), now).model);
+    CHECK(held.update(mc2::contactVisibility(CONTACT_SENSOR_QUALITY_2), now + 10.0f).model);
+    // Not identified: no model.
+    mc2::DisplayContactHold none;
+    none.restoreIdentified(false, now);
+    CHECK_FALSE(none.update(mc2::contactVisibility(CONTACT_SENSOR_QUALITY_2), now).model);
+    // Lost for 1 s: gone.
+    CHECK_FALSE(hold.update(mc2::contactVisibility(CONTACT_NONE), now + 1.1f).model);
+}
+
 TEST_CASE("contact transitions: CONTACT_VIS trace fires once per raw or shown level change")
 {
     // The [CONTACT_VIS v1] row (Mover::traceDisplayContact) prints when traceChanged is true. It must fire on the first

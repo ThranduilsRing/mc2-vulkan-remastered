@@ -30,6 +30,9 @@ struct DisplayContactHold {
     float lastDetected = -2.0f;
     float lastChange = -2.0f;
     bool modelSeen = false; // a model was in view during the current detection spell
+    // Restore the identification memory from a save, with the time: the model stays until the sensor has lost the contact
+    // for kHold (lastDetected = now, else the first update would clear the mark at once).
+    void restoreIdentified(bool seen, float now) { if (seen) { modelSeen = true; lastDetected = now; } }
     int shownLevel = 0; // 0 nothing, 1 sensor icon, 2 model
     // CONTACT_VIS proof rows (GAMEPLAY-04.1): the raw and shown levels last traced; -1 = never traced.
     int tracedRaw = -1, tracedShown = -1;
@@ -42,8 +45,8 @@ struct DisplayContactHold {
         if (contact.blip) { lastDetected = now; detected = contact; }
         if (contact.model) { lastSeen = now; modelSeen = true; }
         else if (!contact.blip && now - lastDetected >= kHold) modelSeen = false;
-        // A contact still on sensors keeps the model it was seen with: a hold that expires while it is detected pops it to an icon and back.
-        const ContactVisibility want = (now - lastSeen < kModelHold || (modelSeen && contact.blip)) ? contactVisibility(CONTACT_VISUAL)
+        // A known enemy keeps the model it was seen with until the sensor has lost it for kHold: a sensor gap of 0.1 s must not turn it into an icon for a second.
+        const ContactVisibility want = (now - lastSeen < kModelHold || modelSeen) ? contactVisibility(CONTACT_VISUAL)
             : !contact.blip && now - lastDetected < kHold ? detected : contact;
         const int wantLevel = level(want);
         if (wantLevel != shownLevel) {

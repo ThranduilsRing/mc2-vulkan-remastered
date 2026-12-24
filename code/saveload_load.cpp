@@ -799,6 +799,16 @@ static void applySaveSections(std::string_view fileName, const mc2::save::Sectio
     } else { // default: the fresh manager loadAblAndManagers built
         MC2_LOG(Io, Info, "save: no trigger areas in this save (none set, or an older save)");
     }
+    if (const auto* marks = sections.find(mc2::save::tagUnitMarks)) {
+        // Validated against the saved mover list before teardown; the movers are loaded by now, scenarioTime is restored.
+        std::vector<std::uint32_t> movers;
+        for (long i = 0; i < ObjectManager->getNumMovers(); ++i)
+            if (ObjectManager->moverList[i]) movers.push_back(ObjectManager->getHandle(ObjectManager->moverList[i]));
+        if (const auto decoded = mc2::save::decodeUnitMarks(marks->version, marks->payload, movers)) {
+            for (const auto& m : decoded->marks)
+                if (auto* mover = dynamic_cast<MoverPtr>(ObjectManager->get(m.handle))) mover->restoreMarkBits(m.bits, scenarioTime);
+        } else reject("marks_section");
+    } // default: no marks (a save from before the section)
     if (const auto* fix = sections.find(mc2::save::tagFix)) {
         const std::int32_t musicCount = (soundSystem && soundSystem->musicTrackCount() > 0)
             ? static_cast<std::int32_t>(soundSystem->musicTrackCount()) : std::numeric_limits<std::int32_t>::max();

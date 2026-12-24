@@ -1,6 +1,7 @@
 #include "save_field_probe.h"
 #include "carnage_value_codec.h"
 #include "artillery_value_codec.h"
+#include "artillery_bomber_rule.h"
 #include "weaponbolt_value_codec.h"
 #include "gate_value_codec.h"
 #include "vehicle_value_codec.h"
@@ -1238,4 +1239,13 @@ TEST_CASE("mech decode rejects pathLockLength beyond pathLockList (Astra 12-19 #
         sample.value.pathLockLength = n;
         CHECK_FALSE(decodeTaggedRecord(encodeTaggedRecord(sample, mechTag), decoded, mechTag));
     }
+}
+
+TEST_CASE("artillery: the bomber fly-over restarts after a load only while the impact is ahead (756 #4)") {
+    CHECK(mc2::bomberRunShouldStart(false, false, 2.0f));   // normal start
+    CHECK_FALSE(mc2::bomberRunShouldStart(false, false, 3.0f));
+    CHECK_FALSE(mc2::bomberRunShouldStart(true, false, 2.0f)); // already running in this process
+    CHECK(mc2::bomberRunShouldStart(true, true, 2.0f));     // loaded 2 s before impact: set up again
+    CHECK_FALSE(mc2::bomberRunShouldStart(true, true, -1.0f)); // loaded 1 s after impact
+    CHECK_FALSE(mc2::bomberRunShouldStart(true, true, 0.0f));
 }
