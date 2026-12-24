@@ -24,4 +24,4 @@ AB-6-VIS_SEMANTICS_TRACE-1-invisible-actor-trace.bat,ec88c1b9c1d80edf454acdeb0d2
 CURSOR-1-normal-launch.bat,8ff37f4bcb5b3ba53c05783bd89e090887774b937f6781876b2da5b0e88a2584,2304,
 CURSOR-2-offscreen-alone.bat,6f906e77fcc8ff3e36eee2a5bb2736a5dc9dede7b80d48b3c94a7d42158f1221,4860,
 READ-ME-FIRST.md,5a15c64b9688d463395a5f3bf4665630ab6f6e0a8a995595b9da22bb1c030c2c,5750,
-verify-ab-kit.py,d726abad8768114dbdd022f7c9f141343fafd378a98c86d36968770950d7cafa,10981,scripts/check-ab-kit.py
+verify-ab-kit.py,d726abad8768114dbdd022f7c9f141343fafd378a98c86d36968770950d7cafa,10981,

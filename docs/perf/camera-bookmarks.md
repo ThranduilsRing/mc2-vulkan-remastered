@@ -38,7 +38,7 @@ used for envelope deltas. Each metric is judged on its worst required bookmark;
 missing coverage or NOISY evidence is inconclusive. The HTML cockpit names the
 worst view and shows each bookmark's measurements.
 
-`scripts/run_visual.py` includes all thirty camera scenes, with one golden PNG
+`run_visual.py` (removed 2026-12-23) includes all thirty camera scenes, with one golden PNG
 and sidecar per mission/bookmark, and groups each set into one capture launch.
 Use its existing `--record-golden` workflow for deterministic goldens. Profiler
 PNGs are review evidence only: they use wall-clock simulation and cannot be
