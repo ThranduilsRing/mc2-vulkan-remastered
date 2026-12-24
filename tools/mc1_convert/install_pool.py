@@ -266,6 +266,27 @@ def add_strengths(pak: Path, mc1_pak: Path, stand_ins: dict) -> dict[str, int]:
     return out
 
 
+def add_trees(pak: Path) -> dict[str, int]:
+    """MC1's small trees: append one object per smaller tree (sizes.TREES), a copy of the stock tree's. Same map keys as add_strengths."""
+    import re
+    import zlib
+
+    from tools.pak_append import ST_RAW, PacketRecord, make_zlib_payload, read_packets, write_pak
+
+    from .sizes import TREES
+    packets, out = read_packets(pak), {}
+    raw = [p.payload if p.storage_type == ST_RAW else zlib.decompress(p.payload[4:]) if len(p.payload) > 4 else b"" for p in packets]
+    for name, (source, _factor, ids) in TREES.items():
+        line = re.compile(rb'(?mi)^(st\s+(?:Appearance)?Name\s*=\s*)"%s"' % source.encode())
+        theirs = next(i for i, r in enumerate(raw) if len(line.findall(r)) == 2)
+        text = line.sub(lambda m, n=name: m[1] + b'"%s"' % n.encode(), raw[theirs])
+        kind = packets[theirs].storage_type
+        out |= {f"strength:{i}": len(packets) for i in ids}
+        packets.append(PacketRecord(len(packets), kind, text if kind == ST_RAW else make_zlib_payload(text)))
+    write_pak(packets, pak)
+    return out
+
+
 def set_rounds(objects: Path, mc1_root: Path, stock_root: Path) -> dict[int, float]:
     """MC1's rounds as "id,4,rounds" lines of the mod's compbas_changes.csv; lines for other columns stay. The mod ships no compbas.csv: that would
     hide the table of the player's weapon packs. In both games a weapon brings its own rounds, there is no ammunition to buy or place.
@@ -367,6 +388,9 @@ def main(argv=None) -> None:
         have = load_pool_map(a.install)
         if not any(k.startswith("strength:") for k in have):
             have |= add_strengths(a.install / "data/objects/object2.pak", a.mc1 / "DATA/OBJECTS/OBJECT2.PAK", stand_ins)
+            (a.install / POOL_MAP).write_text(json.dumps(have, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        if "strength:216" not in have:   # an install filled before the small trees gets them too
+            have |= add_trees(a.install / "data/objects/object2.pak")
             (a.install / POOL_MAP).write_text(json.dumps(have, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     if not a.dry_run:
         every = plan(used, roots, {})
