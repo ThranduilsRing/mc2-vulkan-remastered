@@ -91,6 +91,7 @@ enum class SyntaxErrorType {
 	ABL_ERR_SYNTAX_TOO_MANY_ETERNAL_VARS,
 	ABL_ERR_SYNTAX_TOO_MANY_LIBRARIES,
 	ABL_ERR_SYNTAX_TOO_MANY_STATES,
+	ABL_ERR_SYNTAX_NESTED_TOO_DEEP,
 	NUM_ABL_SYNTAX_ERRORS
 };
 using enum SyntaxErrorType;
@@ -115,6 +116,16 @@ using enum RuntimeErrorType;
 struct ABLSyntaxFailure {};
 struct ABLRuntimeFailure : std::runtime_error { using std::runtime_error::runtime_error; };
 [[noreturn]] void syntaxError (SyntaxErrorType errCode);
+// One per nested statement or bracket while compiling: a file with thousands of them would exhaust the native stack.
+struct ABLNestingGuard {
+	static inline int depth = 0;
+	ABLNestingGuard () {
+		if (depth >= 256)
+			syntaxError(ABL_ERR_SYNTAX_NESTED_TOO_DEEP);
+		++depth;
+	}
+	~ABLNestingGuard () { --depth; }
+};
 void runtimeError (RuntimeErrorType errCode);
 // True while a module compiled from the AI-rule profile executes. Only then does a fatal unwind (ABLRuntimeFailure); everywhere else
 // ABL_Fatal's callback returns in the shipped game and its callers (save value reads, module init) carry on from its return.

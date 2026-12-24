@@ -556,9 +556,9 @@ long arraySize (TypePtr typePtr) {
 		}
 	else {
 		//-----------------------------------------------------------------
-		// size is a long: reject a declaration whose total overflows it...
+		// 16 MB per variable (the largest known script array takes 2,560 bytes): a failed allocation would end the game...
 		const long long total = static_cast<long long>(typePtr->info.array.elementCount) * typePtr->info.array.elementTypePtr->size;
-		if (total < 0 || total > 0x7fffffffLL) {
+		if (total < 0 || total > 16LL * 1024 * 1024) {
 			syntaxError(ABL_ERR_SYNTAX_INVALID_INDEX_TYPE);
 			typePtr->size = 0;
 			return(0);

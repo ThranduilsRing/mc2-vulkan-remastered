@@ -486,6 +486,7 @@ void transBackStatement (void) {
 
 void statement (void) {
 
+	const ABLNestingGuard nesting;
 	//-------------------------------------------------------------------
 	// NOTE: Since we currently don't support generic BEGIN/END (compound
 	// statement) blocks...
