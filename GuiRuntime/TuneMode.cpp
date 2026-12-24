@@ -182,7 +182,6 @@ std::vector<ShaderGroup>& shaderGroups() {
             {"terrain_tier1.vert.spv", "terrain_tier1.vert", {}},
             {"terrain_tier1.frag.spv", "terrain_tier1.frag", {}},
             {"terrain_tier1_skirt.vert.spv", "terrain_tier1_skirt.vert", {}},
-            {"terrain_tier1_skirt.frag.spv", "terrain_tier1.frag", {}},
             {"terrain_tier1_rt.frag.spv", "terrain_tier1.frag", {"-DMC2_RT_SUN_SHADOWS=1"}},
             {"terrain_overlay_tier1.vert.spv", "terrain_overlay_tier1.vert", {}},
             {"terrain_overlay_tier1.frag.spv", "terrain_overlay_tier1.frag", {}},
