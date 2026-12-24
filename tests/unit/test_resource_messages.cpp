@@ -252,3 +252,45 @@ TEST_CASE("UnescapeFitString: the stock backslash break code is a line break, ot
     CHECK(MC2Strings::UnescapeFitString(R"(a\nb\tc\d\"e)") == "a\nb\tc\d\"e");
     CHECK(MC2Strings::UnescapeFitString(R"(end\)") == "end\\");
 }
+
+// Trigger: GameOS/gameos/MC2Strings.cpp. A dependency layer (mc2x-compat) adds texts and never replaces one the catalog has, outside its family.
+TEST_CASE("a dependency layer adds new texts and keeps the catalog's own, unless the campaign is of its family")
+{
+    useRealCatalog();
+    OverlayDir overlay;
+    std::filesystem::create_directories(overlay.dir / "data" / "defs" / "text" / "en_us");
+    std::ofstream(overlay.dir / "mod.json") << R"({"id":"dep-test","type":"dependency"})";
+    const std::string fit = "String {
+ key = \"dep.test.stock\"
+ text = \"Exit MC2X\"
+ legacyId = 27025
+}
+"
+                            "String {
+ key = \"dep.test.new\"
+ text = \"Only here\"
+ legacyId = 99991
+}
+"
+                            "LegacyTextAlias {
+ legacyId = 27026
+ textKey = \"dep.test.stock\"
+}
+";
+    const std::string path = (overlay.dir / "data" / "defs" / "text" / "en_us" / "y_dep.fit").string();
+    std::ofstream(path, std::ios::binary) << fit;
+
+    const std::string stock = stockTemplate(27025);
+    const std::string stockAlias = stockTemplate(27026);
+    MC2Strings::SetCampaignFamilyProbe([] { return false; });
+    MC2Strings::LoadOverlayFile(path.c_str());
+    CHECK(std::string(MC2Strings::GetByLegacyId(27025)) == stock);
+    CHECK(std::string(MC2Strings::GetByLegacyId(27026)) == stockAlias);
+    REQUIRE(MC2Strings::GetByLegacyId(99991) != nullptr);
+    CHECK(std::string(MC2Strings::GetByLegacyId(99991)) == "Only here");
+
+    MC2Strings::SetCampaignFamilyProbe([] { return true; });
+    MC2Strings::LoadOverlayFile(path.c_str());
+    CHECK(std::string(MC2Strings::GetByLegacyId(27026)) == "Exit MC2X");
+    MC2Strings::SetCampaignFamilyProbe(nullptr);
+}

@@ -11,6 +11,7 @@
 #include "QualityPresets.h"
 #include "../mclib/ui_chrome_sheets.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
+#include "../GameOS/gameos/MC2Strings.h"
 #include "../code/net/user_paths.h"
 #include "GraphicsOptionsWindow.h"
 #include "imgui.h"
@@ -317,6 +318,9 @@ bool isMc2xCampaign() {
     const auto mods = scanModCampaigns("mods", false, active);
     return isMc2xCampaign(mods, active);
 }
+
+// A dependency mod layer (mc2x-compat) keeps its own texts only in a campaign of its family: the text catalog asks this.
+static const bool mc2xFamilyProbeSet = (MC2Strings::SetCampaignFamilyProbe(&isMc2xCampaign), true);
 
 static std::string campaignRefusalText;
 const std::string& campaignRefusal() { return campaignRefusalText; }

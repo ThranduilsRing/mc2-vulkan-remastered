@@ -55,6 +55,7 @@ class LogisticsMissionInfo
 
 		bool isMissionComplete( mc2::czstring missionName );
 		bool isSingleMission() const;
+		bool startedAsSolo() const { return soloStart; }	// setSingleMission started it; a campaign start or load clears it
 
 		std::expected<void, long> setNextMission( mc2::czstring missionName );
 		// Like setNextMission but searches ALL groups/stages (setNextMission only
@@ -264,6 +265,7 @@ class LogisticsMissionInfo
 
 		void					clear();
 		bool					bMultiplayer;
+		bool					soloStart = false;
 
 		FILE_LIST				additionalPurchaseFiles;
 

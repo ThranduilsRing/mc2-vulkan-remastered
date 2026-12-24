@@ -353,7 +353,7 @@ void PauseWindow::update()
 	char campName[1024];
 	_splitpath(campaignName.c_str(),nullptr,nullptr,campName,nullptr);
 	if ( MPlayer || 
-		LogisticsData::instance->isSingleMission() ||
+		LogisticsData::instance->startedAsSolo() ||
 		(S_stricmp("tutorial",campName) == 0))
 	{
 		if (auto* b = buttonById(SAVE)) b->disable( true );
@@ -972,13 +972,13 @@ void PauseWindow::handleClick( int id )
 		}
 		break;
 	case SAVE:
-		if (!MPlayer && !LogisticsData::instance->isSingleMission())
+		if (!MPlayer && !LogisticsData::instance->startedAsSolo())
 			saveInMissionSave = true;
 		else
 			sound = INVALID_GUI;
 		break;
 	case LOAD:
-		if (!MPlayer && !LogisticsData::instance->isSingleMission())
+		if (!MPlayer && !LogisticsData::instance->startedAsSolo())
 			loadInMissionSave = true;
 		else
 			sound = INVALID_GUI;

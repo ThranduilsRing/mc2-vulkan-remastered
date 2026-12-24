@@ -539,12 +539,60 @@ namespace
         return record.text;
     }
 
-    void StoreStringRecord(const StringRecord& record)
+    // The family probe (PlayerFrontEnd::isMc2xCampaign, registered by the front end): null in tools and tests = no family.
+    bool (*g_campaignFamilyProbe)() = nullptr;
+
+    // The id already has a real text (not the "undefined" placeholder) from the stock files or an earlier layer.
+    bool BaseHasText(const CatalogState& state, long legacyId)
     {
-        if (record.key.empty())
+        const auto real = [&](const std::map<long, std::string>& ids)
+        {
+            const auto it = ids.find(legacyId);
+            if (it == ids.end())
+                return false;
+            const std::string_view text = KeyText(state, std::get<1>(*it));
+            return !text.empty() && !IsUndefinedPlaceholder(text);
+        };
+        return real(state.keyByLegacyAlias) || real(state.keyByLegacyId);
+    }
+
+    // A text file under <mod>/data/defs/text/ whose mod.json says "type": "dependency".
+    bool IsDependencyLayerFile(std::string_view path)
+    {
+        std::string lower = ToLower(std::string(path));
+        std::replace(lower.begin(), lower.end(), '\\', '/');
+        const std::string::size_type at = lower.find("/data/defs/text/");
+        if (at == std::string::npos)
+            return false;
+
+        std::string manifest;
+        if (!ReadWholeFile((std::string(path.substr(0, at)) + "/mod.json").c_str(), manifest))
+            return false;
+
+        manifest = ToLower(manifest);
+        std::string::size_type pos = manifest.find("\"type\"");
+        if (pos == std::string::npos)
+            return false;
+        pos = manifest.find(':', pos);
+        if (pos == std::string::npos)
+            return false;
+        const std::string::size_type open = manifest.find('"', pos);
+        const std::string::size_type close = open == std::string::npos ? open : manifest.find('"', open + 1);
+        return close != std::string::npos && manifest.compare(open + 1, close - open - 1, "dependency") == 0;
+    }
+
+    // addOnly (a dependency layer outside its own campaign family): a key the catalog has stays as it is, and an id with a real text keeps it.
+    void StoreStringRecord(const StringRecord& given, bool addOnly = false)
+    {
+        if (given.key.empty())
             return;
 
         CatalogState& state = State();
+        if (addOnly && state.byKey.find(given.key) != state.byKey.end())
+            return;
+        StringRecord record = given;
+        if (addOnly && record.legacyId > 0 && BaseHasText(state, record.legacyId))
+            record.legacyId = 0;
 
         if (state.byKey.find(record.key) == state.byKey.end())
         {
@@ -615,7 +663,7 @@ namespace
         }
     }
 
-    void StoreResourceAlias(std::string_view resourceId, std::string_view textKey)
+    void StoreResourceAlias(std::string_view resourceId, std::string_view textKey, bool addOnly = false)
     {
         if (resourceId.empty() || textKey.empty())
             return;
@@ -623,16 +671,16 @@ namespace
         if (IsNumeric(resourceId))
         {
             const long id = ToLong(resourceId, -1);
-            if (id >= 0)
+            if (id >= 0 && !(addOnly && State().keyByResourceId.count(static_cast<unsigned int>(id))))
                 State().keyByResourceId[static_cast<unsigned int>(id)] = textKey;
         }
-        else
+        else if (!(addOnly && State().keyByResourceSymbol.count(std::string(resourceId))))
         {
             State().keyByResourceSymbol[std::string(resourceId)] = textKey;
         }
     }
 
-    void StoreLegacyAlias(std::string_view legacyId, std::string_view textKey)
+    void StoreLegacyAlias(std::string_view legacyId, std::string_view textKey, bool addOnly = false)
     {
         if (legacyId.empty() || textKey.empty())
             return;
@@ -641,7 +689,7 @@ namespace
             return;
 
         const long id = ToLong(legacyId, -1);
-        if (id > 0)
+        if (id > 0 && !(addOnly && BaseHasText(State(), id)))
             State().keyByLegacyAlias[id] = textKey;
     }
 
@@ -656,9 +704,11 @@ namespace
         return key;
     }
 
-    void StoreMenuBinding(const std::string& menuId, const std::string& commandId, const std::string& textKey)
+    void StoreMenuBinding(const std::string& menuId, const std::string& commandId, const std::string& textKey, bool addOnly = false)
     {
         if (menuId.empty() || commandId.empty() || textKey.empty())
+            return;
+        if (addOnly && State().keyByMenuBinding.count(MenuBindingKey(menuId.c_str(), commandId.c_str())))
             return;
 
         State().keyByMenuBinding[MenuBindingKey(menuId.c_str(), commandId.c_str())] = textKey;
@@ -669,6 +719,8 @@ namespace
         std::string fileText;
         if (!ReadWholeFile(path.c_str(), fileText))
             return;
+
+        const bool addOnly = IsDependencyLayerFile(path) && !(g_campaignFamilyProbe && g_campaignFamilyProbe());
 
         std::string::size_type searchPos = 0;
         std::string blockType;
@@ -699,7 +751,7 @@ namespace
 
                 if (!record.key.empty())
                 {
-                    StoreStringRecord(record);
+                    StoreStringRecord(record, addOnly);
                     ++stringCount;
                 }
             }
@@ -710,7 +762,7 @@ namespace
 
                 ReadField(blockBody, "resourceId", resourceId);
                 ReadField(blockBody, "textKey", textKey);
-                StoreResourceAlias(resourceId, textKey);
+                StoreResourceAlias(resourceId, textKey, addOnly);
                 ++aliasCount;
             }
             else if (blockType == "LegacyTextAlias")
@@ -720,7 +772,7 @@ namespace
 
                 ReadField(blockBody, "legacyId", legacyId);
                 ReadField(blockBody, "textKey", textKey);
-                StoreLegacyAlias(legacyId, textKey);
+                StoreLegacyAlias(legacyId, textKey, addOnly);
                 ++legacyAliasCount;
             }
             else if (blockType == "MenuTextBinding")
@@ -732,7 +784,7 @@ namespace
                 ReadField(blockBody, "menuId", menuId);
                 ReadField(blockBody, "commandId", commandId);
                 ReadField(blockBody, "textKey", textKey);
-                StoreMenuBinding(menuId, commandId, textKey);
+                StoreMenuBinding(menuId, commandId, textKey, addOnly);
                 ++menuCount;
             }
         }
@@ -900,6 +952,11 @@ namespace MC2Strings
               static_cast<unsigned int>(state.keyByMenuBinding.size()));
 
         return state.loaded;
+    }
+
+    void SetCampaignFamilyProbe(bool (*probe)())
+    {
+        g_campaignFamilyProbe = probe;
     }
 
     bool IsLoaded()
