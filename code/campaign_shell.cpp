@@ -613,6 +613,7 @@ private:
 			if ( auto next = readWhole( name ) )
 			{
 				page_ = std::move( *next );
+				vars_["ask"].clear();
 				selected_ = {};
 				focus_.reset();
 				readSaves();
