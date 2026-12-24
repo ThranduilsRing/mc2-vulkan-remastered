@@ -405,16 +405,16 @@ static void syncLeaveDialog()
 		}
 	}
 	dialog->update();
-	const auto* leave = dialog->getButton(LogisticsScreen::YES);
-	if (leave)
 	{
-		float x = leave->globalLeft(), y = leave->globalTop(), w = leave->width(), h = leave->height();
-		float width = Environment.screenWidth, height = Environment.screenHeight;
-		if (dialog->getDefsElementScreenRect("game.mcl_dialog.button.okay_button", x, y, w, h)) GuiRuntime::GetDisplaySize(width, height);
-		coopProofRegion("Leave", x, y, w, h, width, height);
-		float sx = x, sy = y, sw = w, sh = h;
-		if (dialog->getDefsElementScreenRect("game.mcl_dialog.button.cancel_button", sx, sy, sw, sh))
-			coopProofRegion("Stay", sx, sy, sw, sh, width, height);
+		// The scripted player's hit regions (coopProofWidget prints only with MC2_INPUT_SCRIPT).
+		float x = 0, y = 0, w = 0, h = 0, width = Environment.screenWidth, height = Environment.screenHeight;
+		if (dialog->getDefsElementScreenRect("game.mcl_dialog.button.okay_button", x, y, w, h))
+		{
+			GuiRuntime::GetDisplaySize(width, height);
+			coopProofRegion("Leave", x, y, w, h, width, height);
+		}
+		if (dialog->getDefsElementScreenRect("game.mcl_dialog.button.cancel_button", x, y, w, h))
+			coopProofRegion("Stay", x, y, w, h, width, height);
 	}
 	if (dialog->getStatus() == LogisticsScreen::YES)
 		question.choose(true);
