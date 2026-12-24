@@ -18,6 +18,7 @@
 //----------------------------------------------------------------------------------
 
 #include "mission_internal.h"
+#include "mission_init_frame.h"
 #include "render_view.h"
 #include "render_resource_owners.h"
 #include "mc2fmt.h"
@@ -89,9 +90,7 @@ static_assert(ORDER_ORIGIN_PLAYER == 0 && ORDER_ORIGIN_COMMANDER == 1);
 // Target identities retain the authored/runtime part ID plus the watch incarnation;
 // recipient identities remain the mission's existing roster bindings.
 GameObject* playerOrderTarget(mc2::sim::ObjectRef ref) {
-    auto* target = ObjectManager->findByPartId(ref.slot);
-    return target && target->getExists() && !target->isDestroyed() &&
-        target->getWatchID(false) == ref.generation ? target : nullptr;
+    return resolvePlayerOrderTarget(ref, [](std::uint32_t watchId) { return ObjectManager->getByWatchID(watchId); });
 }
 std::uint32_t MissionOrderAccess::validatePlayer(const mc2::sim::OrderEnvelope& e) const {
     using namespace mc2::sim;
