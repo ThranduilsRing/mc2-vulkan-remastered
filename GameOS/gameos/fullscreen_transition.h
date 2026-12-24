@@ -57,6 +57,8 @@ struct FsResult {
 	bool ok = false;
 	bool fullscreen = false;         // the real state after the call
 	unsigned drawW = 0, drawH = 0;   // the drawable really in effect
+	bool beforeFullscreen = false;   // what was read before a fallback to desktop fullscreen replaced it (diagnosis)
+	unsigned beforeW = 0, beforeH = 0;
 };
 
 // The size the drawable must have after a successful change to `target` (nullptr: the desktop mode, scaled to pixels).
@@ -95,6 +97,7 @@ FsResult changeFullscreenMode(Ops& ops, const FsMode* target) {
 	if (!(r.fullscreen && drawableMatches(target, deskW, deskH, density, r.drawW, r.drawH))) readWindow(ops, r);   // a slow desktop: look once more
 	r.ok = reported && r.fullscreen && drawableMatches(target, deskW, deskH, density, r.drawW, r.drawH);
 	if (!r.ok) {
+		r.beforeFullscreen = r.fullscreen; r.beforeW = r.drawW; r.beforeH = r.drawH;
 		ops.setMode(prev ? &*prev : nullptr);
 		if (!ops.isFullscreen()) ops.setFullscreen(true);   // the failed update can leave the window windowed: the mode alone does not bring it back
 		readWindow(ops, r);
@@ -119,7 +122,10 @@ FsResult settleEntry(Ops& ops, const FsApply& a, bool entered, unsigned savedW, 
 	r.ok = a.ok && entered && sizeOk;
 	// Not in the state the plan named: the exclusive mode was refused or never shown. Desktop fullscreen is the state a player expects (main
 	// gave it); the mode is not left set for the next entry to retry.
-	if (!r.ok && (a.plan == FullscreenEntry::Exclusive || !sizeOk)) fallBackToDesktopFullscreen(ops, r);
+	if (!r.ok && (a.plan == FullscreenEntry::Exclusive || !sizeOk)) {
+		r.beforeFullscreen = r.fullscreen; r.beforeW = r.drawW; r.beforeH = r.drawH;
+		fallBackToDesktopFullscreen(ops, r);
+	}
 	return r;
 }
 
