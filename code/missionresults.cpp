@@ -62,9 +62,9 @@ MissionResults::~MissionResults()
 	pPilotScreen = nullptr;
 }
 
-bool MissionResults::beginLost()
+bool MissionResults::beginOwnPage( bool lost )
 {
-	pShellScreen = mc2::shell::open( "result", true );
+	pShellScreen = mc2::shell::open( "result", lost );
 	if ( !mc2::shell::settles( pShellScreen.get() ) ) { pShellScreen.reset(); return false; }
 	shellFrames = 0;
 	pShellScreen->begin();

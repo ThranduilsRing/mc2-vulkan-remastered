@@ -164,8 +164,6 @@ private:
 		auto* ld = LogisticsData::instance;
 		for ( const Row& r : rows( "flown" ) )
 			if ( r.pilot && !r.pilot->isDead() ) (void)r.pilot->promotePilot();
-		// The objectives pay in the original's money; the mission end has paid them 1:1.
-		if ( reward_ > 0 ) ld->addCBills( static_cast<int>( reward_ * ( page_.rate - 1 ) ) );
 		if ( ld->skipSalvageScreen() || !ObjectManager ) return;
 		for ( int i = 0; i < ObjectManager->numMechs; ++i )
 		{
@@ -181,18 +179,17 @@ private:
 	}
 
 	// ---- values ----
-	std::string money( long cbills ) const { return std::to_string( cbills / page_.rate ); }
 	auto look( const Row* row = nullptr ) { return [this, row]( std::string_view key ) { return value( key, row ); }; }
 
 	std::string value( std::string_view key, const Row* row ) const
 	{
-		const auto in = []( const Row& r, std::string_view k ) { const auto f = r.value.find( k ); return f == r.value.end() ? std::string() : k == "cost" ? money( std::atol( f->second.c_str() ) ) : f->second; };
+		const auto in = []( const Row& r, std::string_view k ) { const auto f = r.value.find( k ); return f == r.value.end() ? std::string() : f->second; };
 		if ( key.starts_with( "sel." ) ) return in( selected_, key.substr( 4 ) );
 		if ( key.starts_with( "var." ) ) { const auto f = vars_.find( key.substr( 4 ) ); return f == vars_.end() ? std::string() : f->second; }
 		if ( row )
-			if ( row->value.contains( key ) ) return in( *row, key );
+			if ( const auto f = row->value.find( key ); f != row->value.end() ) return f->second;
 		auto* ld = LogisticsData::instance;
-		if ( key == "cbills" ) return money( ld->getCBills() );
+		if ( key == "cbills" ) return std::to_string( ld->getCBills() );
 		if ( key == "weight" ) return std::to_string( ld->getCurrentDropWeight() );
 		if ( key.starts_with( "tons." ) )   // tons.4 = the weight of force group 2 (its first place is 4)
 		{

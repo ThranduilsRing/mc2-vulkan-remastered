@@ -28,7 +28,6 @@ struct Item
 struct Page
 {
 	long width = 640, height = 480, music = -1;
-	long rate = 1;                          // C-Bills that make one unit of the original's money
 	bool salvage = false;                   // result: the page settles the mission itself, our salvage and pilot pages stay away
 	std::string background, skip, include, font = "roboto";
 	std::vector<Item> items;
@@ -113,7 +112,6 @@ template <class File> bool readPage( File& f, Page& page, std::string& why )
 	page.width = f.num( "Width", 640 );
 	page.height = f.num( "Height", 480 );
 	page.music = f.num( "Music", -1 );
-	page.rate = std::clamp( f.num( "Rate", 1 ), 1L, 1000L );
 	page.salvage = f.num( "Salvage", 0 ) != 0;
 	page.background = f.str( "Background" );
 	page.skip = f.str( "Skip" );

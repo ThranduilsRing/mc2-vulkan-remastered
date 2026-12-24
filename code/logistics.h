@@ -110,6 +110,7 @@ class Logistics
 
 		
 
+		void closeCampaign (void);
 		void initializeLogData();
 		bool		bMissionLoaded;
 		bool objectiveFixture = false;

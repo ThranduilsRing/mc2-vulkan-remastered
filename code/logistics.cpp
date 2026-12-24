@@ -236,26 +236,10 @@ void Logistics::start (long startMode)
 						gos_TerminateApplication();
 						break;
 					}
-					mission->destroy();
-					playFullScreenVideo( LogisticsData::instance->getFinalVideo().c_str() );
-					setLogisticsState(log_SPLASH);
-					missionBegin->beginSplash();
-					userInput->mouseOn();
-					if ( !LogisticsData::instance->career.active() )	// a career's debrief save below holds the same, in the career's own file
-					{
-						char tmp[256];
-						cLoadString( IDS_FINAL_MISSION, tmp, 255 );
-						FullPathFileName path;
-						path.init( savePath, tmp, ".fit" );
-						FitIniFile file;
-						std::string notice;
-						if ( !mc2::saveAfterMission( std::string( path ), file,
-								[]( FitIniFile& f ) { return LogisticsData::instance->save( f ); },
-								[]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
-								[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); }, notice ) )
-							mc2::pendingSaveNotice = notice;	// opened below once the final video is over
-					}
-					active = true;
+					if ( missionResults->beginOwnPage( false ) )
+						logisticsState = log_RESULTS;	// closeCampaign() when the page is done
+					else
+						closeCampaign();
 				}
 				else if ( LogisticsData::instance->isSingleMission() && !MPlayer )
 				{
@@ -272,7 +256,7 @@ void Logistics::start (long startMode)
 			}
 			else if ( !justStartMission )
 			{
-				if ( !missionResults->beginLost() ) missionResults->bDone = true;
+				if ( !missionResults->beginOwnPage( true ) ) missionResults->bDone = true;
 				logisticsState = log_RESULTS;
 			}
 			else
@@ -369,6 +353,32 @@ void Logistics::stop (void)
 }	
 
 //----------------------------------------------------------------------------------
+// The last mission is won: closing film, title menu, the campaign's end save.
+void Logistics::closeCampaign (void)
+{
+	mission->destroy();
+	playFullScreenVideo( LogisticsData::instance->getFinalVideo().c_str() );
+	setLogisticsState(log_SPLASH);
+	missionBegin->beginSplash();
+	userInput->mouseOn();
+	if ( !LogisticsData::instance->career.active() )	// a career's debrief save below holds the same, in the career's own file
+	{
+		char tmp[256];
+		cLoadString( IDS_FINAL_MISSION, tmp, 255 );
+		FullPathFileName path;
+		path.init( savePath, tmp, ".fit" );
+		FitIniFile file;
+		std::string notice;
+		if ( !mc2::saveAfterMission( std::string( path ), file,
+				[]( FitIniFile& f ) { return LogisticsData::instance->save( f ); },
+				[]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
+				[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); }, notice ) )
+			mc2::pendingSaveNotice = notice;	// opened below once the final video is over
+	}
+	active = true;
+}
+
+//----------------------------------------------------------------------------------
 long Logistics::update (void)
 {
 	mc2::prewarm::pumpMain(4.0, bMovie ? mc2::prewarm::Screen::CampaignVideo : mc2::prewarm::Screen::Other, mission->isActive());
@@ -454,7 +464,9 @@ long Logistics::update (void)
 		if ( missionResults )
 			missionResults->update();
 
-		if ( missionResults && missionResults->isDone() )
+		if ( missionResults && missionResults->isDone() && !MPlayer && lastMissionResult == mis_PLAYER_WIN_BIG && LogisticsData::instance->campaignOver() && !LogisticsData::instance->isSingleMission() )
+			closeCampaign();
+		else if ( missionResults && missionResults->isDone() )
 		{
 			missionResults->end();
 			if ( !justStartMission && !MPlayer )
