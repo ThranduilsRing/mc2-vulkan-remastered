@@ -8,12 +8,15 @@
 extern bool CalcValidAreaTable;
 extern bool ZeroHPrime;
 extern bool CullPathAreas;
+extern long MaxMoveGoalChecks;
 
 namespace {
 void setAll(bool changed)
 {
 	useSensors = useCollisions = CalcValidAreaTable = !changed;
 	ZeroHPrime = CullPathAreas = changed;
+	MaxMoveGoalChecks = changed ? 5 : 60;
+	NumDisableAtStart = changed ? 3 : 0;
 	for (int team = 0; team < MAX_TEAMS; ++team) {
 		MechWarrior::brainsEnabled[team] = Turret::turretsEnabled[team] = !changed;
 		Team::noPain[team] = changed;
@@ -27,6 +30,8 @@ void checkAll(bool changed)
 	CHECK(CalcValidAreaTable == !changed);
 	CHECK(ZeroHPrime == changed);
 	CHECK(CullPathAreas == changed);
+	CHECK(MaxMoveGoalChecks == (changed ? 5 : 60));
+	CHECK(NumDisableAtStart == (changed ? 3 : 0));
 	for (int team = 0; team < MAX_TEAMS; ++team) {
 		CAPTURE(team);
 		CHECK(MechWarrior::brainsEnabled[team] == !changed);
