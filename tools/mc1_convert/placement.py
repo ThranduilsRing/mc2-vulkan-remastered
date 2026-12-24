@@ -85,9 +85,9 @@ def place(records: list[ObjRecord], side: int, stand_ins: dict, referenced: set[
                     cell, anchored = (ar - 1 + free[0], ac - 1 + free[1]), False
             x, y = cell_center_world(cell[0], cell[1], side)
             pid = terrain_part_id(cell[0], cell[1], cell_width)
-            # <hhhHBBB has no identified rotation field; do not reinterpret the
-            # unknown byte as an angle. Pixel scale remains uncalibrated.
-            placements.append(Placement(r.obj_id, objects[r.obj_id], cell, x, y, 0.0, r.damage, 0, pid, anchored))
+            # The record has no rotation field: MC1 has one object id per direction of a gate or a blast wall.
+            turn = float(stand_ins.get("object_rotation", {}).get(str(r.obj_id), 0))
+            placements.append(Placement(r.obj_id, objects[r.obj_id], cell, x, y, turn, r.damage, 0, pid, anchored))
             if anchored:
                 anchors[key] = Anchor(block, vertex, cell, pid, r.obj_id, x, y)
 

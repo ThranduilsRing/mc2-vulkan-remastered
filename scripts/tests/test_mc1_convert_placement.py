@@ -113,3 +113,10 @@ def test_trees_stand_under_the_sprite_and_off_the_starts():
     elv, dat = _overlays(3434, 41, 41, 41)
     assert {x.cell[0] for x in forest(elv, dat, _Art(), set(), [])} == {2}
     assert not forest(elv, dat, _Art(), set(), [(2, 1)])
+
+
+def test_gates_and_blast_walls_face_their_way():
+    p, _a, _w = place([rec(1030, 15, 162), rec(1029, 15, 164), rec(593, 15, 166)], 120, STAND_INS, set(), RANK)
+    assert {x.mc1_id: x.rotation for x in p} == {1030: 90.0, 1029: 0.0, 593: 90.0}
+    trees = {i for i in range(302, 314)} | {135, 252, 253, 254}
+    assert all(STAND_INS["objects"][k] in trees for k, n in STAND_INS["object_names"].items() if n[0].startswith(("xtree", "palm")))
