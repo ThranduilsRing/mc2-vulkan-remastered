@@ -1,5 +1,5 @@
 // Keep these tests and CMake slices when restoring production files for RED.
-#include <doctest/doctest.h>
+#include "doctest.h"
 #include <algorithm>
 #include <array>
 #include <cstdarg>

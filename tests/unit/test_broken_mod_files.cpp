@@ -1,6 +1,6 @@
 // Verbatim production slices: dependencies are stubs, decisions stay in the game files.
 // For RED, retain this file and its CMake slices while restoring production files to origin/main.
-#include <doctest/doctest.h>
+#include "doctest.h"
 #include <array>
 #include <cstdarg>
 #include <cstdio>

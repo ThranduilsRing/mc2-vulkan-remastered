@@ -1,6 +1,6 @@
 // Production assign functions, including their calls to the index helper. On base,
 // keep these tests/CMake slices but omit layout_index.h: the old functions compile.
-#include <doctest/doctest.h>
+#include "doctest.h"
 #include <array>
 #include <cctype>
 #include <cstdlib>
