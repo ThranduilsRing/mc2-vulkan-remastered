@@ -3,6 +3,7 @@ import json
 from types import SimpleNamespace
 
 from tools.mc1_convert import drive
+from tools.mc1_convert.actor_ids import IdPlan
 from tools.mc1_convert.geom import cell_center_world
 from tools.mc1_convert.mission_src import Mc1Group, Mc1Mission
 
@@ -340,3 +341,27 @@ def test_a_unit_another_objective_needs_alive_is_no_capture_target():
     capture = [x for x in t if x["kind"] == "capture"]
     keep = [x for x in t if x["kind"] == "keep"]
     assert keep and capture and not {x["id"] for x in capture} & {x["id"] for x in keep}
+
+
+def test_custom_block_flags_make_keep_and_destroy_legs():
+    # 0105: `if (true) then <calls> flagN = true;` ahead of the objective block; flag11 fails the objective, flag7 completes it
+    src = """
+    if (true) then
+        if (isdead(CLAN_VEHICLE0_STAR1)) then flag7 = true; endif;
+    endif;
+    if (true) then
+        x = getTerrainObjectPartID(133,214);
+        if (getObjectDamage(x) > 99) then flag11 = true; endif;
+    endif;
+    if (checkObjectiveStatus(0) == INCOMPLETE) then
+        if (flag7) then Obj_0_Action_1_Success = TRUE; endif;
+        if (flag11) then
+            SetObjectiveStatus(0,FAILED);
+        endif;
+    endif;
+    """
+    m = _mission(parts=[SimpleNamespace(index=5, x=7.0, y=8.0, exists=True, commander_id=1)])
+    plan = IdPlan(groups=[Mc1Group(1, 1, (5,))])
+    pid = plan.part_id(1, 1, 0)
+    t = drive.drive_targets([src], {(133, 214): SimpleNamespace(x=30.0, y=40.0)}, m, 120, plan)
+    assert sorted((x["kind"], x["x"], x.get("id")) for x in t if x["objective"] == 0) == [("destroy", 7.0, pid), ("keep", 30.0, None)]

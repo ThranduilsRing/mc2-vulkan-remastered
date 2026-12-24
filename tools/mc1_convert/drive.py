@@ -105,6 +105,44 @@ def _force_units(mission: Mc1Mission, commander: int) -> list:
     return sorted(units, key=lambda p: ((p.x - cx) ** 2 + (p.y - cy) ** 2, p.index))
 
 
+_FLAG_SET = re.compile(r"\b(flag\d+)\s*=\s*true\s*;", re.IGNORECASE)
+
+
+def _flag_items(src: str, anchors: dict, mission: Mc1Mission, plan, calls: list, segments: list) -> list[tuple[float, dict]]:
+    """Custom-block flags (0105: `if (true) then <calls> flag7 = true;` ahead of the objective block, which reads `if (flag7)` / `if (flag11) then
+    SetObjectiveStatus(0,FAILED)`): the buildings and units in the calls that set a flag are keep legs when the flag fails an objective, else
+    destroy legs of the objective whose block reads it."""
+    by_id = {i: m for m, i in _part_ids(plan).items()}
+    parts = {p.index: p for p in mission.parts}
+    out: list[tuple[float, dict]] = []
+    for s in _FLAG_SET.finditer(src):
+        use = re.search(r"\bif\s*\(\s*" + s.group(1) + r"\s*\)\s*then\s*(\w+)\s*(?:\(\s*(\d+)\s*,\s*(\w+))?", src[s.end():], re.IGNORECASE)
+        block = src.rfind("if (true) then", 0, s.start())
+        if use is None or block < 0:
+            continue
+        at = s.end() + use.start()
+        failing = use.group(1).lower() == "setobjectivestatus" and (use.group(3) or "").upper() == "FAILED"
+        obj = int(use.group(2)) if failing else next((n for n, a, b in segments if a <= at < b), None)
+        if obj is None:
+            continue
+        for c in calls:
+            if not block <= c.name_start < s.start() or not c.args:
+                continue
+            low = c.name.lower()
+            m = [_INT.match(a) for a in c.args]
+            if low == "getterrainobjectpartid" and len(c.args) == 2 and all(m) and (int(m[0].group(1)), int(m[1].group(1))) in anchors:
+                a = anchors[(int(m[0].group(1)), int(m[1].group(1)))]
+                out.append((c.name_start, {"objective": obj, "kind": "keep" if failing else "destroy", "x": a.x, "y": a.y,
+                                           "ref": f"building {m[0].group(1)},{m[1].group(1)}"}))
+            elif low in ("isdead", "mc1isdead") and by_id:
+                pid = int(m[0].group(1)) if m[0] else plan.vehicle_const(c.args[0].strip())   # a literal part id, or CLAN_VEHICLE0_STAR4
+                if pid in by_id and by_id[pid] in parts:
+                    p = parts[by_id[pid]]
+                    out.append((c.name_start, {"objective": obj, "kind": "keep" if failing else "destroy", "x": p.x, "y": p.y, "id": pid,
+                                               "ref": f"CLAN_FORCE unit {p.index}"}))
+    return out
+
+
 def drive_targets(sources: list[str], anchors: dict, mission: Mc1Mission, side: int, plan=None) -> list[dict]:
     """Ordered targets (by objective index, then script order). `anchors`: (block, vertex) -> placement Anchor; `plan`: the id plan (unit targets carry their runtime part id)."""
     found: list[dict] = []
@@ -162,6 +200,7 @@ def drive_targets(sources: list[str], anchors: dict, mission: Mc1Mission, side: 
                     items.append((start, {"kind": "area", "x": xy["0"], "y": xy["1"], "ref": "extraction area"}))
             for _, t in sorted(items, key=lambda i: i[0]):
                 found.append({"objective": obj, **t})
+        found.extend({**t} for _, t in _flag_items(src, anchors, mission, plan, calls, _segments(src)))
     out: list[dict] = []
     seen = set()
     for t in sorted(found, key=lambda t: t["objective"]):   # stable: script order inside an objective
