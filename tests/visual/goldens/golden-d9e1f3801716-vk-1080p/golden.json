@@ -1105,7 +1105,7 @@
     "schema": "mc2-manifest/1",
     "generator": "visual_verify_bless",
     "generated_utc": "2026-10-16T08:10:39Z",
-    "host": "DESKTOP-P1N69B5",
+    "host": "<host>",
     "binary_provenance": {
       "commit": "d9e1f3801716",
       "commit_source": "exe-embedded-build-fingerprint",
