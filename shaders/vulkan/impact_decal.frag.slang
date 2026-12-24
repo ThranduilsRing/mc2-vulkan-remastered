@@ -50,8 +50,12 @@ float4 main([[vk::location(0)]] nointerpolation uint vInstance, float4 fragCoord
     float3 px0 = surfaceAt(ip - int2(1, 0));
     float3 py1 = surfaceAt(ip + int2(0, 1));
     float3 py0 = surfaceAt(ip - int2(0, 1));
-    float3 ddx = dot(px1 - P, px1 - P) < dot(P - px0, P - px0) ? px1 - P : P - px0;
-    float3 ddy = dot(py1 - P, py1 - P) < dot(P - py0, P - py0) ? py1 - P : P - py0;
+    // On the picture's border one neighbour is the pixel itself (surfaceAt clamps): take the other one, a zero step gives no normal.
+    int2 last = int2(F.screen.xy) - 1;
+    bool fwdX = ip.x == 0 || (ip.x < last.x && dot(px1 - P, px1 - P) < dot(P - px0, P - px0));
+    bool fwdY = ip.y == 0 || (ip.y < last.y && dot(py1 - P, py1 - P) < dot(P - py0, P - py0));
+    float3 ddx = fwdX ? px1 - P : P - px0;
+    float3 ddy = fwdY ? py1 - P : P - py0;
     float3 N = normalize(cross(ddx, ddy));
     if (dot(N, F.eye.xyz - P * F.eye.w) < 0.0) N = -N;
 
