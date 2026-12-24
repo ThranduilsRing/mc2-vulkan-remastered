@@ -223,7 +223,7 @@ def build_mod(mc1_root: Path, converted: list[Path], pool: Path, stock_root: Pat
 
     from tools.mission_codec import Install
 
-    from . import between, install_pool, ranges
+    from . import between, install_pool, ranges, speeds
     from .content import load_pool_map
     from .emit import STAND_INS_PATH
     if out.exists():
@@ -248,6 +248,7 @@ def build_mod(mc1_root: Path, converted: list[Path], pool: Path, stock_root: Pat
     install_pool.set_strike_values(out / "data/objects/object2.pak", Path(mc1_root) / "DATA/OBJECTS/OBJECT2.PAK")
     install_pool.set_rounds(out / "data/objects", mc1_root, stock_root)
     ranges.write(mc1_root, out / "data", stock_root)
+    speeds.write(out / "data", stock_root)
     report = {"values": install_pool.set_object_values(out / "data/objects/object2.pak", stand_ins, load_pool_map(pool)),
               "loadouts": install_pool.set_vehicle_loadouts(out / "data/objects/object2.pak", profiles, stand_ins, load_pool_map(pool)),
               "missions": make_mod_missions(out / "data/missions"),
