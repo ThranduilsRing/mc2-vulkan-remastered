@@ -17,6 +17,7 @@ from . import __main__ as cli
 from . import mission
 
 FOE_BEARING = "6"  # the enemy stands where the Argus can aim at it with its twist steps (scripts/ pilot run)
+SESSION_SECONDS = 86400  # the engine's longest --duration
 CHASSIS_LINE = re.compile(r"\[PACKAGE_CHASSIS\] registered (\S+) stem=\S+ objType=(\d+)")
 
 
@@ -87,15 +88,27 @@ def cmd_check(a):
     raise SystemExit(1 if bad else 0)
 
 
+def start_command(mc2, mapname, mech, duration=SESSION_SECONDS):
+    """The game's argv and environment for the mission: the direct mission start the proof runs use (the engine
+    reads MC2_SMOKE_MODE for --mission; --duration is its longest session). The mounted mods are exactly the
+    mission's own and MC2_MOD_DEPS, so no Game Rules pick can move the Argus' object number."""
+    env = dict(os.environ, MC2_SMOKE_MODE="1", MC2_ACTIVE_MOD=mission.stem_of(mapname), MC2_MOD_DEPS=mission.stem_of(mech),
+               MC2_PILOT_MODE="1", MC2_LOG="1", MC2_NO_LAUNCHER="1", MC2_LAUNCHER_ENV_JSON="0")  # log kept, no launcher, no saved add-on picks
+    exe = Path(mc2) / ("mc2.exe" if sys.platform == "win32" else "mc2")
+    return [str(exe), "--profile", "stock", "--mission", mission.stem_of(mapname), "--duration", str(duration)], env
+
+
 def cmd_start(a):
     bad = check(Path(a.mc2) / "mods", a.map, a.mech, count=object2_count(a.mc2))
     if bad:
         raise SystemExit("refused: %s (run convert first)" % "; ".join(bad))
-    env = dict(os.environ, MC2_ACTIVE_MOD=mission.stem_of(a.map), MC2_MOD_DEPS=mission.stem_of(a.mech), MC2_PILOT_MODE="1")
-    exe = Path(a.mc2) / ("mc2.exe" if sys.platform == "win32" else "mc2")
-    print("starting the game: pick the campaign %s in the menu; F8 possesses a mech" % mission.stem_of(a.map))
-    # background-launch: allow the player's own play command, typed in their shell on their desktop; no agent runs it (agents use run_pilot_sequence.py)
-    raise SystemExit(subprocess.call([str(exe)], cwd=a.mc2, env=env))
+    argv, env = start_command(a.mc2, a.map, a.mech)
+    print("starting %s: F8 possesses the Argus, F7 changes the view; the game ends with the mission" % mission.stem_of(a.map))
+    log = Path(a.mc2) / (mission.stem_of(a.map) + "_play.log")
+    print("game log: %s (py -3 -m tools.mw4_convert.play check --mc2 %s --log %s)" % (log, a.mc2, log))
+    with open(log, "w", encoding="utf-8", errors="replace") as fp:
+        # background-launch: allow the player's own play command, typed in their shell on their desktop; no agent runs it (agents use run_pilot_sequence.py)
+        raise SystemExit(subprocess.call(argv, cwd=a.mc2, env=env, stdout=fp, stderr=subprocess.STDOUT))
 
 
 def main(argv=None):

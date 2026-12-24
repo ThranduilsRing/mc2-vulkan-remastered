@@ -73,7 +73,6 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `tools/local_syncval.py` | 179 | `nofocus.spawn` | offscreen |
 | `tools/menu_oracle.py` | 110 | `nofocus.spawn` | desktop-composite |
 | `tools/mod_smoke.py` | 1078 | `nofocus.run` | offscreen |
-| `tools/mw4_convert/play.py` | 98 | `subprocess.call` **raw, allowed:** the player's own play command, typed in their shell on their desktop; no agent runs it (agents use run_pilot_sequence.py) | offscreen |
 | `tools/perf/mission_cpu_profile.py` | 226 | `subprocess.Popen` **raw, allowed:** Tracy console recorder, never an engine. | offscreen |
 | `tools/perf/mission_cpu_profile.py` | 262 | `subprocess.Popen` **raw, allowed:** Tracy CSV console exporter, never an engine. | offscreen |
 | `tools/perf/rgp_capture.py` | 68 | `subprocess.Popen` **raw, allowed:** RDS console service, never an engine. | offscreen |
@@ -89,7 +88,7 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `tools/tracy_capture_compare.py` | 853 | `subprocess.run` **raw, allowed:** Tracy csvexport console tool, not the game; windowless via hidden_kwargs | offscreen |
 | `tools/window_cycle.py` | 123 | `nofocus.spawn` | offscreen |
 
-Total engine launch sites: 79
+Total engine launch sites: 78
 
 ## Shell launchers (RULE 9)
 
