@@ -175,15 +175,12 @@ TEST_CASE("mech loadout/issue 60: a weapon's ammo past a full leg location spill
     CHECK(inRightLeg == 3);
 }
 
-// GitHub #60, the reporter's own loadout: two Clan ER PPC (compbas 154) and two Large X Pulse Laser (compbas 148) on a Mad Cat,
-// Mad Dog (vulture.csv) or Summoner (thor.csv). Both weapons are energy weapons without ammo, so the ammo spill above does not
-// cover them. Table indices below are the non-weapon items (engine, gyro, actuators, cockpit, life support, sensors, ECM, jump
-// jet, heat sinks, armor) of the fullest stock variant of each chassis in the stock objects/<chassis>.csv. The lab lets these
-// two weapons into CT, LT, RT, LA and RA (compbas columns Location CT..RA = Yes); every placement of the four there must deploy.
+// GitHub #60: two Clan ER PPC (compbas 154) and two Large X Pulse (148), energy weapons without ammo, on the chassis the report names. The fixed
+// items are the non-weapon table indices of each chassis' fullest stock variant; every placement of the four in CT LT RT LA RA must deploy there.
 TEST_CASE("mech loadout/issue 60: two Clan ER PPC and two Large X Pulse lasers mount on Mad Cat, Mad Dog and Summoner") {
     using namespace loadout_stock_test;
     using namespace mc2::loadout;
-    struct Chassis { const char* name; std::vector<long> fixedTableIndices; };
+    struct Chassis { const char* name; std::vector<long> fixed; };
     const Chassis chassis[] = {
         {"Mad Cat (Knight)", {0,1,2,3,4,5,6,7,8,9,10,11,12,13,38,50,62,63,64,65,66,67,68,69,70,71}},
         {"Mad Dog (Mad Dragon II)", {0,1,2,3,4,5,6,7,8,9,10,11,12,13,52,53,55,56,64,65,66,67,68,69}},
@@ -192,34 +189,21 @@ TEST_CASE("mech loadout/issue 60: two Clan ER PPC and two Large X Pulse lasers m
     const long allowed[] = {CTORSO, LTORSO, RTORSO, LARM, RARM};
     for (const auto& c : chassis) {
         Fixture fixture;
-        long placements = 0, mountedAsPlaced = 0;
         for (long code = 0; code < 625; ++code) {
             Mech mech;
             mech.start();
             for (auto& slot : mech.ItemLocationToInvLocation) slot = 0xff;
             long inv = 0;
-            for (const long t : c.fixedTableIndices) {
-                mech.inventory[inv].masterID = ENGINE;
-                mech.ItemLocationToInvLocation[t] = static_cast<unsigned char>(inv++);
-            }
+            for (const long t : c.fixed) { mech.inventory[inv].masterID = ENGINE; mech.ItemLocationToInvLocation[t] = static_cast<unsigned char>(inv++); }
             mech.numOther = inv;
             mech.numWeapons = mech.numAmmos = 0;
             const long where[4] = {allowed[code % 5], allowed[code / 5 % 5], allowed[code / 25 % 5], allowed[code / 125 % 5]};
-            CAPTURE(std::string(c.name));
-            CAPTURE(code);
-            const bool fits = mech.load({ENGINE, ER_PPC, ER_PPC, X_PULSE, X_PULSE}, {-1, (int)where[0], (int)where[1], (int)where[2], (int)where[3]});
-            ++placements;
-            REQUIRE(fits);
+            CAPTURE(std::string(c.name) + " placement " + std::to_string(code));
+            REQUIRE(mech.load({ENGINE, ER_PPC, ER_PPC, X_PULSE, X_PULSE}, {-1, (int)where[0], (int)where[1], (int)where[2], (int)where[3]}));
             REQUIRE(mech.numWeapons == 4);
             CHECK(mech.numAmmos == 0);
-            long placed = 0;
-            for (long i = mech.numOther; i < mech.numOther + mech.numWeapons; ++i)
-                if (mech.inventory[i].bodyLocation == where[i - mech.numOther]) ++placed;
-            if (placed == 4) ++mountedAsPlaced;
+            for (long i = 0; i < 4; ++i) CHECK(mech.inventory[mech.numOther + i].bodyLocation == where[i]);
         }
-        MESSAGE("issue 60 " << std::string(c.name) << ": " << placements << " placements deployed, " << mountedAsPlaced << " in the placed location");
-        CHECK(placements == 625);
-        CHECK(mountedAsPlaced == 625);
     }
 }
 
