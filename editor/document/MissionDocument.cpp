@@ -81,9 +81,10 @@ std::optional<double> number(const Field* field)
     if (const auto* value = std::get_if<std::int64_t>(&field->value[0])) return static_cast<double>(*value);
     return {};
 }
-bool writeBytes(const std::filesystem::path& path, std::span<const std::byte> bytes, bool exclusive = false)
+bool writeBytes(const std::filesystem::path& path, std::span<const std::byte> bytes, bool exclusive = false, bool* created = nullptr)
 {
     std::ofstream output(mc2::platform::StreamPath(path), std::ios::binary | (exclusive ? std::ios::noreplace : std::ios::trunc));
+    if (created) *created = output.is_open();   // an exclusive open that fails leaves another save's file alone
     output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     output.flush();
     const bool wrote = static_cast<bool>(output);
@@ -814,9 +815,9 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
         return ok;
     };
     // A single exclusive journal reserves this destination against another publisher.
-    const bool journalHeld = std::filesystem::exists(journal, ec);   // another save's journal stays as it is; a partial one of ours is rolled back
-    if (!writeBytes(journal, std::as_bytes(std::span(pending)), true))
-        return reject(journalHeld || ec ? "journal_write_failed" : (rollback() ? "journal_write_failed" : "rollback_failed"));
+    bool journalCreated = false;
+    if (!writeBytes(journal, std::as_bytes(std::span(pending)), true, &journalCreated))
+        return reject(!journalCreated || rollback() ? "journal_write_failed" : "rollback_failed");   // not ours: another save's journal stays
     const auto output = fitBytes();
     if (!writeBytes(fitStage, std::as_bytes(std::span(output)), true) || !writeBytes(pakStage, pakBytes(), true)) return reject(rollback() ? "staging_write_failed" : "rollback_failed");
     auto verified = read(fitStage, pakStage, {}, markerObjects_);
