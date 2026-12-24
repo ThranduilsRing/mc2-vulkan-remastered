@@ -316,7 +316,7 @@ def test_protected_objects_get_keep_legs_the_walker_never_visits(tmp_path):
     """
     plan = SimpleNamespace(groups=[Mc1Group(1, 1, (5, 6))])
     m = _mission(parts=[SimpleNamespace(index=5, x=300.0, y=400.0, exists=True, commander_id=1),
-                        SimpleNamespace(index=6, x=350.0, y=400.0, exists=True, commander_id=1)], groups=[Mc1Group(1, 1, (5, 6))])
+                        SimpleNamespace(index=6, x=300.0, y=400.0, exists=True, commander_id=1)], groups=[Mc1Group(1, 1, (5, 6))])   # stacked on one spawn point, as dm_06's seven
     t = drive.drive_targets([src], {(49, 151): SimpleNamespace(x=30.0, y=40.0)}, m, 120, plan)
     assert {x["kind"] for x in t} == {"keep"}
     ids = [x["id"] for x in t if "id" in x]
