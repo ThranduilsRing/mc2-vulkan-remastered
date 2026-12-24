@@ -1083,6 +1083,30 @@ TEST_CASE("VehicleContact/a piloted mech crushes a light vehicle it touches, wre
     CHECK(world.vehicle.getExists());   // the wreck stays
 }
 
+TEST_CASE("RefusedUnit/a unit without a pilot takes no hit and leaves every object list") {
+    using namespace vehicle_contact_test;
+    Contact world(10.0f);
+    auto* objects = world.objects.get();
+    world.vehicle.pilot = nullptr;   // what a refused profile leaves behind
+    world.vehicle.teamId = -1;
+    WeaponShotInfo shot;
+    shot.init(1, -1, 1.0f, GROUNDVEHICLE_LOCATION_FRONT, 0.0f);
+    shot.setDamage(255.0f);
+    world.vehicle.handleWeaponHit(&shot);   // crashed in MechWarrior::handleOwnVehicleIncapacitation
+    CHECK_FALSE(world.vehicle.isDestroyed());
+
+    GroundVehicle* slots[1] = {&world.vehicle};
+    objects->vehicles = slots;
+    objects->numVehicles = objects->maxVehicles = 1;
+    objects->freeMover(&world.vehicle);     // crashed in MechWarrior::freeWarrior
+    CHECK(objects->numVehicles == 0);
+    CHECK(objects->numMovers == 0);
+    CHECK_FALSE(world.vehicle.getExists());
+    CHECK(objects->getByWatchID(2) == nullptr);
+    objects->vehicles = nullptr;
+    objects->maxVehicles = 0;
+}
+
 TEST_CASE("VehicleContact/a vehicle with 255 armor and 255 structure is still crushed (no weapon scale decides it)") {
     using namespace vehicle_contact_test;
     Contact world(10.0f);

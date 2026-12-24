@@ -573,6 +573,7 @@ void Mover::release (void) {
 	if (getGroup())
 		getGroup()->remove(this);
 	setCommanderId(-1);
-	MechWarrior::freeWarrior(pilot);
+	if (pilot)	// a refused unit never got one
+		MechWarrior::freeWarrior(pilot);
 	pilot = nullptr;
 }

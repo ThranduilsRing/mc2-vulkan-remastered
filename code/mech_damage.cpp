@@ -530,6 +530,8 @@ long BattleMech::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultiplayC
 	if (!shotInfo)
 		return(NO_ERR);
 	IncomingHitAssist assist(this, shotInfo);	// ACCESS-12 DamageTaken, once per delivered hit
+	if (!pilot)	// a half-made or removed unit: everything below asks for its pilot
+		return(NO_ERR);
 
 	MC2_SIM_TRACE_LINE("HIT mech={:d} dmg={:.3f} loc={:d} master={:d} atk={:d}", static_cast<int32_t>(getPartId()), static_cast<double>(shotInfo->damage), static_cast<int32_t>(shotInfo->hitLocation), static_cast<int32_t>(shotInfo->masterId), static_cast<int32_t>(shotInfo->attackerWID));
 	printHandleWeaponHitDebugInfo(shotInfo);

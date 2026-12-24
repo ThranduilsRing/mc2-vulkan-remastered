@@ -260,6 +260,8 @@ long GroundVehicle::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultipl
 	if (!shotInfo)
 		return(NO_ERR);
 	IncomingHitAssist assist(this, shotInfo);	// ACCESS-12 DamageTaken, once per delivered hit
+	if (!pilot)	// a half-made or removed unit: everything below asks for its pilot
+		return(NO_ERR);
 
 	printHandleWeaponHitDebugInfo(shotInfo);
 
