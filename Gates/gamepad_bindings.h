@@ -14,6 +14,9 @@ enum Source : int { kSrcA, kSrcB, kSrcX, kSrcY, kSrcLB, kSrcRB, kSrcStart, kSrcB
 inline constexpr const char* kSourceTokens[kSourceCount] = {"A", "B", "X", "Y", "LB", "RB", "START", "BACK", "DUP", "DDOWN", "DLEFT", "DRIGHT", "LSTICK", "RSTICK", "LT", "RT"};
 inline constexpr const char* kSourceNames[kSourceCount] = {"A", "B", "X", "Y", "LB", "RB", "Start", "Back", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "Left stick click", "Right stick click", "Left trigger", "Right trigger"};
 
+// The name printed on the connected pad's own button (Cross, Circle, ...), else kSourceNames. Defined in gos_gamepad.cpp.
+const char* sourceLabel(int source);
+
 enum Action : int { kFire1, kFire2, kFire3, kChangeView, kTakeMech, kSelect, kCommand, kRotateLeft, kRotateRight, kMenu, kActionCount };
 // Token in the saved string, and the label of the options row.
 inline constexpr const char* kActionTokens[kActionCount] = {"FIRE1", "FIRE2", "FIRE3", "VIEW", "TAKE", "SELECT", "COMMAND", "ROTL", "ROTR", "MENU"};
