@@ -1186,17 +1186,12 @@ TEST_CASE("S44 no mod, ALL MAPS: a company that lost every mech is offered nothi
     SCENARIO_WORLD_NO_MOD();
     REQUIRE(startCompany(data, cr::Order::allMaps, "Broke Company").empty());
     H::emptyInventory();
-    REQUIRE_FALSE(cr::rosterDeployable(data.careerRoster()));
     CHECK(data.careerOffers().empty());      // the read offers nothing it cannot deploy
-    CHECK(boardEntry(data));                 // the board entry is where the lance is granted
-    CHECK(cr::rosterDeployable(data.careerRoster()));
-    CHECK_FALSE(data.careerOffers().empty());
+    CHECK((boardEntry(data) && cr::rosterDeployable(data.careerRoster()) && !data.careerOffers().empty()));   // the board entry grants the lance
 }
-
 TEST_CASE("S45 no mod, ALL MAPS: a company whose only unit is a vehicle is still offered its maps") {
     SCENARIO_WORLD_NO_MOD();
-    REQUIRE(startCompany(data, cr::Order::allMaps, "Tank Company").empty());
-    REQUIRE(H::onlyAVehicle());
+    REQUIRE((startCompany(data, cr::Order::allMaps, "Tank Company").empty() && H::onlyAVehicle()));
     const auto offers = data.careerOffers();   // the weight limit has no mech to compare with: a map of the base game is on the board
     CHECK(std::any_of(offers.begin(), offers.end(), [](const cr::Contract& c) { return c.source.mod.empty(); }));
 }

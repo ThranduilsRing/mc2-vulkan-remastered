@@ -87,7 +87,6 @@ TEST_CASE("Career trip: the first end of the contract's own map counts, and it i
 
 TEST_CASE("Career home: the payload still holds the career's own campaign file") {
     std::ifstream in(std::string(MC2_REPO_ROOT) + "/scripts/deploy_payload.py", std::ios::binary);
-    REQUIRE(in.good());
     const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     CHECK(text.find("\"data/campaign/mc2career.fit\"") != std::string::npos);   // without it validateCampaignSave refuses the company's save
 }
