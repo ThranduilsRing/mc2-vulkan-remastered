@@ -190,7 +190,7 @@ def play_campaign(exe, campaign, out_root):
                    + env.get("MC2_DIAG_TAGS", ""))
     if forced_sec:
         env["MC2_SOAK_WIN_AFTER_SEC"] = forced_sec
-    if env.get("MC2_BOOT_TO_SCREEN") == "loadgame":
+    if env.get("MC2_BOOT_TO_SCREEN") == "loadgame" or env.get("MC2_BOOT_LOAD_SAVE"):   # a boot-load restores the saved campaign: a new-campaign boot after it would replace it
         env.pop("MC2_BOOT_TO_BAY", None)
     log = out / "playthrough.log"
     with log.open("w", encoding="utf-8") as stream:
@@ -266,11 +266,12 @@ def capture_screens(exe, campaign, mission, out_root, screens=("logistics", "pur
 
 def chain_main(args):
     """One-command chain driver (MC1 port): sweep_campaign.py --chain <campaign> --exe <install>/mc2.exe --out DIR
-         [--forced-win-sec N] [--start-mission STEM] [--reload SAVE_TICK LOAD_TICK] [--stop-after N] [--chassis TEXT] [--capture-screens STEM]
+         [--forced-win-sec N] [--start-mission STEM] [--reload SAVE_TICK LOAD_TICK] [--stop-after N] [--chassis TEXT] [--load-save FIT] [--capture-screens STEM]
     --forced-win-sec: debug/test-only forced win per mission (rows say FORCED); omit for real player-brain wins.
     --start-mission: MC2_BOOT_TO_MISSION (jump the chain to that mission's logistics).
     --reload: MC2_BOOT_QUICKSAVE_AT / MC2_BOOT_QUICKLOAD_AT (sim ticks, one-shot per process) for the mid-mission save/reload proof.
     --chassis TEXT: the soak buys the variant whose name holds TEXT (MECH_PREVIEW_CHASSIS) instead of the heaviest within the first mission's drop limit.
+    --load-save FIT: boot into that campaign save (MC2_BOOT_LOAD_SAVE) instead of a new campaign: the loaded mission, lance and money carry on.
     --stop-after N: end the run once N missions have a result row (a row lands when the NEXT mission launches).
     --capture-screens STEM: instead of playing, photograph STEM's logistics (briefing), purchase and pilots screens.
     Host fence: MC2_CAMPAIGN_TEST_HOST (default DESKTOP-Q11RABS, the port laptop) must equal this host's name."""
@@ -284,13 +285,15 @@ def chain_main(args):
     campaign = opt("--chain")
     exe, out = opt("--exe"), opt("--out")
     forced, start, reload_ticks, shots = opt("--forced-win-sec"), opt("--start-mission"), opt("--reload", 2), opt("--capture-screens")
-    stop, chassis = opt("--stop-after"), opt("--chassis")
+    stop, chassis, load_save = opt("--stop-after"), opt("--chassis"), opt("--load-save")
     if not (campaign and exe and out):
         sys.exit(chain_main.__doc__)
     if forced:
         os.environ["MC2_CAMPAIGN_FORCED_WIN_SEC"] = forced
     if stop:
         os.environ["MC2_CAMPAIGN_STOP_AFTER"] = stop
+    if load_save:
+        os.environ["MC2_BOOT_LOAD_SAVE"] = load_save
     if chassis:
         os.environ["MECH_PREVIEW_CHASSIS"] = chassis   # the soak buys one mech once; the heaviest-in-cap pick of 0101 (90 t) is over 0102's limit (80 t) and never drops
     if start:
