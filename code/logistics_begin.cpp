@@ -5,6 +5,8 @@
 #include "../GameOS/gameos/utils/mc2log.h"
 #include <format>
 #include <string_view>
+#include <filesystem>
+#include "mc2fmt.h"
 #include "../GameOS/gameos/gos_render.h"
 
 using enum MissionLoadType;
@@ -340,7 +342,8 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 			data.position = dropZoneList[0] + scaled;
 			//data.position = dropZoneList[dropZoneIndex++];
 			data.objNumber = iter->getFitID();
-			strcpy( data.csvFileName, iter->getFileName().c_str() );
+			// Only the stem is read back (mission_movers addMover): with its folder a long mod chassis name ran over objNumber.
+			mc2::fmt::to_buf( data.csvFileName, "{}", std::filesystem::path( iter->getFileName() ).stem().string() );
 			if ( !iter->getPilot() )
 			{
 				noteNotDeployed( iter, "no pilot assigned" );
