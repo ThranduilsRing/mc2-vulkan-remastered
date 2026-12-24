@@ -60,6 +60,11 @@ ALIAS = {"hips": "hip"}  # a few mechs name the hip part with an s
 GAME_MODEL = "data{GameModel}"
 GAME_MODEL_SIZE = 1652
 GM_TONS, GM_TONS_AGAIN, GM_RUN = 112, 128, 712
+# How fast the game moves a mech (S7, measured: the stock catapult clip as the flea, table cell 30, in the 1148 row on
+# rollingdesertterrain): the body speed is the clip's gesture `StartVel` times nextSpeedClass(cell) / cell (code/mech.cpp
+# engineSpeedScale), not the table cell. 12.14 m/s at StartVel 19 and cell 30 (next class 35): METERS_PER_VEL = 12.14 / (19 * 35 / 30)
+METERS_PER_VEL = 12.14 / (19 * 35 / 30)
+SPEED_CLASSES = (5, 10, 15, 19, 23, 27, 31, 35)  # code/component_rules.h nextSpeedClass: the class above the first one that holds the cell
 NO_ICON = 9999  # a figure cell no sheet has: the HUD draws its stock silhouette of the weight class, not the host's figure
 PAINT = (150, 148, 134)  # our own neutral grey; the team colours are a later step
 # host node -> MW4 joint whose pivot it takes; a host node that is not listed keeps its offset to its parent
@@ -421,8 +426,10 @@ def build(arm, parts, skin_tga, stock, name, display, model):
     tonnage, payload = (float(m[1]) for m in found)
     tonnage = model["tons"]  # the table and the chassisdef weigh the same; the host's payload stays
     report["tons"], report["run_mps"] = tonnage, model["run"]
+    report["speed_scale"] = round(speed_scale(model["run"]), 4)
     report["not_fed"] = "host values kept: turn rate, torso twist, jump, walk gait, fields 108/700/720-728"
-    ini = recipe.make_ini(stock["ini"].decode("latin-1"), HOST).replace(recipe.MESH, stem)
+    ini = scale_gestures(recipe.make_ini(stock["ini"].decode("latin-1"), HOST).replace(recipe.MESH, stem),
+                         speed_scale(model["run"]))
     fit_text = (recipe.CHASSISDEF.replace("howto:boxwalker", "mw4:" + name).replace(recipe.STEM, stem)
                 .replace(" (docs/howto/add-a-mech.md)", "").replace("f Tonnage = 30.0", "f Tonnage = %.1f" % tonnage)
                 .replace("f EmptyMass = 12.0", "f EmptyMass = %.1f" % (tonnage - payload))
@@ -440,6 +447,19 @@ def build(arm, parts, skin_tga, stock, name, display, model):
                       "description": "Converted on this PC from the player's own files. Do not share."},
                       indent=2) + "\n").encode("ascii")})
     return files, report
+
+
+def speed_scale(run):
+    """Factor for every gesture `StartVel` of the host's ini that makes the game move the mech at `run` m/s with table cell
+    round(run). The cell only picks the engine class; the velocity comes from the clip."""
+    cell = int(round(run))
+    above = next((SPEED_CLASSES[i + 1] for i in range(len(SPEED_CLASSES) - 1) if cell <= SPEED_CLASSES[i]), cell)
+    return run / (METERS_PER_VEL * 19.0 * above / cell)
+
+
+def scale_gestures(ini, factor):
+    """The ini with every gesture velocity (`f StartVel=`) times `factor`: the clips play as they are, the body goes faster."""
+    return re.sub(r"(?m)^(f StartVel=)([-\d.]+)", lambda m: "%s%.6f" % (m[1], float(m[2]) * factor), ini)
 
 
 def chassis_table(raw, display, tons, run):
