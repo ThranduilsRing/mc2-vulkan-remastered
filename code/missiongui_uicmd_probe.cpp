@@ -476,7 +476,13 @@ bool MissionInterfaceManager::uiCmdProbe(UiCmdCtx& c)
 		if (haveTarget) {
 			gos_render_probe::PixelProbe pp;
 			gos_render_probe::readScenePixel(wantPx, wantPy, pp);
-			mc2::fmt::to_buf(b, "  scene={:d}x{:d} texelYUp=({:d},{:d}) inBounds={:d} rgba=({:d},{:d},{:d},{:d}) luma={:.3f} srcFrame={:d}\n", mc2::fmt::as_i32(pp.sceneWidth), mc2::fmt::as_i32(pp.sceneHeight), mc2::fmt::as_i32(pp.px), mc2::fmt::as_i32(pp.py), mc2::fmt::as_i32(pp.inBounds ? 1 : 0), mc2::fmt::as_u32(static_cast<unsigned>(pp.rgba[0])), mc2::fmt::as_u32(static_cast<unsigned>(pp.rgba[1])), mc2::fmt::as_u32(static_cast<unsigned>(pp.rgba[2])), mc2::fmt::as_u32(static_cast<unsigned>(pp.rgba[3])), (pp.rgba[0] + pp.rgba[1] + pp.rgba[2]) / 3.0, mc2::fmt::as_u32(pp.srcFrameHint));
+			std::string objIdText = "n/a";
+			if (pp.objectIdValid) {
+				char idb[16];
+				snprintf(idb, sizeof(idb), "0x%08X", static_cast<unsigned>(pp.objectId));
+				objIdText = idb;
+			}
+			mc2::fmt::to_buf(b, "  scene={:d}x{:d} texelYUp=({:d},{:d}) inBounds={:d} rgba=({:d},{:d},{:d},{:d}) luma={:.3f} srcFrame={:d}\n", mc2::fmt::as_i32(pp.sceneWidth), mc2::fmt::as_i32(pp.sceneHeight), mc2::fmt::as_i32(pp.px), mc2::fmt::as_i32(pp.py), mc2::fmt::as_i32(pp.inBounds ? 1 : 0), mc2::fmt::as_u32(static_cast<unsigned>(pp.rgba[0])), mc2::fmt::as_u32(static_cast<unsigned>(pp.rgba[1])), mc2::fmt::as_u32(static_cast<unsigned>(pp.rgba[2])), mc2::fmt::as_u32(static_cast<unsigned>(pp.rgba[3])), (pp.rgba[0] + pp.rgba[1] + pp.rgba[2]) / 3.0, mc2::fmt::as_u32(pp.srcFrameHint), mc2::fmt::safe(objIdText.c_str()));
 			extra += b;
 			if (pp.inBounds) {
 				result = "ok";
