@@ -192,7 +192,8 @@ def _building(t: dict) -> bool:
 
 
 def _unit_leg(t: dict) -> bool:
-    return t["ref"].startswith(("CLAN_FORCE unit", "ClanStar(", "AlliedLance("))
+    """Units the robot attacks. Not the ones the script wants captured (dm_06: four dead or fled fail the objective)."""
+    return t["kind"] != "capture" and t["ref"].startswith(("CLAN_FORCE unit", "ClanStar(", "AlliedLance("))
 
 
 def leg_tag(t: dict) -> str:

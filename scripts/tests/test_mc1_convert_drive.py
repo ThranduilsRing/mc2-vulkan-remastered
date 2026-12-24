@@ -190,14 +190,14 @@ def test_route_one_leg_per_moving_part_objective(tmp_path):
 
 
 def test_route_names_the_building_and_its_order(tmp_path):
-    # 0101: two buildings 90 m apart serve one objective; each is its own leg, so the driver aims at both
+    # 0101: two buildings 90 m apart serve one objective; each is its own leg, so the driver aims at both; a unit the script wants captured is not attacked (2k), one it wants dead is (3e)
     targets = [{"objective": 0, "kind": "destroy", "x": 0.0, "y": 0.0, "ref": "building 9,337"},
                {"objective": 0, "kind": "destroy", "x": 90.0, "y": 0.0, "ref": "building 9,338"},
                {"objective": 1, "kind": "capture", "x": 500.0, "y": 0.0, "ref": "building 1,2"},
                {"objective": 2, "kind": "capture", "x": 900.0, "y": 0.0, "ref": "CLAN_FORCE unit 4"},
                {"objective": 3, "kind": "destroy", "x": 1500.0, "y": 0.0, "ref": "CLAN_FORCE unit 5"}]
     p = drive.write_drive(tmp_path, "mc1_x", targets)
-    assert json.loads(p.read_text())["mc1_x"]["route"] == "0,0@0b;90,0@0b;500,0@1c;900,0@2e;1500,0@3e"
+    assert json.loads(p.read_text())["mc1_x"]["route"] == "0,0@0b;90,0@0b;500,0@1c;900,0@2k;1500,0@3e"
 
 
 def test_route_merges_near_legs_of_one_objective(tmp_path):
