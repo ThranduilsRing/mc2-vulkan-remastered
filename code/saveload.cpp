@@ -14,6 +14,7 @@
 #include "saved_objects_check.h"
 #include "save_sections.h"
 #include "unit_stance.h"
+#include "script_fight.h"
 #include "save_identity.h"
 #include "../mclib/campaign_mod_catalogue.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
@@ -387,6 +388,8 @@ void Mission::save (mc2::czstring saveFileName)
         sections.add(mc2::save::tagStance, mc2::stance::kSectionVersion, false, std::move(stances));
     if (auto triggers = Mover::triggerAreaMgr ? Mover::triggerAreaMgr->saveSection() : mc2::save::Bytes{}; !triggers.empty())
         sections.add(mc2::save::tagTriggerAreas, TriggerAreaManager::kSectionVersion, false, std::move(triggers));
+    if (auto fight = mc2::save::saveScriptFightSection(); !fight.empty())
+        sections.add(mc2::save::tagScriptFight, mc2::scriptfight::kSectionVersion, false, std::move(fight));
     {
         static_assert(mc2::save::markIdentified == 1 && mc2::save::markSalvaged == 2, "Mover::saveMarkBits uses these bit values");
         std::vector<mc2::save::UnitMark> marks;

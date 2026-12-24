@@ -3,6 +3,7 @@
 #include "objective_script_bridge.h"
 #include "ablmc2_internal.h"
 #include "abl_script_events.h"
+#include "script_fight.h"
 #include <algorithm>
 #include <iterator>
 #include <span>
@@ -427,7 +428,51 @@ void execGetObjectDmgPts (void) {
 		long dmgResult = static_cast<long>(obj->getDamage());
 		ABLi_pokeInteger(dmgResult);
 	}
-}	
+}
+
+// getunitdamage / getunitdmgpts (1173): the damage of any unit. The stock pair above stays as it is (the stock brains call
+// getobjectdamage in many places and read 0 for a mover); a mover's damage here is the armour and structure it lost.
+static mc2::scriptfight::UnitDamage unitDamage (GameObjectPtr obj) {
+
+	if (!obj)
+		return {};
+	if (obj->isMover()) {
+		MoverPtr mover = static_cast<MoverPtr>(obj);
+		float curArmor = 0.0f, maxArmor = 0.0f, curInternal = 0.0f, maxInternal = 0.0f;
+		const long numArmor = std::clamp(static_cast<long>(mover->numArmorLocations), 0L, static_cast<long>(std::size(mover->armor)));
+		const long numBody = std::clamp(static_cast<long>(mover->numBodyLocations), 0L, static_cast<long>(std::size(mover->body)));
+		for (long i = 0; i < numArmor; i++) {
+			curArmor += mover->armor[i].curArmor;
+			maxArmor += mover->armor[i].maxArmor;
+		}
+		for (long i = 0; i < numBody; i++) {
+			curInternal += mover->body[i].curInternalStructure;
+			maxInternal += mover->body[i].maxInternalStructure;
+		}
+		return mc2::scriptfight::moverDamage(curArmor, maxArmor, curInternal, maxInternal, obj->isDestroyed());
+	}
+	return mc2::scriptfight::objectDamage(obj->getDamage(), obj->getDamageLevel());
+}
+
+void execGetUnitDamage (void) {
+
+	//Returns the damage of any unit (mech, vehicle, building, turret) in percent, 0 for an unknown id
+	//		PARAMS:	integer
+	//		Returns: integer (result)
+
+	long objectNum = ABLi_popInteger();
+	ABLi_pushInteger(unitDamage(getObject(objectNum)).percent);
+}
+
+void execGetUnitDmgPts (void) {
+
+	//Returns the damage points of any unit (mech, vehicle, building, turret), 0 for an unknown id
+	//		PARAMS:	integer
+	//		Returns: integer (result)
+
+	long objectNum = ABLi_popInteger();
+	ABLi_pushInteger(unitDamage(getObject(objectNum)).points);
+}
 
 void execGetObjectMaxDmg (void) {
 

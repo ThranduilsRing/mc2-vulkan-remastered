@@ -227,7 +227,7 @@ inline long getMovers (long partId, MoverPtr* list, bool existsOnly) {
 	}
 
 	return(numObjects);
-}
+}
 
 // Non-exec functions shared across the translation units.
 void execSetWillRequestHelp (void);
