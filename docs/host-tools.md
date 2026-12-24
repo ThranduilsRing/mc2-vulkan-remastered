@@ -54,14 +54,6 @@ VSINSTALLDIR, VCToolsInstallDir, AMD_DEVTOOLS_ROOT, VK_LAYER_PATH.
 Exit 0 means the inventory completed, including missing optional tools; exit 2 means input/probe/output failure.
 Standalone RenderDoc and qrenderdoc's embedded API are separate probes.
 SDK Python capture launchers are covered by [LunarG capture tools](https://vulkan.lunarg.com/doc/view/latest/windows/capture_tools.html).
-Related: [Vulkan review](../.claude/cleanup/vk-best-practices-review-2026-10-12.md),
-[editor inventory](../.claude/cleanup/editor-dialog-inventory.md), [brain status](../.claude/cleanup/abl-brain-status.md),
-[proof ledger](../tools/verified.py), [caller inventory](../tools/callers.py).
-
-Caller evidence covers statically resolved imports and executable command positions; docs and generated files never satisfy the check.
-[Caller exceptions](../tests/callers_allowlist.json) identify pytest discovery, manual entry points and existing cull-review candidates.
-Exceptions are explicit baseline entries, not evidence of live use; new uncalled scripts fail until reviewed.
-The fixed delivery-input union in callers.py keeps these unstaged tools/tests identical before and after coordinator staging.
 
 ## Vulkan layers from the SDK: validation and GFXReconstruct
 
@@ -88,14 +80,3 @@ Both layers come from the Vulkan SDK rows above; the loader finds them through t
 | | mc2_24 | 53 s | 30 s | PASS |
 
   The 1x engine already runs the fixed step uncapped (80-100 sim frames per wall second), so mission load, not sim time, dominates a run: 4x saves about 40%, not 75%. A chain at N>1 proves only the frames before the first render-coupled sim read (see the two findings).
-
-## Proposed check-contracts.sh rows (orchestrator only)
-
-Regeneration preserves this section by emitting it from the generator. Insert inside the real board before its closing `fi`.
-The ledger row validates schema and commit identity without requiring any recorded proof.
-The callers row requires current generated data and reasoned exceptions; neither row records a successful engine test.
-
-```bash
-run_check "verified_ledger" "py -3 tools/verified.py check"
-run_check "script_callers" "py -3 tools/callers.py --check"
-```

@@ -25,8 +25,8 @@ answers "where am I and where do I look".
 | `HostServices/`, `EditorBridge/`, `Viewer/` | Host service interface, editor-to-game bridge, asset viewer exe | tiny | rarely |
 | `shaders/` | GLSL (`.vert/.frag/.comp/.tesc/.tese`) incl. VK variants; deployed with the exe | ~210 | often |
 | `editor/`, `ui_editor/`, `text_tool/`, `data_tools/` | Map editor (`EditRel`), UI editor, string tool, makefst/pak/aseconv | ~260 | rarely |
-| `scripts/` | Python/bash: `check-*.py` contract rows, `run_smoke.py`, `deploy_payload.py`, bootstrap | ~330 | often |
-| `tools/` | `repo_intel/`, `visual_verify/`, harness builder, Tracy compare, asset pipeline | ~890 | often |
+| `scripts/` | Python/bash: build setup, release packing, `check-*.sh` contract rows | ~160 | sometimes |
+| `tools/` | Asset cookers, mod and mech importers, asset viewer, launcher. The maintainers' test and deploy tools are not in this repository (`tools/TOOLKIT`) | ~700 | often |
 | `tests/` | pytest, doctest, visual goldens (`tests/visual/goldens/reset-50331d5`), smoke fixtures | ~2700 | sometimes |
 | `docs/` | Design/handoff/reference docs (`docs/archive/` is dead history) | many | sometimes |
 | `data/`, `res/`, `mods/`, `examples/`, `run/` | Game data/config, resource DLL, mod samples, run helpers | mixed | rarely |
@@ -85,15 +85,14 @@ Islands share color/depth/GBuffer via `vulkan_shared_scene_color.cpp`, `vulkan_s
 | HUD / UI | `gos_RendererFlushHUDBatch` in `gameos_graphics.cpp`; `code/missiongui.cpp`, `gui/`, `GuiRuntime/` |
 | Camera | `code/gamecam.cpp`, `mclib/camera.cpp`, `mclib/camera_frustum_math.h` |
 | AI / brains / ABL | `code/brain_tactic_select.cpp`, `code/ablmc2.cpp`, `mclib/ablexec.cpp` |
-| Gates / env vars | `RenderCore/RendererFeatureRegistry.h`, `docs/tier1_env_vars.md`, `docs/flags.auto.yaml`, `repo_query.py env --domain X` |
+| Gates / env vars | `RenderCore/RendererFeatureRegistry.h`, `docs/tier1_env_vars.md`, `docs/flags.auto.yaml` |
 | GL/VK contracts | `RenderCore/vulkan_contract.h`, `RenderCore/RenderPassContract.h`, `scripts/check-contracts.sh` |
-| Build / deploy | `docs/BUILD-WIN.md`, `docs/linux-build.md`, `scripts/configure_ninja.py`, `scripts/ninja_build.py`, `scripts/deploy_payload.py` |
-| Smoke tests | `scripts/run_smoke.py` (tier1 = mc2_01/03/10/17/24), `GameOS/gameos/gos_smoke.cpp` |
-| Offline checks | `scripts/check-contracts.sh`, `tools/build_contract_harnesses.py --run --unit`, `scripts/tests/` |
-| Visual captures / A-B | `tools/visual_verify/ab.py`, `tools/visual_verify/capture.py`, `GameOS/gameos/gos_visual_capture.cpp`, `docs/visual-verify.md` |
-| Perf | `tools/tracy_capture_compare.py`, `docs/tracy-harness.md` |
+| Build / deploy | `docs/BUILD-WIN.md`, `docs/linux-build.md`, `scripts/configure_ninja.py` |
+| Smoke tests | `GameOS/gameos/gos_smoke.cpp`; the runner is a maintainers' tool, not in this repository |
+| Offline checks | `tests/unit/` (command in `README.md`, "Offline checks") |
+| Visual captures / A-B | `GameOS/gameos/gos_visual_capture.cpp`, `docs/visual-verify.md` |
+| Perf | `docs/tracy-harness.md` |
 | GPU debugging | RenderDoc in-app capture (`GameOS/gameos/gos_rdoc_capture.h`), `MC2_DEBUG_VIEW=N` |
-| Repo intel (use before grepping) | `tools/repo_intel/repo_query.py` (`preflight`, `env`, `binding`), `tools/repo_intel/grep_tool.py`, `gate_status.py` |
 | Mods / data | `docs/modding-guide.md`, `mclib/anim_override_registry.cpp`, `docs/asset-pipeline.md` |
 | Dev loop without relaunch | `docs/dev-shell.md`, `Platform/win32/DevShell.cpp` |
 | Latest status | memory `HANDOFF-2026-10-08b-vk-parity.md`, `docs/known_issues.md` |

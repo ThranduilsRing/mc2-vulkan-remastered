@@ -136,7 +136,7 @@ Build on a Linux filesystem (under WSL, use ext4, not `/mnt/c`). `bash scripts/c
 
 ### Linux and macOS status
 
-- Linux x86-64: native Vulkan build, run on the Linux box for the unit, determinism, save/load and smoke rows. The beta tarball recipe is in [docs/RELEASE-PROCESS.md](docs/RELEASE-PROCESS.md) section 3b. Settings, saves, caches and logs follow the XDG directories (`~/.config`, `~/.local/share`, `~/.cache`, `~/.local/state` under `mechcommander2`).
+- Linux x86-64: native Vulkan build. There is no Linux build of 0.2.0; the last one is 0.1.4. The beta tarball recipe is in [docs/RELEASE-PROCESS.md](docs/RELEASE-PROCESS.md) section 3b. Settings, saves, caches and logs follow the XDG directories (`~/.config`, `~/.local/share`, `~/.cache`, `~/.local/state` under `mechcommander2`).
 - macOS Apple Silicon (arm64): native Vulkan build through Mesa KosmicKrisp (Vulkan on Metal), run on an M1 MacBook Air. Build steps are in [docs/macos-build.md](docs/macos-build.md). The scene render scale defaults to 1.0 like every platform (lower it in the graphics options for an M1). The engine zip is unsigned and not notarized, and Intel Macs are not supported.
 - Saves, replays and multiplayer are same-platform for now: Windows, Linux and macOS simulation chains are pinned separately.
 
@@ -145,8 +145,11 @@ Build on a Linux filesystem (under WSL, use ext4, not `/mnt/c`). `bash scripts/c
 None of these launch the game:
 
 ```bash
-cmake --build build64-ninja --target check   # builds and runs the C++ unit tests
+cmake -S tests/unit -B build64-tests -G "Visual Studio 17 2022" -A x64
+cmake --build build64-tests --config RelWithDebInfo --target check   # builds and runs the C++ unit tests
 ```
+
+For Linux see [docs/linux-build.md](docs/linux-build.md).
 
 The maintainers' test and deploy tools are not in this repository ([tools/TOOLKIT](tools/TOOLKIT)).
 
