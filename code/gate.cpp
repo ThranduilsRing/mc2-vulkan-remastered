@@ -757,6 +757,7 @@ long Gate::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultiplayChunk)
 {
 	if (!shotInfo)
 		return(NO_ERR);
+	IncomingHitAssist assist(this, shotInfo);	// ACCESS-12 DamageTaken, once per delivered hit
 
 	if (addMultiplayChunk)
 		MPlayer->addWeaponHitChunk(this, shotInfo);

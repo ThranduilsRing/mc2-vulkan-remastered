@@ -259,6 +259,7 @@ long GroundVehicle::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultipl
 
 	if (!shotInfo)
 		return(NO_ERR);
+	IncomingHitAssist assist(this, shotInfo);	// ACCESS-12 DamageTaken, once per delivered hit
 
 	printHandleWeaponHitDebugInfo(shotInfo);
 
@@ -651,6 +652,8 @@ long GroundVehicle::fireWeapon (GameObjectPtr target, float targetTime, long wea
 			weaponFX = ObjectManager->createWeaponBolt(effectType);
 			if (!weaponFX) 
 			{
+				// No projectile to carry the salvo: the target takes the damage of the missiles that hit.
+				curShotInfo.damage = dmgDone;
 				if (target)
 					target->handleWeaponHit(&curShotInfo, MPlayer != nullptr);
 				else if (targetPoint) 

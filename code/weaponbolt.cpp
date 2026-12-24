@@ -827,6 +827,8 @@ void WeaponBolt::finishNow (void)
 											nullptr,(targetPosition ? *targetPosition : position),
 											areaDmg,
 											(static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectRad);
+			// Every neighbour takes the DamageTaken assist once, as this weapon's hit; the located target is excluded from the blast.
+			if (explosion) explosion->hitAttackerWID = weaponShot.attackerWID;
 			deliverAimedAreaHit(explosion);
 		}
 

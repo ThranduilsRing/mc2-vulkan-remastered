@@ -84,6 +84,9 @@ class Carnage : public GameObject
 			float				duration;
 			// Presentation only; never changes splash damage or damage ownership.
 			float lightSourceRadius = 0.0f;
+			// The weapon's attacker for a weapon's area-effect blast, read only by the ACCESS-12 DamageTaken assist on each victim (the blast's
+			// shots keep attacker 0, as stock). In memory only: a blast is tangible for one collision pass.
+			GameObjectWatchID hitAttackerWID = 0;
 
 	//-----------------
 	// member Functions
@@ -183,7 +186,7 @@ class Carnage : public GameObject
 
 			void CopyTo (CarnageData *data);
 
-			void Load (CarnageData *data);
+			void Load (CarnageData *data, GameObjectWatchID savedAttacker = 0);
 };
 
 //---------------------------------------------------------------------------
