@@ -101,6 +101,7 @@ public:
 		lastMech_ = nullptr;
 		scroll_.clear();
 		note_.clear();
+		mapMission_.clear();   // the load window shows the same map and frees it when it closes
 		auto* ld = LogisticsData::instance;
 		if ( name_ != "result" )
 		{
