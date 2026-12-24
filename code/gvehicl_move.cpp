@@ -179,7 +179,7 @@ bool GroundVehicle::pivotTo (void) {
 			}
 			control.settings.groundVehicle.throttle = 0;
 			float relFacingToTarget = relFacingTo(targetPosition);
-			float fireArc = getFireArc();
+			float fireArc = isTurnOrder(*pilot->getCurTacOrder()) ? TURN_ORDER_ARC - 1.0f : getFireArc();
 			if ((relFacingToTarget < -fireArc) || (relFacingToTarget > fireArc)) 
 			{
 				float turnRate = -relFacingToTarget;

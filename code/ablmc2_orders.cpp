@@ -4,6 +4,7 @@
 #include "abl_script_events.h"
 #include "mc2fmt.h"
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 #include <span>
 
@@ -554,5 +555,48 @@ void execCoreEject (void) {
 	if (CurWarrior)
 		result = CurWarrior->coreEject();
 
+	ABLi_pushInteger(result);
+}
+
+void execOrderUnitTurnTo (void) {
+
+	//	Turn a standing unit to a heading. The order ends when it faces it, or when the unit has a target to fight.
+	//		PARAMS:	integer unit, real heading in degrees (the unit's own rotation)
+	//		RETURN: integer		tacorder result code
+
+	MechWarriorPtr pilot = getSteerablePilot(ABLi_popInteger());
+	const float heading = ABLi_popReal();
+
+	long result = TACORDER_FAILURE;
+	if (pilot && pilot->getVehicle() && std::isfinite(heading) && !ABLi_getSkipOrder()) {
+		glm::vec3 ahead(0.0f, -1.0f, 0.0f);	// as GameObject::getRotationVector
+		Rotate(ahead, -heading);
+		const glm::vec3 point = pilot->getVehicle()->getPosition() + ahead * 1000.0f;
+		if (fabs(pilot->getVehicle()->relFacingTo(point)) <= TURN_ORDER_ARC)
+			result = TACORDER_SUCCESS;	// faces it already
+		else
+			result = pilot->orderAttackPoint(false, ORDER_ORIGIN_COMMANDER, point, ATTACK_NONE,
+				std::to_underlying(ATTACKMETHOD_RANGED), FIRERANGE_OPTIMAL, TACORDER_PARAM_NONE);
+	}
+	ABLi_pushInteger(result);
+}
+
+void execOrderUnitShootPoint (void) {
+
+	//	Shoot at a point from where the unit stands, until it gets another order.
+	//		PARAMS:	integer unit, real[3] point
+	//		RETURN: integer		tacorder result code
+
+	MechWarriorPtr pilot = getSteerablePilot(ABLi_popInteger());
+	float* coordList = ABLi_popRealPtr();
+
+	long result = TACORDER_FAILURE;
+	if (s_ablArgGuard && !coordList)
+		abl_arg_guard_log("execOrderUnitShootPoint", "coordList");
+	else if (pilot && pilot->getVehicle() && !ABLi_getSkipOrder()) {
+		const glm::vec3 point(coordList[0], coordList[1], coordList[2]);
+		result = pilot->orderAttackPoint(false, ORDER_ORIGIN_COMMANDER, point, ATTACK_TO_DESTROY,
+			std::to_underlying(ATTACKMETHOD_RANGED), FIRERANGE_OPTIMAL, TACORDER_PARAM_NONE);
+	}
 	ABLi_pushInteger(result);
 }

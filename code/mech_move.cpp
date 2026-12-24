@@ -236,7 +236,7 @@ bool BattleMech::pivotTo (void) {
 			
 			appearance->setGestureGoal(MECH_STATE_STANDING);
 			control.settings.mech.throttle = 100;
-			float fireArc = getFireArc();
+			float fireArc = isTurnOrder(*pilot->getCurTacOrder()) ? TURN_ORDER_ARC - 1.0f : getFireArc();
 			if ((relFacingToTarget < -fireArc) || (relFacingToTarget > fireArc)) {
 				float turnRate = -relFacingToTarget;
 				float maxRate = tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)] * frameLength;

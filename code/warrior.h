@@ -549,6 +549,14 @@ struct _StaticMechWarriorData
 	int32_t curEventTrigger;
 }; using StaticMechWarriorData = _StaticMechWarriorData;
 
+// Script orderUnitTurnTo: an attack-point order of type none faces attackParams.targetPoint and shoots nothing.
+// It ends this close to its heading (warrior_brain.cpp), or when the unit has a target to fight (warrior_combat.cpp).
+inline constexpr float TURN_ORDER_ARC = 3.0f;	// degrees
+
+inline bool isTurnOrder (const TacticalOrder& order) {
+	return(order.code == TACTICAL_ORDER_ATTACK_POINT && order.attackParams.type == ATTACK_NONE);
+}
+
 class MechWarrior {
 
 	protected:
@@ -1631,6 +1639,16 @@ class MechWarrior {
 			situationOrders.fireRange = range;
 		}
 
+		// True: picks no target itself (script setUnitAutoTarget).
+		bool getSituationUponFireOnly (void) {
+			return(situationOrders.uponFireOnly);
+		}
+
+		void setSituationUponFireOnly (bool uponFireOnly) {
+			situationOrders.uponFireOnly = uponFireOnly;
+		}
+
+		// Percent of the normal rate of fire (script setUnitAttackRate); -1 = never set.
 		float getSituationFireOdds (void) {
 			return(situationOrders.fireOdds);
 		}

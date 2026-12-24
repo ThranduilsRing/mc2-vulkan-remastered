@@ -255,6 +255,15 @@ static void logAblFunctionTableCapacity (void)
 void addUnitSteeringFunctions (void) {
 
 	ABLi_addFunction("setunitgunnery",        false, "ii",     "i", execSetUnitGunnery);
+	ABLi_addFunction("getunitdamage",         false, "i",      "i", execGetUnitDamage);
+	ABLi_addFunction("getunitdmgpts",         false, "i",      "i", execGetUnitDmgPts);
+	ABLi_addFunction("setunitattackrate",     false, "ii",     "i", execSetUnitAttackRate);
+	ABLi_addFunction("setunitautotarget",     false, "ib",     "i", execSetUnitAutoTarget);
+	ABLi_addFunction("setunitattackradius",   false, "ir",     "i", execSetUnitAttackRadius);
+	ABLi_addFunction("setunittargetpriority", false, "iiiiii", "i", execSetUnitTargetPriority);
+	ABLi_addFunction("setunitsensorvisible",  false, "ib",     "i", execSetUnitSensorVisible);
+	ABLi_addFunction("orderunitturnto",       false, "ir",     "i", execOrderUnitTurnTo);
+	ABLi_addFunction("orderunitshootpoint",   false, "iR",     "i", execOrderUnitShootPoint);
 }
 
 void initABL (void) {
