@@ -568,7 +568,7 @@ struct FsRun {
         void setEnvironmentFullscreen(bool on) { run.envFull = on; }
         void log(const char*, unsigned, unsigned, const fsm::FsResult&) {}
     };
-    static void hook(unsigned rw, unsigned rh, unsigned dw, unsigned dh) {   // prefs.cpp onModeFailure
+    static void hook(unsigned rw, unsigned rh, unsigned dw, unsigned dh) {   // prefs.cpp modeFailureHook
         ++current->reports;
         prefs.onModeFailure(rw, rh, dw, dh, &FsRun::saveSize);
     }
@@ -876,8 +876,8 @@ TEST_CASE("FullscreenRes/the game wires the tested controller and hook: the rend
     CHECK(has(sourceOf("GameOS/gameos/gameos_graphics_draw.cpp"), "if (!fullscreenOk) Environment.fullScreen = graphics::is_window_fullscreen(win_h_) ? 1 : 0;"));
     const std::string prefsCpp = sourceOf("code/prefs.cpp");
     const std::string apply = bodyOf(prefsCpp, "int CPrefs::applyPrefs(");
-    CHECK(apply.find("gos_SetModeFailureHook(onModeFailure)") < apply.find("soundSystem"));   // before anything that can request a mode
-    const std::string hook = bodyOf(prefsCpp, "void onModeFailure(");
+    CHECK(apply.find("gos_SetModeFailureHook(modeFailureHook)") < apply.find("soundSystem"));   // before anything that can request a mode
+    const std::string hook = bodyOf(prefsCpp, "void modeFailureHook(");
     CHECK(has(hook, "prefs.onModeFailure(refusedW, refusedH, drawW, drawH, saveSizeInRenderer);"));
     CHECK(has(prefsCpp, "void saveSizeInRenderer(unsigned w, unsigned h) { gos_SetSavedResolution(static_cast<DWORD>(w), static_cast<DWORD>(h)); }"));
     CHECK(has(apply, "handSavedSize(saveSizeInRenderer);"));   // the size every later entry applies
