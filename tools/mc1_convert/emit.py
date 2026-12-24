@@ -244,7 +244,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     for p in placements:
         z = vh[(p.cell[0] // 3) * side + p.cell[1] // 3]
         team = obj_teams.object_team(p.mc1_id, stand_ins, enemy, overrides)
-        obj_records.append((p.mc2_type, p.x, p.y, z, p.rotation, p.damage, team, -1, 0, 0))
+        obj_records.append((stand_ins.get("strengths", {}).get(str(p.mc1_id), p.mc2_type), p.x, p.y, z, p.rotation, p.damage, team, -1, 0, 0))
     template_pak = (template_root / "missions" / "mc2_01.pak").read_bytes()
     look = None
     template_fit = (template_root / "missions" / "mc2_01.fit").read_bytes()

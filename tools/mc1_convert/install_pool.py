@@ -232,6 +232,40 @@ def set_vehicle_loadouts(pak: Path, profiles: dict[str, str], stand_ins: dict, p
     return sorted(done.values())
 
 
+# Buildings, trees-as-buildings, turrets and gates. A type the engine knows by its number (walls, bridge, HQ, resource building) cannot be a copy.
+STRENGTH_CLASSES = (1, 18, 21, 22)
+FIXED_TYPES = {26, 125, 152, 154, 156, 158, 160, 161, 162, 202, 204, 206, 231, 232, 233, 286, 287, 288, 357, 607, 636, 637}
+
+
+def add_strengths(pak: Path, mc1_pak: Path, stand_ins: dict) -> dict[str, int]:
+    """Many MC1 buildings share a stand-in, but each has its own strength: append one copy of the stand-in per strength it lacks.
+    Returns {"strength:<MC1 object id>": the copy's id}, which goes into the pool map. Run after set_object_values."""
+    import re
+    import zlib
+
+    from tools.pak_append import ST_RAW, PacketRecord, make_zlib_payload, read_packets, write_pak
+    line = rb"(?m)^(\s*\w+\s+DmgLevel\s*=\s*)([\d.]+)"
+    packets, mc1 = read_packets(pak), read_packets(mc1_pak)
+    copies: dict[tuple[int, float], int] = {}
+    out: dict[str, int] = {}
+    for key, ours in sorted(stand_ins["objects"].items(), key=lambda kv: int(kv[0]) if kv[0].isdigit() else -1):
+        if not key.isdigit() or int(key) >= len(mc1) or ours in FIXED_TYPES or stand_ins["object_names"].get(key, ["", -1])[1] not in STRENGTH_CLASSES:
+            continue
+        p = packets[ours]
+        raw = p.payload if p.storage_type == ST_RAW else zlib.decompress(p.payload[4:])
+        theirs, have = re.search(line, mc1[int(key)].payload), re.search(line, raw)
+        if not theirs or not have or float(theirs[2]) in (0.0, float(have[2])):
+            continue
+        pair = (ours, float(theirs[2]))
+        if pair not in copies:
+            copies[pair] = len(packets)
+            text = re.sub(line, lambda m, v=pair[1]: m[1] + b"%f" % v, raw, count=1)
+            packets.append(PacketRecord(len(packets), p.storage_type, text if p.storage_type == ST_RAW else make_zlib_payload(text)))
+        out[f"strength:{key}"] = copies[pair]
+    write_pak(packets, pak)
+    return out
+
+
 def set_strike_values(pak: Path, mc1_pak: Path) -> None:
     """The large and the small strike (packets 248, 249 in both games) hit as hard and arrive as late as in MC1."""
     import re
@@ -300,6 +334,10 @@ def main() -> None:
     print(f"{len(jobs)} stand-ins added; {len(pool_map)} were already present")
     if not a.dry_run:
         print("values", set_object_values(a.install / "data/objects/object2.pak", stand_ins, load_pool_map(a.install)))
+        have = load_pool_map(a.install)
+        if not any(k.startswith("strength:") for k in have):
+            have |= add_strengths(a.install / "data/objects/object2.pak", a.mc1 / "DATA/OBJECTS/OBJECT2.PAK", stand_ins)
+            (a.install / POOL_MAP).write_text(json.dumps(have, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     if not a.dry_run:
         every = plan(used, roots, {})
         for j in every:   # stand-ins mapped by an earlier run: copy chain files that run missed (never replace one)
