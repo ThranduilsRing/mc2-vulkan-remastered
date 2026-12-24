@@ -1,7 +1,7 @@
 {
  "_doc": "Per-scenario values that the MC1 mission data does not carry, or where the owner's reference wins over the install (owner ruling 2026-12-16: follow G:/mc2-assets/ref/mc1/mis0101_original_briefing_owner_1214.webp where it differs from A:/Games/MechCommander). lance: player pilots in player-part order (the FIT's player parts keep their mechs: COM-A, FS9-W, COM-A = 85 t). max_tonnage / mission_name / resource_points override [MissionSettings]; extra_markers are reference markers with no MC1 objective (emitted as unresolved secondary objectives).",
  "mis0101": {
-  "_source": "owner reference screenshot mis0101_original_briefing_owner_1214.webp: lance Beast (Commando-A) / Hunter / Lynx, 90 t, markers 1-4 (install: 85 t, 3 objectives)",
+  "_source": "owner reference screenshot mis0101_original_briefing_owner_1214.webp: lance Beast (Commando-A) / Hunter / Lynx, 90 t, (install: 85 t)",
   "lance": [
    {
     "pilot": "PMW00051",
@@ -17,14 +17,6 @@
    }
   ],
   "mission_name": "In The Beginning",
-  "max_tonnage": 90,
-  "extra_markers": [
-   {
-    "title": "Marked Position 4",
-    "x": -1230,
-    "y": -5990,
-    "_estimate": "pixel-mapped from the reference screenshot (fable review 2.4) [ESTIMATE]; no MC1 data defines it"
-   }
-  ]
+  "max_tonnage": 90
  }
 }

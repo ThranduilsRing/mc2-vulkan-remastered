@@ -96,7 +96,7 @@ def tacmap_packet(side: int, body: list[bool], placements, cover=None) -> bytes:
                 r, c = int(y * 128), int(x * 128)
                 px[max(r - 1, 0):min(r + 2, 128), max(c - 1, 0):min(c + 2, 128)] = (165, 165, 160)      # not red: red is the enemy
     stream = io.BytesIO()
-    Image.fromarray(px).save(stream, format="TGA")
+    Image.fromarray(px).convert("RGBA").save(stream, format="TGA")   # 32 bit: the briefing refuses less (mission_init_caps.h)
     return stream.getvalue()
 
 
@@ -267,9 +267,6 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     obj_blocks = objectives.objective_blocks(mission.objectives,
                                              objectives.static_markers([mission_src, *inc.values()], anchors))
     obj_blocks = timers.add_objective_limits(obj_blocks, mission)
-    extra = settings.extra_marker_objectives(overrides, len(mission.objectives))
-    if extra:
-        obj_blocks[1] = ("Team0Objectives", [("ul", "NumObjectives", len(mission.objectives) + len(extra) // 2)])
     template_pilot = (template_root / "missions" / "warriors" / f"{stand_ins['pilots']['*']}.fit")
     converted_pilots: dict[str, str] = {}
     for w in mission.warriors:
@@ -287,7 +284,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
             paint=terrain_look_mod.overlay_paint(side, elv, dat, art))
     fit_blocks = (parts.warrior_part_blocks(mission, stand_ins, converted_pilots)
                   + [("Teams", [])] + parts.group_blocks(mission, id_plan)
-                  + obj_blocks + extra
+                  + obj_blocks
                   + [(f"Team{t}Objectives", [("ul", "NumObjectives", 0)]) for t in range(1, 8)]
                   + [(f"Player{t}", [("l", "DefaultTeam", 1 if t == 1 else 0)]) for t in range(8)]
                   + [("TacMap", [("l", "Rotate45", 1)]),

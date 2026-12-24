@@ -1,4 +1,4 @@
-"""Lane 163: [MissionSettings] name, drop limit, briefing and reference markers for converted MC1 missions."""
+"""Lane 163: [MissionSettings] name, drop limit, briefing for converted MC1 missions."""
 import types
 import unittest
 
@@ -19,7 +19,7 @@ class SettingsTest(unittest.TestCase):
         got = dict(settings.settings_fields(m, {"max_tonnage": 90, "mission_name": "In The Beginning"}, "mc1_0101", BRF))
         self.assertEqual(got["DropWeightLimit"], "90.000000")
         self.assertEqual(got["MissionName"], '"In The Beginning"')
-        self.assertTrue(got["Blurb2"].startswith('"****CLASSIFIED'))
+        self.assertTrue(got["Blurb"].startswith('"****CLASSIFIED'))
         self.assertEqual(got["Blurb2UseResourceString"], "FALSE")
 
     def test_without_override_mc1_values_and_stem(self):
@@ -51,15 +51,15 @@ class SettingsTest(unittest.TestCase):
             self.assertEqual(add_strengths(ours, mc1, table), {"strength:1": 3, "strength:2": 3, "strength:4": 4})
             self.assertEqual([float(p.payload.split()[-1]) for p in read_packets(ours)], [0, 5, 20, 13, 7])
 
-    def test_extra_marker_is_an_unresolved_secondary_objective(self):
-        blocks = dict(settings.extra_marker_objectives({"extra_markers": [{"title": "4", "x": -1230, "y": -5990}]}, 3))
-        f = {k: v for _t, k, v in blocks["Team0Objective3"]}
-        self.assertEqual((f["Priority"], f["MarkerX"], f["MarkerY"], f["DisplayMarker"]), (2, -1230.0, -5990.0, True))
-        self.assertIn("Team0Objective3Condition0", blocks)
+    def test_campaign_screen_gets_whole_sentences_of_the_story_only(self):
+        raw = b"***TITLE***%n1-Do it%n----------%n%n" + b"One sentence of the story here. " * 20 + b"%n%n**TACTICAL WARNING**%n*Turrets%n<<<<END"
+        text = settings.summary(raw)
+        self.assertTrue(250 < len(text) <= 330 and text.endswith("here."))
+        self.assertEqual(settings.summary(BRF), "Destroy Camp 'Alpha' HQ. Then leave.")
 
     def test_mis0101_reference_values(self):
         o = deploy.load_overrides("mis0101")
-        self.assertEqual((o["max_tonnage"], o["mission_name"], len(o["extra_markers"])), (90, "In The Beginning", 1))
+        self.assertEqual((o["max_tonnage"], o["mission_name"], "extra_markers" in o), (90, "In The Beginning", False))
 
 
 if __name__ == "__main__":
