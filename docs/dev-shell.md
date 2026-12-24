@@ -23,7 +23,7 @@ py -3 <repo>\tools\dev_shell\watch.py <install-dir>
 
 The three client scripts (`tools/dev_shell/`) are maintainer tools and moved out of this tree; the socket protocol below is unchanged.
 
-## One-shot commands (`tools/dev_shell/mc2_cmd.py`)
+## One-shot commands (`mc2_cmd.py`, removed 2026-12-23)
 
 | Command | What |
 |---|---|

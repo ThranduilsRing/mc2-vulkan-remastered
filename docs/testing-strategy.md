@@ -242,7 +242,7 @@ Two pieces:
    Hook seam is post `pp->endScene()` / pre HUD replay, alongside
    `VisualDiff::onFrameTick`.
 
-2. **Harness** (`scripts/renderdoc_capture.py`). Launches `mc2.exe`
+2. **Harness** (`renderdoc_capture.py`, removed 2026-12-23). Launches `mc2.exe`
    under `renderdoccmd capture -w` so RenderDoc injects `renderdoc.dll`
    into the process, then post-processes the resulting `.rdc` via
    `renderdoccmd convert -c xml`. The XML form is RenderDoc's full
@@ -371,7 +371,7 @@ sanitizer-augmented runtime.
 | 2   | `tests/unit/CMakeLists.txt`, `tests/unit/test_main.cpp`, `tests/unit/test_hashing.cpp`, `tests/unit/test_projection.cpp`, `tests/unit/test_argb_pack.cpp` | doctest harness + three example tests |
 | 3   | `GameOS/gameos/gos_visual_diff.{h,cpp}`, `tests/smoke/object_visual_diff.py`, `tests/smoke/baselines/visual-diff/` (pending green variance) | Implemented; Sketch B SUPERSEDED -- see `docs/archive/testing-strategy-engine-hooks.md` |
 | 4   | `run_smoke_asan.py` (removed 2026-12-23) (`scripts/asan_suppressions.txt` deferred -- only add if the gate emits a known false-positive) | ASAN build + single-mission smoke wrapper -- WIRED (see "Tier 4" above) |
-| 5   | `GameOS/gameos/gos_rdoc_capture.{h,cpp}`, `scripts/renderdoc_capture.py`, `3rdparty/renderdoc/renderdoc_app.h` | SHIPPED: in-process RenderDoc capture + XML diff. Sketch C superseded; see Tier 5 section above |
+| 5   | `GameOS/gameos/gos_rdoc_capture.{h,cpp}`, `renderdoc_capture.py` (removed 2026-12-23), `3rdparty/renderdoc/renderdoc_app.h` | SHIPPED: in-process RenderDoc capture + XML diff. Sketch C superseded; see Tier 5 section above |
 
 All sketches are structurally complete but not exercised. Each one calls
 out its prerequisites explicitly in its header docstring -- the most

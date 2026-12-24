@@ -121,7 +121,7 @@ Notes:
 - `tools/mc2texcook/mc2texcook.py` — single-file; presets albedo(sRGB), normal/orm/mask/emissive(UNORM).
 - `tools/mc2texcook/batch_cook.py` — batch tree cook (`--src --dst --preset --bc7 [--no-mips]`); cooks at **native** source res (no resize).
 - `tools/mc2texcook/cook_pbr_maps.py` — PBR material pack cook (albedo sRGB + normal UNORM + ORM UNORM → BC7 KTX2); target layout `gameassets/materials/<MaterialName>/`. Used for CorrugatedSteel006A.
-- `tools/mc2texcook/cook_tgl_tiers.py` — **multi-resolution tier cook** (historical; the release no longer ships a `mc2-tgl.zip` or the 256/512/1024 tree tiers, only 32/64/128) from a tgl texture zip → BC7 KTX2 into `data/tgl/<tier>`. Caps the longest edge per tier; **never upscales** (a 512 source in the 1024 tier stays 512). Example:
+- `cook_tgl_tiers.py` (removed 2026-12-23) — **multi-resolution tier cook** (historical; the release no longer ships a `mc2-tgl.zip` or the 256/512/1024 tree tiers, only 32/64/128) from a tgl texture zip → BC7 KTX2 into `data/tgl/<tier>`. Caps the longest edge per tier; **never upscales** (a 512 source in the 1024 tier stays 512). Example:
   ```
   py -3 tools/mc2texcook/cook_tgl_tiers.py \
       --zip <path-to>/<tgl-textures>.zip \
