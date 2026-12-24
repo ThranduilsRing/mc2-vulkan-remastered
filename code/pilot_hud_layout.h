@@ -76,7 +76,7 @@ inline Mw4Layout makeMw4Layout(float w, float h, int weaponRows) {
 	l.heatBox = {l.jumpBar.x - 8.0f * u - 84.0f * u, by - 30.0f * u, 84.0f * u, 30.0f * u};
 	l.throttleBar = {rx + rs + 18.0f * u, by - 170.0f * u, 26.0f * u, 170.0f * u};
 	l.speedBox = {l.throttleBar.x + 26.0f * u + 8.0f * u, by - 30.0f * u, 96.0f * u, 30.0f * u};
-	l.target = {ms, h - m - 250.0f * u, 380.0f * u, 250.0f * u};   // as big as in the original pictures
+	l.target = {ms, h - m - 250.0f * u, 330.0f * u, 250.0f * u};   // as big as in the original pictures
 	l.own = {w - ms - 330.0f * u, h - m - 330.0f * u, 330.0f * u, 330.0f * u};
 	return l;
 }
