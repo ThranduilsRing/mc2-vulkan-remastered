@@ -16,7 +16,7 @@ inline float newScaleFromAltitude(float altitude, float altitudeMin, float testM
 }
 
 // The pose of a save: tilt, rotation and the altitude Camera::init rebuilt from NewScale.
-struct SavedView {
+struct LoadedCameraPose {
 	float pitch;
 	float rotation;
 	float altitude;
@@ -26,7 +26,7 @@ struct SavedView {
 // the pose comes back, the altitude goal is the same altitude (else the next update eases it back to the preset) and the
 // tilt is applied without easing. Cam needs setRotation(glm::vec3-like), setCameraAltitudeDesired, tiltValue.
 template <class Cam, class Vec3>
-void restoreSavedView(Cam& cam, const SavedView& v)
+void restoreLoadedCameraPose(Cam& cam, const LoadedCameraPose& v)
 {
 	Vec3 rot;
 	rot.x = v.pitch;

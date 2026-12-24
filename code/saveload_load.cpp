@@ -855,9 +855,9 @@ void Mission::loadActivateAndFinalize() {
 	const glm::vec3 savedCameraPosition = eye->getPosition();
 	// activate() also resets tilt, zoom and rotation to the preset; Camera::init rebuilt them from the save.
 	const glm::vec3 savedRotation = eye->getRotation();
-	const mc2cam::SavedView savedCameraView{savedRotation.x, savedRotation.y, eye->getCameraAltitude()};
+	const mc2cam::LoadedCameraPose savedCameraView{savedRotation.x, savedRotation.y, eye->getCameraAltitude()};
 	eye->activate();
-	mc2cam::restoreSavedView<GameCamera, glm::vec3>(*eye, savedCameraView);
+	mc2cam::restoreLoadedCameraPose<GameCamera, glm::vec3>(*eye, savedCameraView);
 	eye->setPosition(savedCameraPosition,false);
 	eye->update();
 	loadProgress = 100.f;
