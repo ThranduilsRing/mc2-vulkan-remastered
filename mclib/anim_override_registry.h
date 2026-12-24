@@ -24,6 +24,25 @@ struct AnimOverrideRecord {
     //   safe relative .ase/.agl source. Duplicate key: first wins (mod merge: mod wins).
 };
 
+// 1177: manifestDir + sourceBase with exactly one '/' between them (manifestDir has no trailing
+// slash; a leading slash on the name is dropped here, the manifest guard already refuses it).
+inline std::string animOverrideJoin(std::string_view dir, std::string_view name) {
+    while (!name.empty() && (name.front() == '/' || name.front() == '\\')) name.remove_prefix(1);
+    std::string out(dir);
+    if (!out.empty() && out.back() != '/' && out.back() != '\\') out += '/';
+    out.append(name);
+    return out;
+}
+
+// 1177: mod id of a manifestDir ("mods/<id>/...") for log lines; "base" for the base data dir.
+inline std::string animOverrideModId(std::string_view dir) {
+    constexpr std::string_view prefix = "mods/";
+    if (dir.substr(0, prefix.size()) != prefix) return "base";
+    dir.remove_prefix(prefix.size());
+    const size_t end = dir.find_first_of("/\\");
+    return std::string(dir.substr(0, end));
+}
+
 class AnimOverrideRegistry {
 public:
     // Clears registry then loads from manifestPath. Returns count.
