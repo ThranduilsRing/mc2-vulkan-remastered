@@ -9,8 +9,10 @@ mis0506 is off the chain: it is converted as a standalone extra and left out of 
 from __future__ import annotations
 
 import contextlib
+import os
 import re
 import shutil
+import sys
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -98,6 +100,11 @@ def campaign_file_text(key: str, entries: list[Entry], texts: dict[str, tuple[st
     return "\r\n".join(lines) + "FITend\r\n"
 
 
+def _quiet() -> None:
+    """A helper process: its lines would land between those of the others."""
+    sys.stdout = open(os.devnull, "w")
+
+
 def convert_campaign(mc1_root: Path, keys: list[str], template_root: Path, out_missions: Path,
                      install_root: Path | None, stand_ins: dict | None = None, stock_root: Path | None = None,
                      workers: int = 1, say=lambda text: None, **look) -> list[dict]:
@@ -120,7 +127,7 @@ def convert_campaign(mc1_root: Path, keys: list[str], template_root: Path, out_m
     jobs = [((mc1_root, e.scenario, template_root, out),
              dict(look, stand_ins=stand_ins, stem=e.stem, install_root=install_root, stock_root=stock_root)) for e, out in zip(todo, outs)]
     results = []
-    with ProcessPoolExecutor(workers) if workers > 1 else contextlib.nullcontext() as pool:
+    with ProcessPoolExecutor(workers, initializer=_quiet) if workers > 1 else contextlib.nullcontext() as pool:
         futures = [pool.submit(convert_mission, *a, **kw) for a, kw in jobs] if pool else []
         try:
             for i, (e, out) in enumerate(zip(todo, outs)):
