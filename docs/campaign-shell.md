@@ -4,14 +4,21 @@ A mod may replace a screen between two missions of its solo campaign by a page o
 texts beside it. The game draws the page full screen and does what its buttons say; prices, limits and refusals stay in our logistics code
 (`code/campaign_shell.cpp`). No page = our own screen. Never used in multiplayer, in a single mission or in a career.
 
-Screens: `selection`, `briefing`, `purchase`, `mechbay`, `pilots`, and `result` (shown after a mission, before our salvage and pilot pages).
+Screens: `selection`, `briefing`, `purchase`, `mechbay`, `pilots`, and `result` (shown after a mission, before our salvage and pilot pages or in their place).
 The 'Mech lab is always ours. A page that cannot be read, or that no button leaves, is not used; the log says why (`[CAMPAIGN_SHELL]`).
 
 ## File
 
 `[Shell]`: `l Width`, `l Height` (the size all places are given in; the page keeps its shape in the middle of the window), `st Background` (picture),
 `st Font` (one of our interface fonts), `l Music` (tune number, else the mission's), `st Include` (another page whose items lie under this one's),
-`st Skip` (the screen to go to at once when only one mission can be chosen).
+`st Skip` (the screen to go to at once when only one mission can be chosen), `l Rate` (C-Bills that make one unit of the original's money: `cbills` and
+`cost` are shown divided by it, and with `Salvage` the objectives pay their points times it).
+
+`l Salvage = 1` on `result`: the page settles the mission as linear campaigns do. Every enemy 'Mech left standing is yours free of charge, new ranks are
+set, a lost mission shows the page too, and our salvage and pilot pages stay away.
+
+`start.fit` in the same folder gives a new campaign its force: in the block named like the first mission `st Unit0` (chassis file, or `first|second`),
+`l Variant0` (variant number of that chassis), `st Pilot0` (warrior file), up to 11, and `l CBills`. The units stand in the first force groups.
 
 `[Item0]`, `[Item1]`, ... without a gap, drawn in this order, each with `st Type` and `l X`, `l Y`, `l W`, `l H`:
 
@@ -37,8 +44,9 @@ entry's keys; `sel.<key>` = the same of the picked entry.
 | `missions` | missions to choose | `name`, `file`, `current` |
 | `market` | units for sale | `mech`, `chassis`, `mechfile`, `class`, `tons`, `cost`, `armor`, `speed`, `jump`, `payload`, `affordable` |
 | `units`, `bay`, `lance`, `lance:0`, `lance:4`, `lance:8` | all own units, those not deployed, the twelve places, the four of one force group | as `market`, and the pilot's |
-| `pilots`, `flown` | pilots to choose, pilots of the last mission | `pilot`, `pilotfile`, `rank`, `gunnery`, `piloting`, `kills`, `mech` |
-| `objectives` | the mission's objectives | `name`, `number`, `primary`, `reward`, `done` |
+| `pilots`, `flown` | pilots to choose, pilots of the last mission | `pilot`, `pilotfile`, `rank`, `gunnery`, `piloting`, `kills`, `mech`, `dead` |
+| `objectives` | the mission's objectives; on `result` an entry with only `secondary` stands before the first secondary one | `name`, `number`, `primary`, `reward`, `done` |
+| `salvage` | 'Mechs won in the last mission (`Salvage = 1`) | as `market` |
 
 All have `selected`.
 

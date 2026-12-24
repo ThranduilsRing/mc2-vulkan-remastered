@@ -39,6 +39,7 @@ class MissionResults
 		void render();
 
 		void begin();
+		bool beginLost();	// a lost mission: the campaign's own result page, false = it has none
 		void end();
 		bool isDone(){ return bDone; }
 

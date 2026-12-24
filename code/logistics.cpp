@@ -272,7 +272,7 @@ void Logistics::start (long startMode)
 			}
 			else if ( !justStartMission )
 			{
-				missionResults->bDone = true;
+				if ( !missionResults->beginLost() ) missionResults->bDone = true;
 				logisticsState = log_RESULTS;
 			}
 			else

@@ -62,6 +62,16 @@ MissionResults::~MissionResults()
 	pPilotScreen = nullptr;
 }
 
+bool MissionResults::beginLost()
+{
+	pShellScreen = mc2::shell::open( "result", true );
+	if ( !mc2::shell::settles( pShellScreen.get() ) ) { pShellScreen.reset(); return false; }
+	shellFrames = 0;
+	pShellScreen->begin();
+	bDone = false;
+	return true;
+}
+
 void MissionResults::begin()
 {
 	afterWin = true;	// begin runs only after a win (Logistics::update, log_MISSION)
@@ -78,6 +88,7 @@ void MissionResults::begin()
 		{
 			pShellScreen->begin();
 			bDone = false;   // still set by the mission before when this campaign has no screen of ours here
+			if ( mc2::shell::settles( pShellScreen.get() ) ) return;
 		}
 		char path[256];
 		FitIniFile file;

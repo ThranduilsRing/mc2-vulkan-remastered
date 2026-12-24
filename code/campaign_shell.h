@@ -28,6 +28,8 @@ struct Item
 struct Page
 {
 	long width = 640, height = 480, music = -1;
+	long rate = 1;                          // C-Bills that make one unit of the original's money
+	bool salvage = false;                   // result: the page settles the mission itself, our salvage and pilot pages stay away
 	std::string background, skip, include, font = "roboto";
 	std::vector<Item> items;
 };
@@ -111,6 +113,8 @@ template <class File> bool readPage( File& f, Page& page, std::string& why )
 	page.width = f.num( "Width", 640 );
 	page.height = f.num( "Height", 480 );
 	page.music = f.num( "Music", -1 );
+	page.rate = std::clamp( f.num( "Rate", 1 ), 1L, 1000L );
+	page.salvage = f.num( "Salvage", 0 ) != 0;
 	page.background = f.str( "Background" );
 	page.skip = f.str( "Skip" );
 	page.include = f.str( "Include" );
@@ -138,7 +142,9 @@ template <class File> bool readPage( File& f, Page& page, std::string& why )
 }
 
 // The screen `name` of the running solo campaign's mod; null when the mod brings none (then ours is used) or its file is bad (logged).
-std::unique_ptr<LogisticsScreen> open( std::string_view name );
+std::unique_ptr<LogisticsScreen> open( std::string_view name, bool lost = false );
+bool settles( const LogisticsScreen* page );   // a result page with Salvage = 1: nothing of ours follows it
+void grantStart();                             // units, pilots and money of data/ui/shell/start.fit, block [<first mission>]
 // A page must have a button that leaves it: `next` on the result page, `launch`, `mainmenu` or `go:` on the others.
 inline bool hasWayOut( const Page& page, bool result )
 {

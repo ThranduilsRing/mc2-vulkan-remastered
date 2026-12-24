@@ -9,6 +9,7 @@ LogisticsData.cpp			: Implementation of the LogisticsData component.
 #include "Platform/FileSystem.hpp"
 #include "logisticsdata_internal.h"
 #include "icon_registry.h"
+#include "campaign_shell.h"
 #include "mc2fmt.h"
 #include "encyclopedia_lists.h"
 #ifndef VIEWER
@@ -114,7 +115,7 @@ void LogisticsData::publishRules() const
 }*/
 
 
-bool				LogisticsData::startNewCampaign( mc2::czstring fileName )
+bool				LogisticsData::startNewCampaign( mc2::czstring fileName, bool ownStart )
 {
 	// A missing or unreadable campaign file is reported and refused BEFORE any state is cleared; it used to be a STOP (fatal).
 	ActivateCampaignMod(fileName);
@@ -192,6 +193,9 @@ bool				LogisticsData::startNewCampaign( mc2::czstring fileName )
 
 	setCurrentMission( missionNames[0] );
 	campaignChosen = true;
+#ifndef VIEWER
+	if ( ownStart ) mc2::shell::grantStart();	// the force and money the campaign's mod starts with
+#endif
 	MC2_LOG(Core, Info, "[LOGISTICS_START v1] campaign={} mission={} cbills={} owned={} logistics={}", fileName, missionNames[0],
 		getCBills(), inventory.size(), skipLogistics() ? 0 : 1);
 
