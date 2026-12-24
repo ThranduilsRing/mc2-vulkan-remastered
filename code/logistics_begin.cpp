@@ -253,9 +253,11 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 		}
 		else // gotta update pilot availability
 		{
-			long count = 256;
-			LogisticsPilot* pilots[256];
-			LogisticsData::instance->getPilots( pilots, count );
+			// More than 256 pilots (a mod's pilots.csv) left the array unfilled and the loop below read 256 garbage pointers.
+			std::vector<LogisticsPilot*> pilots( std::max( 256, LogisticsData::instance->getPilotCount() ) );
+			long count = static_cast<long>( pilots.size() );
+			if ( LogisticsData::instance->getPilots( pilots.data(), count ) != 0 )
+				count = 0;
 
 			for ( int i = 0; i < count; i++ )
 			{
