@@ -30,6 +30,23 @@ inline std::set<std::string> files(const std::filesystem::path& root, std::strin
     }
     return result;
 }
+// Every pack the mod.json of `id` asks for, and what those ask for.
+inline void needs(const std::filesystem::path& root, std::string_view id, std::set<std::string>& out) {
+    std::ifstream stream(root / id / "mod.json");
+    const auto json = nlohmann::json::parse(stream, nullptr, false);
+    if (json.is_object() && json.contains("dependencies") && json["dependencies"].is_array())
+        for (const auto& dep : json["dependencies"]) if (dep.is_string())
+            if (const auto ids = split(dep.get<std::string>()); ids.size() == 1 && out.insert(ids.front()).second) needs(root, ids.front(), out);
+}
+// A pack of units: it says so, or it has a unit definition or an object table besides the weapon and effect tables.
+inline bool addsUnits(const nlohmann::json& manifest, const std::set<std::string>& files) {
+    if (manifest.contains("capabilities") && manifest["capabilities"].is_array())
+        for (const auto& c : manifest["capabilities"]) if (c == "package_chassis") return true;
+    return std::any_of(files.begin(), files.end(), [](std::string_view f) {
+        return f.starts_with("data/defs/units/") ||
+               (f.starts_with("data/objects/") && f.ends_with(".csv") && !f.ends_with("/compbas.csv") && !f.ends_with("/effects.csv"));
+    });
+}
 inline std::vector<Addon> catalogue(const std::filesystem::path& root) {
     std::vector<Addon> out;
     std::error_code ec;
@@ -38,8 +55,7 @@ inline std::vector<Addon> catalogue(const std::filesystem::path& root) {
         const auto id = it->path().filename().string();
         // Worked examples, imported rosters and graphics are not player gameplay choices. The MC2X/MCO
         // compatibility bases stay listed: the player picks them as "MC2X/MCO mechs and models" for a stock campaign.
-        if (id.starts_with("sample_") ||
-            id == "mw5_mechs" || id == "mw5-vehicles" || id == "bt2018_mechs") continue;
+        if (id.starts_with("sample_") || autoPack(id)) continue;
         if (id == "magic-brain-1.45") continue; // the AI rule owns the profile (vfs refuses to mount it as an add-on)
         if (split(id).size() != 1 || id.starts_with('.')) continue;
         std::ifstream stream(it->path() / "mod.json");
@@ -55,7 +71,8 @@ inline std::vector<Addon> catalogue(const std::filesystem::path& root) {
             json.value("radioGroup", std::string{}) == "texture-quality") continue;
         std::set<std::string> visited;
         auto keys = files(root, id, visited);
-        out.push_back({id, json.value("name", id), json.value("description", std::string{}), std::move(keys), std::vector<std::string>(visited.begin(), visited.end()), type == "dependency"});
+        const bool units = addsUnits(json, keys);
+        out.push_back({id, json.value("name", id), json.value("description", std::string{}), std::move(keys), std::vector<std::string>(visited.begin(), visited.end()), type == "dependency", units});
     }
     std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
     return out;

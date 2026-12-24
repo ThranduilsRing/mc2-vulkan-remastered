@@ -9,6 +9,8 @@
 #include "logisticsmissioninfo.h"
 #undef private
 #include "game_rules.h"
+#include "campaign_choices.h"
+#include "purchase_catalog.h"
 #include "heat_model.h"
 #include "../../gui/dropdown_hit_test.h"
 #include "Gates/gate.h"
@@ -1542,4 +1544,51 @@ TEST_CASE("974 removing a roster pilot restores the automatic vehicle pilot imme
     size_t count = 0, at = 0;
     while ((at = source.find("clearRosterPilot( pIcons[i] );", at)) != std::string::npos) { ++count; ++at; }
     CHECK(count == 3); // drag, REMOVE and returning a displaced roster pilot
+}
+
+TEST_CASE("game rules: the campaign options screen: vanilla means no packs, one box per kind, needed packs stay") {
+    namespace ch = mc2::choices;
+    ch::Campaign c;
+    c.autoPacks = {"bt2018_mechs", "mw5_mechs"};
+    c.addons = {{.id = "compat-core", .name = "C", .base = true, .units = true}, {.id = "magic-ballistic-weapons", .name = "B"}, {.id = "magic-gamesys-tweaks", .name = "G"},
+                {.id = "mco-compat", .name = "M", .base = true, .units = true}, {.id = "mw4_mechs", .name = "W", .units = true}, {.id = "new-mechs", .name = "New Mechs (beta)", .units = true}};
+    const auto boxes = ch::unitBoxes(c);
+    REQUIRE(boxes.size() == 5);   // compat-core and mco-compat share one box
+    CHECK(boxes[4].name == "NEW MECHS");
+    auto g = newCampaignDefaults();
+    CHECK_FALSE(ch::isVanilla(c, g));
+    CHECK(ch::unitTick(c, g, boxes[1]) == ch::Tick::On);   // an old selection mounts BT2018 by itself
+    ch::setUnits(c, g, boxes[1], false);
+    CHECK(ch::unitTick(c, g, boxes[1]) == ch::Tick::Off);
+    CHECK(ch::unitTick(c, g, boxes[2]) == ch::Tick::On);   // MW5 keeps its state
+    CHECK(mc2::mods::dependencies("bt2018_mechs", g.mods, c.addons) == "compat-core,@chosen-packs,mw5_mechs");
+    mc2::mods::toggle(g.mods, "magic-gamesys-tweaks");
+    CHECK(ch::weaponsTick(c, g) == ch::Tick::Mixed);
+    mc2::mods::toggle(g.mods, "@infinite-money");
+    g.salvage = kSalvageScarce;
+    CHECK(ch::advancedChanges(c, g) == 2);
+    g = ch::vanilla(c);
+    CHECK(ch::isVanilla(c, g));
+    CHECK(ch::advancedChanges(c, g) == 0);
+    const auto deps = mc2::mods::dependencies("bt2018_mechs,mw5_mechs,compat-core", g.mods, c.addons);
+    CHECK(deps == "@chosen-packs");
+    for (const bool stock : {true, false}) {
+        CHECK_FALSE(mc2purchase::mountInstalledPack("bt2018_mechs", stock, deps, false));
+        CHECK(mc2purchase::mountInstalledPack("bt2018_mechs", stock, "compat-core", false));   // old saves keep it
+        CHECK(mc2purchase::mountInstalledPack("mw5_mechs", stock, "@chosen-packs,mw5_mechs", false));
+    }
+    CHECK(mc2::mods::layerSelectionDiffers("compat-core", "compat-core,@chosen-packs"));
+    // A campaign that needs a pack: ticked, locked, and still vanilla.
+    c.needs = {"mw4_mechs"};
+    CHECK(ch::unitTick(c, g, boxes[3]) == ch::Tick::On);
+    ch::setUnits(c, g, boxes[3], false);
+    CHECK(ch::unitTick(c, g, boxes[3]) == ch::Tick::On);
+    CHECK(ch::isVanilla(c, g));
+    // A running campaign from an old save: its BT2018 mechs stay, whatever is reset.
+    c.running = true;
+    g = newCampaignDefaults();
+    CHECK_FALSE(ch::canBeVanilla(c, g));
+    ch::reset(c, g);
+    CHECK(ch::unitTick(c, g, boxes[1]) == ch::Tick::On);
+    CHECK(ch::unitTick(c, g, boxes[0]) == ch::Tick::Off);
 }

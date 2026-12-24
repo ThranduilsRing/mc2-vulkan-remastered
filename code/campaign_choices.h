@@ -1,0 +1,126 @@
+#pragma once
+// The choices of the campaign options screen (code/campaign_options.cpp): VANILLA ONLY, one box per kind of unit pack, and a few gameplay boxes.
+// WHAT: pure functions over the stored rules (GameRules, its Mods list) and the installed packs. Nothing new is stored: a box reads and writes the
+// same keys as the full list. The one addition is mods::kChosenPacks in Mods, which says that BT2018 and MW5 mount only when they are named.
+#include "game_rules.h"
+#include <set>
+
+namespace mc2::choices {
+enum class Tick { Off, On, Mixed };
+
+inline constexpr std::string_view kMagicPacks[] = {"magic-ballistic-weapons", "magic-gamesys-tweaks"};
+
+struct Campaign {
+    std::vector<mc2::mods::Addon> addons;   // mods::catalogue
+    std::vector<std::string> autoPacks;     // installed packs that mount by themselves (mods::autoPack)
+    std::set<std::string> needs;            // every pack the campaign's own mod.json asks for
+    mc2::rules::GameRules base;             // the campaign as its makers shipped it
+    bool running = false;                   // a campaign in progress: the packs its mechs may come from stay
+    bool installed(std::string_view id) const {
+        return std::ranges::find(autoPacks, id) != autoPacks.end() || std::ranges::any_of(addons, [&](const auto& a) { return a.id == id; });
+    }
+};
+struct UnitBox { std::string name, help; std::vector<std::string> packs; };
+
+inline bool packOn(const Campaign& c, const mc2::rules::GameRules& g, std::string_view id) {
+    if (c.needs.contains(std::string(id)) || mc2::mods::selected(g.mods, id)) return true;
+    return mc2::mods::autoPack(id) && !mc2::mods::selected(g.mods, mc2::mods::kChosenPacks);
+}
+inline void setPack(mc2::rules::GameRules& g, std::string_view id, bool on) {
+    if (mc2::mods::selected(g.mods, id) != on) mc2::mods::toggle(g.mods, id);
+}
+// A list from before kChosenPacks mounts every pack of autoPacks: name them, so that a box can switch each one.
+inline void nameAutoPacks(const Campaign& c, mc2::rules::GameRules& g) {
+    if (mc2::mods::selected(g.mods, mc2::mods::kChosenPacks)) return;
+    setPack(g, mc2::mods::kChosenPacks, true);
+    for (const auto& id : c.autoPacks) setPack(g, id, true);
+}
+
+// MCO and MC2X mechs are the same models: one box. compat-core holds both; without it one of the two older packs does.
+inline std::vector<UnitBox> unitBoxes(const Campaign& c) {
+    const UnitBox known[] = {
+        {"MCO / MC2X MECHS", "The mechs and vehicles of the MCO and MC2X mods.", {"compat-core", "mc2x-compat", "mco-compat"}},
+        {"BATTLETECH 2018 MECHS", "The mechs of the BattleTech game of 2018.", {"bt2018_mechs"}},
+        {"MECHWARRIOR 5 MECHS", "The mechs of MechWarrior 5.", {"mw5_mechs"}},
+        {"MECHWARRIOR 4 MECHS AND VEHICLES", "The mechs and vehicles of MechWarrior 4.", {"mw4_mechs", "mw4_vehicles"}},
+        {"VEHICLES AND INFANTRY", "More vehicles, infantry and Elementals.", {"mw5-vehicles"}}};
+    std::vector<UnitBox> out;
+    std::set<std::string> taken;
+    for (const auto& box : known) {
+        UnitBox shown{box.name, box.help, {}};
+        for (const auto& id : box.packs) if (taken.insert(id).second && c.installed(id)) shown.packs.push_back(id);
+        if (!shown.packs.empty()) out.push_back(std::move(shown));
+    }
+    for (const auto& addon : c.addons) {
+        if (!addon.units || taken.contains(addon.id)) continue;
+        std::string name = addon.name.substr(0, addon.name.find(" ("));
+        for (char& ch : name) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        out.push_back({name, addon.description, {addon.id}});
+    }
+    return out;
+}
+inline bool compatBox(const UnitBox& box) { return box.packs.front() == "compat-core" || mc2::mods::compatBase(box.packs.front()); }
+inline bool needed(const Campaign& c, const UnitBox& box) { return std::ranges::any_of(box.packs, [&](const auto& id) { return c.needs.contains(id); }); }
+// Mechs of these packs can be in the company of a running campaign, and the full list never let a player switch them there either.
+inline bool fixedByStart(const Campaign& c, const UnitBox& box) { return c.running && mc2::mods::autoPack(box.packs.front()); }
+inline Tick unitTick(const Campaign& c, const mc2::rules::GameRules& g, const UnitBox& box) {
+    const auto on = std::ranges::count_if(box.packs, [&](const auto& id) { return packOn(c, g, id); });
+    if (on == 0) return Tick::Off;
+    return compatBox(box) || on == static_cast<long>(box.packs.size()) ? Tick::On : Tick::Mixed;
+}
+inline void setUnits(const Campaign& c, mc2::rules::GameRules& g, const UnitBox& box, bool on) {
+    if (needed(c, box) || fixedByStart(c, box)) return;
+    if (mc2::mods::autoPack(box.packs.front())) nameAutoPacks(c, g);
+    for (const auto& id : box.packs) setPack(g, id, on && (!compatBox(box) || id == box.packs.front()));
+}
+
+inline Tick weaponsTick(const Campaign& c, const mc2::rules::GameRules& g) {
+    int on = 0, all = 0;
+    for (const auto id : kMagicPacks) if (c.installed(id)) { ++all; on += packOn(c, g, id); }
+    return on == 0 ? Tick::Off : on == all ? Tick::On : Tick::Mixed;
+}
+inline void setWeapons(const Campaign& c, mc2::rules::GameRules& g, bool on) {
+    for (const auto id : kMagicPacks) if (c.installed(id) && !c.needs.contains(std::string(id))) setPack(g, id, on);
+}
+inline Tick aiTick(long ai) { return ai == 0 ? Tick::Off : ai == 1 ? Tick::On : Tick::Mixed; }
+
+// The campaign as shipped: its own rules, no pack it does not need.
+inline mc2::rules::GameRules vanilla(const Campaign& c) {
+    auto g = c.base;
+    g.mods = mc2::mods::kChosenPacks;
+    return g;
+}
+// The changes no box of the screen shows ("ADVANCED (3 CHANGED)").
+inline int advancedChanges(const Campaign& c, const mc2::rules::GameRules& g) {
+    int n = g.ai > 1 && g.ai != c.base.ai;
+    for (const auto& r : mc2::rules::kRules)
+        if (r.key != "AI" && r.key != "PurchaseVehicles" && r.key != "PilotOnly" && mc2::rules::getLong(g, r) != mc2::rules::getLong(c.base, r)) ++n;
+    for (const auto& r : mc2::rules::kAdvancedRules) if (mc2::rules::getLong(g, r) != mc2::rules::getLong(c.base, r)) ++n;
+    for (std::size_t i = 0; i < g.weaponRange.size(); ++i) n += g.weaponRange[i] != c.base.weaponRange[i];
+    std::set<std::string> boxed(std::begin(kMagicPacks), std::end(kMagicPacks));
+    boxed.emplace(mc2::mods::kChosenPacks);
+    for (const auto& box : unitBoxes(c)) boxed.insert(box.packs.begin(), box.packs.end());
+    for (const auto& id : mc2::mods::split(g.mods)) n += !boxed.contains(id) && !c.needs.contains(id) && (id.starts_with('@') || c.installed(id));
+    return n;
+}
+inline bool isVanilla(const Campaign& c, const mc2::rules::GameRules& g) {
+    auto rules = g;
+    rules.mods = c.base.mods;
+    if (rules != c.base) return false;
+    for (const auto& id : mc2::mods::split(g.mods)) if (id != mc2::mods::kChosenPacks && !c.needs.contains(id) && (id.starts_with('@') || c.installed(id))) return false;
+    return std::ranges::none_of(c.autoPacks, [&](const auto& id) { return !c.needs.contains(id) && packOn(c, g, id); });
+}
+// A running campaign that has BT2018 or MW5 mechs cannot give them back.
+inline bool canBeVanilla(const Campaign& c, const mc2::rules::GameRules& g) {
+    return !c.running || std::ranges::none_of(c.autoPacks, [&](const auto& id) { return !c.needs.contains(id) && packOn(c, g, id); });
+}
+// As shipped, except for the packs a running campaign cannot give back.
+inline void reset(const Campaign& c, mc2::rules::GameRules& g) {
+    auto clean = vanilla(c);
+    if (!canBeVanilla(c, g)) {
+        if (!mc2::mods::selected(g.mods, mc2::mods::kChosenPacks)) clean.mods = "-";
+        else for (const auto& id : c.autoPacks) setPack(clean, id, packOn(c, g, id));
+    }
+    g = clean;
+}
+}  // namespace mc2::choices

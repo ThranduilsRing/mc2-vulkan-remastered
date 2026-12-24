@@ -7,6 +7,7 @@
 #include <vector>
 #include "objective_text.h"
 #include "inventory_restore.h"
+#include "../mclib/campaign_mods.h"
 
 namespace mc2purchase {
 inline bool mountInstalled(std::string_view type, bool campaign, bool units) {
@@ -18,7 +19,7 @@ inline bool mountInstalled(std::string_view type, bool campaign, bool units) {
 // The imported rosters are defaults: the add-on picker hides them (campaign_mod_catalogue.h), so nothing selects them.
 inline bool mountForStock(std::string_view id, std::string_view selectedDeps) {
     if (id == "mc2-industrial-kit" || id == "mc2-vehicle-kit") return true;
-    if (id == "bt2018_mechs" || id == "mw5_mechs" || id == "mw5-vehicles") return true;
+    if (mc2::mods::autoPack(id) && !mc2::mods::selected(selectedDeps, mc2::mods::kChosenPacks)) return true;
     for (std::size_t start = 0; start <= selectedDeps.size();) {
         auto end = selectedDeps.find_first_of(",;", start);
         if (end == std::string_view::npos) end = selectedDeps.size();
@@ -37,7 +38,7 @@ inline bool mountForStock(std::string_view id, std::string_view selectedDeps) {
 inline constexpr std::string_view kRemasteredBuildingsPack = "remastered-buildings";
 inline bool mountInstalledPack(std::string_view id, bool stockMode, std::string_view selectedDeps, bool remasteredBuildings) {
     if (id == kRemasteredBuildingsPack) return remasteredBuildings || mountForStock(id, selectedDeps);
-    return !stockMode || mountForStock(id, selectedDeps);
+    return (!stockMode && !mc2::mods::selected(selectedDeps, mc2::mods::kChosenPacks)) || mountForStock(id, selectedDeps);
 }
 // The player's selection plus the packs the options select, lowest priority last (MC2_MOD_DEPS order is highest-first).
 inline std::string selectedDepsWithOptions(std::string_view selectedDeps, bool remasteredBuildings) {

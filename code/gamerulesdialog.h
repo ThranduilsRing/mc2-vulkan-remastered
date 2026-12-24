@@ -11,6 +11,7 @@
 #include <string>
 #include "logisticsdialog.h"
 #include "game_rules.h"
+#include "campaign_options.h"
 #include "ascroll.h"
 
 class GameRulesDialog : public LogisticsDialog
@@ -30,8 +31,10 @@ public:
 	virtual int handleMessage( unsigned long, unsigned long );
 
 	const mc2::rules::GameRules& rules() const { return working; }
+	// What the next new campaign and Solo Missions start from: the player's own choices, also when this campaign plays on VANILLA ONLY.
+	const mc2::rules::GameRules& remembered() const { return fromOptions ? options.chosen() : working; }
 	// The Advanced panel (range, damage, heat, Battle Value knobs; Save / Load ruleset). Opened by the ADVANCED button; callable for the screenshot harness.
-	void openAdvanced() { advancedOpen = true; advancedNotice.clear(); advancedTabWanted = 0; stockLoaded = false; }
+	void openAdvanced() { optionsOpen = false; advancedOpen = true; advancedNotice.clear(); advancedTabWanted = 0; stockLoaded = false; }
 	void openAdvancedSample();	// front-end screenshots: the Weapon ranges page with a few ranges and knobs away from stock
 	bool advancedIsOpen() const { return advancedOpen; }
 
@@ -86,6 +89,9 @@ private:
 	void drawRanges( float em );
 
 	mc2::rules::GameRules working;
+	CampaignOptions options;		// the first page for a campaign; this page is then its ADVANCED list
+	bool fromOptions = false;		// this dialog began on that page: BACK returns to it
+	bool optionsOpen = false;		// that page is up
 	static std::unique_ptr<GameRulesDialog> s_instance;
 };
 
