@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass, field
 
 from . import abl_text, actor_ids
+from .heights import LEVEL_WU
 from .naming import include_name
 
 # Ports of library isdeadorfled/NumAlive/NumDead (stock miscfunc.abx) that also count the allied groups; plus the no-op contact helper.
@@ -516,19 +517,71 @@ def rewrite_brain(src: str, includes: dict[str, str], anchors: dict | None = Non
 
 
 SPOTTER, SPOTTER_TYPE = "PV21600", 524   # MC1's AeroSpace Spotter (its type 420) and MC2's AeroSpotter
+_SPOT = """\
+function mc1SpotterCalls : boolean;
+
+	var
+		integer[64]	seen;
+		integer	count;
+		real	range;
+		real	angle;
+		real	sight;
+		real[3]	here;
+		real[3]	there;
+
+	code
+		if ((objectTypeId(CUR_OBJECT_ID) <> %d) OR (getIntegerMemory(I_PERMIT_FIGHTING) <> YES) OR
+			(getIntegerMemory(I_TACTIC) <> TACTIC_CALL_STRIKE) OR (getIntegerMemory(I_INTEGER_A) == 2)) then
+			return(FALSE);
+		endif;
+		count = getContacts(seen, CT_ENEMY + CT_LOS, CS_DISTANCE);
+		if (count <= 0) then
+			return(FALSE);
+		endif;
+		selectContact(1, seen[0]);
+		getContactRelativePosition(range, angle);
+		getObjectPosition(CUR_OBJECT_ID, here);
+%s		if ((range < 0.0) OR (range > sight) OR (range > getRealMemory(R_ENGAGE_RADIUS))) then
+			return(FALSE);
+		endif;
+		getObjectPosition(seen[0], there);
+		orderWait(0.0, FALSE);
+		setTarget(CUR_OBJECT_ID, seen[0]);
+		callStrikeEx(0, -1, there[0], there[1], -1.0, TRUE, 6.0);
+		if (angle > 0.0) then
+			angle = angle - 180.0;
+		else
+			angle = angle + 180.0;
+		endif;
+		getRelativePositionToObject(CUR_OBJECT_ID, angle, 100.0, 2, there);
+		orderMoveTo(there, RUN);
+		setIntegerMemory(I_INTEGER_A, 2);
+		return(TRUE);
+
+endfunction;
+
+"""
 
 
-def spotter(brain: str) -> str:
-    """MC1's default for a spotter (orders.abx, by the type number, which is another one here): run up to 75 m, call one small strike,
-    run away. Before the brain's own settings; other units with the same brain are left alone."""
+def spotter(brain: str, sight_tiles: list[int]) -> str:
+    """MC1's default for a spotter (orders.abx, by the type number, which is another one here): run up, call one small strike, run away.
+    MC1 goes up to 75 m; here it calls from as far as it sees (owner 12-24). sight_tiles: MC1's sight by ground level.
+    Before the brain's own settings; other units with the same brain are left alone."""
+    sight, last = "", None
+    for level, tiles in enumerate(sight_tiles[:33]):
+        if tiles != last:
+            value = f"sight = {tiles * 25}.0;"
+            sight += f"\t\tif (here[2] > {(level - 1) * LEVEL_WU + 0.5}) then\n\t\t\t{value}\n\t\tendif;\n" if last else f"\t\t{value}\n"
+            last = tiles
     lines = ("if (objectTypeId(CUR_OBJECT_ID) == %d) then" % SPOTTER_TYPE, "    setIntegerMemory(I_TACTIC,TACTIC_CALL_STRIKE);",
              "    setIntegerMemory(I_IDENTIFY_CONTACTS,YES);", "    setIntegerMemory(I_MOVE_TO_ENGAGE,YES);",
              "    setRealMemory(R_ENGAGE_RADIUS,700.0);", "    setRealMemory(R_DISENGAGE_RADIUS,700.0);",
              "    setRealMemory(R_ATTACK_RANGE,150.0);", "endif;")
     out, n = re.subn(r'(?im)^([ \t]*)#include_\s*"ubinit\.abi"[ \t]*$', lambda m: "\n".join([m[0], *(m[1] + x for x in lines)]), brain.replace("\r\n", "\n"))
-    if n != 1:
-        raise ValueError(f"spotter brain: {n} times ubinit.abi")
-    return out
+    out, calls = re.subn(r"(?im)^([ \t]*)initOrders\s*;", r"\g<0>\n\1if (mc1SpotterCalls) then\n\1    return(1);\n\1endif;", out)
+    if (n, calls) != (1, 1):
+        raise ValueError(f"spotter brain: {n} times ubinit.abi, {calls} times initOrders")
+    return _inject_helpers(out, _SPOT % (SPOTTER_TYPE, sight))
 
 
 def rewrite_include(src: str, anchors: dict, includes: dict[str, str],

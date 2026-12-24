@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import abl_rewrite, abl_text, actor_ids, content, deploy, drive, heights, move, naming, objectives, obj_teams, parts, pilots, settings, tiles, timers, vehicle_types, water
+from . import abl_rewrite, abl_text, actor_ids, content, deploy, drive, heights, move, naming, objectives, obj_teams, parts, pilots, ranges, settings, tiles, timers, vehicle_types, water
 from . import terrain_look as terrain_look_mod
 from .dat import read_dat
 from .elv import read_elv
@@ -237,7 +237,8 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
         new = naming.brain_name(b)
         out, rep = abl_rewrite.rewrite_brain(src, {}, anchors, id_plan)
         report_abl["brains"][b] = rep
-        out = abl_rewrite.spotter(out) if b in spotter_brains else out
+        if b in spotter_brains:
+            out = abl_rewrite.spotter(out, ranges.sight_table(_read_text(mfst, ranges.NAME), None))
         (out_missions / "warriors" / f"{new}.abl").write_text(out, encoding="latin-1", newline="\n")
 
     # terrain, objects, movement
