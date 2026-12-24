@@ -41,10 +41,6 @@ namespace gosFX
 			BuildDefaults();
 	
 
-		bool 
-			IsDataValid(bool fix_data=false);
-
-
 		static Card__Specification*
 			Make(
 				Stuff::MemoryStream *stream,

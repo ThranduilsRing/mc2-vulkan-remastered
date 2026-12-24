@@ -38,8 +38,7 @@ float
 	void
 		Stuff::Is_Signature_Bad(const volatile Signature *p)
 	{
-        // sebi: size_t instead of int
-		if ((p) && reinterpret_cast<size_t>(p)!=Stuff::SNAN_NEGATIVE_INT32)
+		if (p != nullptr && reinterpret_cast<std::uintptr_t>(p) != InvalidDebugAddress)
 		{
 			Verify(!(reinterpret_cast<size_t>(p) & 3));
 			if (p->mark == Signature::Destroyed)
@@ -51,10 +50,4 @@ float
 			PAUSE(("Bad object pointer: %x", p));
 	}
 
-#endif
-
-// according to standard, placement new cannot be overridden
-#if 0
-void* operator new(size_t size, void* where) noexcept
-		{Check_Pointer(where); return where;}
 #endif

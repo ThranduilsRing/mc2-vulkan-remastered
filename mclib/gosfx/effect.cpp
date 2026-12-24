@@ -249,30 +249,6 @@ void
 	m_maximumChildSeed.SetCurve(1.0f);
 }
 
-
-//------------------------------------------------------------------------------
-//
-
-bool gosFX::Effect__Specification::IsDataValid(bool fix_data)
-{
-    Check_Object(this);
-    Stuff::Scalar minv,maxv;
-    m_lifeSpan.ExpensiveComputeRange(&minv,&maxv);
-    if(minv<0.0f)
-    {
-        if(fix_data)
-        {
-            m_lifeSpan.SetCurve(1.0f);
-            PAUSE(("Warning: Curve \"lifespan\" in Effect \"%s\" Is Out of Range and has been Reset",static_cast<char *>(m_name)));
-
-        }
-        else 
-            return false;
-    }
-
-    return true;
-}
-
 //------------------------------------------------------------------------------
 //
 gosFX::Effect__Specification*

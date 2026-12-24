@@ -3,10 +3,7 @@
 //===========================================================================//
 
 #include"gosfxheaders.hpp"
-
-//'GFX#'
-static const uint32_t gosFX_fourccGFX = 0x47465823;
-
+#include"fx/fx_format.h"	// gfx_signature
 DEFINE_TIMER(gosFX, Animation_Time);
 DEFINE_TIMER(gosFX, Draw_Time);
 DWORD
@@ -112,11 +109,11 @@ int
 {
 	Check_Object(erf_stream);
 
-	int erf_signature;
-	*erf_stream >> erf_signature;
-	Verify(erf_signature == gosFX_fourccGFX);
-	int version;
-	*erf_stream >> version;
+	std::uint32_t signature = 0;
+	erf_stream->ReadBytes(&signature, sizeof signature);
+	Verify(signature == mc2::fx::gfx_signature);
+	std::int32_t version = 0;
+	erf_stream->ReadBytes(&version, sizeof version);
 	if (version > CurrentGFXVersion)
 		STOP(("Application must be rebuilt to use this version of GFX data"));
 	return version;
@@ -128,7 +125,5 @@ void
 	gosFX::WriteGFXVersion(Stuff::MemoryStream *erf_stream)
 {
 	Check_Object(erf_stream);
-    // sebi TODO: int strtoint(char[4]); aka MAKE_FOURCC
-	//*erf_stream << 'GFX#' << static_cast<int>(CurrentGFXVersion);
-	*erf_stream << gosFX_fourccGFX << static_cast<int>(CurrentGFXVersion);
+	*erf_stream << mc2::fx::gfx_signature << std::int32_t{CurrentGFXVersion};
 }

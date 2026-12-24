@@ -13,8 +13,6 @@
 #undef Cast_Pointer
 #undef Cast_Object
 #undef Mem_Copy
-#undef Str_Copy
-#undef Str_Cat
 #undef Spew
 
 #undef USE_EVENT_STATISTICS      // event statistics
@@ -31,7 +29,9 @@
 		if (Stuff::ArmorLevel>0 && (c)) SPEW((0, #c));\
 	} while(0)
 
-#define Check_Pointer(p) Verify((p) && reinterpret_cast<size_t>(p)!=Stuff::SNAN_NEGATIVE_INT32)
+#define Check_Pointer(p) \
+	Verify((p) != nullptr && \
+		reinterpret_cast<std::uintptr_t>(p) != Stuff::InvalidDebugAddress)
 
 template <class T> T
 	Cast_Pointer_Function(T p)
@@ -43,37 +43,24 @@ template <class T> T
 
 #define Cast_Pointer(type, ptr) Stuff::Cast_Pointer_Function(reinterpret_cast<type>(ptr))
 
-#define abs_generic(x) ((x<0) ? -(x) : (x))
-
+// True when two blocks of length bytes share no byte. Blocks that touch are apart, and so are empty ones.
+inline bool
+	Are_Blocks_Apart(const void* first, const void* second, size_t length)
+{
+	// Integer addresses avoid subtracting pointers belonging to different allocations.
+	const auto firstAddress = reinterpret_cast<std::uintptr_t>(first);
+	const auto secondAddress = reinterpret_cast<std::uintptr_t>(second);
+	const auto separation = firstAddress >= secondAddress
+		? firstAddress - secondAddress : secondAddress - firstAddress;
+	return length <= separation;
+}
 #define Mem_Copy(destination, source, length, available)\
 	do {\
 		Check_Pointer(destination);\
 		Check_Pointer(source);\
 		Verify((length) <= (available));\
-		Verify(\
-			abs_generic(\
-				reinterpret_cast<char*>(destination)\
-				 - reinterpret_cast<const char*>(source)\
-			) >= length\
-		);\
+		Verify(Stuff::Are_Blocks_Apart(destination, source, length));\
 		memcpy(destination, source, length);\
-	} while (0)
-
-#define Str_Copy(destination, source, available)\
-	do {\
-		Check_Pointer(destination);\
-		Check_Pointer(source);\
-		Verify((strlen(source) + 1) <= (available));\
-		Verify(abs_generic(destination - source) >= (strlen(source) + 1));\
-		strcpy(destination, source);\
-	} while (0)
-
-#define Str_Cat(destination, source, available)\
-	do {\
-		Check_Pointer(destination);\
-		Check_Pointer(source);\
-		Verify((strlen(destination) + strlen(source) + 1) <= (available));\
-		strcat(destination, source);\
 	} while (0)
 
 #define Check_Signature(p) Stuff::Is_Signature_Bad(p)

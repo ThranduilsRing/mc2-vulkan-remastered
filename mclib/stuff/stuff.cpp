@@ -8,23 +8,6 @@
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 //
 void
-	Stuff::Flood_Memory_With_NAN(
-		void *where,
-		size_t how_much
-	)
-{
-	Verify(!(reinterpret_cast<size_t>(where)&3));
-	Check_Pointer(where);
-	int32_t* filler = Cast_Pointer(int32_t*, where);
-	for (int i = static_cast<int>(how_much >> 2); i; --i)
-	{
-		*filler++ = SNAN_NEGATIVE_INT32;
-	}
-}
-
-//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-//
-void
 	__cdecl Terminate_Handler()
 {
 	STOP(("Unhandled exception"));

@@ -8,27 +8,23 @@
 #pragma once
 
 #include"stuff.hpp"
-
-// sebi: armoron,hpp needs it
-namespace Stuff {
-
-	class Signature;
-	inline void Is_Signature_Bad(const volatile void* p);
-	void Is_Signature_Bad(const volatile Signature *p);
-};
-
+#include <cstdint>
 
 namespace Stuff {
 
 	extern int ArmorLevel;
 
-	inline constexpr unsigned int SNAN_NEGATIVE_INT32 = 0xffb1ffb1u;
+	#if defined(_ARMOR)
+		inline constexpr std::uintptr_t InvalidDebugAddress{0xffb1ffb1u};
+	#endif
 
 	#if !defined(Verify)
 		#if !defined(_ARMOR)
 #include"armoroff.hpp"
 		#else
-
+			// armoron.hpp's check templates call these by qualified name, so both must be declared before it
+			void Is_Signature_Bad(const volatile class Signature* object);
+			inline void Is_Signature_Bad(const volatile void* object);
 #include"armoron.hpp"
 		#endif
 	#endif
@@ -64,24 +60,14 @@ namespace Stuff {
 		#define Set_Statistic(s,v)
 	#endif
 
-	void
-		Flood_Memory_With_NAN(
-			void *where,
-			size_t how_much
-		);
-
 	#define Test_Assumption(c)\
 		while (!(c)) {SPEW((GROUP_STUFF_TEST, #c" failed!")); return false;}
 
 	#define Test_Message(m) SPEW((GROUP_STUFF_TEST, m));
 
 	#if defined(_ARMOR)
-		class MemoryRegister;
-
 		class Signature
 		{
-			friend class MemoryRegister;
-
 		private:
 			enum class Mark : int
 			{
@@ -93,8 +79,7 @@ namespace Stuff {
 
 		protected:
 			Signature();
-            // because bjects inherit from it
-			virtual ~Signature();
+			virtual ~Signature();	// protected: nothing is deleted through this base
 
 		public:
 			friend void
@@ -167,5 +152,3 @@ namespace Stuff {
 	inline constexpr int INT_BITS = 32;
 
 }
-
-void* operator new(size_t size, void* where) noexcept;

@@ -132,14 +132,4 @@ namespace Stuff {
 		static bool
 			IgnoreReadOnlyFlag;
 	};
-
-	MString*
-		StripExtension(MString *file_name);
-	MString*
-		IsolateDirectory(MString *file_name);
-	MString*
-		StripDirectory(MString *file_name);
-
-	bool
-		CreateDirectories(mc2::czstring directories);
 }

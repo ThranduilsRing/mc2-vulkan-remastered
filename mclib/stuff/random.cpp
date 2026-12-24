@@ -8,6 +8,13 @@
 #include"stuffheaders.hpp"
 #include "../sim_overlap.h"
 
+namespace
+{
+	// A draw is 0 to 32767 on every platform, like the numbers of gos_rand that fill the table. The limit of the C library's
+	// own rand() is no help here: it is far higher on Linux and macOS.
+	constexpr int DRAW_RANGE = 32768;
+}
+
 std::uint64_t Random::GetDrawCount()
 {
 	return Instance ? Instance->m_drawCount : 0;
@@ -70,36 +77,22 @@ void Random::Reseed(unsigned int seed)
 //
 void Random::Init()
 {
-	//
-	//------------------------------
-	// Load the random number buffer
-	//------------------------------
-	//
-	int i;
-	Index=0;
-	for (i=0; i<250; i++)
-		Numbers[i] = gos_rand();
+	Index = 0;
+	for (int& number : Numbers)
+		number = gos_rand();
 
 	//
-	//--------------------------------------------------------------------
-	// In order to preserve a good random number mix for the XOR function,
-	// mask and set the bits of 15 words in a descending manner as in
-	// 01xx..., 001xx..., 0001xx..., ...
-	//--------------------------------------------------------------------
+	//----------------------------------------------------------------------
+	// XOR never sets a bit that is clear in both of its numbers. Fourteen
+	// entries spread over the table therefore get a highest bit of their
+	// own, whatever the fill gave them: 1xx..., 01x..., 001..., and so on
+	//----------------------------------------------------------------------
 	//
-	int mask = GetRandMax() >> 1;
-	int msb = mask + 1;
-	int rand_size;
-	for (rand_size=0; !(msb&(1<<rand_size)); ++rand_size);
-	i = 14;
-	while (rand_size--)
+	int entry = 14;
+	for (int top_bit = DRAW_RANGE / 2; top_bit > 1; top_bit /= 2)
 	{
-		Verify(i<ELEMENTS(Numbers));
-		Numbers[i] &= mask;
-		Numbers[i] |= msb;
-		mask >>= 1;
-		msb >>= 1;
-		i += 11;
+		Numbers[entry] = (Numbers[entry] & (top_bit - 1)) | top_bit;
+		entry += 11;
 	}
 }
 
@@ -144,68 +137,5 @@ int
 Scalar
 	Random::GetFraction()
 {
-	Scalar
-		result;
-
-	result = static_cast<Scalar>(GetRandomInt());
-    // sebi
-	result /= static_cast<Scalar>(GetRandMax() + 1);
-	return result;
-}
-
-//
-//###########################################################################
-//###########################################################################
-//
-int
-	Random::GetLessThan(int range)
-{
-	int
-		result,
-		max;
-	max = GetRandMax() - ((GetRandMax() + 1)%range);
-	do
-	{
-		result = GetRandomInt();
-	} while (result>max);
-	return result%range;
-}
-
-//
-//###########################################################################
-//###########################################################################
-//
-Die::Die(int n)
-{
-	dieSides = (n>1)?n:2;
-	highestRandom = Random::GetRandMax() - ((Random::GetRandMax()+1)%dieSides);
-}
-
-//
-//###########################################################################
-//###########################################################################
-//
-Die::operator int() {
-	int
-		result;
-
-	//
-	//------------------------------------------------------------------------
-	// In order to not skew the probabilities to the low numbers, make sure
-	// that the random # used is not greater than the limit determined for the
-	// number of sides.
-	//------------------------------------------------------------------------
-	//
-	do
-	{
-		result = Random::GetInt();
-	} while (result>highestRandom);
-
-	//
-	//-------------------------------------------------------------------
-	// Once the base random number is determined, do modulus division and
-	// increment by 1 to map into the die range.
-	//-------------------------------------------------------------------
-	//
-	return result%dieSides + 1;
+	return static_cast<Scalar>(GetRandomInt()) / static_cast<Scalar>(DRAW_RANGE);
 }

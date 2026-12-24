@@ -24,8 +24,6 @@ namespace Stuff {
 			: public Stuff::Signature
 		#endif
 	{
-		friend class RegisteredClass__ClassData;
-
 	public:
 		static void
 			InitializeClass();
@@ -38,6 +36,7 @@ namespace Stuff {
 	public:
 		using ClassID = int;
 		using ClassData = RegisteredClass__ClassData;
+		friend ClassData;	// enters and removes itself in ClassDataArray
 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// Construction, destruction, saving
@@ -64,11 +63,7 @@ namespace Stuff {
 			IsDerivedFrom(ClassData* parent) const;
 		bool
 			IsDerivedFrom(ClassID class_id) const;
-		bool
-			IsDerivedFrom(mc2::czstring parent) const;
 
-		static ClassData*
-			FindClassData(mc2::czstring name);
 		static ClassData*
 			FindClassData(ClassID class_id)
 				{
@@ -155,9 +150,6 @@ namespace Stuff {
 		void
 			DeriveClass(RegisteredClass__ClassData* child);
 
-		RegisteredClass__ClassData*
-			FindClassData(mc2::czstring name);
-
 		RegisteredClass::ClassID
 			classID;
 		const char
@@ -198,16 +190,6 @@ namespace Stuff {
 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	//
-	inline bool
-		RegisteredClass::IsDerivedFrom(mc2::czstring parent) const
-	{
-		Check_Object(this);
-		Check_Object(classData);
-		return classData->IsDerivedFrom(FindClassData(parent));
-	}
-
-	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-	//
 	inline RegisteredClass::ClassID
 		RegisteredClass::GetClassID() const
 	{
@@ -215,14 +197,6 @@ namespace Stuff {
 		RegisteredClass__ClassData *data = GetClassData();
 		Check_Object(data);
 		return data->GetClassID();
-	}
-
-	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-	//
-	inline RegisteredClass::ClassData*
-		RegisteredClass::FindClassData(mc2::czstring name)
-	{
-		return DefaultData->FindClassData(name);
 	}
 
 }

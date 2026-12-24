@@ -89,7 +89,6 @@ add_executable(tg_import_dump
     ${MC2_ROOT}/mclib/stuff/mstring.cpp
     ${MC2_ROOT}/mclib/stuff/registeredclass.cpp
     ${MC2_ROOT}/mclib/stuff/filestream.cpp
-    ${MC2_ROOT}/mclib/stuff/filestreammanager.cpp
     ${MC2_ROOT}/mclib/stuff/memorystream.cpp
     ${MC2_ROOT}/mclib/stuff/style.cpp
     ${MC2_ROOT}/mclib/stuff/stuff.cpp

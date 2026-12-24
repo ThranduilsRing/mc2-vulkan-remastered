@@ -70,37 +70,9 @@ namespace Stuff {
 		// Random number functions
 		//------------------------
 		//
-
-        // sebi: that was RAND_MAX when MC2 was written, see routines.cpp
-        static int GetRandMax() { return (1<<15)-1; }
-
-		static int
-			GetInt()						// returns 0 ..GetRandMax() 
-				{return GetRandomInt();}
+		static int GetInt() {return GetRandomInt();}	// 0 to 32767
 		static Scalar
 			GetFraction();				// returns 0.0f <= x < 1.0f
-		static int						// returns 0 .. Range-1
-			GetLessThan(int Range);
-
-		static bool
-      	TestClass();
-	};
-
-	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ Die ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-	class Die
-		#if defined(_ARMOR)
-			: public Stuff::Signature
-		#endif
-	{
-	private:
-		int
-			highestRandom,	// the highest random number giving a uniform dist.
-			dieSides;		// the number of sides on the die (starting from 1)
-
-	public:
-		Die(int sides);
-		operator int();	// returns 1 .. dieSides
 	};
 
 }

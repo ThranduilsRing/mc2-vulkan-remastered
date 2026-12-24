@@ -105,9 +105,6 @@ namespace gosFX
 		virtual void 
 			BuildDefaults();
 	
-		virtual bool 
-			IsDataValid(bool fix_data=false);
-
 		Stuff::RegisteredClass::ClassID
 			GetClassID()
 				{Check_Object(this); return m_class;}

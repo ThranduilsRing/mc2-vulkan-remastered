@@ -10,8 +10,6 @@
 #undef Check_Signature
 #undef Check_Pointer
 #undef Mem_Copy
-#undef Str_Copy
-#undef Str_Cat
 #undef Check
 #undef Cast_Pointer
 #undef Cast_Object
@@ -28,10 +26,6 @@
 #define Check_Pointer(p) ((void)0)
 #define Mem_Copy(destination, source, length, available)\
 	memcpy(destination, source, length)
-#define Str_Copy(destination, source, available)\
-	strcpy(destination, source)
-#define Str_Cat(destination, source, available)\
-	strcat(destination, source)
 
 #define Check_Object(p) ((void)0)
 #define Check_Signature(p) ((void)0)

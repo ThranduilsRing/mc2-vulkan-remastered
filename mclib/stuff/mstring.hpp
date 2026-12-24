@@ -76,7 +76,6 @@ namespace Stuff {
 	class MemoryStream;
 
 	bool Close_Enough(mc2::czstring left, mc2::czstring right, Scalar tolerance = SMALL);
-
 	MString operator+(const MString& left, const MString& right);
 	MString operator+(const MString& left, char suffix);
 	void Convert_From_Ascii(mc2::czstring text, MString* result);
@@ -84,7 +83,6 @@ namespace Stuff {
 	MStringRepresentation operator+(const MStringRepresentation& left, const MStringRepresentation& right);
 	MStringRepresentation operator+(const MStringRepresentation& left, char suffix);
 	void Convert_From_Ascii(mc2::czstring text, MStringRepresentation* result);
-
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// ASCII Conversions
 	//

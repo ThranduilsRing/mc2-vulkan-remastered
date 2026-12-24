@@ -16,15 +16,6 @@ namespace Stuff {
 
 	template <class T> class Vector2DOf;
 
-	template <class T> bool
-		Small_Enough(const Vector2DOf<T> &v,Scalar e = SMALL);
-
-	template <class T> bool
-		Close_Enough(
-			const Vector2DOf<T> &v1,
-			const Vector2DOf<T> &v2,
-			Scalar e
-		);
 // sebi: forward declaration
 #if !defined(Spew)
 	template <class T> void
@@ -55,28 +46,6 @@ namespace Stuff {
 				{}
 		Vector2DOf(const Vector2DOf<T> &v)
 			{x = v.x; y = v.y;}
-
-		friend bool
-			Small_Enough<T>(
-				const Vector2DOf<T> &v,
-				Scalar e
-			);
-		bool
-			operator!() const
-				{return Small_Enough(*this,SMALL);}
-
-		friend bool
-			Close_Enough<T>(
-				const Vector2DOf<T> &v1,
-				const Vector2DOf<T> &v2,
-				Scalar e
-			);
-		bool
-			operator==(const Vector2DOf<T>& v) const
-				{return Close_Enough(*this,v,SMALL);}
-		bool
-			operator!=(const Vector2DOf<T>& v) const
-				{return !Close_Enough(*this,v,SMALL);}
 
 		const T&
 			operator[](size_t index) const
@@ -266,29 +235,6 @@ namespace Stuff {
 
 //	template <class T> const Vector2DOf<T>
 //		Vector2DOf<T>::Identity(0.0f,0.0f);
-
-	template <class T> bool
-		Small_Enough(const Vector2DOf<T> &v,Scalar e)
-	{
-		Check_Object(&v);
-		return
-			Small_Enough(static_cast<Scalar>(v.x),e)
-			 && Small_Enough(static_cast<Scalar>(v.y),e);
-	}
-
-	template <class T> bool
-		Close_Enough(
-			const Vector2DOf<T> &v1,
-			const Vector2DOf<T> &v2,
-			Scalar e
-		)
-	{
-		Check_Object(&v1);
-		Check_Object(&v2);
-		return
-			Close_Enough(static_cast<Scalar>(v1.x), static_cast<Scalar>(v2.x), e)
-			 && Close_Enough(static_cast<Scalar>(v1.y), static_cast<Scalar>(v2.y), e);
-	}
 
 #if !defined(Spew)
 	template <class T> void
