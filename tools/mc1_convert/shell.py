@@ -181,7 +181,9 @@ def ask(kind: str, title: list[dict], words: str, action: str) -> list[dict]:
 
 
 def mechbay() -> list[dict]:
-    rows = [*unit_panel(""), item("rect", 0, 0, 306, 111, Color=0, Alpha=130, Show="!{selected}"), *frame(413, ROW)]
+    # fitting weapons is done in our own 'Mech lab, which comes back to this page
+    lab = button(234, 4, 66, "'MECH LAB", "refit", Show="!" + CAR % "")
+    rows = [*(i for i in unit_panel("") if i.get("Action") != "refit"), *lab, item("rect", 0, 0, 306, 111, Color=0, Alpha=130, Show="!{selected}"), *frame(413, ROW)]
     return [hint("Outfit and repair units."), item("image", 213, 17, 412, 462, Art="lsrbk01.png"), *inventory(""),
             *button(385, 1, 108, "REPAIR ALL  {repairallcost} RP", "repairall", Show="{repairallcost}"),
             item("list", 212, 16, 413, 448, Name="force", Source="units", RowH=ROW, Drag=DRAG, Drop="who>assign"), *[{**i, "Row": "force"} for i in rows], *scroll("force", 625, 18, 456)]
@@ -298,7 +300,7 @@ def write(read_art, pilots: dict[str, str], briefings: dict[str, tuple[str, int]
     out.mkdir(parents=True, exist_ok=True)
     pages = {"common": ({}, common())}
     pages |= {name: ({"Background": back, "Font": "agency", "Bullet": f" {chr(pic.BULLET)} ", **({"Salvage": 1, "Escape": "next"} if name == "result" else MENU_PAGES.get(name) or {"Include": "common.fit", "Escape": "page:menu"}),
-                      **({"Start": "set:tab=op", "StartShow": "{newmovie}"} if name == "briefing" else {})}, make()) for name, (make, back) in SCREENS.items()}
+                      **({"Start": "set:tab=op", "StartShow": "{newmovie}"} if name == "briefing" else {"Start": "set:list={onlysale}"} if name == "purchase" else {})}, make()) for name, (make, back) in SCREENS.items()}
     pages["selection"] = ({"Background": "lsbbk00.png", "Include": "common.fit", "Skip": "briefing"}, [hint("Choose a mission.")])
     (out / "start.fit").write_bytes(start_text(variants).encode("latin-1"))
     wanted = set()
