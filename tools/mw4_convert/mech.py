@@ -379,6 +379,7 @@ def build(arm, parts, skin_tga, stock, name, display):
     if not all(found):
         raise MechError("host table lacks Tonnage or Load Index")
     tonnage, payload = (float(m[1]) for m in found)
+    tonnage = TONS.get(name.lower(), tonnage)  # the table and the chassisdef weigh the same; the host's payload stays
     ini = recipe.make_ini(stock["ini"].decode("latin-1"), HOST).replace(recipe.MESH, stem)
     fit_text = (recipe.CHASSISDEF.replace("howto:boxwalker", "mw4:" + name).replace(recipe.STEM, stem)
                 .replace(" (docs/howto/add-a-mech.md)", "").replace("f Tonnage = 30.0", "f Tonnage = %.1f" % tonnage)
@@ -389,7 +390,7 @@ def build(arm, parts, skin_tga, stock, name, display):
     files.update({"data/tgl/%s.ini" % stem: ini.encode("latin-1"), "data/tgl/%s.tga" % stem: tga,
                   "data/tgl/128/%s.tga" % stem: tga,
                   "data/objects/%s.csv" % stem: chassis_table(
-                      recipe.make_csv(stock["csv"], display), display, TONS.get(name.lower(), tonnage)),
+                      recipe.make_csv(stock["csv"], display), display, tonnage),
                   "data/defs/chassis/mw4/%s/chassisdef.fit" % name: fit_text.replace("\n", "\r\n").encode("ascii"),
                   "mod.json": (json.dumps({
                       "schema": "mc2-mod/1", "id": stem, "name": display, "version": "1.0.0", "type": "assets",
