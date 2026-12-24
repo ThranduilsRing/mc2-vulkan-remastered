@@ -139,17 +139,32 @@ std::string LogisticsMissionInfo::getCurrentABLScriptName() const
 
 std::string LogisticsMissionInfo::getMissionFriendlyName( mc2::czstring missionName ) const
 {
-	if ( currentStage >= groupCount )
+	if ( !groups || groupCount <= 0 )
 		return std::string();
-	MissionGroup* pGroup = &groups[currentStage];
 
 	const std::string wanted = mc2::str::from_c( missionName );
-	for ( int i = 0; i < std::ssize(pGroup->infos); i++ )
+	const auto findIn = [&wanted]( const MissionGroup& group ) -> std::string
 	{
-		if ( mc2::str::iequals( pGroup->mission(i)->fileName, wanted ) )
+		for ( int i = 0; i < std::ssize(group.infos); i++ )
 		{
-			return pGroup->mission(i)->missionDescriptiveName;
+			if ( mc2::str::iequals( group.mission(i)->fileName, wanted ) )
+				return group.mission(i)->missionDescriptiveName;
 		}
+		return std::string();
+	};
+	if ( currentStage >= 0 && currentStage < groupCount )
+	{
+		std::string name = findIn( groups[currentStage] );
+		if ( !name.empty() )
+			return name;
+	}
+	for ( long g = 0; g < groupCount; g++ )
+	{
+		if ( g == currentStage )
+			continue;
+		std::string name = findIn( groups[g] );
+		if ( !name.empty() )
+			return name;
 	}
 	return std::string();
 }

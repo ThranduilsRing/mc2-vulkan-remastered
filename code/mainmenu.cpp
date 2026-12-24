@@ -298,9 +298,14 @@ void drawCoopLobby() {
             char name[16]; std::snprintf(name, sizeof(name), "mc2_%02d", index + 1);
             return std::string(name);
         };
-        if (ImGui::BeginCombo("Stock mission", missionName(selected).c_str())) {
+        const auto missionLabel = [&missionName](int index) {
+            const std::string id = missionName(index);
+            const std::string friendly = LogisticsData::instance ? LogisticsData::instance->getMissionFriendlyName(id.c_str()) : std::string();
+            return friendly.empty() ? id : friendly + " (" + id + ")";
+        };
+        if (ImGui::BeginCombo("Stock mission", missionLabel(selected).c_str())) {
             for (int i = 0; i < 24; ++i)
-                if (ImGui::Selectable(missionName(i).c_str(), selected == i)) selected = i;
+                if (ImGui::Selectable(missionLabel(i).c_str(), selected == i)) selected = i;
             ImGui::EndCombo();
         }
         if (ImGui::Button("Host game")) {
