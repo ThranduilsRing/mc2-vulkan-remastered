@@ -37,7 +37,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import console_child  # noqa: E402
-from smoke_lib.paths import CRASH_ROOT, is_place_install, seed_near, tree_of_place  # noqa: E402
+from smoke_lib.paths import CRASH_ROOT, NO_NUMBER, is_place_install, seed_near, tree_of_place  # noqa: E402
 
 MARKER = '.refresh_in_progress'
 STATE = '.standing.json'
@@ -404,7 +404,10 @@ def hand_out_of(install, say=print, pause=lambda s: threading.Event().wait(s)) -
 
 def claim(install, branch: str, out: dict, copies=None) -> None:
     """Write down for which hand-out the install is ready. `out`: hand_out_of() from BEFORE the first write; a hand-out that came during the work is
-    another user, who gets a refresh. `branch` is only for people to read."""
+    another user, who gets a refresh. `branch` is only for people to read. Without a number there is no state: see hand_over."""
+    if not out.get('number'):
+        (Path(install) / STATE).unlink(missing_ok=True)
+        return
     _write_json(Path(install) / STATE, {'hand_out': out.get('number'), 'for': out.get('name') or branch or 'detached', 'at': time.time(),
                                         'copies': read_state(install).get('copies', {}) if copies is None else copies})
 
@@ -418,10 +421,15 @@ def hand_over(install, lane: str, say=print, run=subprocess.run, pause=lambda s:
     state = read_state(install)
     if not force and not (install / MARKER).exists():
         out = hand_out_of(install, say, pause)
-        if 'hand_out' not in state and (not out or (install / '.deployed_manifest.csv').stat().st_mtime >= calendar.timegm(time.strptime(out['at'], '%Y-%m-%dT%H:%M:%SZ'))):
-            claim(install, lane, out)   # made by a deploy from before there were numbers, and the tree was not handed out since: it is this lane's
+        number, had = out.get('number'), state.get('hand_out')
+        if not number:   # as before 12-23: a detached pool tree uses the install with its folder's name; a slot or a branch has another one
+            if had or lane or install.name.lower().startswith('pc-lane'):
+                raise SystemExit(f'standing install {install}: ' + NO_NUMBER.format(tree=tree_of_place(install), names=lane.rsplit('/', 1)[-1] or 'after your branch'))
             return False
-        if out.get('number') in (None, state.get('hand_out')):
+        if not had and (install / '.deployed_manifest.csv').stat().st_mtime >= calendar.timegm(time.strptime(out['at'], '%Y-%m-%dT%H:%M:%SZ')):
+            claim(install, lane, out)   # made by a deploy that wrote no state, and the tree was not handed out since: it is this lane's
+            return False
+        if number == had:
             return False
     say(f'standing install {install}: last used by {state.get("for") or "an unknown lane"}; back to the seed for {lane or "a detached tree"}')
     for left in reversed(range(SEED_TRIES)):

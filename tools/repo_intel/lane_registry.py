@@ -348,25 +348,17 @@ def place_key(worktree) -> str:
     return _tree_key(worktree).rsplit("/", 1)[-1]
 
 
-def _had_it_last(lanes: dict, name: str, worktree) -> bool:
-    """For a tree without a number (claims from before 12-23): `name` has a claim on it and no other LANE got the tree later. A tree is given on only
-    after the claim before it got stale, so the last touch says which lane was later. A session's claim (no make_wt note, not named after its branch) is no lane's."""
-    here = {n: e for n, e in lanes.items() if _tree_key(e.get("worktree") or "") == _tree_key(worktree)}
-    return name in here and not any(e.get("last_touch_utc", "") > here[name].get("last_touch_utc", "") for n, e in here.items()
-                                    if n != name and (e.get("note") == "make_wt pool root" or n == e.get("branch")))
-
-
 def hand_out(repo_root: Path, name: str, worktree: str) -> Optional[str]:
     """Called by lane_slot and make_wt, and by nothing else, before they register the claim: `name` gets the tree. -> the number of this hand-out.
     The number says who may use what stands in the tree's place (scripts/standing_install.py). Only this function makes a new one; claims, sessions,
-    their ages and their order have no part in it. The same name, not released since, renews its claim: the number stays. None: the lane that got its
-    tree before there were numbers renews its claim; the tree has none until it goes to another lane."""
+    their ages and their order have no part in it. The same name, not released since, renews its claim: the number stays. None: `name` has a
+    claim on the tree from before there were numbers. A tree without a number does not use a standing install at all (paths.place_in_use)."""
     path, place = store_path(repo_root), place_key(worktree)
     with _lock(path):
         data = _read(path)
         outs = data.setdefault("hand_outs", {})
         out = outs.get(place)
-        if out is None and _had_it_last(data["lanes"], name, worktree):
+        if out is None and _tree_key(data["lanes"].get(name, {}).get("worktree") or "") == _tree_key(worktree):
             return None
         if out is None or out.get("name") != name or out.get("released"):
             out = outs[place] = {"number": uuid.uuid4().hex[:12], "name": name, "at": _now_utc()}
