@@ -2357,12 +2357,49 @@
    "keys": [
     "event",
     "contract",
+    "file"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "contract",
     "mission",
     "played",
     "won",
     "mechs",
     "fees",
     "cbills"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "contract",
+    "mod",
+    "mission",
+    "end"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "contract",
+    "mod",
+    "mission",
+    "file"
    ],
    "count": 1
   },
@@ -2374,6 +2411,17 @@
     "event",
     "contract",
     "played"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "contract",
+    "won"
    ],
    "count": 1
   },
@@ -2487,7 +2535,30 @@
    "stream": "log",
    "keys": [
     "event",
+    "listed",
+    "left_out",
+    "ms"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
     "mission"
+   ],
+   "count": 3
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "mission",
+    "reason"
    ],
    "count": 1
   },
@@ -2528,7 +2599,19 @@
     "fingerprint",
     "contract"
    ],
-   "count": 1
+   "count": 2
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "mod",
+    "mission",
+    "reason"
+   ],
+   "count": 3
   },
   {
    "tag": "CAREER",
@@ -2576,6 +2659,16 @@
     "cbills_before",
     "cbills",
     "kept"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "reason"
    ],
    "count": 1
   },
@@ -4929,7 +5022,12 @@
    "ver": 1,
    "stream": "log",
    "keys": [
-    "request"
+    "asked",
+    "real",
+    "fullscreen",
+    "before_fallback",
+    "plan",
+    "mode_set"
    ],
    "count": 1
   },
@@ -4938,9 +5036,9 @@
    "ver": 1,
    "stream": "log",
    "keys": [
-    "request",
-    "mode",
-    "applied",
+    "saved",
+    "ok",
+    "fullscreen",
     "drawable"
    ],
    "count": 1
@@ -5951,7 +6049,7 @@
    "ver": -1,
    "stream": "stdout",
    "keys": [],
-   "count": 2
+   "count": 1
   },
   {
    "tag": "ICON_REGISTRY",
@@ -8767,6 +8865,16 @@
    "count": 1
   },
   {
+   "tag": "OBJ_LIST",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "list",
+    "full"
+   ],
+   "count": 6
+  },
+  {
    "tag": "OBJ_MVP",
    "ver": -1,
    "stream": "stderr",
@@ -10264,6 +10372,30 @@
    "count": 1
   },
   {
+   "tag": "PIVOT",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "part",
+    "t",
+    "rel"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PIVOT",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "part",
+    "t",
+    "rel",
+    "turn",
+    "max"
+   ],
+   "count": 1
+  },
+  {
    "tag": "PLAYER_BRAIN",
    "ver": -1,
    "stream": "stderr",
@@ -11494,6 +11626,20 @@
    "count": 1
   },
   {
+   "tag": "RUBBLE",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "id",
+    "t",
+    "opened",
+    "cover_coords",
+    "others",
+    "cells"
+   ],
+   "count": 1
+  },
+  {
    "tag": "RUNWAY_SPILL",
    "ver": 1,
    "stream": "stderr",
@@ -11578,6 +11724,8 @@
     "total",
     "eligible",
     "listed",
+    "noRoom",
+    "mechsNoRoom",
     "mods",
     "prefsMods",
     "purchaseVehicles",
@@ -11592,6 +11740,18 @@
    "keys": [
     "variant",
     "icon"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "SALVAGE_SCREEN",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "variant",
+    "vehicle",
+    "price",
+    "cbills"
    ],
    "count": 1
   },
@@ -11721,7 +11881,7 @@
     "reason",
     "file"
    ],
-   "count": 3
+   "count": 4
   },
   {
    "tag": "SAVE",
@@ -17634,13 +17794,10 @@
   "ABL_FATAL",
   "ABORT_RELOAD",
   "AEG",
-  "ALLOC_RELOAD",
-  "ALLOC_TICK",
   "APPEAR_AUDIT",
   "ASSET_LOAD",
   "ASSET_PARITY",
   "ASSET_SCALE",
-  "AUDIO_START",
   "BENCH_DEVICE",
   "BRAIN_FREEZE_TRACE",
   "BRAIN_POLICY",
@@ -17650,7 +17807,6 @@
   "CAREER",
   "COMMAND_REPLAY",
   "CONFIG",
-  "CONTACT_VIS",
   "CONTENT",
   "CONTENT_COOK",
   "CONTENT_SUMMARY",
@@ -17679,7 +17835,6 @@
   "ESMOKE",
   "EXIT",
   "FIRST60",
-  "FX_FORCE_SPAWN",
   "GAME_RULES",
   "GLP",
   "GPUPROPS",
@@ -17704,7 +17859,6 @@
   "MOD_HEALTH",
   "MOVER",
   "MOVER_COHERENCE",
-  "MOVER_FIXTURE",
   "MP_DESYNC",
   "MP_MENU",
   "MP_RESULT",
@@ -17725,7 +17879,6 @@
   "REPLAY_DIVERGED",
   "RESOLUTION",
   "RESULTS",
-  "RGBA",
   "SAVELOAD",
   "SCREENSHOT",
   "SCREEN_SHOT",
@@ -17736,13 +17889,10 @@
   "SHUTDOWN",
   "SIMID",
   "SIM_OVERLAP",
-  "SIM_TICK_COST",
   "SMOKE",
   "SOAK",
-  "SOUND",
   "SPLATTING",
   "STATIC_LIGHT_ROW",
-  "TEXLOAD",
   "TEXMGR_MISSING",
   "TGL_POOL",
   "TIME",
@@ -17751,7 +17901,6 @@
   "TREE_LOD_GROUP",
   "UI_SCRIPT",
   "VEG_GPU",
-  "VEG_REG",
   "VEG_SUMMARY",
   "VERIFY",
   "VFS",
@@ -17760,15 +17909,12 @@
   "VIA_MENU",
   "VIDEO",
   "VISUAL_CAPTURE",
-  "VK_CAPABILITY",
   "VK_DEVICE",
-  "VK_ENGINE_CONTEXT",
   "VK_GPU_PASSES",
   "VK_GPU_TRIS",
   "VK_LOAD_RESOURCE",
   "VK_PIPECACHE",
   "VK_PROFILE",
-  "VK_RESIDENCY",
   "VK_RT",
   "VK_SHARED_SCENE_COLOR",
   "VK_VALIDATION",
