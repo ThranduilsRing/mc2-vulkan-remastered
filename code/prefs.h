@@ -13,6 +13,7 @@
 #include "Gates/preferences_types.h"
 #include "game_rules.h"
 #include <expected>
+#include "../GameOS/gameos/early_cfg.h"
 
 // The @ toggles and add-ons the environment gates select (MC2_MOD_DEPS, the cheat and Faster Weapons gates). legacyCampaignMods() adds
 // every add-on the builds before campaign add-on selection auto-mounted: what a save without a Mods key ran with.
@@ -37,7 +38,20 @@ public:
 	// Also when nothing changed: a script's set_option resolution never touched the preferences, and the renderer's copy goes back to them.
 	// The size every fullscreen entry applies: the saved pick, else 0,0 (desktop size). One rule with the early reader (early_cfg.h).
 	std::pair<unsigned, unsigned> savedFullscreenSize() const;
-	std::pair<unsigned, unsigned> modeFailed(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH);
+	using SavedSizeSink = void (*)(unsigned w, unsigned h);   // the renderer's gos_SetSavedResolution (the unit tests pass their own)
+	void handSavedSize(SavedSizeSink sink) const { const auto pick = savedFullscreenSize(); sink(pick.first, pick.second); }
+	// The mode-failure hook's body: dropRefusedSize, then the size the renderer keeps for its next fullscreen entry. Also when nothing changed:
+	// a script's set_option resolution never touched the preferences, and the renderer's copy goes back to them.
+	void onModeFailure(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH, SavedSizeSink sink) {
+		dropRefusedSize(refusedW, refusedH, drawW, drawH);
+		handSavedSize(sink);
+	}
+	// Options ACCEPT for the resolution list: the size and the mark are written only for a deliberate selection (early_cfg.h selectedSize).
+	mc2::earlycfg::SizeFields sizeFields() const { return {resolutionX, resolutionY, resolutionPicked}; }
+	void selectResolution(int selected, int shown, long selectedW, long selectedH) {
+		const auto size = mc2::earlycfg::selectedSize(sizeFields(), selected, shown, selectedW, selectedH);
+		resolutionX = size.x; resolutionY = size.y; resolutionPicked = size.picked;
+	}
 
 	void setNewName( mc2::czstring pNewName );
 	void setNewUnit( mc2::czstring pNewUnit );
