@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import csv
 import io
+import json
 import re
 import struct
 from pathlib import Path
@@ -296,7 +297,10 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path) -> dict
         _put(data / "campaign" / f"{ce.KEYS[key]}.fit",
              campaign_text(ce.DISPLAY[key], f"{final}.bik" if final else "", rows).encode("latin-1"))
         report[key] = len(rows)
+    # last, so the roster keeps its order: the pilots a new campaign starts with, on no purchase list
+    warriors += [p for _, force in shell.START.values() for *_, p in force if p not in warriors]
     _pilots(data, roots, mfst, warriors)
+    known = data / "objects" / "mc1_variants.json"
     art = Mc1Fst.open(mc1_root / "ART.FST")
 
     def read_art(stem: str):
@@ -304,7 +308,8 @@ def write(mc1_root: Path, data: Path, keys: list[str], stock_root: Path) -> dict
     # every warrior of MC1: pilots placed in a mission are on no purchase list
     everyone = sorted({Path(e.name).stem.lower() for e in mfst.entries if e.name.lower().startswith("data/missions/warriors/pmw") and e.name.lower().endswith(".fit")})
     faces = {f"mc1_{p}": _face(mfst.read(f"data/missions/warriors/{p}.fit").decode("latin-1")) for p in everyone}
-    report["shell_missing"] = shell.write(read_art, faces, briefings, data / "ui" / "shell")
+    report["shell_missing"] = shell.write(read_art, faces, briefings, data / "ui" / "shell",
+                                         json.loads(known.read_text(encoding="utf-8")) if known.is_file() else {})
     return report
 
 
