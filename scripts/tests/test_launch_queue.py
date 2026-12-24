@@ -904,6 +904,9 @@ def test_a_broken_counter_never_stops_a_game(lease, budget, answer):
 
 def test_no_live_bundle_no_question(lease, budget, monkeypatch, tmp_path):
     budget("3 RUN REFUSED")
+    with monkeypatch.context() as gate:
+        gate.setenv("MC2_IN_GATE", "1")
+        launch_queue.refuse_extra()
     monkeypatch.setenv(launch_queue.ORCH_ENV, str(tmp_path / "nothing"))
     assert _granted()
 
@@ -912,4 +915,4 @@ def test_pc_run_asks_for_whole_programs_without_taking_the_game_run(lease, budge
     asked = budget("3 RUN REFUSED (pc_run unit)")
     with pytest.raises(launch_queue.RunRefused):
         launch_queue.refuse_extra(rows=["build", "unit"])
-    assert "--rows build unit" in asked.read_text() and not launch_queue._counted["yes"] and _rows(lease) == []
+    assert "--rows build unit" in asked.read_text() and launch_queue.refuse_extra(rows=[]) is None and len(asked.read_text().splitlines()) == 1 and not launch_queue._counted["yes"] and _rows(lease) == []
