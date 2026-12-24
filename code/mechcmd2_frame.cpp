@@ -413,6 +413,9 @@ static void syncLeaveDialog()
 			GuiRuntime::GetDisplaySize(width, height);
 			coopProofRegion("Leave", x, y, w, h, width, height);
 		}
+		static int s_dbg = 0;
+		if (s_dbg++ == 30) std::fprintf(stderr, "[LEAVE_DBG] okRect=%.1f %.1f %.1f %.1f status=%d
+", x, y, w, h, static_cast<int>(dialog->getStatus()));
 		if (dialog->getDefsElementScreenRect("game.mcl_dialog.button.cancel_button", x, y, w, h))
 			coopProofRegion("Stay", x, y, w, h, width, height);
 	}
