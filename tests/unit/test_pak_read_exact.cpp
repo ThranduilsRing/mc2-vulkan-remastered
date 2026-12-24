@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <iterator>
 #include <string>
 
 extern bool g_mc2TestStopFatal;   // tests/unit/heap_shim.cpp: STOP counts and continues instead of aborting
@@ -200,4 +201,114 @@ TEST_CASE("PacketFile round trip: raw, zlib, checksum, in-place overwrite and cu
 	PacketFile bad;
 	CHECK(bad.open(path.c_str()) == PACKET_OUT_OF_RANGE);
 	CHECK(bad.getNumPackets() == 0);
+}
+
+// The value overload of writePacket: the packet is as wide as the value's type, and the caller's variable is left alone.
+TEST_CASE("PacketFile value packets keep the width of the value and never touch the caller's copy")
+{
+	TestStateGuard guard;
+	guard.path = (std::filesystem::temp_directory_path() / "mc2_pak_value_scratch.pak").string();
+	struct Block { unsigned char bytes[64]; };
+	{
+		PacketFile out;
+		REQUIRE(out.create(guard.path.c_str()) == NO_ERR);
+		out.reserve(5);
+		const int32_t height = 120;
+		const int64_t wide = -1;
+		const Block block{};
+		CHECK(out.writePacket(0, height) == 4);
+		CHECK(out.writePacket(1, 0) == 4);			// a literal 0 is a value, not a null buffer
+		CHECK(out.writePacket(2, block) == 12);		// the payload alone, without the length word in front of it
+		CHECK(out.writePacket(3, block, STORAGE_TYPE_RAW) == 64);
+		CHECK(out.writePacket(4, wide) == 8);
+		CHECK(height == 120);
+		CHECK(wide == -1);
+		CHECK(std::count(std::begin(block.bytes), std::end(block.bytes), 0) == 64);
+		out.close();
+	}
+
+	PacketFile in;
+	REQUIRE(in.open(guard.path.c_str()) == NO_ERR);
+	REQUIRE(in.getNumPackets() == 5);
+	CHECK(in.getCurrentPacket() == -1);				// nothing is selected yet
+
+	const struct { int type, size, stored; } packets[] = {
+		{STORAGE_TYPE_RAW, 4, 4}, {STORAGE_TYPE_RAW, 4, 4}, {STORAGE_TYPE_ZLIB, 64, 16}, {STORAGE_TYPE_RAW, 64, 64}, {STORAGE_TYPE_RAW, 8, 8},
+	};
+	for (int i = 0; i < 5; ++i)
+	{
+		CAPTURE(i);
+		REQUIRE(in.seekPacket(i) == NO_ERR);
+		CHECK(in.getStorageType() == packets[i].type);
+		CHECK(in.getPacketSize() == packets[i].size);
+		CHECK(in.getPackedPacketSize() == packets[i].stored);
+	}
+
+	int32_t height = 0, zero = -1;
+	int64_t wide = 0;
+	CHECK(in.readPacket(0, reinterpret_cast<unsigned char*>(&height)) == 4);
+	CHECK(height == 120);
+	CHECK(in.readPacket(1, reinterpret_cast<unsigned char*>(&zero)) == 4);
+	CHECK(zero == 0);
+	for (const int packet : {2, 3})
+	{
+		Block block;
+		std::fill(std::begin(block.bytes), std::end(block.bytes), static_cast<unsigned char>(0xA5));
+		CHECK(in.readPacket(packet, block.bytes) == 64);
+		CHECK(std::count(std::begin(block.bytes), std::end(block.bytes), 0) == 64);
+	}
+	CHECK(in.readPacket(4, reinterpret_cast<unsigned char*>(&wide)) == 8);
+	CHECK(wide == -1);
+
+	// Index -1 reads the selected packet.
+	height = 0;
+	REQUIRE(in.seekPacket(0) == NO_ERR);
+	CHECK(in.readPacket(-1, reinterpret_cast<unsigned char*>(&height)) == 4);
+	CHECK(height == 120);
+	in.close();
+}
+
+TEST_CASE("PacketFile checksum: a changed payload byte keeps the file from opening")
+{
+	TestStateGuard guard;
+	guard.path = (std::filesystem::temp_directory_path() / "mc2_pak_checksum_scratch.pak").string();
+	{
+		PacketFile out;
+		REQUIRE(out.create(guard.path.c_str()) == NO_ERR);
+		out.reserve(2, true);
+		CHECK(out.writePacket(0, 1) == 4);
+		CHECK(out.writePacket(1, 2) == 4);
+		out.close();
+	}
+	{
+		PacketFile intact;
+		CHECK(intact.open(guard.path.c_str()) == NO_ERR);
+		CHECK(intact.getNumPackets() == 2);
+		intact.close();
+	}
+	std::FILE* file = std::fopen(guard.path.c_str(), "r+b");
+	REQUIRE(file != nullptr);
+	CHECK(std::fseek(file, -1, SEEK_END) == 0);
+	CHECK(std::fputc(0x55, file) == 0x55);			// the last byte of packet 1, which was 0
+	std::fclose(file);
+	PacketFile changed;
+	CHECK(changed.open(guard.path.c_str()) == PACKET_OUT_OF_RANGE);
+}
+
+TEST_CASE("PacketFile::reserve sets a file up only once")
+{
+	TestStateGuard guard;
+	guard.path = (std::filesystem::temp_directory_path() / "mc2_pak_reserve_scratch.pak").string();
+	{
+		PacketFile out;
+		REQUIRE(out.create(guard.path.c_str()) == NO_ERR);
+		out.reserve(3);
+		out.reserve(3);
+		CHECK(out.getNumPackets() == 3);
+		out.close();
+	}
+	PacketFile in;
+	REQUIRE(in.open(guard.path.c_str()) == NO_ERR);
+	CHECK(in.getNumPackets() == 3);
+	in.close();
 }

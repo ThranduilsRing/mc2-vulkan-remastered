@@ -9,6 +9,7 @@
 #ifndef PACKET_H
 #define PACKET_H
 #include "mc2_czstring.h"
+#include <type_traits>
 //---------------------------------------------------------------------------
 // Include Files
 
@@ -59,13 +60,13 @@ class PacketFile : public File
 	//Data Members
 	//-------------
 	protected:
-		int numPackets;
-		int currentPacket;
-		int packetSize;
-		int packetBase;
-
-		int packetType;		
-		int packetUnpackedSize;
+		int numPackets = 0;
+		// The packet selected last, by seekPacket, readPacket or writePacket.
+		int currentPacket = -1;						// -1: none
+		int packetBase = 0;							// file offset
+		int packetSize = 0;							// stored bytes; on reading, with the 4-byte length word of a compressed packet
+		int packetUnpackedSize = 0;
+		int packetType = STORAGE_TYPE_NUL;			// one of the STORAGE_TYPE_ values
 
 		// Packet offsets and storage types, one int per packet, kept in memory while the file is open for reading or being written start to finish.
 		// Empty means each entry is read from and written to the file directly.
@@ -98,44 +99,49 @@ class PacketFile : public File
 		}
 
 		int readPacketOffset (int packet, int *lastType = nullptr);
-		int readPacket (int packet, unsigned char *buffer);
-		int readPackedPacket (int packet, unsigned char *buffer);
 
-		int seekPacket (int packet);
+		// Selects a packet and loads its sizes and type: NO_ERR, PACKET_OUT_OF_RANGE or BAD_PACKET_VERSION.
+		int seekPacket(int packet);
+		// Selects a packet (-1: keep the selected one) and unpacks it into dest, which needs getPacketSize() bytes.
+		// Returns the bytes delivered, 0 for a missing, null or undecodable packet.
+		int readPacket(int packet, unsigned char* dest);
 
 		void operator ++ (void);
 		void operator -- (void);
 		
-		int getNumPackets (void);
-		int getCurrentPacket (void);
-		int getPacketOffset(void);
-
-		int getPacketSize (void)
-		{
-			return packetUnpackedSize;
-		}
-
-		int getPackedPacketSize (void);
-		int getStorageType (void);
+		int getNumPackets() const { return numPackets; }
+		int getCurrentPacket() const { return currentPacket; }
+		int getStorageType() const { return packetType; }
+		int getPacketSize() const { return packetUnpackedSize; }
+		int getPackedPacketSize() const { return packetSize; }
 
 		virtual FileClass getFileClass (void)
 		{
 			return PACKETFILE;
 		}
-			
-		int checkSumFile (void);
+
+		// The sum of every byte after the leading checksum word, modulo 2^32. The file position is kept.
+		int checkSumFile();
 
 		//-------------------------------------------
 		// Functions to Write Packet Files
-		void reserve (unsigned int count, bool withCheckSum = FALSE);
-		int writePacket (int packet, MemoryPtr buffer, unsigned int nbytes, unsigned char p_type = ANY_PACKET_TYPE);
-		int insertPacket (int packet, MemoryPtr buffer, unsigned int nbytes, unsigned char p_type = ANY_PACKET_TYPE);
-		int writePacket (int packet, MemoryPtr buffer);
 
-        template<typename T>
-		int writePacket (int packet, T basic_type, unsigned char p_type = ANY_PACKET_TYPE) {
-		    return writePacket (packet, reinterpret_cast<unsigned char*>(&basic_type), sizeof(basic_type), p_type);
-        }
+		// Call once on a newly created file, before the first write. A file that already has packets is left alone.
+		void reserve(unsigned int count, bool useCheckSum = false);
+
+		// Appends a packet and records it in the table. ANY_PACKET_TYPE compresses when that is shorter. Returns the payload
+		// bytes stored, without a compressed packet's length word. The bytes must be writable: they are unpacked into again as a check.
+		int writePacket(int packet, MemoryPtr buffer, unsigned int nbytes, unsigned char pType = ANY_PACKET_TYPE);
+		// Overwrites a raw packet in place with exactly its old size: NO_ERR, PACKET_WRONG_SIZE for a compressed packet,
+		// BAD_WRITE_ERR for a short write, 0 for an index outside the file.
+		int writePacket(int packet, MemoryPtr buffer);
+		// Appends one value's own bytes. By value, because the version above writes into the memory it is given.
+		template <typename Value>
+		int writePacket(int packet, Value value, unsigned char pType = ANY_PACKET_TYPE)
+		{
+			static_assert(std::is_trivially_copyable_v<Value> && !std::is_pointer_v<Value>, "a value packet holds the value's own bytes");
+			return writePacket(packet, reinterpret_cast<MemoryPtr>(&value), sizeof(value), pType);
+		}
 };
 
 

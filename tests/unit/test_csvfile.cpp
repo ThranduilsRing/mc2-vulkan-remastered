@@ -85,6 +85,23 @@ TEST_CASE("CSVFile opens a Buildings.csv-shaped fixture from disk")
 		CHECK(fitInt == 5002);
 	}
 
+	SUBCASE("readInt reports NO_ERR for every cell and 0 for one that holds no number")
+	{
+		const struct { DWORD row, col; int want; } cells[] = {
+			{2, 3, 101},	// NameID
+			{2, 1, 0},		// a name
+			{999, 3, 0},	// no such row
+		};
+		for (const auto& cell : cells)
+		{
+			CAPTURE(cell.row);
+			CAPTURE(cell.col);
+			int value = 77;
+			CHECK(csv.readInt(cell.row, cell.col, value) == NO_ERR);
+			CHECK(value == cell.want);
+		}
+	}
+
 	SUBCASE("type-string column drives the record classifier")
 	{
 		char type[32] = {0};
@@ -440,6 +457,19 @@ TEST_CASE("CSVFile refuses row 0 and the compat-kit chassis check reads row 1")
 		CHECK(std::strcmp(cell, "x") == 0);
 		CHECK(chassisCsvLooksLikeChassis(ram) == (text == &chassis));
 	}
+}
+
+TEST_CASE("CSVFile::readInt reads a 0x cell as hexadecimal")
+{
+	const auto path = std::filesystem::temp_directory_path() / ("csv-hex-" + std::to_string(std::random_device{}()) + ".csv");
+	struct Cleanup { std::filesystem::path p; ~Cleanup() { std::error_code ec; std::filesystem::remove(p, ec); } } cleanup{path};
+	{ std::ofstream(path, std::ios::binary) << "Name,Flags,Notes\r\nmadcat,0x1F,x\r\n"; }
+	CSVFile csv;
+	REQUIRE(csv.open(path.string().c_str()) == NO_ERR);
+	int flags = 77;
+	CHECK(csv.readInt(2, 2, flags) == NO_ERR);
+	CHECK(flags == 31);
+	csv.close();
 }
 
 TEST_CASE("chassis classification reads component name from column 6")

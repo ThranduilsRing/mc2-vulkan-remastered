@@ -12,7 +12,6 @@
 #include"fst_hash.h"   // fst_normalize_loose_key_inplace (canonical-key chokepoint)
 #include<ctype.h>
 #include<string.h>
-#include"platform_str.h"
 #include <memory>
 #include"vfs.h"        // mc2::vfs::invalidate (the merged index folds in the FST mounts)
 
@@ -112,10 +111,7 @@ FastFile *FastFileFind (mc2::czstring fname, long &fastFileHandle)
 
 			currentFastFile++;
 		}
-
 	}
-
-
 	return nullptr;
 }
 

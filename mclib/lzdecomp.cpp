@@ -16,8 +16,8 @@ inline constexpr int BASE_BITS = 9;
 inline constexpr int MAX_BIT_INDEX = (1 << BASE_BITS);
 constexpr unsigned int NO_RAM_FOR_LZ_DECOMP = 0xCBCB0002;
 
-#include <climits>
-#include <zlib.h>
+#include <utility>
+#include <zlib.h> // uncompress
 
 using MemoryPtr = unsigned char*;
 
@@ -26,14 +26,14 @@ using MemoryPtr = unsigned char*;
 #include<string.h>
 
 // The current writer emits zlib streams. Legacy archives can still use LZW.
+// Returns the bytes produced, 0 for anything but a usable zlib stream: LZDecomp then tries the LZW decoder.
 static size_t LZDecompZlib_(MemoryPtr output, MemoryPtr input, size_t size, size_t capacity)
 {
-    if (size > ULONG_MAX || capacity > ULONG_MAX)
-        return 0;
-
-    auto decoded = static_cast<uLongf>(capacity);
-    const auto status = uncompress(output, &decoded, input, static_cast<uLong>(size));
-    return status == Z_OK ? decoded : 0;
+    // zlib counts in uLong, which has 32 bits on Windows: a longer length is refused before either buffer is touched.
+    const bool countable = std::in_range<uLong>(size) && std::in_range<uLong>(capacity);
+    auto produced = static_cast<uLongf>(capacity);
+    const bool usable = countable && uncompress(output, &produced, input, static_cast<uLong>(size)) == Z_OK;
+    return usable ? produced : 0;
 }
 
 //-------------------------------------------------------------------------------

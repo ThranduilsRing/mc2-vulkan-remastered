@@ -32,7 +32,6 @@ void CB_PRINTF(std::format_string<Args...> fmt, Args&&... args)
 }
 #endif
 
-#include "fastfile.h"
 #ifndef UTILITIES_H
 #include"utilities.h"
 #endif
@@ -43,14 +42,12 @@ void CB_PRINTF(std::format_string<Args...> fmt, Args&&... args)
 
 #include "platform_str.h"
 #include "platform_windows.h"
-#include <limits>
 #include <string.h>
 #include <vector>
 #include <zlib.h>
 #include<gameos.hpp>
 #include "mc2_dialog.h"
 #include "Gates/gate.h"
-#include "fst_hash.h"
 
 // One FILE* per archive is shared by every FastFile reader: serialize the seek+read pair (Main vs the sim overlap worker).
 static std::mutex s_fastFileIo;
@@ -90,19 +87,6 @@ FastFile::~FastFile (void)
 	}
 }
 
-long FastFile::writeFileEntries(std::span<const FILE_HANDLE> entries, unsigned int first)
-{
-	const auto tableOffset = FASTFILE_ENTRY_TABLE_START + first * sizeof(FILEENTRY);
-	if (fseek(handle, static_cast<long>(tableOffset), SEEK_SET) != 0)
-		return BAD_WRITE_ERR;
-
-	for (const auto& entry : entries)
-	{
-		if (fwrite(entry.pfe, sizeof(FILEENTRY), 1, handle) != 1)
-			return BAD_WRITE_ERR;
-	}
-	return NO_ERR;
-}
 //---------------------------------------------------------------------------
 long FastFile::open (mc2::czstring fName)
 {
@@ -285,61 +269,6 @@ void FastFile::close (void)
 	numFiles = 0;
 	writtenEntries = 0;
 	useLZCompress = false;
-}
-
-long FastFile::create(mc2::czstring name, bool compressed)
-{
-	if (isOpen())
-		return FILE_ALREADY_OPEN;
-	const size_t nameLength = strlen(name) + 1;
-	auto path = std::make_unique<char[]>(nameLength);
-	memcpy(path.get(), name, nameLength);
-
-	handle = fopen(path.get(), "wb");
-	if (!handle)
-		return errno;
-
-	const uint32_t header[] = {FASTFILE_VERSION, 0};
-	if (fwrite(header, sizeof(header), 1, handle) != 1)
-	{
-		close();
-		return BAD_WRITE_ERR;
-	}
-
-	fileName = std::move(path);
-	logicalPosition = sizeof(header);
-	compressWrites = compressed;
-	return NO_ERR;
-}
-
-long FastFile::reserve(int count)
-{
-	if (!isOpen())
-		return FILE_NOT_OPEN;
-	if (count < 0 || files)
-		return BAD_WRITE_ERR;
-
-	auto* table = static_cast<FILE_HANDLE*>(calloc(count, sizeof(FILE_HANDLE)));
-	if (count && !table)
-		return BAD_WRITE_ERR;
-
-	numFiles = static_cast<DWORD>(count);
-	files = table;
-	for (DWORD i = 0; i < numFiles; ++i)
-	{
-		files[i].pfe = static_cast<FILEENTRY*>(calloc(1, sizeof(FILEENTRY)));
-		if (!files[i].pfe)
-		{
-			close();
-			return BAD_WRITE_ERR;
-		}
-	}
-
-	const uint32_t entryCount = numFiles;
-	if (fseek(handle, FASTFILE_VERSION_BYTESIZE, SEEK_SET) != 0 ||
-		fwrite(&entryCount, sizeof(entryCount), 1, handle) != 1)
-		return BAD_WRITE_ERR;
-	return writeFileEntries({files, numFiles}, 0);
 }
 
 //---------------------------------------------------------------------------
@@ -590,49 +519,6 @@ long FastFile::readFast(DWORD fastFileHandle, void* bfr, DWORD size)
 	return FILE_NOT_OPEN;
 }
 
-long FastFile::writeFast(mc2::czstring member, void* buffer, int nbytes)
-{
-	if (!isOpen())
-		return FILE_NOT_OPEN;
-	if (writtenEntries >= numFiles || nbytes < 0 || strlen(member) >= MAX_FILENAME_SIZE)
-		return BAD_WRITE_ERR;
-
-	FILEENTRY entry{};
-	entry.realSize = static_cast<uint32_t>(nbytes);
-	memcpy(entry.name, member, strlen(member) + 1);
-	fst_normalize_loose_key_inplace(entry.name);
-	entry.hash = elfHash(entry.name);
-
-	const auto* bytes = static_cast<const Bytef*>(buffer);
-	uLongf size = entry.realSize;
-	std::vector<Bytef> compressed;
-	if (compressWrites)
-	{
-		size = compressBound(size);
-		compressed.resize(size);
-		if (compress(compressed.data(), &size, bytes, entry.realSize) != Z_OK)
-			return BAD_WRITE_ERR;
-		bytes = compressed.data();
-	}
-
-	if (fseek(handle, 0, SEEK_END) != 0)
-		return BAD_WRITE_ERR;
-	const long offset = ftell(handle);
-	if (offset < 0 || static_cast<unsigned long>(offset) > std::numeric_limits<uint32_t>::max() ||
-		size > std::numeric_limits<uint32_t>::max())
-		return BAD_WRITE_ERR;
-
-	entry.offset = static_cast<uint32_t>(offset);
-	entry.size = static_cast<uint32_t>(size);
-	if (size && fwrite(bytes, 1, size, handle) != size)
-		return BAD_WRITE_ERR;
-
-	const FILE_HANDLE row{false, 0, &entry};
-	const auto status = writeFileEntries({&row, 1}, writtenEntries);
-	if (status == NO_ERR)
-		*files[writtenEntries++].pfe = entry;
-	return status;
-}
 //---------------------------------------------------------------------------
 // This function pulls the raw compressed data out of the file and sticks it in the buffer
 // passed in.  This way, we can load the textures directly from file to RAM and not
@@ -714,6 +600,115 @@ long FastFile::lzSizeFast(DWORD fastFileHandle)
 		return files[fastFileHandle].pfe->size;
 
 	return -1;
+}
+
+//---------------------------------------------------------------------------
+// The archive writer: create, reserve every row, writeFast once per member, close.
+
+// Writes the records of these rows one after the other, from the place of row `first` in the file's entry table.
+long FastFile::writeFileEntries (std::span<const FILE_HANDLE> rows, unsigned int first)
+{
+	const long place = static_cast<long>(FASTFILE_ENTRY_TABLE_START + first * sizeof(FILEENTRY));
+	const auto writeRecord = [this](const FILE_HANDLE& row) { return fwrite(row.pfe, sizeof(FILEENTRY), 1, handle) == 1; };
+	const bool written = fseek(handle, place, SEEK_SET) == 0 && std::ranges::all_of(rows, writeRecord);
+	return written ? NO_ERR : BAD_WRITE_ERR;
+}
+
+// Starts an empty archive: the version word, then a member count of 0 that reserve() replaces.
+long FastFile::create (mc2::czstring fName, bool compressed)
+{
+	if (handle) return FILE_ALREADY_OPEN;	// that archive stays usable, and nothing is created or truncated
+
+	auto path = std::make_unique<char[]>(strlen(fName) + 1);
+	strcpy(path.get(), fName);
+	handle = fopen(path.get(), "wb");
+	if (!isOpen())
+		return errno;
+	const uint32_t header[] = {FASTFILE_VERSION, 0};
+	const bool started = fwrite(header, sizeof(header), 1, handle) == 1;
+	if (started)
+	{
+		fileName = std::move(path);
+		compressWrites = compressed;
+		logicalPosition = sizeof(header);
+		return static_cast<long>(NO_ERR);
+	}
+	close();
+	return static_cast<long>(BAD_WRITE_ERR);
+}
+
+// Makes the entry table, zeroed, in memory and in the file; writeFast fills its rows in call order.
+long FastFile::reserve (int count)
+{
+	if (!handle) return FILE_NOT_OPEN;
+	if (count < 0 || files)
+		return static_cast<long>(BAD_WRITE_ERR);
+	// calloc: close() releases the rows and the table with free. numFiles counts the rows close() has to release.
+	files = static_cast<FILE_HANDLE*>(calloc(count, sizeof(FILE_HANDLE)));
+	if (count && !files)
+		return static_cast<long>(BAD_WRITE_ERR);
+	for (numFiles = 0; numFiles < static_cast<DWORD>(count); ++numFiles)
+	{
+		auto* record = static_cast<FILEENTRY*>(calloc(1, sizeof(FILEENTRY)));
+		if (!record)
+		{
+			close();
+			return static_cast<long>(BAD_WRITE_ERR);
+		}
+		files[numFiles].pfe = record;
+	}
+
+	const uint32_t storedCount = numFiles;
+	const bool counted = fseek(handle, FASTFILE_VERSION_BYTESIZE, SEEK_SET) == 0 && fwrite(&storedCount, sizeof(storedCount), 1, handle) == 1;
+	return counted ? writeFileEntries({files, numFiles}, 0) : BAD_WRITE_ERR;
+}
+
+// Appends one member and writes the next free row for it. A member that fails leaves the row free.
+long FastFile::writeFast (mc2::czstring member, void* buffer, int nbytes)
+{
+	if (!handle) return FILE_NOT_OPEN;	// before the name or the bytes are looked at
+	// Reject state and length before inspecting a possibly absent member name.
+	if (nbytes < 0 || writtenEntries >= numFiles) return BAD_WRITE_ERR;
+	const std::string_view name(member);
+	if (name.size() >= MAX_FILENAME_SIZE)
+		return static_cast<long>(BAD_WRITE_ERR);
+
+	FILEENTRY entry{};
+	name.copy(entry.name, name.size());
+	fst_normalize_loose_key_inplace(entry.name);
+	entry.hash = elfHash(entry.name);
+	entry.realSize = static_cast<uint32_t>(nbytes);
+
+	// The stored bytes: the caller's own, or their zlib stream, also when that is the longer one.
+	const auto* stored = static_cast<const Bytef*>(buffer);
+	uLongf storedSize = entry.realSize;
+	std::vector<Bytef> packed;
+	if (compressWrites)
+	{
+		storedSize = compressBound(entry.realSize);
+		packed.resize(storedSize);
+		if (compress(packed.data(), &storedSize, stored, entry.realSize) != Z_OK)
+			return static_cast<long>(BAD_WRITE_ERR);
+		stored = packed.data();
+	}
+
+	// The table keeps offsets and sizes in 32 bits; ftell reports a failure as -1, which does not fit either.
+	const long offset = fseek(handle, 0, SEEK_END) == 0 ? ftell(handle) : -1;
+	if (!std::in_range<uint32_t>(offset) || !std::in_range<uint32_t>(storedSize))
+		return static_cast<long>(BAD_WRITE_ERR);
+	if (storedSize && fwrite(stored, storedSize, 1, handle) != 1)
+		return static_cast<long>(BAD_WRITE_ERR);
+	entry.offset = static_cast<uint32_t>(offset);
+	entry.size = static_cast<uint32_t>(storedSize);
+
+	const FILE_HANDLE row{false, 0, &entry};
+	const long status = writeFileEntries({&row, 1}, writtenEntries);
+	if (status == NO_ERR)
+	{
+		*files[writtenEntries].pfe = entry;
+		++writtenEntries;
+	}
+	return status;
 }
 
 //---------------------------------------------------------------------------

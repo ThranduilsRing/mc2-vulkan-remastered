@@ -351,7 +351,8 @@ mc2-opengl-src/                  # repo root
 - `CMakeLists.txt` (root) — top-level build config; defines `LINUX_BUILD`
   globally.
 - `system.cfg` — engine constants at install root.
-- `<user>/.config/.mechcommander2/options.cfg` — runtime options.
+- `options.cfg` — runtime options: in the install root on Windows, in
+  `$XDG_CONFIG_HOME/mechcommander2/` (default `~/.config/mechcommander2/`) on Linux and macOS.
 
 **Renderer Core:**
 - `GameOS/gameos/gameos_graphics.cpp` — `gosRenderer`.

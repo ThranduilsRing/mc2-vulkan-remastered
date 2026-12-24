@@ -23,8 +23,6 @@
 #include "mc2_czstring.h"
 #include <algorithm>
 #include <cstdlib>
-#include <cstring>
-#include <utility>
 #include <zlib.h>
 
 #include <gameos.hpp>
@@ -39,7 +37,6 @@ namespace
 {
 	constexpr unsigned int kMaxUnpackedBytes = 64u * 1024u * 1024u;
 	constexpr int kTableStart = 8;			// version word + first-offset word
-	constexpr int kDefaultMaxPacket = 65535;
 	constexpr int kNoOffset = ~0;			// what readPacketOffset reports for an index outside the table
 
 	// The shared inflate scratch buffer: allocated on first use and grown to hold
@@ -327,30 +324,6 @@ int PacketFile::readPacket(int packet, unsigned char *buffer)
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::readPackedPacket(int packet, unsigned char *buffer)
-{
-	if (packet == -1)
-		packet = currentPacket;
-	if (seekPacket(packet) != NO_ERR)
-		return 0;
-
-	const int type = getStorageType();
-	if (type == STORAGE_TYPE_RAW || type == STORAGE_TYPE_FWF)
-	{
-		seek(packetBase);
-		return read(buffer, packetSize);
-	}
-
-	// Compressed kinds are copied out still packed; the result stays 0 as before.
-	if (isCompressedType(type))
-	{
-		seek(packetBase + sizeof(unsigned int));
-		read(buffer, packetSize);
-	}
-	return 0;
-}
-
-//---------------------------------------------------------------------------
 int PacketFile::seekPacket(int packet)
 {
 	// A negative index is a plain range error (no STOP): it used to fall through to
@@ -444,36 +417,6 @@ void PacketFile::operator -- (void)
 {
 	currentPacket = std::max(currentPacket - 1, 0);
 	seekPacket(currentPacket);
-}
-
-//---------------------------------------------------------------------------
-int PacketFile::getNumPackets()
-{
-	return numPackets;
-}
-
-//---------------------------------------------------------------------------
-int PacketFile::getCurrentPacket()
-{
-	return currentPacket;
-}
-
-//---------------------------------------------------------------------------
-inline int PacketFile::getPacketOffset()
-{
-	return packetBase;
-}
-
-//---------------------------------------------------------------------------
-int PacketFile::getPackedPacketSize()
-{
-	return packetSize;
-}
-
-//---------------------------------------------------------------------------
-int PacketFile::getStorageType()
-{
-	return packetType;
 }
 
 //---------------------------------------------------------------------------
@@ -590,64 +533,6 @@ int PacketFile::writePacket(int packet, MemoryPtr buffer, unsigned int nbytes, u
 
 	if (scratch)
 		std::free(scratch);
-
-	return result;
-}
-
-//---------------------------------------------------------------------------
-int PacketFile::insertPacket(int packet, MemoryPtr buffer, unsigned int nbytes, unsigned char pType)
-{
-	// Used by the editor: rebuild the whole file into a temporary one with the
-	// new payload at the given index, then swap it in place of the original.
-	if (packet < 0)
-		return 0;
-
-	MemoryPtr copyBuffer = static_cast<MemoryPtr>(std::malloc(kDefaultMaxPacket));
-
-	PacketFile rebuilt;
-	const int result = rebuilt.create("AF3456AF.788");
-	if (packet >= numPackets)
-		++numPackets;
-	rebuilt.reserve(numPackets);
-
-	auto growCopyBuffer = [&](size_t bytes)
-	{
-		std::free(copyBuffer);
-		copyBuffer = static_cast<MemoryPtr>(std::malloc(bytes));
-	};
-
-	for (int i = 0; i < numPackets; ++i)
-	{
-		if (i == packet)
-		{
-			if (nbytes >= static_cast<unsigned>(kDefaultMaxPacket))
-				growCopyBuffer(packetSize);
-			rebuilt.writePacket(i, buffer, nbytes, pType);
-			continue;
-		}
-
-		seekPacket(i);
-		const int oldType = getStorageType();
-		const int oldSize = getPacketSize();
-		if (oldSize >= kDefaultMaxPacket)
-			growCopyBuffer(oldSize);
-		readPacket(i, copyBuffer);
-		rebuilt.writePacket(i, copyBuffer, oldSize, oldType);
-	}
-
-	char ownName[250];
-	std::strcpy(ownName, m_fileName.c_str());
-	const unsigned int ownMode = std::to_underlying(fileMode);
-
-	rebuilt.close();
-	close();
-
-	remove(ownName);
-	rename("AF3456AF.788", ownName);
-	remove("AF3456AF.788");
-
-	open(ownName, static_cast<FileMode>(ownMode));
-	seekPacket(packet);
 
 	return result;
 }

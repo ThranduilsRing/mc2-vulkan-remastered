@@ -5,7 +5,10 @@
 #include "doctest.h"
 #include "logistics_save_version.h"
 #include "logistics_var_codec.h"
+#include "lz.h"
 
+#include <algorithm>
+#include <climits>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -96,4 +99,50 @@ TEST_CASE("var codec: VariantCount range") {
     CHECK(!variantCountValid(cap + 1));
     CHECK(!variantCountValid(-1));
     CHECK(!variantCountValid(2147483647L));
+}
+
+// Trigger paths: mclib/lz.h, mclib/lzcomp.cpp, mclib/lzdecomp.cpp.
+TEST_CASE("LZCompress writes a plain zlib stream that zlib and LZDecomp both read") {
+    std::vector<unsigned char> raw(64, 0x41);
+    std::vector<unsigned char> packed(compressBound(64));
+    const size_t size = LZCompress(packed.data(), raw.data(), raw.size());
+    CHECK(size == 12);
+    CHECK(packed[0] == 0x78);
+
+    std::vector<unsigned char> byZlib(raw.size()), byGame(raw.size());
+    uLongf length = static_cast<uLongf>(byZlib.size());
+    REQUIRE(uncompress(byZlib.data(), &length, packed.data(), static_cast<uLong>(size)) == Z_OK);
+    CHECK(length == raw.size());
+    CHECK(byZlib == raw);
+    CHECK(LZDecomp(byGame.data(), packed.data(), size, byGame.size()) == raw.size());
+    CHECK(byGame == raw);
+
+    REQUIRE(LZCompress(packed.data(), raw.data(), 0) == 8);   // no bytes at all are still a complete stream
+    packed.resize(8);
+    CHECK(packed == std::vector<unsigned char>{0x78, 0x9C, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01});
+}
+
+// zlib counts in unsigned long. Where size_t is wider (Windows), a longer length must be refused before a buffer is touched.
+TEST_CASE("LZCompress and LZDecomp refuse a length zlib cannot count") {
+    if constexpr (sizeof(size_t) > sizeof(unsigned long)) {
+        const size_t tooLong = static_cast<size_t>(ULONG_MAX) + 1;
+        std::vector<unsigned char> raw(64, 0x41), out(64);
+        const std::vector<unsigned char> guard(128, 0xA5);
+        auto packed = guard;
+        CHECK(LZCompress(packed.data(), raw.data(), tooLong) == 0);
+        CHECK(packed == guard);
+
+        // Level 0 on purpose: LZDecomp's LZW fallback stops at the first code of such a stream (78 01), while it would decode
+        // one that starts 78 9C to garbage and read on through the oversized length.
+        uLongf size = static_cast<uLongf>(packed.size());
+        REQUIRE(compress2(packed.data(), &size, raw.data(), static_cast<uLong>(raw.size()), 0) == Z_OK);
+        REQUIRE(packed[1] == 0x01);
+        REQUIRE(LZDecomp(out.data(), packed.data(), size, out.size()) == raw.size());
+        CHECK(out == raw);
+
+        std::fill(out.begin(), out.end(), static_cast<unsigned char>(0xA5));
+        CHECK(LZDecomp(out.data(), packed.data(), size, tooLong) == 0);
+        CHECK(LZDecomp(out.data(), packed.data(), tooLong, out.size()) == 0);
+        CHECK(std::all_of(out.begin(), out.end(), [](unsigned char byte) { return byte == 0xA5; }));
+    }
 }

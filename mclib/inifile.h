@@ -199,7 +199,6 @@ class FitIniFile : public File
 		long writeIdLong (std::string_view varName, long value);
 		long writeIdULong (std::string_view varName, unsigned long value);
 		
-		long writeIdShort (std::string_view varName, short value);
 		long writeIdUShort (std::string_view varName, unsigned short value);
 		
 		long writeIdChar (std::string_view varName, char value);
