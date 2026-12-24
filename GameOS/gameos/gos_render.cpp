@@ -731,7 +731,8 @@ static void log_fullscreen_entry(std::string_view what, const mc2::present::FsRe
 {
     if (mc2_diag::tagRequested("FULLSCREEN_MODE"))
         MC2_LOG(Render, Info, "[FULLSCREEN_MODE v1] {} saved={}x{} ok={} fullscreen={} drawable={}x{}{}", what, savedW, savedH,
-            r.ok ? 1 : 0, r.fullscreen ? 1 : 0, r.drawW, r.drawH, r.ok ? std::string() : std::string(" error=") + mc2::fmt::safe(SDL_GetError()));
+            r.ok ? 1 : 0, r.fullscreen ? 1 : 0, r.drawW, r.drawH, r.ok ? std::string() : std::string(" error=") + mc2::fmt::safe(SDL_GetError()) + " before_fallback=" +
+            std::to_string(r.beforeW) + "x" + std::to_string(r.beforeH) + (r.beforeFullscreen ? "/fullscreen" : "/windowed"));
 }
 
 // Applies the saved size as the exclusive mode when the window is created fullscreen. SDL keeps it (and the fullscreen flag) pending until the
@@ -755,7 +756,9 @@ static void verify_boot_fullscreen(SDL_Window* win)
     const mc2::present::FsResult r = mc2::present::verifyBootFullscreen(ops, g_bootApply, w, h, g_startupFailure);
     log_fullscreen_entry("boot", r, w, h);
     if (!r.ok) {
-        MC2_LOG(Render, Warn, "[FULLSCREEN_MODE v1] boot asked={}x{} real={}x{} fullscreen={}: the saved size is not what the display shows", w, h, r.drawW, r.drawH, r.fullscreen ? 1 : 0);
+        MC2_LOG(Render, Warn, "[FULLSCREEN_MODE v1] boot asked={}x{} real={}x{} fullscreen={} before_fallback={}x{}{} plan={} mode_set={}: the saved size is not what the display shows", w, h, r.drawW, r.drawH,
+            r.fullscreen ? 1 : 0, r.beforeW, r.beforeH, r.beforeFullscreen ? "/fullscreen" : "/windowed",
+            static_cast<int>(g_bootApply.plan), g_bootApply.setReturned ? 1 : 0);
         if (auto* hook = g_modeFailureHook.load()) g_startupFailure.deliver(hook);
     }
 }
