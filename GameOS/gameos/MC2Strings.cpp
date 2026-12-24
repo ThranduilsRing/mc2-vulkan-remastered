@@ -542,9 +542,19 @@ namespace
     // The family probe (PlayerFrontEnd::isMc2xCampaign, registered by the front end): null in tools and tests = no family.
     bool (*g_campaignFamilyProbe)() = nullptr;
 
-    // The id already has a real text (not the "undefined" placeholder) from the stock files or an earlier layer.
+    // Unit, building, weapon and component names (30000-34999) sit apart from menu and dialog texts.
+    bool IsNameId(long legacyId)
+    {
+        return legacyId >= 30000 && legacyId < 35000;
+    }
+
+    // The id already has a real menu or dialog text (not the "undefined" placeholder) from the stock files or an earlier layer.
     bool BaseHasText(const CatalogState& state, long legacyId)
     {
+        // Names of units, buildings, weapons and components (30000-34999) belong to whoever has the real name: the stock
+        // rows there are often "NOT USED" or another game's wording, and the layer's own name must win.
+        if (IsNameId(legacyId))
+            return false;
         const auto real = [&](const std::map<long, std::string>& ids)
         {
             const auto it = ids.find(legacyId);
@@ -612,6 +622,16 @@ namespace
             const auto aliasIt = state.keyByLegacyAlias.find(record.legacyId);
             if (aliasIt != state.keyByLegacyAlias.end() && IsUndefinedPlaceholder(KeyText(state, std::get<1>(*aliasIt))))
                 state.keyByLegacyAlias.erase(aliasIt);
+        }
+
+        // A dependency layer's own real name for a unit, building, weapon or component replaces the stock row and alias behind it.
+        if (addOnly && record.legacyId > 0 && IsNameId(record.legacyId) && state.stockTaken && !SourceIsMC2Res(record.source) &&
+            !IsUndefinedPlaceholder(record.text))
+        {
+            state.keyByLegacyAlias.erase(record.legacyId);
+            state.keyByLegacyId[record.legacyId] = record.key;
+            state.legacySourceById[record.legacyId] = record.source;
+            return;
         }
 
         if (record.legacyId > 0)
