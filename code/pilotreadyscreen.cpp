@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <memory>
+#include <vector>
 /*************************************************************************************************\
 PilotReadyScreen.cpp			: Implementation of the PilotReadyScreen component.
 //---------------------------------------------------------------------------//
@@ -235,9 +236,10 @@ void PilotReadyScreen::begin()
 
 		pilotListBox.removeAllItems( true );
 
-		long count = 256;
-		LogisticsPilot* pilots[256];
-		LogisticsData::instance->getPilots( pilots, count );
+		long count = LogisticsData::instance->getPilotCount();
+		std::vector<LogisticsPilot*> pilots( static_cast<size_t>( count ) );
+		if ( LogisticsData::instance->getPilots( pilots.data(), count ) != 0 )
+			count = 0;
 
 		for (int i = 0; i < count; i++ )
 		{
