@@ -172,7 +172,8 @@ std::uint32_t GetKey()
 
 const char* DescribeKey(std::uint32_t key)
 {
-    return SDL_GetScancodeName(scancodeFromGameKey(static_cast<int>((key >> 8) & 0xFF)));
+    const SDL_Scancode scancode = scancodeFromGameKey(static_cast<int>((key >> 8) & 0xFF));
+    return SDL_GetKeyName(SDL_GetKeyFromScancode(scancode, SDL_KMOD_NONE, false));
 }
 
 void KeyboardFlush()
