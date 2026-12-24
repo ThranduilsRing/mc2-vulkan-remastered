@@ -68,6 +68,7 @@ L(Presence, "MC2_SOAK_AUTO_PURCHASE", Bool, false, "code", "", "SOAK-AUTO-PURCHA
 L(Presence, "MC2_SOAK_CHECK_SCREENS", Bool, false, "code", "", "SOAK-SCREEN-CHECK-1 (MC2_SOAK_CHECK_SCREENS).", verified),
 L(Presence, "MC2_SOAK_KILL_ENEMY", Bool, false, "code", "", "--- MC2_SOAK_KILL_ENEMY ------------------------------------------------- When set, kills one random live enemy BattleMech before autowin fires so the...", verified),
 L(Presence, "MC2_SOAK_LANCE_RANDOM", Bool, false, "code", "", "SOAK-LANCE-RANDOM-1 (MC2_SOAK_LANCE_RANDOM).", verified),
+P("MC2_SOAK_LOSE_MISSION", Int, 0, "code", "", "With MC2_SOAK_AUTOWIN: =N makes the N-th mission end of the run a loss instead of a win (test of the save after a lost mission).", verified),
 L(Presence, "MC2_SOAK_PILOT_PROMOTE", Bool, false, "code", "", "--- MC2_SOAK_PILOT_PROMOTE ---------------------------------------------- Grants a deployed pilot enough skill delta to cross the next rank threshold, then...", verified),
 // GitHub-issue fix batch 2026-07-16 (issues #42a, #50, #34)
 // history: docs/gate-history.md#MC2_SOAK_SALVAGE_TRADEMOVER

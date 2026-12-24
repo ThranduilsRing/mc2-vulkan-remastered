@@ -27,6 +27,7 @@
 #include "sim_render_hooks.h"
 #include "../mclib/unit_animation_tick.h"
 #include "Gates/own/MC2_SOAK_SCRIPTED_RESULTS.h"
+#include "Gates/own/MC2_SOAK_LOSE_MISSION.h"
 
 void applyAgreedMovieSkip (void);   // ablmc2_camera.cpp
 
@@ -720,6 +721,17 @@ void Mission::updateSoakAutoWin() {
 		}
 		if (!s_soakWinEmitted && scenarioTime > winAfter)
 		{
+			// MC2_SOAK_LOSE_MISSION=N: the N-th mission end of the soak is a loss instead (the save after a lost mission, item 1189).
+			static long s_soakEnds = 0;
+			static const long s_loseAt = static_cast<long>(mc2::gate::get<"MC2_SOAK_LOSE_MISSION">());
+			if (++s_soakEnds == s_loseAt) {
+				scenarioResult = mis_PLAYER_LOST_BIG;
+				s_soakWinEmitted = true;
+				mc2::fmt::print_out("[SOAK] autolose mission={} t={:.1f}\n",
+					mc2::fmt::safe(missionFileName), static_cast<float>(scenarioTime));
+				fflush(stdout);
+				return;
+			}
 			// Harness only: mark the primary objectives successful so
 			// LogisticsData::setMissionCompleted() pays their ResourcePoints (it
 			// pays only OS_SUCCESSFUL objectives; Status(objectives) needs IsActive).
