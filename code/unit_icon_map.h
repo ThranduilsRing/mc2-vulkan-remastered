@@ -20,6 +20,7 @@ struct PartMap {
     std::vector<uint32_t> original;   // the pixels as blitted (undamaged)
     std::vector<uint8_t> part;        // 0..7, or kNoPart (outline, gap, transparent)
     std::vector<uint8_t> shade;       // 0..2 of the sheet's shades when the pixel matched exactly, else kBlended
+    bool whole = false;               // the picture has no part colours at all (art outside the sheet's palette): all of it is part 0
 };
 
 // Outline and background: grey (also black) or magenta, the key colours the sheets draw around the parts.
@@ -128,6 +129,11 @@ inline PartMap build(const uint32_t* pixels, long pitch, int w, int h, const uin
                     }
             if (placed) break;
         }
+    }
+    // Art that does not use the sheet's palette has no part anywhere: the whole figure is painted, by its own brightness.
+    if (std::all_of(m.part.begin(), m.part.end(), [](uint8_t p) { return p == kNoPart; })) {
+        for (size_t i = 0; i < m.part.size(); ++i)
+            if ((m.original[i] >> 24) && !isOutline(m.original[i])) { m.part[i] = 0; m.whole = true; }
     }
     return m;
 }

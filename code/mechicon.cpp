@@ -156,11 +156,18 @@ static const unit_icon_map::Source* sourceView( const unit_icons::Icon& icon )
 	return icon.pixels.empty() ? nullptr : &view;
 }
 
-static void paintDamagePart( unsigned long index, DWORD* dest, long pitch, int part, int state, const DWORD (*colors)[3] )
+// Repaint one part from its slot's map in the state damage[part]; art with no part colours at all takes the worst state of
+// damage[first..last] on its whole figure.
+static void paintDamagePart( unsigned long index, DWORD* dest, long pitch, int part, const char* damage, int first, int last, const DWORD (*colors)[3] )
 {
 	const auto it = s_partMaps.find( index );
-	if ( it != s_partMaps.end() )
-		unit_icon_map::paintPart( it->second, reinterpret_cast<uint32_t*>( dest ), pitch, part, state, mapColors( colors ) );
+	if ( it == s_partMaps.end() )
+		return;
+	const auto& map = it->second;
+	int state = damage[part];
+	if ( map.whole )
+		state = *std::max_element( damage + first, damage + last + 1 );
+	unit_icon_map::paintPart( map, reinterpret_cast<uint32_t*>( dest ), pitch, map.whole ? 0 : part, state, mapColors( colors ) );
 }
 
 ForceGroupIcon::AnimationInfo ForceGroupIcon::animationInfos[NUM_DEATH_INFOS] =
@@ -394,7 +401,8 @@ void MechIcon::setDrawBack(bool bSet)
             const bool grey = pr < 0x70 && std::abs(pr - pg) <= 6 && std::abs(pg - pb) <= 6;
             const bool magenta = pr > 0xc0 && pb > 0xc0 && pg < 0x40;
             // A blended pixel of the torso (a scaled icon) belongs to it as well: it has a part in the map.
-            const bool torso = rearMap.part[static_cast<size_t>(y) * rearMap.width + x] != unit_icon_map::kNoPart;
+            const auto rearPart = rearMap.part[static_cast<size_t>(y) * rearMap.width + x];
+            const bool torso = rearMap.whole ? rearPart != unit_icon_map::kNoPart : ( rearPart >= 4 && rearPart <= 7 );
             bool draw = (pa >= 0x40 && ( grey || magenta )) || torso;
             for (int ci = 0; ci < 3; ++ci) {
                 const long first = (damageColors[0][ci] >> 16) + 4;
@@ -703,8 +711,10 @@ void MechIcon::doDraw( char* newDamage, char* oldDamage, unsigned long handle, u
 {
 	int i = 0; 
 	int maxToCheck = 8;
+	// the rear doll holds the torso parts: 7 on the stock sheets, 4 to 6 on a strip that paints them separately
 	if ( index == backDamageIndex )
-		i = 7;
+		i = 4;
+	const int firstPart = i;
 
 	for ( ; i < maxToCheck; ++i )
 	{
@@ -717,7 +727,7 @@ void MechIcon::doDraw( char* newDamage, char* oldDamage, unsigned long handle, u
             TEXTUREPTR textureData = lockIconPage(textureHandle);
             if (!textureData.pTexture) continue;
             // repaint the part from the icon's part map: every pixel of it, by its own brightness
-            paintDamagePart( index, textureData.pTexture + rect.y * textureData.Width + rect.x, textureData.Width, i, newDamage[i], damageColors );
+            paintDamagePart( index, textureData.pTexture + rect.y * textureData.Width + rect.x, textureData.Width, i, newDamage, firstPart, maxToCheck - 1, damageColors );
 
 			gos_UnLockTexture(textureHandle);
 		}
@@ -1113,7 +1123,7 @@ void VehicleIcon::update()
             const auto textureHandle = unit_icons::damageTexture(damageIconIndex);
             TEXTUREPTR textureData = lockIconPage(textureHandle);
             if (!textureData.pTexture) continue;
-            paintDamagePart( damageIconIndex, textureData.pTexture + rect.y * textureData.Width + rect.x, textureData.Width, i, newDamage[i], damageColors );
+            paintDamagePart( damageIconIndex, textureData.pTexture + rect.y * textureData.Width + rect.x, textureData.Width, i, newDamage, 0, 4, damageColors );
 
 			gos_UnLockTexture(textureHandle);
 		}

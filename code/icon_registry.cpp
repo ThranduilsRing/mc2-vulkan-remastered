@@ -461,19 +461,10 @@ void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, 
     }
     // No art for this chassis on this side: a class silhouette (as the front lookup does), never the missing-texture checkerboard.
     // A ground vehicle takes strip cell 0 (a tank), as storage does; the install's named "infantry" picture is a helicopter.
-    const bool silhouette = !found;
     if (!found) found = registry.silhouette(subject, stem, back, unitCellKey(kVehicleStrip, 0, Environment.drawableWidth, Environment.screenWidth));
     const auto& icon = found ? *found : resolve(key);
     resampleIcon(icon, dest, stride, width, height);
     if (source) *source = icon;
-    // The back paperdoll keeps only the rear-torso key colour (MechIcon::setDrawBack): the silhouette's own blues would all be
-    // cleared, leaving specks, so its opaque pixels take that colour.
-    if (silhouette && back)
-        for (int y = 0; y < height; ++y)
-            for (int x = 0; x < width; ++x) {
-                uint32_t& pixel = dest[static_cast<size_t>(y) * stride + x];
-                if ((pixel >> 24) >= 0x80 && (pixel & 0xffffff) != 0) pixel = 0xff505050;
-            }
 }
 
 namespace {
