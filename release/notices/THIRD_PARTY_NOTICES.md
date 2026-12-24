@@ -47,7 +47,6 @@ Full licence texts, copied from the vendored sources under `3rdparty/`, are in `
 |---|---|
 | Vulkan Memory Allocator | licenses/VulkanMemoryAllocator.txt |
 | volk | licenses/volk.txt |
-| vk-bootstrap | licenses/vk-bootstrap.txt |
 | GLM | licenses/glm.txt |
 | stb (stb_image) | licenses/stb.txt |
 | tinyexr (with its OpenEXR notice) | licenses/tinyexr.txt |

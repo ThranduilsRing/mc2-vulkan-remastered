@@ -148,7 +148,6 @@ if(MC2_VULKAN)
     # (instance/device/queue/VMA owned HERE). Entirely #ifdef MC2_VULKAN.
     list(APPEND SOURCES vulkan_context.cpp vk_texture_residency.cpp vk_texture_table.cpp vk_render_infra.cpp vk_pipeline_warm.cpp vk_pipeline_registry.cpp)
     list(APPEND SOURCES vk_device_profile.cpp)
-    list(APPEND SOURCES "${CMAKE_SOURCE_DIR}/3rdparty/vk_bootstrap/VkBootstrap.cpp")
     # VULKAN-VMA-INTEGRATION-1: single VMA_IMPLEMENTATION TU (header-only lib).
     list(APPEND SOURCES vma_impl.cpp)
     # VULKAN-VOLK-LOADER-1: volk meta-loader (dynamic Vulkan load; no hard link
@@ -342,8 +341,6 @@ if(MC2_VULKAN)
     target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/3rdparty/vma")
     # VULKAN-VOLK-LOADER-1: vendored volk (volk.h/volk.c).
     target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/3rdparty/volk")
-    # VK-BOOTSTRAP-INTEGRATE-1: vendored vk-bootstrap (SwapchainBuilder).
-    target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/3rdparty/vk_bootstrap")
     # TAA slice C: vendored FidelityFX ffx-api headers (runtime-loaded amd_fidelityfx_vk.dll).
     target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/3rdparty/fidelityfx")
     # VK-IMGUI-NATIVE-1: engine_present_vk.cpp owns the Vulkan renderer backend.

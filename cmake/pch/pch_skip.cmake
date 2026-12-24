@@ -4,7 +4,6 @@
 #   py -3 tools/pch_audit.py --ref <tree built with -DMC2_PCH=OFF> --pch <tree built with -DMC2_PCH=ON and the skip list emptied> --out cmake/pch/pch_skip.cmake
 
 set(MC2_PCH_SKIP_gameos
-    "3rdparty/vk_bootstrap/VkBootstrap.cpp"
     "GameOS/gameos/debug_state_dump.cpp"
     "GameOS/gameos/engine_present_vk.cpp"
     "GameOS/gameos/gos_hdri.cpp"

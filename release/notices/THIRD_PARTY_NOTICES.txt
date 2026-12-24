@@ -340,8 +340,6 @@ S064 | 3rdparty/ffmpeg-lgpl-win64/LICENSE.LGPL -> 0
   No individual named in this licence/notice (organisations and generic licence examples are not people).
 S065 | 3rdparty/fidelityfx/license.txt -> 0
   No individual named in this licence/notice (organisations and generic licence examples are not people).
-S066 | 3rdparty/fsr1/license.txt -> 0
-  No individual named in this licence/notice (organisations and generic licence examples are not people).
 S067 | 3rdparty/glm/copying.txt -> 0
   No individual named in this licence/notice (organisations and generic licence examples are not people).
 S068 | 3rdparty/imgui/LICENSE.txt -> 1
