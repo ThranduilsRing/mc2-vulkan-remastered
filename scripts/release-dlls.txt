@@ -1,12 +1,5 @@
 SDL3.dll
 SDL3_mixer.dll
-SDL3_ttf.dll
-freetype.dll
-libpng16.dll
-libz.dll
-bz2.dll
-brotlicommon.dll
-brotlidec.dll
 mc2res_64.dll
 avcodec-61.dll
 avformat-61.dll
@@ -18,5 +11,4 @@ msvcp140_1.dll
 msvcp140_atomic_wait.dll
 vcruntime140.dll
 vcruntime140_1.dll
-mfc140.dll
 amd_fidelityfx_vk.dll
