@@ -22,11 +22,10 @@ Ninja is the recommended generator: it tracks every header, so it never leaves a
 
 ```bat
 py -3 scripts/configure_ninja.py --no-compile-cache --build
-py -3 scripts/ninja_build.py
 ```
 
 - `configure_ninja.py` configures `build64-ninja/` and, with `--build`, builds the default targets (`mc2` and `mc2_asset_viewer`). Without `--no-compile-cache` it uses sccache when `sccache.exe` is found (`MC2_SCCACHE` names its location) and warns when it is not.
-- `ninja_build.py` builds `mc2` by default; pass target names or Ninja flags (`-n` for a dry run, `-jN`).
+- Run the same command again after a change; Ninja rebuilds only what changed.
 - Output: `build64-ninja/mc2.exe`.
 - Build `RelWithDebInfo`, the configuration the scripts select. Debug is too slow to run missions.
 
@@ -55,24 +54,21 @@ The renderer is Vulkan only; there is no backend option to select.
 
 ## Deploy
 
-Never copy the exe or shaders by hand: they must stay in lockstep, and a manual copy that misses one drifts silently. Commit first, because the exe embeds the git SHA it was built from. Use `scripts/deploy_payload.py`:
+Never copy the exe or shaders by hand: they must stay in lockstep, and a manual copy that misses one drifts silently. Unpack a release into `<install-dir>` first, then:
 
 ```bat
-py -3 scripts/deploy_payload.py <install-dir> --target game --ninja --allow-new-target
+cmake --install build64-ninja --component Game --prefix <install-dir>
 ```
 
-This deploys the exe together with the compiled shaders and the rest of the payload, then verifies the result against a manifest. Leave out `--ninja` if you built with the Visual Studio generator. `--allow-new-target` confirms a folder the script does not already know. `--classic-assets` deploys without the Remastered building kit.
+This installs the exe with its DLLs, the compiled shaders and the interface data.
 
-The install needs the game data: extract the release zips into `<install-dir>` first (see `release/RELEASE_README.md`), or deploy over an existing install.
+How to unpack a release: `release/RELEASE_README.md`.
 
 ## Run and test
 
 ```bat
 <install-dir>\mc2.exe -mission mc2_01
-py -3 scripts/run_smoke.py --tier tier1 --exe <install-dir>/mc2.exe --duration 30 --keep-logs
 ```
-
-`run_smoke.py` leases the folder that contains the exe so that two runs never share an install. `--no-lease` is owner-only (it needs `MC2_OWNER_NO_LEASE=1`); clear a stale lease with `py -3 -m scripts.smoke_lib.deploy_lease --clear-dead`.
 
 Checks that do not launch the game are listed in README.md ("Offline checks").
 

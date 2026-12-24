@@ -166,6 +166,9 @@ ucrt-list.txt
 !tools/mcp/**
 !tools/terrain_gen/
 !tools/terrain_gen/**
+# maintainers' tools that tools/TOOLKIT puts here; the two rules above would show them
+editor/tests/*.py
+tools/terrain_gen/test_*.py
 terrain_out/
 tools/terrain_gen/__pycache__/
 
