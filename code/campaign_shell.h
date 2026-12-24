@@ -299,7 +299,7 @@ void grantStart();                             // units, pilots and money of dat
 inline bool hasWayOut( const Page& page, bool result )
 {
 	return std::ranges::any_of( page.items, [result]( const Item& it ) {
-		return result ? it.action == "next" || it.action.ends_with( ";next" ) : it.action == "launch" || it.action == "mainmenu" || it.action.starts_with( "go:" );
+		return result ? it.action == "next" || it.action.ends_with( ";next" ) : it.action == "launch" || it.action == "mainmenu" || it.action.starts_with( "go:" ) || it.action.starts_with( "page:" );
 	} );
 }
 
