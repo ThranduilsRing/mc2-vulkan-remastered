@@ -8,6 +8,9 @@
 
 namespace mc2::net {
 inline constexpr std::uint32_t protocolVersion = 12;
+// The host refuses a visitor with another number by closing the connection with its own number. Smaller numbers are close codes:
+// the refusal exists since version 8, so no copy of the game that refuses this way has a smaller number.
+inline constexpr std::uint32_t firstVersionCode = 8;
 inline constexpr std::size_t maxPacketBytes = 256 * 1024;
 using SimFiles = std::map<std::string, save::Bytes>;
 bool simDataPath(std::string_view path);
@@ -81,11 +84,18 @@ struct Identity {
     std::uint32_t difficulty = 1, unlimitedAmmo = 1;
     bool operator==(const Identity&) const = default;
 };
-save::Bytes hello(const Identity& identity);
+// The options.cfg value CpuPhongRetire changes ground height and sight, so both players need the same one. It travels as an entry of
+// `components` (the bytes of the message keep their layout) and is compared whatever syncData says.
+void setCpuPhongRetire(Identity& identity, bool value);
+std::optional<bool> cpuPhongRetire(const Identity& identity);
+save::Bytes hello(const Identity& identity, std::uint32_t version = protocolVersion);
 std::string digestText(const save::Digest& digest);
 // Returns the specific incompatible field, or empty on an exact match.
 // On success *accepted (when given) receives the peer's parsed identity.
-std::string checkHello(std::span<const std::uint8_t> packet, const Identity& local, Identity* accepted = nullptr);
+std::string checkHello(std::span<const std::uint8_t> packet, const Identity& local, Identity* accepted = nullptr,
+    std::uint32_t version = protocolVersion);
+// The player's sentence for two copies of the game with different numbers.
+std::string versionsDiffer(std::uint32_t own, std::uint32_t other);
 inline constexpr std::uint32_t maxDifficulty = 3;
 bool validMatchSettings(std::uint32_t difficulty, std::uint32_t unlimitedAmmo);
 
@@ -93,6 +103,10 @@ struct LobbyState {
     static bool isPacket(std::span<const std::uint8_t> packet);
     bool hosting = false, offered = false, localReady = false, peerReady = false, started = false;
     std::string mission = "mc2_01", error;
+    bool opened = false;    // the files are read and the connection is open
+    bool refused = false;   // `error` says why the two games cannot play together
+    std::string notice;     // host: a player was refused; the lobby stays open
+    std::uint32_t notices = 0;   // refusals so far, so the same text twice is still seen as a second one
     bool canStart() const { return offered && localReady && peerReady && !started && error.empty(); }
     save::Bytes offer();
     save::Bytes ready(bool value);
@@ -136,6 +150,14 @@ public:
     // Both sides need a numeric IPv4 "ip:port". A host listens on exactly that address ("0.0.0.0" = every
     // interface, see allInterfacesEndpoint); an empty endpoint is 127.0.0.1:23460. cacheBase is SimTransfer's.
     void open(bool host, std::string_view endpoint, Identity identity, SimFiles files = {}, std::string cacheBase = {});
+    // Test only, before open(): this copy of the game says it has another protocol number.
+    void useProtocol(std::uint32_t version);
+    // Why the two games could not play together, in the player's words. On a host: the last refused visitor, until one is accepted.
+    struct Refusal {
+        std::string text;
+        std::uint32_t count = 0;   // refusals of this session so far
+    };
+    virtual std::optional<Refusal> lastRefusal() const;
     // "ip:port" this host listens on; empty for a joining session or before open().
     std::string localEndpoint() const;
     bool dataReady() const;

@@ -233,6 +233,24 @@ std::string startCareerCompany(const std::string& company, mc2::career::Order or
 long missionEntryStatus() {
     return LogisticsData::instance && LogisticsData::instance->isHomeCampaign() ? LogisticsScreen::SKIPONENEXT : LogisticsScreen::RESTART;
 }
+// What the lobby shows, for scripts/run_mp_refused_join_proof.py: one line when the connection opens and one per message.
+void logCoopLobby(const mc2::net::LobbyState& state) {
+    static bool opened = false;
+    static std::string error;
+    static std::uint32_t notices = 0;
+    const bool print = mc2_diag::tagRequested("COOP_UI");
+    if (state.opened && !opened) {
+        notices = 0;   // a new connection counts from 0 again
+        if (print) std::fprintf(stderr, "[COOP_UI] lobby opened role=%s\n", state.hosting ? "host" : "join");
+    }
+    if (print && !state.error.empty() && state.error != error)
+        std::fprintf(stderr, "[COOP_UI] lobby error: %s%s\n", state.refused ? "handshake refused: " : "", state.error.c_str());
+    if (print && !state.notice.empty() && state.notices != notices)
+        std::fprintf(stderr, "[COOP_UI] lobby notice: handshake refused: %s\n", state.notice.c_str());
+    if (!state.notice.empty()) notices = state.notices;
+    opened = state.opened;
+    error = state.error;
+}
 void drawCoopLobby() {
     if (!ImGui::GetCurrentContext()) return;
     const auto* viewport = ImGui::GetMainViewport();
@@ -293,7 +311,9 @@ void drawCoopLobby() {
     }
     ImGui::PushTextWrapPos();
     if (!state.error.empty()) ImGui::TextUnformatted(state.error.c_str());
+    if (!state.notice.empty()) ImGui::TextUnformatted(state.notice.c_str());
     ImGui::PopTextWrapPos();
+    logCoopLobby(state);
     if (ImGui::Button("Back (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape) || userInput->getKeyDown(KEY_ESCAPE)) coopOpen = false;
     ImGui::End();
     if (!coopOpen) mc2::net::closeLobby();

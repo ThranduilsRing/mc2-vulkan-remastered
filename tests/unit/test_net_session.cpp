@@ -7,6 +7,7 @@
 #include <enet/enet.h>
 #include "../../mclib/file.h"
 #include "Gates/gate_cold.h"
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -252,6 +253,186 @@ TEST_CASE("net listener survives incompatible joins and closes a normal session 
     }
     REQUIRE(until([&] { return !host.error().empty(); }, [] {}));
     CHECK(host.error() == "MP peer disconnected");
+}
+
+namespace {
+// A host that is only ENet: it closes every visitor at the door with one number.
+struct RawHost {
+    ENetHost* host = nullptr;
+    explicit RawHost(unsigned slot) {
+        const unsigned port = testPort(slot);
+        REQUIRE(enet_initialize() == 0);
+        ENetAddress address{};
+        enet_address_set_host_ip(&address, "127.0.0.1");
+        address.port = static_cast<enet_uint16>(port);
+        host = enet_host_create(&address, 1, 2, 0, 0);
+    }
+    ~RawHost() { if (host) enet_host_destroy(host); enet_deinitialize(); }
+    void refuseWith(unsigned code) {
+        ENetEvent event{};
+        while (enet_host_service(host, &event, 0) > 0) {
+            if (event.type == ENET_EVENT_TYPE_CONNECT) enet_peer_disconnect(event.peer, code);
+            if (event.type == ENET_EVENT_TYPE_RECEIVE) enet_packet_destroy(event.packet);
+        }
+    }
+};
+void visitUntilClosed(unsigned slot, unsigned version, unsigned& closedWith) {
+    RawPeer visitor(testPort(slot), version);
+    REQUIRE(visitor.peer);
+    bool closed = false;
+    REQUIRE(until([&] { return closed; }, [&] {
+        ENetEvent event{};
+        while (enet_host_service(visitor.host, &event, 0) > 0) {
+            if (event.type == ENET_EVENT_TYPE_RECEIVE) enet_packet_destroy(event.packet);
+            if (event.type == ENET_EVENT_TYPE_DISCONNECT) { closed = true; closedWith = event.data; }
+        }
+        enet_host_flush(visitor.host);
+    }));
+}
+// Passes datagrams between one guest and the host, and loses the host's first datagram that closes the connection.
+struct CloseLosingRelay {
+    ENetSocket socket = enet_socket_create(ENET_SOCKET_TYPE_DATAGRAM);
+    ENetAddress upstream{}, guest{};
+    unsigned lost = 0;
+    CloseLosingRelay(unsigned hostSlot, unsigned relaySlot) {
+        ENetAddress local{};
+        enet_address_set_host_ip(&local, "127.0.0.1"); local.port = static_cast<enet_uint16>(testPort(relaySlot));
+        enet_address_set_host_ip(&upstream, "127.0.0.1"); upstream.port = static_cast<enet_uint16>(testPort(hostSlot));
+        REQUIRE(socket != ENET_SOCKET_NULL);
+        REQUIRE(enet_socket_bind(socket, &local) == 0);
+        enet_socket_set_option(socket, ENET_SOCKOPT_NONBLOCK, 1);
+    }
+    ~CloseLosingRelay() { enet_socket_destroy(socket); }
+    void step() {
+        std::array<std::uint8_t, 4096> bytes{};
+        for (unsigned count = 0; count != 64; ++count) {
+            ENetBuffer buffer{};
+            buffer.data = bytes.data(); buffer.dataLength = bytes.size();
+            ENetAddress from{};
+            const int size = enet_socket_receive(socket, &from, &buffer, 1);
+            if (size <= 0) return;
+            buffer.dataLength = static_cast<std::size_t>(size);
+            const bool fromHost = from.port == upstream.port;
+            if (!fromHost) guest = from;
+            const std::size_t command = bytes[0] & 0x80 ? 4 : 2;   // the header carries a sent time when this bit is set
+            if (fromHost && !lost && static_cast<std::size_t>(size) > command &&
+                (bytes[command] & ENET_PROTOCOL_COMMAND_MASK) == ENET_PROTOCOL_COMMAND_DISCONNECT) { ++lost; continue; }
+            enet_socket_send(socket, fromHost ? &guest : &upstream, &buffer, 1);
+        }
+    }
+};
+constexpr std::string_view olderHost = "The two players have different versions of the game (this PC: 12, other PC: 11). Install the same version on both PCs.";
+}
+
+TEST_CASE("net 963 a guest that a host refuses for its version names both numbers; close codes do not") {
+    REQUIRE(net::protocolVersion == 12);
+    struct Row { unsigned code; std::string_view text; bool refusal; };
+    for (const Row row : {Row{11, olderHost, true}, Row{0, "MP peer disconnected", false}, Row{1, "MP peer disconnected", false},
+             Row{7, "MP peer disconnected", false}, Row{net::protocolVersion, "MP peer disconnected", false}}) {
+        CAPTURE(row.code);
+        RawHost host(23481);
+        REQUIRE(host.host);
+        net::Session guest;
+        guest.open(false, loopbackEndpoint(23481), {{}, {}, "mc2_01", 7});
+        REQUIRE(until([&] { return !guest.error().empty(); }, [&] { host.refuseWith(row.code); }));
+        CHECK(guest.error() == row.text);
+        CHECK(guest.lastRefusal().has_value() == row.refusal);
+    }
+}
+
+TEST_CASE("net 963 a host that fails after both players joined shows no version text") {
+    net::Session host, guest;
+    const net::Identity identity{{}, {}, "mc2_01", 7};
+    host.open(true, loopbackEndpoint(23482), identity);
+    guest.open(false, loopbackEndpoint(23482), identity);
+    REQUIRE(until([&] { return host.connected() && guest.connected(); }, [&] { host.pump(); guest.pump(); }));
+    host.send({});   // a local fault: the host closes with code 1
+    REQUIRE(until([&] { return !guest.error().empty(); }, [] {}));
+    CHECK(guest.error() == "MP peer disconnected");
+    CHECK_FALSE(guest.lastRefusal());
+    CHECK_FALSE(host.lastRefusal());
+}
+
+TEST_CASE("net 963 the host says which visitor it refused, keeps listening and forgets it when a player is accepted") {
+    net::Session host;
+    net::Identity identity{{}, {}, "mc2_01", 7};
+    net::setCpuPhongRetire(identity, true);
+    host.open(true, loopbackEndpoint(23483), identity);
+    CHECK_FALSE(host.lastRefusal());
+    unsigned closedWith = 0;
+    visitUntilClosed(23483, 11, closedWith);
+    CHECK(closedWith == net::protocolVersion);
+    REQUIRE(host.lastRefusal());
+    CHECK(host.lastRefusal()->text == "A player tried to join. " + std::string(olderHost));
+    CHECK(host.lastRefusal()->count == 1);
+    visitUntilClosed(23483, 11, closedWith);
+    REQUIRE(until([&] { return host.lastRefusal()->count == 2; }, [] {}));   // the same visitor again is a second refusal
+    auto otherBuild = identity; otherBuild.executable[0] ^= 1;
+    auto otherOption = identity; net::setCpuPhongRetire(otherOption, false);
+    auto otherSeed = identity; ++otherSeed.seed;
+    struct Row { net::Identity identity; std::string_view host, guest, raw; };
+    unsigned count = 2;
+    for (const auto& row : {
+             Row{otherBuild, "A player tried to join. The two players have different versions of the game (both have number 12, but not the same build). Install the same version on both PCs.",
+                 "The two players have different versions of the game (both have number 12, but not the same build). Install the same version on both PCs.",
+                 "simulation code version mismatch; install a compatible simulation build"},
+             Row{otherOption, "A player tried to join. CpuPhongRetire is TRUE on this PC and FALSE on the other PC. Set the same value in options.cfg on both PCs, then restart the game.",
+                 "CpuPhongRetire is FALSE on this PC and TRUE on the other PC. Set the same value in options.cfg on both PCs, then restart the game.",
+                 "CpuPhongRetire is FALSE on this PC and TRUE on the other PC. Set the same value in options.cfg on both PCs, then restart the game."},
+             Row{otherSeed, "A player tried to join. The two games do not match.", "seed mismatch", "seed mismatch"}}) {
+        CAPTURE(row.raw);
+        net::Session guest;
+        guest.open(false, loopbackEndpoint(23483), row.identity);
+        REQUIRE(until([&] { return !guest.error().empty(); }, [] {}));
+        CHECK(guest.error() == row.raw);
+        REQUIRE(guest.lastRefusal());
+        CHECK(guest.lastRefusal()->text == row.guest);
+        // Which side hears the other first is a race: the host may only learn that the visitor's game ended the connection.
+        REQUIRE(until([&] { return host.lastRefusal() && host.lastRefusal()->count > count; }, [] {}));
+        count = host.lastRefusal()->count;
+        const auto text = host.lastRefusal()->text;
+        CHECK((text == row.host || text == "A player tried to join, but their game ended the connection. The message on their PC says why."));
+        CHECK(host.error().empty());
+    }
+    net::Session player;
+    player.open(false, loopbackEndpoint(23483), identity);
+    REQUIRE(until([&] { return host.connected() && player.connected(); }, [&] { host.pump(); player.pump(); }));
+    CHECK_FALSE(host.lastRefusal());
+    CHECK(host.error().empty()); CHECK(player.error().empty());
+}
+
+TEST_CASE("net 963 CpuPhongRetire is compared although the simulation data is sent, and the reason names it") {
+    net::Identity local{{}, {}, "lobby", 0}, remote;
+    local.syncData = true;   // as in the real game: the other components are not compared then
+    net::setCpuPhongRetire(local, true);
+    remote = local;
+    remote.content[0] ^= 1;   // other data is no reason to refuse, it is sent
+    CHECK(net::checkHello(net::hello(remote), local).empty());
+    net::setCpuPhongRetire(remote, false);
+    CHECK(remote.components.size() == 1);
+    CHECK(net::cpuPhongRetire(remote) == std::optional<bool>(false));
+    CHECK(net::checkHello(net::hello(remote), local) ==
+        "CpuPhongRetire is TRUE on this PC and FALSE on the other PC. Set the same value in options.cfg on both PCs, then restart the game.");
+    remote.components.clear();
+    CHECK(net::checkHello(net::hello(remote), local).starts_with("CpuPhongRetire is TRUE on this PC and not set on the other PC."));
+    auto otherBuild = remote; otherBuild.executable[0] ^= 1;   // two builds: the build is the reason to give
+    CHECK(net::checkHello(net::hello(otherBuild), local).starts_with("simulation code version mismatch"));
+}
+
+TEST_CASE("net 963 the refusal reaches the guest although its first datagram is lost") {
+    net::Session host;
+    const net::Identity identity{{}, {}, "mc2_01", 7};
+    host.open(true, loopbackEndpoint(23484), identity);
+    CloseLosingRelay relay(23484, 23485);
+    net::Session guest;
+    guest.useProtocol(11);
+    guest.open(false, loopbackEndpoint(23485), identity);
+    REQUIRE(until([&] { return !guest.error().empty(); }, [&] { relay.step(); }, 5000));
+    CHECK(relay.lost == 1);
+    CHECK(guest.error() == "The two players have different versions of the game (this PC: 11, other PC: 12). Install the same version on both PCs.");
+    REQUIRE(host.lastRefusal());
+    CHECK(host.lastRefusal()->text == "A player tried to join. " + std::string(olderHost));
+    CHECK(host.error().empty());
 }
 
 TEST_CASE("net disconnect deadline resets a peer that never services teardown") {
