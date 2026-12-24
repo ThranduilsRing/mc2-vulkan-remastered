@@ -70,9 +70,23 @@ TEST_CASE("mc2x catalogue/installed ids come from the mods folder names, lower-c
 TEST_CASE("mc2x catalogue/browser row key carries only a vetted download page") {
     using namespace mc2::mc2x_catalogue;
     Entry e{"Amber", "Amber", "https://mc2x.net/missions/Amber.exe", "", "", "adapted"};
-    CHECK(rowLink(rowKey(e)) == e.download);
-    CHECK(rowText(e) == "Amber [adapted, not installed]");
+    CHECK(rowLink(rowKey(e)) == kListPage);   // the page, never the .exe
+    CHECK(rowText(e) == "Amber [adapted, not installed, opens the web page]");
     CHECK(rowLink("catalogue:file:///c:/evil.exe").empty());
     CHECK(rowLink("Amber [Amber]").empty());
     CHECK(rowLink("mod::mission:amber").empty());
+}
+
+TEST_CASE("mc2x catalogue/every shipped row opens the https mc2x.net page, none an .exe") {
+    using namespace mc2::mc2x_catalogue;
+    std::ifstream in(std::filesystem::path(MC2_REPO_ROOT) / "data/defs/ui/mc2x_catalogue.json", std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const auto cat = parse(text, {});
+    REQUIRE(cat.error.empty());
+    CHECK(cat.missions.size() == 61);
+    for (const auto& e : cat.missions) {
+        const auto link = rowLink(rowKey(e));
+        CHECK(link.rfind("https://mc2x.net/", 0) == 0);
+        CHECK(link.find(".exe") == std::string::npos);
+    }
 }

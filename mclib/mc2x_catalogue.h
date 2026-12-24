@@ -61,12 +61,14 @@ inline std::set<std::string> installedMods(const std::filesystem::path& modsRoot
 inline constexpr std::string_view kRowKeyPrefix = "catalogue:";
 inline constexpr std::string_view kRowGroup = "mc2x.net catalogue (not installed)";
 inline std::string rowKey(const Entry& e) { return std::string(kRowKeyPrefix) + e.download; }
-inline std::string rowText(const Entry& e) { return e.title + " [" + (e.status.empty() ? "listed" : e.status) + ", not installed]"; }
-// The download page behind a row key; empty when the key is not a catalogue row or its link is not one of the two vetted sites.
+inline std::string rowText(const Entry& e) { return e.title + " [" + (e.status.empty() ? "listed" : e.status) + ", not installed, opens the web page]"; }
+// The one page every catalogue row opens (never the .exe of the row): the mc2x.net Single Missions list.
+inline constexpr std::string_view kListPage = "https://mc2x.net/Gaming/Single-Missions/";
+// The page behind a row key; empty when the key is not a catalogue row or its download link is not one of the two vetted sites.
 inline std::string rowLink(std::string_view key) {
     if (key.substr(0, kRowKeyPrefix.size()) != kRowKeyPrefix) return {};
     key.remove_prefix(kRowKeyPrefix.size());
-    return safeLink(key) ? std::string(key) : std::string();
+    return safeLink(key) ? std::string(kListPage) : std::string();
 }
 
 inline Catalogue parse(std::string_view text, const std::set<std::string>& installedLower) {

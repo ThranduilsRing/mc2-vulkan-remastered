@@ -379,6 +379,18 @@ TEST_CASE("graphics panel/Upscaling: FSR picks set the render scale they need, S
     CHECK(r.renderScale == doctest::Approx(0.75f));   // Spatial leaves Render resolution as is
 }
 
+TEST_CASE("graphics panel/rows that cannot work are not offered; the menu style row needs its art") {
+    for (const char* key : {"AnimatedMenuPlanet", "Autosave"}) {
+        CHECK(gp::rowUnavailable(key, true));
+        CHECK(gp::rowUnavailable(key, false));
+    }
+    CHECK(gp::rowUnavailable("MenuStyle", false));
+    CHECK_FALSE(gp::rowUnavailable("MenuStyle", true));
+    int hidden = 0;
+    for (const auto& row : gp::kRows) hidden += gp::rowUnavailable(row.key, false) ? 1 : 0;
+    CHECK(hidden == 3);   // no other row changes
+}
+
 TEST_CASE("graphics panel/Autosave is a Game choice Off, Mission start, 5 min, 10 min") {
     const auto row = std::find_if(std::begin(gp::kRows), std::end(gp::kRows), [](const auto& r) { return std::string_view(r.key) == "Autosave"; });
     REQUIRE(row != std::end(gp::kRows));

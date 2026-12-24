@@ -251,7 +251,7 @@ void drawCoopLobby() {
     static char endpoint[64] = "127.0.0.1:23460";
     static int selected = 0;
     const auto& state = mc2::net::lobbyState();
-    ImGui::TextUnformatted("MECHCOMMANDER 2 / CO-OP");
+    ImGui::TextUnformatted("MECHCOMMANDER 2 / CO-OP (experimental)");
     ImGui::Separator();
     if (!state.offered && !mc2::net::lobbyConnected()) {
         ImGui::InputText("IP:port", endpoint, sizeof(endpoint));
@@ -275,7 +275,7 @@ void drawCoopLobby() {
         ImGui::SameLine();
         if (ImGui::Button("Join game")) mc2::net::openLobby(false, endpoint, "mc2_01");
         coopProofItem("Join");
-        ImGui::TextWrapped("Waiting for a peer after Host or Join. Both players must use identical content.");
+        ImGui::TextWrapped("Waiting for a peer after Host or Join. Both players need the same version of the game.");
     }
     if (state.offered && state.error.empty()) {
         ImGui::Text("Mission: %s", state.mission.c_str());

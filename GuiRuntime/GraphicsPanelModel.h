@@ -109,7 +109,7 @@ inline constexpr Row kRows[] = {
     {Section::Camera, "Smoothing", "How softly the camera eases to a stop, in milliseconds. 100 is the default; 0 is the original hard steps. Applies at once.", Ctl::Slider, "CameraSmoothMs", nullptr, nullptr, &RenderOptions::cameraSmoothMs, nullptr, 0, 0, {}, 0.f, 500.f},
     {Section::Game, "Remember game speed", "New missions start at the game speed you last chose, instead of normal speed. Not used in multiplayer.", Ctl::Check, "RememberGameSpeed", &RenderOptions::rememberGameSpeed},
     {Section::Game, "Health bars", "Which units show a health bar. Off: only the selected unit's bar. Targets: the units your pilots are shooting at. Damaged: also every unit below full health. Always: every unit you can see. Applies at once.", Ctl::Choice, "HealthBars", nullptr, &RenderOptions::healthBars, nullptr, nullptr, 0, 4, {"Off", "Targets", "Damaged", "Always"}},
-    {Section::Game, "Autosave", "Keeps the last three automatic saves (Autosave1 to Autosave3 in the load menu). Mission start saves when a mission begins; the timed choices also save every 5 or 10 minutes of mission time. Applies at once.", Ctl::Choice, "Autosave", nullptr, &RenderOptions::autosave, nullptr, nullptr, 0, 4, {"Off", "Mission start", "Every 5 min", "Every 10 min"}},
+    {Section::Game, "Autosave", "Keeps the last three automatic saves as Autosave1 to Autosave3 in the save folder. Mission start saves when a mission begins; the timed choices also save every 5 or 10 minutes of mission time. Applies at once.", Ctl::Choice, "Autosave", nullptr, &RenderOptions::autosave, nullptr, nullptr, 0, 4, {"Off", "Mission start", "Every 5 min", "Every 10 min"}},
     {Section::Camera, "Max zoom-out", "How far the camera can pull back. Far lets you see more of the map. Applies from the next mission.", Ctl::Choice, "MaxZoomOut", nullptr, &RenderOptions::maxZoomOut, nullptr, nullptr, 0, 2, {"Stock", "Far"}},
     {Section::Pilot, "Mouse sensitivity", "Pilot mode: how far the mouse turns the torso and tilts the aim. 1.00 is the original feel. Applies at once.", Ctl::Slider, "PilotMouseSens", nullptr, nullptr, &RenderOptions::pilotMouseSens, nullptr, 0, 0, {}, 0.25f, 4.f},
     {Section::Pilot, "Invert Y", "Pilot mode: moving the mouse up aims down. Applies at once.", Ctl::Check, "PilotInvertY", &RenderOptions::pilotInvertY},
@@ -137,6 +137,13 @@ inline constexpr Row kRows[] = {
     {Section::AccessVisual, "Thick selection", "Draws the brackets around selected units three pixels wide with longer corners. Applies at once.", Ctl::Check, "ThickSelection", &RenderOptions::thickSelection},
     {Section::AccessVisual, "Health bar size", "Size of the health bars over units. Applies at once.", Ctl::Choice, "HealthBarSize", nullptr, &RenderOptions::healthBarSize, nullptr, nullptr, 0, 3, {"100%", "150%", "200%"}},
 };
+// Rows the screen does not draw because they cannot work in this build. Their saved values stay in options.cfg untouched.
+// The menu planet is switched off in the menu code; the Autosave files are not in the load menu; the menu styles need
+// art under data/art/ui/menu_remastered/ that a release may not carry.
+inline constexpr bool rowUnavailable(std::string_view key, bool menuStyleArtPresent) {
+    return key == "AnimatedMenuPlanet" || key == "Autosave" || (key == "MenuStyle" && !menuStyleArtPresent);
+}
+
 inline constexpr int kRowCount = static_cast<int>(sizeof(kRows) / sizeof(kRows[0]));
 
 enum class Preset { Low, Medium, High, Ultra, Custom };
