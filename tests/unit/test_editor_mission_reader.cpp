@@ -96,36 +96,14 @@ TEST_CASE("editor working copy is never offered as a map")
 TEST_CASE("a saved copy names the colour map of its source once, before FitEnd")
 {
     const std::pair<std::string, std::string> rows[] = {   // text, expected
-        {"FITini
-[A]
-st B = \"c\"
-FitEnd
-", "FITini
-[A]
-st B = \"c\"
-[ColorMap]
-st ColorMapName = \"mc2_01\"
-FitEnd
-"},
-        {"FITini
-[A]
-FitEnd
-", "FITini
-[A]
-[ColorMap]
-st ColorMapName = \"mc2_01\"
-FitEnd
-"},
-        {"FITini
-[A]", "FITini
-[A]
-[ColorMap]
-st ColorMapName = \"mc2_01\"
-"},
+        {"FITini\n[A]\nst B = \"c\"\nFitEnd\n", "FITini\n[A]\nst B = \"c\"\n[ColorMap]\nst ColorMapName = \"mc2_01\"\nFitEnd\n"},
+        {"FITini\r\n[A]\r\nFitEnd\r\n", "FITini\r\n[A]\r\n[ColorMap]\r\nst ColorMapName = \"mc2_01\"\r\nFitEnd\r\n"},
+        {"FITini\n[A]", "FITini\n[A]\n[ColorMap]\nst ColorMapName = \"mc2_01\"\n"},
     };
     for (const auto& [text, expected] : rows) {
         auto out = text;
-        editor::document::insertColorMapName(out, out.find("FitEnd") == std::string::npos ? out.size() : out.find("FitEnd"), "mc2_01");
+        const auto end = out.find("FitEnd");
+        editor::document::insertColorMapName(out, end == std::string::npos ? out.size() : end, "mc2_01");
         CHECK(out == expected);
     }
 }
