@@ -145,6 +145,12 @@ inline int32_t packCliffWord(int D, int nw, int ne, int sw, int se) {
 // Steepest slope of smoothstep(0, ramp, d) * amp is 1.5 * amp / ramp.
 constexpr float cliffReliefMaxSlope(float amp, float rampWu) { return 1.5f * amp / rampWu; }
 constexpr int kCliffReliefRampWu = 126;
+// LOCKSTEP-MIRROR: the foot weight of cliffDenseClip (terrain_cliff_displace.slang): smoothstep(0, ramp, d) squared, so the foot stays ground.
+constexpr float cliffFootWeight(float d, float rampWu) {
+    const float t = d <= 0.0f ? 0.0f : (d >= rampWu ? 1.0f : d / rampWu);
+    const float s = t * t * (3.0f - 2.0f * t);
+    return s * s;
+}
 // TRIAL (not committed): MC2_CLIFF_TRIAL_RAMP (wu, default kCliffReliefRampWu; above 63 the stored distance counts 2 wu a step) and MC2_CLIFF_TRIAL_HLIM (percent, 0 = off).
 inline int cliffTrialEnv(const char* name, int dflt) { const char* v = std::getenv(name); return v ? std::atoi(v) : dflt; }
 inline int cliffTrialRamp() { static const int v = std::clamp(cliffTrialEnv("MC2_CLIFF_TRIAL_RAMP", kCliffReliefRampWu), 1, 126); return v; }
