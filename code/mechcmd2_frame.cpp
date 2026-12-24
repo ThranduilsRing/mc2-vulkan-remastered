@@ -17,6 +17,8 @@
 #include "net/runtime.h"
 #include "net/match_ui.h"
 #include "match_stop.h"
+#include "pausewindow.h"
+#include "logisticsdialog.h"
 #include "tick_commit.h"
 #include <chrono>
 #include "missionbegin.h"
@@ -47,23 +49,11 @@ static void drawMatchWindows()
 	const ImVec2 centre(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + viewport->WorkSize.y * 0.5f);
 	constexpr auto flags = ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize |
 		ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoFocusOnAppearing;
-	auto& question = mc2::net::leaveQuestion;
-	if (question.open())
+	if (mc2::net::leaveQuestion.open())
 	{
 		userInput->mouseOn();	// an intro film hides the cursor
-		ImGui::SetNextWindowPos(centre, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-		if (ImGui::Begin("Leave the match?", nullptr, flags))
-		{
-			ImGui::SetWindowFontScale(scale);
-			ImGui::TextUnformatted("The match goes on while you decide. If you leave, it ends for both players.");
-			const ImVec2 size(220 * scale, 0);
-			if (ImGui::Button("Leave (Enter)", size)) question.choose(true);
-			coopProofItem("Leave");
-			ImGui::SameLine();
-			if (ImGui::Button("Stay (Esc)", size)) question.choose(false);
-			coopProofItem("Stay");
-		}
-		ImGui::End();
+		// The pause menu's own confirm box (mcl_dialog look); a click on it reaches no order.
+		PauseWindow::drawConfirm("The match goes on while you decide. If you leave, it ends for both players.", "Stay", "Leave", "Stay", "Leave");
 	}
 	if (s_optionsRefusedAt != std::chrono::steady_clock::time_point{} && std::chrono::steady_clock::now() - s_optionsRefusedAt < std::chrono::seconds(4))
 	{
@@ -388,6 +378,30 @@ float frameNum = 0.0f;
 bool enoughTime = true;
 long enoughCount = 0;
 
+// The Leave question is the mission's confirm box (LogisticsOKDialog, drawn by PauseWindow::drawConfirm): its anims and its YES/NO status
+// run here, once a frame, beside the keys that LeaveQuestion reads itself.
+static void syncLeaveDialog()
+{
+	auto& question = mc2::net::leaveQuestion;
+	auto* dialog = LogisticsOKDialog::instance();
+	static bool s_began = false;
+	if (!question.open() || !dialog)
+	{
+		s_began = false;
+		return;
+	}
+	if (!s_began)
+	{
+		dialog->begin();
+		s_began = true;
+	}
+	dialog->updateAnimsOnly();
+	if (dialog->getStatus() == LogisticsScreen::YES)
+		question.choose(true);
+	else if (dialog->getStatus() == LogisticsScreen::NO)
+		question.choose(false);
+}
+
 // A lobby match stopped (or this player left it): back to the main menu, where the reason is shown and a new match can start.
 // All of it in the frame that caught the stop: net::active() is false already, so a later frame would run solo ticks or an autosave
 // of the dead match.
@@ -557,6 +571,7 @@ void __stdcall DoGameLogic()
 			mc2::net::leaveQuestion.frame(mc2::net::missionOrigin() == mc2::net::MissionOrigin::Lobby, eye && eye->inMovieMode,
 				mission && mission->missionInterface && mission->missionInterface->isHeldByTutorial(),
 				userInput->getKeyDown(KEY_ESCAPE), userInput->getKeyDown(KEY_RETURN));
+			syncLeaveDialog();
 			if (mc2::net::leaveQuestion.takeLeave())
 				mc2::net::leaveMatch();	// into the handler below, outside any tick
 
