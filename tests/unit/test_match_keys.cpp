@@ -1,0 +1,45 @@
+// Developer keys in a match: which ones are refused, and one log row per press.
+#include "doctest.h"
+#include "../../code/match_keys.h"
+
+#include <set>
+
+using namespace mc2::match;
+
+TEST_CASE("match keys: every key that changes the simulation is refused in a match")
+{
+	for (DevKey key : {DevKey::Collisions, DevKey::Sensors, DevKey::MissionSave, DevKey::MissionLoad, DevKey::Resources,
+	                   DevKey::NeverEnd, DevKey::KillEnemies, DevKey::CheatWin, DevKey::CheatLose, DevKey::StopSteps,
+	                   DevKey::RepairTarget, DevKey::DisableTarget, DevKey::DamageSelected, DevKey::RecalcWater}) {
+		CAPTURE(row(key).id);
+		CHECK_FALSE(allowed(key, true));
+		CHECK(allowed(key, false));
+	}
+}
+
+TEST_CASE("match keys: a key that only changes the picture works in a match")
+{
+	CHECK(allowed(DevKey::CameraAngle, true));
+	CHECK(allowed(DevKey::FrameRate, true));
+}
+
+TEST_CASE("match keys: the table is in the order of the enum and every word is used once")
+{
+	std::set<std::string_view> ids;
+	for (std::size_t i = 0; i < devKeys.size(); ++i) {
+		CAPTURE(i);
+		CHECK(static_cast<std::size_t>(devKeys[i].key) == i);
+		CHECK_FALSE(devKeys[i].id.empty());
+		CHECK(ids.insert(devKeys[i].id).second);
+	}
+}
+
+TEST_CASE("match keys: a held key writes one row, a second press writes another")
+{
+	PressLog log;
+	CHECK(log.first(DevKey::Sensors, 0.0));
+	CHECK(log.first(DevKey::Collisions, 0.0));   // keys do not share the row
+	for (int frame = 1; frame <= 100; ++frame) CHECK_FALSE(log.first(DevKey::Sensors, frame / 30.0));
+	CHECK(log.first(DevKey::Sensors, 100 / 30.0 + 0.5));
+	CHECK(log.first(DevKey::Sensors, 1.0));      // the clock started again
+}

@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in missiongui_shared_internal.h.
 #include "missiongui_shared_internal.h"
 #include "net/runtime.h"
+#include "match_keys.h"
 #include "mc2fmt.h"
 #include "wasd_layout.h"
 #include "Gates/render_options_cfg.h"
@@ -357,7 +358,7 @@ int MissionInterfaceManager::damageObject1 ()
 	static double lastTime = 0.0;
 	if ((lastTime + 0.5) < gos_GetElapsedTime()) 
 	{
-		if (target)
+		if (target && mc2::match::mayUse(mc2::match::DevKey::RepairTarget))
 			target->repairAll();
 
 		lastTime = gos_GetElapsedTime();
@@ -476,7 +477,7 @@ int MissionInterfaceManager::damageObject0 () {
 	static double lastTime = 0.0;
 	if ((lastTime + 0.5) < gos_GetElapsedTime()) 
 	{
-		if (target)
+		if (target && mc2::match::mayUse(mc2::match::DevKey::DisableTarget))
 		{
 			if (target->isMover())
 				(static_cast<MoverPtr>(target))->disable(0);

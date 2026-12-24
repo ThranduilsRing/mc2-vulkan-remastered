@@ -852,11 +852,13 @@ void GroundVehicle::renderView (const mc2::render_view::RenderView& view)
 
 	// Debug-only path overlay: still reads the pilot's live move path (MC2 debug key; not on in normal play).
 
-	if (drawTerrainGrid)
+	if (drawTerrainGrid && pilot)
 	{
-		MovePathPtr path = pilot->getMovePath();
-		gosASSERT(path != nullptr);
-		if (path->numSteps)
+		// Pure accessors: the zero-arg getMovePath() swaps and clears the live path pair, which a debug overlay must not do.
+		MovePathPtr path = pilot->getMovePath(0);
+		if (!path || !path->numSteps)
+			path = pilot->getMovePath(1);
+		if (path && path->numSteps)
 		{
 			Stuff::Vector4D lineStart, lineEnd;
 			for (long i=0;i<path->numSteps;i++)

@@ -169,6 +169,11 @@ static void handle_key_down( const SDL_KeyboardEvent* keysym ) {
     }
     if (!altHeld)
         return;
+    if (!gosdebugkeys::altKeyAllowed(key, (keysym->mod & SDL_KMOD_SHIFT) != 0, mc2::net::active())) {
+        if (!keysym->repeat)
+            mc2::fmt::print_err("[DEV_KEY v1] key=alt_{} result=refused\n", static_cast<char>(key));
+        return;
+    }
 
     if (key == SDLK_D) {
         gos_RenderEnableDebugDrawCalls();   // draw-call stepping; Escape inside that mode ends it
