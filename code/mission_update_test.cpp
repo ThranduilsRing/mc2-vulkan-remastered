@@ -134,7 +134,7 @@ mc2::player::EngageOrder legEngageOrder(const mc2::player::RouteLeg& leg) {
     };
     for (long id : leg.ids) {
         if (auto* unit = ObjectManager->findByPartId(id)) add(unit);
-        else units.push_back({0, {}, false, ObjectManager->findWaitingByPartId(id) != nullptr});
+        else if (auto* waiting = ObjectManager->findWaitingByPartId(id)) units.push_back({0, {}, false, !waiting->isDestroyed()});   // not created yet; a dead one is gone
     }
     for (long i = 0; leg.ids.empty() && i < ObjectManager->getNumMovers(); ++i) {
         auto* unit = ObjectManager->getMover(i);
@@ -550,6 +550,9 @@ void Mission::updateMissionTest(bool report) {
                     captureTargets.push_back(specific->UnitWatchID());
     }
     std::vector<glm::vec3> capturePositions;
+    for (const auto& leg : mc2::player::parseRoute(mc2::gate::str<"MC2_PLAY_MISSION_GOTO">()))   // the units a route wants captured stay off the squads' target list
+        for (long id : leg.order == mc2::player::LegOrder::CaptureUnit ? leg.ids : std::vector<long>{})
+            if (auto* unit = ObjectManager->findByPartId(id)) captureTargets.push_back(unit->getWatchID());
     for (long wid : captureTargets)
         if (auto* required = ObjectManager->getByWatchID(wid))
             capturePositions.push_back(required->getPosition());
