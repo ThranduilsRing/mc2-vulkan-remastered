@@ -1563,8 +1563,9 @@ if(MC2_UNIT_ONLY_SOURCES)
         endif()
     endforeach()
     if("test_game_rules.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES OR "test_playmovie_deferral.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES)
-        # Campaign persistence uses the same engine stubs as these neighboring cases.
-        list(APPEND MC2_UNIT_ONLY_SOURCES test_logistics_mission_info_guards.cpp test_resource_strings.cpp test_playmovie_deferral.cpp test_tick_commit.cpp)
+        # Campaign persistence uses the same engine stubs as these neighboring cases;
+        # test_preferences.cpp defines gos_UnattendedRunRequested, which the archive's prefs_io needs.
+        list(APPEND MC2_UNIT_ONLY_SOURCES test_logistics_mission_info_guards.cpp test_preferences.cpp test_resource_strings.cpp test_playmovie_deferral.cpp test_tick_commit.cpp)
         list(REMOVE_DUPLICATES MC2_UNIT_ONLY_SOURCES)
     endif()
     if("test_object_value_codec.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES)
