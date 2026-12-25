@@ -415,6 +415,8 @@ void MechLabScreen::begin()
 	previewHeld = -1;
 	componentCount = 0;
 	bSaveDlg = 0;
+	bLayoutConfirm = false;
+	pendingLocationView = false;
 	status = RUNNING;
 	mechList.ListBox().removeAllItems(true);
 	labMechs.clear();
@@ -715,8 +717,20 @@ void MechLabScreen::update()
 	}
 
 	// The hidden fit advances in mechCamera.update(); a modal (or a paused status) must not leave it unfinished.
-	if ( mechCamera.fitting() && ( bSaveDlg || bErrorDlg || !pVariant || status != RUNNING ) )
+	if ( mechCamera.fitting() && ( bSaveDlg || bErrorDlg || bLayoutConfirm || !pVariant || status != RUNNING ) )
 		mechCamera.update();
+
+	if ( bLayoutConfirm )
+	{
+		LogisticsOKDialog::instance()->update();
+		if ( LogisticsOKDialog::instance()->isDone() )
+		{
+			bLayoutConfirm = false;
+			if ( LogisticsOKDialog::instance()->getStatus() == YES )
+				applyLocationView( pendingLocationView );
+		}
+		return;
+	}
 
 	if ( bSaveDlg )
 	{
@@ -1409,9 +1423,9 @@ void MechLabScreen::render(int xOffset, int yOffset)
 	if ( gridBridge )
 		aObject::endGuiBridge();
 	if (!xOffset && !yOffset && mechCamera.hasObject())
-		drawPreviewControls(mechCamera, !bSaveDlg && !bErrorDlg && !pDragComponent && status == RUNNING);
+		drawPreviewControls(mechCamera, !bSaveDlg && !bErrorDlg && !bLayoutConfirm && !pDragComponent && status == RUNNING);
     // The F9 animation window is an ImGui window and would sit above the legacy save/error dialogs.
-    if (!xOffset && !yOffset && !bSaveDlg && !bErrorDlg) mechCamera.drawAnimationPanel();
+    if (!xOffset && !yOffset && !bSaveDlg && !bErrorDlg && !bLayoutConfirm) mechCamera.drawAnimationPanel();
 
 	aObject::beginTextBridge( tbSx, tbSy, 1.3f, tbOx, tbOy );
 	// Back the expanded list in both views, including stock chassis.
@@ -1472,6 +1486,10 @@ void MechLabScreen::render(int xOffset, int yOffset)
 	else if ( bErrorDlg )
 	{
 		LogisticsOneButtonDialog::instance()->render();
+	}
+	else if ( bLayoutConfirm )
+	{
+		LogisticsOKDialog::instance()->render();
 	}
 
 
@@ -2673,8 +2691,31 @@ void MechLabScreen::setLocationView( bool on )
 		return;
 	// CLASSIC is a backpack grid with no hardpoints, EXPERIMENTAL places by location and hardpoint: a design never carries
 	// across, so switching unequips every weapon and item (armor stays; CANCEL still restores the saved design) (owner 12-03).
+	bool hasMounted = false;
+	if ( pVariant && pVariant->getComponentCount() > 0 )
+	{
+		std::vector<LogisticsComponent*> parts( static_cast<std::size_t>( pVariant->getComponentCount() ) );
+		long count = pVariant->getComponentCount();
+		if ( pVariant->getComponents( count, parts.data() ) == 0 )
+			for ( long i = 0; i < count; ++i )
+				if ( parts[i] && parts[i]->getType() != COMPONENT_FORM_BULK ) { hasMounted = true; break; }
+	}
+	if ( hasMounted )
+	{
+		pendingLocationView = on;
+		bLayoutConfirm = true;
+		LogisticsOKDialog::instance()->setText( IDS_DIALOG_OK, IDS_DIALOG_NO, IDS_DIALOG_YES );
+		LogisticsOKDialog::instance()->setText( "The other layout starts with an empty 'Mech. Remove all weapons and switch?" );
+		LogisticsOKDialog::instance()->begin();
+		return;
+	}
+	applyLocationView( on );
+}
+
+void MechLabScreen::applyLocationView( bool on )
+{
 	if ( pVariant && pVariant->stripWeapons() > 0 )
-		showDropRefusal( on ? "Switched to EXPERIMENTAL: everything was unequipped." : "Switched to CLASSIC: everything was unequipped." );
+		showDropRefusal( "All weapons removed. CANCEL brings them back." );
 	const auto previous = prefs.render;
 	prefs.render.mechLabLocations = on;
 	if ( !prefs.save() )
