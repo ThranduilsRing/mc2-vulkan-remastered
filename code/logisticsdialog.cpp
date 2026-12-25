@@ -1770,7 +1770,10 @@ std::string LogisticsVariantDialog::entryText()
 	if ( hasDefsEditBox() && getDefsEditText( kSvVariantEditKey, s ) )
 	{
 		// same rules as the legacy edit (no path/format characters), a typed ".fit" and end blanks dropped, 24 max
-		return mc2::variantName( s, 24 );
+		std::vector<std::string> listed;   // a listed design comes back whole, as stored (an older save may hold a name with an end blank)
+		for ( int i = 0; i < gameListBox.GetItemCount(); i++ )
+			listed.push_back( mc2::str::from_c( static_cast<aTextListItem*>( gameListBox.GetItem( i ) )->getText() ) );
+		return mc2::variantName( s, 24, listed );
 	}
 	return edits[0].entry();
 }
