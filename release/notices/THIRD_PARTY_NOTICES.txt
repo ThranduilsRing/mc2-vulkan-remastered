@@ -408,6 +408,7 @@ MCO / MechCommander Omnitech compatibility script
 tools/mc2_import/shims/corebrain.abx is the original compiled MCO corebrain
 from the MechCommander Omnitech distribution, credited to its original authors.
 Project and source downloads: https://www.moddb.com/mods/mechcommander-omnitech
+Original rights and notices continue to apply.
 The bundled community campaigns are included with attribution to their makers;
 the Omnitech content by Magic is included with Magic's permission.
 
