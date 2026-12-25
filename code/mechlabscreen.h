@@ -65,6 +65,7 @@ class MechLabScreen: public LogisticsScreen
 		static MechLabScreen* instance() { return s_instance;}
 
 		bool canRemoveComponent( LogisticsComponent* pComp );
+		bool fixesElectronics() const { return fixedElectronics_; }
 
 
 	private:
@@ -118,6 +119,7 @@ class MechLabScreen: public LogisticsScreen
 		bool				bLayoutConfirm = false;
 		bool				pendingLocationView = false;
 		bool				bDragLeft ;
+		bool				fixedElectronics_ = false;
 
 		SimpleCamera		mechCamera;	// MECHLAB-3D-1: the posed 3D mech behind the weapon grid (replaces the Static50-53 silhouette)
 
@@ -151,6 +153,7 @@ class MechLabScreen: public LogisticsScreen
 		void	applyLocationView( bool on );
 
 		// HELPER FUNCTIONS
+		bool fixedPart( const LogisticsComponent* pComp ) const;
 		void getMouseDiagramCoords( long& x, long& y );
 		void getMouseDiagramCoords( long screenX, long screenY, long& x, long& y );
 

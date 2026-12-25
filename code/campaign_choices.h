@@ -132,6 +132,7 @@ inline int advancedChanges(const Campaign& c, const mc2::rules::GameRules& g) {
     return n;
 }
 inline bool isVanilla(const Campaign& c, const mc2::rules::GameRules& g) {
+    if (!mc2::mods::selected(g.mods, mc2::mods::kChosenPacks)) return false;   // an old save without a stored choice behaves as today
     auto rules = g;
     rules.mods = c.base.mods;
     if (rules != c.base) return false;

@@ -1613,6 +1613,9 @@ TEST_CASE("game rules: the campaign options screen: vanilla means no packs, one 
     CHECK(ch::advancedChanges(c, g) == 2);
     g = ch::vanilla(c);
     CHECK(ch::isVanilla(c, g));
+    auto old = g;
+    old.mods.clear();
+    CHECK_FALSE(ch::isVanilla(c, old));   // an old save without the stored pack choice behaves as today
     CHECK(ch::advancedChanges(c, g) == 0);
     const auto deps = mc2::mods::dependencies("bt2018_mechs,mw5_mechs,compat-core", g.mods, c.addons);
     CHECK(deps == "@chosen-packs");
