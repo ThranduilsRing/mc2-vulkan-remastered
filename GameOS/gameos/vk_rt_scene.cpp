@@ -2086,11 +2086,16 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
                     if (ms > 20.0) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake longest submit {:.1f} ms ({} groups, stage {}, submit {})", ms, bake.asyncG, bake.asyncStage, bake.subs);
                 }
                 if (ms > 30.0) ++bake.overs;
-                // grow at most 1.25x a submit; at 15 ms or more halve, at 30 ms or more quarter (the estimate was far off)
+                if (bake.subs == 1) bake.floorMs = ms;
+                // A submit's time is its work plus the queue's scheduling latency (about 8-12 ms with the game drawing; it does not follow the tile size),
+                // so the rule runs on the work above the recent floor: grow at most 1.25x a submit while it is under 8 ms, halve above 10 ms,
+                // quarter above 20 ms (or any submit over 30 ms in all).
+                bake.floorMs = std::min(bake.floorMs + 0.02, ms);
+                const double net = ms - bake.floorMs;
                 const uint32_t ceil = 16384;
-                if (ms > 30.0) t = std::max(1u, t / 4);
-                else if (ms > 15.0) t = std::max(1u, t / 2);
-                else t = std::min(ceil, std::max(t + 1, static_cast<uint32_t>(t * 1.25)));
+                if (net > 20.0 || ms > 30.0) t = std::max(1u, t / 4);
+                else if (net > 10.0) t = std::max(1u, t / 2);
+                else if (net <= 8.0) t = std::min(ceil, std::max(t + 1, static_cast<uint32_t>(t * 1.25)));
             }
         }
         bake.asyncValue = 0;
