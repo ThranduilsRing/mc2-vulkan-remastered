@@ -406,7 +406,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
     if (haveAlbedo && vMaterialSeed.r > 1.5) rgb = materialAlbedo * 1.5;
     if (treeMaterial) {
         bool foliage = uPacket.packetAlphaTest != 0;
-        const int tlBits = int(uFrame.sway.z + 0.5) & 4194303;   // FOLIAGE-LIGHT lab
+        const int tlBits = int(uFrame.sway.z + 0.5) & 8388607;   // FOLIAGE-LIGHT lab
         float baseBlend = clamp((1.0 - vTree.y) * 2.5, 0.0, 1.0);   // root plate / flare: see color_prop_tier1.vert
         // The ground plate's authored normals do not face the sky: light it as the ground it lies on.
         outputNormalStuff = normalize(lerp(outputNormalStuff, renderToMc2(float3(0.0, 0.0, 1.0)), baseBlend));
@@ -430,7 +430,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
             float2 sd = floor(vLodOrigin.xy * 0.5);
             float h1 = frac(sin(dot(sd, float2(12.9898, 78.233))) * 43758.5453);
             float h2 = frac(sin(dot(sd, float2(39.3468, 11.135))) * 24634.6345);
-            albedo *= lerp(float3(1.22, 1.06, 0.62), float3(0.86, 1.0, 1.08), h1) * lerp(0.82, 1.18, h2);
+            albedo *= lerp(float3(1.07, 1.02, 0.82), float3(0.96, 1.02, 0.95), h1) * lerp(0.9, 1.1, h2);   // yellow-green .. green, never blue; a third of the first try
         }
         if ((tlBits & 65536) != 0 && !foliage && baseBlend < 0.5) albedo *= 2.4;   // bit 65536: bark about 0.1 linear (Poly Haven bark reads 0.1-0.2, ours 0.04)
         float3 sh[9]; for (int k=0;k<9;++k) sh[k]=uEnv.shDiffuse[k].xyz;
@@ -454,7 +454,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
             ambient = (max(ambient, float3(0)) + 0.25 * max(evalShL2(-skyNormal,sh), float3(0)) * uFrame.iblShStrength) / 1.25;
         if ((tlBits & 8192) != 0) {   // bit 8192: the sky is the mission ambient the ground and mechs use (hemisphere, no probe sun, no cold SH tint)
             float3 hemi = uEnv.hemiSky.rgb * uEnv.ambRelight.rgb * lerp(0.5, 1.0, clamp(0.5 + 0.5 * N.z, 0.0, 1.0)) * 3.14159265;
-            ambient = foliage ? hemi * lerp(0.8, 1.0, clamp(0.5 + 0.5 * N.z, 0.0, 1.0)) : hemi;
+            ambient = foliage ? hemi * lerp(0.8, 1.0, clamp(0.5 + 0.5 * N.z, 0.0, 1.0)) : hemi * lerp(0.55, 1.0, baseBlend);   // bark in shade does not get the full sky
         }
         // Crown normals describe the canopy volume: keep the terrain sun's side.
         // Backlit leaves receive transmission and sky fill below.
@@ -484,7 +484,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         if ((tlBits & 8) != 0) sunFactor = lerp(vTree.w * vis, vis, baseBlend);   // bit 8: the volume/bake term and the shadow map each count once
         float skyOcc = vTree.x*materialAO*forestSky;
         if ((tlBits & 512) != 0) skyOcc = (tlBits & 2) != 0 ? vTree.x : forestSky;   // bit 512: one sky factor, not three
-        if ((tlBits & 131072) != 0) ambient *= 1.7;   // calibration probes: sky x1.7, sun x2 (ground reads 0.9 of its albedo in the sun, crowns 0.3)
+        if ((tlBits & 131072) != 0 && foliage) ambient *= 1.7;   // calibration probes: sky x1.7, sun x2 (ground reads 0.9 of its albedo in the sun, crowns 0.3)
         if ((tlBits & 262144) != 0) direct *= 2.0;
         float3 irradiance = incidentLight(max(ambient,float3(0))*skyOcc, direct, float3(1), sunFactor);
         irradiance += leafGlow * lerp(sunFactor, 1.0, 0.35);
