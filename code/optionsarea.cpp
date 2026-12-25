@@ -1903,7 +1903,8 @@ void OptionsGamePlay::reset(const CPrefs& newPrefs)
 		getButton( i )->press( 0 );
 	}
 
-	getButton( MSG_GREEN + newPrefs.GameDifficulty )->press( true );
+	const long difficulty = std::clamp( newPrefs.GameDifficulty, 0L, 3L );
+	getButton( MSG_GREEN + difficulty )->press( true );
 
 	rects[36].setColor( newPrefs.baseColor );
 	rects[37].setColor( newPrefs.highlightColor );
