@@ -108,11 +108,12 @@ inline Decision decide(const Saved& saved, const std::vector<Candidate>& candida
 struct Report {
     std::vector<std::string> replaced;   // "<saved variant> (<chassis>)" for each mech that came back on the stock loadout
     std::vector<std::string> dropped;    // "<saved variant> (<chassis>)" for each mech that could not come back at all
-    long inventoryEntries = 0;           // the file's InventoryCount
+    std::vector<std::string> pilots;     // the saved pilot (FileName) that no roster pilot matches
+    long inventoryEntries = 0;          // the file's InventoryCount
     long loaded = 0;                     // mechs now owned
 };
 
-inline bool needsNotice(const Report& r) { return !r.replaced.empty() || !r.dropped.empty() || (r.inventoryEntries > 0 && r.loaded == 0); }
+inline bool needsNotice(const Report& r) { return !r.replaced.empty() || !r.dropped.empty() || !r.pilots.empty() || (r.inventoryEntries > 0 && r.loaded == 0); }
 
 inline std::string join(const std::vector<std::string>& names) {
     std::string out;
@@ -129,6 +130,8 @@ inline std::string noticeText(const Report& r) {
         msg += " " + std::to_string(r.replaced.size()) + " mech(s) could not keep their custom loadout and use the stock loadout: " + join(r.replaced) + ".";
     if (!r.dropped.empty())
         msg += " " + std::to_string(r.dropped.size()) + " mech(s) could not be restored: " + join(r.dropped) + ".";
+    if (!r.pilots.empty())
+        msg += " " + std::to_string(r.pilots.size()) + " pilot(s) could not be found and are missing: " + join(r.pilots) + ".";
     if (r.inventoryEntries > 0 && r.loaded == 0) msg += " No mechs were restored from this save.";
     return msg;
 }

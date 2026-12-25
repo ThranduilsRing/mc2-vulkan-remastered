@@ -561,14 +561,21 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 		const std::string pilotKey = objective_text::readPlain( file, "FileName" ).value_or( std::string() );
 
 		// pilot should already exist
+		bool matched = false;
 		for ( auto pIter = pilots.begin(); pIter != pilots.end(); ++pIter )
 		{
 			if ( mc2::str::iequals( (*pIter).getFileName(), pilotKey ) )
 			{
 				(*pIter).load( file );
+				matched = true;
 			}
 
 			(*pIter).setAvailable( true );
+		}
+		if ( !matched )
+		{
+			restoreReport.pilots.push_back( pilotKey.empty() ? "Pilot " + std::to_string( i ) : pilotKey );
+			MC2_LOG(Core, Error, "logistics: saved pilot {} matches no roster pilot", tmp);
 		}
 	}
 
