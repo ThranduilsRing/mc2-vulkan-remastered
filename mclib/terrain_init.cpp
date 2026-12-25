@@ -869,10 +869,10 @@ void Terrain::reloadVisualHeightWithPassability(MissionMap* gm) {
 // TERRAIN-AMPLIFY-LAB (gate MC2_TERRAIN_AMPLIFY, default 0): erosion-like detail on the 4x visual height, once per load, after the relief keep-out is known.
 // Render-only: the gameplay heights are read, never written. A second call on the same bake (a save load that registers the props again) is a no-op.
 // TERRAIN-AMPLIFY-LAB: the stored eroded 4 wu height (erosion_4x16.r16 beside the visual sidecar, or MC2_TERRAIN_ERODE_FILE). Delta fades to 0 near anything to stand on.
-static void loadErosionPlane(const char* terrainName, int mapSide, const unsigned char* keepOut, int keepSide) {
+static void loadErosionPlane(const char* terrainName, int mapSide, const unsigned char* keepOut, int keepSide, const float* vis, int V) {
 	auto& ep = mc2terrain::amplify::erosionPlane();
 	const bool had = ep.side != 0;
-	ep.d.clear(); ep.side = 0;
+	ep.d.clear(); ep.ao.clear(); ep.side = 0;
 	const int M = (mapSide - 1) * 32 + 1;   // 4 wu points over the map (mapSide - 1 cells of 128 wu)
 	if (mc2::gate::get<"MC2_TERRAIN_ERODE">() > 0.0f && keepOut && keepSide == (mapSide - 1) * 4) {
 		std::string path = mc2::gate::str<"MC2_TERRAIN_ERODE_FILE">();
@@ -897,6 +897,35 @@ static void loadErosionPlane(const char* terrainName, int mapSide, const unsigne
 					int16_t& e = ep.d[static_cast<size_t>(y) * M + x];
 					e = static_cast<int16_t>(std::lround(e * (k * k * (3 - 2 * k))));
 				}
+				// Hollow darkening baked from the final 4 wu heights (visual 32 wu height, bilinear, + the stored detail): the part of the height below its
+				// 8 wu and 24 wu box average, so a gully floor is dark and a ridge is open; a plane or a plain slope stays at 1.
+				if (vis && V == (mapSide - 1) * 4 + 1) {
+					const size_t n = static_cast<size_t>(M) * M;
+					std::vector<float> H(n), T(n), B(n), occ(n, 0.0f);
+					for (int y = 0; y < M; ++y) {
+						const float fy = std::min(y / 8.0f, V - 1.001f); const int iy = static_cast<int>(fy); const float ay = fy - iy;
+						for (int x = 0; x < M; ++x) {
+							const float fx = std::min(x / 8.0f, V - 1.001f); const int ix = static_cast<int>(fx); const float ax = fx - ix;
+							const float* r0 = vis + static_cast<size_t>(iy) * V + ix; const float* r1 = r0 + V;
+							H[static_cast<size_t>(y) * M + x] = (r0[0] * (1 - ax) + r0[1] * ax) * (1 - ay) + (r1[0] * (1 - ax) + r1[1] * ax) * ay + ep.d[static_cast<size_t>(y) * M + x] * (1.0f / 2048.0f);
+						}
+					}
+					const auto box = [&](const std::vector<float>& in, std::vector<float>& out, int r, bool alongX) {
+						const int len = M, lines = M;
+						for (int l = 0; l < lines; ++l) {
+							const auto at = [&](int i) { i = std::clamp(i, 0, len - 1); return alongX ? in[static_cast<size_t>(l) * M + i] : in[static_cast<size_t>(i) * M + l]; };
+							double sum = 0; for (int i = -r; i <= r; ++i) sum += at(i);
+							for (int i = 0; i < len; ++i) { (alongX ? out[static_cast<size_t>(l) * M + i] : out[static_cast<size_t>(i) * M + l]) = static_cast<float>(sum / (2 * r + 1)); sum += at(i + r + 1) - at(i - r); }
+						}
+					};
+					for (const int r : {2, 6}) {
+						box(H, T, r, true); box(T, B, r, false);
+						const float wgt = r == 2 ? 0.6f : 0.4f, scale = 1.0f / (static_cast<float>(r) * 4.0f * 0.75f);
+						for (size_t i = 0; i < n; ++i) occ[i] += wgt * std::clamp((B[i] - H[i]) * scale, 0.0f, 1.0f);
+					}
+					ep.ao.resize(n);
+					for (size_t i = 0; i < n; ++i) ep.ao[i] = static_cast<uint8_t>(std::lround(255.0f * (1.0f - 0.6f * occ[i])));
+				}
 				ep.side = M;
 				mc2::fmt::print_out("[TERRAIN_ERODE v1] loaded {} M={:d} {:.1f} MB in {:.1f} ms\n", mc2::fmt::safe(path.c_str()), mc2::fmt::as_i32(M), static_cast<double>(ep.d.size() * 2) / 1048576.0, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
 			} else { ep.d.clear(); mc2::fmt::print_out("[TERRAIN_ERODE v1] size mismatch for {} (want {:d} values)\n", mc2::fmt::safe(path.c_str()), mc2::fmt::as_i32(M * M)); }
@@ -913,7 +942,7 @@ void Terrain::amplifyVisualHeight(const unsigned char* keepOut, int keepSide) {
 	if (store) store->setAmplifyActive(false);
 	const float strength = mc2::gate::get<"MC2_TERRAIN_AMPLIFY">();
 	const int mapSide = static_cast<int>(realVerticesMapSide);
-	loadErosionPlane(terrainName, mapSide, keepOut, keepSide);
+	loadErosionPlane(terrainName, mapSide, keepOut, keepSide, store && store->visualHeight().size() >= static_cast<size_t>(store->visualSide()) * store->visualSide() ? store->visualHeight().data() : nullptr, store ? store->visualSide() : 0);
 	if (strength <= 0.0f || !store || !mapData || !keepOut || mapSide < 4) return;
 	const int V = store->visualSide();
 	if (V != (mapSide - 1) * 4 + 1 || store->visualHeight().size() < static_cast<size_t>(V) * V) return;

@@ -1,5 +1,6 @@
 #include "../../mclib/camera.h"  // LightingState before the terrain headers introduce Windows min/max macros.
 #include "Gates/own/MC2_TERRAIN_AMPLIFY.h"
+#include "Gates/own/MC2_TERRAIN_ERODE.h"
 #include "Gates/own/MC2_TERRAIN_CLIFF_DISPLACE.h"
 #include "Gates/own/MC2_TERRAIN_CLIFF_DISPLACE_AMP.h"
 #include "Gates/own/MC2_TERRAIN_GULLY.h"
@@ -128,7 +129,7 @@ static void refresh_cliff_dense(TerrainIsland* s, const Mc2TerrainTier1Feed& fee
     // TERRAIN-AMPLIFY-LAB: every quad whose closed 33 x 33 range (4 wu points) holds a non-zero height detail is dense, so a block edge is dense on both sides or zero.
     s->denseMaxD = 4;
     if (ero.side == cellSide * 8 + 1 && !ero.d.empty()) {
-        s->denseMaxD = 8;
+        s->denseMaxD = mc2::gate::get<"MC2_TERRAIN_ERODE">() > 1.5f ? 15 : 8;   // MC2_TERRAIN_ERODE=2: 2.1 wu vertices for the one comparison
         const int M = ero.side;
         for (int qy = 0; qy < static_cast<int>(quads); ++qy)
             for (int qx = 0; qx < static_cast<int>(quads); ++qx) {
