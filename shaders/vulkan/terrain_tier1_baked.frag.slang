@@ -192,6 +192,17 @@ float mv_waterRun(float2 w, float waterZ, float2 downhill) {
 }
 
 static float mv_macroGradientB = 0.0;
+// TERRAIN-AMPLIFY-LAB: stored water amount (log2 catchment, plane after the coast planes), bilinear on the 32 wu grid.
+float mv_flowAt(float2 w) {
+    const int V = int(uT.visualSide);
+    const int base = 9 * V * V + (V + 2) * (V + 2);
+    float2 fc = float2(w.x + uT.halfMap, uT.halfMap - w.y) / 32.0;
+    int2 i0 = clamp(int2(floor(fc)), int2(0), int2(V - 2));
+    float2 f = saturate(fc - float2(i0));
+    float a = heightsFine[base + i0.y * V + i0.x], b = heightsFine[base + i0.y * V + i0.x + 1];
+    float c = heightsFine[base + (i0.y + 1) * V + i0.x], d = heightsFine[base + (i0.y + 1) * V + i0.x + 1];
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
 static float mv_fineConv = 0.0;   // TERRAIN-AMPLIFY-LAB: divergence of the fine gradient (>0 convex, <0 hollow)
 static float2 mv_coarseGradient = float2(0.0);   // the 128 wu macro gradient before the fine-bake blend: the wide-scale slope (SHORELINE-SAND-1)
 float3 mv_smoothTerrainNormal(float2 worldXY) {
@@ -624,7 +635,13 @@ void main() {
             materialW.yz += 0.5 * toSoil;
         }
         if (ampC.blend > 0.0) materialW = ampHeightBlend(materialW, v_worldPos.xy, baseNormal.z, ampC.blend, ampFp);
-        if (ampC.gully > 0.0 && TS_visualMode != 0) ampG = ampGully(v_worldPos.xyz, baseNormal, mv_fineConv, ampFp, ampC.gully);
+        if (ampC.gully > 0.0 && TS_visualMode != 0) {
+            float gStr = min(ampC.gully, 1.0);                                       // MC2_TERRAIN_GULLY: 0.5 rock scan only | 1 stripes everywhere | 2 flow-steered
+            if (ampC.gully > 1.5 && ampC.gully < 2.5) gStr = smoothstep(1.5, 4.0, mv_flowAt(v_worldPos.xy));
+            else if (ampC.gully < 0.75) gStr = 0.0;
+            if (ampC.gully > 2.5) gStr = ampC.gully;
+            ampG = ampGully(v_worldPos.xyz, baseNormal, mv_fineConv, ampFp, gStr);
+        }
     }
     TerrainCacheSample tc = (TerrainCacheSample)0;
     float2 tcDx = float2(0.0), tcDy = float2(0.0);

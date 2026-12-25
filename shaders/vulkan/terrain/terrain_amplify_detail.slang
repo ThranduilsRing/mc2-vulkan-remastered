@@ -66,7 +66,7 @@ void ampChannelsPlane(float2 p, float2 gdir, float slopeMag, float conv, float f
     const float lam[5] = { 48.0, 16.0, 5.5, 1.9, 0.65 };
     const float dep[5] = { 7.0, 2.6, 0.9, 0.32, 0.11 };
     [unroll] for (int o = 0; o < 5; ++o) {
-        const float fade = 1.0 - smoothstep(lam[o] / 7.0, lam[o] / 2.8, fpWu);
+        const float fade = 1.0 - smoothstep(lam[o] / 10.0, lam[o] / 4.0, fpWu);
         if (fade < 0.01) { prevA = dep[o]; continue; }   // finer scales are smaller still: they are all faded
         float v, dvdp; float2 perp;
         const float seed = seed0 + 13.7 * float(o + 1);
@@ -91,9 +91,9 @@ AmpGully ampGully(float3 wpos, float3 n, float conv, float fpWu, float strength)
     const bool checker = strength > 2.5;   // MC2_TERRAIN_GULLY > 2.5: a 5 wu square checkerboard on the surface instead of channels (coordinate proof)
     const float slope = length(n.xy) / max(n.z, 0.05);
     const float steep = smoothstep(0.15, 0.60, slope) * (0.55 + 0.45 * smoothstep(0.3, 1.0, slope));   // gentler on ordinary slopes, full on cliffs
-    if (!checker && (steep < 0.01 || strength <= 0.0)) return g;
+    if (!checker && (steep < 0.01 || strength < 0.02)) return g;
     const float3 d3 = normalize(float3(n.z * n.x, n.z * n.y, n.z * n.z - 1.0 + 1e-4));   // downhill, in the surface
-    float3 wgt = n * n; wgt *= wgt; wgt /= (wgt.x + wgt.y + wgt.z);                          // x: YZ plane, y: XZ plane, z: XY plane
+    float3 wgt = n * n; wgt *= wgt; wgt *= wgt; wgt /= (wgt.x + wgt.y + wgt.z);                          // x: YZ plane, y: XZ plane, z: XY plane
     if (checker && strength > 2.95) wgt = float3(0.0, 0.0, 1.0);   // GULLY 3: the old top-down projection, for the before picture
     float3 tilt = float3(0.0);
     float lum = 0.0;

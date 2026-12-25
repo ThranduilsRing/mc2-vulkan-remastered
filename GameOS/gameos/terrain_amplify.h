@@ -240,6 +240,36 @@ inline bool apply(std::vector<float>& fine, int V, std::span<const float> coarse
     return true;
 }
 
+
+// Stored water amount per visual cell: stochastic multiple-flow accumulation (each cell splits its catchment among its lower neighbours in proportion to
+// (drop/distance)^1.3 with a per-cell random weight, so channels do not run parallel). out[i] = log2(catchment in cells), V*V floats.
+inline void flowAccumulation(const float* h, int V, float* out) {
+    const size_t n = static_cast<size_t>(V) * static_cast<size_t>(V);
+    std::vector<uint32_t> order(n);
+    std::iota(order.begin(), order.end(), 0u);
+    std::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return h[a] > h[b]; });
+    std::vector<float> area(n, 1.0f);
+    for (uint32_t id : order) {
+        const int x = static_cast<int>(id % V), y = static_cast<int>(id / V);
+        float w[8]; uint32_t t[8]; int m = 0; float sum = 0.0f;
+        for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+            if (!dx && !dy) continue;
+            const int nx = x + dx, ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= V || ny >= V) continue;
+            const uint32_t nid = static_cast<uint32_t>(ny * V + nx);
+            const float drop = h[id] - h[nid];
+            if (drop <= 0.0f) continue;
+            uint32_t k = id * 2654435761u + static_cast<uint32_t>((dy + 1) * 3 + dx + 1) * 40503u; k ^= k >> 15; k *= 2246822519u; k ^= k >> 13;
+            const float jit = 0.4f + 1.2f * static_cast<float>(k & 1023u) / 1023.0f;
+            const float dist = (dx && dy) ? 1.4142f : 1.0f;
+            w[m] = std::pow(drop / dist, 1.3f) * jit; t[m] = nid; sum += w[m]; ++m;
+        }
+        if (m == 0 || sum <= 0.0f) continue;
+        for (int i = 0; i < m; ++i) area[t[i]] += area[id] * w[i] / sum;
+    }
+    for (size_t i = 0; i < n; ++i) out[i] = std::log2(area[i]);
+}
+
 }  // namespace mc2terrain::amplify
 
 #endif

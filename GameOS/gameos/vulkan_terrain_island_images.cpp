@@ -10,6 +10,7 @@
 #include "terrain_forest_mask.h"
 #include "cement_layers.h"
 #include "terrain_fine_height_bake.h"
+#include "terrain_amplify.h"
 #include "terrain_cliff_dense_mesh.h"
 #include "gameos.hpp"
 #include "gos_render.h"
@@ -796,7 +797,8 @@ bool snapshot_visual_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     const VkDeviceSize filteredBytes = static_cast<VkDeviceSize>(terrain_fine_height::apronCount(side) * sizeof(float));
     const VkDeviceSize gradientOffset = 3 * static_cast<VkDeviceSize>(feed.visualHeightBytes) + filteredBytes;
     const VkDeviceSize surfOffset = gradientOffset + 2 * static_cast<VkDeviceSize>(feed.visualHeightBytes);   // shore_surf.slang ssShore indexes it
-    const VkDeviceSize bytes = surfOffset + 4 * static_cast<VkDeviceSize>(feed.visualHeightBytes);
+    const VkDeviceSize flowOffset = surfOffset + 4 * static_cast<VkDeviceSize>(feed.visualHeightBytes);   // TERRAIN-AMPLIFY-LAB: log2 catchment per visual cell
+    const VkDeviceSize bytes = flowOffset + static_cast<VkDeviceSize>(feed.visualHeightBytes);
     const gosPostProcess* pp = getGosPostProcess();
     const float waterLevel = pp ? pp->getWaterElevation() : -1e30f;
     if (feed.visualHeightVersion == s->visualHeightVersionCopied && s->visualHeightReady && waterLevel == s->surfShoreLevel) return true;
@@ -833,6 +835,7 @@ bool snapshot_visual_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
         const auto shore = mc2::surfshore::build({feed.visualHeightCpu, static_cast<size_t>(side) * side}, side, waterLevel, feed.halfMap);
         std::memcpy(static_cast<char*>(p) + surfOffset, shore.data(), shore.size() * sizeof(shore[0]));
     }
+    mc2terrain::amplify::flowAccumulation(feed.visualHeightCpu, side, reinterpret_cast<float*>(static_cast<char*>(p) + flowOffset));
     vmaUnmapMemory(s->allocator, s->visualHeightBuf.allocation());
     s->surfShoreLevel = waterLevel;
     s->visualHeightVersionCopied = feed.visualHeightVersion;
