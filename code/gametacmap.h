@@ -38,7 +38,7 @@ class GameTacMap: public TacMap
 	}
 
 	void init( unsigned char* bitmapData, int dataSize );
-	void update(); // do not call these two functions from editor
+	void update(bool rawMouse = false); // rawMouse: the campaign display (campaign_hud.cpp) draws the map unshrunk; do not call these two functions from editor
 	void render();
 	void extractHudBlips();
 

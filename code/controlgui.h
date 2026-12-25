@@ -138,6 +138,7 @@ class ControlButton
 
 class ControlGui
 {
+	friend class CampaignHud;
 	public:
 
 		static ControlGui*	instance;

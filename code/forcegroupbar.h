@@ -40,7 +40,7 @@ class ForceGroupBar
 		bool addMech( Mover* pMover );
 		bool addVehicle( Mover* pMover );
 		void removeMover (Mover* mover);
-		void update( bool takesClicks = true );
+		void update( bool takesClicks = true, bool rawMouse = false );
 		void render();
 
 		// Tactical Overview: draw each unit's HUD icon over its world position on
@@ -94,6 +94,7 @@ class ForceGroupBar
 		ForceGroupIcon*	icons[MAX_ICONS];
 
 		friend class ControlGui;
+		friend class CampaignHud;
 
 };
 

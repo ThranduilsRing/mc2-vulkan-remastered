@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include "Gates/gate.h"
 #include"controlgui.h"
+#include "campaign_hud.h"
 #include"unitprofile.h"   // EQUIP-ADD-UI-NAME-1 (S3): equipmentAddUiTextForStringId
 #include"tacticaloverview.h"  // Tactical Overview: strategic-icon overlay
 #include"contact.h"           // Tactical Overview: friendly sensor coverage tint

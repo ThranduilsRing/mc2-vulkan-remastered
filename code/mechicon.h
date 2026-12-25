@@ -147,6 +147,7 @@ protected:
 
 
 		friend class ForceGroupBar;
+		friend class CampaignHud;
 
 		bool	bDrawBack;
 
