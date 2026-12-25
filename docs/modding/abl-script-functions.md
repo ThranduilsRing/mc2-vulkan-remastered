@@ -12,7 +12,7 @@ Set functions return 0, or -1 when nothing was set. The settings are kept in sav
 | `setUnitAutoTarget(unit, on)` | `false`: the unit's target priority list gives it no target. An attack order or `setTarget` still does, a target it already has stays, and `requestTarget` still answers. |
 | `setUnitAttackRadius(unit, metres)` | How far away a target may be before the unit drops it. |
 | `setUnitTargetPriority(unit, index, type, p1, p2, p3)` | One line of the unit's target list, with the values of `setTargetPriority`. |
-| `setUnitSensorVisible(unit, on)` | `false`: no sensor shows the unit, the player's included; it is still seen by eye. |
+| `setUnitSensorVisible(unit, on)` | `false`: no sensor shows the unit, the player's included; it is still seen by eye. Works like a null signature: no sensor-only mark on the map. |
 | `orderUnitTurnTo(unit, degrees)` | A standing unit turns to a heading. Ends when it faces it or has a target to fight. |
 | `orderUnitShootPoint(unit, point)` | Shoots at a point (`real[3]`) from where it stands, until its next order. |
 

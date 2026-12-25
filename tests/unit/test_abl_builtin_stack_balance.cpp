@@ -716,6 +716,7 @@ TEST_CASE("ABL builtin stack balance: the unit steering functions read and set o
 	mech.setRotation(90.0f);
 	CHECK(pilot.getSituationFireOdds() == -1.0f);	// the defaults every stock unit keeps
 	CHECK_FALSE(pilot.getSituationUponFireOnly());
+	CHECK_FALSE(mech.hasNullSignature());
 	GameObjectPtr savedObject = CurObject;
 	CurObject = &mech;
 	fixture.sources["m.abl"] = "module m : integer;\nvar\nstatic integer damage;\nstatic integer points;\nstatic integer set;\n"
@@ -737,7 +738,8 @@ TEST_CASE("ABL builtin stack balance: the unit steering functions read and set o
 	CHECK(pilot.getSkill(MWS_GUNNERY) == 100);
 	CHECK(pilot.getSituationUponFireOnly());
 	CHECK(pilot.getAttackRadius() == 250.0f);
-	CHECK_FALSE(mech.getFlag(OBJECT_FLAG_SENSOR));
+	CHECK(mech.hasNullSignature());	// no sensor shows it...
+	CHECK(mech.getFlag(OBJECT_FLAG_SENSOR));	// ...but the visual check, which this flag gates too, still runs
 	CHECK(fixture.fatal.empty());
 
 	TacticalOrder order;
