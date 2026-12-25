@@ -196,10 +196,11 @@ float3 propPoolLight(float3 albedo) {
 #include "include/prop_material_vk.slang"
 #include "include/prop_lighting_compat_vk.slang"
 
+static float gTreeShadowNormalOffset = 0.25;   // world units the shadow lookup steps along the normal; bark (bit 128) uses a few shadow-map texels, a thin trunk is otherwise inside its own map texels
 float treeVisibility(float3 N) {
     float visibility = kPlanarReflection != 0 && kReflectCutMovers != 0 ? 1.0 : moverVisibility(vWorldPos, N);
     if (uFrame.poolF.w > 1.0 && uT.enableShadows != 0) {
-        float4 p = mul(transpose(uT.staticLightSpaceMatrix), float4(vWorldPos + N * 0.25, 1.0));
+        float4 p = mul(transpose(uT.staticLightSpaceMatrix), float4(vWorldPos + N * gTreeShadowNormalOffset, 1.0));
         float3 q = p.xyz / p.w; q.xy = q.xy * 0.5 + 0.5;
         if (all(q == clamp(q,0.0,1.0))) {
             float4 taps = shadowGather(uTreeObjectMap, q.xy, q.z - 3.0/65535.0);
@@ -511,6 +512,10 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
             float c = dot(N, L);
             float3 sunC = propDecodeColor(vMaterialSun);
             float3 plainDirect = sunC * propNightDirectShare() * (max(c, 0.0) + transShare * max(-c, 0.0));
+            if (!foliage) {   // bark: step out by 2 shadow-map texels (the map's world texel from its matrix), or a thin trunk shadows itself (dark speckle)
+                float4x4 lsT = transpose(uT.staticLightSpaceMatrix);
+                gTreeShadowNormalOffset = max(0.25, 2.0 / (0.5 * float(shadowMapSize(uTreeObjectMap).x) * max(length(lsT[0].xyz), 1e-6)));
+            }
             float vis = (tlBits & 8) != 0 ? 1.0 : treeVisibility(N);   // bit 8 with 128: lab test, no shadow
             irradiance = (max(ambient, float3(0)) / 3.14159265) * vTree.x + plainDirect * vis;
             if ((tlBits & 32) != 0) {   // bit 32 (with 128): light bounced once between the leaves: what an enclosed leaf sees is other leaves, each lit like the crown surface on average (half the sky, a quarter of the sun: a sphere's mean) and returning the leaf colour
