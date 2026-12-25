@@ -214,7 +214,7 @@ void SalvageMechScreen::init(FitIniFile* file)
 	{
 		BattleMech* pMech = ObjectManager->getMech( i );
 		// A foot unit on a mech chassis (MC2X/MCO elementals) is no salvage row either.
-		if (pMech->moveLevel != 2 && mc2wreck::salvageable(pMech->isDisabled(), pMech->isDestroyed(), pMech->causeOfDeath, cheatSalvageAll())
+		if (pMech->moveLevel != 2 && !pMech->prizeWreck && mc2wreck::salvageable(pMech->isDisabled(), pMech->isDestroyed(), pMech->causeOfDeath, cheatSalvageAll())
 			&& !LogisticsData::instance->footHidden( LogisticsData::instance->getVariant( pMech->variantName ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr) ))
 			pSortedMechs[count++] = pMech;
 	}

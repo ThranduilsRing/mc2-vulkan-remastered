@@ -6,6 +6,7 @@
 #include "mc2_czstring.h"
 #include "ablmc2_internal.h"
 #include "abl_script_events.h"
+#include "objective_script_bridge.h"
 #include <algorithm>
 #include <iterator>
 #include <span>
@@ -210,12 +211,21 @@ void execAddMoverToPlayer (void) {
 	if (!team)
 		return;
 
+	// MW4: a single wrecked 'mech handed over in a script-held mission is a prize; setMissionCompleted brings it home whole.
+	const auto markPrize = [](MoverPtr m) {
+		if (m->getObjectType()->getObjectTypeClass() == BATTLEMECH_TYPE && (m->isDestroyed() || m->isDisabled()))
+			m->prizeWreck = true;
+	};
+	const bool scriptHeld = objective_script_bridge::missionIsScriptHeld();
+
 	if (isUnitId(partId)) {
 		long numObjects = getMovers(partId, moverList);
 		for (long i = 0; i < numObjects; i++) {
 			MoverPtr m = moverList[i];
 			if (!m)
 				continue;
+			if (scriptHeld && numObjects == 1)
+				markPrize(m);
 			m->setTeam(team);
 			m->setCommanderId(cmdrId);
 			team->addToRoster(m);
@@ -224,6 +234,8 @@ void execAddMoverToPlayer (void) {
 	else {
 		GameObjectPtr obj = getObject(partId);
 		if (obj && obj->isMover()) {
+			if (scriptHeld)
+				markPrize(static_cast<MoverPtr>(obj));
 			obj->setTeam(team);
 			obj->setCommanderId(cmdrId);
 			team->addToRoster(static_cast<MoverPtr>(obj));
