@@ -41,6 +41,8 @@ G("MC2_TREE_CARD_SHADOW", Bool, false, "props", "", "FOLIAGE-LAB S, not for main
 G("MC2_TREE_REF_RAY", Bool, false, "props", "", "FOLIAGE-LAB S, not for main: reference only. Keeps the per-leaf tree sun ray (LOD2 leaf cards in the BLAS) on with remastered tree LODs. Slow.", verified),
 G("MC2_TREE_LAB_TERRAIN", Bool, false, "props", "", "FOLIAGE-LAB S, not for main: terrain uses the Slang receiver fragment (has the tree proxies), not the baked GLSL one.", verified),
 G("MC2_TREE_STORED_SHADOW", Bool, false, "props", "", "FOLIAGE-LAB S, not for main: the terrain sun bake also stores, per 2.5 wu cell, the sun share through the real tree leaves; the ground reads it.", verified),
+G("MC2_TREE_SHARE_BAKE", Bool, false, "props", "", "FOLIAGE-LAB S, tool only: trace the stored tree shadow when no shipped file exists. Off: a missing file means the live tree ray as before.", verified),
+G("MC2_TREE_SHARE_ONLY", Int, -1, "props", "", "FOLIAGE-LAB S, tool only: with MC2_TREE_SHARE_BAKE trace only this chunk index (limiter test); -1 = all.", verified),
 G("MC2_ASYNC_COMPUTE", Bool, false, "vk", "", "Open a second low-priority queue from a compute-only family (when the card has one) for background compute, e.g. the stored tree share bake. Restart to apply.", verified),
 G("MC2_TREE_FINE_MILLI", Int, 0, "props", "", "FOLIAGE-LAB S: cell size in thousandths of a wu of the dense fine tree-shadow patch (1250, 625); 0 = off. Needs MC2_TREE_STORED_SHADOW and MC2_ASYNC_COMPUTE.", verified),
 G("MC2_TREE_FINE_CX", Int, 0, "props", "", "FOLIAGE-LAB S: world x of the fine patch centre (1500 wu square).", verified),
