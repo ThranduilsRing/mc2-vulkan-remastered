@@ -33,11 +33,11 @@ inline constexpr std::array<BindingDesc, 3> kSmokeBindings = {{
 // shaders/vulkan/include/rt_sun_shadow.glsl: the TLAS plus the alpha-cutout test of the sun ray (the scene's material rows, uv index, the prop VBO address
 // and stride, and the colour-prop island's alpha-OFF (4..7) and alpha-ON (8..11) size buckets). scene::writeSunCutouts fills bindings 1..11; binding 12 is the movers-only TLAS.
 // PERF-52 ray census builds (CMake MC2_RT_RAY_CENSUS, default OFF) add binding 16, the counter buffer (rt_ray_census.h); every other build keeps
-// exactly the 14 bindings below.
+// exactly the 15 bindings below (TREE-TT-3 added 17).
 #ifdef MC2_RT_RAY_CENSUS
-inline constexpr std::array<BindingDesc, 15> kSunShadowBindings = {{
+inline constexpr std::array<BindingDesc, 16> kSunShadowBindings = {{
 #else
-inline constexpr std::array<BindingDesc, 14> kSunShadowBindings = {{
+inline constexpr std::array<BindingDesc, 15> kSunShadowBindings = {{
 #endif
     {0, BindingKind::AccelerationStructure, "tlas"},
     {1, BindingKind::StorageBuffer, "materials"},
@@ -53,6 +53,7 @@ inline constexpr std::array<BindingDesc, 14> kSunShadowBindings = {{
     {11, BindingKind::SampledImage, "alpha_on3"},
     {12, BindingKind::AccelerationStructure, "mover_tlas"},   // the movers alone, rebuilt when a pose changed (scene::writeSunCutouts); binding 0 holds the static props
     {13, BindingKind::StorageBuffer, "terrain_sun_visibility"},
+    {17, BindingKind::StorageBuffer, "tet_proxy"},   // TREE-TT-3: the tree canopy tet proxies (rt_tree_tet.slang); scene::writeSunCutouts binds a placeholder while none is published
 #ifdef MC2_RT_RAY_CENSUS
     {16, BindingKind::StorageBuffer, "ray_census"},   // rt_ray_census.h kBinding; written by scene::writeSunCutouts
 #endif
