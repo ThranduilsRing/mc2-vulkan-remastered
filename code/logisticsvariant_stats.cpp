@@ -158,7 +158,20 @@ bool LogisticsChassis::jumpJetsAllowed() const
 // if you pass in -1's for x and y, we'll figure out where it can go, and return where it went
 int LogisticsVariant::canAddComponent( LogisticsComponent* pComponent, long& x, long& y ) const
 {
-	if (pComponent->isElectronics()) {
+	// Campaign rule PartStore (an original's 'Mech bay): the free weight is the only limit, no heat and no grid; one sensor, one ECM.
+	const bool byWeight = LogisticsData::instance && LogisticsData::instance->partsByWeight() && !chassis->getPackage();
+	if (byWeight) {
+		if (componentCount >= 50) return ADD_COMPONENT_FAILED;
+		float mass = chassis->maxWeight * .2f + 7.f + pComponent->getWeight();
+		for (int i = 0; i < componentCount; ++i) {
+			mass += components[i].component->getWeight();
+			if (pComponent->isElectronics() && components[i].component->getType() == pComponent->getType())
+				return pComponent->getType() == COMPONENT_FORM_SENSOR ? ONLY_ONE_SENSOR_ALLOWED : ONLY_ONE_ECM_ALLOWED;
+		}
+		if (mass > chassis->maxWeight + 1e-6f) return COMPONENT_TOO_HEAVY;
+		if (pComponent->isElectronics()) { x = -3; y = -3 - pComponent->getID(); return 0; }   // electronics have a place of their own, no cell
+	}
+	else if (pComponent->isElectronics()) {
 		if (componentCount >= 50) return ADD_COMPONENT_FAILED;
 		int used = 0, electronics = 0;
 		float mass = pComponent->getWeight();
@@ -187,7 +200,7 @@ int LogisticsVariant::canAddComponent( LogisticsComponent* pComponent, long& x, 
 	if ( weight + pComponent->getWeight() > chassis->maxWeight )
 		return COMPONENT_TOO_HEAVY;*/
 
-	if ( getHeat() + pComponent->getHeat() > getMaxHeat() )
+	if ( !byWeight && getHeat() + pComponent->getHeat() > getMaxHeat() )
 		return COMPONENT_TOO_HOT;
 	const int type = pComponent->getType();
 	// Hardpoints are an EXPERIMENTAL (location) rule; the CLASSIC backpack grid has none (owner 12-03).
@@ -279,7 +292,7 @@ int LogisticsVariant::canAddComponent( LogisticsComponent* pComponent, long& x, 
 			}
 		}
 
-		if ( ( x == -1 || y == -1 ) && offGridPlacement )
+		if ( ( x == -1 || y == -1 ) && ( offGridPlacement || byWeight ) )   // the grid is full: below it, as the location rules do
 		{
 			x = y = -1;
 			if ( const auto cell = findOffGridCell( pComponent->getComponentWidth(), pComponent->getComponentHeight() ) )

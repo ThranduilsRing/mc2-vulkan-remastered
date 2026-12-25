@@ -53,7 +53,9 @@ struct State
 	std::map<std::string, long, std::less<>> wounds;  // pilot file -> points, only hurt ones; as mechs
 	std::map<std::string, long, std::less<>> stock;   // variant name -> pieces left in the shop
 	std::map<std::string, std::string, std::less<>> values;   // the campaign's own notes, such as week = 3 (set())
-	long stockStages = 0;                             // so many stages of the campaign have added their pieces to the stock
+	std::map<std::string, long, std::less<>> parts;   // part name -> pieces in the company's own store (PartStore campaigns)
+	bool partsGiven = false;                          // the start parts are in the store; without it a load gives them once
+	long stockStages = 0;                            // so many stages of the campaign have added their pieces to the stock
 	long lastBonus = 0;
 	std::string unread;                               // lines of a newer build
 	int bad = 0;                                      // lines that could not be used (not saved)
@@ -112,6 +114,9 @@ inline std::string write( const State& s )
 	for ( const auto& [name, points] : s.wounds ) add( std::format( "st Pilot{} = \"{} {}\"\r\n", n++, points, name ) );
 	n = 0;
 	for ( const auto& [name, count] : s.stock ) add( std::format( "st Shop{} = \"{} {}\"\r\n", n++, count, name ) );
+	n = 0;
+	for ( const auto& [name, count] : s.parts ) if ( count > 0 ) add( std::format( "st Store{} = \"{} {}\"\r\n", n++, count, name ) );
+	if ( s.partsGiven ) out += "l StoreGiven = 1\r\n";
 	n = 0;
 	for ( const auto& [name, value] : s.values )   // a long note takes several lines of the same name
 	{
@@ -181,6 +186,12 @@ inline State read( std::string_view body )
 			if ( !ok || value.empty() ) { ++s.bad; continue; }
 			m.variant = value;
 			s.mechs.push_back( std::move( m ) );
+		}
+		else if ( key == "StoreGiven" ) { long given = 0; number( 0, 1, given ); s.partsGiven = given != 0; }
+		else if ( detail::numbered( key, "Store" ) )
+		{
+			if ( !text || !detail::take( value, 0, 9999, n ) || value.empty() ) { ++s.bad; continue; }
+			s.parts[std::string( value )] += n;
 		}
 		else if ( detail::numbered( key, "Value" ) )
 		{

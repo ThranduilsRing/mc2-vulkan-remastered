@@ -69,3 +69,26 @@ TEST_CASE( "campaign extra: a damaged or oversized block gives defaults, never a
 	CHECK( dropped.unread.empty() );
 	CHECK( dropped.lastBonus == 5 );
 }
+
+TEST_CASE( "campaign extra: the part store comes back, an old block has none, an unused store adds no line" )
+{
+	State plain;
+	plain.stock["Raven RVN-3L"] = 1;
+	const std::string before = write( plain );
+	CHECK( before.find( "Store" ) == before.npos );
+	CHECK_FALSE( read( before ).partsGiven );
+	CHECK( read( before ).parts.empty() );
+	State s = plain;
+	s.parts["Medium Laser"] = 3;
+	s.parts["Machine Gun"] = 0;
+	s.partsGiven = true;
+	const std::string text = write( s );
+	CHECK( text.find( "Machine Gun" ) == text.npos );   // none left: no line
+	const State back = read( text );
+	CHECK( back.partsGiven );
+	CHECK( back.parts.size() == 1 );
+	CHECK( back.parts.at( "Medium Laser" ) == 3 );
+	CHECK( back.bad == 0 );
+	CHECK( write( back ) == text );
+	CHECK( read( "st Store0 = \"x Laser\"\r\nst Store1 = \"-2 Laser\"\r\n" ).parts.empty() );
+}

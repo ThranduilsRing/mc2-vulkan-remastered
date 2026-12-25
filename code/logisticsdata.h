@@ -255,6 +255,11 @@ public:
 	bool				saveExtra( FitIniFile& file );
 	void				loadExtra( FitIniFile& file, const std::vector<LogisticsMech*>& entries );	// entries = the units by their number in the save
 	void				addStock();
+	// The company's part store (campaign rule PartStore, campaign_extra.cpp): a 'Mech takes what its weight allows; from/to null = the store.
+	// The refusal as a sentence, empty = moved. Nothing moves on a refusal; the sum of store and 'Mech parts is the same before and after.
+	bool				partsByWeight() const;
+	void				giveStartParts();	// once: a new campaign and an older save get the campaign's StartParts
+	std::string			movePart( LogisticsMech* from, LogisticsMech* to, std::string_view part );
 	const LogisticsMissionInfo&	campaignInfo() const { return *missionInfo; }
 	std::expected<void, int> purchaseMech( LogisticsVariant* pVar );
 	std::expected<void, int> sellMech( LogisticsMech* pVar );

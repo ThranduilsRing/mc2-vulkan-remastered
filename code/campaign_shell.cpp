@@ -169,6 +169,7 @@ public:
 		scroll_.clear();
 		note_.clear();
 		auto* ld = LogisticsData::instance;
+		ld->giveStartParts();   // a part-store campaign opens with its start parts, once
 		if ( name_ != "result" )
 		{
 			const char* missions[64] = {};
@@ -280,7 +281,15 @@ private:
 
 	void rightClick()
 	{
-		eachEntry( [&]( const Item& list, const Row& r, std::size_t, long x, long y ) {
+		eachEntry( [&]( const Item& list, const Row& r, std::size_t n, long x, long y ) {
+			for ( const Item& it : page_.items )   // a handle inside the entry (the portrait, the payload) has its own right click
+				if ( it.row == list.name && !it.right.empty() && over( it, x, y ) && shown( it.show, look( &r ) ) )
+				{
+					pick( r );
+					if ( it.name == "load" ) selected_.value["part"] = partAt( it, x, y, r, n );
+					act( it.right );
+					return true;
+				}
 			if ( list.right.empty() || !over( list.rowW, list.rowH, x, y ) ) return false;
 			pick( r );
 			act( list.right );
@@ -299,12 +308,15 @@ private:
 			const std::string_view what = dropAction( i->drop, was.from );
 			if ( what.empty() || !i->row.empty() || !over( *i, 0, 0 ) || !shown( i->show, look() ) ) continue;
 			// Let go on a unit, the thing goes to that unit.
+			dropMech_ = nullptr;
 			eachEntry( [&]( const Item& list, const Row& r, std::size_t, long x, long y ) {
 				if ( &list != &*i || !r.mech || !over( list.rowW, list.rowH, x, y ) ) return false;
-				lastMech_ = r.mech;
+				lastMech_ = dropMech_ = r.mech;
 				return true; } );
 			selected_ = was.row;
+			dropping_ = true;
 			act( what );
+			dropping_ = false;
 			return;
 		}
 	}
@@ -577,7 +589,7 @@ private:
 				r.value["cond.engine"] = part( m->damage.engine, 3 );
 			}
 		}
-		else if ( source == "pilots" || source == "flown" )
+		else if ( source == "pilots" || source == "pilots:free" || source == "flown" )
 		{
 			LogisticsPilot* p[256];
 			long count = 256;
@@ -585,6 +597,7 @@ private:
 			for ( long i = 0; i < count; ++i )
 			{
 				if ( source == "flown" ? !p[i]->isUsed() || ( p[i]->isDead() && !p[i]->justDied() ) : !p[i]->isAvailable() ) continue;
+				if ( source == "pilots:free" && std::ranges::any_of( ld->getInventory(), [&]( LogisticsMech* m ) { return m->getPilot() == p[i]; } ) ) continue;   // in a 'Mech: on its card
 				addPilot( out.emplace_back(), p[i] );
 				for ( LogisticsMech* m : ld->getInventory() )
 					if ( m->getPilot() == p[i] )
@@ -594,6 +607,20 @@ private:
 						out.back().value["mechfile"] = mc2::str::file_stem( m->getVariant()->getFileName() );
 						out.back().value["variant"] = std::to_string( pictureVariant( m->getVariant() ) );
 					}
+			}
+		}
+		else if ( source == "parts" )
+		{
+			LogisticsComponent* all[512];
+			int count = 512;
+			ld->getAllComponents( all, count );
+			for ( const auto& [name, have] : ld->extra.parts )
+			{
+				if ( have <= 0 ) continue;
+				Row& r = out.emplace_back();
+				r.value = { { "part", name }, { "count", std::to_string( have ) }, { "name", name } };
+				for ( int i = 0; i < count; ++i )
+					if ( mc2::str::iequals( std::string_view( all[i]->getName() ), name ) ) r.value["weight"] = std::to_string( std::lround( all[i]->getWeight() ) );
 			}
 		}
 		else if ( source == "saves" ) return saves_;
@@ -666,7 +693,7 @@ private:
 		if ( ld->isOverDropLimit() ) return "The drop weight is over the limit.";
 		for ( LogisticsMech* m : lance )
 		{
-			if ( !m->getPilot() && !ld->isVehicleUnit( m ) ) return "Every 'Mech needs a pilot.";
+			if ( !m->getPilot() && !ld->isVehicleUnit( m ) ) return m->getName() + " has no pilot.";
 			if ( m->damage.wreck ) return m->getName() + " must be repaired first.";
 		}
 		return {};
@@ -809,18 +836,57 @@ private:
 			(void)ld->removeMechFromForceGroup( selected_.mech, true );
 			closeLance();
 		}
-		else if ( verb == "assign" && selected_.pilot && lastMech_ && !ld->isVehicleUnit( lastMech_ ) )
+		else if ( LogisticsMech* to = dropping_ ? dropMech_ : lastMech_; verb == "assign" && selected_.pilot && to && !ld->isVehicleUnit( to ) )
 		{
 			for ( LogisticsMech* m : ld->getInventory() )
 				if ( m->getPilot() == selected_.pilot ) m->setPilot( nullptr );
-			lastMech_->setPilot( selected_.pilot );
+			to->setPilot( selected_.pilot );   // the one who sat there stands in the list again
 		}
+		else if ( verb == "unseat" && selected_.mech && !ld->isVehicleUnit( selected_.mech ) )
+		{
+			selected_.mech->setPilot( nullptr );
+			reselect();
+		}
+		else if ( verb == "swap" && selected_.mech && dropping_ )
+		{
+			seatPilot( selected_.mech, dropMech_ );
+			reselect();
+		}
+		else if ( verb == "takepart" || verb == "fitpart" || verb == "movepart" ) movePart( verb );
 	}
 
 	void reselect()   // the selected unit's values changed
 	{
 		for ( Row& r : rows( "units" ) )
 			if ( r.mech && r.mech == selected_.mech ) { selected_ = std::move( r ); return; }
+	}
+
+	// The pilots of two units change seats; a vehicle keeps its crew.
+	void seatPilot( LogisticsMech* from, LogisticsMech* to )
+	{
+		if ( !from || !to || from == to || ld->isVehicleUnit( from ) || ld->isVehicleUnit( to ) ) return;
+		LogisticsPilot* mine = from->getPilot();
+		LogisticsPilot* theirs = to->getPilot();
+		from->setPilot( nullptr );
+		to->setPilot( mine );
+		from->setPilot( theirs );
+	}
+
+	// A part goes between the store and a unit, or from one unit to another; the refusal stands in red on the page.
+	void movePart( std::string_view verb )
+	{
+		const std::string part = selected_.value.contains( "part" ) ? selected_.value.at( "part" ) : std::string();
+		LogisticsMech* target = dropping_ ? dropMech_ : lastMech_;
+		LogisticsMech *from = nullptr, *to = nullptr;
+		if ( verb == "takepart" ) from = selected_.mech;
+		else if ( verb == "fitpart" ) to = target;
+		else { from = selected_.mech; to = dropMech_; }
+		if ( verb == "fitpart" && !to ) { note_ = "Pick a 'Mech first."; return; }
+		if ( verb == "movepart" && ( !dropping_ || !to || to == from ) ) return;
+		if ( part.empty() ) return;
+		note_ = ld->movePart( from, to, part );
+		refused_ = !note_.empty();
+		reselect();
 	}
 
 	bool same( const Row& a ) const
@@ -844,6 +910,14 @@ private:
 				if ( it.row == list.name && !it.action.empty() && over( it, x, y ) && shown( it.show, look( &all[i] ) ) )
 				{
 					act( it.action.starts_with( "up:" ) || it.action.starts_with( "down:" ) ? it.action + "#" + std::to_string( i ) : it.action );   // the text of this entry
+					return true;
+				}
+			for ( const Item& it : page_.items )   // a handle inside the entry: the portrait drags the pilot, the payload box one part
+				if ( it.row == list.name && !it.drag.empty() && over( it, x, y ) && shown( it.show, look( &all[i] ) ) )
+				{
+					Row row = all[i];
+					if ( it.name == "load" && ( row.value["part"] = partAt( it, x, y, row, i ) ).empty() ) continue;
+					drag_ = { list.name + "." + it.name, {}, it.drag, std::move( row ), mouseX_, mouseY_, false };
 					return true;
 				}
 			// "again:deploy": the first click shows the entry, the second acts.
@@ -985,26 +1059,51 @@ private:
 		return found->second.empty() ? fromText() : found->second;   // no such file: the item's own words
 	}
 
-	void text( const Item& it, const Rect& r, const std::string& words, const Row* row )
+	struct Line { std::string text; std::uint32_t color; int align; std::uint32_t band; };
+	struct Laid { std::vector<Line> lines; const Letters* font = nullptr; float k = 1, line = 0; int px = 6; };
+
+	// The lines a text breaks into inside `r`; false = the words cannot be set.
+	bool lay( const Item& it, const Rect& r, const std::string& words, Laid& out )
 	{
-		if ( words.empty() ) return;
-		const Letters* font = page_.face( it.font.empty() ? it.size : std::lround( static_cast<float>( it.size ) * fit_.scale ), it.font );   // named letters come in the sizes a screen needs
-		const float k = font ? fit_.scale * static_cast<float>( it.size ) / static_cast<float>( font->height ) : 1.f;
-		const int px = std::max( 6, static_cast<int>( std::lround( static_cast<float>( it.size ) * fit_.scale ) ) );
-		const float line = font ? static_cast<float>( font->height + 1 ) * k : static_cast<float>( px ) * 1.15f;
-		struct Line { std::string text; std::uint32_t color; int align; std::uint32_t band; };
-		std::vector<Line> lines;
+		out.font = page_.face( it.font.empty() ? it.size : std::lround( static_cast<float>( it.size ) * fit_.scale ), it.font );   // named letters come in the sizes a screen needs
+		out.k = out.font ? fit_.scale * static_cast<float>( it.size ) / static_cast<float>( out.font->height ) : 1.f;
+		out.px = std::max( 6, static_cast<int>( std::lround( static_cast<float>( it.size ) * fit_.scale ) ) );
+		out.line = out.font ? static_cast<float>( out.font->height + 1 ) * out.k : static_cast<float>( out.px ) * 1.15f;
 		for ( std::size_t at = 0; at <= words.size(); )
 		{
 			const std::size_t end = std::min( words.find( '\n', at ), words.size() );
 			std::vector<std::string> wrapped;
 			const Paragraph p = paragraph( std::string_view( words ).substr( at, end - at ), it.color, static_cast<int>( it.align ) );
-			if ( font ) wrapped = wrapWords( p.text, r.w / k, *font );
-			else if ( !GuiRuntime::CalcUiTextWrapLines( std::string( p.text ).c_str(), r.w, px, page_.font.c_str(), wrapped ) ) return;
-			for ( auto& w : wrapped ) lines.push_back( { std::move( w ), p.color, p.align, p.band } );
+			if ( out.font ) wrapped = wrapWords( p.text, r.w / out.k, *out.font );
+			else if ( !GuiRuntime::CalcUiTextWrapLines( std::string( p.text ).c_str(), r.w, out.px, page_.font.c_str(), wrapped ) ) return false;
+			for ( auto& w : wrapped ) out.lines.push_back( { std::move( w ), p.color, p.align, p.band } );
 			at = end + 1;
 		}
-		while ( lines.size() > 1 && lines.back().text.empty() ) lines.pop_back();
+		while ( out.lines.size() > 1 && out.lines.back().text.empty() ) out.lines.pop_back();
+		return true;
+	}
+
+	// The part named on the line of the payload box under the mouse (bullet line of its text), empty = none. `entry` = the list entry the box belongs to.
+	std::string partAt( const Item& it, long x, long y, const Row& row, std::size_t entry )
+	{
+		const Rect r = at( it.x + x, it.y + y, it.w, it.h );
+		Laid L;
+		if ( !r.has( mouseX_, mouseY_ ) || !lay( it, r, textOf( it, &row ), L ) ) return {};
+		const long line = static_cast<long>( ( mouseY_ - r.y ) / L.line ) + ( it.name.empty() ? 0 : scroll_[it.name + "#" + std::to_string( entry )] );
+		if ( line < 0 || line >= static_cast<long>( L.lines.size() ) ) return {};
+		const std::string_view words = paragraph( L.lines[line].text, 0, 0 ).text;
+		return words.starts_with( page_.bullet ) ? std::string( words.substr( page_.bullet.size() ) ) : std::string();
+	}
+
+	void text( const Item& it, const Rect& r, const std::string& words, const Row* row )
+	{
+		if ( words.empty() ) return;
+		Laid laid;
+		if ( !lay( it, r, words, laid ) ) return;
+		const Letters* font = laid.font;
+		const float k = laid.k, line = laid.line;
+		const int px = laid.px;
+		std::vector<Line>& lines = laid.lines;
 		const long seen = std::max( 1L, static_cast<long>( ( r.h + 1 ) / line ) );
 		long top = 0;
 		if ( !it.name.empty() )
@@ -1136,6 +1235,8 @@ private:
 	std::unique_ptr<MC2Movie> film_;
 	inline static std::string seenFilm_;    // it starts by itself only once
 	LogisticsMech* lastMech_ = nullptr;
+	LogisticsMech* dropMech_ = nullptr;     // the unit a drag ended on
+	bool dropping_ = false;                 // an action runs for a drop
 	std::map<std::string, long, std::less<>> scroll_;
 	std::map<std::string, std::string, std::less<>> vars_, files_;
 	std::map<std::string, mc2::TextureRef, std::less<>> textures_;
@@ -1213,6 +1314,7 @@ bool settles( const LogisticsScreen* page ) { return page && static_cast<const S
 void grantStart()
 {
 	auto* ld = LogisticsData::instance;
+	if ( ld && !MPlayer ) ld->giveStartParts();
 	const std::string path = std::string( kDir ) + "start.fit";
 	FitReader f;
 	if ( MPlayer || !ld || !fileExists( path.c_str() ) || NO_ERR != f.fit.open( path.c_str() ) || !f.seekBlock( ld->getCurrentMission() ) ) return;
