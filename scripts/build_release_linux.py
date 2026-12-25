@@ -139,6 +139,8 @@ def stage_linux_files(stage: Path, install: Path, editor: Path | None, shaders: 
     shutil.copytree(REPO / "release" / "licenses", stage / "licenses", dirs_exist_ok=True)
     # libc++, libc++abi and libunwind are linked into the Linux mc2 statically: ship their licence with it
     shutil.copyfile(REPO / "scripts" / "linux" / "LLVM-libcxx.txt", stage / "licenses" / "LLVM-libcxx.txt")
+    # the shared notices name only the Windows DLLs and the macOS dylibs: the Linux FFmpeg needs its own source offer
+    shutil.copyfile(REPO / "scripts" / "linux" / "FFmpeg-Linux.txt", stage / "licenses" / "FFmpeg-Linux.txt")
     (stage / "icons").mkdir(exist_ok=True)   # the engine sets the window icon from icons/mc2.png (gos_render.cpp)
     shutil.copyfile(REPO / "res" / "icons" / "mc2.png", stage / "icons" / "mc2.png")
     if editor:

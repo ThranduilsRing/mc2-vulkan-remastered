@@ -1,0 +1,17 @@
+FFmpeg in the Linux package (lib/libavcodec.so.63, libavformat.so.63, libavutil.so.61, libswresample.so.7, libswscale.so.10)
+
+FFmpeg 9.1, unmodified upstream release, LGPL v2.1 or later, dynamically linked: you may replace these libraries with your own
+API-compatible build (the program finds them through its run path $ORIGIN/lib). Licence texts: licenses/LGPL-2.1.txt and
+licenses/FFmpeg-LGPL-3.0.txt.
+
+Configured with: --enable-shared --disable-static --disable-programs --disable-doc --disable-autodetect --disable-gpl
+--disable-nonfree --disable-network --disable-avdevice --disable-avfilter --disable-debug --enable-pthreads
+No GPL, version3 or nonfree option and no external codec library. The build checks CONFIG_GPL, CONFIG_VERSION3 and CONFIG_NONFREE are 0.
+
+Source offer: the complete corresponding source is https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+(SHA-256 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433). The exact build recipe is
+scripts/linux/build_release_ffmpeg.sh in this project's source. If that address is unavailable, ask for a copy through the
+project's issue tracker; it will be provided for at least three years from the release date.
+
+SDL3, SDL3_mixer, SDL3_ttf and the other third-party libraries are linked into the program; their licences are in licenses/
+and listed in THIRD_PARTY_NOTICES.md.
