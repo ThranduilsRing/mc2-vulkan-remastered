@@ -240,7 +240,7 @@ void CampaignHud::place( ControlGui& gui )
 		if ( it.k == K::Map )
 		{
 			g_map = it.at;
-			const GUI_RECT r = logical( it.at );
+			const GUI_RECT r = g_tab == 0 ? logical( it.at ) : GUI_RECT{ 0, 0, 0, 0 };
 			gui.tacMap.setPos( r );
 		}
 		if ( it.k == K::Strike )
