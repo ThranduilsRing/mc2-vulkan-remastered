@@ -439,14 +439,7 @@ float rtSunTerrainTreeShadow(float3 worldPos, float3 N, float baked, float weigh
         // Exact: a ray above the tallest tree top (sway included) cannot hit a tree.
         if (sun.z > 0.01) rayEnd = min(rayEnd, max(0.5, (sunParams.sunMaxTreeTopZ + 1.0 - (worldPos.z + N.z * 0.5)) / sun.z));
         // FSDBG begin
-        {
-            float3 o = worldPos + N * 0.5; float3 d = normalize(moverFrame.sun.xyz);
-            RayDesc r2 = { o, 0.5, d, 100000.0 };
-            RayQuery<RAY_FLAG_NONE> q2;
-            q2.TraceRayInline(sunPropTlas, RAY_FLAG_NONE, 0x40u, r2);
-            uint n = 0u;
-            while (q2.Proceed()) { if (q2.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) n++; if (n > 0u) break; }
-            return n > 0u ? 0.1 : 1.0;
+        { return rtTreeTetTransmittance(worldPos + N * 0.5, normalize(moverFrame.sun.xyz), 100000.0);
         }
         // FSDBG end
         nearShadow = min(terrainAndProps, rtSunTreeShadow(worldPos, N, rayEnd));
