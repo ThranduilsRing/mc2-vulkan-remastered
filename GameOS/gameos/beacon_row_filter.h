@@ -65,13 +65,13 @@ private:
     struct XY { float x, y; };
     struct Candidate { Light light; float x, y; };
 
-    static bool near(const XY& m, float x, float y) {
+    static bool closeTo(const XY& m, float x, float y) {
         const float dx = m.x - x, dy = m.y - y;
         return dx * dx < 1.0f && dy * dy < 1.0f;
     }
     static bool contains(const std::vector<XY>& list, float x, float y) {
         for (const XY& m : list)
-            if (near(m, x, y)) return true;
+            if (closeTo(m, x, y)) return true;
         return false;
     }
     bool sameRow(float ax, float ay, float bx, float by) const {
