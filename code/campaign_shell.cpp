@@ -864,6 +864,7 @@ private:
 	// The pilots of two units change seats; a vehicle keeps its crew.
 	void seatPilot( LogisticsMech* from, LogisticsMech* to )
 	{
+		auto* ld = LogisticsData::instance;
 		if ( !from || !to || from == to || ld->isVehicleUnit( from ) || ld->isVehicleUnit( to ) ) return;
 		LogisticsPilot* mine = from->getPilot();
 		LogisticsPilot* theirs = to->getPilot();
@@ -875,6 +876,7 @@ private:
 	// A part goes between the store and a unit, or from one unit to another; the refusal stands in red on the page.
 	void movePart( std::string_view verb )
 	{
+		auto* ld = LogisticsData::instance;
 		const std::string part = selected_.value.contains( "part" ) ? selected_.value.at( "part" ) : std::string();
 		LogisticsMech* target = dropping_ ? dropMech_ : lastMech_;
 		LogisticsMech *from = nullptr, *to = nullptr;
