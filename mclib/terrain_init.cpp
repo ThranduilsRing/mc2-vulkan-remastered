@@ -873,7 +873,7 @@ static void loadErosionPlane(const char* terrainName, int mapSide, const unsigne
 	auto& ep = mc2terrain::amplify::erosionPlane();
 	const bool had = ep.side != 0;
 	ep.d.clear(); ep.side = 0;
-	const int M = (mapSide - 1) * 8 + 1;
+	const int M = (mapSide - 1) * 32 + 1;   // 4 wu points over the map (mapSide - 1 cells of 128 wu)
 	if (mc2::gate::get<"MC2_TERRAIN_ERODE">() > 0.0f && keepOut && keepSide == (mapSide - 1) * 4) {
 		std::string path = mc2::gate::str<"MC2_TERRAIN_ERODE_FILE">();
 		if (path.empty()) {
@@ -883,8 +883,9 @@ static void loadErosionPlane(const char* terrainName, int mapSide, const unsigne
 		}
 		const auto t0 = std::chrono::steady_clock::now();
 		if (FILE* f = mc2::platform::OpenData(path.c_str(), "rb")) {   // path-audit: loose-only (sidecar beside the beauty bake)
+			fseek(f, 0, SEEK_END); const long fsz = ftell(f); fseek(f, 0, SEEK_SET);
 			ep.d.resize(static_cast<size_t>(M) * M);
-			const size_t got = fread(ep.d.data(), sizeof(int16_t), ep.d.size(), f);
+			const size_t got = (static_cast<size_t>(fsz) == ep.d.size() * sizeof(int16_t)) ? fread(ep.d.data(), sizeof(int16_t), ep.d.size(), f) : 0;
 			fclose(f);
 			if (got == ep.d.size()) {
 				const std::vector<float> dist = mc2terrain::amplify::keepDistance(std::span<const uint8_t>(keepOut, static_cast<size_t>(keepSide) * keepSide), keepSide);

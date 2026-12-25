@@ -271,7 +271,7 @@ inline void flowAccumulation(const float* h, int V, float* out) {
 }
 
 
-// Eroded 4 wu height (int16 delta, 1/2048 wu, M = (mapSide-1)*8+1 points a side, stored per map): filled at mission load, copied into the visual-height buffer.
+// Eroded 4 wu height (int16 delta, 1/2048 wu, M = (mapSide-1)*32+1 points a side, stored per map): filled at mission load, copied into the visual-height buffer.
 struct ErosionPlane { std::vector<int16_t> d; int side = 0; uint64_t version = 0; };
 inline ErosionPlane& erosionPlane() { static ErosionPlane p; return p; }
 
