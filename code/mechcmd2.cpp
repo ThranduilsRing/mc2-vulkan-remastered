@@ -963,7 +963,7 @@ void __stdcall InitializeGameEngine()
 		}
 		char path [256];
 		strcpy( path, "assets" PATH_SEPARATOR "graphics" PATH_SEPARATOR );
-		strcat( path, temp );	
+		strncat( path, temp, sizeof(path) - strlen(path) - 1 );	
 	
 		gosFontHandle = gos_LoadFont(path);
 		FontHandle = gosFontHandle;
