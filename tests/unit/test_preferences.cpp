@@ -997,3 +997,10 @@ TEST_CASE("Preferences/legacy renderer selects the expected bit depth")
         CHECK(settings.bitDepth == (renderer == 3 ? 16 : 32));
     }
 }
+
+TEST_CASE("Options Graphics/the DEFAULT confirm box hides the ImGui panel so its buttons take clicks") {
+    const std::string render = bodyOf(sourceOf("code/optionsarea.cpp"), "void OptionsGraphics::render()");
+    CHECK(has(render, "else if (!resetPrompt)\n\t\tdrawPanel();"));
+    CHECK(has(render, "if (resetPrompt)\n\t\tLogisticsOKDialog::instance()->render();"));
+}
+

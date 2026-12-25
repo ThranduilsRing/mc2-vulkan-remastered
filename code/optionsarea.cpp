@@ -666,7 +666,7 @@ void OptionsGraphics::render()
 		resolutionList.render();
 		cardList.render();
 	}
-	else
+	else if (!resetPrompt)
 		drawPanel();
 	if (resetPrompt)
 		LogisticsOKDialog::instance()->render();
