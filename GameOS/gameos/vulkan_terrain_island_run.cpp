@@ -24,6 +24,8 @@ extern bool g_terrainBiomeArid;   // mclib/terrain_init.cpp: the mission biome a
 #include "terrain_record_cache.h"
 #include "terrain_cliff_dense_mesh.h"
 #include "terrain_amplify.h"
+#include <string>
+#include <cstdio>
 #include "gos_visual_capture.h"
 #include "vk_render_pass_timer.h"
 #include "vk_gpu_profile.h"   // VK-GPU-ZONES: MC2_VK_GPU_SCOPE
@@ -167,6 +169,7 @@ static uint64_t select_cliff_dense(TerrainIsland* s, const Mc2TerrainTier1Feed& 
     const float reach = kCliffDisplaceRadius + 128.0f;   // every point of a dense quad lies within 91 wu of its centre
     std::vector<mc2terrain::CliffBlock> blocks(n);
     std::vector<uint8_t> candidate(n, 0);
+    std::vector<std::string> logLines;   // TERRAIN-AMPLIFY-LAB: which path draws each patch that holds dense quads (logged when the selection changes)
     for (uint32_t i = 0; i < n; ++i) {
         const Mc2TerrainTier1Patch& pr = feed.patches[i];
         const bool mode1 = resolveVisualMode(pr, visualReady) == 1;
@@ -183,12 +186,18 @@ static uint64_t select_cliff_dense(TerrainIsland* s, const Mc2TerrainTier1Feed& 
         // Reach does not enter f: it only decides which block builds a dense mesh (a far block keeps f = 1, its relief is out of range anyway).
         blocks[i] = {pr.blockOriginX, pr.blockOriginY, pr.quadCountX, pr.quadCountY, hasRelief,
                      mode1 ? mc2terrain::cliffOwnFraction(pr.ownMorph) : 0.0f};
+        if (hasRelief) {
+            char ln[200];
+            std::snprintf(ln, sizeof ln, "  patch %u origin %d,%d quads %dx%d lodStep %d visualMode %d resolved %d inReach %d", i, pr.blockOriginX, pr.blockOriginY, pr.quadCountX, pr.quadCountY, pr.lodStep, pr.visualMode, resolveVisualMode(pr, visualReady), inReach ? 1 : 0);
+            logLines.emplace_back(ln);
+        }
         if (!mode1 || !inReach) continue;
         const PatchMesh* pm = getOrBuildDensePatch(s, pr.quadCountX, pr.quadCountY, pr.blockOriginX, pr.blockOriginY, feed.mapSide,
                                                    feed.visualHeightCpu, feed.visualSide);
-        if (!pm) { blocks[i].f = 0.0f; continue; }   // no mesh could be made: the fine mesh draws, the shared corners go to 0
+        if (!pm) { blocks[i].f = 0.0f; if (hasRelief) logLines.back() += " NO DENSE MESH (UINT16 / limits)"; continue; }   // no mesh could be made: the fine mesh draws, the shared corners go to 0
         out.meshes[i] = pm;
         candidate[i] = 1;
+        if (hasRelief) logLines.back() += " dense D=" + std::to_string(pm->denseD) + " tris=" + std::to_string(pm->indexCount / 3);
     }
     const std::vector<std::array<uint8_t, 4>> corners = mc2terrain::cliffCornerWeights(blocks);
     uint64_t h = 14695981039346656037ull ^ s->cliffDenseHeightVersion ^ (s->cliffDenseKeepVersion * 0x100000001B3ull);
@@ -204,6 +213,8 @@ static uint64_t select_cliff_dense(TerrainIsland* s, const Mc2TerrainTier1Feed& 
         out.shape = (out.shape ^ ((static_cast<uint64_t>(i) << 8) | static_cast<uint64_t>(pm->denseD))) * 1099511628211ull;
         h = (h ^ ((static_cast<uint64_t>(i) << 32) | static_cast<uint32_t>(out.words[i]))) * 1099511628211ull;
     }
+    static uint64_t s_lastLog = 0;
+    if (h != s_lastLog) { s_lastLog = h; for (const auto& l : logLines) vlog("[VK_TERRAIN_ISLAND] DENSE-PATHS%s\n", l.c_str()); }
     if (out.blocks == 0) return 0;
     return h | 1u;
 }
