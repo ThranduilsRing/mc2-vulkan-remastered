@@ -42,7 +42,7 @@ As of now (11/14/26) I am updating in real time. I will cut a release when I fee
 | Platforms | Windows 10/11 x64 (full game, ready download); Linux x86-64 and macOS on Apple Silicon (experimental, no Intel Macs): a package if the release page lists one, otherwise build it yourself |
 | Content | Stock campaign plus 33 bundled community campaigns (34 campaigns, about 740 missions), plus 22 solo-only missions (in Solo Missions, not part of any campaign) |
 | Art | Classic building art by default; an Options setting or `--remastered-assets` switches to the Remastered building kit |
-| Tests | About 3,000 doctest cases, static contract checks, pytest suites, smoke runs and simulation-determinism checks |
+| Tests | About 5,850 doctest cases, static contract checks, pytest suites, smoke runs and simulation-determinism checks |
 
 ## Features
 
@@ -149,7 +149,7 @@ Output: `../build-macos-arm64/mc2`, beside the source folder. The same page show
 
 ### Linux and macOS status
 
-- Linux x86-64: native Vulkan build. If the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest) lists no Linux package, build it yourself. The code was last built and tested on Linux on December 11, 2026. The beta tarball recipe is in [docs/RELEASE-PROCESS.md](docs/RELEASE-PROCESS.md) section 3b. Settings, saves, caches and logs follow the XDG directories (`~/.config`, `~/.local/share`, `~/.cache`, `~/.local/state` under `mechcommander2`).
+- Linux x86-64: native Vulkan build. If the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest) lists no Linux package, build it yourself. The code was last built on Linux on December 25, 2026; it has not been tried on a real Linux PC. The beta tarball recipe is in [docs/RELEASE-PROCESS.md](docs/RELEASE-PROCESS.md) section 3b. Settings, saves, caches and logs follow the XDG directories (`~/.config`, `~/.local/share`, `~/.cache`, `~/.local/state` under `mechcommander2`).
 - macOS Apple Silicon (arm64): experimental native Vulkan build through Mesa KosmicKrisp (Vulkan on Metal). If the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest) lists no Mac package, build it yourself. The 0.1.4 package is not notarized by Apple. The code was last built on an M1 MacBook Air on December 24, 2026, where it also ran a short test of one mission. Other Macs were not tested, and some unit tests still fail on the Mac. On a Mac the game draws the 3D scene at 70% size by default; you can change that in the graphics options. There are no ray-traced shadows on the M1; it uses shadow maps. Intel Macs are not supported.
 - Keep saves, replays and multiplayer on one platform: mixing Windows, Linux and macOS is not tested. Multiplayer needs the same build on both computers.
 
