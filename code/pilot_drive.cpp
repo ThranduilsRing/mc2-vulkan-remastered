@@ -198,6 +198,8 @@ BattleMech* pickOnlyMech() {
 	}
 	const auto id = pickOnlySeat({c, static_cast<std::size_t>(n)}, kept);
 	const auto found = std::find_if(c, c + n, [&id](const MechCand& k) { return id && k.id == *id; });
+	if (kept && id && *id == *kept) g.onlySeatPart = *kept;   // a seat found again after a load stays the seat of this session
+	mc2::fmt::print_out("[PILOT v1] tick={} event=only_seat cands={} kept={} part={}\n", g.tick, n, kept ? *kept : -1, id ? *id : -1);
 	return found == c + n ? nullptr : mechs[found - c];
 }
 
@@ -824,7 +826,7 @@ void validateSessionAt(float now, bool presentation) {
 	const bool stale = sessionStale(g.mech != nullptr, inList, now, s_lastTime) || !relInList;
 	s_lastTime = now;
 	if (!stale) return;
-	mc2::fmt::print_out("[PILOT v1] tick={} event=session_reset\n", g.tick);
+	mc2::fmt::print_out("[PILOT v1] tick={} event=session_reset pilot_only={}\n", g.tick, pilotOnly() ? 1 : 0);
 	const long keepTick = g.tick;
 	dropIcon(s_ownIcon); dropIcon(s_tgtIcon); for (DollIcon& ri : s_rosterIcon) dropIcon(ri);
 	g = Session{};
