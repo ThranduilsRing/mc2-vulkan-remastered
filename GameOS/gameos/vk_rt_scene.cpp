@@ -82,6 +82,8 @@
 #include "Gates/own/MC2_TREE_FINE_SIZE.h"
 #include "Gates/own/MC2_TREE_FINE_PASSES.h"
 #include "Gates/own/MC2_TREE_FINE_RAYS.h"
+#include "Gates/own/MC2_TREE_SHARE_BAKE.h"
+#include "Gates/own/MC2_TREE_SHARE_ONLY.h"
 
 namespace mc2vk::rt::scene {
 
@@ -158,7 +160,9 @@ struct TerrainSunBake {
     uint32_t asyncChunk = 0, asyncG = 0;
     bool asyncLast = false, asyncStale = false, asyncFine = false;
     uint32_t fineGroup = 0;   // dense fine patch: row groups done (over all ray passes)
-    uint32_t tileG = 16;   // THE LIMITER: row groups per async tree-bake submit; starts at one (8 rows) and follows the measured GPU time
+    // THE LIMITER: groups (32x8 cells) per async tree-bake submit, one estimate per kind of work (coarse rays, find, sparse rays, dense lab patch)
+    uint32_t tile[4] = {32, 16, 32, 32};
+    uint32_t asyncStage = 0;
     double maxMs = 0.0, sumMs = 0.0, floorMs = 1e9;   // floorMs: the smallest submit seen = the queue's latency floor, not work
     uint32_t subs = 0, overs = 0;
     bool fineDone = false;
@@ -1534,7 +1538,7 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     const uint32_t treesPresent = s.tlas && s.treesPresent && mc2::options::current().rtTreeShadows &&
         (!mc2_static_prop_has_gpu_tree_lods() || mc2::gate::get<"MC2_TREE_REF_RAY">() || mc2::gate::get<"MC2_TREE_STORED_SHADOW">()) ? 1u : 0u;
     const uint32_t tetPresent = s.tlas && !s.tetSlotOfType.empty() && mc2::options::current().rtTreeShadows ? (mc2::gate::get<"MC2_TREE_CARD_SHADOW">() ? 6u : 2u) : 0u;
-    const uint32_t storedBit = mc2::gate::get<"MC2_TREE_STORED_SHADOW">() ? 8u : 0u;   // FOLIAGE-LAB S: stored share mode, terrain never traces the tree ray itself   // bit 1 of sunTreesPresent: the tet canopy proxies
+    const uint32_t storedBit = mc2::gate::get<"MC2_TREE_STORED_SHADOW">() && mc2::gate::get<"MC2_TREE_SHARE_BAKE">() ? 8u : 0u;   // FOLIAGE-LAB S: stored share mode, terrain never traces the tree ray itself   // bit 1 of sunTreesPresent: the tet canopy proxies
     const std::array<uint32_t, 9> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
         std::bit_cast<uint32_t>(sway), treesPresent | tetPresent | storedBit | (treeSunRadius100() << 8), lampShadows ? 1u : 0u, lampMoverMask, std::bit_cast<uint32_t>(treeTopZ(s))};
     const auto existing = std::find_if(s.sunParams.begin(), s.sunParams.end(),
@@ -2049,30 +2053,51 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     if (!ensureSunVisibility(*ctx, bake, feed, heightVersions, direction)) return;
     note("complete");
     if (mc2::gate::get<"MC2_TREE_STORED_SHADOW">()) shareDiskStep(*ctx, bake, s, feed, direction, count);
+    if (mc2::gate::get<"MC2_TREE_STORED_SHADOW">() && !mc2::gate::get<"MC2_TREE_SHARE_BAKE">() && bake.shareDirty.size() == count) {
+        // a player's game: a tree that fell or burned drops the stored share of the chunks it touches; those chunks use the live tree ray again (no tracing)
+        std::vector<uint32_t> drop;
+        for (uint32_t c = 0; c < count; ++c) if (bake.shareDirty[c]) { drop.push_back(c); bake.shareDirty[c] = 0; bake.shareHave[c] = 0; }
+        if (!drop.empty()) {
+            const VkBuffer dst = bake.visibility.get();
+            const uint32_t flag0 = static_cast<uint32_t>(kSunHeaderWords + count * (1ull + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples);
+            const bool ok = submitOneShot(*ctx, [&](VkCommandBuffer cb) {
+                const uint32_t zero = 0;
+                for (uint32_t c : drop) vkCmdUpdateBuffer(cb, dst, sizeof(uint32_t) * (flag0 + c), sizeof(zero), &zero);
+                VkMemoryBarrier2 m{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+                m.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT; m.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+                m.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT; m.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+                VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+                dep.memoryBarrierCount = 1; dep.pMemoryBarriers = &m;
+                ctx->cmdPipelineBarrier2(cb, dep);
+            }, "tree share drop");
+            MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share dropped for {} chunk(s) after a tree changed (live ray there), ok={}", drop.size(), ok ? 1 : 0);
+        }
+    }
     if (bake.asyncValue && ctx->asyncComputeCompleted() >= bake.asyncValue) {   // the async job finished: later graphics work waits on it
         ctx->graphicsWaitAsyncCompute(bake.asyncValue);
         {   // THE LIMITER (every tree bake submit goes through here): measured GPU time sets the next tile; over 50 ms halves it, the target is 15 ms
-            const double raw = ctx->asyncComputeGpuMs(bake.asyncValue);
-            if (raw >= 0.0 && bake.subs >= 2) bake.floorMs = std::min(bake.floorMs, raw);
-            // the submit time minus the queue's own latency floor is the work the tile put on the card
-            const double ms = raw < 0.0 ? raw : (bake.subs >= 2 ? std::max(raw - bake.floorMs, 0.1) : raw);
-            if (raw >= 0.0) {
+            const double ms = ctx->asyncComputeGpuMs(bake.asyncValue);
+            if (ms >= 0.0) {
                 ++bake.subs; bake.sumMs += ms;
-                if (bake.subs % 200 == 1) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake submit {}: {:.1f} ms (floor {:.1f}) for {} groups (32x8 cells), next tile {}", bake.subs, raw, bake.floorMs, bake.asyncG, bake.tileG);
+                uint32_t& t = bake.tile[bake.asyncStage];
+                if (bake.subs % 200 == 1) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake submit {}: {:.1f} ms for {} groups (stage {}), next tile {}", bake.subs, ms, bake.asyncG, bake.asyncStage, t);
                 if (ms > bake.maxMs) {
                     bake.maxMs = ms;
-                    if (ms > 20.0) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake longest submit {:.1f} ms (tile {} groups, submit {})", ms, bake.asyncG, bake.subs);
+                    if (ms > 20.0) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake longest submit {:.1f} ms ({} groups, stage {}, submit {})", ms, bake.asyncG, bake.asyncStage, bake.subs);
                 }
-                if (ms > 50.0) { ++bake.overs; bake.tileG = std::max(1u, bake.asyncG / 2); }
-                else if (ms < 15.0) bake.tileG = std::min(65536u, std::max(bake.asyncG + 1, static_cast<uint32_t>(bake.asyncG * std::min(2.0, 15.0 / std::max(ms, 0.5)))));
-                else bake.tileG = std::max(1u, std::min(bake.tileG, static_cast<uint32_t>(bake.asyncG * 15.0 / ms)));
+                if (ms > 30.0) ++bake.overs;
+                // grow at most 1.25x a submit; at 15 ms or more halve, at 30 ms or more quarter (the estimate was far off)
+                const uint32_t ceil = 16384;
+                if (ms > 30.0) t = std::max(1u, t / 4);
+                else if (ms > 15.0) t = std::max(1u, t / 2);
+                else t = std::min(ceil, std::max(t + 1, static_cast<uint32_t>(t * 1.25)));
             }
         }
         bake.asyncValue = 0;
         if (bake.asyncFine) {
             bake.fineGroup += bake.asyncG;
             if (bake.asyncLast) {
-                MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake limiter: {} submits, mean {:.2f} ms, longest {:.1f} ms, {} over 50 ms, final tile {} groups", bake.subs, bake.subs ? bake.sumMs / bake.subs : 0.0, bake.maxMs, bake.overs, bake.tileG);
+                MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake limiter: {} submits, mean {:.2f} ms, longest {:.1f} ms, {} over 30 ms, tiles {}/{}/{}/{}", bake.subs, bake.subs ? bake.sumMs / bake.subs : 0.0, bake.maxMs, bake.overs, bake.tile[0], bake.tile[1], bake.tile[2], bake.tile[3]);
                 bake.fineDone = true;
                 MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "fine tree share patch done on the async queue: {} cells a side, {:.0f} ms", fineSideCells(),
                           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - bake.fineT0).count());
@@ -2084,7 +2109,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
                 bake.shareDirty[bake.asyncChunk] = 0;
                 bake.shareChunk = 0xFFFFFFFFu;
                 bake.shareGroup = 0;
-                if (bake.shareChunk == 0xFFFFFFFFu || true) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake limiter: {} submits, mean {:.2f} ms, longest {:.1f} ms, {} over 50 ms, tile {} groups", bake.subs, bake.subs ? bake.sumMs / bake.subs : 0.0, bake.maxMs, bake.overs, bake.tileG);
+                if (bake.shareChunk == 0xFFFFFFFFu || true) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake limiter: {} submits, mean {:.2f} ms, longest {:.1f} ms, {} over 30 ms, tiles {}/{}/{}/{}", bake.subs, bake.subs ? bake.sumMs / bake.subs : 0.0, bake.maxMs, bake.overs, bake.tile[0], bake.tile[1], bake.tile[2], bake.tile[3]);
                 MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share chunk={} of {} done on the async queue, {:.0f} ms since the first tile", bake.asyncChunk, count,
                           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - bake.shareT0).count());
             }
@@ -2134,14 +2159,16 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     // FOLIAGE-LAB S: the share is traced on its own cursor, a few row groups a frame (the budget), nearest chunk first, never touching the sun bake's order.
     uint32_t shareCur = 0xFFFFFFFFu;
     if (shareGate) {
-        auto need = [&](uint32_t c) { return bake.shareHave[c] == 0 || bake.shareDirty[c] != 0; };
+        const int32_t only = mc2::gate::get<"MC2_TREE_SHARE_ONLY">();
+        auto need = [&](uint32_t c) { return mc2::gate::get<"MC2_TREE_SHARE_BAKE">() && (only < 0 || static_cast<int32_t>(c) == only) && (bake.shareHave[c] == 0 || bake.shareDirty[c] != 0); };
         if (bake.shareChunk != 0xFFFFFFFFu && need(bake.shareChunk)) shareCur = bake.shareChunk;
         else for (uint32_t i = 0; i < count; ++i) if (need(bake.order[i])) { shareCur = bake.order[i]; break; }
         if (shareCur != bake.shareChunk) { bake.shareChunk = shareCur; bake.shareGroup = 0; }
     }
     constexpr uint32_t kShareGroups = kSunCellGroups;
-    const bool shareAsync = shareGate && ctx->asyncComputeAvailable();
-    if (shareGate && !shareAsync) { static bool once = false; if (!once) { once = true; MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share tracing needs the async compute queue (MC2_ASYNC_COMPUTE and a compute-only family): not tracing"); } }
+    const bool shareBake = mc2::gate::get<"MC2_TREE_SHARE_BAKE">();   // our tool action; a player without the file never traces
+    const bool shareAsync = shareGate && shareBake && ctx->asyncComputeAvailable();
+    if (shareGate && shareBake && !shareAsync) { static bool once = false; if (!once) { once = true; MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share tracing needs the async compute queue (MC2_ASYNC_COMPUTE and a compute-only family): not tracing"); } }
     const uint32_t shareTile = missionReady ? static_cast<uint32_t>(std::clamp(mc2::gate::get<"MC2_TREE_STORED_TILE">(), 1, 128)) : 32u;
     const uint32_t shareG = true ? 0u : std::min(kShareGroups - bake.shareGroup, missionReady ? static_cast<uint32_t>(std::clamp(mc2::gate::get<"MC2_TREE_STORED_TILE">(), 1, 128)) : 32u);
     const uint32_t shareRow0 = bake.shareGroup * 8;
@@ -2187,12 +2214,28 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
         const uint32_t passIdx = stage == 1 ? 0u : (doneGroups - stageBase) / groupsPerPass;
         const uint32_t inPass = doneGroups - stageBase - passIdx * groupsPerPass;
         const uint32_t passWord = stage == 3 ? 3u : (stage == 0 ? 2u : (stage == 1 ? 5u : 6u));
-        const uint32_t tx = inPass % GX, ty = inPass / GX;
-        const uint32_t gx = tx != 0 || bake.tileG < GX ? std::min(GX - tx, bake.tileG) : GX;
-        const uint32_t gy = gx == GX ? std::min(GY - ty, std::max(1u, bake.tileG / GX)) : 1u;
-        const uint32_t g = gx * gy;   // never across a ray pass
+        // one submit = a budget of groups, walked pass by pass (a pass never leaves its stage): a run inside one row, whole rows, then whole passes
+        const uint32_t stageEnd = stage == 0 ? coarseEnd : (stage == 1 ? findEnd : totalGroups);
+        struct Disp { SunChunkPush push; uint32_t gx, gy; };
+        std::vector<Disp> disp;
+        uint32_t used = 0, budget = bake.tile[stage], pos = doneGroups;
+        const uint32_t tx = inPass % GX;   // first dispatch only; used for the diagnostics
+        while (budget > 0 && pos < stageEnd) {
+            const uint32_t pIdx = stage == 1 ? 0u : (pos - stageBase) / groupsPerPass;
+            const uint32_t inP = pos - stageBase - pIdx * groupsPerPass;
+            const uint32_t dtx = inP % GX, dty = inP / GX;
+            const uint32_t dgx = dtx != 0 || budget < GX ? std::min(GX - dtx, budget) : GX;
+            const uint32_t dgy = dgx == GX ? std::min(GY - dty, std::max(1u, budget / GX)) : 1u;
+            const uint32_t pushChunk = fineTurn ? ((pIdx * fineRays) | (fineRays << 9) | (fineTotal << 15)) : shareCur;
+            disp.push_back({SunChunkPush{{sun[0], sun[1], sun[2], sun[3]}, feed.halfMap, std::clamp(feed.visualDisplaceFar, 0.0f, 1.0f),
+                            feed.mapSide, fineHeights ? feed.visualSide : 0, side, pushChunk, dty * 8,
+                            passWord | (dtx << 8) | (stage == 0 || stage == 2 ? pIdx << 16 : 0u)}, dgx, dgy});
+            const uint32_t dg = dgx * dgy;
+            used += dg; pos += dg; budget -= std::min(budget, dg);
+        }
+        const uint32_t g = used;
         const bool last = doneGroups + g == totalGroups;
-        const uint32_t chunk = fineTurn ? ((passIdx * fineRays) | (fineRays << 9) | (fineTotal << 15)) : shareCur, row0 = ty * 8;
+        const uint32_t chunk = fineTurn ? 0u : shareCur;
         const uint32_t fineWord = static_cast<uint32_t>(sparseBaseWord(count) + sparseWords(count));
         const uint32_t flagWord = fineTurn ? fineWord : kSunHeaderWords + count * (1u + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples + chunk;
         const bool firstFine = fineTurn && bake.fineGroup == 0;
@@ -2201,8 +2244,6 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
                                      feed.halfMap - static_cast<float>(mc2::gate::get<"MC2_TREE_FINE_CY">()) - 0.5f * static_cast<float>(fineN) * (static_cast<float>(mc2::gate::get<"MC2_TREE_FINE_MILLI">()) * 0.001f),
                                      static_cast<float>(mc2::gate::get<"MC2_TREE_FINE_MILLI">()) * 0.001f, 0.0f};
         const uint32_t fineHeaderN = fineN;
-        SunChunkPush ap{{sun[0], sun[1], sun[2], sun[3]}, feed.halfMap, std::clamp(feed.visualDisplaceFar, 0.0f, 1.0f),
-                        feed.mapSide, fineHeights ? feed.visualSide : 0, side, chunk, row0, passWord | (tx << 8) | (stage == 0 || stage == 2 ? passIdx << 16 : 0u)};
         const VkBuffer abuf = bake.visibility.get();
         const VkPipeline apipe = bake.pipeline.get();
         const VkDescriptorSet aset = as.set.set();
@@ -2210,7 +2251,6 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
         const uint64_t v = ctx->submitAsyncCompute([&](VkCommandBuffer cb) {
             infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, apipe);
             vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, alayout, 0, 1, &aset, 0, nullptr);
-            vkCmdPushConstants(cb, alayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ap), &ap);
             {   // the previous submit's ray sums / block flags / probe results must be visible (same queue, other command buffer)
                 VkMemoryBarrier2 pb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
                 pb.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT; pb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
@@ -2229,7 +2269,18 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
                 hd.memoryBarrierCount = 1; hd.pMemoryBarriers = &hb;
                 ctx->cmdPipelineBarrier2(cb, hd);
             }
-            vkCmdDispatch(cb, gx, gy, 1);
+            for (size_t di = 0; di < disp.size(); ++di) {
+                if (di > 0) {   // the next ray reads the last ray's sums
+                    VkMemoryBarrier2 nb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+                    nb.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT; nb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+                    nb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT; nb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+                    VkDependencyInfo nd{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+                    nd.memoryBarrierCount = 1; nd.pMemoryBarriers = &nb;
+                    ctx->cmdPipelineBarrier2(cb, nd);
+                }
+                vkCmdPushConstants(cb, alayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(SunChunkPush), &disp[di].push);
+                vkCmdDispatch(cb, disp[di].gx, disp[di].gy, 1);
+            }
             if (last) {   // the chunk's rows are in: flag it valid on this same queue
                 VkMemoryBarrier2 m{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
                 m.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT; m.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;
@@ -2246,7 +2297,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
         if (v) {
             if (bake.shareT0 == std::chrono::steady_clock::time_point{} || (bake.shareGroup == 0 && !bake.shareHave.empty() &&
                 std::none_of(bake.shareHave.begin(), bake.shareHave.end(), [](uint8_t h) { return h != 0; }))) bake.shareT0 = std::chrono::steady_clock::now();
-            bake.asyncValue = v; bake.asyncChunk = chunk; bake.asyncG = g; bake.asyncLast = last; bake.asyncStale = false; bake.asyncFine = fineTurn;
+            bake.asyncValue = v; bake.asyncChunk = chunk; bake.asyncG = g; bake.asyncLast = last; bake.asyncStale = false; bake.asyncFine = fineTurn; bake.asyncStage = stage;
             if (firstFine) bake.fineT0 = std::chrono::steady_clock::now();
         }
     }
