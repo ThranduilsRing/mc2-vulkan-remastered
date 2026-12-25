@@ -28,6 +28,16 @@ TEST_CASE("revert restores earlier moves on failure and removes the sidecars on 
     std::ofstream(pak) << "override";
     CHECK(MissionDocument::revertOverride(fit));
     CHECK(fs::is_empty(dir));
+    for (const auto& path : {fit, pak, ai, specials}) std::ofstream(path) << "override";
+    fs::permissions(fit, fs::perms::owner_read, fs::perm_options::replace);
+    const auto failedRemove = MissionDocument::revertOverride(fit);
+    const auto backup = fs::path(fit.string() + ".revert-backup");
+    REQUIRE_FALSE(failedRemove);
+    CHECK(failedRemove.error().field == "revert" && failedRemove.error().reason.find(backup.filename().string()) != std::string::npos);
+    CHECK(fs::exists(backup));
+    for (const auto& path : {pak, ai, specials}) CHECK_FALSE(fs::exists(path.string() + ".revert-backup"));
+    fs::permissions(backup, fs::perms::owner_write, fs::perm_options::add);
+    fs::remove(backup);
     fs::remove_all(dir);
 }
 
