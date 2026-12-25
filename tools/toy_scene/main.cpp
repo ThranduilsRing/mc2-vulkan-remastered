@@ -697,6 +697,7 @@ struct Options {
     std::string mech = "auto";   // mech model with a lamp: a stock name, or auto = the first stock mech that has a SpotLight_ leaf
     std::string ampFile;   // --amp-file PATH: the erosion sidecar (int16 delta, 1/2048 wu, 4 wu points, row 0 north) of the whole --amp-mission map; reloaded when it changes
     std::string mission = "mc2_01";   // the mission whose tuning profile the scene runs under (--mission NAME; "toy_scene" = no profile)
+    std::string eyeLab, targetLab;   // --eye-lab X,Y,Z / --target-lab X,Y,Z: the lab's map frame (visual-bake world, elevation); the camera is placed exactly, not snapped to a vertex
     float fogExtent = -1.f;   // map half extent the fog/out-of-bounds passes see; <0 = the patch edge, 0 = fog off
     bool atlasUnorm = true;   // the mission samples its colormap as plain UNORM (box run toy-scene-10: sRGB decode here left the ground 2.4x too dark); --atlas-srgb opts back
     bool focusMuzzle = false;   // FX loop: the orbit target is the first shot's muzzle (same-pose comparison with a game capture framed on the firing mech)
@@ -802,6 +803,8 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--hfov") { std::string v; if (!value(v)) return false; gHfov = std::strtof(v.c_str(), nullptr); if (!(gHfov > 5.f && gHfov < 150.f)) return false; }
         else if (a == "--patch") { int n = 0; if (!number(n, 3, kMaxSide)) return false; gSide = n; gHalf = (gSide - 1) * gStep * .5f; }
         else if (a == "--crop") { if (!number(gCropMax, 64, 4096)) return false; }
+        else if (a == "--eye-lab") { if (!value(o.eyeLab)) return false; }
+        else if (a == "--target-lab") { if (!value(o.targetLab)) return false; }
         else if (a == "--fog-extent") { std::string v; if (!value(v)) return false; o.fogExtent = std::strtof(v.c_str(), nullptr); }
         else if (a == "--debug-view") { std::string v; if (!value(v)) return false; o.debugView = int(std::strtol(v.c_str(), nullptr, 10)); }
         else if (a == "--preset") { if (!value(o.preset) || !toy_scene::findPreset(o.preset)) return false; o.presetGiven = true; }
