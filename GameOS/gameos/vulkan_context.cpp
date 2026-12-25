@@ -39,6 +39,7 @@
 #include "vk_texture_residency.h"
 #include "vk_one_shot.h"
 #include "Gates/gate.h"
+#include "Gates/own/MC2_ASYNC_COMPUTE.h"
 #include "Gates/gate_cold.h"   // str<>()
 #include "Gates/render_options.h"   // setDevice: the picked card, for the automatic quality pick and the RT-unsupported rule
 
@@ -807,6 +808,23 @@ bool VulkanContext::init(bool wantPresent) {
     qci.queueFamilyIndex = gfxFamily_;
     qci.queueCount = 1u;
     qci.pQueuePriorities = priorities;
+    // Optional async compute queue: the first compute-only family (no GRAPHICS bit), one queue at low priority. Only with MC2_ASYNC_COMPUTE.
+    VkDeviceQueueCreateInfo qciAsync{};
+    const float asyncPriority[] = {0.1f};
+    if (mc2::gate::get<"MC2_ASYNC_COMPUTE">()) {
+        for (uint32_t q = 0; q < qfCount; ++q)
+            if ((qfs[q].queueFlags & VK_QUEUE_COMPUTE_BIT) && !(qfs[q].queueFlags & VK_QUEUE_GRAPHICS_BIT) && qfs[q].queueCount > 0 && qfs[q].timestampValidBits > 0) {
+                asyncFamily_ = q;
+                break;
+            }
+        if (asyncFamily_ != UINT32_MAX) {
+            qciAsync.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+            qciAsync.queueFamilyIndex = asyncFamily_;
+            qciAsync.queueCount = 1;
+            qciAsync.pQueuePriorities = asyncPriority;
+        }
+    }
+    const VkDeviceQueueCreateInfo qcis[2] = {qci, qciAsync};
 
     // Every device extension comes from the profile, in table order: the swapchain of a present window, the KHR routes of dynamic rendering /
     // synchronization2 on a 1.2 device, and the memory-budget extension when the device has it (the VRAM line is then the OS's number and not VMA's
@@ -991,8 +1009,8 @@ bool VulkanContext::init(bool wantPresent) {
     VkDeviceCreateInfo dci{};
     dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     dci.pNext = &enableFeatures;
-    dci.queueCreateInfoCount = 1;
-    dci.pQueueCreateInfos = &qci;
+    dci.queueCreateInfoCount = asyncFamily_ != UINT32_MAX ? 2u : 1u;
+    dci.pQueueCreateInfos = qcis;
     dci.enabledExtensionCount   = static_cast<uint32_t>(devExts.size());
     dci.ppEnabledExtensionNames = devExts.empty() ? nullptr : devExts.data();
     r = vkCreateDevice(phys_, &dci, nullptr, &device_);
@@ -1037,6 +1055,29 @@ bool VulkanContext::init(bool wantPresent) {
     vkGetDeviceQueue(device_, gfxFamily_, qci.queueCount - 1, &presentQueue_);
     ctxlog("queue family=%u graphics=0 present=%u (shared=%s)", gfxFamily_, qci.queueCount - 1,
            presentQueue_ == gfxQueue_ ? "yes" : "no");
+    if (asyncFamily_ != UINT32_MAX) {
+        vkGetDeviceQueue(device_, asyncFamily_, 0, &asyncQueue_);
+        VkSemaphoreTypeCreateInfo tci{VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO};
+        tci.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+        VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        sci.pNext = &tci;
+        VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+        pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+        pci.queueFamilyIndex = asyncFamily_;
+        VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        cai.commandBufferCount = kAsyncSlots;
+        if (vkCreateSemaphore(device_, &sci, nullptr, &asyncTimeline_) != VK_SUCCESS ||
+            vkCreateCommandPool(device_, &pci, nullptr, &asyncPool_) != VK_SUCCESS ||
+            ((cai.commandPool = asyncPool_), vkAllocateCommandBuffers(device_, &cai, asyncCbs_)) != VK_SUCCESS) {
+            ctxlog("async compute queue setup failed: running without it.");
+            if (asyncPool_) vkDestroyCommandPool(device_, asyncPool_, nullptr);
+            if (asyncTimeline_) vkDestroySemaphore(device_, asyncTimeline_, nullptr);
+            asyncPool_ = VK_NULL_HANDLE; asyncTimeline_ = VK_NULL_HANDLE; asyncQueue_ = VK_NULL_HANDLE;
+        } else {
+            ctxlog("async compute queue: family=%u (compute only, priority 0.1)", asyncFamily_);
+        }
+    }
     infra::init(device_, phys_, profile::extCacheKey(extSel_));   // the key in effect: extSel_ is cleared when the tier was dropped (cache_key_failed / device_create_failed)
     infra::startWarmup(driverId_, shaderInt64_, enRq.rayQuery && !mc2::gate::get<"MC2_BG_PIPELINE_TEST_NO_RT">());   // the registry describes pipelines from this device's facts, then the workers start
 
@@ -1285,6 +1326,63 @@ VkResult VulkanContext::submitLocked(const VkSubmitInfo& si, VkFence fence, uint
 
 VkResult VulkanContext::queueSubmit2(VkQueue q, const VkSubmitInfo2& si, VkFence fence) const {
     return route("synchronization2") == profile::Route::Core ? vkQueueSubmit2(q, 1, &si, fence) : vkQueueSubmit2KHR(q, 1, &si, fence);
+}
+
+// ---- async compute (see vulkan_context.h) ----
+uint64_t VulkanContext::asyncComputeCompleted() const {
+    uint64_t v = 0;
+    if (asyncTimeline_ != VK_NULL_HANDLE) vkGetSemaphoreCounterValue(device_, asyncTimeline_, &v);
+    return v;
+}
+
+bool VulkanContext::waitAsyncCompute(uint64_t value, uint64_t timeoutNs) const {
+    if (asyncTimeline_ == VK_NULL_HANDLE || value == 0) return true;
+    VkSemaphoreWaitInfo wi{VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO};
+    wi.semaphoreCount = 1;
+    wi.pSemaphores = &asyncTimeline_;
+    wi.pValues = &value;
+    return vkWaitSemaphores(device_, &wi, timeoutNs) == VK_SUCCESS;
+}
+
+uint64_t VulkanContext::submitAsyncCompute(const std::function<bool(VkCommandBuffer)>& record) {
+    mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "VulkanContext::submitAsyncCompute");
+    if (asyncQueue_ == VK_NULL_HANDLE || infra::deviceLostLatched()) return 0;
+    const uint32_t slot = static_cast<uint32_t>(asyncCounter_ % kAsyncSlots);
+    if (asyncSlotValue_[slot] > asyncComputeCompleted()) return 0;   // that slot's last job still runs
+    VkCommandBuffer cb = asyncCbs_[slot];
+    vkResetCommandBuffer(cb, 0);
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    if (vkBeginCommandBuffer(cb, &begin) != VK_SUCCESS) return 0;
+    if (!record(cb) || vkEndCommandBuffer(cb) != VK_SUCCESS) return 0;
+    const uint64_t value = ++asyncCounter_;
+    VkCommandBufferSubmitInfo c{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
+    c.commandBuffer = cb;
+    VkSemaphoreSubmitInfo sig{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
+    sig.semaphore = asyncTimeline_;
+    sig.value = value;
+    sig.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    VkSubmitInfo2 out{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
+    out.commandBufferInfoCount = 1;
+    out.pCommandBufferInfos = &c;
+    out.signalSemaphoreInfoCount = 1;
+    out.pSignalSemaphoreInfos = &sig;
+    if (queueSubmit2(asyncQueue_, out, VK_NULL_HANDLE) != VK_SUCCESS) { --asyncCounter_; return 0; }
+    asyncSlotValue_[slot] = value;
+    return value;
+}
+
+void VulkanContext::graphicsWaitAsyncCompute(uint64_t value) const {
+    if (asyncTimeline_ == VK_NULL_HANDLE || value == 0 || infra::deviceLostLatched()) return;
+    const auto lock = lockSubmit(submitMutex_);
+    VkSemaphoreSubmitInfo wait{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
+    wait.semaphore = asyncTimeline_;
+    wait.value = value;
+    wait.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    VkSubmitInfo2 out{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
+    out.waitSemaphoreInfoCount = 1;
+    out.pWaitSemaphoreInfos = &wait;
+    queueSubmit2(gfxQueue_, out, VK_NULL_HANDLE);
 }
 
 void VulkanContext::flushPendingLocked() const {
@@ -1638,10 +1736,13 @@ void VulkanContext::destroy() {
     infra::shutdown();
     if (device_ != VK_NULL_HANDLE) {
         if (gfxTimeline_ != VK_NULL_HANDLE) { vkDestroySemaphore(device_, gfxTimeline_, nullptr); gfxTimeline_ = VK_NULL_HANDLE; }
+        if (asyncPool_ != VK_NULL_HANDLE) { vkDestroyCommandPool(device_, asyncPool_, nullptr); asyncPool_ = VK_NULL_HANDLE; }
+        if (asyncTimeline_ != VK_NULL_HANDLE) { vkDestroySemaphore(device_, asyncTimeline_, nullptr); asyncTimeline_ = VK_NULL_HANDLE; }
         vkDestroyDevice(device_, nullptr);
         device_ = VK_NULL_HANDLE;
     }
     gfxQueue_ = VK_NULL_HANDLE;
+    asyncQueue_ = VK_NULL_HANDLE;
     presentQueue_ = VK_NULL_HANDLE;
     gfxFamily_ = UINT32_MAX;
     phys_ = VK_NULL_HANDLE;

@@ -99,6 +99,13 @@ flags:
     doc: "BT2018 mech import 1A: route mech geometry through the Assimp GLTF/FBX importer instead of the legacy MSL loader."
     verified: true
     registry: {feature_id: MC2_FEATURE_ASSIMP_MECH_IMPORT, kind: Feature, order: -1, default_on: true}
+  - name: MC2_ASYNC_COMPUTE
+    kind: Bool
+    default: false
+    rule: Std
+    owner: vk
+    doc: "Open a second low-priority queue from a compute-only family (when the card has one) for background compute, e.g. the stored tree share bake. Restart to apply."
+    verified: true
   - name: MC2_BG_PIPELINE_COMPILE
     kind: Bool
     default: true
