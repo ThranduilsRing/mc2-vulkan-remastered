@@ -2,7 +2,10 @@
 // The campaign menu's save sequence behind a seam so it is testable without GUI state. `file` is a FitIniFile in production
 // (createWithCase / close / writeFailed); save(file) is LogisticsData::save and returns 0 on success. The footer is written
 // at close, so the replace happens only when writeFailed() is still false after it.
+#include <algorithm>
+#include <cctype>
 #include <string>
+#include <vector>
 #include <string_view>
 #include "save_staged.h"
 
@@ -22,8 +25,10 @@ inline std::string saveFileName(std::string name)
 
 // A typed mech-lab variant name: a trailing ".fit" goes first, then the characters the name may not carry, then blanks at both ends
 // (so "Enfield Prime T.fit" is "Enfield Prime T", and a cut at `maxLen` never leaves a stock name plus a blank).
-inline std::string variantName(std::string_view typed, size_t maxLen)
+inline std::string variantName(std::string_view typed, size_t maxLen, const std::vector<std::string>& listed = {})
 {
+    for ( const std::string& l : listed )   // a name that stands in the list comes back as it is: clicking it must reach that design
+        if ( l.size() == typed.size() && std::equal( l.begin(), l.end(), typed.begin(), []( char x, char y ) { return std::tolower( static_cast<unsigned char>( x ) ) == std::tolower( static_cast<unsigned char>( y ) ); } ) ) return l;
     std::string name( typed );
     if ( name.size() >= 4 ) {
         std::string ext = name.substr( name.size() - 4 );

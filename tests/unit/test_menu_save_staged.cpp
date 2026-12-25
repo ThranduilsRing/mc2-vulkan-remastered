@@ -139,3 +139,10 @@ TEST_CASE("variant name: a typed .fit and end blanks never cut a name down to a 
     CHECK(mc2::variantName("a/b:c", 24) == "abc");
     CHECK(mc2::variantName(" .fit", 24).empty());
 }
+
+TEST_CASE("variant name: a listed name comes back as stored, blank and length included (1271)") {
+    const std::vector<std::string> listed{"ABCDEFGHIJKLM", "ABCDEFGHIJKLM ", "A name of more than 24 chars"};
+    CHECK(mc2::variantName("ABCDEFGHIJKLM ", 24, listed) == "ABCDEFGHIJKLM ");
+    CHECK(mc2::variantName("a name of more than 24 chars", 24, listed) == "A name of more than 24 chars");
+    CHECK(mc2::variantName("ABCDEFGHIJKLM  ", 24, listed) == "ABCDEFGHIJKLM");
+}
