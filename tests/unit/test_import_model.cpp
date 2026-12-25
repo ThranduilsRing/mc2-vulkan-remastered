@@ -89,6 +89,16 @@ TEST_CASE("import sweep never follows a link") {
     CHECK(sweepWork(mods, "mc1") == Sweep::NotOurs);
     CHECK(fs::exists(mods.parent_path() / "precious" / "made-by-convert_game.txt"));
     fs::remove(link, ec);
+#ifdef _WIN32
+    {   // a junction too, always: it needs no right and is what a player can make
+        const auto junction = mods / "_converting_mw4";
+        const std::string cmd = "cmd /c mklink /J \"" + junction.string() + "\" \"" + (mods.parent_path() / "precious").string() + "\" >nul 2>&1";
+        REQUIRE(std::system(cmd.c_str()) == 0);
+        CHECK(sweepWork(mods, "mw4") == Sweep::NotOurs);
+        CHECK(fs::exists(mods.parent_path() / "precious" / "made-by-convert_game.txt"));
+        fs::remove(junction, ec);
+    }
+#endif
     fs::remove_all(mods.parent_path(), ec);
 }
 

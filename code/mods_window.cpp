@@ -24,7 +24,7 @@ std::string error;
 #ifdef _WIN32
 // "Import from another game": each row finds the old game, then runs one hidden import_game.py command. The children are
 // managed (job object, kill on close), so quitting the game ends a running import; the importer renames its work folder
-// only at the end. A work folder left by a killed run is hidden from the pack list (reload), never deleted: it may belong to a run by hand.
+// only at the end. A work folder left by a killed run is hidden from the pack list (reload) and not swept at open: it may belong to a run by hand. Our own Cancel sweeps its marked folder.
 namespace importpage {
 namespace im = PlayerFrontEnd::importmodel;
 struct Row {
@@ -184,7 +184,7 @@ void drawRowSwitch(const PlayerFrontEnd::modsmodel::PackRow& row) {
     if (!ours) return;
     if (row.kind == "campaign") { ImGui::TextUnformatted("Choose it in New Campaign"); return; }
     bool on = row.enabled;
-    if (ImGui::Checkbox("Switch on at the next start##imp", &on)) {
+    if (ImGui::Checkbox(("Switch on at the next start##imp_" + row.id).c_str(), &on)) {
         if (PlayerFrontEnd::saveContentSettings &&
             PlayerFrontEnd::saveContentSettings({{"ActiveMod", saved.activeMod}, {"ModDeps", im2::depsToggled(saved.deps, row.id, on)}})) { error.clear(); loaded = false; }
         else error = "Could not save options.cfg.";
