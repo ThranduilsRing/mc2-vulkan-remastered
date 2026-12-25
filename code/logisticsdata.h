@@ -177,7 +177,7 @@ public:
 	long				sellResourcePoints();       // all RP -> C-Bills; returns the C-Bills gained
 	long				buyResourcePoints();        // one chunk of C-Bills -> RP at the penalty rate; returns the RP gained
 	mc2::economy::RpLedger rpLedger;            // in-mission RP exchange, committed on a win and discarded otherwise
-	long				scriptMoney = 0;            // a script-held SaveExtra mission's addmoney: paid once on a win, 0 at a mission start and after a loss; saved only in an in-mission save (0 in a campaign save)
+	mc2::economy::ScriptMoney scriptMoney;      // a script-held SaveExtra mission's addmoney: paid once on a win, 0 at a mission start and after a loss; saved only by an in-mission save
 	bool				addScriptMoney( long amount );   // false: this mission's addmoney is not held back (the caller adds RP as before)
 	long				pendingSalaries = 0, pendingMaintenance = 0;   // deployed mission's fees, settled in setMissionCompleted
 	std::set<std::string> hiredPilots;
