@@ -51,12 +51,12 @@ inline std::string lastLine(std::string_view log) {
     const auto cut = log.find_last_of('\n');
     return std::string(cut == std::string_view::npos ? log : log.substr(cut + 1));
 }
-// ModDeps with `id` added (on) or removed (off); the order of the others is kept, no double entry.
+// ModDeps (split on "," and ";" like the game's own readers) with `id` added (on) or removed (off); the others keep their order, no double entry.
 inline std::string depsToggled(std::string_view deps, std::string_view id, bool on) {
     std::string out;
     size_t pos = 0;
     while (pos <= deps.size()) {
-        auto next = deps.find(',', pos);
+        auto next = deps.find_first_of(",;", pos);
         if (next == std::string_view::npos) next = deps.size();
         const auto item = deps.substr(pos, next - pos);
         if (!item.empty() && item != id) { if (!out.empty()) out += ','; out += item; }

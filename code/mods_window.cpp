@@ -24,15 +24,15 @@ std::string error;
 #ifdef _WIN32
 // "Import from another game": each row finds the old game, then runs one hidden import_game.py command. The children are
 // managed (job object, kill on close), so quitting the game ends a running import; the importer renames its work folder
-// only at the end, so a killed run leaves nothing half finished among the mods.
+// only at the end; a work folder a killed run leaves behind is swept when the page is opened next.
 namespace importpage {
 namespace im = PlayerFrontEnd::importmodel;
 struct Row {
     std::string folder, last;
     int percent = 0;
     mc2::platform::ChildProcess child, finder;
-    bool running = false, finding = false, asked = false;
-    double nextRead = 0;
+    bool running = false, finding = false, asked = false, cleaning = false;
+    double nextRead = 0, cleanUntil = 0;
 };
 std::vector<Row> state(im::games().size());
 std::mutex pickMutex;
@@ -77,7 +77,9 @@ void start(size_t i, bool find) {
     if (!find && !gameFolderWritable()) { r.last = "The game folder cannot be written, so nothing can be imported. Move the game out of Program Files or run it as administrator."; return; }
     const auto log = logOf(g.key, find ? "find" : "run");
     auto& child = find ? r.finder : r.child;
-    child = mc2::platform::SpawnBackground(im::command(pythonWords(), "modkit/tools/import_game.py", g.key, r.folder, gameFolder(), find), log.c_str(), true, true);
+    auto python = pythonWords();
+    python.insert(python.end(), {"-X", "utf8"});   // its output (folder names) is UTF-8, not the ANSI page
+    child = mc2::platform::SpawnBackground(im::command(python, "modkit/tools/import_game.py", g.key, r.folder, gameFolder(), find), log.c_str(), true, true);
     if (child.process) { (find ? r.finding : r.running) = true; r.nextRead = 0; }
     else if (!find) r.last = "Could not start the importer. Run it by hand: see modkit\\tools\\README-CONVERT.md";
 }
@@ -105,18 +107,36 @@ void poll(size_t i) {
         loaded = false;   // the new mods show in the list above
     }
 }
-// Removes only mods/_converting_<key>, only a real folder (no link or junction) holding our mark file.
-void cancel(size_t i) {
-    auto& r = state[i];
-    mc2::platform::CancelProcess(r.child);   // the job object ends the whole tree
-    r.running = false;
-    r.last = "Cancelled. Nothing was changed.";
+// Removes only mods/_converting_<key>, only a real folder (no link or junction) holding our mark file. True when no such
+// work folder is left, false when it is still there (a dying importer can hold its files for a moment).
+bool sweepWork(size_t i) {
     std::error_code ec;
     const auto work = std::filesystem::path("mods") / (std::string("_converting_") + im::games()[i].key);
-    if (std::filesystem::symlink_status(work, ec).type() == std::filesystem::file_type::directory &&
-        std::filesystem::is_regular_file(work / "made-by-convert_game.txt", ec))
+    const auto type = std::filesystem::symlink_status(work, ec).type();
+    if (type == std::filesystem::file_type::not_found) return true;
+    if (type == std::filesystem::file_type::directory && std::filesystem::is_regular_file(work / "made-by-convert_game.txt", ec))
         std::filesystem::remove_all(work, ec);
+    return std::filesystem::symlink_status(work, ec).type() == std::filesystem::file_type::not_found;
+}
+void cancel(size_t i) {
+    auto& r = state[i];
+    mc2::platform::CancelProcess(r.child);   // the job object ends the whole tree, but not at once
+    r.running = false;
+    r.cleaning = true;
+    r.cleanUntil = ImGui::GetTime() + 15;
+    r.last = "Cancelling...";
     loaded = false;
+}
+// Retries the sweep every frame for 15 s after Cancel; the message names what is true.
+void pollClean(size_t i) {
+    auto& r = state[i];
+    if (!r.cleaning) return;
+    if (sweepWork(i)) { r.cleaning = false; r.last = "Cancelled. The unfinished work was removed."; loaded = false; }
+    else if (ImGui::GetTime() > r.cleanUntil) {
+        r.cleaning = false;
+        r.last = std::string("Cancelled, but mods\_converting_") + im::games()[i].key + " is still there. Delete that folder by hand.";
+        loaded = false;
+    }
 }
 void draw(float uiScale) {
     if (!ImGui::CollapsingHeader("Import from another game")) return;
@@ -125,12 +145,13 @@ void draw(float uiScale) {
         std::lock_guard<std::mutex> lock(pickMutex);
         if (pickedFor >= 0 && !pickedFolder.empty()) { state[pickedFor].folder = pickedFolder; pickedFolder.clear(); pickedFor = -1; }
     }
-    const bool anyRunning = std::any_of(state.begin(), state.end(), [](const Row& r) { return r.running; });
+    const bool anyRunning = std::any_of(state.begin(), state.end(), [](const Row& r) { return r.running || r.cleaning; });
     for (size_t i = 0; i < im::games().size(); ++i) {
         auto& r = state[i];
         const auto& g = im::games()[i];
         if (!g.shown) continue;
-        if (!r.asked) { r.asked = true; start(i, true); }   // look in the usual places once, in the background
+        if (!r.asked) { r.asked = true; if (!anyRunning) sweepWork(i); start(i, true); }   // sweep a killed run's leftover; look in the usual places once, in the background
+        pollClean(i);
         poll(i);
         ImGui::PushID(static_cast<int>(i));
         ImGui::Text("%s", g.title);
