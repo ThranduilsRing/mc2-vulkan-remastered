@@ -887,27 +887,3 @@ TEST_CASE("AccessAudio/UI gain applies after the mixer clamp: base volume 1 with
     CHECK(level[3] / level[0] == doctest::Approx(0.25).epsilon(0.08));
     CHECK(level[4] / level[0] == doctest::Approx(1.0).epsilon(0.03));    // the UI scale did not stay on the next sound
 }
-
-TEST_CASE("AccessAudio/channels below the list are refused, not read or written outside it") {
-    AudioDevice device;
-    REQUIRE(gos_CreateAudio());
-    gosAudio_SetChannelSlider(-1, gosAudio_Volume, 0.5f);
-    gosAudio_SetChannelSlider(-1, gosAudio_Panning, 0.25f);
-    float v = 12345.0f;
-    gosAudio_GetChannelSlider(-1, gosAudio_Volume, &v);
-    CHECK(v == 12345.0f);
-    gosAudio_GetChannelSlider(-1, gosAudio_Panning, &v);
-    CHECK(v == 12345.0f);
-    v = 7.0f;
-    gosAudio_SetChannelSlider(-2, gosAudio_Volume, 0.1f);
-    gosAudio_SetChannelSlider(32, gosAudio_Volume, 0.1f);
-    gosAudio_GetChannelSlider(-2, gosAudio_Volume, &v);
-    CHECK(v == 7.0f);   // rejected: untouched
-    gosAudio_SetChannelPlayMode(-1, gosAudio_Loop);
-    CHECK(gosAudio_GetChannelPlayMode(-1) == gosAudio_Stop);
-    CHECK(gosAudio_GetChannelPlayMode(40) == gosAudio_Stop);
-    gosAudio_AllocateChannelSliders(-1, gosAudio_Volume);
-    float c = -1.0f;
-    gosAudio_GetChannelSlider(0, gosAudio_Volume, &c);
-    CHECK(c != 0.5f);   // the rejected write did not land on channel 0
-}

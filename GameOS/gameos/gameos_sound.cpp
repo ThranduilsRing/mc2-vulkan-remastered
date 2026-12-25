@@ -476,9 +476,10 @@ void __stdcall gosAudio_AssignResourceToChannel(int channel, HGOSAUDIO sound)
     auto* slot = g_sound_engine->channel(channel);
     if (!slot) return;
     g_sound_engine->waiting[channel] = false;
+    const bool scaled = g_channelGainScale[channel] != 1.0f;
     g_channelGainScale[channel] = 1.0f;
     slot->hAudio = sound;
-    applyTrackGain(channel, *slot);   // a UI sound's scale must not quiet the next sound on this channel
+    if (scaled) applyTrackGain(channel, *slot);   // a UI sound's scale must not quiet the next sound on this channel
 }
 
 // ACCESS-09 mono audio: a post-mix callback folds every output frame to the mean of its channels (mclib/access_audio.h downmixToMono).
