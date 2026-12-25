@@ -410,7 +410,6 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         float baseBlend = clamp((1.0 - vTree.y) * 2.5, 0.0, 1.0);   // root plate / flare: see color_prop_tier1.vert
         // The ground plate's authored normals do not face the sky: light it as the ground it lies on.
         outputNormalStuff = normalize(lerp(outputNormalStuff, renderToMc2(float3(0.0, 0.0, 1.0)), baseBlend));
-        if ((int(uFrame.sway.z + 0.5) & 1024) != 0 && foliage) outputNormalStuff = renderToMc2(float3(0.0, 0.0, 1.0));   // test: every leaf normal up
         float3 N = normalize(mc2ToRender(outputNormalStuff));
         float3 Lauth = mul(oneSunAuthFromLive(), uEnv.sunDirLive.xyz);   // authored sun direction (one-sun rule)
         float3 L = Lauth / max(length(Lauth),1e-6);
@@ -419,7 +418,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         float3 macro = u_colormap.SampleLevel(uv,0.0).rgb;
         float3 tint = macro / max(dot(macro,float3(0.299,0.587,0.114)),0.01);
         float3 treeAlbedo = lerp(materialAlbedo, macro * 0.85, 0.85 * baseBlend);
-        float3 albedo = propDecodeColor(treeAlbedo * lerp(float3(1),tint,0.25));
+        float3 albedo = propDecodeColor(treeAlbedo * lerp(float3(1),tint,(tlBits & 1024) != 0 ? 0.0 : 0.25));   // bit 1024: no 25 % terrain hue on the tree albedo (the root plate keeps its ground blend)
         if ((tlBits & 4096) != 0 && foliage) {   // bit 4096: brown, dark stock leaf texels take the ground's green hue at 1.6x luminance
             float lum = dot(albedo, float3(0.299, 0.587, 0.114));
             float brown = smoothstep(0.0, 0.2, (albedo.r - albedo.g) / max(albedo.r + albedo.g, 1e-3));
@@ -433,7 +432,6 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
             albedo *= lerp(float3(1.07, 1.02, 0.82), float3(0.96, 1.02, 0.95), h1) * lerp(0.9, 1.1, h2);   // yellow-green .. green, never blue; a third of the first try
         }
         if ((tlBits & 65536) != 0 && !foliage) albedo *= lerp(2.4, 1.0, baseBlend);   // bit 65536: bark about 0.1 linear (Poly Haven bark reads 0.1-0.2, ours 0.04); eased into the root plate (a hard step at the flare line before)
-        if ((tlBits & 1024) != 0 && !foliage) albedo = propDecodeColor(materialAlbedo);   // TEST: no ground tint on bark
         float3 sh[9]; for (int k=0;k<9;++k) sh[k]=uEnv.shDiffuse[k].xyz;
         // The environment carries the unrotated probe. Evaluate it in the sun's
         // frame so its strong directional sky fill agrees with the shadow map.
