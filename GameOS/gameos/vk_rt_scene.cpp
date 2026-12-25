@@ -79,6 +79,7 @@
 #include "Gates/own/MC2_TREE_FINE_SIZE.h"
 #include "Gates/own/MC2_TREE_FINE_PASSES.h"
 #include "Gates/own/MC2_TREE_FINE_RAYS.h"
+#include "Gates/own/MC2_TREE_SHARE_BLOCKS.h"
 
 namespace mc2vk::rt::scene {
 
@@ -1523,7 +1524,7 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     const uint32_t tetPresent = s.tlas && !s.tetSlotOfType.empty() && mc2::options::current().rtTreeShadows ? (mc2::gate::get<"MC2_TREE_CARD_SHADOW">() ? 6u : 2u) : 0u;
     const uint32_t storedBit = mc2::gate::get<"MC2_TREE_STORED_SHADOW">() ? 8u : 0u;   // FOLIAGE-LAB S: stored share mode, terrain never traces the tree ray itself   // bit 1 of sunTreesPresent: the tet canopy proxies
     const std::array<uint32_t, 9> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
-        std::bit_cast<uint32_t>(sway), treesPresent | tetPresent | storedBit | (treeSunRadius100() << 8), lampShadows ? 1u : 0u, lampMoverMask, std::bit_cast<uint32_t>(treeTopZ(s))};
+        std::bit_cast<uint32_t>(sway), treesPresent | tetPresent | storedBit | (treeSunRadius100() << 8) | (mc2::gate::get<"MC2_TREE_SHARE_BLOCKS">() == 0 && treeSunRadius100() != 0 ? (1u << 24) : 0u), lampShadows ? 1u : 0u, lampMoverMask, std::bit_cast<uint32_t>(treeTopZ(s))};
     const auto existing = std::find_if(s.sunParams.begin(), s.sunParams.end(),
         [&](const State::SunParamsSlice& entry) { return entry.params == params; });
     FrameAlloc slice;
