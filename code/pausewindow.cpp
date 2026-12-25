@@ -27,6 +27,7 @@ PauseWindow.cpp			: Implementation of the PauseWindow component.
 #include"hud_imgui_font.h"  // FONT-IMGUI-SLICE-1: legacy bitmap-font text
 #include"render_submissions.h"          // PAUSE-IMGUI-SLICE-2: mc2::textures::ready() (baked frame load)
 #include<cstdint>           // PAUSE-IMGUI-SLICE-2: intptr_t (ImTextureID cast)
+#include<cstdio>
 
 // NOTE (MERGE-WAVE-1): nifty slice-B pause panel (no such gate) superseded
 // by ui-phase1 PAUSE-IMGUI slices (field-tested). hudimguipanel.h retained for tab registry.
@@ -96,7 +97,7 @@ PauseWindow::PauseWindow()
 	finalReference = 0;
 	currentTime = 0;
 	objectivesAlreadyOn = 0;
-	bPromptToQuit = bPromptToAbort = 0;
+	bPromptToQuit = bPromptToAbort = bPromptToLoad = 0;
 
 }
 
@@ -126,14 +127,14 @@ void PauseWindow::update()
 		static const char* s_confirm = s_confirmText.c_str();
 		static bool s_confirmDone = false;
 		if ( s_confirm[0] && !s_confirmDone && currentTime > 0.7f
-			&& !bPromptToQuit && !bPromptToAbort )
+			&& !bPromptToQuit && !bPromptToAbort && !bPromptToLoad )
 		{
 			s_confirmDone = true;
 			handleClick( _stricmp( s_confirm, "exit" ) == 0 ? EXIT : RESTART );
 		}
 	}
 
-	if ( bPromptToQuit || bPromptToAbort )
+	if ( bPromptToQuit || bPromptToAbort || bPromptToLoad )
 	{
 		if ( imguiPauseEnabled() )
 		{
@@ -159,6 +160,8 @@ void PauseWindow::update()
 		{
 			if ( bPromptToQuit )
 				gos_TerminateApplication();
+			else if ( bPromptToLoad )
+				loadInMissionSave = true;
 			else {
 				//if (MPlayer) {
 				//	MPlayer->leaveSession();
@@ -168,12 +171,12 @@ void PauseWindow::update()
 				aborted = true;
 			}
 
-			bPromptToQuit = bPromptToAbort = 0;
+			bPromptToQuit = bPromptToAbort = bPromptToLoad = 0;
 		}
 		else if ( LogisticsOKDialog::instance()->getStatus() == LogisticsScreen::NO )
 		{
 			if ( LogisticsOKDialog::instance()->isDone() )
-				bPromptToQuit = bPromptToAbort = 0;
+				bPromptToQuit = bPromptToAbort = bPromptToLoad = 0;
 		}		
 		
 	}
@@ -561,7 +564,7 @@ bool PauseWindow::renderImGui()
 	// PAUSE-IMGUI-SLICE-3: ABORT/EXIT confirm dialogs as ImGui with the legacy
 	// look (baked mcl_dialog frame + legacy bitmap fonts). Drawn AFTER the
 	// pause window so it sits on top.
-	if ( bPromptToQuit || bPromptToAbort )
+	if ( bPromptToQuit || bPromptToAbort || bPromptToLoad )
 		renderImGuiConfirm();
 	return true;
 }
@@ -790,8 +793,12 @@ void PauseWindow::renderImGuiConfirm()
 	{
 		char prompt[256];
 		prompt[0] = 0;
-		cLoadString( bPromptToQuit ? IDS_DIALOG_QUIT_PROMPT : IDS_DIALOG_ABORT_PROMPT,
-			prompt, 256 );
+		if ( bPromptToLoad )
+			std::snprintf( prompt, sizeof( prompt ), "Load the quick save? Everything since then is lost." );
+		else if ( bPromptToQuit )
+			std::snprintf( prompt, sizeof( prompt ), "Quit? Everything since the last save is lost." );
+		else
+			cLoadString( IDS_DIALOG_ABORT_PROMPT, prompt, 256 );
 		HudFont::DrawWrappedCentered( dl, s_dlgTextFont.getTempHandle(),
 			AX(247.f), AY(266.f), AX(553.f), AY(339.f),
 			ARGB( 0xffc66600 ), prompt, sx, sy );
@@ -845,7 +852,7 @@ void PauseWindow::render()
 		0xff5c96c2, 0, 3 );
 	gos_SetHudPostOffset( 0.0f, 0.0f );
 
-	if ( bPromptToQuit || bPromptToAbort )
+	if ( bPromptToQuit || bPromptToAbort || bPromptToLoad )
 	{
 		LogisticsOKDialog::instance()->render();
 	}
@@ -979,7 +986,14 @@ void PauseWindow::handleClick( int id )
 		break;
 	case LOAD:
 		if (!MPlayer && !LogisticsData::instance->startedAsSolo())
-			loadInMissionSave = true;
+		{
+			bPromptToLoad = true;
+			LogisticsOKDialog::instance()->setText( IDS_DIALOG_QUIT_PROMPT,
+					IDS_DIALOG_NO, IDS_DIALOG_YES );
+			LogisticsOKDialog::instance()->setText( "Load the quick save? Everything since then is lost." );
+			LogisticsOKDialog::instance()->begin();
+			sound = LOG_MAINMENUBUTTON;
+		}
 		else
 			sound = INVALID_GUI;
 		break;
@@ -995,6 +1009,7 @@ void PauseWindow::handleClick( int id )
 		bPromptToQuit = true;
 		LogisticsOKDialog::instance()->setText( IDS_DIALOG_QUIT_PROMPT,
 					IDS_DIALOG_NO, IDS_DIALOG_YES );				
+		LogisticsOKDialog::instance()->setText( "Quit? Everything since the last save is lost." );
 		LogisticsOKDialog::instance()->begin();
 		sound = LOG_MAINMENUBUTTON;
 		break;
