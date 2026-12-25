@@ -84,6 +84,10 @@
 #include "Gates/own/MC2_TREE_FINE_RAYS.h"
 #include "Gates/own/MC2_TREE_SHARE_BAKE.h"
 #include "Gates/own/MC2_TREE_SHARE_ONLY.h"
+#include "Gates/own/MC2_TREE_FELL_MS.h"
+#include "Gates/own/MC2_TREE_FELL_X.h"
+#include "Gates/own/MC2_TREE_FELL_Y.h"
+#include "Gates/own/MC2_TREE_FELL_R.h"
 
 namespace mc2vk::rt::scene {
 
@@ -165,6 +169,7 @@ struct TerrainSunBake {
     uint32_t asyncStage = 0;
     double maxMs = 0.0, sumMs = 0.0, floorMs = 1e9;   // floorMs: the smallest submit seen = the queue's latency floor, not work
     uint32_t subs = 0, overs = 0;
+    bool aborted = false;   // HARD RULE: one submit over 30 ms stops the bake for good (log line), never goes on
     bool fineDone = false;
     std::chrono::steady_clock::time_point fineT0{};
     std::chrono::steady_clock::time_point shareT0{};
@@ -1670,6 +1675,15 @@ static std::vector<uint32_t> invalidateSunChunks(State& s, float halfMap, uint32
     return clear;
 }
 
+// FOLIAGE-LAB S debug: fell the trees of one area some ms after the first prop build (what a despawn does: the registry changes, the TLAS rebuilds without them)
+static bool treeFelled() {
+    const int32_t ms = mc2::gate::get<"MC2_TREE_FELL_MS">();
+    if (ms <= 0) return false;
+    static const auto t0 = std::chrono::steady_clock::now();
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() >= ms;
+}
+static uint64_t rtPropGeneration() { return GpuStaticPropRegistry::getRtPropGeneration() + (treeFelled() ? 1000000u : 0u); }
+
 // The slot's descriptor set and the shared compute pipeline; false when either cannot be built.
 static bool ensureSunBakeSlot(VulkanContext& ctx, TerrainSunBake& bake, SunBakeSlot& slot) {
     const VkDevice dev = ctx.device();
@@ -1939,6 +1953,7 @@ static void shareDiskStep(VulkanContext& ctx, TerrainSunBake& bake, const State&
     }
     if (bake.loadFut.valid() && bake.loadFut.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         std::vector<uint8_t> data = bake.loadFut.get();
+        if (data.size() <= bytes) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share file unusable (damaged, wrong size or stale key={:016x}): ignored, live tree ray, no tracing", bake.loadKey);
         if (data.size() > bytes && bake.loadKey == bake.shareKey) {
             OwnedBuffer staging;
             if (staging.createHostWritable(ctx.allocator(), ctx.device(), data.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, "rt_scene.tree_share_stage") &&
@@ -2085,7 +2100,13 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
                     bake.maxMs = ms;
                     if (ms > 20.0) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake longest submit {:.1f} ms ({} groups, stage {}, submit {})", ms, bake.asyncG, bake.asyncStage, bake.subs);
                 }
-                if (ms > 30.0) ++bake.overs;
+                if (ms > 30.0) {
+                    ++bake.overs;
+                    if (!bake.aborted) {
+                        bake.aborted = true;
+                        MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake STOPPED: one submit took {:.1f} ms (over the 30 ms hard limit; {} groups, stage {}, submit {}); no more bake submits", ms, bake.asyncG, bake.asyncStage, bake.subs);
+                    }
+                }
                 // raw submit time, no floor (a floor made one stray 0.1 ms reading halve every later tile): grow 1.1x a submit while under 12 ms,
                 // halve at 15 ms or more, quarter at 20 ms or more, so no step overshoots the 30 ms line.
                 static const uint32_t kCeil[4] = {256, 256, 128, 64};   // an empty region lets the tile run up; the next region full of trees must not cost 240 ms
@@ -2163,14 +2184,14 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     uint32_t shareCur = 0xFFFFFFFFu;
     if (shareGate) {
         const int32_t only = mc2::gate::get<"MC2_TREE_SHARE_ONLY">();
-        auto need = [&](uint32_t c) { return mc2::gate::get<"MC2_TREE_SHARE_BAKE">() && (only < 0 || static_cast<int32_t>(c) == only) && (bake.shareHave[c] == 0 || bake.shareDirty[c] != 0); };
+        auto need = [&](uint32_t c) { return !bake.aborted && mc2::gate::get<"MC2_TREE_SHARE_BAKE">() && (only < 0 || static_cast<int32_t>(c) == only) && (bake.shareHave[c] == 0 || bake.shareDirty[c] != 0); };
         if (bake.shareChunk != 0xFFFFFFFFu && need(bake.shareChunk)) shareCur = bake.shareChunk;
         else for (uint32_t i = 0; i < count; ++i) if (need(bake.order[i])) { shareCur = bake.order[i]; break; }
         if (shareCur != bake.shareChunk) { bake.shareChunk = shareCur; bake.shareGroup = 0; }
     }
     constexpr uint32_t kShareGroups = kSunCellGroups;
     const bool shareBake = mc2::gate::get<"MC2_TREE_SHARE_BAKE">();   // our tool action; a player without the file never traces
-    const bool shareAsync = shareGate && shareBake && ctx->asyncComputeAvailable();
+    const bool shareAsync = shareGate && shareBake && !bake.aborted && ctx->asyncComputeAvailable();
     if (shareGate && shareBake && !shareAsync) { static bool once = false; if (!once) { once = true; MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share tracing needs the async compute queue (MC2_ASYNC_COMPUTE and a compute-only family): not tracing"); } }
     const uint32_t shareTile = missionReady ? static_cast<uint32_t>(std::clamp(mc2::gate::get<"MC2_TREE_STORED_TILE">(), 1, 128)) : 32u;
     const uint32_t shareG = true ? 0u : std::min(kShareGroups - bake.shareGroup, missionReady ? static_cast<uint32_t>(std::clamp(mc2::gate::get<"MC2_TREE_STORED_TILE">(), 1, 128)) : 32u);
@@ -2544,7 +2565,7 @@ static void updatePropsNow(uint64_t propVbo) {
         invalidateProps();
         s.propVbo = propVbo;
     }
-    const uint64_t gen = GpuStaticPropRegistry::getRtPropGeneration();
+    const uint64_t gen = rtPropGeneration();
     if ((gen == s.propGen || gen == s.propGenFailed) && s.liveTypesWanted.empty()) {
         if (!s.frameCmd) probeMaterials(*ctx, s);   // frame builds must be submitted before a blocking diagnostic trace
         return;
@@ -2566,6 +2587,18 @@ static void updatePropsNow(uint64_t propVbo) {
     std::vector<GpuStaticPropInstance> inst;
     std::vector<int32_t> leafRecipe;
     { mc2_hitch2::Scope hs("rt.collect"); GpuStaticPropRegistry::getRtPropInstances(inst, leafRecipe); }   // per-leaf recipe: every node of a multi-node prop, not only node 0
+    if (treeFelled()) {   // debug fell: drop the tree leaves of the area (keep inst and leafRecipe aligned)
+        const float fx = static_cast<float>(mc2::gate::get<"MC2_TREE_FELL_X">()), fy = static_cast<float>(mc2::gate::get<"MC2_TREE_FELL_Y">()), fr = static_cast<float>(mc2::gate::get<"MC2_TREE_FELL_R">());
+        size_t w = 0, gone = 0;
+        for (size_t i = 0; i < inst.size(); ++i) {
+            float canopy[3];
+            const float dx = inst[i].modelMatrix[3] - fx, dy = inst[i].modelMatrix[7] - fy;
+            if (mc2PeekStaticPropTreeCanopy(inst[i].typeID, canopy) && dx * dx + dy * dy <= fr * fr) { ++gone; continue; }
+            inst[w] = inst[i]; leafRecipe[w] = leafRecipe[i]; ++w;
+        }
+        inst.resize(w); leafRecipe.resize(w);
+        MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "debug fell: {} tree leaves removed within {} wu of ({}, {})", gone, fr, fx, fy);
+    }
     std::vector<GpuStaticPropInstance> warm;   // tree LODs a camera move may switch to: their BLASes are built now, so the switch republishes only the TLAS
     if (!s.warmSkip && !s.warmDone) GpuStaticPropRegistry::getRtPropWarmInstances(warm);   // once per map: every later LOD switch would copy them all again
     std::vector<uint32_t> ids(inst.size(), 0);
@@ -3008,7 +3041,7 @@ void updateProps(uint64_t propVbo) {
     if (!demanded() || !propVbo) return;
     State& s = State::instance();
     if (!deferPropBuild(s.propGen != kNone, propVbo == s.propVbo)) updatePropsNow(propVbo);
-    else if (const uint64_t gen = GpuStaticPropRegistry::getRtPropGeneration(); (gen != s.propGen && gen != s.propGenFailed) || !s.liveTypesWanted.empty())
+    else if (const uint64_t gen = rtPropGeneration(); (gen != s.propGen && gen != s.propGenFailed) || !s.liveTypesWanted.empty())
         s.queuedVbo = propVbo;
     else probeMaterials(*rayContext(), s);
 }
@@ -3018,7 +3051,7 @@ void recordFrame() {
     if (!demanded() || !State::exists()) return;
     auto& ctx = *rayContext();
     State& s = State::instance();
-    const uint64_t gen = GpuStaticPropRegistry::getRtPropGeneration();
+    const uint64_t gen = rtPropGeneration();
     if (((gen != s.propGen && gen != s.propGenFailed) || !s.liveTypesWanted.empty()) && s.propVbo) s.queuedVbo = s.propVbo;
     if (!s.queuedVbo) return;
     const VkCommandBuffer cmd = ctx.acquireRecordCommandBuffer();
