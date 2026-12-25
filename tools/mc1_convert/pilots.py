@@ -26,6 +26,11 @@ def profile_name(mc1_profile: str) -> str:
     return PREFIX + mc1_profile.lower()
 
 
+def _short(value: str) -> str:
+    """The bar's name field holds about ten letters: MC1's "Player Vehicle Crew A" becomes "Crew A"."""
+    return re.sub(r'(?i)"player vehicle (crew \w)"', lambda m: '"' + m.group(1).title().replace("Crew ", "Crew ") + '"', value)
+
+
 def _values(text: str) -> dict[tuple[str, str], str]:
     out, block = {}, None
     for line in text.splitlines():
@@ -33,7 +38,7 @@ def _values(text: str) -> dict[tuple[str, str], str]:
         if s.startswith("[") and s.endswith("]"):
             block = s[1:-1]
         elif block in COPIED and (m := _LINE.match(line)) and m.group(2) in COPIED[block]:
-            out[(block, m.group(2))] = m.group(4)
+            out[(block, m.group(2))] = _short(m.group(4)) if m.group(2) == "Name" else m.group(4)
     return out
 
 

@@ -16,14 +16,14 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import abl_rewrite, abl_text, actor_ids, bridges, content, deploy, drive, heights, move, naming, objectives, obj_teams, parts, pilots, ranges, settings, tiles, timers, vehicle_types, water
+from . import abl_rewrite, abl_text, actor_ids, bridges, content, deploy, drive, footplace, footprint, heights, move, naming, objectives, obj_teams, parts, pilots, ranges, settings, tiles, timers, vehicle_types, water
 from . import terrain_look as terrain_look_mod
 from .dat import read_dat
 from .elv import read_elv
 from .errors import ConvertError
 from .fit import parse_fit, write_fit
 from .fst import Mc1Fst
-from .geom import world_to_cell
+from .geom import cell_center_world, world_to_cell
 from .mission_src import read_mission
 from .obj import read_obj
 from .placement import ANCHOR_CLASSES, TENT, forest, off_the_walls, place, walls
@@ -154,6 +154,30 @@ def _mission_fit(template_fit: bytes, mission, m_blocks, side: int, wblock, stem
     return (text + "\r\n" + body + "FITend\r\n").encode("latin-1")
 
 
+def _class(stand_ins: dict, p) -> int:
+    return stand_ins.get("object_names", {}).get(str(p.mc1_id), [None, -1])[1]
+
+
+def _clear_the_road(placements, foot, elv, dat, stand_ins, named, side, plan):
+    """Move the buildings that stand on a road that runs on; returns (footprints, report, road tiles to drop, placements)."""
+    pieces = footplace.road_pieces(elv, dat)
+    road, stubs = footplace.line_cells(pieces), footplace.stub_tiles(pieces)
+
+    def cells_of(p, cell):
+        x, y = cell_center_world(*cell, side)
+        return foot.cells(p.mc2_type, x, y, p.rotation, side)
+    def dry(cell):   # a moved building never lands on void, water or the wet shore
+        i = (cell[0] // 3) * side + cell[1] // 3
+        return 0 <= i < side * side and dat.vertices[i].cls != 0 and not plan.body[i] and not plan.painted[i]
+    taken = set()
+    for p in placements:
+        if _class(stand_ins, p) in (1, 18, 21):
+            taken |= cells_of(p, p.cell)
+    moved, report = footplace.off_the_road(placements, cells_of, road, stubs, named, taken, stand_ins.get("object_kinds", {}), side,
+                                           lambda p: _class(stand_ins, p) in (1, 18, 21), dry)
+    return {}, report, report.pop("dropped"), moved
+
+
 def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_missions: Path,
                     stand_ins: dict | None = None, stem: str | None = None, install_root: Path | None = None,
                     terrain_look: str = "template", control_map: bool = False, stock_root: Path | None = None) -> dict:
@@ -207,6 +231,12 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
         warnings.append(f"{len(spans) - len(decks)} bridge tiles have another object on them and stay ordinary road")
     wall_pieces = walls(elv, dat, art, taken)
     placements = off_the_walls(placements, wall_pieces, taken, named, side)
+    foot, footprints_of, road_report, dropped = None, {}, None, set()
+    if install_root is not None or stock_root is not None:   # the models of the stand-ins: the target install, else the stock one
+        from tools.mission_codec import Install
+        foot = footprint.Footprints(Install(install_root or stock_root, fallback=Install(stock_root) if stock_root else None))
+        footprints_of, road_report, dropped, placements = _clear_the_road(placements, foot, elv, dat, stand_ins, named, side, plan)
+        print(f"road {stem}: " + json.dumps({k: v for k, v in road_report.items() if k != "left"}) + f" left={road_report['left']}", file=sys.stderr)
     built = [p.cell for p in placements if stand_ins.get("object_names", {}).get(str(p.mc1_id), [None, -1])[1] in ANCHOR_CLASSES]
     structures = set(built)
     built += [p.cell for p in wall_pieces]
@@ -258,6 +288,11 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
         if stand_ins.get("object_names", {}).get(str(p.mc1_id), [None, -1])[1] in ANCHOR_CLASSES:
             flags[p.cell] = 2
     points = [world_to_cell(x, y, side) for x, y in move.path_points([mission_src, *inc.values(), *brain_src.values()])]
+    if foot is not None:
+        closed = [(p, foot.cells(p.mc2_type, p.x, p.y, p.rotation, side)) for p in placements if _class(stand_ins, p) in (1, 18, 21)]
+        kept = move.close_footprints(flags, closed, starts + points, line_cells=footplace.line_cells(footplace.road_pieces(elv, dat)))
+        if kept:
+            warnings.append(f"{kept} building footprints stay partly open on a road: they would cut off a start or a path point")
     low = [p.cell for p in wall_pieces if p.mc1_id in tiles.LOW_WALL]
     if low and not move.block_walls(flags, low, starts + points):
         warnings.append("low walls stay open ground: they would cut off a start or a path point")
@@ -278,7 +313,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
         fams = terrain_look_mod.vertex_families(elv, dat, plan.body)
         look = (fams, terrain_look_mod.vertex_types(fams))
     packets = [terrain_packet(side, vh, plan.body, _template_pak_vertex(template_pak), look and look[1],
-                              terrain_look_mod.road_handles(elv, dat, plan.body, spans)),
+                              terrain_look_mod.road_handles(elv, dat, plan.body, spans, dropped)),
                encode_objects(obj_records), struct.pack("<i", 0),
                tacmap_packet(side, plan.body, [p for p in placements if p.cell in structures], tacmap_cover(dat)), *movement]
     from tools.pak_append import PacketRecord, make_zlib_payload, write_pak
