@@ -15,7 +15,7 @@ inline const std::vector<Game>& games() {
     static const std::vector<Game> g = {
         {"mc1", "MechCommander 1 (Gold)", "mc1_campaign", true},
         {"mw4", "MechWarrior 4: Mercenaries", "mw4_campaign,mw4_mechs,mw4_objects,mw4_vehicles", true},
-        {"bt2018", "BattleTech (2018)", "bt2018_mechs", false},
+        {"bt2018", "BattleTech (2018)", "bt2018_mechs", true},
         {"mw5", "MechWarrior 5: Mercenaries", "mw5_mechs", false}};
     return g;
 }
