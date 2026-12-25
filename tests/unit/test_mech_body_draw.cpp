@@ -12,6 +12,7 @@ TEST_CASE("cockpit eye: the hidden body still casts its raster and RT shadow (As
     CHECK(off.pose);
     CHECK(off.submit);
     CHECK(off.shadowOnly);
+    CHECK(off.effects);   // dust, jets and smoke stay drawn with the body out of view
 }
 
 TEST_CASE("cockpit eye: effects keep drawing, overlays do not (Astra 107)") {

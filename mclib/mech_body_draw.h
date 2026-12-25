@@ -24,6 +24,7 @@ constexpr MechBodyDraw mechBodyDraw(bool renderVis, bool shownModel, bool cullSk
     } else if (shadowInView || cockpitHidden) {
         d.submit = true;
         d.shadowOnly = true;
+        d.effects = cockpitHidden;
     }
     return d;
 }
