@@ -79,8 +79,7 @@ TEST_CASE("#105 a waypoint release survives frames until it is consumed") {
     l.update(false, false, true); checkPendingRelease(l);
 }
 TEST_CASE("mission GUI input fixes are reached from their callers") {
-    CHECK(sourceHas("code/missiongui.cpp", "degPerSecRot = mc2::guiinput::scaledRotateRate") ||
-          sourceHas("code/missiongui.cpp", "degPerSecRot *= mc2::options::current().rotateSpeedMult"));
+    CHECK(sourceHas("code/missiongui.cpp", "degPerSecRot *= mc2::options::current().rotateSpeedMult"));
     CHECK(sourceHas("code/missiongui_cursor.cpp", "mc2::guiinput::dragMoved("));
     CHECK(sourceHas("code/missiongui_cursor.cpp", "mc2::guiinput::moveArrowRotation("));
     CHECK(sourceHas("code/missiongui_orders.cpp", "mc2::guiinput::markerNeedsRebuild("));
@@ -90,6 +89,5 @@ TEST_CASE("mission GUI input fixes are reached from their callers") {
     CHECK(sourceHas("code/missiongui.cpp", "commandVerbsReset();"));
     CHECK(sourceHas("code/missiongui_update.cpp", "latch.pendingRelease()"));
     CHECK(sourceHas("code/missiongui_style.cpp", "waypointLatch().consumeRelease()"));
-    CHECK(sourceHas("code/missiongui_update.cpp", "belowFullArmor") ||
-          sourceHas("code/missiongui_update.cpp", "m->armor[a].curArmor < static_cast<float>( m->armor[a].maxArmor )"));
+    CHECK(sourceHas("code/missiongui_update.cpp", "moverBelowFullArmor( m )"));
 }
