@@ -1405,6 +1405,14 @@ int main(int argc, char** argv) {
                         { const glm::mat4 m(leaf->shapeToWorld); for (int r = 0; r < 3; ++r) for (int c = 0; c < 4; ++c) std::printf("%.6f%s", m[c][r], (r == 2 && c == 3) ? "\n" : ","); }
                     }
                 }
+                if (props[0].loaded) for (int i = 0; i < props[0].shape->GetNumShapes() && i < 64; ++i) {   // each piece: vertex count and model-space box, and its matrix translation
+                    auto* ts = dynamic_cast<TG_TypeShape*>(props[0].type.GetTypeNode(i));
+                    if (!ts || ts->GetNumTypeVertices() <= 0) continue;
+                    glm::vec3 lo(1e9f), hi(-1e9f);
+                    for (int v = 0; v < ts->GetNumTypeVertices(); ++v) { lo = glm::min(lo, ts->GetTypeVertices()[v].position); hi = glm::max(hi, ts->GetTypeVertices()[v].position); }
+                    const glm::mat4 m(props[0].shape->GetShapeRec(i)->shapeToWorld);
+                    std::printf("[CAMLOG] piece%d verts=%d lo=%.3f,%.3f,%.3f hi=%.3f,%.3f,%.3f xlate=%.3f,%.3f,%.3f\n", i, ts->GetNumTypeVertices(), lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, m[3][0], m[3][1], m[3][2]);
+                }
                 for (int r = 0; r < 4; ++r) std::printf("[CAMLOG] vpMc2row%d=%.7f,%.7f,%.7f,%.7f\n", r, vpMc2[0][r], vpMc2[1][r], vpMc2[2][r], vpMc2[3][r]);
                 std::fflush(stdout);
             }
