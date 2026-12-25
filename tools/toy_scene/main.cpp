@@ -293,6 +293,17 @@ struct StockProp {
             type.SetTextureHandle(i, handle);
             if (handle != 0xffffffffu) { textures.push_back(handle); type.SetTextureAlpha(i, alpha); }
         }
+        if (const char* ll = std::getenv("MC2_TOY_LEAFLIGHT")) {   // lane L lab: baked leaf light per vertex (file: per piece a uint32 count then that many uint32 vertex-colour words)
+            if (FILE* lf = std::fopen(ll, "rb")) {
+                for (int i = 0; i < type.GetNumShapes(); ++i) {
+                    auto* ts = dynamic_cast<TG_TypeShape*>(type.GetTypeNode(i));
+                    if (!ts || ts->GetNumTypeVertices() <= 0) continue;
+                    uint32_t n = 0; if (std::fread(&n, 4, 1, lf) != 1 || int(n) != ts->GetNumTypeVertices()) break;
+                    for (uint32_t v = 0; v < n; ++v) { uint32_t w = 0; if (std::fread(&w, 4, 1, lf) != 1) break; ts->GetTypeVertices()[v].aRGBLight = w; }
+                }
+                std::fclose(lf);
+            }
+        }
         if (fileName.size() > 4 && fileName.substr(fileName.size() - 4) == ".glb") type.SetAlphaTest(true);   // as bdactor_type.cpp does for every tree shape: the leaf flag (crown normals, crown light) in the static-prop batcher keys off it
         shape.reset(type.CreateFrom());
         return loaded = shape != nullptr;

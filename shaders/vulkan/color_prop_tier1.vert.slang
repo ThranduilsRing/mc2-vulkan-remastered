@@ -273,8 +273,12 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
             output.vTree.w = 1.0;
             output.vTree.x = lerp(0.02, 0.5, smoothstep(0.4, 1.0, length(crown)));   // a flat leaf at the crown rim sees at most half the sky (the other half is its own crown)
         }
-        if ((tlBits & 8388608) != 0) output.vTree.x = pow(max(output.vTree.x, 0.0), 2.2) * 1.25;
-        if ((tlBits & 4194304) != 0) output.vTree.x *= lerp(0.08, 1.0, smoothstep(0.4, 1.0, length(crown)));   // bit 4194304 (candidate B with the glow and sun gain below): inside a dense crown almost no sky is open (path traced NVIDIA maple: shaded leaves 0.09 of lit)   // bit 8388608: deep crown, dark inside and foot, bright rim and tip (the valley reference)
+        if ((tlBits & 128) != 0 && (tlBits & 8388608) != 0) {   // bit 128 + 8388608: leaf light baked per vertex (offline, Embree) into the vertex colour: sky openness in R, own-crown sun share in G
+            output.vTree.x = float((vertexLight >> 16) & 255u) / 255.0;
+            output.vTree.w = float((vertexLight >> 8) & 255u) / 255.0;
+        }
+        if ((tlBits & 8388608) != 0 && (tlBits & 128) == 0) output.vTree.x = pow(max(output.vTree.x, 0.0), 2.2) * 1.25;
+        if ((tlBits & 4194304) != 0 && (tlBits & 128) == 0) output.vTree.x *= lerp(0.08, 1.0, smoothstep(0.4, 1.0, length(crown)));   // bit 4194304 (candidate B with the glow and sun gain below): inside a dense crown almost no sky is open (path traced NVIDIA maple: shaded leaves 0.09 of lit)   // bit 8388608: deep crown, dark inside and foot, bright rim and tip (the valley reference)
     }
     // Single-level stock-leaf sway; trunk and baked shadows remain fixed.
     if (tree && (inst.flags & 4u) != 0u) {
