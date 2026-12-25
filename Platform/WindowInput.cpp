@@ -173,7 +173,14 @@ std::uint32_t GetKey()
 const char* DescribeKey(std::uint32_t key)
 {
     const SDL_Scancode scancode = scancodeFromGameKey(static_cast<int>((key >> 8) & 0xFF));
-    return SDL_GetKeyName(SDL_GetKeyFromScancode(scancode, SDL_KMOD_NONE, false));
+    const char* name = SDL_GetKeyName(SDL_GetKeyFromScancode(scancode, SDL_KMOD_NONE, true));
+    if (!name) return SDL_GetScancodeName(scancode);
+    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(name); *p;) {
+        if (*p < 0x80) { ++p; continue; }
+        if ((*p == 0xC2 || *p == 0xC3) && (p[1] & 0xC0) == 0x80) { p += 2; continue; }
+        return SDL_GetScancodeName(scancode);
+    }
+    return name;
 }
 
 void KeyboardFlush()
