@@ -486,7 +486,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         float skyOcc = vTree.x*materialAO*forestSky;
         if ((tlBits & 512) != 0) skyOcc = (tlBits & 2) != 0 ? vTree.x : forestSky;   // bit 512: one sky factor, not three
         if ((tlBits & 131072) != 0 && foliage) ambient *= 1.3;   // calibration probes: sky x1.3, sun x2 (ground reads 0.9 of its albedo in the sun, crowns 0.3)
-        if ((tlBits & 262144) != 0) direct *= 2.6;
+        if ((tlBits & 262144) != 0) direct *= 4.5;
         float3 irradiance = incidentLight(max(ambient,float3(0))*skyOcc, direct, float3(1), sunFactor);
         irradiance += leafGlow * lerp(sunFactor, 1.0, 0.35);
         if ((tlBits & 2048) != 0) irradiance = incidentLight(max(evalShL2(float3(0.0, 1.0, 0.0), sh), float3(0)) * uFrame.iblShStrength, direct, float3(1), 1.0);   // test: constant unshadowed ambient
