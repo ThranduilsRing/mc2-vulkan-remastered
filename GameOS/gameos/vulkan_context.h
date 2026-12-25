@@ -125,6 +125,17 @@ public:
     VkQueue          graphicsQueue() const { return gfxQueue_; }
     VkQueue          presentQueue()  const { return presentQueue_; }
     uint32_t         graphicsFamily() const { return gfxFamily_; }
+    // ---- async compute (FOLIAGE-LAB S; general background work) ----
+    // With MC2_ASYNC_COMPUTE on and a compute-only queue family on the card, a second low-priority queue exists. One job at a time per ring slot (3 slots):
+    // submitAsyncCompute records into the slot's command buffer on that queue and returns its timeline value, or 0 when the queue is absent or every slot still runs.
+    // Resources the job WRITES must be created VK_SHARING_MODE_CONCURRENT over graphicsFamily() and asyncComputeFamily() (see concurrentFamilies()).
+    // After the host sees asyncComputeCompleted() >= value it calls graphicsWaitAsyncCompute(value): every graphics submission after that waits on the value.
+    bool asyncComputeAvailable() const { return asyncQueue_ != VK_NULL_HANDLE; }
+    uint32_t asyncComputeFamily() const { return asyncFamily_; }
+    uint64_t submitAsyncCompute(const std::function<bool(VkCommandBuffer)>& record);
+    uint64_t asyncComputeCompleted() const;
+    bool waitAsyncCompute(uint64_t value, uint64_t timeoutNs) const;
+    void graphicsWaitAsyncCompute(uint64_t value) const;
     VmaAllocator     allocator()     const { return allocator_; }
     // Makes sure a spare empty host-visible device-memory block exists. A new 256 MB block costs ~90 ms (vkAllocateMemory), and the first tiny
     // buffer made after the existing blocks fill (a terrain patch mesh, a per-frame upload) pays it mid-play; call behind the loading screen.
@@ -330,6 +341,14 @@ private:
     bool hdrMetadata_ = false;
     bool deviceFault_ = false;   // VK_EXT_device_fault enabled with the deviceFault feature
     VkQueue          gfxQueue_          = VK_NULL_HANDLE;
+    VkQueue          asyncQueue_        = VK_NULL_HANDLE;   // the optional compute-only queue (asyncComputeAvailable)
+    uint32_t         asyncFamily_       = UINT32_MAX;
+    VkSemaphore      asyncTimeline_     = VK_NULL_HANDLE;
+    VkCommandPool    asyncPool_         = VK_NULL_HANDLE;
+    static constexpr uint32_t kAsyncSlots = 3;
+    VkCommandBuffer  asyncCbs_[kAsyncSlots]{};
+    uint64_t         asyncSlotValue_[kAsyncSlots]{};
+    uint64_t         asyncCounter_ = 0;
     VkQueue          presentQueue_      = VK_NULL_HANDLE;
     uint32_t         gfxFamily_         = UINT32_MAX;
     VmaAllocator     allocator_         = nullptr;
