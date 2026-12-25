@@ -178,3 +178,11 @@ TEST_CASE("1043 a failed save after a mission is shown by Logistics::update on t
     const std::string rnd = slice(lg, "void Logistics::render", nullptr);
     CHECK(rnd.find("if ( saveNoticeOpen )") != std::string::npos);   // the dialog is drawn over whichever screen is up
 }
+
+TEST_CASE("logistics: an empty File Name cell is skipped and a mech already in its slot is not doubled") {
+    const std::string read = slice(readSource("code/logisticsdata_init.cpp"), "static bool readCsvFileName(", "\nvoid LogisticsData::initVariants(");
+    CHECK(read.find("if ( result == NO_ERR )") != std::string::npos);
+    CHECK(read.find("!= -2") == std::string::npos);
+    const std::string add = slice(readSource("code/logisticsdata_inventory.cpp"), "LogisticsData::addMechToForceGroup( LogisticsMech* pMech, int slot )", "\nstd::expected<void, int> LogisticsData::removeMechFromForceGroup(");
+    CHECK(add.find("if ( pMech->getForceGroup() == slot )") != std::string::npos);
+}
