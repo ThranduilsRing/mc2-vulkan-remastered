@@ -13,9 +13,9 @@ struct Map {
     Map() {
         V = (mapSide - 1) * 4 + 1;
         coarse.resize(static_cast<size_t>(mapSide) * mapSide);
-        for (int y = 0; y < mapSide; ++y) for (int x = 0; x < mapSide; ++x) coarse[static_cast<size_t>(y) * mapSide + x] = 40.0f * x + 8.0f * std::sin(0.7f * y);   // a steep ramp
+        for (int y = 0; y < mapSide; ++y) for (int x = 0; x < mapSide; ++x) coarse[static_cast<size_t>(y) * mapSide + x] = 96.0f * x + 8.0f * std::sin(0.7f * y);   // a steep ramp
         fine.resize(static_cast<size_t>(V) * V);
-        for (int y = 0; y < V; ++y) for (int x = 0; x < V; ++x) fine[static_cast<size_t>(y) * V + x] = 10.0f * x;
+        for (int y = 0; y < V; ++y) for (int x = 0; x < V; ++x) fine[static_cast<size_t>(y) * V + x] = 24.0f * x;
         keep.assign(static_cast<size_t>(V - 1) * (V - 1), 0);
         for (int y = 0; y < V - 1; ++y) for (int x = 0; x < 12; ++x) keep[static_cast<size_t>(y) * (V - 1) + x] = 1;   // the west part is walkable
     }
