@@ -147,8 +147,9 @@ struct Area { float x, y, w, h; };
 constexpr unsigned int kActiveColor = 0xffc66600, kGreyColor = 0xff6b6b6b, kActiveValueColor = 0xff5C96C2;
 std::string modsTitle = "MODS";
 std::string campaignBase;   // the running campaign's own compat base: the other compat row is locked off
-bool campaignOtherGame = false;   // an MC1 or MW4 campaign: the MC2 mech packs stay off
-bool lockedBase(std::size_t i) { return i >= kBuiltins && ((!campaignBase.empty() && mc2::mods::compatBase(modId(i)) && modId(i) != campaignBase) || (campaignOtherGame && mc2::choices::mc2MechPack(modId(i)))); }
+bool campaignOtherGame = false;   // an MC1 or MW4 campaign: the MC2 mech packs stay off, except those the running one has
+std::set<std::string> campaignKept;
+bool lockedBase(std::size_t i) { return i >= kBuiltins && ((!campaignBase.empty() && mc2::mods::compatBase(modId(i)) && modId(i) != campaignBase) || (campaignOtherGame && mc2::choices::mc2MechPack(modId(i)) && !campaignKept.contains(modId(i)))); }
 // The packs the mechs and vehicles of the running campaign's company come from (begin). Such a pack cannot be switched off: a reload without it drops them.
 std::set<std::string> ownedPacks;
 bool lockedOwned(std::size_t i, std::string_view mods) {
@@ -226,6 +227,8 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 	std::string base = stagedMod ? PlayerFrontEnd::baseOfCampaign( *stagedMod ) : PlayerFrontEnd::activeBase();
 	campaignBase = stockCampaign ? std::string{} : base;
 	campaignOtherGame = false;
+	campaignKept.clear();
+	if ( runningCampaign ) for ( const auto& id : mc2::mods::split( working.mods ) ) campaignKept.emplace( id );
 	for (char& c : base) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
 	modsTitle = "MODS - BASE: " + (base.empty() ? std::string("NONE") : base);
 	status = RUNNING;
