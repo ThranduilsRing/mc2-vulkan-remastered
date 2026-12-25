@@ -272,7 +272,7 @@ inline void flowAccumulation(const float* h, int V, float* out) {
 
 
 // Eroded 4 wu height (int16 delta, 1/2048 wu, M = (mapSide-1)*32+1 points a side, stored per map): filled at mission load, copied into the visual-height buffer.
-struct ErosionPlane { std::vector<int16_t> d; std::vector<uint8_t> ao; int side = 0; uint64_t version = 0; float unit = 1.0f / 2048.0f; };   // ao: baked hollow darkening (255 = open) per 4 wu point
+struct ErosionPlane { std::vector<int16_t> d; std::vector<uint8_t> ao; int side = 0; uint64_t version = 0; float unit = 1.0f / 2048.0f; bool vertical = false; };   // ao: baked hollow darkening (255 = open) per 4 wu point
 inline ErosionPlane& erosionPlane() { static ErosionPlane p; return p; }
 
 // Hollow darkening baked from the final 4 wu heights (visual 32 wu height, bilinear, + the stored detail): the part of the height below its 8 wu and
