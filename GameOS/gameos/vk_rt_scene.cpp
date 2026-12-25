@@ -2029,6 +2029,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     bake.firstGroup = chunkReady ? 0 : bake.firstGroup + groups;
     if (chunkReady) {
         bake.ready[push.chunk] = 1;
+        if (shareOn) bake.shareHave[push.chunk] = 1;
         if (shareOn) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share chunk={} of {} queued at bake batch {}", push.chunk, count, bake.batch);
         bake.next = (bake.next + 1) % count;
         if (std::all_of(bake.ready.begin(), bake.ready.end(), [](uint8_t ready) { return ready != 0; }))
