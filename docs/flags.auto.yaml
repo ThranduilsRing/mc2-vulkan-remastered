@@ -2989,7 +2989,7 @@ flags:
     default: 0
     rule: Std
     owner: props
-    doc: "FOLIAGE-LIGHT lab, 0 = off: bits 1 normal 2 crown 4 trunk 8 once 16 bounce 64 de-sun 256 leaf glow 512 sky 1024 up 2048 flat 4096 stock hue; >>13 debug"
+    doc: "FOLIAGE-LIGHT lab bitmask, 0 = off; bits 1,2,4,8,16,64,256,512,1024,2048,4096,8192,16384,32768,65536 (see L/SUMMARY.md)"
     smoke_passthrough: true
     verified: true
   - name: MC2_TREE_LOD0_DIST
