@@ -6,6 +6,7 @@
 #include "ablmc2_internal.h"
 #include "abl_script_events.h"
 #include "objective_script_bridge.h"
+#include "mc1_turret_side.h"
 #include "Gates/gate.h"
 #include "mc2fmt.h"
 #include <algorithm>
@@ -107,8 +108,9 @@ void execObjectChangeSides (void) {
 		object = getObject(objectId);
 		if (object)
 			if (objective_script_bridge::missionIsScriptHeld() && (object->getObjectClass() == TURRET) &&
-			    ((newObjectSide == 0) || (newObjectSide == 1)))
-				object->setTeamId(newObjectSide, false);
+			    ((newObjectSide == 0) || (newObjectSide == 1))) {
+				changeMc1TurretSide(*object, newObjectSide);
+			}
 			else if ((newObjectSide >= 0) && (newObjectSide < MAX_TEAMS))
 				object->setTeam(Team::teams[newObjectSide]);
 	}

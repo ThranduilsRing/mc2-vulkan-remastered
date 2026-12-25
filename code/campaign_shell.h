@@ -67,6 +67,17 @@ inline std::vector<std::string> wrapWords( std::string_view words, float room, c
 	return out;
 }
 
+// A one-line list cell cut from a longer text ends in "...": drop letters from the end until the dots fit in `room` letter widths.
+inline std::string withDots( std::string text, float room, const Letters& font )
+{
+	while ( !text.empty() && static_cast<float>( font.wide( text + "..." ) ) > room )
+	{
+		while ( !text.empty() && ( static_cast<unsigned char>( text.back() ) & 0xc0 ) == 0x80 ) text.pop_back();
+		if ( !text.empty() ) text.pop_back();
+	}
+	return text + "...";
+}
+
 // What letting go of an entry of list `from` does: "ready>deploy;own>sell" and from = "own" give "sell".
 inline std::string_view dropAction( std::string_view rules, std::string_view from )
 {
