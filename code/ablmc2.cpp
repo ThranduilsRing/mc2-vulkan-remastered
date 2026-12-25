@@ -203,6 +203,9 @@ extern GameObjectPtr LastCoreAttackTarget;
 
 void ablEndlessStateCallback (UserFile* log) {
 
+	if (!CurWarrior || !CurWarrior->getVehicle())
+		return;
+
 	char s[256];
 	mc2::fmt::to_buf(s, "Mover = {} ({:d})", mc2::fmt::safe(CurWarrior->getVehicle()->getName()), mc2::fmt::as_i32(CurWarrior->getVehicle()->getPartId()));
 	log->write(s);
