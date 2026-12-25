@@ -601,7 +601,7 @@ void SalvageListItem::update()
 		{
 			if ( userInput->isLeftClick() )
 			{
-				SalvageMechArea::instance->setMech( pVariant, psBlue, psGreen, psRed, isVehicleUnit ? icon : nullptr );	
+				SalvageMechArea::instance->setMech( pVariant, psRed, psGreen, psBlue, isVehicleUnit ? icon : nullptr );	
 				soundSystem->playDigitalSample( LOG_WRONGBUTTON );
 			}
 		}
@@ -614,7 +614,7 @@ void SalvageListItem::update()
 		{
 			if ( userInput->isLeftClick() )
 			{
-				SalvageMechArea::instance->setMech( pVariant, psBlue, psGreen, psRed, isVehicleUnit ? icon : nullptr );	
+				SalvageMechArea::instance->setMech( pVariant, psRed, psGreen, psBlue, isVehicleUnit ? icon : nullptr );	
 			}
 		}
 	}
@@ -626,7 +626,7 @@ void SalvageListItem::update()
 		{
 			if ( userInput->isLeftClick() )
 			{
-				SalvageMechArea::instance->setMech( pVariant, psBlue, psGreen, psRed, isVehicleUnit ? icon : nullptr );	
+				SalvageMechArea::instance->setMech( pVariant, psRed, psGreen, psBlue, isVehicleUnit ? icon : nullptr );	
 				pressedAnim.begin();
 			}
 			// here's where you'd do the highlight thing
@@ -649,7 +649,7 @@ void SalvageListItem::update()
 			if ( !pressedAnim.isAnimating() )
 			{
 				pressedAnim.begin();
-				SalvageMechArea::instance->setMech( pVariant, psBlue, psGreen, psRed, isVehicleUnit ? icon : nullptr );
+				SalvageMechArea::instance->setMech( pVariant, psRed, psGreen, psBlue, isVehicleUnit ? icon : nullptr );
 			}
 			pressedAnim.update();
 		}
@@ -805,7 +805,7 @@ void SalvageMechArea::setMech( LogisticsVariant* pMech, long red, long green, lo
 		if ( vehicleIcon )
 			mechCamera.setMech( nullptr );
 		else
-			mechCamera.setMech( mc2::str::file_stem( pMech->getFileName() ).c_str(), red, green, blue );
+			mechCamera.setMech( mc2::str::file_stem( pMech->getFileName() ).c_str(), blue, red, green );
 
 		textObjects[NAME_TEXTID].setText( pMech->getName() );
 		char text[256];
