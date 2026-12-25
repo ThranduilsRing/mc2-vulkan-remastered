@@ -10,6 +10,7 @@
 #include "../mclib/ffile.h"
 #include "../mclib/file.h"
 #include "../mclib/vfs.h"
+#include "../mclib/pak_zip.h"
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -30,6 +31,19 @@ namespace {
 
 constexpr unsigned long long kModBudgetBytes = 1536ull * 1024 * 1024;
 constexpr unsigned long long kModFileMaxBytes = 96ull * 1024 * 1024;
+
+// The ground files every mission reads (startDetailPrefetch's .ktx2 sidecars): packed winners are warmed through the index.
+constexpr const char* kGroundSet[] = {
+	"data/textures/mat0_normal.ktx2", "data/textures/mat3_normal.ktx2",
+	"data/textures/mat4_normal.ktx2", "data/textures/mat5_normal.ktx2",
+	"data/terrain_layers/grass_turf_normal.ktx2", "data/terrain_layers/dirt_sand_normal.ktx2",
+	"data/terrain_layers/forest_floor_normal.ktx2", "data/terrain_layers/beach_sand_normal.ktx2",
+	"data/terrain_layers/baked/grass_l.ktx2", "data/terrain_layers/baked/dirt_l.ktx2",
+	"data/terrain_layers/baked/rock_l.ktx2", "data/terrain_layers/baked/forest_l.ktx2",
+	"data/terrain_layers/baked/grass_d.ktx2", "data/terrain_layers/baked/dirt_d.ktx2",
+	"data/terrain_layers/baked/rock_d.ktx2", "data/terrain_layers/baked/forest_d.ktx2",
+	"data/terrain_layers/baked/grass_f.ktx2", "data/terrain_layers/baked/dirt_f.ktx2",
+};
 
 struct Entry {
 	std::string path;
@@ -83,6 +97,15 @@ void runPlan(std::vector<Entry> plan)
 				modBytes += got;
 		}
 		++files;
+	}
+	for (const char* name : kGroundSet) {
+		if (g_stop.load(std::memory_order_relaxed))
+			break;
+		const auto winner = mc2::vfs::lookup(name);
+		if (!winner || !winner->pak)
+			continue;
+		if (const auto* entry = winner->pak->find(winner->member()))
+			(void)winner->pak->read(*entry);
 	}
 	const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 	if (mc2_diag::tagRequested("STARTUP_PRELOAD"))
