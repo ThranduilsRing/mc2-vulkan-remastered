@@ -1,0 +1,139 @@
+# Builds the Linux x86-64 program for the release package: mc2, crashpad_handler, FFmpeg and the shaders.
+# No secrets, no game data: the package itself is put together from this artifact and the release zips on the release PC
+# (scripts/build_release_linux.py). Without data the runner can prove only that the program loads and names the missing data.
+name: linux-package
+on:
+  push:
+    branches: [claude/linux-mac-packages-1224]
+permissions:
+  contents: read
+concurrency:
+  group: linux-package-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    # TEST BRANCH ONLY, remove before main: a red step sends no mail, so a green run means nothing. Read the RESULT line.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Packages
+        id: packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-20 libc++-20-dev libc++abi-20-dev libunwind-20-dev lld cmake ninja-build pkg-config \
+            curl zip unzip autoconf autoconf-archive automake libtool libltdl-dev autopoint gettext bison flex python3-venv \
+            nasm patchelf zlib1g-dev libvulkan-dev libcurl4-openssl-dev glslang-tools spirv-cross spirv-tools \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libthai-dev libdecor-0-dev libdrm-dev libgbm-dev libsndio-dev \
+            libxss-dev libxtst-dev libwayland-dev libxkbcommon-dev libegl1-mesa-dev libibus-1.0-dev libasound2-dev libpulse-dev \
+            libpipewire-0.3-dev libdbus-1-dev libudev-dev
+      - name: Shader tools and Vulkan headers (pinned)
+        id: tools
+        run: |
+          mkdir -p ~/toolchains/dxc ~/toolchains/slang && cd ~/toolchains
+          curl -fsSL -o dxc.tgz https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/linux_dxc_2026_09_28.x86_x64.tar.gz
+          echo "96faadc7f5c282d2ffda49804beb4c3ee38127bc252b723234e3c5cdf7aa39a1  dxc.tgz" | sha256sum -c -
+          curl -fsSL -o slang.tgz https://github.com/shader-slang/slang/releases/download/v2026.20/slang-2026.20-linux-x86_64.tar.gz
+          echo "e863e568c204810d6e8bc31852f056aef6763c55ea9925db2db7affa060347c9  slang.tgz" | sha256sum -c -
+          tar -xzf dxc.tgz -C dxc && tar -xzf slang.tgz -C slang
+          git clone -q --depth 1 --branch v1.4.350 https://github.com/KhronosGroup/Vulkan-Headers.git vulkan
+          test "$(git -C vulkan rev-parse HEAD)" = 8864cdc896bbc2a9b6eb36b3218fc9ef57908d77
+          chmod +x dxc/bin/dxc slang/bin/slangc && dxc/bin/dxc --version && slang/bin/slangc -version
+      - name: FFmpeg (LGPL, bundled)
+        id: ffmpeg
+        run: bash scripts/linux/build_release_ffmpeg.sh "$HOME/ffmpeg" "$RUNNER_TEMP/ffmpeg"
+      - uses: actions/cache/restore@v4   # third-party packages only (SDL3 and what it needs)
+        with:
+          path: ~/.cache/mc2-deps/*/binaries
+          key: vcpkg-${{ hashFiles('3rdparty/vcpkg.json') }}-${{ github.run_id }}
+          restore-keys: vcpkg-${{ hashFiles('3rdparty/vcpkg.json') }}-
+      - name: Build
+        id: build
+        run: |
+          export PKG_CONFIG_PATH="$HOME/ffmpeg/lib/pkgconfig"
+          cmake -S . -B build64-ninja -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMC2_BUILD_TESTS=OFF -DMC2_IMGUI=ON \
+            -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_CXX_FLAGS=-stdlib=libc++ \
+            -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DVulkan_INCLUDE_DIR="$HOME/toolchains/vulkan/include" \
+            -DMC2_DXC="$HOME/toolchains/dxc/bin/dxc" -DMC2_SLANGC="$HOME/toolchains/slang/bin/slangc"
+          cmake --build build64-ninja --target mc2 --parallel "$(nproc)" -- -k 0   # one run names every broken file
+      - uses: actions/cache/save@v4
+        if: ${{ !cancelled() }}
+        with:
+          path: ~/.cache/mc2-deps/*/binaries
+          key: vcpkg-${{ hashFiles('3rdparty/vcpkg.json') }}-${{ github.run_id }}
+      - name: Collect
+        id: collect
+        run: |
+          out="$RUNNER_TEMP/linux-install"; mkdir -p "$out/lib" "$out/shaders/vulkan"
+          cp build64-ninja/mc2 build64-ninja/crashpad_handler "$out/"
+          cp build64-ninja/shaders/vulkan/*.spv "$out/shaders/vulkan/"
+          for name in avcodec avformat avutil swresample swscale; do
+            library=$(ls "$HOME"/ffmpeg/lib/lib$name.so.* | grep -E '\.so\.[0-9]+$')
+            cp -L "$library" "$out/lib/"
+          done
+          objcopy --only-keep-debug "$out/mc2" "$RUNNER_TEMP/mc2.debug"
+          strip --strip-debug "$out/mc2" "$out/crashpad_handler"
+          strip --strip-unneeded "$out"/lib/*
+          # RPATH, not RUNPATH: it also serves the libraries that FFmpeg's own libraries need
+          patchelf --force-rpath --set-rpath '$ORIGIN/lib' "$out/mc2"
+          readelf -d "$out/mc2" | grep -E 'NEEDED|RPATH|RUNPATH'
+          git rev-parse HEAD > "$out/COMMIT"
+          tar -czf "$RUNNER_TEMP/linux-install.tar.gz" -C "$out" .
+      - name: It loads on a player's Ubuntu and names the missing game data
+        id: loads
+        run: |
+          cat > "$RUNNER_TEMP/check.sh" <<'EOF'
+          set -eu
+          apt-get update -q >/dev/null
+          apt-get install -y -q libvulkan1 mesa-vulkan-drivers libatomic1 libcurl4t64 >/dev/null
+          cp /repo/scripts/run-mc2-linux.sh /game/run-mc2
+          cd /game
+          if ldd ./mc2 | grep 'not found'; then exit 1; fi
+          rc=0; HOME=/tmp MC2_LOG=1 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 60 sh ./run-mc2 > /tmp/out 2>&1 || rc=$?
+          find /tmp/out /tmp/.local/state -type f -name '*' -size -200k -exec cat {} + > /tmp/all 2>/dev/null || true
+          cat /tmp/all; echo "exit $rc"; test "$rc" = 2 && grep -q 'required game files were not found' /tmp/all
+          EOF
+          docker run --rm -v "$RUNNER_TEMP/linux-install:/game" -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/check.sh:/check.sh:ro" ubuntu:24.04 sh /check.sh
+      - name: Start probe on lavapipe (software Vulkan) up to the device; empty placeholder files, no game data
+        id: probe
+        run: |
+          cat > "$RUNNER_TEMP/probe.sh" <<'EOF'
+          apt-get update -q >/dev/null
+          apt-get install -y -q xvfb libvulkan1 mesa-vulkan-drivers libatomic1 libcurl4t64 libx11-6 libxext6 libxrandr2 libxi6 libxcursor1 libxkbcommon0 libxfixes3 >/dev/null 2>&1
+          cp -r /game /tmp/g && cd /tmp/g
+          mkdir -p paks data/tgl/128 && : > system.cfg && : > paks/stock.mc2pak && : > paks/loose.mc2pak
+          rc=0; HOME=/tmp MC2_LOG=1 VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json SDL_AUDIODRIVER=dummy timeout 90 xvfb-run -a ./mc2 > /tmp/out 2>&1 || rc=$?
+          find /tmp/out /tmp/.local/state -type f -size -400k -exec cat {} + > /tmp/all 2>/dev/null || true
+          echo "exit $rc"; grep -a -i -E 'device=|llvmpipe|lavapipe|vulkan|swapchain|fatal|abort|signal' /tmp/all | cut -c1-220 | head -40
+          if grep -aqi 'llvmpipe' /tmp/all; then echo "PROBE: the program created a Vulkan device on lavapipe"; else echo "PROBE: no device line found (see above)"; fi
+          EOF
+          docker run --rm -v "$RUNNER_TEMP/linux-install:/game:ro" -v "$RUNNER_TEMP/probe.sh:/probe.sh:ro" ubuntu:24.04 sh /probe.sh || echo "PROBE: the container step itself failed"
+      - uses: actions/setup-python@v5
+        if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+        with:
+          python-version: '3.14'
+      - name: Only our program, its shaders and FFmpeg are in the artifact
+        id: contents
+        if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+        run: |
+          tar -tzf "$RUNNER_TEMP/linux-install.tar.gz" | grep -vE '/$' | sed 's|^\./||' | sort > "$RUNNER_TEMP/files"
+          if grep -vxE 'mc2|crashpad_handler|COMMIT|lib/lib(avcodec|avformat|avutil|swresample|swscale)\.so\.[0-9]+|shaders/vulkan/[A-Za-z0-9_.-]+\.spv' "$RUNNER_TEMP/files"; then exit 1; fi
+          wc -l < "$RUNNER_TEMP/files"
+          python scripts/release_asset_guard.py "$RUNNER_TEMP/linux-install.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-install
+          path: ${{ runner.temp }}/linux-install.tar.gz
+          retention-days: 3
+          if-no-files-found: error
+      - name: RESULT
+        if: always()
+        env:
+          STEPS: ${{ toJSON(steps) }}
+          JOB: ${{ job.status }}
+        run: |
+          failed=$(printf '%s' "$STEPS" | jq -r '[to_entries[] | select(.value.outcome == "failure") | .key] | join(" ")')
+          if [ "$JOB" = success ] && [ -z "$failed" ]; then echo "RESULT PASS"; else echo "RESULT FAIL job=$JOB steps with an id that failed: ${failed:-see the red step above}"; fi
