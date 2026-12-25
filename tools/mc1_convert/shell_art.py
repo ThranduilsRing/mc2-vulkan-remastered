@@ -28,12 +28,11 @@ def picture(raw: bytes):
     return im
 
 
-def shape(raw: bytes, palette, order, size):
-    """The parts `order` of an MC1 shape table laid over each other in the middle of a picture of `size`, feet at the bottom."""
-    from PIL import Image
+def shape_dots(raw: bytes, order):
+    """({(x, y): palette index}, {(x, y): shape number}) of the parts `order` of an MC1 shape table laid over each other."""
     if raw[:4] != b"1.10":
         raw = raw[6:]
-    count, dots = struct.unpack_from("<I", raw, 4)[0], {}
+    count, dots, owner = struct.unpack_from("<I", raw, 4)[0], {}, {}
     for i in order:
         at = struct.unpack_from("<I", raw, 8 + 8 * i)[0] if i < count else 0
         if not at:
@@ -51,13 +50,20 @@ def shape(raw: bytes, palette, order, size):
                     p += 1
                 elif code & 1:      # as they are
                     for k in range(code >> 1):
-                        dots[x + k, y] = raw[p + k]
+                        dots[x + k, y], owner[x + k, y] = raw[p + k], i
                     p, x = p + (code >> 1), x + (code >> 1)
                 else:               # one colour repeated
                     for k in range(code >> 1):
-                        dots[x + k, y] = raw[p]
+                        dots[x + k, y], owner[x + k, y] = raw[p], i
                     p, x = p + 1, x + (code >> 1)
             p += 1
+    return dots, owner
+
+
+def shape(raw: bytes, palette, order, size):
+    """The parts `order` of an MC1 shape table laid over each other in the middle of a picture of `size`, feet at the bottom."""
+    from PIL import Image
+    dots, _ = shape_dots(raw, order)
     out = Image.new("RGBA", size)
     if dots:
         dx, dy = (size[0] - 1 - max(x for x, _ in dots)) // 2, size[1] - 1 - max(y for _, y in dots)
@@ -100,7 +106,7 @@ def units(read_art, art, misc, missions, variants: dict, describe, out: Path) ->
     from PIL import Image
     descriptions = dict(re.findall(r'\[Desc(\d+)\][^\[]*?DescString\s*=\s*"([^"]*)"', misc.read("data/objects/desc.fit").decode("latin-1")))
     palette = Image.open(io.BytesIO(read_art("lsrupm05"))).getpalette()
-    done, missing = {}, 0
+    done, missing, picked = {}, 0, {}
     for profile, own in variants.items():
         name = f"data/missions/profiles/{profile.lower()}.fit"
         if not missions.has(name):
@@ -112,6 +118,7 @@ def units(read_art, art, misc, missions, variants: dict, describe, out: Path) ->
         if (car, n) not in done:
             small, drawing, parts = (f"vi1{n:02d}", f"vr1{n:02d}", [5, 6, *range(5)]) if car else (f"mi{n:02d}", f"mechrep{n:02d}", [20, 19, *range(11, 19), *range(11)])
             done[car, n] = (enlarge(shape(art.read(f"data/art/{small}.shp"), palette, range(8), (25, 30))), enlarge(shape(art.read(f"data/art/{drawing}.shp"), palette, parts, (76, 101))))
+        picked[own['csv'].lower()] = min(picked.get(own['csv'].lower(), (profile, car, n)), (profile, car, n))
         done[car, n][0].save(out / f"unit_{key}.png")
         done[car, n][1].save(out / f"rep_{key}.png")
         family = "v" if car else "m" + "awj"[kind]
@@ -131,6 +138,9 @@ def units(read_art, art, misc, missions, variants: dict, describe, out: Path) ->
             tabs.paste(picture(read_art(f"lspbim0{(4 if i == kind else 7) + i}")), (19 * i, 0))
         enlarge(tabs).save(out / f"tabs_{key}.png")
         (out / f"name_{key}.txt").write_text(re.search(r'(?m)^st MechType\s*=\s*"([^"]*)"', text)[1])
+    from . import hudstrip   # the mission bar's own pictures, one set per chassis file (the lowest profile's picture)
+    hudstrip.write({stem: (*shape_dots(art.read(f"data/art/{'vi1' if car else 'mi'}{n:02d}.shp"), range(8)), car) for stem, (_, car, n) in picked.items()},
+                   out.parents[1] / "art")
     return missing
 
 
