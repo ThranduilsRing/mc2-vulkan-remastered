@@ -1686,11 +1686,6 @@ void Artillery::Load (ArtilleryData *data)
 	// If not, create the impact effect and move on.
 	if ((data->info.strike.sensorRange != 0.0f) && (data->info.strike.timeToImpact <= 0.0) && !getFlag(OBJECT_FLAG_SENSORS_GOING))	
 	{
-		int cellR, cellC;
-		land->worldToCell(position,cellR, cellC);
-		if (GameMap->getDeepWater(cellR, cellC) || GameMap->getShallowWater(cellR, cellC))
-			effectId--;
-		
 		//Create the GOSFX here.
 		if (strcmp(weaponEffects->GetEffectName(effectId),"NONE") != 0)
 		{
