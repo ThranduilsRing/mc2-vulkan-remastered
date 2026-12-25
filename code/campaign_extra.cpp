@@ -3,6 +3,7 @@
 #include "career_archive.h"
 #include "inifile.h"
 #include "logisticsdata_internal.h"
+#include "logisticserrors.h"
 #include "mc2str.h"
 #include "mech.h"
 #include "mech_internal.h"
@@ -110,6 +111,7 @@ void LogisticsData::addStock()
 bool LogisticsData::saveExtra( FitIniFile& file )
 {
 	if ( !missionInfo->linear().saveExtra ) return true;
+	giveStartParts();
 	extra.mechs.clear();
 	extra.wounds.clear();
 	for ( std::size_t i = 0; i < inventory.size(); ++i )
@@ -128,9 +130,11 @@ void LogisticsData::loadExtra( FitIniFile& file, const std::vector<LogisticsMech
 	if ( !raw || raw->empty() )
 	{
 		MC2_LOG(Core, Info, "campaign extra: {}; every unit is whole, every pilot well", raw ? "the save has no block" : "the save's block is too large");
+		giveStartParts();
 		return;
 	}
 	extra = mc2::extra::read( *raw );
+	giveStartParts();   // a save made before the store has the parts of the start, once
 	int skipped = extra.bad;
 	for ( const MechRow& row : extra.mechs )
 	{
@@ -152,6 +156,93 @@ long LogisticsData::dropBonus() const
 	for ( const DeployedMechSnapshot& s : deployedMechSnapshot )
 		if ( s.pVariant ) tons += s.pVariant->getMaxWeight();
 	return std::max( 0L, static_cast<long>( ( static_cast<float>( getMaxDropWeight() ) - tons ) / 5 ) ) * rate;
+}
+
+bool LogisticsData::partsByWeight() const { return missionInfo && missionInfo->linear().partStore && missionInfo->linear().saveExtra; }
+
+void LogisticsData::giveStartParts()
+{
+	if ( !partsByWeight() || extra.partsGiven ) return;
+	extra.partsGiven = true;
+	std::string_view list = missionInfo->linear().startParts;
+	while ( !list.empty() )
+	{
+		const auto end = std::min( list.find( ',' ), list.size() );
+		std::string_view one = list.substr( 0, end );
+		list.remove_prefix( std::min( end + 1, list.size() ) );
+		while ( one.starts_with( ' ' ) ) one.remove_prefix( 1 );
+		while ( one.ends_with( ' ' ) ) one.remove_suffix( 1 );
+		long count = 0;
+		const auto [after, error] = std::from_chars( one.data(), one.data() + one.size(), count );
+		if ( error != std::errc() ) continue;
+		std::string_view name = one.substr( static_cast<std::size_t>( after - one.data() ) );
+		while ( name.starts_with( ' ' ) ) name.remove_prefix( 1 );
+		const auto part = std::ranges::find_if( components, [name]( LogisticsComponent& c ) { return mc2::str::iequals( std::string_view( c.getName() ), name ); } );
+		if ( part == components.end() ) MC2_LOG(Core, Warn, "campaign start parts: no part called {}", std::string( name ));
+		else extra.parts[part->getName()] += std::clamp( count, 0L, 999L );
+	}
+}
+
+std::string LogisticsData::movePart( LogisticsMech* from, LogisticsMech* to, std::string_view part )
+{
+	if ( !partsByWeight() ) return "This campaign has no part store.";
+	if ( from == to ) return {};
+	LogisticsComponent* c = nullptr;
+	long x = -1, y = -1;
+	if ( from )
+	{
+		long ids[64], xs[64], ys[64], count = 64;
+		if ( 0 != from->getComponentsWithLocation( count, ids, xs, ys ) ) return "Nothing can be taken from this 'Mech.";
+		for ( long i = 0; i < count && !c; ++i )
+			if ( auto found = getComponent( static_cast<int>( ids[i] ) ); found && mc2::str::iequals( std::string_view( found->get().getName() ), part ) ) { c = &found->get(); x = xs[i]; y = ys[i]; }
+	}
+	else if ( const auto f = std::ranges::find_if( components, [part]( LogisticsComponent& k ) { return mc2::str::iequals( std::string_view( k.getName() ), part ); } ); f != components.end() ) c = &*f;
+	if ( !c ) return std::format( "{} is not there.", part );
+	const std::string name = c->getName();
+	if ( !c->isWeapon() && !c->isElectronics() ) return std::format( "{} is fixed to the 'Mech.", name );
+	const auto stored = extra.parts.find( name );
+	if ( !from && ( stored == extra.parts.end() || stored->second < 1 ) ) return std::format( "The store has no {}.", name );
+	const auto refusal = [&]( int why )
+	{
+		switch ( why )
+		{
+		case COMPONENT_TOO_HEAVY: return std::format( "Too heavy: {} tons free, needs {}", std::max( 0, static_cast<int>( to->getMaxWeight() ) - to->getWeight() ), std::lround( c->getWeight() ) );
+		case ONLY_ONE_SENSOR_ALLOWED: return std::string( "Only one sensor" );
+		case ONLY_ONE_ECM_ALLOWED: return std::string( "Only one ECM" );
+		default: return std::format( "No room for {} on this 'Mech", name );
+		}
+	};
+	// Both halves are tried on copies first: a refusal leaves everything where it was.
+	if ( from )
+		if ( LogisticsVariant probe( *from->getVariant() ); !probe.removeComponent( x, y ) ) return std::format( "{} cannot be taken out.", name );
+	if ( to )
+	{
+		LogisticsVariant probe( *to->getVariant() );
+		long px = -1, py = -1;
+		if ( const int why = probe.addComponent( c, px, py ) ) return refusal( why );
+	}
+	// A 'Mech edits a variant of its own: a stock design is copied under a new name, so another 'Mech of the same design keeps its parts.
+	const auto own = [this]( LogisticsMech* m )
+	{
+		LogisticsVariant* v = m->getVariant();
+		if ( !v->isDesignerMech() && 1 == std::ranges::count_if( inventory, [v]( const auto& other ) { return other->getVariant() == v; } ) ) return v;
+		std::string base = v->getName();
+		if ( const auto at = base.rfind( " #" ); at != base.npos && base.find_first_not_of( "0123456789", at + 2 ) == base.npos ) base.resize( at );
+		std::string next;
+		for ( int n = 2; next.empty() || std::ranges::any_of( variants, [&]( const auto& other ) { return mc2::str::iequals( other->getName(), next ); } ); ++n ) next = base + " #" + std::to_string( n );
+		auto copy = std::make_unique<LogisticsVariant>( *v );
+		copy->setName( next );
+		variants.push_back( std::move( copy ) );
+		m->setVariant( variants.back().get() );
+		return variants.back().get();
+	};
+	if ( from ) { if ( !own( from )->removeComponent( x, y ) ) return std::format( "{} cannot be taken out.", name ); }
+	else --extra.parts[name];
+	long px = -1, py = -1;
+	if ( to && 0 == own( to )->addComponent( c, px, py ) ) return {};
+	if ( to ) { ++extra.parts[name]; return std::format( "No room for {} on this 'Mech", name ); }   // not lost: the store has it
+	++extra.parts[name];
+	return {};
 }
 
 long LogisticsData::repairCost( const LogisticsMech& m ) const { return m.damage.cost( missionInfo->linear().repair ); }

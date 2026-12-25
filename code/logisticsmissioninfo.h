@@ -125,6 +125,8 @@ class LogisticsMissionInfo
 		struct Linear
 		{
 			bool vehiclesOnce = false, saveExtra = false, damage = false, wounds = false, stock = false;
+			bool partStore = false;   // PartStore: the company has a store of parts and a 'Mech takes any part its weight allows (needs SaveExtra)
+			std::string startParts;   // StartParts = "2 SR Missile Pack, 1 Laser": what the store holds at the start of the campaign
 			long bonusPer5Tons = 0, healRested = 0, healUsed = 0;
 			mc2::extra::Rates repair;
 		};

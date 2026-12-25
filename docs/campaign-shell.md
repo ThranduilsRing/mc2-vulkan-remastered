@@ -106,3 +106,10 @@ saves again. Actions: `set:keep.week=3`, `init:keep.week=0` (only when it has no
 (`st Name` there, several sizes of one name are allowed) for one item.
 
 Pictures: PNG or TGA in `data/ui/shell/`. No file outside that folder is opened.
+
+## Pilots and parts by drag (MC1 'Mech Bay)
+- List sources: `pilots:free` (pilots not sitting in a 'Mech) and `parts` (the part store: `part`, `count`, `weight`).
+- Verbs: `unseat` (selected 'Mech loses its pilot), `swap` (drop a portrait on another card: the two pilots change seats; vehicles keep their crew), `takepart` (payload line to the store), `fitpart` (store row to the picked or dropped-on 'Mech), `movepart` (payload line to another 'Mech). A refusal stands in `note`.
+- A handle inside a list entry (`Name="face"`, `Name="load"`) with `Drag` and `Right` has its own drag and right click; the `load` handle names the bullet line under the mouse.
+- Store: `[Linear]` keys `PartStore = TRUE` (needs `SaveExtra`) and `StartParts = "2 SRM pack, 1 Laser"`; the store is `st Store<n> = "<count> <name>"` plus `l StoreGiven = 1` in `[CampaignExtra]`. With a store, a 'Mech's fit is by weight only (20% of the chassis maximum + 7 + parts), one sensor, one ECM; armor is fixed.
+- Not done in this round: the Ready Area (15 ready units) reserve flag and the Purchasing Components list.

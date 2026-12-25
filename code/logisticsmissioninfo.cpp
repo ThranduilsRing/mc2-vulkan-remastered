@@ -112,6 +112,9 @@ std::expected<void, long> LogisticsMissionInfo::init( FitIniFile& file )
 			file.readIdBoolean( "Damage", l.damage );
 			file.readIdBoolean( "Wounds", l.wounds );
 			file.readIdBoolean( "Stock", l.stock );
+			file.readIdBoolean( "PartStore", l.partStore );
+			char parts[1024] = "";
+			if ( l.partStore && NO_ERR == file.readIdString( "StartParts", parts, sizeof( parts ) - 1 ) ) l.startParts = parts;
 			file.readIdLong( "HealRested", l.healRested );
 			file.readIdLong( "HealUsed", l.healUsed );
 			file.readIdLong( "RepairArmor", l.repair.armor );
