@@ -392,7 +392,7 @@ long GenericAppearance::update (bool animate)
 		// QueueBeaconGlow, so this is a no-op for every non-beacon prop.
 		if (eye && eye->isNight)
 			mc2_cone_glow::QueueBeaconGlow(eye->getViewUniforms(), genShape.get(), eye->getNightFactor(),
-				appearType ? appearType->name : nullptr);
+				appearType ? appearType->name : nullptr, &position);
 	}
 
 	if ((!simPresentationPass || !simulationOwned()) && animate && genFrameRate != 0.0f)

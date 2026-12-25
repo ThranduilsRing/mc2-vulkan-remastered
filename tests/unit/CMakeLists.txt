@@ -291,6 +291,7 @@ add_executable(mc2_tests
     test_frame_packets.cpp  # P1 frame packets: publish freezes a frame's views and lighting, per-slot arenas, republish and recycle (offline)
     test_det_rng.cpp        # DETERMINISTIC-RNG-1: LCG kernel determinism (offline)
     test_clock_text.cpp     # the date and time text gos_GetFormattedDate/Time return for explicit arguments (offline)
+    test_astra_high_beacon_shadow_cache.cpp # 1048: beacon row membership from mission fixtures, independent of view
     test_arm_node_remap.cpp # arm-off weapon-node remap: valid node on the remaining body (named sim change)
     test_appearance_rng.cpp # the appearance-side random stream: replayable, in range, apart from the simulation's
     test_script_music.cpp   # the music state an ABL script sees: its own request on the scenario clock, never the device
