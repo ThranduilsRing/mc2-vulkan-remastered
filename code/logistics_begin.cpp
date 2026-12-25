@@ -351,7 +351,7 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 				noteNotDeployed( iter, "no pilot assigned" );
 				continue;
 			}
-			strcpy( data.pilotFileName, iter->getPilot()->getFileName().c_str() );
+			mc2::fmt::to_buf( data.pilotFileName, "{}", iter->getPilot()->getFileName() );
 			data.overrideLoadedPilot = true;
 			data.gunnerySkill = iter->getPilot()->getGunnery();
 			data.pilotingSkill = iter->getPilot()->getPiloting();
