@@ -108,41 +108,19 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 	long startPacket = whichPacket;
 
 	uint32_t version = 0;
-	long result = packetFile->readPacket(whichPacket++, reinterpret_cast<unsigned char*>(&version));
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read version packet ");
-	bool badVersion = false;
-	if (version != GLOBALMAP_VERSION_NUMBER)
-		badVersion = true;
-
-	result = packetFile->readPacket(whichPacket++, reinterpret_cast<unsigned char*>(&height));
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read height packet ");
-	result = packetFile->readPacket(whichPacket++, reinterpret_cast<unsigned char*>(&width));
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read width packet ");
-	int sectorDim; // this is no longer used...
-	result = packetFile->readPacket(whichPacket++, reinterpret_cast<unsigned char*>(&sectorDim));
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read sectorDim packet ");
-	result = packetFile->readPacket(whichPacket++, reinterpret_cast<unsigned char*>(&sectorHeight));
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read sectorHeight packet ");
-	result = packetFile->readPacket(whichPacket++, reinterpret_cast<unsigned char*>(&sectorWidth));
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read sectorWidth packet ");
-	result = packetFile->readPacket(whichPacket++, reinterpret_cast<unsigned char*>(&numAreas));
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read numAreas packet ");
-	result = packetFile->readPacket(whichPacket++, reinterpret_cast<unsigned char*>(&numDoors));
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read numDoors packet ");
-	result = packetFile->readPacket(whichPacket++, reinterpret_cast<unsigned char*>(&numDoorInfos));
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read numDoorInfos packet ");
-	result = packetFile->readPacket(whichPacket++, reinterpret_cast<unsigned char*>(&numDoorLinks));
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read numDoorLinks packet ");
+	int32_t sectorDim = 0; // this is no longer used...
+	void* const header[] = {&version, &height, &width, &sectorDim, &sectorHeight, &sectorWidth, &numAreas, &numDoors, &numDoorInfos, &numDoorLinks};
+	// Each header packet is exactly 4 bytes; a packet of another size would be copied whole over the stack.
+	for (void* field : header) {
+		if (!mc2::pak::readExact(*packetFile, whichPacket++, field, 4, "global move map header")) {
+			height = width = sectorHeight = sectorWidth = 0;
+			numAreas = numDoors = numDoorInfos = numDoorLinks = 0;
+			badLoad = true;
+			return(whichPacket - startPacket);
+		}
+	}
+	const bool badVersion = version != GLOBALMAP_VERSION_NUMBER;
+	long result = 0;
 
 	// The counts size every buffer below; a pak is mod content, so a count out of range refuses the map instead of sizing a buffer.
 	{
