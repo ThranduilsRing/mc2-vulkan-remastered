@@ -66,6 +66,7 @@ struct UiCmdCtx;
 
 class MissionInterfaceManager
 {
+	friend class CampaignHud;   // the scroll and zoom buttons of the campaign display
 	//-------------------------------------------------------------------
 	// This baby runs it all for the Missions
 	//

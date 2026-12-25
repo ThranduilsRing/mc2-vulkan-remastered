@@ -98,8 +98,9 @@ std::uint32_t lineColor( const It& sq, int group )   // "aarrggbb,..." of the fi
 	for ( int i = 1; i < group && at != std::string::npos; ++i ) { at = sq.colors.find( ',', at ); if ( at != std::string::npos ) ++at; }
 	return at == std::string::npos ? 0xffe02020u : static_cast<std::uint32_t>( std::strtoul( sq.colors.c_str() + at, nullptr, 16 ) );
 }
+}   // namespace
 
-int groupOf( const ForceGroupIcon* ic )
+int CampaignHud::groupOf( const ForceGroupIcon* ic )
 {
 	if ( !ic || !ic->unit ) return -1;
 	int g = -1;
@@ -107,6 +108,7 @@ int groupOf( const ForceGroupIcon* ic )
 	return g;
 }
 
+namespace {
 const It* find( K k ) { for ( const auto& it : g_items ) if ( it.k == k ) return &it; return nullptr; }
 }   // namespace
 
@@ -220,7 +222,7 @@ void CampaignHud::render( ControlGui& gui )
 		if ( it.k == K::Image ) quad( tex( it.art ), it.at.l, it.at.t, it.at.r - it.at.l, it.at.b - it.at.t );
 		else if ( it.k == K::Strike )
 		{
-			const auto& b = gui.vehicleButtons[it.arg];
+			auto& b = gui.vehicleButtons[it.arg];
 			const bool off = !b.isEnabled() && !( b.state & ControlButton::PRESSED );
 			const bool lit = !off && ( ( b.state & ControlButton::PRESSED ) || it.at.has( mx, my ) );
 			quad( tex( off ? it.off : lit ? it.over : it.art ), it.at.l, it.at.t, it.at.r - it.at.l, it.at.b - it.at.t );

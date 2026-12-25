@@ -14,4 +14,5 @@ public:
 	static void render( ControlGui& gui );
 	static bool inRegion( int x, int y );     // raw screen pixel: over a panel (the mouse does not reach the terrain)
 	static bool overMap( int x, int y );      // raw screen pixel
+	static int groupOf( const class ForceGroupIcon* icon );   // F-key of the unit's group, -1 none
 };
