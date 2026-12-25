@@ -135,8 +135,11 @@ def run(cmd, log, env=None, ok=(0,)):
         raise RuntimeError(f"exit {result.returncode}; see {log}")
 
 
-KTX_HOW = ("Install KTX-Software 4.4.2 from https://github.com/KhronosGroup/KTX-Software/releases/tag/v4.4.2 ; "
-           "put ktx on PATH or set KTX to ktx.exe")
+KTX_HOW = ("You need the free program KTX-Software (version 4.4 or newer) from Khronos. Download and install it from "
+           "https://github.com/KhronosGroup/KTX-Software/releases/tag/v4.4.2 , then start the import again. "
+           "Nothing was imported and your game is unchanged.")
+KTX_FOLDERS = [Path(os.environ[v]) / sub / "KTX-Software/bin/ktx.exe" for v, sub in
+               (("ProgramFiles", ""), ("ProgramFiles(x86)", ""), ("LOCALAPPDATA", "Programs")) if os.environ.get(v)]   # the installer's usual places
 DOTNET_HOW = "Install .NET 8 SDK: https://dotnet.microsoft.com/download/dotnet/8.0 ; restart the terminal"
 
 
@@ -163,7 +166,7 @@ def dotnet_sdk():
 
 def ktx_tool():
     """(ktx when it is KTX-Software 4.4 or newer, the version it reports): the cookers pass `ktx create --assign-tf`, new in 4.4."""
-    exe = tool("ktx", "KTX", [])
+    exe = tool("ktx", "KTX", KTX_FOLDERS)
     match = re.search(r"v(\d+)\.(\d+)\.\d+", probe(exe, "--version")) if exe else None
     return (exe if match and (int(match[1]), int(match[2])) >= (4, 4) else None), match and match[0]
 
@@ -552,6 +555,9 @@ def main(argv=None):
     else:
         print("Every mech is built; a first run is quicker with one: --only atlas", flush=True)
     env, errors = preflight(games, work)
+    if "bt" in games and any(e.startswith(KTX_HOW[:40]) for e in errors["bt"]):
+        print(KTX_HOW, flush=True)   # before any work: no half-finished mod
+        return 2
     report = []
     for kind, game in games.items():
         game_recipes = [(p, r) for p, r in recipes if r.get("game", "mw5") == kind]

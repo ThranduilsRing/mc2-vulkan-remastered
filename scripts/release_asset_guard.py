@@ -303,8 +303,24 @@ def _path_reason(name: str) -> str | None:
     return None
 
 
+def _modkit_python() -> dict[str, str]:
+    """The player's Python (modkit/python, path -> sha256): the list build_release.sh checks its build against."""
+    scripts = Path(__file__).resolve().parent
+    python = {}
+    for row in (scripts / "release_modkit_python.sha256").read_text(encoding="utf-8").splitlines():
+        if row and not row.startswith("#"):
+            digest, _, path = row.partition(" *")
+            python["modkit/python/" + path.casefold()] = digest
+    return python
+
+
+MODKIT_PYTHON = _modkit_python()
+
+
 def unapproved_executable(name: str, allowed=ENGINE_EXECUTABLES) -> bool:
     name = name.casefold()
+    if name in MODKIT_PYTHON:   # content hash is checked when the member is scanned (_scan_member)
+        return False
     return PurePosixPath(name).suffix in EXECUTABLE_SUFFIXES and name not in allowed
 
 
@@ -457,6 +473,16 @@ def _stock_pak_executable(pak_name, logical, pack, entry) -> bool:
 def _scan_member(name, stream, trees):
     if name.lower().startswith(TREE_MAKER_PREFIX):
         return trees.take(name, stream)
+    lowered = name.lower().replace("\\", "/")
+    if lowered.startswith("modkit/python/"):
+        # Not a blanket pass: exactly the pinned files with exactly the pinned content.
+        pinned = MODKIT_PYTHON.get(lowered)
+        if pinned is None:
+            return [f"{name}: not one of the files pinned in scripts/release_modkit_python.sha256"]
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(CHUNK_SIZE), b""):
+            digest.update(chunk)
+        return [] if digest.hexdigest() == pinned else [f"{name}: content differs from the pinned hash"]
     violations = _scan_file(name, stream, trees)
     if tree_payload(name.lower()):
         violations.append(f"{name}: tree models, caches and vegetation population are not shipped")

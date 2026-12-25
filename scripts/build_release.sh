@@ -505,6 +505,25 @@ cp -r "$MODKIT_TOOLS_TMP/modkit/." "$STAGE/engine/modkit/"
 rm -rf "$MODKIT_TOOLS_TMP"
 printf 'Campaign converters: tools commit %s\n' "$MODKIT_TOOLS_COMMIT" > "$STAGE/engine/modkit/CONVERTERS.txt"
 echo "[modkit] campaign converters from tools commit $MODKIT_TOOLS_COMMIT"
+# The player's own Python (modkit/python): built by the tools repo's script at the same commit, then checked file by file against the
+# pinned list. A download failure, a missing file, an extra file or a changed hash stops the release.
+MODKIT_PY_TMP="$STAGE/modkit-python.tmp"
+MODKIT_PY_LIST="$REPO/scripts/release_modkit_python.sha256"
+git --git-dir "${MC2_TOOLKIT_GIT:-E:/mc2-live/git/mc2-tools.git}" -c core.autocrlf=false show "$MODKIT_TOOLS_COMMIT:scripts/make_modkit_python.py" > "$STAGE/make_modkit_python.py" \
+    || { echo "[modkit] FAIL: tools commit $MODKIT_TOOLS_COMMIT has no scripts/make_modkit_python.py"; exit 1; }
+py -3 "$STAGE/make_modkit_python.py" "$MODKIT_PY_TMP" < /dev/null || { echo "[modkit] FAIL: modkit/python could not be built (network, hash or wheel problem)"; exit 1; }
+rm -f "$STAGE/make_modkit_python.py" "$MODKIT_PY_TMP"/Lib/site-packages/scipy-*.whl
+diff <(cd "$MODKIT_PY_TMP" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum) <(grep -v '^#' "$MODKIT_PY_LIST") > /dev/null \
+    || { echo "[modkit] FAIL: modkit/python differs from scripts/release_modkit_python.sha256 (renew the list only after reading why)"; exit 1; }
+for lic in LICENSE.txt Lib/site-packages/tpk_ar-LICENSE.txt; do
+    [ -s "$MODKIT_PY_TMP/$lic" ] || { echo "[modkit] FAIL: licence text missing: modkit/python/$lic"; exit 1; }
+done
+for di in "$MODKIT_PY_TMP"/Lib/site-packages/*.dist-info; do
+    [ -n "$(find "$di" \( -ipath '*licen*' -o -ipath '*copying*' -o -ipath '*notice*' \) -type f -size +0 | head -1)" ] \
+        || { echo "[modkit] FAIL: no licence text in $(basename "$di")"; exit 1; }
+done
+mv "$MODKIT_PY_TMP" "$STAGE/engine/modkit/python"
+echo "[modkit] modkit/python built and verified ($(find "$STAGE/engine/modkit/python" -type f | wc -l) files)"
 cp "$REPO/scripts/release_modkit_start_here.txt" "$STAGE/engine/modkit/START-HERE.txt"
 cp "$REPO/release/notices/CREDITS.txt" "$STAGE/engine/"
 if [ -d "$DEPLOY/assets" ]; then
