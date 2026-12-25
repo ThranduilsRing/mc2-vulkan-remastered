@@ -37,7 +37,7 @@ key ESCAPE
 wait 90
 click 700 180
 wait 30
-key ESCAPE
+click 498 396
 await \[SAVELOAD\] op=load 30
 wait 600
 shot {out}/after_load.tga
