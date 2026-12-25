@@ -889,21 +889,21 @@ void bakeForestOcclusion(float sunX, float sunY, float sunUp) {
                 if (it == grid.end()) continue;
                 for (const uint32_t n : it->second) if (&trees[n] != &t) cand.push_back(n);
             }
-            auto tau = [&](float px, float py, float pz, float dx, float dy, float dz) {
+            auto tau = [&](float px, float py, float pz, float dx, float dy, float dz, float kappa) {
                 float s = chord(t, px, py, pz, dx, dy, dz, true);
                 for (const uint32_t n : cand) s += chord(trees[n], px, py, pz, dx, dy, dz, false);
-                return s * kKappa;
+                return s * kappa;
             };
             uint32_t packed = 0u;
             const float hs[2] = {0.35f, 0.95f};
             for (int h = 0; h < 2; ++h) {
                 const float py = t.g + hs[h] * t.h;
-                const float sun = std::exp(-tau(t.x, py, t.z, dx0 * cosE, sinE, dz0 * cosE));
+                const float sun = std::exp(-tau(t.x, py, t.z, dx0 * cosE, sinE, dz0 * cosE, 0.022f));
                 float sky = 0.0f, wsum = 0.0f;
                 for (int k = 0; k < 16; ++k) {   // cosine-weighted hemisphere, golden-angle spiral
                     const float u = (k + 0.5f) / 16.0f, phi = 2.39996323f * k;
                     const float sy = std::sqrt(1.0f - u), sr = std::sqrt(u);
-                    sky += std::exp(-tau(t.x, py, t.z, sr * std::cos(phi), sy, sr * std::sin(phi)));
+                    sky += std::exp(-tau(t.x, py, t.z, sr * std::cos(phi), sy, sr * std::sin(phi), kKappa));
                     wsum += 1.0f;
                 }
                 sky /= wsum;
