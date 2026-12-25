@@ -4,6 +4,9 @@
 // WHY: panels used to carry their own magic offsets inside the draw code; tuning a panel meant hunting through the drawing.
 #pragma once
 
+#include <cstddef>
+#include <string_view>
+
 struct ImDrawList;
 
 namespace mc2::pilot {
@@ -86,23 +89,41 @@ inline float mw4KeepInside(float centre, float half, float lo, float hi) { retur
 // A radar slot is only taken by a contact inside the range (metres): the 96 slots then go to what the radar can show.
 inline bool mw4BlipInRange(float rightM, float fwdM, float rangeM) { return rightM * rightM + fwdM * fwdM <= rangeM * rangeM; }
 
+// A converted name as the MW4 display shows it: "(MW4)" (and the blank it leaves) is left out of this display only.
+inline void mw4DisplayName(char* dst, std::size_t cap, std::string_view src) {
+	if (!dst || cap == 0) return;
+	std::size_t out = 0;
+	for (std::size_t i = 0; i < src.size() && out + 1 < cap;) {
+		if (i + 5 <= src.size() && src.substr(i, 5) == "(MW4)") {
+			i += 5;
+			const bool hadSpace = out > 0 && dst[out - 1] == ' ';
+			bool afterSpace = false;
+			while (i < src.size() && src[i] == ' ') { ++i; afterSpace = true; }
+			if (hadSpace && !afterSpace) --out;   // trailing token: drop the blank before it; between words keep one
+			continue;
+		}
+		dst[out++] = src[i++];
+	}
+	dst[out] = '\0';
+}
+
 // What the MW4 display shows, read by pilot_drive.cpp from the sim and handed to the drawing as plain numbers (no sim types in the drawing).
-struct Mw4Weapon { char name[16] = {}, ammo[8] = {}; unsigned groupMask = 0; bool dead = false; float fill = 1.0f; };   // fill: 1 ready, <1 recycling
+struct Mw4Weapon { char name[40] = {}, ammo[8] = {}; unsigned groupMask = 0; bool dead = false; float fill = 1.0f; };   // fill: 1 ready, <1 recycling
 struct Mw4Blip { float right = 0.0f, fwd = 0.0f; char kind = 'f'; };   // metres from the own mech, x to its right, y ahead; kind e(nemy) f(riend) o(bjective)
-struct Mw4Roster { char name[16] = {}, mech[16] = {}; bool me = false, dead = false; };
+struct Mw4Roster { char name[32] = {}, mech[32] = {}; bool me = false, dead = false; };
 struct Mw4Doll { unsigned long long tex = 0; float u0 = 0, v0 = 0, u1 = 1, v1 = 1; };
 struct Mw4Frame {
 	float headingDeg = 0.0f;
-	bool hasObjective = false; float objRelDeg = 0.0f, objMeters = 0.0f; char objName[24] = {};
+	bool hasObjective = false; float objRelDeg = 0.0f, objMeters = 0.0f; char objName[40] = {};
 	Mw4Blip blips[96]; int nBlips = 0; float radarRangeM = 600.0f, coneHalfDeg = 35.0f;
 	float heatFrac = 0.0f; int heatPct = 0; bool shutdown = false;
 	bool hasJets = false, inFlight = false;
 	float throttle = 0.0f; bool reverse = false; float kph = 0.0f;
 	Mw4Weapon weapons[16]; int nWeapons = 0, firingGroup = -1, numGroups = 4;
 	Mw4Roster lance[8]; int nLance = 0;
-	bool hasTarget = false, targetLocked = false; char targetName[32] = {}; float targetMeters = 0.0f; Mw4Doll targetDoll;
+	bool hasTarget = false, targetLocked = false; char targetName[40] = {}; float targetMeters = 0.0f; Mw4Doll targetDoll;
 	Mw4Weapon targetWeapons[8]; int nTargetWeapons = 0;
-	char ownName[32] = {}; Mw4Doll ownFront, ownRear; float armorFront[8] = {}, armorRear[8] = {};   // HD CT LT RT LA RA LL RL, 0..1
+	char ownName[40] = {}; Mw4Doll ownFront, ownRear; float armorFront[8] = {}, armorRear[8] = {};   // HD CT LT RT LA RA LL RL, 0..1
 	float retX = 0.0f, retY = 0.0f, torsoDeg = 0.0f, torsoLimitDeg = 0.0f, pitchNorm = 0.0f, aimMeters = 0.0f; bool aimValid = false, aimBears = true;
 	bool locked = false; float lockX0 = 0, lockY0 = 0, lockX1 = 0, lockY1 = 0;   // the locked target's screen box, when on screen
 	bool missileLock = false, noLock = false, blocked = false;

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <string>
 
 namespace mc2::pilot {
 namespace {
@@ -48,6 +49,34 @@ struct Pen {
 	}
 };
 
+struct FittedName { std::string text; float scale = 1.0f; };
+
+// A name that is still too long shrinks to fit, not below 70 %, then ends with "...".
+FittedName fitName(const Pen& d, float fs, float maxW, const char* raw) {
+	char clean[64];
+	mw4DisplayName(clean, sizeof clean, raw ? raw : "");
+	std::string s(clean);
+	auto width = [&](const std::string& t, float scale) { return d.size(fs * scale, t.c_str()).x; };
+	if (maxW <= 0.0f || width(s, 1.0f) <= maxW) return {s, 1.0f};
+	constexpr float kMin = 0.7f;
+	if (width(s, kMin) <= maxW) {
+		float lo = kMin, hi = 1.0f;
+		for (int i = 0; i < 12; ++i) { const float mid = (lo + hi) * 0.5f; if (width(s, mid) <= maxW) lo = mid; else hi = mid; }
+		return {s, lo};
+	}
+	const std::string dots = "...";
+	std::size_t n = s.size();
+	while (n > 0 && width(s.substr(0, n) + dots, kMin) > maxW) --n;
+	s.resize(n);
+	s += dots;
+	return {s, kMin};
+}
+
+void drawName(const Pen& d, float x, float y, float fs, ImU32 c, const char* raw, float maxW, int al = 0) {
+	const FittedName n = fitName(d, fs, maxW, raw);
+	d.text(x, y, fs * n.scale, c, n.text.c_str(), al);
+}
+
 void headingStrip(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
 	const HudRect& r = L.heading;
 	const float span = 40.0f, cx = r.x + r.w * 0.5f, ty = r.y + 52.0f * L.u, perDeg = r.w / (2.0f * span);
@@ -74,8 +103,9 @@ void headingStrip(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
 	const float ay = ty + 6.0f * L.u, s = 7.0f * L.u;
 	if (off) d.dl->AddTriangleFilled(d.p(ax + dir * s, ay + s), d.p(ax - dir * s, ay), d.p(ax - dir * s, ay + 2.0f * s), kGreen);
 	else d.dl->AddTriangleFilled(d.p(ax - s, ay), d.p(ax + s, ay), d.p(ax, ay + 1.6f * s), kGreen);
-	const float nx = mw4KeepInside(ax, d.size(15.0f, f.objName).x * 0.5f, r.x, r.x + r.w);
-	d.text(nx, ay + 14.0f * L.u, 15.0f, kGreen, f.objName, 1);
+	const FittedName obj = fitName(d, 15.0f, r.w - 24.0f * L.u, f.objName);
+	const float nx = mw4KeepInside(ax, d.size(15.0f * obj.scale, obj.text.c_str()).x * 0.5f, r.x + 12.0f * L.u, r.x + r.w - 12.0f * L.u);
+	d.text(nx, ay + 14.0f * L.u, 15.0f * obj.scale, kGreen, obj.text.c_str(), 1);
 	std::snprintf(b, sizeof b, "%.0f", f.objMeters);
 	d.text(mw4KeepInside(ax, d.size(14.0f, b).x * 0.5f, r.x, r.x + r.w), ay + 34.0f * L.u, 14.0f, kGreen, b, 1);
 }
@@ -146,7 +176,8 @@ void weaponTable(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
 		const bool reload = !w.dead && w.fill < 1.0f;
 		d.dl->AddRectFilled(d.p(rx, y + 5.0f * u), d.p(rx + 16.0f * u, y + rowH - 6.0f * u), w.dead ? IM_COL32(110, 30, 30, 220) : reload ? kYellow : kGreen);   // ready light
 		const ImU32 tc = w.dead ? IM_COL32(150, 70, 70, 230) : reload ? kYellow : kGreen;
-		d.text(nx, y + 1.0f * u, 17.0f, tc, w.name);
+		const float nameMax = r.x + r.w - 8.0f * u - d.size(16.0f, w.ammo).x - 8.0f * u - nx;
+		drawName(d, nx, y + 1.0f * u, 17.0f, tc, w.name, nameMax);
 		if (reload) d.dl->AddRectFilled(d.p(nx, y + rowH - 5.0f * u), d.p(nx + (r.x + r.w - 70.0f * u - nx) * w.fill, y + rowH - 2.0f * u), kYellow);   // the filling bar
 		d.text(r.x + r.w - 8.0f * u, y + 1.0f * u, 16.0f, tc, w.ammo, 2);
 	}
@@ -160,8 +191,12 @@ void lanceList(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
 		const Mw4Roster& m = f.lance[i];
 		const float y = r.y + 4.0f * L.u + 30.0f * L.u * i;
 		const ImU32 c = m.dead ? IM_COL32(150, 70, 70, 230) : kGreen;
-		d.text(r.x + 8.0f * L.u, y, 21.0f, c, m.name);
-		d.text(r.x + r.w - 8.0f * L.u, y + 7.0f * L.u, 13.0f, c, m.mech, 2);
+		const float inner = r.w - 16.0f * L.u;
+		const FittedName mech = fitName(d, 13.0f, inner * 0.45f, m.mech);
+		const float mechW = d.size(13.0f * mech.scale, mech.text.c_str()).x;
+		const FittedName pilot = fitName(d, 21.0f, inner - mechW - 10.0f * L.u, m.name);
+		d.text(r.x + 8.0f * L.u, y, 21.0f * pilot.scale, c, pilot.text.c_str());
+		d.text(r.x + r.w - 8.0f * L.u, y + 7.0f * L.u, 13.0f * mech.scale, c, mech.text.c_str(), 2);
 		if (m.me) d.line(r.x + 2.0f * L.u, y + 3.0f * L.u, r.x + 2.0f * L.u, y + 25.0f * L.u, kYellow, 3.0f);
 	}
 }
@@ -183,15 +218,16 @@ void targetBox(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
 	char b[32];
 	std::snprintf(b, sizeof b, "%.0fm", f.targetMeters);
 	d.text(r.x + 8.0f * u, r.y + 5.0f * u, 18.0f, f.targetLocked ? kRed : kGreen, b);
-	d.text(r.x + r.w - 8.0f * u, r.y + 5.0f * u, 17.0f, kGreen, f.targetName, 2);
+	drawName(d, r.x + r.w - 8.0f * u, r.y + 5.0f * u, 17.0f, kGreen, f.targetName, r.w - 16.0f * u - d.size(18.0f, b).x - 8.0f * u, 2);
 	d.line(r.x, r.y + 28.0f * u, r.x + r.w, r.y + 28.0f * u, kDim, 1.0f);
 	dollImage(d, {r.x + 6.0f * u, r.y + 32.0f * u, r.w * 0.45f, r.h - 38.0f * u}, f.targetDoll);
 	for (int i = 0; i < f.nTargetWeapons && i < 8; ++i) {
 		const Mw4Weapon& w = f.targetWeapons[i];
 		const float y = r.y + 34.0f * u + 17.0f * u * i, x = r.x + r.w * 0.5f + 6.0f * u;
 		const ImU32 c = w.dead ? IM_COL32(150, 70, 70, 230) : kGreen;
-		d.text(x, y, 13.0f, c, w.name);
-		if (w.dead) d.line(x, y + 8.0f * u, x + d.size(13.0f, w.name).x, y + 8.0f * u, kRed, 1.5f);   // destroyed: struck out
+		const FittedName wn = fitName(d, 13.0f, r.x + r.w - 6.0f * u - x, w.name);
+		d.text(x, y, 13.0f * wn.scale, c, wn.text.c_str());
+		if (w.dead) d.line(x, y + 8.0f * u, x + d.size(13.0f * wn.scale, wn.text.c_str()).x, y + 8.0f * u, kRed, 1.5f);   // destroyed: struck out
 	}
 }
 
@@ -200,7 +236,7 @@ void ownMech(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
 	const HudRect& r = L.own;
 	const float u = L.u;
 	d.rect(r);
-	d.text(r.x + 8.0f * u, r.y + 4.0f * u, 15.0f, kGreen, f.ownName);
+	drawName(d, r.x + 8.0f * u, r.y + 4.0f * u, 15.0f, kGreen, f.ownName, r.w - 16.0f * u);
 	dollImage(d, {r.x + 4.0f * u, r.y + 30.0f * u, r.w * 0.5f, r.h - 34.0f * u}, f.ownFront);
 	const float x0 = r.x + r.w * 0.55f, bw = (r.x + r.w - 6.0f * u - x0 - 22.0f * u) * 0.5f, rowH = (r.h - 50.0f * u) / 8.0f, y0 = r.y + 44.0f * u;
 	d.text(x0 + 22.0f * u, r.y + 26.0f * u, 12.0f, kGreen, "Front");
@@ -255,9 +291,11 @@ void lockCorners(const Pen& d, float u, const Mw4Frame& f) {
 		d.line(xs[i], ys[j], xs[i] + dx, ys[j], kRed, 2.5f);
 		d.line(xs[i], ys[j], xs[i], ys[j] + dy, kRed, 2.5f);
 	}
-	char b[48];
-	std::snprintf(b, sizeof b, "%s  %.0fm", f.targetName, f.targetMeters);   // name and distance on a plate: readable over a burning target
-	d.label((f.lockX0 + f.lockX1) * 0.5f, f.lockY1 + 4.0f * u, 15.0f, kRed, b, 1);
+	char meters[16], b[96];
+	std::snprintf(meters, sizeof meters, "%.0fm", f.targetMeters);
+	const FittedName tn = fitName(d, 15.0f, 420.0f * u - d.size(15.0f, meters).x - 14.0f * u, f.targetName);
+	std::snprintf(b, sizeof b, "%s  %s", tn.text.c_str(), meters);   // name and distance on a plate: readable over a burning target
+	d.label((f.lockX0 + f.lockX1) * 0.5f, f.lockY1 + 4.0f * u, 15.0f * tn.scale, kRed, b, 1);
 }
 
 }  // namespace

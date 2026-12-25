@@ -82,6 +82,7 @@ struct Session {
 	bool wantToggle = false, wantView = false;
 	int wantSwitch = 0;         // Tab +1 / Shift+Tab -1 pending for the next tick
 	long noMechUntil = 0;       // F8 found no own mech: say so until this tick
+	float hintFromTime = -1000.0f;   // mission time pilot mode was last left: the "Pilot mode on" hint shows for 8 s from it
 	int sentGoal = -2;          // last gesture goal handed to the mech (-2 = none yet)
 	JumpEdge jump;
 	bool collided = false;      // the sim stopped the mech at an impassable cell this tick
@@ -157,6 +158,9 @@ struct Session {
 	int orderMsgSent = 0;                       // mechs that took it; -1 = refused (no reticle point / no lock)
 };
 Session g;
+
+struct TacticalCameraSave { bool valid = false; float altitude = 0.0f, desired = 0.0f, angle = 0.0f, yaw = 0.0f; };
+static TacticalCameraSave s_tacticalCam;   // the tactical camera height/angle/zoom to return to after a pilot view
 
 float axis(bool plus, bool minus) { return (plus ? 1.0f : 0.0f) - (minus ? 1.0f : 0.0f); }
 
@@ -782,6 +786,7 @@ bool possessing() { return g.mech && enabled(); }
 // a tick that possesses a mech while this frame records cannot make this frame's HUD read it (the HUD comes one frame later).
 static bool s_hudLive = true;            // true until the first hook call: a frame without the hook draws serially
 static bool s_noMechBanner = false;      // presentation copy of noMechUntil > tick, taken in sampleFrameInput (Main, tick joined)
+static bool s_pilotHint = false;         // presentation copy: "Pilot mode on" hint window (mission start / after leaving pilot mode)
 static long s_hudTick = 0;               // g.tick snapshot taken with the latch (Main, no tick in flight): the HUD side never reads g.tick itself
 // The one per-frame snapshot of worker-owned pilot state that draw reads (Main, before the kick, no tick in flight): the HUD and renderView never read
 // g.mech / g.view / g.tick / g.relMech themselves, so a tick that possesses, releases or cycles the view mid-draw cannot reach them.
@@ -833,6 +838,7 @@ void validateSessionAt(float now, bool presentation) {
 	dropIcon(s_ownIcon); dropIcon(s_tgtIcon); for (DollIcon& ri : s_rosterIcon) dropIcon(ri);
 	g = Session{};
 	g.tick = keepTick;
+	s_tacticalCam = {};
 }
 void validateSessionSim() { validateSessionAt(scenarioTime, false); }
 void validateSessionPresentation() { validateSessionAt(mc2::render_view::clock().scenarioTime, true); }
@@ -846,6 +852,9 @@ void sampleFrameInput() {
 		s_netNoticePrevKey = f8;
 	} else s_netNoticePrevKey = false;
 	s_noMechBanner = g.noMechUntil > g.tick;
+	const float hintNow = mc2::render_view::clock().scenarioTime;
+	s_pilotHint = enabled() && !mc2::render_view::hud().ended && !g.mech &&
+		(hintNow < 8.0f || (g.hintFromTime > -900.0f && hintNow >= g.hintFromTime && hintNow < g.hintFromTime + 8.0f));
 	if (!enabled() || !userInput) return;
 	if (s_menuOpen) { g.mouseAccX = g.mouseAccY = 0.0f; return; }   // the in-mission menu owns keys and mouse: no steering, no fire
 	{   // frame cost per view: wall time between render frames, averaged over 120-frame windows
@@ -1072,6 +1081,7 @@ void simTickBegin() {
 	if (g.mech && (g.mech->isDestroyed() || g.mech->isDisabled())) {
 		mc2::fmt::print_out("[PILOT v1] tick={} event=lost reason=mech_down\n", g.tick);
 		saveGroups(g.mech);
+		g.hintFromTime = scenarioTime;
 		g.mech = nullptr;
 		g.view = View::Tactical;
 		if (pilotOnly()) loseMission();
@@ -1084,6 +1094,7 @@ void simTickBegin() {
 			logLanceOrders("release", g.mech);
 			saveGroups(g.mech);
 			g.relMech = g.mech; g.relTicks = 200; g.recenter = true; g.recenterPos = g.mech->getPosition();
+			g.hintFromTime = scenarioTime;
 			g.mech = nullptr;
 			g.view = View::Tactical;
 		} else if (BattleMech* m = pilotOnly() ? pickOnlyMech() : pickLanceMech()) {
@@ -1535,8 +1546,21 @@ void updateCamera(GameCamera& cam) {
 		if (want && !s_widened) { s_stockMinPersp = Camera::MIN_PERSPECTIVE; Camera::MIN_PERSPECTIVE = std::min(Camera::MIN_PERSPECTIVE, -50.0f); s_widened = true; }
 		else if (!want && s_widened) { Camera::MIN_PERSPECTIVE = s_stockMinPersp; s_widened = false; }
 	}
-	if (g.recenter && (!g.mech || g.view == View::Tactical)) { cam.setPosition(g.recenterPos, false); g.recenter = false; }   // back to the tactical view over the mech
-	if (!g.mech || g.view == View::Tactical) { updateFoliageFade(false, {}, {}, 1.0f); return; }
+	const bool tacticalView = !g.mech || g.view == View::Tactical;
+	if (tacticalView) {
+		if (g.recenter) {   // back over the mech that was driven, with the tactical camera height, angle and zoom from before F8
+			cam.setPosition(g.recenterPos, false);
+			if (s_tacticalCam.valid) {
+				cam.setRotation(glm::vec3(s_tacticalCam.angle, s_tacticalCam.yaw, s_tacticalCam.altitude));
+				cam.setCameraAltitudeDesired(s_tacticalCam.desired);
+			}
+			g.recenter = false;
+		}
+		if (!g.mech) s_tacticalCam = {true, cam.getCameraAltitude(), cam.getCameraAltitudeDesired(), cam.getProjectionAngle(), cam.getCameraRotation()};
+		updateFoliageFade(false, {}, {}, 1.0f);
+		return;
+	}
+	if (!s_tacticalCam.valid) s_tacticalCam = {true, cam.getCameraAltitude(), cam.getCameraAltitudeDesired(), cam.getProjectionAngle(), cam.getCameraRotation()};
 	const float wupm = worldUnitsPerMeter;
 	// The engine's perspective camera sits `range` (cameraAltitude) from its focus point along the
 	// view axis, `projectionAngle` below horizontal; the focus height is the terrain at the focus xy.
@@ -1667,7 +1691,7 @@ static bool mw4DisplayWanted() {
 
 static void fillMw4Weapon(Mw4Weapon& o, BattleMech* m, long w) {
 	MasterComponent& mc = MasterComponent::masterList[m->inventory[w].masterID];
-	std::snprintf(o.name, sizeof o.name, "%.15s", mc.getName());
+	mw4DisplayName(o.name, sizeof o.name, mc.getName() ? mc.getName() : "");
 	o.dead = m->inventory[w].disabled || !m->inventory[w].health;
 	const float rt = mc.getWeaponRecycleTime() > 0.0f ? mc.getWeaponRecycleTime() : 1.0f;
 	const float left = m->inventory[w].readyTime - mc2::render_view::clock().scenarioTime;
@@ -1705,7 +1729,7 @@ static void drawMw4Display(ImDrawList* dl, ImVec2 org, float Wv, float Hv, ImVec
 		f.hasObjective = true;
 		f.objRelDeg = relBearingDeg(dx, dy, hd.x, hd.y);
 		f.objMeters = std::sqrt(dx * dx + dy * dy) / wupm;
-		std::snprintf(f.objName, sizeof f.objName, "%.23s", !row.description.empty() ? row.description.c_str() : row.markerText.c_str());
+		mw4DisplayName(f.objName, sizeof f.objName, !row.description.empty() ? std::string_view(row.description) : std::string_view(row.markerText));
 		if (row.primary) { blip(dx, dy, 'o'); break; }
 	}
 	for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
@@ -1737,23 +1761,23 @@ static void drawMw4Display(ImDrawList* dl, ImVec2 org, float Wv, float Hv, ImVec
 		if (!m || !Team::home || m->getTeamId() != Team::home->getId()) continue;
 		Mw4Roster& r = f.lance[f.nLance++];
 		MechWarriorPtr pl = m->getPilot();
-		std::snprintf(r.name, sizeof r.name, "%.15s", pl && pl->getName() ? pl->getName() : "");
-		std::snprintf(r.mech, sizeof r.mech, "%.15s", m->getVariantName() ? m->getVariantName() : "MECH");
+		mw4DisplayName(r.name, sizeof r.name, pl && pl->getName() ? pl->getName() : "");
+		mw4DisplayName(r.mech, sizeof r.mech, m->getVariantName() ? m->getVariantName() : "MECH");
 		r.me = m == me; r.dead = m->isDestroyed() || m->isDisabled() || (pl && pl->hasEjected());
 	}
 	GameObjectPtr shown = g.lockTarget ? g.lockTarget : g.aimTarget;
 	f.hasTarget = shown != nullptr; f.targetLocked = g.lockTarget != nullptr;
 	f.targetMeters = g.lockTarget ? g.lockMeters : g.aimMeters;
 	if (shown) {
-		std::snprintf(f.targetName, sizeof f.targetName, "%.31s", shown->getName() ? shown->getName() : "TARGET");
+		mw4DisplayName(f.targetName, sizeof f.targetName, shown->getName() ? shown->getName() : "TARGET");
 		if (BattleMech* tm = dynamic_cast<BattleMech*>(shown)) {
-			std::snprintf(f.targetName, sizeof f.targetName, "%.31s", tm->getIfaceName() ? tm->getIfaceName() : "MECH");
+			mw4DisplayName(f.targetName, sizeof f.targetName, tm->getIfaceName() ? tm->getIfaceName() : "MECH");
 			fillMw4Doll(f.targetDoll, iconFor(s_tgtIcon, tm), false);
 			f.nTargetWeapons = static_cast<int>(std::min<long>(tm->numWeapons, 8));
 			for (int i = 0; i < f.nTargetWeapons; ++i) fillMw4Weapon(f.targetWeapons[i], tm, tm->numOther + i);
 		}
 	}
-	std::snprintf(f.ownName, sizeof f.ownName, "%.31s", me->getIfaceName() ? me->getIfaceName() : "MECH");
+	mw4DisplayName(f.ownName, sizeof f.ownName, me->getIfaceName() ? me->getIfaceName() : "MECH");
 	fillMw4Doll(f.ownFront, iconFor(s_ownIcon, me), false);
 	static const int kFront[8] = {MECH_ARMOR_LOCATION_HEAD, MECH_ARMOR_LOCATION_CTORSO, MECH_ARMOR_LOCATION_LTORSO, MECH_ARMOR_LOCATION_RTORSO, MECH_ARMOR_LOCATION_LARM, MECH_ARMOR_LOCATION_RARM, MECH_ARMOR_LOCATION_LLEG, MECH_ARMOR_LOCATION_RLEG};
 	static const int kRear[8] = {-1, MECH_ARMOR_LOCATION_RCTORSO, MECH_ARMOR_LOCATION_RLTORSO, MECH_ARMOR_LOCATION_RRTORSO, -1, -1, -1, -1};
@@ -1795,10 +1819,8 @@ void drawHud(GameTacMap* radarSource) {
 		nd->AddText(ImGui::GetFont(), fz, ImVec2(p.x + 1, p.y + 1), IM_COL32(0, 0, 0, 200), msg);
 		nd->AddText(ImGui::GetFont(), fz, p, IM_COL32(120, 255, 140, 240), msg);
 	}
-	if (enabled() && (!s_hudLive || !s_hudMech) && ImGui::GetCurrentContext()) {   // pilot mode took: say so for 10 s of wall time (owner 2026-12-09: it never went away)
-		static const auto s_first = std::chrono::steady_clock::now();
-		const bool fresh = std::chrono::steady_clock::now() - s_first < std::chrono::seconds(10);
-		if (fresh || s_noMechBanner) {
+	if (enabled() && (!s_hudLive || !s_hudMech) && ImGui::GetCurrentContext() && !mc2::render_view::hud().ended) {   // never over another page (results)
+		if (s_pilotHint || s_noMechBanner) {
 			const ImGuiViewport* v = ImGui::GetMainViewport();
 			const float fz = 18.0f * v->Size.y / 1080.0f;
 			const char* msg = s_noMechBanner ? "No mech to pilot" : "Pilot mode on: select a mech and press F8";
