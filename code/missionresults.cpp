@@ -69,6 +69,8 @@ bool MissionResults::beginOwnPage( bool lost )
 	pShellScreen = mc2::shell::open( "result", lost );
 	if ( !mc2::shell::settles( pShellScreen.get() ) ) { pShellScreen.reset(); return false; }
 	shellFrames = 0;
+	lostPage = lost;
+	pageBehind.reset();
 	pShellScreen->begin();
 	bDone = false;
 	return true;
@@ -77,6 +79,8 @@ bool MissionResults::beginOwnPage( bool lost )
 void MissionResults::begin()
 {
 	afterWin = true;	// begin runs only after a win (Logistics::update, log_MISSION)
+	lostPage = false;
+	pageBehind.reset();
 
 	if ( soundSystem )
 		soundSystem->stopSupportSample();
@@ -166,6 +170,7 @@ void MissionResults::end()
 {
 	//Need to save the game here so salvage and pilot promotion get saved as well!
 	// Pity we never call ::end!
+	pageBehind.reset();
 	const bool won = std::exchange( afterWin, false );	// cleared by every end: a later loss, load or New Campaign starts without it
 	// A career saves to its own file only: the name below is made from the mission, so it would replace a normal campaign's save of the same map.
 	if ( LogisticsData::instance->career.active() )
@@ -261,7 +266,7 @@ void MissionResults::update()
 	{
 		pShellScreen->update();
 		if ( pShellScreen->getStatus() == LogisticsScreen::RUNNING && !( s_soakAutoWin && !scriptedPlayer && ++shellFrames > 60 ) ) return;
-		pShellScreen.reset();
+		if ( lostPage ) pageBehind = std::move( pShellScreen ); else pShellScreen.reset();
 		return;   // the click that closed the page is not one for the next screen
 	}
 
@@ -335,6 +340,9 @@ void MissionResults::render()
 	{
 		mpStats.render(0, 0);
 	}
+
+	else if ( !pShellScreen && pageBehind )
+		pageBehind->render();
 
 	else if ( pShellScreen )
 	{
