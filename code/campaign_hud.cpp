@@ -108,25 +108,25 @@ std::uint32_t lineColor( const It& sq, int group )   // "aarrggbb,..." of the fi
 }   // namespace
 
 // MC1's damage picture of a unit: its eight parts, each in the colour of the armour it has left (the file is baked from the player's own MC1 art)
-static void damagePicture( ForceGroupIcon& ic, float x, float y, float s )
+static void damagePicture( ForceGroupIcon& ic, Mover* unit, float x, float y, float s )
 {
 	std::string name;
-	if ( auto* type = ic.unit->getObjectType() ) if ( const char* n = type->getAppearanceTypeName() ) name = n;
+	if ( auto* type = unit->getObjectType() ) if ( const char* n = type->getAppearanceTypeName() ) name = n;
 	name = std::filesystem::path( name ).stem().string();
 	for ( char& ch : name ) ch = static_cast<char>( std::tolower( static_cast<unsigned char>( ch ) ) );
 	const DWORD t = name.empty() ? 0 : tex( "dmg_" + name + ".png" );
 	if ( !t ) { ic.renderUnitIcon( x * g_fx, y * g_fy, ( x + 25 * s ) * g_fx, ( y + 30 * s ) * g_fy ); return; }
-	const bool mech = ic.unit->getObjectType()->getObjectTypeClass() == BATTLEMECH_TYPE;
-	const float whole = std::clamp( mc2::render_view::hud().mover( ic.unit ).health, 0.f, 1.f );
+	const bool mech = unit->getObjectType()->getObjectTypeClass() == BATTLEMECH_TYPE;
+	const float whole = std::clamp( mc2::render_view::hud().mover( unit ).health, 0.f, 1.f );
 	for ( int i = 0; i < 8; ++i )
 	{
 		float left = whole;
 		bool gone = false;
 		if ( mech )
 		{
-			const auto& a = ic.unit->armor[i];
+			const auto& a = unit->armor[i];
 			left = a.maxArmor > 0 ? static_cast<float>( a.curArmor ) / static_cast<float>( a.maxArmor ) : 0.f;
-			gone = ic.unit->body[i].damageState == IS_DAMAGE_DESTROYED;
+			gone = unit->body[i].damageState == IS_DAMAGE_DESTROYED;
 		}
 		const int level = gone ? 4 : left >= 0.76f ? 0 : left >= 0.51f ? 1 : left >= 0.26f ? 2 : 3;
 		quad( t, x, y, 25 * s, 30 * s, g_damage[level], i / 8.f, 0, ( i + 1 ) / 8.f, 1 );
@@ -315,12 +315,12 @@ void CampaignHud::render( ControlGui& gui )
 			quad( 0, x + 2 * s, y + 11 * s, 24 * s * std::clamp( row.health, 0.f, 1.f ), s, 0xff00a400 );
 			quad( 0, x + 2 * s, y + 12 * s, 24 * s * std::clamp( row.health, 0.f, 1.f ), s, 0xff006400 );
 			if ( row.pilotWounds >= 0 )   // the pilot's wounds: six pips, one gone for each
-				for ( int k = 0; k < 6; ++k ) quad( 0, x + ( 28 + 3 * k ) * s, y + 11 * s, 2 * s, 2 * s, k < 6 - std::min( 6, row.pilotWounds ) ? col : 0xff0c2828 );
+				for ( int k = 0; k < 6; ++k ) quad( 0, x + ( 28 + 3 * k ) * s, y + 11 * s, 2 * s, 2 * s, k < 6 - std::min<int>( 6, row.pilotWounds ) ? col : 0xff0c2828 );
 			std::string name = row.pilotName;
 			for ( char& ch : name ) ch = static_cast<char>( std::toupper( static_cast<unsigned char>( ch ) ) );
 			text( x + 4 * s, y + 2 * s, name.substr( 0, 8 ), 0xffffffff );
 			const float shade = row.shutdown ? 0.4f : 1.f;
-			damagePicture( *ic, x + 2 * s, y + 14 * s, s );
+			damagePicture( *ic, ic->unit, x + 2 * s, y + 14 * s, s );
 			ic->renderPilotIcon( x * g_fx + 28 * s * g_fx, ( y + 14 * s ) * g_fy, x * g_fx + 50 * s * g_fx, ( y + 44 * s ) * g_fy );
 			if ( row.shutdown ) quad( 0, x + 2 * s, y + 14 * s, 48 * s, 30 * s, static_cast<std::uint32_t>( 255 * ( 1 - shade ) ) << 24 );
 			if ( row.selected )
