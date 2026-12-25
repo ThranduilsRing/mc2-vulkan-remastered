@@ -378,7 +378,8 @@ void CampaignHud::render( ControlGui& gui )
 			const std::string name = chassisName( chosen->unit );
 			quad( tex( "rep_" + name + ".png" ), it.at.l, it.at.t, w, h );
 			if ( const DWORD t = tex( "repp_" + name + ".png" ) )
-				for ( int i = 0; i < 8; ++i ) quad( t, it.at.l, it.at.t, w, h, g_damage[partLevel( chosen->unit, i, g_sub == 3 )], i / 8.f, 0, ( i + 1 ) / 8.f, 1 );
+				for ( int i = 0; i < 8; ++i )   // a whole part stays the line colour, as in MC1; only hurt parts take theirs
+					if ( const int lv = partLevel( chosen->unit, i, g_sub == 3 ) ) quad( t, it.at.l, it.at.t, w, h, g_damage[lv], i / 8.f, 0, ( i + 1 ) / 8.f, 1 );
 		}
 		else if ( it.k == K::List )   // BRIEFING: the objectives with their state; SALVAGE: what the mission has left to take
 		{
