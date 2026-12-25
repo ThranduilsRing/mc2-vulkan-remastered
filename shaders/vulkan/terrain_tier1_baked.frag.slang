@@ -1297,7 +1297,7 @@ void main() {
         if (ampView == 1u) lit = normalize(cross(ddx(v_worldPos), ddy(v_worldPos))) * float3(1.0, 1.0, -1.0) * 0.5 + 0.5;   // normal of the drawn triangle alone
         else if (ampView == 2u) lit = saturate(materialW.xyz);                                                                  // material weights (rgb = the first three)
         else if (ampView == 3u) lit = float3(ampE.ao);                                                                           // baked hollow darkening (dark = hollow)
-        else if (ampView == 6u) { const float3 nt = normalize(cross(ddx(v_worldPos), ddy(v_worldPos))); lit = lerp(lit, float3(0.0, 0.0, 0.0), saturate(length(fwidth(nt)) * 400.0)); }   // edge = the triangle normal jumps between neighbouring pixels
+        else if (ampView == 6u) { float3 nt = normalize(cross(ddx(v_worldPos), ddy(v_worldPos))); if (nt.z < 0.0) nt = -nt; lit = float3(0.12 + 0.88 * saturate(dot(nt, normalize(uEnv.sunDirLive.xyz)))); }   // flat shading: one brightness per drawn triangle (grey)
         else if (ampView == 4u) lit = float3(0.5) + float3(saturate(ampE.h / 12.0), 0.0, saturate(-ampE.h / 12.0)) * 0.5;      // height difference new - old (red up, blue down)
     }
     fragColor = float4(lit, 1.0);   // opaque in-place (a=1, NOT premult)
