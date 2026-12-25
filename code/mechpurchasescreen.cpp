@@ -686,6 +686,11 @@ void MechPurchaseScreen::renderPurchaseGroups(int xOffset, int yOffset)
 			if (keys->last_state_[mc2::platform::ScanCode(mc2::platform::Key::F8)] == static_cast<int>(input::KS_PRESSED) && purchaseSelection && matchesCategory(purchaseSelection))
 				addMech(purchaseSelection);
 		}
+		bool anyShown = false;
+		for (const auto& group : purchaseGroups)
+			if (!shown(group).empty()) { anyShown = true; break; }
+		if (!anyShown)
+			ImGui::TextUnformatted("Nothing for sale");
 		for (std::size_t g = 0; g < purchaseGroups.size(); ++g)
 		{
 			auto& group = purchaseGroups[g];
