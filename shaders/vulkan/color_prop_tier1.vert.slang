@@ -214,7 +214,7 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
         forestSky = pow(1.0 - lerp(bake.y, bake.z, smoothstep(0.3, 1.0, hn)), 3.0); // contrast: deep interior falls off fast
     }
     // A trunk under its canopy still sees open sky between the crowns and bounce from the ground: never black in daylight.
-    const int tlBits = int(uFrame.sway.z + 0.5) & 255;   // FOLIAGE-LIGHT lab (MC2_TREE_LIGHT low byte); 0 = unchanged
+    const int tlBits = int(uFrame.sway.z + 0.5) & 4095;   // FOLIAGE-LIGHT lab (MC2_TREE_LIGHT low byte); 0 = unchanged
     if (tree && (inst.flags & 4u) == 0u) {
         forestSky = max(forestSky, 0.4); forestSun = max(forestSun, 0.2);
         if ((tlBits & 4) != 0) { forestSky = 1.0; forestSun = 0.6; }   // trunk fill: a trunk sees the open sky like the ground beside it
@@ -353,9 +353,11 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
     }
 
     float3 iblTerm = float3(0.0);
+    float sunGain = 1.0;
     if (uFrame.iblShStrength > 0.0) {
         float3 shCoeffs[9];
         for (int i = 0; i < 9; ++i) shCoeffs[i] = uEnv.shDiffuse[i].xyz;
+        if ((int(uFrame.sway.z + 0.5) & 64) != 0) { sunGain = shProbeSunGain(shCoeffs, surfaceDecodeSrgb(sunTerm), L.z); shRemoveProbeSun(shCoeffs); }   // lab bit 64: the sun only once
         // worldNormal is Stuff-space Y-up (un-swapped), matching static_prop.vert's
         // evalShL2(normalize(worldNormal)) call (SH projector's axis convention).
         iblTerm = evalShL2(normalize(worldNormalStuff), shCoeffs) * uFrame.iblShStrength;
@@ -373,7 +375,7 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
     // SH evaluates irradiance, not reflected radiance. Apply the Lambert BRDF
     // once, and decode authored light bytes before summing with linear SH.
     float3 linearLight = surfaceDecodeSrgb(seed) * propDirFactor
-        + incidentLight(max(iblTerm, float3(0.0)) * forestSky, surfaceDecodeSrgb(sunTerm) * output.vTree.w * propNightSunWeight(ndl, nMC2), float3(1), 1.0) / 3.14159265
+        + incidentLight(max(iblTerm, float3(0.0)) * forestSky, surfaceDecodeSrgb(sunTerm) * (output.vTree.w * sunGain) * propNightSunWeight(ndl, nMC2), float3(1), 1.0) / 3.14159265
         + surfaceDecodeSrgb(inst.aRGBHighlight.rgb);
     if ((int(uFrame.sway.z + 0.5) & 16) != 0) {
         // Ground bounce (lab, bit 16): light reflected by the ground reaches down- and side-facing surfaces. Constant olive ground, lit by sky and (day) the sun.

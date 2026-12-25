@@ -23,6 +23,8 @@ float3 propAuthoredColor(SurfaceMaterial s, bool alphaTest, bool authoredOrm, fl
     // prop hemispheres no longer stack on top of it.
     float3 sh[9];
     for (int k=0; k<9; ++k) sh[k] = uEnv.shDiffuse[k].xyz;
+    float sunGain = 1.0;   // FOLIAGE-LIGHT lab bit 64: the probe holds the sun disc; take it out and give it to the shadowed sun term
+    if ((int(uFrame.sway.z + 0.5) & 64) != 0 && uFrame.iblShStrength > 0.0) { sunGain = shProbeSunGain(sh, propDecodeColor(vMaterialSun), L.z); shRemoveProbeSun(sh); }
     float3 ibl = uFrame.iblShStrength > 0.0 ? evalShL2(normalize(nStuff), sh)*uFrame.iblShStrength : float3(0);
     // AO affects ambient fill only; emission, direct sun and local pools survive.
     // SH is irradiance; legacy sun/seed/highlight inputs are authored sRGB.
@@ -30,7 +32,7 @@ float3 propAuthoredColor(SurfaceMaterial s, bool alphaTest, bool authoredOrm, fl
     // The material path replaces the legacy response, including its resolved
     // vertex-light seed. Ordinary seeds are baked fill; only window nodes emit.
     float3 lit = propDecodeColor(vMaterialSeed) * wrap
-        + (max(ibl,float3(0))*s.ao + propDecodeColor(vMaterialSun)*propNightSunWeight(ndl, s.normal)) / 3.14159265
+        + (max(ibl,float3(0))*s.ao + propDecodeColor(vMaterialSun)*(sunGain*propNightSunWeight(ndl, s.normal))) / 3.14159265
         + propDecodeColor(vHighlight.rgb);
     // A solid remake may replace stock alpha cards. Preserve their light floor
     // independently of coverage, without creating a redundant fringe draw.
