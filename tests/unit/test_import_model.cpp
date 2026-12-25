@@ -24,9 +24,9 @@ TEST_CASE("import command keeps each folder as one argument") {
     CHECK(command({"py", "-3"}, "f.py", "mw4", "D:/old", "G:/game", false) == V{"py", "-3", "f.py", "mw4", "--from", "D:/old", "--install", "G:/game"});
     CHECK(command({"py", "-3"}, "f.py", "mw4", "", "", true) == V{"py", "-3", "f.py", "mw4", "--find"});
     const auto spaced = command({"py"}, "f.py", "mc1", "D:/Old Games/Mech's \xC3\xA4", "G:/my game", false);
-    CHECK(spaced[4] == "--from");
-    CHECK(spaced[5] == "D:/Old Games/Mech's \xC3\xA4");
-    CHECK(spaced[7] == "G:/my game");
+    CHECK(spaced[3] == "--from");
+    CHECK(spaced[4] == "D:/Old Games/Mech's \xC3\xA4");
+    CHECK(spaced[6] == "G:/my game");
 }
 
 TEST_CASE("import ModDeps toggle") {
