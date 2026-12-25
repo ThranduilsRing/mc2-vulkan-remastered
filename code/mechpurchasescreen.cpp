@@ -513,7 +513,6 @@ int	MechPurchaseScreen::handleMessage( unsigned long what, unsigned long who )
 							int oldCount = LogisticsData::instance->getVariantsInInventory( pMech->getVariant(), true );
 							if ( LogisticsData::instance->sellMech( pMech ) && ( oldCount < 2 ) )
 								(static_cast<MechListBoxItem*>(pItem))->resetMech( );
-							soundSystem->playDigitalSample( LOG_SELECT );		
 						}                                    
 					}
 				}
