@@ -453,7 +453,8 @@ float terrainTreeShare(float3 world) {
     float2 f = q - float2(i0);
     float a = terrainShareAt(chunks, chunk, i0), b = terrainShareAt(chunks, chunk, i0 + int2(1, 0));
     float c = terrainShareAt(chunks, chunk, i0 + int2(0, 1)), d = terrainShareAt(chunks, chunk, i0 + int2(1, 1));
-    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+    float v = lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+    return v;
 }
 float rtSunTerrainTreeShadow(float3 worldPos, float3 N, float baked, float weight) {
     float span = 128.0 * float(max(uT.mapSide - 1, 1));

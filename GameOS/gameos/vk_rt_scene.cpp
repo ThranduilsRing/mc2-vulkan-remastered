@@ -1755,7 +1755,7 @@ struct SunBakeRow {
 
 // ---- FOLIAGE-LAB S: the stored tree share on disk (userdata/cache/shadow/tree_share_<key>.bin) ----
 constexpr uint32_t kShareFileMagic = 0x31485354u;   // "TSH1"
-constexpr uint32_t kShareVersion = 1;                // bump when the trace (rays, cell size, layout) changes
+constexpr uint32_t kShareVersion = 2;                // bump when the trace (rays, cell size, layout) changes
 static std::filesystem::path shareCacheFile(uint64_t key) {
     std::array<char, 1024> dir{};
     if (!gos_GetUserDataDirectory(dir)) return {};
