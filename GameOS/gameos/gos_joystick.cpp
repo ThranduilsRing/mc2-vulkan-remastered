@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <vector>
 #include "../../Gates/gate.h"
+#include "../../Gates/gate_cold.h"
 #include "../../Gates/own/MC2_JOYSTICK_VIRTUAL.h"
 
 namespace gos::joystick {
