@@ -1004,3 +1004,10 @@ TEST_CASE("Options Graphics/the DEFAULT confirm box hides the ImGui panel so its
     CHECK(has(render, "if (resetPrompt)\n\t\tLogisticsOKDialog::instance()->render();"));
 }
 
+TEST_CASE("One-button dialog/its own button label survives setting only the message text") {
+    const std::string dlg = sourceOf("code/logisticsdialog.cpp");
+    CHECK(has(bodyOf(dlg, "LogisticsOneButtonDialog::setText( int textID, int CancelButton, int OKButton )"), "buttonLabelSet = true;"));
+    CHECK(has(bodyOf(dlg, "LogisticsOneButtonDialog::setText( mc2::czstring mainText )"), "if ( !buttonLabelSet )"));
+    CHECK(has(bodyOf(dlg, "void LogisticsOneButtonDialog::begin()"), "buttonLabelSet = false;"));
+}
+
