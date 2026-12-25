@@ -2298,7 +2298,7 @@ GuiText {
     runtimeTextSource = "MissionSelectionScreen::updateListBox() creates divider/title/divider/description list items from LogisticsData current mission"
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 13
+    fontSize = 16
     bold = false
     italic = false
     textAlign = "left"

@@ -515,6 +515,28 @@ void MissionSelectionScreen::setMission( int whichOne )
 
 }
 
+static std::string formatMissionBlurb( std::string text )
+{
+	// Imported campaign blurbs keep source dividers and " / " line breaks.
+	std::string out;
+	for ( std::size_t i = 0; i < text.size(); )
+	{
+		if ( text.compare( i, 3, " / " ) == 0 ) { out += '\n'; i += 3; continue; }
+		if ( text[i] == '-' && i + 2 < text.size() && text[i + 1] == '-' && text[i + 2] == '-' )
+		{
+			while ( i < text.size() && text[i] == '-' ) ++i;
+			continue;
+		}
+		if ( text[i] == '*' && i + 2 < text.size() && text[i + 1] == '*' && text[i + 2] == '*' )
+		{
+			while ( i < text.size() && text[i] == '*' ) ++i;
+			continue;
+		}
+		out += text[i++];
+	}
+	return out;
+}
+
 void MissionSelectionScreen::updateListBox()
 {
 	missionDescriptionListBox.removeAllItems( true );
@@ -525,7 +547,7 @@ void MissionSelectionScreen::updateListBox()
 	// Pure-ImGui path: route name + description into the converter's pre-generated
 	// runtime_text defs elements (runtimeTextBinding = mission.selection.descriptionList).
 	const std::string mn = LogisticsData::instance->getCurrentMissionFriendlyName();
-	std::string md = LogisticsData::instance->getCurrentMissionDescription();
+	std::string md = formatMissionBlurb( LogisticsData::instance->getCurrentMissionDescription() );
 	// Tier/estimate text is developer-only (owner 12-18): shown just under MC2_DEV_SHELL.
 	if ( mc2::gate::get<"MC2_DEV_SHELL">() )
 	if ( const std::string tier = missionTierLabel( LogisticsData::instance->getCurrentMission() ); !tier.empty() )
