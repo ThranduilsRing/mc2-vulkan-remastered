@@ -472,7 +472,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
             // Their sun term has no 1/pi, ours does (albedo * irradiance / pi): the factor pi keeps the lit-side : back-side ratio.
             direct = propDecodeColor(vMaterialSun) * sunGain * propNightSunWeight(wrap, N);
             float scatter = lerp(0.25, 1.0, pow(max(dot(L, -N), 0.0), 1.5));
-            leafGlow = propDecodeColor(vMaterialSun) * float3(0.85, 1.35, 0.45) * (scatter * 0.456 * 3.14159265 * (1.0 - smoothstep(0.0, 0.25, dot(N, L))) * propNightDirectShare());
+            leafGlow = propDecodeColor(vMaterialSun) * float3(0.85, 1.35, 0.45) * (scatter * 0.2 * 3.14159265 * (1.0 - smoothstep(0.0, 0.25, dot(N, L))) * propNightDirectShare());
         }
         if ((tlBits & 2097152) != 0 && foliage) direct *= float3(1.08, 1.0, 0.78);   // bit 2097152: sunlit leaves warm yellow-green
         // SH contains irradiance. Apply the same diffuse BRDF as other props;
