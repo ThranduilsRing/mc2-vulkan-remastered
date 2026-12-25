@@ -62,6 +62,9 @@ long LogisticsMissionInfo::getAllPurchaseFiles( const char** list, long& maxCoun
 
 long LogisticsMissionInfo::getCurrentDropWeight() const
 {
+	if ( !groups || currentStage < 0 || currentStage >= groupCount )
+		return 10000L;
+
 	MissionGroup* pGroup = &groups[currentStage];
 
 	if ( currentMission != -1 )	
