@@ -121,6 +121,8 @@ struct TerrainSunBake {
     std::vector<uint8_t> shareHave;   // FOLIAGE-LAB S: per chunk, the stored tree share is valid (traced or loaded from disk)
     uint64_t shareKey = 0;
     std::chrono::steady_clock::time_point shareKeyedAt{};
+    std::vector<uint8_t> shareDirty;   // a tree near the chunk changed: its old share stays in use until the rows are traced again
+    uint32_t shareChunk = 0xFFFFFFFFu, shareGroup = 0;   // the chunk whose share is being traced, and its next row group (8 rows each)
     bool shareSaved = false;
     bool shareTrust = false;   // loaded from disk for the current scene: the first caster diff (everything is "new") must not drop it
     uint32_t bindsCached = 0, bindsUncached = 0;   // PERF-54 SUN_BAKE rows: receivers bound with / without the cache since the last row
@@ -1485,9 +1487,10 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     const float sway = mc2::animationsFrozen() ? 0.0f : std::max(0.0f, clock.scenarioTime - (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
     const uint32_t treesPresent = s.tlas && s.treesPresent && mc2::options::current().rtTreeShadows &&
         (!mc2_static_prop_has_gpu_tree_lods() || mc2::gate::get<"MC2_TREE_REF_RAY">() || mc2::gate::get<"MC2_TREE_STORED_SHADOW">()) ? 1u : 0u;
-    const uint32_t tetPresent = s.tlas && !s.tetSlotOfType.empty() && mc2::options::current().rtTreeShadows ? (mc2::gate::get<"MC2_TREE_CARD_SHADOW">() ? 6u : 2u) : 0u;   // bit 1 of sunTreesPresent: the tet canopy proxies
+    const uint32_t tetPresent = s.tlas && !s.tetSlotOfType.empty() && mc2::options::current().rtTreeShadows ? (mc2::gate::get<"MC2_TREE_CARD_SHADOW">() ? 6u : 2u) : 0u;
+    const uint32_t storedBit = mc2::gate::get<"MC2_TREE_STORED_SHADOW">() ? 8u : 0u;   // FOLIAGE-LAB S: stored share mode, terrain never traces the tree ray itself   // bit 1 of sunTreesPresent: the tet canopy proxies
     const std::array<uint32_t, 9> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
-        std::bit_cast<uint32_t>(sway), treesPresent | tetPresent, lampShadows ? 1u : 0u, lampMoverMask, std::bit_cast<uint32_t>(treeTopZ(s))};
+        std::bit_cast<uint32_t>(sway), treesPresent | tetPresent | storedBit, lampShadows ? 1u : 0u, lampMoverMask, std::bit_cast<uint32_t>(treeTopZ(s))};
     const auto existing = std::find_if(s.sunParams.begin(), s.sunParams.end(),
         [&](const State::SunParamsSlice& entry) { return entry.params == params; });
     FrameAlloc slice;
@@ -1604,9 +1607,10 @@ static std::vector<uint32_t> invalidateSunChunks(State& s, float halfMap, uint32
         });
         if (bake.ready[chunk]) clear.push_back(chunk);
         bake.ready[chunk] = 0;
-        if (treeChanged && chunk < bake.shareHave.size()) {   // a changed tree traces its area again
-            bake.shareHave[chunk] = 0;
+        if (treeChanged && chunk < bake.shareDirty.size()) {   // a changed tree: its area is traced again; the old share serves meanwhile
+            bake.shareDirty[chunk] = 1;
             bake.shareSaved = false;
+            if (chunk == bake.shareChunk) bake.shareGroup = 0;
         }
         if (chunk == active && bake.firstGroup) {
             bake.firstGroup = 0;
@@ -1671,6 +1675,9 @@ static bool ensureSunVisibility(VulkanContext& ctx, TerrainSunBake& bake, const 
         bake.casters.clear();
         bake.ready.assign(count, 0);
         bake.shareHave.assign(count, 0);
+        bake.shareDirty.assign(count, 0);
+        bake.shareChunk = 0xFFFFFFFFu;
+        bake.shareGroup = 0;
         bake.shareKey = 0;
         bake.shareKeyedAt = {};
         bake.shareSaved = false;
@@ -1686,6 +1693,9 @@ static bool ensureSunVisibility(VulkanContext& ctx, TerrainSunBake& bake, const 
     bake.casters.clear();
     bake.ready.assign(count, 0);
     bake.shareHave.assign(count, 0);
+    bake.shareDirty.assign(count, 0);
+    bake.shareChunk = 0xFFFFFFFFu;
+    bake.shareGroup = 0;
     bake.shareKey = 0;
     bake.shareKeyedAt = {};
     bake.shareSaved = false;
@@ -1831,6 +1841,9 @@ static void shareDiskStep(VulkanContext& ctx, TerrainSunBake& bake, const State&
                     if (!ok) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share load submit failed");
                     if (ok) {
                         std::fill(bake.shareHave.begin(), bake.shareHave.end(), 1);
+                        std::fill(bake.shareDirty.begin(), bake.shareDirty.end(), 0);
+                        bake.shareChunk = 0xFFFFFFFFu;
+                        bake.shareGroup = 0;
                         bake.shareSaved = true;
                         bake.shareTrust = true;
                         MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share LOADED from disk key={:016x} bytes={} ms={:.1f}: no tracing", key, bytes,
@@ -1841,7 +1854,8 @@ static void shareDiskStep(VulkanContext& ctx, TerrainSunBake& bake, const State&
         }
     }
     if (bake.shareSaved || bake.shareKey == 0 || bake.snapshot != bake.published) return;
-    if (!std::all_of(bake.shareHave.begin(), bake.shareHave.end(), [](uint8_t v) { return v != 0; })) return;
+    if (!std::all_of(bake.shareHave.begin(), bake.shareHave.end(), [](uint8_t v) { return v != 0; }) ||
+        std::any_of(bake.shareDirty.begin(), bake.shareDirty.end(), [](uint8_t v) { return v != 0; })) return;
     const auto path = shareCacheFile(bake.shareKey);
     if (path.empty()) { bake.shareSaved = true; return; }
     const auto t0 = std::chrono::steady_clock::now();
@@ -1903,7 +1917,10 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     if (mc2::gate::get<"MC2_TREE_STORED_SHADOW">()) shareDiskStep(*ctx, bake, s, feed, direction, count);
     const bool first = bake.batch == 0;
     const bool sceneChanged = bake.snapshot != bake.published;
-    if (!sceneChanged && !bake.firstGroup &&
+    const bool shareWork = mc2::gate::get<"MC2_TREE_STORED_SHADOW">() &&
+        (std::any_of(bake.shareHave.begin(), bake.shareHave.end(), [](uint8_t v) { return v == 0; }) ||
+         std::any_of(bake.shareDirty.begin(), bake.shareDirty.end(), [](uint8_t v) { return v != 0; }));
+    if (!sceneChanged && !bake.firstGroup && !shareWork &&
         std::all_of(bake.ready.begin(), bake.ready.end(), [](uint8_t ready) { return ready != 0; })) return;
     note("cutouts");
     mc2_hitch2::Scope hitchSlot("sun.slotCutouts");
@@ -1933,13 +1950,22 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     // Submit one bounded strip per frame. Terrain continues to trace live until
     // the last strip of its chunk has been queued.
     const bool missionReady = mc2_hitch2::stats().missionReady.load(std::memory_order_relaxed);
-    const uint32_t groups = std::min(kSunChunkGroups - bake.firstGroup, missionReady ? (mc2::gate::get<"MC2_TREE_STORED_SHADOW">() ? 32u : kSunMissionGroups) : kSunLoadGroups);
+    const uint32_t groups = std::min(kSunChunkGroups - bake.firstGroup, missionReady ? kSunMissionGroups : kSunLoadGroups);
     const auto clear = sceneChanged ? invalidateSunChunks(s, feed.halfMap, side) : std::vector<uint32_t>{};
     if (sceneChanged) bake.shareTrust = false;
-    const bool shareGateNow = mc2::gate::get<"MC2_TREE_STORED_SHADOW">();
-    std::vector<uint32_t> clearShare;   // the cleared chunks whose stored share is gone too
-    if (sceneChanged && shareGateNow)
-        for (uint32_t chunk = 0; chunk < count; ++chunk) if (bake.shareHave[chunk] == 0) clearShare.push_back(chunk);
+    const bool shareGate = mc2::gate::get<"MC2_TREE_STORED_SHADOW">();
+    // FOLIAGE-LAB S: the share is traced on its own cursor, a few row groups a frame (the budget), nearest chunk first, never touching the sun bake's order.
+    uint32_t shareCur = 0xFFFFFFFFu;
+    if (shareGate) {
+        auto need = [&](uint32_t c) { return bake.shareHave[c] == 0 || bake.shareDirty[c] != 0; };
+        if (bake.shareChunk != 0xFFFFFFFFu && need(bake.shareChunk)) shareCur = bake.shareChunk;
+        else for (uint32_t i = 0; i < count; ++i) if (need(bake.order[i])) { shareCur = bake.order[i]; break; }
+        if (shareCur != bake.shareChunk) { bake.shareChunk = shareCur; bake.shareGroup = 0; }
+    }
+    constexpr uint32_t kShareGroups = kSunCellGroups;
+    const uint32_t shareG = shareCur == 0xFFFFFFFFu ? 0u : std::min(kShareGroups - bake.shareGroup, missionReady ? 1u : 32u);
+    const uint32_t shareRow0 = bake.shareGroup * 8;
+    const bool shareDone = shareCur != 0xFFFFFFFFu && bake.shareGroup + shareG == kShareGroups;
     if (row) row->cleared = clear.size();
     if (!bake.firstGroup) {   // between chunks: the camera may have moved on, so the nearest unbaked chunk goes first
         const float chunkWorld = kSunChunkQuads * 128.0f;
@@ -1952,11 +1978,12 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     for (uint32_t i = 0; i < count && bake.ready[bake.order[bake.next]]; ++i)
         bake.next = (bake.next + 1) % count;
     note("complete");
-    if (bake.ready[bake.order[bake.next]]) {
+    const bool sunPending = !bake.ready[bake.order[bake.next]];
+    if (!sunPending && shareCur == 0xFFFFFFFFu) {
         bake.snapshot = bake.published;
         return;
     }
-    const bool chunkReady = bake.firstGroup + groups == kSunChunkGroups;
+    const bool chunkReady = sunPending && bake.firstGroup + groups == kSunChunkGroups;
     const VkBuffer buffer = bake.visibility.get();
     const VkPipeline pipe = bake.pipeline.get();
     const VkDescriptorSet set = slot.set.set();
@@ -1966,8 +1993,6 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     static const float sunCachePx = std::clamp(mc2::gate::get<"MC2_VK_SUN_CACHE_PX">(), 0.5f, 1000.0f);
     SunChunkPush push{{sun[0], sun[1], sun[2], sun[3]}, feed.halfMap, std::clamp(feed.visualDisplaceFar, 0.0f, 1.0f),
                       feed.mapSide, fineHeights ? feed.visualSide : 0, side, bake.order[bake.next], bake.firstGroup * 8, 0};
-    const bool shareGate = mc2::gate::get<"MC2_TREE_STORED_SHADOW">();
-    const bool shareOn = shareGate && bake.shareHave[bake.order[bake.next]] == 0;   // FOLIAGE-LAB S: the stored tree share (flags after the scratch chunk, bytes after the flags)
     const bool shareAnyHave = std::any_of(bake.shareHave.begin(), bake.shareHave.end(), [](uint8_t v) { return v != 0; });
     const uint32_t shareFlagWord = kSunHeaderWords + count * (1u + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples;
     auto record = [=](VkCommandBuffer cb) {
@@ -2003,21 +2028,23 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
             const uint32_t dirty = 0;
             vkCmdUpdateBuffer(cb, buffer, sizeof(uint32_t) * (kSunHeaderWords + chunk), sizeof(dirty), &dirty);
         }
-        for (uint32_t chunk : clearShare) {   // a chunk whose stored share is dropped (never the one finishing now: its flag is set below)
-            if (chunk == push.chunk && chunkReady) continue;
-            const uint32_t dirty = 0;
-            vkCmdUpdateBuffer(cb, buffer, sizeof(uint32_t) * (shareFlagWord + chunk), sizeof(dirty), &dirty);
-        }
         infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
         vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
-        vkCmdDispatch(cb, kSunChunkGroups, groups, 1);
-        if (shareOn) {   // FOLIAGE-LAB S: the same rows of the chunk, traced through the real leaves (pass 2)
+        if (sunPending) vkCmdDispatch(cb, kSunChunkGroups, groups, 1);
+        if (shareG) {   // FOLIAGE-LAB S: rows of the share chunk, traced through the real leaves (pass 2)
             SunChunkPush sharePush = push;
             sharePush.pass = 2;
+            sharePush.chunk = shareCur;
+            sharePush.firstRow = shareRow0;
             vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(sharePush), &sharePush);
-            vkCmdDispatch(cb, kSunChunkSamples / 32, groups, 1);
+            vkCmdDispatch(cb, kSunChunkSamples / 32, shareG, 1);
             vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+            if (shareDone) {   // the last rows: the chunk's share is valid from here on
+                barrier(VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+                const uint32_t one = 1;
+                vkCmdUpdateBuffer(cb, buffer, sizeof(uint32_t) * (shareFlagWord + shareCur), sizeof(one), &one);
+            }
         }
         if (chunkReady) {   // the scratch chunk is complete: reduce it to cell words
             barrier(VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
@@ -2029,10 +2056,6 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
             vkCmdDispatch(cb, kSunCellGroups, kSunCellGroups, 1);
             const uint32_t ready = 1;
             vkCmdUpdateBuffer(cb, buffer, sizeof(uint32_t) * (kSunHeaderWords + push.chunk), sizeof(ready), &ready);
-            if (shareOn) {
-                barrier(VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-                vkCmdUpdateBuffer(cb, buffer, sizeof(uint32_t) * (shareFlagWord + push.chunk), sizeof(ready), &ready);
-            }
         }
         barrier(VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                 VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
@@ -2048,11 +2071,19 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     slot.chunks = chunkReady ? 1 : 0;
     ++bake.batch;
     if (query) slot.batch = bake.batch;
-    bake.firstGroup = chunkReady ? 0 : bake.firstGroup + groups;
+    if (shareG) {
+        bake.shareGroup += shareG;
+        if (shareDone) {
+            bake.shareHave[shareCur] = 1;
+            bake.shareDirty[shareCur] = 0;
+            bake.shareChunk = 0xFFFFFFFFu;
+            bake.shareGroup = 0;
+            MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share chunk={} of {} queued at bake batch {} missionReady={}", shareCur, count, bake.batch, missionReady ? 1 : 0);
+        }
+    }
+    if (sunPending) bake.firstGroup = chunkReady ? 0 : bake.firstGroup + groups;
     if (chunkReady) {
         bake.ready[push.chunk] = 1;
-        if (shareOn) bake.shareHave[push.chunk] = 1;
-        if (shareOn) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share chunk={} of {} queued at bake batch {}", push.chunk, count, bake.batch);
         bake.next = (bake.next + 1) % count;
         if (std::all_of(bake.ready.begin(), bake.ready.end(), [](uint8_t ready) { return ready != 0; }))
             MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "bake_complete chunks={} frames={}", count, bake.batch);

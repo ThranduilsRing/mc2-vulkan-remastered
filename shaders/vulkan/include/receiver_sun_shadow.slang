@@ -468,7 +468,7 @@ float rtSunTerrainTreeShadow(float3 worldPos, float3 N, float baked, float weigh
     float stored = terrainTreeShare(worldPos);   // FOLIAGE-LAB S: the share of sun through the real leaves, traced once per map
     if (stored >= 0.0) {
         nearShadow = min(terrainAndProps, lerp(sunShadowFloor(0.4), 1.0, stored));
-    } else if (terrainAndProps > sunShadowFloor(0.4)) {
+    } else if (terrainAndProps > sunShadowFloor(0.4) && (sunParams.sunTreesPresent & 8u) == 0u) {   // bit 3: stored mode, an untraced chunk shows no tree shadow instead of tracing
         float3 sun = normalize(moverFrame.sun.xyz);
         float rayEnd = max(512.0, 2.0 * span / max(length(sun.xy), 0.01));
         // Exact: a ray above the tallest tree top (sway included) cannot hit a tree.
