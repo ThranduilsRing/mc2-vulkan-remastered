@@ -33,7 +33,7 @@ TEST_CASE("revert restores earlier moves on failure and removes the sidecars on 
     const auto failedRemove = MissionDocument::revertOverride(fit);
     const auto backup = fs::path(fit.string() + ".revert-backup");
     REQUIRE_FALSE(failedRemove);
-    CHECK(failedRemove.error().field == "revert" && failedRemove.error().reason.find(backup.filename().string()) != std::string::npos);
+    CHECK(failedRemove.error().field == "revert_cleanup" && failedRemove.error().reason.find(backup.filename().string()) != std::string::npos);
     CHECK(fs::exists(backup));
     for (const auto& path : {pak, ai, specials}) CHECK_FALSE(fs::exists(path.string() + ".revert-backup"));
     fs::permissions(backup, fs::perms::owner_write, fs::perm_options::add);
