@@ -144,7 +144,7 @@ long LogisticsData::updateAvailability()
 
 	for (auto & component : components)
 	{
-		if ( available[component.getID()] || bAll )
+		if ( (component.getID() >= 0 && component.getID() < 255 && available[component.getID()]) || bAll )
 		{
 			if ( !component.isAvailable() )
 				bNewWeapons = true;
@@ -188,7 +188,7 @@ long LogisticsData::updateAvailability()
 		{
 			for (auto & component : components)
 			{
-				if ( available[component.getID()] && !component.isAvailable() )
+				if ( component.getID() >= 0 && component.getID() < 255 && available[component.getID()] && !component.isAvailable() )
 				{
 					bNewWeapons = true;
 					component.setAvailable( 1 );
@@ -199,7 +199,7 @@ long LogisticsData::updateAvailability()
 
 	for (auto & component : components)
 	{
-		if ( !available[component.getID()]  )
+		if ( component.getID() < 0 || component.getID() >= 255 || !available[component.getID()]  )
 		{
 			component.setAvailable( 0 );
 		}
