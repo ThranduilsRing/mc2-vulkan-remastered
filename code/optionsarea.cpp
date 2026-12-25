@@ -1100,7 +1100,7 @@ void OptionsGraphics::drawPanel()
 						endRow();
 					}
 					beginRow("Gamepad", "Puts every pad button back to its shipped action.");
-					if (ImGui::Button("DEFAULT", ImVec2(colW - labelW, 0.f)))
+					if (ImGui::Button("RESET PAD", ImVec2(colW - labelW, 0.f)))
 					{
 						gpad::g_bindings = gpad::kDefaultBindings;
 						prefs.gamepadBindings[0] = '\0';
