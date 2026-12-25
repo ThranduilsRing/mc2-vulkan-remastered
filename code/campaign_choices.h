@@ -24,13 +24,9 @@ struct Campaign {
 };
 struct UnitBox { std::string name, help; std::vector<std::string> packs; };
 
-// A campaign of MechCommander 1 or MechWarrior 4, by its pack id or its campaign_group: no MC2 mech pack belongs in it.
+// A campaign of MechCommander 1 or MechWarrior 4: the exact pack id (mc1_campaign, mw4_campaign) or campaign_group written by the converters; no MC2 mech pack belongs in it.
 inline bool otherGameCampaign(std::string_view id, std::string_view group) {
-    auto low = [](std::string_view t) { std::string r(t); for (char& ch : r) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch))); return r; };
-    for (const auto& t : {low(id), low(group)})
-        for (const char* k : {"mc1", "mw4", "mechcommander 1", "mechcommander1", "mechwarrior 4", "mechwarrior4"})
-            if (t.find(k) != std::string::npos) return true;
-    return false;
+    return id == "mc1_campaign" || id == "mw4_campaign" || group == "MechCommander 1" || group == "MechWarrior 4";
 }
 inline bool mc2MechPack(std::string_view id) { return id == "compat-core" || mc2::mods::compatBase(id); }
 inline bool barred(const Campaign& c, std::string_view id) { return c.otherGame && mc2MechPack(id) && !c.needs.contains(std::string(id)); }
