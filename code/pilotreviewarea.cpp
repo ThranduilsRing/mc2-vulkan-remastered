@@ -22,6 +22,8 @@ SalvageMechArea.cpp			: Implementation of the SalvageMechArea component.
 #include "Gates/gate.h"
 #include "mc2fmt.h"
 #include <gameos.hpp>	// CharUpper
+#include "../GuiRuntime/GuiRuntime.h"
+#include <algorithm>
 #include <ranges>
 #include <span>
 
@@ -218,6 +220,7 @@ void PilotReviewScreen::init(FitIniFile* file)
 				bJustPromoted = true;
 		}
 	}
+	pilotListBox.setScrollPos( 0 );
 
 	entryAnim.initWithBlockName( file, "PilotAreaBeginAnimation" );
 	entryAnim.begin();
@@ -531,6 +534,8 @@ long PilotListBox::AddItem( std::unique_ptr<aListItem> ownedItem )
 {
 	aListItem* add = ownedItem.get();
 	bDone= 0;
+	if ( firstPilot < 0 && dynamic_cast<PilotListItem*>( add ) )
+		firstPilot = itemCount;
 	DeadPilotListItem* pItem = dynamic_cast< DeadPilotListItem* >(  add );
 	if ( pItem )
 	{
@@ -660,7 +665,7 @@ void PilotListBox::update()
 				if ( item )
 				{
 					float itemTop = item->globalY();
-					if ( itemTop  > bottom() - 3 * height() / 4 && !newScroll )
+					if ( itemTop  > bottom() - 3 * height() / 4 && !newScroll && curItem != firstPilot )
 					{
 						// need to scroll
 						oldScroll = scrollBar->GetScrollPos();
@@ -708,6 +713,7 @@ PilotListBox::PilotListBox()
 	scrollTime = 0.f;
 	oldScroll = 0.f;
 	newScroll = 0.f;
+	firstPilot = -1;
 	topSkip = 2.f;
 	bDone = 0;
 
@@ -1211,6 +1217,13 @@ void PilotPromotionArea::init( FitIniFile& file )
 	file.seekBlock( "SkillSelectionAnimation" );
 	selSkillAnim.init(&file, "" );
 
+	if ( areaRight.textCount > 0 )
+	{
+		chooseSkillText = areaRight.textObjects[0];
+		chooseSkillText.setText( "Choose a skill" );
+		chooseSkillText.moveTo( 385, 492 );
+		chooseSkillText.showGUIWindow( true );
+	}
 	pilot = nullptr;
 }
 
@@ -1225,11 +1238,45 @@ void PilotPromotionArea::render()
 		yOffset = leftExitInfo.getYDelta();
 	}
 
-	
+	// Place the 800x600 page like the pages between missions: uniform scale, centred in the UI canvas.
+	float pageS = 1.0f, pageOX = 0.0f, pageOY = 0.0f;
+	bool bridged = false;
+	{
+		float dw = 0.0f, dh = 0.0f;
+		int bx = 0, by = 0, bw = 0, bh = 0;
+		if ( GuiRuntime::GetDisplaySize( dw, dh ) && dw > 0.0f && dh > 0.0f && GuiRuntime::IsReadyForUiText() )
+		{
+			gos_ComputeUiCanvasBox( static_cast<int>( dw ), static_cast<int>( dh ), &bx, &by, &bw, &bh );
+			const float cw = static_cast<float>( bw > 0 ? bw : dw ), ch = static_cast<float>( bh > 0 ? bh : dh );
+			pageS = std::min( cw / 800.0f, ch / 600.0f );
+			pageOX = static_cast<float>( bx ) + ( cw - 800.0f * pageS ) * 0.5f;
+			pageOY = static_cast<float>( by ) + ( ch - 600.0f * pageS ) * 0.5f;
+			if ( pageS > 0.0f )
+			{
+				bridged = true;
+				aObject::beginGuiBridge( pageS, pageS, pageOX, pageOY );
+				aObject::beginTextBridge( pageS, pageS, 1.0f, pageOX, pageOY );
+			}
+		}
+	}
+
 	areaLeft.render(xOffset, yOffset );
 
-	pilotIcon->render( areaLeft.rects[3].left() + xOffset + 1, areaLeft.rects[3].top() + yOffset + 1,
-		areaLeft.rects[3].right() + xOffset - 1, areaLeft.rects[3].bottom() + yOffset - 1);
+	if ( pilotIcon )
+	{
+		const long l = areaLeft.rects[3].left() + xOffset + 1, t = areaLeft.rects[3].top() + yOffset + 1;
+		const long r = areaLeft.rects[3].right() + xOffset - 1, b = areaLeft.rects[3].bottom() + yOffset - 1;
+		uint64_t tex = 0;
+		float u0 = 0.0f, v0 = 0.0f, u1 = 0.0f, v1 = 0.0f;
+		if ( bridged )
+		{
+			if ( pilotIcon->getTexUV( tex, u0, v0, u1, v1 ) )
+				GuiRuntime::DrawUiImage( tex, pageOX + static_cast<float>( l ) * pageS, pageOY + static_cast<float>( t ) * pageS,
+					static_cast<float>( r - l ) * pageS, static_cast<float>( b - t ) * pageS, u0, v0, u1, v1, 0xffffffffu );
+		}
+		else
+			pilotIcon->render( l, t, r, b );
+	}
 
 	for (auto & attributeMeter : attributeMeters)
 		attributeMeter.render( xOffset, yOffset );
@@ -1245,13 +1292,27 @@ void PilotPromotionArea::render()
 	}
 
 	skillListBox.move( xOffset, yOffset );
-	skillListBox.setColor( 0xff000000, 0 );
+	if ( bridged )
+	{
+		GuiRuntime::DrawUiRect( pageOX + skillListBox.x() * pageS, pageOY + skillListBox.y() * pageS,
+			skillListBox.width() * pageS, skillListBox.height() * pageS, 0xff000000, true );
+		skillListBox.setColor( 0x00000000, 0 );   // aListBox's own quad is raw gos; the background is drawn above instead
+	}
+	else
+		skillListBox.setColor( 0xff000000, 0 );
 	skillListBox.render();
 	skillListBox.move( -xOffset, -yOffset );
 
 
 	areaRight.render(xOffset, yOffset);
+	if ( areaRight.buttonCount > 0 && !areaRight.buttons[0].isEnabled() && !chooseSkillText.text.empty() )
+		chooseSkillText.render( xOffset, yOffset );
 
+	if ( bridged )
+	{
+		aObject::endTextBridge();
+		aObject::endGuiBridge();
+	}
 }
 
 void PilotPromotionArea::update()
