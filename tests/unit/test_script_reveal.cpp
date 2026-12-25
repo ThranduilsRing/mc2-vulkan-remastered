@@ -10,9 +10,14 @@ TEST_CASE("script reveal: radius <= 10 never probes and each cell probes once pe
 	CHECK(cells.claim(1, 2));
 	CHECK_FALSE(cells.claim(1, 2));
 	CHECK(cells.claim(1, 3));
-	cells.observeTime(20.0f);
-	cells.observeTime(25.0f);
-	CHECK_FALSE(cells.claim(1, 2));
-	cells.observeTime(7.0f);
+}
+
+TEST_CASE("script reveal: a new mission probes a cell again whatever the scenario time") {
+	script_reveal::beginMission();
+	auto& cells = script_reveal::missionProbeCells();
 	CHECK(cells.claim(1, 2));
+	CHECK_FALSE(cells.claim(1, 2));
+	script_reveal::beginMission();
+	CHECK(cells.claim(1, 2));
+	script_reveal::beginMission();
 }

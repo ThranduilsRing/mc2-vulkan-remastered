@@ -19,6 +19,7 @@
 #include "tacmap.h"
 #include "mission_commander_team.h"
 #include "mission_init_caps.h"
+#include "script_reveal.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include <algorithm>
 #include <new>
@@ -63,6 +64,7 @@ static bool devShellSimSpeed(mc2::czstring paramsJson,
 void Mission::initPrologue(MissionInitFrame& f) {
 	auto& missionName = f.missionName;
 	mission_phase_begin();
+	script_reveal::beginMission();
 	mc2::stance::clearAll();	// stances belong to the mission that set them (a save restores its own in applySaveSections)
 
 	// SIM-SPEED-BUTTON-1: HUD-set sim speed is scoped to the mission that set

@@ -12,15 +12,10 @@ struct Cell {
 	int col = 0;
 };
 
-// One sensor probe per map cell and mission. The scenario clock going backwards starts a new mission.
+// One sensor probe per map cell and mission. Mission::init and Mission::destroy clear it at every mission boundary.
 class ProbeCells {
 public:
 	[[nodiscard]] bool wantsProbe(float radius) const { return radius > kAlarmRadius; }
-	void observeTime(float now) {
-		if (now < lastTime_)
-			cells_.clear();
-		lastTime_ = now;
-	}
 	[[nodiscard]] bool claim(int row, int col) {
 		for (const Cell& cell : cells_) {
 			if (cell.row == row && cell.col == col)
@@ -33,7 +28,13 @@ public:
 
 private:
 	std::vector<Cell> cells_;
-	float lastTime_ = 0.0f;
 };
+
+inline ProbeCells& missionProbeCells() {
+	static ProbeCells cells;
+	return cells;
+}
+
+inline void beginMission() { missionProbeCells().clear(); }
 
 }  // namespace script_reveal

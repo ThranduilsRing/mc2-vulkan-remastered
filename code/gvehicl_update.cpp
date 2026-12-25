@@ -641,14 +641,15 @@ void GroundVehicle::applyAppearancePush (void)
 	pushPresented = pushSerial;
 
 	auto* objectAppearance = static_cast<ObjectAppearance*>(appearance);
+	const MechWarriorPtr pilot = getPilot();
 	if ( Team::home == getTeam() )
-		objectAppearance->pilotNameID = getPilot()->descID;
+		objectAppearance->pilotNameID = pilot ? pilot->descID : IDS_NOPILOT;
 	else if ( MPlayer )
 	{
 		strcpy( objectAppearance->pilotName, (commanderId > -1) ? MPlayer->playerInfo[commanderId].name : " " );
 	}
 	else
-		objectAppearance->pilotNameID = getPilot()->descID;
+		objectAppearance->pilotNameID = pilot ? pilot->descID : IDS_NOPILOT;
 	if (gvPush.noPilot)
 		objectAppearance->pilotNameID = IDS_NOPILOT;
 

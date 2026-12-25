@@ -1228,7 +1228,9 @@ float maxRear, curRear, armorRear, maxTurret, curTurret, armorTurret, armorEffec
 			1.0,0.95f,0.85f,0.75f,0.50f,0.30f,0.00
 		};
 		
-		pilotEffect = pilotWoundTable[float2long(getPilot()->getWounds())];
+		pilotEffect = 1.0f;
+		if (MechWarriorPtr pilot = getPilot())
+			pilotEffect = pilotWoundTable[std::clamp(static_cast<long>(pilot->getWounds()), 0L, 6L)];
 		
 
 		result = weaponEffect * armorEffect * pilotEffect * extraEffect;
