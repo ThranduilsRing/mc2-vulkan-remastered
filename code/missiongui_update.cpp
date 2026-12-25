@@ -1219,10 +1219,7 @@ void MissionInterfaceManager::update (void)
 			{
 				MoverPtr m = ObjectManager->getMover( i );
 				if ( !m || !m->getExists() || m->isDestroyed() ) { s_autoBar[i] = 0; continue; }
-				bool damaged = false;
-				for ( int a = 0; a < std::min<int>( m->numArmorLocations, MAX_MOVER_ARMOR_LOCATIONS ); a++ )
-					damaged = damaged || m->armor[a].curArmor < static_cast<float>( m->armor[a].maxArmor );
-				const bool want = mc2::healthbars::showUnitBar(healthBarMode, damaged);
+				const bool want = mc2::healthbars::showUnitBar(healthBarMode, moverBelowFullArmor( m ));
 				if ( want ) { m->setDrawBars(true); s_autoBar[i] = 1; }
 				else if ( s_autoBar[i] ) { if ( !m->getSelected() ) m->setDrawBars(false); s_autoBar[i] = 0; }
 			}
