@@ -2359,8 +2359,8 @@ void LogisticsAcceptVariantDialog::render()
 
 	else if ( exitAnim.isAnimating() && !exitAnim.isDone() )
 	{
-		float time = enterAnim.getCurrentTime();
-		float endTime = enterAnim.getMaxTime();
+		float time = exitAnim.getCurrentTime();
+		float endTime = exitAnim.getMaxTime();
 		if ( endTime )
 		{
 			color = interpolateColor( 0x7f000000, 0x00000000, time/endTime );
@@ -2383,8 +2383,8 @@ void LogisticsAcceptVariantDialog::render()
 	}
 	else if ( exitAnim.isAnimating() )
 	{
-		xOffset = enterAnim.getXDelta();
-		yOffset = enterAnim.getYDelta();
+		xOffset = exitAnim.getXDelta();
+		yOffset = exitAnim.getYDelta();
 
 		if ( exitAnim.isDone() )
 			bDone = true;
