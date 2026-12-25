@@ -184,8 +184,14 @@ std::expected<void, LoadError> MissionDocument::revertOverride(const std::filesy
         return std::unexpected(LoadError{"revert", restored ? reason : reason + " (restore .revert-backup files)", 0});
     }
 
-    for (i = 0; i < files.size(); ++i)
-        if (moved[i]) std::filesystem::remove(backups[i], error);
+    std::optional<LoadError> removeError;
+    for (i = 0; i < files.size(); ++i) {
+        if (!moved[i]) continue;
+        error.clear();
+        if (!std::filesystem::remove(backups[i], error) && !removeError)
+            removeError = LoadError{"revert", "Could not remove backup " + pathText(backups[i]) + ": " + error.message(), 0};
+    }
+    if (removeError) return std::unexpected(std::move(*removeError));
     return {};
 }
 
