@@ -8,6 +8,8 @@
 #include "mc2_diag_verbose.h"
 #include "Gates/gate.h"
 #include "gos_cull_freeze.h"
+#include "gos_smoke.h"
+#include "vulkan_context.h"
 #include <gameos.hpp>
 #include <cstdio>
 
@@ -17,8 +19,13 @@ bool compute_isEnabled() { return mc2::gate::get<"MC2_GPU_CULL">(); }
 bool compute_init() {
     compute_shutdown();
     if (!compute_isEnabled() || !substrate_isEnabled() || !readback_isEnabled()) return true;
+    // --headless has no window and no Vulkan device by design: there is nothing to cull on, and no player can be in this state.
+    if (SmokeMode::state().headless && !mc2vk::engineVulkanContextValid()) {
+        MC2_DIAGF("[GPU_CULL v2] event=compute_skipped reason=headless_no_device\n");
+        return true;
+    }
     if (!nativeCullInit(substrate_capacity())) {
-        STOP(("[GPU_CULL] native Vulkan actor visibility initialization/selftest failed"));
+        STOP(("[GPU_CULL] native Vulkan actor visibility initialization/selftest failed (see the [GPU_CULL v2] event=init_failed line above)"));
         return false;
     }
     initialized=true; frame=summaries=0;

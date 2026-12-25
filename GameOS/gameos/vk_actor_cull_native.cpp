@@ -101,7 +101,8 @@ NativeCull* state() {
 }
 namespace { bool selftestNative(); }
 bool nativeCullInit(uint32_t capacity) {
-    if (!mc2vk::engineVulkanContextValid()) return false;
+#define CULL_FAIL(step, fmt, ...) do { std::printf("[GPU_CULL v2] event=init_failed step=" step " " fmt, __VA_ARGS__); std::printf("\n"); std::fflush(stdout); return false; } while(0)
+    if (!mc2vk::engineVulkanContextValid()) CULL_FAIL("no_vulkan_context","capacity=%u",capacity);
     nativeCullShutdown();
     auto& ctx=mc2vk::getOrCreateEngineVulkanContext();
     {   // vk_actor_cull.comp.slang uses WaveActiveCountBits + WaveIsFirstLane in compute
@@ -109,12 +110,13 @@ bool nativeCullInit(uint32_t capacity) {
         VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,&sg};
         vkGetPhysicalDeviceProperties2(ctx.physicalDevice(),&p2);
         const VkSubgroupFeatureFlags need=VK_SUBGROUP_FEATURE_BASIC_BIT|VK_SUBGROUP_FEATURE_BALLOT_BIT;
-        if (!(sg.supportedStages&VK_SHADER_STAGE_COMPUTE_BIT)||(sg.supportedOperations&need)!=need) return false;
+        if (!(sg.supportedStages&VK_SHADER_STAGE_COMPUTE_BIT)||(sg.supportedOperations&need)!=need)
+            CULL_FAIL("subgroup","stages=0x%x ops=0x%x need=0x%x",(unsigned)sg.supportedStages,(unsigned)sg.supportedOperations,(unsigned)need);
     }
     auto owner=std::make_unique<NativeCull>();
-    if (!owner->init(ctx,capacity)) return false;
+    if (!owner->init(ctx,capacity)) CULL_FAIL("buffers_or_pipeline","capacity=%u",capacity);
     ctx.islandSlot(mc2vk::IslandSlot::ActorCull)=std::move(owner);
-    if (!selftestNative()) { nativeCullShutdown(); return false; }
+    if (!selftestNative()) { nativeCullShutdown(); CULL_FAIL("selftest","capacity=%u (details in the event=selftest_failed line)",capacity); }
     state()->lastDispatchNs.reset(); state()->readySamples=0;
     for (auto& slot:state()->slots) slot.submitted=false;
     return true;
@@ -220,18 +222,22 @@ bool selftestNative() {
             const uint32_t count=(std::min)(capacity,static_cast<uint32_t>(records.size())-first);
             const uint32_t frame=0xa100u+checked;
             if (nativeCullSubmit(0,{records.data()+first,count},matrix,0.08f,frame)!=NativeCullSubmit::Submitted ||
-                !ctx.wait(state()->slots[0].ticket,5ull*1000*1000*1000,"actorCull_selftest")) return false;
+                !ctx.wait(state()->slots[0].ticket,5ull*1000*1000*1000,"actorCull_selftest")) {
+                std::printf("[GPU_CULL v2] event=selftest_failed step=submit_or_wait first=%u count=%u\n",first,count); return false; }
             NativeCullHeader header{}; uint32_t copied=0;
             std::vector<uint8_t> bits(count);
             std::vector<uint32_t> ids(count);
-            if (!nativeCullPoll(0,header,copied,bits,ids) || copied!=count || header.frame!=frame) return false;
+            if (!nativeCullPoll(0,header,copied,bits,ids) || copied!=count || header.frame!=frame) {
+                std::printf("[GPU_CULL v2] event=selftest_failed step=readback copied=%u count=%u header_frame=0x%x want_frame=0x%x\n",copied,count,header.frame,frame); return false; }
             uint32_t visible=0;
             for (uint32_t i=0;i<count;++i) {
-                if (bits[i]!=expected[first+i] || ids[i]!=records[first+i].actorId) return false;
+                if (bits[i]!=expected[first+i] || ids[i]!=records[first+i].actorId) {
+                    std::printf("[GPU_CULL v2] event=selftest_failed step=predicate index=%u got=%u want=%u id=%u want_id=%u\n",first+i,(unsigned)bits[i],expected[first+i],ids[i],records[first+i].actorId); return false; }
                 visible+=bits[i]; ++checked;
             }
-            if (header.visible!=visible || header.culled!=count-visible) return false;
-            if (count==records.size() && (header.visible!=expectedVisible || header.dilated!=dilated)) return false;
+            if (header.visible!=visible || header.culled!=count-visible ||
+                (count==records.size() && (header.visible!=expectedVisible || header.dilated!=dilated))) {
+                std::printf("[GPU_CULL v2] event=selftest_failed step=counts visible=%u/%u culled=%u dilated=%u/%u\n",header.visible,visible,header.culled,header.dilated,dilated); return false; }
             first+=count;
         }
         return true;
