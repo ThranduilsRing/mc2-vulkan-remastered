@@ -130,8 +130,13 @@ TEST_CASE("menu focus/one owner: parent and tab page share one ring through rout
     if (mf::ownsEnter(&tabPage)) actions += mf::activation(cf, true, false) >= 0;
     if (mf::ownsEnter(&parent)) actions += mf::activation(pf, true, false) >= 0;
     CHECK(actions == 1);
-    mf::setGroup(&parent, &tabPage, false);
+    // a tab selected by the parent's Enter: the new page keeps a stale focus of its own, which the group clears before it can act
+    int otherPage = 0;
+    mf::setGroup(&parent, &otherPage, true);
     CHECK_FALSE(mf::inGroup(&tabPage));
+    CHECK(mf::route(&otherPage, page, 1, K::None) == -1);
+    mf::setGroup(&parent, &tabPage, false);
+    CHECK_FALSE(mf::inGroup(&otherPage));
     CHECK(mf::route(&tabPage, page, -1, K::Next) == 0);   // a lone page moves as before
 }
 
