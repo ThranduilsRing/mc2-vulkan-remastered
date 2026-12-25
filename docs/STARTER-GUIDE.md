@@ -13,7 +13,7 @@ playing, and is honest about what works and what isn't fully verified yet.
   and the update from the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest).
   Extract the base zips into one empty folder, then the update last. The result contains `mc2.exe`, `data/`,
   `mods/`, and `shaders/`.
-- Windows 64-bit only for 0.2.0; Linux and macOS stay on 0.1.4. A GPU and current driver supporting **Vulkan 1.2** with the required
+- Windows 64-bit; experimental packages for Linux and Apple Silicon Macs are on the release page. A GPU and current driver supporting **Vulkan 1.2** with the required
   features (see the Requirements section of RELEASE_README.md) are needed; there is no
   OpenGL fallback.
 - Unzip somewhere with a real path (avoid OneDrive/temp). The folder is self-contained.
