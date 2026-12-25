@@ -38,7 +38,7 @@ mc2::guiinput::VerbsState s_verbs;
 std::vector<long>& s_pinned = s_verbs.pinned;   // select-object targets that are not movers (`select-object add <id>` keeps several); flags are re-asserted each frame (extract clears them)
 
 using mc2::guiinput::WalkLeg;
-WalkLeg s_walk;
+WalkLeg& s_walk = s_verbs.walk;
 
 constexpr uint32_t kWalkFrameCap = 6000;   // a leg that never arrives still turns around
 
