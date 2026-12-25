@@ -605,8 +605,10 @@ void Mission::initTeamsAndCommanders(MissionLoadType loadType, glm::vec3* dropZo
 					// Since dropZoneList is not NULL, we know this was not started
 					// from the command-line...
 					long origCommanderID = commanderID;
-					commanderID = commandersToLoad[origCommanderID][0];
-					teamID = commandersToLoad[origCommanderID][1];
+					if (origCommanderID >= 0 && origCommanderID < MAX_COMMANDERS) {
+						commanderID = commandersToLoad[origCommanderID][0];
+						teamID = commandersToLoad[origCommanderID][1];
+					}
 				}
 
 				// MC2_VERIFY reclassified from gosASSERT (slice MC2-VERIFY-LIVE-1):
