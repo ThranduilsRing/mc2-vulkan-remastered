@@ -4,6 +4,7 @@
 //===========================================================================//
 
 #include"abutton.h"
+#include "../GuiRuntime/GuiRuntime.h"
 #include "../mclib/texture_assets.h"
 #include"afont.h"
 #include"mclib.h"
@@ -11,6 +12,7 @@
 #include"platform_windows.h"
 #include"soundsys.h"
 #include "../GameOS/gameos/gos_profiler.h"
+#include <algorithm>
 
 #include "sound.h"
 
@@ -142,6 +144,32 @@ void aButton::render()
 {
 	if ( state != HIDDEN )
 	{
+		float bSx = 1.f, bSy = 1.f, bOx = 0.f, bOy = 0.f;
+		if ( aObject::getGuiBridgeTransform( bSx, bSy, bOx, bOy ) )
+		{
+			aObject::render();
+			if ( data.textID && data.textFont )
+			{
+				char buffer[256];
+				cLoadString( data.textID, buffer, 256 );
+				long px = data.textSize < 0 ? -data.textSize : data.textSize;
+				if ( px < 6 ) px = 14;
+				const int fs = std::max( 6, static_cast<int>( static_cast<float>( px ) * bSy + 0.5f ) );
+				const float x = data.textRect.left * bSx + bOx, y = data.textRect.top * bSy + bOy;
+				const float w = ( data.textRect.right - data.textRect.left ) * bSx, h = ( data.textRect.bottom - data.textRect.top ) * bSy;
+				const int align = data.textAlign < 1 ? 0 : data.textAlign > 2 ? 2 : static_cast<int>( data.textAlign );
+				GuiRuntime::DrawUiText( x, y, w, h, buffer, data.textColors[state], fs, align, "Agency Regular" );
+				if ( data.outlineText )
+					drawEmptyRect( data.textRect, data.textColors[state], data.textColors[state] );
+			}
+			if ( data.outline )
+			{
+				GUI_RECT tmp = { static_cast<long>( location[0].x ), static_cast<long>( location[0].y ),
+					static_cast<long>( location[2].x ), static_cast<long>( location[2].y ) };
+				drawEmptyRect( tmp, location[0].argb, location[0].argb );
+			}
+			return;
+		}
 		if ( textureHandle )
 		{
 			unsigned long gosID = mc2::textures::sourceId( textureHandle );

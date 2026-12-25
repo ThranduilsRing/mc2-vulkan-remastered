@@ -42,6 +42,7 @@ private:
 	int			curItem;
 	long		oldScroll;
 	long		newScroll;
+	long		firstPilot;
 	float		scrollTime;
 	bool		bDone;
 };
@@ -216,6 +217,7 @@ private:
 
 	aListBox		skillListBox;
 	PilotIcon*		pilotIcon;
+	aText			chooseSkillText;
 	aAnimation		selSkillAnim;
 	long			lastCheck;
 
