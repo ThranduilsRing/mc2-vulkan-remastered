@@ -45,6 +45,7 @@ G("MC2_ASYNC_COMPUTE", Bool, false, "vk", "", "Open a second low-priority queue 
 G("MC2_TREE_FINE_MILLI", Int, 0, "props", "", "FOLIAGE-LAB S: cell size in thousandths of a wu of the dense fine tree-shadow patch (1250, 625); 0 = off. Needs MC2_TREE_STORED_SHADOW and MC2_ASYNC_COMPUTE.", verified),
 G("MC2_TREE_FINE_CX", Int, 0, "props", "", "FOLIAGE-LAB S: world x of the fine patch centre (1500 wu square).", verified),
 G("MC2_TREE_FINE_CY", Int, 0, "props", "", "FOLIAGE-LAB S: world y of the fine patch centre.", verified),
+G("MC2_TREE_SUN_RADIUS_X100", Int, -1, "props", "", "FOLIAGE-LAB S: lab tree-shadow sun disc radius, 0.01 deg: -1 = baked-building 1.5, 0 = hard ray, 27/75/150.", verified),
 G("MC2_TREE_STORED_TILE", Int, 1, "props", "", "FOLIAGE-LAB S: row groups of the stored tree share traced per frame while playing (1 = about 2-3 ms GPU); 32 behind the loading screen.", verified),
 // history: docs/gate-history.md#MC2_UI_COMMAND_FILE
 G("MC2_UI_COMMAND_FILE", String, "", "code", "", "UI-COMMAND-CHANNEL-1 + GAMEPLAY-DRIVER-1/2: =<path> polls that file once per frame (MissionInterfaceManager::update) and executes its lines as commands.", passthrough | registry(Trace, "MC2_TRACE_UI_COMMAND_FILE", -1, false) | verified),

@@ -309,6 +309,18 @@ float rtSunTreeVisibility(float3 origin, float3 dir, float rayEnd) {
     float v = (sunParams.sunTreesPresent & 1u) != 0u ? rtSunTreeVisibilityLeaves(origin, dir, rayEnd) : 1.0;
     return v > 0.0 ? v * rtTreeTetTransmittance(origin, dir, rayEnd) : 0.0;
 }
+// FOLIAGE-LAB S: k-th of K directions over the sun disc (golden angle, equal area); tanR = tan of the disc's half angle (sunParams.sunTreesPresent bits 8..23, 0.01 deg).
+float3 rtSunDiscDir(float3 sun, float tanR, int k, int K) {
+    float3 t = normalize(cross(sun, abs(sun.z) < 0.99 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0)));
+    float3 b = cross(sun, t);
+    float r = sqrt((float(k) + 0.5) / float(K)) * tanR;
+    float a = float(k) * 2.39996323;
+    return normalize(sun + (t * cos(a) + b * sin(a)) * r);
+}
+float rtSunRadiusTan() {
+    uint r = (sunParams.sunTreesPresent >> 8u) & 0xFFFFu;
+    return r == 0u ? 0.0 : tan(radians(float(r) * 0.01));
+}
 float rtSunTreeVisibilityLeaves(float3 origin, float3 dir, float rayEnd) {
     RayDesc ray = { origin, 0.5, dir, rayEnd };
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;

@@ -71,6 +71,8 @@
 #include "Gates/own/MC2_TREE_REF_RAY.h"
 #include "Gates/own/MC2_TREE_STORED_SHADOW.h"
 #include "Gates/own/MC2_TREE_STORED_TILE.h"
+#include "Gates/own/MC2_TREE_SUN_RADIUS_X100.h"
+#include "shadow_bake_math.h"
 #include "Gates/own/MC2_TREE_FINE_MILLI.h"
 #include "Gates/own/MC2_TREE_FINE_CX.h"
 #include "Gates/own/MC2_TREE_FINE_CY.h"
@@ -85,6 +87,12 @@ constexpr uint32_t kNoRow = ~0u;
 constexpr uint32_t kMatWaitCalls = 120;        // updateProps calls a new type waits for the colour-prop material feed before building without materials
 constexpr uint32_t kMatProbeWaitCalls = 600;   // MC2_VK_RT_SELFTEST: calls the material probe waits for the island's albedo arrays before it FAILs
 constexpr VkBufferUsageFlags kStorage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+// FOLIAGE-LAB S: the sun disc radius (0.01 deg) the lab tree shadows are traced with; 0 = one hard ray, also the value outside the lab gates.
+static uint32_t treeSunRadius100() {
+    if (!mc2::gate::get<"MC2_TREE_STORED_SHADOW">() && !mc2::gate::get<"MC2_TREE_REF_RAY">()) return 0;
+    const int g = mc2::gate::get<"MC2_TREE_SUN_RADIUS_X100">();
+    return g >= 0 ? static_cast<uint32_t>(std::min(g, 600)) : static_cast<uint32_t>(std::lround(mc2shadow::kSunAngularRadiusDeg * 100.0f));
+}
 constexpr uint32_t kSunChunkQuads = 20, kSunChunkSamples = 1025, kSunHeaderWords = 7;
 constexpr uint32_t kSunChunkCells = (kSunChunkSamples - 1) * (kSunChunkSamples - 1);   // one 32-bit cell word per cell (rt_terrain_sun_cache.glsl)
 constexpr uint32_t kSunCellGroups = (kSunChunkSamples - 1) / 8;
@@ -1509,7 +1517,7 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     const uint32_t tetPresent = s.tlas && !s.tetSlotOfType.empty() && mc2::options::current().rtTreeShadows ? (mc2::gate::get<"MC2_TREE_CARD_SHADOW">() ? 6u : 2u) : 0u;
     const uint32_t storedBit = mc2::gate::get<"MC2_TREE_STORED_SHADOW">() ? 8u : 0u;   // FOLIAGE-LAB S: stored share mode, terrain never traces the tree ray itself   // bit 1 of sunTreesPresent: the tet canopy proxies
     const std::array<uint32_t, 9> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
-        std::bit_cast<uint32_t>(sway), treesPresent | tetPresent | storedBit, lampShadows ? 1u : 0u, lampMoverMask, std::bit_cast<uint32_t>(treeTopZ(s))};
+        std::bit_cast<uint32_t>(sway), treesPresent | tetPresent | storedBit | (treeSunRadius100() << 8), lampShadows ? 1u : 0u, lampMoverMask, std::bit_cast<uint32_t>(treeTopZ(s))};
     const auto existing = std::find_if(s.sunParams.begin(), s.sunParams.end(),
         [&](const State::SunParamsSlice& entry) { return entry.params == params; });
     FrameAlloc slice;
@@ -1815,7 +1823,7 @@ struct SunBakeRow {
 
 // ---- FOLIAGE-LAB S: the stored tree share on disk (userdata/cache/shadow/tree_share_<key>.bin) ----
 constexpr uint32_t kShareFileMagic = 0x31485354u;   // "TSH1"
-constexpr uint32_t kShareVersion = 2;                // bump when the trace (rays, cell size, layout) changes
+constexpr uint32_t kShareVersion = 3;                // bump when the trace (rays, cell size, layout) changes
 static std::filesystem::path shareCacheFile(uint64_t key) {
     std::array<char, 1024> dir{};
     if (!gos_GetUserDataDirectory(dir)) return {};
@@ -1844,6 +1852,7 @@ static uint64_t shareKeyOf(const State& s, const Mc2TerrainTier1Feed& feed, cons
     mix(head, sizeof(head));
     mix(sun.data(), sizeof(float) * 4);
     mix(&feed.halfMap, sizeof(float));
+    { const uint32_t r100 = treeSunRadius100(); mix(&r100, sizeof(r100)); }
     mix(&terrainHashOf(s, feed), sizeof(uint64_t));   // different terrain -> different file
     uint32_t trees = 0;
     for (const auto& inst : s.staticInst) {
