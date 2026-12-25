@@ -72,7 +72,7 @@ bool MissionResults::beginOwnPage( bool lost )
 		// A campaign whose result page does not settle (MW4) shows it with our pages after it, as after any other win; the end follows.
 		const bool hasPage = pShellScreen != nullptr;
 		pShellScreen.reset();
-		if ( !lost && hasPage ) { begin(); return true; }
+		if ( !lost && hasPage ) { begin(); afterWin = false; return true; }   // closeCampaign() never runs end(), which clears it
 		return false;
 	}
 	shellFrames = 0;
