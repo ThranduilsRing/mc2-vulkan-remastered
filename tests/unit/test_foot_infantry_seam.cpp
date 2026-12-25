@@ -96,8 +96,11 @@ struct LogisticsData {
     void loadReport() {
 #include "foot_load_report.inc"
     }
-    void save(FitIniFile& file) {
+    static constexpr int BAD_WRITE_ERR = -1;
+    bool saveExtra(FitIniFile&) { return true; }   // the campaign extension block has its own test
+    int save(FitIniFile& file) {
 #include "foot_save_inventory.inc"
+        return 0;
     }
     // addMechToInventory's tail (verbatim): a unit recovered in a mission or authored into a quickstart mission joins the force group with its pilot.
     void addRecovered(LogisticsVariant* pVar, int addToForceGroup, LogisticsPilot* pPilot) {

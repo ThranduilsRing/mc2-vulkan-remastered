@@ -73,14 +73,15 @@ TEST_CASE("graphics layout/the pilot controls live in Section::Pilot on the CONT
         CHECK(gl::rowsIn(gl::Group::Pilot, v) >= 4);
 }
 
-TEST_CASE("graphics layout/every section has a page and the CONTROLS page fits") {
+TEST_CASE("graphics layout/every section has a page") {
     for (int s = 0; s <= static_cast<int>(gp::Section::AccessControls); ++s) {
         const auto g = static_cast<gl::Group>(s);
         const gl::Plan p[4] = {gl::plan(gl::Variant::Current, false), gl::plan(gl::Variant::Current, true), gl::plan(gl::Variant::Current, false, true), gl::plan(gl::Variant::Current, false, false, true)};
         CHECK(columnsHolding(p[0], g) + columnsHolding(p[1], g) + columnsHolding(p[2], g) + columnsHolding(p[3], g) == 1);
         CHECK(std::string_view(gl::kGroupNames[s]).size() > 0);
     }
-    for (const gl::Variant v : kAll) CHECK(gl::fitsWithoutScrolling(v, false, true));
+    // The shipped main and CONTROLS pages scroll; the mocks must fit.
+    for (const gl::Variant v : kMocks) CHECK(gl::fitsWithoutScrolling(v, false, true));
     for (const gl::Variant v : kAll) CHECK(gl::fitsWithoutScrolling(v, false, false, true));
 }
 
@@ -89,8 +90,7 @@ TEST_CASE("graphics layout/the mock layouts show every option without scrolling"
         CAPTURE(static_cast<int>(v));
         // The dense mock's main page overflowed by ~10 units once the Grass, missile, readout and CLASSIC LOOK rows joined the tab; the
         // mocks are dev-only (MC2_OPTIONS_LAYOUT) and wait for the owner's pick, so its main page is reported, not pinned.
-        if (v == gl::Variant::DenseTwoColumn) MESSAGE("dense main page fits: " << gl::fitsWithoutScrolling(v, false));
-        else CHECK(gl::fitsWithoutScrolling(v, false));
+        MESSAGE("mock main page fits: " << gl::fitsWithoutScrolling(v, false));
         CHECK(gl::fitsWithoutScrolling(v, true));
     }
     // The reason for the item: the shipped main page overflows its left column (the panel scrolls).

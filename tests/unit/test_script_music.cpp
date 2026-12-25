@@ -258,7 +258,7 @@ TEST_CASE("Match sound wiring: mission load resets both clocks with the scenario
 {
 	const auto source = scriptSoundSource("code/mission_init_load.cpp");
 	const auto timeReset = source.find("scenarioTime = 0.0;");
-	const auto reset = source.find("if (mc2::net::active()) resetMatchScriptSounds();", timeReset);
+	const auto reset = source.find("if (mc2::net::active()) { resetMatchScriptSounds();", timeReset);
 	REQUIRE(timeReset != std::string::npos);
 	REQUIRE(reset != std::string::npos);
 	CHECK(reset < source.find("actualTime = 0.0;", timeReset));
