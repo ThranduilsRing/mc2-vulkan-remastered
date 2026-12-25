@@ -280,6 +280,15 @@ def build_mod(mc1_root: Path, converted: list[Path], pool: Path, stock_root: Pat
               "missions": make_mod_missions(out / "data/missions"),
               "vehicles": ship_vehicle_csvs(out / "data", Install(stock_root), csv_roots),
               "between": between.write(mc1_root, out / "data", list(KEYS), stock_root, mods)}
+    from . import texcheck
+    roots = [Path(stock_root), Path(stock_root) / "paks/stock.mc2pak", Path(stock_root) / "paks/loose.mc2pak", *models]
+    gone = texcheck.missing(out / "data/tgl", roots)
+    if gone and mods:   # a texture only the compatibility packs hold (MCO's Mad Cat skin) goes into this mod
+        report["textures_shipped"] = texcheck.ship(gone, [Path(mods) / m / "mod.mc2pak" for m in ("mco-compat", "mc2x-compat", "compat-core")], out / "data/tgl")
+        gone = texcheck.missing(out / "data/tgl", roots)
+    report["textures_missing"] = gone
+    if report["textures_missing"]:
+        print(f"WARNING: models name textures that neither the mod nor the game has (they draw white): {report['textures_missing']}", flush=True)
     (out / "mod.json").write_text(json.dumps({
         "schema": "mc2-mod/1", "id": "mc1_campaign", "name": "MechCommander 1", "version": "1.0.0", "type": "campaign",
         "author": "FASA Interactive / Microsoft", "campaign_group": "MechCommander 1", "dependencies": [],
