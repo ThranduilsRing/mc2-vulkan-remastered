@@ -5,7 +5,7 @@ Stage 1 (static, POC). Runs the Blender geometry pass, then PIL-converts the
 albedo PNG(s) to the .tga name(s) the MC2 importer derives. Prints the deploy
 recipe at the end (does NOT deploy — copy is a deliberate manual step).
 
-    py -3 build_marauder.py [--weapons] [--scale 1.0] [--dump <BT2018_dump>]
+    py -3 build_marauder.py --dump C:/BattleTech_Dump [--weapons] [--scale 1.0]
 
 Output under ./_out:
     _out/MadCat.glb            -> deploy to <game>/data/tgl/MadCat.glb
@@ -21,7 +21,6 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent / "blender_pipeline"))
 from blender_runner import find_blender_exe, run_blender_script  # noqa: E402
-DEF_DUMP = Path(r"A:/Games/mc2-opengl/BattleTech_2018_Dump")
 
 
 def derive_mc2_tex_name(image_name: str) -> str:
@@ -76,7 +75,7 @@ def main():
     ap.add_argument("--weapons", action="store_true", help="include weapon hardpoints (2nd material)")
     ap.add_argument("--scale", default="1.0")
     ap.add_argument("--max-dim", type=int, default=0, help="downscale albedo to this max edge (0=keep 2048)")
-    ap.add_argument("--dump", default=str(DEF_DUMP))
+    ap.add_argument("--dump", required=True, help="the folder of your own BattleTech export")
     ap.add_argument("--out", default=str(HERE / "_out"))
     args = ap.parse_args()
 
