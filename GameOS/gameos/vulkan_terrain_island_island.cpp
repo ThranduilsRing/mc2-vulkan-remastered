@@ -4,6 +4,7 @@
 #include "vk_island_util.h"
 #include "vk_pipeline_registry.h"
 #include "vk_rt_descriptors.h"
+#include "Gates/own/MC2_TREE_LAB_TERRAIN.h"
 #include "vulkan_terrain_island_internal.h"
 #include "Gates/gate_cold.h"
 #include "Gates/render_options.h"
@@ -461,6 +462,11 @@ void sync_ring_bindings(TerrainIsland* s, uint32_t par, const mc2vk::FrameAlloc&
 // Cache use requires the same Slang family on both main-view pipelines.
 bool terrain_fragments(const auto& load, bool slang, bool sun, bool tryCache,
                        mc2vk::OwnedShaderModule& frag, mc2vk::OwnedShaderModule& sunFrag) {
+    if (mc2::gate::get<"MC2_TREE_LAB_TERRAIN">()) {   // FOLIAGE-LAB S: the Slang receiver fragment carries the tree proxies
+        frag = load("terrain_tier1.frag.spv");
+        if (sun) sunFrag = load("terrain_tier1_rt.frag.spv");
+        return false;
+    }
     if (slang && tryCache) {
         frag = load("terrain_tier1_baked.frag.spv");
         if (sun) sunFrag = load("terrain_tier1_baked_rt.frag.spv");
