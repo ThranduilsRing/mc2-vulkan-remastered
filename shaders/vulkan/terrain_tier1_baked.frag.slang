@@ -205,7 +205,7 @@ float mv_flowAt(float2 w) {
     return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
 }
 // TERRAIN-AMPLIFY-LAB: the stored eroded 4 wu height, plane after the flow plane: [magic][M][-][-][int16 pairs]. Delta in wu.
-struct AmpErode { float2 dn; float lum; float conv; float fade; float h; bool on; };
+struct AmpErode { float2 dn; float lum; float conv; float fade; float h; float ao; bool on; };
 // Catmull-Rom weights and derivative weights for the 4 taps around a cell (t = position inside the cell).
 void mv_crW(float t, out float4 w, out float4 dw) {
     const float t2 = t * t, t3 = t2 * t;
@@ -214,7 +214,7 @@ void mv_crW(float t, out float4 w, out float4 dw) {
 }
 // Smooth (bicubic) height and its gradient from the 4 wu grid: full-strength per-pixel normal, no 32 wu buffer, no blocky bilinear gradient.
 AmpErode mv_erode(float2 w, float fpWu) {
-    AmpErode e; e.dn = float2(0.0); e.lum = 0.0; e.conv = 0.0; e.fade = 0.0; e.h = 0.0; e.on = false;
+    AmpErode e; e.dn = float2(0.0); e.lum = 0.0; e.conv = 0.0; e.fade = 0.0; e.h = 0.0; e.ao = 1.0; e.on = false;
     const int V = int(uT.visualSide);
     const int base = 9 * V * V + (V + 2) * (V + 2) + V * V;
     if (heightsFine[base] < 0.5) return e;
@@ -236,6 +236,12 @@ AmpErode mv_erode(float2 w, float fpWu) {
     // image row grows to the south (-y world): d/dy_world = -d/drow
     const float fade = 1.0 - smoothstep(10.0, 40.0, fpWu);   // only shimmer-sized detail (a pixel over ~10 wu) is faded
     e.fade = fade; e.h = c;
+    if (heightsFine[base + 2] > 0.5) {   // baked hollow darkening (byte per 4 wu point after the int16 pairs), bilinear
+        const int aoBase = base + 4 + (M * M + 1) / 2;
+        float a[4];
+        [unroll] for (int k = 0; k < 4; ++k) { const int2 q = i0 + int2(k & 1, k >> 1); const int ei = q.y * M + q.x; a[k] = float((asuint(heightsFine[aoBase + (ei >> 2)]) >> (8u * uint(ei & 3))) & 255u) * (1.0 / 255.0); }
+        e.ao = lerp(lerp(a[0], a[1], f.x), lerp(a[2], a[3], f.x), f.y);
+    }
     e.dn = -float2(gx, -gy) / 4.0 * fade;                      // gradient convention: -grad h
     float lap[4];
     [unroll] for (int k = 0; k < 4; ++k) { const int i = 1 + (k & 1), j = 1 + (k >> 1); lap[k] = v[j][i - 1] + v[j][i + 1] + v[j - 1][i] + v[j + 1][i] - 4.0 * v[j][i]; }
@@ -663,7 +669,7 @@ void main() {
     const uint ampDbg = asuint(uT._csmPad1) >> 27u;   // MC2_TERRAIN_LAYER_OFF: bits 0-1 layer switches, value >> 2 = terrain debug view (1 triangle normal, 2 material weights, 3 hollow, 4 height difference)
     const uint ampOff = ampDbg & 3u, ampView = ampDbg >> 2u;
     AmpGully ampG; ampG.dn = float2(0.0); ampG.lum = 0.0;
-    AmpErode ampE; ampE.dn = float2(0.0); ampE.lum = 0.0; ampE.conv = 0.0; ampE.fade = 0.0; ampE.h = 0.0; ampE.on = false;
+    AmpErode ampE; ampE.dn = float2(0.0); ampE.lum = 0.0; ampE.conv = 0.0; ampE.fade = 0.0; ampE.h = 0.0; ampE.ao = 1.0; ampE.on = false;
     if (TS_visualMode != 0) { const float2 eDx = ddx(v_worldPos.xy), eDy = ddy(v_worldPos.xy); ampE = mv_erode(v_worldPos.xy, max(length(eDx), length(eDy))); }
     if (ampE.on) {   // rock on steep and convex ground, soil in hollows and fans (same shift as the curvature switch)
         const float steepE = smoothstep(0.10, 0.45, 1.0 - baseNormal.z);
@@ -933,7 +939,7 @@ void main() {
         max(dot(cliffDx.xz, cliffDx.xz), dot(cliffDy.xz, cliffDy.xz)),
         max(dot(cliffDx.xy, cliffDx.xy), dot(cliffDy.xy, cliffDy.xy))))));
     { const float ampKeep = 1.0 - pureConcrete;   // none on concrete
-      const float3 ampMul = (1.0 + ampG.lum * ampKeep) * lerp(float3(1.0), float3(1.07, 1.00, 0.90), saturate(ampDust) * ampKeep);
+      const float3 ampMul = (1.0 + ampG.lum * ampKeep) * lerp(1.0, ampE.ao, ampKeep * ampE.fade) * lerp(float3(1.0), float3(1.07, 1.00, 0.90), saturate(ampDust) * ampKeep);
       baseColor *= ampMul; base *= ampMul; }   // TERRAIN-AMPLIFY-LAB gully shading (zero mean)
     const float3 dvSrcAlbedo = baseColor;   // scene debug views: clay / lighting only shade a constant albedo
     baseColor = dvAlbedo(baseColor);
@@ -1289,7 +1295,7 @@ void main() {
     if (ampView != 0u) {   // TERRAIN-AMPLIFY-LAB debug views (unlit)
         if (ampView == 1u) lit = normalize(cross(ddx(v_worldPos), ddy(v_worldPos))) * float3(1.0, 1.0, -1.0) * 0.5 + 0.5;   // normal of the drawn triangle alone
         else if (ampView == 2u) lit = saturate(materialW.xyz);                                                                  // material weights (rgb = the first three)
-        else if (ampView == 3u) lit = float3(saturate(0.5 + 0.5 * ampE.conv));                                                 // hollow (dark) / convex (light) from the 4 wu heights
+        else if (ampView == 3u) lit = float3(ampE.ao);                                                                           // baked hollow darkening (dark = hollow)
         else if (ampView == 4u) lit = float3(0.5) + float3(saturate(ampE.h / 12.0), 0.0, saturate(-ampE.h / 12.0)) * 0.5;      // height difference new - old (red up, blue down)
     }
     fragColor = float4(lit, 1.0);   // opaque in-place (a=1, NOT premult)
