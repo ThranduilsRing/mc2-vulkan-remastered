@@ -58,3 +58,16 @@ TEST_CASE("commander team: sparse commander gaps are unused identity rows") {
     CHECK_FALSE(unusedIdentity(t, 8, 8, 8));
     CHECK_FALSE(unusedIdentity(t, -1, -1, -1));
 }
+
+TEST_CASE("commander team: a waiting unit goes last in the roster, the rest keep their order") {
+    long ids[] = {7, 1, 2, 3};   // 7 = the Raven, then the bay's 'mechs
+    waitingLast(ids, 4, [](long id) { return id == 7; });
+    CHECK(ids[0] == 1);
+    CHECK(ids[1] == 2);
+    CHECK(ids[2] == 3);
+    CHECK(ids[3] == 7);
+    long one[] = {7, 1};         // a one-'mech drop: the Raven is last, the 'mech is tested
+    waitingLast(one, 2, [](long id) { return id == 7; });
+    CHECK(one[0] == 1);
+    CHECK(one[1] == 7);
+}
