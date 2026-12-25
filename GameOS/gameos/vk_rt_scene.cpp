@@ -145,7 +145,7 @@ struct TerrainSunBake {
     bool asyncLast = false, asyncStale = false, asyncFine = false;
     uint32_t fineGroup = 0;   // dense fine patch: row groups done (over all ray passes)
     uint32_t tileG = 16;   // THE LIMITER: row groups per async tree-bake submit; starts at one (8 rows) and follows the measured GPU time
-    double maxMs = 0.0, sumMs = 0.0;
+    double maxMs = 0.0, sumMs = 0.0, floorMs = 1e9;   // floorMs: the smallest submit seen = the queue's latency floor, not work
     uint32_t subs = 0, overs = 0;
     bool fineDone = false;
     std::chrono::steady_clock::time_point fineT0{};
@@ -2008,10 +2008,13 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     if (bake.asyncValue && ctx->asyncComputeCompleted() >= bake.asyncValue) {   // the async job finished: later graphics work waits on it
         ctx->graphicsWaitAsyncCompute(bake.asyncValue);
         {   // THE LIMITER (every tree bake submit goes through here): measured GPU time sets the next tile; over 50 ms halves it, the target is 15 ms
-            const double ms = ctx->asyncComputeGpuMs(bake.asyncValue);
-            if (ms >= 0.0) {
+            const double raw = ctx->asyncComputeGpuMs(bake.asyncValue);
+            if (raw >= 0.0 && bake.subs >= 2) bake.floorMs = std::min(bake.floorMs, raw);
+            // the submit time minus the queue's own latency floor is the work the tile put on the card
+            const double ms = raw < 0.0 ? raw : (bake.subs >= 2 ? std::max(raw - bake.floorMs, 0.1) : raw);
+            if (raw >= 0.0) {
                 ++bake.subs; bake.sumMs += ms;
-                if (bake.subs % 200 == 1) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake submit {}: {:.1f} ms for {} groups (32x8 cells), next tile {}", bake.subs, ms, bake.asyncG, bake.tileG);
+                if (bake.subs % 200 == 1) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake submit {}: {:.1f} ms (floor {:.1f}) for {} groups (32x8 cells), next tile {}", bake.subs, raw, bake.floorMs, bake.asyncG, bake.tileG);
                 if (ms > bake.maxMs) {
                     bake.maxMs = ms;
                     if (ms > 20.0) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake longest submit {:.1f} ms (tile {} groups, submit {})", ms, bake.asyncG, bake.subs);
