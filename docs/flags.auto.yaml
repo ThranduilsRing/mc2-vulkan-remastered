@@ -3035,6 +3035,13 @@ flags:
     owner: props
     doc: "FOLIAGE-LAB S, not for main: the terrain sun bake also stores, per 2.5 wu cell, the sun share through the real tree leaves; the ground reads it."
     verified: true
+  - name: MC2_TREE_STORED_TILE
+    kind: Int
+    default: 1
+    rule: Std
+    owner: props
+    doc: "FOLIAGE-LAB S: row groups of the stored tree share traced per frame while playing (1 = about 2-3 ms GPU); 32 behind the loading screen."
+    verified: true
   - name: MC2_TREE_SUN_RAY
     kind: Int
     default: 1

@@ -68,6 +68,7 @@
 #include "Gates/own/MC2_TREE_CARD_SHADOW.h"
 #include "Gates/own/MC2_TREE_REF_RAY.h"
 #include "Gates/own/MC2_TREE_STORED_SHADOW.h"
+#include "Gates/own/MC2_TREE_STORED_TILE.h"
 
 namespace mc2vk::rt::scene {
 
@@ -1963,7 +1964,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
         if (shareCur != bake.shareChunk) { bake.shareChunk = shareCur; bake.shareGroup = 0; }
     }
     constexpr uint32_t kShareGroups = kSunCellGroups;
-    const uint32_t shareG = shareCur == 0xFFFFFFFFu ? 0u : std::min(kShareGroups - bake.shareGroup, missionReady ? 1u : 32u);
+    const uint32_t shareG = shareCur == 0xFFFFFFFFu ? 0u : std::min(kShareGroups - bake.shareGroup, missionReady ? static_cast<uint32_t>(std::clamp(mc2::gate::get<"MC2_TREE_STORED_TILE">(), 1, 128)) : 32u);
     const uint32_t shareRow0 = bake.shareGroup * 8;
     const bool shareDone = shareCur != 0xFFFFFFFFu && bake.shareGroup + shareG == kShareGroups;
     if (row) row->cleared = clear.size();
