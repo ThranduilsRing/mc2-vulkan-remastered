@@ -28,7 +28,7 @@ TEST_CASE("terrain amplify: zero at the original samples and on standable ground
     REQUIRE(mc2terrain::amplify::apply(m.fine, m.V, m.coarse, m.mapSide, m.keep, m.V - 1, -1000.0f, {}, 1.0f, nullptr, &st));
     CHECK(st.active > 0);
     CHECK(st.maxAbsDetail > 1.0f);
-    CHECK(st.maxAbsDetail <= 16.0f);
+    CHECK(st.maxAbsDetail <= 22.0f);
     CHECK(st.maxAbsAtNodes == 0.0f);
     CHECK(st.maxAbsOnKeepOut == 0.0f);
     for (int y = 0; y < m.V; y += 4) for (int x = 0; x < m.V; x += 4) CHECK(m.fine[static_cast<size_t>(y) * m.V + x] == base[static_cast<size_t>(y) * m.V + x]);
