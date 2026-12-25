@@ -1075,6 +1075,13 @@ bool VulkanContext::init(bool wantPresent) {
             if (asyncTimeline_) vkDestroySemaphore(device_, asyncTimeline_, nullptr);
             asyncPool_ = VK_NULL_HANDLE; asyncTimeline_ = VK_NULL_HANDLE; asyncQueue_ = VK_NULL_HANDLE;
         } else {
+            VkQueryPoolCreateInfo qpi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+            qpi.queryType = VK_QUERY_TYPE_TIMESTAMP;
+            qpi.queryCount = 2 * kAsyncSlots;
+            if (vkCreateQueryPool(device_, &qpi, nullptr, &asyncQueries_) != VK_SUCCESS) asyncQueries_ = VK_NULL_HANDLE;
+            VkPhysicalDeviceProperties pr{};
+            vkGetPhysicalDeviceProperties(phys_, &pr);
+            asyncTickNs_ = pr.limits.timestampPeriod;
             ctxlog("async compute queue: family=%u (compute only, priority 0.1)", asyncFamily_);
         }
     }
@@ -1329,6 +1336,15 @@ VkResult VulkanContext::queueSubmit2(VkQueue q, const VkSubmitInfo2& si, VkFence
 }
 
 // ---- async compute (see vulkan_context.h) ----
+double VulkanContext::asyncComputeGpuMs(uint64_t value) const {
+    if (asyncQueries_ == VK_NULL_HANDLE || value == 0 || asyncComputeCompleted() < value) return -1.0;
+    const uint32_t slot = static_cast<uint32_t>((value - 1) % kAsyncSlots);
+    if (asyncSlotValue_[slot] != value) return -1.0;   // the slot was reused
+    uint64_t t[2]{};
+    if (vkGetQueryPoolResults(device_, asyncQueries_, 2 * slot, 2, sizeof(t), t, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) return -1.0;
+    return static_cast<double>(t[1] - t[0]) * asyncTickNs_ * 1e-6;
+}
+
 uint64_t VulkanContext::asyncComputeCompleted() const {
     uint64_t v = 0;
     if (asyncTimeline_ != VK_NULL_HANDLE) vkGetSemaphoreCounterValue(device_, asyncTimeline_, &v);
@@ -1354,7 +1370,13 @@ uint64_t VulkanContext::submitAsyncCompute(const std::function<bool(VkCommandBuf
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     if (vkBeginCommandBuffer(cb, &begin) != VK_SUCCESS) return 0;
-    if (!record(cb) || vkEndCommandBuffer(cb) != VK_SUCCESS) return 0;
+    if (asyncQueries_ != VK_NULL_HANDLE) {
+        vkCmdResetQueryPool(cb, asyncQueries_, 2 * slot, 2);
+        vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, asyncQueries_, 2 * slot);
+    }
+    if (!record(cb)) { vkEndCommandBuffer(cb); return 0; }
+    if (asyncQueries_ != VK_NULL_HANDLE) vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, asyncQueries_, 2 * slot + 1);
+    if (vkEndCommandBuffer(cb) != VK_SUCCESS) return 0;
     const uint64_t value = ++asyncCounter_;
     VkCommandBufferSubmitInfo c{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
     c.commandBuffer = cb;
@@ -1736,6 +1758,7 @@ void VulkanContext::destroy() {
     infra::shutdown();
     if (device_ != VK_NULL_HANDLE) {
         if (gfxTimeline_ != VK_NULL_HANDLE) { vkDestroySemaphore(device_, gfxTimeline_, nullptr); gfxTimeline_ = VK_NULL_HANDLE; }
+        if (asyncQueries_ != VK_NULL_HANDLE) { vkDestroyQueryPool(device_, asyncQueries_, nullptr); asyncQueries_ = VK_NULL_HANDLE; }
         if (asyncPool_ != VK_NULL_HANDLE) { vkDestroyCommandPool(device_, asyncPool_, nullptr); asyncPool_ = VK_NULL_HANDLE; }
         if (asyncTimeline_ != VK_NULL_HANDLE) { vkDestroySemaphore(device_, asyncTimeline_, nullptr); asyncTimeline_ = VK_NULL_HANDLE; }
         vkDestroyDevice(device_, nullptr);
