@@ -159,6 +159,13 @@ void Team::addToRoster (MoverPtr mover) {
 		if (roster[i] == wid)
 			return;
 	roster[rosterSize++] = wid;
+	// A unit added after buildRoster (the bay's 'mechs) must not land behind the one that waits for its script.
+	if (objective_script_bridge::missionIsScriptHeld()) {
+		mission_commander_team::waitingLast(roster, rosterSize, [](GameObjectWatchID w) {
+			auto* m = static_cast<MoverPtr>(ObjectManager->getByWatchID(w));
+			return m && !m->isOnGUI() && !m->getAwake();
+		});
+	}
 }
 
 //---------------------------------------------------------------------------
