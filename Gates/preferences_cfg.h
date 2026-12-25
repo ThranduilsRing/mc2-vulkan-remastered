@@ -44,6 +44,8 @@ template<class P, class F> void forEachPreference(P& p, F&& f) {
     f("GpuUuid", p.gpuUuid, 's');
     f("Monitor", p.monitor, 's');
     f("GamepadBindings", p.gamepadBindings, 's');
+    f("JoystickOn", p.joystickOn, 'l');
+    f("JoystickBindings", p.joystickBindings, 's');
     f("InsigniaFile", p.insigniaFile, 's');
     for (int i = 0; i < 10; ++i) {
         f("PlayerName" + std::to_string(i), p.playerName[i], 's');

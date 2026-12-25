@@ -27,6 +27,7 @@
 #endif
 #include "tune_mode_state.h"
 #include "gos_gamepad.h"
+#include "gos_joystick.h"
 #include "gos_visual_capture.h"
 
 
@@ -337,6 +338,7 @@ static void stepGamepad(MouseInfo* mi) {
     s_padSynth = gos::gamepad::Synth{};
     if (g_script.active || !g_pointer_capture.focused) return;
     gos::gamepad::poll();
+    gos::joystick::poll();
     gos::gamepad::g_heldSource = gos::gamepad::firstSourceDown(gos::gamepad::state());
     if (gos::gamepad::g_capturing) return;   // the options screen is waiting for a button: it is not game input
     const Uint64 now = SDL_GetTicks();

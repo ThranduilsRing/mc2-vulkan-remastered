@@ -61,6 +61,7 @@
 #include "Platform/FileSystem.hpp"
 #include <SDL3/SDL.h>
 #include "gos_gamepad.h"
+#include "gos_joystick.h"
 
 #include "utils/color_utils.h"
 #include "gos_postprocess.h"
@@ -269,6 +270,9 @@ static void route_event(const SDL_Event& event)
         case SDL_EVENT_GAMEPAD_ADDED:
         case SDL_EVENT_GAMEPAD_REMOVED:
             return gos::gamepad::handleEvent(event);
+        case SDL_EVENT_JOYSTICK_ADDED:
+        case SDL_EVENT_JOYSTICK_REMOVED:
+            return gos::joystick::handleEvent(&event);
         case SDL_EVENT_QUIT:   // WM_CLOSE / Alt+F4; the editor may refuse, so the event loop goes on
             return request_window_close("sdl_quit");
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: {
@@ -362,7 +366,8 @@ void process_events( void ) {
         // FOCUS_LOST handler had ever actually fired.
         // Closing always works: SDL_EVENT_QUIT (WM_CLOSE, taskbar close) is never input.
         if (g_focus_lost && !(event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST) && event.type != SDL_EVENT_QUIT
-            && event.type != SDL_EVENT_GAMEPAD_ADDED && event.type != SDL_EVENT_GAMEPAD_REMOVED) {
+            && event.type != SDL_EVENT_GAMEPAD_ADDED && event.type != SDL_EVENT_GAMEPAD_REMOVED
+            && event.type != SDL_EVENT_JOYSTICK_ADDED && event.type != SDL_EVENT_JOYSTICK_REMOVED) {
             continue;
         }
 

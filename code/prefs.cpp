@@ -21,6 +21,7 @@
 #include "logisticsdata.h"
 #include "autosave.h"
 #include "Gates/gamepad_bindings.h"
+#include "../GameOS/gameos/gos_joystick.h"
 
 extern void gos_SetPostFxOptions(int casEnabled, float casSharpness, int tonemapMode);   // GameOS/gameos/gos_postprocess.cpp
 extern void gosAudio_SetBackgroundMute(bool on);   // GameOS/gameos/gameos_sound.cpp
@@ -110,6 +111,8 @@ int CPrefs::applyPrefs(bool applyRes) {
 		mc2vk::setFsrBelowNative(effective.upscaler != 0);
 		autosave::applyOption(effective.autosave);
 		gos::gamepad::g_bindings = gos::gamepad::parseBindings(gamepadBindings);
+		gos::joystick::g_bindings = gos::joystick::parseBindings(joystickBindings);
+		gos::joystick::setEnabled(joystickOn == 1);
 	}
 
 

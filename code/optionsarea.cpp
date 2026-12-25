@@ -22,6 +22,7 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 #include "../GuiRuntime/GraphicsPanelLayout.h"
 #include "../GameOS/gameos/gos_display_pick.h"   // the display names (Monitor picker)
 #include "Gates/gamepad_bindings.h"
+#include "../GameOS/gameos/gos_joystick.h"
 #include "autosave.h"
 #include "file.h"
 #include"prefs.h"
@@ -32,6 +33,7 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 #include"missiongui.h"
 #include"gamecam.h"
 #include <cmath>
+#include <cstdlib>
 #include "logisticsdata.h"
 #include "net/runtime.h"
 #include"logisticsdialog.h"
@@ -635,6 +637,10 @@ int		OptionsGraphics::handleMessage( unsigned long message, unsigned long fromWh
 			gos::gamepad::g_bindings = gos::gamepad::kDefaultBindings;
 			padRebind = -1;
 			gos::gamepad::g_capturing = false;
+			joyRebind = -1;
+			gos::joystick::g_capturing = false;
+			prefs.joystickBindings[0] = '\0';
+			gos::joystick::g_bindings = gos::joystick::Bindings{};
 		}
 		else
 			mc2::options::gfxpanel::applyPreset( mc2::options::gfxpanel::Preset::High, opts, toggles );
@@ -1072,6 +1078,60 @@ void OptionsGraphics::drawPanel()
 						changed = true;
 					}
 					endRow();
+					namespace gjoy = gos::joystick;
+					beginRow("JOYSTICK / HOTAS (EXPERIMENTAL)", "A flight stick, throttle lever and pedals in pilot mode. Untested with real devices: please report the device name and what went wrong. Off opens no joystick. Use leg steering Keys to turn the legs with the stick.");
+					if (ImGui::Button(prefs.joystickOn == 1 ? "ON" : "OFF", ImVec2(colW - labelW, 0.f)))
+					{
+						prefs.joystickOn = prefs.joystickOn == 1 ? 0 : 1;
+						joyRebind = -1;
+						changed = true;
+					}
+					endRow();
+					if (prefs.joystickOn == 1)
+					{
+						// A waiting row takes the first axis moved by more than half its travel, or the first button pressed; clicking the row again cancels it.
+						std::string& got = joyRebind >= gjoy::kAxisCount ? gjoy::g_capturedButton : gjoy::g_capturedAxis;
+						if (joyRebind >= 0 && !got.empty())
+						{
+							const size_t c = got.rfind(':');
+							gjoy::Bind nb{got.substr(0, c), std::atoi(got.c_str() + c + 1), false};
+							if (joyRebind < gjoy::kAxisCount) { nb.reversed = gjoy::g_bindings.axis[static_cast<size_t>(joyRebind)].reversed; gjoy::g_bindings.axis[static_cast<size_t>(joyRebind)] = nb; }
+							else gjoy::g_bindings.button[static_cast<size_t>(joyRebind - gjoy::kAxisCount)] = nb;
+							std::snprintf(prefs.joystickBindings, sizeof(prefs.joystickBindings), "%s", gjoy::formatBindings(gjoy::g_bindings).c_str());
+							joyRebind = -1;
+							changed = true;
+						}
+						gjoy::g_capturing = joyRebind >= 0;
+						for (int r = 0; r < gjoy::kAxisCount + gjoy::kButtonCount; ++r)
+						{
+							const bool isAxis = r < gjoy::kAxisCount;
+							const gjoy::Bind& bind = isAxis ? gjoy::g_bindings.axis[static_cast<size_t>(r)] : gjoy::g_bindings.button[static_cast<size_t>(r - gjoy::kAxisCount)];
+							beginRow(isAxis ? gjoy::kAxisNames[r] : gjoy::kButtonNames[r - gjoy::kAxisCount], "Click, then move the axis or press the button. Click again to cancel.");
+							const bool waiting = joyRebind == r;
+							char label[48];
+							if (bind.index < 0) std::snprintf(label, sizeof label, "Unbound");
+							else std::snprintf(label, sizeof label, "%s %d%s", isAxis ? "axis" : "button", bind.index, bind.reversed ? " (reversed)" : "");
+							ImGui::PushStyleColor(ImGuiCol_Button, waiting ? ImVec4(0.6f, 0.32f, 0.f, 1.f) : field);
+							if (ImGui::Button(waiting ? (isAxis ? "move the axis..." : "press a button...") : label, ImVec2(colW - labelW - (isAxis ? 90.f * kx : 0.f), 0.f)))
+							{
+								joyRebind = waiting ? -1 : r;
+								if (joyRebind >= 0) gjoy::beginCapture();
+							}
+							ImGui::PopStyleColor();
+							if (isAxis)
+							{
+								ImGui::SameLine();
+								bool rev = bind.reversed;
+								if (ImGui::Checkbox(("Reverse##joy" + std::to_string(r)).c_str(), &rev))
+								{
+									gjoy::g_bindings.axis[static_cast<size_t>(r)].reversed = rev;
+									std::snprintf(prefs.joystickBindings, sizeof(prefs.joystickBindings), "%s", gjoy::formatBindings(gjoy::g_bindings).c_str());
+									changed = true;
+								}
+							}
+							endRow();
+						}
+					}
 				}
 				if (grp == gl::Group::Display)
 				{
@@ -1161,6 +1221,8 @@ void OptionsGraphics::begin()
 	openMonitor = prefs.monitor;
 	padRebind = -1;
 	gos::gamepad::g_capturing = false;
+	joyRebind = -1;
+	gos::joystick::g_capturing = false;
 	openOpts = mc2::options::current();   // the values the screen opened with: the apply tags show against them, CANCEL puts them back
 	openToggles = toggles;
 }
@@ -1171,6 +1233,8 @@ void OptionsGraphics::cancel()
 {
 	padRebind = -1;
 	gos::gamepad::g_capturing = false;
+	joyRebind = -1;
+	gos::joystick::g_capturing = false;
 	toggles = openToggles;
 	if (!(mc2::options::current() == openOpts))
 		publishGraphics(openOpts);
@@ -1179,6 +1243,8 @@ void OptionsGraphics::end()
 {
 	padRebind = -1;
 	gos::gamepad::g_capturing = false;
+	joyRebind = -1;
+	gos::joystick::g_capturing = false;
 	prefs.pilotVideos = toggles.pilotVideos;
 	prefs.useHighObjectDetail = toggles.highObjectDetail;
 	prefs.useShadows = toggles.objectShadows;

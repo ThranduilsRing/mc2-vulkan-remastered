@@ -2,6 +2,7 @@
 #include "pilot_drive.h"
 #include "pilot_drive_core.h"
 #include "pilot_journal.h"
+#include "../GameOS/gameos/gos_joystick.h"
 #include "pilot_weapon_groups.h"
 #include "pilot_targeting.h"
 #include "game_rules.h"
@@ -958,12 +959,34 @@ void sampleFrameInput() {
 		}
 	}
 	{ static bool s_hPrev = false; const bool hNow = userInput->getKeyDown(KEY_P) || userInput->getKeyDown(KEY_H); /* P toggles the hint list, H is an alias */ if (hNow && !s_hPrev) g.hintsUntil = (g.tick < g.hintsUntil) ? 0 : g.tick + 1200; s_hPrev = hNow; }   // UI only: not sim state, not journaled
+	if (const gos::joystick::State& js = gos::joystick::state(); js.present) {   // EXPERIMENTAL joystick / HOTAS: added to the keys and the mouse, through the same fields and journal
+		using namespace gos::joystick;
+		in.turn = clampf(in.turn + js.turn, -1.0f, 1.0f);
+		in.twistKey = clampf(in.twistKey + js.twist, -1.0f, 1.0f);
+		g.mouseAccY -= js.aim * 0.6f * js.dt;   // aim up = the pointer travelling up the window, 0.6 windows per second at full travel
+		auto held = [&](Button b) { return (js.buttons & (1u << b)) != 0; };
+		if (held(kFire1)) in.fireGroups |= 1;
+		if (held(kFire2)) in.fireGroups |= 2;
+		if (held(kFire3)) in.fireGroups |= 4;
+		if (held(kJump)) in.jump = true;
+		if (held(kStop)) in.fullStop = true;
+		if (held(kReverse) && in.throttleKey == 0.0f) in.throttleKey = -1.0f;
+		if (held(kCenter)) g.pendingOps |= kOpCenterTorso;
+		if (js.lever >= 0.0f) g.pendingOps = (g.pendingOps & ~(0xFu << 11)) | opSetThrottle(static_cast<int>(js.lever * 9.0f + 0.5f));   // the numpad cruise, 10 steps
+		static bool s_jPrev[3] = {};
+		const bool jNow[3] = {held(kLock), held(kView), held(kTake)};
+		if (jNow[0] && !s_jPrev[0]) g.pendingOps |= kOpTargetNext;
+		if (jNow[1] && !s_jPrev[1]) g.wantView = true;
+		if (jNow[2] && !s_jPrev[2] && !ordersLocked()) g.wantToggle = true;
+		for (int i = 0; i < 3; ++i) s_jPrev[i] = jNow[i];
+	}
 	g.held = in;
 }
 
 void possess(BattleMech* m) {
 	g.mech = m;
 	if (pilotOnly()) { g.onlySeatPart = static_cast<int>(m->getPartId()); g.onlySeatWid = m->getWatchID(); }
+	gos::joystick::rearm();   // a lever left where it stands does nothing until it moves
 	g.jump.possess();   // clears only the pending press: a key still held through F8/Tab is not a new press (record and playback both end the possess tick with prev = held)
 	g.possessTick = g.tick; g.hintsUntil = g.tick + 600;   // 20 s of hints
 	g.sentGoal = -2;
