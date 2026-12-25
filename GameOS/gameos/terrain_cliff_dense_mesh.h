@@ -255,9 +255,10 @@ std::optional<DenseMesh> buildCliffDenseMesh(int qcX, int qcY, int D, DenseQuad&
 
 // D = 4, else D = 2 when D = 4 passes the UINT16 or position limit, else empty (draw the fine mesh).
 template <class DenseQuad, class SplitTrBl, class Foot>
-std::optional<DenseMesh> buildCliffDenseMeshFallback(int qcX, int qcY, DenseQuad&& denseQuad, SplitTrBl&& splitTrBl, Foot&& foot) {
-    for (int D : {4, 2})
-        if (auto m = buildCliffDenseMesh(qcX, qcY, D, denseQuad, splitTrBl, [&](int x, int y) { return foot(x, y, D); })) return m;
+std::optional<DenseMesh> buildCliffDenseMeshFallback(int qcX, int qcY, DenseQuad&& denseQuad, SplitTrBl&& splitTrBl, Foot&& foot, int maxD = 4) {
+    for (int D : {15, 8, 4, 2})   // maxD 8 = 4 wu a vertex for the stored height detail (TERRAIN-AMPLIFY-LAB); each step down when UINT16 would overflow
+        if (D <= maxD)
+            if (auto m = buildCliffDenseMesh(qcX, qcY, D, denseQuad, splitTrBl, [&](int x, int y) { return foot(x, y, D); })) return m;
     return std::nullopt;
 }
 

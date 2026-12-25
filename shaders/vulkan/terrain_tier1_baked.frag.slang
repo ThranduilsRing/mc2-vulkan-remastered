@@ -150,6 +150,7 @@ static const float MATV_WU_PER_TILE  = 768.0;  // MAT_WORLD_UNITS_PER_TILE (terr
 // TERRAIN-HIRES-NEAR-1: the 4x visual-height bake (same SSBO the VS displaces with).
 [[vk::binding(10, 0)]] StructuredBuffer<float> heightsFine;
 #include "terrain/terrain_cliff_surface.slang"
+#include "terrain/terrain_erosion_plane.slang"
 #include "terrain/terrain_hex_tiling.slang"
 // The filtered height is baked per bake version (terrain_fine_height_bake.h): plane 3 of heightsFine, (V+2)^2 cells, p = -1..V.
 // Outside the apron (only a zero-weight tap at the map edge) the per-tap path gives the exact old value.
@@ -204,20 +205,14 @@ float mv_flowAt(float2 w) {
     return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
 }
 // TERRAIN-AMPLIFY-LAB: the stored eroded 4 wu height, plane after the flow plane: [magic][M][-][-][int16 pairs]. Delta in wu.
-float mv_eroDelta(int2 c, int M, int base) {
-    const int e = c.y * M + c.x;
-    const uint w = asuint(heightsFine[base + 4 + (e >> 1)]);
-    int v = int((w >> (16u * uint(e & 1))) & 0xFFFFu);
-    v = (v ^ 0x8000) - 0x8000;
-    return float(v) * (1.0 / 2048.0);
-}
-float mv_eroAt(float2 w, int M, int base) {
-    float2 fc = float2(w.x + uT.halfMap, uT.halfMap - w.y) / 4.0;
-    int2 i0 = clamp(int2(floor(fc)), int2(0), int2(M - 2));
-    float2 f = saturate(fc - float2(i0));
-    return lerp(lerp(mv_eroDelta(i0, M, base), mv_eroDelta(i0 + int2(1, 0), M, base), f.x), lerp(mv_eroDelta(i0 + int2(0, 1), M, base), mv_eroDelta(i0 + int2(1, 1), M, base), f.x), f.y);
-}
 struct AmpErode { float2 dn; float lum; float conv; float fade; bool on; };
+// Catmull-Rom weights and derivative weights for the 4 taps around a cell (t = position inside the cell).
+void mv_crW(float t, out float4 w, out float4 dw) {
+    const float t2 = t * t, t3 = t2 * t;
+    w  = 0.5 * float4(-t3 + 2.0 * t2 - t, 3.0 * t3 - 5.0 * t2 + 2.0, -3.0 * t3 + 4.0 * t2 + t, t3 - t2);
+    dw = 0.5 * float4(-3.0 * t2 + 4.0 * t - 1.0, 9.0 * t2 - 10.0 * t, -9.0 * t2 + 8.0 * t + 1.0, 3.0 * t2 - 2.0 * t);
+}
+// Smooth (bicubic) height and its gradient from the 4 wu grid: full-strength per-pixel normal, no 32 wu buffer, no blocky bilinear gradient.
 AmpErode mv_erode(float2 w, float fpWu) {
     AmpErode e; e.dn = float2(0.0); e.lum = 0.0; e.conv = 0.0; e.fade = 0.0; e.on = false;
     const int V = int(uT.visualSide);
@@ -225,16 +220,28 @@ AmpErode mv_erode(float2 w, float fpWu) {
     if (heightsFine[base] < 0.5) return e;
     e.on = true;
     const int M = int(heightsFine[base + 1]);
-    const float s = 4.0;
-    const float c = mv_eroAt(w, M, base);
-    const float xp = mv_eroAt(w + float2(s, 0.0), M, base), xm = mv_eroAt(w - float2(s, 0.0), M, base);
-    const float yp = mv_eroAt(w + float2(0.0, s), M, base), ym = mv_eroAt(w - float2(0.0, s), M, base);
-    const float fade = 1.0 - smoothstep(4.0, 12.0, fpWu);   // features of 8 wu are shimmer once a pixel covers more than a few wu
+    const float2 fc = float2(w.x + uT.halfMap, uT.halfMap - w.y) / 4.0;
+    const int2 i0 = clamp(int2(floor(fc)), int2(1), int2(M - 3));
+    const float2 f = clamp(fc - float2(i0), 0.0, 1.0);
+    float4 wx, dwx, wy, dwy; mv_crW(f.x, wx, dwx); mv_crW(f.y, wy, dwy);
+    float v[4][4];
+    [unroll] for (int j = 0; j < 4; ++j) [unroll] for (int i = 0; i < 4; ++i) v[j][i] = mv_eroDelta(i0 + int2(i - 1, j - 1), M, base);
+    float c = 0.0, gx = 0.0, gy = 0.0;
+    [unroll] for (int j = 0; j < 4; ++j) {
+        const float rowV = v[j][0] * wx.x + v[j][1] * wx.y + v[j][2] * wx.z + v[j][3] * wx.w;
+        const float rowD = v[j][0] * dwx.x + v[j][1] * dwx.y + v[j][2] * dwx.z + v[j][3] * dwx.w;
+        const float wyj = j == 0 ? wy.x : j == 1 ? wy.y : j == 2 ? wy.z : wy.w, dwyj = j == 0 ? dwy.x : j == 1 ? dwy.y : j == 2 ? dwy.z : dwy.w;
+        c += rowV * wyj; gx += rowD * wyj; gy += rowV * dwyj;
+    }
+    // image row grows to the south (-y world): d/dy_world = -d/drow
+    const float fade = 1.0 - smoothstep(10.0, 40.0, fpWu);   // only shimmer-sized detail (a pixel over ~10 wu) is faded
     e.fade = fade;
-    e.dn = -float2(xp - xm, yp - ym) / (2.0 * s) * fade;      // gradient convention: -grad h
-    const float lap = (xp + xm + yp + ym - 4.0 * c) / (s * s);   // >0 hollow (neighbours higher)
-    e.conv = clamp(-lap * 5.0, -1.0, 1.0);                      // >0 convex
-    e.lum = 0.10 * saturate(c / 3.0) * fade;   // fresh debris (deposit) a little lighter; the steep hollows and the pale rock are in main()
+    e.dn = -float2(gx, -gy) / 4.0 * fade;                      // gradient convention: -grad h
+    float lap[4];
+    [unroll] for (int k = 0; k < 4; ++k) { const int i = 1 + (k & 1), j = 1 + (k >> 1); lap[k] = v[j][i - 1] + v[j][i + 1] + v[j - 1][i] + v[j + 1][i] - 4.0 * v[j][i]; }
+    const float lp = lerp(lerp(lap[0], lap[1], f.x), lerp(lap[2], lap[3], f.x), f.y) / 16.0;   // >0 hollow
+    e.conv = clamp(-lp * 5.0, -1.0, 1.0);
+    e.lum = 0.10 * saturate(c / 3.0) * fade;
     return e;
 }
 static float mv_fineConv = 0.0;   // TERRAIN-AMPLIFY-LAB: divergence of the fine gradient (>0 convex, <0 hollow)

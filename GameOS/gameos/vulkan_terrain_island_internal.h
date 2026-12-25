@@ -377,6 +377,8 @@ struct TerrainIsland : mc2vk::IslandState {
     int           cliffReliefSide = 0;
     uint64_t      cliffDenseHeightVersion = UINT64_MAX;
     uint64_t      cliffDenseKeepVersion = UINT64_MAX;
+    int           denseMaxD = 4;   // TERRAIN-AMPLIFY-LAB: 8 (4 wu a vertex) while the stored height detail is loaded
+    uint64_t      cliffDenseEroVersion = UINT64_MAX;
     uint64_t      cliffDenseLoggedKey = 0;
     std::unordered_map<uint32_t, SkirtMesh> skirtCache;  // VK-TERRAIN-SKIRT (rung 4)
 
