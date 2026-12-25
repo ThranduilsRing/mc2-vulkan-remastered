@@ -29,7 +29,7 @@ struct It { K k = K::Image; float x = 0, y = 0, w = 0, h = 0; long arg = 0, gap 
 struct Fit
 {
 	FitIniFile f;
-	bool seek( const std::string& n ) { return NO_ERR == f.seekBlock( n.c_str() ); }
+	bool seekBlock( const std::string& n ) { return NO_ERR == f.seekBlock( n.c_str() ); }
 	std::string str( std::string_view k ) { char v[2048] = ""; return NO_ERR == f.readIdString( k, v, sizeof v - 1 ) ? v : ""; }
 	long num( std::string_view k, long d ) { long v = 0; return NO_ERR == f.readIdLong( k, v ) ? v : d; }
 };
@@ -120,7 +120,7 @@ void CampaignHud::load()
 	if ( !wanted() ) return;
 	Fit f;
 	if ( NO_ERR != f.f.open( ( std::string( kDir ) + "hud.fit" ).c_str() ) ) return;
-	for ( int i = 0; f.seek( "Item" + std::to_string( i ) ); ++i )
+	for ( int i = 0; f.seekBlock( "Item" + std::to_string( i ) ); ++i )
 	{
 		It it;
 		const std::string kind = f.str( "Kind" );
@@ -132,7 +132,7 @@ void CampaignHud::load()
 		g_items.push_back( std::move( it ) );
 	}
 	Fit l;
-	if ( f.seek( "Hud" ) && NO_ERR == l.f.open( ( std::string( kDir ) + f.str( "Letters" ) ).c_str() ) ) g_font = mc2::shell::readLetters( l );
+	if ( f.seekBlock( "Hud" ) && NO_ERR == l.f.open( ( std::string( kDir ) + f.str( "Letters" ) ).c_str() ) ) g_font = mc2::shell::readLetters( l );
 	g_on = find( K::Map ) && find( K::Squad ) && !g_font.empty();
 	if ( !g_on ) g_items.clear();
 }
