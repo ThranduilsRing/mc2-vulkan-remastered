@@ -39,6 +39,10 @@ The macOS FFmpeg is configured `--enable-shared --disable-static --disable-progr
 
 FFmpeg source offer: the complete corresponding source of the bundled FFmpeg is the unmodified FFmpeg 9.1 release, https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz (SHA-256 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433), and the exact build recipe is `scripts/macos/build_release_deps.sh` in this project's source. If that address is unavailable, ask for a copy through the project's issue tracker and it will be provided for at least three years from the release date. SDL_mixer source: https://github.com/libsdl-org/SDL_mixer/releases/download/release-3.2.6/SDL3_mixer-3.2.6.tar.gz (SHA-256 21ae2d101350e0aae075383c01a51aa5a66f18bf87181fd83df1707926b50569).
 
+## Linux x86-64 package: bundled shared libraries
+
+The Linux package ships libavcodec, libavformat, libavutil, libswresample and libswscale (`.so`) in `lib/`: the same unmodified FFmpeg 9.1 source as above, LGPL v2.1 or later (licenses/LGPL-2.1.txt), dynamically linked, so you may replace them with your own API-compatible build. The exact build recipe is `scripts/linux/build_release_ffmpeg.sh` (`--disable-gpl --disable-nonfree --disable-autodetect`, no version3 option, no external codec library); the source offer above applies.
+
 ## Vendored code compiled into the executables
 
 Full licence texts, copied from the vendored sources under `3rdparty/`, are in `licenses/`.

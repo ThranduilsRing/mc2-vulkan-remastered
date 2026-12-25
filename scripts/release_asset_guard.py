@@ -81,6 +81,8 @@ STOCK_PAK_EXECUTABLES = {
 }
 # Linux executables have no suffix: a tarball may carry an ELF image only under these names.
 LINUX_ELF_ALLOWED = {"mc2", "crashpad_handler", "Mission Editor Shell"}
+# ... and the LGPL FFmpeg libraries of scripts/linux/build_release_ffmpeg.sh.
+LINUX_LIB_ALLOWED = re.compile(r"lib/lib(avcodec|avformat|avutil|swresample|swscale)\.so\.\d+")
 # macOS: a tarball may carry Mach-O images only as the engine binaries and the dylibs bundled under lib/.
 MACHO_MAGICS = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
 MACHO_ALLOWED = {"mc2", "crashpad_handler"}
@@ -569,7 +571,7 @@ def _scan_tar(path: Path, violations: list[str], allowed) -> None:
                     continue
                 peek = _Head(stream)
                 violations.extend(_scan_member(name, peek, trees))
-                if peek.head == b"\x7fELF" and name not in LINUX_ELF_ALLOWED:
+                if peek.head == b"\x7fELF" and name not in LINUX_ELF_ALLOWED and not LINUX_LIB_ALLOWED.fullmatch(name):
                     violations.append(f"{name}: unapproved ELF executable")
                 if peek.head in MACHO_MAGICS and name not in MACHO_ALLOWED and not (name.startswith("lib/") and name.endswith(".dylib")):
                     violations.append(f"{name}: unapproved Mach-O executable")

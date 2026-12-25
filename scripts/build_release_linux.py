@@ -22,6 +22,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
+import build_release_macos  # noqa: E402
 import release_asset_guard  # noqa: E402
 import test_release_zip_install as zip_install  # noqa: E402
 
@@ -30,7 +31,7 @@ BUNDLE_TARBALL = "mc2-linux-x86_64-bundle.tar.gz"
 # Windows-only engine zip members: binaries, runtime DLLs, launchers and the Windows player guides.
 WINDOWS_ONLY_SUFFIXES = (".exe", ".dll", ".bat", ".pdb")
 WINDOWS_ONLY_NAMES = {"INSTALL.txt", "RELEASE_README.md"}
-LINUX_EXECUTABLES = ("mc2", "crashpad_handler", "Mission Editor Shell", "run-mc2", "run-editor")
+LINUX_EXECUTABLES = ("mc2", "crashpad_handler", "Mission Editor Shell", "run-mc2", "run-editor", "install.sh")
 EDITOR_LAUNCHER = '#!/bin/sh\nset -eu\ncd -- "$(dirname -- "$0")"\nexec "./Mission Editor Shell" "$@"\n'
 MIN_ELF = b"\x7fELF"
 
@@ -117,6 +118,11 @@ def stage_linux_files(stage: Path, install: Path, editor: Path | None, shaders: 
             raise SystemExit(f"[linux-release] {source} links LLVM's libc++/libunwind dynamically; a stock Ubuntu "
                              f"24.04 cannot run it (the build must link them statically, see CMakeLists.txt)")
         shutil.copyfile(source, stage / name)
+    for library in sorted((install / "lib").glob("*.so.*")):   # FFmpeg; mc2 finds it through its $ORIGIN/lib run path
+        if not is_elf(library):
+            raise SystemExit(f"[linux-release] non-ELF {library}")
+        (stage / "lib").mkdir(exist_ok=True)
+        shutil.copyfile(library, stage / "lib" / library.name)
     spirv =sorted((install / "shaders" / "vulkan").glob("*.spv"))
     have = {item.name for item in spirv}
     absent = [name for name in shaders if name not in have]
@@ -214,6 +220,7 @@ def main() -> int:
         for archive in zips:   # engine-owned members of every zip, whatever the zip layout
             copy_zip(archive, stage, lambda n: engine_skip(n) or is_data(n))
         stage_linux_files(stage, args.linux_install, args.editor, shaders)
+        build_release_macos.stage_installer(stage, [z.name for z in data_zips(args.zip_dir)])
         if args.bundle_data:
             for archive in data_zips(args.zip_dir):
                 copy_zip(archive, stage, lambda n: not is_data(n))
