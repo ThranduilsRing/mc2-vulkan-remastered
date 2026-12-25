@@ -94,6 +94,7 @@ AmpGully ampGully(float3 wpos, float3 n, float conv, float fpWu, float strength)
     if (!checker && (steep < 0.01 || strength <= 0.0)) return g;
     const float3 d3 = normalize(float3(n.z * n.x, n.z * n.y, n.z * n.z - 1.0 + 1e-4));   // downhill, in the surface
     float3 wgt = n * n; wgt *= wgt; wgt /= (wgt.x + wgt.y + wgt.z);                          // x: YZ plane, y: XZ plane, z: XY plane
+    if (checker && strength > 2.95) wgt = float3(0.0, 0.0, 1.0);   // GULLY 3: the old top-down projection, for the before picture
     float3 tilt = float3(0.0);
     float lum = 0.0;
     [unroll] for (int k = 0; k < 3; ++k) {
