@@ -192,7 +192,7 @@ public:
 			if ( g_afterResult )
 			{
 				auto lance = ld->getForceGroup();
-				std::ranges::stable_sort( lance, []( const LogisticsMech* a, const LogisticsMech* b ) { return a->getForceGroup() < b->getForceGroup(); } );
+				std::ranges::stable_sort( lance, []( LogisticsMech* a, LogisticsMech* b ) { return a->getForceGroup() < b->getForceGroup(); } );
 				const bool removed = std::ranges::any_of( lance, [&]( LogisticsMech* m ) { return !m->getPilot() && !ld->isVehicleUnit( m ); } );
 				int next = 1;
 				for ( LogisticsMech* m : lance )
