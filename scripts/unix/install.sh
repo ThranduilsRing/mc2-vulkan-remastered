@@ -17,7 +17,10 @@ while [ $# -gt 0 ]; do
 done
 say() { printf '%s\n' "$*"; }
 die() { printf 'install: %s\n' "$*" >&2; exit 1; }
-case $game in /*) ;; *) game=$PWD/$game ;; esac
+# A relative game or zip folder is taken from where the installer was started; ~/ is the home folder.
+absolute() { case $1 in "~") printf '%s' "$HOME" ;; "~/"*) printf '%s' "$HOME/${1#"~/"}" ;; /*) printf '%s' "$1" ;; *) printf '%s' "$PWD/$1" ;; esac; }
+game=$(absolute "$game")
+[ -z "$zips" ] || zips=$(absolute "$zips")
 update=$(sed -n 's/^update=//p' "$engine/PACKAGE.txt")
 [ -n "$update" ] || die "PACKAGE.txt is damaged; extract the package again."
 base="mc2-base-pt1 mc2-base-pt2"
@@ -33,6 +36,15 @@ if [ -n "$check" ] && [ -n "$data_ok" ]; then
     [ -n "$engine_ok" ] && exit 0
     say "the program files are to be updated"; exit 1
 fi
+
+# The factory settings of 0.1.4 (sha256), so that an untouched 0.1.4 file is replaced although no record of it exists.
+stock_014() {
+    sum=$( { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | awk '{print $1}')
+    case $sum in
+        db1451481e64df0ad53bbd53d4a3b990c638413681312f6aebe784989fe4bd82|fa2c99f657f64241d3a8d567b100f20f6d27340cd8f749a357139c4ab4ee242c|5527d13a5ea6014ae39fb789e704e154dbc5172aecc5e9476b2666cda2736855) return 0 ;;
+    esac
+    return 1
+}
 
 # Safari unpacks a downloaded zip by itself, so a folder of the same name counts too.
 has() { [ -f "$1/$2.zip" ] || [ -d "$1/$2" ]; }
@@ -100,7 +112,33 @@ if [ "$game" != "$engine" ] && [ -z "$engine_ok" ]; then
     say "Copying the program ..."
     # Program and shaders belong together: drop the old ones, never write into a running program.
     rm -f "$game/mc2" "$game/crashpad_handler" "$game/run-mc2" "$game/.mc2-engine" "$game"/shaders/vulkan/*.spv
-    cp -R "$engine/." "$game/" || die "copying the program failed."
+    mkdir -p "$game/.mc2-factory"
+    for item in "$engine"/* "$engine"/.[!.]*; do
+        [ -e "$item" ] || continue
+        name=${item##*/}
+        # The player's own files stay as they are; the factory settings are handled below.
+        case $name in
+            options.cfg|prefs*.cfg|orgprefs.cfg|mods.cfg|mods_active.cfg|imgui.ini|launcher_env.json|saved_bookmarks|editor_recent.txt|savegame|saves|cache|crashes|logs|debug_state|pipeline-warm)
+                [ ! -e "$game/$name" ] || continue ;;
+            system.cfg|hiprefs.cfg|minprefs.cfg) continue ;;
+        esac
+        cp -R "$item" "$game/" || die "copying the program failed."
+    done
+    # Factory settings: replaced when the player never changed them, otherwise kept, with the new one beside it.
+    for name in system.cfg hiprefs.cfg minprefs.cfg; do
+        [ -f "$engine/$name" ] || continue
+        rm -f "$game/$name.new"
+        if [ ! -f "$game/$name" ]; then cp "$engine/$name" "$game/$name"
+        elif ! cmp -s "$engine/$name" "$game/$name"; then
+            if { [ -f "$game/.mc2-factory/$name" ] && cmp -s "$game/.mc2-factory/$name" "$game/$name"; } || stock_014 "$game/$name"; then
+                cp "$engine/$name" "$game/$name"
+            else
+                cp "$engine/$name" "$game/$name.new"
+                say "Kept your changed $name; the new version of this release is beside it as $name.new."
+            fi
+        fi
+        cp "$engine/$name" "$game/.mc2-factory/$name"
+    done
 fi
 cp "$engine/PACKAGE.txt" "$game/.mc2-engine"
 rm -f "$game/install.log"
