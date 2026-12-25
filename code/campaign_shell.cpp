@@ -458,6 +458,7 @@ private:
 		selected_.value["savemission"] = f.str( "MissionName" );
 		selected_.value["savemissionfile"] = f.str( "MissionFileName" );
 		selected_.value["savecbills"] = std::to_string( f.num( "CBills", 0 ) );
+		selected_.value["savemod"] = f.str( "ActiveMod" );
 	}
 
 	static std::string savePathOf( const std::string& name ) { return std::string( savePath ) + name + ".fit"; }

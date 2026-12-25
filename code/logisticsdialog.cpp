@@ -1376,23 +1376,22 @@ void LogisticsSaveDialog::updateCampaignMissionInfo()
 }
 void LogisticsSaveDialog::updateMissionInfo()
 {
-    std::string mod = PlayerFrontEnd::activeModId();
+    std::string mod;
     if (bCampaign) mod = selectedName.substr(0, selectedName.find("::"));
-    else if (bLoad && !selectedName.empty()) {
+    else if (!selectedName.empty()) {
         FullPathFileName path;
         path.init(savePath, selectedName.c_str(), ".fit", true);
         FitIniFile save;
         char recorded[256] = {};
-        if (save.open(path) == NO_ERR && save.seekBlock("General") == NO_ERR &&
-            save.readIdString("ActiveMod", recorded, 255) == NO_ERR) mod = recorded;
-        if (mod == "-") mod.clear();
+        const bool hasActiveMod = save.open(path) == NO_ERR && save.seekBlock("General") == NO_ERR &&
+            save.readIdString("ActiveMod", recorded, 255) == NO_ERR;
+        mod = std::string(mc2::saveLabelMod(recorded, hasActiveMod));
     }
     campaignAuthor = mod.empty() ? "Microsoft / FASA Interactive" : "Unknown (credits not supplied)";
-    for (const auto& entry : campaignEntries) if (entry.key.starts_with(mod + "::")) { campaignAuthor = entry.author; break; }
     std::string saveGroup;
     if (!mod.empty())
         for (const auto& entry : campaignEntries)
-            if (entry.key.starts_with(mod + "::")) { saveGroup = entry.group; break; }
+            if (entry.key.starts_with(mod + "::")) { campaignAuthor = entry.author; saveGroup = entry.group; break; }
     const bool resourcePointsLabel = mc2::saveShowsResourcePoints(saveGroup, mod);
 
 	if ( selectedName.empty() )
@@ -1450,13 +1449,18 @@ void LogisticsSaveDialog::updateMissionInfo()
 
 		long cBills = 0;
 		file.readIdLong( "CBills", cBills );
-		const char* moneyLabel = MC2Strings::GetStockByLegacyId( resourcePointsLabel ? IDS_RP : IDS_DIALOG_CBILLS );
-		char moneyLine[256];
-		if ( moneyLabel && std::strchr( moneyLabel, '%' ) )
-			std::snprintf( moneyLine, sizeof( moneyLine ), moneyLabel, cBills );
+		if ( resourcePointsLabel )
+		{
+			const char* moneyLabel = MC2Strings::GetStockByLegacyId( IDS_RP );
+			char moneyLine[256];
+			if ( moneyLabel && std::strchr( moneyLabel, '%' ) )
+				std::snprintf( moneyLine, sizeof( moneyLine ), moneyLabel, cBills );
+			else
+				std::snprintf( moneyLine, sizeof( moneyLine ), "RESOURCE POINTS:  %ld", cBills );
+			strcat( real, moneyLine );
+		}
 		else
-			std::snprintf( moneyLine, sizeof( moneyLine ), resourcePointsLabel ? "RESOURCE POINTS:  %ld" : "C-BILLS : %ld", cBills );
-		strcat( real, moneyLine );
+			strcat( real, mc2msg::message<IDS_DIALOG_CBILLS>( cBills ).c_str() );
 		strcat( real, "\n" );
 
 		time_t time = file.getFileMTime();
