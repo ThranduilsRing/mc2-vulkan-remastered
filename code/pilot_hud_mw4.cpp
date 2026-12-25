@@ -53,9 +53,7 @@ struct FittedName { std::string text; float scale = 1.0f; };
 
 // A name that is still too long shrinks to fit, not below 70 %, then ends with "...".
 FittedName fitName(const Pen& d, float fs, float maxW, const char* raw) {
-	char clean[64];
-	mw4DisplayName(clean, sizeof clean, raw ? raw : "");
-	std::string s(clean);
+	std::string s = mw4DisplayText(raw ? raw : "");
 	auto width = [&](const std::string& t, float scale) { return d.size(fs * scale, t.c_str()).x; };
 	if (maxW <= 0.0f || width(s, 1.0f) <= maxW) return {s, 1.0f};
 	constexpr float kMin = 0.7f;

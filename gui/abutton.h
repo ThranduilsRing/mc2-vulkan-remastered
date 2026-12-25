@@ -21,6 +21,7 @@ public:
 	void	destroy();
 	virtual void	update();
 	virtual void	render();
+	static void	setGuiBridgeRender( bool on );
 
 	void	init( FitIniFile& file, const char* headerName, HGOSFONT3D font = 0 );
 	

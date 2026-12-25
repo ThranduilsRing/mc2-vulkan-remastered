@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstddef>
+#include <string>
 #include <string_view>
 
 struct ImDrawList;
@@ -90,21 +91,41 @@ inline float mw4KeepInside(float centre, float half, float lo, float hi) { retur
 inline bool mw4BlipInRange(float rightM, float fwdM, float rangeM) { return rightM * rightM + fwdM * fwdM <= rangeM * rangeM; }
 
 // A converted name as the MW4 display shows it: "(MW4)" (and the blank it leaves) is left out of this display only.
-inline void mw4DisplayName(char* dst, std::size_t cap, std::string_view src) {
-	if (!dst || cap == 0) return;
-	std::size_t out = 0;
-	for (std::size_t i = 0; i < src.size() && out + 1 < cap;) {
+inline std::string mw4DisplayText(std::string_view src) {
+	std::string out;
+	out.reserve(src.size());
+	for (std::size_t i = 0; i < src.size();) {
 		if (i + 5 <= src.size() && src.substr(i, 5) == "(MW4)") {
 			i += 5;
-			const bool hadSpace = out > 0 && dst[out - 1] == ' ';
+			const bool hadSpace = !out.empty() && out.back() == ' ';
 			bool afterSpace = false;
 			while (i < src.size() && src[i] == ' ') { ++i; afterSpace = true; }
-			if (hadSpace && !afterSpace) --out;   // trailing token: drop the blank before it; between words keep one
+			if (hadSpace && !afterSpace) out.pop_back();   // trailing token: drop the blank before it; between words keep one
 			continue;
 		}
-		dst[out++] = src[i++];
+		out.push_back(src[i++]);
 	}
-	dst[out] = '\0';
+	return out;
+}
+
+inline void mw4DisplayName(char* dst, std::size_t cap, std::string_view src) {
+	if (!dst || cap == 0) return;
+	const std::string s = mw4DisplayText(src);
+	const std::size_t room = cap - 1;
+	if (s.size() <= room) {
+		for (std::size_t i = 0; i < s.size(); ++i) dst[i] = s[i];
+		dst[s.size()] = '\0';
+		return;
+	}
+	if (room <= 3) {
+		for (std::size_t i = 0; i < room; ++i) dst[i] = s[i];
+		dst[room] = '\0';
+		return;
+	}
+	std::size_t keep = room - 3;
+	while (keep > 0 && s[keep - 1] == ' ') --keep;
+	for (std::size_t i = 0; i < keep; ++i) dst[i] = s[i];
+	dst[keep] = '.'; dst[keep + 1] = '.'; dst[keep + 2] = '.'; dst[keep + 3] = '\0';
 }
 
 // What the MW4 display shows, read by pilot_drive.cpp from the sim and handed to the drawing as plain numbers (no sim types in the drawing).
