@@ -213,6 +213,12 @@ void log(std::format_string<Args...> fmt, Args&&... args) {
 }
 #define MC2_LOG(domain, level, ...) log(__VA_ARGS__)
 
+struct LogisticsOneButtonDialog {   // the rules-write refusal says so in a dialog (50f9e22547)
+    static LogisticsOneButtonDialog* instance() { static LogisticsOneButtonDialog d; return &d; }
+    void setText(const char*) {}
+    void begin() {}
+};
+
 struct FitIniFile {
     std::map<std::string, std::map<std::string, std::string>> blocks;
     std::string current;
@@ -755,6 +761,7 @@ TEST_CASE("refused campaign: MODS scratch save keeps new rules but live campaign
     Fixture f;
     const int before = 1, MAINMENU = 2;
     int status = 0;
+    bool noticeOpen = false;
     const char* path = "rules-switch-test.fit";
     bool freeName = true;
     FitIniFile file;
@@ -765,6 +772,7 @@ TEST_CASE("refused campaign: MODS scratch save keeps new rules but live campaign
 #include "refused_rules.inc"
     CHECK(f.live.currentRules == before);
     if (freeName) CHECK(f.live.writtenRules == 9);
+    if (!freeName) CHECK(noticeOpen);
     if (freeName && !file.closeFailed) {
         CHECK(status == MAINMENU);
         CHECK(mc2::rules_switch::state().pendingSave == path);
