@@ -40,8 +40,8 @@ void CampaignOptions::open( mc2::rules::GameRules& target, mc2::choices::Campaig
 	boxes = mc2::choices::unitBoxes( campaign );
 	stockCampaign = stock;
 	if ( newCampaign ) mc2::choices::nameAutoPacks( campaign, target );
-	mc2::choices::dropBarred( campaign, target );
 	mc2::choices::keepUnits( campaign, target );
+	mc2::choices::dropBarred( campaign, target );
 	custom = target;
 	vanillaOn = newCampaign || mc2::choices::isVanilla( campaign, target );
 	if ( newCampaign ) target = mc2::choices::vanilla( campaign );

@@ -1614,9 +1614,17 @@ TEST_CASE("game rules: the campaign options screen: vanilla means no packs, one 
     c.otherGame = true;
     g = {};
     g.mods = "compat-core,@chosen-packs";
-    ch::dropBarred(c, g);
-    ch::keepUnits(c, g);
     const auto foreign = ch::unitBoxes(c);
+    // One in progress keeps the pack its company's mechs come from, whatever is clicked.
+    ch::keepUnits(c, g);
+    ch::dropBarred(c, g);
+    ch::setUnits(c, g, foreign[0], false);
+    ch::reset(c, g);
+    CHECK(ch::unitTick(c, g, foreign[0]) == ch::Tick::On);
+    CHECK_FALSE(ch::canBeVanilla(c, g));
+    c.running = false;
+    ch::keepUnits(c, g);
+    ch::dropBarred(c, g);
     CHECK(ch::unitTick(c, g, foreign[0]) == ch::Tick::Off);
     ch::setUnits(c, g, foreign[0], true);
     CHECK(ch::unitTick(c, g, foreign[0]) == ch::Tick::Off);

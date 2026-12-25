@@ -16,7 +16,7 @@ struct Campaign {
     std::set<std::string> needs;            // every pack the campaign's own mod.json asks for
     mc2::rules::GameRules base;             // the campaign as its makers shipped it
     bool running = false;                   // a campaign in progress: the packs its mechs may come from stay
-    bool otherGame = false;                 // an MC1 or MW4 campaign: the MC2 mech packs (MCO / MC2X) are always off there
+    bool otherGame = false;                 // an MC1 or MW4 campaign: the MC2 mech packs (MCO / MC2X) are off there, unless the running one already has them
     std::set<std::string> kept;             // running: the other unit packs that were on when the screen opened (keepUnits)
     bool installed(std::string_view id) const {
         return std::ranges::find(autoPacks, id) != autoPacks.end() || std::ranges::any_of(addons, [&](const auto& a) { return a.id == id; });
@@ -29,12 +29,14 @@ inline bool otherGameCampaign(std::string_view id, std::string_view group) {
     return id == "mc1_campaign" || id == "mw4_campaign" || group == "MechCommander 1" || group == "MechWarrior 4";
 }
 inline bool mc2MechPack(std::string_view id) { return id == "compat-core" || mc2::mods::compatBase(id); }
-inline bool barred(const Campaign& c, std::string_view id) { return c.otherGame && mc2MechPack(id) && !c.needs.contains(std::string(id)); }
-inline bool packOn(const Campaign& c, const mc2::rules::GameRules& g, std::string_view id) {
-    if (barred(c, id)) return false;
+inline bool barred(const Campaign& c, std::string_view id) {
+    return c.otherGame && mc2MechPack(id) && !c.needs.contains(std::string(id)) && !c.kept.contains(std::string(id));
+}
+inline bool mounted(const Campaign& c, const mc2::rules::GameRules& g, std::string_view id) {
     if (c.needs.contains(std::string(id)) || mc2::mods::selected(g.mods, id)) return true;
     return mc2::mods::autoPack(id) && !mc2::mods::selected(g.mods, mc2::mods::kChosenPacks);
 }
+inline bool packOn(const Campaign& c, const mc2::rules::GameRules& g, std::string_view id) { return !barred(c, id) && mounted(c, g, id); }
 inline void setPack(mc2::rules::GameRules& g, std::string_view id, bool on) {
     if (mc2::mods::selected(g.mods, id) != on) mc2::mods::toggle(g.mods, id);
 }
@@ -69,8 +71,10 @@ inline std::vector<UnitBox> unitBoxes(const Campaign& c) {
     return out;
 }
 inline bool compatBox(const UnitBox& box) { return box.packs.front() == "compat-core" || mc2::mods::compatBase(box.packs.front()); }
-inline bool barredBox(const Campaign& c, const UnitBox& box) { return std::ranges::any_of(box.packs, [&](const auto& id) { return barred(c, id); }); }
-// An MC1 or MW4 campaign takes the MC2 mech packs off, whatever the stored list says.
+inline bool barredBox(const Campaign& c, const UnitBox& box) {
+    return std::ranges::any_of(box.packs, [&](const auto& id) { return barred(c, id); }) && std::ranges::none_of(box.packs, [&](const auto& id) { return c.kept.contains(id); });
+}
+// An MC1 or MW4 campaign takes the MC2 mech packs off, whatever the stored list says; a running one keeps those it has (call keepUnits first).
 inline void dropBarred(const Campaign& c, mc2::rules::GameRules& g) {
     if (!c.otherGame) return;
     for (const auto& id : mc2::mods::split(g.mods)) if (barred(c, id)) setPack(g, id, false);
@@ -81,7 +85,7 @@ inline bool needed(const Campaign& c, const UnitBox& box) { return std::ranges::
 inline void keepUnits(Campaign& c, const mc2::rules::GameRules& g) {
     c.kept.clear();
     if (!c.running) return;
-    for (const auto& box : unitBoxes(c)) for (const auto& id : box.packs) if (!c.needs.contains(id) && packOn(c, g, id)) c.kept.insert(id);
+    for (const auto& box : unitBoxes(c)) for (const auto& id : box.packs) if (!c.needs.contains(id) && mounted(c, g, id)) c.kept.insert(id);
 }
 inline bool keepsAny(const Campaign& c, const mc2::rules::GameRules& g) { return std::ranges::any_of(c.kept, [&](const auto& id) { return packOn(c, g, id); }); }
 inline bool fixedByStart(const Campaign& c, const mc2::rules::GameRules& g, const UnitBox& box) {
