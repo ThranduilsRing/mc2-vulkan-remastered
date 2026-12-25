@@ -1211,7 +1211,10 @@ void execSetUnitSensorVisible (void) {
 	GameObjectPtr obj = getObject(ABLi_popInteger());
 	const bool visible = ABLi_popBoolean();
 	const bool set = obj && obj->isMover() && !MPlayer && !mc2::net::active();
+	// A null signature (any value but 255, which nothing reads as an index) leaves only the visual check in
+	// SensorSystem::calcContactStatus and hides the sensor-only marks; saved with the mover (mover_misc.cpp).
+	// OBJECT_FLAG_SENSOR would hide it from sight too: that flag gates the visual check as well.
 	if (set)
-		obj->setFlag(OBJECT_FLAG_SENSOR, visible);	// every mover starts with it (mover_init.cpp); saved with the object flags
+		static_cast<MoverPtr>(obj)->nullSignature = visible ? 255 : 64;	// 64: a vehicle that is no sensor contact (gvehicl.cpp)
 	ABLi_pushInteger(set ? 0 : -1);
 }
