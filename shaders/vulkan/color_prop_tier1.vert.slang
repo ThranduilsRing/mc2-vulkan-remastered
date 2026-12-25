@@ -229,7 +229,22 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
     }
     float3 localNormal = input.a_normal;
     float3 backNormal = -input.a_normal;
-    if (tree && (inst.flags & 4u) != 0u) {
+    // bit 524288 (bark own light): the trunk and branches (alpha-OFF packet) skip the crown model made for leaves (crown-ball normals, tip-to-foot
+    // ramp, own shade): they keep their mesh normals, the real sun path through the crown if they stand inside it, and a soft sky occlusion there only.
+    const bool barkPart = (tlBits & 524288) != 0 && packetHalf(output.vPacketIdx, 1u).x == 0;
+    if (tree && (inst.flags & 4u) != 0u && barkPart) {
+        float3 crown = float3(input.a_position.x / canopy.y, (input.a_position.y - canopy.x) / abs(canopy.z), input.a_position.z / canopy.y);
+        float3 Lw = normalize(mul(oneSunAuthFromLive(), uEnv.sunDirLive.xyz));
+        float3 Ll = normalize(mul(renderToMc2(Lw), (float3x3)inst.modelMatrix));
+        float3 dq = float3(Ll.x / canopy.y, Ll.y / abs(canopy.z), Ll.z / canopy.y);
+        float cA = dot(dq, dq), cB = dot(crown, dq), cC = dot(crown, crown) - 1.0;
+        float trans = 1.0;
+        if (cC < 0.0) trans = exp(-1.5 * max((-cB + sqrt(max(cB * cB - cA * cC, 0.0))) / cA, 0.0) / canopy.y);
+        output.vTree.x = 1.0;
+        output.vTree.z = (cC < 0.0) ? lerp(0.6, 1.0, smoothstep(0.35, 1.0, length(crown))) : 1.0;
+        output.vTree.w = lerp(0.1, 1.0, trans);
+    }
+    if (tree && (inst.flags & 4u) != 0u && !barkPart) {
         float3 crown = float3(input.a_position.x / canopy.y, (input.a_position.y - canopy.x) / abs(canopy.z), input.a_position.z / canopy.y);
         if (dot(crown,crown) > 1e-6) {
             const float sphereW = (tlBits & 1) != 0 ? 0.25 : 0.7;   // bit 1: the leaf's own normal leads, the crown ball only tilts it
