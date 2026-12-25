@@ -92,7 +92,6 @@ if (NOT MSVC)
         add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-fpermissive>")
     endif()
 endif ()
-
 if (MSVC)
     add_definitions(-DPLATFORM_WINDOWS -D_CRT_SECURE_NO_WARNINGS)
     message(STATUS "MSVC build")
@@ -473,8 +472,9 @@ set(SOURCES
     "code/sim_render_hooks_install.cpp"
     "code/mechcmd2_frame.cpp"
     "code/game_editor.cpp"
-    "code/artlry.cpp"
-    code/bldng.cpp
+    # The quoted artillery and weather entries bracket the sources of the multiplayer handshake hash: sim_roots() in
+    # cmake/gen_build_fingerprint.py takes every source name between them, comments included.
+    "code/artlry.cpp" code/bldng.cpp
     code/carnage.cpp
     code/collsn.cpp
     code/comndr.cpp
@@ -593,8 +593,7 @@ set(SOURCES
     "code/objective_text.cpp"
     code/saveload.cpp
     "code/saveload_load.cpp"
-    code/trigger.cpp
-    "code/weather.cpp"
+    code/trigger.cpp "code/weather.cpp"
     gui/aanimobject.cpp
     gui/aedit.cpp
     code/attributemeter.cpp

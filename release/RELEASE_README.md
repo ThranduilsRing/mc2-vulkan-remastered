@@ -158,7 +158,6 @@ If nothing happens, run `run-editor.bat` and attach `editor-stderr.log`.
 running `mc2.exe` can't be overwritten).
 
 ## Credits
-
 - **Original game**: Microsoft / FASA Interactive (2001)
 - **OpenGL port, Linux support, and engine bug fixes**: [alariq/mc2](https://github.com/alariq/mc2) — without this there is no remaster
 - **D3F font loader, multi-monitor mouse grab, SDL window-event dispatch fix, FMV reference**: [Alexbeav](https://github.com/Alexbeav) — code cherry-picked from [MechCommander2-Restoration-Project](https://github.com/Alexbeav/MechCommander2-Restoration-Project)
