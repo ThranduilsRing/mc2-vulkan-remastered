@@ -27,8 +27,9 @@ TEST_SUITE("SceneDebugView") {
 
 TEST_CASE("scene debug view: one shared mode and category table") {
     using namespace RenderCore;
-    CHECK(kSceneDebugModeCount == 7);
-    CHECK(kSceneDebugModeCount == 6 + 1);                       // Lit, clay, albedo, normals, lighting, mech damage + wireframe
+    CHECK(kSceneDebugModeCount == 13);
+    CHECK(kSceneDebugModeCount == 12 + 1);                      // Lit, clay, albedo, normals, lighting, mech damage, 6 light parts + wireframe
+    CHECK(sceneDebugShaderCode(ViewMode::LightSkyOcc) == 12);
     CHECK(std::string(kSceneDebugModes[kSceneDebugModeCount - 1].key) == "wireframe");   // last, so it can drop off unlisted
     CHECK(sceneDebugShaderCode(ViewMode::Wireframe) == 5);
     CHECK(sceneDebugShaderCode(ViewMode::LightingOnly) == 4);
@@ -52,13 +53,13 @@ TEST_CASE("scene debug view: the wireframe option exists only where the device c
     using namespace RenderCore;
     WireframeScope restore;
     sceneWireframeSupported() = false;
-    CHECK(sceneDebugModeCount() == 6);
+    CHECK(sceneDebugModeCount() == 12);
     CHECK(sceneDebugModeSupported(5));                          // mech damage needs no device feature
-    CHECK_FALSE(sceneDebugModeSupported(6));
-    CHECK(sceneDebugModeFromKey("Wireframe").value_or(-1) == 6);             // known, but unsupported
+    CHECK_FALSE(sceneDebugModeSupported(12));
+    CHECK(sceneDebugModeFromKey("Wireframe").value_or(-1) == 12);             // known, but unsupported
     sceneWireframeSupported() = true;
-    CHECK(sceneDebugModeCount() == 7);
-    CHECK(sceneDebugModeSupported(6));
+    CHECK(sceneDebugModeCount() == 13);
+    CHECK(sceneDebugModeSupported(12));
 }
 
 TEST_CASE("scene debug view: settings file round trip and hide-key lists") {

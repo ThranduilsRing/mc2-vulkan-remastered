@@ -55,6 +55,12 @@ enum class ViewMode : uint8_t {
     LightingOnly    = 9,  // lit with a middle-grey albedo: the light alone, through the same exposure/tonemap as Lit
     Wireframe       = 10, // lit, line-fill pipelines (devices with fillModeNonSolid only)
     MechDamage      = 11, // lit; a mech's albedo replaced by its damage (GpuMechInstance.visualDamage01: green pristine -> red wrecked)
+    LightSun        = 12, // light parts, shown as light (no albedo, linear 0..1 = irradiance/pi): the sun term with its shadow
+    LightSky        = 13, // the sky (SH ambient) term with its occlusion
+    LightBounce     = 14, // the ground bounce term
+    LightStoredSun  = 15, // the stored (baked) sun share, 1 = none stored
+    LightLiveShadow = 16, // the live shadow (shadow map / ray), 1 = lit
+    LightSkyOcc     = 17, // sky occlusion, all factors multiplied
 };
 
 inline const char* toString(ViewMode m) {
@@ -71,6 +77,12 @@ inline const char* toString(ViewMode m) {
         case ViewMode::LightingOnly:    return "LightingOnly";
         case ViewMode::Wireframe:       return "Wireframe";
         case ViewMode::MechDamage:      return "MechDamage";
+        case ViewMode::LightSun:        return "LightSun";
+        case ViewMode::LightSky:        return "LightSky";
+        case ViewMode::LightBounce:     return "LightBounce";
+        case ViewMode::LightStoredSun:  return "LightStoredSun";
+        case ViewMode::LightLiveShadow: return "LightLiveShadow";
+        case ViewMode::LightSkyOcc:     return "LightSkyOcc";
     }
     return "unknown";
 }
@@ -87,6 +99,12 @@ inline int sceneDebugShaderCode(ViewMode m) {
         case ViewMode::LightingOnly: return 4;
         case ViewMode::Wireframe:    return 5;
         case ViewMode::MechDamage:   return 6;
+        case ViewMode::LightSun:        return 7;    // 7..12: one light part of trees and prop materials (debug_view.slang dvLightTerm); other shaders render lit
+        case ViewMode::LightSky:        return 8;
+        case ViewMode::LightBounce:     return 9;
+        case ViewMode::LightStoredSun:  return 10;
+        case ViewMode::LightLiveShadow: return 11;
+        case ViewMode::LightSkyOcc:     return 12;
         default:                     return 0;
     }
 }
@@ -127,6 +145,12 @@ inline constexpr SceneDebugMode kSceneDebugModes[] = {
     { "Normals",              "normals",   ViewMode::Normals },
     { "Lighting only",        "lighting",  ViewMode::LightingOnly },
     { "Mech damage",          "damage",    ViewMode::MechDamage },
+    { "Light: sun",           "sun",         ViewMode::LightSun },
+    { "Light: sky",           "sky-light",   ViewMode::LightSky },
+    { "Light: ground bounce", "bounce",      ViewMode::LightBounce },
+    { "Light: stored sun",    "stored-sun",  ViewMode::LightStoredSun },
+    { "Light: live shadow",   "live-shadow", ViewMode::LightLiveShadow },
+    { "Light: sky occlusion", "sky-occ",     ViewMode::LightSkyOcc },
     { "Wireframe",            "wireframe", ViewMode::Wireframe },   // last: listed only where the device can draw it
 };
 inline constexpr int kSceneDebugModeCount = static_cast<int>(sizeof(kSceneDebugModes) / sizeof(kSceneDebugModes[0]));
