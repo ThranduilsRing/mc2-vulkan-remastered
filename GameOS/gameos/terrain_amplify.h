@@ -23,10 +23,10 @@
 namespace mc2terrain::amplify {
 
 struct Params {
-    float amplitudeWu = 16.0f;       // gully depth scale, world units (1 wu = 0.2 m); only reached on steep, non-standable ground
+    float amplitudeWu = 22.0f;       // gully depth scale, world units (1 wu = 0.2 m); only reached on steep, non-standable ground
     float wavelengthPx = 4.0f;       // gully spacing in fine cells (32 wu each): 4 = 128 wu = 25 m. The mesh cannot show less than 2.
-    float slopeLo = 0.40f, slopeHi = 0.90f;       // rise/run where the detail starts / is full
-    float keepFadeLo = 0.5f, keepFadeHi = 2.5f;   // distance in fine cells from the nearest standable cell
+    float slopeLo = 0.30f, slopeHi = 0.80f;       // rise/run where the detail starts / is full
+    float keepFadeLo = 0.4f, keepFadeHi = 1.6f;   // distance in fine cells from the nearest standable cell
     float waterFadeLo = 6.0f, waterFadeHi = 30.0f; // wu above the waterline
     int edgeCoarse = 3;              // zero within this many coarse cells of the map border
     uint32_t seed = 0x9E3779B1u;

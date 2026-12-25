@@ -907,7 +907,7 @@ void Terrain::amplifyVisualHeight(const unsigned char* keepOut, int keepSide) {
 			}
 		};
 		writePgm("slope", maps.slope, 0.0f, 1.2f); writePgm("curvature", maps.curvature, -0.004f, 0.004f);
-		writePgm("flow", maps.flow, 0.0f, 1.0f); writePgm("amp", maps.amp, 0.0f, 16.0f); writePgm("detail", maps.detail, -10.0f, 10.0f);
+		writePgm("flow", maps.flow, 0.0f, 1.0f); writePgm("amp", maps.amp, 0.0f, 22.0f); writePgm("detail", maps.detail, -10.0f, 10.0f);
 	}
 	mc2::fmt::print_out("[TERRAIN_AMPLIFY v1] strength={:.2f} V={:d} active={:d} max|D|={:.2f}wu max|D| on standable={:.3f}wu at original samples={:.4f}wu in {:.1f} ms\n",
 		static_cast<double>(strength), mc2::fmt::as_i32(V), mc2::fmt::as_size(st.active), static_cast<double>(st.maxAbsDetail), static_cast<double>(st.maxAbsOnKeepOut),
