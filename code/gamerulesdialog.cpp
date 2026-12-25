@@ -916,7 +916,7 @@ void GameRulesDialog::drawAdvanced()
 	ImGui::SetNextWindowSizeConstraints( ImVec2( panelW, 0.0f ), ImVec2( panelW, viewport->WorkSize.y * 0.96f ) );
 	ImGui::SetNextWindowBgAlpha( 1.0f );
 	ImGui::Begin( "ADVANCED RULES##gamerules_advanced", nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize );
-	ImGui::TextWrapped( "Numbers the simulation already reads. Single player and campaigns only: multiplayer always plays stock." );
+	ImGui::TextWrapped( "Fine tuning for single player. Multiplayer always uses the original rules." );
 	if ( !ImGui::BeginTabBar( "##advanced_tabs" ) ) { ImGui::End(); return; }
 	const int wanted = advancedTabWanted;
 	advancedTabWanted = -1;
