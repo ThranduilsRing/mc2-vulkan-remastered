@@ -199,6 +199,15 @@ public:
 		userInput->setMouseCursor( mState_NORMAL );
 		userInput->mouseOn();
 		if ( status != RUNNING || !place() ) return;
+		if ( pull_.key.empty() )
+		{
+			hover_.clear();
+			for ( const Item& it : page_.items )
+				if ( !it.help.empty() && it.row.empty() && over( it, 0, 0 ) && shown( it.show, look() ) ) hover_ = it.help;   // the topmost one
+			if ( const long wheel = userInput->getMouseWheelDelta() ) turnWheel( wheel > 0 ? -1 : 1 );
+		}
+		if ( !shownModel_.empty() ) camera_.update();
+		if ( film_ ) film_->update();
 		if ( !pull_.key.empty() )
 		{
 			if ( gos_WindowUnfocused() ) { pull_ = {}; return; }
@@ -206,12 +215,6 @@ public:
 			else if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_PRESSED ) { pull_ = {}; return; }
 			else { pullThumb(); return; }
 		}
-		hover_.clear();
-		for ( const Item& it : page_.items )
-			if ( !it.help.empty() && it.row.empty() && over( it, 0, 0 ) && shown( it.show, look() ) ) hover_ = it.help;   // the topmost one
-		if ( const long wheel = userInput->getMouseWheelDelta() ) turnWheel( wheel > 0 ? -1 : 1 );
-		if ( !shownModel_.empty() ) camera_.update();
-		if ( film_ ) film_->update();
 		if ( !drag_.from.empty() ) { follow(); return; }
 		if ( !arrow_.action.empty() )
 		{
