@@ -6,6 +6,7 @@
 #include "Gates/render_options.h"
 #include "jump_target.h"
 #include "cursor_selection_policy.h"
+#include "objective_script_bridge.h"
 #include "Gates/gate.h"
 #include "utils/mc2log.h"
 #include <vector>
@@ -516,7 +517,8 @@ long MissionInterfaceManager::makeTargetCursor( bool lineOfSight, long moverCoun
 			Mover* pMvr = Team::home->getMover( i );
 			if ( pMvr->isSelected() && commanderIsHome(pMvr->getCommander()) )
 			{
-				const bool ground = mc2cursor::isGroundCapturer(pMvr->getObjectClass(), pMvr->getMoveType());
+				const bool ground = mc2cursor::isGroundCapturer(pMvr->getObjectClass(), pMvr->getMoveType(),
+					objective_script_bridge::missionIsScriptHeld());
 				candidates.push_back({ ground, ground && target->getCaptureBlocker( pMvr ) });
 			}
 		}
