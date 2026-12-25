@@ -872,7 +872,7 @@ void Terrain::reloadVisualHeightWithPassability(MissionMap* gm) {
 static void loadErosionPlane(const char* terrainName, int mapSide, const unsigned char* keepOut, int keepSide, const float* vis, int V) {
 	auto& ep = mc2terrain::amplify::erosionPlane();
 	const bool had = ep.side != 0;
-	ep.d.clear(); ep.ao.clear(); ep.side = 0;
+	ep.d.clear(); ep.ao.clear(); ep.side = 0; ep.unit = 1.0f / 2048.0f;
 	const int M = (mapSide - 1) * 32 + 1;   // 4 wu points over the map (mapSide - 1 cells of 128 wu)
 	if (mc2::gate::get<"MC2_TERRAIN_ERODE">() > 0.0f && keepOut && keepSide == (mapSide - 1) * 4) {
 		std::string path = mc2::gate::str<"MC2_TERRAIN_ERODE_FILE">();
@@ -880,6 +880,9 @@ static void loadErosionPlane(const char* terrainName, int mapSide, const unsigne
 			const std::string stem = std::filesystem::path(terrainName ? terrainName : "").stem().string();
 			path = "data/missions/" + stem + ".beauty/erosion_4x16.r16";
 			if (const auto modPath = LookupModAbsolutePath(path.c_str())) path = modPath;
+		}
+		if (FILE* uf = mc2::platform::OpenData((path + ".unit").c_str(), "rb")) {   // optional: units per wu of the stored plane (default 2048); a larger range needs a smaller unit
+			char ub[32] = {}; fread(ub, 1, 31, uf); fclose(uf); const float dd = std::strtof(ub, nullptr); if (dd >= 16.0f && dd <= 4096.0f) ep.unit = 1.0f / dd;
 		}
 		const auto t0 = std::chrono::steady_clock::now();
 		if (FILE* f = mc2::platform::OpenData(path.c_str(), "rb")) {   // path-audit: loose-only (sidecar beside the beauty bake)
@@ -902,7 +905,7 @@ static void loadErosionPlane(const char* terrainName, int mapSide, const unsigne
 					const float k = std::clamp((dv - 0.4f) / 1.2f, 0.0f, 1.0f);
 					const float kw = std::clamp((dw - 0.4f) / 1.2f, 0.0f, 1.0f);
 					int16_t& e = ep.d[static_cast<size_t>(y) * M + x];
-					const float ef = static_cast<float>(e), capW = 5120.0f * std::tanh(ef * (1.0f / 5120.0f));   // 5120 = 2.5 wu in 1/2048 units
+					const float ef = static_cast<float>(e), capW = (2.5f / ep.unit) * std::tanh(ef * (ep.unit / 2.5f));   // 2.5 wu in plane units
 					e = static_cast<int16_t>(std::lround((capW + (ef - capW) * (kw * kw * (3 - 2 * kw))) * (k * k * (3 - 2 * k))));
 				}
 				// Hollow darkening baked from the final 4 wu heights (visual 32 wu height, bilinear, + the stored detail): the part of the height below its
