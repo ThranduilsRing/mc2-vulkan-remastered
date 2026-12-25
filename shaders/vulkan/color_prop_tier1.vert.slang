@@ -214,7 +214,7 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
         forestSky = pow(1.0 - lerp(bake.y, bake.z, smoothstep(0.3, 1.0, hn)), 3.0); // contrast: deep interior falls off fast
     }
     // A trunk under its canopy still sees open sky between the crowns and bounce from the ground: never black in daylight.
-    const int tlBits = int(uFrame.sway.z + 0.5) & 8191;   // FOLIAGE-LIGHT lab (MC2_TREE_LIGHT low byte); 0 = unchanged
+    const int tlBits = int(uFrame.sway.z + 0.5) & 1048575;   // FOLIAGE-LIGHT lab (MC2_TREE_LIGHT low byte); 0 = unchanged
     if (tree && (inst.flags & 4u) == 0u) {
         forestSky = max(forestSky, 0.4); forestSun = max(forestSun, 0.2);
         if ((tlBits & 4) != 0) { forestSky = 1.0; forestSun = 0.6; }   // trunk fill: a trunk sees the open sky like the ground beside it
@@ -237,6 +237,7 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
             backNormal = normalize(lerp(-normalize(input.a_normal), normalize(crown), sphereW));
         }
         output.vTree.x = lerp(0.65, 1.0, clamp(0.5 + sign(canopy.z) * (input.a_position.y - canopy.x) / (2.0 * abs(canopy.z)), 0.0, 1.0));
+        if ((tlBits & 32768) != 0) output.vTree.x *= lerp(0.55, 1.15, clamp((output.vTree.x - 0.65) / 0.35, 0.0, 1.0));   // bit 32768: bright tip, dark foot, per tree
         if ((tlBits & 2) != 0) {
             // Crown volume light: the crown is a leaf-filled ellipsoid. Sun reaching a leaf falls off with the path through leaves toward the sun;
             // sky reaching it falls off from the rim to the core. Replaces the one-line-per-tree sun bake inside the crown.
