@@ -40,7 +40,7 @@ TEST_CASE("quickload identity: pack-mounted stock campaign round-trips effective
     const std::vector<mc2::mods::Addon> addons{base, weapons};
     const std::string mounted = "compat-core,magic-ballistic-weapons,mw5_mechs";
     const auto savedDeps = mc2::mods::dependencies(mounted, "compat-core,magic-ballistic-weapons", addons);
-    REQUIRE(savedDeps == "magic-ballistic-weapons,compat-core,mw5_mechs");
+    REQUIRE(savedDeps == "magic-ballistic-weapons,compat-core");   // packs that mount by themselves are named only when chosen
     const std::string campaign = "st ActiveMod = \"-\"\nst ModDeps = \"" + savedDeps + "\"\n";
     CHECK_FALSE(savedIdentityMatches(kMissionA, "data\\missions\\mc2_01", campaign, "-", mounted));
     const auto runningDeps = mc2::mods::dependencies(mounted, "compat-core,magic-ballistic-weapons", addons);

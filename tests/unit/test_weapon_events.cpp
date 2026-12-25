@@ -232,6 +232,9 @@ TEST_CASE("turret effects: all eight null-bolt guards preserve valid hits") {
 }
 
 namespace control_gui_region_test {
+struct Mouse { int getMouseX() const { return 0; } int getMouseY() const { return 0; } } mouse;
+Mouse* userInput=&mouse;
+struct CampaignHud { static bool active() { return false; } static bool inRegion(int,int) { return false; } };   // the campaign display is off here
 struct Rect { int left=0, right=10, top=0, bottom=10; };
 struct ControlGui {
     struct Point { int x=0,y=0; };
