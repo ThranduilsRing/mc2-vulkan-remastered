@@ -1,6 +1,7 @@
 #include "campaign_hud.h"
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <map>
 #include <string>
 #include <vector>
@@ -12,6 +13,8 @@
 #include "inifile.h"
 #include "logisticsdata.h"
 #include "mechicon.h"
+#include "mech.h"
+#include "mover.h"
 #include "missiongui.h"
 #include "multplyr.h"
 #include "render_view.h"
@@ -23,8 +26,8 @@
 namespace {
 constexpr const char* kDir = "data/ui/hud/";
 struct Rc { float l = 0, t = 0, r = 0, b = 0; bool has( int x, int y ) const { return x >= l && x < r && y >= t && y < b; } };
-enum class K { Image, Map, Strike, Push, Squad };
-struct It { K k = K::Image; float x = 0, y = 0, w = 0, h = 0; long arg = 0, gap = 0, flagW = 0, flagH = 0; std::string art, over, off, action, flag, colors; Rc at; };
+enum class K { Image, Map, Strike, Push, Squad, Text, Tab };
+struct It { K k = K::Image; float x = 0, y = 0, w = 0, h = 0; long arg = 0, gap = 0, flagW = 0, flagH = 0; std::string art, over, off, down, action, flag, colors, words, tab; std::uint32_t color = 0xffffffff; Rc at; };
 
 struct Fit
 {
@@ -39,6 +42,10 @@ std::vector<mc2::shell::Letters> g_font;
 std::map<std::string, mc2::TextureRef> g_tex;
 bool g_on = false, g_known = false;
 int g_scale = 1;
+float g_fx = 1, g_fy = 1;   // logical canvas per window pixel: everything is laid out in window pixels and converted where it is drawn or handed to the game
+std::vector<std::uint32_t> g_damage;   // armour left >= 76%, 51%, 26%, less, destroyed
+int mouseX() { return static_cast<int>( userInput->getMouseX() / g_fx ); }
+int mouseY() { return static_cast<int>( userInput->getMouseY() / g_fy ); }
 Rc g_map, g_squad, g_frame;   // the places the mouse does not pass through
 std::vector<Rc> g_hot;
 
@@ -65,8 +72,8 @@ void quad( DWORD t, float x, float y, float w, float h, std::uint32_t argb = 0xf
 {
 	gos_VERTEX v[4] = {};
 	for ( auto& p : v ) { p.rhw = 1; p.argb = argb; }
-	v[0].x = v[1].x = std::round( x ); v[2].x = v[3].x = std::round( x + w );
-	v[0].y = v[3].y = std::round( y ); v[1].y = v[2].y = std::round( y + h );
+	v[0].x = v[1].x = std::round( x ) * g_fx; v[2].x = v[3].x = std::round( x + w ) * g_fx;
+	v[0].y = v[3].y = std::round( y ) * g_fy; v[1].y = v[2].y = std::round( y + h ) * g_fy;
 	v[0].u = v[1].u = u0; v[2].u = v[3].u = u1; v[0].v = v[3].v = v0; v[1].v = v[2].v = v1;
 	gos_SetRenderState( gos_State_Texture, t ? mc2::textures::sourceId( t ) : 0 );
 	gos_SetRenderState( gos_State_AlphaMode, gos_Alpha_AlphaInvAlpha );
@@ -100,6 +107,32 @@ std::uint32_t lineColor( const It& sq, int group )   // "aarrggbb,..." of the fi
 }
 }   // namespace
 
+// MC1's damage picture of a unit: its eight parts, each in the colour of the armour it has left (the file is baked from the player's own MC1 art)
+static void damagePicture( ForceGroupIcon& ic, float x, float y, float s )
+{
+	std::string name;
+	if ( auto* type = ic.unit->getObjectType() ) if ( const char* n = type->getAppearanceTypeName() ) name = n;
+	name = std::filesystem::path( name ).stem().string();
+	for ( char& ch : name ) ch = static_cast<char>( std::tolower( static_cast<unsigned char>( ch ) ) );
+	const DWORD t = name.empty() ? 0 : tex( "dmg_" + name + ".png" );
+	if ( !t ) { ic.renderUnitIcon( x * g_fx, y * g_fy, ( x + 25 * s ) * g_fx, ( y + 30 * s ) * g_fy ); return; }
+	const bool mech = ic.unit->getObjectType()->getObjectTypeClass() == BATTLEMECH_TYPE;
+	const float whole = std::clamp( mc2::render_view::hud().mover( ic.unit ).health, 0.f, 1.f );
+	for ( int i = 0; i < 8; ++i )
+	{
+		float left = whole;
+		bool gone = false;
+		if ( mech )
+		{
+			const auto& a = ic.unit->armor[i];
+			left = a.maxArmor > 0 ? static_cast<float>( a.curArmor ) / static_cast<float>( a.maxArmor ) : 0.f;
+			gone = ic.unit->body[i].damageState == IS_DAMAGE_DESTROYED;
+		}
+		const int level = gone ? 4 : left >= 0.76f ? 0 : left >= 0.51f ? 1 : left >= 0.26f ? 2 : 3;
+		quad( t, x, y, 25 * s, 30 * s, g_damage[level], i / 8.f, 0, ( i + 1 ) / 8.f, 1 );
+	}
+}
+
 int CampaignHud::groupOf( const ForceGroupIcon* ic )
 {
 	if ( !ic || !ic->unit ) return -1;
@@ -109,6 +142,7 @@ int CampaignHud::groupOf( const ForceGroupIcon* ic )
 }
 
 namespace {
+GUI_RECT logical( const Rc& r ) { return { static_cast<long>( r.l * g_fx ), static_cast<long>( r.t * g_fy ), static_cast<long>( r.r * g_fx ), static_cast<long>( r.b * g_fy ) }; }
 const It* find( K k ) { for ( const auto& it : g_items ) if ( it.k == k ) return &it; return nullptr; }
 }   // namespace
 
@@ -116,7 +150,7 @@ bool CampaignHud::active() { return g_on; }
 
 void CampaignHud::load()
 {
-	g_on = false; g_items.clear(); g_font.clear(); g_hot.clear();
+	g_on = false; g_items.clear(); g_font.clear(); g_hot.clear(); g_damage.clear();
 	if ( !wanted() ) return;
 	Fit f;
 	if ( NO_ERR != f.f.open( ( std::string( kDir ) + "hud.fit" ).c_str() ) ) return;
@@ -124,14 +158,23 @@ void CampaignHud::load()
 	{
 		It it;
 		const std::string kind = f.str( "Kind" );
-		it.k = kind == "map" ? K::Map : kind == "strike" ? K::Strike : kind == "push" ? K::Push : kind == "squad" ? K::Squad : K::Image;
+		it.k = kind == "map" ? K::Map : kind == "strike" ? K::Strike : kind == "push" ? K::Push : kind == "squad" ? K::Squad : kind == "text" ? K::Text : kind == "tab" ? K::Tab : K::Image;
 		it.x = static_cast<float>( f.num( "X", 0 ) ); it.y = static_cast<float>( f.num( "Y", 0 ) );
 		it.w = static_cast<float>( f.num( "W", 0 ) ); it.h = static_cast<float>( f.num( "H", 0 ) );
 		it.arg = f.num( "Arg", 0 ); it.gap = f.num( "Gap", 1 ); it.flagW = f.num( "FlagW", 0 ); it.flagH = f.num( "FlagH", 0 );
 		it.art = f.str( "Art" ); it.over = f.str( "ArtOver" ); it.off = f.str( "ArtOff" ); it.action = f.str( "Action" ); it.flag = f.str( "Flag" ); it.colors = f.str( "Colors" );
+			it.down = f.str( "ArtDown" ); it.words = f.str( "Text" ); it.tab = f.str( "Tab" ); it.color = static_cast<std::uint32_t>( f.num( "Color", 0xffffffff ) );
 		g_items.push_back( std::move( it ) );
 	}
 	Fit l;
+	if ( f.seekBlock( "Hud" ) )
+			for ( std::size_t at = 0, e = 0; at < f.str( "Damage" ).size(); at = e + 1 )
+			{
+				const std::string list = f.str( "Damage" );
+				e = std::min( list.find( ',', at ), list.size() );
+				g_damage.push_back( static_cast<std::uint32_t>( std::strtoul( list.substr( at, e - at ).c_str(), nullptr, 16 ) ) );
+			}
+	if ( g_damage.size() < 5 ) g_damage = { 0xff00e0a0, 0xfff0e040, 0xfff08020, 0xffe02020, 0xff606060 };
 	if ( f.seekBlock( "Hud" ) && NO_ERR == l.f.open( ( std::string( kDir ) + f.str( "Letters" ) ).c_str() ) ) g_font = mc2::shell::readLetters( l );
 	g_on = find( K::Map ) && find( K::Squad ) && !g_font.empty();
 	if ( !g_on ) g_items.clear();
@@ -139,7 +182,9 @@ void CampaignHud::load()
 
 void CampaignHud::place( ControlGui& gui )
 {
-	const int H = Environment.screenHeight;
+	const int W = std::max( 1, Environment.drawableWidth ), H = std::max( 1, Environment.drawableHeight );   // window pixels; the game's canvas may be another size
+	g_fx = static_cast<float>( Environment.screenWidth ) / static_cast<float>( W );
+	g_fy = static_cast<float>( Environment.screenHeight ) / static_cast<float>( H );
 	g_scale = std::max( 1, static_cast<int>( std::lround( H / 540.0 ) ) );
 	const float s = static_cast<float>( g_scale );
 	g_hot.clear();
@@ -152,14 +197,15 @@ void CampaignHud::place( ControlGui& gui )
 		if ( it.k == K::Map )
 		{
 			g_map = it.at;
-			const GUI_RECT r = { static_cast<long>( it.at.l ), static_cast<long>( it.at.t ), static_cast<long>( it.at.r ), static_cast<long>( it.at.b ) };
+			const GUI_RECT r = logical( it.at );
 			gui.tacMap.setPos( r );
 		}
 		if ( it.k == K::Strike )
 		{
 			auto& b = gui.vehicleButtons[it.arg];
-			b.location[0].x = b.location[1].x = it.at.l; b.location[2].x = b.location[3].x = it.at.r;
-			b.location[0].y = b.location[3].y = it.at.t; b.location[1].y = b.location[2].y = it.at.b;
+							const GUI_RECT r = logical( it.at );
+				b.location[0].x = b.location[1].x = static_cast<float>( r.left ); b.location[2].x = b.location[3].x = static_cast<float>( r.right );
+				b.location[0].y = b.location[3].y = static_cast<float>( r.top ); b.location[1].y = b.location[2].y = static_cast<float>( r.bottom );
 		}
 	}
 	g_hot.push_back( g_frame );
@@ -176,7 +222,7 @@ void CampaignHud::place( ControlGui& gui )
 			const int g = i < bar.iconCount ? groupOf( bar.icons[i] ) : last;
 			if ( i && g != last ) x += 3 * s;
 			last = g;
-			ForceGroupIcon::selectionRect[i] = { static_cast<long>( x ), static_cast<long>( top ), static_cast<long>( x + cw ), static_cast<long>( top + ch ) };
+			ForceGroupIcon::selectionRect[i] = logical( { x, top, x + cw, top + ch } );
 			x += cw + gap;
 			if ( i < bar.iconCount ) g_squad.r = x;
 		}
@@ -191,7 +237,7 @@ void CampaignHud::update( ControlGui& gui )
 	if ( !held ) return;
 	auto* mgr = MissionInterfaceManager::instance();
 	for ( const auto& it : g_items )
-		if ( it.k == K::Push && it.at.has( userInput->getMouseX(), userInput->getMouseY() ) )
+		if ( it.k == K::Push && it.at.has( mouseX(), mouseY() ) )
 		{
 			if ( it.action == "up" ) mgr->scrollUp(); else if ( it.action == "down" ) mgr->scrollDown();
 			else if ( it.action == "left" ) mgr->scrollLeft(); else if ( it.action == "right" ) mgr->scrollRight();
@@ -201,10 +247,10 @@ void CampaignHud::update( ControlGui& gui )
 
 bool CampaignHud::inRegion( int x, int y )
 {
-	return std::ranges::any_of( g_hot, [&]( const Rc& r ) { return r.has( x, y ); } );
+		return std::ranges::any_of( g_hot, [&]( const Rc& r ) { return r.has( static_cast<int>( x / g_fx ), static_cast<int>( y / g_fy ) ); } );
 }
 
-bool CampaignHud::overMap( int x, int y ) { return g_map.has( x, y ); }
+bool CampaignHud::overMap( int x, int y ) { return g_map.has( static_cast<int>( x / g_fx ), static_cast<int>( y / g_fy ) ); }
 
 void CampaignHud::render( ControlGui& gui )
 {
@@ -213,27 +259,30 @@ void CampaignHud::render( ControlGui& gui )
 	gos_SetHudScaleExempt( true );
 	gos_SetHudCanvasExemptMode( 1 );
 	const float s = static_cast<float>( g_scale );
-	const int mx = userInput->getMouseX(), my = userInput->getMouseY();
+	const int mx = mouseX(), my = mouseY();
 	const mc2::StrikeCounts& strikes = LogisticsData::instance->strikes;
 
 	gui.tacMap.render();
 	for ( const auto& it : g_items )
 	{
-		if ( it.k == K::Image ) quad( tex( it.art ), it.at.l, it.at.t, it.at.r - it.at.l, it.at.b - it.at.t );
+		const float w = it.at.r - it.at.l, h = it.at.b - it.at.t;
+		if ( !it.tab.empty() && it.tab != "m" ) continue;   // the other tabs of the frame are drawn by the part that makes them
+		if ( it.k == K::Image ) quad( tex( it.art ), it.at.l, it.at.t, w, h );
+		else if ( it.k == K::Text ) text( it.at.l, it.at.t, it.words, it.color );
 		else if ( it.k == K::Strike )
 		{
 			auto& b = gui.vehicleButtons[it.arg];
-			const bool off = !b.isEnabled() && !( b.state & ControlButton::PRESSED );
-			const bool lit = !off && ( ( b.state & ControlButton::PRESSED ) || it.at.has( mx, my ) );
-			quad( tex( off ? it.off : lit ? it.over : it.art ), it.at.l, it.at.t, it.at.r - it.at.l, it.at.b - it.at.t );
+			const bool on = strikes.left[it.arg] > 0 && ( b.isEnabled() || ( b.state & ControlButton::PRESSED ) );   // lit with a count to call, dark without
+			quad( tex( on ? it.art : it.off ), it.at.l, it.at.t, w, h );
 			char n[8];
 			std::snprintf( n, sizeof n, "%02ld", std::clamp( strikes.left[it.arg], 0L, 99L ) );
-			text( it.at.l + 16 * s, it.at.t + 7 * s, n, off ? 0xff30a0a0 : 0xffffffff );
+			text( it.at.l + 18 * s, it.at.t + 7 * s, n, on ? 0xffffffff : 0xff3a8080 );
 		}
 		else if ( it.k == K::Push )
 		{
-			const bool lit = it.at.has( mx, my ) && ( gos_GetKeyStatus( KEY_LMOUSE ) == KEY_HELD || gos_GetKeyStatus( KEY_LMOUSE ) == KEY_PRESSED );
-			quad( tex( lit ? it.over : it.art ), it.at.l, it.at.t, it.at.r - it.at.l, it.at.b - it.at.t );
+			const bool held = gos_GetKeyStatus( KEY_LMOUSE ) == KEY_HELD || gos_GetKeyStatus( KEY_LMOUSE ) == KEY_PRESSED;
+			const bool in = it.at.has( mx, my );
+			quad( tex( in && held && !it.down.empty() ? it.down : in ? it.over : it.art ), it.at.l, it.at.t, w, h );
 		}
 	}
 
@@ -247,28 +296,32 @@ void CampaignHud::render( ControlGui& gui )
 			ForceGroupIcon* ic = bar.icons[i];
 			if ( !ic || !ic->unit ) continue;
 			const auto& row = mc2::render_view::hud().mover( ic->unit );
-			const GUI_RECT& c = ForceGroupIcon::selectionRect[i];
-			const float x = static_cast<float>( c.left ), y = static_cast<float>( c.top );
+			// the cell in window pixels (selectionRect holds the game's canvas)
+			const float x = static_cast<float>( ForceGroupIcon::selectionRect[i].left ) / g_fx, y = static_cast<float>( ForceGroupIcon::selectionRect[i].top ) / g_fy;
 			const int g = groupOf( ic );
 			const std::uint32_t col = lineColor( *sq, g );
-			if ( g != last && g >= 1 && g <= 4 )   // the flag over the first cell of a run, the run's line over the cells
+			if ( g != last && g >= 1 && g <= 4 )   // the flag over the first cell of a run; its line runs from the flag's edge over the run's cells
 			{
-				quad( tex( sq->flag + std::to_string( g ) + ".png" ), x, y - ( sq->flagH + 2 ) * s, sq->flagW * s, sq->flagH * s );
+				const float fy = y - ( sq->flagH + 2 ) * s;
+				quad( tex( sq->flag + std::to_string( g ) + ".png" ), x, fy, sq->flagW * s, sq->flagH * s );
 				int j = i; while ( j + 1 < bar.iconCount && groupOf( bar.icons[j + 1] ) == g ) ++j;
-				quad( 0, x, y - 2 * s, static_cast<float>( ForceGroupIcon::selectionRect[j].right ) - x, 2 * s, col );
+				const float end = static_cast<float>( ForceGroupIcon::selectionRect[j].right ) / g_fx;
+				quad( 0, x + sq->flagW * s, fy + ( sq->flagH - 3 ) * s / 2, end - x - sq->flagW * s, 3 * s, col );
 			}
 			last = g;
 			quad( tex( sq->art ), x, y, sq->w * s, sq->h * s );
 			quad( 0, x + 2 * s, y + 2 * s, 48 * s, 8 * s, g >= 1 && g <= 4 ? col : 0xfffc0000 );
-			quad( 0, x + 2 * s, y + 11 * s, 48 * s, 2 * s, 0xff000000 );
-			quad( 0, x + 2 * s, y + 11 * s, 46 * s * std::clamp( row.health, 0.f, 1.f ), s, 0xff00a400 );
-			quad( 0, x + 2 * s, y + 12 * s, 46 * s * std::clamp( row.health, 0.f, 1.f ), s, 0xff006400 );
+			quad( 0, x + 2 * s, y + 11 * s, 24 * s, 2 * s, 0xff000000 );
+			quad( 0, x + 2 * s, y + 11 * s, 24 * s * std::clamp( row.health, 0.f, 1.f ), s, 0xff00a400 );
+			quad( 0, x + 2 * s, y + 12 * s, 24 * s * std::clamp( row.health, 0.f, 1.f ), s, 0xff006400 );
+			if ( row.pilotWounds >= 0 )   // the pilot's wounds: six pips, one gone for each
+				for ( int k = 0; k < 6; ++k ) quad( 0, x + ( 28 + 3 * k ) * s, y + 11 * s, 2 * s, 2 * s, k < 6 - std::min( 6, row.pilotWounds ) ? col : 0xff0c2828 );
 			std::string name = row.pilotName;
 			for ( char& ch : name ) ch = static_cast<char>( std::toupper( static_cast<unsigned char>( ch ) ) );
 			text( x + 4 * s, y + 2 * s, name.substr( 0, 8 ), 0xffffffff );
 			const float shade = row.shutdown ? 0.4f : 1.f;
-			ic->renderUnitIcon( x + 2 * s, y + 14 * s, x + 27 * s, y + 44 * s );
-			ic->renderPilotIcon( x + 28 * s, y + 14 * s, x + 50 * s, y + 44 * s );
+			damagePicture( *ic, x + 2 * s, y + 14 * s, s );
+			ic->renderPilotIcon( x * g_fx + 28 * s * g_fx, ( y + 14 * s ) * g_fy, x * g_fx + 50 * s * g_fx, ( y + 44 * s ) * g_fy );
 			if ( row.shutdown ) quad( 0, x + 2 * s, y + 14 * s, 48 * s, 30 * s, static_cast<std::uint32_t>( 255 * ( 1 - shade ) ) << 24 );
 			if ( row.selected )
 			{
