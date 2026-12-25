@@ -373,6 +373,7 @@ void MissionSelectionScreen::begin()
 	const std::string selMissionName = LogisticsData::instance->getCurrentMission();
 	gosASSERT( result == NO_ERR );
 
+	pressedButton = -1;
 	bool bPressed = 0;
     int i = 0;
 	for (; i < missionCount; i++ )
