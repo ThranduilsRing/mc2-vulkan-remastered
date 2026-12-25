@@ -524,7 +524,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
                 if ((tlBits & 262144) != 0) gTreeShadowBias = 0.0;
             }
             float vis = (tlBits & 8) != 0 ? 1.0 : treeVisibility(N);   // bit 8 with 128: lab test, no shadow
-            irradiance = (max(ambient, float3(0)) / 3.14159265) * vTree.x + plainDirect * vis;
+            irradiance = (max(ambient, float3(0)) / 3.14159265) * vTree.x + plainDirect * vis * (((tlBits & 8388608) != 0 && foliage) ? vTree.w : 1.0);   // 8388608: vTree.w = the baked own-crown sun share
             if ((tlBits & 32) != 0) {   // bit 32 (with 128): light bounced once between the leaves: what an enclosed leaf sees is other leaves, each lit like the crown surface on average (half the sky, a quarter of the sun: a sphere's mean) and returning the leaf colour
                 float enclosed = (1.0 - saturate(vTree.x / 0.5)) * (1.0 - baseBlend);
                 irradiance += enclosed * albedo * ((max(ambient, float3(0)) / 3.14159265) * 0.5 + sunC * propNightDirectShare() * 0.25);
