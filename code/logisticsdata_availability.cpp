@@ -231,7 +231,9 @@ long LogisticsData::updateAvailability()
 				variant->getComponents( componentCount, componentArray );
 				for ( int i = 0; i < componentCount; i++ )
 				{
-					if ( !available[componentArray[i]] ) // unavailable componets
+					// isAvailable, as in appendAvailability: sensors, ECM and probe are never in a purchase file and always count as available.
+					LogisticsComponent* pComp = getComponent(componentArray[i]).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+					if ( !pComp || !pComp->isAvailable() ) // unavailable componets
 					{
 						bRight= false;
 						break;
