@@ -575,6 +575,7 @@ TetPlan planTetProxies(VulkanContext& ctx, State& s, const std::vector<GpuStatic
         key.clear();
         for (const std::string& n : species) key += n + ";";
     }
+    MC2_EVENT(Vk, "VK_RT_SCENE", 1, "FSDBG plan instances={} treeTypes={} covered={} key={} cur={}", instances.size(), treeTypes.size(), covered, key, s.tet.key);
     if (key != s.tet.key) {
         plan.staged.emplace();
         plan.staged->key = key;
