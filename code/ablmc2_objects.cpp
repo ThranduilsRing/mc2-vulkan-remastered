@@ -149,11 +149,6 @@ void execDistanceToObject (void) {
 				ABLi_pokeReal(1.0E6f);   // nobody of that side stands awake: nobody is near (-1 read as "0 m")
 			}
 		else {
-			// MC1 0103 tests every unit but the last against the Raven (`for z = 0 to numforce - 2`); the Raven is not last in the roster here, so it measured 0 m from itself and joined at once.
-			if (objectId1 == objectId2 && objective_script_bridge::missionIsScriptHeld()) {
-				ABLi_pokeReal(1.0E6f);
-				return;
-			}
 			GameObjectPtr object1 = getObject(objectId1);
 			if (object1) {
 				glm::vec3 position1 = object1->getPosition();

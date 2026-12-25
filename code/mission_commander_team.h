@@ -3,6 +3,8 @@
 #ifndef CODE_MISSION_COMMANDER_TEAM_H
 #define CODE_MISSION_COMMANDER_TEAM_H
 
+#include <algorithm>
+
 namespace mission_commander_team {
 
 constexpr int kCommanderSlots = 8;   // MissionInitFrame::commanderPartTeam size
@@ -24,6 +26,13 @@ template <typename TeamExists>
 inline long resolvePartTeam(const signed char (&table)[kCommanderSlots], long commander, bool commanderOk, long maxTeams, TeamExists teamExists) {
     const long partTeam = (commanderOk && (commander >= 0) && (commander < kCommanderSlots)) ? table[commander] : -1;
     return ((partTeam > -1) && (partTeam < maxTeams) && teamExists(partTeam)) ? partTeam : -1;
+}
+
+// A script-held mission's roster: the units that wait for their script go last, the others keep their order (MC1 0103 tests every unit
+// but the last against the Raven).
+template <typename Id, typename Waiting>
+inline void waitingLast(Id* ids, long n, Waiting waiting) {
+    std::stable_partition(ids, ids + n, [&](Id id) { return !waiting(id); });
 }
 
 }  // namespace mission_commander_team

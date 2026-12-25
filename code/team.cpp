@@ -12,6 +12,8 @@
 #include "team_internal.h"
 #include <algorithm>
 #include "save_archive.h"
+#include "objective_script_bridge.h"
+#include "mission_commander_team.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 
 
@@ -121,7 +123,16 @@ void Team::buildRoster (void) {
 		if (mover && mover->getTeamId() == id && rosterSize < MAX_MOVERS_PER_TEAM)
 			roster[rosterSize++] = mover->getWatchID();
 	}
-	
+
+	// MC1 scripts take the last unit of the player's force for the one that joins later (0103: `for z = 0 to numforce - 2` tests every other unit against the Raven).
+	// A unit that waits for its script (off the bar, asleep) goes to the end, the rest keep their order; else the last bay 'mech is never tested against it.
+	if (objective_script_bridge::missionIsScriptHeld()) {
+		mission_commander_team::waitingLast(roster, rosterSize, [](GameObjectWatchID wid) {
+			auto* m = static_cast<MoverPtr>(ObjectManager->getByWatchID(wid));
+			return m && !m->isOnGUI() && !m->getAwake();
+		});
+	}
+
 //	numMechs = objClassTally[0];
 //	numVehicles = objClassTally[1];
 //	numElementals = objClassTally[2];
