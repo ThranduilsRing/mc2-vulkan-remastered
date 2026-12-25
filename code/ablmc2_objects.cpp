@@ -5,6 +5,7 @@
 #include "../mclib/script_music.h"
 #include "ablmc2_internal.h"
 #include "abl_script_events.h"
+#include "objective_script_bridge.h"
 #include "Gates/gate.h"
 #include "mc2fmt.h"
 #include <algorithm>
@@ -123,7 +124,9 @@ void execDistanceToObject (void) {
 	GameObjectPtr object2 = getObject(objectId2);
 	if (object2) {
 		glm::vec3 position2 = object2->getPosition();
-		if ((objectId1 >= MIN_UNIT_PART_ID) && (objectId1 <= MAX_UNIT_PART_ID)) {
+		// MC1 scripts also ask for the distance of a whole side (0103: `distancetoobject(CLAN_FORCE, raven) < 75`); a side id was no object, the answer stayed -1 and the Raven joined at once.
+		const bool wholeSide = (objectId1 >= OBJ_ID_FIRST_TEAM) && (objectId1 <= OBJ_ID_LAST_TEAM) && objective_script_bridge::missionIsScriptHeld();
+		if (wholeSide || ((objectId1 >= MIN_UNIT_PART_ID) && (objectId1 <= MAX_UNIT_PART_ID))) {
 			float minDistance = 3.4E38f;
 			float distance = 3.4E38f;
 			long numObjects = getMovers(objectId1, moverList);
