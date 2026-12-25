@@ -393,6 +393,19 @@ void CampaignHud::render( ControlGui& gui )
 					rows.emplace_back( ( ob[i].primary ? "* " : "- " ) + d + ( ob[i].succeeded ? "  DONE" : ob[i].failed ? "  FAILED" : "" ), ob[i].succeeded ? g_damage[0] : ob[i].failed ? g_damage[3] : 0xffe0e0e0u );
 				}
 			}
+			else if ( g_tab == 1 )   // PAYLOAD: the selected unit's weapons
+			{
+				if ( chosen && chosen->unit && chosen->unit->isMover() )
+				{
+					Mover* mv = static_cast<Mover*>( chosen->unit );
+					for ( int w = mv->numOther; w < mv->numOther + mv->numWeapons; ++w )
+					{
+						std::string d = MasterComponent::masterList[mv->inventory[w].masterID].getName();
+						for ( char& ch : d ) ch = static_cast<char>( std::toupper( static_cast<unsigned char>( ch ) ) );
+						rows.emplace_back( d, mv->inventory[w].disabled ? g_damage[3] : 0xffe0e0e0u );
+					}
+				}
+			}
 			else
 			{
 				for ( int i = 0; i < ObjectManager->numMechs; ++i )
