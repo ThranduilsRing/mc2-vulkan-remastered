@@ -20,6 +20,25 @@ inline std::string saveFileName(std::string name)
     return name;
 }
 
+// The autosave name: another campaign or mod than the one in the existing target file gets "_<campaign stem>" so its files stay.
+// An empty existing campaign (no file yet, or an older file without the field) keeps the plain name.
+inline std::string autosaveName(std::string base, bool won, std::string_view existingCampaign, std::string_view existingMod,
+    std::string_view runningCampaign, std::string_view runningMod)
+{
+    const auto stemOf = []( std::string_view path ) {
+        if ( const auto slash = path.find_last_of( "/\\" ); slash != std::string_view::npos ) path.remove_prefix( slash + 1 );
+        if ( const auto dot = path.rfind( '.' ); dot != std::string_view::npos ) path = path.substr( 0, dot );
+        std::string stem( path );
+        for ( char& c : stem ) if ( c >= 'A' && c <= 'Z' ) c = static_cast<char>( c - 'A' + 'a' );
+        return stem;
+    };
+    if ( !won ) base += "_retry";	// a loss never replaces the save of the win
+    const std::string runningStem = stemOf( runningCampaign );
+    if ( !existingCampaign.empty() && !runningStem.empty() && ( stemOf( existingCampaign ) != runningStem || existingMod != runningMod ) )
+        base += "_" + runningStem;
+    return base;
+}
+
 // What the player is told when a save does not complete (the same line as the campaign menu's own save).
 inline constexpr const char* kSaveFailedText = "The game could not be saved. Any earlier save is unchanged.";
 
