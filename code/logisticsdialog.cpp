@@ -1385,7 +1385,7 @@ void LogisticsSaveDialog::updateMissionInfo()
         char recorded[256] = {};
         const bool hasActiveMod = save.open(path) == NO_ERR && save.seekBlock("General") == NO_ERR &&
             save.readIdString("ActiveMod", recorded, 255) == NO_ERR;
-        mod = std::string(mc2::saveLabelMod(recorded, hasActiveMod));
+        mod = std::string(mc2::saveLabelMod(recorded, hasActiveMod, PlayerFrontEnd::activeModId()));
     }
     campaignAuthor = mod.empty() ? "Microsoft / FASA Interactive" : "Unknown (credits not supplied)";
     std::string saveGroup;

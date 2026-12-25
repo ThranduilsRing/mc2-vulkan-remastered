@@ -148,7 +148,8 @@ TEST_CASE("save money label: a save uses its own game's label (1277)") {
     CHECK(mc2::saveLabelMod("mc1_campaign", true) == "mc1_campaign");
     CHECK(mc2::saveLabelMod("mw4_campaign", true) == "mw4_campaign");
     CHECK(mc2::saveLabelMod("-", true).empty());   // stock save: never the running game
-    CHECK(mc2::saveLabelMod("mc1_campaign", false).empty());   // older save without ActiveMod: stock too
+    CHECK(mc2::saveLabelMod("", false, "mc1_campaign") == "mc1_campaign");   // older save without ActiveMod: the mounted mod
+    CHECK(mc2::saveLabelMod("", false).empty());
     CHECK(mc2::saveShowsResourcePoints("", mc2::saveLabelMod("mc1_campaign", true)));
     CHECK_FALSE(mc2::saveShowsResourcePoints("", mc2::saveLabelMod("mw4_campaign", true)));
 }
