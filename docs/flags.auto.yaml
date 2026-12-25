@@ -2991,6 +2991,12 @@ flags:
     doc: "DIAGNOSTIC: =<substring of a tree LOD model name> stops routing that species (drawn nowhere) to measure its cost alone. Unset = off."
     smoke_passthrough: true
     verified: true
+  - name: MC2_TREE_LAB_TERRAIN
+    kind: Bool
+    default: false
+    rule: Std
+    owner: props
+    doc: "FOLIAGE-LAB S, not for main: terrain uses the Slang receiver fragment (has the tree proxies), not the baked GLSL one."
   - name: MC2_TREE_LOD0_DIST
     kind: Float
     default: 400
