@@ -406,7 +406,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
     if (haveAlbedo && vMaterialSeed.r > 1.5) rgb = materialAlbedo * 1.5;
     if (treeMaterial) {
         bool foliage = uPacket.packetAlphaTest != 0;
-        const int tlBits = int(uFrame.sway.z + 0.5) & 1048575;   // FOLIAGE-LIGHT lab
+        const int tlBits = int(uFrame.sway.z + 0.5) & 4194303;   // FOLIAGE-LIGHT lab
         float baseBlend = clamp((1.0 - vTree.y) * 2.5, 0.0, 1.0);   // root plate / flare: see color_prop_tier1.vert
         // The ground plate's authored normals do not face the sky: light it as the ground it lies on.
         outputNormalStuff = normalize(lerp(outputNormalStuff, renderToMc2(float3(0.0, 0.0, 1.0)), baseBlend));
@@ -466,6 +466,14 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
             direct = propDecodeColor(vMaterialSun) * sunGain * propNightSunWeight(wrap, N);
             leafGlow = propDecodeColor(vMaterialSun) * float3(0.85, 1.0, 0.45) * (0.4 * max(dot(-N, L), 0.0) * propNightDirectShare());
         }
+        if ((tlBits & 1048576) != 0 && foliage) {   // bit 1048576: light from behind, the leaf model of NVIDIA's open forest demo (vk_forest_ray_tracing, bsdf_functions.h; Apache-2.0, NVIDIA copyright): constants and form only, our own code
+            // baseColor * tint(0.85,1.35,0.45) * scatter * S * sun, scatter = mix(0.25,1,pow(max(dot(L,-N),0),1.5)), S = 0.38 * mix(1.5,0.3,t*t), t = 0.5 here.
+            // Their sun term has no 1/pi, ours does (albedo * irradiance / pi): the factor pi keeps the lit-side : back-side ratio.
+            direct = propDecodeColor(vMaterialSun) * sunGain * propNightSunWeight(wrap, N);
+            float scatter = lerp(0.25, 1.0, pow(max(dot(L, -N), 0.0), 1.5));
+            leafGlow = propDecodeColor(vMaterialSun) * float3(0.85, 1.35, 0.45) * (scatter * 0.456 * 3.14159265 * (1.0 - smoothstep(0.0, 0.25, dot(N, L))) * propNightDirectShare());
+        }
+        if ((tlBits & 2097152) != 0 && foliage) direct *= float3(1.08, 1.0, 0.78);   // bit 2097152: sunlit leaves warm yellow-green
         // SH contains irradiance. Apply the same diffuse BRDF as other props;
         // clamping to albedo flattened every sufficiently lit leaf to one colour.
         // The root plate sits on the ground: it takes the terrain's lighting (full sky, real sun visibility, no forest
