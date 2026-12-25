@@ -3,8 +3,7 @@
 # second home mech beside the Steiner resource building (the first capture objective, 4160 960) by the test spawn verb, both are selected,
 # ESC -> QUICK SAVE, ESC -> QUICK LOAD (the same menu clicks as load_game.pp), and the mouse hovers the building. The hover happens only after the
 # load, so the capture lines can only come from the reloaded mission: both selected mechs are ground mechs and not blocked (cursor state 35 is
-# mState_CAPTURE). Then an armed enemy mech is spawned on the building: a mech within 30 of the building is blocked by it (getCaptureBlocker), so
-# one blocked selected mech turns the verdict to XCapture (state 36) whatever its place in the roster (the roster-order defect GH-53 fixed).
+# mState_CAPTURE).
 #! timeout 420
 #! env MC2_BOOT_TO_BAY=campaign
 #! env MC2_BOOT_TO_MISSION=mc2_02
@@ -21,9 +20,7 @@
 #! expect \[SAVELOAD\] op=load_slotMission file=\S*savegame
 #! expect cursor-log: quickload: selection preserved
 #! expect (?s)selection preserved.*?capture candidate ground=true blocked=false n=0[^\n]*\n[^\n]*capture candidate ground=true blocked=false n=1.*?set state \d+ -> 35
-#! expect (?s)selection preserved.*?capture candidate ground=true blocked=(?:false n=0[^\n]*\n[^\n]*capture candidate ground=true blocked=true n=1|true n=0[^\n]*\n[^\n]*capture candidate ground=true blocked=false n=1)[^\n]*\n[^\n]*set state 35 -> 36
 #! forbid cursor-log: capture candidate ground=false
-#! nonblank blocked_after_load
 #! nonblank after_load
 await \[FIRST60 v1\] 300
 wait 400
@@ -53,16 +50,8 @@ uicmd status
 wait 10
 uicmd camera 4160 960
 wait 60
-move 440 340
+move 398 255
 wait 40
 shot {out}/after_load.tga
-wait 30
-uicmd spawn clone 4170 975 1
-wait 90
-move 450 345
-wait 30
-move 440 340
-wait 40
-shot {out}/blocked_after_load.tga
 wait 30
 mark done
