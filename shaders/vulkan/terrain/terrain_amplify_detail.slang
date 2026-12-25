@@ -1,17 +1,18 @@
 // TERRAIN-AMPLIFY-LAB: shader-side ground detail that the 32 wu visual grid cannot hold. Own code (phasor-noise idea: Tricard et al. 2019, kernels with a
-// local phase, one wave direction per pixel taken from the downhill direction). Three switches ride in uT._csmPad1 as 10-bit fields (value/3):
-//   bits 0-9 curvature material shift, 10-19 gullies (MC2_TERRAIN_GULLY), 20-29 height-aware blend (MC2_TERRAIN_HEIGHTBLEND); all 0 = off, nothing changes.
+// local phase, one wave direction per pixel taken from the downhill direction). Switches ride in uT._csmPad1 (value/3):
+//   bits 0-7 curvature material shift, 8-15 gullies (MC2_TERRAIN_GULLY), 16-23 height-aware blend (MC2_TERRAIN_HEIGHTBLEND), 24-29 ground break-up (MC2_TERRAIN_GROUNDBREAK), 30-31 layer-off; all 0 = off, nothing changes.
 // Needs uT (terrain_frame.slang). Included once by the terrain fragment shaders.
 #ifndef MC2_TERRAIN_AMPLIFY_DETAIL_SLANG
 #define MC2_TERRAIN_AMPLIFY_DETAIL_SLANG
 
-struct AmpCfg { float mat; float gully; float blend; };
+struct AmpCfg { float mat; float gully; float blend; float brk; };
 AmpCfg ampCfg() {
     const uint b = asuint(uT._csmPad1);
     AmpCfg c;
-    c.mat = float(b & 1023u) * (3.0 / 1023.0);
-    c.gully = float((b >> 10u) & 1023u) * (3.0 / 1023.0);
-    c.blend = float((b >> 20u) & 1023u) * (3.0 / 1023.0);
+    c.mat = float(b & 255u) * (3.0 / 255.0);
+    c.gully = float((b >> 8u) & 255u) * (3.0 / 255.0);
+    c.blend = float((b >> 16u) & 255u) * (3.0 / 255.0);
+    c.brk = float((b >> 24u) & 63u) * (3.0 / 63.0);
     return c;
 }
 
@@ -119,6 +120,30 @@ AmpGully ampGully(float3 wpos, float3 n, float conv, float fpWu, float strength)
     }
     g.lum = lum;
     return g;
+}
+
+// Ground break-up: five rotated value-noise octaves at 0.45 / 1.2 / 2.5 / 9 / 34 m (1 m = 5 wu), each faded out once its wavelength is under ~2-5 pixels,
+// energy-normalised; drives value, relief and a dusty tint together. Formula after the NVIDIA forest demo's terrainGroundClumpD (terrain_shaderio.h L732-770),
+// own code. .x = clump (zero mean), .yz = its gradient in units of phase (dimensionless slope scale).
+float3 ampGroundBreak(float2 wp, float fpWu) {
+    const float wl[5]  = { 2.25, 6.0, 12.5, 45.0, 170.0 };
+    const float amp[5] = { 0.90, 1.00, 0.75, 0.65, 0.75 };
+    const float off[5] = { 5.1, 19.7, 61.3, 113.9, 191.7 };
+    const float rot[5] = { 0.0, 0.91, 1.87, 2.64, 3.57 };
+    float sum = 0.0, wsq = 0.0; float2 g = float2(0.0);
+    [unroll] for (int o = 0; o < 5; ++o) {
+        const float w = amp[o] * smoothstep(2.0, 5.0, wl[o] / max(fpWu, 1e-4));
+        wsq += amp[o] * amp[o];   // normalise by the full set so fading octaves do not brighten the rest
+        if (w < 0.002) continue;
+        const float c = cos(rot[o]), sn = sin(rot[o]);
+        const float2 p = float2(c * wp.x - sn * wp.y, sn * wp.x + c * wp.y) / wl[o] + off[o];
+        const float n0 = amp_vnoise(p);
+        const float2 gl = float2(amp_vnoise(p + float2(0.1, 0.0)) - n0, amp_vnoise(p + float2(0.0, 0.1)) - n0) * 10.0;
+        sum += (n0 - 0.5) * w;
+        g += w * float2(c * gl.x + sn * gl.y, -sn * gl.x + c * gl.y);
+    }
+    const float nrm = rsqrt(max(wsq, 1e-4));
+    return float3(sum * nrm, g * nrm);
 }
 
 // Height-aware blend of rock (x), grass (y), dirt (z): each layer gets its own height field, the borders follow the higher one. The total share
