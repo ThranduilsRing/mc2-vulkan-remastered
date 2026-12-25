@@ -216,7 +216,7 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
             uint f = inst.flags >> 8u;
             float m = smoothstep(0.3, 1.0, hn);
             forestSun = lerp(float(f & 63u), float((f >> 6u) & 63u), m) / 63.0;
-            forestSky = lerp(float((f >> 12u) & 63u), float((f >> 18u) & 63u), m) / 63.0;
+            forestSky = pow(lerp(float((f >> 12u) & 63u), float((f >> 18u) & 63u), m) / 63.0, 2.2);   // same contrast curve as the old bake (pow 3)
         }
     }
     // A trunk under its canopy still sees open sky between the crowns and bounce from the ground: never black in daylight.
