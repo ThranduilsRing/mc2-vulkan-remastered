@@ -41,6 +41,7 @@
 #include "mc2movie.h"
 #include "paths.h"
 #include "../GameOS/gameos/ui_texture.h"
+#include "../GameOS/gameos/gos_render.h"
 #include "../GuiRuntime/GuiRuntime.h"
 #include "../res/resource.h"
 
@@ -49,6 +50,7 @@ namespace {
 
 constexpr std::string_view kDir = "data/ui/shell/";
 constexpr int kLanceSlots = 12;
+constexpr float kArrowWait = 0.35f, kArrowStep = 0.06f;
 Cell g_jump;
 
 struct NamedCell { std::string_view name; Cell cell; };
@@ -184,17 +186,26 @@ public:
 		if ( page_.music >= 0 ) soundSystem->playDigitalMusic( page_.music );
 		else if ( name_ != "result" ) soundSystem->playDigitalMusic( ld->getCurrentMissionTune().value_or( -1 ) );
 		drag_ = {};
+		arrow_ = {};
+		pull_ = {};
 		focus_.reset();
 		film_.reset();
 		if ( !page_.start.empty() && shown( page_.startShow, look() ) ) act( expand( page_.start, look() ) );
 	}
-	void end() override { status = DONE; film_.reset(); camera_.setMech( nullptr ); shownModel_.clear(); }   // a finished page draws nothing behind the next screen
+	void end() override { status = DONE; film_.reset(); camera_.setMech( nullptr ); shownModel_.clear(); drag_ = {}; arrow_ = {}; pull_ = {}; }   // a finished page draws nothing behind the next screen
 
 	void update() override
 	{
 		userInput->setMouseCursor( mState_NORMAL );
 		userInput->mouseOn();
 		if ( status != RUNNING || !place() ) return;
+		if ( !pull_.key.empty() )
+		{
+			if ( gos_WindowUnfocused() ) { pull_ = {}; return; }
+			if ( userInput->getMouseLeftButtonState() != MC2_MOUSE_DOWN ) pull_ = {};
+			else if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_PRESSED ) { pull_ = {}; return; }
+			else { pullThumb(); return; }
+		}
 		hover_.clear();
 		for ( const Item& it : page_.items )
 			if ( !it.help.empty() && it.row.empty() && over( it, 0, 0 ) && shown( it.show, look() ) ) hover_ = it.help;   // the topmost one
@@ -202,6 +213,15 @@ public:
 		if ( !shownModel_.empty() ) camera_.update();
 		if ( film_ ) film_->update();
 		if ( !drag_.from.empty() ) { follow(); return; }
+		if ( !arrow_.action.empty() )
+		{
+			if ( userInput->getMouseLeftButtonState() != MC2_MOUSE_DOWN || gos_WindowUnfocused() || !arrow_.at.has( mouseX_, mouseY_ ) ) arrow_ = {};
+			else if ( userInput->getMouseLeftHeld() >= arrow_.next )
+			{
+				act( arrow_.action );
+				arrow_.next = userInput->getMouseLeftHeld() + kArrowStep;
+			}
+		}
 		if ( keys() ) return;
 		if ( userInput->isRightClick() ) rightClick();
 		else if ( userInput->isLeftClick() ) click();
@@ -237,14 +257,27 @@ private:
 			{
 				if ( clickList( *i ) ) return;
 			}
-			else if ( i->kind == Kind::Thumb && over( *i, 0, 0 ) )   // above or below the thumb: one page on
+			else if ( i->kind == Kind::Thumb && over( *i, 0, 0 ) )   // hold the thumb, or one page above or below it
 			{
-				const Rect t = thumb( *i, at( i->x, i->y, i->w, i->h ), i->source );
-				if ( mouseY_ < t.y ) scroll_[i->source] -= seen_[i->source];
+				const Rect track = at( i->x, i->y, i->w, i->h );
+				const Rect t = thumb( *i, track, i->source );
+				if ( t.h > 0 && t.has( mouseX_, mouseY_ ) )
+				{
+					pull_ = { i->source, mouseY_ - t.y };
+					arrow_ = {};
+				}
+				else if ( mouseY_ < t.y ) scroll_[i->source] -= seen_[i->source];
 				else if ( mouseY_ >= t.y + t.h ) scroll_[i->source] += seen_[i->source];
 				return;
 			}
-			else if ( !i->action.empty() && over( *i, 0, 0 ) ) { act( i->action ); return; }
+			else if ( !i->action.empty() && over( *i, 0, 0 ) )
+			{
+				const std::string action = i->action;
+				const Rect r = at( i->x, i->y, i->w, i->h );
+				act( action );
+				if ( status == RUNNING ) holdArrow( action, r );
+				return;
+			}
 		}
 	}
 
@@ -266,17 +299,25 @@ private:
 	{
 		const bool inside = eachEntry( [&]( const Item& list, const Row& r, std::size_t n, long x, long y ) {
 			for ( const Item& it : page_.items )
-				if ( it.row == list.name && it.kind == Kind::Text && !it.name.empty() && over( it, x, y ) && shown( it.show, look( &r ) ) )
-				{
-					long& s = scroll_[it.name + "#" + std::to_string( n )];
-					const long before = s;
-					s = std::clamp( s + by, 0L, std::max( 0L, lastLine_[it.name + "#" + std::to_string( n )] ) );
-					return s != before;   // at its end the list itself moves on
-				}
+			{
+				if ( it.row != list.name || !over( it, x, y ) || !shown( it.show, look( &r ) ) ) continue;
+				const bool text = it.kind == Kind::Text && !it.name.empty();
+				const bool bar = it.kind == Kind::Thumb && !it.source.empty();
+				if ( !text && !bar ) continue;
+				const std::string key = ( text ? it.name : it.source ) + "#" + std::to_string( n );
+				long& s = scroll_[key];
+				const long before = s;
+				s = std::clamp( s + by, 0L, std::max( 0L, lastLine_[key] ) );
+				return s != before;   // at its end the list itself moves on
+			}
 			return false; } );
 		if ( inside ) return;
 		for ( const Item& it : page_.items )
-			if ( it.row.empty() && ( it.kind == Kind::List || it.kind == Kind::Text ) && !it.name.empty() && over( it, 0, 0 ) && shown( it.show, look() ) ) scroll_[it.name] += by;
+		{
+			if ( !it.row.empty() || !shown( it.show, look() ) || !over( it, 0, 0 ) ) continue;
+			if ( ( it.kind == Kind::List || it.kind == Kind::Text ) && !it.name.empty() ) scroll_[it.name] += by;
+			else if ( it.kind == Kind::Thumb && !it.source.empty() ) scroll_[it.source] += by;
+		}
 	}
 
 	void rightClick()
@@ -294,6 +335,22 @@ private:
 			pick( r );
 			act( list.right );
 			return true; } );
+	}
+
+	// A held thumb of a scroll bar follows the mouse until it is let go.
+	void pullThumb()
+	{
+		for ( const Item& it : page_.items )
+			if ( it.kind == Kind::Thumb && it.row.empty() && it.source == pull_.key && shown( it.show, look() ) )
+			{
+				scroll_[pull_.key] = thumbScroll( mouseY_, pull_.grab, at( it.x, it.y, it.w, it.h ), seen_[pull_.key], lastLine_[pull_.key] );
+				return;
+			}
+	}
+
+	void holdArrow( const std::string& action, const Rect& r )
+	{
+		if ( action.starts_with( "up:" ) || action.starts_with( "down:" ) ) arrow_ = { action, r, kArrowWait };
 	}
 
 	// The button is down on an entry: it follows the mouse, or was only clicked.
@@ -702,7 +759,7 @@ private:
 	void go( std::string_view to )
 	{
 		for ( const auto& c : kCells )
-			if ( c.name == to ) { g_jump = c.cell; status = JUMP; return; }
+			if ( c.name == to ) { g_jump = c.cell; status = JUMP; pull_ = {}; arrow_ = {}; return; }
 	}
 
 	// The lance has no holes: what stands behind a freed slot moves up, as on our own bay screen.
@@ -758,6 +815,8 @@ private:
 			if ( auto next = readWhole( name ) )
 			{
 				page_ = std::move( *next );
+				pull_ = {};
+				arrow_ = {};
 				vars_["ask"].clear();
 				if ( !page_.edit.empty() ) vars_[page_.edit].clear();
 				selected_ = {};
@@ -911,7 +970,11 @@ private:
 			for ( const Item& it : page_.items )
 				if ( it.row == list.name && !it.action.empty() && over( it, x, y ) && shown( it.show, look( &all[i] ) ) )
 				{
-					act( it.action.starts_with( "up:" ) || it.action.starts_with( "down:" ) ? it.action + "#" + std::to_string( i ) : it.action );   // the text of this entry
+					const bool arrow = it.action.starts_with( "up:" ) || it.action.starts_with( "down:" );
+					const std::string action = arrow ? it.action + "#" + std::to_string( i ) : it.action;   // the text of this entry
+					const Rect r = at( it.x + x, it.y + y, it.w, it.h );
+					act( action );
+					if ( arrow ) holdArrow( action, r );
 					return true;
 				}
 			for ( const Item& it : page_.items )   // a handle inside the entry: the portrait drags the pilot, the payload box one part
@@ -1230,6 +1293,8 @@ private:
 	float mouseX_ = 0, mouseY_ = 0;
 	Row selected_;
 	struct Drag { std::string from, again, art; Row row; float x = 0, y = 0; bool moving = false; } drag_;
+	struct Pull { std::string key; float grab = 0; } pull_;   // the thumb held by the mouse: its source key and grab offset
+	struct Arrow { std::string action; Rect at; float next = 0; } arrow_;   // the arrow button held by the mouse
 	std::optional<Rect> focus_;             // what the arrow keys stand on; a moved mouse takes over
 	float restX_ = 0, restY_ = 0;
 	std::size_t entry_ = 0;                 // the list entry being drawn
