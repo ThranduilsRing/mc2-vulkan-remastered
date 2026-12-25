@@ -1208,6 +1208,7 @@ void MainMenu::update()
 		getButton( MM_MSG_SAVE )->disable( false );
 
 	getButton( MM_MSG_MULTIPLAYER )->disable( !mc2::net::lobbyFrontEndEligible(bDrawBackground) );
+	getButton( MM_MSG_RETURN_TO_GAME )->disable( bDrawBackground );
 
 	if ( introMovie )
 	{
