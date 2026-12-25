@@ -326,7 +326,8 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     for p in wall_pieces:
         shut[p.cell] = True
     enemy_team = obj_teams.enemy_team(mission)
-    names = [a.cell for a in anchors.values()] + [world_to_cell(t["x"], t["y"], side) for t in drive_t] \
+    gameplay = lambda a: stand_ins.get("object_kinds", {}).get(str(a.mc1_id), "") in reach.GAMEPLAY_KINDS
+    names = [a.cell for a in anchors.values() if gameplay(a)] + [world_to_cell(t["x"], t["y"], side) for t in drive_t] \
         + [world_to_cell(p.x, p.y, side) for p in mission.parts if not p.player_part and p.team_id != enemy_team]
     names = sorted(set(c for c in names if 0 <= c[0] < cell_w and 0 <= c[1] < cell_w))
     mine = [world_to_cell(p.x, p.y, side) for p in mission.parts if p.player_part]

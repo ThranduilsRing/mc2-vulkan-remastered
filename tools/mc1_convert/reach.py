@@ -17,7 +17,9 @@ import numpy as np
 from scipy import ndimage
 
 OPEN, WATER = 0x400, 0x08000000
-MAX_FORD = 12            # cells (about 42 world units each)
+GAMEPLAY_KINDS = {"control", "tower", "gate_light", "gate_medium", "gate_heavy", "turret_cannon", "turret_missile", "turret_laser",
+                  "turret_popup_cannon", "turret_popup_lrm", "turret_popup_srm", "bunker", "comm", "hq", "hpg", "mech_bay", "terminal"}
+MAX_FORD = 60            # cells (about 42 world units each)
 BED_BELOW = 1.5          # bed height under the plane on a ford (the engine's shallow band is the first ShallowDepth below it)
 EIGHT = np.ones((3, 3), int)
 
