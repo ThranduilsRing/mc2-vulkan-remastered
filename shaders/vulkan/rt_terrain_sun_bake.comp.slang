@@ -72,16 +72,17 @@ void bakeCell(uint2 ij) {
 
 // FOLIAGE-LAB S: share of the sun at one cell = mean tree-only visibility over K rays. With a sun disc (sunParams bits 8..23) every ray has its own
 // direction over the disc AND its own origin over the cell (R2 sequence); without it 16 hard rays from a 4x4 spread (the earlier bake).
-float treeCoverage(float2 grid, float cellWu, float3 normal, float3 sun, float span, int k0, int Ktot) {
+float treeCoverage(float2 grid, float cellWu, float3 normal, float3 sun, float span, int k0, int Ktot, int Kcall) {
     float tanR = rtSunRadiusTan();
-    int K = tanR > 0.0 ? 32 : 16;   // rays in THIS call; the disc has Ktot (the fine patch averages several calls)
-    if (tanR <= 0.0) Ktot = 16;
+    bool fine = Kcall > 0;   // the fine patch: Kcall rays of the Ktot, always jittered (a zero radius = all in the sun direction)
+    int K = fine ? Kcall : (tanR > 0.0 ? 32 : 16);
+    if (!fine && tanR <= 0.0) Ktot = 16;
     float v = 0.0;
     for (int k = 0; k < K; ++k) {
         int kk = k0 + k;
         float2 off;
         float3 d = sun;
-        if (tanR > 0.0) {
+        if (tanR > 0.0 || fine) {
             off = (float2(frac(0.5 + float(kk) * 0.7548776662), frac(0.5 + float(kk) * 0.5698402909)) - 0.5) * cellWu;
             d = rtSunDiscDir(sun, tanR, kk, Ktot);
         } else {
@@ -113,7 +114,7 @@ void traceShare(uint2 xy) {
                            receiverHeight(grid + float2(0.0, 0.125)) - receiverHeight(grid - float2(0.0, 0.125)));
         float3 normal = normalize(float3(-dh.x, dh.y, 32.0));
         float3 world = float3((grid * 128.0 - pc.halfMap) * float2(1.0, -1.0), h);
-        float v = treeCoverage(grid, kTerrainSunTexelWorld, normal, sun, span, 0, 32);
+        float v = treeCoverage(grid, kTerrainSunTexelWorld, normal, sun, span, 0, 32, 0);
         word |= uint(clamp(v, 0.0, 1.0) * 255.0 + 0.5) << (8u * c);
     }
     terrainSun[terrainSunShareBase(chunks, pc.chunk) + xy.x + xy.y * (kTerrainSunIntervals / 4u)] = word;
@@ -124,7 +125,8 @@ void traceFine(uint2 xy) {
     uint fb = terrainSunFineBase(pc.side * pc.side);
     uint fn = terrainSun[fb + 4u];
     if (xy.x >= fn / 4u || xy.y >= fn) return;
-    uint passIdx = pc.chunk & 255u, passes = max(pc.chunk >> 8u, 1u);
+    uint k0 = pc.chunk & 511u, Kcall = (pc.chunk >> 9u) & 63u, Ktot = max(pc.chunk >> 15u, 1u);
+    uint accBase = fb + 5u + fn * fn / 4u;   // one u32 per cell: sum of ray visibility in 1/256 (the packed bytes are written on the last submit)
     float cw = asfloat(terrainSun[fb + 3u]);
     float2 origin = float2(asfloat(terrainSun[fb + 1u]), asfloat(terrainSun[fb + 2u]));
     float span = 128.0 * float(max(pc.mapSide - 1, 1));
@@ -136,12 +138,11 @@ void traceFine(uint2 xy) {
         float2 dh = float2(receiverHeight(grid + float2(0.125, 0.0)) - receiverHeight(grid - float2(0.125, 0.0)),
                            receiverHeight(grid + float2(0.0, 0.125)) - receiverHeight(grid - float2(0.0, 0.125)));
         float3 normal = normalize(float3(-dh.x, dh.y, 32.0));
-        float v = treeCoverage(grid, cw, normal, sun, span, int(passIdx) * 32, int(passes) * 32);
-        if (passIdx > 0u) {   // running average over the ray passes (an 8 bit partial each, rounding error < 1%)
-            float old = float((terrainSun[fb + 5u + xy.x + xy.y * (fn / 4u)] >> (8u * c)) & 255u) * (1.0 / 255.0);
-            v = (old * float(passIdx) + v) / float(passIdx + 1u);
-        }
-        word |= uint(clamp(v, 0.0, 1.0) * 255.0 + 0.5) << (8u * c);
+        float v = treeCoverage(grid, cw, normal, sun, span, int(k0), int(Ktot), int(Kcall));
+        uint ai = accBase + (xy.x * 4u + c) + xy.y * fn;
+        uint sum = (k0 == 0u ? 0u : terrainSun[ai]) + uint(v * float(Kcall) * 256.0 + 0.5);
+        terrainSun[ai] = sum;
+        word |= uint(clamp(float(sum) / (256.0 * float(Ktot)), 0.0, 1.0) * 255.0 + 0.5) << (8u * c);
     }
     terrainSun[fb + 5u + xy.x + xy.y * (fn / 4u)] = word;
 }
