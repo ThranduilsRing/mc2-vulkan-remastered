@@ -883,15 +883,15 @@ void bakeForestOcclusion(float sunX, float sunY, float sunUp) {
         };
         for (const Tree& t : trees) {
             const int cx = cellOf(t.x), cz = cellOf(t.z), span = static_cast<int>(kReach / kCell) + 1;
-            std::vector<uint32_t> near;
+            std::vector<uint32_t> cand;
             for (int gz = cz - span; gz <= cz + span; ++gz) for (int gx = cx - span; gx <= cx + span; ++gx) {
                 const auto it = grid.find({gx, gz});
                 if (it == grid.end()) continue;
-                for (const uint32_t n : it->second) if (&trees[n] != &t) near.push_back(n);
+                for (const uint32_t n : it->second) if (&trees[n] != &t) cand.push_back(n);
             }
             auto tau = [&](float px, float py, float pz, float dx, float dy, float dz) {
                 float s = chord(t, px, py, pz, dx, dy, dz, true);
-                for (const uint32_t n : near) s += chord(trees[n], px, py, pz, dx, dy, dz, false);
+                for (const uint32_t n : cand) s += chord(trees[n], px, py, pz, dx, dy, dz, false);
                 return s * kKappa;
             };
             uint32_t packed = 0u;
