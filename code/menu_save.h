@@ -20,10 +20,14 @@ inline std::string saveFileName(std::string name)
     return name;
 }
 
-// The autosave name: another campaign or mod than the one in the existing target file gets "_<campaign stem>" so its files stay.
-// An empty existing campaign (no file yet, or an older file without the field) keeps the plain name.
-inline std::string autosaveName(std::string base, bool won, std::string_view existingCampaign, std::string_view existingMod,
-    std::string_view runningCampaign, std::string_view runningMod)
+// Who wrote an autosave: the [General] CampaignFile and ActiveMod of the file ("" campaign = no such file).
+struct AutosaveOwner { std::string campaign, mod; };
+
+// The autosave name. A file of the same campaign and mod (or no file) is the target; a file of another owner stays untouched and
+// the save goes to "<name>[_<mod>]_<campaign stem>", then "_2", "_3"... until a free or own file. An absent ActiveMod is stock ("-").
+// `readOwner(name)` returns the AutosaveOwner of the file saved under `name`.
+template <class ReadOwner>
+std::string autosaveName(std::string base, bool won, std::string_view runningCampaign, std::string_view runningMod, ReadOwner&& readOwner)
 {
     const auto stemOf = []( std::string_view path ) {
         if ( const auto slash = path.find_last_of( "/\\" ); slash != std::string_view::npos ) path.remove_prefix( slash + 1 );
@@ -34,16 +38,18 @@ inline std::string autosaveName(std::string base, bool won, std::string_view exi
     };
     if ( !won ) base += "_retry";	// a loss never replaces the save of the win
     const std::string runningStem = stemOf( runningCampaign );
-    // An absent ActiveMod (an older save) means the running mod; "-" is stock. The mod is part of the suffix so two mods that ship
-    // a campaign file of the same name never share a file.
-    if ( !existingCampaign.empty() && !runningStem.empty()
-        && ( stemOf( existingCampaign ) != runningStem || ( !existingMod.empty() && existingMod != runningMod ) ) )
-    {
-        std::string mod( runningMod == "-" ? std::string_view() : runningMod );
-        std::erase_if( mod, []( char c ) { return std::string_view( "\\/:*?\"<>|" ).find( c ) != std::string_view::npos || static_cast<unsigned char>( c ) < 32; } );
-        base += ( mod.empty() ? "_" : "_" + mod + "_" ) + runningStem;
-    }
-    return base;
+    if ( runningStem.empty() ) return base;
+    const auto owns = [&]( const std::string& name ) {
+        const AutosaveOwner o = readOwner( name );
+        return o.campaign.empty() || ( stemOf( o.campaign ) == runningStem && ( o.mod.empty() ? std::string_view( "-" ) : std::string_view( o.mod ) ) == runningMod );
+    };
+    if ( owns( base ) ) return base;
+    std::string mod( runningMod == "-" ? std::string_view() : runningMod );
+    std::erase_if( mod, []( char c ) { return std::string_view( "\\/:*?\"<>|" ).find( c ) != std::string_view::npos || static_cast<unsigned char>( c ) < 32; } );
+    const std::string suffixed = base + ( mod.empty() ? "_" : "_" + mod + "_" ) + runningStem;
+    std::string name = suffixed;
+    for ( int n = 2; n < 100 && !owns( name ); ++n ) name = suffixed + "_" + std::to_string( n );
+    return name;
 }
 
 // What the player is told when a save does not complete (the same line as the campaign menu's own save).
