@@ -183,7 +183,17 @@ public:
 				(void)ld->setCurrentMission( missions[0] );
 			if ( !page_.skip.empty() && count == 1 ) go( page_.skip );
 		}
-		if ( name_ != "result" ) note_ = ld->takeLoadNotice();   // what a loaded game lost, once
+		if ( name_ != "result" )
+		{
+			note_ = ld->takeLoadNotice();   // what a loaded game lost, once
+			// A rescued unit without a pilot waits in the Ready Area instead of standing in the lance; the lance closes up behind it.
+			int next = 1;
+			for ( LogisticsMech* m : ld->getForceGroup() )
+			{
+				if ( !m->getPilot() && !ld->isVehicleUnit( m ) ) m->setForceGroup( 0 );
+				else m->setForceGroup( next++ );
+			}
+		}
 		readMission();
 		if ( name_ == "result" && page_.salvage ) settle();
 		if ( page_.music >= 0 ) soundSystem->playDigitalMusic( page_.music );
@@ -534,7 +544,13 @@ private:
 			pool.resize( std::clamp( count, 0, 2048 ) );
 			return !pool.empty() && std::ranges::all_of( pool, []( const LogisticsVariant* v ) { return v->getChassis()->isVehicle(); } ) ? "vehicles" : "";
 		}
-		if ( key == "note" ) return note_;
+		if ( key == "note" )
+		{
+			if ( !note_.empty() ) return note_;
+			// a grey launch button says why on the page's own refusal line
+			const bool hasLaunch = std::ranges::any_of( page_.items, []( const Item& it ) { return it.action.contains( "launch" ); } );
+			return hasLaunch ? launchRefusal() : std::string();
+		}
 		if ( key == "hover" ) return hover_;
 		if ( key == "screen" ) return name_;
 		if ( key.starts_with( "lost." ) ) { const auto f = lost_units_.find( key.substr( 5 ) ); return std::to_string( f == lost_units_.end() ? 0 : f->second ); }
