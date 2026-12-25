@@ -123,6 +123,7 @@ void poll() {
 const State& state() { return s_state; }
 
 const char* sourceLabel(int source) {
+    if (source < 0 || source >= kSourceCount) return "Unbound";
     if (source <= kSrcY && !s_pads.empty()) {
         constexpr SDL_GamepadButton face[] = {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH};
         switch (SDL_GetGamepadButtonLabel(s_pads.front().g, face[source])) {
@@ -191,7 +192,10 @@ void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out,
         out->wheel = (s.rt - s.lt) * kZoomRate * dt;
         if (out->wheel != 0.0f) out->any = true;
     }
-    key(SDL_SCANCODE_F8, down(kTakeMech));
+    const int take = b.src[kTakeMech];
+    const bool takeTactical = take != kSrcLT && take != kSrcRT && take != b.src[kSelect] && take != b.src[kCommand] &&
+                              take != b.src[kRotateLeft] && take != b.src[kRotateRight] && take != b.src[kMenu];
+    key(SDL_SCANCODE_F8, down(kTakeMech) && (pilot || takeTactical));
     key(SDL_SCANCODE_ESCAPE, down(kMenu));
     if (out->cursorDx != 0.0f || out->cursorDy != 0.0f || out->aimDx != 0.0f || out->aimDy != 0.0f) out->any = true;
 }
