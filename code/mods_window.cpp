@@ -226,6 +226,12 @@ void drawWindow() {
     ImGui::SetNextWindowSize(ImVec2(520 * uiScale, 380 * uiScale), ImGuiCond_FirstUseEver);
     ImGui::Begin("Mods", &windowOpen, ImGuiWindowFlags_NoSavedSettings);
     ImGui::TextWrapped("Choices apply the next time the game starts.");
+#ifdef _WIN32
+    importpage::draw(uiScale);
+#else
+    if (ImGui::CollapsingHeader("Import from another game"))
+        ImGui::TextWrapped("On this system run: python3 modkit/tools/import_game.py <mc1|mw4|bt2018|mw5> --from <old game folder> --install <this game folder>");
+#endif
     ImGui::SeparatorText("Installed packs");
     if (rows.empty()) ImGui::TextUnformatted("No packs found in the mods folder.");
     const auto nameShared = [&](const std::string& name) {
@@ -267,12 +273,6 @@ void drawWindow() {
         const auto folder = std::filesystem::absolute("mods", ec);
         if (!ec) mc2::platform::OpenFolder(folder.wstring().c_str());
     }
-#ifdef _WIN32
-    importpage::draw(uiScale);
-#else
-    if (ImGui::CollapsingHeader("Import from another game"))
-        ImGui::TextWrapped("On this system run: python3 modkit/tools/import_game.py <mc1|mw4|bt2018|mw5> --from <old game folder> --install <this game folder>");
-#endif
     if (!error.empty()) ImGui::TextWrapped("%s", error.c_str());
     ImGui::End();
 }
