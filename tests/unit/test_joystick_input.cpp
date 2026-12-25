@@ -48,3 +48,19 @@ TEST_CASE("bindings round trip and a broken string") {
     CHECK(d.axis[kThrottle] == Bindings{}.axis[kThrottle]);
     CHECK(d.button[kJump] == Bind{"g", 2, false});
 }
+
+TEST_CASE("capture threshold: a centred axis can be captured in either direction") {
+    CHECK(axisCaptured(1.0f, 0.0f));
+    CHECK(axisCaptured(-1.0f, 0.0f));
+    CHECK(axisCaptured(-0.2f, 0.4f));
+    CHECK_FALSE(axisCaptured(0.3f, 0.0f));
+}
+
+TEST_CASE("every row bound to a full GUID still fits the saved string and reads back") {
+    Bindings b;
+    for (int i = 0; i < kAxisCount; ++i) b.axis[static_cast<size_t>(i)] = Bind{"030000004c05000009cc000000000000", 10 + i, i == 1};
+    for (int i = 0; i < kButtonCount; ++i) b.button[static_cast<size_t>(i)] = Bind{"030000004c05000009cc000000000000", 10 + i, false};
+    const std::string text = formatBindings(b);
+    CHECK(text.size() < 1024);   // CPrefs::joystickBindings
+    CHECK(parseBindings(text) == b);
+}

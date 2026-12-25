@@ -1083,6 +1083,7 @@ void OptionsGraphics::drawPanel()
 					if (ImGui::Button(prefs.joystickOn == 1 ? "ON" : "OFF", ImVec2(colW - labelW, 0.f)))
 					{
 						prefs.joystickOn = prefs.joystickOn == 1 ? 0 : 1;
+						gjoy::setEnabled(prefs.joystickOn == 1);   // the capture below needs the devices open now; NO puts it back through applyPrefs
 						joyRebind = -1;
 						changed = true;
 					}
