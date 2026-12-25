@@ -20,11 +20,11 @@ inline std::string saveFileName(std::string name)
     return name;
 }
 
-// Who wrote an autosave: the [General] CampaignFile and ActiveMod of the file ("" campaign = no such file).
-struct AutosaveOwner { std::string campaign, mod; };
+// Who wrote an autosave: the [General] CampaignFile and ActiveMod of the file; present = the file exists.
+struct AutosaveOwner { std::string campaign, mod; bool present = false; };
 
 // The autosave name. A file of the same campaign and mod (or no file) is the target; a file of another owner stays untouched and
-// the save goes to "<name>[_<mod>]_<campaign stem>", then "_2", "_3"... until a free or own file. An absent ActiveMod is stock ("-").
+// the save goes to "<name>[_<mod>]_<campaign stem>", then "_2", "_3"... until a free or own file. An older file without ActiveMod has an unknown owner and stays.
 // `readOwner(name)` returns the AutosaveOwner of the file saved under `name`.
 template <class ReadOwner>
 std::string autosaveName(std::string base, bool won, std::string_view runningCampaign, std::string_view runningMod, ReadOwner&& readOwner)
@@ -41,14 +41,15 @@ std::string autosaveName(std::string base, bool won, std::string_view runningCam
     if ( runningStem.empty() ) return base;
     const auto owns = [&]( const std::string& name ) {
         const AutosaveOwner o = readOwner( name );
-        return o.campaign.empty() || ( stemOf( o.campaign ) == runningStem && ( o.mod.empty() ? std::string_view( "-" ) : std::string_view( o.mod ) ) == runningMod );
+        // A file that exists but names no campaign or no ActiveMod has an unknown owner and is never replaced.
+        return !o.present || ( !o.mod.empty() && o.mod == runningMod && stemOf( o.campaign ) == runningStem );
     };
     if ( owns( base ) ) return base;
     std::string mod( runningMod == "-" ? std::string_view() : runningMod );
     std::erase_if( mod, []( char c ) { return std::string_view( "\\/:*?\"<>|" ).find( c ) != std::string_view::npos || static_cast<unsigned char>( c ) < 32; } );
     const std::string suffixed = base + ( mod.empty() ? "_" : "_" + mod + "_" ) + runningStem;
     std::string name = suffixed;
-    for ( int n = 2; n < 100 && !owns( name ); ++n ) name = suffixed + "_" + std::to_string( n );
+    for ( int n = 2; !owns( name ); ++n ) name = suffixed + "_" + std::to_string( n );
     return name;
 }
 

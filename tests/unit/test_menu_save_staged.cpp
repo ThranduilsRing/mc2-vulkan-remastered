@@ -102,18 +102,20 @@ TEST_CASE("autosave name: another campaign keeps the earlier campaign's file (12
         return mc2::autosaveName("Auto m1", won, campaign, mod, [&](const std::string& n) { return disk.count(n) ? disk[n] : mc2::AutosaveOwner{}; });
     };
     CHECK(name(true, "data/campaign/campaign.fit", "-") == "Auto m1");   // no file yet
-    disk["Auto m1"] = {"data/campaign/campaign.fit", "-"};
+    disk["Auto m1"] = {"data/campaign/campaign.fit", "-", true};
     CHECK(name(true, "data/campaign/Campaign.fit", "-") == "Auto m1");   // the same campaign keeps its name
     CHECK(name(true, "data/campaign/Other.fit", "-") == "Auto m1_other");
     CHECK(name(true, "campaign.fit", "modx") == "Auto m1_modx_campaign");
     CHECK(name(false, "data/campaign/Other.fit", "-") == "Auto m1_retry");   // a loss has its own file, free here
-    disk["Auto m1_modx_campaign"] = {"campaign.fit", "modx"};
+    disk["Auto m1_modx_campaign"] = {"campaign.fit", "modx", true};
     CHECK(name(true, "campaign.fit", "modx") == "Auto m1_modx_campaign");   // its own suffixed file
     CHECK(name(true, "campaign.fit", "mody") == "Auto m1_mody_campaign");   // two mods never share a file
-    disk["Auto m1"] = {"campaign.fit", ""};   // an older save without ActiveMod is stock
-    CHECK(name(true, "campaign.fit", "-") == "Auto m1");
+    disk["Auto m1"] = {"campaign.fit", "", true};   // an older save without ActiveMod: owner unknown, never replaced
+    CHECK(name(true, "campaign.fit", "-") == "Auto m1_campaign");
     CHECK(name(true, "campaign.fit", "modz") == "Auto m1_modz_campaign");
-    disk["Auto m1_x_stock_campaign"] = {"data/campaign/stock_campaign.fit", "x"};   // a mod "x_stock" lands on the same name: counter
+    disk["Auto m1"] = {"", "", true};   // a file that cannot be read is not replaced either
+    CHECK(name(true, "campaign.fit", "-") == "Auto m1_campaign");
+    disk["Auto m1_x_stock_campaign"] = {"data/campaign/stock_campaign.fit", "x", true};   // a mod "x_stock" lands on the same name: counter
     CHECK(name(true, "campaign.fit", "x_stock") == "Auto m1_x_stock_campaign_2");
 }
 
