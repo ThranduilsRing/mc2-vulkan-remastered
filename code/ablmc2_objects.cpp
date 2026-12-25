@@ -130,6 +130,11 @@ void execDistanceToObject (void) {
 	GameObjectPtr object2 = getObject(objectId2);
 	if (object2) {
 		glm::vec3 position2 = object2->getPosition();
+		// A unit is never near itself: 0103 tests every unit but the last against the Raven, and the Raven may stand among them.
+		if (objectId1 == objectId2 && objective_script_bridge::missionIsScriptHeld()) {
+			ABLi_pokeReal(1.0E6f);
+			return;
+		}
 		// MC1 scripts also ask for the distance of a whole side (0103: `distancetoobject(CLAN_FORCE, raven) < 75`); a side id was no object, the answer stayed -1 and the Raven joined at once.
 		const bool wholeSide = (objectId1 >= OBJ_ID_FIRST_TEAM) && (objectId1 <= OBJ_ID_LAST_TEAM) && objective_script_bridge::missionIsScriptHeld();
 		if (wholeSide || ((objectId1 >= MIN_UNIT_PART_ID) && (objectId1 <= MAX_UNIT_PART_ID))) {

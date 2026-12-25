@@ -1196,6 +1196,9 @@ bool LogisticsData::skipLostMission()
 	rpJustAdded = 0;
 	pendingSalaries = pendingMaintenance = 0;	// no settlement without a win
 	missionInfo->weaponSupply.bought.clear();	// the shop refills for the next mission, as after a win
+	// The purchase list follows the next mission's file here too, not the lost mission's (as after a win above).
+	if ( ( missionInfo->linear().vehiclesOnce || missionInfo->linear().saveExtra || missionInfo->linear().stock ) && mechBayDataReady() && !missionInfo->campaignOver() )
+		updateAvailability();
 	return true;
 }
 
