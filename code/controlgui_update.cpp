@@ -231,6 +231,14 @@ void ControlGui::update( bool bPaused, bool bLOS )
 	long bMover = 0;
 	bool bJump = 1;
 
+	// the campaign display clicks and lights C S M L itself: they stay unhidden (never drawn or hit here) and the roster scan below re-lights them each tick
+	if ( mc1 )
+		for ( int i = DEFAULT_RANGE; i <= LONG_RANGE; i++ )
+		{
+			buttons[i].hide( false );
+			buttons[i].press( false );
+		}
+
 	// if no mover is selected, disable range buttons
 	for (int i = DEFAULT_RANGE; i < STOP_COMMAND; i++ )
 	{
@@ -486,10 +494,13 @@ void ControlGui::update( bool bPaused, bool bLOS )
 
 	{ ZoneScopedN("CGui.ForceGroupBar"); CgScope _c(CG_FGBAR); forceGroupBar.update( !mc2::pilot::ordersLocked(), mc1 ); }
 
-	getButton( DEFAULT_RANGE )->hide(true);
-	getButton( SHORT_RANGE )->hide(true);
-	getButton( MED_RANGE )->hide(true);
-	getButton( LONG_RANGE )->hide(true);
+	if ( !mc1 )
+	{
+		getButton( DEFAULT_RANGE )->hide(true);
+		getButton( SHORT_RANGE )->hide(true);
+		getButton( MED_RANGE )->hide(true);
+		getButton( LONG_RANGE )->hide(true);
+	}
 
 }
 
