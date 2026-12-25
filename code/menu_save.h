@@ -20,6 +20,25 @@ inline std::string saveFileName(std::string name)
     return name;
 }
 
+// A typed mech-lab variant name: a trailing ".fit" goes first, then the characters the name may not carry, then blanks at both ends
+// (so "Enfield Prime T.fit" is "Enfield Prime T", and a cut at `maxLen` never leaves a stock name plus a blank).
+inline std::string variantName(std::string_view typed, size_t maxLen)
+{
+    std::string name( typed );
+    if ( name.size() >= 4 ) {
+        std::string ext = name.substr( name.size() - 4 );
+        for ( char& c : ext ) if ( c >= 'A' && c <= 'Z' ) c = static_cast<char>( c - 'A' + 'a' );
+        if ( ext == ".fit" ) name.erase( name.size() - 4 );
+    }
+    std::erase_if( name, []( char c ) { return std::string_view( "\\/:*'.,<>?\"|%" ).find( c ) != std::string_view::npos || static_cast<unsigned char>( c ) < 32; } );
+    if ( name.size() > maxLen ) name.resize( maxLen );
+    const auto first = name.find_first_not_of( ' ' );
+    if ( first == std::string::npos ) return {};
+    name.erase( 0, first );
+    name.erase( name.find_last_not_of( ' ' ) + 1 );
+    return name;
+}
+
 // Who wrote an autosave: the [General] CampaignFile and ActiveMod of the file; present = the file exists.
 struct AutosaveOwner { std::string campaign, mod; bool present = false; };
 
