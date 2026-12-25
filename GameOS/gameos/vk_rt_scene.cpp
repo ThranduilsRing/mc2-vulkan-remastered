@@ -169,6 +169,8 @@ struct TerrainSunBake {
     uint32_t asyncStage = 0;
     double maxMs = 0.0, sumMs = 0.0, floorMs = 1e9;   // floorMs: the smallest submit seen = the queue's latency floor, not work
     uint32_t subs = 0, overs = 0;
+    std::chrono::steady_clock::time_point asyncT0{};   // when the job in flight was submitted (wall clock, for the 50 ms whole-submit stop)
+    double stageMs[4]{}, stageG[4]{}; uint32_t stageN[4]{};   // per stage: GPU ms, groups and submits so far (fixed part = ms that does not shrink with the groups)
     bool aborted = false;   // HARD RULE: one submit over 30 ms stops the bake for good (log line), never goes on
     bool fineDone = false;
     std::chrono::steady_clock::time_point fineT0{};
@@ -2039,7 +2041,7 @@ static void shareDiskStep(VulkanContext& ctx, TerrainSunBake& bake, const State&
     });
 }
 
-void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer fineHeights) {
+static void bakeTerrainSunOnce(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer fineHeights) {
     VulkanContext* ctx = rayContext();
     if (!ctx || !State::exists() || feed.mapSide <= 1 || !heights) return;
     State& s = State::instance();
@@ -2094,6 +2096,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
             const double ms = ctx->asyncComputeGpuMs(bake.asyncValue);
             if (ms >= 0.0) {
                 ++bake.subs; bake.sumMs += ms;
+                { const uint32_t st = bake.asyncStage & 3; bake.stageMs[st] += ms; bake.stageG[st] += bake.asyncG; ++bake.stageN[st]; }
                 uint32_t& t = bake.tile[bake.asyncStage];
                 if (bake.subs % 200 == 1) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake submit {}: {:.1f} ms for {} groups (stage {}), next tile {}", bake.subs, ms, bake.asyncG, bake.asyncStage, t);
                 if (ms > bake.maxMs) {
@@ -2134,6 +2137,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
                 bake.shareChunk = 0xFFFFFFFFu;
                 bake.shareGroup = 0;
                 if (bake.shareChunk == 0xFFFFFFFFu || true) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake limiter: {} submits, mean {:.2f} ms, longest {:.1f} ms, {} over 30 ms, tiles {}/{}/{}/{}", bake.subs, bake.subs ? bake.sumMs / bake.subs : 0.0, bake.maxMs, bake.overs, bake.tile[0], bake.tile[1], bake.tile[2], bake.tile[3]);
+                MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake per stage so far (submits, groups, GPU ms): coarse {} {:.0f} {:.0f} | find {} {:.0f} {:.0f} | sparse {} {:.0f} {:.0f}", bake.stageN[0], bake.stageG[0], bake.stageMs[0], bake.stageN[1], bake.stageG[1], bake.stageMs[1], bake.stageN[2], bake.stageG[2], bake.stageMs[2]);
                 MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share chunk={} of {} done on the async queue, {:.0f} ms since the first tile", bake.asyncChunk, count,
                           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - bake.shareT0).count());
             }
@@ -2321,6 +2325,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
         if (v) {
             if (bake.shareT0 == std::chrono::steady_clock::time_point{} || (bake.shareGroup == 0 && !bake.shareHave.empty() &&
                 std::none_of(bake.shareHave.begin(), bake.shareHave.end(), [](uint8_t h) { return h != 0; }))) bake.shareT0 = std::chrono::steady_clock::now();
+            bake.asyncT0 = std::chrono::steady_clock::now();
             bake.asyncValue = v; bake.asyncChunk = chunk; bake.asyncG = g; bake.asyncLast = last; bake.asyncStale = false; bake.asyncFine = fineTurn; bake.asyncStage = stage;
             if (firstFine) bake.fineT0 = std::chrono::steady_clock::now();
         }
@@ -2436,6 +2441,26 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
         bake.next = (bake.next + 1) % count;
         if (std::all_of(bake.ready.begin(), bake.ready.end(), [](uint8_t ready) { return ready != 0; }))
             MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "bake_complete chunks={} frames={}", count, bake.batch);
+    }
+}
+
+// TOOL DRAIN (MC2_TREE_SHARE_BAKE only; a player never gets here): the frame does not carry one submit a frame. While the bake runs it submits, WAITS for that one
+// submit (never two in flight), reads its time and submits the next, for up to 40 ms of the frame. Stops, both final: a submit whose GPU time is over 30 ms (in the
+// limiter above) and a whole submit (submit to done, CPU clock) over 50 ms (here).
+void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer fineHeights) {
+    bakeTerrainSunOnce(feed, heights, fineHeights);
+    if (!mc2::gate::get<"MC2_TREE_SHARE_BAKE">() || !State::exists()) return;
+    VulkanContext* ctx = rayContext();
+    auto& bake = State::instance().sunBake;
+    const auto t0 = std::chrono::steady_clock::now();
+    while (ctx && !bake.aborted && bake.asyncValue != 0 && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() < 40.0) {
+        ctx->waitAsyncCompute(bake.asyncValue, 2000000000ull);
+        const double wall = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - bake.asyncT0).count();
+        if (wall > 50.0) {
+            bake.aborted = true;
+            MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake STOPPED: a whole submit took {:.1f} ms wall (over the 50 ms hard limit; {} groups, stage {}, submit {}); no more bake submits", wall, bake.asyncG, bake.asyncStage, bake.subs);
+        }
+        bakeTerrainSunOnce(feed, heights, fineHeights);
     }
 }
 
