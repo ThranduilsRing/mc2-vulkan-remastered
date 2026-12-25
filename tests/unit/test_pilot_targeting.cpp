@@ -338,3 +338,16 @@ TEST_CASE("pilot targeting/every fire path and the pilot-mode lock go through th
 	}
 	CHECK(read("code/pilot_drive.cpp").find("static_cast<MoverPtr>(o)->isDisabled(), o->getExists())") != std::string::npos);
 }
+
+TEST_CASE("pilot promotion page draws on the same canvas transform as clicks and the other pages") {
+	const auto read = [](const char* rel) { std::ifstream in(std::string(MC2_REPO_ROOT) + "/" + rel, std::ios::binary); std::ostringstream t; t << in.rdbuf(); return t.str(); };
+	const std::string text = read("code/pilotreviewarea.cpp");
+	REQUIRE_FALSE(text.empty());
+	const size_t render = text.find("void PilotPromotionArea::render()");
+	const size_t end = text.find("\nvoid PilotPromotionArea::update()", render);
+	REQUIRE(render != std::string::npos);
+	REQUIRE(end != std::string::npos);
+	const std::string body = text.substr(render, end - render);
+	CHECK(body.find("aObject::getCanvasTransform") != std::string::npos);
+	CHECK(body.find("std::min( cw / 800.0f") == std::string::npos);
+}

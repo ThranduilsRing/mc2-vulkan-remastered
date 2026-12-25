@@ -16,6 +16,9 @@
 
 #include "sound.h"
 
+static bool s_guiBridgeRender = false;
+void aButton::setGuiBridgeRender( bool on ) { s_guiBridgeRender = on; }
+
 aButton::aButton()
 {
 	toggleButton = 0;
@@ -145,7 +148,7 @@ void aButton::render()
 	if ( state != HIDDEN )
 	{
 		float bSx = 1.f, bSy = 1.f, bOx = 0.f, bOy = 0.f;
-		if ( aObject::getGuiBridgeTransform( bSx, bSy, bOx, bOy ) )
+		if ( s_guiBridgeRender && aObject::getGuiBridgeTransform( bSx, bSy, bOx, bOy ) )
 		{
 			aObject::render();
 			if ( data.textID && data.textFont )

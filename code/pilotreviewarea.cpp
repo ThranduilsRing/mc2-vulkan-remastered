@@ -1238,25 +1238,17 @@ void PilotPromotionArea::render()
 		yOffset = leftExitInfo.getYDelta();
 	}
 
-	// Place the 800x600 page like the pages between missions: uniform scale, centred in the UI canvas.
-	float pageS = 1.0f, pageOX = 0.0f, pageOY = 0.0f;
+	// Place the page on the same canvas transform the other pages between missions and the clicks use.
+	float pageSx = 1.0f, pageSy = 1.0f, pageOX = 0.0f, pageOY = 0.0f;
 	bool bridged = false;
 	{
-		float dw = 0.0f, dh = 0.0f;
-		int bx = 0, by = 0, bw = 0, bh = 0;
-		if ( GuiRuntime::GetDisplaySize( dw, dh ) && dw > 0.0f && dh > 0.0f && GuiRuntime::IsReadyForUiText() )
+		aObject::getCanvasTransform( pageSx, pageSy, pageOX, pageOY );
+		if ( pageSx > 0.0f && pageSy > 0.0f && GuiRuntime::IsReadyForUiText() )
 		{
-			gos_ComputeUiCanvasBox( static_cast<int>( dw ), static_cast<int>( dh ), &bx, &by, &bw, &bh );
-			const float cw = static_cast<float>( bw > 0 ? bw : dw ), ch = static_cast<float>( bh > 0 ? bh : dh );
-			pageS = std::min( cw / 800.0f, ch / 600.0f );
-			pageOX = static_cast<float>( bx ) + ( cw - 800.0f * pageS ) * 0.5f;
-			pageOY = static_cast<float>( by ) + ( ch - 600.0f * pageS ) * 0.5f;
-			if ( pageS > 0.0f )
-			{
-				bridged = true;
-				aObject::beginGuiBridge( pageS, pageS, pageOX, pageOY );
-				aObject::beginTextBridge( pageS, pageS, 1.0f, pageOX, pageOY );
-			}
+			bridged = true;
+			aObject::beginGuiBridge( pageSx, pageSy, pageOX, pageOY );
+			aObject::beginTextBridge( pageSx, pageSy, 1.0f, pageOX, pageOY );
+			aButton::setGuiBridgeRender( true );
 		}
 	}
 
@@ -1271,8 +1263,8 @@ void PilotPromotionArea::render()
 		if ( bridged )
 		{
 			if ( pilotIcon->getTexUV( tex, u0, v0, u1, v1 ) )
-				GuiRuntime::DrawUiImage( tex, pageOX + static_cast<float>( l ) * pageS, pageOY + static_cast<float>( t ) * pageS,
-					static_cast<float>( r - l ) * pageS, static_cast<float>( b - t ) * pageS, u0, v0, u1, v1, 0xffffffffu );
+				GuiRuntime::DrawUiImage( tex, pageOX + static_cast<float>( l ) * pageSx, pageOY + static_cast<float>( t ) * pageSy,
+					static_cast<float>( r - l ) * pageSx, static_cast<float>( b - t ) * pageSy, u0, v0, u1, v1, 0xffffffffu );
 		}
 		else
 			pilotIcon->render( l, t, r, b );
@@ -1294,8 +1286,8 @@ void PilotPromotionArea::render()
 	skillListBox.move( xOffset, yOffset );
 	if ( bridged )
 	{
-		GuiRuntime::DrawUiRect( pageOX + skillListBox.x() * pageS, pageOY + skillListBox.y() * pageS,
-			skillListBox.width() * pageS, skillListBox.height() * pageS, 0xff000000, true );
+		GuiRuntime::DrawUiRect( pageOX + skillListBox.x() * pageSx, pageOY + skillListBox.y() * pageSy,
+			skillListBox.width() * pageSx, skillListBox.height() * pageSy, 0xff000000, true );
 		skillListBox.setColor( 0x00000000, 0 );   // aListBox's own quad is raw gos; the background is drawn above instead
 	}
 	else
@@ -1310,6 +1302,7 @@ void PilotPromotionArea::render()
 
 	if ( bridged )
 	{
+		aButton::setGuiBridgeRender( false );
 		aObject::endTextBridge();
 		aObject::endGuiBridge();
 	}

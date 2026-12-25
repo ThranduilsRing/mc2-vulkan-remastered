@@ -1556,7 +1556,7 @@ void updateCamera(GameCamera& cam) {
 			}
 			g.recenter = false;
 		}
-		if (!g.mech) s_tacticalCam = {true, cam.getCameraAltitude(), cam.getCameraAltitudeDesired(), cam.getProjectionAngle(), cam.getCameraRotation()};
+		s_tacticalCam = {true, cam.getCameraAltitude(), cam.getCameraAltitudeDesired(), cam.getProjectionAngle(), cam.getCameraRotation()};
 		updateFoliageFade(false, {}, {}, 1.0f);
 		return;
 	}

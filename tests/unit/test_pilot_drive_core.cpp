@@ -823,6 +823,17 @@ TEST_CASE("MW4 display: a far contact takes no radar slot, a long objective name
 	CHECK(mw4KeepInside(700.0f, 93.0f, 480.0f, 960.0f) == 700.0f);
 }
 
+TEST_CASE("MW4 display: a name longer than the frame buffer is cut with dots, never silently") {
+	char out[40];
+	mw4DisplayName(out, sizeof out, " 2. Destroy All Bandits at Base Gemini South");
+	const std::string s(out);
+	CHECK(s.size() <= sizeof out - 1);
+	CHECK(s.size() >= 3);
+	CHECK(s.substr(s.size() - 3) == "...");
+	mw4DisplayName(out, sizeof out, "Flea (MW4)");
+	CHECK(std::string(out) == "Flea");
+}
+
 TEST_CASE("MW4 display layout: no two panels overlap and all stay inside the window at 16:9, 21:9, 4:3 and 4K (1171)") {
 	struct Shape { float w, h; };
 	static const Shape shapes[] = {{1920, 1080}, {2560, 1080}, {1440, 1080}, {3840, 2160}, {1280, 1024}};
