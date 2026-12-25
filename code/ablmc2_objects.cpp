@@ -106,7 +106,11 @@ void execObjectChangeSides (void) {
 	else {
 		object = getObject(objectId);
 		if (object)
-			object->setTeam(Team::teams[newObjectSide]);
+			if (objective_script_bridge::missionIsScriptHeld() && (object->getObjectClass() == TURRET) &&
+			    ((newObjectSide == 0) || (newObjectSide == 1)))
+				object->setTeamId(newObjectSide, false);
+			else if ((newObjectSide >= 0) && (newObjectSide < MAX_TEAMS))
+				object->setTeam(Team::teams[newObjectSide]);
 	}
 }
 
