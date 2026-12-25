@@ -1,10 +1,14 @@
 #include "mods_window.h"
 #include "imgui.h"
 #include "Platform/Process.hpp"
+#include "Platform/Dialog.hpp"
 #include "net/user_paths.h"
 #include "../GuiRuntime/ModsModel.h"
+#include "../GuiRuntime/ImportModel.h"
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -16,6 +20,163 @@ std::vector<PlayerFrontEnd::modsmodel::PackRow> rows;
 PlayerFrontEnd::modsmodel::Saved saved;
 bool loaded = false;
 std::string error;
+
+#ifdef _WIN32
+// "Import from another game": each row finds the old game, then runs one hidden import_game.py command. The children are
+// managed (job object, kill on close), so quitting the game ends a running import; the importer renames its work folder
+// only at the end, so a killed run leaves nothing half finished among the mods.
+namespace importpage {
+namespace im = PlayerFrontEnd::importmodel;
+struct Row {
+    std::string folder, last;
+    int percent = 0;
+    mc2::platform::ChildProcess child, finder;
+    bool running = false, finding = false, asked = false;
+    double nextRead = 0;
+};
+std::vector<Row> state(im::games().size());
+std::mutex pickMutex;
+std::string pickedFolder;
+int pickedFor = -1;
+
+// Only the last 4 KB: the importer's newest line is all the page shows.
+std::string readTail(const std::string& path) {
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    if (!in) return {};
+    const auto size = static_cast<std::streamoff>(in.tellg());
+    const auto take = std::min<std::streamoff>(size, 4096);
+    std::string text(static_cast<size_t>(take), '\0');
+    in.seekg(size - take);
+    in.read(text.data(), take);
+    text.resize(static_cast<size_t>(in.gcount()));
+    return text;
+}
+std::string logOf(const char* key, const char* what) { return mc2::net::userFile((std::string("import_") + what + "_" + key + ".log").c_str()); }
+std::vector<std::string> pythonWords() {
+    std::error_code ec;
+    if (std::filesystem::is_regular_file("modkit/python/python.exe", ec)) return {"modkit/python/python.exe"};
+    return mc2::platform::PythonCommand();
+}
+std::string gameFolder() {
+    std::error_code ec;
+    return std::filesystem::absolute(".", ec).lexically_normal().string();
+}
+// The importer writes into mods/; say at once when that folder cannot be written (Program Files).
+bool gameFolderWritable() {
+    std::error_code ec;
+    std::filesystem::create_directories("mods", ec);
+    const auto probe = std::filesystem::path("mods") / ".import_write_probe";
+    { std::ofstream out(probe, std::ios::binary); if (!out) return false; }
+    std::filesystem::remove(probe, ec);
+    return true;
+}
+
+void start(size_t i, bool find) {
+    auto& r = state[i];
+    const auto& g = im::games()[i];
+    if (!find && !gameFolderWritable()) { r.last = "The game folder cannot be written, so nothing can be imported. Move the game out of Program Files or run it as administrator."; return; }
+    const auto log = logOf(g.key, find ? "find" : "run");
+    auto& child = find ? r.finder : r.child;
+    child = mc2::platform::SpawnBackground(im::command(pythonWords(), "modkit/tools/import_game.py", g.key, r.folder, gameFolder(), find), log.c_str(), true, true);
+    if (child.process) { (find ? r.finding : r.running) = true; r.nextRead = 0; }
+    else if (!find) r.last = "Could not start the importer. Run it by hand: see modkit\\tools\\README-CONVERT.md";
+}
+void poll(size_t i) {
+    auto& r = state[i];
+    const auto& g = im::games()[i];
+    if (r.finding) if (auto code = mc2::platform::PollProcess(r.finder, 0)) {
+        r.finding = false;
+        const auto found = im::lastLine(readTail(logOf(g.key, "find")));   // one folder per line
+        if (*code == 0 && r.folder.empty() && !found.empty()) r.folder = found;
+    }
+    if (!r.running) return;
+    const auto exited = mc2::platform::PollProcess(r.child, 0);
+    const double now = ImGui::GetTime();
+    if (exited || now >= r.nextRead) {   // at most four reads a second
+        r.nextRead = now + 0.25;
+        const auto line = im::parseLine(im::lastLine(readTail(logOf(g.key, "run"))));
+        if (line.percent >= 0) r.percent = line.percent;
+        if (!line.text.empty()) r.last = line.text;
+        if (line.error) r.last = "Import failed: " + line.text;
+    }
+    if (exited) {
+        r.running = false;
+        if (*exited != 0 && r.last.rfind("Import failed", 0) != 0) r.last = "Import failed: " + r.last;
+        loaded = false;   // the new mods show in the list above
+    }
+}
+// Removes only mods/_converting_<key>, only a real folder (no link or junction) holding our mark file.
+void cancel(size_t i) {
+    auto& r = state[i];
+    mc2::platform::CancelProcess(r.child);   // the job object ends the whole tree
+    r.running = false;
+    r.last = "Cancelled. Nothing was changed.";
+    std::error_code ec;
+    const auto work = std::filesystem::path("mods") / (std::string("_converting_") + im::games()[i].key);
+    if (std::filesystem::symlink_status(work, ec).type() == std::filesystem::file_type::directory &&
+        std::filesystem::is_regular_file(work / "made-by-convert_game.txt", ec))
+        std::filesystem::remove_all(work, ec);
+    loaded = false;
+}
+void draw(float uiScale) {
+    if (!ImGui::CollapsingHeader("Import from another game")) return;
+    ImGui::TextWrapped("Use your own copy of an older game. It is only read; the new mods are for you alone and take 10 to 60 minutes. Do not start a mission meanwhile.");
+    {
+        std::lock_guard<std::mutex> lock(pickMutex);
+        if (pickedFor >= 0 && !pickedFolder.empty()) { state[pickedFor].folder = pickedFolder; pickedFolder.clear(); pickedFor = -1; }
+    }
+    const bool anyRunning = std::any_of(state.begin(), state.end(), [](const Row& r) { return r.running; });
+    for (size_t i = 0; i < im::games().size(); ++i) {
+        auto& r = state[i];
+        const auto& g = im::games()[i];
+        if (!g.shown) continue;
+        if (!r.asked) { r.asked = true; start(i, true); }   // look in the usual places once, in the background
+        poll(i);
+        ImGui::PushID(static_cast<int>(i));
+        ImGui::Text("%s", g.title);
+        ImGui::Indent();
+        if (r.folder.empty()) ImGui::TextUnformatted(r.finding ? "Looking for it..." : "Not found. Choose its folder:");
+        else ImGui::TextWrapped("%s", r.folder.c_str());
+        if (!r.running) {
+            ImGui::BeginDisabled(anyRunning);
+            if (ImGui::Button("Folder...")) {
+                { std::lock_guard<std::mutex> lock(pickMutex); pickedFor = static_cast<int>(i); }
+                mc2::platform::PickFolder(r.folder.empty() ? nullptr : r.folder.c_str(), [](const char* p) {
+                    std::lock_guard<std::mutex> lock(pickMutex);
+                    if (p) pickedFolder = p; else pickedFor = -1;
+                });
+            }
+            ImGui::SameLine();
+            ImGui::BeginDisabled(r.folder.empty() || r.finding);
+            if (ImGui::Button("IMPORT")) { r.percent = 0; r.last.clear(); start(i, false); }
+            ImGui::EndDisabled();
+            ImGui::EndDisabled();
+        } else {
+            ImGui::ProgressBar(r.percent / 100.0f, ImVec2(260 * uiScale, 0));
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) cancel(i);
+        }
+        if (!r.last.empty()) ImGui::TextWrapped("%s", r.last.c_str());
+        ImGui::Unindent();
+        ImGui::PopID();
+    }
+}
+// Under a row the import wrote: add-ons can be switched on here; a campaign is chosen in New Campaign.
+void drawRowSwitch(const PlayerFrontEnd::modsmodel::PackRow& row) {
+    namespace im2 = PlayerFrontEnd::importmodel;
+    const bool ours = std::any_of(im2::games().begin(), im2::games().end(), [&](const im2::Game& g) {
+        const std::string mods = std::string(",") + g.mods + ",";
+        return mods.find("," + row.id + ",") != std::string::npos;
+    });
+    if (!ours) return;
+    if (row.kind == "campaign") { ImGui::TextUnformatted("Choose it in New Campaign"); return; }
+    bool on = row.enabled;
+    if (ImGui::Checkbox("Switch on at the next start##imp", &on) && PlayerFrontEnd::saveContentSettings &&
+        PlayerFrontEnd::saveContentSettings({{"ActiveMod", saved.activeMod}, {"ModDeps", im2::depsToggled(saved.deps, row.id, on)}}))
+        loaded = false;
+}
+}
+#endif
 
 void reload() {
     saved = PlayerFrontEnd::modsmodel::readSaved(mc2::options::cfg::readTextFile(mc2::net::userFile("options.cfg").c_str()),
@@ -60,6 +221,9 @@ void drawWindow() {
         ImGui::Indent();
         if (row.status.empty()) ImGui::TextUnformatted("Ready");
         else ImGui::TextWrapped("Problem: %s", row.status.c_str());
+#ifdef _WIN32
+        importpage::drawRowSwitch(row);
+#endif
         ImGui::Unindent();
     }
     ImGui::SeparatorText("Next start");
@@ -87,6 +251,12 @@ void drawWindow() {
         const auto folder = std::filesystem::absolute("mods", ec);
         if (!ec) mc2::platform::OpenFolder(folder.wstring().c_str());
     }
+#ifdef _WIN32
+    importpage::draw(uiScale);
+#else
+    if (ImGui::CollapsingHeader("Import from another game"))
+        ImGui::TextWrapped("On this system run: python3 modkit/tools/import_game.py <mc1|mw4|bt2018|mw5> --from <old game folder> --install <this game folder>");
+#endif
     if (!error.empty()) ImGui::TextWrapped("%s", error.c_str());
     ImGui::End();
 }

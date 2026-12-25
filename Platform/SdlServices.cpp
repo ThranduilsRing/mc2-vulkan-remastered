@@ -123,4 +123,15 @@ void PickSaveFile(const char* startDirectory, void (*picked)(const char* path))
         },
         new Callback(picked), nullptr, filters, 2, startDirectory, false);
 }
+
+void PickFolder(const char* startDirectory, void (*picked)(const char* path))
+{
+    using Callback = void (*)(const char*);
+    SDL_ShowOpenFolderDialog(
+        [](void* userdata, const char* const* files, int) {
+            std::unique_ptr<Callback> callback(static_cast<Callback*>(userdata));
+            (*callback)(files ? files[0] : nullptr);
+        },
+        new Callback(picked), nullptr, startDirectory, false);
+}
 }
