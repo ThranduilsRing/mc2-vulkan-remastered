@@ -1791,6 +1791,7 @@ static void shareDiskStep(VulkanContext& ctx, TerrainSunBake& bake, const State&
             bake.shareSaved = false;
             const auto path = shareCacheFile(key);
             std::error_code ec;
+            MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share key={:016x} published, file {}", key, path.empty() ? 0 : (std::filesystem::exists(path) ? 1 : 0));
             if (!path.empty() && std::filesystem::file_size(path, ec) == 16 + bytes && !ec) {
                 const auto t0 = std::chrono::steady_clock::now();
                 OwnedBuffer staging;
@@ -1817,6 +1818,7 @@ static void shareDiskStep(VulkanContext& ctx, TerrainSunBake& bake, const State&
                         dep.memoryBarrierCount = 1; dep.pMemoryBarriers = &m;
                         ctx.cmdPipelineBarrier2(cb, dep);
                     }, "tree share load");
+                    if (!ok) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share load submit failed");
                     if (ok) {
                         std::fill(bake.shareHave.begin(), bake.shareHave.end(), 1);
                         bake.shareSaved = true;
