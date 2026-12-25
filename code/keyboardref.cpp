@@ -16,6 +16,8 @@ KeyboardRef.cpp			: Implementation of the KeyboardRef component.
 #include <algorithm>
 #include <iterator>
 #include "mc2fmt.h"
+#include "../GuiRuntime/GuiRuntime.h"
+#include "../GameOS/gameos/gos_render.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "Gates/render_options.h"
 #include <cmath>
@@ -115,7 +117,15 @@ void KeyboardRef::render()
 	if ( !ready_ )
 		return;
 	GUI_RECT rect = { 0, 0, Environment.screenWidth, Environment.screenHeight };
-	drawRect( rect, 0xff000000 );
+	float dw = 0.f, dh = 0.f;
+	if ( GuiRuntime::GetDisplaySize( dw, dh ) && dw > 0.f )
+	{
+		int x = 0, y = 0, w = 0, h = 0;
+		gos_ComputeUiCanvasBox( static_cast<int>( dw ), static_cast<int>( dh ), &x, &y, &w, &h );
+		drawDefsRect( static_cast<float>( x ), static_cast<float>( y ), static_cast<float>( w ), static_cast<float>( h ), 0xff000000, true );
+	}
+	else
+		drawRect( rect, 0xff000000 );
 
 	LogisticsScreen::render();
 	// The defs page composites above legacy HUD draws. Put dynamic rows on it.
