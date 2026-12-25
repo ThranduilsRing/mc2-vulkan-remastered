@@ -1555,8 +1555,10 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
 static std::vector<uint32_t> invalidateSunChunks(State& s, float halfMap, uint32_t side) {
     auto& bake = s.sunBake;
     std::vector<SunCaster> casters;
+    // FOLIAGE-LAB S: with the stored tree share on, trees are casters too (a felled tree must drop the share of the ground it shaded)
+    static const bool treesToo = mc2::gate::get<"MC2_TREE_STORED_SHADOW">();
     for (const auto& instance : s.staticInst) {
-        if (!(instance.mask & (kMaskSunProp | kMaskCutout))) continue;
+        if (!(instance.mask & (kMaskSunProp | kMaskCutout | (treesToo ? kMaskTree : 0)))) continue;
         constexpr float inf = std::numeric_limits<float>::infinity();
         SunCaster caster{instance, {-inf, -inf, inf, inf}};
         if (const auto it = s.sunCasterBounds.find(instance.accelerationStructureReference); it != s.sunCasterBounds.end()) {
