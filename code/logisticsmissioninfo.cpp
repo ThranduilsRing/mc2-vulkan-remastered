@@ -723,6 +723,7 @@ void LogisticsMissionInfo::save( FitIniFile& file, const std::optional<mc2::care
 	// The running mission's AI library is what this save's ABL environment was compiled with; the load must recompile the same one.
 	auto savedRules = rules;
 	if ( mc2::rules::g_published ) savedRules.ai = mc2::rules::current().ai;
+	savedRules.pilotOnly = mc2::rules::current().pilotOnly;	// Pilot only as the mission runs it (a mod may set it), so a load plays on in the same mode
 	mc2::rules::writeFit( file, savedRules, mc2::rules::g_published );	// optional [GameRules] block, only when a rule differs from the defaults (no save version bump)
 	weaponSupply.save(file);
 }
