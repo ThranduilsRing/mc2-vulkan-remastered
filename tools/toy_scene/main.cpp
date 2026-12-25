@@ -34,6 +34,7 @@
 #include "mclib/vertex.h"
 #include "mclib/texture_assets.h"
 #include "RenderCore/FramePackets.h"
+#include "RenderCore/EngineView.h"
 #include "GuiRuntime/GraphicsOptionsWindow_internal.h"
 #include "GuiRuntime/GuiRuntime.h"
 #include "GuiRuntime/TuneMode.h"
@@ -1390,6 +1391,10 @@ int main(int argc, char** argv) {
         const auto vpRows = toyCamera.worldToClipGL();
         const auto vpMc2 = glm::transpose(vpRows);
         const auto vp = vpMc2 * mc2ToRenderMatrix;
+        if (const char* dvEnv = std::getenv("MC2_TOY_DV")) {   // lane L: a scene debug view (1 clay, 2 albedo, 3 normals, 4 lighting, 7 sun, 8 sky, 9 bounce, 10 stored sun, 11 live shadow, 12 sky occlusion)
+            const int want = std::atoi(dvEnv);
+            for (const auto& m : RenderCore::kSceneDebugModes) if (RenderCore::sceneDebugShaderCode(m.mode) == want) RenderCore::sceneDebugView().mode = m.mode;
+        }
         lighting.apply(*preset);
         const glm::vec3 lightDir(lighting.dir[0], lighting.dir[1], lighting.dir[2]);
         if (std::getenv("MC2_TOY_CAMLOG")) {   // lane L: the exact frame for the path-traced truth: eye/target (MC2 z-up), sun, fov, tree placement and shapeToWorld
