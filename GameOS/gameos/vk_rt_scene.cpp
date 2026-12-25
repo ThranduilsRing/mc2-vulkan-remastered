@@ -114,7 +114,9 @@ constexpr uint64_t accBaseWord(uint32_t count) {
 }
 constexpr uint64_t sparseBaseWord(uint32_t count) { return accBaseWord(count) + kAccWords; }
 constexpr uint64_t sparseSlots(uint32_t count) { return count * kSparseSlotsPerChunk; }
-constexpr uint64_t sparseWords(uint32_t count) { return 1 + count * kSparseBlocks + sparseSlots(count) * (64 + 256); }
+constexpr uint64_t kListWords = 4096 + 1 + 16384 + 1;   // the bake's work lists (mirrors terrainSunListBase)
+constexpr uint64_t sparseWords(uint32_t count) { return 1 + count * kSparseBlocks + sparseSlots(count) * (64 + 256) + kListWords; }
+constexpr uint64_t listBaseWord(uint32_t count) { return sparseBaseWord(count) + sparseWords(count) - kListWords; }
 constexpr uint64_t sparseTableWord(uint32_t count) { return sparseBaseWord(count) + 1; }
 constexpr uint64_t sparsePoolWord(uint32_t count) { return sparseTableWord(count) + count * kSparseBlocks; }   // one 32-bit cell word per cell (rt_terrain_sun_cache.glsl)
 constexpr uint32_t kSunCellGroups = (kSunChunkSamples - 1) / 8;
@@ -171,6 +173,10 @@ struct TerrainSunBake {
     uint32_t subs = 0, overs = 0;
     std::chrono::steady_clock::time_point asyncT0{};   // when the job in flight was submitted (wall clock, for the 50 ms whole-submit stop)
     double stageMs[4]{}, stageG[4]{}; uint32_t stageN[4]{};   // per stage: GPU ms, groups and submits so far (fixed part = ms that does not shrink with the groups)
+    bool listMode = false;   // this chunk is traced from work lists (first bake of the chunk); a re-trace sweeps as before
+    uint32_t listActive = 0, listSparseN = 0;   // coarse groups on the list; sparse blocks the find pass listed (read back)
+    std::vector<uint32_t> listIds;
+    OwnedBuffer readback;
     bool aborted = false;   // HARD RULE: one submit over 30 ms stops the bake for good (log line), never goes on
     bool fineDone = false;
     std::chrono::steady_clock::time_point fineT0{};
@@ -2041,6 +2047,35 @@ static void shareDiskStep(VulkanContext& ctx, TerrainSunBake& bake, const State&
     });
 }
 
+// FOLIAGE-LAB S: the coarse groups (32 x 8 cells = 80 x 20 wu) of a chunk that a tree can shade: each tree's footprint swept along the sun by its height
+// (+40 wu for slope) and padded by 30 wu. Every other group is lit by the leaves, so it keeps the 255 the chunk was filled with.
+static void buildCoarseList(const State& s, const TerrainSunBake& bake, uint32_t chunk, uint32_t side, float halfMap, const float sun[4], std::vector<uint32_t>& out) {
+    out.clear();
+    std::vector<uint8_t> mask(32 * 128, 0);
+    constexpr float cw = kSunChunkQuads * 128.0f;
+    const float x0 = static_cast<float>(chunk % side) * cw - halfMap, y0 = halfMap - static_cast<float>(chunk / side) * cw;
+    const float lz = std::max(sun[2], 0.05f), kx = -sun[0] / lz, ky = -sun[1] / lz;
+    for (const auto& c : bake.casters) {
+        if (!(c.instance.mask & kMaskTree)) continue;
+        float ax0 = c.bounds[0], ay0 = c.bounds[1], ax1 = c.bounds[2], ay1 = c.bounds[3];
+        float height = 200.0f;
+        if (const auto it = s.sunCasterBounds.find(c.instance.accelerationStructureReference); it != s.sunCasterBounds.end()) {
+            const auto& row = c.instance.transform.matrix[2];
+            float lo = row[3], hi = row[3];
+            for (int j = 0; j < 3; ++j) { const float a = row[j] * it->second[j], b = row[j] * it->second[j + 3]; lo += std::min(a, b); hi += std::max(a, b); }
+            height = hi - lo + 40.0f;
+        }
+        const float sx = kx * height, sy = ky * height;
+        ax0 = std::min(ax0, ax0 + sx) - 30.0f; ax1 = std::max(ax1, ax1 + sx) + 30.0f;
+        ay0 = std::min(ay0, ay0 + sy) - 30.0f; ay1 = std::max(ay1, ay1 + sy) + 30.0f;
+        if (ax1 < x0 || ax0 > x0 + cw || ay1 < y0 - cw || ay0 > y0) continue;
+        const int gx0 = std::clamp(static_cast<int>(std::floor((ax0 - x0) / 80.0f)), 0, 31), gx1 = std::clamp(static_cast<int>(std::floor((ax1 - x0) / 80.0f)), 0, 31);
+        const int gy0 = std::clamp(static_cast<int>(std::floor((y0 - ay1) / 20.0f)), 0, 127), gy1 = std::clamp(static_cast<int>(std::floor((y0 - ay0) / 20.0f)), 0, 127);
+        for (int gy = gy0; gy <= gy1; ++gy) for (int gx = gx0; gx <= gx1; ++gx) mask[static_cast<size_t>(gy) * 32 + gx] = 1;
+    }
+    for (uint32_t i = 0; i < mask.size(); ++i) if (mask[i]) out.push_back(i);
+}
+
 static void bakeTerrainSunOnce(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer fineHeights) {
     VulkanContext* ctx = rayContext();
     if (!ctx || !State::exists() || feed.mapSide <= 1 || !heights) return;
@@ -2112,12 +2147,16 @@ static void bakeTerrainSunOnce(const Mc2TerrainTier1Feed& feed, VkBuffer heights
                 }
                 // raw submit time, no floor (a floor made one stray 0.1 ms reading halve every later tile): grow 1.1x a submit while under 12 ms,
                 // halve at 15 ms or more, quarter at 20 ms or more, so no step overshoots the 30 ms line.
-                static const uint32_t kCeil[4] = {48, 256, 32, 32};   // worst measured cost 0.56 ms a coarse group (63 groups = 35.6 ms): 48 groups = 27 ms at that cost; sparse unmeasured, kept small
+                static const uint32_t kCeil[4] = {48, 256, 64, 32};   // worst measured cost 0.56 ms a coarse group (63 groups = 35.6 ms): 48 groups = 27 ms at that cost; sparse unmeasured, kept small
                 const uint32_t ceil = kCeil[bake.asyncStage & 3];
                 if (ms >= 20.0) t = std::max(1u, t / 4);
                 else if (ms >= 15.0) t = std::max(1u, t / 2);
                 else if (ms < 12.0) t = std::min(ceil, std::max(t + 1, static_cast<uint32_t>(t * 1.1)));
             }
+        }
+        if (bake.listMode && !bake.asyncFine && bake.asyncStage == 1 && bake.readback) {
+            uint32_t n = 0;
+            if (bake.readback.read(&n, sizeof(n))) bake.listSparseN = std::min(n, 16384u);
         }
         bake.asyncValue = 0;
         if (bake.asyncFine) {
@@ -2138,6 +2177,27 @@ static void bakeTerrainSunOnce(const Mc2TerrainTier1Feed& feed, VkBuffer heights
                 bake.shareGroup = 0;
                 if (bake.shareChunk == 0xFFFFFFFFu || true) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake limiter: {} submits, mean {:.2f} ms, longest {:.1f} ms, {} over 30 ms, tiles {}/{}/{}/{}", bake.subs, bake.subs ? bake.sumMs / bake.subs : 0.0, bake.maxMs, bake.overs, bake.tile[0], bake.tile[1], bake.tile[2], bake.tile[3]);
                 MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake per stage so far (submits, groups, GPU ms): coarse {} {:.0f} {:.0f} | find {} {:.0f} {:.0f} | sparse {} {:.0f} {:.0f}", bake.stageN[0], bake.stageG[0], bake.stageMs[0], bake.stageN[1], bake.stageG[1], bake.stageMs[1], bake.stageN[2], bake.stageG[2], bake.stageMs[2]);
+                if (mc2::gate::get<"MC2_TREE_SHARE_ONLY">() >= 0) {   // tool test: dump the finished chunk (coarse bytes, its block table, counter, pool) for a bit for bit comparison
+                    const uint32_t c = bake.asyncChunk;
+                    const VkDeviceSize poolBytes = sizeof(uint32_t) * sparseSlots(count) * 64, total = kSunChunkCells + kSparseBlocks * 4 + 4 + poolBytes;
+                    OwnedBuffer rb;
+                    std::array<char, 1024> dir{};
+                    if (rb.createHostWritable(ctx->allocator(), ctx->device(), total, VK_BUFFER_USAGE_TRANSFER_DST_BIT, "rt_scene.tree_dump") && gos_GetUserDataDirectory(dir)) {
+                        const bool okc = submitOneShot(*ctx, [&](VkCommandBuffer cb) {
+                            const VkBufferCopy cp[4] = {{shareRegionOffset(count) + static_cast<VkDeviceSize>(c) * kSunChunkCells, 0, kSunChunkCells},
+                                                        {sizeof(uint32_t) * (sparseTableWord(count) + static_cast<uint64_t>(c) * kSparseBlocks), kSunChunkCells, kSparseBlocks * 4},
+                                                        {sizeof(uint32_t) * sparseBaseWord(count), kSunChunkCells + kSparseBlocks * 4, 4},
+                                                        {sizeof(uint32_t) * sparsePoolWord(count), kSunChunkCells + kSparseBlocks * 4 + 4, poolBytes}};
+                            vkCmdCopyBuffer(cb, bake.visibility.get(), rb.get(), 4, cp);
+                        }, "tree chunk dump");
+                        std::vector<uint8_t> bytes(total);
+                        if (okc && rb.read(bytes.data(), total)) {
+                            std::ofstream out(std::filesystem::path(dir.data()) / "cache" / "shadow" / ("chunk_" + std::to_string(c) + ".dump"), std::ios::binary);
+                            out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(total));
+                            MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree chunk {} dumped ({} bytes) for the comparison", c, total);
+                        }
+                    }
+                }
                 MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share chunk={} of {} done on the async queue, {:.0f} ms since the first tile", bake.asyncChunk, count,
                           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - bake.shareT0).count());
             }
@@ -2229,19 +2289,28 @@ static void bakeTerrainSunOnce(const Mc2TerrainTier1Feed& feed, VkBuffer heights
         // tile unit = one group of 32 x 8 cells; a pass is GX x GY groups, walked row by row; a tile is a run inside one row, or whole rows
         // a coarse chunk = three stages in one linear count of 32x8-cell groups: Ktot ray passes over the chunk (pass 2), the find-mixed pass (5, one
         // thread per 8x8 coarse block), then Ktot ray passes over the sparse fine blocks (6, one 8x8 thread group per block)
-        constexpr uint32_t kCoarseGroups = 32u * 128u, kFindGroups = 16u * 16u, kSparseGroups = 128u * 128u;
         const uint32_t coarseKtot = treeSunRadius100() > 0 ? 32u : 16u;
+        if (!fineTurn && bake.shareGroup == 0) {   // a chunk's start: first bake = work lists (coarse groups a tree can shade, sparse blocks found on the GPU); a re-trace sweeps
+            bake.listMode = !bake.shareHave[shareCur];
+            bake.listActive = 0; bake.listSparseN = 0;
+            if (bake.listMode) buildCoarseList(s, bake, shareCur, side, feed.halfMap, sun, bake.listIds);
+            if (bake.listMode) bake.listActive = static_cast<uint32_t>(bake.listIds.size());
+            if (bake.listMode && !bake.readback) bake.listMode = bake.readback.createHostWritable(ctx->allocator(), dev, 256, VK_BUFFER_USAGE_TRANSFER_DST_BIT, "rt_scene.tree_list_rb");
+        }
+        const bool listMode = !fineTurn && bake.listMode;
+        const uint32_t nCoarse = listMode ? std::max(1u, bake.listActive) : 32u * 128u, nSparse = listMode ? std::max(1u, bake.listSparseN) : 128u * 128u;
+        constexpr uint32_t kFindGroups = 16u * 16u;
         const uint32_t doneGroups = fineTurn ? bake.fineGroup : bake.shareGroup;
-        const uint32_t coarseEnd = kCoarseGroups * coarseKtot, findEnd = coarseEnd + kFindGroups;
+        const uint32_t coarseEnd = nCoarse * coarseKtot, findEnd = coarseEnd + kFindGroups;
         const uint32_t stage = fineTurn ? 3u : (doneGroups < coarseEnd ? 0u : (doneGroups < findEnd ? 1u : 2u));   // 3 = the dense lab patch
-        const uint32_t GX = stage == 3 ? fineN / 32 : (stage == 0 ? 32u : (stage == 1 ? 16u : 128u));
-        const uint32_t GY = stage == 3 ? fineN / 8 : (stage == 0 ? 128u : (stage == 1 ? 16u : 128u));
+        const uint32_t GX = stage == 3 ? fineN / 32 : (stage == 0 ? (listMode ? nCoarse : 32u) : (stage == 1 ? 16u : (listMode ? nSparse : 128u)));
+        const uint32_t GY = stage == 3 ? fineN / 8 : (stage == 0 ? (listMode ? 1u : 128u) : (stage == 1 ? 16u : (listMode ? 1u : 128u)));
         const uint32_t groupsPerPass = GX * GY;
-        const uint32_t totalGroups = fineTurn ? groupsPerPass * finePasses : findEnd + kSparseGroups * coarseKtot;
+        const uint32_t totalGroups = fineTurn ? groupsPerPass * finePasses : findEnd + nSparse * coarseKtot;
         const uint32_t stageBase = stage == 2 ? findEnd : (stage == 1 ? coarseEnd : 0u);
         const uint32_t passIdx = stage == 1 ? 0u : (doneGroups - stageBase) / groupsPerPass;
         const uint32_t inPass = doneGroups - stageBase - passIdx * groupsPerPass;
-        const uint32_t passWord = stage == 3 ? 3u : (stage == 0 ? 2u : (stage == 1 ? 5u : 6u));
+        const uint32_t passWord = stage == 3 ? 3u : (stage == 0 ? (listMode ? 8u : 2u) : (stage == 1 ? 5u : (listMode ? 9u : 6u)));
         // one submit = a budget of groups, walked pass by pass (a pass never leaves its stage): a run inside one row, whole rows, then whole passes
         const uint32_t stageEnd = stage == 0 ? coarseEnd : (stage == 1 ? findEnd : totalGroups);
         struct Disp { SunChunkPush push; uint32_t gx, gy; };
@@ -2256,13 +2325,13 @@ static void bakeTerrainSunOnce(const Mc2TerrainTier1Feed& feed, VkBuffer heights
             const uint32_t dgy = dgx == GX ? std::min(GY - dty, std::max(1u, budget / GX)) : 1u;
             const uint32_t pushChunk = fineTurn ? ((pIdx * fineRays) | (fineRays << 9) | (fineTotal << 15)) : shareCur;
             disp.push_back({SunChunkPush{{sun[0], sun[1], sun[2], sun[3]}, feed.halfMap, std::clamp(feed.visualDisplaceFar, 0.0f, 1.0f),
-                            feed.mapSide, fineHeights ? feed.visualSide : 0, side, pushChunk, dty * 8,
-                            passWord | (dtx << 8) | (stage == 0 || stage == 2 ? pIdx << 16 : 0u)}, dgx, dgy});
+                            feed.mapSide, fineHeights ? feed.visualSide : 0, side, pushChunk, (listMode && (stage == 0 || stage == 2)) ? dtx : dty * 8,
+                            passWord | (listMode ? 0u : (dtx << 8)) | (stage == 0 || stage == 2 ? pIdx << 16 : 0u)}, dgx, dgy});
             const uint32_t dg = dgx * dgy;
             used += dg; pos += dg; budget -= std::min(budget, dg);
         }
         const uint32_t g = used;
-        const bool last = doneGroups + g == totalGroups;
+        const bool last = stage == 2 && doneGroups + g == totalGroups;
         const uint32_t chunk = fineTurn ? 0u : shareCur;
         const uint32_t fineWord = static_cast<uint32_t>(sparseBaseWord(count) + sparseWords(count));
         const uint32_t flagWord = fineTurn ? fineWord : kSunHeaderWords + count * (1u + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples + chunk;
@@ -2297,6 +2366,22 @@ static void bakeTerrainSunOnce(const Mc2TerrainTier1Feed& feed, VkBuffer heights
                 hd.memoryBarrierCount = 1; hd.pMemoryBarriers = &hb;
                 ctx->cmdPipelineBarrier2(cb, hd);
             }
+            if (listMode && doneGroups == 0 && stage == 0) {   // the chunk's start: its bytes to 255 (lit), the coarse work list, the sparse list counter
+                const VkDeviceSize chunkByte = shareRegionOffset(count) + static_cast<VkDeviceSize>(chunk) * kSunChunkCells;
+                vkCmdFillBuffer(cb, abuf, chunkByte, kSunChunkCells, 0xFFFFFFFFu);
+                std::vector<uint32_t> lw(1 + bake.listIds.size());
+                lw[0] = static_cast<uint32_t>(bake.listIds.size());
+                std::copy(bake.listIds.begin(), bake.listIds.end(), lw.begin() + 1);
+                vkCmdUpdateBuffer(cb, abuf, sizeof(uint32_t) * listBaseWord(count), sizeof(uint32_t) * lw.size(), lw.data());
+                const uint32_t zero = 0;
+                vkCmdUpdateBuffer(cb, abuf, sizeof(uint32_t) * (listBaseWord(count) + 4097), sizeof(zero), &zero);
+                VkMemoryBarrier2 hb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+                hb.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT; hb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+                hb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT; hb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+                VkDependencyInfo hd{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+                hd.memoryBarrierCount = 1; hd.pMemoryBarriers = &hb;
+                ctx->cmdPipelineBarrier2(cb, hd);
+            }
             for (size_t di = 0; di < disp.size(); ++di) {
                 if (di > 0) {   // the next ray reads the last ray's sums
                     VkMemoryBarrier2 nb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
@@ -2308,6 +2393,16 @@ static void bakeTerrainSunOnce(const Mc2TerrainTier1Feed& feed, VkBuffer heights
                 }
                 vkCmdPushConstants(cb, alayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(SunChunkPush), &disp[di].push);
                 vkCmdDispatch(cb, disp[di].gx, disp[di].gy, 1);
+            }
+            if (listMode && stage == 1) {   // the find pass listed the sparse blocks: bring their count to the CPU (the stage-2 size)
+                VkMemoryBarrier2 rb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+                rb.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT; rb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+                rb.dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT; rb.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
+                VkDependencyInfo rd{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+                rd.memoryBarrierCount = 1; rd.pMemoryBarriers = &rb;
+                ctx->cmdPipelineBarrier2(cb, rd);
+                VkBufferCopy cp{sizeof(uint32_t) * (listBaseWord(count) + 4097), 0, sizeof(uint32_t)};
+                vkCmdCopyBuffer(cb, abuf, bake.readback.get(), 1, &cp);
             }
             if (last) {   // the chunk's rows are in: flag it valid on this same queue
                 VkMemoryBarrier2 m{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};

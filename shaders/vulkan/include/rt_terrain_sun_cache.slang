@@ -39,8 +39,10 @@ uint terrainSunSparseSlots(uint chunks) { return chunks * 983u; }
 uint terrainSunSparseTable(uint chunks) { return terrainSunSparseBase(chunks) + 1u; }
 uint terrainSunSparsePool(uint chunks) { return terrainSunSparseTable(chunks) + chunks * kTerrainSunBlocks; }
 uint terrainSunSparseSums(uint chunks) { return terrainSunSparsePool(chunks) + terrainSunSparseSlots(chunks) * 64u; }
+// FOLIAGE-LAB S: the bake's work lists after the sums: [0] coarse group count, [1..4096] coarse group ids (gy*32+gx), [4097] sparse block count, [4098..] sparse block ids (bx+by*128)
+uint terrainSunListBase(uint chunks) { return terrainSunSparseSums(chunks) + terrainSunSparseSlots(chunks) * 256u; }
 uint terrainSunFineBase(uint chunks) {   // FOLIAGE-LAB S: the dense fine share patch (lab reference): flag, origin x/y (wu), cell wu, N, then N*N/4 packed words, then N*N sums
-    return terrainSunSparseSums(chunks) + terrainSunSparseSlots(chunks) * 256u;
+    return terrainSunListBase(chunks) + 20482u;
 }
 
 // Cell word (one load answers the cache): bit 0 the cell may be answered from the cache (its dilated 4x4 samples all lit or all shadowed and
