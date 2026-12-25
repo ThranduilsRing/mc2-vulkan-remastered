@@ -51,6 +51,7 @@ def provision():
         env.update(VCPKG_ROOT=str(checkout), VCPKG_DOWNLOADS=str(home / "downloads"),
                    VCPKG_DEFAULT_BINARY_CACHE=str(home / "binaries"), VCPKG_MAX_CONCURRENCY="3")
         (home / "binaries").mkdir(exist_ok=True)
+        (home / "downloads").mkdir(exist_ok=True)   # bootstrap-vcpkg.sh stops when VCPKG_DOWNLOADS is not a directory
         if not executable.is_file():
             bootstrap = checkout / ("bootstrap-vcpkg.bat" if os.name == "nt" else "bootstrap-vcpkg.sh")
             run((["cmd", "/c", bootstrap] if os.name == "nt" else ["sh", bootstrap]) + ["-disableMetrics"], env)
