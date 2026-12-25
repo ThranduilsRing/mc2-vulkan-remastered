@@ -150,6 +150,7 @@ static const float MATV_WU_PER_TILE  = 768.0;  // MAT_WORLD_UNITS_PER_TILE (terr
 // TERRAIN-HIRES-NEAR-1: the 4x visual-height bake (same SSBO the VS displaces with).
 [[vk::binding(10, 0)]] StructuredBuffer<float> heightsFine;
 #include "terrain/terrain_cliff_surface.slang"
+#define MC2_HAS_EROSION_PLANE 1
 #include "terrain/terrain_erosion_plane.slang"
 #include "terrain/terrain_hex_tiling.slang"
 // The filtered height is baked per bake version (terrain_fine_height_bake.h): plane 3 of heightsFine, (V+2)^2 cells, p = -1..V.

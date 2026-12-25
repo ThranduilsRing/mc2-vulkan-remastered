@@ -176,7 +176,11 @@ void crNavigable(float3 macroN, float3 dx, float3 dy, float weight, inout float3
 }
 void crApply(float3 macroN, float3 wpDx, float3 wpDy, float3 planeLod, float blocked, inout float3 N, inout float3 baseColor) {
     // A stored cliff sheet (the erosion plane) is rock by its own mask, not by slope alone: flat ledges stay rock.
+#ifdef MC2_HAS_EROSION_PLANE
     const float sheet = eroPresence(v_worldPos.xy);
+#else
+    const float sheet = 0.0;   // this shader has no stored plane
+#endif
     blocked = max(blocked, sheet);
     float cb = max(cliffRockWeight(abs(macroN.z)), 0.9 * sheet);
     if (cb * blocked <= 0.01) return;
