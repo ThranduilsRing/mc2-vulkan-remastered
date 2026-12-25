@@ -62,6 +62,7 @@ float mc2ShadowMinSunAltDeg();
 #include "vulkan_shadow_island_state.h"
 #include "vk_island_fail_policy.h"
 #include "vk_dynamic_rendering.h"
+#include "Gates/own/MC2_TREE_STORED_SHADOW.h"
 #include "Gates/own/MC2_TREE_TET_SHADOW.h"
 #include "Gates/own/MC2_TREE_CARD_SHADOW.h"
 #include "Gates/own/MC2_TREE_REF_RAY.h"
@@ -789,7 +790,7 @@ static void fill_bake_geometry(ShadowIsland* s, mc2vk::ShadowBakeInputs& in, std
 // counts as a pass, so its frame is submitted even when every other pass declines.
 static void record_bake(ShadowIsland* s) {
     if (!s->treeBakeInitAttempted && mc2::options::current().rtTreeShadows && mc2vk::rt::scene::sunMoversDemanded() &&
-        (!mc2_static_prop_has_gpu_tree_lods() || mc2::gate::get<"MC2_TREE_TET_SHADOW">() || mc2::gate::get<"MC2_TREE_CARD_SHADOW">() || mc2::gate::get<"MC2_TREE_REF_RAY">())) {
+        (!mc2_static_prop_has_gpu_tree_lods() || mc2::gate::get<"MC2_TREE_TET_SHADOW">() || mc2::gate::get<"MC2_TREE_CARD_SHADOW">() || mc2::gate::get<"MC2_TREE_REF_RAY">() || mc2::gate::get<"MC2_TREE_STORED_SHADOW">())) {
         s->treeBakeInitAttempted = true;
         s->treeBakeInitialized = s->bakeWithoutTrees.init(s->device, s->allocator, s->phys, s->alphaDsl.get(), spv_dir());
         if (s->treeBakeInitialized) s->bake.mirrorCasterEventsTo(s->bakeWithoutTrees);
