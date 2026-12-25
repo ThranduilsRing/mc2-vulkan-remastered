@@ -68,6 +68,7 @@ inline Sweep sweepWork(const std::filesystem::path& modsRoot, std::string_view k
     std::vector<fs::path> entries;
     for (fs::directory_iterator i(work, ec), end; !ec && i != end; i.increment(ec))
         if (i->path() != mark) entries.push_back(i->path());
+    if (ec) return Sweep::Busy;   // the listing failed: do not take the folder for empty
     for (const auto& entry : entries) fs::remove_all(entry, ec);   // a link inside is removed, never followed
     if (entries.empty() || std::all_of(entries.begin(), entries.end(), [&](const fs::path& p) { return fs::symlink_status(p, ec).type() == fs::file_type::not_found; })) {
         fs::remove(mark, ec);

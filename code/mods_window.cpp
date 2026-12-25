@@ -78,7 +78,7 @@ void start(size_t i, bool find) {
     const auto log = logOf(g.key, find ? "find" : "run");
     auto& child = find ? r.finder : r.child;
     auto python = pythonWords();
-    python.insert(python.end(), {"-X", "utf8"});   // its output (folder names) is UTF-8, not the ANSI page
+    python.insert(python.end(), {"-u", "-X", "utf8"});   // -u: each progress line reaches the log at once; utf8: folder names are not the ANSI page
     child = mc2::platform::SpawnBackground(im::command(python, "modkit/tools/import_game.py", g.key, r.folder, gameFolder(), find), log.c_str(), true, true);
     if (child.process) { (find ? r.finding : r.running) = true; r.nextRead = 0; }
     else if (!find) r.last = "Could not start the importer. Run it by hand: see modkit\\tools\\README-CONVERT.md";
@@ -126,7 +126,7 @@ void pollClean(size_t i) {
     loaded = false;
     if (result == im::Sweep::Gone) r.last = "Cancelled. The unfinished work was removed.";
     else if (result == im::Sweep::NotOurs) r.last = "Cancelled.";
-    else r.last = std::string("Cancelled, but mods\_converting_") + im::games()[i].key + " is still there. Delete that folder by hand.";
+    else r.last = std::string("Cancelled, but mods\\_converting_") + im::games()[i].key + " is still there. Delete that folder by hand.";
 }
 void draw(float uiScale) {
     if (!ImGui::CollapsingHeader("Import from another game")) return;
@@ -184,9 +184,11 @@ void drawRowSwitch(const PlayerFrontEnd::modsmodel::PackRow& row) {
     if (!ours) return;
     if (row.kind == "campaign") { ImGui::TextUnformatted("Choose it in New Campaign"); return; }
     bool on = row.enabled;
-    if (ImGui::Checkbox("Switch on at the next start##imp", &on) && PlayerFrontEnd::saveContentSettings &&
-        PlayerFrontEnd::saveContentSettings({{"ActiveMod", saved.activeMod}, {"ModDeps", im2::depsToggled(saved.deps, row.id, on)}}))
-        loaded = false;
+    if (ImGui::Checkbox("Switch on at the next start##imp", &on)) {
+        if (PlayerFrontEnd::saveContentSettings &&
+            PlayerFrontEnd::saveContentSettings({{"ActiveMod", saved.activeMod}, {"ModDeps", im2::depsToggled(saved.deps, row.id, on)}})) { error.clear(); loaded = false; }
+        else error = "Could not save options.cfg.";
+    }
 }
 }
 #endif
