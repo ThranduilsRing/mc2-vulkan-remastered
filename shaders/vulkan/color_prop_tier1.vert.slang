@@ -220,7 +220,7 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
         }
     }
     // A trunk under its canopy still sees open sky between the crowns and bounce from the ground: never black in daylight.
-    const int tlBits = int(uFrame.sway.z + 0.5) & 8388607;   // FOLIAGE-LIGHT lab (MC2_TREE_LIGHT low byte); 0 = unchanged
+    const int tlBits = int(uFrame.sway.z + 0.5) & 16777215;   // FOLIAGE-LIGHT lab (MC2_TREE_LIGHT low byte); 0 = unchanged
     if (tree && (inst.flags & 4u) == 0u) {
         forestSky = max(forestSky, 0.4); forestSun = max(forestSun, 0.2);
         if ((tlBits & 4) != 0) { forestSky = 1.0; forestSun = 0.6; }   // trunk fill: a trunk sees the open sky like the ground beside it
@@ -256,6 +256,7 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
             output.vTree.w = lerp(0.03, 1.0, trans);
             output.vTree.x *= lerp(0.3, 1.0, smoothstep(0.35, 1.0, length(crown)));
         }
+        if ((tlBits & 8388608) != 0) output.vTree.x = pow(max(output.vTree.x, 0.0), 2.2) * 1.25;   // bit 8388608: deep crown, dark inside and foot, bright rim and tip (the valley reference)
     }
     // Single-level stock-leaf sway; trunk and baked shadows remain fixed.
     if (tree && (inst.flags & 4u) != 0u) {
