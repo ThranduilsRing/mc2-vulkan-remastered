@@ -231,7 +231,7 @@ void drawWindow() {
     importpage::draw(uiScale);
 #else
     if (ImGui::CollapsingHeader("Import from another game"))
-        ImGui::TextWrapped("On this system run: python3 modkit/tools/import_game.py <mc1|mw4|bt2018|mw5> --from <old game folder> --install <this game folder>");
+        ImGui::TextWrapped("Importing your own MechCommander 1, MechWarrior 4 or BattleTech mechs works on Windows only for now (the importer looks for mc2.exe).");
 #endif
     ImGui::SeparatorText("Installed packs");
     if (rows.empty()) ImGui::TextUnformatted("No packs found in the mods folder.");
