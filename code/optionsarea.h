@@ -118,6 +118,8 @@ public:
 private:
 	void drawPanel();
 	void hideLegacyElements();
+	void resetGraphics();
+	bool resetPrompt = false;
 	mc2::options::gfxpanel::Toggles toggles;	// stock toggles, written to prefs on ACCEPT
 	mc2::options::gfxpanel::Toggles openToggles;	// toggles and options at screen open: apply tags compare to them, CANCEL restores them
 	mc2::options::RenderOptions openOpts;

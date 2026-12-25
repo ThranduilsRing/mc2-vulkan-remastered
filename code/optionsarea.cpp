@@ -616,36 +616,44 @@ void publishGraphics( const mc2::options::RenderOptions& opts )
 }
 }  // namespace
 
+void OptionsGraphics::resetGraphics()
+{
+	// DEFAULT is the High preset (the shipped defaults). Resolution, display and frame pacing stay as the player set them.
+	// On the ADVANCED and ACCESSIBILITY pages DEFAULT resets that page's rows only.
+	auto opts = mc2::options::current();
+	if ( advancedPage )
+		mc2::options::gfxpanel::resetAdvanced( opts );
+	else if ( accessPage )
+		mc2::options::gfxpanel::resetAccessibility( opts, toggles );
+	else if ( controlsPage )
+	{
+		mc2::options::gfxpanel::resetControls( opts );
+		const mc2::options::gfxpanel::Toggles shipped;
+		toggles.scrollSpeed = shipped.scrollSpeed;
+		toggles.zoomSpeed = shipped.zoomSpeed;
+		prefs.gamepadBindings[0] = '\0';   // the gamepad rows go back to the shipped buttons
+		gos::gamepad::g_bindings = gos::gamepad::kDefaultBindings;
+		padRebind = -1;
+		gos::gamepad::g_capturing = false;
+		joyRebind = -1;
+		gos::joystick::g_capturing = false;
+		prefs.joystickBindings[0] = '\0';
+		gos::joystick::g_bindings = gos::joystick::Bindings{};
+	}
+	else
+		mc2::options::gfxpanel::applyPreset( mc2::options::gfxpanel::Preset::High, opts, toggles );
+	if ( PlayerFrontEnd::saveRenderOptions && PlayerFrontEnd::saveRenderOptions( opts ) )
+		publishGraphics( opts );
+}
+
 int		OptionsGraphics::handleMessage( unsigned long message, unsigned long fromWho )
 {
 	if ( fromWho == MSG_RESET )
 	{
-		// DEFAULT is the High preset (the shipped defaults). Resolution, display and frame pacing stay as the player set them.
-		// On the ADVANCED and ACCESSIBILITY pages DEFAULT resets that page's rows only.
-		auto opts = mc2::options::current();
-		if ( advancedPage )
-			mc2::options::gfxpanel::resetAdvanced( opts );
-		else if ( accessPage )
-			mc2::options::gfxpanel::resetAccessibility( opts, toggles );
-		else if ( controlsPage )
-		{
-			mc2::options::gfxpanel::resetControls( opts );
-			const mc2::options::gfxpanel::Toggles shipped;
-			toggles.scrollSpeed = shipped.scrollSpeed;
-			toggles.zoomSpeed = shipped.zoomSpeed;
-			prefs.gamepadBindings[0] = '\0';   // the gamepad rows go back to the shipped buttons
-			gos::gamepad::g_bindings = gos::gamepad::kDefaultBindings;
-			padRebind = -1;
-			gos::gamepad::g_capturing = false;
-			joyRebind = -1;
-			gos::joystick::g_capturing = false;
-			prefs.joystickBindings[0] = '\0';
-			gos::joystick::g_bindings = gos::joystick::Bindings{};
-		}
-		else
-			mc2::options::gfxpanel::applyPreset( mc2::options::gfxpanel::Preset::High, opts, toggles );
-		if ( PlayerFrontEnd::saveRenderOptions && PlayerFrontEnd::saveRenderOptions( opts ) )
-			publishGraphics( opts );
+		resetPrompt = true;
+		LogisticsOKDialog::instance()->setText( IDS_DIALOG_OK, IDS_DIALOG_NO, IDS_DIALOG_YES );
+		LogisticsOKDialog::instance()->setText( "Reset these graphics settings to the defaults?" );
+		LogisticsOKDialog::instance()->begin();
 	}
 	return 1;
 }
@@ -660,6 +668,8 @@ void OptionsGraphics::render()
 	}
 	else
 		drawPanel();
+	if (resetPrompt)
+		LogisticsOKDialog::instance()->render();
 }
 
 // The v2 page keeps only the DEFAULT button and the help box; every other element of the old tab is replaced by drawPanel().
@@ -1166,6 +1176,17 @@ void OptionsGraphics::drawPanel()
 
 void OptionsGraphics::update()
 {
+	if (resetPrompt)
+	{
+		LogisticsOKDialog::instance()->update();
+		if (LogisticsOKDialog::instance()->isDone())
+		{
+			resetPrompt = false;
+			if (LogisticsOKDialog::instance()->getStatus() == YES)
+				resetGraphics();
+		}
+		return;
+	}
 	if (hasDefsUiPage()) {
 		hideLegacyElements();
 		setDefsElementVisible("game.mcl_optionsgraphics.text.help_text", false);
@@ -1216,6 +1237,7 @@ void OptionsGraphics::begin()
 	helpTextArrayID = 1;
 	reset(prefs);
 	legacyHidden = false;
+	resetPrompt = false;
 	advancedPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_advanced";   // front-end screenshot of the ADVANCED page
 	controlsPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_controls";   // ... and of the CONTROLS page
 	accessPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_accessibility";   // ... and of the ACCESSIBILITY page
