@@ -51,6 +51,8 @@ inline float leverLevel(float raw, bool reversed) {
     const float t = std::clamp((reverse(raw, reversed) + 1.0f) * 0.5f, 0.0f, 1.0f);
     return t <= kLeverStopZone ? 0.0f : (t - kLeverStopZone) / (1.0f - kLeverStopZone);
 }
+// An axis counts as chosen in a capture when it left its resting value by more than a quarter of the full travel.
+inline bool axisCaptured(float now, float rest) { return std::fabs(now - rest) > 0.5f; }
 // The lever feeds the numpad cruise only after it has moved, so a lever left anywhere never walks the mech off. Returns the throttle
 // 0..1 on a frame where the lever moved by more than kLeverMoved since the last time it did, else -1 (no change). rearm() = "just taken".
 struct Lever {
@@ -117,6 +119,7 @@ bool enabled();
 void handleEvent(const void* sdlEvent);   // SDL_EVENT_JOYSTICK_ADDED / REMOVED
 void poll();                              // once per frame
 void rearm();                             // the mech was taken: the lever sets nothing until it moves
+void idle();                              // this frame is not read (focus lost, a script owns the input): nothing is held
 const State& state();
 int openCount();
 void beginCapture();   // remembers where every axis stands; an axis counts when it moves more than half its travel from there

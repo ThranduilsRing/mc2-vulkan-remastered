@@ -22,6 +22,7 @@ State s_state;
 bool s_on = false;
 Uint64 s_lastTicks = 0;
 Lever s_lever;
+bool s_leverWas = false;   // the throttle axis resolved last frame
 
 float axisValue(SDL_Joystick* j, int a) { return std::clamp(static_cast<float>(SDL_GetJoystickAxis(j, a)) / 32767.0f, -1.0f, 1.0f); }
 
@@ -131,9 +132,11 @@ void beginCapture() {
 }
 void endCapture() { g_capturing = false; }
 
+void idle() { s_state = State{}; s_lever.rearm(); }   // focus lost or a script owns the input: nothing is held, the lever must move again
+
 void poll() {
+    virtualStep();   // the test gate switches the row on by itself
     if (!s_on) return;
-    virtualStep();
     for (size_t i = 0; i < s_devs.size();)   // an unplugged device is dropped even when its event was filtered
         if (!SDL_JoystickConnected(s_devs[i].j)) { SDL_CloseJoystick(s_devs[i].j); s_devs.erase(s_devs.begin() + static_cast<long>(i)); }
         else ++i;
@@ -149,7 +152,7 @@ void poll() {
             d.base.resize(static_cast<size_t>(std::max(SDL_GetNumJoystickAxes(d.j), 0)), 0.0f);
             d.held.resize(static_cast<size_t>(std::max(SDL_GetNumJoystickButtons(d.j), 0)), false);
             for (size_t a = 0; a < d.base.size() && g_capturedAxis.empty(); ++a)
-                if (std::fabs(axisValue(d.j, static_cast<int>(a)) - d.base[a]) > 1.0f) g_capturedAxis = d.guid + ":" + std::to_string(a);   // half of the -1..1 travel
+                if (axisCaptured(axisValue(d.j, static_cast<int>(a)), d.base[a])) g_capturedAxis = d.guid + ":" + std::to_string(a);
             for (size_t b = 0; b < d.held.size(); ++b) {
                 const bool down = SDL_GetJoystickButton(d.j, static_cast<int>(b));
                 if (!down) d.held[b] = false;
@@ -170,9 +173,14 @@ void poll() {
     s_state.turn = -ax(kTurn, true);      // stick right = right; the pilot's +1 is left
     s_state.aim = -ax(kAim, true);        // SDL +y is down; the pilot's +1 is up
     s_state.twist = -ax(kTwist, true);
-    if (SDL_Joystick* j = find(b.axis[kThrottle], true))
+    if (SDL_Joystick* j = find(b.axis[kThrottle], true)) {
+        s_leverWas = true;
         s_state.lever = s_lever.step(leverLevel(axisValue(j, b.axis[kThrottle].index), b.axis[kThrottle].reversed));
-    else s_lever.rearm();   // unplugged: it must be moved again after it comes back
+    }
+    else {   // unplugged: it must be moved again after it comes back, and a mech walking on the lever stops
+        if (s_leverWas) { s_state.lever = 0.0f; s_state.present = true; s_leverWas = false; }
+        s_lever.rearm();
+    }
     for (const Dev& d : s_devs)   // the hat twists the torso in steps, like Q / E
         if (SDL_GetNumJoystickHats(d.j) > 0) {
             const Uint8 h = SDL_GetJoystickHat(d.j, 0);

@@ -336,7 +336,7 @@ static float s_padWheelAcc = 0.0f;
 
 static void stepGamepad(MouseInfo* mi) {
     s_padSynth = gos::gamepad::Synth{};
-    if (g_script.active || !g_pointer_capture.focused) return;
+    if (g_script.active || !g_pointer_capture.focused) { gos::joystick::idle(); return; }
     gos::gamepad::poll();
     gos::joystick::poll();
     gos::gamepad::g_heldSource = gos::gamepad::firstSourceDown(gos::gamepad::state());
