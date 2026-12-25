@@ -750,7 +750,8 @@ long MissionMap::init (PacketFile* packetFile, long whichPacket, bool taggedCell
 		!mc2::pak::readExact(*packetFile, whichPacket + 2, &planet, sizeof(planet), "mission map planet"))
 		return 0;
 	// The dimensions size the grid and index the terrain's per-cell coordinate tables.
-	if (h <= 0 || w <= 0 || h > MAX_MAP_CELL_WIDTH || w > MAX_MAP_CELL_WIDTH) {
+	const long terrainCells = static_cast<long>(Terrain::realVerticesMapSide) * MAPCELL_DIM; // the per-row/column coordinate tables are sized from the terrain
+	if (h <= 0 || w <= 0 || h > MAX_MAP_CELL_WIDTH || w > MAX_MAP_CELL_WIDTH || h > terrainCells || w > terrainCells) {
 		MC2_LOG(Io, Error, "move: mission map is {} x {} cells (valid 1..{}); the map is not loaded", h, w, MAX_MAP_CELL_WIDTH);
 		return 0;
 	}
