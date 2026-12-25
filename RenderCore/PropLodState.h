@@ -129,6 +129,15 @@ inline void propLodApplyTriangleBudget(std::span<float> dist, std::span<const ui
     }
 }
 
+// Override trees (a Poly Haven pack or a mod's model) carry millions of triangles in LOD0 and LOD1; a level is used only where its triangles
+// are at least this many pixels each on screen, so those two levels are left for a camera right at the tree. One rule for every override tree,
+// computed from triangle count and silhouette size. Stock and tree-maker chains (pxPerTri from the gate, 1 by default) keep their thresholds.
+inline constexpr float kOverrideTreeMinPxPerTri = 4.0f;
+// An explicitly set MC2_TREE_LOD_PX_PER_TRI wins everywhere (it is the kill-switch back to the old thresholds: 1).
+inline float propLodTreePxPerTri(bool overrideTree, float gatePxPerTri, bool gateSet = false) {
+    return overrideTree && !gateSet ? (std::max)(gatePxPerTri, kOverrideTreeMinPxPerTri) : gatePxPerTri;
+}
+
 // Tunable: cap the LOD0 -> LOD1 switch at `cap` (projected 2160p-reference distance; 0 or less = unchanged). Farther levels are touched only when the cap
 // actually moved the first switch; then they stay increasing (each at least 1% past the one before), so the chain is never cut by the cap.
 inline void propLodCapFirstSwitch(std::span<float> dist, float cap) {

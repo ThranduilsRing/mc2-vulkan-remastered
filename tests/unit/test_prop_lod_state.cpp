@@ -385,6 +385,23 @@ TEST_CASE("prop_lod_state: pxPerTri scales the budget by 1/sqrt(pxPerTri); 1 is 
     for (int k = 1; k < 5; ++k) { CHECK(four[k] <= base[k]); CHECK(four[k] > four[k - 1]); }
 }
 
+TEST_CASE("prop_lod_state: an override tree uses a level only where its triangles are a few pixels each; stock and tree maker keep their thresholds") {
+    const uint64_t jacaranda[5] = {3863832, 528618, 102019, 36992, 1326};
+    const float area = 15549.f;
+    float stock[5] = {0.f, 400.f, 800.f, 1200.f, 0.f}, over[5] = {0.f, 400.f, 800.f, 1200.f, 0.f};
+    propLodApplyTriangleBudget(stock, jacaranda, area, propLodTreePxPerTri(false, 1.0f));
+    propLodApplyTriangleBudget(over, jacaranda, area, propLodTreePxPerTri(true, 1.0f));
+    CHECK(propLodTreePxPerTri(false, 1.0f) == 1.0f);
+    CHECK(propLodTreePxPerTri(false, 2.0f) == 2.0f);
+    CHECK(propLodTreePxPerTri(true, 1.0f) == kOverrideTreeMinPxPerTri);
+    CHECK(propLodTreePxPerTri(true, 16.0f) == 16.0f);   // a gate above the floor wins either way
+    CHECK(propLodTreePxPerTri(true, 1.0f, true) == 1.0f);   // an explicitly set gate is the kill-switch back to the old thresholds
+    CHECK(over[1] == doctest::Approx(1080.f * std::sqrt(area / (kOverrideTreeMinPxPerTri * 3863832.f))));
+    CHECK(over[1] < stock[1]);   // LOD0 is left to a camera nearer than the one-pixel budget
+    for (int k = 1; k < 4; ++k) { CHECK(over[k] <= stock[k]); CHECK(over[k] > over[k - 1]); }
+    CHECK(over[1] < 40.f);       // jacaranda LOD0 ends near 34 world units, not near 68
+}
+
 TEST_CASE("prop_lod_state: LOD0 switch cap moves only the first switch in, keeps the chain increasing; 0 is off") {
     const float orig[5] = {0.f, 269.f, 403.f, 1152.f, 1512.f};
     float off[5], cut[5], far[5], tight[5];

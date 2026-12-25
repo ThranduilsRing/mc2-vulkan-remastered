@@ -13,9 +13,13 @@ struct ModelOverrideRecord {};
 std::string lodModelName(const ModelOverrideRecord*) { return {}; }
 struct GpuStaticPropBatcher {
     std::vector<long> shapes, group;
+    std::vector<bool> overrideTree;   // one per registerLodGroup call
     static GpuStaticPropBatcher& instance() { static GpuStaticPropBatcher b; return b; }
     void registerMultiShape(TG_TypeMultiShape* s, bool, const ModelOverrideRecord*, bool) { if (s) shapes.push_back(s->leaf.tris); }
-    void registerLodGroup(std::span<TG_TypeMultiShape* const> s, std::span<const float>, bool, std::string) { for (auto* one : s) if (one) group.push_back(one->leaf.tris); }
+    void registerLodGroup(std::span<TG_TypeMultiShape* const> s, std::span<const float>, bool, std::string, bool ovr = false) {
+        for (auto* one : s) if (one) group.push_back(one->leaf.tris);
+        overrideTree.push_back(ovr);
+    }
 };
 struct TreeAppearanceType {
     struct Chain { std::array<std::unique_ptr<TG_TypeMultiShape>, 4> shapes; std::array<const ModelOverrideRecord*, 4> materials{}; };
@@ -38,6 +42,8 @@ std::vector<long> drawn(std::array<long, 4> tris, bool modRecord = false) {
     auto& b = GpuStaticPropBatcher::instance(); b = {};
     t.registerRenderShapes();
     CHECK(b.shapes == b.group);   // a level that is never drawn is not uploaded either
+    // Only a mod's own chain (model override) takes the override-tree LOD floor; a tree-maker chain keeps its thresholds.
+    CHECK(b.overrideTree == std::vector<bool>{modRecord});
     return b.group;
 }
 }

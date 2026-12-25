@@ -146,8 +146,8 @@ The palms on the beach are now orange oaks. They stand upright, have leaves and 
 
 ```
 [MODOVERRIDE] mods/howto-autumn-tree/data/model_overrides: 2 override(s), 0 condition pick(s) merged (total 2)
-[MODOVERRIDE] tree 'palm1': render override applied (condition=pristine destroyed=stock)
-[MODOVERRIDE] tree 'palms': render override applied (condition=pristine destroyed=stock)
+[MODOVERRIDE] tree 'palm1': render override applied (model=<model> lods=<n> condition=pristine destroyed=stock)
+[MODOVERRIDE] tree 'palms': render override applied (model=<model> lods=<n> condition=pristine destroyed=stock)
 ```
 
 `MC2_MODOVERRIDE_TRACE` adds a line per texture slot, such as `[MODOVERRIDE_TEX] slot=0 name='tm_autumn_oak_7001_l0_1.tga' -> gosHandle=497 alpha=0`, and a `[MODOVERRIDE_TRACE] tree '<name>'` line for every species a mission loads, which is how you find the stock names.
