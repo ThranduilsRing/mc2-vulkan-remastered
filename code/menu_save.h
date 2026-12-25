@@ -34,8 +34,15 @@ inline std::string autosaveName(std::string base, bool won, std::string_view exi
     };
     if ( !won ) base += "_retry";	// a loss never replaces the save of the win
     const std::string runningStem = stemOf( runningCampaign );
-    if ( !existingCampaign.empty() && !runningStem.empty() && ( stemOf( existingCampaign ) != runningStem || existingMod != runningMod ) )
-        base += "_" + runningStem;
+    // An absent ActiveMod (an older save) means the running mod; "-" is stock. The mod is part of the suffix so two mods that ship
+    // a campaign file of the same name never share a file.
+    if ( !existingCampaign.empty() && !runningStem.empty()
+        && ( stemOf( existingCampaign ) != runningStem || ( !existingMod.empty() && existingMod != runningMod ) ) )
+    {
+        std::string mod( runningMod == "-" ? std::string_view() : runningMod );
+        std::erase_if( mod, []( char c ) { return std::string_view( "\\/:*?\"<>|" ).find( c ) != std::string_view::npos || static_cast<unsigned char>( c ) < 32; } );
+        base += ( mod.empty() ? "_" : "_" + mod + "_" ) + runningStem;
+    }
     return base;
 }
 
