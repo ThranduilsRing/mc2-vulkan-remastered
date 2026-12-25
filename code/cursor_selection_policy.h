@@ -6,19 +6,19 @@ namespace mc2cursor {
 enum class CaptureVerdict { None, Capture, XCapture };
 
 struct CaptureCandidate {
-	bool groundMech;	// BATTLEMECH with MOVETYPE_GROUND
+	bool ground;		// BATTLEMECH or GROUNDVEHICLE with MOVETYPE_GROUND
 	bool blocked;		// target->getCaptureBlocker(unit) is set
 };
 
-// Mirrors the click rule in missiongui_orders.cpp: any selected unit that is not a ground mech, or that
+// Mirrors the click rule in missiongui_orders.cpp: any selected unit that is not a ground unit, or that
 // is blocked, rejects the capture. The verdict must not depend on roster order, so stop at the first
-// invalidating unit instead of letting a later valid mech overwrite it.
+// invalidating unit instead of letting a later valid unit overwrite it.
 template <typename It>
 CaptureVerdict captureVerdict(It first, It last)
 {
 	CaptureVerdict verdict = CaptureVerdict::None;
 	for (; first != last; ++first) {
-		if (first->groundMech && !first->blocked) {
+		if (first->ground && !first->blocked) {
 			verdict = CaptureVerdict::Capture;
 			continue;
 		}
