@@ -472,7 +472,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
             // Their sun term has no 1/pi, ours does (albedo * irradiance / pi): the factor pi keeps the lit-side : back-side ratio.
             direct = propDecodeColor(vMaterialSun) * sunGain * propNightSunWeight(wrap, N);
             float scatter = lerp(0.25, 1.0, pow(max(dot(L, -N), 0.0), 1.5));
-            leafGlow = propDecodeColor(vMaterialSun) * float3(0.85, 1.35, 0.45) * (scatter * 0.2 * 3.14159265 * (1.0 - smoothstep(0.0, 0.25, dot(N, L))) * propNightDirectShare());
+            leafGlow = propDecodeColor(vMaterialSun) * float3(0.85, 1.35, 0.45) * (scatter * ((tlBits & 4194304) != 0 ? 0.2 : 0.456) * 3.14159265 * (1.0 - smoothstep(0.0, 0.25, dot(N, L))) * propNightDirectShare());
         }
         if ((tlBits & 2097152) != 0 && foliage) direct *= float3(1.08, 1.0, 0.78);   // bit 2097152: sunlit leaves warm yellow-green
         // SH contains irradiance. Apply the same diffuse BRDF as other props;
@@ -486,7 +486,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         float skyOcc = vTree.x*materialAO*forestSky;
         if ((tlBits & 512) != 0) skyOcc = (tlBits & 2) != 0 ? vTree.x : forestSky;   // bit 512: one sky factor, not three
         if ((tlBits & 131072) != 0 && foliage) ambient *= 1.3;   // calibration probes: sky x1.3, sun x2 (ground reads 0.9 of its albedo in the sun, crowns 0.3)
-        if ((tlBits & 262144) != 0) direct *= 4.5;
+        if ((tlBits & 262144) != 0) direct *= ((tlBits & 4194304) != 0 ? 4.5 : 2.6);   // 4194304 = candidate B: sun gain 4.5, leaf glow x0.44, inner crown sky 0.08 (see L/SUMMARY.md)
         float3 irradiance = incidentLight(max(ambient,float3(0))*skyOcc, direct, float3(1), sunFactor);
         irradiance += leafGlow * lerp(sunFactor, 1.0, 0.35);
         if ((tlBits & 2048) != 0) irradiance = incidentLight(max(evalShL2(float3(0.0, 1.0, 0.0), sh), float3(0)) * uFrame.iblShStrength, direct, float3(1), 1.0);   // test: constant unshadowed ambient

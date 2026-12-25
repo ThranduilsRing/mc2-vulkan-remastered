@@ -212,12 +212,6 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
         float line = bake.x * 1.25;   // lit once hn clears the shadow line; an unshadowed edge tree is lit from the ground up
         forestSun = lerp(0.02, 1.0, max(smoothstep(line - 0.05, line + 0.2, hn), 1.0 - smoothstep(0.0, 0.1, line)));
         forestSky = pow(1.0 - lerp(bake.y, bake.z, smoothstep(0.3, 1.0, hn)), 3.0); // contrast: deep interior falls off fast
-        if ((int(uFrame.sway.z + 0.5) & 4194304) != 0) {   // bit 4194304: the traced values (gos_static_prop_registry.cpp bakeForestOcclusion): sun and sky share at 35 % and 95 % of the tree
-            uint f = inst.flags >> 8u;
-            float m = smoothstep(0.3, 1.0, hn);
-            forestSun = lerp(float(f & 63u), float((f >> 6u) & 63u), m) / 63.0;
-            forestSky = pow(lerp(float((f >> 12u) & 63u), float((f >> 18u) & 63u), m) / 63.0, 2.2);   // same contrast curve as the old bake (pow 3)
-        }
     }
     // A trunk under its canopy still sees open sky between the crowns and bounce from the ground: never black in daylight.
     const int tlBits = int(uFrame.sway.z + 0.5) & 16777215;   // FOLIAGE-LIGHT lab (MC2_TREE_LIGHT low byte); 0 = unchanged
@@ -257,7 +251,7 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
             output.vTree.x *= lerp(0.3, 1.0, smoothstep(0.35, 1.0, length(crown)));
         }
         if ((tlBits & 8388608) != 0) output.vTree.x = pow(max(output.vTree.x, 0.0), 2.2) * 1.25;
-        if ((tlBits & 8388608) != 0) output.vTree.x *= lerp(0.08, 1.0, smoothstep(0.4, 1.0, length(crown)));   // inside a dense crown almost no sky is open (path traced NVIDIA maple: shaded leaves 0.09 of lit)   // bit 8388608: deep crown, dark inside and foot, bright rim and tip (the valley reference)
+        if ((tlBits & 4194304) != 0) output.vTree.x *= lerp(0.08, 1.0, smoothstep(0.4, 1.0, length(crown)));   // bit 4194304 (candidate B with the glow and sun gain below): inside a dense crown almost no sky is open (path traced NVIDIA maple: shaded leaves 0.09 of lit)   // bit 8388608: deep crown, dark inside and foot, bright rim and tip (the valley reference)
     }
     // Single-level stock-leaf sway; trunk and baked shadows remain fixed.
     if (tree && (inst.flags & 4u) != 0u) {
