@@ -247,7 +247,7 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
     if (tree && (inst.flags & 4u) != 0u && !barkPart) {
         float3 crown = float3(input.a_position.x / canopy.y, (input.a_position.y - canopy.x) / abs(canopy.z), input.a_position.z / canopy.y);
         if (dot(crown,crown) > 1e-6) {
-            const float sphereW = (tlBits & 1) != 0 ? 0.25 : 0.7;   // bit 1: the leaf's own normal leads, the crown ball only tilts it
+            const float sphereW = (tlBits & 128) != 0 ? 0.0 : ((tlBits & 1) != 0 ? 0.25 : 0.7);   // bit 128 (plain leaf light): the leaf's own mesh normal   // bit 1: the leaf's own normal leads, the crown ball only tilts it
             localNormal = normalize(lerp(normalize(input.a_normal), normalize(crown), sphereW));
             backNormal = normalize(lerp(-normalize(input.a_normal), normalize(crown), sphereW));
         }
@@ -264,6 +264,10 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
             if (cC < 0.0) trans = exp(-1.5 * max((-cB + sqrt(max(cB * cB - cA * cC, 0.0))) / cA, 0.0) / canopy.y);
             output.vTree.w = lerp(0.03, 1.0, trans);
             output.vTree.x *= lerp(0.3, 1.0, smoothstep(0.35, 1.0, length(crown)));
+        }
+        if ((tlBits & 128) != 0) {   // bit 128 plain leaf light: no crown sun dimming (the shadow ray counts once); sky open to a leaf falls from 1 at the rim to 0.08 deep inside the crown
+            output.vTree.w = 1.0;
+            output.vTree.x = lerp(0.08, 1.0, smoothstep(0.4, 1.0, length(crown)));
         }
         if ((tlBits & 8388608) != 0) output.vTree.x = pow(max(output.vTree.x, 0.0), 2.2) * 1.25;
         if ((tlBits & 4194304) != 0) output.vTree.x *= lerp(0.08, 1.0, smoothstep(0.4, 1.0, length(crown)));   // bit 4194304 (candidate B with the glow and sun gain below): inside a dense crown almost no sky is open (path traced NVIDIA maple: shaded leaves 0.09 of lit)   // bit 8388608: deep crown, dark inside and foot, bright rim and tip (the valley reference)
