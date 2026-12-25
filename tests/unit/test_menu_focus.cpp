@@ -95,22 +95,44 @@ TEST_CASE("menu focus/Enter acts once across press, hold and release, and the di
     CHECK(mf::activation(7, false, true) == 7);     // Space releases the same way
 }
 
-TEST_CASE("menu focus/one owner: a parent screen yields while its tab page is active, and takes the keys back after") {
+TEST_CASE("menu focus/one owner: parent and tab page share one ring through route(), and Enter acts on one") {
     int parent = 0, tabPage = 0;
-    mf::setYieldsToChild(&parent, true);
-    CHECK(mf::yieldsToChild(&parent));
-    CHECK_FALSE(mf::yieldsToChild(&tabPage));   // the tab page itself owns Tab/Enter
-    // stock Audio tab: 11 buttons on the tab page vs 6 on the parent; 11 Tabs on the owner reach item 10 and Enter acts once, on it only
-    std::vector<mf::Item> items;
-    for (int i = 0; i < 11; ++i) items.push_back({10, 10 + i * 30, 80, 20, true});
-    int focus = -1, actions = 0;
-    for (int tab = 0; tab < 11; ++tab) focus = mf::navigate(items, focus, K::Next);
-    CHECK(focus == 10);
-    if (!mf::yieldsToChild(&tabPage)) actions += mf::activation(focus, true, false) >= 0;
-    if (!mf::yieldsToChild(&parent)) actions += mf::activation(5, true, false) >= 0;   // the parent's focus would have wrapped to CANCEL
+    mf::setGroup(&parent, &tabPage, true);
+    CHECK(mf::inGroup(&parent));
+    CHECK(mf::inGroup(&tabPage));
+    // Options: 6 parent buttons (4 tab selectors, ACCEPT, CANCEL) in a row at the bottom, 3 buttons on the tab page above them
+    std::vector<mf::Item> top, page;
+    for (int i = 0; i < 6; ++i) top.push_back({10 + i * 90, 500, 80, 20, true});
+    for (int i = 0; i < 3; ++i) page.push_back({10, 10 + i * 30, 80, 20, true});
+    int pf = -1, cf = -1;
+    const auto frame = [&](K key) {   // production order: the parent updates, then the tab page
+        pf = mf::route(&parent, top, pf, key);
+        cf = mf::route(&tabPage, page, cf, key);
+        mf::setKeyboardFocusOwner(&parent, pf >= 0);
+        mf::setKeyboardFocusOwner(&tabPage, cf >= 0);
+        CHECK((pf >= 0) + (cf >= 0) <= 1);   // never two focused buttons
+    };
+    frame(K::None);
+    CHECK((pf == -1 && cf == -1));
+    for (int n = 0; n < 6; ++n) frame(K::Next);   // the parent ring: selectors, ACCEPT, CANCEL
+    CHECK(pf == 5);
+    frame(K::Next);                               // past CANCEL: the tab page, same frame
+    CHECK((pf == -1 && cf == 0));
+    frame(K::Next); frame(K::Next);
+    CHECK(cf == 2);
+    frame(K::Next);                               // past the last tab-page button: back to the parent, first button
+    frame(K::None);
+    CHECK((pf == 0 && cf == -1));
+    frame(K::Prev);                               // Shift+Tab from the first parent button: the tab page, last button
+    CHECK((pf == -1 && cf == 2));
+    // Enter reaches exactly the page that owns the focus
+    int actions = 0;
+    if (mf::ownsEnter(&tabPage)) actions += mf::activation(cf, true, false) >= 0;
+    if (mf::ownsEnter(&parent)) actions += mf::activation(pf, true, false) >= 0;
     CHECK(actions == 1);
-    mf::setYieldsToChild(&parent, false);
-    CHECK_FALSE(mf::yieldsToChild(&parent));
+    mf::setGroup(&parent, &tabPage, false);
+    CHECK_FALSE(mf::inGroup(&tabPage));
+    CHECK(mf::route(&tabPage, page, -1, K::Next) == 0);   // a lone page moves as before
 }
 
 TEST_CASE("menu focus/keyboard activation hand-off reaches only the owning screen, once") {

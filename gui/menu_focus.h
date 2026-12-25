@@ -101,17 +101,57 @@ inline void setKeyboardFocusOwner(const void* screen, bool hasFocus) {
 }
 inline bool ownsEnter(const void* screen) { return screen && enterOwnerSlot() == screen; }
 
-// ONE FOCUS OWNER (review 12-20): a screen that composes a tab page (Options) updates parent and tab page in the same frame; while the tab
-// page is active the parent stands down, so a Tab or Enter moves and acts on exactly one page.
-inline const void*& yieldingScreenSlot() {
-    static const void* screen = nullptr;
-    return screen;
+// ONE FOCUS OWNER (review 12-20, 12-25): a screen that composes a tab page (Options) updates parent and tab page in the same frame. One of
+// the two holds the keyboard focus; the other has none. Tab past the last button of the holder (Shift+Tab past the first) hands the focus to
+// the other page, so the tab selectors and ACCEPT/CANCEL of the parent and the buttons of the tab page are one ring, and Enter acts on one.
+struct Group {
+    const void* parent = nullptr;
+    const void* child = nullptr;
+    const void* holder = nullptr;
+    int entering = 0;   // +1/-1: the holder was just handed the focus by Tab / Shift+Tab and takes its first / last button
+};
+inline Group& groupSlot() {
+    static Group g;
+    return g;
 }
-inline void setYieldsToChild(const void* screen, bool childActive) {
-    if (childActive) yieldingScreenSlot() = screen;
-    else if (yieldingScreenSlot() == screen) yieldingScreenSlot() = nullptr;
+inline void setGroup(const void* parent, const void* child, bool childActive) {
+    Group& g = groupSlot();
+    if (childActive && (g.parent != parent || g.child != child)) g = {parent, child, parent, 0};
+    else if (!childActive && g.parent == parent) g = {};
 }
-inline bool yieldsToChild(const void* screen) { return screen && yieldingScreenSlot() == screen; }
+inline bool inGroup(const void* screen) { return screen && (groupSlot().parent == screen || groupSlot().child == screen); }
+
+inline bool wrapsPast(const std::vector<Item>& items, int current, int dir) {
+    const std::vector<int> order = readingOrder(items);
+    if (order.empty()) return true;
+    const auto it = std::find(order.begin(), order.end(), current);
+    return it != order.end() && (dir >= 0 ? it + 1 == order.end() : it == order.begin());
+}
+
+// The focus of `self` after `key`: navigate() for a lone page; inside a group only the holder moves, and Tab past its end (or an empty
+// page) passes the focus on. A page handed the focus takes its first / last button before it reads the key, so one Tab moves once.
+inline int route(const void* self, const std::vector<Item>& items, int focus, Key key) {
+    Group& g = groupSlot();
+    if (!inGroup(self)) return navigate(items, focus, key);
+    if (g.holder != self) return -1;
+    const auto handOff = [&](int dir) {
+        g.holder = g.holder == g.parent ? g.child : g.parent;
+        g.entering = dir;
+        return -1;
+    };
+    if (g.entering != 0) {
+        const int dir = g.entering;
+        g.entering = 0;
+        const int first = step(items, -1, dir);
+        return first >= 0 ? first : handOff(dir);
+    }
+    if (key == Key::Next || key == Key::Prev) {
+        const int dir = key == Key::Next ? 1 : -1;
+        if (focus >= 0 || readingOrder(items).empty())
+            if (wrapsPast(items, focus, dir)) return handOff(dir);
+    }
+    return navigate(items, focus, key);
+}
 
 // KEYBOARD ACTIVATION HAND-OFF (review 12-20): a page whose target screen keeps its own selection state (the mission markers) learns of an
 // Enter/Space activation here, as the mouse path learns of a click from a pressed button; the owning screen takes it once.

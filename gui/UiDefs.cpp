@@ -50,7 +50,7 @@ static int updateKeyboardFocus(int& focus, std::vector<UiElement>& elements, Log
         editing = target->edits[i].hasFocus();
     for (const UiElement& e : elements)
         editing = editing || (e.kind == UiElement::EditBox && e.editBoxActive);
-    if (!mc2::options::current().keyboardMenus || mc2::menufocus::pageHasOwnKeyboard(pageKey.c_str()) || mc2::menufocus::yieldsToChild(target) || comboOpen || editing) {
+    if (!mc2::options::current().keyboardMenus || mc2::menufocus::pageHasOwnKeyboard(pageKey.c_str()) || comboOpen || editing) {
         focus = -1;
     } else {
         std::vector<mc2::menufocus::Item> items(elements.size());
@@ -65,7 +65,7 @@ static int updateKeyboardFocus(int& focus, std::vector<UiElement>& elements, Log
         const K key = pressed(KEY_TAB) ? (shift ? K::Prev : K::Next) : pressed(KEY_UP) ? K::Up : pressed(KEY_DOWN) ? K::Down
                     : pressed(KEY_LEFT) ? K::Left : pressed(KEY_RIGHT) ? K::Right : K::None;
         if (clicked) focus = -1;
-        else if (key != K::None) focus = mc2::menufocus::navigate(items, focus, key);
+        else if (key != K::None || mc2::menufocus::inGroup(target)) focus = mc2::menufocus::route(target, items, focus, key);
         if (focus >= static_cast<int>(items.size()) || (focus >= 0 && !items[focus].enabled)) focus = -1;
     }
     for (std::size_t i = 0; i < elements.size(); ++i) elements[i].keyboardFocus = static_cast<int>(i) == focus;

@@ -414,7 +414,7 @@ void OptionsXScreen::update()
 		return;
 	}
 
-	mc2::menufocus::setYieldsToChild( this, tabAreas[curTab]->hasDefsUiPage() );   // ACCESS-10: the active tab page owns Tab/Enter
+	mc2::menufocus::setGroup( this, tabAreas[curTab].get(), tabAreas[curTab]->hasDefsUiPage() );   // ACCESS-10: parent and tab page share one focus ring
 	LogisticsScreen::update();
 	// CANCEL restored prefs this frame: the tab must not copy its sliders back over them.
 	if ( bShowWarning || bDone )
