@@ -511,7 +511,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
             float c = dot(N, L);
             float3 sunC = propDecodeColor(vMaterialSun);
             float3 plainDirect = sunC * propNightDirectShare() * (max(c, 0.0) + transShare * max(-c, 0.0));
-            float vis = treeVisibility(N);
+            float vis = (tlBits & 32) != 0 ? 1.0 : treeVisibility(N);   // bit 32: lab test, no shadow
             irradiance = (max(ambient, float3(0)) / 3.14159265) * vTree.x + plainDirect * vis;
             if (DV_ENABLED && dvMode() >= 7) { gDvSun = plainDirect * vis; gDvSky = (max(ambient, float3(0)) / 3.14159265) * vTree.x; gDvLive = float3(vis); gDvOcc = float3(vTree.x); gDvStored = float3(1.0); gDvBounce = float3(0.0); gDvLightKnown = true; }
             rgb = propEncodeColor(albedo * irradiance);
