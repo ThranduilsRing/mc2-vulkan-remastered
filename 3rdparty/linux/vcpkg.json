@@ -1,0 +1,39 @@
+{
+  "name": "mc2-sdl-dependencies-linux",
+  "version-string": "1",
+  "$comment": "3rdparty/vcpkg.json for Linux: the same versions, without PipeWire (its download no longer has the pinned hash; PipeWire systems also serve PulseAudio clients). Keep the versions equal.",
+  "builtin-baseline": "ba33ef1a2fb3c6519e819cd767bb8fd1677f1323",
+  "dependencies": [
+    {
+      "name": "sdl3",
+      "default-features": false,
+      "features": [
+        "alsa",
+        "dbus",
+        "pulseaudio",
+        "udev",
+        "vulkan",
+        "wayland",
+        "x11"
+      ]
+    },
+    "sdl3-mixer",
+    "sdl3-ttf"
+  ],
+  "overrides": [
+    {
+      "name": "sdl3",
+      "version": "3.4.20",
+      "port-version": 1
+    },
+    {
+      "name": "sdl3-mixer",
+      "version": "3.2.4"
+    },
+    {
+      "name": "sdl3-ttf",
+      "version": "3.2.2",
+      "port-version": 1
+    }
+  ]
+}

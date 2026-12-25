@@ -29,7 +29,7 @@ def run(command, env=None):
 def provision():
     if not DEPS.is_absolute():
         raise RuntimeError("MC2_DEPS must be an absolute shared dependency directory")
-    manifest = ROOT / "3rdparty/vcpkg.json"
+    manifest = ROOT / ("3rdparty/vcpkg.json" if os.name == "nt" else "3rdparty/linux/vcpkg.json")
     baseline = json.loads(manifest.read_text(encoding="utf-8"))["builtin-baseline"]
     triplet = "x64-windows" if os.name == "nt" else "x64-linux"
     home = DEPS / baseline
