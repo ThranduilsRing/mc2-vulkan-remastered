@@ -1768,7 +1768,8 @@ static uint64_t shareKeyOf(const State& s, const Mc2TerrainTier1Feed& feed, cons
         if (!(inst.mask & kMaskTree)) continue;
         ++trees;
         mix(&inst.transform, sizeof(inst.transform));
-        mix(&inst.instanceCustomIndex, sizeof(inst.instanceCustomIndex));
+        const uint32_t custom = inst.instanceCustomIndex;
+        mix(&custom, sizeof(custom));
         const auto it = s.sunCasterBounds.find(inst.accelerationStructureReference);
         if (it != s.sunCasterBounds.end()) mix(it->second.data(), sizeof(float) * 6);
     }
