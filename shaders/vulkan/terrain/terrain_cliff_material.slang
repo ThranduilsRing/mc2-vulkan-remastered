@@ -182,7 +182,9 @@ void crApply(float3 macroN, float3 wpDx, float3 wpDy, float3 planeLod, float blo
     const float sheet = 0.0;   // this shader has no stored plane
 #endif
     blocked = max(blocked, sheet);
-    float cb = max(cliffRockWeight(abs(macroN.z)), 0.9 * sheet);
+    // rock by slope inside the sheet, with a noisy 30-45 degree ramp: grass on flat ledges and in the turf edge, soil and stones between, never one alpha line
+    const float sheetRock = sheet * smoothstep(0.88, 0.72, abs(macroN.z) + 0.09 * (wpn_value(v_worldPos.xy / 28.0) - 0.5) + 0.06 * (wpn_value(v_worldPos.xy / 9.0) - 0.5));
+    float cb = max(cliffRockWeight(abs(macroN.z)), sheetRock);
     if (cb * blocked <= 0.01) return;
     float3 wp = v_worldPos;
     float3 w = abs(macroN); w *= w; w *= w; w /= (w.x + w.y + w.z + 1e-5);
