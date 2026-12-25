@@ -9,7 +9,7 @@ namespace mc2::loaddetail {
 
 struct Info {
     std::string_view stage;                      // display label of the load phase; empty = none
-    std::string_view mission;                    // mission name shown when the phase label is empty; empty = none
+    std::string_view mission;                    // mission name shown with the plain Mission label; empty = none
     std::string_view status;                     // player-language line for the step in progress (mc2::load::statusText); empty = none
     std::string_view preset = "Custom";
     bool hasProgress = false;                    // the coarse 0..100 load percent is known
@@ -38,7 +38,10 @@ inline std::string gib(std::int64_t bytes) {
 
 // Five lines: stage, RAM, VRAM, resolution/preset and graphics options.
 inline std::string format(const Info& i) {
-    std::string out = i.stage.empty() ? (i.mission.empty() ? "Mission" : "Mission: " + std::string(i.mission)) : std::string(i.stage);
+    const bool plainStage = i.stage.empty() || i.stage == "Mission";
+    std::string out = plainStage && !i.mission.empty()
+        ? "Mission: " + std::string(i.mission)
+        : (i.stage.empty() ? "Mission" : std::string(i.stage));
     if (i.hasProgress) {
         const float clamped = i.progress < 0.f ? 0.f : i.progress > 100.f ? 100.f : i.progress;
         char percent[16];

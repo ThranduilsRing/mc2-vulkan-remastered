@@ -72,6 +72,7 @@ TEST_CASE("loading detail: unknown values read n/a and a level past its table fa
     i.vramUsed = 0;
     CHECK(format(i).find("VRAM  0.0 / 2.0 GB\n") != std::string::npos);
     Info named;
+    named.stage = "Mission";
     named.mission = "Scouting Patrol";
     CHECK(format(named).starts_with("Mission: Scouting Patrol\n"));
 }
