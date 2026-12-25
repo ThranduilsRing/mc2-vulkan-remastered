@@ -108,6 +108,9 @@ float4 cliffDenseClip(TerrainPatchRec uP, int2 loRaw, out float3 worldPos, out f
     int2 c = min(int2(floor(p)), int2(maxF - 1));
     float2 uv = p - float2(c);
     worldPos = float3(p.x * 32.0 - uT.halfMap, uT.halfMap - p.y * 32.0, cliffDenseBaseH(uP, lo, D, trbl));
+    // TERRAIN-AMPLIFY-LAB: the stored 4 wu detail displaces the vertex AND its reported world position (the fragment's triangle normal and height read it);
+    // same function on both sides of a block edge: no crack; every quad touching a non-zero delta is dense.
+    worldPos.z += eroDeltaBilinear(worldPos.xy) * cliffCornerW(uP, lf / ext) * cliffDisplaceDistFade(worldPos.xy);
     float3 pos = worldPos;
     share = 0.0;
     float amp = cliffDisplaceAmp();
@@ -124,9 +127,6 @@ float4 cliffDenseClip(TerrainPatchRec uP, int2 loRaw, out float3 worldPos, out f
         pos += n * push;
         share = w * min(amp / 12.0, 1.0);   // 12 = MATV_CLIFF_POM_DEPTH
     }
-    // TERRAIN-AMPLIFY-LAB: the stored 4 wu height detail moves the vertex straight up (same function on both sides of a block edge: no crack;
-    // every quad touching a non-zero delta is dense, so the neighbour of a dense block either is dense or holds zero on the shared edge).
-    pos.z += eroDeltaBilinear(worldPos.xy) * cliffCornerW(uP, lf / ext) * cliffDisplaceDistFade(worldPos.xy);
     float4 cl = mul(transpose(uT.worldToClipGL), float4(pos, 1.0));
     cl.z += 2.0 * TERRAIN_DEPTH_FUDGE * cl.w;   // FUDGE=0 -> no-op (lockstep with the coarse path)
     return cl;
