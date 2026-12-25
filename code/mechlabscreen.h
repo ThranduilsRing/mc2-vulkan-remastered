@@ -115,6 +115,8 @@ class MechLabScreen: public LogisticsScreen
 		aObject*			selRect;
 
 		bool				bSaveDlg;
+		bool				bLayoutConfirm = false;
+		bool				pendingLocationView = false;
 		bool				bDragLeft ;
 
 		SimpleCamera		mechCamera;	// MECHLAB-3D-1: the posed 3D mech behind the weapon grid (replaces the Static50-53 silhouette)
@@ -146,6 +148,7 @@ class MechLabScreen: public LogisticsScreen
 		std::optional<PlacedAt>	placeInPanel( LogisticsComponent* pComponent, int panel );
 		void	endDragLocation();
 		void	setLocationView( bool on );
+		void	applyLocationView( bool on );
 
 		// HELPER FUNCTIONS
 		void getMouseDiagramCoords( long& x, long& y );
