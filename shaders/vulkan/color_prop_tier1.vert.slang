@@ -244,7 +244,7 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
         output.vTree.z = (cC < 0.0) ? lerp(0.6, 1.0, smoothstep(0.35, 1.0, length(crown))) : 1.0;
         output.vTree.w = lerp(0.1, 1.0, trans);
         if ((tlBits & 128) != 0) {   // bit 128 plain light: trunk and branches take the same sky openness as the leaves around them (open below the crown), and the shadow ray alone for the sun
-            output.vTree.x = (cC < 0.0) ? lerp(0.05, 0.5, smoothstep(0.35, 1.0, length(crown))) : 1.0;
+            output.vTree.x = (cC < 0.0) ? lerp(0.02, 0.5, smoothstep(0.35, 1.0, length(crown))) : 1.0;
             output.vTree.z = 1.0; output.vTree.w = 1.0;
         }
     }
@@ -269,9 +269,9 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
             output.vTree.w = lerp(0.03, 1.0, trans);
             output.vTree.x *= lerp(0.3, 1.0, smoothstep(0.35, 1.0, length(crown)));
         }
-        if ((tlBits & 128) != 0) {   // bit 128 plain leaf light: no crown sun dimming (the shadow ray counts once); sky open to a leaf falls from 0.5 at the rim to 0.05 deep inside the crown
+        if ((tlBits & 128) != 0) {   // bit 128 plain leaf light: no crown sun dimming (the shadow ray counts once); sky open to a leaf falls from 0.5 at the rim to 0.02 deep inside the crown
             output.vTree.w = 1.0;
-            output.vTree.x = lerp(0.05, 0.5, smoothstep(0.4, 1.0, length(crown)));   // a flat leaf at the crown rim sees at most half the sky (the other half is its own crown)
+            output.vTree.x = lerp(0.02, 0.5, smoothstep(0.4, 1.0, length(crown)));   // a flat leaf at the crown rim sees at most half the sky (the other half is its own crown)
         }
         if ((tlBits & 8388608) != 0) output.vTree.x = pow(max(output.vTree.x, 0.0), 2.2) * 1.25;
         if ((tlBits & 4194304) != 0) output.vTree.x *= lerp(0.08, 1.0, smoothstep(0.4, 1.0, length(crown)));   // bit 4194304 (candidate B with the glow and sun gain below): inside a dense crown almost no sky is open (path traced NVIDIA maple: shaded leaves 0.09 of lit)   // bit 8388608: deep crown, dark inside and foot, bright rim and tip (the valley reference)
