@@ -565,8 +565,12 @@ long MOVE_readData (PacketFile* packetFile, long whichPacket, bool restoreSavedC
 	s_gameMapOwner = std::make_unique<MissionMap>();
 	GameMap = s_gameMapOwner.get();
 	long numMissionMapPackets = GameMap->init(packetFile, whichPacket, format.cells);
-	if (numMissionMapPackets == 0)
-		Fatal(0, " MOVE_readData: the mission map was rejected; the mission is not loaded ");
+	if (numMissionMapPackets == 0) {
+		MC2_LOG(Io, Error, "move: mission map refused at packet {}", whichPacket);
+		s_gameMapOwner.reset();
+		GameMap = nullptr;
+		return 0;
+	}
 
 	if (!PathFindMap[SECTOR_PATHMAP])
 		Fatal(0, " MOVE_BuildData: Must call MOVE_Init()! ");
