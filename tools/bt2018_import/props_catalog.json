@@ -1,6 +1,5 @@
 {
  "schema": "bt2018-prop-catalog/1",
- "install": "A:/Games/BATTLETECH/BattleTech_Data",
  "props": [
   {
    "id": "bt_rock_boulder",
