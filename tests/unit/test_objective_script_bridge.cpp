@@ -47,7 +47,9 @@ struct FakeTurret {
 TEST_CASE("MC1 turret: same side keeps target") {
 	FakeTurret t;
 	changeMc1TurretSide(t, 1);
-	CHECK(t.sets == 0 && t.target == 42);
+	CHECK(t.sets == 0);
+	CHECK(t.target == 42);
 	changeMc1TurretSide(t, 0);
-	CHECK(t.sets == 1 && t.target == 0);
+	CHECK(t.sets == 1);
+	CHECK(t.target == 0);
 }
