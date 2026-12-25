@@ -117,7 +117,7 @@ static mc2::net::MatchStats collectMatchStats (std::uint64_t ticks)
 	return mc2::net::tallyMatch( rows, ticks );
 }
 
-// The title the lobby's map list shows for this mission file (the file name where the mission has none).
+// The title MPLoadMap::getMapNameFromFile gives for this mission file (the file name where the mission has none).
 static std::string matchMissionTitle (mc2::czstring fileName)
 {
 	char title[256] = {};
