@@ -6,11 +6,13 @@
 #include "../../code/controlgui.h"
 #include "../../code/mc2video.h"
 #include "../../code/tick_commit.h"
+#include "../../mclib/camera.h"
 #include "../../mclib/sim_overlap.h"
 #include "../../code/chatwindow.h"
 #include "../../code/comndr.h"
 #include "../../code/forcegroupbar.h"
 #include "../../code/gamesound.h"
+#include "../../code/mission.h"
 #include "../../code/missiongui.h"
 #include "../../code/multplyr.h"
 #include "../../code/objective.h"
@@ -61,6 +63,9 @@ bool resolveVideoCandidate(mc2::czstring, bool, int candidateIndex, char* out, u
 // Inert stand-ins for everything else controlgui_chat.cpp / mc2movie.cpp link against (none is reached by playMovie).
 GameSoundSystem* soundSystem = nullptr;
 float scenarioTime = 0.0f;
+CameraPtr eye = nullptr;
+bool Camera::inMovieMode = false;
+bool Mission::terminationCounterStarted = false;
 long helpTextHeaderID = 0;
 long helpTextID = 0;
 ChatWindow* ChatWindow::s_instance = nullptr;
