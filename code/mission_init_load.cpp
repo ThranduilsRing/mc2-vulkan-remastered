@@ -893,6 +893,22 @@ void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 		}
 	}
 
+	// A campaign launch from the mech bay (commandersToLoad[0] = -1) brings the player's own 'mechs from the bay, but the units the
+	// mission itself keeps for the player (link-up units: a vehicle that joins later) are loaded too. They stay out of the groups, yet
+	// keep the part number the group list gives them, as in a mission started from the file: scripts find them by that number.
+	if (commandersToLoad[0][0] == -1) {
+		for (long g = 0; g < MAX_MOVERGROUPS; g++) {
+			char headingStr[128];
+			mc2::fmt::to_buf(headingStr, "Commander0Group:{:d}", mc2::fmt::as_i32(g));
+			long groupMates[MAX_MOVERGROUP_COUNT_START];
+			if (missionFile->seekBlock(headingStr) != NO_ERR || missionFile->readIdLongArray("Mates", groupMates, MAX_MOVERGROUP_COUNT_START) != NO_ERR)
+				break;
+			for (long slot = 0; slot < MAX_MOVERGROUP_COUNT_START; slot++)
+				if (groupMates[slot] > 0 && groupMates[slot] <= numParts && parts[groupMates[slot]].objectWID && parts[groupMates[slot]].commanderID == 0)
+					ObjectManager->setPartId(ObjectManager->getByWatchID(parts[groupMates[slot]].objectWID), 0, g, slot);
+		}
+	}
+
 	for (int i = 0; i < Team::numTeams; i++)
 		Team::teams[i]->buildRoster();
 
