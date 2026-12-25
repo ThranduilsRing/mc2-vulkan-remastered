@@ -77,7 +77,7 @@ entry's keys; `sel.<key>` = the same of the picked entry.
 | `market`, `market:mechs`, `market:vehicles` | units for sale | `mech`, `chassis`, `mechfile`, `class`, `tons`, `cost`, `armor`, `speed`, `jump`, `load`, `variant` (number in its file), `payload` (parts, one per line), `counted` (the same as `4 Laser`), `short`, `medium`, `long`, `other` (by reach), `affordable` |
 | `units`, `units:mechs`, `units:vehicles`, `bay`, `lance`, `lance:0`, `lance:4`, `lance:8` | all own units, those not deployed, the twelve places, the four of one force group | as `market`, and the pilot's; `closed` on a place the mission does not have |
 | `pilots`, `flown` | pilots to choose, pilots of the last mission | `pilot`, `callsign` (capitals), `pilotfile`, `rank`, `gunnery`, `piloting`, `kills`, `mech`, `dead`; `flown` also `mechfile`, `variant` |
-| `saves` | saved games, newest first | `file`, `savetime`; the picked one also `savemission`, `savemissionfile`, `savecbills` |
+| `saves` | saved games, newest first | `file`, `savetime`; the picked one also `savemission`, `savemissionfile`, `savecbills`, `savemod` (its `[General] ActiveMod`: `mc1_campaign` = Resource Points; empty or `-` = stock) |
 | `objectives` | the mission's objectives; on `result` an entry with only `secondary` stands before the first secondary one | `name`, `number`, `primary`, `reward`, `done` |
 | `salvage` | 'Mechs won in the last mission (`Salvage = 1`) | as `market` |
 
