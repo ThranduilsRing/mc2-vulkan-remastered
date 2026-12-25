@@ -3,6 +3,7 @@
 #include "armor_alloc.h"
 #include "inifile.h"
 #include "mc2fmt.h"
+#include "mc2str.h"
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -522,6 +523,7 @@ struct LogisticsVariant {
     auto locationRecord() const { return layoutState; } // legality is covered by the shared validator cases
     const Chassis* getChassis() const { return chassis; }
     bool isDesignerMech() const { return designer; }
+    const char* getName() const { return variantName.c_str(); }
     bool operator==(const LogisticsVariant&) const;
     bool matchesStockLoadout(const LogisticsVariant&) const;
     const char* mechLabSaveRefusal() const { return mc2pkg::mechLabSaveRefusal(layoutState, experimental, 0, 0); }
