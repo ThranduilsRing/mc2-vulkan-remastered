@@ -676,8 +676,6 @@ static bool tripEntryDrawn = false;	// render() drew BACK TO COMPANY in the last
 // A campaign that cannot start or load: tell the player with the existing one-button dialog (the host-left dialog slot) instead of silently doing nothing.
 static void showCampaignRefusal( bool& dialogFlag, mc2::czstring text )
 {
-	// The czstring setText leaves the button label unset; the 3-arg form sets it to OK, then the text is replaced.
-	LogisticsOneButtonDialog::instance()->setText( IDS_DIALOG_OK, IDS_DIALOG_OK, IDS_DIALOG_OK );
 	LogisticsOneButtonDialog::instance()->setText( text );
 	LogisticsOneButtonDialog::instance()->begin();
 	dialogFlag = true;

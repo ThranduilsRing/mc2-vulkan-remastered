@@ -474,7 +474,6 @@ long Logistics::update (void)
 	// A save that failed after the mission: tell the player on the first screen after it (after any video), once.
 	if ( !saveNoticeOpen && !mc2::pendingSaveNotice.empty() )
 	{
-		LogisticsOneButtonDialog::instance()->setText( IDS_DIALOG_OK, IDS_DIALOG_OK, IDS_DIALOG_OK );
 		LogisticsOneButtonDialog::instance()->setText( mc2::pendingSaveNotice.c_str() );
 		LogisticsOneButtonDialog::instance()->begin();
 		mc2::pendingSaveNotice.clear();
