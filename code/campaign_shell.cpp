@@ -1189,16 +1189,17 @@ private:
 		for ( long i = 0; i < seen && top + i < static_cast<long>( lines.size() ); ++i )
 		{
 			const Line& l = lines[top + i];
+			const std::string shown = row && it.name.empty() && seen == 1 && lines.size() > 1 ? l.text + "..." : l.text;
 			const float y = r.y + down + static_cast<float>( i ) * line;
 			if ( l.band ) GuiRuntime::DrawUiRect( r.x, y, r.w, line, l.band, true );
 			if ( !font )
 			{
-				GuiRuntime::DrawUiText( r.x, y, r.w, line * 1.2f, l.text.c_str(), l.color, px, l.align, page_.font.c_str() );
+				GuiRuntime::DrawUiText( r.x, y, r.w, line * 1.2f, shown.c_str(), l.color, px, l.align, page_.font.c_str() );
 				continue;
 			}
-			const float x = r.x + ( r.w - static_cast<float>( font->wide( l.text ) ) * k ) * ( l.align == 1 ? 1.f : l.align == 2 ? 0.5f : 0.f );
-			if ( it.shadow ) glyphs( *font, x + k, y + k, k, l.text, 0xff000000 );
-			glyphs( *font, x, y, k, l.text, l.color );
+			const float x = r.x + ( r.w - static_cast<float>( font->wide( shown ) ) * k ) * ( l.align == 1 ? 1.f : l.align == 2 ? 0.5f : 0.f );
+			if ( it.shadow ) glyphs( *font, x + k, y + k, k, shown, 0xff000000 );
+			glyphs( *font, x, y, k, shown, l.color );
 		}
 		if ( clip ) GuiRuntime::PopUiClipRect();
 	}
