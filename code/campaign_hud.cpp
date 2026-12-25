@@ -17,6 +17,7 @@
 #include "mover.h"
 #include "missiongui.h"
 #include "objmgr.h"
+#include "warrior.h"
 #include "gvehicl.h"
 #include "logisticsvariant.h"
 #include "salvagemecharea.h"
