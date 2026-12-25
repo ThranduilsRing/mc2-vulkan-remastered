@@ -158,6 +158,8 @@ void addVariant( Row& r, LogisticsVariant* v, const std::string& bullet )
 class Screen final : public LogisticsScreen
 {
 public:
+	// Defined first: clang (Linux, macOS) refuses a deduced return type that is used by an earlier member.
+	auto look( const Row* row = nullptr ) { return [this, row]( std::string_view key ) { return value( key, row ); }; }
 	Screen( std::string name, Page page, bool lost ) : name_( std::move( name ) ), page_( std::move( page ) ), home_( page_ ), lost_( lost ) {}
 	bool settles() const { return page_.salvage; }
 	static void forgetFilm() { seenFilm_.clear(); }   // a new campaign shows its operation film again
@@ -448,7 +450,9 @@ private:
 			const std::string name = mc2::str::file_stem( leaf ), path = savePathOf( name );
 			if ( !isCorrectVersionCampaignSave( path ) ) continue;
 			std::error_code none;
-			const auto when = std::chrono::clock_cast<std::chrono::system_clock>( std::filesystem::last_write_time( std::filesystem::u8path( path ), none ) );
+			// libc++ has no clock_cast: move the file clock's time to the system clock by the difference of the two "now"s.
+			const auto stamp = std::filesystem::last_write_time( std::filesystem::u8path( path ), none );
+			const auto when = std::chrono::system_clock::now() + ( stamp - std::filesystem::file_time_type::clock::now() );
 			const std::time_t t = std::chrono::system_clock::to_time_t( std::chrono::time_point_cast<std::chrono::system_clock::duration>( when ) );
 			char date[32] = "";
 			if ( const std::tm* local = std::localtime( &t ); local && !none ) std::strftime( date, sizeof( date ), "%Y-%m-%d %H:%M", local );
@@ -488,7 +492,6 @@ private:
 	}
 
 	// ---- values ----
-	auto look( const Row* row = nullptr ) { return [this, row]( std::string_view key ) { return value( key, row ); }; }
 
 	std::string value( std::string_view key, const Row* row ) const
 	{
