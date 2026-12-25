@@ -19,6 +19,9 @@ inline bool sameName(std::string_view a, std::string_view b) {
 inline std::optional<std::string> resolve(std::string_view typed, const std::vector<std::string>& listed) {
 	if (typed.empty())
 		return std::nullopt;
+	for (const std::string& name : listed)	// Linux and Mac can list "Day1" and "day1": the exact one is the one picked
+		if (name == typed)
+			return name;
 	for (const std::string& name : listed)
 		if (sameName(typed, name))
 			return name;
