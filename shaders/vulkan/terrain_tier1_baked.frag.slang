@@ -1299,6 +1299,7 @@ void main() {
         else if (ampView == 2u) lit = saturate(materialW.xyz);                                                                  // material weights (rgb = the first three)
         else if (ampView == 3u) lit = float3(ampE.ao);                                                                           // baked hollow darkening (dark = hollow)
         else if (ampView == 6u) { float3 nt = normalize(cross(ddx(v_worldPos), ddy(v_worldPos))); if (nt.z < 0.0) nt = -nt; lit = float3(0.12 + 0.88 * saturate(dot(nt, normalize(uEnv.sunDirLive.xyz)))); }   // flat shading: one brightness per drawn triangle (grey)
+        else if (ampView == 7u) lit = float3(0.12 + 0.88 * saturate(dot(normalize(gbufN), normalize(uEnv.sunDirLive.xyz))));   // grey, one sun, the real shading normal
         else if (ampView == 4u) lit = float3(0.5) + float3(saturate(ampE.h / 12.0), 0.0, saturate(-ampE.h / 12.0)) * 0.5;      // height difference new - old (red up, blue down)
     }
     fragColor = float4(lit, 1.0);   // opaque in-place (a=1, NOT premult)
