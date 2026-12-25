@@ -18,6 +18,7 @@ LoadScreen.cpp			: Implementation of the LoadScreen component.
 #include"prefs.h"
 #include"multplyr.h"
 #include"mission.h"
+#include"logisticsdata.h"
 #include"gamesound.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
@@ -62,6 +63,8 @@ static std::string loadingDetail()
 {
 	mc2::loaddetail::Info info;
 	info.stage = graphics::loading_label( graphics::loading_phase() );
+	const std::string missionName = LogisticsData::instance ? LogisticsData::instance->getCurrentMissionFriendlyName() : std::string();
+	info.mission = missionName;
 	static mc2::load::StatusDwell statusDwell;
 	s_shownStatus = statusDwell.show( graphics::loading_phase(), mc2::platform::TicksMilliseconds() );
 	const std::string status = s_shownStatus;
