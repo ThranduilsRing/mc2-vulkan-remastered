@@ -63,6 +63,17 @@ def level(heights: list[float], side: int, spans: list[Span], plane: float | Non
             heights[i] = max(heights[i], sum(h) / len(h))
 
 
+def carve(heights: list[float], ground: list[float], water: list[bool]) -> int:
+    """Undo level() under the decks over MC1's water: a vertex the levelling lifted that MC1 has under water goes back to the ground it had,
+    below the surface. The deck keeps its height (deck_height is read before) and the movement map does not look at heights."""
+    n = 0
+    for i, (h, g) in enumerate(zip(heights, ground)):
+        if h != g and water[i]:
+            heights[i] = g
+            n += 1
+    return n
+
+
 def deck_height(heights: list[float], side: int, s: Span) -> float:
     r, c = min(s.row, side - 2), min(s.col, side - 2)
     return sum(heights[(r + dr) * side + c + dc] for dr in (0, 1) for dc in (0, 1)) / 4
