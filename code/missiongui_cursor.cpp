@@ -516,16 +516,17 @@ long MissionInterfaceManager::makeTargetCursor( bool lineOfSight, long moverCoun
 			Mover* pMvr = Team::home->getMover( i );
 			if ( pMvr->isSelected() && commanderIsHome(pMvr->getCommander()) )
 			{
-				const bool groundMech = (pMvr->getObjectClass() == BATTLEMECH) &&
+				const bool ground = ((pMvr->getObjectClass() == BATTLEMECH) ||
+					(pMvr->getObjectClass() == GROUNDVEHICLE)) &&
 					(pMvr->getMoveType() == MOVETYPE_GROUND);
-				candidates.push_back({ groundMech, groundMech && target->getCaptureBlocker( pMvr ) });
+				candidates.push_back({ ground, ground && target->getCaptureBlocker( pMvr ) });
 			}
 		}
 		if (mc2::gate::get<"MC2_CURSOR_LOG">())
 		{
 			size_t candN = 0;
 			for (const auto& cand : candidates)
-				MC2_LOG(Ui, Info, "cursor-log: capture candidate groundMech={} blocked={} n={}", cand.groundMech, cand.blocked, candN++);
+				MC2_LOG(Ui, Info, "cursor-log: capture candidate ground={} blocked={} n={}", cand.ground, cand.blocked, candN++);
 		}
 		// GH-53: the verdict must not depend on roster order (see cursor_selection_policy.h).
 		switch (mc2cursor::captureVerdict(candidates.begin(), candidates.end()))
