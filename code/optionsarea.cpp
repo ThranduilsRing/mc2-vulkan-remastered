@@ -991,6 +991,17 @@ void OptionsGraphics::drawPanel()
 					const float appliesW = showApplies ? ImGui::CalcTextSize(appliesText).x + 6.f * kx : 0.f;
 					if (showApplies)
 						ImGui::SetNextItemWidth(colW - labelW - appliesW);
+					const auto sliderFloat = [&]( float& value, float lo, float hi, auto&& text ) {
+						const float valueW = ImGui::CalcTextSize( "00000 nits" ).x + 4.f * kx;
+						ImGui::SetNextItemWidth( std::max( 1.f, colW - labelW - ( showApplies ? appliesW : 0.f ) - valueW ) );
+						const bool moved = ImGui::SliderFloat( "##v", &value, lo, hi, "" );
+						char shown[32];
+						text( value, shown, sizeof shown );
+						ImGui::SameLine( 0.f, 4.f * kx );
+						ImGui::AlignTextToFramePadding();
+						ImGui::TextUnformatted( shown );
+						return moved;
+					};
 					if (row.ctl == gp::Ctl::Check)
 					{
 						bool v = gp::rowValue(row, opts, toggles) != 0;
@@ -1025,7 +1036,7 @@ void OptionsGraphics::drawPanel()
 					}
 					else if (row.tf)
 					{
-						changed |= ImGui::SliderFloat("##v", &(toggles.*row.tf), row.lo, row.hi, "%.2f");
+						changed |= sliderFloat( toggles.*row.tf, row.lo, row.hi, []( float value, char* out, std::size_t size ) { std::snprintf( out, size, "%.2f", static_cast<double>( value ) ); } );
 					}
 					else
 					{
@@ -1034,16 +1045,24 @@ void OptionsGraphics::drawPanel()
 						{
 							// The left stop (29) is Auto: the camera keeps the Camera view preset's own lens (stored as 0). 30..90 are whole degrees.
 							float shown = v < 30.f ? 29.f : v;
-							if (ImGui::SliderFloat("##v", &shown, 29.f, row.hi, shown < 30.f ? "Auto" : "%.0f deg"))
+							if (sliderFloat( shown, 29.f, row.hi, []( float value, char* out, std::size_t size ) {
+								if ( value < 30.f ) std::snprintf( out, size, "Auto" );
+								else std::snprintf( out, size, "%.0f deg", static_cast<double>( value ) );
+							} ))
 							{
 								v = shown < 30.f ? 0.f : std::round(shown);
 								changed = true;
 							}
 						}
 						else if (std::string_view(row.key) == "HdrPeakNits")
-							changed |= ImGui::SliderFloat("##v", &v, row.lo, row.hi, v < 1.f ? "Auto" : "%.0f nits");   // 0 = ask the display
+							changed |= sliderFloat( v, row.lo, row.hi, []( float value, char* out, std::size_t size ) {   // 0 = ask the display
+								if ( value < 1.f ) std::snprintf( out, size, "Auto" );
+								else std::snprintf( out, size, "%.0f nits", static_cast<double>( value ) );
+							} );
 						else
-						changed |= ImGui::SliderFloat("##v", &v, row.lo, row.hi, row.hi > 10.f ? "%.0f" : "%.2f");
+							changed |= sliderFloat( v, row.lo, row.hi, [hi = row.hi]( float value, char* out, std::size_t size ) {
+								std::snprintf( out, size, hi > 10.f ? "%.0f" : "%.2f", static_cast<double>( value ) );
+							} );
 					}
 					if (showApplies)
 					{
