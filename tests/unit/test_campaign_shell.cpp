@@ -105,6 +105,16 @@ TEST_CASE( "campaign shell: the original's letters, drag and drop, arrow keys" )
 	CHECK( mc2::shell::nextPlace( places, places[0], -1, 0 ) == places.size() );
 }
 
+TEST_CASE( "campaign shell: a scroll bar thumb pulled by the mouse follows it" )
+{
+	const mc2::shell::Rect track{ 10, 100, 8, 200 };
+	CHECK( mc2::shell::thumbScroll( 100, 0, track, 10, 10 ) == 0 );     // top
+	CHECK( mc2::shell::thumbScroll( 200, 0, track, 10, 10 ) == 10 );    // middle
+	CHECK( mc2::shell::thumbScroll( 300, 0, track, 10, 10 ) == 20 );    // bottom
+	CHECK( mc2::shell::thumbScroll( 200, 40, track, 10, 10 ) == 6 );    // grab point kept
+	CHECK( mc2::shell::thumbScroll( 300, 0, track, 5, 0 ) == 0 );       // text shorter than the window
+}
+
 TEST_CASE( "campaign shop: a hidden variant that one purchase file names stays on sale after a file that does not" )
 {
 	struct Unit
