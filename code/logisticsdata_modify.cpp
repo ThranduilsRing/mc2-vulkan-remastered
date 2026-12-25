@@ -342,12 +342,11 @@ const char* LogisticsData::mechLabSaveRefusal() const
 std::expected<void, const char*> LogisticsData::acceptMechModifications( mc2::czstring name )
 {
 	if (const auto* reason = mechLabSaveRefusal()) return std::unexpected(reason);
-	if (!settleWeaponSupply(modifiedVariant.get(), true))
-		return std::unexpected("Weapon supply exhausted. Strip weapons from recovered mechs or wait until the next mission.");
-
 	for ( auto& variant : variants )
 		if ( variant->isDesignerMech() && mc2::str::iequals( variant->getName(), mc2::str::from_c( name ) ) )
 			return std::unexpected("A stock design cannot be replaced. Choose another name.");
+	if (!settleWeaponSupply(modifiedVariant.get(), true))
+		return std::unexpected("Weapon supply exhausted. Strip weapons from recovered mechs or wait until the next mission.");
 
 	bool bFound = 0;
 	if ( oldVariant )

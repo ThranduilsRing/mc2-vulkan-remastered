@@ -52,6 +52,7 @@ constexpr std::string_view kDir = "data/ui/shell/";
 constexpr int kLanceSlots = 12;
 constexpr float kArrowWait = 0.35f, kArrowStep = 0.06f;
 Cell g_jump;
+bool g_afterResult = false;   // a result page opened: the next other page tidies the lance once
 
 struct NamedCell { std::string_view name; Cell cell; };
 constexpr NamedCell kCells[] = { { "selection", { 0, 1 } }, { "briefing", { 1, 1 } }, { "purchase", { 2, 0 } },
@@ -186,14 +187,23 @@ public:
 		if ( name_ != "result" )
 		{
 			note_ = ld->takeLoadNotice();   // what a loaded game lost, once
-			// A rescued unit without a pilot waits in the Ready Area instead of standing in the lance; the lance closes up behind it.
-			int next = 1;
-			for ( LogisticsMech* m : ld->getForceGroup() )
+			// The first page after a result: a rescued unit without a pilot waits in the Ready Area instead of standing in the lance,
+			// and the lance closes up behind it in slot order.
+			if ( g_afterResult )
 			{
-				if ( !m->getPilot() && !ld->isVehicleUnit( m ) ) m->setForceGroup( 0 );
-				else m->setForceGroup( next++ );
+				auto lance = ld->getForceGroup();
+				std::ranges::stable_sort( lance, []( const LogisticsMech* a, const LogisticsMech* b ) { return a->getForceGroup() < b->getForceGroup(); } );
+				const bool removed = std::ranges::any_of( lance, [&]( LogisticsMech* m ) { return !m->getPilot() && !ld->isVehicleUnit( m ); } );
+				int next = 1;
+				for ( LogisticsMech* m : lance )
+				{
+					if ( !m->getPilot() && !ld->isVehicleUnit( m ) ) m->setForceGroup( 0 );
+					else if ( removed ) m->setForceGroup( next++ );
+				}
+				g_afterResult = false;
 			}
 		}
+		else g_afterResult = true;
 		readMission();
 		if ( name_ == "result" && page_.salvage ) settle();
 		if ( page_.music >= 0 ) soundSystem->playDigitalMusic( page_.music );
