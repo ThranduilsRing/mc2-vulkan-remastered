@@ -137,6 +137,10 @@ public:
     uint64_t asyncComputeCompleted() const;
     bool waitAsyncCompute(uint64_t value, uint64_t timeoutNs) const;
     void graphicsWaitAsyncCompute(uint64_t value) const;
+    // Tool bake only: marks inside a job's record (asyncMark after each step; at most 14) and their times, ms from the job's first timestamp. Returns the count, 0 when unknown.
+    void asyncMark(VkCommandBuffer cb);
+    uint32_t asyncComputeMarks(uint64_t value, double* msFromStart, double* totalMs) const;
+    void waitGraphicsIdle() const;   // tool bake only: nothing of the game's own frame in flight on the graphics queue
     VmaAllocator     allocator()     const { return allocator_; }
     // Makes sure a spare empty host-visible device-memory block exists. A new 256 MB block costs ~90 ms (vkAllocateMemory), and the first tiny
     // buffer made after the existing blocks fill (a terrain patch mesh, a per-frame upload) pays it mid-play; call behind the loading screen.
@@ -348,7 +352,10 @@ private:
     VkCommandPool    asyncPool_         = VK_NULL_HANDLE;
     static constexpr uint32_t kAsyncSlots = 3;
     VkCommandBuffer  asyncCbs_[kAsyncSlots]{};
-    VkQueryPool      asyncQueries_ = VK_NULL_HANDLE;   // 2 timestamps per slot
+    VkQueryPool      asyncQueries_ = VK_NULL_HANDLE;   // kAsyncQueriesPerSlot timestamps per slot: [0] start, [1] end, [2..] marks
+    static constexpr uint32_t kAsyncQueriesPerSlot = 16;
+    uint32_t         asyncMarkN_ = 0;
+    uint32_t         asyncMarksOfSlot_[kAsyncSlots]{};
     float            asyncTickNs_ = 0.0f;
     uint64_t         asyncSlotValue_[kAsyncSlots]{};
     uint64_t         asyncCounter_ = 0;

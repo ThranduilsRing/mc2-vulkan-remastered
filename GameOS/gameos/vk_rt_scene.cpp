@@ -177,6 +177,7 @@ struct TerrainSunBake {
     uint32_t listActive = 0, listSparseN = 0;   // coarse groups on the list; sparse blocks the find pass listed (read back)
     std::vector<uint32_t> listIds;
     OwnedBuffer readback;
+    double stageStart[4]{}, stageDisp[4]{}, stageTail[4]{}; uint32_t stageDispN[4]{}, stageMarked[4]{};   // per submit: start overhead, dispatches, tail (GPU ms)
     bool aborted = false;   // HARD RULE: one submit over 30 ms stops the bake for good (log line), never goes on
     bool fineDone = false;
     std::chrono::steady_clock::time_point fineT0{};
@@ -2131,7 +2132,11 @@ static void bakeTerrainSunOnce(const Mc2TerrainTier1Feed& feed, VkBuffer heights
             const double ms = ctx->asyncComputeGpuMs(bake.asyncValue);
             if (ms >= 0.0) {
                 ++bake.subs; bake.sumMs += ms;
-                { const uint32_t st = bake.asyncStage & 3; bake.stageMs[st] += ms; bake.stageG[st] += bake.asyncG; ++bake.stageN[st]; }
+                { const uint32_t st = bake.asyncStage & 3; bake.stageMs[st] += ms; bake.stageG[st] += bake.asyncG; ++bake.stageN[st];
+                  double mk[16]; double total = 0.0;
+                  if (const uint32_t n = ctx->asyncComputeMarks(bake.asyncValue, mk, &total); n >= 2) {
+                      bake.stageStart[st] += mk[0]; bake.stageDisp[st] += mk[n - 1] - mk[0]; bake.stageTail[st] += total - mk[n - 1]; bake.stageDispN[st] += n - 1; ++bake.stageMarked[st];
+                  } }
                 uint32_t& t = bake.tile[bake.asyncStage];
                 if (bake.subs % 200 == 1) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake submit {}: {:.1f} ms for {} groups (stage {}), next tile {}", bake.subs, ms, bake.asyncG, bake.asyncStage, t);
                 if (ms > bake.maxMs) {
@@ -2176,6 +2181,9 @@ static void bakeTerrainSunOnce(const Mc2TerrainTier1Feed& feed, VkBuffer heights
                 bake.shareChunk = 0xFFFFFFFFu;
                 bake.shareGroup = 0;
                 if (bake.shareChunk == 0xFFFFFFFFu || true) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake limiter: {} submits, mean {:.2f} ms, longest {:.1f} ms, {} over 30 ms, tiles {}/{}/{}/{}", bake.subs, bake.subs ? bake.sumMs / bake.subs : 0.0, bake.maxMs, bake.overs, bake.tile[0], bake.tile[1], bake.tile[2], bake.tile[3]);
+                for (uint32_t st = 0; st < 3; ++st) if (bake.stageMarked[st])
+                    MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake stage {} split over {} submits: start overhead {:.2f} ms, dispatches {:.2f} ms ({} dispatches), tail {:.2f} ms (per submit means)", st, bake.stageMarked[st],
+                              bake.stageStart[st] / bake.stageMarked[st], bake.stageDisp[st] / bake.stageMarked[st], bake.stageDispN[st], bake.stageTail[st] / bake.stageMarked[st]);
                 MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake per stage so far (submits, groups, GPU ms): coarse {} {:.0f} {:.0f} | find {} {:.0f} {:.0f} | sparse {} {:.0f} {:.0f}", bake.stageN[0], bake.stageG[0], bake.stageMs[0], bake.stageN[1], bake.stageG[1], bake.stageMs[1], bake.stageN[2], bake.stageG[2], bake.stageMs[2]);
                 if (mc2::gate::get<"MC2_TREE_SHARE_ONLY">() >= 0) {   // tool test: dump the finished chunk (coarse bytes, its block table, counter, pool) for a bit for bit comparison
                     const uint32_t c = bake.asyncChunk;
@@ -2356,6 +2364,7 @@ static void bakeTerrainSunOnce(const Mc2TerrainTier1Feed& feed, VkBuffer heights
                 pd.memoryBarrierCount = 1; pd.pMemoryBarriers = &pb;
                 ctx->cmdPipelineBarrier2(cb, pd);
             }
+            ctx->asyncMark(cb);   // mark 0: the submit's start overhead (command processor start + the cache-flushing barrier) ends here
             if (firstFine) {   // the patch header: flag 0, origin (wu, map space), cell wu, cells a side
                 const uint32_t hw[5] = {0u, std::bit_cast<uint32_t>(fineHeader[0]), std::bit_cast<uint32_t>(fineHeader[1]), std::bit_cast<uint32_t>(fineHeader[2]), fineHeaderN};
                 vkCmdUpdateBuffer(cb, abuf, sizeof(uint32_t) * flagWord, sizeof(hw), hw);
@@ -2393,6 +2402,7 @@ static void bakeTerrainSunOnce(const Mc2TerrainTier1Feed& feed, VkBuffer heights
                 }
                 vkCmdPushConstants(cb, alayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(SunChunkPush), &disp[di].push);
                 vkCmdDispatch(cb, disp[di].gx, disp[di].gy, 1);
+                ctx->asyncMark(cb);   // mark 1+di: that dispatch (and the barrier before it) is done
             }
             if (listMode && stage == 1) {   // the find pass listed the sparse blocks: bring their count to the CPU (the stage-2 size)
                 VkMemoryBarrier2 rb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
@@ -2543,6 +2553,8 @@ static void bakeTerrainSunOnce(const Mc2TerrainTier1Feed& feed, VkBuffer heights
 // submit (never two in flight), reads its time and submits the next, for up to 40 ms of the frame. Stops, both final: a submit whose GPU time is over 30 ms (in the
 // limiter above) and a whole submit (submit to done, CPU clock) over 50 ms (here).
 void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer fineHeights) {
+    if (mc2::gate::get<"MC2_TREE_SHARE_BAKE">() && State::exists() && !State::instance().sunBake.aborted)
+        if (VulkanContext* c0 = rayContext()) c0->waitGraphicsIdle();   // TOOL BAKE: no frame of ours in flight when a bake submit goes in
     bakeTerrainSunOnce(feed, heights, fineHeights);
     if (!mc2::gate::get<"MC2_TREE_SHARE_BAKE">() || !State::exists()) return;
     VulkanContext* ctx = rayContext();
