@@ -84,6 +84,7 @@
 #include "Gates/own/MC2_TREE_FINE_RAYS.h"
 #include "Gates/own/MC2_TREE_SHARE_BAKE.h"
 #include "Gates/own/MC2_TREE_SHARE_ONLY.h"
+#include "Gates/own/MC2_TREE_SCENE_DUMP.h"
 #include "Gates/own/MC2_TREE_FELL_MS.h"
 #include "Gates/own/MC2_TREE_FELL_X.h"
 #include "Gates/own/MC2_TREE_FELL_Y.h"
@@ -2552,7 +2553,113 @@ static void bakeTerrainSunOnce(const Mc2TerrainTier1Feed& feed, VkBuffer heights
 // TOOL DRAIN (MC2_TREE_SHARE_BAKE only; a player never gets here): the frame does not carry one submit a frame. While the bake runs it submits, WAITS for that one
 // submit (never two in flight), reads its time and submits the next, for up to 40 ms of the frame. Stops, both final: a submit whose GPU time is over 30 ms (in the
 // limiter above) and a whole submit (submit to done, CPU clock) over 50 ms (here).
+// FOLIAGE-LAB S, tool only (MC2_TREE_SCENE_DUMP): everything the tree shadow ray sees, written once for the CPU baker (tools/tree_share_bake).
+// Layout: "TSD1", mapSide, halfMap, sun[4], radius100, sway, treeTopZ, tetSlots, heights[mapSide^2], alpha planes, per type rows + triangles, tree instances.
+static bool dumpTreeScene(State& s, const Mc2TerrainTier1Feed& feed, const float sun[4]) {
+    const void* vbo = nullptr; const void* ibo = nullptr; uint64_t vboBytes = 0, iboBytes = 0;
+    if (!mc2_static_prop_geometry_cpu(&vbo, &vboBytes, &ibo, &iboBytes) || !vbo || s.propStride < 32 || !feed.heightCpu || s.propRows.empty()) return false;
+    std::array<char, 1024> dir{};
+    if (!gos_GetUserDataDirectory(dir)) return false;
+    const auto path = std::filesystem::path(dir.data()) / "cache" / "shadow" / "scene_dump.bin";
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
+    FILE* f = std::fopen(path.string().c_str(), "wb");
+    if (!f) return false;
+    auto w32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };
+    auto wf = [&](float v) { std::fwrite(&v, 4, 1, f); };
+    std::fwrite("TSD1", 4, 1, f);
+    w32(static_cast<uint32_t>(feed.mapSide)); wf(feed.halfMap);
+    for (int i = 0; i < 4; ++i) wf(sun[i]);
+    const auto& clock = mc2::render_view::clock();
+    const float sway = mc2::animationsFrozen() ? 0.0f : std::max(0.0f, clock.scenarioTime - (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
+    w32(treeSunRadius100()); wf(sway); wf(treeTopZ(s)); w32(static_cast<uint32_t>(s.tetSlotOfType.size()));
+    std::fwrite(feed.heightCpu, 4, static_cast<size_t>(feed.mapSide) * feed.mapSide, f);
+    // Types (distinct first rows) of the tree instances; a type's rows run to the next type's first row.
+    std::vector<uint32_t> bases = s.typeRowBase;
+    bases.erase(std::remove(bases.begin(), bases.end(), kNoRow), bases.end());
+    std::sort(bases.begin(), bases.end());
+    std::set<uint32_t> used;
+    for (const auto& inst : s.staticInst) if (inst.mask & kMaskTree) used.insert(inst.instanceShaderBindingTableRecordOffset - kPropRowBase);
+    std::vector<uint32_t> firsts;   // every row's first index, to size a geometry
+    for (const auto& r : s.propRows) firsts.push_back(r.firstIndex);
+    std::sort(firsts.begin(), firsts.end());
+    // alpha planes
+    std::map<std::tuple<uint32_t, uint32_t, int32_t>, uint32_t> planeOf;
+    std::vector<std::vector<uint8_t>> planes; std::vector<std::pair<uint32_t, uint32_t>> planeSize;
+    auto planeFor = [&](const MaterialRow& r) -> int32_t {
+        if (!(r.flags & kMatCutout) || r.albedoLayer < 0) return -1;
+        const uint32_t group = (r.flags & kMatAlphaOn) ? 1u : 0u, bucket = mc2::prop_buckets::bucketOf(r.albedoLayer);
+        const int32_t layer = mc2::prop_buckets::layerOf(r.albedoLayer);
+        const auto key = std::make_tuple(group, bucket, layer);
+        if (const auto it = planeOf.find(key); it != planeOf.end()) return static_cast<int32_t>(it->second);
+        const auto& arrays = GpuStaticPropBatcher::instance().albedoArrays(group);
+        if (bucket >= arrays.size()) return -2;
+        const mc2tex::TextureArrayCpu& a = arrays[bucket];
+        const size_t layerBytes = static_cast<size_t>(a.width) * a.height * 4u;
+        if (a.vkFormat != mc2tex::kVkFormatRgba8Unorm || a.levels.empty() || layer >= static_cast<int32_t>(a.layers) || a.levels[0].size() < layerBytes * a.layers) return -3;
+        std::vector<uint8_t> al(static_cast<size_t>(a.width) * a.height);
+        for (size_t i = 0; i < al.size(); ++i) al[i] = a.levels[0][layerBytes * layer + i * 4 + 3];
+        planes.push_back(std::move(al)); planeSize.push_back({a.width, a.height});
+        planeOf[key] = static_cast<uint32_t>(planes.size() - 1);
+        return static_cast<int32_t>(planes.size() - 1);
+    };
+    struct GeoOut { int32_t plane; const MaterialRow* row; uint32_t tris; };
+    std::vector<std::pair<uint32_t, std::vector<GeoOut>>> typesOut;
+    uint32_t noPlane = 0, cutoutGeos = 0; uint64_t triTotal = 0;
+    for (uint32_t first : used) {
+        const auto nx = std::upper_bound(bases.begin(), bases.end(), first);
+        const uint32_t end = nx == bases.end() ? static_cast<uint32_t>(s.propRows.size()) : *nx;
+        std::vector<GeoOut> geos;
+        for (uint32_t r = first; r < end; ++r) {
+            const MaterialRow& row = s.propRows[r];
+            const auto after = std::upper_bound(firsts.begin(), firsts.end(), row.firstIndex);
+            const uint32_t stop = after == firsts.end() ? static_cast<uint32_t>(s.uvIndices.size()) : *after;
+            const int32_t plane = planeFor(row);
+            if (row.flags & kMatCutout) { ++cutoutGeos; if (plane < 0 && row.albedoLayer >= 0) ++noPlane; }
+            geos.push_back({plane, &row, (stop - row.firstIndex) / 3});
+            triTotal += (stop - row.firstIndex) / 3;
+        }
+        typesOut.push_back({first, std::move(geos)});
+    }
+    w32(static_cast<uint32_t>(planes.size()));
+    for (size_t i = 0; i < planes.size(); ++i) { w32(planeSize[i].first); w32(planeSize[i].second); std::fwrite(planes[i].data(), 1, planes[i].size(), f); }
+    w32(static_cast<uint32_t>(typesOut.size()));
+    for (auto& [first, geos] : typesOut) {
+        w32(first); w32(static_cast<uint32_t>(geos.size()));
+        for (const GeoOut& g : geos) {
+            w32(static_cast<uint32_t>(g.plane)); w32(g.row->flags); wf(g.row->alphaCut); wf(g.row->uvScaleX); wf(g.row->uvScaleY);
+            for (int i = 0; i < 3; ++i) wf(g.row->canopy[i]);
+            w32(g.tris);
+            for (uint32_t t = 0; t < g.tris; ++t)
+                for (int j = 0; j < 3; ++j) {
+                    const uint32_t v = s.uvIndices[g.row->firstIndex + 3 * t + j];
+                    const uint8_t* p = static_cast<const uint8_t*>(vbo) + static_cast<size_t>(v) * s.propStride;
+                    std::fwrite(p, 4, 3, f);        // position
+                    std::fwrite(p + 24, 4, 2, f);   // uv
+                }
+        }
+    }
+    uint32_t n = 0;
+    for (const auto& inst : s.staticInst) if (inst.mask & kMaskTree) ++n;
+    w32(n);
+    for (const auto& inst : s.staticInst) {
+        if (!(inst.mask & kMaskTree)) continue;
+        for (int r = 0; r < 3; ++r) for (int c = 0; c < 4; ++c) wf(inst.transform.matrix[r][c]);
+        w32(inst.instanceShaderBindingTableRecordOffset - kPropRowBase);
+    }
+    std::fclose(f);
+    MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree scene dumped: {} instances, {} types, {} triangles, {} alpha planes, {} cutout geometries ({} without a plane), sway={:.3f} tet={} to {}",
+              n, typesOut.size(), triTotal, planes.size(), cutoutGeos, noPlane, sway, s.tetSlotOfType.size(), path.string());
+    return true;
+}
+
 void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer fineHeights) {
+    if (mc2::gate::get<"MC2_TREE_SCENE_DUMP">() && State::exists()) {
+        static bool done = false;
+        State& ds = State::instance();
+        float dsun[4]{};
+        if (!done && ds.tlas && ds.tlasProps && readMoverShadowSun(dsun)) done = dumpTreeScene(ds, feed, dsun);
+    }
     if (mc2::gate::get<"MC2_TREE_SHARE_BAKE">() && State::exists() && !State::instance().sunBake.aborted)
         if (VulkanContext* c0 = rayContext()) c0->waitGraphicsIdle();   // TOOL BAKE: no frame of ours in flight when a bake submit goes in
     bakeTerrainSunOnce(feed, heights, fineHeights);

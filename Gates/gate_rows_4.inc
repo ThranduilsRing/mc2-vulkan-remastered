@@ -42,6 +42,7 @@ G("MC2_TREE_REF_RAY", Bool, false, "props", "", "FOLIAGE-LAB S, not for main: re
 G("MC2_TREE_LAB_TERRAIN", Bool, false, "props", "", "FOLIAGE-LAB S, not for main: terrain uses the Slang receiver fragment (has the tree proxies), not the baked GLSL one.", verified),
 G("MC2_TREE_STORED_SHADOW", Bool, false, "props", "", "FOLIAGE-LAB S, not for main: the terrain sun bake also stores, per 2.5 wu cell, the sun share through the real tree leaves; the ground reads it.", verified),
 G("MC2_TREE_SHARE_BAKE", Bool, false, "props", "", "FOLIAGE-LAB S, tool only: trace the stored tree shadow when no shipped file exists. Off: a missing file means the live tree ray as before.", verified),
+G("MC2_TREE_SCENE_DUMP", Bool, false, "props", "", "FOLIAGE-LAB S, tool only: write what the tree shadow ray sees to the user cache once, for the CPU baker."),
 G("MC2_TREE_SHARE_ONLY", Int, -1, "props", "", "FOLIAGE-LAB S, tool only: with MC2_TREE_SHARE_BAKE trace only this chunk index (limiter test); -1 = all.", verified),
 G("MC2_TREE_FELL_MS", Int, 0, "props", "", "FOLIAGE-LAB S debug: this many ms after the first prop build, fell (remove) every tree within MC2_TREE_FELL_R of MC2_TREE_FELL_X/Y; 0 = off.", verified),
 G("MC2_TREE_FELL_X", Int, 0, "props", "", "FOLIAGE-LAB S debug: world x of the felled-tree centre.", verified),

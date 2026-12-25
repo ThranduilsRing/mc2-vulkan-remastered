@@ -3098,6 +3098,12 @@ flags:
     owner: props
     doc: "FOLIAGE-LAB S, not for main: reference only. Keeps the per-leaf tree sun ray (LOD2 leaf cards in the BLAS) on with remastered tree LODs. Slow."
     verified: true
+  - name: MC2_TREE_SCENE_DUMP
+    kind: Bool
+    default: false
+    rule: Std
+    owner: props
+    doc: "FOLIAGE-LAB S, tool only: write what the tree shadow ray sees to the user cache once, for the CPU baker."
   - name: MC2_TREE_SHARE_BAKE
     kind: Bool
     default: false
