@@ -112,7 +112,7 @@ void Mission::loadWarriors(MissionInitFrame& f) {
 			
 			pilotFile.close();
 			
-			char moduleName[128];
+			char moduleName[128] = {};
 			result = missionFile->readIdString("Brain", moduleName, 127);
 			// MC2_VERIFY reclassified from gosASSERT (slice MC2-VERIFY-LIVE-1)
 			MC2_VERIFY(result == NO_ERR, "Mission::init: %s missing Brain key", warriorName);
