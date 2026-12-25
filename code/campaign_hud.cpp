@@ -302,13 +302,15 @@ void CampaignHud::update( ControlGui& gui )
 	const bool held = gos_GetKeyStatus( KEY_LMOUSE ) == KEY_PRESSED || gos_GetKeyStatus( KEY_LMOUSE ) == KEY_HELD;
 	if ( !held ) return;
 	auto* mgr = MissionInterfaceManager::instance();
-	for ( const auto& it : g_items )
-		if ( it.k == K::Push && shown( it ) && it.at.has( mx, my ) )
-		{
-			if ( it.action == "up" ) mgr->scrollUp(); else if ( it.action == "down" ) mgr->scrollDown();
-			else if ( it.action == "left" ) mgr->scrollLeft(); else if ( it.action == "right" ) mgr->scrollRight();
-			else if ( it.action == "zoom_in" ) mgr->zoomIn(); else if ( it.action == "zoom_out" ) mgr->zoomOut();
-		}
+	for ( auto it = g_items.rbegin(); it != g_items.rend(); ++it )   // only the topmost shown item takes the press
+	{
+		if ( !shown( *it ) || !it->at.has( mx, my ) ) continue;
+		if ( it->k != K::Push ) return;
+		if ( it->action == "up" ) mgr->scrollUp(); else if ( it->action == "down" ) mgr->scrollDown();
+		else if ( it->action == "left" ) mgr->scrollLeft(); else if ( it->action == "right" ) mgr->scrollRight();
+		else if ( it->action == "zoom_in" ) mgr->zoomIn(); else if ( it->action == "zoom_out" ) mgr->zoomOut();
+		return;
+	}
 }
 
 bool CampaignHud::inRegion( int x, int y )
