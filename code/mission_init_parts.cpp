@@ -304,8 +304,8 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 				parts[i].commanderID = cmdId;
 			}
 
-			if (loadType == MISSION_LOAD_MP_QUICKSTART) {
-				long origCommanderID = parts[i].commanderID;
+			long origCommanderID = parts[i].commanderID;
+			if (loadType == MISSION_LOAD_MP_QUICKSTART && origCommanderID >= 0 && origCommanderID < MAX_MC_PLAYERS) {
 				parts[i].commanderID = commandersToLoad[origCommanderID][0];
 				parts[i].teamId = commandersToLoad[origCommanderID][1];
 				if (commandersToLoad[origCommanderID][0] > -1) {
