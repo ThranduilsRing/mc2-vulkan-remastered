@@ -157,7 +157,8 @@ TEST_CASE("save fields: global map load retains active door link costs")
 {
 	TestStateGuard guard;
 	guard.path = (std::filesystem::temp_directory_path() / "mc2_globalmap_link_save.pak").string();
-	const auto writeMap = [&](auto modify) {
+	// packed: area 0 owns both door infos in one packet, so the map has one packet fewer than the header formula says
+	const auto writeMap = [&](auto modify, bool packed = false) {
 		PacketFile out;
 		REQUIRE(out.create(guard.path.c_str()) == NO_ERR);
 		out.reserve(21);
@@ -165,10 +166,11 @@ TEST_CASE("save fields: global map load retains active door link costs")
 		short cells[900]{};
 		GlobalMapArea areas[2]{};
 		for (auto& area : areas) {
-			area.numDoors = 1;
+			area.numDoors = packed ? 0 : 1;
 			area.teamID = -1;
 			area.open = true;
 		}
+		if (packed) areas[0].numDoors = 2;
 		GlobalMapDoor doors[3]{};
 		doors[0].area[1] = 1;
 		doors[0].open = true;
@@ -183,14 +185,15 @@ TEST_CASE("save fields: global map load retains active door link costs")
 		};
 		write(10, cells);
 		write(11, areas);
-		write(12, info[0]);
-		write(13, info[1]);
-		write(14, doors);
-		write(15, links);
-		write(16, links);
+		int next = 12;
+		if (packed) write(next++, info);
+		else { write(next++, info[0]); write(next++, info[1]); }
+		write(next++, doors);
+		write(next++, links);
+		write(next++, links);
 		DoorLink scratch[2]{};
-		for (int packet = 17; packet < 21; ++packet)
-			write(packet, scratch);
+		for (int packet = 0; packet < 4; ++packet)
+			write(next++, scratch);
 	};
 	writeMap([](auto, auto, auto) {});
 	PacketFile in;
@@ -222,6 +225,12 @@ TEST_CASE("save fields: global map load retains active door link costs")
 		CHECK(bad->badLoad);
 		in.close();
 	}
+	writeMap([](auto, auto info, auto) { info[0].doorIndex = 3; }, true);
+	REQUIRE(in.open(guard.path.c_str()) == NO_ERR);
+	auto packedBad = std::make_unique<GlobalMap>();
+	CHECK(packedBad->init(&in, 0, true) == 20);
+	CHECK(packedBad->badLoad);
+	in.close();
 }
 
 TEST_CASE("GlobalMap packed reachability decodes every slot and preserves other cells")
