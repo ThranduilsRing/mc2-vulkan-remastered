@@ -2057,6 +2057,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
             }
             return true;
         });
+        { static uint32_t n = 0, bad = 0; if (!v) ++bad; if (++n % 40 == 1 || (!v && bad % 200 == 1)) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "async share submit n={} failed={} chunk={} group={} g={}", n, bad, chunk, bake.shareGroup, g); }
         if (v) {
             if (bake.shareT0 == std::chrono::steady_clock::time_point{} || (bake.shareGroup == 0 && !bake.shareHave.empty() &&
                 std::none_of(bake.shareHave.begin(), bake.shareHave.end(), [](uint8_t h) { return h != 0; }))) bake.shareT0 = std::chrono::steady_clock::now();
