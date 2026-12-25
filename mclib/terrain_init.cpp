@@ -888,14 +888,22 @@ static void loadErosionPlane(const char* terrainName, int mapSide, const unsigne
 			const size_t got = (static_cast<size_t>(fsz) == ep.d.size() * sizeof(int16_t)) ? fread(ep.d.data(), sizeof(int16_t), ep.d.size(), f) : 0;
 			fclose(f);
 			if (got == ep.d.size()) {
-				const std::vector<float> dist = mc2terrain::amplify::keepDistance(std::span<const uint8_t>(keepOut, static_cast<size_t>(keepSide) * keepSide), keepSide);
+				// Two keep-out kinds (objects, trees, roads, cement, buildings = bits 1|2|4: no detail; walkable ground = bit 8: detail capped at 2.5 wu, so a
+				// passable slope is drawn as fine as a cliff but stays within what the game's own height can carry).
+				std::vector<uint8_t> hardCells(static_cast<size_t>(keepSide) * keepSide), walkCells(hardCells.size());
+				for (size_t i = 0; i < hardCells.size(); ++i) { hardCells[i] = keepOut[i] & 7; walkCells[i] = (keepOut[i] & 8) ? 1 : 0; }
+				const std::vector<float> dist = mc2terrain::amplify::keepDistance(std::span<const uint8_t>(hardCells), keepSide);
+				const std::vector<float> distW = mc2terrain::amplify::keepDistance(std::span<const uint8_t>(walkCells), keepSide);
 				for (int y = 0; y < M; ++y) for (int x = 0; x < M; ++x) {
 					const float fx = std::clamp(x / 8.0f - 0.5f, 0.0f, keepSide - 1.001f), fy = std::clamp(y / 8.0f - 0.5f, 0.0f, keepSide - 1.001f);
 					const int ix = static_cast<int>(fx), iy = static_cast<int>(fy); const float ax = fx - ix, ay = fy - iy;
 					const float dv = (dist[iy * keepSide + ix] * (1 - ax) + dist[iy * keepSide + ix + 1] * ax) * (1 - ay) + (dist[(iy + 1) * keepSide + ix] * (1 - ax) + dist[(iy + 1) * keepSide + ix + 1] * ax) * ay;
+					const float dw = (distW[iy * keepSide + ix] * (1 - ax) + distW[iy * keepSide + ix + 1] * ax) * (1 - ay) + (distW[(iy + 1) * keepSide + ix] * (1 - ax) + distW[(iy + 1) * keepSide + ix + 1] * ax) * ay;
 					const float k = std::clamp((dv - 0.4f) / 1.2f, 0.0f, 1.0f);
+					const float kw = std::clamp((dw - 0.4f) / 1.2f, 0.0f, 1.0f);
 					int16_t& e = ep.d[static_cast<size_t>(y) * M + x];
-					e = static_cast<int16_t>(std::lround(e * (k * k * (3 - 2 * k))));
+					const float ef = static_cast<float>(e), capW = 5120.0f * std::tanh(ef * (1.0f / 5120.0f));   // 5120 = 2.5 wu in 1/2048 units
+					e = static_cast<int16_t>(std::lround((capW + (ef - capW) * (kw * kw * (3 - 2 * kw))) * (k * k * (3 - 2 * k))));
 				}
 				// Hollow darkening baked from the final 4 wu heights (visual 32 wu height, bilinear, + the stored detail): the part of the height below its
 				// 8 wu and 24 wu box average, so a gully floor is dark and a ridge is open; a plane or a plain slope stays at 1.

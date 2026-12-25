@@ -110,7 +110,14 @@ float4 cliffDenseClip(TerrainPatchRec uP, int2 loRaw, out float3 worldPos, out f
     worldPos = float3(p.x * 32.0 - uT.halfMap, uT.halfMap - p.y * 32.0, cliffDenseBaseH(uP, lo, D, trbl));
     // TERRAIN-AMPLIFY-LAB: the stored 4 wu detail displaces the vertex AND its reported world position (the fragment's triangle normal and height read it);
     // same function on both sides of a block edge: no crack; every quad touching a non-zero delta is dense.
-    worldPos.z += eroDeltaBilinear(worldPos.xy) * cliffCornerW(uP, lf / ext) * cliffDisplaceDistFade(worldPos.xy);
+    // The stored value is a distance ALONG the surface normal (flat ground: straight up as before; a steep face: out of the face, so a height map is not asked
+    // to hold a wall and the shapes do not smear down the fall line). The offline plan view was compressed along the fall line to match.
+    {
+        const float3 nn = cliffDisplaceNormal(c, uv);
+        // Out of a steep face a vertex moves sideways by delta * |n.xy|: capped at 8 wu (two lattice steps) so neighbours never cross.
+        const float lim = 8.0 / max(length(nn.xy), 0.001);
+        worldPos += nn * clamp(eroDeltaBilinear(worldPos.xy) * cliffCornerW(uP, lf / ext) * cliffDisplaceDistFade(worldPos.xy), -lim, lim);
+    }
     float3 pos = worldPos;
     share = 0.0;
     float amp = cliffDisplaceAmp();
