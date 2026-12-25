@@ -1189,7 +1189,21 @@ private:
 		for ( long i = 0; i < seen && top + i < static_cast<long>( lines.size() ); ++i )
 		{
 			const Line& l = lines[top + i];
-			const std::string shown = row && it.name.empty() && seen == 1 && lines.size() > 1 ? l.text + "..." : l.text;
+			std::string shown = l.text;
+			if ( row && it.name.empty() && seen == 1 && lines.size() > 1 )
+			{
+				if ( font ) shown = mc2::shell::withDots( l.text, r.w / k, *font );
+				else
+				{
+					std::vector<std::string> wrapped;
+					while ( !shown.empty() && GuiRuntime::CalcUiTextWrapLines( ( shown + "..." ).c_str(), r.w, px, page_.font.c_str(), wrapped ) && wrapped.size() > 1 )
+					{
+						while ( !shown.empty() && ( static_cast<unsigned char>( shown.back() ) & 0xc0 ) == 0x80 ) shown.pop_back();
+						if ( !shown.empty() ) shown.pop_back();
+					}
+					shown += "...";
+				}
+			}
 			const float y = r.y + down + static_cast<float>( i ) * line;
 			if ( l.band ) GuiRuntime::DrawUiRect( r.x, y, r.w, line, l.band, true );
 			if ( !font )

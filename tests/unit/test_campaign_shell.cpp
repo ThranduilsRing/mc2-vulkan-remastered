@@ -96,6 +96,8 @@ TEST_CASE( "campaign shell: the original's letters, drag and drop, arrow keys" )
 	CHECK( mc2::shell::wrapWords( "longword", 4, one ) == std::vector<std::string>{ "long", "word" } );
 	CHECK( mc2::shell::wrapWords( "", 4, one ).size() == 1 );
 	CHECK( mc2::shell::wrapWords( "a", 0, one ).size() == 1 );   // no room at all still ends
+	CHECK( mc2::shell::withDots( "mc1campaignoperation3mission2before", 10, one ) == "mc1camp..." );   // the dots fit in the cell
+	CHECK( mc2::shell::withDots( "short", 20, one ) == "short..." );
 	CHECK( mc2::shell::dropAction( "ready>deploy;own>set:ask=sell", "own" ) == "set:ask=sell" );
 	CHECK( mc2::shell::dropAction( "ready>deploy", "own" ).empty() );
 	const std::vector<mc2::shell::Rect> places{ { 0, 0, 10, 10 }, { 0, 50, 10, 10 }, { 60, 0, 10, 10 } };

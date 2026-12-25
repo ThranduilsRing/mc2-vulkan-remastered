@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "objective_script_bridge.h"
+#include "mc1_turret_side.h"
 
 TEST_CASE("script hold flag id matches ignoring ASCII case")
 {
@@ -35,4 +36,18 @@ TEST_CASE("allHeld: only a non-empty all-held list lets the script end the missi
 	CHECK(objective_script_bridge::allHeld(std::vector<bool>{true, true, true}));
 	CHECK_FALSE(objective_script_bridge::allHeld(std::vector<bool>{true, false, true}));
 	CHECK_FALSE(objective_script_bridge::allHeld(std::vector<bool>{false}));
+}
+namespace {
+struct FakeTurret {
+	long team = 1, target = 42; int sets = 0;
+	long getTeamId() const { return team; }
+	void setTeamId(long s, bool) { team = s; target = 0; ++sets; }
+};
+}
+TEST_CASE("MC1 turret: same side keeps target") {
+	FakeTurret t;
+	changeMc1TurretSide(t, 1);
+	CHECK(t.sets == 0 && t.target == 42);
+	changeMc1TurretSide(t, 0);
+	CHECK(t.sets == 1 && t.target == 0);
 }
