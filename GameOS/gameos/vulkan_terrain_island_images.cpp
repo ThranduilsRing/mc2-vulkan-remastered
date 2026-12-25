@@ -798,10 +798,13 @@ bool snapshot_visual_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     const VkDeviceSize gradientOffset = 3 * static_cast<VkDeviceSize>(feed.visualHeightBytes) + filteredBytes;
     const VkDeviceSize surfOffset = gradientOffset + 2 * static_cast<VkDeviceSize>(feed.visualHeightBytes);   // shore_surf.slang ssShore indexes it
     const VkDeviceSize flowOffset = surfOffset + 4 * static_cast<VkDeviceSize>(feed.visualHeightBytes);   // TERRAIN-AMPLIFY-LAB: log2 catchment per visual cell
-    const VkDeviceSize bytes = flowOffset + static_cast<VkDeviceSize>(feed.visualHeightBytes);
+    const VkDeviceSize erosionOffset = flowOffset + static_cast<VkDeviceSize>(feed.visualHeightBytes);   // [magic][M][int16 pairs]; magic 0 = none
+    const auto& erosion = mc2terrain::amplify::erosionPlane();
+    const VkDeviceSize bytes = erosionOffset + 16 + (erosion.side > 0 ? ((static_cast<VkDeviceSize>(erosion.d.size()) + 1) / 2) * 4 : 0);
     const gosPostProcess* pp = getGosPostProcess();
     const float waterLevel = pp ? pp->getWaterElevation() : -1e30f;
-    if (feed.visualHeightVersion == s->visualHeightVersionCopied && s->visualHeightReady && waterLevel == s->surfShoreLevel) return true;
+    static uint64_t s_erosionCopied = UINT64_MAX;
+    if (feed.visualHeightVersion == s->visualHeightVersionCopied && s->visualHeightReady && waterLevel == s->surfShoreLevel && s_erosionCopied == erosion.version) return true;
     // Ensure capacity (grow-only, like the cement buffer).
     if (!s->visualHeightBuf || bytes > s->visualHeightCapBytes) {
         const VkDeviceSize cap = std::bit_ceil(static_cast<uint64_t>(bytes + bytes / 4 + 4096));
@@ -836,6 +839,12 @@ bool snapshot_visual_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
         std::memcpy(static_cast<char*>(p) + surfOffset, shore.data(), shore.size() * sizeof(shore[0]));
     }
     mc2terrain::amplify::flowAccumulation(feed.visualHeightCpu, side, reinterpret_cast<float*>(static_cast<char*>(p) + flowOffset));
+    {
+        float* hdr = reinterpret_cast<float*>(static_cast<char*>(p) + erosionOffset);
+        hdr[0] = erosion.side > 0 ? 1.0f : 0.0f; hdr[1] = static_cast<float>(erosion.side); hdr[2] = hdr[3] = 0.0f;
+        if (erosion.side > 0) { std::memcpy(hdr + 4, erosion.d.data(), erosion.d.size() * sizeof(int16_t)); if (erosion.d.size() & 1) reinterpret_cast<int16_t*>(hdr + 4)[erosion.d.size()] = 0; }
+        s_erosionCopied = erosion.version;
+    }
     vmaUnmapMemory(s->allocator, s->visualHeightBuf.allocation());
     s->surfShoreLevel = waterLevel;
     s->visualHeightVersionCopied = feed.visualHeightVersion;

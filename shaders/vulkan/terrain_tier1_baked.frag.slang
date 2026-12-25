@@ -203,6 +203,40 @@ float mv_flowAt(float2 w) {
     float c = heightsFine[base + (i0.y + 1) * V + i0.x], d = heightsFine[base + (i0.y + 1) * V + i0.x + 1];
     return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
 }
+// TERRAIN-AMPLIFY-LAB: the stored eroded 4 wu height, plane after the flow plane: [magic][M][-][-][int16 pairs]. Delta in wu.
+float mv_eroDelta(int2 c, int M, int base) {
+    const int e = c.y * M + c.x;
+    const uint w = asuint(heightsFine[base + 4 + (e >> 1)]);
+    int v = int((w >> (16u * uint(e & 1))) & 0xFFFFu);
+    v = (v ^ 0x8000) - 0x8000;
+    return float(v) * (1.0 / 2048.0);
+}
+float mv_eroAt(float2 w, int M, int base) {
+    float2 fc = float2(w.x + uT.halfMap, uT.halfMap - w.y) / 4.0;
+    int2 i0 = clamp(int2(floor(fc)), int2(0), int2(M - 2));
+    float2 f = saturate(fc - float2(i0));
+    return lerp(lerp(mv_eroDelta(i0, M, base), mv_eroDelta(i0 + int2(1, 0), M, base), f.x), lerp(mv_eroDelta(i0 + int2(0, 1), M, base), mv_eroDelta(i0 + int2(1, 1), M, base), f.x), f.y);
+}
+struct AmpErode { float2 dn; float lum; float conv; bool on; };
+AmpErode mv_erode(float2 w, float fpWu) {
+    AmpErode e; e.dn = float2(0.0); e.lum = 0.0; e.conv = 0.0; e.on = false;
+    const int V = int(uT.visualSide);
+    const int base = 9 * V * V + (V + 2) * (V + 2) + V * V;
+    if (heightsFine[base] < 0.5) return e;
+    e.on = true;
+    const int M = int(heightsFine[base + 1]);
+    const float s = 4.0;
+    const float c = mv_eroAt(w, M, base);
+    const float xp = mv_eroAt(w + float2(s, 0.0), M, base), xm = mv_eroAt(w - float2(s, 0.0), M, base);
+    const float yp = mv_eroAt(w + float2(0.0, s), M, base), ym = mv_eroAt(w - float2(0.0, s), M, base);
+    const float fade = 1.0 - smoothstep(4.0, 12.0, fpWu);   // features of 8 wu are shimmer once a pixel covers more than a few wu
+    e.dn = -float2(xp - xm, yp - ym) / (2.0 * s) * fade;      // gradient convention: -grad h
+    const float lap = (xp + xm + yp + ym - 4.0 * c) / (s * s);   // >0 hollow (neighbours higher)
+    e.conv = clamp(-lap * 5.0, -1.0, 1.0);                      // >0 convex
+    // hollows a little darker, ridges and rock a little lighter, fresh debris (deposit) lighter still
+    e.lum = (0.14 * clamp(-lap * 5.0, -1.0, 1.0) * 0.8 + 0.10 * saturate(c / 3.0)) * fade;
+    return e;
+}
 static float mv_fineConv = 0.0;   // TERRAIN-AMPLIFY-LAB: divergence of the fine gradient (>0 convex, <0 hollow)
 static float2 mv_coarseGradient = float2(0.0);   // the 128 wu macro gradient before the fine-bake blend: the wide-scale slope (SHORELINE-SAND-1)
 float3 mv_smoothTerrainNormal(float2 worldXY) {
@@ -621,6 +655,16 @@ void main() {
     const AmpCfg ampC = ampCfg();
     const uint ampOff = asuint(uT._csmPad1) >> 30u;   // diagnostic layer switches (MC2_TERRAIN_LAYER_OFF)
     AmpGully ampG; ampG.dn = float2(0.0); ampG.lum = 0.0;
+    AmpErode ampE; ampE.dn = float2(0.0); ampE.lum = 0.0; ampE.conv = 0.0; ampE.on = false;
+    if (TS_visualMode != 0) { const float2 eDx = ddx(v_worldPos.xy), eDy = ddy(v_worldPos.xy); ampE = mv_erode(v_worldPos.xy, max(length(eDx), length(eDy))); }
+    if (ampE.on) {   // rock on steep and convex ground, soil in hollows and fans (same shift as the curvature switch)
+        const float steepE = smoothstep(0.10, 0.45, 1.0 - baseNormal.z);
+        const float soil = materialW.y + materialW.z;
+        const float toRock = 0.8 * max(ampE.conv, 0.0) * steepE * soil, toSoil = 0.6 * max(-ampE.conv, 0.0) * materialW.x;
+        if (soil > 1e-4) materialW.yz *= 1.0 - toRock / soil;
+        materialW.x += toRock - toSoil; materialW.yz += 0.5 * toSoil;
+        ampG.dn += ampE.dn; ampG.lum += ampE.lum;
+    }
     if (ampC.mat > 0.0 || ampC.gully > 0.0 || ampC.blend > 0.0) {
         const float2 ampDx = ddx(v_worldPos.xy), ampDy = ddy(v_worldPos.xy);
         const float ampFp = max(length(ampDx), length(ampDy));
@@ -640,7 +684,7 @@ void main() {
             if (ampC.gully > 1.5 && ampC.gully < 2.5) gStr = smoothstep(1.5, 4.0, mv_flowAt(v_worldPos.xy));
             else if (ampC.gully < 0.75) gStr = 0.0;
             if (ampC.gully > 2.5) gStr = ampC.gully;
-            ampG = ampGully(v_worldPos.xyz, baseNormal, mv_fineConv, ampFp, gStr);
+            { const AmpGully gg = ampGully(v_worldPos.xyz, baseNormal, mv_fineConv, ampFp, gStr); ampG.dn += gg.dn; ampG.lum += gg.lum; }
         }
     }
     TerrainCacheSample tc = (TerrainCacheSample)0;
@@ -928,7 +972,7 @@ void main() {
             float3 macroPert = float3(baseN.xy / max(baseN.z, 0.2) * uT.nfhStrength, 1.0);
             float3 pert = macroPert + float3(dN.xy * uT.detailStrength * (((uT.groundRockLook & 16) != 0) ? lerp(1.0, 0.45, detailW.x) : 1.0), 0.0);
             N = normalize(pert);
-            if (ampC.gully > 0.0 && ampC.gully < 2.5 && !TS_authoredMaterialsOnly && TS_colormapReady != 0) {   // cliffs: the colour map (2 m a pixel, from above) is only a broad tint; the rock scans carry the detail
+            if (((ampC.gully > 0.0 && ampC.gully < 2.5) || ampE.on) && !TS_authoredMaterialsOnly && TS_colormapReady != 0) {   // cliffs: the colour map (2 m a pixel, from above) is only a broad tint; the rock scans carry the detail
                 const float cliffTint = (1.0 - smoothstep(0.55, 0.85, abs(baseNormal.z))) * (1.0 - pureConcrete);
                 baseColor = lerp(baseColor, colormapMeanColor(v_worldPos.xy, 32.0), 0.7 * cliffTint);
             }
@@ -945,7 +989,7 @@ void main() {
             }
             else if ((TS_concreteDetail & 8) != 0)   // authored-only biome (moon): its crater rock on the steep faces, everything else stays authored
                 crApply(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS, cliffLod, crTerrainCliff(v_worldPos.xy), N, baseColor);
-            if (ampC.gully > 0.0 && !TS_authoredMaterialsOnly) { const float keep = lerp(1.0, 0.35, saturate(ampC.gully)); N = normalize(lerp(ampN0, N, keep)); baseColor = lerp(ampC0, baseColor, lerp(1.0, 0.6, saturate(ampC.gully))); }
+            if ((ampC.gully > 0.0 || ampE.on) && !TS_authoredMaterialsOnly) { const float g1 = ampE.on ? 1.0 : saturate(ampC.gully); const float keep = lerp(1.0, ampE.on ? 0.12 : 0.35, g1); N = normalize(lerp(ampN0, N, keep)); baseColor = lerp(ampC0, baseColor, lerp(1.0, ampE.on ? 0.5 : 0.6, g1)); }
             if (TERRAIN_CUT_DETAIL || (ampOff & 2u) != 0u) N = normalize(macroPert);
             dbgBaseN = baseN; dbgDN = dN;                        // CSM-BLACKOUT-RECON-1 taps
             N = normalize(lerp(N, float3(0.0, 0.0, 1.0), pureConcrete));
