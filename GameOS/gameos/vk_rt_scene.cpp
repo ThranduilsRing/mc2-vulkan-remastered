@@ -1789,7 +1789,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     // Submit one bounded strip per frame. Terrain continues to trace live until
     // the last strip of its chunk has been queued.
     const bool missionReady = mc2_hitch2::stats().missionReady.load(std::memory_order_relaxed);
-    const uint32_t groups = std::min(kSunChunkGroups - bake.firstGroup, missionReady ? kSunMissionGroups : kSunLoadGroups);
+    const uint32_t groups = std::min(kSunChunkGroups - bake.firstGroup, missionReady ? (mc2::gate::get<"MC2_TREE_STORED_SHADOW">() ? 32u : kSunMissionGroups) : kSunLoadGroups);
     const auto clear = sceneChanged ? invalidateSunChunks(s, feed.halfMap, side) : std::vector<uint32_t>{};
     if (row) row->cleared = clear.size();
     if (!bake.firstGroup) {   // between chunks: the camera may have moved on, so the nearest unbaked chunk goes first
