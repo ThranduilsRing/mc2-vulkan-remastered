@@ -7,13 +7,14 @@ namespace mc2cursor {
 
 enum class CaptureVerdict { None, Capture, XCapture };
 
-inline bool isGroundCapturer(ObjectClass objectClass, long moveType)
+// Stock MC2: only ground mechs capture. MC1's missions want vehicles too (0102: the APC takes the prison barn).
+inline bool isGroundCapturer(ObjectClass objectClass, long moveType, bool vehiclesCapture)
 {
-	return (objectClass == BATTLEMECH || objectClass == GROUNDVEHICLE) && moveType == MOVETYPE_GROUND;
+	return (objectClass == BATTLEMECH || (vehiclesCapture && objectClass == GROUNDVEHICLE)) && moveType == MOVETYPE_GROUND;
 }
 
 struct CaptureCandidate {
-	bool ground;		// BATTLEMECH or GROUNDVEHICLE with MOVETYPE_GROUND
+	bool ground;		// isGroundCapturer
 	bool blocked;		// target->getCaptureBlocker(unit) is set
 };
 

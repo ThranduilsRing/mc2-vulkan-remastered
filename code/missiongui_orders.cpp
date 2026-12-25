@@ -13,6 +13,7 @@
 #include "Gates/render_options.h"   // CursorSize scales the move marker
 #include "order_feedback.h"
 #include "cursor_selection_policy.h"
+#include "objective_script_bridge.h"
 #include "called_shot_floor.h"
 #include "game_rules.h"
 #include <algorithm>
@@ -157,7 +158,8 @@ void MissionInterfaceManager::issueAttack(GameObject& tgt, std::span<Mover* cons
 		for (Mover* pMover : recipients)
 		{
 			{
-				if (mc2cursor::isGroundCapturer(pMover->getObjectClass(), pMover->getMoveType()))
+				if (mc2cursor::isGroundCapturer(pMover->getObjectClass(), pMover->getMoveType(),
+					objective_script_bridge::missionIsScriptHeld()))
 				{
 					if ( tgt.getCaptureBlocker(pMover) )
 					{
