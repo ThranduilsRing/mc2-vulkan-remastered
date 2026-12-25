@@ -2592,7 +2592,7 @@ static void updatePropsNow(uint64_t propVbo) {
         size_t w = 0, gone = 0;
         for (size_t i = 0; i < inst.size(); ++i) {
             float canopy[3];
-            const float dx = inst[i].modelMatrix[3] - fx, dy = inst[i].modelMatrix[7] - fy;
+            const float dx = inst[i].modelMatrix[3] - fx, dy = inst[i].modelMatrix[11] + fy;   // shape space: x right, y up, z = -world y
             if (mc2PeekStaticPropTreeCanopy(inst[i].typeID, canopy) && dx * dx + dy * dy <= fr * fr) { ++gone; continue; }
             inst[w] = inst[i]; leafRecipe[w] = leafRecipe[i]; ++w;
         }
