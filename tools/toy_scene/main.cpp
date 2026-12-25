@@ -278,13 +278,14 @@ struct StockProp {
     bool load() {
         const std::string_view fileName(file);
         if (fileName.size() > 4 && fileName.substr(fileName.size() - 4) == ".glb") {   // a glb prop (lane L NVIDIA-tree comparison): the game's own override import
-            if (ImportGeometryFromFile(file, &type, false, false, true) != 0) return false;
+            if (ImportGeometryFromFile(file, &type, false, std::getenv("MC2_TOY_AUTHORED") != nullptr, true, std::getenv("MC2_TOY_YUP") != nullptr) != 0) return false;   // MC2_TOY_YUP: a Y-up glb (the Poly Haven overrides); MC2_TOY_AUTHORED: COLOR_0 reaches aRGBLight (cell trees' stored light)
         } else
         if (type.LoadBinaryCopy(file) != 0) return false;
         for (DWORD i = 0; i < type.GetNumTextures(); ++i) {
             char name[256]{};
             if (type.GetTextureName(i, name, sizeof(name)) != 0) continue;
             const auto path = (std::filesystem::path("data/tgl/128") / name).generic_string();
+            if (std::getenv("MC2_TOY_YUP")) std::printf("toy_scene texture %u = %s\n", unsigned(i), path.c_str());
             // As a mission loads a tree/building (bdactor_tree.cpp): an "a_" texture is alpha-cutout, and the TYPE records it
             // (SetTextureAlpha), which is what puts the type in the alpha-ON class and makes its RT rows cutout.
             const bool alpha = S_strnicmp(name, "a_", 2) == 0;
