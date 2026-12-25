@@ -3,6 +3,7 @@
 // the ModDeps edit. The importer itself is modkit/tools/import_game.py.
 #include <algorithm>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -50,6 +51,29 @@ inline std::string lastLine(std::string_view log) {
     while (!log.empty() && (log.back() == '\n' || log.back() == '\r' || log.back() == ' ')) log.remove_suffix(1);
     const auto cut = log.find_last_of('\n');
     return std::string(cut == std::string_view::npos ? log : log.substr(cut + 1));
+}
+enum class Sweep { Gone, Busy, NotOurs };
+// Removes modsRoot/_converting_<key>, only a real folder (no link or junction) that holds our mark file. The mark goes last, so
+// a retry after a half finished run (a dying importer still holds a file) still finds the folder to be ours.
+// Gone: no such folder is left. Busy: ours, but something is still held. NotOurs: a folder we will not touch.
+inline Sweep sweepWork(const std::filesystem::path& modsRoot, std::string_view key) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const auto work = modsRoot / (std::string("_converting_") + std::string(key));
+    const auto gone = [&] { return fs::symlink_status(work, ec).type() == fs::file_type::not_found; };
+    if (gone()) return Sweep::Gone;
+    const auto mark = work / "made-by-convert_game.txt";
+    if (fs::symlink_status(work, ec).type() != fs::file_type::directory || fs::symlink_status(mark, ec).type() != fs::file_type::regular)
+        return Sweep::NotOurs;
+    std::vector<fs::path> entries;
+    for (fs::directory_iterator i(work, ec), end; !ec && i != end; i.increment(ec))
+        if (i->path() != mark) entries.push_back(i->path());
+    for (const auto& entry : entries) fs::remove_all(entry, ec);   // a link inside is removed, never followed
+    if (entries.empty() || std::all_of(entries.begin(), entries.end(), [&](const fs::path& p) { return fs::symlink_status(p, ec).type() == fs::file_type::not_found; })) {
+        fs::remove(mark, ec);
+        fs::remove(work, ec);
+    }
+    return gone() ? Sweep::Gone : Sweep::Busy;
 }
 // ModDeps (split on "," and ";" like the game's own readers) with `id` added (on) or removed (off); the others keep their order, no double entry.
 inline std::string depsToggled(std::string_view deps, std::string_view id, bool on) {

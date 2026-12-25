@@ -1,5 +1,7 @@
 #include "doctest.h"
 #include "../../GuiRuntime/ImportModel.h"
+#include <filesystem>
+#include <fstream>
 
 // Trigger: GuiRuntime/ImportModel.h and the Mods window's import page.
 using namespace PlayerFrontEnd::importmodel;
@@ -36,3 +38,64 @@ TEST_CASE("import ModDeps toggle") {
     CHECK(depsToggled("tex;mw4_mechs", "mw4_mechs", false) == "tex");
     CHECK(depsToggled("tex;mw4_mechs", "mw4_mechs", true) == "tex,mw4_mechs");
 }
+
+namespace {
+namespace fs = std::filesystem;
+fs::path scratch(const char* name) {
+    const auto dir = fs::temp_directory_path() / (std::string("mc2_import_test_") + name);
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "mods");
+    return dir / "mods";
+}
+void put(const fs::path& p, const char* text = "x") {
+    fs::create_directories(p.parent_path());
+    std::ofstream(p, std::ios::binary) << text;
+}
+}
+
+TEST_CASE("import sweep removes only a marked work folder of its own key") {
+    const auto mods = scratch("sweep");
+    put(mods / "_converting_mw4" / "made-by-convert_game.txt");
+    put(mods / "_converting_mw4" / "mw4_mechs" / "a.bin");
+    put(mods / "_converting_mc1" / "other.txt");   // no mark: not ours
+    put(mods / "mw4_mechs" / "mod.json");           // a finished mod
+    CHECK(sweepWork(mods, "mw4") == Sweep::Gone);
+    CHECK(!fs::exists(mods / "_converting_mw4"));
+    CHECK(sweepWork(mods, "mc1") == Sweep::NotOurs);
+    CHECK(fs::exists(mods / "_converting_mc1" / "other.txt"));
+    CHECK(fs::exists(mods / "mw4_mechs" / "mod.json"));
+    CHECK(sweepWork(mods, "mw5") == Sweep::Gone);   // nothing there
+    std::error_code ec;
+    fs::remove_all(mods.parent_path(), ec);
+}
+
+TEST_CASE("import sweep never follows a link") {
+    const auto mods = scratch("link");
+    put(mods.parent_path() / "precious" / "made-by-convert_game.txt");
+    std::error_code ec;
+    fs::create_directory_symlink(mods.parent_path() / "precious", mods / "_converting_mc1", ec);
+    if (!ec) {
+        CHECK(sweepWork(mods, "mc1") == Sweep::NotOurs);
+        CHECK(fs::exists(mods.parent_path() / "precious" / "made-by-convert_game.txt"));
+    }
+    fs::remove_all(mods.parent_path(), ec);
+}
+
+#ifdef _WIN32
+TEST_CASE("import sweep keeps the mark while a file is still held") {
+    const auto mods = scratch("busy");
+    put(mods / "_converting_mw4" / "made-by-convert_game.txt");
+    put(mods / "_converting_mw4" / "a.bin");
+    {
+        std::ofstream held(mods / "_converting_mw4" / "z.bin", std::ios::binary);   // the dying importer's open file
+        held << "x";
+        CHECK(sweepWork(mods, "mw4") == Sweep::Busy);
+        CHECK(fs::exists(mods / "_converting_mw4" / "made-by-convert_game.txt"));
+        CHECK(sweepWork(mods, "mw4") == Sweep::Busy);   // the retry still sees it as ours
+    }
+    CHECK(sweepWork(mods, "mw4") == Sweep::Gone);
+    std::error_code ec;
+    fs::remove_all(mods.parent_path(), ec);
+}
+#endif
