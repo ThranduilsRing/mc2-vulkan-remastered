@@ -1,6 +1,7 @@
 #pragma once
 namespace mc2::platform {
 void PickSaveFile(const char* startDirectory, void (*picked)(const char* path));
+void PickFolder(const char* startDirectory, void (*picked)(const char* path));
 // Legacy callers pass SDK button/icon values; the implementation translates to SDL.
 int ShowDialog(const char* text, const char* title, unsigned type);
 // Bounded fatal UI, including hiding this process's fullscreen windows on Windows.
