@@ -258,7 +258,7 @@ template <class S>
 void featureFamily(JsonWriter& j, const DeviceCaps& c, VkPhysicalDevice pd, std::string_view family, FeatureFamily f, VkStructureType sType,
                    std::initializer_list<std::pair<const char*, VkBool32 S::*>> fields) {
     j.beginObject(family);
-    const bool avail = (f.ext && c.hasExtension(f.ext)) || (f.promotedApi && c.deviceApi >= f.promotedApi);
+    const bool avail = (f.ext && c.hasExtension(f.ext)) || (f.promotedApi && c.usableApi() >= f.promotedApi);
     j.boolean("queried", avail);
     if (avail) {
         S s{};
