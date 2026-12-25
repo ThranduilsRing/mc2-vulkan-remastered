@@ -69,6 +69,7 @@
 #include "Gates/own/MC2_TREE_REF_RAY.h"
 #include "Gates/own/MC2_TREE_STORED_SHADOW.h"
 #include "Gates/own/MC2_TREE_STORED_TILE.h"
+#include "Gates/own/MC2_TREE_STORED_TILE.h"
 
 namespace mc2vk::rt::scene {
 
