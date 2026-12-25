@@ -160,6 +160,7 @@ class Screen final : public LogisticsScreen
 public:
 	Screen( std::string name, Page page, bool lost ) : name_( std::move( name ) ), page_( std::move( page ) ), home_( page_ ), lost_( lost ) {}
 	bool settles() const { return page_.salvage; }
+	static void forgetFilm() { seenFilm_.clear(); }   // a new campaign shows its operation film again
 
 	void begin() override
 	{
@@ -1384,6 +1385,7 @@ bool settles( const LogisticsScreen* page ) { return page && static_cast<const S
 void grantStart()
 {
 	auto* ld = LogisticsData::instance;
+	Screen::forgetFilm();
 	if ( ld && !MPlayer ) ld->giveStartParts();
 	const std::string path = std::string( kDir ) + "start.fit";
 	FitReader f;

@@ -15,6 +15,7 @@
 #include "net/runtime.h"
 #include "../mclib/script_music.h"
 #include "missiongui.h"
+#include "objective_script_bridge.h"
 #include "mission_init_frame.h"
 #include "static_prop_prewarm.h"
 #include "spawn_tree_clear.h"
@@ -916,6 +917,23 @@ void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 			for (long slot = 0; slot < MAX_MOVERGROUP_COUNT_START; slot++)
 				if (groupMates[slot] > 0 && groupMates[slot] <= numParts && parts[groupMates[slot]].objectWID && parts[groupMates[slot]].commanderID == 0)
 					ObjectManager->setPartId(ObjectManager->getByWatchID(parts[groupMates[slot]].objectWID), 0, g, slot);
+		}
+	}
+
+	// MC1 (script-held objectives): a unit of the player's side that the file sets inactive (the Raven of 0103) waits for its script like
+	// a link-up unit: no bar slot, selection, map dot or sensor ring until setobjectActive joins it (Mover::setAwake). 0102's APC is
+	// woken by its script in the first second. No MC2 mission has such a part (all stock, compat and MCO missions checked).
+	if (objective_script_bridge::missionIsScriptHeld()) {
+		for (long i = 1; i <= numParts; i++) {
+			if (parts[i].commanderID != 0 || parts[i].active || parts[i].destroyed || !parts[i].objectWID)
+				continue;
+			auto* mover = static_cast<MoverPtr>(ObjectManager->getByWatchID(parts[i].objectWID));
+			if (!mover || !mover->getExists() || mover->getCommanderId() != Commander::home->getId())
+				continue;
+			mover->setStatus(OBJECT_STATUS_SHUTDOWN);
+			if (mover->sensorSystem)
+				mover->sensorSystem->broken = true;
+			mover->setOnGUI(false);
 		}
 	}
 
