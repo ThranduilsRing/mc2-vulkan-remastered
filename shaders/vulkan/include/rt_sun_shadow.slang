@@ -271,7 +271,7 @@ float rtSunVisibilityRing(SunRing g, float floorFactor, float ceiling) {
 }
 // Movers (mechs, vehicles) cast a SHARP shadow: one hard ray along the true sun direction, no jitter, no penumbra (owner 11-28). Static props keep the
 // soft penumbra above. Visibility of the receiver for the masks asked: the penumbra rays of the static props, the single ray of the movers.
-#ifndef MC2_RT_SUN_BAKE
+#if !defined(MC2_RT_SUN_BAKE) || defined(MC2_RT_TREE_STORE)   // FOLIAGE-LAB S: the stored tree shadow bake traces the tree casters too
 #include "tree_sway.slang"
 #include "rt_tree_tet.slang"
 
@@ -327,6 +327,8 @@ float rtSunTreeVisibilityLeaves(float3 origin, float3 dir, float rayEnd) {
     }
     return query.CommittedStatus() == COMMITTED_NOTHING ? 1.0 : 0.0;
 }
+#endif
+#ifndef MC2_RT_SUN_BAKE
 
 float rtSunTreeWeight(float2 xy, float maskTexel) {
     float footprint = max(length(ddx(xy)), length(ddy(xy)));

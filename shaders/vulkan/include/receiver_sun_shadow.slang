@@ -60,6 +60,13 @@ static const uint kTerrainSunCells = kTerrainSunIntervals * kTerrainSunIntervals
 uint terrainSunCellBase(uint chunks, uint chunk) {
     return kTerrainSunHeader + chunks + chunk * kTerrainSunCells;
 }
+// FOLIAGE-LAB S (stored tree shadow), same layout as rt_terrain_sun_cache.slang: flags, then packed bytes per chunk after the scratch chunk.
+uint terrainSunShareFlagBase(uint chunks) {
+    return terrainSunCellBase(chunks, chunks) + (kTerrainSunIntervals + 1u) * (kTerrainSunIntervals + 1u);
+}
+uint terrainSunShareBase(uint chunks, uint chunk) {
+    return terrainSunShareFlagBase(chunks) + chunks + chunk * (kTerrainSunIntervals * kTerrainSunIntervals / 4u);
+}
 
 // Cell word (one load answers the cache): bit 0 the cell may be answered from the cache (its dilated 4x4 samples all lit or all shadowed and
 // its heights are representable), bit 1 lit, bits 2..16 the floor and bits 17..31 the ceiling of the cell's corner heights in 1/8 wu above
@@ -424,6 +431,30 @@ float rtSunTreeShadow(float3 worldPos, float3 N, float rayEnd) {
 
 #ifdef MC2_TERRAIN_RT_TREE_RECEIVER
 [[vk::binding(22, 0)]] Sampler2D<float4> treeFreeGroundMask;
+// FOLIAGE-LAB S: the stored tree share (rt_terrain_sun_bake.comp pass 2), bilinear over the 2.5 wu cells; -1 = not stored here (trace live).
+float terrainShareAt(uint chunks, uint chunk, int2 ij) {
+    ij = clamp(ij, int2(0), int2(int(kTerrainSunIntervals) - 1));
+    uint w = terrainSun[terrainSunShareBase(chunks, chunk) + uint(ij.x) / 4u + uint(ij.y) * (kTerrainSunIntervals / 4u)];
+    return float((w >> (8u * (uint(ij.x) & 3u))) & 255u) * (1.0 / 255.0);
+}
+float terrainTreeShare(float3 world) {
+    if (bufLength(terrainSun) <= int(kTerrainSunHeader)) return -1.0;
+    float3 sun = normalize(moverFrame.sun.xyz);
+    if (any(asuint(moverFrame.sun) != uint4(terrainSun[2], terrainSun[3], terrainSun[4], terrainSun[5]))) return -1.0;
+    uint side = terrainSun[1], chunks = side * side;
+    if (bufLength(terrainSun) <= int(terrainSunShareBase(chunks, chunks - 1u))) return -1.0;
+    float2 p = (float2(world.x, -world.y) + asfloat(terrainSun[0])) / kTerrainSunChunkWorld;
+    if (any(p < float2(0.0)) || any(p >= float2(float(side)))) return -1.0;
+    uint2 cxy = uint2(p);
+    uint chunk = cxy.x + side * cxy.y;
+    if (terrainSun[terrainSunShareFlagBase(chunks) + chunk] == 0u) return -1.0;
+    float2 q = frac(p) * float(kTerrainSunIntervals) - 0.5;
+    int2 i0 = int2(floor(q));
+    float2 f = q - float2(i0);
+    float a = terrainShareAt(chunks, chunk, i0), b = terrainShareAt(chunks, chunk, i0 + int2(1, 0));
+    float c = terrainShareAt(chunks, chunk, i0 + int2(0, 1)), d = terrainShareAt(chunks, chunk, i0 + int2(1, 1));
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
 float rtSunTerrainTreeShadow(float3 worldPos, float3 N, float baked, float weight) {
     float span = 128.0 * float(max(uT.mapSide - 1, 1));
     float2 uv = float2(worldPos.x + uT.halfMap, uT.halfMap - worldPos.y) / span;
@@ -433,7 +464,10 @@ float rtSunTerrainTreeShadow(float3 worldPos, float3 N, float baked, float weigh
     if (any(uv < float2(0.0)) || any(uv > float2(1.0))) return baked;
     float terrainAndProps = lerp(sunShadowFloor(0.4), 1.0, treeFreeGroundMask.SampleGrad(uv, uvDx, uvDy).r);
     float nearShadow = terrainAndProps;
-    if (terrainAndProps > sunShadowFloor(0.4)) {
+    float stored = terrainTreeShare(worldPos);   // FOLIAGE-LAB S: the share of sun through the real leaves, traced once per map
+    if (stored >= 0.0) {
+        nearShadow = min(terrainAndProps, lerp(sunShadowFloor(0.4), 1.0, stored));
+    } else if (terrainAndProps > sunShadowFloor(0.4)) {
         float3 sun = normalize(moverFrame.sun.xyz);
         float rayEnd = max(512.0, 2.0 * span / max(length(sun.xy), 0.01));
         // Exact: a ray above the tallest tree top (sway included) cannot hit a tree.

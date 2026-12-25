@@ -1,5 +1,6 @@
 #define MC2_SUN_TLAS_SET 0
 #define MC2_RT_SUN_BAKE
+#define MC2_RT_TREE_STORE   // FOLIAGE-LAB S: pass 2 traces the tree leaves
 #include "include/retain_bindings.slang"
 #include "include/rt_sun_shadow.slang"
 
@@ -68,6 +69,34 @@ void bakeCell(uint2 ij) {
     terrainSun[cells + ij.x + ij.y * kTerrainSunIntervals] = word;
 }
 
+
+// FOLIAGE-LAB S, pass 2: the stored tree shadow. One thread = four neighbouring cells of one row of the chunk (one packed word); each cell is the
+// mean over the sun's disc (16 rays) of the tree-only visibility (real leaf cards, sunTreesPresent bit 0 / the stand-in proxies), 0..255.
+void traceShare(uint2 xy) {
+    if (xy.x >= kTerrainSunIntervals / 4u || xy.y >= kTerrainSunIntervals) return;
+    uint chunks = pc.side * pc.side;
+    uint2 chunkXY = uint2(pc.chunk % pc.side, pc.chunk / pc.side);
+    float span = 128.0 * float(max(pc.mapSide - 1, 1));
+    float3 sun = normalize(pc.sun.xyz);
+    uint word = 0u;
+    for (uint c = 0u; c < 4u; ++c) {
+        float2 cell = float2(float(xy.x * 4u + c) + 0.5, float(xy.y) + 0.5);
+        float2 grid = (float2(chunkXY) + cell / float(kTerrainSunIntervals)) * (kTerrainSunChunkWorld / 128.0);
+        float h = receiverHeight(grid);
+        float2 dh = float2(receiverHeight(grid + float2(0.125, 0.0)) - receiverHeight(grid - float2(0.125, 0.0)),
+                           receiverHeight(grid + float2(0.0, 0.125)) - receiverHeight(grid - float2(0.0, 0.125)));
+        float3 normal = normalize(float3(-dh.x, dh.y, 32.0));
+        float3 world = float3((grid * 128.0 - pc.halfMap) * float2(1.0, -1.0), h);
+        SunRing ring = rtSunRing(world, normal, pc.sun.xyz, 0.0, pc.sun.w);
+        float rayEnd = max(512.0, 2.0 * span / max(length(sun.xy), 0.01));
+        if (sun.z > 0.01) rayEnd = min(rayEnd, max(0.5, (sunParams.sunMaxTreeTopZ + 1.0 - ring.origin.z) / sun.z));
+        float v = 0.0;
+        for (int k = 0; k < kSunRays; ++k) v += rtSunTreeVisibility(ring.origin, rtSunRayDir(ring, kSunRayOrder[k]), rayEnd);
+        word |= uint(clamp(v / float(kSunRays), 0.0, 1.0) * 255.0 + 0.5) << (8u * c);
+    }
+    terrainSun[terrainSunShareBase(chunks, pc.chunk) + xy.x + xy.y * (kTerrainSunIntervals / 4u)] = word;
+}
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void main(uint3 dispatchID : SV_DispatchThreadID) {
@@ -78,6 +107,7 @@ void main(uint3 dispatchID : SV_DispatchThreadID) {
         unused.TraceRayInline(sunMoverTlas, RAY_FLAG_NONE, 0u, ray);
     }
     uint2 xy = dispatchID.xy + uint2(0, pc.firstRow);
+    if (pc.pass == 2u) { traceShare(xy); return; }
     if (pc.pass == 1u) {
         if (all(xy < uint2(kTerrainSunIntervals))) bakeCell(xy);
         return;

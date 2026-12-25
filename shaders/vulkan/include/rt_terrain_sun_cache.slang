@@ -20,6 +20,14 @@ uint terrainSunCellBase(uint chunks, uint chunk) {
 uint terrainSunScratchBase(uint chunks) {
     return terrainSunCellBase(chunks, chunks);
 }
+// FOLIAGE-LAB S (stored tree shadow): after the scratch chunk, one flag word per chunk (1 = the chunk's tree share is stored), then per chunk
+// kTerrainSunCells bytes (the share of sun that reaches the cell through the real tree leaves, 0..255), packed four per word along x.
+uint terrainSunShareFlagBase(uint chunks) {
+    return terrainSunScratchBase(chunks) + (kTerrainSunIntervals + 1u) * (kTerrainSunIntervals + 1u);
+}
+uint terrainSunShareBase(uint chunks, uint chunk) {
+    return terrainSunShareFlagBase(chunks) + chunks + chunk * (kTerrainSunIntervals * kTerrainSunIntervals / 4u);
+}
 
 // Cell word (one load answers the cache): bit 0 the cell may be answered from the cache (its dilated 4x4 samples all lit or all shadowed and
 // its heights are representable), bit 1 lit, bits 2..16 the floor and bits 17..31 the ceiling of the cell's corner heights in 1/8 wu above
