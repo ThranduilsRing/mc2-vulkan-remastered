@@ -76,6 +76,8 @@
 #include "Gates/own/MC2_TREE_FINE_MILLI.h"
 #include "Gates/own/MC2_TREE_FINE_CX.h"
 #include "Gates/own/MC2_TREE_FINE_CY.h"
+#include "Gates/own/MC2_TREE_FINE_SIZE.h"
+#include "Gates/own/MC2_TREE_FINE_PASSES.h"
 
 namespace mc2vk::rt::scene {
 
@@ -141,7 +143,10 @@ struct TerrainSunBake {
     uint64_t asyncValue = 0;   // timeline value of the job in flight (0 = none)
     uint32_t asyncChunk = 0, asyncG = 0;
     bool asyncLast = false, asyncStale = false, asyncFine = false;
-    uint32_t fineGroup = 0;   // dense fine patch: row groups done
+    uint32_t fineGroup = 0;   // dense fine patch: row groups done (over all ray passes)
+    uint32_t tileG = 1;   // THE LIMITER: row groups per async tree-bake submit; starts at one (8 rows) and follows the measured GPU time
+    double maxMs = 0.0, sumMs = 0.0;
+    uint32_t subs = 0, overs = 0;
     bool fineDone = false;
     std::chrono::steady_clock::time_point fineT0{};
     std::chrono::steady_clock::time_point shareT0{};
@@ -1694,7 +1699,7 @@ static void sortSunOrder(TerrainSunBake& bake, const Mc2TerrainTier1Feed& feed, 
 static uint32_t fineSideCells() {
     const int milli = mc2::gate::get<"MC2_TREE_FINE_MILLI">();
     if (milli <= 0 || !mc2::gate::get<"MC2_TREE_STORED_SHADOW">()) return 0;
-    return static_cast<uint32_t>(std::lround(1500.0 * 1000.0 / milli) / 32) * 32;
+    return static_cast<uint32_t>(std::lround(static_cast<double>(std::max(64, mc2::gate::get<"MC2_TREE_FINE_SIZE">())) * 1000.0 / milli) / 32) * 32;
 }
 
 // FOLIAGE-LAB S: an async share job reads the TLAS, the heights and the visibility buffer; nothing it reads may be retired under it.
@@ -2002,10 +2007,24 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     if (mc2::gate::get<"MC2_TREE_STORED_SHADOW">()) shareDiskStep(*ctx, bake, s, feed, direction, count);
     if (bake.asyncValue && ctx->asyncComputeCompleted() >= bake.asyncValue) {   // the async job finished: later graphics work waits on it
         ctx->graphicsWaitAsyncCompute(bake.asyncValue);
+        {   // THE LIMITER (every tree bake submit goes through here): measured GPU time sets the next tile; over 50 ms halves it, the target is 15 ms
+            const double ms = ctx->asyncComputeGpuMs(bake.asyncValue);
+            if (ms >= 0.0) {
+                ++bake.subs; bake.sumMs += ms;
+                if (ms > bake.maxMs) {
+                    bake.maxMs = ms;
+                    if (ms > 20.0) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake longest submit {:.1f} ms (tile {} groups, submit {})", ms, bake.asyncG, bake.subs);
+                }
+                if (ms > 50.0) { ++bake.overs; bake.tileG = std::max(1u, bake.asyncG / 2); }
+                else if (ms < 15.0) bake.tileG = std::min(64u, std::max(bake.asyncG + 1, static_cast<uint32_t>(bake.asyncG * std::min(2.0, 15.0 / std::max(ms, 0.5)))));
+                else bake.tileG = std::max(1u, std::min(bake.tileG, static_cast<uint32_t>(bake.asyncG * 15.0 / ms)));
+            }
+        }
         bake.asyncValue = 0;
         if (bake.asyncFine) {
             bake.fineGroup += bake.asyncG;
             if (bake.asyncLast) {
+                MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake limiter: {} submits, mean {:.2f} ms, longest {:.1f} ms, {} over 50 ms, final tile {} groups", bake.subs, bake.subs ? bake.sumMs / bake.subs : 0.0, bake.maxMs, bake.overs, bake.tileG);
                 bake.fineDone = true;
                 MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "fine tree share patch done on the async queue: {} cells a side, {:.0f} ms", fineSideCells(),
                           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - bake.fineT0).count());
@@ -2017,6 +2036,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
                 bake.shareDirty[bake.asyncChunk] = 0;
                 bake.shareChunk = 0xFFFFFFFFu;
                 bake.shareGroup = 0;
+                if (bake.shareChunk == 0xFFFFFFFFu || true) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake limiter: {} submits, mean {:.2f} ms, longest {:.1f} ms, {} over 50 ms, tile {} groups", bake.subs, bake.subs ? bake.sumMs / bake.subs : 0.0, bake.maxMs, bake.overs, bake.tileG);
                 MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share chunk={} of {} done on the async queue, {:.0f} ms since the first tile", bake.asyncChunk, count,
                           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - bake.shareT0).count());
             }
@@ -2073,8 +2093,9 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     }
     constexpr uint32_t kShareGroups = kSunCellGroups;
     const bool shareAsync = shareGate && ctx->asyncComputeAvailable();
+    if (shareGate && !shareAsync) { static bool once = false; if (!once) { once = true; MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share tracing needs the async compute queue (MC2_ASYNC_COMPUTE and a compute-only family): not tracing"); } }
     const uint32_t shareTile = missionReady ? static_cast<uint32_t>(std::clamp(mc2::gate::get<"MC2_TREE_STORED_TILE">(), 1, 128)) : 32u;
-    const uint32_t shareG = shareCur == 0xFFFFFFFFu || shareAsync ? 0u : std::min(kShareGroups - bake.shareGroup, missionReady ? static_cast<uint32_t>(std::clamp(mc2::gate::get<"MC2_TREE_STORED_TILE">(), 1, 128)) : 32u);
+    const uint32_t shareG = true ? 0u : std::min(kShareGroups - bake.shareGroup, missionReady ? static_cast<uint32_t>(std::clamp(mc2::gate::get<"MC2_TREE_STORED_TILE">(), 1, 128)) : 32u);
     const uint32_t shareRow0 = bake.shareGroup * 8;
     const bool shareDone = shareG != 0 && bake.shareGroup + shareG == kShareGroups;
     if (row) row->cleared = clear.size();
@@ -2099,16 +2120,21 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
         as.set.writeBuffer(dev, 14, heights);
         as.set.writeBuffer(dev, 15, fineHeights ? fineHeights : heights);
         const uint32_t fineN = fineSideCells();
-        const uint32_t totalGroups = fineTurn ? fineN / 8 : kShareGroups;
+        const uint32_t finePasses = static_cast<uint32_t>(std::clamp(mc2::gate::get<"MC2_TREE_FINE_PASSES">(), 1, 16));
+        const uint32_t groupsPerPass = fineTurn ? fineN / 8 : kShareGroups;
+        const uint32_t totalGroups = fineTurn ? groupsPerPass * finePasses : kShareGroups;
         const uint32_t doneGroups = fineTurn ? bake.fineGroup : bake.shareGroup;
-        const uint32_t g = std::min(totalGroups - doneGroups, shareTile);
+        const uint32_t passIdx = fineTurn ? doneGroups / groupsPerPass : 0u;
+        const uint32_t inPass = doneGroups - passIdx * groupsPerPass;
+        const uint32_t g = std::min(groupsPerPass - inPass, bake.tileG);   // never across a ray pass
         const bool last = doneGroups + g == totalGroups;
-        const uint32_t chunk = fineTurn ? 0u : shareCur, row0 = doneGroups * 8;
+        const uint32_t chunk = fineTurn ? (passIdx | (finePasses << 8)) : shareCur, row0 = inPass * 8;
         const uint32_t fineWord = kSunHeaderWords + count * (1u + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples + count + count * kSunChunkCells / 4;
         const uint32_t flagWord = fineTurn ? fineWord : kSunHeaderWords + count * (1u + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples + chunk;
         const bool firstFine = fineTurn && bake.fineGroup == 0;
-        const float fineHeader[4] = {feed.halfMap + static_cast<float>(mc2::gate::get<"MC2_TREE_FINE_CX">()) - 750.0f,
-                                     feed.halfMap - static_cast<float>(mc2::gate::get<"MC2_TREE_FINE_CY">()) - 750.0f,
+        (void)shareTile;
+        const float fineHeader[4] = {feed.halfMap + static_cast<float>(mc2::gate::get<"MC2_TREE_FINE_CX">()) - 0.5f * static_cast<float>(fineN) * (static_cast<float>(mc2::gate::get<"MC2_TREE_FINE_MILLI">()) * 0.001f),
+                                     feed.halfMap - static_cast<float>(mc2::gate::get<"MC2_TREE_FINE_CY">()) - 0.5f * static_cast<float>(fineN) * (static_cast<float>(mc2::gate::get<"MC2_TREE_FINE_MILLI">()) * 0.001f),
                                      static_cast<float>(mc2::gate::get<"MC2_TREE_FINE_MILLI">()) * 0.001f, 0.0f};
         const uint32_t fineHeaderN = fineN;
         SunChunkPush ap{{sun[0], sun[1], sun[2], sun[3]}, feed.halfMap, std::clamp(feed.visualDisplaceFar, 0.0f, 1.0f),

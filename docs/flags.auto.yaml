@@ -3011,6 +3011,20 @@ flags:
     owner: props
     doc: "FOLIAGE-LAB S: cell size in thousandths of a wu of the dense fine tree-shadow patch (1250, 625); 0 = off. Needs MC2_TREE_STORED_SHADOW and MC2_ASYNC_COMPUTE."
     verified: true
+  - name: MC2_TREE_FINE_PASSES
+    kind: Int
+    default: 1
+    rule: Std
+    owner: props
+    doc: "FOLIAGE-LAB S: ray passes of the fine patch, 32 rays each, averaged (reference quality: 4+)."
+    verified: true
+  - name: MC2_TREE_FINE_SIZE
+    kind: Int
+    default: 1500
+    rule: Std
+    owner: props
+    doc: "FOLIAGE-LAB S: side in wu of the dense fine tree-shadow patch (default 1500)."
+    verified: true
   - name: MC2_TREE_HIDE
     kind: String
     default: ""

@@ -502,18 +502,6 @@ float rtSunTerrainTreeShadow(float3 worldPos, float3 N, float baked, float weigh
         nearShadow = min(terrainAndProps, lerp(sunShadowFloor(0.4), 1.0, stored));
     } else if (terrainAndProps > sunShadowFloor(0.4) && (sunParams.sunTreesPresent & 8u) == 0u) {   // bit 3: stored mode, an untraced chunk shows no tree shadow instead of tracing
         float3 sun = normalize(moverFrame.sun.xyz);
-        float tanR = rtSunRadiusTan();
-        if (tanR > 0.0) {   // FOLIAGE-LAB S: the reference over the sun disc: 48 rays, golden angle, no noise
-            float3 o = worldPos + N * 0.5;
-            float vis = 0.0;
-            for (int k = 0; k < 48; ++k) {
-                float3 d = rtSunDiscDir(sun, tanR, k, 48);
-                float re = max(512.0, 2.0 * span / max(length(d.xy), 0.01));
-                if (d.z > 0.01) re = min(re, max(0.5, (sunParams.sunMaxTreeTopZ + 1.0 - o.z) / d.z));
-                vis += rtSunTreeVisibility(o, d, re);
-            }
-            return lerp(baked, lerp(min(terrainAndProps, lerp(sunShadowFloor(0.4), 1.0, vis * (1.0 / 48.0))), 1.0, smoothstep(0.0, TERRAIN_WATER_SHADOW_DEPTH, uT.shorelineWaterElev - worldPos.z)), weight);
-        }
         float rayEnd = max(512.0, 2.0 * span / max(length(sun.xy), 0.01));
         // Exact: a ray above the tallest tree top (sway included) cannot hit a tree.
         if (sun.z > 0.01) rayEnd = min(rayEnd, max(0.5, (sunParams.sunMaxTreeTopZ + 1.0 - (worldPos.z + N.z * 0.5)) / sun.z));

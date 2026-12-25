@@ -133,6 +133,7 @@ public:
     bool asyncComputeAvailable() const { return asyncQueue_ != VK_NULL_HANDLE; }
     uint32_t asyncComputeFamily() const { return asyncFamily_; }
     uint64_t submitAsyncCompute(const std::function<bool(VkCommandBuffer)>& record);
+    double asyncComputeGpuMs(uint64_t value) const;   // GPU time of a finished job (two timestamps around it), -1 when unknown
     uint64_t asyncComputeCompleted() const;
     bool waitAsyncCompute(uint64_t value, uint64_t timeoutNs) const;
     void graphicsWaitAsyncCompute(uint64_t value) const;
@@ -347,6 +348,8 @@ private:
     VkCommandPool    asyncPool_         = VK_NULL_HANDLE;
     static constexpr uint32_t kAsyncSlots = 3;
     VkCommandBuffer  asyncCbs_[kAsyncSlots]{};
+    VkQueryPool      asyncQueries_ = VK_NULL_HANDLE;   // 2 timestamps per slot
+    float            asyncTickNs_ = 0.0f;
     uint64_t         asyncSlotValue_[kAsyncSlots]{};
     uint64_t         asyncCounter_ = 0;
     VkQueue          presentQueue_      = VK_NULL_HANDLE;
