@@ -102,6 +102,7 @@ struct ChunkScene {
     RTCScene scene = nullptr; Cutout cut; std::vector<float> vo, vc; std::vector<uint32_t> io, ic; uint64_t tris = 0;
 };
 static RTCDevice dev;
+static bool gNoAlpha = false;   // TSB_NOALPHA=1: every leaf triangle opaque (diagnosis only)
 static float alphaAt(const Plane& p, float s, float t) {
     const float u = s * static_cast<float>(p.w) - 0.5f, v = t * static_cast<float>(p.h) - 0.5f;
     const float fu = std::floor(u), fv = std::floor(v);
@@ -114,7 +115,7 @@ static void cutoutFilter(const RTCFilterFunctionNArguments* args) {
     const Cutout* c = static_cast<const Cutout*>(args->geometryUserPtr);
     const RTCHit* h = reinterpret_cast<const RTCHit*>(args->hit);
     const uint32_t id = h->primID; const Geo& g = *c->geoPtr[c->geo[id]];
-    if (g.plane < 0) return;
+    if (g.plane < 0 || gNoAlpha) return;
     const float* uv = &c->uv[6 * static_cast<size_t>(id)];
     const float b0 = 1.0f - h->u - h->v;
     const float u = uv[0] * b0 + uv[2] * h->u + uv[4] * h->v, v = uv[1] * b0 + uv[3] * h->u + uv[5] * h->v;
@@ -168,7 +169,7 @@ static void buildScene(ChunkScene& cs, const std::vector<int>& use) {
         RTCGeometry g = rtcNewGeometry(dev, RTC_GEOMETRY_TYPE_TRIANGLE);
         rtcSetSharedGeometryBuffer(g, RTC_BUFFER_TYPE_VERTEX, 0, RTC_FORMAT_FLOAT3, v.data(), 0, 16, v.size() / 4);
         rtcSetSharedGeometryBuffer(g, RTC_BUFFER_TYPE_INDEX, 0, RTC_FORMAT_UINT3, ix.data(), 0, 12, ix.size() / 3);
-        if (filter) { rtcSetGeometryUserData(g, &cs.cut); rtcSetGeometryOccludedFilterFunction(g, cutoutFilter); }
+        if (filter) { rtcSetGeometryUserData(g, &cs.cut); rtcSetGeometryOccludedFilterFunction(g, cutoutFilter); rtcSetGeometryIntersectFilterFunction(g, cutoutFilter); }
         rtcCommitGeometry(g); rtcAttachGeometry(cs.scene, g); rtcReleaseGeometry(g);
     };
     if (!cs.vo.empty()) cs.vo.insert(cs.vo.end(), 4, 0.0f);   // Embree reads one float past the last vertex
@@ -223,7 +224,9 @@ int main(int argc, char** argv) {
     const auto t0 = std::chrono::steady_clock::now();
     auto secs = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
     if (!load(argv[1])) { std::fprintf(stderr, "scene dump unreadable\n"); return 3; }
-    if (const char* sw = std::getenv("TSB_SWAY")) swayT = static_cast<float>(std::atof(sw));   // seconds of the tree sway (the dump holds the game's own)
+    gNoAlpha = std::getenv("TSB_NOALPHA") != nullptr;
+    swayT = 0.0f;   // trees at rest: the same file on every run (the game's clock is not baked in); TSB_SWAY=seconds only for experiments
+    if (const char* sw = std::getenv("TSB_SWAY")) swayT = static_cast<float>(std::atof(sw));
     for (float h : heights) minGround = std::min(minGround, h);
     const float sl = std::sqrt(sunIn[0] * sunIn[0] + sunIn[1] * sunIn[1] + sunIn[2] * sunIn[2]);
     for (int i = 0; i < 3; ++i) sunDir[i] = sunIn[i] / sl;
@@ -268,6 +271,40 @@ int main(int argc, char** argv) {
         std::vector<uint32_t> tl; for (uint32_t i = 0; i < tile.size(); ++i) if (tile[i]) tl.push_back(i);
         if (use.empty() || tl.empty()) { std::printf("chunk %u: no trees reach it (%zu instances), %.2fs\n", c, use.size(), secs() - tc); continue; }
         ChunkScene cs; buildScene(cs, use);
+        if (const char* pr = std::getenv("TSB_PROBE")) {   // "chunk:px,py;px,py": the 32 rays of single coarse cells against this chunk's scene and against every tree
+            int pc = 0; if (std::sscanf(pr, "%d:", &pc) == 1 && pc == static_cast<int>(c)) {
+                std::vector<int> all; for (size_t i = 0; i < insts.size(); ++i) all.push_back(static_cast<int>(i));
+                ChunkScene full; buildScene(full, all);
+                for (const char* q = std::strchr(pr, ':'); q && *q; q = std::strchr(q + 1, ';')) {
+                    int px, py; if (std::sscanf(q + 1, "%d,%d", &px, &py) != 2) continue;
+                    const float gx = (static_cast<float>(c % side) + (px + 0.5f) / 1024.0f) * (kChunkWorld / 128.0f), gy = (static_cast<float>(c / side) + (py + 0.5f) / 1024.0f) * (kChunkWorld / 128.0f);
+                    const V3 n = cellNormal(gx, gy);
+                    int hitsChunk = 0, hitsFull = 0; float t0h = -1; int inst0 = -1;
+                    for (int k = 0; k < Ktot; ++k) {
+                        hitsChunk += treeRay(cs.scene, gx, gy, kTexel, k, Ktot, n, span) == 0.0f;
+                        hitsFull += treeRay(full.scene, gx, gy, kTexel, k, Ktot, n, span) == 0.0f;
+                    }
+                    std::printf("probe cell (%d,%d) ground z %.1f: rays blocked of %d: chunk scene %d, all trees %d; (chunk %zu of %zu trees in scene)\n", px, py, receiverHeight(gx, gy), Ktot, hitsChunk, hitsFull, use.size(), insts.size());
+                    (void)t0h; (void)inst0;
+                    {   // which tree boxes does the middle ray of this cell cross?
+                        const V3 d = discDir(0, Ktot); const V3 o = V3{gx * 128.0f - halfMap, -(gy * 128.0f - halfMap), receiverHeight(gx, gy)};
+                        int shown = 0;
+                        for (size_t i = 0; i < insts.size() && shown < 6; ++i) {
+                            const Inst& in = insts[i]; float t0 = 0.5f, t1 = 3000.0f; bool ok = true;
+                            const float oo[3] = {o.x, o.y, o.z}, dd[3] = {d.x, d.y, d.z};
+                            for (int a = 0; a < 3 && ok; ++a) {
+                                if (std::fabs(dd[a]) < 1e-9f) { ok = oo[a] >= in.bmin[a] && oo[a] <= in.bmax[a]; continue; }
+                                float ta = (in.bmin[a] - oo[a]) / dd[a], tb = (in.bmax[a] - oo[a]) / dd[a]; if (ta > tb) std::swap(ta, tb);
+                                t0 = std::max(t0, ta); t1 = std::min(t1, tb); ok = t0 <= t1;
+                            }
+                            if (ok) { size_t tr = 0; for (auto& g : types[in.type].geos) tr += g.tri.size() / 15;
+                                std::printf("   box crossed: instance %zu type %d (%zu tris, %zu geos) at t=%.0f..%.0f, box z %.0f..%.0f\n", i, in.type, tr, types[in.type].geos.size(), t0, t1, in.bmin[2], in.bmax[2]); ++shown; }
+                        }
+                    }
+                }
+                freeScene(full);
+            }
+        }
         const double tb = secs() - tc;
         const float cx = static_cast<float>(c % side), cy = static_cast<float>(c / side);
         uint8_t* cb = &coarse[static_cast<size_t>(c) * kCells * kCells];
