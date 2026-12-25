@@ -27,6 +27,7 @@ MissionResults.cpp			: Implementation of the MissionResults component.
 #include"../GuiRuntime/GuiRuntime.h"   // GetDisplaySize (MECH-ICON-BLANK-1 gui bridge)
 #include"../GameOS/gameos/gos_dev_shell.h"   // RESULTS-CAPTURE-1
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <utility>
 #include "Gates/gate.h"
@@ -189,7 +190,8 @@ void MissionResults::end()
 			existing.init( savePath, saved.c_str(), ".fit" );
 			FitIniFile old;
 			char buf[256] = {};
-			if ( old.open( existing ) == NO_ERR && old.seekBlock( "General" ) == NO_ERR )
+			owner.present = std::filesystem::exists( static_cast<const char*>( existing ) );
+			if ( owner.present && old.open( existing ) == NO_ERR && old.seekBlock( "General" ) == NO_ERR )
 			{
 				if ( old.readIdString( "CampaignFile", buf, 255 ) == NO_ERR ) owner.campaign = buf;
 				buf[0] = 0;
