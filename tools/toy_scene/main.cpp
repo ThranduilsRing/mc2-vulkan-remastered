@@ -24,6 +24,10 @@
 #include "vulkan_water_island.h"
 #include "visual_tuning_profile.h"
 #include "mclib/msl.h"
+#ifndef ENABLE_ASSIMP_IMPORTER
+#define ENABLE_ASSIMP_IMPORTER 1
+#endif
+#include "mclib/assimp_importer.h"
 #include "mclib/fastfile.h"
 #include "mclib/packet.h"
 #include "mclib/inifile.h"
@@ -272,6 +276,10 @@ struct StockProp {
     bool loaded = false;
 
     bool load() {
+        const std::string_view fileName(file);
+        if (fileName.size() > 4 && fileName.substr(fileName.size() - 4) == ".glb") {   // a glb prop (lane L NVIDIA-tree comparison): the game's own override import
+            if (ImportGeometryFromFile(file, &type, false, false, true) != 0) return false;
+        } else
         if (type.LoadBinaryCopy(file) != 0) return false;
         for (DWORD i = 0; i < type.GetNumTextures(); ++i) {
             char name[256]{};
