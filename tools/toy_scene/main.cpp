@@ -1509,6 +1509,7 @@ int main(int argc, char** argv) {
                 }
                 if (!batcher.submitMultiShape(entry.shape, entry.population, toyCamera.lightContext(), entry.name, tint)) continue;
                 const auto& batch = batcher.getLastBuiltBatch();
+                if (std::getenv("MC2_TOY_CAMLOG")) { static int shown = 0; if (shown < 3 && !batch.empty()) { ++shown; const auto& mm = batch[0].modelMatrix; std::printf("[CAMLOG] model_first_of_%zu typeID=%u rowmajor=", batch.size(), batch[0].typeID); for (int k = 0; k < 16; ++k) std::printf("%.5f%s", mm[k], k < 15 ? "," : "\n"); std::fflush(stdout); } }
                 (void)GameAdapters::StaticProp::syncStaticProp(entry.shape, batch.data(), batch.size(), &entry.recipe);
                 if (entry.recipe >= 0) GpuStaticPropRegistry::setRecipePopulation(entry.recipe, entry.population);
             }
