@@ -61,6 +61,7 @@ extern bool justStartMission;
 #include "Gates/gate_name.h"
 #include "../GameOS/gameos/MC2Strings.h"
 #include "logistics.h"
+#include "logisticserrors.h"
 #include "mission.h"
 #include "model_override_registry.h"
 #include "anim_override_registry.h"
@@ -1436,7 +1437,7 @@ void MainMenu::update()
 					showCampaignRefusal( bHostLeftDlg, "This saved game could not be opened: the file is missing or cannot be read." );
 				}
 				// A save made under other mod layers loads after they are mounted in this session.
-				else if (!loadCampaignSave(file, mechlopedia))
+				else if (const auto savedLoad = loadCampaignSave(file, mechlopedia); !savedLoad)
 				{
 					// the save could not be loaded (logged by load; a campaign-file failure changes no state): stay on the menu
 					endAnim.end();
@@ -1444,7 +1445,9 @@ void MainMenu::update()
 					LogisticsSaveDialog::instance()->end();
 					bSave = bLoad = 0;
 					file.close();
-					showCampaignRefusal( bHostLeftDlg, "This saved game could not be loaded. A mod that it needs may be missing, or the file is damaged. The save was not changed." );
+					showCampaignRefusal( bHostLeftDlg, savedLoad.error() == CAMPAIGN_SAVE_OTHER_LAYOUT
+						? "This saved game was made with an older layout of this campaign and cannot be continued. Start the campaign again."
+						: "This saved game could not be loaded. A mod that it needs may be missing, or the file is damaged. The save was not changed." );
 				}
 				else if ( mc2::career::loadReachesHub() && openCareerHub() )
 				{
