@@ -841,7 +841,7 @@ bool snapshot_visual_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     mc2terrain::amplify::flowAccumulation(feed.visualHeightCpu, side, reinterpret_cast<float*>(static_cast<char*>(p) + flowOffset));
     {
         float* hdr = reinterpret_cast<float*>(static_cast<char*>(p) + erosionOffset);
-        hdr[0] = erosion.side > 0 ? 1.0f : 0.0f; hdr[1] = static_cast<float>(erosion.side); hdr[2] = erosion.ao.empty() ? 0.0f : 1.0f; hdr[3] = 0.0f;
+        hdr[0] = erosion.side > 0 ? 1.0f : 0.0f; hdr[1] = static_cast<float>(erosion.side); hdr[2] = erosion.ao.empty() ? 0.0f : 1.0f; hdr[3] = erosion.unit == 1.0f / 2048.0f ? 0.0f : erosion.unit;   // 0 = the 1/2048 wu default
         if (erosion.side > 0) { std::memcpy(hdr + 4, erosion.d.data(), erosion.d.size() * sizeof(int16_t)); if (erosion.d.size() & 1) reinterpret_cast<int16_t*>(hdr + 4)[erosion.d.size()] = 0;
             if (!erosion.ao.empty()) { uint8_t* aop = reinterpret_cast<uint8_t*>(hdr + 4 + (erosion.d.size() + 1) / 2); std::memcpy(aop, erosion.ao.data(), erosion.ao.size()); } }
         s_erosionCopied = erosion.version;

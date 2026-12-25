@@ -272,7 +272,7 @@ inline void flowAccumulation(const float* h, int V, float* out) {
 
 
 // Eroded 4 wu height (int16 delta, 1/2048 wu, M = (mapSide-1)*32+1 points a side, stored per map): filled at mission load, copied into the visual-height buffer.
-struct ErosionPlane { std::vector<int16_t> d; std::vector<uint8_t> ao; int side = 0; uint64_t version = 0; };   // ao: baked hollow darkening (255 = open) per 4 wu point
+struct ErosionPlane { std::vector<int16_t> d; std::vector<uint8_t> ao; int side = 0; uint64_t version = 0; float unit = 1.0f / 2048.0f; };   // ao: baked hollow darkening (255 = open) per 4 wu point
 inline ErosionPlane& erosionPlane() { static ErosionPlane p; return p; }
 
 // Hollow darkening baked from the final 4 wu heights (visual 32 wu height, bilinear, + the stored detail): the part of the height below its 8 wu and
@@ -288,7 +288,7 @@ inline void bakeHollowAO(ErosionPlane& ep, const float* vis, int V, int mapSide)
 				for (int x = 0; x < M; ++x) {
 	const float fx = std::min(x / 8.0f, V - 1.001f); const int ix = static_cast<int>(fx); const float ax = fx - ix;
 	const float* r0 = vis + static_cast<size_t>(iy) * V + ix; const float* r1 = r0 + V;
-	H[static_cast<size_t>(y) * M + x] = (r0[0] * (1 - ax) + r0[1] * ax) * (1 - ay) + (r1[0] * (1 - ax) + r1[1] * ax) * ay + ep.d[static_cast<size_t>(y) * M + x] * (1.0f / 2048.0f);
+	H[static_cast<size_t>(y) * M + x] = (r0[0] * (1 - ax) + r0[1] * ax) * (1 - ay) + (r1[0] * (1 - ax) + r1[1] * ax) * ay + ep.d[static_cast<size_t>(y) * M + x] * ep.unit;
 				}
 			}
 			const auto box = [&](const std::vector<float>& in, std::vector<float>& out, int r, bool alongX) {
