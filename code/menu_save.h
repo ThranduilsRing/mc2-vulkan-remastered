@@ -20,6 +20,7 @@ inline std::string saveFileName(std::string name)
         for ( char& c : ext ) if ( c >= 'A' && c <= 'Z' ) c = static_cast<char>( c - 'A' + 'a' );
         if ( ext == ".fit" ) name.erase( name.size() - 4 );
     }
+    if ( name.find_first_not_of( '.' ) == std::string::npos ) name.clear();	// only dots: no name
     return name;
 }
 

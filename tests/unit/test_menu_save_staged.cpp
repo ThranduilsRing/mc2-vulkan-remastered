@@ -127,7 +127,8 @@ TEST_CASE("menu save: a typed name loses the characters Windows refuses, before 
         {"Sch\xC3\xB6n", "Sch\xC3\xB6n"},   // UTF-8 stays as it is
         {"foo.fit", "foo"},
         {"bar.FIT", "bar"},
-        {"/:*", ""},                          // nothing left: the dialog stays open
+        {"..", ""},                           // only dots
+        {"/:*", ""},                       // nothing left: the dialog stays open
     };
     for (const auto& row : rows) CHECK(mc2::saveFileName(row.typed) == row.saved);
 }
