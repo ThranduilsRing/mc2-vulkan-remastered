@@ -572,7 +572,7 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 	}
 	if (badDoorTable) {
 		badLoad = true;
-		return(13 + numDoorInfos + doorLimit * 2);
+		return(whichPacket - startPacket);
 	}
 
 	numOffMapAreas = 0;
