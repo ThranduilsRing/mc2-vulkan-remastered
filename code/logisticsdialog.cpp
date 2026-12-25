@@ -993,7 +993,7 @@ void LogisticsSaveDialog::renderLoadFromFile()
 	ImGui::PushStyleVar( ImGuiStyleVar_WindowPadding, ImVec2( 0, 0 ) );
 	ImGui::Begin( "##load_from_file", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoInputs );
 	ImDrawList* draw = ImGui::GetWindowDrawList();
-	const ImU32 ink = hot ? IM_COL32( 255, 255, 255, 255 ) : IM_COL32( 210, 0, 0, 255 );
+	const ImU32 ink = hot ? IM_COL32( 255, 255, 255, 255 ) : IM_COL32( 198, 102, 0, 255 );
 	draw->AddRectFilled( ImVec2( x, y ), ImVec2( x + w, y + h ), IM_COL32( 0, 0, 0, 150 ) );
 	draw->AddRect( ImVec2( x, y ), ImVec2( x + w, y + h ), ink );
 	const float size = h * 0.55f;
