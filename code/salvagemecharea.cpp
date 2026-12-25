@@ -480,7 +480,7 @@ void	SalvageListItem::init( FitIniFile* file )
 
 	file->seekBlock( "MechEntryIcon" );
 	file->readIdLong( "XLocation", iconRect.left );
-	file->readIdLong( "YLocation", iconRect.right );
+	file->readIdLong( "YLocation", iconRect.top );
 	file->readIdLong( "Width", width );
 	file->readIdLong( "Height", height );
 	iconRect.right= iconRect.left + width;
