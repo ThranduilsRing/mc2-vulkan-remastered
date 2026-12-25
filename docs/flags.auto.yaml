@@ -2967,6 +2967,13 @@ flags:
     owner: gameos
     doc: ""
     verified: true
+  - name: MC2_TREE_CARD_SHADOW
+    kind: Bool
+    default: false
+    rule: Std
+    owner: props
+    doc: "FOLIAGE-LAB S, not for main: sun shadows from ~70 alpha-masked cards per crown (<species>.cardproxy.bin); every tree species needs one. Default 0."
+    verified: true
   - name: MC2_TREE_DIAG_TRACE
     kind: Bool
     default: false
@@ -2999,6 +3006,13 @@ flags:
     owner: props
     doc: "PERF-TREES-4: pixels per triangle in the tree LOD budget (1 = authored; 2, 4 = next LOD nearer). Unset: override trees use 4; set, it wins for all trees."
     range: {lo: 1, hi: 16, style: clamp}
+    verified: true
+  - name: MC2_TREE_REF_RAY
+    kind: Bool
+    default: false
+    rule: Std
+    owner: props
+    doc: "FOLIAGE-LAB S, not for main: reference only. Keeps the per-leaf tree sun ray (LOD2 leaf cards in the BLAS) on with remastered tree LODs. Slow."
     verified: true
   - name: MC2_TREE_SMALLTRI_CULL
     kind: Bool

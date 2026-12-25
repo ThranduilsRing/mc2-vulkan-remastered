@@ -49,9 +49,30 @@ float tetWalkDepth(uint vertWord, uint tetWord0, uint start, float3 o, float3 d,
     return tau;   // step cap: T unchanged beyond it
 }
 
+// FOLIAGE-LAB S, stand-in B (sunTreesPresent bit 2): the species' proxy is ~70 alpha-masked quads. Slot words {vertWord, maskWord, res, cards}; the quad
+// k holds triangles 2k (corners 0,1,2) and 2k+1 (corners 0,2,3) with uv (0,0) (1,0) (1,1) (0,1); one alpha byte per texel, four to a word.
+float rtTreeCardTransmittance(float3 origin, float3 dir, float rayEnd) {
+    RayDesc ray = { origin, 0.5, dir, rayEnd };
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
+    query.TraceRayInline(sunPropTlas, RAY_FLAG_NONE, kTetMask, ray);
+    while (query.Proceed()) {
+        if (query.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE) continue;
+        uint slot = query.CandidateInstanceID() * 4u;
+        uint maskWord = tetWord(slot + 1u), res = tetWord(slot + 2u);
+        uint prim = query.CandidatePrimitiveIndex();
+        float2 b = query.CandidateTriangleBarycentrics();
+        float2 uv = (prim & 1u) == 0u ? float2(b.x + b.y, b.y) : float2(b.x, b.x + b.y);   // tri 0: v1=(1,0) v2=(1,1); tri 1: v1=(1,1) v2=(0,1)
+        uint ix = min(uint(uv.x * float(res)), res - 1u), iy = min(uint(uv.y * float(res)), res - 1u);
+        uint texel = (prim >> 1u) * res * res + iy * res + ix;
+        if (((tetWord(maskWord + (texel >> 2u)) >> ((texel & 3u) * 8u)) & 255u) != 0u) query.CommitNonOpaqueTriangleHit();
+    }
+    return query.CommittedStatus() != COMMITTED_NOTHING ? 0.0 : 1.0;
+}
+
 // Transmittance of the sun ray through every proxy canopy on it: 1 clear, 0 blocked.
 float rtTreeTetTransmittance(float3 origin, float3 dir, float rayEnd) {
     if ((sunParams.sunTreesPresent & 2u) == 0u) return 1.0;   // bit 1 of sunTreesPresent: the proxy casters are published
+    if ((sunParams.sunTreesPresent & 4u) != 0u) return rtTreeCardTransmittance(origin, dir, rayEnd);
     RayDesc ray = { origin, 0.5, dir, rayEnd };
     RayQuery<RAY_FLAG_NONE> query;
     query.TraceRayInline(sunPropTlas, RAY_FLAG_NONE, kTetMask, ray);
