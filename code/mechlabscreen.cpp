@@ -1441,10 +1441,10 @@ void MechLabScreen::render(int xOffset, int yOffset)
 		GuiRuntime::DrawUiRect((list.globalX() + xOffset) * tbSx + tbOx,
 			(list.globalY() + yOffset) * tbSy + tbOy, list.width() * tbSx, list.height() * tbSy, 0xff101820, true);
 	}
-	variantList.move( xOffset, yOffset );
-	variantList.render();
-	variantList.move( -xOffset, -yOffset );
-	{
+	if (!bSaveDlg) {
+		variantList.move( xOffset, yOffset );
+		variantList.render();
+		variantList.move( -xOffset, -yOffset );
 		if (mechList.ListBox().isShowing()) {
 			auto& list = mechList.ListBox();
 			GuiRuntime::DrawUiRect(list.globalX()*tbSx+tbOx, list.globalY()*tbSy+tbOy, list.width()*tbSx, list.height()*tbSy, 0xff101820, true);
