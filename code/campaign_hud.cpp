@@ -146,6 +146,9 @@ GUI_RECT logical( const Rc& r ) { return { static_cast<long>( r.l * g_fx ), stat
 const It* find( K k ) { for ( const auto& it : g_items ) if ( it.k == k ) return &it; return nullptr; }
 }   // namespace
 
+// An item of another tab of the frame is neither drawn, nor placed, nor clicked.
+static bool shown( const It& it ) { return it.tab.empty() || it.tab == "m"; }
+
 bool CampaignHud::active() { return g_on; }
 
 void CampaignHud::load()
@@ -189,8 +192,12 @@ void CampaignHud::place( ControlGui& gui )
 	const float s = static_cast<float>( g_scale );
 	g_hot.clear();
 	g_frame = {};
+	// MC2's support buttons that the file does not place are gone: their stock rects would be invisible and still take clicks
+	for ( int i = 0; i < ControlGui::LAST_VEHICLE; ++i )
+		for ( auto& corner : gui.vehicleButtons[i].location ) corner.x = corner.y = -100.f;
 	for ( auto& it : g_items )
 	{
+		if ( !shown( it ) ) continue;
 		it.at = { it.x * s, it.y * s, ( it.x + it.w ) * s, ( it.y + it.h ) * s };
 		if ( it.k == K::Image && it.art == "mfdmwn00.png" ) g_frame = it.at;
 		if ( it.k == K::Image && it.art.starts_with( "tabs_" ) ) g_hot.push_back( it.at );
@@ -237,7 +244,7 @@ void CampaignHud::update( ControlGui& gui )
 	if ( !held ) return;
 	auto* mgr = MissionInterfaceManager::instance();
 	for ( const auto& it : g_items )
-		if ( it.k == K::Push && it.at.has( mouseX(), mouseY() ) )
+		if ( it.k == K::Push && shown( it ) && it.at.has( mouseX(), mouseY() ) )
 		{
 			if ( it.action == "up" ) mgr->scrollUp(); else if ( it.action == "down" ) mgr->scrollDown();
 			else if ( it.action == "left" ) mgr->scrollLeft(); else if ( it.action == "right" ) mgr->scrollRight();
@@ -266,7 +273,7 @@ void CampaignHud::render( ControlGui& gui )
 	for ( const auto& it : g_items )
 	{
 		const float w = it.at.r - it.at.l, h = it.at.b - it.at.t;
-		if ( !it.tab.empty() && it.tab != "m" ) continue;   // the other tabs of the frame are drawn by the part that makes them
+		if ( !shown( it ) ) continue;
 		if ( it.k == K::Image ) quad( tex( it.art ), it.at.l, it.at.t, w, h );
 		else if ( it.k == K::Text ) text( it.at.l, it.at.t, it.words, it.color );
 		else if ( it.k == K::Strike )
