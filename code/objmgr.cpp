@@ -1,3 +1,7 @@
+#include <cstring>
+#include <cstdlib>
+#include <cstdio>
+#include <vector>
 #include "objective_script_bridge.h"
 #include "mc2_czstring.h"
 #include "tick_commit.h"
@@ -735,6 +739,33 @@ void GameObjectManager::addObject (ObjDataLoader *objData, long& curTerrainObjec
 		GameObjectPtr obj = nullptr;
 		if (!objType)
 			return;
+		{	// LAB (foliage cells): MC2_TREE_CENSUS=1 logs every tc1_* tree; MC2_TREE_MIX=<jacarandaTypeNum>:<keepPercent>:<altNum>,<altNum>,.. replaces
+			// most of that type by the alternatives, chosen by position (always the same choice). Render-lab only, never a default.
+			static const char* const censusEnv = std::getenv("MC2_TREE_CENSUS");
+			static const char* const mixEnv = std::getenv("MC2_TREE_MIX");
+			const char* nm = objType->getAppearanceTypeName();
+			if ((censusEnv || mixEnv) && nm && std::strncmp(nm, "tc1_", 4) == 0) {
+				if (censusEnv)
+					std::fprintf(stderr, "[TREECENSUS] name=%s num=%ld x=%.1f y=%.1f\n", nm, objTypeNum, objData->vector.x, objData->vector.y);
+				if (mixEnv) {
+					static long jac = -1, keep = 4; static std::vector<long> alts;
+					static bool parsed = false;
+					if (!parsed) {
+						parsed = true;
+						const char* c = mixEnv; jac = std::strtol(c, nullptr, 10);
+						if ((c = std::strchr(c, ':'))) { keep = std::strtol(c + 1, nullptr, 10); if ((c = std::strchr(c + 1, ':'))) for (++c; *c;) { alts.push_back(std::strtol(c, nullptr, 10)); const char* n2 = std::strchr(c, ','); if (!n2) break; c = n2 + 1; } }
+					}
+					if (objTypeNum == jac && !alts.empty()) {
+						uint32_t h = static_cast<uint32_t>(static_cast<int>(objData->vector.x * 4.f)) * 2654435761u ^ static_cast<uint32_t>(static_cast<int>(objData->vector.y * 4.f)) * 2246822519u;
+						h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+						if (static_cast<long>(h % 100u) >= keep) {
+							const long alt = alts[(h / 100u) % alts.size()];
+							if (ObjectTypePtr t2 = getObjectType(alt)) { objTypeNum = alt; objType = t2; }
+						}
+					}
+				}
+			}
+		}
 			//Fatal();
 		
 		Stuff::Vector2DOf<long> numbers;
