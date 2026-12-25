@@ -2742,6 +2742,23 @@ flags:
     doc: "PERF-54 A1: terrain depth-only pre-pass, then the colour pass at depth EQUAL with no depth write. Default on; MC2_TERRAIN_DEPTH_PREPASS=0 opts out."
     smoke_passthrough: true
     verified: true
+  - name: MC2_TERRAIN_ERODE
+    kind: Float
+    default: 0
+    rule: Prefix
+    owner: terrain
+    doc: "TERRAIN-AMPLIFY-LAB: eroded 4 wu height (stored per map, erosion_4x16.r16) as normal, shade and material in the terrain shader; 0 = off, 1 = on."
+    range: {lo: 0, hi: 2, style: clamp}
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_TERRAIN_ERODE_FILE
+    kind: String
+    default: ""
+    rule: Prefix
+    owner: terrain
+    doc: "TERRAIN-AMPLIFY-LAB: path of the eroded-height sidecar (int16 delta, 1/2048 wu, 4 wu grid) instead of data/missions/<map>.beauty/erosion_4x16.r16."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_TERRAIN_GULLY
     kind: Float
     default: 0

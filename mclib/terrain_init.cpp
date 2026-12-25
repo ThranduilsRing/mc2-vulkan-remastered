@@ -26,6 +26,8 @@
 #include "move.h"
 #include "Gates/own/MC2_TERRAIN_AMPLIFY.h"
 #include "Gates/own/MC2_TERRAIN_AMPLIFY_DUMP.h"
+#include "Gates/own/MC2_TERRAIN_ERODE.h"
+#include "Gates/own/MC2_TERRAIN_ERODE_FILE.h"
 
 
 //---------------------------------------------------------------------------
@@ -866,6 +868,43 @@ void Terrain::reloadVisualHeightWithPassability(MissionMap* gm) {
 
 // TERRAIN-AMPLIFY-LAB (gate MC2_TERRAIN_AMPLIFY, default 0): erosion-like detail on the 4x visual height, once per load, after the relief keep-out is known.
 // Render-only: the gameplay heights are read, never written. A second call on the same bake (a save load that registers the props again) is a no-op.
+// TERRAIN-AMPLIFY-LAB: the stored eroded 4 wu height (erosion_4x16.r16 beside the visual sidecar, or MC2_TERRAIN_ERODE_FILE). Delta fades to 0 near anything to stand on.
+static void loadErosionPlane(const char* terrainName, int mapSide, const unsigned char* keepOut, int keepSide) {
+	auto& ep = mc2terrain::amplify::erosionPlane();
+	const bool had = ep.side != 0;
+	ep.d.clear(); ep.side = 0;
+	const int M = (mapSide - 1) * 8 + 1;
+	if (mc2::gate::get<"MC2_TERRAIN_ERODE">() > 0.0f && keepOut && keepSide == (mapSide - 1) * 4) {
+		std::string path = mc2::gate::str<"MC2_TERRAIN_ERODE_FILE">();
+		if (path.empty()) {
+			const std::string stem = std::filesystem::path(terrainName ? terrainName : "").stem().string();
+			path = "data/missions/" + stem + ".beauty/erosion_4x16.r16";
+			if (const auto modPath = LookupModAbsolutePath(path.c_str())) path = modPath;
+		}
+		const auto t0 = std::chrono::steady_clock::now();
+		if (FILE* f = mc2::platform::OpenData(path.c_str(), "rb")) {   // path-audit: loose-only (sidecar beside the beauty bake)
+			ep.d.resize(static_cast<size_t>(M) * M);
+			const size_t got = fread(ep.d.data(), sizeof(int16_t), ep.d.size(), f);
+			fclose(f);
+			if (got == ep.d.size()) {
+				const std::vector<float> dist = mc2terrain::amplify::keepDistance(std::span<const uint8_t>(keepOut, static_cast<size_t>(keepSide) * keepSide), keepSide);
+				for (int y = 0; y < M; ++y) for (int x = 0; x < M; ++x) {
+					const float fx = std::clamp(x / 8.0f - 0.5f, 0.0f, keepSide - 1.001f), fy = std::clamp(y / 8.0f - 0.5f, 0.0f, keepSide - 1.001f);
+					const int ix = static_cast<int>(fx), iy = static_cast<int>(fy); const float ax = fx - ix, ay = fy - iy;
+					const float dv = (dist[iy * keepSide + ix] * (1 - ax) + dist[iy * keepSide + ix + 1] * ax) * (1 - ay) + (dist[(iy + 1) * keepSide + ix] * (1 - ax) + dist[(iy + 1) * keepSide + ix + 1] * ax) * ay;
+					const float k = std::clamp((dv - 0.4f) / 1.2f, 0.0f, 1.0f);
+					int16_t& e = ep.d[static_cast<size_t>(y) * M + x];
+					e = static_cast<int16_t>(std::lround(e * (k * k * (3 - 2 * k))));
+				}
+				ep.side = M;
+				mc2::fmt::print_out("[TERRAIN_ERODE v1] loaded {} M={:d} {:.1f} MB in {:.1f} ms\n", mc2::fmt::safe(path.c_str()), mc2::fmt::as_i32(M), static_cast<double>(ep.d.size() * 2) / 1048576.0, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+			} else { ep.d.clear(); mc2::fmt::print_out("[TERRAIN_ERODE v1] size mismatch for {} (want {:d} values)\n", mc2::fmt::safe(path.c_str()), mc2::fmt::as_i32(M * M)); }
+		} else mc2::fmt::print_out("[TERRAIN_ERODE v1] not found: {}\n", mc2::fmt::safe(path.c_str()));
+		fflush(stdout);
+	}
+	if (had || ep.side) ++ep.version;
+}
+
 void Terrain::amplifyVisualHeight(const unsigned char* keepOut, int keepSide) {
 	ZoneScopedN("Terrain::amplifyVisualHeight");
 	static uint64_t s_doneVersion = 0;
@@ -873,6 +912,7 @@ void Terrain::amplifyVisualHeight(const unsigned char* keepOut, int keepSide) {
 	if (store) store->setAmplifyActive(false);
 	const float strength = mc2::gate::get<"MC2_TERRAIN_AMPLIFY">();
 	const int mapSide = static_cast<int>(realVerticesMapSide);
+	loadErosionPlane(terrainName, mapSide, keepOut, keepSide);
 	if (strength <= 0.0f || !store || !mapData || !keepOut || mapSide < 4) return;
 	const int V = store->visualSide();
 	if (V != (mapSide - 1) * 4 + 1 || store->visualHeight().size() < static_cast<size_t>(V) * V) return;
