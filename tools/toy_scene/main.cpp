@@ -1150,6 +1150,18 @@ int main(int argc, char** argv) {
     float mechYawSign = -1.f, mechYawZero = 1.57079632679f;   // calibrated from the lamp beam once the mech is posed
     camera.target = nightLamp ? std::array<float, 3>{{0, 0, groundAt(heights, 0, 0) + 12.f}}
                               : std::array<float, 3>{{0, 0, groundAt(heights, 0, 0) + (synthetic ? 4.f : 30.f)}};
+    if (!options.eyeLab.empty() && !options.targetLab.empty()) {   // exact camera from the lab frame (bake x = -(V-1)*16 + col*32): patch origin = the centre vertex
+        float e[3] = {}, t[3] = {};
+        if (std::sscanf(options.eyeLab.c_str(), "%f,%f,%f", e, e + 1, e + 2) == 3 && std::sscanf(options.targetLab.c_str(), "%f,%f,%f", t, t + 1, t + 2) == 3 && gMapSide > 1) {
+            const float ox = (float(gCenterX) - (gMapSide - 1) * .5f) * 128.f, oy = ((gMapSide - 1) * .5f - float(gCenterY)) * 128.f;
+            const float dx = e[0] - t[0], dy = e[1] - t[1], dz = e[2] - t[2];
+            camera.target = {{t[0] - ox, t[1] - oy, t[2] - heightDatum}};
+            camera.distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+            camera.elevation = std::asin(dz / camera.distance) * 57.29577951f;
+            camera.yaw = std::atan2(dx, dy);
+            std::printf("toy_scene camera exact target=%.1f,%.1f,%.1f (patch frame) ground=%.1f dist=%.1f elev=%.2f yaw=%.2f\n", camera.target[0], camera.target[1], camera.target[2], groundAt(heights, camera.target[0], camera.target[1]), camera.distance, camera.elevation, camera.yaw * 57.29577951f);
+        }
+    }
     const toy_scene::LightPreset* preset = toy_scene::findPreset(options.preset);
     int presetIndex = int(preset - toy_scene::kPresets);
     Lighting lighting;
