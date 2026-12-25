@@ -112,6 +112,8 @@ TEST_CASE( "campaign shell: a scroll bar thumb pulled by the mouse follows it" )
 	CHECK( mc2::shell::thumbScroll( 200, 0, track, 10, 10 ) == 10 );    // middle
 	CHECK( mc2::shell::thumbScroll( 300, 0, track, 10, 10 ) == 20 );    // bottom
 	CHECK( mc2::shell::thumbScroll( 200, 40, track, 10, 10 ) == 6 );    // grab point kept
+	CHECK( mc2::shell::thumbScroll( 400, 0, track, 10, 10 ) == 10 );    // pulled past the bottom stays there
+	CHECK( mc2::shell::thumbScroll( 50, 0, track, 10, 10 ) == 0 );      // pulled past the top stays there
 	CHECK( mc2::shell::thumbScroll( 300, 0, track, 5, 0 ) == 0 );       // text shorter than the window
 }
 

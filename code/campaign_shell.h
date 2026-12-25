@@ -104,7 +104,8 @@ struct Rect { float x = 0, y = 0, w = 0, h = 0; bool has( float px, float py ) c
 inline long thumbScroll( float mouseY, float grab, const Rect& track, long seen, long last )
 {
 	if ( last < 1 || track.h <= 0 || seen + last <= 0 ) return 0;
-	return std::lround( ( mouseY - grab - track.y ) / track.h * static_cast<float>( seen + last ) );
+	const long at = std::lround( ( mouseY - grab - track.y ) / track.h * static_cast<float>( seen + last ) );
+	return std::clamp( at, 0L, last );
 }
 
 // The place an arrow key goes to from `from` (none = the top left one): the nearest in that direction, sideways steps count double. places.size() = there is none.
