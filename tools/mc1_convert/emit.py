@@ -178,6 +178,17 @@ def _clear_the_road(placements, foot, elv, dat, stand_ins, named, side, plan):
     return {}, report, report.pop("dropped"), moved
 
 
+_PRICES: dict = {}
+
+
+def _part_prices(mc1_root: Path) -> dict[int, int]:
+    """MC1's price of each component (MISC.FST compbas.csv), as between.py reads them."""
+    if str(mc1_root) not in _PRICES:
+        from .between import _mc1_part_prices
+        _PRICES[str(mc1_root)] = _mc1_part_prices(Path(mc1_root))
+    return _PRICES[str(mc1_root)]
+
+
 def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_missions: Path,
                     stand_ins: dict | None = None, stem: str | None = None, install_root: Path | None = None,
                     terrain_look: str = "template", control_map: bool = False, stock_root: Path | None = None) -> dict:
@@ -255,10 +266,12 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     drive.write_drive(out_missions, stem, drive_t)
     print(f"drive {stem}: {drive.hint_source(drive_t)}", file=sys.stderr)
     capture_ids = abl_rewrite.capture_ids(srcs, id_plan)   # the vehicles the script makes capturable
-    new_mission, rep = abl_rewrite.rewrite_mission(mission_src, anchors, {}, allied=any(p.commander_id == 2 for p in mission.parts), plan=id_plan, capture_ids=capture_ids,
+    new_mission, rep = abl_rewrite.rewrite_mission(mission_src, anchors, {}, allied=any(p.commander_id == 2 for p in mission.parts), plan=id_plan, capture_ids=capture_ids, srcs=srcs, prices=_part_prices(mc1_root),
                                                    vehicle_body=vehicle_types.helper_body(mission, [mission_src, *inc.values()], mfst),
                                                    type_body=vehicle_types.type_body(mission, [mission_src, *inc.values()]))
     report_abl["mission"] = rep
+    sal = rep.salvage
+    print(f"salvage {stem}: {len(sal.rows)} objects, {sum(r[1] for r in sal.rows)} C-Bills" + "".join(f"; {w}" for w in sal.unpriced + sal.missing), file=sys.stderr)
     new_mission = objectives.mission_end(new_mission, len(mission.objectives))
     (out_missions / f"{stem}.abl").write_text(new_mission, encoding="latin-1", newline="\n")
     for low, src in inc.items():

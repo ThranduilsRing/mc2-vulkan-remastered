@@ -150,17 +150,12 @@ function mc1SetSalvage(integer Obj, integer Component, integer Count);
 
 	var
 
-		// MIS0101 fallback: 1000 RP per component, independent of MC1 component ID.
-        // Caller polls until capture/destruction and persists its paid flag.
-        integer Reward;
+			integer Unused;
 
-    code
-        Reward = Count * 1000;
-        if ((Obj > 0) AND (Count > 0)) then
-            if ((isDead(Obj)) OR (objectSide(Obj) == PLAYER_FORCE)) then
-                addResourcePoints(Reward);
-            endif;
-        endif;
+	code
+
+		// MC1 pays at the capture, not at this call: the mission tick (_salvage_pay) pays once per object.
+		Unused = Obj + Component + Count;
 
 endfunction;
 
@@ -302,27 +297,67 @@ def _mis0101_extras(src: str) -> str:
     const = next(t for t in tokens if t.kind == "ident" and t.text.lower() == "const")
     edits.append((const.end, const.end, "\n" + "\n".join(
         f"    MC1_{name} = {value};" for name, value in MC1_AUDIO_IDS.items()) + "\n"))
-    var = next(t for t in tokens if t.kind == "ident" and t.text.lower() == "var")
-    edits.append((var.end, var.end, "\n    static boolean mc1LRMPaid;\n    static boolean mc1BunkerPaid;\n"))
-    # Last code section is the module tick; init runs before these polls.
-    codes = [t for t in tokens if t.kind == "ident" and t.text.lower() == "code"]
-    edits.append((codes[0].end, codes[0].end, "\n    mc1LRMPaid = FALSE;\n    mc1BunkerPaid = FALSE;\n"))
-    code = codes[-1]
-    polls = ""
-    declared = any(name.lower() == "1_1var.abi" for _s, _e, name in abl_text.includes(src))   # LRMStack and Rbunker are declared there
-    for obj, flag, component in (("LRMStack", "mc1LRMPaid", 120), ("Rbunker", "mc1BunkerPaid", 143)):
-        if not declared:
-            continue   # MCX0101 (dm_01) reuses the module name but includes 1_1MXVR.ABI, which has neither: an undefined identifier fails the whole script
-        polls += f"""
-    if ((NOT {flag}) AND ({obj} > 0)) then
-        if ((isDead({obj})) OR (objectSide({obj}) == PLAYER_FORCE)) then
-            mc1SetSalvage({obj},{component},2);
-            {flag} = TRUE;
-        endif;
-    endif;
-"""
-    edits.append((code.end, code.end, polls))
     return _apply(src, edits)
+
+
+_SALVAGE_CALL = "setsalvage"
+_PART_FALLBACK = 1000   # a component MC1's price list does not have
+
+
+@dataclass
+class SalvageReport:
+    rows: list[tuple[str, int, int]] = field(default_factory=list)   # object expression, money, parts
+    unpriced: list[str] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)
+
+
+def salvage_calls(srcs: list[str]) -> dict[str, list[tuple[int, int]]]:
+    """The scripts' setSalvage(object, component, count) calls, per object expression, in script order: two for one object stay two."""
+    out: dict[str, list[tuple[int, int]]] = {}
+    for src in srcs:
+        for call in abl_text.find_calls(src, _SALVAGE_CALL):
+            if len(call.args) == 3 and _INT.match(call.args[1]) and _INT.match(call.args[2]):
+                out.setdefault(call.args[0].strip(), []).append((int(call.args[1]), int(call.args[2])))
+    return out
+
+
+def _salvage_pay(src: str, calls: dict[str, list[tuple[int, int]]], srcs: list[str], anchors: dict,
+                 prices: dict[int, int] | None) -> tuple[str, SalvageReport]:
+    """MC1's engine pays when the container is captured, the script only names what it holds: the module tick checks each named object
+    and calls addmoney once (a static flag per object, cleared in init). A destroyed container pays nothing (MC1's data has no rule for it)."""
+    report = SalvageReport()
+    codes = [t for t in abl_text.tokenize(src) if t.kind == "ident" and t.text.lower() == "code"]
+    var = next((t for t in abl_text.tokenize(src) if t.kind == "ident" and t.text.lower() == "var"), None)
+    if not calls or not codes or var is None:
+        return src, report
+    decls, inits, polls = "", "", ""
+    for expr, parts in calls.items():
+        ident = re.fullmatch(r"\w+", expr)
+        if ident:
+            declared = any(re.search(rf"\b{expr}\s*=[^=]", s, re.I) for s in srcs)   # an init names it: its var include declares it
+            refs = [(int(m[1]), int(m[2])) for s in srcs for m in re.finditer(
+                rf"{expr}\s*=\s*getterrainobjectpartid\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)", s, re.I)]
+            if not declared or (refs and not any(r in anchors for r in refs)):
+                report.missing.append(f"{expr}: the map has no such object ({'; '.join(f'{c} x{n}' for c, n in parts)})")
+                continue
+        money = 0
+        for comp, count in parts:
+            price = (prices or {}).get(comp)
+            if price is None:
+                report.unpriced.append(f"{expr}: component {comp} has no MC1 price, {_PART_FALLBACK} used")
+                price = _PART_FALLBACK
+            money += price * count
+        flag = f"mc1SalvPaid{len(report.rows)}"
+        report.rows.append((expr, money, sum(n for _c, n in parts)))
+        taken = f"(mc1CapturedOne({expr}) > 0)" if not ident else f"(objectSide({expr}) == PLAYER_FORCE)"
+        decls += f"    static boolean {flag};\n"
+        inits += f"    {flag} = FALSE;\n"
+        polls += (f"    if ((NOT {flag}) AND ({expr} > 0)) then\n        if {taken} then\n"
+                  f"            addmoney({money});\n            {flag} = TRUE;\n        endif;\n    endif;\n")
+    edits = [(var.end, var.end, "\n" + decls), (codes[-1].end, codes[-1].end, "\n" + polls)]
+    if len(codes) > 1:
+        edits.append((codes[0].end, codes[0].end, "\n" + inits))
+    return _apply(src, edits), report
 
 
 _ALL_VEHICLES = (
@@ -373,6 +408,7 @@ class RewriteReport:
     unresolved: list[str] = field(default_factory=list)
     vehicle_consts: int = 0
     loose_ids: int = 0
+    salvage: SalvageReport = field(default_factory=SalvageReport)
 
 
 def literal_anchor_refs(src: str) -> set[tuple[int, int]]:
@@ -496,10 +532,13 @@ def _flag_capturable(src: str, ids: tuple[int, ...]) -> str:
 
 def rewrite_mission(src: str, anchors: dict, includes: dict[str, str], allied: bool = False,
                     vehicle_body: str | None = None, plan: actor_ids.IdPlan | None = None, type_body: str = "",
-                    capture_ids: tuple[int, ...] = ()) -> tuple[str, RewriteReport]:
-    """The mission module always gets the helpers: its includes call them."""
+                    capture_ids: tuple[int, ...] = (), srcs: list[str] | None = None,
+                    prices: dict[int, int] | None = None) -> tuple[str, RewriteReport]:
+    """The mission module always gets the helpers: its includes call them. srcs: the module and its includes, for the setSalvage calls."""
     src = _flag_capturable(_mis0101_extras(src), capture_ids)
+    src, salvage = _salvage_pay(src, salvage_calls(srcs if srcs is not None else [src]), srcs if srcs is not None else [src], anchors, prices)
     out, report = _rewrite(src, anchors, True, allied=allied, vehicle_body=vehicle_body, plan=plan, type_body=type_body)
+    report.salvage = salvage
     return _TRUNC_RANDOM.sub(r"\1", out), report
 
 
