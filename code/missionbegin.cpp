@@ -1788,13 +1788,11 @@ void MissionBegin::updateScreenAdvance(LogisticsScreen* pCurScreen, bool& soakFo
 					if ( screens[curScreenX+1][curScreenY] == placeHolderScreen )
 						curScreenX++;
 					screens[curScreenX+1][curScreenY]->begin();
+					leftAnim.begin();
+					curScreenX++;
+					soundSystem->playDigitalSample( LOG_NEXTBACKBUTTONS );
+					animJustBegun = true;
 				}
-
-
-				leftAnim.begin();
-				curScreenX++;
-				soundSystem->playDigitalSample( LOG_NEXTBACKBUTTONS );
-				animJustBegun = true;
 			}
 			else
 			{
