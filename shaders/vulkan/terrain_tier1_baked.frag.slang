@@ -624,7 +624,7 @@ void main() {
             materialW.yz += 0.5 * toSoil;
         }
         if (ampC.blend > 0.0) materialW = ampHeightBlend(materialW, v_worldPos.xy, baseNormal.z, ampC.blend, ampFp);
-        if (ampC.gully > 0.0 && TS_visualMode != 0) ampG = ampGully(v_worldPos.xy, baseNormal, mv_fineConv, ampFp, ampC.gully);
+        if (ampC.gully > 0.0 && TS_visualMode != 0) ampG = ampGully(v_worldPos.xyz, baseNormal, mv_fineConv, ampFp, ampC.gully);
     }
     TerrainCacheSample tc = (TerrainCacheSample)0;
     float2 tcDx = float2(0.0), tcDy = float2(0.0);

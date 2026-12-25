@@ -54,39 +54,69 @@ void ampPhasor(float2 wp, float2 grad, float lam0, float seed, out float v, out 
     dvdp = 2.0 * one * sign(sn) * cos(phase) * mag * (6.2831853 / lam0);
 }
 
-// Branching erosion channels, five scales: 48, 16, 5.5, 1.9, 0.65 wu wavelength (depth 7, 2.6, 0.9, 0.32, 0.11 wu). baseN.xy is the gradient (-grad h);
-// fpWu is the pixel footprint on the ground: a scale fades out before its wave is under ~2.8 pixels (no shimmer). Zero-mean in the shading.
-AmpGully ampGully(float2 wp, float3 baseN, float conv, float fpWu, float strength) {
-    AmpGully g;
-    g.dn = float2(0.0);
-    g.lum = 0.0;
-    const float2 g0 = baseN.xy / max(baseN.z, 0.05);
-    const float slope = length(g0);
-    const float steep = smoothstep(0.15, 0.60, slope) * (0.55 + 0.45 * smoothstep(0.3, 1.0, slope));   // gentler on ordinary slopes, full on cliffs
-    if (steep < 0.01 || strength <= 0.0) return g;
-    float2 gc = g0;
-    float cum = 0.0, prevA = 1.0, lumSum = 0.0;
+// Branching erosion channels, five scales: 48, 16, 5.5, 1.9, 0.65 wu wavelength (depth 7, 2.6, 0.9, 0.32, 0.11 wu), evaluated ON THE SURFACE: the pattern is
+// laid on the plane the face looks at (XY for ground, XZ or YZ for steep faces, blended by the normal), so one wu of pattern is one wu of rock, not one wu
+// seen from above. One plane's evaluation: p is the position in that plane's axes (wu), gdir the downhill direction projected into it, slopeMag the
+// gradient magnitude. Returns the cumulative gradient change in the plane (the tilt) and the shading.
+void ampChannelsPlane(float2 p, float2 gdir, float slopeMag, float conv, float fpWu, float strength, float seed0, out float2 dgrad, out float lum) {
+    dgrad = float2(0.0);
+    lum = 0.0;
+    float2 gc = gdir * slopeMag, g0 = gc;
+    float cum = 0.0, prevA = 1.0;
     const float lam[5] = { 48.0, 16.0, 5.5, 1.9, 0.65 };
     const float dep[5] = { 7.0, 2.6, 0.9, 0.32, 0.11 };
     [unroll] for (int o = 0; o < 5; ++o) {
         const float fade = 1.0 - smoothstep(lam[o] / 7.0, lam[o] / 2.8, fpWu);
         if (fade < 0.01) { prevA = dep[o]; continue; }   // finer scales are smaller still: they are all faded
         float v, dvdp; float2 perp;
-        const float seed = 13.7 * float(o + 1);
-        ampPhasor(wp, gc, lam[o], seed, v, dvdp, perp);
-        const float patch = smoothstep(0.38, 0.63, amp_vnoise(wp * (1.0 / (lam[o] * 3.0)) + seed * 1.7));
+        const float seed = seed0 + 13.7 * float(o + 1);
+        ampPhasor(p, gc, lam[o], seed, v, dvdp, perp);
+        const float patch = smoothstep(0.38, 0.63, amp_vnoise(p * (1.0 / (lam[o] * 3.0)) + seed * 1.7));
         const float side = (o == 0) ? 1.0 : saturate(0.35 + 0.65 * abs(cum) / (prevA * 0.6));
         const float hollow = 0.85 + 0.15 * clamp(-conv / 0.12, -1.0, 1.0);
-        const float w = strength * steep * fade * (o == 0 ? 1.0 : side) * (0.45 + 0.55 * patch) * hollow;
-        const float h = dep[o] * (v - 0.5) * w;
-        const float2 dgrad = perp * (dep[o] * dvdp * w);     // d(h)/d(across), the wave runs across the downhill direction
-        gc -= dgrad;                                           // the next scale sees the channels already cut
-        cum += h;
-        lumSum += (v - 0.62) * w * (o < 3 ? 1.0 : 0.6);
+        const float w = strength * fade * side * (0.45 + 0.55 * patch) * hollow;
+        cum += dep[o] * (v - 0.5) * w;
+        gc -= perp * (dep[o] * dvdp * w);               // the next scale sees the channels already cut
+        lum += (v - 0.62) * w * (o < 3 ? 1.0 : 0.6);
         prevA = dep[o];
     }
-    g.dn = (gc - g0) * 0.7;
-    g.lum = lumSum * 0.16;
+    dgrad = gc - g0;
+    lum *= 0.16;
+}
+
+AmpGully ampGully(float3 wpos, float3 n, float conv, float fpWu, float strength) {
+    AmpGully g;
+    g.dn = float2(0.0);
+    g.lum = 0.0;
+    const bool checker = strength > 2.5;   // MC2_TERRAIN_GULLY > 2.5: a 5 wu square checkerboard on the surface instead of channels (coordinate proof)
+    const float slope = length(n.xy) / max(n.z, 0.05);
+    const float steep = smoothstep(0.15, 0.60, slope) * (0.55 + 0.45 * smoothstep(0.3, 1.0, slope));   // gentler on ordinary slopes, full on cliffs
+    if (!checker && (steep < 0.01 || strength <= 0.0)) return g;
+    const float3 d3 = normalize(float3(n.z * n.x, n.z * n.y, n.z * n.z - 1.0 + 1e-4));   // downhill, in the surface
+    float3 wgt = n * n; wgt *= wgt; wgt /= (wgt.x + wgt.y + wgt.z);                          // x: YZ plane, y: XZ plane, z: XY plane
+    float3 tilt = float3(0.0);
+    float lum = 0.0;
+    [unroll] for (int k = 0; k < 3; ++k) {
+        const float wk = (k == 0) ? wgt.x : (k == 1) ? wgt.y : wgt.z;
+        if (wk < 0.06) continue;
+        const float3 e1 = (k == 0) ? float3(0, 1, 0) : (k == 1) ? float3(1, 0, 0) : float3(1, 0, 0);
+        const float3 e2 = (k == 2) ? float3(0, 1, 0) : float3(0, 0, 1);
+        const float2 pp = float2(dot(wpos, e1), dot(wpos, e2));
+        if (checker) {
+            const float2 q = floor(pp / 5.0);
+            lum += wk * (fmod(q.x + q.y + 64.0, 2.0) - 0.5) * 1.2;
+            continue;
+        }
+        float2 dg; float l;
+        ampChannelsPlane(pp, normalize(float2(dot(d3, e1), dot(d3, e2)) + 1e-5), slope, conv, fpWu, strength * steep, 3.1 * float(k), dg, l);
+        tilt += wk * (-(dg.x * e1 + dg.y * e2)) * 0.7;
+        lum += wk * l;
+    }
+    if (!checker) {
+        const float3 n2 = normalize(n + tilt);
+        g.dn = n2.xy / max(n2.z, 0.2) - n.xy / max(n.z, 0.2);
+    }
+    g.lum = lum;
     return g;
 }
 
