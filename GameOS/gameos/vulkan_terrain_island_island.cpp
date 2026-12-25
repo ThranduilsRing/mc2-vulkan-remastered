@@ -169,7 +169,7 @@ const PatchMesh* getOrBuildDensePatch(TerrainIsland* s, int qcX, int qcY, int or
                                                     (static_cast<float>(originY) * 4.0f + static_cast<float>(ly) / static_cast<float>(D)) * 32.0f, mc2terrain::kCliffReliefRampWu);
         return std::min(63, (d + mc2terrain::kCliffFootStepWu / 2) / mc2terrain::kCliffFootStepWu);
     };
-    const std::optional<mc2terrain::DenseMesh> built = any ? mc2terrain::buildCliffDenseMeshFallback(qcX, qcY, denseQuad, splitTrBl, foot) : std::nullopt;
+    const std::optional<mc2terrain::DenseMesh> built = any ? mc2terrain::buildCliffDenseMeshFallback(qcX, qcY, denseQuad, splitTrBl, foot, s->denseMaxD) : std::nullopt;
     PatchMesh& pm = s->densePatchCache[key];   // a miss (no dense quad, or over UINT16 at D = 2) is cached as indexCount 0
     if (built) {
     const mc2terrain::DenseMesh& dm = *built;

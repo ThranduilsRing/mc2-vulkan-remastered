@@ -22,6 +22,7 @@ extern bool g_terrainBiomeArid;   // mclib/terrain_init.cpp: the mission biome a
 #include "hitch_stats.h"
 #include "terrain_record_cache.h"
 #include "terrain_cliff_dense_mesh.h"
+#include "terrain_amplify.h"
 #include "gos_visual_capture.h"
 #include "vk_render_pass_timer.h"
 #include "vk_gpu_profile.h"   // VK-GPU-ZONES: MC2_VK_GPU_SCOPE
@@ -108,7 +109,8 @@ static float cliffDisplaceAmp(const TerrainIsland* s, const Mc2TerrainTier1Feed&
 static void refresh_cliff_dense(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     const auto* store = gos_TerrainFieldStore();
     const uint64_t keepVersion = store ? store->reliefKeepOutVersion() : 0;
-    if ((s->cliffDenseHeightVersion == feed.heightVersion && s->cliffDenseKeepVersion == keepVersion) || !feed.heightCpu || feed.mapSide < 2) return;
+    const mc2terrain::amplify::ErosionPlane& ero = mc2terrain::amplify::erosionPlane();
+    if ((s->cliffDenseHeightVersion == feed.heightVersion && s->cliffDenseKeepVersion == keepVersion && s->cliffDenseEroVersion == ero.version) || !feed.heightCpu || feed.mapSide < 2) return;
     const auto side = static_cast<uint32_t>(feed.mapSide), quads = side - 1;
     if (feed.heightBytes < static_cast<uint64_t>(side) * side * sizeof(float)) return;
     std::vector<uint8_t> flags(static_cast<size_t>(quads) * quads, 0);
@@ -123,6 +125,21 @@ static void refresh_cliff_dense(TerrainIsland* s, const Mc2TerrainTier1Feed& fee
     for (int y = 0; y < cellSide; ++y)
         for (int x = 0; x < cellSide; ++x)
             if (relief[static_cast<size_t>(y) * cellSide + x]) dense[static_cast<size_t>(y / 4) * quads + x / 4] = 1;
+    // TERRAIN-AMPLIFY-LAB: every quad whose closed 33 x 33 range (4 wu points) holds a non-zero height detail is dense, so a block edge is dense on both sides or zero.
+    s->denseMaxD = 4;
+    if (ero.side == cellSide * 8 + 1 && !ero.d.empty()) {
+        s->denseMaxD = 8;
+        const int M = ero.side;
+        for (int qy = 0; qy < static_cast<int>(quads); ++qy)
+            for (int qx = 0; qx < static_cast<int>(quads); ++qx) {
+                bool any = false;
+                for (int y = qy * 32; y <= qy * 32 + 32 && !any; ++y)
+                    for (int x = qx * 32; x <= qx * 32 + 32; ++x)
+                        if (ero.d[static_cast<size_t>(y) * M + x] != 0) { any = true; break; }
+                if (any) dense[static_cast<size_t>(qy) * quads + qx] = 1;
+            }
+    }
+    s->cliffDenseEroVersion = ero.version;
     if (dense != s->cliffDense || relief != s->cliffRelief) {
         if (!s->densePatchCache.empty()) { mc2vk::getOrCreateEngineVulkanContext().waitIdle("terrain_cliff_dense_rebuild"); s->densePatchCache.clear(); }
         s->cliffDense = std::move(dense);
