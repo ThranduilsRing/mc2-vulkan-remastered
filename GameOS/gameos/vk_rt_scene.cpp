@@ -575,7 +575,6 @@ TetPlan planTetProxies(VulkanContext& ctx, State& s, const std::vector<GpuStatic
         key.clear();
         for (const std::string& n : species) key += n + ";";
     }
-    MC2_EVENT(Vk, "VK_RT_SCENE", 1, "FSDBG plan instances={} treeTypes={} covered={} key={} cur={}", instances.size(), treeTypes.size(), covered, key, s.tet.key);
     if (key != s.tet.key) {
         plan.staged.emplace();
         plan.staged->key = key;
@@ -1402,7 +1401,6 @@ static float treeTopZ(State& s) {
         top = std::max(top, hi);
     }
     s.maxTreeTopZ = std::isfinite(top) ? top : 1e9f;
-    MC2_EVENT(Vk, "VK_RT_SCENE", 1, "FSDBG treeTopZ={} sunCasterBounds={} propBlas={}", s.maxTreeTopZ, s.sunCasterBounds.size(), s.propBlas.size());
     return s.maxTreeTopZ;
 }
 static void updateWaterOcc(State& s, float floorZ) {

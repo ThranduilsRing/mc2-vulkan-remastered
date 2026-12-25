@@ -425,9 +425,6 @@ float rtSunTreeShadow(float3 worldPos, float3 N, float rayEnd) {
 #ifdef MC2_TERRAIN_RT_TREE_RECEIVER
 [[vk::binding(22, 0)]] Sampler2D<float4> treeFreeGroundMask;
 float rtSunTerrainTreeShadow(float3 worldPos, float3 N, float baked, float weight) {
-    // FSDBG begin
-    return (sunParams.sunTreesPresent & 1u) != 0u ? 0.9 : ((sunParams.sunTreesPresent & 2u) != 0u ? 1.0 : 0.1);
-    // FSDBG end
     float span = 128.0 * float(max(uT.mapSide - 1, 1));
     float2 uv = float2(worldPos.x + uT.halfMap, uT.halfMap - worldPos.y) / span;
     float2 uvDx = ddx(uv), uvDy = ddy(uv);
