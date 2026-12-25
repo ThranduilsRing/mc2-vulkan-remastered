@@ -438,10 +438,6 @@ float rtSunTerrainTreeShadow(float3 worldPos, float3 N, float baked, float weigh
         float rayEnd = max(512.0, 2.0 * span / max(length(sun.xy), 0.01));
         // Exact: a ray above the tallest tree top (sway included) cannot hit a tree.
         if (sun.z > 0.01) rayEnd = min(rayEnd, max(0.5, (sunParams.sunMaxTreeTopZ + 1.0 - (worldPos.z + N.z * 0.5)) / sun.z));
-        // FSDBG begin
-        { return rtTreeTetTransmittance(worldPos + N * 0.5, normalize(moverFrame.sun.xyz), 100000.0);
-        }
-        // FSDBG end
         nearShadow = min(terrainAndProps, rtSunTreeShadow(worldPos, N, rayEnd));
     }
     float under = smoothstep(0.0, TERRAIN_WATER_SHADOW_DEPTH, uT.shorelineWaterElev - worldPos.z);
