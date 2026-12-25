@@ -757,6 +757,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--mission") { if (!value(o.mission)) return false; }
         else if (a == "--amp-mission") { if (!value(gMission)) return false; }
         else if (a == "--amp-file") { if (!value(o.ampFile)) return false; }
+        else if (a == "--amp-unit") { std::string v; if (!value(v)) return false; mc2terrain::amplify::erosionPlane().unit = 1.0f / std::max(1.0f, std::strtof(v.c_str(), nullptr)); }
         else if (a == "--tag") { std::string v; if (!value(v)) return false; }   // names a run (distinct output files); no effect on the picture
         else if (a == "--toggle-shadow-quality") { if (!number(o.toggleShadowQuality, 1, 100000)) return false; }
         else if (a == "--no-glow") o.glow = false;

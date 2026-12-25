@@ -8,7 +8,8 @@ float mv_eroDelta(int2 c, int M, int base) {
     const uint w = asuint(heightsFine[base + 4 + (e >> 1)]);
     int v = int((w >> (16u * uint(e & 1))) & 0xFFFFu);
     v = (v ^ 0x8000) - 0x8000;
-    return float(v) * (1.0 / 2048.0);
+    const float u = heightsFine[base + 3];   // 0 = 1/2048 wu; a cliff sheet carries 1/512 (+-64 wu)
+    return float(v) * (u > 0.0 ? u : 1.0 / 2048.0);
 }
 // Bilinear delta at a world XY (0 when the map has no stored detail). Vertices sit on the 4 wu grid or between, so bilinear is exact for them.
 float eroDeltaBilinear(float2 w) {
