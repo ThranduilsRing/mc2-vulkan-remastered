@@ -1073,7 +1073,7 @@ GuiButton {
     helpCaptionMissingReason = "symbol_only_from_strings_res_h"
     helpDescLegacyId = 27618
     helpDescKey = "legacy.mc2res.27618"
-    helpDescText = "Load a previously completed mission from the campaign or a mission created with the Mission Editor."
+    helpDescText = "Play a single mission: from the campaign, from the community or your own."
     helpDescLegacySymbol = "IDS_MM_SKIRMISH_HELP"
     helpDescSource = "mc2res"
     helpDescMissing = false
