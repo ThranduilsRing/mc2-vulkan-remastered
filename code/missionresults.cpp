@@ -23,6 +23,7 @@ MissionResults.cpp			: Implementation of the MissionResults component.
 #include"screen_settle_capture.h"
 #include"gamesound.h"
 #include "../res/resource.h"
+#include"../GuiRuntime/PlayerFrontEnd.h"
 #include"../GuiRuntime/GuiRuntime.h"   // GetDisplaySize (MECH-ICON-BLANK-1 gui bridge)
 #include"../GameOS/gameos/gos_dev_shell.h"   // RESULTS-CAPTURE-1
 #include <cstdlib>
@@ -181,10 +182,25 @@ void MissionResults::end()
 		cLoadString( IDS_AUTOSAVE_NAME, name, 255 );
 		char fullName[256];
 		sprintf( fullName, name, pMissionName.c_str() );
-		if ( !won )
-			strcat( fullName, "_retry" );	// a loss never replaces the save of the win: getLastMission still names the won mission
+		// Another campaign or mod than the one in the existing file keeps that file and saves under its own suffix.
+		std::string existingCampaign, existingMod;
+		{
+			FullPathFileName existing;
+			existing.init( savePath, ( std::string( fullName ) + ( won ? "" : "_retry" ) ).c_str(), ".fit" );
+			FitIniFile old;
+			char buf[256] = {};
+			if ( old.open( existing ) == NO_ERR && old.seekBlock( "General" ) == NO_ERR )
+			{
+				if ( old.readIdString( "CampaignFile", buf, 255 ) == NO_ERR ) existingCampaign = buf;
+				buf[0] = 0;
+				if ( old.readIdString( "ActiveMod", buf, 255 ) == NO_ERR ) existingMod = buf;
+			}
+		}
+		// a loss never replaces the save of the win: getLastMission still names the won mission (autosaveName adds _retry)
+		const std::string finalName = mc2::autosaveName( fullName, won, existingCampaign, existingMod,
+			LogisticsData::instance->getCampaignName(), PlayerFrontEnd::saveModField( PlayerFrontEnd::activeModId() ) );
 		FullPathFileName path;
-		path.init( savePath, fullName, ".fit" );
+		path.init( savePath, finalName.c_str(), ".fit" );
 		mc2::platform::CreateSaveDirectory( savePath );
 		std::string notice;
 		mc2::saveAfterMission( std::string( path ), file,
