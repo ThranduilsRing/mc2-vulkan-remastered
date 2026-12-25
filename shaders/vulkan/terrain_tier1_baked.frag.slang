@@ -911,6 +911,10 @@ void main() {
             float3 macroPert = float3(baseN.xy / max(baseN.z, 0.2) * uT.nfhStrength, 1.0);
             float3 pert = macroPert + float3(dN.xy * uT.detailStrength * (((uT.groundRockLook & 16) != 0) ? lerp(1.0, 0.45, detailW.x) : 1.0), 0.0);
             N = normalize(pert);
+            if (ampC.gully > 0.0 && ampC.gully < 2.5 && !TS_authoredMaterialsOnly && TS_colormapReady != 0) {   // cliffs: the colour map (2 m a pixel, from above) is only a broad tint; the rock scans carry the detail
+                const float cliffTint = (1.0 - smoothstep(0.55, 0.85, abs(baseNormal.z))) * (1.0 - pureConcrete);
+                baseColor = lerp(baseColor, colormapMeanColor(v_worldPos.xy, 32.0), 0.7 * cliffTint);
+            }
             const float3 ampN0 = N, ampC0 = baseColor;   // before the cliff rock scan layers (the parallel-comb layer): tone them down while the channels are on
             if (!TS_authoredMaterialsOnly && (ampOff & 1u) == 0u) {
                 // TERRAIN-TAP-CULL: every reader of `blocked` returns early without rock or navigable weight (desert uses it on flats).
