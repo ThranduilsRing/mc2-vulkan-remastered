@@ -1730,8 +1730,8 @@ GuiText {
     textAlign = "center"
     textAnchor = "center"
     wrapText = true
-    colorArgb = "0xffc66600"
-    legacyColor = 0xffC66600
+    colorArgb = "0xffffffff"
+    legacyColor = 0xffffffff
     outline = "FALSE"
     legacyAlignment = 3
     legacyFontComment = "use aGENCY FB 11"
