@@ -97,14 +97,53 @@ float treeCoverage(float2 grid, float cellWu, float3 normal, float3 sun, float s
     return v / float(K);
 }
 
-// FOLIAGE-LAB S, pass 2: the stored tree shadow. One thread = four neighbouring cells of one row of the chunk (one packed word); each cell is the
-// mean over the sun's disc (16 rays) of the tree-only visibility (real leaf cards, sunTreesPresent bit 0 / the stand-in proxies), 0..255.
+// FOLIAGE-LAB S, pass 4: the block probe. One thread = one 8x8 cell block (20 wu at 2.5 wu cells): 16 rays (every other cell, own disc direction each).
+// Flag 1 = every ray lit, 2 = every ray blocked, 0 = mixed. A block whose eight neighbours carry the same flag is not traced again (pass 2).
+void probeBlocks(uint2 b) {
+    if (b.x >= 128u || b.y >= 128u) return;
+    uint chunks = pc.side * pc.side;
+    uint2 chunkXY = uint2(pc.chunk % pc.side, pc.chunk / pc.side);
+    float span = 128.0 * float(max(pc.mapSide - 1, 1));
+    float3 sun = normalize(pc.sun.xyz);
+    int Ktot = rtSunRadiusTan() > 0.0 ? 32 : 16;
+    float lo = 1.0, hi = 0.0;
+    for (uint p = 0u; p < 16u; ++p) {
+        float2 cell = float2(float(b.x * 8u + 1u + 2u * (p & 3u)), float(b.y * 8u + 1u + 2u * (p >> 2u))) + 0.5;
+        float2 grid = (float2(chunkXY) + cell / float(kTerrainSunIntervals)) * (kTerrainSunChunkWorld / 128.0);
+        float h = receiverHeight(grid);
+        float2 dh = float2(receiverHeight(grid + float2(0.125, 0.0)) - receiverHeight(grid - float2(0.125, 0.0)),
+                           receiverHeight(grid + float2(0.0, 0.125)) - receiverHeight(grid - float2(0.0, 0.125)));
+        float3 normal = normalize(float3(-dh.x, dh.y, 32.0));
+        float v = treeCoverage(grid, kTerrainSunTexelWorld, normal, sun, span, int(p) * Ktot / 16, Ktot, 1);
+        lo = min(lo, v); hi = max(hi, v);
+    }
+    terrainSun[terrainSunAccBase(chunks) + kTerrainSunIntervals * kTerrainSunIntervals + b.x + b.y * 128u] = lo > 0.999 ? 1u : (hi < 0.001 ? 2u : 0u);
+}
+
+// FOLIAGE-LAB S, pass 2: the stored tree shadow. One thread = four neighbouring cells of one row of the chunk (one packed word). ONE ray per cell per submit
+// (k0 = its index over the sun disc, the same direction for every cell), summed per cell in 1/256; the bytes are written on the LAST ray only, so a chunk that
+// is traced again (a tree fell) keeps its old shadow until the new one swaps in. Blocks the probe found uniform (and whose neighbours agree) skip the rays.
 void traceShare(uint2 xy) {
     if (xy.x >= kTerrainSunIntervals / 4u || xy.y >= kTerrainSunIntervals) return;
     uint chunks = pc.side * pc.side;
     uint2 chunkXY = uint2(pc.chunk % pc.side, pc.chunk / pc.side);
     float span = 128.0 * float(max(pc.mapSide - 1, 1));
     float3 sun = normalize(pc.sun.xyz);
+    uint k0 = pc.pass >> 16u;
+    uint Ktot = rtSunRadiusTan() > 0.0 ? 32u : 16u;
+    bool lastRay = k0 + 1u >= Ktot;
+    uint accBase = terrainSunAccBase(chunks), flagBase = accBase + kTerrainSunIntervals * kTerrainSunIntervals;
+    uint2 blk = uint2(xy.x / 2u, xy.y / 8u);
+    uint f = terrainSun[flagBase + blk.x + blk.y * 128u];
+    bool skip = f != 0u && blk.x > 0u && blk.y > 0u && blk.x < 127u && blk.y < 127u;
+    for (int j = -1; j <= 1 && skip; ++j)
+        for (int i = -1; i <= 1; ++i)
+            if (terrainSun[flagBase + uint(int(blk.x) + i) + uint(int(blk.y) + j) * 128u] != f) skip = false;
+    uint outIdx = terrainSunShareBase(chunks, pc.chunk) + xy.x + xy.y * (kTerrainSunIntervals / 4u);
+    if (skip) {
+        if (lastRay) terrainSun[outIdx] = f == 1u ? 0xFFFFFFFFu : 0u;
+        return;
+    }
     uint word = 0u;
     for (uint c = 0u; c < 4u; ++c) {
         float2 cell = float2(float(xy.x * 4u + c) + 0.5, float(xy.y) + 0.5);
@@ -113,11 +152,13 @@ void traceShare(uint2 xy) {
         float2 dh = float2(receiverHeight(grid + float2(0.125, 0.0)) - receiverHeight(grid - float2(0.125, 0.0)),
                            receiverHeight(grid + float2(0.0, 0.125)) - receiverHeight(grid - float2(0.0, 0.125)));
         float3 normal = normalize(float3(-dh.x, dh.y, 32.0));
-        float3 world = float3((grid * 128.0 - pc.halfMap) * float2(1.0, -1.0), h);
-        float v = treeCoverage(grid, kTerrainSunTexelWorld, normal, sun, span, 0, 32, 0);
-        word |= uint(clamp(v, 0.0, 1.0) * 255.0 + 0.5) << (8u * c);
+        float v = treeCoverage(grid, kTerrainSunTexelWorld, normal, sun, span, int(k0), int(Ktot), 1);
+        uint ai = accBase + (xy.x * 4u + c) + xy.y * kTerrainSunIntervals;
+        uint sum = (k0 == 0u ? 0u : terrainSun[ai]) + uint(v * 256.0 + 0.5);
+        terrainSun[ai] = sum;
+        word |= uint(clamp(float(sum) / (256.0 * float(Ktot)), 0.0, 1.0) * 255.0 + 0.5) << (8u * c);
     }
-    terrainSun[terrainSunShareBase(chunks, pc.chunk) + xy.x + xy.y * (kTerrainSunIntervals / 4u)] = word;
+    if (lastRay) terrainSun[outIdx] = word;
 }
 
 // FOLIAGE-LAB S, pass 3: the dense fine patch. Same trace as pass 2 on a finer grid whose origin / cell size / N sit in the patch header.
@@ -158,7 +199,8 @@ void main(uint3 dispatchID : SV_DispatchThreadID) {
     }
     uint2 xy = dispatchID.xy + uint2(0, pc.firstRow);
     uint passId = pc.pass & 255u;
-    xy.x += (pc.pass >> 8u) * 8u;   // tree bake tiles: x offset in 8 thread groups (32 cells)
+    xy.x += ((pc.pass >> 8u) & 255u) * 8u;   // tree bake tiles: x offset in 8 thread groups (32 cells)
+    if (passId == 4u) { probeBlocks(xy); return; }
     if (passId == 2u) { traceShare(xy); return; }
     if (passId == 3u) { traceFine(xy); return; }
     if (pc.pass == 1u) {

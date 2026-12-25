@@ -67,8 +67,11 @@ uint terrainSunShareFlagBase(uint chunks) {
 uint terrainSunShareBase(uint chunks, uint chunk) {
     return terrainSunShareFlagBase(chunks) + chunks + chunk * (kTerrainSunIntervals * kTerrainSunIntervals / 4u);
 }
-uint terrainSunFineBase(uint chunks) {   // FOLIAGE-LAB S: the dense fine share patch after the coarse share: flag, origin x/y (wu), cell wu, N, then N*N/4 packed words
+uint terrainSunAccBase(uint chunks) {   // FOLIAGE-LAB S: one chunk of ray sums (u32 per cell) then 128x128 block flags, right after the coarse share
     return terrainSunShareBase(chunks, chunks - 1u) + kTerrainSunIntervals * kTerrainSunIntervals / 4u;
+}
+uint terrainSunFineBase(uint chunks) {   // FOLIAGE-LAB S: the dense fine share patch after the coarse share: flag, origin x/y (wu), cell wu, N, then N*N/4 packed words
+    return terrainSunAccBase(chunks) + kTerrainSunIntervals * kTerrainSunIntervals + 16384u;   // after the coarse ray-sum chunk and the block flags
 }
 
 // Cell word (one load answers the cache): bit 0 the cell may be answered from the cache (its dilated 4x4 samples all lit or all shadowed and
