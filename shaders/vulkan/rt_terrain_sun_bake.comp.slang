@@ -87,12 +87,17 @@ void traceShare(uint2 xy) {
                            receiverHeight(grid + float2(0.0, 0.125)) - receiverHeight(grid - float2(0.0, 0.125)));
         float3 normal = normalize(float3(-dh.x, dh.y, 32.0));
         float3 world = float3((grid * 128.0 - pc.halfMap) * float2(1.0, -1.0), h);
-        SunRing ring = rtSunRing(world, normal, pc.sun.xyz, 0.0, pc.sun.w);
-        float rayEnd = max(512.0, 2.0 * span / max(length(sun.xy), 0.01));
-        if (sun.z > 0.01) rayEnd = min(rayEnd, max(0.5, (sunParams.sunMaxTreeTopZ + 1.0 - ring.origin.z) / sun.z));
+        // Hard sun ray (the reference's own ray) from a 4x4 spread of origins over the cell: the mean is the share of the cell in sun.
         float v = 0.0;
-        for (int k = 0; k < kSunRays; ++k) v += rtSunTreeVisibility(ring.origin, rtSunRayDir(ring, kSunRayOrder[k]), rayEnd);
-        word |= uint(clamp(v / float(kSunRays), 0.0, 1.0) * 255.0 + 0.5) << (8u * c);
+        for (int k = 0; k < 16; ++k) {
+            float2 g2 = grid + (float2(float(k & 3), float(k >> 2)) - 1.5) * (0.625 / 128.0);
+            float3 o = float3((g2 * 128.0 - pc.halfMap) * float2(1.0, -1.0), receiverHeight(g2)) + normal * 0.5;
+            float rayEnd = max(512.0, 2.0 * span / max(length(sun.xy), 0.01));
+            if (sun.z > 0.01) rayEnd = min(rayEnd, max(0.5, (sunParams.sunMaxTreeTopZ + 1.0 - o.z) / sun.z));
+            v += rtSunTreeVisibility(o, sun, rayEnd);
+        }
+        v *= 1.0 / 16.0;
+        word |= uint(clamp(v, 0.0, 1.0) * 255.0 + 0.5) << (8u * c);
     }
     terrainSun[terrainSunShareBase(chunks, pc.chunk) + xy.x + xy.y * (kTerrainSunIntervals / 4u)] = word;
 }
