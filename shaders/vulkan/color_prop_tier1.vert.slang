@@ -257,7 +257,7 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
             output.vTree.x *= lerp(0.3, 1.0, smoothstep(0.35, 1.0, length(crown)));
         }
         if ((tlBits & 8388608) != 0) output.vTree.x = pow(max(output.vTree.x, 0.0), 2.2) * 1.25;
-        if ((tlBits & 8388608) != 0) output.vTree.x *= lerp(0.2, 1.0, smoothstep(0.3, 1.0, length(crown)));   // inside a dense crown only a fifth of the sky is open (path traced NVIDIA maple: shaded leaves 0.09 of lit)   // bit 8388608: deep crown, dark inside and foot, bright rim and tip (the valley reference)
+        if ((tlBits & 8388608) != 0) output.vTree.x *= lerp(0.08, 1.0, smoothstep(0.4, 1.0, length(crown)));   // inside a dense crown almost no sky is open (path traced NVIDIA maple: shaded leaves 0.09 of lit)   // bit 8388608: deep crown, dark inside and foot, bright rim and tip (the valley reference)
     }
     // Single-level stock-leaf sway; trunk and baked shadows remain fixed.
     if (tree && (inst.flags & 4u) != 0u) {
