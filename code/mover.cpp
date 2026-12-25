@@ -445,7 +445,7 @@ void Mover::setPosition (glm::vec3& newPosition) {
 		}
 	
 	// Now, mark our current cell if we're NOT moving...
-	if (pilot->getMovePath()->numSteps == 0) {
+	if (pilot && pilot->getMovePath()->numSteps == 0) {
 		lastMapCell[0] = cellPositionRow;
 		lastMapCell[1] = cellPositionCol;
 		GameMap->setMover(cellPositionRow, cellPositionCol, true);
