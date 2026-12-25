@@ -683,6 +683,11 @@ void execSetRevealed (void) {
         return;
     }
 
+    // MC1's opening setRevealed only uncovers the map MC1 starts black; an MC2 map is already visible, so no opening probe.
+    if (scenarioTime < 10.0f) {
+        return;
+    }
+
     glm::vec3 location(point[0], point[1], 0.0f);
     location.z = land->getTerrainElevation(location);
     // Stock probe range and lifetime intentionally replace MC1's permanent
