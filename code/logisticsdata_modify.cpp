@@ -197,9 +197,10 @@ bool	LogisticsData::canAddMechToForceGroup( LogisticsMech* pMech )
 #ifndef VIEWER
 	if ( MPlayer )
 	{
-		long playerCount;
+		long playerCount = 0;
 		MPlayer->getPlayers( playerCount );
-		maxUnits = MAX_MULTIPLAYER_MECHS_IN_LOGISTICS/playerCount;
+		if ( playerCount > 0 )
+			maxUnits = MAX_MULTIPLAYER_MECHS_IN_LOGISTICS/playerCount;
 
 		maxUnits = std::min(maxUnits, 12);
 	}
