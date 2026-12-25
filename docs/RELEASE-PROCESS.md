@@ -153,8 +153,8 @@ source tree, build the portable editor with
 Use a gzip-compressed tarball for the Ubuntu 24.04 x86-64 beta. It preserves
 executable permissions and can be extracted with standard tools without a
 FUSE dependency. The native vcpkg triplet links SDL3 and SDL3_mixer statically.
-The host supplies the Vulkan loader and driver, FFmpeg 6, libc++, libc++abi,
-libunwind, libatomic, and libcurl.
+The host supplies the Vulkan loader and driver, libatomic, and libcurl. libc++, libc++abi and
+libunwind are linked in statically; FFmpeg 9.1 (LGPL) is bundled in `lib/` (see below).
 
 Assemble in a fresh directory from the release-reviewed stock install. Run
 `python3 scripts/release_asset_guard.py "$stage"` on the loose inputs before
@@ -189,8 +189,13 @@ calls it when `LINUX_INSTALL` is set and writes the tarball beside the zips in `
 Since 0.2.0 both packages carry `install.sh` (`scripts/unix/install.sh`), which unpacks the data zips and the update
 beside the program, updates a 0.1.4 install and adds the menu entry on Linux. `PACKAGE.txt` names the update zip it
 asks for, so give the packers a `--zip-dir` with exactly the zips a player downloads: the two base zips and the new
-update. The Linux program comes from `.github/workflows/linux-package.yml` (artifact `linux-install`, FFmpeg bundled in
-`lib/`; no game data goes there). For macOS, `build_release_macos.py app` on the Mac turns the packaged tarball into
+update. On an update `install.sh` keeps what the player may have changed: a changed `system.cfg` (also `hiprefs.cfg`,
+`minprefs.cfg`) stays and the release's copy is written beside it as `<name>.new` (one line says so); `options.cfg`,
+`orgprefs.cfg`, `prefs*.cfg`, saves and the other player files are never overwritten; own mods stay. (The Windows update
+zip simply replaces `system.cfg` when it carries one.) Both packers leave out `modkit/python/` (the Windows Python of the modkit).
+The Linux program comes from `.github/workflows/linux-package.yml`, which lives ONLY on the branch
+`claude/linux-mac-packages-1224` (GitHub Actions is approved for that branch alone; never merge the file to main): at the cut,
+rebase that branch on the cut commit and push it, then take the artifact `linux-install` (FFmpeg bundled in `lib/`; no game data goes there). For macOS, `build_release_macos.py app` on the Mac turns the packaged tarball into
 `mc2-macos-arm64.zip` with `MechCommander 2.app`; upload that zip, not the tarball. It is ad-hoc signed only.
 
 Options and ImGui settings are stored under `$XDG_CONFIG_HOME/mechcommander2` (default

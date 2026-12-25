@@ -102,6 +102,7 @@ def engine_skip(name: str) -> bool:
     # shaders ship from the Linux install so they stay with their executable
     return (name.lower().endswith(WINDOWS_ONLY_SUFFIXES) or name in WINDOWS_ONLY_NAMES
             or name.startswith("shaders/")
+            or name.startswith("modkit/python/")              # the Windows Python of the modkit: no use here (python3 of the system)
             or name.rsplit("/", 1)[-1] == ".gitattributes")   # repo metadata the 0.1.2 base zip carried by mistake
 
 
@@ -171,7 +172,7 @@ def write_install_notes(stage: Path, zip_dir: Path, bundled: bool) -> None:
              "   saved them, e.g. ~/Downloads/mc2-base-pt1.zip; the campaign zips are optional):\n" + data +
              "\n\n   unzip prints \"caution: filename not matched\" for a pattern a part does not contain (and exits with 11)."
              "\n   That is normal; the files that do match are still extracted.")
-    (stage / "INSTALL-LINUX.txt").write_bytes(lf_bytes(template.replace("@DATA_STEP@", where).encode("utf-8")))
+    (stage / "INSTALL-LINUX.txt").write_bytes(lf_bytes(template.replace("@DATA_STEP@", where).replace("@VERSION@", build_release_macos.project_version()).encode("utf-8")))
 
 
 def tar_stage(stage: Path, out: Path) -> list[tuple[str, int, str]]:
