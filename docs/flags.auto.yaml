@@ -3070,6 +3070,13 @@ flags:
     owner: props
     doc: "FOLIAGE-LAB S: row groups of the stored tree share traced per frame while playing (1 = about 2-3 ms GPU); 32 behind the loading screen."
     verified: true
+  - name: MC2_TREE_SUN_RADIUS_X100
+    kind: Int
+    default: -1
+    rule: Std
+    owner: props
+    doc: "FOLIAGE-LAB S: lab tree-shadow sun disc radius, 0.01 deg: -1 = baked-building 1.5, 0 = hard ray, 27/75/150."
+    verified: true
   - name: MC2_TREE_SUN_RAY
     kind: Int
     default: 1

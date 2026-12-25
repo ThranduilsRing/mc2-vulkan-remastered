@@ -70,6 +70,30 @@ void bakeCell(uint2 ij) {
 }
 
 
+// FOLIAGE-LAB S: share of the sun at one cell = mean tree-only visibility over K rays. With a sun disc (sunParams bits 8..23) every ray has its own
+// direction over the disc AND its own origin over the cell (R2 sequence); without it 16 hard rays from a 4x4 spread (the earlier bake).
+float treeCoverage(float2 grid, float cellWu, float3 normal, float3 sun, float span) {
+    float tanR = rtSunRadiusTan();
+    int K = tanR > 0.0 ? 32 : 16;
+    float v = 0.0;
+    for (int k = 0; k < K; ++k) {
+        float2 off;
+        float3 d = sun;
+        if (tanR > 0.0) {
+            off = (float2(frac(0.5 + float(k) * 0.7548776662), frac(0.5 + float(k) * 0.5698402909)) - 0.5) * cellWu;
+            d = rtSunDiscDir(sun, tanR, k, K);
+        } else {
+            off = (float2(float(k & 3), float(k >> 2)) - 1.5) * (cellWu * 0.25);
+        }
+        float2 g2 = grid + off / 128.0;
+        float3 o = float3((g2 * 128.0 - pc.halfMap) * float2(1.0, -1.0), receiverHeight(g2)) + normal * 0.5;
+        float rayEnd = max(512.0, 2.0 * span / max(length(d.xy), 0.01));
+        if (d.z > 0.01) rayEnd = min(rayEnd, max(0.5, (sunParams.sunMaxTreeTopZ + 1.0 - o.z) / d.z));
+        v += rtSunTreeVisibility(o, d, rayEnd);
+    }
+    return v / float(K);
+}
+
 // FOLIAGE-LAB S, pass 2: the stored tree shadow. One thread = four neighbouring cells of one row of the chunk (one packed word); each cell is the
 // mean over the sun's disc (16 rays) of the tree-only visibility (real leaf cards, sunTreesPresent bit 0 / the stand-in proxies), 0..255.
 void traceShare(uint2 xy) {
@@ -87,16 +111,7 @@ void traceShare(uint2 xy) {
                            receiverHeight(grid + float2(0.0, 0.125)) - receiverHeight(grid - float2(0.0, 0.125)));
         float3 normal = normalize(float3(-dh.x, dh.y, 32.0));
         float3 world = float3((grid * 128.0 - pc.halfMap) * float2(1.0, -1.0), h);
-        // Hard sun ray (the reference's own ray) from a 4x4 spread of origins over the cell: the mean is the share of the cell in sun.
-        float v = 0.0;
-        for (int k = 0; k < 16; ++k) {
-            float2 g2 = grid + (float2(float(k & 3), float(k >> 2)) - 1.5) * (0.625 / 128.0);
-            float3 o = float3((g2 * 128.0 - pc.halfMap) * float2(1.0, -1.0), receiverHeight(g2)) + normal * 0.5;
-            float rayEnd = max(512.0, 2.0 * span / max(length(sun.xy), 0.01));
-            if (sun.z > 0.01) rayEnd = min(rayEnd, max(0.5, (sunParams.sunMaxTreeTopZ + 1.0 - o.z) / sun.z));
-            v += rtSunTreeVisibility(o, sun, rayEnd);
-        }
-        v *= 1.0 / 16.0;
+        float v = treeCoverage(grid, kTerrainSunTexelWorld, normal, sun, span);
         word |= uint(clamp(v, 0.0, 1.0) * 255.0 + 0.5) << (8u * c);
     }
     terrainSun[terrainSunShareBase(chunks, pc.chunk) + xy.x + xy.y * (kTerrainSunIntervals / 4u)] = word;
@@ -118,15 +133,7 @@ void traceFine(uint2 xy) {
         float2 dh = float2(receiverHeight(grid + float2(0.125, 0.0)) - receiverHeight(grid - float2(0.125, 0.0)),
                            receiverHeight(grid + float2(0.0, 0.125)) - receiverHeight(grid - float2(0.0, 0.125)));
         float3 normal = normalize(float3(-dh.x, dh.y, 32.0));
-        float v = 0.0;
-        for (int k = 0; k < 16; ++k) {
-            float2 g2 = grid + (float2(float(k & 3), float(k >> 2)) - 1.5) * (cw * 0.25 / 128.0);
-            float3 o = float3((g2 * 128.0 - pc.halfMap) * float2(1.0, -1.0), receiverHeight(g2)) + normal * 0.5;
-            float rayEnd = max(512.0, 2.0 * span / max(length(sun.xy), 0.01));
-            if (sun.z > 0.01) rayEnd = min(rayEnd, max(0.5, (sunParams.sunMaxTreeTopZ + 1.0 - o.z) / sun.z));
-            v += rtSunTreeVisibility(o, sun, rayEnd);
-        }
-        v *= 1.0 / 16.0;
+        float v = treeCoverage(grid, cw, normal, sun, span);
         word |= uint(clamp(v, 0.0, 1.0) * 255.0 + 0.5) << (8u * c);
     }
     terrainSun[fb + 5u + xy.x + xy.y * (fn / 4u)] = word;

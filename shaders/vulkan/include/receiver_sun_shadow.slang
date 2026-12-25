@@ -405,6 +405,18 @@ float rtSunTreeVisibility(float3 origin, float3 dir, float rayEnd) {
     float v = (sunParams.sunTreesPresent & 1u) != 0u ? rtSunTreeVisibilityLeaves(origin, dir, rayEnd) : 1.0;
     return v > 0.0 ? v * rtTreeTetTransmittance(origin, dir, rayEnd) : 0.0;
 }
+// FOLIAGE-LAB S: k-th of K directions over the sun disc (golden angle, equal area); tanR = tan of the disc's half angle (sunParams.sunTreesPresent bits 8..23, 0.01 deg).
+float3 rtSunDiscDir(float3 sun, float tanR, int k, int K) {
+    float3 t = normalize(cross(sun, abs(sun.z) < 0.99 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0)));
+    float3 b = cross(sun, t);
+    float r = sqrt((float(k) + 0.5) / float(K)) * tanR;
+    float a = float(k) * 2.39996323;
+    return normalize(sun + (t * cos(a) + b * sin(a)) * r);
+}
+float rtSunRadiusTan() {
+    uint r = (sunParams.sunTreesPresent >> 8u) & 0xFFFFu;
+    return r == 0u ? 0.0 : tan(radians(float(r) * 0.01));
+}
 float rtSunTreeVisibilityLeaves(float3 origin, float3 dir, float rayEnd) {
     RayQuery<RAY_FLAG_NONE> query;
     query.TraceRayInline(sunPropTlas, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0x10, sunRay(origin, dir, rayEnd));
@@ -490,6 +502,18 @@ float rtSunTerrainTreeShadow(float3 worldPos, float3 N, float baked, float weigh
         nearShadow = min(terrainAndProps, lerp(sunShadowFloor(0.4), 1.0, stored));
     } else if (terrainAndProps > sunShadowFloor(0.4) && (sunParams.sunTreesPresent & 8u) == 0u) {   // bit 3: stored mode, an untraced chunk shows no tree shadow instead of tracing
         float3 sun = normalize(moverFrame.sun.xyz);
+        float tanR = rtSunRadiusTan();
+        if (tanR > 0.0) {   // FOLIAGE-LAB S: the reference over the sun disc: 48 rays, golden angle, no noise
+            float3 o = worldPos + N * 0.5;
+            float vis = 0.0;
+            for (int k = 0; k < 48; ++k) {
+                float3 d = rtSunDiscDir(sun, tanR, k, 48);
+                float re = max(512.0, 2.0 * span / max(length(d.xy), 0.01));
+                if (d.z > 0.01) re = min(re, max(0.5, (sunParams.sunMaxTreeTopZ + 1.0 - o.z) / d.z));
+                vis += rtSunTreeVisibility(o, d, re);
+            }
+            return lerp(baked, lerp(min(terrainAndProps, lerp(sunShadowFloor(0.4), 1.0, vis * (1.0 / 48.0))), 1.0, smoothstep(0.0, TERRAIN_WATER_SHADOW_DEPTH, uT.shorelineWaterElev - worldPos.z)), weight);
+        }
         float rayEnd = max(512.0, 2.0 * span / max(length(sun.xy), 0.01));
         // Exact: a ray above the tallest tree top (sway included) cannot hit a tree.
         if (sun.z > 0.01) rayEnd = min(rayEnd, max(0.5, (sunParams.sunMaxTreeTopZ + 1.0 - (worldPos.z + N.z * 0.5)) / sun.z));
