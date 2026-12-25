@@ -712,7 +712,7 @@ void BldgAppearanceType::registerRenderShapes (void)
 		if (propMaterialSource)
 			for (const auto& lod : propMaterialSource->lods)
 				if (lod.lod > 0 && lod.lod < lodSlots && lod.distance > 0.0f) lodDists[lod.lod] = lod.distance;
-		GpuStaticPropBatcher::instance().registerLodGroup(std::span<TG_TypeMultiShape* const>(lodShapes, lodSlots), std::span<const float>(lodDists, lodSlots), treeRecord, treeRecord ? lodModelName(propMaterialSource) : std::string{});
+		GpuStaticPropBatcher::instance().registerLodGroup(std::span<TG_TypeMultiShape* const>(lodShapes, lodSlots), std::span<const float>(lodDists, lodSlots), treeRecord, treeRecord ? lodModelName(propMaterialSource) : std::string{}, treeRecord);
 	}
 	GpuStaticPropBatcher::instance().registerMultiShape(getBldgDmgRenderShape(), bldgDmgRenderShape != nullptr,
 		bldgDmgRenderShape ? propMaterialSource : nullptr);
@@ -888,7 +888,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 			mc2::fmt::print_err("[MODOVERRIDE_TRACE] tree '{}'\n", mc2::fmt::safe(treeBaseName));
 		const ModelOverrideRecord* ov =
 			ModelOverrideRegistry::instance().resolve("tree", treeBaseName);
-		const auto variants = (!ov || ov->manifestDir == "data/model_overrides")
+		const auto variants = ModelOverrideRegistry::treeMakerFillsIn(ov)
 			? ModelOverrideRegistry::resolveTreeMaker(fileName, treeBaseName, missionName)
 			: std::vector<ModelOverrideRegistry::TreeMakerVariant>{};
         for (const auto& variant : variants) {
@@ -927,8 +927,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 					shape.extentRadius *= scale;
 					renderLodDistance[lod] = 400.0f * static_cast<float>(lod);
 				}
-				if (mc2_diag::tagRequested("TREE_MAKER"))
-					mc2::fmt::print_err("[TREE_MAKER] {} -> {} stock_height={} remastered_height={} remastered_base={}\n",
+				mc2::fmt::print_err("[TREE_MAKER] {} -> {} stock_height={} remastered_height={} remastered_base={}\n",
 						treeBaseName, maker[0]->appearanceName, stockHeight,
 						shapes[0]->maxBox.y - shapes[0]->minBox.y, shapes[0]->minBox.y);
                 treeMakerChains.push_back({std::move(shapes), maker, variant.weight});
@@ -967,8 +966,8 @@ void TreeAppearanceType::init (mc2::czstring fileName)
                     }
                 }
                 if (damage.present()) treeDmgRenderShape = import(damage.sourceRelPath, "destroyed");
-                mc2::fmt::print_err("[MODOVERRIDE] tree '{}': render override applied (condition={} destroyed={})\n",
-                    treeBaseName, conditionName.empty() ? "pristine" : conditionName.c_str(), treeDmgRenderShape ? "override" : "stock");
+                mc2::fmt::print_err("[MODOVERRIDE] tree '{}': render override applied (model={} lods={} condition={} destroyed={})\n",
+                    treeBaseName, source.c_str(), mc2::fmt::as_i32(treeRenderShapeLodCount), conditionName.empty() ? "pristine" : conditionName.c_str(), treeDmgRenderShape ? "override" : "stock");
             }
 
 		}
@@ -1070,7 +1069,7 @@ void TreeAppearanceType::registerRenderShapes()
             dists[lod] = renderLodDistance[lod];
         }
         GpuStaticPropBatcher::instance().registerLodGroup(std::span<TG_TypeMultiShape* const>(shapes, MAX_TREE_RENDER_LODS),
-            std::span<const float>(dists, MAX_TREE_RENDER_LODS), true, lodModelName(propMaterialSource));
+            std::span<const float>(dists, MAX_TREE_RENDER_LODS), true, lodModelName(propMaterialSource), true);
     }
     GpuStaticPropBatcher::instance().registerMultiShape(getTreeDamageRenderShape(), treeDmgRenderShape != nullptr,
         treeDmgRenderShape ? propMaterialSource : nullptr, true);
