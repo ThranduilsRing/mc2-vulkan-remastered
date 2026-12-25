@@ -17,6 +17,14 @@ TEST_CASE("capture_cursor_rejects_mixed_selection_in_any_roster_order")
 	CHECK(captureVerdict(none.begin(), none.end()) == CaptureVerdict::None);
 }
 
+TEST_CASE("capture_cursor_accepts_a_ground_vehicle_alone")
+{
+	const CaptureCandidate vehicle{true, false}, blockedVehicle{true, true};
+	std::vector<CaptureCandidate> alone{vehicle}, blockedAlone{blockedVehicle};
+	CHECK(captureVerdict(alone.begin(), alone.end()) == CaptureVerdict::Capture);
+	CHECK(captureVerdict(blockedAlone.begin(), blockedAlone.end()) == CaptureVerdict::XCapture);
+}
+
 namespace {
 struct FakeMover { int selected; void setSelected(int v) { selected = v; } };
 }

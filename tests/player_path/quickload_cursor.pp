@@ -20,9 +20,9 @@
 #! expect \[SAVELOAD\] op=save file=\S*savegame
 #! expect \[SAVELOAD\] op=load_slotMission file=\S*savegame
 #! expect cursor-log: quickload: selection preserved
-#! expect (?s)selection preserved.*?capture candidate groundMech=true blocked=false n=0[^\n]*\n[^\n]*capture candidate groundMech=true blocked=false n=1.*?set state \d+ -> 35
-#! expect (?s)selection preserved.*?capture candidate groundMech=true blocked=(?:false n=0[^\n]*\n[^\n]*capture candidate groundMech=true blocked=true n=1|true n=0[^\n]*\n[^\n]*capture candidate groundMech=true blocked=false n=1)[^\n]*\n[^\n]*set state 35 -> 36
-#! forbid cursor-log: capture candidate groundMech=false
+#! expect (?s)selection preserved.*?capture candidate ground=true blocked=false n=0[^\n]*\n[^\n]*capture candidate ground=true blocked=false n=1.*?set state \d+ -> 35
+#! expect (?s)selection preserved.*?capture candidate ground=true blocked=(?:false n=0[^\n]*\n[^\n]*capture candidate ground=true blocked=true n=1|true n=0[^\n]*\n[^\n]*capture candidate ground=true blocked=false n=1)[^\n]*\n[^\n]*set state 35 -> 36
+#! forbid cursor-log: capture candidate ground=false
 #! nonblank blocked_after_load
 #! nonblank after_load
 await \[FIRST60 v1\] 300
