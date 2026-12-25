@@ -27,6 +27,7 @@ LogisticsDialog.cpp			: Implementation of the LogisticsDialog component.
 \*************************************************************************************************/
 
 #include"logisticsdialog.h"
+#include "menu_focus.h"   // ACCESS-10: a keyboard-focused button owns Enter
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "campaign_preview.h"
 #include "imgui.h"
@@ -246,7 +247,7 @@ void LogisticsDialog::update(bool dismissOnOutsideClick)
 	}
 
 	
-	if ( !bFocus && enterAnim.isDone() )
+	if ( !bFocus && enterAnim.isDone() && !mc2::menufocus::ownsEnter( this ) )
 	{
 		if ( gos_GetKeyStatus( KEY_RETURN ) == KEY_RELEASED )
 		{

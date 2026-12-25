@@ -175,6 +175,7 @@ struct UiElement {
     bool legacyAnimateText = false;
 
     bool isHovered = false;
+    bool keyboardFocus = false;   // ACCESS-10: this button holds the keyboard focus (drawn as Hover + a focus ring)
     enum class BtnState { Normal, Hover, Pressed, HighlightPressed, Disabled }
         btnState = BtnState::Normal;
 

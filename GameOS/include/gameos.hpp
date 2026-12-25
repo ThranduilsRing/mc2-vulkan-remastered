@@ -643,6 +643,10 @@ void __stdcall gosAudio_AssignResourceToChannel( int Channel, HGOSAUDIO hgosaudi
 //  volume and balance
 void __stdcall gosAudio_SetChannelSlider( int Channel, enum gosAudio_Properties, float value1, float value2 = 0.0f, float value3 = 0.0f );
 void __stdcall gosAudio_GetChannelSlider( int Channel, enum gosAudio_Properties, float* value1, float* value2 = nullptr, float* value3 = nullptr );
+// ACCESS-09: relative gain (0..1) applied after the volume mapping and clamp; reset to 1 by gosAudio_AssignResourceToChannel.
+void __stdcall gosAudio_SetChannelGainScale( int Channel, float scale );
+// ACCESS-09: fold the final mix to mono (every channel = the mean). Off by default; only a change reaches the mixer.
+void __stdcall gosAudio_SetMonoDownmix( bool on );
 
 
 //////////////////////////////////////////////////////////////////////////////////

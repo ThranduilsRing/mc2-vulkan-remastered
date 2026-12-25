@@ -182,6 +182,9 @@ add_executable(mc2_tests
     test_graphics_panel_layout.cpp  # HUD-UI-10.2 Options GRAPHICS layout plans (MC2_OPTIONS_LAYOUT mocks)
     test_access_flash.cpp   # ACCESS-07 Reduce flashes: pure brightness helpers (code/access_flash.h)
     test_access_hud.cpp     # ACCESS-08 cursor outline, thick selection, health bar size
+    test_access_audio.cpp   # ACCESS-09 mono downmix, UI sounds volume
+    test_menu_focus.cpp     # ACCESS-10 keyboard menus: focus order and moves (gui/menu_focus.h)
+    test_screen_reader.cpp  # ACCESS-11 screen reader prototype: label + announce queue (gui/screen_reader.h)
     test_order_feedback.cpp
     test_auto_quality.cpp
     test_campaign_menu.cpp
