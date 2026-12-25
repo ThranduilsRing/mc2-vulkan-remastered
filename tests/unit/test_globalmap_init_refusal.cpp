@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -151,6 +152,28 @@ TEST_CASE("GlobalMap::init falls back to the packets it read when the counts des
 	CHECK(map->badLoad);
 	in.close();
 	CHECK(captured(capture).find("numDoors is out of range") != std::string::npos);
+}
+
+TEST_CASE("GlobalMap::init refuses a header packet larger than its 4-byte field")
+{
+	TestStateGuard guard;
+	guard.path = (std::filesystem::temp_directory_path() / "mc2_globalmap_init_bigheader_scratch.pak").string();
+	{
+		PacketFile out;
+		REQUIRE(out.create(guard.path.c_str()) == NO_ERR);
+		out.reserve(kHeaderPackets);
+		writeHeader(out, 0, Header{300, 300, 10, 10, 1, 1, 1, 0});
+		std::vector<unsigned char> big(5000, 7);
+		REQUIRE(out.writePacket(3, big.data(), static_cast<long>(big.size())) > 0);
+		out.close();
+	}
+	PacketFile in;
+	REQUIRE(in.open(guard.path.c_str()) == NO_ERR);
+	std::unique_ptr<GlobalMap> map(new GlobalMap);
+	map->init(&in, 0);
+	CHECK(map->badLoad);
+	CHECK(map->height == 0);
+	in.close();
 }
 
 TEST_CASE("save fields: global map load retains active door link costs")
