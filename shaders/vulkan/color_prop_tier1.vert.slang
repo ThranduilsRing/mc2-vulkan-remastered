@@ -213,6 +213,12 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
         forestSun = lerp(0.02, 1.0, max(smoothstep(line - 0.05, line + 0.2, hn), 1.0 - smoothstep(0.0, 0.1, line)));
         forestSky = pow(1.0 - lerp(bake.y, bake.z, smoothstep(0.3, 1.0, hn)), 3.0); // contrast: deep interior falls off fast
     }
+    // Cell-clump trees (tools repo tree_foliage_cook --cells --bake 1) store each clump's own sun share (R) and sky openness (G) in COLOR_0 (aRGBLight rgb, B = 255 marker).
+    // That replaces the height-line guess: the clump's own shade, no ray. Plain white (255,255,255) = no bake, every other tree is untouched.
+    if (tree && (input.a_aRGBLight >> 24) == 0xffu && (input.a_aRGBLight & 0xffu) == 0xffu && (input.a_aRGBLight & 0xffffffu) != 0xffffffu) {
+        forestSun = lerp(0.02, 1.0, smoothstep(0.08, 0.7, float((input.a_aRGBLight >> 16) & 255u) / 255.0));
+        forestSky = pow(float((input.a_aRGBLight >> 8) & 255u) / 255.0, 2.0);
+    }
     // A trunk under its canopy still sees open sky between the crowns and bounce from the ground: never black in daylight.
     if (tree && (inst.flags & 4u) == 0u) { forestSky = max(forestSky, 0.4); forestSun = max(forestSun, 0.2); }
     output.vTree.z = forestSky;
