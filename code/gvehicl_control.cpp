@@ -1,6 +1,7 @@
 // GroundVehicle: vehicle pilot, AI/network/player control, dynamics, animations, status rating and rendering.
 // Declared in the class headers; shared names in gvehicl_internal.h.
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
+#include <algorithm>
 #include <array>
 #include "gvehicl_internal.h"
 
@@ -49,7 +50,9 @@ float GroundVehicle::getStatusRating (void) {
 	float armorEffect = armorFront * armorRear * armorLeft * armorRight;
 				
 	std::array<float, 7> pilotWoundTable = {1.00f,0.95f,0.85f,0.75f,0.50f,0.30f,0.00f};
-	float pilotEffect = pilotWoundTable[static_cast<long>(getPilot()->getWounds())];
+	float pilotEffect = 1.0f;
+	if (MechWarriorPtr pilot = getPilot())
+		pilotEffect = pilotWoundTable[std::clamp(static_cast<long>(pilot->getWounds()), 0L, 6L)];
 	if (isDestroyed() || isDisabled())
 		pilotEffect = 0.0;
 					
