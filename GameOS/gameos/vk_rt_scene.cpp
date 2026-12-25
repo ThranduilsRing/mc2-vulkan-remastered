@@ -2597,6 +2597,10 @@ static void updatePropsNow(uint64_t propVbo) {
             inst[w] = inst[i]; leafRecipe[w] = leafRecipe[i]; ++w;
         }
         inst.resize(w); leafRecipe.resize(w);
+        { static bool shown2 = false; if (!shown2) { shown2 = true; float best[4] = {1e9f,1e9f,1e9f,1e9f};
+            for (const auto& g : inst) { float c[3]; if (!mc2PeekStaticPropTreeCanopy(g.typeID, c)) continue; const float x = g.modelMatrix[3], z = g.modelMatrix[11];
+                const float d[4] = {std::hypot(x - fx, z + fy), std::hypot(x - fx, z - fy), std::hypot(x + fx, z + fy), std::hypot(x + fx, z - fy)}; for (int k = 0; k < 4; ++k) best[k] = std::min(best[k], d[k]); }
+            MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "debug fell: nearest tree for (x,-y) {:.0f} (x,y) {:.0f} (-x,-y) {:.0f} (-x,y) {:.0f}", best[0], best[1], best[2], best[3]); } }
         { static bool shown = false; if (!shown) { shown = true; float lo[6] = {1e9f,1e9f,1e9f,1e9f,1e9f,1e9f}, hi[6] = {-1e9f,-1e9f,-1e9f,-1e9f,-1e9f,-1e9f}; const int el[6] = {3, 7, 11, 12, 13, 14};
             for (const auto& g : inst) { float c[3]; if (!mc2PeekStaticPropTreeCanopy(g.typeID, c)) continue; for (int k = 0; k < 6; ++k) { lo[k] = std::min(lo[k], g.modelMatrix[el[k]]); hi[k] = std::max(hi[k], g.modelMatrix[el[k]]); } }
             MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "debug fell: tree matrix ranges [3] {:.0f}..{:.0f} [7] {:.0f}..{:.0f} [11] {:.0f}..{:.0f} [12] {:.0f}..{:.0f} [13] {:.0f}..{:.0f} [14] {:.0f}..{:.0f}", lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], lo[3], hi[3], lo[4], hi[4], lo[5], hi[5]); } }
