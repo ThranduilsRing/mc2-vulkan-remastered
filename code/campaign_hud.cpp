@@ -295,7 +295,7 @@ void CampaignHud::update( ControlGui& gui )
 			if ( it->k == K::Tab ) { g_tab = static_cast<int>( it->arg ); g_scroll = 0; }
 			else if ( it->k == K::Palette ) g_open = !g_open;
 			else if ( it->k == K::Cmd ) gui.handleClick( static_cast<int>( it->arg ) );
-			else if ( it->k == K::Sub ) g_sub = static_cast<int>( it->arg );
+			else if ( it->k == K::Sub ) { g_sub = static_cast<int>( it->arg ); g_scroll = 0; }
 			else if ( it->k == K::Scroll ) g_scroll = std::max( 0, g_scroll + 2 * static_cast<int>( it->arg ) );
 			else used = false;
 			if ( used ) break;
