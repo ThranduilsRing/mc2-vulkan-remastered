@@ -49,6 +49,7 @@
 #include "mover_hidden_keys.h"
 #include "utils/mc2log.h"
 #include "vk_one_shot.h"
+#include <vk_mem_alloc.h>   // VmaAllocationCreateInfo: the terrain-sun buffer is created concurrent over two queue families
 #include "gameos.hpp"   // gos_GetUserDataDirectory (the stored tree share cache)
 #include "vk_gpu_profile.h"
 #include "vk_gpu_timestamps.h"
@@ -125,6 +126,11 @@ struct TerrainSunBake {
     std::chrono::steady_clock::time_point shareKeyedAt{};
     std::vector<uint8_t> shareDirty;   // a tree near the chunk changed: its old share stays in use until the rows are traced again
     uint32_t shareChunk = 0xFFFFFFFFu, shareGroup = 0;   // the chunk whose share is being traced, and its next row group (8 rows each)
+    SunBakeSlot asyncSlot;   // the share's own descriptor set for the async compute queue (one job in flight)
+    uint64_t asyncValue = 0;   // timeline value of the job in flight (0 = none)
+    uint32_t asyncChunk = 0, asyncG = 0;
+    bool asyncLast = false, asyncStale = false;
+    std::chrono::steady_clock::time_point shareT0{};
     bool shareSaved = false;
     bool shareTrust = false;   // loaded from disk for the current scene: the first caster diff (everything is "new") must not drop it
     uint32_t bindsCached = 0, bindsUncached = 0;   // PERF-54 SUN_BAKE rows: receivers bound with / without the cache since the last row
@@ -1612,7 +1618,7 @@ static std::vector<uint32_t> invalidateSunChunks(State& s, float halfMap, uint32
         if (treeChanged && chunk < bake.shareDirty.size()) {   // a changed tree: its area is traced again; the old share serves meanwhile
             bake.shareDirty[chunk] = 1;
             bake.shareSaved = false;
-            if (chunk == bake.shareChunk) bake.shareGroup = 0;
+            if (chunk == bake.shareChunk) { bake.shareGroup = 0; bake.asyncStale = true; }
         }
         if (chunk == active && bake.firstGroup) {
             bake.firstGroup = 0;
@@ -1665,6 +1671,11 @@ static void sortSunOrder(TerrainSunBake& bake, const Mc2TerrainTier1Feed& feed, 
 }
 
 // The visibility buffer and chunk order for this height/sun pair; false once the bake is unavailable. Rebuilt only when the pair changes.
+// FOLIAGE-LAB S: an async share job reads the TLAS, the heights and the visibility buffer; nothing it reads may be retired under it.
+static void waitAsyncShare(VulkanContext& ctx, TerrainSunBake& bake) {
+    if (bake.asyncValue) ctx.waitAsyncCompute(bake.asyncValue, 2000000000ull);
+}
+
 static bool ensureSunVisibility(VulkanContext& ctx, TerrainSunBake& bake, const Mc2TerrainTier1Feed& feed,
                                 const std::array<uint64_t, 2>& heightVersions, const std::array<float, 4>& direction) {
     const uint32_t side = (static_cast<uint32_t>(feed.mapSide) - 2) / kSunChunkQuads + 1;
@@ -1689,6 +1700,8 @@ static bool ensureSunVisibility(VulkanContext& ctx, TerrainSunBake& bake, const 
     }
     mc2_hitch2::Scope hitchAlloc("sun.alloc");
     const VkDevice dev = ctx.device();
+    waitAsyncShare(ctx, bake);
+    bake.asyncValue = 0;
     if (bake.visibility) ctx.retire(std::move(bake.visibility));
     bake.next = bake.firstGroup = bake.batch = 0;
     bake.snapshot = {};
@@ -1707,8 +1720,19 @@ static bool ensureSunVisibility(VulkanContext& ctx, TerrainSunBake& bake, const 
     vkGetPhysicalDeviceProperties(ctx.physicalDevice(), &props);
     const VkDeviceSize shareWords = mc2::gate::get<"MC2_TREE_STORED_SHADOW">() ? count * (1ull + kSunChunkCells / 4) : 0;   // FOLIAGE-LAB S: flags + packed bytes
     const VkDeviceSize bytes = (kSunHeaderWords + count * (1ull + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples + shareWords) * sizeof(uint32_t);   // + one chunk of raw samples
+    VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bci.size = bytes;
+    bci.usage = kStorage | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    const uint32_t families[2] = {ctx.graphicsFamily(), ctx.asyncComputeFamily()};
+    if (mc2::gate::get<"MC2_TREE_STORED_SHADOW">() && ctx.asyncComputeAvailable()) {   // the async queue writes the share region: concurrent over both families
+        bci.sharingMode = VK_SHARING_MODE_CONCURRENT;
+        bci.queueFamilyIndexCount = 2;
+        bci.pQueueFamilyIndices = families;
+    }
+    VmaAllocationCreateInfo aci{};
+    aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
     if (bytes > props.limits.maxStorageBufferRange ||
-        !bake.visibility.createDeviceLocal(ctx.allocator(), dev, bytes, kStorage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, "rt_scene.terrain_sun")) {
+        !bake.visibility.create(ctx.allocator(), dev, bci, aci, "rt_scene.terrain_sun")) {
         bake.unavailable = true;
         return false;
     }
@@ -1917,6 +1941,22 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     if (!ensureSunVisibility(*ctx, bake, feed, heightVersions, direction)) return;
     note("complete");
     if (mc2::gate::get<"MC2_TREE_STORED_SHADOW">()) shareDiskStep(*ctx, bake, s, feed, direction, count);
+    if (bake.asyncValue && ctx->asyncComputeCompleted() >= bake.asyncValue) {   // the async job finished: later graphics work waits on it
+        ctx->graphicsWaitAsyncCompute(bake.asyncValue);
+        bake.asyncValue = 0;
+        if (!bake.asyncStale && bake.asyncChunk == bake.shareChunk) {
+            bake.shareGroup += bake.asyncG;
+            if (bake.asyncLast) {
+                bake.shareHave[bake.asyncChunk] = 1;
+                bake.shareDirty[bake.asyncChunk] = 0;
+                bake.shareChunk = 0xFFFFFFFFu;
+                bake.shareGroup = 0;
+                MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share chunk={} of {} done on the async queue, {:.0f} ms since the first tile", bake.asyncChunk, count,
+                          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - bake.shareT0).count());
+            }
+        }
+        bake.asyncStale = false;
+    }
     const bool first = bake.batch == 0;
     const bool sceneChanged = bake.snapshot != bake.published;
     const bool shareWork = mc2::gate::get<"MC2_TREE_STORED_SHADOW">() &&
@@ -1965,9 +2005,11 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
         if (shareCur != bake.shareChunk) { bake.shareChunk = shareCur; bake.shareGroup = 0; }
     }
     constexpr uint32_t kShareGroups = kSunCellGroups;
-    const uint32_t shareG = shareCur == 0xFFFFFFFFu ? 0u : std::min(kShareGroups - bake.shareGroup, missionReady ? static_cast<uint32_t>(std::clamp(mc2::gate::get<"MC2_TREE_STORED_TILE">(), 1, 128)) : 32u);
+    const bool shareAsync = shareGate && ctx->asyncComputeAvailable();
+    const uint32_t shareTile = missionReady ? static_cast<uint32_t>(std::clamp(mc2::gate::get<"MC2_TREE_STORED_TILE">(), 1, 128)) : 32u;
+    const uint32_t shareG = shareCur == 0xFFFFFFFFu || shareAsync ? 0u : std::min(kShareGroups - bake.shareGroup, missionReady ? static_cast<uint32_t>(std::clamp(mc2::gate::get<"MC2_TREE_STORED_TILE">(), 1, 128)) : 32u);
     const uint32_t shareRow0 = bake.shareGroup * 8;
-    const bool shareDone = shareCur != 0xFFFFFFFFu && bake.shareGroup + shareG == kShareGroups;
+    const bool shareDone = shareG != 0 && bake.shareGroup + shareG == kShareGroups;
     if (row) row->cleared = clear.size();
     if (!bake.firstGroup) {   // between chunks: the camera may have moved on, so the nearest unbaked chunk goes first
         const float chunkWorld = kSunChunkQuads * 128.0f;
@@ -1981,7 +2023,47 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
         bake.next = (bake.next + 1) % count;
     note("complete");
     const bool sunPending = !bake.ready[bake.order[bake.next]];
-    if (!sunPending && shareCur == 0xFFFFFFFFu) {
+    if (shareAsync && shareCur != 0xFFFFFFFFu && bake.asyncValue == 0 && s.tlas && ensureSunBakeSlot(*ctx, bake, bake.asyncSlot) && writeSunCutouts(bake.asyncSlot.set)) {
+        // FOLIAGE-LAB S: the share tile runs on the async compute queue, one tile in flight; the main queue only polls it.
+        auto& as = bake.asyncSlot;
+        as.set.writeTlas(dev, 0, s.tlas.get());
+        as.set.writeBuffer(dev, 13, bake.visibility.get());
+        as.set.writeBuffer(dev, 14, heights);
+        as.set.writeBuffer(dev, 15, fineHeights ? fineHeights : heights);
+        const uint32_t g = std::min(kShareGroups - bake.shareGroup, shareTile);
+        const bool last = bake.shareGroup + g == kShareGroups;
+        const uint32_t chunk = shareCur, row0 = bake.shareGroup * 8;
+        const uint32_t flagWord = kSunHeaderWords + count * (1u + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples + chunk;
+        SunChunkPush ap{{sun[0], sun[1], sun[2], sun[3]}, feed.halfMap, std::clamp(feed.visualDisplaceFar, 0.0f, 1.0f),
+                        feed.mapSide, fineHeights ? feed.visualSide : 0, side, chunk, row0, 2};
+        const VkBuffer abuf = bake.visibility.get();
+        const VkPipeline apipe = bake.pipeline.get();
+        const VkDescriptorSet aset = as.set.set();
+        const VkPipelineLayout alayout = as.set.pipelineLayout();
+        const uint64_t v = ctx->submitAsyncCompute([&](VkCommandBuffer cb) {
+            infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, apipe);
+            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, alayout, 0, 1, &aset, 0, nullptr);
+            vkCmdPushConstants(cb, alayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ap), &ap);
+            vkCmdDispatch(cb, kSunChunkSamples / 32, g, 1);
+            if (last) {   // the chunk's rows are in: flag it valid on this same queue
+                VkMemoryBarrier2 m{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+                m.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT; m.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;
+                m.dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT; m.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+                VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+                dep.memoryBarrierCount = 1; dep.pMemoryBarriers = &m;
+                ctx->cmdPipelineBarrier2(cb, dep);
+                const uint32_t one = 1;
+                vkCmdUpdateBuffer(cb, abuf, sizeof(uint32_t) * flagWord, sizeof(one), &one);
+            }
+            return true;
+        });
+        if (v) {
+            if (bake.shareT0 == std::chrono::steady_clock::time_point{} || (bake.shareGroup == 0 && !bake.shareHave.empty() &&
+                std::none_of(bake.shareHave.begin(), bake.shareHave.end(), [](uint8_t h) { return h != 0; }))) bake.shareT0 = std::chrono::steady_clock::now();
+            bake.asyncValue = v; bake.asyncChunk = chunk; bake.asyncG = g; bake.asyncLast = last; bake.asyncStale = false;
+        }
+    }
+    if (!sunPending && (shareCur == 0xFFFFFFFFu || shareAsync)) {
         bake.snapshot = bake.published;
         return;
     }
@@ -2163,6 +2245,7 @@ void noteTerrain(const TerrainSource& t) {
         return;
     }
     // Publish: the old TLAS retires before the BLASes it referenced.
+    waitAsyncShare(*ctx, s.sunBake);
     if (s.tlas) ctx->retire(std::move(s.tlas));
     s.tlas = std::move(*tlas);
     s.sunBake.published = std::chrono::steady_clock::now();
@@ -2580,6 +2663,7 @@ static void updatePropsNow(uint64_t propVbo) {
         refuse("build");
         return;
     }
+    waitAsyncShare(*ctx, s.sunBake);
     if (s.tlas) ctx->retire(std::move(s.tlas));
     s.tlas = std::move(*tlas);
     tet::publishStaged(s.tet, tetPlan.staged, true, [&](TetProxies&& t) { retireTet(*ctx, std::move(t)); });
@@ -2719,6 +2803,8 @@ void invalidateProps() {
     State& s = State::instance();
     // The TLAS references the prop BLASes: it retires first. Terrain BLASes stay; the next updateProps (or noteTerrain) republishes a TLAS.
     s.queuedVbo = 0;
+    waitAsyncShare(ctx, s.sunBake);
+    s.sunBake.asyncValue = 0;
     if (s.sunBake.visibility) ctx.retire(std::move(s.sunBake.visibility));
     s.sunBake.next = s.sunBake.batch = 0;
     s.sunBake.unavailable = false;
