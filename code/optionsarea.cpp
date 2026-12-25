@@ -420,6 +420,8 @@ void OptionsXScreen::update()
 	if ( bShowWarning || bDone )
 		return;
 
+	// The parent update may have selected another tab: that page joins the group with no focus, so a focus it kept from before cannot act on this release.
+	mc2::menufocus::setGroup( this, tabAreas[curTab].get(), tabAreas[curTab]->hasDefsUiPage() );
 	tabAreas[curTab]->update();
 	if ( curTab == 0 && !defsHelpHovered && tabAreas[0]->hasDefsUiPage() )
 		setDefsElementText( defsHelpTextKey, static_cast<const OptionsGraphics*>(tabAreas[0].get())->helpText() );
