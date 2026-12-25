@@ -67,7 +67,14 @@ MissionResults::~MissionResults()
 bool MissionResults::beginOwnPage( bool lost )
 {
 	pShellScreen = mc2::shell::open( "result", lost );
-	if ( !mc2::shell::settles( pShellScreen.get() ) ) { pShellScreen.reset(); return false; }
+	if ( !mc2::shell::settles( pShellScreen.get() ) )
+	{
+		// A campaign whose result page does not settle (MW4) shows it with our pages after it, as after any other win; the end follows.
+		const bool hasPage = pShellScreen != nullptr;
+		pShellScreen.reset();
+		if ( !lost && hasPage ) { begin(); return true; }
+		return false;
+	}
 	shellFrames = 0;
 	lostPage = lost;
 	pageBehind.reset();
