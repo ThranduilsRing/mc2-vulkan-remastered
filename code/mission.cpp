@@ -6,6 +6,7 @@
 #include "effect_resources.h"
 #include "render_submissions.h"
 #include "objective_script_bridge.h"
+#include "script_reveal.h"
 //******************************************************************************************
 //	mission.cpp - This file contains the mission class code
 //		Missions are what scenarios were in MechCommander 1.
@@ -1255,6 +1256,7 @@ void Mission::resetTeamsAndCommanders()
 void Mission::destroy (bool initLogistics)
 {
 	ZoneScopedN("Mission.Destroy");
+    script_reveal::beginMission();
     mc2::render_view::resetClock();
     mission_phase_mark("mission_destroy");   // the warm-up state and the spare host-memory reservation end with the mission
     mc2::net::endMission();
