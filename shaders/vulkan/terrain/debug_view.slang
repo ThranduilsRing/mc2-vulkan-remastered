@@ -28,4 +28,18 @@ bool dvUnlit(float3 albedo, float3 n, out float3 rgb) {
     rgb = m == 2 ? albedo : normalize(n) * 0.5 + 0.5;
     return m == 2 || m == 3;
 }
+// Light parts 7..12 (sun, sky, bounce, stored sun, live shadow, sky occlusion): a shader that knows them (tree and prop-material fragments) fills gDv* and
+// sets gDvLightKnown in main; dvLightTerm then replaces the colour with the part, as light without albedo (linear, 1.0 = white, then the usual exposure/tonemap).
+// A shader that does not fill them (terrain, mechs, vertex-lit props) renders lit.
+static float3 gDvSun = float3(0.0), gDvSky = float3(0.0), gDvBounce = float3(0.0), gDvStored = float3(1.0), gDvLive = float3(1.0), gDvOcc = float3(1.0);
+static bool gDvLightKnown = false;
+bool dvLightTerm(out float3 rgb) {
+    rgb = float3(0.0);
+    if (!DV_ENABLED || !gDvLightKnown) return false;
+    int m = dvMode();
+    if (m == 7) rgb = gDvSun; else if (m == 8) rgb = gDvSky; else if (m == 9) rgb = gDvBounce;
+    else if (m == 10) rgb = gDvStored; else if (m == 11) rgb = gDvLive; else if (m == 12) rgb = gDvOcc;
+    else return false;
+    return true;
+}
 #endif

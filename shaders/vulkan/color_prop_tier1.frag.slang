@@ -468,6 +468,17 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         float3 irradiance = incidentLight(max(ambient,float3(0))*skyOcc, direct, float3(1), sunFactor);
         irradiance += leafGlow * lerp(sunFactor, 1.0, 0.35);
         if ((tlBits & 2048) != 0) irradiance = incidentLight(max(evalShL2(float3(0.0, 1.0, 0.0), sh), float3(0)) * uFrame.iblShStrength, direct, float3(1), 1.0);   // test: constant unshadowed ambient
+        if (DV_ENABLED && dvMode() >= 7) {   // scene debug views 7..12: the light parts of this tree fragment
+            float3 gIrr = max(evalShL2(float3(0.0, 1.0, 0.0), sh), float3(0)) * uFrame.iblShStrength
+                        + propDecodeColor(vMaterialSun) * max(L.z, 0.0) * 0.5 * (1.0 - uEnv.nightState.z);
+            gDvSun = (direct * sunFactor + leafGlow * lerp(sunFactor, 1.0, 0.35)) / 3.14159265;
+            gDvSky = max(ambient, float3(0)) * skyOcc / 3.14159265;
+            gDvBounce = propDecodeColor(macro) * gIrr * (0.5 - 0.5 * N.z) * 0.5 / 3.14159265;
+            gDvStored = float3(vTree.w);
+            gDvLive = float3(dvMode() == 11 ? treeVisibility(N) : 1.0);
+            gDvOcc = float3(skyOcc);
+            gDvLightKnown = true;
+        }
         if ((tlBits & 16) != 0) {   // bit 16: one ground bounce from the terrain colour under the tree
             float3 groundIrr = max(evalShL2(float3(0.0, 1.0, 0.0), sh), float3(0)) * uFrame.iblShStrength
                              + propDecodeColor(vMaterialSun) * max(L.z, 0.0) * 0.5 * (1.0 - uEnv.nightState.z);
@@ -550,6 +561,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
     rgb = lerp(rgb, uEnv.hemiSky.rgb * float3(0.72, 0.79, 0.88),
               uEnv.nightState.w * smoothstep(0.5, 0.95, outputNormalStuff.z) * 0.55);
     if (haveAlbedo && dvUnlit(materialAlbedo, mc2ToRender(outputNormalStuff), dvRgb)) rgb = dvRgb;
+    if (dvLightTerm(dvRgb)) rgb = dvRgb;
     if (treeDbgOn) rgb = treeDbg;
     output.oColor = float4(rgb, cover);
     // location 1: GBuffer1 — bit-adjacent to static_prop.frag:657-661, which selects

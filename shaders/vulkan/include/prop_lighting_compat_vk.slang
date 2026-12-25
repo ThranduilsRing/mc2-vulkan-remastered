@@ -26,6 +26,12 @@ float3 propAuthoredColor(SurfaceMaterial s, bool alphaTest, bool authoredOrm, fl
     float sunGain = 1.0;   // FOLIAGE-LIGHT lab bit 64: the probe holds the sun disc; take it out and give it to the shadowed sun term
     if ((int(uFrame.sway.z + 0.5) & 64) != 0 && uFrame.iblShStrength > 0.0) { sunGain = shProbeSunGain(sh, propDecodeColor(vMaterialSun), L.z); shRemoveProbeSun(sh); }
     float3 ibl = uFrame.iblShStrength > 0.0 ? evalShL2(normalize(nStuff), sh)*uFrame.iblShStrength : float3(0);
+    float3 bounceIrr = float3(0.0);   // ground bounce: constant olive ground lit by the sky and (day) the sun, onto down- and side-facing surfaces
+    if (((int(uFrame.sway.z + 0.5) & 16) != 0 || (DV_ENABLED && dvMode() == 9)) && uFrame.iblShStrength > 0.0) {
+        float3 gIrr = max(evalShL2(float3(0.0, 1.0, 0.0), sh), float3(0.0)) * uFrame.iblShStrength
+                    + propDecodeColor(vMaterialSun) * max(L.z, 0.0) * 0.5 * (1.0 - uEnv.nightState.z);
+        bounceIrr = float3(0.22, 0.21, 0.11) * gIrr * (0.5 - 0.5 * s.normal.z) * 0.5;
+    }
     // AO affects ambient fill only; emission, direct sun and local pools survive.
     // SH is irradiance; legacy sun/seed/highlight inputs are authored sRGB.
     // Sum in linear light and apply Lambert once, never decode the sum.
@@ -34,6 +40,14 @@ float3 propAuthoredColor(SurfaceMaterial s, bool alphaTest, bool authoredOrm, fl
     float3 lit = propDecodeColor(vMaterialSeed) * wrap
         + (max(ibl,float3(0))*s.ao + propDecodeColor(vMaterialSun)*(sunGain*propNightSunWeight(ndl, s.normal))) / 3.14159265
         + propDecodeColor(vHighlight.rgb);
+    if ((int(uFrame.sway.z + 0.5) & 16) != 0) lit += bounceIrr / 3.14159265;   // lab bit 16: buildings and other props get the ground bounce too
+    if (DV_ENABLED && dvMode() >= 7) {   // scene debug views 7..12: the light parts of this prop-material fragment (the screen-space sun shadow comes later)
+        gDvSun = propDecodeColor(vMaterialSun) * (sunGain * propNightSunWeight(ndl, s.normal)) / 3.14159265;
+        gDvSky = max(ibl, float3(0.0)) * s.ao / 3.14159265;
+        gDvBounce = bounceIrr / 3.14159265;
+        gDvStored = float3(1.0); gDvLive = float3(1.0); gDvOcc = float3(s.ao);
+        gDvLightKnown = true;
+    }
     // A solid remake may replace stock alpha cards. Preserve their light floor
     // independently of coverage, without creating a redundant fringe draw.
     bool stockAlphaLighting = uPropMaterials[uPacket.materialId].metadata.w != 0u;
