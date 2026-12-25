@@ -275,7 +275,7 @@ struct LogisticsData {
 LogisticsData* LogisticsData::instance = &data;
 struct LogisticsOKDialog {
     static LogisticsOKDialog* instance() { static LogisticsOKDialog d; return &d; }
-    void setText(int, int, int) {} void begin() {}
+    void setText(int, int, int) {} void setText(const char*) {} void begin() {}
 };
 struct MissionInterfaceManager {
     static MissionInterfaceManager* instance() { static MissionInterfaceManager m; return &m; }
@@ -292,7 +292,7 @@ struct PauseWindow {
     long buttonCount = 0, staticCount = 0;
     int backgrounds[2]{};
     float currentTime = 0;
-    bool objectivesAlreadyOn = false, bPromptToQuit = false, bPromptToAbort = false;
+    bool objectivesAlreadyOn = false, bPromptToQuit = false, bPromptToAbort = false, bPromptToLoad = false;
     ControlButton* buttonById(int);
     void begin(bool);
     void end();

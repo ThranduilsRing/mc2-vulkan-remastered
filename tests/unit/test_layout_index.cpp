@@ -50,7 +50,7 @@ struct LogisticsMechIcon {
 };
 struct LogisticsPilotListBoxItem {
     static LogisticsPilotListBoxItem* s_templateItem;
-    long pChildAnimations[7]{};
+    int pChildAnimations[7]{};
     Animation animations[3];
     void setAnimation(FitIniFile&, int);
 };

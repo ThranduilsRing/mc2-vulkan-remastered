@@ -117,6 +117,8 @@ struct MechWarrior {
     long repairParams = 0;
     BuildingPtr repairBay = nullptr;
     TeamPtr getTeam() { return vehicle->team; }
+    bool fireOnly = false;
+    bool getSituationUponFireOnly() { return fireOnly; }
     MoverPtr getVehicle() { return vehicle; }
     TacticalOrder* getCurTacOrder() { return &order; }
     GameObjectPtr getLastTarget() { return lastTarget; }
