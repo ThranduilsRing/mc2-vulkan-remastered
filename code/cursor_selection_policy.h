@@ -1,9 +1,16 @@
 // GH-53: pure policy for the two selection/capture-cursor defects found after quickload.
 #pragma once
+#include "../mclib/dobjclass.h"
+#include "mover_move_type.h"
 
 namespace mc2cursor {
 
 enum class CaptureVerdict { None, Capture, XCapture };
+
+inline bool isGroundCapturer(ObjectClass objectClass, long moveType)
+{
+	return (objectClass == BATTLEMECH || objectClass == GROUNDVEHICLE) && moveType == MOVETYPE_GROUND;
+}
 
 struct CaptureCandidate {
 	bool ground;		// BATTLEMECH or GROUNDVEHICLE with MOVETYPE_GROUND

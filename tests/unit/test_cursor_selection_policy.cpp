@@ -19,6 +19,11 @@ TEST_CASE("capture_cursor_rejects_mixed_selection_in_any_roster_order")
 
 TEST_CASE("capture_cursor_accepts_a_ground_vehicle_alone")
 {
+	CHECK(isGroundCapturer(BATTLEMECH, MOVETYPE_GROUND));
+	CHECK(isGroundCapturer(GROUNDVEHICLE, MOVETYPE_GROUND));
+	CHECK(!isGroundCapturer(BATTLEMECH, MOVETYPE_AIR));
+	CHECK(!isGroundCapturer(GROUNDVEHICLE, MOVETYPE_AIR));
+	CHECK(!isGroundCapturer(ELEMENTAL, MOVETYPE_GROUND));
 	const CaptureCandidate vehicle{true, false}, blockedVehicle{true, true};
 	std::vector<CaptureCandidate> alone{vehicle}, blockedAlone{blockedVehicle};
 	CHECK(captureVerdict(alone.begin(), alone.end()) == CaptureVerdict::Capture);

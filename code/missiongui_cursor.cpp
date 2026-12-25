@@ -516,8 +516,7 @@ long MissionInterfaceManager::makeTargetCursor( bool lineOfSight, long moverCoun
 			Mover* pMvr = Team::home->getMover( i );
 			if ( pMvr->isSelected() && commanderIsHome(pMvr->getCommander()) )
 			{
-				const bool ground = ((pMvr->getObjectClass() == BATTLEMECH) || (pMvr->getObjectClass() == GROUNDVEHICLE)) &&
-					(pMvr->getMoveType() == MOVETYPE_GROUND);
+				const bool ground = mc2cursor::isGroundCapturer(pMvr->getObjectClass(), pMvr->getMoveType());
 				candidates.push_back({ ground, ground && target->getCaptureBlocker( pMvr ) });
 			}
 		}
