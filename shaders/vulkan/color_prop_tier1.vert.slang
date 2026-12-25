@@ -252,7 +252,7 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
             float3 dq = float3(Ll.x / canopy.y, Ll.y / abs(canopy.z), Ll.z / canopy.y);
             float cA = dot(dq, dq), cB = dot(crown, dq), cC = dot(crown, crown) - 1.0;
             float trans = 1.0;
-            if (cC < 0.0) trans = exp(-3.0 * max((-cB + sqrt(max(cB * cB - cA * cC, 0.0))) / cA, 0.0) / canopy.y);
+            if (cC < 0.0) trans = exp(-1.5 * max((-cB + sqrt(max(cB * cB - cA * cC, 0.0))) / cA, 0.0) / canopy.y);
             output.vTree.w = lerp(0.03, 1.0, trans);
             output.vTree.x *= lerp(0.3, 1.0, smoothstep(0.35, 1.0, length(crown)));
         }
