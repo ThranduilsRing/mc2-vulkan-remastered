@@ -202,6 +202,8 @@ void CampaignHud::load()
 		it.x = static_cast<float>( f.num( "X", 0 ) ); it.y = static_cast<float>( f.num( "Y", 0 ) );
 		it.w = static_cast<float>( f.num( "W", 0 ) ); it.h = static_cast<float>( f.num( "H", 0 ) );
 		it.arg = f.num( "Arg", 0 ); it.mask = f.num( "Mask", 0 ); it.gap = f.num( "Gap", 1 ); it.flagW = f.num( "FlagW", 0 ); it.flagH = f.num( "FlagH", 0 );
+		if ( it.k == K::Tab ) it.arg = std::clamp( it.arg, 0L, 3L );
+		else if ( it.k == K::Sub ) it.arg = std::clamp( it.arg, 0L, 31L );
 		it.art = f.str( "Art" ); it.over = f.str( "ArtOver" ); it.off = f.str( "ArtOff" ); it.action = f.str( "Action" ); it.flag = f.str( "Flag" ); it.colors = f.str( "Colors" );
 			it.down = f.str( "ArtDown" ); it.words = f.str( "Text" ); it.tab = f.str( "Tab" ); it.color = static_cast<std::uint32_t>( f.num( "Color", 0xffffffff ) );
 		g_items.push_back( std::move( it ) );
