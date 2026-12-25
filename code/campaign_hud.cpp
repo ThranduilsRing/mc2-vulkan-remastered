@@ -16,6 +16,11 @@
 #include "mech.h"
 #include "mover.h"
 #include "missiongui.h"
+#include "objmgr.h"
+#include "gvehicl.h"
+#include "logisticsvariant.h"
+#include "salvagemecharea.h"
+#include "mc2fmt.h"
 #include "multplyr.h"
 #include "render_view.h"
 #include "texture_assets.h"
@@ -26,8 +31,8 @@
 namespace {
 constexpr const char* kDir = "data/ui/hud/";
 struct Rc { float l = 0, t = 0, r = 0, b = 0; bool has( int x, int y ) const { return x >= l && x < r && y >= t && y < b; } };
-enum class K { Image, Map, Strike, Push, Squad, Text, Tab };
-struct It { K k = K::Image; float x = 0, y = 0, w = 0, h = 0; long arg = 0, gap = 0, flagW = 0, flagH = 0; std::string art, over, off, down, action, flag, colors, words, tab; std::uint32_t color = 0xffffffff; Rc at; };
+enum class K { Image, Map, Strike, Push, Squad, Text, Tab, Palette, Cmd, Sub, Rep, Pilot, Skills, List, Scroll };
+struct It { K k = K::Image; float x = 0, y = 0, w = 0, h = 0; long arg = 0, mask = 0, gap = 0, flagW = 0, flagH = 0; std::string art, over, off, down, action, flag, colors, words, tab; std::uint32_t color = 0xffffffff; Rc at; };
 
 struct Fit
 {
@@ -41,7 +46,8 @@ std::vector<It> g_items;
 std::vector<mc2::shell::Letters> g_font;
 std::map<std::string, mc2::TextureRef> g_tex;
 bool g_on = false, g_known = false;
-int g_scale = 1;
+int g_scale = 1, g_tab = 0, g_sub = 0, g_scroll = 0;   // the tab (MAP DATA BRIEFING SALVAGE), the DATA view (ARMOR FRONT PAYLOAD REAR), the first line shown in a list
+bool g_open = false;   // the command palette
 float g_fx = 1, g_fy = 1;   // logical canvas per window pixel: everything is laid out in window pixels and converted where it is drawn or handed to the game
 std::vector<std::uint32_t> g_damage;   // armour left >= 76%, 51%, 26%, less, destroyed
 int mouseX() { return static_cast<int>( userInput->getMouseX() / g_fx ); }
@@ -107,30 +113,62 @@ std::uint32_t lineColor( const It& sq, int group )   // "aarrggbb,..." of the fi
 }
 }   // namespace
 
-// MC1's damage picture of a unit: its eight parts, each in the colour of the armour it has left (the file is baked from the player's own MC1 art)
-static void damagePicture( ForceGroupIcon& ic, Mover* unit, float x, float y, float s )
+// The chassis the baked MC1 files are named by: the appearance of the unit, in lower case.
+static std::string chassisName( Mover* unit )
 {
 	std::string name;
 	if ( auto* type = unit->getObjectType() ) if ( const char* n = type->getAppearanceTypeName() ) name = n;
 	name = std::filesystem::path( name ).stem().string();
 	for ( char& ch : name ) ch = static_cast<char>( std::tolower( static_cast<unsigned char>( ch ) ) );
-	const DWORD t = name.empty() ? 0 : tex( "dmg_" + name + ".png" );
-	if ( !t ) { ic.renderUnitIcon( x * g_fx, y * g_fy, ( x + 25 * s ) * g_fx, ( y + 30 * s ) * g_fy ); return; }
-	const bool mech = unit->getObjectType()->getObjectTypeClass() == BATTLEMECH_TYPE;
-	const float whole = std::clamp( mc2::render_view::hud().mover( unit ).health, 0.f, 1.f );
-	for ( int i = 0; i < 8; ++i )
+	return name;
+}
+
+// The colour of armour part i (head, three torsos, two arms, two legs) of a 'Mech, or of the whole unit when it is no 'Mech: 0 teal ... 3 red, 4 destroyed.
+static int partLevel( Mover* unit, int i, bool rear )
+{
+	float left = std::clamp( mc2::render_view::hud().mover( unit ).health, 0.f, 1.f );
+	bool gone = false;
+	if ( unit->getObjectType()->getObjectTypeClass() == BATTLEMECH_TYPE )
 	{
-		float left = whole;
-		bool gone = false;
-		if ( mech )
-		{
-			const auto& a = unit->armor[i];
-			left = a.maxArmor > 0 ? static_cast<float>( a.curArmor ) / static_cast<float>( a.maxArmor ) : 0.f;
-			gone = unit->body[i].damageState == IS_DAMAGE_DESTROYED;
-		}
-		const int level = gone ? 4 : left >= 0.76f ? 0 : left >= 0.51f ? 1 : left >= 0.26f ? 2 : 3;
-		quad( t, x, y, 25 * s, 30 * s, g_damage[level], i / 8.f, 0, ( i + 1 ) / 8.f, 1 );
+		const auto& a = unit->armor[rear && i >= 1 && i <= 3 ? i + 7 : i];
+		left = a.maxArmor > 0 ? static_cast<float>( a.curArmor ) / static_cast<float>( a.maxArmor ) : 0.f;
+		gone = unit->body[i].damageState == IS_DAMAGE_DESTROYED;
 	}
+	return gone ? 4 : left >= 0.76f ? 0 : left >= 0.51f ? 1 : left >= 0.26f ? 2 : 3;
+}
+
+// MC1's damage picture of a unit: its eight parts, each in the colour of the armour it has left (the file is baked from the player's own MC1 art)
+static void damagePicture( ForceGroupIcon& ic, Mover* unit, float x, float y, float s )
+{
+	const std::string name = chassisName( unit );
+	const DWORD t = name.empty() ? 0 : tex( "dmg_" + name + ".png" );
+	if ( !t )
+	{
+		static std::map<std::string, bool> told;
+		if ( !told[name] ) { told[name] = true; mc2::fmt::print_out( "[MC1HUD] no damage picture for '{}'\n", name ); }
+		ic.renderUnitIcon( x * g_fx, y * g_fy, ( x + 25 * s ) * g_fx, ( y + 30 * s ) * g_fy );
+		return;
+	}
+	for ( int i = 0; i < 8; ++i ) quad( t, x, y, 25 * s, 30 * s, g_damage[partLevel( unit, i, false )], i / 8.f, 0, ( i + 1 ) / 8.f, 1 );
+}
+
+// The width of words in the small font, in 1x pixels, and a text cut into lines of at most `wide` of them.
+static int measure( std::string_view words )
+{
+	int w = 0;
+	if ( !g_font.empty() ) for ( const char ch : words ) w += g_font[0].width[static_cast<std::uint8_t>( ch )];
+	return w;
+}
+
+static std::vector<std::string> wrap( const std::string& words, int wide )
+{
+	std::vector<std::string> lines;
+	std::string line, word;
+	auto flush = [&] { if ( !word.empty() ) { if ( !line.empty() && measure( line + " " + word ) > wide ) { lines.push_back( line ); line.clear(); } line += ( line.empty() ? "" : " " ) + word; word.clear(); } };
+	for ( const char ch : words ) { if ( ch == ' ' ) flush(); else word += ch; }
+	flush();
+	if ( !line.empty() ) lines.push_back( line );
+	return lines;
 }
 
 int CampaignHud::groupOf( const ForceGroupIcon* ic )
@@ -146,14 +184,11 @@ GUI_RECT logical( const Rc& r ) { return { static_cast<long>( r.l * g_fx ), stat
 const It* find( K k ) { for ( const auto& it : g_items ) if ( it.k == k ) return &it; return nullptr; }
 }   // namespace
 
-// An item of another tab of the frame is neither drawn, nor placed, nor clicked.
-static bool shown( const It& it ) { return it.tab.empty() || it.tab == "m"; }
-
 bool CampaignHud::active() { return g_on; }
 
 void CampaignHud::load()
 {
-	g_on = false; g_items.clear(); g_font.clear(); g_hot.clear(); g_damage.clear();
+	g_on = false; g_items.clear(); g_font.clear(); g_hot.clear(); g_damage.clear(); g_tab = g_sub = g_scroll = 0; g_open = false;
 	if ( !wanted() ) return;
 	Fit f;
 	if ( NO_ERR != f.f.open( ( std::string( kDir ) + "hud.fit" ).c_str() ) ) return;
@@ -161,10 +196,11 @@ void CampaignHud::load()
 	{
 		It it;
 		const std::string kind = f.str( "Kind" );
-		it.k = kind == "map" ? K::Map : kind == "strike" ? K::Strike : kind == "push" ? K::Push : kind == "squad" ? K::Squad : kind == "text" ? K::Text : kind == "tab" ? K::Tab : K::Image;
+		it.k = kind == "map" ? K::Map : kind == "strike" ? K::Strike : kind == "push" ? K::Push : kind == "squad" ? K::Squad : kind == "text" ? K::Text : kind == "tab" ? K::Tab
+				: kind == "palette" ? K::Palette : kind == "cmd" ? K::Cmd : kind == "sub" ? K::Sub : kind == "rep" ? K::Rep : kind == "pilot" ? K::Pilot : kind == "skills" ? K::Skills : kind == "list" ? K::List : kind == "scroll" ? K::Scroll : K::Image;
 		it.x = static_cast<float>( f.num( "X", 0 ) ); it.y = static_cast<float>( f.num( "Y", 0 ) );
 		it.w = static_cast<float>( f.num( "W", 0 ) ); it.h = static_cast<float>( f.num( "H", 0 ) );
-		it.arg = f.num( "Arg", 0 ); it.gap = f.num( "Gap", 1 ); it.flagW = f.num( "FlagW", 0 ); it.flagH = f.num( "FlagH", 0 );
+		it.arg = f.num( "Arg", 0 ); it.mask = f.num( "Mask", 0 ); it.gap = f.num( "Gap", 1 ); it.flagW = f.num( "FlagW", 0 ); it.flagH = f.num( "FlagH", 0 );
 		it.art = f.str( "Art" ); it.over = f.str( "ArtOver" ); it.off = f.str( "ArtOff" ); it.action = f.str( "Action" ); it.flag = f.str( "Flag" ); it.colors = f.str( "Colors" );
 			it.down = f.str( "ArtDown" ); it.words = f.str( "Text" ); it.tab = f.str( "Tab" ); it.color = static_cast<std::uint32_t>( f.num( "Color", 0xffffffff ) );
 		g_items.push_back( std::move( it ) );
@@ -197,7 +233,6 @@ void CampaignHud::place( ControlGui& gui )
 		for ( auto& corner : gui.vehicleButtons[i].location ) corner.x = corner.y = -100.f;
 	for ( auto& it : g_items )
 	{
-		if ( !shown( it ) ) continue;
 		it.at = { it.x * s, it.y * s, ( it.x + it.w ) * s, ( it.y + it.h ) * s };
 		if ( it.k == K::Image && it.art == "mfdmwn00.png" ) g_frame = it.at;
 		if ( it.k == K::Image && it.art.starts_with( "tabs_" ) ) g_hot.push_back( it.at );
@@ -237,14 +272,37 @@ void CampaignHud::place( ControlGui& gui )
 	}
 }
 
+// What an item shows: its tab, the DATA view and the palette's state.
+static bool shown( const It& it )
+{
+	if ( !it.tab.empty() && it.tab != std::string( 1, "mdbs"[g_tab] ) ) return false;
+	if ( ( it.mask & 15 ) && !( ( it.mask >> g_sub ) & 1 ) ) return false;
+	return !( ( it.mask & 16 ) && !g_open );
+}
+
 void CampaignHud::update( ControlGui& gui )
 {
+	const int mx = mouseX(), my = mouseY();
+	// a click (the button released, no drag): the tabs, the palette, the DATA views, the list arrows
+	if ( userInput->leftMouseReleased() && !userInput->isLeftDrag() && !userInput->wasLeftDrag() )
+		for ( auto it = g_items.rbegin(); it != g_items.rend(); ++it )   // the last drawn is on top
+		{
+			if ( !shown( *it ) || !it->at.has( mx, my ) ) continue;
+			bool used = true;
+			if ( it->k == K::Tab ) { g_tab = static_cast<int>( it->arg ); g_scroll = 0; }
+			else if ( it->k == K::Palette ) g_open = !g_open;
+			else if ( it->k == K::Cmd ) gui.handleClick( static_cast<int>( it->arg ) );
+			else if ( it->k == K::Sub ) g_sub = static_cast<int>( it->arg );
+			else if ( it->k == K::Scroll ) g_scroll = std::max( 0, g_scroll + 2 * static_cast<int>( it->arg ) );
+			else used = false;
+			if ( used ) break;
+		}
 	// the map pad: the arrows scroll and the two round buttons zoom, while the button is held (what the keys do every frame)
 	const bool held = gos_GetKeyStatus( KEY_LMOUSE ) == KEY_PRESSED || gos_GetKeyStatus( KEY_LMOUSE ) == KEY_HELD;
 	if ( !held ) return;
 	auto* mgr = MissionInterfaceManager::instance();
 	for ( const auto& it : g_items )
-		if ( it.k == K::Push && shown( it ) && it.at.has( mouseX(), mouseY() ) )
+		if ( it.k == K::Push && shown( it ) && it.at.has( mx, my ) )
 		{
 			if ( it.action == "up" ) mgr->scrollUp(); else if ( it.action == "down" ) mgr->scrollDown();
 			else if ( it.action == "left" ) mgr->scrollLeft(); else if ( it.action == "right" ) mgr->scrollRight();
@@ -257,7 +315,7 @@ bool CampaignHud::inRegion( int x, int y )
 		return std::ranges::any_of( g_hot, [&]( const Rc& r ) { return r.has( static_cast<int>( x / g_fx ), static_cast<int>( y / g_fy ) ); } );
 }
 
-bool CampaignHud::overMap( int x, int y ) { return g_map.has( static_cast<int>( x / g_fx ), static_cast<int>( y / g_fy ) ); }
+bool CampaignHud::overMap( int x, int y ) { return g_tab == 0 && g_map.has( static_cast<int>( x / g_fx ), static_cast<int>( y / g_fy ) ); }
 
 void CampaignHud::render( ControlGui& gui )
 {
@@ -269,11 +327,16 @@ void CampaignHud::render( ControlGui& gui )
 	const int mx = mouseX(), my = mouseY();
 	const mc2::StrikeCounts& strikes = LogisticsData::instance->strikes;
 
-	gui.tacMap.render();
+	if ( g_tab == 0 ) gui.tacMap.render();
+	auto& bar0 = gui.forceGroupBar;
+	ForceGroupIcon* chosen = nullptr;   // the first selected unit: the DATA tab shows it
+	for ( int i = 0; i < bar0.iconCount && !chosen; ++i )
+		if ( bar0.icons[i] && bar0.icons[i]->unit && mc2::render_view::hud().mover( bar0.icons[i]->unit ).selected ) chosen = bar0.icons[i];
 	for ( const auto& it : g_items )
 	{
 		const float w = it.at.r - it.at.l, h = it.at.b - it.at.t;
 		if ( !shown( it ) ) continue;
+		const bool in = it.at.has( mx, my );
 		if ( it.k == K::Image ) quad( tex( it.art ), it.at.l, it.at.t, w, h );
 		else if ( it.k == K::Text ) text( it.at.l, it.at.t, it.words, it.color );
 		else if ( it.k == K::Strike )
@@ -288,8 +351,73 @@ void CampaignHud::render( ControlGui& gui )
 		else if ( it.k == K::Push )
 		{
 			const bool held = gos_GetKeyStatus( KEY_LMOUSE ) == KEY_HELD || gos_GetKeyStatus( KEY_LMOUSE ) == KEY_PRESSED;
-			const bool in = it.at.has( mx, my );
 			quad( tex( in && held && !it.down.empty() ? it.down : in ? it.over : it.art ), it.at.l, it.at.t, w, h );
+		}
+		else if ( it.k == K::Palette )   // the arrow at the bar's left: right = closed, down = open
+			quad( tex( g_open ? it.over : it.art ), it.at.l + 6 * s, it.at.t + 4 * s, 9 * s, 9 * s );
+		else if ( it.k == K::Cmd )   // a button of the palette: lit while its order is on
+		{
+			auto* b = gui.getButton( static_cast<int>( it.arg ) );
+			const bool on = b && ( b->state & ControlButton::PRESSED ), able = b && b->isEnabled();
+			quad( tex( on || ( in && able ) ? it.down : it.art ), it.at.l, it.at.t, w, h, able ? 0xffffffff : 0xff707070 );
+		}
+		else if ( it.k == K::Sub )
+			quad( tex( g_sub == it.arg ? it.down : it.art ), it.at.l, it.at.t, w, h );
+		else if ( it.k == K::Pilot && chosen )
+			chosen->renderPilotIcon( it.at.l * g_fx, it.at.t * g_fy, it.at.r * g_fx, it.at.b * g_fy );
+		else if ( it.k == K::Skills && chosen && chosen->unit->getPilot() )   // GUNNERY PILOTING JUMPING SENSORS: the bars' left ends are at X, a bar is W wide at 100
+		{
+			auto* pilot = chosen->unit->getPilot();
+			const float v[4] = { pilot->getSkill( MWS_GUNNERY ) / 100.f, pilot->getSkill( MWS_PILOTING ) / 100.f,
+				mc2::render_view::hud().mover( chosen->unit ).canJump ? pilot->getSkill( MWS_PILOTING ) / 100.f : 0.f, pilot->getSkill( MWS_SENSORS ) / 100.f };
+			for ( int k = 0; k < 4; ++k ) quad( 0, it.at.l, it.at.t + k * it.arg * s, w * std::clamp( v[k], 0.f, 1.f ), h, g_damage[0] );
+		}
+		else if ( it.k == K::Rep && chosen )   // the unit's drawing: the base lines, then its parts in the colour of their armour
+		{
+			const std::string name = chassisName( chosen->unit );
+			quad( tex( "rep_" + name + ".png" ), it.at.l, it.at.t, w, h );
+			if ( const DWORD t = tex( "repp_" + name + ".png" ) )
+				for ( int i = 0; i < 8; ++i ) quad( t, it.at.l, it.at.t, w, h, g_damage[partLevel( chosen->unit, i, g_sub == 3 )], i / 8.f, 0, ( i + 1 ) / 8.f, 1 );
+		}
+		else if ( it.k == K::List )   // BRIEFING: the objectives with their state; SALVAGE: what the mission has left to take
+		{
+			std::vector<std::pair<std::string, std::uint32_t>> rows;
+			if ( g_tab == 2 )
+			{
+				ObjectiveUiRow ob[100];
+				for ( int i = 0, n = gui.gatherObjectiveRows( ob, 100 ); i < n; ++i )
+				{
+					std::string d = ob[i].description;
+					for ( char& ch : d ) ch = static_cast<char>( std::toupper( static_cast<unsigned char>( ch ) ) );
+					rows.emplace_back( ( ob[i].primary ? "* " : "- " ) + d + ( ob[i].succeeded ? "  DONE" : ob[i].failed ? "  FAILED" : "" ), ob[i].succeeded ? g_damage[0] : ob[i].failed ? g_damage[3] : 0xffe0e0e0u );
+				}
+			}
+			else
+			{
+				for ( int i = 0; i < ObjectManager->numMechs; ++i )
+				{
+					BattleMech* m = ObjectManager->getMech( i );
+					if ( m->moveLevel != 2 && !m->prizeWreck && mc2wreck::salvageable( m->isDisabled(), m->isDestroyed(), m->causeOfDeath, false ) )
+					{
+						std::string d = m->variantName;
+						for ( char& ch : d ) ch = static_cast<char>( std::toupper( static_cast<unsigned char>( ch ) ) );
+						rows.emplace_back( d, g_damage[0] );
+					}
+				}
+				for ( int i = 0; i < ObjectManager->numVehicles; ++i )
+					if ( LogisticsVariant* v = SalvageMechScreen::vehicleRowVariant( ObjectManager->getVehicle( i ) ) )
+					{
+						std::string d = v->getName();
+						for ( char& ch : d ) ch = static_cast<char>( std::toupper( static_cast<unsigned char>( ch ) ) );
+						rows.emplace_back( d, g_damage[0] );
+					}
+			}
+			const int step = ( g_font.empty() ? 8 : g_font[0].height ) + 2, room = static_cast<int>( it.h ) / step;
+			std::vector<std::pair<std::string, std::uint32_t>> lines;
+			for ( const auto& [t, c] : rows ) for ( const auto& l : wrap( t, static_cast<int>( it.w ) ) ) lines.emplace_back( l, c );
+			g_scroll = std::clamp( g_scroll, 0, std::max( 0, static_cast<int>( lines.size() ) - room ) );
+			for ( int i = 0; i < room && g_scroll + i < static_cast<int>( lines.size() ); ++i )
+				text( it.at.l, it.at.t + i * step * s, lines[g_scroll + i].first, lines[g_scroll + i].second );
 		}
 	}
 
