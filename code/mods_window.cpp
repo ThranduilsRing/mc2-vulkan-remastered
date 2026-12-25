@@ -214,15 +214,16 @@ void drawWindow() {
     if (!ImGui::GetCurrentContext()) return;
     using namespace PlayerFrontEnd;
     const auto* viewport = ImGui::GetMainViewport();
+    const float uiScale = std::max(1.0f, viewport->WorkSize.y / 1080.0f);
     ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 12, viewport->WorkPos.y + 56), ImGuiCond_Always, ImVec2(1, 0));
     ImGui::Begin("Mods entry", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDecoration);
+    ImGui::SetWindowFontScale(uiScale);
     if (ImGui::Button("MODS") && !windowOpen) { windowOpen = true; loaded = false; }
     ImGui::End();
     if (!windowOpen) return;
     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) { windowOpen = false; return; }
     windowDrawn = true;
     if (!loaded) reload();
-    const float uiScale = std::max(1.0f, viewport->WorkSize.y / 1080.0f);
     ImGui::SetNextWindowSize(ImVec2(520 * uiScale, 380 * uiScale), ImGuiCond_FirstUseEver);
     ImGui::Begin("Mods", &windowOpen, ImGuiWindowFlags_NoSavedSettings);
     ImGui::TextWrapped("Choices apply the next time the game starts.");
