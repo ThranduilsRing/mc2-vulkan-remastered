@@ -8787,7 +8787,7 @@ String {
 
 String {
     key = "legacy.mc2res.27618"
-    text = "Load a previously completed mission from the campaign or a mission created with the Mission Editor."
+    text = "Play a single mission: from the campaign, from the community or your own."
     legacyId = 27618
     legacySymbol = "IDS_MM_SKIRMISH_HELP"
     source = "mc2res"
