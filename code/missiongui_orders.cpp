@@ -1270,6 +1270,7 @@ bool MissionInterfaceManager::makePatrolPath()
 	for (long i=0;i<pTeam->getRosterSize();i++)
 	{
 		Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
+		if ( !pMover || !pMover->getPilot() ) continue;
 		if ( pMover->isSelected() && pMover->getPilot()->getNumTacOrdersQueued() && commanderIsHome(pMover->getCommander()) )
 		{
 			if ( pMover->isCloseToFirstTacOrder( wPos ) )
