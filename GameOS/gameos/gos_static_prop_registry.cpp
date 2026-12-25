@@ -15,6 +15,7 @@
 #include "water_planar_props.h"
 #include "vulkan_color_prop_island.h"   // mc2_static_prop_retype_shadow_tier
 #include <tracy/Tracy.hpp>
+#include "Gates/own/MC2_TREE_LIGHT.h"   // FOLIAGE-LIGHT lab: bit 4194304 = traced forest light
 
 void mc2::waterplanar::preparePropInstances(const View& reflected, std::span<const mc2hzb::PropBounds> bounds,
                                           std::vector<GpuStaticPropInstance>& out)
@@ -862,6 +863,62 @@ void bakeForestOcclusion(float sunX, float sunY, float sunUp) {
     const float tanE = std::clamp(tanRaw, 0.05f, 1e9f);
     const float dx0 = sunH > 1e-4f ? -sunX / sunH : 0.0f, dz0 = sunH > 1e-4f ? sunY / sunH : 0.0f;
     constexpr float kPi = 3.14159265f;
+    const bool traced = (static_cast<int>(mc2::gate::get<"MC2_TREE_LIGHT">()) & 4194304) != 0;
+    if (traced) {
+        // Lab: one trace per tree at load (values in memory; the sun is fixed per campaign map, so this could be stored per map).
+        // Every crown is a leaf-filled ellipsoid (centre 0.65 h, half height 0.5 h, radius r); light loses exp(-kappa * chord through leaves).
+        // Sun and sky shares at two heights (0.35 and 0.95 of the tree), 6 bits each, replace the shadow-line / base / top bytes.
+        constexpr float kKappa = 0.035f;
+        const float cosE = 1.0f / std::sqrt(1.0f + tanRaw * tanRaw), sinE = tanRaw * cosE;
+        auto chord = [](const Tree& o, float px, float py, float pz, float dx, float dy, float dz, bool fromInside) {
+            const float cy = o.g + 0.65f * o.h, ry = 0.5f * o.h;
+            const float ox = (px - o.x) / o.r, oy = (py - cy) / ry, oz = (pz - o.z) / o.r;
+            const float ux = dx / o.r, uy = dy / ry, uz = dz / o.r;
+            const float a = ux*ux + uy*uy + uz*uz, b = ox*ux + oy*uy + oz*uz, c = ox*ox + oy*oy + oz*oz - 1.0f;
+            const float disc = b*b - a*c;
+            if (disc <= 0.0f) return 0.0f;
+            const float sq = std::sqrt(disc), t1 = (-b - sq) / a, t2 = (-b + sq) / a;
+            if (t2 <= 0.0f) return 0.0f;
+            return std::max(t2 - std::max(t1, 0.0f), 0.0f) * (fromInside ? 1.0f : 1.0f);
+        };
+        for (const Tree& t : trees) {
+            const int cx = cellOf(t.x), cz = cellOf(t.z), span = static_cast<int>(kReach / kCell) + 1;
+            std::vector<uint32_t> near;
+            for (int gz = cz - span; gz <= cz + span; ++gz) for (int gx = cx - span; gx <= cx + span; ++gx) {
+                const auto it = grid.find({gx, gz});
+                if (it == grid.end()) continue;
+                for (const uint32_t n : it->second) if (&trees[n] != &t) near.push_back(n);
+            }
+            auto tau = [&](float px, float py, float pz, float dx, float dy, float dz) {
+                float s = chord(t, px, py, pz, dx, dy, dz, true);
+                for (const uint32_t n : near) s += chord(trees[n], px, py, pz, dx, dy, dz, false);
+                return s * kKappa;
+            };
+            uint32_t packed = 0u;
+            const float hs[2] = {0.35f, 0.95f};
+            for (int h = 0; h < 2; ++h) {
+                const float py = t.g + hs[h] * t.h;
+                const float sun = std::exp(-tau(t.x, py, t.z, dx0 * cosE, sinE, dz0 * cosE));
+                float sky = 0.0f, wsum = 0.0f;
+                for (int k = 0; k < 16; ++k) {   // cosine-weighted hemisphere, golden-angle spiral
+                    const float u = (k + 0.5f) / 16.0f, phi = 2.39996323f * k;
+                    const float sy = std::sqrt(1.0f - u), sr = std::sqrt(u);
+                    sky += std::exp(-tau(t.x, py, t.z, sr * std::cos(phi), sy, sr * std::sin(phi)));
+                    wsum += 1.0f;
+                }
+                sky /= wsum;
+                const uint32_t qs = static_cast<uint32_t>(63.0f * std::clamp(sun, 0.0f, 1.0f) + 0.5f);
+                const uint32_t qk = static_cast<uint32_t>(63.0f * std::clamp(sky, 0.0f, 1.0f) + 0.5f);
+                packed |= qs << (8u + 6u * h);          // bits 8..13 sun low, 14..19 sun top
+                packed |= qk << (20u + 6u * h - 0u);    // 20..25 sky low, 26..31 sky top
+            }
+            const auto& rng = s_recipeRanges[t.rng];
+            for (uint32_t k = rng.begin; k < rng.begin + rng.count; ++k)
+                s_recipes[k].flags = (s_recipes[k].flags & 255u) | packed;
+        }
+        ++s_registryGeneration;
+        return;
+    }
     for (const Tree& t : trees) {
         float line = 0.0f;
         float horizon[2][8]{};
