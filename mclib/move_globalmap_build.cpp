@@ -539,6 +539,42 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 		return(13 + numDoorInfos + (numDoors + NUM_DOOR_OFFSETS) * 2);
 	}
 
+	// Door info and link entries point into the door and area tables; a damaged pak must be refused before openArea uses them.
+	bool badDoorTable = false;
+	const long doorLimit = numDoors + NUM_DOOR_OFFSETS;
+	for (long i = 0; i < numDoorInfos && !badDoorTable; i++) {
+		const DoorInfo& info = doorInfos[i];
+		if (info.doorIndex < 0 || info.doorIndex >= doorLimit || info.doorSide < 0 || info.doorSide > 1) {
+			MC2_LOG(Io, Error, "move: global move map door info {} refers to door {} side {}; the map is not loaded",
+				static_cast<int>(i), static_cast<int>(info.doorIndex), static_cast<int>(info.doorSide));
+			badDoorTable = true;
+		}
+	}
+	for (long d = 0; d < numDoors && !badDoorTable; d++) {
+		if (doors[d].area[0] < 0 || doors[d].area[0] >= numAreas || doors[d].area[1] < 0 || doors[d].area[1] >= numAreas) {
+			MC2_LOG(Io, Error, "move: global move map door {} joins areas {} and {}; the map is not loaded",
+				static_cast<int>(d), static_cast<int>(doors[d].area[0]), static_cast<int>(doors[d].area[1]));
+			badDoorTable = true;
+		}
+	}
+	for (long i = 0; i < numDoors && !badDoorTable; i++) {
+		for (int side = 0; side < 2 && !badDoorTable; side++) {
+			for (long j = 0; j < doors[i].numLinks[side]; j++) {
+				const long target = doors_links[i][side][j].doorIndex;
+				if (target < 0 || target >= doorLimit) {
+					MC2_LOG(Io, Error, "move: global move map door {} side {} link {} targets door {}; the map is not loaded",
+						static_cast<int>(i), side, static_cast<int>(j), static_cast<int>(target));
+					badDoorTable = true;
+					break;
+				}
+			}
+		}
+	}
+	if (badDoorTable) {
+		badLoad = true;
+		return(13 + numDoorInfos + doorLimit * 2);
+	}
+
 	numOffMapAreas = 0;
 	for (int i = 0; i < numAreas; i++)
 		if (areas[i].offMap) {

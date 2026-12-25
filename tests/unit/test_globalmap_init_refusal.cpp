@@ -157,7 +157,7 @@ TEST_CASE("save fields: global map load retains active door link costs")
 {
 	TestStateGuard guard;
 	guard.path = (std::filesystem::temp_directory_path() / "mc2_globalmap_link_save.pak").string();
-	{
+	const auto writeMap = [&](auto modify) {
 		PacketFile out;
 		REQUIRE(out.create(guard.path.c_str()) == NO_ERR);
 		out.reserve(21);
@@ -174,6 +174,10 @@ TEST_CASE("save fields: global map load retains active door link costs")
 		doors[0].open = true;
 		doors[0].numLinks[0] = doors[0].numLinks[1] = 1;
 		DoorInfo info[2]{{0, 0}, {0, 1}};
+		DoorLink links[3]{};
+		links[0].cost = 1000;
+		links[0].openCost = 10;
+		modify(doors, info, links);
 		auto write = [&](int packet, auto& value) {
 			REQUIRE(out.writePacket(packet, reinterpret_cast<MemoryPtr>(&value), sizeof(value)) > 0);
 		};
@@ -182,15 +186,13 @@ TEST_CASE("save fields: global map load retains active door link costs")
 		write(12, info[0]);
 		write(13, info[1]);
 		write(14, doors);
-		DoorLink links[3]{};
-		links[0].cost = 1000;
-		links[0].openCost = 10;
 		write(15, links);
 		write(16, links);
 		DoorLink scratch[2]{};
 		for (int packet = 17; packet < 21; ++packet)
 			write(packet, scratch);
-	}
+	};
+	writeMap([](auto, auto, auto) {});
 	PacketFile in;
 	REQUIRE(in.open(guard.path.c_str()) == NO_ERR);
 	auto map = std::make_unique<GlobalMap>();
@@ -205,6 +207,20 @@ TEST_CASE("save fields: global map load retains active door link costs")
 	REQUIRE_FALSE(fresh->badLoad);
 	CHECK(fresh->doors_links[0][0][0].cost == 10);
 	CHECK(fresh->doors_links[0][1][0].cost == 10);
+	in.close();
+	for (int variant = 0; variant < 4; ++variant) {
+		writeMap([variant](auto doors, auto info, auto links) {
+			if (variant == 0) info[0].doorIndex = 3;
+			if (variant == 1) info[1].doorSide = 2;
+			if (variant == 2) doors[0].area[0] = 2;
+			if (variant == 3) links[0].doorIndex = 3;
+		});
+		REQUIRE(in.open(guard.path.c_str()) == NO_ERR);
+		auto bad = std::make_unique<GlobalMap>();
+		CHECK(bad->init(&in, 0, true) == 21);
+		CHECK(bad->badLoad);
+		in.close();
+	}
 }
 
 TEST_CASE("GlobalMap packed reachability decodes every slot and preserves other cells")
