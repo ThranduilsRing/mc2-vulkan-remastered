@@ -331,6 +331,8 @@ bool	LogisticsMissionInfo::skipPurchasing()
 {
 	if ( MPlayer )
 		return 0;
+	if ( !groups || currentStage < 0 || currentStage >= groupCount )
+		return false;
 
 	MissionGroup* pGroup = &groups[currentStage]; 
 	return !pGroup->mission(currentMission)->playPurchasing;
