@@ -712,7 +712,10 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 		{
 			EditorDataTrace("EditorData::initTerrainFromPCV: before MOVE_readData");
 			MOVE_readData(&pFile, 4);
-			gEditorDataMoveDataReadyForFullSave = true;
+			// A refused move map leaves GameMap null and a bad one leaves maps 1 and 2 uncreated: not ready, rebuild from the terrain on save.
+			gEditorDataMoveDataReadyForFullSave = GameMap && GlobalMoveMap[0] && !GlobalMoveMap[0]->badLoad;
+			if (!gEditorDataMoveDataReadyForFullSave)
+				EditorData::MarkMoveDataDirty();
 			EditorDataTrace("EditorData::initTerrainFromPCV: after MOVE_readData; move data ready for full save");
 		}
 		else
