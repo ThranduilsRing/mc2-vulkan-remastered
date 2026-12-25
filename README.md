@@ -22,7 +22,7 @@ I started this as a remaster but really would like it to be the start of an "ope
 
 ![MechCommander 2 Remastered](docs/images/hero.png)
 
-**Download (Windows):** new players need the two base zips from the [0.1.4 page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.1.4) first, then the update from the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest), extracted last into the same folder. Run `mc2.exe`.
+**Download (Windows):** new players download the [0.2.0 page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.2.0) files: `mc2-base-pt1.zip`, `mc2-base-pt2.zip`, the optional community campaign zips `mc2-campaigns-pt1.zip` and `mc2-campaigns-pt2.zip`, and the update `mc2-update-0.2.0.zip` last, all extracted in that order into the same folder. Run `mc2.exe`.
 
 **macOS (Apple Silicon) and Linux:** if the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest) lists a package for your system, use that. The install guide inside it says which other files you need. If the page lists none, [build the game yourself](#building).
 

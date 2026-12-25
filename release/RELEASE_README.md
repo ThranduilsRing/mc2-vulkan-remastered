@@ -23,7 +23,7 @@ plus bundled MC2X and MCO community campaigns. See the
 
 ## Install
 
-Version 0.2.0 is an update. New players also need the two base zips from the [0.1.4 page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.1.4).
+Version 0.2.0 is an update. New players also need `mc2-base-pt1.zip`, `mc2-base-pt2.zip`, and optionally `mc2-campaigns-pt1.zip` and `mc2-campaigns-pt2.zip` from the [0.2.0 page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.2.0), extracted in that order, then the update last.
 Finish your mission or save the campaign before you update: quick saves made in 0.1.4 may be refused.
 
 Download all @BASE_COUNT@ base archives (required), the campaign archives if you want the community campaigns
