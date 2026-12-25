@@ -2109,7 +2109,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
                 }
                 // raw submit time, no floor (a floor made one stray 0.1 ms reading halve every later tile): grow 1.1x a submit while under 12 ms,
                 // halve at 15 ms or more, quarter at 20 ms or more, so no step overshoots the 30 ms line.
-                static const uint32_t kCeil[4] = {256, 256, 128, 64};   // an empty region lets the tile run up; the next region full of trees must not cost 240 ms
+                static const uint32_t kCeil[4] = {48, 256, 32, 32};   // worst measured cost 0.56 ms a coarse group (63 groups = 35.6 ms): 48 groups = 27 ms at that cost; sparse unmeasured, kept small
                 const uint32_t ceil = kCeil[bake.asyncStage & 3];
                 if (ms >= 20.0) t = std::max(1u, t / 4);
                 else if (ms >= 15.0) t = std::max(1u, t / 2);
@@ -2597,6 +2597,9 @@ static void updatePropsNow(uint64_t propVbo) {
             inst[w] = inst[i]; leafRecipe[w] = leafRecipe[i]; ++w;
         }
         inst.resize(w); leafRecipe.resize(w);
+        { static bool shown = false; if (!shown) { shown = true; float lo[6] = {1e9f,1e9f,1e9f,1e9f,1e9f,1e9f}, hi[6] = {-1e9f,-1e9f,-1e9f,-1e9f,-1e9f,-1e9f}; const int el[6] = {3, 7, 11, 12, 13, 14};
+            for (const auto& g : inst) { float c[3]; if (!mc2PeekStaticPropTreeCanopy(g.typeID, c)) continue; for (int k = 0; k < 6; ++k) { lo[k] = std::min(lo[k], g.modelMatrix[el[k]]); hi[k] = std::max(hi[k], g.modelMatrix[el[k]]); } }
+            MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "debug fell: tree matrix ranges [3] {:.0f}..{:.0f} [7] {:.0f}..{:.0f} [11] {:.0f}..{:.0f} [12] {:.0f}..{:.0f} [13] {:.0f}..{:.0f} [14] {:.0f}..{:.0f}", lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], lo[3], hi[3], lo[4], hi[4], lo[5], hi[5]); } }
         MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "debug fell: {} tree leaves removed within {} wu of ({}, {})", gone, fr, fx, fy);
     }
     std::vector<GpuStaticPropInstance> warm;   // tree LODs a camera move may switch to: their BLASes are built now, so the switch republishes only the TLAS
