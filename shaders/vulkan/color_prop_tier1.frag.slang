@@ -430,6 +430,8 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
             float s = (sunAxis.y*probeAxis.x - sunAxis.x*probeAxis.y) * invLengths;
             skyNormal.xz = mul(glsl_mat2(c,-s,s,c), skyNormal.xz);
         }
+        float sunGain = 1.0;
+        if ((tlBits & 64) != 0 && uFrame.iblShStrength > 0.0) { sunGain = shProbeSunGain(sh, propDecodeColor(vMaterialSun), L.z); shRemoveProbeSun(sh); }   // bit 64: the sun only once
         float3 ambient = uFrame.iblShStrength > 0.0 ? evalShL2(skyNormal,sh)*uFrame.iblShStrength : float3(0);
         // Thin leaves scatter sky irradiance from both sides. Keep the front
         // lobe dominant so crown normals still describe the canopy's shape.
@@ -439,17 +441,27 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         // Backlit leaves receive transmission and sky fill below.
         float wrap = foliage ? max((dot(N,L)+0.5)/1.5,0.0) : max(dot(N,L),0.0);
         float transmission = foliage ? 0.25*max(dot(-N,L),0.0) : 0.0;
-        float3 direct = propDecodeColor(vMaterialSun) * (propNightSunWeight(wrap, N) + transmission * propNightDirectShare());
+        float3 direct = propDecodeColor(vMaterialSun) * (sunGain * propNightSunWeight(wrap, N) + transmission * propNightDirectShare());
+        float3 leafGlow = float3(0.0);
+        if ((tlBits & 256) != 0 && foliage) {   // bit 256: thin leaves pass 40 % of the sun, yellow-green, through a thinner shadow of their own
+            direct = propDecodeColor(vMaterialSun) * sunGain * propNightSunWeight(wrap, N);
+            leafGlow = propDecodeColor(vMaterialSun) * float3(0.85, 1.0, 0.45) * (0.4 * max(dot(-N, L), 0.0) * propNightDirectShare());
+        }
+        if ((tlBits & 1024) != 0 && foliage) N = float3(0.0, 0.0, 1.0);   // test: every leaf normal up
         // SH contains irradiance. Apply the same diffuse BRDF as other props;
         // clamping to albedo flattened every sufficiently lit leaf to one colour.
         // The root plate sits on the ground: it takes the terrain's lighting (full sky, real sun visibility, no forest
         // bake floor) so it matches the ground around it instead of reading as a black patch under the canopy.
         float forestSky = lerp(vTree.z, 1.0, baseBlend);
-        const int tlBits = int(uFrame.sway.z + 0.5) & 255;   // FOLIAGE-LIGHT lab
+        const int tlBits = int(uFrame.sway.z + 0.5) & 4095;   // FOLIAGE-LIGHT lab
         float vis = (vTree.w < 1.0 || baseBlend > 0.0 || (tlBits & 8) != 0) ? treeVisibility(N) : 1.0;
         float sunFactor = lerp(vTree.w*lerp(vis, 1.0, vTree.w), vis, baseBlend); // above the baked shadow line the crown is lit
         if ((tlBits & 8) != 0) sunFactor = lerp(vTree.w * vis, vis, baseBlend);   // bit 8: the volume/bake term and the shadow map each count once
-        float3 irradiance = incidentLight(max(ambient,float3(0))*vTree.x*materialAO*forestSky, direct, float3(1), sunFactor);
+        float skyOcc = vTree.x*materialAO*forestSky;
+        if ((tlBits & 512) != 0) skyOcc = (tlBits & 2) != 0 ? vTree.x : forestSky;   // bit 512: one sky factor, not three
+        float3 irradiance = incidentLight(max(ambient,float3(0))*skyOcc, direct, float3(1), sunFactor);
+        irradiance += leafGlow * lerp(sunFactor, 1.0, 0.35);
+        if ((tlBits & 2048) != 0) irradiance = incidentLight(max(evalShL2(float3(0.0, 1.0, 0.0), sh), float3(0)) * uFrame.iblShStrength, direct, float3(1), 1.0);   // test: constant unshadowed ambient
         if ((tlBits & 16) != 0) {   // bit 16: one ground bounce from the terrain colour under the tree
             float3 groundIrr = max(evalShL2(float3(0.0, 1.0, 0.0), sh), float3(0)) * uFrame.iblShStrength
                              + propDecodeColor(vMaterialSun) * max(L.z, 0.0) * 0.5 * (1.0 - uEnv.nightState.z);
@@ -459,7 +471,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         // that dim ambient on lighter foliage, independently of the mission light.
         rgb = propEncodeColor(albedo * (irradiance / 3.14159265));
         {
-            int tlDbg = int(uFrame.sway.z + 0.5) >> 8;
+            int tlDbg = int(uFrame.sway.z + 0.5) >> 12;
             if (tlDbg != 0) {
                 treeDbgOn = true;
                 float3 sunOnly = direct * sunFactor / 3.14159265;
