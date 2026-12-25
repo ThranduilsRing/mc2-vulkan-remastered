@@ -1023,8 +1023,7 @@ void PauseWindow::handleClick( int id )
 		{
 			sound = INVALID_GUI;
 		}
-		//break;
-		//fallthrough
+		break;
 	case RETURN:
 		MissionInterfaceManager::instance()->togglePause();
 		if ( objectives && (objectives->state & ControlButton::PRESSED) && !objectivesAlreadyOn )
