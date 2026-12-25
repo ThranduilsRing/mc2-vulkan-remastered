@@ -300,6 +300,10 @@ void CampaignHud::update( ControlGui& gui )
 			else used = false;
 			if ( used ) break;
 		}
+	// STOP has no button of its own here (MC2's sits at a place the display does not draw): the X key is the same order
+	if ( gos_GetKeyStatus( KEY_X ) == KEY_PRESSED && !userInput->getKeyDown( KEY_LCONTROL ) && !userInput->getKeyDown( KEY_LSHIFT ) && !userInput->getKeyDown( KEY_LMENU )
+		&& !MissionInterfaceManager::instance()->isPaused() )
+		gui.handleClick( ControlGui::STOP_COMMAND );
 	// the map pad: the arrows scroll and the two round buttons zoom, while the button is held (what the keys do every frame)
 	const bool held = gos_GetKeyStatus( KEY_LMOUSE ) == KEY_PRESSED || gos_GetKeyStatus( KEY_LMOUSE ) == KEY_HELD;
 	if ( !held ) return;
