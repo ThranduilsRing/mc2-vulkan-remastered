@@ -153,6 +153,8 @@ inline constexpr LightPreset kPresets[] = {
     {"dusk", 27.0f, 120.0f, {255, 170, 110}, {40, 44, 66}, false, 0.0f},
     {"night", 40.0f, 200.0f, {34, 44, 84}, {14, 18, 34}, true, 1.0f},
     // mc2_01 as the mission publishes it (TERRAIN_LIGHT_DUMP): unit sun direction and flat light, for toy-vs-mission equivalence runs.
+    // terrain lab: a sun that lights south-facing walls (from the south-east), the mission flat light; for cliff-sheet pictures.
+    {"lab", 52.0f, 35.0f, {255, 250, 240}, {60, 65, 75}, false, 0.0f, true, {0.55f, -0.45f, 0.70f}, {0.884f, 0.884f, 0.865f}},
     {"mc2_01", 52.0f, 35.0f, {255, 250, 240}, {60, 65, 75}, false, 0.0f, true, {0.444f, 0.658f, 0.608f}, {0.884f, 0.884f, 0.865f}},
 };
 
