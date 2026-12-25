@@ -941,7 +941,7 @@ void __stdcall gos_TextSetAttributes( HGOSFONT3D FontHandle, DWORD Foreground, f
     gosASSERT(g_gos_renderer);
     gosTextAttribs& attribs = g_gos_renderer->getTextAttributes();
     attribs.FontHandle = FontHandle;
-    attribs.Foreground = readableTextColor(Foreground);
+    attribs.Foreground = mc2::ui_chrome::readableTextColor(Foreground);
     attribs.Size = Size;
     attribs.WordWrap = WordWrap;
     attribs.Proportional = Proportional;
