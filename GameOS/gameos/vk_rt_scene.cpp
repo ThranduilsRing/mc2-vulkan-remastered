@@ -28,6 +28,9 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <zlib.h>
+#include <cstring>
+#include <iterator>
 #include <numeric>
 #include <optional>
 #include <string>
@@ -79,7 +82,6 @@
 #include "Gates/own/MC2_TREE_FINE_SIZE.h"
 #include "Gates/own/MC2_TREE_FINE_PASSES.h"
 #include "Gates/own/MC2_TREE_FINE_RAYS.h"
-#include "Gates/own/MC2_TREE_SHARE_BLOCKS.h"
 
 namespace mc2vk::rt::scene {
 
@@ -98,7 +100,17 @@ static uint32_t treeSunRadius100() {
     return g >= 0 ? static_cast<uint32_t>(std::min(g, 600)) : static_cast<uint32_t>(std::lround(mc2shadow::kSunAngularRadiusDeg * 100.0f));
 }
 constexpr uint32_t kSunChunkQuads = 20, kSunChunkSamples = 1025, kSunHeaderWords = 7;
-constexpr uint32_t kSunChunkCells = (kSunChunkSamples - 1) * (kSunChunkSamples - 1);   // one 32-bit cell word per cell (rt_terrain_sun_cache.glsl)
+constexpr uint32_t kSunChunkCells = (kSunChunkSamples - 1) * (kSunChunkSamples - 1);
+// FOLIAGE-LAB S, layout after the coarse share (mirrors terrainSunAccBase / terrainSunSparse* in the slang includes): ray-sum chunk, then the sparse fine store
+constexpr uint64_t kAccWords = 1024ull * 1024ull, kSparseBlocks = 128ull * 128ull, kSparseSlotsPerChunk = 983ull;
+constexpr uint64_t accBaseWord(uint32_t count) {
+    return kSunHeaderWords + count * (1ull + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples + count + count * kSunChunkCells / 4;
+}
+constexpr uint64_t sparseBaseWord(uint32_t count) { return accBaseWord(count) + kAccWords; }
+constexpr uint64_t sparseSlots(uint32_t count) { return count * kSparseSlotsPerChunk; }
+constexpr uint64_t sparseWords(uint32_t count) { return 1 + count * kSparseBlocks + sparseSlots(count) * (64 + 256); }
+constexpr uint64_t sparseTableWord(uint32_t count) { return sparseBaseWord(count) + 1; }
+constexpr uint64_t sparsePoolWord(uint32_t count) { return sparseTableWord(count) + count * kSparseBlocks; }   // one 32-bit cell word per cell (rt_terrain_sun_cache.glsl)
 constexpr uint32_t kSunCellGroups = (kSunChunkSamples - 1) / 8;
 constexpr uint32_t kSunChunkGroups = (kSunChunkSamples + 7) / 8;
 constexpr uint32_t kSunMissionGroups = 8, kSunLoadGroups = 32;
@@ -1524,7 +1536,7 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     const uint32_t tetPresent = s.tlas && !s.tetSlotOfType.empty() && mc2::options::current().rtTreeShadows ? (mc2::gate::get<"MC2_TREE_CARD_SHADOW">() ? 6u : 2u) : 0u;
     const uint32_t storedBit = mc2::gate::get<"MC2_TREE_STORED_SHADOW">() ? 8u : 0u;   // FOLIAGE-LAB S: stored share mode, terrain never traces the tree ray itself   // bit 1 of sunTreesPresent: the tet canopy proxies
     const std::array<uint32_t, 9> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
-        std::bit_cast<uint32_t>(sway), treesPresent | tetPresent | storedBit | (treeSunRadius100() << 8) | (mc2::gate::get<"MC2_TREE_SHARE_BLOCKS">() == 0 && treeSunRadius100() != 0 ? (1u << 24) : 0u), lampShadows ? 1u : 0u, lampMoverMask, std::bit_cast<uint32_t>(treeTopZ(s))};
+        std::bit_cast<uint32_t>(sway), treesPresent | tetPresent | storedBit | (treeSunRadius100() << 8), lampShadows ? 1u : 0u, lampMoverMask, std::bit_cast<uint32_t>(treeTopZ(s))};
     const auto existing = std::find_if(s.sunParams.begin(), s.sunParams.end(),
         [&](const State::SunParamsSlice& entry) { return entry.params == params; });
     FrameAlloc slice;
@@ -1756,7 +1768,7 @@ static bool ensureSunVisibility(VulkanContext& ctx, TerrainSunBake& bake, const 
     const VkDeviceSize shareWords = mc2::gate::get<"MC2_TREE_STORED_SHADOW">() ? count * (1ull + kSunChunkCells / 4) : 0;   // FOLIAGE-LAB S: flags + packed bytes
     const uint64_t fineN = fineSideCells();
     const VkDeviceSize fineWords = fineN ? 5 + fineN * fineN / 4 + fineN * fineN : 0;   // header, packed bytes, one u32 ray-sum per cell
-    const VkDeviceSize accWords = shareWords ? 1024ull * 1024ull + 16384ull : 0;   // coarse ray sums of the chunk in work + 128x128 block flags
+    const VkDeviceSize accWords = shareWords ? kAccWords + sparseWords(count) : 0;   // coarse ray sums of the chunk in work + the sparse fine store
     const VkDeviceSize bytes = (kSunHeaderWords + count * (1ull + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples + shareWords + accWords + fineWords) * sizeof(uint32_t);   // + one chunk of raw samples
     VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bci.size = bytes;
@@ -1830,13 +1842,19 @@ struct SunBakeRow {
 };
 
 // ---- FOLIAGE-LAB S: the stored tree share on disk (userdata/cache/shadow/tree_share_<key>.bin) ----
-constexpr uint32_t kShareFileMagic = 0x31485354u;   // "TSH1"
-constexpr uint32_t kShareVersion = 4;                // bump when the trace (rays, cell size, layout) changes
+constexpr uint32_t kShareFileMagic = 0x32485354u;   // "TSH2": header (magic, chunks, key lo, key hi), u32 raw size, then zlib of [coarse bytes][sparse: counter, table, pool of the used slots]
+constexpr uint32_t kShareVersion = 5;                // bump when the trace (rays, cell size, layout) changes
+// The shipped copy: <game folder>/data/shadow/ (read first); the per-user cache is where this game writes what it traced itself.
+static std::filesystem::path shareShippedFile(uint64_t key) {
+    char name[48];
+    std::snprintf(name, sizeof(name), "tree_share_%016llx.tsz", static_cast<unsigned long long>(key));
+    return std::filesystem::path("data") / "shadow" / name;
+}
 static std::filesystem::path shareCacheFile(uint64_t key) {
     std::array<char, 1024> dir{};
     if (!gos_GetUserDataDirectory(dir)) return {};
     char name[48];
-    std::snprintf(name, sizeof(name), "tree_share_%016llx.bin", static_cast<unsigned long long>(key));
+    std::snprintf(name, sizeof(name), "tree_share_%016llx.tsz", static_cast<unsigned long long>(key));
     return std::filesystem::path(dir.data()) / "cache" / "shadow" / name;
 }
 // FNV-style hash of the height field (8 bytes a step), cached per height version: a mod map or a changed terrain gets another key.
@@ -1891,17 +1909,25 @@ static void shareDiskStep(VulkanContext& ctx, TerrainSunBake& bake, const State&
             const auto path = shareCacheFile(key);
             std::error_code ec;
             MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share key={:016x} published, file {}", key, path.empty() ? 0 : (std::filesystem::exists(path) ? 1 : 0));
-            if (!path.empty() && std::filesystem::file_size(path, ec) == 16 + bytes && !ec) {
+            const auto shipped = shareShippedFile(key);
+            const auto found = std::filesystem::exists(shipped, ec) ? shipped : path;
+            if (!found.empty() && std::filesystem::exists(found, ec)) {
                 bake.loadT0 = std::chrono::steady_clock::now();
                 bake.loadKey = key;
-                bake.loadFut = std::async(std::launch::async, [path, bytes, count, key]() -> std::vector<uint8_t> {   // worker thread: file read + header check only
-                    std::vector<uint8_t> data(bytes);
-                    std::ifstream in(path, std::ios::binary);
-                    uint32_t hdr[4]{};
+                bake.loadFut = std::async(std::launch::async, [found, bytes, count, key]() -> std::vector<uint8_t> {   // worker thread: file read, header check, inflate; empty = unusable (never an error to the game)
+                    std::vector<uint8_t> data;
+                    std::ifstream in(found, std::ios::binary);
+                    uint32_t hdr[5]{};
                     in.read(reinterpret_cast<char*>(hdr), sizeof(hdr));
-                    in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(bytes));
                     const uint64_t fileKey = (static_cast<uint64_t>(hdr[3]) << 32) | hdr[2];
-                    if (!in || hdr[0] != kShareFileMagic || hdr[1] != count || fileKey != key) data.clear();
+                    if (!in || hdr[0] != kShareFileMagic || hdr[1] != count || fileKey != key || hdr[4] < bytes + 4 || hdr[4] > bytes + 4 + (count * kSparseBlocks + sparseSlots(count) * 64) * 4) return data;
+                    std::vector<uint8_t> packed((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                    data.resize(hdr[4]);
+                    uLongf outLen = hdr[4];
+                    if (uncompress(data.data(), &outLen, packed.data(), static_cast<uLong>(packed.size())) != Z_OK || outLen != hdr[4]) { data.clear(); return data; }
+                    uint32_t nSlots = 0;
+                    std::memcpy(&nSlots, data.data() + bytes, 4);
+                    if (nSlots > sparseSlots(count) || data.size() != bytes + 4 + (count * kSparseBlocks + static_cast<uint64_t>(nSlots) * 64) * 4) data.clear();
                     return data;
                 });
             }
@@ -1909,16 +1935,18 @@ static void shareDiskStep(VulkanContext& ctx, TerrainSunBake& bake, const State&
     }
     if (bake.loadFut.valid() && bake.loadFut.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         std::vector<uint8_t> data = bake.loadFut.get();
-        if (data.size() == bytes && bake.loadKey == bake.shareKey) {
+        if (data.size() > bytes && bake.loadKey == bake.shareKey) {
             OwnedBuffer staging;
-            if (staging.createHostWritable(ctx.allocator(), ctx.device(), bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, "rt_scene.tree_share_stage") &&
-                staging.upload(data.data(), bytes)) {
+            if (staging.createHostWritable(ctx.allocator(), ctx.device(), data.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, "rt_scene.tree_share_stage") &&
+                staging.upload(data.data(), data.size())) {
                 const VkBuffer dst = bake.visibility.get();
                 const VkDeviceSize flagOffset = shareRegionOffset(count) - sizeof(uint32_t) * count;
                 const VkDeviceSize off = shareRegionOffset(count);
                 const bool ok = submitOneShot(ctx, [&](VkCommandBuffer cb) {
                     VkBufferCopy copy{0, off, bytes};
                     vkCmdCopyBuffer(cb, staging.get(), dst, 1, &copy);
+                    VkBufferCopy tail{bytes, sizeof(uint32_t) * sparseBaseWord(count), data.size() - bytes};   // counter, table, pool of the used slots
+                    vkCmdCopyBuffer(cb, staging.get(), dst, 1, &tail);
                     vkCmdFillBuffer(cb, dst, flagOffset, sizeof(uint32_t) * count, 1u);
                     VkMemoryBarrier2 m{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
                     m.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT; m.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
@@ -1950,7 +1978,8 @@ static void shareDiskStep(VulkanContext& ctx, TerrainSunBake& bake, const State&
     if (path.empty()) { bake.shareSaved = true; return; }
     const auto t0 = std::chrono::steady_clock::now();
     OwnedBuffer readback;
-    if (!readback.createHostWritable(ctx.allocator(), ctx.device(), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, "rt_scene.tree_share_read")) { bake.shareSaved = true; return; }
+    const VkDeviceSize sparseBytes = sizeof(uint32_t) * (1 + count * kSparseBlocks + sparseSlots(count) * 64);   // counter, table, the whole pool
+    if (!readback.createHostWritable(ctx.allocator(), ctx.device(), bytes + sparseBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, "rt_scene.tree_share_read")) { bake.shareSaved = true; return; }
     const VkBuffer src = bake.visibility.get();
     const bool ok = submitOneShot(ctx, [&](VkCommandBuffer cb) {
         VkMemoryBarrier2 m{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
@@ -1961,21 +1990,33 @@ static void shareDiskStep(VulkanContext& ctx, TerrainSunBake& bake, const State&
         ctx.cmdPipelineBarrier2(cb, dep);
         VkBufferCopy copy{shareRegionOffset(count), 0, bytes};
         vkCmdCopyBuffer(cb, src, readback.get(), 1, &copy);
+        VkBufferCopy sp{sizeof(uint32_t) * sparseBaseWord(count), bytes, sparseBytes};
+        vkCmdCopyBuffer(cb, src, readback.get(), 1, &sp);
     }, "tree share save");
     bake.shareSaved = true;
     if (!ok) return;
-    std::vector<uint8_t> data(bytes);
-    if (!readback.read(data.data(), bytes)) return;
+    std::vector<uint8_t> data(bytes + sparseBytes);
+    if (!readback.read(data.data(), data.size())) return;
+    {   // trim the pool to the used slots (the counter may have run past the cap)
+        uint32_t nSlots = 0;
+        std::memcpy(&nSlots, data.data() + bytes, 4);
+        nSlots = static_cast<uint32_t>(std::min<uint64_t>(nSlots, sparseSlots(count)));
+        std::memcpy(data.data() + bytes, &nSlots, 4);
+        data.resize(bytes + 4 + (count * kSparseBlocks + static_cast<uint64_t>(nSlots) * 64) * 4);
+    }
     const double renderMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     const uint64_t key = bake.shareKey;
-    bake.saveFut = std::async(std::launch::async, [path, key, count, bytes, renderMs, data = std::move(data)]() {   // worker thread: the file write
+    bake.saveFut = std::async(std::launch::async, [path, key, count, bytes, renderMs, data = std::move(data)]() {   // worker thread: deflate and the file write
         std::error_code ec;
         std::filesystem::create_directories(path.parent_path(), ec);
         std::ofstream out(path, std::ios::binary | std::ios::trunc);
-        const uint32_t hdr[4] = {kShareFileMagic, count, static_cast<uint32_t>(key & 0xFFFFFFFFu), static_cast<uint32_t>(key >> 32)};
+        uLongf packedLen = compressBound(static_cast<uLong>(data.size()));
+        std::vector<uint8_t> packed(packedLen);
+        if (compress2(packed.data(), &packedLen, data.data(), static_cast<uLong>(data.size()), 6) != Z_OK) return;
+        const uint32_t hdr[5] = {kShareFileMagic, count, static_cast<uint32_t>(key & 0xFFFFFFFFu), static_cast<uint32_t>(key >> 32), static_cast<uint32_t>(data.size())};
         out.write(reinterpret_cast<const char*>(hdr), sizeof(hdr));
-        out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(bytes));
-        MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share SAVED key={:016x} bytes={} render-thread ms={:.1f} (file write on a worker thread) file={}", key, bytes, renderMs, path.generic_string());
+        out.write(reinterpret_cast<const char*>(packed.data()), static_cast<std::streamsize>(packedLen));
+        MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share SAVED key={:016x} raw={} packed={} sparse_slots={} render-thread ms={:.1f} (deflate + file write on a worker thread) file={}", key, data.size(), packedLen, (data.size() - bytes - 4 - count * kSparseBlocks * 4) / 256, renderMs, path.generic_string());
     });
 }
 
@@ -2131,23 +2172,28 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
         const uint32_t fineTotal = static_cast<uint32_t>(std::clamp(mc2::gate::get<"MC2_TREE_FINE_PASSES">(), 1, 16)) * 32u / fineRays * fineRays;
         const uint32_t finePasses = fineTotal / fineRays;
         // tile unit = one group of 32 x 8 cells; a pass is GX x GY groups, walked row by row; a tile is a run inside one row, or whole rows
-        // coarse chunk: first the block probe (16 x 16 thread groups over 128 x 128 blocks), then one ray per cell per submit over Ktot disc directions
-        constexpr uint32_t kProbeGroups = 16u * 16u;
+        // a coarse chunk = three stages in one linear count of 32x8-cell groups: Ktot ray passes over the chunk (pass 2), the find-mixed pass (5, one
+        // thread per 8x8 coarse block), then Ktot ray passes over the sparse fine blocks (6, one 8x8 thread group per block)
+        constexpr uint32_t kCoarseGroups = 32u * 128u, kFindGroups = 16u * 16u, kSparseGroups = 128u * 128u;
         const uint32_t coarseKtot = treeSunRadius100() > 0 ? 32u : 16u;
         const uint32_t doneGroups = fineTurn ? bake.fineGroup : bake.shareGroup;
-        const bool probe = !fineTurn && doneGroups < kProbeGroups;
-        const uint32_t GX = fineTurn ? fineN / 32 : (probe ? 16u : 1024u / 32), GY = fineTurn ? fineN / 8 : (probe ? 16u : 1024u / 8);
+        const uint32_t coarseEnd = kCoarseGroups * coarseKtot, findEnd = coarseEnd + kFindGroups;
+        const uint32_t stage = fineTurn ? 3u : (doneGroups < coarseEnd ? 0u : (doneGroups < findEnd ? 1u : 2u));   // 3 = the dense lab patch
+        const uint32_t GX = stage == 3 ? fineN / 32 : (stage == 0 ? 32u : (stage == 1 ? 16u : 128u));
+        const uint32_t GY = stage == 3 ? fineN / 8 : (stage == 0 ? 128u : (stage == 1 ? 16u : 128u));
         const uint32_t groupsPerPass = GX * GY;
-        const uint32_t totalGroups = fineTurn ? groupsPerPass * finePasses : kProbeGroups + groupsPerPass * coarseKtot;
-        const uint32_t passIdx = fineTurn ? doneGroups / groupsPerPass : (probe ? 0u : (doneGroups - kProbeGroups) / groupsPerPass);
-        const uint32_t inPass = fineTurn ? doneGroups - passIdx * groupsPerPass : (probe ? doneGroups : doneGroups - kProbeGroups - passIdx * groupsPerPass);
+        const uint32_t totalGroups = fineTurn ? groupsPerPass * finePasses : findEnd + kSparseGroups * coarseKtot;
+        const uint32_t stageBase = stage == 2 ? findEnd : (stage == 1 ? coarseEnd : 0u);
+        const uint32_t passIdx = stage == 1 ? 0u : (doneGroups - stageBase) / groupsPerPass;
+        const uint32_t inPass = doneGroups - stageBase - passIdx * groupsPerPass;
+        const uint32_t passWord = stage == 3 ? 3u : (stage == 0 ? 2u : (stage == 1 ? 5u : 6u));
         const uint32_t tx = inPass % GX, ty = inPass / GX;
         const uint32_t gx = tx != 0 || bake.tileG < GX ? std::min(GX - tx, bake.tileG) : GX;
         const uint32_t gy = gx == GX ? std::min(GY - ty, std::max(1u, bake.tileG / GX)) : 1u;
         const uint32_t g = gx * gy;   // never across a ray pass
         const bool last = doneGroups + g == totalGroups;
         const uint32_t chunk = fineTurn ? ((passIdx * fineRays) | (fineRays << 9) | (fineTotal << 15)) : shareCur, row0 = ty * 8;
-        const uint32_t fineWord = kSunHeaderWords + count * (1u + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples + count + count * kSunChunkCells / 4 + 1024u * 1024u + 16384u;
+        const uint32_t fineWord = static_cast<uint32_t>(sparseBaseWord(count) + sparseWords(count));
         const uint32_t flagWord = fineTurn ? fineWord : kSunHeaderWords + count * (1u + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples + chunk;
         const bool firstFine = fineTurn && bake.fineGroup == 0;
         (void)shareTile;
@@ -2156,7 +2202,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
                                      static_cast<float>(mc2::gate::get<"MC2_TREE_FINE_MILLI">()) * 0.001f, 0.0f};
         const uint32_t fineHeaderN = fineN;
         SunChunkPush ap{{sun[0], sun[1], sun[2], sun[3]}, feed.halfMap, std::clamp(feed.visualDisplaceFar, 0.0f, 1.0f),
-                        feed.mapSide, fineHeights ? feed.visualSide : 0, side, chunk, row0, (fineTurn ? 3u : (probe ? 4u : 2u)) | (tx << 8) | (fineTurn || probe ? 0u : passIdx << 16)};
+                        feed.mapSide, fineHeights ? feed.visualSide : 0, side, chunk, row0, passWord | (tx << 8) | (stage == 0 || stage == 2 ? passIdx << 16 : 0u)};
         const VkBuffer abuf = bake.visibility.get();
         const VkPipeline apipe = bake.pipeline.get();
         const VkDescriptorSet aset = as.set.set();
@@ -2241,7 +2287,10 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
                 std::bit_cast<uint32_t>(push.sun[2]), std::bit_cast<uint32_t>(push.sun[3]), std::bit_cast<uint32_t>(sunCachePx)};
             vkCmdUpdateBuffer(cb, buffer, 0, sizeof(header), header);
             vkCmdFillBuffer(cb, buffer, sizeof(header), sizeof(uint32_t) * count, 0);
-            if (shareGate && !shareAnyHave) vkCmdFillBuffer(cb, buffer, sizeof(uint32_t) * shareFlagWord, sizeof(uint32_t) * count, 0);
+            if (shareGate && !shareAnyHave) {
+                vkCmdFillBuffer(cb, buffer, sizeof(uint32_t) * shareFlagWord, sizeof(uint32_t) * count, 0);
+                vkCmdFillBuffer(cb, buffer, sizeof(uint32_t) * sparseBaseWord(count), sizeof(uint32_t) * (1 + count * kSparseBlocks), 0);   // the sparse slot counter and table
+            }
         } else {
             barrier(VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                     VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,

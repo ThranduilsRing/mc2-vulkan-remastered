@@ -28,11 +28,19 @@ uint terrainSunShareFlagBase(uint chunks) {
 uint terrainSunShareBase(uint chunks, uint chunk) {
     return terrainSunShareFlagBase(chunks) + chunks + chunk * (kTerrainSunIntervals * kTerrainSunIntervals / 4u);
 }
-uint terrainSunAccBase(uint chunks) {   // FOLIAGE-LAB S: one chunk of ray sums (u32 per cell) then 128x128 block flags, right after the coarse share
+uint terrainSunAccBase(uint chunks) {   // FOLIAGE-LAB S: one chunk of ray sums (u32 per cell), right after the coarse share
     return terrainSunShareBase(chunks, chunks - 1u) + kTerrainSunIntervals * kTerrainSunIntervals / 4u;
 }
-uint terrainSunFineBase(uint chunks) {   // FOLIAGE-LAB S: the dense fine share patch after the coarse share: flag, origin x/y (wu), cell wu, N, then N*N/4 packed words
-    return terrainSunAccBase(chunks) + kTerrainSunIntervals * kTerrainSunIntervals + 16384u;   // after the coarse ray-sum chunk and the block flags
+// The sparse fine store (1.25 wu cells in the 16x16-cell blocks around partly shaded coarse cells): [counter][table: u32 per 8x8-coarse-cell block
+// per chunk = slot + 1, 0 = none][pool: 64 words per slot, one byte per cell of the 16x16 block][ray sums: 256 words per slot].
+static const uint kTerrainSunBlocks = 128u * 128u;
+uint terrainSunSparseBase(uint chunks) { return terrainSunAccBase(chunks) + kTerrainSunIntervals * kTerrainSunIntervals; }
+uint terrainSunSparseSlots(uint chunks) { return chunks * 983u; }
+uint terrainSunSparseTable(uint chunks) { return terrainSunSparseBase(chunks) + 1u; }
+uint terrainSunSparsePool(uint chunks) { return terrainSunSparseTable(chunks) + chunks * kTerrainSunBlocks; }
+uint terrainSunSparseSums(uint chunks) { return terrainSunSparsePool(chunks) + terrainSunSparseSlots(chunks) * 64u; }
+uint terrainSunFineBase(uint chunks) {   // FOLIAGE-LAB S: the dense fine share patch (lab reference): flag, origin x/y (wu), cell wu, N, then N*N/4 packed words, then N*N sums
+    return terrainSunSparseSums(chunks) + terrainSunSparseSlots(chunks) * 256u;
 }
 
 // Cell word (one load answers the cache): bit 0 the cell may be answered from the cache (its dilated 4x4 samples all lit or all shadowed and
