@@ -1059,6 +1059,7 @@ int main(int argc, char** argv) {
     uint32_t forestRng = 0x9e3779b9u;   // fixed seed: two runs place the same trees
     const auto forestNext = [&forestRng]() { forestRng ^= forestRng << 13; forestRng ^= forestRng >> 17; forestRng ^= forestRng << 5; return forestRng; };
     ModelOverrideRecord material;
+    ModelOverrideRecord treeMaterial;   // a glb tree registers as the game's override trees do: class wood, per slot MASK ("a_" cutout texture) or OPAQUE (bark), so bark is not a leaf packet
     material.overrideClass = "staticprop";
     material.manifestDir = ".";
     material.materials.emplace_back();
@@ -1296,7 +1297,16 @@ int main(int argc, char** argv) {
             mesh = makeMesh(plane);
             params.albedoPath = albedo; params.normalPath = normal; params.ormPath = orm;
             batcher.registerMultiShape(mesh.get(), true, &material);
-            { int index = 0; for (auto& prop : props) { if (prop.loaded) batcher.registerMultiShape(&prop.type, false, nullptr, index == 0); ++index; } }   // the pine is the tree; the rest are buildings
+            treeMaterial = ModelOverrideRecord{};
+            treeMaterial.overrideClass = "tree"; treeMaterial.manifestDir = ".";
+            const bool glbTree = props[0].loaded && std::string_view(props[0].file).size() > 4 && std::string_view(props[0].file).substr(std::string_view(props[0].file).size() - 4) == ".glb";
+            if (glbTree) for (DWORD i = 0; i < props[0].type.GetNumTextures(); ++i) {
+                char tn[256]{}; props[0].type.GetTextureName(i, tn, sizeof(tn));
+                auto& m = treeMaterial.materials.emplace_back();
+                m.slot = i; m.materialClass = static_cast<uint32_t>(RenderCore::SurfaceClass::Wood); m.roughness = 0.8f;
+                m.alphaMode = static_cast<uint32_t>(S_strnicmp(tn, "a_", 2) == 0 ? RenderCore::SurfaceAlpha::Mask : RenderCore::SurfaceAlpha::Opaque);
+            }
+            { int index = 0; for (auto& prop : props) { if (prop.loaded) { const bool own = glbTree && index == 0; batcher.registerMultiShape(&prop.type, own, own ? &treeMaterial : nullptr, index == 0); } ++index; } }   // the pine is the tree; the rest are buildings
             batcher.finalizeGeometry();
             casters.assign(1, {});
             propCasters.clear();
