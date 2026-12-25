@@ -539,7 +539,7 @@ void LogisticsData::appendAvailability(mc2::czstring pFileName, bool* availableA
 		for (auto & variant : variants)
 		{
 			const std::string& mechName = variant->getFileName();
-			char realName[255];
+			char realName[1024];
 			_splitpath( mechName.c_str(), nullptr, nullptr, realName, nullptr );
 			if ( S_stricmp( realName, chassisFileName ) == 0 && named.sells( *variant, variants ) )
 			{
