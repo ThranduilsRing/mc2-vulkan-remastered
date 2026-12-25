@@ -39,7 +39,8 @@ G("MC2_TREE_SUN_RAY", Int, 1, "props", "", "Tree sun ray look kill-switch: 0=A 1
 G("MC2_TREE_TET_SHADOW", Bool, false, "props", "", "TREE-TT-3 look item: trees cast sun shadows from tetrahedral canopy proxies (<species>.tetproxy.bin); needs every tree species cooked. Default 0.", verified),
 G("MC2_TREE_CARD_SHADOW", Bool, false, "props", "", "FOLIAGE-LAB S, not for main: sun shadows from ~70 alpha-masked cards per crown (<species>.cardproxy.bin); every tree species needs one. Default 0.", verified),
 G("MC2_TREE_REF_RAY", Bool, false, "props", "", "FOLIAGE-LAB S, not for main: reference only. Keeps the per-leaf tree sun ray (LOD2 leaf cards in the BLAS) on with remastered tree LODs. Slow.", verified),
-G("MC2_TREE_LAB_TERRAIN", Bool, false, "props", "", "FOLIAGE-LAB S, not for main: terrain uses the Slang receiver fragment (has the tree proxies), not the baked GLSL one."),
+G("MC2_TREE_LAB_TERRAIN", Bool, false, "props", "", "FOLIAGE-LAB S, not for main: terrain uses the Slang receiver fragment (has the tree proxies), not the baked GLSL one.", verified),
+G("MC2_TREE_STORED_SHADOW", Bool, false, "props", "", "FOLIAGE-LAB S, not for main: the terrain sun bake also stores, per 2.5 wu cell, the sun share through the real tree leaves; the ground reads it.", verified),
 // history: docs/gate-history.md#MC2_UI_COMMAND_FILE
 G("MC2_UI_COMMAND_FILE", String, "", "code", "", "UI-COMMAND-CHANNEL-1 + GAMEPLAY-DRIVER-1/2: =<path> polls that file once per frame (MissionInterfaceManager::update) and executes its lines as commands.", passthrough | registry(Trace, "MC2_TRACE_UI_COMMAND_FILE", -1, false) | verified),
 G("MC2_UI_DEFS_IGNORE_PACKAGE_VERSION", Bool, false, "editor", "", "", verified),

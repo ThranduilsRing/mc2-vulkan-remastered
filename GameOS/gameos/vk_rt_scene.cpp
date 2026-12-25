@@ -65,6 +65,7 @@
 #include "Gates/own/MC2_TREE_TET_SHADOW.h"
 #include "Gates/own/MC2_TREE_CARD_SHADOW.h"
 #include "Gates/own/MC2_TREE_REF_RAY.h"
+#include "Gates/own/MC2_TREE_STORED_SHADOW.h"
 
 namespace mc2vk::rt::scene {
 
@@ -1476,7 +1477,7 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     const auto& clock = mc2::render_view::clock();
     const float sway = mc2::animationsFrozen() ? 0.0f : std::max(0.0f, clock.scenarioTime - (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
     const uint32_t treesPresent = s.tlas && s.treesPresent && mc2::options::current().rtTreeShadows &&
-        (!mc2_static_prop_has_gpu_tree_lods() || mc2::gate::get<"MC2_TREE_REF_RAY">()) ? 1u : 0u;
+        (!mc2_static_prop_has_gpu_tree_lods() || mc2::gate::get<"MC2_TREE_REF_RAY">() || mc2::gate::get<"MC2_TREE_STORED_SHADOW">()) ? 1u : 0u;
     const uint32_t tetPresent = s.tlas && !s.tetSlotOfType.empty() && mc2::options::current().rtTreeShadows ? (mc2::gate::get<"MC2_TREE_CARD_SHADOW">() ? 6u : 2u) : 0u;   // bit 1 of sunTreesPresent: the tet canopy proxies
     const std::array<uint32_t, 9> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
         std::bit_cast<uint32_t>(sway), treesPresent | tetPresent, lampShadows ? 1u : 0u, lampMoverMask, std::bit_cast<uint32_t>(treeTopZ(s))};
@@ -1666,7 +1667,8 @@ static bool ensureSunVisibility(VulkanContext& ctx, TerrainSunBake& bake, const 
     bake.sun = direction;
     VkPhysicalDeviceProperties props{};
     vkGetPhysicalDeviceProperties(ctx.physicalDevice(), &props);
-    const VkDeviceSize bytes = (kSunHeaderWords + count * (1ull + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples) * sizeof(uint32_t);   // + one chunk of raw samples
+    const VkDeviceSize shareWords = mc2::gate::get<"MC2_TREE_STORED_SHADOW">() ? count * (1ull + kSunChunkCells / 4) : 0;   // FOLIAGE-LAB S: flags + packed bytes
+    const VkDeviceSize bytes = (kSunHeaderWords + count * (1ull + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples + shareWords) * sizeof(uint32_t);   // + one chunk of raw samples
     if (bytes > props.limits.maxStorageBufferRange ||
         !bake.visibility.createDeviceLocal(ctx.allocator(), dev, bytes, kStorage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, "rt_scene.terrain_sun")) {
         bake.unavailable = true;
@@ -1815,6 +1817,8 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     static const float sunCachePx = std::clamp(mc2::gate::get<"MC2_VK_SUN_CACHE_PX">(), 0.5f, 1000.0f);
     SunChunkPush push{{sun[0], sun[1], sun[2], sun[3]}, feed.halfMap, std::clamp(feed.visualDisplaceFar, 0.0f, 1.0f),
                       feed.mapSide, fineHeights ? feed.visualSide : 0, side, bake.order[bake.next], bake.firstGroup * 8, 0};
+    const bool shareOn = mc2::gate::get<"MC2_TREE_STORED_SHADOW">();   // FOLIAGE-LAB S: the stored tree share (flags after the scratch chunk, bytes after the flags)
+    const uint32_t shareFlagWord = kSunHeaderWords + count * (1u + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples;
     auto record = [=](VkCommandBuffer cb) {
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -1836,6 +1840,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
                 std::bit_cast<uint32_t>(push.sun[2]), std::bit_cast<uint32_t>(push.sun[3]), std::bit_cast<uint32_t>(sunCachePx)};
             vkCmdUpdateBuffer(cb, buffer, 0, sizeof(header), header);
             vkCmdFillBuffer(cb, buffer, sizeof(header), sizeof(uint32_t) * count, 0);
+            if (shareOn) vkCmdFillBuffer(cb, buffer, sizeof(uint32_t) * shareFlagWord, sizeof(uint32_t) * count, 0);
         } else {
             barrier(VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                     VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
@@ -1846,11 +1851,19 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
             if (chunk == push.chunk && chunkReady) continue;
             const uint32_t dirty = 0;
             vkCmdUpdateBuffer(cb, buffer, sizeof(uint32_t) * (kSunHeaderWords + chunk), sizeof(dirty), &dirty);
+            if (shareOn) vkCmdUpdateBuffer(cb, buffer, sizeof(uint32_t) * (shareFlagWord + chunk), sizeof(dirty), &dirty);
         }
         infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
         vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
         vkCmdDispatch(cb, kSunChunkGroups, groups, 1);
+        if (shareOn) {   // FOLIAGE-LAB S: the same rows of the chunk, traced through the real leaves (pass 2)
+            SunChunkPush sharePush = push;
+            sharePush.pass = 2;
+            vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(sharePush), &sharePush);
+            vkCmdDispatch(cb, kSunChunkSamples / 32, groups, 1);
+            vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+        }
         if (chunkReady) {   // the scratch chunk is complete: reduce it to cell words
             barrier(VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
@@ -1861,6 +1874,10 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
             vkCmdDispatch(cb, kSunCellGroups, kSunCellGroups, 1);
             const uint32_t ready = 1;
             vkCmdUpdateBuffer(cb, buffer, sizeof(uint32_t) * (kSunHeaderWords + push.chunk), sizeof(ready), &ready);
+            if (shareOn) {
+                barrier(VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+                vkCmdUpdateBuffer(cb, buffer, sizeof(uint32_t) * (shareFlagWord + push.chunk), sizeof(ready), &ready);
+            }
         }
         barrier(VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                 VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
