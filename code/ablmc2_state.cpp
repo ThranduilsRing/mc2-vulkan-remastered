@@ -3,6 +3,7 @@
 #include "objective_script_bridge.h"
 #include "ablmc2_internal.h"
 #include "abl_script_events.h"
+#include "script_reveal.h"
 #include "net/runtime.h"
 #include <algorithm>
 #include <iterator>
@@ -664,6 +665,8 @@ void execSetAnimation (void) {
 	}
 }	
 
+static script_reveal::ProbeCells s_revealedProbeCells;
+
 void execSetRevealed (void) {
 
 	//Reveals terrain around point a distance out.
@@ -676,18 +679,27 @@ void execSetRevealed (void) {
     const float radius = ABLi_popReal();
     const float* point = ABLi_popRealPtr();
     // Only an MC1 port mission (script-held objectives) takes the probe; every other mission keeps the old team scan.
-    if (!objective_script_bridge::missionIsScriptHeld() || enabled != 1 || radius <= 0.0f || !point || MPlayer ||
-        !Commander::home || !Team::home || !land) {
+    if (!objective_script_bridge::missionIsScriptHeld()) {
         for (long i = 0; i < Team::numTeams; i++)
             SensorManager->getTeamSensor(i)->scanBattlefield();
         return;
     }
+    s_revealedProbeCells.observeTime(scenarioTime);
+    // MC1's perimeter alarms reveal at radius 10 every tick; that is no sensor probe.
+    if (enabled != 1 || !s_revealedProbeCells.wantsProbe(radius) || !point || MPlayer ||
+        !Commander::home || !Team::home || !land)
+        return;
     // MC1's start-of-mission setRevealed only uncovers the hidden map; no probe ring there.
     if (scenarioTime < 10.0f)
         return;
 
     glm::vec3 location(point[0], point[1], 0.0f);
     location.z = land->getTerrainElevation(location);
+    int cellRow = 0;
+    int cellCol = 0;
+    land->worldToCell(location, cellRow, cellCol);
+    if (!s_revealedProbeCells.claim(cellRow, cellCol))
+        return;
     // Stock probe range and lifetime intentionally replace MC1's permanent
     // radius reveal. playerStrike=true is required to select the home commander.
     IfaceCallStrike(ARTILLERY_SENSOR, &location, nullptr, true, false, 0.0f);
