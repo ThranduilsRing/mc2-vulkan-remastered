@@ -292,6 +292,7 @@ struct StockProp {
             type.SetTextureHandle(i, handle);
             if (handle != 0xffffffffu) { textures.push_back(handle); type.SetTextureAlpha(i, alpha); }
         }
+        if (fileName.size() > 4 && fileName.substr(fileName.size() - 4) == ".glb") type.SetAlphaTest(true);   // as bdactor_type.cpp does for every tree shape: the leaf flag (crown normals, crown light) in the static-prop batcher keys off it
         shape.reset(type.CreateFrom());
         return loaded = shape != nullptr;
     }
@@ -1028,9 +1029,10 @@ int main(int argc, char** argv) {
                          {"data/tgl/d_spotlightcontrol.tgl", nightLamp ? place(190, 40) : place(-240, -120)},
                          {"data/tgl/d_lightpost.tgl", nightLamp ? place(0, 0) : place(-180, 180)}};
     const bool propWanted[] = {options.solo || !options.bare && (!synthetic || nightLamp || sceneKind == toy_scene::SceneKind::Shoreline), !options.bare && (!synthetic || nightLamp),
-                               !options.bare && (!synthetic || nightLamp), !options.bare && (!synthetic || nightLamp)};
+                               !options.bare && (!synthetic || nightLamp), options.solo || !options.bare && (!synthetic || nightLamp)};   // solo keeps the lamp post out of view: a tree-only scene has no alpha-OFF material group (the albedo array is never imported, the tree draws flat teal)
     if (sceneKind == toy_scene::SceneKind::Shoreline) props[0].position = place(140, 260);
     if (options.hasPropAt) props[0].position = place(options.propAt[0], options.propAt[1]);
+    if (options.solo) props[3].position = place(400, 400);
     int propIndex = 0;
     for (auto& prop : props) {
         const bool loaded = propWanted[propIndex++] && prop.load();
