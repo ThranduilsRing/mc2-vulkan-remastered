@@ -339,6 +339,9 @@ std::expected<void, int> LogisticsData::addMechToForceGroup( LogisticsMech* pMec
 	if ( slot > 12 )
 		return std::unexpected(-1);
 
+	if ( pMech->getForceGroup() == slot )
+		return {};
+
 	if ( pMech && !pMech->getForceGroup() )
 	{
 		pMech->setForceGroup( slot );
