@@ -21,6 +21,7 @@ MechPurchaseScreen.cpp			: Implementation of the MechPurchaseScreen component.
 #include"multplyr.h"
 #include"../GuiRuntime/GuiRuntime.h"
 #include "mc2fmt.h"
+#include "campaign_shell.h"
 #include "imgui.h"
 #include "../GameOS/gameos/ui_texture.h"
 #include "../mclib/texture_assets.h"
@@ -691,6 +692,10 @@ void MechPurchaseScreen::renderPurchaseGroups(int xOffset, int yOffset)
 			if (!shown(group).empty()) { anyShown = true; break; }
 		if (!anyShown)
 			ImGui::TextUnformatted("Nothing for sale");
+		if (flashTime && purchaseSelection && !cheatInfiniteMoney() && purchaseSelection->getCost() > LogisticsData::instance->getCBills())
+			ImGui::TextUnformatted(std::format("Not enough C-Bills (needs {}, you have {})",
+				mc2::shell::grouped(std::to_string(purchaseSelection->getCost())),
+				mc2::shell::grouped(std::to_string(LogisticsData::instance->getCBills()))).c_str());
 		for (std::size_t g = 0; g < purchaseGroups.size(); ++g)
 		{
 			auto& group = purchaseGroups[g];
