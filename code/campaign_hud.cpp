@@ -17,6 +17,7 @@
 #include "mover.h"
 #include "missiongui.h"
 #include "objmgr.h"
+#include "team.h"
 #include "warrior.h"
 #include "gvehicl.h"
 #include "logisticsvariant.h"
@@ -283,6 +284,16 @@ static bool shown( const It& it )
 	return !( ( it.mask & 16 ) && !g_open );
 }
 
+// what a palette click did, for the proof logs: the first selected unit's range and the three toggles
+static void logOrders( ControlGui& gui, int cmd )
+{
+	int range = -9, n = 0, queued = -1;
+	if ( Team::home )
+		for ( int i = 0; i < Team::home->getRosterSize(); ++i )
+			if ( Mover* m = Team::home->getMover( i ); m && m->isSelected() && n++ == 0 ) { range = m->attackRange; if ( m->getPilot() ) queued = m->getPilot()->getNumTacOrdersQueued(); }
+	mc2::fmt::print_out( "[MC1HUD] cmd {} selected={} range={} guard={} run={} jump={} queued={}\n", cmd, n, range, gui.getGuard() ? 1 : 0, gui.getRun() ? 1 : 0, gui.getJump() ? 1 : 0, queued );
+}
+
 void CampaignHud::update( ControlGui& gui )
 {
 	const int mx = mouseX(), my = mouseY();
@@ -294,7 +305,7 @@ void CampaignHud::update( ControlGui& gui )
 			bool used = true;
 			if ( it->k == K::Tab ) { g_tab = static_cast<int>( it->arg ); g_scroll = 0; }
 			else if ( it->k == K::Palette ) g_open = !g_open;
-			else if ( it->k == K::Cmd ) gui.handleClick( static_cast<int>( it->arg ) );
+			else if ( it->k == K::Cmd ) { gui.handleClick( static_cast<int>( it->arg ) ); logOrders( gui, static_cast<int>( it->arg ) ); }
 			else if ( it->k == K::Sub ) { g_sub = static_cast<int>( it->arg ); g_scroll = 0; }
 			else if ( it->k == K::Scroll ) g_scroll = std::max( 0, g_scroll + 2 * static_cast<int>( it->arg ) );
 			else used = false;
@@ -303,7 +314,7 @@ void CampaignHud::update( ControlGui& gui )
 	// STOP has no button of its own here (MC2's sits at a place the display does not draw): the X key is the same order
 	if ( gos_GetKeyStatus( KEY_X ) == KEY_PRESSED && !userInput->getKeyDown( KEY_LCONTROL ) && !userInput->getKeyDown( KEY_LSHIFT ) && !userInput->getKeyDown( KEY_LMENU )
 		&& !MissionInterfaceManager::instance()->isPaused() )
-		gui.handleClick( ControlGui::STOP_COMMAND );
+		{ gui.handleClick( ControlGui::STOP_COMMAND ); logOrders( gui, ControlGui::STOP_COMMAND ); }
 	// the map pad: the arrows scroll and the two round buttons zoom, while the button is held (what the keys do every frame)
 	const bool held = gos_GetKeyStatus( KEY_LMOUSE ) == KEY_PRESSED || gos_GetKeyStatus( KEY_LMOUSE ) == KEY_HELD;
 	if ( !held ) return;
