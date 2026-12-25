@@ -94,11 +94,8 @@ set(SOURCES ${SOURCES}
     gos_smoke.cpp
     gpu_memory_report.cpp
     "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/GpuMemory.cpp"
-    debug_renderer.cpp
-    gos_font.cpp
-    gos_input.cpp
-    gos_gamepad.cpp
-    gos_joystick.cpp
+    debug_renderer.cpp gos_font.cpp
+    gos_input.cpp gos_gamepad.cpp gos_joystick.cpp
     asset_scale.cpp
     gpu_driven_common.cpp
     gpu_cull_record.cpp
