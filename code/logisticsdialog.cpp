@@ -426,6 +426,7 @@ int LogisticsOneButtonDialog::handleMessage( unsigned long, unsigned long who )
 	status = who;
 	exitAnim.begin();
 	enterAnim.end();
+	buttonLabelSet = false;
 
 	return 0;
 }
@@ -441,6 +442,7 @@ void	LogisticsOneButtonDialog::setText( int textID, int CancelButton, int OKButt
 	char buttonText[256] = {};
 	cLoadString( CancelButton, buttonText, sizeof(buttonText) );
 	setDefsElementText( "game.mcl_dialog_onebutton.button.cancel_okay_whatever_button", buttonText );
+	buttonLabelSet = true;
 }
 
 void				LogisticsOneButtonDialog::setText( mc2::czstring mainText )
@@ -451,10 +453,13 @@ void				LogisticsOneButtonDialog::setText( mc2::czstring mainText )
 		setDefsElementText("game.mcl_dialoglegal.text.main_header", "MECHCOMMANDER 2");
 		setDefsElementText("game.mcl_dialoglegal.button.accept_button", "OK");
 	} else {
-		buttons[0].setText( IDS_DIALOG_OK );
-		char buttonText[256] = {};
-		cLoadString( IDS_DIALOG_OK, buttonText, sizeof( buttonText ) );
-		setDefsElementText( "game.mcl_dialog_onebutton.button.cancel_okay_whatever_button", buttonText );
+		if ( !buttonLabelSet )
+		{
+			buttons[0].setText( IDS_DIALOG_OK );
+			char buttonText[256] = {};
+			cLoadString( IDS_DIALOG_OK, buttonText, sizeof( buttonText ) );
+			setDefsElementText( "game.mcl_dialog_onebutton.button.cancel_okay_whatever_button", buttonText );
+		}
 		setDefsElementText( "game.mcl_dialog_onebutton.text.text", textObjects[0].textString() );
 	}
 }
@@ -462,6 +467,14 @@ void				LogisticsOneButtonDialog::setText( mc2::czstring mainText )
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
+
+void LogisticsOneButtonDialog::begin()
+{
+	LogisticsDialog::begin();
+	buttonLabelSet = false;
+}
+
 //-------------------------------------------------------------------------------------------------
 
 void LogisticsOneButtonDialog::setPlayerLeftText( mc2::czstring playerName )

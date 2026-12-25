@@ -130,11 +130,13 @@ class LogisticsOneButtonDialog : public LogisticsDialog
 
 		void				setText( int textID, int CancelButton, int OKButton );
 		void				setText( mc2::czstring mainText );
+		void				begin();
 
 
 
 	protected:
 
+		bool				buttonLabelSet = false;
 		LogisticsOneButtonDialog( const LogisticsOneButtonDialog& src );
 		virtual ~LogisticsOneButtonDialog();
 		LogisticsOneButtonDialog& operator=( const LogisticsOneButtonDialog& ogisticsDialog );
