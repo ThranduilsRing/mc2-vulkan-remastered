@@ -1069,6 +1069,9 @@ void LogisticsSaveDialog::update()
 
 	buttons[2].disable( 0 );
 	buttons[0].disable( 0 );
+	const bool noSaves = bLoad && !bCampaign && !gameListBox.GetItemCount();
+	getButton( DELETE_BUTTON )->disable( noSaves );
+	setDefsElementDisabled( "game.mcl_sm.button.delete_button", noSaves );
 
 	std::string fileName;
 	if ( hasDefsEditBox() )
@@ -1605,7 +1608,10 @@ void LogisticsSaveDialog::render()
             ImGui::Begin("##campaign_author", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoInputs);
             ImGui::SetWindowFontScale(h / 32.0f);
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.52f, 0, 1));
-            ImGui::TextWrapped("Author: %s", campaignAuthor.c_str());
+            if ( bLoad && !bCampaign && !gameListBox.GetItemCount() )
+                ImGui::TextWrapped("No saved games yet");
+            else
+                ImGui::TextWrapped("Author: %s", campaignAuthor.c_str());
             ImGui::PopStyleColor();
             ImGui::End();
             ImGui::PopStyleVar();
