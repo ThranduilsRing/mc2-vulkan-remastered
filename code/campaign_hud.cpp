@@ -305,16 +305,18 @@ void CampaignHud::update( ControlGui& gui )
 			bool used = true;
 			if ( it->k == K::Tab ) { g_tab = static_cast<int>( it->arg ); g_scroll = 0; }
 			else if ( it->k == K::Palette ) g_open = !g_open;
-			else if ( it->k == K::Cmd ) { gui.handleClick( static_cast<int>( it->arg ) ); logOrders( gui, static_cast<int>( it->arg ) ); }
+			else if ( it->k == K::Cmd )   // STOP has no button here (MC2's sits at a place the display does not draw): shift + the magnifier is the same order
+			{
+				const bool stop = it->arg == ControlGui::INFO_COMMAND && ( userInput->getKeyDown( KEY_LSHIFT ) || userInput->getKeyDown( KEY_RSHIFT ) );
+				const int cmd = stop ? static_cast<int>( ControlGui::STOP_COMMAND ) : static_cast<int>( it->arg );
+				gui.handleClick( cmd );
+				logOrders( gui, cmd );
+			}
 			else if ( it->k == K::Sub ) { g_sub = static_cast<int>( it->arg ); g_scroll = 0; }
 			else if ( it->k == K::Scroll ) g_scroll = std::max( 0, g_scroll + 2 * static_cast<int>( it->arg ) );
 			else used = false;
 			if ( used ) break;
 		}
-	// STOP has no button of its own here (MC2's sits at a place the display does not draw): the X key is the same order
-	if ( gos_GetKeyStatus( KEY_X ) == KEY_PRESSED && !userInput->getKeyDown( KEY_LCONTROL ) && !userInput->getKeyDown( KEY_LSHIFT ) && !userInput->getKeyDown( KEY_LMENU )
-		&& !MissionInterfaceManager::instance()->isPaused() )
-		{ gui.handleClick( ControlGui::STOP_COMMAND ); logOrders( gui, ControlGui::STOP_COMMAND ); }
 	// the map pad: the arrows scroll and the two round buttons zoom, while the button is held (what the keys do every frame)
 	const bool held = gos_GetKeyStatus( KEY_LMOUSE ) == KEY_PRESSED || gos_GetKeyStatus( KEY_LMOUSE ) == KEY_HELD;
 	if ( !held ) return;
