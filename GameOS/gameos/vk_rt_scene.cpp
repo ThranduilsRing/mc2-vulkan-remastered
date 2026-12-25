@@ -1401,6 +1401,7 @@ static float treeTopZ(State& s) {
         top = std::max(top, hi);
     }
     s.maxTreeTopZ = std::isfinite(top) ? top : 1e9f;
+    MC2_EVENT(Vk, "VK_RT_SCENE", 1, "FSDBG treeTopZ={} sunCasterBounds={} propBlas={}", s.maxTreeTopZ, s.sunCasterBounds.size(), s.propBlas.size());
     return s.maxTreeTopZ;
 }
 static void updateWaterOcc(State& s, float floorZ) {
