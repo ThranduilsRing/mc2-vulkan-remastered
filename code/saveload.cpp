@@ -14,6 +14,7 @@
 #include "saved_objects_check.h"
 #include "save_sections.h"
 #include "unit_stance.h"
+#include "script_reveal.h"
 #include "save_identity.h"
 #include "../mclib/campaign_mod_catalogue.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
@@ -388,6 +389,8 @@ void Mission::save (mc2::czstring saveFileName)
         sections.add(mc2::save::tagTechBrain, mc2::save::techBrainSectionVersion, false, std::move(techBrain));
     if (auto stances = mc2::stance::saveSection(); !stances.empty())
         sections.add(mc2::save::tagStance, mc2::stance::kSectionVersion, false, std::move(stances));
+    if (auto probes = script_reveal::missionProbeCells().saveSection(); !probes.empty())
+        sections.add(mc2::save::tagProbeCells, script_reveal::ProbeCells::kSectionVersion, false, std::move(probes));
     if (auto triggers = Mover::triggerAreaMgr ? Mover::triggerAreaMgr->saveSection() : mc2::save::Bytes{}; !triggers.empty())
         sections.add(mc2::save::tagTriggerAreas, TriggerAreaManager::kSectionVersion, false, std::move(triggers));
     {

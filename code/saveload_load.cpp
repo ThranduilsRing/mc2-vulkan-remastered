@@ -7,6 +7,7 @@
 #include "save_archive.h"
 #include "save_sections.h"
 #include "unit_stance.h"
+#include "script_reveal.h"
 #include "save_brain_section.h"
 #include "brain_execution_policy.h"
 #include "save_fix_section.h"
@@ -827,6 +828,10 @@ static void applySaveSections(std::string_view fileName, const mc2::save::Sectio
     if (const auto* stances = sections.find(mc2::save::tagStance)) {
         if (!mc2::stance::restoreSection(stances->payload)) reject("stance_section");
     } // default: every unit Default (a save from before stances)
+    script_reveal::beginMission();
+    if (const auto* probes = sections.find(mc2::save::tagProbeCells)) {
+        if (!script_reveal::missionProbeCells().restoreSection(probes->payload)) reject("probe_cells_section");
+    } // default: no cell probed yet (a save from before the section)
     if (const auto* triggers = sections.find(mc2::save::tagTriggerAreas)) {
         if (!Mover::triggerAreaMgr || !Mover::triggerAreaMgr->restoreSection(triggers->payload, triggers->version)) reject("trigger_section");
     } else { // default: the fresh manager loadAblAndManagers built
