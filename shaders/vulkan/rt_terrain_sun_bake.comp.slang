@@ -156,8 +156,10 @@ void main(uint3 dispatchID : SV_DispatchThreadID) {
         unused.TraceRayInline(sunMoverTlas, RAY_FLAG_NONE, 0u, ray);
     }
     uint2 xy = dispatchID.xy + uint2(0, pc.firstRow);
-    if (pc.pass == 2u) { traceShare(xy); return; }
-    if (pc.pass == 3u) { traceFine(xy); return; }
+    uint passId = pc.pass & 255u;
+    xy.x += (pc.pass >> 8u) * 8u;   // tree bake tiles: x offset in 8 thread groups (32 cells)
+    if (passId == 2u) { traceShare(xy); return; }
+    if (passId == 3u) { traceFine(xy); return; }
     if (pc.pass == 1u) {
         if (all(xy < uint2(kTerrainSunIntervals))) bakeCell(xy);
         return;

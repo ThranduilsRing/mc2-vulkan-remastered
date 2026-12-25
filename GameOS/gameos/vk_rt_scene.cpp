@@ -144,7 +144,7 @@ struct TerrainSunBake {
     uint32_t asyncChunk = 0, asyncG = 0;
     bool asyncLast = false, asyncStale = false, asyncFine = false;
     uint32_t fineGroup = 0;   // dense fine patch: row groups done (over all ray passes)
-    uint32_t tileG = 1;   // THE LIMITER: row groups per async tree-bake submit; starts at one (8 rows) and follows the measured GPU time
+    uint32_t tileG = 16;   // THE LIMITER: row groups per async tree-bake submit; starts at one (8 rows) and follows the measured GPU time
     double maxMs = 0.0, sumMs = 0.0;
     uint32_t subs = 0, overs = 0;
     bool fineDone = false;
@@ -2011,12 +2011,13 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
             const double ms = ctx->asyncComputeGpuMs(bake.asyncValue);
             if (ms >= 0.0) {
                 ++bake.subs; bake.sumMs += ms;
+                if (bake.subs % 200 == 1) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake submit {}: {:.1f} ms for {} groups (32x8 cells), next tile {}", bake.subs, ms, bake.asyncG, bake.tileG);
                 if (ms > bake.maxMs) {
                     bake.maxMs = ms;
                     if (ms > 20.0) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree bake longest submit {:.1f} ms (tile {} groups, submit {})", ms, bake.asyncG, bake.subs);
                 }
                 if (ms > 50.0) { ++bake.overs; bake.tileG = std::max(1u, bake.asyncG / 2); }
-                else if (ms < 15.0) bake.tileG = std::min(64u, std::max(bake.asyncG + 1, static_cast<uint32_t>(bake.asyncG * std::min(2.0, 15.0 / std::max(ms, 0.5)))));
+                else if (ms < 15.0) bake.tileG = std::min(4096u, std::max(bake.asyncG + 1, static_cast<uint32_t>(bake.asyncG * std::min(2.0, 15.0 / std::max(ms, 0.5)))));
                 else bake.tileG = std::max(1u, std::min(bake.tileG, static_cast<uint32_t>(bake.asyncG * 15.0 / ms)));
             }
         }
@@ -2121,14 +2122,19 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
         as.set.writeBuffer(dev, 15, fineHeights ? fineHeights : heights);
         const uint32_t fineN = fineSideCells();
         const uint32_t finePasses = static_cast<uint32_t>(std::clamp(mc2::gate::get<"MC2_TREE_FINE_PASSES">(), 1, 16));
-        const uint32_t groupsPerPass = fineTurn ? fineN / 8 : kShareGroups;
-        const uint32_t totalGroups = fineTurn ? groupsPerPass * finePasses : kShareGroups;
+        // tile unit = one group of 32 x 8 cells; a pass is GX x GY groups, walked row by row; a tile is a run inside one row, or whole rows
+        const uint32_t GX = fineTurn ? fineN / 32 : 1024u / 32, GY = fineTurn ? fineN / 8 : 1024u / 8;
+        const uint32_t groupsPerPass = GX * GY;
+        const uint32_t totalGroups = fineTurn ? groupsPerPass * finePasses : groupsPerPass;
         const uint32_t doneGroups = fineTurn ? bake.fineGroup : bake.shareGroup;
         const uint32_t passIdx = fineTurn ? doneGroups / groupsPerPass : 0u;
         const uint32_t inPass = doneGroups - passIdx * groupsPerPass;
-        const uint32_t g = std::min(groupsPerPass - inPass, bake.tileG);   // never across a ray pass
+        const uint32_t tx = inPass % GX, ty = inPass / GX;
+        const uint32_t gx = tx != 0 || bake.tileG < GX ? std::min(GX - tx, bake.tileG) : GX;
+        const uint32_t gy = gx == GX ? std::min(GY - ty, std::max(1u, bake.tileG / GX)) : 1u;
+        const uint32_t g = gx * gy;   // never across a ray pass
         const bool last = doneGroups + g == totalGroups;
-        const uint32_t chunk = fineTurn ? (passIdx | (finePasses << 8)) : shareCur, row0 = inPass * 8;
+        const uint32_t chunk = fineTurn ? (passIdx | (finePasses << 8)) : shareCur, row0 = ty * 8;
         const uint32_t fineWord = kSunHeaderWords + count * (1u + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples + count + count * kSunChunkCells / 4;
         const uint32_t flagWord = fineTurn ? fineWord : kSunHeaderWords + count * (1u + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples + chunk;
         const bool firstFine = fineTurn && bake.fineGroup == 0;
@@ -2138,7 +2144,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
                                      static_cast<float>(mc2::gate::get<"MC2_TREE_FINE_MILLI">()) * 0.001f, 0.0f};
         const uint32_t fineHeaderN = fineN;
         SunChunkPush ap{{sun[0], sun[1], sun[2], sun[3]}, feed.halfMap, std::clamp(feed.visualDisplaceFar, 0.0f, 1.0f),
-                        feed.mapSide, fineHeights ? feed.visualSide : 0, side, chunk, row0, fineTurn ? 3u : 2u};
+                        feed.mapSide, fineHeights ? feed.visualSide : 0, side, chunk, row0, (fineTurn ? 3u : 2u) | (tx << 8)};
         const VkBuffer abuf = bake.visibility.get();
         const VkPipeline apipe = bake.pipeline.get();
         const VkDescriptorSet aset = as.set.set();
@@ -2157,7 +2163,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
                 hd.memoryBarrierCount = 1; hd.pMemoryBarriers = &hb;
                 ctx->cmdPipelineBarrier2(cb, hd);
             }
-            vkCmdDispatch(cb, fineTurn ? (fineHeaderN / 4 + 7) / 8 : kSunChunkSamples / 32, g, 1);
+            vkCmdDispatch(cb, gx, gy, 1);
             if (last) {   // the chunk's rows are in: flag it valid on this same queue
                 VkMemoryBarrier2 m{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
                 m.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT; m.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;
