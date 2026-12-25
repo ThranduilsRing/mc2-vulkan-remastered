@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include "../../mclib/access_audio.h"   // ACCESS-09 mono downmix (header-only)
 #include "mc2fmt.h"
 #include "audio_resample.h"
 #include "utils/mc2log.h"
@@ -450,6 +451,23 @@ void __stdcall gosAudio_AllocateChannelSliders(int channel, DWORD properties)
     if (auto* slot = g_sound_engine->channel(channel)) slot->dwProperties = properties;
 }
 
+// ACCESS-09: a relative gain applied AFTER the volume mapping and its clamp, so a UI scale of 0.75 attenuates even at slider 1.0.
+// Per channel; reset to 1 whenever a resource is assigned, so a UI sound never leaves its scale on the next sound.
+static std::array<float, SoundEngine::NUM_CHANNELS> g_channelGainScale = [] { std::array<float, SoundEngine::NUM_CHANNELS> a; a.fill(1.0f); return a; }();
+static void applyTrackGain(int channel, const gosAudio_ChannelInfo& slot)
+{
+    MIX_SetTrackGain(g_sound_engine->tracks[channel], gosmix::volumeToTrackGain(slot.fVolume) * g_channelGainScale[channel]);
+}
+
+void __stdcall gosAudio_SetChannelGainScale(int channel, float scale)
+{
+    if (!g_sound_engine) return;
+    auto* slot = g_sound_engine->channel(channel);
+    if (!slot) return;
+    g_channelGainScale[channel] = std::isfinite(scale) ? std::clamp(scale, 0.0f, 1.0f) : 1.0f;
+    applyTrackGain(channel, *slot);
+}
+
 // Binds a sound to a channel without starting it.
 void __stdcall gosAudio_AssignResourceToChannel(int channel, HGOSAUDIO sound)
 {
@@ -458,7 +476,27 @@ void __stdcall gosAudio_AssignResourceToChannel(int channel, HGOSAUDIO sound)
     auto* slot = g_sound_engine->channel(channel);
     if (!slot) return;
     g_sound_engine->waiting[channel] = false;
+    g_channelGainScale[channel] = 1.0f;
     slot->hAudio = sound;
+    applyTrackGain(channel, *slot);   // a UI sound's scale must not quiet the next sound on this channel
+}
+
+// ACCESS-09 mono audio: a post-mix callback folds every output frame to the mean of its channels (mclib/access_audio.h downmixToMono).
+// Installed only while the option is on, so the default mix never runs through it. Only a change reaches SDL_mixer.
+static void SDLCALL monoDownmixCallback(void*, MIX_Mixer*, const SDL_AudioSpec* spec, float* pcm, int samples)
+{
+    if (spec) mc2::access::downmixToMono(pcm, samples, spec->channels);
+}
+
+void __stdcall gosAudio_SetMonoDownmix(bool on)
+{
+    static bool installed = false;
+    MIX_Mixer* mixer = gosAudio_GetMixer();
+    if (!mixer || on == installed) return;
+    if (MIX_SetPostMixCallback(mixer, on ? monoDownmixCallback : nullptr, nullptr))
+        installed = on;
+    if (mc2_diag::tagRequested("AUDIO"))   // quiet by default (MC2_DIAG_TAGS=AUDIO prints)
+        MC2_LOG(Audio, Info, "[AUDIO] mono downmix {} ({})", on ? "on" : "off", installed == on ? "ok" : SDL_GetError());
 }
 
 void __stdcall gosAudio_SetChannelSlider(int channel, enum gosAudio_Properties prop, float v1, float v2, float v3)
@@ -473,7 +511,7 @@ void __stdcall gosAudio_SetChannelSlider(int channel, enum gosAudio_Properties p
     if (prop == gosAudio_Common) return;
     if (prop == gosAudio_Volume) {
         slot->fVolume = saturate(v1);
-        MIX_SetTrackGain(track, gosmix::volumeToTrackGain(slot->fVolume));
+        applyTrackGain(channel, *slot);
     } else if (prop == gosAudio_Panning) {
         slot->fPanning = std::isfinite(v1) ? std::clamp(v1, -1.0f, 1.0f) : 0.0f;
         const gosmix::StereoPair sides = gosmix::panToGains(v1);

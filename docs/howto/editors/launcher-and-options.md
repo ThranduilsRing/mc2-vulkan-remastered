@@ -78,6 +78,10 @@ Most graphics settings, the display mode and the graphics card are set in the ga
 | `ReduceFlashes` | `b` | `TRUE` or `FALSE` | **ACCESSIBILITY > Reduce flashes**: explosion light and bright weapon flashes at about a third (`FALSE` ships) |
 | `CursorOutline`, `ThickSelection` | `b` | `TRUE` or `FALSE` | **ACCESSIBILITY > High-contrast cursor**, **Thick selection** (`FALSE` ships) |
 | `HealthBarSize` | `l` | 0 to 2 | **ACCESSIBILITY > Health bar size**: 100%, 150%, 200% (0 ships) |
+| `MonoAudio` | `b` | `TRUE` or `FALSE` | **ACCESSIBILITY > Mono audio** (`FALSE` ships) |
+| `UiSoundVolume` | `f` | 0.0 to 1.0 | **ACCESSIBILITY > UI sounds volume** (1.0 ships) |
+| `KeyboardMenus` | `b` | `TRUE` or `FALSE` | **ACCESSIBILITY > Keyboard menus**: Tab/arrows + Enter in the front-end menus (`FALSE` ships) |
+| `ScreenReader` | `b` | `TRUE` or `FALSE` | **ACCESSIBILITY > Speak focused item (prototype)**: logs `[A11Y_SPEAK]` with the keyboard-focused button's name; no speech yet (`FALSE` ships) |
 
 ## How it works
 

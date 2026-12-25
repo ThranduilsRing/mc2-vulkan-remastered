@@ -1,0 +1,150 @@
+// gui/menu_focus.h -- ACCESS-10 keyboard-only menu navigation: which button the keyboard focus moves to.
+//
+// WHAT: reading order (rows top to bottom, left to right within a row), Tab / Shift+Tab stepping with wrap, and arrow-key moves to the
+// nearest button in that direction, over the enabled buttons of a defs-UI page (gui/UiDefs.cpp GameOSPage::update). WHY: the front end
+// (main menu, logistics, options) is mouse-only; players who cannot use a mouse need Tab/arrows + Enter. Pure and header-only (standard
+// library only) so the unit test drives the same rules the page uses. The option (KeyboardMenus) defaults off: no focus, no key reads.
+#pragma once
+#include <algorithm>
+#include <cstdlib>
+#include <vector>
+
+namespace mc2::menufocus {
+
+struct Item {
+    int x = 0, y = 0, w = 0, h = 0;
+    bool enabled = true;
+};
+
+enum class Key { None, Next, Prev, Up, Down, Left, Right };
+
+inline int centreX(const Item& i) { return i.x + i.w / 2; }
+inline int centreY(const Item& i) { return i.y + i.h / 2; }
+
+// Enabled items in reading order: sorted by vertical centre, grouped into rows (an item whose centre lies within half the row's first item
+// height of it joins that row), each row left to right.
+inline std::vector<int> readingOrder(const std::vector<Item>& items) {
+    std::vector<int> idx;
+    for (int i = 0; i < static_cast<int>(items.size()); ++i)
+        if (items[i].enabled && items[i].w > 0 && items[i].h > 0) idx.push_back(i);
+    std::stable_sort(idx.begin(), idx.end(), [&](int a, int b) { return centreY(items[a]) < centreY(items[b]); });
+    std::vector<int> out;
+    out.reserve(idx.size());
+    for (std::size_t start = 0; start < idx.size();) {
+        const int rowY = centreY(items[idx[start]]);
+        const int tol = std::max(1, items[idx[start]].h / 2);
+        std::size_t end = start + 1;
+        while (end < idx.size() && centreY(items[idx[end]]) - rowY <= tol) ++end;
+        std::vector<int> row(idx.begin() + static_cast<std::ptrdiff_t>(start), idx.begin() + static_cast<std::ptrdiff_t>(end));
+        std::stable_sort(row.begin(), row.end(), [&](int a, int b) { return items[a].x < items[b].x; });
+        out.insert(out.end(), row.begin(), row.end());
+        start = end;
+    }
+    return out;
+}
+
+// Tab (dir +1) / Shift+Tab (dir -1): the next item in reading order, wrapping. No focus (or a focus no longer enabled) -> first / last.
+inline int step(const std::vector<Item>& items, int current, int dir) {
+    const std::vector<int> order = readingOrder(items);
+    if (order.empty()) return -1;
+    const auto it = std::find(order.begin(), order.end(), current);
+    if (it == order.end()) return dir >= 0 ? order.front() : order.back();
+    const int n = static_cast<int>(order.size());
+    const int pos = static_cast<int>(it - order.begin());
+    return order[((pos + (dir >= 0 ? 1 : -1)) % n + n) % n];
+}
+
+// Arrow keys: the enabled item whose centre lies in that direction, nearest by (distance along the arrow + 2 x sideways offset). None in
+// that direction keeps the focus. No focus -> the first item in reading order.
+inline int spatial(const std::vector<Item>& items, int current, int dx, int dy) {
+    if (current < 0 || current >= static_cast<int>(items.size()) || !items[current].enabled) return step(items, -1, 1);
+    const int cx = centreX(items[current]), cy = centreY(items[current]);
+    int best = current;
+    long bestScore = 0;
+    for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+        if (i == current || !items[i].enabled || items[i].w <= 0 || items[i].h <= 0) continue;
+        const long ox = centreX(items[i]) - cx, oy = centreY(items[i]) - cy;
+        const long along = ox * dx + oy * dy;
+        if (along <= 0) continue;
+        const long side = std::labs(ox * dy - oy * dx);
+        const long score = along + 2 * side;
+        if (best == current || score < bestScore) { best = i; bestScore = score; }
+    }
+    return best;
+}
+
+inline int navigate(const std::vector<Item>& items, int current, Key key) {
+    switch (key) {
+    case Key::Next:  return step(items, current, 1);
+    case Key::Prev:  return step(items, current, -1);
+    case Key::Up:    return spatial(items, current, 0, -1);
+    case Key::Down:  return spatial(items, current, 0, 1);
+    case Key::Left:  return spatial(items, current, -1, 0);
+    case Key::Right: return spatial(items, current, 1, 0);
+    default:         return current;
+    }
+}
+
+// ENTER/SPACE OWNERSHIP (review 12-19): one key cycle (press, hold, release) may act once. The focused button acts on RELEASE, the same
+// edge the native dialogs use (code/logisticsdialog.cpp), and the screen holding a keyboard focus owns Enter: its native YES handler stands
+// down for the whole cycle, so a press/release can never send both the focused button's message and YES.
+inline int activation(int focus, bool returnReleased, bool spaceReleased) {
+    return focus >= 0 && (returnReleased || spaceReleased) ? focus : -1;
+}
+inline const void*& enterOwnerSlot() {
+    static const void* owner = nullptr;
+    return owner;
+}
+inline void setKeyboardFocusOwner(const void* screen, bool hasFocus) {
+    if (hasFocus) enterOwnerSlot() = screen;
+    else if (enterOwnerSlot() == screen) enterOwnerSlot() = nullptr;
+}
+inline bool ownsEnter(const void* screen) { return screen && enterOwnerSlot() == screen; }
+
+// ONE FOCUS OWNER (review 12-20): a screen that composes a tab page (Options) updates parent and tab page in the same frame; while the tab
+// page is active the parent stands down, so a Tab or Enter moves and acts on exactly one page.
+inline const void*& yieldingScreenSlot() {
+    static const void* screen = nullptr;
+    return screen;
+}
+inline void setYieldsToChild(const void* screen, bool childActive) {
+    if (childActive) yieldingScreenSlot() = screen;
+    else if (yieldingScreenSlot() == screen) yieldingScreenSlot() = nullptr;
+}
+inline bool yieldsToChild(const void* screen) { return screen && yieldingScreenSlot() == screen; }
+
+// KEYBOARD ACTIVATION HAND-OFF (review 12-20): a page whose target screen keeps its own selection state (the mission markers) learns of an
+// Enter/Space activation here, as the mouse path learns of a click from a pressed button; the owning screen takes it once.
+struct Activated {
+    const void* screen = nullptr;
+    unsigned long messageId = 0;
+};
+inline Activated& activatedSlot() {
+    static Activated a;
+    return a;
+}
+inline void noteActivated(const void* screen, unsigned long messageId) { activatedSlot() = {screen, messageId}; }
+inline bool takeActivated(const void* screen, unsigned long& messageId) {
+    Activated& a = activatedSlot();
+    if (!screen || a.screen != screen) return false;
+    messageId = a.messageId;
+    a = {};
+    return true;
+}
+
+// Pages whose screen already drives the keyboard itself (Game Rules: arrows nudge sliders, Tab moves rows, Enter launches); the generic
+// focus stays off there so a key never acts twice.
+inline bool pageHasOwnKeyboard(const char* pageKey) {
+    if (!pageKey) return false;
+    static constexpr const char* kOwn[] = {"game.mcl_gamerules"};
+    for (const char* own : kOwn) {
+        std::size_t n = 0;
+        while (own[n]) ++n;
+        std::size_t k = 0;
+        while (k < n && pageKey[k] == own[k]) ++k;
+        if (k == n) return true;
+    }
+    return false;
+}
+
+}  // namespace mc2::menufocus

@@ -1,4 +1,11 @@
 #include "UiDefs_internal.h"
+#include "aedit.h"
+#include "menu_focus.h"               // ACCESS-10 keyboard menus
+#include "screen_reader.h"            // ACCESS-11 screen reader prototype
+#include "../GameOS/gameos/utils/mc2log.h"
+#include "../GameOS/gameos/diagnostic_trace.h"
+#include <chrono>
+#include "Gates/render_options.h"
 #include "Gates/gate.h"
 #include "dropdown_hit_test.h"
 #include "../mclib/texture_assets.h"
@@ -26,8 +33,57 @@ struct UiDefs::GameOSPage::Impl {
     bool hasRendered = false;
     int  lastRenderDrawCount = 0;
     bool zeroDrawLogged = false;
+    int keyboardFocus = -1;   // ACCESS-10: element index holding the keyboard focus, -1 none
     std::vector<UiElement> elements;
 };
+
+// ACCESS-10 keyboard menus (option KeyboardMenus, off by default). Tab / Shift+Tab / arrows move a focus over the page's enabled, visible
+// buttons (gui/menu_focus.h); Enter or Space (on release, like the native dialogs) presses the focused button with the message a click sends. A mouse click drops the focus.
+// Off, on a page whose screen drives the keyboard itself, while a combo is open or a text box has focus: no focus and no key reads.
+// Returns the element index to activate this frame, or -1.
+static int updateKeyboardFocus(int& focus, std::vector<UiElement>& elements, LogisticsScreen* target, const std::string& pageKey,
+                               bool comboOpen, bool clicked)
+{
+    const int before = focus;
+    bool editing = false;
+    for (long i = 0; target && i < target->editCount && !editing; ++i)
+        editing = target->edits[i].hasFocus();
+    for (const UiElement& e : elements)
+        editing = editing || (e.kind == UiElement::EditBox && e.editBoxActive);
+    if (!mc2::options::current().keyboardMenus || mc2::menufocus::pageHasOwnKeyboard(pageKey.c_str()) || mc2::menufocus::yieldsToChild(target) || comboOpen || editing) {
+        focus = -1;
+    } else {
+        std::vector<mc2::menufocus::Item> items(elements.size());
+        for (std::size_t i = 0; i < elements.size(); ++i) {
+            const UiElement& e = elements[i];
+            const bool usable = e.kind == UiElement::Button && e.visible && messageIdForElement(target, e) > 0 && isButtonEnabled(target, e);
+            items[i] = {e.rect.x, e.rect.y, e.rect.w, e.rect.h, usable};
+        }
+        const auto pressed = [](gosEnum_KeyIndex k) { return gos_GetKeyStatus(k) == KEY_PRESSED; };
+        using K = mc2::menufocus::Key;
+        const bool shift = gos_GetKeyStatus(KEY_LSHIFT) != KEY_FREE || gos_GetKeyStatus(KEY_RSHIFT) != KEY_FREE;
+        const K key = pressed(KEY_TAB) ? (shift ? K::Prev : K::Next) : pressed(KEY_UP) ? K::Up : pressed(KEY_DOWN) ? K::Down
+                    : pressed(KEY_LEFT) ? K::Left : pressed(KEY_RIGHT) ? K::Right : K::None;
+        if (clicked) focus = -1;
+        else if (key != K::None) focus = mc2::menufocus::navigate(items, focus, key);
+        if (focus >= static_cast<int>(items.size()) || (focus >= 0 && !items[focus].enabled)) focus = -1;
+    }
+    for (std::size_t i = 0; i < elements.size(); ++i) elements[i].keyboardFocus = static_cast<int>(i) == focus;
+    mc2::menufocus::setKeyboardFocusOwner(target, focus >= 0);
+    static mc2::screenreader::AnnounceQueue queue;
+    if (!mc2::options::current().screenReader) {
+        queue.clear();   // off: no pushes, no drains, and nothing stale waits for the next enable
+    } else {   // ACCESS-11 prototype: name the newly focused button; the log stands in for speech
+        const auto nowMs = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count());
+        if (focus >= 0 && focus != before)
+            queue.push(mc2::screenreader::labelFor(elements[focus].text, elements[focus].key), nowMs);
+        std::string line;
+        if (queue.pop(nowMs, line) && mc2_diag::tagRequested("A11Y_SPEAK"))   // gated: MC2_DIAG_TAGS=A11Y_SPEAK; the real speech backend is a later slice
+            MC2_LOG(Ui, Info, "[A11Y_SPEAK] text={}", line);
+    }
+    return mc2::menufocus::activation(focus, gos_GetKeyStatus(KEY_RETURN) == KEY_RELEASED, gos_GetKeyStatus(KEY_SPACE) == KEY_RELEASED);
+}
 
 bool UiDefs::gameOsUiDefsEnabled()
 {
@@ -685,6 +741,7 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
         Rect{ openCombo->rect.x, openCombo->rect.y + openCombo->rect.h, openCombo->rect.w, openCombo->popupHeight },
         static_cast<float>(mx), static_cast<float>(my));
 
+    const int keyboardActivate = updateKeyboardFocus(impl->keyboardFocus, impl->elements, target, impl->key, openCombo != nullptr, clicked);
     for (UiElement& e : impl->elements) {
         if (e.kind != UiElement::Button)
             continue;
@@ -692,6 +749,7 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
         const int messageId = messageIdForElement(target, e);
         if (messageId <= 0)
             continue;
+        const bool focused = e.keyboardFocus;   // ACCESS-10; always false with KeyboardMenus off
 
         // Sync persistent pressed state (checkbox/radio) from the legacy aButton.
         // This ensures initial state (set by reset()) is reflected visually, and
@@ -710,6 +768,10 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
             if (insideElement && clicked && !clickConsumed) {
                 e.pressed = true;
                 target->handleMessage(aMSG_LEFTMOUSEDOWN, static_cast<unsigned long>(messageId));
+            } else if (focused && keyboardActivate == static_cast<int>(&e - impl->elements.data())) {
+                // ACCESS-10: Enter/Space on the focused button sends the click's message (no sticky pressed state).
+                target->handleMessage(aMSG_LEFTMOUSEDOWN, static_cast<unsigned long>(messageId));
+                mc2::menufocus::noteActivated(target, static_cast<unsigned long>(messageId));
             } else if (released) {
                 e.pressed = false;
             }
@@ -718,7 +780,8 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
             // caption id, which LogisticsScreen::update() (running right after
             // this call) loads into the screen's help-text box. Reset to 0 at the
             // end of that same update, so it only persists while hovered.
-            if (insideElement && e.helpId > 0)
+            // A keyboard-focused button publishes it too (ACCESS-10).
+            if ((insideElement || focused) && e.helpId > 0)
                 ::helpTextID = e.helpId;
         }
 
@@ -726,7 +789,7 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
             !enabled                         ? UiElement::BtnState::Disabled
             : (e.pressed && insideElement)   ? UiElement::BtnState::HighlightPressed
             : e.pressed                      ? UiElement::BtnState::Pressed
-            : insideElement                  ? UiElement::BtnState::Hover
+            : (insideElement || focused)     ? UiElement::BtnState::Hover
                                              : UiElement::BtnState::Normal;
         if (ns != e.btnState) {
             // Reset one-shot state timers on entry; looping timers continue.
@@ -1077,6 +1140,14 @@ void UiDefs::GameOSPage::render(int xOffset, int yOffset)
                     if (e.textOutline && e.texturePath.empty()) {
                         const Rect& tr = e.hasTextRect ? e.textRect : e.rect;
                         drawUiRectElement(scaledRect(tr, xOffset, yOffset, s), textCol, false);
+                    }
+                    // ACCESS-10 focus ring: white then black, one pixel each, just outside the keyboard-focused button.
+                    if (e.keyboardFocus) {
+                        const FRect r = scaledRect(e.rect, xOffset, yOffset, s);
+                        for (int ring = 1; ring <= 2; ++ring) {
+                            const float g = static_cast<float>(ring);
+                            drawUiRectElement(FRect{r.x - g, r.y - g, r.w + 2.0f * g, r.h + 2.0f * g}, ring == 1 ? 0xffffffffu : 0xff000000u, false);
+                        }
                     }
                 }
                 break;

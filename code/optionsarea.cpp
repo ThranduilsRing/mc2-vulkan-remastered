@@ -9,6 +9,7 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 \*************************************************************************************************/
 
 #include"optionsarea.h"
+#include "menu_focus.h"   // ACCESS-10: one focus owner
 #include "RenderCore/DisplayFit.h"
 #include "../GameOS/gameos/present_surface_policy.h"   // modeListCount
 #include "../GameOS/gameos/early_cfg.h"   // effectivePick
@@ -413,6 +414,7 @@ void OptionsXScreen::update()
 		return;
 	}
 
+	mc2::menufocus::setYieldsToChild( this, tabAreas[curTab]->hasDefsUiPage() );   // ACCESS-10: the active tab page owns Tab/Enter
 	LogisticsScreen::update();
 	// CANCEL restored prefs this frame: the tab must not copy its sliders back over them.
 	if ( bShowWarning || bDone )
