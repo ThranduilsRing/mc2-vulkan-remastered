@@ -2434,6 +2434,7 @@ int LogisticsAcceptVariantDialog::handleMessage( unsigned long p1, unsigned long
 	if ( YES == p2 )
 	{
 		selectedName = entryText();
+		LogisticsVariantDialog::selectedName = selectedName;
 		if ( !selectedName.empty() && LogisticsData::instance->getVariant( selectedName.c_str() ) )
 		{
 			const std::string promptString = mc2msg::message<IDS_DIALOG_OVERWRITE_PROMPT>( selectedName );
