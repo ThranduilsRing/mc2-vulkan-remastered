@@ -882,6 +882,11 @@ void MissionBegin::updateDumpFrontEndState() {
 // Run the main menu and leave it for the first screen or a restart.
 bool MissionBegin::updateSplash() {
 	pendingPreVideo.clear();
+	auto currentScreen = [this]() -> LogisticsScreen* {
+		if ( curScreenX < 0 || curScreenX >= DIM_SCREEN_X || curScreenY < 0 || curScreenY >= DIM_SCREEN_Y )
+			return nullptr;
+		return screens[curScreenX][curScreenY];
+	};
 	if ( bSplash )
 	{
 		mainMenu->update();
@@ -902,7 +907,7 @@ bool MissionBegin::updateSplash() {
 			bSplash = 0;
 			if ( LogisticsScreen::RESTART == mainMenu->getStatus() )
 			{
-				LogisticsScreen*		pCurScreen = screens[curScreenX][curScreenY];
+				LogisticsScreen*		pCurScreen = currentScreen();
 				if ( pCurScreen )
 					pCurScreen->end();
 				fillSoloGrid();
@@ -951,7 +956,7 @@ bool MissionBegin::updateSplash() {
 			}
 			else if ( LogisticsScreen::MULTIPLAYERRESTART == mainMenu->getStatus() )
 			{
-				LogisticsScreen*		pCurScreen = screens[curScreenX][curScreenY];
+				LogisticsScreen*		pCurScreen = currentScreen();
 				if ( pCurScreen )
 					pCurScreen->end();
 
@@ -971,7 +976,7 @@ bool MissionBegin::updateSplash() {
 			}
 			else if ( LogisticsScreen::SKIPONENEXT == mainMenu->getStatus() )
 			{
-				LogisticsScreen*		pCurScreen = screens[curScreenX][curScreenY];
+				LogisticsScreen*		pCurScreen = currentScreen();
 				if ( pCurScreen )
 					pCurScreen->end();
 
@@ -982,9 +987,9 @@ bool MissionBegin::updateSplash() {
 				screens[curScreenX][curScreenY]->begin();
 			
 			}
-			if ( screens[curScreenX][curScreenY] && curScreenX != -1  )
+			if ( LogisticsScreen* pCurScreen = currentScreen() )
 			{
-				screens[curScreenX][curScreenY]->begin();
+				pCurScreen->begin();
 			}
 			else // no screen? stay on main menu
 			{
