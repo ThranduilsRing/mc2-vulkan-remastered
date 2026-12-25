@@ -93,7 +93,7 @@ static int32_t resolveVisualMode(const Mc2TerrainTier1Patch& pr, bool bakeLive) 
 // TERRAIN-CLIFF-DISPLACE S1 (gate MC2_TERRAIN_CLIFF_DISPLACE, default on, amplitude 60): LOD0 blocks near the camera that hold impassable cliff quads draw
 // a dense mesh (visualMode 3, terrain_cliff_dense_mesh.h) that terrain_cliff_displace.slang pushes out along the macro normal. Render-only.
 // The main view only: the reflection island keeps the fine mesh and amplitude 0.
-constexpr float kCliffDisplaceRadius = 2500.0f;   // LOCKSTEP-MIRROR: CLIFF_DISPLACE_R (shaders/vulkan/terrain/terrain_cliff_displace.slang)
+constexpr float kCliffDisplaceRadius = 3500.0f;   // LOCKSTEP-MIRROR: CLIFF_DISPLACE_R (shaders/vulkan/terrain/terrain_cliff_displace.slang)
 // The diagonal-fitted mode-1 meshes (and the dense cliff meshes built beside them) need the CPU visual-height bake and the shore cells.
 static bool diag_meshes_live(const TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     return feed.visualHeightCpu && feed.visualSide > 1 && s->visualHeightReady
@@ -676,7 +676,7 @@ struct TerrainRecPlan {
     VkImage objectIdImage = VK_NULL_HANDLE;   // main view only: the object-id image this pass zeroes before the scene pass (null: none, or a reflection)
     VkRect2D scissor{};
     bool embedded = false;
-    struct Run { VkBuffer vb, ib; uint32_t firstRec, count; };
+    struct Run { VkBuffer vb, ib; uint32_t firstRec, count; bool idx32 = false; };
     mc2vk::VulkanContext* ctx = nullptr;   // const entry-point table only (cmdBeginRendering/cmdEndRendering/cmdPipelineBarrier2)
     VkImageView colorView = VK_NULL_HANDLE, normalView = VK_NULL_HANDLE, depthView = VK_NULL_HANDLE; VkFormat depthFormat = VK_FORMAT_UNDEFINED;
     VkPipeline pipe = VK_NULL_HANDLE, skirtPipe = VK_NULL_HANDLE;
@@ -734,7 +734,7 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
         for (const TerrainRecPlan::Run& r : runs) {
             const VkDeviceSize vboOff = 0;
             vkCmdBindVertexBuffers(cb, 0, 1, &r.vb, &vboOff);
-            vkCmdBindIndexBuffer(cb, r.ib, 0, VK_INDEX_TYPE_UINT16);
+            vkCmdBindIndexBuffer(cb, r.ib, 0, r.idx32 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
             for (uint32_t done = 0; done < r.count;) {
                 const uint32_t n = std::min<uint32_t>(r.count - done, 65535u);   // multiDrawIndirect guarantees at least 65535 per call
                 const uint64_t addr = p.recBase + static_cast<uint64_t>(r.firstRec + done) * sizeof(TerrainPatchConstants);
@@ -873,7 +873,7 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
         for (const TerrainRun& r : runs) {
             const PatchMesh* pm = skirt ? nullptr : static_cast<const PatchMesh*>(r.mesh);
             const SkirtMesh* sm = skirt ? static_cast<const SkirtMesh*>(r.mesh) : nullptr;
-            out.push_back({skirt ? sm->vbo.get() : pm->vbo.get(), skirt ? sm->ibo.get() : pm->ibo.get(), r.firstRec, r.count});
+            out.push_back({skirt ? sm->vbo.get() : pm->vbo.get(), skirt ? sm->ibo.get() : pm->ibo.get(), r.firstRec, r.count, !skirt && pm->idx32});
         }
     };
     resolveRuns(st.patchRuns, false, plan.patchRuns);

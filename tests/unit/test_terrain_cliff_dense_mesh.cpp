@@ -37,7 +37,7 @@ void checkWatertight(const DenseMesh& m, int qcX, int qcY) {
     int64_t area = 0;
     std::set<std::pair<int, int>> edges;
     for (size_t t = 0; t < m.indices.size(); t += 3) {
-        const int i[3] = {m.indices[t], m.indices[t + 1], m.indices[t + 2]};
+        const int i[3] = {static_cast<int>(m.indices[t]), static_cast<int>(m.indices[t + 1]), static_cast<int>(m.indices[t + 2])};
         const int64_t a = cross2(v[i[0]], v[i[1]], v[i[2]]);
         REQUIRE(a < 0);   // {tl, bl, br} winding of the fine mesh
         area -= a;
