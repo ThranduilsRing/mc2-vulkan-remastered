@@ -924,7 +924,9 @@ void main() {
         max(dot(cliffDx.yz, cliffDx.yz), dot(cliffDy.yz, cliffDy.yz)),
         max(dot(cliffDx.xz, cliffDx.xz), dot(cliffDy.xz, cliffDy.xz)),
         max(dot(cliffDx.xy, cliffDx.xy), dot(cliffDy.xy, cliffDy.xy))))));
-    baseColor *= (1.0 + ampG.lum) * lerp(float3(1.0), float3(1.07, 1.00, 0.90), saturate(ampDust)); base *= (1.0 + ampG.lum) * lerp(float3(1.0), float3(1.07, 1.00, 0.90), saturate(ampDust));   // TERRAIN-AMPLIFY-LAB gully shading (zero mean)
+    { const float ampKeep = 1.0 - pureConcrete;   // none on concrete
+      const float3 ampMul = (1.0 + ampG.lum * ampKeep) * lerp(float3(1.0), float3(1.07, 1.00, 0.90), saturate(ampDust) * ampKeep);
+      baseColor *= ampMul; base *= ampMul; }   // TERRAIN-AMPLIFY-LAB gully shading (zero mean)
     const float3 dvSrcAlbedo = baseColor;   // scene debug views: clay / lighting only shade a constant albedo
     baseColor = dvAlbedo(baseColor);
     base = dvAlbedo(base);
