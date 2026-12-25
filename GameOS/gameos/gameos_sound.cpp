@@ -447,7 +447,7 @@ void __stdcall gosAudio_DestroyResource(HGOSAUDIO* handle)
 void __stdcall gosAudio_AllocateChannelSliders(int channel, DWORD properties)
 {
     if (!g_sound_engine) return;   // --headless: no audio engine
-    gosASSERT(SoundEngine::NUM_CHANNELS > channel);
+    if (channel < 0 || channel >= SoundEngine::NUM_CHANNELS) return;   // refused at both ends of the list
     if (auto* slot = g_sound_engine->channel(channel)) slot->dwProperties = properties;
 }
 
@@ -472,7 +472,7 @@ void __stdcall gosAudio_SetChannelGainScale(int channel, float scale)
 void __stdcall gosAudio_AssignResourceToChannel(int channel, HGOSAUDIO sound)
 {
     if (!g_sound_engine) return;   // --headless: no audio engine
-    gosASSERT(SoundEngine::NUM_CHANNELS > channel);
+    if (channel < 0 || channel >= SoundEngine::NUM_CHANNELS) return;   // refused at both ends of the list
     auto* slot = g_sound_engine->channel(channel);
     if (!slot) return;
     g_sound_engine->waiting[channel] = false;
@@ -503,7 +503,7 @@ void __stdcall gosAudio_SetChannelSlider(int channel, enum gosAudio_Properties p
 {
     ZoneScopedN("Audio.Channel.Slider");
     if (!g_sound_engine) return;   // --headless: no audio engine
-    gosASSERT(SoundEngine::NUM_CHANNELS > channel);
+    if (channel < 0 || channel >= SoundEngine::NUM_CHANNELS) return;   // refused at both ends of the list
     auto* slot = g_sound_engine->channel(channel);
     if (!slot) return;
     MIX_Track* track = g_sound_engine->tracks[channel];
@@ -527,7 +527,7 @@ void __stdcall gosAudio_SetChannelSlider(int channel, enum gosAudio_Properties p
 void __stdcall gosAudio_GetChannelSlider(int channel, enum gosAudio_Properties prop, float* v1, float* v2, float* v3)
 {
     if (!g_sound_engine) return;   // --headless: no audio engine
-    gosASSERT(SoundEngine::NUM_CHANNELS > channel);
+    if (channel < 0 || channel >= SoundEngine::NUM_CHANNELS) return;   // refused at both ends of the list
     auto* slot = g_sound_engine->channel(channel);
     if (!slot) return;
     gosASSERT(v1);
@@ -614,7 +614,7 @@ void __stdcall gosAudio_SetChannelPlayMode(int channel, enum gosAudio_PlayMode m
 {
     ZoneScopedN("Audio.Channel.PlayMode");
     if (!g_sound_engine) return;   // --headless: no audio engine
-    gosASSERT(SoundEngine::NUM_CHANNELS > channel);
+    if (channel < 0 || channel >= SoundEngine::NUM_CHANNELS) return;   // refused at both ends of the list
     SoundEngine& eng = *g_sound_engine;
     gosAudio_ChannelInfo* slot = eng.channel(channel);
     if (!slot) return;
@@ -641,7 +641,7 @@ gosAudio_PlayMode __stdcall gosAudio_GetChannelPlayMode(int channel)
 {
     ZoneScopedN("Audio.Channel.Query");
     if (!g_sound_engine) return gosAudio_Stop;   // --headless: no audio engine
-    gosASSERT(SoundEngine::NUM_CHANNELS > channel);
+    if (channel < 0 || channel >= SoundEngine::NUM_CHANNELS) return gosAudio_Stop;   // refused at both ends of the list
     SoundEngine& eng = *g_sound_engine;
     gosAudio_ChannelInfo* slot = eng.channel(channel);
     if (!slot) return gosAudio_PlayOnce;
