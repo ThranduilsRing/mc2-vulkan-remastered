@@ -27,6 +27,7 @@
 #include <format>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <numeric>
 #include <optional>
 #include <string>
@@ -132,6 +133,11 @@ struct TerrainSunBake {
     bool asyncLast = false, asyncStale = false;
     std::chrono::steady_clock::time_point shareT0{};
     bool shareSaved = false;
+    std::future<std::vector<uint8_t>> loadFut;   // the cache file read on a worker thread (empty vector = no usable file)
+    uint64_t loadKey = 0;
+    std::chrono::steady_clock::time_point loadT0{};
+    std::future<void> saveFut;   // the cache file write on a worker thread
+    uint64_t terrainHash = 0, terrainHashVersion = ~0ull;
     bool shareTrust = false;   // loaded from disk for the current scene: the first caster diff (everything is "new") must not drop it
     uint32_t bindsCached = 0, bindsUncached = 0;   // PERF-54 SUN_BAKE rows: receivers bound with / without the cache since the last row
     float timestampNs = 0.0f;
@@ -1801,6 +1807,19 @@ static std::filesystem::path shareCacheFile(uint64_t key) {
     std::snprintf(name, sizeof(name), "tree_share_%016llx.bin", static_cast<unsigned long long>(key));
     return std::filesystem::path(dir.data()) / "cache" / "shadow" / name;
 }
+// FNV-style hash of the height field (8 bytes a step), cached per height version: a mod map or a changed terrain gets another key.
+static const uint64_t& terrainHashOf(const State& s, const Mc2TerrainTier1Feed& feed) {
+    auto& bake = const_cast<State&>(s).sunBake;
+    if (bake.terrainHashVersion != feed.heightVersion) {
+        uint64_t h = 1469598103934665603ull;
+        const auto* w = reinterpret_cast<const uint64_t*>(feed.heightCpu);
+        const size_t n = feed.heightCpu ? static_cast<size_t>(feed.heightBytes / 8) : 0;
+        for (size_t i = 0; i < n; ++i) { h ^= w[i]; h *= 1099511628211ull; h ^= h >> 29; }
+        bake.terrainHash = h;
+        bake.terrainHashVersion = feed.heightVersion;
+    }
+    return bake.terrainHash;
+}
 // Key = what the trace depends on: version, map size, sun, every tree instance's placement and its model's bounds.
 static uint64_t shareKeyOf(const State& s, const Mc2TerrainTier1Feed& feed, const std::array<float, 4>& sun) {
     uint64_t h = 1469598103934665603ull;
@@ -1809,6 +1828,7 @@ static uint64_t shareKeyOf(const State& s, const Mc2TerrainTier1Feed& feed, cons
     mix(head, sizeof(head));
     mix(sun.data(), sizeof(float) * 4);
     mix(&feed.halfMap, sizeof(float));
+    mix(&terrainHashOf(s, feed), sizeof(uint64_t));   // different terrain -> different file
     uint32_t trees = 0;
     for (const auto& inst : s.staticInst) {
         if (!(inst.mask & kMaskTree)) continue;
@@ -1839,42 +1859,53 @@ static void shareDiskStep(VulkanContext& ctx, TerrainSunBake& bake, const State&
             std::error_code ec;
             MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share key={:016x} published, file {}", key, path.empty() ? 0 : (std::filesystem::exists(path) ? 1 : 0));
             if (!path.empty() && std::filesystem::file_size(path, ec) == 16 + bytes && !ec) {
-                const auto t0 = std::chrono::steady_clock::now();
-                OwnedBuffer staging;
-                std::vector<uint8_t> data(bytes);
-                std::ifstream in(path, std::ios::binary);
-                uint32_t hdr[4]{};
-                in.read(reinterpret_cast<char*>(hdr), sizeof(hdr));
-                in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(bytes));
-                uint64_t fileKey = (static_cast<uint64_t>(hdr[3]) << 32) | hdr[2];
-                if (in && hdr[0] == kShareFileMagic && hdr[1] == count && fileKey == key &&
-                    staging.createHostWritable(ctx.allocator(), ctx.device(), bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, "rt_scene.tree_share_stage") &&
-                    staging.upload(data.data(), bytes)) {
-                    const VkBuffer dst = bake.visibility.get();
-                    const VkDeviceSize flagOffset = shareRegionOffset(count) - sizeof(uint32_t) * count;
-                    const VkDeviceSize off = shareRegionOffset(count);
-                    const bool ok = submitOneShot(ctx, [&](VkCommandBuffer cb) {
-                        VkBufferCopy copy{0, off, bytes};
-                        vkCmdCopyBuffer(cb, staging.get(), dst, 1, &copy);
-                        vkCmdFillBuffer(cb, dst, flagOffset, sizeof(uint32_t) * count, 1u);
-                        VkMemoryBarrier2 m{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
-                        m.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT; m.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                        m.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT; m.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
-                        VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-                        dep.memoryBarrierCount = 1; dep.pMemoryBarriers = &m;
-                        ctx.cmdPipelineBarrier2(cb, dep);
-                    }, "tree share load");
-                    if (!ok) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share load submit failed");
-                    if (ok) {
-                        std::fill(bake.shareHave.begin(), bake.shareHave.end(), 1);
-                        std::fill(bake.shareDirty.begin(), bake.shareDirty.end(), 0);
-                        bake.shareChunk = 0xFFFFFFFFu;
-                        bake.shareGroup = 0;
-                        bake.shareSaved = true;
-                        bake.shareTrust = true;
-                        MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share LOADED from disk key={:016x} bytes={} ms={:.1f}: no tracing", key, bytes,
-                                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
-                    }
+                bake.loadT0 = std::chrono::steady_clock::now();
+                bake.loadKey = key;
+                bake.loadFut = std::async(std::launch::async, [path, bytes, count, key]() -> std::vector<uint8_t> {   // worker thread: file read + header check only
+                    std::vector<uint8_t> data(bytes);
+                    std::ifstream in(path, std::ios::binary);
+                    uint32_t hdr[4]{};
+                    in.read(reinterpret_cast<char*>(hdr), sizeof(hdr));
+                    in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(bytes));
+                    const uint64_t fileKey = (static_cast<uint64_t>(hdr[3]) << 32) | hdr[2];
+                    if (!in || hdr[0] != kShareFileMagic || hdr[1] != count || fileKey != key) data.clear();
+                    return data;
+                });
+            }
+        }
+    }
+    if (bake.loadFut.valid() && bake.loadFut.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        std::vector<uint8_t> data = bake.loadFut.get();
+        if (data.size() == bytes && bake.loadKey == bake.shareKey) {
+            OwnedBuffer staging;
+            if (staging.createHostWritable(ctx.allocator(), ctx.device(), bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, "rt_scene.tree_share_stage") &&
+                staging.upload(data.data(), bytes)) {
+                const VkBuffer dst = bake.visibility.get();
+                const VkDeviceSize flagOffset = shareRegionOffset(count) - sizeof(uint32_t) * count;
+                const VkDeviceSize off = shareRegionOffset(count);
+                const bool ok = submitOneShot(ctx, [&](VkCommandBuffer cb) {
+                    VkBufferCopy copy{0, off, bytes};
+                    vkCmdCopyBuffer(cb, staging.get(), dst, 1, &copy);
+                    vkCmdFillBuffer(cb, dst, flagOffset, sizeof(uint32_t) * count, 1u);
+                    VkMemoryBarrier2 m{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+                    m.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT; m.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+                    m.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT; m.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+                    VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+                    dep.memoryBarrierCount = 1; dep.pMemoryBarriers = &m;
+                    ctx.cmdPipelineBarrier2(cb, dep);
+                }, "tree share load");
+                if (!ok) MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share load submit failed");
+                if (ok) {
+                    waitAsyncShare(ctx, bake);
+                    bake.asyncStale = true;
+                    std::fill(bake.shareHave.begin(), bake.shareHave.end(), 1);
+                    std::fill(bake.shareDirty.begin(), bake.shareDirty.end(), 0);
+                    bake.shareChunk = 0xFFFFFFFFu;
+                    bake.shareGroup = 0;
+                    bake.shareSaved = true;
+                    bake.shareTrust = true;
+                    MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share LOADED from disk key={:016x} bytes={} ms={:.1f} (file read on a worker thread): no tracing", bake.loadKey, bytes,
+                              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - bake.loadT0).count());
                 }
             }
         }
@@ -1902,14 +1933,17 @@ static void shareDiskStep(VulkanContext& ctx, TerrainSunBake& bake, const State&
     if (!ok) return;
     std::vector<uint8_t> data(bytes);
     if (!readback.read(data.data(), bytes)) return;
-    std::error_code ec;
-    std::filesystem::create_directories(path.parent_path(), ec);
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    const uint32_t hdr[4] = {kShareFileMagic, count, static_cast<uint32_t>(bake.shareKey & 0xFFFFFFFFu), static_cast<uint32_t>(bake.shareKey >> 32)};
-    out.write(reinterpret_cast<const char*>(hdr), sizeof(hdr));
-    out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(bytes));
-    MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share SAVED key={:016x} bytes={} ms={:.1f} file={}", bake.shareKey, bytes,
-              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), path.generic_string());
+    const double renderMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    const uint64_t key = bake.shareKey;
+    bake.saveFut = std::async(std::launch::async, [path, key, count, bytes, renderMs, data = std::move(data)]() {   // worker thread: the file write
+        std::error_code ec;
+        std::filesystem::create_directories(path.parent_path(), ec);
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        const uint32_t hdr[4] = {kShareFileMagic, count, static_cast<uint32_t>(key & 0xFFFFFFFFu), static_cast<uint32_t>(key >> 32)};
+        out.write(reinterpret_cast<const char*>(hdr), sizeof(hdr));
+        out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(bytes));
+        MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share SAVED key={:016x} bytes={} render-thread ms={:.1f} (file write on a worker thread) file={}", key, bytes, renderMs, path.generic_string());
+    });
 }
 
 void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer fineHeights) {
