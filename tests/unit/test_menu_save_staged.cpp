@@ -96,12 +96,15 @@ TEST_CASE("save after a mission: a good save leaves the notice empty") {
 }
 
 TEST_CASE("autosave name: another campaign keeps the earlier campaign's file (1241)") {
-    CHECK(mc2::autosaveName("Auto m1", true, "data/campaign/campaign.fit", "", "data/campaign/campaign.fit", "") == "Auto m1");
-    CHECK(mc2::autosaveName("Auto m1", true, "", "", "data/campaign/Other.fit", "") == "Auto m1");   // no file yet
-    CHECK(mc2::autosaveName("Auto m1", true, "data/campaign/campaign.fit", "", "data/campaign/Other.fit", "") == "Auto m1_other");
-    CHECK(mc2::autosaveName("Auto m1", true, "a/campaign.fit", "", "b/campaign.fit", "modx") == "Auto m1_campaign");
-    CHECK(mc2::autosaveName("Auto m1", false, "a/campaign.fit", "", "a/Other.fit", "") == "Auto m1_retry_other");
-    CHECK(mc2::autosaveName("Auto m1", false, "a/campaign.fit", "", "a/campaign.fit", "") == "Auto m1_retry");
+    CHECK(mc2::autosaveName("Auto m1", true, "data/campaign/campaign.fit", "-", "data/campaign/campaign.fit", "-") == "Auto m1");
+    CHECK(mc2::autosaveName("Auto m1", true, "", "", "data/campaign/Other.fit", "-") == "Auto m1");   // no file yet
+    CHECK(mc2::autosaveName("Auto m1", true, "campaign.fit", "", "campaign.fit", "-") == "Auto m1");   // an older save without ActiveMod is the running mod
+    CHECK(mc2::autosaveName("Auto m1", true, "data/campaign/campaign.fit", "-", "data/campaign/Other.fit", "-") == "Auto m1_other");
+    CHECK(mc2::autosaveName("Auto m1", true, "campaign.fit", "-", "campaign.fit", "modx") == "Auto m1_modx_campaign");
+    CHECK(mc2::autosaveName("Auto m1", true, "campaign.fit", "modx", "campaign.fit", "mody") == "Auto m1_mody_campaign");   // two mods never share a file
+    CHECK(mc2::autosaveName("Auto m1", true, "campaign.fit", "modx", "campaign.fit", "-") == "Auto m1_campaign");
+    CHECK(mc2::autosaveName("Auto m1", false, "a/campaign.fit", "-", "a/Other.fit", "-") == "Auto m1_retry_other");
+    CHECK(mc2::autosaveName("Auto m1", false, "a/campaign.fit", "-", "a/campaign.fit", "-") == "Auto m1_retry");
 }
 
 TEST_CASE("menu save: a typed name loses the characters Windows refuses, before the overwrite question (1189 B1)") {
