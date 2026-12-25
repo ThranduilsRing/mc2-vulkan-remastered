@@ -250,6 +250,7 @@ long	LogisticsData::save( FitIniFile& file )
 		file.writeIdLong( "PendingSalaries", pendingSalaries );
 		file.writeIdLong( "PendingMaintenance", pendingMaintenance );
 	}
+	if ( scriptMoney ) file.writeIdLong( "ScriptMoney", scriptMoney );   // an in-mission save keeps the held script money; 0 in every campaign save
 	rpLedger.save( file );   // the unsettled in-mission RP exchange: the RP it moved is in the same save
 	if ( !hiredPilots.empty() )
 	{
@@ -538,6 +539,8 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	pendingSalaries = pendingMaintenance = 0;
 	file.readIdLong( "PendingSalaries", pendingSalaries );
 	file.readIdLong( "PendingMaintenance", pendingMaintenance );
+	scriptMoney = 0;
+	if ( file.readIdLong( "ScriptMoney", scriptMoney ) != 0 || scriptMoney < 0 || scriptMoney > 100'000'000 ) scriptMoney = 0;
 	rpLedger.load( file );
 	hiredPilots.clear();
 	{
