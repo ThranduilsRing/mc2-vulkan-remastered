@@ -56,6 +56,7 @@ inline constexpr std::uint32_t tagFix = fourcc('F', 'I', 'X', '1');
 inline constexpr std::uint32_t tagTechBrain = fourcc('T', 'B', 'R', '1');  // TechBrain per-unit state + focus board; absent = fresh state
 inline constexpr std::uint32_t tagStance = fourcc('S', 'T', 'N', 'C');      // player unit stances (unit_stance.h); absent = every unit Default
 inline constexpr std::uint32_t tagUnitMarks = fourcc('M', 'R', 'K', 'S');         // per-unit marks (unit_marks): identified enemy, salvaged; absent = no marks
+inline constexpr std::uint32_t tagProbeCells = fourcc('P', 'R', 'B', 'C');   // MC1 script reveal: map cells already probed (script_reveal.h); absent = none
 inline constexpr std::uint32_t tagTriggerAreas = fourcc('T', 'R', 'I', 'G'); // ABL trigger areas and latched hits (trigger_area.h); absent = none
 inline constexpr std::uint32_t tagWorld = fourcc('W', 'R', 'L', 'D');
 inline constexpr std::uint32_t tagPath = fourcc('P', 'A', 'T', 'H');
@@ -81,7 +82,7 @@ inline constexpr std::uint32_t tagWeaponNodes = fourcc('W', 'N', 'O', 'D');
 // Sections this build reads and the newest payload version of each. A newer version, or an unknown section flagged
 // required, rejects the file before the running mission is torn down; an unknown optional section is skipped.
 struct KnownSection { std::uint32_t tag; std::uint32_t maxVersion; };
-inline constexpr std::array<KnownSection, 22> knownSections{{{tagUnitMarks, 1}, {tagTriggerAreas, 1}, {tagStance, 1}, {tagTechBrain, 1},{tagAnimation, 5}, {tagOrders, 2}, {tagBrain, 2}, {tagWorld, 2}, {tagCommander, 1}, {tagTeam, 1}, {tagObjectManager, 1}, {tagWatchList, 1}, {tagMapCells, 1}, {tagMapAreas, 1}, {tagMapDoors, 1}, {tagDoorLinks, 1}, {tagWarriorStatic, 1}, {tagWarrior, warriorRecordVersion}, {tagAblEnvironment, 1}, {tagObjectSlots, objectSlotsVersion}, {tagWeaponNodes, 1}, {tagFix, 1}}};
+inline constexpr std::array<KnownSection, 23> knownSections{{{tagProbeCells, 1}, {tagUnitMarks, 1}, {tagTriggerAreas, 1}, {tagStance, 1}, {tagTechBrain, 1},{tagAnimation, 5}, {tagOrders, 2}, {tagBrain, 2}, {tagWorld, 2}, {tagCommander, 1}, {tagTeam, 1}, {tagObjectManager, 1}, {tagWatchList, 1}, {tagMapCells, 1}, {tagMapAreas, 1}, {tagMapDoors, 1}, {tagDoorLinks, 1}, {tagWarriorStatic, 1}, {tagWarrior, warriorRecordVersion}, {tagAblEnvironment, 1}, {tagObjectSlots, objectSlotsVersion}, {tagWeaponNodes, 1}, {tagFix, 1}}};
 
 // Handles retain the compacted pool prefixes, free-slot order and mover-list order.
 // Object records themselves remain in stable handle order for legacy readers.
