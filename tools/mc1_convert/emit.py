@@ -280,17 +280,22 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     if hp.below_after:
         raise ConvertError(f"{stem}: {hp.below_after} dry vertices still under the water plane")
     vh, wblock = hp.heights, hp.wblock
+    ground = list(vh)
     bridges.level(vh, side, spans, wblock and wblock["Elevation"])
     deck_z = {p.cell: bridges.deck_height(vh, side, s) for s, p in decks.items()}
+    carved = bridges.carve(vh, ground, plan.body)   # where MC1 has water under a deck, the ground under it stays below the surface
     cell_w = 3 * side
     flags = np.asarray(move.cell_flags(dat, plan, move.load_table()), dtype="<u4").reshape(cell_w, cell_w)
+    road = footplace.line_cells(footplace.road_pieces(elv, dat))
+    def checkpoint(p, cells):   # a gate, control post, bunker or turret on a road line: the road stays open through it
+        return stand_ins.get("object_kinds", {}).get(str(p.mc1_id)) in footplace.GATE_KINDS and bool((cells | {p.cell}) & road)
     for p in placements:
-        if stand_ins.get("object_names", {}).get(str(p.mc1_id), [None, -1])[1] in ANCHOR_CLASSES:
+        if stand_ins.get("object_names", {}).get(str(p.mc1_id), [None, -1])[1] in ANCHOR_CLASSES and not (foot is not None and checkpoint(p, foot.cells(p.mc2_type, p.x, p.y, p.rotation, side))):
             flags[p.cell] = 2
     points = [world_to_cell(x, y, side) for x, y in move.path_points([mission_src, *inc.values(), *brain_src.values()])]
     if foot is not None:
-        closed = [(p, foot.cells(p.mc2_type, p.x, p.y, p.rotation, side)) for p in placements if _class(stand_ins, p) in (1, 18, 21)]
-        kept = move.close_footprints(flags, closed, starts + points, line_cells=footplace.line_cells(footplace.road_pieces(elv, dat)))
+        closed = [(p, foot.cells(p.mc2_type, p.x, p.y, p.rotation, side)) for p in placements if _class(stand_ins, p) in (1, 18, 21) and not checkpoint(p, foot.cells(p.mc2_type, p.x, p.y, p.rotation, side))]
+        kept = move.close_footprints(flags, closed, starts + points)
         if kept:
             warnings.append(f"{kept} building footprints stay partly open on a road: they would cut off a start or a path point")
     low = [p.cell for p in wall_pieces if p.mc1_id in tiles.LOW_WALL]
@@ -379,7 +384,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
             "anchors_rewritten": report_abl["mission"].anchors_rewritten
             + sum(r.anchors_rewritten for r in report_abl["includes"].values()),
             "move": move_summary, "water_body": sum(plan.body),
-            "below_plane": hp.below_after, "below_plane_before": hp.below_before,
+            "below_plane": hp.below_after, "below_plane_before": hp.below_before, "bridge_water_carved": carved,
             "max_lift_wu": hp.max_lift_wu, "plane_drop_wu": hp.plane_drop_wu, "flood_mode": hp.mode, "player_cell": [pr, pc],
             "walls": len(wall_pieces), "trees": len(trees),
             "player_flags": int(flags[pr, pc]), "files": sorted(written), "terrain_look": look_report}
