@@ -872,7 +872,7 @@ void Terrain::reloadVisualHeightWithPassability(MissionMap* gm) {
 static void loadErosionPlane(const char* terrainName, int mapSide, const unsigned char* keepOut, int keepSide, const float* vis, int V) {
 	auto& ep = mc2terrain::amplify::erosionPlane();
 	const bool had = ep.side != 0;
-	ep.d.clear(); ep.ao.clear(); ep.side = 0; ep.unit = 1.0f / 2048.0f;
+	ep.d.clear(); ep.ao.clear(); ep.side = 0; ep.unit = 1.0f / 2048.0f; ep.vertical = false;
 	const int M = (mapSide - 1) * 32 + 1;   // 4 wu points over the map (mapSide - 1 cells of 128 wu)
 	if (mc2::gate::get<"MC2_TERRAIN_ERODE">() > 0.0f && keepOut && keepSide == (mapSide - 1) * 4) {
 		std::string path = mc2::gate::str<"MC2_TERRAIN_ERODE_FILE">();
@@ -882,7 +882,7 @@ static void loadErosionPlane(const char* terrainName, int mapSide, const unsigne
 			if (const auto modPath = LookupModAbsolutePath(path.c_str())) path = modPath;
 		}
 		if (FILE* uf = mc2::platform::OpenData((path + ".unit").c_str(), "rb")) {   // optional: units per wu of the stored plane (default 2048); a larger range needs a smaller unit
-			char ub[32] = {}; fread(ub, 1, 31, uf); fclose(uf); const float dd = std::strtof(ub, nullptr); if (dd >= 16.0f && dd <= 4096.0f) ep.unit = 1.0f / dd;
+			char ub[32] = {}; fread(ub, 1, 31, uf); fclose(uf); const float dd = std::strtof(ub, nullptr); if (dd >= 16.0f && dd <= 4096.0f) ep.unit = 1.0f / dd; ep.vertical = std::strchr(ub, 'v') != nullptr;   // "128 v": the stored value is a straight-up height change, not a distance along the ground normal
 		}
 		const auto t0 = std::chrono::steady_clock::now();
 		if (FILE* f = mc2::platform::OpenData(path.c_str(), "rb")) {   // path-audit: loose-only (sidecar beside the beauty bake)

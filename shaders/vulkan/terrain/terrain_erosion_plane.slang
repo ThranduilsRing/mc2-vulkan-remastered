@@ -3,6 +3,7 @@
 #ifndef MC2_TERRAIN_EROSION_PLANE_SLANG
 #define MC2_TERRAIN_EROSION_PLANE_SLANG
 int eroPlaneBase() { const int V = int(uT.visualSide); return 9 * V * V + (V + 2) * (V + 2) + V * V; }
+bool eroVertical() { return heightsFine[eroPlaneBase() + 2] > 3.5; }   // header slot 2: bit value 4 = straight-up deltas
 float mv_eroDelta(int2 c, int M, int base) {
     const int e = c.y * M + c.x;
     const uint w = asuint(heightsFine[base + 4 + (e >> 1)]);

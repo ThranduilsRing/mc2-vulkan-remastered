@@ -116,7 +116,8 @@ float4 cliffDenseClip(TerrainPatchRec uP, int2 loRaw, out float3 worldPos, out f
         const float3 nn = cliffDisplaceNormal(c, uv);
         // Out of a steep face a vertex moves sideways by delta * |n.xy|: capped at 40 wu (a cliff sheet moves a face out by up to 37; was 8, two lattice steps) so neighbours never cross.
         const float lim = 40.0 / max(length(nn.xy), 0.001);
-        worldPos += nn * clamp(eroDeltaBilinear(worldPos.xy) * cliffCornerW(uP, lf / ext) * cliffDisplaceDistFade(worldPos.xy), -lim, lim);
+        if (eroVertical()) worldPos.z += clamp(eroDeltaBilinear(worldPos.xy) * cliffDisplaceDistFade(worldPos.xy), -400.0, 400.0);
+        else worldPos += nn * clamp(eroDeltaBilinear(worldPos.xy) * cliffCornerW(uP, lf / ext) * cliffDisplaceDistFade(worldPos.xy), -lim, lim);
     }
     float3 pos = worldPos;
     share = 0.0;
