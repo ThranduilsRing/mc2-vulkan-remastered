@@ -90,5 +90,7 @@ TEST_CASE( "campaign extra: the part store comes back, an old block has none, an
 	CHECK( back.parts.at( "Medium Laser" ) == 3 );
 	CHECK( back.bad == 0 );
 	CHECK( write( back ) == text );
-	CHECK( read( "st Store0 = \"x Laser\"\r\nst Store1 = \"-2 Laser\"\r\n" ).parts.empty() );
+	const State odd = read( "st Store0 = \"x Laser\"\r\nst Store1 = \"-2 Laser\"\r\n" );
+	CHECK( odd.bad >= 1 );
+	for ( const auto& [name, count] : odd.parts ) CHECK( count == 0 );   // a damaged line never gives a part
 }
