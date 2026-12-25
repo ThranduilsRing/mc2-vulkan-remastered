@@ -976,7 +976,7 @@ public:
 
 		bool				pathLocks;						//For movers which can be stepped on.  They do NOT lock!
 		bool				isOnGui;						//For movers which start out on player team but not on gui.  Like raven in 0103
-		bool				prizeWreck = false;				//MW4: a wreck its script gave the player; comes home whole, stays a wreck in the mission. Not saved: the MW4 script sets it again in the same line as mw_endmission
+		bool				prizeWreck = false;				//MW4: a wreck its script gave the player; comes home whole, stays a wreck in the mission. Not saved: exford01/exford03/talon01 set it again every tick at the end; hallor04 marks once (case 3), so a save in the end countdown there loses the prize
 
 		int32_t             conStat;						//Contact status stored for this frame, for this machine
 		mc2::ContactVisibility contactView{}; // shared by this frame's draw, hover and minimap
