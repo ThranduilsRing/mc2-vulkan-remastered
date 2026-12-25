@@ -1769,16 +1769,8 @@ std::string LogisticsVariantDialog::entryText()
 	std::string s;
 	if ( hasDefsEditBox() && getDefsEditText( kSvVariantEditKey, s ) )
 	{
-		std::string out;
-		for ( char c : s )
-		{
-			// same rules as the legacy edit: no path/format characters, 14 max
-			if ( std::strchr( "\\/:*'.,<>?\"|%", c ) || static_cast<unsigned char>(c) < 32 )
-				continue;
-			if ( out.size() < 14 )
-				out += c;
-		}
-		return out;
+		// same rules as the legacy edit (no path/format characters), a typed ".fit" and end blanks dropped, 24 max
+		return mc2::variantName( s, 24 );
 	}
 	return edits[0].entry();
 }
