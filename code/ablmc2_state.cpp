@@ -682,6 +682,9 @@ void execSetRevealed (void) {
             SensorManager->getTeamSensor(i)->scanBattlefield();
         return;
     }
+    // MC1's start-of-mission setRevealed only uncovers the hidden map; no probe ring there.
+    if (scenarioTime < 10.0f)
+        return;
 
     glm::vec3 location(point[0], point[1], 0.0f);
     location.z = land->getTerrainElevation(location);
