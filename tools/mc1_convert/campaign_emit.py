@@ -281,7 +281,7 @@ def build_mod(mc1_root: Path, converted: list[Path], pool: Path, stock_root: Pat
               "vehicles": ship_vehicle_csvs(out / "data", Install(stock_root), csv_roots),
               "between": between.write(mc1_root, out / "data", list(KEYS), stock_root, mods)}
     from . import texcheck
-    roots = [Path(stock_root), Path(stock_root) / "paks/stock.mc2pak", Path(stock_root) / "paks/loose.mc2pak", *models]
+    roots = [Path(stock_root), Path(stock_root) / "paks/stock.mc2pak", Path(stock_root) / "paks/loose.mc2pak", *([Path(mods).parent / "paks" / n for n in ("stock.mc2pak", "loose.mc2pak", "extras.mc2pak")] if mods else [])]   # the game itself: models is only read for speeds and sizes, never part of the mod
     gone = texcheck.missing(out / "data/tgl", roots)
     if gone and mods:   # a texture only the compatibility packs hold (MCO's Mad Cat skin) goes into this mod
         report["textures_shipped"] = texcheck.ship(gone, [Path(mods) / m / "mod.mc2pak" for m in ("mco-compat", "mc2x-compat", "compat-core")], out / "data/tgl")
