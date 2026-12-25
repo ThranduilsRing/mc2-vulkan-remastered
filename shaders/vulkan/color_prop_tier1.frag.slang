@@ -379,6 +379,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         rgb += materialAlbedo * poolLight;
     }
     bool treeMaterial = haveAlbedo && vTree.y > 0.5;
+    float3 treeDbg = float3(0.0); bool treeDbgOn = false;   // FOLIAGE-LIGHT lab: MC2_TREE_LIGHT >> 8 shows one lighting term
     // Low/Potato reuse the VS's existing SH + sun + authored-light result.
     // Re-evaluating diffuse material lighting per fragment wastes the 24-EU budget.
     if (haveAlbedo && uPacket.materialId >= 0 && uPacket.materialId < propMaterialCount()) {
@@ -450,6 +451,25 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         // Mission SH already carries the night sky. A second fixed fill overwhelms
         // that dim ambient on lighter foliage, independently of the mission light.
         rgb = propEncodeColor(albedo * (irradiance / 3.14159265));
+        {
+            int tlDbg = int(uFrame.sway.z + 0.5) >> 8;
+            if (tlDbg != 0) {
+                treeDbgOn = true;
+                float3 sunOnly = direct * sunFactor / 3.14159265;
+                float3 skyOnly = max(ambient, float3(0)) * vTree.x * materialAO * forestSky / 3.14159265;
+                if (tlDbg == 1) treeDbg = sunOnly;
+                else if (tlDbg == 2) treeDbg = skyOnly;
+                else if (tlDbg == 3) treeDbg = float3(vTree.x);
+                else if (tlDbg == 4) treeDbg = float3(forestSky);
+                else if (tlDbg == 5) treeDbg = float3(vTree.w);
+                else if (tlDbg == 6) treeDbg = float3(treeVisibility(N));
+                else if (tlDbg == 7) treeDbg = albedo;
+                else if (tlDbg == 8) treeDbg = N * 0.5 + 0.5;
+                else if (tlDbg == 9) treeDbg = float3(materialAO);
+                else if (tlDbg == 10) treeDbg = float3(sunFactor);
+                else treeDbg = irradiance / 3.14159265;
+            }
+        }
         float3 treePoolLight = float3(0);
         if (any(poolLight != float3(0))) treePoolLight = propEncodeColor(albedo) * poolLight;
         rgb += treePoolLight + vHighlight.rgb*vHighlight.a;
@@ -505,6 +525,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
     rgb = lerp(rgb, uEnv.hemiSky.rgb * float3(0.72, 0.79, 0.88),
               uEnv.nightState.w * smoothstep(0.5, 0.95, outputNormalStuff.z) * 0.55);
     if (haveAlbedo && dvUnlit(materialAlbedo, mc2ToRender(outputNormalStuff), dvRgb)) rgb = dvRgb;
+    if (treeDbgOn) rgb = treeDbg;
     output.oColor = float4(rgb, cover);
     // location 1: GBuffer1 — bit-adjacent to static_prop.frag:657-661, which selects
     // between TWO shadow classes off the packet's alpha-test bit:
