@@ -684,6 +684,8 @@ struct Options {
     bool atlasUnorm = true;   // the mission samples its colormap as plain UNORM (box run toy-scene-10: sRGB decode here left the ground 2.4x too dark); --atlas-srgb opts back
     bool focusMuzzle = false;   // FX loop: the orbit target is the first shot's muzzle (same-pose comparison with a game capture framed on the firing mech)
     bool beamsOnly = false;   // FX loop: skip the gosFX layer (muzzle flare, impact sparks, water puffs)
+    bool solo = false, hasPropAt = false;
+    float propAt[2] = {0, 0};
     bool bare = false;        // FX loop: terrain, water and sky only (no mech, props or lamp rig), so an effect sits on what a mission shows
     bool noEye = false;       // bisect: leave the mission camera global null (as the first toy did)
     int debugView = -2;     // terrain debug view (gos_SetTerrainDebugMode: 2 raw colormap, 4 material weights, 10 height normal); -2 = leave
@@ -745,6 +747,8 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--mech-mode") { if (!number(o.mechMode, 0, 2)) return false; }
         else if (a == "--no-eye") o.noEye = true;
         else if (a == "--bare") o.bare = true;
+        else if (a == "--solo") { o.bare = true; o.solo = true; }   // bare scene plus prop 0 only (tree lighting comparison)
+        else if (a == "--prop-at") { std::string v; if (!value(v) || std::sscanf(v.c_str(), "%f,%f", &o.propAt[0], &o.propAt[1]) != 2) return false; o.hasPropAt = true; }
         else if (a == "--beams-only") o.beamsOnly = true;
         else if (a == "--focus-muzzle") o.focusMuzzle = true;
         else if (a == "--atlas-unorm") o.atlasUnorm = true;
@@ -1023,9 +1027,10 @@ int main(int argc, char** argv) {
                          {"data/tgl/mediumautocannonturret.tgl", nightLamp ? place(-70, 90) : place(150, -150)},
                          {"data/tgl/d_spotlightcontrol.tgl", nightLamp ? place(190, 40) : place(-240, -120)},
                          {"data/tgl/d_lightpost.tgl", nightLamp ? place(0, 0) : place(-180, 180)}};
-    const bool propWanted[] = {!options.bare && (!synthetic || nightLamp || sceneKind == toy_scene::SceneKind::Shoreline), !options.bare && (!synthetic || nightLamp),
+    const bool propWanted[] = {options.solo || !options.bare && (!synthetic || nightLamp || sceneKind == toy_scene::SceneKind::Shoreline), !options.bare && (!synthetic || nightLamp),
                                !options.bare && (!synthetic || nightLamp), !options.bare && (!synthetic || nightLamp)};
     if (sceneKind == toy_scene::SceneKind::Shoreline) props[0].position = place(140, 260);
+    if (options.hasPropAt) props[0].position = place(options.propAt[0], options.propAt[1]);
     int propIndex = 0;
     for (auto& prop : props) {
         const bool loaded = propWanted[propIndex++] && prop.load();
@@ -1474,13 +1479,13 @@ int main(int argc, char** argv) {
             // The mission's static shadow preparation (Mission::init): the caster set of the registered props and the heights through the shared upload, so the
             // game's bake runs and terrain shadowReady turns on. The shared grid puts vertex i at i * 128 - halfMap with halfMap = side * 64; the patch has its
             // vertices at i * 128 - gHalf, so the field is the patch padded by one vertex on the top and left (edges replicated): side + 1, halfMap + 128 = side * 64 + 64.
-            if (!staticBakeFed && frameOne == false && gStep == 128.f && !registered.empty()) {
+            if (!staticBakeFed && frameOne == false && (gStep == 128.f || (gStep == 64.f && gSide == 17)) && !registered.empty()) {   // the 64-step synthetic scenes feed every second vertex: the same 128-step field
                 staticBakeFed = true;
-                const int padded = gSide + 1;
+                const int sub = gStep == 64.f ? 2 : 1, side = (gSide - 1) / sub + 1, padded = side + 1;
                 std::vector<float> field(size_t(padded) * padded);
                 for (int j = 0; j < padded; ++j)
                     for (int i = 0; i < padded; ++i)
-                        field[size_t(j) * padded + i] = heights[size_t(std::max(j - 1, 0)) * gSide + std::max(i - 1, 0)];
+                        field[size_t(j) * padded + i] = heights[size_t(std::max(j - 1, 0) * sub) * gSide + std::max(i - 1, 0) * sub];
                 gos_TerrainLodChunk_UploadHeightFull(field.data(), padded);
                 auto& set = mc2shadow::staticCasterSet();
                 set.beginRebuild();
