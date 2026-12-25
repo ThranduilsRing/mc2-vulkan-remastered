@@ -135,7 +135,7 @@ inline float relBearingDeg(float dx, float dy, float hx, float hy) {
 
 // Which mech F8 possesses and which Tab/Shift+Tab switches to. Only the player's own commandable mechs qualify: allied AI mechs share the
 // home team but belong to another commander. The order is the object manager's, so the choice is deterministic.
-struct MechCand { int id = 0; bool own = false; bool selected = false; bool alive = true; bool disabled = false; };
+struct MechCand { int id = 0; bool own = false; bool selected = false; bool alive = true; bool disabled = false; bool onGui = true; };
 inline bool mechEligible(const MechCand& c) { return c.own && c.alive && !c.disabled; }
 
 // F8: the selected own mech, else the first eligible one, or no result ("No mech to pilot").
@@ -147,6 +147,14 @@ inline std::optional<int> pickInitialMech(std::span<const MechCand> c) {
 		if (!first) first = candidate.id;
 	}
 	return first;
+}
+
+// Pilot only: the seat is the mech kept from before (a save, or the one driven so far) when it is still an own mech, even when it is down; else the
+// first own mech on the force bar, which is the dropped force: a mission part that starts destroyed (it links up later) is own but not on the force bar.
+inline std::optional<int> pickOnlySeat(std::span<const MechCand> c, std::optional<int> kept) {
+	if (kept) for (const auto& k : c) if (k.own && k.id == *kept) return k.id;
+	for (const auto& k : c) if (k.own && k.onGui) return k.id;
+	return std::nullopt;
 }
 
 // Tab (dir +1) / Shift+Tab (dir -1): the next eligible own mech after cur, wrapping, or no result if no other mech qualifies.

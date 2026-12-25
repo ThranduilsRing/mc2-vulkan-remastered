@@ -150,6 +150,7 @@ struct Session {
 	glm::vec3 lanceSentPos{0.0f};
 	long orderMsgTick = -1000;                  // the tick of the last lance order the pilot gave: the HUD confirms it for a few seconds
 	LanceOrder orderMsgOrder = LanceOrder::None;
+	int onlySeatPart = -1;                      // pilot only: the part id of the mech driven so far (kept through a down mech; a new session starts without)
 	bool onlyNone = false;                      // pilot only: the force has no mech to drive (vehicles only), so the mission plays as usual
 	int orderMsgSent = 0;                       // mechs that took it; -1 = refused (no reticle point / no lock)
 };
@@ -170,6 +171,7 @@ int gatherCands(MechCand* c, int cap, BattleMech** mechs) {
 		k.selected = m->getSelected();
 		k.alive = !m->isDestroyed();
 		k.disabled = m->isDisabled();
+		k.onGui = m->isOnGUI();
 		mechs[n++] = m;
 	}
 	return n;
@@ -183,11 +185,19 @@ BattleMech* pickLanceMech() {
 	return found == c + n ? nullptr : mechs[found - c];
 }
 
-// Pilot only: always the first own mech of the force, whatever is selected and also when it is down, so a lost mech never passes the seat on.
+// Pilot only: the seat is the mech driven so far, or the one a save names, else the first own mech of the dropped force (pickOnlySeat); a lost mech never passes the seat on.
+unsigned long s_loadedSeatWid = 0;   // from the save just loaded (0 = none); read once, at the first seat taken
 BattleMech* pickOnlyMech() {
 	MechCand c[128]; BattleMech* mechs[128];
 	const int n = gatherCands(c, 128, mechs);
-	const auto found = std::find_if(c, c + n, [](const MechCand& k) { return k.own; });
+	std::optional<int> kept;
+	if (g.onlySeatPart >= 0) kept = g.onlySeatPart;
+	else if (s_loadedSeatWid) {
+		if (GameObjectPtr o = ObjectManager ? ObjectManager->getByWatchID(s_loadedSeatWid) : nullptr) kept = static_cast<int>(o->getPartId());
+		s_loadedSeatWid = 0;
+	}
+	const auto id = pickOnlySeat({c, static_cast<std::size_t>(n)}, kept);
+	const auto found = std::find_if(c, c + n, [&id](const MechCand& k) { return id && k.id == *id; });
 	return found == c + n ? nullptr : mechs[found - c];
 }
 
@@ -720,6 +730,8 @@ float actualMps(BattleMech* m, float dt);
 
 int forcedSection() { return g.section; }
 bool pilotOnly() { return mc2::rules::current().pilotOnly && !mc2::net::active(); }
+unsigned long onlySeatWatchId() { return (pilotOnly() && g.mech) ? g.mech->getWatchID() : 0; }
+void setLoadedSeat(unsigned long wid) { s_loadedSeatWid = wid; }
 bool ordersLocked() { return pilotOnly() && !g.onlyNone; }
 bool requested() { return mc2::gate::get<"MC2_PILOT_MODE">() || mc2::options::current().pilotMode || pilotOnly(); }
 bool enabled() { return pilotAvailable(requested(), mc2::net::active()); }
@@ -948,6 +960,7 @@ void sampleFrameInput() {
 
 void possess(BattleMech* m) {
 	g.mech = m;
+	if (pilotOnly()) g.onlySeatPart = static_cast<int>(m->getPartId());
 	g.jump.possess();   // clears only the pending press: a key still held through F8/Tab is not a new press (record and playback both end the possess tick with prev = held)
 	g.possessTick = g.tick; g.hintsUntil = g.tick + 600;   // 20 s of hints
 	g.sentGoal = -2;

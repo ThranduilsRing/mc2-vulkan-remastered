@@ -38,6 +38,7 @@
 #include "logistics_save_version.h"
 #include "save_layout_guard.h"
 #include "mc2fmt.h"
+#include "pilot_drive.h"
 #include "mission_load_frame.h"
 #include "logistics.h"
 #include "missionbegin.h"
@@ -89,6 +90,7 @@ void Part::Save (FitIniFilePtr file, long partNum)
 	file->writeIdULong("Pilot",pilot);
 	file->writeIdBoolean("Captureable",captureable);
 	file->writeIdULong("VariantNum",variantNum);
+	if (objectWID && objectWID == mc2::pilot::onlySeatWatchId()) file->writeIdBoolean("PilotSeat",true); // Pilot only: the mech being driven; written only then, so every other save is unchanged
 	if (csvFile[0] && objective_script_bridge::missionIsScriptHeld()) file->writeIdString("CSVFile",csvFile); // MC1 csvMover chassis; a quickload needs it to name the stub type
 }
 

@@ -120,6 +120,17 @@ TEST_CASE("pilot mech chooser: F8 takes the selected own mech, never an ally") {
 	CHECK(!pickInitialMech(c).has_value());
 }
 
+TEST_CASE("pilot only seat: a link-up mech at index 0 is skipped, the kept mech is found again, a down mech keeps the seat") {
+	MechCand c[3] = {{9, true}, {2, true}, {3, true}};   // 9 = own mission part that starts destroyed (not on the force bar)
+	c[0].onGui = false;
+	CHECK(pickOnlySeat(c, std::nullopt) == 2);           // the dropped force: first own mech on the force bar
+	c[0].onGui = true;                                   // it linked up: now first in order, still not the seat the player drove
+	CHECK(pickOnlySeat(c, 2) == 2);
+	c[1].alive = false;
+	CHECK(pickOnlySeat(c, 2) == 2);                      // a lost mech never passes the seat on
+	CHECK(pickOnlySeat(c, 77) == 9);                     // a kept id that is gone falls back to the force
+}
+
 TEST_CASE("pilot mech chooser: Tab and Shift+Tab walk the own mechs") {
 	MechCand c[5] = {{1, true}, {2, false}, {3, true}, {4, true, false, false}, {5, true}};   // 2 = ally, 4 = dead
 	CHECK(pickSwitchMech(c, 1, 1) == 3);
