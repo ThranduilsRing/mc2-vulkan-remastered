@@ -119,7 +119,12 @@ void findMixed(uint2 b) {
     if (!mixed) return;
     uint slot;
     InterlockedAdd(terrainSun[terrainSunSparseBase(chunks)], 1u, slot);
-    if (slot < terrainSunSparseSlots(chunks)) terrainSun[tbl] = slot + 1u;
+    if (slot < terrainSunSparseSlots(chunks)) {
+        terrainSun[tbl] = slot + 1u;
+        uint li;   // the chunk's own list of sparse blocks (the sparse pass walks this list, not the whole chunk)
+        InterlockedAdd(terrainSun[terrainSunListBase(chunks) + 4097u], 1u, li);
+        if (li < 16384u) terrainSun[terrainSunListBase(chunks) + 4098u + li] = b.x + b.y * 128u;
+    }
 }
 
 // FOLIAGE-LAB S, pass 6: the fine cells of the sparse blocks, 1.25 wu. One 8x8 thread group = one block; thread li owns 4 neighbouring cells of one row
@@ -221,8 +226,24 @@ void main(uint3 dispatchID : SV_DispatchThreadID) {
         RayQuery<RAY_FLAG_NONE> unused;
         unused.TraceRayInline(sunMoverTlas, RAY_FLAG_NONE, 0u, ray);
     }
-    uint2 xy = dispatchID.xy + uint2(0, pc.firstRow);
     uint passId = pc.pass & 255u;
+    if (passId == 8u || passId == 9u) {   // work lists: 1D dispatch of 8x8 groups, group i = list entry firstRow + i
+        uint chunks = pc.side * pc.side;
+        uint lb = terrainSunListBase(chunks);
+        uint idx = pc.firstRow + dispatchID.x / 8u;
+        uint2 t = uint2(dispatchID.x & 7u, dispatchID.y);
+        if (passId == 8u) {
+            if (idx >= terrainSun[lb]) return;
+            uint G = terrainSun[lb + 1u + idx];
+            traceShare(uint2((G & 31u) * 8u + t.x, (G >> 5u) * 8u + t.y));
+        } else {
+            if (idx >= min(terrainSun[lb + 4097u], 16384u)) return;
+            uint G = terrainSun[lb + 4098u + idx];
+            traceSparse(uint2(G & 127u, G >> 7u) * 8u + t);
+        }
+        return;
+    }
+    uint2 xy = dispatchID.xy + uint2(0, pc.firstRow);
     xy.x += ((pc.pass >> 8u) & 255u) * 8u;   // tree bake tiles: x offset in 8 thread groups (32 cells)
     if (passId == 5u) { findMixed(xy); return; }
     if (passId == 6u) { traceSparse(xy); return; }
