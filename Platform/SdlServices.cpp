@@ -69,7 +69,7 @@ bool IsLooseFile(const char* path)
     return QueryPath(path, &info) && info.type == PathType::File;
 }
 
-bool RemovePath(const char* path) { return SDL_RemovePath(path); }
+bool RemovePath(const char* path) { return SDL_RemovePath(ResolveDataPath(path).c_str()); }
 
 const char* ExecutableDirectory() { return SDL_GetBasePath(); }
 

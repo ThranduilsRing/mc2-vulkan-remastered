@@ -1191,11 +1191,11 @@ void LogisticsSaveDialog::update()
 			FullPathFileName name;
 			if ( bCampaign )
 			{
-				name.init( campaignPath, deleteTargetName.c_str(), ".fit" );
+				name.init( campaignPath, deleteTargetName.c_str(), ".fit", true );
 			}
 			else
 			{
-				name.init( savePath, deleteTargetName.c_str(), ".fit" );
+				name.init( savePath, deleteTargetName.c_str(), ".fit", true );	// as when loading: a save with capitals is not lower-cased away
 			}
 			if ( !deleteTargetName.empty() )
 			{
