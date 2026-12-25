@@ -105,6 +105,14 @@ std::shared_ptr<const ExternalFiles> packFiles() {
 std::string missionKey(std::string_view name, std::string_view ext) {
     return mc2::vfs::key(std::string(missionPath) + std::string(name) + std::string(ext));
 }
+bool isWindowsDeviceName(std::string_view name) {
+    std::string stem(name.substr(0, name.find('.')));
+    for (char& c : stem)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    if (stem == "con" || stem == "prn" || stem == "aux" || stem == "nul") return true;
+    return stem.size() == 4 && (stem.substr(0, 3) == "com" || stem.substr(0, 3) == "lpt") &&
+        stem[3] >= '1' && stem[3] <= '9';
+}
 std::filesystem::path savePath(const mc2::missions::Mission& target, std::string_view ext) {
     return mc2::missions::overridePath(std::filesystem::current_path(), target, ext);
 }
@@ -1123,7 +1131,8 @@ void draw() {
             ImGui::InputText("Mission file name", saveAsName, sizeof(saveAsName));
             auto target = saveMission;
             target.name = mc2::vfs::key(saveAsName);
-            const bool valid = !target.name.empty() && target.name != "mc2_editor_working" && target.name.find_first_not_of(
+            const bool valid = !target.name.empty() && target.name != "mc2_editor_working" &&
+                !isWindowsDeviceName(target.name) && target.name.find_first_not_of(
                 "abcdefghijklmnopqrstuvwxyz0123456789_-") == std::string::npos;
             const bool taken = valid && (mc2::vfs::lookup(missionKey(target.name, ".fit")) ||
                 mc2::vfs::lookup(missionKey(target.name, ".pak")));
