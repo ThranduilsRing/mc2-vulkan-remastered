@@ -2088,7 +2088,8 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
                 if (ms > 30.0) ++bake.overs;
                 // raw submit time, no floor (a floor made one stray 0.1 ms reading halve every later tile): grow 1.1x a submit while under 12 ms,
                 // halve at 15 ms or more, quarter at 20 ms or more, so no step overshoots the 30 ms line.
-                const uint32_t ceil = 16384;
+                static const uint32_t kCeil[4] = {256, 256, 128, 64};   // an empty region lets the tile run up; the next region full of trees must not cost 240 ms
+                const uint32_t ceil = kCeil[bake.asyncStage & 3];
                 if (ms >= 20.0) t = std::max(1u, t / 4);
                 else if (ms >= 15.0) t = std::max(1u, t / 2);
                 else if (ms < 12.0) t = std::min(ceil, std::max(t + 1, static_cast<uint32_t>(t * 1.1)));
@@ -2107,6 +2108,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
             bake.shareGroup += bake.asyncG;
             if (bake.asyncLast) {
                 bake.shareHave[bake.asyncChunk] = 1;
+                bake.tile[0] = 32; bake.tile[1] = 16; bake.tile[2] = 32; bake.tile[3] = 32;   // every chunk starts from the small tiles again
                 bake.shareDirty[bake.asyncChunk] = 0;
                 bake.shareChunk = 0xFFFFFFFFu;
                 bake.shareGroup = 0;
