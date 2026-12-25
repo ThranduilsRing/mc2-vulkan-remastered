@@ -529,7 +529,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
                 float enclosed = (1.0 - saturate(vTree.x / 0.5)) * (1.0 - baseBlend);
                 irradiance += enclosed * albedo * ((max(ambient, float3(0)) / 3.14159265) * 0.5 + sunC * propNightDirectShare() * 0.25);
             }
-            if (DV_ENABLED && dvMode() >= 7) { gDvSun = plainDirect * vis; gDvSky = (max(ambient, float3(0)) / 3.14159265) * vTree.x; gDvLive = float3(vis); gDvOcc = float3(vTree.x); gDvStored = float3(1.0); gDvBounce = float3(0.0); gDvLightKnown = true; }
+            if (DV_ENABLED && dvMode() >= 7) { gDvSun = plainDirect * vis; gDvSky = (max(ambient, float3(0)) / 3.14159265) * vTree.x; gDvLive = float3(vis); gDvOcc = float3(vTree.x); gDvStored = float3(((tlBits & 8388608) != 0 && foliage) ? vTree.w : 1.0); gDvBounce = float3(0.0); gDvLightKnown = true; }
             rgb = propEncodeColor(albedo * irradiance);
         } else
         rgb = propEncodeColor(albedo * (irradiance / 3.14159265));
