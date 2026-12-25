@@ -47,6 +47,7 @@ G("MC2_TREE_FINE_CX", Int, 0, "props", "", "FOLIAGE-LAB S: world x of the fine p
 G("MC2_TREE_FINE_CY", Int, 0, "props", "", "FOLIAGE-LAB S: world y of the fine patch centre.", verified),
 G("MC2_TREE_SUN_RADIUS_X100", Int, -1, "props", "", "FOLIAGE-LAB S: lab tree-shadow sun disc radius, 0.01 deg: -1 = baked-building 1.5, 0 = hard ray, 27/75/150.", verified),
 G("MC2_TREE_FINE_SIZE", Int, 1500, "props", "", "FOLIAGE-LAB S: side in wu of the dense fine tree-shadow patch (default 1500).", verified),
+G("MC2_TREE_FINE_RAYS", Int, 1, "props", "", "FOLIAGE-LAB S: rays per cell in ONE fine patch submit (1..16); more rays = longer submits.", verified),
 G("MC2_TREE_FINE_PASSES", Int, 1, "props", "", "FOLIAGE-LAB S: ray passes of the fine patch, 32 rays each, averaged (reference quality: 4+).", verified),
 G("MC2_TREE_STORED_TILE", Int, 1, "props", "", "FOLIAGE-LAB S: row groups of the stored tree share traced per frame while playing (1 = about 2-3 ms GPU); 32 behind the loading screen.", verified),
 // history: docs/gate-history.md#MC2_UI_COMMAND_FILE

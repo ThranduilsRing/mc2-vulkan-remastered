@@ -3018,6 +3018,13 @@ flags:
     owner: props
     doc: "FOLIAGE-LAB S: ray passes of the fine patch, 32 rays each, averaged (reference quality: 4+)."
     verified: true
+  - name: MC2_TREE_FINE_RAYS
+    kind: Int
+    default: 1
+    rule: Std
+    owner: props
+    doc: "FOLIAGE-LAB S: rays per cell in ONE fine patch submit (1..16); more rays = longer submits."
+    verified: true
   - name: MC2_TREE_FINE_SIZE
     kind: Int
     default: 1500
