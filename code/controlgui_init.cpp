@@ -740,6 +740,7 @@ void ControlGui::swapResolutions()
 	initRects( buttonFile );
 
 	forceGroupBar.init( buttonFile, &staticInfos[20] );
+	CampaignHud::load();   // the campaign's own display, when its mod has one
 
 	staticInfos[20].showGUIWindow( 0 );
 	bakeFrame();

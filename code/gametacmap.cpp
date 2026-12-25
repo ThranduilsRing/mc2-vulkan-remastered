@@ -107,7 +107,7 @@ bool GameTacMap::usingImGui() const
 	return false && !HudImGui::pinnedToLegacy();
 }
 
-void GameTacMap::update()
+void GameTacMap::update( bool rawMouse )
 {
 	// slice E: ImGui panel owns hover/click (ImGui-native hit-testing inside
 	// renderImGui) — skip the legacy HUD-space mouse path entirely.
@@ -124,8 +124,8 @@ void GameTacMap::update()
 	// (forcegroupbar.cpp) which uses getMouseHudX/Y. Using raw getMouseX/Y here
 	// made the authored rect bleed upward over the bottom-left buttons (click =
 	// camera jump to top of map) and offset/mis-scaled genuine minimap clicks.
-	screen.x = userInput->getMouseHudX();
-	screen.y = userInput->getMouseHudY();
+	screen.x = rawMouse ? userInput->getMouseX() : userInput->getMouseHudX();
+	screen.y = rawMouse ? userInput->getMouseY() : userInput->getMouseHudY();
 
 	float width = right - left;
 	float height = bottom - top;

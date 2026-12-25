@@ -525,7 +525,7 @@ Mover* ForceGroupBar::getIconMover (int index) const {
 	return icons[index]->unit;
 }
 
-void ForceGroupBar::update( bool takesClicks )
+void ForceGroupBar::update( bool takesClicks, bool rawMouse )
 {
 	bool bSelect = userInput->isLeftClick();
 	bool bCommand = useLeftRightMouseProfile ? userInput->isRightClick() : userInput->isLeftClick();
@@ -541,8 +541,8 @@ void ForceGroupBar::update( bool takesClicks )
 	Stuff::Vector2DOf<long> screen;
 	// Force-group icons draw shrunk by s_hud_scale -> hit-test in HUD-inverse
 	// space so clicks land on the drawn-inward icons. (No-op when scale off.)
-	screen.x = userInput->getMouseHudX();
-	screen.y = userInput->getMouseHudY();
+	screen.x = rawMouse ? userInput->getMouseX() : userInput->getMouseHudX();
+	screen.y = rawMouse ? userInput->getMouseY() : userInput->getMouseHudY();
 
 	 const auto& fgRects = ForceGroupIcon::selectionRect;   // the bar spans icon 0's left to icon 7's right
 	 if ( screen.x > fgRects[0].left && screen.x < fgRects[0].left + (fgRects[7].right - fgRects[0].left)

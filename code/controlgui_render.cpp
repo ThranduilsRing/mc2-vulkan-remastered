@@ -618,7 +618,8 @@ void ControlGui::render( bool bPaused )
 		gos_SetRenderState( gos_State_ZWrite, 0 );
 		gos_SetRenderState( gos_State_ZCompare, 0 );
 
-		for ( int i = 0; i < rectCount; i++ )
+		const bool mc1 = CampaignHud::active();
+		for ( int i = 0; i < rectCount && !mc1; i++ )
 		{
 			drawRect( rectInfos[i].rect, rectInfos[i].color );
 		}
@@ -717,7 +718,9 @@ void ControlGui::render( bool bPaused )
 
 		// slice C site 1 (render dispatch): registry under MC2_HUD_IMGUI_TABS,
 		// legacy if/else chain byte-for-byte otherwise.
-		if ( hudTabsGateOn() && hudTabRegistry.activeTab() )
+		if ( mc1 )
+			CampaignHud::render( *this );
+		else if ( hudTabsGateOn() && hudTabRegistry.activeTab() )
 		{
 			const HudTabs::Tab* activeT = hudTabRegistry.activeTab();
 			if ( activeT->render )
@@ -730,6 +733,8 @@ void ControlGui::render( bool bPaused )
 		else
 			renderInfoTab();
 
+		if ( !mc1 )   // the stock frame, bars and buttons: not drawn, and not hit, under the campaign display
+		{
 		{
 			ZoneScopedN("ControlGui::frame");
 			if (frameScale != gos_GetHudScale() || frameWidth != Environment.screenWidth ||
@@ -793,6 +798,7 @@ void ControlGui::render( bool bPaused )
 		renderSimSpeedButton();
 		renderCaptions();
 		renderSupportPage2();
+		}
 
 
 		RenderObjectives();

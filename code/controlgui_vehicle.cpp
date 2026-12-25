@@ -23,9 +23,9 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 	// slice C site 6: "is the vehicle tab active" comes from the registry
 	// under the gate; the legacy PRESSED-bit poll otherwise. Hoisted — button
 	// state cannot change inside this loop.
-	const bool vehicleTabActive = hudTabsGateOn() && hudTabRegistry.activeTab()
+	const bool vehicleTabActive = CampaignHud::active() || ( hudTabsGateOn() && hudTabRegistry.activeTab()
 		? ( hudTabRegistry.activeTab()->buttonCommand == VEHICLE_TAB )
-		: ( ( getButton( VEHICLE_TAB )->state & ControlButton::PRESSED ) != 0 );
+		: ( ( getButton( VEHICLE_TAB )->state & ControlButton::PRESSED ) != 0 ) );
 
 	updateSupportPage2( mouseX, mouseY );
 	const bool page1Showing = vehicleTabActive && supportPage2.empty();

@@ -306,6 +306,8 @@ bool ControlGui::isOverTacMap()
 bool ControlGui::inRegion( int mouseX, int mouseY, bool bPaused )
 {
 	if (!buttons) return false;
+	if ( CampaignHud::active() )   // the campaign display: its panels in raw pixels (both callers' spaces)
+		return CampaignHud::inRegion( userInput->getMouseX(), userInput->getMouseY() ) || ( bPaused && pauseWnd && pauseWnd->inRect( mouseX, mouseY ) );
 	for ( int i = 0; i < LAST_COMMAND; i++ )
 	{
 		if ( (buttons[i].location[0].x)  <= mouseX && 

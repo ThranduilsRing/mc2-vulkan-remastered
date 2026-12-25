@@ -179,12 +179,15 @@ void ControlGui::update( bool bPaused, bool bLOS )
 	// HUD command buttons draw shrunk by s_hud_scale -> hit-test in HUD-inverse
 	// space so a click on the drawn-inward button maps to its authored rect.
 	// (getMouseHudX/Y is a no-op when the HUD scale is off / outside the band.)
-	float mouseX = userInput->getMouseHudX();
-	float mouseY = userInput->getMouseHudY();
+	const bool mc1 = CampaignHud::active();   // the campaign display: raw mouse, its own button hit-tests
+	float mouseX = mc1 ? userInput->getMouseX() : userInput->getMouseHudX();
+	float mouseY = mc1 ? userInput->getMouseY() : userInput->getMouseHudY();
+	if ( mc1 ) { CampaignHud::place( *this ); CampaignHud::update( *this ); }
 
 	
 	// also going to initialize buttons here
 	{ ZoneScopedN("CGui.ButtonHover"); CgScope _c(CG_BTNHOVER);
+	if ( !mc1 )
 	for ( int i = LAST_COMMAND - 1; i > -1; i-- )
 	{
 		if ( buttons[i].location[0].x <= mouseX && mouseX <= buttons[i].location[2].x
@@ -429,7 +432,12 @@ void ControlGui::update( bool bPaused, bool bLOS )
 	// slice C site 3 (per-tab update + help text): registry dispatch under the
 	// gate (active tab's update fn + registered IDS_* help pair); legacy
 	// pressed-bit chain otherwise.
-	if ( hudTabsGateOn() && hudTabRegistry.activeTab() )
+	if ( mc1 )
+	{
+		bMouseInsideTacArea = CampaignHud::overMap( mouseX, mouseY );
+		tacMap.update( true );
+	}
+	else if ( hudTabsGateOn() && hudTabRegistry.activeTab() )
 	{
 		ZoneScopedN("CGui.HudTab");
 		const HudTabs::Tab* activeT = hudTabRegistry.activeTab();
@@ -476,7 +484,7 @@ void ControlGui::update( bool bPaused, bool bLOS )
 	else
 		getButton( OBJECTIVES_COMMAND )->press( false );
 
-	{ ZoneScopedN("CGui.ForceGroupBar"); CgScope _c(CG_FGBAR); forceGroupBar.update( !mc2::pilot::ordersLocked() ); }
+	{ ZoneScopedN("CGui.ForceGroupBar"); CgScope _c(CG_FGBAR); forceGroupBar.update( !mc2::pilot::ordersLocked(), mc1 ); }
 
 	getButton( DEFAULT_RANGE )->hide(true);
 	getButton( SHORT_RANGE )->hide(true);

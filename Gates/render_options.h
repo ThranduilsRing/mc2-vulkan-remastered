@@ -40,6 +40,7 @@ struct RenderOptions {
     int menuStyle = 0; // main-menu frame and buttons: 0 Classic (default until the owner picks), 1 Remastered clean, 2 Remastered worn; applies at the next launch
     int pilotAimAssist = 0; // piloted fire: 0 Off (pure manual aim, default), 1 Lock assist (a shot whose ray strikes nothing goes at the locked target); 2 reserved (widen this range and the panel row to add it)
     int pilotCamera = 1; // piloted view on taking a mech: 0 Centered chase, 1 Over the shoulder (default), 2 Cockpit
+    int missionDisplay = 0; // mission screen of a campaign that brings its own (data/ui/hud/hud.fit, MechCommander 1): 0 Automatic (the campaign's when its mod has one), 1 Standard (ours), 2 MechCommander 1; applies at the next mission
     int pilotDisplay = 0; // pilot-mode screen: 0 Automatic (MechWarrior 4 display in a mod whose campaign_group is "MechWarrior 4", else ours), 1 Standard, 2 MechWarrior 4
     int pilotSteering = 0; // piloted leg steering: 0 Mouse (default: the legs turn toward the reticle under throttle), 1 Keys (A/D turn the legs)
     float pilotMouseSens = 1.0f; // pilot-mode mouse sensitivity multiplier (0.25..4); 1 = the shipped gains (Gates/pilot_mouse.h)
@@ -229,6 +230,7 @@ inline constexpr Option kOptions[] = {
     detail::boolOpt ("MissileModels",                 &RenderOptions::missileModels),
     detail::longOpt ("MissileTrail",                  &RenderOptions::missileTrail, 0, 2),
     detail::longOpt ("MissileArc",                    &RenderOptions::missileArc, 0, 1),
+    detail::longOpt ("MissionDisplay",                &RenderOptions::missionDisplay, 0, 2),
     detail::longOpt ("PilotDisplay",                  &RenderOptions::pilotDisplay, 0, 2),
     detail::longOpt ("PilotSteering",                 &RenderOptions::pilotSteering, 0, 1),
     detail::floatOpt("PilotMouseSens",                &RenderOptions::pilotMouseSens, 0.25, 4.0),
