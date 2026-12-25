@@ -1166,6 +1166,11 @@ void	LogisticsData::setMissionCompleted( )
 		for ( LogisticsPilot& p : pilots )
 			p.wounds = std::max( 0, p.wounds - static_cast<int>( p.isUsed() ? missionInfo->linear().healUsed : missionInfo->linear().healRested ) );
 
+	// A converted campaign (MC1: its [Linear] keys) shows the shop of the mission it goes on to when the result page is left, not the one of
+	// the mission just won: the purchase list follows the next mission's file now. Stock MC2 refreshes at the mission pick and keeps its
+	// "new mechs" mark, so it is left alone.
+	if ( !MPlayer && ( missionInfo->linear().vehiclesOnce || missionInfo->linear().saveExtra || missionInfo->linear().stock ) && mechBayDataReady() )
+		updateAvailability();
 #endif
 }
 
