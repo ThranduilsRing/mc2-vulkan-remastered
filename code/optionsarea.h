@@ -111,7 +111,7 @@ public:
 	void end() override;
 	void cancel();
 	void reset( const CPrefs& newPrefs);
-	const char* helpText() const { return hoveredHelp ? hoveredHelp : "Graphics settings save as you change them. Most apply at once."; }
+	const char* helpText() const { return hoveredHelp ? hoveredHelp : "Changes show at once. ACCEPT keeps them, CANCEL brings the old ones back."; }
 
 	int		handleMessage( unsigned long message, unsigned long fromWho ) override;
 
