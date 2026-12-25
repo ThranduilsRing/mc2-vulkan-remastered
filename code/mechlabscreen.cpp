@@ -127,6 +127,13 @@ static void showDropRefusal(std::string_view reason)
 	dropRefusal = reason;
 	dropRefusalTime = 3.5f;
 }
+static void showComponentRefusal(const LogisticsVariant* variant, const LogisticsComponent* component, int why)
+{
+	if ( why == COMPONENT_TOO_HOT && variant && component )
+		showDropRefusal( std::format( "Too hot: this 'Mech can cool {}, needs {}.", variant->getMaxHeat(), variant->getHeat() + component->getHeat() ) );
+	else
+		showDropRefusal( mc2::components::placementRefusal( why ) );
+}
 
 MechLabScreen* MechLabScreen::s_instance = nullptr;
 namespace {
@@ -1815,13 +1822,14 @@ int	MechLabScreen::handleMessage( unsigned long msg, unsigned long who)
 void MechLabScreen::inspectComponent( LogisticsComponent* c )
 {
 	pInspectedComponent = c;
-	if ( c ) showDropRefusal( mc2::components::placementRefusal( canAddComponent(c) ) );
+	if ( c ) showComponentRefusal( pVariant, c, canAddComponent(c) );
 }
 
 void	MechLabScreen::setComponent( LogisticsComponent* pComponent, bool bMessageFromLB )
 {
 	if ( bMessageFromLB && canAddComponent( pComponent ) ) // if they clicked on a disabled item
 	{
+		showComponentRefusal( pVariant, pComponent, canAddComponent( pComponent ) );
 		if ( !locationViewActive() ) // location view keeps it selected: every panel shows why it refuses
 		{
 			componentListBox.SelectItem( -1 );
@@ -2157,7 +2165,7 @@ int MechLabScreen::addComponent( LogisticsComponent* pComponent, long& x, long& 
 
 	// Every entry (drop, double-click, Add button) says why it was refused.
 	if ( retVal != NO_ERR )
-		showDropRefusal( mc2::components::placementRefusal( retVal ) );
+		showComponentRefusal( pVariant, pComponent, retVal );
 	MC2_LOG(Ui, Info, "mechlab: part added id={} name={} result={}", pComponent->getID(), pComponent->getName(), retVal);
 
 	updateDiagram();
