@@ -2990,6 +2990,27 @@ flags:
     smoke_passthrough: true
     verified: true
     registry: {feature_id: MC2_TREE_DIAG_TRACE, kind: Trace, order: -1, default_on: false}
+  - name: MC2_TREE_FINE_CX
+    kind: Int
+    default: 0
+    rule: Std
+    owner: props
+    doc: "FOLIAGE-LAB S: world x of the fine patch centre (1500 wu square)."
+    verified: true
+  - name: MC2_TREE_FINE_CY
+    kind: Int
+    default: 0
+    rule: Std
+    owner: props
+    doc: "FOLIAGE-LAB S: world y of the fine patch centre."
+    verified: true
+  - name: MC2_TREE_FINE_MILLI
+    kind: Int
+    default: 0
+    rule: Std
+    owner: props
+    doc: "FOLIAGE-LAB S: cell size in thousandths of a wu of the dense fine tree-shadow patch (1250, 625); 0 = off. Needs MC2_TREE_STORED_SHADOW and MC2_ASYNC_COMPUTE."
+    verified: true
   - name: MC2_TREE_HIDE
     kind: String
     default: ""
