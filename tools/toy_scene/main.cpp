@@ -299,7 +299,7 @@ struct StockProp {
                     auto* ts = dynamic_cast<TG_TypeShape*>(type.GetTypeNode(i));
                     if (!ts || ts->GetNumTypeVertices() <= 0) continue;
                     uint32_t n = 0; if (std::fread(&n, 4, 1, lf) != 1 || int(n) != ts->GetNumTypeVertices()) break;
-                    for (uint32_t v = 0; v < n; ++v) { uint32_t w = 0; if (std::fread(&w, 4, 1, lf) != 1) break; ts->GetTypeVertices()[v].aRGBLight = w; }
+                    for (uint32_t v = 0; v < n; ++v) { uint32_t w = 0; if (std::fread(&w, 4, 1, lf) != 1) break; ts->GetTypeVerticesMutable()[v].aRGBLight = w; }
                 }
                 std::fclose(lf);
             }
