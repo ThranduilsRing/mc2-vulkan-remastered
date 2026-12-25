@@ -2,40 +2,45 @@ MechCommander 2 - Remastered (Vulkan), macOS Apple Silicon: EXPERIMENTAL
 ========================================================================
 
 EXPERIMENTAL: this Mac build is an unsupported preview. It runs, but expect rough edges
-(unsigned, no .app bundle, performance depends on the Mac). Please report what you find.
-
+(unsigned, performance depends on the Mac). Please report what you find.
 
 REQUIREMENTS
 ------------
 
-- An Apple Silicon Mac (M1 or newer), macOS 14 or later. Intel Macs are not supported.
+- An Apple Silicon Mac (M1 or newer) with macOS 26 or later. Intel Macs are not supported.
 - Nothing else to install: the Vulkan loader, the KosmicKrisp driver (Vulkan on Metal), SDL3 and
-  FFmpeg are inside this tarball. Homebrew is not needed.
+  FFmpeg are inside the app.
 
-INSTALL
--------
+INSTALL OR UPDATE
+-----------------
 
-1) Extract this tarball into a folder you own with tar (not under /Applications):
+1) Download into your Downloads folder:
+   - mc2-macos-arm64.zip and the update zip of the same version;
+   - new players: also mc2-base-pt1.zip and mc2-base-pt2.zip (the release page links to them);
+   - if you like: both mc2-campaigns zips, the community campaigns.
+   Safari may unpack the zips by itself. That is fine: the app finds the folders too.
 
-     mkdir -p ~/Games/MC2-Remastered
-     tar -xzf mc2-macos-arm64*.tar.gz -C ~/Games/MC2-Remastered
-     cd ~/Games/MC2-Remastered
+2) Open mc2-macos-arm64.zip and drag "MechCommander 2" to Applications.
 
-2) @DATA_STEP@
+3) Allow the app once. It is not signed with an Apple certificate, so macOS stops the first start:
+   a) Double-click the app. macOS says it was not opened. Click Done (not "Move to Trash").
+   b) Open System Settings > Privacy & Security and scroll down to Security. Beside the line about
+      "MechCommander 2" click Open Anyway.
+   c) Confirm with your password or Touch ID, then click Open Anyway again.
+   This allows this one app only. Leave the other security settings as they are.
 
-3) This build is unsigned and not notarised. If the tarball came through a browser, macOS
-   marks it as quarantined and Gatekeeper refuses to start the game ("cannot be opened because
-   the developer cannot be verified"). Clear the flag once, for the whole folder:
+4) The app asks to install the game data into Games/MC2-Remastered in your home folder. An existing
+   0.1.4 there is updated; saves, options and your own mods stay. If macOS asks whether the app may
+   use the Downloads folder, allow it. Afterwards you can delete the zips.
 
-     xattr -dr com.apple.quarantine ~/Games/MC2-Remastered
+5) Play. The first start builds caches and can take a few minutes.
 
-   Alternatively run ./run-mc2 once, open System Settings > Privacy & Security, scroll to the
-   blocked item and press "Open Anyway" (for each bundled library macOS names). Extracting with
-   tar from the Terminal normally leaves no quarantine flag at all.
+To remove the game, delete the app and the folder Games/MC2-Remastered.
 
-4) Play:
+INSTALL BY HAND (instead of the app's own installer)
+----------------------------------------------------
 
-     ./run-mc2
+@DATA_STEP@
 
 WHERE THINGS ARE KEPT
 ---------------------
@@ -44,28 +49,21 @@ WHERE THINGS ARE KEPT
 - Saves:                  ~/.local/share/mechcommander2/savegame
 - Caches:                 ~/.cache/mechcommander2
 - Logs and diagnostics:   ~/.local/state/mechcommander2
-  (XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_CACHE_HOME and XDG_STATE_HOME are honoured.)
-- Mods and imported campaigns go in the mods/ folder of the install.
+- Mods and imported campaigns go in the mods/ folder of Games/MC2-Remastered.
 
 TROUBLESHOOTING
 ---------------
 
-- A message about Vulkan, or nothing happens: start through ./run-mc2 (it points the game at
-  the bundled loader and driver). Check with: VK_DRIVER_FILES=$PWD/vulkan/icd.d/libkosmickrisp_icd.json
-- To capture a log:   MC2_LOG=1 ./run-mc2 > mc2.log 2>&1
-- A crash leaves a minidump under crashes/ in the install folder.
+- To capture a log, in Terminal:   cd ~/Games/MC2-Remastered && MC2_LOG=1 ./run-mc2 > mc2.log 2>&1
+- A crash leaves a minidump under crashes/ in Games/MC2-Remastered.
 - The game renders at the scene scale set in the graphics options; lower it for a smoother
   frame rate on an M1.
-- KNOWN VISUAL ISSUES on the Mac (experimental): the flat light-green/black polygon that used to flicker over the
-  water near a shoreline and the thin dark horizontal lines on open water at low camera angles are fixed in this
-  build (20 of 20 test captures clean, where 19 of 20 showed the polygon before). Shallow water has a green tint;
-  Windows shows the same tint at the same view. If you still see either artifact, please report it with a
-  screenshot and the output of: MC2_LOG=1 ./run-mc2 > mc2.log 2>&1
+- Shallow water has a green tint; Windows shows the same tint at the same view.
 - Saves, replays and multiplayer are same-platform for now: a Windows save does not load on a Mac.
 
 LICENSES
 --------
 
-See license.txt, EULA.txt, LICENSES.md, THIRD_PARTY_NOTICES.md and licenses/. The bundled FFmpeg
-is an LGPL build (no GPL components); it, SDL3 and the Vulkan loader are shared libraries in lib/
-and can be replaced with API-compatible builds.
+See license.txt, EULA.txt, LICENSES.md, THIRD_PARTY_NOTICES.md and licenses/ in Games/MC2-Remastered.
+The bundled FFmpeg is an LGPL build (no GPL components); it, SDL3 and the Vulkan loader are shared
+libraries in the app's Contents/Resources/engine/lib and can be replaced with API-compatible builds.

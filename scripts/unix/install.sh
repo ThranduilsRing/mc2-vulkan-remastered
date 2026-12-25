@@ -1,0 +1,127 @@
+#!/bin/sh
+# Installs or updates MechCommander 2 Remastered from this package and the downloaded data zips. No root, no Python.
+#   ./install.sh [--zips FOLDER] [--game FOLDER] [--check] [--no-menu]
+# Exit: 0 done, 1 failed (with --check: something is to be done), 2 wrong use, 3 a data zip is missing (names are printed).
+set -eu
+engine=$(cd -- "$(dirname -- "$0")" && pwd -P)
+game="$HOME/Games/MC2-Remastered"
+zips= check= menu=1
+while [ $# -gt 0 ]; do
+    case $1 in
+        --zips) zips=${2:?--zips needs a folder}; shift 2 ;;
+        --game) game=${2:?--game needs a folder}; shift 2 ;;
+        --check) check=1; shift ;;
+        --no-menu) menu=; shift ;;
+        *) echo "usage: ./install.sh [--zips FOLDER] [--game FOLDER] [--check] [--no-menu]" >&2; exit 2 ;;
+    esac
+done
+say() { printf '%s\n' "$*"; }
+die() { printf 'install: %s\n' "$*" >&2; exit 1; }
+case $game in /*) ;; *) game=$PWD/$game ;; esac
+update=$(sed -n 's/^update=//p' "$engine/PACKAGE.txt")
+[ -n "$update" ] || die "PACKAGE.txt is damaged; extract the package again."
+base="mc2-base-pt1 mc2-base-pt2"
+campaigns="mc2-campaigns-pt1 mc2-campaigns-pt2"
+busy="$game/.mc2-base-unfinished"      # there while the base zips are unpacked: an interrupted install starts over
+
+# What is still to do. A 0.1.4 install has the stock pak and no stamp: it needs the update only.
+data_ok= engine_ok= need_base=1
+[ -f "$game/paks/stock.mc2pak" ] && [ ! -e "$busy" ] && need_base=
+[ -z "$need_base" ] && [ "$(cat "$game/.mc2-data" 2>/dev/null)" = "$update" ] && data_ok=1
+cmp -s "$engine/PACKAGE.txt" "$game/.mc2-engine" && engine_ok=1
+if [ -n "$check" ] && [ -n "$data_ok" ]; then
+    [ -n "$engine_ok" ] && exit 0
+    say "the program files are to be updated"; exit 1
+fi
+
+# Safari unpacks a downloaded zip by itself, so a folder of the same name counts too.
+has() { [ -f "$1/$2.zip" ] || [ -d "$1/$2" ]; }
+needed=$update
+[ -n "$need_base" ] && needed="$base $update"
+missing_in() { for z in $needed; do has "$1" "$z" || printf '%s.zip\n' "$z"; done; }
+if [ -z "$data_ok" ]; then
+    if [ -z "$zips" ]; then
+        for d in "$PWD" "$engine" "$(dirname -- "$engine")" "$HOME/Downloads"; do
+            [ -z "$(missing_in "$d")" ] && { zips=$d; break; }
+        done
+        zips=${zips:-$HOME/Downloads}
+    fi
+    missing=$(missing_in "$zips")
+    if [ -n "$missing" ]; then
+        printf '%s\n' "These files are missing in $zips:" "$missing"
+        exit 3
+    fi
+    [ -n "$check" ] && { say "ready to install"; exit 1; }
+    command -v unzip >/dev/null 2>&1 || die "the program unzip is missing; install it with your package manager."
+fi
+
+# Never unpack over a folder that holds something else.
+if [ -n "$need_base" ] && [ ! -e "$busy" ] && [ -d "$game" ] && [ "$(cd -- "$game" && pwd -P)" != "$engine" ] \
+        && [ -n "$(ls -A "$game")" ]; then
+    die "$game is not empty and holds no game. Choose another folder with --game."
+fi
+mkdir -p "$game"
+game=$(cd -- "$game" && pwd -P)
+busy="$game/.mc2-base-unfinished"
+
+unpack() {
+    say "Unpacking $1 ..."
+    if [ -f "$zips/$1.zip" ]; then
+        rc=0
+        # Some unzip builds (WILD_STOP_AT_DIR) need ** to reach into subfolders; for the others it is the same as *.
+        unzip -oq "$zips/$1.zip" 'data/**' 'paks/**' 'mods/**' 'art/**' -d "$game" 2>"$game/install.log" || rc=$?
+        # 1 = a warning, 11 = this zip lacks one of the four folders
+        case $rc in 0|1|11) ;; *) cat "$game/install.log" >&2; die "$1.zip could not be unpacked (error $rc): download it again, or free some disk space." ;; esac
+    else
+        for d in data paks mods art; do
+            [ ! -d "$zips/$1/$d" ] || cp -R "$zips/$1/$d" "$game/" || die "copying $1 failed."
+        done
+    fi
+}
+
+if [ -z "$data_ok" ]; then
+    want=2; [ -n "$need_base" ] && want=5          # GB, unpacked; the campaigns add 6
+    more=
+    if has "$zips" mc2-campaigns-pt1 && has "$zips" mc2-campaigns-pt2; then more=1; want=$((want + 6)); fi
+    free=$(df -Pk "$game" | awk 'NR==2 {print int($4 / 1048576)}')
+    [ "$free" -ge "$want" ] || die "about $want GB free are needed in $game; there are $free GB."
+    if [ -n "$need_base" ]; then
+        : > "$busy"
+        for z in $base; do unpack "$z"; done
+        [ -f "$game/paks/stock.mc2pak" ] || die "the base zips hold no game data: download them again."
+        rm -f "$busy"
+    fi
+    [ -z "$more" ] || for z in $campaigns; do unpack "$z"; done
+    unpack "$update"                               # last: it replaces files of the zips above
+    printf '%s\n' "$update" > "$game/.mc2-data"
+fi
+
+if [ "$game" != "$engine" ] && [ -z "$engine_ok" ]; then
+    say "Copying the program ..."
+    # Program and shaders belong together: drop the old ones, never write into a running program.
+    rm -f "$game/mc2" "$game/crashpad_handler" "$game/run-mc2" "$game/.mc2-engine" "$game"/shaders/vulkan/*.spv
+    cp -R "$engine/." "$game/" || die "copying the program failed."
+fi
+cp "$engine/PACKAGE.txt" "$game/.mc2-engine"
+rm -f "$game/install.log"
+
+if [ -n "$menu" ] && [ "$(uname -s)" = Linux ]; then
+    apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    case $game in
+        *[\"\\\$\`%]*) say "No menu entry: the folder name has a character that menus cannot use." ;;
+        *)  mkdir -p "$apps"
+            cat > "$apps/mechcommander2-remastered.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=MechCommander 2 Remastered
+Comment=Real-time tactics with BattleMechs
+Exec="$game/run-mc2"
+Path=$game
+Icon=$game/icons/mc2.png
+Terminal=false
+Categories=Game;StrategyGame;
+EOF
+            say "Menu entry: MechCommander 2 Remastered" ;;
+    esac
+fi
+printf '%s\n' "Done. The game is in $game" "Start it with:  \"$game/run-mc2\""

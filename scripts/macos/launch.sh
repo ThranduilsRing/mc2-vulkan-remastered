@@ -1,0 +1,60 @@
+#!/bin/sh
+# Runs inside "MechCommander 2.app". First start and first start after an update: put the game data in place, then play.
+set -u
+engine=$(cd -- "$(dirname -- "$0")" && pwd -P)/engine
+game="${MC2_GAME_DIR:-$HOME/Games/MC2-Remastered}"
+log="${TMPDIR:-/tmp}/mechcommander2-install.log"
+
+ask() {   # text, buttons separated by commas (the last one is the default); prints the chosen button
+    osascript - "$1" "$2" <<'EOF' 2>/dev/null
+on run argv
+    set AppleScript's text item delimiters to ","
+    set choices to text items of (item 2 of argv)
+    return button returned of (display dialog (item 1 of argv) with title "MechCommander 2" buttons choices default button (count choices))
+end run
+EOF
+}
+folder() {
+    osascript <<'EOF' 2>/dev/null
+return POSIX path of (choose folder with prompt "Choose the folder with the mc2 zip files" default location (path to downloads folder))
+EOF
+}
+
+zips="${MC2_ZIPS_DIR:-$HOME/Downloads}"
+while :; do
+    text=$(sh "$engine/install.sh" --check --game "$game" --zips "$zips" 2>&1)
+    case $? in
+        0) break ;;
+        3)  choice=$(ask "The game needs its data files once.
+
+$text
+
+Download them from the release page, then choose their folder." "Quit,Choose Folder") || exit 0
+            [ "$choice" = "Choose Folder" ] || exit 0
+            zips=$(folder) || exit 0
+            zips=${zips%/}
+            continue ;;
+    esac
+    choice=$(ask "MechCommander 2 will now be installed or updated in
+
+$game
+
+This takes a few minutes. You get a message when it is done." "Quit,Install") || exit 0
+    [ "$choice" = "Install" ] || exit 0
+    if ! sh "$engine/install.sh" --game "$game" --zips "$zips" >"$log" 2>&1; then
+        ask "The installation failed.
+
+$(tail -n 4 "$log")" "Quit" >/dev/null
+        exit 1
+    fi
+    choice=$(ask "The installation is complete. The first start builds caches and can take a few minutes." "Quit,Play") || exit 0
+    [ "$choice" = "Play" ] || exit 0
+    break
+done
+
+# Program and libraries run from the app, which macOS has approved as a whole; the working folder is the game folder.
+cd -- "$game" || exit 1
+export DYLD_LIBRARY_PATH="$engine/lib"
+export VK_DRIVER_FILES="$engine/vulkan/icd.d/libkosmickrisp_icd.json"
+export SDL_VULKAN_LIBRARY="$engine/lib/libvulkan.1.dylib"
+exec "$engine/mc2" "$@"

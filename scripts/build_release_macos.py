@@ -14,14 +14,20 @@ Two steps, because only a Mac has otool, install_name_tool and codesign:
            Adds the platform-neutral engine content (configs, notices, importer scripts, default mods) from the Windows
            release zips, plus the launcher, INSTALL-MACOS.txt and licences, and writes mc2-macos-arm64-experimental.tar.gz. The shared
            game data zips are unchanged from Windows and Linux.
+
+  app      (on the Mac)  python3 scripts/build_release_macos.py app --tarball mc2-macos-arm64-experimental.tar.gz --out DIR
+           Puts the packaged tarball into "MechCommander 2.app" (scripts/macos/launch.sh installs the data and starts the
+           game), ad-hoc signs it and writes mc2-macos-arm64.zip: the file a player downloads.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import os
+import plistlib
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -50,7 +56,9 @@ sys.path.insert(0, str(REPO / "scripts"))
 
 ENGINE_TARBALL = "mc2-macos-arm64-experimental.tar.gz"
 BUNDLE_TARBALL = "mc2-macos-arm64-experimental-bundle.tar.gz"
-EXECUTABLES = ("mc2", "crashpad_handler", "run-mc2")
+APP_ZIP = "mc2-macos-arm64.zip"
+MINIMUM_MACOS = "26.0"   # the KosmicKrisp driver needs Metal 4
+EXECUTABLES = ("mc2", "crashpad_handler", "run-mc2", "install.sh")
 MACHO_MAGICS = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
 SYSTEM_PREFIXES = ("/usr/lib/", "/System/")
 # Names that other platforms' engine content carries and a macOS tarball must not.
@@ -58,6 +66,19 @@ FOREIGN_NAMES = {"mc2", "crashpad_handler", "run-mc2", "run-editor", "Mission Ed
 ICD_JSON = ('{\n    "ICD": {\n        "api_version": "1.4.0",\n'
             '        "library_path": "../../lib/libvulkan_kosmickrisp.dylib"\n    },\n'
             '    "file_format_version": "1.0.0"\n}\n')
+
+
+def project_version() -> str:
+    return re.search(r"project\(mc2 VERSION ([\d.]+)", (REPO / "CMakeLists.txt").read_text(encoding="utf-8")).group(1)
+
+
+def stage_installer(stage: Path, zip_order: list[str]) -> None:
+    """install.sh and PACKAGE.txt, which names the update zip this program belongs to (Linux and macOS)."""
+    updates = [name.removesuffix(".zip") for name in zip_order if "update" in name] or [f"mc2-update-{project_version()}"]
+    digest = hashlib.sha256((stage / "mc2").read_bytes()).hexdigest()
+    (stage / "PACKAGE.txt").write_bytes(f"version={project_version()}\nupdate={updates[-1]}\nmc2={digest}\n".encode())
+    script = (REPO / "scripts" / "unix" / "install.sh").read_bytes().replace(b"\r\n", b"\n")
+    (stage / "install.sh").write_bytes(script)
 
 
 # Windows-only engine zip members: binaries, runtime DLLs, launchers and the Windows player guides.
@@ -296,6 +317,7 @@ def package(args: argparse.Namespace) -> int:
             for archive in data_zips(args.zip_dir):
                 copy_zip(archive, stage, lambda n: not is_data(n))
         zip_order = [z.name for z in data_zips(args.zip_dir)] if args.zip_dir else []
+        stage_installer(stage, zip_order)
         data = ("\n".join(f"   unzip -o {z} 'data/*' 'paks/*' 'mods/*' 'art/*'" for z in zip_order)
                 if zip_order else "   unzip -o <each shared data zip> 'data/*' 'paks/*' 'mods/*' 'art/*'")
         where = ("This tarball already contains the game data; skip step 2." if args.bundle_data else
@@ -316,6 +338,46 @@ def package(args: argparse.Namespace) -> int:
     return 0
 
 
+# ----------------------------------------------------------------------------------------------- app (Mac only)
+
+def app(args: argparse.Namespace) -> int:
+    if sys.platform != "darwin":
+        raise SystemExit("[macos-release] app needs a Mac (cc, codesign, ditto)")
+    args.out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="mc2-macos-app-", dir=args.out) as scratch:
+        root = Path(scratch) / "MechCommander 2"
+        bundle_dir = root / "MechCommander 2.app"
+        resources = bundle_dir / "Contents" / "Resources"
+        engine = resources / "engine"
+        engine.mkdir(parents=True)
+        (bundle_dir / "Contents" / "MacOS").mkdir()
+        with tarfile.open(args.tarball) as archive:   # our own, guard-checked tarball
+            archive.extractall(engine, filter="data")
+        shutil.copyfile(engine / "INSTALL-MACOS.txt", root / "READ ME FIRST.txt")
+        (resources / "launch.sh").write_bytes((REPO / "scripts" / "macos" / "launch.sh").read_bytes().replace(b"\r\n", b"\n"))
+        icon = (REPO / "res" / "icons" / "mc2.png").read_bytes()   # 256 x 256: the icns entry ic08 holds it as it is
+        (resources / "mc2.icns").write_bytes(b"icns" + struct.pack(">I", len(icon) + 16) + b"ic08" + struct.pack(">I", len(icon) + 8) + icon)
+        version = project_version()
+        with (bundle_dir / "Contents" / "Info.plist").open("wb") as sink:
+            plistlib.dump({"CFBundleExecutable": "launcher", "CFBundleIdentifier": "io.github.thranduilsring.mc2remastered",
+                           "CFBundleName": "MechCommander 2", "CFBundlePackageType": "APPL", "CFBundleIconFile": "mc2",
+                           "CFBundleShortVersionString": version, "CFBundleVersion": version,
+                           "LSMinimumSystemVersion": MINIMUM_MACOS, "LSArchitecturePriority": ["arm64"],
+                           "LSApplicationCategoryType": "public.app-category.strategy-games", "NSHighResolutionCapable": True}, sink)
+        run("cc", "-O2", "-arch", "arm64", f"-mmacosx-version-min={MINIMUM_MACOS}", "-o",
+            str(bundle_dir / "Contents" / "MacOS" / "launcher"), str(REPO / "scripts" / "macos" / "launcher.c"))
+        for item in [*(engine / "lib").glob("*.dylib"), engine / "crashpad_handler", engine / "mc2"]:
+            run("codesign", "--verify", "--strict", str(item))   # signed by the bundle step
+        run("codesign", "--force", "--sign", "-", str(bundle_dir))
+        run("codesign", "--verify", "--deep", "--strict", str(bundle_dir))
+        partial = args.out / (".partial-" + APP_ZIP)
+        partial.unlink(missing_ok=True)
+        run("ditto", "-c", "-k", "--norsrc", "--noextattr", "--keepParent", str(root), str(partial))
+        os.replace(partial, args.out / APP_ZIP)
+    print(f"[macos-release] {APP_ZIP} ({(args.out / APP_ZIP).stat().st_size} bytes), signature verified (ad hoc, not notarised)")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="step", required=True)
@@ -332,10 +394,13 @@ def main() -> int:
     source.add_argument("--engine-tarball", type=Path, help="an existing Linux tarball to take the engine-owned content from")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--bundle-data", action="store_true", help="also unpack every shared data zip (needs --zip-dir)")
+    a = sub.add_parser("app")
+    a.add_argument("--tarball", type=Path, required=True, help="the package step's output")
+    a.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if args.step == "package" and args.bundle_data and not args.zip_dir:
         parser.error("--bundle-data needs --zip-dir")
-    return bundle(args) if args.step == "bundle" else package(args)
+    return {"bundle": bundle, "package": package, "app": app}[args.step](args)
 
 
 if __name__ == "__main__":

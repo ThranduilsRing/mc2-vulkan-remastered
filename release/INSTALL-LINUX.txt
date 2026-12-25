@@ -1,46 +1,55 @@
 MechCommander 2 - Remastered (Vulkan), Linux x86-64 beta
 ========================================================
 
+INSTALL OR UPDATE
+-----------------
+
+1) Download into one folder, for example ~/Downloads:
+   - this package (mc2-linux-x86_64.tar.gz) and the update zip of the same version;
+   - new players: also mc2-base-pt1.zip and mc2-base-pt2.zip (the release page links to them);
+   - if you like: both mc2-campaigns zips, the community campaigns.
+
+2) Extract this package there and run its installer (no root password needed):
+
+     cd ~/Downloads
+     mkdir -p mc2-package && tar -xzf mc2-linux-x86_64.tar.gz -C mc2-package
+     ./mc2-package/install.sh
+
+   It installs into ~/Games/MC2-Remastered (another folder: --game FOLDER) and adds the game to
+   your applications menu. An existing 0.1.4 in that folder is updated; saves, options and your
+   own mods stay. Afterwards you can delete mc2-package and the zips.
+
+3) Play: "MechCommander 2 Remastered" in the menu, or ~/Games/MC2-Remastered/run-mc2.
+   The first start builds caches and can take a few minutes.
+
+To remove the game, delete ~/Games/MC2-Remastered and
+~/.local/share/applications/mechcommander2-remastered.desktop.
+
 REQUIREMENTS
 ------------
 
-- Ubuntu 24.04 or a distribution with the same libraries, x86-64.
+- Ubuntu 24.04 or a newer distribution (glibc 2.38 or later), x86-64, with an X11 or Wayland desktop.
 - A Vulkan capable GPU with a working driver (Mesa RADV/ANV or the NVIDIA driver).
   Check with:  vulkaninfo --summary
-- Host libraries: the Vulkan loader, FFmpeg 6 shared libraries (avformat, avcodec,
-  avutil, swscale, swresample), libatomic and libcurl. The C++ runtime (LLVM libc++) is
-  linked into the game; no libc++ or libunwind package is needed.
-  SDL3 is built into the game; nothing else is needed.
-- unzip, to unpack the game-data zips (the same zips the Windows release uses).
+- The Vulkan loader, libatomic, libcurl and unzip. On Ubuntu:
 
-  On Ubuntu 24.04 the Ubuntu-packaged libraries are:
+     sudo apt install unzip libvulkan1 mesa-vulkan-drivers vulkan-tools libatomic1 libcurl4t64
 
-     sudo apt install unzip libvulkan1 mesa-vulkan-drivers vulkan-tools \
-          libavformat60 libavcodec60 libavutil58 libswscale7 libswresample4 \
-          libatomic1 libcurl4t64
+  (mesa-vulkan-drivers is for AMD and Intel GPUs; NVIDIA users install the NVIDIA driver instead.)
+  SDL3, FFmpeg and the C++ runtime come with the game. run-mc2 names any library that is missing.
 
-  (mesa-vulkan-drivers is for AMD and Intel GPUs; NVIDIA users install the NVIDIA driver instead.
-  vulkan-tools provides vulkaninfo.) A desktop session (X11 or Wayland) provides the window
-  system libraries.
+INSTALL BY HAND (instead of install.sh)
+---------------------------------------
 
-  Check that nothing is missing:   ldd ./mc2 | grep "not found"   (prints nothing when all is well)
-
-INSTALL
--------
-
-1) Extract this tarball into a folder you own (not under /usr or /opt):
+1) Extract this package into the game folder and go there:
 
      mkdir -p ~/Games/MC2-Remastered
-     tar -xzf mc2-linux-x86_64*.tar.gz -C ~/Games/MC2-Remastered
+     tar -xzf mc2-linux-x86_64.tar.gz -C ~/Games/MC2-Remastered
      cd ~/Games/MC2-Remastered
 
 2) @DATA_STEP@
 
-3) Play:
-
-     ./run-mc2
-
-   The editor (a work in progress) starts with ./run-editor when it is included.
+3) Start ./run-mc2. The editor (a work in progress) starts with ./run-editor when it is included.
 
 WHERE THINGS ARE KEPT
 ---------------------
@@ -67,4 +76,5 @@ TROUBLESHOOTING
 LICENSES
 --------
 
-See license.txt, EULA.txt, LICENSES.md, THIRD_PARTY_NOTICES.md and licenses/.
+See license.txt, EULA.txt, LICENSES.md, THIRD_PARTY_NOTICES.md and licenses/. The bundled FFmpeg is an
+LGPL 2.1+ build without GPL parts; its shared libraries in lib/ can be replaced with API-compatible builds.

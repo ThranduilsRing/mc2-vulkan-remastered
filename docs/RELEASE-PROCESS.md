@@ -186,6 +186,13 @@ other than `mc2`, `crashpad_handler` and `Mission Editor Shell`. `build_release.
 calls it when `LINUX_INSTALL` is set and writes the tarball beside the zips in `$OUTDIR`
 (`mc2-linux-x86_64.tar.gz`), then runs `scripts/test_linux_clean_install.py` on the box.
 
+Since 0.2.0 both packages carry `install.sh` (`scripts/unix/install.sh`), which unpacks the data zips and the update
+beside the program, updates a 0.1.4 install and adds the menu entry on Linux. `PACKAGE.txt` names the update zip it
+asks for, so give the packers a `--zip-dir` with exactly the zips a player downloads: the two base zips and the new
+update. The Linux program comes from `.github/workflows/linux-package.yml` (artifact `linux-install`, FFmpeg bundled in
+`lib/`; no game data goes there). For macOS, `build_release_macos.py app` on the Mac turns the packaged tarball into
+`mc2-macos-arm64.zip` with `MechCommander 2.app`; upload that zip, not the tarball. It is ad-hoc signed only.
+
 Options and ImGui settings are stored under `$XDG_CONFIG_HOME/mechcommander2` (default
 `~/.config/mechcommander2`). Saves are under
 `$XDG_DATA_HOME/mechcommander2/savegame` (default
