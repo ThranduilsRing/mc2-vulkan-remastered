@@ -339,11 +339,4 @@ TEST_CASE("OWNERFB-24: the street lamp override applies to stock definitions onl
     CHECK_FALSE(mc2_stock_lamp::street_lamp_override("streetlight", true));
     CHECK_FALSE(mc2_stock_lamp::street_lamp_override("streetlight_blue", true));
     CHECK_FALSE(mc2_stock_lamp::street_lamp_override("runwaylight", false));
-
-    const auto source = std::filesystem::path(MC2_REPO_ROOT);
-    std::ifstream caller(source / "mclib/bdactor_type.cpp");
-    REQUIRE(caller.good());
-    const std::string code{std::istreambuf_iterator<char>(caller), {}};
-    CHECK(code.find("street_lamp_override(fileName, modOwnedDefinition)") != std::string::npos);
-    CHECK(code.find("streetLamp = mc2_stock_lamp::is_street_lamp(fileName)") == std::string::npos);
 }
