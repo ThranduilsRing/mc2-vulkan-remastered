@@ -35,6 +35,8 @@
 #include "GuiRuntime/TuneMode.h"
 #include "gos_terrain_lighting.h"
 #include "terrain_field_store.h"
+#include "terrain_amplify.h"
+#include <fstream>
 #include "terrain_deform_stamp.h"
 #include "gos_terrain_lod_chunk_internal.h"
 #include "vk_render_infra.h"
@@ -107,9 +109,10 @@ using PatchHeights = std::array<float, kMaxSide * kMaxSide>;
 int gCropMax = 512;   // largest burn-in crop side in texels (--crop N)
 int gCenterX = 72, gCenterY = 33;   // the mission vertex the patch is centred on (--center X,Y); the default is the shoreline spot
 int gMapSide = 0, gFirstX = 0, gFirstY = 0;   // the mission map's vertex side and the patch's first vertex
+std::string gMission = "mc2_01";   // --amp-mission NAME: the mission the patch is cut from (its pak, water block and burn-in colormap)
 bool loadTerrainPatch(PatchHeights& heights, float& heightDatum) {
     PacketFile mission;
-    if (mission.open("data/missions/mc2_01.pak") != NO_ERR || mission.seekPacket(0) != NO_ERR)
+    if (mission.open(("data/missions/" + gMission + ".pak").c_str()) != NO_ERR || mission.seekPacket(0) != NO_ERR)
         return false;
     const int bytes = mission.getPacketSize();
     if (bytes <= 0 || bytes % sizeof(PostcompVertex) != 0) return false;
@@ -128,6 +131,27 @@ bool loadTerrainPatch(PatchHeights& heights, float& heightDatum) {
     return true;
 }
 
+// TERRAIN-AMPLIFY-LAB: the patch's window of the erosion sidecar (the whole map's 4 wu int16 deltas, row 0 north) into the game's own erosion plane, plus
+// the baked hollow darkening, so the game's dense cliff path (select_cliff_dense / the cliff vertex shader) draws it unchanged. Returns false on a size mismatch.
+bool loadAmpWindow(const std::string& file, int mapSide, int firstX, int firstY, int patchSide, const std::vector<float>& visual, int visualSide) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in || mapSide < 2) return false;
+    const int64_t fullM = int64_t(mapSide - 1) * 32 + 1, M = int64_t(patchSide - 1) * 32 + 1;
+    in.seekg(0, std::ios::end);
+    if (int64_t(in.tellg()) != fullM * fullM * 2) { std::fprintf(stderr, "toy_scene amp: %s is %lld bytes, the map needs %lld\n", file.c_str(), (long long)in.tellg(), (long long)(fullM * fullM * 2)); return false; }
+    auto& ep = mc2terrain::amplify::erosionPlane();
+    std::vector<int16_t> d(size_t(M) * M);
+    for (int64_t r = 0; r < M; ++r) {
+        in.seekg(((int64_t(firstY) * 32 + r) * fullM + int64_t(firstX) * 32) * 2);
+        in.read(reinterpret_cast<char*>(&d[size_t(r) * M]), std::streamsize(M * 2));
+        if (!in) return false;
+    }
+    ep.d = std::move(d); ep.ao.clear(); ep.side = int(M);
+    mc2terrain::amplify::bakeHollowAO(ep, visual.data(), visualSide, patchSide);
+    ++ep.version;
+    return true;
+}
+
 struct PatchWater {
     std::vector<WaterStream::WaterRecipe> recipes;
     std::array<gos_terrain_lighting::GpuTerrainVertexInput, kMaxSide * kMaxSide> vertices{};
@@ -138,7 +162,7 @@ struct PatchWater {
     // The water of the mission shoreline patch: the real mission water block.
     void load(const PatchHeights& heights, float heightDatum) {
         FitIniFile fit;
-        if (fit.open("data/missions/mc2_01.fit") != NO_ERR || fit.seekBlock("Water") != NO_ERR ||
+        if (fit.open(("data/missions/" + gMission + ".fit").c_str()) != NO_ERR || fit.seekBlock("Water") != NO_ERR ||
             fit.readIdFloat("Elevation", elevation) != NO_ERR || fit.readIdFloat("AlphaDepth", alphaDepth) != NO_ERR ||
             fit.readIdULong("AlphaShallow", alphaShallow) != NO_ERR ||
             fit.readIdULong("AlphaMiddle", alphaMiddle) != NO_ERR ||
@@ -152,7 +176,7 @@ struct PatchWater {
         alphaShallow = 0x40000000u; alphaMiddle = 0x90000000u; alphaDeep = 0xf0000000u;
         FitIniFile fit;   // the alpha bands of the stock shoreline mission when its data is installed
         float ignored = 0;
-        if (fit.open("data/missions/mc2_01.fit") == NO_ERR && fit.seekBlock("Water") == NO_ERR &&
+        if (fit.open(("data/missions/" + gMission + ".fit").c_str()) == NO_ERR && fit.seekBlock("Water") == NO_ERR &&
             fit.readIdFloat("Elevation", ignored) == NO_ERR) {
             fit.readIdFloat("AlphaDepth", alphaDepth); fit.readIdULong("AlphaShallow", alphaShallow);
             fit.readIdULong("AlphaMiddle", alphaMiddle); fit.readIdULong("AlphaDeep", alphaDeep);
@@ -314,8 +338,8 @@ std::vector<uint8_t> loadBurninCrop(int& side) {
     // tries both: without it the toy ground is a 64-texel synthetic map and nothing about the terrain look matches the game.
     File file;
     bool tga = false;
-    if (file.open("data/textures/mc2_01.burnin.jpg") != NO_ERR) {
-        if (file.open("data/textures/mc2_01.burnin.tga") != NO_ERR) return {};
+    if (file.open(("data/textures/" + gMission + ".burnin.jpg").c_str()) != NO_ERR) {
+        if (file.open(("data/textures/" + gMission + ".burnin.tga").c_str()) != NO_ERR) return {};
         tga = true;
     }
     const long size = file.fileSize();
@@ -671,6 +695,7 @@ struct Options {
     float yawRate = 0.f;    // degrees per second the camera orbits with the clock (motion sequences)
     bool glow = true;       // queue the lamp cone glow (the mission's light shaft)
     std::string mech = "auto";   // mech model with a lamp: a stock name, or auto = the first stock mech that has a SpotLight_ leaf
+    std::string ampFile;   // --amp-file PATH: the erosion sidecar (int16 delta, 1/2048 wu, 4 wu points, row 0 north) of the whole --amp-mission map; reloaded when it changes
     std::string mission = "mc2_01";   // the mission whose tuning profile the scene runs under (--mission NAME; "toy_scene" = no profile)
     float fogExtent = -1.f;   // map half extent the fog/out-of-bounds passes see; <0 = the patch edge, 0 = fog off
     bool atlasUnorm = true;   // the mission samples its colormap as plain UNORM (box run toy-scene-10: sRGB decode here left the ground 2.4x too dark); --atlas-srgb opts back
@@ -730,6 +755,8 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--sequence") { if (!number(o.sequence, 1, 600)) return false; }
         else if (a == "--seq-dt") { std::string v; if (!value(v)) return false; o.seqDt = std::strtof(v.c_str(), nullptr); }
         else if (a == "--mission") { if (!value(o.mission)) return false; }
+        else if (a == "--amp-mission") { if (!value(gMission)) return false; }
+        else if (a == "--amp-file") { if (!value(o.ampFile)) return false; }
         else if (a == "--tag") { std::string v; if (!value(v)) return false; }   // names a run (distinct output files); no effect on the picture
         else if (a == "--toggle-shadow-quality") { if (!number(o.toggleShadowQuality, 1, 100000)) return false; }
         else if (a == "--no-glow") o.glow = false;
@@ -894,7 +921,13 @@ int main(int argc, char** argv) {
     static std::vector<float> deformBase, deformFine;
     static mc2terrain::TerrainFieldStore deformFields;   // toy-owned: the game's store keeps its own bake
     float deformAmount = -1.f;                            // the amount the bake holds (< 0: not baked yet)
-    if (options.deformOn) {
+    const bool ampOn = !options.ampFile.empty();
+#ifdef _WIN32
+    if (ampOn && !std::getenv("MC2_TERRAIN_ERODE")) _putenv_s("MC2_TERRAIN_ERODE", "1");
+#else
+    if (ampOn) setenv("MC2_TERRAIN_ERODE", "1", 0);
+#endif
+    if (options.deformOn || ampOn) {
         if (synthetic) {   // synthetic scenes use a 64 wu step; hiresNearClip lays the fine grid at the stock 32 wu (128 wu coarse step) only
             std::fprintf(stderr, "toy_scene FAIL: --deform needs the patch scene (128 wu coarse step), got scene %s\n", options.scene.c_str());
             return 2;
@@ -905,10 +938,23 @@ int main(int argc, char** argv) {
         }
         deformBase.assign(size_t(deformSide) * deformSide, 0.f);
         mc2deform::fineFromCoarse(heights.data(), gSide, deformBase.data());
-        std::printf("toy_scene deform crater=%.0f,%.0f R=%.0f D=%.1f seed=%u reach=%.0f ramp=%.2f bake=%dx%d spacing=%.0f\n", options.deform.cx,
+        if (options.deformOn) std::printf("toy_scene deform crater=%.0f,%.0f R=%.0f D=%.1f seed=%u reach=%.0f ramp=%.2f bake=%dx%d spacing=%.0f\n", options.deform.cx,
                     options.deform.cy, options.deform.radius, options.deform.depth, options.deform.seed, mc2deform::reach(options.deform),
                     options.deformRamp, deformSide, deformSide, deformSpacing);
     }
+    std::filesystem::file_time_type ampStamp{};
+    const auto ampReload = [&]() {
+        std::error_code ec;
+        const auto t = std::filesystem::last_write_time(options.ampFile, ec);
+        if (ec || t == ampStamp) return;
+        ampStamp = t;
+        std::vector<uint8_t> noKeep(size_t((gSide - 1) * 4) * size_t((gSide - 1) * 4), 0);   // the toy has no buildings or roads: nothing is kept flat
+        if (auto* fields = gos_TerrainFieldStore()) fields->setReliefKeepOut(std::move(noKeep), (gSide - 1) * 4);
+        if (loadAmpWindow(options.ampFile, gMapSide, gFirstX, gFirstY, gSide, deformBase, deformSide)) {
+            auto& ep = mc2terrain::amplify::erosionPlane();
+            std::printf("toy_scene amp loaded %s window=%d,%d side=%d version=%llu\n", options.ampFile.c_str(), gFirstX, gFirstY, ep.side, (unsigned long long)ep.version);
+        } else std::fprintf(stderr, "toy_scene amp: could not load %s\n", options.ampFile.c_str());
+    };
     // The mission's map side, so the play area the shared lighting reads covers the patch (zero would make everything out of bounds).
     Terrain::worldUnitsMapSide = 2.0f * (gHalf + 2.0f * 128.0f + 64.0f);
     mc2::textures::startSources();
@@ -1505,16 +1551,18 @@ int main(int argc, char** argv) {
         terrain.patches = &patch; terrain.patchCount = 1;
         terrain.mapSide = gSide; terrain.halfMap = gHalf;
         terrain.heightCpu = heights.data(); terrain.heightBytes = size_t(gSide) * gSide * sizeof(float); terrain.heightVersion = 1;
-        if (options.deformOn) {
+        if (ampOn) ampReload();
+        if (options.deformOn || ampOn) {
             // Form the crater on the scene clock (smoothstep over --deform-ramp), re-stamping the bake only when the amount moves; each new bake
             // is a new store version, which the island snapshots (vulkan_terrain_island_images.cpp snapshot_visual_height).
-            const float t = options.deformRamp > 0.f ? std::clamp(elapsed / options.deformRamp, 0.f, 1.f) : 1.f;
+            const float t = !options.deformOn ? 0.f : options.deformRamp > 0.f ? std::clamp(elapsed / options.deformRamp, 0.f, 1.f) : 1.f;
             const float amount = t * t * (3.f - 2.f * t);
             if (amount != deformAmount) {
                 deformFine = deformBase;
                 mc2deform::Crater c = options.deform;
                 c.amount = amount;
-                const auto rect = mc2deform::stamp(deformFine.data(), deformSide, -gHalf, gHalf, deformSpacing, c);
+                mc2deform::Rect rect;
+                if (options.deformOn) rect = mc2deform::stamp(deformFine.data(), deformSide, -gHalf, gHalf, deformSpacing, c);
                 if (!deformFields.setVisualHeight(deformFine.data(), deformSide, nullptr, 0)) {
                     std::fprintf(stderr, "toy_scene FAIL: deform bake rejected (side %d)\n", deformSide); ok = false; break;
                 }

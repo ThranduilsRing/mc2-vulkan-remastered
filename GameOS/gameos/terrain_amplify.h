@@ -275,6 +275,39 @@ inline void flowAccumulation(const float* h, int V, float* out) {
 struct ErosionPlane { std::vector<int16_t> d; std::vector<uint8_t> ao; int side = 0; uint64_t version = 0; };   // ao: baked hollow darkening (255 = open) per 4 wu point
 inline ErosionPlane& erosionPlane() { static ErosionPlane p; return p; }
 
+// Hollow darkening baked from the final 4 wu heights (visual 32 wu height, bilinear, + the stored detail): the part of the height below its 8 wu and
+// 24 wu box average, so a gully floor is dark and a ridge is open; a plane or a plain slope stays at 1. ep.d must be filled (M x M, M = (mapSide-1)*32+1);
+// vis is the V x V visual height, V = (mapSide-1)*4+1. Shared by the game's loader (mclib/terrain_init.cpp) and the toy scene.
+inline void bakeHollowAO(ErosionPlane& ep, const float* vis, int V, int mapSide) {
+	const int M = (mapSide - 1) * 32 + 1;
+	if (!vis || V != (mapSide - 1) * 4 + 1 || ep.d.size() != static_cast<size_t>(M) * M) return;
+			const size_t n = static_cast<size_t>(M) * M;
+			std::vector<float> H(n), T(n), B(n), occ(n, 0.0f);
+			for (int y = 0; y < M; ++y) {
+				const float fy = std::min(y / 8.0f, V - 1.001f); const int iy = static_cast<int>(fy); const float ay = fy - iy;
+				for (int x = 0; x < M; ++x) {
+	const float fx = std::min(x / 8.0f, V - 1.001f); const int ix = static_cast<int>(fx); const float ax = fx - ix;
+	const float* r0 = vis + static_cast<size_t>(iy) * V + ix; const float* r1 = r0 + V;
+	H[static_cast<size_t>(y) * M + x] = (r0[0] * (1 - ax) + r0[1] * ax) * (1 - ay) + (r1[0] * (1 - ax) + r1[1] * ax) * ay + ep.d[static_cast<size_t>(y) * M + x] * (1.0f / 2048.0f);
+				}
+			}
+			const auto box = [&](const std::vector<float>& in, std::vector<float>& out, int r, bool alongX) {
+				const int len = M, lines = M;
+				for (int l = 0; l < lines; ++l) {
+	const auto at = [&](int i) { i = std::clamp(i, 0, len - 1); return alongX ? in[static_cast<size_t>(l) * M + i] : in[static_cast<size_t>(i) * M + l]; };
+	double sum = 0; for (int i = -r; i <= r; ++i) sum += at(i);
+	for (int i = 0; i < len; ++i) { (alongX ? out[static_cast<size_t>(l) * M + i] : out[static_cast<size_t>(i) * M + l]) = static_cast<float>(sum / (2 * r + 1)); sum += at(i + r + 1) - at(i - r); }
+				}
+			};
+			for (const int r : {2, 6}) {
+				box(H, T, r, true); box(T, B, r, false);
+				const float wgt = r == 2 ? 0.6f : 0.4f, scale = 1.0f / (static_cast<float>(r) * 4.0f * 0.75f);
+				for (size_t i = 0; i < n; ++i) occ[i] += wgt * std::clamp((B[i] - H[i]) * scale, 0.0f, 1.0f);
+			}
+			ep.ao.resize(n);
+			for (size_t i = 0; i < n; ++i) ep.ao[i] = static_cast<uint8_t>(std::lround(255.0f * (1.0f - 0.6f * occ[i])));
+}
+
 }  // namespace mc2terrain::amplify
 
 #endif
