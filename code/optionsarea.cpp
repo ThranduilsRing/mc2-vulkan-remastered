@@ -2100,7 +2100,12 @@ void OptionsHotKeys::update()
 					{
 						HK_TRACE("event=conflict_found i=%d pTmpItem=%p hotKey=0x%08lx bShowDlg_was=%d",
 							i, static_cast<void*>(pTmpItem), static_cast<unsigned long>(pTmpItem->getHotKey()), bShowDlg ? 1 : 0);
+						char otherDesc[128] = {};
+						cLoadString( MissionInterfaceManager::getCommands()[pTmpItem->getCommand()].hotKeyDescriptionText, otherDesc, 127 );
+						char message[256];
+						std::snprintf( message, sizeof( message ), "This key is used by %s. Swap the two keys?", otherDesc );
 						LogisticsOKDialog::instance()->setText( IDS_OPTIONS_HOTKEY_ERROR, IDS_DIALOG_NO, IDS_DIALOG_YES  );
+						LogisticsOKDialog::instance()->setText( message );
 						LogisticsOKDialog::instance()->begin();
 						bShowDlg = true;
 						break;
