@@ -93,3 +93,35 @@ def block_walls(flags, wall_cells: list[tuple[int, int]], cells: list[tuple[int,
         flags[:] = keep
         return False
     return True
+
+
+def _cut(before: list[int], after: list[int]) -> bool:
+    return len(set(zip(before, after))) != len(set(before)) or any(a and not b for a, b in zip(before, after))
+
+
+def close_footprints(flags, closed: list, probes: list[tuple[int, int]], line_cells=frozenset()) -> int:
+    """Close the cells every stand-in building covers (``closed``: (placement, cells)), so vehicles and 'Mechs meet the walls and the
+    ruin that is left, not the one anchor cell. The cells of a start or a path point stay open. When the closing would cut one of the
+    mission's starts or path points off from another it could reach before, buildings are closed one at a time and one that cuts
+    stays closed on its anchor cell only. Returns the number of buildings left that way."""
+    h, w = flags.shape
+    skip = set(probes)
+
+    def close(cells):
+        for r, c in cells:
+            if 0 <= r < h and 0 <= c < w and (r, c) not in skip:
+                flags[r, c] = 2
+    before, snap = regions(flags, probes), flags.copy()
+    for _p, cells in closed:
+        close(cells)
+    if not _cut(before, regions(flags, probes)):
+        return 0
+    flags[:] = snap
+    left = 0
+    for _p, cells in closed:
+        keep = flags.copy()
+        close(cells)
+        if _cut(before, regions(flags, probes)):
+            flags[:] = keep
+            left += 1
+    return left
