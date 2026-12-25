@@ -276,6 +276,8 @@ def copy_engine_tarball(archive: Path, stage: Path) -> int:
             name = member.name.replace("\\", "/").removeprefix("./")
             if not member.isfile() or name in FOREIGN_NAMES or name.startswith("shaders/") or is_data(name):
                 continue
+            if (name.startswith("lib/") and ".so" in name) or name == "licenses/FFmpeg-Linux.txt":
+                continue                                   # Linux libraries and their notice stay out of the Mac app
             if release_asset_guard._unsafe(name):
                 raise SystemExit(f"[macos-release] unsafe archive path {name} in {archive.name}")
             target = stage / name
