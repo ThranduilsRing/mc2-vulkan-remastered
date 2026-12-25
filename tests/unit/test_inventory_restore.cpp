@@ -66,6 +66,15 @@ TEST_CASE("inventory_restore/a pack spelling that differs still returns the stoc
     CHECK(d.index == 2);
 }
 
+TEST_CASE("inventory_restore/a pilot with no roster entry is named in the notice (1241)") {
+    ir::Report r;
+    CHECK(!ir::needsNotice(r));
+    r.pilots.push_back("Gone Pilot");
+    CHECK(ir::needsNotice(r));
+    CHECK(ir::noticeText(r).find("Gone Pilot") != std::string::npos);
+    CHECK(ir::rulesSwitchNotice("Parts changed.", true, ir::noticeText(r)).find("Gone Pilot") != std::string::npos);
+}
+
 TEST_CASE("inventory_restore/older entries without chassis or pack match by variant name") {
     const auto d = ir::decide({"", std::nullopt, "Mad Cat Prime", std::nullopt}, catalog());
     CHECK(d.kind == ir::Match::Exact);
