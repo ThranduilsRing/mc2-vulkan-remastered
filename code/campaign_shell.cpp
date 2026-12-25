@@ -234,7 +234,7 @@ public:
 	void render() override { render( 0, 0 ); }
 	void render( int, int ) override
 	{
-		if ( status != RUNNING || !place() ) return;
+		if ( ( status != RUNNING && !( status == NEXT && name_ == "result" ) ) || !place() ) return;   // a closed result page stays drawn behind the question of a lost mission
 		float w = 0, h = 0;
 		GuiRuntime::GetDisplaySize( w, h );
 		GuiRuntime::DrawUiRect( 0, 0, w, h, 0xff000000, true );

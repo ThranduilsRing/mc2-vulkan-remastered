@@ -12,7 +12,6 @@
 #include "team_internal.h"
 #include <algorithm>
 #include "save_archive.h"
-#include "objective_script_bridge.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 
 
@@ -149,16 +148,6 @@ void Team::addToRoster (MoverPtr mover) {
 		if (roster[i] == wid)
 			return;
 	roster[rosterSize++] = wid;
-	// MC1 scripts take the last unit of the player's force for the one that joins later (0103: `for z = 0 to numforce - 2` tests every other unit against the Raven).
-	// The bay's 'mechs are added after it, so a unit that waits for its script goes back to the end of the roster; else it is at distance 0 from itself and joins at once.
-	if (mover->isOnGUI() && objective_script_bridge::missionIsScriptHeld()) {
-		for (long i = rosterSize - 1; i > 0; i--) {
-			auto* before = static_cast<MoverPtr>(ObjectManager->getByWatchID(roster[i - 1]));
-			if (!before || before->isOnGUI() || before->getCommanderId() != mover->getCommanderId())
-				break;
-			std::swap(roster[i], roster[i - 1]);
-		}
-	}
 }
 
 //---------------------------------------------------------------------------
