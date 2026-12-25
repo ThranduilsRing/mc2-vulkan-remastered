@@ -3041,13 +3041,13 @@ GuiText {
     legacyComment = "over-limit reason line (runtime text; red)"
     role = "text"
     layer = "text"
-    rect = "56,1,200,15"
-    legacyLocalRect = "56,1,200,15"
+    rect = "146,541,456,54"
+    legacyLocalRect = "146,541,456,54"
     legacyRectSource = "xywh"
     uiPackage = "legacy_imgui"
     rectModel = "legacy_imgui.modern_rect_v1"
-    controlRect = "56,1,200,15"
-    textRect = "56,1,200,15"
+    controlRect = "146,541,456,54"
+    textRect = "146,541,456,54"
     textRectMode = "control_rect_fallback"
     textOffset = "0,0"
     visible = false
@@ -3058,7 +3058,7 @@ GuiText {
     italic = false
     textAlign = "left"
     textAnchor = "upper_left"
-    wrapText = false
+    wrapText = true
     colorArgb = "0xffff3030"
 }
 

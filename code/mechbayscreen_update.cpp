@@ -246,8 +246,10 @@ void MechBayScreen::update()
 	// Over the drop limit: the lance is never auto-trimmed. Red readout + reason, and NEXT is blocked until the player pares it down.
 	const bool overLimit = LogisticsData::instance->isOverDropLimit();
 	setDefsElementTextColor( "game.mcl_mb_layout.text.team_weight_readout", overLimit ? 0xffff3030u : 0xffc8e100u );
-	setDefsElementText( "game.mcl_mb_layout.text.weight_warning",
-		overLimit ? "OVER DROP LIMIT: REMOVE 'MECHS TO CONTINUE" : "" );
+	setDefsElementText( "game.mcl_mb_layout.text.weight_warning", overLimit
+		? std::format( "Team is {} tons too heavy. Remove a 'Mech or buy tonnage with +{} T.",
+			currentDropWeight - maxDropWeight, LogisticsData::instance->rules().dropWeightStep )
+		: std::string() );
 	getButton( MB_MSG_NEXT )->disable( overLimit );
 	setDefsElementDisabled( "game.mcl_mb_layout.button.next_button", overLimit );
 

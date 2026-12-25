@@ -676,8 +676,11 @@ void PilotReadyScreen::update()
 		if ( overLimit )
 			buttons[1].disable( 1 );
 		setDefsElementDisabled( "game.mcl_pr_layout.button.launch_button", overLimit );
-		setDefsElementText( "game.mcl_pr_layout.text.weight_warning",
-			overLimit ? "OVER DROP LIMIT: GO BACK AND REMOVE 'MECHS" : "" );
+		setDefsElementText( "game.mcl_pr_layout.text.weight_warning", overLimit
+			? std::format( "Team is {} tons too heavy. Remove a 'Mech or buy tonnage with +{} T.",
+				LogisticsData::instance->getCurrentDropWeight() - LogisticsData::instance->getMaxDropWeight(),
+				LogisticsData::instance->rules().dropWeightStep )
+			: std::string() );
 
 
 		if ( ( newSel == -1 && oldSel == -1 )|| !pIcons[curSel].getPilot())
