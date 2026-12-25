@@ -2629,6 +2629,23 @@ flags:
     owner: code
     doc: "TACTIC-WEIGHTS-A: load [Tactics] block from <missionName>_ai.fit into tacticWeights[]."
     verified: true
+  - name: MC2_TERRAIN_AMPLIFY
+    kind: Float
+    default: 0
+    rule: Prefix
+    owner: terrain
+    doc: "TERRAIN-AMPLIFY-LAB: erosion-like gullies on steep non-standable ground, added once at map load; 0 = off (identical picture), 1 = default."
+    range: {lo: 0, hi: 4, style: clamp}
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_TERRAIN_AMPLIFY_DUMP
+    kind: String
+    default: ""
+    rule: Prefix
+    owner: terrain
+    doc: "TERRAIN-AMPLIFY-LAB: folder; slope, curvature, flow, amp, detail maps are written there as PGM at map load."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_TERRAIN_CACHE
     kind: Int
     default: 1

@@ -174,6 +174,7 @@ float mv_waterRun(float2 w, float waterZ, float2 downhill) {
     return 1e4;
 }
 
+static float mv_fineConv = 0.0;   // TERRAIN-AMPLIFY-LAB: divergence of the fine gradient per 32 wu (+ convex ridge, - hollow); the four gradients are fetched anyway
 static float mv_macroGradientB = 0.0;
 static float2 mv_coarseGradient = float2(0.0);   // the 128 wu macro gradient before the fine-bake blend: the wide-scale slope (SHORELINE-SAND-1)
 float3 mv_smoothTerrainNormal(float2 worldXY) {
@@ -202,6 +203,7 @@ float3 mv_smoothTerrainNormal(float2 worldXY) {
             g01 = mv_fineGrad(i0 + int2(0, 1));
             g11 = mv_fineGrad(i0 + int2(1, 1));
         }
+        mv_fineConv = (g10.x - g00.x) - (g01.y - g00.y);
         float2 gF = lerp(lerp(g00, g10, f.x), lerp(g01, g11, f.x), f.y);
         gradient = lerp(gradient, gF, clamp(uT.visualDisplaceFar, 0.0, 1.0));
     }
@@ -512,6 +514,19 @@ void main([[vk::location(0)]] float3 worldPos,
     float materialSnow = materials.z;
     float4 materialW = float4(max(1.0 - materials.x - materials.y - materials.w, 0.0), materials.x, materials.y, materials.w);
     float3 baseNormal = mv_smoothTerrainNormal(v_worldPos.xy);
+    {   // TERRAIN-AMPLIFY-LAB (uT._csmPad1 > 0 only while MC2_TERRAIN_AMPLIFY is live): rock on steep convex ground, soil and grass in hollows. Only shifts the baked weights; their sum stays.
+        const float ampMat = asfloat(uT._csmPad1);
+        if (ampMat > 0.0 && TS_visualMode != 0) {
+            const float conv = clamp(mv_fineConv / 0.12, -1.0, 1.0);
+            const float steep = smoothstep(0.02, 0.20, 1.0 - baseNormal.z);
+            const float soil = materialW.y + materialW.z, k = ampMat * 0.6 * (1.0 - pureConcrete);
+            const float toRock = k * max(conv, 0.0) * steep * soil;
+            const float toSoil = k * max(-conv, 0.0) * materialW.x;
+            if (soil > 1e-4) materialW.yz *= 1.0 - toRock / soil;
+            materialW.x += toRock - toSoil;
+            materialW.yz += 0.5 * toSoil;
+        }
+    }
     float3 prelitBase = base;
     float delitShare = (1.0 - pureConcrete) * (1.0 - smoothstep(0.55, 0.85, abs(baseNormal.z)));
     if (!TS_authoredMaterialsOnly && TS_colormapReady != 0 &&

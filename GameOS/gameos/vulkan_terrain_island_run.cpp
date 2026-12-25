@@ -1,4 +1,5 @@
 #include "../../mclib/camera.h"  // LightingState before the terrain headers introduce Windows min/max macros.
+#include "Gates/own/MC2_TERRAIN_AMPLIFY.h"
 #include "Gates/own/MC2_TERRAIN_CLIFF_DISPLACE.h"
 #include "Gates/own/MC2_TERRAIN_CLIFF_DISPLACE_AMP.h"
 namespace graphics { void pump_loading_events(); }
@@ -1068,6 +1069,8 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     // 0 also when the rock height is not bound (fallback, pending upload, Low preset) or no dense mesh can draw (the POM share would drop).
     const float cliffAmp = target ? 0.0f : cliffDisplaceAmp(s, feed, common.concreteDetail);
     common._csmPad0 = std::bit_cast<int32_t>(cliffAmp);
+    // TERRAIN-AMPLIFY-LAB: _csmPad1 = the curvature material shift (float bits; 0 = off: the shader keeps the baked blend weights). Only while the visual height carries the erosion detail.
+    { const auto* fs = gos_TerrainFieldStore(); const float amplifyMat = (!target && fs && fs->amplifyActive()) ? std::min(static_cast<float>(mc2::gate::get<"MC2_TERRAIN_AMPLIFY">()), 1.5f) : 0.0f; common._csmPad1 = std::bit_cast<int32_t>(amplifyMat); }
     std::memcpy(uboSpan.ptr, &common, sizeof(common));
     // Resolve on the render owner, before record_terrain copies a deferred plan.
     // A miss uses generic immediately, even when readiness changes mid-compile.

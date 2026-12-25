@@ -21,8 +21,11 @@
 #include "../GameOS/gameos/terrain_field_store.h"
 #include "../GameOS/gameos/height_sig.h"
 #include "../GameOS/gameos/terrain_visual_smooth.h"
+#include "../GameOS/gameos/terrain_amplify.h"
 #include "../GameOS/gameos/load_scope.h"
 #include "move.h"
+#include "Gates/own/MC2_TERRAIN_AMPLIFY.h"
+#include "Gates/own/MC2_TERRAIN_AMPLIFY_DUMP.h"
 
 
 //---------------------------------------------------------------------------
@@ -859,6 +862,57 @@ void Terrain::reloadVisualHeightWithPassability(MissionMap* gm) {
 	mc2::fmt::print_out("[RAVINE_WEATHER v1] reload took {:.1f} ms\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
 	s_ravineCells = 0;
 	s_ravineBlocked.clear();
+}
+
+// TERRAIN-AMPLIFY-LAB (gate MC2_TERRAIN_AMPLIFY, default 0): erosion-like detail on the 4x visual height, once per load, after the relief keep-out is known.
+// Render-only: the gameplay heights are read, never written. A second call on the same bake (a save load that registers the props again) is a no-op.
+void Terrain::amplifyVisualHeight(const unsigned char* keepOut, int keepSide) {
+	ZoneScopedN("Terrain::amplifyVisualHeight");
+	static uint64_t s_doneVersion = 0;
+	auto* store = gos_TerrainFieldStore();
+	if (store) store->setAmplifyActive(false);
+	const float strength = mc2::gate::get<"MC2_TERRAIN_AMPLIFY">();
+	const int mapSide = static_cast<int>(realVerticesMapSide);
+	if (strength <= 0.0f || !store || !mapData || !keepOut || mapSide < 4) return;
+	const int V = store->visualSide();
+	if (V != (mapSide - 1) * 4 + 1 || store->visualHeight().size() < static_cast<size_t>(V) * V) return;
+	if (store->visualHeightVersion() == s_doneVersion) { store->setAmplifyActive(true); return; }
+	const auto t0 = std::chrono::steady_clock::now();
+	std::vector<float> fine(store->visualHeight().begin(), store->visualHeight().begin() + static_cast<size_t>(V) * V);
+	std::vector<float> mips(store->visualHeight().begin() + static_cast<size_t>(V) * V, store->visualHeight().end());
+	std::vector<float> coarse(static_cast<size_t>(mapSide) * mapSide);
+	const PostcompVertex* blks = mapData->getBlocks();
+	for (size_t i = 0; i < coarse.size(); ++i) coarse[i] = blks[i].elevation;
+	mc2terrain::amplify::Maps maps;
+	mc2terrain::amplify::Stats st;
+	if (!mc2terrain::amplify::apply(fine, V, coarse, mapSide, std::span<const uint8_t>(keepOut, static_cast<size_t>(keepSide) * keepSide), keepSide,
+	                                Terrain::waterElevation, mc2terrain::amplify::Params{}, strength, &maps, &st)) {
+		mc2::fmt::print_out("[TERRAIN_AMPLIFY v1] skipped: size mismatch (V={:d} mapSide={:d} keepSide={:d})\n", mc2::fmt::as_i32(V), mc2::fmt::as_i32(mapSide), mc2::fmt::as_i32(keepSide));
+		return;
+	}
+	const bool ok = store->setVisualHeight(fine.data(), V, mips.empty() ? nullptr : mips.data(), static_cast<int>(mips.size()));
+	if (!ok) return;
+	s_doneVersion = store->visualHeightVersion();
+	store->setAmplifyActive(true);
+	TerrainRuntime::setCpuVisualHeight(store->visualHeight().data(), V);   // units snap to the drawn ground (render-only)
+	const std::string dump = mc2::gate::str<"MC2_TERRAIN_AMPLIFY_DUMP">();
+	if (!dump.empty()) {   // the slope, curvature, flow, amplitude and detail maps as 8-bit PGM, for the pictures
+		const auto writePgm = [&](const char* name, const std::vector<float>& m, float lo, float hi) {
+			const std::string path = dump + "/" + name + ".pgm";
+			if (FILE* f = fopen(path.c_str(), "wb")) {
+				fprintf(f, "P5\n%d %d\n255\n", V, V);
+				std::vector<unsigned char> row(m.size());
+				for (size_t i = 0; i < m.size(); ++i) row[i] = static_cast<unsigned char>(std::clamp((m[i] - lo) / (hi - lo), 0.0f, 1.0f) * 255.0f);
+				fwrite(row.data(), 1, row.size(), f); fclose(f);
+			}
+		};
+		writePgm("slope", maps.slope, 0.0f, 1.2f); writePgm("curvature", maps.curvature, -0.004f, 0.004f);
+		writePgm("flow", maps.flow, 0.0f, 1.0f); writePgm("amp", maps.amp, 0.0f, 16.0f); writePgm("detail", maps.detail, -10.0f, 10.0f);
+	}
+	mc2::fmt::print_out("[TERRAIN_AMPLIFY v1] strength={:.2f} V={:d} active={:d} max|D|={:.2f}wu max|D| on standable={:.3f}wu at original samples={:.4f}wu in {:.1f} ms\n",
+		static_cast<double>(strength), mc2::fmt::as_i32(V), mc2::fmt::as_size(st.active), static_cast<double>(st.maxAbsDetail), static_cast<double>(st.maxAbsOnKeepOut),
+		static_cast<double>(st.maxAbsAtNodes), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+	fflush(stdout);
 }
 
 // LOD chunk: load the 4x visual heightfield bake when its gate is on.

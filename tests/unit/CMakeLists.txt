@@ -122,6 +122,7 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/mclib/cliff_decal_tuning.cpp  # the cliff wall's draw matrix, for test_angular_cull
     test_sim_tick_cut.cpp  # SIM-TICK-CUT: terrain tick list + occupied-cell collision walk match the legacy scans
     test_present_handoff.cpp
+    test_terrain_amplify.cpp  # TERRAIN-AMPLIFY-LAB: zero at the original samples and on standable ground, cap, determinism (header-only)
     test_terrain_cliff_dense_mesh.cpp  # TERRAIN-CLIFF-DISPLACE S1: dense cliff mesh counts, no T-junction, D = 2 fallback (header-only)
     test_terrain_record_cache.cpp  # H8 terrain-submit-cut: record cache (static camera 0 rebuilds, one dirty = one)
     test_present_mode_select.cpp  # VSync option to present mode: On is strict FIFO
