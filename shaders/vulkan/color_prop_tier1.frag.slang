@@ -506,8 +506,8 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         }
         // Mission SH already carries the night sky. A second fixed fill overwhelms
         // that dim ambient on lighter foliage, independently of the mission light.
-        if ((tlBits & 128) != 0 && foliage) {   // bit 128: plain leaf light, the ground's units (albedo * (sky + sun), no 1/pi): sky (bit 8192 hemisphere) * crown-depth openness; sun * shadow ray * (reflected + transmitted)
-            const float transShare = 0.3;   // the share of sunlight a leaf passes to the far side (Cycles reference leaf 0.3); the near side reflects the albedo
+        if ((tlBits & 128) != 0) {   // bit 128: plain leaf light, the ground's units (albedo * (sky + sun), no 1/pi): sky (bit 8192 hemisphere) * crown-depth openness; sun * shadow ray * (reflected + transmitted)
+            const float transShare = foliage ? 0.3 : 0.0;   // the share of sunlight a leaf passes to the far side (Cycles reference leaf 0.3); the near side reflects the albedo
             float c = dot(N, L);
             float3 sunC = propDecodeColor(vMaterialSun);
             float3 plainDirect = sunC * propNightDirectShare() * (max(c, 0.0) + transShare * max(-c, 0.0));

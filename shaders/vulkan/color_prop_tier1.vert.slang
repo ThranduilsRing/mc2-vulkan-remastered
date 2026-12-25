@@ -243,6 +243,10 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
         output.vTree.x = 1.0;
         output.vTree.z = (cC < 0.0) ? lerp(0.6, 1.0, smoothstep(0.35, 1.0, length(crown))) : 1.0;
         output.vTree.w = lerp(0.1, 1.0, trans);
+        if ((tlBits & 128) != 0) {   // bit 128 plain light: trunk and branches take the same sky openness as the leaves around them (open below the crown), and the shadow ray alone for the sun
+            output.vTree.x = (cC < 0.0) ? lerp(0.05, 0.5, smoothstep(0.35, 1.0, length(crown))) : 1.0;
+            output.vTree.z = 1.0; output.vTree.w = 1.0;
+        }
     }
     if (tree && (inst.flags & 4u) != 0u && !barkPart) {
         float3 crown = float3(input.a_position.x / canopy.y, (input.a_position.y - canopy.x) / abs(canopy.z), input.a_position.z / canopy.y);
