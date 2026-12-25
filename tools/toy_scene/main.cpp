@@ -1392,6 +1392,23 @@ int main(int argc, char** argv) {
         const auto vp = vpMc2 * mc2ToRenderMatrix;
         lighting.apply(*preset);
         const glm::vec3 lightDir(lighting.dir[0], lighting.dir[1], lighting.dir[2]);
+        if (std::getenv("MC2_TOY_CAMLOG")) {   // lane L: the exact frame for the path-traced truth: eye/target (MC2 z-up), sun, fov, tree placement and shapeToWorld
+            static bool once = false;
+            if (!once) {
+                once = true;
+                std::printf("[CAMLOG] eye=%.5f,%.5f,%.5f target=%.5f,%.5f,%.5f hfov=%.5f w=%d h=%d sun=%.6f,%.6f,%.6f\n", view.eye[0], view.eye[1], view.eye[2], camera.target[0], camera.target[1], camera.target[2], gHfov, int(gW), int(gH), lighting.dir[0], lighting.dir[1], lighting.dir[2]);
+                if (props[0].loaded) {
+                    std::printf("[CAMLOG] tree_pos_mc2=%.5f,%.5f,%.5f\n", props[0].position.x, props[0].position.y, props[0].position.z);
+                    for (int i = 0; i < props[0].shape->GetNumShapes() && i < 3; ++i) {
+                        const auto* leaf = props[0].shape->GetShapeRec(i);
+                        std::printf("[CAMLOG] shapeToWorld[%d]=", i);
+                        { const glm::mat4 m(leaf->shapeToWorld); for (int r = 0; r < 3; ++r) for (int c = 0; c < 4; ++c) std::printf("%.6f%s", m[c][r], (r == 2 && c == 3) ? "\n" : ","); }
+                    }
+                }
+                for (int r = 0; r < 4; ++r) std::printf("[CAMLOG] vpMc2row%d=%.7f,%.7f,%.7f,%.7f\n", r, vpMc2[0][r], vpMc2[1][r], vpMc2[2][r], vpMc2[3][r]);
+                std::fflush(stdout);
+            }
+        }
         gos_SetWorldToClipGL(vpRows);
         gos_SetTerrainCameraPos(view.eye[0], view.eye[1], view.eye[2]);
         if (auto* packets = RenderCore::framePackets().begin(g_mc2RenderFrame)) {
