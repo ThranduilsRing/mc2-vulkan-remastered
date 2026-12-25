@@ -1822,6 +1822,27 @@ void LogisticsVariantDialog::begin()
 
 
 	initVariantList();
+	if ( entryText().empty() )
+	{
+		const LogisticsMech* mech = LogisticsData::instance->getMechToModify();
+		std::string base = mech && mech->getVariant() ? mech->getVariant()->getName() : std::string();
+		int next = 2;
+		const size_t space = base.find_last_of( ' ' );
+		if ( space != std::string::npos && space + 1 < base.size() &&
+			std::all_of( base.begin() + static_cast<std::string::difference_type>( space + 1 ), base.end(), []( unsigned char c ) { return std::isdigit( c ) != 0; } ) )
+		{
+			next = std::atoi( base.c_str() + space + 1 ) + 1;
+			base.resize( space );
+		}
+		if ( !base.empty() )
+		{
+			std::string name;
+			do { name = base + " " + std::to_string( next++ ); }
+			while ( !LogisticsData::instance->canReplaceVariant( name.c_str() ) );
+			setEntryText( name );
+			selectedName = name;
+		}
+	}
 	status = RUNNING;
 	bPromptOverwrite = 0;
 	bDeletePrompt = 0;
