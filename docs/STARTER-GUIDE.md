@@ -68,6 +68,12 @@ missing its colormap; import that campaign again from its original install.
    vehicles and copters auto-receive a vehicle pilot (they don't consume a roster
    mech-pilot), so they don't block launch.
 
+**Joystick / HOTAS (experimental).** Options, CONTROLS page, row "JOYSTICK / HOTAS (EXPERIMENTAL)": switch it ON and
+bind turn, aim up/down, torso twist, throttle (a lever: back = stop, forward = full run) and the buttons by moving the
+axis or pressing the button. It adds to keyboard and mouse in pilot mode only (a hat on the stick twists the torso);
+set leg steering to Keys to turn the legs with the stick. We had no real stick, throttle or pedals to test with, only
+SDL's virtual devices: please report the device name and what went wrong.
+
 ---
 
 ## 6. What to expect

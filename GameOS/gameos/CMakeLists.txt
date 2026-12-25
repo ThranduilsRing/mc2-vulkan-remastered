@@ -103,6 +103,7 @@ set(SOURCES ${SOURCES}
     gos_font.cpp
     gos_input.cpp
     gos_gamepad.cpp
+    gos_joystick.cpp
     asset_scale.cpp
     gpu_driven_common.cpp
     gpu_cull_record.cpp

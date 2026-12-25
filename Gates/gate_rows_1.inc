@@ -72,6 +72,7 @@ L(Lead1, "MC2_IMGUI_DEMO", Bool, false, "code", "", "", verified),
 // history: docs/gate-history.md#MC2_IMGUI_INSPECTOR
 L(Lead0Kill, "MC2_IMGUI_INSPECTOR", Bool, true, "code", "", "ImGui inspector panel (GuiRuntime/EditorInspector.cpp).", registry(Feature, "MC2_FEATURE_IMGUI_INSPECTOR", 7, true) | verified),
 G("MC2_INPUT_SCRIPT", String, "", "code", "", "Player-path harness only: file of scripted input commands (click/key/wait) fed into the engine input state; inert when unset.", passthrough | verified),
+G("MC2_JOYSTICK_VIRTUAL", String, "", "code", "", "Test only: a virtual stick and game controller driven by frame (frame:j|g:a<n>=<v>, :b<n>=0|1, :x = unplug); turns the joystick row on.", verified),
 L(Presence, "MC2_JUMPJETS_ALL", Bool, false, "code", "", "", verified),
 L(Lead0Kill, "MC2_LAUNCHER_ENV_JSON", Bool, true, "gameos", "", "", verified),
 // LegacyLitMc2Frame (VEHICLE-NIGHT-LIT-1)

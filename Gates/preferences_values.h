@@ -45,6 +45,8 @@ struct Preferences {
     char gpuUuid[64]{};              // the graphics card the player picked, as its device UUID; empty = automatic (options.cfg GpuUuid, read at startup)
     char monitor[256]{};             // the display the window opens on, by name; empty = the primary display (options.cfg Monitor, read at startup)
     char gamepadBindings[512]{};     // gamepad action -> button changes ("FIRE1=X;VIEW=B", Gates/gamepad_bindings.h); empty = the defaults
+    long joystickOn = 0;             // 1 = the experimental joystick / HOTAS is read in pilot mode (options.cfg JoystickOn); 0 = no joystick is opened
+    char joystickBindings[512]{};    // joystick axis and button changes (gos_joystick.h formatBindings); empty = the defaults
     char insigniaFile[256]{};
     char unitName[10][256]{};
     char playerName[10][256]{};
