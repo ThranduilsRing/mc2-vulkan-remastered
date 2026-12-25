@@ -208,12 +208,13 @@ TEST_CASE("save fields: global map load retains active door link costs")
 	CHECK(fresh->doors_links[0][0][0].cost == 10);
 	CHECK(fresh->doors_links[0][1][0].cost == 10);
 	in.close();
-	for (int variant = 0; variant < 4; ++variant) {
+	for (int variant = 0; variant < 5; ++variant) {
 		writeMap([variant](auto doors, auto info, auto links) {
 			if (variant == 0) info[0].doorIndex = 3;
 			if (variant == 1) info[1].doorSide = 2;
 			if (variant == 2) doors[0].area[0] = 2;
 			if (variant == 3) links[0].doorIndex = 3;
+			if (variant == 4) { info[0].doorIndex = 1; doors[1].area[0] = 99; }
 		});
 		REQUIRE(in.open(guard.path.c_str()) == NO_ERR);
 		auto bad = std::make_unique<GlobalMap>();

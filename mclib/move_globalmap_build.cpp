@@ -544,7 +544,7 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 	const long doorLimit = numDoors + NUM_DOOR_OFFSETS;
 	for (long i = 0; i < numDoorInfos && !badDoorTable; i++) {
 		const DoorInfo& info = doorInfos[i];
-		if (info.doorIndex < 0 || info.doorIndex >= doorLimit || info.doorSide < 0 || info.doorSide > 1) {
+		if (info.doorIndex < 0 || info.doorIndex >= numDoors || info.doorSide < 0 || info.doorSide > 1) {
 			MC2_LOG(Io, Error, "move: global move map door info {} refers to door {} side {}; the map is not loaded",
 				static_cast<int>(i), static_cast<int>(info.doorIndex), static_cast<int>(info.doorSide));
 			badDoorTable = true;
