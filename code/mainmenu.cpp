@@ -361,7 +361,7 @@ void mc2::net::drawResultPage() {
     userInput->mouseOn();
     if (!began) {
         const auto row = [](const char* who, const SideTally& side) {
-            return std::format("{}: {} units, {} lost, {} destroyed", who, side.started, side.lost, side.destroyed);
+            return std::format("{}: {} {}, {} lost, {} destroyed", who, side.started, side.started == 1 ? "unit" : "units", side.lost, side.destroyed);
         };
         const char* result = page.outcome == Outcome::Won ? "Mission won" : page.outcome == Outcome::Lost ? "Mission lost" : "Draw";
         const std::string text = std::format("{}: {}, {}\n{}\n{}\n{}", page.mission, result, matchClock(page.stats.ticks),

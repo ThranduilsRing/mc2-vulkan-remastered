@@ -71,6 +71,9 @@ struct MatchStats {
 // Which movers the match started with: not one the mission places already disabled, and not a home unit that is still to link up
 // (shut down and off the GUI). Only these are counted, so a wreck on the map is no loss.
 constexpr bool startsInMatch(bool startDisabled, bool home, bool onGui) { return !startDisabled && (!home || onGui); }
+// The side of a started mover: a home unit its roster slot, a unit of a team that is the enemy of the home team side 2, any other
+// (allied, neutral such as mc2_24's rebels, no team) -1.
+constexpr int startSide(bool home, int slot, bool enemy) { return home ? slot : enemy ? 2 : -1; }
 // taken at the mission start; side as in MatchStats. removed: the mission freed it (a script's objectRemove, a flight off the map), with
 // removedDown = it was destroyed or disabled by then and removedKills = its pilot's kills; a freed mover can no longer be looked up.
 struct StartUnit { std::uint32_t watchId = 0; int side = -1; bool removed = false, removedDown = false; int removedKills = 0; };
@@ -100,7 +103,7 @@ struct ResultPage {
     bool visible = false, announced = false, continued = false, menuPending = false;
     Outcome outcome = Outcome::Draw;
     std::uint64_t tick = 0;   // the last step of the match
-    std::string mission;   // the title the lobby's map list shows
+    std::string mission;   // the mission title (MPLoadMap::getMapNameFromFile)
     MatchStats stats;
 };
 inline ResultPage resultPage;
