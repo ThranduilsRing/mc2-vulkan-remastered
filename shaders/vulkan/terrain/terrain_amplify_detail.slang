@@ -62,7 +62,7 @@ AmpGully ampGully(float2 wp, float3 baseN, float conv, float fpWu, float strengt
     g.lum = 0.0;
     const float2 g0 = baseN.xy / max(baseN.z, 0.05);
     const float slope = length(g0);
-    const float steep = smoothstep(0.15, 0.60, slope);
+    const float steep = smoothstep(0.15, 0.60, slope) * (0.55 + 0.45 * smoothstep(0.3, 1.0, slope));   // gentler on ordinary slopes, full on cliffs
     if (steep < 0.01 || strength <= 0.0) return g;
     float2 gc = g0;
     float cum = 0.0, prevA = 1.0, lumSum = 0.0;
@@ -82,7 +82,7 @@ AmpGully ampGully(float2 wp, float3 baseN, float conv, float fpWu, float strengt
         const float2 dgrad = perp * (dep[o] * dvdp * w);     // d(h)/d(across), the wave runs across the downhill direction
         gc -= dgrad;                                           // the next scale sees the channels already cut
         cum += h;
-        lumSum += (v - 0.5) * w * (o < 3 ? 1.0 : 0.6);
+        lumSum += (v - 0.62) * w * (o < 3 ? 1.0 : 0.6);
         prevA = dep[o];
     }
     g.dn = (gc - g0) * 0.7;
