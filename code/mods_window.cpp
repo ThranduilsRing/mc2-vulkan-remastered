@@ -224,7 +224,12 @@ void drawWindow() {
     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) { windowOpen = false; return; }
     windowDrawn = true;
     if (!loaded) reload();
-    ImGui::SetNextWindowSize(ImVec2(520 * uiScale, 380 * uiScale), ImGuiCond_FirstUseEver);
+    {   // a small game window: start inside it, not at the default (60,60) offset that pushes the right edge off screen
+        const auto* work = ImGui::GetMainViewport();
+        const float margin = 12 * uiScale;
+        ImGui::SetNextWindowPos(ImVec2(work->WorkPos.x + margin, work->WorkPos.y + margin), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(std::min(520 * uiScale, work->WorkSize.x - 2 * margin), std::min(380 * uiScale, work->WorkSize.y - 2 * margin)), ImGuiCond_FirstUseEver);
+    }
     ImGui::Begin("Mods", &windowOpen, ImGuiWindowFlags_NoSavedSettings);
     ImGui::TextWrapped("Choices apply the next time the game starts.");
 #ifdef _WIN32
