@@ -194,7 +194,7 @@ void MissionResults::end()
 		char name[256];
 		cLoadString( IDS_AUTOSAVE_NAME, name, 255 );
 		char fullName[256];
-		sprintf( fullName, name, pMissionName.c_str() );
+		snprintf( fullName, sizeof(fullName), name, pMissionName.c_str() );
 		// Another campaign or mod than the one in the existing file keeps that file and saves under its own suffix.
 		const auto readOwner = []( const std::string& saved ) {
 			mc2::AutosaveOwner owner;
