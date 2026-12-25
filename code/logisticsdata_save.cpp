@@ -1048,6 +1048,15 @@ void	LogisticsData::setMissionCompleted( )
 		{
 			const int i = missionInfo->linear().saveExtra ? roster - left : left - 1;   // MC2 turns the lance round after each mission
 			Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
+			if ( pMover->prizeWreck && pMover->getObjectType()->getObjectTypeClass() == BATTLEMECH_TYPE )
+			{
+				// MW4 prize: a whole, undamaged, pilotless mech of its variant, however wrecked; no keepDamage entry.
+				const char* vname = (static_cast<BattleMech*>(pMover))->variantName;
+				LogisticsVariant* pVar = getVariant( vname ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+				if ( pVar )
+					addMechToInventory( pVar, 0, static_cast<LogisticsPilot*>(nullptr) );
+				continue;
+			}
 			if (pMover->isOnGUI() && pMover->getObjectType()->getObjectTypeClass() == VEHICLE_TYPE &&
 				pMover->getCommanderId() == Commander::home->getId() && pMover->getMoveType() != MOVETYPE_AIR)
 				recoverDeployedVehicle(pMover->getTypeHandle(), !missionInfo->linear().vehiclesOnce && !pMover->isDestroyed() && !pMover->isDisabled(), ForceGroupCount);
