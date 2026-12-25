@@ -1125,8 +1125,9 @@ void prop_fill_pipeline(PropPipelineBuild& b, const PropPipelineRecipe& r, PropV
     b.ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
     b.ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     b.ds.depthTestEnable = VK_TRUE;
-    b.ds.depthWriteEnable = (core || fringe || opaqueColor) ? VK_FALSE : VK_TRUE;   // the fringe follows the core pass, which turned the write off
-    b.ds.depthCompareOp = (core || opaqueColor) ? VK_COMPARE_OP_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL;
+    static const bool labNoPrepass = std::getenv("MC2_LAB_CORE_NOPREPASS") != nullptr;   // foliage-lab experiment: core colour pass depth-tests and writes itself
+    b.ds.depthWriteEnable = ((core && !labNoPrepass) || fringe || opaqueColor) ? VK_FALSE : VK_TRUE;   // the fringe follows the core pass, which turned the write off
+    b.ds.depthCompareOp = ((core && !labNoPrepass) || opaqueColor) ? VK_COMPARE_OP_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL;
     const VkColorComponentFlags all = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     for (auto& a : b.cba) { a.blendEnable = VK_FALSE; a.colorWriteMask = all; }
     if (!r.haveId) b.cba[2].colorWriteMask = 0;
@@ -2124,7 +2125,8 @@ static bool record_props_cmds(const PropRecPlan& plan, VkCommandBuffer cb) {
     }
     {
         MC2_VK_GPU_SCOPE(coreScope, cb, plan.embedded ? "VKIsl.Props.Refl.Core" : "VKIsl.Props.Core");
-        if (plan.depthPipe) {   // depth pre-pass over both core lists, then the colour pass below shades only the surviving fragment
+        static const bool labNoPrepassRec = std::getenv("MC2_LAB_CORE_NOPREPASS") != nullptr;
+        if (plan.depthPipe && !labNoPrepassRec) {   // depth pre-pass over both core lists, then the colour pass below shades only the surviving fragment
             MC2_VK_GPU_SCOPE(depthScope, cb, "VKIsl.Props.Core.Depth");
             for (uint32_t d = 0; d < 2; ++d) drawList(d ? plan.depthDblPipe : plan.depthPipe, plan.listStart[kListCore + d], plan.counts[kListCore + d], kListCore + d);
         }
