@@ -55,6 +55,8 @@ class MissionResults
 		std::unique_ptr<SalvageMechScreen>		pSalvageScreen;
 		std::unique_ptr<PilotReviewScreen>		pPilotScreen;
 		std::unique_ptr<LogisticsScreen>		pShellScreen;	// the campaign's own result page, shown before ours (campaign_shell.h)
+		std::unique_ptr<LogisticsScreen>		pageBehind;		// a lost mission's page, kept drawn under the "Try again or go on" question until end()
+		bool					lostPage = false;
 		int						shellFrames = 0;	// soak: frames the result page has been up
 		MPStats					mpStats;
 		bool					bDone;
