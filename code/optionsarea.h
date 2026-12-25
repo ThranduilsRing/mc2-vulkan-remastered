@@ -135,7 +135,7 @@ private:
 	bool accessPage = false;     // ACCESSIBILITY page (ACCESS-07..11 rows, gfxpanel Section::AccessVisual / AccessControls); never both pages
 	aDropList		resolutionList;
 	aDropList		cardList;
-	bool			bExpanded;
+	bool			bExpanded = false;
 
     std::unique_ptr<ResModes[]> resolutionModes;
     std::unique_ptr<std::unique_ptr<char[]>[]> resolutionModesStr;
