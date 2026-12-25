@@ -1936,7 +1936,6 @@ const char* MissionBegin::update()
 
 		if ( pCurScreen->getStatus() == LogisticsScreen::GOTOSPLASH || ( MPlayer && MPlayer->hostLeft ) )
 		{
-			pCurScreen->end();
 			beginSplash();
 			if ( MPlayer &&  MPlayer->hostLeft )
 			{
