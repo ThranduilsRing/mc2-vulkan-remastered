@@ -474,8 +474,9 @@ long Mech3DAppearance::update (bool animate)
 			? gpu_cull::readback_isActorVisibleLagged(static_cast<uint32_t>(actorHandle_))
 			: inView;
 		// 649c: a body off the view whose swept shadow meets it, or hidden by the cockpit eye, still casts: keep its pose fresh.
-		if ((turn < 3) || mechBodyDraw(gpuVis, true, false, cockpitHidden, shadowInView).pose || (unitAnim().currentGestureId == GestureJump))
-			updateGeometry();
+		const MechBodyDraw bodyDraw = mechBodyDraw(gpuVis, true, false, cockpitHidden, shadowInView);
+		if ((turn < 3) || bodyDraw.pose || (unitAnim().currentGestureId == GestureJump))
+			updateGeometry((turn < 3) || gpuVis || cockpitHidden || (unitAnim().currentGestureId == GestureJump));
 
 		// Slice B1: refresh per-actor LightsData UBO slot index for the
 		// GPU mech batcher path. Mirrors bdactor.cpp pattern. No-op

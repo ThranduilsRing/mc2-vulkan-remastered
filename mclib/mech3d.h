@@ -681,7 +681,7 @@ class Mech3DAppearance: public ObjectAppearance
 
 		virtual void updateFootprints (void);
 
-		virtual void updateGeometry (void);
+		virtual void updateGeometry (bool effects = true);
 		void tickImportedAnimation(bool advanceClock, bool preview);
 
 		// Poses the node hierarchy (gesture frame, torso twist) for a mech updateGeometry skipped as off screen. WHY: the
