@@ -214,7 +214,11 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
         forestSky = pow(1.0 - lerp(bake.y, bake.z, smoothstep(0.3, 1.0, hn)), 3.0); // contrast: deep interior falls off fast
     }
     // A trunk under its canopy still sees open sky between the crowns and bounce from the ground: never black in daylight.
-    if (tree && (inst.flags & 4u) == 0u) { forestSky = max(forestSky, 0.4); forestSun = max(forestSun, 0.2); }
+    const int tlBits = int(uFrame.sway.z + 0.5) & 255;   // FOLIAGE-LIGHT lab (MC2_TREE_LIGHT low byte); 0 = unchanged
+    if (tree && (inst.flags & 4u) == 0u) {
+        forestSky = max(forestSky, 0.4); forestSun = max(forestSun, 0.2);
+        if ((tlBits & 4) != 0) { forestSky = 1.0; forestSun = 0.6; }   // trunk fill: a trunk sees the open sky like the ground beside it
+    }
     output.vTree.z = forestSky;
     output.vTree.w = forestSun;
     // Root plate and flare (any geometry in the lowest ~5% of the tree; the stock ground plate rides the leaf packet) take the terrain
@@ -228,10 +232,23 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
     if (tree && (inst.flags & 4u) != 0u) {
         float3 crown = float3(input.a_position.x / canopy.y, (input.a_position.y - canopy.x) / abs(canopy.z), input.a_position.z / canopy.y);
         if (dot(crown,crown) > 1e-6) {
-            localNormal = normalize(lerp(normalize(input.a_normal), normalize(crown), 0.7));
-            backNormal = normalize(lerp(-normalize(input.a_normal), normalize(crown), 0.7));
+            const float sphereW = (tlBits & 1) != 0 ? 0.25 : 0.7;   // bit 1: the leaf's own normal leads, the crown ball only tilts it
+            localNormal = normalize(lerp(normalize(input.a_normal), normalize(crown), sphereW));
+            backNormal = normalize(lerp(-normalize(input.a_normal), normalize(crown), sphereW));
         }
         output.vTree.x = lerp(0.65, 1.0, clamp(0.5 + sign(canopy.z) * (input.a_position.y - canopy.x) / (2.0 * abs(canopy.z)), 0.0, 1.0));
+        if ((tlBits & 2) != 0) {
+            // Crown volume light: the crown is a leaf-filled ellipsoid. Sun reaching a leaf falls off with the path through leaves toward the sun;
+            // sky reaching it falls off from the rim to the core. Replaces the one-line-per-tree sun bake inside the crown.
+            float3 Lw = normalize(mul(oneSunAuthFromLive(), uEnv.sunDirLive.xyz));
+            float3 Ll = normalize(mul(renderToMc2(Lw), (float3x3)inst.modelMatrix));
+            float3 dq = float3(Ll.x / canopy.y, Ll.y / abs(canopy.z), Ll.z / canopy.y);
+            float cA = dot(dq, dq), cB = dot(crown, dq), cC = dot(crown, crown) - 1.0;
+            float trans = 1.0;
+            if (cC < 0.0) trans = exp(-1.5 * max((-cB + sqrt(max(cB * cB - cA * cC, 0.0))) / cA, 0.0) / canopy.y);
+            output.vTree.w = lerp(0.03, 1.0, trans);
+            output.vTree.x *= lerp(0.3, 1.0, smoothstep(0.35, 1.0, length(crown)));
+        }
     }
     // Single-level stock-leaf sway; trunk and baked shadows remain fixed.
     if (tree && (inst.flags & 4u) != 0u) {
@@ -358,6 +375,14 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
     float3 linearLight = surfaceDecodeSrgb(seed) * propDirFactor
         + incidentLight(max(iblTerm, float3(0.0)) * forestSky, surfaceDecodeSrgb(sunTerm) * output.vTree.w * propNightSunWeight(ndl, nMC2), float3(1), 1.0) / 3.14159265
         + surfaceDecodeSrgb(inst.aRGBHighlight.rgb);
+    if ((int(uFrame.sway.z + 0.5) & 16) != 0) {
+        // Ground bounce (lab, bit 16): light reflected by the ground reaches down- and side-facing surfaces. Constant olive ground, lit by sky and (day) the sun.
+        float3 shUp[9];
+        for (int i = 0; i < 9; ++i) shUp[i] = uEnv.shDiffuse[i].xyz;
+        float3 groundIrr = max(evalShL2(float3(0.0, 1.0, 0.0), shUp), float3(0.0)) * uFrame.iblShStrength
+                         + surfaceDecodeSrgb(sunTerm) * max(L.z, 0.0) * 0.5 * (1.0 - uEnv.nightState.z);
+        linearLight += float3(0.22, 0.21, 0.11) * groundIrr * (0.5 - 0.5 * nMC2.z) * 0.5 / 3.14159265;
+    }
     if (side == 0) output.vArgb = surfaceEncodeSrgb(linearLight);
     else output.vBackArgb = surfaceEncodeSrgb(linearLight);
     }
