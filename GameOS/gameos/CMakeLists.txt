@@ -13,8 +13,7 @@ endif()
 
 set(SOURCES ${SOURCES}
     gameos.cpp
-    gameos_graphics.cpp
-    gameos_graphics_draw.cpp
+    gameos_graphics.cpp gameos_graphics_draw.cpp
     gameos_graphics_water.cpp
     gameos_graphics_bridge.cpp
     gameos_graphics_tparams.cpp
@@ -32,13 +31,9 @@ set(SOURCES ${SOURCES}
     shadow_mask_asset.cpp
     terrain_surface_cook.cpp
     gameos_graphics_params.cpp
-    gameos_res.cpp
-    MC2Strings.cpp
-    gameos_fileio.cpp
-    gameos_input.cpp
-    gameos_debugging.cpp
-    gameos_sound.cpp
-    gos_render.cpp
+    gameos_res.cpp MC2Strings.cpp
+    # Files, input state, stop/pause/spew and the error handler, sound, then the window and render context.
+    gameos_fileio.cpp gameos_input.cpp gameos_debugging.cpp gameos_sound.cpp gos_render.cpp
     render_frame_driver.cpp
     gos_hdri.cpp
     gos_postprocess.cpp
@@ -133,12 +128,10 @@ set(SOURCES ${SOURCES}
     # VK-P13-SELECTOR-1 / T1: top-level MC2_RENDER_BACKEND selector (GL-safe; no
     # Vulkan headers, always compiled -- inert on =gl/unset, byte-identical).
     render_backend_select.cpp
-
-    utils/color_utils.cpp
-    utils/Image.cpp
+    # Colour, image, vector and clock helpers.
+    utils/color_utils.cpp utils/Image.cpp
     "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/ImageDecode.cpp"
-    utils/vec.cpp
-    utils/timing.cpp
+    utils/vec.cpp utils/timing.cpp
     ${CMAKE_SOURCE_DIR}/3rdparty/tinyexr/miniz.c
     mc2_hitch_trace.cpp
     )

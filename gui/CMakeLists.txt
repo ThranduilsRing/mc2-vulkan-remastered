@@ -1,16 +1,10 @@
 cmake_minimum_required(VERSION 3.10)
-
 add_library(gui
     ${SOURCES}
-    aanim.cpp
-    abutton.cpp
-    aedit.cpp
-    afont.cpp
-    alistbox.cpp
-    alistbox_dropdown.cpp
-    ascroll.cpp
-    asystem.cpp
-    logisticsscreen.cpp
+    # aanimobject.cpp is missing on purpose: only mc2 needs it and compiles it itself.
+    aanim.cpp abutton.cpp aedit.cpp afont.cpp
+    alistbox.cpp alistbox_dropdown.cpp ascroll.cpp
+    asystem.cpp logisticsscreen.cpp
     UiDefs.cpp
     UiDefs_draw.cpp
     UiDefs_element.cpp
