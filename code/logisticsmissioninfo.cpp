@@ -458,6 +458,21 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 	// set the current mission group
 	file.readIdLong( "Group", currentStage );
 
+	// A campaign with its own save block can be rebuilt with other groups: the save's group number and its lists of won missions would then
+	// name the wrong ones, or a stage past the last would count as a finished campaign. The picked mission of the save must be one of its
+	// group's missions; a finished campaign names none.
+	if ( linearRules.saveExtra && !isHomeCampaign() )
+	{
+		const std::string picked = objective_text::readPlain( file, "MissionFileName", 1023 ).value_or( std::string() );
+		const bool inGroup = currentStage >= 0 && currentStage < groupCount &&
+			std::ranges::any_of( groups[currentStage].infos, [&]( const auto& info ) { return mc2::str::iequals( info->fileName, picked ); } );
+		if ( !picked.empty() && !inGroup )
+		{
+			MC2_LOG(Io, Warn, "campaign save: group {} does not hold its mission {} in this campaign file; the save is from an older layout of the campaign and is not loaded", currentStage, picked);
+			return std::unexpected( CAMPAIGN_SAVE_OTHER_LAYOUT );
+		}
+	}
+
 	finishedAtLoad = currentStage >= groupCount;
 	currentStage = std::clamp( currentStage, 0L, groupCount - 1 );
 

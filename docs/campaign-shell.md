@@ -39,6 +39,8 @@ With `b SaveExtra = TRUE` it may also say `b Damage`, `b Wounds`, `b Stock` = TR
 
 Only `SaveExtra` changes the save: one block `[CampaignExtra]` (code/campaign_extra.h). Without it the save is what it always was. A missing or damaged block
 never refuses a load. A game older than this drops the block when it saves again: then units are whole and pilots well. Say so in the mod's own text.
+A campaign with `SaveExtra` that is rebuilt with other groups refuses the saves of its older layout, with a message: the save's picked mission (`MissionFileName`)
+must be one of the missions of the save's group, else nothing is loaded (a finished campaign names none).
 
 More on vehicles: A purchase file may list vehicle files in `[Mechs]` too; the campaign then sells them whatever the player's rules say.
 
