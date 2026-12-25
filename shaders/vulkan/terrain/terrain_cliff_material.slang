@@ -222,7 +222,10 @@ void crApply(float3 macroN, float3 wpDx, float3 wpDy, float3 planeLod, float blo
     }
     float tl = dot(tone, float3(0.299, 0.587, 0.114));
     tone = lerp(lerp(float3(tl), tone, 0.6), float3(uT.tintRockR, uT.tintRockG, uT.tintRockB) * (tl / max(dot(float3(uT.tintRockR, uT.tintRockG, uT.tintRockB), float3(0.299, 0.587, 0.114)), 0.05)), 0.3) * 0.85;
-    float3 rock = tone * (ah * 2.0) * lerp(1.0, ao, 0.8);
+    // inside a stored sheet the geometry already holds the large cracks and ledges: the scan keeps its fine grain and colour, not its big drawn crack pattern
+    const float sk = 0.65 * sheet;
+    ah = lerp(ah, float3(0.5), sk); tilt *= (1.0 - sk);
+    float3 rock = tone * (ah * 2.0) * lerp(1.0, ao, 0.8 * (1.0 - sk));
     baseColor = lerp(baseColor, rock, m);
     N = normalize(lerp(N, normalize(macroN + tilt * uT.normalCliffStrength), m));
 }
