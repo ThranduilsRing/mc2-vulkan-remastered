@@ -1589,16 +1589,23 @@ static std::vector<uint32_t> invalidateSunChunks(State& s, float halfMap, uint32
     for (uint32_t chunk = 0; chunk < side * side; ++chunk) {
         const float x = (chunk % side) * chunkWorld - halfMap;
         const float y = halfMap - (chunk / side) * chunkWorld;
-        const bool affected = std::any_of(changed.begin(), changed.end(), [&](const SunCaster& caster) {
+        auto touches = [&](const SunCaster& caster) {
             const auto& b = caster.bounds;
             return b[0] <= x + chunkWorld + kSunCasterReach && b[2] >= x - kSunCasterReach &&
                    b[1] <= y + kSunCasterReach && b[3] >= y - chunkWorld - kSunCasterReach;
-        });
+        };
+        const bool affected = std::any_of(changed.begin(), changed.end(), touches);
         if (!affected) continue;
-        if (bake.ready[chunk] || (chunk < bake.shareHave.size() && bake.shareHave[chunk])) clear.push_back(chunk);
+        // FOLIAGE-LAB S: only a changed TREE drops the stored leaf share of the chunk (a moved rock or a wreck leaves it)
+        const bool treeChanged = !bake.shareTrust && std::any_of(changed.begin(), changed.end(), [&](const SunCaster& caster) {
+            return (caster.instance.mask & kMaskTree) != 0 && touches(caster);
+        });
+        if (bake.ready[chunk]) clear.push_back(chunk);
         bake.ready[chunk] = 0;
-        if (chunk < bake.shareHave.size() && !bake.shareTrust) bake.shareHave[chunk] = 0;   // FOLIAGE-LAB S: a changed tree traces its area again
-        if (!bake.shareTrust) bake.shareSaved = false;
+        if (treeChanged && chunk < bake.shareHave.size()) {   // a changed tree traces its area again
+            bake.shareHave[chunk] = 0;
+            bake.shareSaved = false;
+        }
         if (chunk == active && bake.firstGroup) {
             bake.firstGroup = 0;
             bake.next = (bake.next + 1) % bake.order.size();
@@ -1927,8 +1934,10 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     const uint32_t groups = std::min(kSunChunkGroups - bake.firstGroup, missionReady ? (mc2::gate::get<"MC2_TREE_STORED_SHADOW">() ? 32u : kSunMissionGroups) : kSunLoadGroups);
     const auto clear = sceneChanged ? invalidateSunChunks(s, feed.halfMap, side) : std::vector<uint32_t>{};
     if (sceneChanged) bake.shareTrust = false;
+    const bool shareGateNow = mc2::gate::get<"MC2_TREE_STORED_SHADOW">();
     std::vector<uint32_t> clearShare;   // the cleared chunks whose stored share is gone too
-    for (uint32_t chunk : clear) if (bake.shareHave[chunk] == 0) clearShare.push_back(chunk);
+    if (sceneChanged && shareGateNow)
+        for (uint32_t chunk = 0; chunk < count; ++chunk) if (bake.shareHave[chunk] == 0) clearShare.push_back(chunk);
     if (row) row->cleared = clear.size();
     if (!bake.firstGroup) {   // between chunks: the camera may have moved on, so the nearest unbaked chunk goes first
         const float chunkWorld = kSunChunkQuads * 128.0f;
@@ -1991,8 +2000,11 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
             if (chunk == push.chunk && chunkReady) continue;
             const uint32_t dirty = 0;
             vkCmdUpdateBuffer(cb, buffer, sizeof(uint32_t) * (kSunHeaderWords + chunk), sizeof(dirty), &dirty);
-            if (shareGate && std::find(clearShare.begin(), clearShare.end(), chunk) != clearShare.end())
-                vkCmdUpdateBuffer(cb, buffer, sizeof(uint32_t) * (shareFlagWord + chunk), sizeof(dirty), &dirty);
+        }
+        for (uint32_t chunk : clearShare) {   // a chunk whose stored share is dropped (never the one finishing now: its flag is set below)
+            if (chunk == push.chunk && chunkReady) continue;
+            const uint32_t dirty = 0;
+            vkCmdUpdateBuffer(cb, buffer, sizeof(uint32_t) * (shareFlagWord + chunk), sizeof(dirty), &dirty);
         }
         infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
