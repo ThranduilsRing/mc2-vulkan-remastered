@@ -571,7 +571,7 @@ def _scan_tar(path: Path, violations: list[str], allowed) -> None:
                     continue
                 peek = _Head(stream)
                 violations.extend(_scan_member(name, peek, trees))
-                if peek.head == b"\x7fELF" and name not in LINUX_ELF_ALLOWED and not LINUX_LIB_ALLOWED.fullmatch(name):
+                if peek.head == b"\x7fELF" and name not in LINUX_ELF_ALLOWED and not (LINUX_LIB_ALLOWED.fullmatch(name) and "macos" not in path.name):
                     violations.append(f"{name}: unapproved ELF executable")
                 if peek.head in MACHO_MAGICS and name not in MACHO_ALLOWED and not (name.startswith("lib/") and name.endswith(".dylib")):
                     violations.append(f"{name}: unapproved Mach-O executable")

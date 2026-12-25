@@ -30,9 +30,20 @@ busy="$game/.mc2-base-unfinished"      # there while the base zips are unpacked:
 # What is still to do. A 0.1.4 install has the stock pak and no stamp: it needs the update only.
 data_ok= engine_ok= need_base=1
 [ -f "$game/paks/stock.mc2pak" ] && [ ! -e "$busy" ] && need_base=
-[ -z "$need_base" ] && [ "$(cat "$game/.mc2-data" 2>/dev/null)" = "$update" ] && data_ok=1
+[ -z "$need_base" ] && [ "$(sed -n 1p "$game/.mc2-data" 2>/dev/null)" = "$update" ] && data_ok=1
 cmp -s "$engine/PACKAGE.txt" "$game/.mc2-engine" && engine_ok=1
+# Line 2 of .mc2-data says the campaign zips are unpacked. Campaign zips downloaded later are found and unpacked on a later run.
+camp_have= camp_dir=
+[ "$(sed -n 2p "$game/.mc2-data" 2>/dev/null)" = campaigns ] && camp_have=1
+# Safari unpacks a downloaded zip by itself, so a folder of the same name counts too.
+has() { [ -f "$1/$2.zip" ] || [ -d "$1/$2" ]; }
+try_camp() { [ -n "$camp_dir" ] || { has "$1" mc2-campaigns-pt1 && has "$1" mc2-campaigns-pt2 && has "$1" "$update" && camp_dir=$1; }; return 0; }
+if [ -n "$data_ok" ] && [ -z "$camp_have" ]; then
+    if [ -n "$zips" ]; then try_camp "$zips"
+    else for d in "$PWD" "$engine" "$(dirname -- "$engine")" "$HOME/Downloads"; do try_camp "$d"; done; fi
+fi
 if [ -n "$check" ] && [ -n "$data_ok" ]; then
+    [ -z "$camp_dir" ] || { say "the campaign data is ready to install"; exit 1; }
     [ -n "$engine_ok" ] && exit 0
     say "the program files are to be updated"; exit 1
 fi
@@ -46,8 +57,6 @@ stock_014() {
     return 1
 }
 
-# Safari unpacks a downloaded zip by itself, so a folder of the same name counts too.
-has() { [ -f "$1/$2.zip" ] || [ -d "$1/$2" ]; }
 needed=$update
 [ -n "$need_base" ] && needed="$base $update"
 missing_in() { for z in $needed; do has "$1" "$z" || printf '%s.zip\n' "$z"; done; }
@@ -105,13 +114,26 @@ if [ -z "$data_ok" ]; then
     fi
     [ -z "$more" ] || for z in $campaigns; do unpack "$z"; done
     unpack "$update"                               # last: it replaces files of the zips above
+    [ -z "$more" ] || camp_have=1
     printf '%s\n' "$update" > "$game/.mc2-data"
+    [ -z "$camp_have" ] || printf 'campaigns\n' >> "$game/.mc2-data"
+fi
+
+# Campaign zips that came after the first install: unpack them, then the update again (it replaces files of the campaigns).
+if [ -n "$camp_dir" ]; then
+    command -v unzip >/dev/null 2>&1 || die "the program unzip is missing; install it with your package manager."
+    free=$(df -Pk "$game" | awk 'NR==2 {print int($4 / 1048576)}')
+    [ "$free" -ge 8 ] || die "about 8 GB free are needed in $game; there are $free GB."
+    zips=$camp_dir
+    for z in $campaigns; do unpack "$z"; done
+    unpack "$update"
+    printf '%s\ncampaigns\n' "$update" > "$game/.mc2-data"
 fi
 
 if [ "$game" != "$engine" ] && [ -z "$engine_ok" ]; then
     say "Copying the program ..."
     # Program and shaders belong together: drop the old ones, never write into a running program.
-    rm -f "$game/mc2" "$game/crashpad_handler" "$game/run-mc2" "$game/.mc2-engine" "$game"/shaders/vulkan/*.spv
+    rm -f "$game/mc2" "$game/crashpad_handler" "$game/run-mc2" "$game/.mc2-engine" "$game"/shaders/vulkan/*.spv "$game"/lib/*
     mkdir -p "$game/.mc2-factory"
     for item in "$engine"/* "$engine"/.[!.]*; do
         [ -e "$item" ] || continue
