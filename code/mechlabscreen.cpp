@@ -39,6 +39,10 @@ static bool cheatInfiniteMoney() { const bool on = mc2::rules::campaignToggle("@
 #include "mc2fmt.h"
 #include "mc2str.h"
 #include "component_rules.h"
+#include "campaign_choices.h"
+#include "../mclib/campaign_mod_catalogue.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
+#include <filesystem>
 #include "mechlab_loc_layout.h"
 #include "canon_variants.h"
 #include "logistics_ui_guards.h"
@@ -133,6 +137,35 @@ static void showComponentRefusal(const LogisticsVariant* variant, const Logistic
 		showDropRefusal( std::format( "Too hot: this 'Mech can cool {}, needs {}.", variant->getMaxHeat(), variant->getHeat() + component->getHeat() ) );
 	else
 		showDropRefusal( mc2::components::placementRefusal( why ) );
+}
+static bool vanillaStockCampaign()
+{
+	if ( !LogisticsData::instance || !PlayerFrontEnd::activeModId().empty() )
+		return false;
+	mc2::choices::Campaign campaign;
+	campaign.addons = mc2::mods::catalogue( "mods" );
+	campaign.base.ai = mc2::rules::newCampaignDefaults( true ).ai;
+	for ( const char* id : { "bt2018_mechs", "mw5-vehicles", "mw5_mechs" } )
+		if ( std::error_code ec; std::filesystem::exists( std::filesystem::path( "mods" ) / id / "mod.json", ec ) )
+			campaign.autoPacks.emplace_back( id );
+	return mc2::choices::isVanilla( campaign, LogisticsData::instance->rules() );
+}
+static int stripWeaponsKeepingElectronics( LogisticsVariant* variant )
+{
+	int removed = 0;
+	for ( bool progress = true; progress; )
+	{
+		progress = false;
+		long ids[128], xs[128], ys[128], count = 128;
+		if ( variant->getComponentsWithLocation( count, ids, xs, ys ) != 0 ) break;
+		for ( long i = count - 1; i >= 0; --i )
+		{
+			LogisticsComponent* c = LogisticsData::instance->getComponent( static_cast<int>( ids[i] ) ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+			if ( !c || c->getType() == COMPONENT_FORM_BULK || c->isElectronics() ) continue;
+			if ( variant->removeComponent( xs[i], ys[i] ).has_value() ) { ++removed; progress = true; }
+		}
+	}
+	return removed;
 }
 
 MechLabScreen* MechLabScreen::s_instance = nullptr;
@@ -410,6 +443,7 @@ namespace { void locResetViewState(); }   // MECHLAB-LOC-1: defined with the loc
 
 void MechLabScreen::begin()
 {
+	fixedElectronics_ = vanillaStockCampaign();
 	pInspectedComponent = pSelectedComponent = pDragComponent = pCurComponent = nullptr;  // the last visit's parts may be gone with the catalog
 	locResetViewState();
 	dropRefusalTime = 0.f;
@@ -1139,9 +1173,12 @@ void MechLabScreen::updateDiagramInput()
 
 			if ( i != -1 && j != -1 )
 			{
-				LogisticsComponent* pComp = pVariant->getCompAtLocation(i, j, selI, selJ ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
-				if ( pComp )
+				long rx = -1, ry = -1;
+				LogisticsComponent* pComp = pVariant->getCompAtLocation(i, j, rx, ry ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+				if ( pComp && !fixedPart( pComp ) )
 				{
+					selI = rx;
+					selJ = ry;
 					if ( canRemoveComponent( pComp ) )
 					{
 						componentListBox.SelectItem( -1 );
@@ -1155,8 +1192,12 @@ void MechLabScreen::updateDiagramInput()
 					else
 						refuseRemoval();
 				}
-				else
+				else if ( !pComp )
+				{
+					selI = rx;
+					selJ = ry;
 					pSelectedComponent = nullptr;
+				}
 			}
 
 		}
@@ -1167,11 +1208,12 @@ void MechLabScreen::updateDiagramInput()
 
 			if ( tmpI != -1 && tmpJ != -1 )
 			{
-				selI = tmpI;
-				selJ = tmpJ;
-				LogisticsComponent* pComp = pVariant->getCompAtLocation(tmpI, tmpJ, selI, selJ ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
-				if ( pComp )
+				long rx = -1, ry = -1;
+				LogisticsComponent* pComp = pVariant->getCompAtLocation(tmpI, tmpJ, rx, ry ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+				if ( pComp && !fixedPart( pComp ) )
 				{
+					selI = rx;
+					selJ = ry;
 					if ( canRemoveComponent( pComp ) )
 					{
 						removeComponent( selI, selJ );
@@ -1181,6 +1223,11 @@ void MechLabScreen::updateDiagramInput()
 					}
 					else
 						refuseRemoval();
+				}
+				else if ( !pComp )
+				{
+					selI = rx;
+					selJ = ry;
 				}
 			}
 		
@@ -1192,15 +1239,21 @@ void MechLabScreen::updateDiagramInput()
 
 			if ( tmpI != -1 && tmpJ != -1 )
 			{
-				selI = tmpI;
-				selJ = tmpJ;
-				LogisticsComponent* pComp = pVariant->getCompAtLocation(tmpI, tmpJ, selI, selJ ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
-				if ( pComp )
+				long rx = -1, ry = -1;
+				LogisticsComponent* pComp = pVariant->getCompAtLocation(tmpI, tmpJ, rx, ry ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+				if ( pComp && !fixedPart( pComp ) )
 				{
+					selI = rx;
+					selJ = ry;
 					pSelectedComponent = pComp;
 					setComponent( pComp );
 					soundSystem->playDigitalSample( LOG_SELECT );
 					componentListBox.SelectItem( -1 );
+				}
+				else if ( !pComp )
+				{
+					selI = rx;
+					selJ = ry;
 				}
 			}
 		}		
@@ -1772,7 +1825,7 @@ int	MechLabScreen::handleMessage( unsigned long msg, unsigned long who)
 			break;
 
 		case MB_MSG_REMOVE:
-			if ( pSelectedComponent && (selI != -1 && selJ != -1) )
+			if ( pSelectedComponent && !fixedPart( pSelectedComponent ) && (selI != -1 && selJ != -1) )
 			{
 				removeComponent( selI, selJ );
 				pSelectedComponent = nullptr;
@@ -1798,6 +1851,7 @@ int	MechLabScreen::handleMessage( unsigned long msg, unsigned long who)
 				const long armorBefore = pVariant->getArmor();
 				if ( who == MB_MSG_STRIP_ARMOR ) pVariant->stripArmor();
 				else if ( who == MB_MSG_MAX_ARMOR ) pVariant->fillArmor();
+				else if ( fixedElectronics_ ) stripWeaponsKeepingElectronics( pVariant );
 				else pVariant->stripWeapons();
 				pSelectedComponent = nullptr;
 				selI = selJ = -1;
@@ -2120,6 +2174,8 @@ int MechLabScreen::canAddComponent( LogisticsComponent* pComponent )
 {
 	if ( !pVariant )
 		return 0;
+	if ( fixedPart( pComponent ) )
+		return ADD_COMPONENT_FAILED;
 
 	long i = -1;
 	long j = -1;
@@ -2133,6 +2189,8 @@ int MechLabScreen::addComponent( LogisticsComponent* pComponent, long& x, long& 
 {
 	if ( !pComponent )
 		return -1;
+	if ( fixedPart( pComponent ) )
+		return ADD_COMPONENT_FAILED;
 	if (!LogisticsData::instance->canAddWeapon(pComponent)) {
 		LogisticsOneButtonDialog::instance()->setText("Weapon supply exhausted. Strip weapons from recovered mechs or wait until the next mission.");
 		LogisticsOneButtonDialog::instance()->begin();
@@ -2502,6 +2560,8 @@ void MechLabScreen::removeComponent( long i, long j )
 
 	long tmpX, tmpY;
 	LogisticsComponent* pComp = pVariant->getCompAtLocation(i, j, tmpX, tmpY ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+	if ( fixedPart( pComp ) )
+		return;
 	if ( pComp )
 	{
 		if ( !pComp->isAvailable() && !LogisticsData::instance->rules().weaponSupply )
@@ -2537,6 +2597,8 @@ void MechLabScreen::removeComponent( long i, long j )
 }
 bool MechLabScreen::canRemoveComponent( LogisticsComponent* pComp )
 {
+	if ( fixedPart( pComp ) )
+		return 0;
 	if ( pComp && pComp->getType() == COMPONENT_FORM_HEATSINK )
 	{
 		if ( !mc2::components::coolingAllowsRemoval(pVariant->getMaxHeat(),
@@ -2545,6 +2607,10 @@ bool MechLabScreen::canRemoveComponent( LogisticsComponent* pComp )
 	}
 
 	return 1;
+}
+bool MechLabScreen::fixedPart( const LogisticsComponent* pComp ) const
+{
+	return pComp && mc2::components::fixedElectronics( fixedElectronics_, pComp->isElectronics() );
 }
 
 
@@ -2722,7 +2788,8 @@ void MechLabScreen::setLocationView( bool on )
 
 void MechLabScreen::applyLocationView( bool on )
 {
-	if ( pVariant && pVariant->stripWeapons() > 0 )
+	const int stripped = pVariant ? ( fixedElectronics_ ? stripWeaponsKeepingElectronics( pVariant ) : pVariant->stripWeapons() ) : 0;
+	if ( stripped > 0 )
 		showDropRefusal( "All weapons removed. CANCEL brings them back." );
 	const auto previous = prefs.render;
 	prefs.render.mechLabLocations = on;
@@ -2736,6 +2803,7 @@ void MechLabScreen::applyLocationView( bool on )
 
 std::optional<MechLabScreen::PlacedAt> MechLabScreen::placeInPanel( LogisticsComponent* pComponent, int panel )
 {
+	if ( fixedPart( pComponent ) ) return std::nullopt;
 	if (pComponent->isElectronics() && panel != 0) return std::nullopt;
 	const mc2pkg::PackageChassis* pc = locPackage( pVariant );
 	const int ri = regionOfPanel( pc, panel ).value_or( -1 );
@@ -2877,22 +2945,25 @@ void MechLabScreen::updateLocationInput()
 		if ( orow >= 0 && orow < static_cast<int>( origin.size() ) )
 		{
 			const LocItem it = origin[orow];
-			if ( it.comp && canRemoveComponent( it.comp ) )
+			if ( it.comp && !fixedPart( it.comp ) )
 			{
-				selI = it.x;
-				selJ = it.y;
-				componentListBox.SelectItem( -1 );
-				beginDrag( it.comp );
-				dragStarted = true;
-				pSelectedComponent = it.comp;
-				bDragLeft = true;
-				dragBodyLocation = dragPanel;
-				removeComponent( it.x, it.y );
-				setComponent( it.comp );
-				updateDiagram();
+				if ( canRemoveComponent( it.comp ) )
+				{
+					selI = it.x;
+					selJ = it.y;
+					componentListBox.SelectItem( -1 );
+					beginDrag( it.comp );
+					dragStarted = true;
+					pSelectedComponent = it.comp;
+					bDragLeft = true;
+					dragBodyLocation = dragPanel;
+					removeComponent( it.x, it.y );
+					setComponent( it.comp );
+					updateDiagram();
+				}
+				else
+					refuseRemoval();
 			}
-			else if ( it.comp )
-				refuseRemoval();
 		}
 	}
 	if ( !dragStarted && s_locHover >= 0 && s_locHover < ml::kLocationCount )
@@ -2922,7 +2993,7 @@ void MechLabScreen::updateLocationInput()
 			::helpTextID = IDS_HELP_COMP0 + item->comp->getID();
 		if ( userInput->isLeftDoubleClick() )
 		{
-			if ( item && item->comp )
+			if ( item && item->comp && !fixedPart( item->comp ) )
 			{
 				if ( canRemoveComponent( item->comp ) )
 				{
@@ -2939,7 +3010,7 @@ void MechLabScreen::updateLocationInput()
 		}
 		else if ( userInput->isLeftClick() )
 		{
-			if ( item && item->comp )
+			if ( item && item->comp && !fixedPart( item->comp ) )
 			{
 				selI = item->x;
 				selJ = item->y;

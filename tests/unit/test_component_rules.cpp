@@ -19,6 +19,13 @@ TEST_CASE("components/drag cancellation restores origin and inventory drop remov
     CHECK_FALSE(restoreGridDrag(false, false, false, true));
 }
 
+TEST_CASE("components/vanilla-only campaigns keep sensor, ECM and probe fixed") {
+    using mc2::components::fixedElectronics;
+    CHECK(fixedElectronics(true, true));
+    CHECK_FALSE(fixedElectronics(true, false));
+    CHECK_FALSE(fixedElectronics(false, true));
+}
+
 TEST_CASE("components/cooling refusal leaves required heat sink installed") {
     CHECK_FALSE(mc2::components::coolingAllowsRemoval(30, 10, 24));
     CHECK(mc2::components::coolingAllowsRemoval(30, 10, 20));
