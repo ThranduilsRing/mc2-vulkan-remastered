@@ -135,7 +135,7 @@ void traceShare(uint2 xy) {
     uint accBase = terrainSunAccBase(chunks), flagBase = accBase + kTerrainSunIntervals * kTerrainSunIntervals;
     uint2 blk = uint2(xy.x / 2u, xy.y / 8u);
     uint f = terrainSun[flagBase + blk.x + blk.y * 128u];
-    bool skip = f != 0u && blk.x > 0u && blk.y > 0u && blk.x < 127u && blk.y < 127u;
+    bool skip = (sunParams.sunTreesPresent & (1u << 24u)) == 0u && f != 0u && blk.x > 0u && blk.y > 0u && blk.x < 127u && blk.y < 127u;
     for (int j = -1; j <= 1 && skip; ++j)
         for (int i = -1; i <= 1; ++i)
             if (terrainSun[flagBase + uint(int(blk.x) + i) + uint(int(blk.y) + j) * 128u] != f) skip = false;
