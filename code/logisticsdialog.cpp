@@ -1603,7 +1603,7 @@ void LogisticsSaveDialog::render()
             ImGui::SetNextWindowSize(ImVec2(w, 2.8f * h));
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
             ImGui::Begin("##campaign_author", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoInputs);
-            ImGui::SetWindowFontScale(h / 64.0f);
+            ImGui::SetWindowFontScale(h / 32.0f);
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.52f, 0, 1));
             ImGui::TextWrapped("Author: %s", campaignAuthor.c_str());
             ImGui::PopStyleColor();
