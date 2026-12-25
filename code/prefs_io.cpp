@@ -136,7 +136,7 @@ int CPrefs::load(mc2::czstring name) {
     mc2::options::cfg::loadFromText(render, sourceText_, &rejects);
     for (const auto& reject : rejects)
         mc2::options::logRejectedOption(reject.key, reject.text, reject.why, mc2::options::find(reject.key));
-    if (!mc2::options::cfg::get(sourceText_, "GameRulesMods")) {
+    if (!mc2::gate::get<"MC2_LAUNCHER_ENV_JSON">() || !mc2::options::cfg::get(sourceText_, "GameRulesMods")) {
         gameRules.mods = mc2::rules::envModDefaults();   // the environment's preselection, on top of the new-campaign defaults
         for (const auto& id : mc2::mods::split(mc2::rules::newCampaignDefaults().mods))
             if (!mc2::mods::selected(gameRules.mods, id)) mc2::mods::toggle(gameRules.mods, id);
