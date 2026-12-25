@@ -67,6 +67,9 @@ uint terrainSunShareFlagBase(uint chunks) {
 uint terrainSunShareBase(uint chunks, uint chunk) {
     return terrainSunShareFlagBase(chunks) + chunks + chunk * (kTerrainSunIntervals * kTerrainSunIntervals / 4u);
 }
+uint terrainSunFineBase(uint chunks) {   // FOLIAGE-LAB S: the dense fine share patch after the coarse share: flag, origin x/y (wu), cell wu, N, then N*N/4 packed words
+    return terrainSunShareBase(chunks, chunks - 1u) + kTerrainSunIntervals * kTerrainSunIntervals / 4u;
+}
 
 // Cell word (one load answers the cache): bit 0 the cell may be answered from the cache (its dilated 4x4 samples all lit or all shadowed and
 // its heights are representable), bit 1 lit, bits 2..16 the floor and bits 17..31 the ceiling of the cell's corner heights in 1/8 wu above
@@ -447,6 +450,23 @@ float terrainTreeShare(float3 world) {
     if (any(p < float2(0.0)) || any(p >= float2(float(side)))) return -1.0;
     uint2 cxy = uint2(p);
     uint chunk = cxy.x + side * cxy.y;
+    uint fb = terrainSunFineBase(chunks);
+    if (bufLength(terrainSun) > int(fb + 5u) && terrainSun[fb] != 0u) {   // the dense fine patch (lab): bilinear over its own cells
+        float cw = asfloat(terrainSun[fb + 3u]);
+        uint fn = terrainSun[fb + 4u];
+        float2 fq = (float2(world.x, -world.y) + asfloat(terrainSun[0]) - float2(asfloat(terrainSun[fb + 1u]), asfloat(terrainSun[fb + 2u]))) / cw - 0.5;
+        if (all(fq >= float2(0.0)) && all(fq < float2(float(fn) - 1.0))) {
+            int2 f0 = int2(floor(fq));
+            float2 ff = fq - float2(f0);
+            float g[4];
+            for (int k = 0; k < 4; ++k) {
+                uint2 c = uint2(f0) + uint2(uint(k & 1), uint(k >> 1));
+                uint w = terrainSun[fb + 5u + c.x / 4u + c.y * (fn / 4u)];
+                g[k] = float((w >> (8u * (c.x & 3u))) & 255u) * (1.0 / 255.0);
+            }
+            return lerp(lerp(g[0], g[1], ff.x), lerp(g[2], g[3], ff.x), ff.y);
+        }
+    }
     if (terrainSun[terrainSunShareFlagBase(chunks) + chunk] == 0u) return -1.0;
     float2 q = frac(p) * float(kTerrainSunIntervals) - 0.5;
     int2 i0 = int2(floor(q));

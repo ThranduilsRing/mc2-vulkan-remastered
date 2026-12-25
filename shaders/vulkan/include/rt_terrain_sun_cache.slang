@@ -28,6 +28,9 @@ uint terrainSunShareFlagBase(uint chunks) {
 uint terrainSunShareBase(uint chunks, uint chunk) {
     return terrainSunShareFlagBase(chunks) + chunks + chunk * (kTerrainSunIntervals * kTerrainSunIntervals / 4u);
 }
+uint terrainSunFineBase(uint chunks) {   // FOLIAGE-LAB S: the dense fine share patch after the coarse share: flag, origin x/y (wu), cell wu, N, then N*N/4 packed words
+    return terrainSunShareBase(chunks, chunks - 1u) + kTerrainSunIntervals * kTerrainSunIntervals / 4u;
+}
 
 // Cell word (one load answers the cache): bit 0 the cell may be answered from the cache (its dilated 4x4 samples all lit or all shadowed and
 // its heights are representable), bit 1 lit, bits 2..16 the floor and bits 17..31 the ceiling of the cell's corner heights in 1/8 wu above

@@ -42,6 +42,9 @@ G("MC2_TREE_REF_RAY", Bool, false, "props", "", "FOLIAGE-LAB S, not for main: re
 G("MC2_TREE_LAB_TERRAIN", Bool, false, "props", "", "FOLIAGE-LAB S, not for main: terrain uses the Slang receiver fragment (has the tree proxies), not the baked GLSL one.", verified),
 G("MC2_TREE_STORED_SHADOW", Bool, false, "props", "", "FOLIAGE-LAB S, not for main: the terrain sun bake also stores, per 2.5 wu cell, the sun share through the real tree leaves; the ground reads it.", verified),
 G("MC2_ASYNC_COMPUTE", Bool, false, "vk", "", "Open a second low-priority queue from a compute-only family (when the card has one) for background compute, e.g. the stored tree share bake. Restart to apply.", verified),
+G("MC2_TREE_FINE_MILLI", Int, 0, "props", "", "FOLIAGE-LAB S: cell size in thousandths of a wu of the dense fine tree-shadow patch (1250, 625); 0 = off. Needs MC2_TREE_STORED_SHADOW and MC2_ASYNC_COMPUTE.", verified),
+G("MC2_TREE_FINE_CX", Int, 0, "props", "", "FOLIAGE-LAB S: world x of the fine patch centre (1500 wu square).", verified),
+G("MC2_TREE_FINE_CY", Int, 0, "props", "", "FOLIAGE-LAB S: world y of the fine patch centre.", verified),
 G("MC2_TREE_STORED_TILE", Int, 1, "props", "", "FOLIAGE-LAB S: row groups of the stored tree share traced per frame while playing (1 = about 2-3 ms GPU); 32 behind the loading screen.", verified),
 // history: docs/gate-history.md#MC2_UI_COMMAND_FILE
 G("MC2_UI_COMMAND_FILE", String, "", "code", "", "UI-COMMAND-CHANNEL-1 + GAMEPLAY-DRIVER-1/2: =<path> polls that file once per frame (MissionInterfaceManager::update) and executes its lines as commands.", passthrough | registry(Trace, "MC2_TRACE_UI_COMMAND_FILE", -1, false) | verified),

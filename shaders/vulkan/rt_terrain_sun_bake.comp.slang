@@ -102,6 +102,36 @@ void traceShare(uint2 xy) {
     terrainSun[terrainSunShareBase(chunks, pc.chunk) + xy.x + xy.y * (kTerrainSunIntervals / 4u)] = word;
 }
 
+// FOLIAGE-LAB S, pass 3: the dense fine patch. Same trace as pass 2 on a finer grid whose origin / cell size / N sit in the patch header.
+void traceFine(uint2 xy) {
+    uint fb = terrainSunFineBase(pc.side * pc.side);
+    uint fn = terrainSun[fb + 4u];
+    if (xy.x >= fn / 4u || xy.y >= fn) return;
+    float cw = asfloat(terrainSun[fb + 3u]);
+    float2 origin = float2(asfloat(terrainSun[fb + 1u]), asfloat(terrainSun[fb + 2u]));
+    float span = 128.0 * float(max(pc.mapSide - 1, 1));
+    float3 sun = normalize(pc.sun.xyz);
+    uint word = 0u;
+    for (uint c = 0u; c < 4u; ++c) {
+        float2 grid = (origin + (float2(float(xy.x * 4u + c), float(xy.y)) + 0.5) * cw) / 128.0;
+        float h = receiverHeight(grid);
+        float2 dh = float2(receiverHeight(grid + float2(0.125, 0.0)) - receiverHeight(grid - float2(0.125, 0.0)),
+                           receiverHeight(grid + float2(0.0, 0.125)) - receiverHeight(grid - float2(0.0, 0.125)));
+        float3 normal = normalize(float3(-dh.x, dh.y, 32.0));
+        float v = 0.0;
+        for (int k = 0; k < 16; ++k) {
+            float2 g2 = grid + (float2(float(k & 3), float(k >> 2)) - 1.5) * (cw * 0.25 / 128.0);
+            float3 o = float3((g2 * 128.0 - pc.halfMap) * float2(1.0, -1.0), receiverHeight(g2)) + normal * 0.5;
+            float rayEnd = max(512.0, 2.0 * span / max(length(sun.xy), 0.01));
+            if (sun.z > 0.01) rayEnd = min(rayEnd, max(0.5, (sunParams.sunMaxTreeTopZ + 1.0 - o.z) / sun.z));
+            v += rtSunTreeVisibility(o, sun, rayEnd);
+        }
+        v *= 1.0 / 16.0;
+        word |= uint(clamp(v, 0.0, 1.0) * 255.0 + 0.5) << (8u * c);
+    }
+    terrainSun[fb + 5u + xy.x + xy.y * (fn / 4u)] = word;
+}
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void main(uint3 dispatchID : SV_DispatchThreadID) {
@@ -113,6 +143,7 @@ void main(uint3 dispatchID : SV_DispatchThreadID) {
     }
     uint2 xy = dispatchID.xy + uint2(0, pc.firstRow);
     if (pc.pass == 2u) { traceShare(xy); return; }
+    if (pc.pass == 3u) { traceFine(xy); return; }
     if (pc.pass == 1u) {
         if (all(xy < uint2(kTerrainSunIntervals))) bakeCell(xy);
         return;
