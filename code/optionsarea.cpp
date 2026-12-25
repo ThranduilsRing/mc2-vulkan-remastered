@@ -703,7 +703,8 @@ void OptionsGraphics::drawPanel()
 		return;
 	// The help text sits at page-local (51,306,505,55); the tab area is page-local (0,0,610,297).
 	const float kx = rw / 505.f, ky = rh / 55.f;
-	const float px = rx - 51.f * kx, py = ry - 306.f * ky, pw = 610.f * kx, ph = 297.f * ky;
+	// End the list above the DEFAULT button (449,254,150,32): an overlay window covering it swallowed its clicks.
+	const float px = rx - 51.f * kx, py = ry - 306.f * ky, pw = 610.f * kx, ph = 250.f * ky;
 
 	ImGui::SetNextWindowPos(ImVec2(px, py));
 	ImGui::SetNextWindowSize(ImVec2(pw, ph));
