@@ -1678,6 +1678,12 @@ TEST_CASE("game rules: the campaign options screen: vanilla means no packs, one 
     CHECK(ch::canBeVanilla(c, g));
 }
 
+TEST_CASE("game rules: returning from the full list keeps the rules that became vanilla as the OFF mix") {
+    namespace ch = mc2::choices; ch::Campaign c; c.autoPacks = {"bt2018_mechs"};
+    auto rules = ch::vanilla(c), custom = rules; ch::setUnits(c, rules, ch::unitBoxes(c)[0], true); custom = rules; ch::setUnits(c, rules, ch::unitBoxes(c)[0], false);
+    REQUIRE(ch::returnedVanilla(c, rules, custom, false)); CHECK_FALSE(mc2::mods::selected(custom.mods, "bt2018_mechs"));
+}
+
 TEST_CASE("game rules: a save between missions keeps the campaign's Pilot only, a save inside a mission takes the running mission's") {
     const bool wasPublished = g_published;
     const GameRules wasCurrent = g_current;
