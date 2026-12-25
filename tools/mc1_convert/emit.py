@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import abl_rewrite, abl_text, actor_ids, bridges, content, deploy, drive, footplace, footprint, heights, move, naming, objectives, obj_teams, parts, pilots, ranges, settings, tiles, timers, vehicle_types, water
+from . import reach, abl_rewrite, abl_text, actor_ids, bridges, content, deploy, drive, footplace, footprint, heights, move, naming, objectives, obj_teams, parts, pilots, ranges, settings, tiles, timers, vehicle_types, water
 from . import terrain_look as terrain_look_mod
 from .dat import read_dat
 from .elv import read_elv
@@ -299,6 +299,9 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     carved = bridges.carve(vh, ground, plan.body)   # where MC1 has water under a deck, the ground under it stays below the surface
     cell_w = 3 * side
     flags = np.asarray(move.cell_flags(dat, plan, move.load_table()), dtype="<u4").reshape(cell_w, cell_w)
+    mc1_open = (flags & move.OPEN) != 0
+    for s in spans:
+        mc1_open[3 * s.row:3 * s.row + 3, 3 * s.col:3 * s.col + 3] = True      # a bridge carries units over the gorge
     road = footplace.line_cells(footplace.road_pieces(elv, dat))
     def checkpoint(p, cells):   # a gate, control post, bunker or turret on a road line: the road stays open through it
         return stand_ins.get("object_kinds", {}).get(str(p.mc1_id)) in footplace.GATE_KINDS and bool((cells | {p.cell}) & road)
@@ -314,6 +317,21 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     low = [p.cell for p in wall_pieces if p.mc1_id in tiles.LOW_WALL]
     if low and not move.block_walls(flags, low, starts + points):
         warnings.append("low walls stay open ground: they would cut off a start or a path point")
+    # reach: every place the scripts name stays reachable the way MC1's own ground reaches it (reach.py)
+    gate_kinds = {"gate_light", "gate_medium", "gate_heavy", "wall"}
+    shut = np.zeros(flags.shape, bool)
+    for p in placements:
+        if stand_ins.get("object_kinds", {}).get(str(p.mc1_id)) in gate_kinds:
+            shut[max(p.cell[0] - 1, 0):p.cell[0] + 2, max(p.cell[1] - 1, 0):p.cell[1] + 2] = True
+    for p in wall_pieces:
+        shut[p.cell] = True
+    enemy_team = obj_teams.enemy_team(mission)
+    names = [a.cell for a in anchors.values()] + [world_to_cell(t["x"], t["y"], side) for t in drive_t] \
+        + [world_to_cell(p.x, p.y, side) for p in mission.parts if not p.player_part and p.team_id != enemy_team]
+    names = sorted(set(c for c in names if 0 <= c[0] < cell_w and 0 <= c[1] < cell_w))
+    mine = [world_to_cell(p.x, p.y, side) for p in mission.parts if p.player_part]
+    reopened = reach.reopen(flags, mc1_open, shut, mine, names)
+    ford_list, out_of_reach = reach.fords(flags, vh, side, wblock["Elevation"], mine, names, mc1_open, shut) if wblock else ([], [])
     from tools.mapgen.move_writer import build_move, validate_move
     movement = build_move(flags, bridges.special_areas(flags, decks))
     move_summary = validate_move(movement, cell_w)
@@ -400,4 +418,4 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
             "below_plane": hp.below_after, "below_plane_before": hp.below_before, "bridge_water_carved": carved,
             "max_lift_wu": hp.max_lift_wu, "plane_drop_wu": hp.plane_drop_wu, "flood_mode": hp.mode, "player_cell": [pr, pc],
             "walls": len(wall_pieces), "trees": len(trees),
-            "player_flags": int(flags[pr, pc]), "files": sorted(written), "terrain_look": look_report}
+            "player_flags": int(flags[pr, pc]), "reopened": reopened, "fords": ford_list, "named_out_of_reach": len(out_of_reach), "files": sorted(written), "terrain_look": look_report}
