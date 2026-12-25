@@ -1036,10 +1036,16 @@ void tick() {
         revertRequested = reload = false;
         const auto name = saveMission.name;
         if (!canRevert()) { status = "Shipped mission override is unavailable"; return; }
+        std::string cleanup;
         if (const auto reverted = MissionDocument::revertOverride(savePath(saveMission, ".fit")); !reverted) {
-            status = "Revert failed: " + reverted.error().reason;
-            mc2::vfs::invalidate();
-            return;
+            if (reverted.error().field == "revert_cleanup") {
+                cleanup = reverted.error().reason;
+                if (!cleanup.empty() && cleanup[0] == 'C') cleanup[0] = 'c';
+            } else {
+                status = "Revert failed: " + reverted.error().reason;
+                mc2::vfs::invalidate();
+                return;
+            }
         }
         mc2::vfs::invalidate();
         history.reset(); document.reset(); selected = {};
@@ -1047,7 +1053,7 @@ void tick() {
         std::strcpy(missionName, name.c_str());
         load();
         if (document) {
-            status = "Reverted to shipped mission";
+            status = cleanup.empty() ? "Reverted to shipped mission" : "Reverted to shipped mission; " + cleanup;
             std::fprintf(stderr, "[MISSION_REVERT v1] name=%s\n", name.c_str());
         }
     }
