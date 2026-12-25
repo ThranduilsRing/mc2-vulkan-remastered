@@ -140,6 +140,13 @@ TEST_CASE("variant name: a typed .fit and end blanks never cut a name down to a 
     CHECK(mc2::variantName(" .fit", 24).empty());
 }
 
+TEST_CASE("save money label: a save uses its own game's label (1277)") {
+    CHECK(mc2::saveShowsResourcePoints("MechCommander 1", "mc1"));
+    CHECK(mc2::saveShowsResourcePoints("", "mc1_campaign"));
+    CHECK_FALSE(mc2::saveShowsResourcePoints("MechWarrior 4", "mw4"));
+    CHECK_FALSE(mc2::saveShowsResourcePoints("", ""));
+}
+
 TEST_CASE("variant name: a listed name comes back as stored, blank and length included (1271)") {
     const std::vector<std::string> listed{"ABCDEFGHIJKLM", "ABCDEFGHIJKLM ", "A name of more than 24 chars"};
     CHECK(mc2::variantName("ABCDEFGHIJKLM ", 24, listed) == "ABCDEFGHIJKLM ");

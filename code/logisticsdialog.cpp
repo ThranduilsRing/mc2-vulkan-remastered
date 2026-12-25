@@ -5,6 +5,7 @@
 #include "Platform/Dialog.hpp"
 #include <array>
 #include <atomic>
+#include <cstdio>
 #include <filesystem>
 #include <mutex>
 #include <memory>
@@ -1388,6 +1389,11 @@ void LogisticsSaveDialog::updateMissionInfo()
     }
     campaignAuthor = mod.empty() ? "Microsoft / FASA Interactive" : "Unknown (credits not supplied)";
     for (const auto& entry : campaignEntries) if (entry.key.starts_with(mod + "::")) { campaignAuthor = entry.author; break; }
+    std::string saveGroup;
+    if (!mod.empty())
+        for (const auto& entry : campaignEntries)
+            if (entry.key.starts_with(mod + "::")) { saveGroup = entry.group; break; }
+    const bool resourcePointsLabel = mc2::saveShowsResourcePoints(saveGroup, mod);
 
 	if ( selectedName.empty() )
 	{
@@ -1442,9 +1448,15 @@ void LogisticsSaveDialog::updateMissionInfo()
 		}
 
 
-		long cBills;
+		long cBills = 0;
 		file.readIdLong( "CBills", cBills );
-		strcat( real, mc2msg::message<IDS_DIALOG_CBILLS>( cBills ).c_str() );
+		const char* moneyLabel = MC2Strings::GetStockByLegacyId( resourcePointsLabel ? IDS_RP : IDS_DIALOG_CBILLS );
+		char moneyLine[256];
+		if ( moneyLabel && std::strchr( moneyLabel, '%' ) )
+			std::snprintf( moneyLine, sizeof( moneyLine ), moneyLabel, cBills );
+		else
+			std::snprintf( moneyLine, sizeof( moneyLine ), resourcePointsLabel ? "RESOURCE POINTS:  %ld" : "C-BILLS : %ld", cBills );
+		strcat( real, moneyLine );
 		strcat( real, "\n" );
 
 		time_t time = file.getFileMTime();

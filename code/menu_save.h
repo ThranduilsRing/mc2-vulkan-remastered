@@ -23,6 +23,12 @@ inline std::string saveFileName(std::string name)
     return name;
 }
 
+// A campaign of MechCommander 1 shows Resource Points where MechCommander 2 and MechWarrior 4 show C-Bills.
+inline bool saveShowsResourcePoints(std::string_view group, std::string_view modId = {})
+{
+    return group == "MechCommander 1" || (group.empty() && modId == "mc1_campaign");
+}
+
 // A typed mech-lab variant name: a trailing ".fit" goes first, then the characters the name may not carry, then blanks at both ends
 // (so "Enfield Prime T.fit" is "Enfield Prime T", and a cut at `maxLen` never leaves a stock name plus a blank).
 inline std::string variantName(std::string_view typed, size_t maxLen, const std::vector<std::string>& listed = {})
