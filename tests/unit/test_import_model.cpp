@@ -33,4 +33,6 @@ TEST_CASE("import ModDeps toggle") {
     CHECK(depsToggled("a,b", "c", true) == "a,b,c");
     CHECK(depsToggled("a,c,b", "c", false) == "a,b");
     CHECK(depsToggled("a,c", "c", true) == "a,c");
+    CHECK(depsToggled("tex;mw4_mechs", "mw4_mechs", false) == "tex");
+    CHECK(depsToggled("tex;mw4_mechs", "mw4_mechs", true) == "tex,mw4_mechs");
 }
