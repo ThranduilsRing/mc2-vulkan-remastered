@@ -665,6 +665,15 @@ void main() {
         materialW.x += toRock - toSoil; materialW.yz += 0.5 * toSoil;
         ampG.dn += ampE.dn; ampG.lum += ampE.lum + 0.14 * saturate(-ampE.conv) * steepE * ampE.fade;   // pale debris runs down the steep hollows
     }
+    float ampDust = 0.0;
+    if (ampC.brk > 0.0 && TS_visualMode != 0 && !TS_authoredMaterialsOnly) {   // MC2_TERRAIN_GROUNDBREAK: value, relief and dust tint from one clump field; less on rock
+        const float2 bDx = ddx(v_worldPos.xy), bDy = ddy(v_worldPos.xy);
+        const float3 ab = ampGroundBreak(v_worldPos.xy, max(length(bDx), length(bDy)));
+        const float soilK = 1.0 - 0.55 * smoothstep(0.35, 0.65, 1.0 - baseNormal.z);
+        ampG.lum += ab.x * 0.30 * ampC.brk * soilK;
+        ampG.dn -= ab.yz * 0.10 * ampC.brk * soilK;
+        ampDust = max(ab.x, 0.0) * 0.35 * ampC.brk * soilK;
+    }
     if (ampC.mat > 0.0 || ampC.gully > 0.0 || ampC.blend > 0.0) {
         const float2 ampDx = ddx(v_worldPos.xy), ampDy = ddy(v_worldPos.xy);
         const float ampFp = max(length(ampDx), length(ampDy));
@@ -915,7 +924,7 @@ void main() {
         max(dot(cliffDx.yz, cliffDx.yz), dot(cliffDy.yz, cliffDy.yz)),
         max(dot(cliffDx.xz, cliffDx.xz), dot(cliffDy.xz, cliffDy.xz)),
         max(dot(cliffDx.xy, cliffDx.xy), dot(cliffDy.xy, cliffDy.xy))))));
-    baseColor *= 1.0 + ampG.lum; base *= 1.0 + ampG.lum;   // TERRAIN-AMPLIFY-LAB gully shading (zero mean)
+    baseColor *= (1.0 + ampG.lum) * lerp(float3(1.0), float3(1.07, 1.00, 0.90), saturate(ampDust)); base *= (1.0 + ampG.lum) * lerp(float3(1.0), float3(1.07, 1.00, 0.90), saturate(ampDust));   // TERRAIN-AMPLIFY-LAB gully shading (zero mean)
     const float3 dvSrcAlbedo = baseColor;   // scene debug views: clay / lighting only shade a constant albedo
     baseColor = dvAlbedo(baseColor);
     base = dvAlbedo(base);

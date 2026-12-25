@@ -2759,6 +2759,15 @@ flags:
     doc: "TERRAIN-AMPLIFY-LAB: path of the eroded-height sidecar (int16 delta, 1/2048 wu, 4 wu grid) instead of data/missions/<map>.beauty/erosion_4x16.r16."
     smoke_passthrough: true
     verified: true
+  - name: MC2_TERRAIN_GROUNDBREAK
+    kind: Float
+    default: 0
+    rule: Prefix
+    owner: terrain
+    doc: "TERRAIN-AMPLIFY-LAB: ground break-up, five noise octaves 0.45-34 m on value, relief, dust tint (NVIDIA forest demo formulas); 0 = off."
+    range: {lo: 0, hi: 3, style: clamp}
+    smoke_passthrough: true
+    verified: true
   - name: MC2_TERRAIN_GULLY
     kind: Float
     default: 0

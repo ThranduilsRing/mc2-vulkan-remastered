@@ -5,6 +5,7 @@
 #include "Gates/own/MC2_TERRAIN_GULLY.h"
 #include "Gates/own/MC2_TERRAIN_HEIGHTBLEND.h"
 #include "Gates/own/MC2_TERRAIN_LAYER_OFF.h"
+#include "Gates/own/MC2_TERRAIN_GROUNDBREAK.h"
 namespace graphics { void pump_loading_events(); }
 extern bool g_terrainAuthoredMaterialsOnly;
 extern bool g_terrainAuthoredDetailNormal;
@@ -1074,11 +1075,13 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     common._csmPad0 = std::bit_cast<int32_t>(cliffAmp);
     // TERRAIN-AMPLIFY-LAB: _csmPad1 = the curvature material shift (float bits; 0 = off: the shader keeps the baked blend weights). Only while the visual height carries the erosion detail.
     { const auto* fs = gos_TerrainFieldStore(); const float amplifyMat = (!target && fs && fs->amplifyActive()) ? std::min(static_cast<float>(mc2::gate::get<"MC2_TERRAIN_AMPLIFY">()), 1.5f) : 0.0f; 
-        // Three 10-bit fields (value/3 * 1023): bits 0-9 curvature material shift, 10-19 gullies, 20-29 height-aware blend; 0 = the baked weights and normals untouched.
-        const auto q10 = [](float v) { return static_cast<uint32_t>(std::lround(std::clamp(v, 0.0f, 3.0f) * (1023.0f / 3.0f))); };
+        // 8-bit fields (value/3 * 255): bits 0-7 curvature material shift, 8-15 gullies, 16-23 height-aware blend; 24-29 ground break-up (6 bits); 0 = the baked weights and normals untouched.
+        const auto q10 = [](float v) { return static_cast<uint32_t>(std::lround(std::clamp(v, 0.0f, 3.0f) * (255.0f / 3.0f))); };
+        const auto q6 = [](float v) { return static_cast<uint32_t>(std::lround(std::clamp(v, 0.0f, 3.0f) * (63.0f / 3.0f))); };
+        const float brk = target ? 0.0f : static_cast<float>(mc2::gate::get<"MC2_TERRAIN_GROUNDBREAK">());
         const float gully = target ? 0.0f : static_cast<float>(mc2::gate::get<"MC2_TERRAIN_GULLY">());
         const float hblend = target ? 0.0f : static_cast<float>(mc2::gate::get<"MC2_TERRAIN_HEIGHTBLEND">());
-        common._csmPad1 = std::bit_cast<int32_t>(q10(amplifyMat) | (q10(gully) << 10) | (q10(hblend) << 20) | (target ? 0u : static_cast<uint32_t>(mc2::gate::get<"MC2_TERRAIN_LAYER_OFF">() & 3) << 30)); }
+        common._csmPad1 = std::bit_cast<int32_t>(q10(amplifyMat) | (q10(gully) << 8) | (q10(hblend) << 16) | (q6(brk) << 24) | (target ? 0u : static_cast<uint32_t>(mc2::gate::get<"MC2_TERRAIN_LAYER_OFF">() & 3) << 30)); }
     std::memcpy(uboSpan.ptr, &common, sizeof(common));
     // Resolve on the render owner, before record_terrain copies a deferred plan.
     // A miss uses generic immediately, even when readiness changes mid-compile.
