@@ -1662,3 +1662,27 @@ TEST_CASE("game rules: the campaign options screen: vanilla means no packs, one 
     CHECK(ch::unitTick(c, g, foreign[0]) == ch::Tick::Off);
     CHECK(ch::canBeVanilla(c, g));
 }
+
+TEST_CASE("game rules: a save between missions keeps the campaign's Pilot only, a save inside a mission takes the running mission's") {
+    const bool wasPublished = g_published;
+    const GameRules wasCurrent = g_current;
+    GameRules sent;
+    sent.pilotOnly = false;
+    publish(sent);   // the last mission's snapshot
+    LogisticsMissionInfo info;
+    GameRules campaign;
+    campaign.pilotOnly = true;
+    info.setRules(campaign);
+    for (const bool inMission : {false, true}) {
+        g_savingMission = inMission;
+        const std::string path = saveToFile(info, "game_rules_pilot_only_save");
+        g_savingMission = false;
+        FitIniFile in;
+        REQUIRE(in.open(path.c_str()) == NO_ERR);
+        CHECK(readFit(in).pilotOnly == !inMission);
+        in.close();
+        std::remove(path.c_str());
+    }
+    g_current = wasCurrent;
+    g_published = wasPublished;
+}

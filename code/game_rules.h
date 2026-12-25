@@ -670,6 +670,7 @@ inline GameRules g_current{};
 inline const GameRules& current() { return g_current; }
 inline bool g_published = false;
 inline void publish(const GameRules& g) { g_current = g; g_published = true; }
+inline bool g_savingMission = false;   // true only while a save made inside a running mission writes the logistics block: then current() is the rules the mission runs
 inline bool campaignToggle(std::string_view id, bool launcher) { return g_published ? mc2::mods::selected(g_current.mods, id) : launcher; }
 
 // What a mission start publishes: the campaign / skirmish rules for a solo game, the defaults for any networked one (legacy MPlayer or the

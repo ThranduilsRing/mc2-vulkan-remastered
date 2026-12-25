@@ -317,7 +317,7 @@ void Mission::save (mc2::czstring saveFileName)
 	long logisticsResult = 0;
 	const auto logBytes = mc2::writeIntermediate( std::string(static_cast<const char*>(tmpName)),
 		[&] { return NO_ERR == tmpSaveFile.create(tmpName); },
-		[&] { logisticsResult = LogisticsData::instance->save(tmpSaveFile); },
+		[&] { mc2::rules::g_savingMission = true; logisticsResult = LogisticsData::instance->save(tmpSaveFile); mc2::rules::g_savingMission = false; },
 		[&] { tmpSaveFile.close(); return !tmpSaveFile.writeFailed() && logisticsResult == 0; } );
 	if ( !logBytes )
 		return logisticsResult != 0 ? logisticsResult : 1;
