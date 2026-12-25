@@ -115,6 +115,16 @@ struct RpLedger {
     }
 };
 
+// C-Bills a script-held mission's addmoney gives, held until the mission is WON (a container in MC1). Saved only by an in-mission save.
+struct ScriptMoney {
+    static constexpr long Max = 100'000'000;
+    long held = 0;
+    void add(long amount) { held = static_cast<long>(std::clamp<long long>(static_cast<long long>(held) + amount, 0, Max)); }
+    long take() { const long h = held; held = 0; return h; }   // win: pay once
+    template <class F> void save(F& f) const { if (held) f.writeIdLong("ScriptMoney", held); }
+    template <class F> void load(F& f) { held = 0; if (f.readIdLong("ScriptMoney", held) != 0 || held < 0 || held > Max) held = 0; }
+};
+
 // What the end of a mission settles: the balance after fees, what was charged, and what could not be paid.
 struct Settlement {
     std::int64_t salaries = 0, maintenance = 0, rpConverted = 0, rpCbills = 0;

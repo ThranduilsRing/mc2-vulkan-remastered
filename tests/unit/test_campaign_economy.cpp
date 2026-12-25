@@ -5,6 +5,7 @@
 #include "preview_choice.h"
 #include "inifile.h"
 
+#include <climits>
 #include <cstdio>
 #include <map>
 #include <ostream>
@@ -185,6 +186,15 @@ TEST_CASE("campaign economy: RP exchange ledger cannot mint or lose C-Bills acro
     CHECK(old.pending == 0);
 }
 
+
+TEST_CASE("campaign economy: script money pays once on a win, survives an in-mission save, bad keys load as 0") {
+    ScriptMoney m; m.add(300); m.add(-1000); CHECK(m.held == 0); m.add(300); m.add(LONG_MAX);
+    CHECK(m.held == ScriptMoney::Max);
+    m.held = 300; FakeSaveFile f; m.save(f);
+    ScriptMoney back; back.held = 9; back.load(f); CHECK(back.held == 300);
+    CHECK(back.take() == 300); CHECK(back.take() == 0);
+    FakeSaveFile none, bad; bad.v["ScriptMoney"] = -5; back.held = 9; back.load(none); CHECK(back.held == 0); back.held = 9; back.load(bad); CHECK(back.held == 0);
+}
 
 TEST_CASE("campaign economy: RP ledger keeps every signed 64-bit pending value through a real FIT file") {
     RpLedger overflow;

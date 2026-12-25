@@ -250,7 +250,7 @@ long	LogisticsData::save( FitIniFile& file )
 		file.writeIdLong( "PendingSalaries", pendingSalaries );
 		file.writeIdLong( "PendingMaintenance", pendingMaintenance );
 	}
-	if ( scriptMoney ) file.writeIdLong( "ScriptMoney", scriptMoney );   // an in-mission save keeps the held script money; 0 in every campaign save
+	if ( mc2::rules::g_savingMission ) scriptMoney.save( file );   // only an in-mission save keeps the held script money
 	rpLedger.save( file );   // the unsettled in-mission RP exchange: the RP it moved is in the same save
 	if ( !hiredPilots.empty() )
 	{
@@ -539,8 +539,7 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	pendingSalaries = pendingMaintenance = 0;
 	file.readIdLong( "PendingSalaries", pendingSalaries );
 	file.readIdLong( "PendingMaintenance", pendingMaintenance );
-	scriptMoney = 0;
-	if ( file.readIdLong( "ScriptMoney", scriptMoney ) != 0 || scriptMoney < 0 || scriptMoney > 100'000'000 ) scriptMoney = 0;
+	scriptMoney.load( file );
 	rpLedger.load( file );
 	hiredPilots.clear();
 	{
@@ -987,7 +986,7 @@ bool LogisticsData::addScriptMoney( long amount )
 {
 	if ( MPlayer || mc2::net::active() || !missionInfo || !missionInfo->linear().saveExtra || !objective_script_bridge::missionIsScriptHeld() )
 		return false;
-	scriptMoney = static_cast<long>( std::clamp<long long>( static_cast<long long>( scriptMoney ) + amount, 0, 100'000'000 ) );
+	scriptMoney.add( amount );
 	return true;
 }
 
@@ -1005,8 +1004,7 @@ void	LogisticsData::setMissionCompleted( )
 
 	rpJustAdded = 0;
 	if ( extra.lastBonus ) addCBills( static_cast<int>( extra.lastBonus ) );
-	if ( scriptMoney > 0 ) addCBills( static_cast<int>( scriptMoney ) );
-	scriptMoney = 0;
+	if ( const long found = scriptMoney.take(); found > 0 ) addCBills( static_cast<int>( found ) );
 
 	for ( auto iter = pilots.begin(); iter != pilots.end(); ++iter )
 		{
@@ -1217,7 +1215,7 @@ bool LogisticsData::skipLostMission()
 	if ( !maySkipLostMission() || !missionInfo->skipMission() )
 		return false;
 	rpLedger.discard();							// as after any loss
-	scriptMoney = 0;
+	scriptMoney.held = 0;
 	rpJustAdded = 0;
 	pendingSalaries = pendingMaintenance = 0;	// no settlement without a win
 	missionInfo->weaponSupply.bought.clear();	// the shop refills for the next mission, as after a win
