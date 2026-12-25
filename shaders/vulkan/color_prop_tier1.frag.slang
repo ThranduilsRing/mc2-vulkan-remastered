@@ -406,9 +406,11 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
     if (haveAlbedo && vMaterialSeed.r > 1.5) rgb = materialAlbedo * 1.5;
     if (treeMaterial) {
         bool foliage = uPacket.packetAlphaTest != 0;
+        const int tlBits = int(uFrame.sway.z + 0.5) & 4095;   // FOLIAGE-LIGHT lab
         float baseBlend = clamp((1.0 - vTree.y) * 2.5, 0.0, 1.0);   // root plate / flare: see color_prop_tier1.vert
         // The ground plate's authored normals do not face the sky: light it as the ground it lies on.
         outputNormalStuff = normalize(lerp(outputNormalStuff, renderToMc2(float3(0.0, 0.0, 1.0)), baseBlend));
+        if ((int(uFrame.sway.z + 0.5) & 1024) != 0 && foliage) outputNormalStuff = renderToMc2(float3(0.0, 0.0, 1.0));   // test: every leaf normal up
         float3 N = normalize(mc2ToRender(outputNormalStuff));
         float3 Lauth = mul(oneSunAuthFromLive(), uEnv.sunDirLive.xyz);   // authored sun direction (one-sun rule)
         float3 L = Lauth / max(length(Lauth),1e-6);
@@ -447,13 +449,11 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
             direct = propDecodeColor(vMaterialSun) * sunGain * propNightSunWeight(wrap, N);
             leafGlow = propDecodeColor(vMaterialSun) * float3(0.85, 1.0, 0.45) * (0.4 * max(dot(-N, L), 0.0) * propNightDirectShare());
         }
-        if ((tlBits & 1024) != 0 && foliage) N = float3(0.0, 0.0, 1.0);   // test: every leaf normal up
         // SH contains irradiance. Apply the same diffuse BRDF as other props;
         // clamping to albedo flattened every sufficiently lit leaf to one colour.
         // The root plate sits on the ground: it takes the terrain's lighting (full sky, real sun visibility, no forest
         // bake floor) so it matches the ground around it instead of reading as a black patch under the canopy.
         float forestSky = lerp(vTree.z, 1.0, baseBlend);
-        const int tlBits = int(uFrame.sway.z + 0.5) & 4095;   // FOLIAGE-LIGHT lab
         float vis = (vTree.w < 1.0 || baseBlend > 0.0 || (tlBits & 8) != 0) ? treeVisibility(N) : 1.0;
         float sunFactor = lerp(vTree.w*lerp(vis, 1.0, vTree.w), vis, baseBlend); // above the baked shadow line the crown is lit
         if ((tlBits & 8) != 0) sunFactor = lerp(vTree.w * vis, vis, baseBlend);   // bit 8: the volume/bake term and the shadow map each count once
