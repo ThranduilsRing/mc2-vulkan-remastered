@@ -183,22 +183,23 @@ void MissionResults::end()
 		char fullName[256];
 		sprintf( fullName, name, pMissionName.c_str() );
 		// Another campaign or mod than the one in the existing file keeps that file and saves under its own suffix.
-		std::string existingCampaign, existingMod;
-		{
+		const auto readOwner = []( const std::string& saved ) {
+			mc2::AutosaveOwner owner;
 			FullPathFileName existing;
-			existing.init( savePath, ( std::string( fullName ) + ( won ? "" : "_retry" ) ).c_str(), ".fit" );
+			existing.init( savePath, saved.c_str(), ".fit" );
 			FitIniFile old;
 			char buf[256] = {};
 			if ( old.open( existing ) == NO_ERR && old.seekBlock( "General" ) == NO_ERR )
 			{
-				if ( old.readIdString( "CampaignFile", buf, 255 ) == NO_ERR ) existingCampaign = buf;
+				if ( old.readIdString( "CampaignFile", buf, 255 ) == NO_ERR ) owner.campaign = buf;
 				buf[0] = 0;
-				if ( old.readIdString( "ActiveMod", buf, 255 ) == NO_ERR ) existingMod = buf;
+				if ( old.readIdString( "ActiveMod", buf, 255 ) == NO_ERR ) owner.mod = buf;
 			}
-		}
+			return owner;
+		};
 		// a loss never replaces the save of the win: getLastMission still names the won mission (autosaveName adds _retry)
-		const std::string finalName = mc2::autosaveName( fullName, won, existingCampaign, existingMod,
-			LogisticsData::instance->getCampaignName(), PlayerFrontEnd::saveModField( PlayerFrontEnd::activeModId() ) );
+		const std::string finalName = mc2::autosaveName( fullName, won,
+			LogisticsData::instance->getCampaignName(), PlayerFrontEnd::saveModField( PlayerFrontEnd::activeModId() ), readOwner );
 		FullPathFileName path;
 		path.init( savePath, finalName.c_str(), ".fit" );
 		mc2::platform::CreateSaveDirectory( savePath );
