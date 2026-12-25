@@ -18,6 +18,8 @@
 #include "purchase_catalog.h"
 #include "inventory_restore.h"
 #include "economy_rules.h"
+#include "net/runtime.h"
+#include "objective_script_bridge.h"
 #include "gvehicl.h"
 #include "objmgr.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
@@ -978,6 +980,14 @@ std::expected<void, long> LogisticsData::loadMech( FitIniFile& file, int& count 
 
 
 
+bool LogisticsData::addScriptMoney( long amount )
+{
+	if ( MPlayer || mc2::net::active() || !missionInfo || !missionInfo->linear().saveExtra || !objective_script_bridge::missionIsScriptHeld() )
+		return false;
+	scriptMoney = static_cast<long>( std::clamp<long long>( static_cast<long long>( scriptMoney ) + amount, 0, 100'000'000 ) );
+	return true;
+}
+
 void	LogisticsData::setMissionCompleted( )
 {
 #ifndef VIEWER
@@ -992,6 +1002,8 @@ void	LogisticsData::setMissionCompleted( )
 
 	rpJustAdded = 0;
 	if ( extra.lastBonus ) addCBills( static_cast<int>( extra.lastBonus ) );
+	if ( scriptMoney > 0 ) addCBills( static_cast<int>( scriptMoney ) );
+	scriptMoney = 0;
 
 	for ( auto iter = pilots.begin(); iter != pilots.end(); ++iter )
 		{
@@ -1202,6 +1214,7 @@ bool LogisticsData::skipLostMission()
 	if ( !maySkipLostMission() || !missionInfo->skipMission() )
 		return false;
 	rpLedger.discard();							// as after any loss
+	scriptMoney = 0;
 	rpJustAdded = 0;
 	pendingSalaries = pendingMaintenance = 0;	// no settlement without a win
 	missionInfo->weaponSupply.bought.clear();	// the shop refills for the next mission, as after a win
