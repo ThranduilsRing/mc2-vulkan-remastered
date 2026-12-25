@@ -70,6 +70,8 @@ inline constexpr uint8_t kMaskMover = 0x02;               // skinned movers (mec
 inline constexpr uint8_t kMaskSunProp = 0x04;
 inline constexpr uint8_t kMaskCutout = 0x08;
 inline constexpr uint8_t kMaskTree = 0x10;
+// TREE-TT-3: a tree type's tet canopy proxy hull (its own TLAS instance beside the tree's); only rt_tree_tet.slang asks for it. rt_tree_tet.slang carries the literal.
+inline constexpr uint8_t kMaskTetProxy = 0x40;
 // Props and movers a sun shadow ray traces (the static snapshot alone carries no mover). rt_sun_shadow.glsl carries the literal.
 inline constexpr uint8_t kMaskSunTrace = kMaskSunProp | kMaskCutout | kMaskMover;
 static_assert(kMaskSunTrace == 0x0E);
@@ -78,6 +80,7 @@ static_assert(kMaskSunTrace == 0x0E);
 // rt_sun_shadow.glsl carries the literal.
 inline constexpr uint8_t kMaskLiveProp = 0x20;
 static_assert((kMaskLiveProp & (kMaskStatic | kMaskMover | kMaskSunProp | kMaskCutout | kMaskTree)) == 0);
+static_assert((kMaskTetProxy & (kMaskStatic | kMaskMover | kMaskSunProp | kMaskCutout | kMaskTree | kMaskLiveProp)) == 0);
 // The sun set's binding-3 movers word: which ray kinds the movers TLAS can answer, so a receiver skips the traversal it cannot hit.
 // The moon shadow is the sun shadow (owner 12-08): night traces the same casters as day, only the floors fade.
 inline constexpr uint32_t kSunMoversMech = 1u, kSunMoversLiveProp = 2u;
@@ -118,7 +121,7 @@ bool collectTreeInstances(const std::vector<Instance>& scene, RestAddress addres
 }
 
 // A TLAS built for the sun ray alone keeps only the instances that ray can hit; any other consumer (the self-test) keeps every instance.
-constexpr bool tlasKeepsInstance(uint8_t mask, bool sunOnly) { return !sunOnly || (mask & (kMaskSunTrace | kMaskTree)) != 0; }
+constexpr bool tlasKeepsInstance(uint8_t mask, bool sunOnly) { return !sunOnly || (mask & (kMaskSunTrace | kMaskTree | kMaskTetProxy)) != 0; }
 
 constexpr bool sunPropEligible(uint32_t instanceFlags, bool hasMaterials) {
     return (instanceFlags & 4u) == 0 && hasMaterials;

@@ -2,6 +2,7 @@
 // per static-prop type, one per terrain chunk, and the TLAS over the whole registry. Map-load builds block; prop updates use the frame queue. Replacements use new
 // owners and published only when the TLAS over it was built, then the replaced TLAS and BLASes retire through VulkanContext::retire.
 #include "vk_rt_scene.h"
+#include "vk_rt_tet.h"
 #include "../../mclib/anim_freeze.h"   // MC2_SMOKE_FREEZE_ANIM: tree sway holds still for pixel self-floors
 #include "vk_rt_descriptors.h"
 #include "visual_tuning_profile.h"
@@ -24,6 +25,7 @@
 #include <cstring>
 #include <deque>
 #include <format>
+#include <fstream>
 #include <numeric>
 #include <optional>
 #include <string>
@@ -60,6 +62,7 @@
 #include "vulkan_shadow_island_live.h"
 #include "vulkan_terrain_island.h"
 #include "Gates/own/MC2_SHADOW_MOVER_SOFT.h"
+#include "Gates/own/MC2_TREE_TET_SHADOW.h"
 
 namespace mc2vk::rt::scene {
 
@@ -226,6 +229,13 @@ struct Mover {
     bool vehicle = false;
 };
 
+// TREE-TT-3 tet canopy proxies (MC2_TREE_TET_SHADOW): one hull BLAS per species, the walk data in one storage buffer (sun set binding 17).
+struct TetProxies {
+    std::string key;                    // the species set these were built for ("uncovered": a tree type has no species)
+    std::vector<AccelStructure> blas;   // by slot
+    OwnedBuffer data;
+};
+
 class State final : public IslandState {
 public:
     ScratchArena scratch;
@@ -276,6 +286,9 @@ public:
     std::vector<AccelStructure> propBlas;           // by typeID; empty: no geometry (or not built yet)
     std::vector<uint8_t> propTried;                 // by typeID: a build was attempted with the current VBO
     std::vector<float> swayPadding;                // by typeID: conservative local-space padding of procedural leaf bounds
+    // TREE-TT-3 tet canopy proxies (MC2_TREE_TET_SHADOW): one hull BLAS per species, the walk data in one storage buffer (sun set binding 17).
+    TetProxies tet;                                 // published together with the TLAS that references them
+    std::map<uint32_t, uint32_t> tetSlotOfType;     // tree type -> proxy slot of that TLAS; empty: no proxy casters
     std::vector<AccelStructure> terrainBlas;        // by chunk
     AccelStructure tlas;
     std::vector<GpuStaticPropInstance> instances;   // the registry snapshot the records point into
@@ -509,10 +522,123 @@ void publishTreeControl(VulkanContext& ctx, State& s) {
               unique.size(), trees.size(), s.treeTlas ? s.treeTlas.size() : 0);
 }
 
+// TREE-TT-3: the sidecar layout and its parser live in vk_rt_tet.h (tools/tree_foliage_cook.py --tet-proxy writes it).
+std::optional<tet::Sidecar> readTetSidecar(std::string_view species) {
+    const std::string name(species);
+    std::ifstream in("data/model_overrides/" + name + "/" + name + ".tetproxy.bin", std::ios::binary);   // path-audit: loose-only (beside the species' glb files)
+    if (!in) return std::nullopt;
+    return tet::parseSidecar(in);
+}
+
+void retireTet(VulkanContext& ctx, TetProxies&& t) {
+    for (AccelStructure& a : t.blas) if (a) ctx.retire(std::move(a));
+    t.blas.clear();
+    if (t.data) ctx.retire(std::move(t.data));
+}
+
+// What the next TLAS carries for the tree types of `instances`. Nothing here touches the published state: `staged` (set only when the species set changed)
+// is published together with the TLAS that references it, or retired unpublished when that build fails.
+struct TetPlan {
+    std::optional<TetProxies> staged;
+    std::map<uint32_t, uint32_t> slotOfType;   // tree type -> proxy slot; empty: no proxy casters
+};
+
+TetPlan planTetProxies(VulkanContext& ctx, State& s, const std::vector<GpuStaticPropInstance>& instances) {
+    TetPlan plan;
+    if (!mc2::gate::get<"MC2_TREE_TET_SHADOW">()) {
+        if (!s.tet.key.empty() || !s.tet.blas.empty() || s.tet.data) plan.staged.emplace();
+        return plan;
+    }
+    std::set<uint32_t> treeTypes;
+    std::map<uint32_t, std::string> speciesOf;
+    for (const GpuStaticPropInstance& g : instances) {
+        float canopy[3];
+        if (treeTypes.contains(g.typeID) || !mc2PeekStaticPropTreeCanopy(g.typeID, canopy)) continue;
+        treeTypes.insert(g.typeID);
+        if (auto name = mc2_static_prop_tree_species(g.typeID)) speciesOf.emplace(g.typeID, std::move(*name));
+    }
+    const bool covered = tet::coversEveryTree(treeTypes, speciesOf);
+    std::set<std::string> species;
+    std::string key = treeTypes.empty() ? "" : "uncovered";
+    if (covered) {
+        for (const auto& [ty, name] : speciesOf) species.insert(name);
+        key.clear();
+        for (const std::string& n : species) key += n + ";";
+    }
+    if (key != s.tet.key) {
+        plan.staged.emplace();
+        plan.staged->key = key;
+        if (!covered && !treeTypes.empty())
+            MC2_EVENT(Vk, "VK_RT_SCENE", 1, "tet proxies off: {} of {} tree types name no data/model_overrides species (they keep the baked/raster tree shadow)",
+                      treeTypes.size() - speciesOf.size(), treeTypes.size());
+        std::vector<tet::Sidecar> sidecars;
+        bool ok = covered;
+        for (const std::string& n : species) {
+            auto sidecar = readTetSidecar(n);
+            if (!sidecar) {
+                MC2_EVENT(Vk, "VK_RT_SCENE", 1, "tet proxies off: no readable data/model_overrides/{0}/{0}.tetproxy.bin", n);
+                ok = false;
+                break;
+            }
+            sidecars.push_back(std::move(*sidecar));
+        }
+        if (ok && !sidecars.empty()) {
+            std::vector<uint32_t> blob(4 * sidecars.size());
+            for (size_t i = 0; i < sidecars.size(); ++i) {
+                const tet::Sidecar& c = sidecars[i];
+                const uint32_t vertWord = static_cast<uint32_t>(blob.size());
+                for (float v : c.verts) blob.push_back(std::bit_cast<uint32_t>(v));
+                const uint32_t tetWord = static_cast<uint32_t>(blob.size());
+                for (size_t t = 0; t < c.sigma.size(); ++t) {
+                    for (int k = 0; k < 4; ++k) blob.push_back(c.tets[4 * t + k]);
+                    for (int k = 0; k < 4; ++k) blob.push_back(static_cast<uint32_t>(c.adj[4 * t + k]));
+                    blob.push_back(std::bit_cast<uint32_t>(c.sigma[t]));
+                }
+                const uint32_t hullWord = static_cast<uint32_t>(blob.size());
+                for (int32_t t : c.hullTet) blob.push_back(static_cast<uint32_t>(t));
+                blob[4 * i] = vertWord, blob[4 * i + 1] = tetWord, blob[4 * i + 2] = hullWord, blob[4 * i + 3] = static_cast<uint32_t>(c.sigma.size());
+            }
+            std::vector<OwnedBuffer> hullBuffers(sidecars.size());
+            std::vector<std::vector<TriangleGeometry>> geos(sidecars.size());
+            ok = plan.staged->data.createFilled(ctx.allocator(), ctx.device(), blob.data(), blob.size() * sizeof(uint32_t), kStorage, "rt_scene.tet_proxy");
+            for (size_t i = 0; ok && i < sidecars.size(); ++i) {
+                const tet::Sidecar& c = sidecars[i];
+                std::vector<uint32_t> bytes(c.verts.size() + c.hull.size());   // vertices then indices, one buffer per species
+                std::memcpy(bytes.data(), c.verts.data(), c.verts.size() * 4);
+                std::memcpy(bytes.data() + c.verts.size(), c.hull.data(), c.hull.size() * 4);
+                ok = hullBuffers[i].createFilled(ctx.allocator(), ctx.device(), bytes.data(), bytes.size() * 4, kBuildInput, "rt_scene.tet_hull", 16);
+                if (!ok) break;
+                TriangleGeometry g;
+                g.vertices = hullBuffers[i].deviceAddress();
+                g.vertexStride = 12;
+                g.vertexCount = static_cast<uint32_t>(c.verts.size() / 3);
+                g.indices = g.vertices + c.verts.size() * 4;
+                g.triangleCount = static_cast<uint32_t>(c.hull.size() / 3);
+                g.opaque = false;   // every hull crossing is a candidate the shader walks; none commits by itself
+                geos[i].push_back(g);
+            }
+            BuildStats st;
+            ok = ok && buildStatic(ctx, s, geos, "rt_scene.tet_hull", plan.staged->blas, st);
+            for (OwnedBuffer& b : hullBuffers) if (b) ctx.retire(std::move(b));
+            if (!ok) MC2_EVENT(Vk, "VK_RT_SCENE", 1, "tet proxies off: hull BLAS or data buffer failed stage={}", g_failStage);
+            else {
+                uint64_t tets = 0, hullTris = 0;
+                for (const tet::Sidecar& c : sidecars) tets += c.sigma.size(), hullTris += c.hull.size() / 3;
+                MC2_EVENT(Vk, "VK_RT_SCENE", 1, "tet proxies published species={} tets={} hull_tris={} data_bytes={}", species.size(), tets, hullTris, blob.size() * sizeof(uint32_t));
+            }
+        }
+        if (!ok) retireTet(ctx, std::move(*plan.staged)), plan.staged->key = key;   // the key stays: a refused set is not retried until the species change
+    }
+    const TetProxies& use = plan.staged ? *plan.staged : s.tet;
+    if (use.blas.empty() || !use.data) return plan;
+    for (const auto& [ty, name] : speciesOf) plan.slotOfType[ty] = static_cast<uint32_t>(std::distance(species.begin(), species.find(name)));
+    return plan;
+}
+
 std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std::vector<AccelStructure>& terrain,
                                         const std::vector<std::pair<uint32_t, AccelStructure>>& added, const std::vector<MaterialRow>& propRows,
                                         const std::vector<uint32_t>& typeRowBase, const std::vector<uint32_t>& uv, uint32_t& instanceCount,
-                                        uint32_t& propCount, uint32_t& dropped) {
+                                        uint32_t& propCount, uint32_t& dropped, const TetProxies& tetProxies, const std::map<uint32_t, uint32_t>& tetSlots) {
     ZoneScopedN("RT.Scene.StaticTlas");
     retirePending(ctx, s);
     const size_t rowCount = 1 + propRows.size() + terrain.size();
@@ -554,6 +680,7 @@ std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std:
     // The sun ray traces only kMaskSunTrace: with no other consumer the instances it can never hit stay out of the TLAS.
     const bool sunOnly = (consumers().consumers & static_cast<uint32_t>(Consumer::SelfTest)) == 0;
     uint32_t deadSkipped = 0;
+    tet::ProxyPlacements tetPlaced;
     s.deadSway = s.deadUntextured = s.deadNoRow = 0;
     for (const Record& r : records) {
         VkDeviceAddress blas = 0;
@@ -593,6 +720,13 @@ std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std:
             continue;
         }
         inst.push_back(makeInstance(blas, r.transform, customIndexOf(r.key), mask, sbt));
+        if (r.key.kind == Kind::StaticProp && (mask & kMaskTree) != 0) {   // TREE-TT-3: the species' canopy proxy hull rides on the tree's own transform
+            if (const auto slot = tetSlots.find(r.typeId); slot != tetSlots.end()) {
+                const auto& [type, index] = *slot;
+                if (index < tetProxies.blas.size() && tetProxies.blas[index] && tetPlaced.first(index, r.transform))   // one per tree, not per node
+                    inst.push_back(makeInstance(tetProxies.blas[index].address(), r.transform, index, kMaskTetProxy, kMoverRow));
+            }
+        }
     }
     s.deadInstances = deadSkipped;
     instanceCount = static_cast<uint32_t>(inst.size());
@@ -1278,8 +1412,9 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     const float sway = mc2::animationsFrozen() ? 0.0f : std::max(0.0f, clock.scenarioTime - (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
     const uint32_t treesPresent = s.tlas && s.treesPresent && mc2::options::current().rtTreeShadows &&
         !mc2_static_prop_has_gpu_tree_lods() ? 1u : 0u;
+    const uint32_t tetPresent = s.tlas && !s.tetSlotOfType.empty() && mc2::options::current().rtTreeShadows ? 2u : 0u;   // bit 1 of sunTreesPresent: the tet canopy proxies
     const std::array<uint32_t, 9> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
-        std::bit_cast<uint32_t>(sway), treesPresent, lampShadows ? 1u : 0u, lampMoverMask, std::bit_cast<uint32_t>(treeTopZ(s))};
+        std::bit_cast<uint32_t>(sway), treesPresent | tetPresent, lampShadows ? 1u : 0u, lampMoverMask, std::bit_cast<uint32_t>(treeTopZ(s))};
     const auto existing = std::find_if(s.sunParams.begin(), s.sunParams.end(),
         [&](const State::SunParamsSlice& entry) { return entry.params == params; });
     FrameAlloc slice;
@@ -1323,6 +1458,7 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     set.writeBuffer(dev, 1, s.materials.get());
     set.writeBuffer(dev, 2, s.uvIndex.get());
     set.writeBuffer(dev, 3, paramSlice.buffer, paramSlice.offset, paramSlice.size);
+    set.writeBuffer(dev, 17, s.tet.data ? s.tet.data.get() : s.materials.get());   // placeholder while no proxy is published: the shader reads it only behind sunTreesPresent bit 1
     const auto& bake = s.sunBake;
     const bool cached = bake.visibility && bake.batch && bake.snapshot == bake.published;
     ++(cached ? s.sunBake.bindsCached : s.sunBake.bindsUncached);
@@ -1747,7 +1883,7 @@ void noteTerrain(const TerrainSource& t) {
     if (ib) ctx->retire(std::move(ib));
     uint32_t count = 0, props = 0, dropped = 0;
     std::optional<AccelStructure> tlas;
-    if (ok) tlas = buildTlas(*ctx, s, built, {}, s.propRows, s.typeRowBase, s.uvIndices, count, props, dropped);
+    if (ok) tlas = buildTlas(*ctx, s, built, {}, s.propRows, s.typeRowBase, s.uvIndices, count, props, dropped, s.tet, s.tetSlotOfType);
     if (!tlas) {
         retireEach(*ctx, built);
         s.terrainKeyFailed = key;
@@ -2153,8 +2289,14 @@ static void updatePropsNow(uint64_t propVbo) {
     std::swap(s.objectIds, ids);
     uint32_t count = 0, props = 0, dropped = 0;
     std::optional<AccelStructure> tlas;
-    if (ok) { mc2_hitch2::Scope hs("rt.buildTlas"); tlas = buildTlas(*ctx, s, s.terrainBlas, added, rows, rowBase, uv, count, props, dropped); }
+    TetPlan tetPlan;
+    if (ok) tetPlan = planTetProxies(*ctx, s, s.instances);
+    if (ok) {
+        mc2_hitch2::Scope hs("rt.buildTlas");
+        tlas = buildTlas(*ctx, s, s.terrainBlas, added, rows, rowBase, uv, count, props, dropped, tetPlan.staged ? *tetPlan.staged : s.tet, tetPlan.slotOfType);
+    }
     if (!tlas) {
+        tet::publishStaged(s.tet, tetPlan.staged, false, [&](TetProxies&& t) { retireTet(*ctx, std::move(t)); });   // the live proxies stay whole with the old TLAS
         std::swap(s.instances, inst);
         std::swap(s.objectIds, ids);
         retireEach(*ctx, restBuilt);
@@ -2168,6 +2310,8 @@ static void updatePropsNow(uint64_t propVbo) {
     }
     if (s.tlas) ctx->retire(std::move(s.tlas));
     s.tlas = std::move(*tlas);
+    tet::publishStaged(s.tet, tetPlan.staged, true, [&](TetProxies&& t) { retireTet(*ctx, std::move(t)); });
+    s.tetSlotOfType = std::move(tetPlan.slotOfType);
     s.sunBake.published = std::chrono::steady_clock::now();
     s.cutoutTrisOpaque += triOpaque;
     s.cutoutTrisMixed += triMixed;
@@ -2319,6 +2463,9 @@ void invalidateProps() {
         if (rest) ctx.retire(std::move(rest));
     s.treeRest.clear();
     retireEach(ctx, s.propBlas);
+    retireTet(ctx, std::move(s.tet));
+    s.tet = {};
+    s.tetSlotOfType.clear();
     s.propPool.retireAll(ctx);   // every structure above holds its own reference to a pool buffer, so a pool outlives the GPU's use of its last structure
     s.propTried.clear();
     s.liveTypesWanted.clear();

@@ -36,6 +36,7 @@ P("MC2_TREE_LOD0_DIST", Float, 400.0, "props", "", "Caps the tree LOD0 to LOD1 s
 P("MC2_TREE_LOD_PX_PER_TRI", Float, 1.0, "props", "", "PERF-TREES-4: pixels per triangle in the tree LOD budget (1 = authored; 2, 4 = next LOD nearer). Unset: override trees use 4; set, it wins for all trees.", clampRange(1.0, 16.0) | verified),
 L(Lead0, "MC2_TREE_SMALLTRI_CULL", Bool, false, "props", "", "PERF-TREES S5, default OFF (look change): drop tree LOD0/LOD1 triangles under half a pixel at the nearest visible instance.", verified),
 G("MC2_TREE_SUN_RAY", Int, 1, "props", "", "Tree sun ray look kill-switch: 0=A 16-ray ring, 1=B one hard ray, 2=C movers only; +10*N keeps A within N wu of the camera. Default 1 (B, owner pick 12-19).", verified),
+G("MC2_TREE_TET_SHADOW", Bool, false, "props", "", "TREE-TT-3 look item: trees cast sun shadows from tetrahedral canopy proxies (<species>.tetproxy.bin); needs every tree species cooked. Default 0.", verified),
 // history: docs/gate-history.md#MC2_UI_COMMAND_FILE
 G("MC2_UI_COMMAND_FILE", String, "", "code", "", "UI-COMMAND-CHANNEL-1 + GAMEPLAY-DRIVER-1/2: =<path> polls that file once per frame (MissionInterfaceManager::update) and executes its lines as commands.", passthrough | registry(Trace, "MC2_TRACE_UI_COMMAND_FILE", -1, false) | verified),
 G("MC2_UI_DEFS_IGNORE_PACKAGE_VERSION", Bool, false, "editor", "", "", verified),
