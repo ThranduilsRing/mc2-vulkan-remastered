@@ -1,5 +1,6 @@
 #include "doctest.h"
 #include "../../GuiRuntime/ImportModel.h"
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 
@@ -74,11 +75,20 @@ TEST_CASE("import sweep never follows a link") {
     const auto mods = scratch("link");
     put(mods.parent_path() / "precious" / "made-by-convert_game.txt");
     std::error_code ec;
-    fs::create_directory_symlink(mods.parent_path() / "precious", mods / "_converting_mc1", ec);
-    if (!ec) {
-        CHECK(sweepWork(mods, "mc1") == Sweep::NotOurs);
-        CHECK(fs::exists(mods.parent_path() / "precious" / "made-by-convert_game.txt"));
+    const auto link = mods / "_converting_mc1";
+    fs::create_directory_symlink(mods.parent_path() / "precious", link, ec);
+#ifdef _WIN32
+    if (ec) {   // no symlink right: a junction needs none
+        const std::string cmd = "cmd /c mklink /J \"" + link.string() + "\" \"" + (mods.parent_path() / "precious").string() + "\" >nul 2>&1";
+        REQUIRE(std::system(cmd.c_str()) == 0);
     }
+#else
+    REQUIRE(!ec);
+#endif
+    REQUIRE(fs::exists(link));
+    CHECK(sweepWork(mods, "mc1") == Sweep::NotOurs);
+    CHECK(fs::exists(mods.parent_path() / "precious" / "made-by-convert_game.txt"));
+    fs::remove(link, ec);
     fs::remove_all(mods.parent_path(), ec);
 }
 
