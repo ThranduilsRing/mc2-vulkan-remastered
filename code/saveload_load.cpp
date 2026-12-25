@@ -3,6 +3,7 @@
 #include "veg_dumps.h"
 #include "../GameOS/gameos/gos_static_prop_registry.h"
 #include "steady_ticks.h"
+#include "pilot_drive.h"
 #include "save_archive.h"
 #include "save_sections.h"
 #include "unit_stance.h"
@@ -313,6 +314,7 @@ void Mission::loadParts(MissionLoadFrame& f) {
 
 		int i;
 		bool shiftedLegacyParts = false;
+		mc2::pilot::setLoadedSeat(0);   // Pilot only: a part below may name the seat
 		unsigned long partsFormat = 0;
 		const bool haveFormatTag = (missionFile.seekBlock("Parts") == NO_ERR) && (missionFile.readIdULong("PartsFormat", partsFormat) == NO_ERR);
 
@@ -442,6 +444,7 @@ void Mission::loadParts(MissionLoadFrame& f) {
 			if (result != NO_ERR)
 				parts[i].captureable = FALSE;
 			missionFile.readIdString("CSVFile", parts[i].csvFile, sizeof(parts[i].csvFile) - 1); // optional: absent in older saves and stock movers
+			{ bool seat = false; if (missionFile.readIdBoolean("PilotSeat", seat) == NO_ERR && seat) mc2::pilot::setLoadedSeat(parts[i].objectWID); }   // optional: Pilot only
 		}
 	}
 }

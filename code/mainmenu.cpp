@@ -1339,6 +1339,7 @@ void MainMenu::update()
 			{
 				mc2::rules::GameRules chosen = dlg->rules();
 				prefs.gameRules = dlg->remembered();	// what the next new campaign's options start from
+				prefs.gameRules.pilotOnly = false;	// a campaign's choice only: a Single Mission later in the session never inherits it
 				(void)prefs.save();
 				const PlayerFrontEnd::ModLayers mounted{ PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps() };
 				const ModSwitchLoad load( "campaign_start.mount" );
