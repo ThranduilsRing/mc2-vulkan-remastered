@@ -225,7 +225,7 @@ void Mech3DAppearance::tickImportedAnimation(bool advanceClock, bool preview)
 		preview ? mechShape : simulationShape_.get(), typeKey, advanceClock, preview ? nullptr : &unitAnim().imported);
 }
 
-void Mech3DAppearance::updateGeometry (void)
+void Mech3DAppearance::updateGeometry (bool effects)
 {
 	if (!simPresentationPass && (simulationOwned() || mc2::overlap::onSimWorker())) { updateSimPose(); return; }
 	mc2::overlap::assertMainThread("Mech3DAppearance::updateGeometry");
@@ -674,6 +674,10 @@ void Mech3DAppearance::updateGeometry (void)
             lowerRight.x = rect.right; lowerRight.y = rect.bottom;
         }
     }
+
+	// 649c: off the view only the pose refreshes; the effects (and isDusting, saved) stay as on main.
+	if (!effects)
+		return;
 
 	// MECHS-FX-04.4 S1 (MC2_DIAG_TAGS=DUST_POOF): why a mech does or does not raise stock foot dust and footprints. One
 	// event=gate row whenever this gate changes for a mech (first 16 per mech), one event=start row per poof started.

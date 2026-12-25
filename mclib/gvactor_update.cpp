@@ -81,7 +81,7 @@ glm::quat GVAppearance::poseRotation() const
     return totalRotation;
 }
 
-void GVAppearance::updateGeometry (void)
+void GVAppearance::updateGeometry (bool effects)
 {
 	if (!simPresentationPass && (simulationOwned() || mc2::overlap::onSimWorker())) { updateSimPose(); return; }
 	mc2::overlap::assertMainThread("GVAppearance::updateGeometry");
@@ -343,6 +343,10 @@ void GVAppearance::updateGeometry (void)
 			}
 		}
 	
+	// 649c: off the view only the pose refreshes; the effects stay as on main.
+	if (!effects)
+		return;
+
 	if (destructFX && destructFX->IsExecuted())
 	{
 		glm::mat4 	shapeOrigin;
@@ -638,8 +642,9 @@ long GVAppearance::update (bool animate)
 			? gpu_cull::readback_isActorVisibleLagged(static_cast<uint32_t>(actorHandle_))
 			: inView;
 		// 649c: a body off the view whose swept shadow meets it still casts (the rigid capture reads these matrices).
-		if ((turn < 3) || gpuVis || shadowInView || g_useGpuStaticProps)
-			updateGeometry();
+		const bool effects = (turn < 3) || gpuVis || g_useGpuStaticProps;
+		if (effects || shadowInView)
+			updateGeometry(effects);
 	}
 		
 	return TRUE;

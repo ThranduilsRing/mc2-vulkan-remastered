@@ -357,7 +357,7 @@ class GVAppearance : public ObjectAppearance
 		}
 
 		virtual long update (bool animate = true);
-		void updateGeometry (void);
+		void updateGeometry (bool effects = true);
         void updateSimPose();
         glm::quat poseRotation() const;
         void refreshSimPose() override { updateSimPose(); }
