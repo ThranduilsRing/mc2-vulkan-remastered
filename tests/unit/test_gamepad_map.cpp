@@ -153,6 +153,16 @@ TEST_CASE("gamepad bindings: string round-trip, unknown tokens ignored, empty me
     for (int a = 0; a < kActionCount; ++a) CHECK(actionFromToken(kActionTokens[a]) == a);
 }
 
+TEST_CASE("gamepad bindings: a saved action on Back keeps the new take default off it") {
+    using namespace gos::gamepad;
+    const Bindings b = parseBindings("VIEW=BACK");
+    State s; s.connected = true; s.buttons = BTN_BACK;
+    Synth o;
+    synthesize(s, true, 1.0f, 0.016f, &o, b);
+    CHECK(o.key[SDL_SCANCODE_F7]);
+    CHECK_FALSE(o.key[SDL_SCANCODE_F8]);
+}
+
 TEST_CASE("gamepad bindings: a rebound fire button fires and the old one does not") {
     using namespace gos::gamepad;
     State s; s.connected = true;

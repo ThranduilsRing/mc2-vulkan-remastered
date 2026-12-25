@@ -38,10 +38,19 @@ inline int actionFromToken(std::string_view t) {
     for (int i = 0; i < kActionCount; ++i) if (t == kActionTokens[i]) return i;
     return -1;
 }
+inline constexpr unsigned actionModes(int action) {
+    switch (action) {
+        case kFire1: case kFire2: case kFire3: case kChangeView: case kTakeMech: case kJump: case kTargetLock: return 1u;
+        case kSelect: case kCommand: case kRotateLeft: case kRotateRight: return 2u;
+        case kMenu: return 3u;
+        default: return 0u;
+    }
+}
 
 // "FIRE1=X;VIEW=B": only the actions that differ from the defaults. Empty text = the defaults; an unknown action or button is skipped.
 inline Bindings parseBindings(std::string_view text) {
     Bindings b;
+    std::array<bool, kActionCount> saved{};
     while (!text.empty()) {
         const size_t end = text.find(';');
         const std::string_view item = text.substr(0, end);
@@ -49,7 +58,21 @@ inline Bindings parseBindings(std::string_view text) {
         const size_t eq = item.find('=');
         if (eq == std::string_view::npos) continue;
         const int a = actionFromToken(item.substr(0, eq)), s = sourceFromToken(item.substr(eq + 1));
-        if (a >= 0 && s >= 0) b.src[static_cast<size_t>(a)] = s;
+        if (a >= 0 && s >= 0) {
+            b.src[static_cast<size_t>(a)] = s;
+            saved[static_cast<size_t>(a)] = true;
+        }
+    }
+    for (int a = 0; a < kActionCount; ++a) {
+        if (saved[static_cast<size_t>(a)]) continue;
+        for (int o = 0; o < kActionCount; ++o) {
+            if (!saved[static_cast<size_t>(o)]) continue;
+            if (b.src[static_cast<size_t>(o)] == b.src[static_cast<size_t>(a)] &&
+                (actionModes(a) & actionModes(o)) != 0) {
+                b.src[static_cast<size_t>(a)] = -1;
+                break;
+            }
+        }
     }
     return b;
 }
