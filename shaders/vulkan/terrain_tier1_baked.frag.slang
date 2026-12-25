@@ -911,6 +911,7 @@ void main() {
             float3 macroPert = float3(baseN.xy / max(baseN.z, 0.2) * uT.nfhStrength, 1.0);
             float3 pert = macroPert + float3(dN.xy * uT.detailStrength * (((uT.groundRockLook & 16) != 0) ? lerp(1.0, 0.45, detailW.x) : 1.0), 0.0);
             N = normalize(pert);
+            const float3 ampN0 = N, ampC0 = baseColor;   // before the cliff rock scan layers (the parallel-comb layer): tone them down while the channels are on
             if (!TS_authoredMaterialsOnly && (ampOff & 1u) == 0u) {
                 // TERRAIN-TAP-CULL: every reader of `blocked` returns early without rock or navigable weight (desert uses it on flats).
                 bool cliffRead = kTerrainTapCull == 0 || (TS_concreteDetail & 4) != 0 || detailW.x > 0.01 || cliffRockWeight(abs(baseN.z)) > 0.01;
@@ -923,6 +924,7 @@ void main() {
             }
             else if ((TS_concreteDetail & 8) != 0)   // authored-only biome (moon): its crater rock on the steep faces, everything else stays authored
                 crApply(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS, cliffLod, crTerrainCliff(v_worldPos.xy), N, baseColor);
+            if (ampC.gully > 0.0 && !TS_authoredMaterialsOnly) { const float keep = lerp(1.0, 0.35, saturate(ampC.gully)); N = normalize(lerp(ampN0, N, keep)); baseColor = lerp(ampC0, baseColor, lerp(1.0, 0.6, saturate(ampC.gully))); }
             if (TERRAIN_CUT_DETAIL || (ampOff & 2u) != 0u) N = normalize(macroPert);
             dbgBaseN = baseN; dbgDN = dN;                        // CSM-BLACKOUT-RECON-1 taps
             N = normalize(lerp(N, float3(0.0, 0.0, 1.0), pureConcrete));

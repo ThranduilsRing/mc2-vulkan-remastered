@@ -25,47 +25,68 @@ float amp_vnoise(float2 p) {
 
 struct AmpGully { float2 dn; float lum; };
 
-// Gullies 4-8 wu wide running down the slope. baseN.xy is the gradient (-grad h, points downhill); conv is the fine-gradient divergence (>0 convex, <0 hollow);
-// fpWu is the pixel footprint on the ground. Zero-mean in height and in luminance; fades out once a wave is under ~3 pixels (no shimmer).
+// One scale of the channel network: phasor noise (3x3 kernels of compact support, jittered grid, per-kernel wavelength, depth and phase) whose wave
+// direction follows the CURRENT downhill gradient (base slope plus the scales already added, so side channels run into the bigger ones) with a
+// steering drift. Returns the ridge value v in 0..1 (0 = channel floor) and the phase derivative factor dv/dphase.
+void ampPhasor(float2 wp, float2 grad, float lam0, float seed, out float v, out float dvdp, out float2 perp) {
+    const float ang = atan2(grad.y, grad.x) + 0.49 * (amp_vnoise(wp * (1.0 / (lam0 * 2.5)) + seed) - 0.5) * 2.0;
+    const float2 dir = float2(cos(ang), sin(ang));
+    perp = float2(-dir.y, dir.x);
+    const float cs = lam0 * 1.6;
+    const float2 i0 = floor(wp / cs) - 1.0;
+    float re = 0.0, im = 0.0;
+    [unroll] for (int k = 0; k < 9; ++k) {
+        const float2 cell = i0 + float2(float(k % 3), float(k / 3));
+        const float2 jit = float2(amp_h21(cell + seed), amp_h21(cell + 17.3 + seed)) - 0.5;
+        const float lam = lam0 * (0.7 + 0.7 * amp_h21(cell + 9.7 + seed));
+        const float amp = 0.35 + 0.65 * amp_h21(cell + 3.3 + seed);
+        const float2 d = wp - (cell + 0.5 + 0.35 * jit) * cs;
+        const float t = saturate(1.0 - dot(d, d) / (cs * cs));
+        const float ph = 6.2831853 * (dot(d, perp) / lam + amp_h21(cell + 5.1 + seed));
+        re += amp * t * t * cos(ph);
+        im += amp * t * t * sin(ph);
+    }
+    const float phase = atan2(im, re);
+    const float mag = clamp(length(float2(re, im)) * 1.6, 0.25, 1.0);
+    const float sn = sin(phase);
+    const float one = 1.0 - abs(sn);
+    v = (1.0 - one * one) * mag;
+    dvdp = 2.0 * one * sign(sn) * cos(phase) * mag * (6.2831853 / lam0);
+}
+
+// Branching erosion channels, five scales: 48, 16, 5.5, 1.9, 0.65 wu wavelength (depth 7, 2.6, 0.9, 0.32, 0.11 wu). baseN.xy is the gradient (-grad h);
+// fpWu is the pixel footprint on the ground: a scale fades out before its wave is under ~2.8 pixels (no shimmer). Zero-mean in the shading.
 AmpGully ampGully(float2 wp, float3 baseN, float conv, float fpWu, float strength) {
     AmpGully g;
     g.dn = float2(0.0);
     g.lum = 0.0;
-    const float len = length(baseN.xy);
-    const float slope = len / max(baseN.z, 0.05);
-    const float steep = smoothstep(0.16, 0.50, slope) * (1.0 - smoothstep(1.3, 2.0, slope));   // the cliff faces keep their own relief
-    const float lambda = 6.0 * (0.75 + 0.5 * amp_vnoise(wp * (1.0 / 70.0) + 3.0));
-    const float fade = 1.0 - smoothstep(lambda / 7.0, lambda / 2.8, fpWu);
-    const float w0 = strength * steep * fade;
-    if (w0 < 0.01) return g;
-    const float2 down = baseN.xy / max(len, 1e-5);
-    const float2 perp = float2(-down.y, down.x);
-    // patches: gullies start and stop along the slope; hollows hold more of them
-    const float patch = smoothstep(0.30, 0.62, amp_vnoise(float2(dot(wp, down), dot(wp, perp) * 0.5) * (1.0 / 38.0) + 11.0));
-    const float hollow = 0.75 + 0.25 * clamp(-conv / 0.12, -1.0, 1.0) + 0.25;
-    const float w = w0 * patch * hollow;
-    if (w < 0.01) return g;
-    // phasor noise: four kernels (8 wu grid, jittered), each with a random local phase along the wave direction
-    const float cs = 8.0;
-    const float2 gp = wp / cs;
-    const float2 i0 = floor(gp - 0.5);
-    float re = 0.0, im = 0.0;
-    [unroll] for (int k = 0; k < 4; ++k) {
-        const float2 cell = i0 + float2(float(k & 1), float(k >> 1));
-        const float2 jit = float2(amp_h21(cell), amp_h21(cell + 17.3)) - 0.5;
-        const float2 d = wp - (cell + 0.5 + 0.6 * jit) * cs;
-        const float kw = exp(-dot(d, d) * (1.0 / (0.55 * cs * cs)));
-        const float ph = 6.2831853 * (dot(d, perp) / lambda + amp_h21(cell + 5.1));
-        re += kw * cos(ph);
-        im += kw * sin(ph);
+    const float2 g0 = baseN.xy / max(baseN.z, 0.05);
+    const float slope = length(g0);
+    const float steep = smoothstep(0.15, 0.60, slope);
+    if (steep < 0.01 || strength <= 0.0) return g;
+    float2 gc = g0;
+    float cum = 0.0, prevA = 1.0, lumSum = 0.0;
+    const float lam[5] = { 48.0, 16.0, 5.5, 1.9, 0.65 };
+    const float dep[5] = { 7.0, 2.6, 0.9, 0.32, 0.11 };
+    [unroll] for (int o = 0; o < 5; ++o) {
+        const float fade = 1.0 - smoothstep(lam[o] / 7.0, lam[o] / 2.8, fpWu);
+        if (fade < 0.01) { prevA = dep[o]; continue; }   // finer scales are smaller still: they are all faded
+        float v, dvdp; float2 perp;
+        const float seed = 13.7 * float(o + 1);
+        ampPhasor(wp, gc, lam[o], seed, v, dvdp, perp);
+        const float patch = smoothstep(0.38, 0.63, amp_vnoise(wp * (1.0 / (lam[o] * 3.0)) + seed * 1.7));
+        const float side = (o == 0) ? 1.0 : saturate(0.35 + 0.65 * abs(cum) / (prevA * 0.6));
+        const float hollow = 0.85 + 0.15 * clamp(-conv / 0.12, -1.0, 1.0);
+        const float w = strength * steep * fade * (o == 0 ? 1.0 : side) * (0.45 + 0.55 * patch) * hollow;
+        const float h = dep[o] * (v - 0.5) * w;
+        const float2 dgrad = perp * (dep[o] * dvdp * w);     // d(h)/d(across), the wave runs across the downhill direction
+        gc -= dgrad;                                           // the next scale sees the channels already cut
+        cum += h;
+        lumSum += (v - 0.5) * w * (o < 3 ? 1.0 : 0.6);
+        prevA = dep[o];
     }
-    const float phase = atan2(im, re);
-    const float s = sin(phase);
-    const float prof = abs(s) - 0.63662;                       // rounded crests, sharp troughs; zero mean
-    const float dprof = sign(s) * cos(phase) * (6.2831853 / lambda);
-    // depth ~0.45 wu: the tilt is -depth * dprof across the slope
-    g.dn = -perp * (0.45 * dprof * w);
-    g.lum = prof * w * 0.55;
+    g.dn = (gc - g0) * 0.7;
+    g.lum = lumSum * 0.16;
     return g;
 }
 
