@@ -432,7 +432,8 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
             float h2 = frac(sin(dot(sd, float2(39.3468, 11.135))) * 24634.6345);
             albedo *= lerp(float3(1.07, 1.02, 0.82), float3(0.96, 1.02, 0.95), h1) * lerp(0.9, 1.1, h2);   // yellow-green .. green, never blue; a third of the first try
         }
-        if ((tlBits & 65536) != 0 && !foliage && baseBlend < 0.5) albedo *= 2.4;   // bit 65536: bark about 0.1 linear (Poly Haven bark reads 0.1-0.2, ours 0.04)
+        if ((tlBits & 65536) != 0 && !foliage) albedo *= lerp(2.4, 1.0, baseBlend);   // bit 65536: bark about 0.1 linear (Poly Haven bark reads 0.1-0.2, ours 0.04); eased into the root plate (a hard step at the flare line before)
+        if ((tlBits & 1024) != 0 && !foliage) albedo = propDecodeColor(materialAlbedo);   // TEST: no ground tint on bark
         float3 sh[9]; for (int k=0;k<9;++k) sh[k]=uEnv.shDiffuse[k].xyz;
         // The environment carries the unrotated probe. Evaluate it in the sun's
         // frame so its strong directional sky fill agrees with the shadow map.
