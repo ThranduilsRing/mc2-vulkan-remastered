@@ -153,12 +153,12 @@ constexpr int kDenseMaxPos = 1023;
 constexpr int16_t packDenseY(int pos, int foot) { return static_cast<int16_t>(static_cast<uint16_t>((pos & 1023) | ((foot & 63) << 10))); }
 
 constexpr int16_t kDenseTrBl = 0x4000;
-constexpr int kDenseMaxVerts = 65535;   // UINT16 indices
+constexpr int kDenseMaxVerts = 500000;   // UINT32 indices (TERRAIN-AMPLIFY-LAB: a whole 20 x 20 block at D = 8 is 411k vertices; it was UINT16, which dropped D to 4 or 2)
 
 struct DenseVertex { int16_t x, y; };
 struct DenseMesh {
     std::vector<DenseVertex> verts;
-    std::vector<uint16_t> indices;
+    std::vector<uint32_t> indices;
     int D = 0;
 };
 
@@ -242,7 +242,7 @@ std::optional<DenseMesh> buildCliffDenseMesh(int qcX, int qcY, int D, DenseQuad&
     out.indices.reserve(tri.size());
     for (size_t t = 0; t + 2 < tri.size(); t += 3) {
         if (tri[t] == tri[t + 1] || tri[t + 1] == tri[t + 2] || tri[t] == tri[t + 2]) continue;   // collapsed by the edge snap
-        out.indices.insert(out.indices.end(), {static_cast<uint16_t>(tri[t]), static_cast<uint16_t>(tri[t + 1]), static_cast<uint16_t>(tri[t + 2])});
+        out.indices.insert(out.indices.end(), {static_cast<uint32_t>(tri[t]), static_cast<uint32_t>(tri[t + 1]), static_cast<uint32_t>(tri[t + 2])});
     }
     return out;
 }

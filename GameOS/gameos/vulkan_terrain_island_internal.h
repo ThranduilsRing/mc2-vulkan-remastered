@@ -78,6 +78,7 @@ struct PatchMesh {
     mc2vk::OwnedBuffer vbo;
     mc2vk::OwnedBuffer ibo;
     uint32_t      indexCount = 0;
+    bool          idx32 = false;   // dense meshes carry UINT32 indices
     int           denseD = 0;   // TERRAIN-CLIFF-DISPLACE S1: visualMode-3 subdivision (0 = not a dense mesh)
 };
 

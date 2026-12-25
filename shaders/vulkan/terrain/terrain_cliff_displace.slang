@@ -15,7 +15,7 @@
 #include "terrain_cliff_math.slang"   // cliffRockWeight
 
 #define CR_TS uT.normalCliffPeriod
-static const float CLIFF_DISPLACE_R = 2500.0;      // LOCKSTEP-MIRROR: kCliffDisplaceRadius (GameOS/gameos/vulkan_terrain_island_run.cpp)
+static const float CLIFF_DISPLACE_R = 3500.0;      // LOCKSTEP-MIRROR: kCliffDisplaceRadius (GameOS/gameos/vulkan_terrain_island_run.cpp)
 static const float CLIFF_DISPLACE_FADE = 600.0;    // distance fade band inside R
 
 float cliffDisplaceAmp() { return max(asfloat(uT._csmPad0), 0.0); }

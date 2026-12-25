@@ -175,7 +175,7 @@ const PatchMesh* getOrBuildDensePatch(TerrainIsland* s, int qcX, int qcY, int or
     const mc2terrain::DenseMesh& dm = *built;
     mc2_hitch2::Scope hitchAlloc("patch.alloc");
     const VkDeviceSize vboBytes = dm.verts.size() * sizeof(LocalVertex);
-    const VkDeviceSize iboBytes = dm.indices.size() * sizeof(uint16_t);
+    const VkDeviceSize iboBytes = dm.indices.size() * sizeof(uint32_t);
     static_assert(sizeof(mc2terrain::DenseVertex) == sizeof(LocalVertex));
     if (!make_buffer(s, pm.vbo, vboBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true, "terrain.densePatch.vbo") ||
         !make_buffer(s, pm.ibo, iboBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, true, "terrain.densePatch.ibo")) {
@@ -189,6 +189,7 @@ const PatchMesh* getOrBuildDensePatch(TerrainIsland* s, int qcX, int qcY, int or
           std::memcpy(p, dm.indices.data(), static_cast<size_t>(iboBytes)); vmaUnmapMemory(s->allocator, pm.ibo.allocation()); } }
     pm.indexCount = static_cast<uint32_t>(dm.indices.size());
     pm.denseD = dm.D;
+    pm.idx32 = true;
     result = &pm;
     }
     }
