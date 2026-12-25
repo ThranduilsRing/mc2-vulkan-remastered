@@ -11,19 +11,21 @@
 # line numbers):
 #   S1a setOnGUI( call-site allowlist — outside the two definitions
 #       (code/mover.h, code/gameobj.h) the exhaustive caller
-#       set is {code/mission.cpp x4, code/mech_update.cpp x1}. A new writer turns
+#       set is {code/mission_movers.cpp x4 (part spawn/load), code/mission_init_load.cpp x1
+#       (script-held restore), code/mover.cpp x1 (Mover::linkUp)}. A new writer turns
 #       the repo red until consciously allowlisted with a pairing review.
 #   S1b direct isOnGui member writes — pattern excludes the serializer LHS
 #       (data->isOnGui = ...); allowlist {code/mover*.cpp x2 (init + load
 #       restore), code/mover.h x1}. GroundVehicle inherits Mover::setOnGUI.
-#   S2  write-pairing windows — mech_update.cpp link-up setOnGUI(true) has
-#       missionInterface->addMover(this) within 10 lines above; mission.cpp
+#   S2  write-pairing windows — mover.cpp Mover::linkUp setOnGUI(true) has
+#       missionInterface->addMover(this) within 10 lines above; mission_movers.cpp
 #       part-spawn setOnGUI(true) has missionInterface->addMover(mover)
 #       within 60 lines above (same function); missionInterface->removeMover
-#       sites exactly {mission.cpp x3: removeMover, tradeMover, co-op foreign lance}; missionInterface->addMover sites
-#       exactly {mission.cpp x2, mech_update.cpp x1}; ObjectManager->freeMover's
-#       sole game-side caller (mission.cpp) preceded by removeMover within
-#       10 lines.
+#       sites exactly {mission pieces x3: removeMover, tradeMover, co-op foreign lance}; missionInterface->addMover sites
+#       exactly {mission_movers.cpp x2, mover.cpp x1}; ObjectManager->freeMover's
+#       four game-side callers: refused spawns before registration
+#       (mission_movers.cpp x2, mission_init_load.cpp x1) and Mission::removeMover
+#       (mission_movers.cpp) preceded by removeMover within 10 lines.
 #   S3  read-gate pins, TRIMMED — HARD pins only the three gates with
 #       distinct symptom classes: GameObjectManager::moverInRect keeps
 #       isOnGUI() (#50 selection class), gametacmap home-commander blip
@@ -84,11 +86,13 @@ s1a_setongui_sites() {
         --include='*.cpp' --include='*.h' 2>/dev/null \
         | strip_comments \
         | grep -Ev '(code/)?(mover|gameobj)\.h:' || true)"
-    mission_n="$(printf '%s\n' "$hits" | grep -Ec 'mission(_update|_movers|_init)?\.cpp:' || true)"
-    mech_n="$(printf '%s\n' "$hits" | grep -c 'mech_update\.cpp:' || true)"
-    other="$(printf '%s\n' "$hits" | grep -Ev 'mission(_update|_movers|_init)?\.cpp:|mech_update\.cpp:' | grep -v '^$' || true)"
-    [ "$mission_n" -eq 4 ] || echo "  S1a: mission.cpp setOnGUI caller count $mission_n != 4 (allowlisted: part-spawn x3 + Mission::addMover)"
-    [ "$mech_n" -eq 1 ]    || echo "  S1a: mech_update.cpp setOnGUI caller count $mech_n != 1 (allowlisted: link-up)"
+    movers_n="$(printf '%s\n' "$hits" | grep -c 'mission_movers\.cpp:' || true)"
+    init_load_n="$(printf '%s\n' "$hits" | grep -c 'mission_init_load\.cpp:' || true)"
+    mover_n="$(printf '%s\n' "$hits" | grep -c '/mover\.cpp:' || true)"
+    other="$(printf '%s\n' "$hits" | grep -Ev 'mission_movers\.cpp:|mission_init_load\.cpp:|(^|/)mover\.cpp:' | grep -v '^$' || true)"
+    [ "$movers_n" -eq 4 ] || echo "  S1a: mission_movers.cpp setOnGUI caller count $movers_n != 4 (allowlisted: part-spawn trio + Mission::addMover)"
+    [ "$init_load_n" -eq 1 ] || echo "  S1a: mission_init_load.cpp setOnGUI caller count $init_load_n != 1 (allowlisted: script-held restore)"
+    [ "$mover_n" -eq 1 ] || echo "  S1a: mover.cpp setOnGUI caller count $mover_n != 1 (allowlisted: Mover::linkUp)"
     if [ -n "$other" ]; then
         echo "  S1a: setOnGUI caller outside the allowlist:"
         printf '%s\n' "$other" | sed 's/^/    /'
@@ -124,19 +128,19 @@ s1b_member_writes() {
 }
 
 # ---------------------------------------------------------------------------
-# S2: write-pairing windows. $1 = mech_update.cpp path, $2 = mission.cpp path.
+# S2: write-pairing windows. $1 = mover.cpp path, $2 = mission.cpp path.
 # ---------------------------------------------------------------------------
 s2_pairing() {
-    mech="$1"; mission="$2"
+    mover_file="$1"; mission="$2"
 
-    # (a) mech_update.cpp link-up: setOnGUI(true) has addMover(this) <=10 lines above.
-    ln="$(grep -n 'setOnGUI(true);' "$mech" | strip_comments | head -1 | cut -d: -f1 || true)"
+    # (a) mover.cpp Mover::linkUp: setOnGUI(true) has addMover(this) <=10 lines above.
+    ln="$(grep -n 'setOnGUI(true);' "$mover_file" | strip_comments | head -1 | cut -d: -f1 || true)"
     if [ -z "${ln:-}" ]; then
-        echo "  S2a: mech_update.cpp link-up setOnGUI(true) not found"
+        echo "  S2a: mover.cpp link-up setOnGUI(true) not found"
     else
         start=$((ln - 10)); [ "$start" -lt 1 ] && start=1
-        if ! sed -n "${start},${ln}p" "$mech" | grep -q 'missionInterface->addMover(this)'; then
-            echo "  S2a: mech_update.cpp setOnGUI(true) at :$ln lacks missionInterface->addMover(this) within 10 lines above"
+        if ! sed -n "${start},${ln}p" "$mover_file" | grep -q 'missionInterface->addMover(this)'; then
+            echo "  S2a: mover.cpp setOnGUI(true) at :$ln lacks missionInterface->addMover(this) within 10 lines above"
         fi
     fi
 
@@ -162,23 +166,27 @@ s2_pairing() {
     [ "$rm_n" -eq 3 ] || echo "  S2c: mission.cpp missionInterface->removeMover count $rm_n != 3 (Mission::removeMover + Mission::tradeMover + co-op foreign lance in Mission::start)"
     [ "$rm_coop_n" -eq 1 ] || echo "  S2c: mission.cpp co-op foreign-lance removeMover site (lances[slot] loop in Mission::start) count $rm_coop_n != 1"
 
-    # (d) addMover sites: exactly {mission.cpp x2, mech_update.cpp x1}.
+    # (d) addMover sites: exactly {mission_movers.cpp x2, mover.cpp x1}.
     am_mission_n="$(grep -c 'missionInterface->addMover' "$mission" || true)"
-    am_mech_n="$(grep -c 'missionInterface->addMover' "$mech" || true)"
+    am_mover_n="$(grep -c 'missionInterface->addMover' "$mover_file" || true)"
     [ "$am_mission_n" -eq 2 ] || echo "  S2d: mission.cpp missionInterface->addMover count $am_mission_n != 2 (Mission::addMover + Mission::tradeMover)"
-    [ "$am_mech_n" -eq 1 ]    || echo "  S2d: mech_update.cpp missionInterface->addMover count $am_mech_n != 1 (link-up)"
+    [ "$am_mover_n" -eq 1 ]   || echo "  S2d: mover.cpp missionInterface->addMover count $am_mover_n != 1 (link-up)"
 
-    # (e) freeMover sole game-side caller, preceded by removeMover <=10 lines.
-    ln="$(grep -n 'ObjectManager->freeMover(' "$mission" | strip_comments | head -1 | cut -d: -f1 || true)"
-    fm_n="$(grep -c 'ObjectManager->freeMover(' "$mission" || true)"
-    if [ -z "${ln:-}" ] || [ "$fm_n" -ne 1 ]; then
-        echo "  S2e: mission.cpp ObjectManager->freeMover caller count ${fm_n:-0} != 1"
-    else
-        start=$((ln - 10)); [ "$start" -lt 1 ] && start=1
-        if ! sed -n "${start},${ln}p" "$mission" | grep -q 'missionInterface->removeMover'; then
-            echo "  S2e: mission.cpp freeMover at :$ln lacks missionInterface->removeMover within 10 lines above"
+    # (e) freeMover callers: four game-side sites. Three are creation/spawn
+    #     refusals before the mover joins missionInterface (Mission::addMover
+    #     bad-profile returns x2, Mission::initSpawnActors refused list x1);
+    #     only Mission::removeMover is preceded by removeMover within 10 lines.
+    fm_lines="$(grep -n 'ObjectManager->freeMover(' "$mission" | strip_comments | cut -d: -f1 || true)"
+    fm_n="$(printf '%s\n' "$fm_lines" | grep -c . || true)"
+    fm_paired=0
+    for fm_ln in $fm_lines; do
+        start=$((fm_ln - 10)); [ "$start" -lt 1 ] && start=1
+        if sed -n "${start},${fm_ln}p" "$mission" | grep -q 'missionInterface->removeMover'; then
+            fm_paired=$((fm_paired + 1))
         fi
-    fi
+    done
+    [ "$fm_n" -eq 4 ] || echo "  S2e: ObjectManager->freeMover caller count $fm_n != 4 (refused spawns x3 + Mission::removeMover)"
+    [ "$fm_paired" -eq 1 ] || echo "  S2e: freeMover paired with removeMover count $fm_paired != 1 (only Mission::removeMover)"
 }
 
 # ---------------------------------------------------------------------------
@@ -301,7 +309,7 @@ run_check() {
     [ -n "$v" ] && { echo "[mover-coherence] S1b FAIL:"; printf '%s\n' "$v"; fail=1; }
     mc_all="$(mktemp)"
     mission_all_to "$mc_all"
-    v="$(s2_pairing "$ROOT/code/mech_update.cpp" "$mc_all")"
+    v="$(s2_pairing "$ROOT/code/mover.cpp" "$mc_all")"
     [ -n "$v" ] && { echo "[mover-coherence] S2 FAIL:"; printf '%s\n' "$v"; fail=1; }
 
     v="$(s3_read_gates "$ROOT/code/objmgr_pick.cpp" "$ROOT/code/gametacmap.cpp" "$ROOT/code/controlgui.cpp"; s3_advisory_selectall "$ROOT"/code/missiongui*.cpp)"
@@ -356,11 +364,11 @@ EOF
         return 1
     fi
 
-    # S2a revert-simulation: delete the addMover pairing above the mech_update.cpp
+    # S2a revert-simulation: delete the addMover pairing above the mover.cpp
     # link-up setOnGUI(true) — pairing window must go red.
-    sed 's/missionInterface->addMover(this);//' "$ROOT/code/mech_update.cpp" > "$tmp/mech_nopair.cpp"
+    sed 's/missionInterface->addMover(this);//' "$ROOT/code/mover.cpp" > "$tmp/mover_nopair.cpp"
     mission_all_to "$tmp/mission_all.cpp"
-    v="$(s2_pairing "$tmp/mech_nopair.cpp" "$tmp/mission_all.cpp")"
+    v="$(s2_pairing "$tmp/mover_nopair.cpp" "$tmp/mission_all.cpp")"
     if ! printf '%s\n' "$v" | grep -q 'S2a\|S2d'; then
         echo "mover-coherence --self-test: FAIL (S2 unpaired setOnGUI NOT detected)"
         return 1
