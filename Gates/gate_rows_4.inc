@@ -35,6 +35,7 @@ G("MC2_TREE_HIDE", String, "", "props", "", "DIAGNOSTIC: =<substring of a tree L
 P("MC2_TREE_LOD0_DIST", Float, 400.0, "props", "", "Caps the tree LOD0 to LOD1 switch at this projected distance (2160p units). 400 = the authored stock switch (no change); lower pulls LOD1 in.", clampRange(0.0, 100000.0) | verified),
 P("MC2_TREE_LOD_PX_PER_TRI", Float, 1.0, "props", "", "PERF-TREES-4: pixels per triangle in the tree LOD budget (1 = authored; 2, 4 = next LOD nearer). Unset: override trees use 4; set, it wins for all trees.", clampRange(1.0, 16.0) | verified),
 L(Lead0, "MC2_TREE_SMALLTRI_CULL", Bool, false, "props", "", "PERF-TREES S5, default OFF (look change): drop tree LOD0/LOD1 triangles under half a pixel at the nearest visible instance.", verified),
+G("MC2_TREE_LIGHT", Int, 0, "props", "", "FOLIAGE-LIGHT lab, 0 = off: low byte fix bits 1 normals 2 crown volume 4 trunk 8 no double count 16 props bounce 32 night; >>8 debug term.", passthrough | verified),
 G("MC2_TREE_SUN_RAY", Int, 1, "props", "", "Tree sun ray look kill-switch: 0=A 16-ray ring, 1=B one hard ray, 2=C movers only; +10*N keeps A within N wu of the camera. Default 1 (B, owner pick 12-19).", verified),
 // history: docs/gate-history.md#MC2_UI_COMMAND_FILE
 G("MC2_UI_COMMAND_FILE", String, "", "code", "", "UI-COMMAND-CHANNEL-1 + GAMEPLAY-DRIVER-1/2: =<path> polls that file once per frame (MissionInterfaceManager::update) and executes its lines as commands.", passthrough | registry(Trace, "MC2_TRACE_UI_COMMAND_FILE", -1, false) | verified),

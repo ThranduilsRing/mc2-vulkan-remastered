@@ -22,6 +22,7 @@
 #include "../../RenderCore/PropListRoute.h"
 #include "../../RenderCore/TreeSmallTriTable.h"
 #include "../../RenderCore/PropCullPlan.h"
+#include "Gates/own/MC2_TREE_LIGHT.h"
 extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include <optional>
 #include <volk.h>
@@ -2813,6 +2814,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
             static const int lightLift = mc2::gate::get<"MC2_LIGHT_LIFT">();
             u.sway[1] = lightLift >= 2 ? 0.35f : (lightLift == 1 ? 0.20f : 0.0f);
         }
+        u.sway[2] = static_cast<float>(mc2::gate::get<"MC2_TREE_LIGHT">());   // FOLIAGE-LIGHT lab bits (0 = unchanged)
         // VK-PROP-AMBIENT-IBL-1: IBL-SH coeffs (std140 vec3[9] tail, .w pad each) +
         // strength + lightingReady. lightingReady gates the vert shader's real
         // ObjectLights ambientTerm sum; iblShStrength==0.0 short-circuits evalShL2

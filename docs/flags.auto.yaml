@@ -2984,6 +2984,14 @@ flags:
     doc: "DIAGNOSTIC: =<substring of a tree LOD model name> stops routing that species (drawn nowhere) to measure its cost alone. Unset = off."
     smoke_passthrough: true
     verified: true
+  - name: MC2_TREE_LIGHT
+    kind: Int
+    default: 0
+    rule: Std
+    owner: props
+    doc: "FOLIAGE-LIGHT lab, 0 = off: low byte fix bits 1 normals 2 crown volume 4 trunk 8 no double count 16 props bounce 32 night; >>8 debug term."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_TREE_LOD0_DIST
     kind: Float
     default: 400
