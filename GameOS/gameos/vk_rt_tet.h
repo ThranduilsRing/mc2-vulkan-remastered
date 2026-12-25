@@ -46,6 +46,33 @@ inline std::optional<Sidecar> parseSidecar(std::istream& in) {
     return out;
 }
 
+// FOLIAGE-LAB S, stand-in B: masked-card proxy. TCC1: magic[4], u32 version (1), cards, mask resolution, reserved, f32 bboxMin[3], bboxMax[3] = 44 bytes,
+// then per card 4 corners f32x3 (uv (0,0) (1,0) (1,1) (0,1); the runtime splits (0,1,2) (0,2,3)), then cards * res * res alpha bytes. tools/tree_foliage_cook.py --card-proxy.
+struct CardSidecar {
+    std::vector<float> verts;
+    std::vector<uint8_t> mask;
+    uint32_t cards = 0, res = 0;
+};
+
+inline std::optional<CardSidecar> parseCardSidecar(std::istream& in) {
+    CardSidecar out;
+    char magic[4];
+    uint32_t head[4];   // version, cards, res, reserved
+    float tail[6];
+    if (!in.read(magic, 4) || !in.read(reinterpret_cast<char*>(head), sizeof(head)) || !in.read(reinterpret_cast<char*>(tail), sizeof(tail))) return std::nullopt;
+    if (std::memcmp(magic, "TCC1", 4) != 0 || head[0] != kVersion) return std::nullopt;
+    const size_t cards = head[1], res = head[2];
+    if (cards == 0 || cards > 4096 || res == 0 || res > 256) return std::nullopt;
+    out.cards = static_cast<uint32_t>(cards), out.res = static_cast<uint32_t>(res);
+    out.verts.resize(cards * 12);
+    out.mask.resize(cards * res * res);
+    if (!in.read(reinterpret_cast<char*>(out.verts.data()), static_cast<std::streamsize>(out.verts.size() * 4)) ||
+        !in.read(reinterpret_cast<char*>(out.mask.data()), static_cast<std::streamsize>(out.mask.size())))
+        return std::nullopt;
+    if (in.peek() != std::char_traits<char>::eof()) return std::nullopt;
+    return out;
+}
+
 // Publication is all or nothing per scene: the receivers drop the baked / raster tree term globally once the proxy bit is set, so every tree type of the
 // scene must have a species (and with it a proxy), else a tree without one would lose its shadow.
 inline bool coversEveryTree(const std::set<uint32_t>& treeTypes, const std::map<uint32_t, std::string>& speciesOfType) {

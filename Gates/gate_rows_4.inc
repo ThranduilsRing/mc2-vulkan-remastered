@@ -37,6 +37,8 @@ P("MC2_TREE_LOD_PX_PER_TRI", Float, 1.0, "props", "", "PERF-TREES-4: pixels per 
 L(Lead0, "MC2_TREE_SMALLTRI_CULL", Bool, false, "props", "", "PERF-TREES S5, default OFF (look change): drop tree LOD0/LOD1 triangles under half a pixel at the nearest visible instance.", verified),
 G("MC2_TREE_SUN_RAY", Int, 1, "props", "", "Tree sun ray look kill-switch: 0=A 16-ray ring, 1=B one hard ray, 2=C movers only; +10*N keeps A within N wu of the camera. Default 1 (B, owner pick 12-19).", verified),
 G("MC2_TREE_TET_SHADOW", Bool, false, "props", "", "TREE-TT-3 look item: trees cast sun shadows from tetrahedral canopy proxies (<species>.tetproxy.bin); needs every tree species cooked. Default 0.", verified),
+G("MC2_TREE_CARD_SHADOW", Bool, false, "props", "", "FOLIAGE-LAB S, not for main: sun shadows from ~70 alpha-masked cards per crown (<species>.cardproxy.bin); every tree species needs one. Default 0.", verified),
+G("MC2_TREE_REF_RAY", Bool, false, "props", "", "FOLIAGE-LAB S, not for main: reference only. Keeps the per-leaf tree sun ray (LOD2 leaf cards in the BLAS) on with remastered tree LODs. Slow.", verified),
 // history: docs/gate-history.md#MC2_UI_COMMAND_FILE
 G("MC2_UI_COMMAND_FILE", String, "", "code", "", "UI-COMMAND-CHANNEL-1 + GAMEPLAY-DRIVER-1/2: =<path> polls that file once per frame (MissionInterfaceManager::update) and executes its lines as commands.", passthrough | registry(Trace, "MC2_TRACE_UI_COMMAND_FILE", -1, false) | verified),
 G("MC2_UI_DEFS_IGNORE_PACKAGE_VERSION", Bool, false, "editor", "", "", verified),

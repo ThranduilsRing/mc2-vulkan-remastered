@@ -63,6 +63,8 @@
 #include "vulkan_terrain_island.h"
 #include "Gates/own/MC2_SHADOW_MOVER_SOFT.h"
 #include "Gates/own/MC2_TREE_TET_SHADOW.h"
+#include "Gates/own/MC2_TREE_CARD_SHADOW.h"
+#include "Gates/own/MC2_TREE_REF_RAY.h"
 
 namespace mc2vk::rt::scene {
 
@@ -530,6 +532,13 @@ std::optional<tet::Sidecar> readTetSidecar(std::string_view species) {
     return tet::parseSidecar(in);
 }
 
+std::optional<tet::CardSidecar> readCardSidecar(std::string_view species) {
+    const std::string name(species);
+    std::ifstream in("data/model_overrides/" + name + "/" + name + ".cardproxy.bin", std::ios::binary);   // path-audit: loose-only (beside the species' glb files)
+    if (!in) return std::nullopt;
+    return tet::parseCardSidecar(in);
+}
+
 void retireTet(VulkanContext& ctx, TetProxies&& t) {
     for (AccelStructure& a : t.blas) if (a) ctx.retire(std::move(a));
     t.blas.clear();
@@ -545,7 +554,8 @@ struct TetPlan {
 
 TetPlan planTetProxies(VulkanContext& ctx, State& s, const std::vector<GpuStaticPropInstance>& instances) {
     TetPlan plan;
-    if (!mc2::gate::get<"MC2_TREE_TET_SHADOW">()) {
+    const bool cardMode = mc2::gate::get<"MC2_TREE_CARD_SHADOW">();   // FOLIAGE-LAB S stand-in B: masked cards in the same hull slot (mask 0x40, sunTreesPresent bits 1 and 2)
+    if (!mc2::gate::get<"MC2_TREE_TET_SHADOW">() && !cardMode) {
         if (!s.tet.key.empty() || !s.tet.blas.empty() || s.tet.data) plan.staged.emplace();
         return plan;
     }
@@ -572,8 +582,19 @@ TetPlan planTetProxies(VulkanContext& ctx, State& s, const std::vector<GpuStatic
             MC2_EVENT(Vk, "VK_RT_SCENE", 1, "tet proxies off: {} of {} tree types name no data/model_overrides species (they keep the baked/raster tree shadow)",
                       treeTypes.size() - speciesOf.size(), treeTypes.size());
         std::vector<tet::Sidecar> sidecars;
+        std::vector<tet::CardSidecar> cardCars;
         bool ok = covered;
         for (const std::string& n : species) {
+            if (cardMode) {
+                auto card = readCardSidecar(n);
+                if (!card) {
+                    MC2_EVENT(Vk, "VK_RT_SCENE", 1, "card proxies off: no readable data/model_overrides/{0}/{0}.cardproxy.bin", n);
+                    ok = false;
+                    break;
+                }
+                cardCars.push_back(std::move(*card));
+                continue;
+            }
             auto sidecar = readTetSidecar(n);
             if (!sidecar) {
                 MC2_EVENT(Vk, "VK_RT_SCENE", 1, "tet proxies off: no readable data/model_overrides/{0}/{0}.tetproxy.bin", n);
@@ -582,7 +603,51 @@ TetPlan planTetProxies(VulkanContext& ctx, State& s, const std::vector<GpuStatic
             }
             sidecars.push_back(std::move(*sidecar));
         }
-        if (ok && !sidecars.empty()) {
+        if (ok && !cardCars.empty()) {
+            // Blob: per slot {vertWord, maskWord, res, cards}, then per species the card corners (floats) and the alpha bytes packed four to a word.
+            std::vector<uint32_t> blob(4 * cardCars.size());
+            for (size_t i = 0; i < cardCars.size(); ++i) {
+                const tet::CardSidecar& c = cardCars[i];
+                const uint32_t vertWord = static_cast<uint32_t>(blob.size());
+                for (float v : c.verts) blob.push_back(std::bit_cast<uint32_t>(v));
+                const uint32_t maskWord = static_cast<uint32_t>(blob.size());
+                blob.resize(blob.size() + (c.mask.size() + 3) / 4, 0u);
+                std::memcpy(blob.data() + maskWord, c.mask.data(), c.mask.size());
+                blob[4 * i] = vertWord, blob[4 * i + 1] = maskWord, blob[4 * i + 2] = c.res, blob[4 * i + 3] = c.cards;
+            }
+            std::vector<OwnedBuffer> hullBuffers(cardCars.size());
+            std::vector<std::vector<TriangleGeometry>> geos(cardCars.size());
+            ok = plan.staged->data.createFilled(ctx.allocator(), ctx.device(), blob.data(), blob.size() * sizeof(uint32_t), kStorage, "rt_scene.card_proxy");
+            for (size_t i = 0; ok && i < cardCars.size(); ++i) {
+                const tet::CardSidecar& c = cardCars[i];
+                std::vector<uint32_t> bytes(c.verts.size() + 6 * c.cards);   // vertices then indices, one buffer per species
+                std::memcpy(bytes.data(), c.verts.data(), c.verts.size() * 4);
+                for (uint32_t k = 0; k < c.cards; ++k) {
+                    uint32_t* ix = bytes.data() + c.verts.size() + 6 * k;
+                    ix[0] = 4 * k, ix[1] = 4 * k + 1, ix[2] = 4 * k + 2, ix[3] = 4 * k, ix[4] = 4 * k + 2, ix[5] = 4 * k + 3;
+                }
+                ok = hullBuffers[i].createFilled(ctx.allocator(), ctx.device(), bytes.data(), bytes.size() * 4, kBuildInput, "rt_scene.card_hull", 16);
+                if (!ok) break;
+                TriangleGeometry g;
+                g.vertices = hullBuffers[i].deviceAddress();
+                g.vertexStride = 12;
+                g.vertexCount = 4 * c.cards;
+                g.indices = g.vertices + c.verts.size() * 4;
+                g.triangleCount = 2 * c.cards;
+                g.opaque = false;   // the shader's alpha test decides every candidate
+                geos[i].push_back(g);
+            }
+            BuildStats st;
+            ok = ok && buildStatic(ctx, s, geos, "rt_scene.card_hull", plan.staged->blas, st);
+            for (OwnedBuffer& b : hullBuffers) if (b) ctx.retire(std::move(b));
+            if (!ok) MC2_EVENT(Vk, "VK_RT_SCENE", 1, "card proxies off: hull BLAS or data buffer failed stage={}", g_failStage);
+            else {
+                uint64_t cards = 0, blasBytes = 0;
+                for (const tet::CardSidecar& c : cardCars) cards += c.cards;
+                for (const AccelStructure& a : plan.staged->blas) blasBytes += a.size();
+                MC2_EVENT(Vk, "VK_RT_SCENE", 1, "card proxies published species={} cards={} tris={} data_bytes={} blas_bytes={}", species.size(), cards, 2 * cards, blob.size() * sizeof(uint32_t), blasBytes);
+            }
+        } else if (ok && !sidecars.empty()) {
             std::vector<uint32_t> blob(4 * sidecars.size());
             for (size_t i = 0; i < sidecars.size(); ++i) {
                 const tet::Sidecar& c = sidecars[i];
@@ -1411,8 +1476,8 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     const auto& clock = mc2::render_view::clock();
     const float sway = mc2::animationsFrozen() ? 0.0f : std::max(0.0f, clock.scenarioTime - (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
     const uint32_t treesPresent = s.tlas && s.treesPresent && mc2::options::current().rtTreeShadows &&
-        !mc2_static_prop_has_gpu_tree_lods() ? 1u : 0u;
-    const uint32_t tetPresent = s.tlas && !s.tetSlotOfType.empty() && mc2::options::current().rtTreeShadows ? 2u : 0u;   // bit 1 of sunTreesPresent: the tet canopy proxies
+        (!mc2_static_prop_has_gpu_tree_lods() || mc2::gate::get<"MC2_TREE_REF_RAY">()) ? 1u : 0u;
+    const uint32_t tetPresent = s.tlas && !s.tetSlotOfType.empty() && mc2::options::current().rtTreeShadows ? (mc2::gate::get<"MC2_TREE_CARD_SHADOW">() ? 6u : 2u) : 0u;   // bit 1 of sunTreesPresent: the tet canopy proxies
     const std::array<uint32_t, 9> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
         std::bit_cast<uint32_t>(sway), treesPresent | tetPresent, lampShadows ? 1u : 0u, lampMoverMask, std::bit_cast<uint32_t>(treeTopZ(s))};
     const auto existing = std::find_if(s.sunParams.begin(), s.sunParams.end(),
