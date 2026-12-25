@@ -43,8 +43,7 @@ def main():
     ap.add_argument("--manifest", required=True)
     ap.add_argument("--conversions", required=True)
     ap.add_argument("--deploy", required=True)
-    ap.add_argument("--dump", default="A:/Games/mc2-opengl/BattleTech_2018_Dump",
-                    help="BT2018 dump root (AO -amb maps live in Texture2D/, NOT the GLB)")
+    ap.add_argument("--dump", required=True, help="the folder of your own BattleTech export")
     args = ap.parse_args()
 
     with open(args.manifest, encoding="utf-8") as f:

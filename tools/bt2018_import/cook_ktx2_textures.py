@@ -17,9 +17,9 @@ not space. .tga albedos are removed after a successful cook (--keep-tga to retai
 Usage:
   py -3 cook_ktx2_textures.py --manifest MC2Conversions/conversions_manifest.json \
       --conversions MC2Conversions --deploy <release>/data/tgl \
-      [--ktx A:/Games/mc2-tools/ktx/ktx.exe] [--only marauder,warhammer] [--keep-tga]
+      [--ktx ktx.exe] [--only marauder,warhammer] [--keep-tga]
 """
-import argparse, glob, io, json, os, subprocess, sys
+import argparse, glob, io, json, os, shutil, subprocess, sys
 from pygltflib import GLTF2
 
 def _cc_kw(redirected=False):
@@ -27,16 +27,13 @@ def _cc_kw(redirected=False):
     try:
         import os as _os, sys as _sys
         from pathlib import Path as _P
-        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:  # drive-path: ok PC-only maintools fallback
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents]:
             if (_d / "scripts" / "console_child.py").is_file():
                 _sys.path.insert(0, str(_d / "scripts")); break
         import console_child
         return console_child.child_kwargs(redirected=redirected)
     except Exception:
         return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
-
-
-DEFAULT_KTX = r"A:/Games/mc2-tools/ktx/ktx.exe"
 
 
 def safe_stem(name):
@@ -82,12 +79,15 @@ def main():
     ap.add_argument("--manifest", required=True)
     ap.add_argument("--conversions", required=True)
     ap.add_argument("--deploy", required=True)
-    ap.add_argument("--ktx", default=DEFAULT_KTX)
+    ap.add_argument("--ktx", help="the ktx program")
     ap.add_argument("--only", default="")
     ap.add_argument("--keep-tga", action="store_true")
     args = ap.parse_args()
-    if not os.path.isfile(args.ktx):
-        sys.exit(f"FATAL: ktx.exe not found: {args.ktx}")
+    ktx = args.ktx or shutil.which("ktx")
+    if not ktx:
+        sys.exit("FATAL: ktx not found (pass --ktx or put ktx on PATH)")
+    if not os.path.isfile(ktx):
+        sys.exit(f"FATAL: ktx.exe not found: {ktx}")
     only = {s.strip().lower() for s in args.only.split(",") if s.strip()}
     with open(args.manifest, encoding="utf-8") as f:
         mechs = [r["btname"] for r in json.load(f)]
@@ -121,9 +121,8 @@ def main():
                 continue
             open(png, "wb").write(img_png_bytes(g, im))
             ktx2 = os.path.join(tmp, stem + ".ktx2")
-            if not cook_one_png(args.ktx, png, ktx2, os.path.join(tmp, stem + ".uastc.ktx2")):
+            if not cook_one_png(ktx, png, ktx2, os.path.join(tmp, stem + ".uastc.ktx2")):
                 continue
-            import shutil
             for d in (args.deploy, size_dir):
                 dst = os.path.join(d, stem + ".ktx2")
                 old_tga = os.path.join(d, stem + ".tga")

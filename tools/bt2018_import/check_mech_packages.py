@@ -16,7 +16,7 @@ Exit 0 = consistent. Non-zero = packages and data disagree. Read-only.
 
 Usage:
   py -3 check_mech_packages.py --deploy <release>/data/tgl \
-      --dump A:/Games/mc2-opengl/BattleTech_2018_Dump
+      --dump C:/BattleTech_Dump
 """
 import argparse, glob, json, os, sys
 
@@ -24,7 +24,7 @@ import argparse, glob, json, os, sys
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--deploy", required=True)
-    ap.add_argument("--dump", default="A:/Games/mc2-opengl/BattleTech_2018_Dump")
+    ap.add_argument("--dump", required=True, help="the folder of your own BattleTech export")
     args = ap.parse_args()
     tex2d = os.path.join(args.dump, "Texture2D")
 

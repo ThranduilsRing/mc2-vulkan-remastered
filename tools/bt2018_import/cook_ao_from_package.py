@@ -13,7 +13,7 @@ The PNG is fed as-is (grayscale-in-RGB); only the R channel is read by the shade
 
 Usage:
   py -3 cook_ao_from_package.py --deploy <release>/data/tgl \
-      --dump A:/Games/mc2-opengl/BattleTech_2018_Dump [--ktx A:/Games/mc2-tools/ktx/ktx.exe]
+      --dump C:/BattleTech_Dump [--ktx ktx.exe]
 """
 import argparse, glob, json, os, shutil, subprocess, sys
 
@@ -22,8 +22,6 @@ from PIL import Image
 import os as _os, sys as _sys  # noqa: E401
 _sys.path.append(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "..", "scripts"))
 import console_child  # noqa: E402  (windowless console children without a conhost each; scripts/console_child.py)
-
-DEFAULT_KTX = r"A:/Games/mc2-tools/ktx/ktx.exe"
 
 # Unity->OpenGL green-channel toggle. The BT2018 -nrm PNGs are Unity DXT5nm-packed
 # (R=255 filler, G=normal Y, A=normal X, B=filler). Unity uses DirectX Y-down
@@ -51,11 +49,14 @@ def preprocess_unity_normal(src, tmp_png):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--deploy", required=True)
-    ap.add_argument("--dump", default="A:/Games/mc2-opengl/BattleTech_2018_Dump")
-    ap.add_argument("--ktx", default=DEFAULT_KTX)
+    ap.add_argument("--dump", required=True, help="the folder of your own BattleTech export")
+    ap.add_argument("--ktx", help="the ktx program")
     args = ap.parse_args()
-    if not os.path.isfile(args.ktx):
-        sys.exit(f"FATAL: ktx.exe not found: {args.ktx}")
+    ktx = args.ktx or shutil.which("ktx")
+    if not ktx:
+        sys.exit("FATAL: ktx not found (pass --ktx or put ktx on PATH)")
+    if not os.path.isfile(ktx):
+        sys.exit(f"FATAL: ktx.exe not found: {ktx}")
     tmp = os.path.join(args.deploy, "_aoktxtmp"); os.makedirs(tmp, exist_ok=True)
     size_dir = os.path.join(args.deploy, "128"); os.makedirs(size_dir, exist_ok=True)
 
@@ -84,13 +85,13 @@ def main():
             src = pre
         uastc = os.path.join(tmp, out_name + ".uastc.ktx2")
         bc7 = os.path.join(tmp, out_name)
-        r1 = subprocess.run([args.ktx, "create", "--encode", "uastc",
+        r1 = subprocess.run([ktx, "create", "--encode", "uastc",
                              "--format", "R8G8B8A8_UNORM", "--assign-tf", "linear",
                              "--levels", "1", src, uastc],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **console_child.child_kwargs(redirected=True))
         if r1.returncode != 0:
             print(f"[{tag}] {name}: ktx create FAIL {r1.stdout.strip()[:140]}"); return "skipped"
-        r2 = subprocess.run([args.ktx, "transcode", "--target", "bc7", uastc, bc7],
+        r2 = subprocess.run([ktx, "transcode", "--target", "bc7", uastc, bc7],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **console_child.child_kwargs(redirected=True))
         if r2.returncode != 0:
             print(f"[{tag}] {name}: ktx transcode FAIL {r2.stdout.strip()[:140]}"); return "skipped"
