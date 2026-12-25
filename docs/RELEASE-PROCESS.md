@@ -331,6 +331,9 @@ OUTDIR=$W/cut TMPDIR=$W/tmp bash scripts/build_release.sh 2>&1 | tee $EVID/cut.l
 TMPDIR=$W/tmp TEMP=$W/tmp TMP=$W/tmp py -3 scripts/test_release_zip_install.py --zip-dir $W/cut --first-run --out-dir $EVID
 
 # 5. the update zip, then install test 2: base + update, and base + 0.1.4 update + update, must equal the cut
+#    The update is the only upload, so it carries the import tools too: modkit/python (the player's Python, taken from the cut's base zips and
+#    pinned by scripts/release_modkit_python.sha256) and the converters of release_modkit_tools.txt. The cut (step 3) must come first: build and
+#    verify stop when a pinned Python file is missing, extra or changed. The zip grows by about 44 MB (46.2 MB measured on a made-up pair).
 cp "build64-release/out/tools/editor_launcher/Mission Editor Launcher.exe" "$W/engine/Mission Editor.exe"
 py -3.14 scripts/release_update.py build --prior $W/prior-base --installed-update $W/prior-014/mc2-update-0.1.4.zip \
   --current $W/cut --engine $W/engine --out $W/update --version $V --scratch $W/tmp --repo $REPO \

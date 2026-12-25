@@ -30,6 +30,7 @@ rung; a loose file on disk still wins over both):
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -303,11 +304,31 @@ def converter_files(repo: Path) -> dict[str, bytes]:
     return files
 
 
-def head_files(repo: Path) -> dict[str, bytes]:
+def python_files(repo: Path, current: dict[str, Member]) -> dict[str, bytes]:
+    """The player's Python (modkit/python): the files build_release.sh staged into the cut's base zips, exactly the ones pinned in
+    scripts/release_modkit_python.sha256 (path and sha256). A missing, extra or changed file stops the build and the verify."""
+    pinned = {}
+    for row in (repo / "scripts/release_modkit_python.sha256").read_text(encoding="utf-8").splitlines():
+        if row and not row.startswith("#"):
+            digest, _, path = row.partition(" *")
+            pinned["modkit/python/" + path] = digest
+    found = {k for k in current if k.startswith("modkit/python/")}
+    if found != {name.casefold() for name in pinned}:
+        raise SystemExit(f"[modkit] FAIL: the cut's modkit/python differs from release_modkit_python.sha256 "
+                         f"(missing {len(set(map(str.casefold, pinned)) - found)}, extra {len(found - set(map(str.casefold, pinned)))})")
+    files = {name: read_member(current[name.casefold()]) for name in pinned}
+    changed = [name for name, data in files.items() if hashlib.sha256(data).hexdigest() != pinned[name]]
+    if changed:
+        raise SystemExit(f"[modkit] FAIL: {len(changed)} file(s) of modkit/python differ from the pinned hash, first {changed[0]}")
+    return files
+
+
+def head_files(repo: Path, current: dict[str, Member] | None = None) -> dict[str, bytes]:
     """Everything the release takes from the repository at HEAD rather than from the cut's data: importer tools, the modkit, credits."""
     files = git_tree(repo, "", repo / "scripts/release_importer_files.txt")
     files.update(git_tree(repo, "modkit/", repo / "scripts/release_modkit_files.txt"))
     files.update(converter_files(repo))
+    files.update(python_files(repo, current) if current is not None else {})
     files["modkit/START-HERE.txt"] = (repo / "scripts/release_modkit_start_here.txt").read_bytes()
     files["CREDITS.txt"] = (repo / "release" / "notices" / "CREDITS.txt").read_bytes()
     return files
@@ -530,7 +551,7 @@ def build(args) -> int:
     mismatched = check_shaders(args.engine, current)
     if mismatched:
         raise SystemExit(f"[update] FAIL: {len(mismatched)} shader file(s) of the engine build differ from the cut: {mismatched[:5]}")
-    head = head_files(args.repo)
+    head = head_files(args.repo, current)
     plan = plan_update(prior, current, head, args.engine, args.installed_update)
     if plan.changed_paks:
         raise SystemExit(f"[update] FAIL: these paks changed since the previous release and cannot ride in an update: {plan.changed_paks}")
@@ -653,6 +674,8 @@ def verify_update(prior: dict[str, Member], current: dict[str, Member], update: 
         if have is None or (have.size, have.crc) != (len(data), zlib.crc32(data)):
             problems.append(f"{name}: neither the update nor the previous release carries the repository's copy")
     shipped = update_members(update)
+    problems += [f"{name}: modkit/python file that is not pinned" for name in sorted(shipped)
+                 if name.startswith("modkit/python/") and name not in {h.casefold() for h in head}]
     for name in (*ENGINE_FILES, *GUIDES):
         if name.casefold() not in shipped:
             problems.append(f"{name}: missing from the update")
@@ -663,7 +686,7 @@ def cmd_verify(args) -> int:
     check_updates(args)
     prior = index_prior(args.prior)
     current = index_current(args.current)
-    head = head_files(args.repo)
+    head = head_files(args.repo, current)
     compared = len(data_files(current, head))
     if not compared:
         raise SystemExit(f"[update] FAIL: the cut in {args.current} holds no file to compare")
