@@ -114,12 +114,12 @@ void execAddResourcePoints (void) {
 
 void execAddMoney (void) {
 
-	//Alias for addresourcepoints in Omnitech scripts.
+	//Alias for addresourcepoints in Omnitech scripts; a script-held mission of a SaveExtra campaign (MC1) pays C-Bills on a win instead.
 	//		PARAMS: integer amount
 	//		Returns: nothing
 
 	long amt = ABLi_popInteger();
-	if (LogisticsData::instance)
+	if (LogisticsData::instance && !LogisticsData::instance->addScriptMoney(amt))
 		LogisticsData::instance->addResourcePoints(static_cast<int>(amt));
 }
 

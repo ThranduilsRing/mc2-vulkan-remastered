@@ -793,6 +793,7 @@ void Mission::initMissionSettings(MissionInitFrame& f) {
 	}
 	LogisticsData::instance->setResourcePoints(numRPoints);
 	LogisticsData::instance->strikes.load([&](const char* key, long& n) { return !MPlayer && missionFile->readIdLong(key, n) == NO_ERR; });
+	LogisticsData::instance->scriptMoney = 0;
 	LogisticsData::instance->rpLedger.discard();   // the mission restored its RP: an unsettled in-mission exchange (abort/loss/retry) is void
 	if (!MPlayer)
 		LogisticsData::instance->markPurchaseFilesAtMissionStart();   // 1196: a skipped lost mission takes back the technology it unlocked
