@@ -51,8 +51,12 @@ void drawWindow() {
     ImGui::TextWrapped("Choices apply the next time the game starts.");
     ImGui::SeparatorText("Installed packs");
     if (rows.empty()) ImGui::TextUnformatted("No packs found in the mods folder.");
+    const auto nameShared = [&](const std::string& name) {
+        return std::count_if(rows.begin(), rows.end(), [&](const auto& row) { return row.name == name; }) > 1;
+    };
     for (const auto& row : rows) {
-        ImGui::Text("%s%s", row.name.c_str(), row.enabled ? " (on)" : "");
+        if (nameShared(row.name)) ImGui::Text("%s [%s]%s", row.name.c_str(), row.id.c_str(), row.enabled ? " (on)" : "");
+        else ImGui::Text("%s%s", row.name.c_str(), row.enabled ? " (on)" : "");
         ImGui::Indent();
         if (row.status.empty()) ImGui::TextUnformatted("Ready");
         else ImGui::TextWrapped("Problem: %s", row.status.c_str());
@@ -63,7 +67,10 @@ void drawWindow() {
     if (ImGui::BeginCombo("Texture pack", pack.empty() ? "None" : pack.c_str())) {
         std::optional<std::string> picked;
         if (ImGui::Selectable("None", pack.empty())) picked = std::string();
-        for (const auto& row : rows) if (row.selectableTexture() && ImGui::Selectable(row.name.c_str(), row.id == pack)) picked = row.id;
+        for (const auto& row : rows) if (row.selectableTexture()) {
+            const std::string shown = nameShared(row.name) || row.name == "None" ? row.name + " [" + row.id + "]" : row.name;
+            if (ImGui::Selectable((shown + "##" + row.id).c_str(), row.id == pack)) picked = row.id;
+        }
         ImGui::EndCombo();
         if (picked && *picked != pack) {
             if (modsmodel::saveTexturePack(saveContentSettings, rows, saved.activeMod, saved.deps, *picked)) { error.clear(); loaded = false; }
