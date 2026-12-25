@@ -420,13 +420,16 @@ mc2::prewarm::Sequence LogisticsData::loadPilots()
 	mc2::fmt::print_out("[PILOTS] loaded={:d} skipped={:d} roster={}\n", mc2::fmt::as_i32(static_cast<int>(std::ssize(pilots))), mc2::fmt::as_i32(skipped), mc2::fmt::safe(pilotPath));
 }
 
-// Reads the "File Name" cell; false (row to skip) when it is >= 256 chars, since copyString then leaves the buffer unterminated.
+// Reads the "File Name" cell; false (row to skip) when it is empty or >= 256 chars, since copyString then leaves the buffer unterminated.
 static bool readCsvFileName( CSVFile& f, int row, char* out, size_t cap )
 {
-	if ( f.readString( row, 1, out, cap ) != -2 )
+	out[0] = '\0';
+	long result = f.readString( row, 1, out, cap );
+	if ( result == NO_ERR )
 		return true;
-	out[cap - 1] = '\0';
-	mc2::content::error( mc2::content::Kind::MissionData, "Buildings.csv", "File Name cell over 255 chars, row skipped" );
+	out[0] = '\0';
+	if ( result == -2 )
+		mc2::content::error( mc2::content::Kind::MissionData, "Buildings.csv", "File Name cell over 255 chars, row skipped" );
 	return false;
 }
 
