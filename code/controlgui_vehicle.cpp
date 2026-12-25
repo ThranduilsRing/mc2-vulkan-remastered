@@ -27,10 +27,10 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 		? ( hudTabRegistry.activeTab()->buttonCommand == VEHICLE_TAB )
 		: ( ( getButton( VEHICLE_TAB )->state & ControlButton::PRESSED ) != 0 ) );
 
-	updateSupportPage2( mouseX, mouseY );
+	if ( !CampaignHud::active() ) updateSupportPage2( mouseX, mouseY );   // its tab and rows sit at stock places the campaign display does not draw
 	const bool page1Showing = vehicleTabActive && supportPage2.empty();
 
-	if ( vehicleTabActive && !MPlayer && userInput->isLeftClick() && LogisticsData::instance->economyProfile().rpExchange )
+	if ( vehicleTabActive && !CampaignHud::active() && !MPlayer && userInput->isLeftClick() && LogisticsData::instance->economyProfile().rpExchange )
 	{
 		for ( int slot = 0; slot < 2; ++slot )
 		{
