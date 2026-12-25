@@ -25,7 +25,7 @@ inline std::string saveFileName(std::string name)
 
 // The mod that names a save's money label: the save's own ActiveMod record ("-" or empty = the stock game); a save from before
 // the record ran under the mounted mod (same rule as PlayerFrontEnd::saveLoadMod).
-inline std::string_view saveLabelMod(std::string_view recordedActiveMod, bool hasActiveMod, std::string_view runningMod = {})
+inline std::string_view saveLabelMod(std::string_view recordedActiveMod, bool hasActiveMod, std::string_view runningMod)
 {
     if (!hasActiveMod) return runningMod;
     return !recordedActiveMod.empty() && recordedActiveMod != "-" ? recordedActiveMod : std::string_view();
