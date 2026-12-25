@@ -1188,19 +1188,11 @@ void LogisticsSaveDialog::update()
 		LogisticsOKDialog::instance()->update();
 		if ( YES == LogisticsOKDialog::instance()->getStatus() )
 		{
-			FullPathFileName name;
-			if ( bCampaign )
-			{
-				name.init( campaignPath, deleteTargetName.c_str(), ".fit", true );
-			}
-			else
-			{
-				name.init( savePath, deleteTargetName.c_str(), ".fit", true );	// as when loading: a save with capitals is not lower-cased away
-			}
+			const std::string name = mc2::save_delete::removalPath( bCampaign ? campaignPath : savePath, deleteTargetName );
 			if ( !deleteTargetName.empty() )
 			{
 				// delete the file
-				mc2::platform::RemovePath( name );
+				mc2::platform::RemovePath( name.c_str() );
 			}
 			deleteTargetName.clear();
 
