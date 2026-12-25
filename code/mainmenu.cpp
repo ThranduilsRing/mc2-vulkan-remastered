@@ -287,8 +287,8 @@ void drawCoopLobby() {
     ImGui::TextUnformatted("MECHCOMMANDER 2 / CO-OP (experimental)");
     ImGui::Separator();
     if (!state.offered && !mc2::net::lobbyConnected()) {
-        ImGui::InputText("IP:port", endpoint, sizeof(endpoint));
-        ImGui::TextWrapped("Host: listens on all interfaces at this port. Join: enter the host's LAN IPv4 address or PC name, and the port. Find game asks this network only.");
+        ImGui::InputText("Address", endpoint, sizeof(endpoint));
+        ImGui::TextWrapped("Host a game: your friend joins with this address. Join: type the address your friend sees. Find game looks on this network only.");
         const std::string port = mc2::net::allInterfacesEndpoint(endpoint).substr(std::string_view("0.0.0.0").size());   // ":23460"
         for (const auto& address : addresses) {
             ImGui::PushID(address.c_str());
