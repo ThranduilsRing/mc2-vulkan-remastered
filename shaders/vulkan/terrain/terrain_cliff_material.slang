@@ -175,7 +175,10 @@ void crNavigable(float3 macroN, float3 dx, float3 dy, float weight, inout float3
 #endif
 }
 void crApply(float3 macroN, float3 wpDx, float3 wpDy, float3 planeLod, float blocked, inout float3 N, inout float3 baseColor) {
-    float cb = cliffRockWeight(abs(macroN.z));
+    // A stored cliff sheet (the erosion plane) is rock by its own mask, not by slope alone: flat ledges stay rock.
+    const float sheet = eroPresence(v_worldPos.xy);
+    blocked = max(blocked, sheet);
+    float cb = max(cliffRockWeight(abs(macroN.z)), 0.9 * sheet);
     if (cb * blocked <= 0.01) return;
     float3 wp = v_worldPos;
     float3 w = abs(macroN); w *= w; w *= w; w /= (w.x + w.y + w.z + 1e-5);
