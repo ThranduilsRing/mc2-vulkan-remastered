@@ -1755,7 +1755,8 @@ static bool ensureSunVisibility(VulkanContext& ctx, TerrainSunBake& bake, const 
     const VkDeviceSize shareWords = mc2::gate::get<"MC2_TREE_STORED_SHADOW">() ? count * (1ull + kSunChunkCells / 4) : 0;   // FOLIAGE-LAB S: flags + packed bytes
     const uint64_t fineN = fineSideCells();
     const VkDeviceSize fineWords = fineN ? 5 + fineN * fineN / 4 + fineN * fineN : 0;   // header, packed bytes, one u32 ray-sum per cell
-    const VkDeviceSize bytes = (kSunHeaderWords + count * (1ull + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples + shareWords + fineWords) * sizeof(uint32_t);   // + one chunk of raw samples
+    const VkDeviceSize accWords = shareWords ? 1024ull * 1024ull + 16384ull : 0;   // coarse ray sums of the chunk in work + 128x128 block flags
+    const VkDeviceSize bytes = (kSunHeaderWords + count * (1ull + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples + shareWords + accWords + fineWords) * sizeof(uint32_t);   // + one chunk of raw samples
     VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bci.size = bytes;
     bci.usage = kStorage | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
@@ -1829,7 +1830,7 @@ struct SunBakeRow {
 
 // ---- FOLIAGE-LAB S: the stored tree share on disk (userdata/cache/shadow/tree_share_<key>.bin) ----
 constexpr uint32_t kShareFileMagic = 0x31485354u;   // "TSH1"
-constexpr uint32_t kShareVersion = 3;                // bump when the trace (rays, cell size, layout) changes
+constexpr uint32_t kShareVersion = 4;                // bump when the trace (rays, cell size, layout) changes
 static std::filesystem::path shareCacheFile(uint64_t key) {
     std::array<char, 1024> dir{};
     if (!gos_GetUserDataDirectory(dir)) return {};
@@ -2129,19 +2130,23 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
         const uint32_t fineTotal = static_cast<uint32_t>(std::clamp(mc2::gate::get<"MC2_TREE_FINE_PASSES">(), 1, 16)) * 32u / fineRays * fineRays;
         const uint32_t finePasses = fineTotal / fineRays;
         // tile unit = one group of 32 x 8 cells; a pass is GX x GY groups, walked row by row; a tile is a run inside one row, or whole rows
-        const uint32_t GX = fineTurn ? fineN / 32 : 1024u / 32, GY = fineTurn ? fineN / 8 : 1024u / 8;
-        const uint32_t groupsPerPass = GX * GY;
-        const uint32_t totalGroups = fineTurn ? groupsPerPass * finePasses : groupsPerPass;
+        // coarse chunk: first the block probe (16 x 16 thread groups over 128 x 128 blocks), then one ray per cell per submit over Ktot disc directions
+        constexpr uint32_t kProbeGroups = 16u * 16u;
+        const uint32_t coarseKtot = treeSunRadius100() > 0 ? 32u : 16u;
         const uint32_t doneGroups = fineTurn ? bake.fineGroup : bake.shareGroup;
-        const uint32_t passIdx = fineTurn ? doneGroups / groupsPerPass : 0u;
-        const uint32_t inPass = doneGroups - passIdx * groupsPerPass;
+        const bool probe = !fineTurn && doneGroups < kProbeGroups;
+        const uint32_t GX = fineTurn ? fineN / 32 : (probe ? 16u : 1024u / 32), GY = fineTurn ? fineN / 8 : (probe ? 16u : 1024u / 8);
+        const uint32_t groupsPerPass = GX * GY;
+        const uint32_t totalGroups = fineTurn ? groupsPerPass * finePasses : kProbeGroups + groupsPerPass * coarseKtot;
+        const uint32_t passIdx = fineTurn ? doneGroups / groupsPerPass : (probe ? 0u : (doneGroups - kProbeGroups) / groupsPerPass);
+        const uint32_t inPass = fineTurn ? doneGroups - passIdx * groupsPerPass : (probe ? doneGroups : doneGroups - kProbeGroups - passIdx * groupsPerPass);
         const uint32_t tx = inPass % GX, ty = inPass / GX;
         const uint32_t gx = tx != 0 || bake.tileG < GX ? std::min(GX - tx, bake.tileG) : GX;
         const uint32_t gy = gx == GX ? std::min(GY - ty, std::max(1u, bake.tileG / GX)) : 1u;
         const uint32_t g = gx * gy;   // never across a ray pass
         const bool last = doneGroups + g == totalGroups;
         const uint32_t chunk = fineTurn ? ((passIdx * fineRays) | (fineRays << 9) | (fineTotal << 15)) : shareCur, row0 = ty * 8;
-        const uint32_t fineWord = kSunHeaderWords + count * (1u + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples + count + count * kSunChunkCells / 4;
+        const uint32_t fineWord = kSunHeaderWords + count * (1u + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples + count + count * kSunChunkCells / 4 + 1024u * 1024u + 16384u;
         const uint32_t flagWord = fineTurn ? fineWord : kSunHeaderWords + count * (1u + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples + chunk;
         const bool firstFine = fineTurn && bake.fineGroup == 0;
         (void)shareTile;
@@ -2150,7 +2155,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
                                      static_cast<float>(mc2::gate::get<"MC2_TREE_FINE_MILLI">()) * 0.001f, 0.0f};
         const uint32_t fineHeaderN = fineN;
         SunChunkPush ap{{sun[0], sun[1], sun[2], sun[3]}, feed.halfMap, std::clamp(feed.visualDisplaceFar, 0.0f, 1.0f),
-                        feed.mapSide, fineHeights ? feed.visualSide : 0, side, chunk, row0, (fineTurn ? 3u : 2u) | (tx << 8)};
+                        feed.mapSide, fineHeights ? feed.visualSide : 0, side, chunk, row0, (fineTurn ? 3u : (probe ? 4u : 2u)) | (tx << 8) | (fineTurn || probe ? 0u : passIdx << 16)};
         const VkBuffer abuf = bake.visibility.get();
         const VkPipeline apipe = bake.pipeline.get();
         const VkDescriptorSet aset = as.set.set();
@@ -2159,6 +2164,14 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
             infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, apipe);
             vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, alayout, 0, 1, &aset, 0, nullptr);
             vkCmdPushConstants(cb, alayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ap), &ap);
+            {   // the previous submit's ray sums / block flags / probe results must be visible (same queue, other command buffer)
+                VkMemoryBarrier2 pb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+                pb.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT; pb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+                pb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT; pb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+                VkDependencyInfo pd{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+                pd.memoryBarrierCount = 1; pd.pMemoryBarriers = &pb;
+                ctx->cmdPipelineBarrier2(cb, pd);
+            }
             if (firstFine) {   // the patch header: flag 0, origin (wu, map space), cell wu, cells a side
                 const uint32_t hw[5] = {0u, std::bit_cast<uint32_t>(fineHeader[0]), std::bit_cast<uint32_t>(fineHeader[1]), std::bit_cast<uint32_t>(fineHeader[2]), fineHeaderN};
                 vkCmdUpdateBuffer(cb, abuf, sizeof(uint32_t) * flagWord, sizeof(hw), hw);
