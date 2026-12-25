@@ -2807,8 +2807,8 @@ flags:
     default: 0
     rule: Prefix
     owner: terrain
-    doc: "TERRAIN-AMPLIFY-LAB diagnostic: bit 1 = cliff rock material layers off, bit 2 = all ground detail normals off (picture per layer)."
-    range: {lo: 0, hi: 3, style: clamp}
+    doc: "TERRAIN-AMPLIFY-LAB diagnostic: bit 1 rock layers off, bit 2 detail normals off, value/4 = view (1 tri normal, 2 material, 3 hollow, 4 height diff)"
+    range: {lo: 0, hi: 31, style: clamp}
     smoke_passthrough: true
     verified: true
   - name: MC2_TERRAIN_LIGHTING_GPU

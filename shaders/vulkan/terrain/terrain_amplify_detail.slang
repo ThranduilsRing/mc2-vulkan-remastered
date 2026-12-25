@@ -12,7 +12,7 @@ AmpCfg ampCfg() {
     c.mat = float(b & 255u) * (3.0 / 255.0);
     c.gully = float((b >> 8u) & 255u) * (3.0 / 255.0);
     c.blend = float((b >> 16u) & 255u) * (3.0 / 255.0);
-    c.brk = float((b >> 24u) & 63u) * (3.0 / 63.0);
+    c.brk = float((b >> 24u) & 7u) * (3.0 / 7.0);
     return c;
 }
 

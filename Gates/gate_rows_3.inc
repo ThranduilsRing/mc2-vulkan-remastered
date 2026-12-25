@@ -128,7 +128,7 @@ L(DefOnAtoiNZ, "MC2_TACTIC_WEIGHTS", Bool, true, "code", "", "TACTIC-WEIGHTS-A: 
 // (byte-identical).
 // TERRAIN-CACHE-PROTO: prototype under A/B review, default off (GameOS/gameos/vulkan_terrain_cache.h).
 P("MC2_TERRAIN_AMPLIFY", Float, 0.0, "terrain", "", "TERRAIN-AMPLIFY-LAB: erosion-like gullies on steep non-standable ground, added once at map load; 0 = off (identical picture), 1 = default.", passthrough | clampRange(0.0, 4.0) | verified),
-P("MC2_TERRAIN_LAYER_OFF", Int, 0, "terrain", "", "TERRAIN-AMPLIFY-LAB diagnostic: bit 1 = cliff rock material layers off, bit 2 = all ground detail normals off (picture per layer).", passthrough | clampRange(0, 3) | verified),
+P("MC2_TERRAIN_LAYER_OFF", Int, 0, "terrain", "", "TERRAIN-AMPLIFY-LAB diagnostic: bit 1 rock layers off, bit 2 detail normals off, value/4 = view (1 tri normal, 2 material, 3 hollow, 4 height diff)", passthrough | clampRange(0, 31) | verified),
 P("MC2_TERRAIN_GULLY", Float, 0.0, "terrain", "", "TERRAIN-AMPLIFY-LAB: 4-8 wu erosion gullies on slopes (normal + colour, in the shader, follows downhill); 0 = off, 1 = default.", passthrough | clampRange(0.0, 3.0) | verified),
 P("MC2_TERRAIN_HEIGHTBLEND", Float, 0.0, "terrain", "", "TERRAIN-AMPLIFY-LAB: height-aware grass/dirt/rock borders (sharp, not noisy); 0 = off, 1 = default.", passthrough | clampRange(0.0, 3.0) | verified),
 P("MC2_TERRAIN_GROUNDBREAK", Float, 0.0, "terrain", "", "TERRAIN-AMPLIFY-LAB: ground break-up, five noise octaves 0.45-34 m on value, relief, dust tint (NVIDIA forest demo formulas); 0 = off.", passthrough | clampRange(0.0, 3.0) | verified),
