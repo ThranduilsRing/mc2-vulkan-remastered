@@ -445,9 +445,16 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         // The root plate sits on the ground: it takes the terrain's lighting (full sky, real sun visibility, no forest
         // bake floor) so it matches the ground around it instead of reading as a black patch under the canopy.
         float forestSky = lerp(vTree.z, 1.0, baseBlend);
-        float vis = (vTree.w < 1.0 || baseBlend > 0.0) ? treeVisibility(N) : 1.0;
+        const int tlBits = int(uFrame.sway.z + 0.5) & 255;   // FOLIAGE-LIGHT lab
+        float vis = (vTree.w < 1.0 || baseBlend > 0.0 || (tlBits & 8) != 0) ? treeVisibility(N) : 1.0;
         float sunFactor = lerp(vTree.w*lerp(vis, 1.0, vTree.w), vis, baseBlend); // above the baked shadow line the crown is lit
+        if ((tlBits & 8) != 0) sunFactor = lerp(vTree.w * vis, vis, baseBlend);   // bit 8: the volume/bake term and the shadow map each count once
         float3 irradiance = incidentLight(max(ambient,float3(0))*vTree.x*materialAO*forestSky, direct, float3(1), sunFactor);
+        if ((tlBits & 16) != 0) {   // bit 16: one ground bounce from the terrain colour under the tree
+            float3 groundIrr = max(evalShL2(float3(0.0, 1.0, 0.0), sh), float3(0)) * uFrame.iblShStrength
+                             + propDecodeColor(vMaterialSun) * max(L.z, 0.0) * 0.5 * (1.0 - uEnv.nightState.z);
+            irradiance += propDecodeColor(macro) * groundIrr * (0.5 - 0.5 * N.z) * 0.5;
+        }
         // Mission SH already carries the night sky. A second fixed fill overwhelms
         // that dim ambient on lighter foliage, independently of the mission light.
         rgb = propEncodeColor(albedo * (irradiance / 3.14159265));
