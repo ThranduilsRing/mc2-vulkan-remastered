@@ -406,7 +406,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
     if (haveAlbedo && vMaterialSeed.r > 1.5) rgb = materialAlbedo * 1.5;
     if (treeMaterial) {
         bool foliage = uPacket.packetAlphaTest != 0;
-        const int tlBits = int(uFrame.sway.z + 0.5) & 4095;   // FOLIAGE-LIGHT lab
+        const int tlBits = int(uFrame.sway.z + 0.5) & 8191;   // FOLIAGE-LIGHT lab
         float baseBlend = clamp((1.0 - vTree.y) * 2.5, 0.0, 1.0);   // root plate / flare: see color_prop_tier1.vert
         // The ground plate's authored normals do not face the sky: light it as the ground it lies on.
         outputNormalStuff = normalize(lerp(outputNormalStuff, renderToMc2(float3(0.0, 0.0, 1.0)), baseBlend));
@@ -420,6 +420,12 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         float3 tint = macro / max(dot(macro,float3(0.299,0.587,0.114)),0.01);
         float3 treeAlbedo = lerp(materialAlbedo, macro * 0.85, 0.85 * baseBlend);
         float3 albedo = propDecodeColor(treeAlbedo * lerp(float3(1),tint,0.25));
+        if ((tlBits & 4096) != 0 && foliage) {   // bit 4096: brown, dark stock leaf texels take the ground's green hue at 1.6x luminance
+            float lum = dot(albedo, float3(0.299, 0.587, 0.114));
+            float brown = smoothstep(0.0, 0.2, (albedo.r - albedo.g) / max(albedo.r + albedo.g, 1e-3));
+            float3 hue = pow(tint / max(dot(tint, float3(0.299, 0.587, 0.114)), 1e-3), float3(2.2));
+            albedo = lerp(albedo, lum * 1.6 * hue, brown * 0.85);
+        }
         float3 sh[9]; for (int k=0;k<9;++k) sh[k]=uEnv.shDiffuse[k].xyz;
         // The environment carries the unrotated probe. Evaluate it in the sun's
         // frame so its strong directional sky fill agrees with the shadow map.
@@ -471,7 +477,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         // that dim ambient on lighter foliage, independently of the mission light.
         rgb = propEncodeColor(albedo * (irradiance / 3.14159265));
         {
-            int tlDbg = int(uFrame.sway.z + 0.5) >> 12;
+            int tlDbg = int(uFrame.sway.z + 0.5) >> 13;
             if (tlDbg != 0) {
                 treeDbgOn = true;
                 float3 sunOnly = direct * sunFactor / 3.14159265;
