@@ -11,7 +11,7 @@ plus bundled MC2X and MCO community campaigns. See the
 
 ## Requirements
 
-- Windows 10 or 11 (64-bit)
+- Windows 10 or 11 (64-bit), or the experimental Linux or macOS package
 - A GPU and current driver supporting Vulkan 1.2, descriptor indexing,
   timeline semaphores, buffer device address, dynamic rendering and
   synchronization2. Unsupported devices fail at startup; there is no GL fallback.
@@ -23,7 +23,7 @@ plus bundled MC2X and MCO community campaigns. See the
 
 ## Install
 
-Version 0.2.0 is an update for Windows. New players also need the two base zips from the [0.1.4 page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.1.4).
+Version 0.2.0 is an update. New players also need the two base zips from the [0.1.4 page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.1.4).
 Finish your mission or save the campaign before you update: quick saves made in 0.1.4 may be refused.
 
 Download all @BASE_COUNT@ base archives (required), the campaign archives if you want the community campaigns
