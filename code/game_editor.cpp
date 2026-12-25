@@ -926,8 +926,9 @@ void load() {
     todEdited = false;
     sunEdits.clear();
     const auto& tod = visualTuning_timeOfDay();
-    std::ranges::copy(tod, todDraft.begin());
-    todDraft[tod.size()] = '\0';
+    const std::size_t n = std::min(tod.size(), todDraft.size() - 1);
+    std::copy_n(tod.begin(), n, todDraft.begin());
+    todDraft[n] = '\0';
     saveMission = {};
     saveMission.name = mc2::vfs::key(missionName);
     const auto fitSource = mc2::vfs::resolve(missionKey(missionName, ".fit"));
