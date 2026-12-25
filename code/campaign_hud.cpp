@@ -414,7 +414,8 @@ void CampaignHud::render( ControlGui& gui )
 				for ( int i = 0; i < ObjectManager->numMechs; ++i )
 				{
 					BattleMech* m = ObjectManager->getMech( i );
-					if ( m->moveLevel != 2 && !m->prizeWreck && mc2wreck::salvageable( m->isDisabled(), m->isDestroyed(), m->causeOfDeath, false ) )
+					LogisticsVariant* v = LogisticsData::instance->getVariant( m->variantName ).transform( []( auto ref ) { return &ref.get(); } ).value_or( nullptr );
+					if ( m->moveLevel != 2 && !m->prizeWreck && mc2wreck::salvageable( m->isDisabled(), m->isDestroyed(), m->causeOfDeath, false ) && !LogisticsData::instance->footHidden( v ) )
 					{
 						std::string d = m->variantName;
 						for ( char& ch : d ) ch = static_cast<char>( std::toupper( static_cast<unsigned char>( ch ) ) );
