@@ -32,6 +32,7 @@
 #include "../../mclib/tgl.h"        // TG_Light, TG_LIGHT_* constants
 #include "../../mclib/spotlight_diag.h"  // NIGHT-LIGHT-POOLS-2a: mover-light slot tags
 #include "../../mclib/quad.h"       // TerrainQuad, TerrainQuad::rainLightLevel, ::lighteningLevel
+#include "beacon_row_filter.h"
 #include "gameos.hpp"  // gosEnvironment Environment (Environment.Renderer)
 
 // External globals needed for packing
@@ -40,8 +41,13 @@ extern bool  useFog;           // defined in mclib/terrain.cpp
 
 namespace {
 std::vector<gos_terrain_lighting::GpuTerrainLight> s_beaconLights;
-std::vector<gos_terrain_lighting::GpuTerrainLight> s_beaconRowCandidates;
 constexpr float kBeaconRowSpacing = 128.0f;   // world units: edge-light rows are denser than any lone beacon field
+mc2::BeaconRowFilter<gos_terrain_lighting::GpuTerrainLight> s_beaconRows(kBeaconRowSpacing);
+}
+
+void gos_terrain_lighting::AddBeaconFixture(float x, float y) {
+    if (!IsEnabled()) return;
+    s_beaconRows.addFixture(x, y);
 }
 
 void gos_terrain_lighting::QueueBeaconLight(const GpuTerrainLight& light) {
@@ -49,9 +55,9 @@ void gos_terrain_lighting::QueueBeaconLight(const GpuTerrainLight& light) {
     s_beaconLights.push_back(light);
 }
 
-void gos_terrain_lighting::QueueBeaconRowLight(const GpuTerrainLight& light) {
+void gos_terrain_lighting::QueueBeaconRowLight(const GpuTerrainLight& light, float rowX, float rowY) {
     if (!IsEnabled()) return;
-    s_beaconRowCandidates.push_back(light);
+    s_beaconRows.queue(light, rowX, rowY);
 }
 
 // Step 7 (VPL retirement): MC2_HAZE_PARITY probe — env-gated default-off.
@@ -451,6 +457,7 @@ void mission_init(uint32_t numVertices, uint32_t maxLights) {
 // ---------------------------------------------------------------------------
 void mission_shutdown() {
     s_beaconLights.clear();
+    s_beaconRows.shutdown();
     if (!s_initialized) return;
 
     s_lightGridDim         = 0;
@@ -763,29 +770,18 @@ void PackAndDispatch() {
         }
 
         {
-            // Row filter for standalone beacon props: keep a candidate only if another candidate shares its
-            // row (same x or same y within a unit) at 1..kBeaconRowSpacing. O(n^2) over a few hundred fixtures.
-            const size_t nCand = s_beaconRowCandidates.size();
-            size_t kept = 0;
-            for (size_t i = 0; i < nCand; ++i) {
-                const auto& a = s_beaconRowCandidates[i];
-                bool row = false;
-                for (size_t j = 0; j < nCand && !row; ++j) {
-                    if (j == i) continue;
-                    const float dx = s_beaconRowCandidates[j].position[0] - a.position[0];
-                    const float dy = s_beaconRowCandidates[j].position[1] - a.position[1];
-                    if ((dy * dy < 1.0f && dx * dx > 1.0f && dx * dx <= kBeaconRowSpacing * kBeaconRowSpacing) ||
-                        (dx * dx < 1.0f && dy * dy > 1.0f && dy * dy <= kBeaconRowSpacing * kBeaconRowSpacing)) row = true;
-                }
-                if (row) { s_beaconLights.push_back(a); ++kept; }
-            }
+            // Row filter for standalone beacon props: membership comes from the mission's fixtures, worked out
+            // once at load independently of the view. Only row members light the ground.
+            const size_t nCand = s_beaconRows.candidateCount();
+            const size_t before = s_beaconLights.size();
+            s_beaconRows.pack(s_beaconLights);
+            const size_t kept = s_beaconLights.size() - before;
             static const bool s_rwDiagRow = mc2_diag::tagRequested("RUNWAY_SPILL");
             static unsigned s_rwRowFrames = 0;
             if (s_rwDiagRow && nCand > 0 && (s_rwRowFrames++ % 120) == 0) {
                 std::fprintf(stderr, "[RUNWAY_SPILL v1] rowfilter candidates=%zu kept=%zu\n", nCand, kept);
                 std::fflush(stderr);
             }
-            s_beaconRowCandidates.clear();
         }
         {
             // RUNWAY-SPILL diag (MC2_DIAG_TAGS=RUNWAY_SPILL): beacon queue vs accepted vs capped. Opt-in.

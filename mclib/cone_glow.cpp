@@ -956,7 +956,7 @@ DWORD beaconRgbFromName(mc2::czstring nodeName)
 } // namespace
 
 void QueueBeaconGlow(mc2::tgl::ViewUniforms view, TG_MultiShape* shape, float nightFactor,
-                     mc2::czstring fixtureName)
+                     mc2::czstring fixtureName, const glm::vec3* fixturePosition)
 {
     // Existing default-ON lighting controls also act as kill switches.
     {
@@ -1042,7 +1042,9 @@ void QueueBeaconGlow(mc2::tgl::ViewUniforms view, TG_MultiShape* shape, float ni
             light.oneOverDistance = 1.0f / radius;
             light.intensity = peak / 350.0f;
             if (runwayName) gos_terrain_lighting::QueueBeaconLight(light);
-            else gos_terrain_lighting::QueueBeaconRowLight(light);
+            else gos_terrain_lighting::QueueBeaconRowLight(light,
+                fixturePosition ? fixturePosition->x : light.position[0],
+                fixturePosition ? fixturePosition->y : light.position[1]);
             {
                 // RUNWAY-SPILL diag (MC2_DIAG_TAGS=RUNWAY_SPILL): opt-in, throttled, no pixel change.
                 static const bool s_rwDiag = mc2_diag::tagRequested("RUNWAY_SPILL");

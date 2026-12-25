@@ -1,4 +1,5 @@
 #include "doctest.h"
+#include "GameOS/gameos/beacon_row_filter.h"
 #include "game_rules.h"
 #include "brain_execution_policy.h"
 #include "Gates/gate_cold.h"
@@ -42,7 +43,7 @@ void launchRules(int loadType) {
 }
 bool lightingEnabled = false;
 std::vector<gos_terrain_lighting::GpuTerrainLight> s_beaconLights;
-std::vector<gos_terrain_lighting::GpuTerrainLight> s_beaconRowCandidates;
+mc2::BeaconRowFilter<gos_terrain_lighting::GpuTerrainLight> s_beaconRows(128.0f);
 }
 namespace gos_terrain_lighting { bool IsEnabled() { return lightingEnabled; } }
 #include "review_beacon.inc"

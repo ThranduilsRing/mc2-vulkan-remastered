@@ -13,6 +13,8 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "texture_assets.h"
 #include "genactor_internal.h"
+#include "../GameOS/gameos/beacon_row_filter.h"
+#include "../GameOS/gameos/gos_terrain_lighting.h"
 #include "Gates/gate.h"
 #include "timing.h"
 #include "appearance_rng.h"
@@ -456,6 +458,9 @@ void GenericAppearance::setMoverParameters (float turretRot, float lArmRot, floa
 //-----------------------------------------------------------------------------
 void GenericAppearance::setObjectParameters (const glm::vec3 &pos, float Rot, long sel, long team, long homeRelations)
 {
+	if (appearType && appearType->name && mc2::beaconRowPropName(appearType->name))
+		gos_terrain_lighting::AddBeaconFixture(pos.x, pos.y);
+
 	rotation = Rot;
 
 	position = pos;

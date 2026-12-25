@@ -55,10 +55,13 @@ static_assert(offsetof(GpuTerrainLight, intensity) == 44, "pool intensity must s
 
 // Presentation-owned beacon lights join the shared terrain/object cluster pool.
 void QueueBeaconLight(const GpuTerrainLight& light);
-// A standalone *beaconlight prop (mc2_10 runway/taxi edge rows). Kept only when a same-row neighbour is
-// queued within kBeaconRowSpacing, so lone or sparse beacon fields (mc2_23) gain no spill. Same light shape
-// as QueueBeaconLight; the filter runs when the pool is packed.
-void QueueBeaconRowLight(const GpuTerrainLight& light);
+// A standalone *beaconlight prop (mc2_10 runway/taxi edge rows). Kept only when another fixture of its mission
+// shares its row within kBeaconRowSpacing, so lone or sparse beacon fields (mc2_23) gain no spill and a visible
+// light keeps its glow when its neighbour is out of view. Fixtures are registered once at mission load; the
+// filter runs when the pool is packed. rowX/rowY are the prop's world position (MC2 XY).
+void QueueBeaconRowLight(const GpuTerrainLight& light, float rowX, float rowY);
+// Register one standalone *beaconlight fixture of the current mission (MC2 world XY); cleared at mission end.
+void AddBeaconFixture(float x, float y);
 static_assert(offsetof(GpuTerrainLight, color) == 16, "color vec3 must stay @16 — a field inserted before it breaks GLSL std430 lockstep");
 
 // LOCAL-LIGHTS-1: pack a coned light into GpuTerrainLight::lightType. Bit layout and
