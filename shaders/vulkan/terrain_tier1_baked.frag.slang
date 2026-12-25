@@ -192,6 +192,7 @@ float mv_waterRun(float2 w, float waterZ, float2 downhill) {
 }
 
 static float mv_macroGradientB = 0.0;
+static float mv_fineConv = 0.0;   // TERRAIN-AMPLIFY-LAB: divergence of the fine gradient (>0 convex, <0 hollow)
 static float2 mv_coarseGradient = float2(0.0);   // the 128 wu macro gradient before the fine-bake blend: the wide-scale slope (SHORELINE-SAND-1)
 float3 mv_smoothTerrainNormal(float2 worldXY) {
     float2 cell = float2(worldXY.x + uT.halfMap, uT.halfMap - worldXY.y) / 128.0;
@@ -220,6 +221,7 @@ float3 mv_smoothTerrainNormal(float2 worldXY) {
             g11 = mv_fineGrad(i0 + int2(1, 1));
         }
         float2 gF = lerp(lerp(g00, g10, f.x), lerp(g01, g11, f.x), f.y);
+        mv_fineConv = (g10.x - g00.x) - (g01.y - g00.y);
         gradient = lerp(gradient, gF, clamp(uT.visualDisplaceFar, 0.0, 1.0));
     }
     return normalize(float3(gradient, 1.0));
@@ -286,6 +288,7 @@ float cliffToneReferenceLuma() {
 }
 
 #include "terrain/terrain_cliff_material.slang"   // MATV_CLIFF_*, mv_cliffMaterial, crApply
+#include "terrain/terrain_amplify_detail.slang"   // TERRAIN-AMPLIFY-LAB: gullies, height-aware blend, curvature material shift
 
 // --- GL detail-normal accumulation (terrain_lod_chunk.frag chunkDetailNormal,
 // :341-419). NOW PORTED (this sub-slice): per-layer weighted tangent-space normals
@@ -603,6 +606,26 @@ void main() {
     float materialSnow = materials.z;
     float4 materialW = float4(max(1.0 - materials.x - materials.y - materials.w, 0.0), materials.x, materials.y, materials.w);
     float3 baseNormal = mv_smoothTerrainNormal(v_worldPos.xy);
+    // TERRAIN-AMPLIFY-LAB (all three fields 0 unless a MC2_TERRAIN_* amplify gate is live): curvature material shift, height-aware blend, gullies.
+    const AmpCfg ampC = ampCfg();
+    const uint ampOff = asuint(uT._csmPad1) >> 30u;   // diagnostic layer switches (MC2_TERRAIN_LAYER_OFF)
+    AmpGully ampG; ampG.dn = float2(0.0); ampG.lum = 0.0;
+    if (ampC.mat > 0.0 || ampC.gully > 0.0 || ampC.blend > 0.0) {
+        const float2 ampDx = ddx(v_worldPos.xy), ampDy = ddy(v_worldPos.xy);
+        const float ampFp = max(length(ampDx), length(ampDy));
+        if (ampC.mat > 0.0 && TS_visualMode != 0) {
+            const float conv = clamp(mv_fineConv / 0.12, -1.0, 1.0);
+            const float steep = smoothstep(0.02, 0.20, 1.0 - baseNormal.z);
+            const float soil = materialW.y + materialW.z, k = ampC.mat * 0.6;
+            const float toRock = k * max(conv, 0.0) * steep * soil;
+            const float toSoil = k * max(-conv, 0.0) * materialW.x;
+            if (soil > 1e-4) materialW.yz *= 1.0 - toRock / soil;
+            materialW.x += toRock - toSoil;
+            materialW.yz += 0.5 * toSoil;
+        }
+        if (ampC.blend > 0.0) materialW = ampHeightBlend(materialW, v_worldPos.xy, baseNormal.z, ampC.blend, ampFp);
+        if (ampC.gully > 0.0 && TS_visualMode != 0) ampG = ampGully(v_worldPos.xy, baseNormal, mv_fineConv, ampFp, ampC.gully);
+    }
     TerrainCacheSample tc = (TerrainCacheSample)0;
     float2 tcDx = float2(0.0), tcDy = float2(0.0);
     float tcSand = 0.0;
@@ -831,6 +854,7 @@ void main() {
         max(dot(cliffDx.yz, cliffDx.yz), dot(cliffDy.yz, cliffDy.yz)),
         max(dot(cliffDx.xz, cliffDx.xz), dot(cliffDy.xz, cliffDy.xz)),
         max(dot(cliffDx.xy, cliffDx.xy), dot(cliffDy.xy, cliffDy.xy))))));
+    baseColor *= 1.0 + ampG.lum; base *= 1.0 + ampG.lum;   // TERRAIN-AMPLIFY-LAB gully shading (zero mean)
     const float3 dvSrcAlbedo = baseColor;   // scene debug views: clay / lighting only shade a constant albedo
     baseColor = dvAlbedo(baseColor);
     base = dvAlbedo(base);
@@ -883,10 +907,11 @@ void main() {
                     resolveLampNormal = true;
                 }
             }
+            dN.xy += ampG.dn / max(uT.detailStrength, 1e-3);   // TERRAIN-AMPLIFY-LAB gullies: the tilt, undone by the detail strength factor below
             float3 macroPert = float3(baseN.xy / max(baseN.z, 0.2) * uT.nfhStrength, 1.0);
             float3 pert = macroPert + float3(dN.xy * uT.detailStrength * (((uT.groundRockLook & 16) != 0) ? lerp(1.0, 0.45, detailW.x) : 1.0), 0.0);
             N = normalize(pert);
-            if (!TS_authoredMaterialsOnly) {
+            if (!TS_authoredMaterialsOnly && (ampOff & 1u) == 0u) {
                 // TERRAIN-TAP-CULL: every reader of `blocked` returns early without rock or navigable weight (desert uses it on flats).
                 bool cliffRead = kTerrainTapCull == 0 || (TS_concreteDetail & 4) != 0 || detailW.x > 0.01 || cliffRockWeight(abs(baseN.z)) > 0.01;
                 float blocked = cliffRead ? crTerrainCliff(v_worldPos.xy) : 0.0;
@@ -898,7 +923,7 @@ void main() {
             }
             else if ((TS_concreteDetail & 8) != 0)   // authored-only biome (moon): its crater rock on the steep faces, everything else stays authored
                 crApply(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS, cliffLod, crTerrainCliff(v_worldPos.xy), N, baseColor);
-            if (TERRAIN_CUT_DETAIL) N = normalize(macroPert);
+            if (TERRAIN_CUT_DETAIL || (ampOff & 2u) != 0u) N = normalize(macroPert);
             dbgBaseN = baseN; dbgDN = dN;                        // CSM-BLACKOUT-RECON-1 taps
             N = normalize(lerp(N, float3(0.0, 0.0, 1.0), pureConcrete));
         }

@@ -128,6 +128,9 @@ L(DefOnAtoiNZ, "MC2_TACTIC_WEIGHTS", Bool, true, "code", "", "TACTIC-WEIGHTS-A: 
 // (byte-identical).
 // TERRAIN-CACHE-PROTO: prototype under A/B review, default off (GameOS/gameos/vulkan_terrain_cache.h).
 P("MC2_TERRAIN_AMPLIFY", Float, 0.0, "terrain", "", "TERRAIN-AMPLIFY-LAB: erosion-like gullies on steep non-standable ground, added once at map load; 0 = off (identical picture), 1 = default.", passthrough | clampRange(0.0, 4.0) | verified),
+P("MC2_TERRAIN_LAYER_OFF", Int, 0, "terrain", "", "TERRAIN-AMPLIFY-LAB diagnostic: bit 1 = cliff rock material layers off, bit 2 = all ground detail normals off (picture per layer).", passthrough | clampRange(0, 3) | verified),
+P("MC2_TERRAIN_GULLY", Float, 0.0, "terrain", "", "TERRAIN-AMPLIFY-LAB: 4-8 wu erosion gullies on slopes (normal + colour, in the shader, follows downhill); 0 = off, 1 = default.", passthrough | clampRange(0.0, 3.0) | verified),
+P("MC2_TERRAIN_HEIGHTBLEND", Float, 0.0, "terrain", "", "TERRAIN-AMPLIFY-LAB: height-aware grass/dirt/rock borders (sharp, not noisy); 0 = off, 1 = default.", passthrough | clampRange(0.0, 3.0) | verified),
 P("MC2_TERRAIN_AMPLIFY_DUMP", String, "", "terrain", "", "TERRAIN-AMPLIFY-LAB: folder; slope, curvature, flow, amp, detail maps are written there as PGM at map load.", passthrough | verified),
 P("MC2_TERRAIN_CACHE", Int, 1, "terrain", "", "World-space terrain material cache (0 off, 1 on, 2 on with a level tint).", clampRange(0, 2) | passthrough | verified),
 P("MC2_TERRAIN_CACHE_DETAIL", Int, 2, "terrain", "", "TERRAIN-CACHE-PROTO: near detail: 0 cached only, 1 live high-pass, 2 live normal and material AO.", clampRange(0, 2) | passthrough | verified),

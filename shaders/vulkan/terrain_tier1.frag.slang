@@ -515,7 +515,7 @@ void main([[vk::location(0)]] float3 worldPos,
     float4 materialW = float4(max(1.0 - materials.x - materials.y - materials.w, 0.0), materials.x, materials.y, materials.w);
     float3 baseNormal = mv_smoothTerrainNormal(v_worldPos.xy);
     {   // TERRAIN-AMPLIFY-LAB (uT._csmPad1 > 0 only while MC2_TERRAIN_AMPLIFY is live): rock on steep convex ground, soil and grass in hollows. Only shifts the baked weights; their sum stays.
-        const float ampMat = asfloat(uT._csmPad1);
+        const float ampMat = float(asuint(uT._csmPad1) & 1023u) * (3.0 / 1023.0);   // bits 0-9 (the other fields belong to terrain_tier1_baked)
         if (ampMat > 0.0 && TS_visualMode != 0) {
             const float conv = clamp(mv_fineConv / 0.12, -1.0, 1.0);
             const float steep = smoothstep(0.02, 0.20, 1.0 - baseNormal.z);
