@@ -446,6 +446,8 @@ class Terrain
 		void saveColorMapName (FitIniFile *file);
 		// Rebuilds the synthesized visual height once the pathing grid is loaded (ravine weathering).
 		void reloadVisualHeightWithPassability (class MissionMap* gm);
+		// TERRAIN-AMPLIFY-LAB: once the mission's relief keep-out is known, adds erosion-like detail to the visual height (gate MC2_TERRAIN_AMPLIFY).
+		void amplifyVisualHeight (const unsigned char* keepOut, int keepSide);
 
 	// Terrain::init phases (terrain_init.cpp); callers use init().
 	private:

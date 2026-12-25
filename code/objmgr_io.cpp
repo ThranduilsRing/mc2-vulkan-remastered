@@ -447,6 +447,7 @@ void GameObjectManager::registerStaticPropsForMissionLoad() {
 				}
 			}
 		gos_TerrainLodChunk_UploadReliefKeepOut(keep, side);
+		land->amplifyVisualHeight(keep.data(), side);   // TERRAIN-AMPLIFY-LAB (gate MC2_TERRAIN_AMPLIFY, default off)
 	}
 	if (!GpuStaticPropRegistry::isMissionLoadRegEnabled()) return;
 	const bool laps = mc2_diag::tagRequested("LOAD_LAPS");

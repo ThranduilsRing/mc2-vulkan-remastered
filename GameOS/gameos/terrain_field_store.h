@@ -125,6 +125,10 @@ public:
     int reliefKeepOutSide() const { return reliefKeepOutSide_; }
     uint64_t reliefKeepOutVersion() const { return reliefKeepOutVersion_; }
 
+    // TERRAIN-AMPLIFY-LAB: true while the visual height of the loaded mission carries the erosion detail (the ground shader then shifts materials by curvature).
+    void setAmplifyActive(bool on) { amplifyActive_ = on; }
+    bool amplifyActive() const { return amplifyActive_; }
+
     // The cement / road overlay atlas of the loaded mission (RGBA8, R first), as the GL atlas was uploaded. Rejected (with a log
     // line, previous image kept) on a null or out-of-range size.
     bool setCementAtlas(const uint8_t* rgba, int width, int height);
@@ -181,6 +185,7 @@ private:
     std::vector<uint8_t> reliefKeepOut_;
     int reliefKeepOutSide_ = 0;
     uint64_t reliefKeepOutVersion_ = 0;
+    bool amplifyActive_ = false;
     ColormapAtlas colormapAtlas_;
     MaterialNormalArray materialNormals_;
     MaterialNormalArray bakedDetail_;
