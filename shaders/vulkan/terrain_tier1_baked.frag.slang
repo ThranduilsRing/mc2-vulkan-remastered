@@ -669,6 +669,7 @@ void main() {
     const AmpCfg ampC = ampCfg();
     const uint ampDbg = asuint(uT._csmPad1) >> 27u;   // MC2_TERRAIN_LAYER_OFF: bits 0-1 layer switches, value >> 2 = terrain debug view (1 triangle normal, 2 material weights, 3 hollow, 4 height difference)
     const uint ampOff = ampDbg & 3u, ampView = ampDbg >> 2u;
+    g_skinW = 0.0;   // the skin weight starts at 0 on every pixel, whichever branch runs
     AmpGully ampG; ampG.dn = float2(0.0); ampG.lum = 0.0;
     AmpErode ampE; ampE.dn = float2(0.0); ampE.lum = 0.0; ampE.conv = 0.0; ampE.fade = 0.0; ampE.h = 0.0; ampE.ao = 1.0; ampE.on = false;
     if (TS_visualMode != 0) { const float2 eDx = ddx(v_worldPos.xy), eDy = ddy(v_worldPos.xy); ampE = mv_erode(v_worldPos.xy, max(length(eDx), length(eDy))); }
@@ -1321,7 +1322,7 @@ void main() {
                                                                            // baked hollow darkening (dark = hollow)
         else if (ampView == 6u) { float3 nt = normalize(cross(ddx(v_worldPos), ddy(v_worldPos))); if (nt.z < 0.0) nt = -nt; lit = float3(0.12 + 0.88 * saturate(dot(nt, normalize(uEnv.sunDirLive.xyz)))); }   // flat shading: one brightness per drawn triangle (grey)
         else if (ampView == 7u) lit = float3(0.12 + 0.88 * saturate(dot(normalize(gbufN), normalize(uEnv.sunDirLive.xyz))));   // grey, one sun, the real shading normal
-        else if (ampView == 2u) lit = float3(g_skinW);   // the cliff-skin mask (0 = walkable ground, untouched)
+        else if (ampView == 2u) lit = g_skinW > 0.0 ? float3(0.4 + 0.6 * g_skinW) : float3(0.0);   // the cliff-skin mask (0 = walkable ground, untouched)
         else if (ampView == 4u) lit = float3(0.5) + float3(saturate(ampE.h / 12.0), 0.0, saturate(-ampE.h / 12.0)) * 0.5;      // height difference new - old (red up, blue down)
     }
     fragColor = float4(lit, 1.0);   // opaque in-place (a=1, NOT premult)
