@@ -96,8 +96,8 @@ void ControlGui::renderResults()
 			{
 				t0 = missionResultsMoveInfo[j].time;
 				t1 = missionResultsMoveInfo[j + 1].time;
-				p0 = (missionResultsMoveInfo[j].position)	* (static_cast<float>(Environment.screenWidth))/640.f;
-				p1 = (missionResultsMoveInfo[j + 1].position) * (static_cast<float>(Environment.screenWidth))/640.f;
+				p0 = mc2::objectives_panel::slidePosition(missionResultsMoveInfo[j].position, Environment.screenWidth);
+				p1 = mc2::objectives_panel::slidePosition(missionResultsMoveInfo[j + 1].position, Environment.screenWidth);
 				break;
 			}
 		}
@@ -112,7 +112,7 @@ void ControlGui::renderResults()
 		}
 		else
 		{
-			delta = missionResultsMoveInfo[RESULTS_MOVE_COUNT - 1].position - missionStatusInfos[0].location[0].y;
+			delta = mc2::objectives_panel::slideRestingDelta(missionResultsMoveInfo[RESULTS_MOVE_COUNT - 1].position, Environment.screenWidth, missionStatusInfos[0].location[0].y);
 			// grey down the screen
 			GUI_RECT rect = { 0, 0, Environment.screenWidth, Environment.screenHeight };
 			drawEmptyRect( rect, 0x44000000 );
@@ -245,7 +245,7 @@ void ControlGui::renderObjectivesImGui()
 	// The ImGui path never mutates the statics, so the resting shift is just
 	// target - authored. Applies to the frame + header/description X only —
 	// the box/check tiles and totalRight are never delta-shifted by legacy.
-	const float shiftX = objectiveMoveInfo[OBJECTVE_MOVE_COUNT - 1].position
+	const float shiftX = mc2::objectives_panel::slidePosition(objectiveMoveInfo[OBJECTVE_MOVE_COUNT - 1].position, Environment.screenWidth)
 		- ( objectiveInfos ? objectiveInfos[0].location[0].x : 0.0f );
 
 	// one-time load of the baked frame (gate-on path only). nFlush=0x1 pins the
@@ -668,8 +668,8 @@ void ControlGui::RenderObjectives()
 			{
 				t0 = objectiveMoveInfo[j].time;
 				t1 = objectiveMoveInfo[j + 1].time;
-				p0 = (objectiveMoveInfo[j].position)	* (static_cast<float>(Environment.screenWidth))/640.f;
-				p1 = (objectiveMoveInfo[j + 1].position) * (static_cast<float>(Environment.screenWidth))/640.f;
+				p0 = mc2::objectives_panel::slidePosition(objectiveMoveInfo[j].position, Environment.screenWidth);
+				p1 = mc2::objectives_panel::slidePosition(objectiveMoveInfo[j + 1].position, Environment.screenWidth);
 				break;
 			}
 		}
@@ -684,7 +684,7 @@ void ControlGui::RenderObjectives()
 		}
 		else
 		{
-			delta = objectiveMoveInfo[OBJECTVE_MOVE_COUNT - 1].position - objectiveInfos[0].location[0].x;
+			delta = mc2::objectives_panel::slideRestingDelta(objectiveMoveInfo[OBJECTVE_MOVE_COUNT - 1].position, Environment.screenWidth, objectiveInfos[0].location[0].x);
 		}
 
 		// draw little edge pieces
