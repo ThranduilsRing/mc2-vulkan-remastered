@@ -244,6 +244,7 @@ protected:
 			fs::remove(overridePath(InstallRoot(), *m, ext), ec);
 			if (ec)
 			{
+				mc2::vfs::invalidate();
 				const std::string error = "Revert failed: " + ec.message();
 				SetDlgItemText(IDC_MP_INFO, error.c_str());
 				SetStatus(error);

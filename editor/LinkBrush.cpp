@@ -199,10 +199,19 @@ void LinkBrush::LinkAction::AddToListOnce( const LinkBrush::LinkInfo& Info )
 	{
 		if ( mc2::math::closeEnough(changed.m_LinkCopy.GetParentPosition(), Info.m_LinkCopy.GetParentPosition()) )
 		{
-			if ( changed.oldTeam == -2 && Info.oldTeam != -2 )
+			for ( const auto& child : Info.oldTeams )
 			{
-				changed.oldTeam = Info.oldTeam;
-				changed.oldTeamPos = Info.oldTeamPos;
+				bool found = false;
+				for ( const auto& existing : changed.oldTeams )
+				{
+					if ( mc2::math::closeEnough(existing.pos, child.pos) )
+					{
+						found = true;
+						break;
+					}
+				}
+				if ( !found )
+					changed.oldTeams.push_back( child );
 			}
 			return;  // assume if parents are in the same place, we have the same link
 		}
@@ -238,12 +247,6 @@ bool LinkBrush::LinkAction::undo( )
 
 					(*iter).m_LinkCopy = *(pLink);
 					EditorObjectMgr::instance()->deleteLink( pLink );
-					if ( (*iter).oldTeam != -2 )
-					{
-						const EditorObject* pChild = EditorObjectMgr::instance()->getObjectAtLocation( (*iter).oldTeamPos.x, (*iter).oldTeamPos.y );
-						if ( pChild )
-							(const_cast<EditorObject*>(pChild))->setAlignment( (*iter).oldTeam );
-					}
 				}
 			}  
 		}
@@ -289,16 +292,6 @@ bool LinkBrush::LinkAction::undo( )
 					BuildingLink tmp( *pLink );
 					*pLink = (*iter).m_LinkCopy;
 					(*iter).m_LinkCopy = tmp;
-					if ( (*iter).oldTeam != -2 )
-					{
-						const EditorObject* pChild = EditorObjectMgr::instance()->getObjectAtLocation( (*iter).oldTeamPos.x, (*iter).oldTeamPos.y );
-						if ( pChild )
-						{
-							const int team = (*iter).editUndone ? pBuilding->getAlignment() : (*iter).oldTeam;
-							(const_cast<EditorObject*>(pChild))->setAlignment( team );
-						}
-						(*iter).editUndone = !(*iter).editUndone;
-					}
 				}
 			}
 			else
@@ -310,6 +303,27 @@ bool LinkBrush::LinkAction::undo( )
 
 		}
 
+	}
+
+	// Restore each recorded child's team after all link swaps: linked children follow their parent, unlinked keep the old team.
+	for ( auto& record : changedLinks )
+	{
+		for ( const auto& child : record.oldTeams )
+		{
+			const EditorObject* pChild = EditorObjectMgr::instance()->getObjectAtLocation( child.pos.x, child.pos.y );
+			if ( !pChild )
+				continue;
+			int team = child.team;
+			BuildingLink* pLink = EditorObjectMgr::instance()->getLinkWithBuilding( pChild );
+			if ( pLink && pLink->HasChild( pChild ) )
+			{
+				const glm::vec3 parentPos = pLink->GetParentPosition();
+				const EditorObject* pParent = EditorObjectMgr::instance()->getObjectAtLocation( parentPos.x, parentPos.y );
+				if ( pParent )
+					team = pParent->getAlignment();
+			}
+			(const_cast<EditorObject*>(pChild))->setAlignment( team );
+		}
 	}
 
 	return true;
@@ -363,10 +377,10 @@ bool LinkBrush::LinkAction::redo()
 
 LinkBrush::LinkInfo::LinkInfo( BuildingLink* pOriginal, LinkBrush::LinkInfo::TYPE Type, int OldTeam, glm::vec3 OldTeamPos ) : 
 m_LinkCopy( *pOriginal ),
-type( Type ),
-oldTeam( OldTeam ),
-oldTeamPos( OldTeamPos )
+type( Type )
 {
+	if ( OldTeam != -2 )
+		oldTeams.push_back( ChildTeam{ OldTeamPos, OldTeam } );
 }
 
 void LinkBrush::render( int screenX, int screenY )

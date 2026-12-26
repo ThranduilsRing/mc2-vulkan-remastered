@@ -53,6 +53,11 @@ class LinkBrush: public Brush
 
 	struct LinkInfo
 	{
+		struct ChildTeam
+		{
+			glm::vec3 pos = glm::vec3( 0.0f );
+			int team = -2;
+		};
 		
 		enum TYPE
 		{
@@ -65,9 +70,7 @@ class LinkBrush: public Brush
 		
 		BuildingLink m_LinkCopy;  // copy of link
 		int  type;
-		int  oldTeam = -2;
-		glm::vec3 oldTeamPos = glm::vec3( 0.0f );
-		bool editUndone = false;
+		std::vector<ChildTeam> oldTeams;
 
 	};
 	
