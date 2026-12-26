@@ -6,6 +6,8 @@
 
 namespace mc2::net {
 inline constexpr sim::Tick inputDelay = 3;
+// A step may start while the other peer's checksum confirmation is at most this many steps behind it.
+inline constexpr sim::Tick maxChecksumLag = 30;
 inline constexpr std::uint32_t peerSourceBase = 100;
 using StateHash = std::array<std::uint64_t, 5>;
 struct Divergence {
@@ -32,16 +34,19 @@ public:
     // The match ended after the last completed step: the end (step, outcome) goes out after that step's hash, through the same
     // outgoing queue. No further step starts. A different step or outcome from the other game stops both.
     void finishMission(Outcome outcome);
-    // Both games ended on the same step with the same outcome and the same hashes for it.
+    // Both games ended on the same step with the same outcome and every step's hashes matched.
     bool endAgreed() const;
     sim::Tick completed() const { return completed_; }
+    // Highest step whose checksum both peers confirmed equal; unconfirmed steps are retained only up to maxChecksumLag.
+    sim::Tick confirmed() const { return confirmed_; }
+    std::size_t pendingChecksums() const { return hashes_.size(); }
     const std::string& error() const { return error_; }
     const std::optional<Divergence>& divergence() const { return divergence_; }
 private:
     struct Frame { std::array<std::optional<std::vector<sim::OrderEnvelope>>, 2> orders; std::array<bool, 2> skip{}; };
     std::uint32_t slot_;
     sim::Tick delay_;
-    sim::Tick completed_ = 0;
+    sim::Tick completed_ = 0, confirmed_ = 0;
     std::uint64_t sequence_ = 0, remoteSequence_ = 0;
     sim::Tick nextRemoteTick_ = 1;
     bool executing_ = false;

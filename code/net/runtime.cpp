@@ -957,9 +957,10 @@ bool prepareTick(bool due) {
     // Preserve the first divergent tick before reporting transport failure or timeout.
     if (gate && !session->error().empty()) {
         // The link is gone. Take what reached this game before it went, then stop only if the next step is not held:
-        // the other game ending first must not cut off the step this one already has.
+        // the other game ending first must not cut off the step this one already has. With late checksums "held"
+        // still means every earlier step was confirmed, so a lost link cannot run ahead on unconfirmed checksums.
         for (const auto& packet : session->pump()) if (!LobbyState::isPacket(packet)) gate->receive(packet);
-        if (!gate->ready()) gate->stop(session->error());
+        if (!gate->ready() || gate->confirmed() != gate->completed()) gate->stop(session->error());
     }
     if (gate) checkError();
     const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(

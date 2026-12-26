@@ -7,7 +7,7 @@
 #include <deque>
 
 namespace mc2::net {
-inline constexpr std::uint32_t protocolVersion = 12;
+inline constexpr std::uint32_t protocolVersion = 13;
 // The host refuses a visitor with another number by closing the connection with its own number. Smaller numbers are close codes:
 // the refusal exists since version 8, so no copy of the game that refuses this way has a smaller number.
 inline constexpr std::uint32_t firstVersionCode = 8;
