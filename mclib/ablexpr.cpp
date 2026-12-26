@@ -283,7 +283,7 @@ TypePtr factor (void) {
 					forwardState(curLiteral.value.string);
 			}
 			SymTableNodePtr thisNode = searchSymTableForString(tokenString, SymTableDisplay[1]);
-			if (!thisNode)// {
+			if (!thisNode) {
 				thisNode = enterSymTable(tokenString, &SymTableDisplay[1]);
 				if (length == 1) {
 					thisNode->defn.info.constant.value.character = curLiteral.value.string[0];
@@ -296,7 +296,10 @@ TypePtr factor (void) {
 						ABL_Fatal(0, " ABL: Unable to AblSymTableHeap->malloc string literal ");
 					strcpy(thisNode->info, curLiteral.value.string);
 				}
-			//}
+			}
+			else {
+				thisType = thisNode->typePtr;
+			}
 			crunchSymTableNodePtr(thisNode);
 
 			getToken();
