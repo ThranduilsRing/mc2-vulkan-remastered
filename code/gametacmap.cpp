@@ -269,7 +269,7 @@ void GameTacMap::render()
 			if (objectiveNumFlashes == 0)
 			{
 				//Flashing is done.  We now return you to your regularly scheduled program.
-				objectiveAnimationId = 0;
+				objectiveAnimationId = -1;
 			}
 		}
 		else
@@ -634,7 +634,7 @@ bool GameTacMap::renderImGui()
 			else if ( objectiveFlashTime > 0.25f )
 				draw = true;
 			if ( objectiveNumFlashes == 0 )
-				objectiveAnimationId = 0;
+				objectiveAnimationId = -1;
 		}
 		if ( draw )
 		{
