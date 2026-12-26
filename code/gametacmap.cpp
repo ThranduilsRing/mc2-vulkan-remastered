@@ -86,6 +86,12 @@ void GameTacMap::init( unsigned char* bitmapData, int dataSize )
 {
 
 	EllipseElement::init();
+	if ( !bitmapData || dataSize < static_cast<int>( sizeof( TGAFileHeader ) ) )
+	{
+		bmpWidth = bmpHeight = 0;
+		textureHandle = viewRectHandle = blipHandle = 0;
+		return;
+	}
 	TGAFileHeader* pHeader = reinterpret_cast<TGAFileHeader*>(bitmapData);
 
 	bmpWidth = pHeader->width;
