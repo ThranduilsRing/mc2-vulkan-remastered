@@ -499,7 +499,7 @@ void mc2::coop_page::draw() {
     const float width = std::min(1180 * s, viewport->WorkSize.x * 0.94f), height = std::min(820 * s, viewport->WorkSize.y * 0.94f);
     ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + viewport->WorkSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(width, height));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.f, 0.f, 0.f, 0.96f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.f, 0.f, 0.f, 1.f));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.f, 0.f, 0.f, 0.f));
     ImGui::PushStyleColor(ImGuiCol_Text, amber);
     ImGui::PushStyleColor(ImGuiCol_TextDisabled, amberDim);
@@ -547,7 +547,9 @@ void mc2::coop_page::draw() {
     ImGui::PushFont(title);
     ImGui::TextUnformatted("MULTIPLAYER");
     ImGui::PopFont();
+    const ImVec2 titleEnd = ImGui::GetItemRectMax();
     ImGui::SameLine();
+    ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x, titleEnd.y - ImGui::GetTextLineHeight() - 6 * s));
     ImGui::PushStyleColor(ImGuiCol_Text, amberDim);
     ImGui::Text("experimental");
     ImGui::PopStyleColor();
@@ -563,7 +565,7 @@ void mc2::coop_page::draw() {
     ImGui::Dummy(ImVec2(0, 2 * s));
 
     // The body: a region of fixed height, so the footer (errors, BACK) sits at the same place on every part.
-    const float footerH = 30 * s * 3 + 44 * s;
+    const float footerH = 26 * s * 2 + 44 * s;
     const float bodyH = std::max(100 * s, ImGui::GetContentRegionAvail().y - footerH);
     ImGui::BeginChild("##coop_body", ImVec2(-1, bodyH), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     if (idleLobby && !internetRunning) {
