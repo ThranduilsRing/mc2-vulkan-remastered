@@ -120,3 +120,11 @@ TEST_CASE("source pin: MechWarrior::copyToData writes every queued order marker 
 	REQUIRE(clear != std::string::npos);
 	CHECK(copy < clear);   // clearing before the copy would write the pointers back
 }
+
+TEST_CASE("source pin: DecodeStockASE gives the ASE file buffer scoped ownership")
+{
+	const auto body = functionBody(readSource("mclib/msl_load.cpp"), "long TG_TypeMultiShape::DecodeStockASE (");
+	REQUIRE_FALSE(body.empty());
+	CHECK(body.find("std::unique_ptr<BYTE, decltype(&free)> aseOwner(") != std::string::npos);
+	CHECK(body.find("free(aseContents)") == std::string::npos);
+}
