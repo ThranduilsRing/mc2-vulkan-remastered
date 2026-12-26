@@ -137,9 +137,18 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 	}
 
 	if (badVersion) {
-		// Bad version map, so return number of packets but bail...
-		badLoad = true;
-		return(13 + numDoorInfos + (numDoors + NUM_DOOR_OFFSETS) * 2);
+		// Both versions refuse the old graph layout. A mission pak keeps its validated mission cells and rebuilds the
+		// missing graphs from them; a save is still refused through badLoad.
+		const long layoutPackets = 13 + numDoorInfos + (numDoors + NUM_DOOR_OFFSETS) * 2;
+		if (restoreSavedCosts || !GameMap || GameMap->width <= 0 || GameMap->height <= 0 ||
+			(GameMap->width % SECTOR_DIM) != 0 || (GameMap->height % SECTOR_DIM) != 0) {
+			badLoad = true;
+			return layoutPackets;
+		}
+		MC2_LOG(Io, Warn, "move: global move map at packet {} has an old version; rebuilding it from the mission cells", startPacket);
+		badLoad = false;
+		build(nullptr);
+		return layoutPackets;
 	}
 
 	// MCO wide-schema detection.
