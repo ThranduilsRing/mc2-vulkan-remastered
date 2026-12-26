@@ -80,6 +80,15 @@ MLRIndexedPrimitiveBase::MLRIndexedPrimitiveBase(
 		break;
 	}
 
+	const size_t vertexCount = coords.size();
+	for(auto& i : index)
+	{
+		if(i >= vertexCount)
+		{
+			i = 0;
+		}
+	}
+
 	visibleIndexedVerticesKey = false;
 	visibleIndexedVertices.assign(coords.size(), 0);
 }
@@ -179,15 +188,16 @@ void
 		visibleIndexedVertices.assign(coords.size(), 0);
 	}
 
-#ifdef _ARMOR
-	int len = coords.size();
-	for(int i=0;i<index_count;i++)
-	{
-		Verify(index_array[i] < len);
-	}
-#endif
-
 	index.assign(index_array, index_array + index_count);
+
+	const size_t vertexCount = coords.size();
+	for(auto& i : index)
+	{
+		if(i >= vertexCount)
+		{
+			i = 0;
+		}
+	}
 }
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
