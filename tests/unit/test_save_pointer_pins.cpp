@@ -151,4 +151,6 @@ TEST_CASE("source pin: checkSavedObjects refuses a saved block or vertex number 
 	REQUIRE(vertex != std::string::npos);
 	REQUIRE(refuse != std::string::npos);
 	CHECK(refuse < accept);
+	CHECK(body.find("for (long slot = 0; slot <= slotCount(h) && !placementBad;") != std::string::npos);   // slot 0 is loaded too
+	CHECK(body.find("placementBad = true; break; }") != std::string::npos);   // a failed read is refused, not skipped
 }

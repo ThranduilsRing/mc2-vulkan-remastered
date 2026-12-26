@@ -871,12 +871,16 @@ std::optional<std::string_view> GameObjectManager::checkSavedObjects (PacketFile
 					(Terrain::numObjBlocks > 0 && t.blockNumber >= Terrain::numObjBlocks);
 			};
 			bool placementBad = false;
-			for (long slot = 1; slot <= slotCount(h) && !placementBad; ++slot) {
+			for (long slot = 0; slot <= slotCount(h) && !placementBad; ++slot) {
 				const auto packet = static_cast<int>(p + 1 + slot);
 				const auto size = sizeAt(static_cast<uint32_t>(packet));
 				if (size == 0 || size > mc2::save::maxFileBytes) continue;
 				mc2::save::Bytes bytes(size);
-				if (file->readPacket(packet, bytes.data()) != size) continue;
+				if (file->readPacket(packet, bytes.data()) != size) {
+					// Load uses the bytes of a failed legacy read anyway, so a record that cannot be read cannot be vouched for.
+					placementBad = true;
+					break;
+				}
 				if (objectValues) {
 					const auto c = mc2::save::objectSlotClass(bytes);
 					if (!c) continue;
