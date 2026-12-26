@@ -567,6 +567,9 @@ void GameObjectManager::tradeMover (MoverPtr mover, long newTeamID, long newComm
 	mover->setTeamId(newTeamID, true);
 	if (mover->getGroup())
 		mover->getGroup()->remove(mover);
+	unsigned long oldWatchID = mover->watchID;
+	if (oldWatchID)
+		watchList[oldWatchID] = nullptr;
 	mover->watchID = 0;
 	if (newTeamID > -1)
 		Team::teams[newTeamID]->addToRoster(mover);
