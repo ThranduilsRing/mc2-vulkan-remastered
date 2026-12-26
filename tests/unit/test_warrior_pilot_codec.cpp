@@ -106,6 +106,8 @@ void fillAll(MechWarriorData& v) {
     v.moveOrders.numWayPts = MAX_WAYPTS;
     v.targetPriorityList.size = MAX_TARGET_PRIORITIES;
     v.numTacOrdersQueued = MAX_QUEUED_TACORDERS_PER_WARRIOR;
+    for (auto& a : v.alarm) a.numTriggers = MAX_ALARM_TRIGGERS;
+    for (auto& a : v.alarmHistory) a.numTriggers = MAX_ALARM_TRIGGERS;
     for (auto& p : v.moveOrders.path) p.numSteps = p.numStepsWhenNotPaused = MAX_STEPS_PER_MOVEPATH;
     for (auto& t : v.tacOrder) t.moveParams.wayPath.numPoints = MAX_WAYPTS;
     v.lastTacOrder.moveParams.wayPath.numPoints = MAX_WAYPTS;
