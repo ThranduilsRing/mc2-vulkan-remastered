@@ -76,14 +76,24 @@ TEST_CASE("ui ub #22: componentlistbox sizes its part list to the full component
     const auto fn = slice(src, "getAllComponents( nullptr, count );", "masterComponentList.push_back");
     REQUIRE_FALSE(fn.empty());
     CHECK(fn.rfind("getAllComponents( nullptr, count );", 0) == 0);
-    CHECK(fn.find("std::vector<LogisticsComponent*> pComp( count );") != std::string::npos && fn.find("getAllComponents( pComp.data(), count );") != std::string::npos);
+    CHECK(fn.find("std::vector<LogisticsComponent*> pComp( count );") != std::string::npos);
+    CHECK(fn.find("getAllComponents( pComp.data(), count );") != std::string::npos);
     CHECK(fn.find("for ( int i = 0; i < count; i++ )") != std::string::npos);
 }
 
 TEST_CASE("ui ub #9017: failed screen layouts reset stale state instead of keeping the old screen") {
-    const auto ms = slice(readSource("code/missionselectionscreen.cpp"), "if ( NO_ERR != file.open( fileName ) )", "operationScreen.moveTo"); CHECK(ms.find("missionCount = 0;") != std::string::npos && ms.find("pressedButton = -1;") != std::string::npos && ms.find("memset( missionNames") != std::string::npos && ms.find("showGUIWindow( 0 )") != std::string::npos);
-    const auto br = slice(readSource("code/missionbriefingscreen.cpp"), "NO_ERR != fitFile.open( fitPath )", "long turned = 0;"); CHECK(br.find("briefingTabs = {};") != std::string::npos && br.find("activeTab = 0;") != std::string::npos && br.find("syncObjectivesToDefs( true );") != std::string::npos);
-    const auto mm = slice(readSource("code/mainmenu.cpp"), "case MM_MSG_OPTIONS:", "case MM_MSG_ENCYCLOPEDIA:"); CHECK(mm.find("bOptions = !optionsScreenWrapper->isDone();") != std::string::npos && mm.find("bOptions = true;") == std::string::npos);
+    const auto ms = slice(readSource("code/missionselectionscreen.cpp"), "if ( NO_ERR != file.open( fileName ) )", "operationScreen.moveTo");
+    CHECK(ms.find("missionCount = 0;") != std::string::npos);
+    CHECK(ms.find("pressedButton = -1;") != std::string::npos);
+    CHECK(ms.find("memset( missionNames") != std::string::npos);
+    CHECK(ms.find("showGUIWindow( 0 )") != std::string::npos);
+    const auto br = slice(readSource("code/missionbriefingscreen.cpp"), "NO_ERR != fitFile.open( fitPath )", "long turned = 0;");
+    CHECK(br.find("briefingTabs = {};") != std::string::npos);
+    CHECK(br.find("activeTab = 0;") != std::string::npos);
+    CHECK(br.find("syncObjectivesToDefs( true );") != std::string::npos);
+    const auto mm = slice(readSource("code/mainmenu.cpp"), "case MM_MSG_OPTIONS:", "case MM_MSG_ENCYCLOPEDIA:");
+    CHECK(mm.find("bOptions = !optionsScreenWrapper->isDone();") != std::string::npos);
+    CHECK(mm.find("bOptions = true;") == std::string::npos);
 }
 
 TEST_CASE("ui ub #87: mechlopedia clamps getAllComponents / getVehicles / getHelicopters counts") {
