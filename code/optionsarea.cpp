@@ -486,8 +486,8 @@ void OptionsGraphics::init(long xOffset, long yOffset)
     const std::vector<mc2::present::ListedMode> listed = mc2::present::listDisplayModes(displays, displayIndex);
     const int num_modes = static_cast<int>(listed.size());
     gosASSERT( resolutionModes == nullptr && resolutionModesStr == nullptr );
-    resolutionModes = std::make_unique_for_overwrite<ResModes[]>(num_modes);
-    resolutionModesStr = std::make_unique_for_overwrite<std::unique_ptr<char[]>[]>(num_modes);
+    resolutionModes = std::make_unique_for_overwrite<ResModes[]>(num_modes + 1);
+    resolutionModesStr = std::make_unique_for_overwrite<std::unique_ptr<char[]>[]>(num_modes + 1);
 
     // RES-LIST-DEDUPE-1: SDL enumerates one mode per refresh-rate/pixel-format,
     // so every WxH showed up ~4x in the combo. Keep the first occurrence of
@@ -1431,6 +1431,7 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
 
     int index{ -1 };
     const auto shown = mc2::earlycfg::effectivePick(newPrefs.resolutionX, newPrefs.resolutionY, newPrefs.resolutionPicked, desktopW, desktopH, newPrefs.fullScreen);
+    int shownW = static_cast<int>(shown.w), shownH = static_cast<int>(shown.h);
     for (int i{}; i < numResolutionModes; ++i) {
         if( resolutionModes[i].xRes == shown.w && 
             resolutionModes[i].yRes == shown.h && 
@@ -1445,11 +1446,21 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
         std::vector<mc2::displayfit::Mode> offered;
         for(int i=0;i<numResolutionModes;++i) offered.push_back({resolutionModes[i].xRes, resolutionModes[i].yRes, resolutionModes[i].bitDepth});
         const auto pick = mc2::displayfit::chooseStartup(shown.w, shown.h, offered, desktopW, desktopH);
+        shownW = pick.w; shownH = pick.h;
         for(int i=0;i<numResolutionModes;++i)
             if(resolutionModes[i].xRes == pick.w && resolutionModes[i].yRes == pick.h && resolutionModes[i].bitDepth == newPrefs.bitDepth) { index = i; break; }
         if(index==-1)
             for(int i=0;i<numResolutionModes;++i)
                 if(resolutionModes[i].xRes == pick.w && resolutionModes[i].yRes == pick.h) { index = i; break; }
+    }
+    if (index == -1 && shownW > 0 && shownH > 0) {
+        resolutionModes[numResolutionModes].xRes = shownW;
+        resolutionModes[numResolutionModes].yRes = shownH;
+        resolutionModes[numResolutionModes].bitDepth = newPrefs.bitDepth;
+        resolutionModesStr[numResolutionModes] = std::make_unique_for_overwrite<char[]>(256);
+        S_snprintf(resolutionModesStr[numResolutionModes].get(), 256, "%dx%dx%d", shownW, shownH, static_cast<int>(newPrefs.bitDepth));
+        resolutionList.AddItem(resolutionModesStr[numResolutionModes].get(), 0xffffffff);
+        index = numResolutionModes++;
     }
     shownIndex = index;   // -1: no entry is the size in effect, so any selection (entry 0 too) is a deliberate pick
     resolutionList.SelectItem(index);   // -1: nothing highlighted, so an unchanged ACCEPT saves nothing and the player's own click is the pick
