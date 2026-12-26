@@ -1,6 +1,7 @@
 // Simulation pose capture and deterministic serial publication. Kept out
 // of msl_transform.cpp, which the game-free importer also compiles.
 #include "msl_internal.h"
+#include "msl_text.h"
 #include "sim_pose_kernel.h"
 
 void TG_MultiShape::CaptureSimPose(glm::vec3* pos, glm::quat* rot, mc2::sim::PoseJob& job)
@@ -32,10 +33,11 @@ void TG_MultiShape::CaptureSimPose(glm::vec3* pos, glm::quat* rot, mc2::sim::Pos
         }
         in.base = rec.baseRotation;
         in.animated = rec.currentAnimation != nullptr;
+        const long animFrame = in.animated ? mc2::msl::clampFrameIndex(frame, rec.currentAnimation->numFrames) : 0;
         in.animation = in.animated && rec.currentAnimation->quat
-            ? rec.currentAnimation->quat[frame] : mc2::math::quatXYZW(0.0f, 0.0f, 0.0f, 1.0f);
+            ? rec.currentAnimation->quat[animFrame] : mc2::math::quatXYZW(0.0f, 0.0f, 0.0f, 1.0f);
         in.translation = in.animated && rec.currentAnimation->pos
-            ? rec.currentAnimation->pos[frame]
+            ? rec.currentAnimation->pos[animFrame]
             : (in.parent < 0 ? rec.node->myType->GetNodeCenter() : rec.node->myType->GetRelativeNodeCenter());
     }
 }

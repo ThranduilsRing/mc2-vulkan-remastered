@@ -411,14 +411,18 @@ long TG_AnimateShape::LoadTGMultiShapeAnimationFromASE (mc2::czstring fileName, 
 									return true;
 								};
 								float offsetX = 0.0f, offsetZ = 0.0f, offsetY = 0.0f;
-								if (readSample(offsetX) && readSample(offsetZ) && readSample(offsetY))
+								if (!(readSample(offsetX) && readSample(offsetZ) && readSample(offsetY)))
 								{
-									thisOffset = glm::vec3(-offsetX, offsetY, offsetZ);
-									GetNextLine(animScan,LineData);
-									animScan += strlen(LineData);
-									if (*animScan)
-										animScan++;
+									MC2_LOG(Io, Error, "[ASE_ANIM_BAD] file={} node={} (position sample {} is incomplete; not loaded)", fileName, nodeId, j);
+									destroy();
+									free(aseContents);
+									return -1;
 								}
+								thisOffset = glm::vec3(-offsetX, offsetY, offsetZ);
+								GetNextLine(animScan,LineData);
+								animScan += strlen(LineData);
+								if (*animScan)
+									animScan++;
 							}
 							else
 							{
@@ -491,10 +495,13 @@ long TG_AnimateShape::LoadTGMultiShapeAnimationFromASE (mc2::czstring fileName, 
 									value = static_cast<float>(atof(numData));
 									return true;
 								};
-								readSample(b);
-								readSample(c);
-								readSample(d);
-								readSample(phi);
+								if (!(readSample(b) && readSample(c) && readSample(d) && readSample(phi)))
+								{
+									MC2_LOG(Io, Error, "[ASE_ANIM_BAD] file={} node={} (rotation sample {} is incomplete; not loaded)", fileName, nodeId, j);
+									destroy();
+									free(aseContents);
+									return -1;
+								}
 		
 								GetNextLine(animScan,LineData);
 								animScan += strlen(LineData);
