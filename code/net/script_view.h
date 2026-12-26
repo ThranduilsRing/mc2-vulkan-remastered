@@ -42,4 +42,31 @@ struct ScriptCamera {
     }
 };
 inline ScriptCamera scriptCamera;
+
+// Match the scroll, half-second flashes and final completion update in
+// MissionInterfaceManager. Frame rate and the presence of a local widget
+// must not decide whether ABL can start another callout.
+struct ScriptCallout {
+    bool running = false;
+    float scroll = 0, flashTime = 0;
+    long flashes = 0;
+
+    bool start(float seconds, long count, bool iconsOnly) {
+        if (running) return false;
+        running = !iconsOnly;
+        scroll = seconds;
+        flashes = count;
+        flashTime = 0;
+        return true;
+    }
+    void tick() {
+        if (!running) return;
+        if (scroll > 0) scroll -= sim::kTickSecondsF;
+        else if (flashes > 0) {
+            flashTime += sim::kTickSecondsF;
+            if (flashTime > 0.5f) { flashTime = 0; --flashes; }
+        } else running = false;
+    }
+};
+inline ScriptCallout scriptCallout;
 } // namespace mc2::net

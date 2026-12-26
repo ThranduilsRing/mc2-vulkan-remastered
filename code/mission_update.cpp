@@ -1248,7 +1248,10 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 		orderTickCompletion.emplace(*this);
 		turn++;
 		worldOrderTick.emplace(turn);
-		if (mc2::net::active()) mc2::net::scriptCamera.tick();
+		if (mc2::net::active()) {
+			mc2::net::scriptCamera.tick();
+			mc2::net::scriptCallout.tick();
+		}
 
 		ObjectManager->beginMoverLosEpoch();
 

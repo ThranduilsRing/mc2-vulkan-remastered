@@ -126,6 +126,7 @@ void Mission::initPrologue(MissionInitFrame& f) {
         // must reload it from the verified match cache before any unit is spawned.
         if (mc2::net::active()) {
             mc2::net::scriptCamera = {};
+            mc2::net::scriptCallout = {};
             beginMatchScriptValues();
             MasterComponent::freeMasterList();
         }

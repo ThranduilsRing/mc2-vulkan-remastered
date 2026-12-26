@@ -466,3 +466,18 @@ TEST_CASE("net ABL camera advances scripted goals only at fixed ticks") {
     camera = {};
     CHECK(camera.position.value.x == 0);
 }
+
+TEST_CASE("net ABL callout start and completion share a simulation clock") {
+    net::ScriptCallout callout;
+    CHECK(callout.start(0, 0, false));
+    CHECK_FALSE(callout.start(0, 0, false));
+    callout.tick();
+    CHECK_FALSE(callout.running);
+    CHECK(callout.start(1, 2, true));
+    CHECK_FALSE(callout.running);
+    CHECK(callout.start(sim::kTickSecondsF, 1, false));
+    for (int i = 0; i < 17; ++i) callout.tick();
+    CHECK(callout.running);
+    callout.tick();
+    CHECK_FALSE(callout.running);
+}

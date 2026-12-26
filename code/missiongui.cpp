@@ -320,7 +320,6 @@ void MissionInterfaceManager::armHoverTarget (void)
 }
 
 constexpr int TACMAP_ID = 0;
-constexpr int FLASH_JUMPERS = 31798;
 bool MissionInterfaceManager::startAnimation(long buttonId,bool isButton,bool isPressed,float timeToScroll,long numFlashes)
 {
 	// ABL callout on the sim worker: ControlGui animation/flash state is read by draw_screen.

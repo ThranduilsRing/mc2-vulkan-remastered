@@ -643,6 +643,14 @@ void execAnimationCallout (void)
 	float timeToScroll = ABLi_popReal();
 	long numFlashes = ABLi_popInteger();
 	
+	if (mc2::net::active()) {
+		const bool started = mc2::net::scriptCallout.start(timeToScroll, numFlashes,
+			buttonId == MissionInterfaceManager::FLASH_JUMPERS);
+		if (started && mission && mission->missionInterface)
+			mission->missionInterface->startAnimation(buttonId,isButton,isPressed,timeToScroll,numFlashes);
+		ABLi_pushBoolean(started);
+		return;
+	}
 	bool result = mission->missionInterface->startAnimation(buttonId,isButton,isPressed,timeToScroll,numFlashes);
 	
 	ABLi_pushBoolean(result);
@@ -759,7 +767,9 @@ void execInCallout (void)
 	//takes NOTHING
 	// Returns a bool.  True if we are currently animating the mouse to the button area OR no logistics, false if not animating
 
-	if (mission && mission->missionInterface)
+	if (mc2::net::active())
+		ABLi_pushBoolean(mc2::net::scriptCallout.running);
+	else if (mission && mission->missionInterface)
 	{
 		ABLi_pushBoolean(mission->missionInterface->isInCalloutAnimation());
 	}
