@@ -88,16 +88,7 @@ void startImport() {
     try { importJob.start([]() -> ImportLaunchResult {
         std::error_code ec;
         if (!fs::is_regular_file("tools/import_campaign.py", ec)) return {};
-        bool hasSource = false;
-        for (fs::directory_iterator it("mods", ec), end; it != end && !ec; it.increment(ec)) {
-            const auto& path = it->path();
-            if (!path.filename().string().starts_with('.') && it->is_directory(ec) &&
-                !fs::exists(path / "mod.json", ec) && !fs::exists(path / ".campaign-import.json", ec)) {
-                hasSource = true;
-                break;
-            }
-        }
-        if (!hasSource) return {};
+        if (!importSourcesPresent("mods")) return {};
         auto args = mc2::platform::PythonCommand();
         args.insert(args.end(), {"tools/import_campaign.py", "--auto", "--deploy", "."});
         return mc2::platform::SpawnBackground(args, "campaign-auto.log", true, true);
