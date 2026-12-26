@@ -900,11 +900,30 @@ static void loadErosionPlane(const char* terrainName, int mapSide, const unsigne
 				const std::vector<float> dist = mc2terrain::amplify::keepDistance(std::span<const uint8_t>(hardCells), keepSide);
 				const std::vector<float> distW = mc2terrain::amplify::keepDistance(std::span<const uint8_t>(walkCells), keepSide);
 				for (int y = 0; y < M; ++y) for (int x = 0; x < M; ++x) {
-					const float fx = std::clamp(x / 8.0f - 0.5f, 0.0f, keepSide - 1.001f), fy = std::clamp(y / 8.0f - 0.5f, 0.0f, keepSide - 1.001f);
+					// LAB (ERODE=2): the keep-out distance is read at a noise-warped position (~1.6 cells = 50 wu, two scales), so the relief's outline is not the 128 wu tile
+					// grid; zero stays exactly zero inside the hard cells themselves (read unwarped below), so pads and walkable cells keep their rule.
+					float wx = 0.0f, wy = 0.0f;
+					if (featherCells > 2.0f) {
+						const auto vn = [](float px, float py, float seed) {
+							const auto h = [&](int ix, int iy) { uint32_t u = static_cast<uint32_t>(ix) * 374761393u + static_cast<uint32_t>(iy) * 668265263u + static_cast<uint32_t>(seed * 7919.0f); u = (u ^ (u >> 13)) * 1274126177u; return static_cast<float>((u ^ (u >> 16)) & 0xFFFFu) / 65535.0f; };
+							const int ix = static_cast<int>(std::floor(px)), iy = static_cast<int>(std::floor(py)); const float tx = px - ix, ty = py - iy; const float sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+							return (h(ix, iy) * (1 - sx) + h(ix + 1, iy) * sx) * (1 - sy) + (h(ix, iy + 1) * (1 - sx) + h(ix + 1, iy + 1) * sx) * sy;
+						};
+						wx = 1.6f * ((vn(x / 22.0f, y / 22.0f, 1.0f) - 0.5f) * 1.4f + (vn(x / 9.0f, y / 9.0f, 2.0f) - 0.5f) * 0.6f);
+						wy = 1.6f * ((vn(x / 22.0f + 17.0f, y / 22.0f - 5.0f, 3.0f) - 0.5f) * 1.4f + (vn(x / 9.0f + 3.0f, y / 9.0f + 9.0f, 4.0f) - 0.5f) * 0.6f);
+					}
+					const float fx0 = std::clamp(x / 8.0f - 0.5f, 0.0f, keepSide - 1.001f), fy0 = std::clamp(y / 8.0f - 0.5f, 0.0f, keepSide - 1.001f);
+					const float fx = std::clamp(fx0 + wx, 0.0f, keepSide - 1.001f), fy = std::clamp(fy0 + wy, 0.0f, keepSide - 1.001f);
+
 					const int ix = static_cast<int>(fx), iy = static_cast<int>(fy); const float ax = fx - ix, ay = fy - iy;
 					const float dv = (dist[iy * keepSide + ix] * (1 - ax) + dist[iy * keepSide + ix + 1] * ax) * (1 - ay) + (dist[(iy + 1) * keepSide + ix] * (1 - ax) + dist[(iy + 1) * keepSide + ix + 1] * ax) * ay;
 					const float dw = (distW[iy * keepSide + ix] * (1 - ax) + distW[iy * keepSide + ix + 1] * ax) * (1 - ay) + (distW[(iy + 1) * keepSide + ix] * (1 - ax) + distW[(iy + 1) * keepSide + ix + 1] * ax) * ay;
-					const float k = std::clamp((dv - 0.4f) / featherCells, 0.0f, 1.0f);
+					float k = std::clamp((dv - 0.4f) / featherCells, 0.0f, 1.0f);
+					if (wx != 0.0f || wy != 0.0f) {   // unwarped distance: inside a hard cell (and its 0.4 rim) the relief is zero whatever the warp says
+						const int ix0 = static_cast<int>(fx0), iy0 = static_cast<int>(fy0);
+						const float d0 = std::min(std::min(dist[iy0 * keepSide + ix0], dist[iy0 * keepSide + ix0 + 1]), std::min(dist[(iy0 + 1) * keepSide + ix0], dist[(iy0 + 1) * keepSide + ix0 + 1]));
+						if (d0 <= 0.4f) k = 0.0f;
+					}
 					const float kw = std::clamp((dw - 0.4f) / 1.2f, 0.0f, 1.0f);
 					int16_t& e = ep.d[static_cast<size_t>(y) * M + x];
 					const float ef = static_cast<float>(e), capW = (2.5f / ep.unit) * std::tanh(ef * (ep.unit / 2.5f));   // 2.5 wu in plane units
