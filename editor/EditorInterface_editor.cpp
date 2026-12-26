@@ -922,7 +922,7 @@ void EditorInterface::addBuildingsToNewMenu()
 			continueFlag = false;
 			break;
 		};
-		if (continueFlag)
+		if (!continueFlag)
 			continue;
 
 		// Prefer catalog key lookup (stable, mc2res-independent).
