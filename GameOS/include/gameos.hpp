@@ -10,14 +10,14 @@
 // Compiler warning suppression (MSVC builds only).
 #if defined(PLATFORM_WINDOWS)
 #pragma warning(disable: 4725 4127 4200 4201 4514)  // fdiv, constant conditional, zero-size array, nameless struct, unreferenced inline
-#endif  // PLATFORM_WINDOWS
+#endif
 
 #if defined(_ICECAP)
 #include "icecap.h"
 #endif
 
 #include <inttypes.h>
-#include <cstdarg>  // va_list
+#include <cstdarg>
 #include <string>   // TERRAIN-SHADOW-GUARD-1: mc2TerrainShadowSunDefine()
 #include <span>
 #include "../../mclib/mc2_czstring.h"
@@ -31,7 +31,7 @@
 #include <stdlib.h>  // size_t
 #include <errno.h>
 #include <signal.h>  // raise, SIGTRAP
-#include <string.h>  // memcmp
+#include <string.h>
 #include "platform_windows.h"
 
 // Cycle counter: the x86 timestamp register where there is one, the platform shim elsewhere.
@@ -46,7 +46,7 @@ static __inline__ unsigned long long rdtsc(void)
 #endif
 }
 #else  // PLATFORM_WINDOWS
-#include <memory.h>  // memcmp
+#include <memory.h>
 #include "../../Platform/win32/NativeSdk.hpp"
 #if defined(_WIN64)
 static inline unsigned long long rdtsc(void) { return __rdtsc(); }
@@ -59,7 +59,7 @@ static inline unsigned long long rdtsc()
     return lo;
 }  // rdtsc, 32-bit
 #endif  // _WIN64
-#endif  // PLATFORM_WINDOWS
+#endif
 // Vector and matrix types.
 #include "utils/vec.h"
 
@@ -130,7 +130,7 @@ void* operator new(size_t size);
 void operator delete(void* ptr);
 #else
 void operator delete(void* ptr) noexcept;
-#endif  // PLATFORM_WINDOWS
+#endif
 
 //
 // Types used by GameOS

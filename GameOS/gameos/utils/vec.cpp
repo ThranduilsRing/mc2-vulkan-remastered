@@ -528,7 +528,7 @@ mat4 mirrorMatrix(const vec3& planeNormal, float planeOffset)
 mat4 cubemapModelviewMatrix(unsigned int face)
 {
     // Rows give the view's right, up and forward axes for each cube face.
-    switch (face){
+    switch (face) {
     case 0: return mat4(0, 0, -1, 0,  0, 1, 0, 0,  1, 0, 0, 0,  0, 0, 0, 1);
     case 1: return mat4(0, 0, 1, 0,  0, 1, 0, 0,  -1, 0, 0, 0,  0, 0, 0, 1);
     case 2: return mat4(1, 0, 0, 0,  0, 0, -1, 0,  0, 1, 0, 0,  0, 0, 0, 1);

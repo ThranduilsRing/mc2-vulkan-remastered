@@ -316,11 +316,11 @@ void __stdcall gos_GetMouseInfo( float* pXPosition, float* pYPosition, int* pXDe
         }
     }
 
-    if (pXDelta)
+    if (pXDelta != nullptr)
         *pXDelta = static_cast<int>(std::clamp(mi->rel_x_, -w, w));
-    if (pYDelta)
+    if (pYDelta != nullptr)
         *pYDelta = static_cast<int>(std::clamp(mi->rel_y_, -h, h));
-    if (pWheelDelta)
+    if (pWheelDelta != nullptr)
         *pWheelDelta = static_cast<int>(mi->wheel_vert_);
 
     if (pButtonsPressed)

@@ -272,7 +272,6 @@ void UserInput::setMouseCursor (long state)
 	if ((state < 0) || (state >= mState_NUMMOUSESTATES))
 		return;
 
-    // sebi nodebug
     /*
 	//DEBUG!!!!!!!!!!!!!!!!!!!!!!
 	if (state == mState_NORMAL)
@@ -356,10 +355,9 @@ void UserInput::update (void)
 		}
 	}
 
-    // sebi: actually use gos
-	leftMouseButtonState = buttonStates & 1 ?           MC2_MOUSE_DOWN : MC2_MOUSE_UP;
-	middleMouseButtonState = (buttonStates & 2) >> 1 ?  MC2_MOUSE_DOWN : MC2_MOUSE_UP;
-	rightMouseButtonState = (buttonStates & 4) >> 2 ?   MC2_MOUSE_DOWN : MC2_MOUSE_UP;;
+	leftMouseButtonState = (buttonStates & 1) ? MC2_MOUSE_DOWN : MC2_MOUSE_UP;
+	middleMouseButtonState = (buttonStates & 2) ? MC2_MOUSE_DOWN : MC2_MOUSE_UP;
+	rightMouseButtonState = (buttonStates & 4) ? MC2_MOUSE_DOWN : MC2_MOUSE_UP;
 
 
 	//---------------------------------------------------------
@@ -547,61 +545,6 @@ void UserInput::update (void)
 	}
 	
 	syncNativeCursor();
-	//sebi: no ASYNC mouse data
-	//if (mc2UseAsyncMouse)
-	if (false)
-	{
-		//Wait for thread to finish.  Otherwise, we may move its data buffer halfway through!!
-		while (mc2IsInMouseTimer)
-			;
-
-		//ONLY set the mouse BLT data at the end of each update.  NO MORE FLICKERING THEN!!!
-		// BLOCK THREAD WHILE THIS IS HAPPENING
-		mc2IsInDisplayBackBuffer = true;
-
-		if (!mc2MouseData)
-		{
-			mc2MouseData = static_cast<MemoryPtr>(malloc(sizeof(DWORD) * MOUSE_WIDTH * MOUSE_WIDTH));
-			memset(mc2MouseData,0,sizeof(DWORD) * MOUSE_WIDTH * MOUSE_WIDTH);
-		}
-
-		//Need to update the mouse in the mouse thread to inform it that the cursor
-		// possibly changed size and shape.
-		mc2MouseHotSpotX = cursors->getMouseHSX( mouseState );
-		mc2MouseHotSpotY = cursors->getMouseHSY( mouseState );
-
-		mc2MouseWidth = cursors->cursorInfos[mouseState].width();
-		mc2MouseHeight = cursors->cursorInfos[mouseState].height();
-
-		DWORD totalMouseFrames = cursors->getNumFrames(mouseState);
- 		if ( totalMouseFrames > 1 )
-		{
-			long framesPerRow = cursors->cursorInfos[mouseState].textureWidth/cursors->cursorInfos[mouseState].width();
-			int iIndex = mouseFrame % framesPerRow;
-			int jIndex = mouseFrame / framesPerRow;
-
-			float oldU = cursors->cursorInfos[mouseState].u;
-			float oldV = cursors->cursorInfos[mouseState].v;
-
-			float newU = (.1f + oldU)/cursors->cursorInfos[mouseState].textureWidth + (static_cast<float>(iIndex) * cursors->cursorInfos[mouseState].width()/cursors->cursorInfos[mouseState].textureWidth);
-			float newV = (.1f + oldV)/cursors->cursorInfos[mouseState].textureWidth + static_cast<float>(jIndex) * cursors->cursorInfos[mouseState].height()/cursors->cursorInfos[mouseState].textureWidth;
-
-			float newU2 = newU + (cursors->cursorInfos[mouseState].width() + .1)/cursors->cursorInfos[mouseState].textureWidth;
-			float newV2 = newV + (cursors->cursorInfos[mouseState].height() + .1)/cursors->cursorInfos[mouseState].textureWidth;
-
-			cursors->cursorInfos[mouseState].setNewUVs( newU, newV, newU2, newV2 );
-			cursors->cursorInfos[mouseState].getData(mc2MouseData);
-			cursors->cursorInfos[mouseState].u = oldU;
-			cursors->cursorInfos[mouseState].v = oldV;
-		}
-		else if (totalMouseFrames)
-		{
-			cursors->cursorInfos[mouseState].getData(mc2MouseData);
-		}
-
-		//Unblock Thread
-		mc2IsInDisplayBackBuffer = false;
-	}
 }
 
 //---------------------------------------------------------------------------
@@ -717,8 +660,6 @@ void UserInput::render (void)						//Last thing rendered.  Draws Mouse.
 	if (s_osCursor) return;
 	if (usesNativeCursor()) return;
 
-    //sebi, always NOT async mouse
-	//if (!mc2UseAsyncMouse)
 	{
 		if (drawMouse && cursors && mouseState >= 0 && mouseState < cursors->numCursors)
 		{

@@ -1328,7 +1328,8 @@ int gameos_main(int argc, char** argv)
         {
             ZoneScopedN("Frame.ExitCheck");
             mc2_hitch2::Scope hitchExit("tail.exitCheck");
-            g_exit |= gosExitGameOS();
+            const bool exitRequested = gosExitGameOS();
+            g_exit |= exitRequested;
         }
 
 		const double dt = timing_math::ticks_to_ms_fractional(

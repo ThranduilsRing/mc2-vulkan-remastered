@@ -40,8 +40,8 @@ struct vec2
     explicit vec2(float s) : x(s), y(s) {}
     vec2(float x_, float y_) : x(x_), y(y_) {}
 
-    operator float* () { return &x; }
-    operator const float* () const { return &x; }
+    operator float* () { return reinterpret_cast<float*>(this); }
+    operator const float* () const { return reinterpret_cast<const float*>(this); }
 
     void operator += (const vec2 &v);
     void operator -= (const vec2 &v);
@@ -60,12 +60,9 @@ struct vec3
     vec3(float x_, float y_, float z_) : x(x_), y(y_), z(z_) {}
     vec3(const vec2 &v, float z_) : x(v.x), y(v.y), z(z_) {}
 
-    operator float* () { return &x; }
-    operator const float* () const { return &x; }
+    operator float* () { return reinterpret_cast<float*>(this); }
+    operator const float* () const { return reinterpret_cast<const float*>(this); }
 
-    float getX() const { return x; }
-    float getY() const { return y; }
-    float getZ() const { return z; }
 
     vec2 xy() const { return vec2(x, y); }
 
@@ -89,12 +86,9 @@ struct vec4
     // Explicit, so a vec3 never turns into a vec4 behind the caller's back.
     explicit vec4(const vec3 &v, float w_ = 0.0f) : x(v.x), y(v.y), z(v.z), w(w_) {}
 
-    operator float* () { return &x; }
-    operator const float* () const { return &x; }
+    operator float* () { return reinterpret_cast<float*>(this); }
+    operator const float* () const { return reinterpret_cast<const float*>(this); }
 
-    float getX() const { return x; }
-    float getY() const { return y; }
-    float getZ() const { return z; }
 
     // Rearranged copies
     vec2 xy() const { return vec2(x, y); }
@@ -115,11 +109,11 @@ struct ivec4
 {
     int x, y, z, w;
 
-    ivec4() : x(0), y(0), z(0), w(0) {}
+    ivec4() : ivec4(0) {}
     ivec4(int s) : x(s), y(s), z(s), w(s) {}
     ivec4(int x_, int y_, int z_, int w_) : x(x_), y(y_), z(z_), w(w_) {}
 
-    operator const int* () const { return &x; }
+    operator const int* () const { return reinterpret_cast<const int*>(this); }
 };
 
 static_assert(sizeof(vec2) == 2 * sizeof(float), "vec2 must be packed");
