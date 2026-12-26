@@ -180,6 +180,7 @@ public:
 	mc2::economy::ScriptMoney scriptMoney;      // a script-held SaveExtra mission's addmoney: paid once on a win, 0 at a mission start and after a loss; saved only by an in-mission save
 	bool				addScriptMoney( long amount );   // false: this mission's addmoney is not held back (the caller adds RP as before)
 	long				pendingSalaries = 0, pendingMaintenance = 0;   // deployed mission's fees, settled in setMissionCompleted
+	long long objectivePayment = 0; // last win, after per-objective scaling, including hidden rewards
 	std::set<std::string> hiredPilots;
 
 	int					comparePilots( LogisticsPilot* p1, LogisticsPilot* p2, long weight );

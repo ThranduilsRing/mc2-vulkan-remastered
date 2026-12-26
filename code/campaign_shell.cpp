@@ -779,6 +779,8 @@ private:
 		{
 			for ( const char* key : { "enemy", "enemymechs", "enemypilots", "own", "ownmechs" } ) lost_units_[key] = losses( key );
 			if ( Team::home ) add( Team::home->objectives, 0, 0, true, false );
+			if ( PlayerFrontEnd::activeModId() == "mw4_campaign" )
+				reward_ = won_ ? LogisticsData::instance->objectivePayment : 0;
 			std::ranges::stable_sort( objectives_, {}, []( const Row& r ) { return r.value.at( "primary" ).empty(); } );
 			if ( const auto second = std::ranges::find_if( objectives_, []( const Row& r ) { return r.value.at( "primary" ).empty(); } ); second != objectives_.end() && second != objectives_.begin() )
 			{
@@ -1397,7 +1399,7 @@ private:
 	std::map<std::string, long, std::less<>> lost_units_;
 	std::vector<Marker> markers_;
 	bool won_ = true, lost_ = false;
-	long reward_ = 0;
+	long long reward_ = 0;
 	mc2::TextureRef map_;
 	std::string mapMission_, note_, shownModel_, hover_;
 	std::map<std::string, std::vector<Entry>, std::less<>> tables_;
