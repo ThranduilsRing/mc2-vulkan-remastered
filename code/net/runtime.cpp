@@ -664,6 +664,8 @@ void pumpLobby() {
         // mountMatchData re-hashes the cache and throws when a file changed: a lobby error, not an uncaught exception.
         try { useMatchData(*lobbyTransport, lobbyIdentity); }
         catch (const std::exception& error) {
+            // A visitor that left between the check and the mount sends the transfer back to not ready: the lobby waits for the next one.
+            if (!lobbyDataReady(*lobbyTransport) && lobbyTransport->error().empty()) return;
             lobby.error = error.what();
             lobbyTransport.reset(); restoreUserDirectory();
             return;
@@ -826,16 +828,20 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
         session->missionLoading(true);
         trace << "LISTENING\n" << std::flush;
 #ifndef MC2_NET_RUNTIME_TESTS
-        while (!session->dataReady()) {
-            graphics::pump_loading_events();
-            reportRefusal();
-            if (!session->error().empty()) { reportRefusal(); fail(session->error()); }
-            if (std::chrono::steady_clock::now() - began >= std::chrono::seconds(600))
-                fail("simulation data sync timeout (600 seconds)");
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        for (bool mounted = false; !mounted;) {
+            while (!session->dataReady()) {
+                graphics::pump_loading_events();
+                reportRefusal();
+                if (!session->error().empty()) { reportRefusal(); fail(session->error()); }
+                if (std::chrono::steady_clock::now() - began >= std::chrono::seconds(600))
+                    fail("simulation data sync timeout (600 seconds)");
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            try { useMatchData(*session, identity); mounted = true; }
+            catch (const std::exception& error) {   // a changed match cache stops the match like open() above
+                if (session->dataReady() || !session->error().empty()) fail(error.what());   // else the visitor left meanwhile: wait for the next
+            }
         }
-        try { useMatchData(*session, identity); }
-        catch (const std::exception& error) { fail(error.what()); }   // a changed match cache stops the match like open() above
         trace << "SIM_DATA verified=" << digestText(identity.content) << '\n' << std::flush;
         applyMatchSettings(identity, *session);
         trace << "SETTINGS difficulty=" << matchDifficulty << " unlimited_ammo=" << matchUnlimitedAmmo << '\n' << std::flush;
