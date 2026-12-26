@@ -5,7 +5,7 @@
 // Shared by the fragment shaders (terrain_cliff_material.slang) and the dense-mesh vertex shader (relief). Needs uT and u_concreteDetail.
 #ifndef MC2_TERRAIN_CLIFF_SKIN_SLANG
 #define MC2_TERRAIN_CLIFF_SKIN_SLANG
-static const float SKIN_TS = 170.0;       // wu per scan tile (cooked cliff_side, 1024 px)
+static const float SKIN_TS = 470.0;       // wu per scan tile (cooked cliff_side, 1024 px); was 170: the calmer look uses 2.8x larger blocks
 static const float SKIN_PI = 3.14159265;
 bool cliffSkinOn() { return (uT.groundRockLook & 64) != 0; }
 float cliffSkinBlockedWeight(float blocked, float nz) { return saturate(blocked) * smoothstep(0.97, 0.88, abs(nz)); }   // walkability-steered: unwalkable cell + not quite flat

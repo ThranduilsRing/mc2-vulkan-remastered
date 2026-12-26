@@ -185,7 +185,7 @@ static float3 g_skinMacro = float3(0.0, 0.0, 1.0);   // the macro/drawn-shape no
 static float3 g_skinN = float3(0.0, 0.0, 1.0);
 void crSkin(float3 macroN, float3 wpDx, float3 wpDy, float blocked, float3 baseColor) {
     g_skinW = 0.0;
-    float sw = max(cliffSkinWeight(macroN.z), cliffSkinBlockedWeight(blocked, macroN.z));
+    float sw = cliffSkinBlockedWeight(blocked, macroN.z);   // CALM: only where the game says unwalkable (the pale walkable slopes stay ground)
     if (sw <= 0.01) return;
     sw = smoothstep(0.0, 0.55, sw);   // same support as the mask, a faster rise: the transition ring no longer shows the biome rock's orange through the skin
     float3 wp = v_worldPos;
@@ -221,11 +221,11 @@ void crSkin(float3 macroN, float3 wpDx, float3 wpDy, float blocked, float3 baseC
     }
     float tl = dot(tone, float3(0.299, 0.587, 0.114));
     float3 rockTint = float3(uT.tintRockR, uT.tintRockG, uT.tintRockB);
-    tone = lerp(lerp(float3(tl), tone, 0.6), rockTint * (tl / max(dot(rockTint, float3(0.299, 0.587, 0.114)), 0.05)), 0.5) * 0.9;
-    float3 ah = 0.5 + (ahLo - 0.5) * 1.5 + (ahHi - ahLo) * 1.6 * grainFade;   // strata strong, grain weak and gone at distance
-    float3 rock = tone * (max(ah, 0.05) * 2.0) * lerp(1.0, aoLo, 0.6);
+    tone = lerp(lerp(float3(tl), tone, 0.25), rockTint * (tl / max(dot(rockTint, float3(0.299, 0.587, 0.114)), 0.05)), 0.2) * 1.35;   // CALM: lighter and greyer than the soil
+    float3 ah = 0.5 + (ahLo - 0.5) * 1.1 + (ahHi - ahLo) * 0.95 * grainFade;   // CALM: less contrast, grain -40 %   // strata strong, grain weak and gone at distance
+    float3 rock = tone * (max(ah, 0.05) * 2.0) * lerp(1.0, max(aoLo, 0.6), 0.6);   // CALM: cracks never below 0.6
     g_skinW = sw; g_skinRock = rock; g_skinTone = tone; g_skinMacro = macroN;
-    g_skinN = normalize(macroN + tilt * uT.normalCliffStrength * (1.2 + 1.2 * grainFade));
+    g_skinN = normalize(macroN + tilt * uT.normalCliffStrength * (1.2 + 1.2 * grainFade) * 0.6);   // CALM: -40 %
 }
 void crSkinResolve(inout float3 N, inout float3 baseColor) {
     if (g_skinW <= 0.0) return;
