@@ -8,6 +8,7 @@
 static const float SKIN_TS = 170.0;       // wu per scan tile (cooked cliff_side, 1024 px)
 static const float SKIN_PI = 3.14159265;
 bool cliffSkinOn() { return (uT.groundRockLook & 64) != 0; }
+float cliffSkinBlockedWeight(float blocked, float nz) { return saturate(blocked) * smoothstep(0.97, 0.88, abs(nz)); }   // walkability-steered: unwalkable cell + not quite flat
 float cliffSkinWeight(float nz) { return smoothstep(0.79, 0.70, abs(nz)); }   // soft ~38 to 45 deg
 // Weights of the four axes for the outward horizontal face direction hn: at most two non-zero, summing to 1.
 float4 cliffSkinAxisW(float2 hn) {

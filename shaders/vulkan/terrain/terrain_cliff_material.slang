@@ -176,8 +176,9 @@ void crNavigable(float3 macroN, float3 dx, float3 dy, float weight, inout float3
 }
 // CLIFF SKIN fragment (GroundRockLook bit 64): the cliff_side scan projected along the face (terrain_cliff_skin.slang); colour matched to the map's own
 // palette (colormap taps around the face, pulled toward the biome rock tint), the scan's contrast kept as an albedo ratio.
-void crSkin(float3 macroN, float3 wpDx, float3 wpDy, inout float3 N, inout float3 baseColor) {
-    float sw = cliffSkinWeight(macroN.z);
+void crSkin(float3 macroN, float3 wpDx, float3 wpDy, float blocked, inout float3 N, inout float3 baseColor) {
+    // by slope as before, AND by the game's own unwalkable cells (the move-blocked flag): a pale 30-40 degree slope the units cannot climb reads as cliff
+    float sw = max(cliffSkinWeight(macroN.z), cliffSkinBlockedWeight(blocked, macroN.z));
     if (sw <= 0.01) return;
     float3 wp = v_worldPos;
     float4 W = cliffSkinAxisW(macroN.xy);
@@ -216,7 +217,7 @@ void crSkin(float3 macroN, float3 wpDx, float3 wpDy, inout float3 N, inout float
     N = normalize(lerp(N, normalize(macroN + tilt * uT.normalCliffStrength * 3.0), sw));
 }
 void crApply(float3 macroN, float3 wpDx, float3 wpDy, float3 planeLod, float blocked, inout float3 N, inout float3 baseColor) {
-    if (cliffSkinOn()) { crSkin(macroN, wpDx, wpDy, N, baseColor); return; }
+    if (cliffSkinOn()) { crSkin(macroN, wpDx, wpDy, blocked, N, baseColor); return; }
     // A stored cliff sheet (the erosion plane) is rock by its own mask, not by slope alone: flat ledges stay rock.
 #ifdef MC2_HAS_EROSION_PLANE
     const float sheet = eroPresence(v_worldPos.xy);
