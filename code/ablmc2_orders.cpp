@@ -145,7 +145,7 @@ void execOrderMoveTo (void) {
 	float* coordList = ABLi_popRealPtr();
 	bool run = ABLi_popBoolean();
 
-	if (s_ablArgGuard && !coordList) {
+	if (!coordList) {
 		abl_arg_guard_log("execOrderMoveTo", "coordList");
 		ABLi_pushInteger(TACORDER_FAILURE);
 		return;
