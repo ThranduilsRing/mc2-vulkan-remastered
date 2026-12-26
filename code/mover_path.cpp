@@ -216,6 +216,8 @@ void Mover::setMoveType (long type) {
 long Mover::calcGlobalPath (GlobalPathStep* globalPath, GameObjectPtr obj, glm::vec3* location, bool useClosedAreas) {
 
 #if 1
+	if (!GlobalMoveMap[moveLevel] || GlobalMoveMap[moveLevel]->badLoad || !GlobalMoveMap[moveLevel]->areas)
+		return 0;
 	long startArea = GlobalMoveMap[moveLevel]->calcArea(cellPositionRow, cellPositionCol);
 	long goalArea = -1;
 	int goalCell[2] = {-1, -1};
