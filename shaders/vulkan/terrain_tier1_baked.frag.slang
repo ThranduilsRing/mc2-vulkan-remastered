@@ -1033,6 +1033,7 @@ void main() {
                 baseColor = lerp(baseColor, baseColor * float3(1.42, 1.24, 1.00) + float3(0.03, 0.025, 0.015), 0.55 * rockPatch);
             }
             if (cliffSkinOn()) crSkinResolve(N, baseColor);   // laid on after the amplify revert: outside the skin mask (g_skinW = 0) nothing here changes
+            if (cliffSkinOn() && ampView == 4u && g_skinW > 0.0) { const float wq = smoothstep(0.0, 0.3, g_skinW); baseColor = lerp(baseColor, float3(0.45), wq); N = normalize(lerp(N, g_skinMacro, wq)); }   // EXPERIMENT view 4: plain grey rock 0.45, no scan normal, no AO
             if (TERRAIN_CUT_DETAIL || (ampOff & 2u) != 0u) N = normalize(macroPert);
             dbgBaseN = baseN; dbgDN = dN;                        // CSM-BLACKOUT-RECON-1 taps
             N = normalize(lerp(N, float3(0.0, 0.0, 1.0), pureConcrete));
@@ -1174,14 +1175,14 @@ void main() {
             const float3 amb = uEnv.ambLive.rgb, sun = uEnv.sunLive.rgb;
             const float3 Lflat = amb + sun * max(lightDir.z, 0.05);
             const float up = 0.5 + 0.5 * N.z;
-            const float open = ampE.on ? ampE.ao : 1.0;
+            const float open = (ampE.on && ampView != 4u) ? ampE.ao : 1.0;
             // sky only from above (N.z), openness from the plane; the lower half-space sees the sunlit ground: bounce = ground albedo (the map's colour here) x the light that ground gets
             const float gAlb = saturate(dot(g_skinTone, float3(0.299, 0.587, 0.114)) * 1.2);
             const float3 Lsky = amb * up * open + Lflat * gAlb * (1.0 - up) * lerp(1.0, open, 0.5);
             const float3 Lsun = sun * max(dot(N, lightDir), 0.0) * shadow;
             g_dbgTerms = float3(open, shadow, g_groundAoMul);
-            const float3 skinAlb = ampView == 3u ? float3(0.30, 0.22, 0.15) : g_skinRock;   // view 3: a fixed mid-brown, for the Blender light comparison
-            const float3 skinLit = skinAlb * (Lsky + Lsun) / max(Lflat, float3(0.02)) * g_groundAoMul;
+            const float3 skinAlb = ampView == 3u ? float3(0.30, 0.22, 0.15) : (ampView == 4u ? float3(0.45) : g_skinRock);   // view 3: a fixed mid-brown, for the Blender light comparison
+            const float3 skinLit = skinAlb * (Lsky + Lsun) / max(Lflat, float3(0.02)) * (ampView == 4u ? 1.0 : g_groundAoMul);
             lit = lerp(shadeGround(baseColor, N, normalLight, shadow, pureConcrete, v_worldPos, macroN, resolveLampNormal, lampLod), skinLit, g_skinW);
         } else
         lit = shadeGround(baseColor, N, normalLight, shadow, pureConcrete, v_worldPos, macroN, resolveLampNormal, lampLod);
@@ -1321,7 +1322,7 @@ void main() {
     if (cached && kTerrainCache == 3) lit *= tc.weight.x * float3(0.6, 1.0, 0.6) + tc.weight.y * float3(1.0, 1.0, 0.5) + tc.weight.z * float3(1.0, 0.6, 0.6);
     float3 dvRgb;
     if (dvUnlit(dvSrcAlbedo, gbufN, dvRgb)) lit = dvRgb;
-    if (ampView != 0u && ampView != 3u) {   // TERRAIN-AMPLIFY-LAB debug views (unlit); 3 = lit mid-brown skin (light comparison)
+    if (ampView != 0u && ampView != 3u && ampView != 4u) {   // TERRAIN-AMPLIFY-LAB debug views (unlit); 3 = lit mid-brown skin (light comparison)
         if (ampView == 1u) lit = normalize(cross(ddx(v_worldPos), ddy(v_worldPos))) * float3(1.0, 1.0, -1.0) * 0.5 + 0.5;   // normal of the drawn triangle alone
                                                                   // material weights (rgb = the first three)
                                                                            // baked hollow darkening (dark = hollow)
