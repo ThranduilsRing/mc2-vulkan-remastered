@@ -216,7 +216,7 @@ void crSkin(float3 macroN, float3 wpDx, float3 wpDy, inout float3 N, inout float
     N = normalize(lerp(N, normalize(macroN + tilt * uT.normalCliffStrength * 3.0), sw));
 }
 void crApply(float3 macroN, float3 wpDx, float3 wpDy, float3 planeLod, float blocked, inout float3 N, inout float3 baseColor) {
-    if (cliffSkinOn()) { crSkin(macroN, wpDx, wpDy, N, baseColor); return; }
+    if (cliffSkinOn()) { baseColor = float3(0.0,1.0,0.0); return; }
     // A stored cliff sheet (the erosion plane) is rock by its own mask, not by slope alone: flat ledges stay rock.
 #ifdef MC2_HAS_EROSION_PLANE
     const float sheet = eroPresence(v_worldPos.xy);
