@@ -221,3 +221,18 @@ TEST_CASE("pilot visual floor stays clear and centres the published hit while la
 		checkSight(draw, hit);
 	}
 }
+
+TEST_CASE("pilot jump uses the chassis standing height and never adds a root rise twice") {
+	for (float standing : {6.5f, 14.f}) {
+		camera::JumpHeight h;
+		CHECK(h.sample(standing, false, 6.5f) == 0);
+		CHECK(h.sample(standing, true, 6.5f) == 0);
+		for (float root : {0.f, 12.f, 25.f}) {
+			const float lift = h.sample(standing + 25.f - root, true, 6.5f);
+			const auto r = camera::chaseRig({0,0,root}, 45, 0, lift, 7);
+			CHECK(r.slot.z == doctest::Approx(camera::kAnchorHeightM + 25.f));
+		}
+		CHECK(h.sample(standing - 1.f, true, 6.5f) == 0);
+		CHECK(h.sample(0, true, 6.5f) == 0);
+	}
+}

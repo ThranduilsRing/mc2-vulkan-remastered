@@ -238,6 +238,16 @@ struct FlightCentre {
 	}
 };
 
+// Only the animated rise above this chassis's standing pose belongs on
+// the arm. A rise already carried by the map root is in the rig's base.
+struct JumpHeight {
+	float standing = 0;
+	float sample(float relativeHeight, bool jumping, float fallback) {
+		if (!jumping && relativeHeight > 0.5f) standing = relativeHeight;
+		return jumping ? std::max(0.f, relativeHeight - (standing > 0 ? standing : fallback)) : 0.f;
+	}
+};
+
 // The camera can start inside the proxy at point-blank range. Aim through the
 // nearest point on the ray in that case rather than dropping the contact.
 inline float moverHit(Vec3 eye, Vec3 direction, Vec3 centre, float radius) {
