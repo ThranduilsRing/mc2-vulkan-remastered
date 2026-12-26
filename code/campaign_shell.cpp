@@ -297,15 +297,7 @@ private:
 			}
 			else if ( i->kind == Kind::Thumb && over( *i, 0, 0 ) )   // hold the thumb, or one page above or below it
 			{
-				const Rect track = at( i->x, i->y, i->w, i->h );
-				const Rect t = thumb( *i, track, i->source );
-				if ( t.h > 0 && t.has( mouseX_, mouseY_ ) )
-				{
-					pull_ = { i->source, mouseY_ - t.y };
-					arrow_ = {};
-				}
-				else if ( mouseY_ < t.y ) scroll_[i->source] -= seen_[i->source];
-				else if ( mouseY_ >= t.y + t.h ) scroll_[i->source] += seen_[i->source];
+				clickThumb( *i, i->source, 0, 0 );
 				return;
 			}
 			else if ( !i->action.empty() && over( *i, 0, 0 ) )
@@ -375,15 +367,19 @@ private:
 			return true; } );
 	}
 
-	// A held thumb of a scroll bar follows the mouse until it is let go.
+	// Keep the track of the actual row under the pointer, including its scroll offset.
+	void clickThumb( const Item& it, const std::string& key, long dx, long dy )
+	{
+		const Rect track = at( it.x + dx, it.y + dy, it.w, it.h );
+		const Rect t = thumb( it, track, key );
+		if ( t.h <= 0 ) return;
+		if ( t.has( mouseX_, mouseY_ ) ) { pull_ = { key, mouseY_ - t.y, track }; arrow_ = {}; }
+		else scroll_[key] += mouseY_ < t.y ? -seen_[key] : seen_[key];
+	}
+
 	void pullThumb()
 	{
-		for ( const Item& it : page_.items )
-			if ( it.kind == Kind::Thumb && it.row.empty() && it.source == pull_.key && shown( it.show, look() ) )
-			{
-				scroll_[pull_.key] = thumbScroll( mouseY_, pull_.grab, at( it.x, it.y, it.w, it.h ), seen_[pull_.key], lastLine_[pull_.key] );
-				return;
-			}
+		scroll_[pull_.key] = thumbScroll( mouseY_, pull_.grab, pull_.track, seen_[pull_.key], lastLine_[pull_.key] );
 	}
 
 	void holdArrow( const std::string& action, const Rect& r )
@@ -1115,6 +1111,12 @@ private:
 			long x = 0, y = 0;
 			if ( !cell( list, i, all.size(), x, y ) || !over( list.rowW, list.rowH, x, y ) || !over( list, 0, 0 ) ) continue;
 			const bool again = same( all[i] );
+			for ( const Item& it : page_.items )
+				if ( it.kind == Kind::Thumb && it.row == list.name && over( it, x, y ) && shown( it.show, look( &all[i] ) ) )
+				{
+					clickThumb( it, it.source + "#" + std::to_string( i ), x, y );
+					return true;
+				}
 			pick( all[i] );
 			for ( const Item& it : page_.items )
 				if ( it.row == list.name && !it.action.empty() && over( it, x, y ) && shown( it.show, look( &all[i] ) ) )
@@ -1459,7 +1461,7 @@ private:
 	float mouseX_ = 0, mouseY_ = 0;
 	Row selected_;
 	struct Drag { std::string from, again, art; Row row; float x = 0, y = 0; bool moving = false; } drag_;
-	struct Pull { std::string key; float grab = 0; } pull_;   // the thumb held by the mouse: its source key and grab offset
+	struct Pull { std::string key; float grab = 0; Rect track; } pull_;
 	struct Arrow { std::string action; Rect at; float next = 0; } arrow_;   // the arrow button held by the mouse
 	std::optional<Rect> focus_;             // what the arrow keys stand on; a moved mouse takes over
 	float restX_ = 0, restY_ = 0;
