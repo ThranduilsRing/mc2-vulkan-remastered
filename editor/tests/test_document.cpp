@@ -364,6 +364,12 @@ TEST_CASE("document/a save to the same mission by another spelling of its path k
     std::ofstream(fs::path(relative).concat("_ai.fit"), std::ios::binary) << "mine";
     CHECK(read->save(fs::absolute(relative), {}));
     CHECK(fs::file_size(fs::path(relative).concat("_ai.fit")) == 4);
+    auto packed = MissionDocument::decode(fixtureFit(), fixturePak(), "spell", {});
+    REQUIRE(packed);
+    CHECK_FALSE(packed->save(fs::absolute(relative), {}));
+    packed->setMissionPath(fs::absolute(relative).concat(".fit").string());
+    CHECK(packed->save(fs::absolute(relative), {}));
+    CHECK(fs::file_size(fs::path(relative).concat("_ai.fit")) == 4);
     fs::remove_all(relative.parent_path());
 }
 

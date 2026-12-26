@@ -347,6 +347,7 @@ public:
     std::expected<BrainAssignment, LoadError> brainAssignment(EntityId id) const;
     // Existing mission authoring formats: [0] _ai.fit, [1] _specials.fit.
     const BrainSidecars& brainSidecars() const { return brainSidecars_; }
+    void setMissionPath(std::string fit) { mission_ = std::move(fit); }
     void importBrainSidecars(BrainSidecars files) { savedBrainSidecars_ = brainSidecars_ = std::move(files); }
     bool hasMarkerReference(EntityId id) const;
     std::expected<std::optional<NodeId>, LoadError> markerReference(EntityId id) const;

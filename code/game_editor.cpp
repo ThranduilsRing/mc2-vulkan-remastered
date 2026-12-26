@@ -1055,6 +1055,7 @@ void load() {
         return;
     }
     loaded->importBrainSidecars(std::move(sidecars));
+    loaded->setMissionPath(savePath(saveMission, ".fit").string());
     document = std::make_unique<MissionDocument>(std::move(*loaded));
     // The editor's only load verdict in mc2.log; run_smoke --editor and run_editor_capture key on it.
     std::fprintf(stderr, "[EDITOR_LOAD v1] mission=%s ok=1 objects=%zu catalog=%zu markers=%zu\n", missionName, document->entities().size(),
