@@ -74,6 +74,7 @@ void ParseCommandLine(mc2::czstring command_line)
 
 	while (tempCommandLine[index] != '\0')  // until we null out
 	{
+		if (n_args >= 30) break;
 		argv[n_args] = tempCommandLine + index;
 		n_args++;
 		while (tempCommandLine[index] != ' ' && tempCommandLine[index] != '\0')
