@@ -374,8 +374,8 @@ TEST_CASE("net 963 the host says which visitor it refused, keeps listening and f
     struct Row { net::Identity identity; std::string_view host, guest, raw; };
     unsigned count = 2;
     for (const auto& row : {
-             Row{otherBuild, "A player tried to join. The two players have different versions of the game (both have number 12, but not the same build). Install the same version on both PCs.",
-                 "The two players have different versions of the game (both have number 12, but not the same build). Install the same version on both PCs.",
+             Row{otherBuild, "A player tried to join. The two players have different versions of the game (both have number 13, but not the same build). Install the same version on both PCs.",
+                 "The two players have different versions of the game (both have number 13, but not the same build). Install the same version on both PCs.",
                  "simulation code version mismatch; install a compatible simulation build"},
              Row{otherOption, "A player tried to join. CpuPhongRetire is TRUE on this PC and FALSE on the other PC. Set the same value in options.cfg on both PCs, then restart the game.",
                  "CpuPhongRetire is FALSE on this PC and TRUE on the other PC. Set the same value in options.cfg on both PCs, then restart the game.",
