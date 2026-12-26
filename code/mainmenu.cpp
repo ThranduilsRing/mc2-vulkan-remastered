@@ -384,8 +384,7 @@ void drawInternetPart(int selectedMission, float scale) {
                 // Test support: two copies on one PC pass the code through a file instead of typing it.
                 if (std::FILE* out = std::fopen(file.c_str(), "wb")) { std::fputs(match.code().c_str(), out); std::fclose(out); }
                 page.handoff = match.code();
-                if (mc2_diag::tagRequested("COOP_UI")) std::fprintf(stderr, "[COOP_UI] Listening 0 0
-");   // the proof driver's cue for the guest
+                if (mc2_diag::tagRequested("COOP_UI")) std::fprintf(stderr, "[COOP_UI] Listening 0 0\n");   // the proof driver's cue for the guest
             }
         }
         if (!match.notice().empty()) {
