@@ -94,24 +94,35 @@ void GetWordData (char *rawData, char *result)
 	result[endIndex-startIndex] = 0;
 }	
 
-void GetNameData (char *rawData, char *result)
+void GetNameData (char *rawData, char *result, size_t resultSize)
 {
+	if (!result || resultSize == 0)
+		return;
+
 	long startIndex = 0;
-	long endIndex = 0;
-	while (	(rawData[startIndex] != '"') )
+	while ((rawData[startIndex] != '"') && (rawData[startIndex] != '\0'))
 	{
 		startIndex++;
 	}
 
+	if (rawData[startIndex] == '\0')
+	{
+		result[0] = 0;
+		return;
+	}
+
 	startIndex++;
-	endIndex = startIndex;
-	while (	(rawData[endIndex] != '"') )
+	long endIndex = startIndex;
+	while ((rawData[endIndex] != '"') && (rawData[endIndex] != '\0'))
 	{
 		endIndex++;
 	}
 
-	strncpy(result,&rawData[startIndex],endIndex - startIndex);
-	result[endIndex-startIndex] = 0;
+	size_t length = static_cast<size_t>(endIndex - startIndex);
+	if (length >= resultSize)
+		length = resultSize - 1;
+	memcpy(result,&rawData[startIndex],length);
+	result[length] = 0;
 }	
 
 
