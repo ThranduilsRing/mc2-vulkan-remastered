@@ -1486,6 +1486,51 @@ TEST_CASE("AuthoredOrderProduction/an old mission path graph keeps the validated
     CHECK(GameMap->width == 360); CHECK(GameMap->height == 360);
     CHECK(GameMap->cellAt(120, 172).data == 0x2f2u);
     for (int level = 0; level < 3; ++level) { REQUIRE(GlobalMoveMap[level] != nullptr); CHECK_FALSE(GlobalMoveMap[level]->badLoad); }
+    CHECK(GlobalMoveMap[0]->numAreas > 0);
+    CHECK(GlobalMoveMap[0]->numOffMapAreas > 0);
+    CHECK(GlobalMoveMap[0]->pathExistsTable != nullptr);
+    GlobalMoveMap[0]->isGateDisabledCallback = [](int) { return false; };
+    GlobalMoveMap[0]->isGateOpenCallback = [](int) { return true; };
+    const long start = GlobalMoveMap[0]->calcArea(90, 40);
+    const long goal = GlobalMoveMap[0]->calcArea(90, 140);
+    REQUIRE(start >= 0); REQUIRE(goal >= 0);
+    GlobalPathStep globalPath[MAX_GLOBAL_PATH];
+    CHECK(GlobalMoveMap[0]->calcPath(start, goal, globalPath, 90, 40, 90, 140) > 0);
+}
+
+TEST_CASE("AuthoredOrderProduction/sim pose capture clamps a short animation track") {
+    struct CaptureShape : TG_MultiShape {
+        void setRecords(TG_ShapeRec* records, int count) { listOfShapes = records; numTG_Shapes = count; }
+    };
+    CaptureShape shape;
+    TG_ShapeRec rec{};
+    rec.calcedThisFrame = -1;
+    rec.parentNode = nullptr;
+    rec.baseRotation = mc2::math::quatXYZW(0.0f, 0.0f, 0.0f, 1.0f);
+    TG_Animation anim{};
+    glm::quat quatTrack[2] = {mc2::math::quatXYZW(0.0f, 0.0f, 0.0f, 1.0f), mc2::math::quatXYZW(0.1f, 0.2f, 0.3f, 0.9f)};
+    glm::vec3 posTrack[2] = {{1.0f, 2.0f, 3.0f}, {4.0f, 5.0f, 6.0f}};
+    anim.quat = quatTrack;
+    anim.pos = posTrack;
+    rec.currentAnimation = &anim;
+    shape.setRecords(&rec, 1);
+    glm::vec3 capturedPos{};
+    glm::quat capturedRot{};
+    mc2::sim::PoseJob job;
+    anim.numFrames = 2;
+    shape.SetFrameNum(1.0f);
+    shape.CaptureSimPose(&capturedPos, &capturedRot, job);
+    REQUIRE(job.inputs.size() == 1);
+    CHECK(job.inputs[0].animated);
+    CHECK(job.inputs[0].animation.w == doctest::Approx(quatTrack[1].w));
+    CHECK(job.inputs[0].translation == posTrack[1]);
+    anim.numFrames = 1;
+    shape.SetFrameNum(1.0f);
+    job = mc2::sim::PoseJob{};
+    shape.CaptureSimPose(&capturedPos, &capturedRot, job);
+    REQUIRE(job.inputs.size() == 1);
+    CHECK(job.inputs[0].animation.w == doctest::Approx(quatTrack[0].w));
+    CHECK(job.inputs[0].translation == posTrack[0]);
 }
 
 TEST_CASE("AuthoredOrderProduction/MOVE layer revisions move only with their own layer") {

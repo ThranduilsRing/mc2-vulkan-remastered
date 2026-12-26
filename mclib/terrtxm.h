@@ -309,9 +309,14 @@ class TerrainTextures
 			return types[typeInfo].terrainPriority;
 		}
 
+		bool validTextureSlot (DWORD texture) const
+		{
+			return textures != nullptr && static_cast<long>(texture) >= 0 && static_cast<long>(texture) < nextAvailable;
+		}
+
 		DWORD getTexture (DWORD texture)
 		{
-			if (static_cast<long>(texture) >= nextAvailable)
+			if (!validTextureSlot(texture))
 				return 0;
 
 			if ( textures[texture].mcTextureNodeIndex == 0xffffffff )
@@ -322,7 +327,7 @@ class TerrainTextures
 
 		DWORD getTextureHandle (DWORD texture)
 		{
-			if (static_cast<long>(texture) >= nextAvailable)
+			if (!validTextureSlot(texture))
 				return 0xffffffff;
 
 			tex_resolve(textures[texture].mcTextureNodeIndex);
@@ -331,7 +336,7 @@ class TerrainTextures
 
 		DWORD peekTextureHandle (DWORD texture) const
 		{
-			if (static_cast<long>(texture) >= nextAvailable)
+			if (!validTextureSlot(texture))
 				return 0xffffffff;
 
 			return textures[texture].mcTextureNodeIndex;
@@ -339,7 +344,7 @@ class TerrainTextures
 
 		DWORD getDetail (DWORD dTexture)
 		{
-			if (static_cast<long>(dTexture) >= nextAvailable)
+			if (!validTextureSlot(dTexture))
 				return 0;
 
 			if ( textures[dTexture].mcTextureNodeIndex == 0xffffffff )
@@ -350,7 +355,7 @@ class TerrainTextures
 
 		DWORD getDetailHandle (DWORD dTexture)
 		{
-			if (static_cast<long>(dTexture) >= nextAvailable)
+			if (!validTextureSlot(dTexture))
 				return 0;
 
 			tex_resolve(textures[dTexture].mcTextureNodeIndex);
@@ -359,7 +364,7 @@ class TerrainTextures
 
 		DWORD peekDetailHandle (DWORD dTexture) const
 		{
-			if (static_cast<long>(dTexture) >= nextAvailable)
+			if (!validTextureSlot(dTexture))
 				return 0xffffffff;
 
 			return textures[dTexture].mcTextureNodeIndex;

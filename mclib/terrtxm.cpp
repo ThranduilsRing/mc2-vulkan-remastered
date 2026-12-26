@@ -240,14 +240,17 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 
 	memset(transitions, -1, numTransitions * sizeof(TransitionType));
 
-	auto reportLimit = [&](const char* limitName, long limit) -> long {
+	bool limitReported = false;
+	auto reportLimit = [&](const char* limitName, long limit) {
+		if (limitReported)
+			return;
+		limitReported = true;
 		std::string message = "terrain texture limit ";
 		message += limitName;
 		message += "=";
 		message += std::to_string(limit);
-		message += " reached; terrain textures not loaded";
+		message += " reached; remaining terrain textures not loaded";
 		mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(txmFileName), message);
-		return -1;
 	};
 
 	//-----------------------------------
@@ -376,7 +379,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 
 			long terrainTextureIndex = initTexture(i);
 			if (terrainTextureIndex < 0)
-				return reportLimit("MaxTerrainTextures", numTxms);
+				reportLimit("MaxTerrainTextures", numTxms);
 			types[i].baseTXMIndex = terrainTextureIndex;
 
 			initMask(i);
@@ -393,7 +396,9 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 			{
 				STOP(("Too Many Terrain Textures!  MaxTerrainTextures=%d was passed",numTxms));
 				std::free(ourRAM);
-				return reportLimit("MaxTerrainTextures", numTxms);
+				reportLimit("MaxTerrainTextures", numTxms);
+				types[i].baseTXMIndex = -1;
+				continue;
 			}
 			textures[nextAvailable].mcTextureNodeIndex = mc2::textures::fromRawPixels(std::bit_cast<DWORD *>(ourRAM),gos_Texture_Solid,gosHint_DisableMipmap | gosHint_DontShrink,16);
 			// textureFromMemoryRaw memcpy's into its own cache block, so this buffer is scratch (BUGS 53: it was never freed, 181 blocks per mission).
@@ -438,6 +443,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 		
  		overlays[i].overlayData = nullptr;		//Contains MLR shape or TerrainTXM Data
  		overlays[i].overlayDataSizes = nullptr;	//OVERLAY-TILE-HIRES-1: per-tile edge sizes
+		overlays[i].baseTXMIndex = -1;
 	}
 
 	//--------------------------------------------------------------
@@ -464,7 +470,12 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 			long overlayTextureIndex = initOverlay(i,j,overlays[i].overlayName);
 			graphics::pump_loading_events();   // a tile read and decode each: the loading screen keeps presenting between them
 			if (overlayTextureIndex < 0)
-				return reportLimit("MaxTerrainTextures", numTxms);
+			{
+				reportLimit("MaxTerrainTextures", numTxms);
+				if (!i && !j)
+					firstOverlay = -1;
+				continue;
+			}
 			if (!j)
 				overlays[i].baseTXMIndex = overlayTextureIndex;
 				
@@ -514,13 +525,17 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 		gosASSERT(details[i].detailData != nullptr);
 		
 		memset(details[i].detailData,0,sizeof(MemoryPtr) * details[i].numDetails * MC_MAX_MIP_LEVELS);
+		details[i].baseTXMIndex = -1;
 
 		for (long j=0;j < details[i].numDetails; j++)
 		{
 			long detailTextureIndex = initDetail(i,j);
 			graphics::pump_loading_events();
 			if (detailTextureIndex < 0)
-				return reportLimit("MaxTerrainTextures", numTxms);
+			{
+				reportLimit("MaxTerrainTextures", numTxms);
+				continue;
+			}
 			if (j==0)
 				details[i].baseTXMIndex = detailTextureIndex;
 		}
@@ -571,7 +586,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 			{
 				long baseIndex = textureFromMemoryAlpha(types[i].textureData[0],compositeEdge);
 				if (baseIndex < 0)
-					return reportLimit("MaxTerrainTextures", numTxms);
+					reportLimit("MaxTerrainTextures", numTxms);
 				types[i].baseTXMIndex = baseIndex;
 			}
 			for (int mask = 0; types[i].maskData && mask < MC_MASK_NUM; ++mask)
@@ -1460,27 +1475,29 @@ long TerrainTextures::createTransition (DWORD typeInfo, DWORD overlayInfo)
 	long result = -1;
 	long txmResult = 0;
 
+	//------------------------------------------------------
+	// Search Existing Transitions for this typeInfo, even when the table is full:
+	// a tile that reuses an already-built transition must keep its texture.
+	// Does not need to be fast yet.  May not ever since we
+	// only do this on load can be done on Heidi's end.
+	for (long i=0;i<nextTransition;i++)
+	{
+		if ((typeInfo == transitions[i].transitionIndex) &&
+			(overlayInfo == transitions[i].overlayIndex))
+		{
+			return(transitions[i].baseTXMIndex);
+		}
+	}
+
 	if (nextTransition >= MAX_MC2_TRANSITIONS)
 	{
 		STOP(("Too Many Terrain Transitions!  MAX_MC2_TRANSITIONS=%d was passed", MAX_MC2_TRANSITIONS));
-		mc2::content::error(mc2::content::Kind::Texture, "textures.fit", "terrain transition limit MAX_MC2_TRANSITIONS reached; terrain transition not created");
+		mc2::content::error(mc2::content::Kind::Texture, "textures.fit", "terrain transition limit MAX_MC2_TRANSITIONS reached; terrain transition not created; terrain tile uses slot 0");
 		return -1;
 	}
 
 	if (nextTransition < MAX_MC2_TRANSITIONS)
 	{
-		//------------------------------------------------------
-		// Search Existing Transitions for this typeInfo.
-		// Does not need to be fast yet.  May not ever since we
-		// only do this on load can be done on Heidi's end.
-		for (long i=0;i<nextTransition;i++)
-		{
-			if ((typeInfo == transitions[i].transitionIndex) && 
-				(overlayInfo == transitions[i].overlayIndex))
-			{
-				return(transitions[i].baseTXMIndex);
-			}
-		}
 
 		//---------------------------------------------
 		// TESTING......
@@ -1532,7 +1549,7 @@ long TerrainTextures::createTransition (DWORD typeInfo, DWORD overlayInfo)
 				long result = textureFromMemoryAlpha(lzBuffer.data(),mipSize);
 				if (result < 0)
 				{
-					mc2::content::error(mc2::content::Kind::Texture, "textures.fit", "terrain texture limit MaxTerrainTextures reached; terrain transition not created");
+					mc2::content::error(mc2::content::Kind::Texture, "textures.fit", "terrain texture limit MaxTerrainTextures reached; terrain transition not created; terrain tile uses slot 0");
 					return result;
 				}
 				txmResult = result;
@@ -1754,7 +1771,7 @@ long TerrainTextures::createTransition (DWORD typeInfo, DWORD overlayInfo)
 
 		if (txmResult < 0)
 		{
-			mc2::content::error(mc2::content::Kind::Texture, "textures.fit", "terrain texture limit MaxTerrainTextures reached; terrain transition not created");
+			mc2::content::error(mc2::content::Kind::Texture, "textures.fit", "terrain texture limit MaxTerrainTextures reached; terrain transition not created; terrain tile uses slot 0");
 			return txmResult;
 		}
 
@@ -1793,7 +1810,7 @@ long TerrainTextures::setTexture (DWORD typeInfo, DWORD overlayInfo)
 		long txmHandle = types[v0Type].baseTXMIndex;
 		if (!validSlot(txmHandle))
 		{
-			mc2::content::error(mc2::content::Kind::Texture, "textures.fit", "terrain texture limit MaxTerrainTextures reached; terrain tile left blank");
+			mc2::content::error(mc2::content::Kind::Texture, "textures.fit", "terrain texture limit MaxTerrainTextures reached; terrain tile uses slot 0");
 			return -1;
 		}
 
@@ -1827,7 +1844,7 @@ long TerrainTextures::setTexture (DWORD typeInfo, DWORD overlayInfo)
 			txmHandle = types[v0Type].baseTXMIndex;
 			if (!validSlot(txmHandle))
 			{
-				mc2::content::error(mc2::content::Kind::Texture, "textures.fit", "terrain texture limit MaxTerrainTextures reached; terrain tile left blank");
+				mc2::content::error(mc2::content::Kind::Texture, "textures.fit", "terrain texture limit MaxTerrainTextures reached; terrain tile uses slot 0");
 				return -1;
 			}
 			textures[txmHandle].flags = 0;
@@ -1850,10 +1867,11 @@ long TerrainTextures::setTexture (DWORD typeInfo, DWORD overlayInfo)
 //---------------------------------------------------------------------------
 long TerrainTextures::setDetail (DWORD typeInfo, DWORD frameNum)
 {
-	if (typeInfo < numDetails)
+	if (typeInfo < numDetails && details[typeInfo].baseTXMIndex >= 0)
 	{
 		long txmHandle = details[typeInfo].baseTXMIndex + (frameNum * MC_MAX_MIP_LEVELS );
-		return(txmHandle);
+		if (txmHandle >= 0 && txmHandle < nextAvailable)
+			return(txmHandle);
 	}
 	
 	return 0xffffffff;

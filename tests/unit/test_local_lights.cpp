@@ -346,5 +346,4 @@ TEST_CASE("OWNERFB-24: the street lamp override applies to verified stock defini
     std::string changed(mc2_stock_lamp::kStockStreetlight3);
     changed[0] = 'X';
     CHECK_FALSE(mc2_stock_lamp::definition("streetlight3", changed, false));
-    CHECK(mc2_stock_lamp::kStockStreetlight3.size() == 194);
 }

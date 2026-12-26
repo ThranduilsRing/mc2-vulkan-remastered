@@ -451,7 +451,7 @@ class Terrain
 	private:
 		void initMapExtents(unsigned long verticesPerMapSide, unsigned long visibleVertices);
 		void initTerrainHeap(volatile float& percent, float percentRange);
-		long initTerrainTextures(PacketFile* pakFile, volatile float& percent, float percentRange);
+		void initTerrainTextures(PacketFile* pakFile, volatile float& percent, float percentRange);
 		void initColorMapTexture(PacketFile* pakFile, volatile float& percent, float percentRange);
 		void initObjBlockLists(volatile float& percent, float percentRange);
 		void initMapData(PacketFile* pakFile, volatile float& percent, float percentRange);
