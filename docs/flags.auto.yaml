@@ -3000,12 +3000,26 @@ flags:
     doc: "PERF-TREES-4 look knob: pixels per triangle in the tree LOD budget (1 = authored; 2, 4 = next LOD nearer)."
     range: {lo: 1, hi: 16, style: clamp}
     verified: true
+  - name: MC2_TREE_SCENE_DUMP
+    kind: Bool
+    default: false
+    rule: Std
+    owner: props
+    doc: "Tool only: write what the tree shadow ray sees to the user cache once, for the baker."
+    verified: true
   - name: MC2_TREE_SMALLTRI_CULL
     kind: Bool
     default: false
     rule: Lead0
     owner: props
     doc: "PERF-TREES S5, default OFF (look change): drop tree LOD0/LOD1 triangles under half a pixel at the nearest visible instance."
+    verified: true
+  - name: MC2_TREE_STORED_SHADOW
+    kind: Bool
+    default: false
+    rule: Std
+    owner: props
+    doc: "Read the stored tree shadow file for this map (data/shadow, then the user cache); a missing, damaged or stale file keeps the live tree ray."
     verified: true
   - name: MC2_TREE_SUN_RAY
     kind: Int
