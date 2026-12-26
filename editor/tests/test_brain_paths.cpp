@@ -221,6 +221,9 @@ TEST_CASE("B4/mission brain sidecars preserve source absence and undo across str
     auto doc = fixture(); CommandHistory history(doc);
     const auto id = history.insertUnit(unit()); REQUIRE(id);
     const auto stem = output("sidecar_roundtrip");
+    std::error_code removed;
+    std::filesystem::remove(output("sidecar_roundtrip_ai.fit"), removed);
+    std::filesystem::remove(output("sidecar_roundtrip_specials.fit"), removed);
     REQUIRE(doc.save(stem, {})); CHECK_FALSE(doc.modified());
     const auto fit = doc.fitBytes();
     const std::string ai = "FITini\r\n// preserve unknown fields and whitespace\r\n[Brain]\r\nst unitRef = \"Warrior1\"\r\nl mode = 2\r\nst Extension=\"opaque\"\r\n";
