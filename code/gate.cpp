@@ -1,3 +1,4 @@
+#include "objective_script_bridge.h"
 //---------------------------------------------------------------------------
 //
 // gate.cpp -- File contains the Gate Object code
@@ -416,7 +417,7 @@ void Gate::openGate (void)
 {
 	if (!isDestroyed())
 	{
-		if (lockedClose || !reasonToOpen)
+		if (lockedClose || (!reasonToOpen && !(lockedOpen && objective_script_bridge::missionIsScriptHeld())))
 		{
 			long animState = appearance->getCurrentGestureId();
 			if (animState == -1)	//Never Updated - Closed by default

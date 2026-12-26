@@ -1063,49 +1063,24 @@ void execAddPrisoner (void) {
 #endif
 }
 
+static GatePtr popScriptGate() {
+	const long id = ABLi_popInteger();
+	if (!objective_script_bridge::missionIsScriptHeld())
+		return nullptr;
+	auto* obj = getObject(id);
+	return obj && obj->getObjectClass() == GATE ? static_cast<GatePtr>(obj) : nullptr;
+}
+
 void execLockGateOpen (void) {
-
-	// LockGateOpen function:	Forces a gate to be Open Forever
-	//		PARAMS:	integer		gate id
-	//		RETURN: none
-
-	ABLi_popInteger();
-
-#ifdef USE_GATES
-	GameObjectPtr obj = getObject(gateID);
-	if (obj && obj->getObjectClass() == GATE)
-		(static_cast<GatePtr>(obj))->setLockedOpen();
-#endif
+	if (auto* gate = popScriptGate()) gate->setLockedOpen();
 }
 
 void execLockGateClosed (void) {
-
-	// LockGateOpen function:	Forces a gate to be Closed Forever
-	//		PARAMS:	integer		gate id
-	//		RETURN: none
-
-	ABLi_popInteger();
-
-#ifdef USE_GATES
-	GameObjectPtr obj = getObject(gateID);
-	if (obj && obj->getObjectClass() == GATE)
-		(static_cast<GatePtr>(obj))->setLockedClose();
-#endif
+	if (auto* gate = popScriptGate()) gate->setLockedClose();
 }
 
 void execReleaseGateLock (void) {
-
-	// LockGateOpen function:	Releases any lock on a gate.
-	//		PARAMS:	integer		gate id
-	//		RETURN: none
-
-	ABLi_popInteger();
-
-#ifdef USE_GATES
-	GameObjectPtr obj = getObject(gateID);
-	if (obj && obj->getObjectClass() == GATE)
-		(static_cast<GatePtr>(obj))->releaseLocks();
-#endif
+	if (auto* gate = popScriptGate()) gate->releaseLocks();
 }
 
 // Armor plus structure a unit has lost and its undamaged total. A destroyed location counts as lost, with the armor left on it.
