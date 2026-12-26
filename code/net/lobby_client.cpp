@@ -295,14 +295,28 @@ struct LobbyClient::Http {
         DWORD_PTR info = 0;    // bytes, for data available and read complete
         DWORD error = 0;
         bool closed = false;
+        std::string sendBody;    // what an outstanding send or read may still touch lives here, not on the caller's stack
+        std::vector<char> buf = std::vector<char>(8192);
     };
+    // The request's context is a heap reference to Ctx; the callback of HANDLE_CLOSING (the last one) releases it, so a late callback
+    // never meets a destroyed object, however long after the abort it arrives.
     static void CALLBACK onStatus(HINTERNET, DWORD_PTR user, DWORD status, void* info, DWORD len) {
-        auto* c = reinterpret_cast<Ctx*>(user);
-        if (!c) return;
+        auto* ref = reinterpret_cast<std::shared_ptr<Ctx>*>(user);
+        if (!ref) return;
+        const std::shared_ptr<Ctx> keep = *ref;
+        Ctx* c = keep.get();
+        if (status == WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING) {
+            {
+                std::lock_guard lk(c->m);
+                c->closed = true;
+            }
+            c->cv.notify_all();
+            delete ref;
+            return;
+        }
         std::lock_guard lk(c->m);
         switch (status) {
         case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR: c->error = static_cast<WINHTTP_ASYNC_RESULT*>(info)->dwError; c->event = status; break;
-        case WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING: c->closed = true; break;
         case WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE: c->info = *static_cast<DWORD*>(info); c->event = status; break;
         case WINHTTP_CALLBACK_STATUS_READ_COMPLETE: c->info = len; c->event = status; break;
         case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
@@ -317,7 +331,9 @@ struct LobbyClient::Http {
         const auto deadline = Clock::now() + std::chrono::seconds(timeoutSec);
         auto widen = [](const std::string& s) { return std::wstring(s.begin(), s.end()); };   // validated ASCII
         // WinHTTP has no IPv4-only option: the service is expected to publish A records only.
-        Ctx ctx;
+        const auto owner = std::make_shared<Ctx>();
+        Ctx& ctx = *owner;
+        ctx.sendBody = body;
         HINTERNET ses = WinHttpOpen(L"MC2", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
         if (!ses) { r.error = "network"; return r; }
         WinHttpSetStatusCallback(ses, &Http::onStatus, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
@@ -340,7 +356,7 @@ struct LobbyClient::Http {
             return r;
         };
         if (!req) return finish("network");
-        const DWORD_PTR context = reinterpret_cast<DWORD_PTR>(&ctx);
+        const DWORD_PTR context = reinterpret_cast<DWORD_PTR>(new std::shared_ptr<Ctx>(owner));   // released by HANDLE_CLOSING of this request
         WinHttpSetOption(req, WINHTTP_OPTION_CONTEXT_VALUE, const_cast<DWORD_PTR*>(&context), sizeof context);
         DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
         WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof policy);
@@ -360,7 +376,7 @@ struct LobbyClient::Http {
         const wchar_t* header = post ? L"Content-Type: application/json\r\n" : WINHTTP_NO_ADDITIONAL_HEADERS;
         const DWORD len = static_cast<DWORD>(post ? body.size() : 0);
         arm();
-        if (!WinHttpSendRequest(req, header, post ? static_cast<DWORD>(-1) : 0, post ? const_cast<char*>(body.data()) : WINHTTP_NO_REQUEST_DATA, len, len, context)) return finish(lastError());
+        if (!WinHttpSendRequest(req, header, post ? static_cast<DWORD>(-1) : 0, post ? ctx.sendBody.data() : WINHTTP_NO_REQUEST_DATA, len, len, context)) return finish(lastError());
         if (const char* e = await(WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE)) return finish(e);
         arm();
         if (!WinHttpReceiveResponse(req, nullptr)) return finish(lastError());
@@ -372,15 +388,13 @@ struct LobbyClient::Http {
             arm();
             if (!WinHttpQueryDataAvailable(req, nullptr)) return finish(lastError());
             if (const char* e = await(WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE)) return finish(e);
-            const DWORD avail = static_cast<DWORD>(ctx.info);
-            if (avail == 0) break;
+            const DWORD avail = static_cast<DWORD>(std::min<DWORD_PTR>(ctx.info, ctx.buf.size()));
+            if (ctx.info == 0) break;
             if (r.body.size() + avail > lobbyMaxAnswerBytes) return finish("too_long");
-            const auto at = r.body.size();
-            r.body.resize(at + avail);
             arm();
-            if (!WinHttpReadData(req, r.body.data() + at, avail, nullptr)) return finish(lastError());
+            if (!WinHttpReadData(req, ctx.buf.data(), avail, nullptr)) return finish(lastError());
             if (const char* e = await(WINHTTP_CALLBACK_STATUS_READ_COMPLETE)) return finish(e);
-            r.body.resize(at + std::min<DWORD>(avail, static_cast<DWORD>(ctx.info)));
+            r.body.append(ctx.buf.data(), std::min<DWORD>(avail, static_cast<DWORD>(ctx.info)));
         }
         return finish(nullptr);
     }
@@ -518,6 +532,7 @@ void LobbyClient::host(const LobbyHostRequest& request) {
         closeAfterHost_ = false;
         hostRequest_ = request;
         seen_.clear();
+        reregs_ = 0;
     }
     push(std::move(j));
 }
@@ -577,6 +592,7 @@ void LobbyClient::cancel() {
         jobs_.clear();
         events_.clear();
         hosting_ = hostPending_ = closeAfterHost_ = false;
+        reregs_ = 0;
     }
     http_->abort();
     cv_.notify_all();

@@ -270,3 +270,19 @@ TEST_CASE("NetLobbyClient/a forgotten game is registered again with a new code")
     CHECK(all[0].hosted.code == "K7Q-F2M");
     CHECK(all[1].hosted.code == "ABC-DEF");
 }
+
+TEST_CASE("NetLobbyClient/cancelling and destroying again and again with a request in flight leaves nothing behind") {
+    TestServer server([](const std::string&, const std::string&, const std::string&) { return Reply{200, "{}", 0, true}; });
+    setService(server.url());
+    for (int i = 0; i < 15; ++i) {
+        LobbyClient c;
+        c.list(12);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5 * (i % 4)));
+        const auto t0 = std::chrono::steady_clock::now();
+        if (i % 2) {
+            c.cancel();
+            while (c.busy() && std::chrono::steady_clock::now() - t0 < 2s) std::this_thread::sleep_for(5ms);
+        }
+        CHECK(std::chrono::steady_clock::now() - t0 < 1s);
+    }   // the destructor aborts a request still in flight
+}
