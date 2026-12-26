@@ -524,7 +524,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
             const float transShare = foliage ? 0.3 : 0.0;   // the share of sunlight a leaf passes to the far side (Cycles reference leaf 0.3); the near side reflects the albedo
             float c = dot(N, L);
             float3 sunC = propDecodeColor(vMaterialSun);
-            float3 plainDirect = sunC * propNightDirectShare() * (max(c, 0.0) + transShare * max(-c, 0.0));
+            float3 plainDirect = sunC * propNightDirectShare() * ((foliage && (tlBits & 8388608) != 0 ? 1.0 - transShare : 1.0) * max(c, 0.0) + transShare * max(-c, 0.0));   // baked leaf: Cycles reference = (1 - t) * diffuse + t * translucent: the near side reflects 0.7, not 1
             if (!foliage) {   // bark: step out by 2 shadow-map texels (the map's world texel from its matrix), or a thin trunk shadows itself (dark speckle)
                 float4x4 lsT = transpose(uT.staticLightSpaceMatrix);
                 gTreeShadowNormalOffset = max(0.25, 2.0 / (0.5 * float(shadowMapSize(uTreeObjectMap).x) * max(length(lsT[0].xyz), 1e-6)));
