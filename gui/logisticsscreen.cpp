@@ -300,6 +300,7 @@ void LogisticsScreen::init( FitIniFile& file, const char* staticName, const char
 		if ( NO_ERR == file.seekBlock( blockName ) )
 		{
 			file.readIdLong( "Count", animObjectsCount );
+			animObjectsCount = std::max( 0L, animObjectsCount );
 
 			if ( animObjectsCount )
 			{
