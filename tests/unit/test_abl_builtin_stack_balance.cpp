@@ -653,6 +653,16 @@ TEST_CASE("faulty ABL scripts end cleanly") {
     CHECK(play("module m;\nvar static integer a;\nstatic integer[10000000] list;\ncode\na = 1;\nendmodule.\n") == -1);
 }
 
+TEST_CASE("ABL string literals that match named symbols stay literals") {
+	Fixture fixture;
+	fixture.sources["m.abl"] = "module m;\nconst other = \"named\";\ntype tag = char[16];\nvar\nstatic char[16] a;\nstatic char[16] b;\nstatic char[16] c;\nstatic char[16] label;\ncode\na = \"label\";\na = \"label\";\nb = \"tag\";\nb = \"tag\";\nc = \"other\";\nc = \"other\";\nlabel = \"value\";\nendmodule.\n";
+	ABLModule m;
+	REQUIRE(m.init(ABLi_preProcess("m.abl")) == ABL_NO_ERR);
+	m.execute();
+	const char* expected[] = {"label", "tag", "other", "value"};
+	for (int i = 0; i < 4; ++i) CHECK(std::strcmp(static_cast<const char*>(m.getStaticData()[i].address), expected[i]) == 0);
+	CHECK(fixture.fatal.empty());
+}
 TEST_CASE("ABL builtin stack balance: the unit steering functions push what their signatures say and refuse an unknown unit")
 {
 	Fixture fixture;
