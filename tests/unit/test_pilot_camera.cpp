@@ -6,6 +6,16 @@ using namespace mc2::pilot;
 using camera::Vec3;
 static constexpr float kEps = 1.0e-3f;
 
+TEST_CASE("cockpit light follows the torso and pitch in the pilot's left/up/forward frame") {
+	const auto d = camera::eyeDirection({1, 2, 3}, 0, 0);
+	CHECK(d.x == 1); CHECK(d.y == 3); CHECK(d.z == -2);
+	const auto turned = camera::eyeDirection({1, 0, 0}, 90, 30);
+	CHECK(std::abs(turned.x) < kEps);
+	CHECK(turned.y == doctest::Approx(-0.5f));
+	CHECK(turned.z == doctest::Approx(0.8660254f));
+	CHECK(camera::kCockpitFovDeg == 90.0f);
+}
+
 TEST_CASE("pilot chase rig at neutral aim is the walking rig: 30 m behind the mech, pitch atan(12/70)") {
 	const camera::Rig r = camera::chaseRig({0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0.0f);   // yaw 0 looks along -y
 	CHECK(r.eye.x == doctest::Approx(0.0f).epsilon(kEps));
