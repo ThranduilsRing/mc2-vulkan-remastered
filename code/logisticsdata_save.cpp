@@ -1029,6 +1029,14 @@ void	LogisticsData::setMissionCompleted( )
 
 	for ( CObjective* pObjective : Team::home->objectives )
 	{
+		if (pObjective->IsHiddenTrigger() && pObjective->Title() == "MW4 event" && missionInfo->linear().saveExtra &&
+			PlayerFrontEnd::activeModId() == "mw4_campaign") {
+			const auto& name = pObjective->Description();
+			if (pObjective->Status(Team::home->objectives) == OS_SUCCESSFUL)
+				extra.mw4Events.insert(name);
+			else
+				extra.mw4Events.erase(name);
+		}
 		if ( pObjective->Status(Team::home->objectives) == OS_SUCCESSFUL )
 		{
 			const int beforeObjective = observation ? getCBills() : 0;

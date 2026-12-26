@@ -7,6 +7,8 @@
 #include "ablmc2_internal.h"
 #include "abl_script_events.h"
 #include "objective_script_bridge.h"
+#include "logisticsdata.h"
+#include "logisticsmissioninfo.h"
 #include <algorithm>
 #include <iterator>
 #include <span>
@@ -1144,4 +1146,10 @@ void execSetKeepMoving (void) {
 		(static_cast<MoverPtr>(CurObject))->getPilot()->setKeepMoving(setting);
 	}
 	ABLi_pushBoolean(oldSetting);
+}
+
+void execMW4Event (void) {
+	const char* name = ABLi_popCharPtr();
+	const auto* data = LogisticsData::instance;
+	ABLi_pushBoolean(name && data && data->hasCampaignRules() && data->campaignInfo().linear().saveExtra && data->extra.mw4Events.contains(name));
 }
