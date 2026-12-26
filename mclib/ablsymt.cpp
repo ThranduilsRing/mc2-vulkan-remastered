@@ -285,10 +285,12 @@ SymTableNodePtr searchSymTableForString (mc2::czstring name, SymTableNodePtr nod
 	while (nodePtr) {
 		long compareResult = strcmp(name, nodePtr->name);
 		if (compareResult == 0) {
-			if (nodePtr->typePtr)
-				if (nodePtr->typePtr->form == FRM_ARRAY)
-					if (nodePtr->typePtr->info.array.elementTypePtr == CharTypePtr)
-						return(nodePtr);
+			if (nodePtr->typePtr &&
+				nodePtr->typePtr->form == FRM_ARRAY &&
+				nodePtr->typePtr->info.array.elementTypePtr == CharTypePtr &&
+				nodePtr->info &&
+				nodePtr->defn.key == DFN_UNDEFINED)
+				return(nodePtr);
 			nodePtr = nodePtr->right;
 			}
 		else if (compareResult < 0)
