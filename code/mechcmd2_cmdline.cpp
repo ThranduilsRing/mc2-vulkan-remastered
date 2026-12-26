@@ -102,15 +102,15 @@ void ParseCommandLine(mc2::czstring command_line)
 				inViewMode = false;
 				if (argv[i][0] == '"')
 				{
-					strcpy(missionName,&(argv[i][1]));
+					snprintf(missionName, sizeof(missionName), "%s", &(argv[i][1]));
 					bool scanName = true;
 					while (scanName && (i < n_args))
 					{
 						i++;
 						if (i < n_args)
 						{
-							strcat(missionName," ");
-							strcat(missionName,argv[i]);
+							const size_t nameLen = strlen(missionName);
+							snprintf(missionName + nameLen, sizeof(missionName) - nameLen, " %s", argv[i]);
 
 							if (strstr(argv[i],"\"") != nullptr)
 							{
@@ -127,7 +127,7 @@ void ParseCommandLine(mc2::czstring command_line)
 					}
 				}
 				else
-					strcpy(missionName,argv[i]);
+					snprintf(missionName, sizeof(missionName), "%s", argv[i]);
 			}
 		}
 		else if (S_stricmp(argv[i],"-viewer") == 0)
