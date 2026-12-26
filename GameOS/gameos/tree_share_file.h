@@ -7,10 +7,10 @@
 #include <vector>
 #include "../../3rdparty/basisu/zstd/zstd.h"
 
-constexpr uint32_t kShareMagic = 0x33485354u, kShareVersion = 6, kShareBlocks = 128 * 128, kShareChunkCells = 1024 * 1024;
+constexpr uint32_t kShareMagic = 0x33485354u, kShareVersion = 7, kShareBlocks = 128 * 128, kShareChunkCells = 1024 * 1024;
 // Worker thread: read, check the header, zstd-decode, expand to the buffer's words [share bytes][heights][counter][table][pool]. Empty = unusable.
 // File: 7 u32 {magic, version, chunks, key lo, key hi, slots, raw size}, zstd of per chunk x 16384 blocks of 8x8 coarse cells: {mode byte: bits 0-1 coarse
-// (0 all lit, 1 all dark, 2 32 bytes of 4-bit values), bits 2-3 fine 16x16 cells (0 none, 1 lit, 2 dark, 3 128 bytes)}, coarse data, fine data, height byte.
+// (0 all lit, 1 all dark, 2 32 bytes of 4-bit values), bits 2-3 fine 16x16 cells (0 none, 1 lit, 2 dark, 3 64 bytes of 2-bit values)}, coarse data, fine data, height byte.
 inline std::vector<uint32_t> readShare(const std::filesystem::path& path, uint32_t count, uint64_t key, uint64_t capSlots) {
     std::ifstream in(path, std::ios::binary);
     uint32_t h[7]{};
@@ -28,6 +28,7 @@ inline std::vector<uint32_t> readShare(const std::filesystem::path& path, uint32
     const uint8_t* const end = p + raw.size();
     auto put = [](uint32_t* w, uint32_t i, uint32_t v) { w[i >> 2] |= v << (8 * (i & 3)); };
     auto nib = [&](const uint8_t* q, uint32_t i, uint32_t mode) { return mode == 0 ? 255u : mode == 1 ? 0u : ((q[i >> 1] >> (4 * (i & 1))) & 15u) * 17u; };
+    auto two = [&](const uint8_t* q, uint32_t i) { return ((q[i >> 2] >> (2 * (i & 3))) & 3u) * 85u; };
     uint32_t slots = 0;
     for (uint32_t c = 0; c < count; ++c)
         for (uint32_t b = 0; b < kShareBlocks; ++b) {
@@ -37,10 +38,10 @@ inline std::vector<uint32_t> readShare(const std::filesystem::path& path, uint32
             for (uint32_t i = 0; i < 64; ++i) put(out.data() + c * (kShareChunkCells / 4ull), (by * 8 + (i >> 3)) * 1024 + bx * 8 + (i & 7), nib(p, i, cm));
             if (cm == 2) p += 32;
             if (fm != 0) {
-                if (slots >= h[5] || (fm == 3 && end - p < 128)) return {};
+                if (slots >= h[5] || (fm == 3 && end - p < 64)) return {};
                 table[c * kShareBlocks + b] = ++slots;
-                for (uint32_t i = 0; i < 256; ++i) put(pool + (slots - 1) * 64ull, i, fm == 3 ? nib(p, i, 2) : fm == 1 ? 255u : 0u);
-                if (fm == 3) p += 128;
+                for (uint32_t i = 0; i < 256; ++i) put(pool + (slots - 1) * 64ull, i, fm == 3 ? two(p, i) : fm == 1 ? 255u : 0u);
+                if (fm == 3) p += 64;
             }
             if (p >= end) return {};
             heights[c * (kShareBlocks / 4) + (b >> 2)] |= static_cast<uint32_t>(*p++) << (8 * (b & 3));
