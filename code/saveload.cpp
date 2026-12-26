@@ -201,7 +201,7 @@ void Mission::save (mc2::czstring saveFileName)
 	const std::string tmpName = std::string(saveFile.getFilename()) + ".fti";
 	FitIniFile tempFile;
 	const auto ftiBytes = mc2::writeIntermediate( tmpName,
-		[&] { return NO_ERR == tempFile.open(tmpName.c_str(), CREATE, 50, true); },
+		[&] { return NO_ERR == tempFile.createWithCase(tmpName.c_str()); },
 		[&] {
 	if (eye)
 		eye->save( &tempFile );
@@ -309,7 +309,7 @@ void Mission::save (mc2::czstring saveFileName)
 	// saveStaged keeps the previous save instead of embedding a career-less FIT.
 	long logisticsResult = 0;
 	const auto logBytes = mc2::writeIntermediate( tmpName,
-		[&] { return NO_ERR == tmpSaveFile.open(tmpName.c_str(), CREATE, 50, true); },
+		[&] { return NO_ERR == tmpSaveFile.createWithCase(tmpName.c_str()); },
 		[&] { mc2::rules::g_savingMission = true; logisticsResult = LogisticsData::instance->save(tmpSaveFile); mc2::rules::g_savingMission = false; },
 		[&] { tmpSaveFile.close(); return !tmpSaveFile.writeFailed() && logisticsResult == 0; } );
 	if ( !logBytes )
