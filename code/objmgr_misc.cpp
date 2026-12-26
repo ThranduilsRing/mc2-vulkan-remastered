@@ -287,10 +287,10 @@ long GameObjectManager::buildCollidableList (void)
 	for (long i = 0; i < numMechs; i++)
 		collidableList[curIndex++] = mechs[i];
 
-	for (int i = 0; i < numVehicles; i++)
+	for (long i = 0; i < numVehicles; i++)
 		collidableList[curIndex++] = vehicles[i];
 
-	for (int i = 0; i < numElementals; i++)
+	for (long i = 0; i < numElementals; i++)
 		collidableList[curIndex++] = reinterpret_cast<GameObjectPtr>(elementals[i]);
 
 	for (int i=0;i<numTurrets;i++)
@@ -373,7 +373,7 @@ void GameObjectManager::updateCaptureList (void) {
 
 	for (auto & numCapture : numCaptures)
 		numCapture = 0;
-	for (int i = 0; i < getNumMovers(); i++) {
+	for (long i = 0; i < getNumMovers(); ++i) {
 		MoverPtr mover = getMover(i);
 		if (mover->isDisabled())
 			continue;

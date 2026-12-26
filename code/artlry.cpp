@@ -711,8 +711,8 @@ void Artillery::handleStaticCollision (void)
 	{
 		//-----------------------------------------------------
 		// What is our block and vertex number?
-		int blockNumber = 0;
-		int vertexNumber = 0;
+		int blockNumber{};
+		int vertexNumber{};
 		
 		getBlockAndVertexNumber(blockNumber,vertexNumber);
 
@@ -722,17 +722,17 @@ void Artillery::handleStaticCollision (void)
 		//-------------------------------------------------------
 		// MUST figure out radius to set off mines in CELLS now.
 		// -fs
-		int startCellRow = CellRow - 4;
-		int startCellCol = CellCol - 4;
+		const int startCellRow = CellRow - 4;
+		const int startCellCol = CellCol - 4;
 			
 		int i=0;
 		for (i = startCellRow; i < startCellRow + 9; i++) 
 		{
-			for (int j = startCellCol; j < startCellCol + 9; j++) 
+			for (int j = startCellCol; j < startCellCol + 9; ++j)
 			{
 				if (GameMap->inBounds(i,j)) 
 				{
-					int mineResult = 0;
+					int mineResult{};
 					mineResult = GameMap->getMine(i,j);
 					
 					if (mineResult == 1)
@@ -766,9 +766,9 @@ void Artillery::handleStaticCollision (void)
 		// We must now move out into other tiles for the artillery strike to work.
 		// Remember, Its pretty big!
 		// Just grab the nine vertices around this one.  Problems arise when on Block border.  Handle it.
-		int topLeftBlockNumber = blockNumber - Terrain::blocksMapSide - 1;
-		int currentBlockNumber = topLeftBlockNumber;
-		int totalBlocks = Terrain::blocksMapSide * Terrain::blocksMapSide;
+		long topLeftBlockNumber = blockNumber - Terrain::blocksMapSide - 1;
+		long currentBlockNumber = topLeftBlockNumber;
+		long totalBlocks = Terrain::blocksMapSide * Terrain::blocksMapSide;
 
 		for (i = 0; i < 3; i++) 
 		{
@@ -776,8 +776,8 @@ void Artillery::handleStaticCollision (void)
 			{
 				if ((currentBlockNumber >= 0) && (currentBlockNumber < totalBlocks))
 				{
-					int numObjectsInBlock = ObjectManager->getObjBlockNumObjects(currentBlockNumber);
-					for (int objIndex = 0; objIndex < numObjectsInBlock; objIndex++) 
+					long numObjects = ObjectManager->getObjBlockNumObjects(currentBlockNumber);
+					for (long objIndex = 0; objIndex < numObjects; objIndex++)
 					{
 						GameObjectPtr obj = ObjectManager->getObjBlockObject(currentBlockNumber, objIndex);
 						if (!obj)
@@ -1127,10 +1127,10 @@ bool Artillery::recalcBounds (CameraPtr myEye)
 	
 			if (((screenPos.x >= 0) && (screenPos.y >= 0) &&
 				(screenPos.x <= eye->getScreenResX()) &&
-				(screenPos.y <= eye->getScreenResY())) 
+				(eye->getScreenResY() >= screenPos.y))
 				|| (((iFaceScreen.x >= 0) && (iFaceScreen.y >= 0) &&
 				(iFaceScreen.x <= eye->getScreenResX()) &&
-				(iFaceScreen.y <= eye->getScreenResY()))))
+				(eye->getScreenResY() >= iFaceScreen.y))))
 			{
 				inView = true;
 			}
@@ -1466,7 +1466,7 @@ void Artillery::init (bool create, ObjectTypePtr _type)
 			long appearanceType = (BLDG_TYPE << 24);
 		
 			AppearanceTypePtr buildingAppearanceType = nullptr;
-			if (!appearName[0])
+			if (appearName[0] == '\0')
 			{
 				//------------------------------------------------------
 				// LOAD a dummy appearance until real ones are available
@@ -1535,7 +1535,7 @@ void Artillery::init (bool create, ObjectTypePtr _type)
 			long appearanceType = (BLDG_TYPE << 24);
 		
 			AppearanceTypePtr buildingAppearanceType = nullptr;
-			if (!appearName[0])
+			if (appearName[0] == '\0')
 			{
 				//------------------------------------------------------
 				// LOAD a dummy appearance until real ones are available
@@ -1604,7 +1604,7 @@ void Artillery::init (bool create, ObjectTypePtr _type)
 			long appearanceType = (BLDG_TYPE << 24);
 		
 			AppearanceTypePtr buildingAppearanceType = nullptr;
-			if (!appearName[0])
+			if (appearName[0] == '\0')
 			{
 				//------------------------------------------------------
 				// LOAD a dummy appearance until real ones are available

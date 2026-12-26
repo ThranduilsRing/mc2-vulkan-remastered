@@ -106,9 +106,7 @@
 
 #include"mpparameterscreen.h"
 
-//sebi: commented include
 //#ifndef VERSION_H
-//#include"version.h"
 //#endif
 
 #include "../res/strings.res.h"

@@ -210,7 +210,7 @@ int buildFromList(const Settings& settings, bool deflate) {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 2) {
+    if (argc <= 1) {
         showUsage(argv[0]);
         return 1;
     }

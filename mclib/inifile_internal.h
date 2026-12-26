@@ -16,14 +16,11 @@
 #include<stdio.h>
 #include<stdlib.h>
 #include<math.h>
-//#include<string.h>
 #include"platform_str.h"
 #include<ctype.h>
 
 #include"err.h"
 
-// sebi:
-//#ifndef _MBCS
 #include<gameos.hpp>
 
 #undef isspace		//Macro Chokes under Intel Compiler!!

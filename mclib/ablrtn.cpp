@@ -539,7 +539,7 @@ profile = true;
 		auto bFile = std::make_unique<ABLFile>();
 		bFile->open("ablFile.txt");
 		bFile->readString(s);
-		int32_t val = bFile->readInt();
+		bFile->readInt();
 		bFile->close();
 	}
 #endif
