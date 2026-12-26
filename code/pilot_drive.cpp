@@ -111,7 +111,8 @@ struct Session {
 	camera::Arm camArm;                          // last chase eye placement: distance from the slot, pulled in, still blocked (proof trace)
 	glm::vec3 camEye;                            // the placed chase eye (world units), for the proof trace
 	float liftSmooth = 0.0f;                    // chase camera rise over a jump (world units), eased
-	float zoom = 1.0f;                          // the wheel's multiplier on the size-scaled chase rig (render only, not journaled)
+	float zoom = 1.0f;
+	int pendingWheel = 0;
 	float armEased = -1.0f;                     // the chase arm length as drawn (eased toward the swept one); <0 = restart from the swept one
 	float torsoLimitDeg = 0.0f;
 	BattleMech* relMech = nullptr;   // the mech just handed back: its first ticks under AI are logged
@@ -903,6 +904,10 @@ void sampleFrameInput() {
 	mk.w = userInput->getKeyDown(KEY_W); mk.a = userInput->getKeyDown(KEY_A); mk.s = userInput->getKeyDown(KEY_S);
 	mk.d = userInput->getKeyDown(KEY_D); mk.x = userInput->getKeyDown(KEY_X) || userInput->getKeyDown(KEY_BACK);   // Backspace is a second full-stop key (journaled with X)
 	mk.shift = userInput->shift();
+	if (g.mech && g.view == View::Chase) {
+		const int wheel = static_cast<int>(userInput->getMouseWheelDelta());
+		g.pendingWheel = std::clamp(g.pendingWheel + (wheel > 0) - (wheel < 0), -15, 15);
+	}
 	Input in = inputFromMoveKeys(mk);
 	in.twistKey = axis(userInput->getKeyDown(KEY_Q), userInput->getKeyDown(KEY_E));
 	// Mouse: RELATIVE movement since the last frame, accumulated until a sim tick consumes it (a pointer parked at an edge, or one
@@ -1011,7 +1016,7 @@ void possess(BattleMech* m) {
 		g.heatMilli = h.heatMilli; g.shutdown = h.shutdown;
 	}
 	g.camValid = false; g.armEased = -1.0f;
-	{ const int pc = std::clamp(mc2::options::current().pilotCamera, 0, 2); g.view = pc == 2 ? View::Cockpit : View::Chase; g.shoulder = pc == 1; g.shoulderSide = 1.0f; }   // the option picks the first view
+	{ const int pc = g.cur.camera ? g.cur.camera - 1 : std::clamp(mc2::options::current().pilotCamera, 0, 2); g.view = pc == 2 ? View::Cockpit : View::Chase; g.shoulder = pc == 1; g.shoulderSide = 1.0f; }   // the option picks the first view
 	logHuts();
 	logLanceOrders("possess", m);
 	mc2::fmt::print_out("[PILOT v1] tick={} event=possess early={} part={} jets={} canRun={} maxMps={:.2f} walkMps={:.2f} runMps={:.2f} wupm={:.2f}\n", g.tick, (mc2::overlap::onSimWorker() && !s_hudLive) ? 1 : 0, m->getPartId(), m->canJump() ? 1 : 0, m->canRun() ? 1 : 0, m->calcMaxSpeed(),
@@ -1049,6 +1054,9 @@ void simTickBegin() {
 		const bool prevMouseJ = g.mouseJournaled, prevInvertJ = g.invertJournaled;
 		TickInput t;
 		t.held = g.held; t.mouseAccX = g.mouseAccX; t.mouseAccY = g.mouseAccY; t.toggle = g.wantToggle; t.view = g.wantView; t.sw = g.wantSwitch;
+		t.wheel = g.pendingWheel;
+		g.pendingWheel = 0;
+		if (t.toggle || t.sw) t.camera = 1 + std::clamp(mc2::options::current().pilotCamera, 0, 2);
 		t.wops = (g.mech && g.view != View::Tactical) ? g.pendingOps : 0u;   // weapon edits only count while a pilot view is up
 		if (pilotOnly() && g.mech && g.tick == g.possessTick + 1) t.wops |= kOpLanceFollow;   // the lance follows from the start; journaled like the key
 		g.pendingOps = 0;
@@ -1075,6 +1083,8 @@ void simTickBegin() {
 			else { g.assistJournaled = prevAssistJ; g.steerJournaled = prevSteerJ; g.sensJournaled = prevSensJ; g.mouseJournaled = prevMouseJ; g.invertJournaled = prevInvertJ; }   // settings-only: no row; the settings ride the first gameplay row
 		}
 		g.cur = t;
+		for (int i = 0; i < std::abs(t.wheel); ++i)
+			g.zoom = std::clamp(g.zoom * (t.wheel > 0 ? 1.1f : 1.0f / 1.1f), camera::kZoomMin, camera::kZoomMax);
 		if (t.steer) { g.steerMode = std::clamp(t.steer - 1, 0, 1); mc2::fmt::print_out("[PILOT v1] tick={} event=steer mode={}\n", g.tick, g.steerMode); }
 		if (t.mouseSet && mc2::replay::playing()) { g.mouseSens = t.mouseSens; g.invertY = t.invertY; g.mouseFromJournal = true; }
 		if (t.assist) { g.assistMode = clampAimAssist(t.assist - 1); mc2::fmt::print_out("[PILOT v1] tick={} event=assist mode={}\n", g.tick, g.assistMode); }
@@ -1384,7 +1394,10 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 	c.torsoYawLimitDeg = torsoLimit;
 	c.torsoYawRateDegPerSec = torsoRate;
 	c.canRun = canRun;
-	c.aimPitchDownDeg = g.view == View::Cockpit ? 35.0f : 45.0f;   // the chase rig gets a bit more downward aim
+	if (g.view == View::Chase) {
+		c.aimPitchUpDeg = camera::kNeutralPitchDeg - camera::kPitchMinDeg;
+		c.aimPitchDownDeg = camera::kPitchMaxDeg - camera::kNeutralPitchDeg;
+	}
 	g.torsoLimitDeg = torsoLimit;
 	g.state.torsoDeg = torsoDeg;   // the model's own torso angle is the truth; the core integrates from it
 	Input in = g.cur.held;
@@ -1541,11 +1554,11 @@ void updateCamera(GameCamera& cam) {
 	gos::visual_capture::gameOwnsCamera = g.mech && g.view != View::Tactical;
 	g_pilotLiftJumpCull = g.mech && g.view != View::Tactical;
 	g_pilotJumpFlameScale = (g.mech && g.view != View::Tactical) ? 0.7f : 1.0f;   // owner: the jet flame "a tad smaller" in the pilot views; the tactical view keeps the stock size
-	{   // the pilot views look up to 45 deg above the horizon; the stock tactical camera stops at its own limit, restored on leaving
+	{   // the pilot views look almost vertically above the horizon; the stock tactical camera stops at its own limit, restored on leaving
 		static float s_stockMinPersp = Camera::MIN_PERSPECTIVE;
 		static bool s_widened = false;
 		const bool want = g.mech && g.view != View::Tactical;
-		if (want && !s_widened) { s_stockMinPersp = Camera::MIN_PERSPECTIVE; Camera::MIN_PERSPECTIVE = std::min(Camera::MIN_PERSPECTIVE, -50.0f); s_widened = true; }
+		if (want && !s_widened) { s_stockMinPersp = Camera::MIN_PERSPECTIVE; Camera::MIN_PERSPECTIVE = std::min(Camera::MIN_PERSPECTIVE, camera::kPitchMinDeg); s_widened = true; }
 		else if (!want && s_widened) { Camera::MIN_PERSPECTIVE = s_stockMinPersp; s_widened = false; }
 	}
 	const bool tacticalView = !g.mech || g.view == View::Tactical;
@@ -1605,10 +1618,6 @@ void updateCamera(GameCamera& cam) {
 		// while a building or a tree stands between, never nearer than the minimum distance (no near-plane clipping through the mech).
 		// A bigger mech is framed like a stock medium: the whole rig (arm, framing height, shoulder) scales with the model's bounding radius.
 		const float radiusM = g.mech->getAppearance() ? g.mech->getAppearance()->getRadius() / wupm : 0.0f;
-		{
-			const int wheel = userInput ? static_cast<int>(userInput->getMouseWheelDelta()) : 0;   // > 0 = toward the user = out
-			if (wheel) g.zoom = std::clamp(g.zoom * (wheel > 0 ? 1.1f : 1.0f / 1.1f), camera::kZoomMin, camera::kZoomMax);
-		}
 		const float size = camera::sizeScale(radiusM) * g.zoom;
 		const camera::Rig rig = camera::chaseRig({mp.x / wupm, mp.y / wupm, mp.z / wupm}, g.camYaw, g.state.aimPitchDeg, std::max(0.0f, g.liftSmooth) / wupm, g.shoulder ? kShoulderMeters * g.shoulderSide : 0.0f, size);
 		const std::vector<camera::Blocker> blockers = chaseBlockers(rig.slot, wupm, camera::kArmLengthM * size, g.mech);

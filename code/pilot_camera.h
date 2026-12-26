@@ -28,8 +28,8 @@ constexpr float kChaseEyeM = 12.0f;        // eye height at neutral aim; with a 
 constexpr float kAnchorHeightM = 7.77f;     // the framing point beside the cockpit: the walking rig's view axis passed this high over the mech's foot (13.6 m eye lifted by the engine, aimed 40 m ahead)
 constexpr float kArmLengthM = 30.4376f;    // eye to anchor along the view axis (30 / cos(9.7276 deg))
 constexpr float kNeutralPitchDeg = 9.7276f;
-constexpr float kPitchMinDeg = -25.0f;     // camera pitch range (deg below horizontal): 25 deg up ...
-constexpr float kPitchMaxDeg = 50.0f;      // ... to 50 deg down, short of any top-down view
+constexpr float kPitchMinDeg = -89.9f;    // keep yaw defined directly under a flyer
+constexpr float kPitchMaxDeg = 50.0f;      // explicit downward aim only, short of a top-down view
 constexpr float kFocusAheadM = 71.0345f;    // sqrt(70^2 + 12^2): the walking rig's eye-to-focus distance, kept as the engine's camera range so its scale factor does not move with the arm
 constexpr float kMinEyeDistanceM = 8.0f;   // spring arm minimum: the eye stays clear of the own mech and its near plane
 constexpr float kEyeMarginM = 1.5f;        // the eye stops this far short of a blocker
@@ -52,7 +52,7 @@ inline Rig chaseRig(Vec3 ground, float yawDeg, float aimPitchDeg, float liftM, f
 	const float y = rad(yawDeg), cp = std::cos(p);
 	Rig r;
 	r.forward = Vec3{std::sin(y) * cp, -std::cos(y) * cp, -std::sin(p)};
-	r.pitchDeg = deg(p);
+	r.pitchDeg = clampf(kNeutralPitchDeg - aimPitchDeg, kPitchMinDeg, kPitchMaxDeg);
 	r.yawDeg = yawDeg;
 	r.slot = Vec3{ground.x, ground.y, ground.z + kAnchorHeightM * size + liftM};
 	r.anchor = add(r.slot, Vec3{-std::cos(y) * shoulderM * size, -std::sin(y) * shoulderM * size, 0.0f});

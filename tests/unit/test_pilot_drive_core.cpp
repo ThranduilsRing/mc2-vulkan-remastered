@@ -1,6 +1,8 @@
 // Trigger paths: code/pilot_drive_core.h, code/pilot_journal.h.
 #include "pilot_drive_core.h"
 #include "pilot_journal.h"
+#include "pilot_camera.h"
+#include "Gates/pilot_mouse.h"
 #include "pilot_hud_layout.h"
 #include "vehicle_crush.h"
 #include "doctest.h"
@@ -162,12 +164,15 @@ TEST_CASE("pilot Mouse steering: aim heading stays put while the legs turn, unti
 	CHECK(legs + t.torsoDeg > 0.0f);                // the aim heading now moves with the legs
 }
 
-TEST_CASE("pilot aim pitch follows the pointer within its limit") {
-	State s; Chassis c; Input in; in.mouseY = 0.5f; step(s, in, c, kDt);
-	CHECK(s.aimPitchDeg == doctest::Approx(22.5f));
-	in.mouseY = 9.0f; step(s, in, c, kDt); CHECK(s.aimPitchDeg == doctest::Approx(45.0f));   // up to +45
-	in.mouseY = -9.0f; step(s, in, c, kDt); CHECK(s.aimPitchDeg == doctest::Approx(-35.0f));   // down to -35 in the cockpit
-	c.aimPitchDownDeg = 45.0f; step(s, in, c, kDt); CHECK(s.aimPitchDeg == doctest::Approx(-45.0f));   // chase looks further down
+TEST_CASE("pilot pitch has fine control near level and reaches near-vertical aircraft and low targets") {
+	State s; Chassis c; Input in;
+	in.mouseY = 0.1f; step(s, in, c, kDt);
+	CHECK(s.aimPitchDeg < 6.0f);
+	in.mouseY = 9.0f; step(s, in, c, kDt);
+	CHECK(s.aimPitchDeg >= 89.8f);
+	CHECK(s.aimPitchDeg < 90.0f);
+	in.mouseY = -9.0f; step(s, in, c, kDt);
+	CHECK(s.aimPitchDeg <= -60.0f);
 }
 
 TEST_CASE("pilot step is deterministic") {
@@ -851,5 +856,42 @@ TEST_CASE("MW4 display layout: no two panels overlap and all stay inside the win
 					CHECK_MESSAGE((r[i]->x + r[i]->w <= r[j]->x || r[j]->x + r[j]->w <= r[i]->x || r[i]->y + r[i]->h <= r[j]->y || r[j]->y + r[j]->h <= r[i]->y), "panels ", i, " and ", j, " overlap at ", s.w, "x", s.h, " rows ", rows);
 			}
 		}
+	}
+}
+
+TEST_CASE("pilot zoom and initial camera replay alongside mouse settings and legacy rows") {
+	for (int wheel : {-15, -1, 0, 1, 15}) {
+		TickInput row;
+		row.wheel = wheel;
+		CHECK(journalWorthy(row, true) == (wheel != 0));
+		row.toggle = true; row.camera = 3; row.mouseSet = true; row.mouseSens = 2.0f; row.invertY = true;
+		const auto replay = decodeTick(encodeTick(row));
+		REQUIRE(replay);
+		CHECK(replay->wheel == wheel);
+		CHECK(replay->camera == 3);
+		CHECK(replay->invertY);
+		CHECK(replay->mouseSens == 2.0f);
+	}
+	const auto old = decodeTick("10 0 0 0 0 0 0");
+	REQUIRE(old);
+	CHECK(old->camera == 0);
+	CHECK(old->wheel == 0);
+}
+
+TEST_CASE("pilot half-window of accumulated travel reaches both chase stops without dead travel") {
+	Chassis c;
+	c.aimPitchUpDeg = camera::kNeutralPitchDeg - camera::kPitchMinDeg;
+	c.aimPitchDownDeg = camera::kPitchMaxDeg - camera::kNeutralPitchDeg;
+	for (float sign : {-1.0f, 1.0f}) {
+		State s; Input in;
+		float prev = camera::kNeutralPitchDeg;
+		for (int i = 0; i < 10; ++i) {
+			in.mouseY -= sign * 0.05f * mouse::pitchGain(1.0f, false);
+			step(s, in, c, kDt);
+			const float pitch = camera::chaseRig({}, 0, s.aimPitchDeg, 0, 0).pitchDeg;
+			CHECK((pitch - prev) * sign > 0.0f);
+			prev = pitch;
+		}
+		CHECK(prev == doctest::Approx(sign < 0 ? camera::kPitchMinDeg : camera::kPitchMaxDeg));
 	}
 }
