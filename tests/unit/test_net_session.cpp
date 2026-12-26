@@ -400,6 +400,9 @@ TEST_CASE("net 963 the host says which visitor it refused, keeps listening and f
 TEST_CASE("net host terrain, sight and script profile survive the hello with or without data transfer") {
     net::Identity host{{}, {}, "mc2_01", 7}, guest = host, seen;
     host.cpuPhongRetire = host.realLos = host.aoeStyle = false;
+    host.cameraView = 0; host.cameraFov = 45;
+    auto invalid = host; invalid.cameraFov = 91;
+    CHECK_FALSE(net::checkHello(net::hello(invalid), guest).empty());
     for (bool sync : {true, false}) {
         host.syncData = guest.syncData = sync;
         CHECK(net::checkHello(net::hello(host), guest, &seen).empty());
@@ -576,7 +579,7 @@ TEST_CASE("net session handshake accepts only identical protocol/executable/cont
     wrong.resize(8); wrong[4] = 13; // older layout: the header alone explains the refusal
     CHECK(net::checkHello(wrong, id) == olderHost);
     CHECK(packet[0] == 'M'); CHECK(packet[1] == '2');
-    CHECK(packet[packet.size() - 20] == 0x39); // seed precedes sync capability, match rules and component count
+    CHECK(packet[packet.size() - 28] == 0x39); // seed precedes sync capability, match rules and component count
 }
 
 TEST_CASE("net session rejects changed heat profile content without data sync") {

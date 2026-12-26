@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "net/lockstep.h"
 #include "net/runtime.h"
+#include "net/script_view.h"
 #include "sim_tick_clock.h"
 #include <fstream>
 #include <sstream>
@@ -449,4 +450,19 @@ TEST_CASE("net ownership follows the resolved watch ID even for a runtime recipi
     CHECK_FALSE(net::owns(alias, 0)); CHECK(net::owns(alias, 1));
     CHECK(net::unitSlot(73) == 0); // a genuine reinforcement
     net::setRoster({}, {});
+}
+
+TEST_CASE("net ABL camera advances scripted goals only at fixed ticks") {
+    net::ScriptCamera camera;
+    camera.position.set({2, 3, 4});
+    camera.position.moveTo({6, 7, 8}, 2 * sim::kTickSecondsF);
+    camera.zoom.set(45);
+    camera.tick();
+    CHECK(camera.position.value.x == 4);
+    CHECK(camera.position.goal.x == 6);
+    camera.tick();
+    CHECK(camera.position.value.x == 6);
+    CHECK(camera.zoom.value == 45);
+    camera = {};
+    CHECK(camera.position.value.x == 0);
 }

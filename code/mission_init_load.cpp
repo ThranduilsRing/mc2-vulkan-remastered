@@ -13,6 +13,8 @@
 // terrain objects, commanders, the HUD and the geometry finalize. The first half and the orchestrator are in mission_init.cpp.
 #include "mission_internal.h"
 #include "net/runtime.h"
+#include "net/script_view.h"
+#include "Gates/match_settings.h"
 #include "../mclib/script_music.h"
 #include "missiongui.h"
 #include "objective_script_bridge.h"
@@ -982,6 +984,13 @@ void Mission::initWeatherCamera(MissionInitFrame& f) {
 	result = eye->init(missionFile);
 	gosASSERT(result == NO_ERR);
 
+	// Camera::init just read the mission FIT position and rotation. No input yet.
+	if (const auto& rules = mc2::options::matchSettings) {
+		auto& camera = mc2::net::scriptCamera;
+		camera.position.set(eye->getPosition());
+		camera.rotation.set(eye->getRotation());
+		camera.zoom.set(Camera::effectiveFov(rules->cameraView, rules->cameraFov));
+	}
 	Camera::resetMovieModeForMissionLoad();
 
 	loadProgress = 99.0;

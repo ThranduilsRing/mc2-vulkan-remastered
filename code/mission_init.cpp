@@ -8,6 +8,7 @@
 #include "mission_internal.h"
 #include "command_replay.h"
 #include "net/runtime.h"
+#include "net/script_view.h"
 #include "match_keys.h"
 #include "Gates/render_options.h"
 #include "Gates/sim_speed_memory.h"
@@ -124,6 +125,7 @@ void Mission::initPrologue(MissionInitFrame& f) {
         // Logistics may already have loaded the local component table. The mission
         // must reload it from the verified match cache before any unit is spawned.
         if (mc2::net::active()) {
+            mc2::net::scriptCamera = {};
             beginMatchScriptValues();
             MasterComponent::freeMasterList();
         }

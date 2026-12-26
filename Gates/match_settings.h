@@ -8,6 +8,8 @@ namespace mc2::options {
 struct MatchSettings {
     long difficulty;
     bool unlimitedAmmo, cpuPhongRetire, realLos, aoeStyle;
+    int cameraView;
+    float cameraFov;
 };
 inline std::optional<MatchSettings> matchSettings;
 

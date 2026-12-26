@@ -47,6 +47,8 @@ Identity localIdentity(const save::Digest& code, std::string_view mission) {
     identity.roster = rosterTargetCount;
     identity.difficulty = static_cast<std::uint32_t>(std::clamp<long>(mc2::options::runtimePreferences().GameDifficulty, 0, maxDifficulty));
     identity.unlimitedAmmo = mc2::options::runtimePreferences().useUnlimitedAmmo ? 1u : 0u;
+    identity.cameraView = static_cast<std::uint32_t>(mc2::options::current().cameraView);
+    identity.cameraFov = mc2::options::current().cameraFov;
     identity.cpuPhongRetire = mc2::options::current().cpuPhongRetire;
     identity.aoeStyle = mc2::options::runtimePreferences().useLeftRightMouseProfile;
 #ifndef MC2_NET_RUNTIME_TESTS
@@ -70,10 +72,13 @@ void applyMatchSettings(Identity& own, const std::optional<Identity>& peer) {
         own.cpuPhongRetire = peer->cpuPhongRetire;
         own.realLos = peer->realLos;
         own.aoeStyle = peer->aoeStyle;
+        own.cameraView = peer->cameraView;
+        own.cameraFov = peer->cameraFov;
     }
-    if (!validMatchSettings(own.difficulty, own.unlimitedAmmo)) fail("MP match settings out of range");
+    if (!own.validCamera() || !validMatchSettings(own.difficulty, own.unlimitedAmmo)) fail("MP match settings out of range");
     mc2::options::matchSettings = mc2::options::MatchSettings{static_cast<long>(own.difficulty),
-        own.unlimitedAmmo != 0, own.cpuPhongRetire, own.realLos, own.aoeStyle};
+        own.unlimitedAmmo != 0, own.cpuPhongRetire, own.realLos, own.aoeStyle,
+        static_cast<int>(own.cameraView), own.cameraFov};
 }
 bool explicitUserDirectory = false, ownsUserDirectory = false;
 std::filesystem::path previousUserDirectory;
@@ -962,7 +967,8 @@ bool prepareTick(bool due) {
             // This second hello echoes the rules both peers used for loading.
             if (peer.difficulty != missionIdentity.difficulty || peer.unlimitedAmmo != missionIdentity.unlimitedAmmo ||
                 peer.cpuPhongRetire != missionIdentity.cpuPhongRetire || peer.realLos != missionIdentity.realLos ||
-                peer.aoeStyle != missionIdentity.aoeStyle) fail("MP match rules changed during loading");
+                peer.aoeStyle != missionIdentity.aoeStyle || peer.cameraView != missionIdentity.cameraView ||
+                peer.cameraFov != missionIdentity.cameraFov) fail("MP match rules changed during loading");
             missionHandshakePending = false;
         } else {
             if (!gate) {

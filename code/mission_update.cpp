@@ -6,6 +6,7 @@
 #include "command_replay.h"
 #include "pilot_drive.h"
 #include "net/runtime.h"
+#include "net/script_view.h"
 #include "match_keys.h"
 #include "mission_results_gate.h"
 // Mission: the per-frame Mission::update with its MC2_MISSION_SPLIT timing, mover bridge, soak hooks and coherence audit.
@@ -1247,6 +1248,7 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 		orderTickCompletion.emplace(*this);
 		turn++;
 		worldOrderTick.emplace(turn);
+		if (mc2::net::active()) mc2::net::scriptCamera.tick();
 
 		ObjectManager->beginMoverLosEpoch();
 

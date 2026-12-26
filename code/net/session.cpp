@@ -42,7 +42,8 @@ void fields(save::Archive& a, Identity& id) {
     std::vector<std::uint8_t> name(id.mission.begin(), id.mission.end());
     a.sequence(name, 128);
     if (a.reading()) id.mission.assign(name.begin(), name.end());
-    a(id.roster, id.seed, id.syncData, id.difficulty, id.unlimitedAmmo, id.cpuPhongRetire, id.realLos, id.aoeStyle);
+    a(id.roster, id.seed, id.syncData, id.difficulty, id.unlimitedAmmo, id.cpuPhongRetire, id.realLos, id.aoeStyle,
+      id.cameraView, id.cameraFov);
     a.sequence(id.components, 256, [](save::Archive& archive, Identity::Component& component) {
         std::vector<std::uint8_t> name(component.name.begin(), component.name.end());
         archive.sequence(name, 128);
@@ -101,7 +102,7 @@ std::string checkHello(std::span<const std::uint8_t> packet, const Identity& loc
     if (version != ownVersion) return versionsDiffer(ownVersion, version);
     fields(a, remote);
     if (!a.finish() || remote.mission.empty()) return "malformed handshake";
-    if (!validMatchSettings(remote.difficulty, remote.unlimitedAmmo)) return "malformed handshake (match settings)";
+    if (!remote.validCamera() || !validMatchSettings(remote.difficulty, remote.unlimitedAmmo)) return "malformed handshake (match settings)";
     if (remote.executable != local.executable) return std::string(buildMismatch) + "; install a compatible simulation build";
     if (remote.syncData != local.syncData) return "simulation data sync capability mismatch";
     if (!local.syncData && remote.content != local.content) {

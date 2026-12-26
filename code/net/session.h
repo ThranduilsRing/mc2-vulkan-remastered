@@ -87,6 +87,9 @@ struct Identity {
     // Host values for this match only. The mouse profile is for script queries, never local input.
     std::uint32_t difficulty = 1, unlimitedAmmo = 1;
     bool cpuPhongRetire = true, realLos = true, aoeStyle = true;
+    std::uint32_t cameraView = 2;
+    float cameraFov = 0.0f; // zero selects the preset lens, for ABL only
+    bool validCamera() const { return cameraView <= 2 && cameraFov >= 0 && cameraFov <= 90; }
     bool operator==(const Identity&) const = default;
 };
 save::Bytes hello(const Identity& identity, std::uint32_t version = protocolVersion);
