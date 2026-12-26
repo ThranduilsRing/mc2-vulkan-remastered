@@ -742,26 +742,27 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 		aseScan = strstr(aseScan,ASE_HELP_OBJECT);
 		while (aseScan != nullptr)
 		{
+			// The name cursor is separate: it can already sit near NUL, so the next helper is searched from the marker.
+			char *helperStart = aseScan;
+
 			//--------------------------------------------------------
 			// Check if NodeName is handle_ or WORLD.  These are bad!
 			// Do not count them!
-			aseScan = strstr(aseScan,ASE_NODE_NAME);
-			if (!aseScan) { mslAssetLoadEvent("parse_fail", "ase", "no_node_name", fileName); return(-1); }								//Node must have a NAME, right?
-			aseScan += strlen(ASE_NODE_NAME);
-			if (*aseScan)
-				aseScan++;
-	
+			char *nameScan = strstr(helperStart,ASE_NODE_NAME);
+			if (!nameScan) { mslAssetLoadEvent("parse_fail", "ase", "no_node_name", fileName); return(-1); }								//Node must have a NAME, right?
+			nameScan += strlen(ASE_NODE_NAME);
+			if (*nameScan)
+				nameScan++;
+
 			char chkWord[512];
-			GetWordData(aseScan,chkWord);
-	
+			GetWordData(nameScan,chkWord);
+
 			if (strstr(chkWord,"handle_") == nullptr && strstr(chkWord,"World") == nullptr)
 			{
 				numTG_TypeShapes++;
 			}
-	
-			aseScan += strlen(ASE_HELP_OBJECT);
-			if (*aseScan)
-				aseScan++;
+
+			aseScan = helperStart + strlen(ASE_HELP_OBJECT);
 			aseScan = strstr(aseScan,ASE_HELP_OBJECT);
 		}
 	
@@ -783,7 +784,10 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 			// We now make the "top" the start of each HELPEROBJECT!
 			// DO NOT LOAD handle_ helpers and WORLD halpers.
 			// Decrement number of shapes accordingly.
-			char *aseEnd = aseScan + strlen(ASE_HELP_OBJECT)+1;
+			char *helperStart = aseScan;
+			char *aseEnd = helperStart + strlen(ASE_HELP_OBJECT);
+			if (*aseEnd)
+				aseEnd++;
 			aseEnd = strstr(aseEnd,ASE_HELP_OBJECT);
 	
 			if (aseEnd)
@@ -795,14 +799,14 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 				//--------------------------------------------------------
 				// Check if NodeName is handle_ or WORLD.  These are bad!
 				// Do not count them!
-				aseScan = strstr(aseScan,ASE_NODE_NAME);
-				if (!aseScan) { mslAssetLoadEvent("parse_fail", "ase", "no_node_name", fileName); free(aseData); return(-1); }								//Node must have a NAME, right?
-				aseScan += strlen(ASE_NODE_NAME);
-				if (*aseScan)
-					aseScan++;
+				char *nameScan = strstr(helperStart,ASE_NODE_NAME);
+				if (!nameScan) { mslAssetLoadEvent("parse_fail", "ase", "no_node_name", fileName); free(aseData); return(-1); }								//Node must have a NAME, right?
+				nameScan += strlen(ASE_NODE_NAME);
+				if (*nameScan)
+					nameScan++;
 	
 				char chkWord[512];
-				GetWordData(aseScan,chkWord);
+				GetWordData(nameScan,chkWord);
 	
 				//-------------------------------------------------------------------
 				// Is this a forbidden helper object?
@@ -852,7 +856,7 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 				}
 			}
 	
-			aseScan += strlen(ASE_HELP_OBJECT);
+			aseScan = helperStart + strlen(ASE_HELP_OBJECT);
 			aseScan = strstr(aseScan,ASE_HELP_OBJECT);
 		}
 	
@@ -869,7 +873,9 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 			//---------------------------------------------------
 			// Calling from top will load just first GEOMOBJECT!
 			// We now make the "top" the start of each GEOMOBJECT!
-			char *aseEnd = aseScan + strlen(ASE_OBJECT)+1;
+			char *aseEnd = aseScan + strlen(ASE_OBJECT);
+			if (*aseEnd)
+				aseEnd++;
 			aseEnd = strstr(aseEnd,ASE_OBJECT);
 	
 			if (aseEnd)
