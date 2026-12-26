@@ -4,4 +4,5 @@
 namespace mc2::coop_page {
 // Draws the page while the lobby is open, closes what it started when it is not. Called every frame the main menu is drawn.
 void draw();
+void shutdown();
 }

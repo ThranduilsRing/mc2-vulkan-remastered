@@ -29,7 +29,7 @@ public:
     virtual ~InternetNat() = default;
     virtual bool ready() = 0;                                  // the socket is open
     virtual std::uint16_t localPort() = 0;                     // its UDP port
-    virtual std::vector<std::string> localAddresses() = 0;     // "ip:port", private ones of this PC
+    virtual bool peerPresent() = 0;
     virtual void natStart() = 0;
     virtual Session::NatReport natReport() = 0;
     virtual void meet(std::uint64_t number, std::vector<std::string> partner) = 0;
@@ -38,7 +38,7 @@ public:
 };
 
 // The real service: a LobbyClient (own thread, started by the first request).
-std::unique_ptr<InternetService> makeLobbyService();
+std::unique_ptr<InternetService> makeLobbyService(std::string address);
 
 enum class GameState { Same, OtherVersion, OtherMods };
 // A listed game against this copy of the game (16 hex digits each): version first, then mods.
@@ -79,6 +79,8 @@ public:
     const std::string& error() const { return error_; }          // Failed: why
     const std::string& notice() const { return notice_; }        // a failed meeting the host survives, or the service lost
     const std::vector<LobbyGame>& games() const { return games_; }
+    void pick(const std::string& id) { picked_ = id; }
+    const LobbyGame* picked() const;
     const std::string& listError() const { return listError_; }
     bool listed() const { return listed_; }
     bool hosting() const { return host_; }
@@ -89,14 +91,15 @@ private:
     void release();
     void onEvent(const LobbyEvent& event, std::uint32_t nowMs);
     void startMeeting(const std::string& guest, const std::string& address, const std::vector<std::string>& local);
-    std::vector<std::string> localList();
+    void clearList();
     InternetService& service_;
     InternetNat& nat_;
     Phase phase_ = Phase::Idle;
     Setup setup_;
     bool host_ = false, registered_ = false, closed_ = false, serviceClosed_ = false, natOn_ = false, listed_ = false, listWanted_ = false, listNow_ = false;
     std::uint32_t began_ = 0, listAt_ = 0, listProto_ = 0, meetingsFailed_ = 0;
-    std::string code_, status_, error_, notice_, listError_, guestHint_;
+    std::string code_, status_, error_, notice_, listError_, picked_;
+    std::optional<Endpoint> publicEndpoint_;
     std::set<std::string> tried_;
     std::vector<LobbyGuest> queue_;   // guests that came while another meeting ran
     std::vector<LobbyGame> games_;

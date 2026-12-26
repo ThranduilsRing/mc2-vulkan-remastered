@@ -149,6 +149,8 @@ bool addr_is_private(const struct sockaddr *sa) {
 	case AF_INET: {
 		const struct sockaddr_in *sin = (const struct sockaddr_in *)sa;
 		const uint8_t *b = (const uint8_t *)&sin->sin_addr;
+		if (b[0] == 100 && (b[1] & 0xC0) == 64) // MC2: carrier shared space, RFC 6598
+			return true;
 		// RFC 1918 Private Addresses
 		if (b[0] == 10) // 10.0.0.0/8
 			return true;

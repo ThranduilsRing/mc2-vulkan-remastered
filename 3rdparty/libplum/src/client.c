@@ -414,7 +414,9 @@ int client_run_protocol(client_t *client, const protocol_t *protocol,
                         protocol_state_t *protocol_state, timediff_t duration) {
 	timestamp_t end_timestamp = current_timestamp() + duration;
 
-	int err = protocol->discover(protocol_state, client->discover_timeout);
+	// MC2: remove leases on the current gateway without rediscovery at shutdown.
+	int err = atomic_load(&client->is_stopping) ? PROTOCOL_ERR_SUCCESS :
+	          protocol->discover(protocol_state, client->discover_timeout);
 	if (err != PROTOCOL_ERR_SUCCESS)
 		return err;
 
@@ -441,7 +443,9 @@ int client_run_protocol(client_t *client, const protocol_t *protocol,
 			if (mapping.state == PLUM_STATE_DESTROYING) {
 				PLUM_LOG_INFO("Performing unmapping for internal port %hu", mapping.internal_port);
 
-				err = protocol->unmap(protocol_state, &mapping, client->mapping_timeout);
+				// MC2: discovery may have been cancelled before any grant.
+				err = mapping.external_addr.len ? protocol->unmap(protocol_state, &mapping, client->mapping_timeout)
+				                                : PROTOCOL_ERR_SUCCESS;
 				if (err != PROTOCOL_ERR_SUCCESS)
 					return err;
 
@@ -484,7 +488,13 @@ int client_run_protocol(client_t *client, const protocol_t *protocol,
 				cm->refresh_timestamp = output.refresh_timestamp;
 				cm->mapping_protocol = output.mapping_protocol;
 
-				if (cm->state != PLUM_STATE_DESTROYING) { // mapping might have been destroyed
+				if (cm->state == PLUM_STATE_DESTROYING) {
+					// MC2: unmap a late grant without publishing it.
+					if (output.state == PROTOCOL_MAP_STATE_SUCCESS)
+						cm->external_addr = output.external_addr;
+					mutex_unlock(&client->mappings_mutex);
+					continue; // MC2: revisit this slot before idling or switching protocols
+				} else {
 					if (output.state == PROTOCOL_MAP_STATE_SUCCESS) {
 						update_mapping(cm, i, PLUM_STATE_SUCCESS, &output.external_addr);
 					} else {

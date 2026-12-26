@@ -547,6 +547,7 @@ DumpSummary dumpConfigWith(std::FILE* out, const DumpOptions& opts) noexcept {
         const char* raw = envOf(r);
         const std::uint64_t s = parseRow(r, raw);
         const bool set = raw != nullptr;
+        if (set && (r.name == "MC2_MP_SERVICE" || r.name == "MC2_MP_STUN")) raw = "[redacted]";
         if (set) ++sum.set;
         if (!isDefault(r, s)) ++sum.nondefault;
         if (set && (s & kBadBit)) {

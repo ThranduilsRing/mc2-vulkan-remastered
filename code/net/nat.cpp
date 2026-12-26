@@ -3,8 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <charconv>
-#include <chrono>
-#include <future>
+#include <condition_variable>
 #include <mutex>
 #include <random>
 #include <thread>
@@ -95,12 +94,12 @@ void StunProbe::step(std::uint32_t nowMs, std::vector<Datagram>& out) {
     sent_ = true;
     lastSent_ = nowMs;
     for (int i = 0; i < 2; ++i)
-        if (!mapped_[i]) out.push_back({server_[i], stunRequest(transaction_[i])});
+        if (server_[i].port && !mapped_[i]) out.push_back({server_[i], stunRequest(transaction_[i])});
 }
 bool StunProbe::onPacket(Endpoint from, std::span<const std::uint8_t> packet) {
     if (state_ != State::Asking) return false;
     for (int i = 0; i < 2; ++i) {
-        if (!(from == server_[i]) || mapped_[i]) continue;
+        if (!server_[i].port || !(from == server_[i]) || mapped_[i]) continue;
         const auto mapped = stunParse(packet, transaction_[i]);
         if (!mapped) continue;
         mapped_[i] = mapped;
@@ -161,7 +160,7 @@ void NatAgent::startStun(Endpoint first, Endpoint second, std::uint32_t nowMs, s
 void NatAgent::startMeeting(std::uint64_t number, std::vector<Endpoint> partner, std::uint32_t nowMs) {
     meeting_.emplace(number, std::move(partner), nowMs, stun_ && stun_->symmetric());
 }
-void NatAgent::cancel() { if (meeting_) meeting_->cancel(); }
+void NatAgent::cancel() { stun_.reset(); meeting_.reset(); pending_.clear(); }
 std::vector<Datagram> NatAgent::step(std::uint32_t nowMs) {
     if (stun_) stun_->step(nowMs, pending_);
     if (meeting_) meeting_->step(nowMs, pending_);
@@ -184,67 +183,93 @@ void PortMapper::stop(std::uint32_t boundMs) {
 }
 
 namespace {
-// One mapping at a time. libplum is asked on its own thread: discovery of the router can take seconds.
-struct PlumShared {
-    std::mutex mutex;
-    PortBackend::State state = PortBackend::State::Idle;
-    std::uint16_t external = 0;
-    int id = -1;
-    bool stopRequested = false;
+struct PlumAttempt {
+    std::uint16_t port;
+    std::atomic<PortBackend::State> state{PortBackend::State::Pending};
+    std::atomic<std::uint16_t> external{0};
 };
-std::shared_ptr<PlumShared> plumShared() {
-    static auto shared = std::make_shared<PlumShared>();
-    return shared;
-}
 void plumCallback(int, plum_state_t state, const plum_mapping_t* mapping) {
-    auto shared = plumShared();
-    std::lock_guard lock(shared->mutex);
-    if (state == PLUM_STATE_SUCCESS && mapping) { shared->state = PortBackend::State::Open; shared->external = mapping->external_port; }
-    else if (state == PLUM_STATE_FAILURE) shared->state = PortBackend::State::Failed;
+    auto& attempt = *static_cast<PlumAttempt*>(mapping->user_ptr);
+    if (state == PLUM_STATE_SUCCESS) {
+        attempt.external = mapping->external_port;
+        attempt.state = mapping->mapping_protocol == PLUM_MAPPING_PROTOCOL_DIRECT ? PortBackend::State::Direct : PortBackend::State::Open;
+    } else if (state == PLUM_STATE_FAILURE) attempt.state = PortBackend::State::Failed;
 }
 void plumQuiet(plum_log_level_t, const char*) {}
-class PlumBackend final : public PortBackend {
-public:
-    ~PlumBackend() override { stop(1000); }
-    void start(std::uint16_t internalPort) override {
-        auto shared = plumShared();
-        { std::lock_guard lock(shared->mutex); shared->state = State::Pending; shared->external = 0; shared->stopRequested = false; }
-        worker_ = std::thread([shared, internalPort] {
+
+// libplum has one process-wide client. Keep its callback target alive through cleanup.
+struct PlumWorker {
+    std::mutex mutex;
+    std::condition_variable wake;
+    std::shared_ptr<PlumAttempt> wanted;
+    bool stopping = false;
+    std::thread thread{[this] { run(); }};
+
+    ~PlumWorker() {
+        { std::lock_guard lock(mutex); stopping = true; }
+        wake.notify_one();
+        thread.join();
+    }
+    void run() {
+        std::unique_lock lock(mutex);
+        for (;;) {
+            wake.wait(lock, [&] { return stopping || wanted; });
+            if (stopping) return;
+            auto attempt = wanted;
+            lock.unlock();
             plum_config_t config{};
             config.log_level = PLUM_LOG_LEVEL_NONE;
             config.log_callback = plumQuiet;
-            if (plum_init(&config) != PLUM_ERR_SUCCESS) {
-                std::lock_guard lock(shared->mutex); shared->state = State::Failed; return;
+            config.discover_timeout = 1000;
+            if (plum_init(&config) == PLUM_ERR_SUCCESS) {
+                plum_mapping_t mapping{};
+                mapping.protocol = PLUM_IP_PROTOCOL_UDP;
+                mapping.internal_port = attempt->port;
+                mapping.user_ptr = attempt.get();
+                const int id = plum_create_mapping(&mapping, plumCallback);
+                if (id >= 0) {
+                    lock.lock();
+                    wake.wait(lock, [&] { return stopping || wanted != attempt; });
+                    lock.unlock();
+                    plum_destroy_mapping(id);
+                }
+                plum_cleanup();
             }
-            plum_mapping_t mapping{};
-            mapping.protocol = PLUM_IP_PROTOCOL_UDP;
-            mapping.internal_port = internalPort;
-            mapping.external_port = 0;
-            const int id = plum_create_mapping(&mapping, plumCallback);
-            std::lock_guard lock(shared->mutex);
-            if (id < 0) shared->state = State::Failed; else shared->id = id;
-        });
+            lock.lock();
+            if (wanted == attempt) {
+                attempt->state = PortBackend::State::Failed;
+                wanted.reset();
+            }
+        }
     }
-    State state() override { auto s = plumShared(); std::lock_guard lock(s->mutex); return s->state; }
-    std::uint16_t externalPort() override { auto s = plumShared(); std::lock_guard lock(s->mutex); return s->external; }
-    void stop(std::uint32_t boundMs) override {
-        if (!worker_.joinable()) return;
-        auto done = std::make_shared<std::promise<void>>();
-        auto finished = done->get_future();
-        std::thread([done, worker = std::move(worker_)]() mutable {
-            auto shared = plumShared();
-            worker.join();
-            int id;
-            { std::lock_guard lock(shared->mutex); id = std::exchange(shared->id, -1); shared->state = State::Idle; shared->external = 0; }
-            if (id >= 0) plum_destroy_mapping(id);
-            plum_cleanup();
-            done->set_value();
-        }).detach();
-        finished.wait_for(std::chrono::milliseconds(boundMs));
+};
+std::shared_ptr<PlumWorker> plumWorker;
+class PlumBackend final : public PortBackend {
+public:
+    ~PlumBackend() override { stop(0); }
+    void start(std::uint16_t internalPort) override {
+        if (!plumWorker) plumWorker = std::make_shared<PlumWorker>();
+        worker_ = plumWorker;
+        attempt_ = std::make_shared<PlumAttempt>();
+        attempt_->port = internalPort;
+        { std::lock_guard lock(plumWorker->mutex); plumWorker->wanted = attempt_; }
+        plumWorker->wake.notify_one();
+    }
+    State state() override { return attempt_ ? attempt_->state.load() : State::Idle; }
+    std::uint16_t externalPort() override { return attempt_ ? attempt_->external.load() : 0; }
+    void stop(std::uint32_t) override {
+        if (auto owner = worker_.lock()) {
+            std::lock_guard lock(owner->mutex);
+            if (owner->wanted == attempt_) owner->wanted.reset();
+            owner->wake.notify_one();
+        }
+        attempt_.reset();
     }
 private:
-    std::thread worker_;
+    std::weak_ptr<PlumWorker> worker_;
+    std::shared_ptr<PlumAttempt> attempt_;
 };
 }
+void shutdownPortMapping() { plumWorker.reset(); }
 std::unique_ptr<PortBackend> makePlumBackend() { return std::make_unique<PlumBackend>(); }
 }

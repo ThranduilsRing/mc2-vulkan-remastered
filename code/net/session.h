@@ -37,6 +37,8 @@ public:
     // empty or unusable falls back to the system temp directory) and removes it, and the orphans of dead processes, itself.
     explicit SimTransfer(bool host, SimFiles files, std::string cacheBase = {});
     save::Bytes begin();
+    // Host: ready for the next visitor; the digests of the files stay.
+    void restart();
     SimFiles readFiles() const;
     // Throws when a cached file no longer matches the digest it was accepted with (the mount path, which reads from disk).
     void verifyCache() const;

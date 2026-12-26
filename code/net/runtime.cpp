@@ -657,23 +657,11 @@ std::vector<std::string> internetStunServers() {
     }
     return servers.size() == 2 ? servers : std::vector<std::string>{};
 }
-bool privateIpv4(std::string_view address) {
-    int a = 0, b = 0;
-    if (std::sscanf(std::string(address).c_str(), "%d.%d", &a, &b) != 2) return false;
-    return a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168);
-}
 class SessionNat final : public InternetNat {
 public:
     bool ready() override { return lobbyTransport && lobby.opened && lobby.error.empty(); }
     std::uint16_t localPort() override { return lobbyTransport ? lobbyTransport->boundPort() : 0; }
-    std::vector<std::string> localAddresses() override {
-        std::vector<std::string> result;
-        if (!lobbyTransport || internetLoopback()) return result;
-        const auto port = std::to_string(localPort());
-        for (const auto& address : lanAddresses())
-            if (privateIpv4(address) && result.size() < 4) result.push_back(address + ":" + port);
-        return result;
-    }
+    bool peerPresent() override { return lobbyTransport && !lobbyTransport->transportClosed(); }
     void natStart() override {
         if (lobbyTransport && !internetLoopback()) lobbyTransport->natStart(internetStunServers(), true);
     }

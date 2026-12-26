@@ -97,14 +97,6 @@ private:
     std::vector<std::thread> workers_;
 };
 
-void setService(const std::string& url) {
-#ifdef _WIN32
-    _putenv_s("MC2_MP_SERVICE", url.c_str());
-#else
-    setenv("MC2_MP_SERVICE", url.c_str(), 1);
-#endif
-}
-
 std::vector<LobbyEvent> waitEvents(LobbyClient& c, std::chrono::milliseconds limit = 5000ms) {
     const auto end = std::chrono::steady_clock::now() + limit;
     while (std::chrono::steady_clock::now() < end) {
@@ -117,8 +109,7 @@ std::vector<LobbyEvent> waitEvents(LobbyClient& c, std::chrono::milliseconds lim
 const std::string hex16 = "0123456789abcdef";
 LobbyEvent firstOf(const std::string& body, int status = 200) {
     TestServer server([&](const std::string&, const std::string&, const std::string&) { return Reply{status, body}; });
-    setService(server.url());
-    LobbyClient c;
+    LobbyClient c(server.url());
     c.list(12);
     auto ev = waitEvents(c);
     REQUIRE(ev.size() == 1);
@@ -136,39 +127,43 @@ TEST_CASE("NetLobbyClient/text is cleaned and a code takes small letters, blanks
     CHECK(lobbyNormalizeCode("K7Q-F2O").empty());
 }
 
-TEST_CASE("NetLobbyClient/no contact before the first call, no service address is a plain error") {
+TEST_CASE("NetLobbyClient/no contact before the first call") {
     TestServer server([](const std::string&, const std::string&, const std::string&) { return Reply{200, "{}"}; });
-    setService(server.url());
-    { LobbyClient c; std::this_thread::sleep_for(100ms); }
+    { LobbyClient c(server.url()); std::this_thread::sleep_for(100ms); }
     CHECK(server.connections() == 0);
-    setService("");
-    LobbyClient c;
+}
+
+TEST_CASE("NetLobbyClient/missing service is a list error and cancel clears it") {
+    LobbyClient c("");
     c.list(12);
     auto ev = c.poll();
     REQUIRE(ev.size() == 1);
+    CHECK(ev[0].kind == LobbyEvent::Kind::ListError);
     CHECK(ev[0].errorCode == "no_service");
-    setService("http://example.com");   // plain http to another host is no address
     c.list(12);
-    CHECK(c.poll()[0].errorCode == "no_service");
+    c.cancel();
+    CHECK(c.poll().empty());
+    LobbyClient invalid("http://example.com");   // plain http to another host is no address
+    invalid.list(12);
+    CHECK(invalid.poll()[0].errorCode == "no_service");
 }
 
 TEST_CASE("NetLobbyClient/list, host with a guest, join by code, close") {
     std::atomic<int> waits{0};
-    std::string closed, joinBody, lastWait;
+    std::string closed, hostBody, joinBody, lastWait;
     std::mutex m;
     TestServer server([&](const std::string& method, const std::string& path, const std::string& body) {
         std::lock_guard lk(m);
         if (method == "GET" && path == "/v1/games?proto=12")
             return Reply{200, R"({"games":[{"id":"g1","name":"Ann‮\u0001 the very long name of a host","mission":"mc2_01","title":"T","build":"0123456789abcdef","mods":"0123456789abcdef","age":5}]})"};
-        if (path == "/v1/games") return Reply{200, R"({"id":"g1","code":"K7QF2M","token":"tok-1","wait":25})"};
+        if (path == "/v1/games") { hostBody = body; return Reply{200, R"({"id":"g1","code":"K7QF2M","token":"tok-1","wait":25})"}; }
         if (path == "/v1/games/g1/wait") lastWait = body;
         if (path == "/v1/games/g1/wait") return waits++ == 0 ? Reply{200, R"({"guests":[{"guest":"x1","address":"203.0.113.5:23460","local":["192.168.1.7:23460"]}]})"} : Reply{200, R"({"guests":[]})"};
         if (path == "/v1/join") { joinBody = body; return Reply{200, R"({"address":"198.51.100.2:5000","local":["10.0.0.4:5000"],"guest":"x1"})"}; }
         if (path == "/v1/games/g1/close") { closed = body; return Reply{200, "{}"}; }
         return Reply{404, R"({"error":"not_found"})"};
     });
-    setService(server.url());
-    LobbyClient c;
+    LobbyClient c(server.url());
     c.list(12);
     auto ev = waitEvents(c);
     REQUIRE(ev.size() == 1);
@@ -177,7 +172,7 @@ TEST_CASE("NetLobbyClient/list, host with a guest, join by code, close") {
     CHECK(ev[0].games[0].name == "Ann the very long name o");   // cleaned and cut to 24
     CHECK(ev[0].games[0].age == 5);
     LobbyHostRequest h;
-    h.proto = 12; h.build = hex16; h.name = "Ann"; h.port = 23460; h.local = {"192.168.1.7:23460", "8.8.8.8:1"};
+    h.proto = 12; h.build = hex16; h.name = "Ann"; h.port = 23460;
     c.host(h);
     ev = waitEvents(c);
     REQUIRE(ev.size() >= 1);
@@ -200,6 +195,8 @@ TEST_CASE("NetLobbyClient/list, host with a guest, join by code, close") {
     c.closeHosted();
     for (int i = 0; i < 300 && c.busy(); ++i) std::this_thread::sleep_for(10ms);
     std::lock_guard lk(m);
+    CHECK(hostBody.find(R"("local":[])") != std::string::npos);
+    CHECK(joinBody.find(R"("local":[])") != std::string::npos);
     CHECK(closed.find(R"("token":"tok-1")") != std::string::npos);
     CHECK(lastWait.find(R"("seen":["x1"])") != std::string::npos);   // a guest already given is named, so it is not sent again
     CHECK(joinBody.find("\"code\":\"K7Q-F2M\"") != std::string::npos);
@@ -214,11 +211,11 @@ TEST_CASE("NetLobbyClient/broken, too long, 404, 429 and wrong answers are plain
     CHECK(firstOf(R"({"error":"not_found"})", 404).errorCode == "not_found");
     CHECK(firstOf("{}", 302).errorCode == "bad_response");
     TestServer server([](const std::string&, const std::string&, const std::string&) { return Reply{429, "{}"}; });
-    setService(server.url());
-    LobbyClient c;
+    LobbyClient c(server.url());
     c.list(12);
     auto ev = waitEvents(c);
     REQUIRE(ev.size() == 1);
+    CHECK(ev[0].kind == LobbyEvent::Kind::ListError);
     CHECK(ev[0].errorCode == "too_many");
     CHECK(c.backoffSeconds() == 2);
     CHECK(server.connections() == 1);
@@ -229,14 +226,13 @@ TEST_CASE("NetLobbyClient/a silent server times out and a cancel ends a waiting 
         if (path == "/v1/games") return Reply{200, R"({"id":"g1","code":"K7QF2M","token":"t"})"};
         return Reply{200, "{}", 0, true};
     });
-    setService(server.url());
-    LobbyClient c;
+    LobbyClient c(server.url());
     c.setLimits(1, 30);
     c.list(12);
     auto ev = waitEvents(c, 4000ms);
     REQUIRE(ev.size() == 1);
     CHECK(ev[0].errorCode == "timeout");
-    LobbyClient d;
+    LobbyClient d(server.url());
     d.setLimits(5, 30);
     LobbyHostRequest h;
     h.proto = 12; h.build = hex16; h.port = 23460;
@@ -259,16 +255,16 @@ TEST_CASE("NetLobbyClient/a forgotten game is registered again with a new code")
         if (path == "/v1/games/g1/wait") return Reply{404, R"({"error":"not_found"})"};
         return Reply{200, R"({"guests":[]})", 100};
     });
-    setService(server.url());
-    LobbyClient c;
+    LobbyClient c(server.url());
     LobbyHostRequest h;
     h.proto = 12; h.build = hex16; h.port = 23460;
     c.host(h);
     std::vector<LobbyEvent> all;
-    for (int i = 0; i < 4 && all.size() < 2; ++i) for (auto& e : waitEvents(c)) all.push_back(e);
-    REQUIRE(all.size() >= 2);
+    for (int i = 0; i < 4 && all.size() < 3; ++i) for (auto& e : waitEvents(c)) all.push_back(e);
+    REQUIRE(all.size() >= 3);
     CHECK(all[0].hosted.code == "K7Q-F2M");
-    CHECK(all[1].hosted.code == "ABC-DEF");
+    CHECK(all[1].kind == LobbyEvent::Kind::Reopening);
+    CHECK(all[2].hosted.code == "ABC-DEF");
 }
 
 TEST_CASE("NetLobbyClient/a forgotten game that cannot be registered again ends with an error and a Closed") {
@@ -278,25 +274,89 @@ TEST_CASE("NetLobbyClient/a forgotten game that cannot be registered again ends 
         if (path == "/v1/games/g1/wait") return Reply{404, R"({"error":"not_found"})"};
         return Reply{200, R"({"guests":[]})", 100};
     });
-    setService(server.url());
-    LobbyClient c;
+    LobbyClient c(server.url());
     LobbyHostRequest h;
     h.proto = 12; h.build = hex16; h.port = 23460;
     c.host(h);
     std::vector<LobbyEvent> all;
-    for (int i = 0; i < 6 && all.size() < 3; ++i) for (auto& e : waitEvents(c)) all.push_back(e);
-    REQUIRE(all.size() >= 3);
+    for (int i = 0; i < 6 && all.size() < 4; ++i) for (auto& e : waitEvents(c)) all.push_back(e);
+    REQUIRE(all.size() >= 4);
     CHECK(all[0].kind == LobbyEvent::Kind::Hosted);
-    CHECK(all[1].kind == LobbyEvent::Kind::Error);
-    CHECK(all[1].errorCode == "too_many");
-    CHECK(all[2].kind == LobbyEvent::Kind::Closed);
+    CHECK(all[1].kind == LobbyEvent::Kind::Reopening);
+    CHECK(all[2].kind == LobbyEvent::Kind::Error);
+    CHECK(all[2].errorCode == "too_many");
+    CHECK(all[3].kind == LobbyEvent::Kind::Closed);
+}
+
+TEST_CASE("NetLobbyClient/cancel closes a late registration and drops unsent ones") {
+    std::atomic<int> posts{0}, closes{0};
+    TestServer server([&](const std::string&, const std::string& path, const std::string& body) {
+        if (path == "/v1/games") {
+            if (++posts == 1) return Reply{200, R"({"id":"old","code":"K7QF2M","token":"first"})", 400};
+            return Reply{200, R"({"id":"new","code":"ABCDEF","token":"second"})"};
+        }
+        if (path == "/v1/games/old/close" && body.find("first") != std::string::npos) ++closes;
+        return Reply{200, R"({"guests":[]})"};
+    });
+    LobbyClient c(server.url());
+    LobbyHostRequest h; h.build = hex16; h.port = 23460;
+    c.host(h);
+    for (int i = 0; i < 200 && !posts; ++i) std::this_thread::sleep_for(5ms);
+    REQUIRE(posts.load() == 1);
+    c.closeHosted();
+    c.host(h);
+    c.closeHosted();
+    c.host(h);
+    const auto events = waitEvents(c);
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].hosted.id == "new");
+    CHECK(posts.load() == 2);
+    CHECK(closes.load() == 1);
+}
+
+TEST_CASE("NetLobbyClient/refresh coalesces and a cancelled list cannot publish its error") {
+    TestServer server([](const std::string&, const std::string&, const std::string&) { return Reply{503, "{}", 200}; });
+    LobbyClient c(server.url());
+    for (int i = 0; i < 10; ++i) c.list(12);
+    auto events = waitEvents(c);
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].kind == LobbyEvent::Kind::ListError);
+    for (int i = 0; i < 100 && c.busy(); ++i) std::this_thread::sleep_for(5ms);
+    CHECK_FALSE(c.busy());
+    c.list(12);
+    c.cancel();
+    CHECK_FALSE(c.busy());
+    CHECK(c.poll().empty());
+    CHECK(server.connections() == 1);
+}
+
+TEST_CASE("NetLobbyClient/advertised wait gets time and only the last eight guests are acknowledged") {
+    std::atomic<int> waits{0};
+    std::atomic<bool> bounded{false};
+    TestServer server([&](const std::string&, const std::string& path, const std::string& body) {
+        if (path == "/v1/games") return Reply{200, R"({"id":"g","code":"ABCDEF","token":"t","wait":50})"};
+        const int n = ++waits;
+        if (n == 3) bounded = body.find(R"("seen":["2","3","4","5","6","7","8","9"])") != std::string::npos;
+        std::string guests;
+        for (int i = n == 1 ? 1 : 9; i <= (n == 1 ? 8 : 9); ++i) {
+            if (!guests.empty()) guests += ",";
+            guests += R"({"guest":)" + std::to_string(i) + R"(,"address":"203.0.113.9:4000"})";
+        }
+        return Reply{200, R"({"guests":[)" + guests + "]}", n == 1 ? 1200 : 0};
+    });
+    LobbyClient c(server.url());
+    c.setLimits(2, 1);
+    LobbyHostRequest h; h.build = hex16; h.port = 23460;
+    c.host(h);
+    for (int i = 0; i < 600 && !bounded; ++i) std::this_thread::sleep_for(10ms);
+    CHECK(bounded.load());
+    for (const auto& e : c.poll()) CHECK(e.kind != LobbyEvent::Kind::Error);
 }
 
 TEST_CASE("NetLobbyClient/cancelling and destroying again and again with a request in flight leaves nothing behind") {
     TestServer server([](const std::string&, const std::string&, const std::string&) { return Reply{200, "{}", 0, true}; });
-    setService(server.url());
     for (int i = 0; i < 15; ++i) {
-        LobbyClient c;
+        LobbyClient c(server.url());
         c.list(12);
         std::this_thread::sleep_for(std::chrono::milliseconds(5 * (i % 4)));
         const auto t0 = std::chrono::steady_clock::now();

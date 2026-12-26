@@ -17,6 +17,7 @@
 #include "screen_settle_capture.h"
 #include "startup_preload.h"
 #include "net/runtime.h"
+#include "coop_page.h"
 #include "net/match_ui.h"
 #include "match_stop.h"
 #include "logisticsdialog.h"
@@ -254,6 +255,7 @@ void __stdcall TerminateGameEngine()
 
 		DEBUGWINS_destroy();
 
+		mc2::coop_page::shutdown();
 		ShutdownNetworking();
 
 		delete theClipper;

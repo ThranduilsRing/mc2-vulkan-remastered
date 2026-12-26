@@ -19,6 +19,7 @@
 #include <condition_variable>
 #include <system_error>
 #include <thread>
+#include <utility>
 #include <random>
 #include <chrono>
 
@@ -102,6 +103,11 @@ save::Bytes hello(const Identity& identity, std::uint32_t version) {
 bool validMatchSettings(std::uint32_t difficulty, std::uint32_t unlimitedAmmo) {
     return difficulty <= maxDifficulty && unlimitedAmmo <= 1;
 }
+// Text from the other side, for the log and the trace: printable ASCII only.
+std::string printable(std::string text) {
+    for (auto& c : text) if (static_cast<unsigned char>(c) < 0x20 || static_cast<unsigned char>(c) > 0x7e) c = '?';
+    return text;
+}
 std::string checkHello(std::span<const std::uint8_t> packet, const Identity& local, Identity* accepted, std::uint32_t ownVersion) {
     if (packet.size() > 48 * 1024) return "handshake size";
     save::Archive a(packet);
@@ -125,7 +131,7 @@ std::string checkHello(std::span<const std::uint8_t> packet, const Identity& loc
         }
         for (const auto& component : remote.components)
             if (std::ranges::find(local.components, component.name, &Identity::Component::name) == local.components.end())
-                reason += "\n" + component.name + " local=missing peer=" + digestText(component.digest);
+                reason += "\n" + printable(component.name) + " local=missing peer=" + digestText(component.digest);
         return reason;
     }
     if (remote.mission != local.mission) return "mission mismatch";
@@ -334,6 +340,11 @@ void SimTransfer::prepareChunk() {
         if (!*stream) throw std::runtime_error("cannot create match cache file");
         incoming_ = std::move(stream);
     }
+}
+void SimTransfer::restart() {
+    phase_ = Phase::Entry; ready = false; error.clear();
+    accepted_.clear(); manifest_ = save::Archive{}; batch_.clear(); needed_.clear(); batchEnd_.clear();
+    name_.clear(); incoming_.reset(); size_ = offset_ = 0; total_ = 0;
 }
 save::Bytes SimTransfer::next() {
     if (!needed_.empty()) { prepareChunk(); return chunk(); }
@@ -649,11 +660,22 @@ struct Session::Impl {
     bool initialized = false;
     LinkSetup setup;
     Session::Timeouts timeouts;
-    std::chrono::steady_clock::time_point teardownDeadline{}, visitorSince{};
+    std::chrono::steady_clock::time_point teardownDeadline{}, visitorSince{}, progressAt{};
+    static constexpr std::size_t maxQueuedPackets = 4096;
+    static constexpr std::chrono::seconds visitorIdle{30};
     std::uint32_t closeCode = Session::closeLost, peerCloseCode = Session::closeLost;
     std::uint32_t version = protocolVersion, refusals = 0;
     std::string refusal;
     void refuse(std::string text) { refusal = std::move(text); ++refusals; }
+    // Host: the visitor is gone before the link is ready; the lobby waits for the next one.
+    void dropVisitor() {
+        peer = nullptr;
+        peerIdentity.reset();
+        transferStarted = transferReady = false;
+        if (transfer) transfer->restart();
+        setup = LinkSetup{};
+        setup.hosting = true;
+    }
     bool loaded() const {
         return !loadEpoch ||
             (localLoaded && loadedSent && peerLoadedEpoch == loadEpoch);
@@ -662,7 +684,7 @@ struct Session::Impl {
     NatAgent nat;
     PortMapper mapper;
     bool wantConnect = false;   // a meeting guest: connect to the first address that answered
-    struct Resolving { std::mutex mutex; bool done = false; std::vector<std::optional<Endpoint>> found; };
+    struct Resolving { std::mutex mutex; int done = 0; std::array<Endpoint, 2> found{}; };
     std::shared_ptr<Resolving> resolving;
     static inline thread_local Impl* serviced = nullptr;
     static int intercept(ENetHost* enet, ENetEvent*) {
@@ -794,13 +816,11 @@ void Session::Impl::start(ENetAddress* bind, ENetAddress* connect, bool meeting)
 }
 void Session::Impl::natPump() {
     if (resolving) {
-        std::vector<std::optional<Endpoint>> found;
-        bool done;
-        { std::lock_guard lock(resolving->mutex); done = resolving->done; found = resolving->found; }
-        if (done) {
-            resolving.reset();
-            if (found.size() == 2 && found[0] && found[1]) nat.startStun(*found[0], *found[1], enet_time_get(), std::random_device{}());
-        }
+        auto shared = resolving;
+        std::lock_guard lock(shared->mutex);
+        for (std::size_t i = 0; i < 2; ++i)
+            if (shared->found[i].port) nat.setStunServer(i, std::exchange(shared->found[i], Endpoint{}));
+        if (shared->done == 2) resolving.reset();
     }
     for (const auto& datagram : nat.step(enet_time_get())) {
         ENetAddress to{ENET_HOST_TO_NET_32(datagram.to.ip), datagram.to.port};
@@ -823,26 +843,25 @@ void Session::natStart(std::vector<std::string> stunServers, bool routerPort) {
     if (!impl_->host || impl_->resolving || impl_->nat.stun()) return;
     if (stunServers.size() != 2) stunServers = {"stun.cloudflare.com:3478", "stun.l.google.com:19302"};
     auto shared = std::make_shared<Impl::Resolving>();
-    shared->found.resize(2);
+    impl_->nat.startStun({}, {}, enet_time_get(), std::random_device{}());
     // Names are looked up off the worker: a DNS answer can take seconds. The thread owns its state and may outlive the session.
-    std::thread([shared, stunServers] {
-        for (std::size_t i = 0; i < 2; ++i) {
-            auto found = parseEndpoint(stunServers[i]);
-            const auto colon = stunServers[i].rfind(':');
+    for (std::size_t i = 0; i < 2; ++i) {
+        std::thread([shared, server = stunServers[i], i] {
+            auto found = parseEndpoint(server);
+            const auto colon = server.rfind(':');
             if (!found && colon != std::string::npos) {
                 ENetAddress address{};
                 unsigned port = 0;
-                const auto digits = std::string_view(stunServers[i]).substr(colon + 1);
+                const auto digits = std::string_view(server).substr(colon + 1);
                 const bool numeric = std::from_chars(digits.data(), digits.data() + digits.size(), port).ec == std::errc{};
-                if (numeric && port && port < 65536 && enet_address_set_host(&address, stunServers[i].substr(0, colon).c_str()) == 0)
+                if (numeric && port && port < 65536 && enet_address_set_host(&address, server.substr(0, colon).c_str()) == 0)
                     found = Endpoint{ENET_NET_TO_HOST_32(address.host), static_cast<std::uint16_t>(port)};
             }
             std::lock_guard lock(shared->mutex);
-            shared->found[i] = found;
-        }
-        std::lock_guard lock(shared->mutex);
-        shared->done = true;
-    }).detach();
+            if (found) shared->found[i] = *found;
+            ++shared->done;
+        }).detach();
+    }
     impl_->resolving = shared;
     if (routerPort) {
         ENetAddress bound{};
@@ -856,11 +875,9 @@ Session::NatReport Session::natReport() const {
     report.routerPort = impl_->mapper.externalPort();
     if (const auto* stun = impl_->nat.stun()) {
         report.stunDone = stun->state() != StunProbe::State::Asking;
-        if (report.stunDone) {
-            if (const auto endpoint = stun->publicEndpoint()) report.publicEndpoint = endpointText(*endpoint);
-            report.symmetric = stun->symmetric();
-            report.reason = stun->reason();
-        }
+        if (const auto endpoint = stun->publicEndpoint()) report.publicEndpoint = endpointText(*endpoint);
+        report.symmetric = stun->symmetric();
+        report.reason = stun->reason();
     }
     return report;
 }
@@ -925,13 +942,14 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
                 continue;
             }
             s.peer = event.peer;
-            s.visitorSince = std::chrono::steady_clock::now();
+            s.visitorSince = s.progressAt = std::chrono::steady_clock::now();
             enet_peer_timeout(s.peer, 8, s.timeouts.minimum, s.timeouts.maximum);
             enet_peer_ping_interval(s.peer, (std::max)(1u, (std::min)(250u, s.timeouts.minimum / 2)));
             const auto packet = hello(s.identity, s.version);
             s.transmit(packet, Wire::Hello);
         } else if (event.type == ENET_EVENT_TYPE_RECEIVE) {
             if (event.peer != s.peer) { enet_packet_destroy(event.packet); continue; }
+            s.progressAt = std::chrono::steady_clock::now();
             const std::span<const std::uint8_t> frame(event.packet->data, event.packet->dataLength);
             const auto type = frame.empty() ? Wire{} : static_cast<Wire>(frame[0]);
             const auto packet = frame.empty() ? frame : frame.subspan(1);
@@ -978,23 +996,20 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
                 if (!a.finish() || kind != loadedMagic || !epoch || epoch > s.loadEpoch + 1) s.fail("MP invalid LOADED marker");
                 else s.peerLoadedEpoch = epoch; // May arrive before the lobby main thread starts loading.
             } else if (type != Wire::Application || s.setup.phase != LinkSetup::Phase::Ready) s.fail("MP invalid message type for session phase");
+            else if (packet.empty()) s.fail("MP empty packet");
             else if (packet.size() > maxPacketBytes) s.fail("MP packet exceeds limit");
+            else if (s.received.size() >= maxQueuedPackets) s.fail("MP receive queue exceeds limit");
             else if (s.queuedBytes + packet.size() > 2 * maxPacketBytes) s.fail("MP receive queue exceeds limit");
             else { s.received.emplace_back(packet.begin(), packet.end()); s.queuedBytes += packet.size(); }
             enet_packet_destroy(event.packet);
             if (!s.error.empty()) break;
         } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
             if (event.peer != s.peer) continue;
-            if (s.setup.hosting && s.setup.phase != LinkSetup::Phase::Ready) {
+            if (s.setup.hosting && s.setup.phase != LinkSetup::Phase::Ready && !(s.nat.meeting() && s.nat.meeting()->reached())) {
                 // The visitor's game stopped before the match began (at hello, in the transfer or in timing): it refused
                 // this host or cancelled, and only it knows why. The lobby stays open for the next visitor.
                 if (event.data == 1) s.refuse("A player tried to join, but their game ended the connection. The message on their PC says why.");
-                s.peer = nullptr;
-                s.peerIdentity.reset();
-                s.transferStarted = s.transferReady = false;
-                if (s.transfer) s.transfer = std::make_unique<SimTransfer>(true, s.hostFiles);
-                s.setup = LinkSetup{};
-                s.setup.hosting = true;
+                s.dropVisitor();
                 continue;
             }
             s.peerCloseCode = event.data;
@@ -1013,6 +1028,13 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
         enet_peer_timeout(s.peer, 8, 2000, 4000);
         enet_peer_disconnect(s.peer, Session::closeLost);
         s.peer = nullptr;
+    }
+    if (s.error.empty() && s.setup.hosting && s.peer && s.setup.phase != LinkSetup::Phase::Ready &&
+        std::chrono::steady_clock::now() - s.progressAt > Impl::visitorIdle) {
+        // A visitor that stops answering (no transfer or timing step) must not hold the only place for the join limit.
+        enet_peer_timeout(s.peer, 8, 2000, 4000);
+        enet_peer_disconnect(s.peer, Session::closeLost);
+        s.dropVisitor();
     }
     if (s.error.empty() && s.peer && s.transferStarted && !s.transferReady) {
         // Bound the queued bulk window; ENet handles retransmission and congestion control.

@@ -11,6 +11,8 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <winhttp.h>
 #pragma comment(lib, "winhttp.lib")
@@ -86,10 +88,16 @@ bool parseEndpoint(std::string_view s, int& a, int& b) {
     a = v[0]; b = v[1];
     return true;
 }
-bool validAddress(std::string_view s) { int a, b; return parseEndpoint(s, a, b); }
+bool homeAddress(int a, int b) {
+    return a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168);
+}
 bool privateAddress(std::string_view s) {
     int a, b;
-    return parseEndpoint(s, a, b) && (a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168));
+    return parseEndpoint(s, a, b) && homeAddress(a, b);
+}
+bool validAddress(std::string_view s) {
+    int a, b;
+    return parseEndpoint(s, a, b) && !homeAddress(a, b) && !(a == 100 && b >= 64 && b < 128);
 }
 
 const char* errorText(const std::string& code) {
@@ -276,11 +284,6 @@ std::string lobbyNormalizeCode(std::string_view text) {
     return code.substr(0, 3) + "-" + code.substr(3);
 }
 
-std::string lobbyServiceAddress() {
-    if (const char* env = std::getenv("MC2_MP_SERVICE"); env && *env) return env;
-    return lobbyServiceUrl;
-}
-
 // One request at a time, abortable from any thread. abort() makes the request of the current token (and any earlier) fail with "aborted".
 struct LobbyClient::Http {
     std::atomic<std::uint64_t> token{0};
@@ -330,7 +333,23 @@ struct LobbyClient::Http {
         Response r;
         const auto deadline = Clock::now() + std::chrono::seconds(timeoutSec);
         auto widen = [](const std::string& s) { return std::wstring(s.begin(), s.end()); };   // validated ASCII
-        // WinHTTP has no IPv4-only option: the service is expected to publish A records only.
+        // The service refuses callers that come over IPv6 and WinHTTP prefers IPv6 on a line with both: the A record is
+        // resolved here and given to WinHTTP to connect to. Host name, TLS name and certificate checks stay the service's own.
+        std::wstring ipv4;
+        {
+            WSADATA wsa;
+            if (WSAStartup(MAKEWORD(2, 2), &wsa) == 0) {
+                addrinfo hints{}, *found = nullptr;
+                hints.ai_family = AF_INET;
+                hints.ai_socktype = SOCK_STREAM;
+                if (getaddrinfo(u.host.c_str(), nullptr, &hints, &found) == 0 && found) {
+                    char text[INET_ADDRSTRLEN] = {};
+                    if (inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(found->ai_addr)->sin_addr, text, sizeof text)) ipv4 = widen(text);
+                }
+                if (found) freeaddrinfo(found);
+                WSACleanup();
+            }
+        }
         const auto owner = std::make_shared<Ctx>();
         Ctx& ctx = *owner;
         ctx.sendBody = body;
@@ -356,6 +375,8 @@ struct LobbyClient::Http {
             return r;
         };
         if (!req) return finish("network");
+        // Refused by a Windows without the option (ERROR_WINHTTP_INVALID_OPTION): the system's own choice stays, checks unchanged.
+        if (!ipv4.empty()) WinHttpSetOption(req, WINHTTP_OPTION_RESOLUTION_HOSTNAME, const_cast<wchar_t*>(ipv4.c_str()), static_cast<DWORD>(ipv4.size() * sizeof(wchar_t)));
         const DWORD_PTR context = reinterpret_cast<DWORD_PTR>(new std::shared_ptr<Ctx>(owner));   // released by HANDLE_CLOSING of this request
         WinHttpSetOption(req, WINHTTP_OPTION_CONTEXT_VALUE, const_cast<DWORD_PTR*>(&context), sizeof context);
         DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
@@ -453,7 +474,7 @@ struct LobbyClient::Http {
 #endif
 };
 
-LobbyClient::LobbyClient() : http_(std::make_unique<Http>()) {}
+LobbyClient::LobbyClient(std::string address) : address_(std::move(address)), http_(std::make_unique<Http>()) {}
 
 LobbyClient::~LobbyClient() {
     {
@@ -489,20 +510,26 @@ void LobbyClient::ensureThread() {   // m_ held
 
 void LobbyClient::push(Job job) {
     std::lock_guard lk(m_);
+    if (job.kind == Job::Kind::List && listPending_) return;
+    if (job.kind == Job::Kind::Host) {
+        if (hosting_) queueClose(hosted_);
+        cancelLocked();
+        hostRequest_ = job.host;
+        seen_.clear();
+    }
     job.gen = gen_;
     LobbyEvent e;
-    e.kind = LobbyEvent::Kind::Error;
-    const std::string address = lobbyServiceAddress();
+    if (job.kind == Job::Kind::List) e.kind = LobbyEvent::Kind::ListError;
     Url url;
-    if (address.empty() || !parseUrl(address, url)) {
+    if (!parseUrl(address_, url)) {
         e.errorCode = "no_service";
         e.errorText = errorText("no_service");
         events_.push_back(e);
-        if (job.kind == Job::Kind::Host) hostPending_ = false;
         return;
     }
+    if (job.kind == Job::Kind::List) listPending_ = true;
     jobs_.push_back(std::move(job));
-    if (inFlightWait_) http_->abort();   // a waiting request in flight gives way (nothing else is aborted); the loop goes on after this job
+    if (inFlight_ && active_ == Job::Kind::Wait) http_->abort();   // a waiting request in flight gives way (nothing else is aborted); the loop goes on after this job
     ensureThread();
     cv_.notify_all();
 }
@@ -526,14 +553,6 @@ void LobbyClient::host(const LobbyHostRequest& request) {
     Job j;
     j.kind = Job::Kind::Host;
     j.host = request;
-    {
-        std::lock_guard lk(m_);
-        hostPending_ = true;
-        closeAfterHost_ = false;
-        hostRequest_ = request;
-        seen_.clear();
-        reregs_ = 0;
-    }
     push(std::move(j));
 }
 
@@ -564,42 +583,45 @@ void LobbyClient::join(const LobbyJoinRequest& request) {
     push(std::move(j));
 }
 
+void LobbyClient::queueClose(const LobbyHosted& host) {
+    Job j;
+    j.kind = Job::Kind::Close;
+    j.id = host.id;
+    j.token = host.token;
+    jobs_.push_front(std::move(j));
+}
+
 void LobbyClient::closeHosted() {
-    {
-        std::lock_guard lk(m_);
-        if (hosting_) {
-            Job j;
-            j.kind = Job::Kind::Close;
-            j.gen = gen_;
-            j.id = hostId_;
-            j.token = hostToken_;
-            hosting_ = false;
-            if (inFlightWait_) http_->abort();   // the waiting request in flight; before the job is visible, so the close itself is not aborted
-            jobs_.push_front(std::move(j));
-        } else if (hostPending_) {
-            closeAfterHost_ = true;
-        } else {
-            return;
-        }
-    }
-    cv_.notify_all();
+    std::lock_guard lk(m_);
+    if (hosting_) queueClose(hosted_);
+    cancelLocked();
 }
 
 void LobbyClient::cancel() {
-    {
-        std::lock_guard lk(m_);
-        ++gen_;
-        jobs_.clear();
-        events_.clear();
-        hosting_ = hostPending_ = closeAfterHost_ = false;
-        reregs_ = 0;
-    }
-    http_->abort();
+    std::lock_guard lk(m_);
+    cancelLocked();
+}
+
+void LobbyClient::cancelLocked() {
+    ++gen_;
+    std::erase_if(jobs_, [](const Job& j) { return j.kind != Job::Kind::Close; });
+    events_.clear();
+    hosting_ = listPending_ = false;
+    reregs_ = 0;
+    if (inFlight_ && active_ != Job::Kind::Host && active_ != Job::Kind::Close) http_->abort();
     cv_.notify_all();
 }
 
 void LobbyClient::emit(const Job& job, LobbyEvent event, int backOff) {
     std::lock_guard lk(m_);
+    if (job.gen != gen_) {
+        if (event.kind == LobbyEvent::Kind::Hosted) queueClose(event.hosted);
+        return;
+    }
+    if (job.kind == Job::Kind::List) {
+        listPending_ = false;
+        if (event.kind == LobbyEvent::Kind::Error) event.kind = LobbyEvent::Kind::ListError;
+    }
     const auto now = Clock::now();
     if (backOff == 1) {
         const int next = backoff_ == 0 ? 2 : std::min(60, backoff_ * 2);
@@ -609,7 +631,6 @@ void LobbyClient::emit(const Job& job, LobbyEvent event, int backOff) {
         backoff_ = 0;
         nextAllowed_ = job.kind == Job::Kind::Wait ? now + std::chrono::seconds(1) : now;   // a waiting loop never spins
     }
-    if (job.gen != gen_) return;
     if (job.kind == Job::Kind::Wait && backOff < 0) reregs_ = 0;   // a wait that worked: the game is known
     if (event.kind == LobbyEvent::Kind::Guests) {   // a guest already delivered is ignored; an answer with none new is only a renewal
         std::vector<LobbyGuest> fresh;
@@ -618,36 +639,19 @@ void LobbyClient::emit(const Job& job, LobbyEvent event, int backOff) {
             seen_.push_back(g.guest);
             fresh.push_back(std::move(g));
         }
-        if (seen_.size() > 64) seen_.erase(seen_.begin(), seen_.end() - 64);
+        if (seen_.size() > 8) seen_.erase(seen_.begin(), seen_.end() - 8);
         if (fresh.empty()) return;
         event.guests = std::move(fresh);
     }
     if (event.kind == LobbyEvent::Kind::Hosted) {
-        hostPending_ = false;
-        if (closeAfterHost_) {
-            closeAfterHost_ = false;
-            Job c;
-            c.kind = Job::Kind::Close;
-            c.gen = gen_;
-            c.id = event.hosted.id;
-            c.token = event.hosted.token;
-            jobs_.push_front(std::move(c));
-            cv_.notify_all();
-            return;
-        }
         hosting_ = true;
-        hostId_ = event.hosted.id;
-        hostToken_ = event.hosted.token;
-    } else if (job.kind == Job::Kind::Host) {
-        hostPending_ = false;
-        closeAfterHost_ = false;
-        if (event.kind == LobbyEvent::Kind::Error) {   // a failed (re-)registration ends the hosting: no wait follows, so the owner is told the code is dead
-            LobbyEvent closed;
-            closed.kind = LobbyEvent::Kind::Closed;
-            events_.push_back(std::move(event));
-            events_.push_back(std::move(closed));
-            return;
-        }
+        hosted_ = event.hosted;
+    } else if (job.kind == Job::Kind::Host && event.kind == LobbyEvent::Kind::Error) {
+        LobbyEvent closed;
+        closed.kind = LobbyEvent::Kind::Closed;
+        events_.push_back(std::move(event));
+        events_.push_back(std::move(closed));
+        return;
     }
     if (event.kind == LobbyEvent::Kind::Closed && job.kind == Job::Kind::Wait) hosting_ = false;
     events_.push_back(std::move(event));
@@ -658,7 +662,9 @@ void LobbyClient::reRegister(const Job& job) {
         std::lock_guard lk(m_);
         if (job.gen != gen_ || !hosting_) return;
         hosting_ = false;
-        hostPending_ = true;
+        LobbyEvent event;
+        event.kind = LobbyEvent::Kind::Reopening;
+        events_.push_back(std::move(event));
         seen_.clear();
         nextAllowed_ = Clock::now() + std::chrono::seconds(std::min(60, 2 << std::min(reregs_++, 5)));   // a game forgotten again and again is not registered in a loop
         Job h;
@@ -675,6 +681,10 @@ void LobbyClient::run() {
     for (;;) {
         cv_.wait(lk, [&] { return stop_ || !jobs_.empty() || hosting_; });
         if (stop_) return;
+        if ((jobs_.empty() || jobs_.front().kind != Job::Kind::Close) && Clock::now() < nextAllowed_) {
+            cv_.wait_until(lk, nextAllowed_);
+            continue;
+        }
         Job job;
         if (!jobs_.empty()) {
             job = std::move(jobs_.front());
@@ -682,25 +692,17 @@ void LobbyClient::run() {
         } else {
             job.kind = Job::Kind::Wait;
             job.gen = gen_;
-            job.id = hostId_;
-            job.token = hostToken_;
+            job.id = hosted_.id;
+            job.token = hosted_.token;
             job.seen = seen_;
         }
-        if (job.gen != gen_) continue;
-        bool dropped = false;
-        while (job.kind != Job::Kind::Close && Clock::now() < nextAllowed_) {
-            cv_.wait_until(lk, nextAllowed_);
-            if (stop_) return;
-            if (job.gen != gen_ || (job.kind == Job::Kind::Wait && (!hosting_ || !jobs_.empty()))) { dropped = true; break; }
-        }
-        if (dropped) continue;
         const std::uint64_t token = http_->token.load();
         inFlight_ = true;
-        inFlightWait_ = job.kind == Job::Kind::Wait;
+        active_ = job.kind;
         lk.unlock();
         execute(job, token);
         lk.lock();
-        inFlight_ = inFlightWait_ = false;
+        inFlight_ = false;
     }
 }
 
@@ -708,11 +710,12 @@ void LobbyClient::execute(const Job& job, std::uint64_t token) {
     int requestSec, waitSec;
     {
         std::lock_guard lk(m_);
+        if (job.kind != Job::Kind::Close && job.gen != gen_) return;
         requestSec = requestSec_;
-        waitSec = waitSec_;
+        waitSec = std::max(waitSec_, hosted_.wait + 10);
     }
     Url url;
-    if (!parseUrl(lobbyServiceAddress(), url)) {
+    if (!parseUrl(address_, url)) {
         LobbyEvent e;
         e.errorCode = "no_service";
         e.errorText = errorText("no_service");
@@ -731,18 +734,15 @@ void LobbyClient::execute(const Job& job, std::uint64_t token) {
         break;
     case Job::Kind::Host: {
         const auto& h = job.host;
-        json local = json::array();
-        for (const auto& a : h.local) if (local.size() < 4 && privateAddress(a)) local.push_back(a);
+        // The peer's public IP is unknown until the service answers.
         o = {{"v", 1}, {"proto", h.proto}, {"build", h.build}, {"name", textOf(h.name, 24)}, {"mission", textOf(h.mission, 64)}, {"title", textOf(h.title, 48)},
-             {"mods", h.mods.empty() ? std::string(16, '0') : h.mods}, {"private", h.isPrivate}, {"port", h.port}, {"local", local}};
+             {"mods", h.mods.empty() ? std::string(16, '0') : h.mods}, {"private", h.isPrivate}, {"port", h.port}, {"local", json::array()}};
         path = "/v1/games";
         break;
     }
     case Job::Kind::Join: {
         const auto& j = job.join;
-        json local = json::array();
-        for (const auto& a : j.local) if (local.size() < 4 && privateAddress(a)) local.push_back(a);
-        o = {{"v", 1}, {"proto", j.proto}, {"build", j.build}, {"port", j.port}, {"local", local}};
+        o = {{"v", 1}, {"proto", j.proto}, {"build", j.build}, {"port", j.port}, {"local", json::array()}};
         if (!j.code.empty()) o["code"] = j.code; else o["id"] = j.id;
         path = "/v1/join";
         break;
@@ -759,10 +759,7 @@ void LobbyClient::execute(const Job& job, std::uint64_t token) {
     }
     if (post) body = requestBody(o);
     Response r = http_->perform(url, post, path, body, timeout, token);
-    if (r.error == "aborted") {
-        if (job.kind == Job::Kind::Close) { LobbyEvent e; e.kind = LobbyEvent::Kind::Closed; emit(job, e, 0); }
-        return;
-    }
+    if (job.kind == Job::Kind::Close || r.error == "aborted") return;
     LobbyEvent e;
     auto fail = [&](const std::string& code, bool backOff) {
         e = LobbyEvent{};
@@ -775,11 +772,6 @@ void LobbyClient::execute(const Job& job, std::uint64_t token) {
         }
         emit(job, e, backOff ? 1 : 0);
     };
-    if (job.kind == Job::Kind::Close) {   // best effort: the entry also expires by itself after 60 s
-        e.kind = LobbyEvent::Kind::Closed;
-        emit(job, e, 0);
-        return;
-    }
     if (!r.error.empty()) return fail(r.error, true);
     if (r.status >= 300 && r.status < 400) return fail("bad_response", true);
     if (r.status == 429) return fail("too_many", true);

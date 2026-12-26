@@ -9,6 +9,7 @@
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"   // str<>()
 #include "Gates/own/MC2_MP_CODE_FILE.h"
+#include "Gates/own/MC2_MP_SERVICE.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "../GuiRuntime/GuiRuntime.h"
 #include "imgui.h"
@@ -75,7 +76,7 @@ struct InternetPage {
     std::unique_ptr<mc2::net::InternetService> service;
     std::optional<mc2::net::InternetMatch> match;
     bool consented = false;
-    int hostMode = 0, picked = -1;   // hostMode 0 = only with code, 1 = in the open list
+    int hostMode = 0;   // hostMode 0 = only with code, 1 = in the open list
     char code[16] = "";
     std::string codeError;
     std::string handoff;             // the code last written to MC2_MP_CODE_FILE
@@ -88,6 +89,11 @@ struct InternetPage {
     }
 };
 InternetPage internetPage;
+bool addressesRead = false;
+std::string serviceAddress() {
+    const auto address = mc2::gate::str<"MC2_MP_SERVICE">();
+    return address.empty() ? mc2::net::lobbyServiceUrl : address;
+}
 std::uint32_t internetNow() {
     return static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 }
@@ -105,23 +111,21 @@ bool internetBusy() {
                           page.match->phase() == mc2::net::InternetMatch::Phase::Connected);
 }
 // Every frame the page is open, after pumpLobby.
-void internetStep() {
+void internetStep(bool list) {
     auto& page = internetPage;
     if (!page.match) return;
     const auto& state = mc2::net::lobbyState();
-    if (!state.error.empty() && page.match->busy()) page.match->cancel();   // the lobby's own text says why
+    if (!state.error.empty() && (page.match->busy() || page.match->phase() == mc2::net::InternetMatch::Phase::Connected)) page.match->cancel();
     const bool idle = page.match->phase() == mc2::net::InternetMatch::Phase::Idle;
-    page.match->setListing(idle, mc2::net::protocolVersion, internetNow());
+    page.match->setListing(idle && list, mc2::net::protocolVersion, internetNow());
     page.match->step(internetNow());
-    if (page.match->phase() == mc2::net::InternetMatch::Phase::Connected && !state.error.empty()) page.match->cancel();
 }
 // The page is closed or a match started: nothing keeps running.
 void internetClose() {
+    addressesRead = false;
     auto& page = internetPage;
     if (!page.match) return;
-    page.match->setListing(false, 0, 0);
     page.match->cancel();
-    page.picked = -1;
     page.handoff.clear();
 }
 mc2::net::InternetMatch::Setup internetSetup(const std::string& mission, const std::string& title) {
@@ -274,14 +278,16 @@ void drawInternetPart(int& selectedMission) {
             ImGui::TableSetupColumn("MISSION", ImGuiTableColumnFlags_WidthStretch, 3.f);
             ImGui::TableSetupColumn("VERSION", ImGuiTableColumnFlags_WidthStretch, 2.f);
             ImGui::TableHeadersRow();
-            for (int i = 0; i < static_cast<int>(games.size()); ++i) {
-                const auto& game = games[i];
+            const auto* selected = match.picked();
+            for (const auto& game : games) {
                 const auto state = mc2::net::gameState(game, mc2::net::internetBuildText(), internetModsText());
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
-                ImGui::PushID(i);
+                ImGui::PushID(game.id.c_str());
                 if (state == mc2::net::GameState::OtherVersion) ImGui::PushStyleColor(ImGuiCol_Text, red);
-                if (ImGui::Selectable(game.name.c_str(), page.picked == i, ImGuiSelectableFlags_SpanAllColumns)) page.picked = i;
+                const auto pos = ImGui::GetCursorScreenPos();
+                if (ImGui::Selectable("##game", selected == &game, ImGuiSelectableFlags_SpanAllColumns)) match.pick(game.id);
+                ImGui::GetWindowDrawList()->AddText(pos, ImGui::GetColorU32(ImGuiCol_Text), game.name.c_str());
                 ImGui::TableNextColumn();
                 ImGui::TextUnformatted((game.title.empty() ? game.mission : game.title).c_str());
                 ImGui::TableNextColumn();
@@ -291,26 +297,26 @@ void drawInternetPart(int& selectedMission) {
             }
             ImGui::EndTable();
         }
-        if (games.empty()) ImGui::TextUnformatted(match.listed() ? "No open games right now." : "Looking for open games ...");
+        if (games.empty() && match.listError().empty()) ImGui::TextUnformatted(match.listed() ? "No open games right now." : "Looking for open games ...");
         if (!match.listError().empty()) wrapped(match.listError(), red);
     }
     ImGui::EndChild();
-    const bool pickedOk = page.picked >= 0 && page.picked < static_cast<int>(games.size());
-    const auto pickedState = pickedOk ? mc2::net::gameState(games[page.picked], mc2::net::internetBuildText(), internetModsText()) : mc2::net::GameState::Same;
-    ImGui::BeginDisabled(!pickedOk || pickedState == mc2::net::GameState::OtherVersion);
+    const auto* picked = match.picked();
+    const auto pickedState = picked ? mc2::net::gameState(*picked, mc2::net::internetBuildText(), internetModsText()) : mc2::net::GameState::Same;
+    ImGui::BeginDisabled(!picked || pickedState == mc2::net::GameState::OtherVersion);
     if (mcButton("JOIN", 160 * s)) {
         mc2::net::openMeetingLobby(false, "mc2_01");
         auto setup = internetSetup({}, {});
-        setup.id = games[page.picked].id;
+        setup.id = picked->id;
         match.startGuest(std::move(setup), internetNow());
     }
     coopProofItem(internetProofNames() ? "NetJoinList" : "NetJoin");
     ImGui::EndDisabled();
     ImGui::SameLine();
     if (mcButton("REFRESH", 160 * s)) match.refreshList();
-    if (pickedOk && pickedState == mc2::net::GameState::OtherVersion)
+    if (pickedState == mc2::net::GameState::OtherVersion)
         wrapped("This game has another version of MechCommander 2 than yours: the two cannot play together.", red);
-    else if (pickedOk && pickedState == mc2::net::GameState::OtherMods)
+    else if (pickedState == mc2::net::GameState::OtherMods)
         wrapped("This game uses other mods than yours.", amberHot);
     else ImGui::Dummy(ImVec2(0, lineH));
     if (page.code[0] == 0)
@@ -379,9 +385,8 @@ void drawConsent(bool& homeTab) {
     if (mcButton("CONTINUE", 200 * s, false, true)) {
         auto& page = internetPage;
         page.consented = true;
-        page.service = mc2::net::makeLobbyService();
+        page.service = mc2::net::makeLobbyService(serviceAddress());
         page.match.emplace(*page.service, mc2::net::internetNat());
-        mc2::net::onLobbyStart(&internetClose);
     }
     ImGui::SameLine();
     if (mcButton("HOME NETWORK", 220 * s, false, true)) homeTab = true;
@@ -475,26 +480,35 @@ void drawWaitingRoom(const mc2::net::LobbyState& state) {
 }
 }
 
+void mc2::coop_page::shutdown() {
+    internetClose();
+    if (coopOpen) mc2::net::closeLobby();
+    mc2::net::shutdownPortMapping();
+}
+
 void mc2::coop_page::draw() {
     if (!ImGui::GetCurrentContext()) return;
     // Adapters and DHCP leases change between visits: read this PC's addresses again each time the lobby opens.
-    static bool addressesRead = false;
     static std::vector<std::string> addresses;
     static int selected = 0;
     static bool homeTab = false, tabChosen = false;
-    if (!coopOpen) { addressesRead = false; tabChosen = false; internetClose(); return; }
-    if (!addressesRead) { addresses = mc2::net::lanAddresses(); addressesRead = true; }
+    if (!coopOpen) { tabChosen = false; internetClose(); return; }
+    if (!addressesRead) {
+        addresses = mc2::net::lanAddresses();
+        addressesRead = true;
+        mc2::net::onLobbyStart(&internetClose);
+    }
     mc2::net::pumpLobby();
-    internetStep();
     const auto* viewport = ImGui::GetMainViewport();
     const float s = std::max(0.3f, viewport->WorkSize.y / 1080.0f);
     look.s = s;
     look.body = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", 24));
     look.head = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency_bold", 24));
     ImFont* const title = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency_bold", 48));
-    const bool hasService = !mc2::net::lobbyServiceAddress().empty();
+    const bool hasService = !serviceAddress().empty();
     if (!tabChosen) { homeTab = !hasService; tabChosen = true; }
     if (!hasService) homeTab = true;
+    internetStep(!homeTab);
 
     const float width = std::min(1180 * s, viewport->WorkSize.x * 0.94f), height = std::min(820 * s, viewport->WorkSize.y * 0.94f);
     ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + viewport->WorkSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
@@ -572,9 +586,8 @@ void mc2::coop_page::draw() {
         if (homeTab || !hasService) drawHomePart(selected, addresses);
         else if (!internetPage.consented && internetProofNames()) {   // a scripted proof run has no one to click CONTINUE
             internetPage.consented = true;
-            internetPage.service = mc2::net::makeLobbyService();
+            internetPage.service = mc2::net::makeLobbyService(serviceAddress());
             internetPage.match.emplace(*internetPage.service, mc2::net::internetNat());
-            mc2::net::onLobbyStart(&internetClose);
         } else if (!internetPage.consented) drawConsent(homeTab);
         else drawInternetPart(selected);
     } else if (internetRunning && !state.offered) {

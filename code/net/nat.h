@@ -45,7 +45,8 @@ public:
     // True when the datagram was an answer to one of the two questions (and so is not for ENet).
     bool onPacket(Endpoint from, std::span<const std::uint8_t> packet);
     State state() const { return state_; }
-    // Done: the public address as the first server saw it; port 0 when no server answered.
+    void setServer(std::size_t i, Endpoint server) { server_[i] = server; sent_ = false; }
+    // The first available answer, also while the other server is pending.
     std::optional<Endpoint> publicEndpoint() const { return mapped_[0] ? mapped_[0] : mapped_[1]; }
     // Done with both answers and two different ports.
     bool symmetric() const { return state_ == State::Done && mapped_[0] && mapped_[1] && !(*mapped_[0] == *mapped_[1]); }
@@ -94,6 +95,7 @@ std::string meetingFailureText(bool localSymmetric);
 class NatAgent {
 public:
     void startStun(Endpoint first, Endpoint second, std::uint32_t nowMs, std::uint64_t seed);
+    void setStunServer(std::size_t i, Endpoint server) { if (stun_) stun_->setServer(i, server); }
     void startMeeting(std::uint64_t number, std::vector<Endpoint> partner, std::uint32_t nowMs);
     void cancel();
     // Datagrams to send now.
@@ -111,7 +113,7 @@ private:
 // The router's own port for this socket; every call returns at once. Failure is normal.
 class PortBackend {
 public:
-    enum class State { Idle, Pending, Open, Failed };
+    enum class State { Idle, Pending, Open, Direct, Failed };
     virtual ~PortBackend() = default;
     virtual void start(std::uint16_t internalPort) = 0;
     virtual State state() = 0;
@@ -121,6 +123,7 @@ public:
 };
 // libplum: UPnP, NAT-PMP, PCP, off the calling thread.
 std::unique_ptr<PortBackend> makePlumBackend();
+void shutdownPortMapping();
 class PortMapper {
 public:
     explicit PortMapper(std::unique_ptr<PortBackend> backend = makePlumBackend()) : backend_(std::move(backend)) {}
@@ -130,7 +133,10 @@ public:
     void start(std::uint16_t internalPort);
     void stop(std::uint32_t boundMs = 1000);
     PortBackend::State state() const { return started_ ? backend_->state() : PortBackend::State::Idle; }
-    std::uint16_t externalPort() const { return state() == PortBackend::State::Open ? backend_->externalPort() : 0; }
+    std::uint16_t externalPort() const {
+        const auto s = state();
+        return s == PortBackend::State::Open || s == PortBackend::State::Direct ? backend_->externalPort() : 0;
+    }
 private:
     std::unique_ptr<PortBackend> backend_;
     bool started_ = false;

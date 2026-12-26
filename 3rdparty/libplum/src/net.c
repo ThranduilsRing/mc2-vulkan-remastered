@@ -98,9 +98,11 @@ int net_get_default_gateway(int family, addr_record_t *record) {
 			switch (nextHop->si_family) {
 			case AF_INET:
 				addr_set_binary(AF_INET, &nextHop->Ipv4.sin_addr, 0, record);
+				FreeMibTable(table); // MC2: release after copying the gateway
 				return 0;
 			case AF_INET6:
 				addr_set_binary(AF_INET6, &nextHop->Ipv6.sin6_addr, 0, record);
+				FreeMibTable(table); // MC2: release after copying the gateway
 				return 0;
 			default:
 				PLUM_LOG_WARN("GetIpForwardTable2 returned unexpected address family");

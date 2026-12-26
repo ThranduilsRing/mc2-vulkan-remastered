@@ -29,17 +29,15 @@ struct LobbyHostRequest {
     std::string name, mission, title;     // name max 24 and title max 48 characters; cleaned and cut here
     bool isPrivate = false;
     int port = 0;                         // public UDP port from STUN
-    std::vector<std::string> local;       // "ip:port", max 4 private addresses
 };
 struct LobbyJoinRequest {
     std::uint32_t proto = 0;
     std::string build, id, code;          // id or code; a code may use small letters, blanks and hyphen
     int port = 0;
-    std::vector<std::string> local;
 };
 
 struct LobbyEvent {
-    enum class Kind { Games, Hosted, Guests, Joined, Closed, Error } kind = Kind::Error;
+    enum class Kind { Games, ListError, Hosted, Reopening, Guests, Joined, Closed, Error } kind = Kind::Error;
     std::vector<LobbyGame> games;
     LobbyHosted hosted;
     std::vector<LobbyGuest> guests;
@@ -53,23 +51,21 @@ struct LobbyEvent {
 std::string lobbyCleanText(std::string_view text, std::size_t maxChars);
 // "k7q f2m" / "K7Q-F2M" -> "K7Q-F2M"; empty when it is not a code (6 characters without 0 O 1 I L).
 std::string lobbyNormalizeCode(std::string_view text);
-// MC2_MP_SERVICE when set, else lobbyServiceUrl.
-std::string lobbyServiceAddress();
 
 class LobbyClient {
 public:
-    LobbyClient();
+    explicit LobbyClient(std::string address);
     ~LobbyClient();
     LobbyClient(const LobbyClient&) = delete;
     LobbyClient& operator=(const LobbyClient&) = delete;
-    // Time limits in seconds (10 and 35); the tests shorten them.
+    // Request timeout and minimum long poll timeout, in seconds.
     void setLimits(int requestSec, int waitSec);
     void list(std::uint32_t proto);
     // Registers, then keeps the waiting request open: Hosted, then Guests whenever a guest joined, until closeHosted().
     void host(const LobbyHostRequest& request);
     void join(const LobbyJoinRequest& request);
     void closeHosted();
-    // Drops every request and the waiting loop at once, also a request in flight (within 1 s); no event follows.
+    // Invalidates outstanding work. A registration already sent is closed if it succeeds.
     void cancel();
     std::vector<LobbyEvent> poll();
     bool busy() const;
@@ -86,6 +82,8 @@ private:
     };
     struct Http;
     void push(Job job);
+    void cancelLocked();
+    void queueClose(const LobbyHosted& host);
     void execute(const Job& job, std::uint64_t token);
     void reRegister(const Job& job);
     void emit(const Job& job, LobbyEvent event, int backOff = -1);   // backOff: -1 none (resets), 0 keep, 1 grow
@@ -96,13 +94,15 @@ private:
     std::deque<Job> jobs_;
     std::vector<LobbyEvent> events_;
     std::thread thread_;
-    bool stop_ = false, inFlight_ = false, inFlightWait_ = false, hosting_ = false, hostPending_ = false, closeAfterHost_ = false;
+    bool stop_ = false, inFlight_ = false, hosting_ = false, listPending_ = false;
+    Job::Kind active_ = Job::Kind::List;
     std::uint64_t gen_ = 0;
     int reregs_ = 0;
     std::atomic<int> backoff_{0};
-    int requestSec_ = 10, waitSec_ = 35;
+    int requestSec_ = 10, waitSec_ = 0;
     std::chrono::steady_clock::time_point nextAllowed_{};
-    std::string hostId_, hostToken_;
+    const std::string address_;
+    LobbyHosted hosted_;
     LobbyHostRequest hostRequest_;       // registered again when the service has forgotten the game
     std::vector<std::string> seen_;
     std::unique_ptr<Http> http_;

@@ -269,7 +269,7 @@ static int write_pcp_header(struct pcp_request_header *header, uint8_t opcode, u
 	memset(header, 0, sizeof(*header));
 	header->version = PCP_VERSION;
 	header->opcode = opcode;
-	header->lifetime = lifetime;
+	header->lifetime = htonl(lifetime); // MC2: PCP uses network byte order
 
 	addr_record_t local;
 	if (net_get_default_interface(AF_INET, &local)) {
