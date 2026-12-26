@@ -594,7 +594,11 @@ static long pakThumbnail( std::string_view pakFile, std::string_view missionName
 
 			auto mem = std::make_unique_for_overwrite<BYTE[]>(size);
 
-			file.readPacket( 3, mem.get() );
+			if ( file.readPacket( 3, mem.get() ) != size )
+			{
+				mem.reset();
+				return 0;
+			}
 
 			TGAFileHeader* pHeader = reinterpret_cast<TGAFileHeader*>(mem.get());
 			long bmpWidth = pHeader->width;
@@ -702,7 +706,11 @@ void MissionBriefingScreen::begin()
 	FullPathFileName fitPath;
 	fitPath.init( missionPath, missionName.c_str(), ".fit" );
 	FitIniFile fitFile;
-	fitFile.open( fitPath );
+	if ( NO_ERR != fitFile.open( fitPath ) )
+	{
+		status = RUNNING;
+		return;
+	}
 
 	long turned = 0;
 	if ( NO_ERR == fitFile.seekBlock( "TacMap" ) ) fitFile.readIdLong( "Rotate45", turned );
@@ -728,7 +736,7 @@ void MissionBriefingScreen::begin()
 	}
 	else
 	{
-		char missionName[256];
+		char missionName[256] = { 0 };
 		fitFile.readIdString( "MissionName", missionName, 255 );
 		addLBItem( missionName, 0xff005392, -1 );
 
