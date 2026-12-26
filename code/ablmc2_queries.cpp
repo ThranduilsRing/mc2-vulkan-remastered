@@ -503,6 +503,10 @@ void execGetIntegerMemory (void) {
 	//		RETURN: integer
 
 	long memIndex = ABLi_peekInteger();
+	if (!CurWarrior) {
+		ABLi_pokeInteger(0);
+		return;
+	}
 	ABLi_pokeInteger(CurWarrior->getIntegerMemory(memIndex));
 }
 
