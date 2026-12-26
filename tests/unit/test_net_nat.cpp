@@ -122,6 +122,7 @@ TEST_CASE("net nat a finished STUN question is asked again about every 25 s unle
     agent.startMeeting(7, {a}, NatAgent::stunRefreshMs * 2);
     agent.step(NatAgent::stunRefreshMs * 2 + 5000);
     CHECK(agent.stun()->state() == StunProbe::State::Failed);   // a meeting is probing: left alone
+    agent.step(NatAgent::stunRefreshMs * 2 + Meeting::limitMs);
     agent.step(NatAgent::stunRefreshMs * 4);                      // the meeting failed long ago: the host waits again and asks again
     CHECK(agent.stun()->state() == StunProbe::State::Asking);
 }
