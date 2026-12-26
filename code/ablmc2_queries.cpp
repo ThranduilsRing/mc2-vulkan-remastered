@@ -203,9 +203,9 @@ void execIsContact (void) {
 	long select = ABLi_popInteger();
 
 	long result = -1;
-	if (CurObject->isMover() && CurObject->getTeam()) {
+	if (CurObject && CurObject->isMover() && CurObject->getTeam()) {
 		GameObjectPtr object = getObject(objectId);
-		if (object->isMover() && (SensorManager->getTeamSensor(CurObject->getTeamId())->meetsCriteria(CurObject, static_cast<MoverPtr>(object), criteria))) {
+		if (object && object->isMover() && (SensorManager->getTeamSensor(CurObject->getTeamId())->meetsCriteria(CurObject, static_cast<MoverPtr>(object), criteria))) {
 			result = objectId;
 			if (select)
 				CurContact = object;
