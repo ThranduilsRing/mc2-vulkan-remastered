@@ -4,6 +4,7 @@
 #include "../../mclib/mission_light_profile.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace mc2::environment {
 namespace {
@@ -53,6 +54,7 @@ void fillGpu(const RenderCore::MissionEnvironment& env, float sceneLightScale, E
         out.sunRelight[c] = l.sunRelight[c];
     }
     out.sunDirLive[3] = l.sunZ;
+    { static bool once = false; if (!once) { once = true; std::printf("[LAB_SUN] dir=%.5f %.5f %.5f sunZ=%.5f\n", l.effectiveDirection[0], l.effectiveDirection[1], l.effectiveDirection[2], l.sunZ); std::fflush(stdout); } }
     out.sunAuthFromLive[0][3] = l.authoredValid ? 1.0f : 0.0f;
     for (int c = 0; c < 3; ++c) {
         out.sunLive[c] = live.sun[c] / 255.0f;
