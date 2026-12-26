@@ -390,7 +390,7 @@ void BldgAppearanceType::init (mc2::czstring fileName)
 				textureName.init(texturePath, txmName, "");
 				if (textureOrKtxSidecarExists(textureName))
 				{
-					if (S_strnicmp(txmName, "a_", 2) == 0)
+					if (!S_strnicmp(txmName, "a_", 2))
 					{
 						DWORD gosHandle = mc2::textures::load(
 							textureName, gos_Texture_Alpha,

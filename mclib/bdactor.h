@@ -122,10 +122,9 @@ class BldgAppearanceType : public AppearanceType
             {
 				bdAnimData[i] = nullptr;
 
-                //sebi: init so will not contain garbage
-                bdAnimLoop[i] = false;
-                bdReverse[i] = false;
-                bdRandom[i] = false;
+				bdAnimLoop[i] = {};
+				bdReverse[i] = {};
+				bdRandom[i] = {};
                 bdStartF[i] = 0;
                 //
             }
@@ -134,11 +133,10 @@ class BldgAppearanceType : public AppearanceType
 			
 			spinMe = false;
 
-            //sebi: init so will not contain garbage
             nodeData = nullptr;
             numWeaponNodes = 0;
             isForestClump = false;
-            MemSet(rotationalNodeId, 0);//sebi
+			memset(rotationalNodeId, 0, sizeof(rotationalNodeId));
             //
 		}
 	

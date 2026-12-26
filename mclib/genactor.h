@@ -66,19 +66,17 @@ class GenericAppearanceType : public AppearanceType
 		{
 			genShape = nullptr;
 
-            //sebi: init so will not contain garbage
             genDmgShape = nullptr;
-            MemSet(rotationalNodeId, 0);
+			memset(rotationalNodeId, 0, sizeof(rotationalNodeId));
             //
 
 			for (long i=0;i<MAX_GEN_ANIMATIONS;i++)
             {
 				genAnimData[i] = nullptr;
 
-                //sebi: init so will not contain garbage
-		        genAnimLoop[i] = false;
-		        genReverse[i] = false;
-		        genRandom[i] = false;
+				genAnimLoop[i] = {};
+				genReverse[i] = {};
+				genRandom[i] = {};
 		        genStartF[i] = 0;
                 //
             }

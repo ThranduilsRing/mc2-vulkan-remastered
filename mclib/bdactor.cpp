@@ -205,7 +205,7 @@ glm::vec3 BldgAppearance::getWeaponNodePosition (long nodeId)
 	torsoRot = mc2::math::quatFromEuler(mc2::math::Euler(0.0f,(unitAnim().turretRotation * DEGREES_TO_RADS),0.0f));
 	if (rotationalNodeId == -1)
 	{
-		if (S_stricmp(appearType->rotationalNodeId,"NONE") != 0)
+		if (S_stricmp(appearType->rotationalNodeId, "NONE"))
 			rotationalNodeId = bldgShape->GetNodeNameId(appearType->rotationalNodeId);
 		else
 			rotationalNodeId = -2;
@@ -292,7 +292,7 @@ void BldgAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 	shapeMin.x = shapeMin.y = -25;
 	shapeMax.x = shapeMax.y = 50;
 
-    status = OBJECT_STATUS_NORMAL; // sebi: init so will not be garbage
+	status = OBJECT_STATUS_NORMAL;
     simStatus_ = OBJECT_STATUS_NORMAL;
 
 	unitAnim().bdAnimationState =-1;
@@ -364,7 +364,7 @@ void BldgAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 		bldgShape = bldgShapeOwner_.get();
 
 		// Load the texture and store its handle.
-		for (int i=0;i<bldgShape->GetNumTextures();i++)
+		for (long i=0;i<bldgShape->GetNumTextures();i++)
 		{
 			char txmName[1024];
 			bldgShape->GetTextureName(i,txmName,256);
@@ -377,7 +377,7 @@ void BldgAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 	
 			if (textureOrKtxSidecarExists(textureName))
 			{
-				if (S_strnicmp(txmName,"a_",2) == 0)
+				if (!S_strnicmp(txmName, "a_", 2))
 				{
 					DWORD gosTextureHandle = mc2::textures::load(textureName,gos_Texture_Alpha,gosHint_DisableMipmap | gosHint_DontShrink);
 					gosASSERT(gosTextureHandle != 0xffffffff);
@@ -505,7 +505,7 @@ static void bldgBindShapeTextures(TG_MultiShape* shape)
 
 		if (textureOrKtxSidecarExists(textureName))
 		{
-			if (S_strnicmp(txmName,"a_",2) == 0)
+			if (!S_strnicmp(txmName, "a_", 2))
 			{
 				DWORD gosTextureHandle = mc2::textures::load(textureName,gos_Texture_Alpha,gosHint_DisableMipmap | gosHint_DontShrink);
 				gosASSERT(gosTextureHandle != 0xffffffff);

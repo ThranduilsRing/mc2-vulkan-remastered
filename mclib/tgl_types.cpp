@@ -34,8 +34,8 @@ void GetNumberData (char *rawData, char *result)
 	while (	(rawData[startIndex] != '+') &&
 			(rawData[startIndex] != '-') &&
 			(rawData[startIndex] != '.') &&
-			((rawData[startIndex] < '0') ||
-			(rawData[startIndex] > '9')))
+			(('0' > rawData[startIndex]) ||
+			('9' < rawData[startIndex])))
 	{
 		startIndex++;
 	}
@@ -44,8 +44,8 @@ void GetNumberData (char *rawData, char *result)
 	while (	(rawData[endIndex] == '+') ||
 			(rawData[endIndex] == '-') ||
 			(rawData[endIndex] == '.') ||
-			((rawData[endIndex] >= '0') &&
-			(rawData[endIndex] <= '9')))
+			(('0' <= rawData[endIndex]) &&
+			('9' >= rawData[endIndex])))
 	{
 		endIndex++;
 	}
@@ -69,8 +69,8 @@ void GetWordData (char *rawData, char *result)
 	long startIndex = 0;
 	long endIndex = 0;
 	while (	(rawData[startIndex] < 'A') ||
-			((rawData[startIndex] > 'Z') &&
-			(rawData[startIndex] < 'a')) ||
+			(('Z' < rawData[startIndex]) &&
+			('a' > rawData[startIndex])) ||
 			(rawData[startIndex] > 'z'))
 	{
 		startIndex++;
@@ -134,8 +134,8 @@ std::unique_ptr<TG_Shape> TG_TypeNode::CreateFrom (void)
 	newShape->lightsOut = false;
 	newShape->shapeScalar = 0.0f;
 
-	newShape->isSpotlight = (S_strnicmp(newShape->getNodeName(),"SpotLight_",10) == 0);
-	newShape->isWindow = (S_strnicmp(newShape->getNodeName(),"LitWin_",6) == 0);
+	newShape->isSpotlight = !S_strnicmp(newShape->getNodeName(), "SpotLight_", 10);
+	newShape->isWindow = !S_strnicmp(newShape->getNodeName(), "LitWin", 6);
 	// EDGE-LIGHT-BILLBOARD-CULL-1 (master-FAIL #8): flag beacon/runway edge-light
 	// glow cards (see tgNameContainsCI above) so Render() can render them two-sided.
 	newShape->isLightBillboard = tgNameContainsCI(newShape->getNodeName(), "beaconlight");
@@ -167,12 +167,12 @@ long TG_TypeNode::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)
 	if (strlen(nodeString) >= TG_NODE_ID)
 	{
 		if (!silentMode)
-			PAUSE(("WARNING: Node ID %s in Shape %s is greater then %d characters!!",nodeString,fileName, TG_NODE_ID-1));
+			PAUSE(("WARNING: Node name \"%s\" exceeds the %d byte limit in Shape %s!", nodeString, TG_NODE_ID - 1, fileName));
 	}
 #endif
 
-	strncpy(nodeId,nodeString, TG_NODE_ID-1);
-	nodeId[TG_NODE_ID - 1] = '\0'; //sebi
+	strncpy(nodeId, nodeString, sizeof(nodeId) - 1);
+	nodeId[sizeof(nodeId) - 1] = '\0';
 		 
 	char* parentName = strstr(nodeName,ASE_NODE_PARENT);
 
@@ -184,8 +184,8 @@ long TG_TypeNode::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)
 		parentName += strlen(ASE_NODE_PARENT)+1;
 		GetNameData(parentName,nodeString);
 		
-		strncpy(parentId,nodeString, TG_NODE_ID-1);
-		parentId[TG_NODE_ID - 1] = '\0'; //sebi
+		strncpy(parentId, nodeString, sizeof(parentId) - 1);
+		parentId[sizeof(parentId) - 1] = '\0';
 	}
 	else
 	{
@@ -271,8 +271,8 @@ std::unique_ptr<TG_Shape> TG_TypeShape::CreateFrom (void)
 	newShape->lightsOut = false;
 	newShape->shapeScalar = 0.0f;
 		
-	newShape->isSpotlight = (S_strnicmp(newShape->getNodeName(),"SpotLight_",10) == 0);
-	newShape->isWindow = (S_strnicmp(newShape->getNodeName(),"LitWin_",6) == 0);
+	newShape->isSpotlight = !S_strnicmp(newShape->getNodeName(), "SpotLight_", 10);
+	newShape->isWindow = !S_strnicmp(newShape->getNodeName(), "LitWin", 6);
 	// EDGE-LIGHT-BILLBOARD-CULL-1 (master-FAIL #8): flag beacon/runway edge-light
 	// glow cards (see tgNameContainsCI above) so Render() can render them two-sided.
 	newShape->isLightBillboard = tgNameContainsCI(newShape->getNodeName(), "beaconlight");
@@ -450,12 +450,12 @@ long TG_TypeShape::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)
 	if (strlen(nodeString) >= TG_NODE_ID)
 	{
 		if (!silentMode)
-			PAUSE(("WARNING: Node ID %s in Shape %s is greater then %d characters!!",nodeString,fileName, TG_NODE_ID-1));
+			PAUSE(("WARNING: Node name \"%s\" exceeds the %d byte limit in Shape %s!", nodeString, TG_NODE_ID - 1, fileName));
 	}
 #endif
 
-	strncpy(nodeId,nodeString, TG_NODE_ID-1);
-	nodeId[TG_NODE_ID - 1] = '\0';
+	strncpy(nodeId, nodeString, sizeof(nodeId) - 1);
+	nodeId[sizeof(nodeId) - 1] = '\0';
 		 
 	char* parentName = strstr(nodeName,ASE_NODE_PARENT);
 
@@ -467,7 +467,7 @@ long TG_TypeShape::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)
 		parentName += strlen(ASE_NODE_PARENT)+1;
 		GetNameData(parentName,nodeString);
 		
-		strncpy(parentId,nodeString, TG_NODE_ID-1);
+		strncpy(parentId, nodeString, sizeof(parentId) - 1);
 		parentId[TG_NODE_ID - 1] = '\0';
 	}
 	else
