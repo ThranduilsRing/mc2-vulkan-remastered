@@ -677,6 +677,8 @@ void execSetIntegerMemory (void) {
 
 	long memIndex = ABLi_popInteger();
 	long memValue = ABLi_popInteger();
+	if (!CurWarrior)
+		return;
 	CurWarrior->setIntegerMemory(memIndex, memValue);
 }
 
