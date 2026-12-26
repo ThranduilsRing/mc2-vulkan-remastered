@@ -1769,13 +1769,13 @@ void TerrainObject::CopyTo (TerrainObjectData *data, bool extendedCells)
 	const auto count = std::min<size_t>(numCellsCovered * 2, std::size(data->cellsCovered));
 	if (count) memcpy(data->cellsCovered, cellsCovered, sizeof(short) * count);
 
-	GameObject::CopyTo(data);
+	this->GameObject::CopyTo(data);
 }
 
 //---------------------------------------------------------------------------
 void TerrainObject::Load (TerrainObjectData *data, const short* extendedCells)
 {
-	GameObject::Load(data);
+	this->GameObject::Load(data);
 
 	damage = data->damage;
 	vertexNumber = data->vertexNumber;

@@ -959,13 +959,13 @@ void GlobalMap::calcAreas (void) {
 		areas[i].sectorC = 0;
 		areas[i].type = _AreaType::AREA_TYPE_NORMAL;
 		areas[i].numDoors = 0;
-		areas[i].doors_Legacy32bitPtr = 0;
+		areas[i].doors_Legacy32bitPtr = {};
 		areas_doors[i] = nullptr;
 		areas[i].ownerWID = 0;
 		areas[i].teamID = -1;
 		areas[i].offMap = false;
 		areas[i].open = true;
-		areas[i].cellsCovered_Legacy32bitPtr = 0;
+		areas[i].cellsCovered_Legacy32bitPtr = {};
 		areas_cellsCovered[i] = nullptr;
 	}
 

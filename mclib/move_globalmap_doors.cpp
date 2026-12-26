@@ -274,7 +274,7 @@ long GlobalMap::calcLinkCost (long startDoor, long thruArea, long goalDoor) {
 					   0,
 					   8,
 					   MOVEPARAM_NONE);
-		int goalCell[2];
+		int goalCell[2] = {0, 0};
 		const mc2_move::PathQuery pathQuery;
 		PathFindMap[SECTOR_PATHMAP]->calcPath(pathQuery, PathFindMap[SECTOR_PATHMAP]->solverScratch, &newPath, nullptr, goalCell);
 		ClearBridgeTiles = false;

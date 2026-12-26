@@ -110,7 +110,7 @@ inline void calcAdjNode (long& r, long& c, long direction) {
 	c += colShift[direction];
 }
 
-inline bool inMapBounds (int r, int c, int mapHeight, int mapWidth) {
+inline auto inMapBounds (int r, int c, int mapHeight, int mapWidth) -> bool {
 
 	return((r >= 0) && (r < mapHeight) && (c >= 0) && (c < mapWidth));
 }

@@ -126,8 +126,8 @@ long MoveMap::calcPath (const mc2_move::PathQuery& query, mc2_move::SolverScratc
 	curMapNode->setFlag(MOVEFLAG_OPEN);
 
 	bool goalFound = false;
-	int bestRow = -1;
-	int bestCol = -1;
+	int bestRow(-1);
+	int bestCol(-1);
 
 	while (!scratch.openHeap.isEmpty()) {
 
@@ -372,8 +372,9 @@ long MoveMap::calcPath (const mc2_move::PathQuery& query, mc2_move::SolverScratc
 				// It's a door, so it's the last on the path list...
 				curCell--;
 				path->setDirection(curCell, /*reverseShift[*/doorDirection * 2/*]*/);
-				int doorR = bestRow + adjTile[doorDirection][0];
-				int doorC = bestCol + adjTile[doorDirection][1];
+				const auto& neighborOffset = adjTile[doorDirection];
+				int doorR = bestRow + neighborOffset[0];
+				int doorC = bestCol + neighborOffset[1];
 
 				goalCell[0] = ULr + doorR;
 				goalCell[1] = ULc + doorC;
@@ -418,7 +419,8 @@ long MoveMap::calcPath (const mc2_move::PathQuery& query, mc2_move::SolverScratc
 					path->setDistanceToGoal(curCell, cellShiftDistance[tempDir] + tempDist);
 				}
 				path->setDestination(curCell, stepDest);
-				path->setCell(curCell, cell_r, cell_c);
+				MovePath& destPath = *path;
+				destPath.setCell(curCell, cell_r, cell_c);
 				const int stepArea = static_cast<int>(GlobalMoveMap[moveLevel]->calcArea(cell_r, cell_c));
 				path->stepList[curCell].area = stepArea;
 
@@ -541,8 +543,8 @@ long MoveMap::calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverSc
 	curMapNode->setFlag(MOVEFLAG_OPEN);
 
 	bool goalFound = false;
-	int bestRow = -1;
-	int bestCol = -1;
+	int bestRow(-1);
+	int bestCol(-1);
 
 	int height_loc = height;
 	int width_loc = width;
@@ -606,10 +608,7 @@ long MoveMap::calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverSc
 						gosASSERT(cost > 0);
 						if (dir > 7) {
 							jumping = true;
-							if (jump_on_blocked_loc)   // PATHFINDING-SOLVER-ISOLATION-1
-								cost = jump_cost_loc;
-							else
-								cost += jump_cost_loc;
+							cost = jump_on_blocked_loc ? jump_cost_loc : cost + jump_cost_loc;
 							}
 						else {
 							if (isDiagonalWalk)
@@ -732,8 +731,9 @@ long MoveMap::calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverSc
 				// It's a door, so it's the last on the path list...
 				curCell--;
 				path->setDirection(curCell, /*reverseShift[*/doorDirection * 2/*]*/);
-				int doorR = bestRow + adjTile[doorDirection][0];
-				int doorC = bestCol + adjTile[doorDirection][1];
+				const auto& neighborOffset = adjTile[doorDirection];
+				int doorR = bestRow + neighborOffset[0];
+				int doorC = bestCol + neighborOffset[1];
 
 				goalCell[0] = ULr + doorR;
 				goalCell[1] = ULc + doorC;
@@ -778,7 +778,8 @@ long MoveMap::calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverSc
 					path->setDistanceToGoal(curCell, cellShiftDistance[tempDir] + tempDist);
 				}
 				path->setDestination(curCell, stepDest);
-				path->setCell(curCell, cell_r, cell_c);
+				MovePath& destPath = *path;
+				destPath.setCell(curCell, cell_r, cell_c);
 
 				nodeAt(curRow, curCol).setFlag(MOVEFLAG_STEP);
 				int cellOffsetIndex = nodeAt(curRow, curCol).parent << 1;
