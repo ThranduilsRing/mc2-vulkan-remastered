@@ -12,6 +12,14 @@ inline float scaleForCanvasHeight(int height) {
     return height > 1080 ? std::sqrt(1080.f / static_cast<float>(height)) : 1.f;
 }
 
+// Slide keyframes are authored on the 640-wide canvas; the settled last keyframe uses the same scale.
+inline float slidePosition(float position, long screenWidth) {
+    return position * static_cast<float>(screenWidth) / 640.f;
+}
+inline float slideRestingDelta(float position, long screenWidth, float current) {
+    return slidePosition(position, screenWidth) - current;
+}
+
 // The stock objective tiles have black baked into RGB with alpha=255.
 // Key only the private marker copy; the shared HUD atlas contains real black art.
 inline void clearMarkerBackground(uint8_t* rgba) {
