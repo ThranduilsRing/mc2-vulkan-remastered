@@ -4,6 +4,7 @@
 
 #include "doctest.h"
 
+#include "../../gui/UiDefs.h"
 #include "../../gui/UiDefsLockstep.h"
 
 using namespace UiDefs;
@@ -73,4 +74,30 @@ TEST_CASE("pageShouldFailSoftToLegacy: zero-draw decision") {
     CHECK_FALSE(pageShouldFailSoftToLegacy(true, true, true, 0));
     // unloaded page is handled by the load-failure path, not fail-soft
     CHECK_FALSE(pageShouldFailSoftToLegacy(false, false, true, 0));
+}
+
+TEST_CASE("wheel rows: ten movements of 0.1 move one row") {
+    UiDefs::WheelRows wheel;
+    for (int i = 0; i < 9; ++i) CHECK(wheel.add(0.1f) == 0);
+    CHECK(wheel.add(0.1f) == 1);
+    CHECK(wheel.add(0.1f) == 0);
+}
+
+TEST_CASE("wheel rows: three notches in one frame move three rows") {
+    UiDefs::WheelRows wheel;
+    CHECK(wheel.add(3.0f) == 3);
+    CHECK(wheel.add(1.0f) == 1);
+}
+
+TEST_CASE("wheel rows: turning round drops the old fraction") {
+    UiDefs::WheelRows wheel;
+    CHECK(wheel.add(0.6f) == 0);
+    CHECK(wheel.add(-0.5f) == 0);
+    CHECK(wheel.add(-0.5f) == -1);
+}
+
+TEST_CASE("wheel rows: one source is used per frame") {
+    CHECK(UiDefs::wheelNotches(100, -1.0f) == doctest::Approx(1.0f));
+    CHECK(UiDefs::wheelNotches(0, -0.25f) == doctest::Approx(0.25f));
+    CHECK(UiDefs::wheelNotches(0, 0.5f) == doctest::Approx(-0.5f));
 }

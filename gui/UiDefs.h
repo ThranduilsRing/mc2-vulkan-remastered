@@ -16,12 +16,54 @@
 #ifndef MC2R_UI_DEFS_H
 #define MC2R_UI_DEFS_H
 
+#include <cmath>
 #include <string>
 #include <vector>
 
 class LogisticsScreen;
 
 namespace UiDefs {
+
+// Wheel movement for a scrolling list: one full notch moves one row. Small
+// fractional deltas (touchpad, fine wheel, remote session) add up until a row
+// is full and the remainder is kept; the remainder is dropped when the pointer
+// leaves the list, the direction turns, or the page changes.
+struct WheelRows {
+    float rest = 0.0f;
+    int direction = 0;   // -1 = up, 1 = down
+
+    int add(float notches) {
+        if (notches == 0.0f)
+            return 0;
+        const int dir = notches > 0.0f ? 1 : -1;
+        if (direction != 0 && dir != direction)
+            rest = 0.0f;
+        direction = dir;
+        rest += notches;
+        const float whole = rest > 0.0f ? std::floor(rest + 1e-4f)
+                                        : std::ceil(rest - 1e-4f);
+        const int rows = static_cast<int>(whole);
+        rest -= whole;
+        if (std::fabs(rest) < 1e-4f)
+            rest = 0.0f;
+        return rows;
+    }
+
+    void reset() {
+        rest = 0.0f;
+        direction = 0;
+    }
+};
+
+// Wheel delta in notches (>0 scrolls down toward later rows) from the engine
+// input and the ImGui axis. Only one source is used per frame so the same
+// movement is never counted twice. The engine value is 100 units per notch;
+// ImGui is already in notches and positive up.
+inline float wheelNotches(long engineDelta, float imguiDelta) {
+    if (engineDelta != 0)
+        return static_cast<float>(engineDelta) / 100.0f;
+    return -imguiDelta;
+}
 
 bool gameOsUiDefsEnabled();
 std::string replacementPathForLegacyFit(const char* legacyFitPath);

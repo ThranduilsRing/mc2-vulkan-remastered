@@ -34,6 +34,7 @@ struct UiDefs::GameOSPage::Impl {
     int  lastRenderDrawCount = 0;
     bool zeroDrawLogged = false;
     int keyboardFocus = -1;   // ACCESS-10: element index holding the keyboard focus, -1 none
+    std::unordered_map<std::string, UiDefs::WheelRows> listWheel;
     std::vector<UiElement> elements;
 };
 
@@ -344,6 +345,7 @@ void UiDefs::GameOSPage::clear()
     // Several legacy UI classes follow the same cache lifetime; removing here
     // can invalidate shared page art while another screen still references it.
     impl->elements.clear();
+    impl->listWheel.clear();
     impl->key.clear();
     impl->loaded = false;
 }
@@ -874,38 +876,97 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
         }
     }
 
-    // Mouse wheel: scroll GuiList and expanded GuiCombo popups.
-    // getMouseWheelDelta() > 0 = scroll down = increase scrollOffset.
+    // Mouse wheel: scroll GuiList and expanded GuiCombo popups, one row per full
+    // notch; fractional notches add up and the rest is kept while the pointer
+    // stays on the same list in the same direction.
     {
-        float wheelDelta = static_cast<float>(userInput->getMouseWheelDelta());
-        // ImGui may own the SDL wheel while its edit window overlaps a page.
-        if (wheelDelta == 0) wheelDelta = -GuiRuntime::GetMouseWheelDelta();
-        if (wheelDelta != 0) {
-            const int delta = (wheelDelta > 0) ? 3 : -3;
-            // An open combo popup owns the wheel: it draws over the list beneath it (owner 12-03).
-            const bool comboOpen = std::any_of(impl->elements.begin(), impl->elements.end(),
-                [](const UiElement& c) { return c.kind == UiElement::Combo && c.expanded && !c.items.empty(); });
-            for (UiElement& e : impl->elements) {
-                if (comboOpen && e.kind != UiElement::Combo)
-                    continue;
-                bool isScrollable = false;
-                Rect checkRect = e.rect;
-                if (e.kind == UiElement::List) {
-                    isScrollable = !e.items.empty();
-                } else if (e.kind == UiElement::Combo && e.expanded) {
-                    isScrollable = !e.items.empty();
-                    // Accept scroll anywhere in the header+popup area so the
-                    // user doesn't have to move into the popup to wheel-scroll.
-                    checkRect = { e.rect.x, e.rect.y, e.rect.w, e.rect.h + e.popupHeight };
-                }
-                if (!isScrollable || !pointInRect(checkRect, mx, my))
-                    continue;
-                const int rowH = e.itemHeight > 0 ? e.itemHeight : (e.fontSize + 6);
-                const int rectH = (e.kind == UiElement::Combo) ? e.popupHeight : e.rect.h;
-                const int visibleRows = rowH > 0 ? rectH / rowH : 0;
-                const int maxScroll = std::max(0, static_cast<int>(e.items.size()) - visibleRows);
+        const float notches = UiDefs::wheelNotches(
+            userInput->getMouseWheelDelta(), GuiRuntime::GetMouseWheelDelta());
+        // An open combo popup owns the wheel: it draws over the list beneath it (owner 12-03).
+        const bool comboOpen = std::any_of(impl->elements.begin(), impl->elements.end(),
+            [](const UiElement& c) { return c.kind == UiElement::Combo && c.expanded && !c.items.empty(); });
+        bool hovered = false;
+        for (UiElement& e : impl->elements) {
+            const bool list = e.kind == UiElement::List;
+            const bool combo = e.kind == UiElement::Combo && e.expanded;
+            if (!list && !combo)
+                continue;
+            Rect checkRect = e.rect;
+            if (combo)
+                // Accept scroll anywhere in the header+popup area so the
+                // user doesn't have to move into the popup to wheel-scroll.
+                checkRect = { e.rect.x, e.rect.y, e.rect.w, e.rect.h + e.popupHeight };
+            const bool eligible = !comboOpen || combo;
+            const bool over = eligible && !e.items.empty() && pointInRect(checkRect, mx, my);
+            UiDefs::WheelRows& wheel = impl->listWheel[e.key];
+            if (!over || hovered) {
+                wheel.reset();
+                continue;
+            }
+            hovered = true;
+            const int rowH = e.itemHeight > 0 ? e.itemHeight : (e.fontSize + 6);
+            const int rectH = combo ? e.popupHeight : e.rect.h;
+            const int visibleRows = rowH > 0 ? rectH / rowH : 0;
+            const int maxScroll = std::max(0, static_cast<int>(e.items.size()) - visibleRows);
+            if (notches == 0.0f) {
+                if (maxScroll == 0)
+                    wheel.reset();
+                continue;
+            }
+            if (maxScroll == 0) {
+                wheel.reset();
+                continue;
+            }
+            const int delta = wheel.add(notches);
+            if (delta != 0)
                 e.scrollOffset = std::clamp(e.scrollOffset + delta, 0, maxScroll);
-                break;
+        }
+    }
+
+    // List keyboard navigation while no text box owns the keys.
+    {
+        bool textInUse = isAnyEditBoxFocused();
+        for (const UiElement& e : impl->elements)
+            if (e.kind == UiElement::EditBox && e.visible && (e.editBoxActive || e.focusRequested))
+                textInUse = true;
+        for (long i = 0; target && i < target->editCount && !textInUse; ++i)
+            textInUse = target->edits[i].hasFocus();
+        if (!textInUse) {
+            const bool up = gos_GetKeyStatus(KEY_UP) == KEY_RELEASED;
+            const bool down = gos_GetKeyStatus(KEY_DOWN) == KEY_RELEASED;
+            const bool pageUp = gos_GetKeyStatus(KEY_PRIOR) == KEY_RELEASED;
+            const bool pageDown = gos_GetKeyStatus(KEY_NEXT) == KEY_RELEASED;
+            const bool home = gos_GetKeyStatus(KEY_HOME) == KEY_RELEASED;
+            const bool end = gos_GetKeyStatus(KEY_END) == KEY_RELEASED;
+            if (up || down || pageUp || pageDown || home || end) {
+                for (UiElement& e : impl->elements) {
+                    if (e.kind != UiElement::List || !e.visible || e.items.empty())
+                        continue;
+                    const int rowH = e.itemHeight > 0 ? e.itemHeight : (e.fontSize + 6);
+                    const int visibleRows = rowH > 0 ? e.rect.h / rowH : 0;
+                    if (visibleRows <= 0)
+                        break;
+                    const int count = static_cast<int>(e.items.size());
+                    const int maxScroll = std::max(0, count - visibleRows);
+                    int selected = e.selectedIndex;
+                    if (home) {
+                        selected = 0;
+                    } else if (end) {
+                        selected = count - 1;
+                    } else {
+                        const int delta = down ? 1 : up ? -1
+                                        : pageDown ? visibleRows : -visibleRows;
+                        const int base = selected < 0 ? (delta > 0 ? -1 : count) : selected;
+                        selected = base + delta;
+                    }
+                    e.selectedIndex = std::clamp(selected, 0, count - 1);
+                    if (e.selectedIndex < e.scrollOffset)
+                        e.scrollOffset = e.selectedIndex;
+                    else if (e.selectedIndex >= e.scrollOffset + visibleRows)
+                        e.scrollOffset = e.selectedIndex - visibleRows + 1;
+                    e.scrollOffset = std::clamp(e.scrollOffset, 0, maxScroll);
+                    break;
+                }
             }
         }
     }
@@ -1254,7 +1315,10 @@ bool UiDefs::GameOSPage::setListItems(const std::string& elementKey, const std::
         e.items = items;
         if (e.selectedIndex >= static_cast<int>(e.items.size()))
             e.selectedIndex = e.items.empty() ? -1 : static_cast<int>(e.items.size()) - 1;
-        e.scrollOffset = 0;
+        const int rowH = e.itemHeight > 0 ? e.itemHeight : (e.fontSize + 6);
+        const int visibleRows = rowH > 0 ? e.rect.h / rowH : 0;
+        const int maxScroll = std::max(0, static_cast<int>(e.items.size()) - visibleRows);
+        e.scrollOffset = std::clamp(e.scrollOffset, 0, maxScroll);
         return true;
     }
     if (uiDefsTraceEnabled())

@@ -18,6 +18,7 @@
 #include <sstream>
 #include "../GuiRuntime/GuiRuntime.h"
 #include "../gui/dropdown_hit_test.h"
+#include "../gui/UiDefs.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -146,6 +147,7 @@ constexpr int kHeaderOption = 9;
 struct Area { float x, y, w, h; };
 constexpr unsigned int kActiveColor = 0xffc66600, kGreyColor = 0xff6b6b6b, kActiveValueColor = 0xff5C96C2;
 std::string modsTitle = "MODS";
+UiDefs::WheelRows modsWheel;
 std::string campaignBase;   // the running campaign's own compat base: the other compat row is locked off
 bool campaignOtherGame = false;   // an MC1 or MW4 campaign: the MC2 mech packs stay off, except those the running one has
 std::set<std::string> campaignKept;
@@ -220,6 +222,7 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 	modsPanel.moveTo(kMountX + kModsX, kMountY);
 	modOffset = highlightedMod = 0;
 	modsDrag = modsLit = false;
+	modsWheel.reset();
 	aiOpen = false;
 	aiHold = 0;
 	ammoUnlimited = prefs.useUnlimitedAmmo;
@@ -644,6 +647,7 @@ void GameRulesDialog::update()
 	menuBackground.update();
 	if ( optionsOpen )
 	{
+		modsWheel.reset();
 		const auto pressed = options.step();
 		if ( pressed == CampaignOptions::Pressed::None ) return;
 		soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
@@ -653,6 +657,7 @@ void GameRulesDialog::update()
 	}
 	if ( advancedOpen )
 	{
+		modsWheel.reset();
 		// Modal: the panel (drawAdvanced) owns the pointer; the page behind neither highlights nor clicks. Esc closes the panel, not the dialog.
 		userInput->mouseOn();
 		userInput->setMouseCursor( mState_NORMAL );
@@ -666,20 +671,28 @@ void GameRulesDialog::update()
 	LogisticsScreen::update();
 	modsPanel.update();
 	const auto mouse = ImGui::GetIO().MousePos;
-	if (const int total = static_cast<int>(addons().size() + kBuiltins), maxOff = total - static_cast<int>(kModRows); maxOff > 0) {
+	const int modTotal = static_cast<int>(addons().size() + kBuiltins);
+	const int maxOff = modTotal - static_cast<int>(kModRows);
+	if (maxOff > 0) {
 		float x, y, w, h, lx, ly, lw, lh;
 		int offset = modOffset;
+		bool overList = false;
 		if (modsTrack(x, y, w, h) && modsPanel.getDefsElementScreenRect(rowKey("text", 0), lx, ly, lw, lh)) {
-			const float thumbH = std::max(w, h * kModRows / total);
+			const float thumbH = std::max(w, h * kModRows / modTotal);
 			if (userInput->getMouseLeftButtonState() != MC2_MOUSE_DOWN) modsDrag = false;
 			else if (userInput->isLeftClick() && mouse.x >= x - w && mouse.x <= x + 2 * w && mouse.y >= y && mouse.y <= y + h) modsDrag = true;
 			if (modsDrag) offset = static_cast<int>((mouse.y - y - thumbH * 0.5f) / (h - thumbH) * maxOff + 0.5f);
-			float wheel = static_cast<float>(userInput->getMouseWheelDelta());	// > 0 = down, as the defs lists read it
-			if (wheel == 0) wheel = -GuiRuntime::GetMouseWheelDelta();
-			if (wheel != 0 && mouse.x >= lx && mouse.x <= x + 2 * w && mouse.y >= y && mouse.y <= y + h) offset += wheel > 0 ? 1 : -1;
+			if (mouse.x >= lx && mouse.x <= x + 2 * w && mouse.y >= y && mouse.y <= y + h) {
+				overList = true;
+				const float notches = UiDefs::wheelNotches(userInput->getMouseWheelDelta(), GuiRuntime::GetMouseWheelDelta());
+				offset += modsWheel.add(notches);
+			}
 		}
+		if (!overList) modsWheel.reset();
 		offset = std::clamp(offset, 0, maxOff);
 		if (offset != modOffset) { modOffset = offset; refreshMods(); }
+	} else {
+		modsWheel.reset();
 	}
 	for (std::size_t row = 0; row < kModRows && row + modOffset < addons().size() + kBuiltins; ++row) {
 		float x, y, w, h;
