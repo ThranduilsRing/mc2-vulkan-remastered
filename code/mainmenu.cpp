@@ -273,9 +273,17 @@ void drawCoopLobby() {
     // Adapters and DHCP leases change between visits: read this PC's addresses again each time the lobby opens.
     static bool addressesRead = false;
     static std::vector<std::string> addresses;
-    if (!coopOpen) { addressesRead = false; return; }
+    static bool internetConsent = false;
+    static bool internetOnlyWithCode = true;
+    static char internetCode[32] = "";
+    if (!coopOpen) {
+        addressesRead = false;
+        mc2::net::internetBrowse(false);
+        return;
+    }
     if (!addressesRead) { addresses = mc2::net::lanAddresses(); addressesRead = true; }
     mc2::net::pumpLobby();
+    const auto internet = mc2::net::internetView();
     ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
         viewport->WorkPos.y + viewport->WorkSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(740 * scale, 520 * scale));
@@ -283,10 +291,19 @@ void drawCoopLobby() {
     ImGui::SetWindowFontScale(scale);
     static char endpoint[64] = "127.0.0.1:23460";
     static int selected = 0;
+    const auto missionName = [](int index) {
+        char name[16]; std::snprintf(name, sizeof(name), "mc2_%02d", index + 1);
+        return std::string(name);
+    };
+    const auto missionLabel = [&missionName](int index) {
+        const std::string id = missionName(index);
+        const std::string friendly = LogisticsData::instance ? LogisticsData::instance->getMissionFriendlyName(id.c_str()) : std::string();
+        return friendly.empty() ? id : friendly + " (" + id + ")";
+    };
     const auto& state = mc2::net::lobbyState();
     ImGui::TextUnformatted("MECHCOMMANDER 2 / CO-OP (experimental)");
     ImGui::Separator();
-    if (!state.offered && !mc2::net::lobbyConnected()) {
+    if (!state.offered && !mc2::net::lobbyConnected() && !internet.active) {
         ImGui::InputText("Address", endpoint, sizeof(endpoint));
         ImGui::TextWrapped("Host a game: your friend joins with this address. Join: type the address your friend sees. Find game looks on this network only.");
         const std::string port = mc2::net::allInterfacesEndpoint(endpoint).substr(std::string_view("0.0.0.0").size());   // ":23460"
@@ -297,15 +314,6 @@ void drawCoopLobby() {
             if (ImGui::SmallButton("Copy")) ImGui::SetClipboardText((address + port).c_str());
             ImGui::PopID();
         }
-        const auto missionName = [](int index) {
-            char name[16]; std::snprintf(name, sizeof(name), "mc2_%02d", index + 1);
-            return std::string(name);
-        };
-        const auto missionLabel = [&missionName](int index) {
-            const std::string id = missionName(index);
-            const std::string friendly = LogisticsData::instance ? LogisticsData::instance->getMissionFriendlyName(id.c_str()) : std::string();
-            return friendly.empty() ? id : friendly + " (" + id + ")";
-        };
         if (ImGui::BeginCombo("Stock mission", missionLabel(selected).c_str())) {
             for (int i = 0; i < 24; ++i)
                 if (ImGui::Selectable(missionLabel(i).c_str(), selected == i)) selected = i;
@@ -324,7 +332,72 @@ void drawCoopLobby() {
         if (ImGui::Button("Find game on this network")) { lobbySearch = true; mc2::net::openLobby(false, "255.255.255.255" + port, "mc2_01"); }
         ImGui::TextWrapped("Waiting for a peer after Host or Join. Both players need the same version of the game.");
     }
-    if (!state.offered && state.opened && state.error.empty())
+    if (internet.service && internet.active && !internet.reached && !state.offered) {
+        ImGui::Separator();
+        ImGui::TextUnformatted(internet.hosting ? "INTERNET HOST" : "INTERNET JOIN");
+        if (!internet.status.empty()) ImGui::TextUnformatted(internet.status.c_str());
+        ImGui::PushTextWrapPos();
+        if (!internet.notice.empty()) ImGui::TextUnformatted(internet.notice.c_str());
+        if (!internet.error.empty()) ImGui::TextUnformatted(internet.error.c_str());
+        ImGui::PopTextWrapPos();
+        if (internet.hosting && internet.hasCode) {
+            ImGui::TextUnformatted("Code:");
+            ImGui::SetWindowFontScale(scale * 1.8f);
+            ImGui::TextUnformatted(internet.code.c_str());
+            ImGui::SetWindowFontScale(scale);
+            if (ImGui::Button("Copy")) ImGui::SetClipboardText(internet.code.c_str());
+        }
+        if (ImGui::Button("Cancel")) mc2::net::internetCancel();
+    }
+    if (internet.service && !internet.active && !state.offered && !mc2::net::lobbyConnected()) {
+        ImGui::Separator();
+        ImGui::TextUnformatted("INTERNET PLAY");
+        if (!internetConsent) {
+            ImGui::PushTextWrapPos();
+            ImGui::TextUnformatted("The other player can see your internet address.");
+            ImGui::PopTextWrapPos();
+            if (ImGui::Button("Continue")) internetConsent = true;
+            ImGui::SameLine();
+            if (ImGui::Button("Back")) coopOpen = false;
+        } else {
+            if (ImGui::Button("Refresh")) mc2::net::internetRefresh();
+            ImGui::SameLine();
+            ImGui::TextUnformatted("Internet games");
+            ImGui::PushTextWrapPos();
+            if (!internet.listError.empty()) ImGui::TextUnformatted(internet.listError.c_str());
+            if (internet.games.empty()) ImGui::TextUnformatted("No open games are listed.");
+            for (const auto& game : internet.games) {
+                ImGui::PushID(game.id.c_str());
+                const std::string row = game.name + " - " + game.mission + " - " + game.state;
+                ImGui::TextUnformatted(row.c_str());
+                ImGui::SameLine();
+                if (game.joinable) {
+                    if (ImGui::Button("Join")) mc2::net::internetJoinGame(game.id);
+                } else {
+                    ImGui::BeginDisabled();
+                    ImGui::Button("Join");
+                    ImGui::EndDisabled();
+                    ImGui::SameLine();
+                    ImGui::TextUnformatted(game.state == "other version" ? "Both players need the same game version." : "Both players need the same mods.");
+                }
+                ImGui::PopID();
+            }
+            ImGui::PopTextWrapPos();
+            ImGui::InputText("Code", internetCode, sizeof(internetCode));
+            if (ImGui::Button("Join by code")) mc2::net::internetJoinCode(internetCode);
+            if (ImGui::RadioButton("Only with code", internetOnlyWithCode)) internetOnlyWithCode = true;
+            ImGui::SameLine();
+            if (ImGui::RadioButton("Show in the open list", !internetOnlyWithCode)) internetOnlyWithCode = false;
+            if (ImGui::Button("Host internet game")) mc2::net::internetHost(missionName(selected), internetOnlyWithCode);
+        }
+        if (!internet.error.empty()) {
+            ImGui::PushTextWrapPos();
+            ImGui::TextUnformatted(internet.error.c_str());
+            ImGui::PopTextWrapPos();
+            if (ImGui::Button("Cancel")) mc2::net::internetCancel();
+        }
+    }
+    if (!state.offered && state.opened && state.error.empty() && (!internet.active || internet.reached))
         ImGui::TextUnformatted(state.hosting ? "Waiting for the other player..." : lobbySearch ? "Looking for a game on this network..." : "Connecting...");
     if (state.offered && state.error.empty()) {
         ImGui::Text("Mission: %s", state.mission.c_str());
@@ -348,6 +421,7 @@ void drawCoopLobby() {
     if (ImGui::Button("Back (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape) || userInput->getKeyDown(KEY_ESCAPE)) coopOpen = false;
     ImGui::End();
     if (!coopOpen) mc2::net::closeLobby();
+    mc2::net::internetBrowse(coopOpen && internetConsent && internet.service);
 }
 }
 // 219: one box for every outcome of a lobby match (Logistics::render after the result); Continue goes to the main menu. 1134: it is the

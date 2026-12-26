@@ -4,6 +4,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 namespace mc2::net {
 struct SessionStopped {};
 // Why a lobby match ended early, as the player reads it at the main menu. Self = this player chose Leave: no sentence.
@@ -31,6 +32,21 @@ void configure(int argc, char** argv);
 void redirectLogs();
 void openLobby(bool host, std::string_view endpoint, std::string_view mission);
 void closeLobby();
+// Internet play from the co-op page. Nothing touches the list service or a STUN server until browse/host/join.
+struct InternetGameView { std::string id, name, mission, state; bool joinable = false; };
+struct InternetView {
+    bool service = false, active = false, browsing = false, hosting = false, onlyWithCode = true;
+    bool waiting = false, reached = false, hasCode = false;
+    std::string code, status, error, notice, listError;
+    std::vector<InternetGameView> games;
+};
+void internetBrowse(bool open);
+void internetRefresh();
+void internetHost(std::string_view mission, bool onlyWithCode);
+void internetJoinCode(std::string_view code);
+void internetJoinGame(std::string_view id);
+void internetCancel();
+InternetView internetView();
 const LobbyState& lobbyState();
 bool lobbyConnected();
 void pumpLobby();

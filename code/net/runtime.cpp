@@ -1,10 +1,12 @@
 #include "runtime.h"
+#include "internet_match.h"
 #include "../../mclib/content_error.h"
 #include "user_paths.h"
 #ifndef MC2_NET_RUNTIME_TESTS
 #include "../../mclib/file.h"
 #include "../../mclib/inifile.h"
 #include "../../GameOS/gameos/gos_render.h"
+#include "../../GuiRuntime/PlayerFrontEnd.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
 #endif
@@ -112,6 +114,52 @@ std::filesystem::path executable;
 std::unique_ptr<Session> session;
 std::unique_ptr<Session> lobbyTransport;
 LobbyState lobby;
+enum class LobbyOpenKind { Lan, InternetHost, InternetGuest };
+LobbyOpenKind lobbyOpenKind = LobbyOpenKind::Lan;
+enum class InternetPending { None, Host, JoinCode, JoinId };
+InternetPending internetPending = InternetPending::None;
+bool internetPendingOnlyWithCode = true;
+std::string internetPendingMission, internetPendingCode, internetPendingId;
+bool internetBrowseWanted = false;
+std::unique_ptr<LobbyClient> internetClient;
+std::unique_ptr<LobbyClientInternet> internetLobbyAdapter;
+std::unique_ptr<SessionInternet> internetSessionAdapter;
+std::unique_ptr<InternetMatch> internetMatch;
+std::unique_ptr<InternetGames> internetGames;
+std::string internetError;
+std::uint64_t clockMs() {
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+std::string digestHex16(const save::Digest& digest) { return digestText(digest).substr(0, 16); }
+std::string localBuildId() {
+    try { return digestHex16(simCodeHash()); } catch (...) { return std::string(16, '0'); }
+}
+std::string localModsId() {
+#ifdef MC2_NET_RUNTIME_TESTS
+    return std::string(16, '0');
+#else
+    std::string key = PlayerFrontEnd::activeModId();
+    key += '\n';
+    key += PlayerFrontEnd::activeModDeps();
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(key.data());
+    return digestHex16(save::sha256(std::span<const std::uint8_t>(bytes, key.size())));
+#endif
+}
+std::string lobbyPlayerName() {
+    const auto& name = mc2::options::runtimePreferences().playerName[0];
+    return internetPlayerName(std::string_view(name, std::char_traits<char>::length(name)));
+}
+struct InternetQuitCleanup {
+    ~InternetQuitCleanup() {
+        if (internetMatch) internetMatch->cancel();
+    }
+} internetQuitCleanup;
+void ensureInternetClient() {
+    if (internetClient) return;
+    internetClient = std::make_unique<LobbyClient>();
+    internetLobbyAdapter = std::make_unique<LobbyClientInternet>(*internetClient);
+}
 Identity missionIdentity, lobbyIdentity;
 bool missionHandshakePending = false, fromLobby = false;
 MissionOrigin origin = MissionOrigin::None;
@@ -569,6 +617,28 @@ void endMission() {
     origin = MissionOrigin::None;
 }
 void closeLobby() {
+    if (internetMatch) {
+        internetMatch->cancel();
+        internetMatch.reset();
+    }
+    internetSessionAdapter.reset();
+    if (internetGames) {
+        internetGames->stop();
+        internetGames.reset();
+    }
+    if (internetClient) {   // let a queued close reach the service, bounded
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+        while (internetClient->busy() && std::chrono::steady_clock::now() < until)
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    internetLobbyAdapter.reset();
+    internetClient.reset();
+    internetPending = InternetPending::None;
+    internetPendingMission.clear();
+    internetPendingCode.clear();
+    internetPendingId.clear();
+    internetError.clear();
+    lobbyOpenKind = LobbyOpenKind::Lan;
     lobbyReading = false;
     lobbyEntries.clear(); lobbyFiles.clear();
     lobbyReadIndex = lobbyReadBytes = 0;
@@ -607,6 +677,7 @@ void prepareLobbyDirectory() {
 }
 void openLobby(bool host, std::string_view address, std::string_view mission) {
     closeLobby();
+    lobbyOpenKind = LobbyOpenKind::Lan;
     lobby.hosting = host;
     lobby.mission = mission;
     try {
@@ -626,6 +697,104 @@ void openLobby(bool host, std::string_view address, std::string_view mission) {
         restoreUserDirectory();
     }
 }
+namespace {
+void beginInternetRead(InternetPending kind, bool host, std::string_view mission, std::string_view code, std::string_view id, bool onlyWithCode) {
+    closeLobby();
+    internetPending = kind;
+    internetPendingMission = std::string(mission);
+    internetPendingCode = std::string(code);
+    internetPendingId = std::string(id);
+    internetPendingOnlyWithCode = onlyWithCode;
+    lobbyOpenKind = host ? LobbyOpenKind::InternetHost : LobbyOpenKind::InternetGuest;
+    lobby.hosting = host;
+    lobby.mission = internetPendingMission;
+    internetError.clear();
+    try {
+        if (enabled) throw std::runtime_error("MP mission already active");
+        if (phongChangedSinceStart()) throw std::runtime_error(phongChangedText);
+        prepareLobbyDirectory();
+        lobbyIdentity = localIdentity(executableHash(), "lobby");
+        lobbyEntries = simEntries();
+        if (lobbyEntries.empty()) fail("simulation manifest is empty");
+        lobbyReading = true;
+        lobbyBegan = std::chrono::steady_clock::now();
+    } catch (const std::exception& error) { internetError = lobbyReadText(error.what()); }
+    catch (const SessionStopped&) { internetError = restartText; status = 0; }
+    if (!internetError.empty()) {
+        internetPending = InternetPending::None;
+        lobbyOpenKind = LobbyOpenKind::Lan;
+        lobbyTransport.reset();
+        restoreUserDirectory();
+    }
+}
+}
+void internetBrowse(bool open) {
+    internetBrowseWanted = open;
+    if (!open && internetGames) {
+        internetGames->stop();
+        internetGames.reset();
+    }
+}
+void internetRefresh() {
+    if (lobbyServiceAddress().empty()) return;
+    const auto now = clockMs();
+    if (internetGames) { internetGames->refresh(now); return; }
+    if (!internetBrowseWanted || internetPending != InternetPending::None || internetMatch) return;
+    ensureInternetClient();
+    internetGames = std::make_unique<InternetGames>(*internetLobbyAdapter, protocolNumber, localBuildId(), localModsId());
+    internetGames->start(now);
+}
+void internetHost(std::string_view mission, bool onlyWithCode) {
+    beginInternetRead(InternetPending::Host, true, mission, {}, {}, onlyWithCode);
+}
+void internetJoinCode(std::string_view code) {
+    beginInternetRead(InternetPending::JoinCode, false, "mc2_01", code, {}, true);
+}
+void internetJoinGame(std::string_view id) {
+    beginInternetRead(InternetPending::JoinId, false, "mc2_01", {}, id, true);
+}
+void internetCancel() { closeLobby(); }
+InternetView internetView() {
+    InternetView view;
+    view.service = !lobbyServiceAddress().empty();
+    view.browsing = internetBrowseWanted;
+    if (internetGames) {
+        view.listError = internetGames->error();
+        for (const auto& row : internetGames->rows())
+            view.games.push_back({row.id, row.name, row.mission, row.stateText, row.joinable});
+    }
+    if (internetPending != InternetPending::None) {
+        view.active = true;
+        view.hosting = lobbyOpenKind == LobbyOpenKind::InternetHost;
+        view.onlyWithCode = internetPendingOnlyWithCode;
+        view.waiting = true;
+        view.status = "Preparing the game data ...";
+    }
+    if (internetMatch) {
+        view.active = internetMatch->active();
+        view.hosting = internetMatch->hosts();
+        view.onlyWithCode = internetMatch->onlyWithCode();
+        view.waiting = internetMatch->waiting();
+        view.reached = internetMatch->reached();
+        view.code = internetMatch->code();
+        view.hasCode = !view.code.empty();
+        view.status = internetMatch->statusText();
+        view.error = internetMatch->error();
+        view.notice = internetMatch->notice();
+    }
+    if (!internetError.empty() && view.error.empty()) view.error = internetError;
+    return view;
+}
+void tickInternet(std::uint64_t now) {
+    if (internetGames) internetGames->tick(now);
+    if (internetMatch) internetMatch->tick(now);
+    if (internetBrowseWanted && !internetGames && !internetMatch && internetPending == InternetPending::None &&
+        !lobbyServiceAddress().empty()) {
+        ensureInternetClient();
+        internetGames = std::make_unique<InternetGames>(*internetLobbyAdapter, protocolNumber, localBuildId(), localModsId());
+        internetGames->start(now);
+    }
+}
 // Reads the next lobby files in manifest order: at least 8, then more while the time budget lasts.
 void readLobbyBatch(std::chrono::milliseconds budget) {
     const auto began = std::chrono::steady_clock::now();
@@ -640,6 +809,23 @@ bool lobbyDataReady(const Session& transport) {
 #endif
     return transport.dataReady();
 }
+void stopInternetForError(const std::string& reason) {
+    std::string text = reason;
+    if (internetMatch && !internetMatch->error().empty()) text = internetMatch->error();
+    else text = internetSessionErrorText(reason);
+    if (internetMatch) {
+        internetMatch->cancel();
+        internetMatch.reset();
+    }
+    internetSessionAdapter.reset();
+    if (internetGames) {
+        internetGames->stop();
+        internetGames.reset();
+    }
+    internetPending = InternetPending::None;
+    internetError = text;
+    lobbyOpenKind = LobbyOpenKind::Lan;
+}
 void pumpLobby() {
     if (lobbyReading) {
         try {
@@ -651,7 +837,38 @@ void pumpLobby() {
                 lobbyIdentity.content = simDataHash(lobbyFiles);
                 lobbyTransport = std::make_unique<Session>();
                 lobbyTransport->useProtocol(protocolNumber);
-                lobbyTransport->open(lobby.hosting, endpoint, lobbyIdentity, std::move(lobbyFiles), matchCacheBase());
+                if (lobbyOpenKind == LobbyOpenKind::Lan) {
+                    lobbyTransport->open(lobby.hosting, endpoint, lobbyIdentity, std::move(lobbyFiles), matchCacheBase());
+                } else {
+                    ensureInternetClient();
+                    internetSessionAdapter = std::make_unique<SessionInternet>(*lobbyTransport);
+                    internetMatch = std::make_unique<InternetMatch>(*internetSessionAdapter, *internetLobbyAdapter);
+                    InternetMatchSetup setup;
+                    setup.bindEndpoint = internetBindEndpoint(lobby.hosting, lobbyServiceAddress());
+                    setup.identity = lobbyIdentity;
+                    setup.files = std::move(lobbyFiles);
+                    setup.cacheBase = matchCacheBase();
+                    setup.proto = protocolNumber;
+                    setup.build = localBuildId();
+                    setup.mods = localModsId();
+                    setup.name = lobbyPlayerName();
+                    setup.mission = lobby.mission;
+                    setup.title = lobby.mission;
+                    setup.localIps = lanAddresses();
+                    setup.stunServers = internetStunServers();
+                    setup.routerPort = true;
+                    const auto now = clockMs();
+                    const auto pending = internetPending;
+                    internetPending = InternetPending::None;
+                    if (pending == InternetPending::Host)
+                        internetMatch->host(now, std::move(setup), internetPendingOnlyWithCode);
+                    else if (pending == InternetPending::JoinCode)
+                        internetMatch->joinCode(now, std::move(setup), internetPendingCode);
+                    else
+                        internetMatch->joinId(now, std::move(setup), internetPendingId);
+                    internetPendingCode.clear();
+                    internetPendingId.clear();
+                }
                 lobby.opened = true;
                 lobbyReading = false;
                 lobbyEntries.clear();
@@ -659,16 +876,27 @@ void pumpLobby() {
         } catch (const std::exception& error) { lobby.error = lobbyReadText(error.what()); }
         catch (const SessionStopped&) { lobby.error = restartText; status = 0; }
         if (!lobby.error.empty()) {
+            const bool internetFailure = lobbyOpenKind != LobbyOpenKind::Lan || internetMatch || internetPending != InternetPending::None;
+            if (internetFailure) {
+                stopInternetForError(lobby.error);
+                lobby.error.clear();
+            }
             lobbyReading = false; lobbyEntries.clear(); lobbyFiles.clear();
             lobbyTransport.reset(); restoreUserDirectory();
         }
     }
+    tickInternet(clockMs());
     if (!lobbyTransport || lobby.started) return;
     if (!matchDataMounted && lobbyDataReady(*lobbyTransport)) {
         // mountMatchData re-hashes the cache and throws when a file changed: a lobby error, not an uncaught exception.
         try { useMatchData(*lobbyTransport, lobbyIdentity); }
         catch (const std::exception& error) {
-            lobby.error = error.what();
+            const bool internetFailure = lobbyOpenKind != LobbyOpenKind::Lan || internetMatch;
+            if (internetFailure) {
+                stopInternetForError(error.what());
+            } else {
+                lobby.error = error.what();
+            }
             lobbyTransport.reset(); restoreUserDirectory();
             return;
         }
@@ -690,6 +918,11 @@ void pumpLobby() {
     if (lobby.error.empty() && !lobbyConnected() && std::chrono::steady_clock::now() - lobbyBegan >= std::chrono::seconds(600))
         lobby.error = "MP loading timeout (600 seconds)";
     if (!lobby.error.empty()) {
+        const bool internetFailure = lobbyOpenKind != LobbyOpenKind::Lan || internetMatch || internetPending != InternetPending::None;
+        if (internetFailure) {
+            stopInternetForError(lobby.error);
+            lobby.error.clear();
+        }
         lobby.offered = lobby.localReady = lobby.peerReady = lobby.started = lobby.opened = false;
         lobby.notice.clear();
         lobbyTransport.reset();
@@ -710,6 +943,27 @@ void lobbyStart() {
 }
 std::string takeLobbyStart() {
     if (!lobby.started || !lobbyTransport || !lobby.error.empty()) return {};
+    if (internetMatch || internetPending != InternetPending::None) {
+        if (internetMatch) {
+            internetMatch->cancel();
+            internetMatch.reset();
+        }
+        internetSessionAdapter.reset();
+        if (internetGames) {
+            internetGames->stop();
+            internetGames.reset();
+        }
+        if (internetClient) {
+            const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+            while (internetClient->busy() && std::chrono::steady_clock::now() < until)
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        internetLobbyAdapter.reset();
+        internetClient.reset();
+        internetPending = InternetPending::None;
+        internetError.clear();
+        lobbyOpenKind = LobbyOpenKind::Lan;
+    }
     session = std::move(lobbyTransport);
     session->missionLoading(true);
     hosting = lobby.hosting;
