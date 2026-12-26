@@ -1028,6 +1028,7 @@ void	LogisticsData::setMissionCompleted( )
 		observation->Emit("resolve", 0, std::format("{{\"scope\":\"cbills\",\"stage\":\"mission\",\"old\":{},\"new\":{}}}", beforeMission, getCBills()));
 	}
 
+	objectivePayment = 0;
 	rpJustAdded = 0;
 	if ( extra.lastBonus ) addCBills( static_cast<int>( extra.lastBonus ) );
 	if ( const long found = scriptMoney.take(); found > 0 ) addCBills( static_cast<int>( found ) );
@@ -1063,6 +1064,7 @@ void	LogisticsData::setMissionCompleted( )
 			const int payoutCredited = mc2::rules::payoutScaled(payoutBase, payoutPct);
 			if (mc2_diag::tagRequested("GAME_RULES")) MC2_LOG(Core, Info, "[GAME_RULES] payout base={} pct={} credited={}", payoutBase, payoutPct, payoutCredited);
 			addCBills( payoutCredited );
+			objectivePayment += payoutCredited;
 			if (observation) {
 				pObjective->ObserveCBills(beforeObjective, getCBills());
 			}
