@@ -450,7 +450,7 @@ long Mover::calcMoveGoal (GameObjectPtr target,
 				goalMap[goalMapRowStart[r] + c] += 500;
 		}
 
-	int startCell[2];
+	int startCell[2] = {0, 0};
 	land->worldToCell(position, startCell[0], startCell[1]);
 	startCell[0] -= mapCellUL[0];
 	startCell[1] -= mapCellUL[1];

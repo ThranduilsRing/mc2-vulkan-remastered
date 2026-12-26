@@ -70,7 +70,7 @@ inline long cellDirToCell (long fromCellRow,
 
 void MoveChunk::build (MoverPtr mover, MovePathPtr path1, MovePathPtr path2) {
 
-	int cellPos[2];
+	int cellPos[2] = {0, 0};
 	mover->getCellPosition(cellPos[0], cellPos[1]);
 	stepPos[0][0] = cellPos[0];
 	stepPos[0][1] = cellPos[1];
@@ -212,7 +212,7 @@ void MoveChunk::build (MoverPtr mover, MovePathPtr path1, MovePathPtr path2) {
 
 void MoveChunk::build (MoverPtr mover, glm::vec3 jumpGoal) {
 
-	int jumpCoords[2];
+	int jumpCoords[2] = {0, 0};
 	land->worldToCell(jumpGoal, jumpCoords[0], jumpCoords[1]);
 
 	stepPos[0][0] = jumpCoords[0];

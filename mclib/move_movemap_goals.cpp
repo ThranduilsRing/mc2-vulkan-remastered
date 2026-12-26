@@ -189,7 +189,7 @@ inline long MoveMap::markGoals (glm::vec3 finalGoal) {
 
 	// Ultimately, we should do this conversion once for the finalGoal and then
 	// store it in the moveOrders data...
-	int finalGoalR, finalGoalC;
+	int finalGoalR = 0, finalGoalC = 0;
 	land->worldToCell(finalGoal, finalGoalR, finalGoalC);
 	finalGoalR -= ULr;
 	finalGoalC -= ULc;
@@ -291,7 +291,7 @@ inline long MoveMap::markEscapeGoals (glm::vec3 finalGoal) {
 
 	long numGoalCells = 0;
 
-	int finalGoalR, finalGoalC;
+	int finalGoalR = 0, finalGoalC = 0;
 	land->worldToCell(finalGoal, finalGoalR, finalGoalC);
 	long finalGoalArea = GlobalMoveMap[moveLevel]->calcArea(finalGoalR, finalGoalC);
 

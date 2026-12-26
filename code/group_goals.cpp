@@ -124,7 +124,7 @@ long MoverGroup::calcMoveGoals (glm::vec3 goal, long numMovers, glm::vec3* goalL
 	if (!GameMap)
 		return(-1);
 
-	int goalRow, goalCol;
+	int goalRow = 0, goalCol = 0;
 	land->worldToCell(goal, goalRow, goalCol);
 	const int halfExtent = GOALMAP_DIM / 2;
 	const int topLeftRow = goalRow - halfExtent;
@@ -324,11 +324,10 @@ long MoverGroup::calcJumpGoals (glm::vec3 goal, long numMovers, glm::vec3* goalL
 				jumpMap[r][c] = -2;
 		}
 
-	int moverCount = ObjectManager->getNumMovers();
-	for (int i = 0; i < moverCount; i++) {
+	for (int i = 0, numMovers = ObjectManager->getNumMovers(); i < numMovers; ++i) {
 		MoverPtr mover = ObjectManager->getMover(i);
 		if ((mover->getObjectClass() != ELEMENTAL) && (mover != DFATarget) && !mover->isDisabled()) {
-			int mapCellRow, mapCellCol;
+			int mapCellRow = 0, mapCellCol = 0;
 			mover->getCellPosition(mapCellRow, mapCellCol);
 			mapCellRow -= mapCellUL[0];
 			mapCellCol -= mapCellUL[1];

@@ -581,7 +581,7 @@ class MissionMap {
 			map.clear();
 			height = 0;
 			width = 0;
-			planet = 0;
+			planet = {};
 			preserveCells = false;
 			numPreservedCells = 0;
 			placeMoversCallback = nullptr;
@@ -1348,14 +1348,14 @@ class GlobalMap {
 		short*						areaMap;
 		GlobalMapAreaPtr			areas;
 		// pointer members sit outside the file-loaded struct because pointer width varies by platform
-		short** areas_cellsCovered;
-		DoorInfoPtr* areas_doors;
+		short**						areas_cellsCovered = nullptr;
+		DoorInfoPtr*				areas_doors = nullptr;
 		GlobalMapDoorPtr			doors;
-		DoorInfoLinksPtr* doors_links;
+		DoorInfoLinksPtr*			doors_links = nullptr;
 		DoorInfoPtr					doorInfos;
 		DoorLinkPtr					doorLinks;
 		GlobalMapDoorPtr			doorBuildList;
-		DoorInfoLinksPtr* doorBuildList_links;
+		DoorInfoLinksPtr*			doorBuildList_links = nullptr;
 #ifdef USE_PATH_COST_TABLE
 		unsigned char*				pathCostTable;
 #endif
@@ -1400,8 +1400,8 @@ class GlobalMap {
 		int32_t numOffMapAreas;
 		short						offMapAreas[MAX_OFFMAP_AREAS];
 
-		bool (*isGateDisabledCallback)(int objectWID);
-		bool (*isGateOpenCallback)(int objectWID);
+		using GateCallback = bool (*)(int);
+		GateCallback isGateDisabledCallback, isGateOpenCallback;
 
 		static int32_t minRow;
 		static int32_t maxRow;
@@ -1735,7 +1735,8 @@ class MoveMap {
 		bool				travelOffMap;
 		bool				cannotEnterOffMap;
 
-		void (*blockedDoorCallback)(int moveLevel, int door, char* openCells);
+		using BlockedDoorCallback = void (*)(int, int, char*);
+		BlockedDoorCallback blockedDoorCallback;
 		void				(*placeStationaryMoversCallback) (MoveMapPtr map);
 
 		// Working state of the solves this map runs (OPEN list, hPrime cutoff). The solvers take a
@@ -1850,7 +1851,7 @@ class MoveMap {
 
 		void placeMovers (bool stationaryOnly);
 
-		void setOverlayWeightTable(int* table) {
+		auto setOverlayWeightTable(int* table) -> void {
 			overlayWeightTable = table;
 		}
 

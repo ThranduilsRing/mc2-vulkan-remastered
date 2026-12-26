@@ -13,7 +13,7 @@ int MissionInterfaceManager::quickDebugInfo() {
 	#ifndef FINAL
 	static double lastTime = 0.0;
 	if ((lastTime + 0.5) < gos_GetElapsedTime()) {
-		int row, col;
+		int row = 0, col = 0;
 		land->worldToCell(wPos, row, col);
 		char debugString[256];
 		// NULL guards for bail'd-out GlobalMoveMap[] (mod content).
