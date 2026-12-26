@@ -1174,7 +1174,7 @@ void main() {
             const float open = ampE.on ? ampE.ao : 1.0;
             const float3 Lsky = amb * (0.30 + 0.70 * up) * open;   // down-facing share = bounce off the ground below (0.3 of the sky level)
             const float3 Lsun = sun * max(dot(N, lightDir), 0.0) * shadow;
-            const float3 skinAlb = ampView == 9u ? float3(0.30, 0.22, 0.15) : g_skinRock;   // view 9: a fixed mid-brown, for the Blender light comparison
+            const float3 skinAlb = ampView == 3u ? float3(0.30, 0.22, 0.15) : g_skinRock;   // view 3: a fixed mid-brown, for the Blender light comparison
             const float3 skinLit = skinAlb * (Lsky + Lsun) / max(Lflat, float3(0.02)) * g_groundAoMul;
             lit = lerp(shadeGround(baseColor, N, normalLight, shadow, pureConcrete, v_worldPos, macroN, resolveLampNormal, lampLod), skinLit, g_skinW);
         } else
@@ -1315,13 +1315,13 @@ void main() {
     if (cached && kTerrainCache == 3) lit *= tc.weight.x * float3(0.6, 1.0, 0.6) + tc.weight.y * float3(1.0, 1.0, 0.5) + tc.weight.z * float3(1.0, 0.6, 0.6);
     float3 dvRgb;
     if (dvUnlit(dvSrcAlbedo, gbufN, dvRgb)) lit = dvRgb;
-    if (ampView != 0u) {   // TERRAIN-AMPLIFY-LAB debug views (unlit)
+    if (ampView != 0u && ampView != 3u) {   // TERRAIN-AMPLIFY-LAB debug views (unlit); 3 = lit mid-brown skin (light comparison)
         if (ampView == 1u) lit = normalize(cross(ddx(v_worldPos), ddy(v_worldPos))) * float3(1.0, 1.0, -1.0) * 0.5 + 0.5;   // normal of the drawn triangle alone
-        else if (ampView == 2u) lit = saturate(materialW.xyz);                                                                  // material weights (rgb = the first three)
-        else if (ampView == 3u) lit = float3(ampE.ao);                                                                           // baked hollow darkening (dark = hollow)
+                                                                  // material weights (rgb = the first three)
+                                                                           // baked hollow darkening (dark = hollow)
         else if (ampView == 6u) { float3 nt = normalize(cross(ddx(v_worldPos), ddy(v_worldPos))); if (nt.z < 0.0) nt = -nt; lit = float3(0.12 + 0.88 * saturate(dot(nt, normalize(uEnv.sunDirLive.xyz)))); }   // flat shading: one brightness per drawn triangle (grey)
         else if (ampView == 7u) lit = float3(0.12 + 0.88 * saturate(dot(normalize(gbufN), normalize(uEnv.sunDirLive.xyz))));   // grey, one sun, the real shading normal
-        else if (ampView == 8u) lit = float3(g_skinW);   // the cliff-skin mask (0 = walkable ground, untouched)
+        else if (ampView == 2u) lit = float3(g_skinW);   // the cliff-skin mask (0 = walkable ground, untouched)
         else if (ampView == 4u) lit = float3(0.5) + float3(saturate(ampE.h / 12.0), 0.0, saturate(-ampE.h / 12.0)) * 0.5;      // height difference new - old (red up, blue down)
     }
     fragColor = float4(lit, 1.0);   // opaque in-place (a=1, NOT premult)
