@@ -672,7 +672,10 @@ struct Session::Impl {
         peer = nullptr;
         peerIdentity.reset();
         transferStarted = transferReady = false;
-        if (transfer) transfer->restart();
+        if (transfer) {
+            if (transfer->files.size() != hostFiles.size()) transfer->files = hostFiles;   // mounting moved them out
+            transfer->restart();
+        }
         setup = LinkSetup{};
         setup.hosting = true;
     }
@@ -1043,6 +1046,7 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
                 enet_list_size(&s.peer->sentReliableCommands) < 2048) {
             const auto chunk = s.transfer->stream();
             if (chunk.empty()) break;
+            s.progressAt = std::chrono::steady_clock::now();   // the guest answers once per file; the host's own streaming is progress
             s.transmit(chunk, Wire::Sync);
         }
     }

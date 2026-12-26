@@ -335,21 +335,27 @@ struct LobbyClient::Http {
         auto widen = [](const std::string& s) { return std::wstring(s.begin(), s.end()); };   // validated ASCII
         // The service refuses callers that come over IPv6 and WinHTTP prefers IPv6 on a line with both: the A record is
         // resolved here and given to WinHTTP to connect to. Host name, TLS name and certificate checks stay the service's own.
-        std::wstring ipv4;
-        {
+        // The lookup runs on a helper thread that owns its result: a cancel or the deadline does not wait for a slow DNS.
+        struct Lookup { std::atomic<bool> done{false}; std::string text; };
+        const auto lookup = std::make_shared<Lookup>();
+        std::thread([lookup, host = u.host] {
             WSADATA wsa;
             if (WSAStartup(MAKEWORD(2, 2), &wsa) == 0) {
                 addrinfo hints{}, *found = nullptr;
                 hints.ai_family = AF_INET;
                 hints.ai_socktype = SOCK_STREAM;
-                if (getaddrinfo(u.host.c_str(), nullptr, &hints, &found) == 0 && found) {
+                if (getaddrinfo(host.c_str(), nullptr, &hints, &found) == 0 && found) {
                     char text[INET_ADDRSTRLEN] = {};
-                    if (inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(found->ai_addr)->sin_addr, text, sizeof text)) ipv4 = widen(text);
+                    if (inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(found->ai_addr)->sin_addr, text, sizeof text)) lookup->text = text;
                 }
                 if (found) freeaddrinfo(found);
                 WSACleanup();
             }
-        }
+            lookup->done = true;
+        }).detach();
+        while (!lookup->done && token.load() == mine && Clock::now() < deadline) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        if (token.load() != mine) { r.error = "aborted"; return r; }
+        const std::wstring ipv4 = lookup->done ? widen(lookup->text) : std::wstring();   // not answered in time: the system's own choice
         const auto owner = std::make_shared<Ctx>();
         Ctx& ctx = *owner;
         ctx.sendBody = body;
