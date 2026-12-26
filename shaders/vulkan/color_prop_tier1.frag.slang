@@ -545,7 +545,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         } else
         rgb = propEncodeColor(albedo * (irradiance / 3.14159265));
         {
-            int tlDbg = 0;
+            int tlDbg = (int(uFrame.sway.z + 0.5) >> 24) & 15;
             if (tlDbg != 0) {
                 treeDbgOn = true;
                 float3 sunOnly = direct * sunFactor / 3.14159265;
