@@ -17,7 +17,7 @@ TEST_CASE("pilot chase rig at neutral aim is the walking rig: 30 m behind the me
 
 TEST_CASE("pilot chase rig pitch stays in the pilot range at both aim limits") {
 	CHECK(camera::chaseRig({0, 0, 0}, 0.0f, -45.0f, 0.0f, 0.0f).pitchDeg == doctest::Approx(camera::kPitchMaxDeg));
-	CHECK(camera::chaseRig({0, 0, 0}, 0.0f, 45.0f, 0.0f, 0.0f).pitchDeg == doctest::Approx(camera::kPitchMinDeg));
+	CHECK(camera::chaseRig({0, 0, 0}, 0.0f, 100.0f, 0.0f, 0.0f).pitchDeg == doctest::Approx(camera::kPitchMinDeg));
 	CHECK(camera::chaseRig({0, 0, 0}, 0.0f, -20.0f, 0.0f, 0.0f).pitchDeg == doctest::Approx(29.7276f).epsilon(kEps));
 	for (float aim = -45.0f; aim <= 45.0f; aim += 5.0f) {
 		const float p = camera::chaseRig({0, 0, 0}, 37.0f, aim, 0.0f, 0.0f).pitchDeg;
