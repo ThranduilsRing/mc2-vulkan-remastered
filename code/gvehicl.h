@@ -257,6 +257,7 @@ class GroundVehicle : public Mover {
 		
 		int32_t				battleRating = 0;				// from the profile, -1 = calcCV works it out
 
+		int32_t             displayDescID = 0;             // session label only, never part of GroundVehicleData
 		int32_t				descID = 0;						// string ID of the name, -1 = none
 
 		float				timeInCurrent;					//Used by MineLayers to lay mines better
@@ -283,7 +284,7 @@ class GroundVehicle : public Mover {
 			init(true);
 		}
 
-		long getDescription() override { return descID; }
+		long getDescription() override { return displayDescID ? displayDescID : descID; }
 			
 		virtual void init (bool create, ObjectTypePtr objType);
 
