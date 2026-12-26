@@ -166,7 +166,9 @@ std::uint32_t GetKey()
         modifiers = SDL_KMOD_SHIFT;
     if (keyboard->last_state_[SDL_SCANCODE_RALT] != 0)
         modifiers |= SDL_KMOD_MODE;   // AltGr
-    const SDL_Keycode keycode = SDL_GetKeyFromScancode(sdlScancode, modifiers, false);
+    SDL_Keycode keycode = SDL_GetKeyFromScancode(sdlScancode, modifiers, false);
+    if (keycode > 127 && (modifiers & SDL_KMOD_MODE))
+        keycode = SDL_GetKeyFromScancode(sdlScancode, modifiers & ~SDL_KMOD_MODE, false);
     const bool isCharacter = (keycode & SDLK_SCANCODE_MASK) == 0 && keycode >= 1 && keycode <= 127;
 
     return (gameKey << 8) | (isCharacter ? static_cast<std::uint32_t>(keycode) : 0u);
