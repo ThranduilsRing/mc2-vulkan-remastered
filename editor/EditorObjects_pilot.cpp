@@ -368,7 +368,7 @@ void Pilot::initPilots()
 	{
 		while( true )
 		{
-			int bytesRead = file.readLine( (BYTE*)pilotFileName, 256 );
+			int bytesRead = file.readLine( (BYTE*)pilotFileName, 255 );
 
 			if ( bytesRead < 2 )
 				break;

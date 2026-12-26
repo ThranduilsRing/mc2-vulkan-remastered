@@ -224,7 +224,7 @@ mc2::prewarm::Sequence LogisticsData::loadComponents()
 	char* pLine = reinterpret_cast<char*>(line);
 
 	// skip the first line
-	dataFile.readLine(line, 1024);
+	dataFile.readLine(line, 1023);
 
 	int		Ammo[512];
 	memset( Ammo, 0, sizeof ( int ) * 512 );
