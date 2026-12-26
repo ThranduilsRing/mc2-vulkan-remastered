@@ -186,6 +186,8 @@ void LogisticsData::giveStartParts()
 std::string LogisticsData::movePart( LogisticsMech* from, LogisticsMech* to, std::string_view part )
 {
 	if ( !partsByWeight() ) return "This campaign has no part store.";
+	if ( ( from && isVehicleUnit( from ) ) || ( to && isVehicleUnit( to ) ) )
+		return "Vehicle equipment is fixed.";
 	if ( from == to ) return {};
 	LogisticsComponent* c = nullptr;
 	long x = -1, y = -1;
