@@ -144,6 +144,17 @@ TEST_CASE("player settings/retireEnvKeys drops gate keys once and keeps what the
     CHECK(cfg == once);
 }
 
+TEST_CASE("player settings/migration from an empty options.cfg creates GameRulesMods") {
+    nlohmann::json settings = {{"last_faster_weapons", "1"}, {"MC2_CHEAT_SALVAGE_ALL", "1"}, {"MC2_FPS_CAP", "165"}};
+    std::string cfg = "FITini \r\n\r\n[MechCommander2]\r\n\r\nFITend \r\n";
+    PlayerFrontEnd::retireEnvKeys(settings, cfg);
+    CHECK(mc2::options::cfg::get(cfg, "GameRulesMods") == std::string("\"@salvage-all,@faster-weapons\""));
+    mc2::options::RenderOptions options;
+    mc2::options::cfg::loadFromText(options, cfg);
+    CHECK(options.frameRateLimit == 4);
+    CHECK_FALSE(settings.contains("MC2_CHEAT_SALVAGE_ALL"));
+}
+
 TEST_CASE("player settings/legacy migration consumes invalid and unknown entries") {
     for (const auto& key : mc2::options::legacy::kLegacyKeys) {
         for (const auto& old : {"1", "0", "banana", ""}) {

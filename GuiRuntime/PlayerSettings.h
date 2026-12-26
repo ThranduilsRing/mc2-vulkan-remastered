@@ -185,10 +185,11 @@ inline void retireEnvKeys(nlohmann::json& settings, std::string& cfg) {
     for (const auto& [gate, addon] : kCheats)
         if (on(gate) && cfg.find(addon) == std::string::npos) missing += std::string(",") + addon;
     if (!missing.empty()) {
-        const auto key = cfg.find("GameRulesMods");
-        const auto open = key == std::string::npos ? key : cfg.find('"', key);
-        const auto close = open == std::string::npos ? open : cfg.find('"', open + 1);
-        if (close != std::string::npos) cfg.insert(close, close == open + 1 ? missing.substr(1) : missing);
+        std::string selected = mc2::options::cfg::get(cfg, "GameRulesMods").value_or("");
+        if (selected.size() >= 2 && selected.front() == '"' && selected.back() == '"')
+            selected = selected.substr(1, selected.size() - 2);
+        cfg = mc2::options::cfg::setRaw(std::move(cfg), "MechCommander2", "GameRulesMods", 's',
+                                        "\"" + selected + (selected.empty() ? missing.substr(1) : missing) + "\"");
     }
     if (const auto it = settings.find("MC2_FPS_CAP"); it != settings.end() && it->is_string()) {
         const std::string cap = it->get<std::string>();
