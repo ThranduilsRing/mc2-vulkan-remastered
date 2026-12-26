@@ -99,7 +99,7 @@ const char* errorText(const std::string& code) {
         {"bad_request", "The list service did not accept the request."}, {"not_found", "That game is no longer in the list."},
         {"full", "That game is already full."}, {"too_many", "Too many requests. Try again in a moment."},
         {"old_version", "The game versions do not match."}, {"closed", "The game has been closed."},
-        {"bad_code", "That is not a valid game code."}, {"no_service", "The internet list is not available."},
+        {"bad_code", "That is not a valid game code."}, {"ipv4_only", "The list service needs an IPv4 connection."}, {"no_service", "The internet list is not available."},
         {"network", "The list service cannot be reached."}, {"timeout", "The list service did not answer in time."},
         {"too_long", "The list service sent a too long answer."}, {"bad_response", "The list service sent an answer that cannot be used."},
         {"server", "The list service has a problem."}};
@@ -483,6 +483,8 @@ void LobbyClient::host(const LobbyHostRequest& request) {
         std::lock_guard lk(m_);
         hostPending_ = true;
         closeAfterHost_ = false;
+        hostRequest_ = request;
+        seen_.clear();
     }
     push(std::move(j));
 }
@@ -559,7 +561,17 @@ void LobbyClient::emit(const Job& job, LobbyEvent event, int backOff) {
         nextAllowed_ = job.kind == Job::Kind::Wait ? now + std::chrono::seconds(1) : now;   // a waiting loop never spins
     }
     if (job.gen != gen_) return;
-    if (event.kind == LobbyEvent::Kind::Error && event.errorCode.empty()) return;   // a renewing answer: nothing for the screen
+    if (event.kind == LobbyEvent::Kind::Guests) {   // a guest already delivered is ignored; an answer with none new is only a renewal
+        std::vector<LobbyGuest> fresh;
+        for (auto& g : event.guests) {
+            if (std::find(seen_.begin(), seen_.end(), g.guest) != seen_.end()) continue;
+            seen_.push_back(g.guest);
+            fresh.push_back(std::move(g));
+        }
+        if (seen_.size() > 64) seen_.erase(seen_.begin(), seen_.end() - 64);
+        if (fresh.empty()) return;
+        event.guests = std::move(fresh);
+    }
     if (event.kind == LobbyEvent::Kind::Hosted) {
         hostPending_ = false;
         if (closeAfterHost_) {
@@ -584,6 +596,22 @@ void LobbyClient::emit(const Job& job, LobbyEvent event, int backOff) {
     events_.push_back(std::move(event));
 }
 
+void LobbyClient::reRegister(const Job& job) {
+    {
+        std::lock_guard lk(m_);
+        if (job.gen != gen_ || !hosting_) return;
+        hosting_ = false;
+        hostPending_ = true;
+        seen_.clear();
+        Job h;
+        h.kind = Job::Kind::Host;
+        h.gen = gen_;
+        h.host = hostRequest_;
+        jobs_.push_front(std::move(h));
+    }
+    cv_.notify_all();
+}
+
 void LobbyClient::run() {
     std::unique_lock lk(m_);
     for (;;) {
@@ -598,6 +626,7 @@ void LobbyClient::run() {
             job.gen = gen_;
             job.id = hostId_;
             job.token = hostToken_;
+            job.seen = seen_;
         }
         if (job.gen != gen_) continue;
         bool dropped = false;
@@ -660,7 +689,7 @@ void LobbyClient::execute(const Job& job, std::uint64_t token) {
         break;
     }
     case Job::Kind::Wait:
-        o = {{"token", job.token}};
+        o = {{"token", job.token}, {"seen", job.seen}};
         path = "/v1/games/" + job.id + "/wait";
         timeout = waitSec;
         break;
@@ -681,7 +710,10 @@ void LobbyClient::execute(const Job& job, std::uint64_t token) {
         e.kind = LobbyEvent::Kind::Error;
         e.errorCode = code;
         e.errorText = errorText(code);
-        if (job.kind == Job::Kind::Wait && !backOff) e.kind = LobbyEvent::Kind::Closed;   // the entry is gone: the waiting loop ends
+        if (job.kind == Job::Kind::Wait && !backOff) {   // the entry is gone: not_found = the service forgot it, register again
+            if (code == "not_found") return reRegister(job);
+            e.kind = LobbyEvent::Kind::Closed;
+        }
         emit(job, e, backOff ? 1 : 0);
     };
     if (job.kind == Job::Kind::Close) {   // best effort: the entry also expires by itself after 60 s
@@ -715,7 +747,6 @@ void LobbyClient::execute(const Job& job, std::uint64_t token) {
     case Job::Kind::Wait:
         e.kind = LobbyEvent::Kind::Guests;
         if (!parseGuests(r.body, e.guests)) return fail("bad_response", true);
-        if (e.guests.empty()) { emit(job, LobbyEvent{}, -1); return; }   // a renewal: nothing for the screen (the empty event is dropped below)
         break;
     case Job::Kind::Close:
         break;

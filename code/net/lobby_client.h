@@ -44,7 +44,7 @@ struct LobbyEvent {
     LobbyHosted hosted;
     std::vector<LobbyGuest> guests;
     LobbyJoined joined;
-    std::string errorCode;                // bad_request, not_found, full, too_many, old_version, closed, bad_code, no_service,
+    std::string errorCode;                // bad_request, not_found, full, too_many, old_version, closed, ipv4_only, bad_code, no_service,
                                           // network, timeout, too_long, bad_response, server
     std::string errorText;                // one plain sentence
 };
@@ -82,10 +82,12 @@ private:
         LobbyJoinRequest join;
         std::uint32_t proto = 0;
         std::string id, token;
+        std::vector<std::string> seen;   // Wait: guests already delivered
     };
     struct Http;
     void push(Job job);
     void execute(const Job& job, std::uint64_t token);
+    void reRegister(const Job& job);
     void emit(const Job& job, LobbyEvent event, int backOff = -1);   // backOff: -1 none (resets), 0 keep, 1 grow
     void run();
     void ensureThread();
@@ -100,6 +102,8 @@ private:
     int requestSec_ = 10, waitSec_ = 35;
     std::chrono::steady_clock::time_point nextAllowed_{};
     std::string hostId_, hostToken_;
+    LobbyHostRequest hostRequest_;       // registered again when the service has forgotten the game
+    std::vector<std::string> seen_;
     std::unique_ptr<Http> http_;
 };
 }

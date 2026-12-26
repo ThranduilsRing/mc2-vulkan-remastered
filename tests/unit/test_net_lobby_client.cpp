@@ -151,13 +151,14 @@ TEST_CASE("NetLobbyClient/no contact before the first call, no service address i
 
 TEST_CASE("NetLobbyClient/list, host with a guest, join by code, close") {
     std::atomic<int> waits{0};
-    std::string closed, joinBody;
+    std::string closed, joinBody, lastWait;
     std::mutex m;
     TestServer server([&](const std::string& method, const std::string& path, const std::string& body) {
         std::lock_guard lk(m);
         if (method == "GET" && path == "/v1/games?proto=12")
             return Reply{200, R"({"games":[{"id":"g1","name":"Ann‮\u0001 the very long name of a host","mission":"mc2_01","title":"T","build":"0123456789abcdef","mods":"0123456789abcdef","age":5}]})"};
         if (path == "/v1/games") return Reply{200, R"({"id":"g1","code":"K7QF2M","token":"tok-1","wait":25})"};
+        if (path == "/v1/games/g1/wait") lastWait = body;
         if (path == "/v1/games/g1/wait") return waits++ == 0 ? Reply{200, R"({"guests":[{"guest":"x1","address":"203.0.113.5:23460","local":["192.168.1.7:23460"]}]})"} : Reply{200, R"({"guests":[]})"};
         if (path == "/v1/join") { joinBody = body; return Reply{200, R"({"address":"198.51.100.2:5000","local":["10.0.0.4:5000"],"guest":"x1"})"}; }
         if (path == "/v1/games/g1/close") { closed = body; return Reply{200, "{}"}; }
@@ -192,7 +193,8 @@ TEST_CASE("NetLobbyClient/list, host with a guest, join by code, close") {
     c.closeHosted();
     for (int i = 0; i < 300 && c.busy(); ++i) std::this_thread::sleep_for(10ms);
     std::lock_guard lk(m);
-    CHECK(closed == R"({"token":"tok-1"})");
+    CHECK(closed.find(R"("token":"tok-1")") != std::string::npos);
+    CHECK(lastWait.find(R"("seen":["x1"])") != std::string::npos);   // a guest already given is named, so it is not sent again
     CHECK(joinBody.find("\"code\":\"K7Q-F2M\"") != std::string::npos);
 }
 
@@ -241,4 +243,23 @@ TEST_CASE("NetLobbyClient/a silent server times out and a cancel ends a waiting 
     while (d.busy() && std::chrono::steady_clock::now() - t0 < 5s) std::this_thread::sleep_for(5ms);
     CHECK(std::chrono::steady_clock::now() - t0 < 1s);
     CHECK(d.poll().empty());
+}
+
+TEST_CASE("NetLobbyClient/a forgotten game is registered again with a new code") {
+    std::atomic<int> posts{0};
+    TestServer server([&](const std::string&, const std::string& path, const std::string&) {
+        if (path == "/v1/games") return posts++ == 0 ? Reply{200, R"({"id":"g1","code":"K7QF2M","token":"t"})"} : Reply{200, R"({"id":"g2","code":"ABCDEF","token":"u"})"};
+        if (path == "/v1/games/g1/wait") return Reply{404, R"({"error":"not_found"})"};
+        return Reply{200, R"({"guests":[]})", 100};
+    });
+    setService(server.url());
+    LobbyClient c;
+    LobbyHostRequest h;
+    h.proto = 12; h.build = hex16; h.port = 23460;
+    c.host(h);
+    std::vector<LobbyEvent> all;
+    for (int i = 0; i < 4 && all.size() < 2; ++i) for (auto& e : waitEvents(c)) all.push_back(e);
+    REQUIRE(all.size() >= 2);
+    CHECK(all[0].hosted.code == "K7Q-F2M");
+    CHECK(all[1].hosted.code == "ABC-DEF");
 }
