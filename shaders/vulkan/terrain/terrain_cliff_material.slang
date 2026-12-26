@@ -190,8 +190,8 @@ void crSkin(float3 macroN, float3 wpDx, float3 wpDy, inout float3 N, inout float
             float wc = c == 0 ? 1.0 - cm : cm;
             if (wc < 0.02) continue;
             float2 uv = cliffSkinUV(wp, ax, c), du = cliffSkinUVd(wpDx, ax, c), dv = cliffSkinUVd(wpDy, ax, c);
-            float4 a = u_concreteDetail.SampleGrad(float3(uv, 2.0), du, dv);
-            float4 b = u_concreteDetail.SampleGrad(float3(uv, 3.0), du, dv);
+            float4 a = u_concreteDetail.SampleLevel(float3(uv, 2.0), 1.0);   //DBGLOD
+            float4 b = u_concreteDetail.SampleLevel(float3(uv, 3.0), 1.0);
             float2 t = b.xy * 2.0 - 1.0;
             if (c == 1) t.x = -t.x;   // the mirrored copy runs u backwards
             float wk = W[k] * wc;
