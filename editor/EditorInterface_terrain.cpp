@@ -161,10 +161,7 @@ int EditorInterface::SaveCameras()
 	{
 		char	base[256];
 
-		strcpy( base, cameraPath );
-		strcat( base, EditorData::getMapName() );
-		strcat( base, "cam" );
-		strcat( base, ".fit" );
+		snprintf( base, sizeof(base), "%s%scam.fit", cameraPath, EditorData::getMapName() );
 
 		FitIniFile file;
 		file.open( base );
