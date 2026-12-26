@@ -205,6 +205,7 @@ void CampaignHud::load()
 		it.arg = f.num( "Arg", 0 ); it.mask = f.num( "Mask", 0 ); it.gap = f.num( "Gap", 1 ); it.flagW = f.num( "FlagW", 0 ); it.flagH = f.num( "FlagH", 0 );
 		if ( it.k == K::Tab ) it.arg = std::clamp( it.arg, 0L, 3L );
 		else if ( it.k == K::Sub ) it.arg = std::clamp( it.arg, 0L, 31L );
+		else if ( it.k == K::Strike ) it.arg = std::clamp( it.arg, 0L, static_cast<long>( ControlGui::LAST_VEHICLE - 1 ) );
 		it.art = f.str( "Art" ); it.over = f.str( "ArtOver" ); it.off = f.str( "ArtOff" ); it.action = f.str( "Action" ); it.flag = f.str( "Flag" ); it.colors = f.str( "Colors" );
 			it.down = f.str( "ArtDown" ); it.words = f.str( "Text" ); it.tab = f.str( "Tab" ); it.color = static_cast<std::uint32_t>( f.num( "Color", 0xffffffff ) );
 		g_items.push_back( std::move( it ) );
