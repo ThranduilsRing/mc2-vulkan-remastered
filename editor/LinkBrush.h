@@ -61,10 +61,13 @@ class LinkBrush: public Brush
 			EDIT
 		};
 
-		LinkInfo( BuildingLink* m_pOriginal, TYPE type = EDIT  );
+		LinkInfo( BuildingLink* m_pOriginal, TYPE type = EDIT, int oldTeam = -2, glm::vec3 oldTeamPos = glm::vec3( 0.0f ) );
 		
 		BuildingLink m_LinkCopy;  // copy of link
 		int  type;
+		int  oldTeam = -2;
+		glm::vec3 oldTeamPos = glm::vec3( 0.0f );
+		bool editUndone = false;
 
 	};
 	

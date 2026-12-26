@@ -127,6 +127,9 @@ bool LinkBrush::paint( glm::vec3& worldPos, int screenX, int screenY )
 			pOldLink->RemoveObject( pObject );
 			pAction->AddToListOnce( LinkInfo( pLink, LinkInfo::EDIT  ));
 		}
+		if ( pObject->getSpecialType() != EditorObjectMgr::POWER_STATION )
+			pAction->AddToListOnce( LinkInfo(pLink, LinkInfo::EDIT, pObject->getAlignment(), pObject->getPosition() ) );
+
 		if ( !pLink->AddChild( pObject ) )
 		{
 			SPEW((0,"LinkBrush failed to add a link to a parent\n"));
@@ -192,10 +195,15 @@ bool LinkBrush::canUnPaint( glm::vec3& pos, int x, int y, int flags )
 
 void LinkBrush::LinkAction::AddToListOnce( const LinkBrush::LinkInfo& Info )
 {
-	for ( const auto& changed : changedLinks )
+	for ( auto& changed : changedLinks )
 	{
 		if ( mc2::math::closeEnough(changed.m_LinkCopy.GetParentPosition(), Info.m_LinkCopy.GetParentPosition()) )
 		{
+			if ( changed.oldTeam == -2 && Info.oldTeam != -2 )
+			{
+				changed.oldTeam = Info.oldTeam;
+				changed.oldTeamPos = Info.oldTeamPos;
+			}
 			return;  // assume if parents are in the same place, we have the same link
 		}
 	}
@@ -230,6 +238,12 @@ bool LinkBrush::LinkAction::undo( )
 
 					(*iter).m_LinkCopy = *(pLink);
 					EditorObjectMgr::instance()->deleteLink( pLink );
+					if ( (*iter).oldTeam != -2 )
+					{
+						const EditorObject* pChild = EditorObjectMgr::instance()->getObjectAtLocation( (*iter).oldTeamPos.x, (*iter).oldTeamPos.y );
+						if ( pChild )
+							(const_cast<EditorObject*>(pChild))->setAlignment( (*iter).oldTeam );
+					}
 				}
 			}  
 		}
@@ -275,6 +289,16 @@ bool LinkBrush::LinkAction::undo( )
 					BuildingLink tmp( *pLink );
 					*pLink = (*iter).m_LinkCopy;
 					(*iter).m_LinkCopy = tmp;
+					if ( (*iter).oldTeam != -2 )
+					{
+						const EditorObject* pChild = EditorObjectMgr::instance()->getObjectAtLocation( (*iter).oldTeamPos.x, (*iter).oldTeamPos.y );
+						if ( pChild )
+						{
+							const int team = (*iter).editUndone ? pBuilding->getAlignment() : (*iter).oldTeam;
+							(const_cast<EditorObject*>(pChild))->setAlignment( team );
+						}
+						(*iter).editUndone = !(*iter).editUndone;
+					}
 				}
 			}
 			else
@@ -337,10 +361,12 @@ bool LinkBrush::LinkAction::redo()
 	return undo();
 }
 
-LinkBrush::LinkInfo::LinkInfo( BuildingLink* pOriginal, LinkBrush::LinkInfo::TYPE Type ) : 
-m_LinkCopy( *pOriginal )
+LinkBrush::LinkInfo::LinkInfo( BuildingLink* pOriginal, LinkBrush::LinkInfo::TYPE Type, int OldTeam, glm::vec3 OldTeamPos ) : 
+m_LinkCopy( *pOriginal ),
+type( Type ),
+oldTeam( OldTeam ),
+oldTeamPos( OldTeamPos )
 {
-	type = Type;
 }
 
 void LinkBrush::render( int screenX, int screenY )
