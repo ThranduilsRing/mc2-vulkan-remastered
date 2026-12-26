@@ -212,7 +212,7 @@ float treeVisibility(float3 N) {
     RT_CENSUS_IF(!(visibility > 0.0) && kPlanarReflection == 0 && uT.enableShadows != 0, RT_CENSUS_TREE_RASTER_ZERO);
     if (visibility > 0.0 && kPlanarReflection == 0 && uT.enableShadows != 0) {
         int rayMode = (kTreeSunRay != 0 && kTreeSunNear > 0 && distance(vWorldPos, uFrame.cameraWorldPos.xyz) < float(kTreeSunNear)) ? 0 : kTreeSunRay;
-        visibility = min(visibility, rayMode == 0 ? rtMoverSunVisibility(vWorldPos, N, moverFrame.sun.xyz) : rtTreeSunVisibility(vWorldPos, N, moverFrame.sun.xyz, rayMode));
+        visibility = min(visibility, rayMode == 0 ? rtMoverSunVisibility(vWorldPos, N, moverFrame.sun.xyz) : rtTreeSunVisibility(vWorldPos, N, moverFrame.sun.xyz, rayMode, vLodOrigin.z));
     }
 #endif
     return visibility;
