@@ -595,7 +595,7 @@ void MPParameterScreen::setMission( mc2::czstring fileName, bool resetData )
 		gosASSERT( strlen( missionName ) < MAXLEN_MAP_NAME );
 
 		strcpy( MPlayer->missionSettings.map, fileName );
-		strcpy( MPlayer->missionSettings.name, missionName );
+		snprintf( MPlayer->missionSettings.name, sizeof(MPlayer->missionSettings.name), "%s", missionName );
 
 			
 		result = missionFile.readIdLong( "ResourcePoints", MPlayer->missionSettings.resourcePoints );
