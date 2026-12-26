@@ -200,7 +200,7 @@ long TG_TypeMultiShape::DecodeStockBinary (std::string_view sourcePath)
 		return -1;
 	}
 	
-	DWORD version = binFile.readInt();
+	uint32_t version = static_cast<uint32_t>(binFile.readInt());
 	if (version == CURRENT_SHAPE_VERSION)
 	{
 		numTG_TypeShapes = binFile.readInt();
@@ -441,8 +441,7 @@ void TG_TypeMultiShape::SaveBinaryCopy (mc2::czstring fileName)
 	File binFile;
 	binFile.create(fileName);
 
-    //sebi    
-	binFile.writeInt(CURRENT_SHAPE_VERSION);
+	binFile.writeInt(static_cast<int>(CURRENT_SHAPE_VERSION));
 	binFile.writeInt(numTG_TypeShapes);
 	binFile.writeInt(numTextures);
 	
@@ -616,14 +615,13 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 			listOfTextures = textureStore.data();
 
 			char *txmData = reinterpret_cast<char *>(aseContents);
-			for (int i=0;i<(numTextures/2);i++)
+			for (int i = 0; i < numTextures / 2; i++)
 			{
 				//-------------------------------------------------------------------------------
 				// Get and store texture Name.  Will need multiple for Multi-Sub if implemented
 				char textId[256];
-                // sebi: looks like if there is only one texture then ASE_MATERIAL_BITMAP_ID has no index
-				// anyway original code is incorrect, because it passes i but has no format specifier for it
-				//sprintf(textId,"%s",ASE_MATERIAL_BITMAP_ID,i);
+				// Single-texture ASE bitmap markers have no index suffix;
+				// match the bare material bitmap ID directly.
 				mc2::fmt::to_buf(textId, "{}", mc2::fmt::safe(ASE_MATERIAL_BITMAP_ID));
 		
 				char *txmTemp = txmData;

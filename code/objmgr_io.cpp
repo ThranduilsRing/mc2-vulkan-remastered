@@ -329,7 +329,7 @@ void GameObjectManager::loadTerrainObjects (PacketFile* terrainFile,
 	// This is because perimeter alarms and lookout buildings and ????? must work even
 	// if the player is NOT looking at them!!
 	{ ZoneScopedN("GameObjectManager::loadTerrainObjects specialBuildings"); MC2_LOAD_SCOPE("GameObjectManager::loadTerrainObjects specialBuildings");
-	for (int i=0;i<numBuildings;i++)
+	for (long i = 0; i < numBuildings; i++)
 	{
 		if (buildings[i]->isSpecialBuilding())
 		{
@@ -344,7 +344,7 @@ void GameObjectManager::loadTerrainObjects (PacketFile* terrainFile,
  	//--------------------------------------------------------------------
 	//Now, lets point every lit building to at least one power generator.
 	{ ZoneScopedN("GameObjectManager::loadTerrainObjects powerGenerators"); MC2_LOAD_SCOPE("GameObjectManager::loadTerrainObjects powerGenerators");
-	for (int i=0;i<numBuildings;i++)
+	for (long i = 0; i < numBuildings; i++)
 	{
 		if (buildings[i]->isPowerSource())
 		{

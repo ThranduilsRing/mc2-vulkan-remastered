@@ -2,7 +2,7 @@ project(mc2res)
 
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
     set(resource_target mc2res_64)
-    set_property(GLOBAL PROPERTY FIND_LIBRARY_USE_LIB64_PATHS TRUE)
+    set_property(GLOBAL PROPERTY FIND_LIBRARY_USE_LIB64_PATHS ON)
 else()
     set(resource_target mc2res_32)
 endif()

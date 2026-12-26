@@ -117,15 +117,9 @@ struct ObjData {
 	unsigned short		blockNumber;	//Which terrain Block.
 	unsigned char		damage;			//Damage
 	int				    teamId;
-	unsigned int		parentId;		//hOW AM i LINKED.
+	unsigned int		parentId;
 };
 
-struct MiscObjectData {
-	int				blockNumber;	//Terrain Block I occupy
-	int				vertexNumber;	//Terrain Vertex I occupy
-	int				objectTypeNum;	//ObjectTypeNumber for this overlay tile
-	int				damaged;		//Is this overlay tile damaged or not
-};
 
 struct ObjDataLoader {
 		int objTypeNum;

@@ -299,7 +299,7 @@ int PacketFile::readPacket(int packet, unsigned char *buffer)
 
 	// Both compressed kinds store a length word, then the packed bytes.
 	const int packedBytes = packetSize - static_cast<int>(sizeof(unsigned int));
-	seek(packetBase + sizeof(unsigned int));
+	seek(packetBase + static_cast<long>(sizeof(unsigned int)));
 	if (!ensureInflateScratch(packetSize))
 		return 0;
 	read(LZPacketBuffer, packedBytes);
@@ -309,7 +309,7 @@ int PacketFile::readPacket(int packet, unsigned char *buffer)
 		const long got = static_cast<long>(LZDecomp(buffer, LZPacketBuffer, packedBytes, packetUnpackedSize));
 		if (got != packetUnpackedSize)
 		{
-			SPEW(("PACKET", "LZDecomp length!= uncompressed length"));
+			SPEW(("PACKET", "LZDecomp size mismatch: expected %d, got %ld", packetUnpackedSize, got));
 			return 0;
 		}
 		return got;

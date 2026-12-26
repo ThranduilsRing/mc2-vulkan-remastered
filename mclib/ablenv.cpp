@@ -208,21 +208,21 @@ extern long*			EternalVariablesSizes;
 
 //-----------------------
 // CLASS static variables
-int32_t NumModules = 0;
+int32_t NumModules{0};
 
 //-----------------
 // GLOBAL variables
 ModuleEntryPtr		ModuleRegistry = nullptr;
 ABLModulePtr*		ModuleInstanceRegistry = nullptr;
-int32_t MaxModules = 0;
-int32_t NumModulesRegistered = 0;
-int32_t NumModuleInstances = 0;
-int32_t MaxWatchesPerModule = 20;
-int32_t MaxBreakPointsPerModule = 20;
+int32_t MaxModules{0};
+int32_t NumModulesRegistered{0};
+int32_t NumModuleInstances{0};
+int32_t MaxWatchesPerModule{20};
+int32_t MaxBreakPointsPerModule{20};
 ABLModulePtr		CurLibrary = nullptr;
 ABLModulePtr*		LibraryInstanceRegistry = nullptr;
-int32_t NumStateTransitions = 0;
-int32_t MaxLibraries = 0;
+int32_t NumStateTransitions{0};
+int32_t MaxLibraries{0};
 
 constexpr int MAX_PROFILE_LINELEN = 128;
 constexpr int MAX_PROFILE_LINES = 256;

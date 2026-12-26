@@ -21,7 +21,7 @@ Camera* eye = NULL;
 float MaxMinUV = 8.0f;
 static LPCTSTR lpszAppName{"MechCmdr2"};
 bool useLOSAngle{};
-HWND appWnd = NULL;
+HWND appWnd{};
 FloatHelpPtr globalFloatHelp{};
 unsigned long currentFloatHelp{};
 
@@ -235,7 +235,7 @@ int main(int argc, char** argv) {
     parseArguments(joined);
     if (fileName[0] != '\0') {
         // A single input file: its directory is the prefix.
-        _splitpath(fileName, nullptr, prefixPath, nullptr, nullptr);
+        _splitpath(fileName, NULL, prefixPath, NULL, NULL);
     } else if (prefixPath[0] == '\0') {
         printf("%s <-file file.ase | -prefix-path /path/to/ase/files/> [-dst-path /path/to/output/converted/files/]\n",
                argv[0]);
@@ -267,7 +267,7 @@ void __stdcall DoGameLogic() {}
 // The GameOS environment the engine reads while starting up.
 void __stdcall GetGameOSEnvironment(const char* CommandLine) {
     (void)CommandLine;
-    Environment.applicationName = "MechCmdr2";
+    Environment.applicationName = lpszAppName;
     Environment.screenWidth = 640;
     Environment.screenHeight = 480;
     Environment.bitDepth = 16;
