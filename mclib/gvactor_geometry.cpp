@@ -7,6 +7,7 @@
 #include "texture_assets.h"
 #include "gvactor_internal.h"
 #include "render_snap.h"
+#include "pilot_flight.h"
 #include "appearance_rng.h"
 #include "../RenderCore/axis_convert.h"
 #include "mc2fmt.h"
@@ -606,6 +607,8 @@ bool GVAppearance::isMouseOver (float px, float py)
 
 bool GVAppearance::recalcBounds (void)
 {
+	const auto* flight = mc2::pilot::flightFor(this);
+	glm::vec3 cullPos = flight ? flight->centre : position;
 	Stuff::Vector4D tempPos;
 	setVisibilityGatesFromLegacy(false);
 
@@ -615,14 +618,14 @@ bool GVAppearance::recalcBounds (void)
 	{
 		//ALWAYS need to do this or select is YAYA
 		// [PROJECTZ:ScreenXYOracle id=gvactor_screen_pos]
-		eye->projectForScreenXY(position,screenPos);
+		eye->projectForScreenXY(cullPos,screenPos);
 		
 		if (eye->usePerspective)
 		{
 			glm::vec3 Distance;
 			glm::vec3 objPosition;
 			glm::vec3 eyePosition(eye->getCameraOrigin());
-			mc2ToRender(objPosition, position);
+			mc2ToRender(objPosition, cullPos);
 	
 			Distance = objPosition - eyePosition;
 			eyeDistance = glm::length(Distance);
@@ -647,7 +650,7 @@ bool GVAppearance::recalcBounds (void)
 				glm::vec3 Distance;
 				glm::vec3 objPosition;
 				glm::vec3 eyePosition(eye->getCameraOrigin());
-				mc2ToRender(objPosition, position);
+				mc2ToRender(objPosition, cullPos);
 		
 				Distance = objPosition - eyePosition;
 				Distance = glm::normalize(Distance);
@@ -740,6 +743,7 @@ bool GVAppearance::recalcBounds (void)
 				boxCoords[7].y = position.y + minBox.y;
 				boxCoords[7].z = position.z + maxBox.z;
  	
+				if (flight) flight->centreBox(boxCoords);
 				mc2snap::liftBoxZ(boxCoords, visualDelta_);   // UNIT-VISUAL-SNAP-2: selection box follows the drawn mesh
 				float maxX = 0.0f, maxY = 0.0f;
 				float minX = 0.0f, minY = 0.0f;

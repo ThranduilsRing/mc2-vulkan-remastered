@@ -9,6 +9,7 @@
 #include "mission.h"
 #include "pilot_hud_layout.h"
 #include "pilot_camera.h"
+#include "pilot_flight.h"
 #include "command_replay.h"
 #include "net/runtime.h"
 
@@ -1571,6 +1572,14 @@ static void collectObstructions(camera::Vec3 eye, const camera::Rig& view) {
 	for (long i = 0, count = ObjectManager->getNumMovers(); i < count; ++i) {
 		MoverPtr o = ObjectManager->getMover(i);
 		if (!o || o == g.mech || !o->getExists() || !o->getAppearance()) continue;
+		if (flyer(o)) {
+			const glm::vec3 centre = aimCentre(o);
+			flightBounds.push_back({o->getAppearance(), centre});
+			const camera::Blocker hull{camera::sub(metres(centre), {0, 0, kMechSphereMeters}), kMechSphereMeters, 2 * kMechSphereMeters};
+			if (camera::obscuresPilot(eye, view.slot, view.forward, hull, !o->isEnemy(g.mech->getTeam())))
+				s_obstructions.push_back(o);
+			continue;
+		}
 		const float r = std::max(o->getAppearance()->getRadius() / worldUnitsPerMeter, o->isMech() ? 6.0f : 3.0f);
 		const camera::Blocker body{metres(o->getPosition()), r * 0.85f + 0.5f, r * (o->isMech() ? 1.8f : 1.0f)};
 		if (camera::obscuresPilot(eye, view.slot, view.forward, body, !o->isEnemy(g.mech->getTeam())))
@@ -1593,6 +1602,7 @@ void updateCamera(GameCamera& cam) {
 	}
 	const bool tacticalView = !g.mech || g.view == View::Tactical;
 	s_obstructions.clear();
+	flightBounds.clear();
 	cam.setPilotEyePlaced(!tacticalView);
 	if (tacticalView) {
 		if (g.recenter) {   // back over the mech that was driven, with the tactical camera height, angle and zoom from before F8
