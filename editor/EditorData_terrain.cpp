@@ -785,7 +785,8 @@ bool EditorData::reassignHeightsFromTGA( const char* fileName, int min, int max 
 	tgaFile.seek(0);
 
 	MemoryPtr tgaData = (MemoryPtr)std::malloc(tgaFile.fileSize());
-	gosASSERT(tgaData != nullptr);
+	if (!tgaData)
+		return false;
 
 	result = tgaFile.read(tgaData,tgaFile.fileSize());
 
