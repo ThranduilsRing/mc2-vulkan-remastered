@@ -112,7 +112,7 @@ void aButton::update()
 		else if ( userInput->getMouseLeftHeld() > holdTime && !messageOnRelease &&
 			pointInside(userInput->getMouseDragX(), userInput->getMouseDragY()) )
 			handleMessage( aMSG_LEFTMOUSEHELD, data.ID );
-		else
+		else if ( state != PRESSED )
 		{
 			if ( state != HIGHLIGHT && state != DISABLED && state != HIDDEN )
 				mc2::gui::playSound( highlightSFX );
