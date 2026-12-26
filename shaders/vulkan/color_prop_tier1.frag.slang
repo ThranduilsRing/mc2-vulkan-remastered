@@ -465,6 +465,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         if ((tlBits & 8192) != 0) {   // bit 8192: the sky is the mission ambient the ground and mechs use (hemisphere, no probe sun, no cold SH tint)
             float3 hemi = uEnv.hemiSky.rgb * uEnv.ambRelight.rgb * lerp(0.5, 1.0, clamp(0.5 + 0.5 * N.z, 0.0, 1.0)) * 3.14159265;
             ambient = foliage ? hemi * lerp(0.8, 1.0, clamp(0.5 + 0.5 * N.z, 0.0, 1.0)) : hemi * lerp(0.8, 1.0, baseBlend);   // bark in shade does not get the full sky
+            if (foliage && (tlBits & 128) != 0) ambient = uEnv.hemiSky.rgb * uEnv.ambRelight.rgb * 3.14159265 * clamp(0.5 + 0.5 * N.z, 0.0, 1.0);   // plain leaf (128): the open dome's cosine irradiance of the seen side, no 0.5 / 0.8 floors (a leaf facing the ground sees no sky)
         }
         // Crown normals describe the canopy volume: keep the terrain sun's side.
         // Backlit leaves receive transmission and sky fill below.
