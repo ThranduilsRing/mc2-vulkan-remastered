@@ -3,6 +3,8 @@
 #include "objective_script_bridge.h"
 #include "ablmc2_internal.h"
 #include "abl_script_events.h"
+#include "Gates/preferences_values.h"
+#include <cmath>
 #include <algorithm>
 #include <iterator>
 #include <span>
@@ -926,4 +928,21 @@ void execMW4NewStrikes (void) {
 		if (shooter && shooter->isMover() && shooter->getCommanderId() == 0) ++strikes;
 	}
 	ABLi_pushInteger(strikes);
+}
+
+void execMW4Difficulty (void) {
+	ABLi_pushInteger(std::clamp(mc2::options::runtimePreferences().GameDifficulty, 0L, 3L));
+}
+
+void execMW4Strength (void) {
+	// Approximate MW4's rating in tenths of a ton, so that 1200 and
+	// 2100 are both reachable under their converted contract drop limits.
+	float tons = 0;
+	for (long i = 0; ObjectManager && i < ObjectManager->getNumMovers(); ++i) {
+		auto* unit = ObjectManager->getMover(i);
+		if (unit && unit->getExists() && unit->isMech() && unit->getCommanderId() == 0 &&
+			!unit->isDestroyed() && !unit->isDisabled())
+			tons += unit->getTonnage();
+	}
+	ABLi_pushInteger(std::lround(tons * 10.0f));
 }
